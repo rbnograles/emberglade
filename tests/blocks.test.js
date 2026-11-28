@@ -436,3 +436,75 @@ describe('mining the ground', () => {
     expect(g.minesGround(top(0, 1, 0))).toBe(false); // a hoe tills
   });
 });
+
+describe('placing blocks', () => {
+  it('lays earth on the ground and stone against a wall', () => {
+    const g = madeWorld({ '2,0': { h: 4 } });
+    holdItem(g, 'dirt', 3);
+    expect(g.placeBlock(top(1, 0, 0))).toBe(true);
+    expect(g.gen.tile(1, 0).h).toBe(0.5);
+    expect(g.gen.tile(1, 0).put).toEqual([[0, 0.5, 'earth']]);
+    expect(count(g, 'dirt')).toBe(2);
+    holdItem(g, 'stone', 1);
+    // against the side of the hill at 2,0, in the air over tile 1,0, two tiles up
+    expect(g.placeBlock({ x: 2, z: 0, y: 2, face: 'side', ox: 1, oz: 0, oy: 2 })).toBe(true);
+    expect(g.gen.tile(1, 0).slabs).toEqual([[2, 2.5]]);
+    expect(g.gen.tile(1, 0).put).toEqual([[0, 0.5, 'earth'], [2, 2.5, 'stone']]);
+    expect(count(g, 'stone')).toBe(0);
+  });
+
+  it('fills a tunnel back in', () => {
+    const g = madeWorld({ '1,0': { h: 6, hollows: [[0, 1]] } });
+    holdItem(g, 'stone', 2);
+    g.placeBlock({ x: 1, z: 0, y: -0.5, face: 'top', ox: 1, oz: 0, oy: 0 });
+    g.placeBlock({ x: 1, z: 0, y: 0, face: 'top', ox: 1, oz: 0, oy: 0.5 });
+    expect(g.gen.tile(1, 0).hollows).toBeUndefined();
+    expect(g.gen.tile(1, 0).h).toBe(6);
+  });
+
+  it('refuses where something is in the way', () => {
+    const g = madeWorld({ '0,1': { h: 2, settled: true }, '-1,0': { h: -0.3, water: true, salt: true, bed: -4 }, '2,0': { h: 4 } });
+    expect(g.placeBlockProblem(top(1, 0, 0))).toBe(null); // nothing in hand that can be laid: main.js does not call it
+    holdItem(g, 'dirt', 9);
+    expect(g.placeBlockProblem(top(0, 0, 0))).toBe('You are standing there');
+    expect(g.placeBlockProblem(top(0, 1, 2))).toBe('This ground belongs to the settlement');
+    expect(g.placeBlockProblem(top(-1, 0, 0))).toBe('It cannot stand on water');
+    expect(g.placeBlockProblem({ x: 2, z: 0, y: 2, face: 'top', ox: 2, oz: 0, oy: 2 })).toBe('Something is already there');
+    g.world.set(1, 0, { t: 'boulder' });
+    expect(g.placeBlockProblem(top(1, 0, 0))).toBe('Clear the tile first');
+    expect(g.placeBlockProblem(top(9, 0, 0))).toBe('Too far away: step closer');
+    expect(g.placeBlock(top(1, 0, 0))).toBe(false);
+    expect(count(g, 'dirt')).toBe(9);
+  });
+
+  it('lays a block overhead without disturbing what stands on the ground below', () => {
+    const g = madeWorld({ '2,0': { h: 4 } });
+    g.world.set(1, 0, { t: 'boulder' });
+    holdItem(g, 'stone', 1);
+    expect(g.placeBlock({ x: 2, z: 0, y: 2.5, face: 'side', ox: 1, oz: 0, oy: 2.5 })).toBe(true);
+    expect(g.world.get(1, 0)?.t).toBe('boulder');
+    expect(g.gen.tile(1, 0).h).toBe(0);
+  });
+
+  it('lays blocks under rock: on the ground, and against the underside', () => {
+    const g = madeWorld({ '1,0': { slabs: [[2, 4]] } });
+    holdItem(g, 'dirt', 2);
+    g.placeBlock(top(1, 0, 0));
+    expect(g.gen.tile(1, 0).h).toBe(0.5);
+    expect(g.gen.tile(1, 0).slabs).toEqual([[2, 4]]);
+    g.placeBlock({ x: 1, z: 0, y: 2, face: 'bottom', ox: 1, oz: 0, oy: 1.5 });
+    expect(g.gen.tile(1, 0).h).toBe(0.5);
+    expect(g.gen.tile(1, 0).slabs).toEqual([[1.5, 4]]);
+  });
+
+  it('builds steps up a cliff that can then be climbed', () => {
+    const g = madeWorld({ '3,0': { h: 1.5 } });
+    holdItem(g, 'dirt', 9);
+    g.placeBlock(top(1, 0, 0));
+    g.placeBlock(top(2, 0, 0));
+    put(g, 1, 0, 0.5);
+    g.placeBlock(top(2, 0, 0.5));
+    expect(g.gen.tile(2, 0).h).toBe(1);
+    expect(g.standY(2.5, 0.5, 1)).toBe(1);
+  });
+});

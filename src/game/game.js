@@ -7,10 +7,10 @@ import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
 import { Wildlife } from './wildlife.js';
 import { Villagers } from './villagers.js';
-import { Worldgen, WATER_Y, SWIM_DEPTH, DIG_STEP, DIG_LIMIT } from '../world/worldgen.js';
+import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
-import { HEADROOM, PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
-import { MATERIALS, materialAt, hitsFor, cutPut } from '../world/blocks.js';
+import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
+import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
 import { WorldState, STOREY, TOP_LEVEL } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { OBJECTS } from '../world/objects.js';
@@ -1305,30 +1305,38 @@ export class Game {
     return !this.world.get(block.x, block.z) && !this.world.getFloor(block.x, block.z) && !this.world.getRoof(block.x, block.z);
   }
 
-  // Why the ground of this tile cannot be dug or built up, or null when it can.
-  groundProblem(tx, tz) {
-    const t = this.gen.tile(tx, tz);
-    if (this.overTile(tx, tz)) return 'Nothing can be built up here yet';
-    if (!this.inReach(tx, tz)) return 'Too far away: step closer';
-    if (t.water || t.lava || t.ice) return 'The ground here cannot be worked';
+  // ---- laying blocks ----
+  // Why the held earth or stone cannot be laid against the aimed face; null when it can (and
+  // when nothing that can be laid is in the hand).
+  placeBlockProblem(block) {
+    if (!PLACEABLE[this.held?.id]) return null;
+    const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z), p = this.player;
+    if (!this.blockInReach(x, z, y, y + BLOCK)) return 'Too far away: step closer';
     if (t.settled) return 'This ground belongs to the settlement';
-    if (this.world.get(tx, tz) || this.world.getFloor(tx, tz)) return 'Clear the tile first';
-    for (let l = 1; l <= TOP_LEVEL; l++) if (this.world.cell(tx, tz, l)) return 'Something is built above this tile';
+    if (t.water || t.lava || t.ice) return 'It cannot stand on water';
+    if (y < BEDROCK || rockBetween(columnOf(t), y, y + BLOCK) > 0) return 'Something is already there';
+    if (Math.floor(p.x) === x && Math.floor(p.z) === z && y < p.y + PLAYER_HEIGHT && y + BLOCK > p.y) return 'You are standing there';
+    // on the surface itself, where the tile's things stand
+    if (y === t.h) {
+      if (this.world.get(x, z) || this.world.getFloor(x, z) || this.world.getRoof(x, z)) return 'Clear the tile first';
+      for (let l = 1; l <= TOP_LEVEL; l++) if (this.world.cell(x, z, l)) return 'Clear the tile first';
+    }
     return null;
   }
 
-  // Dirt: build the ground of a tile up by half a step.
-  fill(tx, tz) {
-    const t = this.gen.tile(tx, tz), steps = Math.round((t.h - (t.h0 ?? t.h)) / DIG_STEP), p = this.player;
-    const under = Math.floor(p.x) === tx && Math.floor(p.z) === tz;
-    const cramped = !!t.slabs && t.h + DIG_STEP > t.slabs[0][0] - HEADROOM;
-    const problem = this.groundProblem(tx, tz) ?? (cramped ? 'No room under the rock' : steps >= DIG_LIMIT ? 'That is as high as dirt will pile' : under ? 'Step off the tile first' : null);
-    if (problem) return void this.toast(problem);
+  // Lay one block of the held earth or stone against the aimed face.
+  placeBlock(block) {
+    const material = PLACEABLE[this.held?.id];
+    if (!material) return false;
+    const problem = this.placeBlockProblem(block);
+    if (problem) return this.toast(problem), false;
+    const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z);
     this.inv.removeAt(this.selected, 1);
-    this.gen.setGround(tx, tz, { ...place(columnOf(t), t.h, t.h + DIG_STEP), put: [...(t.put ?? []), [t.h, t.h + DIG_STEP, 'earth']] });
-    this.world.changed(tx, tz, true);
-    this.emit('hit', { x: tx, z: tz, object: 'dirt', destroyed: false });
+    this.gen.setGround(x, z, { ...place(columnOf(t), y, y + BLOCK), put: addPut(t.put, y, y + BLOCK, material) });
+    this.world.changed(x, z, true);
+    this.emit('hit', { x, z, object: material === 'earth' ? 'dirt' : 'boulder', destroyed: false });
     this.emit('inv');
+    return true;
   }
 
   // ---- left click: use tool / harvest ----
@@ -1615,7 +1623,7 @@ export class Game {
   }
 
   // ---- right click: place / plant / water / eat / interact ----
-  secondary(tx, tz, hasTarget, facing = 0) {
+  secondary(tx, tz, hasTarget, facing = 0, block = null) {
     const held = this.held;
     const def = held ? ITEMS[held.id] : null;
     const p = this.player;
@@ -1625,8 +1633,9 @@ export class Game {
     if (def?.armor) return void this.wear(this.selected);
     if (def?.flask) return void this.drinkWater();
     if (def?.vehicle) return void this.launch(tx, tz);
+    // a block overhead or in a cliff face is not the tile `hasTarget` speaks for
+    if (PLACEABLE[held?.id]) return void (block && this.placeBlock(block));
     if (!hasTarget) return;
-    if (def?.fill) return void this.fill(tx, tz);
     const level = this.buildLevel;
     if (level > 0) {
       // upstairs: build on that storey, or use what stands there

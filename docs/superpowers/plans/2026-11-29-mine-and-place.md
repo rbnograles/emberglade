@@ -1303,6 +1303,17 @@ describe('placing blocks', () => {
     expect(g.gen.tile(1, 0).h).toBe(0);
   });
 
+  it('lays blocks under rock: on the ground, and against the underside', () => {
+    const g = madeWorld({ '1,0': { slabs: [[2, 4]] } });
+    holdItem(g, 'dirt', 2);
+    g.placeBlock(top(1, 0, 0));
+    expect(g.gen.tile(1, 0).h).toBe(0.5);
+    expect(g.gen.tile(1, 0).slabs).toEqual([[2, 4]]);
+    g.placeBlock({ x: 1, z: 0, y: 2, face: 'bottom', ox: 1, oz: 0, oy: 1.5 });
+    expect(g.gen.tile(1, 0).h).toBe(0.5);
+    expect(g.gen.tile(1, 0).slabs).toEqual([[1.5, 4]]);
+  });
+
   it('builds steps up a cliff that can then be climbed', () => {
     const g = madeWorld({ '3,0': { h: 1.5 } });
     holdItem(g, 'dirt', 9);

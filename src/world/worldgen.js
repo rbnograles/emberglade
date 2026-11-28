@@ -5,8 +5,6 @@ import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
 
 export const WATER_Y = -0.3;
-export const DIG_STEP = 0.5; // how far one spadeful lowers or raises the ground
-export const DIG_LIMIT = 4; // steps the ground may be moved from where nature left it, either way
 export const SWIM_DEPTH = 0.8; // water deeper than this (surface to bed) is swum, shallower is waded
 // Where the sea level, the mountain line and the size of the two harsh regions come from: see worldtypes.js.
 const SNOW_LINE = 18; // mountains this high are snow-capped (much lower inside the frozen region)

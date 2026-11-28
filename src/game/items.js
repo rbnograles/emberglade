@@ -46,9 +46,9 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   irrigator: { name: 'Irrigation cistern', place: 'irrigator', hint: 'Waters the four adjoining crop tiles each morning' },
 
   shovel: { name: 'Shovel', tool: 'shovel', uses: 150, stack: 1, hint: 'LMB: dig earth and turf in a single blow' },
-  dirt: { name: 'Dirt', fill: true, hint: 'RMB: build the ground up half a step' },
+  dirt: { name: 'Dirt', lay: true, hint: 'RMB: lay a block of earth' },
   stick: { name: 'Stick' },
-  stone: { name: 'Stone' },
+  stone: { name: 'Stone', lay: true, hint: 'RMB: lay a block of stone' },
   wood: { name: 'Wood' },
   fiber: { name: 'Fiber' },
   seeds: { name: 'Seeds', plant: 'wheat', hint: 'RMB: plant on soil' },

@@ -928,8 +928,8 @@ describe('castle starts, guards and digging', () => {
     expect(copy.gen.tile(tx, tz).h).toBe(before - 1);
     // dirt puts it back, half a tile at a time
     g.selected = g.inv.slots.findIndex((s) => s?.id === 'dirt');
-    g.fill(tx, tz);
-    g.fill(tx, tz);
+    g.secondary(tx, tz, true, 0, { x: tx, z: tz, y: before - 1.5, face: 'top', ox: tx, oz: tz, oy: before - 1 });
+    g.secondary(tx, tz, true, 0, { x: tx, z: tz, y: before - 1, face: 'top', ox: tx, oz: tz, oy: before - 0.5 });
     expect(g.gen.tile(tx, tz).h).toBe(before);
     expect(g.inv.count('dirt')).toBe(0);
     expect(g.serialize().dug).toBeUndefined();

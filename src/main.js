@@ -523,12 +523,12 @@ addEventListener('mouseup', (e) => {
   secondaryAction();
 });
 let placeNote = 0; // seconds until the next "why it will not go there" message may show
-// Aimed at a tile under the rock the player stands on: digging, filling and taking things apart
-// there are refused, so say why instead of doing nothing.
+// Aimed at a tile under the rock the player stands on: taking apart what stands there is refused,
+// so say why instead of doing nothing.
 function overNote() {
   if (!target || target.reach || !game.overTile(target.x, target.z) || placeNote > 0) return;
   placeNote = 1.5;
-  game.toast(game.groundProblem(target.x, target.z));
+  game.toast('Nothing can be built up here yet');
 }
 function secondaryAction() {
   camera.updateMatrixWorld();
@@ -538,8 +538,8 @@ function secondaryAction() {
   if (problem && placeNote <= 0) {
     placeNote = 1.5;
     game.toast(problem);
-  } else if (ITEMS[game.held?.id]?.fill) overNote();
-  if (target || !ITEMS[game.held?.id]?.vehicle) game.secondary(target?.x ?? 0, target?.z ?? 0, !!target?.reach, playerModel.facing);
+  }
+  if (target || !ITEMS[game.held?.id]?.vehicle) game.secondary(target?.x ?? 0, target?.z ?? 0, !!target?.reach, playerModel.facing, target?.block ?? null);
   hud.refresh();
 }
 addEventListener('contextmenu', (e) => e.preventDefault());
@@ -615,7 +615,11 @@ function autoTarget() {
   const fx = Math.sin(playerModel.facing), fz = Math.cos(playerModel.facing);
   const at = (x, z) => ({ x, z, reach: game.inReach(x, z), px: x + 0.5, pz: z + 0.5 });
   const wantsSoil = def?.plant || game.held?.id === 'watering_can';
-  if (def?.fill) return at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3));
+  if (def?.lay) {
+    // earth or stone in hand: the ground just ahead, to lay a block on
+    const t = at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)), h = game.gen.tile(t.x, t.z).h;
+    return { ...t, block: { x: t.x, z: t.z, y: h - 0.5, face: 'top', ox: t.x, oz: t.z, oy: h } };
+  }
   if (def?.place || def?.floor || def?.roof || def?.vehicle) {
     // the first tile ahead the thing could go on, out to arm's length
     for (const d of [1.3, 2.1, 2.9]) {
