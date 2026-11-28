@@ -115,7 +115,7 @@ export function buildTerrain(gen, cx, cz) {
         water.quad([[x, WATER_Y, z], [x, WATER_Y, z + 1], [x + 1, WATER_Y, z + 1], [x + 1, WATER_Y, z]], [0, 1, 0], w, [foam(x, z), foam(x, z + 1), foam(x + 1, z + 1), foam(x + 1, z)]);
       } else {
         // ground under rock keeps its biome's own colour: the bare stone patches belong to the top
-        const pair = t.dug < 0 ? DIRT : t.ice ? ICE : t.shore ? SHORE_GROUND : t.slabs ? GROUND[t.biome] : sky;
+        const pair = t.h0 !== undefined && t.h < t.h0 ? DIRT : t.ice ? ICE : t.shore ? SHORE_GROUND : t.slabs ? GROUND[t.biome] : sky;
         c = [0, 1, 2].map((i) => (pair[0][i] + (pair[1][i] - pair[0][i]) * k) * shade);
         // lava glows: it gets its own unlit layer just above the rock
         if (t.lava) {

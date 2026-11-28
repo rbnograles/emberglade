@@ -23,7 +23,9 @@ export class Worldgen {
     this.kind = worldType(type);
     this.type = WORLD_TYPES[this.kind];
     this.cache = new Map();
-    this.dug = new Map(); // "x,z" -> steps the player has dug down (negative) or built up
+    // ground the player has changed: "x,z" -> { h, hollows, slabs, put }, the tile's column as it
+    // now stands, with what was laid on it. Tiles never touched are not in here.
+    this.ground = new Map();
     this.settlements = new Map(); // settlement grid square -> village, castle or null
     this.volcanoes = new Map(); // grid cell -> volcano or null
     // stacks, islands, plateaus and canyon mesas: the rugged country between the gentle lowlands
@@ -136,21 +138,24 @@ export class Worldgen {
       }
       Object.assign(t, { h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     }
-    // ground the player has dug out or built up, in half-tile steps
-    const steps = this.dug.size ? this.dug.get(x + ',' + z) : 0;
-    if (steps) {
-      t.h += steps * DIG_STEP;
-      t.dug = steps;
+    // ground the player has mined or laid: h0 keeps the surface as nature left it
+    const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;
+    if (changed) {
+      t.h0 = t.h;
+      t.h = changed.h;
+      t.hollows = changed.hollows;
+      t.slabs = changed.slabs;
+      t.put = changed.put;
     }
     if (this.cache.size > 200000) this.cache.clear();
     this.cache.set(k, t);
     return t;
   }
 
-  // Lower (negative) or raise the ground of one tile by whole steps from how nature left it.
-  setDug(x, z, steps) {
-    if (steps) this.dug.set(x + ',' + z, steps);
-    else this.dug.delete(x + ',' + z);
+  // Remember how the player has left the ground of one tile (null: as nature made it).
+  setGround(x, z, ground) {
+    if (ground) this.ground.set(x + ',' + z, ground);
+    else this.ground.delete(x + ',' + z);
     this.cache.delete((x + 33554432) * 67108864 + (z + 33554432));
   }
 

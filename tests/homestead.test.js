@@ -929,11 +929,11 @@ describe('castle starts, guards and digging', () => {
     g.secondary(tx, tz, true);
     expect(g.gen.tile(tx, tz).h).toBe(before);
     expect(g.inv.count('dirt')).toBe(0);
-    expect(g.serialize().dug).toEqual({});
+    expect(g.serialize().dug).toBeUndefined();
     // not the tile you stand on
     g.selected = 0;
     g.primary(Math.floor(p.x), Math.floor(p.z));
-    expect(g.gen.tile(Math.floor(p.x), Math.floor(p.z)).dug).toBeUndefined();
+    expect(g.gen.tile(Math.floor(p.x), Math.floor(p.z)).h0).toBeUndefined();
   });
 });
 

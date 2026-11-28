@@ -9,7 +9,7 @@ import { Wildlife } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, DIG_STEP, DIG_LIMIT } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
-import { HEADROOM, PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces } from '../world/columns.js';
+import { HEADROOM, PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, columnOf, mine, place } from '../world/columns.js';
 import { WorldState, STOREY, TOP_LEVEL } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { OBJECTS } from '../world/objects.js';
@@ -92,7 +92,19 @@ export class Game {
     // who the player is in this world: null for a world from before characters were made
     this.character = normalizeCharacter(made?.character);
     const startClass = save ? null : classOf(this.character?.cls);
-    for (const [key, steps] of Object.entries(save?.dug ?? {})) if (Number.isInteger(steps)) this.gen.dug.set(key, steps);
+    for (const [key, g] of Object.entries(save?.ground ?? {})) {
+      if (g && Number.isFinite(g.h)) this.gen.ground.set(key, { h: g.h, hollows: g.hollows ?? undefined, slabs: g.slabs ?? undefined, put: g.put ?? undefined });
+    }
+    // Worlds saved before blocks could be mined kept only how many half steps a shovel had taken
+    // off a tile or dirt had added to it. Carry each over as ground mined or earth laid.
+    for (const [key, steps] of Object.entries(save?.dug ?? {})) {
+      if (!Number.isInteger(steps) || !steps || this.gen.ground.has(key)) continue;
+      const [x, z] = key.split(',').map(Number), t = this.gen.tile(x, z);
+      if (t.water) continue;
+      const col = columnOf(t), by = Math.abs(steps) * 0.5;
+      if (steps < 0) this.gen.setGround(x, z, mine(col, col.h - by, col.h));
+      else this.gen.setGround(x, z, { ...place(col, col.h, col.h + by), put: [[col.h, col.h + by, 'earth']] });
+    }
     this.world = new WorldState(this.gen, save?.world, save?.floors, save?.roofs, save?.upper);
     this.lastLevel = 0;
     this.buildShift = 0; // storeys above (+) or below (-) the player's own that building is aimed at
@@ -143,7 +155,7 @@ export class Game {
         const oldCourt = Math.max(Math.abs(x - st.x), Math.abs(z - st.z)) <= 15;
         const oldH = oldCourt ? this.gen.natural(st.x, st.z).h : this.gen.natural(x, z).h;
         const tile = this.gen.tile(x, z);
-        entity.y += tile.h - (tile.dug ?? 0) * DIG_STEP - oldH;
+        entity.y += (tile.h0 ?? tile.h) - oldH;
       };
       this.player = { ...this.player };
       this.vehicles = this.vehicles.map(v => ({ ...v }));
@@ -250,7 +262,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), dug: Object.fromEntries(this.gen.dug),
+      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
       armor: this.armor.slots, vehicles: this.vehicles.filter((v) => !VEHICLES[v.kind].fly), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), encounters: this.encounters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
@@ -1184,11 +1196,11 @@ export class Game {
 
   // Shovel: take half a step off the ground of a tile. Each spadeful gives one dirt.
   dig(tx, tz) {
-    const t = this.gen.tile(tx, tz), steps = t.dug ?? 0, p = this.player;
+    const t = this.gen.tile(tx, tz), steps = Math.round((t.h - (t.h0 ?? t.h)) / DIG_STEP), p = this.player;
     const under = Math.floor(p.x) === tx && Math.floor(p.z) === tz;
     const problem = this.groundProblem(tx, tz) ?? (under ? 'Stand beside the tile to dig it' : steps <= -DIG_LIMIT ? 'That is as deep as a shovel goes' : null);
     if (problem) return void this.toast(problem);
-    this.gen.setDug(tx, tz, steps - 1);
+    this.gen.setGround(tx, tz, { ...mine(columnOf(t), t.h - DIG_STEP, t.h), put: t.put });
     this.world.changed(tx, tz, true);
     this.emit('hit', { x: tx, z: tz, object: 'dirt', destroyed: true });
     this.give('dirt', 1);
@@ -1198,13 +1210,13 @@ export class Game {
 
   // Dirt: build the ground of a tile up by half a step.
   fill(tx, tz) {
-    const t = this.gen.tile(tx, tz), steps = t.dug ?? 0, p = this.player;
+    const t = this.gen.tile(tx, tz), steps = Math.round((t.h - (t.h0 ?? t.h)) / DIG_STEP), p = this.player;
     const under = Math.floor(p.x) === tx && Math.floor(p.z) === tz;
     const cramped = !!t.slabs && t.h + DIG_STEP > t.slabs[0][0] - HEADROOM;
     const problem = this.groundProblem(tx, tz) ?? (cramped ? 'No room under the rock' : steps >= DIG_LIMIT ? 'That is as high as dirt will pile' : under ? 'Step off the tile first' : null);
     if (problem) return void this.toast(problem);
     this.inv.removeAt(this.selected, 1);
-    this.gen.setDug(tx, tz, steps + 1);
+    this.gen.setGround(tx, tz, { ...place(columnOf(t), t.h, t.h + DIG_STEP), put: [...(t.put ?? []), [t.h, t.h + DIG_STEP, 'earth']] });
     this.world.changed(tx, tz, true);
     this.emit('hit', { x: tx, z: tz, object: 'dirt', destroyed: false });
     this.emit('inv');

@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { solids, surfaces, surfaceBelow, ceilingAbove, solidAt, mine, place, rockBetween, columnOf, BLOCK, BEDROCK } from '../src/world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../src/world/blocks.js';
 import { ITEMS } from '../src/game/items.js';
+import { Worldgen } from '../src/world/worldgen.js';
+import { Game } from '../src/game/game.js';
 
 describe('a column with hollows dug in it', () => {
   const t = { h: 10, hollows: [[2, 4]], slabs: [[14, 16]] };
@@ -152,5 +154,58 @@ describe('what the ground is made of', () => {
     expect(cutPut([[2, 4, 'stone']], 0, 9)).toBeUndefined();
     expect(cutPut(undefined, 0, 9)).toBeUndefined();
     expect(cutPut([[2, 4, 'stone']], 6, 7)).toEqual([[2, 4, 'stone']]);
+  });
+});
+
+// First dry, unsettled, plain tile near the start.
+function plainTile(gen) {
+  for (let r = 3; r < 80; r++) for (let x = -r; x <= r; x++) for (const z of [-r, r]) {
+    const t = gen.tile(x, z);
+    if (!t.water && !t.settled && !t.slabs && !t.lava && !t.ice && t.h >= 0.5) return [x, z];
+  }
+  throw new Error('no plain tile');
+}
+
+describe('the world remembers changed ground', () => {
+  it('gives a changed tile its new shape and keeps the surface nature gave', () => {
+    const gen = new Worldgen(3), [x, z] = plainTile(gen), was = gen.tile(x, z).h;
+    gen.setGround(x, z, { h: was, hollows: [[was - 3, was - 1]] });
+    const t = gen.tile(x, z);
+    expect(t.h).toBe(was);
+    expect(t.h0).toBe(was);
+    expect(t.hollows).toEqual([[was - 3, was - 1]]);
+    gen.setGround(x, z, { h: was - 1, put: [[was - 1.5, was - 1, 'stone']] });
+    expect(gen.tile(x, z).h).toBe(was - 1);
+    expect(gen.tile(x, z).h0).toBe(was);
+    expect(gen.tile(x, z).put).toEqual([[was - 1.5, was - 1, 'stone']]);
+    gen.setGround(x, z, null);
+    expect(gen.tile(x, z).h).toBe(was);
+    expect(gen.tile(x, z).h0).toBeUndefined();
+    expect(gen.tile(x, z).hollows).toBeUndefined();
+  });
+
+  it('saves changed ground and loads it back', () => {
+    const g = new Game({ seed: 3 }), [x, z] = plainTile(g.gen), was = g.gen.tile(x, z).h;
+    g.gen.setGround(x, z, { h: was, hollows: [[was - 3, was - 1]], put: [[was + 2, was + 2.5, 'earth']], slabs: [[was + 2, was + 2.5]] });
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    expect(saved.dug).toBeUndefined();
+    expect(Object.keys(saved.ground)).toEqual([x + ',' + z]);
+    const again = new Game(saved), t = again.gen.tile(x, z);
+    expect(t.hollows).toEqual([[was - 3, was - 1]]);
+    expect(t.slabs).toEqual([[was + 2, was + 2.5]]);
+    expect(t.put).toEqual([[was + 2, was + 2.5, 'earth']]);
+  });
+
+  it('keeps ground that an older save dug or built up with the shovel', () => {
+    const fresh = new Game({ seed: 3 }), [x, z] = plainTile(fresh.gen), was = fresh.gen.tile(x, z).h;
+    const [x2, z2] = [x, z].map((v, i) => (i ? v : v + 1));
+    const was2 = fresh.gen.tile(x2, z2).h;
+    const old = { ...JSON.parse(JSON.stringify(fresh.serialize())), dug: { [x + ',' + z]: -1, [x2 + ',' + z2]: 2 } };
+    delete old.ground;
+    const g = new Game(old);
+    expect(g.gen.tile(x, z).h).toBe(was - 0.5);
+    expect(g.gen.tile(x2, z2).h).toBe(was2 + 1);
+    expect(g.gen.tile(x2, z2).put).toEqual([[was2, was2 + 1, 'earth']]);
+    expect(JSON.parse(JSON.stringify(g.serialize())).dug).toBeUndefined();
   });
 });

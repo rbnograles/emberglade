@@ -671,9 +671,9 @@ describe('rules beside and beneath rock', () => {
     const said = [];
     g.toast = (text) => said.push(text);
     hold(g, 'dirt', 5);
-    const before = g.gen.dug.get('1,0') ?? 0;
+    const before = g.gen.tile(1, 0).h;
     g.fill(1, 0);
-    expect(g.gen.dug.get('1,0') ?? 0).toBe(before);
+    expect(g.gen.tile(1, 0).h).toBe(before);
     expect(said).toContain('No room under the rock');
   });
 
