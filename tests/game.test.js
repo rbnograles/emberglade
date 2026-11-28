@@ -10,6 +10,7 @@ import { ITEMS } from '../src/game/items.js';
 import { Goals, GOALS } from '../src/game/goals.js';
 import { tickSurvival, eat } from '../src/game/survival.js';
 import { Game } from '../src/game/game.js';
+import { findPath } from '../src/game/pathing.js';
 
 // First tile (scanning outward) whose object satisfies `pred`
 function findTile(game, pred, max = 200) {
@@ -419,13 +420,23 @@ describe('game rules', () => {
     g.attack(e);
     expect(g.enemies.length).toBe(0);
 
-    // walls keep them out
+    // a wall in the way does not stop them: they walk round the end of it
+    g.player.health = 10;
     for (let z = -2; z <= 2; z++) g.world.set(2, z, { t: 'stone_wall', placed: true });
+    const round = g.spawnEnemy(4.5, 0.5);
+    step(5);
+    expect(Math.hypot(round.x - g.player.x, round.z - g.player.z)).toBeLessThan(1.2);
+    g.removeEnemy(round);
+
+    // walls all the way round keep them out: they come as near as they can and wait there
+    g.player.health = 10;
+    for (let i = -2; i <= 2; i++) for (const [x, z] of [[2, i], [-2, i], [i, 2], [i, -2]]) g.world.set(x, z, { t: 'stone_wall', placed: true });
     const blocked = g.spawnEnemy(4.5, 0.5);
-    step(3);
-    expect(blocked.x).toBeGreaterThan(3);
+    step(4);
+    expect(Math.max(Math.abs(blocked.x - 0.5), Math.abs(blocked.z - 0.5))).toBeGreaterThan(2);
+    expect(g.player.health).toBe(10);
     g.removeEnemy(blocked);
-    for (let z = -2; z <= 2; z++) g.world.remove(2, z);
+    for (let i = -2; i <= 2; i++) for (const [x, z] of [[2, i], [-2, i], [i, 2], [i, -2]]) g.world.remove(x, z);
 
     // campfire light keeps them back, and nothing spawns near one
     g.world.set(0, 1, { t: 'campfire', placed: true });
@@ -439,6 +450,30 @@ describe('game rules', () => {
     g.time = 0.2;
     step(3);
     expect(g.enemies.length).toBe(0);
+  });
+
+  it('finds a way round what is in the way, or the nearest spot when there is none', () => {
+    // a wall along x = 3 from z = -3 to 3, with open ground everywhere else
+    const wall = (x, z) => !(x === 3 && Math.abs(z) <= 3);
+    const path = findPath(0, 0, 6, 0, wall);
+    expect(path[path.length - 1]).toEqual([6, 0]);
+    expect(path.every(([x, z]) => wall(x, z))).toBe(true);
+    expect(path.some(([, z]) => Math.abs(z) === 4)).toBe(true); // round one end of it
+    // no step is more than one tile, and none cuts the corner of the wall
+    let at = [0, 0];
+    for (const next of path) {
+      expect(Math.max(Math.abs(next[0] - at[0]), Math.abs(next[1] - at[1]))).toBe(1);
+      if (next[0] !== at[0] && next[1] !== at[1]) expect(wall(next[0], at[1]) && wall(at[0], next[1])).toBe(true);
+      at = next;
+    }
+    // a goal shut in a box cannot be reached: the path ends beside the box
+    const box = (x, z) => !(Math.max(Math.abs(x - 6), Math.abs(z)) === 1);
+    const near = findPath(0, 0, 6, 0, box);
+    expect(near[near.length - 1]).toEqual([4, 0]);
+    // a ledge too high to climb is as good as a wall
+    const cliff = findPath(0, 0, 6, 0, () => true, (ax, az, bx) => !(ax < 3 && bx >= 3));
+    expect(cliff[cliff.length - 1][0]).toBe(2);
+    expect(findPath(2, 2, 2, 2, () => true)).toEqual([]);
   });
 
   it('gets thirsty, drinks at ponds and from a flask', () => {

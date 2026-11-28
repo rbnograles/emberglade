@@ -33,7 +33,7 @@ import { Chunks, toGeometry, PEEK_STEP } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
 import { openTrade } from './ui/trade.js';
-import { VEHICLES } from './game/game.js';
+import { VEHICLES, ENEMY_KINDS } from './game/game.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
@@ -209,6 +209,7 @@ game.on((type, data) => {
   else if (type === 'eat' || type === 'drink' || type === 'hurt' || type === 'break') sfx(type);
   else if (type === 'enemygone') sfx('gone');
   else if (type === 'spit') sfx('pick');
+  else if (type === 'bolt' && Math.hypot(data.x - p.x, data.z - p.z) < 45) sfx('pick'); // a tower looses
   else if (type === 'dive' || type === 'surface') {
     sfx('splash');
     particles.burst(p.x, WATER_Y + 0.1, p.z, 0xcfeaff, 10);
@@ -291,8 +292,9 @@ game.on((type, data) => {
     hud.refresh();
   } else if (type === 'enemygone') {
     const y = game.ground(data.x, data.z) + 0.4;
-    particles.burst(data.x, y, data.z, 0x46336b, 12);
-    sparks.rise(data.x, y, data.z, 0xb08cff, 9, 0.4, 1.8);
+    // a puff of soot, and sparks in the creature's own colour
+    particles.burst(data.x, y, data.z, 0x2a2f36, 12);
+    sparks.rise(data.x, y, data.z, ENEMY_KINDS[data.kind]?.tint ?? 0xb08cff, 9, 0.4, 1.8);
   }
   if (type === 'newday' && data.skipped) {
     // Sleeping or fainting jumps the clock: cover the jump with a quick fade from black.

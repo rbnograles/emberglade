@@ -7,6 +7,8 @@ import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
 import { Wildlife } from './wildlife.js';
 import { Villagers } from './villagers.js';
+import { findPath } from './pathing.js';
+import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, DIG_STEP, DIG_LIMIT } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
 import { HEADROOM, PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces } from '../world/columns.js';
@@ -50,19 +52,24 @@ const SUFFOCATE_SECONDS = 1.2; // seconds per heart lost once the air is gone
 const SWIM_SECONDS = 30; // seconds of swimming on full energy before you start to drown
 const DROWN_SECONDS = 1.6; // seconds per heart lost once out of energy in deep water
 // brutes are bigger, slower and hit harder; they start turning up from day 4
+// tint: the colour of the puff a creature leaves when it goes
 export const ENEMY_KINDS = {
-  frostprowler: { hp: 12, speed: 3.2, damage: 1.5, size: 1.1, mountain: true, loot: 'rimeglass' },
-  kilncrab: { hp: 16, speed: 1.8, damage: 2, size: 1.15, mountain: true, ranged: true, loot: 'emberglass' },
-  gloomling: { hp: 6, speed: 2.5, damage: 1.5, size: 1 },
-  brute: { hp: 14, speed: 1.9, damage: 2.5, size: 1.6 },
+  frostprowler: { hp: 12, speed: 3.2, damage: 1.5, size: 1.1, mountain: true, loot: 'rimeglass', tint: 0x8fe6ff },
+  kilncrab: { hp: 16, speed: 1.8, damage: 2, size: 1.15, mountain: true, ranged: true, loot: 'emberglass', tint: 0xff7a2a },
+  gloomling: { hp: 6, speed: 2.5, damage: 1.5, size: 1, tint: 0x5ff0c8 },
+  brute: { hp: 14, speed: 1.9, damage: 2.5, size: 1.6, tint: 0xa85836 },
   // sea: lives in deep water at any hour and hunts swimmers
-  snapper: { hp: 9, speed: 2.9, damage: 1.5, size: 1, sea: true },
+  snapper: { hp: 9, speed: 2.9, damage: 1.5, size: 1, sea: true, tint: 0x275d85 },
   // golems guard the mountains by day and night: slow, tough, and they hit hard
-  golem: { hp: 22, speed: 1.5, damage: 3, size: 1, mountain: true },
+  golem: { hp: 22, speed: 1.5, damage: 3, size: 1, mountain: true, tint: 0x9ba1a8 },
   // spitters keep their distance and lob glowing spit
-  spitter: { hp: 5, speed: 2.2, damage: 1.2, size: 0.85, ranged: true },
+  spitter: { hp: 5, speed: 2.2, damage: 1.2, size: 0.85, ranged: true, tint: 0xe0478f },
 };
 const FIRE_SAFE = 4; // creatures keep this far from a campfire
+const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
+const TOWER_RANGE = 20; // tiles: a castle tower looses at any creature this close to it
+const TOWER_HIT = 5, TOWER_RELOAD = 1.5, BOLT_SPEED = 24;
+const climbable = (from, to) => to - from <= CLIMB && from - to <= DROP;
 const EXPOSURE_SECONDS = 3; // seconds per heart lost for each missing piece of gear in a harsh region
 const COLD_HUNGER = 1; // extra hunger drain when cold with no armor (x2 in total)
 
@@ -105,6 +112,11 @@ export class Game {
     this.seaTimer = 6;
     this.golemTimer = 8;
     this.projectiles = []; // spit in flight: {x, z, y, vx, vz, life, damage}
+    this.bolts = []; // castle tower bolts in flight: {x, y, z, vx, vy, vz, target, life}
+    this.towerCool = new Map(); // "x,z" of a tower -> seconds until it can loose again
+    this.towerScan = 0;
+    this.standTiles = new Map(); // tile -> can a creature stand on it? Forgotten twice a second.
+    this.standAge = 0;
     this.knock = null;
     this.vehicles = save?.vehicles ?? []; // boats and submarines: {id, kind, x, z, y, dir}
     this.nextVehicleId = 1 + Math.max(0, ...this.vehicles.map((v) => v.id));
@@ -1650,20 +1662,87 @@ export class Game {
   // ---- night creatures ----
   // Gloomlings appear in the dark, hop toward the player and bite. They never cross walls or doors,
   // never step on built floors or into campfire light, and burn away at dawn.
-  nearCampfire(x, z, radius) {
+  // wards: only fires that keep creatures off. A village's own hearth does not, so villages can be raided.
+  nearCampfire(x, z, radius, wards = false) {
     const cx = Math.floor(x), cz = Math.floor(z), r = Math.ceil(radius);
     for (let tz = cz - r; tz <= cz + r; tz++) {
       for (let tx = cx - r; tx <= cx + r; tx++) {
-        if (this.anyStorey(tx, tz, (o) => o?.t === 'campfire') && Math.hypot(tx + 0.5 - x, tz + 0.5 - z) <= radius) return true;
+        if (!this.anyStorey(tx, tz, (o) => o?.t === 'campfire') || Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius) continue;
+        if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz).kind !== 'village') return true;
       }
     }
     return false;
   }
 
-  // Can a creature stand here?
+  // Can a creature stand here? Never in lava, on a built floor, in campfire light or inside a castle's walls.
+  // A village is the exception: its streets and square are open to them, though its houses are not.
   enemyCanStand(x, z) {
-    if (this.gen.tile(Math.floor(x), Math.floor(z)).lava) return false; // nothing walks into lava
-    return !this.blocked(x, z, 0.3, true) && !this.world.getFloor(Math.floor(x), Math.floor(z)) && !this.nearCampfire(x, z, FIRE_SAFE);
+    const tx = Math.floor(x), tz = Math.floor(z);
+    if (this.gen.tile(tx, tz).lava) return false; // nothing walks into lava
+    const st = this.gen.settlementAt(tx, tz);
+    if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
+    if (this.world.getFloor(tx, tz) && !(st?.kind === 'village' && !this.world.getRoof(tx, tz))) return false;
+    return !this.blocked(x, z, 0.3, true) && !this.nearCampfire(x, z, FIRE_SAFE, true);
+  }
+
+  // Can a creature whose feet are at height `y` step to this spot? Cliffs stop it, low ledges do not.
+  enemyCanGo(y, x, z) { return climbable(y, this.ground(x, z)) && this.enemyCanStand(x, z); }
+
+  // enemyCanStand for the middle of a tile, remembered for a moment: finding a path asks it of hundreds.
+  standTile(tx, tz) {
+    const key = (tx + 33554432) * 67108864 + (tz + 33554432);
+    let ok = this.standTiles.get(key);
+    if (ok === undefined) this.standTiles.set(key, (ok = this.enemyCanStand(tx + 0.5, tz + 0.5)));
+    return ok;
+  }
+
+  // Is the straight line from a creature to (gx, gz) open ground it can walk, with room either side?
+  clearRun(e, gx, gz) {
+    const dx = gx - e.x, dz = gz - e.z, d = Math.hypot(dx, dz);
+    if (d < 0.01) return true;
+    const ux = dx / d, uz = dz / d;
+    let h = e.y;
+    for (let t = 0.4; t < d - 0.3; t += 0.4) {
+      const x = e.x + ux * t, z = e.z + uz * t;
+      for (const side of [-0.3, 0, 0.3]) if (!this.standTile(Math.floor(x - uz * side), Math.floor(z + ux * side))) return false;
+      const here = this.ground(x, z);
+      if (!climbable(h, here)) return false;
+      h = here;
+    }
+    return true;
+  }
+
+  // Which way a creature on foot steps to get to (gx, gz): straight there when nothing is in the way,
+  // otherwise along a path round whatever is. Returns a direction of length one, or [0, 0] when it
+  // has gone as near as it can get (the quarry is walled in).
+  chase(e, gx, gz, dt) {
+    const dx = gx - e.x, dz = gz - e.z, d = Math.hypot(dx, dz) || 1;
+    // making no headway (caught on a corner the straight line clips): take the path for a while
+    const moved = Math.hypot(e.x - (e.lastX ?? e.x), e.z - (e.lastZ ?? e.z));
+    e.lastX = e.x;
+    e.lastZ = e.z;
+    e.held = moved < dt * 0.3 ? (e.held ?? 0) + dt : 0;
+    if (e.held > 0.4) {
+      e.detour = 2;
+      e.held = 0;
+    }
+    e.detour = Math.max(0, (e.detour ?? 0) - dt);
+    e.repath = (e.repath ?? 0) - dt;
+    if (!e.detour && this.clearRun(e, gx, gz)) {
+      e.path = null;
+      return [dx / d, dz / d];
+    }
+    const sx = Math.floor(e.x), sz = Math.floor(e.z), tx = Math.floor(gx), tz = Math.floor(gz), goal = tx + ',' + tz;
+    if (sx === tx && sz === tz) return [dx / d, dz / d];
+    if (!e.path || e.repath <= 0 || e.pathGoal !== goal) {
+      e.path = findPath(sx, sz, tx, tz, (x, z) => this.standTile(x, z), (ax, az, bx, bz) => climbable(this.gen.tile(ax, az).h, this.gen.tile(bx, bz).h));
+      e.pathGoal = goal;
+      e.repath = 0.6 + Math.random() * 0.4; // the quarry moves, and so may the walls
+    }
+    while (e.path.length && Math.hypot(e.path[0][0] + 0.5 - e.x, e.path[0][1] + 0.5 - e.z) < 0.2) e.path.shift();
+    if (!e.path.length) return [0, 0];
+    const wx = e.path[0][0] + 0.5 - e.x, wz = e.path[0][1] + 0.5 - e.z, wd = Math.hypot(wx, wz);
+    return [wx / wd, wz / wd];
   }
 
   spawnEnemy(x, z, kind = 'gloomling') {
@@ -1673,9 +1752,13 @@ export class Game {
   }
 
   trySpawnEnemy() {
-    const p = this.player, a = Math.random() * Math.PI * 2, r = 14 + Math.random() * 7;
-    const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
-    if (!this.enemyCanStand(x, z) || this.nearCampfire(x, z, 8)) return null;
+    const p = this.player, a = Math.random() * Math.PI * 2;
+    // with a village close by, some of the night's creatures come out of the dark around it and not around you
+    const village = Math.random() < 0.4 ? this.gen.settlementsNear(p.x, p.z, 26).find((st) => st.kind === 'village') : null;
+    const r = village ? village.radius + 3 + Math.random() * 6 : 14 + Math.random() * 7;
+    const x = (village ? village.x + 0.5 : p.x) + Math.cos(a) * r, z = (village ? village.z + 0.5 : p.z) + Math.sin(a) * r;
+    if (village && Math.hypot(x - p.x, z - p.z) < 9) return null; // never right beside you
+    if (!this.enemyCanStand(x, z) || this.nearCampfire(x, z, 8, true)) return null;
     const roll = Math.random();
     const kind = this.day >= 4 && roll < 0.22 ? 'brute' : this.day >= 3 && roll > 0.78 ? 'spitter' : 'gloomling';
     return this.spawnEnemy(x, z, kind);
@@ -1694,7 +1777,7 @@ export class Game {
 
   removeEnemy(e) {
     this.enemies.splice(this.enemies.indexOf(e), 1);
-    this.emit('enemygone', { x: e.x, z: e.z });
+    this.emit('enemygone', { x: e.x, z: e.z, kind: e.kind });
   }
 
   updateEnemies(dt) {
@@ -1731,13 +1814,20 @@ export class Game {
         this.trySpawnEnemy();
       }
     }
+    if ((this.standAge -= dt) <= 0) {
+      this.standAge = 0.5;
+      this.standTiles.clear();
+    }
     for (const e of [...this.enemies]) {
-      const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
+      const away = Math.hypot(p.x - e.x, p.z - e.z); // from the player, whoever it is after
       const sea = !!ENEMY_KINDS[e.kind].sea;
       // land creatures hunt at night; sea creatures hunt whoever is in deep water
       const spec = ENEMY_KINDS[e.kind];
       const hunting = sea ? this.swimming : spec.mountain ? true : night;
-      const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanStand(x, z));
+      // what it is after: you, or a villager who is nearer to it than you are
+      const prey = hunting && !sea ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
+      const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
+      const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z));
       if (!night && !sea && !spec.mountain) e.hp -= dt * 3; // daylight burns the night creatures away
       if (e.poison > 0) {
         // venom or fire from an enhanced weapon: a point of damage a second, and the kill still counts
@@ -1748,7 +1838,7 @@ export class Game {
           continue;
         }
       }
-      if (e.hp <= 0 || d > 48) {
+      if (e.hp <= 0 || away > 48) {
         this.removeEnemy(e);
         continue;
       }
@@ -1765,8 +1855,9 @@ export class Game {
       } else if (spec.ranged && hunting && d < 16) {
         // keep about six tiles away: close in when far, back off when near, and spit when in range
         const dir = d > 7 ? 1 : d < 4.5 ? -1 : 0;
-        mx = (dx / d) * spec.speed * pace * dir * dt;
-        mz = (dz / d) * spec.speed * pace * dir * dt;
+        const [ux, uz] = dir > 0 ? this.chase(e, quarry.x, quarry.z, dt) : [(dx / d) * dir, (dz / d) * dir];
+        mx = ux * spec.speed * pace * dt;
+        mz = uz * spec.speed * pace * dt;
         if (d < 9 && e.cool <= 0) {
           e.cool = 2.6;
           e.strike = 0.35;
@@ -1774,8 +1865,10 @@ export class Game {
           this.emit('spit', { x: e.x, z: e.z });
         }
       } else if (hunting && d < (sea ? 11 : spec.mountain ? 10 : 16) && d > 0.6) {
-        mx = (dx / d) * spec.speed * pace * dt;
-        mz = (dz / d) * spec.speed * pace * dt;
+        // creatures on foot find their way round walls, trees, water and cliffs
+        const [ux, uz] = sea ? [dx / d, dz / d] : this.chase(e, quarry.x, quarry.z, dt);
+        mx = ux * spec.speed * pace * dt;
+        mz = uz * spec.speed * pace * dt;
       } else if (d >= 16) {
         // idle wander
         if ((e.wait -= dt) <= 0) {
@@ -1803,16 +1896,17 @@ export class Game {
       e.moving = mx !== 0 || mz !== 0;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
       // a creature on the ground cannot reach someone on the storey above it
-      const level = sea ? 0 : Math.abs(p.y - e.y) > 1.1;
+      const level = sea ? 0 : Math.abs((prey ? this.ground(prey.x, prey.z) : p.y) - e.y) > 1.1;
       if (hunting && !spec.ranged && !level && reach < 0.95 && e.cool <= 0 && e.stun <= 0) {
         e.cool = 1.3;
         e.strike = 0.35;
-        this.hurt(ENEMY_KINDS[e.kind].damage * this.rules.enemyDamage, e);
+        if (prey) this.villagers.hurt(prey, spec.damage);
+        else this.hurt(spec.damage * this.rules.enemyDamage, e);
       }
     }
   }
 
-  // Spit in flight: it stops at walls and hurts the player if it lands.
+  // Spit in flight: it stops at walls and hurts the player, or a villager, if it lands.
   updateProjectiles(dt) {
     const p = this.player;
     for (const s of [...this.projectiles]) {
@@ -1821,8 +1915,60 @@ export class Game {
       s.life -= dt;
       const hit = Math.hypot(s.x - p.x, s.z - p.z) < 0.55 && Math.abs(s.y - p.y - 0.7) < 1.2;
       const wall = OBJECTS[this.world.get(Math.floor(s.x), Math.floor(s.z))?.t]?.block;
+      const struck = hit || wall ? null : this.villagers.list.find((v) => !v.guard && Math.hypot(s.x - v.x, s.z - v.z) < 0.5 && Math.abs(s.y - this.ground(v.x, v.z) - 0.7) < 1.2);
       if (hit) this.hurt(s.damage * this.rules.enemyDamage, s);
-      if (hit || wall || s.life <= 0) this.projectiles.splice(this.projectiles.indexOf(s), 1);
+      if (struck) this.villagers.hurt(struck, s.damage);
+      if (hit || struck || wall || s.life <= 0) this.projectiles.splice(this.projectiles.indexOf(s), 1);
+    }
+  }
+
+  // ---- castle defences ----
+  // Every tower on a castle's wall looses bolts at any creature that comes within range, so the
+  // ground before a castle is a safe place to run to. What a tower kills leaves nothing behind.
+  updateDefences(dt) {
+    for (const b of [...this.bolts]) {
+      const e = b.target, gone = !this.enemies.includes(e);
+      const dx = e.x - b.x, dy = e.y + 0.5 - b.y, dz = e.z - b.z, d = Math.hypot(dx, dy, dz) || 0.001;
+      const step = BOLT_SPEED * dt;
+      if (gone || (b.life -= dt) <= 0) this.bolts.splice(this.bolts.indexOf(b), 1);
+      else if (d > step) Object.assign(b, { x: b.x + (dx / d) * step, y: b.y + (dy / d) * step, z: b.z + (dz / d) * step, vx: dx / d, vy: dy / d, vz: dz / d });
+      else {
+        this.bolts.splice(this.bolts.indexOf(b), 1);
+        e.hp -= TOWER_HIT;
+        e.stun = Math.max(e.stun ?? 0, 0.3);
+        e.kx = (dx / d) * 4;
+        e.kz = (dz / d) * 4;
+        this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), object: 'guard', destroyed: e.hp <= 0 });
+        if (e.hp <= 0) this.removeEnemy(e);
+      }
+    }
+    if ((this.towerScan -= dt) > 0) return;
+    for (const [key, wait] of this.towerCool) {
+      if (wait <= 0.25) this.towerCool.delete(key);
+      else this.towerCool.set(key, wait - 0.25);
+    }
+    this.towerScan = 0.25;
+    if (!this.enemies.length) return;
+    const p = this.player;
+    for (const st of this.gen.settlementsNear(p.x, p.z, 140)) {
+      if (st.kind !== 'castle') continue;
+      for (const tower of castleTowers(st)) {
+        const key = tower.x + ',' + tower.z;
+        if (this.towerCool.has(key)) continue;
+        let foe = null, best = TOWER_RANGE;
+        for (const e of this.enemies) {
+          const d = Math.hypot(e.x - tower.x - 0.5, e.z - tower.z - 0.5);
+          // not one that the bolts already in the air will finish
+          if (d < best && !ENEMY_KINDS[e.kind].sea && this.bolts.filter((b) => b.target === e).length * TOWER_HIT < e.hp) {
+            foe = e;
+            best = d;
+          }
+        }
+        if (!foe) continue;
+        this.towerCool.set(key, TOWER_RELOAD);
+        this.bolts.push({ x: tower.x + 0.5, y: st.h + STOREY * 3.5, z: tower.z + 0.5, vx: 0, vy: -1, vz: 0, target: foe, life: 3 });
+        this.emit('bolt', { x: tower.x + 0.5, z: tower.z + 0.5 });
+      }
     }
   }
 
@@ -1979,6 +2125,7 @@ export class Game {
     this.encounters.step(this, dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
+    this.updateDefences(dt);
     // breath: runs down with your head under water, comes back quickly at the surface
     const pl = this.player, under = this.submerged;
     if (under) {

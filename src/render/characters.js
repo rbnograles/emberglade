@@ -512,9 +512,9 @@ export class Enemies {
   constructor(scene, game) {
     this.scene = scene;
     this.game = game;
-    this.material = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x2a1f44 });
-    // per kind: the body geometry, and each part's geometry moved so its pivot is the origin
+    // per kind: its own faint glow, the body geometry, and each part's geometry moved so its pivot is the origin
     this.kinds = Object.fromEntries(Object.entries(ENEMY_RIGS).map(([kind, rig]) => [kind, {
+      material: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: rig.glow }),
       body: toGeometry(rig.body),
       parts: rig.parts.map((p) => ({ ...p, geometry: toGeometry(p.model).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]) })),
     }]));
@@ -522,6 +522,10 @@ export class Enemies {
     this.spitGeo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
     this.spitMat = new THREE.MeshBasicMaterial({ color: 0xb8f25a });
     this.spits = [];
+    // castle tower bolts in flight
+    this.boltGeo = new THREE.BoxGeometry(0.09, 0.09, 0.8);
+    this.boltMat = new THREE.MeshBasicMaterial({ color: 0xfff1c2 });
+    this.boltMeshes = [];
     this.shown = new Map(); // enemy id -> { group, parts: [{ mesh, kind, phase }], step }
   }
 
@@ -529,7 +533,7 @@ export class Enemies {
     const kind = this.kinds[e.kind], group = new THREE.Group();
     const entry = { group, parts: [], step: 0 };
     const mesh = (geometry) => {
-      const m = new THREE.Mesh(geometry, this.material);
+      const m = new THREE.Mesh(geometry, kind.material);
       m.castShadow = true;
       group.add(m);
       return m;
@@ -593,6 +597,20 @@ export class Enemies {
         s.position.set(shots[i].x, shots[i].y, shots[i].z);
         s.rotation.set(clock * 9, clock * 7, 0);
       }
+    });
+    // one pale shaft per tower bolt, pointing the way it flies
+    const bolts = this.game.bolts ?? [];
+    while (this.boltMeshes.length < bolts.length) {
+      const m = new THREE.Mesh(this.boltGeo, this.boltMat);
+      this.scene.add(m);
+      this.boltMeshes.push(m);
+    }
+    this.boltMeshes.forEach((m, i) => {
+      m.visible = i < bolts.length;
+      if (!m.visible) return;
+      const b = bolts[i];
+      m.position.set(b.x, b.y, b.z);
+      m.lookAt(b.x + b.vx, b.y + b.vy, b.z + b.vz);
     });
   }
 }

@@ -900,6 +900,69 @@ describe('castle starts, guards and digging', () => {
     expect(g.goals.toJSON()).toEqual(kills);
   });
 
+  it('keeps creatures out of a castle, and its towers shoot down those that come near', () => {
+    const g = new Game(null), { x, z } = g.player.spawn;
+    const castle = g.gen.settlementsNear(x, z, 2400).find((st) => st.kind === 'castle');
+    const cx = castle.x + castle.court.dx, cz = castle.z + castle.court.dz;
+    // nowhere inside the walls will hold a creature, so none spawns or walks there
+    for (const [dx, dz] of [[0, 0], [10, 30], [-40, -40], [45, 0], [0, 46]]) expect(g.enemyCanStand(cx + dx + 0.5, cz + dz + 0.5)).toBe(false);
+    // out beyond the cliff, in reach of a corner tower
+    g.player.x = cx + 58.5;
+    g.player.z = cz + 58.5;
+    const foe = g.spawnEnemy(cx + 54.5, cz + 54.5, 'brute'), xp = g.progress.xp, kills = g.goals.toJSON();
+    let loosed = 0;
+    g.on((type) => { if (type === 'bolt') loosed++; });
+    for (let i = 0; i < 400 && g.enemies.includes(foe); i++) g.updateDefences(0.05);
+    expect(loosed).toBeGreaterThan(1);
+    expect(g.enemies.includes(foe)).toBe(false);
+    expect(g.progress.xp).toBe(xp); // a tower's kill is not the player's
+    expect(g.goals.toJSON()).toEqual(kills);
+    for (let i = 0; i < 20; i++) g.updateDefences(0.05);
+    expect(g.bolts.length).toBe(0);
+    // far from any castle the towers have nothing to say
+    const stray = g.spawnEnemy(cx + 120.5, cz + 120.5, 'brute');
+    for (let i = 0; i < 100; i++) g.updateDefences(0.05);
+    expect(stray.hp).toBe(ENEMY_KINDS.brute.hp);
+  });
+
+  it('lets creatures raid a village: its people run, are hurt, and are back in the morning', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 1, village.z + 2);
+    g.villagers.tick(0.1);
+    const first = g.villagers.list[0], homes = new Map(g.villagers.list.map((x) => [x.id, { x: x.x, z: x.z }]));
+    // the player stands well off, so the creature has only the village to go for
+    g.player.x = village.x + 24.5;
+    g.spawnTimer = Infinity;
+    g.time = 0.7;
+    const foe = g.spawnEnemy(first.x + 3, first.z, 'frostprowler');
+    foe.cool = 0;
+    expect(g.villagers.preyNear(foe, Math.hypot(g.player.x - foe.x, g.player.z - foe.z))).toBeTruthy();
+    expect(g.villagers.preyNear(foe, 0)).toBe(null); // with the player nearer still, it goes for the player
+    const health = g.player.health, people = [...g.villagers.list];
+    for (let i = 0; i < 30 * 90 && !g.villagers.down.size; i++) {
+      g.villagers.tick(1 / 30);
+      g.updateEnemies(1 / 30);
+      foe.hp = 12; // keep it in the fight
+    }
+    const [id] = [...g.villagers.down.keys()], v = people.find((x) => x.id === id);
+    expect(Math.hypot(v.x - homes.get(id).x, v.z - homes.get(id).z)).toBeGreaterThan(0.5); // ran from it
+    expect(g.villagers.list.includes(v)).toBe(false);
+    expect(g.villagers.down.get(id)).toBe(g.day + 1);
+    expect(g.player.health).toBe(health);
+    // still indoors for the rest of the night, and out again once the next day has come
+    g.removeEnemy(foe);
+    g.villagers.scan = 0;
+    g.villagers.tick(0.1);
+    expect(g.villagers.list.some((x) => x.id === id)).toBe(false);
+    g.day++;
+    g.time = 0.2;
+    g.villagers.scan = 0;
+    g.villagers.tick(0.1);
+    expect(g.villagers.list.find((x) => x.id === id).hp).toBeGreaterThan(0);
+    expect(g.villagers.down.size).toBe(0);
+  });
+
   it('digs the ground down with a shovel and builds it back up with dirt', () => {
     const g = new Game({ seed: 1 }), p = g.player;
     let tx = 0, tz = 0;

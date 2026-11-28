@@ -42,6 +42,9 @@ const HAIR = [0x2b2b33, 0x6b3f24, 0xa8743c, 0xe9c545, 0xd9432f, 0xf2efe6];
 const SHIRT = { farmer: 0x6a9a4e, hunter: 0x8a5a34, smith: 0x5a6b7a, trader: 0xb0558a, guard: 0x7a2f3a };
 const STYLES = ['short', 'long', 'tuft', 'bald'];
 const RANGE = 70; // villagers are only kept in mind this close to the player
+const VILLAGER_HP = 6; // what a villager can take before going indoors until morning
+const PREY_SIGHT = 12; // tiles: a hunting creature goes for a villager this close, if you are no nearer
+const FRIGHT = 6; // tiles: a villager runs from any creature this close
 
 // The people of one village, at their starting spots.
 export function villagersOf(st, seed) {
@@ -51,7 +54,7 @@ export function villagersOf(st, seed) {
     const role = guard ? 'guard' : ROLE_IDS[(i + ((hash2(st.x, st.z, seed + 320) * ROLE_IDS.length) | 0)) % ROLE_IDS.length]; // no two alike
     const home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
     return {
-      id: st.key + ':' + i, name: pick(NAMES, 321), role, guard, cool: 0, swing: 0, village: st.name, home, x: home.x, z: home.z, dir: 0, moving: false, wait: i,
+      id: st.key + ':' + i, name: pick(NAMES, 321), role, guard, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, home, x: home.x, z: home.z, dir: 0, moving: false, wait: i,
       look: { skin: pick(SKIN, 322), hair: pick(HAIR, 323), shirt: SHIRT[role], pants: 0x4a3a2c, style: pick(STYLES, 324) },
     };
   });
@@ -62,7 +65,60 @@ export class Villagers {
     this.game = game;
     this.list = [];
     this.known = new Set(); // villages whose people are in the list
+    this.down = new Map(); // villager id -> the day they come back out, for those a creature has hurt
     this.scan = 0;
+  }
+
+  // The villager a hunting creature goes for instead of the player: the nearest one in its sight
+  // who is closer to it than the player is (`away` tiles off). Guards are left to their own fight.
+  preyNear(e, away) {
+    let best = null, reach = Math.min(away, PREY_SIGHT);
+    for (const v of this.list) {
+      const d = v.guard ? Infinity : Math.hypot(v.x - e.x, v.z - e.z);
+      if (d < reach) {
+        best = v;
+        reach = d;
+      }
+    }
+    return best;
+  }
+
+  // A creature's blow lands on a villager. One who has taken too much goes indoors until morning.
+  hurt(v, amount) {
+    const g = this.game;
+    v.hp -= amount;
+    g.emit('hit', { x: Math.floor(v.x), z: Math.floor(v.z), object: 'villager', destroyed: false });
+    if (v.hp > 0) return;
+    this.list.splice(this.list.indexOf(v), 1);
+    this.down.set(v.id, g.day + 1);
+    g.toast(`${v.name} of ${v.village} is hurt and has gone indoors until morning`);
+  }
+
+  // Run from the nearest creature that has come too close. Returns true while there is one.
+  flee(v, dt) {
+    const g = this.game;
+    let foe = null, best = FRIGHT;
+    for (const e of g.enemies) {
+      const d = Math.hypot(e.x - v.x, e.z - v.z);
+      if (d < best) {
+        foe = e;
+        best = d;
+      }
+    }
+    if (!foe) return false;
+    v.goal = null;
+    const away = Math.atan2(v.z - foe.z, v.x - foe.x);
+    // straight away from it, or failing that off to one side
+    for (const turn of [0, 0.9, -0.9, 1.6, -1.6]) {
+      const nx = v.x + Math.cos(away + turn) * dt * 2.3, nz = v.z + Math.sin(away + turn) * dt * 2.3;
+      if (g.blocked(nx, nz, 0.25, true)) continue;
+      v.dir = Math.atan2(nx - v.x, nz - v.z);
+      v.x = nx;
+      v.z = nz;
+      v.moving = true;
+      break;
+    }
+    return true;
   }
 
   // The villager close enough to talk to, or null.
@@ -142,7 +198,15 @@ export class Villagers {
       for (const st of here) {
         if (this.known.has(st.key)) continue;
         this.known.add(st.key);
-        this.list.push(...villagersOf(st, g.seed));
+        this.list.push(...villagersOf(st, g.seed).filter((v) => !this.down.has(v.id)));
+      }
+      // the hurt come back out once their morning has come
+      for (const [id, day] of this.down) {
+        if (g.day < day || g.isNight) continue;
+        this.down.delete(id);
+        const st = here.find((s) => id.startsWith(s.key + ':'));
+        const back = st && !this.list.some((v) => v.id === id) && villagersOf(st, g.seed).find((v) => v.id === id);
+        if (back) this.list.push(back);
       }
       for (const key of [...this.known]) {
         if (keys.has(key)) continue;
@@ -155,6 +219,8 @@ export class Villagers {
       v.moving = false;
       v.swing = Math.max(0, v.swing - dt);
       if (v.guard && this.defend(v, dt)) continue;
+      if (!g.isNight) v.hp = VILLAGER_HP; // a day's rest mends them
+      if (!v.guard && this.flee(v, dt)) continue;
       if (toPlayer < 3) {
         // someone is here: stop and face them
         v.dir = Math.atan2(p.x - v.x, p.z - v.z);
