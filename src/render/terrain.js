@@ -1,7 +1,8 @@
 import { hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, WATER_COLORS, SEABED_COLORS, LAVA_COLORS, ICE_COLORS } from '../world/biomes.js';
 import { WATER_Y } from '../world/worldgen.js';
-import { floorOf, solids } from '../world/columns.js';
+import { floorOf, solids, BLOCK } from '../world/columns.js';
+import { MATERIALS, materialAt } from '../world/blocks.js';
 import { rgb } from './voxel.js';
 
 export const CHUNK = 16;
@@ -11,7 +12,6 @@ const GROUND = Object.fromEntries(Object.entries(BIOMES).map(([k, b]) => [k, lin
 const SHORE_GROUND = linearPair(SHORE.ground);
 const WATER = linearPair(WATER_COLORS);
 const SIDE_TINT = rgb(0x9a7a5a);
-const DIRT = linearPair([0x8f633f, 0x7a5233]); // ground the player has dug shows bare earth
 const SEABED = [rgb(SEABED_COLORS.shallow), rgb(SEABED_COLORS.deep)];
 const LAVA = linearPair(LAVA_COLORS), ICE = linearPair(ICE_COLORS), BOIL = linearPair([0xd9703a, 0xc25a2e]);
 const STONE = linearPair([0xb8b4a8, 0xa39f94]); // bare patches on the tops of the stacks
@@ -20,6 +20,20 @@ const ROCK = { stacks: 1, table: 2, canyon: 3 }; // which layered rock a cliff i
 const DEEP = 0.62; // a bank is darker at its foot than at its lip
 const WHITE = [1, 1, 1];
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const EARTH = rgb(0x8f633f), ROCKFACE = rgb(0x8d8f93); // the colours of bare earth and bare stone
+
+// The colour of a block of the ground, by what it is made of. Turf is the caller's business: it
+// takes the colour of the tile's own ground.
+function blockColour(material) {
+  if (material === 'earth' || material === 'turf') return EARTH;
+  const ore = MATERIALS[material].color;
+  if (ore === undefined) return ROCKFACE;
+  // ore: the stone it sits in, flecked half and half with its own colour
+  const c = rgb(ore);
+  return [0, 1, 2].map((i) => (ROCKFACE[i] + c[i]) / 2);
+}
+// Has the player changed this tile's ground, so that its faces are drawn block by block?
+const changed = (t) => t.h0 !== undefined || !!t.hollows || !!t.put;
 
 // The parts of the range a..b that none of `covers` (ranges, lowest first) fill.
 export function gaps(a, b, covers) {
@@ -89,6 +103,7 @@ function wall(land, dir, x, z, y0, y1, c, lo, hi, kind) {
 // water surface, and the glowing lava.
 export function buildTerrain(gen, cx, cz) {
   const land = maker(true), water = maker(), lava = maker();
+  const seed = gen.seed ?? 0;
   for (let z = cz * CHUNK; z < (cz + 1) * CHUNK; z++) {
     for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) {
       const t = gen.tile(x, z);
@@ -115,8 +130,13 @@ export function buildTerrain(gen, cx, cz) {
         water.quad([[x, WATER_Y, z], [x, WATER_Y, z + 1], [x + 1, WATER_Y, z + 1], [x + 1, WATER_Y, z]], [0, 1, 0], w, [foam(x, z), foam(x, z + 1), foam(x + 1, z + 1), foam(x + 1, z)]);
       } else {
         // ground under rock keeps its biome's own colour: the bare stone patches belong to the top
-        const pair = t.h0 !== undefined && t.h < t.h0 ? DIRT : t.ice ? ICE : t.shore ? SHORE_GROUND : t.slabs ? GROUND[t.biome] : sky;
+        const pair = t.ice ? ICE : t.shore ? SHORE_GROUND : t.slabs ? GROUND[t.biome] : sky;
         c = [0, 1, 2].map((i) => (pair[0][i] + (pair[1][i] - pair[0][i]) * k) * shade);
+        // ground that has been dug down or built up shows what its top block is made of
+        if (changed(t)) {
+          const m = materialAt(seed, t, x, t.h - BLOCK, z);
+          if (m !== 'turf') c = blockColour(m).map((v) => v * shade);
+        }
         // lava glows: it gets its own unlit layer just above the rock
         if (t.lava) {
           const g = [0, 1, 2].map((i) => LAVA[0][i] + (LAVA[1][i] - LAVA[0][i]) * k);
@@ -146,10 +166,18 @@ export function buildTerrain(gen, cx, cz) {
       // rock does not cover. In rugged country they are layered rock under a lip in the colour of
       // the top; elsewhere a bank in the darkened colour of the ground.
       const kind = ROCK[t.land] ?? 0;
-      const mine = t.slabs ? solids(t) : null;
+      // hollows dug under the surface: a dim floor in the colour of what it is cut into, and a dark roof
+      if (t.hollows) {
+        for (const [lo, hi] of t.hollows) {
+          const floor = blockColour(materialAt(seed, t, x, lo - BLOCK, z)).map((v) => v * shade * 0.6);
+          land.quad([[x, lo, z], [x, lo, z + 1], [x + 1, lo, z + 1], [x + 1, lo, z]], [0, 1, 0], floor);
+          land.quad([[x, hi, z], [x + 1, hi, z], [x + 1, hi, z + 1], [x, hi, z + 1]], [0, -1, 0], UNDERSIDE);
+        }
+      }
+      const mine = t.slabs || t.hollows ? solids(t) : null;
       AROUND.forEach(([dx, dz], dir) => {
         const nt = gen.tile(x + dx, z + dz), nh = floorOf(nt);
-        if (!mine && !nt.slabs && nh >= h) return; // the usual case: nothing to draw
+        if (!mine && !nt.slabs && !nt.hollows && nh >= h) return; // the usual case: nothing to draw
         const theirs = solids(nt);
         // a face seen from under the neighbour's rock is as dim as the ground there
         const roofed = nt.slabs ? dimmed(cover(gen, x + dx, z + dz)) : 1;
@@ -158,6 +186,16 @@ export function buildTerrain(gen, cx, cz) {
           // the dark stone of a castle's cliff, or the darkened colour of the ground
           const bank = t.cliff ? [0.16, 0.17, 0.18].map((v) => v * shade) : lipColour.map((v, j) => v * 0.45 + SIDE_TINT[j] * 0.3);
           for (const [y0, y1] of gaps(a, b, theirs)) {
+            // changed ground, or the wall of a hollow in the tile beside it: each block in its own colour
+            if (changed(t) || nt.hollows) {
+              for (let y = y0; y < y1; y += BLOCK) {
+                const m = materialAt(seed, t, x, y, z), colour = m === 'turf' ? bank : blockColour(m).map((v) => v * shade * 0.8);
+                // the walls of a hollow are dim
+                const dim = (nt.hollows && nt.hollows.some((hh) => hh[0] <= y && y < hh[1])) || (t.hollows && y < h) ? 0.6 : 1;
+                wall(land, dir, x, z, y, Math.min(y1, y + BLOCK), colour, dim, dim, 0);
+              }
+              continue;
+            }
             const under = nt.slabs && y1 <= nt.slabs[0][0] ? roofed : 1;
             if (!kind) {
               wall(land, dir, x, z, y0, y1, bank, DEEP * under, under, 0);

@@ -4,6 +4,7 @@ import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../sr
 import { ITEMS } from '../src/game/items.js';
 import { Worldgen } from '../src/world/worldgen.js';
 import { Game } from '../src/game/game.js';
+import { buildTerrain, CHUNK } from '../src/render/terrain.js';
 
 describe('a column with hollows dug in it', () => {
   const t = { h: 10, hollows: [[2, 4]], slabs: [[14, 16]] };
@@ -506,5 +507,45 @@ describe('placing blocks', () => {
     g.placeBlock(top(2, 0, 0.5));
     expect(g.gen.tile(2, 0).h).toBe(1);
     expect(g.standY(2.5, 0.5, 1)).toBe(1);
+  });
+});
+
+const flat = (tiles = {}) => ({
+  seed: 1,
+  tile: (x, z) => ({ h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, ...tiles[x + ',' + z] }),
+});
+const quads = (mesh) => mesh.idx.length / 6;
+
+describe('drawing changed ground', () => {
+  it('draws untouched ground exactly as before', () => {
+    expect(quads(buildTerrain(flat(), 0, 0).land)).toBe(CHUNK * CHUNK);
+    // a plain 3-high block: one wall per side, as it always was
+    expect(quads(buildTerrain(flat({ '5,5': { h: 3 } }), 0, 0).land)).toBe(CHUNK * CHUNK + 4);
+  });
+
+  it('draws a hollow with a floor, a roof, and its mouth open on every side', () => {
+    // a 5-high pillar with a hollow from 1 to 2 through it: walls below (0..1) and above (2..5) the hollow
+    const { land } = buildTerrain(flat({ '5,5': { h: 5, hollows: [[1, 2]] } }), 0, 0);
+    // per side: 2 blocks below the hollow + 6 above, drawn block by block; plus the hollow's floor and roof
+    expect(quads(land)).toBe(CHUNK * CHUNK + 4 * 8 + 2);
+    const ys = [];
+    for (let i = 0; i < land.pos.length; i += 3) if (land.pos[i] === 6 && land.norm[i] === 1) ys.push(land.pos[i + 1]);
+    expect(ys.some((y) => y > 1 && y < 2)).toBe(false); // nothing drawn across the mouth
+  });
+
+  it('draws the wall of a tunnel on the solid tile beside it', () => {
+    const { land } = buildTerrain(flat({ '5,5': { h: 5, hollows: [[0, 2]] }, '6,5': { h: 5 } }), 0, 0);
+    const ys = [];
+    for (let i = 0; i < land.pos.length; i += 3) if (land.pos[i] === 6 && land.norm[i] === -1) ys.push(land.pos[i + 1]);
+    expect(Math.min(...ys)).toBe(0);
+    expect(Math.max(...ys)).toBe(2);
+  });
+
+  it('colours dug-out ground by what it is made of', () => {
+    const grass = buildTerrain(flat({ '5,5': { h: 6 } }), 0, 0).land, dug = buildTerrain(flat({ '5,5': { h: 3, h0: 6 } }), 0, 0).land;
+    const at = (5 * CHUNK + 5) * 4 * 3; // the first square of tile (5,5) is its top
+    const g = [grass.col[at], grass.col[at + 1], grass.col[at + 2]], d = [dug.col[at], dug.col[at + 1], dug.col[at + 2]];
+    expect(g[1]).toBeGreaterThan(g[0]); // grass is green
+    expect(d[1] - d[0]).toBeLessThan(g[1] - g[0]); // three tiles down is stone or ore, never grass
   });
 });
