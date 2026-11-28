@@ -25,6 +25,7 @@ import { cropFor } from './world/crops.js';
 import { OBJECTS } from './world/objects.js';
 import { WATER_Y } from './world/worldgen.js';
 import { STOREY } from './world/worldstate.js';
+import { BLOCK } from './world/columns.js';
 import { ITEMS } from './game/items.js';
 import { buildModels, buildItemModels } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
@@ -142,6 +143,10 @@ marker.rotation.set(-Math.PI / 2, 0, Math.PI / 4);
 marker.renderOrder = 10;
 marker.visible = false;
 scene.add(marker);
+// The piece of ground a swing would take, or the block that would be laid: an outline box.
+const blockMarker = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+blockMarker.visible = false;
+scene.add(blockMarker);
 
 const hud = new Hud(game);
 startCloud();
@@ -668,6 +673,7 @@ function toolVerb() {
   if (pickFoe()) return 'Attack';
   const need = touchNeed();
   if (need) return NEED_LABEL[need];
+  if (game.minesGround(target?.block) && !game.mineProblem(target.block)) return 'Mine';
   const obj = target?.reach ? objAt(target.x, target.z) : null;
   return objectToolVerb(ITEMS[game.held?.id]?.tool, obj);
 }
@@ -759,7 +765,18 @@ function pickTarget() {
     const n = hit.face.normal;
     best = [Math.floor(pt.x - n.x * 0.01), Math.floor(pt.z - n.z * 0.01)];
   }
-  return { x: best[0], z: best[1], reach: game.inReach(best[0], best[1]), px: pt.x, pz: pt.z };
+  // On the ground itself, which block the cursor is on: the one just inside the face it touches,
+  // and the empty one just outside it (where a block would be laid).
+  let block = null;
+  if (hit.object.material === chunks.terrainMat) {
+    const n = hit.face.normal, e = 0.01;
+    block = {
+      x: Math.floor(pt.x - n.x * e), z: Math.floor(pt.z - n.z * e), y: Math.floor((pt.y - n.y * e) / BLOCK) * BLOCK,
+      face: n.y > 0.5 ? 'top' : n.y < -0.5 ? 'bottom' : 'side',
+      ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.floor((pt.y + n.y * e) / BLOCK) * BLOCK,
+    };
+  }
+  return { x: best[0], z: best[1], reach: game.inReach(best[0], best[1]), px: pt.x, pz: pt.z, block };
 }
 
 // The creature a swing would hit: the one under the cursor if it is close enough, else one right next to the player.
@@ -1089,6 +1106,18 @@ function step(dt) {
     const tt = game.gen.tile(target.x, target.z);
     marker.position.set(target.x + 0.5, (tt.water && game.submerged ? tt.bed : tt.h) + game.buildLevel * STOREY + 0.04, target.z + 0.5);
   }
+  // the block outline: where a laid block would go, or the piece a swing would take
+  const aimed = target?.block, laying = !!aimed && !!ITEMS[game.held?.id]?.lay;
+  const digging = !!aimed && !laying && game.minesGround(aimed);
+  blockMarker.visible = laying || digging;
+  if (blockMarker.visible) {
+    const [y0, y1] = laying ? [aimed.oy, aimed.oy + BLOCK] : game.pieceAt(aimed);
+    const ok = laying ? !game.placeBlockProblem(aimed) : !game.mineProblem(aimed);
+    blockMarker.position.set((laying ? aimed.ox : aimed.x) + 0.5, (y0 + y1) / 2, (laying ? aimed.oz : aimed.z) + 0.5);
+    blockMarker.scale.set(1.02, y1 - y0 + 0.02, 1.02);
+    blockMarker.material.color.setHex(ok ? 0xffffff : 0xff6a5a);
+    marker.visible = false; // the box says it all
+  }
   updateGhost();
   swingCooldown -= dt;
   // holding the Place button keeps building as you walk: floors and walls go down in a row
@@ -1129,12 +1158,12 @@ function step(dt) {
       game.attack(foe);
       sparks.burst(foe.x, foe.y + 0.6, foe.z, 0xfff6e3, 8);
     }
-  } else if (wantUse && target?.reach && swingCooldown <= 0 && !riding) {
+  } else if (wantUse && (target?.reach || game.minesGround(target?.block)) && swingCooldown <= 0 && !riding) {
     swingCooldown = game.swingTime;
     const obj = game.world.get(target.x, target.z);
     hitColor = obj ? colorFor(obj.t) : 0xffffff;
     hitSound = !obj ? 'pick' : obj.t.startsWith('tree_') ? 'chop' : OBJECTS[obj.t].tool === 'pickaxe' ? 'mine' : OBJECTS[obj.t].hp ? 'hit' : 'pick';
-    game.primary(target.x, target.z);
+    game.primary(target.x, target.z, target.block);
   } else if (wantUse && swingCooldown <= 0 && !riding) overNote();
 
   chunks.time.value = clock;
