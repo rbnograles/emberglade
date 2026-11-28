@@ -1014,7 +1014,7 @@ describe('mining the ground', () => {
   it('brings down what stood on a block that is mined away', () => {
     const g = madeWorld({ '1,0': { h: 3 } });
     g.world.set(1, 0, { t: 'wood_wall', placed: true });
-    g.world.setFloor(1, 0, 'floor', 1);
+    g.world.setFloor(1, 0, 'wood_floor', 1);
     holdItem(g, 'rime_pickaxe');
     // from the side, under the wall: the surface block stays, so the wall stays
     swing(g, side(1, 0, 0, 0), 9);
@@ -1025,7 +1025,7 @@ describe('mining the ground', () => {
     expect(g.world.get(1, 0)).toBe(null);
     expect(g.world.getFloor(1, 0, 1)).toBe(null);
     expect(count(g, 'wood_wall')).toBe(1);
-    expect(count(g, 'floor')).toBe(1);
+    expect(count(g, 'wood_floor')).toBe(1);
   });
 
   it('will not drop a full chest', () => {

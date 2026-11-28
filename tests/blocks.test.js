@@ -299,3 +299,140 @@ describe('moving through hollows', () => {
     expect(g.playerLevel).toBe(0);
   });
 });
+
+const holdItem = (g, id, n = 1) => {
+  g.inv.slots[0] = id ? { id, n } : null;
+  g.selected = 0;
+};
+const count = (g, id) => g.inv.slots.reduce((sum, s) => sum + (s?.id === id ? s.n : 0), 0);
+const top = (x, z, h) => ({ x, z, y: h - 0.5, face: 'top', ox: x, oz: z, oy: h });
+const side = (x, z, y, ox) => ({ x, z, y, face: 'side', ox, oz: z, oy: y });
+const swing = (g, block, times) => { let broke = false; for (let i = 0; i < times; i++) broke = g.mineBlock(block); return broke; };
+
+describe('mining the ground', () => {
+  it('takes a piece one tile tall off the top with a few blows, and gives what it was', () => {
+    const g = madeWorld({ '1,0': { h: 2 } });
+    holdItem(g, null);
+    expect(g.pieceAt(top(1, 0, 2))).toEqual([1, 2]);
+    // turf and earth: two blows by hand each kind, the harder of the two decides
+    expect(swing(g, top(1, 0, 2), 1)).toBe(false);
+    expect(g.gen.tile(1, 0).h).toBe(2);
+    expect(swing(g, top(1, 0, 2), 1)).toBe(true);
+    expect(g.gen.tile(1, 0).h).toBe(1);
+    expect(g.gen.tile(1, 0).h0).toBe(2);
+    expect(count(g, 'dirt')).toBe(2);
+  });
+
+  it('is quicker with the right tool and no slower with the wrong one', () => {
+    const blows = (id) => {
+      const g = madeWorld({ '1,0': { h: 3 } });
+      holdItem(g, id);
+      // with the top tile already gone, the piece from 1 to 2 is a block of earth over one of stone
+      g.gen.setGround(1, 0, { h: 2 });
+      let n = 0;
+      while (!g.mineBlock(top(1, 0, 2)) && n < 50) n++;
+      return n + 1;
+    };
+    expect(blows(null)).toBe(6);
+    expect(blows('iron_axe')).toBe(6);
+    expect(blows('stone_pickaxe')).toBe(3);
+    expect(blows('rime_pickaxe')).toBe(2);
+  });
+
+  it('cuts a tunnel into a hillside in two bites a tile', () => {
+    const g = madeWorld({ '1,0': { h: 6 }, '2,0': { h: 6 } });
+    holdItem(g, 'rime_pickaxe');
+    expect(g.pieceAt(side(1, 0, 0, 0))).toEqual([0, 1]);
+    swing(g, side(1, 0, 0, 0), 9);
+    expect(g.gen.tile(1, 0).hollows).toEqual([[0, 1]]);
+    expect(g.gen.tile(1, 0).h).toBe(6);
+    // the block at head height: the piece is centred on it, so only the half still solid goes
+    expect(g.pieceAt(side(1, 0, 1, 0))).toEqual([0.5, 1.5]);
+    swing(g, side(1, 0, 1, 0), 9);
+    expect(g.gen.tile(1, 0).hollows).toEqual([[0, 1.5]]);
+    expect(g.canEnter(1.5, 0.5)).toBe(true);
+    expect(count(g, 'stone') + count(g, 'coal') + count(g, 'copper_ore') + count(g, 'iron_ore') + count(g, 'crystal')).toBe(3);
+  });
+
+  it('digs upward from inside and through a roof', () => {
+    const g = madeWorld({ '1,0': { h: 6, hollows: [[0, 2]] } });
+    put(g, 1, 0, 0);
+    holdItem(g, 'rime_pickaxe');
+    const up = { x: 1, z: 0, y: 2, face: 'bottom', ox: 1, oz: 0, oy: 1.5 };
+    expect(g.pieceAt(up)).toEqual([2, 3]);
+    swing(g, up, 9);
+    expect(g.gen.tile(1, 0).hollows).toEqual([[0, 3]]);
+  });
+
+  it('loses its progress when the aim moves to another piece', () => {
+    const g = madeWorld({ '1,0': { h: 2 }, '0,1': { h: 2 } });
+    holdItem(g, null);
+    g.mineBlock(top(1, 0, 2));
+    g.mineBlock(top(0, 1, 2));
+    expect(g.mineBlock(top(1, 0, 2))).toBe(false);
+    expect(g.gen.tile(1, 0).h).toBe(2);
+  });
+
+  it('refuses bedrock, settlements, air, water and what is out of reach', () => {
+    const g = madeWorld({ '1,0': { h: -29.5 }, '0,1': { h: 2, settled: true }, '-1,0': { h: -0.3, water: true, salt: false, bed: -0.9 }, '1,1': { h: -1 }, '2,1': { h: -0.3, water: true, salt: true, bed: -4 } });
+    expect(g.mineProblem(top(1, 0, -29.5))).toBe('Too far away: step closer');
+    put(g, 1, 0, -29.5);
+    expect(g.mineProblem({ x: 0, z: 0, y: -31, face: 'side', ox: 1, oz: 0, oy: -31 })).toBe('This rock will not break');
+    put(g, 0, 0, 0);
+    expect(g.mineProblem(top(0, 1, 2))).toBe('This ground belongs to the settlement');
+    expect(g.mineProblem({ x: 0, z: -1, y: 3, face: 'side', ox: 0, oz: 0, oy: 3 })).toBe('Nothing to mine there');
+    expect(g.mineProblem(top(-1, 0, -0.9))).toBe('Water would pour in'); // the bed of a pond
+    // below the waterline, beside the sea
+    put(g, 1, 1, -1);
+    expect(g.mineProblem(top(1, 1, -1))).toBe('Water would pour in');
+    // far above
+    const cliff = madeWorld({ '1,0': { h: 30 } });
+    expect(cliff.mineProblem(side(1, 0, 20, 0))).toBe('Too far away: step closer');
+    expect(cliff.mineProblem(side(1, 0, 0, 0))).toBe(null);
+  });
+
+  it('brings down what stood on a block that is mined away', () => {
+    const g = madeWorld({ '1,0': { h: 3 } });
+    g.world.set(1, 0, { t: 'wood_wall', placed: true });
+    g.world.setFloor(1, 0, 'wood_floor', 1);
+    holdItem(g, 'rime_pickaxe');
+    // from the side, under the wall: the surface block stays, so the wall stays
+    swing(g, side(1, 0, 0, 0), 9);
+    expect(g.world.get(1, 0)?.t).toBe('wood_wall');
+    // from the side, taking the surface block: wall and the floor above come down as items
+    swing(g, side(1, 0, 2.5, 0), 9);
+    expect(g.gen.tile(1, 0).h).toBeLessThan(3);
+    expect(g.world.get(1, 0)).toBe(null);
+    expect(g.world.getFloor(1, 0, 1)).toBe(null);
+    expect(count(g, 'wood_wall')).toBe(1);
+    expect(count(g, 'wood_floor')).toBe(1);
+  });
+
+  it('will not drop a full chest', () => {
+    const g = madeWorld({ '1,0': { h: 2 } });
+    g.world.set(1, 0, { t: 'chest', placed: true, items: [{ id: 'stone', n: 1 }] });
+    expect(g.mineProblem(top(1, 0, 2))).toBe('Empty it first');
+  });
+
+  it('gives back what the player laid there', () => {
+    const g = madeWorld({ '1,0': { h: 1 } });
+    g.gen.setGround(1, 0, { h: 2, put: [[1, 2, 'stone']] });
+    holdItem(g, 'rime_pickaxe');
+    swing(g, top(1, 0, 2), 9);
+    expect(count(g, 'stone')).toBe(2);
+    expect(g.gen.tile(1, 0).put).toBeUndefined();
+  });
+
+  it('mines ground on a left click unless something on the tile is the target', () => {
+    const g = madeWorld({ '1,0': { h: 4 }, '0,1': { h: 0 } });
+    expect(g.minesGround(top(0, 1, 0))).toBe(true);
+    g.world.set(0, 1, { t: 'boulder' });
+    expect(g.minesGround(top(0, 1, 0))).toBe(false); // the boulder is what gets hit
+    g.world.set(1, 0, { t: 'boulder' });
+    expect(g.minesGround(side(1, 0, 1, 0))).toBe(true); // the cliff under it is ground
+    expect(g.minesGround(null)).toBe(false);
+    holdItem(g, 'hoe');
+    g.world.remove(0, 1);
+    expect(g.minesGround(top(0, 1, 0))).toBe(false); // a hoe tills
+  });
+});
