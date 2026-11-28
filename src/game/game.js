@@ -9,7 +9,7 @@ import { Wildlife } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, DIG_STEP, DIG_LIMIT } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
-import { HEADROOM, PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, columnOf, mine, place } from '../world/columns.js';
+import { HEADROOM, PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place } from '../world/columns.js';
 import { WorldState, STOREY, TOP_LEVEL } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { OBJECTS } from '../world/objects.js';
@@ -423,7 +423,7 @@ export class Game {
       for (let tx = cx - 1; tx <= cx + 1; tx++) {
         // whoever walks on rock above a tile is clear of everything standing under it
         const here = this.gen.tile(tx, tz);
-        if (!animal && here.slabs && this.aloft(here)) continue;
+        if (!animal && ((here.slabs && this.aloft(here)) || this.under(here))) continue;
         if (level > 0) {
           const up = this.world.getAt(tx, tz, level), ud = up && OBJECTS[up.t];
           if (!ud || ud.stairs) continue;
@@ -462,6 +462,10 @@ export class Game {
     return t.water && WATER_Y - t.bed > SWIM_DEPTH;
   }
 
+  // Are these feet below the tile's surface, in a hollow dug under it? Then what stands on the
+  // ground above is another place, just as the ground under an arch is to someone on top of it.
+  under(t, y = this.player.y) { return !!t.hollows && y + STEP_LIP + 0.02 < t.h; }
+
   // Is this height on or above rock that reaches over the tile? Then the ground and the water
   // beneath are another place: out of reach, and nothing to do with whoever is up here.
   aloft(t, y = this.player.y) { return slabTopBelow(t, y + STEP_LIP + 0.02) > -Infinity; }
@@ -476,6 +480,11 @@ export class Game {
     // rock above the tile (an arch, a cave roof, an overhang) can be stood on like any other surface
     const rock = slabTopBelow(t, lip);
     if (t.water) return Math.max(rock, WATER_Y - t.bed > SWIM_DEPTH ? WATER_Y - FLOAT_SINK : t.bed);
+    // in a hollow dug under the surface, the hollow's floor is the ground
+    if (t.hollows && lip < t.h) {
+      const floor = surfaceBelow(t, lip);
+      if (floor > -Infinity) return floor;
+    }
     let best = Math.max(t.h, rock);
     for (let l = 0; l <= TOP_LEVEL; l++) {
       const base = t.h + l * STOREY;
@@ -502,9 +511,10 @@ export class Game {
   }
 
   // Height of what is underfoot, that storeys are counted up from: the ground, or the top of the
-  // rock of an arch or a ledge the player stands on.
+  // rock of an arch or a ledge the player stands on. In a hollow, it is the hollow's floor.
   get underfoot() {
     const p = this.player, t = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+    if (this.under(t)) return surfaceBelow(t, p.y + STEP_LIP + 0.02);
     return Math.max(t.h, slabTopBelow(t, p.y + STEP_LIP + 0.02));
   }
 
@@ -551,7 +561,7 @@ export class Game {
   canEnter(x, z) {
     // rock at body height is a wall, whatever lies under it
     const rockAt = this.gen.tile(Math.floor(x), Math.floor(z)), feet = this.player.y;
-    if (rockAt.slabs && solidAt(rockAt, feet + STEP_LIP + 0.02, feet + PLAYER_HEIGHT)) return false;
+    if ((rockAt.slabs || rockAt.hollows) && solidAt(rockAt, feet + STEP_LIP + 0.02, feet + PLAYER_HEIGHT)) return false;
     // deep water is open at any depth; the bed pushes a diver up where it rises
     if (this.deepAt(x, z)) return !this.blocked(x, z);
     // from the water you can haul yourself out onto a low bank
@@ -665,10 +675,11 @@ export class Game {
   }
 
   // Is the player standing on rock above this tile? What is under the rock is then out of reach,
-  // and the top of the rock cannot be built on yet.
+  // and the top of the rock cannot be built on yet. The same goes for a tile whose ground the
+  // player is under, in a hollow.
   overTile(tx, tz) {
     const t = this.gen.tile(tx, tz);
-    return !!t.slabs && this.aloft(t);
+    return (!!t.slabs && this.aloft(t)) || this.under(t);
   }
 
   // Would a piece on storey `level` of this tile reach up into the rock over it?

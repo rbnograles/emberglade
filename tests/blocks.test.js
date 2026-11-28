@@ -209,3 +209,93 @@ describe('the world remembers changed ground', () => {
     expect(JSON.parse(JSON.stringify(g.serialize())).dug).toBeUndefined();
   });
 });
+
+// A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.
+function madeWorld(tiles = {}) {
+  const g = new Game({ seed: 1 });
+  const made = new Map();
+  g.gen.tile = (x, z) => {
+    const key = x + ',' + z;
+    let t = made.get(key);
+    if (!t) {
+      const changed = g.gen.ground.get(key);
+      made.set(key, (t = { h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: null, ...tiles[key] }));
+      if (changed) Object.assign(t, { h0: t.h, ...changed });
+    }
+    return t;
+  };
+  g.gen.setGround = (x, z, ground) => {
+    if (ground) g.gen.ground.set(x + ',' + z, ground);
+    else g.gen.ground.delete(x + ',' + z);
+    made.delete(x + ',' + z);
+  };
+  g.gen.object = () => null;
+  g.gen.settlementAt = () => null;
+  g.gen.floorAt = g.gen.roofAt = g.gen.upperAt = () => null;
+  Object.assign(g.player, { x: 0.5, z: 0.5, y: 0, vy: 0 });
+  return g;
+}
+const put = (g, x, z, y) => Object.assign(g.player, { x: x + 0.5, z: z + 0.5, y, vy: 0 });
+const rest = (g, jump = false) => { for (let i = 0; i < 240; i++) g.physics(1 / 60, jump); };
+
+describe('moving through hollows', () => {
+  // a hill 6 high on tiles 1..3, with a tunnel 2 high at ground level through tiles 1 and 2
+  const HILL = { '1,0': { h: 6, hollows: [[0, 2]] }, '2,0': { h: 6, hollows: [[0, 2]] }, '3,0': { h: 6 } };
+
+  it('walks into a tunnel and stands on its floor', () => {
+    const g = madeWorld(HILL);
+    expect(g.canEnter(1.5, 0.5)).toBe(true);
+    put(g, 1, 0, 0);
+    expect(g.standY(1.5, 0.5)).toBe(0);
+    rest(g);
+    expect(g.player.y).toBe(0);
+    expect(g.under(g.gen.tile(1, 0))).toBe(true);
+    expect(g.canEnter(2.5, 0.5)).toBe(true);
+  });
+
+  it('is stopped by the end of the tunnel and by a tunnel too low', () => {
+    const g = madeWorld(HILL);
+    put(g, 2, 0, 0);
+    expect(g.canEnter(3.5, 0.5)).toBe(false);
+    const low = madeWorld({ '1,0': { h: 6, hollows: [[0, 1]] } });
+    expect(low.canEnter(1.5, 0.5)).toBe(false);
+  });
+
+  it('bumps its head on the tunnel roof', () => {
+    const g = madeWorld(HILL);
+    put(g, 1, 0, 0);
+    let highest = 0;
+    for (let i = 0; i < 120; i++) {
+      g.physics(1 / 60, true);
+      highest = Math.max(highest, g.player.y);
+    }
+    expect(highest).toBeLessThanOrEqual(0.5 + 1e-6);
+  });
+
+  it('walks over the hill as if the tunnel were not there', () => {
+    const g = madeWorld(HILL);
+    put(g, 3, 0, 6);
+    expect(g.canEnter(2.5, 0.5)).toBe(true);
+    put(g, 2, 0, 6);
+    rest(g);
+    expect(g.player.y).toBe(6);
+    expect(g.under(g.gen.tile(2, 0))).toBe(false);
+  });
+
+  it('falls down a shaft', () => {
+    const g = madeWorld({ '1,0': { h: -8 } });
+    put(g, 1, 0, 0);
+    rest(g);
+    expect(g.player.y).toBe(-8);
+  });
+
+  it('is not blocked by, and cannot reach, what stands on the ground above a tunnel', () => {
+    const g = madeWorld(HILL);
+    g.world.set(1, 0, { t: 'wood_wall', placed: true });
+    put(g, 2, 0, 0);
+    expect(g.blocked(1.5, 0.5)).toBe(false);
+    expect(g.overTile(1, 0)).toBe(true);
+    expect(g.inReach(1, 0)).toBe(false);
+    expect(g.playerLevel).toBe(0);
+  });
+});
