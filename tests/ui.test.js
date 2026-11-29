@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
 
 const fakeElement = (classes = []) => {
   const names = new Set(classes);
@@ -74,6 +75,51 @@ describe('first-person view mode', () => {
     expect(view.active).toBe(false);
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(crosshair.classList.contains('hidden')).toBe(true);
+  });
+});
+
+describe('first-person camera', () => {
+  it('uses the screen centre only in first person without mutating mouse aim', async () => {
+    const { aimNdc } = await import('../src/render/firstperson.js');
+    const mouse = new THREE.Vector2(0.35, -0.6);
+
+    expect(aimNdc(true, mouse)).toMatchObject({ x: 0, y: 0 });
+    expect(aimNdc(false, mouse)).toBe(mouse);
+    expect(mouse).toMatchObject({ x: 0.35, y: -0.6 });
+  });
+
+  it('places the first-person eye at player head height and looks along yaw and pitch', async () => {
+    const { FIRST_PERSON_FOV, placeFirstPersonCamera } = await import('../src/render/firstperson.js');
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 300);
+    placeFirstPersonCamera(camera, { x: 2, y: 4, z: 6 }, 0, 0);
+
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    expect(camera.position.toArray()).toEqual([2, 5.42, 6]);
+    expect(forward.x).toBeCloseTo(0, 6);
+    expect(forward.y).toBeCloseTo(0, 6);
+    expect(forward.z).toBeCloseTo(-1, 6);
+    expect(camera.fov).toBe(FIRST_PERSON_FOV);
+  });
+
+  it('uses the physics-adjusted player height while riding', async () => {
+    const { placeFirstPersonCamera } = await import('../src/render/firstperson.js');
+    const camera = new THREE.PerspectiveCamera();
+
+    placeFirstPersonCamera(camera, { x: 1, y: 10.8, z: 3 }, Math.PI / 2, 0);
+
+    expect(camera.position.y).toBeCloseTo(12.22, 6);
+    expect(camera.getWorldDirection(new THREE.Vector3()).x).toBeCloseTo(-1, 6);
+  });
+
+  it('clamps pitch short of turning the camera upside down', async () => {
+    const { placeFirstPersonCamera } = await import('../src/render/firstperson.js');
+    const camera = new THREE.PerspectiveCamera();
+
+    placeFirstPersonCamera(camera, { x: 0, y: 0, z: 0 }, 0, 99);
+
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    expect(forward.y).toBeCloseTo(-Math.sin(1.48), 6);
+    expect(forward.z).toBeCloseTo(-Math.cos(1.48), 6);
   });
 });
 
