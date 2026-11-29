@@ -389,3 +389,118 @@ describe('gear presentation', () => {
     expect(gearUpgradeView(null, count({}))).toBe(null);
   });
 });
+
+describe('the journal keeps up with the game', () => {
+  it('has a page for every vehicle that can be built, with its frame, parts and range', async () => {
+    const { BUILDABLE, vehicleFacts, VEHICLE_PIECES } = await import('../src/ui/journal-facts.js');
+    const { VEHICLES } = await import('../src/game/vehicle-rules.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    expect(BUILDABLE).toEqual(expect.arrayContaining(['trail_cart', 'boat', 'submarine', 'motorbike', 'car', 'tractor', 'tank']));
+    for (const kind of BUILDABLE) {
+      const f = vehicleFacts(kind);
+      expect(f.name).toBe(ITEMS[kind].name);
+      expect(f.frame).toBe(ITEMS[VEHICLES[kind].frame].name);
+      expect(f.parts.length).toBe(VEHICLES[kind].parts.length);
+      expect(f.goes).toBeTruthy();
+      expect(f.speed).toBeGreaterThan(0);
+      expect(VEHICLE_PIECES.has(VEHICLES[kind].frame)).toBe(true);
+    }
+    expect(vehicleFacts('boat').range).toBe(null); // wind and oars
+    expect(vehicleFacts('car').range).toBeGreaterThan(1000);
+    expect(vehicleFacts('tank').inside).toBe(true);
+    expect(vehicleFacts('tractor').climbs).toBe(true);
+    expect(vehicleFacts('car').parts).toContain('2 × Wheeled axle');
+  });
+
+  it('says how each craftable thing is made, and what each kind of country holds', async () => {
+    const { madeFrom, placeFacts } = await import('../src/ui/journal-facts.js');
+    const { RECIPES } = await import('../src/game/crafting.js');
+    const { BIOMES } = await import('../src/world/biomes.js');
+    for (const r of RECIPES) {
+      const made = madeFrom(r.out);
+      expect(made, r.out).toBeTruthy();
+      expect(made.needs.length).toBeGreaterThan(0);
+    }
+    expect(madeFrom('stick')).toEqual({ at: null, makes: 2, needs: ['1 wood'] });
+    expect(madeFrom('bread').at).toBe('campfire');
+    expect(madeFrom('stone')).toBe(null); // found, not made
+    for (const biome of Object.keys(BIOMES)) {
+      const facts = placeFacts(biome);
+      if (biome !== 'ocean') expect(facts.found.length, biome).toBeGreaterThan(0);
+      expect(Array.isArray(facts.animals)).toBe(true);
+    }
+    expect(placeFacts('ocean').found).toEqual(expect.arrayContaining(['Kelp', 'Clam', 'Coral']));
+    expect(placeFacts('meadow').found).toContain('Treasure chest');
+    expect(placeFacts('meadow').animals).toContain('hen');
+  });
+});
+
+describe('vehicle status and the Use button', () => {
+  const state = (over = {}) => ({ powered: true, fuel: 50, fuelCapacity: 100, fuelShare: 0.5, hp: 60, maxHp: 60, hpShare: 1, disabled: false, empty: false, infinite: false, ...over });
+
+  it('shows fuel and condition as percentages, and warns when either runs low', async () => {
+    const { vehicleMeters } = await import('../src/ui/vehicle-view.js');
+    expect(vehicleMeters(null)).toBe(null);
+    expect(vehicleMeters(state())).toEqual({ fuel: { text: '50%', share: 0.5, low: false }, condition: { text: '100%', share: 1, low: false } });
+    expect(vehicleMeters(state({ fuelShare: 0.2, hpShare: 0.25 }))).toEqual({ fuel: { text: '20%', share: 0.2, low: true }, condition: { text: '25%', share: 0.25, low: true } });
+    expect(vehicleMeters(state({ fuelShare: 0.004, empty: false }))).toMatchObject({ fuel: { text: '1%' } }); // never 0% while it still runs
+    expect(vehicleMeters(state({ fuel: 0, fuelShare: 0, empty: true }))).toMatchObject({ fuel: { text: '0%', share: 0, low: true } });
+  });
+
+  it('leaves Fuel off a sailboat and shows it as endless for developers', async () => {
+    const { vehicleMeters } = await import('../src/ui/vehicle-view.js');
+    expect(vehicleMeters(state({ powered: false, fuel: 0, fuelCapacity: 0, fuelShare: 0 })).fuel).toBe(null);
+    expect(vehicleMeters(state({ infinite: true, fuel: 0, fuelShare: 0 })).fuel).toEqual({ text: '∞', share: 1, low: false });
+  });
+
+  it('names what Use does around a vehicle the same for keyboard and phone', async () => {
+    const { vehicleUseLabel } = await import('../src/ui/vehicle-view.js');
+    const game = ({ riding = null, near = null, action = null } = {}) => ({ vehicle: riding, vehicleNear: () => near, vehicleAction: () => action });
+    expect(vehicleUseLabel(game({ riding: { kind: 'car' }, action: { action: 'refuel', label: 'Refuel' } }))).toBe('Refuel'); // a canister in hand fills what you ride
+    expect(vehicleUseLabel(game())).toBe(null); // nothing to do with vehicles: Use means something else
+    expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'repair', label: 'Repair' } }))).toBe('Repair');
+    expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'refuel', label: 'Refuel' } }))).toBe('Refuel');
+    expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'board', label: 'Board' } }))).toBe('Board');
+    expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'disabled', label: 'Needs repair' } }))).toBe('Needs repair');
+    expect(vehicleUseLabel(game({ near: { kind: 'car', stage: 1 }, action: { action: 'fit', label: 'Fit part' } }))).toBe('Fit part');
+    expect(vehicleUseLabel(game({ riding: { kind: 'car' } }))).toBe('Get off');
+    expect(vehicleUseLabel(game({ riding: { kind: 'plane', air: 2 } }))).toBe('Land');
+    expect(vehicleUseLabel(game({ riding: { kind: 'plane' } }))).toBe('Get off');
+  });
+
+  it('does what the label says when Use is pressed', async () => {
+    const { useVehicle } = await import('../src/ui/vehicle-view.js');
+    const calls = [];
+    const game = (action, riding = null) => ({
+      vehicle: riding, vehicleNear: () => (action ? { kind: 'car' } : null), vehicleAction: () => (action ? { action, label: action } : null),
+      dismount: () => calls.push('dismount'), repairVehicle: () => calls.push('repair'), refuel: () => calls.push('refuel'),
+      fitPart: () => calls.push('fit'), board: () => calls.push('board'),
+    });
+    expect(useVehicle(game(null))).toBe(false); // not a vehicle matter: the caller carries on
+    for (const action of ['repair', 'refuel', 'fit', 'board', 'disabled']) expect(useVehicle(game(action))).toBe(true);
+    expect(useVehicle(game('board', { kind: 'car' }))).toBe(true);
+    expect(useVehicle(game('refuel', { kind: 'car' }))).toBe(true);
+    expect(calls).toEqual(['repair', 'refuel', 'fit', 'board', 'board', 'dismount', 'refuel']); // boarding a wreck is what says it needs repair
+  });
+});
+
+describe('the journal knows what lies underground', () => {
+  it('lists every ore in the rock, shallowest first, and which only lie under the harsh regions', async () => {
+    const { underground, rockUnder } = await import('../src/ui/journal-facts.js');
+    const { MATERIALS } = await import('../src/world/blocks.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    const ores = underground();
+    expect(ores.map((o) => o.item)).toEqual(expect.arrayContaining(['coal', 'copper_ore', 'iron_ore', 'silver_ore', 'gold_ore', 'diamond', 'starmetal_ore', 'crystal', 'rimeglass', 'emberglass']));
+    expect(ores.length).toBe(Object.values(MATERIALS).filter((m) => m.minDepth !== undefined).length);
+    for (let i = 1; i < ores.length; i++) expect(ores[i].depth).toBeGreaterThanOrEqual(ores[i - 1].depth);
+    for (const o of ores) expect(ITEMS[o.item], o.item).toBeTruthy();
+    expect(ores.at(-1).item).toBe('starmetal_ore'); // deepest of all
+    // the regions' glass is only under them
+    expect(rockUnder('meadow').ores.some((o) => o.item === 'rimeglass')).toBe(false);
+    expect(rockUnder('winter').ores.some((o) => o.item === 'rimeglass')).toBe(true);
+    expect(rockUnder('volcano').ores.some((o) => o.item === 'emberglass')).toBe(true);
+    expect(rockUnder('volcano').ores.some((o) => o.item === 'rimeglass')).toBe(false);
+    expect(rockUnder('mountain').rich).toBe(true);
+    expect(rockUnder('meadow').rich).toBe(false);
+  });
+});

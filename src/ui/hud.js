@@ -2,6 +2,7 @@ import { ITEMS, FLASK_DRINKS, ARMOR_SLOTS } from '../game/items.js';
 import { GOALS } from '../game/goals.js';
 import { xpToNext, MAX_LEVEL, STATS } from '../game/progress.js';
 import { gearBonus, gearRank } from '../game/gear.js';
+import { vehicleMeters } from './vehicle-view.js';
 import { placeName } from '../world/biomes.js';
 import { HOTBAR, CAN_CAPACITY } from '../game/game.js';
 import { OBJECTS } from '../world/objects.js';
@@ -229,6 +230,8 @@ export class Hud {
     this.thirst = segments($('thirst'));
     this.stamina = segments($('stamina'));
     this.air = segments($('air'));
+    this.fuel = segments($('fuel'));
+    this.condition = segments($('condition'));
     // the worn gear beside the portrait: head, body, feet and back
     this.gear = ARMOR_SLOTS.map((name) => {
       const slot = document.createElement('div');
@@ -270,6 +273,22 @@ export class Hud {
     this.refresh();
   }
 
+  // Fuel and Condition for the vehicle being ridden; nothing at all on foot, and no Fuel under sail.
+  refreshVehicle() {
+    const g = this.game, meters = vehicleMeters(g.vehicle ? g.vehicleStatus() : null);
+    $('vehicle-status').classList.toggle('hidden', !meters);
+    if (!meters) return;
+    const show = (el, segs, meter) => {
+      el.classList.toggle('hidden', !meter);
+      if (!meter) return;
+      setBar(segs, meter.share * 10);
+      el.dataset.value = meter.text;
+      el.classList.toggle('low', meter.low);
+    };
+    show($('fuel'), this.fuel, meters.fuel);
+    show($('condition'), this.condition, meters.condition);
+  }
+
   refresh() {
     const g = this.game, p = g.player;
     const tile = g.gen.tile(Math.floor(p.x), Math.floor(p.z));
@@ -283,9 +302,32 @@ export class Hud {
       $('goal-title').textContent = 'ALL GOALS COMPLETE';
       $('goal-text').textContent = 'The glade is yours. Keep building!';
     }
+    // the jobs taken for villagers, under the goal
+    const jobs = g.quests.list, quests = $('quests');
+    const lines = jobs.map((q) => {
+      const [done, of] = g.quests.progress(q);
+      const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? 'done: go back' : `${done}/${of}`;
+      const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
+      return `${q.giver}, ${q.village}${step}|${q.text}|${state}`;
+    }).join('\n');
+    if (quests.dataset.lines !== lines) {
+      quests.dataset.lines = lines;
+      quests.hidden = !jobs.length;
+      quests.replaceChildren(...lines.split('\n').filter(Boolean).map((line) => {
+        const [who, what, state] = line.split('|'), row = document.createElement('div');
+        const from = document.createElement('small'), text = document.createElement('span'), at = document.createElement('b');
+        from.textContent = who;
+        text.textContent = what;
+        at.textContent = state;
+        row.className = state.startsWith('done') ? 'ready' : '';
+        row.append(from, text, at);
+        return row;
+      }));
+    }
     const minutes = Math.floor(((6 + g.time * 24) % 24) * 60);
     const clock = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
     $('day').textContent = `${g.isNight ? '☾' : '☀'} DAY ${g.day} · ${clock}`;
+    const ride = g.vehicle;
     const STATUS = {
       cold: 'Cold: you get hungry faster. Find a campfire, a floor, or armor',
       warm: 'Warm by the fire',
@@ -299,9 +341,9 @@ export class Hud {
       car: 'Driving. F to get out',
       tractor: 'On the tractor: it climbs ledges. F to get off',
       tank: 'In the tank: its armor takes most of a blow. F to get out',
+      plane: ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the aircraft: Space or a push forward takes off. F to get out',
     };
     const status = $('status');
-    const ride = g.vehicle;
     // the harsh regions come first: they kill fastest
     const ex = g.exposed ?? g.exposure();
     const missing = ex.short > 0 ? `need ${ex.short} more ${ex.kind === 'frost' ? 'fur' : 'crystal'} piece${ex.short > 1 ? 's' : ''}` : '';
@@ -327,6 +369,7 @@ export class Hud {
     setBar(this.hunger, p.hunger);
     setBar(this.thirst, p.thirst);
     setBar(this.stamina, p.stamina, g.maxStamina);
+    this.refreshVehicle();
     const pr = g.progress, need = xpToNext(pr.level), points = pr.statPoints + pr.skillPoints;
     this.gear.forEach((slot, i) => {
       const worn = g.armor.slots[i];

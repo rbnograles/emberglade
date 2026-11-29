@@ -94,14 +94,53 @@ const ROWS = [
     'Long, fast and armoured in scales', 'The sea serpent of the old charts, where the mapmakers simply wrote: here.'],
 ];
 
+// Every creature has a tier. Each tier up is twice as hard to bring down as the one below it.
+export const TIERS = ['common', 'rare', 'unique', 'legendary', 'mythical', 'absolute'];
+export const TIER_NAMES = { common: 'Common', rare: 'Rare', unique: 'Unique', legendary: 'Legendary', mythical: 'Mythical', absolute: 'Absolute' };
+export const tierHealth = (tier) => 2 ** TIERS.indexOf(tier);
+// The creatures of every night and of the high places, for the record: their health is their own.
+export const COMMON_TIERS = { gloomling: 'common', spitter: 'common', snapper: 'common', brute: 'rare', golem: 'rare', frostprowler: 'rare', kilncrab: 'rare' };
+
+// The mythical creatures are true monsters: ten times the health in the table above, and three
+// times the size it gives. All of them are of the Mythical tier.
+export const MYTHIC_HEALTH = 10, MYTHIC_SIZE = 3;
+
 // id -> the entry it adds to ENEMY_KINDS (see game.js)
 export const MYTHICS = Object.fromEntries(ROWS.map(([id, name, biome, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp, speed, damage, size, tint, weak, resist, mythic: true, biome, ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
+  hp: hp * MYTHIC_HEALTH, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true, tier: 'mythical', biome, ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const MYTHIC_LOOT = Object.fromEntries(ROWS.map((r) => [r[0], r[11]]));
 // biome -> the three that live there
 export const MYTHICS_OF = {};
 for (const [id, , biome] of ROWS) (MYTHICS_OF[biome] ??= []).push(id);
+
+// ---- wanderers: one creature to each tier, at home in no one country ----
+// They cross the whole map, by day and by night, the lesser ones often and the greatest almost never.
+// Health is WANDERER_HEALTH doubled for every tier above Common. A row is:
+//   [id, name, tier, speed, damage, size, weak, resist, tint, flags, loot, strength, lore]
+export const WANDERER_HEALTH = 40;
+const WANDER_ROWS = [
+  ['mosshound', 'Mosshound', 'common', 3.1, 2, 1.3, 'ember', 'venom', 0x6f8a5a, '', [['hide', 1, 2], ['fiber', 2, 4], ['coin', 3, 6]],
+    'Quick, and it does not tire', 'A lean green hound with lichen for a coat. Where one has been, the grass grows thicker.'],
+  ['stormcrow', 'Stormcrow', 'rare', 3.3, 2.5, 1.7, 'heavy', 'swift', 0x2f3f5a, 'ranged', [['feather', 4, 6], ['crystal', 1, 1], ['coin', 6, 10]],
+    'Keeps its distance and throws lightning', 'A black bird the size of a cart, crested in gold. Farmers bring the washing in when it circles.'],
+  ['glasswalker', 'Glasswalker', 'unique', 2.5, 3.5, 2.5, 'heavy', 'frost', 0x9fdcf5, '', [['crystal', 3, 5], ['rimeglass', 1, 2], ['coin', 12, 18]],
+    'Long claws, and blows glance off it', 'A tall thing of living crystal that walks without a sound. There is only ever said to be the one.'],
+  ['hydra', 'Hydra', 'legendary', 2.2, 4.5, 4, 'ember', 'venom', 0x3f7a5a, 'ranged', [['venom_sac', 4, 6], ['hide', 3, 5], ['pearl', 1, 2], ['coin', 25, 35]],
+    'Three heads, and every one of them spits', 'Cut at one head and the other two are already looking at you. Fire is the old answer.'],
+  ['behemoth', 'Behemoth', 'mythical', 1.9, 5.5, 5.5, 'venom', 'heavy', 0x5a4a6a, '', [['hide', 5, 8], ['brute_tusk', 3, 4], ['iron_bar', 3, 5], ['coin', 50, 70]],
+    'A hill that walks, with tusks', 'The ground gives warning before it does: a slow tremor, then the trees begin to lean.'],
+  ['titan', 'The Unmade Titan', 'absolute', 1.6, 7, 8, 'keen', 'ember', 0x2a2630, '', [['golem_core', 2, 3], ['crystal', 6, 9], ['emberglass', 4, 6], ['rimeglass', 4, 6], ['coin', 120, 160]],
+    'Nothing else in the world is its equal', 'Older than the hearths and the keepers both. It was never finished, and it has not forgiven that.'],
+];
+export const WANDERERS = Object.fromEntries(WANDER_ROWS.map(([id, , tier, speed, damage, size, weak, resist, tint, flags]) => [id, {
+  hp: WANDERER_HEALTH * tierHealth(tier), speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
+}]));
+export const WANDERER_LOOT = Object.fromEntries(WANDER_ROWS.map((r) => [r[0], r[10]]));
+// tier -> the wanderer of that tier
+export const WANDERER_OF = Object.fromEntries(WANDER_ROWS.map((r) => [r[2], r[0]]));
+// how often each tier is the one that turns up, out of a hundred
+export const WANDER_ODDS = { common: 42, rare: 26, unique: 15, legendary: 9, mythical: 6, absolute: 2 };
 
 // What the journal says of each creature: { name, where, strong, text }.
 export const LORE = {
@@ -113,17 +152,18 @@ export const LORE = {
   kilncrab: { name: 'Kilncrab', where: 'The volcanic region, day and night', strong: 'Armoured, and it spits embers', text: 'A crab of cooled rock with molten seams. The claws are not for show.' },
   snapper: { name: 'Snapper', where: 'Deep salt water, at any hour', strong: 'Fast in the water', text: 'A long blue hunter that goes for swimmers. It cannot follow you into a boat.' },
   ...Object.fromEntries(ROWS.map(([id, name, , , , , , , , , , , strong, text]) => [id, { name, strong, text }])),
+  ...Object.fromEntries(WANDER_ROWS.map(([id, name, , , , , , , , , , strong, text]) => [id, { name, where: 'Any country, by day and by night', strong, text }])),
 };
 // What each creature that attacks from a distance throws. The view draws every kind of shot its own
 // way (see SHOT_LOOKS in render/characters.js), and some fly faster than others (SHOT_SPEED).
 export const SHOTS = {
   spitter: 'spit', kilncrab: 'fire', manticore: 'barb', kitsune: 'foxfire', bloomwyrm: 'pollen', wyvern: 'venom',
   icedrake: 'ice', icewraith: 'ice', dragon: 'fire', phoenix: 'fire', chimera: 'fire', basilisk: 'venom',
-  banshee: 'wail', thunderbird: 'bolt',
+  banshee: 'wail', thunderbird: 'bolt', stormcrow: 'bolt', hydra: 'venom',
 };
 export const SHOT_SPEED = { spit: 6.5, pollen: 6, venom: 7, fire: 8, foxfire: 7.5, wail: 7, ice: 10, barb: 11, bolt: 16 };
 // the dragon does not spit once: it breathes a fan of fire
-export const VOLLEYS = { dragon: 3 };
+export const VOLLEYS = { dragon: 3, hydra: 3 }; // and the hydra spits once from each head
 
 // what hurts the common creatures most, and least
 export const COMMON_EDGES = {

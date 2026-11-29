@@ -46,7 +46,16 @@ canvas#game { display: block; width: 100%; height: 100%; }
 
 #bottom { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #hint { font-size: 13px; white-space: nowrap; }
-#bars { display: grid; grid-template-columns: auto auto; gap: 4px 18px; }
+#bars, #vehicle-status { display: grid; grid-template-columns: auto auto; gap: 4px 18px; }
+/* fuel and condition of the vehicle being ridden: shown only while riding, Fuel only where there is an engine */
+#vehicle-status.hidden, #vehicle-status .bar.hidden { display: none; }
+#vehicle-status .bar::after { content: attr(data-value); min-width: 30px; margin-left: 4px; font-size: 11px; font-weight: bold; text-align: right; }
+#fuel b { background: #f2c94c; }
+#fuel::before { color: #f2c94c; }
+#condition b { background: #b8c0c8; }
+#condition::before { color: #d5dbe0; }
+#vehicle-status .bar.low b { background: #e8505b; }
+#vehicle-status .bar.low::after { color: #ff8a93; }
 .bar { display: flex; gap: 2px; background: var(--panel); padding: 4px; border-radius: 6px; }
 .bar i { display: block; width: 14px; height: 10px; background: rgba(0, 0, 0, 0.35); border-radius: 2px; overflow: hidden; }
 .bar b { display: block; height: 100%; }
@@ -452,7 +461,7 @@ canvas#game { touch-action: none; }
   #hotbar .slot img { width: 70%; height: 70%; }
   #hotbar { gap: 2px; padding: 4px; }
   #bottom { bottom: max(4px, env(safe-area-inset-bottom)); gap: 3px; }
-  #bars { gap: 2px 6px; }
+  #bars, #vehicle-status { gap: 2px 6px; }
   .bar { gap: 1px; padding: 2px; } .bar i { width: clamp(4px, 1.7vw, 9px); height: 7px; }
   .bar::before { min-width: 28px; font-size: 9px; }
   #hint { max-width: 70vw; white-space: normal; text-align: center; font-size: 11px; padding: 2px 7px; }
@@ -633,7 +642,7 @@ canvas#game { touch-action: none; }
   #hotbar { gap: 2px; padding: 3px; }
   #hotbar .slot { width: clamp(30px, 5vw, 42px); height: clamp(30px, 5vw, 42px); }
   #hotbar .slot img { width: 76%; height: 76%; }
-  #bars { gap: 2px 8px; }
+  #bars, #vehicle-status { gap: 2px 8px; }
   .bar { padding: 2px 3px; } .bar i { width: clamp(5px, 1vw, 9px); height: 7px; }
   .bar::before { min-width: 34px; font-size: 9px; }
   #hint { font-size: 11px; padding: 2px 8px; max-width: 46vw; }
@@ -733,7 +742,8 @@ canvas#game { touch-action: none; }
   #hotbar-row, #hotbar { width: 100%; max-width: 400px; }
   #hotbar { display: flex; }
   #hotbar .slot { flex: 1 1 0; width: auto; min-width: 0; max-width: 42px; height: auto; aspect-ratio: 1; }
-  #bars { grid-template-columns: 1fr 1fr; width: 100%; max-width: 400px; }
+  #bars, #vehicle-status { grid-template-columns: 1fr 1fr; width: 100%; max-width: 400px; }
+  #vehicle-status .bar::after { min-width: 24px; font-size: 9px; }
   .bar i { flex: 1; width: auto; }
   #hint { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
@@ -1031,3 +1041,34 @@ canvas#game { touch-action: none; }
 #panel .worn .slot[data-label=feet], #gear .slot[data-label=feet] { --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 2h3v6h-3zM1 8h5v2h-5zM7 2h3v6h-3zM7 8h5v2h-5z'/%3E%3C/svg%3E"); }
 #panel .worn .slot[data-label=back], #gear .slot[data-label=back] { --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M4 1h4v1h-4zM3 2h1v2h-1zM8 2h1v2h-1zM2 4h8v7h-8zM1 6h1v3h-1zM10 6h1v3h-1z'/%3E%3C/svg%3E"); }
 #panel .worn .slot:empty::after { bottom: 1px; font-size: 9px; }
+
+/* ---- jobs for villagers: in the trading window, and listed under the goal ---- */
+.relocation.trade .quest { margin-bottom: 14px; padding: 10px 12px; background: rgba(242, 201, 76, 0.08); border: 2px solid rgba(242, 201, 76, 0.3); border-radius: 12px; }
+.relocation.trade .quest .offer { align-items: flex-start; margin: 4px 0 8px; background: none; padding: 0; }
+.relocation.trade .quest .offer b { flex: 1; font-size: 14px; line-height: 1.3; }
+.relocation.trade .quest .offer span { flex: none; font-size: 13px; font-weight: 700; opacity: 1; color: #b9e89a; }
+.relocation.trade .quest .offer .pay { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); }
+.relocation.trade .quest .offer .pay img { width: 20px; height: 20px; }
+.relocation.trade .quest p { margin: 4px 0; font-size: 13px; font-style: italic; opacity: 0.85; }
+.relocation.trade .quest .thanks { color: #b9e89a; opacity: 1; }
+.relocation.trade .quest-buttons { display: flex; gap: 8px; }
+#quests { margin-top: 6px; max-width: 300px; padding: 5px 10px; font-size: 12px; background: var(--panel); border-radius: 10px; }
+#quests > div { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 3px 0; }
+#quests > div + div { border-top: 1px solid rgba(255, 246, 227, 0.12); }
+#quests small { grid-column: 1 / -1; font-size: 10px; font-weight: 700; letter-spacing: 0.5px; color: var(--accent); text-transform: uppercase; }
+#quests span { line-height: 1.25; }
+#quests b { align-self: end; color: rgba(255, 246, 227, 0.75); white-space: nowrap; }
+#quests .ready b { color: #b9e89a; }
+@media (max-width: 900px), (max-height: 520px) { #quests { max-width: 46vw; font-size: 10px; padding: 3px 7px; } #quests span { display: none; } #quests > div { grid-template-columns: auto auto; } #quests small { grid-column: auto; } }
+
+/* ---- journal: tiers, vehicles and how things are made ---- */
+.journal-card .tier { margin-left: 8px; padding: 1px 8px; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; border-radius: 7px; vertical-align: 2px; color: #2b2420; }
+.journal-card .tier-common { background: #c9c2b0; }
+.journal-card .tier-rare { background: #7fb8e0; }
+.journal-card .tier-unique { background: #b9e89a; }
+.journal-card .tier-legendary { background: #f2c94c; }
+.journal-card .tier-mythical { background: #e07ad0; }
+.journal-card .tier-absolute { background: #ff5a3a; color: #fff; }
+.journal-card .made { opacity: 0.9; color: #9fd0f0; }
+.journal-card .vehicle img { image-rendering: auto; }
+.relocation.trade .quest .chain { margin: 2px 0 0; font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; color: #e07ad0; opacity: 1; }
