@@ -1,8 +1,30 @@
 import { cropFor } from './crops.js';
+import { ceilingAbove } from './columns.js';
 
 export const TOP_LEVEL = 5; // ground plus five upper storeys
 const TORCH_CHUNK = 16; // the size of the chunks the land is drawn in
 export const STOREY = 1.5; // height of one storey, the same as a wall
+
+// A level is a storey (a whole number from 0, counted up from the tile's surface) or a seat: any
+// other floor that can be stood on, such as the floor of a dug hollow or the top of rock over open
+// space. A seat is named by its height, '@12.5', and keeps what is built on it in the same table as
+// the upper storeys.
+const SEAT = /^@-?\d+(\.\d+)?$/;
+export const isSeat = (level) => typeof level === 'string';
+export const seatLevel = (y) => '@' + Math.round(y * 100) / 100;
+export const seatY = (level) => Number(level.slice(1));
+// What a level read from a save or a record means; anything unreadable is the ground.
+export function cleanLevel(level) {
+  if (typeof level === 'string') return SEAT.test(level) ? level : 0;
+  const n = Math.floor(Number(level));
+  return Number.isFinite(n) ? Math.max(0, Math.min(TOP_LEVEL, n)) : 0;
+}
+// The height a level stands at on a tile.
+export const levelBase = (tile, level) => (isSeat(level) ? seatY(level) : tile.h + level * STOREY);
+// Things that light a crop, and how far.
+const LIGHTS = ['campfire', 'lamp', 'lantern'];
+const LIGHT_REACH = 3;
+const COVER_REACH = 4; // rock this close over a crop shades it
 
 // Player changes layered over the generated world.
 // An override is an object {t, ...}; t === 'empty' means the natural object was removed.
@@ -19,13 +41,16 @@ export class WorldState {
       if ([x, z].every(Number.isInteger) && Number.isFinite(y)) this.indexTorch(key, x, z, { wall: Number.isInteger(t?.wall) ? t.wall : null });
     }
     this.roofs = new Map(Object.entries(savedRoofs ?? {}));
+    this.seats = new Map(); // "x,z" -> the seats built on in that tile, for finding them quickly
     // Storeys above the ground: "x,z,level" -> { obj, floor, roof }, for level 1 and 2. The ground
     // storey stays in the maps it always used, so worlds saved before upper storeys load unchanged.
     this.upper = new Map();
     for (const [key, cell] of Object.entries(savedUpper ?? {})) {
-      const [x, z, l] = key.split(',').map(Number);
-      if (![x, z, l].every(Number.isInteger) || l < 1 || l > TOP_LEVEL || !cell || typeof cell !== 'object') continue; // malformed: skipped, never a crash
+      const [xs, zs, ls] = key.split(','), x = Number(xs), z = Number(zs), l = SEAT.test(ls) ? ls : Number(ls);
+      const level = isSeat(l) || (Number.isInteger(l) && l >= 1 && l <= TOP_LEVEL);
+      if (!Number.isInteger(x) || !Number.isInteger(z) || !level || !cell || typeof cell !== 'object') continue; // malformed: skipped, never a crash
       this.upper.set(key, { obj: cell.obj ?? null, floor: cell.floor ?? null, roof: cell.roof ?? null });
+      if (isSeat(l)) this.indexSeat(x, z, l, true);
     }
     this.gen = gen;
     this.over = new Map(saved ? Object.entries(saved) : []);
@@ -41,19 +66,37 @@ export class WorldState {
     const key = x + ',' + z + ',' + level;
     let c = this.upper.get(key);
     if (c) return make || c.obj || c.floor || c.roof ? c : null;
-    const made = this.gen.upperAt?.(x, z, level) ?? null;
+    const made = isSeat(level) ? null : this.gen.upperAt?.(x, z, level) ?? null;
     if (!make) return made;
     this.upper.set(key, (c = made ? { obj: made.obj ? { ...made.obj } : null, floor: made.floor, roof: made.roof } : { obj: null, floor: null, roof: null }));
+    if (isSeat(level)) this.indexSeat(x, z, level, true);
     return c;
   }
 
+  indexSeat(x, z, level, on) {
+    const key = x + ',' + z;
+    if (on) {
+      if (!this.seats.has(key)) this.seats.set(key, new Set());
+      this.seats.get(key).add(level);
+    } else {
+      this.seats.get(key)?.delete(level);
+      if (!this.seats.get(key)?.size) this.seats.delete(key);
+    }
+  }
+
+  // The seats of this tile that have something built on them.
+  seatsAt(x, z) { return [...(this.seats.get(x + ',' + z) ?? [])]; }
+
   put(x, z, level, field, value) {
-    const made = this.gen.upperAt?.(x, z, level) ?? null;
+    const made = isSeat(level) ? null : this.gen.upperAt?.(x, z, level) ?? null;
     const c = this.cell(x, z, level, !!value || !!made);
     if (!c) return;
     c[field] = value ?? null;
     // an emptied cell is dropped, unless a settlement would grow back there
-    if (!c.obj && !c.floor && !c.roof && !made) this.upper.delete(x + ',' + z + ',' + level);
+    if (!c.obj && !c.floor && !c.roof && !made) {
+      this.upper.delete(x + ',' + z + ',' + level);
+      if (isSeat(level)) this.indexSeat(x, z, level, false);
+    }
     this.changed(x, z);
   }
 
@@ -160,8 +203,43 @@ export class WorldState {
     this.changed(x, z);
   }
 
+  // Is this height on this tile under rock, out of the sky?
+  // (a roof far above, a tall arch or a cliff lip, is open sky as far as a crop is concerned)
+  coveredAt(x, z, y) { return ceilingAbove(this.gen.tile(x, z), y + 0.01) - y <= COVER_REACH; }
+
+  // Everything that gives light to a crop: torches, fires and lamps the player has set down, and
+  // the height each stands at.
+  lights() {
+    const out = [];
+    for (const key of this.torches.keys()) {
+      const [x, z, y] = key.split(',').map(Number);
+      out.push({ x, z, y });
+    }
+    const lit = (o) => !!o && LIGHTS.includes(o.t);
+    for (const [key, o] of this.over) {
+      if (!lit(o)) continue;
+      const [x, z] = key.split(',').map(Number);
+      out.push({ x, z, y: this.gen.tile(x, z).h });
+    }
+    for (const [key, c] of this.upper) {
+      if (!lit(c.obj)) continue;
+      const [xs, zs, ls] = key.split(',');
+      const level = SEAT.test(ls) ? ls : Number(ls), x = Number(xs), z = Number(zs);
+      out.push({ x, z, y: levelBase(this.gen.tile(x, z), level) });
+    }
+    return out;
+  }
+
+  // Does a crop here get what it needs to grow? Open to the sky, always; under rock, only with a
+  // light within three tiles.
+  lightsCrop(x, z, y, lights) {
+    if (!this.coveredAt(x, z, y)) return true;
+    return lights.some((l) => Math.hypot(l.x - x, l.z - z) <= LIGHT_REACH + 0.01 && Math.abs(l.y - y) <= 3);
+  }
+
   // Morning: regrow nature, grow watered crops, dry the soil.
   newDay(day) {
+    const lights = this.lights();
     for (const [key, o] of [...this.over]) {
       const [x, z] = key.split(',').map(Number);
       if (o.regrow && day - o.since >= o.regrow) {
@@ -170,10 +248,40 @@ export class WorldState {
       } else if (o.t === 'soil' && (o.wet || o.crop >= 0)) {
         const irrigated = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) =>
           this.over.get((x + dx) + ',' + (z + dz))?.t === 'irrigator');
-        if ((o.wet || irrigated) && o.crop >= 0 && o.crop < cropFor(o).days) o.crop++;
+        if ((o.wet || irrigated) && o.crop >= 0 && o.crop < cropFor(o).days && this.lightsCrop(x, z, this.gen.tile(x, z).h, lights)) o.crop++;
         o.wet = false;
         this.changed(x, z);
       }
+    }
+    // soil on a seat: the floor of a cave, or a ledge of rock
+    for (const [key, c] of [...this.upper]) {
+      const o = c.obj;
+      if (o?.t !== 'soil' || !(o.wet || o.crop >= 0)) continue;
+      const [xs, zs, ls] = key.split(',');
+      if (!SEAT.test(ls)) continue;
+      const x = Number(xs), z = Number(zs), y = seatY(ls);
+      const irrigated = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) =>
+        this.upper.get((x + dx) + ',' + (z + dz) + ',' + ls)?.obj?.t === 'irrigator');
+      if ((o.wet || irrigated) && o.crop >= 0 && o.crop < cropFor(o).days && this.lightsCrop(x, z, y, lights)) o.crop++;
+      o.wet = false;
+      this.changed(x, z);
+    }
+  }
+
+  // Rain soaks every plot open to the sky. Soil under rock stays dry until it is watered.
+  rain() {
+    for (const [key, o] of [...this.over]) {
+      if (o.t !== 'soil' || o.wet) continue;
+      const [x, z] = key.split(',').map(Number);
+      if (this.coveredAt(x, z, this.gen.tile(x, z).h)) continue;
+      this.set(x, z, { ...o, wet: true });
+    }
+    for (const [key, c] of [...this.upper]) {
+      const o = c.obj;
+      if (o?.t !== 'soil' || o.wet) continue;
+      const [xs, zs, ls] = key.split(',');
+      if (!SEAT.test(ls) || this.coveredAt(Number(xs), Number(zs), seatY(ls))) continue;
+      this.put(Number(xs), Number(zs), ls, 'obj', { ...o, wet: true });
     }
   }
 

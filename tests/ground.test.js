@@ -451,7 +451,7 @@ describe('walking over and under rock', () => {
     settleDown(g);
     expect(g.player.y).toBe(4);
     expect(g.aloft(g.gen.tile(1, 0))).toBe(true);
-    expect(g.playerLevel).toBe(0);
+    expect(g.playerLevel).toBe('@4'); // the top of the arch is a floor of its own
   });
 
   it('is stopped by the side of a slab at body height', () => {
@@ -546,16 +546,17 @@ describe('walking over and under rock', () => {
     expect(lowest).toBe(6);
   });
 
-  it('counts storeys from what is underfoot: the ground, or the rock it stands on', () => {
+  it('names the floor underfoot: the ground, or the rock it stands on', () => {
     const g = rockWorld({ ...ARCH, '3,0': { h: 1.5 } });
     stand(g, 1, 0, 0);
     expect(g.underfoot).toBe(0);
+    expect(g.playerLevel).toBe(0);
     stand(g, 1, 0, 4);
     expect(g.underfoot).toBe(4);
-    expect(g.playerLevel).toBe(0);
-    stand(g, 1, 0, 4 + STOREY);
+    expect(g.playerLevel).toBe('@4');
+    stand(g, 1, 0, 4 + STOREY); // a jump from it is still its floor: rock has no storeys
     expect(g.underfoot).toBe(4);
-    expect(g.playerLevel).toBe(1);
+    expect(g.playerLevel).toBe('@4');
     // ordinary ground is underfoot as it always was
     stand(g, 3, 0, 1.5);
     expect(g.underfoot).toBe(g.ground(3.5, 0.5));
@@ -638,17 +639,22 @@ describe('rules beside and beneath rock', () => {
     expect(g.placeProblem(1, 0)).toBe('No room under the rock');
   });
 
-  it('refuses to build, dig or reach down through the rock it stands on', () => {
+  it('builds on the top of the rock it stands on, not on the ground beneath it', () => {
     const g = rockWorld(ARCH);
     stand(g, 2, 0, 4);
     hold(g, 'wood_wall');
     expect(g.overTile(1, 0)).toBe(true);
-    expect(g.inReach(1, 0)).toBe(false);
-    expect(g.canPlace(1, 0)).toBe(false);
-    expect(g.placeProblem(1, 0)).toBe('Nothing can be built up here yet');
-    // the plateau beside it is ordinary ground
-    expect(g.overTile(3, 0)).toBe(false);
-    expect(g.inReach(3, 0)).toBe(true);
+    expect(g.levelAt(1, 0)).toBe('@4'); // the arch top, not the ground under it
+    expect(g.inReach(1, 0)).toBe(true);
+    expect(g.canPlace(1, 0)).toBe(true);
+    g.secondary(1, 0, true);
+    expect(g.world.getAt(1, 0, '@4')?.t).toBe('wood_wall');
+    expect(g.world.get(1, 0)).toBe(null); // the ground below is untouched
+    // the ground at the foot of the drop is out of reach from up here
+    expect(g.inReach(3, 0)).toBe(false);
+    expect(g.reachProblem(3, 0)).toBe('Too far below you');
+    hold(g, 'wood_wall');
+    expect(g.placeProblem(3, 0)).toBe('Too far below you');
   });
 
   it('cannot use what stands under the rock it stands on', () => {
