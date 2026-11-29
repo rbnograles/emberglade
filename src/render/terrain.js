@@ -69,25 +69,33 @@ function cover(gen, x, z) {
 }
 const dimmed = (depth) => 1 - 0.13 * depth;
 
+// the height of the lip above a cliff face, for the moss that grows down from it; NO_LIP where there is none
+export const NO_LIP = -10000;
 function maker(withRock = false) {
-  const pos = [], norm = [], col = [], idx = [], rock = [];
+  const pos = [], norm = [], col = [], idx = [], rock = [], lip = [];
   // light: how bright each of the four corners is (1 = full), for shading that fades across the square
   // kind: 0 for an ordinary face, or which layered rock the shader should draw it in
-  const quad = (corners, n, c, light = null, kind = 0) => {
+  const quad = (corners, n, c, light = null, kind = 0, lipY = NO_LIP) => {
     const base = pos.length / 3;
     corners.forEach((p, i) => {
       const k = light ? light[i] : 1;
       pos.push(p[0], p[1], p[2]);
       norm.push(n[0], n[1], n[2]);
       col.push(c[0] * k, c[1] * k, c[2] * k);
-      if (withRock) rock.push(kind);
+      if (withRock) {
+        rock.push(kind);
+        lip.push(lipY);
+      }
     });
     if (!light || light[0] + light[2] >= light[1] + light[3]) idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     else idx.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
   };
   const done = () => {
     const out = { pos: new Float32Array(pos), norm: new Float32Array(norm), col: new Float32Array(col), idx: new Uint32Array(idx) };
-    if (withRock) out.rock = new Float32Array(rock);
+    if (withRock) {
+      out.rock = new Float32Array(rock);
+      out.lip = new Float32Array(lip);
+    }
     return out;
   };
   return { quad, done };
@@ -96,10 +104,10 @@ function maker(withRock = false) {
 // One upright face of a tile toward a neighbour (dir: 0 +x, 1 -x, 2 +z, 3 -z), from y0 up to y1,
 // wound to face outward. lo, hi: how bright its foot and its lip are.
 function wall(land, dir, x, z, y0, y1, c, lo, hi, kind) {
-  if (dir === 0) land.quad([[x + 1, y0, z], [x + 1, y1, z], [x + 1, y1, z + 1], [x + 1, y0, z + 1]], [1, 0, 0], c, [lo, hi, hi, lo], kind);
-  else if (dir === 1) land.quad([[x, y0, z], [x, y0, z + 1], [x, y1, z + 1], [x, y1, z]], [-1, 0, 0], c, [lo, lo, hi, hi], kind);
-  else if (dir === 2) land.quad([[x, y0, z + 1], [x + 1, y0, z + 1], [x + 1, y1, z + 1], [x, y1, z + 1]], [0, 0, 1], c, [lo, lo, hi, hi], kind);
-  else land.quad([[x, y0, z], [x, y1, z], [x + 1, y1, z], [x + 1, y0, z]], [0, 0, -1], c, [lo, hi, hi, lo], kind);
+  if (dir === 0) land.quad([[x + 1, y0, z], [x + 1, y1, z], [x + 1, y1, z + 1], [x + 1, y0, z + 1]], [1, 0, 0], c, [lo, hi, hi, lo], kind, kind ? y1 : NO_LIP);
+  else if (dir === 1) land.quad([[x, y0, z], [x, y0, z + 1], [x, y1, z + 1], [x, y1, z]], [-1, 0, 0], c, [lo, lo, hi, hi], kind, kind ? y1 : NO_LIP);
+  else if (dir === 2) land.quad([[x, y0, z + 1], [x + 1, y0, z + 1], [x + 1, y1, z + 1], [x, y1, z + 1]], [0, 0, 1], c, [lo, lo, hi, hi], kind, kind ? y1 : NO_LIP);
+  else land.quad([[x, y0, z], [x, y1, z], [x + 1, y1, z], [x + 1, y0, z]], [0, 0, -1], c, [lo, hi, hi, lo], kind, kind ? y1 : NO_LIP);
 }
 
 // The ground of one chunk as plain arrays, ready for toGeometry.
