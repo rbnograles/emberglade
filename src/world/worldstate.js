@@ -286,7 +286,7 @@ export class WorldState {
     // things the world grows on seats come back once their days are up
     for (const [key, c] of [...this.upper]) {
       const o = c.obj;
-      if (o?.t !== 'empty' || !o.regrow || day - o.since < o.regrow) continue;
+      if (!o?.regrow || day - o.since < o.regrow) continue; // taken ('empty') or picked bare, and its days are up
       const [xs, zs, ls] = key.split(',');
       if (!SEAT.test(ls)) continue;
       c.obj = null;
@@ -321,7 +321,7 @@ export class WorldState {
     for (let z = cz - R; z <= cz + R; z++) {
       for (let x = cx - R; x <= cx + R; x++) {
         const t = this.gen.tile(x, z);
-        if (t.water || t.lava || t.settled || this.gen.settlementAt?.(x, z)) continue;
+        if (t.water || t.lava || t.settled || t.path || (x === cx && z === cz) || this.gen.settlementAt?.(x, z)) continue;
         for (const y of surfaces(t)) {
           if (!this.coveredAt(x, z, y)) continue;
           const level = levelOn(t, y);

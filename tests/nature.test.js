@@ -303,3 +303,56 @@ describe('glowcaps spreading', () => {
     expect(caps).toBeGreaterThan(1);
   });
 });
+
+describe('review fixes', () => {
+  it('grows a picked berry bush back on a ledge', () => {
+    const gen = { tile: () => ({ h: 0 }), object: () => null, seatNatural: (x, z) => (x === 1 && z === 1 ? { '@4': { t: 'bush', v: 0 } } : null) };
+    const w = new WorldState(gen, {}, {}, {}, {});
+    w.setAt(1, 1, '@4', { t: 'bush_bare', since: 3, regrow: 2 }); // as a picked bush is left
+    w.newDay(4);
+    expect(w.getAt(1, 1, '@4').t).toBe('bush_bare');
+    w.newDay(5);
+    expect(w.getAt(1, 1, '@4').t).toBe('bush'); // the world's bush is back
+  });
+
+  it('lets blocks be laid on a ledge whose plant was picked, but not through one that stands', () => {
+    const g = madeWorld({ '1,0': { slabs: [[2, 4]] }, '2,0': { h: 4 } });
+    g.gen.seatNatural = (x, z) => (x === 1 && z === 0 ? { '@4': { t: 'flower', v: 0 } } : null);
+    stand(g, 2, 0, 4);
+    g.inv.slots[0] = { id: 'dirt', n: 3 };
+    g.selected = 0;
+    const aim = { x: 2, z: 0, y: 3.5, face: 'side', ox: 1, oz: 0, oy: 4 };
+    expect(g.placeBlockProblem(aim)).toBe('Clear the tile first'); // the flower stands there
+    g.primary(1, 0, null); // pick it
+    expect(g.world.getAt(1, 0, '@4')).toBe(null);
+    expect(g.placeBlockProblem(aim)).toBe(null);
+  });
+
+  it('keeps a cave find where the world put it when the player digs the floor beside it', () => {
+    const gen = new Worldgen(1);
+    let spot = null;
+    for (const f of gen.landformsNear(0, 0, 4000).slice(0, 80)) {
+      const reach = Math.ceil(f.reach);
+      for (let x = f.x - reach; x <= f.x + reach && !spot; x++) for (let z = f.z - reach; z <= f.z + reach && !spot; z++) {
+        const t = gen.tile(x, z);
+        if (t.slabs && !t.water && gen.object(x, z)?.t === 'glowcap') spot = [x, z, t.h];
+      }
+      if (spot) break;
+    }
+    expect(spot).not.toBe(null);
+    const [x, z, h] = spot;
+    // dig the floor under it a block deeper: the glowcap is where the world put it, still
+    gen.setGround(x, z, { h: h - 0.5, slabs: gen.tile(x, z).slabs });
+    expect(gen.object(x, z)?.t).toBe('glowcap');
+  });
+
+  it('does not spread onto a route, or onto the player\'s own tile', () => {
+    const tiles = {};
+    for (let x = 0; x <= 12; x++) for (let z = -4; z <= 4; z++) tiles[x + ',' + z] = { h: 0, slabs: [[2, 6]], path: x === 6 };
+    const g = madeWorld(tiles);
+    g.world.set(5, 0, { t: 'glowcap', v: 0 });
+    g.world.spreadGlow(5, 0, () => 0.01);
+    for (let z = -4; z <= 4; z++) expect(g.world.get(6, z)).toBe(null);
+    expect(g.world.get(5, 0).t).toBe('glowcap');
+  });
+});

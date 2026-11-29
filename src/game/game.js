@@ -2133,7 +2133,7 @@ export class Game {
     // nor over a floor of rock with things built on it
     for (const s of w.seatsAt(x, z)) {
       const base = seatY(s);
-      if (y + BLOCK > base + 1e-6 && y < base + STOREY - 1e-6 && w.cell(x, z, s)) return 'Clear the tile first';
+      if (y + BLOCK > base + 1e-6 && y < base + STOREY - 1e-6 && (w.getAt(x, z, s) || w.getFloor(x, z, s) || w.getRoof(x, z, s))) return 'Clear the tile first';
     }
     // creatures and animals stand on the surface, about as tall as the player
     const onTile = (c) => Math.floor(c.x) === x && Math.floor(c.z) === z;

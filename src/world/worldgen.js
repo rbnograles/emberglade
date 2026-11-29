@@ -364,8 +364,8 @@ export class Worldgen {
       }
     }
     // under rock there is no light to grow by: a natural cave has its own things instead
-    const nat = naturalSlabs(t);
-    if (nat && !t.water && !t.lava && !t.ice && !t.boiling && Math.hypot(x, z) > 2 && ceilingAbove({ h: t.h, slabs: nat }, t.h + 0.01) - t.h <= CAVE_ROOF) obj = this.caveFind(x, z);
+    const nat = naturalSlabs(t), floor = t.h0 ?? t.h; // as the world made it, whatever the player has dug since
+    if (nat && !t.water && !t.lava && !t.ice && !t.boiling && Math.hypot(x, z) > 2 && ceilingAbove({ h: floor, slabs: nat }, floor + 0.01) - floor <= CAVE_ROOF) obj = this.caveFind(x, z);
     else if (obj && t.slabs && !t.water && !UNDER_ROCK.has(obj.t) && !obj.t.startsWith('rock_')) obj = null;
     t.obj = obj;
     return obj;
