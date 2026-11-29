@@ -184,6 +184,7 @@ export const RECIPES = [
   { out: 'saddle', n: 1, shapeless: ['leather', 'leather', 'leather', 'fiber', 'iron_bar'], station: 'workbench' },
   { out: 'horse_armor', n: 1, shapeless: ['iron_bar', 'iron_bar', 'iron_bar', 'iron_bar', 'leather', 'leather', 'fiber'], station: 'workbench' },
   { out: 'roasted_corn', n: 1, shapeless: ['corn'], station: 'campfire' },
+  { out: 'roasted_glowcap', n: 1, shapeless: ['glowcap'], station: 'campfire' },
   { out: 'baked_potato', n: 1, shapeless: ['potato'], station: 'campfire' },
   { out: 'vegetable_stew', n: 1, shapeless: ['carrot', 'potato', 'tomato'], station: 'campfire' },
 ];

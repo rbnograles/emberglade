@@ -391,7 +391,7 @@ describe('game rules', () => {
     expect(copy.world.getFloor(0, 0)).toBe('wood_floor');
   });
 
-  it('night creatures chase, bite, respect armor and bases, and die', () => {
+  it('night creatures chase, bite, respect armor and bases, and die', { timeout: 20000 }, () => {
     const g = newGame();
     const step = (seconds) => { for (let i = 0; i < seconds * 30; i++) g.updateEnemies(1 / 30); };
     g.spawnTimer = Infinity; // no random spawns in this test

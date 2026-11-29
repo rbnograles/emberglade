@@ -1532,7 +1532,7 @@ function step(dt) {
   bigmap.update();
   // weather: rain streaks over the view, and the water surface rises and falls a little
   // rain falls as real streaks with splashes; the tallest water is what a drop lands on
-  rain.update(dt, game.raining, p.x, playerY, p.z, (x, z) => game.ground(x, z));
+  rain.update(dt, game.raining, p.x, playerY, p.z, (x, z) => game.rainTop(x, z));
   // snow thickens toward the heart of the frozen region; ash drifts over the volcanic lands
   const here = game.gen.tile(Math.floor(p.x), Math.floor(p.z));
   snow.update(dt, here.frost > 0 ? Math.min(1, 0.12 + here.frost * 1.15) : 0, p.x, playerY, p.z, clock);
@@ -1545,7 +1545,7 @@ function step(dt) {
     if (game.gen.tile(Math.floor(sx), Math.floor(sz)).boiling) particles.burst(sx, WATER_Y, sz, 0xf2e6dc, 2);
   }
   haze = snow.level > 0.02 ? { level: snow.level * snow.level, color: 0xe8f0f5 } : ash.level > 0.02 ? { level: ash.level * 0.8, color: 0x6b5048 } : null;
-  setRain(submerged ? 0 : Math.max(rain.level, snow.level * snow.level * 0.8)); // the hiss doubles as blizzard wind
+  setRain(submerged ? 0 : Math.max(rain.level * (game.rainCovered ? 0.3 : 1), snow.level * snow.level * 0.8)); // the hiss doubles as blizzard wind
   const swell = Math.sin(clock * 1.3) * 0.035;
   for (const c of chunks.map.values()) c.water.position.y = swell;
 

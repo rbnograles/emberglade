@@ -60,6 +60,8 @@ export const OBJECTS = {
   flower: { name: 'Flower', pick: true, drops: [['flower', 1, 1]], regrow: 3 },
   tallgrass: { name: 'Tall grass', pick: true, drops: [['fiber', 1, 1], ['seeds', 0, 1], ['turnip_seeds', 1, 1, 0.16], ['pumpkin_seeds', 1, 1, 0.08],
     ['carrot_seeds', 1, 1, 0.1], ['potato_seeds', 1, 1, 0.08], ['corn_seeds', 1, 1, 0.07], ['tomato_seeds', 1, 1, 0.06]], regrow: 3 },
+  // a mushroom of the dark: picked by hand, grows back, and glows like a torch (see worldstate.js)
+  glowcap: { name: 'Glowcap', solid: 0.2, pick: true, drops: [['glowcap', 1, 2]], regrow: 6, pickR: 0.5 },
   stick: { name: 'Stick', pick: true, drops: [['stick', 1, 1]], regrow: 3 },
   pebble: { name: 'Loose stone', pick: true, drops: [['stone', 1, 1]], regrow: 3 },
   boulder: rock('Boulder', [['stone', 2, 3]]),

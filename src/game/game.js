@@ -24,6 +24,7 @@ import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBe
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
 import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
+import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
 import { OBJECTS } from '../world/objects.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { rangedOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
@@ -105,11 +106,16 @@ const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
 const TOWER_RANGE = 20; // tiles: a castle tower looses at any creature this close to it
 const TOWER_HIT = 5, TOWER_RELOAD = 1.5, BOLT_SPEED = 24;
-const climbable = (from, to) => to - from <= CLIMB && from - to <= DROP;
 // How wide a creature is, as the half-width it keeps clear of trees, rocks, walls and water: a common
 // one slips through a one-tile gap, a troll needs more room, and a dragon needs a clearing.
 export const bodyOf = (kind) => Math.min(1.4, 0.3 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.45);
 // How far a creature's blow reaches from its middle: a big one strikes, and can be struck, from further off.
+// How tall it stands, for the room it needs overhead: a dragon does not go into a tunnel.
+export const heightOfKind = (kind) => Math.min(6, 1.5 * (ENEMY_KINDS[kind]?.size ?? 1));
+// The step a walker takes: the ledge it clambers up, the drop it makes, and the room over its head.
+const stepOf = (kind) => ({ up: CLIMB, down: DROP, height: heightOfKind(kind) });
+const STEP_OFF = { up: 1.5, down: 1.5, height: 1.5 }; // the floor beside a mount that someone steps off onto
+const HUNT_HEIGHT = 6; // a creature does not hunt someone this much higher or lower than itself
 export const reachOf = (kind) => 0.95 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.9;
 const EXPOSURE_SECONDS = 3; // seconds per heart lost for each missing piece of gear in a harsh region
 const COLD_HUNGER = 1; // extra hunger drain when cold with no armor (x2 in total)
@@ -604,9 +610,18 @@ export class Game {
 
   // A machine on wheels or tracks keeps to the ground, down any step it could climb back up. Off a
   // higher edge it falls, rolling on as it goes, and comes down hard (see crashLanding).
-  vehicleGravity(v, ground, dt) {
+  vehicleGravity(v, x, z, dt) {
     if (this.fall && this.fall.id !== v.id) this.fall = null;
-    if (!this.fall && v.y - ground <= (VEHICLES[v.kind].climb ?? 0.55) + 1e-6) {
+    const climb = VEHICLES[v.kind].climb ?? 0.55;
+    // a floor it can step to, up or down, with room for it
+    const step = this.fall ? null : this.mountFloor(v, x, z, climb);
+    if (step !== null) {
+      v.y = step;
+      return;
+    }
+    // otherwise the floor below it, which it drops to if it is more than a step down
+    const ground = floorBelow(this.gen.tile(Math.floor(x), Math.floor(z)), v.y);
+    if (!this.fall && v.y - ground <= climb + 1e-6) {
       v.y = ground;
       return;
     }
@@ -633,7 +648,7 @@ export class Game {
   settle(v) {
     if (this.fall?.id !== v.id) return;
     this.fall = null;
-    v.y = this.ground(v.x, v.z);
+    v.y = floorBelow(this.gen.tile(Math.floor(v.x), Math.floor(v.z)), v.y);
   }
 
   // Out of a vehicle that can no longer carry you. An aircraft comes down onto whatever is under
@@ -792,6 +807,14 @@ export class Game {
   aboveBank(t, y) { return !!t.land && t.h > y + BANK_LIP; }
 
   // Step out: onto land beside the vehicle if there is any, otherwise into the water where it floats.
+  // The floor a land mount steps to at this spot: up its own climb, down a drop, with room for it and
+  // its rider (never asking for more than a tunnel is high). null when there is none.
+  // down: the furthest it will step down (a machine on wheels or tracks drives off any edge, and falls)
+  mountFloor(v, x, z, down = DROP) {
+    const spec = VEHICLES[v.kind];
+    return floorFor(this.gen.tile(Math.floor(x), Math.floor(z)), v.y, { up: spec.climb ?? 0.55, down, height: Math.min((spec.seat ?? 0) + PLAYER_HEIGHT, 2) });
+  }
+
   dismount() {
     const v = this.vehicle, p = this.player;
     if (!v || this.fall) return false; // not while it is still coming down
@@ -822,7 +845,7 @@ export class Game {
     for (let z = pz - reach; z <= pz + reach; z++) {
       for (let x = px - reach; x <= px + reach; x++) {
         const d = away(x + 0.5, z + 0.5), t = this.gen.tile(x, z);
-        if (d < bestD && beside(x + 0.5, z + 0.5) && (!spec.fly || Math.abs(this.topAt(x + 0.5, z + 0.5) - v.y) < 0.6) && !t.water && !t.lava && !this.aboveBank(t, v.y) && !this.blocked(x + 0.5, z + 0.5)) {
+        if (d < bestD && beside(x + 0.5, z + 0.5) && (!spec.fly || Math.abs(this.topAt(x + 0.5, z + 0.5) - v.y) < 0.6) && !t.water && !t.lava && !this.aboveBank(t, v.y) && !this.blocked(x + 0.5, z + 0.5) && (!hull || floorFor(t, v.y, STEP_OFF) !== null)) {
           best = [x, z];
           bestD = d;
         }
@@ -832,7 +855,7 @@ export class Game {
     if (best && afloat) {
       p.x = best[0] + 0.5;
       p.z = best[1] + 0.5;
-      p.y = spec.fly ? this.topAt(p.x, p.z) : this.ground(p.x, p.z);
+      p.y = spec.fly ? this.topAt(p.x, p.z) : spec.land ? floorFor(this.gen.tile(best[0], best[1]), v.y, STEP_OFF) ?? this.ground(p.x, p.z) : this.ground(p.x, p.z);
     } else p.y = this.deepAt(v.x, v.z) ? Math.min(WATER_Y - FLOAT_SINK, v.y) : this.standY(v.x, v.z);
     this.emit('ride', { kind: null });
     return true;
@@ -871,15 +894,18 @@ export class Game {
   // not by which storey the feet are nearest. So a jump does not carry anyone through a wall or a
   // tree, and neither does the raised seat of a vehicle, while someone upstairs still walks over
   // what stands below and someone below walks under what stands above.
-  blocked(x, z, r = 0.28, animal = false) {
+  // y: the height of a creature's feet. With it, a creature meets what is built at its own height
+  // and is clear of what stands on a floor far above or below it.
+  blocked(x, z, r = 0.28, animal = false, y = null) {
     // a body wider than a tile (the big creatures) can touch things two tiles off
     const cx = Math.floor(x), cz = Math.floor(z), span = r > 0.5 ? Math.ceil(r + 0.5) : 1;
-    const feet = this.player.y + STEP_LIP + 0.02, head = this.player.y + BODY_REACH;
+    const by = animal && y !== null ? y : this.player.y;
+    const feet = by + STEP_LIP + 0.02, head = by + BODY_REACH;
     for (let tz = cz - span; tz <= cz + span; tz++) {
       for (let tx = cx - span; tx <= cx + span; tx++) {
         const here = this.gen.tile(tx, tz);
         // what is built on a floor of rock in this tile, where the body reaches it
-        if (!animal) {
+        if (!animal || y !== null) {
           for (const s of this.world.seatsAt(tx, tz)) {
             const base = seatY(s), so = this.world.getAt(tx, tz, s), sd = so && OBJECTS[so.t];
             if (!sd || sd.stairs || base >= head || base + heightOf(so.t) <= feet) continue;
@@ -889,6 +915,8 @@ export class Game {
             } else if (sd.solid && Math.hypot(x - tx - 0.5, z - tz - 0.5) < r + sd.solid) return true;
           }
         }
+        // a creature wholly under the surface of this tile is clear of what stands on it
+        if (animal && y !== null && !here.water && y + BODY_REACH <= here.h + 0.01) continue;
         // whoever walks on rock above a tile is clear of everything standing under it
         if (!animal && ((here.slabs && this.aloft(here)) || this.under(here))) continue;
         if (!animal) {
@@ -918,6 +946,7 @@ export class Game {
         const obj = this.world.get(tx, tz);
         if (!obj) continue;
         const od = OBJECTS[obj.t];
+        if (animal && y !== null && y >= here.h + heightOf(obj.t) - 0.05) continue; // on rock above it
         if (od.stairs && !animal) continue; // stairs are walked up, not round: canEnter judges them by height
         if (od.block || (obj.t === 'gate' && !obj.open) || (od.door && obj.open !== true) || (animal && obj.t === 'fence')) {
           const nx = Math.max(tx, Math.min(x, tx + 1)), nz = Math.max(tz, Math.min(z, tz + 1));
@@ -929,6 +958,26 @@ export class Game {
   }
 
   ground(x, z) { return this.gen.tile(Math.floor(x), Math.floor(z)).h; }
+
+  // The height at which rain stops at this spot: the highest of the surface, the top of rock over it, and
+  // any roof or upper floor built on it. Caves and the ground under an arch or a roof stay dry.
+  rainTop(x, z) {
+    const tx = Math.floor(x), tz = Math.floor(z), t = this.gen.tile(tx, tz), w = this.world;
+    let top = Math.max(t.h, ...surfaces(t));
+    if (w.getRoof(tx, tz)) top = Math.max(top, t.h + 1.55);
+    for (let l = 1; l <= TOP_LEVEL; l++) {
+      const c = w.cell(tx, tz, l);
+      if (c?.roof) top = Math.max(top, t.h + l * STOREY + 1.55);
+      else if (c?.floor) top = Math.max(top, t.h + l * STOREY);
+    }
+    return top;
+  }
+
+  // Is the player under something that keeps the rain off: rock close overhead, or a built roof?
+  get rainCovered() {
+    const p = this.player, tx = Math.floor(p.x), tz = Math.floor(p.z);
+    return this.world.coveredAt(tx, tz, p.y) || !!this.world.getRoof(tx, tz, this.playerLevel);
+  }
 
   // Is the water at this spot deep enough that the player has to swim?
   deepAt(x, z) {
@@ -1152,7 +1201,7 @@ export class Game {
         // it is judged by its middle alone until it is clear again.
         const middle = (x, z) => {
           const tile = this.gen.tile(Math.floor(x), Math.floor(z));
-          if (spec.land) return !tile.water && !tile.lava && !this.blocked(x, z) && tile.h <= v.y + (spec.climb ?? 0.55);
+          if (spec.land) return !tile.water && !tile.lava && !this.blocked(x, z) && this.mountFloor(v, x, z, falls(v.kind) ? Infinity : DROP) !== null;
           return spec.dive ? this.deepAt(x, z) : tile.water;
         };
         const ok = (x, z) => middle(x, z) && (dir === null || fits(x, z, dir));
@@ -1201,8 +1250,8 @@ export class Game {
         const bed = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).bed ?? WATER_Y;
         const rate = dive ? -DIVE_SPEED : jump ? RISE_SPEED : 0;
         v.y = Math.min(WATER_Y + spec.float, Math.max(bed + 0.3, v.y + rate * dt));
-      } else if (falls(v.kind)) this.vehicleGravity(v, this.ground(p.x, p.z), dt);
-      else v.y = spec.land ? this.ground(p.x, p.z) : WATER_Y + spec.float;
+      } else if (falls(v.kind)) this.vehicleGravity(v, p.x, p.z, dt);
+      else v.y = spec.land ? this.mountFloor(v, p.x, p.z) ?? floorBelow(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), v.y) : WATER_Y + spec.float;
       v.x = p.x;
       v.z = p.z;
       p.y = v.y + spec.seat;
@@ -1958,7 +2007,7 @@ export class Game {
       const roof = w.getRoof(x, z, l), obj = w.getAt(x, z, l), floor = w.getFloor(x, z, l);
       if (roof) out.push([roofItem(roof), 1]);
       if (obj && OBJECTS[obj.t].item) out.push([OBJECTS[obj.t].item, 1]);
-      else if (obj && OBJECTS[obj.t].drops) out.push(['stick', 1]);
+      else if (obj?.placed && OBJECTS[obj.t].drops) out.push(['stick', 1]);
       if (floor) out.push([floor, 1]);
     }
     return out;
@@ -2144,7 +2193,7 @@ export class Game {
     // nor over a floor of rock with things built on it
     for (const s of w.seatsAt(x, z)) {
       const base = seatY(s);
-      if (y + BLOCK > base + 1e-6 && y < base + STOREY - 1e-6 && w.cell(x, z, s)) return 'Clear the tile first';
+      if (y + BLOCK > base + 1e-6 && y < base + STOREY - 1e-6 && (w.getAt(x, z, s) || w.getFloor(x, z, s) || w.getRoof(x, z, s))) return 'Clear the tile first';
     }
     // creatures and animals stand on the surface, about as tall as the player
     const onTile = (c) => Math.floor(c.x) === x && Math.floor(c.z) === z;
@@ -2636,6 +2685,7 @@ export class Game {
     this.time = 0;
     this.day++;
     this.world.newDay(this.day);
+    this.world.spreadGlow(this.player.x, this.player.z);
     this.territories.newDay();
     this.disasters.newDay(); // after the territories: a creature going home from a disaster keeps its wounds a day
     if (reason === 'natural') this.recordCheckpoint('morning');
@@ -2660,26 +2710,39 @@ export class Game {
   // Can a creature stand here? Never in lava, on a built floor, in campfire light or inside a castle's walls.
   // A village is the exception: its streets and square are open to them, though its houses are not.
   // r: half the creature's width (see bodyOf).
-  enemyCanStand(x, z, r = 0.3) {
-    const tx = Math.floor(x), tz = Math.floor(z);
-    if (this.gen.tile(tx, tz).lava) return false; // nothing walks into lava
+  // y: the height of the floor it would stand on; left out, the surface of the tile.
+  enemyCanStand(x, z, r = 0.3, y = null) {
+    const tx = Math.floor(x), tz = Math.floor(z), t = this.gen.tile(tx, tz);
+    if (t.lava) return false; // nothing walks into lava
     const st = this.gen.settlementAt(tx, tz);
     if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
-    if (this.world.getFloor(tx, tz) && !(st?.kind === 'village' && !this.world.getRoof(tx, tz))) return false;
-    return !this.blocked(x, z, r, true) && !this.nearCampfire(x, z, FIRE_SAFE, true, this.ground(x, z));
+    // a built floor keeps them off: on the surface, or on the floor of rock it was laid on
+    const onSurface = y === null || Math.abs(y - t.h) < 0.6;
+    const floor = onSurface ? this.world.getFloor(tx, tz) : this.world.getFloor(tx, tz, seatLevel(y));
+    if (floor && !(onSurface && st?.kind === 'village' && !this.world.getRoof(tx, tz))) return false;
+    return !this.blocked(x, z, r, true, y) && !this.nearCampfire(x, z, FIRE_SAFE, true, y ?? t.h);
   }
 
-  // Can a creature whose feet are at height `y` step to this spot? Cliffs stop it, low ledges do not.
-  enemyCanGo(y, x, z, r = 0.3) { return climbable(y, this.ground(x, z)) && this.enemyCanStand(x, z, r); }
+  // The floor a creature whose feet are at height `y` steps to at this spot: cliffs and low roofs stop
+  // it, low ledges do not. null when there is none.
+  enemyFloor(y, x, z, kind = null) {
+    return floorFor(this.gen.tile(Math.floor(x), Math.floor(z)), y, kind ? stepOf(kind) : { up: CLIMB, down: DROP, height: 1.5 });
+  }
+
+  // Can a creature whose feet are at height `y` step to this spot?
+  enemyCanGo(y, x, z, r = 0.3, kind = null) {
+    const f = this.enemyFloor(y, x, z, kind);
+    return f !== null && this.enemyCanStand(x, z, r, f);
+  }
 
   // enemyCanStand for the middle of a tile, remembered for a moment: finding a path asks it of hundreds.
   // Kept apart for each width of body, since a gap that lets a gloomling through stops a troll.
-  standTile(tx, tz, r = 0.3) {
+  standTile(tx, tz, r = 0.3, y = null) {
     let tiles = this.standTiles.get(r);
     if (!tiles) this.standTiles.set(r, (tiles = new Map()));
-    const key = (tx + 33554432) * 67108864 + (tz + 33554432);
+    const key = y === null ? (tx + 33554432) * 67108864 + (tz + 33554432) : tx + ',' + tz + ',' + y;
     let ok = tiles.get(key);
-    if (ok === undefined) tiles.set(key, (ok = this.enemyCanStand(tx + 0.5, tz + 0.5, r)));
+    if (ok === undefined) tiles.set(key, (ok = this.enemyCanStand(tx + 0.5, tz + 0.5, r, y)));
     return ok;
   }
 
@@ -2687,13 +2750,18 @@ export class Game {
   clearRun(e, gx, gz) {
     const dx = gx - e.x, dz = gz - e.z, d = Math.hypot(dx, dz);
     if (d < 0.01) return true;
-    const ux = dx / d, uz = dz / d, r = bodyOf(e.kind);
+    const ux = dx / d, uz = dz / d, r = bodyOf(e.kind), step = stepOf(e.kind);
     let h = e.y;
     for (let t = 0.4; t < d - 0.3; t += 0.4) {
       const x = e.x + ux * t, z = e.z + uz * t;
-      for (const side of [-r, 0, r]) if (!this.standTile(Math.floor(x - uz * side), Math.floor(z + ux * side), r)) return false;
-      const here = this.ground(x, z);
-      if (!climbable(h, here)) return false;
+      // the floor ahead, and the same either side of it
+      const here = floorFor(this.gen.tile(Math.floor(x), Math.floor(z)), h, step);
+      if (here === null) return false;
+      for (const side of [-r, 0, r]) {
+        const sx = Math.floor(x - uz * side), sz = Math.floor(z + ux * side);
+        const sy = side === 0 ? here : floorFor(this.gen.tile(sx, sz), here, step);
+        if (sy === null || !this.standTile(sx, sz, r, sy)) return false;
+      }
       h = here;
     }
     return true;
@@ -2722,8 +2790,15 @@ export class Game {
     const sx = Math.floor(e.x), sz = Math.floor(e.z), tx = Math.floor(gx), tz = Math.floor(gz), goal = tx + ',' + tz;
     if (sx === tx && sz === tz) return [dx / d, dz / d];
     if (!e.path || e.repath <= 0 || e.pathGoal !== goal) {
-      const r = bodyOf(e.kind);
-      e.path = findPath(sx, sz, tx, tz, (x, z) => this.standTile(x, z, r), (ax, az, bx, bz) => climbable(this.gen.tile(ax, az).h, this.gen.tile(bx, bz).h));
+      const r = bodyOf(e.kind), step = stepOf(e.kind), levels = new Map([[sx + ',' + sz, e.y]]);
+      // the path follows floors: each tile is reached on the floor the step from the last one lands on
+      e.path = findPath(sx, sz, tx, tz, () => true, (ax, az, bx, bz) => {
+        const from = levels.get(ax + ',' + az) ?? this.ground(ax, az);
+        const to = floorFor(this.gen.tile(bx, bz), from, step);
+        if (to === null || !this.standTile(bx, bz, r, to)) return false;
+        if (!levels.has(bx + ',' + bz)) levels.set(bx + ',' + bz, to);
+        return true;
+      });
       e.pathGoal = goal;
       e.repath = 0.6 + Math.random() * 0.4; // the quarry moves, and so may the walls
     }
@@ -2733,8 +2808,9 @@ export class Game {
     return [wx / wd, wz / wd];
   }
 
-  spawnEnemy(x, z, kind = 'gloomling') {
-    const e = { id: this.nextEnemyId++, kind, x, z, y: this.ground(x, z), hp: ENEMY_KINDS[kind].hp, cool: 0.6, stun: 0, kx: 0, kz: 0, tx: x, tz: z, wait: 0 };
+  // y: the floor to appear on; left out, the surface
+  spawnEnemy(x, z, kind = 'gloomling', y = null) {
+    const e = { id: this.nextEnemyId++, kind, x, z, y: y ?? this.ground(x, z), hp: ENEMY_KINDS[kind].hp, cool: 0.6, stun: 0, kx: 0, kz: 0, tx: x, tz: z, wait: 0 };
     this.enemies.push(e);
     return e;
   }
@@ -2767,6 +2843,23 @@ export class Game {
     const kind = WANDERER_OF[tier];
     if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
     return this.spawnEnemy(x, z, kind);
+  }
+
+  // A floor in the dark under rock, 10 to 20 tiles from someone underground: something stirs there.
+  // Only where no torch, lamp, lantern or fire is within six tiles, and where it has room to stand.
+  trySpawnCaveEnemy() {
+    const p = this.player, a = Math.random() * Math.PI * 2, r = 10 + Math.random() * 10;
+    const x = Math.floor(p.x + Math.cos(a) * r), z = Math.floor(p.z + Math.sin(a) * r), t = this.gen.tile(x, z);
+    if (t.water || t.lava) return null;
+    const kind = this.day >= 4 && Math.random() < 0.22 ? 'brute' : 'gloomling';
+    const floors = surfaces(t).filter((s) => Math.abs(s - p.y) <= 6 && this.world.coveredAt(x, z, s) && ceilingAbove(t, s + 0.01) - s >= heightOfKind(kind));
+    if (!floors.length) return null;
+    const y = floors[(Math.random() * floors.length) | 0];
+    if (!this.enemyCanStand(x + 0.5, z + 0.5, bodyOf(kind), y)) return null;
+    if (this.world.lights().some((l) => Math.hypot(l.x - x, l.z - z) <= 6 && Math.abs(l.y - y) <= 3) || this.world.glowNear(x, z, y, 6)) return null;
+    const e = this.spawnEnemy(x + 0.5, z + 0.5, kind, y);
+    e.cave = true;
+    return e;
   }
 
   // A snapper appears out in the deep while you are swimming in the sea.
@@ -2832,8 +2925,17 @@ export class Game {
         if (kind && !tile.lava && this.enemyCanStand(x, z)) this.spawnEnemy(x, z, kind);
       }
     }
+    // dark caves breed their own, at any hour, for someone who is underground
+    const caves = this.enemies.filter((e) => e.cave).length;
+    if (crowd > 0 && caves < Math.max(1, Math.round(3 * crowd)) && this.world.coveredAt(Math.floor(p.x), Math.floor(p.z), p.y)) {
+      this.caveTimer = (this.caveTimer ?? 6) - dt;
+      if (this.caveTimer <= 0) {
+        this.caveTimer = 8;
+        this.trySpawnCaveEnemy();
+      }
+    }
     // the first night is quiet, to give a new player time to find their feet
-    if (night && this.day >= 2 && this.enemies.length - seaCount - golems - great < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
+    if (night && this.day >= 2 && this.enemies.length - seaCount - golems - great - caves < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this.spawnTimer = 5;
@@ -2852,16 +2954,21 @@ export class Game {
       const home = e.home && !e.disaster ? this.territories.byKey(e.home) : null;
       const inside = !home || Math.hypot(p.x - home.x, p.z - home.z) <= TERRITORY_RADIUS + 2;
       // land creatures hunt at night; sea creatures hunt whoever is in deep water
-      const roams = spec.mountain || spec.mythic || spec.wanderer; // abroad at any hour
-      const hunting = (sea ? this.swimming : roams ? true : night) && inside;
+      const roams = spec.mountain || spec.mythic || spec.wanderer || e.cave; // abroad at any hour
+      const wants = (sea ? this.swimming : roams ? true : night) && inside;
+      // someone far above or below it, on another floor, is out of its hunting
+      const high = !sea && Math.abs(p.y - e.y) >= HUNT_HEIGHT;
       if (away < NOTICE) this.noteCreature(e.kind);
       // what it is after: you, or a villager who is nearer to it than you are (never, for one at home)
-      const prey = hunting && !sea && !home && !e.disaster ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
+      const prey = wants && !sea && !home && !e.disaster ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
+      const hunting = wants && (!high || !!prey);
+      const qy = prey ? prey.y ?? this.ground(prey.x, prey.z) : p.y; // the height of whatever it is after
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
       const body = bodyOf(e.kind);
-      const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body));
+      const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body, e.kind));
       const strikeAt = reachOf(e.kind);
-      if (!night && !sea && !roams) e.hp -= dt * 3; // daylight burns the night creatures away
+      // daylight burns the night creatures away, unless there is rock over them
+      if (!night && !sea && !roams && !this.world.coveredAt(Math.floor(e.x), Math.floor(e.z), e.y)) e.hp -= dt * 3;
       if (e.poison > 0) {
         // venom or fire from an enhanced weapon: a point of damage a second, and the kill still counts
         e.poison -= dt;
@@ -2897,13 +3004,13 @@ export class Game {
         const [ux, uz] = dir > 0 ? this.chase(e, quarry.x, quarry.z, dt) : [(dx / d) * dir, (dz / d) * dir];
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
-        if (d < 9 && e.cool <= 0) {
+        if (d < 9 && e.cool <= 0 && this.canSee(e.x, e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, e.z, quarry.x, qy + 0.7, quarry.z)) {
           e.cool = 2.6;
           e.strike = 0.35;
           // Thrown from the creature's head, which on a big one is high up, and aimed down at the
           // quarry's chest. Each kind of shot has its own speed; the dragon breathes a fan of three.
           const shot = spec.shot ?? 'spit', fast = SHOT_SPEED[shot], volley = VOLLEYS[e.kind] ?? 1;
-          const from = e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, aim = (prey ? this.ground(prey.x, prey.z) : p.y) + 0.7;
+          const from = e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, aim = qy + 0.7;
           for (let i = 0; i < volley; i++) {
             const turn = (i - (volley - 1) / 2) * 0.2, cos = Math.cos(turn), sin = Math.sin(turn);
             const ux = (dx / d) * cos - (dz / d) * sin, uz = (dx / d) * sin + (dz / d) * cos;
@@ -2922,7 +3029,7 @@ export class Game {
         const [ux, uz] = sea ? [hx / hd, hz / hd] : this.chase(e, home.x, home.z, dt);
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
-      } else if (d >= 16 || (home && !inside)) {
+      } else if ((high && !hunting) || d >= 16 || (home && !inside)) {
         // idle wander, and never far from home for one that keeps a territory
         if ((e.wait -= dt) <= 0) {
           const base = home ?? e;
@@ -2946,12 +3053,12 @@ export class Game {
         const goal = Math.max(bed + 0.3, Math.min(WATER_Y - 0.8, want));
         e.y += Math.max(-2 * dt, Math.min(2 * dt, goal - e.y));
         reach = Math.hypot(d, p.y + 0.4 - e.y);
-      } else e.y = this.ground(e.x, e.z);
+      } else e.y = this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y);
       e.moving = mx !== 0 || mz !== 0;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
-      // a creature on the ground cannot reach someone on the storey above it
-      const level = sea ? 0 : Math.abs((prey ? this.ground(prey.x, prey.z) : p.y) - e.y) > 1.1;
-      if (hunting && !spec.ranged && !level && reach < strikeAt && e.cool <= 0 && e.stun <= 0) {
+      // a creature cannot reach someone on another floor, or with rock between them
+      if (hunting && !spec.ranged && reach < strikeAt && e.cool <= 0 && e.stun <= 0 &&
+        (sea || (Math.abs(qy - e.y) <= 1.1 && this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z)))) {
         e.cool = 1.3;
         e.strike = 0.35;
         if (prey) this.villagers.hurt(prey, spec.damage);
@@ -2960,7 +3067,22 @@ export class Game {
     }
   }
 
-  // Spit in flight: it stops at walls and hurts the player, or a villager, if it lands.
+  // Is there open air along this line, for a blow or a shot? Rock in the way stops it.
+  canSee(x0, y0, z0, x1, y1, z1) { return lineOpen(this.gen, x0, y0, z0, x1, y1, z1); }
+
+  // Does a shot in flight meet something solid: a wall built on the ground or on a floor of rock, or
+  // the rock itself (a cliff, the roof of a cave, the ground)?
+  shotBlocked(s) {
+    const tx = Math.floor(s.x), tz = Math.floor(s.z);
+    if (OBJECTS[this.world.get(tx, tz)?.t]?.block || rockAt(this.gen.tile(tx, tz), s.y)) return true;
+    for (const l of this.world.seatsAt(tx, tz)) {
+      const base = seatY(l);
+      if (OBJECTS[this.world.getAt(tx, tz, l)?.t]?.block && s.y >= base && s.y < base + STOREY) return true;
+    }
+    return false;
+  }
+
+  // Spit in flight: it stops at walls and rock and hurts the player, or a villager, if it lands.
   updateProjectiles(dt) {
     const p = this.player;
     for (const s of [...this.projectiles]) {
@@ -2969,8 +3091,8 @@ export class Game {
       s.y += (s.vy ?? 0) * dt;
       s.life -= dt;
       const hit = Math.hypot(s.x - p.x, s.z - p.z) < 0.55 && Math.abs(s.y - p.y - 0.7) < 1.2;
-      const wall = OBJECTS[this.world.get(Math.floor(s.x), Math.floor(s.z))?.t]?.block;
-      const struck = hit || wall ? null : this.villagers.list.find((v) => !v.guard && Math.hypot(s.x - v.x, s.z - v.z) < 0.5 && Math.abs(s.y - this.ground(v.x, v.z) - 0.7) < 1.2);
+      const wall = this.shotBlocked(s);
+      const struck = hit || wall ? null : this.villagers.list.find((v) => !v.guard && Math.hypot(s.x - v.x, s.z - v.z) < 0.5 && Math.abs(s.y - (v.y ?? this.ground(v.x, v.z)) - 0.7) < 1.2);
       if (hit) this.hurt(s.damage * this.rules.enemyDamage, s);
       if (struck) this.villagers.hurt(struck, s.damage);
       if (hit || struck || wall || s.life <= 0) this.projectiles.splice(this.projectiles.indexOf(s), 1);
@@ -3014,7 +3136,7 @@ export class Game {
         for (const e of this.enemies) {
           const d = Math.hypot(e.x - tower.x - 0.5, e.z - tower.z - 0.5);
           // not one that the bolts already in the air will finish
-          if (d < best && !ENEMY_KINDS[e.kind].sea && this.bolts.filter((b) => b.target === e).length * TOWER_HIT < e.hp) {
+          if (d < best && !ENEMY_KINDS[e.kind].sea && this.bolts.filter((b) => b.target === e).length * TOWER_HIT < e.hp && this.canSee(tower.x + 0.5, st.h + STOREY * 3.5, tower.z + 0.5, e.x, e.y + 0.5, e.z)) {
             foe = e;
             best = d;
           }
@@ -3138,7 +3260,7 @@ export class Game {
     for (const e of this.enemies) out.push({ x: e.x, y: e.y, z: e.z, r: bodyOf(e.kind) + 0.15, h: 0.9 * (ENEMY_KINDS[e.kind].size ?? 1), enemy: e });
     const keeper = this.encounters.active;
     if (keeper) out.push({ x: keeper.x, y: keeper.y ?? this.ground(keeper.x, keeper.z), z: keeper.z, r: 0.9, h: 2.4, keeper });
-    for (const a of this.wildlife.list) if (!a.tame) out.push({ x: a.x, y: this.ground(a.x, a.z), z: a.z, r: 0.4, h: 1, animal: a });
+    for (const a of this.wildlife.list) if (!a.tame) out.push({ x: a.x, y: a.y ?? this.ground(a.x, a.z), z: a.z, r: 0.4, h: 1, animal: a });
     return out;
   }
 
@@ -3276,8 +3398,10 @@ export class Game {
   }
 
   // A tank with its middle at (x, z), pointing along dir, clears the ground it covers: wild growth
-  // in the way is crushed, and ground rising more steeply than it can drive is cut down to a ramp
-  // it can climb, with room above for the hull. Returns whether there was any work to do.
+  // in the way is crushed, and where a tile has no floor it can drive to (ground rising more steeply
+  // than it can climb, or rock too low over it) that is cut down to a ramp it can climb, with room
+  // above for the hull. A cave or tunnel it fits is driven into, not cut. Returns whether there was
+  // any work to do.
   bulldoze(v, x, z, dir) {
     const spec = VEHICLES[v.kind], hl = spec.halfLength, hw = spec.halfWidth, climb = spec.climb ?? 0.55;
     const reach = Math.hypot(hl, hw) + 1, c = Math.cos(dir), s = Math.sin(dir);
@@ -3288,8 +3412,9 @@ export class Game {
         const a = Math.abs(along), b = Math.abs(across), girth = this.obstacleAt(tx, tz);
         if (a < hl + girth && b < hw + girth && this.crush(tx, tz)) worked = true;
         if (a > hl || b > hw) continue; // only tiles whose middle is under it are its ground
-        const t = this.gen.tile(tx, tz), blade = bladeHeight(v.y, Math.hypot(along, across), climb, SLOPE);
-        if (t.h <= blade || this.sparedGround(tx, tz)) continue;
+        const t = this.gen.tile(tx, tz), d = Math.hypot(along, across), blade = bladeHeight(v.y, d, climb, SLOPE);
+        const room = Math.min((spec.seat ?? 0) + PLAYER_HEIGHT, 2);
+        if (floorFor(t, v.y, { up: climb + SLOPE * d, down: Infinity, height: room }) !== null || this.sparedGround(tx, tz)) continue;
         if (this.cutGround(tx, tz, blade, Math.max(t.h, blade + CLEARANCE))) worked = true;
       }
     }

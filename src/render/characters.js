@@ -603,7 +603,7 @@ export class VillagerFigures {
         this.scene.add(model.group);
         this.shown.set(v.id, model);
       }
-      model.group.position.set(v.x, g.ground(v.x, v.z), v.z);
+      model.group.position.set(v.x, v.y ?? g.ground(v.x, v.z), v.z);
       model.facing = v.dir;
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
@@ -695,7 +695,7 @@ export class Animals {
       const flinch = a.flee > 2.7 ? 1.2 : 1;
       const s = (young ? 0.6 : 1) * flinch;
       e.group.scale.set(s, s / (flinch * flinch), s);
-      e.group.position.set(a.x, g.ground(a.x, a.z) + lift, a.z);
+      e.group.position.set(a.x, (a.y ?? g.ground(a.x, a.z)) + lift, a.z);
       let turn = a.dir - (e.heading ?? a.dir);
       turn -= Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
       e.heading = (e.heading ?? a.dir) + turn * Math.min(1, dt * 10);
