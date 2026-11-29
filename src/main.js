@@ -1123,6 +1123,29 @@ function frame(now) {
   firstPersonItem.group.visible = view.active && !activePanel;
   if (!paused) step(dt);
   renderer.render(scene, camera);
+  renderHeldItem();
+}
+
+// The held item is drawn in a second pass over a cleared depth buffer, so nothing in the world,
+// sky, sun, moon or clouds can ever paint over it.
+function renderHeldItem() {
+  if (!firstPersonItem.group.visible) return;
+  const hidden = [];
+  for (const child of scene.children) {
+    if (child === camera || child.isLight) continue;
+    if (child.visible) { child.visible = false; hidden.push(child); }
+  }
+  const shadowAuto = renderer.shadowMap.autoUpdate;
+  renderer.shadowMap.autoUpdate = false;
+  const backdrop = scene.background; // a colour background would repaint the whole frame
+  scene.background = null;
+  renderer.autoClear = false;
+  renderer.clearDepth();
+  renderer.render(scene, camera);
+  renderer.autoClear = true;
+  scene.background = backdrop;
+  renderer.shadowMap.autoUpdate = shadowAuto;
+  for (const child of hidden) child.visible = true;
 }
 
 function step(dt) {

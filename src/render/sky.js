@@ -22,6 +22,120 @@ const smooth = (t) => t * t * (3 - 2 * t);
 const a = new THREE.Color(), b = new THREE.Color();
 const dummy = new THREE.Object3D();
 const CLOUD_AREA = 320, CLOUD_Y = 72; // above all but the very highest peaks
+const CLOUD_VOXEL = 2.2, CLOUD_VARIANTS = 6, CLOUD_PER_VARIANT = 4;
+
+const CLOUD_VERT = `
+attribute float aShade;
+attribute float aH;
+varying vec3 vN;
+varying vec3 vLocal;
+varying vec3 vWorld;
+varying float vShade;
+varying float vH;
+void main() {
+  vec4 w = vec4(position, 1.0);
+  #ifdef USE_INSTANCING
+    w = instanceMatrix * w;
+  #endif
+  w = modelMatrix * w;
+  vWorld = w.xyz;
+  vN = normal;
+  vLocal = position;
+  vShade = aShade;
+  vH = aH;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+// Each cloud face is lit by the sun (or the moon at night), darker underneath, speckled like pixel art,
+// with a bright silver rim when you look toward the light, and fades out toward the edge of the cloud field.
+const CLOUD_FRAG = `
+uniform vec3 uSunDir;
+uniform vec3 uLight;
+uniform vec3 uShadow;
+uniform float uGrey;
+uniform float uFade;
+varying vec3 vN;
+varying vec3 vLocal;
+varying vec3 vWorld;
+varying float vShade;
+varying float vH;
+float hash3(vec3 q) { return fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+void main() {
+  vec3 n = normalize(vN);
+  float lit = smoothstep(-0.3, 0.85, dot(n, uSunDir));
+  vec3 col = mix(uShadow, uLight, lit);
+  // pixel texture: speckles on every voxel face
+  vec3 q = floor((vLocal - n * 0.01) * 1.8);
+  float t = hash3(q);
+  col *= 0.9 + 0.1 * vShade + (t - 0.5) * 0.09;
+  // the belly of the cloud is heavier and bluer than its crown
+  col *= mix(0.8, 1.0, smoothstep(0.0, 0.65, vH));
+  col = mix(col, col * vec3(0.82, 0.88, 1.0), step(n.y, -0.5) * 0.6);
+  vec3 V = normalize(cameraPosition - vWorld);
+  float rim = pow(1.0 - abs(dot(n, V)), 3.0);
+  float toward = pow(max(dot(-V, uSunDir), 0.0), 3.0);
+  col += uLight * rim * toward * 0.45;
+  col = mix(col, vec3(dot(col, vec3(0.333))) * vec3(0.78, 0.82, 0.9), uGrey);
+  float d = length(vWorld.xz - cameraPosition.xz);
+  float a = 1.0 - smoothstep(uFade * 0.62, uFade, d);
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(col, a * 0.97);
+  #include <colorspace_fragment>
+}`;
+
+// [normal, u, v] per face with u x v = normal, so every quad winds counter-clockwise from outside
+const CLOUD_FACES = [
+  [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+  [[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+  [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]],
+];
+
+// One fluffy cloud built from voxels: a few overlapping blobs with a flat belly and a ragged edge.
+function buildCloud(seed) {
+  const W = 16, H = 5, D = 10;
+  const blobs = [];
+  const count = 4 + ((hash2(seed, 1, 21) * 3) | 0);
+  for (let k = 0; k < count; k++) {
+    blobs.push({
+      x: 3 + hash2(seed, k, 22) * (W - 6), y: 0.6 + hash2(seed, k, 23) * 1.2, z: 2.5 + hash2(seed, k, 24) * (D - 5),
+      rx: 2.4 + hash2(seed, k, 25) * 3.2, ry: 1.3 + hash2(seed, k, 26) * 1.1, rz: 2 + hash2(seed, k, 27) * 2.2,
+    });
+  }
+  const cells = new Uint8Array(W * H * D);
+  const at = (x, y, z) => (x < 0 || y < 0 || z < 0 || x >= W || y >= H || z >= D ? 0 : cells[x + W * (y + H * z)]);
+  for (let z = 0; z < D; z++) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const ragged = 1 + (hash2(x + seed * 17, y * 31 + z, 28) - 0.5) * 0.55;
+    for (const o of blobs) {
+      const dx = (x + 0.5 - o.x) / o.rx, dy = (y + 0.5 - o.y) / o.ry, dz = (z + 0.5 - o.z) / o.rz;
+      if (dx * dx + dy * dy + dz * dz < ragged) { cells[x + W * (y + H * z)] = 1; break; }
+    }
+  }
+  const pos = [], nor = [], shade = [], height = [], idx = [];
+  for (let z = 0; z < D; z++) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!at(x, y, z)) continue;
+    const tone = hash2(x, y * 29 + z, seed + 40);
+    for (const [n, u, v] of CLOUD_FACES) {
+      if (at(x + n[0], y + n[1], z + n[2])) continue;
+      const o = [x + (n[0] > 0 ? 1 : 0), y + (n[1] > 0 ? 1 : 0), z + (n[2] > 0 ? 1 : 0)];
+      const base = pos.length / 3;
+      for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        const cx = o[0] + u[0] * a + v[0] * b, cy = o[1] + u[1] * a + v[1] * b, cz = o[2] + u[2] * a + v[2] * b;
+        pos.push((cx - W / 2) * CLOUD_VOXEL, cy * CLOUD_VOXEL, (cz - D / 2) * CLOUD_VOXEL);
+        nor.push(...n);
+        shade.push(tone);
+        height.push(cy / H);
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('aShade', new THREE.Float32BufferAttribute(shade, 1));
+  g.setAttribute('aH', new THREE.Float32BufferAttribute(height, 1));
+  g.setIndex(idx);
+  return g;
+}
 
 const DOME_VERT = `
 varying vec3 vDir;
@@ -92,31 +206,33 @@ export class Sky {
     this.sunDisc = disc(SUN_URL, 46);
     this.moonDisc = disc(MOON_URL, 34);
 
-    // Clouds: clusters of flat boxes that drift and wrap around the camera.
-    this.cloudBoxes = [];
-    for (let c = 0; c < 22; c++) {
-      const cx = hash2(c, 1, 5) * CLOUD_AREA, cz = hash2(c, 2, 5) * CLOUD_AREA, cy = CLOUD_Y + hash2(c, 3, 5) * 14;
-      const parts = 3 + ((hash2(c, 4, 5) * 4) | 0);
-      for (let i = 0; i < parts; i++) {
-        this.cloudBoxes.push({
-          x: cx + (hash2(c, i, 6) - 0.5) * 16, y: cy + hash2(c, i, 7) * 2, z: cz + (hash2(c, i, 8) - 0.5) * 10,
-          sx: 8 + hash2(c, i, 9) * 9, sy: 2 + hash2(c, i, 10) * 1.5, sz: 6 + hash2(c, i, 11) * 6,
-        });
+    // Clouds: voxel puffs that drift and wrap around the camera, shaded by the sun or moon.
+    this.cloudMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uLight: { value: new THREE.Color() },
+        uShadow: { value: new THREE.Color() }, uGrey: { value: 0 }, uFade: { value: CLOUD_AREA / 2 },
+      },
+      vertexShader: CLOUD_VERT, fragmentShader: CLOUD_FRAG, transparent: true, fog: false,
+    });
+    this.cloudGroups = [];
+    for (let v = 0; v < CLOUD_VARIANTS; v++) {
+      const mesh = new THREE.InstancedMesh(buildCloud(v), this.cloudMat, CLOUD_PER_VARIANT);
+      const spots = [];
+      for (let n = 0; n < CLOUD_PER_VARIANT; n++) {
+        const id = v * CLOUD_PER_VARIANT + n;
+        spots.push({ x: hash2(id, 1, 5) * CLOUD_AREA, z: hash2(id, 2, 5) * CLOUD_AREA, y: CLOUD_Y + hash2(id, 3, 5) * 14 });
       }
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      this.cloudGroups.push({ mesh, spots });
     }
-    this.clouds = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshBasicMaterial({ fog: false, transparent: true, opacity: 0.9 }),
-      this.cloudBoxes.length,
-    );
-    this.clouds.frustumCulled = false;
-    scene.add(this.clouds);
   }
 
   // time: 0..1 of the day. (cx, cy, cz): player. cam: camera position. clock: seconds, for cloud drift.
   // haze: {level 0..1, color} closes the view in with snow or ash
   // gloom: how far from daylight the character is, 0 in the open to 1 deep underground
-  update(time, cx, cy, cz, camDist, cam, clock, raining = false, haze = null, gloom = 0) {
+  // far: tiles of extra clear air before the haze begins, for the view from an aircraft
+  update(time, cx, cy, cz, camDist, cam, clock, raining = false, haze = null, gloom = 0, far = 0) {
     // rain eases in and out, dimming the light and greying the sky
     this.rain = (this.rain ?? 0) + ((raining ? 1 : 0) - (this.rain ?? 0)) * 0.02;
     let i = 0;
@@ -138,8 +254,8 @@ export class Sky {
     this.scene.background.copy(u.horizon.value);
     this.scene.fog.color.copy(u.horizon.value);
     // a blizzard or an ash storm pulls the fog in close
-    this.scene.fog.near = camDist + 18 - thick * 22;
-    this.scene.fog.far = camDist + 44 - thick * 26;
+    this.scene.fog.near = camDist + 18 - thick * 22 + far * 0.55;
+    this.scene.fog.far = camDist + 44 - thick * 26 + far;
 
     // The shadow light is the sun by day and the moon by night. It dims to almost nothing
     // at the two hand-overs (6:00 and 18:00) so the change of direction is never seen.
@@ -169,17 +285,22 @@ export class Sky {
     this.sunDisc.material.opacity = Math.min(1, Math.max(0, sy * 6 + 0.6));
     this.moonDisc.material.opacity = Math.min(1, Math.max(0, -sy * 6 + 0.6));
 
-    // clouds
+    // clouds: lit from whichever of the sun and moon is up, dimmer at dusk, greyer in rain
     const bright = Math.min(1, lerp(3));
-    this.clouds.material.color.copy(a.set(0xffffff)).lerp(u.horizon.value, 0.3 + 0.5 * (1 - bright)).multiplyScalar(0.35 + 0.65 * bright);
+    const cu = this.cloudMat.uniforms;
+    cu.uSunDir.value.set(sy >= 0 ? sx : -sx, Math.abs(sy), sz).normalize();
+    cu.uLight.value.copy(a.set(0xffffff)).lerp(b.setHex(k0[1]).lerp(a.setHex(k1[1]), f), 0.35).multiplyScalar(0.3 + 0.7 * bright);
+    cu.uShadow.value.copy(cu.uLight.value).multiply(b.setRGB(0.8, 0.85, 0.95)).lerp(u.horizon.value, 0.22 + 0.4 * (1 - bright));
+    cu.uGrey.value = this.rain * 0.55;
     const drift = clock * 1.2;
-    this.cloudBoxes.forEach((c, n) => {
-      const wrap = (v, centre) => ((((v - centre) % CLOUD_AREA) + CLOUD_AREA * 1.5) % CLOUD_AREA) - CLOUD_AREA / 2 + centre;
-      dummy.position.set(wrap(c.x + drift, cam.x), c.y, wrap(c.z, cam.z));
-      dummy.scale.set(c.sx, c.sy, c.sz);
-      dummy.updateMatrix();
-      this.clouds.setMatrixAt(n, dummy.matrix);
-    });
-    this.clouds.instanceMatrix.needsUpdate = true;
+    const wrap = (v, centre) => ((((v - centre) % CLOUD_AREA) + CLOUD_AREA * 1.5) % CLOUD_AREA) - CLOUD_AREA / 2 + centre;
+    for (const { mesh, spots } of this.cloudGroups) {
+      spots.forEach((c, n) => {
+        dummy.position.set(wrap(c.x + drift, cam.x), c.y, wrap(c.z, cam.z));
+        dummy.updateMatrix();
+        mesh.setMatrixAt(n, dummy.matrix);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 }
