@@ -128,7 +128,8 @@ describe('archers on the walls', () => {
     const g = new Game({ seed: 1 }), c = castleOf(g);
     const people = villagersOf(c, g.seed), archers = people.filter((v) => v.archer);
     expect(archers.length).toBe(32);
-    expect(people.filter((v) => !v.archer).length).toBe(3);
+    expect(people.filter((v) => !v.archer && v.guard).length).toBe(3);
+    expect(people.filter((v) => v.role === 'guildmaster')).toHaveLength(1); // and the guild master in the hall
     expect(new Set(people.map((v) => v.name)).size).toBe(people.length); // no two share a name
     for (const v of archers) {
       expect(v).toMatchObject({ guard: true, role: 'guard', level: 2 });

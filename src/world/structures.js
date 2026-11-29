@@ -73,6 +73,10 @@ function field(plan, cx, cz, rand) {
   }
 }
 
+// Where each kind of settlement keeps the Adventurers' Guild's board (see game/guild.js): in a castle,
+// in the old barracks by the guild master; in a village, on the square.
+export const GUILD_BOARD = { castle: [6, 7], village: [-3, -1] };
+
 function village(rand) {
   const plan = new Plan(), style = STYLES[(rand() * STYLES.length) | 0];
   // the cross street and a paved square where it meets
@@ -92,6 +96,7 @@ function village(rand) {
     else house(plan, x, z, style, rand);
   });
   for (const [x, z] of [[-5, 1], [5, -1], [1, 6], [-1, -6]]) if (!plan.at(x, z).obj) plan.obj(x, z, placed('planter'));
+  plan.obj(...GUILD_BOARD.village, placed('guild_board')); // the Adventurers' Guild's notice board
   // where its people stand about: on the square
   // where its people stand about: on the square. Three to six of them live here.
   const spots = [[-1, 1], [1, -1], [2, 1], [-2, -1], [1, 2], [-1, -2]];
@@ -246,7 +251,7 @@ function castle(rand, court) {
   plan.obj(5, 6, placed('door', { open: false, rotation: 1 }));
   plan.obj(7, 5, placed('campfire'));
   plan.obj(8, 7, placed('workbench'));
-  plan.obj(6, 7, placed('cabinet'));
+  plan.obj(...GUILD_BOARD.castle, placed('guild_board')); // the barracks is the Adventurers' Guild hall now
 
   // ---- the paddock, the well and the green ----
   for (let z = -9; z <= -5; z++) for (let x = 7; x <= 11; x++) {

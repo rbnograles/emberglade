@@ -1,0 +1,215 @@
+// The Adventurers' Guild's window (a board in a village, or the hall and its guild master in a castle)
+// and an Elder's window, with the chain they have to tell. The rules are in game/guild.js and
+// game/chains.js; this only shows them and passes on what is clicked.
+import { ITEMS } from '../game/items.js';
+import { RANK, RANKS, MAX_GUILD_QUESTS, rankIndex } from '../game/guild.js';
+import { iconURL } from './icons.js';
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null && text !== '') e.textContent = text;
+  return e;
+};
+const big = (n) => Math.round(n).toLocaleString('en-GB');
+
+// A rank's letter in its colour.
+export function rankBadge(rank, cls = '') {
+  const b = el('span', 'rank-badge ' + cls, rank);
+  b.style.setProperty('--rank', RANK[rank].colour);
+  return b;
+}
+
+// What a quest pays: coins, experience, and merit toward the next rank.
+function payLine(game, q) {
+  const line = el('span', 'pay');
+  const coin = el('img');
+  coin.src = iconURL('coin');
+  line.append(coin, big(q.coins), el('i', 'xp', `${big(q.xp)} xp`));
+  const merit = q.guild && !q.trial ? game.guild.meritFor(q.rank) : 0;
+  if (merit) line.append(el('i', 'merit', `+${merit} merit`));
+  if (q.bonus) {
+    const gift = el('img');
+    gift.src = iconURL(q.bonus[0]);
+    line.append(gift, ITEMS[q.bonus[0]].name);
+  }
+  return line;
+}
+
+function stateOf(game, q) {
+  const [done, of] = game.quests.progress(q);
+  return q.type === 'deliver' ? `Carry it to ${q.toName}` : q.type === 'track' ? 'Follow the map' : game.quests.ready(q) ? 'Done' : `${done}/${of}`;
+}
+
+// A modal window built afresh by draw() after every click.
+function windowed(cls, draw) {
+  document.querySelector('dialog.guild-window')?.remove();
+  const dialog = el('dialog', 'relocation trade guild-window ' + cls);
+  dialog.addEventListener('keydown', (e) => e.stopPropagation());
+  dialog.addEventListener('cancel', () => dialog.remove());
+  for (const type of ['mousedown', 'mouseup', 'wheel']) dialog.addEventListener(type, (e) => e.stopPropagation());
+  document.body.append(dialog);
+  const close = () => {
+    dialog.close();
+    dialog.remove();
+  };
+  const redraw = () => {
+    const foot = el('div', 'row-buttons');
+    const shut = el('button', '', 'Close');
+    shut.addEventListener('click', close);
+    foot.append(shut);
+    dialog.replaceChildren(...draw(redraw), foot);
+  };
+  redraw();
+  dialog.showModal();
+  return dialog;
+}
+
+// The guild: place is { key, kind, name, x, z }; master, the guild master spoken to (a castle hall).
+export function openGuild(game, place, master = null) {
+  const hall = place.kind === 'castle';
+  // a letter for this place is handed over on the way in
+  if (master) game.quests.deliver(master);
+  return windowed('guild', (redraw) => {
+    const gd = game.guild, out = [];
+    const head = el('header');
+    head.append(el('h1', '', hall ? 'Adventurers\' Guild' : 'Guild board'), el('span', 'where', hall && master ? `${place.name} · ${master.name} the Guild master` : place.name));
+    out.push(head);
+
+    // the player's rank, and the way to the next
+    const card = el('section', 'rank-card');
+    card.append(rankBadge(gd.rank, 'big'));
+    const info = el('div', 'rank-info');
+    const next = gd.next;
+    info.append(el('b', '', `Rank ${gd.rank} adventurer · +${Math.round(gd.xpBonus * 100)}% experience`));
+    if (next) {
+      const need = RANK[next];
+      const bar = el('div', 'merit-bar');
+      const fill = el('span');
+      fill.style.width = Math.min(100, (gd.merit / need.merit) * 100) + '%';
+      bar.append(fill);
+      info.append(bar, el('small', '', `Toward rank ${next}: ${Math.min(gd.merit, need.merit)}/${need.merit} ${gd.rank}-rank quests · level ${need.level} · fee ${big(need.fee)} coins`));
+    } else info.append(el('small', '', 'The highest rank there is.'));
+    card.append(info);
+    // the trial and the promotion are the guild master's to give
+    if (next) {
+      const trial = gd.trial, why = gd.trialBlocker();
+      const act = el('div', 'rank-act');
+      if (!hall) act.append(el('small', '', 'Trials and promotions are given at a castle\'s guild hall'));
+      else if (!trial) {
+        const go = el('button', why ? '' : 'main', `Take the trial for rank ${next}`);
+        go.disabled = !!why;
+        if (why) go.dataset.tip = why;
+        go.addEventListener('click', () => { if (gd.startTrial(place)) redraw(); });
+        act.append(go);
+        if (why) act.append(el('small', '', why));
+      } else {
+        const ready = game.quests.ready(trial);
+        const up = el('button', ready ? 'main' : '', ready ? `Pay ${big(RANK[next].fee)} coins and rise to rank ${next}` : `Trial: ${stateOf(game, trial)}`);
+        up.disabled = !ready;
+        up.addEventListener('click', () => { if (gd.promote()) redraw(); });
+        act.append(up);
+      }
+      card.append(act);
+    }
+    out.push(card);
+
+    // the guild quests carried: any board takes them in
+    const mine = game.quests.list.filter((q) => q.guild && !q.trial);
+    const carried = el('section', 'carried');
+    carried.append(el('h2', '', `Your guild quests · ${mine.length}/${MAX_GUILD_QUESTS}`));
+    if (!mine.length) carried.append(el('p', 'rest', 'None yet. Take one from the board below.'));
+    for (const q of mine) carried.append(questRow(game, q, redraw, true));
+    if (gd.trial) carried.append(questRow(game, gd.trial, redraw, true));
+    out.push(carried);
+
+    // today's board
+    const board = el('section', 'board');
+    board.append(el('h2', '', `Today's quests · new each morning`));
+    const grid = el('div', 'board-grid');
+    for (const { slot, quest } of gd.board(place)) {
+      if (!quest) {
+        grid.append(el('div', 'quest-card gone', 'Taken'));
+        continue;
+      }
+      const c = el('div', 'quest-card');
+      c.style.setProperty('--rank', RANK[quest.rank].colour);
+      const top = el('div', 'card-top');
+      top.append(rankBadge(quest.rank), el('small', 'kind', { slay: 'Slay', fetch: 'Gather', deliver: 'Deliver', hunt: 'Hunt' }[quest.type]));
+      c.append(top, el('p', 'what', quest.text), payLine(game, quest));
+      const can = gd.canTake(quest.rank);
+      const take = el('button', can ? 'main' : '', can ? 'Take' : `Rank ${RANKS[rankIndex(quest.rank) - 1]} needed`);
+      take.disabled = !can;
+      take.addEventListener('click', () => { if (gd.take(place, slot)) redraw(); });
+      c.append(take);
+      grid.append(c);
+    }
+    board.append(grid);
+    out.push(board);
+    return out;
+  });
+}
+
+// One quest carried: what it asks, how far along it is, and hand in or give up.
+function questRow(game, q, redraw, guild) {
+  const row = el('div', 'carried-row' + (game.quests.ready(q) ? ' ready' : ''));
+  row.append(rankBadge(q.rank), el('p', 'text', q.text), el('span', 'state', stateOf(game, q)));
+  const foot = el('div', 'foot'), buttons = el('div', 'buttons');
+  foot.append(payLine(game, q), buttons);
+  if (guild && !q.trial) {
+    const ready = game.quests.ready(q);
+    const hand = el('button', ready ? 'main' : '', 'Hand in');
+    hand.disabled = !ready;
+    hand.addEventListener('click', () => { if (game.quests.turnInGuild(q.id)) redraw(); });
+    buttons.append(hand);
+  }
+  const drop = el('button', '', 'Give up');
+  drop.addEventListener('click', () => { if (game.quests.abandon(q.id)) redraw(); });
+  buttons.append(drop);
+  row.append(foot);
+  return row;
+}
+
+// An Elder and the chain they have to tell.
+export function openElder(game, elder) {
+  const delivered = game.quests.deliver(elder);
+  return windowed('elder', (redraw) => {
+    const out = [], q = game.quests.chainOffer(elder), taken = game.quests.active.has(q.id);
+    const head = el('header');
+    head.append(el('h1', '', `${elder.name} the Elder`), el('span', 'where', elder.village));
+    out.push(head);
+    if (delivered) out.push(el('p', 'thanks', `"A parcel from ${delivered.giver}! You have come a long way."`));
+    const story = el('section', 'quest chain-story');
+    const title = el('div', 'card-top');
+    title.append(rankBadge(q.rank), el('h2', '', q.title));
+    story.append(title, el('p', 'rest', taken ? '"You remember the way of it. Here is where we are:"' : '"Sit a while. There is a story here that needs finishing, and you may be the one to finish it."'));
+    const list = el('ol', 'steps');
+    q.chain.steps.forEach((s, i) => {
+      const at = taken ? q.chain.at : -1;
+      const li = el('li', i < at ? 'done' : i === at ? 'now' : '', (i < at ? '✓ ' : '') + s.text);
+      if (i === at) li.append(el('em', '', ` · ${stateOf(game, q)}`));
+      list.append(li);
+    });
+    story.append(list, el('p', 'end', 'At the end:'), payLine(game, q), el('small', 'note', `Every step done pays ${big(q.stepXp)} xp. Steps finish by themselves, but bring what is asked for back here.`));
+    const buttons = el('div', 'quest-buttons');
+    if (!taken) {
+      const take = el('button', 'main', 'Take up the story');
+      take.addEventListener('click', () => { if (game.quests.acceptChain(elder)) redraw(); });
+      buttons.append(take);
+    } else {
+      if (q.type === 'fetch') {
+        const ready = game.quests.ready(q);
+        const hand = el('button', ready ? 'main' : '', `Hand over ${q.n} ${ITEMS[q.item].name.toLowerCase()}`);
+        hand.disabled = !ready;
+        hand.addEventListener('click', () => { if (game.quests.turnInChain(elder)) redraw(); });
+        buttons.append(hand);
+      }
+      const drop = el('button', '', 'Give up the story');
+      drop.addEventListener('click', () => { if (game.quests.abandon(q.id)) redraw(); });
+      buttons.append(drop);
+    }
+    story.append(buttons);
+    out.push(story);
+    return out;
+  });
+}

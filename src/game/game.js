@@ -3,6 +3,7 @@ import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor, killXp, limitMod } from './progress.js';
 import { Actives } from './actives.js';
+import { Guild } from './guild.js';
 import { Quests } from './quests.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
@@ -228,6 +229,7 @@ export class Game {
     this.territories = new Territories(this, save?.territories); // where the great creatures keep, and what has befallen them
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
+    this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to SSS, and its boards
     // places the player has pinned on the map: [{x, z, color}], also shown as beacons in the world
     this.markers = (save?.markers ?? []).map((m) => ({ ...m }));
     this.day = save?.day ?? 1;
@@ -442,7 +444,7 @@ export class Game {
   serialize() {
     return {
       seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
-      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(),
+      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
@@ -1495,7 +1497,8 @@ export class Game {
 
   // Experience toward the next level; each level brings a stat point and a skill point.
   gainXp(n) {
-    const scaled = n * this.rules.xp * (1 + this.mod('xp')) + this.xpCarry, whole = Math.floor(scaled);
+    // the tree's Bounty and the guild rank add to every point of it
+    const scaled = n * this.rules.xp * (1 + this.mod('xp') + (this.guild?.xpBonus ?? 0)) + this.xpCarry, whole = Math.floor(scaled);
     this.xpCarry = scaled - whole;
     const gained = this.progress.addXp(whole);
     if (!gained) return;
@@ -1524,6 +1527,16 @@ export class Game {
     if (!this.progress.assign(slot, id)) return false;
     this.emit('progress');
     return true;
+  }
+
+  // A settlement as the guild sees it ({ key, kind, name, x, z }), or null. Given a settlement, or the
+  // id of someone who lives in one ('cellX,cellZ:i').
+  guildPlace(st) {
+    if (typeof st === 'string') {
+      const [cx, cz] = st.slice(0, st.lastIndexOf(':')).split(',').map(Number);
+      st = Number.isInteger(cx) && Number.isInteger(cz) ? this.gen.settlementFor(cx, cz) : null;
+    }
+    return st ? { key: st.key, kind: st.kind, name: st.name, x: st.x, z: st.z } : null;
   }
 
   // What forgetting the whole tree costs, in coins.
@@ -2722,6 +2735,12 @@ export class Game {
     if (level === null) return false; // what stands under the rock underfoot, or over a cliff, is out of reach
     const obj = this.world.getAt(tx, tz, level);
     if (!obj) return false;
+    if (obj.t === 'guild_board') {
+      // the Adventurers' Guild's board: the view opens it (see ui/guild.js)
+      const place = this.guildPlace(this.gen.settlementAt(tx, tz));
+      if (place) this.emit('guild', { place });
+      return !!place;
+    }
     if (obj.t === 'chart_table') {
       const distance = s => Math.hypot(s.x - tx, s.z - tz);
       const next = this.gen.settlementsNear(tx, tz, 2000)

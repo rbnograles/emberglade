@@ -17,23 +17,25 @@ const withJob = (g, type) => {
 
 describe('more people in the villages', () => {
   it('has eight trades, and a village of three to six of them', () => {
-    const trades = Object.keys(ROLES).filter((id) => id !== 'guard');
+    // the guild master and the Elder trade nothing: they have the guild and their stories instead
+    const trades = Object.keys(ROLES).filter((id) => !['guard', 'guildmaster', 'elder'].includes(id));
     expect(trades).toEqual(expect.arrayContaining(['farmer', 'hunter', 'smith', 'trader', 'cook', 'carpenter', 'mechanic', 'tailor']));
-    for (const role of Object.values(ROLES)) {
+    for (const role of [...trades, 'guard'].map((id) => ROLES[id])) {
       expect(role.buys.length).toBeGreaterThan(2);
       for (const [id] of [...role.buys, ...role.sells]) expect(ITEMS[id], id).toBeTruthy();
     }
     const g = newGame();
     const sizes = new Set();
     for (const st of g.gen.settlementsNear(0, 0, 6000).filter((s) => s.kind === 'village')) {
-      const traders = villagersOf(st, g.seed).filter((v) => !v.guard);
+      const traders = villagersOf(st, g.seed).filter((v) => !v.guard && v.role !== 'elder');
       expect(traders.length).toBeGreaterThanOrEqual(3);
       expect(traders.length).toBeLessThanOrEqual(6);
       expect(new Set(traders.map((v) => v.role)).size).toBe(traders.length); // no two of a trade
       const all = villagersOf(st, g.seed);
+      expect(all.filter((v) => v.role === 'elder')).toHaveLength(1); // and one Elder, with stories to tell
       expect(new Set(all.map((v) => v.name)).size, st.name).toBe(all.length); // and no two of a name
       // nobody is given a place to stand that something else is built on
-      for (const v of traders) expect(g.gen.object(Math.floor(v.home.x), Math.floor(v.home.z)), v.id).toBeFalsy();
+      for (const v of all.filter((x) => !x.guard)) expect(g.gen.object(Math.floor(v.home.x), Math.floor(v.home.z)), v.id).toBeFalsy();
       sizes.add(traders.length);
     }
     expect(sizes.size).toBeGreaterThan(1); // villages are not all the same size

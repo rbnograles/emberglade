@@ -42,6 +42,7 @@ import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
+import { openGuild, openElder } from './ui/guild.js';
 import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
 import { footprintDistance } from './game/vehicle-rules.js';
 import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
@@ -268,6 +269,11 @@ let playerY = p.y;
 
 game.on((type, data) => {
   if (type === 'toast') hud.toast(data.text);
+  if (type === 'guild') openGuild(game, data.place); // a guild board, used
+  if (type === 'guildrank') {
+    sfx('goal');
+    sparks.rise(p.x, p.y + 0.1, p.z, 0xf2c94c, 26, 0.9, 3.2);
+  }
   if (type === 'levelup' || type === 'progress') {
     if (type === 'levelup') {
       sfx('goal');
@@ -722,8 +728,14 @@ function interact() {
     hud.refresh();
     return;
   }
+  // a guild board aimed at is read even with people about the square
+  const aimedAt = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
+  if (aimedAt?.t === 'guild_board' && game.interact(target.x, target.z)) return;
   // a villager at hand comes before the things around them: see what they trade
   const villager = game.villagers.near();
+  // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades
+  if (villager?.role === 'guildmaster') return void openGuild(game, game.guildPlace(villager.id), villager);
+  if (villager?.role === 'elder') return void openElder(game, villager);
   if (villager) return void openTrade(game, villager);
   if (target?.reach && game.interact(target.x, target.z)) return;
   // an animal beside you: feed it, or gather eggs or fleece from a tame one
@@ -755,12 +767,15 @@ function nearestUsable() {
 function useVerb() {
   const vehicleUse = vehicleUseLabel(game); // Get off, Land, Repair, Refuel, Fit part, Board, or what stops it
   if (vehicleUse) return vehicleUse;
-  if (game.villagers.near()) return 'Trade';
   const aimed = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
+  if (aimed?.t === 'guild_board') return 'Read the board';
+  const someone = game.villagers.near();
+  if (someone) return someone.role === 'elder' || someone.role === 'guildmaster' ? 'Talk' : 'Trade';
   const obj = aimed && usable(aimed.t) ? aimed : nearestUsable()?.obj;
   if (!obj) return game.wildlife.near(p.x, p.z, 1.6) ? 'Tend' : 'Use';
   if (obj.t === 'door' || obj.t === 'gate') return obj.open ? 'Close' : 'Open';
   if (obj.t === 'chart_table') return 'Survey';
+  if (obj.t === 'guild_board') return 'Read the board';
   if (obj.t === 'bed') return 'Sleep';
   if (obj.t === 'campfire' || obj.t === 'workbench') return 'Craft';
   if (OBJECTS[obj.t].cache || OBJECTS[obj.t].hoard) return 'Search';
@@ -776,7 +791,7 @@ let tapHold = 0; // seconds a tapped tile stays the target before aiming goes ba
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touchMode = true; }, true);
 addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') touchMode = false; }, true);
 
-const USABLE = ['chart_table', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to
