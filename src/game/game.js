@@ -181,6 +181,7 @@ export class Game {
     this.gen = new Worldgen(this.seed, made?.worldType);
     // a world saved before landmarks may have been built on where one would stand: it has none
     if (save && !save.landmarks) this.gen.noLandmarks = true;
+    if (save && !save.roads) this.gen.noRoads = true; // a world saved before the highways may be built across them
     // who the player is in this world: null for a world from before characters were made
     this.character = normalizeCharacter(made?.character);
     this.wardrobe = unlockedOutfits(save?.wardrobe);
@@ -467,7 +468,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),

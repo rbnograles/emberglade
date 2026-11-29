@@ -251,6 +251,21 @@ function chapel(plan, { x0, x1, z0, z1, front, style }) {
   roundTower(plan, tx, tz, 1, 6, { wall: style.base, spire: spireId(style.spire, 1) });
 }
 
+// The Adventurers' Guild's hall: a broad three-storey house on the north-east corner of the square,
+// its banners either side of the door, the board out front, and the guild master at a desk inside
+// facing the door, the guild's records on the shelves behind. A meeting room above, beds over that.
+function guildHall(plan, style) {
+  const h = timberHouse(plan, { x0: 7, x1: 15, z0: -9, z1: -3, front: 's', storeys: 3, style, furnish: false, chimney: true, porch: true });
+  const out = facing(...h.dirV);
+  h.cell(2, h.d - 1, 0).obj = placed('banner_wall', { rotation: out });
+  h.cell(6, h.d - 1, 0).obj = placed('banner_wall_blue', { rotation: out });
+  plan.obj(...GUILD_BOARD.village, placed('guild_board'));
+  for (const [x, z, t, l = 0] of [[11, -6, 'table'], [10, -6, 'lantern'], [12, -6, 'lantern'], [12, -8, 'shelf'], [13, -8, 'shelf'], [14, -8, 'shelf'],
+    [14, -6, 'cabinet'], [14, -4, 'chest'], [9, -4, 'chair'], [13, -4, 'chair'],
+    [11, -6, 'table', 1], [10, -6, 'chair', 1], [12, -6, 'chair', 1], [14, -8, 'shelf', 1], [13, -4, 'lamp', 1],
+    [14, -8, 'bed', 2], [14, -6, 'bed', 2], [12, -4, 'chest', 2]]) plan.level(x, z, l).obj = placed(t);
+}
+
 // The village inn: a three-storey house with its sign hung beside the door and lanterns either side.
 function inn(plan, { x0, x1, z0, z1, front, style }) {
   const h = timberHouse(plan, { x0, x1, z0, z1, front, storeys: 3, style, gableFront: true, chimney: true, porch: true });
@@ -284,8 +299,10 @@ export function field(plan, cx, cz, rand) {
 }
 
 // Where each kind of settlement keeps the Adventurers' Guild's board (see game/guild.js): in a castle,
-// in its smithy by the guild master; in a village, on the square.
-export const GUILD_BOARD = { castle: [6, 7], village: [-3, -1] };
+// in its smithy by the guild master; in a village, at the door of its guild hall on the square.
+export const GUILD_BOARD = { castle: [6, 7], village: [9, -2] };
+// Where a village's guild master keeps the desk, inside the hall facing its door.
+export const VILLAGE_GUILD_MASTER = [11, -5];
 
 // A well under a little pointed roof on four stone posts.
 function well(plan, cx, cz, roof) {
@@ -331,7 +348,8 @@ function village(rand) {
     // each house in the village's own manner, but no two quite alike
     const home = (extra) => ({ style: { ...style, upper: rand() < 0.3 ? 'wood_wall' : style.upper }, storeys: rand() < 0.4 ? 3 : 2,
       gableFront: rand() < 0.5, chimney: rand() < 0.65, porch: rand() < 0.5, ...extra });
-    timberHouse(plan, { ...box(7, wide ? 15 : 13, 3, 9), front: sz > 0 ? 'n' : 's', ...home() });
+    if (q === 3) guildHall(plan, style); // the north-east corner of the square
+    else timberHouse(plan, { ...box(7, wide ? 15 : 13, 3, 9), front: sz > 0 ? 'n' : 's', ...home() });
     if (q === innQ) inn(plan, { ...box(3, 9, 11, 19), front: sx > 0 ? 'w' : 'e', style });
     else timberHouse(plan, { ...box(3, 9, 11, long ? 19 : 17), front: sx > 0 ? 'w' : 'e', ...home() });
     // a garden between the houses and the square; by the inn, tables to sit out at
@@ -353,7 +371,6 @@ function village(rand) {
     else for (let v = 12; v <= 18; v += 3) for (let u = 12; u <= 18; u += 3) plan.obj(sx * u, sz * v, { t: rand() < 0.7 ? 'tree_oak' : 'tree_pink' });
     for (let u = 11; u <= 19; u += 2) if (!plan.at(sx * u, sz * 19).obj && !plan.at(sx * u, sz * 19).up) plan.obj(sx * u, sz * 19, { t: 'bush' });
   });
-  plan.obj(...GUILD_BOARD.village, placed('guild_board')); // the Adventurers' Guild's notice board
   // where its people stand about: on the square. Three to six of them live here.
   const spots = [[-1, 1], [1, -1], [2, 1], [-2, -1], [1, 2], [-1, -2]];
   return { cells: plan.cells, radius: VILLAGE_R, spots: spots.slice(0, 3 + ((rand() * 4) | 0)) };

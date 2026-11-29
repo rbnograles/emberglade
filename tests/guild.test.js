@@ -41,13 +41,14 @@ describe('guild ranks', () => {
 });
 
 describe('guild boards', () => {
-  it('stand in every castle hall and village square, with their guild master or Elder', () => {
+  it('stand in every castle hall and village guild hall, with their guild master', () => {
     const g = newGame();
     for (const kind of ['castle', 'village']) {
       const st = places(g, kind)[0], [dx, dz] = GUILD_BOARD[kind];
       expect(g.gen.settledCell(st.x + dx, st.z + dz)?.obj?.t, kind).toBe('guild_board');
       const people = villagersOf(st, g.seed);
-      expect(people.filter((v) => v.role === (kind === 'castle' ? 'guildmaster' : 'elder')), kind).toHaveLength(1);
+      expect(people.filter((v) => v.role === 'guildmaster'), kind).toHaveLength(1); // the castle's, or the village guild hall's
+      if (kind === 'village') expect(people.filter((v) => v.role === 'elder')).toHaveLength(1);
     }
     // using a board opens the guild for that place
     const st = places(g, 'village')[0], [dx, dz] = GUILD_BOARD.village;

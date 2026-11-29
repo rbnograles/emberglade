@@ -1,7 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { MYTHICS, WANDERERS, isGreat } from './mythics.js';
 import { ENEMY_KINDS } from './game.js';
-import { castleWallPosts } from '../world/structures.js';
+import { castleWallPosts, VILLAGE_GUILD_MASTER } from '../world/structures.js';
 import { STOREY } from '../world/worldstate.js';
 import { floorFor, floorBelow } from '../world/floors.js';
 import { OBJECTS } from '../world/objects.js';
@@ -66,7 +66,7 @@ export const GUARD = {
 };
 const ROLE_IDS = Object.keys(ROLES);
 ROLES.guard = GUARD;
-// Two who trade nothing: a castle's guild master, who keeps the Adventurers' Guild in the old barracks
+// Two who trade nothing: a guild master, who keeps the Adventurers' Guild in a castle or a village's hall
 // and sets its trials, and a village's Elder, who has long stories that need doing (chain quests).
 ROLES.guildmaster = { title: 'Guild master', buys: [], sells: [] };
 ROLES.elder = { title: 'Elder', buys: [], sells: [] };
@@ -159,14 +159,16 @@ export function villagersOf(st, seed, from = null) {
       ...armed('soldier', might, jitter(i)),
     });
   });
-  // last of all (so nobody else's id moves): the castle's guild master, or the village's Elder. They
-  // keep to their place, to be found again.
-  const role = st.kind === 'castle' ? 'guildmaster' : 'elder', [dx, dz] = role === 'guildmaster' ? GUILD_HALL : ELDER_SPOT, i = people.length;
-  const home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
-  people.push({
-    id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, still: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
-    look: { skin: pick(i, SKIN, 322), hair: role === 'elder' ? 0xf2efe6 : pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x3a3040, style: role === 'elder' ? 'long' : pick(i, STYLES, 324) },
-  });
+  // last of all (so nobody else's id moves): the castle's guild master, or the village's Elder and
+  // then the guild master of its guild hall. They keep to their place, to be found again.
+  const keepers = st.kind === 'castle' ? [['guildmaster', GUILD_HALL]] : [['elder', ELDER_SPOT], ['guildmaster', VILLAGE_GUILD_MASTER]];
+  for (const [role, [dx, dz]] of keepers) {
+    const i = people.length, home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
+    people.push({
+      id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, still: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
+      look: { skin: pick(i, SKIN, 322), hair: role === 'elder' ? 0xf2efe6 : pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x3a3040, style: role === 'elder' ? 'long' : pick(i, STYLES, 324) },
+    });
+  }
   return people;
 }
 
