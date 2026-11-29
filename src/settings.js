@@ -3,7 +3,7 @@ const KEY = 'emberglade-settings';
 
 export const DEFAULT_KEYS = {
   up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', jump: 'Space',
-  inventory: 'Tab', eat: 'KeyC', drink: 'KeyX', use: 'KeyF', camLeft: 'KeyQ', camRight: 'KeyE', camReset: 'KeyR', map: 'KeyM', sheet: 'KeyK', journal: 'KeyJ', rotate: 'KeyT', view: 'KeyV',
+  inventory: 'Tab', eat: 'KeyC', drink: 'KeyX', use: 'KeyF', camLeft: 'KeyQ', camRight: 'KeyE', camReset: 'KeyR', map: 'KeyM', sheet: 'KeyK', journal: 'KeyJ', rotate: 'KeyT',
 };
 
 import { DEFAULT_LOOK, normalizeLook } from './game/looks.js';
@@ -12,7 +12,7 @@ export { DEFAULT_LOOK };
 export const KEY_LABELS = {
   up: 'Move up', down: 'Move down', left: 'Move left', right: 'Move right', sprint: 'Sprint', jump: 'Jump',
   inventory: 'Inventory / craft', eat: 'Eat', drink: 'Drink', use: 'Use (bed, chest...)',
-  camLeft: 'Turn view left', camRight: 'Turn view right', camReset: 'Reset view', map: 'World map', sheet: 'Character sheet', journal: 'Journal', rotate: 'Turn what you are placing', view: 'First-person view',
+  camLeft: 'Turn view left', camRight: 'Turn view right', camReset: 'Reset view', map: 'World map', sheet: 'Character sheet', journal: 'Journal', rotate: 'Turn what you are placing',
 };
 
 function load() {
@@ -29,7 +29,6 @@ export const settings = {
   music: saved.music ?? 0.3,
   graphics: ['low', 'balanced', 'high'].includes(saved.graphics) ? saved.graphics : 'high',
   keys: { ...DEFAULT_KEYS, ...(saved.keys ?? {}) },
-  firstPerson: !!saved.firstPerson, // through the character's eyes instead of from above
   look: normalizeLook(saved.look), // the look a new character starts from: the last one made on this device
 };
 

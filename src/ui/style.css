@@ -1024,15 +1024,3 @@ canvas#game { touch-action: none; }
 #panel .worn .slot[data-label=feet], #gear .slot[data-label=feet] { --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 2h3v6h-3zM1 8h5v2h-5zM7 2h3v6h-3zM7 8h5v2h-5z'/%3E%3C/svg%3E"); }
 #panel .worn .slot[data-label=back], #gear .slot[data-label=back] { --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M4 1h4v1h-4zM3 2h1v2h-1zM8 2h1v2h-1zM2 4h8v7h-8zM1 6h1v3h-1zM10 6h1v3h-1z'/%3E%3C/svg%3E"); }
 #panel .worn .slot:empty::after { bottom: 1px; font-size: 9px; }
-
-/* ---- first-person view: its button by the clock, and a crosshair where the eyes are aimed ---- */
-#btn-view { pointer-events: auto; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--cream); background: var(--panel); border: 2px solid rgba(255, 246, 227, 0.25); border-radius: 10px; cursor: pointer; }
-#btn-view:hover { border-color: var(--accent); }
-#btn-view svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-body.first-person #btn-view { color: #2b2420; background: var(--accent); border-color: var(--accent); }
-@media (max-width: 900px), (max-height: 520px) { #btn-view { width: 30px; height: 30px; } }
-#crosshair { display: none; position: fixed; left: 50%; top: 50%; z-index: 3; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none;
-  background: linear-gradient(var(--cream), var(--cream)) center / 2px 100% no-repeat, linear-gradient(var(--cream), var(--cream)) center / 100% 2px no-repeat;
-  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); opacity: 0.85; }
-body.first-person:has(#menu.hidden):has(#panel.hidden):has(#bigmap.hidden):has(#sheet.hidden):has(#journal.hidden) #crosshair { display: block; }
-body.first-person #touch-controls .touch-bar [data-action=view] { color: #2b2420; background: var(--accent); border-color: var(--accent); }
