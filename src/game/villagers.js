@@ -1,5 +1,5 @@
 import { hash2 } from '../core/noise.js';
-import { MYTHICS } from './mythics.js';
+import { MYTHICS, WANDERERS, isGreat } from './mythics.js';
 
 const ENEMY_SIZE = (kind) => MYTHICS[kind]?.size ?? 1;
 
@@ -212,7 +212,8 @@ export class Villagers {
     } else if (v.cool <= 0) {
       v.cool = 0.8;
       v.swing = 0.3;
-      foe.hp -= GUARD_HIT;
+      const great = isGreat((MYTHICS[foe.kind] ?? WANDERERS[foe.kind])?.tier);
+      foe.hp -= GUARD_HIT * (great ? 0.2 : 1); // a great creature shrugs off most of it (DEFENDER_SHARE in disasters.js)
       foe.stun = Math.max(foe.stun ?? 0, 0.25);
       g.emit('hit', { x: Math.floor(foe.x), z: Math.floor(foe.z), object: 'guard', destroyed: foe.hp <= 0 });
       if (foe.hp <= 0) g.removeEnemy(foe);

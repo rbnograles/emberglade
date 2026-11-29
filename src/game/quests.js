@@ -1,7 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { ITEMS } from './items.js';
 import { ROLES } from './villagers.js';
-import { LORE, MYTHICS_OF, WANDERER_OF, TIERS, TIER_NAMES } from './mythics.js';
+import { LORE, WANDERER_OF, TIERS, TIER_NAMES, isGreat } from './mythics.js';
 import { ENEMY_KINDS, bodyOf } from './game.js';
 import { ENHANCEMENTS } from './enhance.js';
 
@@ -38,11 +38,12 @@ const SLAY = { guard: 0.6, hunter: 0.35 };
 // How often each trade knows of a great creature that needs hunting. Anyone might.
 const HUNT = { guard: 0.35, hunter: 0.32 }, HUNT_ANY = 0.14;
 const LAIR_NEAR = 70, LAIR_FAR = 170; // tiles from the village to the lair
+const TERRITORY_FAR = 400; // tiles: a great hunt may send you to a territory this far from the village
 const TRAIL_FOUND = 10; // tiles: a trail is found on coming this close to its mark
 const CHAIN_FROM = 4; // the tier (Mythical) from which a hunt is a chain of jobs
 const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is this close
 // what a hunt pays, by the tier of the creature: [coins, experience]
-const BOUNTY = { common: [20, 30], rare: [40, 50], unique: [80, 80], legendary: [150, 120], mythical: [300, 200], absolute: [600, 400] };
+export const BOUNTY = { common: [20, 30], rare: [40, 50], unique: [80, 80], legendary: [150, 120], mythical: [300, 200], absolute: [600, 400] };
 const DELIVER = 0.22; // and how often anyone has a parcel for the next settlement
 const DELIVER_RANGE = 700; // tiles: no further than this
 const BEARINGS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -104,31 +105,49 @@ export class Quests {
     return { ...quest, type: 'fetch', item, n, coins, text: `Bring me ${n} ${ITEMS[item].name.toLowerCase()}` };
   }
 
-  // A great creature and where it lairs: somewhere on dry, open land a good walk from the village.
-  // The first hunts a villager knows of are for the lesser wanderers; the more jobs done for them,
-  // the greater the creature they will trust you with. Or it is one of the mythical beasts of the
-  // country the lair lies in.
+  // A creature to hunt and where to find it. The first hunts a villager knows of are for the lesser
+  // wanderers, at a lair somewhere on dry, open land a good walk from the village; the more jobs done
+  // for them, the greater the creature they will trust you with. A great creature (Legendary and up)
+  // is hunted in its own territory: one of the right tier near the village, or failing that a lesser
+  // one; or, half the time, any Mythical creature keeping a territory near by.
   lair(v, round, roll) {
+    const trust = TIERS[Math.min(TIERS.length - 1, (round >> 1) + (roll(9) < 0.3 ? 1 : 0))];
+    const wanderer = roll(8) < 0.5;
+    if (!wanderer || isGreat(trust)) {
+      const great = wanderer ? this.territoryHunt(v, roll, trust, false) : this.territoryHunt(v, roll, 'mythical', true);
+      if (great) return great;
+    }
+    const kind = WANDERER_OF[isGreat(trust) || !wanderer ? 'unique' : trust];
     const g = this.game;
     for (let k = 0; k < 8; k++) {
       const a = roll(6) * Math.PI * 2 + k * 0.8, far = LAIR_NEAR + roll(7) * (LAIR_FAR - LAIR_NEAR);
       const x = Math.floor(v.home.x + Math.cos(a) * far), z = Math.floor(v.home.z + Math.sin(a) * far), t = g.gen.tile(x, z);
       if (t.water || t.lava || t.ice || t.settled || t.slabs) continue;
-      let kind;
-      if (roll(8) < 0.5) kind = WANDERER_OF[TIERS[Math.min(TIERS.length - 1, (round >> 1) + (roll(9) < 0.3 ? 1 : 0))]];
-      else {
-        const local = MYTHICS_OF[t.biome] ?? [];
-        kind = local[(roll(9) * local.length) | 0];
-      }
-      if (!kind) continue;
       const tier = ENEMY_KINDS[kind].tier, [coins, xp] = BOUNTY[tier], name = LORE[kind].name;
-      const hunt = {
+      return {
         type: 'hunt', kind, name, tier, n: 1, count: 0, x: x + 0.5, z: z + 0.5, coins, xp,
         text: `Hunt the ${name} (${TIER_NAMES[tier]}). It lairs ${Math.round(far)} tiles to the ${bearing(v.home.x, v.home.z, x, z)}, and is marked on your map`,
       };
-      return TIERS.indexOf(tier) >= CHAIN_FROM ? this.chain(v, hunt, roll) : hunt;
     }
     return null;
+  }
+
+  // A hunt for the creature of a territory near the village, alive and on land. want: the tier asked
+  // for; exact: only that tier, or else (when none of it is near) any lesser great tier. Null if none.
+  territoryHunt(v, roll, want, exact) {
+    const ter = this.game.territories;
+    const near = ter.near(v.home.x, v.home.z, TERRITORY_FAR)
+      .filter((t) => !t.sea && ter.alive(t) && Math.hypot(t.x - v.home.x, t.z - v.home.z) >= LAIR_NEAR);
+    const same = near.filter((t) => t.tier === want);
+    const list = same.length || exact ? same : near.filter((t) => TIERS.indexOf(t.tier) <= TIERS.indexOf(want));
+    if (!list.length) return null;
+    const t = list[(roll(12) * list.length) | 0], far = Math.hypot(t.x - v.home.x, t.z - v.home.z);
+    const [coins, xp] = BOUNTY[t.tier], name = LORE[t.kind].name;
+    const hunt = {
+      type: 'hunt', kind: t.kind, name, tier: t.tier, n: 1, count: 0, x: t.x, z: t.z, territory: t.key, coins, xp,
+      text: `Hunt the ${name} (${TIER_NAMES[t.tier]}). It keeps a territory ${Math.round(far)} tiles to the ${bearing(v.home.x, v.home.z, t.x, t.z)}, marked on your map`,
+    };
+    return TIERS.indexOf(t.tier) >= CHAIN_FROM ? this.chain(v, hunt, roll) : hunt;
   }
 
   // A great hunt: the steps that lead up to facing a creature of the Mythical tier or above.
@@ -164,7 +183,7 @@ export class Quests {
       const [ax, az] = along(0.9, 0);
       steps.push({ type: 'track', n: 1, count: 0, x: ax, z: az, text: `The way is open. Follow the ${hunt.name}'s trail to the last mark before its lair` });
     }
-    steps.push({ type: 'hunt', kind: hunt.kind, name: hunt.name, n: 1, count: 0, x: hunt.x, z: hunt.z, text: `Now face the ${hunt.name} (${TIER_NAMES[hunt.tier]}) at its lair, marked on your map` });
+    steps.push({ type: 'hunt', kind: hunt.kind, name: hunt.name, n: 1, count: 0, x: hunt.x, z: hunt.z, territory: hunt.territory, text: `Now face the ${hunt.name} (${TIER_NAMES[hunt.tier]}) in its territory, marked on your map` });
     const reward = top ? ['infinite_bag', 1] : ['golem_core', 1];
     return {
       ...steps[0], title: `The great hunt for the ${hunt.name}`, tier: hunt.tier, target: hunt.kind,
@@ -175,7 +194,7 @@ export class Quests {
   // A step of a chain is done: the job becomes its next step.
   advance(q) {
     const next = q.chain.steps[++q.chain.at];
-    for (const key of ['item', 'kind', 'name', 'x', 'z', 'count']) delete q[key];
+    for (const key of ['item', 'kind', 'name', 'x', 'z', 'count', 'territory']) delete q[key];
     Object.assign(q, next);
     this.game.toast(`${q.title}, step ${q.chain.at + 1} of ${q.chain.steps.length}: ${q.text}`);
     this.game.emit('quest', { quest: q, state: 'step' });
@@ -193,7 +212,8 @@ export class Quests {
         this.advance(q);
         continue;
       }
-      if (q.type !== 'hunt' || q.count >= q.n || Math.hypot(q.x - p.x, q.z - p.z) > LAIR_WAKE) continue;
+      // (a creature that keeps a territory is woken by the territory itself, not called out here)
+      if (q.type !== 'hunt' || q.territory || q.count >= q.n || Math.hypot(q.x - p.x, q.z - p.z) > LAIR_WAKE) continue;
       if (g.enemies.some((e) => e.quest === q.id)) continue;
       // the nearest spot to the lair with room for it to stand
       const r = bodyOf(q.kind);

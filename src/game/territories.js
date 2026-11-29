@@ -1,0 +1,148 @@
+import { hash2 } from '../core/noise.js';
+import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE } from './mythics.js';
+import { bodyOf } from './game.js';
+
+// The great creatures (Legendary, Mythical and Absolute) do not roam: each keeps a territory, a
+// circle of ground where it waits and fights whoever comes into it. Where they lie is worked out from
+// the world seed on a grid, the way villages and castles are, so it is never saved; only what has
+// happened to them is (seen, slain, wounded).
+export const TERRITORY_CELL = 256; // one possible territory to each square of this many tiles
+export const TERRITORY_RADIUS = 24; // tiles: the ground it keeps to
+export const TERRITORY_WAKE = 32; // tiles: it is there once the player is this close
+export const RETURN_DAYS = { legendary: 5, mythical: 10, absolute: 20 }; // a slain one comes back after this long
+const CHANCE = 0.6, EDGE = 24, TRIES = 12, CLEAR_OF_SETTLEMENTS = 60, CLEAR_OF_ORIGIN = 150;
+const GREAT = { ...MYTHICS, ...WANDERERS };
+
+// Which creature lives at a site: an ocean one at sea; on land now and then a great wanderer, and
+// otherwise one of the three of that country. roll and which: two hashed numbers for the site.
+function resident(sea, biome, roll, which) {
+  const from = (list) => (list.length ? list[(which * list.length) | 0] : null);
+  if (sea) return from(MYTHICS_OF.ocean);
+  if (roll < 0.01) return WANDERER_OF.absolute;
+  if (roll < 0.05) return WANDERER_OF.mythical;
+  if (roll < 0.15) return WANDERER_OF.legendary;
+  return from((MYTHICS_OF[biome] ?? []).filter((k) => !GREAT[k].sea));
+}
+
+// The territory of one square of the grid ({ key, x, z, kind, tier, sea }), or null.
+export function territoryIn(gen, cx, cz) {
+  const seed = gen.seed;
+  if (hash2(cx, cz, seed + 501) >= CHANCE) return null;
+  for (let i = 0; i < TRIES; i++) {
+    const x = cx * TERRITORY_CELL + EDGE + Math.floor(hash2(cx * 3 + i, cz, seed + 502) * (TERRITORY_CELL - EDGE * 2));
+    const z = cz * TERRITORY_CELL + EDGE + Math.floor(hash2(cx, cz * 3 + i, seed + 503) * (TERRITORY_CELL - EDGE * 2));
+    const t = gen.tile(x, z);
+    if (t.settled || t.lava || t.ice || t.land || t.boiling) continue;
+    const sea = !!(t.water && t.salt && t.bed <= -4);
+    if (t.water && !sea) continue;
+    if (Math.hypot(x, z) < CLEAR_OF_ORIGIN || gen.settlementsNear(x, z, CLEAR_OF_SETTLEMENTS).length) continue;
+    const kind = resident(sea, t.biome, hash2(x, z, seed + 504), hash2(z, x, seed + 505));
+    if (!kind) continue;
+    return { key: cx + ',' + cz, x: x + 0.5, z: z + 0.5, kind, tier: GREAT[kind].tier, sea };
+  }
+  return null;
+}
+
+// The nearest spot to (x, z) with room for this creature to stand, at least `from` tiles from the
+// player, or null. Searched ring by ring outward.
+export function roomNear(game, x, z, kind, from = 6) {
+  const r = bodyOf(kind), p = game.player;
+  for (let ring = 0; ring <= 8; ring++) {
+    const n = Math.max(1, ring * 6);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, sx = x + Math.cos(a) * ring, sz = z + Math.sin(a) * ring;
+      if (game.enemyCanStand(sx, sz, r) && Math.hypot(sx - p.x, sz - p.z) > from) return [sx, sz];
+    }
+  }
+  return null;
+}
+
+export class Territories {
+  constructor(game, saved) {
+    this.game = game;
+    const days = (o) => Object.entries(o && typeof o === 'object' ? o : {}).filter(([, v]) => Number.isFinite(v));
+    this.seen = new Set(Array.isArray(saved?.seen) ? saved.seen.filter((k) => typeof k === 'string') : []);
+    this.slain = Object.fromEntries(days(saved?.slain)); // key -> the day it comes back
+    this.wounds = Object.fromEntries(days(saved?.wounds)); // key -> its health, until dawn heals it
+    this.cells = new Map();
+    this.wait = 0;
+  }
+
+  toJSON() { return { seen: [...this.seen], slain: { ...this.slain }, wounds: { ...this.wounds } }; }
+
+  at(cx, cz) {
+    const key = cx + ',' + cz;
+    if (!this.cells.has(key)) this.cells.set(key, territoryIn(this.game.gen, cx, cz));
+    return this.cells.get(key);
+  }
+
+  byKey(key) {
+    const [cx, cz] = key.split(',').map(Number);
+    return Number.isInteger(cx) && Number.isInteger(cz) ? this.at(cx, cz) : null;
+  }
+
+  // Every territory whose middle is within `radius` tiles of (x, z).
+  near(x, z, radius) {
+    const out = [], C = TERRITORY_CELL;
+    for (let cz = Math.floor((z - radius) / C); cz <= Math.floor((z + radius) / C); cz++) {
+      for (let cx = Math.floor((x - radius) / C); cx <= Math.floor((x + radius) / C); cx++) {
+        const t = this.at(cx, cz);
+        if (t && Math.hypot(t.x - x, t.z - z) <= radius) out.push(t);
+      }
+    }
+    return out;
+  }
+
+  alive(t) { return !(t.key in this.slain) || this.game.day >= this.slain[t.key]; }
+
+  // Its creature, if it is out (at home, or at a disaster).
+  out(t) { return this.game.enemies.find((e) => e.home === t.key) ?? null; }
+
+  // The territories the player has seen, for the maps: back is the day a slain one returns, or null.
+  marked() {
+    return [...this.seen].map((key) => this.byKey(key)).filter(Boolean)
+      .map((t) => ({ ...t, name: LORE[t.kind].name, back: this.alive(t) ? null : this.slain[t.key] }));
+  }
+
+  // Once a second: note the territories walked into, and wake the creature of any the player has come near.
+  tick(dt) {
+    if ((this.wait -= dt) > 0) return;
+    this.wait = 1;
+    const g = this.game, p = g.player;
+    if (!g.rules.enemies) return; // a world with no hostile creatures
+    const here = g.gen.tile(Math.floor(p.x), Math.floor(p.z)), afloat = here.water && here.salt && (g.swimming || !!g.vehicle);
+    for (const t of this.near(p.x, p.z, TERRITORY_WAKE)) {
+      if (Math.hypot(t.x - p.x, t.z - p.z) <= TERRITORY_RADIUS && !this.seen.has(t.key)) {
+        this.seen.add(t.key);
+        g.toast(`${LORE[t.kind].name}'s territory. Marked on your map`);
+      }
+      if (!this.alive(t) || this.out(t) || g.disasters?.current?.territory === t.key) continue;
+      if (t.sea && !afloat) continue; // the sea ones rise only for someone out on the deep water
+      const spot = t.sea ? [t.x, t.z] : roomNear(g, t.x, t.z, t.kind);
+      if (!spot) continue;
+      const e = g.spawnEnemy(spot[0], spot[1], t.kind);
+      e.home = t.key;
+      if (t.sea) e.y = g.gen.tile(Math.floor(t.x), Math.floor(t.z)).bed + 1;
+      if (this.wounds[t.key]) e.hp = Math.min(e.hp, this.wounds[t.key]);
+      // the one a hunt was taken for
+      const hunt = g.quests.list.find((q) => q.type === 'hunt' && q.territory === t.key && q.count < q.n);
+      if (hunt) e.quest = hunt.id;
+    }
+  }
+
+  // Its creature has gone: slain (back after its days), or left alive (its wounds kept until dawn).
+  gone(e) {
+    const t = this.byKey(e.home);
+    if (!t) return;
+    if (e.hp <= 0) {
+      this.slain[t.key] = this.game.day + RETURN_DAYS[t.tier];
+      delete this.wounds[t.key];
+    } else if (e.hp < GREAT[t.kind].hp) this.wounds[t.key] = e.hp;
+  }
+
+  // Dawn: wounds heal, and those whose days are up come back.
+  newDay() {
+    this.wounds = {};
+    for (const [key, day] of Object.entries(this.slain)) if (this.game.day >= day) delete this.slain[key];
+  }
+}

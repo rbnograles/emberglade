@@ -98,6 +98,9 @@ const ROWS = [
 export const TIERS = ['common', 'rare', 'unique', 'legendary', 'mythical', 'absolute'];
 export const TIER_NAMES = { common: 'Common', rare: 'Rare', unique: 'Unique', legendary: 'Legendary', mythical: 'Mythical', absolute: 'Absolute' };
 export const tierHealth = (tier) => 2 ** TIERS.indexOf(tier);
+// The great tiers: creatures that keep territories of their own and come out only for hunts and disasters.
+export const GREAT_TIERS = ['legendary', 'mythical', 'absolute'];
+export const isGreat = (tier) => GREAT_TIERS.includes(tier);
 // The creatures of every night and of the high places, for the record: their health is their own.
 export const COMMON_TIERS = { gloomling: 'common', spitter: 'common', snapper: 'common', brute: 'rare', golem: 'rare', frostprowler: 'rare', kilncrab: 'rare' };
 
@@ -139,8 +142,9 @@ export const WANDERERS = Object.fromEntries(WANDER_ROWS.map(([id, , tier, speed,
 export const WANDERER_LOOT = Object.fromEntries(WANDER_ROWS.map((r) => [r[0], r[10]]));
 // tier -> the wanderer of that tier
 export const WANDERER_OF = Object.fromEntries(WANDER_ROWS.map((r) => [r[2], r[0]]));
-// how often each tier is the one that turns up, out of a hundred
-export const WANDER_ODDS = { common: 42, rare: 26, unique: 15, legendary: 9, mythical: 6, absolute: 2 };
+// how often each of the lesser wanderers is the one that turns up, against the others. The greater
+// three keep territories and never come by chance.
+export const WANDER_ODDS = { common: 42, rare: 26, unique: 15 };
 
 // What the journal says of each creature: { name, where, strong, text }.
 export const LORE = {
@@ -152,7 +156,7 @@ export const LORE = {
   kilncrab: { name: 'Kilncrab', where: 'The volcanic region, day and night', strong: 'Armoured, and it spits embers', text: 'A crab of cooled rock with molten seams. The claws are not for show.' },
   snapper: { name: 'Snapper', where: 'Deep salt water, at any hour', strong: 'Fast in the water', text: 'A long blue hunter that goes for swimmers. It cannot follow you into a boat.' },
   ...Object.fromEntries(ROWS.map(([id, name, , , , , , , , , , , strong, text]) => [id, { name, strong, text }])),
-  ...Object.fromEntries(WANDER_ROWS.map(([id, name, , , , , , , , , , strong, text]) => [id, { name, where: 'Any country, by day and by night', strong, text }])),
+  ...Object.fromEntries(WANDER_ROWS.map((r) => [r[0], { name: r[1], where: isGreat(r[2]) ? 'Keeps a territory in any country' : 'Any country, by day and by night', strong: r[11], text: r[12] }])),
 };
 // What each creature that attacks from a distance throws. The view draws every kind of shot its own
 // way (see SHOT_LOOKS in render/characters.js), and some fly faster than others (SHOT_SPEED).

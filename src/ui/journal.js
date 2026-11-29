@@ -1,6 +1,6 @@
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, MYTHICS_OF, TIERS, TIER_NAMES } from '../game/mythics.js';
-import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder } from './journal-facts.js';
+import { LORE, MYTHICS_OF, TIER_NAMES, isGreat } from '../game/mythics.js';
+import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder, creatureSections, creatureWhere } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { BIOMES } from '../world/biomes.js';
@@ -50,13 +50,15 @@ const ANIMALS = {
 const NOTES = [
   ['Day and night', 'The night creatures come out after dark from the second night on, and daylight burns them away. Mountain, frozen and volcanic creatures keep no such hours.'],
   ['Fire and floors', 'Creatures will not step into the light of a campfire you have built, or onto a floor you have laid. Walls stop them, but they will walk round the end of one.'],
-  ['Castles', 'Nothing hostile can enter a castle\'s walls, and its towers shoot whatever comes near. The guards inside trade for what creatures drop.'],
+  ['Castles', 'Nothing hostile can enter a castle\'s walls, save a great creature come in a disaster, and its towers shoot whatever comes near. The guards inside trade for what creatures drop.'],
   ['Villages', 'Villagers buy and sell for glade coins. At night creatures raid villages: the people run, the militia fight, and anyone hurt stays indoors until morning.'],
   ['Tiers', 'Every creature has a tier: Common, Rare, Unique, Legendary, Mythical or Absolute. Each tier up is twice as hard to bring down as the one below. A creature\'s page shows its tier.'],
-  ['Mythical creatures', 'Each kind of country hides three of them. They are rare, one abroad at a time, three times the size of anything else there and with ten times the health. Meet one and it is written up here.'],
-  ['Wanderers', 'Six creatures keep to no country, one of each tier from the Mosshound to the Unmade Titan. The lesser ones cross your path often; the greatest almost never.'],
+  ['Mythical creatures', 'Each kind of country has three of them, three times the size of anything else there and with ten times the health. They do not roam: each keeps a territory of its own.'],
+  ['Wanderers', 'Three creatures keep to no country: the Mosshound, the Stormcrow and the Glasswalker cross your path anywhere. The greater three, the Hydra, the Behemoth and the Unmade Titan, keep territories like the mythical creatures.'],
+  ['Territories', 'A Legendary, Mythical or Absolute creature keeps to its own ground and fights only those who come into it. Once you have seen a territory it is marked on your maps. One that is slain comes back after 5, 10 or 20 days, by its tier.'],
+  ['Disasters', 'Every few days a great creature leaves its territory and attacks the castle or village nearest you. It smashes walls, towers and houses. Kill it for a bounty. What it broke is rebuilt three days later.'],
   ['Jobs', 'Every villager has a job for you: something to bring, creatures to see off, a parcel to carry, or a great creature to hunt. Up to three can be carried, and they are listed under your goal. The places they send you are marked on the maps.'],
-  ['Great hunts', 'A hunt for a creature of the Mythical tier or above is a chain of jobs: follow its trail, bring what its weakness is made from, then face it at its lair. The Absolute has a herald to be killed first.'],
+  ['Great hunts', 'A hunt for a creature of the Mythical tier or above is a chain of jobs: follow its trail, bring what its weakness is made from, then face it in its territory. The Absolute has a herald to be killed first.'],
   ['Treasure', 'Now and then a chest lies out in the wild or sunk on the seabed. Each opens once. Castles and the harsh regions hide richer hoards.'],
   ['Farming', 'Seven crops grow on tilled, watered soil: wheat, turnip, pumpkin, carrot, potato, corn and tomato. Seeds turn up in tall grass and at the farmer\'s. Most are better cooked.'],
   ['Digging down', 'Every block of ground can be mined, and the deeper you go the richer the rock: coal first, then copper, iron, silver, gold, diamond and starmetal just above the bedrock. Mountains, peaks, canyons and volcanoes carry nearly twice the ore. The Underground list below gives the depth of each.'],
@@ -164,8 +166,8 @@ export class Journal {
   creatures(body, j) {
     const page = (kind) => {
       const spec = ENEMY_KINDS[kind], lore = LORE[kind], known = this.met(kind);
-      const where = lore.where ?? `${BIOMES[spec.biome].name}, day and night`;
-      const p = el('article', 'creature' + (known ? '' : ' blank') + (spec.mythic || spec.wanderer ? ' mythic' : ''));
+      const where = creatureWhere(spec, lore, known);
+      const p = el('article', 'creature' + (known ? '' : ' blank') + (isGreat(spec.tier) ? ' mythic' : ''));
       const img = el('img');
       img.src = this.portrait(kind);
       img.alt = '';
@@ -175,7 +177,7 @@ export class Journal {
       if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, TIER_NAMES[spec.tier]));
       text.append(title);
       if (!known) {
-        text.append(el('p', 'where', spec.mythic ? `Something rare lives in the ${BIOMES[spec.biome].name}.` : spec.wanderer ? 'It keeps to no country. Not yet met.' : 'Not yet met.'));
+        text.append(el('p', 'where', where));
         p.append(img, text);
         return p;
       }
@@ -208,10 +210,8 @@ export class Journal {
       body.append(grid);
     };
     this.animals(body);
-    section('Common creatures', Object.keys(ENEMY_KINDS).filter((k) => !ENEMY_KINDS[k].mythic && !ENEMY_KINDS[k].wanderer));
-    section('Wanderers · one to each tier', Object.keys(ENEMY_KINDS).filter((k) => ENEMY_KINDS[k].wanderer)
-      .sort((a, b) => TIERS.indexOf(ENEMY_KINDS[a].tier) - TIERS.indexOf(ENEMY_KINDS[b].tier)));
-    for (const [biome, kinds] of Object.entries(MYTHICS_OF)) section(`Mythical · ${BIOMES[biome].name}`, kinds);
+    // then one section to each tier, Common to Absolute
+    for (const s of creatureSections(ENEMY_KINDS)) section(s.title, s.kinds);
   }
 
   // The animals: harmless, and worth knowing for what they give and which can be kept.

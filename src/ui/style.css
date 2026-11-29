@@ -1081,6 +1081,7 @@ canvas#game { touch-action: none; }
 #quests span { line-height: 1.25; }
 #quests b { align-self: end; color: rgba(255, 246, 227, 0.75); white-space: nowrap; }
 #quests .ready b { color: #b9e89a; }
+#quests .danger small, #quests .danger b { color: #ff7a6a; }
 @media (max-width: 900px), (max-height: 520px) { #quests { max-width: 46vw; font-size: 10px; padding: 3px 7px; } #quests span { display: none; } #quests > div { grid-template-columns: auto auto; } #quests small { grid-column: auto; } }
 
 /* ---- journal: tiers, vehicles and how things are made ---- */

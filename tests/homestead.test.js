@@ -1162,26 +1162,16 @@ describe('mythical creatures and the journal', () => {
     expect(new Set(Object.values(LORE).map((l) => l.name)).size).toBe(Object.keys(ENEMY_KINDS).length);
   });
 
-  it('brings one out in its own country, and never a second while it lives', () => {
-    const g = newGame(), p = g.player, here = g.gen.tile(Math.floor(p.x), Math.floor(p.z)).biome;
+  it('keeps them to their territories: none comes out at random, by day or by night', () => {
+    const g = newGame();
     g.spawnTimer = g.golemTimer = Infinity;
-    g.time = 0.2;
-    let e = null;
-    for (let i = 0; i < 400 && !e; i++) e = g.trySpawnMythic();
-    expect(ENEMY_KINDS[e.kind].mythic).toBe(true);
-    const tile = g.gen.tile(Math.floor(e.x), Math.floor(e.z));
-    expect(ENEMY_KINDS[e.kind].biome).toBe(tile.water && tile.salt ? 'ocean' : tile.biome);
-    expect(Math.hypot(e.x - p.x, e.z - p.z)).toBeGreaterThanOrEqual(16);
-    // by day it does not burn away, and no other comes while it is abroad
-    g.day = 5;
-    g.mythicTimer = 0;
-    for (let i = 0; i < 300; i++) {
-      g.mythicTimer = 0;
-      g.updateEnemies(1 / 30);
+    for (const [day, time] of [[3, 0.2], [5, 0.7], [9, 0.3]]) {
+      g.day = day;
+      g.time = time;
+      for (let i = 0; i < 600; i++) g.updateEnemies(1 / 30);
     }
-    expect(g.enemies.filter((x) => ENEMY_KINDS[x.kind].mythic)).toEqual([e]);
-    expect(e.hp).toBe(ENEMY_KINDS[e.kind].hp);
-    expect(here).toBeTruthy();
+    expect(g.enemies.filter((x) => ENEMY_KINDS[x.kind].mythic)).toEqual([]);
+    expect(g.trySpawnMythic).toBeUndefined();
   });
 
   it('writes up creatures met and slain, things held and places walked, and keeps them in the save', () => {

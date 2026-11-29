@@ -726,3 +726,32 @@ describe('outfit crafting and equipment presentation', () => {
     expect(outfitSummary(null)).toBe('Outfit: none worn');
   });
 });
+
+describe('the journal sorts creatures by tier', () => {
+  it('has one section to each tier, Common to Absolute, with every creature in its own', async () => {
+    const { creatureSections, creatureWhere } = await import('../src/ui/journal-facts.js');
+    const { ENEMY_KINDS } = await import('../src/game/game.js');
+    const { TIERS, MYTHICS_OF, LORE } = await import('../src/game/mythics.js');
+    const { BIOMES } = await import('../src/world/biomes.js');
+    const sections = creatureSections(ENEMY_KINDS);
+    expect(sections.map((s) => s.tier)).toEqual(TIERS);
+    for (const s of sections) {
+      for (const k of s.kinds) expect(ENEMY_KINDS[k].tier, k).toBe(s.tier);
+      expect(s.title).toContain(String(s.kinds.length));
+    }
+    expect(sections.flatMap((s) => s.kinds).sort()).toEqual(Object.keys(ENEMY_KINDS).sort());
+    const mythical = sections.find((s) => s.tier === 'mythical').kinds;
+    expect(mythical.slice(0, 36)).toEqual(Object.values(MYTHICS_OF).flat());
+    expect(mythical.at(-1)).toBe('behemoth');
+    expect(sections.find((s) => s.tier === 'legendary').kinds).toEqual(['hydra']);
+    expect(sections.find((s) => s.tier === 'absolute').kinds).toEqual(['titan']);
+    expect(sections.find((s) => s.tier === 'common').kinds).toContain('mosshound');
+    // where each is to be found
+    expect(creatureWhere(ENEMY_KINDS.griffin, LORE.griffin, true)).toBe(`Keeps a territory in the ${BIOMES.meadow.name}`);
+    expect(creatureWhere(ENEMY_KINDS.titan, LORE.titan, true)).toBe('Keeps a territory in any country');
+    expect(creatureWhere(ENEMY_KINDS.kraken, LORE.kraken, false)).toBe(`Something great keeps a territory in the ${BIOMES.ocean.name}.`);
+    expect(creatureWhere(ENEMY_KINDS.hydra, LORE.hydra, false)).toBe('Something great keeps a territory in some country.');
+    expect(creatureWhere(ENEMY_KINDS.gloomling, LORE.gloomling, true)).toBe(LORE.gloomling.where);
+    expect(creatureWhere(ENEMY_KINDS.mosshound, LORE.mosshound, false)).toBe('It keeps to no country. Not yet met.');
+  });
+});

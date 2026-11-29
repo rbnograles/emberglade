@@ -5,6 +5,7 @@ import { OBJECTS } from '../world/objects.js';
 import { BIOMES, SEABED } from '../world/biomes.js';
 import { WILDLIFE } from '../game/wildlife.js';
 import { MATERIALS } from '../world/blocks.js';
+import { TIERS, TIER_NAMES, MYTHICS_OF, isGreat } from '../game/mythics.js';
 
 // What the journal has to say that can be worked out from the game's own tables, so its pages never
 // fall behind what is really in the game: every vehicle that can be built, how every craftable
@@ -85,4 +86,24 @@ export function rockUnder(biome) {
     ores: underground().filter((o) => !o.region || (o.region === 'frost' && frost) || (o.region === 'heat' && heat)),
     rich: ['mountain', 'snow', 'canyon', 'volcano'].includes(biome),
   };
+}
+
+// The creature logbook's sections after the animals: one to each tier, Common to Absolute. Within
+// a tier creatures keep the order of the game's table, except the Mythical: the country creatures in
+// country order, then the Behemoth. kinds: ENEMY_KINDS (passed in, so this file need not import the game).
+export function creatureSections(kinds) {
+  const country = Object.values(MYTHICS_OF).flat();
+  return TIERS.map((tier) => {
+    let list = Object.keys(kinds).filter((k) => kinds[k].tier === tier);
+    if (tier === 'mythical') list = [...country.filter((k) => list.includes(k)), ...list.filter((k) => !country.includes(k))];
+    return { tier, title: `${TIER_NAMES[tier]} · ${list.length}`, kinds: list };
+  }).filter((s) => s.kinds.length);
+}
+
+// The line under a creature's name: where it is to be met. A great creature keeps a territory.
+export function creatureWhere(spec, lore, known) {
+  const great = isGreat(spec.tier), land = spec.biome ? `the ${BIOMES[spec.biome].name}` : null;
+  if (!known) return great ? `Something great keeps a territory in ${land ?? 'some country'}.` : spec.wanderer ? 'It keeps to no country. Not yet met.' : 'Not yet met.';
+  if (great) return `Keeps a territory in ${land ?? 'any country'}`;
+  return lore.where ?? `${BIOMES[spec.biome].name}, day and night`;
 }
