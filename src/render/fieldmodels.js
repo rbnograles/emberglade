@@ -4,9 +4,32 @@ import { addCreatureModels } from './creatures.js';
 
 const shale = 0x4b4954, bone = 0xf5e7cd, eye = 0x282338, bark = 0x73472f;
 
+// The pictures on the journal and bag buttons, sculpted like everything else and photographed the way
+// item icons are. Few shapes, strong contrast: they are seen about forty pixels across.
+function buttonModels(m) {
+  // a leather-bound book standing closed: dark spine, cream pages, a gold ember on the cover and a ribbon
+  const leather = 0xa8432f, spine = 0x6e2a1e, page = 0xf6ecd2, gold = 0xf2c94c;
+  const book = new Vox().box(-4, 0, -2, 4, 11, 1, leather).box(-3, 1, -1, 4, 11, 0, page).box(-4, 0, -2, -3, 11, 1, spine);
+  book.box(-4, 3, -2, -3, 3, 1, gold).box(-4, 8, -2, -3, 8, 1, gold); // bands on the spine
+  book.box(0, 4, 1, 2, 7, 1, gold).box(1, 8, 1, 1, 8, 1, gold).box(1, 3, 1, 1, 3, 1, gold).box(1, 5, 1, 1, 6, 1, 0xff8a3a); // the ember
+  for (const [x, y] of [[4, 11], [4, 0], [-2, 11], [-2, 0]]) book.set(x, y, 1, gold); // corner pieces
+  book.box(2, -3, -1, 2, 0, 0, 0xd8443c).set(2, -4, 0, 0xd8443c); // the ribbon that keeps your place
+  m.set('icon_journal', book.refine().build(0.05));
+  // a traveller's pack: a round leather body under a darker flap, a brass buckle, side pockets and a bedroll
+  const hide = 0xb8763a, flap = 0x7a4a24, strap = 0x4a2c16, brass = 0xf2c94c;
+  const pack = new Vox().blob(0, 5, 0, 5.2, 5.2, 3.6, hide, 0.05, 71);
+  pack.box(-5, 7, -3, 4, 10, 3, flap).box(-4, 5, 3, 3, 7, 3, flap).box(-3, 4, 3, 2, 4, 3, flap); // the flap folds down over the front
+  pack.box(-1, 1, 3, 0, 4, 3, strap).box(-2, 3, 4, 1, 5, 4, brass).box(-1, 4, 4, 0, 4, 4, strap); // strap and buckle
+  pack.box(5, 1, -2, 6, 4, 1, flap).box(-7, 1, -2, -6, 4, 1, flap); // side pockets
+  pack.box(-5, 11, -2, 4, 12, 1, 0x5f8f6a).box(-6, 11, -2, -6, 12, 1, 0xf6ecd2).box(5, 11, -2, 5, 12, 1, 0xf6ecd2); // a bedroll tied on top
+  pack.box(-3, 11, -2, -3, 13, 1, strap).box(2, 11, -2, 2, 13, 1, strap);
+  m.set('icon_bag', pack.refine().build(0.05));
+}
+
 export function addFieldModels(m) {
   addAnimalModels(m);
   addCreatureModels(m);
+  buttonModels(m);
   const oreBase = () => new Vox().blob(0,1,0,3.7,1.7,3.4,0x80858a,0.17);
   m.set('rock_coal',oreBase().blob(-2,2,-1,2.4,2.5,2.2,0x343842).blob(1,2,1,2.9,2,2.3,0x494955).build(0.19));
   m.set('rock_copper',oreBase().box(-3,2,-1,-1,3,1,0xc17645).box(-1,3,-2,1,5,0,0xe29659)

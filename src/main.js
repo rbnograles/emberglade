@@ -172,7 +172,13 @@ const compass = new Compass(game);
 const sheet = new Sheet(game);
 // The journal's creature pictures are photographed from the same sculptures the world uses.
 // On the dev server every page is open from the start.
-const journal = new Journal(game, { all: import.meta.env.DEV, portrait: renderItemIcons(models) });
+const picture = renderItemIcons(models); // photographs any sculpture in the world's own set
+const journal = new Journal(game, { all: import.meta.env.DEV, portrait: picture });
+// the journal and bag buttons wear voxel pictures of a book and a pack, in place of their line drawings
+for (const [button, model] of [['btn-journal', 'icon_journal'], ['btn-pack', 'icon_bag']]) {
+  const img = Object.assign(new Image(), { src: picture(model), alt: '', draggable: false });
+  $(button).replaceChildren(img);
+}
 $('btn-journal').addEventListener('mousedown', (e) => {
   e.stopPropagation();
   journal.toggle();

@@ -5,7 +5,7 @@ import { Progress, xpFor } from './progress.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
-import { Wildlife } from './wildlife.js';
+import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, MYTHICS_OF, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS } from './mythics.js';
@@ -293,10 +293,10 @@ export class Game {
   }
 
   // A creature seen up close for the first time gets its page.
-  noteCreature(kind) {
+  noteCreature(kind, name = LORE[kind]?.name ?? kind) {
     if (this.journal.seen.has(kind)) return;
     this.journal.seen.add(kind);
-    this.toast(`Journal: ${LORE[kind]?.name ?? kind} added to the creature logbook`);
+    this.toast(`Journal: ${name} added to the creature logbook`);
     this.emit('journal', { kind });
   }
   toast(text) { this.emit('toast', { text }); }
@@ -2006,6 +2006,8 @@ export class Game {
       this.journalScan = 2;
       const t = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
       this.journal.places.add(t.water && t.salt ? 'ocean' : t.biome);
+      // and so do the animals near enough to make out
+      for (const a of this.wildlife.list) if (Math.hypot(a.x - p.x, a.z - p.z) < NOTICE) this.noteCreature(a.kind, WILDLIFE[a.kind].name);
     }
     const here = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).biome;
     if (['mountain', 'snow', 'winter', 'ash', 'volcano'].includes(here) && crowd > 0 && golems < Math.max(1, Math.round(2 * crowd))) {

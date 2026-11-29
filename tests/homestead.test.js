@@ -939,6 +939,23 @@ describe('mythical creatures and the journal', () => {
     expect(new Game({ seed: 1 }).journal.seen.size).toBe(0); // a save from before the journal opens a blank one
   });
 
+  it('writes up an animal once it has been seen up close', () => {
+    const g = newGame(), p = g.player;
+    g.spawnTimer = g.golemTimer = g.mythicTimer = Infinity;
+    g.wildlife.list.length = 0;
+    g.wildlife.spawn('fox', p.x + 30, p.z);
+    g.journalScan = 0;
+    g.updateEnemies(1 / 30);
+    expect(g.journal.seen.has('fox')).toBe(false);
+    g.wildlife.spawn('deer', p.x + 4, p.z);
+    g.journalScan = 0;
+    g.updateEnemies(1 / 30);
+    expect([...g.journal.seen]).toEqual(['deer']);
+    expect(Object.keys(WILDLIFE).every((kind) => !ENEMY_KINDS[kind])).toBe(true); // one logbook, no name used twice
+    const models = buildModels();
+    for (const id of [...Object.keys(WILDLIFE), 'icon_journal', 'icon_bag']) expect(models.get(id).pos.length).toBeGreaterThan(0);
+  });
+
   it('makes a weakness count: the right edge does half as much again, the wrong one half', () => {
     const g = newGame(), p = g.player;
     const blow = (edge) => {

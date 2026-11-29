@@ -961,3 +961,7 @@ canvas#game { touch-action: none; }
   .journal-card { padding: 10px 12px; }
   .journal-card .grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 }
+#btn-pack img, #btn-journal img { width: 46px; height: 46px; pointer-events: none; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); }
+@media (max-width: 900px), (max-height: 520px) {
+  #btn-pack img { width: 92%; height: 92%; }
+}

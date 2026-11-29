@@ -3,6 +3,7 @@ import { LORE, MYTHICS_OF } from '../game/mythics.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { BIOMES } from '../world/biomes.js';
+import { WILDLIFE } from '../game/wildlife.js';
 import { iconURL } from './icons.js';
 
 const el = (tag, cls, text) => {
@@ -26,6 +27,17 @@ const PLACES = {
   ash: 'Grey land round the volcano, under falling ash. Dead trees, kiln ruins and buried hoards.',
   canyon: 'Red sandstone cut into deep walls and arches. Easy to get lost in, hard to climb out of.',
   ocean: 'Deep salt water. A boat keeps you safe from what swims in it; the seabed holds kelp, coral, clams and iron.',
+};
+// What the journal says of each animal.
+const ANIMALS = {
+  deer: 'Grazes in the open and bolts at the first sound. Good meat and hide, if you can get close.',
+  hen: 'Scratches about the meadows and takes little notice of you. Penned and fed, it lays an egg most mornings.',
+  ram: 'A woolly, stubborn thing of the hills. Penned and fed, it gives a fleece to shear.',
+  hare: 'All ears and hind legs. Gone before you have finished noticing it.',
+  ptarmigan: 'A white bird of the snow, hard to see until it moves. It lays in a pen like a hen does.',
+  fox: 'Clever and wary, with a fine red coat. It will not be led and it will not be caught napping.',
+  boar: 'Heavy, bristled and not easily frightened. The best meat in the woods comes on four short legs.',
+  salamander: 'A little lizard with coals down its back. It lives where nothing else can, and carries emberglass.',
 };
 // How the world works, for a traveller new to it.
 const NOTES = [
@@ -88,7 +100,7 @@ export class Journal {
   render() {
     if (!this.open) return;
     const j = this.game.journal, card = el('div', 'journal-card');
-    const kinds = Object.keys(ENEMY_KINDS), items = Object.keys(ITEMS), places = Object.keys(PLACES);
+    const kinds = [...Object.keys(WILDLIFE), ...Object.keys(ENEMY_KINDS)], items = Object.keys(ITEMS), places = Object.keys(PLACES);
     const count = (list, known) => `${list.filter(known).length} / ${list.length}`;
 
     const head = el('header');
@@ -170,8 +182,46 @@ export class Journal {
       grid.append(...kinds.map(page));
       body.append(grid);
     };
+    this.animals(body);
     section('Common creatures', Object.keys(ENEMY_KINDS).filter((k) => !ENEMY_KINDS[k].mythic));
     for (const [biome, kinds] of Object.entries(MYTHICS_OF)) section(`Mythical · ${BIOMES[biome].name}`, kinds);
+  }
+
+  // The animals: harmless, and worth knowing for what they give and which can be kept.
+  animals(body) {
+    body.append(el('h3', '', 'Animals'));
+    const grid = el('div', 'grid');
+    for (const [kind, a] of Object.entries(WILDLIFE)) {
+      const known = this.met(kind), p = el('article', 'creature' + (known ? '' : ' blank'));
+      const img = el('img');
+      img.src = this.portrait(kind);
+      img.alt = '';
+      const text = el('div', 'text');
+      text.append(el('h4', '', known ? a.name : '???'));
+      if (!known) text.append(el('p', 'where', 'Not yet seen.'));
+      else {
+        text.append(el('p', 'where', a.biomes.map((b) => BIOMES[b].name).join(', ')));
+        const stats = el('div', 'stats');
+        for (const [label, value] of [['Health', a.hp], ['Pace', a.speed < 1 ? 'Slow' : a.speed < 1.5 ? 'Steady' : 'Fast'], ['Temper', a.shy >= 4 ? 'Skittish' : a.shy >= 2 ? 'Wary' : 'Bold']]) {
+          const s = el('span');
+          s.append(el('b', '', String(value)), el('small', '', label));
+          stats.append(s);
+        }
+        text.append(stats);
+        const line = (cls, label, value) => {
+          const row = el('p', cls);
+          row.append(el('b', '', label + ' '), value);
+          text.append(row);
+        };
+        if (a.feed) line('weak', 'Keeping:', `Follows ${ITEMS[a.feed].name.toLowerCase()} in your hand. Feed a pair in a closed pen and they breed` + (a.produce ? `, and it gives ${ITEMS[a.produce].name.toLowerCase()}` : ''));
+        else line('resist', 'Keeping:', 'Wild. It cannot be led or penned');
+        line('drops', 'Leaves:', [...new Set(a.drops.map(([item]) => ITEMS[item].name))].join(', '));
+        text.append(el('p', 'lore', ANIMALS[kind]));
+      }
+      p.append(img, text);
+      grid.append(p);
+    }
+    body.append(grid);
   }
 
   // ---- things ----
