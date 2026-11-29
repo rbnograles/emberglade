@@ -7,6 +7,7 @@ import { refreshTip } from './tooltip.js';
 import { iconURL } from './icons.js';
 import { ENHANCEMENTS, fits } from '../game/enhance.js';
 import { touchDrag } from './dragswap.js';
+import { gearUpgradeView } from './gear-view.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -33,10 +34,11 @@ const withTip = (e, id) => {
 // Which tab a recipe sits under.
 const VEHICLE_PARTS = ['wheel', 'axle', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder', 'oar', 'ballast_tank', 'viewport', 'propeller',
   'handlebars', 'car_body', 'big_wheel', 'tracks', 'armor_plate', 'turret', 'cannon'];
+const VEHICLE_SUPPLIES = ['empty_canister', 'fuel_canister', 'repair_kit']; // listed under Vehicles, after the builds
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
 const categoryOf = (r) => {
   const def = ITEMS[r.out];
-  if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out)) return 'vehicles';
+  if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out) || VEHICLE_SUPPLIES.includes(r.out)) return 'vehicles';
   if (def.armor) return 'wear';
   if (def.place || def.floor || def.roof) return 'build';
   if (def.tool || def.weapon || def.flask || def.vehicle || def.glide || def.light) return 'tools';
@@ -317,6 +319,36 @@ export class Panels {
         ? `In hand: ${def.name}${held.e ? ' (' + ENHANCEMENTS[held.e].name + ')' : ''}. A new enhancement replaces the old one.`
         : 'Hold a tool, a weapon or a piece of armour, then choose what to work into it. Creatures and animals drop what most of these need.'));
       const list = el('div', 'list');
+      // worn gear: each piece takes up to three ranks, each adding one to its fixed stat
+      list.append(el('h3', 'group-title', 'Worn gear'));
+      let wornGear = 0;
+      game.armor.slots.forEach((piece, i) => {
+        const view = gearUpgradeView(piece, (id) => game.inv.count(id));
+        if (!view) return;
+        wornGear++;
+        const row = el('div', 'recipe gear-upgrade' + (view.can ? '' : ' dim'));
+        const pic = icon(piece.id, 'big');
+        pic.tip = tipFor(piece);
+        pic.classList.add('has-tip');
+        const body = el('div', 'body');
+        body.append(el('b', '', view.name + (view.rank ? ` +${view.rank}` : '')),
+          el('small', '', view.maxed ? `${view.stat} +${view.now} · rank ${view.rank} of 3` : `${view.stat} +${view.now} → +${view.next} · rank ${view.rank} of 3`));
+        const needs = el('div', 'needs');
+        for (const [item, n, have] of view.cost) {
+          const chip = el('span', have >= n ? '' : 'missing');
+          withTip(chip, item);
+          chip.append(icon(item), `${Math.min(have, 999)}/${n}`);
+          needs.append(chip);
+        }
+        body.append(needs);
+        const apply = el('button', 'craft-btn', view.label);
+        apply.disabled = !view.can;
+        apply.addEventListener('click', () => game.upgradeGear(i));
+        row.append(pic, body, apply);
+        list.append(row);
+      });
+      if (!wornGear) list.append(el('p', 'note', 'Wear a hat, tunic or boots to upgrade them here. Bags take no upgrade.'));
+      list.append(el('h3', 'group-title', 'Tool or weapon in hand'));
       for (const [id, e] of Object.entries(ENHANCEMENTS)) {
         const can = fits(id, def) && held.e !== id && Object.entries(e.cost).every(([item, n]) => game.inv.has(item, n));
         const row = el('div', 'recipe' + (can ? '' : ' dim'));

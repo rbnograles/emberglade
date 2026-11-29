@@ -90,7 +90,7 @@ export class Compass {
       el.className = diamond ? 'diamond' : '';
       el.style.transform = `translate3d(${this.mid + lim * Math.tanh(d / lim) * RAD - 5}px, 0, 0)` + (diamond ? ' rotate(45deg)' : '');
     };
-    const home = p.bed ?? p.spawn;
+    const home = g.wakeCheckpoint();
     if (Math.hypot(home.x + 0.5 - p.x, home.z + 0.5 - p.z) > 3) pip(home.x + 0.5, home.z + 0.5, '#ffd24a', false);
     if (p.lost) pip(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', false);
     for (const [id, site] of g.encounters.sites) {

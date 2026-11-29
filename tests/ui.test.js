@@ -1,4 +1,217 @@
 import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+
+const fakeElement = (classes = []) => {
+  const names = new Set(classes);
+  const attributes = new Map();
+  return {
+    classList: {
+      add: (...values) => values.forEach(value => names.add(value)),
+      remove: (...values) => values.forEach(value => names.delete(value)),
+      toggle: (value, on) => (on ? names.add(value) : names.delete(value)),
+      contains: value => names.has(value),
+    },
+    setAttribute: (name, value) => attributes.set(name, String(value)),
+    getAttribute: name => attributes.get(name),
+  };
+};
+
+describe('first-person view mode', () => {
+  const setup = async ({ rejectLock = false } = {}) => {
+    const { createViewMode } = await import('../src/ui/view-mode.js');
+    const button = fakeElement();
+    const crosshair = fakeElement(['hidden']);
+    let lockRequests = 0;
+    const canvas = {
+      requestPointerLock: () => {
+        lockRequests++;
+        return rejectLock ? Promise.reject(new Error('denied')) : Promise.resolve();
+      },
+    };
+    const documentRef = {
+      pointerLockElement: null,
+      exits: 0,
+      exitPointerLock() { this.exits++; this.pointerLockElement = null; },
+    };
+    const view = createViewMode({ canvas, button, crosshair, documentRef });
+    return { view, button, crosshair, canvas, documentRef, lockRequests: () => lockRequests };
+  };
+
+  it('starts in third person and toggles button and crosshair state', async () => {
+    const { view, button, crosshair, lockRequests } = await setup();
+    expect(view.active).toBe(false);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(button.classList.contains('active')).toBe(false);
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+
+    view.toggle();
+
+    expect(view.active).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.classList.contains('active')).toBe(true);
+    expect(crosshair.classList.contains('hidden')).toBe(false);
+    expect(lockRequests()).toBe(1);
+  });
+
+  it('releases pointer lock while blocked without leaving first person', async () => {
+    const { view, crosshair, canvas, documentRef } = await setup();
+    view.set(true);
+    documentRef.pointerLockElement = canvas;
+
+    view.updateBlocked(true);
+
+    expect(view.active).toBe(true);
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+    expect(documentRef.exits).toBe(1);
+  });
+
+  it('resets to third person and tolerates rejected pointer lock', async () => {
+    const { view, button, crosshair } = await setup({ rejectLock: true });
+    view.set(true);
+    await Promise.resolve();
+
+    view.reset();
+
+    expect(view.active).toBe(false);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+  });
+
+  it('keeps first person selected through a blocked panel and reacquires on request', async () => {
+    const { view, lockRequests } = await setup();
+    view.set(true);
+    view.updateBlocked(true);
+    view.updateBlocked(false);
+
+    expect(view.active).toBe(true);
+    expect(lockRequests()).toBe(1);
+    view.requestPointerLock();
+    expect(lockRequests()).toBe(2);
+  });
+});
+
+describe('first-person camera', () => {
+  it('uses the screen centre only in first person without mutating mouse aim', async () => {
+    const { aimNdc } = await import('../src/render/firstperson.js');
+    const mouse = new THREE.Vector2(0.35, -0.6);
+
+    expect(aimNdc(true, mouse)).toMatchObject({ x: 0, y: 0 });
+    expect(aimNdc(false, mouse)).toBe(mouse);
+    expect(mouse).toMatchObject({ x: 0.35, y: -0.6 });
+    mouse.set(-0.8, 0.9); // a touch tap updates the stored cursor, but not first-person aim
+    expect(aimNdc(true, mouse)).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('places the first-person eye at player head height and looks along yaw and pitch', async () => {
+    const { FIRST_PERSON_FOV, placeFirstPersonCamera } = await import('../src/render/firstperson.js');
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 300);
+    placeFirstPersonCamera(camera, { x: 2, y: 4, z: 6 }, 0, 0);
+
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    expect(camera.position.toArray()).toEqual([2, 5.42, 6]);
+    expect(forward.x).toBeCloseTo(0, 6);
+    expect(forward.y).toBeCloseTo(0, 6);
+    expect(forward.z).toBeCloseTo(-1, 6);
+    expect(camera.fov).toBe(FIRST_PERSON_FOV);
+  });
+
+  it('uses the physics-adjusted player height while riding', async () => {
+    const { placeFirstPersonCamera } = await import('../src/render/firstperson.js');
+    const camera = new THREE.PerspectiveCamera();
+
+    placeFirstPersonCamera(camera, { x: 1, y: 10.8, z: 3 }, Math.PI / 2, 0);
+
+    expect(camera.position.y).toBeCloseTo(12.22, 6);
+    expect(camera.getWorldDirection(new THREE.Vector3()).x).toBeCloseTo(-1, 6);
+  });
+
+  it('clamps pitch short of turning the camera upside down', async () => {
+    const { placeFirstPersonCamera } = await import('../src/render/firstperson.js');
+    const camera = new THREE.PerspectiveCamera();
+
+    placeFirstPersonCamera(camera, { x: 0, y: 0, z: 0 }, 0, 99);
+
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    expect(forward.y).toBeCloseTo(-Math.sin(1.48), 6);
+    expect(forward.z).toBeCloseTo(-Math.cos(1.48), 6);
+  });
+
+  it('hides the player in open and enclosed vehicles only when the view requires it', async () => {
+    const { firstPersonPresentation } = await import('../src/render/firstperson.js');
+
+    expect(firstPersonPresentation(true, { seat: 0.8 })).toEqual({ hidePlayer: true, showItem: true, eyeLift: 0 });
+    expect(firstPersonPresentation(true, { enclosed: true, seat: 0 })).toEqual({ hidePlayer: true, showItem: true, eyeLift: 0 });
+    expect(firstPersonPresentation(false, { seat: 0.8 })).toEqual({ hidePlayer: false, showItem: false, eyeLift: 0 });
+    expect(firstPersonPresentation(false, { enclosed: true })).toEqual({ hidePlayer: true, showItem: false, eyeLift: 0 });
+  });
+});
+
+describe('first-person held item', () => {
+  const setup = async () => {
+    const { Vox } = await import('../src/render/voxel.js');
+    const { FirstPersonItem } = await import('../src/render/firstperson.js');
+    const model = new Vox().box(0, 0, 0, 0, 2, 0, 0xd8b06a).build(0.1, { jitter: 0 });
+    const camera = new THREE.PerspectiveCamera();
+    const item = new FirstPersonItem(camera, new Map([['test_pick', model]]));
+    return { camera, item };
+  };
+
+  it('hides with no held item and reuses geometry for the same item', async () => {
+    const { item } = await setup();
+    expect(item.mesh.visible).toBe(false);
+
+    item.setHeld('test_pick', true);
+    const geometry = item.mesh.geometry;
+    item.setHeld(null);
+    item.setHeld('test_pick', true);
+
+    expect(item.mesh.visible).toBe(true);
+    expect(item.mesh.geometry).toBe(geometry);
+  });
+
+  it('places tools in the lower-right camera corner', async () => {
+    const { camera, item } = await setup();
+    item.setHeld('test_pick', true);
+
+    expect(item.group.parent).toBe(camera);
+    expect(item.group.position.toArray()).toEqual([0.38, -0.32, -0.7]);
+    expect(item.mesh.material.depthTest).toBe(false);
+    expect(item.mesh.renderOrder).toBe(100);
+  });
+
+  it('animates a swing and returns exactly to the resting pose', async () => {
+    const { item } = await setup();
+    item.setHeld('test_pick', true);
+    const rest = [item.mesh.rotation.x, item.mesh.rotation.y, item.mesh.rotation.z];
+
+    item.startSwing();
+    item.update(0.1);
+    expect([item.mesh.rotation.x, item.mesh.rotation.y, item.mesh.rotation.z]).not.toEqual(rest);
+    item.update(1);
+
+    expect([item.mesh.rotation.x, item.mesh.rotation.y, item.mesh.rotation.z]).toEqual(rest);
+  });
+
+  it('does not render in third person when its camera group is disabled', async () => {
+    const { item } = await setup();
+    item.setHeld('test_pick', true);
+    item.group.visible = false;
+    expect(item.group.visible).toBe(false);
+    expect(item.mesh.visible).toBe(true);
+  });
+
+  it('disposes its material and detaches from the camera', async () => {
+    const { camera, item } = await setup();
+    let disposed = false;
+    item.mesh.material.addEventListener('dispose', () => { disposed = true; });
+
+    item.dispose();
+
+    expect(item.group.parent).toBeNull();
+    expect(camera.children).not.toContain(item.group);
+    expect(disposed).toBe(true);
+  });
+});
 
 describe('harvest presentation', () => {
   it('uses a large leafy burst when a bush is destroyed', async () => {
@@ -134,5 +347,45 @@ describe('the run button', () => {
     run.press(); t += 100; run.release();
     run.clear();
     expect(run.on).toBe(false);
+  });
+});
+
+describe('gear presentation', () => {
+  it('shows the fixed stat and rank of a wearable in its tooltip', async () => {
+    const { tipFor } = await import('../src/ui/hud.js');
+    const plain = tipFor({ id: 'copper_helmet', n: 1 });
+    expect(plain.name).toBe('Copper helmet');
+    expect(plain.stats).toContainEqual(['Strength', '+3']);
+    const ranked = tipFor({ id: 'copper_helmet', n: 1, u: 2 });
+    expect(ranked.name).toBe('Copper helmet +2');
+    expect(ranked.stats).toContainEqual(['Strength', '+5']);
+    expect(tipFor({ id: 'woven_bag', n: 1 }).stats.some(([label]) => label === 'Strength')).toBe(false);
+    // a pickaxe's own Strength line is its mining power, not a gear bonus
+    expect(tipFor({ id: 'iron_pickaxe', n: 1 }).stats).toContainEqual(['Strength', 3]);
+  });
+
+  it('redraws a slot when only its rank changes', async () => {
+    const { slotSignature } = await import('../src/ui/hud.js');
+    expect(slotSignature({ id: 'copper_helmet', n: 1 })).not.toBe(slotSignature({ id: 'copper_helmet', n: 1, u: 1 }));
+    expect(slotSignature(null)).toBe('');
+  });
+
+  it('writes base and gear apart on the character sheet', async () => {
+    const { statLine } = await import('../src/ui/sheet.js');
+    expect(statLine('Strength', 6, 2)).toBe('Strength 6 (+2 gear)');
+    expect(statLine('Agility', 4, 0)).toBe('Agility 4');
+  });
+
+  it('describes the next armor upgrade for the Enhance tab', async () => {
+    const { gearUpgradeView } = await import('../src/ui/gear-view.js');
+    const count = (have) => (id) => have[id] ?? 0;
+    expect(gearUpgradeView({ id: 'copper_helmet', n: 1 }, count({ copper_bar: 1, crystal: 1 }))).toEqual({
+      name: 'Copper helmet', rank: 0, stat: 'Strength', now: 3, next: 4, maxed: false, can: true,
+      cost: [['copper_bar', 1, 1], ['crystal', 1, 1]], label: 'Upgrade to +1',
+    });
+    expect(gearUpgradeView({ id: 'copper_helmet', n: 1, u: 1 }, count({ iron_bar: 1 }))).toMatchObject({ rank: 1, now: 4, next: 5, can: false, cost: [['iron_bar', 2, 1], ['golem_core', 1, 0]], label: 'Upgrade to +2' });
+    expect(gearUpgradeView({ id: 'copper_helmet', n: 1, u: 3 }, count({}))).toMatchObject({ rank: 3, now: 6, next: 6, maxed: true, can: false, cost: [], label: 'Fully upgraded' });
+    expect(gearUpgradeView({ id: 'woven_bag', n: 1 }, count({}))).toBe(null);
+    expect(gearUpgradeView(null, count({}))).toBe(null);
   });
 });

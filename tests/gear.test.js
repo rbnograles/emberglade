@@ -1,245 +1,179 @@
 import { describe, it, expect } from 'vitest';
-import { MATERIALS, materialAt, hitsFor } from '../src/world/blocks.js';
-import { ITEMS, ARMOR_SLOTS, armourBlock } from '../src/game/items.js';
-import { RECIPES } from '../src/game/crafting.js';
-import { Game, VEHICLES, UPGRADES } from '../src/game/game.js';
-import { ENHANCEMENTS, fits } from '../src/game/enhance.js';
+import { Game } from '../src/game/game.js';
+import { ITEMS, ARMOR_SLOTS } from '../src/game/items.js';
+import { GEAR_UPGRADE_COSTS, gearBonus, sumGearStats, nextGearUpgrade } from '../src/game/gear.js';
 
-const TIERS = ['silver', 'gold', 'diamond', 'starmetal'];
-const tile = { h: 60, biome: 'meadow', frost: 0, heat: 0 };
-// which materials turn up between two depths below the surface, over a wide sample
-function found(lo, hi) {
-  const seen = {};
-  for (let x = 0; x < 70; x++) for (let z = 0; z < 70; z++) for (let d = lo; d < hi; d += 0.5) {
-    const m = materialAt(7, tile, x, tile.h - d - 0.5, z);
-    seen[m] = (seen[m] ?? 0) + 1;
-  }
-  return seen;
-}
+const newGame = () => new Game({ seed: 1 });
+const HEAD = ARMOR_SLOTS.indexOf('head'), BODY = ARMOR_SLOTS.indexOf('body'), FEET = ARMOR_SLOTS.indexOf('feet'), BACK = ARMOR_SLOTS.indexOf('back');
+const wearOn = (g, slot, id, u) => {
+  g.cursor = u === undefined ? { id, n: 1 } : { id, n: 1, u };
+  g.clickArmor(slot);
+  g.cursor = null;
+};
 
-describe('the deep ores', () => {
-  it('lie at their own depths: silver, then gold, then diamond, then starmetal', () => {
-    const at10 = found(9, 11.5), at14 = found(12, 15.5), at20 = found(16, 21.5), at25 = found(22, 26.5), at30 = found(27, 31);
-    for (const ore of TIERS) expect(at10[ore], ore + ' at 10').toBeUndefined();
-    expect(at14.silver).toBeGreaterThan(0);
-    expect(at14.gold).toBeUndefined();
-    expect(at20.gold).toBeGreaterThan(0);
-    expect(at20.diamond).toBeUndefined();
-    expect(at25.diamond).toBeGreaterThan(0);
-    expect(at25.starmetal).toBeUndefined();
-    expect(at30.starmetal).toBeGreaterThan(0);
-    // rarer the deeper it starts
-    expect(at30.silver).toBeGreaterThan(at30.gold);
-    expect(at30.gold).toBeGreaterThan(at30.diamond);
-    expect(at30.diamond).toBeGreaterThan(at30.starmetal);
-    // the old ores are still there
-    for (const ore of ['coal', 'copper', 'iron', 'crystal']) expect(at30[ore], ore).toBeGreaterThan(0);
+describe('gear rules', () => {
+  it('gives every wearable family its fixed stat at its tier', () => {
+    const bonus = (id, u) => gearBonus(u === undefined ? { id, n: 1 } : { id, n: 1, u });
+    expect(bonus('woven_hat')).toEqual({ stat: 'agility', value: 1 });
+    expect(bonus('woven_tunic')).toEqual({ stat: 'agility', value: 1 });
+    expect(bonus('woven_boots')).toEqual({ stat: 'agility', value: 1 });
+    expect(bonus('leather_cap')).toEqual({ stat: 'agility', value: 2 });
+    expect(bonus('leather_tunic')).toEqual({ stat: 'vitality', value: 2 });
+    expect(bonus('leather_boots')).toEqual({ stat: 'agility', value: 2 });
+    for (const id of ['fur_hat', 'fur_coat', 'fur_boots']) expect(bonus(id)).toEqual({ stat: 'hardiness', value: 2 });
+    expect(bonus('diving_mask')).toEqual({ stat: 'endurance', value: 2 });
+    for (const id of ['heat_hood', 'heat_suit', 'heat_boots']) expect(bonus(id)).toEqual({ stat: 'endurance', value: 3 });
+    expect(bonus('copper_helmet')).toEqual({ stat: 'strength', value: 3 });
+    expect(bonus('copper_chestplate')).toEqual({ stat: 'vitality', value: 3 });
+    expect(bonus('copper_boots')).toEqual({ stat: 'strength', value: 3 });
+    // bags carry things; they do not fight
+    for (const [id, def] of Object.entries(ITEMS)) if (def.bag) expect(bonus(id)).toBe(null);
+    expect(bonus('iron_sword')).toBe(null);
+    expect(gearBonus(null)).toBe(null);
   });
 
-  it('give real items and take more blows the deeper they lie', () => {
-    for (const ore of TIERS) expect(ITEMS[MATERIALS[ore].item], ore).toBeTruthy();
-    expect(MATERIALS.silver.hits).toBeLessThan(MATERIALS.gold.hits);
-    expect(MATERIALS.gold.hits).toBeLessThan(MATERIALS.diamond.hits);
-    expect(MATERIALS.diamond.hits).toBeLessThan(MATERIALS.starmetal.hits);
-  });
-});
-
-describe('gear from the deep ores', () => {
-  it('has a pickaxe, an axe, a sword and a suit in every tier, each with a recipe from things that exist', () => {
-    const made = new Map(RECIPES.map((r) => [r.out, r]));
-    const kinds = ['pickaxe', 'axe', 'sword', 'helmet', 'chestplate', 'boots'];
-    for (const tier of TIERS) for (const kind of kinds) expect(ITEMS[tier + '_' + kind], tier + ' ' + kind).toBeTruthy();
-    for (const piece of ['helmet', 'chestplate', 'boots']) expect(ITEMS['iron_' + piece]).toBeTruthy();
-    for (const id of [...TIERS.flatMap((t) => kinds.map((k) => t + '_' + k)), 'iron_helmet', 'iron_chestplate', 'iron_boots', 'silver_bar', 'gold_bar', 'starmetal_bar']) {
-      expect(made.has(id), 'recipe for ' + id).toBe(true);
-    }
-    expect(made.get('starmetal_bar').shapeless).toEqual(['starmetal_ore', 'coal', 'coal']);
+  it('adds exactly the rank to the fixed stat and ignores nonsense ranks', () => {
+    expect(gearBonus({ id: 'copper_helmet', n: 1, u: 2 })).toEqual({ stat: 'strength', value: 5 });
+    expect(gearBonus({ id: 'woven_hat', n: 1, u: 3 })).toEqual({ stat: 'agility', value: 4 });
+    expect(gearBonus({ id: 'woven_hat', n: 1, u: 99 })).toEqual({ stat: 'agility', value: 4 });
+    expect(gearBonus({ id: 'woven_hat', n: 1, u: -4 })).toEqual({ stat: 'agility', value: 1 });
+    expect(gearBonus({ id: 'woven_hat', n: 1, u: NaN })).toEqual({ stat: 'agility', value: 1 });
+    expect(gearBonus({ id: 'woven_hat', n: 1, u: 'x' })).toEqual({ stat: 'agility', value: 1 });
   });
 
-  it('gets stronger and longer-lasting tier by tier, with diamond above rimeglass and emberglass', () => {
-    const p = (id) => ITEMS[id];
-    expect(p('silver_pickaxe').power).toBe(p('iron_pickaxe').power);
-    expect(p('silver_pickaxe').uses).toBeGreaterThan(p('iron_pickaxe').uses);
-    expect(p('gold_pickaxe').power).toBe(p('rime_pickaxe').power);
-    expect(p('diamond_pickaxe').power).toBeGreaterThan(p('rime_pickaxe').power);
-    expect(p('diamond_axe').power).toBeGreaterThan(p('ember_axe').power);
-    expect(p('diamond_sword').weapon).toBeGreaterThan(p('ember_pike').weapon);
-    expect(p('starmetal_pickaxe').power).toBeGreaterThan(p('diamond_pickaxe').power);
-    expect(p('starmetal_sword').weapon).toBeGreaterThan(p('diamond_sword').weapon);
-    expect(p('starmetal_pickaxe').uses).toBeGreaterThan(p('diamond_pickaxe').uses);
+  it('sums worn pieces by stat', () => {
+    expect(sumGearStats([{ id: 'copper_helmet', n: 1, u: 2 }, { id: 'copper_chestplate', n: 1 }, { id: 'copper_boots', n: 1 }, { id: 'woven_bag', n: 1 }]))
+      .toEqual({ vitality: 3, endurance: 0, hardiness: 0, strength: 8, agility: 0 });
+    expect(sumGearStats([null, null, null, null])).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0 });
   });
 
-  it('breaks stone in one blow with a diamond or starmetal pick', () => {
-    expect(hitsFor('stone', ITEMS.iron_pickaxe)).toBe(2);
-    expect(hitsFor('stone', ITEMS.diamond_pickaxe)).toBe(1);
-    expect(hitsFor('stone', ITEMS.starmetal_pickaxe)).toBe(1);
-    expect(hitsFor('starmetal', null)).toBe(16);
-    expect(hitsFor('starmetal', ITEMS.starmetal_pickaxe)).toBe(3);
+  it('prices the three ranks in order and stops at rank 3', () => {
+    expect(GEAR_UPGRADE_COSTS).toEqual({
+      1: { copper_bar: 1, crystal: 1 },
+      2: { iron_bar: 2, golem_core: 1 },
+      3: { rimeglass: 1, emberglass: 1, golem_core: 1 },
+    });
+    expect(nextGearUpgrade({ id: 'woven_hat', n: 1 })).toEqual({ rank: 1, cost: GEAR_UPGRADE_COSTS[1] });
+    expect(nextGearUpgrade({ id: 'woven_hat', n: 1, u: 1 })).toEqual({ rank: 2, cost: GEAR_UPGRADE_COSTS[2] });
+    expect(nextGearUpgrade({ id: 'woven_hat', n: 1, u: 2 })).toEqual({ rank: 3, cost: GEAR_UPGRADE_COSTS[3] });
+    expect(nextGearUpgrade({ id: 'woven_hat', n: 1, u: 3 })).toBe(null);
+    expect(nextGearUpgrade({ id: 'woven_bag', n: 1 })).toBe(null);
+    expect(nextGearUpgrade(null)).toBe(null);
   });
 });
 
-describe('armour', () => {
-  it('stops what it always did up to a full copper suit, and more beyond', () => {
-    expect(armourBlock(0)).toBe(0);
-    expect(armourBlock(3)).toBeCloseTo(0.3);
-    expect(armourBlock(6)).toBeCloseTo(0.6);
-    expect(armourBlock(9)).toBeCloseTo(0.66);
-    expect(armourBlock(12)).toBeCloseTo(0.7);
-    expect(armourBlock(15)).toBeCloseTo(0.729, 2);
-    expect(armourBlock(18)).toBeCloseTo(0.75);
-    for (let d = 0; d < 30; d++) expect(armourBlock(d + 1)).toBeGreaterThan(armourBlock(d));
-    expect(armourBlock(1000)).toBeLessThan(0.9);
+describe('worn gear on the character', () => {
+  it('adds gear to base stats without touching the permanent points', () => {
+    const g = newGame();
+    const base = { ...g.progress.stats }, points = g.progress.statPoints;
+    hold(g, 'iron_sword');
+    const swing = g.attackPower;
+    wearOn(g, HEAD, 'copper_helmet', 2); // +5 strength
+    wearOn(g, BODY, 'copper_chestplate'); // +3 vitality
+    wearOn(g, FEET, 'leather_boots'); // +2 agility
+    expect(g.gearStats).toEqual({ vitality: 3, endurance: 0, hardiness: 0, strength: 5, agility: 2 });
+    expect(g.effectiveStats.strength).toBe(base.strength + 5);
+    expect(g.progress.stats).toEqual(base);
+    expect(g.progress.statPoints).toBe(points);
+    expect(g.maxHealth).toBe(10 + (base.vitality + 3) * 0.5);
+    expect(g.attackPower).toBeCloseTo(swing * (1 + (base.strength + 5) * 0.04) / (1 + base.strength * 0.04));
+    expect(g.damageScale).toBeCloseTo(1 + (base.strength + 5) * 0.04);
+    expect(g.speedScale).toBeCloseTo(1 + (base.agility + 2) * 0.01);
+    wearOn(g, HEAD, 'heat_hood'); // +3 endurance instead of strength
+    expect(g.maxStamina).toBe(10 + (base.endurance + 3) * 0.5);
+    wearOn(g, BODY, 'fur_coat'); // +2 hardiness
+    expect(g.needsScale).toBeCloseTo(1 - (base.hardiness + 2) * 0.02);
   });
 
-  it('makes a blow land softer in a diamond suit than in a copper one', () => {
-    const hitIn = (tier) => {
-      const g = new Game({ seed: 1 });
-      ['helmet', 'chestplate', 'boots'].forEach((piece, i) => { g.armor.slots[i] = { id: tier + '_' + piece, n: 1 }; });
-      const before = g.player.health;
-      g.hurt(4);
-      return before - g.player.health;
-    };
-    expect(hitIn('copper')).toBeCloseTo(1.6);
-    expect(hitIn('iron')).toBeCloseTo(4 * 0.34);
-    expect(hitIn('diamond')).toBeLessThan(hitIn('gold'));
-    expect(hitIn('starmetal')).toBeCloseTo(1);
-  });
-});
+  it('never refills on equip and clamps on removal', () => {
+    const g = newGame(), p = g.player;
+    p.health = g.maxHealth;
+    p.stamina = g.maxStamina;
+    const health = p.health, stamina = p.stamina;
+    wearOn(g, BODY, 'copper_chestplate', 3); // +6 vitality: 3 more health
+    wearOn(g, HEAD, 'heat_hood', 1); // +4 endurance: 2 more energy
+    expect(g.maxHealth).toBe(health + 3);
+    expect(g.maxStamina).toBe(stamina + 2);
+    expect(p.health).toBe(health);
+    expect(p.stamina).toBe(stamina);
+    p.health = g.maxHealth;
+    p.stamina = g.maxStamina;
+    g.clickArmor(BODY); // take the chestplate off
+    g.cursor = null;
+    g.clickArmor(HEAD);
+    expect(p.health).toBe(health);
+    expect(p.stamina).toBe(stamina);
 
-describe('enhancing armour and clothing', () => {
-  const holding = (id, stock) => {
-    const g = new Game({ seed: 1 });
-    g.inv.slots.fill(null);
-    g.inv.slots[0] = { id, n: 1 };
-    g.selected = 0;
-    for (const [item, n] of Object.entries(stock)) g.inv.add(item, n);
-    return g;
-  };
-
-  it('fits pieces worn on head, body and feet, and nothing else', () => {
-    for (const id of ['plated', 'studded', 'furred', 'cooled', 'fleet']) {
-      expect(fits(id, ITEMS.iron_helmet), id).toBe(true);
-      expect(fits(id, ITEMS.diamond_boots), id).toBe(true);
-      expect(fits(id, ITEMS.iron_sword), id).toBe(false);
-      expect(fits(id, ITEMS.iron_pickaxe), id).toBe(false);
-      for (const item of Object.keys(ENHANCEMENTS[id].cost)) expect(ITEMS[item], item).toBeTruthy();
-    }
-    const bag = Object.values(ITEMS).find((d) => d.armor === 'back');
-    if (bag) expect(fits('plated', bag)).toBe(false);
-    // what goes on tools still does not go on armour
-    expect(fits('swift', ITEMS.iron_helmet)).toBe(false);
-    expect(fits('swift', ITEMS.iron_pickaxe)).toBe(true);
+    // swapping from the pack clamps too
+    g.cursor = null;
+    wearOn(g, BODY, 'copper_chestplate', 3);
+    p.health = g.maxHealth;
+    g.inv.slots[5] = { id: 'woven_tunic', n: 1 };
+    expect(g.wear(5)).toBe(true);
+    expect(g.inv.slots[5]).toEqual({ id: 'copper_chestplate', n: 1, u: 3 });
+    expect(p.health).toBe(health);
   });
 
-  it('works into the piece in hand for its cost, and counts once it is worn', () => {
-    const g = holding('iron_chestplate', { diamond: 2, leather: 1 });
-    expect(g.enhance('studded')).toBe(true);
-    expect(g.inv.count('diamond')).toBe(0);
-    expect(g.inv.slots[0].e).toBe('studded');
-    expect(g.enhance('studded')).toBe(false); // it already has that
-    const bare = g.defense;
-    g.armor.slots[ARMOR_SLOTS.indexOf('body')] = g.inv.slots[0];
-    g.inv.slots[0] = null;
-    expect(g.defense).toBe(bare + ITEMS.iron_chestplate.def + 2);
+  it('upgrades a worn piece one rank at a time for the exact cost', () => {
+    const g = newGame();
+    wearOn(g, HEAD, 'copper_helmet');
+    expect(g.upgradeGear(HEAD)).toBe(false); // nothing to pay with
+    expect(g.armor.slots[HEAD].u ?? 0).toBe(0);
+    g.inv.add('copper_bar', 1);
+    g.inv.add('crystal', 1);
+    expect(g.upgradeGear(HEAD)).toBe(true);
+    expect(g.armor.slots[HEAD].u).toBe(1);
+    expect(g.inv.count('copper_bar') + g.inv.count('crystal')).toBe(0);
+    expect(g.upgradeGear(HEAD)).toBe(false); // rank 2 wants iron and a core
+    g.inv.add('iron_bar', 2);
+    g.inv.add('golem_core', 2);
+    expect(g.upgradeGear(HEAD)).toBe(true);
+    g.inv.add('rimeglass', 1);
+    g.inv.add('emberglass', 1);
+    expect(g.upgradeGear(HEAD)).toBe(true);
+    expect(g.armor.slots[HEAD].u).toBe(3);
+    expect(g.gearStats.strength).toBe(6);
+    for (const [id, n] of [['copper_bar', 1], ['crystal', 1], ['iron_bar', 2], ['golem_core', 1], ['rimeglass', 1], ['emberglass', 1]]) g.inv.add(id, n);
+    const before = JSON.stringify(g.inv.slots);
+    expect(g.upgradeGear(HEAD)).toBe(false); // already at the top
+    expect(JSON.stringify(g.inv.slots)).toBe(before);
+    expect(g.upgradeGear(FEET)).toBe(false); // nothing worn there
+    wearOn(g, BACK, 'woven_bag');
+    expect(g.upgradeGear(BACK)).toBe(false); // bags take no upgrade
+    expect(g.upgradeGear(99)).toBe(false);
   });
 
-  it('will not go on a tool, and costs nothing when it does not take', () => {
-    const g = holding('iron_pickaxe', { golem_core: 1, iron_bar: 1 });
-    expect(g.enhance('plated')).toBe(false);
-    expect(g.inv.count('golem_core')).toBe(1);
-  });
-
-  it('adds warmth, coolness and speed piece by piece', () => {
-    const g = new Game({ seed: 1 });
-    g.armor.slots.fill(null);
-    expect(g.gearSpeed).toBe(1);
-    g.armor.slots[0] = { id: 'iron_helmet', n: 1, e: 'fleet' };
-    g.armor.slots[1] = { id: 'iron_chestplate', n: 1, e: 'fleet' };
-    expect(g.gearSpeed).toBeCloseTo(1.1);
-    expect(g.gear('warm')).toBe(0);
-    g.armor.slots[2] = { id: 'iron_boots', n: 1, e: 'furred' };
-    expect(g.gear('warm')).toBe(1);
-    g.armor.slots[2].e = 'cooled';
-    expect(g.gear('warm')).toBe(0);
-    expect(g.gear('cool')).toBe(1);
-  });
-});
-
-describe('better vehicle parts', () => {
-  const beside = (kind, extra = {}) => {
-    const g = new Game({ seed: 1 });
-    const p = g.player;
-    const v = { id: 50, kind, x: p.x + 1, z: p.z, y: p.y, dir: 0, ...extra };
-    g.vehicles.length = 0;
-    g.vehicles.push(v);
-    g.inv.slots.fill(null);
-    g.selected = 0;
-    return [g, v];
-  };
-  const hold = (g, id) => { g.inv.slots[0] = { id, n: 1 }; };
-
-  it('are real things with recipes', () => {
-    const made = new Set(RECIPES.map((r) => r.out));
-    for (const id of Object.keys(UPGRADES)) {
-      expect(ITEMS[id], id).toBeTruthy();
-      expect(made.has(id), 'recipe for ' + id).toBe(true);
-    }
-  });
-
-  it('running gear makes a finished vehicle faster, and a better set gives the old one back', () => {
-    const [g, v] = beside('trail_cart');
-    expect(g.vehicleSpeed(v)).toBe(VEHICLES.trail_cart.speed);
-    hold(g, 'silver_drive');
-    expect(g.upgradeVehicle()).toBe(true);
-    expect(g.inv.slots[0]).toBe(null);
-    expect(g.vehicleSpeed(v)).toBeCloseTo(VEHICLES.trail_cart.speed * 1.15);
-    hold(g, 'silver_drive');
-    expect(g.upgradeVehicle()).toBe(false); // it already has that
-    expect(g.inv.count('silver_drive')).toBe(1);
-    g.inv.slots.fill(null);
-    hold(g, 'starmetal_drive');
-    expect(g.upgradeVehicle()).toBe(true);
-    expect(g.vehicleSpeed(v)).toBeCloseTo(VEHICLES.trail_cart.speed * 1.5);
-    expect(g.inv.count('silver_drive')).toBe(1);
-    expect(g.inv.count('starmetal_drive')).toBe(0);
-  });
-
-  it('plating takes some of every blow for the rider, on top of what the vehicle does', () => {
-    const [g, v] = beside('trail_cart');
-    expect(g.vehicleArmor).toBe(0); // not riding
-    hold(g, 'diamond_plating');
-    expect(g.upgradeVehicle()).toBe(true);
-    g.player.riding = v.id;
-    expect(g.vehicleArmor).toBeCloseTo((VEHICLES.trail_cart.armor ?? 0) + 0.3);
-    g.armor.slots.fill(null);
-    const before = g.player.health;
-    g.hurt(4);
-    expect(before - g.player.health).toBeCloseTo(4 * (1 - g.vehicleArmor) * (1 - armourBlock(g.defense)));
-    const [g2, tank] = beside('tank', { plate: 'diamond_plating' });
-    g2.player.riding = tank.id;
-    expect(g2.vehicleArmor).toBeLessThanOrEqual(0.9);
-    expect(g2.vehicleArmor).toBeGreaterThan(VEHICLES.tank.armor);
-  });
-
-  it('will not go on a half-built vehicle, and nothing but an upgrade fits', () => {
-    const [g, v] = beside('trail_cart', { stage: 1 });
-    hold(g, 'gold_drive');
-    expect(g.upgradeVehicle()).toBe(false);
-    expect(g.inv.count('gold_drive')).toBe(1);
-    delete v.stage;
-    hold(g, 'iron_bar');
-    expect(g.upgradeVehicle()).toBe(false);
-    expect(v.drive).toBeUndefined();
-  });
-
-  it('come off with the vehicle when it is picked up, and last through a save', () => {
-    const [g, v] = beside('trail_cart', { drive: 'gold_drive', plate: 'diamond_plating' });
+  it('keeps the rank through saving, storage and a dropped pack', () => {
+    const g = newGame();
+    wearOn(g, HEAD, 'copper_helmet', 2);
+    g.inv.slots[12] = { id: 'leather_tunic', n: 1, u: 1 };
     const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
-    expect(again.vehicles[0].drive).toBe('gold_drive');
-    expect(again.vehicles[0].plate).toBe('diamond_plating');
-    expect(g.pickupVehicle(v)).toBe(true);
-    expect(g.inv.count('trail_cart')).toBe(1);
-    expect(g.inv.count('gold_drive')).toBe(1);
-    expect(g.inv.count('diamond_plating')).toBe(1);
+    expect(again.armor.slots[HEAD]).toEqual({ id: 'copper_helmet', n: 1, u: 2 });
+    expect(again.inv.slots[12]).toEqual({ id: 'leather_tunic', n: 1, u: 1 });
+    expect(again.gearStats.strength).toBe(5);
+
+    // off the head and into a chest and back
+    again.clickArmor(HEAD);
+    const piece = again.cursor;
+    again.cursor = null;
+    again.inv.slots[13] = piece;
+    const chest = new (again.inv.constructor)(9);
+    again.inv.moveTo(13, chest);
+    expect(chest.slots[0]).toEqual({ id: 'copper_helmet', n: 1, u: 2 });
+    chest.moveTo(0, again.inv);
+    const back = again.inv.slots.findIndex((s) => s?.id === 'copper_helmet');
+    expect(again.inv.slots[back].u).toBe(2);
+    again.inv.swap(back, 14); // out of the hotbar, which stays with you when you fall
+
+    // a pack left where you fell still holds it
+    expect(again.dropPack()).toBe(true);
+    const lost = again.world.get(again.player.lost.x, again.player.lost.z);
+    expect(lost.items.find((s) => s?.id === 'leather_tunic').u).toBe(1);
+    expect(lost.items.find((s) => s?.id === 'copper_helmet').u).toBe(2);
   });
 });
+
+function hold(g, id) {
+  g.inv.slots[0] = { id, n: 1 };
+  g.selected = 0;
+}

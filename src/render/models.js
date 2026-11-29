@@ -18,6 +18,9 @@ const mix = (palette, seed, accent = null, chance = 0) => (x, y, z) => {
   return palette[(hash2(x * 7 + y * 3, z * 5 + y, seed) * palette.length) | 0];
 };
 
+// Trees stand a fifth taller and wider than they first did: well over a person's head, so a wood
+// feels like one from the ground as well as from above.
+const TREE_SIZE = 0.3;
 // shape 0: one round crown. 1: tall, two crowns stacked on a long trunk. 2: broad, a forked trunk under three low crowns.
 function tree(leaves, seed, accent = null, shape = 0) {
   const c = mix(leaves, seed + shape * 31, accent, 0.025);
@@ -30,7 +33,7 @@ function tree(leaves, seed, accent = null, shape = 0) {
       .blob(-3, 7, 0, 3.3, 2.7, 3.5, c, 0.35, seed + 3).blob(3, 8, 0, 3.5, 2.9, 3.3, c, 0.35, seed + 4)
       .blob(0, 9.5, 0, 3.1, 2.5, 3.1, c, 0.35, seed + 5);
   } else v.box(-1, 0, -1, 0, 5, 0, TRUNK).blob(0, 9, 0, 4.7, 4.0, 4.7, c, 0.35, seed);
-  return v.build(0.25);
+  return v.build(TREE_SIZE);
 }
 
 // snowy: the tips of every tier are dusted white. slim: a taller, narrower tree.
@@ -43,7 +46,7 @@ function pine(snowy = false, slim = false) {
   for (const [y, r] of layers) {
     for (let z = -4; z <= 3; z++) for (let x = -4; x <= 3; x++) if (Math.hypot(x + 0.5, z + 0.5) <= r * k) v.set(x, y + lift, z, c);
   }
-  return v.build(0.3);
+  return v.build(TREE_SIZE * 1.2);
 }
 
 const bush = (berries) =>
@@ -141,7 +144,7 @@ export function buildModels() {
   m.set('tree_dead', new Vox()
     .box(-1, 0, -1, 0, 7, 0, 0x3a3236).box(1, 4, -1, 2, 4, -1, 0x2b2529).box(2, 5, -1, 2, 6, -1, 0x2b2529)
     .box(-3, 5, 0, -2, 5, 0, 0x2b2529).box(-3, 6, 0, -3, 7, 0, 0x2b2529).box(-1, 8, 0, -1, 9, 0, 0x2b2529)
-    .build(0.25));
+    .build(TREE_SIZE));
   m.set('bush', bush(true));
   m.set('bush_bare', bush(false));
   [0xe8556a, 0xffffff, 0xa77be0, 0xf2a03d].forEach((c, i) => m.set('flower' + i, flower(c)));
@@ -362,6 +365,7 @@ export function buildItemModels(world) {
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
     'lamp', 'planter', 'gate', 'irrigator', 'turnip', 'pumpkin', 'turnip_seeds', 'pumpkin_seeds',
+    'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
     'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
     'armor_plate', 'turret', 'cannon']) use(id);
@@ -405,6 +409,13 @@ export function buildItemModels(world) {
   m.set('shovel', shovel(STONE));
   m.set('dirt', lump([0x8f633f, 0x7a5233, 0x9a6f48], 96));
   m.set('torch', new Vox().box(0, 0, 0, 0, 5, 0, HANDLE).box(-1, 6, -1, 1, 7, 1, 0xff8a2a).box(0, 8, 0, 0, 9, 0, 0xffe27a).build(0.1));
+  // a jerrycan: empty in bare iron, full in red with a yellow band; and a satchel of tools
+  const canister = (body, band) => new Vox().box(0, 0, 0, 4, 5, 2, body).box(0, 0, 0, 4, 0, 2, tone(body, 0.72)).box(0, 3, 0, 4, 3, 2, band)
+    .box(0, 6, 0, 2, 6, 2, tone(body, 0.72)).box(3, 6, 1, 4, 7, 1, 0x3a3f46).set(1, 7, 1, tone(body, 1.2)).build(0.1);
+  m.set('empty_canister', canister(0xb8c0c8, 0x8b9098));
+  m.set('fuel_canister', canister(0xc8443a, 0xf2c94c));
+  m.set('repair_kit', new Vox().box(0, 0, 0, 5, 3, 3, 0x8a5a34).box(0, 3, 0, 5, 3, 3, tone(0x8a5a34, 1.2)).box(2, 4, 1, 3, 4, 2, 0x5c3a20)
+    .box(0, 1, 0, 5, 1, 0, 0x5c3a20).set(2, 2, 0, 0xf2c94c).box(1, 4, 1, 1, 6, 1, 0xdfe6ee).box(4, 4, 2, 4, 5, 2, 0xb8c0c8).set(4, 6, 2, 0xd9803a).build(0.1));
   m.set('flask', new Vox().box(0, 0, 0, 3, 4, 2, 0x6fc3e8).box(0, 3, 0, 3, 4, 2, 0xa9dcf5).box(1, 5, 0, 2, 6, 2, 0x6fc3e8).box(1, 7, 1, 2, 7, 1, 0x8a5a34).build(0.1));
   m.set('watering_can', new Vox().box(0, 0, 0, 4, 4, 3, mix([COPPER, 0xc9722f], 85)).box(5, 2, 1, 7, 2, 2, COPPER).box(8, 3, 1, 8, 4, 2, COPPER).box(-2, 1, 1, -1, 1, 2, 0x8a5a34)
     .box(-2, 2, 1, -2, 4, 2, 0x8a5a34).box(-1, 4, 1, -1, 4, 2, 0x8a5a34).build(0.1));

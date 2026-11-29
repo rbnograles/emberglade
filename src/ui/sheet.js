@@ -7,6 +7,9 @@ const el = (tag, cls, text) => {
   return e;
 };
 
+// A stat's heading: the permanent points, with what worn gear adds kept apart.
+export const statLine = (name, base, gear) => `${name} ${base}` + (gear ? ` (+${gear} gear)` : '');
+
 // The character sheet: level and experience, stat points to spend, and the skill tree.
 export class Sheet {
   constructor(game) {
@@ -56,16 +59,18 @@ export class Sheet {
     // ---- stats ----
     const stats = el('section', 'stats');
     stats.append(el('h3', '', 'Stats'), el('p', 'points' + (pr.statPoints ? ' have' : ''), `${pr.statPoints} point${pr.statPoints === 1 ? '' : 's'} to spend · one per level`));
+    const gear = g.gearStats, eff = g.effectiveStats;
     const now = {
       vitality: `${g.maxHealth} health`, endurance: `${g.maxStamina} energy`,
-      hardiness: `${Math.round((1 - pr.needsScale) * 100)}% slower`, strength: `+${Math.round(pr.stats.strength * 4)}% damage`,
-      agility: `+${pr.stats.agility}% speed`,
+      hardiness: `${Math.round((1 - g.needsScale) * 100)}% slower`, strength: `+${Math.round(eff.strength * 4)}% damage`,
+      agility: `+${eff.agility}% speed`,
     };
     for (const [id, stat] of Object.entries(STATS)) {
       const row = el('div', 'stat');
       const text = el('div', 'text');
-      const name = el('b', '', stat.name);
-      name.append(el('em', '', ` ${pr.stats[id]}/${STAT_CAP}`));
+      const name = el('b', '', statLine(stat.name, pr.stats[id], 0));
+      name.append(el('em', '', `/${STAT_CAP}`));
+      if (gear[id]) name.append(el('i', 'gear-bonus', ` (+${gear[id]} gear)`));
       const pips = el('div', 'pips');
       const bar = el('span');
       bar.style.width = (pr.stats[id] / STAT_CAP) * 100 + '%';

@@ -70,14 +70,14 @@ Tools, bars, ore lumps and armour use the existing shapes in each tier's colour:
 
 Bags are not armour and take none.
 
-**Vehicles**, once finished, take one set of running gear and one plating. Hold the part and press the Use key beside the vehicle. A new part of the same kind gives the old one back; picking the vehicle up gives both back.
+**Vehicles**, once finished, take one set of running gear and one plating. Hold the part and press the Use key beside the vehicle. A new part of the same kind gives the old one back; a vehicle picked up keeps what was fitted, as it keeps its fuel and condition.
 
 | Part | Made from (workbench) | Effect |
 | --- | --- | --- |
 | Silver running gear | 3 silver bars, copper bar | 15% faster |
 | Gold running gear | 3 gold bars, iron bar | 30% faster |
 | Starmetal running gear | 3 starmetal bars, crystal | 50% faster |
-| Diamond plating | 3 diamonds, 2 iron bars | takes a further 30% of every blow for the rider (90% at most, with the vehicle's own) |
+| Diamond plating | 3 diamonds, 2 iron bars | takes a further 30% of every blow for the rider (90% at most, with the vehicle's own share), without wearing the vehicle any faster |
 
 ## Not in this build
 

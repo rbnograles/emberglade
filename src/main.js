@@ -36,6 +36,7 @@ import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
+import { FirstPersonItem, aimNdc, firstPersonPresentation, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
 import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
@@ -48,6 +49,7 @@ startTooltips();
 import { needAction, NEED_LABEL } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
+import { createViewMode } from './ui/view-mode.js';
 
 const $ = (id) => document.getElementById(id);
 const save = loadSave();
@@ -55,7 +57,7 @@ if (needsRelocation(save)) await confirmRelocation(save);
 // What the new-game screen chose, when the page has just reloaded into a world that does not exist yet.
 const stashed = takeNewGame();
 const setup = save ? null : stashed;
-const game = new Game(save, setup);
+const game = new Game(save, setup, { dev: import.meta.env.DEV }); // on the dev server, vehicles never run out of fuel
 // ?play in the address skips the title screen and plays whatever is here (handy for screenshots and quick testing).
 const quickPlay = new URLSearchParams(location.search).has('play');
 // With no save and no new game, this world is only a backdrop for the title screen: it is never stored.
@@ -72,6 +74,7 @@ if (import.meta.env.DEV) window.__game = game; // a handle for poking at the gam
 
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true });
+const canvas = renderer.domElement;
 function applyGraphics() {
   const low = settings.graphics === 'low';
   const density = settings.graphics === 'high' ? 2 : 1;
@@ -82,12 +85,14 @@ applyGraphics();
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 300);
+scene.add(camera);
 // Orbit camera: yaw turns around the player (any angle), pitch tilts from near top-down to ground level.
 const DEFAULT_PITCH = 0.96, MIN_PITCH = 0.06, MAX_PITCH = 1.48, SKY_PITCH = 0.55;
 const CAM_DIR = new THREE.Vector3();
 // The *Goal values are what the player asked for; the camera eases toward them every frame.
 let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
+let fpYaw = camYaw, fpPitch = 0;
 let camFloor = -Infinity; // smoothed lowest height the camera may sit at
 // Under a close roof the camera comes down into the tunnel and follows close behind the character.
 // under: how far the view has changed over (0 above ground, 1 underground). It has its own tilt
@@ -150,6 +155,19 @@ const enemies = new Enemies(scene, game, models);
 const fish = new Fish(scene, game, models.get('fish'));
 const vehicles = new Vehicles(scene, game, models);
 const playerModel = new PlayerModel(look, itemModels);
+const firstPersonItem = new FirstPersonItem(camera, itemModels);
+firstPersonItem.group.visible = false;
+const view = createViewMode({
+  canvas,
+  button: $('btn-view'),
+  crosshair: $('crosshair'),
+  onChange: (active) => {
+    if (active) {
+      fpYaw = camYaw;
+      fpPitch = 0;
+    }
+  },
+});
 const rain = new Rain(scene);
 const snow = new Flurry(scene, 0xffffff, 0.075);
 const ash = new Flurry(scene, 0x4a4246, 0.06);
@@ -276,6 +294,7 @@ game.on((type, data) => {
   else if (type === 'charm') sparks.rise(data.x, game.ground(data.x, data.z) + 0.5, data.z, 0xff8ab0, data.born ? 14 : 7, 0.4, 1.6);
   else if (type === 'swing') {
     playerModel.startSwing();
+    firstPersonItem.startSwing();
     playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
   } else if (type === 'open') panels.show(data.what === 'chest' ? data : null);
   if (type === 'eat') {
@@ -353,6 +372,7 @@ game.on((type, data) => {
     bigmap.show();
   }
   if (type === 'faint') {
+    view.reset();
     // fainting moves you, so it is spelled out in a notice that has to be dismissed
     setTimeout(() => ask({
       title: 'You fainted',
@@ -398,6 +418,7 @@ function showSettings(on) {
     menuTabs.show('settings');
   } else {
     menuTabs.show('worlds');
+    view.reset();
     front.show('title');
   }
 }
@@ -423,6 +444,7 @@ $('btn-play').addEventListener('click', () => (fromTitle ? showSettings(false) :
 $('btn-title').addEventListener('click', () => {
   keep();
   menu.classList.add('hidden');
+  view.reset();
   front.show('title');
 });
 addEventListener('pointerdown', unlockAudio, true);
@@ -444,6 +466,11 @@ const front = new FrontDoor({
 $('btn-pack').addEventListener('mousedown', (e) => {
   e.stopPropagation();
   if (!paused) panels.toggle();
+  sfx('ui');
+});
+$('btn-view').addEventListener('mousedown', (e) => {
+  e.stopPropagation();
+  if (!paused) view.toggle();
   sfx('ui');
 });
 $('btn-full').addEventListener('mousedown', (e) => {
@@ -494,7 +521,10 @@ addEventListener('keydown', (e) => {
   }
   if (paused) return;
   keys.add(e.code);
-  if (e.code === K.map) {
+  if (e.code === 'KeyV') {
+    view.toggle();
+    sfx('ui');
+  } else if (e.code === K.map) {
     bigmap.toggle();
     sfx('ui');
   } else if (e.code === K.inventory) {
@@ -536,12 +566,18 @@ addEventListener('blur', () => {
   lmb = false;
 });
 
-const canvas = renderer.domElement;
 // Right or middle button held and dragged turns the camera; a right click without dragging is the item action.
 let drag = null; // {button, x, y, moved}
 addEventListener('mousemove', (e) => {
   // a finger on a button also sends a pretend mouse move; it must not drag the aim under that button
   if (touchMode) return;
+  if (view.active) {
+    if (document.pointerLockElement === canvas) {
+      fpYaw -= e.movementX * 0.0025;
+      fpPitch = Math.max(-1.48, Math.min(1.48, fpPitch + e.movementY * 0.0025));
+    }
+    return;
+  }
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -554,6 +590,7 @@ addEventListener('mousemove', (e) => {
 });
 canvas.addEventListener('mousedown', (e) => {
   if (paused || panels.open) return;
+  if (view.active) view.requestPointerLock();
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (e.button === 0) lmb = clicked = true;
   else {
@@ -591,7 +628,7 @@ function secondaryAction() {
 }
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('wheel', (e) => {
-  if (!paused && !panels.open) zoomView(Math.sign(e.deltaY) * 2);
+  if (!paused && !panels.open && !view.active) zoomView(Math.sign(e.deltaY) * 2);
 });
 
 // E: use what the cursor is on, otherwise the nearest usable thing.
@@ -705,7 +742,7 @@ function autoTarget() {
   if (def?.tool === 'shovel' || def?.tool === 'pickaxe') return groundAhead();
   return def?.tool === 'hoe' ? at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)) : null;
 }
-const currentTarget = () => (touchMode && tapHold <= 0 ? autoTarget() : pickTarget());
+const currentTarget = () => (touchMode && !view.active && tapHold <= 0 ? autoTarget() : pickTarget());
 
 // What the Tool button will do right now, for its label on touch screens.
 // On touch, with nothing in reach to hit or pick up, the big button eats or drinks instead.
@@ -785,7 +822,7 @@ const stairRotation = () => {
 };
 
 function pickTarget() {
-  raycaster.setFromCamera(mouse, camera);
+  raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
   // Aiming at a storey above the ground: the cursor points at that storey's own level plane, so
   // the tile under it is the one meant, however the camera is tilted. Storeys count up from what
   // is underfoot, which may be the top of an arch rather than the ground beneath it.
@@ -987,8 +1024,13 @@ const controllers = installControllers(canvas, {
   },
   nudgeAim: (x, y) => mouse.set(Math.max(-1, Math.min(1, mouse.x + x)), Math.max(-1, Math.min(1, mouse.y - y))),
   orbit: (yaw, pitch) => {
-    yawGoal += yaw;
-    tiltView(pitch);
+    if (view.active) {
+      fpYaw += yaw;
+      fpPitch = Math.max(-1.48, Math.min(1.48, fpPitch + pitch));
+    } else {
+      yawGoal += yaw;
+      tiltView(pitch);
+    }
   },
   zoom: delta => zoomView(delta),
   command(action) {
@@ -1052,7 +1094,10 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  controllers.poll(dt, front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : null);
+  const activePanel = front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : sheet.open ? sheet.root : journal.open ? journal.root : null;
+  controllers.poll(dt, activePanel);
+  view.updateBlocked(!!activePanel);
+  firstPersonItem.group.visible = view.active && !activePanel;
   if (!paused) step(dt);
   renderer.render(scene, camera);
 }
@@ -1073,29 +1118,37 @@ function step(dt) {
   const swimming = game.swimming;
   const riding = game.vehicle;
   playerModel.gliding = game.gliding;
-  const speed = riding ? game.vehicleSpeed(riding) : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.progress.speedScale * game.gearSpeed;
+  const speed = riding ? game.vehicleSpeed(riding) : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
   if (!panels.open) {
-    yawGoal += ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
-  if (controllers.state.zoom) zoomView(controllers.state.zoom * 22 * dt);
+    const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
+    if (view.active) fpYaw += turn;
+    else yawGoal += turn;
+    if (controllers.state.zoom && !view.active) zoomView(controllers.state.zoom * 22 * dt);
     if (keys.has(K.camReset)) {
-      // unwind to the nearest full turn so the reset takes the short way round
-      yawGoal = Math.round(camYaw / (2 * Math.PI)) * 2 * Math.PI;
-      pitchGoal = DEFAULT_PITCH;
+      if (view.active) fpPitch = 0;
+      else {
+        // unwind to the nearest full turn so the reset takes the short way round
+        yawGoal = Math.round(camYaw / (2 * Math.PI)) * 2 * Math.PI;
+        pitchGoal = DEFAULT_PITCH;
+      }
     }
   }
   if (moving) {
     // Movement is relative to where the camera is looking.
-    const len = Math.max(1, Math.hypot(dx, dz)), c = Math.cos(camYaw), s = Math.sin(camYaw);
+    const movementYaw = view.active ? fpYaw : camYaw;
+    const len = Math.max(1, Math.hypot(dx, dz)), c = Math.cos(movementYaw), s = Math.sin(movementYaw);
     const mx = (dx * c + dz * s) / len, mz = (-dx * s + dz * c) / len;
     game.move(mx * speed * dt, mz * speed * dt);
     if (playerModel.swing <= 0) playerModel.facing = Math.atan2(mx, mz);
   }
+  if (view.active) playerModel.facing = Math.atan2(-Math.sin(fpYaw), -Math.cos(fpYaw));
   const wasGrounded = p.vy === 0;
   // in deep water the jump key swims up and the sprint key dives
   game.physics(dt, !panels.open && (keys.has(K.jump) || controllers.state.jump), !panels.open && (keys.has(K.sprint) || controllers.state.sprint));
   const submerged = game.underwater; // diving, or below the surface in a submarine
-  // on a boat you stand on deck facing the way it sails; inside a submarine you are out of sight
-  playerModel.group.visible = !(riding && VEHICLES[riding.kind].enclosed);
+  // In first person the world body is always hidden; enclosed vehicles also hide it in third person.
+  const presentation = firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null);
+  playerModel.group.visible = !presentation.hidePlayer;
   $('underwater').style.opacity = submerged ? Math.min(0.38, 0.16 + (WATER_Y - p.y) * 0.03) : 0;
   // from below, the surface thins out so the diver and the seabed stay clear
   const waterOpacity = chunks.waterMat.opacity;
@@ -1117,7 +1170,10 @@ function step(dt) {
   playerY = p.y;
   playerModel.group.position.set(p.x, playerY, p.z);
   playerModel.update(dt, moving && !riding, speed, swimming, clock, game.submerged);
-  playerModel.setHeld(game.held?.id ?? null, !!(game.held && (ITEMS[game.held.id].tool || ITEMS[game.held.id].weapon)));
+  const heldIsTool = !!(game.held && (ITEMS[game.held.id].tool || ITEMS[game.held.id].weapon));
+  playerModel.setHeld(game.held?.id ?? null, heldIsTool);
+  firstPersonItem.setHeld(game.held?.id ?? null, heldIsTool);
+  firstPersonItem.update(dt);
   const worn = game.armor.slots.map((s) => s?.id ?? '').join();
   if (worn !== wornKey) {
     wornKey = worn;
@@ -1137,53 +1193,58 @@ function step(dt) {
   camTarget.x += (p.x - camTarget.x) * follow;
   camTarget.z += (p.z - camTarget.z) * follow;
   camTarget.y += (playerY + 0.8 - camTarget.y) * ease(4, dt);
-  const cp = Math.cos(camPitch);
-  CAM_DIR.set(Math.sin(camYaw) * cp, Math.sin(camPitch), Math.cos(camYaw) * cp);
-  camera.position.copy(camTarget).addScaledVector(CAM_DIR, camDist);
-  // Keep the camera above the terrain. The floor is the highest ground around the camera and is
-  // itself eased, so crossing ledges lifts the view gently instead of snapping.
-  let floor = -Infinity;
-  for (let oz = -1; oz <= 1; oz++) {
-    for (let ox = -1; ox <= 1; ox++) floor = Math.max(floor, game.topAt(camera.position.x + ox, camera.position.z + oz)); // rock counts, not the ground alone
-  }
-  floor += 0.9;
-  camFloor = camFloor === -Infinity ? floor : camFloor + (floor - camFloor) * ease(5, dt);
-  camera.position.y = Math.max(camera.position.y, camFloor);
-  // Tilted low, the camera also looks upward so the sky fills the view.
-  lookAt.copy(camTarget);
-  lookAt.y += Math.max(0, SKY_PITCH - camPitch) * 13; // gentle enough that the horizon stays in view
-  // Under a close roof or down a pit: down behind the character's shoulder, keeping clear of any
-  // rock around. The two views are blended while stepping in or out.
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
   const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
-  under += ((wantUnder ? 1 : 0) - under) * ease(7, dt);
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
-  closePitch += (closePitchGoal - closePitch) * ease(10, dt);
-  closeDist += (closeDistGoal - closeDist) * ease(8, dt);
-  if (under > 0.002) {
-    const c2 = Math.cos(closePitch);
-    closeHead.set(camTarget.x, playerY + CLOSE.head, camTarget.z);
-    closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
-    const reach = cameraReach(game.gen, closeHead, closeDir, closeDist);
-    closeReach += (reach - closeReach) * (reach < closeReach ? 1 : ease(6, dt)); // in at once, out gently
-    closePos.copy(closeHead).addScaledVector(closeDir, closeReach);
-    const k = under * under * (3 - 2 * under);
-    camera.position.lerp(closePos, k);
-    // look on past the head the same way, so the view holds steady with no room to stand back in
-    closeLook.copy(closePos).addScaledVector(closeDir, -Math.max(closeReach, 1));
-    lookAt.lerp(closeLook, k);
-    // pressed right up against the character, they would fill the view
-    if (k > 0.5 && closeReach < 0.9) playerModel.group.visible = false;
-  } else closeReach = closeDist;
-  // From far above a narrow view is right; from three tiles behind, it would show little but the
-  // back of a head. Underground the view widens.
-  // It also sees from nearer, so that a wall a hand's breadth away is not cut open.
-  const closeK = under > 0.002 ? under * under * (3 - 2 * under) : 0;
-  const wide = 35 + 37 * closeK, near = 0.5 - 0.4 * closeK;
-  if (Math.abs(camera.fov - wide) > 0.01 || Math.abs(camera.near - near) > 0.001) {
-    camera.fov = wide;
-    camera.near = near;
-    camera.updateProjectionMatrix();
+  if (view.active) {
+    under = 0;
+    placeFirstPersonCamera(camera, p, fpYaw, fpPitch);
+  } else {
+    const cp = Math.cos(camPitch);
+    CAM_DIR.set(Math.sin(camYaw) * cp, Math.sin(camPitch), Math.cos(camYaw) * cp);
+    camera.position.copy(camTarget).addScaledVector(CAM_DIR, camDist);
+    // Keep the camera above the terrain. The floor is the highest ground around the camera and is
+    // itself eased, so crossing ledges lifts the view gently instead of snapping.
+    let floor = -Infinity;
+    for (let oz = -1; oz <= 1; oz++) {
+      for (let ox = -1; ox <= 1; ox++) floor = Math.max(floor, game.topAt(camera.position.x + ox, camera.position.z + oz)); // rock counts, not the ground alone
+    }
+    floor += 0.9;
+    camFloor = camFloor === -Infinity ? floor : camFloor + (floor - camFloor) * ease(5, dt);
+    camera.position.y = Math.max(camera.position.y, camFloor);
+    // Tilted low, the camera also looks upward so the sky fills the view.
+    lookAt.copy(camTarget);
+    lookAt.y += Math.max(0, SKY_PITCH - camPitch) * 13; // gentle enough that the horizon stays in view
+    // Under a close roof: down into the tunnel, behind the character's shoulder, stopping short of
+    // any rock in the way. The two views are blended while stepping in or out.
+    under += ((wantUnder ? 1 : 0) - under) * ease(7, dt);
+    closePitch += (closePitchGoal - closePitch) * ease(10, dt);
+    closeDist += (closeDistGoal - closeDist) * ease(8, dt);
+    if (under > 0.002) {
+      const c2 = Math.cos(closePitch);
+      closeHead.set(camTarget.x, playerY + CLOSE.head, camTarget.z);
+      closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
+      const reach = cameraReach(game.gen, closeHead, closeDir, closeDist);
+      closeReach += (reach - closeReach) * (reach < closeReach ? 1 : ease(6, dt)); // in at once, out gently
+      closePos.copy(closeHead).addScaledVector(closeDir, closeReach);
+      const k = under * under * (3 - 2 * under);
+      camera.position.lerp(closePos, k);
+      // Look on past the head so the view stays steady when there is no room to stand back.
+      closeLook.copy(closePos).addScaledVector(closeDir, -Math.max(closeReach, 1));
+      lookAt.lerp(closeLook, k);
+      // pressed right up against the character, they would fill the view
+      if (k > 0.5 && closeReach < 0.9) playerModel.group.visible = false;
+    } else closeReach = closeDist;
+    // From far above a narrow view is right; from three tiles behind, it would show little but the
+    // back of a head. Underground the view widens.
+    // The close view also needs a nearer clip plane so a wall a hand's breadth away stays intact.
+    const closeK = under > 0.002 ? under * under * (3 - 2 * under) : 0;
+    const wide = 35 + 37 * closeK, near = 0.5 - 0.4 * closeK;
+    if (Math.abs(camera.fov - wide) > 0.01 || Math.abs(camera.near - near) > 0.001) {
+      camera.fov = wide;
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
   }
   if (shake > 0) {
     // a short jolt when hit, fading out
@@ -1193,7 +1254,7 @@ function step(dt) {
     camera.position.y += (Math.random() - 0.5) * amount;
     camera.position.z += (Math.random() - 0.5) * amount;
   }
-  camera.lookAt(lookAt);
+  if (!view.active) camera.lookAt(lookAt);
   camera.updateMatrixWorld();
 
   // see-through circle: where the player is on screen, and how far from the camera
@@ -1203,7 +1264,7 @@ function step(dt) {
   const buffer = renderer.getDrawingBufferSize(peekSize);
   chunks.peekFeet.value = playerY;
   chunks.peek.value.set((peekPoint.x * 0.5 + 0.5) * buffer.x, (peekPoint.y * 0.5 + 0.5) * buffer.y, (buffer.y * 2.6) / camDist, playerDepth);
-  if (under > 0.5) chunks.peek.value.z = 0; // inside the tunnel there is nothing to see through
+  if (view.active || under > 0.5) chunks.peek.value.z = 0; // first person and tunnels do not use the see-through circle
 
   tapHold -= dt;
   target = panels.open ? null : currentTarget();
@@ -1328,9 +1389,10 @@ function step(dt) {
   hudTimer -= dt;
   if (hudTimer <= 0) {
     hudTimer = 0.25;
-    minimap.draw(camYaw, playerModel.facing);
+    const viewYaw = view.active ? fpYaw : camYaw;
+    minimap.draw(viewYaw, playerModel.facing);
   waypoints.update(camera, clock);
-  compass.draw(camYaw);
+  compass.draw(viewYaw);
     hud.refresh();
   }
   // while building, the hint names the storey being built on, and touch gets its layer buttons
@@ -1371,5 +1433,5 @@ if (import.meta.env.DEV) {
     game.devPlane();
     tag.style.display = game.flying ? 'block' : 'none';
   });
-  window.__emberglade = { game, chunks, camera, scene, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw, camPitch, camDist, y: camera.position.y }) };
+  window.__emberglade = { game, chunks, camera, scene, view, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 }

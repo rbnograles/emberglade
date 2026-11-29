@@ -9,8 +9,8 @@ const ENEMY_SIZE = (kind) => MYTHICS[kind]?.size ?? 1;
 export const ROLES = {
   farmer: {
     title: 'Farmer',
-    buys: [['wheat', 4, 2], ['turnip', 3, 2], ['pumpkin', 2, 3], ['egg', 3, 2]],
-    sells: [['bread', 1, 2], ['seeds', 4, 1], ['turnip_seeds', 3, 2], ['pumpkin_seeds', 2, 3]],
+    buys: [['wheat', 4, 2], ['turnip', 3, 2], ['pumpkin', 2, 3], ['egg', 3, 2], ['corn', 3, 3], ['carrot', 3, 2], ['potato', 3, 2], ['tomato', 3, 3]],
+    sells: [['bread', 1, 2], ['seeds', 4, 1], ['turnip_seeds', 3, 2], ['pumpkin_seeds', 2, 3], ['carrot_seeds', 3, 2], ['potato_seeds', 3, 2], ['corn_seeds', 3, 3], ['tomato_seeds', 3, 3]],
   },
   hunter: {
     title: 'Hunter',

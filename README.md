@@ -8,6 +8,19 @@ A cozy top-down voxel survival game that runs in the browser, built with [three.
 
 Gather, craft, farm and build by day. When night falls it gets cold and gloomlings come out, so light a campfire, put on some armor, or get behind your own walls.
 
+## Screenshots
+
+| | |
+| --- | --- |
+| ![A village square with a hearth, villagers, slate-roofed houses and a fenced field](docs/screenshots/village.png) | ![A cliffside castle with a brick keep, slate towers and an outer ward](docs/screenshots/castle.png) |
+| **Villages** with a hearth, a field and villagers to trade with | **Castles** with an outer ward, a six-storey keep and a hoard |
+| ![Pink and purple trees of the Blossom Grove beside the Autumn Woods](docs/screenshots/blossom-grove.png) | ![A sandy shore with kelp growing in the shallows](docs/screenshots/coast.png) |
+| **Biomes** that run into one another: Blossom Grove and Autumn Woods | **The coast**, with kelp in the shallows and open ocean beyond |
+| ![The inventory beside the crafting list, with recipes in tabs](docs/screenshots/crafting.png) | ![The character sheet with five stats and a three-branch skill tree](docs/screenshots/character-sheet.png) |
+| **Inventory and crafting** (`Tab`) | **Stats and skills** (`K`) |
+| ![The world map showing a continent, its settlements and unexplored land](docs/screenshots/world-map.png) | ![The game on a phone held sideways, with a stick and action buttons](docs/screenshots/phone.png) |
+| **World map** (`M`) with settlements marked | **Touch controls** on a phone |
+
 ## Features
 
 - **Infinite seeded world** of whole continents and open oceans thousands of tiles across, with deep trenches and broad inland mountain ranges that climb to snowy peaks, one Frozen Wastes region and one Volcanic Lands region per world, and five lowland biomes (Green Meadow, Autumn Woods, Blossom Grove, Pine Forest, Sandy Flats). Everything is generated as you walk and nature regrows over time.
@@ -16,6 +29,7 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 - **Underground:** step under a close roof and the camera comes down into the tunnel behind you; turn it to look along the passage, up at the roof or down a shaft, and mine what you point at. It is dim down there, dimmer the farther from daylight: hold a torch, or set torches on the floor and the walls. Castle and village ground can be dug like any other.
 - **Deep ores:** below the iron lie silver and gold, then diamond, and starmetal just above the bedrock. Each makes a pickaxe, an axe, a sword and a suit of armour, better and longer-lasting the deeper it came from; diamond and starmetal picks break stone in a single blow, and their armour turns aside more of every hit than copper ever could.
 - **Better gear all round:** armour and clothing take enhancements too: golem plating or diamond studs for more armour, a fur or crystal lining against the cold or the heat, feather padding to move faster. A finished vehicle takes silver, gold or starmetal running gear to go faster, and diamond plating to shield its rider.
+- **First-person view:** press `V`, or use the view button beside fullscreen on a phone, for a Minecraft-like eye-level view with a centred crosshair and the held item in the lower-right. It works on foot, underground, underwater and in every vehicle.
 - **Water:** wade through ponds and shallows and swim in deep water, which drains your energy. Dive under the surface on a limited breath of air. Sea water is too salty to drink.
 - **The sea floor:** kelp, clams with the odd pearl, coral, and iron ore in the deep. Fish to catch, and snappers that hunt swimmers. A diving mask doubles your air.
 - **Vehicles:** a boat to cross open water without tiring, and a submarine that dives, holds its depth, carries its own air and lamp, and keeps sea creatures off you.
@@ -64,6 +78,7 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 | Right click | Place, lay earth and stone, plant, water, wear |
 | Right-drag, `Q` / `E` | Turn and tilt the camera; tilt low to look at the sky |
 | `R` | Reset the camera |
+| `V` | Toggle first-person view; move the mouse to look while the pointer is captured |
 | Mouse wheel | Zoom |
 | `1`–`9` | Select a hotbar slot (drag slots to rearrange) |
 | `Tab` | Inventory and crafting |
@@ -93,7 +108,7 @@ npm run build   # production build into dist/
 
 ## Phones and tablets
 
-Hold the device sideways. The left thumb moves the stick; the right thumb has Tool (hold to keep swinging), Place, Use, Jump and Run. A row of buttons under the compass opens the pack, map and skills, eats and drinks, turns the view and zooms. Tap the ground to aim, drag with two fingers to turn, pinch to zoom.
+Hold the device sideways. The left thumb moves the stick; the right thumb has Tool (hold to keep swinging), Place, Use, Jump and Run. The view button beside fullscreen toggles first person. Drag one finger on the world to look around; in first person the centred crosshair is the target. Tap the ground to aim in third person, and pinch to zoom the third-person camera.
 
 ## Cloud storage (optional)
 
@@ -113,7 +128,7 @@ Each browser then signs in as an anonymous guest and can only reach its own rows
 - `src/render` – voxel model builder, models, chunk meshes, sky, characters and effects
 - `src/ui` – HUD, inventory and crafting panels, icons
 - `tests` – Vitest unit tests
-- `docs` – design notes and the screenshot above
+- `docs` – design notes and the screenshots above (`docs/screenshots`)
 
 ## Credits
 

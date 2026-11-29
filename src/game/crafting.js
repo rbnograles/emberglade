@@ -131,6 +131,9 @@ export const RECIPES = [
   { out: 'car_frame', n: 1, pattern: ['III', 'W.W', 'III'], station: 'workbench' },
   { out: 'tractor_frame', n: 1, pattern: ['II.', 'III', 'I.I'], station: 'workbench' },
   { out: 'tank_hull', n: 1, pattern: ['III', 'I.I', 'III'], station: 'workbench' },
+  { out: 'empty_canister', n: 1, shapeless: ['iron_bar', 'iron_bar'], station: 'workbench' },
+  { out: 'fuel_canister', n: 1, shapeless: ['empty_canister', 'coal', 'coal', 'coal'], station: 'campfire' },
+  { out: 'repair_kit', n: 1, shapeless: ['iron_bar', 'wood', 'fiber', 'fiber'], station: 'workbench' },
   { out: 'handlebars', n: 1, pattern: ['|C|', '.|.'], station: 'workbench' },
   { out: 'car_body', n: 1, shapeless: ['iron_bar', 'iron_bar', 'iron_bar', 'iron_bar', 'copper_bar', 'crystal', 'crystal'], station: 'workbench' },
   { out: 'big_wheel', n: 1, pattern: ['WIW', 'I.I', 'WIW'], station: 'workbench' },
@@ -159,6 +162,9 @@ export const RECIPES = [
   { out: 'roasted_apple', n: 1, shapeless: ['apple'], station: 'campfire' },
   { out: 'cooked_meat', n: 1, shapeless: ['raw_meat'], station: 'campfire' },
   { out: 'bread', n: 1, shapeless: ['wheat', 'wheat', 'wheat'], station: 'campfire' },
+  { out: 'roasted_corn', n: 1, shapeless: ['corn'], station: 'campfire' },
+  { out: 'baked_potato', n: 1, shapeless: ['potato'], station: 'campfire' },
+  { out: 'vegetable_stew', n: 1, shapeless: ['carrot', 'potato', 'tomato'], station: 'campfire' },
 ];
 
 // Pattern as rows of item ids (null = empty).
