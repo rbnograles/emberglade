@@ -57,7 +57,7 @@ if (needsRelocation(save)) await confirmRelocation(save);
 // What the new-game screen chose, when the page has just reloaded into a world that does not exist yet.
 const stashed = takeNewGame();
 const setup = save ? null : stashed;
-const game = new Game(save, setup);
+const game = new Game(save, setup, { dev: import.meta.env.DEV }); // on the dev server, vehicles never run out of fuel
 // ?play in the address skips the title screen and plays whatever is here (handy for screenshots and quick testing).
 const quickPlay = new URLSearchParams(location.search).has('play');
 // With no save and no new game, this world is only a backdrop for the title screen: it is never stored.

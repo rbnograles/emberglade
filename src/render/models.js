@@ -405,6 +405,13 @@ export function buildItemModels(world) {
   m.set('shovel', shovel(STONE));
   m.set('dirt', lump([0x8f633f, 0x7a5233, 0x9a6f48], 96));
   m.set('torch', new Vox().box(0, 0, 0, 0, 5, 0, HANDLE).box(-1, 6, -1, 1, 7, 1, 0xff8a2a).box(0, 8, 0, 0, 9, 0, 0xffe27a).build(0.1));
+  // a jerrycan: empty in bare iron, full in red with a yellow band; and a satchel of tools
+  const canister = (body, band) => new Vox().box(0, 0, 0, 4, 5, 2, body).box(0, 0, 0, 4, 0, 2, tone(body, 0.72)).box(0, 3, 0, 4, 3, 2, band)
+    .box(0, 6, 0, 2, 6, 2, tone(body, 0.72)).box(3, 6, 1, 4, 7, 1, 0x3a3f46).set(1, 7, 1, tone(body, 1.2)).build(0.1);
+  m.set('empty_canister', canister(0xb8c0c8, 0x8b9098));
+  m.set('fuel_canister', canister(0xc8443a, 0xf2c94c));
+  m.set('repair_kit', new Vox().box(0, 0, 0, 5, 3, 3, 0x8a5a34).box(0, 3, 0, 5, 3, 3, tone(0x8a5a34, 1.2)).box(2, 4, 1, 3, 4, 2, 0x5c3a20)
+    .box(0, 1, 0, 5, 1, 0, 0x5c3a20).set(2, 2, 0, 0xf2c94c).box(1, 4, 1, 1, 6, 1, 0xdfe6ee).box(4, 4, 2, 4, 5, 2, 0xb8c0c8).set(4, 6, 2, 0xd9803a).build(0.1));
   m.set('flask', new Vox().box(0, 0, 0, 3, 4, 2, 0x6fc3e8).box(0, 3, 0, 3, 4, 2, 0xa9dcf5).box(1, 5, 0, 2, 6, 2, 0x6fc3e8).box(1, 7, 1, 2, 7, 1, 0x8a5a34).build(0.1));
   m.set('watering_can', new Vox().box(0, 0, 0, 4, 4, 3, mix([COPPER, 0xc9722f], 85)).box(5, 2, 1, 7, 2, 2, COPPER).box(8, 3, 1, 8, 4, 2, COPPER).box(-2, 1, 1, -1, 1, 2, 0x8a5a34)
     .box(-2, 2, 1, -2, 4, 2, 0x8a5a34).box(-1, 4, 1, -1, 4, 2, 0x8a5a34).build(0.1));

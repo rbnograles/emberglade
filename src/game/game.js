@@ -3,6 +3,7 @@ import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor } from './progress.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
+import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, vehicleCondition } from './vehicle-rules.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
@@ -40,23 +41,10 @@ const GLIDE_FALL = 1.2; // units per second a glider sinks
 const FLOAT_SINK = 0.95; // how far below the surface a swimmer's feet hang
 const BANK_LIP = 1.45; // bank height you can climb out of the water onto
 const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under water
-// float: hull height relative to the water surface. seat: where the rider sits relative to the hull.
-// frame: the item set down to begin the build. parts: [item, how many], fitted in this order; a
-// vehicle in the world carries `stage`, the number of steps done, until the last part is on.
-export const VEHICLES = {
-  trail_cart: { speed: 8, land: true, seat: 0.64, frame: 'chassis', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
-  boat: { speed: 6.2, dive: false, float: -0.2, seat: 0.32, frame: 'hull', parts: [['sail', 1], ['rudder', 1], ['oar', 2], ['seat', 1]] },
-  submarine: { speed: 5, dive: true, float: -0.75, seat: 0, enclosed: true, frame: 'pressure_hull', parts: [['ballast_tank', 2], ['engine', 1], ['propeller', 1], ['rudder', 1], ['viewport', 1]] },
-  // climb: the step of ground it can drive up (0.55, one ledge, unless given). armor: the share of
-  // every blow it takes for its rider. enclosed: the rider is inside, out of sight.
-  motorbike: { speed: 10, land: true, seat: 0.8, frame: 'bike_frame', parts: [['wheel', 2], ['engine', 1], ['handlebars', 1], ['seat', 1]] },
-  car: { speed: 9, land: true, seat: 0.64, frame: 'car_frame', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 2], ['car_body', 1], ['lantern', 2]] },
-  tractor: { speed: 5.5, land: true, climb: 1.05, seat: 0.96, frame: 'tractor_frame', parts: [['axle', 1], ['big_wheel', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
-  tank: { speed: 4.5, land: true, climb: 1.05, armor: 0.75, seat: 0.64, enclosed: true, frame: 'tank_hull', parts: [['tracks', 2], ['engine', 2], ['armor_plate', 4], ['turret', 1], ['cannon', 1]] },
-  // for developers only (see devPlane): flies over everything, fast, at whatever height it is left
-  plane: { speed: 40, fly: true, seat: 0.3 },
-};
+// What each kind of vehicle is lives with the fuel and condition rules, in vehicle-rules.js.
+export { VEHICLES };
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
+const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const PLANE_CLEAR = 2; // it never comes lower than this above what is beneath it
 const PLANE_CEILING = 120;
 export const MAX_BREATH = 10;
@@ -113,8 +101,11 @@ export function needsRelocation(save) {
 export class Game {
   // setup: what the new-game screen chose for a world that does not exist yet:
   // { seed, worldType, difficulty, rules, character: { name, cls, look } }. Ignored when there is a save.
-  constructor(save = null, setup = null) {
+  // options: how the game is being run rather than what world it is: { dev } is true on the
+  // developers' server, where vehicles never run out of fuel. It is never saved.
+  constructor(save = null, setup = null, options = null) {
     const made = save ?? setup;
+    this.dev = !!(options?.dev ?? setup?.dev);
     this.seed = made?.seed ?? ((Math.random() * 2 ** 31) | 0);
     const ruled = rulesFor(made);
     this.difficulty = ruled.difficulty; // a preset's id, or 'custom'
@@ -163,7 +154,9 @@ export class Game {
     this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
     this.journalScan = 0;
     this.knock = null;
-    this.vehicles = save?.vehicles ?? []; // boats and submarines: {id, kind, x, z, y, dir}
+    // every vehicle in the world: {id, kind, x, z, y, dir, hp, fuel?, stage?}. Ones saved before
+    // fuel and condition existed get a full tank and full condition here, once.
+    this.vehicles = (Array.isArray(save?.vehicles) ? save.vehicles : []).filter((v) => v && VEHICLES[v.kind]).map(normalizeVehicle);
     this.nextVehicleId = 1 + Math.max(0, ...this.vehicles.map((v) => v.id));
     this.inv = new Inventory(36, save?.inv);
     this.craftGrid = new Inventory(GRID * GRID, save?.craft);
@@ -249,7 +242,7 @@ export class Game {
     for (let attempt = 0; attempt < 1500; attempt++) {
       const x = Math.round((Math.random() - 0.5) * 9000), z = Math.round((Math.random() - 0.5) * 9000);
       const t = this.gen.tile(x, z);
-      if (t.water || t.shore || t.land || !lowland.has(t.biome) || this.gen.object(x, z)) continue;
+      if (t.water || t.shore || t.land || !lowland.has(t.biome) || this.gen.object(x, z) || this.gen.settlementAt(x, z)) continue;
       // well clear of the two harsh regions: they are places to travel to, not to wake up beside
       const far = (c, r) => Math.hypot(x - c.x, z - c.z) > r;
       if (!far(this.gen.frostCentre, this.gen.type.frost + 800) || !far(this.gen.heatCentre, this.gen.type.heat + 800)) continue;
@@ -361,7 +354,7 @@ export class Game {
     return {
       seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
-      armor: this.armor.slots, vehicles: this.vehicles.filter((v) => !VEHICLES[v.kind].fly), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), encounters: this.encounters.toJSON(),
+      armor: this.armor.slots, vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), encounters: this.encounters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
@@ -402,7 +395,8 @@ export class Game {
       return false;
     }
     this.inv.removeAt(this.selected, 1);
-    const v = { id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : WATER_Y + VEHICLES[kind].float, dir: 0 };
+    // a vehicle that was picked up comes back with the fuel and condition it left with
+    const v = normalizeVehicle({ id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : WATER_Y + VEHICLES[kind].float, dir: 0, fuel: held.fuel, hp: held.hp });
     if (ITEMS[held.id].frame) v.stage = 0; // only the frame so far
     this.vehicles.push(v);
     this.toast(v.stage === 0 ? `${ITEMS[held.id].name} set down. ${this.partNote(v)}`
@@ -426,8 +420,137 @@ export class Game {
     return best;
   }
 
-  // In the developers' plane: nothing can hurt, and nobody gets hungry or tired.
   get flying() { return !!this.vehicle && !!VEHICLES[this.vehicle.kind].fly; }
+  // In the developers' plane: nothing can hurt, and nobody gets hungry or tired.
+  get invulnerable() { return this.flying && !!this.vehicle.dev; }
+
+  // ---- fuel and condition ----
+  // A vehicle pushed into the world without them (an old save, a test) is made whole on first use.
+  readyVehicle(v) {
+    if (v.hp === undefined || (VEHICLES[v.kind].fuelCapacity && v.fuel === undefined)) normalizeVehicle(v);
+    return v;
+  }
+
+  vehicleName(v) { return ITEMS[v.kind]?.name ?? 'Aircraft'; }
+
+  vehicleStatus(v = this.vehicle) { return v ? vehicleCondition(this.readyVehicle(v), this.dev) : null; }
+
+  // Can it move under its own power right now? Says why not, once, until something changes.
+  canDrive(v) {
+    const state = this.vehicleStatus(v);
+    if (state.disabled) return false;
+    if (!state.empty) return true;
+    if (this.fuelWarned !== v.id) {
+      this.fuelWarned = v.id;
+      this.toast(`Out of fuel. Hold a fuel canister beside the ${this.vehicleName(v).toLowerCase()} and press F`);
+      this.emit('vehicle', { kind: v.kind });
+    }
+    return false;
+  }
+
+  // Charge for ground actually covered (and height gained, for an aircraft).
+  burnFuel(v, metres, climb = 0) {
+    const state = this.vehicleStatus(v);
+    if (!state.powered || state.infinite) return;
+    const cost = fuelCost(v.kind, metres, climb);
+    if (cost <= 0) return;
+    v.fuel = Math.max(0, v.fuel - cost);
+    if (v.fuel <= 0) this.canDrive(v); // says so at once
+  }
+
+  // Pour the held fuel canister into a powered vehicle. Returns true when it went in.
+  refuel(v = this.vehicleNear()) {
+    const held = this.held;
+    if (!v || v.stage !== undefined || held?.id !== 'fuel_canister') return false;
+    const state = this.vehicleStatus(v), name = this.vehicleName(v);
+    if (!state.powered) {
+      this.toast(`The ${name.toLowerCase()} needs no fuel`);
+      return false;
+    }
+    if (state.fuel >= state.fuelCapacity) {
+      this.toast(`The ${name.toLowerCase()} is already full`);
+      return false;
+    }
+    // the empty comes back: there has to be somewhere to put it
+    const cap = this.capacity, slots = this.inv.slots;
+    const room = held.n === 1 || slots.some((s, i) => i < cap && (!s || (s.id === 'empty_canister' && s.n < stackSize('empty_canister'))));
+    if (!room) {
+      this.toast('Make room for the empty canister first');
+      return false;
+    }
+    v.fuel = Math.min(state.fuelCapacity, state.fuel + FUEL_PER_CANISTER);
+    this.inv.removeAt(this.selected, 1);
+    this.inv.add('empty_canister', 1);
+    if (this.fuelWarned === v.id) this.fuelWarned = null;
+    this.toast(`${name} refuelled: ${Math.round((v.fuel / state.fuelCapacity) * 100)}%`);
+    this.record('refuel');
+    this.emit('inv');
+    this.emit('vehicle', { kind: v.kind });
+    return true;
+  }
+
+  // Use the held repair kit on a damaged vehicle: a quarter of its full condition back.
+  repairVehicle(v = this.vehicleNear()) {
+    if (!v || v.stage !== undefined || this.held?.id !== 'repair_kit') return false;
+    const state = this.vehicleStatus(v), name = this.vehicleName(v);
+    if (state.hp >= state.maxHp) {
+      this.toast(`The ${name.toLowerCase()} needs no repair`);
+      return false;
+    }
+    v.hp = Math.min(state.maxHp, state.hp + state.maxHp * REPAIR_SHARE);
+    this.inv.removeAt(this.selected, 1);
+    this.toast(`${name} repaired: ${Math.round((v.hp / state.maxHp) * 100)}%`);
+    this.record('repair');
+    this.emit('inv');
+    this.emit('vehicle', { kind: v.kind });
+    return true;
+  }
+
+  // Damage to the vehicle being ridden. Returns how much it took. At nothing it is disabled: it
+  // stops, its rider is put out somewhere safe, and it stays in the world to be repaired.
+  damageVehicle(amount, from = null) {
+    const v = this.vehicle;
+    if (!v || v.stage !== undefined || !(amount > 0)) return 0;
+    this.readyVehicle(v);
+    if (v.hp <= 0) return 0;
+    const taken = Math.min(v.hp, amount);
+    v.hp = v.hp - taken < 1e-9 ? 0 : v.hp - taken;
+    this.emit('vehiclehit', { kind: v.kind, hp: v.hp, maxHp: VEHICLES[v.kind].maxHp, from });
+    if (v.hp <= 0) {
+      this.toast(`Your ${this.vehicleName(v).toLowerCase()} is wrecked. Hold a repair kit beside it and press F`);
+      this.eject(v);
+    }
+    return taken;
+  }
+
+  // Out of a vehicle that can no longer carry you. An aircraft comes down onto whatever is under
+  // it; a boat or submarine floats at the surface; the rider is left beside or on top of it.
+  eject(v) {
+    const p = this.player, spec = VEHICLES[v.kind];
+    if (spec.fly) {
+      const top = this.topAt(v.x, v.z), wet = top <= WATER_Y;
+      v.y = wet ? WATER_Y : top;
+      p.riding = null;
+      p.vy = 0;
+      p.y = wet ? this.standY(p.x, p.z, WATER_Y) : top;
+      this.emit('ride', { kind: null });
+      return;
+    }
+    if (!spec.land) v.y = WATER_Y + spec.float;
+    this.dismount();
+  }
+
+  // What F does beside this vehicle, and the word for it: mend it, fuel it, fit its next part,
+  // or get in. null when there is no vehicle.
+  vehicleAction(v = this.vehicleNear()) {
+    if (!v) return null;
+    if (v.stage !== undefined) return { action: 'fit', label: 'Fit part' };
+    const state = this.vehicleStatus(v), held = this.held?.id;
+    if (held === 'repair_kit' && state.hp < state.maxHp) return { action: 'repair', label: 'Repair' };
+    if (state.disabled) return { action: 'disabled', label: 'Needs repair' };
+    if (held === 'fuel_canister' && state.powered && state.fuel < state.fuelCapacity) return { action: 'refuel', label: 'Refuel' };
+    return { action: 'board', label: 'Board' };
+  }
 
   // The highest thing to stand on at a spot: the ground, the top of any rock over it, or the water.
   topAt(x, z) {
@@ -450,7 +573,7 @@ export class Game {
       this.emit('ride', { kind: null });
       return true;
     }
-    const plane = { id: this.nextVehicleId++, kind: 'plane', x: p.x, z: p.z, y: this.topAt(p.x, p.z) + PLANE_CLEAR + 4, dir: 0 };
+    const plane = normalizeVehicle({ id: this.nextVehicleId++, kind: 'plane', x: p.x, z: p.z, y: this.topAt(p.x, p.z) + PLANE_CLEAR + 4, dir: 0, dev: true });
     this.vehicles.push(plane);
     p.riding = plane.id;
     p.vy = 0;
@@ -482,7 +605,7 @@ export class Game {
     v.stage++;
     const done = v.stage >= VEHICLES[v.kind].parts.length;
     if (done) delete v.stage;
-    this.toast(done ? `${ITEMS[v.kind].name} finished! Press F to get ${v.kind === 'boat' ? 'on' : 'in'}`
+    this.toast(done ? `${this.vehicleName(v)} finished! Press F to get ${v.kind === 'boat' ? 'on' : 'in'}`
       : `Fitted the ${ITEMS[id].name.toLowerCase()}. ${this.partNote(v)}`);
     this.record(done ? 'build:' + v.kind : 'fit:' + id);
     this.emit('inv');
@@ -492,7 +615,12 @@ export class Game {
 
   board(v = this.vehicleNear()) {
     if (!v || this.player.riding || v.stage !== undefined) return false;
+    if (this.vehicleStatus(v).disabled) {
+      this.toast(`The ${this.vehicleName(v).toLowerCase()} is wrecked. Hold a repair kit beside it and press F`);
+      return false;
+    }
     const p = this.player;
+    this.fuelWarned = null;
     p.riding = v.id;
     p.x = v.x;
     p.z = v.z;
@@ -545,9 +673,15 @@ export class Game {
       this.toast('Inventory full');
       return false;
     }
-    for (const [id, n] of pieces) this.inv.add(id, n);
+    if (v.stage === undefined) {
+      // carried whole, with the fuel and condition it has
+      this.readyVehicle(v);
+      const slot = { id: v.kind, n: 1, hp: v.hp };
+      if (v.fuel !== undefined) slot.fuel = v.fuel;
+      this.inv.slots[this.inv.slots.findIndex((s, i) => !s && i < this.capacity)] = slot;
+    } else for (const [id, n] of pieces) this.inv.add(id, n);
     this.vehicles.splice(this.vehicles.indexOf(v), 1);
-    this.toast(v.stage === undefined ? `Picked up the ${ITEMS[v.kind].name.toLowerCase()}` : `Took the ${ITEMS[spec.frame].name.toLowerCase()} apart`);
+    this.toast(v.stage === undefined ? `Picked up the ${this.vehicleName(v).toLowerCase()}` : `Took the ${ITEMS[spec.frame].name.toLowerCase()} apart`);
     this.emit('inv');
     return true;
   }
@@ -722,27 +856,29 @@ export class Game {
   move(dx, dz) {
     const p = this.player;
     const v = this.vehicle;
-    if (v && VEHICLES[v.kind].fly) {
-      // the plane goes over everything
-      p.x += dx;
-      p.z += dz;
-      if (dx || dz) v.dir = Math.atan2(-dz, dx);
-      v.x = p.x;
-      v.z = p.z;
-      return;
-    }
     if (v) {
-      // a boat goes anywhere there is water; a submarine needs room to dive
-      const ok = (x, z) => {
-        const tile = this.gen.tile(Math.floor(x), Math.floor(z));
-        if (VEHICLES[v.kind].land) return !tile.water && !tile.lava && !this.blocked(x, z) && tile.h <= v.y + (VEHICLES[v.kind].climb ?? 0.55);
-        return VEHICLES[v.kind].dive ? this.deepAt(x, z) : tile.water;
-      };
-      if (ok(p.x + dx, p.z)) p.x += dx;
-      if (ok(p.x, p.z + dz)) p.z += dz;
+      // the wheel still turns on an empty tank, but nothing moves
       if (dx || dz) v.dir = Math.atan2(-dz, dx);
+      if (!(dx || dz) || !this.canDrive(v)) return;
+      const fromX = p.x, fromZ = p.z;
+      if (VEHICLES[v.kind].fly) {
+        // the plane goes over everything
+        p.x += dx;
+        p.z += dz;
+      } else {
+        // a boat goes anywhere there is water; a submarine needs room to dive
+        const ok = (x, z) => {
+          const tile = this.gen.tile(Math.floor(x), Math.floor(z));
+          if (VEHICLES[v.kind].land) return !tile.water && !tile.lava && !this.blocked(x, z) && tile.h <= v.y + (VEHICLES[v.kind].climb ?? 0.55);
+          return VEHICLES[v.kind].dive ? this.deepAt(x, z) : tile.water;
+        };
+        if (ok(p.x + dx, p.z)) p.x += dx;
+        if (ok(p.x, p.z + dz)) p.z += dz;
+      }
       v.x = p.x;
       v.z = p.z;
+      // only the ground that was actually covered is paid for
+      this.burnFuel(v, Math.hypot(p.x - fromX, p.z - fromZ));
       return;
     }
     const stuck = this.blocked(p.x, p.z); // e.g. something regrew on top of us: let the player walk out
@@ -760,8 +896,11 @@ export class Game {
       const spec = VEHICLES[v.kind];
       if (spec.fly) {
         // the plane climbs, sinks or holds its height, and is lifted over whatever rises beneath it
-        const rate = jump ? PLANE_CLIMB : dive ? -PLANE_CLIMB : 0;
+        // On an empty tank it can only settle.
+        const dry = this.vehicleStatus(v).empty, from = v.y;
+        const rate = dry ? -PLANE_SINK : jump ? PLANE_CLIMB : dive ? -PLANE_CLIMB : 0;
         v.y = Math.min(PLANE_CEILING, Math.max(this.topAt(p.x, p.z) + PLANE_CLEAR, v.y + rate * dt));
+        if (rate > 0 && v.y > from) this.burnFuel(v, 0, v.y - from);
       } else if (spec.dive) {
         const bed = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).bed ?? WATER_Y;
         const rate = dive ? -DIVE_SPEED : jump ? RISE_SPEED : 0;
@@ -2430,9 +2569,14 @@ export class Game {
   // Damage to the player, reduced by armor (10% per point, up to 60%).
   // from: {x, z} of whatever hit the player, used to shove them away from it.
   hurt(amount, from = null) {
-    if (this.flying) return;
-    const p = this.player;
-    amount *= 1 - (VEHICLES[this.vehicle?.kind]?.armor ?? 0); // a tank takes most of the blow
+    if (this.invulnerable) return;
+    const p = this.player, v = this.vehicle;
+    if (v && v.stage === undefined) {
+      // the vehicle takes its share of the blow, and wears for it; a tank takes most
+      const share = VEHICLES[v.kind].protect ?? 0;
+      this.damageVehicle(amount * share, from);
+      amount *= 1 - share;
+    }
     p.health = Math.max(0, p.health - amount * (1 - Math.min(0.6, this.defense * 0.1)));
     if (from) {
       const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
@@ -2612,7 +2756,7 @@ export class Game {
       if (tickStamina(this.player, dt, sprinting, drain, mods)) this.toast('Out of breath. Walk for a moment to recover');
     }
     const needs = drain * this.needsScale;
-    if (!this.flying && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: this.progress.has('mender') ? 2 : 1 })) this.faint();
+    if (!this.invulnerable && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: this.progress.has('mender') ? 2 : 1 })) this.faint();
   }
 
   // Everything outside the hotbar is left in a pack where you fell (hotbar and worn items stay with you).

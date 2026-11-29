@@ -34,10 +34,11 @@ const withTip = (e, id) => {
 // Which tab a recipe sits under.
 const VEHICLE_PARTS = ['wheel', 'axle', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder', 'oar', 'ballast_tank', 'viewport', 'propeller',
   'handlebars', 'car_body', 'big_wheel', 'tracks', 'armor_plate', 'turret', 'cannon'];
+const VEHICLE_SUPPLIES = ['empty_canister', 'fuel_canister', 'repair_kit']; // listed under Vehicles, after the builds
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
 const categoryOf = (r) => {
   const def = ITEMS[r.out];
-  if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out)) return 'vehicles';
+  if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out) || VEHICLE_SUPPLIES.includes(r.out)) return 'vehicles';
   if (def.armor) return 'wear';
   if (def.place || def.floor || def.roof) return 'build';
   if (def.tool || def.weapon || def.flask || def.vehicle || def.glide || def.light) return 'tools';

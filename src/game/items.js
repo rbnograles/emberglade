@@ -34,6 +34,10 @@ export const ITEMS = {
   car: { name: 'Motor car', vehicle: 'car', stack: 1, hint: 'RMB on land: park. F: drive' },
   tractor: { name: 'Tractor', vehicle: 'tractor', stack: 1, hint: 'RMB on land: park. F: drive. Slow, but it climbs ledges a car cannot' },
   tank: { name: 'Tank', vehicle: 'tank', stack: 1, hint: 'RMB on land: park. F: get in. Slow, climbs ledges, and its armor takes most of a blow' },
+  // what keeps a vehicle going: fuel for anything with an engine, and a kit to mend what gets broken
+  empty_canister: { name: 'Empty canister', hint: 'Fill it with three coal at a campfire' },
+  fuel_canister: { name: 'Fuel canister', hint: 'Hold it beside a vehicle and press F: a quarter of a tank' },
+  repair_kit: { name: 'Repair kit', hint: 'Hold it beside a damaged vehicle and press F: mends a quarter of it' },
   handlebars: { name: 'Handlebars', hint: 'Steers a motorbike' },
   car_body: { name: 'Coachwork', stack: 1, hint: 'Painted panels, wings and a windscreen for a motor car' },
   big_wheel: { name: 'Tractor wheel', hint: 'The tall rear wheels of a tractor. It needs two' },
