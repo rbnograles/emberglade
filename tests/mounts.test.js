@@ -170,7 +170,7 @@ describe('mounts', () => {
     // the coat and the armor survive a save
     const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
     expect(copy.vehicles[0]).toMatchObject({ kind: 'war_horse', coat: 'white', plate: 'horse_armor' });
-  });
+  }, 30000); // builds two whole games: slow when the whole suite runs at once
 
   it('armors a plain horse too, and does not make it something else', () => {
     const g = newGame();

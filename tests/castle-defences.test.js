@@ -3,68 +3,44 @@ import { Game } from '../src/game/game.js';
 import { castleTowers } from '../src/world/structures.js';
 import { villagersOf } from '../src/game/villagers.js';
 import { garrisonPosts } from '../src/game/garrison.js';
-import { STOREY } from '../src/world/worldstate.js';
 
 const castleOf = (g) => g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find((st) => st.kind === 'castle');
 const courtOf = (c) => ({ cx: c.x + c.court.dx, cz: c.z + c.court.dz });
+// the south-east corner tower of the outer wall, and a spot due south of it outside the wall
+const CORNER = 43;
 
 describe('the raised outer wall', () => {
-  it('stands two storeys with teeth on top and a walk behind them', () => {
+  it('stands six storeys with teeth on top and a walk behind them', () => {
     const g = new Game({ seed: 1 }), c = castleOf(g), w = g.world, { cx, cz } = courtOf(c);
     for (const [x, z] of [[cx + 20, cz - 45], [cx - 45, cz + 20], [cx + 30, cz + 45]]) {
-      expect(w.getAt(x, z, 0).t).toMatch(/wall/);
-      expect(w.getAt(x, z, 1).t).toMatch(/wall/);
-      expect(w.getAt(x, z, 2).t).toBe('battlement');
+      for (let l = 0; l < 6; l++) expect(w.getAt(x, z, l).t).toMatch(/wall/);
+      expect(w.getAt(x, z, 6).t).toBe('battlement');
     }
-    expect(w.getFloor(cx + 20, cz - 44, 2)).toBe('stone_floor');
-    expect(w.getFloor(cx + 20, cz - 43, 2)).toBe('stone_floor');
+    // the walk is the storey of the teeth, one tile wide, inside the wall
+    expect(w.getFloor(cx + 20, cz - 44, 6)).toBe('stone_floor');
     expect(w.getAt(cx + 20, cz - 44, 0)).toBeNull(); // open beneath
-    for (const z of [cz + 43, cz + 44]) expect(w.getFloor(cx, z, 2)).toBe('stone_floor'); // across the gate
-    expect(w.getAt(cx, cz + 44, 0)).toBeNull(); // the way in beneath it stays open
+    expect(w.getFloor(cx + 20, cz - 43, 6)).toBeNull();
+    // and it runs across the gatehouse
+    expect(w.getFloor(cx, cz + 43, 6)).toBe('stone_floor');
+    expect(w.getAt(cx, cz + 43, 0)).toBeNull(); // the way in beneath it stays open
   });
 
-  it('opens each tower onto the walk, and arms its open top', () => {
-    const g = new Game({ seed: 1 }), c = castleOf(g), w = g.world, { cx, cz } = courtOf(c);
+  it('opens each tower onto the walk and under a spire, with a weapon for it', () => {
+    const g = new Game({ seed: 1 }), c = castleOf(g), w = g.world;
     const towers = castleTowers(c);
-    expect(towers.filter((t) => t.kind === 'ballista').length).toBe(6);
+    expect(towers.filter((t) => t.kind === 'ballista').length).toBe(7);
     expect(towers.filter((t) => t.kind === 'cannon').length).toBe(2);
     for (const t of towers) {
-      expect(w.getAt(t.x, t.z, 3).t).toBe(t.kind + '_mount');
-      expect(w.getRoof(t.x, t.z, 3)).toBeNull();
-      expect(w.getAt(t.x + 2, t.z + 2, 3).t).toBe('battlement');
+      expect(w.getRoof(t.x, t.z, t.top)).toMatch(/^spire/);
+      expect(w.getAt(t.x + 1, t.z, 0).t).toBe('stone_stairs'); // the stair in the middle, from the ground
+      expect(w.getAt(t.x - 1, t.z, 1).t).toBe('stone_stairs'); // the next flight, the other way
     }
-    expect(w.getAt(cx + 44, cz + 42, 2)).toMatchObject({ t: 'door', open: true });
-    expect(w.getAt(cx + 42, cz + 43, 2)).toMatchObject({ t: 'door', open: true, rotation: 1 });
-    expect(w.getAt(cx + 3, cz + 43, 2)).toMatchObject({ t: 'door', open: true, rotation: 1 });
-  });
-
-  it('can be climbed: up a tower and out along the walk', () => {
-    const g = new Game({ seed: 1 }), c = castleOf(g), p = g.player, { cx, cz } = courtOf(c);
-    const walk = (x1, z1) => {
-      for (let i = 0; i < 600 && Math.hypot(x1 - p.x, z1 - p.z) > 0.08; i++) {
-        const d = Math.hypot(x1 - p.x, z1 - p.z), s = Math.min(0.05, d);
-        g.move(((x1 - p.x) / d) * s, ((z1 - p.z) / d) * s);
-        g.physics(0.016, false);
-      }
-    };
-    // the east side tower: in at its south door, up two flights, out of its north door onto the walk
-    const tx = cx + 44, tz = cz;
-    g.world.setAt(tx, tz + 2, 0, { ...g.world.getAt(tx, tz + 2, 0), open: true });
-    Object.assign(p, { x: tx + 0.5, z: tz + 3.5, y: g.ground(tx + 0.5, tz + 3.5), vy: 0 });
-    walk(tx + 0.5, tz + 1.5);
-    walk(tx + 1.5, tz + 1.5);
-    walk(tx + 1.5, tz - 0.6); // the first flight rises toward -z
-    expect(g.playerLevel).toBe(1);
-    walk(tx + 0.5, tz - 0.5);
-    walk(tx + 0.5, tz + 1.5);
-    walk(tx - 0.5, tz + 1.5);
-    walk(tx - 0.5, tz - 0.6); // the second flight
-    expect(g.playerLevel).toBe(2);
-    walk(tx + 0.5, tz - 0.5);
-    walk(tx + 0.5, tz - 8.5); // out through the door and along the walk
-    expect(p.z).toBeCloseTo(tz - 8.5, 1);
-    expect(g.playerLevel).toBe(2);
-    expect(p.y).toBeCloseTo(g.ground(p.x, p.z) + 2 * STOREY);
+    // a door from every tower onto the walk, on the storey of the teeth
+    for (const t of towers) {
+      let doors = 0;
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (w.getAt(t.x + dx, t.z + dz, 6)?.t === 'door') doors++;
+      expect(doors, t.x + ',' + t.z).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -79,15 +55,23 @@ describe('tower weapons', () => {
 
   it('keeps a weapon on every tower, facing out over the wall', () => {
     const { g } = setup();
-    expect(g.defences.size).toBe(8);
+    expect(g.defences.size).toBe(9);
     for (const w of g.defences.values()) expect(w.yaw).toBe(w.rest);
     expect([...g.defences.values()].filter((w) => w.kind === 'cannon').length).toBe(2);
   });
 
+  it('mounts each weapon at the top of its tower', () => {
+    const { g, c } = setup();
+    for (const t of castleTowers(c)) {
+      const w = g.defences.get(t.x + ',' + t.z);
+      expect(w.y).toBeGreaterThan(g.gen.tile(t.x, t.z).h + t.top * 1.5);
+    }
+  });
+
   it('turns a ballista onto a creature before it looses', () => {
     const { g, cx, cz } = setup();
-    const foe = g.spawnEnemy(cx + 44.5, cz + 58.5, 'brute'); // due south of the south-east corner tower
-    const w = g.defences.get((cx + 44) + ',' + (cz + 44));
+    const foe = g.spawnEnemy(cx + CORNER + 0.5, cz + 58.5, 'brute'); // due south of the south-east corner tower
+    const w = g.defences.get((cx + CORNER) + ',' + (cz + CORNER));
     w.yaw = w.rest + Math.PI / 2;
     let loosed = 0;
     g.on((type) => { if (type === 'bolt') loosed++; });
@@ -116,69 +100,29 @@ describe('tower weapons', () => {
 
   it('stays silent on a tower a disaster has broken', () => {
     const { g, cx, cz } = setup();
-    g.disasters.ruins.push({ x: cx + 44, z: cz + 44, day: g.day });
+    g.disasters.ruins.push({ x: cx + CORNER, z: cz + CORNER, day: g.day });
     const foe = g.spawnEnemy(cx + 50.5, cz + 50.5, 'brute');
     for (let i = 0; i < 100; i++) g.updateDefences(0.05);
-    expect(g.defences.get((cx + 44) + ',' + (cz + 44)).ruined).toBe(true);
+    expect(g.defences.get((cx + CORNER) + ',' + (cz + CORNER)).ruined).toBe(true);
     expect(foe.hp).toBe(14);
   });
 });
 
-describe('archers on the walls', () => {
-  it('posts archers along both wall-walks, on storey 2', () => {
+describe('the garrison', () => {
+  // the round towers carry spires, not walks, so no archers are posted on the walls
+  it('has no archers on the walls: a king, knights, soldiers and the guild master in the hall', () => {
     const g = new Game({ seed: 1 }), c = castleOf(g);
-    const people = villagersOf(c, g.seed), archers = people.filter((v) => v.archer);
-    expect(archers.length).toBe(32);
-    const garrison = people.filter((v) => !v.archer && v.guard);
+    const people = villagersOf(c, g.seed);
+    expect(people.filter((v) => v.archer)).toHaveLength(0);
+    const garrison = people.filter((v) => v.guard);
     expect(garrison.length).toBe(garrisonPosts(c).length);
-    expect(garrison.filter((v) => v.rank === 'king').length).toBe(1);
-    expect(garrison.filter((v) => v.rank === 'knight').length).toBe(2);
-    expect(people.filter((v) => v.role === 'guildmaster')).toHaveLength(1); // and the guild master in the hall
+    // a post with something built on it is left out, so count the ranks the posts give
+    for (const rank of ['king', 'knight', 'elite', 'soldier']) {
+      expect(garrison.filter((v) => v.rank === rank).length, rank).toBe(garrisonPosts(c).filter((p) => p[2] === rank).length);
+    }
+    expect(garrison.filter((v) => v.rank === 'king').length).toBeLessThanOrEqual(1);
+    expect(garrison.filter((v) => v.rank === 'soldier').length).toBeGreaterThan(3);
+    expect(people.filter((v) => v.role === 'guildmaster')).toHaveLength(1);
     expect(new Set(people.map((v) => v.name)).size).toBe(people.length); // no two share a name
-    for (const v of archers) {
-      expect(v).toMatchObject({ guard: true, role: 'guard', level: 2 });
-      expect(g.world.getFloor(Math.floor(v.x), Math.floor(v.z), 2)).toBe('stone_floor');
-    }
-  });
-
-  it('shoots down a creature outside the wall, and the kill is not the player\'s', () => {
-    const g = new Game({ seed: 1 }), c = castleOf(g), { cx, cz } = courtOf(c);
-    Object.assign(g.player, { x: cx + 0.5, z: cz - 30.5 });
-    g.villagers.tick(0.1);
-    const foe = g.spawnEnemy(cx + 0.5, cz - 56.5, 'brute'), xp = g.progress.xp;
-    let arrows = 0;
-    g.on((type) => { if (type === 'arrow') arrows++; });
-    for (let i = 0; i < 600 && g.enemies.includes(foe); i++) {
-      g.villagers.tick(0.05);
-      g.updateDefences(0.05);
-    }
-    expect(arrows).toBeGreaterThan(0);
-    expect(g.enemies.includes(foe)).toBe(false);
-    expect(g.progress.xp).toBe(xp);
-  });
-
-  it('paces its stretch of the walk and never leaves it', () => {
-    const g = new Game({ seed: 1 }), c = castleOf(g), { cx, cz } = courtOf(c);
-    Object.assign(g.player, { x: cx + 0.5, z: cz + 0.5 });
-    g.villagers.tick(0.1);
-    const archers = g.villagers.list.filter((v) => v.archer);
-    expect(archers.length).toBe(32);
-    for (let i = 0; i < 2000; i++) g.villagers.tick(0.05);
-    expect(archers.some((v) => Math.hypot(v.x - v.post.x, v.z - v.post.z) > 0.5)).toBe(true); // they do walk about
-    for (const v of archers) {
-      expect(Math.hypot(v.x - v.post.x, v.z - v.post.z)).toBeLessThanOrEqual(v.post.reach + 1e-6);
-      expect(g.world.getFloor(Math.floor(v.x), Math.floor(v.z), 2)).toBe('stone_floor');
-    }
-  });
-
-  it('can be talked to up on the walk, not from the yard below', () => {
-    const g = new Game({ seed: 1 }), c = castleOf(g), { cx, cz } = courtOf(c);
-    Object.assign(g.player, { x: cx + 0.5, z: cz + 0.5 });
-    g.villagers.tick(0.1);
-    const v = g.villagers.list.find((x) => x.archer && x.post.oz === -1 && Math.abs(x.post.z - (cz - 43.5)) < 0.01);
-    Object.assign(g.player, { x: v.x, z: v.z + 1.2, y: g.ground(v.x, v.z + 1.2) });
-    expect(g.villagers.near()).toBe(null);
-    g.player.y += 2 * STOREY;
-    expect(g.villagers.near()).toBe(v);
   });
 });

@@ -129,6 +129,10 @@ const WEAPONS = {
 const ON_AIM = 0.2; // radians: a weapon fires once it is this near on target
 const WEAPON_RISE = 0.375; // the height of a weapon's mount: where it turns, above the tower top
 const ARROW_SPEED = 26; // an archer's arrow
+const TOWER_CLEAR = 4; // the same for a weapon on a round tower: the wall ring and the spire it looks out through
+// How far along a shot's path (length d, by dx, dy, dz) it is clear of what it was loosed over: the
+// distance across the ground that it takes, so that a shot angled steeply down from a tower still clears the wall.
+const clearAlong = (clear, dx, dy, dz, d) => clear / Math.max(0.35, Math.hypot(dx, dz) / d);
 const PARAPET_CLEAR = 2.6; // tiles a shot loosed at the player flies before a wall can stop it: the battlements it was loosed over
 const turnToward = (a, b, most) => a + Math.max(-most, Math.min(most, Math.atan2(Math.sin(b - a), Math.cos(b - a))));
 // How wide a creature is, as the half-width it keeps clear of trees, rocks, walls and water: a common
@@ -3063,15 +3067,7 @@ export class Game {
     const sx = Math.floor(e.x), sz = Math.floor(e.z), tx = Math.floor(gx), tz = Math.floor(gz), goal = tx + ',' + tz;
     if (sx === tx && sz === tz) return [dx / d, dz / d];
     if (!e.path || e.repath <= 0 || e.pathGoal !== goal) {
-      const r = bodyOf(e.kind), step = stepOf(e.kind), levels = new Map([[sx + ',' + sz, e.y]]);
-      // the path follows floors: each tile is reached on the floor the step from the last one lands on
-      e.path = findPath(sx, sz, tx, tz, () => true, (ax, az, bx, bz) => {
-        const from = levels.get(ax + ',' + az) ?? this.ground(ax, az);
-        const to = floorFor(this.gen.tile(bx, bz), from, step);
-        if (to === null || !this.standTile(bx, bz, r, to)) return false;
-        if (!levels.has(bx + ',' + bz)) levels.set(bx + ',' + bz, to);
-        return true;
-      });
+      e.path = this.routeTo(sx, sz, e.y, tx, tz, e.kind);
       e.pathGoal = goal;
       e.repath = 0.6 + Math.random() * 0.4; // the quarry moves, and so may the walls
     }
@@ -3079,6 +3075,20 @@ export class Game {
     if (!e.path.length) return [0, 0];
     const wx = e.path[0][0] + 0.5 - e.x, wz = e.path[0][1] + 0.5 - e.z, wd = Math.hypot(wx, wz);
     return [wx / wd, wz / wd];
+  }
+
+  // The tiles a creature of this kind whose feet are at height y on tile (sx, sz) walks through to get to
+  // (tx, tz), or as near as it can get. The path follows floors: each tile is reached on the floor the
+  // step from the last one lands on.
+  routeTo(sx, sz, y, tx, tz, kind) {
+    const r = bodyOf(kind), step = stepOf(kind), levels = new Map([[sx + ',' + sz, y]]);
+    return findPath(sx, sz, tx, tz, () => true, (ax, az, bx, bz) => {
+      const from = levels.get(ax + ',' + az) ?? this.ground(ax, az);
+      const to = floorFor(this.gen.tile(bx, bz), from, step);
+      if (to === null || !this.standTile(bx, bz, r, to)) return false;
+      if (!levels.has(bx + ',' + bz)) levels.set(bx + ',' + bz, to);
+      return true;
+    });
   }
 
   // y: the floor to appear on; left out, the surface
@@ -3144,6 +3154,10 @@ export class Game {
     const y = floors[(Math.random() * floors.length) | 0];
     if (!this.enemyCanStand(x + 0.5, z + 0.5, bodyOf(kind), y)) return null;
     if (this.world.lights().some((l) => Math.hypot(l.x - x, l.z - z) <= 6 && Math.abs(l.y - y) <= 3) || this.world.glowNear(x, z, y, 6)) return null;
+    // not in a pocket of rock that is sealed off from the player: from there it could never come
+    const route = this.routeTo(x, z, y, Math.floor(p.x), Math.floor(p.z), kind);
+    const end = route.length ? route[route.length - 1] : [x, z];
+    if (Math.hypot(end[0] - Math.floor(p.x), end[1] - Math.floor(p.z)) > 1.5) return null;
     const e = this.spawnEnemy(x + 0.5, z + 0.5, kind, y);
     e.cave = true;
     return e;
@@ -3455,7 +3469,7 @@ export class Game {
         }
       }
       // a castle that wants the player badly enough turns its towers on them too, if a shot would reach them
-      if (this.law.heat(w.castle) >= TOWERS_AT && reach(p) < best && !this.vehicle?.air && this.clearShot({ x: w.x, y: w.y + 0.3, z: w.z })) foe = p;
+      if (this.law.heat(w.castle) >= TOWERS_AT && reach(p) < best && !this.vehicle?.air && this.clearShot({ x: w.x, y: w.y + 0.3, z: w.z }, TOWER_CLEAR)) foe = p;
       w.target = foe;
     }
   }
@@ -3500,7 +3514,7 @@ export class Game {
     const x = w.x + Math.sin(w.yaw) * 0.7, y = w.y + 0.3, z = w.z + Math.cos(w.yaw) * 0.7;
     if (t === this.player) {
       const hit = soldierHit('soldier', rankLevel('soldier', w.might ?? 0)) * (spec.shot === 'ball' ? 1.6 : 1.2);
-      this.looseAtPlayer({ x, y, z }, spec.shot, hit, spec);
+      this.looseAtPlayer({ x, y, z }, spec.shot, hit, spec, TOWER_CLEAR);
       this.emit(spec.shot === 'ball' ? 'cannon' : 'bolt', { x, y, z, yaw: w.yaw });
       return;
     }
@@ -3521,19 +3535,19 @@ export class Game {
   // A shot loosed at the player from a castle (kind: 'arrow', 'bolt' or 'ball'): it flies straight at
   // where they stand now, so one who keeps moving can step out of its way. spec: the weapon's speed,
   // and a cannon ball's blast. It clears the parapet it was loosed over before anything can stop it.
-  looseAtPlayer(from, kind, hit, spec = null) {
+  looseAtPlayer(from, kind, hit, spec = null, clear = PARAPET_CLEAR) {
     const p = this.player, speed = spec?.speed ?? ARROW_SPEED;
     const dx = p.x - from.x, dy = p.y + 1 - from.y, dz = p.z - from.z, d = Math.hypot(dx, dy, dz) || 1;
     this.bolts.push({ kind, free: true, x: from.x, y: from.y, z: from.z, vx: dx / d, vy: dy / d, vz: dz / d, speed, hit,
-      blast: spec?.blast ?? 0, life: d / speed + 0.6, lift: 0, flown: 0, clear: Math.min(d * 0.5, PARAPET_CLEAR) });
+      blast: spec?.blast ?? 0, life: d / speed + 0.6, lift: 0, flown: 0, clear: Math.min(d * 0.5, clearAlong(clear, dx, dy, dz, d)) });
     if (kind === 'arrow') this.emit('arrow', { x: from.x, z: from.z });
   }
 
   // Would a shot loosed from here at the player reach them, past the parapet it is loosed over?
-  clearShot(from) {
+  clearShot(from, clear = PARAPET_CLEAR) {
     const p = this.player, dx = p.x - from.x, dy = p.y + 1 - from.y, dz = p.z - from.z, d = Math.hypot(dx, dy, dz) || 1;
     const pt = { x: 0, y: 0, z: 0 };
-    for (let t = Math.min(d * 0.5, PARAPET_CLEAR); t < d - 0.5; t += 0.25) {
+    for (let t = Math.min(d * 0.5, clearAlong(clear, dx, dy, dz, d)); t < d - 0.5; t += 0.25) {
       Object.assign(pt, { x: from.x + (dx / d) * t, y: from.y + (dy / d) * t, z: from.z + (dz / d) * t });
       if (this.arrowStop(pt)) return false;
     }

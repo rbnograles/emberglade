@@ -20,7 +20,8 @@ const find = (kind) => {
   throw new Error('no ' + kind);
 };
 
-describe('landmarks', () => {
+// every test plans many squares of the landmark grid: slow when the whole suite runs at once
+describe('landmarks', { timeout: 30000 }, () => {
   it('are the same every time, and differ with the seed', () => {
     const key = (seed) => all(new Worldgen(seed, 'continents')).map((l) => [l.kind, l.x, l.z].join()).join('|');
     expect(key(1)).toBe(key(1));

@@ -235,6 +235,10 @@ function well(plan, cx, cz, roof) {
   roofOver(plan, cx - 1, cx + 1, cz - 1, cz + 1, 0, roof);
 }
 
+// Where each kind of settlement keeps the Adventurers' Guild's board (see game/guild.js): in a castle,
+// in the smithy east of the road, by the guild master; in a village, on the square.
+export const GUILD_BOARD = { castle: [6, 7], village: [-3, -1] };
+
 const TREES = ['tree_oak', 'tree_pink', 'tree_yellow', 'tree_oak', 'tree_red'];
 
 // A village: a paved square with its hearth, a well and market stalls, two streets crossing there,
@@ -250,6 +254,7 @@ function village(rand) {
   plan.obj(0, 0, placed('campfire')); // the village hearth: warmth and cooking (it does not keep creatures off: see Game.nearCampfire)
   for (const [x, z] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) plan.obj(x, z, placed('lamp'));
   plan.obj(3, 1, placed('workbench'));
+  plan.obj(...GUILD_BOARD.village, placed('guild_board')); // the Adventurers' Guild's notice board
   well(plan, -3, -3, style.roof);
   // market stalls either side of the south street, out of the way of anyone crossing the square
   for (const x of [-2, 2]) {
@@ -362,6 +367,7 @@ function castle(rand, court) {
   plan.obj(7, 5, placed('campfire'));
   plan.obj(8, 7, placed('workbench'));
   plan.obj(8, 5, placed('cabinet'));
+  plan.obj(...GUILD_BOARD.castle, placed('guild_board')); // the Adventurers' Guild hall
 
   // ---- the paddock, the well and the green ----
   for (let z = -9; z <= -5; z++) for (let x = 8; x <= 11; x++) {
