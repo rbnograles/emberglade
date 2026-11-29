@@ -639,6 +639,8 @@ function interact() {
   // one still being built takes its next part; a finished one is boarded
   const near = game.vehicleNear();
   if (near && near.stage !== undefined) return void (game.fitPart(near) && sfx('ui'));
+  // running gear or plating in hand goes onto a finished one
+  if (near && game.held && ITEMS[game.held.id].upgrade) return void (game.upgradeVehicle(near) && sfx('ui'));
   if (game.board()) return;
   // a villager at hand comes before the things around them: see what they trade
   const villager = game.villagers.near();
@@ -1117,7 +1119,7 @@ function step(dt) {
   const swimming = game.swimming;
   const riding = game.vehicle;
   playerModel.gliding = game.gliding;
-  const speed = riding ? VEHICLES[riding.kind].speed : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale;
+  const speed = riding ? game.vehicleSpeed(riding) : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
   if (!panels.open) {
     const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
     if (view.active) fpYaw += turn;

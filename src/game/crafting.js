@@ -5,7 +5,7 @@ import { ROOF_COURSES } from '../world/castle-roofs.js';
 import { KEEPERS, carvingId } from './keepers.js';
 
 export const GRID = 3;
-const LEGEND = { '#': 'stone', '|': 'stick', W: 'wood', C: 'copper_bar', F: 'fiber', K: 'coal', H: 'hide', I: 'iron_bar', P: 'pearl', X: 'crystal', O: 'coral' };
+const LEGEND = { '#': 'stone', '|': 'stick', W: 'wood', C: 'copper_bar', F: 'fiber', K: 'coal', H: 'hide', I: 'iron_bar', P: 'pearl', X: 'crystal', O: 'coral', S: 'silver_bar', G: 'gold_bar', D: 'diamond', M: 'starmetal_bar' };
 
 export const RECIPES = [
   ...ROOF_COURSES.map(({ id, shape, tier }) => ({
@@ -65,6 +65,40 @@ export const RECIPES = [
   { out: 'woven_hat', n: 1, pattern: ['FFF', 'F.F'], station: 'workbench' },
   { out: 'woven_tunic', n: 1, pattern: ['F.F', 'FFF', 'FFF'], station: 'workbench' },
   { out: 'woven_boots', n: 1, pattern: ['F.F', 'F.F'], station: 'workbench' },
+  { out: 'silver_bar', n: 1, shapeless: ['silver_ore', 'coal'], station: 'campfire' },
+  { out: 'silver_drive', n: 1, shapeless: ['silver_bar', 'silver_bar', 'silver_bar', 'copper_bar'], station: 'workbench' },
+  { out: 'gold_drive', n: 1, shapeless: ['gold_bar', 'gold_bar', 'gold_bar', 'iron_bar'], station: 'workbench' },
+  { out: 'starmetal_drive', n: 1, shapeless: ['starmetal_bar', 'starmetal_bar', 'starmetal_bar', 'crystal'], station: 'workbench' },
+  { out: 'diamond_plating', n: 1, shapeless: ['diamond', 'diamond', 'diamond', 'iron_bar', 'iron_bar'], station: 'workbench' },
+  { out: 'gold_bar', n: 1, shapeless: ['gold_ore', 'coal'], station: 'campfire' },
+  { out: 'starmetal_bar', n: 1, shapeless: ['starmetal_ore', 'coal', 'coal'], station: 'campfire' },
+  { out: 'silver_axe', n: 1, pattern: ['SS', 'S|', '.|'], station: 'workbench' },
+  { out: 'silver_pickaxe', n: 1, pattern: ['SSS', '.|.', '.|.'], station: 'workbench' },
+  { out: 'silver_sword', n: 1, pattern: ['S', 'S', '|'], station: 'workbench' },
+  { out: 'gold_axe', n: 1, pattern: ['GG', 'G|', '.|'], station: 'workbench' },
+  { out: 'gold_pickaxe', n: 1, pattern: ['GGG', '.|.', '.|.'], station: 'workbench' },
+  { out: 'gold_sword', n: 1, pattern: ['G', 'G', '|'], station: 'workbench' },
+  { out: 'diamond_axe', n: 1, pattern: ['DD', 'D|', '.|'], station: 'workbench' },
+  { out: 'diamond_pickaxe', n: 1, pattern: ['DDD', '.|.', '.|.'], station: 'workbench' },
+  { out: 'diamond_sword', n: 1, pattern: ['D', 'D', '|'], station: 'workbench' },
+  { out: 'starmetal_axe', n: 1, pattern: ['MM', 'M|', '.|'], station: 'workbench' },
+  { out: 'starmetal_pickaxe', n: 1, pattern: ['MMM', '.|.', '.|.'], station: 'workbench' },
+  { out: 'starmetal_sword', n: 1, pattern: ['M', 'M', '|'], station: 'workbench' },
+  { out: 'iron_helmet', n: 1, pattern: ['III', 'I.I'], station: 'workbench' },
+  { out: 'iron_chestplate', n: 1, pattern: ['I.I', 'III', 'III'], station: 'workbench' },
+  { out: 'iron_boots', n: 1, pattern: ['I.I', 'I.I'], station: 'workbench' },
+  { out: 'silver_helmet', n: 1, pattern: ['SSS', 'S.S'], station: 'workbench' },
+  { out: 'silver_chestplate', n: 1, pattern: ['S.S', 'SSS', 'SSS'], station: 'workbench' },
+  { out: 'silver_boots', n: 1, pattern: ['S.S', 'S.S'], station: 'workbench' },
+  { out: 'gold_helmet', n: 1, pattern: ['GGG', 'G.G'], station: 'workbench' },
+  { out: 'gold_chestplate', n: 1, pattern: ['G.G', 'GGG', 'GGG'], station: 'workbench' },
+  { out: 'gold_boots', n: 1, pattern: ['G.G', 'G.G'], station: 'workbench' },
+  { out: 'diamond_helmet', n: 1, pattern: ['DDD', 'D.D'], station: 'workbench' },
+  { out: 'diamond_chestplate', n: 1, pattern: ['D.D', 'DDD', 'DDD'], station: 'workbench' },
+  { out: 'diamond_boots', n: 1, pattern: ['D.D', 'D.D'], station: 'workbench' },
+  { out: 'starmetal_helmet', n: 1, pattern: ['MMM', 'M.M'], station: 'workbench' },
+  { out: 'starmetal_chestplate', n: 1, pattern: ['M.M', 'MMM', 'MMM'], station: 'workbench' },
+  { out: 'starmetal_boots', n: 1, pattern: ['M.M', 'M.M'], station: 'workbench' },
   { out: 'copper_helmet', n: 1, pattern: ['CCC', 'C.C'], station: 'workbench' },
   { out: 'copper_chestplate', n: 1, pattern: ['C.C', 'CCC', 'CCC'], station: 'workbench' },
   { out: 'copper_boots', n: 1, pattern: ['C.C', 'C.C'], station: 'workbench' },
