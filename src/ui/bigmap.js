@@ -1,42 +1,140 @@
-import { BIOMES, SHORE, WATER_COLORS, roofColour } from '../world/biomes.js';
 import { KEEPER_BY_ID } from '../game/keepers.js';
 import { ITEMS } from '../game/items.js';
+import { placeName } from '../world/biomes.js';
+import {
+  CHUNK_PX, MIN_LEVEL, MAX_LEVEL, DETAIL_LEVEL, chunkTiles, chunkKey, levelFor, clampScale,
+  zoomAbout, visibleChunks, sampleChunk, roofTint, floorTint,
+} from './map-tiles.js';
 
-const CELLS = 300; // map cells across
-const PX = 2; // canvas pixels per cell
-const ZOOMS = [2, 4, 8, 16, 32, 64]; // world tiles per cell: 600 to 19,200 tiles across // world tiles per cell: 600 to 4800 tiles across
+const DEFAULT_SCALE = 0.5; // pixels per tile the first time the map opens: two tiles to the pixel
+const DRAG_THRESHOLD = 5; // screen pixels a press may wander and still count as a click
+const WHEEL_ZOOM = 0.0022; // zoom per wheel pixel: one notch of a mouse wheel is about ×1.25
+const PINCH_ZOOM = 0.012; // trackpad pinches arrive as small wheel steps with ctrl held
+const ZOOM_EASE = 18; // how quickly the view catches up with the wheel, per second
+const FLING_FRICTION = 4.5; // how quickly a flung map slows down, per second
+const MAX_FLING = 3000; // fastest a flung map travels, in screen pixels per second
+const PIXEL_BUDGET = 9e6; // cached chunk pixels kept before the least recently seen are let go
+const COMPOSE_MS = 6; // time per frame spent drawing objects onto newly arrived close-up chunks
+const BG = '#1c2542';
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 
-// Full-screen map of the world around the player. The terrain is generated from the seed, so it can
-// show land and sea you have never visited. Drawn a few rows per frame to keep the game responsive.
+const TREES = {
+  tree_oak: '#3e8034', tree_pine: '#265c34', tree_snowpine: '#b8d7e3', tree_orange: '#d97228', tree_red: '#b83b2c',
+  tree_yellow: '#d9b534', tree_pink: '#e88fb0', tree_purple: '#9d6bbf', tree_dead: '#6b625c',
+};
+const ORES = { rock_coal: '#242428', rock_copper: '#d4743b', rock_iron: '#b56d4c', rock_crystal: '#69e2f5', rock_rime: '#9ee8ff', rock_ember: '#ff6a1a' };
+
+// One object seen from above, filling a tile of P pixels whose top left corner is (x, y).
+function drawObject(c, id, x, y, P, obj) {
+  const cx = x + P / 2, cy = y + P / 2;
+  const dot = (r, color) => {
+    c.fillStyle = color;
+    c.beginPath();
+    c.arc(cx, cy, Math.max(0.8, r), 0, Math.PI * 2);
+    c.fill();
+  };
+  const box = (pad, color) => {
+    c.fillStyle = color;
+    c.fillRect(x + pad, y + pad, P - pad * 2, P - pad * 2);
+  };
+  if (id.startsWith('tree_')) {
+    if (P >= 8) {
+      c.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      c.beginPath();
+      c.arc(cx + P * 0.08, cy + P * 0.1, P * 0.42, 0, Math.PI * 2);
+      c.fill();
+    }
+    dot(P * 0.42, TREES[id] ?? TREES.tree_oak);
+    if (P >= 16) {
+      c.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      c.beginPath();
+      c.arc(cx - P * 0.13, cy - P * 0.13, P * 0.16, 0, Math.PI * 2);
+      c.fill();
+    }
+  } else if (id === 'boulder' || id.startsWith('rock_')) {
+    box(P * 0.16, '#7b7f86');
+    if (P >= 8) {
+      c.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      c.fillRect(x + P * 0.16, y + P * 0.16, P * 0.68, P * 0.14);
+    }
+    if (ORES[id]) box(P * 0.34, ORES[id]);
+  } else if (/chest|hoard|lostbag/.test(id)) {
+    box(P * 0.18, id === 'lostbag' ? '#c0392b' : '#9c632b');
+    c.strokeStyle = '#ffd24a';
+    c.lineWidth = Math.max(1, P * 0.08);
+    c.strokeRect(x + P * 0.18, y + P * 0.18, P * 0.64, P * 0.64);
+  } else if (/campfire|lamp|lantern|furnace|kiln/.test(id)) {
+    if (P >= 8) dot(P * 0.36, 'rgba(255, 170, 60, 0.35)');
+    dot(P * 0.2, '#ff8c24');
+  } else if (/stairs|steps/.test(id)) {
+    box(P * 0.08, id.startsWith('stone') || id.startsWith('brick') ? '#8b8e95' : '#9a6b3e');
+    if (P >= 12) {
+      c.fillStyle = 'rgba(0, 0, 0, 0.2)';
+      for (let k = 1; k < 4; k++) c.fillRect(x + P * 0.08, y + (P * k) / 4, P * 0.84, Math.max(1, P * 0.05));
+    }
+  } else if (/wall|door|fence|gate|window|arch|battlement|pier/.test(id)) {
+    box(Math.min(1, P * 0.06), /stone|brick|battlement|arch|pier|slit/.test(id) ? '#7d8087' : '#8f6239');
+    if (id.startsWith('door') || id === 'gate') box(P * 0.3, '#5a3a20');
+  } else if (id === 'soil') {
+    box(P * 0.06, '#6e4a2c');
+    if (P >= 12) {
+      c.fillStyle = obj?.crop >= 0 ? '#7cc24a' : 'rgba(0, 0, 0, 0.25)';
+      for (let k = 1; k < 4; k++) c.fillRect(x + P * 0.14, y + (P * k) / 4 - P * 0.04, P * 0.72, P * 0.08);
+    }
+  } else if (/bush|kelp|coral|clam|planter/.test(id)) {
+    dot(P * 0.26, id.startsWith('coral') ? '#e86f8c' : id === 'kelp' ? '#2c7a52' : id === 'clam' ? '#d8c7a8' : id === 'bush_bare' ? '#8a7a5a' : '#4a8f3b');
+  } else if (/bench|table|chair|shelf|cabinet|bed|irrigator|cairn/.test(id)) {
+    box(P * 0.2, id === 'bed' ? '#c25b5b' : '#a0703f');
+  } else if (P >= 12) {
+    // the small things on the ground only show right up close
+    const small = { flower: '#ffdf59', tallgrass: '#6cb54a', stick: '#8a6239', pebble: '#9a9ea5' }[id];
+    if (small) box(P * 0.4, small);
+    else dot(P * 0.16, '#d9cbb0');
+  }
+}
+
+/**
+ * The world map: a full-screen, pannable, zoomable view of the whole world.
+ *
+ * The land is drawn as square chunks at fixed zoom levels (see map-tiles.js), worked out by a few
+ * background workers and cached, so panning and zooming only ever wait for ground not yet seen.
+ * While a chunk is on its way, the same ground is stretched from a coarser level already in the cache,
+ * or shrunk from a finer one, so the view never goes blank. Zooming eases towards each wheel step
+ * around the cursor; dragging pans and can be flung; two fingers pinch. From DETAIL_LEVEL up each tile
+ * also shows its tree, rock or ore, chest, campfire, wall, floor and roof, as the world has them now.
+ */
 export class BigMap {
   constructor(game) {
     this.game = game;
     this.root = document.getElementById('bigmap');
     this.canvas = this.root.querySelector('canvas');
-    this.canvas.width = this.canvas.height = CELLS * PX;
     this.ctx = this.canvas.getContext('2d');
     this.info = this.root.querySelector('.info');
-    this.zoom = 1;
-    this.row = CELLS; // next row to draw; CELLS means finished
-    this.root.addEventListener('wheel', (e) => {
-      e.stopPropagation();
-      this.zoom = Math.max(0, Math.min(ZOOMS.length - 1, this.zoom + Math.sign(e.deltaY)));
-      this.start();
-    });
-    this.root.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-      if (e.target === this.root) this.hide();
-    });
-    // click the map to pin a marker there; click a marker again to take it away
-    this.canvas.addEventListener('mousedown', (e) => {
-      if (this.row < CELLS) return; // still drawing
-      const box = this.canvas.getBoundingClientRect(), step = ZOOMS[this.zoom];
-      const wx = this.centre.x + ((e.clientX - box.left) / box.width - 0.5) * CELLS * step;
-      const wz = this.centre.z + ((e.clientY - box.top) / box.height - 0.5) * CELLS * step;
-      this.game.toggleMarker(wx, wz, step * 5);
-      this.drawMarkers();
-    });
+    this.scale = DEFAULT_SCALE; // screen pixels per world tile, kept between openings
+    this.cx = 0; // world tile at the middle of the screen
+    this.cz = 0;
+    this.width = 0; // canvas size in CSS pixels
+    this.height = 0;
+    this.dpr = 1;
+    this.chunks = new Map(); // chunkKey -> { level, cx, cz, req, state, n, small, canvas, objs, names, stale, used }
+    this.pixels = 0; // pixels held by cached chunks
+    this.wanted = []; // chunks to work out next, most wanted first
+    this.workers = null; // started the first time the map opens; empty when workers are unavailable
+    this.requests = 0;
+    this.sentGround = null; // the dug and built-up ground the workers were last given
+    this.groundVersion = -1;
+    this.zoomGoal = null; // { scale, sx, sy }: where the wheel is easing the view, about screen point sx, sy
+    this.fling = null; // { vx, vy } in screen pixels per second, after a drag is let go
+    this.pointers = new Map(); // pointerId -> { x, y } while pressed
+    this.gesture = null;
+    this.cursor = null; // [x, y] of the mouse over the map, for naming the place under it
+    this.frame = 0;
+    this.last = 0;
+    this.lastDraw = 0;
+    this.dirty = true;
+    this.infoText = '';
+    this.coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    this.bind();
   }
 
   get open() { return !this.root.classList.contains('hidden'); }
@@ -46,52 +144,565 @@ export class BigMap {
     else this.show();
   }
 
+  // Opens the map on the player, or on a place being surveyed ({ name, distance, x, z }).
   show(survey = null) {
     this.survey = survey;
     this.root.classList.remove('hidden');
+    this.resize();
+    this.startWorkers();
+    this.syncGround();
+    // what stands on the land may have changed since the map was last open: draw it again as it is now
+    for (const rec of this.chunks.values()) if (rec.level >= DETAIL_LEVEL && rec.state === 'ready') rec.stale = true;
+    const at = survey ?? this.game.player;
+    this.cx = at.x;
+    this.cz = at.z;
+    this.zoomGoal = null;
+    this.fling = null;
+    this.last = performance.now();
+    this.dirty = true;
     this.game.encounters.visit(this.game, 'travel:map');
-    this.start();
+    this.update();
   }
 
-  hide() { this.root.classList.add('hidden'); }
-
-  start() {
-    const p = this.survey ?? this.game.player;
-    this.centre = { x: Math.floor(p.x), z: Math.floor(p.z) };
-    this.row = 0;
-    this.ctx.fillStyle = '#1c2542';
-    this.ctx.fillRect(0, 0, CELLS * PX, CELLS * PX);
-    const span = CELLS * ZOOMS[this.zoom];
-    const route = this.survey ? this.survey.name + ' · ' + this.survey.distance + ' tiles away · ' : '';
-    this.info.textContent = route + `${span} × ${span} tiles · click to place or remove a marker · scroll to zoom · M or Esc to close`;
+  hide() {
+    this.pointers.clear();
+    this.gesture = null;
+    this.fling = null;
+    this.zoomGoal = null;
+    this.canvas.classList.remove('dragging');
+    this.root.classList.add('hidden');
   }
 
-  colour(t) {
-    if (t.slabs) return roofColour(t); // seen from above, an arch or an overhang shows the top of its rock
-    if (t.boiling) return t.bed < -5 ? 0x8a3524 : 0xb0502e; // the boiling sea
-    if (t.salt) return t.bed < -12 ? 0x24558f : t.bed < -7 ? 0x2f6aa8 : t.bed < -3 ? 0x3d7fbd : t.bed < -1.2 ? 0x4f9fd6 : 0x74bfe8;
-    if (t.lava) return 0xff7a1a;
-    if (t.ice) return 0xbfe6f5;
-    if (t.water) return WATER_COLORS[0];
-    if (t.shore) return SHORE.ground[0];
-    const c = BIOMES[t.biome].ground[0];
-    if (t.biome !== 'mountain') return c;
-    // mountains darken with height so the ranges read as relief
-    const k = Math.max(0.45, 1 - t.h / 40);
-    return (((c >> 16) * k) << 16) | ((((c >> 8) & 255) * k) << 8) | ((c & 255) * k);
+  // Called every frame by the game loop.
+  update() {
+    if (!this.open) return;
+    const now = performance.now(), dt = Math.min(0.05, Math.max(0, now - this.last) / 1000);
+    this.last = now;
+    const goal = this.zoomGoal;
+    if (goal) {
+      const a = Math.log(this.scale), b = Math.log(goal.scale);
+      const next = Math.abs(b - a) < 0.003 ? goal.scale : Math.exp(a + (b - a) * (1 - Math.exp(-ZOOM_EASE * dt)));
+      if (next === goal.scale) this.zoomGoal = null;
+      this.setScale(next, goal.sx, goal.sy);
+    }
+    if (this.fling) {
+      const f = this.fling, k = Math.exp(-FLING_FRICTION * dt);
+      this.cx -= (f.vx * dt) / this.scale;
+      this.cz -= (f.vy * dt) / this.scale;
+      f.vx *= k;
+      f.vy *= k;
+      if (Math.hypot(f.vx, f.vy) < 15) this.fling = null;
+      this.dirty = true;
+    }
+    if (now - this.lastDraw > 250) this.dirty = true; // the player, vehicles and quests move on
+    if (this.dirty) {
+      this.dirty = false;
+      this.lastDraw = now;
+      this.draw();
+      this.updateInfo();
+    }
+    this.pump();
   }
 
-  toCanvas(wx, wz) {
-    const step = ZOOMS[this.zoom];
-    return [((wx - this.centre.x) / step + CELLS / 2) * PX, ((wz - this.centre.z) / step + CELLS / 2) * PX];
+  // ---------- input ----------
+
+  bind() {
+    const c = this.canvas;
+    this.root.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.deltaY) return;
+      const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? this.height : 1; // lines: Firefox's 3 a notch ≈ 100 px
+      const dy = Math.max(-240, Math.min(240, e.deltaY * unit));
+      const [sx, sy] = this.point(e);
+      this.zoomBy(Math.exp(-dy * (e.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM)), sx, sy);
+    }, { passive: false });
+    this.root.addEventListener('mousedown', (e) => e.stopPropagation());
+    const button = (id, fn) => this.root.querySelector(id)?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fn();
+    });
+    button('#map-in', () => this.zoomBy(2));
+    button('#map-out', () => this.zoomBy(0.5));
+    button('#map-center', () => {
+      const p = this.game.player;
+      this.cx = p.x;
+      this.cz = p.z;
+      this.fling = null;
+      this.dirty = true;
+    });
+    addEventListener('keydown', (e) => {
+      if (!this.open || e.repeat) return;
+      if (e.key === '+' || e.key === '=') this.zoomBy(2);
+      else if (e.key === '-' || e.key === '_') this.zoomBy(0.5);
+    });
+
+    c.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.stopPropagation();
+      try { c.setPointerCapture(e.pointerId); } catch {}
+      const [x, y] = this.point(e);
+      this.pointers.set(e.pointerId, { x, y });
+      this.fling = null;
+      this.beginGesture(this.pointers.size > 1);
+    });
+    c.addEventListener('pointermove', (e) => {
+      const [x, y] = this.point(e);
+      this.hoverAt(x, y);
+      const p = this.pointers.get(e.pointerId), g = this.gesture;
+      if (!p || !g) return;
+      p.x = x;
+      p.y = y;
+      if (g.kind === 'pinch') return this.pinch(g);
+      if (!g.moved && Math.hypot(x - g.x0, y - g.y0) < DRAG_THRESHOLD) return;
+      if (!g.moved) {
+        g.moved = true;
+        c.classList.add('dragging');
+      }
+      // fling speed, smoothed over the last few moves; a single jump of the pointer must not hurl the map
+      const now = performance.now(), dt = Math.max(16, now - g.t) / 1000;
+      g.vx = g.vx * 0.5 + ((x - g.lx) / dt) * 0.5;
+      g.vy = g.vy * 0.5 + ((y - g.ly) / dt) * 0.5;
+      const speed = Math.hypot(g.vx, g.vy);
+      if (speed > MAX_FLING) {
+        g.vx *= MAX_FLING / speed;
+        g.vy *= MAX_FLING / speed;
+      }
+      this.cx -= (x - g.lx) / this.scale;
+      this.cz -= (y - g.ly) / this.scale;
+      g.lx = x;
+      g.ly = y;
+      g.t = now;
+      this.dirty = true;
+    });
+    const release = (e) => {
+      const p = this.pointers.get(e.pointerId);
+      if (!p) return;
+      this.pointers.delete(e.pointerId);
+      try { c.releasePointerCapture(e.pointerId); } catch {}
+      const g = this.gesture;
+      // one finger of a pinch lifted: carry on panning with the other, and never count it as a click
+      if (this.pointers.size) return this.beginGesture(true);
+      this.gesture = null;
+      c.classList.remove('dragging');
+      if (e.type !== 'pointerup' || !g || g.kind !== 'pan') return;
+      if (!g.moved) return this.mark(p.x, p.y);
+      if (performance.now() - g.t < 90 && Math.hypot(g.vx, g.vy) > 150) this.fling = { vx: g.vx, vy: g.vy };
+    };
+    c.addEventListener('pointerup', release);
+    c.addEventListener('pointercancel', release);
+    c.addEventListener('pointerleave', () => {
+      if (this.pointers.size) return;
+      this.cursor = null;
+      if (this.open) this.updateInfo();
+    });
+    addEventListener('resize', () => {
+      if (this.open && this.resize()) this.dirty = true;
+    });
   }
 
-  // diamond: the player's own markers are diamonds, everything else a dot
+  // A pan with one pointer down, a pinch with two. `moved` keeps a gesture that grew out of another from
+  // ending in a click.
+  beginGesture(moved) {
+    const pts = [...this.pointers.values()];
+    if (pts.length >= 2) {
+      const [a, b] = pts;
+      const [wx, wz] = this.toWorld((a.x + b.x) / 2, (a.y + b.y) / 2);
+      this.zoomGoal = null;
+      this.gesture = { kind: 'pinch', d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), s0: this.scale, wx, wz };
+      return;
+    }
+    const [p] = pts;
+    this.gesture = { kind: 'pan', x0: p.x, y0: p.y, lx: p.x, ly: p.y, t: performance.now(), vx: 0, vy: 0, moved };
+  }
+
+  pinch(g) {
+    const [a, b] = this.pointers.values();
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    this.scale = clampScale((g.s0 * Math.hypot(a.x - b.x, a.y - b.y)) / g.d0);
+    this.cx = g.wx - (mx - this.width / 2) / this.scale;
+    this.cz = g.wz - (my - this.height / 2) / this.scale;
+    this.dirty = true;
+  }
+
+  zoomBy(factor, sx = this.width / 2, sy = this.height / 2) {
+    const scale = clampScale((this.zoomGoal?.scale ?? this.scale) * factor);
+    this.zoomGoal = { scale, sx, sy };
+    this.fling = null;
+  }
+
+  setScale(scale, sx, sy) {
+    const at = zoomAbout(this.view(), scale, sx, sy);
+    this.cx = at.cx;
+    this.cz = at.cz;
+    this.scale = scale;
+    this.dirty = true;
+  }
+
+  // A click places a marker there, or removes the one already there.
+  mark(x, y) {
+    const [wx, wz] = this.toWorld(x, y);
+    this.game.toggleMarker(wx, wz, Math.max(0.75, 12 / this.scale));
+    this.dirty = true;
+  }
+
+  hoverAt(x, y) {
+    this.cursor = [x, y];
+    this.updateInfo();
+  }
+
+  point(e) {
+    const box = this.canvas.getBoundingClientRect();
+    if (!box.width || (!e.clientX && !e.clientY)) return [this.width / 2, this.height / 2];
+    return [e.clientX - box.left, e.clientY - box.top];
+  }
+
+  view() { return { cx: this.cx, cz: this.cz, scale: this.scale, width: this.width, height: this.height }; }
+
+  toWorld(x, y) { return [this.cx + (x - this.width / 2) / this.scale, this.cz + (y - this.height / 2) / this.scale]; }
+
+  toScreen(wx, wz) { return [this.width / 2 + (wx - this.cx) * this.scale, this.height / 2 + (wz - this.cz) * this.scale]; }
+
+  // Matches the canvas to its size on screen, at up to twice the pixel density for sharp labels.
+  resize() {
+    const w = Math.max(1, Math.round(this.canvas.clientWidth || innerWidth || 800));
+    const h = Math.max(1, Math.round(this.canvas.clientHeight || innerHeight || 600));
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (w === this.width && h === this.height && dpr === this.dpr) return false;
+    this.width = w;
+    this.height = h;
+    this.dpr = dpr;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.dirty = true;
+    return true;
+  }
+
+  // The place under the cursor, how much of the world is on screen, and how to work the map.
+  updateInfo() {
+    const g = this.game, s = this.scale;
+    const route = this.survey ? `${this.survey.name} · ${this.survey.distance} tiles away · ` : '';
+    let here = '';
+    if (this.cursor) {
+      const [wx, wz] = this.toWorld(...this.cursor), x = Math.floor(wx), z = Math.floor(wz);
+      const t = g.gen.tile(x, z), st = g.gen.settlementAt?.(x, z);
+      here = `${st?.name ?? (t.salt ? 'Sea' : t.water ? 'Water' : placeName(t))} (${x}, ${z}) · `;
+    }
+    const span = `${Math.round(this.width / s).toLocaleString()} × ${Math.round(this.height / s).toLocaleString()} tiles`;
+    const help = this.coarse ? 'drag to pan · pinch to zoom · tap to mark' : 'drag to pan · scroll to zoom · click to mark · M or Esc to close';
+    const text = `${route}${here}${span} · ${help}`;
+    if (text !== this.infoText) this.info.textContent = this.infoText = text;
+  }
+
+  // ---------- chunks ----------
+
+  startWorkers() {
+    if (this.workers) return;
+    this.workers = [];
+    if (typeof Worker === 'undefined') return;
+    const count = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2));
+    try {
+      for (let i = 0; i < count; i++) {
+        const w = new Worker(new URL('./map-worker.js', import.meta.url), { type: 'module' });
+        w.job = null;
+        w.onmessage = (e) => this.received(w, e.data);
+        w.onerror = (e) => {
+          e.preventDefault?.();
+          this.stopWorkers();
+        };
+        w.postMessage({ type: 'init', seed: this.game.gen.seed, kind: this.game.gen.kind });
+        this.workers.push(w);
+      }
+    } catch {
+      this.stopWorkers();
+    }
+  }
+
+  // Without workers the map still works, a chunk per frame on the page.
+  stopWorkers() {
+    for (const w of this.workers ?? []) w.terminate();
+    this.workers = [];
+    for (const [key, rec] of this.chunks) if (rec.state === 'pending') this.chunks.delete(key);
+    this.dirty = true;
+  }
+
+  // Gives the workers the ground the player has dug or built up since they last saw it, and forgets
+  // the close-up chunks over the tiles that changed.
+  syncGround() {
+    const gen = this.game.gen, version = gen.groundVersion ?? 0;
+    if (version === this.groundVersion) return;
+    this.groundVersion = version;
+    const before = this.sentGround;
+    this.sentGround = new Map(gen.ground);
+    if (this.workers.length && (before || gen.ground.size)) {
+      const ground = [...gen.ground];
+      try {
+        for (const w of this.workers) w.postMessage({ type: 'ground', ground });
+      } catch {}
+    }
+    if (!before) return;
+    const changed = [];
+    for (const [k, v] of gen.ground) if (before.get(k) !== v) changed.push(k);
+    for (const k of before.keys()) if (!gen.ground.has(k)) changed.push(k);
+    for (const k of changed) {
+      const [x, z] = k.split(',').map(Number);
+      for (let level = 1; level <= MAX_LEVEL; level++) {
+        const span = chunkTiles(level);
+        this.forget(chunkKey(level, Math.floor(x / span), Math.floor(z / span)));
+      }
+    }
+  }
+
+  forget(key) {
+    const rec = this.chunks.get(key);
+    if (!rec) return;
+    this.chunks.delete(key);
+    if (rec.state === 'ready') this.pixels -= weight(rec);
+  }
+
+  // Hands the most wanted chunks to idle workers (or works one out here when there are none).
+  pump() {
+    const idle = this.workers?.length ? this.workers.filter((w) => !w.job) : null;
+    if (idle && !idle.length) return;
+    while (this.wanted.length) {
+      const { level, cx, cz } = this.wanted.shift();
+      const key = chunkKey(level, cx, cz);
+      if (this.chunks.has(key)) continue;
+      const rec = { key, level, cx, cz, req: ++this.requests, state: 'pending', used: this.frame };
+      this.chunks.set(key, rec);
+      if (!idle) return this.received(null, { key, req: rec.req, ...sampleChunk(this.game.gen, level, cx, cz) });
+      const w = idle.pop();
+      w.job = key;
+      w.postMessage({ type: 'chunk', key, req: rec.req, level, cx, cz });
+      if (!idle.length) return;
+    }
+  }
+
+  received(worker, data) {
+    if (worker) worker.job = null;
+    const rec = this.chunks.get(data.key);
+    if (rec && rec.req === data.req && this.ctx) {
+      const small = document.createElement('canvas');
+      small.width = small.height = data.n;
+      small.getContext('2d').putImageData(new ImageData(data.pixels, data.n, data.n), 0, 0);
+      Object.assign(rec, { state: 'ready', n: data.n, small, objs: data.objs, names: data.names, canvas: null });
+      rec.stale = rec.level >= DETAIL_LEVEL; // its objects are still to be drawn
+      this.pixels += weight(rec);
+      this.dirty = true;
+      this.evict();
+    }
+    if (worker) this.pump();
+  }
+
+  // Lets go of the chunks seen longest ago once the cache holds too many pixels.
+  evict() {
+    if (this.pixels <= PIXEL_BUDGET) return;
+    const ready = [...this.chunks.values()].filter((r) => r.state === 'ready' && r.used < this.frame).sort((a, b) => a.used - b.used);
+    for (const rec of ready) {
+      if (this.pixels <= PIXEL_BUDGET * 0.8) break;
+      this.forget(rec.key);
+    }
+  }
+
+  // Draws the trees, rocks, floors, roofs and torches of a close-up chunk over its terrain.
+  compose(rec) {
+    if (!rec.canvas) {
+      rec.canvas = document.createElement('canvas');
+      rec.canvas.width = rec.canvas.height = CHUNK_PX;
+    }
+    const c = rec.canvas.getContext('2d'), n = rec.n, P = CHUNK_PX / n;
+    const world = this.game.world, over = world?.over;
+    const x0 = rec.cx * n, z0 = rec.cz * n;
+    c.imageSmoothingEnabled = false;
+    c.drawImage(rec.small, 0, 0, CHUNK_PX, CHUNK_PX);
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const tx = x0 + i, tz = z0 + j, x = i * P, y = j * P;
+        const floor = world?.getFloor?.(tx, tz);
+        if (floor) {
+          c.fillStyle = hex(floorTint(floor));
+          c.fillRect(x, y, P, P);
+        }
+        let obj, id;
+        if (over) {
+          obj = over.get(tx + ',' + tz);
+          const k = rec.objs[j * n + i];
+          id = obj ? (obj.t === 'empty' ? null : obj.t) : k ? rec.names[k - 1] : null;
+        } else {
+          obj = world?.get?.(tx, tz);
+          id = obj?.t;
+        }
+        if (id) drawObject(c, id, x, y, P, obj);
+        const roof = world?.getRoof?.(tx, tz);
+        if (roof) {
+          c.globalAlpha = P >= 32 ? 0.55 : 1; // right up close, see into the rooms below
+          c.fillStyle = hex(roofTint(roof));
+          c.fillRect(x, y, P, P);
+          c.globalAlpha = 1;
+          if (P >= 8) {
+            c.strokeStyle = 'rgba(28, 37, 66, 0.4)';
+            c.lineWidth = 1;
+            c.strokeRect(x + 0.5, y + 0.5, P - 1, P - 1);
+          }
+        }
+        if (P >= 16) {
+          c.strokeStyle = 'rgba(0, 0, 0, 0.08)';
+          c.lineWidth = 1;
+          c.strokeRect(x + 0.5, y + 0.5, P - 1, P - 1);
+        }
+      }
+    }
+    if (P >= 8 && world?.torches?.size) {
+      for (const key of world.torches.keys()) {
+        const [tx, tz] = key.split(',').map(Number);
+        if (tx < x0 || tx >= x0 + n || tz < z0 || tz >= z0 + n) continue;
+        const x = (tx - x0 + 0.5) * P, y = (tz - z0 + 0.5) * P;
+        c.fillStyle = 'rgba(255, 207, 77, 0.3)';
+        c.beginPath();
+        c.arc(x, y, P * 0.4, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#ffcf4d';
+        c.beginPath();
+        c.arc(x, y, Math.max(1.5, P * 0.14), 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    rec.stale = false;
+  }
+
+  // Where a chunk lands on the canvas, in device pixels, with edges rounded so neighbours meet exactly.
+  rect(level, cx, cz) {
+    const span = chunkTiles(level), s = this.scale, d = this.dpr;
+    const sx = (wx) => Math.round((this.width / 2 + (wx - this.cx) * s) * d);
+    const sy = (wz) => Math.round((this.height / 2 + (wz - this.cz) * s) * d);
+    const x = sx(cx * span), y = sy(cz * span);
+    return { x, y, w: sx((cx + 1) * span) - x, h: sy((cz + 1) * span) - y };
+  }
+
+  // Fills in for a chunk not worked out yet: the same ground stretched from a coarser level, with any
+  // finer chunks already seen drawn over it. False when there is nothing to show.
+  fallback(level, cx, cz, rect) {
+    const c = this.ctx;
+    let drawn = false;
+    for (let k = 1; level - k >= MIN_LEVEL; k++) {
+      const f = 2 ** k, px = Math.floor(cx / f), pz = Math.floor(cz / f);
+      const p = this.chunks.get(chunkKey(level - k, px, pz));
+      if (p?.state !== 'ready') continue;
+      const img = p.canvas ?? p.small, sw = img.width / f, sh = img.height / f;
+      c.drawImage(img, (cx - px * f) * sw, (cz - pz * f) * sh, sw, sh, rect.x, rect.y, rect.w, rect.h);
+      p.used = this.frame;
+      drawn = true;
+      break;
+    }
+    if (level < MAX_LEVEL) {
+      for (let q = 0; q < 4; q++) {
+        const fx = cx * 2 + (q & 1), fz = cz * 2 + (q >> 1);
+        const fine = this.chunks.get(chunkKey(level + 1, fx, fz));
+        if (fine?.state !== 'ready') continue;
+        const r = this.rect(level + 1, fx, fz);
+        c.drawImage(fine.canvas ?? fine.small, r.x, r.y, r.w, r.h);
+        fine.used = this.frame;
+        drawn = true;
+      }
+    }
+    return drawn;
+  }
+
+  draw() {
+    this.frame++;
+    const c = this.ctx;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.imageSmoothingEnabled = false;
+    c.fillStyle = BG;
+    c.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    const level = levelFor(this.scale), until = performance.now() + COMPOSE_MS;
+    for (const { cx, cz } of visibleChunks(this.view(), level)) {
+      const rect = this.rect(level, cx, cz), rec = this.chunks.get(chunkKey(level, cx, cz));
+      if (rec?.state !== 'ready') {
+        this.fallback(level, cx, cz, rect);
+        continue;
+      }
+      if (rec.stale) {
+        if (performance.now() < until) this.compose(rec);
+        else this.dirty = true; // more next frame
+      }
+      rec.used = this.frame;
+      c.drawImage(rec.canvas ?? rec.small, rect.x, rect.y, rect.w, rect.h);
+    }
+    this.plan();
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.drawMarkers();
+    this.drawScaleBar();
+  }
+
+  // Decides which chunks to work out next: for where a zoom is heading, not the frames on the way.
+  // A coarse chunk under ground with nothing to show yet comes first, so the whole screen fills fast.
+  plan() {
+    const goal = this.zoomGoal;
+    const view = goal ? { ...zoomAbout(this.view(), goal.scale, goal.sx, goal.sy), scale: goal.scale, width: this.width, height: this.height } : this.view();
+    const level = levelFor(view.scale), coarse = Math.max(MIN_LEVEL, level - 3);
+    const missing = ({ cx, cz }, l = level) => !this.chunks.has(chunkKey(l, cx, cz));
+    const first = [], next = [], seen = new Set();
+    for (const ch of visibleChunks(view, level, 1)) {
+      if (!missing(ch)) continue;
+      next.push({ level, cx: ch.cx, cz: ch.cz });
+      if (coarse === level || this.covered(level, ch.cx, ch.cz)) continue;
+      const f = 2 ** (level - coarse), pc = { cx: Math.floor(ch.cx / f), cz: Math.floor(ch.cz / f) }, key = chunkKey(coarse, pc.cx, pc.cz);
+      if (!seen.has(key) && missing(pc, coarse)) first.push({ level: coarse, ...pc });
+      seen.add(key);
+    }
+    this.wanted = first.concat(next);
+  }
+
+  // Whether some coarser chunk already in the cache (or on its way) covers this one.
+  covered(level, cx, cz) {
+    for (let k = 1; level - k >= MIN_LEVEL; k++) {
+      const f = 2 ** k;
+      if (this.chunks.has(chunkKey(level - k, Math.floor(cx / f), Math.floor(cz / f)))) return true;
+    }
+    return false;
+  }
+
+  // A bar of a round number of tiles in the top left corner, over any markers held at the edge there.
+  drawScaleBar() {
+    const c = this.ctx, most = 120 / this.scale;
+    const pow = 10 ** Math.floor(Math.log10(most));
+    const tiles = [5, 2, 1].map((m) => m * pow).find((v) => v <= most) ?? pow;
+    const len = tiles * this.scale, x = 22, y = 26;
+    const label = `${tiles.toLocaleString()} ${tiles === 1 ? 'tile' : 'tiles'}`;
+    c.font = '800 12px Nunito, sans-serif';
+    c.fillStyle = 'rgba(28, 37, 66, 0.84)';
+    c.beginPath();
+    const w = Math.max(len, c.measureText(label).width) + 20;
+    if (c.roundRect) c.roundRect(x - 10, y - 14, w, 38, 10);
+    else c.rect(x - 10, y - 14, w, 38);
+    c.fill();
+    c.lineCap = 'round';
+    for (const [width, color] of [[5, BG], [2, '#ffffff']]) {
+      c.lineWidth = width;
+      c.strokeStyle = color;
+      c.beginPath();
+      c.moveTo(x, y - 5);
+      c.lineTo(x, y);
+      c.lineTo(x + len, y);
+      c.lineTo(x + len, y - 5);
+      c.stroke();
+    }
+    c.textAlign = 'left';
+    c.lineWidth = 3;
+    c.strokeStyle = BG;
+    c.strokeText(label, x, y + 16);
+    c.fillStyle = '#ffffff';
+    c.fillText(label, x, y + 16);
+  }
+
+  // A dot (or a diamond, for quests, disasters and the player's own markers) with its name beside it,
+  // held at the edge of the screen when the place is off it.
   marker(wx, wz, color, label, diamond = false) {
-    const [x, y] = this.toCanvas(wx, wz), c = this.ctx, max = CELLS * PX - 8;
-    const cx = Math.max(8, Math.min(max, x)), cy = Math.max(8, Math.min(max, y));
+    const [x, y] = this.toScreen(wx, wz), c = this.ctx;
+    const cx = Math.max(8, Math.min(this.width - 8, x)), cy = Math.max(8, Math.min(this.height - 8, y));
     c.fillStyle = color;
-    c.strokeStyle = diamond ? '#ffffff' : '#1c2542';
+    c.strokeStyle = diamond ? '#ffffff' : BG;
     c.lineWidth = 2;
     c.beginPath();
     if (diamond) {
@@ -105,63 +716,38 @@ export class BigMap {
     c.stroke();
     c.font = '800 12px Nunito, sans-serif';
     c.lineWidth = 3;
-    c.strokeStyle = '#1c2542';
-    // near the right edge the label goes to the left of its dot, so it is never cut off
-    const left = cx + 9 + c.measureText(label).width > CELLS * PX;
+    c.strokeStyle = BG;
+    const left = cx + 9 + c.measureText(label).width > this.width;
     c.textAlign = left ? 'right' : 'left';
     c.strokeText(label, cx + (left ? -9 : 9), cy + 4);
     c.fillStyle = '#ffffff';
     c.fillText(label, cx + (left ? -9 : 9), cy + 4);
   }
 
-  // Call every frame while open.
-  update() {
-    if (!this.open || this.row >= CELLS) return;
-    const g = this.game, step = ZOOMS[this.zoom], c = this.ctx;
-    const end = Math.min(CELLS, this.row + 12);
-    for (let j = this.row; j < end; j++) {
-      const wz = this.centre.z + (j - CELLS / 2) * step;
-      for (let i = 0; i < CELLS; i++) {
-        c.fillStyle = hex(this.colour(g.gen.tile(this.centre.x + (i - CELLS / 2) * step, wz)));
-        c.fillRect(i * PX, j * PX, PX, PX);
-      }
-    }
-    this.row = end;
-    if (this.row < CELLS) return;
-    // finished: keep the bare terrain, so markers can be redrawn without generating it again
-    this.terrain = c.getImageData(0, 0, CELLS * PX, CELLS * PX);
-    this.drawMarkers();
-  }
-
   drawMarkers() {
-    const g = this.game, p = g.player, c = this.ctx;
-    c.putImageData(this.terrain, 0, 0);
+    const g = this.game, p = g.player;
     for (const v of g.vehicles) this.marker(v.x, v.z, '#ff9a3a', ITEMS[v.kind]?.name ?? 'Vehicle');
     if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack');
-    // where the jobs taken for villagers are to be done: a lair, or the settlement a parcel is for
     for (const q of g.quests.list) if (q.x !== undefined) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', q.type === 'hunt' ? `Lair: ${q.name}` : q.type === 'track' ? 'Trail' : `Parcel for ${q.toName}`, true);
     this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
     const home = g.wakeCheckpoint();
     if (home.kind !== 'start') this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind]);
-    // the two harsh regions are named where their hearts lie
     this.marker(g.gen.frostCentre.x, g.gen.frostCentre.z, '#bfe6f5', 'Frozen Wastes');
     this.marker(g.gen.heatCentre.x, g.gen.heatCentre.z, '#ff7a1a', 'Volcanic Lands');
-    // keepers: a grey "?" bearing until you find the site, then its name, then a gold tick once restored
     for (const [id, site] of g.encounters.sites) {
       const k = KEEPER_BY_ID[id];
       if (g.encounters.restored.has(id)) this.marker(site.x, site.z, '#ffd24a', k.site + ' ✓');
       else if (g.encounters.discovered.has(id)) this.marker(site.x, site.z, '#ff6a8a', k.name);
       else this.marker(site.x, site.z, '#9a92a6', '? ' + k.habitat);
     }
-    // the territories of the great creatures you have seen: dark red, or grey while the one there is dead
     for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
     const dis = g.disasters.current;
     if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Disaster: ${dis.name}`, true);
-    // villages and castles, when zoomed in enough for their names to be read
-    if (ZOOMS[this.zoom] <= 8) {
-      const reach = (CELLS * ZOOMS[this.zoom]) / 2;
-      for (const st of g.gen.settlementsNear(this.centre.x, this.centre.z, reach * 1.4)) {
-        if (Math.abs(st.x - this.centre.x) > reach || Math.abs(st.z - this.centre.z) > reach) continue;
+    // villages and castles are named once the map is close enough for them not to crowd each other
+    if (this.scale >= 0.25) {
+      const reachX = this.width / (2 * this.scale), reachZ = this.height / (2 * this.scale);
+      for (const st of g.gen.settlementsNear(this.cx, this.cz, Math.hypot(reachX, reachZ))) {
+        if (Math.abs(st.x - this.cx) > reachX || Math.abs(st.z - this.cz) > reachZ) continue;
         this.marker(st.x, st.z, st.kind === 'village' ? '#f2c94c' : '#c9c9d6', st.name);
       }
     }
@@ -170,3 +756,6 @@ export class BigMap {
     this.marker(p.x, p.z, '#ffffff', 'You');
   }
 }
+
+// Pixels a cached chunk holds: its terrain, and the full-size picture of a close-up chunk.
+const weight = (rec) => rec.n * rec.n + (rec.level >= DETAIL_LEVEL ? CHUNK_PX * CHUNK_PX : 0);
