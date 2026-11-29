@@ -1,5 +1,5 @@
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, MYTHICS_OF, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
+import { LORE, MYTHICS_OF, DENIZENS_OF, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
 import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder, creatureSections, creatureWhere } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
@@ -186,7 +186,7 @@ export class Journal {
       }
       text.append(el('p', 'where', where));
       const stats = el('div', 'stats');
-      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic || spec.wanderer ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
+      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic || spec.wanderer || spec.denizen ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
         const s = el('span');
         s.append(el('b', '', String(value)), el('small', '', label));
         stats.append(s);
@@ -400,6 +400,8 @@ export class Journal {
         if (biome !== 'ocean') t.append(el('p', 'made', 'In the rock: ' + rock.ores.map((o) => o.name).join(', ') + (rock.rich ? ' (rich: nearly twice the ore)' : '')));
         const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
         t.append(el('p', 'drops', 'Mythical creatures: ' + rare.join(', ')));
+        const own = (DENIZENS_OF[biome] ?? []).map((k) => (this.met(k) ? LORE[k].name : '???'));
+        if (own.length) t.append(el('p', 'drops', 'Denizens: ' + own.join(', ')));
       } else t.append(el('p', 'where', 'Not yet walked.'));
       p.append(swatch, t);
       grid.append(p);

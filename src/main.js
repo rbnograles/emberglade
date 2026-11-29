@@ -220,6 +220,18 @@ scene.add(creatureMarker);
 const hud = new Hud(game);
 // the six actives chosen in the sheet, on their keys and tappable
 const skillBar = new SkillBar(game, $('skillbar'), (slot) => castSkill(slot));
+// on touch the same six sit on a pad that swaps places with the action buttons; an empty one opens the sheet
+new SkillBar(game, $('touch-skills'), (slot) => (game.progress.bar[slot] ? castSkill(slot) : openSkillSheet()));
+const touchControls = $('touch-controls'), skillToggle = touchControls.querySelector('.mode-toggle');
+function showSkillPad(on) {
+  touchControls.classList.toggle('skills-mode', on);
+  skillToggle.setAttribute('aria-pressed', String(on));
+  skillToggle.setAttribute('aria-label', on ? 'Show action buttons' : 'Show skill buttons');
+}
+function openSkillSheet() {
+  sheet.tab = 'skills';
+  sheet.show();
+}
 startCloud();
 if (game.relocated) setTimeout(() => hud.toast('The world has been reshaped, so you wake at a new start. Your items came with you.'), 1200);
 const minimap = new Minimap(game);
@@ -244,7 +256,7 @@ const sheet = new Sheet(game);
 const picture = renderItemIcons(models); // photographs any sculpture in the world's own set
 const journal = new Journal(game, { all: import.meta.env.DEV, portrait: picture });
 // the journal and bag buttons wear voxel pictures of a book and a pack, in place of their line drawings
-for (const [button, model] of [['btn-journal', 'icon_journal'], ['btn-pack', 'icon_bag']]) {
+for (const [button, model] of [['btn-journal', 'icon_journal'], ['touch-journal', 'icon_journal'], ['btn-pack', 'icon_bag']]) {
   const img = Object.assign(new Image(), { src: picture(model), alt: '', draggable: false });
   $(button).replaceChildren(img);
 }
@@ -1264,6 +1276,7 @@ const controllers = installControllers(canvas, {
     }
     if (action === 'sheet' && !paused) return void sheet.toggle();
     if (action === 'journal' && !paused) return void journal.toggle();
+    if (action === 'skills' && !paused) return void showSkillPad(!touchControls.classList.contains('skills-mode'));
     if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
     if (action === 'strike') {
       const need = touchNeed();
@@ -1804,6 +1817,10 @@ function step(dt) {
   const quiet = touchMode || panels.open, hintTool = quiet ? '' : toolVerb(), hintUse = quiet ? '' : useVerb();
   hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(game.buildLevel) : '', rotate: canTurn() ? keyName(K.rotate) : '' });
   for (const b of layerButtons) if (b.hidden === building) b.hidden = !building;
+  // the Skills button waits for an active on the bar, and the pad swaps back if the last one is taken off
+  const hasSkills = game.progress.bar.some(Boolean);
+  if (skillToggle.hidden === hasSkills) skillToggle.hidden = !hasSkills;
+  if (!hasSkills && touchControls.classList.contains('skills-mode')) showSkillPad(false);
   if (touchMode) {
     const verb = toolVerb();
     if (toolButton.textContent !== verb) toolButton.textContent = verb;

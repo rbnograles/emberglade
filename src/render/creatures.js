@@ -1,6 +1,7 @@
 import { Vox } from './voxel.js';
 import { EYE, BONE, WHITE, coat, pair, legs, part, buildRigs, addWholeModels } from './animals.js';
 import { MYTHIC_RIGS, WANDERER_RIGS } from './mythic-rigs.js';
+import { DENIZEN_RIGS } from './denizen-rigs.js';
 
 // Hostile creatures, built as rigs like the animals: a body plus legs, arms, head, jaw and tail that
 // the view moves on their own pivots. All face +x and are symmetric about z = 0.
@@ -199,6 +200,7 @@ const RIGS = {
   gloomling: gloomling(), brute: brute(), golem: golem(), spitter: spitter(),
   snapper: snapper(), frostprowler: frostprowler(), kilncrab: kilncrab(),
   ...MYTHIC_RIGS, // the rare ones, three to each biome
+  ...DENIZEN_RIGS, // the denizens of the countries, levels 50 to 500
   ...WANDERER_RIGS, // and one to each tier, at home nowhere
 };
 

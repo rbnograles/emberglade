@@ -224,7 +224,7 @@ const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)'
 const TOUCH_WORDS = [
   [/\bLMB\b/g, 'Tool'], [/\bRMB\b/g, 'Place'], [/\b([Pp])ress F\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' Use'], [/\bF: /g, 'Use: '], [/\(F to /g, '(Use to '],
   [/\b([Pp])ress [XC]\b/g, (m, p) => (p === 'P' ? 'Tap here' : 'tap here')], [/\bX: drink\b/g, 'Tool: drink'],
-  [/\b([Pp])ress K\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' Skills'], [/\b([Pp])ress M\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' Map'],
+  [/\b([Pp])ress K\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' your portrait'], [/\b([Pp])ress M\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' the minimap'],
   [/\bclick\b/g, 'tap'], [/\bClick\b/g, 'Tap'], [/\bhold Space\b/g, 'hold Jump'], [/\bHold Shift\b/g, 'Hold Run'], [/\bShift\b/g, 'Run'], [/\bSpace\b/g, 'Jump'],
 ];
 export const touchWords = (text) => (TOUCH ? TOUCH_WORDS.reduce((s, [from, to]) => s.replace(from, to), text) : text);
@@ -386,6 +386,13 @@ export class Hud {
     // the bars are always ten segments; the tip gives the real numbers, which grow large by level 1000
     $('hearts').dataset.tip = `${Math.ceil(p.health)} / ${Math.round(g.maxHealth)} health`;
     $('mana').dataset.tip = `${Math.floor(p.mana ?? 0)} / ${Math.round(g.maxMana)} mana. Active skills cost mana`;
+    $('hunger').dataset.tip = `Food ${Math.ceil(p.hunger)} / 10`;
+    $('thirst').dataset.tip = `Water ${Math.ceil(p.thirst)} / 10`;
+    $('stamina').dataset.tip = `Energy ${Math.ceil(p.stamina)} / ${Math.round(g.maxStamina)}`;
+    // a picture pulses once its bar runs low
+    $('hearts').classList.toggle('low', p.health <= g.maxHealth * 0.3);
+    $('hunger').classList.toggle('low', p.hunger < 4);
+    $('thirst').classList.toggle('low', p.thirst < 4);
     this.refreshVehicle();
     const pr = g.progress, need = xpToNext(pr.level), points = pr.statPoints + pr.skillPoints;
     this.gear.forEach((slot, i) => {
