@@ -370,7 +370,7 @@ describe('the new country in a world', () => {
     }
   });
 
-  it('grows nothing on a route and only stone and sticks under rock', () => {
+  it('grows nothing on a route and only stone, sticks and cave finds under rock', () => {
     const gen = new Worldgen(1);
     let routes = 0, under = 0;
     for (const id of ['island', 'plateau']) {
@@ -383,7 +383,7 @@ describe('the new country in a world', () => {
             expect(obj).toBe(null);
           } else if (t.slabs && !t.water && obj) {
             under++;
-            expect(['pebble', 'stick', 'boulder'].includes(obj.t) || obj.t.startsWith('rock_')).toBe(true);
+            expect(['pebble', 'stick', 'boulder', 'glowcap'].includes(obj.t) || obj.t.startsWith('rock_')).toBe(true);
           }
         }
       }

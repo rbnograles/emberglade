@@ -35,6 +35,8 @@ export const ITEMS = {
   potato_seeds: { name: 'Seed potatoes', plant: 'potato', hint: 'Plant on soil. Three watered mornings to harvest' },
   corn_seeds: { name: 'Corn seeds', plant: 'corn', hint: 'Plant on soil. Four watered mornings to harvest' },
   tomato_seeds: { name: 'Tomato seeds', plant: 'tomato', hint: 'Plant on soil. Four watered mornings to harvest' },
+  glowcap: { name: 'Glowcap', food: 2, hint: 'C or right click: eat. A mushroom that glows in the dark' },
+  roasted_glowcap: { name: 'Roasted glowcap', food: 5, hint: 'C or right click: eat' },
   roasted_corn: { name: 'Roasted corn', food: 6, hint: 'C or right click: eat' },
   baked_potato: { name: 'Baked potato', food: 6, hint: 'C or right click: eat' },
   vegetable_stew: { name: 'Vegetable stew', food: 9, water: 2, hint: 'C or right click: eat. Fills you and wets the throat' },
