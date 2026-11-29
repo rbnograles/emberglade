@@ -108,9 +108,31 @@ export const COMMON_TIERS = { gloomling: 'common', spitter: 'common', snapper: '
 // times the size it gives. All of them are of the Mythical tier.
 export const MYTHIC_HEALTH = 10, MYTHIC_SIZE = 3;
 
+// What each tier asks of whoever fights it: the level at which it is a fair fight, and how much
+// tougher (hp) and harder-hitting (hit) it is than the rows say. A great creature's might is how many
+// times its blow lands on the player (never on villagers or walls). The Behemoth is a Mythical of its own.
+export const TIER_LEVEL = { common: 1, rare: 10, unique: 60, legendary: 150, mythical: 300, absolute: 1000 };
+export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, rare: { hp: 1, hit: 1 }, unique: { hp: 5, hit: 5 }, legendary: { hp: 16, hit: 14 }, mythical: { hp: 35, hit: 30 }, absolute: { hp: 2600, hit: 250 } };
+const KIND_MIGHT = { behemoth: { level: 500, hp: 220, hit: 80 } };
+export const mightOf = (kind, tier) => KIND_MIGHT[kind] ?? TIER_MIGHT[tier] ?? TIER_MIGHT.common;
+// The level a creature is a fair fight at, as the hover tip and the journal show it.
+export const levelOf = (kind, tier) => KIND_MIGHT[kind]?.level ?? TIER_LEVEL[tier] ?? 1;
+export const REACH_ABOVE = 50; // hunts and disasters bring nothing more than this many levels above you, if they can help it
+
+// Of these territories ({ kind, tier }), the ones a character of this level can hope to face: those at
+// most REACH_ABOVE levels above them, or, when there are none, those of the lowest level there is.
+export function withinReach(list, level) {
+  const near = list.filter((t) => levelOf(t.kind, t.tier) <= level + REACH_ABOVE);
+  if (near.length || !list.length) return near;
+  const least = Math.min(...list.map((t) => levelOf(t.kind, t.tier)));
+  return list.filter((t) => levelOf(t.kind, t.tier) === least);
+}
+// The Glasswalker, and anything else that roams by chance, keeps away from those far below it.
+export const ROAM_FROM = { unique: 30 };
+
 // id -> the entry it adds to ENEMY_KINDS (see game.js)
 export const MYTHICS = Object.fromEntries(ROWS.map(([id, name, biome, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: hp * MYTHIC_HEALTH, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true, tier: 'mythical', biome, ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
+  hp: hp * MYTHIC_HEALTH * mightOf(id, 'mythical').hp, might: mightOf(id, 'mythical').hit, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true, tier: 'mythical', biome, ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const MYTHIC_LOOT = Object.fromEntries(ROWS.map((r) => [r[0], r[11]]));
 // biome -> the three that live there
@@ -137,7 +159,7 @@ const WANDER_ROWS = [
     'Nothing else in the world is its equal', 'Older than the hearths and the keepers both. It was never finished, and it has not forgiven that.'],
 ];
 export const WANDERERS = Object.fromEntries(WANDER_ROWS.map(([id, , tier, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: WANDERER_HEALTH * tierHealth(tier), speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
+  hp: WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp, might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const WANDERER_LOOT = Object.fromEntries(WANDER_ROWS.map((r) => [r[0], r[10]]));
 // tier -> the wanderer of that tier

@@ -122,9 +122,29 @@ describe('disasters', () => {
   const castleOf = (g) => g.gen.settlementsNear(0, 0, 4000).find((s) => s.kind === 'castle' && g.territories.near(s.x, s.z, 600).some((t) => !t.sea));
   // stand in the castle yard: the castle is then the nearest place to the player
   const inYard = (g, st) => goTo(g, st.x - 2 + 0.5, st.z + 11 + 0.5);
+  // a character of the highest level: any great creature may come for them (see withinReach)
+  const veteran = (g) => {
+    g.progress.level = 1000;
+    return g;
+  };
+
+  it('brings a creature within reach of the player\'s level, the nearest of those', () => {
+    const young = newGame(), old = veteran(newGame()), st = castleOf(young);
+    for (const g of [young, old]) {
+      inYard(g, st);
+      g.day = FIRST_DISASTER;
+      g.time = 0.6;
+      g.disasters.start();
+    }
+    const near = old.territories.near(st.x, st.z, 600).filter((t) => !t.sea).sort((a, b) => Math.hypot(a.x - st.x, a.z - st.z) - Math.hypot(b.x - st.x, b.z - st.z));
+    expect(old.disasters.current.kind).toBe(near[0].kind); // the nearest of all, the Unmade Titan here
+    expect(near[0].tier).toBe('absolute');
+    expect(young.disasters.current.kind).not.toBe('titan'); // too far above a level-1 character
+    expect(ENEMY_KINDS[young.disasters.current.kind].tier).toBe('mythical');
+  });
 
   it('comes on its day at dusk, at the castle nearest the player, and not before', () => {
-    const g = newGame(), st = castleOf(g);
+    const g = veteran(newGame()), st = castleOf(g);
     expect(g.disasters.next).toBe(FIRST_DISASTER);
     inYard(g, st);
     g.day = FIRST_DISASTER - 1;
@@ -157,7 +177,7 @@ describe('disasters', () => {
   });
 
   it('smashes through the walls, pays a bounty when slain, and the walls are rebuilt three days on', () => {
-    const g = newGame(), st = castleOf(g);
+    const g = veteran(newGame()), st = castleOf(g);
     inYard(g, st);
     g.day = FIRST_DISASTER;
     g.time = 0.6;
@@ -189,7 +209,7 @@ describe('disasters', () => {
   });
 
   it('wrecks the place by dawn if nobody comes, and rebuilds all but what the player has built over', () => {
-    const g = newGame(), st = castleOf(g);
+    const g = veteran(newGame()), st = castleOf(g);
     inYard(g, st);
     g.day = FIRST_DISASTER;
     g.time = 0.6;

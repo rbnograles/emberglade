@@ -1,0 +1,78 @@
+/* ---------- mana bar and the skill bar ---------- */
+#mana b { background: #5aa8ff; }
+#mana::before { color: #9fcbff; }
+
+#skillbar { display: flex; gap: 4px; pointer-events: auto; background: var(--panel); padding: 4px; border-radius: 12px; }
+.skill-slot { position: relative; width: 44px; height: 44px; padding: 0; overflow: hidden; color: var(--cream); background: rgba(255, 246, 227, 0.08); border: 2px solid rgba(255, 246, 227, 0.18); border-radius: 9px; cursor: pointer; font: inherit; }
+.skill-slot.empty { opacity: 0.45; }
+.skill-slot .icon { position: absolute; inset: 5px; display: grid; place-items: center; }
+.skill-slot .icon svg, .loadout-slot svg, .skill-icon svg { width: 100%; height: 100%; fill: none; stroke: var(--glyph, var(--accent)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--glyph, #fff) 60%, transparent)); }
+.skill-slot .cool { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(10, 8, 7, 0.68); }
+.skill-slot .key { position: absolute; left: 3px; bottom: 1px; font-size: 10px; font-style: normal; font-weight: 800; opacity: 0.85; }
+.skill-slot .secs { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 800; text-shadow: 0 1px 2px #000; }
+.skill-slot.low .icon { opacity: 0.35; }
+.skill-slot.low { border-color: #5aa8ff55; }
+.skill-slot.on { border-color: var(--accent); box-shadow: 0 0 10px rgba(242, 201, 76, 0.7); }
+.skill-slot:not(.empty):hover { border-color: var(--accent); }
+@media (pointer: coarse) { .skill-slot { width: 40px; height: 40px; } }
+@media (max-width: 760px) { .skill-slot { width: 34px; height: 34px; } .skill-slot .key { display: none; } }
+
+/* ---------- the character sheet: tabs, stat summary and the tree ---------- */
+.sheet-tabs { display: flex; gap: 6px; margin: -4px 0 10px; }
+.sheet-tab { position: relative; padding: 6px 16px; font: inherit; font-size: 14px; font-weight: 800; color: var(--cream); background: rgba(255, 246, 227, 0.06); border: 2px solid rgba(255, 246, 227, 0.14); border-radius: 10px; cursor: pointer; }
+.sheet-tab.on { color: #2b2420; background: var(--accent); border-color: #ffdf82; }
+.sheet-tab em { margin-left: 8px; padding: 0 6px; font-style: normal; font-size: 11px; color: #2b2420; background: #8be06a; border-radius: 8px; }
+
+.sheet-body.stats-page { grid-template-columns: minmax(280px, 1fr) minmax(240px, 0.9fr); }
+.sheet-body.skills-page { display: flex; flex-direction: column; gap: 10px; }
+.stat-sum .sum-line { display: flex; justify-content: space-between; gap: 10px; padding: 5px 8px; font-size: 13px; border-bottom: 1px solid rgba(255, 246, 227, 0.08); }
+.stat-sum .sum-line span { opacity: 0.75; }
+.stat-sum .sum-line b { text-align: right; }
+
+.tree-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.tree-info { display: flex; flex-direction: column; gap: 2px; }
+.tree-info .points { margin: 0; }
+.tree-info .reset { align-self: flex-start; margin-top: 4px; font-size: 12px; }
+.tree-info .reset:disabled { opacity: 0.4; cursor: default; }
+.loadout { display: flex; gap: 6px; }
+.loadout-slot { position: relative; width: 48px; height: 48px; padding: 7px; background: rgba(255, 246, 227, 0.07); border: 2px solid rgba(255, 246, 227, 0.2); border-radius: 10px; cursor: pointer; }
+.loadout-slot.empty { border-style: dashed; }
+.loadout-slot.pick { border-color: var(--accent); box-shadow: 0 0 8px rgba(242, 201, 76, 0.6); }
+.loadout-slot .key { position: absolute; left: 3px; bottom: 0; font-size: 10px; font-style: normal; font-weight: 800; color: var(--cream); }
+.loadout-slot .clear { position: absolute; top: -2px; right: 2px; font-size: 14px; color: #ff8a93; cursor: pointer; }
+
+.branch-tabs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
+.branch-tab { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px; font: inherit; color: var(--cream); background: rgba(255, 246, 227, 0.05); border: 2px solid transparent; border-bottom: 3px solid var(--branch); border-radius: 9px; cursor: pointer; }
+.branch-tab b { font-size: 12px; }
+.branch-tab small { min-height: 13px; font-size: 10px; opacity: 0.7; }
+.branch-tab.on { background: color-mix(in srgb, var(--branch) 24%, transparent); border-color: var(--branch); }
+.branch-tab.can b::after { content: ' •'; color: #8be06a; }
+@media (max-width: 760px) { .branch-tabs { grid-template-columns: repeat(4, 1fr); } }
+
+.ladder { display: flex; flex-direction: column; gap: 8px; }
+.tier { display: grid; grid-template-columns: 54px 1fr 1fr; gap: 8px; align-items: stretch; }
+.tier.shut { opacity: 0.45; }
+.tier-label { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px; border-left: 3px solid var(--branch); background: rgba(0, 0, 0, 0.18); border-radius: 8px; }
+.tier-label b { font-size: 15px; color: var(--branch); }
+.tier-label small { font-size: 10px; opacity: 0.8; }
+.skill { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; background: rgba(255, 246, 227, 0.05); border: 2px solid rgba(255, 246, 227, 0.12); border-radius: 10px; }
+.skill.can { border-color: var(--accent); }
+.skill.have { background: color-mix(in srgb, var(--branch) 16%, transparent); border-color: color-mix(in srgb, var(--branch) 70%, transparent); }
+.skill.max { border-color: var(--branch); }
+.skill.active { box-shadow: inset 0 0 0 1px rgba(90, 168, 255, 0.25); }
+.skill-head { display: flex; align-items: center; gap: 6px; }
+.skill-head b { flex: 1; font-size: 13px; }
+.skill-icon { width: 22px; height: 22px; flex: none; }
+.skill .ranks { display: flex; gap: 2px; }
+.skill .ranks i { width: 8px; height: 8px; border-radius: 2px; background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 246, 227, 0.25); }
+.skill .ranks i.on { background: var(--branch); border-color: var(--branch); }
+.skill .kind { font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.6; }
+.skill.active .kind { color: #9fcbff; opacity: 0.9; }
+.skill .what, .skill .next { margin: 0; font-size: 12px; line-height: 1.35; }
+.skill .next { opacity: 0.65; }
+.skill .cost { color: #9fcbff; }
+.skill-foot { display: flex; gap: 6px; margin-top: auto; padding-top: 4px; }
+.skill-foot button { flex: 1; padding: 4px 6px; font: inherit; font-size: 11px; font-weight: 800; color: #2b2420; background: var(--accent); border: 0; border-radius: 7px; box-shadow: 0 2px 0 #b8922c; cursor: pointer; }
+.skill-foot button:disabled { color: rgba(255, 246, 227, 0.55); background: rgba(255, 246, 227, 0.08); box-shadow: none; cursor: default; }
+.skill-foot .equip { flex: 0 0 auto; color: var(--cream); background: #2f5f8f; box-shadow: 0 2px 0 #1d3d5e; }
+@media (max-width: 760px) { .tier { grid-template-columns: 40px 1fr; } .tier .skill:nth-child(3) { grid-column: 2; } }

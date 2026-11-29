@@ -315,9 +315,14 @@ const WRAP = 0x5c3a20, GOLD = 0xf2c94c;
 const handle = (v, top = 11) => v.box(0, 0, 0, 0, top, 0, HANDLE).set(0, 0, 0, WRAP).box(0, 2, 0, 0, 3, 0, WRAP).box(0, top - 4, 0, 0, top, 0, tone(HANDLE, 1.14));
 // axe: a bearded head with a bright cutting edge, a dark socket and a poll behind the shaft
 const axe = (c) => handle(new Vox())
-  .box(1, 7, 0, 3, 10, 0, c).box(1, 7, 0, 1, 10, 0, tone(c, 0.72)).box(2, 5, 0, 3, 6, 0, c).set(3, 11, 0, c)
-  .box(4, 5, 0, 4, 11, 0, tone(c, 1.22)).set(4, 4, 0, tone(c, 1.22))
-  .box(-1, 8, 0, -1, 9, 0, tone(c, 0.72)).set(0, 9, 0, WRAP)
+  .box(1, 7, 0, 3, 10, 0, c)
+  .box(1, 7, 0, 1, 10, 0, tone(c, 0.72))
+  .box(2, 5, 0, 3, 6, 0, c)
+  .set(3, 11, 0, c)
+  .box(4, 5, 0, 4, 11, 0, tone(c, 1.22))
+  .set(4, 4, 0, tone(c, 1.22))
+  .box(-1, 8, 0, -1, 9, 0, tone(c, 0.72))
+  .set(0, 9, 0, WRAP)
   .build(0.1);
 // pickaxe: a curved head, thick at the eye and drawn out to two bright points
 const pickaxe = (c) => handle(new Vox())

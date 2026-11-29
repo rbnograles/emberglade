@@ -28,7 +28,7 @@ import { WATER_Y } from './world/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
-import { roofed, sunk, gloomAt, cameraReach } from './world/caveview.js';
+import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
 import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
@@ -41,17 +41,21 @@ import { FarLand } from './render/farland.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
-import { FirstPersonItem, aimNdc, firstPersonPresentation, placeFirstPersonCamera } from './render/firstperson.js';
+import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
 import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
 import { footprintDistance } from './game/vehicle-rules.js';
 import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
+import { SkillFx } from './render/skillfx.js';
+import { SkillBar, SKILL_KEYS } from './ui/skillbar.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
 import { Hud, drawFace, objectToolVerb } from './ui/hud.js';
-import { startTooltips } from './ui/tooltip.js';
+import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
+import { creatureTip } from './ui/creature-tip.js';
+import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
 startTooltips();
 import { needAction, NEED_LABEL } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
@@ -105,11 +109,11 @@ let camFloor = -Infinity; // smoothed lowest height the camera may sit at
 // under: how far the view has changed over (0 above ground, 1 underground). It has its own tilt
 // and distance, so the view above ground is as it was left on coming back out.
 // The tilt starts nearly level: a tunnel is only two tiles high, and a camera raised behind the
-// character would meet the roof at once and have to close right in.
+// character would meet the roof at once and be left pressed up under it.
 const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5, maxPitch: 1.2, head: 1.3 };
 let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
-const closeHead = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
+const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
 // Up in an aircraft the view opens out: the world is built much further round it, the haze draws
 // back (further the higher it flies), and the camera may pull a long way out.
 // zoom: the furthest the camera goes. far: tiles of extra clear air, and more for each metre up.
@@ -170,8 +174,9 @@ const defences = new Defences(scene, game); // castle tower weapons, and the arr
 const fish = new Fish(scene, game, models.get('fish'));
 const vehicles = new Vehicles(scene, game, models);
 const shellView = new ShellView(scene, game);
+const skillFx = new SkillFx(scene, game); // what active skills look like
 const playerModel = new PlayerModel(look, itemModels);
-const firstPersonItem = new FirstPersonItem(camera, itemModels);
+const firstPersonItem = new FirstPersonItem(camera, itemModels, look);
 firstPersonItem.group.visible = false;
 const view = createViewMode({
   canvas,
@@ -202,8 +207,13 @@ scene.add(marker);
 const blockMarker = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
 blockMarker.visible = false;
 scene.add(blockMarker);
+// White voxel-edge outline hugging whichever creature, animal, keeper, fish, or mount is hovered.
+const creatureMarker = createHoverMarker();
+scene.add(creatureMarker);
 
 const hud = new Hud(game);
+// the six actives chosen in the sheet, on their keys and tappable
+const skillBar = new SkillBar(game, $('skillbar'), (slot) => castSkill(slot));
 startCloud();
 if (game.relocated) setTimeout(() => hud.toast('The world has been reshaped, so you wake at a new start. Your items came with you.'), 1200);
 const minimap = new Minimap(game);
@@ -280,7 +290,9 @@ game.on((type, data) => {
     sparks.burst(data.x + 0.5, y + 0.2, data.z + 0.5, data.destroyed ? effect.color : 0xfff6e3, effect.sparks, data.destroyed ? 3.6 : 2.2);
   }
   // sounds
-  if (type === 'hit') sfx(hitSound);
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw' }[data.kind] ?? 'craft');
+  else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
+  else if (type === 'hit') sfx(hitSound);
   else if (type === 'eat' || type === 'drink' || type === 'hurt' || type === 'break') sfx(type);
   else if (type === 'enemygone') sfx('gone');
   else if (type === 'spit') sfx('pick');
@@ -327,8 +339,9 @@ game.on((type, data) => {
   else if (type === 'marker') sparks.rise(data.x, game.ground(data.x, data.z) + 0.5, data.z, new THREE.Color(data.color).getHex(), 16, 0.5, 2); // reached: its beam goes out in a puff
   else if (type === 'charm') sparks.rise(data.x, game.ground(data.x, data.z) + 0.5, data.z, 0xff8ab0, data.born ? 14 : 7, 0.4, 1.6);
   else if (type === 'swing') {
+    swingEventFired = true;
     playerModel.startSwing();
-    firstPersonItem.startSwing();
+    firstPersonItem.startSwing(pendingSwingKind ?? resolveSwingKind(false), game.swingTime);
     playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
   } else if (type === 'open') panels.show(data.what === 'chest' ? data : null);
   if (type === 'eat') {
@@ -449,6 +462,8 @@ game.on((type, data) => {
 let goalSeen = game.goals.index; // to chime when a goal is completed
 let hitSound = 'pick';
 let paused = true;
+let pendingSwingKind = null;
+let swingEventFired = false;
 const menu = $('menu');
 const creator = new Creator(); // the one character creator, shared by the new-game screen and the pause menu
 
@@ -489,6 +504,7 @@ function menuBack() {
 // The character's look was changed: wear it, and keep it as the look new characters start from.
 function applyLook() {
   playerModel.applyLook(look);
+  firstPersonItem.setLook(look);
   drawFace(look);
   settings.look = { ...look, outfit: null }; // a crafted design belongs to its world, not to the next new character
   saveSettings();
@@ -601,6 +617,8 @@ addEventListener('keydown', (e) => {
   } else if (e.code === K.journal) {
     journal.toggle();
     sfx('ui');
+  } else if (SKILL_KEYS.some((k) => K[k] === e.code)) {
+    castSkill(SKILL_KEYS.findIndex((k) => K[k] === e.code));
   }
   else if (e.code.startsWith('Digit') && e.code !== 'Digit0') {
     const slot = Number(e.code.slice(5)) - 1;
@@ -842,6 +860,47 @@ function mineVerb(block) {
   return 'Mine ' + MATERIALS[hardest].name.toLowerCase();
 }
 
+/**
+ * Resolves the first-person swing animation profile (`'attack'`, `'dig'`, or `'mine'`) for the
+ * current target and equipped item.
+ *
+ * How: Inspects whether a foe is being attacked, whether terrain blocks are being dug/mined (and
+ * the hardest block material's preferred tool), or what world object stands on the targeted tile,
+ * then delegates classification to `firstPersonSwingKind`.
+ * Why: Primary clicks cover combat, digging soil/earth, harvesting crops/bushes, mining stone/ore,
+ * and open-air swings, each requiring a fitting animation profile in first person.
+ * Benefits: Keeps swing classification readable and isolated from Three.js geometry math.
+ *
+ * @param {boolean} [isFoe=false] - True when the action targets a creature, wildlife, fish, or keeper.
+ * @returns {'attack'|'dig'|'mine'} Resolved swing animation profile.
+ */
+function resolveSwingKind(isFoe = false) {
+  const heldDef = game.held ? ITEMS[game.held.id] : null;
+  const block = target?.block ?? null;
+  let mines = false;
+  let blockTool = null;
+  if (!isFoe && game.minesGround(block)) {
+    const [y0, y1] = game.pieceAt(block);
+    if (game.blockInReach(block.x, block.z, y0, y1)) {
+      mines = true;
+      const blocks = game.blocksIn(block.x, block.z, Math.max(y0, BEDROCK), y1);
+      if (blocks.length) {
+        const hardest = blocks.reduce((a, b) => (MATERIALS[b[1]].hits > MATERIALS[a[1]].hits ? b : a))[1];
+        blockTool = MATERIALS[hardest].tool;
+      }
+    }
+  }
+  const obj = !isFoe && target?.reach ? aimedObj(target) : null;
+  return firstPersonSwingKind({
+    foe: isFoe,
+    heldDef,
+    minesGround: mines,
+    blockTool,
+    objectTool: obj ? OBJECTS[obj.t]?.tool ?? null : null,
+    objectType: obj?.t ?? null,
+  });
+}
+
 // Does a swing at the target reach anything? A click that would mine the ground needs the piece
 // within arm's reach, and out of reach does nothing; anything else needs the tile within reach.
 function canSwing() {
@@ -1011,6 +1070,39 @@ function rangedAim() {
   return { x: o.x + d.x * 60, y: o.y + d.y * 60, z: o.z + d.z * 60 };
 }
 
+// Where an active skill goes: the creature under the cursor, or else the ground there, no further
+// than 30 tiles; on a touch screen the nearest creature ahead. dx, dz: the way the character faces.
+const SKILL_REACH = 30;
+function skillAim() {
+  const dx = Math.sin(playerModel.facing), dz = Math.cos(playerModel.facing);
+  if (touchMode) {
+    const body = assistTarget(p, playerModel.facing, game.arrowTargets());
+    return body ? { x: body.x, z: body.z, dx, dz } : { dx, dz };
+  }
+  raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  const body = bodyOnRay(o, d, game.arrowTargets());
+  let x, z;
+  if (body) [x, z] = [body.x, body.z];
+  else if (d.y < -0.01) {
+    const t = (p.y - o.y) / d.y;
+    [x, z] = [o.x + d.x * t, o.z + d.z * t];
+  } else [x, z] = [o.x + d.x * SKILL_REACH, o.z + d.z * SKILL_REACH];
+  const far = Math.hypot(x - p.x, z - p.z);
+  if (far > SKILL_REACH) [x, z] = [p.x + ((x - p.x) * SKILL_REACH) / far, p.z + ((z - p.z) * SKILL_REACH) / far];
+  return { x, z, dx, dz };
+}
+
+// Cast the active on a key of the skill bar, and turn to face where it went.
+function castSkill(slot) {
+  if (paused || panels.open || sheet.open || bigmap.open || journal.open) return;
+  const aim = skillAim();
+  if (!game.castSkill(slot, aim)) return;
+  const id = game.progress.bar[slot];
+  if (Number.isFinite(aim.x) && !['dash', 'wind_walk'].includes(id)) playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
+  hud.refresh();
+}
+
 function targetLabel() {
   if (!target?.reach) return '';
   const obj = objAt(target.x, target.z);
@@ -1175,6 +1267,50 @@ $('map-close').addEventListener('click', () => bigmap.hide()); // its zoom and c
 const camTarget = new THREE.Vector3(p.x, playerY, p.z);
 const lookAt = new THREE.Vector3();
 const peekPoint = new THREE.Vector3(), peekSize = new THREE.Vector2();
+const hoverNdc = new THREE.Vector2();
+const worldPortrait = (id) => (models.has(id) ? picture(id) : null);
+
+/**
+ * Resolves the live creature, animal, keeper, fish, or mount under the mouse cursor (or screen
+ * centre crosshair in pointer-locked first-person mode) for the shared `#tip` hover UI.
+ *
+ * How it works:
+ * Guards against paused menus, open modals, touch mode, camera dragging, and HUD elements above
+ * the canvas, then casts a ray through `pickHoverTarget()` and formats the hit via `creatureTip()`.
+ *
+ * Why this exists:
+ * Keeps 3D entity inspection decoupled from `tooltip.js` DOM handling and updates live every frame
+ * so moving creatures and changing health bars stay current even when the mouse holds still.
+ *
+ * Benefits:
+ * - Zero overhead when menus or inventory panels are open or during touch play.
+ * - Seamlessly supports both third-person mouse hover and first-person crosshair inspection.
+ *
+ * @param {{ x: number, y: number, hasPointer: boolean }} state - Pointer state from `tooltip.js`.
+ * @returns {{ tip: Object, x: number, y: number }|null} Hover card payload and screen anchor, or `null`.
+ */
+setWorldHover(({ x, y, hasPointer }) => {
+  const hide = () => {
+    updateHoverMarker(creatureMarker, null);
+    return null;
+  };
+  if (paused || touchMode || drag) return hide();
+  if (front.open || bigmap.open || panels.open || sheet.open || journal.open) return hide();
+  if (document.querySelector('dialog[open]')) return hide();
+  const locked = view.active && document.pointerLockElement === canvas;
+  if (!locked && (!hasPointer || document.elementFromPoint(x, y) !== canvas)) return hide();
+  const ndc = locked || view.active
+    ? aimNdc(true, hoverNdc)
+    : hoverNdc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  const hit = pickHoverTarget({
+    raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, chunks, peekSize,
+  });
+  const tip = creatureTip(hit, game, { portrait: worldPortrait });
+  if (!tip) return hide();
+  updateHoverMarker(creatureMarker, hit.root);
+  return view.active ? { tip, x: innerWidth / 2, y: innerHeight / 2 } : { tip, x, y };
+});
+
 let last = performance.now();
 let placeRepeat = 0;
 let swingCooldown = 0, saveTimer = 0, hudTimer = 0, clock = 0, cloudTicks = 0;
@@ -1197,6 +1333,7 @@ function frame(now) {
   view.updateBlocked(!!activePanel);
   firstPersonItem.group.visible = view.active && !activePanel;
   if (!paused) step(dt);
+  refreshWorldTip();
   if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show
   renderer.render(scene, camera);
   renderHeldItem();
@@ -1355,25 +1492,31 @@ function step(dt) {
     // Tilted low, the camera also looks upward so the sky fills the view.
     lookAt.copy(camTarget);
     lookAt.y += Math.max(0, SKY_PITCH - camPitch) * 13; // gentle enough that the horizon stays in view
-    // Under a close roof: down into the tunnel, behind the character's shoulder, stopping short of
-    // any rock in the way. The two views are blended while stepping in or out.
+    // Under a close roof: down into the tunnel, behind the character, backing away as far as the
+    // passage allows and sliding along any rock in the way. The two views are blended while stepping
+    // in or out. It turns about the character itself rather than the eased follow point, which can
+    // cut a corner of the passage into rock.
     under += ((wantUnder ? 1 : 0) - under) * ease(7, dt);
     closePitch += (closePitchGoal - closePitch) * ease(10, dt);
     closeDist += (closeDistGoal - closeDist) * ease(8, dt);
     if (under > 0.002) {
       const c2 = Math.cos(closePitch);
-      closeHead.set(camTarget.x, playerY + CLOSE.head, camTarget.z);
+      closeHead.set(p.x, playerY + CLOSE.head, p.z);
+      const pivot = cameraPivot(game.gen, closeHead);
+      closePivot.set(pivot.x, pivot.y, pivot.z);
       closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
-      const reach = cameraReach(game.gen, closeHead, closeDir, closeDist);
-      closeReach += (reach - closeReach) * (reach < closeReach ? 1 : ease(6, dt)); // in at once, out gently
-      closePos.copy(closeHead).addScaledVector(closeDir, closeReach);
+      const room = cameraSpot(game.gen, pivot, closeDir, closeDist).reach;
+      closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, dt)); // in at once, out gently
+      const spot = cameraSpot(game.gen, pivot, closeDir, closeReach);
+      closePos.set(spot.x, spot.y, spot.z);
       const k = under * under * (3 - 2 * under);
       camera.position.lerp(closePos, k);
-      // Look on past the head so the view stays steady when there is no room to stand back.
-      closeLook.copy(closePos).addScaledVector(closeDir, -Math.max(closeReach, 1));
+      // Look at the character; pressed close, on past them the way the camera faces, so the view
+      // stays steady when there is no room to stand back.
+      closeLook.copy(closePivot).addScaledVector(closeDir, -Math.max(0, 1 - closePos.distanceTo(closePivot)));
       lookAt.lerp(closeLook, k);
       // pressed right up against the character, they would fill the view
-      if (k > 0.5 && closeReach < 0.9) playerModel.group.visible = false;
+      if (k > 0.5 && closePos.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
     } else closeReach = closeDist;
     // From far above a narrow view is right; from three tiles behind, it would show little but the
     // back of a head. Underground the view widens.
@@ -1453,7 +1596,7 @@ function step(dt) {
     placeRepeat = 0.22;
     if (target && game.canPlace(target.x, target.z)) secondaryAction();
   }
-  const wantUse = (lmb || clicked || controllers.state.strike) && !panels.open && !bigmap.open;
+  const wantUse = (lmb || clicked || controllers.state.strike) && !panels.open && !bigmap.open && !sheet.open && !journal.open && !front.open;
   if (swingCooldown <= 0) clicked = false;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
@@ -1515,6 +1658,8 @@ function step(dt) {
     swingCooldown = game.swingTime;
     hitColor = 0x6b4f9a;
     hitSound = 'hit';
+    pendingSwingKind = 'attack';
+    swingEventFired = false;
     if (foe.fish) {
       fish.hit(foe.fish);
       game.give('raw_fish', 1);
@@ -1536,13 +1681,34 @@ function step(dt) {
       game.attack(foe);
       sparks.burst(foe.x, foe.y + 0.6, foe.z, 0xfff6e3, 8);
     }
+    if (!swingEventFired && view.active) {
+      playerModel.startSwing();
+      firstPersonItem.startSwing('attack', game.swingTime);
+    }
+    pendingSwingKind = null;
   } else if (wantUse && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
     swingCooldown = game.swingTime;
     const obj = target.level ? game.world.getAt(target.x, target.z, target.level) : game.world.get(target.x, target.z);
     hitColor = obj ? colorFor(obj.t) : 0xffffff;
     hitSound = !obj ? 'pick' : obj.t.startsWith('tree_') ? 'chop' : OBJECTS[obj.t].tool === 'pickaxe' ? 'mine' : OBJECTS[obj.t].hp ? 'hit' : 'pick';
+    const kind = resolveSwingKind(false);
+    pendingSwingKind = kind;
+    swingEventFired = false;
     game.primary(target.x, target.z, target.block, target.level);
-  } else if (wantUse && !ranged && swingCooldown <= 0 && !riding) overNote();
+    if (!swingEventFired && view.active) {
+      playerModel.startSwing();
+      firstPersonItem.startSwing(kind, game.swingTime);
+    }
+    pendingSwingKind = null;
+  } else if (wantUse && !ranged && swingCooldown <= 0 && !riding) {
+    overNote();
+    if (view.active) {
+      swingCooldown = game.swingTime;
+      const kind = resolveSwingKind(false);
+      playerModel.startSwing();
+      firstPersonItem.startSwing(kind, game.swingTime);
+    }
+  }
 
   chunks.time.value = clock;
   const aboveGround = Math.min(AIR_VIEW.maxHeight, Math.max(0, playerY - game.topAt(p.x, p.z)));
@@ -1560,6 +1726,13 @@ function step(dt) {
   setNight(game.isNight);
   particles.update(dt);
   sparks.update(dt);
+  skillFx.update(dt, clock);
+  // Avatar: the character stands taller while it lasts
+  const grow = game.mod('grow') ? 1.3 : 1;
+  if (grow !== 1 || playerModel.grown) {
+    playerModel.group.scale.setScalar(grow);
+    playerModel.grown = grow !== 1;
+  }
   // motes: drifting up each marker's beam, and gathering round a keeper as it winds up a blow
   for (const m of game.markers) {
     if (Math.random() < dt * 5 && Math.hypot(m.x - p.x, m.z - p.z) < 60) sparks.mote(m.x, game.ground(m.x, m.z) + 0.3 + Math.random() * 3, m.z, new THREE.Color(m.color).getHex(), 0.35);

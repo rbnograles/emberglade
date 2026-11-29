@@ -156,7 +156,7 @@ describe('quests', () => {
 
 describe('tiers of creature', () => {
   it('has six tiers, each twice as hard as the last, and one wanderer to each', async () => {
-    const { TIERS, tierHealth, WANDERER_OF, WANDERER_HEALTH, WANDERERS, LORE, MYTHICS, MYTHIC_HEALTH, MYTHIC_SIZE } = await import('../src/game/mythics.js');
+    const { TIERS, tierHealth, WANDERER_OF, WANDERER_HEALTH, WANDERERS, LORE, MYTHICS, MYTHIC_HEALTH, MYTHIC_SIZE, mightOf } = await import('../src/game/mythics.js');
     const { ENEMY_KINDS } = await import('../src/game/game.js');
     const { ENEMY_RIGS } = await import('../src/render/creatures.js');
     expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'absolute']);
@@ -166,9 +166,11 @@ describe('tiers of creature', () => {
       const kind = WANDERER_OF[tier], spec = ENEMY_KINDS[kind];
       expect(spec, tier).toBeTruthy();
       expect(spec.tier).toBe(tier);
-      expect(spec.hp).toBe(WANDERER_HEALTH * tierHealth(tier));
-      if (last) expect(spec.hp).toBe(last * 2);
-      last = spec.hp;
+      // twice the tier below, and then the great tiers' might on top (see TIER_MIGHT)
+      const might = mightOf(kind, tier).hp;
+      expect(spec.hp).toBe(WANDERER_HEALTH * tierHealth(tier) * might);
+      if (last) expect(spec.hp / might).toBe(last * 2);
+      last = spec.hp / might;
       expect(spec.wanderer).toBe(true);
       expect(spec.weak && spec.resist && spec.weak !== spec.resist).toBeTruthy();
       expect(LORE[kind].name && LORE[kind].strong && LORE[kind].text && LORE[kind].where).toBeTruthy();
@@ -180,12 +182,16 @@ describe('tiers of creature', () => {
     expect([...sizes].sort((a, b) => a - b)).toEqual(sizes);
     // every creature in the game has a tier
     for (const [kind, spec] of Object.entries(ENEMY_KINDS)) expect(TIERS.includes(spec.tier), kind).toBe(true);
-    // the mythical beasts: ten times the health and three times the size they were made with
+    // the mythical beasts: ten times the health and three times the size they were made with, and
+    // then the Mythical tier's might on top (see TIER_MIGHT)
     expect(MYTHIC_HEALTH).toBe(10);
     expect(MYTHIC_SIZE).toBe(3);
-    expect(ENEMY_KINDS.griffin.hp).toBe(460);
+    const mythic = mightOf('griffin', 'mythical');
+    expect(mythic.hp).toBeGreaterThan(1);
+    expect(ENEMY_KINDS.griffin.hp).toBe(460 * mythic.hp);
     expect(ENEMY_KINDS.griffin.size).toBeCloseTo(4.8);
-    expect(ENEMY_KINDS.dragon.hp).toBe(1100);
+    expect(ENEMY_KINDS.dragon.hp).toBe(1100 * mythic.hp);
+    expect(ENEMY_KINDS.dragon.might).toBe(mythic.hit);
     for (const spec of Object.values(MYTHICS)) expect(spec.tier).toBe('mythical');
   });
 

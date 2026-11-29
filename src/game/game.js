@@ -1,7 +1,8 @@
 import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
-import { Progress, xpFor } from './progress.js';
+import { Progress, xpFor, killXp, limitMod } from './progress.js';
+import { Actives } from './actives.js';
 import { Quests } from './quests.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
@@ -16,7 +17,7 @@ import { setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
@@ -39,6 +40,7 @@ import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIR
 export const DAY_SECONDS = 480;
 const GEN_VERSION = 6; // bump when world generation changes shape, so old saves are moved to safe ground
 export const REACH = 3.5;
+export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
 const SHELTER_REACH = 3.5; // rock this close over the feet shelters, like a built roof
 const BUILD_TOP = 64; // no block of ground can be laid with its top higher than this
 export const CAN_CAPACITY = 10;
@@ -230,6 +232,7 @@ export class Game {
     this.encounters = new Encounters(save?.encounters);
     this.territories = new Territories(this, save?.territories); // where the great creatures keep, and what has befallen them
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
+    this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
     // places the player has pinned on the map: [{x, z, color}], also shown as beacons in the world
     this.markers = (save?.markers ?? []).map((m) => ({ ...m }));
     this.day = save?.day ?? 1;
@@ -273,6 +276,7 @@ export class Game {
     this.player.vy ??= 0;
     this.player.thirst ??= MAX_THIRST;
     this.player.stamina ??= MAX_STAMINA;
+    this.player.mana ??= 20; // filled to the full bar by the first tick
     this.player.flask ??= 0;
     this.player.breath ??= MAX_BREATH;
     const checkpoints = this.player.checkpoints && typeof this.player.checkpoints === 'object' ? this.player.checkpoints : {};
@@ -286,6 +290,7 @@ export class Game {
       for (const [id, n] of startClass.kit) this.inv.add(id, n);
       this.player.health = this.maxHealth;
       this.player.stamina = this.maxStamina;
+      this.player.mana = this.maxMana;
     }
     // Saves from before bags existed may hold items in slots that now need a bag: pull them forward.
     this.inv.slots.forEach((s, i) => {
@@ -442,7 +447,7 @@ export class Game {
   serialize() {
     return {
       seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
-      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
+      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
@@ -1341,7 +1346,7 @@ export class Game {
     const g = this.standY(p.x, p.z);
     // a long drop hurts: two storeys is safe, more costs a heart or so, and a cliff can cost four
     const land = () => {
-      if (p.vy < -FALL_SAFE && !this.inWater) this.hurt(Math.min(4, (-p.vy - FALL_SAFE) * 0.5));
+      if (p.vy < -FALL_SAFE && !this.inWater) this.hurt(Math.min(4, (-p.vy - FALL_SAFE) * 0.5) * this.heart * (1 - this.mod('fall')));
       p.y = g;
       p.vy = 0;
     };
@@ -1437,7 +1442,7 @@ export class Game {
 
   giveDrops(drops) {
     // [item, min, max] or [item, min, max, chance]
-    const bonus = this.progress.has('forager') && Math.random() < 0.2 ? 1 : 0; // Bountiful: one extra of the first thing
+    const bonus = Math.random() < this.mod('gather') ? 1 : 0; // Bountiful: one extra of the first thing
     drops.forEach(([id, min, max, chance = 1], i) => {
       if (Math.random() < chance) this.give(id, rand(min, max) + (i === 0 ? bonus : 0));
     });
@@ -1464,11 +1469,28 @@ export class Game {
     const gear = this.gearStats, outfit = this.outfitStats, set = this.setStats;
     return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id] + outfit[id] + set[id]]));
   }
-  get maxHealth() { return 10 + this.effectiveStats.vitality * 0.5; }
-  get maxStamina() { return 10 + this.effectiveStats.endurance * 0.5; }
-  get needsScale() { return Math.max(0.2, 1 - this.effectiveStats.hardiness * 0.02 - (this.setPassive.needs ?? 0)); }
-  get damageScale() { return (1 + this.effectiveStats.strength * 0.04) * (this.progress.has('keen_edge') ? 1.15 : 1) * (1 + (this.setPassive.damage ?? 0)); }
-  get speedScale() { return 1 + this.effectiveStats.agility * 0.01; }
+  // A modifier from the skill tree and the actives in force (see skilltree.js), within its limit.
+  mod(key) { return limitMod(key, (this.progress.mods[key] ?? 0) + (this.actives?.buffMod(key) ?? 0)); }
+  get maxHealth() { return (10 + this.effectiveStats.vitality) * (1 + this.mod('health')); }
+  get maxStamina() { return (10 + this.effectiveStats.endurance) * (1 + this.mod('energy')); }
+  get maxMana() { return (20 + this.effectiveStats.spirit * 2) * (1 + this.mod('mana')); }
+  // A tenth of max health: the HUD's health bar is ten of these, and falls, drowning, the weather,
+  // hunger and healing all count in them, so they matter as much at level 900 as at level 1.
+  get heart() { return this.maxHealth / 10; }
+  get needsScale() { return Math.max(0.2, 1 - this.effectiveStats.hardiness * 0.02 - (this.setPassive.needs ?? 0) - this.mod('needs')); }
+  get damageScale() {
+    const fury = this.mod('fury') ? Math.max(0, 1 - this.player.health / this.maxHealth) * 0.5 : 0; // Berserker
+    return (1 + this.effectiveStats.strength * 0.04) * (1 + this.mod('damage') + fury) * (1 + (this.setPassive.damage ?? 0));
+  }
+  get speedScale() { return 1 + this.effectiveStats.agility * 0.01 + this.mod('speed'); }
+  get critChance() { return limitMod('crit', this.effectiveStats.precision * 0.0025 + this.mod('crit')); }
+  // What an active's percentages are of: the weapon in hand (at least a good blade's worth), with
+  // everything that strengthens a blow, and Spirit and skill power on top.
+  get skillPower() {
+    const def = this.held ? ITEMS[this.held.id] : null, edge = this.held?.e;
+    const base = Math.max(8, (def?.weapon ?? 0) + (edge === 'ember' ? 2 : edge === 'heavy' ? 1 : 0));
+    return base * this.damageScale * (1 + this.effectiveStats.spirit * 0.01 + this.mod('skill'));
+  }
 
   // Gear came off or changed: what you have cannot exceed what you can now hold. Putting gear on
   // raises the ceiling without filling it.
@@ -1476,6 +1498,7 @@ export class Game {
     const p = this.player;
     if (p.health > this.maxHealth) p.health = this.maxHealth;
     if (p.stamina > this.maxStamina) p.stamina = this.maxStamina;
+    if (p.mana > this.maxMana) p.mana = this.maxMana;
   }
 
   // Raise the piece worn in an armor slot by one rank, for that rank's cost. Returns true when it took.
@@ -1499,15 +1522,16 @@ export class Game {
     this.emit('progress');
     return true;
   }
-  get mealScale() { return this.progress.has('iron_stomach') ? 1.25 : 1; }
+  get mealScale() { return 1 + this.mod('meals'); }
 
-  // Experience toward the next level; each level brings a stat point, every third a skill point.
+  // Experience toward the next level; each level brings a stat point and a skill point.
   gainXp(n) {
-    const scaled = n * this.rules.xp + this.xpCarry, whole = Math.floor(scaled);
+    const scaled = n * this.rules.xp * (1 + this.mod('xp')) + this.xpCarry, whole = Math.floor(scaled);
     this.xpCarry = scaled - whole;
     const gained = this.progress.addXp(whole);
     if (!gained) return;
     this.player.health = this.maxHealth; // a new level restores you
+    this.player.mana = this.maxMana;
     this.toast('Level ' + this.progress.level + '! Press K to spend your points.');
     this.emit('levelup', { level: this.progress.level });
   }
@@ -1521,8 +1545,44 @@ export class Game {
 
   learnSkill(id) {
     if (!this.progress.learn(id)) return false;
+    this.clampVitals();
     this.emit('progress');
     return true;
+  }
+
+  // Put a learned active on a key of the skill bar (or clear the key with null).
+  assignSkill(slot, id) {
+    if (!this.progress.assign(slot, id)) return false;
+    this.emit('progress');
+    return true;
+  }
+
+  // What forgetting the whole tree costs, in coins.
+  get resetCost() { return this.progress.level * 2; }
+
+  // Forget every skill and get the points back, for coins. Returns true when it was done.
+  resetSkills() {
+    if (!this.progress.ranks.size) return false;
+    if (!this.inv.has('coin', this.resetCost)) {
+      this.toast(`Resetting your skills costs ${this.resetCost} coins`);
+      return false;
+    }
+    this.inv.remove('coin', this.resetCost);
+    this.progress.reset();
+    this.actives.buffs = [];
+    this.actives.ward = null;
+    this.actives.phoenix = null;
+    this.clampVitals();
+    this.toast('Your skill points are yours to spend again');
+    this.emit('inv');
+    this.emit('progress');
+    return true;
+  }
+
+  // Cast the active on a key of the skill bar. aim: { x, z } on the ground and { dx, dz } facing.
+  castSkill(slot, aim = {}) {
+    if (this.player.health <= 0) return false;
+    return this.actives.castSlot(slot, aim);
   }
 
   record(key, n = 1) {
@@ -1904,7 +1964,7 @@ export class Game {
   get gearSpeed() { return 1 + this.gear('speed'); }
 
   get defense() {
-    return this.gear('def') + (this.progress.has('tough_hide') ? 1 : 0);
+    return this.gear('def') + this.mod('armor');
   }
 
   // ---- water ----
@@ -2426,7 +2486,7 @@ export class Game {
   wearTool() {
     const s = this.held, uses = s && ITEMS[s.id].uses;
     if (!uses) return;
-    if (this.progress.has('tool_care') && Math.random() < 0.35) return;
+    if (Math.random() < this.mod('toolCare')) return;
     if (s.e === 'lasting' && Math.random() < 0.5) return;
     s.d = (s.d ?? uses) - 1;
     if (s.d > 0) return;
@@ -2739,7 +2799,7 @@ export class Game {
     }
     this.startDay('sleep');
     if (this.player.bed) this.recordCheckpoint('sleep', this.player.bed);
-    this.player.health = Math.min(this.maxHealth, this.player.health + 3);
+    this.player.health = Math.min(this.maxHealth, this.player.health + 3 * this.heart);
     this.toast(`Good morning! Day ${this.day}`);
     this.record('sleep');
     return true;
@@ -2904,6 +2964,7 @@ export class Game {
       const odds = Object.entries(WANDER_ODDS);
       let roll = Math.random() * odds.reduce((n, [, w]) => n + w, 0);
       tier = odds.find(([, w]) => (roll -= w) < 0)?.[0] ?? 'common';
+      if (this.progress.level < (ROAM_FROM[tier] ?? 0)) return null; // the Glasswalker keeps away from the green
     }
     const kind = WANDERER_OF[tier];
     if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
@@ -3079,7 +3140,7 @@ export class Game {
           for (let i = 0; i < volley; i++) {
             const turn = (i - (volley - 1) / 2) * 0.2, cos = Math.cos(turn), sin = Math.sin(turn);
             const ux = (dx / d) * cos - (dz / d) * sin, uz = (dx / d) * sin + (dz / d) * cos;
-            this.projectiles.push({ x: e.x, z: e.z, y: from, vx: ux * fast, vz: uz * fast, vy: ((aim - from) / d) * fast, life: Math.max(1.2, 13 / fast), damage: spec.damage / (volley > 1 ? 2 : 1), shot, big: 1 + Math.max(0, spec.size - 1) * 0.6 });
+            this.projectiles.push({ x: e.x, z: e.z, y: from, vx: ux * fast, vz: uz * fast, vy: ((aim - from) / d) * fast, life: Math.max(1.2, 13 / fast), damage: spec.damage / (volley > 1 ? 2 : 1), shot, src: e.kind, big: 1 + Math.max(0, spec.size - 1) * 0.6 });
           }
           this.emit('spit', { x: e.x, z: e.z, shot });
         }
@@ -3290,18 +3351,42 @@ export class Game {
   // shielded: the vehicle being ridden takes its share of the blow first (false when that has
   // already been reckoned, as for a hard landing).
   hurt(amount, from = null, shielded = true) {
-    if (this.invulnerable) return;
+    if (this.invulnerable || this.actives.immune) return;
     const p = this.player, v = this.vehicle;
+    // a great creature's blows land with its might (see mythics.js); a creature's own, or its spit's
+    const kind = from?.src ?? from?.kind, spec = kind ? ENEMY_KINDS[kind] : null, great = !!spec && isGreat(spec.tier);
+    if (spec) {
+      if (Math.random() < this.mod('dodge')) {
+        this.emit('dodge');
+        return;
+      }
+      amount *= spec.might ?? 1;
+    }
     if (shielded && v && v.stage === undefined) {
       // the vehicle takes its share of the blow, and wears for it; a tank takes most. Plating turns
       // aside more still, and that part costs the vehicle nothing.
       this.damageVehicle(amount * (VEHICLES[v.kind].protect ?? 0), from);
       amount *= 1 - this.vehicleArmor;
     }
-    p.health = Math.max(0, p.health - amount * (1 - armourBlock(this.defense)));
+    // Thorns: what a creature's blow is, it partly gets back
+    if (spec && this.mod('thorns') && this.enemies.includes(from)) this.woundEnemy(from, amount * this.mod('thorns'), null, 0, 0, from.stun ?? 0, 0, { thorns: true });
+    // Armor first: a great creature's blow crushes through half of what it would turn aside. Then
+    // Fortitude and every "take less damage" of the tree, together and no more than GUARD_POOL; then
+    // what an active (Iron skin, Avatar) adds on top; then the ward and the mana shield.
+    const low = p.health < this.maxHealth * 0.3 ? this.progress.mod('lowGuard') : 0;
+    const pool = Math.min(GUARD_POOL, Math.min(0.4, this.effectiveStats.fortitude * 0.002) + this.progress.mod('guard') + low + (great ? this.progress.mod('greatGuard') : 0));
+    amount *= (1 - armourBlock(this.defense) * (great ? 0.5 : 1)) * (1 - pool) * (1 - Math.min(0.75, this.actives.buffMod('guard')));
+    amount = this.actives.soak(amount);
+    const shield = this.mod('manaShield');
+    if (shield && amount > 0) {
+      const paid = Math.min(p.mana ?? 0, amount * shield);
+      p.mana -= paid;
+      amount -= paid;
+    }
+    p.health = Math.max(0, p.health - amount);
     if (from) {
-      const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
-      this.knock = { x: ((p.x - from.x) / d) * 5, z: ((p.z - from.z) / d) * 5, t: 0.14 };
+      const d = Math.hypot(p.x - from.x, p.z - from.z) || 1, push = 5 * (1 - this.mod('knock'));
+      if (push > 0) this.knock = { x: ((p.x - from.x) / d) * push, z: ((p.z - from.z) / d) * push, t: 0.14 };
     }
     this.emit('hurt');
     if (p.health <= 0) this.faint();
@@ -3313,11 +3398,11 @@ export class Game {
     const base = def?.weapon ?? (def?.tool === 'axe' || def?.tool === 'pickaxe' ? 2 : 1);
     const edge = this.held?.e;
     const bonus = edge === 'ember' ? 2 : edge === 'heavy' ? 1 : 0;
-    return (base + bonus) * (edge === 'keen' ? 1.25 : 1) * this.damageScale;
+    return (base + bonus) * (edge === 'keen' ? 1.25 : 1) * this.damageScale * (1 + this.mod('melee'));
   }
 
-  // Seconds between swings: a feather-balanced tool is quicker.
-  get swingTime() { return this.held?.e === 'swift' ? 0.21 : 0.32; }
+  // Seconds between swings: a feather-balanced tool is quicker, and so are quick hands.
+  get swingTime() { return (this.held?.e === 'swift' ? 0.21 : 0.32) / (1 + this.mod('swing')); }
 
   // Work an enhancement into the tool, weapon or piece of armour in hand. Returns true when it took.
   enhance(id) {
@@ -3349,37 +3434,69 @@ export class Game {
     e.byPlayer = true;
     this.removeEnemy(e);
     this.record('kill');
+    const fallen = ENEMY_KINDS[e.kind];
+    // a kill is worth its tier: the 8 of record('kill') and the rest on top
+    this.gainXp(killXp(e.kind, fallen.tier ?? 'common') - xpFor('kill'));
     this.noteCreature(e.kind);
     this.journal.slain[e.kind] = (this.journal.slain[e.kind] ?? 0) + 1;
-    const fallen = ENEMY_KINDS[e.kind];
     if (fallen.mythic || fallen.wanderer) this.toast(`You have slain the ${LORE[e.kind].name} (${TIER_NAMES[fallen.tier]})`);
     this.quests.slain(e);
     this.giveDrops(LOOT[e.kind] ?? []);
+    if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
   }
 
   attack(e) {
     const p = this.player, d = Math.hypot(e.x - p.x, e.z - p.z) || 1;
     this.emit('swing', { x: e.x - 0.5, z: e.z - 0.5 });
     const edge = this.held?.e, power = this.attackPower;
-    if (edge === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25);
+    if (edge === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25 * this.heart);
     this.wearTool();
-    this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, edge === 'heavy' ? 0.6 : 0.25, 7);
+    // Cleave: the blow carries on into whatever else is close by the one struck
+    const cleave = this.mod('cleave');
+    const others = cleave ? this.enemies.filter((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 2.5) : [];
+    this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, edge === 'heavy' ? 0.6 : 0.25, 7, { melee: true });
+    for (const o of others) if (this.enemies.includes(o)) this.woundEnemy(o, power * cleave, edge, 0, 0, 0.2, 0, { melee: true });
   }
 
   // A blow or an arrow lands on a creature. What the weapon or arrow carries leaves its mark, and
   // counts for more or less against some. (kx, kz): the way it is knocked; stun: for how long;
-  // shove: how hard.
-  woundEnemy(e, power, edge, kx, kz, stun, shove) {
-    const spec = ENEMY_KINDS[e.kind];
-    e.hp -= power * (edge && spec.weak === edge ? 1.5 : edge && spec.resist === edge ? 0.5 : 1);
+  // shove: how hard. how: { melee, skill, thorns } for what struck it; thorns never strike critically.
+  // Returns the damage done.
+  woundEnemy(e, power, edge, kx, kz, stun, shove, how = {}) {
+    const spec = ENEMY_KINDS[e.kind], great = isGreat(spec.tier);
+    // Expose weakness: every blow is the one it fears most
+    const strikes = this.mod('exposeAll') && spec.weak ? spec.weak : edge;
+    let amount = power * (strikes && spec.weak === strikes ? 1.5 + this.mod('weakEdge') : strikes && spec.resist === strikes ? 0.5 : 1);
+    if (great) amount *= 1 + this.mod('great');
+    if (e.hp < (spec.hp ?? Infinity) * 0.3) amount *= 1 + this.mod('execute');
+    if (e.mark?.t > 0) amount *= 1 + e.mark.bonus;
+    const crit = !how.thorns && Math.random() < this.critChance;
+    if (crit) amount *= 2 + this.mod('critDamage');
+    e.hp -= amount;
     if (edge === 'venom') e.poison = 4;
     else if (edge === 'ember') e.poison = Math.max(e.poison ?? 0, 2);
-    else if (edge === 'frost') e.slow = 3;
-    e.stun = stun;
-    e.kx = kx * shove;
-    e.kz = kz * shove;
-    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z) });
+    else if (edge === 'frost') e.slow = Math.max(e.slow ?? 0, 3);
+    // A great creature shrugs off an ordinary blow: staggered a fifth as long, and shoved a fifth as
+    // far, so quick hands cannot keep it reeling. A skill's stun is reckoned by the skill itself.
+    const shrug = great && !how.skill ? 0.2 : 1;
+    e.stun = Math.max(how.skill ? e.stun ?? 0 : 0, stun * shrug);
+    e.kx = kx * shove * shrug;
+    e.kz = kz * shove * shrug;
+    // Bloodthirst and the like: every blow or arrow that lands gives back a share of max health
+    const leech = how.melee || how.ranged ? this.mod('leech') : 0;
+    if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
+    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), crit, amount, at: { x: e.x, y: e.y + 0.9 * (spec.size ?? 1), z: e.z } });
     if (e.hp <= 0) this.killEnemy(e);
+    return amount;
+  }
+
+  // What an arrow loosed with this much bow damage strikes for, with the arrow's own bonus.
+  arrowDamage(damage, id) { return damage * this.damageScale * (1 + this.mod('ranged')) + arrowBonus(id); }
+
+  // An arrow leaves the quiver, unless the Fletcher keeps it or the quiver is endless.
+  useArrow(slot) {
+    if (this.mod('endlessArrows') || Math.random() < this.mod('arrowSave')) return;
+    this.inv.removeAt(slot, 1);
   }
 
   // ---- bows and arrows (the rules are in archery.js) ----
@@ -3415,8 +3532,8 @@ export class Game {
     const from = { x: p.x, y: p.y + (this.vehicle ? 0.75 : 1.3), z: p.z };
     const { damage, speed } = shotPower(ranged, draw);
     const v = aim.dir ? velocityAlong(aim.dir, speed) : launchVelocity(from, aim, speed);
-    this.inv.removeAt(slot, 1);
-    const arrow = { ...from, ...v, life: ARROW_LIFE, id, damage: damage * this.damageScale + arrowBonus(id), edge: ITEMS[id].edge ?? null, heavy: !!ranged.reload };
+    this.useArrow(slot);
+    const arrow = { ...from, ...v, life: ARROW_LIFE, id, damage: this.arrowDamage(damage, id), edge: ITEMS[id].edge ?? null, heavy: !!ranged.reload };
     this.arrows.push(arrow);
     this.wearTool();
     this.record('shoot');
@@ -3478,7 +3595,7 @@ export class Game {
   // struck as by a blow (if the arrow is strong enough to wake it), a wild animal is hunted.
   arrowHit(b, a) {
     const flat = Math.hypot(a.vx, a.vz) || 1;
-    if (b.enemy) this.woundEnemy(b.enemy, a.damage, a.edge, a.vx / flat, a.vz / flat, a.heavy ? 0.4 : 0.2, a.heavy ? 5 : 3);
+    if (b.enemy) this.woundEnemy(b.enemy, a.damage, a.edge, a.vx / flat, a.vz / flat, a.heavy ? 0.4 : 0.2, a.heavy ? 5 : 3, { ranged: true });
     else if (b.keeper) this.encounters.shot(this, b.keeper, a.damage);
     else if (b.animal) this.wildlife.hit(b.animal, a.damage, false);
     this.emit('arrowhit', { x: a.x, y: a.y, z: a.z, id: a.id });
@@ -3706,7 +3823,7 @@ export class Game {
     if (here.lava && this.player.y <= here.h + 0.1 && this.burnTimer <= 0) {
       this.burnTimer = 0.6;
       this.toast('The lava burns!');
-      this.hurt(2);
+      this.hurt(2 * this.heart);
     }
     // the sea of the volcanic region boils: swimming in it, wading in it or sailing a wooden boat over it
     // scalds, and no gear helps. Only a submarine can cross it.
@@ -3716,14 +3833,14 @@ export class Game {
     if (this.scalding && this.scaldTimer <= 0) {
       this.scaldTimer = 0.5;
       this.toast(this.vehicle ? 'The boiling sea is cooking your boat. Only a submarine can cross it!' : 'The sea is boiling! Get out!');
-      this.player.health = Math.max(0, this.player.health - 1.5);
+      this.player.health = Math.max(0, this.player.health - 1.5 * this.heart);
       this.emit('hurt');
     }
     // the frozen and volcanic regions wear down anyone without the gear for them
     const ex = this.exposure();
     this.exposed = ex;
     if (ex.short > 0) {
-      this.player.health = Math.max(0, this.player.health - (dt * ex.short * (this.progress.has('weatherproof') ? 0.65 : 1)) / EXPOSURE_SECONDS);
+      this.player.health = Math.max(0, this.player.health - (dt * ex.short * (1 - this.mod('weather')) * this.heart) / EXPOSURE_SECONDS);
       this.exposureTimer = (this.exposureTimer ?? 0) - dt;
       if (this.exposureTimer <= 0) {
         this.exposureTimer = 1.6;
@@ -3741,14 +3858,15 @@ export class Game {
     this.updateArrows(dt);
     this.updateShells(dt);
     this.updateDefences(dt);
+    this.actives.tick(dt);
     // breath: runs down with your head under water, comes back quickly at the surface
     const pl = this.player, under = this.submerged;
     if (under) {
       // a diving mask stretches each breath
       const head = this.armor.slots[0];
-      const stretch = ((head && ITEMS[head.id].air) || 1) * (this.progress.has('deep_lungs') ? 1.5 : 1);
+      const stretch = ((head && ITEMS[head.id].air) || 1) * (1 + this.mod('breath'));
       pl.breath = Math.max(0, pl.breath - (dt * MAX_BREATH) / (BREATH_SECONDS * stretch));
-      if (pl.breath <= 0) pl.health = Math.max(0, pl.health - dt / SUFFOCATE_SECONDS);
+      if (pl.breath <= 0) pl.health = Math.max(0, pl.health - (dt * this.heart) / SUFFOCATE_SECONDS);
     } else pl.breath = Math.min(MAX_BREATH, pl.breath + (dt * MAX_BREATH) / 3);
     if (under !== this.wasUnder) this.emit(under ? 'dive' : 'surface');
     this.wasUnder = under;
@@ -3756,9 +3874,9 @@ export class Game {
     if (this.swimming) {
       // swimming uses energy; with none left you start to drown
       const p = this.player;
-      p.stamina = Math.max(0, p.stamina - (dt * drain * (this.progress.has('swimmer') ? 0.6 : 1) * MAX_STAMINA) / SWIM_SECONDS);
+      p.stamina = Math.max(0, p.stamina - (dt * drain * (1 - this.mod('swim')) * MAX_STAMINA) / SWIM_SECONDS);
       if (p.stamina <= 0) {
-        p.health = Math.max(0, p.health - dt / DROWN_SECONDS);
+        p.health = Math.max(0, p.health - (dt * this.heart) / DROWN_SECONDS);
         if (!this.drowning) this.toast('You are drowning! Get to land');
         this.drowning = true;
       }
@@ -3770,11 +3888,11 @@ export class Game {
       p.stamina = Math.max(0, p.stamina - (dt * drain * MAX_STAMINA) / CLIMB_SECONDS);
     } else {
       this.drowning = false;
-      const mods = { max: this.maxStamina, regen: this.progress.has('second_wind') ? 1.4 : 1, sprintCost: this.progress.has('pathfinder') ? 0.7 : 1 };
+      const mods = { max: this.maxStamina, regen: 1 + this.mod('energyRegen'), sprintCost: this.mod('freeSprint') ? 0 : 1 - this.mod('sprintCost') };
       if (tickStamina(this.player, dt, sprinting, drain, mods)) this.toast('Out of breath. Walk for a moment to recover');
     }
     const needs = drain * this.needsScale;
-    if (!this.invulnerable && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: this.progress.has('mender') ? 2 : 1 })) this.faint();
+    if (!this.invulnerable && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: 1 + this.mod('regen'), heart: this.heart })) this.faint();
   }
 
   // Everything outside the hotbar is left in a pack where you fell (hotbar and worn items stay with you).
@@ -3800,6 +3918,11 @@ export class Game {
   }
 
   faint() {
+    // Phoenix heart or Deathless may keep the character on their feet
+    if (this.actives.saveFromFainting()) {
+      this.emit('progress');
+      return;
+    }
     const p = this.player, ridden = this.vehicle;
     if (ridden) this.settle(ridden); // one still falling comes to rest where it would have landed
     // a plane does not stay up without its pilot: it comes down where it was, to be fetched later
@@ -3811,10 +3934,12 @@ export class Game {
     const dropped = this.rules.keepPack ? false : this.dropPack();
     const destination = this.wakeCheckpoint();
     const wake = { camp: 'your campsite', morning: 'your morning camp', sleep: 'your bed', start: 'your original start' }[destination.kind];
-    p.health = 6;
+    p.health = 6 * this.heart;
     p.hunger = 6;
     p.thirst = 6;
     p.stamina = this.maxStamina;
+    p.mana = this.maxMana;
+    Object.assign(this.actives, { buffs: [], ward: null, phoenix: null, dash: null, shots: [], zones: [] });
     p.winded = false;
     p.breath = MAX_BREATH;
     p.x = destination.x + 0.5;
