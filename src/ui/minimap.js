@@ -97,7 +97,7 @@ export class Minimap {
         c.fillRect(i * cell, j * cell, cell + 0.5, cell + 0.5);
       }
     }
-    const home = p.bed ?? p.spawn;
+    const home = g.wakeCheckpoint();
     this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a');
     if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a');
     for (const e of g.enemies) this.marker(e.x, e.z, '#7a4fd0');
@@ -138,7 +138,7 @@ export class Minimap {
     c.restore();
 
     const dist = (x, z) => Math.round(Math.hypot(x - p.x, z - p.z));
-    let text = `${p.bed ? 'Bed' : 'Start'} ${dist(home.x + 0.5, home.z + 0.5)} m`;
+    let text = `${{ sleep: 'Bed', camp: 'Camp', morning: 'Morning camp', start: 'Start' }[home.kind]} ${dist(home.x + 0.5, home.z + 0.5)} m`;
     if (p.lost) text += ` · pack ${dist(p.lost.x, p.lost.z)} m`;
     if (g.markers.length) text += ` · marker ${Math.min(...g.markers.map((m) => dist(m.x, m.z)))} m`;
     if (this.label.textContent !== text) this.label.textContent = text;

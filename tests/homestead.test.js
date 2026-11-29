@@ -1258,17 +1258,38 @@ describe('mythical creatures and the journal', () => {
 });
 
 describe('castle starts, guards and digging', () => {
-  it('starts a new world before a castle gate when one is in reach', () => {
-    let atCastle = 0;
+  it('starts a new world in safe open wilderness, never at a settlement', () => {
+    const lowland = new Set(['meadow', 'autumn', 'blossom', 'pine']);
     for (let i = 0; i < 4; i++) {
       const g = new Game(null), { x, z } = g.player.spawn;
-      const castle = g.gen.settlementAt(x, z);
-      if (!castle) continue;
-      atCastle++;
-      expect({ x, z }).toEqual(castle.foot);
-      expect(g.gen.tile(x, z).h).toBe(castle.h - 15 - castle.court.innerFlights * STOREY / 2);
+      const t = g.gen.tile(x, z);
+      expect(g.gen.settlementAt(x, z)).toBeFalsy();
+      expect(t.water || t.lava || t.land).toBeFalsy();
+      expect(lowland.has(t.biome)).toBe(true);
     }
-    expect(atCastle).toBeGreaterThan(0);
+  });
+
+  it('wakes a legacy save without checkpoints beside its bed, or at the start', () => {
+    const g = newGame(), p = g.player;
+    const x = Math.floor(p.x), z = Math.floor(p.z);
+    g.world.set(x + 3, z, { t: 'bed', placed: true });
+    p.bed = { x: x + 3, z };
+    const save = JSON.parse(JSON.stringify(g.serialize()));
+    delete save.player.checkpoints;
+    delete save.player.checkpointOrder;
+    const old = new Game(save);
+    expect(old.player.checkpoints).toEqual({});
+    expect(old.wakeCheckpoint()).toMatchObject({ kind: 'sleep', x: x + 3, z: z + 1 });
+    old.world.remove(x + 3, z);
+    old.player.bed = null;
+    expect(old.wakeCheckpoint().kind).toBe('start');
+
+    // malformed records are dropped rather than trusted
+    save.player.checkpoints = { camp: { x: NaN, z: 2, order: 9 }, bogus: { x: 1, z: 1, order: 4 }, morning: null };
+    save.player.checkpointOrder = 'nope';
+    const bad = new Game(save);
+    expect(bad.player.checkpoints).toEqual({});
+    expect(bad.player.checkpointOrder).toBe(0);
   });
 
   it('posts guards in a castle, who trade and strike down creatures', () => {
