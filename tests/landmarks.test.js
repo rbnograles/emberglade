@@ -39,12 +39,12 @@ describe('landmarks', () => {
     }
   });
 
-  it('have all three kinds', () => {
-    for (const kind of ['ruin', 'lighthouse', 'pier']) expect(find(kind).lm.kind).toBe(kind);
+  it('have all four kinds', () => {
+    for (const kind of ['ruin', 'cottage', 'lighthouse', 'pier']) expect(find(kind).lm.kind).toBe(kind);
   });
 
   it('stand on level, dry ground, and are not on any settlement list', () => {
-    for (const kind of ['ruin', 'lighthouse']) {
+    for (const kind of ['ruin', 'cottage', 'lighthouse']) {
       const { g, lm } = find(kind);
       for (let dz = -lm.radius; dz <= lm.radius; dz++) for (let dx = -lm.radius; dx <= lm.radius; dx++) {
         const t = g.tile(lm.x + dx, lm.z + dz);
@@ -60,16 +60,27 @@ describe('landmarks', () => {
   it('give floors, walls, a door, a stair and something to find', () => {
     const { g, lm } = find('lighthouse');
     const cell = (dx, dz) => g.settledCell(lm.x + dx, lm.z + dz);
+    // a round tower nine storeys high, banded, with a stair winding up and the lamp room on top
     expect(cell(0, 2).obj.t).toBe('door');
-    expect(cell(-2, -2).obj.t).toBe('stone_wall');
-    expect(cell(0, 0).floor).toBe('stone_floor');
+    expect(cell(-2, 0).obj.t).toBe('stone_wall');
+    expect(cell(-2, -2)).toBe(null); // round, so its corners are open ground
     expect(g.floorAt(lm.x, lm.z)).toBe('stone_floor');
-    expect(cell(-1, 1).obj.t).toBe('stone_stairs');
-    expect(g.upperAt(lm.x + 1, lm.z, 1).floor).toBe('wood_floor');
+    expect(cell(1, 0).obj.t).toBe('stone_stairs');
     expect(g.upperAt(lm.x - 1, lm.z, 1).obj.t).toBe('stone_stairs');
-    expect(g.upperAt(lm.x, lm.z, 2).obj.t).toBe('lantern');
-    expect(g.roofAt(lm.x, lm.z) ?? g.upperAt(lm.x, lm.z, 2).roof).toBeTruthy();
+    expect(g.upperAt(lm.x, lm.z, 1).floor).toBe('wood_floor');
+    expect(g.upperAt(lm.x - 2, lm.z, 1).obj.t).toBe('brick_wall');
+    expect(g.upperAt(lm.x, lm.z, 8).obj.t).toBe('lantern');
+    expect(g.upperAt(lm.x + 2, lm.z, 8).obj.t).toBe('window');
+    expect(g.upperAt(lm.x, lm.z, 8).roof).toMatch(/^spire_red/);
     expect(g.object(lm.x, lm.z)?.t).toBe('table');
+    // a cottage: a timber house with a chimney and a porch, in a fenced plot with a gate
+    const home = find('cottage'), at = (dx, dz, l = 0) => (l ? home.g.upperAt(home.lm.x + dx, home.lm.z + dz, l) : home.g.settledCell(home.lm.x + dx, home.lm.z + dz));
+    expect(at(0, 3).obj.t).toBe('door');
+    expect(at(0, 6).obj.t).toBe('gate');
+    expect(at(-6, 0).obj.t).toBe('fence');
+    expect(at(-4, 0).obj.t).toBe('stone_wall'); // the foot of the chimney
+    expect(at(-4, 0, 4).obj.t).toBe('stone_wall');
+    expect(at(0, 4).roof).toMatch(/_peak_0$/); // the porch
     const ruin = find('ruin');
     expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 1).obj.t).toBe('chest');
     expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 2)).toBe(null);

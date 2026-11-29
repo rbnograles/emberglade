@@ -34,7 +34,7 @@ const INNER_WALL = 7, INNER_TOWER = 11, KEEP = 8, KEEP_TURRET = 10, GREAT_TOWER 
 const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 
 // A plan being drawn: cells are made on demand.
-class Plan {
+export class Plan {
   constructor() { this.cells = new Map(); }
   at(x, z) {
     const k = x + ',' + z;
@@ -91,24 +91,25 @@ function roofOver(plan, x0, x1, z0, z1, level, mat, ridge = null) {
   }
 }
 
-// Every cell of a round tower `r` tiles from its middle to its wall (1 is three across), and
-// whether it is part of the wall.
-function circle(cx, cz, r) {
+// Every cell of a tower `r` tiles from its middle to its wall (1 is three across), and whether it is
+// part of the wall. A round tower's cells lie within a circle; a square one fills the square.
+function circle(cx, cz, r, square = false) {
   const out = [];
   for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-    const d = Math.hypot(dx, dz);
+    const d = square ? Math.max(Math.abs(dx), Math.abs(dz)) : Math.hypot(dx, dz);
     if (d <= r + 0.5) out.push({ x: cx + dx, z: cz + dz, dx, dz, ring: d > r - 0.5 });
   }
   return out;
 }
 
-// A round tower from the ground to storey `top`, under a cone. Arrow loops look out every third
-// storey and windows from the top one. Inside, a stair climbs each storey, zigzagging across the
-// middle so the landing of one flight is where the walk to the next begins. `doors`: [x, z, level,
-// open]. A tower that fights (`fight`: 'ballista' or 'cannon') has no cone: its top storey is open
-// behind battlements, with the weapon's mount in the middle.
-function roundTower(plan, cx, cz, r, top, { wall, spire, doors = [], fight = null }) {
-  const cells = circle(cx, cz, r);
+// A tower from the ground to storey `top`: round under a cone, or (`square`, with the courses of
+// `roof`) square under a pyramid. Arrow loops look out every third storey and windows from the top
+// one. Inside, a stair climbs each storey, zigzagging across the middle so the landing of one flight
+// is where the walk to the next begins. `doors`: [x, z, level, open]. A tower that fights (`fight`:
+// 'ballista' or 'cannon') has no roof: its top storey is open behind battlements, with the weapon's
+// mount in the middle.
+export function roundTower(plan, cx, cz, r, top, { wall, spire, doors = [], fight = null, square = false, roof = 'castle' }) {
+  const cells = circle(cx, cz, r, square);
   for (let l = 0; l <= top; l++) {
     for (const c of cells) {
       if (!c.ring) {
@@ -123,7 +124,8 @@ function roundTower(plan, cx, cz, r, top, { wall, spire, doors = [], fight = nul
   if (fight) {
     plan.level(cx, cz, top).obj = placed(fight + '_mount');
     plan.level(cx + 1, cz + 1, top).obj = placed('lamp');
-  } else plan.level(cx, cz, top).roof = spire;
+  } else if (square) roofOver(plan, cx - r, cx + r, cz - r, cz + r, top, roof);
+  else plan.level(cx, cz, top).roof = spire;
   if (r >= 2) for (let l = 0; l < top; l++) {
     const sx = cx + (l % 2 ? -1 : 1);
     plan.level(sx, cz, l).obj = placed('stone_stairs', { rotation: 3 });
@@ -139,8 +141,8 @@ const towerDoor = (plan, cx, cz, x, z, l, open = false) =>
 // Doors from a tower out onto a curtain's walk, standing open so the walk runs on through: wherever a
 // cell of the tower's wall lies on the walk (`ring` tiles out from the curtain's middle at ccx, ccz)
 // with the walk carrying on beyond it.
-function walkDoors(plan, cx, cz, r, ccx, ccz, ring, level) {
-  for (const c of circle(cx, cz, r)) {
+function walkDoors(plan, cx, cz, r, ccx, ccz, ring, level, square = false) {
+  for (const c of circle(cx, cz, r, square)) {
     const ax = Math.abs(c.x - ccx), az = Math.abs(c.z - ccz);
     if (!c.ring || Math.max(ax, az) !== ring || ax === az) continue;
     const out = Math.abs(c.dx) > Math.abs(c.dz) ? [Math.sign(c.dx), 0] : [0, Math.sign(c.dz)];
@@ -169,7 +171,9 @@ function curtain(plan, cx, cz, ring, height, wall) {
 // whose eaves overhang its long sides. `front` is the side its door is on: 'n' (-z), 's' (+z),
 // 'e' (+x) or 'w' (-x). It is drawn in its own frame: u along the front, v from the back (0) to
 // the front (d - 1). The roof's ridge runs along the front, or with `gableFront` from front to back.
-function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true }) {
+// chimney: a stone stack up the outside of one gable end, above the ridge. porch: a little roof over
+// the door. hollow: one tall room inside, with no upper floors, stairs or flower boxes.
+export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true, chimney = false, porch = false, hollow = false }) {
   const across = front === 'n' || front === 's';
   const w = (across ? x1 - x0 : z1 - z0) + 1, d = (across ? z1 - z0 : x1 - x0) + 1;
   const at = { s: (u, v) => [x0 + u, z0 + v], n: (u, v) => [x1 - u, z1 - v], e: (u, v) => [x0 + v, z1 - u], w: (u, v) => [x1 - v, z0 + u] }[front];
@@ -180,7 +184,7 @@ function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront =
   for (let l = 0; l <= top; l++) for (let v = 0; v < d; v++) for (let u = 0; u < w; u++) {
     const [x, z] = at(u, v), edgeU = u === 0 || u === w - 1, edgeV = v === 0 || v === d - 1;
     if (!edgeU && !edgeV) {
-      plan.put(x, z, l, null, l ? 'wood_floor' : style.floor);
+      plan.put(x, z, l, null, !l ? style.floor : hollow ? null : 'wood_floor');
       continue;
     }
     const along = edgeV ? u : v, span = edgeV ? w : d;
@@ -189,15 +193,15 @@ function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront =
     const out = edgeV ? (v ? dirV : back) : (u ? dirU : left);
     plan.put(x, z, l, placed(bay ? 'window' : l ? style.upper : style.base, bay ? { rotation: facing(...out) } : {}), l ? null : style.floor);
     // a flower box under each window of the first storey up on the front
-    if (bay && l === 1 && v === d - 1) cell(u, d, 1).obj = placed('planter', { rotation: facing(...dirV) });
+    if (bay && l === 1 && v === d - 1 && !hollow && !(porch && u === mid)) cell(u, d, 1).obj = placed('planter', { rotation: facing(...dirV) });
   }
   cell(mid, d - 1, 0).obj = placed('door', { open: false, rotation: dirU[0] ? 0 : 1 });
   // stairs up the back of the house, then along it
-  if (storeys > 1) {
+  if (storeys > 1 && !hollow) {
     cell(1, 2, 0).obj = placed('stairs', { rotation: facing(...back) });
     cell(1, 2, 1).floor = null;
   }
-  if (storeys > 2) {
+  if (storeys > 2 && !hollow) {
     cell(2, 1, 1).obj = placed('stairs', { rotation: facing(...dirU) });
     cell(2, 1, 2).floor = null;
   }
@@ -218,11 +222,57 @@ function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront =
   const [ax, az] = gableFront ? at(-1, 0) : at(0, -1), [bx, bz] = gableFront ? at(w, d - 1) : at(w - 1, d);
   const ridgeAxis = (gableFront ? dirV : dirU)[0] ? 'x' : 'z';
   roofOver(plan, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), top, style.roof, ridgeAxis);
-  return { door: at(mid, d - 1), cell };
+  if (porch) cell(mid, d, 0).roof = style.roof + '_peak_0';
+  if (chimney) {
+    // up the gable end, outside the house, to stand a storey clear of the ridge
+    const [cu, cv] = gableFront ? [mid, -1] : [-1, d >> 1], span = (gableFront ? w : d) + 2;
+    for (let l = 0; l <= top + Math.ceil((Math.floor((span - 1) / 2) + 1.5) / STOREY_TILES); l++) {
+      const c = cell(cu, cv, l);
+      c.obj = placed('stone_wall');
+      if (!l) c.floor = 'stone_floor';
+    }
+  }
+  return { door: at(mid, d - 1), cell, at, dirV, w, d };
+}
+const STOREY_TILES = 1.5; // how tall a storey is, for counting a chimney's height
+
+// A chapel: a stone nave three storeys tall inside, under a steep roof, with a rose window over its
+// door and tall windows down its sides, a round bell tower under a spire at its front corner, and
+// pews before an altar.
+function chapel(plan, { x0, x1, z0, z1, front, style }) {
+  const stone = { ...style, upper: style.base, floor: 'stone_floor' };
+  const h = timberHouse(plan, { x0, x1, z0, z1, front, storeys: 3, style: stone, gableFront: true, furnish: false, hollow: true });
+  const mid = (h.w - 1) >> 1, put = (u, v, l, t, extra) => { h.cell(u, v, l).obj = placed(t, extra); };
+  put(mid, h.d - 1, 2, 'rose_window', { rotation: facing(...h.dirV) });
+  put(mid, 1, 0, 'table');
+  for (const u of [mid - 1, mid + 1]) put(u, 1, 0, 'lantern');
+  for (let v = 3; v <= h.d - 3; v += 2) for (const u of [1, 2, h.w - 3, h.w - 2]) put(u, v, 0, 'chair', { rotation: facing(...h.dirV.map((n) => -n)) });
+  const [tx, tz] = h.at(0, h.d - 1);
+  roundTower(plan, tx, tz, 1, 6, { wall: style.base, spire: spireId(style.spire, 1) });
+}
+
+// The village inn: a three-storey house with its sign hung beside the door and lanterns either side.
+function inn(plan, { x0, x1, z0, z1, front, style }) {
+  const h = timberHouse(plan, { x0, x1, z0, z1, front, storeys: 3, style, gableFront: true, chimney: true, porch: true });
+  const mid = (h.w - 1) >> 1;
+  h.cell(mid - 2, h.d - 1, 0).obj = placed('banner_wall', { rotation: facing(...h.dirV) });
+  for (const u of [mid - 1, mid + 1]) {
+    const c = h.cell(u, h.d, 0);
+    if (!c.obj) c.obj = placed('lantern');
+  }
+}
+
+// A barn: plank walls two storeys tall around one room, under a great roof, its wide gate to the lane.
+function barn(plan, { x0, x1, z0, z1, front, style }) {
+  const plank = { ...style, base: 'wood_wall', upper: 'wood_wall', floor: 'wood_floor' };
+  const h = timberHouse(plan, { x0, x1, z0, z1, front, storeys: 2, style: plank, gableFront: true, furnish: false, hollow: true });
+  const mid = (h.w - 1) >> 1;
+  h.cell(mid, h.d - 1, 0).obj = placed('gate');
+  for (const [u, v, t] of [[1, 1, 'chest'], [h.w - 2, 1, 'workbench'], [1, h.d - 2, 'cabinet'], [h.w - 2, 2, 'chest']]) h.cell(u, v, 0).obj = placed(t);
 }
 
 // A fenced field of ripe crops with a gate toward the street.
-function field(plan, cx, cz, rand) {
+export function field(plan, cx, cz, rand) {
   const toStreet = cz > 0 ? -1 : 1, crop = rand() < 0.5 ? ['wheat', 3] : rand() < 0.5 ? ['turnip', 2] : ['pumpkin', 5];
   for (let dz = -2; dz <= 2; dz++) {
     for (let dx = -3; dx <= 3; dx++) {
@@ -272,27 +322,36 @@ function village(rand) {
     plan.obj(2 * s, d * s, placed('lantern'));
     plan.obj(-d * s, 2 * s, placed('lantern'));
   }
-  const behind = ['tower', 'field', 'orchard', 'field'];
-  const first = (rand() * 4) | 0;
+  // one quarter keeps the chapel, the one across from it the inn; behind the others a round tower, a
+  // field, an orchard or a barn
+  const first = (rand() * 4) | 0, chapelQ = first, innQ = (first + 2) % 4;
   [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([sx, sz], q) => {
     const box = (u0, u1, v0, v1) => ({ x0: Math.min(sx * u0, sx * u1), x1: Math.max(sx * u0, sx * u1), z0: Math.min(sz * v0, sz * v1), z1: Math.max(sz * v0, sz * v1) });
     const wide = rand() < 0.5, long = rand() < 0.5;
-    timberHouse(plan, { ...box(7, wide ? 15 : 13, 3, 9), front: sz > 0 ? 'n' : 's', storeys: rand() < 0.4 ? 3 : 2, style, gableFront: rand() < 0.5 });
-    timberHouse(plan, { ...box(3, 9, 11, long ? 19 : 17), front: sx > 0 ? 'w' : 'e', storeys: rand() < 0.4 ? 3 : 2, style, gableFront: rand() < 0.5 });
-    // a garden between the houses and the square
+    // each house in the village's own manner, but no two quite alike
+    const home = (extra) => ({ style: { ...style, upper: rand() < 0.3 ? 'wood_wall' : style.upper }, storeys: rand() < 0.4 ? 3 : 2,
+      gableFront: rand() < 0.5, chimney: rand() < 0.65, porch: rand() < 0.5, ...extra });
+    timberHouse(plan, { ...box(7, wide ? 15 : 13, 3, 9), front: sz > 0 ? 'n' : 's', ...home() });
+    if (q === innQ) inn(plan, { ...box(3, 9, 11, 19), front: sx > 0 ? 'w' : 'e', style });
+    else timberHouse(plan, { ...box(3, 9, 11, long ? 19 : 17), front: sx > 0 ? 'w' : 'e', ...home() });
+    // a garden between the houses and the square; by the inn, tables to sit out at
     for (let v = 6; v <= 9; v++) for (let u = 3; u <= 5; u++) {
+      if (plan.at(sx * u, sz * v).obj) continue;
       const roll = hash2(sx * u, sz * v, 517);
-      if (roll < 0.25) plan.obj(sx * u, sz * v, { t: TREES[(roll * 20) | 0] });
+      if (q === innQ) plan.obj(sx * u, sz * v, placed(u === 4 && v % 2 === 1 ? 'table' : u !== 4 && v % 2 === 1 ? 'chair' : 'planter'));
+      else if (roll < 0.25) plan.obj(sx * u, sz * v, { t: TREES[(roll * 20) | 0] });
       else if (roll < 0.6) plan.obj(sx * u, sz * v, { t: 'bush' });
     }
-    for (let v = 3; v <= 9; v += 2) for (let u = wide ? 17 : 15; u <= 19; u += 2) plan.obj(sx * u, sz * v, { t: TREES[(hash2(u, v, q) * TREES.length) | 0] });
-    const what = behind[(q + first) % 4];
-    if (what === 'tower') {
+    for (let v = 3; v <= 9; v += 2) for (let u = wide ? 17 : 15; u <= 19; u += 2) if (!plan.at(sx * u, sz * v).obj) plan.obj(sx * u, sz * v, { t: TREES[(hash2(u, v, q) * TREES.length) | 0] });
+    const what = q === chapelQ ? 'chapel' : ['tower', 'field', 'orchard', 'barn'][(rand() * 4) | 0];
+    if (what === 'chapel') chapel(plan, { ...box(13, 19, 11, 19), front: sz > 0 ? 'n' : 's', style, sx, sz });
+    else if (what === 'tower') {
       const x = sx * 15, z = sz * 15;
       roundTower(plan, x, z, 2, 7, { wall: style.base, spire: spireId(style.spire, 2), doors: [[x, z - sz * 2, 0]] });
     } else if (what === 'field') field(plan, sx * 15, sz * 14, rand);
+    else if (what === 'barn') barn(plan, { ...box(11, 19, 12, 18), front: sz > 0 ? 'n' : 's', style });
     else for (let v = 12; v <= 18; v += 3) for (let u = 12; u <= 18; u += 3) plan.obj(sx * u, sz * v, { t: rand() < 0.7 ? 'tree_oak' : 'tree_pink' });
-    for (let u = 11; u <= 19; u += 2) if (!plan.at(sx * u, sz * 19).obj) plan.obj(sx * u, sz * 19, { t: 'bush' });
+    for (let u = 11; u <= 19; u += 2) if (!plan.at(sx * u, sz * 19).obj && !plan.at(sx * u, sz * 19).up) plan.obj(sx * u, sz * 19, { t: 'bush' });
   });
   plan.obj(...GUILD_BOARD.village, placed('guild_board')); // the Adventurers' Guild's notice board
   // where its people stand about: on the square. Three to six of them live here.
@@ -300,13 +359,116 @@ function village(rand) {
   return { cells: plan.cells, radius: VILLAGE_R, spots: spots.slice(0, 3 + ((rand() * 4) | 0)) };
 }
 
+// ---- keeps: the heart of the citadel, in three designs ----
+// Each stands on the north side of the yard (x -7..7, z -11..-1), keeps the hoard at (0, -8) on the
+// ground, leaves the hall before (0, -4) and the ground at (2, -3) and (-2, -3) open for the king and
+// his guard, and puts its chart table at the lookout (CASTLE_LOOKOUT: x, z, storey).
+export const CASTLE_LOOKOUT = { palace: [0, -7, GREAT_TOWER], donjon: [0, -7, 15], hall: [5, -3, 14] };
+const KEEP_DESIGNS = ['palace', 'donjon', 'hall'];
+
+// A keep's walls and floors over x0..x1, z0..z1 from the ground to storey `top`. look(x, z, l, side)
+// says what stands in an edge cell above the ground (a window, an arrow loop), or null for plain wall.
+function keepBody(plan, K, top, wall, look) {
+  for (let l = 0; l <= top; l++) for (let z = K.z0; z <= K.z1; z++) for (let x = K.x0; x <= K.x1; x++) {
+    const side = x === K.x0 || x === K.x1, edge = side || z === K.z0 || z === K.z1;
+    if (!edge) {
+      plan.put(x, z, l, null, l ? 'wood_floor' : 'brick_floor');
+      continue;
+    }
+    const out = side ? facing(x - (K.x0 + K.x1) / 2, 0) : facing(0, z - (K.z0 + K.z1) / 2), t = l ? look(x, z, l, side) : null;
+    plan.put(x, z, l, placed(t ?? wall, t ? { rotation: out } : {}), l ? null : 'brick_floor');
+  }
+}
+
+const furnish = (plan, list) => { for (const [x, z, t, l = 0] of list) plan.level(x, z, l).obj = placed(t); };
+const lookout = (plan, design) => {
+  const [x, z, l] = CASTLE_LOOKOUT[design];
+  plan.up(x, z, l).obj = placed('chart_table');
+};
+
+const KEEPS = {
+  // A palace: thirteen by nine, nine storeys under a hip roof, a turret at each corner, and a great
+  // tower rising from its middle to storey 16.
+  palace(plan, { wall, roof, spire, square }) {
+    const K = { x0: -6, x1: 6, z0: -10, z1: -2 };
+    keepBody(plan, K, KEEP, wall, (x, z, l, side) => ((side ? z === -8 || z === -4 : [-4, -2, 2, 4].includes(x)) ? 'window' : null));
+    plan.obj(0, K.z1, placed('door', { open: false, rotation: 0 }));
+    for (const x of [-3, 3]) plan.obj(x, K.z1, placed('window', { rotation: 1 }));
+    roofOver(plan, K.x0, K.x1, K.z0, K.z1, KEEP, roof);
+    for (const x of [K.x0, K.x1]) for (const z of [K.z0, K.z1]) roundTower(plan, x, z, 1, KEEP_TURRET, { wall, spire: spire(1), square, roof });
+    const doors = [];
+    for (let l = 0; l <= KEEP; l++) doors.push([0, -5, l]);
+    roundTower(plan, 0, -7, 2, GREAT_TOWER, { wall, spire: spire(2), doors, square, roof });
+    plan.obj(0, -8, { t: 'royal_hoard' });
+    lookout(plan, 'palace');
+    furnish(plan, [[-1, -8, 'lantern'], [1, -8, 'lamp', GREAT_TOWER], [-4, -4, 'table'], [-4, -5, 'chair'], [-5, -8, 'shelf'], [5, -8, 'shelf'], [4, -4, 'table'],
+      [4, -5, 'chair'], [-4, -3, 'lantern'], [4, -3, 'lantern'], [-5, -6, 'cabinet'], [-3, -1, 'planter'], [3, -1, 'planter'], [-2, -1, 'lantern'], [2, -1, 'lantern']]);
+    for (let l = 1; l <= KEEP; l++) furnish(plan, [[-4, -9, l % 2 ? 'bed' : 'shelf', l], [4, -9, l % 2 ? 'bed' : 'cabinet', l], [-4, -3, 'lamp', l], [4, -4, l % 3 ? 'table' : 'chest', l]]);
+  },
+
+  // A donjon: a great square keep twelve storeys high with a fighting roof behind battlements, arrow
+  // loops low down and windows higher up, a turret at each corner, and a square watch tower rising from
+  // its middle.
+  donjon(plan, { wall, roof, spire, square }) {
+    const K = { x0: -6, x1: 6, z0: -10, z1: -2 }, TOP = 11, TURRET = 14, WATCH = CASTLE_LOOKOUT.donjon[2];
+    keepBody(plan, K, TOP, wall, (x, z, l, side) => {
+      const bay = side ? z === -8 || z === -6 || z === -4 : [-4, -2, 2, 4].includes(x);
+      return !bay ? null : l <= 5 ? (l % 2 ? 'slit_window' : null) : 'window';
+    });
+    for (let z = K.z0; z <= K.z1; z++) for (let x = K.x0; x <= K.x1; x++) {
+      const edge = x === K.x0 || x === K.x1 || z === K.z0 || z === K.z1;
+      plan.put(x, z, TOP + 1, edge ? placed('battlement') : null, edge ? null : 'stone_floor');
+    }
+    plan.obj(0, K.z1, placed('door', { open: false, rotation: 0 }));
+    for (const x of [K.x0, K.x1]) for (const z of [K.z0, K.z1]) roundTower(plan, x, z, 1, TURRET, { wall, spire: spire(1), square, roof });
+    const doors = [];
+    for (let l = 0; l <= TOP + 1; l++) doors.push([0, -5, l]);
+    roundTower(plan, 0, -7, 2, WATCH, { wall, spire: spire(2), doors, square: true, roof });
+    plan.obj(0, -8, { t: 'royal_hoard' });
+    lookout(plan, 'donjon');
+    furnish(plan, [[-1, -8, 'lantern'], [1, -8, 'lamp', WATCH], [-4, -4, 'table'], [-4, -5, 'chair'], [4, -4, 'table'], [4, -5, 'chair'], [-4, -3, 'lantern'],
+      [4, -3, 'lantern'], [-5, -8, 'cabinet'], [5, -8, 'chest'], [-2, -1, 'lantern'], [2, -1, 'lantern']]);
+    for (let l = 1; l <= TOP; l++) furnish(plan, [[-4, -9, l % 2 ? 'bed' : 'shelf', l], [4, -9, l % 2 ? 'chest' : 'cabinet', l], [-4, -3, 'lamp', l]]);
+  },
+
+  // A hall: a nave eleven by nine and seven storeys high under a steep gable roof, its front a gable
+  // with a rose window between two towers that rise to storey 14, and a turret at each back corner.
+  hall(plan, { wall, roof, spire, square }) {
+    const K = { x0: -5, x1: 5, z0: -10, z1: -2 }, TOP = 6, TOWER = CASTLE_LOOKOUT.hall[2];
+    keepBody(plan, K, TOP, wall, (x, z, l, side) => ((side && z % 2 === 0 && z < -5) || (!side && z === K.z0 && Math.abs(x) === 2) ? 'window' : null));
+    plan.obj(0, K.z1, placed('door', { open: false, rotation: 0 }));
+    plan.up(0, K.z1, TOP - 1).obj = placed('rose_window', { rotation: 1 });
+    plan.up(0, K.z0, TOP - 1).obj = placed('rose_window', { rotation: 3 });
+    roofOver(plan, K.x0, K.x1, K.z0, K.z1, TOP, roof, 'z');
+    for (const x of [K.x0, K.x1]) roundTower(plan, x, K.z0, 1, TOP + 4, { wall, spire: spire(1), square, roof });
+    for (const sx of [-1, 1]) {
+      const x = sx * 5, z = -3, doors = [[x, z + 2, 0]];
+      for (let l = 0; l <= TOP; l++) doors.push([x - sx * 2, z, l]);
+      roundTower(plan, x, z, 2, TOWER, { wall, spire: spire(2), doors, square, roof });
+    }
+    plan.obj(0, -8, { t: 'royal_hoard' });
+    lookout(plan, 'hall');
+    furnish(plan, [[-1, -9, 'lantern'], [1, -9, 'lantern'], [-2, -8, 'planter'], [2, -8, 'planter'], [6, -4, 'lamp', TOWER], [-4, -6, 'shelf'], [4, -6, 'shelf'],
+      [-4, -8, 'cabinet'], [4, -8, 'chest'], [-2, -6, 'chair'], [-1, -6, 'chair'], [1, -6, 'chair'], [2, -6, 'chair']]);
+    for (let l = 1; l <= TOP; l++) furnish(plan, [[-4, -9, l % 2 ? 'bed' : 'shelf', l], [4, -9, l % 2 ? 'bed' : 'cabinet', l], [0, -6, 'lamp', l]]);
+  },
+};
+
+// How a castle is built, from the seed: its keep, and whether its towers are round or square.
+const castleDesign = (seed, cellX, cellZ) => ({
+  keep: KEEP_DESIGNS[(hash2(cellX, cellZ, seed + 305) * KEEP_DESIGNS.length) | 0],
+  square: hash2(cellX, cellZ, seed + 306) < 0.35,
+});
+// Where a castle's chart table stands: [x, z, storey] from its middle.
+export const castleLookout = (st) => CASTLE_LOOKOUT[st.design.keep];
+
 // A castle, after the great castles of old: on its raised court the citadel, a curtain wall seven
 // storeys high with a round tower at each corner and a pair at the gate, and inside it the keep, a
 // palace nine storeys high under a steep roof, with a turret at each corner and a great tower rising
 // from its middle to storey sixteen. The outer ward and its gatehouse are drawn by outerWard.
-function castle(rand, court) {
+function castle(rand, court, design) {
   const plan = new Plan(), style = CASTLE_STYLES[(rand() * CASTLE_STYLES.length) | 0];
-  const { wall, roof } = style, spire = (r) => spireId(style.spire, r);
+  const { wall, roof } = style, spire = (r) => spireId(style.spire, r), { square } = design;
   const W = 13; // the citadel wall runs along |x| = W and |z| = W, at the edge of the raised court
 
   // the yard: a cobbled road from the gate to the keep, and a path across in front of the halls
@@ -327,45 +489,10 @@ function castle(rand, court) {
   // its towers: one at each corner and a pair at the gate
   const towers = [[-12, -12], [12, -12], [-12, 12], [12, 12]].map(([x, z]) => ({ x, z, door: [x - Math.sign(x) * 2, z, 0] }));
   towers.push({ x: -4, z: 12, door: [-4, 10, 0] }, { x: 4, z: 12, door: [4, 10, 0] });
-  for (const t of towers) roundTower(plan, t.x, t.z, 2, INNER_TOWER, { wall, spire: spire(2), doors: [t.door] });
-  for (const t of towers) walkDoors(plan, t.x, t.z, 2, 0, 0, W - 1, INNER_WALL);
+  for (const t of towers) roundTower(plan, t.x, t.z, 2, INNER_TOWER, { wall, spire: spire(2), doors: [t.door], square, roof });
+  for (const t of towers) walkDoors(plan, t.x, t.z, 2, 0, 0, W - 1, INNER_WALL, square);
 
-  // ---- the keep: thirteen by nine, nine storeys under a hip roof ----
-  const K = { x0: -6, x1: 6, z0: -10, z1: -2 };
-  for (let l = 0; l <= KEEP; l++) for (let z = K.z0; z <= K.z1; z++) for (let x = K.x0; x <= K.x1; x++) {
-    const side = x === K.x0 || x === K.x1, edge = side || z === K.z0 || z === K.z1;
-    if (!edge) {
-      plan.put(x, z, l, null, l ? 'wood_floor' : 'brick_floor');
-      continue;
-    }
-    const bay = l > 0 && (side ? z === -8 || z === -4 : !side && [-4, -2, 2, 4].includes(x));
-    plan.put(x, z, l, placed(bay ? 'window' : wall, bay ? { rotation: side ? facing(x, 0) : facing(0, z - K.z0 - 4) } : {}), l ? null : 'brick_floor');
-  }
-  plan.obj(0, K.z1, placed('door', { open: false, rotation: 0 }));
-  for (const x of [-3, 3]) plan.obj(x, K.z1, placed('window', { rotation: 1 }));
-  roofOver(plan, K.x0, K.x1, K.z0, K.z1, KEEP, roof);
-  for (const x of [K.x0, K.x1]) for (const z of [K.z0, K.z1]) roundTower(plan, x, z, 1, KEEP_TURRET, { wall, spire: spire(1) });
-  // the great tower stands in the middle of the keep, a door onto each of its floors
-  const doors = [];
-  for (let l = 0; l <= KEEP; l++) doors.push([0, -5, l]);
-  roundTower(plan, 0, -7, 2, GREAT_TOWER, { wall, spire: spire(2), doors });
-  // the hoard is in the tower's foot; the lookout at its top
-  plan.obj(0, -8, { t: 'royal_hoard' });
-  plan.obj(-1, -8, placed('lantern'));
-  plan.up(0, -7, GREAT_TOWER).obj = placed('chart_table');
-  plan.up(1, -8, GREAT_TOWER).obj = placed('lamp');
-  // the hall below, and chambers above
-  for (const [x, z, t] of [[-4, -4, 'table'], [-4, -5, 'chair'], [-5, -8, 'shelf'], [5, -8, 'shelf'], [4, -4, 'table'], [4, -5, 'chair'], [-4, -3, 'lantern'], [4, -3, 'lantern'], [-5, -6, 'cabinet']]) plan.obj(x, z, placed(t));
-  for (let l = 1; l <= KEEP; l++) {
-    plan.up(-4, -9, l).obj = placed(l % 2 ? 'bed' : 'shelf');
-    plan.up(4, -9, l).obj = placed(l % 2 ? 'bed' : 'cabinet');
-    plan.up(-4, -3, l).obj = placed('lamp');
-    plan.up(4, -4, l).obj = placed(l % 3 ? 'table' : 'chest');
-  }
-  for (const x of [-3, 3]) {
-    plan.obj(x, -1, placed('planter'));
-    plan.obj(x * 2 / 3, -1, placed('lantern'));
-  }
+  KEEPS[design.keep](plan, { ...style, spire, square: design.square });
 
   // ---- the barracks west of the road, the smithy east of it ----
   const town = { base: 'stone_wall', upper: 'timber_wall', roof, floor: 'wood_floor' };
@@ -384,7 +511,7 @@ function castle(rand, court) {
   well(plan, -9, -6, roof);
   for (const [x, z] of [[-2, 5], [2, 5], [-2, 10], [2, 10], [-11, 1], [11, 1]]) plan.obj(x, z, placed('lantern'));
   for (const [x, z] of [[-8, 0], [8, 0], [-11, -2], [11, -2]]) plan.obj(x, z, placed('planter'));
-  outerWard(plan, court, style);
+  outerWard(plan, court, { ...style, square });
   return plan.cells;
 }
 
@@ -394,7 +521,8 @@ const FLIGHT_HEIGHT = 0.75;
 // Where the outer ward's towers stand, from its middle: the corners and the middle of the east and
 // west walls (ballistas), and the pair at the gate (cannons).
 const OUTER_TOWERS = [[-43, -43], [43, -43], [-43, 43], [43, 43], [-43, 0], [43, 0]];
-const GATE_TOWERS = [[-5, 43], [5, 43]];
+// A square gate tower stands a tile further out, clear of the gatehouse's columns.
+const gateTowers = (square) => (square ? [[-6, 43], [6, 43]] : [[-5, 43], [5, 43]]);
 
 // A sheet to draw on whose cells are laid over `under` by lay(), all but those of the citadel's
 // raised court, which the citadel has already drawn.
@@ -478,17 +606,20 @@ function outerWard(plan, court, style) {
   // The towers stand astride the walk, their tops open to fight from: ballistas on the corners and
   // the middle of the east and west walls, cannons on the pair at the gate, with doors from the
   // gatehouse's rooms into them.
-  for (const [dx, dz] of GATE_TOWERS) {
+  const { square } = style, gate = gateTowers(square);
+  for (const [dx, dz] of gate) {
     const x = cx + dx, z = cz + dz, doors = [[x, z - 3, 0]];
     for (let l = GATE_ROOMS; l < GATE; l++) doors.push([x - Math.sign(dx) * 3, z, l, true]);
-    roundTower(plan, x, z, 3, GATE_TOWER, { wall, doors, fight: 'cannon' });
+    roundTower(plan, x, z, 3, GATE_TOWER, { wall, doors, fight: 'cannon', square });
+    // a square tower stands clear of the gatehouse: a door in the gatehouse's own wall meets its door
+    if (square) for (let l = GATE_ROOMS; l < GATE; l++) towerDoor(plan, x, z, cx + Math.sign(dx) * 2, z, l, true);
   }
   for (const [dx, dz] of OUTER_TOWERS) {
     const x = cx + dx, z = cz + dz;
     const inward = Math.abs(dx) >= Math.abs(dz) ? [x - Math.sign(dx) * 3, z, 0] : [x, z - Math.sign(dz) * 3, 0];
-    roundTower(plan, x, z, 3, OUTER_TOWER, { wall, doors: [inward], fight: 'ballista' });
+    roundTower(plan, x, z, 3, OUTER_TOWER, { wall, doors: [inward], fight: 'ballista', square });
   }
-  for (const [dx, dz] of [...OUTER_TOWERS, ...GATE_TOWERS]) walkDoors(plan, cx + dx, cz + dz, 3, cx, cz, WALL - 1, OUTER_WALL);
+  for (const [dx, dz] of [...OUTER_TOWERS, ...gate]) walkDoors(plan, cx + dx, cz + dz, 3, cx, cz, WALL - 1, OUTER_WALL, square);
   plan = plan.lay();
   for (let dx = -1; dx <= 1; dx++) for (let dz = -6; dz <= 4; dz++) floor(cx + dx, gateZ + dz);
   for (const dx of [-2, 2]) {
@@ -551,7 +682,7 @@ export const withinWalls = (st, x, z) => Math.max(Math.abs(x - st.x - st.court.d
 export function castleTowers(st) {
   const cx = st.x + st.court.dx, cz = st.z + st.court.dz;
   const at = (dx, dz, kind, top) => ({ x: cx + dx, z: cz + dz, kind, rest: Math.atan2(dx, dz), top });
-  return [...OUTER_TOWERS.map(([dx, dz]) => at(dx, dz, 'ballista', OUTER_TOWER)), ...GATE_TOWERS.map(([dx, dz]) => at(dx, dz, 'cannon', GATE_TOWER))];
+  return [...OUTER_TOWERS.map(([dx, dz]) => at(dx, dz, 'ballista', OUTER_TOWER)), ...gateTowers(st.design.square).map(([dx, dz]) => at(dx, dz, 'cannon', GATE_TOWER))];
 }
 
 // Where a castle's archers keep watch: 28 posts along the outer wall-walk (storey OUTER_WALL) and one on
@@ -581,7 +712,7 @@ export function castleWallPosts(st) {
   };
   stretch(0, -1, -39, 39, 8); // the north wall, from corner tower to corner tower
   // the south: either side of the gatehouse and its towers
-  for (const [a, b] of [[-39, -9], [9, 39]]) stretch(0, 1, a, b, 4);
+  for (const [a, b] of [[-39, -10], [10, 39]]) stretch(0, 1, a, b, 4);
   for (const ox of [-1, 1]) for (const [a, b] of [[-39, -4], [4, 39]]) stretch(ox, 0, a, b, 3); // east and west, either side of the middle tower
   // the citadel's own wall-walk, clear of its towers
   for (const [x, z, ox, oz, reach] of [[-6, -12, 0, -1, 2], [8, 12, 0, 1, 1], [12, 6, 1, 0, 2], [-12, -6, -1, 0, 2]]) post(x + 0.5, z + 0.5, ox, oz, reach, INNER_WALL);
@@ -637,6 +768,7 @@ export function planSettlement(seed, cellX, cellZ, natural) {
   const base = Math.max(0, natural(foot.x, foot.z + 2).h);
   // Map searches need only the anchor. Draw the tile plan on first visit.
   let cells;
-  return { ...st, court, foot, h: base + (FLIGHTS + court.innerFlights) * FLIGHT_HEIGHT, radius: CLIFF_EDGE,
-    spots: [[-2, 9], [2, 9], [0, 0]], get cells() { return cells ??= castle(rand, court); } };
+  const design = castleDesign(seed, cellX, cellZ);
+  return { ...st, court, foot, design, h: base + (FLIGHTS + court.innerFlights) * FLIGHT_HEIGHT, radius: CLIFF_EDGE,
+    spots: [[-2, 9], [2, 9], [0, 0]], get cells() { return cells ??= castle(rand, court, design); } };
 }

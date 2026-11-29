@@ -54,3 +54,10 @@ While this was built, main gained castle defences, a great gate, and a garrison 
 - Archers keep watch on the outer walk (storey 6) and the citadel's (storey 7), placed clear of the round towers. The walk's tower doors stand open.
 - The garrison's posts moved off walls: knights inside the citadel gate, the king in the keep's hall before the great tower's door with the elite at the keep's door, gate soldiers on the ward side of the outer gate. The guild board and guild master are in the citadel's smithy.
 - A shot at a wanted player clears the parapet measured across the ground (3.6 tiles), so a weapon high on a round tower does not hit its own wall.
+
+## More castles, fuller villages, better landmarks (2026-11-30)
+
+- **Three keeps**, chosen per castle from the seed (`castleDesign`): the *palace* (hip-roofed keep, corner turrets, great tower to storey 16), the *donjon* (a square keep twelve storeys high with a fighting roof, arrow loops low and windows high, corner turrets, a square watch tower to storey 15), and the *hall* (a gable-roofed nave with rose windows front and back between two towers to storey 14). Every keep keeps the hoard at (0, -8), the king's hall at (0, -4), and a chart table at its lookout (`castleLookout`).
+- **Round or square towers** (about a third square): square towers carry pyramid roofs in the castle's roof material, square gate towers stand a tile further out so the gate's columns stay whole. With the four colour schemes, 24 kinds of castle.
+- **Villages**: each has a stone chapel (rose window, pews, a round bell tower under a spire) and an inn (three storeys, its sign beside the door, tables outside); the other quarters get a round tower, a field, an orchard or a plank barn. Houses vary their upper walls (timber or plank), and most have an outside stone chimney or a porch roof over the door.
+- **Landmarks**: the lighthouse is a round tower nine storeys high banded in stone and brick, with a glazed lamp room under a red cone; the ruin is a crumbling round tower with fallen stones round it; and a new landmark, the cottage, is a lone timber house with a chimney and porch in a fenced plot with a vegetable patch.

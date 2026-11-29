@@ -33,7 +33,9 @@ describe('the raised outer wall', () => {
     }
     expect(w.getAt(cx + 44, cz + 40, 6)).toMatchObject({ t: 'door', open: true });
     expect(w.getAt(cx + 40, cz + 44, 6)).toMatchObject({ t: 'door', open: true, rotation: 1 });
-    expect(w.getAt(cx + 8, cz + 44, 6)).toMatchObject({ t: 'door', open: true, rotation: 1 });
+    for (const t of towers.filter((t) => t.kind === 'cannon')) {
+      expect(w.getAt(t.x + Math.sign(t.x - cx) * 3, cz + 44, 6)).toMatchObject({ t: 'door', open: true, rotation: 1 });
+    }
   });
 
   it('can be climbed: up a tower and out along the walk', () => {
