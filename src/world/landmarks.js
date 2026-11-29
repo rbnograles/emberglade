@@ -68,6 +68,7 @@ function tower(rand, ruin) {
     plan.up(1, -1, 2).obj = placed('chart_table');
   } else {
     plan.up(0, 0, 1).obj = placed('chest');
+    plan.up(0, 0, 1).floor = 'wood_floor'; // the chest never hangs over a hole
     plan.at(1, -1).obj = placed('planter');
   }
   plan.at(0, 0).obj = placed(ruin ? 'campfire' : 'table');

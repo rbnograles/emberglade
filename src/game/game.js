@@ -159,6 +159,8 @@ export class Game {
     this.rules = ruled.rules;
     this.xpCarry = 0; // the fraction of a point left over when experience is scaled
     this.gen = new Worldgen(this.seed, made?.worldType);
+    // a world saved before landmarks may have been built on where one would stand: it has none
+    if (save && !save.landmarks) this.gen.noLandmarks = true;
     // who the player is in this world: null for a world from before characters were made
     this.character = normalizeCharacter(made?.character);
     this.wardrobe = unlockedOutfits(save?.wardrobe);
@@ -185,8 +187,6 @@ export class Game {
     this.world = new WorldState(this.gen, save?.world, save?.floors, save?.roofs, save?.upper, keepGround ? save?.torches : null);
     // in a world saved before rivers, the floor of a canyon that the player has changed is not flooded
     if (save && !save.rivers) this.gen.keepDry = (x, z) => this.world.touched(x, z);
-    // a world saved before landmarks may have been built on where one would stand: it has none
-    if (save && !save.landmarks) this.gen.noLandmarks = true;
     this.lastLevel = 0;
     this.buildShift = 0; // storeys above (+) or below (-) the player's own that building is aimed at
     this.armor = new Inventory(ARMOR_SLOTS.length, save?.armor); // worn items: head, body, feet
@@ -2766,7 +2766,7 @@ export class Game {
     for (let tz = cz - r; tz <= cz + r; tz++) {
       for (let tx = cx - r; tx <= cx + r; tx++) {
         if (!this.anyStorey(tx, tz, (o) => o?.t === 'campfire', y) || Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius) continue;
-        if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz).kind !== 'village') return true;
+        if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz)?.kind !== 'village') return true;
       }
     }
     return false;
