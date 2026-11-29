@@ -469,3 +469,118 @@ describe('vehicle status and the Use button', () => {
     expect(calls).toEqual(['repair', 'refuel', 'fit', 'board', 'board', 'dismount']); // boarding a wreck is what says it needs repair
   });
 });
+
+describe('creator look history', () => {
+  const setup = async () => {
+    const { createLookHistory } = await import('../src/ui/creator-history.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    return { createLookHistory, DEFAULT_LOOK };
+  };
+
+  it('undoes and redoes whole appearance steps with cloned, normalized snapshots', async () => {
+    const { createLookHistory, DEFAULT_LOOK } = await setup();
+    const history = createLookHistory(DEFAULT_LOOK);
+    expect(history.canUndo).toBe(false);
+    expect(history.canRedo).toBe(false);
+    const edit = { ...DEFAULT_LOOK, style: 'locs', beard: 'full' };
+    history.push(edit);
+    edit.style = 'bald'; // later mutation of the live look must not rewrite history
+    expect(history.canUndo).toBe(true);
+    expect(history.undo()).toEqual(DEFAULT_LOOK);
+    expect(history.canRedo).toBe(true);
+    expect(history.redo()).toEqual({ ...DEFAULT_LOOK, style: 'locs', beard: 'full' });
+    expect(history.redo()).toBe(null);
+    const snapshot = history.undo();
+    snapshot.style = 'mohawk';
+    expect(history.redo().style).toBe('locs');
+    history.push({ ...DEFAULT_LOOK, style: 'not-real', skin: -4 });
+    expect(history.undo()).toEqual({ ...DEFAULT_LOOK, style: 'locs', beard: 'full' });
+  });
+
+  it('drops the redo line after a new action and ignores a no-op', async () => {
+    const { createLookHistory, DEFAULT_LOOK } = await setup();
+    const history = createLookHistory(DEFAULT_LOOK);
+    history.push({ ...DEFAULT_LOOK, style: 'bun' });
+    history.undo();
+    expect(history.canRedo).toBe(true);
+    history.push({ ...DEFAULT_LOOK, style: 'waves' });
+    expect(history.canRedo).toBe(false);
+    expect(history.undo()).toEqual(DEFAULT_LOOK);
+    history.push(DEFAULT_LOOK); // nothing changed: not a step
+    expect(history.canUndo).toBe(false);
+  });
+
+  it('makes Reset one undoable step back to the default look', async () => {
+    const { createLookHistory, DEFAULT_LOOK } = await setup();
+    const history = createLookHistory({ ...DEFAULT_LOOK, build: 'broad', hair: 0x278b8b });
+    expect(history.reset()).toEqual(DEFAULT_LOOK);
+    expect(history.canUndo).toBe(true);
+    expect(history.undo()).toEqual({ ...DEFAULT_LOOK, build: 'broad', hair: 0x278b8b });
+    expect(history.redo()).toEqual(DEFAULT_LOOK);
+  });
+
+  it('starts every history fresh', async () => {
+    const { createLookHistory, DEFAULT_LOOK } = await setup();
+    const a = createLookHistory(DEFAULT_LOOK);
+    a.push({ ...DEFAULT_LOOK, style: 'bun' });
+    const b = createLookHistory(a.current);
+    expect(b.canUndo).toBe(false);
+    expect(b.canRedo).toBe(false);
+    expect(b.undo()).toBe(null);
+  });
+});
+
+describe('creator wardrobe view', () => {
+  it('lists all twenty designs as cards with written rarity and perk', async () => {
+    const { wardrobeCards } = await import('../src/ui/wardrobe-view.js');
+    const cards = wardrobeCards({ unlocked: new Set() });
+    expect(cards).toHaveLength(20);
+    expect(cards.every((card) => card.locked && card.state === 'locked' && card.canPreview && !card.canApply)).toBe(true);
+    expect(cards[0]).toMatchObject({ id: 'foragers_wrap', rarityLabel: 'Normal', perk: '+1 Agility' });
+    expect(cards.at(-1)).toMatchObject({ id: 'skyfire_sovereign', rarityLabel: 'Mythic', perk: '+6 Strength' });
+    expect(cards[0].status).toMatch(/craft in this world to unlock/i);
+  });
+
+  it('filters by rarity and treats an unknown filter as All', async () => {
+    const { wardrobeCards, WARDROBE_FILTERS } = await import('../src/ui/wardrobe-view.js');
+    expect(WARDROBE_FILTERS.map(([, label]) => label)).toEqual(['All', 'Normal', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic']);
+    expect(wardrobeCards({ rarity: 'normal' })).toHaveLength(4);
+    expect(wardrobeCards({ rarity: 'mythic' }).map((c) => c.id)).toEqual(['worldheart_raiment', 'skyfire_sovereign']);
+    expect(wardrobeCards({ rarity: 'bogus' })).toHaveLength(20);
+  });
+
+  it('marks unlocked, applied and previewing designs without ever applying a locked one', async () => {
+    const { wardrobeCards } = await import('../src/ui/wardrobe-view.js');
+    const unlocked = new Set(['foragers_wrap', 'trailhand_vest']);
+    const cards = wardrobeCards({ unlocked, applied: 'foragers_wrap', preview: 'skyfire_sovereign' });
+    const by = Object.fromEntries(cards.map((c) => [c.id, c]));
+    expect(by.foragers_wrap).toMatchObject({ state: 'applied', locked: false, canApply: false, status: 'Applied' });
+    expect(by.trailhand_vest).toMatchObject({ state: 'apply', locked: false, canApply: true, status: 'Apply' });
+    expect(by.skyfire_sovereign).toMatchObject({ state: 'locked', locked: true, previewing: true, canApply: false });
+    expect(cards.filter((c) => c.previewing)).toHaveLength(1);
+    // an applied id that is not unlocked is not shown as applied
+    expect(wardrobeCards({ unlocked: new Set(), applied: 'skyfire_sovereign' }).some((c) => c.state === 'applied')).toBe(false);
+  });
+});
+
+describe('creator choice labels', () => {
+  it('gives every colour a name and every choice a pressed state with visible text', async () => {
+    const { choiceModels } = await import('../src/ui/wardrobe-view.js');
+    const { LOOK_COLOURS, LOOK_CHOICES, LOOK_LABELS, COLOUR_NAMES, DEFAULT_LOOK } = await import('../src/game/looks.js');
+    for (const [key, list] of Object.entries(LOOK_COLOURS)) {
+      for (const c of list) expect(COLOUR_NAMES[c], `${key} ${c.toString(16)}`).toBeTruthy();
+      const models = choiceModels(key, DEFAULT_LOOK);
+      expect(models).toHaveLength(list.length);
+      expect(new Set(models.map((m) => m.ariaLabel)).size).toBe(list.length);
+      expect(models.every((m) => m.ariaLabel.startsWith(LOOK_LABELS[key] + ' '))).toBe(true);
+      expect(models.filter((m) => m.ariaPressed === 'true')).toHaveLength(1);
+      expect(models.find((m) => m.selected).text).toMatch(/selected/i);
+    }
+    for (const key of Object.keys(LOOK_CHOICES)) {
+      const models = choiceModels(key, DEFAULT_LOOK);
+      expect(models).toHaveLength(LOOK_CHOICES[key].length);
+      expect(models.filter((m) => m.selected)).toHaveLength(1);
+      expect(models.every((m) => m.ariaPressed === (m.selected ? 'true' : 'false'))).toBe(true);
+    }
+  });
+});
