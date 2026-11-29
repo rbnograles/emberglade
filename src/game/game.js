@@ -1947,7 +1947,7 @@ export class Game {
       const roof = w.getRoof(x, z, l), obj = w.getAt(x, z, l), floor = w.getFloor(x, z, l);
       if (roof) out.push([roofItem(roof), 1]);
       if (obj && OBJECTS[obj.t].item) out.push([OBJECTS[obj.t].item, 1]);
-      else if (obj && OBJECTS[obj.t].drops) out.push(['stick', 1]);
+      else if (obj?.placed && OBJECTS[obj.t].drops) out.push(['stick', 1]);
       if (floor) out.push([floor, 1]);
     }
     return out;
@@ -2625,6 +2625,7 @@ export class Game {
     this.time = 0;
     this.day++;
     this.world.newDay(this.day);
+    this.world.spreadGlow(this.player.x, this.player.z);
     this.territories.newDay();
     this.disasters.newDay(); // after the territories: a creature going home from a disaster keeps its wounds a day
     if (reason === 'natural') this.recordCheckpoint('morning');
@@ -2795,7 +2796,7 @@ export class Game {
     if (!floors.length) return null;
     const y = floors[(Math.random() * floors.length) | 0];
     if (!this.enemyCanStand(x + 0.5, z + 0.5, bodyOf(kind), y)) return null;
-    if (this.world.lights().some((l) => Math.hypot(l.x - x, l.z - z) <= 6 && Math.abs(l.y - y) <= 3)) return null;
+    if (this.world.lights().some((l) => Math.hypot(l.x - x, l.z - z) <= 6 && Math.abs(l.y - y) <= 3) || this.world.glowNear(x, z, y, 6)) return null;
     const e = this.spawnEnemy(x + 0.5, z + 0.5, kind, y);
     e.cave = true;
     return e;

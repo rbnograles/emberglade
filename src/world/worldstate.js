@@ -1,5 +1,5 @@
 import { cropFor } from './crops.js';
-import { ceilingAbove } from './columns.js';
+import { ceilingAbove, surfaces } from './columns.js';
 
 export const TOP_LEVEL = 5; // ground plus five upper storeys
 const TORCH_CHUNK = 16; // the size of the chunks the land is drawn in
@@ -66,7 +66,7 @@ export class WorldState {
     const key = x + ',' + z + ',' + level;
     let c = this.upper.get(key);
     if (c) return make || c.obj || c.floor || c.roof ? c : null;
-    const made = isSeat(level) ? null : this.gen.upperAt?.(x, z, level) ?? null;
+    const made = isSeat(level) ? this.seatMade(x, z, level) : this.gen.upperAt?.(x, z, level) ?? null;
     if (!make) return made;
     this.upper.set(key, (c = made ? { obj: made.obj ? { ...made.obj } : null, floor: made.floor, roof: made.roof } : { obj: null, floor: null, roof: null }));
     if (isSeat(level)) this.indexSeat(x, z, level, true);
@@ -84,11 +84,21 @@ export class WorldState {
     }
   }
 
-  // The seats of this tile that have something built on them.
-  seatsAt(x, z) { return [...(this.seats.get(x + ',' + z) ?? [])]; }
+  // What the world grows on a seat: the top of rock over open space. Shaped like a cell, or null.
+  seatMade(x, z, level) {
+    const o = this.gen.seatNatural?.(x, z)?.[level];
+    return o ? { obj: { ...o }, floor: null, roof: null } : null;
+  }
+
+  // The seats of this tile that have something on them: built, kept in the save, or grown by the world.
+  seatsAt(x, z) {
+    const stored = this.seats.get(x + ',' + z), grown = this.gen.seatNatural?.(x, z);
+    if (!grown) return stored ? [...stored] : [];
+    return [...new Set([...(stored ?? []), ...Object.keys(grown)])];
+  }
 
   put(x, z, level, field, value) {
-    const made = isSeat(level) ? null : this.gen.upperAt?.(x, z, level) ?? null;
+    const made = isSeat(level) ? this.seatMade(x, z, level) : this.gen.upperAt?.(x, z, level) ?? null;
     const c = this.cell(x, z, level, !!value || !!made);
     if (!c) return;
     c[field] = value ?? null;
@@ -132,7 +142,11 @@ export class WorldState {
   }
 
   // The object standing on a storey. Nature only ever grows on the ground.
-  getAt(x, z, level = 0) { return level ? this.cell(x, z, level)?.obj ?? null : this.get(x, z); }
+  getAt(x, z, level = 0) {
+    if (!level) return this.get(x, z);
+    const o = this.cell(x, z, level)?.obj ?? null;
+    return o?.t === 'empty' ? null : o; // 'empty': a natural thing that was taken, and is not yet back
+  }
 
   setAt(x, z, level, obj) {
     if (level) this.put(x, z, level, 'obj', obj);
@@ -140,8 +154,10 @@ export class WorldState {
   }
 
   removeAt(x, z, level, day = 0, regrow = 0) {
-    if (level) this.put(x, z, level, 'obj', null);
-    else this.remove(x, z, day, regrow);
+    if (!level) return void this.remove(x, z, day, regrow);
+    // a thing the world grew comes back after its days; one that was put there does not
+    if (isSeat(level) && this.seatMade(x, z, level)?.obj) this.put(x, z, level, 'obj', regrow ? { t: 'empty', since: day, regrow } : { t: 'empty' });
+    else this.put(x, z, level, 'obj', null);
   }
 
   upperJSON() { return Object.fromEntries(this.upper); }
@@ -230,11 +246,25 @@ export class WorldState {
     return out;
   }
 
+  // Is a glowcap within `reach` tiles of this spot, on a floor within three of this height? They give light
+  // as a torch does, and they are natural, so they are looked for where they stand, not in a list.
+  glowNear(x, z, y, reach) {
+    const is = (o) => o?.t === 'glowcap';
+    for (let tz = z - reach; tz <= z + reach; tz++) {
+      for (let tx = x - reach; tx <= x + reach; tx++) {
+        if (Math.hypot(tx - x, tz - z) > reach + 0.01) continue;
+        if (is(this.get(tx, tz)) && Math.abs(this.gen.tile(tx, tz).h - y) <= 3) return true;
+        for (const s of this.seatsAt(tx, tz)) if (Math.abs(seatY(s) - y) <= 3 && is(this.getAt(tx, tz, s))) return true;
+      }
+    }
+    return false;
+  }
+
   // Does a crop here get what it needs to grow? Open to the sky, always; under rock, only with a
   // light within three tiles.
   lightsCrop(x, z, y, lights) {
     if (!this.coveredAt(x, z, y)) return true;
-    return lights.some((l) => Math.hypot(l.x - x, l.z - z) <= LIGHT_REACH + 0.01 && Math.abs(l.y - y) <= 3);
+    return lights.some((l) => Math.hypot(l.x - x, l.z - z) <= LIGHT_REACH + 0.01 && Math.abs(l.y - y) <= 3) || this.glowNear(x, z, y, LIGHT_REACH);
   }
 
   // Morning: regrow nature, grow watered crops, dry the soil.
@@ -253,6 +283,19 @@ export class WorldState {
         this.changed(x, z);
       }
     }
+    // things the world grows on seats come back once their days are up
+    for (const [key, c] of [...this.upper]) {
+      const o = c.obj;
+      if (o?.t !== 'empty' || !o.regrow || day - o.since < o.regrow) continue;
+      const [xs, zs, ls] = key.split(',');
+      if (!SEAT.test(ls)) continue;
+      c.obj = null;
+      if (!c.floor && !c.roof) {
+        this.upper.delete(key);
+        this.indexSeat(Number(xs), Number(zs), ls, false);
+      }
+      this.changed(Number(xs), Number(zs));
+    }
     // soil on a seat: the floor of a cave, or a ledge of rock
     for (const [key, c] of [...this.upper]) {
       const o = c.obj;
@@ -266,6 +309,46 @@ export class WorldState {
       o.wet = false;
       this.changed(x, z);
     }
+  }
+
+  // Morning in the dark: glowcaps spread to bare floors under rock that lie close to one, where no torch,
+  // lamp, lantern or fire is within four tiles (they like the dark). Within 24 tiles of (px, pz), a
+  // one-in-five chance for each such floor, and at most four new in a morning. -> how many.
+  spreadGlow(px, pz, rng = Math.random) {
+    const R = 24, lights = this.lights(), found = [];
+    const cx = Math.floor(px), cz = Math.floor(pz);
+    const levelOn = (t, y) => (Math.abs(y - t.h) < 0.05 ? 0 : seatLevel(y));
+    for (let z = cz - R; z <= cz + R; z++) {
+      for (let x = cx - R; x <= cx + R; x++) {
+        const t = this.gen.tile(x, z);
+        if (t.water || t.lava || t.settled || this.gen.settlementAt?.(x, z)) continue;
+        for (const y of surfaces(t)) {
+          if (!this.coveredAt(x, z, y)) continue;
+          const level = levelOn(t, y);
+          if (this.getAt(x, z, level) || this.getFloor(x, z, level)) continue;
+          if (lights.some((l) => Math.hypot(l.x - x, l.z - z) <= 4 && Math.abs(l.y - y) <= 3)) continue;
+          // a glowcap on this same floor within two tiles
+          let near = false;
+          for (let dz = -2; dz <= 2 && !near; dz++) {
+            for (let dx = -2; dx <= 2 && !near; dx++) {
+              if (!dx && !dz) continue;
+              const nt = this.gen.tile(x + dx, z + dz);
+              if (!surfaces(nt).some((f) => Math.abs(f - y) < 0.05)) continue;
+              near = this.getAt(x + dx, z + dz, levelOn(nt, y))?.t === 'glowcap';
+            }
+          }
+          if (near && rng() < 0.2) found.push([x, z, level]);
+        }
+      }
+    }
+    // at most four, picked at random
+    for (let i = found.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [found[i], found[j]] = [found[j], found[i]];
+    }
+    const made = found.slice(0, 4);
+    for (const [x, z, level] of made) this.setAt(x, z, level, { t: 'glowcap', v: 0 });
+    return made.length;
   }
 
   // Rain soaks every plot open to the sky. Soil under rock stays dry until it is watered.
