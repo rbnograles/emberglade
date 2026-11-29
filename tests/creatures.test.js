@@ -1,0 +1,446 @@
+import { describe, it, expect } from 'vitest';
+import { Game, VEHICLES, heightOfKind } from '../src/game/game.js';
+import { floorFor, floorBelow, lineOpen } from '../src/world/floors.js';
+
+// A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.
+function madeWorld(tiles = {}) {
+  const g = new Game({ seed: 1 });
+  const made = new Map();
+  g.gen.tile = (x, z) => {
+    const key = x + ',' + z;
+    let t = made.get(key);
+    if (!t) {
+      const changed = g.gen.ground.get(key);
+      made.set(key, (t = { h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: null, ...tiles[key] }));
+      if (changed) Object.assign(t, t.water ? { slabs0: t.slabs, slabs: changed.slabs, put: changed.put } : { h0: t.h, slabs0: t.slabs, ...changed });
+    }
+    return t;
+  };
+  g.gen.setGround = (x, z, ground) => {
+    if (ground) g.gen.ground.set(x + ',' + z, ground);
+    else g.gen.ground.delete(x + ',' + z);
+    made.delete(x + ',' + z);
+  };
+  g.gen.object = () => null;
+  g.gen.settlementAt = () => null;
+  g.gen.settlementsNear = () => [];
+  g.gen.floorAt = g.gen.roofAt = g.gen.upperAt = () => null;
+  g.spawnTimer = g.golemTimer = g.wanderTimer = g.seaTimer = Infinity;
+  g.rules.enemies = 1;
+  Object.assign(g.player, { x: 0.5, z: 0.5, y: 0, vy: 0, health: 10 });
+  return g;
+}
+const stand = (g, x, z, y) => Object.assign(g.player, { x: x + 0.5, z: z + 0.5, y, vy: 0 });
+const run = (g, seconds) => { for (let i = 0; i < seconds * 30; i++) g.updateEnemies(1 / 30); };
+// a tunnel 2 high through a hill `cover` thick, from tile 1 along the x axis for `len` tiles, open at tile 0
+const tunnel = (len = 8, cover = 4, width = 1) => {
+  const tiles = {}, top = 2 + cover;
+  // the hill: solid on either side of the hollow
+  for (let x = 1; x <= len + 1; x++) for (let z = -1; z <= width; z++) tiles[x + ',' + z] = z >= 0 && z < width && x <= len ? { h: top, hollows: [[0, 2]] } : { h: top };
+  return tiles; // shut at the far end
+};
+
+describe('floorFor', () => {
+  const plain = { h: 1 };
+  const hill = { h: 6, hollows: [[0, 2]] };
+  const arch = { h: 0, slabs: [[2, 4]] };
+
+  it('is the surface of an ordinary tile, within the step', () => {
+    expect(floorFor(plain, 1)).toBe(1);
+    expect(floorFor(plain, 0.5)).toBe(1); // up to 0.55
+    expect(floorFor(plain, 0.4)).toBe(null);
+    expect(floorFor(plain, 1.5)).toBe(1);
+    expect(floorFor(plain, 1.6)).toBe(null);
+    expect(floorFor(plain, 4, { up: 1, down: 3.05 })).toBe(1);
+    expect(floorFor(plain, 4.2, { up: 1, down: 3.05 })).toBe(null);
+  });
+
+  it('finds the floor of a hollow, and the surface above it, by which is nearest', () => {
+    expect(floorFor(hill, 0)).toBe(0);
+    expect(floorFor(hill, 6)).toBe(6);
+    expect(floorFor(hill, 3)).toBe(null);
+    expect(floorFor(hill, 4, { up: 3.5, down: 3.5 })).toBe(6);
+    expect(floorFor(hill, 2.5, { up: 3.5, down: 3.5 })).toBe(0);
+  });
+
+  it('finds the ground under an arch and the top of the arch', () => {
+    expect(floorFor(arch, 0)).toBe(0);
+    expect(floorFor(arch, 4)).toBe(4);
+    expect(floorFor(arch, 0, { up: 5, down: 5, height: 1.5 })).toBe(0);
+  });
+
+  it('needs room overhead: a tall body does not go under low rock', () => {
+    expect(floorFor(arch, 0, { height: 2 })).toBe(0);
+    expect(floorFor(arch, 0, { height: 2.1 })).toBe(null);
+    expect(floorFor(hill, 0, { height: 2.5 })).toBe(null);
+    expect(floorFor(hill, 0, { height: 2.5, up: 6.5, down: 6.5 })).toBe(6);
+  });
+
+  it('gives the highest floor at or under a body that has no step to judge by', () => {
+    expect(floorBelow(hill, 7)).toBe(6);
+    expect(floorBelow(hill, 1)).toBe(0);
+    expect(floorBelow(plain, 0)).toBe(1);
+  });
+
+  it('sees along a line through open air, and not through rock', () => {
+    const gen = { tile: (x) => (x >= 3 ? { h: 6 } : { h: 0 }) };
+    expect(lineOpen(gen, 0.5, 1, 0.5, 2.5, 1, 0.5)).toBe(true);
+    expect(lineOpen(gen, 0.5, 1, 0.5, 5.5, 8, 0.5)).toBe(false);
+    expect(lineOpen(gen, 3.5, 7, 0.5, 8.5, 7, 0.5)).toBe(true);
+  });
+
+  it('knows how tall a creature stands: a dragon does not go into a tunnel', () => {
+    expect(heightOfKind('gloomling')).toBeCloseTo(1.2);
+    expect(heightOfKind('brute')).toBeCloseTo(1.875);
+    expect(heightOfKind('dragon')).toBeGreaterThan(2);
+  });
+});
+
+describe('creatures and the floors of the ground', () => {
+  it('does not hunt, or bite, someone in a tunnel from the surface above it', () => {
+    const g = madeWorld(tunnel(8, 4));
+    g.time = 0.7;
+    stand(g, 3, 0, 0);
+    const e = g.spawnEnemy(3.5, 0.5, 'gloomling', 6);
+    run(g, 6);
+    expect(g.player.health).toBe(10);
+    expect(e.y).toBe(6); // it stays on the surface
+  });
+
+  it('keeps off the surface over a shallow tunnel as well', () => {
+    const g = madeWorld(tunnel(8, 1.5)); // a 3.5 high hill: its top is only 3.5 over the floor
+    g.time = 0.7;
+    stand(g, 3, 0, 0);
+    const e = g.spawnEnemy(3.5, 0.5, 'gloomling', 3.5);
+    run(g, 6);
+    expect(g.player.health).toBe(10);
+    expect(e.y).toBe(3.5);
+  });
+
+  it('comes into a tunnel from its mouth and fights there', () => {
+    const g = madeWorld(tunnel(8, 4));
+    g.time = 0.7;
+    stand(g, 5, 0, 0);
+    const e = g.spawnEnemy(-3.5, 0.5);
+    run(g, 12);
+    expect(e.y).toBe(0);
+    expect(e.x).toBeGreaterThan(3);
+    expect(g.player.health).toBeLessThan(10);
+  });
+
+  it('is stopped by a wall built across the tunnel', () => {
+    const g = madeWorld(tunnel(8, 4));
+    g.time = 0.7;
+    stand(g, 5, 0, 0);
+    g.world.setAt(2, 0, '@0', { t: 'wood_wall', placed: true });
+    const e = g.spawnEnemy(-3.5, 0.5);
+    run(g, 12);
+    // it may go round the hill outside, but it does not get into the tunnel past the wall
+    expect(e.x > 2 && e.x < 9 && Math.abs(e.z - 0.5) < 1).toBe(false);
+    expect(g.player.health).toBe(10);
+  });
+
+  it('cannot climb a cliff, but climbs a ledge', () => {
+    const cliff = madeWorld({ '2,0': { h: 4 }, '3,0': { h: 4 }, '4,0': { h: 4 } });
+    cliff.time = 0.7;
+    stand(cliff, 3, 0, 4);
+    const e = cliff.spawnEnemy(-1.5, 0.5);
+    run(cliff, 8);
+    expect(e.y).toBe(0); // it goes round, but never up
+    expect(cliff.player.health).toBe(10);
+    const ledge = madeWorld({ '2,0': { h: 1 }, '3,0': { h: 1 }, '4,0': { h: 1 } });
+    ledge.time = 0.7;
+    stand(ledge, 3, 0, 1);
+    const f = ledge.spawnEnemy(-1.5, 0.5);
+    run(ledge, 8);
+    expect(f.y).toBe(1);
+    expect(ledge.player.health).toBeLessThan(10);
+  });
+
+  it('stands on a ledge of rock over open space, and not under it', () => {
+    const g = madeWorld({ '1,0': { slabs: [[2, 4]] }, '2,0': { h: 4 }, '3,0': { h: 4 } });
+    const top = g.enemyFloor(4, 1.5, 0.5, 'gloomling');
+    expect(top).toBe(4);
+    expect(g.enemyFloor(0, 1.5, 0.5, 'gloomling')).toBe(0); // under it, 2 high, room for a gloomling
+    expect(g.enemyFloor(0, 1.5, 0.5, 'dragon')).toBe(null); // too tall for it
+  });
+
+  it('is not burned by daylight under rock, but is in the open', () => {
+    const g = madeWorld(tunnel(8, 4));
+    g.time = 0.2;
+    stand(g, 5, 0, 0);
+    const cave = g.spawnEnemy(3.5, 0.5, 'gloomling', 0);
+    cave.cave = true;
+    const sheltered = g.spawnEnemy(2.5, 0.5, 'gloomling', 0);
+    const open = g.spawnEnemy(-6.5, 0.5);
+    const hp = sheltered.hp;
+    run(g, 3);
+    expect(sheltered.hp).toBe(hp);
+    expect(cave.hp).toBeGreaterThan(0);
+    expect(g.enemies).not.toContain(open);
+  });
+});
+
+describe('dark caves', () => {
+  const hall = () => {
+    const tiles = {};
+    for (let x = 1; x <= 32; x++) for (let z = -6; z <= 6; z++) tiles[x + ',' + z] = { h: 6, hollows: [[0, 2]] };
+    return tiles;
+  };
+  const spawned = (g, tries) => {
+    const out = [];
+    for (let i = 0; i < tries; i++) {
+      const e = g.trySpawnCaveEnemy();
+      if (e) {
+        out.push(e);
+        g.removeEnemy(e);
+      }
+    }
+    return out;
+  };
+
+  it('breed their own monsters on dark floors, 10 to 20 tiles from the player', () => {
+    const g = madeWorld(hall());
+    g.time = 0.2; // by day
+    stand(g, 1, 0, 0);
+    const made = spawned(g, 400);
+    expect(made.length).toBeGreaterThan(5);
+    for (const e of made) {
+      expect(e.cave).toBe(true);
+      expect(e.y).toBe(0);
+      expect(Math.hypot(e.x - g.player.x, e.z - g.player.z)).toBeGreaterThanOrEqual(9.5);
+      expect(Math.hypot(e.x - g.player.x, e.z - g.player.z)).toBeLessThanOrEqual(20.5);
+    }
+  });
+
+  it('do not, where a light is within six tiles', () => {
+    const g = madeWorld(hall());
+    stand(g, 1, 0, 0);
+    for (let x = 0; x <= 34; x += 5) for (let z = -6; z <= 6; z += 5) g.world.setTorch(x, z, 0, { wall: null });
+    expect(spawned(g, 400).length).toBe(0);
+  });
+
+  it('do not, in the open', () => {
+    const g = madeWorld({});
+    stand(g, 1, 0, 0);
+    expect(spawned(g, 200).length).toBe(0);
+  });
+
+  it('keep to three at a time, and hunt at any hour', () => {
+    const g = madeWorld(hall());
+    g.time = 0.2;
+    stand(g, 1, 0, 0);
+    g.caveTimer = 0;
+    for (let i = 0; i < 40; i++) {
+      g.caveTimer = 0;
+      g.updateEnemies(1 / 30);
+    }
+    const caves = g.enemies.filter((e) => e.cave);
+    expect(caves.length).toBeLessThanOrEqual(3);
+    expect(caves.length).toBeGreaterThan(0);
+    const near = g.spawnEnemy(4.5, 0.5, 'gloomling', 0);
+    near.cave = true;
+    run(g, 6);
+    expect(g.player.health).toBeLessThan(10);
+  });
+
+  it('are never made in a world with no hostile creatures', () => {
+    const g = madeWorld(hall());
+    g.rules.enemies = 0;
+    stand(g, 1, 0, 0);
+    g.caveTimer = 0;
+    for (let i = 0; i < 40; i++) {
+      g.caveTimer = 0;
+      g.updateEnemies(1 / 30);
+    }
+    expect(g.enemies.length).toBe(0);
+  });
+});
+
+describe('shots and strikes meet rock', () => {
+  const cliff = () => madeWorld({ '3,0': { h: 4 }, '4,0': { h: 4 }, '5,0': { h: 4 }, '6,0': { h: 4 } });
+  const fire = (g, from, to, y = 1) => {
+    g.projectiles.length = 0;
+    g.projectiles.push({ x: from, z: 0.5, y, vx: 6, vz: 0, vy: 0, life: 3, damage: 1.5, shot: 'spit', big: 1 });
+    for (let i = 0; i < 90; i++) g.updateProjectiles(1 / 30);
+    return g.projectiles.length;
+  };
+
+  it('stops spit at a cliff, and at the roof of a cave', () => {
+    const g = cliff();
+    stand(g, 5, 0, 4);
+    expect(fire(g, 0.5, 5.5)).toBe(0);
+    expect(g.player.health).toBe(10);
+    const c = madeWorld(tunnel(8, 4));
+    stand(c, 5, 0, 0);
+    c.projectiles.push({ x: 0.5, z: 0.5, y: 5, vx: 6, vz: 0, vy: 0, life: 3, damage: 1.5, shot: 'spit', big: 1 }); // over the roof
+    for (let i = 0; i < 90; i++) c.updateProjectiles(1 / 30);
+    expect(c.player.health).toBe(10);
+  });
+
+  it('still hits in the open, and still stops at a wall', () => {
+    const g = madeWorld({});
+    stand(g, 5, 0, 0);
+    g.projectiles.push({ x: 0.5, z: 0.5, y: 0.7, vx: 6, vz: 0, vy: 0, life: 3, damage: 1.5, shot: 'spit', big: 1 });
+    for (let i = 0; i < 90; i++) g.updateProjectiles(1 / 30);
+    expect(g.player.health).toBeLessThan(10);
+    const w = madeWorld({});
+    stand(w, 5, 0, 0);
+    w.world.set(3, 0, { t: 'stone_wall', placed: true });
+    w.projectiles.push({ x: 0.5, z: 0.5, y: 0.7, vx: 6, vz: 0, vy: 0, life: 3, damage: 1.5, shot: 'spit', big: 1 });
+    for (let i = 0; i < 90; i++) w.updateProjectiles(1 / 30);
+    expect(w.player.health).toBe(10);
+  });
+
+  it('stops spit at a wall built on a floor of rock', () => {
+    const g = madeWorld(tunnel(8, 4));
+    stand(g, 5, 0, 0);
+    g.world.setAt(3, 0, '@0', { t: 'wood_wall', placed: true });
+    g.projectiles.push({ x: 1.5, z: 0.5, y: 0.7, vx: 6, vz: 0, vy: 0, life: 3, damage: 1.5, shot: 'spit', big: 1 });
+    for (let i = 0; i < 90; i++) g.updateProjectiles(1 / 30);
+    expect(g.player.health).toBe(10);
+  });
+
+  it('keeps a spitter from shooting what it cannot see', () => {
+    const g = madeWorld({ '3,0': { h: 4 }, '4,0': { h: 4 }, '5,0': { h: 4 } });
+    g.time = 0.7;
+    stand(g, 4, 0, 4);
+    const e = g.spawnEnemy(1.5, 0.5, 'spitter');
+    e.cool = 0;
+    run(g, 3);
+    expect(g.projectiles.length).toBe(0);
+    expect(e.x).toBeLessThan(3);
+  });
+
+  it('sees through open air and not through a hill', () => {
+    const g = cliff();
+    expect(g.canSee(0.5, 1, 0.5, 2.5, 1, 0.5)).toBe(true);
+    expect(g.canSee(0.5, 1, 0.5, 5.5, 5, 0.5)).toBe(false);
+  });
+});
+
+describe('animals and villagers have floors', () => {
+  it('keeps an animal off a cliff but lets it up a step', () => {
+    const g = madeWorld({ '1,0': { h: 0.5 }, '2,0': { h: 0.5 }, '4,0': { h: 3 } });
+    stand(g, 0, 30, 0); // well away, so it is not frightened off
+    const a = g.wildlife.spawn('deer', 0.5, 0.5);
+    a.y = 0;
+    a.dir = 0;
+    a.roam = 100;
+    a.rest = 0;
+    for (let i = 0; i < 200 && a.x < 2.9; i++) { a.roam = 100; a.rest = 0; g.wildlife.tick(1 / 30); }
+    expect(a.y).toBe(0.5);
+    expect(a.x).toBeGreaterThan(1);
+    // the next is a cliff of 2.5: it never gets up it
+    a.x = 3.4;
+    a.y = 0.5;
+    const before = a.x;
+    for (let i = 0; i < 100; i++) { a.dir = 0; a.roam = 100; a.rest = 0; g.wildlife.tick(1 / 30); }
+    expect(a.y).toBeLessThan(1);
+    expect(a.x).toBeLessThan(4);
+    expect(a.x).toBeGreaterThanOrEqual(before - 0.01);
+  });
+
+  it('gives a villager a height, and keeps it off a cliff', () => {
+    const g = madeWorld({ '1,0': { h: 2 }, '2,0': { h: 1.5 } });
+    const v = { id: 'v', name: 'A', role: 'farmer', guard: false, home: { x: 0.5, z: 0.5 }, x: 0.5, z: 0.5, y: 0, cool: 0, swing: 0, hp: 6, wait: 0 };
+    expect(g.villagers.floorAt(v, 1.5, 0.5)).toBe(null); // a cliff of 2
+    expect(g.villagers.floorAt(v, 0.5, 1.5)).toBe(0);
+    v.x = 1.5;
+    v.y = 2;
+    expect(g.villagers.floorAt(v, 2.5, 0.5)).toBe(1.5); // down a step
+  });
+
+  it('does not let a guard strike through rock', () => {
+    const g = madeWorld({ '3,0': { h: 4 } });
+    g.time = 0.7;
+    const v = { id: 'g', name: 'G', role: 'guard', guard: true, sight: 12, home: { x: 0.5, z: 0.5 }, x: 0.5, z: 0.5, y: 0, cool: 0, swing: 0, hp: 6, wait: 0 };
+    g.villagers.list.push(v);
+    const e = g.spawnEnemy(4.5, 0.5, 'gloomling', 4);
+    const hp = e.hp;
+    for (let i = 0; i < 150; i++) g.villagers.tick(1 / 30);
+    expect(e.hp).toBe(hp); // on a floor 4 up: out of its sight
+  });
+});
+
+describe('mounts and floors', () => {
+  const ride = (g, kind = 'horse') => {
+    const v = { id: 77, kind, x: 0.5, z: 0.5, y: 0, dir: 0 };
+    g.vehicles.push(v);
+    Object.assign(g.player, { x: 0.5, z: 0.5, y: v.y + VEHICLES[kind].seat, riding: v.id });
+    return v;
+  };
+  const drive = (g, v, dx, n = 60) => {
+    for (let i = 0; i < n; i++) {
+      g.move(dx, 0);
+      g.physics(1 / 30, false);
+    }
+  };
+
+  it('carries a rider up a ledge within its step, and not up a cliff', () => {
+    const g = madeWorld({ '3,0': { h: 0.5 }, '4,0': { h: 0.5 }, '5,0': { h: 0.5 }, '6,0': { h: 3 }, '7,0': { h: 3 } });
+    const v = ride(g);
+    drive(g, v, 0.1, 120);
+    expect(v.y).toBe(0.5);
+    expect(v.x).toBeGreaterThan(4);
+    expect(v.x).toBeLessThan(6); // the cliff of 2.5 stops it
+    expect(g.player.y).toBeCloseTo(0.5 + VEHICLES.horse.seat);
+  });
+
+  it('goes into a tunnel two high, and rides on its floor', () => {
+    const g = madeWorld(tunnel(10, 4, 3));
+    const v = ride(g);
+    drive(g, v, 0.1, 90);
+    expect(v.x).toBeGreaterThan(3);
+    expect(v.y).toBe(0);
+  });
+
+  it('is kept out of a crawlspace and off the hill above the tunnel by rock', () => {
+    const tiles = {};
+    for (let x = 1; x <= 6; x++) for (let z = 0; z < 3; z++) tiles[x + ',' + z] = { h: 6, hollows: [[0, 1]] };
+    const g = madeWorld(tiles);
+    const v = ride(g);
+    drive(g, v, 0.1, 90);
+    expect(v.x).toBeLessThan(1.5); // a gap one high is no room for a horse
+  });
+
+  it('steps off onto the floor beside it, not the ground above', () => {
+    const g = madeWorld(tunnel(10, 4, 3));
+    const v = ride(g);
+    drive(g, v, 0.1, 90);
+    expect(g.dismount()).toBe(true);
+    expect(g.player.y).toBe(0);
+    expect(g.player.riding).toBe(null);
+  });
+});
+
+describe('rain meets rock and roofs', () => {
+  it('stops at the highest thing at each spot', () => {
+    const g = madeWorld({ ...tunnel(4, 4), '8,0': { slabs: [[2, 4]] }, '9,0': { h: 1 } });
+    expect(g.rainTop(0.5, 0.5)).toBe(0); // open ground
+    expect(g.rainTop(2.5, 0.5)).toBe(6); // over the tunnel: the hill's top
+    expect(g.rainTop(8.5, 0.5)).toBe(4); // an arch: its top
+    expect(g.rainTop(9.5, 0.5)).toBe(1);
+    g.world.setRoof(0, 0, 'roof');
+    expect(g.rainTop(0.5, 0.5)).toBeCloseTo(1.55);
+  });
+
+  it('is kept off the player under rock or a roof', () => {
+    const g = madeWorld(tunnel(6, 4));
+    stand(g, 0, 0, 0);
+    expect(g.rainCovered).toBe(false);
+    stand(g, 3, 0, 0);
+    expect(g.rainCovered).toBe(true);
+    stand(g, 0, 3, 0);
+    g.world.setRoof(0, 3, 'roof');
+    expect(g.rainCovered).toBe(true);
+  });
+
+  it('stays the weather of the day', () => {
+    const g = madeWorld(tunnel(6, 4));
+    stand(g, 3, 0, 0);
+    const day = g.day;
+    expect(typeof g.raining).toBe('boolean');
+    expect(g.day).toBe(day);
+  });
+});

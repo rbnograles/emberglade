@@ -54,7 +54,7 @@ A body moves to a tile only if `floorFor` finds a floor there; a cliff taller th
 - **Melee** needs the target within 1.1 of the striker's height and no rock between them (a straight line, sampled each 0.4).
 - **Spit, arrows from creatures and the great creatures' volleys** stop at rock, at walls built on a seat, and at the ground.
 - **Villager guards and castle bolts** strike only what they can see: no rock between, and within reach in height.
-- **Disaster creatures** use the same step and strike rules as other walkers; they still smash walls, doors and furniture on their floor.
+- **Disaster creatures** are giants: they step up a cliff of three and down one of six, they strike only what they can see within three of their own height, and they still smash walls, doors and furniture on their floor.
 - **Hunting** needs the target within the hunting range in three dimensions, so a monster on the surface does not hunt a player 10 down.
 
 ## Paths

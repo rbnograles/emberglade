@@ -1,5 +1,9 @@
 import { hash2 } from '../core/noise.js';
 import { MYTHICS, WANDERERS, isGreat } from './mythics.js';
+import { floorFor } from '../world/floors.js';
+
+// A villager steps up a little, down a little more, and needs a person's height of room.
+const STEP = { up: 0.55, down: 1.05, height: 1.5 };
 
 const ENEMY_SIZE = (kind) => MYTHICS[kind]?.size ?? 1;
 
@@ -106,7 +110,7 @@ export class Villagers {
   preyNear(e, away) {
     let best = null, reach = Math.min(away, PREY_SIGHT);
     for (const v of this.list) {
-      const d = v.guard ? Infinity : Math.hypot(v.x - e.x, v.z - e.z);
+      const d = v.guard || Math.abs((v.y ?? e.y) - e.y) >= 3 ? Infinity : Math.hypot(v.x - e.x, v.z - e.z);
       if (d < reach) {
         best = v;
         reach = d;
@@ -126,12 +130,15 @@ export class Villagers {
     g.toast(`${v.name} of ${v.village} is hurt and has gone indoors until morning`);
   }
 
+  // The floor a villager steps to at this spot, or null: a cliff or a low roof stops them.
+  floorAt(v, x, z) { return floorFor(this.game.gen.tile(Math.floor(x), Math.floor(z)), v.y ?? this.game.ground(v.x, v.z), STEP); }
+
   // Run from the nearest creature that has come too close. Returns true while there is one.
   flee(v, dt) {
     const g = this.game;
     let foe = null, best = FRIGHT;
     for (const e of g.enemies) {
-      const d = Math.hypot(e.x - v.x, e.z - v.z);
+      const d = Math.abs(e.y - (v.y ?? e.y)) >= 3 ? Infinity : Math.hypot(e.x - v.x, e.z - v.z);
       if (d < best) {
         foe = e;
         best = d;
@@ -143,10 +150,12 @@ export class Villagers {
     // straight away from it, or failing that off to one side
     for (const turn of [0, 0.9, -0.9, 1.6, -1.6]) {
       const nx = v.x + Math.cos(away + turn) * dt * 2.3, nz = v.z + Math.sin(away + turn) * dt * 2.3;
-      if (g.blocked(nx, nz, 0.25, true)) continue;
+      const floor = this.floorAt(v, nx, nz);
+      if (floor === null || g.blocked(nx, nz, 0.25, true, v.y)) continue;
       v.dir = Math.atan2(nx - v.x, nz - v.z);
       v.x = nx;
       v.z = nz;
+      v.y = floor;
       v.moving = true;
       break;
     }
@@ -159,7 +168,7 @@ export class Villagers {
     let best = null;
     for (const v of this.list) {
       const d = Math.hypot(v.x - p.x, v.z - p.z);
-      if (d <= range && Math.abs(this.game.ground(v.x, v.z) - p.y) < 1.2) {
+      if (d <= range && Math.abs((v.y ?? this.game.ground(v.x, v.z)) - p.y) < 1.2) {
         best = v;
         range = d;
       }
@@ -191,7 +200,7 @@ export class Villagers {
     v.cool = Math.max(0, v.cool - dt);
     let foe = null, best = v.sight;
     for (const e of g.enemies) {
-      const d = Math.hypot(e.x - v.home.x, e.z - v.home.z);
+      const d = Math.abs(e.y - (v.y ?? e.y)) >= 3 ? Infinity : Math.hypot(e.x - v.home.x, e.z - v.home.z);
       if (d < best) {
         foe = e;
         best = d;
@@ -204,12 +213,14 @@ export class Villagers {
     const near = 1.3 + Math.max(0, (ENEMY_SIZE(foe.kind)) - 1) * 0.9; // a big one is fought from further off
     if (d > near) {
       const step = Math.min(d - near + 0.2, dt * 2.6), nx = v.x + (dx / d) * step, nz = v.z + (dz / d) * step;
-      if (!g.blocked(nx, nz, 0.25, true)) {
+      const floor = this.floorAt(v, nx, nz);
+      if (floor !== null && !g.blocked(nx, nz, 0.25, true, v.y)) {
         v.x = nx;
         v.z = nz;
+        v.y = floor;
         v.moving = true;
       }
-    } else if (v.cool <= 0) {
+    } else if (v.cool <= 0 && g.canSee(v.x, (v.y ?? foe.y) + 1, v.z, foe.x, foe.y + 1, foe.z)) {
       v.cool = 0.8;
       v.swing = 0.3;
       const great = isGreat((MYTHICS[foe.kind] ?? WANDERERS[foe.kind])?.tier);
@@ -249,6 +260,7 @@ export class Villagers {
       }
     }
     for (const v of this.list) {
+      v.y ??= g.ground(v.x, v.z);
       const toPlayer = Math.hypot(p.x - v.x, p.z - v.z);
       v.moving = false;
       v.swing = Math.max(0, v.swing - dt);
@@ -272,13 +284,15 @@ export class Villagers {
         continue;
       }
       const step = Math.min(d, dt * 0.9), nx = v.x + (dx / d) * step, nz = v.z + (dz / d) * step;
-      if (g.blocked(nx, nz, 0.25, true)) {
+      const floor = this.floorAt(v, nx, nz);
+      if (floor === null || g.blocked(nx, nz, 0.25, true, v.y)) {
         v.goal = null;
         v.wait = 1;
         continue;
       }
       v.x = nx;
       v.z = nz;
+      v.y = floor;
       v.dir = Math.atan2(dx, dz);
       v.moving = true;
     }

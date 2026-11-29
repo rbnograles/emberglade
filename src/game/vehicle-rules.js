@@ -37,6 +37,8 @@ Object.assign(VEHICLES, {
   pegasus: { name: 'Pegasus', mount: true, speed: 16, land: true, fly: true, seat: 1.65, halfLength: 1.1, halfWidth: 0.4, maxHp: 60, protect: 0.2 },
 });
 
+import { floorFor } from '../world/floors.js';
+
 export const FUEL_PER_CANISTER = 25;
 export const REPAIR_SHARE = 0.25; // of full condition, for one repair kit
 const CLIMB_FUEL = 0.01; // what an aircraft burns for each metre it climbs, on top of the distance
@@ -114,7 +116,9 @@ export function vehicleFits(game, kind, x, z, dir = 0, y = null) {
       const tile = game.gen.tile(tx, tz);
       if (spec.land) {
         if (tile.water || tile.lava) return false;
-        if (tile.h > base + (spec.climb ?? 0.55) + SLOPE * Math.hypot(along, across)) return false;
+        // some floor of the tile it can climb to, with room for it and its rider (a tunnel is two high)
+        const rise = (spec.climb ?? 0.55) + SLOPE * Math.hypot(along, across);
+        if (floorFor(tile, base, { up: rise, down: Infinity, height: Math.min((spec.seat ?? 0) + 1.5, 2) }) === null) return false;
       } else if (spec.dive ? !game.deepAt(tx + 0.5, tz + 0.5) : !tile.water) return false;
     }
   }
