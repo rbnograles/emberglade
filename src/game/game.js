@@ -24,6 +24,7 @@ import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../wo
 import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
+import { FALL_MIN } from '../world/landforms.js';
 import { OBJECTS } from '../world/objects.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { rangedOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
@@ -113,7 +114,6 @@ export const heightOfKind = (kind) => Math.min(6, 1.5 * (ENEMY_KINDS[kind]?.size
 // The step a walker takes: the ledge it clambers up, the drop it makes, and the room over its head.
 const stepOf = (kind) => ({ up: CLIMB, down: DROP, height: heightOfKind(kind) });
 const STEP_OFF = { up: 1.5, down: 1.5, height: 1.5 }; // the floor beside a mount that someone steps off onto
-const FALL_MIN = 0.9; // a drop in the water this great is a waterfall: carried down, never climbed
 const HUNT_HEIGHT = 6; // a creature does not hunt someone this much higher or lower than itself
 export const reachOf = (kind) => 0.95 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.9;
 const EXPOSURE_SECONDS = 3; // seconds per heart lost for each missing piece of gear in a harsh region
@@ -170,7 +170,7 @@ export class Game {
     }
     this.world = new WorldState(this.gen, save?.world, save?.floors, save?.roofs, save?.upper, keepGround ? save?.torches : null);
     // in a world saved before rivers, the floor of a canyon that the player has changed is not flooded
-    this.gen.keepDry = (x, z) => this.world.touched(x, z);
+    if (save && !save.rivers) this.gen.keepDry = (x, z) => this.world.touched(x, z);
     this.lastLevel = 0;
     this.buildShift = 0; // storeys above (+) or below (-) the player's own that building is aimed at
     this.armor = new Inventory(ARMOR_SLOTS.length, save?.armor); // worn items: head, body, feet
@@ -420,7 +420,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(),
@@ -1112,7 +1112,7 @@ export class Game {
     if ((rockAt.slabs || rockAt.hollows) && solidAt(rockAt, feet + STEP_LIP + 0.02, feet + PLAYER_HEIGHT)) return false;
     // a waterfall cannot be climbed: from a pool into the water above it
     const here = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
-    if (rockAt.water && here.water && rockAt.h - here.h >= FALL_MIN) return false;
+    if (rockAt.water && this.inWater && rockAt.h - here.h >= FALL_MIN) return false; // (not from a bridge above the water)
     // deep water is open at any depth; the bed pushes a diver up where it rises
     if (this.deepAt(x, z)) return !this.blocked(x, z);
     // from the water you can haul yourself out onto a low bank

@@ -173,7 +173,8 @@ export class Chunks {
         diffuseColor.rgb *= mix(1.0, 0.9, smoothstep(0.75, 1.0, -ripple)); // the troughs between
         diffuseColor.a = min(1.0, diffuseColor.a + glint * 0.22);
         // the sheet of a waterfall: upright, white, streaked, running down
-        float sheet = 1.0 - smoothstep(0.3, 0.6, abs(normalize(vNormal).y));
+        vec3 faceNormal = normalize(cross(dFdx(vPlace), dFdy(vPlace))); // in the world, whatever the camera does
+        float sheet = 1.0 - smoothstep(0.3, 0.6, abs(faceNormal.y));
         float run = vPlace.x + vPlace.z;
         float streak = step(0.6, fract(run * 6.0 + sin(run * 17.0) * 0.5)) * (0.5 + 0.5 * sin(vPlace.y * 9.0 + uTime * 7.0));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), sheet * (0.3 + 0.35 * streak));

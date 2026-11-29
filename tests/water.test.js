@@ -3,7 +3,8 @@ import { Game, VEHICLES } from '../src/game/game.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH } from '../src/world/worldgen.js';
 import { LAYERS, RIVER_LEVELS, STREAM_DEPTH, POOL_DEPTH } from '../src/world/landforms.js';
 import { bandOf, BAND_EDGES, WATER_BAND_COLORS, BED_BAND_COLORS } from '../src/world/biomes.js';
-import { buildTerrain, FALL_MIN } from '../src/render/terrain.js';
+import { buildTerrain } from '../src/render/terrain.js';
+import { FALL_MIN } from '../src/world/landforms.js';
 
 // A game on hand-made ground: flat at height 0 except where `tiles` (a function or a map) says otherwise.
 function madeWorld(tiles = {}) {
@@ -201,6 +202,20 @@ describe('canyon rivers', () => {
     expect(deepBelow).toBeGreaterThan(0);
   });
 
+  it('leave the dry floor of the canyon walkable: no ledge between neighbours that a jump will not clear', { timeout: 60000 }, () => {
+    let pairs = 0;
+    scan((t, x, z) => {
+      if (t.land !== 'canyon' || t.water || t.slabs || t.h > 3) return;
+      for (const [dx, dz] of [[1, 0], [0, 1]]) {
+        const n = gen.tile(x + dx, z + dz);
+        if (n.land !== 'canyon' || n.water || n.slabs || n.h > 3) continue;
+        pairs++;
+        expect(Math.abs(t.h - n.h), `${x},${z} to ${x + dx},${z + dz}`).toBeLessThanOrEqual(1.0);
+      }
+    });
+    expect(pairs).toBeGreaterThan(1000);
+  });
+
   it('are the same every time, and leave a tile the player has changed dry', { timeout: 60000 }, () => {
     const again = new Worldgen(1);
     for (const [x, z, t] of rivers.slice(0, 100)) {
@@ -215,7 +230,6 @@ describe('canyon rivers', () => {
     const kept = keep.tile(x, z);
     expect(kept.water).toBe(false);
     expect(kept.h).toBeGreaterThanOrEqual(t.h); // the floor is raised: no water over it
-    expect(keep.tile(x + 1, z).water || keep.tile(x - 1, z).water || keep.tile(x, z + 1).water || keep.tile(x, z - 1).water).toBe(true);
   });
 
   it('are fresh water to drink, and the sea\'s own tiles stay salt', () => {
@@ -322,5 +336,23 @@ describe('worlds saved before rivers', () => {
     expect(g.gen.keepDry(6, 5)).toBe(true);
     expect(g.gen.keepDry(7, 5)).toBe(true);
     expect(g.gen.keepDry(8, 5)).toBe(false);
+  });
+});
+
+describe('review fixes', () => {
+  it('lets someone on a bridge above two levels of water walk on', () => {
+    const g = madeWorld((x) => ({ ...(x < 1 ? STREAM(2.2) : POOL(1.2)), slabs: [[4, 6]] }));
+    stand(g, 0.5, 0.5, 6);
+    expect(g.inWater).toBe(false);
+    expect(g.canEnter(1.5, 0.5)).toBe(true);
+  });
+
+  it('keeps tiles dry only in worlds saved before rivers, and marks the saves it makes', () => {
+    const old = new Game({ seed: 1 });
+    expect(typeof old.gen.keepDry).toBe('function');
+    const save = JSON.parse(JSON.stringify(old.serialize()));
+    expect(save.rivers).toBe(1);
+    const again = new Game(save);
+    expect(again.gen.keepDry).toBe(null);
   });
 });

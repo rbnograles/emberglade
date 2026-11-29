@@ -3,6 +3,7 @@ import { BIOMES, SHORE, WATER_COLORS, SEABED_COLORS, LAVA_COLORS, ICE_COLORS, ba
 import { floorOf, solids, BLOCK } from '../world/columns.js';
 import { MATERIALS, materialAt } from '../world/blocks.js';
 import { rgb } from './voxel.js';
+import { FALL_MIN } from '../world/landforms.js';
 
 export const CHUNK = 16;
 
@@ -16,7 +17,6 @@ const SEABED = [rgb(SEABED_COLORS.shallow), rgb(SEABED_COLORS.deep)];
 const WATER_BANDS = WATER_BAND_COLORS.map(rgb);
 const BED_BANDS = BED_BAND_COLORS.map(rgb);
 const FALL = rgb(0xe4f4fb); // the sheet of a waterfall
-export const FALL_MIN = 0.9; // a drop in the water this great is a waterfall
 const LAVA = linearPair(LAVA_COLORS), ICE = linearPair(ICE_COLORS), BOIL = linearPair([0xd9703a, 0xc25a2e]);
 const STONE = linearPair([0xb8b4a8, 0xa39f94]); // bare patches on the tops of the stacks
 const UNDERSIDE = rgb(0x3b3632); // the underside of rock
