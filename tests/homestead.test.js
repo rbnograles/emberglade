@@ -1378,7 +1378,7 @@ describe('castle starts, guards and digging', () => {
     g.player.x = castle.x + 0.5;
     g.player.z = castle.z + 5.5;
     g.villagers.tick(0.1);
-    const guards = g.villagers.list.filter((v) => v.guard);
+    const guards = g.villagers.list.filter((v) => v.guard && !v.archer); // the archers on the walls are tested in castle-defences
     expect(guards.length).toBe(3);
     expect(guards.every((v) => v.role === 'guard' && v.village === castle.name)).toBe(true);
     g.inv.add('coin', 40);

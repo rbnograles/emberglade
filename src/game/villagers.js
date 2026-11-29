@@ -1,5 +1,8 @@
 import { hash2 } from '../core/noise.js';
 import { MYTHICS, WANDERERS, isGreat } from './mythics.js';
+import { ENEMY_KINDS } from './game.js';
+import { castleWallPosts } from '../world/structures.js';
+import { STOREY } from '../world/worldstate.js';
 
 const ENEMY_SIZE = (kind) => MYTHICS[kind]?.size ?? 1;
 
@@ -62,6 +65,10 @@ const MILITIA_SIGHT = 15; // a village's militia answer for the whole village
 const MILITIA_POSTS = [[-4, 3], [4, -3]]; // where they stand watch, either side of the square
 const GUARD_HIT = 4; // damage of one blow
 const NAMES = ['Ada', 'Bram', 'Cora', 'Dov', 'Esme', 'Finn', 'Greta', 'Hale', 'Ines', 'Joss', 'Kit', 'Lune', 'Mira', 'Nell', 'Odo', 'Pia', 'Quill', 'Rosa', 'Sten', 'Tess'];
+// more names for a castle's archers: a garrison is bigger than a village
+const MORE_NAMES = ['Aldo', 'Bryn', 'Cael', 'Dara', 'Edda', 'Fen', 'Gil', 'Hana', 'Ivo', 'Jory', 'Kara', 'Lio', 'Maud', 'Noor', 'Orin', 'Penn', 'Rhea', 'Sol', 'Tam', 'Una'];
+// Archers keep watch on a castle's wall-walks and shoot whatever comes within sight of them.
+const ARCHER_SIGHT = 18, ARCHER_RELOAD = 1.8, ARCHER_HIT = 2, ARCHER_PACE = 0.8;
 const SKIN = [0xf9dcc4, 0xf2c7a0, 0xd9a47a, 0xb9794f, 0x8a5a3c, 0x5c3a26];
 const HAIR = [0x2b2b33, 0x6b3f24, 0xa8743c, 0xe9c545, 0xd9432f, 0xf2efe6];
 const SHIRT = { farmer: 0x6a9a4e, hunter: 0x8a5a34, smith: 0x5a6b7a, trader: 0xb0558a, guard: 0x7a2f3a,
@@ -74,22 +81,41 @@ const FRIGHT = 6; // tiles: a villager runs from any creature this close
 
 // The people of one village, at their starting spots. A village also keeps two militia, armed like
 // castle guards: they do not trade a craft of their own, and they fight whatever raids the village.
+// A castle has its guards in the citadel and archers posted along its wall-walks (castleWallPosts).
 export function villagersOf(st, seed) {
   const posts = st.kind === 'village' ? MILITIA_POSTS : [];
+  const watch = st.kind === 'castle' ? castleWallPosts(st) : [];
   const taken = new Set(); // names already given out here: no two neighbours share one
-  return [...st.spots, ...posts].map(([dx, dz], i) => {
-    const pick = (list, salt) => list[(hash2(st.x + i * 17, st.z - i * 31, seed + salt) * list.length) | 0];
-    let name = NAMES.indexOf(pick(NAMES, 321));
-    while (taken.has(name)) name = (name + 1) % NAMES.length;
-    taken.add(name);
+  const names = [...NAMES, ...MORE_NAMES];
+  const pick = (i, list, salt) => list[(hash2(st.x + i * 17, st.z - i * 31, seed + salt) * list.length) | 0];
+  // the first twenty folk take their names from the short list, as they always have
+  const nameFor = (i, list) => {
+    let n = names.indexOf(pick(i, list, 321));
+    while (taken.has(n)) n = (n + 1) % list.length;
+    taken.add(n);
+    return names[n];
+  };
+  const people = [...st.spots, ...posts].map(([dx, dz], i) => {
+    const name = nameFor(i, NAMES);
     const guard = st.kind === 'castle' || i >= st.spots.length;
     const role = guard ? 'guard' : ROLE_IDS[(i + ((hash2(st.x, st.z, seed + 320) * ROLE_IDS.length) | 0)) % ROLE_IDS.length]; // no two alike
     const home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
     return {
-      id: st.key + ':' + i, name: NAMES[name], role, guard, sight: st.kind === 'village' ? MILITIA_SIGHT : GUARD_SIGHT, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, home, x: home.x, z: home.z, dir: 0, moving: false, wait: i,
-      look: { skin: pick(SKIN, 322), hair: pick(HAIR, 323), shirt: SHIRT[role], pants: 0x4a3a2c, style: pick(STYLES, 324) },
+      id: st.key + ':' + i, name, role, guard, sight: st.kind === 'village' ? MILITIA_SIGHT : GUARD_SIGHT, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, home, x: home.x, z: home.z, dir: 0, moving: false, wait: i,
+      look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
     };
   });
+  // the archers, each on storey 2 at its post, looking out; their reloads start out of step
+  watch.forEach((post, k) => {
+    const i = people.length;
+    people.push({
+      id: st.key + ':' + i, name: nameFor(i, names), role: 'guard', guard: true, archer: true, post, level: post.level, sight: ARCHER_SIGHT,
+      cool: ARCHER_RELOAD * ((k * 0.37) % 1), draw: 0, swing: 0, hp: VILLAGER_HP, village: st.name, home: { x: post.x, z: post.z },
+      x: post.x, z: post.z, dir: Math.atan2(post.ox, post.oz), moving: false, wait: k % 5,
+      look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT.guard, pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
+    });
+  });
+  return people;
 }
 
 export class Villagers {
@@ -153,13 +179,16 @@ export class Villagers {
     return true;
   }
 
+  // The height a villager stands at: the ground, or the storey of a wall-walk.
+  heightOf(v) { return this.game.ground(v.x, v.z) + (v.level ?? 0) * STOREY; }
+
   // The villager close enough to talk to, or null.
   near(range = 2.2) {
     const p = this.game.player;
     let best = null;
     for (const v of this.list) {
       const d = Math.hypot(v.x - p.x, v.z - p.z);
-      if (d <= range && Math.abs(this.game.ground(v.x, v.z) - p.y) < 1.2) {
+      if (d <= range && Math.abs(this.heightOf(v) - p.y) < 1.2) {
         best = v;
         range = d;
       }
@@ -221,6 +250,55 @@ export class Villagers {
     return true;
   }
 
+  // An archer's duty: shoot the nearest creature in sight, drawing the bow while it reloads. With none
+  // about, pace a few steps of its stretch of the walk, and stand looking out over the battlements.
+  // It never leaves the walk, so it never needs to look where it is going.
+  keepWatch(v, dt) {
+    const g = this.game, p = g.player, post = v.post;
+    v.cool = Math.max(0, v.cool - dt);
+    let foe = null, best = v.sight;
+    for (const e of g.enemies) {
+      const d = Math.hypot(e.x - v.x, e.z - v.z);
+      if (d < best && !ENEMY_KINDS[e.kind]?.sea) {
+        foe = e;
+        best = d;
+      }
+    }
+    if (foe) {
+      v.goal = null;
+      v.dir = Math.atan2(foe.x - v.x, foe.z - v.z);
+      v.draw = 1 - v.cool / ARCHER_RELOAD;
+      if (v.cool > 0) return;
+      v.cool = ARCHER_RELOAD;
+      v.draw = 0;
+      g.looseArrow({ x: v.x + Math.sin(v.dir) * 0.4, y: this.heightOf(v) + 1.35, z: v.z + Math.cos(v.dir) * 0.4 }, foe, ARCHER_HIT);
+      return;
+    }
+    v.draw = Math.max(0, (v.draw ?? 0) - dt * 3);
+    // someone has come up to them: stop and face them
+    if (Math.hypot(p.x - v.x, p.z - v.z) < 3 && Math.abs(p.y - this.heightOf(v)) < 1.2) {
+      v.dir = Math.atan2(p.x - v.x, p.z - v.z);
+      return;
+    }
+    if ((v.wait -= dt) > 0) return;
+    if (!v.goal) {
+      const t = (Math.random() * 2 - 1) * post.reach;
+      v.goal = { x: post.x + post.ax * t, z: post.z + post.az * t };
+    }
+    const dx = v.goal.x - v.x, dz = v.goal.z - v.z, d = Math.hypot(dx, dz);
+    if (d < 0.05) {
+      v.goal = null;
+      v.wait = 2 + Math.random() * 5;
+      v.dir = Math.atan2(post.ox, post.oz); // look out while standing
+      return;
+    }
+    const step = Math.min(d, dt * ARCHER_PACE);
+    v.x += (dx / d) * step;
+    v.z += (dz / d) * step;
+    v.dir = Math.atan2(dx, dz);
+    v.moving = true;
+  }
+
   tick(dt) {
     const g = this.game, p = g.player;
     this.scan -= dt;
@@ -252,6 +330,10 @@ export class Villagers {
       const toPlayer = Math.hypot(p.x - v.x, p.z - v.z);
       v.moving = false;
       v.swing = Math.max(0, v.swing - dt);
+      if (v.archer) {
+        this.keepWatch(v, dt);
+        continue;
+      }
       if (v.guard && this.defend(v, dt)) continue;
       if (!g.isNight) v.hp = VILLAGER_HP; // a day's rest mends them
       if (!v.guard && this.flee(v, dt)) continue;

@@ -323,14 +323,17 @@ function courtOffset(anchor, grid) {
 function outerWard(plan, court, wall) {
   const { dx: cx, dz: cz } = court;
   const floor = (x, z) => plan.floor(x, z, 'stone_floor');
-  const tower = (x, z) => {
+  // A wall tower: three storeys of wall with arrow loops, and on top an open fighting floor behind
+  // battlements where its weapon turns on a mount. Open doors on storey 2 (doors: [dx, dz, rotation])
+  // let the wall-walk run through it.
+  const tower = (x, z, doors, kind) => {
     for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
       const edge = Math.max(Math.abs(dx), Math.abs(dz)) === 2;
       for (let l = 0; l <= 3; l++) {
         const c = l ? plan.up(x + dx, z + dz, l) : plan.at(x + dx, z + dz);
         c.floor = 'stone_floor';
-        c.obj = edge ? placed(l && (dx === 0 || dz === 0) ? 'slit_window' : wall) : null;
-        if (l === 3) c.roof = towerRoof(dx, dz, 2);
+        c.obj = !edge ? null : l === 3 ? placed('battlement') : placed(l && (dx === 0 || dz === 0) ? 'slit_window' : wall);
+        c.roof = null;
       }
     }
     // Face the entrance into the ward. A landing alternates to either side.
@@ -342,21 +345,46 @@ function outerWard(plan, court, wall) {
       c.obj = placed('stone_stairs', { rotation: 3 });
       plan.up(sx, z, l + 1).floor = null;
     }
-    plan.up(x, z + 1, 3).obj = placed('lamp');
+    plan.up(x, z, 3).obj = placed(kind + '_mount');
+    plan.up(x - 1, z + 1, 3).obj = placed('lamp');
+    for (const [ddx, ddz, rotation] of doors) plan.up(x + ddx, z + ddz, 2).obj = placed('door', { open: true, rotation });
   };
+  // The curtain wall: two storeys of stone with a toothed parapet on top.
   for (let i = -WALL; i <= WALL; i++) {
     for (const [dx, dz] of [[i, -WALL], [i, WALL], [-WALL, i], [WALL, i]]) {
       const x = cx + dx, z = cz + dz;
       floor(x, z);
       plan.obj(x, z, placed(wall));
-      plan.up(x, z, 1).obj = placed('battlement');
+      plan.up(x, z, 1).obj = placed(wall);
+      plan.up(x, z, 2).obj = placed('battlement');
     }
   }
-  for (const dx of [-WALL + 1, WALL - 1]) {
-    for (const dz of [-WALL + 1, 0, WALL - 1]) tower(cx + dx, cz + dz);
+  // Behind it the walk: two tiles wide on storey 2, hung from the wall like the citadel's and open
+  // beneath, all the way round and over the gate. A citadel pushed close to the wall keeps its own pieces.
+  const free = (x, z) => {
+    const c = plan.cells.get(x + ',' + z);
+    return !c?.obj && !c?.up?.[1]?.obj && !c?.up?.[2]?.obj;
+  };
+  for (let ring = WALL - 2; ring < WALL; ring++) for (let i = -ring; i <= ring; i++) {
+    for (const [dx, dz] of [[i, -ring], [i, ring], [-ring, i], [ring, i]]) {
+      const x = cx + dx, z = cz + dz;
+      if (!free(x, z)) continue;
+      floor(x, z);
+      plan.up(x, z, 2).floor = 'stone_floor';
+    }
+  }
+  // The towers stand astride the walk: ballistas on the corners and the middle of the east and west
+  // walls, cannons on the pair at the gate.
+  const S = WALL - 1;
+  for (const dx of [-S, S]) for (const dz of [-S, 0, S]) {
+    const doors = [];
+    if (dz <= 0) doors.push([0, 2, 0]); // the walk along the east or west wall, going south
+    if (dz >= 0) doors.push([0, -2, 0]); // and going north
+    if (dz) doors.push([-Math.sign(dx) * 2, -Math.sign(dz), 1]); // a corner: the walk along the north or south wall
+    tower(cx + dx, cz + dz, doors, 'ballista');
   }
   const gateZ = cz + WALL;
-  for (const dx of [-5, 5]) tower(cx + dx, gateZ - 1);
+  for (const dx of [-5, 5]) tower(cx + dx, gateZ - 1, [[-2, -1, 1], [2, -1, 1]], 'cannon');
   for (let dx = -1; dx <= 1; dx++) {
     plan.obj(cx + dx, gateZ, placed('stone_arch'));
     for (let dz = -2; dz <= 4; dz++) floor(cx + dx, gateZ + dz);
@@ -417,11 +445,48 @@ function outerWard(plan, court, wall) {
 // Is this tile inside a castle's curtain wall (the wall itself included)? Creatures never are.
 export const withinWalls = (st, x, z) => Math.max(Math.abs(x - st.x - st.court.dx), Math.abs(z - st.z - st.court.dz)) <= WALL + 1;
 
-// Where a castle's wall towers stand: the corners, the middle of each side, and the pair at the gate.
+// Where a castle's wall towers stand: the corners, the middle of the east and west sides, and the pair
+// at the gate. kind: the weapon on top. rest: the way it faces when there is nothing to shoot, out
+// from the middle of the castle (an angle as atan2(x, z)).
 export function castleTowers(st) {
   const cx = st.x + st.court.dx, cz = st.z + st.court.dz, out = [];
-  for (const dx of [-WALL + 1, WALL - 1]) for (const dz of [-WALL + 1, 0, WALL - 1]) out.push({ x: cx + dx, z: cz + dz });
-  for (const dx of [-5, 5]) out.push({ x: cx + dx, z: cz + WALL - 1 });
+  const add = (dx, dz, kind) => out.push({ x: cx + dx, z: cz + dz, kind, rest: Math.atan2(dx, dz) });
+  for (const dx of [-WALL + 1, WALL - 1]) for (const dz of [-WALL + 1, 0, WALL - 1]) add(dx, dz, 'ballista');
+  for (const dx of [-5, 5]) add(dx, WALL - 1, 'cannon');
+  return out;
+}
+
+// Where a castle's archers keep watch on storey 2: 28 posts along the outer wall-walk and one on each
+// side of the citadel's. Each is { x, z (a tile's middle), ax, az (the way along the wall), reach (how
+// far it paces either way), ox, oz (the way it looks out), level }. A post whose stretch has no bare
+// walk under it (a citadel built into the outer wall) is left out.
+export function castleWallPosts(st) {
+  const cells = st.cells, out = [];
+  const walk = (x, z) => {
+    const c = cells.get(Math.floor(x) + ',' + Math.floor(z))?.up?.[2];
+    return !!c?.floor && !c.obj;
+  };
+  const post = (x, z, ox, oz, reach) => {
+    const ax = oz ? 1 : 0, az = ox ? 1 : 0;
+    if (![-reach, 0, reach].every((t) => walk(x + ax * t, z + az * t))) return;
+    out.push({ x: st.x + x, z: st.z + z, ax, az, reach, ox, oz, level: 2 });
+  };
+  // n posts spread evenly along the stretch of one wall from a to b (tiles, along the wall)
+  const { dx: cx, dz: cz } = st.court, R = WALL - 1;
+  const stretch = (ox, oz, a, b, n) => {
+    const gap = (b - a + 1) / n, reach = Math.max(0.25, Math.min(3, gap / 2 - 1));
+    for (let k = 0; k < n; k++) {
+      const u = a + Math.floor(gap * (k + 0.5)) + 0.5;
+      if (oz) post(cx + u, cz + oz * R + 0.5, ox, oz, reach);
+      else post(cx + ox * R + 0.5, cz + u, ox, oz, reach);
+    }
+  };
+  stretch(0, -1, -41, 41, 8); // the north wall runs unbroken from corner to corner
+  // the south: either side of the gate, and none over it, where the gatehouse stands
+  for (const [a, b] of [[-41, -8], [8, 41]]) stretch(0, 1, a, b, 4);
+  for (const ox of [-1, 1]) for (const [a, b] of [[-41, -3], [3, 41]]) stretch(ox, 0, a, b, 3); // east and west, either side of the middle tower
+  // the citadel's own wall-walk
+  for (const [x, z, ox, oz] of [[-6, -12, 0, -1], [8, 12, 0, 1], [12, 6, 1, 0], [-12, -6, -1, 0]]) post(x + 0.5, z + 0.5, ox, oz, 2);
   return out;
 }
 

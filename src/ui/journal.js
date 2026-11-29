@@ -50,7 +50,7 @@ const ANIMALS = {
 const NOTES = [
   ['Day and night', 'The night creatures come out after dark from the second night on, and daylight burns them away. Mountain, frozen and volcanic creatures keep no such hours.'],
   ['Fire and floors', 'Creatures will not step into the light of a campfire you have built, or onto a floor you have laid. Walls stop them, but they will walk round the end of one.'],
-  ['Castles', 'Nothing hostile can enter a castle\'s walls, save a great creature come in a disaster, and its towers shoot whatever comes near. The guards inside trade for what creatures drop.'],
+  ['Castles', 'Nothing hostile can enter a castle\'s walls, save a great creature come in a disaster. Ballistas on its towers and cannons over its gate turn on whatever comes near, and archers on the wall-walks shoot from the battlements. Climb any wall tower to walk the walls. The guards trade for what creatures drop.'],
   ['Villages', 'Villagers buy and sell for glade coins. At night creatures raid villages: the people run, the militia fight, and anyone hurt stays indoors until morning.'],
   ['Tiers', 'Every creature has a tier: Common, Rare, Unique, Legendary, Mythical or Absolute. Each tier up is twice as hard to bring down as the one below. A creature\'s page shows its tier.'],
   ['Mythical creatures', 'Each kind of country has three of them, three times the size of anything else there and with ten times the health. They do not roam: each keeps a territory of its own.'],

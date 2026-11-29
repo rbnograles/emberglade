@@ -579,6 +579,7 @@ export class PlayerModel {
 }
 
 // Villagers: one figure per entry in game.villagers.list, built like the player in that villager's own colours.
+const FIGURE_REACH = 110; // tiles: villagers further from the player than this are not drawn
 export class VillagerFigures {
   constructor(scene, game, itemModels = null) {
     this.scene = scene;
@@ -588,23 +589,27 @@ export class VillagerFigures {
   }
 
   update(dt) {
-    const g = this.game, alive = new Set();
+    const g = this.game, p = g.player, alive = new Set();
     for (const v of g.villagers.list) {
       alive.add(v.id);
       let model = this.shown.get(v.id);
       if (!model) {
         model = new PlayerModel(v.look, this.itemModels);
         if (v.guard) {
-          // a guard wears iron and carries a sword
+          // a guard wears iron and carries a sword; an archer on the walls, a longbow
           model.setArmor([0xb8c0c8, 0x8f98a3, 0x5a626c, null]);
-          if (this.itemModels) model.setHeld('iron_sword', true);
+          if (this.itemModels) model.setHeld(v.archer ? 'longbow' : 'iron_sword', v.archer ? 'bow' : true);
         }
         model.group.rotation.y = v.dir;
         this.scene.add(model.group);
         this.shown.set(v.id, model);
       }
-      model.group.position.set(v.x, g.ground(v.x, v.z), v.z);
+      // a castle's garrison is large: those far off are not drawn until you come nearer
+      model.group.visible = Math.hypot(v.x - p.x, v.z - p.z) < FIGURE_REACH;
+      if (!model.group.visible) continue;
+      model.group.position.set(v.x, g.villagers.heightOf(v), v.z);
       model.facing = v.dir;
+      if (v.archer) model.setDraw(v.draw);
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
     }
@@ -851,8 +856,8 @@ export class Enemies {
       }
     }
     for (let i = used; i < this.spits.length; i++) this.spits[i].visible = false;
-    // one pale shaft per tower bolt, pointing the way it flies
-    const bolts = this.game.bolts ?? [];
+    // one pale shaft per ballista bolt, pointing the way it flies (arrows and cannon balls: render/defences.js)
+    const bolts = (this.game.bolts ?? []).filter((b) => (b.kind ?? 'bolt') === 'bolt');
     while (this.boltMeshes.length < bolts.length) {
       const m = new THREE.Mesh(this.boltGeo, this.boltMat);
       this.scene.add(m);

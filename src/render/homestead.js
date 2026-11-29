@@ -36,6 +36,10 @@ export function homesteadModels(m) {
   const stone = (x, y, z) => [0x9a9fa6, 0xa8adb4, 0x8b9098][Math.abs(x * 3 + y * 5 + z * 7) % 3];
   // battlement: a low parapet with one tooth, so a row of them reads as crenellations from any side
   add('battlement', new Vox().box(0, 0, 0, 7, 3, 7, stone).box(1, 4, 1, 6, 8, 6, stone).box(0, 3, 0, 7, 3, 7, 0xb8bdc4));
+  // the mount a tower's weapon turns on: a squat stone drum with an iron ring (WEAPON_RISE in game.js)
+  const mount = new Vox().box(0, 0, 0, 7, 1, 7, stone).box(1, 2, 1, 6, 2, 6, 0x5a626c);
+  add('ballista_mount', mount);
+  add('cannon_mount', mount);
   // spire: a tall cone that caps a three by three tower, with a pennant at its tip
   for (const [id, tiles, flag] of [['spire', [0x4f5f78, 0x5f7090, 0x44526a], 0xd9432f], ['spire_red', [0xb85436, 0xc9603f, 0xa54a30], 0x3d7fbd]]) {
     const v = new Vox(), H = 22;

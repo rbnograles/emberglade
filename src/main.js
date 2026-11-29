@@ -37,6 +37,7 @@ import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
+import { Defences } from './render/defences.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
 import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
@@ -155,6 +156,7 @@ const fires = new Fires(scene);
 const animals = new Animals(scene, game, models);
 const folk = new VillagerFigures(scene, game, itemModels);
 const enemies = new Enemies(scene, game, models);
+const defences = new Defences(scene, game); // castle tower weapons, and the arrows and cannon balls they loose
 const fish = new Fish(scene, game, models.get('fish'));
 const vehicles = new Vehicles(scene, game, models);
 const playerModel = new PlayerModel(look, itemModels);
@@ -272,6 +274,24 @@ game.on((type, data) => {
   else if (type === 'enemygone') sfx('gone');
   else if (type === 'spit') sfx('pick');
   else if (type === 'bolt' && Math.hypot(data.x - p.x, data.z - p.z) < 45) sfx('pick'); // a tower looses
+  else if (type === 'arrow' && Math.hypot(data.x - p.x, data.z - p.z) < 14) sfx('pick'); // an archer on the wall
+  else if (type === 'cannon') {
+    // a tower cannon fires: a flash at the muzzle and a cloud of smoke rolling out the way it points
+    const fx = Math.sin(data.yaw), fz = Math.cos(data.yaw);
+    sparks.burst(data.x + fx * 0.5, data.y, data.z + fz * 0.5, 0xffb347, 8, 2.4);
+    for (let k = 0; k < 10; k++) {
+      sparks.one('swirl', data.x + fx * 0.6, data.y + Math.random() * 0.2, data.z + fz * 0.6, k % 3 ? 0xcfcac2 : 0x9a958d, {
+        vx: fx * (1.2 + Math.random() * 1.6) + (Math.random() - 0.5), vy: 0.4 + Math.random() * 0.9, vz: fz * (1.2 + Math.random() * 1.6) + (Math.random() - 0.5),
+        life: 1.2 + Math.random() * 0.8, size: 0.45 + Math.random() * 0.35, spin: 1.5,
+      });
+    }
+    if (Math.hypot(data.x - p.x, data.z - p.z) < 70) sfx('boom');
+  } else if (type === 'blast') {
+    // a cannon ball lands: earth and sparks thrown up, and a puff of smoke
+    particles.burst(data.x, data.y + 0.2, data.z, 0x7a5c40, 12);
+    sparks.burst(data.x, data.y + 0.5, data.z, 0xff9a3a, 12, 4);
+    sparks.rise(data.x, data.y + 0.3, data.z, 0xb8b2a8, 8, 0.8, 1.6);
+    if (Math.hypot(data.x - p.x, data.z - p.z) < 50) sfx('break');
   else if (type === 'dive' || type === 'surface') {
     sfx('splash');
     particles.burst(p.x, WATER_Y + 0.1, p.z, 0xcfeaff, 10);
@@ -1459,6 +1479,7 @@ function step(dt) {
   animals.update(dt, clock);
   folk.update(dt);
   enemies.update(dt, clock);
+  defences.update(dt, clock);
   keeperView.update(clock);
   fish.update(dt, p.x, p.y, p.z);
   vehicles.update(clock);

@@ -101,8 +101,17 @@ const FIRE_SAFE = 4; // creatures keep this far from a campfire
 const WANDER_EVERY = 70; // seconds between chances for one of the wanderers, who keep to no country
 const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
-const TOWER_RANGE = 20; // tiles: a castle tower looses at any creature this close to it
-const TOWER_HIT = 5, TOWER_RELOAD = 1.5, BOLT_SPEED = 24;
+// The weapons on a castle's tower tops. range: tiles, reload: seconds, hit: damage of one shot, speed:
+// how fast the shot flies, turn: radians a second the weapon swings round. A cannon ball also hurts
+// every other creature within `blast` tiles of where it lands, for `splash`.
+const WEAPONS = {
+  ballista: { range: 20, reload: 1.5, hit: 5, speed: 24, turn: 2.6, shot: 'bolt' },
+  cannon: { range: 26, reload: 4, hit: 7, splash: 3, blast: 2.5, speed: 16, turn: 1.4, shot: 'ball' },
+};
+const ON_AIM = 0.2; // radians: a weapon fires once it is this near on target
+const WEAPON_RISE = 0.375; // the height of a weapon's mount: where it turns, above the tower top
+const ARROW_SPEED = 26; // an archer's arrow
+const turnToward = (a, b, most) => a + Math.max(-most, Math.min(most, Math.atan2(Math.sin(b - a), Math.cos(b - a))));
 const climbable = (from, to) => to - from <= CLIMB && from - to <= DROP;
 // How wide a creature is, as the half-width it keeps clear of trees, rocks, walls and water: a common
 // one slips through a one-tile gap, a troll needs more room, and a dragon needs a clearing.
@@ -173,12 +182,14 @@ export class Game {
     this.seaTimer = 6;
     this.golemTimer = 8;
     this.projectiles = []; // whatever creatures throw, in flight: {x, z, y, vx, vy, vz, life, damage, shot, big}
-    this.bolts = []; // castle tower bolts in flight: {x, y, z, vx, vy, vz, target, life}
+    // shots from castle towers and wall archers in flight: {kind: 'bolt' | 'ball' | 'arrow', x, y, z, vx, vy, vz,
+    // target, life, hit, speed, splash, blast, arc, span, lift} (see updateDefences)
+    this.bolts = [];
     // the player's arrows, not saved: in flight {x, y, z, vx, vy, vz, life, id, damage, edge, heavy},
     // and missed ones stuck where they landed {x, y, z, vx, vy, vz, id, age}
     this.arrows = [];
     this.stuck = [];
-    this.towerCool = new Map(); // "x,z" of a tower -> seconds until it can loose again
+    this.defences = new Map(); // "x,z" of a tower -> its weapon (see refreshDefences)
     this.towerScan = 0;
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
     this.standAge = 0;
@@ -2928,53 +2939,123 @@ export class Game {
   }
 
   // ---- castle defences ----
-  // Every tower on a castle's wall looses bolts at any creature that comes within range, so the
-  // ground before a castle is a safe place to run to. What a tower kills leaves nothing behind.
+  // The weapons on a castle's towers, and the archers on its walls, shoot at any creature that comes
+  // within range, so the ground before a castle is a safe place to run to. A weapon turns to face what
+  // it has in its sights and fires once it is on aim. What they kill leaves nothing behind.
   updateDefences(dt) {
+    // Every shot homes on its creature. A cannon ball flies in an arc (lift: how far above its
+    // straight line it is drawn) and bursts where it lands, hurting whatever is close.
     for (const b of [...this.bolts]) {
       const e = b.target, gone = !this.enemies.includes(e);
       const dx = e.x - b.x, dy = e.y + 0.5 - b.y, dz = e.z - b.z, d = Math.hypot(dx, dy, dz) || 0.001;
-      const step = BOLT_SPEED * dt;
+      const step = (b.speed ?? WEAPONS.ballista.speed) * dt;
       if (gone || (b.life -= dt) <= 0) this.bolts.splice(this.bolts.indexOf(b), 1);
-      else if (d > step) Object.assign(b, { x: b.x + (dx / d) * step, y: b.y + (dy / d) * step, z: b.z + (dz / d) * step, vx: dx / d, vy: dy / d, vz: dz / d });
-      else {
+      else if (d > step) {
+        Object.assign(b, { x: b.x + (dx / d) * step, y: b.y + (dy / d) * step, z: b.z + (dz / d) * step, vx: dx / d, vy: dy / d, vz: dz / d });
+        if (b.arc) b.lift = b.arc * Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - d / b.span)));
+      } else {
         this.bolts.splice(this.bolts.indexOf(b), 1);
-        e.hp -= TOWER_HIT * (isGreat(ENEMY_KINDS[e.kind].tier) ? DEFENDER_SHARE : 1);
-        e.stun = Math.max(e.stun ?? 0, 0.3);
-        e.kx = (dx / d) * 4;
-        e.kz = (dz / d) * 4;
-        this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), object: 'guard', destroyed: e.hp <= 0 });
-        if (e.hp <= 0) this.removeEnemy(e);
+        this.defenderHit(e, b.hit ?? WEAPONS.ballista.hit, dx / d, dz / d);
+        if (!b.splash) continue;
+        for (const o of [...this.enemies]) {
+          const r = Math.hypot(o.x - e.x, o.z - e.z);
+          if (o !== e && r < b.blast) this.defenderHit(o, b.splash, (o.x - e.x) / (r || 1), (o.z - e.z) / (r || 1));
+        }
+        this.emit('blast', { x: e.x, y: e.y, z: e.z });
       }
+    }
+    // each weapon turns toward what it has in its sights, or back to face out over the wall
+    for (const w of this.defences.values()) {
+      const spec = WEAPONS[w.kind];
+      w.shot += dt;
+      w.cool = Math.max(0, w.cool - dt);
+      if (w.target && (w.ruined || !this.enemies.includes(w.target))) w.target = null;
+      const t = w.target, want = t ? Math.atan2(t.x - w.x, t.z - w.z) : w.rest;
+      w.yaw = turnToward(w.yaw, want, spec.turn * dt);
+      w.pitch = t ? Math.atan2(w.y - t.y - 0.5, Math.hypot(t.x - w.x, t.z - w.z)) : 0;
+      if (t && w.cool <= 0 && Math.abs(turnToward(w.yaw, want, Infinity) - w.yaw) < ON_AIM) this.fire(w);
     }
     if ((this.towerScan -= dt) > 0) return;
-    for (const [key, wait] of this.towerCool) {
-      if (wait <= 0.25) this.towerCool.delete(key);
-      else this.towerCool.set(key, wait - 0.25);
-    }
     this.towerScan = 0.25;
+    this.refreshDefences();
     if (!this.enemies.length) return;
-    const p = this.player;
+    for (const w of this.defences.values()) {
+      if (w.ruined) continue; // a broken tower looses nothing
+      const range = WEAPONS[w.kind].range, reach = (e) => Math.hypot(e.x - w.x, e.z - w.z);
+      // keep the one in its sights while it stays in range; otherwise take the nearest that the shots
+      // already in the air will not finish
+      const t = w.target;
+      if (t && reach(t) < range && this.incoming(t) < t.hp) continue;
+      let foe = null, best = range;
+      for (const e of this.enemies) {
+        const d = reach(e);
+        if (d < best && !ENEMY_KINDS[e.kind].sea && this.incoming(e) < e.hp) {
+          foe = e;
+          best = d;
+        }
+      }
+      w.target = foe;
+    }
+  }
+
+  // The weapons of the castles near the player, one per tower: where it turns (x, y, z), which way it
+  // faces (yaw, and pitch: positive when aimed down), how long until it is loaded again (cool), the
+  // seconds since it last fired (shot), what it has in its sights, and whether a disaster broke its
+  // tower. Refreshed on every scan; it is what the renderer draws.
+  refreshDefences() {
+    const p = this.player, seen = new Set();
     for (const st of this.gen.settlementsNear(p.x, p.z, 140)) {
       if (st.kind !== 'castle') continue;
-      for (const tower of castleTowers(st)) {
-        const key = tower.x + ',' + tower.z;
-        if (this.towerCool.has(key) || this.disasters.ruinedNear(tower.x, tower.z)) continue; // a broken tower looses nothing
-        let foe = null, best = TOWER_RANGE;
-        for (const e of this.enemies) {
-          const d = Math.hypot(e.x - tower.x - 0.5, e.z - tower.z - 0.5);
-          // not one that the bolts already in the air will finish
-          if (d < best && !ENEMY_KINDS[e.kind].sea && this.bolts.filter((b) => b.target === e).length * TOWER_HIT < e.hp) {
-            foe = e;
-            best = d;
-          }
+      for (const t of castleTowers(st)) {
+        const key = t.x + ',' + t.z;
+        let w = this.defences.get(key);
+        if (!w) {
+          w = { key, kind: t.kind, tx: t.x, tz: t.z, x: t.x + 0.5, z: t.z + 0.5, y: this.gen.tile(t.x, t.z).h + 3 * STOREY + WEAPON_RISE,
+            rest: t.rest, yaw: t.rest, pitch: 0, cool: 0, shot: Infinity, target: null, ruined: false };
+          this.defences.set(key, w);
         }
-        if (!foe) continue;
-        this.towerCool.set(key, TOWER_RELOAD);
-        this.bolts.push({ x: tower.x + 0.5, y: st.h + STOREY * 3.5, z: tower.z + 0.5, vx: 0, vy: -1, vz: 0, target: foe, life: 3 });
-        this.emit('bolt', { x: tower.x + 0.5, z: tower.z + 0.5 });
+        w.ruined = this.disasters.ruinedNear(t.x, t.z);
+        seen.add(key);
       }
     }
+    for (const key of [...this.defences.keys()]) if (!seen.has(key)) this.defences.delete(key);
+  }
+
+  // The damage of the shots already in the air toward this creature.
+  incoming(e) {
+    let n = 0;
+    for (const b of this.bolts) if (b.target === e) n += b.hit ?? 0;
+    return n;
+  }
+
+  // Loose a tower's weapon at what it has in its sights: a ballista bolt, or a cannon ball lobbed in an arc.
+  fire(w) {
+    const spec = WEAPONS[w.kind], t = w.target;
+    w.cool = spec.reload;
+    w.shot = 0;
+    const x = w.x + Math.sin(w.yaw) * 0.7, y = w.y + 0.3, z = w.z + Math.cos(w.yaw) * 0.7;
+    const span = Math.hypot(t.x - x, t.y + 0.5 - y, t.z - z) || 1;
+    this.bolts.push({ kind: spec.shot, x, y, z, vx: Math.sin(w.yaw), vy: 0, vz: Math.cos(w.yaw), target: t, life: 3, hit: spec.hit, speed: spec.speed,
+      splash: spec.splash ?? 0, blast: spec.blast ?? 0, arc: spec.shot === 'ball' ? Math.min(4, span * 0.2) : 0, span, lift: 0 });
+    this.emit(spec.shot === 'ball' ? 'cannon' : 'bolt', { x, y, z, yaw: w.yaw });
+  }
+
+  // An archer on a castle wall looses an arrow at a creature (from: where it leaves the bow).
+  looseArrow(from, target, hit) {
+    const span = Math.hypot(target.x - from.x, target.y + 0.5 - from.y, target.z - from.z) || 1;
+    this.bolts.push({ kind: 'arrow', x: from.x, y: from.y, z: from.z, vx: (target.x - from.x) / span, vy: 0, vz: (target.z - from.z) / span,
+      target, life: 2.5, hit, speed: ARROW_SPEED, arc: Math.min(1.5, span * 0.06), span, lift: 0 });
+    this.emit('arrow', { x: from.x, z: from.z });
+  }
+
+  // A shot from a tower or an archer lands. A great creature shrugs off most of it.
+  defenderHit(e, amount, ux, uz) {
+    e.hp -= amount * (isGreat(ENEMY_KINDS[e.kind].tier) ? DEFENDER_SHARE : 1);
+    e.stun = Math.max(e.stun ?? 0, 0.3);
+    e.kx = ux * 4;
+    e.kz = uz * 4;
+    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), object: 'guard', destroyed: e.hp <= 0 });
+    if (e.hp <= 0) this.removeEnemy(e);
   }
 
   // Damage to the player, reduced by armor (see armourBlock) and by a vehicle that shields its rider.
