@@ -23,14 +23,17 @@ const ORE_SHARE = [['crystal', 0.08], ['iron', 0.22], ['copper', 0.3], ['coal', 
 
 // What the block whose bottom is at height `y` on a tile is made of. The tile is the one the world
 // gives (gen.tile): it knows what the player has laid there (put) and where nature left the
-// surface (h0, kept once the ground has been changed).
+// surface and the rock overhead (h0 and slabs0, kept once the ground has been changed).
 export function materialAt(seed, tile, x, y, z) {
   if (y < BEDROCK) return 'bedrock';
   if (tile.put) for (const [lo, hi, m] of tile.put) if (lo <= y && y < hi) return m;
-  // depth below the top of the rock this block is part of: a slab's own top, or the natural surface
-  let top = tile.h0 ?? (tile.water ? tile.bed : tile.h);
-  if (tile.slabs) for (const s of tile.slabs) if (s[0] <= y && y < s[1]) top = s[1];
-  const depth = top - (y + BLOCK);
+  // depth below the top of the rock this block is part of: the top nature gave the slab it is in,
+  // or the natural surface
+  const ground = tile.h0 ?? (tile.water ? tile.bed : tile.h);
+  let slab = (tile.slabs0 ?? tile.slabs)?.find((s) => s[0] <= y && y < s[1]);
+  // rock above the natural surface that is in no natural slab: measured from the slab it is in now
+  if (!slab && y >= ground) slab = tile.slabs?.find((s) => s[0] <= y && y < s[1]);
+  const depth = (slab ? slab[1] : ground) - (y + BLOCK);
   if (depth < BLOCK - 1e-9) return 'turf';
   if (depth < 3 * BLOCK - 1e-9) return 'earth';
   const rich = tile.biome === 'mountain' || tile.biome === 'snow' || tile.biome === 'canyon' || tile.biome === 'volcano';

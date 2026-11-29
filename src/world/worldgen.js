@@ -22,7 +22,7 @@ export class Worldgen {
     this.type = WORLD_TYPES[this.kind];
     this.cache = new Map();
     // ground the player has changed: "x,z" -> { h, hollows, slabs, put }, the tile's column as it
-    // now stands, with what was laid on it. Tiles never touched are not in here.
+    // now stands, with what was laid on it (on water, h is the bed). Tiles never touched are not in here.
     this.ground = new Map();
     this.settlements = new Map(); // settlement grid square -> village, castle or null
     this.volcanoes = new Map(); // grid cell -> volcano or null
@@ -136,14 +136,18 @@ export class Worldgen {
       }
       Object.assign(t, { h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     }
-    // ground the player has mined or laid: h0 keeps the surface as nature left it
+    // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
+    // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;
     if (changed) {
-      t.h0 = t.h;
-      t.h = changed.h;
-      t.hollows = changed.hollows;
+      t.slabs0 = t.slabs;
       t.slabs = changed.slabs;
       t.put = changed.put;
+      if (!t.water) {
+        t.h0 = t.h;
+        t.h = changed.h;
+        t.hollows = changed.hollows;
+      }
     }
     if (this.cache.size > 200000) this.cache.clear();
     this.cache.set(k, t);

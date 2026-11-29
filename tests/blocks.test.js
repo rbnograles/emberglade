@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { solids, surfaces, surfaceBelow, ceilingAbove, solidAt, mine, place, rockBetween, columnOf, BLOCK, BEDROCK } from '../src/world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../src/world/blocks.js';
 import { ITEMS } from '../src/game/items.js';
-import { Worldgen } from '../src/world/worldgen.js';
+import { Worldgen, WATER_Y } from '../src/world/worldgen.js';
 import { Game } from '../src/game/game.js';
 import { buildTerrain, CHUNK } from '../src/render/terrain.js';
 
@@ -110,6 +110,14 @@ describe('what the ground is made of', () => {
     expect(materialAt(1, { h: 0, slabs: [[4, 8]], biome: 'meadow', frost: 0, heat: 0 }, 0, 7.5, 0)).toBe('turf');
   });
 
+  it('measures rock overhead from the top nature gave it, however much has been dug off', () => {
+    const dug = { h: 0, h0: 0, slabs: [[2, 10]], slabs0: [[2, 12]], biome: 'meadow', frost: 0, heat: 0 };
+    // every block left is at least two tiles below the slab's natural top: stone or ore, never turf or earth
+    for (let y = 2; y < 10; y += 0.5) expect(['turf', 'earth']).not.toContain(materialAt(1, dug, 0, y, 0));
+    // rock above the natural surface that is in no natural slab is measured from the slab it is in now
+    expect(materialAt(1, { ...dug, slabs: [[2, 10], [14, 15]] }, 0, 14.5, 0)).toBe('turf');
+  });
+
   it('holds more ore the deeper it goes, most of all under mountains', () => {
     const share = (tl, y0, y1) => {
       let ore = 0, all = 0;
@@ -185,6 +193,36 @@ describe('the world remembers changed ground', () => {
     expect(gen.tile(x, z).hollows).toBeUndefined();
   });
 
+  // A world whose every tile is the one given, so that changed ground can be laid over it.
+  const oneTile = (made) => {
+    const gen = new Worldgen(3);
+    gen.settlementAt = () => null;
+    gen.natural = () => ({ bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: undefined, ...made });
+    return gen;
+  };
+
+  it('keeps the rock overhead as nature made it once it has been dug into', () => {
+    const gen = oneTile({ h: 0, slabs: [[2, 12]] });
+    gen.setGround(4, 4, { h: 0, slabs: [[2, 10]] });
+    const t = gen.tile(4, 4);
+    expect(t.slabs).toEqual([[2, 10]]);
+    expect(t.slabs0).toEqual([[2, 12]]);
+    expect(t.h0).toBe(0);
+  });
+
+  it('keeps the water surface on a water tile whose rock overhead is mined', () => {
+    const gen = oneTile({ h: WATER_Y, bed: -4, water: true, salt: true, biome: 'ocean', slabs: [[1, 2]] });
+    // what mining and laying over water leave: the column's floor is the bed
+    gen.setGround(4, 4, { h: -4, slabs: [[1, 1.5], [3, 3.5]], put: [[3, 3.5, 'stone']] });
+    const t = gen.tile(4, 4);
+    expect(t.h).toBe(WATER_Y);
+    expect(t.bed).toBe(-4);
+    expect(t.h0).toBeUndefined();
+    expect(t.slabs).toEqual([[1, 1.5], [3, 3.5]]);
+    expect(t.slabs0).toEqual([[1, 2]]);
+    expect(t.put).toEqual([[3, 3.5, 'stone']]);
+  });
+
   it('saves changed ground and loads it back', () => {
     const g = new Game({ seed: 3 }), [x, z] = plainTile(g.gen), was = g.gen.tile(x, z).h;
     g.gen.setGround(x, z, { h: was, hollows: [[was - 3, was - 1]], put: [[was + 2, was + 2.5, 'earth']], slabs: [[was + 2, was + 2.5]] });
@@ -209,6 +247,15 @@ describe('the world remembers changed ground', () => {
     expect(g.gen.tile(x2, z2).put).toEqual([[was2, was2 + 1, 'earth']]);
     expect(JSON.parse(JSON.stringify(g.serialize())).dug).toBeUndefined();
   });
+
+  it('lets changed ground go when the land has changed shape and the player is moved to a new start', () => {
+    const fresh = new Game({ seed: 3 }), [x, z] = plainTile(fresh.gen);
+    const old = { ...JSON.parse(JSON.stringify(fresh.serialize())), ground: { [x + ',' + z]: { h: 77 } }, dug: { [(x + 1) + ',' + z]: -2 } };
+    old.gen -= 1; // saved under an older shape of the land
+    const g = new Game(old);
+    expect(g.relocated).toBe(true);
+    expect(g.gen.ground.size).toBe(0);
+  });
 });
 
 // A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.
@@ -221,7 +268,8 @@ function madeWorld(tiles = {}) {
     if (!t) {
       const changed = g.gen.ground.get(key);
       made.set(key, (t = { h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: null, ...tiles[key] }));
-      if (changed) Object.assign(t, { h0: t.h, ...changed });
+      // as Worldgen.tile does it: on water only the rock over it and what was laid change
+      if (changed) Object.assign(t, t.water ? { slabs0: t.slabs, slabs: changed.slabs, put: changed.put } : { h0: t.h, slabs0: t.slabs, ...changed });
     }
     return t;
   };
@@ -298,6 +346,18 @@ describe('moving through hollows', () => {
     expect(g.overTile(1, 0)).toBe(true);
     expect(g.inReach(1, 0)).toBe(false);
     expect(g.playerLevel).toBe(0);
+  });
+
+  it('leaves a tree on a ledge in reach and in the way of someone beside it, whatever is dug far beneath', () => {
+    const g = madeWorld({ '1,0': { h: 1, hollows: [[-6, -4]] } });
+    g.world.set(1, 0, { t: 'tree_oak' });
+    put(g, 0, 0, 0);
+    expect(g.under(g.gen.tile(1, 0))).toBe(false);
+    expect(g.overTile(1, 0)).toBe(false);
+    expect(g.inReach(1, 0)).toBe(true);
+    expect(g.blocked(0.95, 0.5)).toBe(true);
+    // down in that hollow, the ledge is overhead
+    expect(g.under(g.gen.tile(1, 0), -6)).toBe(true);
   });
 });
 
@@ -436,6 +496,69 @@ describe('mining the ground', () => {
     g.world.remove(0, 1);
     expect(g.minesGround(top(0, 1, 0))).toBe(false); // a hoe tills
   });
+
+  it('gives stone, not endless earth, when dug down through rock overhead', () => {
+    const g = madeWorld({ '1,0': { h: 0, slabs: [[2, 12]] } });
+    holdItem(g, 'rime_pickaxe');
+    for (const h of [12, 11, 10, 9]) {
+      put(g, 1, 0, h);
+      swing(g, top(1, 0, h), 9);
+    }
+    expect(g.gen.tile(1, 0).slabs).toEqual([[2, 8]]);
+    // turf and two blocks of earth on top, and nothing but stone or ore under them
+    expect(count(g, 'dirt')).toBe(3);
+  });
+
+  it('lets a click on the sea bed reach what grows there', () => {
+    const sea = { h: WATER_Y, water: true, salt: true, bed: -4 };
+    const g = madeWorld({ '0,0': sea, '1,0': { ...sea, slabs: [[1, 2]] } });
+    g.world.set(1, 0, { t: 'clam' });
+    put(g, 0, 0, -4);
+    holdItem(g, null);
+    expect(g.minesGround(top(1, 0, -4))).toBe(false);
+    expect(g.minesGround(top(1, 0, 2))).toBe(true); // the rock over the water is still ground to mine
+    const said = [];
+    g.on((type, data) => type === 'toast' && said.push(data.text));
+    g.primary(1, 0, top(1, 0, -4));
+    expect(said).not.toContain('Water would pour in');
+    expect(g.world.get(1, 0)).toBe(null);
+    expect(count(g, 'clam')).toBe(1);
+  });
+
+  it('leaves a storey built over bare ground alone when the ground under it is clicked', () => {
+    const g = madeWorld();
+    g.world.setFloor(1, 0, 'wood_floor', 1);
+    holdItem(g, 'iron_sword');
+    expect(g.minesGround(top(1, 0, 0))).toBe(false);
+    g.primary(1, 0, top(1, 0, 0));
+    g.primary(1, 0, top(1, 0, 0));
+    expect(g.world.getFloor(1, 0, 1)).toBe('wood_floor');
+    expect(g.gen.tile(1, 0).h).toBe(0);
+    // below the surface block it is ground as ever
+    expect(g.minesGround(side(1, 0, -1, 0))).toBe(true);
+  });
+
+  it('hits what stands under rock when the ground beneath it, not the rock, is aimed at', () => {
+    const g = madeWorld({ '1,0': { slabs: [[2, 3]] } });
+    g.world.set(1, 0, { t: 'pebble' });
+    holdItem(g, null);
+    g.primary(1, 0, top(1, 0, 0));
+    expect(g.world.get(1, 0)).toBe(null);
+    expect(count(g, 'stone')).toBe(1);
+    expect(g.gen.tile(1, 0).h).toBe(0);
+    expect(g.gen.tile(1, 0).slabs).toEqual([[2, 3]]);
+  });
+
+  it('starts the count again when the tool in hand changes', () => {
+    const g = madeWorld({ '1,0': { h: 3 } });
+    // with the top tile already gone, the piece from 1 to 2 is a block of earth over one of stone
+    g.gen.setGround(1, 0, { h: 2 });
+    holdItem(g, null);
+    g.mineBlock(top(1, 0, 2)); // one of six blows by hand
+    holdItem(g, 'rime_pickaxe');
+    expect(g.mineBlock(top(1, 0, 2))).toBe(false);
+    expect(g.mineBlock(top(1, 0, 2))).toBe(true); // the pickaxe's two blows, counted from the start
+  });
 });
 
 describe('placing blocks', () => {
@@ -476,6 +599,31 @@ describe('placing blocks', () => {
     expect(g.placeBlockProblem(top(9, 0, 0))).toBe('Too far away: step closer');
     expect(g.placeBlock(top(1, 0, 0))).toBe(false);
     expect(count(g, 'dirt')).toBe(9);
+  });
+
+  it('will not lay a block through what stands on the tile, onto a creature, or too high', () => {
+    const g = madeWorld({ '2,0': { h: 4 } });
+    holdItem(g, 'stone', 9);
+    const at = (x, z, y) => ({ x: x + 1, z, y, face: 'side', ox: x, oz: z, oy: y });
+    // through the trunk of a tree, above its foot
+    g.world.set(1, 0, { t: 'tree_oak' });
+    expect(g.placeBlockProblem(at(1, 0, 0.5))).toBe('Clear the tile first');
+    // into a floor built on the storey above; the empty storey under it is free
+    g.world.setFloor(1, 1, 'wood_floor', 1);
+    expect(g.placeBlockProblem(at(1, 1, 1.5))).toBe('Clear the tile first');
+    expect(g.placeBlockProblem(at(1, 1, 1))).toBe(null);
+    // where a creature or an animal stands, but not over its head
+    g.spawnEnemy(1.5, -0.5);
+    expect(g.placeBlockProblem(at(1, -1, 0))).toBe('Something is in the way');
+    expect(g.placeBlockProblem(at(1, -1, 2))).toBe(null);
+    g.wildlife.spawn('deer', -0.5, 1.5);
+    expect(g.placeBlockProblem(at(-1, 1, 0.5))).toBe('Something is in the way');
+    // nothing laid with its top above 64
+    const high = madeWorld({ '1,0': { h: 63.5 }, '0,1': { h: 64 } });
+    holdItem(high, 'stone', 9);
+    put(high, 0, 0, 63);
+    expect(high.placeBlockProblem(top(1, 0, 63.5))).toBe(null);
+    expect(high.placeBlockProblem(top(0, 1, 64))).toBe('That is as high as the ground can be built');
   });
 
   it('lays a block overhead without disturbing what stands on the ground below', () => {
