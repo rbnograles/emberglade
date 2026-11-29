@@ -417,6 +417,11 @@ export function buildItemModels(world) {
   m.set('fur_hat', hat(FUR, 'fur'));
   m.set('fur_coat', tunic(FUR, 'fur'));
   m.set('fur_boots', boots(FUR, 'fur'));
+  // running gear: a toothed wheel in its metal; plating: a studded plate
+  for (const [id, c] of [['silver_drive', 0xdfe6ee], ['gold_drive', 0xf2c94c], ['starmetal_drive', 0x9a7cf0]]) {
+    m.set(id, new Vox().box(1, 0, 0, 3, 4, 0, c).box(0, 1, 0, 4, 3, 0, c).set(2, 2, 0, 0x2b2b33).set(2, 5, 0, c).set(2, -1, 0, c).set(-1, 2, 0, c).set(5, 2, 0, c).build(0.1));
+  }
+  m.set('diamond_plating', new Vox().box(0, 0, 0, 5, 4, 0, 0x8d949c).set(1, 1, 1, 0x7fe9f5).set(4, 1, 1, 0x7fe9f5).set(1, 3, 1, 0x7fe9f5).set(4, 3, 1, 0x7fe9f5).build(0.1));
   // the deep ores, their bars, and a plate suit in each metal
   m.set('silver_ore', lump(GRAYS, 78, 0xdfe6ee));
   m.set('gold_ore', lump(GRAYS, 79, 0xf2c94c));

@@ -55,6 +55,14 @@ export const VEHICLES = {
   // for developers only (see devPlane): flies over everything, fast, at whatever height it is left
   plane: { speed: 40, fly: true, seat: 0.3 },
 };
+// Better running gear and plating for a finished vehicle. drive: how many times as fast it goes.
+// plate: the further share of every blow it takes for its rider. One of each kind fits at a time.
+export const UPGRADES = {
+  silver_drive: { drive: 1.15 },
+  gold_drive: { drive: 1.3 },
+  starmetal_drive: { drive: 1.5 },
+  diamond_plating: { plate: 0.3 },
+};
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_CLEAR = 2; // it never comes lower than this above what is beneath it
 const PLANE_CEILING = 120;
@@ -455,6 +463,34 @@ export class Game {
     return true;
   }
 
+  // ---- improving a finished vehicle ----
+  // How fast a vehicle goes, with whatever running gear it has been given.
+  vehicleSpeed(v) { return VEHICLES[v.kind].speed * (UPGRADES[v.drive]?.drive ?? 1); }
+
+  // The share of a blow the vehicle being ridden takes for its rider.
+  get vehicleArmor() {
+    const v = this.vehicle;
+    return v ? Math.min(0.9, (VEHICLES[v.kind].armor ?? 0) + (UPGRADES[v.plate]?.plate ?? 0)) : 0;
+  }
+
+  // Fit the held running gear or plating to a finished vehicle. What it replaces comes back.
+  upgradeVehicle(v = this.vehicleNear()) {
+    const id = this.held?.id, up = UPGRADES[id];
+    if (!up || !v || VEHICLES[v.kind].fly) return false;
+    // from here the part in hand is what the key press was about, so it never boards instead
+    if (v.stage !== undefined) return this.toast('Finish building it first'), false;
+    const slot = up.drive ? 'drive' : 'plate';
+    if (v[slot] === id) return this.toast('It already has that'), false;
+    const old = v[slot];
+    this.inv.removeAt(this.selected, 1);
+    v[slot] = id;
+    if (old) this.give(old, 1);
+    this.toast(`${ITEMS[v.kind].name}: fitted the ${ITEMS[id].name.toLowerCase()}`);
+    this.record('upgrade:' + slot);
+    this.emit('inv');
+    return true;
+  }
+
   board(v = this.vehicleNear()) {
     if (!v || this.player.riding || v.stage !== undefined) return false;
     const p = this.player;
@@ -505,6 +541,8 @@ export class Game {
     // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
     const spec = VEHICLES[v.kind];
     const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
+    // what it was improved with comes off and is carried beside it
+    for (const fitted of [v.drive, v.plate]) if (fitted) pieces.push([fitted, 1]);
     const free = this.inv.slots.slice(0, this.capacity).filter((s) => !s).length;
     if (free < pieces.length) {
       this.toast('Inventory full');
@@ -1232,8 +1270,17 @@ export class Game {
 
   updateCapacity() { this.inv.limit = this.endlessBag ? Infinity : this.capacity; }
 
+  // What everything worn adds up to for one property (def, warm, cool, speed): each piece's own,
+  // and whatever has been worked into it.
+  gear(prop) {
+    return this.armor.slots.reduce((sum, s) => sum + (s ? (ITEMS[s.id][prop] ?? 0) + (ENHANCEMENTS[s.e]?.[prop] ?? 0) : 0), 0);
+  }
+
+  // How many times as fast the character goes on foot for what they wear.
+  get gearSpeed() { return 1 + this.gear('speed'); }
+
   get defense() {
-    return this.armor.slots.reduce((sum, s) => sum + (s ? ITEMS[s.id].def ?? 0 : 0), 0) + (this.progress.has('tough_hide') ? 1 : 0);
+    return this.gear('def') + (this.progress.has('tough_hide') ? 1 : 0);
   }
 
   // ---- water ----
@@ -1309,7 +1356,7 @@ export class Game {
     if (kind === 'frost' && (this.world.getFloor(px, pz, this.playerLevel) || this.nearCampfire(p.x, p.z, 5))) need = 0;
     if (kind === 'heat' && this.vehicle?.kind === 'submarine') need = 0;
     const prop = kind === 'frost' ? 'warm' : 'cool';
-    const have = this.armor.slots.reduce((sum, s) => sum + (s ? ITEMS[s.id][prop] ?? 0 : 0), 0);
+    const have = this.gear(prop);
     return { kind, need, have, short: Math.max(0, need - have), depth };
   }
 
@@ -2343,12 +2390,12 @@ export class Game {
     }
   }
 
-  // Damage to the player, reduced by armor (10% per point, up to 60%).
+  // Damage to the player, reduced by armor (see armourBlock) and by a vehicle that shields its rider.
   // from: {x, z} of whatever hit the player, used to shove them away from it.
   hurt(amount, from = null) {
     if (this.flying) return;
     const p = this.player;
-    amount *= 1 - (VEHICLES[this.vehicle?.kind]?.armor ?? 0); // a tank takes most of the blow
+    amount *= 1 - this.vehicleArmor; // a tank takes most of the blow, and plating takes more
     p.health = Math.max(0, p.health - amount * (1 - armourBlock(this.defense)));
     if (from) {
       const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
@@ -2370,12 +2417,12 @@ export class Game {
   // Seconds between swings: a feather-balanced tool is quicker.
   get swingTime() { return this.held?.e === 'swift' ? 0.21 : 0.32; }
 
-  // Work an enhancement into the tool or weapon in hand. Returns true when it took.
+  // Work an enhancement into the tool, weapon or piece of armour in hand. Returns true when it took.
   enhance(id) {
     const held = this.held, def = held ? ITEMS[held.id] : null, e = ENHANCEMENTS[id];
     if (!e) return false;
     if (!fits(id, def)) {
-      this.toast(e.on === 'any' ? 'Hold the tool or weapon to enhance' : 'Hold the weapon to enhance');
+      this.toast(e.on === 'armor' ? 'Hold the piece of armour or clothing to enhance' : e.on === 'any' ? 'Hold the tool or weapon to enhance' : 'Hold the weapon to enhance');
       return false;
     }
     if (held.e === id) {

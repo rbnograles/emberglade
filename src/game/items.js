@@ -169,6 +169,11 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   heat_hood: { name: 'Crystal hood', armor: 'head', def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
   heat_suit: { name: 'Crystal suit', armor: 'body', def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
   heat_boots: { name: 'Crystal boots', armor: 'feet', def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
+  // Fitted to a finished vehicle: hold one and press the Use key beside it.
+  silver_drive: { name: 'Silver running gear', upgrade: true, stack: 1, hint: 'Hold it and press F by a finished vehicle: 15% faster' },
+  gold_drive: { name: 'Gold running gear', upgrade: true, stack: 1, hint: 'Hold it and press F by a finished vehicle: 30% faster' },
+  starmetal_drive: { name: 'Starmetal running gear', upgrade: true, stack: 1, hint: 'Hold it and press F by a finished vehicle: half as fast again' },
+  diamond_plating: { name: 'Diamond plating', upgrade: true, stack: 1, hint: 'Hold it and press F by a finished vehicle: it takes more of every blow for you' },
   // Deep ores, and the gear made from them. Each tier has a pickaxe, an axe, a sword and a suit of
   // armour; iron, which had only tools, has its armour here too.
   silver_ore: { name: 'Silver ore' },

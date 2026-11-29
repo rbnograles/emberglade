@@ -313,9 +313,9 @@ export class Panels {
     if (this.tab === 'enhance') {
       // enhancements go on whatever tool or weapon is in the hand
       const held = game.held, def = held ? ITEMS[held.id] : null;
-      card.append(el('p', 'note', def?.uses
+      card.append(el('p', 'note', def && (def.uses || (def.armor && def.armor !== 'back'))
         ? `In hand: ${def.name}${held.e ? ' (' + ENHANCEMENTS[held.e].name + ')' : ''}. A new enhancement replaces the old one.`
-        : 'Hold a tool or weapon, then choose what to work into it. Creatures and animals drop what these need.'));
+        : 'Hold a tool, a weapon or a piece of armour, then choose what to work into it. Creatures and animals drop what most of these need.'));
       const list = el('div', 'list');
       for (const [id, e] of Object.entries(ENHANCEMENTS)) {
         const can = fits(id, def) && held.e !== id && Object.entries(e.cost).every(([item, n]) => game.inv.has(item, n));
@@ -323,7 +323,7 @@ export class Panels {
         const gem = el('i', 'gem big');
         gem.style.background = '#' + e.color.toString(16).padStart(6, '0');
         const body = el('div', 'body');
-        body.append(el('b', '', e.name), el('small', '', e.text + (e.on === 'weapon' ? ' · weapons only' : '')));
+        body.append(el('b', '', e.name), el('small', '', e.text + (e.on === 'weapon' ? ' · weapons only' : e.on === 'armor' ? ' · armour and clothing' : '')));
         const needs = el('div', 'needs');
         for (const [item, n] of Object.entries(e.cost)) {
           const have = game.inv.count(item);

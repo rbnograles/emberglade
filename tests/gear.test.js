@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { MATERIALS, materialAt, hitsFor } from '../src/world/blocks.js';
-import { ITEMS, armourBlock } from '../src/game/items.js';
+import { ITEMS, ARMOR_SLOTS, armourBlock } from '../src/game/items.js';
 import { RECIPES } from '../src/game/crafting.js';
-import { Game } from '../src/game/game.js';
+import { Game, VEHICLES, UPGRADES } from '../src/game/game.js';
+import { ENHANCEMENTS, fits } from '../src/game/enhance.js';
 
 const TIERS = ['silver', 'gold', 'diamond', 'starmetal'];
 const tile = { h: 60, biome: 'meadow', frost: 0, heat: 0 };
@@ -102,5 +103,143 @@ describe('armour', () => {
     expect(hitIn('iron')).toBeCloseTo(4 * 0.34);
     expect(hitIn('diamond')).toBeLessThan(hitIn('gold'));
     expect(hitIn('starmetal')).toBeCloseTo(1);
+  });
+});
+
+describe('enhancing armour and clothing', () => {
+  const holding = (id, stock) => {
+    const g = new Game({ seed: 1 });
+    g.inv.slots.fill(null);
+    g.inv.slots[0] = { id, n: 1 };
+    g.selected = 0;
+    for (const [item, n] of Object.entries(stock)) g.inv.add(item, n);
+    return g;
+  };
+
+  it('fits pieces worn on head, body and feet, and nothing else', () => {
+    for (const id of ['plated', 'studded', 'furred', 'cooled', 'fleet']) {
+      expect(fits(id, ITEMS.iron_helmet), id).toBe(true);
+      expect(fits(id, ITEMS.diamond_boots), id).toBe(true);
+      expect(fits(id, ITEMS.iron_sword), id).toBe(false);
+      expect(fits(id, ITEMS.iron_pickaxe), id).toBe(false);
+      for (const item of Object.keys(ENHANCEMENTS[id].cost)) expect(ITEMS[item], item).toBeTruthy();
+    }
+    const bag = Object.values(ITEMS).find((d) => d.armor === 'back');
+    if (bag) expect(fits('plated', bag)).toBe(false);
+    // what goes on tools still does not go on armour
+    expect(fits('swift', ITEMS.iron_helmet)).toBe(false);
+    expect(fits('swift', ITEMS.iron_pickaxe)).toBe(true);
+  });
+
+  it('works into the piece in hand for its cost, and counts once it is worn', () => {
+    const g = holding('iron_chestplate', { diamond: 2, leather: 1 });
+    expect(g.enhance('studded')).toBe(true);
+    expect(g.inv.count('diamond')).toBe(0);
+    expect(g.inv.slots[0].e).toBe('studded');
+    expect(g.enhance('studded')).toBe(false); // it already has that
+    const bare = g.defense;
+    g.armor.slots[ARMOR_SLOTS.indexOf('body')] = g.inv.slots[0];
+    g.inv.slots[0] = null;
+    expect(g.defense).toBe(bare + ITEMS.iron_chestplate.def + 2);
+  });
+
+  it('will not go on a tool, and costs nothing when it does not take', () => {
+    const g = holding('iron_pickaxe', { golem_core: 1, iron_bar: 1 });
+    expect(g.enhance('plated')).toBe(false);
+    expect(g.inv.count('golem_core')).toBe(1);
+  });
+
+  it('adds warmth, coolness and speed piece by piece', () => {
+    const g = new Game({ seed: 1 });
+    g.armor.slots.fill(null);
+    expect(g.gearSpeed).toBe(1);
+    g.armor.slots[0] = { id: 'iron_helmet', n: 1, e: 'fleet' };
+    g.armor.slots[1] = { id: 'iron_chestplate', n: 1, e: 'fleet' };
+    expect(g.gearSpeed).toBeCloseTo(1.1);
+    expect(g.gear('warm')).toBe(0);
+    g.armor.slots[2] = { id: 'iron_boots', n: 1, e: 'furred' };
+    expect(g.gear('warm')).toBe(1);
+    g.armor.slots[2].e = 'cooled';
+    expect(g.gear('warm')).toBe(0);
+    expect(g.gear('cool')).toBe(1);
+  });
+});
+
+describe('better vehicle parts', () => {
+  const beside = (kind, extra = {}) => {
+    const g = new Game({ seed: 1 });
+    const p = g.player;
+    const v = { id: 50, kind, x: p.x + 1, z: p.z, y: p.y, dir: 0, ...extra };
+    g.vehicles.length = 0;
+    g.vehicles.push(v);
+    g.inv.slots.fill(null);
+    g.selected = 0;
+    return [g, v];
+  };
+  const hold = (g, id) => { g.inv.slots[0] = { id, n: 1 }; };
+
+  it('are real things with recipes', () => {
+    const made = new Set(RECIPES.map((r) => r.out));
+    for (const id of Object.keys(UPGRADES)) {
+      expect(ITEMS[id], id).toBeTruthy();
+      expect(made.has(id), 'recipe for ' + id).toBe(true);
+    }
+  });
+
+  it('running gear makes a finished vehicle faster, and a better set gives the old one back', () => {
+    const [g, v] = beside('trail_cart');
+    expect(g.vehicleSpeed(v)).toBe(VEHICLES.trail_cart.speed);
+    hold(g, 'silver_drive');
+    expect(g.upgradeVehicle()).toBe(true);
+    expect(g.inv.slots[0]).toBe(null);
+    expect(g.vehicleSpeed(v)).toBeCloseTo(VEHICLES.trail_cart.speed * 1.15);
+    hold(g, 'silver_drive');
+    expect(g.upgradeVehicle()).toBe(false); // it already has that
+    expect(g.inv.count('silver_drive')).toBe(1);
+    g.inv.slots.fill(null);
+    hold(g, 'starmetal_drive');
+    expect(g.upgradeVehicle()).toBe(true);
+    expect(g.vehicleSpeed(v)).toBeCloseTo(VEHICLES.trail_cart.speed * 1.5);
+    expect(g.inv.count('silver_drive')).toBe(1);
+    expect(g.inv.count('starmetal_drive')).toBe(0);
+  });
+
+  it('plating takes some of every blow for the rider, on top of what the vehicle does', () => {
+    const [g, v] = beside('trail_cart');
+    expect(g.vehicleArmor).toBe(0); // not riding
+    hold(g, 'diamond_plating');
+    expect(g.upgradeVehicle()).toBe(true);
+    g.player.riding = v.id;
+    expect(g.vehicleArmor).toBeCloseTo((VEHICLES.trail_cart.armor ?? 0) + 0.3);
+    g.armor.slots.fill(null);
+    const before = g.player.health;
+    g.hurt(4);
+    expect(before - g.player.health).toBeCloseTo(4 * (1 - g.vehicleArmor) * (1 - armourBlock(g.defense)));
+    const [g2, tank] = beside('tank', { plate: 'diamond_plating' });
+    g2.player.riding = tank.id;
+    expect(g2.vehicleArmor).toBeLessThanOrEqual(0.9);
+    expect(g2.vehicleArmor).toBeGreaterThan(VEHICLES.tank.armor);
+  });
+
+  it('will not go on a half-built vehicle, and nothing but an upgrade fits', () => {
+    const [g, v] = beside('trail_cart', { stage: 1 });
+    hold(g, 'gold_drive');
+    expect(g.upgradeVehicle()).toBe(false);
+    expect(g.inv.count('gold_drive')).toBe(1);
+    delete v.stage;
+    hold(g, 'iron_bar');
+    expect(g.upgradeVehicle()).toBe(false);
+    expect(v.drive).toBeUndefined();
+  });
+
+  it('come off with the vehicle when it is picked up, and last through a save', () => {
+    const [g, v] = beside('trail_cart', { drive: 'gold_drive', plate: 'diamond_plating' });
+    const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(again.vehicles[0].drive).toBe('gold_drive');
+    expect(again.vehicles[0].plate).toBe('diamond_plating');
+    expect(g.pickupVehicle(v)).toBe(true);
+    expect(g.inv.count('trail_cart')).toBe(1);
+    expect(g.inv.count('gold_drive')).toBe(1);
+    expect(g.inv.count('diamond_plating')).toBe(1);
   });
 });

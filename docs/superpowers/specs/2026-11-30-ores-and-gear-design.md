@@ -4,7 +4,7 @@
 
 Give mining something to mine for. Four new ores lie in the rock below the iron, and each makes a set of tools, a weapon and a suit of armour better than the last.
 
-Phase 2 scope: `2026-11-28-3d-ground-phase-2-scope.md`, section F. Clothing enhancements and better vehicle parts are the next build.
+Phase 2 scope: `2026-11-28-3d-ground-phase-2-scope.md`, section F. Clothing enhancements and better vehicle parts are the second half, below.
 
 ## Decisions already made
 
@@ -56,9 +56,32 @@ That gives 66% for an iron or silver suit, 70% for gold, 73% for diamond and 75%
 
 Tools, bars, ore lumps and armour use the existing shapes in each tier's colour: silver `0xdfe6ee`, gold `0xf2c94c`, diamond `0x7fe9f5`, starmetal `0x9a7cf0`. The diamond has a small gem model. Ore shows as flecks of its colour in the rock.
 
+## Second half: enhancing what you wear, and better vehicle parts
+
+**Armour and clothing** take one enhancement each, worked in while the piece is held, as tools do. It stays with the piece when worn.
+
+| Enhancement | Cost | What the piece gains |
+| --- | --- | --- |
+| Golem plating | golem core, iron bar | +1 armour |
+| Diamond studs | 2 diamond, leather | +2 armour |
+| Fur lining | 2 hide, fleece | proof against the freezing cold, as a fur piece is |
+| Crystal lining | 2 crystal, fiber | proof against the scorching heat |
+| Feather padding | 4 feather, leather | 5% faster on foot |
+
+Bags are not armour and take none.
+
+**Vehicles**, once finished, take one set of running gear and one plating. Hold the part and press the Use key beside the vehicle. A new part of the same kind gives the old one back; picking the vehicle up gives both back.
+
+| Part | Made from (workbench) | Effect |
+| --- | --- | --- |
+| Silver running gear | 3 silver bars, copper bar | 15% faster |
+| Gold running gear | 3 gold bars, iron bar | 30% faster |
+| Starmetal running gear | 3 starmetal bars, crystal | 50% faster |
+| Diamond plating | 3 diamonds, 2 iron bars | takes a further 30% of every blow for the rider (90% at most, with the vehicle's own) |
+
 ## Not in this build
 
-Enhancements for clothing and armour; vehicle part upgrades; new shovel or hoe tiers; creatures dropping the new ores; new shapes for the new gear.
+New shovel or hoe tiers; creatures dropping the new ores; new shapes for the new gear.
 
 ## Testing
 
