@@ -1,0 +1,108 @@
+// The great gate of a castle's outer ward, and the outline round whatever a swing would take.
+import { describe, it, expect } from 'vitest';
+import { Game } from '../src/game/game.js';
+import { STOREY } from '../src/world/worldstate.js';
+import { buildModels } from '../src/render/models.js';
+import { swingPiece, pieceBox } from '../src/render/piece-outline.js';
+
+const newGame = () => new Game({ seed: 1 });
+const castleOf = (g) => g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'castle');
+const gateOf = (c) => ({ cx: c.x + c.court.dx, gz: c.z + c.court.dz + 45 });
+const models = buildModels();
+
+describe('the great gate', () => {
+  it('opens two storeys high under an arch, with a portcullis raised where it crosses the wall', () => {
+    const g = newGame(), w = g.world, { cx, gz } = gateOf(castleOf(g));
+    for (let x = cx - 1; x <= cx + 1; x++) for (let z = gz - 3; z <= gz + 1; z++) {
+      expect(w.get(x, z), 'nothing stands in the passage').toBeNull();
+      expect(w.getAt(x, z, 1)?.t, 'the vault overhead').toMatch(/^(great_arch|portcullis)/);
+    }
+    expect(w.getAt(cx, gz, 1).t).toBe('portcullis');
+    expect(w.getAt(cx, gz + 1, 1).t).toBe('great_arch');
+    // pillars at the jambs, inside and out, with lanterns over them
+    for (const x of [cx - 2, cx + 2]) for (const z of [gz - 3, gz + 1]) {
+      expect(w.get(x, z).t).toBe('arch_pilaster');
+      expect(w.getAt(x, z, 1).t).toBe('arch_pilaster_top');
+    }
+    // the inner face looks into the ward, so its pieces are turned round and their sides swap
+    expect(w.getAt(cx - 1, gz - 3, 1)).toMatchObject({ t: 'great_arch_r', rotation: 3 });
+  });
+
+  it('has a hall over the arch that the wall-walk runs through, and a turret under a spire', () => {
+    const g = newGame(), w = g.world, { cx, gz } = gateOf(castleOf(g));
+    expect([-2, -1, 0, 1, 2].map((dx) => w.getAt(cx + dx, gz + 1, 2).t))
+      .toEqual(['corbel_wall', 'banner_wall', 'crest_wall', 'banner_wall_blue', 'corbel_wall']);
+    for (let x = cx - 2; x <= cx + 2; x++) for (let z = gz - 2; z <= gz; z++) {
+      expect(w.getFloor(x, z, 2)).toBe('stone_floor');
+      expect(w.getAt(x, z, 2)).toBeNull();
+    }
+    expect(w.getAt(cx, gz, 4).t).toBe('rose_window');
+    expect(w.getRoof(cx, gz - 1, 4)).toBe('spire');
+  });
+
+  it('every piece of it has a sculpture, and the arch spans two storeys', () => {
+    for (const id of ['great_arch_l', 'great_arch', 'great_arch_r', 'portcullis_l', 'portcullis', 'portcullis_r', 'arch_pilaster',
+      'arch_pilaster_top', 'corbel_wall', 'banner_wall', 'banner_wall_blue', 'crest_wall', 'rose_window']) {
+      expect(models.get(id)?.nv, id).toBeGreaterThan(0);
+    }
+    // the crown slice is the band over the opening, its keystone hanging to a metre above the storey
+    // and standing proud of the front; the outline hugs just that, leaving the passage under it clear
+    const g = newGame(), { cx, gz } = gateOf(castleOf(g));
+    const piece = swingPiece(g, cx, gz + 1, 1), box = pieceBox(models, g.world, piece, cx, gz + 1);
+    expect(box.min[0]).toBeCloseTo(cx);
+    expect(box.max[0]).toBeCloseTo(cx + 1);
+    expect(box.min[1]).toBeCloseTo(piece.y + 1);
+    expect(box.max[1]).toBeCloseTo(piece.y + STOREY);
+    expect(box.max[2]).toBeGreaterThan(gz + 2);
+  });
+
+  it('can be walked through from the top of the cliff steps into the ward', () => {
+    const g = newGame(), c = castleOf(g), { cx, gz } = gateOf(c), p = g.player;
+    Object.assign(p, { x: cx + 0.5, z: gz + 3.5, vy: 0 });
+    p.y = g.ground(p.x, p.z);
+    for (let i = 0; i < 200; i++) {
+      g.move(0, -0.05);
+      g.physics(0.016, false);
+    }
+    expect(p.z).toBeLessThan(gz - 4);
+  });
+});
+
+describe('what a swing would take, outlined', () => {
+  it('outlines a castle wall as its own tile, a storey tall', () => {
+    const g = newGame(), { cx, gz } = gateOf(castleOf(g)), x = cx - 20, z = gz;
+    const piece = swingPiece(g, x, z, 0);
+    expect(piece).toMatchObject({ kind: 'object', level: 0 });
+    const { min, max } = pieceBox(models, g.world, piece, x, z), h = g.gen.tile(x, z).h;
+    expect(min).toEqual([x, h, z].map((v, i) => expect.closeTo(v, 5)));
+    expect(max[0]).toBeCloseTo(x + 1);
+    expect(max[1]).toBeCloseTo(h + STOREY);
+    expect(max[2]).toBeCloseTo(z + 1);
+    // the wall's upper storey is a piece of its own, a storey higher
+    const upper = pieceBox(models, g.world, swingPiece(g, x, z, 1), x, z);
+    expect(upper.min[1]).toBeCloseTo(h + STOREY);
+  });
+
+  it('takes the roof first with empty hands, then what stands there, then the floor', () => {
+    const g = newGame(), w = g.world, x = 3, z = 3, h = g.gen.tile(x, z).h;
+    w.setFloor(x, z, 'stone_floor', 1);
+    expect(swingPiece(g, x, z, 1)).toMatchObject({ kind: 'floor', floor: 'stone_floor', y: h + STOREY });
+    w.setAt(x, z, 1, { t: 'stone_wall', placed: true });
+    expect(swingPiece(g, x, z, 1).kind).toBe('object');
+    w.setRoof(x, z, 'slate_roof', 1);
+    g.inv.slots[g.selected] = null; // empty hands
+    expect(swingPiece(g, x, z, 1).kind).toBe('object'); // something stands there, so the hand goes to it
+    w.setAt(x, z, 1, null);
+    expect(swingPiece(g, x, z, 1).kind).toBe('roof');
+  });
+
+  it('breaks the storey overhead that is aimed at, not the one underfoot', () => {
+    const g = newGame(), w = g.world, { cx, gz } = gateOf(castleOf(g)), x = cx - 20, z = gz;
+    const p = g.player;
+    Object.assign(p, { x: x + 0.5, z: z - 1.5, vy: 0 });
+    p.y = g.ground(p.x, p.z);
+    for (let i = 0; i < 4; i++) g.primary(x, z, null, 1);
+    expect(w.getAt(x, z, 1)).toBeNull();
+    expect(w.get(x, z)).toBeTruthy();
+  });
+});

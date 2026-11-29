@@ -36,6 +36,17 @@ export const OBJECTS = {
   stone_arch: { ...placed('Dressed stone arch', 0), item: 'stone_arch', hp: 3 },
   stone_pier: { ...placed('Stone pier', 0.32), item: 'stone_pier', hp: 3 },
   slit_window: { ...placed('Arrow loop'), item: 'slit_window', block: true, turns: true, hp: 3 },
+  // the great gate of a castle's outer ward: laid by the world, never crafted, and each comes apart
+  // into what it is made of. The arch and the raised portcullis hang overhead and stop no one.
+  ...Object.fromEntries(['great_arch_l', 'great_arch', 'great_arch_r'].map((id) => [id, { ...placed('Great arch', 0), item: 'stone_arch', hp: 4 }])),
+  ...Object.fromEntries(['portcullis_l', 'portcullis', 'portcullis_r'].map((id) => [id, { ...placed('Raised portcullis', 0), item: 'stone_arch', hp: 4 }])),
+  arch_pilaster: { name: 'Carved pillar', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
+  arch_pilaster_top: { name: 'Gate lantern', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
+  corbel_wall: { name: 'Corbelled wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
+  banner_wall: { name: 'Bannered wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
+  banner_wall_blue: { name: 'Bannered wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
+  crest_wall: { name: 'Castle crest', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
+  rose_window: { name: 'Rose window', block: true, hp: 3, tool: null, pickR: 0.75, item: 'window' },
   chart_table: { ...placed('Chart table', 0.35), item: 'chart_table' },
   table: { ...placed('Kitchen table', 0.35), item: 'table' },
   chair: { ...placed('Oak chair', 0.35), item: 'chair' },
