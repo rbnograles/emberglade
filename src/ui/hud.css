@@ -1,0 +1,368 @@
+/* =================== the HUD and the touch controls ===================
+   Everything drawn over the world while playing lives here, in four groups that never overlap:
+     top left      where you are, the goal and your jobs
+     top right     the clock, the view buttons and the weather note; the minimap below on touch
+     bottom left   the character plate: portrait, health, mana, food, water, energy (and worn gear)
+     bottom centre messages, the skill bar and the hotbar
+   On touch screens the stick and the action pad take the bottom corners, so the plate moves up to
+   the top left and the bottom centre keeps only the hotbar and its messages. */
+
+:root {
+  --plate: rgba(30, 24, 21, 0.8);
+  --plate-edge: rgba(255, 246, 227, 0.1);
+  --plate-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+  --mana: #5aa8ff;
+  --safe-l: max(10px, env(safe-area-inset-left));
+  --safe-r: max(10px, env(safe-area-inset-right));
+  --safe-b: max(8px, env(safe-area-inset-bottom));
+}
+
+#hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+canvas#game { touch-action: none; }
+#biome, #day, #goal, #status, #quests, #keeper-hud, #home-label, #hint, #toasts > div { background: var(--plate); border-radius: 10px; }
+
+/* ---------- top left ---------- */
+#topleft { position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 300px; }
+#biome { padding: 5px 12px; font-weight: 800; letter-spacing: 0.5px; }
+#goal { padding: 6px 12px; font-size: 14px; }
+#goal-title { color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 1px; }
+#keeper-hud { padding: 5px 12px; font-size: 13px; font-weight: 700; color: #ffc2b8; border: 2px solid rgba(232, 80, 91, 0.45); }
+#quests { max-width: 300px; padding: 5px 10px; font-size: 12px; }
+#quests > div { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 3px 0; }
+#quests > div + div { border-top: 1px solid rgba(255, 246, 227, 0.12); }
+#quests small { grid-column: 1 / -1; font-size: 10px; font-weight: 700; letter-spacing: 0.5px; color: var(--accent); text-transform: uppercase; }
+#quests span { line-height: 1.25; }
+#quests b { align-self: end; color: rgba(255, 246, 227, 0.75); white-space: nowrap; }
+#quests .ready b { color: #b9e89a; }
+#quests .danger small, #quests .danger b { color: #ff7a6a; }
+
+/* ---------- top right: clock and buttons, then the weather and shelter note ---------- */
+#topright { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.daybar { display: flex; align-items: center; gap: 6px; }
+#day { padding: 6px 12px; font-weight: 800; letter-spacing: 0.5px; white-space: nowrap; }
+#btn-view, #btn-full, #btn-pause { pointer-events: auto; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; font: inherit; font-size: 16px; color: var(--cream); background: var(--plate); border: 2px solid rgba(255, 246, 227, 0.22); border-radius: 10px; cursor: pointer; }
+#btn-view:hover, #btn-full:hover, #btn-pause:hover { border-color: var(--accent); }
+#btn-view.active { color: var(--accent); border-color: var(--accent); background: rgba(30, 24, 21, 0.96); }
+#btn-view svg, #btn-full svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+:fullscreen #btn-full svg { transform: rotate(180deg); }
+#status { padding: 5px 12px; font-size: 13px; }
+#status.cold, #status.swim, #status.dive { color: #a9d4ff; }
+#status.warm, #status.sheltered, #status.boat, #status.submarine { color: #ffd9a0; }
+#status.safe { color: #b9e89a; }
+#status.harsh { color: #fff; background: #b8323f; font-weight: bold; animation: glow 0.8s ease-in-out infinite alternate; }
+
+/* ---------- compass: a see-through strip whose tape slides under a fixed needle ---------- */
+#compass { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: min(420px, 40vw); height: 38px; overflow: hidden; border-radius: 10px;
+  background: radial-gradient(ellipse at center, rgba(30, 24, 21, 0.7), rgba(30, 24, 21, 0.45) 55%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
+#compass .tape { position: absolute; left: 0; top: 0; will-change: transform; }
+#compass .needle { position: absolute; left: 50%; bottom: 0; width: 2px; height: 12px; margin-left: -1px; background: var(--accent); }
+#compass i { position: absolute; left: 0; top: 3px; width: 10px; height: 10px; border: 1.5px solid #1e1815; border-radius: 50%; will-change: transform; }
+#compass i.diamond { border-radius: 2px; width: 9px; height: 9px; }
+
+/* ---------- markers in the world ---------- */
+#waypoints { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.waypoint { position: absolute; transform: translate(-50%, -130%); display: flex; align-items: center; gap: 5px; padding: 2px 8px;
+  font-size: 12px; color: #fff; background: rgba(30, 24, 21, 0.78); border: 2px solid var(--c); border-radius: 9px; white-space: nowrap; }
+.waypoint i { display: none; width: 0; height: 0; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent var(--c); }
+.waypoint.far { transform: translate(-50%, -50%); }
+.waypoint.far i { display: block; }
+#crosshair { position: fixed; left: 50%; top: 50%; z-index: 6; width: 22px; height: 22px; transform: translate(-50%, -50%); pointer-events: none; filter: drop-shadow(0 1px 1px #1e1815); }
+#crosshair::before, #crosshair::after { content: ''; position: absolute; left: 50%; top: 50%; background: #fff6e3; border-radius: 1px; transform: translate(-50%, -50%); }
+#crosshair::before { width: 22px; height: 2px; clip-path: polygon(0 0, 7px 0, 7px 100%, 0 100%, 0 0, 15px 0, 100% 0, 100% 100%, 15px 100%, 15px 0); }
+#crosshair::after { width: 2px; height: 22px; clip-path: polygon(0 0, 100% 0, 100% 7px, 0 7px, 0 0, 0 15px, 100% 15px, 100% 100%, 0 100%, 0 15px); }
+
+/* ---------- the character plate ---------- */
+#charbox { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px;
+  background: var(--plate); border: 2px solid var(--plate-edge); border-radius: 22px; box-shadow: var(--plate-shadow); }
+#portrait { pointer-events: auto; position: relative; flex: none; width: 84px; height: 84px; padding: 0; font: inherit; color: var(--cream);
+  background: rgba(20, 16, 14, 0.9); border: 0; border-radius: 50%; cursor: pointer; }
+#portrait svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+#portrait circle { fill: none; stroke-width: 8; }
+#portrait .track { stroke: rgba(255, 246, 227, 0.16); }
+#xp-ring { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 282.74; stroke-dashoffset: 282.74; transition: stroke-dashoffset 0.4s ease; }
+#face { position: absolute; inset: 11px; width: calc(100% - 22px); height: calc(100% - 22px); border-radius: 50%; image-rendering: pixelated; background: #5c7a8a; }
+#portrait:hover #face { filter: brightness(1.12); }
+#level { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); padding: 0 8px; font-size: 13px; font-weight: 800; white-space: nowrap;
+  color: #2b2420; background: var(--accent); border: 2px solid #1e1815; border-radius: 9px; }
+#level-points { position: absolute; right: -4px; top: -4px; min-width: 22px; padding: 0 5px; font-style: normal; font-size: 12px; font-weight: 800;
+  color: #fff; background: #5aa84f; border: 2px solid #1e1815; border-radius: 11px; animation: glow 0.8s ease-in-out infinite alternate; }
+#level-points:empty { display: none; }
+
+#vitals { display: flex; flex-direction: column; gap: 8px; width: 190px; }
+#bars { display: flex; flex-direction: column; gap: 5px; }
+#bars .needs { display: flex; gap: 8px; }
+#bars .needs .bar { flex: 1; min-width: 0; }
+
+/* a bar is a picture, then ten segments; each segment is a track with its fill inside */
+.bar { display: flex; align-items: center; gap: 1px; }
+.bar i { display: block; flex: 1; min-width: 0; height: 9px; background: rgba(0, 0, 0, 0.45); overflow: hidden; }
+.bar i:first-of-type { border-radius: 4px 0 0 4px; }
+.bar i:last-of-type { border-radius: 0 4px 4px 0; }
+.bar b { display: block; height: 100%; }
+#vitals .bar b { background: var(--fill); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22); }
+#vitals .bar::before { content: ''; flex: none; width: 14px; height: 14px; margin-right: 6px; background: var(--tone);
+  -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+#bars .needs .bar i { height: 6px; }
+#bars .needs .bar::before { width: 12px; height: 12px; margin-right: 4px; }
+#vitals .bar.low::before { animation: hud-pulse 0.7s ease-in-out infinite alternate; }
+@keyframes hud-pulse { to { transform: scale(1.3); filter: drop-shadow(0 0 4px var(--tone)); } }
+
+#hearts { --fill: #e8505b; --tone: #ff8a93; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 8' shape-rendering='crispEdges'%3E%3Cpath d='M1 0h2v1h-2zM6 0h2v1h-2zM0 1h4v1h-4zM5 1h4v1h-4zM0 2h9v2h-9zM1 4h7v1h-7zM2 5h5v1h-5zM3 6h3v1h-3zM4 7h1v1h-1z'/%3E%3C/svg%3E"); }
+#mana { --fill: var(--mana); --tone: #9fcbff; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' shape-rendering='crispEdges'%3E%3Cpath d='M4 0h1v1h-1zM3 1h3v1h-3zM2 2h5v1h-5zM1 3h7v1h-7zM0 4h9v1h-9zM1 5h7v1h-7zM2 6h5v1h-5zM3 7h3v1h-3zM4 8h1v1h-1z'/%3E%3C/svg%3E"); }
+#hunger { --fill: #f2a03d; --tone: #f7b660; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 9' shape-rendering='crispEdges'%3E%3Cpath d='M4 0h1v2h-1zM5 0h2v1h-2zM1 2h2v1h-2zM5 2h2v1h-2zM0 3h8v4h-8zM1 7h6v1h-6zM2 8h2v1h-2zM5 8h2v1h-2z'/%3E%3C/svg%3E"); }
+#thirst { --fill: #5ab8f0; --tone: #8fd0ff; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 9' shape-rendering='crispEdges'%3E%3Cpath d='M3 0h1v1h-1zM2 1h3v2h-3zM1 3h5v1h-5zM0 4h7v3h-7zM1 7h5v1h-5zM2 8h3v1h-3z'/%3E%3C/svg%3E"); }
+#stamina { --fill: #9be06a; --tone: #b9ef95; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 9' shape-rendering='crispEdges'%3E%3Cpath d='M3 0h4v1h-4zM2 1h4v1h-4zM1 2h4v1h-4zM0 3h7v1h-7zM2 4h4v1h-4zM1 5h4v1h-4zM1 6h3v1h-3zM0 7h3v1h-3zM0 8h2v1h-2z'/%3E%3C/svg%3E"); }
+#stamina.winded { --fill: #8a9a80; }
+#air { --fill: #d8f2ff; --tone: #d8f2ff; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h4v1h-4zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h1v4h-1zM7 2h1v4h-1zM1 6h1v1h-1zM6 6h1v1h-1zM2 7h4v1h-4zM2 2h1v1h-1z'/%3E%3C/svg%3E"); }
+
+/* worn gear: four small slots under the bars; clicking opens the inventory */
+#gear { pointer-events: auto; display: flex; gap: 4px; cursor: pointer; }
+#gear .slot { width: 30px; height: 30px; border-radius: 7px; }
+#gear .slot img { width: 22px; height: 22px; }
+#gear .slot:empty::before { width: 16px; height: 16px; }
+#gear .slot span.rank { font-size: 9px; left: 2px; }
+
+#toasts { position: absolute; left: 12px; bottom: 132px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
+#toasts > div { padding: 6px 12px; font-size: 14px; transition: opacity 0.5s; }
+#toasts > div.out { opacity: 0; }
+
+/* ---------- bottom centre: messages, the skill bar, the hotbar ---------- */
+#bottom { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#hungry { pointer-events: auto; cursor: pointer; padding: 5px 14px; font-size: 14px; font-weight: 800; background: rgba(122, 74, 28, 0.94); border: 2px solid var(--accent); border-radius: 10px; }
+/* the hint bar: what is aimed at, then what each button does, drawn as mice and keycaps */
+#hint { display: flex; align-items: center; gap: 12px; min-height: 30px; padding: 5px 12px; font-size: 13px; white-space: nowrap; opacity: 0; transform: translateY(4px); transition: opacity 0.16s ease, transform 0.16s ease; }
+#hint.on { opacity: 1; transform: none; }
+#hint .what { font-weight: 800; color: var(--accent); }
+#hint .act { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+#hint .more { opacity: 0.7; }
+#hint .what + .act, #hint .act + .more, #hint .what + .more { padding-left: 12px; border-left: 1px solid rgba(255, 246, 227, 0.22); }
+
+/* the name of what is in the hand, popping up over the hotbar when it changes */
+#held-name { position: absolute; left: 50%; bottom: calc(100% + 8px); display: flex; flex-direction: column; align-items: center; gap: 1px; width: max-content; max-width: 90vw; pointer-events: none; text-align: center; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), 0 0 10px rgba(0, 0, 0, 0.6); opacity: 0; transform: translate(-50%, 6px); transition: opacity 0.45s ease, transform 0.45s ease; }
+#held-name.on { opacity: 1; transform: translate(-50%, 0); transition-duration: 0.14s; }
+#held-name b { font-size: 19px; font-weight: 800; letter-spacing: 0.3px; }
+#held-name span { font-size: 13px; opacity: 0.9; }
+#held-name span:empty { display: none; }
+
+/* fuel and condition of the vehicle being ridden: shown only while riding, Fuel only where there is an engine */
+#vehicle-status { display: grid; grid-template-columns: auto auto; gap: 4px 12px; }
+#vehicle-status.hidden, #vehicle-status .bar.hidden { display: none; }
+#vehicle-status .bar { padding: 4px 8px; background: var(--plate); border-radius: 8px; }
+#vehicle-status .bar i { flex: none; width: 14px; height: 9px; }
+#vehicle-status .bar b { background: var(--fill); }
+#vehicle-status .bar::before { content: attr(data-label); min-width: 66px; font-size: 11px; font-weight: 800; color: var(--tone); }
+#vehicle-status .bar::after { content: attr(data-value); min-width: 30px; margin-left: 6px; font-size: 11px; font-weight: 800; text-align: right; }
+#fuel { --fill: #f2c94c; --tone: #f2c94c; }
+#condition { --fill: #b8c0c8; --tone: #d5dbe0; }
+#vehicle-status .bar.low { --fill: #e8505b; }
+#vehicle-status .bar.low::after { color: #ff8a93; }
+
+/* the skill bar shows only the actives chosen; empty keys are set up in the character sheet */
+#skillbar .skill-slot.empty { display: none; }
+
+#hotbar-row { display: flex; align-items: center; gap: 8px; }
+#hotbar { display: flex; gap: 4px; padding: 5px; pointer-events: auto; background: var(--plate); border: 2px solid var(--plate-edge); border-radius: 14px; box-shadow: var(--plate-shadow); }
+#hotbar .slot { width: 54px; height: 54px; cursor: grab; }
+#hotbar .slot.selected { transform: translateY(-5px); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.3), 0 0 0 2px rgba(242, 201, 76, 0.25); }
+#hotbar .slot:active { transform: translateY(-2px) scale(0.95); }
+#btn-journal, #btn-pack { pointer-events: auto; flex: none; display: grid; place-items: center; width: 54px; height: 54px; padding: 0; color: var(--accent);
+  background: var(--plate); border: 2px solid rgba(242, 201, 76, 0.55); border-radius: 14px; box-shadow: var(--plate-shadow); cursor: pointer; }
+#btn-journal:hover, #btn-pack:hover { background: rgba(242, 201, 76, 0.18); }
+#btn-journal svg, #btn-pack svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#btn-journal img, #btn-pack img { width: 46px; height: 46px; pointer-events: none; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); }
+
+/* ---------- bottom right: where home and the pack are, over the minimap ---------- */
+#bottomright { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#home-label { max-width: 240px; padding: 3px 10px; font-size: 12px; text-align: right; }
+#minimap { pointer-events: auto; cursor: pointer; width: 156px; height: 156px; border-radius: 14px; border: 3px solid rgba(45, 36, 32, 0.85); image-rendering: pixelated; box-shadow: var(--plate-shadow); }
+
+/* ---------- narrower mouse windows: the plate and hotbar shrink so the two never meet ---------- */
+@media (pointer: fine) and (max-width: 1360px) {
+  #portrait { width: 70px; height: 70px; }
+  #face { inset: 9px; width: calc(100% - 18px); height: calc(100% - 18px); }
+  #vitals { width: 160px; gap: 6px; }
+  #hotbar .slot, #btn-journal, #btn-pack { width: 48px; height: 48px; }
+  #btn-journal img, #btn-pack img { width: 40px; height: 40px; }
+  #toasts { bottom: 116px; }
+}
+@media (pointer: fine) and (max-width: 1160px) {
+  /* the plate stands upright: the portrait over the bars */
+  #charbox { flex-direction: column; align-items: flex-start; gap: 12px; padding: 8px 12px 10px; }
+  #vitals { width: 150px; }
+  #toasts { bottom: 214px; }
+}
+@media (pointer: fine) and (max-width: 980px) {
+  #hotbar .slot, #btn-journal, #btn-pack { width: 42px; height: 42px; }
+  #btn-journal img, #btn-pack img { width: 34px; height: 34px; }
+  #hotbar { gap: 3px; padding: 4px; }
+  #hotbar-row { gap: 5px; }
+  #minimap { width: 120px; height: 120px; }
+  #compass { top: 52px; width: min(420px, 60vw); }
+}
+
+/* =================== touch screens =================== */
+#touch-controls, .touch-close, #rotate-hint { display: none; }
+.touch-close { display: none !important; } /* the panel has its own close button */
+
+@media (pointer: coarse) {
+  body:has(#menu.hidden):has(#panel.hidden):has(#bigmap.hidden) #touch-controls { display: block; position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+  body:has(#menu.hidden):has(#panel.hidden):has(#bigmap.hidden):has(#sheet:not(.hidden)) #touch-controls { display: none; }
+
+  /* --- the plate at the top left, small, without the gear --- */
+  #charbox { left: var(--safe-l); top: 6px; bottom: auto; flex-direction: row; gap: 8px; padding: 4px 10px 4px 4px; border-radius: 16px; }
+  #portrait { width: 48px; height: 48px; }
+  #face { inset: 7px; width: calc(100% - 14px); height: calc(100% - 14px); }
+  #portrait circle { stroke-width: 9; }
+  #level { bottom: -6px; font-size: 10px; padding: 0 5px; border-width: 1.5px; border-radius: 7px; }
+  #level-points { right: -7px; top: -5px; min-width: 18px; padding: 0 4px; font-size: 10px; border-width: 1.5px; }
+  #gear { display: none; }
+  #vitals { width: clamp(96px, 17vw, 158px); gap: 4px; }
+  #bars { gap: 4px; }
+  #bars .needs { gap: 5px; }
+  .bar i { height: 7px; }
+  #bars .needs .bar i { height: 5px; }
+  #vitals .bar::before { width: 11px; height: 11px; margin-right: 4px; }
+  #bars .needs .bar::before { width: 10px; height: 10px; margin-right: 3px; }
+
+  /* --- where you are and the goal, under the plate --- */
+  #topleft { top: 70px; left: var(--safe-l); gap: 4px; max-width: min(30vw, 220px); }
+  #biome { max-width: 100%; padding: 3px 9px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #goal { max-width: 100%; padding: 4px 9px; font-size: 11px; }
+  #goal-title { font-size: 9px; }
+  #goal-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #keeper-hud { font-size: 11px; padding: 3px 8px; }
+  #quests { max-width: 100%; padding: 3px 7px; font-size: 10px; }
+  #quests span { display: none; }
+  #quests > div { grid-template-columns: auto auto; }
+  #quests small { grid-column: auto; }
+
+  /* --- the middle of the top edge: compass, then the note and the messages --- */
+  #compass { top: 6px; width: clamp(140px, 26vw, 280px); height: 32px; }
+  #topright { top: 6px; right: var(--safe-r); gap: 4px; }
+  .daybar { gap: 4px; }
+  #day { padding: 5px 10px; font-size: 12px; }
+  #btn-view, #btn-full, #btn-pause { width: 32px; height: 32px; }
+  #status { position: fixed; top: 44px; left: 50%; transform: translateX(-50%); max-width: min(44vw, 330px); padding: 3px 10px; font-size: 11px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #toasts { top: 72px; bottom: auto; left: 50%; transform: translateX(-50%); align-items: center; max-width: 44vw; gap: 3px; }
+  #toasts > div { padding: 2px 10px; font-size: 11px; text-align: center; }
+  #toasts > div:nth-last-child(n+3) { display: none; } /* two at most, so they never reach the hotbar */
+  body:has(#touch-controls .layer:not([hidden])) #status { top: 82px; }
+  body:has(#touch-controls .layer:not([hidden])) #toasts { top: 108px; }
+  body:has(#touch-controls .layer:not([hidden])) #goal { display: none; } /* the build buttons are busy enough */
+  .waypoint { font-size: 11px; }
+  .waypoint.far { display: none; } /* the compass already points the way; edge tags would land on the controls */
+
+  /* --- the minimap under the clock, with the journal beside it --- */
+  #bottomright { top: 44px; bottom: auto; right: var(--safe-r); flex-direction: column-reverse; gap: 3px; }
+  #minimap { width: 78px; height: 78px; border-width: 2px; border-radius: 12px; }
+  #home-label { max-width: 130px; padding: 1px 6px; font-size: 10px; }
+
+  /* --- the bottom strip fills the gap between the stick and the action pad --- */
+  #bottom { left: calc(var(--safe-l) + 140px); right: calc(var(--safe-r) + 222px); bottom: var(--safe-b); transform: none; gap: 4px; }
+  #skillbar { display: none !important; } /* touch has its own skill pad, swapped in for the action buttons */
+  #hotbar-row { width: 100%; max-width: 470px; gap: 4px; }
+  #hotbar { flex: 1; min-width: 0; gap: 2px; padding: 3px; border-radius: 12px; justify-content: center; }
+  #hotbar .slot { flex: 1 1 0; width: auto; min-width: 0; max-width: 44px; height: auto; aspect-ratio: 1; }
+  #hotbar .slot img { width: 76%; height: 76%; }
+  #hotbar .slot.selected { transform: translateY(-3px); }
+  #btn-journal { display: none; } /* the journal sits by the minimap */
+  #btn-pack { width: clamp(34px, 5.6vw, 46px); height: clamp(34px, 5.6vw, 46px); border-radius: 11px; }
+  #btn-pack img { width: 88%; height: 88%; }
+  #hint { min-height: 0; max-width: 100%; gap: 8px; padding: 2px 8px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  #hungry { max-width: 100%; padding: 4px 10px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #vehicle-status { grid-template-columns: 1fr 1fr; width: 100%; max-width: 420px; gap: 2px 6px; }
+  #vehicle-status .bar { padding: 2px 6px; }
+  #vehicle-status .bar i { flex: 1; width: auto; height: 7px; }
+  #vehicle-status .bar::before { min-width: 0; margin-right: 4px; font-size: 9px; }
+  #vehicle-status .bar::after { min-width: 24px; font-size: 9px; }
+  #held-name b { font-size: 15px; }
+  #held-name span { font-size: 11px; }
+
+  /* --- the controls themselves --- */
+  #touch-controls button { min-width: 0; min-height: 0; padding: 0; font: inherit; font-weight: 800; color: var(--cream); background: rgba(54, 43, 35, 0.88);
+    border: 2px solid #79634b; pointer-events: auto; touch-action: none; }
+  #touch-controls button:active { background: #796344; transform: scale(0.94); }
+  #touch-controls button[hidden] { display: none; }
+
+  #walk-stick { position: absolute; left: calc(var(--safe-l) + 4px); bottom: calc(var(--safe-b) + 6px); width: 118px; height: 118px; display: grid; place-items: center;
+    pointer-events: auto; touch-action: none; border: 2px solid #987f62; border-radius: 50%; background: rgba(42, 34, 29, 0.6);
+    box-shadow: 0 0 0 14px transparent; } /* the ring around the stick swallows near misses */
+  #walk-stick i { display: block; width: 52px; height: 52px; border: 2px solid #a28c6d; border-radius: 50%; background: #68533e; transform: translate(var(--sx, 0), var(--sy, 0)); }
+
+  /* the build buttons: only while holding something to build */
+  .touch-bar { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; pointer-events: none; }
+  #touch-controls .touch-bar button { min-height: 32px; padding: 3px 12px; font-size: 12px; border-radius: 10px; }
+
+  #touch-controls .touch-journal { position: absolute; top: 44px; right: calc(var(--safe-r) + 86px); width: 40px; height: 40px; display: grid; place-items: center;
+    color: var(--accent); background: var(--plate); border-color: rgba(242, 201, 76, 0.55); border-radius: 12px; }
+  .touch-journal svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .touch-journal img { width: 34px; height: 34px; pointer-events: none; }
+
+  /* the action pad: the big button hits, picks, eats and drinks; the gaps between buttons swallow near misses */
+  .touch-pad { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); width: 210px; height: 156px; pointer-events: auto; touch-action: none; }
+  #touch-controls .touch-pad button { position: absolute; width: 58px; height: 58px; font-size: 13px; border-radius: 50%; }
+  #touch-controls .touch-pad .tool { right: 0; bottom: 0; width: 84px; height: 84px; font-size: 14px; line-height: 1.05; color: var(--accent); border-color: var(--accent); }
+  #touch-controls .touch-pad .place { right: 96px; bottom: 2px; }
+  #touch-controls .touch-pad .use { right: 88px; bottom: 70px; }
+  #touch-controls .touch-pad .jump { right: 14px; bottom: 94px; }
+  #touch-controls .touch-pad .run { right: 150px; bottom: 58px; }
+  #touch-controls .touch-pad .run.on { color: #2b2420; background: var(--accent); border-color: var(--accent); } /* latched on by a tap */
+
+  /* the skill pad: the six actives from the character sheet, in the action pad's place */
+  .touch-skills { --sk: 58px; --skg: 8px; position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); display: grid; grid-template-columns: repeat(3, var(--sk)); gap: var(--skg);
+    pointer-events: auto; touch-action: none; }
+  #touch-controls:not(.skills-mode) .touch-skills, #touch-controls.skills-mode .touch-pad { display: none; }
+  .touch-pad, .touch-skills { animation: hud-pop 0.16s ease-out; }
+  #touch-controls .touch-skills .skill-slot { width: var(--sk); height: var(--sk); border-radius: 16px; background: rgba(24, 32, 52, 0.86); border: 2px solid rgba(90, 168, 255, 0.5); }
+  #touch-controls .touch-skills .skill-slot .icon { inset: 11px; }
+  #touch-controls .touch-skills .skill-slot .key { display: none; }
+  #touch-controls .touch-skills .skill-slot .secs { font-size: 19px; }
+  #touch-controls .touch-skills .skill-slot.empty { opacity: 1; background: rgba(30, 24, 21, 0.5); border: 2px dashed rgba(255, 246, 227, 0.22); }
+  #touch-controls .touch-skills .skill-slot.low { border-color: rgba(90, 168, 255, 0.25); }
+  #touch-controls .touch-skills .skill-slot.on { border-color: var(--accent); box-shadow: 0 0 10px rgba(242, 201, 76, 0.7); }
+  #touch-controls .touch-skills .skill-slot:active { transform: scale(0.94); }
+
+  /* Skills / Actions: the one button that swaps the two pads, in the same place for both */
+  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + 150px); bottom: calc(var(--safe-b) + 132px); width: 50px; height: 50px; border-radius: 50%;
+    display: grid; place-items: center; color: #b8d8ff; border-color: var(--mana); background: rgba(24, 32, 52, 0.9); }
+  .mode-toggle > span { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+  .mode-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .mode-toggle b { font-size: 9px; font-weight: 800; letter-spacing: 0.3px; line-height: 1; }
+  #touch-controls .mode-toggle .to-actions, #touch-controls.skills-mode .mode-toggle .to-skills { display: none; }
+  #touch-controls.skills-mode .mode-toggle .to-actions { display: flex; }
+  #touch-controls.skills-mode .mode-toggle { color: #10203a; background: var(--mana); border-color: #b8d8ff; }
+}
+@keyframes hud-pop { from { opacity: 0; transform: scale(0.92); } }
+
+/* narrower phones: a tighter action pad and skill pad */
+@media (pointer: coarse) and (max-width: 720px) {
+  .touch-pad { width: 140px; height: 172px; }
+  #touch-controls .touch-pad button { width: 52px; height: 52px; font-size: 12px; }
+  #touch-controls .touch-pad .tool { width: 76px; height: 76px; }
+  #touch-controls .touch-pad .place { right: 82px; bottom: 2px; }
+  #touch-controls .touch-pad .use { right: 74px; bottom: 60px; }
+  #touch-controls .touch-pad .jump { right: 10px; bottom: 84px; }
+  #touch-controls .touch-pad .run { right: 60px; bottom: 120px; }
+  .touch-skills { --sk: 46px; --skg: 5px; }
+  #touch-controls .touch-skills .skill-slot { border-radius: 13px; }
+  #touch-controls .touch-skills .skill-slot .icon { inset: 9px; }
+  #touch-controls .mode-toggle { right: calc(var(--safe-r) + 120px); bottom: calc(var(--safe-b) + 124px); width: 46px; height: 46px; }
+  #bottom { right: calc(var(--safe-r) + 156px); }
+  #walk-stick { width: 108px; height: 108px; }
+  #bottom { left: calc(var(--safe-l) + 128px); }
+}
+@media (pointer: coarse) and (max-width: 640px) { #goal { display: none; } }
+
+/* held upright, there is no room for the controls: ask for a turn */
+@media (pointer: coarse) and (orientation: portrait) {
+  #rotate-hint { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center;
+    color: var(--cream); background: rgba(20, 16, 14, 0.94); }
+  #rotate-hint b { font-size: 22px; color: var(--accent); }
+  #rotate-hint::before { content: ''; width: 46px; height: 76px; margin-bottom: 14px; border: 4px solid var(--accent); border-radius: 10px; animation: turn-phone 2.4s ease-in-out infinite; }
+}
+@keyframes turn-phone { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .touch-pad, .touch-skills, #vitals .bar.low::before { animation: none; }
+}
