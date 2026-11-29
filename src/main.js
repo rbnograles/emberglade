@@ -35,6 +35,7 @@ import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP } from './render/chunks.js';
 import { Sky } from './render/sky.js';
+import { EYE, FP_FOV, clampLook, lookDir, facingOf, turnLook } from './render/firstperson.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
 import { openTrade } from './ui/trade.js';
 import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
@@ -98,12 +99,18 @@ const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5,
 let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
 const closeHead = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
+// First-person view (V): the camera goes to the character's eyes and looks where the mouse or a
+// finger turns it. fp: how far the view has changed over (0 from above, 1 through the eyes).
+let firstPerson = false, fp = 0, lookPitch = 0, lookPitchGoal = 0;
+const eye = new THREE.Vector3(), eyeLook = new THREE.Vector3();
 // Tilting and zooming go to whichever view is showing.
 const tiltView = (by) => {
-  if (under > 0.5) closePitchGoal = Math.max(CLOSE.minPitch, Math.min(CLOSE.maxPitch, closePitchGoal + by));
+  if (firstPerson) lookPitchGoal = clampLook(lookPitchGoal - by); // drag down, look down
+  else if (under > 0.5) closePitchGoal = Math.max(CLOSE.minPitch, Math.min(CLOSE.maxPitch, closePitchGoal + by));
   else pitchGoal = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitchGoal + by));
 };
 const zoomView = (by) => {
+  if (firstPerson) return; // eyes do not zoom
   if (under > 0.5) closeDistGoal = Math.max(CLOSE.minDist, Math.min(CLOSE.maxDist, closeDistGoal + by * 0.2));
   else distGoal = Math.max(12, Math.min(36, distGoal + by));
 };
@@ -450,6 +457,42 @@ $('btn-full').addEventListener('mousedown', (e) => {
   e.stopPropagation();
   toggleFullscreen();
 });
+$('btn-view').addEventListener('mousedown', (e) => {
+  e.stopPropagation();
+  if (!paused) setFirstPerson(!firstPerson);
+});
+
+// ---------- first-person view ----------
+// With a mouse the pointer is taken while looking about, as in any first-person game, and given
+// back whenever a panel, the map or the menu is open. A browser may refuse it (or the player may
+// press Escape); the view then turns by dragging with the right button, as it does from above.
+let releasing = false; // we let the pointer go ourselves, so it is not the player asking for the menu
+const lockPointer = () => {
+  if (touchMode || document.pointerLockElement === canvas) return;
+  try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* not allowed just now: dragging still turns the view */ }
+};
+function setFirstPerson(on, quiet = false) {
+  firstPerson = on;
+  document.body.classList.toggle('first-person', on);
+  lookPitch = lookPitchGoal = 0;
+  if (on) lockPointer();
+  else if (document.pointerLockElement) {
+    releasing = true;
+    document.exitPointerLock();
+  }
+  if (quiet) return;
+  settings.firstPerson = on;
+  saveSettings();
+  sfx('ui');
+  game.toast(on ? `First-person view. ${touchMode ? 'Tap View' : 'Press ' + keyName(settings.keys.view)} to step back out` : 'Back to the view from above');
+}
+const viewBusy = () => paused || panels.open || bigmap.open || sheet.open || journal.open;
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement) return;
+  // Escape, pressed while the pointer was taken, only reaches the browser: open the menu for it
+  if (!releasing && firstPerson && !viewBusy()) menuBack();
+  releasing = false;
+});
 // the hunger and thirst warning doubles as a button
 $('hungry').addEventListener('pointerdown', (e) => {
   e.stopPropagation();
@@ -512,7 +555,7 @@ addEventListener('keydown', (e) => {
   } else if (e.code === K.journal) {
     journal.toggle();
     sfx('ui');
-  }
+  } else if (e.code === K.view) setFirstPerson(!firstPerson);
   else if (e.code.startsWith('Digit') && e.code !== 'Digit0') {
     const slot = Number(e.code.slice(5)) - 1;
     // Over an inventory slot in the panel: put that item in this hotbar slot and equip it.
@@ -542,6 +585,11 @@ let drag = null; // {button, x, y, moved}
 addEventListener('mousemove', (e) => {
   // a finger on a button also sends a pretend mouse move; it must not drag the aim under that button
   if (touchMode) return;
+  if (firstPerson && document.pointerLockElement === canvas) {
+    // the pointer is ours: every movement of the mouse turns the head
+    if (!viewBusy()) [yawGoal, lookPitchGoal] = turnLook(yawGoal, lookPitchGoal, e.movementX, e.movementY, 0.0026);
+    return;
+  }
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -554,6 +602,7 @@ addEventListener('mousemove', (e) => {
 });
 canvas.addEventListener('mousedown', (e) => {
   if (paused || panels.open) return;
+  if (firstPerson) lockPointer(); // back from a panel or the menu: the first click takes the pointer again
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (e.button === 0) lmb = clicked = true;
   else {
@@ -703,7 +752,8 @@ function autoTarget() {
   if (def?.tool === 'shovel' || def?.tool === 'pickaxe') return groundAhead();
   return def?.tool === 'hoe' ? at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)) : null;
 }
-const currentTarget = () => (touchMode && tapHold <= 0 ? autoTarget() : pickTarget());
+// Through the eyes, what the crosshair is on is the target, on a phone as with a mouse.
+const currentTarget = () => (!firstPerson && touchMode && tapHold <= 0 ? autoTarget() : pickTarget());
 
 // What the Tool button will do right now, for its label on touch screens.
 // On touch, with nothing in reach to hit or pick up, the big button eats or drinks instead.
@@ -783,6 +833,7 @@ const stairRotation = () => {
 };
 
 function pickTarget() {
+  if (firstPerson && (touchMode || document.pointerLockElement === canvas)) mouse.set(0, 0); // the crosshair
   raycaster.setFromCamera(mouse, camera);
   // Aiming at a storey above the ground: the cursor points at that storey's own level plane, so
   // the tile under it is the one meant, however the camera is tilted. Storeys count up from what
@@ -1009,6 +1060,7 @@ const controllers = installControllers(canvas, {
     }
     if (action === 'sheet' && !paused) return void sheet.toggle();
     if (action === 'journal' && !paused) return void journal.toggle();
+    if (action === 'view') return void (!paused && setFirstPerson(!firstPerson));
     if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
     if (action === 'strike') {
       const need = touchNeed();
@@ -1046,8 +1098,49 @@ let wornKey = null; // armor currently shown on the character
 
 chunks.update(p.x, p.z, 9);
 
+// What is in the hand, held up in the corner of a first-person view. It hangs from the camera, so
+// it turns with the head; a swing brings it down across the view.
+scene.add(camera);
+const hand = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true }));
+hand.visible = false;
+// Drawn last of all and over a cleared depth, so a wall the player is pressed against cannot cut
+// through the thing in their own hand.
+hand.renderOrder = 9999;
+hand.onBeforeRender = (r) => r.clearDepth();
+camera.add(hand);
+const handShapes = new Map(); // item id -> geometry, centred and sized to sit in the hand
+let handId = null;
+function updateHand(dt, fpK, walking) {
+  const id = game.held?.id ?? null;
+  hand.visible = fpK > 0.5 && !!id && itemModels.has(id);
+  if (!hand.visible) return;
+  if (id !== handId) {
+    handId = id;
+    if (!handShapes.has(id)) {
+      const shape = toGeometry(itemModels.get(id)).clone();
+      shape.center();
+      shape.computeBoundingBox();
+      const size = shape.boundingBox.getSize(new THREE.Vector3());
+      shape.scale(...Array(3).fill(0.22 / Math.max(size.x, size.y, size.z)));
+      handShapes.set(id, shape);
+    }
+    hand.geometry = handShapes.get(id);
+  }
+  const swing = playerModel.swing > 0 ? Math.sin(playerModel.swing * Math.PI) : 0;
+  const bob = walking ? Math.sin(clock * 9) * 0.012 : 0;
+  hand.position.set(0.27 - swing * 0.1, -0.17 + bob - swing * 0.08, -0.55);
+  hand.rotation.set(0.15 - swing * 1.3, -0.5, 0.12);
+}
+
+if (settings.firstPerson) setFirstPerson(true, true); // the view the player last chose
+
 function frame(now) {
   requestAnimationFrame(frame);
+  // the pointer is only held while there is a world to look at
+  if (document.pointerLockElement && (!firstPerson || viewBusy())) {
+    releasing = true;
+    document.exitPointerLock();
+  }
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   controllers.poll(dt, front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : null);
@@ -1088,6 +1181,7 @@ function step(dt) {
     game.move(mx * speed * dt, mz * speed * dt);
     if (playerModel.swing <= 0) playerModel.facing = Math.atan2(mx, mz);
   }
+  if (firstPerson) playerModel.facing = facingOf(camYaw); // the character faces where the eyes look, moving or not
   const wasGrounded = p.vy === 0;
   // in deep water the jump key swims up and the sprint key dives
   game.physics(dt, !panels.open && (keys.has(K.jump) || controllers.state.jump), !panels.open && (keys.has(K.sprint) || controllers.state.sprint));
@@ -1128,7 +1222,7 @@ function step(dt) {
   // camera
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
   // position so steps and jumps do not shake the view.
-  camYaw += (yawGoal - camYaw) * ease(10, dt);
+  camYaw += (yawGoal - camYaw) * ease(firstPerson ? 32 : 10, dt); // a head turns at once; a camera on a boom swings round
   camPitch += (pitchGoal - camPitch) * ease(10, dt);
   camDist += (distGoal - camDist) * ease(8, dt);
   const follow = ease(9, dt);
@@ -1173,11 +1267,24 @@ function step(dt) {
     // pressed right up against the character, they would fill the view
     if (k > 0.5 && closeReach < 0.9) playerModel.group.visible = false;
   } else closeReach = closeDist;
+  // Through the eyes: the same blend again, toward the character's own head.
+  fp += ((firstPerson ? 1 : 0) - fp) * ease(9, dt);
+  lookPitch += (lookPitchGoal - lookPitch) * ease(32, dt);
+  const fpK = fp > 0.002 ? fp * fp * (3 - 2 * fp) : 0;
+  if (fpK) {
+    eye.set(p.x, playerY + EYE, p.z);
+    const [lx, ly, lz] = lookDir(camYaw, lookPitch);
+    eyeLook.set(eye.x + lx * 4, eye.y + ly * 4, eye.z + lz * 4);
+    camera.position.lerp(eye, fpK);
+    lookAt.lerp(eyeLook, fpK);
+    if (fpK > 0.5) playerModel.group.visible = false; // nobody sees their own head
+  }
+  updateHand(dt, fpK, moving && !riding);
   // From far above a narrow view is right; from three tiles behind, it would show little but the
   // back of a head. Underground the view widens.
   // It also sees from nearer, so that a wall a hand's breadth away is not cut open.
   const closeK = under > 0.002 ? under * under * (3 - 2 * under) : 0;
-  const wide = 35 + 37 * closeK, near = 0.5 - 0.4 * closeK;
+  const wide = (35 + 37 * closeK) * (1 - fpK) + FP_FOV * fpK, near = (0.5 - 0.4 * closeK) * (1 - fpK) + 0.08 * fpK;
   if (Math.abs(camera.fov - wide) > 0.01 || Math.abs(camera.near - near) > 0.001) {
     camera.fov = wide;
     camera.near = near;
@@ -1201,7 +1308,7 @@ function step(dt) {
   const buffer = renderer.getDrawingBufferSize(peekSize);
   chunks.peekFeet.value = playerY;
   chunks.peek.value.set((peekPoint.x * 0.5 + 0.5) * buffer.x, (peekPoint.y * 0.5 + 0.5) * buffer.y, (buffer.y * 2.6) / camDist, playerDepth);
-  if (under > 0.5) chunks.peek.value.z = 0; // inside the tunnel there is nothing to see through
+  if (under > 0.5 || fpK > 0.5) chunks.peek.value.z = 0; // inside the tunnel, or through the eyes, there is nothing to see through
 
   tapHold -= dt;
   target = panels.open ? null : currentTarget();

@@ -136,3 +136,27 @@ describe('the run button', () => {
     expect(run.on).toBe(false);
   });
 });
+describe('first-person view', () => {
+  it('looks the way the character walks, and turns with the hand', async () => {
+    const { lookDir, facingOf, turnLook, clampLook, MAX_LOOK } = await import('../src/render/firstperson.js');
+    // walking forward (as main.js works it out from the camera's yaw) goes where the eyes look
+    for (const yaw of [0, 0.7, 2.4, -1.9]) {
+      const forward = [-Math.sin(yaw), -Math.cos(yaw)];
+      const [x, y, z] = lookDir(yaw, 0);
+      expect(x).toBeCloseTo(forward[0]);
+      expect(z).toBeCloseTo(forward[1]);
+      expect(y).toBeCloseTo(0);
+      expect(Math.sin(facingOf(yaw))).toBeCloseTo(forward[0]);
+      expect(Math.cos(facingOf(yaw))).toBeCloseTo(forward[1]);
+    }
+    expect(lookDir(0, 0.5)[1]).toBeGreaterThan(0); // pitch up looks up
+    expect(Math.hypot(...lookDir(1.1, -0.8))).toBeCloseTo(1);
+    // from looking down -z, a move to the right swings the view toward +x; a move down looks down
+    const [yaw, pitch] = turnLook(0, 0, 40, 30, 0.004);
+    expect(lookDir(yaw, pitch)[0]).toBeGreaterThan(0);
+    expect(pitch).toBeLessThan(0);
+    // and the view never goes over the top
+    expect(turnLook(0, 0, 0, -99999, 0.004)[1]).toBe(MAX_LOOK);
+    expect(clampLook(-9)).toBe(-MAX_LOOK);
+  });
+});
