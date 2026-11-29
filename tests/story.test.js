@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { Worldgen } from '../src/world/worldgen.js';
 import { planCamp, friendlyGround, CAMP_RADIUS, CAMP_CLEAR_OF_SETTLEMENTS, CAMP_CLEAR_OF_LANDMARKS } from '../src/world/camp.js';
 import { LCELL } from '../src/world/landmarks.js';
+import { Game } from '../src/game/game.js';
+import { BLOCK } from '../src/world/columns.js';
 
 const withCamp = (seed) => {
   const gen = new Worldgen(seed, 'continents');
@@ -57,5 +59,57 @@ describe("Hesper's camp", () => {
     expect(gen.tile(camp.x, camp.z).settled).toBeUndefined();
     gen.setCamp(camp);
     expect(gen.tile(camp.x, camp.z).settled).toBe(true);
+  });
+});
+
+describe('where a Story or Exploration world begins', () => {
+  it('wakes a Story player 8 to 12 tiles from the fire', () => {
+    const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp, s = g.player.spawn;
+    const d = Math.hypot(s.x - c.x, s.z - c.z);
+    expect(d).toBeGreaterThanOrEqual(8);
+    expect(d).toBeLessThanOrEqual(12);
+    expect(g.gen.tile(s.x, s.z).water).toBe(false);
+    expect(g.player.x).toBe(s.x + 0.5);
+    expect(g.story.mode).toBe('story');
+    expect(g.story.seen).toBe(true);
+    expect(g.territories.near(c.x, c.z, 150)).toEqual([]); // the camp keeps clear of the great creatures
+  });
+
+  it('wakes an Exploration player 300 to 700 tiles from it', { timeout: 30000 }, () => {
+    for (const seed of [1, 2]) {
+      const g = new Game(null, { seed, mode: 'exploration' }), c = g.gen.camp, s = g.player.spawn;
+      const d = Math.hypot(s.x - c.x, s.z - c.z);
+      expect(d).toBeGreaterThanOrEqual(300);
+      expect(d).toBeLessThanOrEqual(700);
+      expect(g.gen.tile(s.x, s.z).water).toBe(false);
+      expect(g.story.seen).toBe(false);
+    }
+  });
+
+  it('gives a world saved before modes the same camp, as an Exploration world not yet begun', () => {
+    const a = new Game(null, { seed: 1, mode: 'story' }), b = new Game({ seed: 1 });
+    expect([b.gen.camp.x, b.gen.camp.z]).toEqual([a.gen.camp.x, a.gen.camp.z]);
+    expect(b.story.mode).toBe('exploration');
+    expect(b.story.met).toBe(false);
+    expect(b.story.done).toBe(false);
+  });
+
+  it('keeps the mode and the story in the save', () => {
+    const g = new Game(null, { seed: 1, mode: 'story' });
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    expect(saved.mode).toBe('story');
+    const copy = new Game(saved);
+    expect(copy.story.mode).toBe('story');
+    expect(copy.story.toJSON()).toEqual(g.story.toJSON());
+  });
+
+  it("will not let the camp's ground be dug or its pieces broken", () => {
+    const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
+    const h = g.gen.tile(c.x + 1, c.z + 1).h;
+    expect(g.mineProblem({ x: c.x + 1, z: c.z + 1, y: h - BLOCK, face: 'top' })).toMatch(/Hesper/);
+    g.primary(c.x, c.z);
+    g.primary(c.x, c.z);
+    g.primary(c.x, c.z);
+    expect(g.world.get(c.x, c.z)?.t).toBe('campfire');
   });
 });

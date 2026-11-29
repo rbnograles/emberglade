@@ -38,6 +38,8 @@ import { rockAt } from '../world/caveview.js';
 import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals } from './goals.js';
+import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
+import { campFor, friendlyGround, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
 
 export const DAY_SECONDS = 480;
@@ -244,6 +246,9 @@ export class Game {
     this.quests = new Quests(this, save?.quests); // the jobs villagers have asked for
     this.encounters = new Encounters(save?.encounters);
     this.territories = new Territories(this, save?.territories); // where the great creatures keep, and what has befallen them
+    // Hesper's camp, kept clear of the great creatures, and the story that begins there
+    this.gen.setCamp(campFor(this.gen, (x, z) => !this.territories.near(x, z, CAMP_CLEAR_OF_TERRITORY).length));
+    this.story = new Story(this, made?.mode, save?.story);
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
     this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to SSS, and its boards
@@ -256,7 +261,7 @@ export class Game {
     this.selected = save?.selected ?? 0;
     this.player = save?.player ?? { x: 0.5, z: 0.5, health: MAX_HEALTH, hunger: 10, water: CAN_CAPACITY, bed: null };
     // A brand new world starts somewhere random; worlds from before this keep the old start at the origin.
-    this.player.spawn ??= save ? { x: 0, z: 0 } : this.pickSpawn();
+    this.player.spawn ??= save ? { x: 0, z: 0 } : this.pickSpawn(setup?.mode);
     if (!save) {
       this.player.x = this.player.spawn.x + 0.5;
       this.player.z = this.player.spawn.z + 0.5;
@@ -320,39 +325,64 @@ export class Game {
     this.villagers = new Villagers(this);
   }
 
-  // Where a new world begins: genuinely random safe wilderness, not a settlement chosen afterward.
-  pickSpawn() { return this.wildSpawn(); }
+  // Where a new world begins: beside Hesper's camp in Story, a long walk from it in Exploration, and
+  // genuinely random safe wilderness for a world made without a mode.
+  pickSpawn(mode = null) {
+    if (mode === 'story') return this.storySpawn();
+    if (mode === 'exploration') return this.exploreSpawn();
+    return this.wildSpawn();
+  }
 
   // A friendly place in the wild: gentle lowland with trees close by and fresh water not far off.
   wildSpawn() {
-    const lowland = new Set(['meadow', 'autumn', 'blossom', 'pine']);
+    const clear = (x, z) => !this.territories.near(x, z, CAMP_CLEAR_OF_TERRITORY).length; // never beside a great creature
     for (let attempt = 0; attempt < 1500; attempt++) {
       const x = Math.round((Math.random() - 0.5) * 9000), z = Math.round((Math.random() - 0.5) * 9000);
-      const t = this.gen.tile(x, z);
-      if (t.water || t.shore || t.land || !lowland.has(t.biome) || this.gen.object(x, z) || this.gen.settlementAt(x, z)) continue;
-      // well clear of the two harsh regions: they are places to travel to, not to wake up beside
-      const far = (c, r) => Math.hypot(x - c.x, z - c.z) > r;
-      if (!far(this.gen.frostCentre, this.gen.type.frost + 800) || !far(this.gen.heatCentre, this.gen.type.heat + 800)) continue;
-      // and within a few minutes' walk of the sea, so both the land and the ocean are there to explore
-      let sea = false;
-      for (let k = 0; k < 16 && !sea; k++) {
-        const b = (k / 8) * Math.PI * 2, r = k < 8 ? 350 : 700;
-        sea = this.gen.tile(Math.round(x + Math.cos(b) * r), Math.round(z + Math.sin(b) * r)).salt;
-      }
-      if (!sea) continue;
-      let trees = 0, pond = false;
-      for (let dz = -24; dz <= 24; dz += 2) {
-        for (let dx = -24; dx <= 24; dx += 2) {
-          const n = this.gen.tile(x + dx, z + dz);
-          if (n.water && !n.salt) pond = true;
-          if (Math.abs(dx) <= 10 && Math.abs(dz) <= 10 && this.gen.object(x + dx, z + dz)?.t.startsWith('tree_')) trees++;
-        }
-      }
-      if (trees < 3 || !pond) continue;
-      if (this.territories.near(x, z, 150).length) continue; // never beside a great creature
-      return { x, z };
+      if (friendlyGround(this.gen, x, z, 0, clear)) return { x, z };
     }
     return { x: 0, z: 0 };
+  }
+
+  // Story: open ground about STORY_START tiles south of Hesper's fire, on the first free tile of rings
+  // around that point that is 8 to 12 tiles from the fire.
+  storySpawn() {
+    const camp = this.gen.camp;
+    if (!camp) return this.wildSpawn();
+    const fx = camp.x + 0.5, fz = camp.z + 0.5;
+    for (let ring = 0; ring <= 6; ring++) {
+      const n = Math.max(1, ring * 8);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const x = Math.floor(fx + Math.cos(a) * ring), z = Math.floor(fz + STORY_START + Math.sin(a) * ring);
+        const d = Math.hypot(x + 0.5 - fx, z + 0.5 - fz), t = this.gen.tile(x, z);
+        if (d < 8 || d > 12 || t.water || t.lava || t.ice || t.settled || this.gen.object(x, z)) continue;
+        return { x, z };
+      }
+    }
+    return { x: camp.x, z: camp.z + STORY_START };
+  }
+
+  // Exploration: a friendly start EXPLORE_NEAR to EXPLORE_FAR tiles from Hesper's fire. The asks are
+  // eased in turn (sea, water, trees) when nothing passes; the last resort is any dry lowland there.
+  exploreSpawn() {
+    const camp = this.gen.camp;
+    if (!camp) return this.wildSpawn();
+    const clear = (x, z) => !this.territories.near(x, z, CAMP_CLEAR_OF_TERRITORY).length;
+    const ring = () => {
+      const a = Math.random() * Math.PI * 2, r = EXPLORE_NEAR + 1 + Math.random() * (EXPLORE_FAR - EXPLORE_NEAR - 2);
+      return [Math.round(camp.x + Math.cos(a) * r), Math.round(camp.z + Math.sin(a) * r)];
+    };
+    for (let ease = 0; ease <= 3; ease++) {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        const [x, z] = ring();
+        if (friendlyGround(this.gen, x, z, ease, clear)) return { x, z };
+      }
+    }
+    for (let attempt = 0; attempt < 2000; attempt++) {
+      const [x, z] = ring(), t = this.gen.tile(x, z);
+      if (!t.water && !t.lava && !t.ice && !t.settled && LOWLAND.has(t.biome)) return { x, z };
+    }
+    return this.wildSpawn();
   }
 
   recordCheckpoint(kind, spot = null) {
@@ -461,7 +491,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),
@@ -2206,6 +2236,7 @@ export class Game {
 
   // Why the aimed piece cannot be mined, in words for the player; null when it can.
   mineProblem(block) {
+    if (this.gen.campAt(block.x, block.z)) return "Leave Hesper's camp be: the ground is hers";
     const { x, z } = block, [y0, y1] = this.pieceAt(block), t = this.gen.tile(x, z);
     if (!this.blockInReach(x, z, y0, y1)) return 'Too far away: step closer';
     if (y1 <= BEDROCK) return 'This rock will not break';
@@ -2474,6 +2505,7 @@ export class Game {
     const w = this.world;
     const def = this.held ? ITEMS[this.held.id] : null;
     const obj = w.getAt(tx, tz, level);
+    if (obj?.fixed) return void this.toast("That is Hesper's. Leave it be");
     const tile = this.gen.tile(tx, tz);
     this.emit('swing', { x: tx, z: tz });
 
