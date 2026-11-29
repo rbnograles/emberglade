@@ -635,10 +635,16 @@ addEventListener('wheel', (e) => {
 // E: use what the cursor is on, otherwise the nearest usable thing.
 function interact() {
   // vehicles first: get off the one you are riding, or on the nearest one
+  // a fuel canister in hand goes into the tank of what you are riding, before anything else
+  if (game.player.riding && game.vehicleAction(game.vehicle)?.action === 'refuel') return void (game.refuel(game.vehicle) && sfx('ui'));
   if (game.player.riding) return void game.dismount();
   // one still being built takes its next part; a finished one is boarded
   const near = game.vehicleNear();
   if (near && near.stage !== undefined) return void (game.fitPart(near) && sfx('ui'));
+  // a repair kit or a fuel canister in hand is used on it
+  const act = near && game.vehicleAction(near).action;
+  if (act === 'repair') return void (game.repairVehicle(near) && sfx('ui'));
+  if (act === 'refuel') return void (game.refuel(near) && sfx('ui'));
   // running gear or plating in hand goes onto a finished one
   if (near && game.held && ITEMS[game.held.id].upgrade) return void (game.upgradeVehicle(near) && sfx('ui'));
   if (game.board()) return;
@@ -1433,7 +1439,7 @@ if (import.meta.env.DEV) {
   addEventListener('keydown', (e) => {
     if (e.code !== 'KeyP' || e.repeat || paused || /INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) return;
     game.devPlane();
-    tag.style.display = game.flying ? 'block' : 'none';
+    tag.style.display = game.vehicle?.dev ? 'block' : 'none';
   });
   window.__emberglade = { game, chunks, camera, scene, view, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 }
