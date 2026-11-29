@@ -17,7 +17,7 @@ import { setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
@@ -98,14 +98,16 @@ export const ENEMY_KINDS = {
   // spitters keep their distance and lob glowing spit
   spitter: { hp: 5, speed: 2.2, damage: 1.2, size: 0.85, ranged: true, tint: 0xe0478f },
 };
-// the common creatures have a weakness too, and the mythical ones (rare, three to each biome) join the list
+// the common creatures have a weakness too, and the mythical ones (rare, three to each biome) join
+// the list, then the denizens of the countries (levels 50 to 500) and the wanderers
 for (const [id, edges] of Object.entries(COMMON_EDGES)) Object.assign(ENEMY_KINDS[id], edges);
-Object.assign(ENEMY_KINDS, MYTHICS, WANDERERS);
-Object.assign(LOOT, MYTHIC_LOOT, WANDERER_LOOT);
+Object.assign(ENEMY_KINDS, MYTHICS, DENIZENS, WANDERERS);
+Object.assign(LOOT, MYTHIC_LOOT, DENIZEN_LOOT, WANDERER_LOOT);
 for (const [id, tier] of Object.entries(COMMON_TIERS)) ENEMY_KINDS[id].tier = tier;
 for (const [id, shot] of Object.entries(SHOTS)) ENEMY_KINDS[id].shot = shot;
 const FIRE_SAFE = 4; // creatures keep this far from a campfire
 const WANDER_EVERY = 70; // seconds between chances for one of the wanderers, who keep to no country
+const DENIZEN_EVERY = 60; // seconds between chances for one of the roaming denizens of the country underfoot
 const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
 // The weapons on a castle's tower tops. range: tiles, reload: seconds, hit: damage of one shot, speed:
@@ -215,6 +217,7 @@ export class Game {
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
     this.standAge = 0;
     this.wanderTimer = 90;
+    this.denizenTimer = DENIZEN_EVERY;
     // what the journal has to say so far: creatures met and slain, things held, places walked
     const j = save?.journal ?? {};
     this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
@@ -2971,6 +2974,19 @@ export class Game {
     return this.spawnEnemy(x, z, kind);
   }
 
+  // One of the roaming denizens (the Unique ones), out at the edge of sight in its own country, and
+  // only one no more than ROAM_BELOW levels above the player. Null where none of them would come.
+  trySpawnDenizen() {
+    const p = this.player, a = Math.random() * Math.PI * 2, r = 16 + Math.random() * 8;
+    const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, t = this.gen.tile(Math.floor(x), Math.floor(z));
+    if (t.water || t.lava) return null;
+    const list = (DENIZENS_OF[t.biome] ?? []).filter((k) => !isGreat(DENIZENS[k].tier) && levelOf(k, DENIZENS[k].tier) <= this.progress.level + ROAM_BELOW);
+    if (!list.length) return null;
+    const kind = list[(Math.random() * list.length) | 0];
+    if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
+    return this.spawnEnemy(x, z, kind);
+  }
+
   // A floor in the dark under rock, 10 to 20 tiles from someone underground: something stirs there.
   // Only where no torch, lamp, lantern or fire is within six tiles, and where it has room to stand.
   trySpawnCaveEnemy() {
@@ -3030,6 +3046,12 @@ export class Game {
       this.wanderTimer = WANDER_EVERY;
       if (Math.random() < 0.4) this.trySpawnWanderer();
     }
+    // and the roaming denizens of the country underfoot: one abroad at a time, by day and by night
+    const roamers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].denizen && !e.quest && !e.home && !e.disaster).length;
+    if (this.rules.enemies && this.day >= 2 && !roamers && (this.denizenTimer -= dt) <= 0) {
+      this.denizenTimer = DENIZEN_EVERY;
+      if (Math.random() < 0.5) this.trySpawnDenizen();
+    }
     // where the player has been goes in the journal too
     if ((this.journalScan -= dt) <= 0) {
       this.journalScan = 2;
@@ -3080,7 +3102,7 @@ export class Game {
       const home = e.home && !e.disaster ? this.territories.byKey(e.home) : null;
       const inside = !home || Math.hypot(p.x - home.x, p.z - home.z) <= TERRITORY_RADIUS + 2;
       // land creatures hunt at night; sea creatures hunt whoever is in deep water
-      const roams = spec.mountain || spec.mythic || spec.wanderer || e.cave; // abroad at any hour
+      const roams = spec.mountain || spec.mythic || spec.wanderer || spec.denizen || e.cave; // abroad at any hour
       const wants = (sea ? this.swimming : roams ? true : night) && inside;
       // someone far above or below it, on another floor, is out of its hunting
       const high = !sea && Math.abs(p.y - e.y) >= HUNT_HEIGHT;
@@ -3144,7 +3166,7 @@ export class Game {
           }
           this.emit('spit', { x: e.x, z: e.z, shot });
         }
-      } else if (hunting && d < (sea ? 11 : spec.mythic || spec.wanderer ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
+      } else if (hunting && d < (sea ? 11 : spec.mythic || spec.wanderer || spec.denizen ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
         // creatures on foot find their way round walls, trees, water and cliffs
         const [ux, uz] = sea ? [dx / d, dz / d] : this.chase(e, quarry.x, quarry.z, dt);
         mx = ux * spec.speed * pace * dt;
@@ -3439,7 +3461,7 @@ export class Game {
     this.gainXp(killXp(e.kind, fallen.tier ?? 'common') - xpFor('kill'));
     this.noteCreature(e.kind);
     this.journal.slain[e.kind] = (this.journal.slain[e.kind] ?? 0) + 1;
-    if (fallen.mythic || fallen.wanderer) this.toast(`You have slain the ${LORE[e.kind].name} (${TIER_NAMES[fallen.tier]})`);
+    if (fallen.mythic || fallen.wanderer || fallen.denizen) this.toast(`You have slain the ${LORE[e.kind].name} (${TIER_NAMES[fallen.tier]})`);
     this.quests.slain(e);
     this.giveDrops(LOOT[e.kind] ?? []);
     if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like

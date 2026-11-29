@@ -11,19 +11,19 @@ import { EYE, BONE, WHITE, coat, pair, part } from './animals.js';
 //   and three one-offs: the shark, the kraken and the scorpion.
 // As with the common creatures, each is told apart by outline and colour first: one main colour in
 // three tones, a dark for the limbs, one accent, and the heads, horns and claws drawn oversized.
-const limb = (kind, phase, pivot, v) => ({ kind, phase, pivot, v });
+export const limb = (kind, phase, pivot, v) => ({ kind, phase, pivot, v });
 export const shade = (hex, k) => {
   const f = (s) => Math.max(0, Math.min(255, Math.round(((hex >> s) & 255) * k)));
   return (f(16) << 16) | (f(8) << 8) | f(0);
 };
-const tones = (c, seed) => coat([c, shade(c, 0.88), shade(c, 1.1)], seed);
+export const tones = (c, seed) => coat([c, shade(c, 0.88), shade(c, 1.1)], seed);
 // a coat with a paler belly at and below height y
-const bellied = (c, seed, under, y) => {
+export const bellied = (c, seed, under, y) => {
   const top = tones(c, seed);
   return (x, vy, z) => (vy <= y ? under : top(x, vy, z));
 };
 // a box on one side of the creature: side 0 is +z, side 1 its mirror image
-const sbox = (v, side, x0, y0, z0, x1, y1, z1, c) => (side ? v.box(x0, y0, -1 - z1, x1, y1, -1 - z0, c) : v.box(x0, y0, z0, x1, y1, z1, c));
+export const sbox = (v, side, x0, y0, z0, x1, y1, z1, c) => (side ? v.box(x0, y0, -1 - z1, x1, y1, -1 - z0, c) : v.box(x0, y0, z0, x1, y1, z1, c));
 const glowOf = (c) => shade(c, 0.22);
 
 // A wing as an 'arm' part: a slab that rises and narrows as it goes out from the shoulder.
@@ -137,7 +137,7 @@ export function beast(o) {
 }
 
 // ---- giant: upright on two legs, or robed and drifting with none ----
-function giant(o) {
+export function giant(o) {
   const { c, seed = 80, leg = 4, size = 0.2 } = o;
   const dark = o.dark ?? shade(c, 0.55), eye = o.eye ?? 0xffd24a, [th, tw] = o.torso ?? [5, 6], [hh, hw] = o.head ?? [3, 4];
   const y0 = leg, tz = tw / 2, yT = y0 + th, hz = hw / 2;
@@ -189,7 +189,7 @@ function giant(o) {
 }
 
 // ---- bird: two legs, wings and a beak ----
-function bird(o) {
+export function bird(o) {
   const { c, seed = 90, rx = 3.6, ry = 3, rz = 2.8, leg = 3, neck = 2, size = 0.17 } = o;
   const dark = o.dark ?? shade(c, 0.55), eye = o.eye ?? EYE, beak = o.beak ?? 0xf2a43a;
   const cy = leg + ry - 0.4, mid = Math.round(cy), top = Math.floor(cy + ry - 0.5) + 1, fz = Math.floor(rz - 0.5), fx = Math.floor(rx - 0.5);
@@ -218,7 +218,7 @@ function bird(o) {
 }
 
 // ---- serpent: a long low body with a big head ----
-function serpent(o) {
+export function serpent(o) {
   const { c, seed = 100, len = 9, t = 4, size = 0.19 } = o;
   const dark = o.dark ?? shade(c, 0.6), eye = o.eye ?? 0xffe27a, hz = t / 2, base = o.sea ? 1 : 0;
   const scales = bellied(c, seed, o.belly ?? shade(c, 1.3), base);
