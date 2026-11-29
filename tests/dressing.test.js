@@ -77,6 +77,12 @@ describe('vines', () => {
     }
   });
 
+  it('do not hang over water, where they could not be reached', () => {
+    const count = (n) => Array.from({ length: 400 }, (_, z) => vineAt(gen((x) => (x === 0 ? { h: 10, land: 'stacks' } : x === -1 ? n : {})), 0, z, 1)).filter(Boolean).length;
+    expect(count({})).toBeGreaterThan(0);
+    expect(count({ water: true })).toBe(0);
+  });
+
   it('turn to every side', () => {
     const g = gen((x, z) => (x === 5 && z === 5 ? { h: 8, land: 'canyon' } : {}));
     let found = 0;

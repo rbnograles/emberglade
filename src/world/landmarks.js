@@ -55,23 +55,27 @@ function tower(rand, ruin) {
     }
     if (!ruin) plan.up(x, z, storeys - 1).roof = roofOf(x, z);
   }
-  // the stair: west side, climbing north from the south end
-  plan.at(-1, 1).obj = placed('stone_stairs', { rotation: 3 });
-  plan.up(-1, 1, 1).floor = null;
-  plan.up(-1, 0, 1).floor = 'wood_floor'; // the landing
+  // The stairs climb north (a stair arrives one level up, a tile north of itself) and their feet are
+  // in the open hall. First flight on the west side, to a landing at the north; walk round the east
+  // side to the foot of the second flight in the middle.
+  plan.at(-1, 0).obj = placed('stone_stairs', { rotation: 3 });
+  plan.up(-1, 0, 1).floor = null;
+  plan.up(-1, -1, 1).floor = 'wood_floor'; // the landing
   if (!ruin) {
-    plan.up(-1, 0, 1).obj = placed('stone_stairs', { rotation: 3 });
-    plan.up(-1, 0, 2).floor = null;
-    plan.up(-1, 1, 2).floor = null;
-    plan.up(-1, -1, 2).floor = 'wood_floor';
-    plan.up(0, 0, 2).obj = placed('lantern');
+    plan.up(0, 0, 1).obj = placed('stone_stairs', { rotation: 3 });
+    plan.up(0, 0, 2).floor = null;
+    plan.up(0, -1, 2).floor = 'wood_floor';
+    plan.up(1, 0, 2).obj = placed('lantern');
     plan.up(1, -1, 2).obj = placed('chart_table');
   } else {
     plan.up(0, 0, 1).obj = placed('chest');
     plan.up(0, 0, 1).floor = 'wood_floor'; // the chest never hangs over a hole
     plan.at(1, -1).obj = placed('planter');
   }
-  plan.at(0, 0).obj = placed(ruin ? 'campfire' : 'table');
+  if (ruin) plan.at(0, 0).obj = placed('campfire');
+  else plan.at(1, 1).obj = placed('table');
+  // the landing and the foot of the stairs are never lost to rot
+  if (ruin) for (const [x, z] of [[-1, -1], [0, 0]]) plan.up(x, z, 1).floor = 'wood_floor';
   return plan.cells;
 }
 

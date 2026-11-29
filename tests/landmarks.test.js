@@ -64,12 +64,18 @@ describe('landmarks', () => {
     expect(cell(-2, -2).obj.t).toBe('stone_wall');
     expect(cell(0, 0).floor).toBe('stone_floor');
     expect(g.floorAt(lm.x, lm.z)).toBe('stone_floor');
-    expect(cell(-1, 1).obj.t).toBe('stone_stairs');
-    expect(g.upperAt(lm.x + 1, lm.z, 1).floor).toBe('wood_floor');
-    expect(g.upperAt(lm.x - 1, lm.z, 1).obj.t).toBe('stone_stairs');
-    expect(g.upperAt(lm.x, lm.z, 2).obj.t).toBe('lantern');
+    // both flights have open hall at their feet, and a floor at their tops
+    expect(cell(-1, 0).obj.t).toBe('stone_stairs');
+    expect(cell(-1, 1).obj).toBe(null);
+    expect(g.upperAt(lm.x - 1, lm.z, 1).floor).toBe(null);
+    expect(g.upperAt(lm.x - 1, lm.z - 1, 1).floor).toBe('wood_floor');
+    expect(g.upperAt(lm.x, lm.z, 1).obj.t).toBe('stone_stairs');
+    expect(g.upperAt(lm.x, lm.z + 1, 1).floor).toBe('wood_floor');
+    expect(g.upperAt(lm.x, lm.z, 2).floor).toBe(null);
+    expect(g.upperAt(lm.x, lm.z - 1, 2).floor).toBe('wood_floor');
+    expect(g.upperAt(lm.x + 1, lm.z, 2).obj.t).toBe('lantern');
     expect(g.roofAt(lm.x, lm.z) ?? g.upperAt(lm.x, lm.z, 2).roof).toBeTruthy();
-    expect(g.object(lm.x, lm.z)?.t).toBe('table');
+    expect(g.object(lm.x + 1, lm.z + 1)?.t).toBe('table');
     const ruin = find('ruin');
     expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 1).obj.t).toBe('chest');
     expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 2)).toBe(null);
