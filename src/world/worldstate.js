@@ -1,13 +1,23 @@
 import { cropFor } from './crops.js';
 
 export const TOP_LEVEL = 5; // ground plus five upper storeys
+const TORCH_CHUNK = 16; // the size of the chunks the land is drawn in
 export const STOREY = 1.5; // height of one storey, the same as a wall
 
 // Player changes layered over the generated world.
 // An override is an object {t, ...}; t === 'empty' means the natural object was removed.
 // {since, regrow} on an override makes it disappear again (the natural object returns) after `regrow` days.
 export class WorldState {
-  constructor(gen, saved, savedFloors, savedRoofs, savedUpper) {
+  constructor(gen, saved, savedFloors, savedRoofs, savedUpper, savedTorches) {
+    // Torches set down by the player: "x,z,y" -> { wall }. y is the height of the floor the torch is
+    // over; wall is null for one standing on that floor, or the side of the tile it hangs on
+    // (0 toward +x, 1 +z, 2 -x, 3 -z). They are their own layer, so they can stand in a tunnel.
+    this.torches = new Map();
+    this.torchChunks = new Map(); // chunk "cx,cz" -> the keys of the torches in it, for drawing
+    for (const [key, t] of Object.entries(savedTorches ?? {})) {
+      const [x, z, y] = key.split(',').map(Number);
+      if ([x, z].every(Number.isInteger) && Number.isFinite(y)) this.indexTorch(key, x, z, { wall: Number.isInteger(t?.wall) ? t.wall : null });
+    }
     this.roofs = new Map(Object.entries(savedRoofs ?? {}));
     // Storeys above the ground: "x,z,level" -> { obj, floor, roof }, for level 1 and 2. The ground
     // storey stays in the maps it always used, so worlds saved before upper storeys load unchanged.
@@ -92,6 +102,38 @@ export class WorldState {
   }
 
   upperJSON() { return Object.fromEntries(this.upper); }
+
+  indexTorch(key, x, z, torch) {
+    const chunk = Math.floor(x / TORCH_CHUNK) + ',' + Math.floor(z / TORCH_CHUNK);
+    if (torch) {
+      this.torches.set(key, torch);
+      if (!this.torchChunks.has(chunk)) this.torchChunks.set(chunk, new Set());
+      this.torchChunks.get(chunk).add(key);
+    } else {
+      this.torches.delete(key);
+      this.torchChunks.get(chunk)?.delete(key);
+    }
+  }
+
+  torchAt(x, z, y) { return this.torches.get(x + ',' + z + ',' + y) ?? null; }
+
+  // Set a torch down (or, with null, take it away).
+  setTorch(x, z, y, torch) {
+    this.indexTorch(x + ',' + z + ',' + y, x, z, torch);
+    this.changed(x, z);
+  }
+
+  // The torches of one chunk: [{ x, z, y, wall }].
+  torchesIn(cx, cz) {
+    const out = [];
+    for (const key of this.torchChunks.get(cx + ',' + cz) ?? []) {
+      const [x, z, y] = key.split(',').map(Number);
+      out.push({ x, z, y, wall: this.torches.get(key).wall });
+    }
+    return out;
+  }
+
+  torchesJSON() { return Object.fromEntries(this.torches); }
 
   onChange(fn) { this.listeners.push(fn); }
   // ground: the height of the land itself changed there, not just what stands on it

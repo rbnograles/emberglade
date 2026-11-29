@@ -122,7 +122,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   iron_pickaxe: { name: 'Iron pickaxe', tool: 'pickaxe', power: 3, uses: 500, stack: 1, hint: 'LMB: mine rocks' },
   iron_sword: { name: 'Iron sword', weapon: 7, uses: 500, stack: 1, hint: 'LMB: attack' },
   diving_mask: { name: 'Diving mask', armor: 'head', def: 0, air: 2, color: 0x6fc3e8, stack: 1, hint: 'RMB: wear (air lasts twice as long)' },
-  torch: { name: 'Torch', light: true, hint: 'Hold it to light your way at night' },
+  torch: { name: 'Torch', light: true, hint: 'Hold it to light your way. RMB: set it on the ground or a wall' },
   roasted_apple: { name: 'Roasted apple', food: 4, hint: 'C or right click: eat' },
   bread: { name: 'Bread', food: 6, hint: 'C or right click: eat' },
   flower: { name: 'Flower', place: 'flower', hint: 'RMB: place' },

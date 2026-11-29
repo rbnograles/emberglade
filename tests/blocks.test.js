@@ -1,3 +1,4 @@
+import { OBJECTS } from '../src/world/objects.js';
 import { describe, it, expect } from 'vitest';
 import { solids, surfaces, surfaceBelow, ceilingAbove, solidAt, mine, place, rockBetween, columnOf, BLOCK, BEDROCK } from '../src/world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../src/world/blocks.js';
@@ -441,7 +442,7 @@ describe('mining the ground', () => {
     put(g, 1, 0, -29.5);
     expect(g.mineProblem({ x: 0, z: 0, y: -31, face: 'side', ox: 1, oz: 0, oy: -31 })).toBe('This rock will not break');
     put(g, 0, 0, 0);
-    expect(g.mineProblem(top(0, 1, 2))).toBe('This ground belongs to the settlement');
+    expect(g.mineProblem(top(0, 1, 2))).toBe(null); // a settlement's ground is mined like any other
     expect(g.mineProblem({ x: 0, z: -1, y: 3, face: 'side', ox: 0, oz: 0, oy: 3 })).toBe('Nothing to mine there');
     expect(g.mineProblem(top(-1, 0, -0.9))).toBe('Water would pour in'); // the bed of a pond
     // below the waterline, beside the sea
@@ -592,7 +593,7 @@ describe('placing blocks', () => {
     expect(g.placeBlockProblem(top(1, 0, 0))).toBe(null); // nothing in hand that can be laid: main.js does not call it
     holdItem(g, 'dirt', 9);
     expect(g.placeBlockProblem(top(0, 0, 0))).toBe('You are standing there');
-    expect(g.placeBlockProblem(top(0, 1, 2))).toBe('This ground belongs to the settlement');
+    expect(g.placeBlockProblem(top(0, 1, 2))).toBe(null); // and built on
     expect(g.placeBlockProblem(top(-1, 0, 0))).toBe('It cannot stand on water');
     expect(g.placeBlockProblem({ x: 2, z: 0, y: 2, face: 'top', ox: 2, oz: 0, oy: 2 })).toBe('Something is already there');
     g.world.set(1, 0, { t: 'boulder' });
@@ -754,5 +755,136 @@ describe('drawing changed ground', () => {
     expect(grass[1]).toBeGreaterThan(grass[0]); // grass is green
     expect(dug[1] - dug[0]).toBeLessThan(grass[1] - grass[0]); // two tiles down into it is stone or ore
     expect(laid[1] - laid[0]).toBeLessThan(grass[1] - grass[0]); // laid stone
+  });
+});
+
+describe('torches set down', () => {
+  // a hill 6 high on tiles 1..3 of row 0, with a tunnel 2 high at ground level through 1 and 2
+  const HILL = { '1,0': { h: 6, hollows: [[0, 2]] }, '2,0': { h: 6, hollows: [[0, 2]] }, '3,0': { h: 6 }, '1,1': { h: 6 }, '1,-1': { h: 6 }, '2,1': { h: 6 }, '2,-1': { h: 6 } };
+  // the wall of tile (wx, wz) seen from the open tile (ox, oz), aimed at height y
+  const wallOf = (wx, wz, ox, oz, y) => ({ x: wx, z: wz, y, face: 'side', ox, oz, oy: y });
+
+  it('stands on open ground and on a tunnel floor', () => {
+    const g = madeWorld(HILL);
+    holdItem(g, 'torch', 3);
+    expect(g.placeTorch(top(0, 1, 0))).toBe(true);
+    expect(g.world.torchAt(0, 1, 0)).toEqual({ wall: null });
+    expect(count(g, 'torch')).toBe(2);
+    put(g, 1, 0, 0);
+    // the tunnel floor: the block under it is at -0.5, its top face at 0
+    expect(g.placeTorch(top(2, 0, 0))).toBe(true);
+    expect(g.world.torchAt(2, 0, 0)).toEqual({ wall: null });
+  });
+
+  it('hangs on whichever wall it is aimed at, over the floor beside that wall', () => {
+    const g = madeWorld(HILL);
+    put(g, 1, 0, 0);
+    holdItem(g, 'torch', 4);
+    expect(g.torchSpot(wallOf(1, 1, 1, 0, 1))).toEqual({ x: 1, z: 0, y: 0, wall: 1 });
+    expect(g.torchSpot(wallOf(1, -1, 1, 0, 1.5))).toEqual({ x: 1, z: 0, y: 0, wall: 3 });
+    expect(g.torchSpot(wallOf(3, 0, 2, 0, 1))).toEqual({ x: 2, z: 0, y: 0, wall: 0 });
+    expect(g.torchSpot(wallOf(0, 0, 1, 0, 1))).toEqual({ x: 1, z: 0, y: 0, wall: 2 });
+    expect(g.placeTorch(wallOf(1, 1, 1, 0, 1))).toBe(true);
+    expect(g.world.torchAt(1, 0, 0)).toEqual({ wall: 1 });
+    expect(g.world.torchesIn(0, 0)).toEqual([{ x: 1, z: 0, y: 0, wall: 1 }]);
+  });
+
+  it('refuses a roof, water, rock, a second torch, and what is out of reach', () => {
+    const g = madeWorld({ ...HILL, '-1,0': { h: -0.3, water: true, salt: true, bed: -4 }, '0,1': { h: 1 } });
+    holdItem(g, 'torch', 9);
+    expect(g.torchProblem({ x: 1, z: 0, y: 2, face: 'bottom', ox: 1, oz: 0, oy: 1.5 })).toBe('A torch needs a floor or a wall');
+    expect(g.torchProblem(top(9, 0, 0))).toBe('Too far away: step closer');
+    expect(g.torchProblem(wallOf(0, 1, -1, 1, -0.5))).toBe(null); // beside the bank, on dry ground at 0
+    expect(g.torchProblem(top(-1, 0, -0.3))).toBe('It cannot stand on water');
+    g.placeTorch(top(0, -1, 0));
+    expect(g.torchProblem(top(0, -1, 0))).toBe('A torch is already there');
+    expect(g.placeTorch(top(0, -1, 0))).toBe(false);
+    expect(count(g, 'torch')).toBe(8);
+  });
+
+  it('is taken back with a click, and nothing is mined', () => {
+    const g = madeWorld(HILL);
+    holdItem(g, 'torch', 1);
+    g.placeTorch(top(0, 1, 0));
+    expect(count(g, 'torch')).toBe(0);
+    expect(g.torchUnder(top(0, 1, 0))).toEqual({ x: 0, z: 1, y: 0 });
+    g.primary(0, 1, top(0, 1, 0));
+    expect(g.world.torchAt(0, 1, 0)).toBe(null);
+    expect(count(g, 'torch')).toBe(1);
+    expect(g.gen.tile(0, 1).h).toBe(0);
+  });
+
+  it('falls when its floor or its wall is mined, or a block is laid where it stands', () => {
+    const g = madeWorld(HILL);
+    put(g, 1, 0, 0);
+    holdItem(g, 'torch', 3);
+    g.placeTorch(top(2, 0, 0)); // standing in the tunnel
+    g.placeTorch(wallOf(1, 1, 1, 0, 1)); // hanging on the wall of tile 1,1
+    put(g, 0, 0, 0);
+    g.placeTorch(top(0, 1, 0)); // standing outside
+    expect(count(g, 'torch')).toBe(0);
+    holdItem(g, 'rime_pickaxe');
+    put(g, 1, 0, 0);
+    swing(g, top(2, 0, 0), 9); // the floor under the first
+    expect(g.world.torchAt(2, 0, 0)).toBe(null);
+    swing(g, wallOf(1, 1, 1, 0, 1), 9); // the wall behind the second, at head height
+    expect(g.world.torchAt(1, 0, 0)).toBe(null);
+    expect(count(g, 'torch')).toBe(2);
+    put(g, 0, 0, 0);
+    g.inv.slots[1] = { id: 'dirt', n: 1 };
+    g.selected = 1;
+    g.placeBlock({ x: 0, z: 1, y: -0.5, face: 'top', ox: 0, oz: 1, oy: 0 });
+    expect(g.world.torchAt(0, 1, 0)).toBe(null);
+    expect(count(g, 'torch')).toBe(3);
+  });
+
+  it('is saved, loaded, and left behind when a world is moved to a fresh start', () => {
+    const g = new Game({ seed: 3 }), [x, z] = plainTile(g.gen), h = g.gen.tile(x, z).h;
+    g.world.setTorch(x, z, h, { wall: null });
+    g.world.setTorch(x + 1, z, h, { wall: 2 });
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    const again = new Game(saved);
+    expect(again.world.torchAt(x, z, h)).toEqual({ wall: null });
+    expect(again.world.torchAt(x + 1, z, h)).toEqual({ wall: 2 });
+    expect(again.world.torchesIn(Math.floor(x / 16), Math.floor(z / 16)).length).toBeGreaterThan(0);
+    const moved = new Game({ ...saved, gen: saved.gen - 1 });
+    expect(moved.world.torches.size).toBe(0);
+  });
+});
+
+describe('settlement ground', () => {
+  it('is mined and built on like any other', () => {
+    const g = madeWorld({ '1,0': { h: 2, settled: true } });
+    holdItem(g, 'rime_pickaxe');
+    swing(g, top(1, 0, 2), 9);
+    expect(g.gen.tile(1, 0).h).toBe(1);
+    holdItem(g, 'dirt', 1);
+    expect(g.placeBlock(top(1, 0, 1))).toBe(true);
+    expect(g.gen.tile(1, 0).h).toBe(1.5);
+  });
+
+  it('gives up what a real settlement built when the ground under it goes, for good', () => {
+    const g = new Game({ seed: 3 });
+    let found = null;
+    for (const st of g.gen.settlementsNear(0, 0, 4000)) {
+      for (let dx = -st.radius; dx <= st.radius && !found; dx++) for (let dz = -st.radius; dz <= st.radius && !found; dz++) {
+        const x = st.x + dx, z = st.z + dz, t = g.gen.tile(x, z), obj = g.world.get(x, z);
+        if (t.settled && obj && OBJECTS[obj.t].item && !obj.items) found = { x, z, t: obj.t, h: t.h, kind: st.kind };
+      }
+      if (found) break;
+    }
+    expect(found).toBeTruthy();
+    const { x, z, h } = found;
+    Object.assign(g.player, { x: x + 1.5, z: z + 0.5, y: g.gen.tile(x + 1, z).h, vy: 0 });
+    g.player.y = Math.min(g.player.y, h); // close enough in height whatever stands beside it
+    holdItem(g, 'rime_pickaxe');
+    const before = count(g, OBJECTS[found.t].item);
+    swing(g, { x, z, y: Math.floor((h - 0.01) * 2) / 2, face: 'side', ox: x + 1, oz: z, oy: h - 0.5 }, 12);
+    expect(g.gen.tile(x, z).h).toBeLessThan(h);
+    expect(g.world.get(x, z)).toBe(null);
+    expect(count(g, OBJECTS[found.t].item)).toBe(before + 1);
+    const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(again.world.get(x, z)).toBe(null);
+    expect(again.gen.tile(x, z).h).toBeLessThan(h);
   });
 });

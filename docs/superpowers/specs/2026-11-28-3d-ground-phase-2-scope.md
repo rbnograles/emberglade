@@ -47,6 +47,17 @@ The headline of phase 2. Today a shovel moves a tile's ground by half a tile, fo
 - Tests: the two-slab jump assertion that cannot fail; game constants copied into tests as literals; mesher tests for water, dug ground and chunk borders; a test for the spawn guard that can actually fail.
 - Small code items: `roofColour` without `land`; the bare `0.75` in `noRoom`; `cover()` recomputed per face.
 
+## F. Ores and gear (asked for on 2026-11-29; its own build, after the cave view)
+
+Mining needs things worth mining for. Wanted:
+
+- More ores in the rock, diamond among them, each with its own depth and rarity.
+- A tool set and an armour set for each ore tier (diamond tools, diamond armour, and the tiers between), stronger and longer-lasting the rarer the ore.
+- Enhancements for clothing and armour, as tools and weapons have today.
+- Better vehicle parts: hulls, oars, propellers and axles that can be improved.
+
+To settle when this build starts: which ores and in what order; whether new tiers replace or sit above rimeglass and emberglass; what each armour tier protects against; what a clothing enhancement does; what improving a vehicle part changes (speed, depth, storage, wear).
+
 ## E. Not phase 2
 
 - Water (phase 3): canyon rivers, waterfalls, banded shallows.

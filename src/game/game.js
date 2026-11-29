@@ -139,7 +139,7 @@ export class Game {
       if (steps < 0) this.gen.setGround(x, z, mine(col, col.h - by, col.h));
       else this.gen.setGround(x, z, { ...place(col, col.h, col.h + by), put: [[col.h, col.h + by, 'earth']] });
     }
-    this.world = new WorldState(this.gen, save?.world, save?.floors, save?.roofs, save?.upper);
+    this.world = new WorldState(this.gen, save?.world, save?.floors, save?.roofs, save?.upper, keepGround ? save?.torches : null);
     this.lastLevel = 0;
     this.buildShift = 0; // storeys above (+) or below (-) the player's own that building is aimed at
     this.armor = new Inventory(ARMOR_SLOTS.length, save?.armor); // worn items: head, body, feet
@@ -324,7 +324,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
       armor: this.armor.slots, vehicles: this.vehicles.filter((v) => !VEHICLES[v.kind].fly), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), encounters: this.encounters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
@@ -1341,7 +1341,6 @@ export class Game {
     const { x, z } = block, [y0, y1] = this.pieceAt(block), t = this.gen.tile(x, z);
     if (!this.blockInReach(x, z, y0, y1)) return 'Too far away: step closer';
     if (y1 <= BEDROCK) return 'This rock will not break';
-    if (t.settled) return 'This ground belongs to the settlement';
     if (t.lava || t.ice) return 'The ground here cannot be worked';
     const blocks = this.blocksIn(x, z, Math.max(y0, BEDROCK), y1);
     if (!blocks.length) return 'Nothing to mine there';
@@ -1378,6 +1377,7 @@ export class Game {
     for (const [, m] of blocks) this.give(MATERIALS[m].item, 1);
     this.gen.setGround(x, z, { ...next, put: cutPut(t.put, lo, y1) });
     if (next.h !== col.h) this.unseat(x, z);
+    this.dropTorches(x, z, lo, y1);
     this.world.changed(x, z, true);
     this.record('dig');
     return true;
@@ -1422,6 +1422,75 @@ export class Game {
     return true;
   }
 
+  // ---- torches set down ----
+  // Where a torch aimed at this block target would go: { x, z, y, wall }, or null when it is aimed
+  // at an underside. On a floor it stands; against a wall it hangs, over the floor of the open
+  // block beside that wall (the nearest floor within two tiles below, else the aimed height).
+  torchSpot(block) {
+    if (block.face === 'bottom') return null;
+    const x = block.ox, z = block.oz;
+    if (block.face === 'top') return { x, z, y: block.y + BLOCK, wall: null };
+    const dx = block.x - x, dz = block.z - z, floor = surfaceBelow(this.gen.tile(x, z), block.oy + BLOCK);
+    return { x, z, y: floor >= block.oy - 2 ? floor : block.oy, wall: dx > 0 ? 0 : dz > 0 ? 1 : dx < 0 ? 2 : 3 };
+  }
+
+  // Why a torch cannot be set where it is aimed; null when it can.
+  torchProblem(block) {
+    const s = this.torchSpot(block);
+    if (!s) return 'A torch needs a floor or a wall';
+    const t = this.gen.tile(s.x, s.z);
+    if (!this.blockInReach(s.x, s.z, s.y, s.y + PLAYER_HEIGHT)) return 'Too far away: step closer';
+    if (t.water && s.y <= t.h) return 'It cannot stand on water';
+    if (rockBetween(columnOf(t), s.y, s.y + BLOCK) > 0) return 'Something is already there';
+    if (this.world.torchAt(s.x, s.z, s.y)) return 'A torch is already there';
+    return null;
+  }
+
+  // Set the held torch down where it is aimed.
+  placeTorch(block) {
+    if (this.held?.id !== 'torch') return false;
+    const problem = this.torchProblem(block);
+    if (problem) return this.toast(problem), false;
+    const s = this.torchSpot(block);
+    this.inv.removeAt(this.selected, 1);
+    this.world.setTorch(s.x, s.z, s.y, { wall: s.wall });
+    this.emit('inv');
+    return true;
+  }
+
+  // The torch a click on this block target means: one standing on the aimed floor, or hanging on
+  // the aimed wall. { x, z, y } or null.
+  torchUnder(block) {
+    const s = block && this.torchSpot(block);
+    return s && this.world.torchAt(s.x, s.z, s.y) ? { x: s.x, z: s.z, y: s.y } : null;
+  }
+
+  takeTorch(x, z, y) {
+    if (!this.world.torchAt(x, z, y)) return false;
+    this.world.setTorch(x, z, y, null);
+    this.give('torch', 1);
+    return true;
+  }
+
+  // Rock between two heights on a tile has gone, or been laid (`filled`): torches standing on it,
+  // hanging from it, or now buried in it, fall as items.
+  dropTorches(x, z, y0, y1, filled = false) {
+    const fall = (tx, tz, hit) => {
+      for (const t of this.world.torchesIn(Math.floor(tx / 16), Math.floor(tz / 16))) {
+        if (t.x === tx && t.z === tz && hit(t)) this.takeTorch(t.x, t.z, t.y);
+      }
+    };
+    // buried: its own space is where the block went
+    if (filled) return void fall(x, z, (t) => t.y < y1 && t.y + PLAYER_HEIGHT > y0);
+    // its floor is gone
+    fall(x, z, (t) => t.y > y0 && t.y - BLOCK < y1);
+    // its wall is gone: hanging in a tile beside this one, on the side that faces it
+    [[-1, 0], [0, -1], [1, 0], [0, 1]].forEach(([dx, dz], wall) => {
+      // it is fixed at head height: a tile above its floor, half a tile tall
+      fall(x + dx, z + dz, (t) => t.wall === wall && t.y + 1 < y1 && t.y + PLAYER_HEIGHT > y0);
+    });
+  }
+
   // ---- laying blocks ----
   // Why the held earth or stone cannot be laid against the aimed face; null when it can (and
   // when nothing that can be laid is in the hand).
@@ -1430,7 +1499,6 @@ export class Game {
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z), p = this.player, w = this.world;
     if (!this.blockInReach(x, z, y, y + BLOCK)) return 'Too far away: step closer';
     if (y + BLOCK > BUILD_TOP) return 'That is as high as the ground can be built';
-    if (t.settled) return 'This ground belongs to the settlement';
     if (t.water || t.lava || t.ice) return 'It cannot stand on water';
     if (y < BEDROCK || rockBetween(columnOf(t), y, y + BLOCK) > 0) return 'Something is already there';
     if (Math.floor(p.x) === x && Math.floor(p.z) === z && y < p.y + PLAYER_HEIGHT && y + BLOCK > p.y) return 'You are standing there';
@@ -1456,6 +1524,7 @@ export class Game {
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z);
     this.inv.removeAt(this.selected, 1);
     this.gen.setGround(x, z, { ...place(columnOf(t), y, y + BLOCK), put: addPut(t.put, y, y + BLOCK, material) });
+    this.dropTorches(x, z, y, y + BLOCK, true);
     this.world.changed(x, z, true);
     this.emit('hit', { x, z, object: material === 'earth' ? 'dirt' : 'boulder', destroyed: false });
     this.emit('inv');
@@ -1464,6 +1533,9 @@ export class Game {
 
   // ---- left click: use tool / harvest ----
   primary(tx, tz, block = null) {
+    // a torch set down there is taken back before anything is mined
+    const lit = this.buildLevel > 0 ? null : this.torchUnder(block);
+    if (lit) return void this.takeTorch(lit.x, lit.z, lit.y);
     if (this.minesGround(block)) return void this.mineBlock(block);
     if (this.buildLevel > 0) return void this.primaryUpper(tx, tz, this.buildLevel);
     const def = this.held ? ITEMS[this.held.id] : null;
@@ -1757,6 +1829,7 @@ export class Game {
     if (def?.flask) return void this.drinkWater();
     if (def?.vehicle) return void this.launch(tx, tz);
     // a block overhead or in a cliff face is not the tile `hasTarget` speaks for
+    if (held?.id === 'torch' && block) return void this.placeTorch(block);
     if (PLACEABLE[held?.id]) return void (block && this.placeBlock(block));
     if (!hasTarget) return;
     const level = this.buildLevel;
