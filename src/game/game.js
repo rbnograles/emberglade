@@ -2,6 +2,7 @@ import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor } from './progress.js';
+import { Quests } from './quests.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance } from './vehicle-rules.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
@@ -10,7 +11,7 @@ import { normalizeCharacter } from './looks.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, MYTHICS_OF, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, MYTHICS_OF, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
@@ -83,10 +84,12 @@ export const ENEMY_KINDS = {
 };
 // the common creatures have a weakness too, and the mythical ones (rare, three to each biome) join the list
 for (const [id, edges] of Object.entries(COMMON_EDGES)) Object.assign(ENEMY_KINDS[id], edges);
-Object.assign(ENEMY_KINDS, MYTHICS);
-Object.assign(LOOT, MYTHIC_LOOT);
+Object.assign(ENEMY_KINDS, MYTHICS, WANDERERS);
+Object.assign(LOOT, MYTHIC_LOOT, WANDERER_LOOT);
+for (const [id, tier] of Object.entries(COMMON_TIERS)) ENEMY_KINDS[id].tier = tier;
 for (const [id, shot] of Object.entries(SHOTS)) ENEMY_KINDS[id].shot = shot;
 const FIRE_SAFE = 4; // creatures keep this far from a campfire
+const WANDER_EVERY = 70; // and for one of the wanderers, who keep to no country
 const MYTHIC_EVERY = 45; // seconds between chances for a mythical creature to appear
 const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
@@ -164,6 +167,7 @@ export class Game {
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
     this.standAge = 0;
     this.mythicTimer = 60;
+    this.wanderTimer = 90;
     // what the journal has to say so far: creatures met and slain, things held, places walked
     const j = save?.journal ?? {};
     this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
@@ -177,6 +181,7 @@ export class Game {
     this.craftGrid = new Inventory(GRID * GRID, save?.craft);
     this.cursor = null; // stack being carried by the mouse in the inventory panel
     this.goals = new Goals(save?.goals);
+    this.quests = new Quests(this, save?.quests); // the jobs villagers have asked for
     this.encounters = new Encounters(save?.encounters);
     this.progress = new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
     // places the player has pinned on the map: [{x, z, color}], also shown as beacons in the world
@@ -369,7 +374,7 @@ export class Game {
     return {
       seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
-      armor: this.armor.slots, vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), encounters: this.encounters.toJSON(),
+      armor: this.armor.slots, vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
@@ -460,7 +465,7 @@ export class Game {
     return v;
   }
 
-  vehicleName(v) { return ITEMS[v.kind]?.name ?? 'Aircraft'; }
+  vehicleName(v) { return VEHICLES[v.kind].name ?? ITEMS[v.kind]?.name ?? 'Aircraft'; }
 
   vehicleStatus(v = this.vehicle) { return v ? vehicleCondition(this.readyVehicle(v), this.dev) : null; }
 
@@ -579,7 +584,8 @@ export class Game {
     if (held === 'repair_kit' && state.hp < state.maxHp) return { action: 'repair', label: 'Repair' };
     if (state.disabled) return { action: 'disabled', label: 'Needs repair' };
     if (held === 'fuel_canister' && state.powered && state.fuel < state.fuelCapacity) return { action: 'refuel', label: 'Refuel' };
-    return { action: 'board', label: 'Board' };
+    if (held === 'horse_armor' && v.kind === 'horse' && this.player.riding !== v.id) return { action: 'armor', label: 'Armor it' };
+    return { action: 'board', label: VEHICLES[v.kind].mount ? 'Mount' : 'Board' };
   }
 
   // The highest thing to stand on at a spot: the ground, the top of any rock over it, or the water.
@@ -671,6 +677,18 @@ export class Game {
     return true;
   }
 
+  // Armor for a saddled horse: it is a war horse from then on, slower but far harder to bring down.
+  armorMount(v = this.vehicleNear()) {
+    if (!v || v.kind !== 'horse' || this.held?.id !== 'horse_armor' || this.player.riding === v.id) return false;
+    this.inv.removeAt(this.selected, 1);
+    v.kind = 'war_horse';
+    v.hp = VEHICLES.war_horse.maxHp;
+    this.toast('The horse is armored: a war horse now. Press F to ride');
+    this.record('tame:war_horse');
+    this.emit('inv');
+    return true;
+  }
+
   board(v = this.vehicleNear()) {
     if (!v || this.player.riding || v.stage !== undefined) return false;
     if (this.vehicleStatus(v).disabled) {
@@ -743,6 +761,7 @@ export class Game {
   // Take a vehicle you are not riding back into the inventory.
   pickupVehicle(v) {
     if (this.player.riding === v.id) return false;
+    if (VEHICLES[v.kind].mount) return false; // a living thing is ridden, not put in a pack
     // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
     const spec = VEHICLES[v.kind];
     const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
@@ -1214,6 +1233,7 @@ export class Game {
   }
 
   record(key, n = 1) {
+    this.quests.note(key, n);
     this.gainXp(xpFor(key));
     const previous = this.goals.index;
     this.goals.record(key, n);
@@ -2173,7 +2193,9 @@ export class Game {
     const def = held ? ITEMS[held.id] : null;
     const p = this.player;
 
-    if (hasTarget && held?.id === 'wheat' && this.wildlife.handle(this.wildlife.near(tx + 0.5, tz + 0.5))) return;
+    // something an animal wants, or a saddle for one, goes to the animal aimed at before anything else
+    const beast = hasTarget && held ? this.wildlife.near(tx + 0.5, tz + 0.5) : null;
+    if (beast && (held.id === 'saddle' || WILDLIFE[beast.kind].feed === held.id) && this.wildlife.handle(beast)) return;
     if (def?.food) return void this.eatHeld();
     if (def?.armor) return void this.wear(this.selected);
     if (def?.flask) return void this.drinkWater();
@@ -2455,6 +2477,21 @@ export class Game {
     return e;
   }
 
+  // One of the wanderers, out at the edge of sight on dry land. The lesser tiers come far more often.
+  // tier: ask for that one; otherwise the dice choose by WANDER_ODDS.
+  trySpawnWanderer(tier = null) {
+    const p = this.player, a = Math.random() * Math.PI * 2, r = 16 + Math.random() * 8;
+    const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, t = this.gen.tile(Math.floor(x), Math.floor(z));
+    if (t.water || t.lava) return null;
+    if (!tier) {
+      let roll = Math.random() * 100;
+      tier = TIERS.find((id) => (roll -= WANDER_ODDS[id]) < 0) ?? 'common';
+    }
+    const kind = WANDERER_OF[tier];
+    if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
+    return this.spawnEnemy(x, z, kind);
+  }
+
   // A snapper appears out in the deep while you are swimming in the sea.
   trySpawnSeaEnemy() {
     const p = this.player, a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 6;
@@ -2485,6 +2522,12 @@ export class Game {
     }
     const golems = this.enemies.filter((e) => ENEMY_KINDS[e.kind].mountain).length;
     const mythics = this.enemies.filter((e) => ENEMY_KINDS[e.kind].mythic).length;
+    // the wanderers: one abroad at a time as well, not counting any that a hunt has called out
+    const wanderers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].wanderer && !e.quest).length;
+    if (this.rules.enemies && this.day >= 2 && !wanderers && (this.wanderTimer -= dt) <= 0) {
+      this.wanderTimer = WANDER_EVERY;
+      if (Math.random() < 0.4) this.trySpawnWanderer();
+    }
     // mythical creatures: rare, one abroad at a time, each in its own country by day or night
     if (crowd > 0 && this.day >= 3 && !mythics && (this.mythicTimer -= dt) <= 0) {
       this.mythicTimer = MYTHIC_EVERY;
@@ -2528,7 +2571,7 @@ export class Game {
       const sea = !!ENEMY_KINDS[e.kind].sea;
       // land creatures hunt at night; sea creatures hunt whoever is in deep water
       const spec = ENEMY_KINDS[e.kind];
-      const roams = spec.mountain || spec.mythic; // abroad at any hour
+      const roams = spec.mountain || spec.mythic || spec.wanderer; // abroad at any hour
       const hunting = sea ? this.swimming : roams ? true : night;
       if (away < NOTICE) this.noteCreature(e.kind);
       // what it is after: you, or a villager who is nearer to it than you are
@@ -2581,7 +2624,7 @@ export class Game {
           }
           this.emit('spit', { x: e.x, z: e.z, shot });
         }
-      } else if (hunting && d < (sea ? 11 : spec.mythic ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
+      } else if (hunting && d < (sea ? 11 : spec.mythic || spec.wanderer ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
         // creatures on foot find their way round walls, trees, water and cliffs
         const [ux, uz] = sea ? [dx / d, dz / d] : this.chase(e, quarry.x, quarry.z, dt);
         mx = ux * spec.speed * pace * dt;
@@ -2752,7 +2795,9 @@ export class Game {
     this.record('kill');
     this.noteCreature(e.kind);
     this.journal.slain[e.kind] = (this.journal.slain[e.kind] ?? 0) + 1;
-    if (ENEMY_KINDS[e.kind].mythic) this.toast(`You have slain the ${LORE[e.kind].name}`);
+    const fallen = ENEMY_KINDS[e.kind];
+    if (fallen.mythic || fallen.wanderer) this.toast(`You have slain the ${LORE[e.kind].name} (${TIER_NAMES[fallen.tier]})`);
+    this.quests.slain(e);
     this.giveDrops(LOOT[e.kind] ?? []);
   }
 
@@ -2849,6 +2894,7 @@ export class Game {
     }
     this.wildlife.tick(dt);
     this.villagers.tick(dt);
+    this.quests.tick(dt);
     this.encounters.step(this, dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);

@@ -38,7 +38,7 @@ function wing(side, y, z0, span, c, edge) {
 }
 
 // ---- beast: four legs ----
-function beast(o) {
+export function beast(o) {
   const { c, seed = 70, rx = 4.4, ry = 2.6, rz = 2.6, leg = 4, neck = 0, size = 0.17 } = o;
   const dark = o.dark ?? shade(c, 0.5), eye = o.eye ?? 0xffd24a, [hl, hh, hw] = o.head ?? [4, 4, 4];
   const cy = leg + ry - 0.4, mid = Math.round(cy), top = Math.floor(cy + ry - 0.5) + 1, fz = Math.floor(rz - 0.5), fx = Math.floor(rx - 0.5);
@@ -372,4 +372,18 @@ export const MYTHIC_RIGS = {
   megalodon: megalodon(),
   kraken: kraken(),
   leviathan: serpent({ c: 0x2f8f7a, seed: 152, sea: true, fins: 0x8fe6c8, crest: 0x8fe6c8, belly: 0xe0f0d8, len: 12, t: 4, size: 0.21 }),
+};
+
+// ---- the wanderers: one to each tier (see WANDER_ROWS in game/mythics.js) ----
+// The same builders, dressed so each reads at a glance against the thirty-six: a green hound, a
+// black-and-gold bird, a figure of pale crystal, a three-headed swamp beast, a tusked purple hill,
+// and a giant in black and gold that nothing else is coloured like.
+const GOLD = 0xf2c94c;
+export const WANDERER_RIGS = {
+  mosshound: beast({ c: 0x6f8a5a, seed: 160, belly: 0xa8b88a, snoutC: 0xa8b88a, ears: 2, fangs: true, tail: 'bush', tip: 0x4f6a3a, eye: 0xffe27a, stripes: 0x4f6a3a, rx: 4, ry: 2.3, rz: 2.2, size: 0.15 }),
+  stormcrow: bird({ c: 0x2f3f5a, seed: 161, face: 0x1f2a40, wing: 0x1a2236, wingEdge: GOLD, crest: GOLD, plume: GOLD, belly: 0x4a5f80, span: 9, eye: 0xffe27a, beak: GOLD, size: 0.17 }),
+  glasswalker: giant({ c: 0x9fdcf5, seed: 162, face: 0x2a3a4a, eye: WHITE, arms: 'claw', clawC: 0xe8fbff, horns: 'crown', hornC: 0xe8fbff, accent: WHITE, belly: 0xd6f3ff, torso: [7, 6], leg: 6, dark: 0x5f9fc0, glow: 0x1c3a4a }),
+  hydra: beast({ c: 0x3f7a5a, seed: 163, heads: 3, neck: 3, fangs: true, tail: 'long', tip: 0xb8f25a, spikes: 0x2a5a40, belly: 0xc9d6a8, snoutC: 0x5a9a70, eye: 0xff5a2a, thick: true, rx: 5.2, ry: 3, rz: 3.2, head: [5, 4, 4], snout: 3, claws: true, size: 0.19 }),
+  behemoth: beast({ c: 0x5a4a6a, seed: 164, thick: true, hump: true, rx: 5.6, ry: 3.9, rz: 3.7, leg: 5, head: [5, 6, 6], tusks: 2, horns: 'bull', hornC: BONE, spikes: 0x3a2a4a, belly: 0x8a7a9a, snoutC: 0x8a7a9a, foot: 0x2a2030, eye: 0xff5a2a, tail: 'club', tip: BONE, size: 0.2 }),
+  titan: giant({ c: 0x2a2630, seed: 165, accent: GOLD, belly: GOLD, horns: 'crown', hornC: GOLD, eye: HOT, mouth: FIRE, brow: GOLD, fist: 0x16141a, club: GOLD, torso: [8, 8], head: [4, 6], leg: 6, dark: 0x16141a, glow: 0x3a2a08, size: 0.21 }),
 };
