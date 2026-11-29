@@ -320,6 +320,49 @@ function courtOffset(anchor, grid) {
   return Math.max(CLIFF_EDGE, Math.min(CELL - 1 - CLIFF_EDGE, local)) - local;
 }
 
+// The great gate of the outer ward, between its two gate towers (x = cx-2 .. cx+2, z = gateZ-3 ..
+// gateZ+1). The passage is two storeys high under a dressed stone arch on fluted pillars, with lanterns
+// on the jambs, a ribbed vault and a portcullis raised into it where it crosses the curtain wall. Over
+// it a hall that the wall-walk runs through: the castle's crest between two banners on its front,
+// windows to the ward behind. On its roof a turret with a rose window rises under a spire.
+function grandGate(plan, cx, gateZ, wall) {
+  const z0 = gateZ - 3, z1 = gateZ + 1; // the inner face, toward the ward, and the outer face
+  const at = (x, z, l) => (l ? plan.up(cx + x, z, l) : plan.at(cx + x, z));
+  const put = (x, z, l, t, extra) => { at(x, z, l).obj = t && placed(t, extra); };
+  for (let z = z0; z <= z1; z++) {
+    // the inner face looks into the ward, so it is turned round and its left and right swap
+    const inner = z === z0, turn = inner ? { rotation: 3 } : undefined, face = inner || z === z1;
+    const sides = (left, right) => (inner ? [right, left] : [left, right]);
+    const [archL, archR] = sides(...(z === gateZ ? ['portcullis_l', 'portcullis_r'] : ['great_arch_l', 'great_arch_r']));
+    for (let x = -2; x <= 2; x++) {
+      for (let l = 0; l <= 4; l++) Object.assign(at(x, z, l), { obj: null, roof: null, floor: l === 0 || l === 2 || l === 3 ? 'stone_floor' : null });
+      if (Math.abs(x) === 2) {
+        // the jambs and the passage walls
+        put(x, z, 0, face ? 'arch_pilaster' : wall, turn);
+        put(x, z, 1, face ? 'arch_pilaster_top' : wall, turn);
+      } else put(x, z, 1, x < 0 ? archL : x > 0 ? archR : z === gateZ ? 'portcullis' : 'great_arch', turn);
+    }
+  }
+  // the hall: its front, its back, and open to the wall-walk at either side
+  ['corbel_wall', 'banner_wall', 'crest_wall', 'banner_wall_blue', 'corbel_wall'].forEach((t, i) => put(i - 2, z1, 2, t));
+  ['corbel_wall', 'window', 'crest_wall', 'window', 'corbel_wall'].forEach((t, i) => put(i - 2, z0, 2, t, { rotation: 3 }));
+  // the roof: battlements front and back, and the turret between them
+  for (let x = -2; x <= 2; x++) for (const z of [z0, z1]) put(x, z, 3, 'battlement');
+  for (let z = gateZ - 2; z <= gateZ; z++) for (let x = -1; x <= 1; x++) {
+    if (!x && z === gateZ - 1) continue; // inside
+    const mid = !x || z === gateZ - 1;
+    // the middle of each side: an arrow loop on the lower storey, and a window above (the rose in front)
+    const rotation = z === gateZ ? 1 : z === gateZ - 2 ? 3 : x < 0 ? 2 : 0;
+    put(x, z, 3, mid ? 'slit_window' : wall, mid ? { rotation } : undefined);
+    put(x, z, 4, mid ? (z === gateZ ? 'rose_window' : 'slit_window') : wall, mid ? { rotation } : undefined);
+    at(x, z, 4).floor = 'stone_floor';
+  }
+  at(0, gateZ - 1, 4).floor = 'stone_floor';
+  at(0, gateZ - 1, 4).roof = 'spire';
+  // lanterns either side of the way in, on the ward side
+  for (const x of [-2, 2]) put(x, z0 - 1, 0, 'lantern');
+}
+
 function outerWard(plan, court, wall) {
   const { dx: cx, dz: cz } = court;
   const floor = (x, z) => plan.floor(x, z, 'stone_floor');
@@ -385,10 +428,8 @@ function outerWard(plan, court, wall) {
   }
   const gateZ = cz + WALL;
   for (const dx of [-5, 5]) tower(cx + dx, gateZ - 1, [[-2, -1, 1], [2, -1, 1]], 'cannon');
-  for (let dx = -1; dx <= 1; dx++) {
-    plan.obj(cx + dx, gateZ, placed('stone_arch'));
-    for (let dz = -2; dz <= 4; dz++) floor(cx + dx, gateZ + dz);
-  }
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -4; dz <= 4; dz++) floor(cx + dx, gateZ + dz);
+  grandGate(plan, cx, gateZ, wall);
   // A broad stone stair runs sideways along the cliff face to the gate.
   for (let dx = 1; dx <= FLIGHTS; dx++) for (let dz = 2; dz <= 4; dz++)
     plan.obj(cx + dx, gateZ + dz, placed('stone_steps', { rotation: 2 }));
