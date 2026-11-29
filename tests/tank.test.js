@@ -128,6 +128,17 @@ describe('the tank on the move', () => {
     expect(14 / (top - 9)).toBeGreaterThan(0.66);
   });
 
+  it('drives into a tunnel it fits rather than cutting the mountain over it', () => {
+    // a mountain from x = 10, with a tunnel through it three high and five wide
+    const tunnel = (x, z) => (x < 10 ? {} : Math.abs(z) <= 2 ? { h: 10, hollows: [[0, 3]] } : { h: 10 });
+    const g = flatWorld(tunnel);
+    const v = ride(g, 'tank');
+    drive(g, 6);
+    expect(g.player.x).toBeGreaterThan(18);
+    expect(v.y).toBe(0);
+    for (let x = 10; x < 18; x++) expect(g.gen.tile(x, 0).h, 'roof at ' + x).toBe(10);
+  });
+
   it('leaves settlements, building plots and water alone, and does no work without fuel', () => {
     const mountain = (x) => (x >= 10 ? { h: 10 } : {});
     const settled = flatWorld(mountain);

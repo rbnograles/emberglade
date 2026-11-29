@@ -608,6 +608,13 @@ export class Game {
     return taken;
   }
 
+  // Is there open air over this tile at a vehicle's height, with ground somewhere below to come down
+  // on? A machine on wheels or tracks drives off an edge into it, however high, and falls.
+  openBelow(v, tile) {
+    const room = Math.min((VEHICLES[v.kind].seat ?? 0) + PLAYER_HEIGHT, 2);
+    return !solidAt(tile, v.y + STEP_LIP + 0.02, v.y + room) && floorBelow(tile, v.y) <= v.y + 1e-6;
+  }
+
   // A machine on wheels or tracks keeps to the ground, down any step it could climb back up. Off a
   // higher edge it falls, rolling on as it goes, and comes down hard (see crashLanding).
   vehicleGravity(v, x, z, dt) {
@@ -809,7 +816,7 @@ export class Game {
   // Step out: onto land beside the vehicle if there is any, otherwise into the water where it floats.
   // The floor a land mount steps to at this spot: up its own climb, down a drop, with room for it and
   // its rider (never asking for more than a tunnel is high). null when there is none.
-  // down: the furthest it will step down (a machine on wheels or tracks drives off any edge, and falls)
+  // down: the furthest it will step down
   mountFloor(v, x, z, down = DROP) {
     const spec = VEHICLES[v.kind];
     return floorFor(this.gen.tile(Math.floor(x), Math.floor(z)), v.y, { up: spec.climb ?? 0.55, down, height: Math.min((spec.seat ?? 0) + PLAYER_HEIGHT, 2) });
@@ -1201,7 +1208,7 @@ export class Game {
         // it is judged by its middle alone until it is clear again.
         const middle = (x, z) => {
           const tile = this.gen.tile(Math.floor(x), Math.floor(z));
-          if (spec.land) return !tile.water && !tile.lava && !this.blocked(x, z) && this.mountFloor(v, x, z, falls(v.kind) ? Infinity : DROP) !== null;
+          if (spec.land) return !tile.water && !tile.lava && !this.blocked(x, z) && (this.mountFloor(v, x, z) !== null || (falls(v.kind) && this.openBelow(v, tile)));
           return spec.dive ? this.deepAt(x, z) : tile.water;
         };
         const ok = (x, z) => middle(x, z) && (dir === null || fits(x, z, dir));
@@ -3414,7 +3421,8 @@ export class Game {
         if (a > hl || b > hw) continue; // only tiles whose middle is under it are its ground
         const t = this.gen.tile(tx, tz), d = Math.hypot(along, across), blade = bladeHeight(v.y, d, climb, SLOPE);
         const room = Math.min((spec.seat ?? 0) + PLAYER_HEIGHT, 2);
-        if (floorFor(t, v.y, { up: climb + SLOPE * d, down: Infinity, height: room }) !== null || this.sparedGround(tx, tz)) continue;
+        const reached = floorFor(t, v.y, { up: climb + SLOPE * d, down: climb, height: room }) !== null || this.openBelow(v, t);
+        if (reached || this.sparedGround(tx, tz)) continue;
         if (this.cutGround(tx, tz, blade, Math.max(t.h, blade + CLEARANCE))) worked = true;
       }
     }

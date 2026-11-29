@@ -116,13 +116,34 @@ describe('vehicles driven off an edge', () => {
     expect(v.y).toBe(0);
   });
 
-  it('leaves a mount to pick its own way down, as before', () => {
+  it('leaves a mount to pick its own way: it will not step off a cliff, though a machine drives off', () => {
     const g = world(cliff(20));
     const v = ride(g, 'horse');
     const crashes = events(g, 'crash');
     drive(g, 4);
-    expect(v.y).toBe(0);
+    expect(v.y).toBe(20); // it stops at the edge
+    expect(g.player.x).toBeLessThan(10);
     expect(v.hp).toBe(VEHICLES.horse.maxHp);
     expect(crashes.length).toBe(0);
+  });
+
+  it('comes down onto a shelf of rock below the edge, not the ground under it', () => {
+    // past the edge, a shelf of rock from 7 to 8 over open ground: the tank lands on the shelf
+    const g = world(cliff(20));
+    for (let x = 10; x < 60; x++) for (let z = -6; z <= 6; z++) Object.assign(g.gen.tile(x, z), { slabs: [[7, 8]] });
+    const v = ride(g, 'tank');
+    const crashes = events(g, 'crash');
+    drive(g, 4);
+    expect(v.y).toBe(8);
+    expect(crashes).toEqual([expect.objectContaining({ drop: 12 })]);
+  });
+
+  it('drives into no rock face, whatever lies below: a mountain with a cave inside is a wall', () => {
+    const g = world((x) => (x < 10 ? 20 : 30));
+    for (let x = 10; x < 60; x++) for (let z = -6; z <= 6; z++) Object.assign(g.gen.tile(x, z), { hollows: [[8, 12]] });
+    ride(g, 'car');
+    drive(g, 4);
+    expect(g.player.x).toBeLessThan(10);
+    expect(g.vehicle.y).toBe(20);
   });
 });
