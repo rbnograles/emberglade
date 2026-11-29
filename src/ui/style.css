@@ -780,14 +780,19 @@ canvas#game { touch-action: none; }
   #menu main { min-height: 0; padding: clamp(10px, 2.2vw, 18px); overflow-y: auto; }
 }
 
-/* ---------- fullscreen icon beside the menu button; the needs warning is a button too ---------- */
-#btn-full { pointer-events: auto; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--cream); background: var(--panel); border: 2px solid rgba(255, 246, 227, 0.25); border-radius: 10px; cursor: pointer; }
-#btn-full:hover { border-color: var(--accent); }
-#btn-full svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+/* ---------- view and fullscreen icons beside the menu button; the needs warning is a button too ---------- */
+#btn-view, #btn-full { pointer-events: auto; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--cream); background: var(--panel); border: 2px solid rgba(255, 246, 227, 0.25); border-radius: 10px; cursor: pointer; }
+#btn-view:hover, #btn-full:hover { border-color: var(--accent); }
+#btn-view.active { color: var(--accent); border-color: var(--accent); background: rgba(30, 24, 21, 0.96); }
+#btn-view svg, #btn-full svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 :fullscreen #btn-full svg { transform: rotate(180deg); }
+#crosshair { position: fixed; left: 50%; top: 50%; z-index: 6; width: 22px; height: 22px; transform: translate(-50%, -50%); pointer-events: none; filter: drop-shadow(0 1px 1px #1e1815); }
+#crosshair::before, #crosshair::after { content: ''; position: absolute; left: 50%; top: 50%; background: #fff6e3; border-radius: 1px; transform: translate(-50%, -50%); }
+#crosshair::before { width: 22px; height: 2px; box-shadow: inset 8px 0 transparent, inset -8px 0 transparent; clip-path: polygon(0 0, 7px 0, 7px 100%, 0 100%, 0 0, 15px 0, 100% 0, 100% 100%, 15px 100%, 15px 0); }
+#crosshair::after { width: 2px; height: 22px; clip-path: polygon(0 0, 100% 0, 100% 7px, 0 7px, 0 0, 0 15px, 100% 15px, 100% 100%, 0 100%, 0 15px); }
 #hungry { pointer-events: auto; cursor: pointer; }
 @media (pointer: coarse) {
-  #btn-full, #btn-pause { width: 30px; height: 30px; }
+  #btn-view, #btn-full, #btn-pause { width: 30px; height: 30px; }
   .touch-bar { gap: 5px; }
   #touch-controls .touch-bar button { padding: 3px 12px; }
   .touch-view { display: none; }

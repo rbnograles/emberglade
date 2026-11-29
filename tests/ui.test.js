@@ -1,5 +1,82 @@
 import { describe, it, expect } from 'vitest';
 
+const fakeElement = (classes = []) => {
+  const names = new Set(classes);
+  const attributes = new Map();
+  return {
+    classList: {
+      add: (...values) => values.forEach(value => names.add(value)),
+      remove: (...values) => values.forEach(value => names.delete(value)),
+      toggle: (value, on) => (on ? names.add(value) : names.delete(value)),
+      contains: value => names.has(value),
+    },
+    setAttribute: (name, value) => attributes.set(name, String(value)),
+    getAttribute: name => attributes.get(name),
+  };
+};
+
+describe('first-person view mode', () => {
+  const setup = async ({ rejectLock = false } = {}) => {
+    const { createViewMode } = await import('../src/ui/view-mode.js');
+    const button = fakeElement();
+    const crosshair = fakeElement(['hidden']);
+    let lockRequests = 0;
+    const canvas = {
+      requestPointerLock: () => {
+        lockRequests++;
+        return rejectLock ? Promise.reject(new Error('denied')) : Promise.resolve();
+      },
+    };
+    const documentRef = {
+      pointerLockElement: null,
+      exits: 0,
+      exitPointerLock() { this.exits++; this.pointerLockElement = null; },
+    };
+    const view = createViewMode({ canvas, button, crosshair, documentRef });
+    return { view, button, crosshair, canvas, documentRef, lockRequests: () => lockRequests };
+  };
+
+  it('starts in third person and toggles button and crosshair state', async () => {
+    const { view, button, crosshair, lockRequests } = await setup();
+    expect(view.active).toBe(false);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(button.classList.contains('active')).toBe(false);
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+
+    view.toggle();
+
+    expect(view.active).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.classList.contains('active')).toBe(true);
+    expect(crosshair.classList.contains('hidden')).toBe(false);
+    expect(lockRequests()).toBe(1);
+  });
+
+  it('releases pointer lock while blocked without leaving first person', async () => {
+    const { view, crosshair, canvas, documentRef } = await setup();
+    view.set(true);
+    documentRef.pointerLockElement = canvas;
+
+    view.updateBlocked(true);
+
+    expect(view.active).toBe(true);
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+    expect(documentRef.exits).toBe(1);
+  });
+
+  it('resets to third person and tolerates rejected pointer lock', async () => {
+    const { view, button, crosshair } = await setup({ rejectLock: true });
+    view.set(true);
+    await Promise.resolve();
+
+    view.reset();
+
+    expect(view.active).toBe(false);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+  });
+});
+
 describe('harvest presentation', () => {
   it('uses a large leafy burst when a bush is destroyed', async () => {
     const effects = await import('../src/render/effects.js');
