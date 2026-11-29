@@ -193,6 +193,7 @@
 @media (max-width: 760px) {
   .history-bar { gap: 4px; }
   :is(#front, #menu) .creator .history-button { padding: 6px 9px; font-size: 12px; }
+  :is(#front, #menu) .creator .creator-tabs button { padding: 8px 11px; font-size: 13px; }
   .wardrobe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :is(#front, #menu) .creator :is(.history-button, .chip, .card-button, .style, .creator-tabs button) { min-height: 40px; }
   :is(#front, #menu) .creator .swatch { width: 40px; height: 40px; }
@@ -231,9 +232,9 @@
   .fd-slots { grid-template-columns: 1fr; }
   .creator { flex-direction: column; gap: 10px; }
   .creator .stage { flex: 0 0 210px; min-height: 0; }
-  #menu .creator-host { height: 520px; }
+  #menu .creator-host { height: 640px; }
   .fd-step[data-step='character'] { overflow-y: auto; }
-  .fd-step[data-step='character'] .creator-host { flex: none; height: 560px; }
+  .fd-step[data-step='character'] .creator-host { flex: none; height: 700px; }
 }
 @media (max-height: 560px) {
   #front { padding: 6px; }

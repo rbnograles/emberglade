@@ -227,3 +227,21 @@ describe('character sheet stat parts', () => {
     expect(statParts(g.progress.stats.strength, g.gearStats.strength, g.outfitStats.strength)).toMatchObject({ gear: 3, outfit: 6 });
   });
 });
+
+describe('crafting an outfit with a full inventory', () => {
+  it('consumes no materials and unlocks no design when the result has no room', async () => {
+    const { RECIPES } = await import('../src/game/crafting.js');
+    const g = newGame();
+    for (let i = 0; i < g.inv.slots.length; i++) g.inv.slots[i] = null;
+    const fillers = Object.keys(ITEMS).filter((id) => !ITEMS[id].outfit && id !== 'fiber' && id !== 'flower');
+    // the materials stay partly in their slots, so crafting frees none
+    g.inv.slots[0] = { id: 'fiber', n: 4 };
+    g.inv.slots[1] = { id: 'flower', n: 2 };
+    for (let i = 2; i < g.capacity; i++) g.inv.slots[i] = { id: fillers[i], n: 1 };
+    const before = JSON.stringify(g.inv.slots);
+    expect(g.quickCraft(RECIPES.find((r) => r.out === 'foragers_wrap'))).toBe(0);
+    expect(JSON.stringify(g.inv.slots)).toBe(before);
+    expect(g.wardrobe.has('foragers_wrap')).toBe(false);
+    expect(g.craftGrid.slots.some(Boolean)).toBe(false);
+  });
+});
