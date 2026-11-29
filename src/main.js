@@ -1162,6 +1162,7 @@ function step(dt) {
   const swimming = game.swimming;
   const riding = game.vehicle;
   playerModel.gliding = game.gliding;
+  playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding ? game.vehicleSpeed(riding) : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
   if (!panels.open) {
     const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
@@ -1186,6 +1187,8 @@ function step(dt) {
     if (playerModel.swing <= 0) playerModel.facing = Math.atan2(mx, mz);
   }
   if (view.active) playerModel.facing = Math.atan2(-Math.sin(fpYaw), -Math.cos(fpYaw));
+  // a rider sits facing where the mount faces (nose along (cos dir, -sin dir)), however it was steered
+  else if (riding && VEHICLES[riding.kind]?.mount) playerModel.facing = (riding.dir ?? 0) + Math.PI / 2;
   const wasGrounded = p.vy === 0;
   // in deep water the jump key swims up and the sprint key dives
   game.physics(dt, !panels.open && (keys.has(K.jump) || controllers.state.jump), !panels.open && (keys.has(K.sprint) || controllers.state.sprint));

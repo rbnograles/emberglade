@@ -29,12 +29,12 @@ export const VEHICLES = {
 // like anything else here. They are not built and cannot be carried; they need no fuel; and the
 // winged one flies as an aircraft does. name: what it is called (it has no item of its own).
 Object.assign(VEHICLES, {
-  horse: { name: 'Horse', mount: true, speed: 8.5, land: true, seat: 1.65, halfLength: 1.1, halfWidth: 0.4, maxHp: 60, protect: 0.2 },
-  // twice a horse's size, half as fast again, far tougher, and it strides up a ledge
-  war_horse: { name: 'War horse', mount: true, speed: 13, land: true, climb: 1.05, seat: 3.3, halfLength: 2.2, halfWidth: 0.8, maxHp: 180, protect: 0.5 },
-  unicorn: { name: 'Unicorn', mount: true, speed: 11.5, land: true, seat: 1.65, halfLength: 1.1, halfWidth: 0.4, maxHp: 70, protect: 0.2 },
-  camel: { name: 'Camel', mount: true, speed: 6.5, land: true, climb: 1.05, seat: 2.1, halfLength: 1.2, halfWidth: 0.5, maxHp: 80, protect: 0.2 },
-  pegasus: { name: 'Pegasus', mount: true, speed: 16, land: true, fly: true, seat: 1.65, halfLength: 1.1, halfWidth: 0.4, maxHp: 60, protect: 0.2 },
+  horse: { name: 'Horse', mount: true, speed: 8.5, land: true, seat: 1.33, halfLength: 1.1, halfWidth: 0.4, maxHp: 60, protect: 0.2 },
+  // half as big again as a horse and half as fast again, far tougher, and it strides up a ledge
+  war_horse: { name: 'War horse', mount: true, speed: 13, land: true, climb: 1.05, seat: 1.995, halfLength: 1.65, halfWidth: 0.6, maxHp: 180, protect: 0.5 },
+  unicorn: { name: 'Unicorn', mount: true, speed: 11.5, land: true, seat: 1.33, halfLength: 1.1, halfWidth: 0.4, maxHp: 70, protect: 0.2 },
+  camel: { name: 'Camel', mount: true, speed: 6.5, land: true, climb: 1.05, seat: 1.5, halfLength: 1.2, halfWidth: 0.5, maxHp: 80, protect: 0.2 },
+  pegasus: { name: 'Pegasus', mount: true, speed: 16, land: true, fly: true, seat: 1.33, halfLength: 1.1, halfWidth: 0.4, maxHp: 60, protect: 0.2 },
 });
 
 export const FUEL_PER_CANISTER = 25;

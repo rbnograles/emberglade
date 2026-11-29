@@ -502,6 +502,15 @@ export class PlayerModel {
       this.legR.rotation.x = -paddle * 0.5;
       if (!submerged) this.group.position.y += Math.sin(clock * 2.6) * 0.05;
     }
+    // astride a mount: sat in the saddle with the legs apart round its barrel and a little forward,
+    // and both hands out in front on the reins. The hips, not the feet, rest on the seat.
+    if (this.seated) {
+      this.legL.rotation.set(-0.35, 0, -0.5);
+      this.legR.rotation.set(-0.35, 0, 0.5);
+      this.armL.rotation.x = -0.55;
+      if (this.swing <= 0) this.armR.rotation.x = -0.55;
+      this.group.position.y -= 0.5 * this.frame.scale.y;
+    } else this.legL.rotation.z = this.legR.rotation.z = 0;
     // drawing a bow: the bow arm lifts level before the chest and the other hand draws the string
     // back to the cheek. The pose deepens with the draw and trembles when held at full.
     const aiming = this.draw > 0 && !this.gliding && !swimming;

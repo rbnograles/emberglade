@@ -41,7 +41,7 @@ const ANIMALS = {
   wild_horse: 'Runs in small herds on open ground and keeps its distance. Offer it a carrot, and once it is tame a saddle makes a mount of it.',
   wild_camel: 'Unhurried, and not much bothered by you or by anything. It likes wheat. Saddled, it is slow but walks up ledges a horse cannot.',
   wild_unicorn: 'White, shy and seldom seen, among the blossom trees. It will come to a flower held out. There is nothing faster to ride.',
-  black_war_horse: 'Twice the size of any other horse, coal black, and in no hurry to be caught. A carrot wins it over in the end. Nothing on four legs is faster to ride but the unicorn, or harder to bring down.',
+  black_war_horse: 'Half as big again as any other horse, coal black, and in no hurry to be caught. A carrot wins it over in the end. Nothing on four legs is faster to ride but the unicorn, or harder to bring down.',
   white_war_horse: 'The white kind, seen on the snow and in the blossom woods. As big, as fast and as strong as the black, and just as rare.',
   wild_pegasus: 'A winged horse of the high rock and the snow. It can be won over with an apple. Saddled, it flies.',
   salamander: 'A little lizard with coals down its back. It lives where nothing else can, and carries emberglass.',

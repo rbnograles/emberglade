@@ -58,10 +58,10 @@ describe('mounts', () => {
       expect(span(world.get(kind), 0), kind).toBeLessThan(3.6);
       expect(span(world.get(kind), 1), kind).toBeGreaterThan(1.6); // taller than its rider's waist by a long way
     }
-    // the war horse: twice a horse, in black or white, with or without barding
+    // the war horse: half as big again as a horse, in black or white, with or without barding
     for (const look of ['war_horse', 'war_horse#white', 'war_horse#barded', 'war_horse#white#barded', 'horse#barded']) expect(world.get(look), look).toBeTruthy();
-    expect(span(world.get('war_horse'), 0) / span(world.get('horse'), 0)).toBeGreaterThan(1.8);
-    expect(span(world.get('war_horse'), 1) / span(world.get('horse'), 1)).toBeGreaterThan(1.8);
+    expect(span(world.get('war_horse'), 0) / span(world.get('horse'), 0)).toBeGreaterThan(1.4);
+    expect(span(world.get('war_horse'), 1) / span(world.get('horse'), 1)).toBeGreaterThan(1.4);
     expect(world.get('war_horse#white').col).not.toEqual(world.get('war_horse').col);
     expect(WILDLIFE.black_war_horse.coat).toBe('black');
     expect(WILDLIFE.white_war_horse.coat).toBe('white');
@@ -76,7 +76,7 @@ describe('mounts', () => {
     expect(VEHICLES.war_horse.speed).toBeGreaterThan(VEHICLES.horse.speed * 1.4); // a war horse is faster, not slower
     expect(VEHICLES.war_horse.protect).toBeGreaterThan(VEHICLES.horse.protect * 2);
     expect(VEHICLES.war_horse.maxHp).toBeGreaterThanOrEqual(VEHICLES.horse.maxHp * 3);
-    expect(VEHICLES.war_horse.halfLength).toBeCloseTo(VEHICLES.horse.halfLength * 2);
+    expect(VEHICLES.war_horse.halfLength).toBeCloseTo(VEHICLES.horse.halfLength * 1.5);
     expect(VEHICLES.camel.climb).toBeGreaterThan(1);
     expect(VEHICLES.pegasus.fly).toBe(true);
     for (const kind of MOUNTS) expect(VEHICLES[kind].fuelCapacity, kind).toBeUndefined(); // hay, not fuel
