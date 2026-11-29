@@ -207,8 +207,10 @@ describe('mounts', () => {
     expect(g.player.x).toBeGreaterThan(x + 6);
     // and it needs no fuel to do it
     expect(g.vehicleStatus(mount).empty).toBeFalsy();
-    // F lands it
+    // F brings it down on open ground nearby, and the rider gets off
     expect(g.dismount()).toBe(true);
+    for (let i = 0; i < 600 && mount.landing; i++) g.physics(0.016, false, false);
+    expect(g.player.riding).toBe(null);
     expect(mount.y).toBeCloseTo(g.topAt(mount.x, mount.z));
   });
 

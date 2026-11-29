@@ -352,8 +352,8 @@ export class Hud {
       car: 'Driving. F to get out',
       tractor: 'On the tractor: it climbs ledges. F to get off',
       tank: 'In the tank: click fires the cannon, and it grinds its way through trees and up slopes. F to get out',
-      plane: ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the aircraft: Space or a push forward takes off. F to get out',
-      helicopter: ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the helicopter: Space or a push forward lifts off. F to get out',
+      plane: ride?.landing ? 'Coming in to land. Space pulls up' : ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the aircraft: Space or a push forward takes off. F to get out',
+      helicopter: ride?.landing ? 'Coming in to land. Space pulls up' : ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the helicopter: Space or a push forward lifts off. F to get out',
       jetski: 'Riding the jet ski. F to get off',
     };
     const status = $('status');
