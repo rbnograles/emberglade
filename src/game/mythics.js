@@ -114,6 +114,17 @@ export const LORE = {
   snapper: { name: 'Snapper', where: 'Deep salt water, at any hour', strong: 'Fast in the water', text: 'A long blue hunter that goes for swimmers. It cannot follow you into a boat.' },
   ...Object.fromEntries(ROWS.map(([id, name, , , , , , , , , , , strong, text]) => [id, { name, strong, text }])),
 };
+// What each creature that attacks from a distance throws. The view draws every kind of shot its own
+// way (see SHOT_LOOKS in render/characters.js), and some fly faster than others (SHOT_SPEED).
+export const SHOTS = {
+  spitter: 'spit', kilncrab: 'fire', manticore: 'barb', kitsune: 'foxfire', bloomwyrm: 'pollen', wyvern: 'venom',
+  icedrake: 'ice', icewraith: 'ice', dragon: 'fire', phoenix: 'fire', chimera: 'fire', basilisk: 'venom',
+  banshee: 'wail', thunderbird: 'bolt',
+};
+export const SHOT_SPEED = { spit: 6.5, pollen: 6, venom: 7, fire: 8, foxfire: 7.5, wail: 7, ice: 10, barb: 11, bolt: 16 };
+// the dragon does not spit once: it breathes a fan of fire
+export const VOLLEYS = { dragon: 3 };
+
 // what hurts the common creatures most, and least
 export const COMMON_EDGES = {
   gloomling: { weak: 'ember', resist: 'gloom' }, brute: { weak: 'venom', resist: 'heavy' }, spitter: { weak: 'ember', resist: 'venom' },

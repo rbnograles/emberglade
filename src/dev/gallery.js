@@ -34,14 +34,23 @@ const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 const cards = world.enemies.map((e) => {
   const k = ENEMY_KINDS[e.kind], card = document.createElement('div');
   card.className = 'card';
-  card.innerHTML = `<h2>${LORE[e.kind].name}</h2><p>${where(e.kind)} · health ${k.hp} · speed ${k.speed} · damage ${k.damage}${k.ranged ? ' · spits' : ''}</p>`;
+  card.innerHTML = `<h2>${LORE[e.kind].name}</h2><p>${where(e.kind)} · health ${k.hp} · speed ${k.speed} · damage ${k.damage}${k.ranged ? ` · throws ${k.shot}` : ''}</p>`;
   $('grid').append(card);
   return card;
 });
 
 $('night').checked = params.has('night');
 $('far').checked = params.has('far');
-$('strike').onclick = () => { for (const e of world.enemies) e.strike = 0.35; };
+// Strike: every creature strikes, and those that throw something throw it, slowly enough to look at
+$('strike').onclick = () => {
+  for (const e of world.enemies) {
+    e.strike = 0.35;
+    const k = ENEMY_KINDS[e.kind];
+    if (!k.ranged) continue;
+    const from = 0.6 + Math.max(0, k.size - 1) * 2.2;
+    world.projectiles.push({ x: e.x, y: from, z: 0, vx: Math.cos(e.dir) * 2.2, vz: -Math.sin(e.dir) * 2.2, vy: -from * 0.25, life: 2.6, shot: k.shot, big: 1 + Math.max(0, k.size - 1) * 0.6 });
+  }
+};
 const held = params.has('angle') ? Number(params.get('angle')) : null;
 if (held !== null) $('turn').checked = false;
 
@@ -81,6 +90,12 @@ function frame(now) {
     e.dir = spin;
     e.moving = $('walk').checked;
     e.strike = Math.max(0, e.strike - dt);
+  }
+  for (const s of [...world.projectiles]) {
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.z += s.vz * dt;
+    if ((s.life -= dt) <= 0) world.projectiles.splice(world.projectiles.indexOf(s), 1);
   }
   view.update(dt, clock);
 

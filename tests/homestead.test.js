@@ -955,6 +955,36 @@ describe('mythical creatures and the journal', () => {
     expect(blow('keen')).toBeCloseTo(1);
   });
 
+  it('has each creature throw its own kind of shot: fire in a fan, lightning fastest, all of it able to land', () => {
+    for (const [kind, spec] of Object.entries(ENEMY_KINDS)) expect(!!spec.shot).toBe(!!spec.ranged);
+    const g = newGame(), p = g.player;
+    g.spawnTimer = g.golemTimer = Infinity;
+    g.mythicTimer = Infinity;
+    g.time = 0.7; // night, so the spitter hunts too
+    const volley = (kind) => {
+      g.projectiles.length = 0;
+      const e = g.spawnEnemy(p.x + 6, p.z, kind);
+      e.cool = 0;
+      g.updateEnemies(1 / 30);
+      g.removeEnemy(e);
+      return [...g.projectiles];
+    };
+    const spit = volley('spitter'), fire = volley('dragon'), bolt = volley('thunderbird');
+    expect(spit.map((s) => s.shot)).toEqual(['spit']);
+    expect(fire.map((s) => s.shot)).toEqual(['fire', 'fire', 'fire']);
+    expect(new Set(fire.map((s) => Math.atan2(s.vz, s.vx).toFixed(2))).size).toBe(3); // spread in a fan
+    expect(fire[0].damage).toBe(ENEMY_KINDS.dragon.damage / 2);
+    expect(bolt[0].shot).toBe('bolt');
+    expect(Math.hypot(bolt[0].vx, bolt[0].vz)).toBeGreaterThan(Math.hypot(fire[1].vx, fire[1].vz) * 1.5);
+    // breathed from high up on a big creature, and it still comes down onto the player
+    expect(fire[1].y).toBeGreaterThan(p.y + 3);
+    g.projectiles.length = 0;
+    g.projectiles.push(fire[1]);
+    g.player.health = 10;
+    for (let i = 0; i < 90 && g.projectiles.length; i++) g.updateProjectiles(1 / 30);
+    expect(g.player.health).toBeLessThan(10);
+  });
+
   it('posts two militia in a village, who run down and kill what raids it', () => {
     const g = newGame();
     const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');

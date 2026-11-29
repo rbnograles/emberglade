@@ -38,6 +38,7 @@ const NOTES = [
 ];
 
 const bulk = (size) => (size < 1 ? 'Small' : size < 1.5 ? 'Large' : size < 2.2 ? 'Huge' : 'Colossal');
+const THROWS = { spit: 'spit', pollen: 'stinging pollen', venom: 'venom', fire: 'fire', foxfire: 'fox-fire', ice: 'shards of ice', barb: 'barbs', bolt: 'lightning', wail: 'a wail' };
 const pace = (speed) => (speed < 2 ? 'Slow' : speed < 2.8 ? 'Steady' : speed < 3.2 ? 'Fast' : 'Very fast');
 const GROUPS = ['Weapons', 'Tools', 'Gear', 'Food and drink', 'Farming', 'Building', 'Vehicles', 'Materials'];
 const groupOf = (def) => (def.weapon ? 'Weapons' : def.tool ? 'Tools' : def.armor ? 'Gear' : def.food || def.water || def.flask ? 'Food and drink'
@@ -154,7 +155,7 @@ export class Journal {
         row.append(el('b', '', label + ' '), value);
         text.append(row);
       };
-      line('strong', 'Strength:', lore.strong + (spec.ranged ? '. Attacks from a distance' : '') + (spec.sea ? '. Only in deep water' : ''));
+      line('strong', 'Strength:', lore.strong + (spec.ranged ? `. Attacks from a distance with ${THROWS[spec.shot] ?? 'spit'}` : '') + (spec.sea ? '. Only in deep water' : ''));
       if (spec.weak) line('weak', 'Weak to:', `${ENHANCEMENTS[spec.weak].name} (half as much damage again)`);
       if (spec.resist) line('resist', 'Shrugs off:', `${ENHANCEMENTS[spec.resist].name} (half damage)`);
       const drops = (LOOT[kind] ?? []).map(([item]) => ITEMS[item].name);

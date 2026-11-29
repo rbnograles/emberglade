@@ -8,7 +8,7 @@ import { normalizeCharacter } from './looks.js';
 import { Wildlife } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, MYTHICS_OF, LORE, COMMON_EDGES } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, MYTHICS_OF, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
@@ -73,6 +73,7 @@ export const ENEMY_KINDS = {
 for (const [id, edges] of Object.entries(COMMON_EDGES)) Object.assign(ENEMY_KINDS[id], edges);
 Object.assign(ENEMY_KINDS, MYTHICS);
 Object.assign(LOOT, MYTHIC_LOOT);
+for (const [id, shot] of Object.entries(SHOTS)) ENEMY_KINDS[id].shot = shot;
 const FIRE_SAFE = 4; // creatures keep this far from a campfire
 const MYTHIC_EVERY = 45; // seconds between chances for a mythical creature to appear
 const NOTICE = 9; // tiles: a creature this close goes into the journal
@@ -138,7 +139,7 @@ export class Game {
     this.spawnTimer = 3;
     this.seaTimer = 6;
     this.golemTimer = 8;
-    this.projectiles = []; // spit in flight: {x, z, y, vx, vz, life, damage}
+    this.projectiles = []; // whatever creatures throw, in flight: {x, z, y, vx, vy, vz, life, damage, shot, big}
     this.bolts = []; // castle tower bolts in flight: {x, y, z, vx, vy, vz, target, life}
     this.towerCool = new Map(); // "x,z" of a tower -> seconds until it can loose again
     this.towerScan = 0;
@@ -2077,8 +2078,16 @@ export class Game {
         if (d < 9 && e.cool <= 0) {
           e.cool = 2.6;
           e.strike = 0.35;
-          this.projectiles.push({ x: e.x, z: e.z, y: e.y + 0.6, vx: (dx / d) * 6.5, vz: (dz / d) * 6.5, life: 2, damage: spec.damage });
-          this.emit('spit', { x: e.x, z: e.z });
+          // Thrown from the creature's head, which on a big one is high up, and aimed down at the
+          // quarry's chest. Each kind of shot has its own speed; the dragon breathes a fan of three.
+          const shot = spec.shot ?? 'spit', fast = SHOT_SPEED[shot], volley = VOLLEYS[e.kind] ?? 1;
+          const from = e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, aim = (prey ? this.ground(prey.x, prey.z) : p.y) + 0.7;
+          for (let i = 0; i < volley; i++) {
+            const turn = (i - (volley - 1) / 2) * 0.2, cos = Math.cos(turn), sin = Math.sin(turn);
+            const ux = (dx / d) * cos - (dz / d) * sin, uz = (dx / d) * sin + (dz / d) * cos;
+            this.projectiles.push({ x: e.x, z: e.z, y: from, vx: ux * fast, vz: uz * fast, vy: ((aim - from) / d) * fast, life: Math.max(1.2, 13 / fast), damage: spec.damage / (volley > 1 ? 2 : 1), shot, big: 1 + Math.max(0, spec.size - 1) * 0.6 });
+          }
+          this.emit('spit', { x: e.x, z: e.z, shot });
         }
       } else if (hunting && d < (sea ? 11 : spec.mythic ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
         // creatures on foot find their way round walls, trees, water and cliffs
@@ -2128,6 +2137,7 @@ export class Game {
     for (const s of [...this.projectiles]) {
       s.x += s.vx * dt;
       s.z += s.vz * dt;
+      s.y += (s.vy ?? 0) * dt;
       s.life -= dt;
       const hit = Math.hypot(s.x - p.x, s.z - p.z) < 0.55 && Math.abs(s.y - p.y - 0.7) < 1.2;
       const wall = OBJECTS[this.world.get(Math.floor(s.x), Math.floor(s.z))?.t]?.block;

@@ -510,6 +510,22 @@ const RIG_GAITS = {
   crawl: { pace: 6, hop: 0.02, sway: 0.12 }, scuttle: { pace: 13, hop: 0.03, sway: 0.05 }, drift: { pace: 3, hop: 0.12, sway: 0.1 },
 };
 
+// How each kind of shot is drawn. size: [across, up, along its flight]. tumble: it turns over and over
+// (otherwise it points the way it flies). trail: pieces strung out behind it, shrinking, in the
+// `tail` colour. flicker: how much it swells and shrinks. jag: how far each piece jumps sideways
+// from frame to frame (lightning). grow: it widens as it travels (a wail).
+const SHOT_LOOKS = {
+  spit: { color: 0xb8f25a, size: [0.22, 0.22, 0.22], tumble: true },
+  pollen: { color: 0xf58fbd, tail: 0xfff0a0, size: [0.2, 0.2, 0.2], tumble: true, trail: 3, gap: 0.22 },
+  venom: { color: 0x8a4fc0, tail: 0x6fae4a, size: [0.26, 0.26, 0.26], tumble: true, trail: 2, gap: 0.26 },
+  fire: { color: 0xffd05a, tail: 0xff4a1a, size: [0.4, 0.4, 0.4], tumble: true, trail: 5, gap: 0.3, flicker: 0.35 },
+  foxfire: { color: 0xc8fbff, tail: 0x3f8fd0, size: [0.3, 0.3, 0.3], tumble: true, trail: 4, gap: 0.26, flicker: 0.4 },
+  ice: { color: 0xeafcff, tail: 0x8fd0f0, size: [0.14, 0.14, 0.75], trail: 2, gap: 0.5 },
+  barb: { color: 0xf3e6cc, tail: 0x5a1f14, size: [0.08, 0.08, 0.7], trail: 1, gap: 0.45 },
+  bolt: { color: 0xffffff, tail: 0xfff27a, size: [0.11, 0.11, 0.8], trail: 5, gap: 0.7, jag: 0.3, flicker: 0.5 },
+  wail: { color: 0xe6dcf8, tail: 0xb8a8c8, size: [0.7, 0.45, 0.07], trail: 2, gap: 0.5, grow: 1.4 },
+};
+
 // Creatures: one jointed figure per entry in game.enemies. Legs step, arms swing and are thrown
 // forward to strike, heads lunge, jaws drop open to bite and tails lash. Each kind keeps its own
 // pace, sways while idle, lunges as it strikes and squashes when hit.
@@ -524,9 +540,9 @@ export class Enemies {
       body: toGeometry(rig.body),
       parts: rig.parts.map((p) => ({ ...p, geometry: toGeometry(p.model).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]) })),
     }]));
-    // spit in flight
-    this.spitGeo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
-    this.spitMat = new THREE.MeshBasicMaterial({ color: 0xb8f25a });
+    // whatever they throw, in flight: unit cubes, stretched and coloured to suit each kind of shot
+    this.shotGeo = new THREE.BoxGeometry(1, 1, 1);
+    this.shotMats = new Map(); // colour -> material
     this.spits = [];
     // castle tower bolts in flight
     this.boltGeo = new THREE.BoxGeometry(0.09, 0.09, 0.8);
@@ -590,20 +606,39 @@ export class Enemies {
         this.scene.remove(v.group);
         this.shown.delete(id);
       }
-    }    // one little glowing cube per projectile
-    const shots = this.game.projectiles;
-    while (this.spits.length < shots.length) {
-      const s = new THREE.Mesh(this.spitGeo, this.spitMat);
-      this.scene.add(s);
-      this.spits.push(s);
     }
-    this.spits.forEach((s, i) => {
-      s.visible = i < shots.length;
-      if (s.visible) {
-        s.position.set(shots[i].x, shots[i].y, shots[i].z);
-        s.rotation.set(clock * 9, clock * 7, 0);
+    // Shots in flight: a head piece and a trail behind it, by the look of its kind. Fire is a fat
+    // tumbling ember with a long red tail, ice a pale shard, lightning a jagged white streak.
+    let used = 0;
+    const piece = (color) => {
+      let m = this.spits[used++];
+      if (!m) {
+        m = new THREE.Mesh(this.shotGeo);
+        this.scene.add(m);
+        this.spits.push(m);
       }
-    });
+      if (!this.shotMats.has(color)) this.shotMats.set(color, new THREE.MeshBasicMaterial({ color }));
+      m.material = this.shotMats.get(color);
+      m.visible = true;
+      return m;
+    };
+    for (const s of this.game.projectiles) {
+      const look = SHOT_LOOKS[s.shot] ?? SHOT_LOOKS.spit, big = s.big ?? 1, [w, h, l] = look.size.map((n) => n * big); // a big creature throws a big shot
+      const speed = Math.hypot(s.vx, s.vy ?? 0, s.vz) || 1, ux = s.vx / speed, uy = (s.vy ?? 0) / speed, uz = s.vz / speed;
+      const age = clock * 30 + s.x * 7; // so two shots do not flicker in step
+      const swell = 1 + (look.flicker ?? 0) * Math.sin(age) + (look.grow ? look.grow * Math.max(0, 1 - s.life / 1.8) : 0);
+      for (let k = 0; k <= (look.trail ?? 0); k++) {
+        const m = piece(k ? look.tail : look.color), back = k * (look.gap ?? 0.3) * big, fade = 1 - k / ((look.trail ?? 0) + 1.5);
+        // lightning jumps about; everything else follows the line of flight
+        const jx = look.jag && k ? (Math.sin(age * 1.7 + k * 5.1) + Math.sin(age * 3.1 + k)) * look.jag * 0.5 : 0;
+        const jy = look.jag && k ? Math.cos(age * 2.3 + k * 3.7) * look.jag * 0.6 : 0;
+        m.position.set(s.x - ux * back - uz * jx, s.y - uy * back + jy, s.z - uz * back + ux * jx);
+        m.scale.set(w * swell * fade, h * swell * fade, l * (look.tumble ? swell * fade : 1));
+        if (look.tumble) m.rotation.set(clock * 9 + k, clock * 7 + k * 2, 0);
+        else m.lookAt(m.position.x + ux, m.position.y + uy, m.position.z + uz);
+      }
+    }
+    for (let i = used; i < this.spits.length; i++) this.spits[i].visible = false;
     // one pale shaft per tower bolt, pointing the way it flies
     const bolts = this.game.bolts ?? [];
     while (this.boltMeshes.length < bolts.length) {
