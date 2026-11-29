@@ -66,7 +66,7 @@ Within a mesa, a canyon floor can carry a river. Everything is derived from the 
 
 ## Maps
 
-Rivers appear on the world map and minimap in the fresh-water blue, with a lighter mark at each waterfall.
+Rivers appear on the world map and minimap in the fresh-water blue. The sea on the maps uses the same five bands as the sea itself. (A mark for each waterfall is not drawn: the maps work from one tile at a time.)
 
 ## Not in this build
 

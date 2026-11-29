@@ -90,6 +90,14 @@ export class WorldState {
     return o ? { obj: { ...o }, floor: null, roof: null } : null;
   }
 
+  // Has the player changed anything on this tile: built, floored, roofed, dug or laid on it?
+  touched(x, z) {
+    const k = x + ',' + z;
+    if (this.over.has(k) || this.floors.has(k) || this.roofs.has(k) || this.seats.has(k) || this.gen.ground?.has(k)) return true;
+    for (let l = 1; l <= TOP_LEVEL; l++) if (this.upper.has(k + ',' + l)) return true;
+    return false;
+  }
+
   // The seats of this tile that have something on them: built, kept in the save, or grown by the world.
   seatsAt(x, z) {
     const stored = this.seats.get(x + ',' + z), grown = this.gen.seatNatural?.(x, z);

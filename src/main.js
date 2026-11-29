@@ -274,7 +274,7 @@ game.on((type, data) => {
   else if (type === 'bolt' && Math.hypot(data.x - p.x, data.z - p.z) < 45) sfx('pick'); // a tower looses
   else if (type === 'dive' || type === 'surface') {
     sfx('splash');
-    particles.burst(p.x, WATER_Y + 0.1, p.z, 0xcfeaff, 10);
+    particles.burst(p.x, game.waterAt(p.x, p.z) + 0.1, p.z, 0xcfeaff, 10);
   }
   else if (type === 'record') {
     if (data.key.startsWith('craft:')) sfx('craft');
@@ -1008,7 +1008,7 @@ function updateGhost() {
   ghost.material.opacity = ok ? 0.7 : 0.55;
   const tile = game.gen.tile(target.x, target.z);
   const base = def.vehicle ? tile.h : game.baseAt(target.x, target.z);
-  const y = def.roof ? base + 1.55 : def.vehicle && !VEHICLES[what].land && tile.water ? WATER_Y + VEHICLES[what].float : base + 0.02;
+  const y = def.roof ? base + 1.55 : def.vehicle && !VEHICLES[what].land && tile.water ? tile.h + VEHICLES[what].float : base + 0.02;
   if (what !== 'door') {
     ghost.position.set(target.x + 0.5, y, target.z + 0.5);
     // turned the way it will stand: stairs by the way they climb, the rest by where the front is
@@ -1193,7 +1193,7 @@ function step(dt) {
   // In first person the world body is always hidden; enclosed vehicles also hide it in third person.
   const presentation = firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null);
   playerModel.group.visible = !presentation.hidePlayer;
-  $('underwater').style.opacity = submerged ? Math.min(0.38, 0.16 + (WATER_Y - p.y) * 0.03) : 0;
+  $('underwater').style.opacity = submerged ? Math.min(0.38, 0.16 + (game.waterAt(p.x, p.z) - p.y) * 0.03) : 0;
   // from below, the surface thins out so the diver and the seabed stay clear
   const waterOpacity = chunks.waterMat.opacity;
   chunks.waterMat.opacity = waterOpacity + ((submerged ? 0.28 : 0.68) - waterOpacity) * Math.min(1, dt * 5);

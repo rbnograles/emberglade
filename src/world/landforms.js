@@ -23,6 +23,12 @@ export const LAYERS = [
   { id: 'stack', land: 'stacks', cell: 44, chance: 0.6, r: [3, 11], h: [12, 35], amp: 0.22, grain: 6, lip: 3, apron: 0, ramp: false, salt: 460 },
 ];
 const STACK = LAYERS.find((l) => l.id === 'stack');
+const MESA = LAYERS.find((l) => l.id === 'mesa');
+const FOUR = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+// Rivers on a canyon floor: the middle of the floor band is a stream, wider where it makes a pool.
+export const STREAM_REACH = 0.45, POOL_REACH = 0.8; // of the half-width of the floor band
+export const STREAM_DEPTH = 0.6, POOL_DEPTH = 1.6; // surface to bed: a stream is waded, a pool swum
+export const RIVER_LEVELS = [0.2, 1.2, 2.2]; // the heights the water stands at, a tile apart
 const PILLAR_CELL = 36, BRIDGE_CELL = 90;
 
 // Tidy the rock above one tile so it obeys the rules: sorted, never touching, and with HEADROOM
@@ -139,10 +145,69 @@ export class Landforms {
   // The canyon cut through a mesa at this spot: 0 on the canyon floor, 1 to 3 on the terraces of
   // its walls, 4 on the uncut top.
   canyon(x, z) {
-    const s = this.world.seed;
-    const a = Math.abs(fbm(x / 130, z / 130, s + 81, 2));
-    const w = 0.03 + 0.03 * (0.5 + 0.5 * fbm(x / 400, z / 400, s + 82, 1));
+    const { a, w } = this.canyonField(x, z);
     return a < w ? 0 : Math.min(4, 1 + Math.floor((a - w) / 0.02));
+  }
+
+  // The field the canyon is cut from: the floor is where `a` is under `w`.
+  canyonField(x, z) {
+    const s = this.world.seed;
+    return {
+      a: Math.abs(fbm(x / 130, z / 130, s + 81, 2)),
+      w: 0.03 + 0.03 * (0.5 + 0.5 * fbm(x / 400, z / 400, s + 82, 1)),
+    };
+  }
+
+  // The height the water of a river stands at near this spot: one of three, the same over a stretch of
+  // the river and a tile higher or lower in the next, so the river steps down in falls.
+  riverLevel(x, z) {
+    const v = fbm(x / 140, z / 140, this.world.seed + 83, 2);
+    return RIVER_LEVELS[Math.max(0, Math.min(2, Math.floor((v + 0.12) / 0.24) + 1))];
+  }
+
+  // The river on the floor of mesa `f` at this spot, or null: { level, pool }. Only well inside the mesa,
+  // so a river never reaches its foot, and only on the canyon floor, along its middle.
+  river(x, z, f) {
+    if (Math.hypot(x - f.x, z - f.z) >= f.r * (1 - MESA.amp) - 4) return null;
+    const { a, w } = this.canyonField(x, z);
+    if (a >= w) return null;
+    const pool = fbm(x / 57, z / 57, this.world.seed + 84, 2) > 0.3;
+    if (a >= w * (pool ? POOL_REACH : STREAM_REACH)) return null;
+    return { level: this.riverLevel(x, z), pool };
+  }
+
+  // Is there a higher stretch of river within two tiles of this one: a waterfall into a plunge pool here?
+  plunge(x, z, f, level) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        if ((!dx && !dz) || Math.abs(dx) + Math.abs(dz) > 2) continue;
+        const n = this.river(x + dx, z + dz, f);
+        if (n && n.level - level >= 0.9) return true;
+      }
+    }
+    return false;
+  }
+
+  // How high the floor must be raised here so that water never stands over dry ground: the floor beside a
+  // river, up to a third of a tile above the water at the edge of it and falling away across the band.
+  // null where nothing is needed.
+  bank(x, z, f) {
+    const { a, w } = this.canyonField(x, z);
+    if (a >= w) return null;
+    let up = -Infinity;
+    const own = this.river(x, z, f);
+    if (own) up = own.level + 0.3; // a river tile that is kept dry (see Worldgen.keepDry)
+    else {
+      if (Math.hypot(x - f.x, z - f.z) < f.r * (1 - MESA.amp) - 4) {
+        const t = Math.min(1, Math.max(0, (a / w - STREAM_REACH) / (1 - STREAM_REACH)));
+        up = this.riverLevel(x, z) + 0.3 - t;
+      }
+      for (const [dx, dz] of FOUR) {
+        const n = this.river(x + dx, z + dz, f);
+        if (n) up = Math.max(up, n.level + 0.3);
+      }
+    }
+    return up === -Infinity ? null : half(up);
   }
 
   // A rock pillar standing on a canyon floor, or null: one possible per small square. Its height
@@ -204,7 +269,7 @@ export class Landforms {
   // base: the tile before them: { h, water, salt, bed }
   // -> { land, h, slabs, dry, bed, shore, biome, path }; only the fields that change are set
   at(x, z, base) {
-    let land = null, rock = 0, path = null, beach = false, shallow = false, biome = null;
+    let land = null, rock = 0, path = null, beach = false, shallow = false, biome = null, mesa = null;
     const slabs = [];
     for (const layer of LAYERS) {
       const f = this.feature(layer, Math.floor(x / layer.cell), Math.floor(z / layer.cell));
@@ -250,7 +315,9 @@ export class Landforms {
         continue;
       }
       if (layer.id === 'mesa') {
-        if (!whole) top = Math.min(top, half((f.h * this.canyon(x, z)) / 4));
+        const cut = this.canyon(x, z);
+        if (!whole) top = Math.min(top, half((f.h * cut) / 4));
+        if (!whole && cut === 0) mesa = f; // on the canyon floor
         const p = this.pillar(f, Math.floor(x / PILLAR_CELL), Math.floor(z / PILLAR_CELL));
         if (p) {
           const d = Math.hypot(x - p.x, z - p.z);
@@ -295,6 +362,16 @@ export class Landforms {
       return { land, biome, dry: true, ...settle(rock, slabs, false) };
     }
     if (base.water && beach) return { land, biome, dry: true, shore: true, ...settle(0, slabs, false) };
+    // the floor of a canyon: a river along the middle of it, or banks that keep the river in
+    if (mesa) {
+      const r = this.river(x, z, mesa);
+      if (r && !this.world.keepDry?.(x, z)) {
+        const deep = r.pool || this.plunge(x, z, mesa, r.level);
+        return { land, biome, water: true, ...settle(r.level, slabs, true), bed: r.level - (deep ? POOL_DEPTH : STREAM_DEPTH) };
+      }
+      const up = this.bank(x, z, mesa);
+      if (up !== null) return { land, biome, dry: true, ...settle(Math.max(base.water ? -Infinity : base.h, up), slabs, false) };
+    }
     const out = { land, biome, ...settle(base.h, slabs, base.water) };
     if (base.water && shallow) out.bed = Math.max(base.bed, -0.9);
     return out;

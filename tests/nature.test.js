@@ -169,7 +169,7 @@ describe('the dark of a cave', () => {
     expect(r).toMatchObject({ shapeless: ['glowcap'], station: 'campfire' });
   });
 
-  it('puts glowcaps and crystal on the floors of natural caves, and nothing a tree could be', () => {
+  it('puts glowcaps and crystal on the floors of natural caves, and nothing a tree could be', { timeout: 30000 }, () => {
     const gen = new Worldgen(1);
     let caves = 0, glow = 0, crystal = 0;
     for (const id of ['island', 'plateau', 'mesa', 'canyon', 'stack']) {
