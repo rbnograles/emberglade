@@ -659,6 +659,11 @@ export class VillagerFigures {
       model.group.position.set(v.x, v.y ?? g.ground(v.x, v.z), v.z);
       model.facing = v.dir;
       if (v.archer) model.setDraw(v.draw);
+      // a villager at their trade carries its tool: a hoe, an axe, a hammer, a bow
+      if (!v.guard && this.itemModels) {
+        const tool = v.tool && this.itemModels.get(v.tool) ? v.tool : null;
+        model.setHeld(tool, tool === 'hunting_bow' ? 'bow' : true);
+      }
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
       if (v.role === 'elder' || v.role === 'guildmaster') this.mark(model, questMark(g, v));
