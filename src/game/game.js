@@ -8,6 +8,7 @@ import { normalizeCharacter } from './looks.js';
 import { Wildlife } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
+import { MYTHICS, MYTHIC_LOOT, MYTHICS_OF, LORE, COMMON_EDGES } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, DIG_STEP, DIG_LIMIT } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
@@ -55,10 +56,10 @@ const DROWN_SECONDS = 1.6; // seconds per heart lost once out of energy in deep 
 // brutes are bigger, slower and hit harder; they start turning up from day 4
 // tint: the colour of the puff a creature leaves when it goes
 export const ENEMY_KINDS = {
-  frostprowler: { hp: 12, speed: 3.2, damage: 1.5, size: 1.1, mountain: true, loot: 'rimeglass', tint: 0x8fe6ff },
+  frostprowler: { hp: 12, speed: 3.2, damage: 1.5, size: 0.9, mountain: true, loot: 'rimeglass', tint: 0x8fe6ff },
   kilncrab: { hp: 16, speed: 1.8, damage: 2, size: 1.15, mountain: true, ranged: true, loot: 'emberglass', tint: 0xff7a2a },
-  gloomling: { hp: 6, speed: 2.5, damage: 1.5, size: 1, tint: 0x5ff0c8 },
-  brute: { hp: 14, speed: 1.9, damage: 2.5, size: 1.6, tint: 0xa85836 },
+  gloomling: { hp: 6, speed: 2.5, damage: 1.5, size: 0.8, tint: 0x5ff0c8 },
+  brute: { hp: 14, speed: 1.9, damage: 2.5, size: 1.25, tint: 0xa85836 },
   // sea: lives in deep water at any hour and hunts swimmers
   snapper: { hp: 9, speed: 2.9, damage: 1.5, size: 1, sea: true, tint: 0x275d85 },
   // golems guard the mountains by day and night: slow, tough, and they hit hard
@@ -66,11 +67,19 @@ export const ENEMY_KINDS = {
   // spitters keep their distance and lob glowing spit
   spitter: { hp: 5, speed: 2.2, damage: 1.2, size: 0.85, ranged: true, tint: 0xe0478f },
 };
+// the common creatures have a weakness too, and the mythical ones (rare, three to each biome) join the list
+for (const [id, edges] of Object.entries(COMMON_EDGES)) Object.assign(ENEMY_KINDS[id], edges);
+Object.assign(ENEMY_KINDS, MYTHICS);
+Object.assign(LOOT, MYTHIC_LOOT);
 const FIRE_SAFE = 4; // creatures keep this far from a campfire
+const MYTHIC_EVERY = 45; // seconds between chances for a mythical creature to appear
+const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
 const TOWER_RANGE = 20; // tiles: a castle tower looses at any creature this close to it
 const TOWER_HIT = 5, TOWER_RELOAD = 1.5, BOLT_SPEED = 24;
 const climbable = (from, to) => to - from <= CLIMB && from - to <= DROP;
+// How far a creature's blow reaches from its middle: a big one strikes, and can be struck, from further off.
+export const reachOf = (kind) => 0.95 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.9;
 const EXPOSURE_SECONDS = 3; // seconds per heart lost for each missing piece of gear in a harsh region
 const COLD_HUNGER = 1; // extra hunger drain when cold with no armor (x2 in total)
 
@@ -118,6 +127,11 @@ export class Game {
     this.towerScan = 0;
     this.standTiles = new Map(); // tile -> can a creature stand on it? Forgotten twice a second.
     this.standAge = 0;
+    this.mythicTimer = 60;
+    // what the journal has to say so far: creatures met and slain, things held, places walked
+    const j = save?.journal ?? {};
+    this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
+    this.journalScan = 0;
     this.knock = null;
     this.vehicles = save?.vehicles ?? []; // boats and submarines: {id, kind, x, z, y, dir}
     this.nextVehicleId = 1 + Math.max(0, ...this.vehicles.map((v) => v.id));
@@ -248,7 +262,24 @@ export class Game {
   }
 
   on(fn) { this.listeners.push(fn); }
-  emit(type, data = {}) { for (const fn of this.listeners) fn(type, data); }
+  emit(type, data = {}) {
+    if (type === 'inv') this.noteItems();
+    for (const fn of this.listeners) fn(type, data);
+  }
+
+  // ---- journal ----
+  // Whatever is in the pack or worn has been held, and is written up in the journal from then on.
+  noteItems() {
+    for (const slot of [...this.inv.slots, ...this.armor.slots]) if (slot) this.journal.items.add(slot.id);
+  }
+
+  // A creature seen up close for the first time gets its page.
+  noteCreature(kind) {
+    if (this.journal.seen.has(kind)) return;
+    this.journal.seen.add(kind);
+    this.toast(`Journal: ${LORE[kind]?.name ?? kind} added to the creature logbook`);
+    this.emit('journal', { kind });
+  }
   toast(text) { this.emit('toast', { text }); }
 
   get held() { return this.inv.slots[this.selected]; }
@@ -267,6 +298,7 @@ export class Game {
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
       armor: this.armor.slots, vehicles: this.vehicles.filter((v) => !VEHICLES[v.kind].fly), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), encounters: this.encounters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
+      journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
   }
 
@@ -1772,6 +1804,19 @@ export class Game {
     return this.spawnEnemy(x, z, kind);
   }
 
+  // A mythical creature of the country around the player, out at the edge of sight. At sea they come
+  // only for someone out on the deep water, in a boat or swimming.
+  trySpawnMythic() {
+    const p = this.player, a = Math.random() * Math.PI * 2, r = 16 + Math.random() * 8;
+    const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, t = this.gen.tile(Math.floor(x), Math.floor(z));
+    const sea = t.water && t.salt, kinds = MYTHICS_OF[sea ? 'ocean' : t.biome];
+    if (!kinds || (t.water && !sea)) return null;
+    if (sea ? t.boiling || t.bed > -2.5 || !this.gen.tile(Math.floor(p.x), Math.floor(p.z)).salt : !this.enemyCanStand(x, z)) return null;
+    const e = this.spawnEnemy(x, z, kinds[(Math.random() * kinds.length) | 0]);
+    if (sea) e.y = t.bed + 1;
+    return e;
+  }
+
   // A snapper appears out in the deep while you are swimming in the sea.
   trySpawnSeaEnemy() {
     const p = this.player, a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 6;
@@ -1801,6 +1846,18 @@ export class Game {
       }
     }
     const golems = this.enemies.filter((e) => ENEMY_KINDS[e.kind].mountain).length;
+    const mythics = this.enemies.filter((e) => ENEMY_KINDS[e.kind].mythic).length;
+    // mythical creatures: rare, one abroad at a time, each in its own country by day or night
+    if (crowd > 0 && this.day >= 3 && !mythics && (this.mythicTimer -= dt) <= 0) {
+      this.mythicTimer = MYTHIC_EVERY;
+      if (Math.random() < 0.35 * Math.min(1.5, crowd)) this.trySpawnMythic();
+    }
+    // where the player has been goes in the journal too
+    if ((this.journalScan -= dt) <= 0) {
+      this.journalScan = 2;
+      const t = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+      this.journal.places.add(t.water && t.salt ? 'ocean' : t.biome);
+    }
     const here = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).biome;
     if (['mountain', 'snow', 'winter', 'ash', 'volcano'].includes(here) && crowd > 0 && golems < Math.max(1, Math.round(2 * crowd))) {
       this.golemTimer -= dt;
@@ -1815,7 +1872,7 @@ export class Game {
       }
     }
     // the first night is quiet, to give a new player time to find their feet
-    if (night && this.day >= 2 && this.enemies.length - seaCount - golems < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
+    if (night && this.day >= 2 && this.enemies.length - seaCount - golems - mythics < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this.spawnTimer = 5;
@@ -1831,12 +1888,15 @@ export class Game {
       const sea = !!ENEMY_KINDS[e.kind].sea;
       // land creatures hunt at night; sea creatures hunt whoever is in deep water
       const spec = ENEMY_KINDS[e.kind];
-      const hunting = sea ? this.swimming : spec.mountain ? true : night;
+      const roams = spec.mountain || spec.mythic; // abroad at any hour
+      const hunting = sea ? this.swimming : roams ? true : night;
+      if (away < NOTICE) this.noteCreature(e.kind);
       // what it is after: you, or a villager who is nearer to it than you are
       const prey = hunting && !sea ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
       const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z));
-      if (!night && !sea && !spec.mountain) e.hp -= dt * 3; // daylight burns the night creatures away
+      const strikeAt = reachOf(e.kind);
+      if (!night && !sea && !roams) e.hp -= dt * 3; // daylight burns the night creatures away
       if (e.poison > 0) {
         // venom or fire from an enhanced weapon: a point of damage a second, and the kill still counts
         e.poison -= dt;
@@ -1872,7 +1932,7 @@ export class Game {
           this.projectiles.push({ x: e.x, z: e.z, y: e.y + 0.6, vx: (dx / d) * 6.5, vz: (dz / d) * 6.5, life: 2, damage: spec.damage });
           this.emit('spit', { x: e.x, z: e.z });
         }
-      } else if (hunting && d < (sea ? 11 : spec.mountain ? 10 : 16) && d > 0.6) {
+      } else if (hunting && d < (sea ? 11 : spec.mythic ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
         // creatures on foot find their way round walls, trees, water and cliffs
         const [ux, uz] = sea ? [dx / d, dz / d] : this.chase(e, quarry.x, quarry.z, dt);
         mx = ux * spec.speed * pace * dt;
@@ -1905,7 +1965,7 @@ export class Game {
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
       // a creature on the ground cannot reach someone on the storey above it
       const level = sea ? 0 : Math.abs((prey ? this.ground(prey.x, prey.z) : p.y) - e.y) > 1.1;
-      if (hunting && !spec.ranged && !level && reach < 0.95 && e.cool <= 0 && e.stun <= 0) {
+      if (hunting && !spec.ranged && !level && reach < strikeAt && e.cool <= 0 && e.stun <= 0) {
         e.cool = 1.3;
         e.strike = 0.35;
         if (prey) this.villagers.hurt(prey, spec.damage);
@@ -2034,15 +2094,18 @@ export class Game {
   killEnemy(e) {
     this.removeEnemy(e);
     this.record('kill');
+    this.noteCreature(e.kind);
+    this.journal.slain[e.kind] = (this.journal.slain[e.kind] ?? 0) + 1;
+    if (ENEMY_KINDS[e.kind].mythic) this.toast(`You have slain the ${LORE[e.kind].name}`);
     this.giveDrops(LOOT[e.kind] ?? []);
   }
 
   attack(e) {
     const p = this.player, d = Math.hypot(e.x - p.x, e.z - p.z) || 1;
     this.emit('swing', { x: e.x - 0.5, z: e.z - 0.5 });
-    e.hp -= this.attackPower;
-    // what the weapon has been enhanced with leaves its mark
-    const edge = this.held?.e;
+    // what the weapon has been enhanced with leaves its mark, and counts for more or less against some
+    const edge = this.held?.e, spec = ENEMY_KINDS[e.kind];
+    e.hp -= this.attackPower * (edge && spec.weak === edge ? 1.5 : edge && spec.resist === edge ? 0.5 : 1);
     if (edge === 'venom') e.poison = 4;
     else if (edge === 'ember') e.poison = Math.max(e.poison ?? 0, 2);
     else if (edge === 'frost') e.slow = 3;

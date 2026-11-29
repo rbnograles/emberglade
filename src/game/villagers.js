@@ -1,4 +1,7 @@
 import { hash2 } from '../core/noise.js';
+import { MYTHICS } from './mythics.js';
+
+const ENEMY_SIZE = (kind) => MYTHICS[kind]?.size ?? 1;
 
 // Villagers: who lives in each village, and what they trade. Everything comes from the world seed,
 // so a village always has the same people; only where they are standing this minute is not saved.
@@ -35,6 +38,8 @@ export const GUARD = {
 const ROLE_IDS = Object.keys(ROLES);
 ROLES.guard = GUARD;
 const GUARD_SIGHT = 9; // tiles: a guard goes for any creature this close to their post
+const MILITIA_SIGHT = 15; // a village's militia answer for the whole village
+const MILITIA_POSTS = [[-4, 3], [4, -3]]; // where they stand watch, either side of the square
 const GUARD_HIT = 4; // damage of one blow
 const NAMES = ['Ada', 'Bram', 'Cora', 'Dov', 'Esme', 'Finn', 'Greta', 'Hale', 'Ines', 'Joss', 'Kit', 'Lune', 'Mira', 'Nell', 'Odo', 'Pia', 'Quill', 'Rosa', 'Sten', 'Tess'];
 const SKIN = [0xf9dcc4, 0xf2c7a0, 0xd9a47a, 0xb9794f, 0x8a5a3c, 0x5c3a26];
@@ -46,15 +51,17 @@ const VILLAGER_HP = 6; // what a villager can take before going indoors until mo
 const PREY_SIGHT = 12; // tiles: a hunting creature goes for a villager this close, if you are no nearer
 const FRIGHT = 6; // tiles: a villager runs from any creature this close
 
-// The people of one village, at their starting spots.
+// The people of one village, at their starting spots. A village also keeps two militia, armed like
+// castle guards: they do not trade a craft of their own, and they fight whatever raids the village.
 export function villagersOf(st, seed) {
-  return st.spots.map(([dx, dz], i) => {
+  const posts = st.kind === 'village' ? MILITIA_POSTS : [];
+  return [...st.spots, ...posts].map(([dx, dz], i) => {
     const pick = (list, salt) => list[(hash2(st.x + i * 17, st.z - i * 31, seed + salt) * list.length) | 0];
-    const guard = st.kind === 'castle';
+    const guard = st.kind === 'castle' || i >= st.spots.length;
     const role = guard ? 'guard' : ROLE_IDS[(i + ((hash2(st.x, st.z, seed + 320) * ROLE_IDS.length) | 0)) % ROLE_IDS.length]; // no two alike
     const home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
     return {
-      id: st.key + ':' + i, name: pick(NAMES, 321), role, guard, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, home, x: home.x, z: home.z, dir: 0, moving: false, wait: i,
+      id: st.key + ':' + i, name: pick(NAMES, 321), role, guard, sight: st.kind === 'village' ? MILITIA_SIGHT : GUARD_SIGHT, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, home, x: home.x, z: home.z, dir: 0, moving: false, wait: i,
       look: { skin: pick(SKIN, 322), hair: pick(HAIR, 323), shirt: SHIRT[role], pants: 0x4a3a2c, style: pick(STYLES, 324) },
     };
   });
@@ -157,7 +164,7 @@ export class Villagers {
   defend(v, dt) {
     const g = this.game;
     v.cool = Math.max(0, v.cool - dt);
-    let foe = null, best = GUARD_SIGHT;
+    let foe = null, best = v.sight;
     for (const e of g.enemies) {
       const d = Math.hypot(e.x - v.home.x, e.z - v.home.z);
       if (d < best) {
@@ -169,8 +176,9 @@ export class Villagers {
     const dx = foe.x - v.x, dz = foe.z - v.z, d = Math.hypot(dx, dz) || 0.001;
     v.dir = Math.atan2(dx, dz);
     v.goal = null;
-    if (d > 1.3) {
-      const step = Math.min(d - 1.1, dt * 2.6), nx = v.x + (dx / d) * step, nz = v.z + (dz / d) * step;
+    const near = 1.3 + Math.max(0, (ENEMY_SIZE(foe.kind)) - 1) * 0.9; // a big one is fought from further off
+    if (d > near) {
+      const step = Math.min(d - near + 0.2, dt * 2.6), nx = v.x + (dx / d) * step, nz = v.z + (dz / d) * step;
       if (!g.blocked(nx, nz, 0.25, true)) {
         v.x = nx;
         v.z = nz;

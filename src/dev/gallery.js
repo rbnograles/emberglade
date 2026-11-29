@@ -1,6 +1,9 @@
 import * as THREE from 'three';
-import { Enemies } from '../render/characters.js';
+import { Enemies, PlayerModel } from '../render/characters.js';
+import { DEFAULT_LOOK } from '../game/looks.js';
 import { ENEMY_KINDS } from '../game/game.js';
+import { LORE } from '../game/mythics.js';
+import { BIOMES } from '../world/biomes.js';
 
 // The creature gallery (creatures.html): every hostile creature drawn by the game's own Enemies view,
 // one to a card, so a change to a sculpture can be looked at without hunting for the creature in a world.
@@ -8,8 +11,8 @@ import { ENEMY_KINDS } from '../game/game.js';
 // camera distance, for taking pictures.
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
-const kinds = Object.keys(ENEMY_KINDS), APART = 40;
-const WHERE = { gloomling: 'anywhere, at night', brute: 'anywhere, at night from day 4', spitter: 'anywhere, at night from day 3', golem: 'mountains', frostprowler: 'the frozen region', kilncrab: 'the volcanic region', snapper: 'the deep sea' };
+const kinds = Object.keys(ENEMY_KINDS), APART = 60;
+const where = (kind) => LORE[kind].where ?? `${BIOMES[ENEMY_KINDS[kind].biome].name} · mythical`;
 
 // a stand-in for the game: just the creatures, each on its own patch of ground
 const world = {
@@ -25,19 +28,13 @@ const scene = new THREE.Scene();
 const hemi = new THREE.HemisphereLight(0xffffff, 0xb59a78, 1), sun = new THREE.DirectionalLight(0xffffff, 2);
 scene.add(hemi, sun, sun.target);
 const ground = new THREE.MeshLambertMaterial({ color: 0x6f9a4e }), disc = new THREE.CylinderGeometry(1.7, 1.7, 0.2, 40);
-for (const e of world.enemies) {
-  const patch = new THREE.Mesh(disc, ground);
-  patch.position.set(e.x, -0.1, 0);
-  patch.receiveShadow = true;
-  scene.add(patch);
-}
 const view = new Enemies(scene, world);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 
 const cards = world.enemies.map((e) => {
   const k = ENEMY_KINDS[e.kind], card = document.createElement('div');
   card.className = 'card';
-  card.innerHTML = `<h2>${e.kind}</h2><p>${WHERE[e.kind] ?? ''} · health ${k.hp} · speed ${k.speed} · damage ${k.damage}${k.ranged ? ' · spits' : ''}</p>`;
+  card.innerHTML = `<h2>${LORE[e.kind].name}</h2><p>${where(e.kind)} · health ${k.hp} · speed ${k.speed} · damage ${k.damage}${k.ranged ? ' · spits' : ''}</p>`;
   $('grid').append(card);
   return card;
 });
@@ -52,6 +49,23 @@ let last = performance.now(), clock = 0, spin = held ?? -0.6;
 // how big each creature stands, measured once from its figure at rest
 view.update(0, 0);
 const sizes = world.enemies.map((e) => new THREE.Box3().setFromObject(view.shown.get(e.id).group).getSize(new THREE.Vector3()));
+// a traveller stands beside each one, so its size can be judged: every creature is drawn to the
+// scale it has in the world, and the camera only steps back as far as it must to fit the pair in
+world.enemies.forEach((e, i) => {
+  const reach = Math.max(sizes[i].x, sizes[i].z) / 2;
+  const who = new PlayerModel(DEFAULT_LOOK, null);
+  who.group.position.set(e.x + reach * 0.4, 0, reach + 0.9);
+  who.group.rotation.y = 0.5;
+  scene.add(who.group);
+  const patch = new THREE.Mesh(disc, ground);
+  patch.scale.set((reach + 1.6) / 1.7, 1, (reach + 1.6) / 1.7);
+  patch.position.set(e.x, -0.1, 0);
+  patch.receiveShadow = true;
+  scene.add(patch);
+  sizes[i].z += 3.4;
+  sizes[i].y = Math.max(sizes[i].y, 1.8);
+  cards[i].querySelector('p').append(` · ${(sizes[i].y).toFixed(1)} tall, ${sizes[i].x.toFixed(1)} long`);
+});
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;

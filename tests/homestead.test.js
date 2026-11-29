@@ -12,6 +12,9 @@ import { Progress, SKILLS, STAT_CAP, MAX_LEVEL, xpToNext } from '../src/game/pro
 import { tickSurvival, tickStamina } from '../src/game/survival.js';
 import { STOREY } from '../src/world/worldstate.js';
 import { ENHANCEMENTS, LOOT, fits } from '../src/game/enhance.js';
+import { MYTHICS_OF, LORE } from '../src/game/mythics.js';
+import { BIOMES } from '../src/world/biomes.js';
+import { ENEMY_RIGS } from '../src/render/creatures.js';
 import { ROLES, villagersOf } from '../src/game/villagers.js';
 import { Worldgen } from '../src/world/worldgen.js';
 import { summarise, eventFor } from '../src/game/summary.js';
@@ -808,15 +811,16 @@ describe('settlements', () => {
   it('is lived in: villagers who buy and sell for coins', () => {
     const g = newGame();
     const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
-    const people = villagersOf(village, g.seed);
-    expect(people.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(people.map((v) => v.role)).size).toBe(people.length); // each has their own trade
+    const people = villagersOf(village, g.seed), traders = people.filter((v) => !v.guard);
+    expect(traders.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(traders.map((v) => v.role)).size).toBe(traders.length); // each has their own trade
+    expect(people.length - traders.length).toBe(2); // and two militia stand watch
     expect(villagersOf(village, g.seed).map((v) => [v.name, v.role])).toEqual(people.map((v) => [v.name, v.role]));
     standAt(g, village.x + 1, village.z + 2);
     g.villagers.tick(0.1);
     expect(g.villagers.list.length).toBe(people.length);
-    const v = g.villagers.near(6);
-    expect(v).toBeTruthy();
+    const v = g.villagers.list.find((x) => !x.guard);
+    expect(g.villagers.near(6)).toBeTruthy();
     const role = ROLES[v.role], [want, n, pay] = role.buys[0], [item, count, price] = role.sells[0];
     expect(g.villagers.trade(v, 'buy', 0)).toBe(false); // nothing to sell yet
     g.inv.add(want, n * 5);
@@ -866,6 +870,106 @@ describe('building help', () => {
     expect(land(60)).toBeGreaterThanOrEqual(6); // even a cliff is not a death sentence
   });
 });
+describe('mythical creatures and the journal', () => {
+  it('keeps three mythical creatures in every biome, each with a body, a page and loot that exists', () => {
+    expect(Object.keys(MYTHICS_OF).sort()).toEqual(Object.keys(BIOMES).sort());
+    for (const [biome, kinds] of Object.entries(MYTHICS_OF)) {
+      expect(kinds.length).toBe(3);
+      for (const kind of kinds) {
+        const spec = ENEMY_KINDS[kind];
+        expect(spec.mythic && spec.biome === biome).toBe(true);
+        expect(!!spec.sea).toBe(biome === 'ocean');
+        expect(ENHANCEMENTS[spec.weak] && ENHANCEMENTS[spec.resist] && spec.weak !== spec.resist).toBeTruthy();
+        expect(LORE[kind].name && LORE[kind].strong && LORE[kind].text).toBeTruthy();
+        expect(ENEMY_RIGS[kind].parts.length).toBeGreaterThan(1);
+        expect(LOOT[kind].every(([item]) => ITEMS[item])).toBe(true);
+      }
+    }
+    // every creature, common or rare, has a page and a weakness
+    for (const kind of Object.keys(ENEMY_KINDS)) expect(LORE[kind] && ENEMY_KINDS[kind].weak).toBeTruthy();
+    expect(new Set(Object.values(LORE).map((l) => l.name)).size).toBe(Object.keys(ENEMY_KINDS).length);
+  });
+
+  it('brings one out in its own country, and never a second while it lives', () => {
+    const g = newGame(), p = g.player, here = g.gen.tile(Math.floor(p.x), Math.floor(p.z)).biome;
+    g.spawnTimer = g.golemTimer = Infinity;
+    g.time = 0.2;
+    let e = null;
+    for (let i = 0; i < 400 && !e; i++) e = g.trySpawnMythic();
+    expect(ENEMY_KINDS[e.kind].mythic).toBe(true);
+    const tile = g.gen.tile(Math.floor(e.x), Math.floor(e.z));
+    expect(ENEMY_KINDS[e.kind].biome).toBe(tile.water && tile.salt ? 'ocean' : tile.biome);
+    expect(Math.hypot(e.x - p.x, e.z - p.z)).toBeGreaterThanOrEqual(16);
+    // by day it does not burn away, and no other comes while it is abroad
+    g.day = 5;
+    g.mythicTimer = 0;
+    for (let i = 0; i < 300; i++) {
+      g.mythicTimer = 0;
+      g.updateEnemies(1 / 30);
+    }
+    expect(g.enemies.filter((x) => ENEMY_KINDS[x.kind].mythic)).toEqual([e]);
+    expect(e.hp).toBe(ENEMY_KINDS[e.kind].hp);
+    expect(here).toBeTruthy();
+  });
+
+  it('writes up creatures met and slain, things held and places walked, and keeps them in the save', () => {
+    const g = newGame(), p = g.player;
+    g.spawnTimer = Infinity;
+    g.time = 0.7;
+    expect(g.journal.seen.size).toBe(0);
+    const far = g.spawnEnemy(p.x + 30, p.z, 'brute');
+    g.updateEnemies(1 / 30);
+    expect(g.journal.seen.has('brute')).toBe(false); // too far off to make out
+    g.removeEnemy(far);
+    const e = g.spawnEnemy(p.x + 3, p.z, 'gloomling');
+    g.updateEnemies(1 / 30);
+    expect(g.journal.seen.has('gloomling')).toBe(true);
+    expect([...g.journal.places]).toEqual([g.gen.tile(Math.floor(p.x), Math.floor(p.z)).biome]);
+    hold(g, 'iron_sword');
+    g.attack(e);
+    expect(g.journal.slain.gloomling).toBe(1);
+    g.give('pearl', 1);
+    g.emit('inv');
+    expect(g.journal.items.has('pearl') && g.journal.items.has('iron_sword')).toBe(true);
+    const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect([...again.journal.seen]).toEqual(['gloomling']);
+    expect(again.journal.slain).toEqual({ gloomling: 1 });
+    expect(again.journal.items.has('pearl')).toBe(true);
+    expect(again.journal.places.size).toBe(1);
+    expect(new Game({ seed: 1 }).journal.seen.size).toBe(0); // a save from before the journal opens a blank one
+  });
+
+  it('makes a weakness count: the right edge does half as much again, the wrong one half', () => {
+    const g = newGame(), p = g.player;
+    const blow = (edge) => {
+      g.inv.slots[0] = { id: 'iron_sword', n: 1, ...(edge ? { e: edge } : {}) };
+      g.selected = 0;
+      const e = g.spawnEnemy(p.x + 1, p.z, 'troll'), power = g.attackPower;
+      g.attack(e);
+      g.removeEnemy(e);
+      return (ENEMY_KINDS.troll.hp - e.hp) / power;
+    };
+    expect(blow(null)).toBeCloseTo(1);
+    expect(blow(ENEMY_KINDS.troll.weak)).toBeCloseTo(1.5);
+    expect(blow(ENEMY_KINDS.troll.resist)).toBeCloseTo(0.5);
+    expect(blow('keen')).toBeCloseTo(1);
+  });
+
+  it('posts two militia in a village, who run down and kill what raids it', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 1, village.z + 2);
+    g.villagers.tick(0.1);
+    const militia = g.villagers.list.filter((v) => v.guard);
+    expect(militia.length).toBe(2);
+    expect(g.villagers.preyNear({ x: militia[0].x, z: militia[0].z }, 0.5)).toBe(null); // creatures leave the armed ones be
+    const foe = g.spawnEnemy(militia[0].x + 5, militia[0].z + 1, 'brute'), xp = g.progress.xp;
+    for (let i = 0; i < 600 && g.enemies.includes(foe); i++) g.villagers.tick(0.1);
+    expect(g.enemies.includes(foe)).toBe(false);
+    expect(g.progress.xp).toBe(xp); // their kill, not the player's
+  });
+});
+
 describe('castle starts, guards and digging', () => {
   it('starts a new world before a castle gate when one is in reach', () => {
     let atCastle = 0;

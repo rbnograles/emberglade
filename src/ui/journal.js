@@ -1,0 +1,247 @@
+import { ENEMY_KINDS } from '../game/game.js';
+import { LORE, MYTHICS_OF } from '../game/mythics.js';
+import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
+import { ITEMS } from '../game/items.js';
+import { BIOMES } from '../world/biomes.js';
+import { iconURL } from './icons.js';
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+};
+
+// What the journal says of each kind of country.
+const PLACES = {
+  meadow: 'Open grass, oaks and flowers. The gentlest country there is, and the best place to start a farm.',
+  autumn: 'Woods in red and gold. Plenty of timber and sticks, and good hunting under the leaves.',
+  blossom: 'Pink and purple trees over a carpet of flowers. Pretty, quiet, and not as empty as it looks.',
+  pine: 'Tall dark pines standing close together. Rich in wood and coal, poor in clear lines of sight.',
+  sand: 'Dry, flat and bare, but the rocks here carry more copper and coal than anywhere in the lowlands.',
+  mountain: 'High grey rock where golems walk by day and night. Come for the ore and the crystal.',
+  snow: 'The peaks above the mountains. Crystal lies thick here for anyone who can stand the cold.',
+  winter: 'The frozen region. Without warm clothes the cold wears you down. Rime rock and old cairns are found here.',
+  volcano: 'The burning mountain. Lava does not forgive a wrong step, and the heat needs gear of its own. Ember rock and iron.',
+  ash: 'Grey land round the volcano, under falling ash. Dead trees, kiln ruins and buried hoards.',
+  canyon: 'Red sandstone cut into deep walls and arches. Easy to get lost in, hard to climb out of.',
+  ocean: 'Deep salt water. A boat keeps you safe from what swims in it; the seabed holds kelp, coral, clams and iron.',
+};
+// How the world works, for a traveller new to it.
+const NOTES = [
+  ['Day and night', 'The night creatures come out after dark from the second night on, and daylight burns them away. Mountain, frozen and volcanic creatures keep no such hours.'],
+  ['Fire and floors', 'Creatures will not step into the light of a campfire you have built, or onto a floor you have laid. Walls stop them, but they will walk round the end of one.'],
+  ['Castles', 'Nothing hostile can enter a castle\'s walls, and its towers shoot whatever comes near. The guards inside trade for what creatures drop.'],
+  ['Villages', 'Villagers buy and sell for glade coins. At night creatures raid villages: the people run, the militia fight, and anyone hurt stays indoors until morning.'],
+  ['Mythical creatures', 'Each kind of country hides three of them. They are rare, one abroad at a time, and far stronger than anything else there. Meet one and it is written up here.'],
+  ['Weaknesses', 'Every creature is weak to one weapon enhancement and shrugs off another. A weak spot takes half as much damage again; a resisted edge does half.'],
+];
+
+const bulk = (size) => (size < 1 ? 'Small' : size < 1.5 ? 'Large' : size < 2.2 ? 'Huge' : 'Colossal');
+const pace = (speed) => (speed < 2 ? 'Slow' : speed < 2.8 ? 'Steady' : speed < 3.2 ? 'Fast' : 'Very fast');
+const GROUPS = ['Weapons', 'Tools', 'Gear', 'Food and drink', 'Farming', 'Building', 'Vehicles', 'Materials'];
+const groupOf = (def) => (def.weapon ? 'Weapons' : def.tool ? 'Tools' : def.armor ? 'Gear' : def.food || def.water || def.flask ? 'Food and drink'
+  : def.plant ? 'Farming' : def.place || def.floor || def.roof || def.fill ? 'Building' : def.vehicle ? 'Vehicles' : 'Materials');
+
+// The journal: a book of everything the traveller has learned. Three chapters: the creature logbook
+// (a page for each creature met, with what it is good at and what hurts it), the things that have
+// been held, and the country that has been walked. A page stays blank until its subject is found.
+//   all: true opens every page from the start (the dev server does this).
+//   portrait(kind): a picture of a creature, as a data URL.
+export class Journal {
+  constructor(game, { all = false, portrait }) {
+    this.game = game;
+    this.all = all;
+    this.portrait = portrait;
+    this.tab = 'creatures';
+    this.root = document.getElementById('journal');
+    // clicks inside the journal never reach the world behind it
+    for (const type of ['mousedown', 'mouseup', 'wheel', 'contextmenu']) this.root.addEventListener(type, (e) => e.stopPropagation());
+    this.root.addEventListener('mousedown', (e) => {
+      if (e.target === this.root) this.hide();
+    });
+    // which creatures leave each thing behind
+    this.droppedBy = {};
+    for (const [kind, drops] of Object.entries(LOOT)) for (const [item] of drops) (this.droppedBy[item] ??= []).push(kind);
+  }
+
+  get open() { return !this.root.classList.contains('hidden'); }
+
+  toggle() {
+    if (this.open) this.hide();
+    else this.show();
+  }
+
+  show() {
+    this.game.noteItems();
+    this.root.classList.remove('hidden');
+    this.render();
+  }
+
+  hide() { this.root.classList.add('hidden'); }
+
+  met(kind) { return this.all || this.game.journal.seen.has(kind); }
+  held(id) { return this.all || this.game.journal.items.has(id); }
+  walked(biome) { return this.all || this.game.journal.places.has(biome); }
+
+  render() {
+    if (!this.open) return;
+    const j = this.game.journal, card = el('div', 'journal-card');
+    const kinds = Object.keys(ENEMY_KINDS), items = Object.keys(ITEMS), places = Object.keys(PLACES);
+    const count = (list, known) => `${list.filter(known).length} / ${list.length}`;
+
+    const head = el('header');
+    head.append(el('h2', '', 'Journal'));
+    const tabs = el('nav');
+    for (const [id, label, tally] of [
+      ['creatures', 'Creatures', count(kinds, (k) => this.met(k))],
+      ['items', 'Things', count(items, (i) => this.held(i))],
+      ['world', 'The world', count(places, (b) => this.walked(b))],
+    ]) {
+      const b = el('button', 'tab' + (this.tab === id ? ' on' : ''), label);
+      b.append(el('small', '', tally));
+      b.addEventListener('click', () => {
+        this.tab = id;
+        this.render();
+        this.root.querySelector('.journal-body').scrollTop = 0;
+      });
+      tabs.append(b);
+    }
+    const close = el('button', 'chip', 'Close (J)');
+    close.addEventListener('click', () => this.hide());
+    head.append(tabs, close);
+    card.append(head);
+
+    const body = el('div', 'journal-body');
+    if (this.tab === 'creatures') this.creatures(body, j);
+    else if (this.tab === 'items') this.items(body);
+    else this.world(body);
+    card.append(body);
+    card.append(el('p', 'note', this.all
+      ? 'Developer build: every page is open from the start. In a released game a page is written when you find its subject.'
+      : 'A page is written the first time you come close to a creature, hold a thing or walk a kind of country.'));
+    const scroll = this.root.querySelector('.journal-body')?.scrollTop ?? 0;
+    this.root.replaceChildren(card);
+    card.querySelector('.journal-body').scrollTop = scroll;
+  }
+
+  // ---- the creature logbook ----
+  creatures(body, j) {
+    const page = (kind) => {
+      const spec = ENEMY_KINDS[kind], lore = LORE[kind], known = this.met(kind);
+      const where = lore.where ?? `${BIOMES[spec.biome].name}, day and night`;
+      const p = el('article', 'creature' + (known ? '' : ' blank') + (spec.mythic ? ' mythic' : ''));
+      const img = el('img');
+      img.src = this.portrait(kind);
+      img.alt = '';
+      const text = el('div', 'text');
+      text.append(el('h4', '', known ? lore.name : '???'));
+      if (!known) {
+        text.append(el('p', 'where', spec.mythic ? `Something rare lives in the ${BIOMES[spec.biome].name}.` : 'Not yet met.'));
+        p.append(img, text);
+        return p;
+      }
+      text.append(el('p', 'where', where + (spec.mythic ? ' · mythical' : '')));
+      const stats = el('div', 'stats');
+      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
+        const s = el('span');
+        s.append(el('b', '', String(value)), el('small', '', label));
+        stats.append(s);
+      }
+      text.append(stats);
+      const line = (cls, label, value) => {
+        const row = el('p', cls);
+        row.append(el('b', '', label + ' '), value);
+        text.append(row);
+      };
+      line('strong', 'Strength:', lore.strong + (spec.ranged ? '. Attacks from a distance' : '') + (spec.sea ? '. Only in deep water' : ''));
+      if (spec.weak) line('weak', 'Weak to:', `${ENHANCEMENTS[spec.weak].name} (half as much damage again)`);
+      if (spec.resist) line('resist', 'Shrugs off:', `${ENHANCEMENTS[spec.resist].name} (half damage)`);
+      const drops = (LOOT[kind] ?? []).map(([item]) => ITEMS[item].name);
+      if (drops.length) line('drops', 'Leaves:', [...new Set(drops)].join(', '));
+      text.append(el('p', 'lore', lore.text));
+      p.append(img, text);
+      return p;
+    };
+    const section = (title, kinds) => {
+      body.append(el('h3', '', title));
+      const grid = el('div', 'grid');
+      grid.append(...kinds.map(page));
+      body.append(grid);
+    };
+    section('Common creatures', Object.keys(ENEMY_KINDS).filter((k) => !ENEMY_KINDS[k].mythic));
+    for (const [biome, kinds] of Object.entries(MYTHICS_OF)) section(`Mythical · ${BIOMES[biome].name}`, kinds);
+  }
+
+  // ---- things ----
+  items(body) {
+    const facts = (def) => {
+      const out = [];
+      if (def.weapon) out.push(`Weapon: ${def.weapon} damage a blow`);
+      if (def.tool) out.push(`Tool: ${def.tool}`);
+      if (def.uses) out.push(`Lasts ${def.uses} uses`);
+      if (def.armor) out.push(`Worn on the ${def.armor}` + (def.def ? `: ${def.def} armour` : '') + (def.warm ? ', warm' : ''));
+      if (def.food) out.push(`Restores ${def.food} food`);
+      if (def.water) out.push(`Restores ${def.water} water`);
+      if (def.place || def.floor || def.roof) out.push('Can be built with');
+      if (def.plant) out.push('Planted on tilled soil');
+      if (def.vehicle) out.push('Something to ride');
+      return out;
+    };
+    for (const group of GROUPS) {
+      const ids = Object.keys(ITEMS).filter((id) => groupOf(ITEMS[id]) === group).sort((a, b) => ITEMS[a].name.localeCompare(ITEMS[b].name));
+      if (!ids.length) continue;
+      body.append(el('h3', '', group));
+      const grid = el('div', 'grid things');
+      for (const id of ids) {
+        const def = ITEMS[id], known = this.held(id);
+        const p = el('article', 'thing' + (known ? '' : ' blank'));
+        const img = el('img');
+        img.src = iconURL(id);
+        img.alt = '';
+        img.loading = 'lazy';
+        const text = el('div', 'text');
+        text.append(el('h4', '', known ? def.name : '???'));
+        if (known) {
+          for (const f of facts(def)) text.append(el('p', 'fact', f));
+          if (def.hint) text.append(el('p', 'lore', def.hint));
+          const from = (this.droppedBy[id] ?? []).filter((k) => this.met(k)).map((k) => LORE[k].name);
+          if (from.length) text.append(el('p', 'drops', 'Left by: ' + from.join(', ')));
+        } else text.append(el('p', 'where', 'Not yet held.'));
+        p.append(img, text);
+        grid.append(p);
+      }
+      body.append(grid);
+    }
+  }
+
+  // ---- the world ----
+  world(body) {
+    body.append(el('h3', '', 'How the world works'));
+    const notes = el('div', 'grid notes');
+    for (const [title, text] of NOTES) {
+      const n = el('article', 'place');
+      const t = el('div', 'text');
+      t.append(el('h4', '', title), el('p', 'lore', text));
+      n.append(t);
+      notes.append(n);
+    }
+    body.append(notes, el('h3', '', 'The country'));
+    const grid = el('div', 'grid');
+    for (const [biome, text] of Object.entries(PLACES)) {
+      const known = this.walked(biome), p = el('article', 'place' + (known ? '' : ' blank'));
+      const swatch = el('i', 'swatch');
+      swatch.style.background = '#' + BIOMES[biome].ground[0].toString(16).padStart(6, '0');
+      const t = el('div', 'text');
+      t.append(el('h4', '', known ? BIOMES[biome].name : '???'));
+      if (known) {
+        t.append(el('p', 'lore', text));
+        const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
+        t.append(el('p', 'drops', 'Mythical creatures: ' + rare.join(', ')));
+      } else t.append(el('p', 'where', 'Not yet walked.'));
+      p.append(swatch, t);
+      grid.append(p);
+    }
+    body.append(grid);
+  }
+}

@@ -504,6 +504,11 @@ const GAITS = {
   frostprowler: { pace: 12, hop: 0.06, sway: 0.04 }, kilncrab: { pace: 14, hop: 0.03, sway: 0.05 },
   snapper: { pace: 6, hop: 0, sway: 0 },
 };
+// for the kinds with no gait of their own (the mythical ones), by how their rig says they move
+const RIG_GAITS = {
+  walk: { pace: 5, hop: 0.08, sway: 0.07 }, hop: { pace: 7, hop: 0.22, sway: 0.04 }, swim: { pace: 5, hop: 0, sway: 0 },
+  crawl: { pace: 6, hop: 0.02, sway: 0.12 }, scuttle: { pace: 13, hop: 0.03, sway: 0.05 }, drift: { pace: 3, hop: 0.12, sway: 0.1 },
+};
 
 // Creatures: one jointed figure per entry in game.enemies. Legs step, arms swing and are thrown
 // forward to strike, heads lunge, jaws drop open to bite and tails lash. Each kind keeps its own
@@ -515,6 +520,7 @@ export class Enemies {
     // per kind: its own faint glow, the body geometry, and each part's geometry moved so its pivot is the origin
     this.kinds = Object.fromEntries(Object.entries(ENEMY_RIGS).map(([kind, rig]) => [kind, {
       material: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: rig.glow }),
+      gait: rig.gait,
       body: toGeometry(rig.body),
       parts: rig.parts.map((p) => ({ ...p, geometry: toGeometry(p.model).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]) })),
     }]));
@@ -554,7 +560,7 @@ export class Enemies {
     for (const e of this.game.enemies) {
       alive.add(e.id);
       const v = this.shown.get(e.id) ?? this.add(e);
-      const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? GAITS.gloomling, t = clock + e.id;
+      const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? RIG_GAITS[this.kinds[e.kind].gait] ?? GAITS.gloomling, t = clock + e.id;
       // ease in and out of the walk, so limbs never snap to rest
       v.step += ((e.moving ? 1 : 0) - v.step) * Math.min(1, dt * 8);
       const stride = Math.sin(t * gait.pace) * v.step, idle = Math.sin(t * 1.8);
