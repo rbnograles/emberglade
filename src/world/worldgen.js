@@ -37,6 +37,7 @@ export class Worldgen {
     this.settlements = new Map(); // settlement grid square -> village, castle or null
     this.landmarks = new Map(); // landmark grid square -> lighthouse, ruin, pier or null
     this.noLandmarks = false; // set for a world saved before landmarks: its ground may already be built on
+    this.camp = null; // Hesper's camp (see camp.js), once the game has planned it
     this.volcanoes = new Map(); // grid cell -> volcano or null
     // stacks, islands, plateaus and canyon mesas: the rugged country between the gentle lowlands
     this.forms = new Landforms({
@@ -151,8 +152,11 @@ export class Worldgen {
       }
       Object.assign(t, { h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     }
+    // Hesper's camp: level, dry ground around her fire
+    const camp = st ? null : this.campAt(x, z);
+    if (camp) Object.assign(t, { h: camp.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a landmark: a lighthouse or ruin on level ground, or a pier whose deck stands over the water
-    const lm = st || this.noLandmarks ? null : this.landmarkAt(x, z);
+    const lm = st || camp || this.noLandmarks ? null : this.landmarkAt(x, z);
     if (lm) {
       if (lm.deck) {
         if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
@@ -183,6 +187,18 @@ export class Worldgen {
     else this.ground.delete(x + ',' + z);
     this.cache.delete((x + 33554432) * 67108864 + (z + 33554432));
     this.groundVersion = (this.groundVersion ?? 0) + 1; // lets the world map know its copy is stale
+  }
+
+  // Put Hesper's camp in the world. Tiles already worked out did not know it was there.
+  setCamp(camp) {
+    this.camp = camp;
+    this.cache.clear();
+  }
+
+  // The camp, when this tile is part of its ground, or null.
+  campAt(x, z) {
+    const c = this.camp;
+    return c && Math.abs(x - c.x) <= c.radius && Math.abs(z - c.z) <= c.radius ? c : null;
   }
 
   // The settlement planned for one square of the settlement grid, or null. Worked out once.
@@ -218,6 +234,8 @@ export class Worldgen {
   settledCell(x, z) {
     const st = this.settlementAt(x, z);
     if (st) return st.cells.get((x - st.x) + ',' + (z - st.z)) ?? null;
+    const camp = this.campAt(x, z);
+    if (camp) return camp.cells.get((x - camp.x) + ',' + (z - camp.z)) ?? null;
     const lm = this.noLandmarks ? null : this.landmarkAt(x, z);
     return lm ? lm.cells.get((x - lm.x) + ',' + (z - lm.z)) ?? null : null;
   }

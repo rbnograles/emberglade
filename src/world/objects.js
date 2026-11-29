@@ -53,6 +53,7 @@ export const OBJECTS = {
   chart_table: { ...placed('Chart table', 0.35), item: 'chart_table' },
   // the Adventurers' Guild's notice board (see game/guild.js): laid by the world and never broken
   guild_board: { ...placed('Guild board', 0.35), hp: Infinity, guild: true },
+  camp_tent: { name: "Hesper's tent", solid: 0.6, hp: Infinity, tool: null, pickR: 0.8 },
   table: { ...placed('Kitchen table', 0.35), item: 'table' },
   chair: { ...placed('Oak chair', 0.35), item: 'chair' },
   shelf: { ...placed('Bookcase', 0.35), item: 'shelf' },
