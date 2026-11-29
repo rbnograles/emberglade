@@ -994,7 +994,7 @@ export class Game {
     return Math.max(t.h, slabTopBelow(t, p.y + STEP_LIP + 0.02));
   }
 
-  // Which level the player's feet are on: 0 on the ground, 1 to 5 on the floors built above it, or
+  // Which level the player's feet are on: 0 on the ground, 1 to TOP_LEVEL on the floors built above it, or
   // a seat ('@12.5') when they stand on a floor of rock that is not the tile's surface: the floor of
   // a hollow dug under it, or the top of rock over open space.
   get playerLevel() {
@@ -3072,18 +3072,19 @@ export class Game {
       for (const tower of castleTowers(st)) {
         const key = tower.x + ',' + tower.z;
         if (this.towerCool.has(key) || this.disasters.ruinedNear(tower.x, tower.z)) continue; // a broken tower looses nothing
+        const lookout = this.gen.tile(tower.x, tower.z).h + STOREY * (tower.top + 0.6); // the windows of its top storey
         let foe = null, best = TOWER_RANGE;
         for (const e of this.enemies) {
           const d = Math.hypot(e.x - tower.x - 0.5, e.z - tower.z - 0.5);
           // not one that the bolts already in the air will finish
-          if (d < best && !ENEMY_KINDS[e.kind].sea && this.bolts.filter((b) => b.target === e).length * TOWER_HIT < e.hp && this.canSee(tower.x + 0.5, st.h + STOREY * 3.5, tower.z + 0.5, e.x, e.y + 0.5, e.z)) {
+          if (d < best && !ENEMY_KINDS[e.kind].sea && this.bolts.filter((b) => b.target === e).length * TOWER_HIT < e.hp && this.canSee(tower.x + 0.5, lookout, tower.z + 0.5, e.x, e.y + 0.5, e.z)) {
             foe = e;
             best = d;
           }
         }
         if (!foe) continue;
         this.towerCool.set(key, TOWER_RELOAD);
-        this.bolts.push({ x: tower.x + 0.5, y: st.h + STOREY * 3.5, z: tower.z + 0.5, vx: 0, vy: -1, vz: 0, target: foe, life: 3 });
+        this.bolts.push({ x: tower.x + 0.5, y: lookout, z: tower.z + 0.5, vx: 0, vy: -1, vz: 0, target: foe, life: 3 });
         this.emit('bolt', { x: tower.x + 0.5, z: tower.z + 0.5 });
       }
     }

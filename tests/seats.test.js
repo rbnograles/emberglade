@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
-import { WorldState, seatLevel, seatY, levelBase, cleanLevel, isSeat, STOREY } from '../src/world/worldstate.js';
+import { WorldState, seatLevel, seatY, levelBase, cleanLevel, isSeat, STOREY, TOP_LEVEL } from '../src/world/worldstate.js';
 
 // A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.
 function madeWorld(tiles = {}) {
@@ -61,7 +61,7 @@ describe('levels and seats', () => {
     expect(cleanLevel('@nope')).toBe(0);
     expect(cleanLevel(2)).toBe(2);
     expect(cleanLevel(2.9)).toBe(2);
-    expect(cleanLevel(99)).toBe(5);
+    expect(cleanLevel(99)).toBe(TOP_LEVEL);
     expect(cleanLevel(-1)).toBe(0);
     expect(cleanLevel(undefined)).toBe(0);
     expect(cleanLevel(NaN)).toBe(0);
@@ -198,11 +198,11 @@ describe('building on the floor of a tunnel', () => {
     expect(again.world.seatsAt(2, 0)).toEqual(['@0']);
     // an old save has no seats, and a damaged one is skipped rather than crashing
     const gen = { tile: () => ({ h: 0 }), object: () => null };
-    expect(() => new WorldState(gen, {}, {}, {}, { '1,1,@x': { obj: { t: 'chest' } }, '1,1,9': { obj: { t: 'chest' } }, 'a,1,@2': {} })).not.toThrow();
-    const w = new WorldState(gen, {}, {}, {}, { '1,1,@2.5': { obj: { t: 'chest' } }, '1,1,9': { obj: { t: 'chest' } } });
+    expect(() => new WorldState(gen, {}, {}, {}, { '1,1,@x': { obj: { t: 'chest' } }, '1,1,99': { obj: { t: 'chest' } }, 'a,1,@2': {} })).not.toThrow();
+    const w = new WorldState(gen, {}, {}, {}, { '1,1,@2.5': { obj: { t: 'chest' } }, '1,1,99': { obj: { t: 'chest' } } });
     expect(w.seatsAt(1, 1)).toEqual(['@2.5']);
     expect(w.getAt(1, 1, '@2.5').t).toBe('chest');
-    expect(w.upper.has('1,1,9')).toBe(false);
+    expect(w.upper.has('1,1,99')).toBe(false);
   });
 });
 

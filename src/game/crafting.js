@@ -1,4 +1,4 @@
-import { ROOF_COURSES } from '../world/castle-roofs.js';
+import { ROOF_COURSES, ROOF_MATERIALS } from '../world/castle-roofs.js';
 // Grid crafting. The grid is always 3x3 cells (row-major); by hand only the top-left 2x2 is usable.
 // pattern: rows of legend characters, '.' = empty. Shaped recipes may sit anywhere in the grid and may be mirrored.
 // shapeless: list of items, any arrangement. station: null, 'workbench' or 'campfire' (must be standing near one).
@@ -10,9 +10,9 @@ const LEGEND = { '#': 'stone', '|': 'stick', W: 'wood', C: 'copper_bar', F: 'fib
 
 export const RECIPES = [
   ...OUTFIT_LIST.map((outfit) => ({ out: outfit.id, n: 1, shapeless: [...outfit.ingredients], station: outfit.station })),
-  ...ROOF_COURSES.map(({ id, shape, tier }) => ({
+  ...ROOF_COURSES.map(({ id, shape, tier, material }) => ({
     out: id, n: 4, station: 'workbench',
-    shapeless: [...Array(tier + 1).fill('stone_floor'), 'fiber',
+    shapeless: [...Array(tier + 1).fill(ROOF_MATERIALS.find((m) => m.key === material).floor), 'fiber',
       { slope: 'stick', corner: 'wood', ridge: 'stone', peak: 'coal' }[shape]],
   })),
   { out: 'stone_arch', n: 4, station: 'workbench', pattern: ['###', '#.#', '#.#'] },
@@ -57,6 +57,7 @@ export const RECIPES = [
   { out: 'copper_sword', n: 1, pattern: ['C', 'C', '|'], station: 'workbench' },
   { out: 'wood_wall', n: 4, pattern: ['WWW', 'WWW'], station: 'workbench' },
   { out: 'stone_wall', n: 4, pattern: ['###', '###'], station: 'workbench' },
+  { out: 'timber_wall', n: 4, pattern: ['W|W', 'WFW'], station: 'workbench' },
   { out: 'battlement', n: 4, pattern: ['#.#', '###'], station: 'workbench' },
   { out: 'wood_floor', n: 4, pattern: ['WWW'], station: 'workbench' },
   { out: 'stone_floor', n: 4, pattern: ['###'], station: 'workbench' },

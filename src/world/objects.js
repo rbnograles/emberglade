@@ -84,6 +84,7 @@ export const OBJECTS = {
   // block: fills the whole tile (square collision). A closed door blocks the tile until used.
   wood_wall: { name: 'Wood wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'wood_wall' },
   stone_wall: { name: 'Stone wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
+  timber_wall: { name: 'Timber-framed wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'timber_wall' },
   battlement: { name: 'Battlement', block: true, top: 1.1, hp: 3, tool: null, pickR: 0.75, item: 'battlement' },
   door: { name: 'Door', door: true, hp: 2, tool: null, pickR: 0.6, item: 'door' },
   // what you were carrying when you fainted; opens like a chest and vanishes once emptied

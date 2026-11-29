@@ -10,7 +10,7 @@ import { KEEPERS, carvingId } from '../src/game/keepers.js';
 import { suitsSite, attackWarnings, inWarning, rewardFor } from '../src/game/encounters.js';
 import { Progress, SKILLS, STAT_CAP, MAX_LEVEL, xpToNext } from '../src/game/progress.js';
 import { tickSurvival, tickStamina } from '../src/game/survival.js';
-import { STOREY } from '../src/world/worldstate.js';
+import { STOREY, TOP_LEVEL } from '../src/world/worldstate.js';
 import { ENHANCEMENTS, LOOT, fits } from '../src/game/enhance.js';
 import { MYTHICS_OF, LORE } from '../src/game/mythics.js';
 import { BIOMES, SEABED } from '../src/world/biomes.js';
@@ -918,7 +918,7 @@ describe('multi-storey building', () => {
     expect(legacy.world.getFloor(B[0], B[1])).toBe('wood_floor');
     expect(legacy.world.get(S[0], S[1]).t).toBe('stairs');
     const odd = JSON.parse(JSON.stringify(g.serialize()));
-    Object.assign(odd.upper, { 'a,b,c': { floor: 'wood_floor' }, '1,2,9': { floor: 'wood_floor' }, '3,4,1': null });
+    Object.assign(odd.upper, { 'a,b,c': { floor: 'wood_floor' }, '1,2,99': { floor: 'wood_floor' }, '3,4,1': null });
     expect(new Game(odd).world.upper.size).toBe(g.world.upper.size);
 
     // fainting wakes you beside the bed, on its own storey when there is floor there
@@ -1494,21 +1494,31 @@ describe('castle starts, guards and digging', () => {
 describe('a castle worth the name', () => {
   const castleOf = (g) => g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find((st) => st.kind === 'castle');
 
-  it('has towers, a wall-walk and a keep on the storeys above the ground', () => {
-    const g = new Game(null), c = castleOf(g), w = g.world;
-    // a corner tower stands three storeys under a spire
-    expect(w.getAt(c.x + 13, c.z + 13, 1)).toBeTruthy();
-    expect(w.getAt(c.x + 13, c.z + 13, 2)).toBeTruthy();
-    expect(w.getRoof(c.x + 13, c.z + 13, 2)).toMatch(/^spire/);
-    // the curtain wall is two storeys with teeth on top and a walk behind them
-    expect(w.getAt(c.x + 6, c.z - 13, 1)).toBeTruthy();
-    expect(w.getAt(c.x + 6, c.z - 13, 2).t).toBe('battlement');
-    expect(w.getFloor(c.x + 6, c.z - 12, 2)).toBe('stone_floor');
-    // the keep has floors upstairs and a pitched roof over the top one
-    expect(w.getFloor(c.x, c.z - 7, 1)).toBe('wood_floor');
-    expect(w.getFloor(c.x, c.z - 7, 2)).toBe('wood_floor');
-    expect(w.getRoof(c.x, c.z - 7, 5)).toBe('spire');
-    expect(w.getRoof(c.x + 2, c.z - 7, 5)).toBe('pitch_ridge');
+  it('stands tall: a gatehouse fifteen tiles high, round towers under spires, wall-walks and a keep', () => {
+    const g = newGame(), w = g.world, c = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'castle');
+    const cx = c.x + c.court.dx, cz = c.z + c.court.dz;
+    // the outer gatehouse: an arch four storeys high and teeth on storey 10, fifteen tiles up
+    for (let l = 0; l <= 4; l++) expect(w.getAt(cx, cz + 45, l)).toBeNull();
+    expect(w.getAt(cx, cz + 45, 5)).toBeTruthy();
+    expect(w.getAt(cx - 2, cz + 45, 10).t).toBe('battlement');
+    expect(10 * STOREY).toBe(15);
+    // a corner tower of the outer ward stands eleven storeys under the widest spire
+    expect(w.getAt(cx + 46, cz + 43, 10)).toBeTruthy();
+    expect(w.getRoof(cx + 43, cz + 43, 10)).toMatch(/^spire.*_3$/);
+    // the outer wall: six storeys, teeth on the seventh and a walk behind them
+    expect(w.getAt(cx + 20, cz - 45, 5)).toBeTruthy();
+    expect(w.getAt(cx + 20, cz - 45, 6).t).toBe('battlement');
+    expect(w.getFloor(cx + 20, cz - 44, 6)).toBe('stone_floor');
+    // the citadel: towers under spires at its corners, its own walk on storey 7
+    expect(w.getRoof(c.x + 12, c.z + 12, 11)).toMatch(/^spire.*_2$/);
+    expect(w.getAt(c.x + 6, c.z - 13, 7).t).toBe('battlement');
+    expect(w.getFloor(c.x + 6, c.z - 12, 7)).toBe('stone_floor');
+    // the keep has floors upstairs and a roof over its ninth storey; the great tower rises to storey 16
+    expect(w.getFloor(c.x + 4, c.z - 6, 1)).toBe('wood_floor');
+    expect(w.getFloor(c.x + 4, c.z - 6, 8)).toBe('wood_floor');
+    expect(roofItem(w.getRoof(c.x + 4, c.z - 6, 8))).toMatch(/_(slope|corner|ridge)_/);
+    expect(w.getRoof(c.x, c.z - 7, 16)).toMatch(/^spire/);
+    expect(16).toBeLessThanOrEqual(TOP_LEVEL);
   });
 
   it('lifts an older save with its keep floor and preserves edits after a second load', () => {
@@ -1551,7 +1561,7 @@ describe('a castle worth the name', () => {
     expect(g.player.y).toBeCloseTo(c.h);
   });
 
-  it('can be climbed: the keep stairs lead up two floors, and the yard stairs to the wall-walk', () => {
+  it('can be climbed: the great tower stairs zigzag up, and a corner tower reaches the wall-walk', () => {
     const g = new Game(null), c = castleOf(g), p = g.player, h = c.h;
     const walk = (x0, z0, x1, z1) => {
       p.x = x0; p.z = z0;
@@ -1561,30 +1571,37 @@ describe('a castle worth the name', () => {
         g.physics(0.016, false);
       }
     };
-    // keep: up the east stair to the first floor
+    // up a storey at a time inside a round tower whose middle is (tx, tz): each flight climbs toward
+    // -z, and the next starts on the other side of the middle
+    const climb = (tx, tz, flights) => {
+      const at = (dx, dz) => [tx + dx + 0.5, tz + dz + 0.5];
+      walk(...at(1, 1), ...at(1, -1));
+      for (let l = 1; l < flights; l++) {
+        const s = l % 2 ? -1 : 1;
+        walk(p.x, p.z, ...at(0, -1));
+        walk(p.x, p.z, ...at(0, 1));
+        walk(p.x, p.z, ...at(s, 1));
+        walk(p.x, p.z, ...at(s, -1));
+      }
+    };
     p.y = h;
-    walk(c.x + 3.5, c.z - 4.5, c.x + 3.5, c.z - 6.5);
-    expect(g.playerLevel).toBe(1);
-    // across the first floor and up the west stair to the second
-    walk(p.x, p.z, c.x - 1.5, c.z - 6.5);
-    walk(p.x, p.z, c.x - 1.5, c.z - 4.5);
-    walk(p.x, p.z, c.x - 2.5, c.z - 4.5);
-    walk(p.x, p.z, c.x - 2.5, c.z - 6.5);
+    climb(c.x, c.z - 7, 2);
     expect(g.playerLevel).toBe(2);
-    // yard: two flights inside the west wall reach the wall-walk
+    // a corner tower of the citadel climbs to its wall-walk, with a door out onto it
     p.y = h;
-    walk(c.x - 11.5, c.z + 8.5, c.x - 11.5, c.z + 3.5);
-    expect(g.playerLevel).toBe(2);
-    expect(g.world.getFloor(Math.floor(p.x), Math.floor(p.z), 2)).toBe('stone_floor');
+    climb(c.x - 12, c.z + 12, 7);
+    expect(g.playerLevel).toBe(7);
+    expect(g.world.getAt(c.x - 12, c.z + 10, 7).t).toBe('door');
+    expect(g.world.getFloor(c.x - 12, c.z + 9, 7)).toBe('stone_floor');
   });
 
   it('keeps what the player changes upstairs, and leaves the rest of the castle standing', () => {
     const g = new Game(null), c = castleOf(g), x = c.x + 6, z = c.z - 13;
-    g.world.setAt(x, z, 2, null); // knock a tooth off the wall
-    expect(g.world.getAt(x, z, 2)).toBeNull();
+    g.world.setAt(x, z, 7, null); // knock a tooth off the wall
+    expect(g.world.getAt(x, z, 7)).toBeNull();
     const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
-    expect(copy.world.getAt(x, z, 2)).toBeNull();
-    expect(copy.world.getAt(x + 1, z, 2).t).toBe('battlement');
+    expect(copy.world.getAt(x, z, 7)).toBeNull();
+    expect(copy.world.getAt(x + 1, z, 7).t).toBe('battlement');
     expect(Object.keys(copy.serialize().upper).length).toBe(1);
   });
 });
@@ -1665,7 +1682,7 @@ describe('the castle workshop', () => {
     }
     const id = 'castle_corner_1';
     hold(g, id, 2);
-    expect(g.shiftBuildLevel(1)).toBe(5);
+    expect(g.buildLevel).toBe(5); // a roof goes on the storey of the wall it caps
     const before = g.roofForPlacement(id, 0);
     g.turnPlacing(0);
     g.secondary(x, z, true);
@@ -1687,7 +1704,7 @@ describe('the castle workshop', () => {
     const castle = g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find(s => s.kind === 'castle');
     const { x, z, h } = castle;
     standAt(g, x + 1, z - 7);
-    g.player.y = h + 2 * STOREY;
+    g.player.y = h + 16 * STOREY; // the lookout at the top of the great tower
     let route;
     g.on((type, data) => { if (type === 'survey') route = data; });
     expect(g.interact(x, z - 7)).toBe(true);
