@@ -732,6 +732,28 @@ describe('multi-storey building', () => {
     expect(g.playerLevel).toBe(0);
   });
 
+  it('walks back down the stairs without it counting as a fall', () => {
+    const { g, S, B, C, ground } = site();
+    hold(g, 'wood_floor', 2);
+    g.shiftBuildLevel(1);
+    g.secondary(B[0], B[1], true, EAST);
+    g.secondary(C[0], C[1], true, EAST);
+    climb(g, S);
+    expect(g.player.y).toBeCloseTo(ground + STOREY);
+    g.player.health = 10;
+    let fastest = 0;
+    // slowly, so that the way down takes longer than a harmful fall would
+    for (let i = 0; i < 110; i++) {
+      g.move(-0.02, 0);
+      g.physics(0.016, false);
+      fastest = Math.min(fastest, g.player.vy);
+    }
+    expect(g.player.x).toBeLessThan(S[0]);
+    expect(g.player.y).toBeCloseTo(ground);
+    expect(g.player.health).toBe(10);
+    expect(fastest).toBeGreaterThan(-3); // feet on the steps all the way: no speed builds up
+  });
+
   it('takes one storey apart at a time and hands back the same pieces', () => {
     const { g, S, B, C, ground } = site();
     hold(g, 'wood_floor', 2);
