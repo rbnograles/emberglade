@@ -24,6 +24,7 @@ export const levelBase = (tile, level) => (isSeat(level) ? seatY(level) : tile.h
 // Things that light a crop, and how far.
 const LIGHTS = ['campfire', 'lamp', 'lantern'];
 const LIGHT_REACH = 3;
+const COVER_REACH = 4; // rock this close over a crop shades it
 
 // Player changes layered over the generated world.
 // An override is an object {t, ...}; t === 'empty' means the natural object was removed.
@@ -203,7 +204,8 @@ export class WorldState {
   }
 
   // Is this height on this tile under rock, out of the sky?
-  coveredAt(x, z, y) { return ceilingAbove(this.gen.tile(x, z), y + 0.01) !== Infinity; }
+  // (a roof far above, a tall arch or a cliff lip, is open sky as far as a crop is concerned)
+  coveredAt(x, z, y) { return ceilingAbove(this.gen.tile(x, z), y + 0.01) - y <= COVER_REACH; }
 
   // Everything that gives light to a crop: torches, fires and lamps the player has set down, and
   // the height each stands at.

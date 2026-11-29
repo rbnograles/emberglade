@@ -17,7 +17,6 @@ import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
 import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../world/worldstate.js';
-import { roofed } from '../world/caveview.js';
 import { cropFor } from '../world/crops.js';
 import { OBJECTS } from '../world/objects.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
@@ -29,6 +28,7 @@ import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIR
 export const DAY_SECONDS = 480;
 const GEN_VERSION = 6; // bump when world generation changes shape, so old saves are moved to safe ground
 export const REACH = 3.5;
+const SHELTER_REACH = 3.5; // rock this close over the feet shelters, like a built roof
 const BUILD_TOP = 64; // no block of ground can be laid with its top higher than this
 export const CAN_CAPACITY = 10;
 export const HOTBAR = 9;
@@ -301,6 +301,7 @@ export class Game {
       if (tile.water || tile.lava || this.blocked(x + 0.5, z + 0.5, 0.28, false, level)) continue;
       if (level > 0 && !this.world.getFloor(x, z, level)) continue;
       if (isSeat(level) && !surfaces(tile).some((f) => Math.abs(f - seatY(level)) < 0.05)) continue; // the floor is gone
+      if (isSeat(level) && ceilingAbove(tile, seatY(level) + 0.01) - seatY(level) < PLAYER_HEIGHT) continue; // no room to stand
       return { kind: record.kind, x, z, l: level, order: record.order ?? -1 };
     }
     return null;
@@ -961,6 +962,7 @@ export class Game {
   }
 
   shiftBuildLevel(by) {
+    if (isSeat(this.playerLevel)) return this.buildLevel; // rock has no storeys to build up or down
     const before = this.buildLevel;
     this.buildShift = Math.max(-TOP_LEVEL, Math.min(TOP_LEVEL, this.buildShift + by));
     // a shift that the top or bottom storey swallowed is not kept, so the next press works at once
@@ -1732,7 +1734,8 @@ export class Game {
   // Rock close overhead is a roof, as a built one is: out of the cold and the rain.
   get underRock() {
     const p = this.player;
-    return !this.vehicle && roofed(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), p.y);
+    // a roof within a couple of tiles over the head: a tall arch or a cliff far above is open sky
+    return !this.vehicle && ceilingAbove(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), p.y) - p.y <= SHELTER_REACH;
   }
 
   get hungerRate() {
@@ -1792,7 +1795,8 @@ export class Game {
     }
     // what stands on a floor that goes comes down into the pack, so there has to be room for it
     const fall = this.fallingItems(x, z, Math.max(y0, BEDROCK), y1);
-    if (fall.length && !this.fitsInPack(fall)) return 'Make room in your pack first';
+    // the rock itself is given first, and takes its room
+    if (fall.length && !this.fitsInPack([...blocks.map(([, m]) => [MATERIALS[m].item, 1]), ...fall])) return 'Make room in your pack first';
     return null;
   }
 
@@ -2516,7 +2520,7 @@ export class Game {
     const st = this.gen.settlementAt(tx, tz);
     if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
     if (this.world.getFloor(tx, tz) && !(st?.kind === 'village' && !this.world.getRoof(tx, tz))) return false;
-    return !this.blocked(x, z, r, true) && !this.nearCampfire(x, z, FIRE_SAFE, true);
+    return !this.blocked(x, z, r, true) && !this.nearCampfire(x, z, FIRE_SAFE, true, this.ground(x, z));
   }
 
   // Can a creature whose feet are at height `y` step to this spot? Cliffs stop it, low ledges do not.
@@ -2596,7 +2600,7 @@ export class Game {
     const r = village ? village.radius + 3 + Math.random() * 6 : 14 + Math.random() * 7;
     const x = (village ? village.x + 0.5 : p.x) + Math.cos(a) * r, z = (village ? village.z + 0.5 : p.z) + Math.sin(a) * r;
     if (village && Math.hypot(x - p.x, z - p.z) < 9) return null; // never right beside you
-    if (!this.enemyCanStand(x, z) || this.nearCampfire(x, z, 8, true)) return null;
+    if (!this.enemyCanStand(x, z) || this.nearCampfire(x, z, 8, true, this.ground(x, z))) return null;
     const roll = Math.random();
     const kind = this.day >= 4 && roll < 0.22 ? 'brute' : this.day >= 3 && roll > 0.78 ? 'spitter' : 'gloomling';
     return this.spawnEnemy(x, z, kind);

@@ -410,11 +410,10 @@ describe('mining the floor that things stand on', () => {
     const g = furnished();
     g.inv.slots.fill({ id: 'iron_sword', n: 1 });
     expect(g.mineProblem(top(2, 0, 0))).toBe('Make room in your pack first');
-    g.inv.slots[5] = null;
-    g.inv.slots[6] = null;
+    for (const i of [5, 6, 7]) g.inv.slots[i] = null; // the stone, the chest and the floor
     expect(g.mineProblem(top(2, 0, 0))).toBe(null);
-    g.inv.slots[6] = { id: 'iron_sword', n: 1 };
-    expect(g.mineProblem(top(2, 0, 0))).toBe('Make room in your pack first'); // a chest and a floor
+    g.inv.slots[7] = { id: 'iron_sword', n: 1 };
+    expect(g.mineProblem(top(2, 0, 0))).toBe('Make room in your pack first');
   });
 
   it('leaves the pieces alone when the rock beside or above them goes', () => {
@@ -444,5 +443,37 @@ describe('mining the floor that things stand on', () => {
     expect(dig(g, top(1, 0, 4))).toBe(true);
     expect(count(g, 'chest')).toBe(1);
     expect(g.world.seatsAt(1, 0)).toEqual([]);
+  });
+});
+
+describe('review fixes', () => {
+  it('does not shelter, or darken crops, under rock high overhead', () => {
+    const g = madeWorld({ '1,0': { slabs: [[10, 12]] }, '2,0': { slabs: [[3, 5]] } });
+    g.time = 0.7;
+    stand(g, 1, 0, 0);
+    expect(g.underRock).toBe(false);
+    expect(g.world.coveredAt(1, 0, 0)).toBe(false);
+    stand(g, 2, 0, 0);
+    expect(g.underRock).toBe(true);
+    expect(g.world.coveredAt(2, 0, 0)).toBe(true);
+  });
+
+  it('counts the rock being mined in the room needed for what falls', () => {
+    const g = madeWorld(HILL);
+    stand(g, 1, 0, 0);
+    hold(g, 'chest');
+    g.secondary(2, 0, true);
+    hold(g, null);
+    g.inv.slots.fill({ id: 'iron_sword', n: 1 });
+    g.inv.slots[5] = null; // room for the chest, but the stone takes it
+    expect(g.mineProblem(top(2, 0, 0))).toBe('Make room in your pack first');
+  });
+
+  it('does not shift build levels on a seat', () => {
+    const g = madeWorld(HILL);
+    stand(g, 1, 0, 0);
+    hold(g, 'wood_wall');
+    expect(g.shiftBuildLevel(1)).toBe('@0');
+    expect(g.buildShift).toBe(0);
   });
 });

@@ -718,7 +718,7 @@ function autoTarget() {
   const at = (x, z) => ({ x, z, reach: game.inReach(x, z), px: x + 0.5, pz: z + 0.5 });
   // the ground just ahead, aimed at from above: to lay a block on, or to dig
   const groundAhead = () => {
-    const t = at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)), h = game.gen.tile(t.x, t.z).h;
+    const t = at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)), h = game.baseAt(t.x, t.z);
     return { ...t, block: { x: t.x, z: t.z, y: h - BLOCK, face: 'top', ox: t.x, oz: t.z, oy: h } };
   };
   const wantsSoil = def?.plant || game.held?.id === 'watering_can';
