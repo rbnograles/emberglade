@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Game, ENEMY_KINDS, VEHICLES } from '../src/game/game.js';
+import { Game, ENEMY_KINDS, VEHICLES, bodyOf } from '../src/game/game.js';
 import { ITEMS } from '../src/game/items.js';
 import { OBJECTS } from '../src/world/objects.js';
 import { ROOF_COURSES, roofItem, roofTurn } from '../src/world/castle-roofs.js';
@@ -954,6 +954,56 @@ describe('mythical creatures and the journal', () => {
     expect(Object.keys(WILDLIFE).every((kind) => !ENEMY_KINDS[kind])).toBe(true); // one logbook, no name used twice
     const models = buildModels();
     for (const id of [...Object.keys(WILDLIFE), 'icon_journal', 'icon_bag']) expect(models.get(id).pos.length).toBeGreaterThan(0);
+  });
+
+  it('gives a big creature a wide body: it keeps clear of trees and goes round a gap too narrow for it', () => {
+    expect(bodyOf('gloomling')).toBeCloseTo(0.3);
+    expect(bodyOf('troll')).toBeGreaterThan(0.5);
+    expect(bodyOf('dragon')).toBeGreaterThan(1);
+    expect(bodyOf('leviathan')).toBeLessThanOrEqual(1.4);
+    const g = newGame();
+    // a field to work in: fifteen tiles square of dry, nearly level ground, swept bare
+    const field = () => {
+      for (let r = 8; r < 400; r += 3) for (let cz = -r; cz <= r; cz += 3) for (let cx = -r; cx <= r; cx += 3) {
+        if (Math.max(Math.abs(cx), Math.abs(cz)) !== r) continue;
+        const h = g.gen.tile(cx, cz).h;
+        let ok = true;
+        for (let dz = -7; dz <= 7 && ok; dz++) for (let dx = -7; dx <= 7 && ok; dx++) {
+          const t = g.gen.tile(cx + dx, cz + dz);
+          ok = !t.water && !t.lava && !t.slabs && Math.abs(t.h - h) <= 0.5 && !g.gen.settlementAt(cx + dx, cz + dz);
+        }
+        if (ok) return [cx, cz];
+      }
+      throw new Error('no field');
+    };
+    const [x, z] = field();
+    for (let dz = -7; dz <= 7; dz++) for (let dx = -7; dx <= 7; dx++) g.world.remove(x + dx, z + dz);
+    g.spawnTimer = g.golemTimer = g.mythicTimer = Infinity;
+    g.time = 0.2;
+    // one tree: a gloomling can stand a tile from it, a dragon cannot, and neither can stand in it
+    g.world.set(x, z, { t: 'tree_oak' });
+    expect(g.enemyCanStand(x + 0.5, z + 0.5)).toBe(false);
+    expect(g.enemyCanStand(x + 1.5, z + 0.5)).toBe(true);
+    expect(g.enemyCanStand(x + 1.5, z + 0.5, bodyOf('dragon'))).toBe(false);
+    expect(g.enemyCanStand(x + 3.5, z + 0.5, bodyOf('dragon'))).toBe(true);
+    g.world.remove(x, z);
+    // a wall with a one-tile gap between the player and the creature
+    for (let dz = -6; dz <= 6; dz++) if (dz) g.world.set(x, z + dz, { t: 'stone_wall', placed: true });
+    standAt(g, x - 4, z);
+    const small = g.spawnEnemy(x + 4.5, z + 0.5, 'golem');
+    for (let i = 0; i < 30 * 6; i++) g.updateEnemies(1 / 30);
+    expect(small.x).toBeLessThan(x); // straight through the gap
+    g.removeEnemy(small);
+    g.player.health = 10;
+    const big = g.spawnEnemy(x + 4.5, z + 0.5, 'troll');
+    let through = false;
+    for (let i = 0; i < 30 * 6; i++) {
+      g.updateEnemies(1 / 30);
+      if (Math.abs(big.x - x - 0.5) < 0.5 && Math.abs(big.z - z - 0.5) < 1) through = true;
+      // wherever it is, it is never pressed into the wall
+      expect(g.blocked(big.x, big.z, bodyOf('troll') - 0.02, true)).toBe(false);
+    }
+    expect(through).toBe(false);
   });
 
   it('makes a weakness count: the right edge does half as much again, the wrong one half', () => {

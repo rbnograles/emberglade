@@ -81,6 +81,9 @@ const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the
 const TOWER_RANGE = 20; // tiles: a castle tower looses at any creature this close to it
 const TOWER_HIT = 5, TOWER_RELOAD = 1.5, BOLT_SPEED = 24;
 const climbable = (from, to) => to - from <= CLIMB && from - to <= DROP;
+// How wide a creature is, as the half-width it keeps clear of trees, rocks, walls and water: a common
+// one slips through a one-tile gap, a troll needs more room, and a dragon needs a clearing.
+export const bodyOf = (kind) => Math.min(1.4, 0.3 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.45);
 // How far a creature's blow reaches from its middle: a big one strikes, and can be struck, from further off.
 export const reachOf = (kind) => 0.95 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.9;
 const EXPOSURE_SECONDS = 3; // seconds per heart lost for each missing piece of gear in a harsh region
@@ -143,7 +146,7 @@ export class Game {
     this.bolts = []; // castle tower bolts in flight: {x, y, z, vx, vy, vz, target, life}
     this.towerCool = new Map(); // "x,z" of a tower -> seconds until it can loose again
     this.towerScan = 0;
-    this.standTiles = new Map(); // tile -> can a creature stand on it? Forgotten twice a second.
+    this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
     this.standAge = 0;
     this.mythicTimer = 60;
     // what the journal has to say so far: creatures met and slain, things held, places walked
@@ -470,9 +473,10 @@ export class Game {
   // level: the storey being walked on. Things on other storeys are not in the way; animals and
   // creatures never leave the ground.
   blocked(x, z, r = 0.28, animal = false, level = animal ? 0 : this.playerLevel) {
-    const cx = Math.floor(x), cz = Math.floor(z);
-    for (let tz = cz - 1; tz <= cz + 1; tz++) {
-      for (let tx = cx - 1; tx <= cx + 1; tx++) {
+    // a body wider than a tile (the big creatures) can touch things two tiles off
+    const cx = Math.floor(x), cz = Math.floor(z), span = r > 0.5 ? Math.ceil(r + 0.5) : 1;
+    for (let tz = cz - span; tz <= cz + span; tz++) {
+      for (let tx = cx - span; tx <= cx + span; tx++) {
         // whoever walks on rock above a tile is clear of everything standing under it
         const here = this.gen.tile(tx, tz);
         if (!animal && ((here.slabs && this.aloft(here)) || this.under(here))) continue;
@@ -1865,23 +1869,27 @@ export class Game {
 
   // Can a creature stand here? Never in lava, on a built floor, in campfire light or inside a castle's walls.
   // A village is the exception: its streets and square are open to them, though its houses are not.
-  enemyCanStand(x, z) {
+  // r: half the creature's width (see bodyOf).
+  enemyCanStand(x, z, r = 0.3) {
     const tx = Math.floor(x), tz = Math.floor(z);
     if (this.gen.tile(tx, tz).lava) return false; // nothing walks into lava
     const st = this.gen.settlementAt(tx, tz);
     if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
     if (this.world.getFloor(tx, tz) && !(st?.kind === 'village' && !this.world.getRoof(tx, tz))) return false;
-    return !this.blocked(x, z, 0.3, true) && !this.nearCampfire(x, z, FIRE_SAFE, true);
+    return !this.blocked(x, z, r, true) && !this.nearCampfire(x, z, FIRE_SAFE, true);
   }
 
   // Can a creature whose feet are at height `y` step to this spot? Cliffs stop it, low ledges do not.
-  enemyCanGo(y, x, z) { return climbable(y, this.ground(x, z)) && this.enemyCanStand(x, z); }
+  enemyCanGo(y, x, z, r = 0.3) { return climbable(y, this.ground(x, z)) && this.enemyCanStand(x, z, r); }
 
   // enemyCanStand for the middle of a tile, remembered for a moment: finding a path asks it of hundreds.
-  standTile(tx, tz) {
+  // Kept apart for each width of body, since a gap that lets a gloomling through stops a troll.
+  standTile(tx, tz, r = 0.3) {
+    let tiles = this.standTiles.get(r);
+    if (!tiles) this.standTiles.set(r, (tiles = new Map()));
     const key = (tx + 33554432) * 67108864 + (tz + 33554432);
-    let ok = this.standTiles.get(key);
-    if (ok === undefined) this.standTiles.set(key, (ok = this.enemyCanStand(tx + 0.5, tz + 0.5)));
+    let ok = tiles.get(key);
+    if (ok === undefined) tiles.set(key, (ok = this.enemyCanStand(tx + 0.5, tz + 0.5, r)));
     return ok;
   }
 
@@ -1889,11 +1897,11 @@ export class Game {
   clearRun(e, gx, gz) {
     const dx = gx - e.x, dz = gz - e.z, d = Math.hypot(dx, dz);
     if (d < 0.01) return true;
-    const ux = dx / d, uz = dz / d;
+    const ux = dx / d, uz = dz / d, r = bodyOf(e.kind);
     let h = e.y;
     for (let t = 0.4; t < d - 0.3; t += 0.4) {
       const x = e.x + ux * t, z = e.z + uz * t;
-      for (const side of [-0.3, 0, 0.3]) if (!this.standTile(Math.floor(x - uz * side), Math.floor(z + ux * side))) return false;
+      for (const side of [-r, 0, r]) if (!this.standTile(Math.floor(x - uz * side), Math.floor(z + ux * side), r)) return false;
       const here = this.ground(x, z);
       if (!climbable(h, here)) return false;
       h = here;
@@ -1924,7 +1932,8 @@ export class Game {
     const sx = Math.floor(e.x), sz = Math.floor(e.z), tx = Math.floor(gx), tz = Math.floor(gz), goal = tx + ',' + tz;
     if (sx === tx && sz === tz) return [dx / d, dz / d];
     if (!e.path || e.repath <= 0 || e.pathGoal !== goal) {
-      e.path = findPath(sx, sz, tx, tz, (x, z) => this.standTile(x, z), (ax, az, bx, bz) => climbable(this.gen.tile(ax, az).h, this.gen.tile(bx, bz).h));
+      const r = bodyOf(e.kind);
+      e.path = findPath(sx, sz, tx, tz, (x, z) => this.standTile(x, z, r), (ax, az, bx, bz) => climbable(this.gen.tile(ax, az).h, this.gen.tile(bx, bz).h));
       e.pathGoal = goal;
       e.repath = 0.6 + Math.random() * 0.4; // the quarry moves, and so may the walls
     }
@@ -1961,7 +1970,9 @@ export class Game {
     const sea = t.water && t.salt, kinds = MYTHICS_OF[sea ? 'ocean' : t.biome];
     if (!kinds || (t.water && !sea)) return null;
     if (sea ? t.boiling || t.bed > -2.5 || !this.gen.tile(Math.floor(p.x), Math.floor(p.z)).salt : !this.enemyCanStand(x, z)) return null;
-    const e = this.spawnEnemy(x, z, kinds[(Math.random() * kinds.length) | 0]);
+    const kind = kinds[(Math.random() * kinds.length) | 0];
+    if (!sea && !this.enemyCanStand(x, z, bodyOf(kind))) return null; // it needs room to stand
+    const e = this.spawnEnemy(x, z, kind);
     if (sea) e.y = t.bed + 1;
     return e;
   }
@@ -2045,7 +2056,8 @@ export class Game {
       // what it is after: you, or a villager who is nearer to it than you are
       const prey = hunting && !sea ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
-      const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z));
+      const body = bodyOf(e.kind);
+      const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body));
       const strikeAt = reachOf(e.kind);
       if (!night && !sea && !roams) e.hp -= dt * 3; // daylight burns the night creatures away
       if (e.poison > 0) {
