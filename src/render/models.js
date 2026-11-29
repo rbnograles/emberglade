@@ -6,6 +6,7 @@ import { KEEPERS, carvingId } from '../game/keepers.js';
 import { keeperModel } from './keeper-models.js';
 import { Vox } from './voxel.js';
 import { hash2 } from '../core/noise.js';
+import { OUTFIT_LIST, RARITIES } from '../game/outfits.js';
 
 const TRUNK = 0x7a4b2c;
 const WOOD = 0xa8743c, WOOD_DARK = 0x8a5a2c, WOOD_LIGHT = 0xd9a066;
@@ -264,6 +265,25 @@ const tone = (hex, k) => {
   const f = (s) => Math.min(255, Math.round(((hex >> s) & 255) * k));
   return (f(16) << 16) | (f(8) << 8) | f(0);
 };
+// A folded outfit on a small display board. Every design shares the sculpture language while its
+// three catalogue colours and rarity edging make the inventory icon identifiable.
+export const outfitItemModel = (outfit) => {
+  const rank = RARITIES[outfit.rarity].value;
+  const v = new Vox()
+    .box(0, 0, 0, 7, 1, 5, tone(outfit.primary, 0.7))
+    .box(1, 2, 1, 6, 5, 4, outfit.primary)
+    .box(2, 5, 1, 5, 6, 4, outfit.secondary)
+    .box(0, 3, 2, 1, 5, 3, outfit.secondary)
+    .box(6, 3, 2, 7, 5, 3, outfit.secondary)
+    .box(1, 3, 5, 6, 3, 5, outfit.accent)
+    .set(3, 4, 5, tone(outfit.accent, 1.2));
+  if (rank >= 2) v.box(0, 2, 0, 0, 6, 5, outfit.accent);
+  if (rank >= 3) v.box(7, 2, 0, 7, 6, 5, outfit.accent);
+  if (rank >= 4) v.box(1, 6, 0, 6, 6, 0, tone(outfit.accent, 1.25));
+  if (rank >= 5) v.set(0, 7, 0, outfit.accent).set(7, 7, 0, outfit.accent);
+  if (rank >= 6) v.set(3, 7, 2, 0xffffff).set(4, 7, 3, tone(outfit.accent, 1.3));
+  return v.build(0.1);
+};
 const WRAP = 0x5c3a20, GOLD = 0xf2c94c;
 // The shaft every tool shares: a capped end, a bound grip, and pale wood toward the head.
 // The grip is the lowest part, which is where the hand closes round a held tool.
@@ -417,6 +437,7 @@ export function buildItemModels(world) {
   m.set('glider', new Vox().box(-6, 4, 0, 6, 4, 3, mix([0xf2efe6, 0xe6e0d0], 86)).box(-2, 0, 1, -2, 3, 1, HANDLE).box(2, 0, 1, 2, 3, 1, HANDLE).box(-2, 0, 1, 2, 0, 1, HANDLE).build(0.1));
 
   // things to wear
+  for (const outfit of OUTFIT_LIST) m.set(outfit.id, outfitItemModel(outfit));
   m.set('woven_hat', hat(STRAW, 'brim'));
   m.set('woven_tunic', tunic(STRAW));
   m.set('woven_boots', boots(STRAW));

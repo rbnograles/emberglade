@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { RARITIES, OUTFITS, OUTFIT_LIST, STARTER_CUTS, outfitOf, rarityOf, unlockedOutfits, outfitBonus } from '../src/game/outfits.js';
+import { ITEMS } from '../src/game/items.js';
+import { RECIPES, ingredients } from '../src/game/crafting.js';
 
 const EXPECTED = [
   ['foragers_wrap', "Forager's Wrap", 'normal', 'agility', null, ['fiber', 'fiber', 'fiber', 'flower']],
@@ -67,5 +69,18 @@ describe('outfit catalogue', () => {
     expect(outfitBonus({ id: 'worldheart_raiment', n: 0 })).toBe(null);
     expect(outfitBonus({ id: 'bad', n: 1 })).toBe(null);
     expect(outfitBonus(null)).toBe(null);
+  });
+
+  it('exposes every design as one non-armor item and one exact recipe', () => {
+    for (const outfit of OUTFIT_LIST) {
+      const item = ITEMS[outfit.id];
+      expect(item, outfit.id).toMatchObject({ name: outfit.name, outfit: outfit.id, stat: outfit.stat, outfitValue: outfit.value, rarity: outfit.rarity, stack: 1 });
+      for (const forbidden of ['armor', 'def', 'warm', 'cool', 'bag', 'uses', 'tier']) expect(item[forbidden], `${outfit.id}.${forbidden}`).toBeUndefined();
+      const recipes = RECIPES.filter((recipe) => recipe.out === outfit.id);
+      expect(recipes, outfit.id).toHaveLength(1);
+      expect(recipes[0]).toMatchObject({ n: 1, station: outfit.station, shapeless: outfit.ingredients });
+      const want = Object.fromEntries([...new Set(outfit.ingredients)].map((id) => [id, outfit.ingredients.filter((ingredient) => ingredient === id).length]));
+      expect(ingredients(recipes[0]), outfit.id).toEqual(want);
+    }
   });
 });
