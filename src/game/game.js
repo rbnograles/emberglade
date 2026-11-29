@@ -584,6 +584,7 @@ export class Game {
     if (held === 'repair_kit' && state.hp < state.maxHp) return { action: 'repair', label: 'Repair' };
     if (state.disabled) return { action: 'disabled', label: 'Needs repair' };
     if (held === 'fuel_canister' && state.powered && state.fuel < state.fuelCapacity) return { action: 'refuel', label: 'Refuel' };
+    if (held === 'horse_armor' && v.kind === 'horse' && this.player.riding !== v.id) return { action: 'armor', label: 'Armor it' };
     return { action: 'board', label: VEHICLES[v.kind].mount ? 'Mount' : 'Board' };
   }
 
@@ -597,7 +598,7 @@ export class Game {
   // The plane is never saved and never offered to players; main.js wires it up on the dev server only.
   devPlane() {
     const p = this.player, v = this.vehicle;
-    if (v && !VEHICLES[v.kind].fly) return false; // already riding something else
+    if (v && !v.dev) return false; // already riding something else: a plane that was built is left alone
     if (v) {
       this.vehicles.splice(this.vehicles.indexOf(v), 1);
       p.riding = null;
@@ -661,7 +662,7 @@ export class Game {
   // Fit the held running gear or plating to a finished vehicle. What it replaces comes back.
   upgradeVehicle(v = this.vehicleNear()) {
     const id = this.held?.id, up = UPGRADES[id];
-    if (!up || !v || VEHICLES[v.kind].fly) return false;
+    if (!up || !v || v.dev) return false;
     // from here the part in hand is what the key press was about, so it never boards instead
     if (v.stage !== undefined) return this.toast('Finish building it first'), false;
     const slot = up.drive ? 'drive' : 'plate';
@@ -719,8 +720,9 @@ export class Game {
     if (spec.fly && v.air) {
       // F lands it: straight down onto whatever is below, which has to be something to stand on
       const top = this.topAt(v.x, v.z);
-      if (top <= WATER_Y && !this.vehicleStatus(v).empty) {
-        this.toast('Nowhere to land here. Fly back over land first');
+      const lava = this.gen.tile(Math.floor(v.x), Math.floor(v.z)).lava;
+      if ((top <= WATER_Y || lava) && !this.vehicleStatus(v).empty) {
+        this.toast(lava ? 'Not onto lava. Fly on and land somewhere cooler' : 'Nowhere to land here. Fly back over land first');
         return false;
       }
       v.y = Math.max(top, WATER_Y);
@@ -2871,7 +2873,7 @@ export class Game {
     // the sea of the volcanic region boils: swimming in it, wading in it or sailing a wooden boat over it
     // scalds, and no gear helps. Only a submarine can cross it.
     const sea = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
-    this.scalding = sea.boiling && this.vehicle?.kind !== 'submarine';
+    this.scalding = sea.boiling && this.vehicle?.kind !== 'submarine' && !this.vehicle?.air; // nor anyone flying over it
     this.scaldTimer = Math.max(0, (this.scaldTimer ?? 0) - dt);
     if (this.scalding && this.scaldTimer <= 0) {
       this.scaldTimer = 0.5;
@@ -2950,7 +2952,12 @@ export class Game {
   }
 
   faint() {
-    const p = this.player;
+    const p = this.player, ridden = this.vehicle;
+    // a plane does not stay up without its pilot: it comes down where it was, to be fetched later
+    if (ridden?.air) {
+      ridden.y = Math.max(WATER_Y, this.topAt(ridden.x, ridden.z));
+      delete ridden.air;
+    }
     p.riding = null;
     const dropped = this.rules.keepPack ? false : this.dropPack();
     const destination = this.wakeCheckpoint();

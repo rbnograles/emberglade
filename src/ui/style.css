@@ -46,7 +46,16 @@ canvas#game { display: block; width: 100%; height: 100%; }
 
 #bottom { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #hint { font-size: 13px; white-space: nowrap; }
-#bars { display: grid; grid-template-columns: auto auto; gap: 4px 18px; }
+#bars, #vehicle-status { display: grid; grid-template-columns: auto auto; gap: 4px 18px; }
+/* fuel and condition of the vehicle being ridden: shown only while riding, Fuel only where there is an engine */
+#vehicle-status.hidden, #vehicle-status .bar.hidden { display: none; }
+#vehicle-status .bar::after { content: attr(data-value); min-width: 30px; margin-left: 4px; font-size: 11px; font-weight: bold; text-align: right; }
+#fuel b { background: #f2c94c; }
+#fuel::before { color: #f2c94c; }
+#condition b { background: #b8c0c8; }
+#condition::before { color: #d5dbe0; }
+#vehicle-status .bar.low b { background: #e8505b; }
+#vehicle-status .bar.low::after { color: #ff8a93; }
 .bar { display: flex; gap: 2px; background: var(--panel); padding: 4px; border-radius: 6px; }
 .bar i { display: block; width: 14px; height: 10px; background: rgba(0, 0, 0, 0.35); border-radius: 2px; overflow: hidden; }
 .bar b { display: block; height: 100%; }
@@ -452,7 +461,7 @@ canvas#game { touch-action: none; }
   #hotbar .slot img { width: 70%; height: 70%; }
   #hotbar { gap: 2px; padding: 4px; }
   #bottom { bottom: max(4px, env(safe-area-inset-bottom)); gap: 3px; }
-  #bars { gap: 2px 6px; }
+  #bars, #vehicle-status { gap: 2px 6px; }
   .bar { gap: 1px; padding: 2px; } .bar i { width: clamp(4px, 1.7vw, 9px); height: 7px; }
   .bar::before { min-width: 28px; font-size: 9px; }
   #hint { max-width: 70vw; white-space: normal; text-align: center; font-size: 11px; padding: 2px 7px; }
@@ -633,7 +642,7 @@ canvas#game { touch-action: none; }
   #hotbar { gap: 2px; padding: 3px; }
   #hotbar .slot { width: clamp(30px, 5vw, 42px); height: clamp(30px, 5vw, 42px); }
   #hotbar .slot img { width: 76%; height: 76%; }
-  #bars { gap: 2px 8px; }
+  #bars, #vehicle-status { gap: 2px 8px; }
   .bar { padding: 2px 3px; } .bar i { width: clamp(5px, 1vw, 9px); height: 7px; }
   .bar::before { min-width: 34px; font-size: 9px; }
   #hint { font-size: 11px; padding: 2px 8px; max-width: 46vw; }
@@ -733,7 +742,8 @@ canvas#game { touch-action: none; }
   #hotbar-row, #hotbar { width: 100%; max-width: 400px; }
   #hotbar { display: flex; }
   #hotbar .slot { flex: 1 1 0; width: auto; min-width: 0; max-width: 42px; height: auto; aspect-ratio: 1; }
-  #bars { grid-template-columns: 1fr 1fr; width: 100%; max-width: 400px; }
+  #bars, #vehicle-status { grid-template-columns: 1fr 1fr; width: 100%; max-width: 400px; }
+  #vehicle-status .bar::after { min-width: 24px; font-size: 9px; }
   .bar i { flex: 1; width: auto; }
   #hint { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }

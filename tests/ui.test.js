@@ -434,3 +434,52 @@ describe('the journal keeps up with the game', () => {
     expect(placeFacts('meadow').animals).toContain('hen');
   });
 });
+
+describe('vehicle status and the Use button', () => {
+  const state = (over = {}) => ({ powered: true, fuel: 50, fuelCapacity: 100, fuelShare: 0.5, hp: 60, maxHp: 60, hpShare: 1, disabled: false, empty: false, infinite: false, ...over });
+
+  it('shows fuel and condition as percentages, and warns when either runs low', async () => {
+    const { vehicleMeters } = await import('../src/ui/vehicle-view.js');
+    expect(vehicleMeters(null)).toBe(null);
+    expect(vehicleMeters(state())).toEqual({ fuel: { text: '50%', share: 0.5, low: false }, condition: { text: '100%', share: 1, low: false } });
+    expect(vehicleMeters(state({ fuelShare: 0.2, hpShare: 0.25 }))).toEqual({ fuel: { text: '20%', share: 0.2, low: true }, condition: { text: '25%', share: 0.25, low: true } });
+    expect(vehicleMeters(state({ fuelShare: 0.004, empty: false }))).toMatchObject({ fuel: { text: '1%' } }); // never 0% while it still runs
+    expect(vehicleMeters(state({ fuel: 0, fuelShare: 0, empty: true }))).toMatchObject({ fuel: { text: '0%', share: 0, low: true } });
+  });
+
+  it('leaves Fuel off a sailboat and shows it as endless for developers', async () => {
+    const { vehicleMeters } = await import('../src/ui/vehicle-view.js');
+    expect(vehicleMeters(state({ powered: false, fuel: 0, fuelCapacity: 0, fuelShare: 0 })).fuel).toBe(null);
+    expect(vehicleMeters(state({ infinite: true, fuel: 0, fuelShare: 0 })).fuel).toEqual({ text: '∞', share: 1, low: false });
+  });
+
+  it('names what Use does around a vehicle the same for keyboard and phone', async () => {
+    const { vehicleUseLabel } = await import('../src/ui/vehicle-view.js');
+    const game = ({ riding = null, near = null, action = null } = {}) => ({ vehicle: riding, vehicleNear: () => near, vehicleAction: () => action });
+    expect(vehicleUseLabel(game({ riding: { kind: 'car' }, action: { action: 'refuel', label: 'Refuel' } }))).toBe('Refuel'); // a canister in hand fills what you ride
+    expect(vehicleUseLabel(game())).toBe(null); // nothing to do with vehicles: Use means something else
+    expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'repair', label: 'Repair' } }))).toBe('Repair');
+    expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'refuel', label: 'Refuel' } }))).toBe('Refuel');
+    expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'board', label: 'Board' } }))).toBe('Board');
+    expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'disabled', label: 'Needs repair' } }))).toBe('Needs repair');
+    expect(vehicleUseLabel(game({ near: { kind: 'car', stage: 1 }, action: { action: 'fit', label: 'Fit part' } }))).toBe('Fit part');
+    expect(vehicleUseLabel(game({ riding: { kind: 'car' } }))).toBe('Get off');
+    expect(vehicleUseLabel(game({ riding: { kind: 'plane', air: 2 } }))).toBe('Land');
+    expect(vehicleUseLabel(game({ riding: { kind: 'plane' } }))).toBe('Get off');
+  });
+
+  it('does what the label says when Use is pressed', async () => {
+    const { useVehicle } = await import('../src/ui/vehicle-view.js');
+    const calls = [];
+    const game = (action, riding = null) => ({
+      vehicle: riding, vehicleNear: () => (action ? { kind: 'car' } : null), vehicleAction: () => (action ? { action, label: action } : null),
+      dismount: () => calls.push('dismount'), repairVehicle: () => calls.push('repair'), refuel: () => calls.push('refuel'),
+      fitPart: () => calls.push('fit'), board: () => calls.push('board'),
+    });
+    expect(useVehicle(game(null))).toBe(false); // not a vehicle matter: the caller carries on
+    for (const action of ['repair', 'refuel', 'fit', 'board', 'disabled']) expect(useVehicle(game(action))).toBe(true);
+    expect(useVehicle(game('board', { kind: 'car' }))).toBe(true);
+    expect(useVehicle(game('refuel', { kind: 'car' }))).toBe(true);
+    expect(calls).toEqual(['repair', 'refuel', 'fit', 'board', 'board', 'dismount', 'refuel']); // boarding a wreck is what says it needs repair
+  });
+});

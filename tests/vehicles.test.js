@@ -376,3 +376,45 @@ describe('condition', () => {
     expect(g.vehicleAction(null)).toBe(null);
   });
 });
+
+describe('an aircraft that was built', () => {
+  it("is left alone by the developers' key, and takes running gear like any vehicle", () => {
+    const g = flatWorld();
+    const v = ride(g, 'plane');
+    expect(g.devPlane()).toBe(false);
+    expect(g.vehicles).toContain(v);
+    g.player.riding = null;
+    hold(g, 'gold_drive');
+    expect(g.upgradeVehicle(v)).toBe(true);
+    expect(g.vehicleSpeed(v)).toBeCloseTo(VEHICLES.plane.speed * 1.3);
+  });
+
+  it('takes fuel in the air from a canister in hand', () => {
+    const g = flatWorld();
+    const v = ride(g, 'plane', { y: 30, air: 2, fuel: 0 });
+    hold(g, 'fuel_canister');
+    expect(g.vehicleAction(v).action).toBe('refuel');
+    expect(g.refuel(v)).toBe(true);
+    expect(v.fuel).toBeGreaterThan(0);
+    expect(g.player.riding).toBe(v.id);
+  });
+
+  it('comes down where it was when its pilot faints, so it can be found again', () => {
+    const g = flatWorld();
+    const v = ride(g, 'plane', { y: 30, air: 2 });
+    g.faint();
+    expect(g.player.riding).toBe(null);
+    expect(v.y).toBe(0);
+    expect(v.air).toBeUndefined();
+    expect(g.vehicles).toContain(v);
+  });
+
+  it('will not land on lava unless the tank is dry', () => {
+    const g = flatWorld({ '0,0': { lava: true } });
+    const v = ride(g, 'plane', { y: 30, air: 2 });
+    expect(g.dismount()).toBe(false);
+    expect(g.player.riding).toBe(v.id);
+    v.fuel = 0;
+    expect(g.dismount()).toBe(true);
+  });
+});
