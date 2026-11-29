@@ -39,6 +39,7 @@ import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from '
 import { FirstPersonItem, aimNdc, firstPersonPresentation, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
 import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
+import { footprintDistance } from './game/vehicle-rules.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
@@ -638,6 +639,8 @@ function interact() {
   // one still being built takes its next part; a finished one is boarded
   const near = game.vehicleNear();
   if (near && near.stage !== undefined) return void (game.fitPart(near) && sfx('ui'));
+  // running gear or plating in hand goes onto a finished one
+  if (near && game.held && ITEMS[game.held.id].upgrade) return void (game.upgradeVehicle(near) && sfx('ui'));
   if (game.board()) return;
   // a villager at hand comes before the things around them: see what they trade
   const villager = game.villagers.near();
@@ -1116,7 +1119,7 @@ function step(dt) {
   const swimming = game.swimming;
   const riding = game.vehicle;
   playerModel.gliding = game.gliding;
-  const speed = riding ? VEHICLES[riding.kind].speed : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale;
+  const speed = riding ? game.vehicleSpeed(riding) : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
   if (!panels.open) {
     const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
     if (view.active) fpYaw += turn;
@@ -1303,7 +1306,8 @@ function step(dt) {
   if (swingCooldown <= 0) clicked = false;
   // a vehicle under the cursor is picked back up with a click (not while riding it)
   if (wantUse && swingCooldown <= 0 && !riding && target) {
-    const v = game.vehicles.find((x) => Math.hypot(x.x - target.px, x.z - target.pz) < 1.3 && Math.hypot(x.x - p.x, x.z - p.z) < 3.2);
+    // the cursor has to be on it and the player beside it, wherever along its length that is
+    const v = game.vehicles.find((x) => (VEHICLES[x.kind].fly ? Math.hypot(x.x - target.px, x.z - target.pz) < 2 : footprintDistance(x, target.px, target.pz) < 0.4) && footprintDistance(x, p.x, p.z) < 2);
     if (v) {
       swingCooldown = 0.4;
       game.pickupVehicle(v);

@@ -686,7 +686,7 @@ describe('game rules', () => {
     for (let i = 0; i < 40; i++) { g.move(0.1, 0); g.physics(0.05, false, true); g.tick(0.05); }
     expect(p.x).toBeGreaterThan(x + 4);
     expect(p.stamina).toBe(10);
-    expect(g.vehicle.y).toBeCloseTo(-0.5);
+    expect(g.vehicle.y).toBeCloseTo(-0.57); // the hull sits a little below the surface
 
     // sail for the start point until land stops the boat, then step ashore
     const len = Math.hypot(p.x, p.z), ux = (-p.x / len) * 0.25, uz = (-p.z / len) * 0.25;
@@ -721,7 +721,7 @@ describe('game rules', () => {
     expect(p.health).toBe(10);
     g.removeEnemy(e);
     for (let i = 0; i < 60; i++) g.physics(0.05, true, false);
-    expect(g.vehicle.y).toBeCloseTo(-1.05); // back at the surface
+    expect(g.vehicle.y).toBeCloseTo(-1.69); // back at the surface, most of the hull under it
     // getting out far from land leaves you swimming beside it
     g.dismount();
     expect(g.swimming).toBe(true);

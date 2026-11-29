@@ -1,6 +1,8 @@
 // Enhancements: what creatures drop can be worked into the tool or weapon in your hand, once each.
 // A new one replaces the old. cost: items used up. on: 'weapon' needs something that fights; 'any'
-// also takes axes, pickaxes and hoes.
+// also takes axes, pickaxes and hoes; 'armor' goes on a piece of armour or clothing, and gives that
+// piece def (more armour), warm or cool (proof against the cold or the heat) or speed (a share
+// faster on foot).
 export const ENHANCEMENTS = {
   venom: { name: 'Venom edge', on: 'weapon', color: 0x8be06a, cost: { venom_sac: 2, fiber: 1 }, text: 'Poisons what it strikes: 1 damage a second for 4 seconds' },
   ember: { name: 'Ember edge', on: 'weapon', color: 0xff8a3a, cost: { emberglass: 2, coal: 1 }, text: '+2 damage, and the wound burns for 2 seconds more' },
@@ -10,12 +12,20 @@ export const ENHANCEMENTS = {
   keen: { name: 'Fang edge', on: 'weapon', color: 0xdfe6ee, cost: { snapper_fang: 2, leather: 1 }, text: '+25% damage' },
   swift: { name: 'Feather balance', on: 'any', color: 0xfff6e3, cost: { feather: 4, fiber: 1 }, text: 'Swings a third faster' },
   lasting: { name: 'Golem core', on: 'any', color: 0x7ff0ff, cost: { golem_core: 1 }, text: 'Wears out half as fast' },
+  plated: { name: 'Golem plating', on: 'armor', color: 0x7ff0ff, cost: { golem_core: 1, iron_bar: 1 }, def: 1, text: '+1 armour on this piece' },
+  studded: { name: 'Diamond studs', on: 'armor', color: 0x7fe9f5, cost: { diamond: 2, leather: 1 }, def: 2, text: '+2 armour on this piece' },
+  furred: { name: 'Fur lining', on: 'armor', color: 0xb08a5a, cost: { hide: 2, fleece: 1 }, warm: 1, text: 'This piece keeps out the freezing cold' },
+  cooled: { name: 'Crystal lining', on: 'armor', color: 0x9fdcf5, cost: { crystal: 2, fiber: 1 }, cool: 1, text: 'This piece keeps out the scorching heat' },
+  fleet: { name: 'Feather padding', on: 'armor', color: 0xfff6e3, cost: { feather: 4, leather: 1 }, speed: 0.05, text: 'A twentieth faster on foot for each piece padded' },
 };
 
 // Can this enhancement go on this item? `def` is the item's entry in ITEMS.
 export function fits(id, def) {
   const e = ENHANCEMENTS[id];
-  if (!e || !def || !def.uses) return false;
+  if (!e || !def) return false;
+  // a piece worn on the head, body or feet; a bag is not armour
+  if (e.on === 'armor') return !!def.armor && def.armor !== 'back';
+  if (!def.uses) return false;
   return e.on === 'any' ? !!(def.weapon || def.tool) : !!def.weapon;
 }
 

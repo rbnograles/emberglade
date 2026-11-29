@@ -205,11 +205,6 @@ export function buildModels() {
       .build(0.12));
   }
   // ---- vehicles (facing +x) ----
-  // the developers' plane: nose toward +x
-  m.set('plane', new Vox()
-    .box(0, 1, 2, 9, 2, 3, 0xd9483b).box(10, 1, 2, 10, 1, 3, 0x2b2b33).box(6, 3, 2, 7, 3, 3, 0x9fd8f0)
-    .box(4, 2, 0, 6, 2, 5, 0xf2f2f2).box(4, 2, -2, 6, 2, 7, 0xf2f2f2).box(0, 2, 1, 1, 2, 4, 0xf2f2f2).box(0, 3, 2, 0, 4, 3, 0xd9483b)
-    .build(0.2));
   m.set('boat', new Vox()
     .box(0, 0, 1, 8, 0, 4, WOOD_DARK).box(0, 1, 0, 8, 1, 0, WOOD).box(0, 1, 5, 8, 1, 5, WOOD)
     .box(0, 1, 1, 0, 1, 4, WOOD).box(8, 1, 1, 8, 1, 4, WOOD).box(9, 1, 2, 9, 1, 3, WOOD_LIGHT).box(3, 1, 1, 3, 1, 4, WOOD_LIGHT)
@@ -360,7 +355,7 @@ export function buildItemModels(world) {
   for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
     'lantern', 'kelp', 'clam', 'coral']) use(id);
   // a vehicle in the hand is a small copy of the one in the world
-  for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank']) use(id, id + '#item');
+  for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane']) use(id, id + '#item');
   for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'spire', 'spire_red', 'pitch_ridge',
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
@@ -368,7 +363,7 @@ export function buildItemModels(world) {
     'parcel', 'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
     'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
-    'armor_plate', 'turret', 'cannon']) use(id);
+    'armor_plate', 'turret', 'cannon', 'airframe', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank']) use(id);
   use('fence', 'fence_post');
   use('flower', 'flower0');
   use('fiber', 'tallgrass');
@@ -400,7 +395,7 @@ export function buildItemModels(world) {
   m.set('cooked_fish', fishy([0xb9834a, 0xa8743c]));
 
   // tools and weapons, one shape per kind in three metals
-  for (const [tier, c] of [['stone', STONE], ['copper', COPPER], ['iron', IRON]]) {
+  for (const [tier, c] of [['stone', STONE], ['copper', COPPER], ['iron', IRON], ['silver', 0xdfe6ee], ['gold', 0xf2c94c], ['diamond', 0x7fe9f5], ['starmetal', 0x9a7cf0]]) {
     m.set(tier + '_axe', axe(c));
     m.set(tier + '_pickaxe', pickaxe(c));
     m.set(tier + '_sword', sword(c));
@@ -428,6 +423,24 @@ export function buildItemModels(world) {
   m.set('fur_hat', hat(FUR, 'fur'));
   m.set('fur_coat', tunic(FUR, 'fur'));
   m.set('fur_boots', boots(FUR, 'fur'));
+  // running gear: a toothed wheel in its metal; plating: a studded plate
+  for (const [id, c] of [['silver_drive', 0xdfe6ee], ['gold_drive', 0xf2c94c], ['starmetal_drive', 0x9a7cf0]]) {
+    m.set(id, new Vox().box(1, 0, 0, 3, 4, 0, c).box(0, 1, 0, 4, 3, 0, c).set(2, 2, 0, 0x2b2b33).set(2, 5, 0, c).set(2, -1, 0, c).set(-1, 2, 0, c).set(5, 2, 0, c).build(0.1));
+  }
+  m.set('diamond_plating', new Vox().box(0, 0, 0, 5, 4, 0, 0x8d949c).set(1, 1, 1, 0x7fe9f5).set(4, 1, 1, 0x7fe9f5).set(1, 3, 1, 0x7fe9f5).set(4, 3, 1, 0x7fe9f5).build(0.1));
+  // the deep ores, their bars, and a plate suit in each metal
+  m.set('silver_ore', lump(GRAYS, 78, 0xdfe6ee));
+  m.set('gold_ore', lump(GRAYS, 79, 0xf2c94c));
+  m.set('starmetal_ore', lump(GRAYS, 80, 0x9a7cf0));
+  m.set('silver_bar', ingot(0xdfe6ee, 0xffffff));
+  m.set('gold_bar', ingot(0xf2c94c, 0xffe27a));
+  m.set('starmetal_bar', ingot(0x9a7cf0, 0xc9b6ff));
+  m.set('diamond', new Vox().box(0, 1, 0, 2, 2, 2, 0x7fe9f5).box(1, 0, 1, 1, 0, 1, 0x5fcfe0).box(0, 3, 0, 2, 3, 2, 0xc8f8ff).set(1, 4, 1, 0xffffff).build(0.1));
+  for (const [tier, c] of [['iron', 0xb8c0c8], ['silver', 0xdfe6ee], ['gold', 0xf2c94c], ['diamond', 0x7fe9f5], ['starmetal', 0x9a7cf0]]) {
+    m.set(tier + '_helmet', hat(c, 'helm'));
+    m.set(tier + '_chestplate', tunic(c, 'plate'));
+    m.set(tier + '_boots', boots(c, 'plate'));
+  }
   m.set('copper_helmet', hat(COPPER, 'helm'));
   m.set('copper_chestplate', tunic(COPPER, 'plate'));
   m.set('copper_boots', boots(COPPER, 'plate'));

@@ -7,18 +7,22 @@
 // climb: the step of ground it can drive up (0.55, one ledge, unless given). enclosed: the rider is
 // inside, out of sight.
 // maxHp: its condition when sound. protect: the share of every blow it takes for its rider.
+// modelSize: the side of one voxel of its sculpture, chosen so the finished vehicle is its real
+// length with a tile for a metre. halfLength / halfWidth: the ground it covers, along and across
+// the way it points; it is set down and driven only where all of that is clear.
 // fuelCapacity / fuelPerMetre: the tank and what a metre of travel burns; a kind without them (the
 // sailboat) needs no fuel. A full tank is nine or ten minutes at full speed.
 export const VEHICLES = {
-  trail_cart: { speed: 8, land: true, seat: 0.64, maxHp: 45, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.022, frame: 'chassis', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
-  boat: { speed: 6.2, dive: false, float: -0.2, seat: 0.32, maxHp: 40, protect: 0.25, frame: 'hull', parts: [['sail', 1], ['rudder', 1], ['oar', 2], ['seat', 1]] },
-  submarine: { speed: 5, dive: true, float: -0.75, seat: 0, enclosed: true, maxHp: 100, protect: 0.5, fuelCapacity: 100, fuelPerMetre: 0.035, frame: 'pressure_hull', parts: [['ballast_tank', 2], ['engine', 1], ['propeller', 1], ['rudder', 1], ['viewport', 1]] },
-  motorbike: { speed: 10, land: true, seat: 0.8, maxHp: 30, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.017, frame: 'bike_frame', parts: [['wheel', 2], ['engine', 1], ['handlebars', 1], ['seat', 1]] },
-  car: { speed: 9, land: true, seat: 0.64, maxHp: 60, protect: 0.4, fuelCapacity: 100, fuelPerMetre: 0.02, frame: 'car_frame', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 2], ['car_body', 1], ['lantern', 2]] },
-  tractor: { speed: 5.5, land: true, climb: 1.05, seat: 0.96, maxHp: 70, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.03, frame: 'tractor_frame', parts: [['axle', 1], ['big_wheel', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
-  tank: { speed: 4.5, land: true, climb: 1.05, seat: 0.64, enclosed: true, maxHp: 160, protect: 0.75, fuelCapacity: 100, fuelPerMetre: 0.04, frame: 'tank_hull', parts: [['tracks', 2], ['engine', 2], ['armor_plate', 4], ['turret', 1], ['cannon', 1]] },
+  trail_cart: { speed: 8, land: true, seat: 0.8, modelSize: 0.2, halfLength: 1.6, halfWidth: 0.9, maxHp: 45, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.022, frame: 'chassis', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
+  boat: { speed: 6.2, dive: false, float: -0.27, seat: 0.43, modelSize: 0.217, halfLength: 2.5, halfWidth: 1.1, maxHp: 40, protect: 0.25, frame: 'hull', parts: [['sail', 1], ['rudder', 1], ['oar', 2], ['seat', 1]] },
+  submarine: { speed: 5, dive: true, float: -1.39, seat: 0, enclosed: true, modelSize: 0.296, halfLength: 4, halfWidth: 1.3, maxHp: 100, protect: 0.5, fuelCapacity: 100, fuelPerMetre: 0.035, frame: 'pressure_hull', parts: [['ballast_tank', 2], ['engine', 1], ['propeller', 1], ['rudder', 1], ['viewport', 1]] },
+  motorbike: { speed: 10, land: true, seat: 0.85, modelSize: 0.169, halfLength: 1.1, halfWidth: 0.4, maxHp: 30, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.017, frame: 'bike_frame', parts: [['wheel', 2], ['engine', 1], ['handlebars', 1], ['seat', 1]] },
+  car: { speed: 9, land: true, seat: 0.82, modelSize: 0.205, halfLength: 2.25, halfWidth: 1, maxHp: 60, protect: 0.4, fuelCapacity: 100, fuelPerMetre: 0.02, frame: 'car_frame', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 2], ['car_body', 1], ['lantern', 2]] },
+  tractor: { speed: 5.5, land: true, climb: 1.05, seat: 1.6, modelSize: 0.267, halfLength: 2, halfWidth: 1.1, maxHp: 70, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.03, frame: 'tractor_frame', parts: [['axle', 1], ['big_wheel', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
+  tank: { speed: 4.5, land: true, climb: 1.05, seat: 1.08, enclosed: true, modelSize: 0.271, halfLength: 3.25, halfWidth: 1.6, maxHp: 160, protect: 0.75, fuelCapacity: 100, fuelPerMetre: 0.04, frame: 'tank_hull', parts: [['tracks', 2], ['engine', 2], ['armor_plate', 4], ['turret', 1], ['cannon', 1]] },
+  // a light aircraft: it stands on the ground like anything else, and once it rolls or climbs it
   // flies over everything, fast, at whatever height it is left
-  plane: { speed: 40, fly: true, seat: 0.3, maxHp: 80, protect: 0.4, fuelCapacity: 100, fuelPerMetre: 0.0045 },
+  plane: { speed: 40, land: true, fly: true, seat: 1, enclosed: true, modelSize: 0.25, halfLength: 4.5, halfWidth: 5.5, maxHp: 80, protect: 0.4, fuelCapacity: 100, fuelPerMetre: 0.0045, frame: 'airframe', parts: [['landing_gear', 1], ['wing', 2], ['engine', 1], ['propeller', 1], ['flight_controls', 1], ['fuel_tank', 1], ['seat', 1]] },
 };
 
 export const FUEL_PER_CANISTER = 25;
@@ -59,4 +63,48 @@ export function vehicleCondition(v, dev = false) {
     hp, maxHp: spec.maxHp, hpShare: hp / spec.maxHp,
     disabled: hp <= 0, empty: powered && !infinite && fuel <= 0, infinite,
   };
+}
+
+// ---- footprints ----
+// A vehicle covers a rectangle of ground, halfLength along the way it points and halfWidth across.
+// dir is the angle it faces: 0 along +x, turning toward -z as it grows (as the models are drawn).
+function local(dir, dx, dz) {
+  const c = Math.cos(dir), s = Math.sin(dir);
+  return [dx * c - dz * s, dx * s + dz * c]; // along, across
+}
+
+// How far a point is from the edge of a vehicle's footprint; 0 when it is over it.
+export function footprintDistance(v, x, z) {
+  const spec = VEHICLES[v.kind], [along, across] = local(v.dir ?? 0, x - v.x, z - v.z);
+  return Math.hypot(Math.max(0, Math.abs(along) - spec.halfLength), Math.max(0, Math.abs(across) - spec.halfWidth));
+}
+
+const SLOPE = 0.6; // ground may rise this much for every tile out from the middle and still be driven over
+
+// Is there room for this kind of vehicle with its middle at (x, z), pointing along dir?
+// game: asked for the ground (gen.tile), what stands on it (obstacleAt) and deep water (deepAt).
+// y: the height the vehicle is at; left out, the ground at its middle (for setting one down).
+// Land vehicles need dry ground no rock face rises from, with nothing standing in the way: a wall
+// fills its tile, a tree or a boulder only its own girth. Boats need water under all of them, and
+// submarines deep water.
+export function vehicleFits(game, kind, x, z, dir = 0, y = null) {
+  const spec = VEHICLES[kind], hl = spec.halfLength, hw = spec.halfWidth;
+  const reach = Math.hypot(hl, hw) + 1;
+  const base = y ?? game.gen.tile(Math.floor(x), Math.floor(z)).h;
+  for (let tz = Math.floor(z - reach); tz <= Math.floor(z + reach); tz++) {
+    for (let tx = Math.floor(x - reach); tx <= Math.floor(x + reach); tx++) {
+      const [along, across] = local(dir, tx + 0.5 - x, tz + 0.5 - z), a = Math.abs(along), b = Math.abs(across);
+      if (spec.land) {
+        const girth = game.obstacleAt(tx, tz);
+        if (girth > 0 && a < hl + girth && b < hw + girth) return false;
+      }
+      if (a > hl || b > hw) continue; // only tiles whose middle is under the vehicle count as ground
+      const tile = game.gen.tile(tx, tz);
+      if (spec.land) {
+        if (tile.water || tile.lava) return false;
+        if (tile.h > base + (spec.climb ?? 0.55) + SLOPE * Math.hypot(along, across)) return false;
+      } else if (spec.dive ? !game.deepAt(tx + 0.5, tz + 0.5) : !tile.water) return false;
+    }
+  }
+  return true;
 }

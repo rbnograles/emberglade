@@ -232,7 +232,7 @@ export class Journal {
       if (def.weapon) out.push(`Weapon: ${def.weapon} damage a blow`);
       if (def.tool) out.push(`Tool: ${def.tool}`);
       if (def.uses) out.push(`Lasts ${def.uses} uses`);
-      if (def.armor) out.push(`Worn on the ${def.armor}` + (def.def ? `: ${def.def} armour` : '') + (def.warm ? ', warm' : ''));
+      if (def.armor) out.push(`Worn on the ${def.armor}` + (def.def ? `: ${def.def} armour` : '') + (def.warm ? ', warm' : '') + (def.cool ? ', cool' : ''));
       if (def.food) out.push(`Restores ${def.food} food`);
       if (def.water) out.push(`Restores ${def.water} water`);
       if (def.place || def.floor || def.roof) out.push('Can be built with');

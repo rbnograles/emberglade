@@ -4,7 +4,7 @@ import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor } from './progress.js';
 import { Quests } from './quests.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
-import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, vehicleCondition } from './vehicle-rules.js';
+import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance } from './vehicle-rules.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
@@ -20,7 +20,7 @@ import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../wo
 import { WorldState, STOREY, TOP_LEVEL } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { OBJECTS } from '../world/objects.js';
-import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS } from './items.js';
+import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals } from './goals.js';
@@ -50,8 +50,17 @@ const BANK_LIP = 1.45; // bank height you can climb out of the water onto
 const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under water
 // What each kind of vehicle is lives with the fuel and condition rules, in vehicle-rules.js.
 export { VEHICLES };
+// Better running gear and plating for a finished vehicle. drive: how many times as fast it goes.
+// plate: the further share of every blow it takes for its rider. One of each kind fits at a time.
+export const UPGRADES = {
+  silver_drive: { drive: 1.15 },
+  gold_drive: { drive: 1.3 },
+  starmetal_drive: { drive: 1.5 },
+  diamond_plating: { plate: 0.3 },
+};
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
+const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground
 const PLANE_CLEAR = 2; // it never comes lower than this above what is beneath it
 const PLANE_CEILING = 120;
 export const MAX_BREATH = 10;
@@ -381,20 +390,21 @@ export class Game {
   // In a submarine below the surface (for the underwater look; the crew still has air).
   get underwater() {
     const v = this.vehicle;
-    return this.submerged || (!!v && v.kind === 'submarine' && v.y < WATER_Y - 1.4);
+    return this.submerged || (!!v && v.kind === 'submarine' && v.y < WATER_Y + VEHICLES.submarine.float - 0.65);
   }
 
   launchProblem(kind, tx, tz) {
     const tile = this.gen.tile(tx, tz);
-    if (VEHICLES[kind].land) {
-      return !tile.water && !tile.lava && this.inReach(tx, tz) && !this.blocked(tx + 0.5, tz + 0.5)
-        ? null : 'Park the cart on clear ground nearby';
+    const spec = VEHICLES[kind], size = `${Math.round(spec.halfLength * 2)} by ${Math.round(spec.halfWidth * 2)} tiles`;
+    if (spec.land) {
+      if (tile.water || tile.lava || !this.inReach(tx, tz) || this.blocked(tx + 0.5, tz + 0.5)) return 'Set it down on clear ground nearby';
+      return vehicleFits(this, kind, tx + 0.5, tz + 0.5, 0) ? null : `It needs clear, level ground: about ${size}`;
     }
     if (!tile.water || Math.hypot(tx + 0.5 - this.player.x, tz + 0.5 - this.player.z) > REACH + 0.5) {
       return 'Aim at water close to you to launch it';
     }
-    if (VEHICLES[kind].dive && WATER_Y - tile.bed < 2) return 'A submarine needs deeper water';
-    return null;
+    if (spec.dive && WATER_Y - tile.bed < 2) return 'A submarine needs deeper water';
+    return vehicleFits(this, kind, tx + 0.5, tz + 0.5, 0) ? null : `It needs ${spec.dive ? 'deep' : 'open'} water with room to float: about ${size}`;
   }
 
   launch(tx, tz) {
@@ -408,6 +418,8 @@ export class Game {
     this.inv.removeAt(this.selected, 1);
     // a vehicle that was picked up comes back with the fuel and condition it left with
     const v = normalizeVehicle({ id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : WATER_Y + VEHICLES[kind].float, dir: 0, fuel: held.fuel, hp: held.hp });
+    if (held.drive) v.drive = held.drive;
+    if (held.plate) v.plate = held.plate;
     if (ITEMS[held.id].frame) v.stage = 0; // only the frame so far
     this.vehicles.push(v);
     this.toast(v.stage === 0 ? `${ITEMS[held.id].name} set down. ${this.partNote(v)}`
@@ -417,12 +429,23 @@ export class Game {
     return true;
   }
 
-  // The nearest vehicle within reach of the player (a submarine may be below you).
-  vehicleNear(range = 2.6) {
+  // What stands in a vehicle's way on a tile, as the girth it fills: half a tile for a wall or a
+  // shut door or gate, its own radius for a tree, a rock or a bush, and 0 for nothing.
+  obstacleAt(tx, tz) {
+    const obj = this.world.get(tx, tz);
+    if (!obj) return 0;
+    const od = OBJECTS[obj.t];
+    if (od.block || od.stairs || (obj.t === 'gate' && !obj.open) || (od.door && obj.open !== true)) return 0.5;
+    return od.solid ?? 0;
+  }
+
+  // The nearest vehicle within reach of the player (a submarine may be below you). Reach is from
+  // its sides, not its middle: a tank is boarded from its nose as easily as from beside its turret.
+  vehicleNear(range = 1.6) {
     const p = this.player;
     let best = null, bestD = range;
     for (const v of this.vehicles) {
-      const d = Math.hypot(v.x - p.x, v.z - p.z);
+      const d = footprintDistance(v, p.x, p.z) + Math.hypot(v.x - p.x, v.z - p.z) * 1e-3; // of two you stand over, the nearer middle
       if (d < bestD && Math.abs(v.y - p.y) < 3) {
         best = v;
         bestD = d;
@@ -541,6 +564,7 @@ export class Game {
     if (spec.fly) {
       const top = this.topAt(v.x, v.z), wet = top <= WATER_Y;
       v.y = wet ? WATER_Y : top;
+      delete v.air;
       p.riding = null;
       p.vy = 0;
       p.y = wet ? this.standY(p.x, p.z, WATER_Y) : top;
@@ -584,7 +608,7 @@ export class Game {
       this.emit('ride', { kind: null });
       return true;
     }
-    const plane = normalizeVehicle({ id: this.nextVehicleId++, kind: 'plane', x: p.x, z: p.z, y: this.topAt(p.x, p.z) + PLANE_CLEAR + 4, dir: 0, dev: true });
+    const plane = normalizeVehicle({ id: this.nextVehicleId++, kind: 'plane', x: p.x, z: p.z, y: this.topAt(p.x, p.z) + PLANE_CLEAR + 4, dir: 0, dev: true, air: AIRBORNE });
     this.vehicles.push(plane);
     p.riding = plane.id;
     p.vy = 0;
@@ -624,6 +648,34 @@ export class Game {
     return true;
   }
 
+  // ---- improving a finished vehicle ----
+  // How fast a vehicle goes, with whatever running gear it has been given.
+  vehicleSpeed(v) { return VEHICLES[v.kind].speed * (UPGRADES[v.drive]?.drive ?? 1); }
+
+  // The share of a blow the vehicle being ridden takes for its rider.
+  get vehicleArmor() {
+    const v = this.vehicle;
+    return v ? Math.min(0.9, (VEHICLES[v.kind].protect ?? 0) + (UPGRADES[v.plate]?.plate ?? 0)) : 0;
+  }
+
+  // Fit the held running gear or plating to a finished vehicle. What it replaces comes back.
+  upgradeVehicle(v = this.vehicleNear()) {
+    const id = this.held?.id, up = UPGRADES[id];
+    if (!up || !v || VEHICLES[v.kind].fly) return false;
+    // from here the part in hand is what the key press was about, so it never boards instead
+    if (v.stage !== undefined) return this.toast('Finish building it first'), false;
+    const slot = up.drive ? 'drive' : 'plate';
+    if (v[slot] === id) return this.toast('It already has that'), false;
+    const old = v[slot];
+    this.inv.removeAt(this.selected, 1);
+    v[slot] = id;
+    if (old) this.give(old, 1);
+    this.toast(`${ITEMS[v.kind].name}: fitted the ${ITEMS[id].name.toLowerCase()}`);
+    this.record('upgrade:' + slot);
+    this.emit('inv');
+    return true;
+  }
+
   board(v = this.vehicleNear()) {
     if (!v || this.player.riding || v.stage !== undefined) return false;
     if (this.vehicleStatus(v).disabled) {
@@ -650,24 +702,43 @@ export class Game {
   dismount() {
     const v = this.vehicle, p = this.player;
     if (!v) return false;
-    if (VEHICLES[v.kind].fly) return this.devPlane();
+    const spec = VEHICLES[v.kind];
+    if (v.dev) return this.devPlane();
+    if (spec.fly && v.air) {
+      // F lands it: straight down onto whatever is below, which has to be something to stand on
+      const top = this.topAt(v.x, v.z);
+      if (top <= WATER_Y && !this.vehicleStatus(v).empty) {
+        this.toast('Nowhere to land here. Fly back over land first');
+        return false;
+      }
+      v.y = Math.max(top, WATER_Y);
+      delete v.air;
+    }
     p.riding = null;
     const px = Math.floor(v.x), pz = Math.floor(v.z);
-    // generous reach, so a boat nosed up to a ragged coast can always be left
-    let best = null, bestD = 3;
-    for (let z = pz - 3; z <= pz + 3; z++) {
-      for (let x = px - 3; x <= px + 3; x++) {
-        const d = Math.hypot(x + 0.5 - v.x, z + 0.5 - v.z), t = this.gen.tile(x, z);
-        if (d < bestD && !t.water && !this.aboveBank(t, v.y) && !this.blocked(x + 0.5, z + 0.5)) {
+    // The nearest clear tile beside it, not under it. The reach is generous, so a boat nosed up to
+    // a ragged coast can always be left. An aircraft is left from under its wing, beside the cabin.
+    // What floats is left over its bow onto whatever shore is nearest its middle.
+    const hull = spec.land && !spec.fly; // judged by its sides: a car, a tank
+    const middle = (x, z) => Math.hypot(x - v.x, z - v.z);
+    const beside = (x, z) => (hull ? footprintDistance(v, x, z) > 0.3 : !spec.fly || middle(x, z) > 1.2);
+    const away = (x, z) => (hull ? footprintDistance(v, x, z) + middle(x, z) * 1e-3 : middle(x, z));
+    let best = null, bestD = hull ? 2.5 : spec.fly ? 3 : Math.max(3, spec.halfLength + 1.5);
+    const reach = Math.ceil(bestD + (hull ? Math.max(spec.halfLength, spec.halfWidth) : 0));
+    for (let z = pz - reach; z <= pz + reach; z++) {
+      for (let x = px - reach; x <= px + reach; x++) {
+        const d = away(x + 0.5, z + 0.5), t = this.gen.tile(x, z);
+        if (d < bestD && beside(x + 0.5, z + 0.5) && (!spec.fly || Math.abs(this.topAt(x + 0.5, z + 0.5) - v.y) < 0.6) && !t.water && !t.lava && !this.aboveBank(t, v.y) && !this.blocked(x + 0.5, z + 0.5)) {
           best = [x, z];
           bestD = d;
         }
       }
     }
-    if (best && v.y > WATER_Y - 1.4) {
+    const afloat = spec.land || v.y > WATER_Y + spec.float - 0.65;
+    if (best && afloat) {
       p.x = best[0] + 0.5;
       p.z = best[1] + 0.5;
-      p.y = this.ground(p.x, p.z);
+      p.y = spec.fly ? this.topAt(p.x, p.z) : this.ground(p.x, p.z);
     } else p.y = this.deepAt(v.x, v.z) ? Math.min(WATER_Y - FLOAT_SINK, v.y) : this.standY(v.x, v.z);
     this.emit('ride', { kind: null });
     return true;
@@ -685,10 +756,12 @@ export class Game {
       return false;
     }
     if (v.stage === undefined) {
-      // carried whole, with the fuel and condition it has
+      // carried whole, with the fuel and condition it has and whatever it was improved with
       this.readyVehicle(v);
       const slot = { id: v.kind, n: 1, hp: v.hp };
       if (v.fuel !== undefined) slot.fuel = v.fuel;
+      if (v.drive) slot.drive = v.drive;
+      if (v.plate) slot.plate = v.plate;
       this.inv.slots[this.inv.slots.findIndex((s, i) => !s && i < this.capacity)] = slot;
     } else for (const [id, n] of pieces) this.inv.add(id, n);
     this.vehicles.splice(this.vehicles.indexOf(v), 1);
@@ -879,21 +952,33 @@ export class Game {
     const p = this.player;
     const v = this.vehicle;
     if (v) {
-      // the wheel still turns on an empty tank, but nothing moves
-      if (dx || dz) v.dir = Math.atan2(-dz, dx);
-      if (!(dx || dz) || !this.canDrive(v)) return;
+      if (!(dx || dz)) return;
+      const spec = VEHICLES[v.kind], turn = Math.atan2(-dz, dx);
       const fromX = p.x, fromZ = p.z;
-      if (VEHICLES[v.kind].fly) {
-        // the plane goes over everything
+      if (spec.fly) {
+        // An aircraft that starts to roll is taking off, and in the air it goes over everything.
+        // The wheel still turns on an empty tank, but nothing moves.
+        v.dir = turn;
+        if (!this.canDrive(v)) return;
+        v.air ||= TAKING_OFF;
         p.x += dx;
         p.z += dz;
       } else {
-        // a boat goes anywhere there is water; a submarine needs room to dive
-        const ok = (x, z) => {
+        // All of it has to fit where it is going: a boat on water, a submarine in deep water, and
+        // anything on wheels on clear ground it can climb. It will not swing its tail through a
+        // wall either; where the turn does not fit it keeps the way it was pointing.
+        const fits = (x, z, dir) => vehicleFits(this, v.kind, x, z, dir, v.y);
+        const dir = fits(p.x, p.z, turn) ? turn : fits(p.x, p.z, v.dir ?? 0) ? v.dir ?? 0 : null;
+        v.dir = dir ?? turn;
+        if (!this.canDrive(v)) return;
+        // One left overlapping something (an older save, a wall built round it) is never trapped:
+        // it is judged by its middle alone until it is clear again.
+        const middle = (x, z) => {
           const tile = this.gen.tile(Math.floor(x), Math.floor(z));
-          if (VEHICLES[v.kind].land) return !tile.water && !tile.lava && !this.blocked(x, z) && tile.h <= v.y + (VEHICLES[v.kind].climb ?? 0.55);
-          return VEHICLES[v.kind].dive ? this.deepAt(x, z) : tile.water;
+          if (spec.land) return !tile.water && !tile.lava && !this.blocked(x, z) && tile.h <= v.y + (spec.climb ?? 0.55);
+          return spec.dive ? this.deepAt(x, z) : tile.water;
         };
+        const ok = (x, z) => middle(x, z) && (dir === null || fits(x, z, dir));
         if (ok(p.x + dx, p.z)) p.x += dx;
         if (ok(p.x, p.z + dz)) p.z += dz;
       }
@@ -918,11 +1003,23 @@ export class Game {
       const spec = VEHICLES[v.kind];
       if (spec.fly) {
         // the plane climbs, sinks or holds its height, and is lifted over whatever rises beneath it
-        // On an empty tank it can only settle.
-        const dry = this.vehicleStatus(v).empty, from = v.y;
-        const rate = dry ? -PLANE_SINK : jump ? PLANE_CLIMB : dive ? -PLANE_CLIMB : 0;
-        v.y = Math.min(PLANE_CEILING, Math.max(this.topAt(p.x, p.z) + PLANE_CLEAR, v.y + rate * dt));
-        if (rate > 0 && v.y > from) this.burnFuel(v, 0, v.y - from);
+        // Parked, it stands where it was left until Space or the first roll takes it up; on an
+        // empty tank it can only settle back onto whatever is below.
+        const top = Math.max(this.topAt(p.x, p.z), WATER_Y), floor = top + PLANE_CLEAR, from = v.y;
+        const dry = this.vehicleStatus(v).empty;
+        if (!v.air && jump && !dry) v.air = TAKING_OFF;
+        if (dry && v.air) {
+          v.y = Math.max(top, v.y - PLANE_SINK * dt);
+          if (v.y <= top) delete v.air;
+        } else if (v.air === TAKING_OFF) {
+          v.y = Math.max(top, Math.min(floor, v.y + PLANE_CLIMB * dt));
+          if (v.y >= floor) v.air = AIRBORNE;
+          this.burnFuel(v, 0, v.y - from);
+        } else if (v.air) {
+          const rate = jump ? PLANE_CLIMB : dive ? -PLANE_CLIMB : 0;
+          v.y = Math.min(PLANE_CEILING, Math.max(floor, v.y + rate * dt));
+          if (rate > 0 && v.y > from) this.burnFuel(v, 0, v.y - from);
+        }
       } else if (spec.dive) {
         const bed = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).bed ?? WATER_Y;
         const rate = dive ? -DIVE_SPEED : jump ? RISE_SPEED : 0;
@@ -1471,8 +1568,17 @@ export class Game {
 
   updateCapacity() { this.inv.limit = this.endlessBag ? Infinity : this.capacity; }
 
+  // What everything worn adds up to for one property (def, warm, cool, speed): each piece's own,
+  // and whatever has been worked into it.
+  gear(prop) {
+    return this.armor.slots.reduce((sum, s) => sum + (s ? (ITEMS[s.id][prop] ?? 0) + (ENHANCEMENTS[s.e]?.[prop] ?? 0) : 0), 0);
+  }
+
+  // How many times as fast the character goes on foot for what they wear.
+  get gearSpeed() { return 1 + this.gear('speed'); }
+
   get defense() {
-    return this.armor.slots.reduce((sum, s) => sum + (s ? ITEMS[s.id].def ?? 0 : 0), 0) + (this.progress.has('tough_hide') ? 1 : 0);
+    return this.gear('def') + (this.progress.has('tough_hide') ? 1 : 0);
   }
 
   // ---- water ----
@@ -1548,7 +1654,7 @@ export class Game {
     if (kind === 'frost' && (this.world.getFloor(px, pz, this.playerLevel) || this.nearCampfire(p.x, p.z, 5))) need = 0;
     if (kind === 'heat' && this.vehicle?.kind === 'submarine') need = 0;
     const prop = kind === 'frost' ? 'warm' : 'cool';
-    const have = this.armor.slots.reduce((sum, s) => sum + (s ? ITEMS[s.id][prop] ?? 0 : 0), 0);
+    const have = this.gear(prop);
     return { kind, need, have, short: Math.max(0, need - have), depth };
   }
 
@@ -2610,18 +2716,18 @@ export class Game {
     }
   }
 
-  // Damage to the player, reduced by armor (10% per point, up to 60%).
+  // Damage to the player, reduced by armor (see armourBlock) and by a vehicle that shields its rider.
   // from: {x, z} of whatever hit the player, used to shove them away from it.
   hurt(amount, from = null) {
     if (this.invulnerable) return;
     const p = this.player, v = this.vehicle;
     if (v && v.stage === undefined) {
-      // the vehicle takes its share of the blow, and wears for it; a tank takes most
-      const share = VEHICLES[v.kind].protect ?? 0;
-      this.damageVehicle(amount * share, from);
-      amount *= 1 - share;
+      // the vehicle takes its share of the blow, and wears for it; a tank takes most. Plating turns
+      // aside more still, and that part costs the vehicle nothing.
+      this.damageVehicle(amount * (VEHICLES[v.kind].protect ?? 0), from);
+      amount *= 1 - this.vehicleArmor;
     }
-    p.health = Math.max(0, p.health - amount * (1 - Math.min(0.6, this.defense * 0.1)));
+    p.health = Math.max(0, p.health - amount * (1 - armourBlock(this.defense)));
     if (from) {
       const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
       this.knock = { x: ((p.x - from.x) / d) * 5, z: ((p.z - from.z) / d) * 5, t: 0.14 };
@@ -2642,12 +2748,12 @@ export class Game {
   // Seconds between swings: a feather-balanced tool is quicker.
   get swingTime() { return this.held?.e === 'swift' ? 0.21 : 0.32; }
 
-  // Work an enhancement into the tool or weapon in hand. Returns true when it took.
+  // Work an enhancement into the tool, weapon or piece of armour in hand. Returns true when it took.
   enhance(id) {
     const held = this.held, def = held ? ITEMS[held.id] : null, e = ENHANCEMENTS[id];
     if (!e) return false;
     if (!fits(id, def)) {
-      this.toast(e.on === 'any' ? 'Hold the tool or weapon to enhance' : 'Hold the weapon to enhance');
+      this.toast(e.on === 'armor' ? 'Hold the piece of armour or clothing to enhance' : e.on === 'any' ? 'Hold the tool or weapon to enhance' : 'Hold the weapon to enhance');
       return false;
     }
     if (held.e === id) {
