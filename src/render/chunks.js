@@ -5,7 +5,7 @@ import { buildTerrain, CHUNK } from './terrain.js';
 import { mergeModels, rgb } from './voxel.js';
 import { ROCK_COLORS } from '../world/biomes.js';
 import { OBJECTS } from '../world/objects.js';
-import { STOREY, TOP_LEVEL } from '../world/worldstate.js';
+import { STOREY, TOP_LEVEL, seatY } from '../world/worldstate.js';
 
 // Stairs are sculpted rising toward +x. Their saved rotation (0 +x, 1 +z, 2 -x, 3 -z) as quarter turns for the mesh builder.
 export const STAIR_TURN = [0, 3, 2, 1];
@@ -299,6 +299,17 @@ export class Chunks {
           if (cell.floor && M.has(cell.floor)) upper[l].push({ m: M.get(cell.floor), x: x + 0.5, y: base, z: z + 0.5 });
           if (cell.obj) piece(cell.obj, x, z, base, upper[l]);
           if (cell.roof && M.has(roofItem(cell.roof))) upperRoofs[l].push({ m: M.get(roofItem(cell.roof)), rot: roofTurn(cell.roof), x: x + 0.5, y: base + 1.55, z: z + 0.5 });
+        }
+        // what is built on a floor of rock in this tile (a hollow's floor, a ledge), at its height
+        for (const s of this.world.seatsAt(x, z)) {
+          const cell = this.world.cell(x, z, s), o = cell?.obj, base = seatY(s);
+          if (!cell) continue;
+          if (cell.floor && M.has(cell.floor)) list.push({ m: M.get(cell.floor), x: x + 0.5, y: base, z: z + 0.5 });
+          if (!o) continue;
+          if (o.t === 'soil') {
+            list.push({ m: M.get(o.wet ? 'soil_wet' : 'soil'), x: x + 0.5, y: base, z: z + 0.5 });
+            if (o.crop >= 0) list.push({ m: M.get((!o.species || o.species === 'wheat' ? 'crop' : o.species) + o.crop), x: x + 0.5, y: base + 0.07, z: z + 0.5, sway: 1.2, stem: 0.15 });
+          } else piece(o, x, z, base, list);
         }
         if (!obj && !floor) continue;
         // things in the sea rest on the bed

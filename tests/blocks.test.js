@@ -346,8 +346,11 @@ describe('moving through hollows', () => {
     put(g, 2, 0, 0);
     expect(g.blocked(1.5, 0.5)).toBe(false);
     expect(g.overTile(1, 0)).toBe(true);
-    expect(g.inReach(1, 0)).toBe(false);
-    expect(g.playerLevel).toBe(0);
+    // what is within reach of the tunnel floor is the tunnel floor, not the wall on the ground above
+    expect(g.playerLevel).toBe('@0');
+    expect(g.levelAt(1, 0)).toBe('@0');
+    expect(g.world.getAt(1, 0, g.levelAt(1, 0))).toBe(null);
+    expect(g.interact(1, 0)).toBe(false);
   });
 
   it('leaves a tree on a ledge in reach and in the way of someone beside it, whatever is dug far beneath', () => {

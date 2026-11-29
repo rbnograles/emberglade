@@ -289,7 +289,7 @@ export class Hud {
     const STATUS = {
       cold: 'Cold: you get hungry faster. Find a campfire, a floor, or armor',
       warm: 'Warm by the fire',
-      sheltered: 'Sheltered indoors',
+      sheltered: g.shelter === 'rock' ? 'Sheltered under rock' : 'Sheltered indoors',
       swim: 'Swimming: your energy drains. Hold Shift to dive',
       dive: 'Under water: watch your air. Space swims up',
       boat: 'Sailing. F to get off',
