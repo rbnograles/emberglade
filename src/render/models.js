@@ -288,10 +288,58 @@ const hoe = (c) => handle(new Vox()).box(1, 11, 0, 3, 11, 0, tone(c, 0.72)).box(
 const shovel = (c) => handle(new Vox(), 8)
   .box(-1, 9, 0, 1, 9, 0, tone(c, 0.72)).box(-2, 10, 0, 2, 13, 0, c).box(0, 10, 0, 0, 13, 0, tone(c, 1.2)).box(-1, 14, 0, 1, 14, 0, c).set(0, 15, 0, tone(c, 1.2))
   .build(0.1);
-const hat = (c) => new Vox().box(0, 0, 0, 5, 0, 5, c).box(1, 1, 1, 4, 3, 4, c).box(1, 1, 1, 4, 1, 4, 0x5c3a20).build(0.1);
-const tunic = (c) => new Vox().box(1, 0, 0, 4, 5, 2, c).box(-1, 3, 0, 0, 5, 2, c).box(5, 3, 0, 6, 5, 2, c).box(2, 5, 0, 3, 5, 0, 0x2b2b33).build(0.1);
-const boots = (c) => new Vox().box(0, 0, 0, 1, 3, 1, c).box(0, 0, 2, 1, 1, 3, c).box(3, 0, 0, 4, 3, 1, c).box(3, 0, 2, 4, 1, 3, c).build(0.1);
-const bag = (c) => new Vox().blob(0, 2.6, 0, 2.6, 2.8, 2.0, mix([c], 71), 0.1, 71).box(-2, 4, 2, 1, 4, 2, 0x5c3a20).box(-1, 3, 2, 0, 3, 2, 0xf2c94c).build(0.1);
+// ---- things to wear. Each piece is cut to its material: `kind` picks the details. ----
+// Every one has a shadow tone below, a light tone where it catches the sun, and one accent.
+const hat = (c, kind = 'cap') => {
+  const d = tone(c, 0.72), l = tone(c, 1.22);
+  const v = new Vox().box(1, 1, 1, 6, 3, 6, c).box(2, 4, 2, 5, 4, 5, l).box(1, 1, 1, 6, 1, 6, d); // crown, top, band
+  if (kind === 'brim') v.box(-1, 0, -1, 8, 0, 8, c).box(-1, 0, -1, 8, 0, -1, l).box(-1, 0, 8, 8, 0, 8, l).box(1, 1, 1, 6, 1, 6, 0xb8433a); // a wide straw brim and a red ribbon
+  else if (kind === 'fur') v.box(0, 1, 0, 7, 1, 7, l).box(2, 0, 0, 5, 0, 0, l).box(2, 0, 7, 5, 0, 7, l).box(1, 0, 1, 6, 0, 6, d).set(3, 5, 3, l); // trimmed, with ear flaps
+  else if (kind === 'helm') v.box(1, 0, 1, 6, 0, 6, d).box(7, 0, 3, 7, 2, 4, d).box(1, 5, 3, 6, 5, 4, 0xb8433a).box(2, 6, 3, 5, 6, 4, 0xd9534f).box(1, 0, 0, 2, 1, 0, l).box(1, 0, 7, 2, 1, 7, l); // nose guard, crest, cheek plates
+  else if (kind === 'hood') v.box(1, 0, 1, 6, 0, 6, d).box(7, 1, 2, 7, 2, 5, 0xd6f3ff).box(0, 0, 1, 0, 2, 6, d).set(3, 4, 3, 0xffffff); // a visor and a cape at the neck
+  else v.box(1, 0, 1, 6, 0, 6, d).box(7, 0, 2, 8, 0, 5, d).set(3, 5, 3, d); // a leather cap with a peak
+  return v.build(0.1);
+};
+const tunic = (c, kind = 'cloth') => {
+  // Seen from the front and a little above: a tall body with the sleeves hanging, all detail on the front face.
+  const d = tone(c, 0.72), l = tone(c, 1.22);
+  const v = new Vox().box(1, 0, 0, 6, 8, 2, c).box(-1, 3, 0, 0, 8, 2, c).box(7, 3, 0, 8, 8, 2, c); // body and sleeves
+  v.box(1, 0, 0, 6, 0, 2, d).box(-1, 3, 0, 0, 3, 2, d).box(7, 3, 0, 8, 3, 2, d); // hem and cuffs
+  v.box(1, 3, 0, 6, 3, 2, WRAP).box(3, 3, 2, 4, 3, 2, GOLD); // a belt and its buckle
+  v.box(-1, 8, 0, 8, 8, 2, l).box(3, 8, 0, 4, 8, 2, 0x2b2b33).box(3, 7, 2, 4, 7, 2, 0x2b2b33); // shoulders in the light, and the neck
+  if (kind === 'fur') v.box(1, 8, 0, 2, 9, 2, l).box(5, 8, 0, 6, 9, 2, l).box(2, 7, 2, 2, 7, 2, l).box(5, 7, 2, 5, 7, 2, l).box(-1, 3, 0, 0, 4, 2, l).box(7, 3, 0, 8, 4, 2, l).box(1, 0, 0, 6, 1, 2, l); // fleece at collar, cuffs and hem
+  else if (kind === 'plate') v.box(-2, 8, 0, 1, 9, 2, l).box(6, 8, 0, 9, 9, 2, l).box(2, 5, 2, 5, 6, 2, l).box(3, 4, 2, 4, 4, 2, l).set(1, 1, 2, d).set(6, 1, 2, d); // pauldrons and a breastplate
+  else if (kind === 'crystal') v.box(3, 5, 2, 4, 6, 2, 0xffffff).box(2, 4, 2, 5, 4, 2, l).box(1, 1, 2, 6, 1, 2, l); // a lit stone at the heart
+  else if (kind === 'leather') v.box(2, 4, 2, 2, 7, 2, d).box(5, 4, 2, 5, 7, 2, d).set(2, 5, 2, GOLD).set(5, 5, 2, GOLD); // stitched straps with studs
+  else v.box(3, 4, 2, 4, 6, 2, l); // a pale panel down the front of plain cloth
+  return v.build(0.1);
+};
+const boots = (c, kind = 'cloth') => {
+  // A pair, toes toward the viewer: tall shafts so they read as boots and not as shoes.
+  const d = tone(c, 0.72), l = tone(c, 1.22), sole = kind === 'plate' ? tone(c, 0.5) : 0x3a2a1c;
+  const v = new Vox();
+  for (const x of [0, 4]) {
+    v.box(x, 0, 0, x + 2, 0, 4, sole).box(x, 1, 0, x + 2, 6, 2, c).box(x, 1, 3, x + 2, 2, 4, c); // sole, shaft, foot
+    v.box(x, 6, 0, x + 2, 6, 2, kind === 'fur' ? l : d).box(x, 1, 4, x + 2, 1, 4, d).box(x, 2, 3, x + 2, 2, 4, l); // cuff, toe cap, the light on the instep
+    if (kind === 'fur') v.box(x, 7, 0, x + 2, 7, 2, l).box(x, 5, 2, x + 2, 5, 2, l);
+    if (kind === 'plate') v.box(x, 3, 2, x + 2, 5, 2, l).set(x + 1, 6, 2, l); // a shin plate
+    if (kind === 'crystal') v.box(x + 1, 4, 2, x + 1, 5, 2, 0xffffff);
+    if (kind === 'leather') v.box(x, 4, 2, x + 2, 4, 2, WRAP).set(x + 1, 4, 2, GOLD); // a strap and its buckle
+  }
+  return v.build(0.1);
+};
+// A pack. tier 0..4: side pockets, then a bedroll, then a second roll and a lamp, then a lit gem.
+const bag = (c, tier = 0) => {
+  const d = tone(c, 0.72), l = tone(c, 1.22);
+  const v = new Vox().box(0, 0, 0, 5, 5, 3, c).box(0, 0, 0, 5, 0, 3, d).box(0, 5, 0, 5, 5, 3, l); // body, base, top
+  v.box(0, 3, 4, 5, 5, 4, d).box(2, 2, 4, 3, 3, 4, GOLD); // the flap and its buckle
+  v.box(1, 0, -1, 1, 5, -1, WRAP).box(4, 0, -1, 4, 5, -1, WRAP); // shoulder straps
+  if (tier >= 1) v.box(-1, 0, 1, -1, 2, 2, d).box(6, 0, 1, 6, 2, 2, d);
+  if (tier >= 2) v.box(0, 6, 1, 5, 6, 2, 0xe9dcc4).set(1, 6, 1, WRAP).set(4, 6, 1, WRAP).set(1, 6, 2, WRAP).set(4, 6, 2, WRAP);
+  if (tier >= 3) v.box(0, 0, 5, 5, 1, 5, 0xe9dcc4).box(6, 3, 1, 6, 4, 1, GOLD).set(6, 2, 1, 0xfff27a);
+  if (tier >= 4) v.box(2, 3, 4, 3, 4, 4, 0xfff27a).set(2, 5, 4, 0xffffff).set(3, 2, 4, 0xffffff).box(0, 5, 0, 5, 5, 3, 0xd9c2ff);
+  return v.build(0.1);
+};
 const lump = (palette, seed, accent = null) => new Vox().blob(0, 1.5, 0, 2.6, 1.9, 2.3, mix(palette, seed, accent, 0.3), 0.35, seed).build(0.1);
 const ingot = (c, light) => new Vox().box(0, 0, 0, 5, 0, 2, c).box(0, 1, 0, 5, 1, 2, c).box(1, 2, 0, 4, 2, 2, light).build(0.1);
 const fishy = (palette) => new Vox().box(0, 0, 0, 5, 2, 1, mix(palette, 72)).box(-2, 0, 0, -1, 2, 1, palette[0]).set(5, 2, 1, 0x2b2b33).box(1, 3, 0, 3, 3, 1, palette[0]).build(0.1);
@@ -307,13 +355,14 @@ export function buildItemModels(world) {
   for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
     'lantern', 'kelp', 'clam', 'coral']) use(id);
   // a vehicle in the hand is a small copy of the one in the world
-  for (const id of ['boat', 'submarine', 'trail_cart']) use(id, id + '#item');
+  for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank']) use(id, id + '#item');
   for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'spire', 'spire_red', 'pitch_ridge',
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
     'lamp', 'planter', 'gate', 'irrigator', 'turnip', 'pumpkin', 'turnip_seeds', 'pumpkin_seeds',
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
-    'ballast_tank', 'viewport']) use(id);
+    'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
+    'armor_plate', 'turret', 'cannon']) use(id);
   use('fence', 'fence_post');
   use('flower', 'flower0');
   use('fiber', 'tallgrass');
@@ -360,22 +409,23 @@ export function buildItemModels(world) {
   m.set('glider', new Vox().box(-6, 4, 0, 6, 4, 3, mix([0xf2efe6, 0xe6e0d0], 86)).box(-2, 0, 1, -2, 3, 1, HANDLE).box(2, 0, 1, 2, 3, 1, HANDLE).box(-2, 0, 1, 2, 0, 1, HANDLE).build(0.1));
 
   // things to wear
-  for (const [name, c] of [['woven', STRAW], ['fur', FUR]]) {
-    m.set(name + '_hat', hat(c));
-    m.set(name + (name === 'fur' ? '_coat' : '_tunic'), tunic(c));
-    m.set(name + '_boots', boots(c));
-  }
-  m.set('copper_helmet', hat(COPPER));
-  m.set('copper_chestplate', tunic(COPPER));
-  m.set('copper_boots', boots(COPPER));
-  m.set('heat_hood', hat(CRYSTAL));
-  m.set('heat_suit', tunic(CRYSTAL));
-  m.set('heat_boots', boots(CRYSTAL));
-  m.set('woven_bag', bag(STRAW));
-  m.set('trail_pack', bag(0x8a5a34));
-  m.set('large_bag', bag(0x5f7a4a));
-  m.set('huge_bag', bag(0x4a5f8a));
-  m.set('infinite_bag', bag(0x8a5ad9));
+  m.set('woven_hat', hat(STRAW, 'brim'));
+  m.set('woven_tunic', tunic(STRAW));
+  m.set('woven_boots', boots(STRAW));
+  m.set('fur_hat', hat(FUR, 'fur'));
+  m.set('fur_coat', tunic(FUR, 'fur'));
+  m.set('fur_boots', boots(FUR, 'fur'));
+  m.set('copper_helmet', hat(COPPER, 'helm'));
+  m.set('copper_chestplate', tunic(COPPER, 'plate'));
+  m.set('copper_boots', boots(COPPER, 'plate'));
+  m.set('heat_hood', hat(CRYSTAL, 'hood'));
+  m.set('heat_suit', tunic(CRYSTAL, 'crystal'));
+  m.set('heat_boots', boots(CRYSTAL, 'crystal'));
+  m.set('woven_bag', bag(STRAW, 0));
+  m.set('trail_pack', bag(0x8a5a34, 1));
+  m.set('large_bag', bag(0x5f7a4a, 2));
+  m.set('huge_bag', bag(0x4a5f8a, 3));
+  m.set('infinite_bag', bag(0x8a5ad9, 4));
   addFieldItemModels(m);
   m.set('rime_pickaxe', pickaxe(0x90d7e8));
   m.set('coin', new Vox().blob(0, 0.9, 0, 2.4, 0.9, 2.4, mix([0xf2c94c, 0xe0b53a, 0xffdf82], 93), 0.05, 93).set(0, 1, 0, 0xffefb0).build(0.1));
@@ -383,9 +433,9 @@ export function buildItemModels(world) {
   m.set('feather', new Vox().box(0, 0, 0, 0, 2, 0, 0xd9c9a8).box(-1, 3, 0, 1, 8, 0, 0xfff6e3).box(0, 9, 0, 0, 10, 0, 0xfff6e3).set(-2, 5, 0, 0xe9dcc4).set(2, 6, 0, 0xe9dcc4).build(0.1));
   m.set('bone', new Vox().box(0, 1, 0, 6, 1, 0, 0xf3e6cc).box(-1, 0, 0, -1, 2, 0, 0xf3e6cc).box(7, 0, 0, 7, 2, 0, 0xf3e6cc).set(-2, 0, 0, 0xe4d4b4).set(-2, 2, 0, 0xe4d4b4).set(8, 0, 0, 0xe4d4b4).set(8, 2, 0, 0xe4d4b4).build(0.1));
   m.set('leather', new Vox().box(0, 0, 0, 6, 0, 5, mix([0x8a5a34, 0x7a4b2c, 0x9a6a40], 90)).box(1, 1, 1, 5, 1, 4, 0x9a6a40).build(0.1));
-  m.set('leather_cap', hat(0x8a5a34));
-  m.set('leather_tunic', tunic(0x8a5a34));
-  m.set('leather_boots', boots(0x8a5a34));
+  m.set('leather_cap', hat(0x8a5a34, 'cap'));
+  m.set('leather_tunic', tunic(0x8a5a34, 'leather'));
+  m.set('leather_boots', boots(0x8a5a34, 'leather'));
   m.set('gloom_shard', new Vox().box(0, 0, 0, 1, 2, 1, 0x46336b).box(0, 3, 0, 0, 6, 0, 0x9a6fd6).box(1, 3, 1, 1, 4, 1, 0x6a4fa0).set(0, 7, 0, 0xd9c2ff).build(0.1));
   m.set('brute_tusk', new Vox().box(0, 0, 0, 1, 1, 1, 0x634857).box(0, 2, 0, 1, 4, 0, 0xf3e6cc).box(1, 5, 0, 1, 7, 0, 0xf3e6cc).set(2, 8, 0, 0xfff6e3).build(0.1));
   m.set('venom_sac', new Vox().blob(0, 2, 0, 2.3, 2.4, 2.1, mix([0x6aa84f, 0x8be06a, 0x5a9440], 91), 0.1, 91).box(0, 4, 0, 0, 5, 0, 0x436a30).set(-1, 1, 2, 0xd8ffb0).build(0.1));

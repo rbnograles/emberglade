@@ -194,8 +194,11 @@ describe('house', () => {
 
 describe('vehicles', () => {
   it('builds a vehicle the long way: a frame first, then every part fitted in its order', () => {
-    for (const kind of ['boat', 'submarine', 'trail_cart']) {
+    const kinds = Object.keys(VEHICLES).filter((kind) => VEHICLES[kind].parts);
+    expect(kinds).toEqual(expect.arrayContaining(['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank']));
+    for (const kind of kinds) {
       const spec = VEHICLES[kind];
+      expect(ITEMS[kind].vehicle, kind).toBe(kind);
       expect(recipeFor(kind), kind).toBeFalsy(); // nothing comes ready-made from the workbench
       expect(recipeFor(spec.frame), spec.frame).toBeTruthy();
       expect(ITEMS[spec.frame].vehicle).toBe(kind);
@@ -252,6 +255,49 @@ describe('vehicles', () => {
     expect(g.inv.count(parts[0][0])).toBe(parts[0][1]);
   });
 
+  it('gives every new recipe its own arrangement, so none hides another', () => {
+    const bench = new Set(['workbench', 'campfire']);
+    for (const r of RECIPES) if (!r.keeper) expect(matchRecipe(layout(r), bench), r.out).toBe(r);
+  });
+
+  it('lets a tractor and a tank climb what a car cannot, and a tank shield its crew', () => {
+    expect(VEHICLES.motorbike.speed).toBeGreaterThan(VEHICLES.car.speed);
+    expect(VEHICLES.car.speed).toBeGreaterThan(VEHICLES.trail_cart.speed);
+    expect(VEHICLES.tank.speed).toBeLessThan(VEHICLES.tractor.speed);
+    const g = newGame();
+    g.spawnTimer = Infinity;
+    // a ledge one whole block high beside flat ground
+    let spot = null;
+    for (let r = 2; r < 200 && !spot; r++) for (let z = -r; z <= r && !spot; z++) for (let x = -r; x <= r && !spot; x++) {
+      const a = g.gen.tile(x, z), b = g.gen.tile(x + 1, z);
+      if (!a.water && !b.water && !a.lava && !b.lava && b.h - a.h === 1 && !g.world.get(x, z) && !g.world.get(x + 1, z) && !a.slabs && !b.slabs) spot = [x, z];
+    }
+    expect(spot).toBeTruthy();
+    const drive = (kind) => {
+      const [x, z] = spot;
+      g.vehicles.length = 0;
+      g.vehicles.push({ id: 7, kind, x: x + 0.5, z: z + 0.5, y: g.ground(x + 0.5, z + 0.5), dir: 0 });
+      Object.assign(g.player, { x: x + 0.5, z: z + 0.5, y: g.ground(x + 0.5, z + 0.5), vy: 0, riding: 7 });
+      for (let i = 0; i < 12; i++) { g.move(0.1, 0); g.physics(0.05, false, false); }
+      const reached = g.player.x;
+      g.player.riding = null;
+      return reached;
+    };
+    expect(drive('car')).toBeLessThan(spot[0] + 1); // stopped by the ledge
+    expect(drive('tractor')).toBeGreaterThan(spot[0] + 1);
+    expect(drive('tank')).toBeGreaterThan(spot[0] + 1);
+    // armor
+    g.vehicles.push({ id: 8, kind: 'tank', x: 0.5, z: 0.5, y: 0, dir: 0 });
+    g.player.health = 10;
+    g.hurt(4);
+    const onFoot = 10 - g.player.health;
+    g.player.health = 10;
+    g.player.riding = 8;
+    g.hurt(4);
+    expect(10 - g.player.health).toBeCloseTo(onFoot * 0.25);
+    g.player.riding = null;
+  });
+
   it('has a sculpture for every stage of every build, and they are the size of real vehicles', () => {
     const world = buildModels();
     const span = (model, axis) => {
@@ -276,6 +322,10 @@ describe('vehicles', () => {
     expect(span(world.get('boat'), 0)).toBeGreaterThan(3);
     expect(span(world.get('submarine'), 0)).toBeGreaterThan(3.8);
     expect(span(world.get('submarine'), 0)).toBeGreaterThan(span(world.get('boat'), 0));
+    expect(span(world.get('motorbike'), 0)).toBeLessThan(span(world.get('trail_cart'), 0));
+    expect(span(world.get('car'), 0)).toBeGreaterThan(span(world.get('trail_cart'), 0));
+    expect(span(world.get('tank'), 2)).toBeGreaterThan(span(world.get('car'), 2));
+    expect(span(world.get('tractor'), 1)).toBeGreaterThan(span(world.get('car'), 1)); // tall rear wheels and a stack
   });
 
   it('drives a cart over land, faster than walking, and not into water', () => {

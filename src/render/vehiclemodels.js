@@ -21,6 +21,10 @@ const P = {
   subD: 0xc98f24, sub: 0xe8b83a, subL: 0xf6d86a,
   primerD: 0x6f7780, primer: 0x8c949c, primerL: 0xa8b0b8,
   stone: 0x8d9496,
+  // paint, one colour to a vehicle so they are told apart at a glance: car, tractor, tank
+  blueD: 0x2f5573, blue: 0x3f6f96, blueL: 0x5a8fb8,
+  greenD: 0x3d6e3a, green: 0x4f8a4a,
+  oliveD: 0x55633a, olive: 0x6b7a45, oliveL: 0x8a9a5a,
 };
 
 // A wheel standing in the x-y plane, `wide` voxels thick from depth z, its hub at (cx, 2).
@@ -137,7 +141,130 @@ function submarine(done) {
   return v;
 }
 
-const SHAPES = { trail_cart: buggy, boat, submarine };
+// ---- motorbike: a frame on two wheels, engine slung beneath, handlebars, saddle ----
+function motorbike(done) {
+  const v = new Vox();
+  // the frame: a spine from the rear hub over the engine bay to the steering head, and a front fork
+  v.box(-4, 3, -1, 2, 3, 0, P.red).box(-4, 2, -1, -4, 2, 0, P.ironD).box(-1, 1, -1, -1, 2, 0, P.ironD);
+  v.box(3, 2, -1, 3, 5, 0, P.ironD).box(4, 1, -1, 4, 2, 0, P.ironD);
+  if (done < 1) v.box(-1, 0, -2, -1, 0, 1, P.stone); // propped up until it has wheels
+  if (done >= 1) wheel(wheel(v, -4, -1), 4, -1);
+  if (done >= 2) {
+    v.box(-2, 1, -1, 1, 2, 0, P.iron).box(-1, 1, -2, 0, 2, -2, P.ironL).box(-1, 1, 1, 0, 2, 1, P.ironL); // finned cylinders
+    v.box(-6, 1, 1, -2, 1, 1, P.brass); // exhaust
+  }
+  if (done >= 3) v.box(3, 6, -3, 3, 6, 2, P.ironD).set(3, 6, -3, P.leather).set(3, 6, 2, P.leather).box(4, 4, -1, 4, 5, 0, P.lamp);
+  if (done >= 4) v.box(-3, 4, -1, 0, 4, 0, P.leather).box(1, 4, -1, 2, 4, 0, P.redL).box(-6, 4, -1, -4, 4, 0, P.red).set(-7, 4, -1, P.redL).set(-7, 4, 0, P.redL);
+  return v;
+}
+
+// ---- motor car: a long chassis, two axles, engine under a bonnet, two rows of seats, coachwork, lamps ----
+function car(done) {
+  const v = new Vox();
+  v.box(-10, 2, -3, 9, 2, -3, P.ironD).box(-10, 2, 2, 9, 2, 2, P.ironD);
+  for (const x of [-10, -5, 0, 5, 9]) v.box(x, 2, -3, x, 2, 2, P.iron);
+  v.box(-9, 3, -3, 3, 3, 2, (x) => (x & 1 ? P.oak : P.oakL)).box(4, 3, -3, 9, 3, 2, P.oakD);
+  if (done < 1) for (const [x, z] of [[-9, -3], [-9, 2], [8, -3], [8, 2]]) v.box(x, 0, z, x, 1, z, P.stone);
+  if (done >= 1) {
+    for (const x of [-6, 6]) {
+      v.box(x - 1, 1, -3, x - 1, 1, 2, P.iron);
+      wheel(wheel(v, x, -5), x, 3);
+    }
+  }
+  if (done >= 2) {
+    v.box(4, 4, -2, 8, 6, 1, P.iron).box(5, 7, -1, 7, 7, 0, P.ironL);
+    v.box(4, 5, -3, 8, 5, -3, P.brass).box(4, 5, 2, 8, 5, 2, P.brass);
+    v.box(9, 3, -2, 9, 6, 1, (x, y) => (y & 1 ? P.ironD : P.ironL));
+  }
+  if (done >= 3) v.box(3, 4, -2, 3, 5, 1, P.oakD).box(2, 5, -1, 2, 7, 1, P.oakD).set(2, 6, 0, P.brassL);
+  if (done >= 4) {
+    for (const x of [-3, -7]) v.box(x, 4, -2, x + 1, 4, 1, P.leather).box(x - 1, 4, -2, x - 1, 7, 1, P.leatherD);
+  }
+  if (done >= 5) {
+    // the coachwork: doors and tail, a bonnet over the engine, wings over the wheels, running boards, a windscreen
+    v.box(-9, 4, -3, 3, 5, -3, P.blue).box(-9, 4, 2, 3, 5, 2, P.blue).box(-10, 3, -3, -10, 5, 2, P.blueD);
+    v.box(4, 4, -3, 8, 6, -3, P.blue).box(4, 4, 2, 8, 6, 2, P.blue).box(4, 7, -3, 8, 7, 2, P.blueL);
+    for (const x of [-6, 6]) v.box(x - 2, 4, -5, x + 1, 4, -4, P.blueD).box(x - 2, 4, 3, x + 1, 4, 4, P.blueD);
+    v.box(-3, 2, -5, 3, 2, -4, P.ironD).box(-3, 2, 3, 3, 2, 4, P.ironD);
+    v.box(3, 6, -3, 3, 8, 2, P.glass).box(3, 9, -3, 3, 9, 2, P.ironD);
+  }
+  if (done >= 6) {
+    v.box(10, 5, -3, 10, 6, -3, P.lamp).box(10, 5, 2, 10, 6, 2, P.lamp).set(9, 6, -3, P.brass).set(9, 6, 2, P.brass);
+    v.set(-11, 4, -3, P.redL).set(-11, 4, 2, P.redL);
+  }
+  return v;
+}
+
+// A tall tractor wheel, eight voxels across, two thick from depth z, its hub at (cx, 4).
+function bigWheel(v, cx, z) {
+  for (let y = 0; y <= 7; y++) for (let x = cx - 4; x <= cx + 3; x++) {
+    const d = (x + 0.5 - cx) ** 2 + (y + 0.5 - 4) ** 2;
+    if (d < 16.6) v.box(x, y, z, x, y, z + 1, d < 1.5 ? P.ironL : d < 7 ? P.redL : P.tyre);
+  }
+  return v;
+}
+
+// ---- tractor: a spine, small wheels in front and tall ones behind, engine and stack, wheel, seat ----
+function tractor(done) {
+  const v = new Vox();
+  v.box(-6, 4, -1, 7, 5, 0, P.ironD).box(-6, 5, -2, 1, 5, 1, P.iron); // the spine, and a footplate behind the engine
+  if (done < 1) v.box(5, 0, -1, 5, 3, 0, P.stone);
+  if (done < 2) v.box(-4, 0, -1, -4, 3, 0, P.stone);
+  if (done >= 1) {
+    v.box(4, 2, -3, 4, 2, 2, P.iron).box(4, 3, -1, 4, 3, 0, P.iron);
+    wheel(wheel(v, 5, -5), 5, 3);
+  }
+  if (done >= 2) {
+    v.box(-3, 4, -3, -3, 4, 2, P.iron);
+    bigWheel(bigWheel(v, -3, -5), -3, 3);
+  }
+  if (done >= 3) {
+    v.box(2, 6, -2, 6, 8, 1, P.iron).box(2, 7, -3, 6, 7, -3, P.brass).box(2, 7, 2, 6, 7, 2, P.brass);
+    v.box(7, 5, -2, 7, 8, 1, (x, y) => (y & 1 ? P.ironD : P.ironL));
+    v.box(3, 9, 1, 3, 13, 1, P.ironD).set(3, 14, 1, P.brass);
+  }
+  if (done >= 4) v.box(1, 6, 0, 1, 8, 0, P.ironD).box(1, 9, -1, 1, 9, 1, P.oakD).set(0, 9, 0, P.oakD).set(2, 9, 0, P.oakD);
+  if (done >= 5) {
+    // the seat, then the paint: bonnet and mudguards in green
+    v.box(-4, 6, -2, -3, 6, 1, P.leather).box(-5, 6, -2, -5, 9, 1, P.leatherD);
+    v.box(2, 9, -2, 6, 9, 1, P.green).box(2, 6, -2, 6, 6, 1, P.greenD);
+    for (const z of [-5, 3]) v.box(-6, 8, z, -1, 8, z + 1, P.green).box(-7, 6, z, -7, 7, z + 1, P.greenD);
+    v.set(7, 9, -2, P.lamp).set(7, 9, 1, P.lamp);
+  }
+  return v;
+}
+
+// ---- tank: a hull, two tracks, two engines, armor all round, a turret and its gun ----
+function tank(done) {
+  const v = new Vox();
+  const whole = done >= 5; // bare iron in primer until the gun is on, then painted
+  const [dark, mid, light] = whole ? [P.oliveD, P.olive, P.oliveL] : [P.primerD, P.primer, P.primerL];
+  v.box(-9, 2, -4, 8, 4, 3, mid).box(-9, 5, -4, 8, 5, 3, light).box(9, 2, -4, 9, 3, 3, dark);
+  if (done < 1) for (const [x, z] of [[-8, -4], [-8, 3], [7, -4], [7, 3]]) v.box(x, 0, z, x, 1, z, P.stone);
+  if (done >= 1) {
+    for (const z of [-6, 4]) {
+      v.box(-8, 0, z, 7, 0, z + 1, P.tyre).box(-10, 1, z, 9, 2, z + 1, P.tyre).box(-9, 3, z, 8, 3, z + 1, P.tyre);
+      for (let x = -8; x <= 8; x += 3) v.box(x, 1, z, x, 2, z + 1, P.ironL); // road wheels showing through
+    }
+  }
+  if (done >= 2) {
+    v.box(-8, 6, -3, -4, 6, 2, (x) => (x & 1 ? P.ironD : P.iron));
+    v.box(-10, 4, -3, -10, 5, -3, P.brass).box(-10, 4, 2, -10, 5, 2, P.brass);
+  }
+  if (done >= 3) {
+    // skirts over both tracks, a plate across the nose and one across the tail
+    for (const z of [-6, 4]) v.box(-10, 4, z, 9, 4, z + 1, dark);
+    v.box(9, 4, -4, 10, 5, 3, dark).box(-10, 2, -2, -10, 3, 1, dark);
+  }
+  if (done >= 4) {
+    v.box(-3, 6, -3, 3, 8, 2, mid).box(-2, 6, -4, 2, 8, 3, mid).box(-2, 9, -2, 2, 9, 1, light);
+    v.box(-1, 10, -1, 0, 10, 0, P.ironD).set(2, 9, -3, P.glass);
+  }
+  if (done >= 5) v.box(4, 7, -1, 12, 7, 0, P.ironD).box(13, 6, -1, 13, 8, 0, P.ironD).box(13, 7, -2, 13, 7, 1, P.ironD).box(4, 6, -1, 4, 8, 0, dark);
+  return v;
+}
+
+const SHAPES = { trail_cart: buggy, boat, submarine, motorbike, car, tractor, tank };
 
 // ---- the parts as you carry them ----
 function parts(m) {
@@ -159,6 +286,19 @@ function parts(m) {
   add('oar', new Vox().box(0, 0, 0, 0, 7, 0, P.oak).box(-1, 6, 0, 1, 9, 0, P.honey));
   add('ballast_tank', new Vox().box(0, 0, 0, 6, 2, 2, P.ironD).box(1, 3, 0, 5, 3, 2, P.iron).box(1, 0, 0, 1, 3, 2, P.brass).box(5, 0, 0, 5, 3, 2, P.brass));
   add('viewport', new Vox().box(1, 0, 0, 3, 4, 0, P.brass).box(0, 1, 0, 4, 3, 0, P.brass).box(1, 1, 0, 3, 3, 0, P.glass).set(2, 3, 0, P.glassL).set(1, 2, 0, P.glassL));
+  add('handlebars', new Vox().box(0, 3, 0, 6, 3, 0, P.ironD).set(0, 3, 0, P.leather).set(6, 3, 0, P.leather).box(3, 0, 0, 3, 2, 0, P.ironD).box(2, 4, 0, 4, 4, 0, P.brass));
+  add('car_body', new Vox().box(0, 0, 0, 6, 2, 0, P.blue).box(0, 3, 0, 6, 3, 0, P.blueL).box(1, 4, 0, 4, 6, 0, P.glass).box(0, 4, 0, 0, 7, 0, P.ironD)
+    .box(0, 7, 0, 5, 7, 0, P.ironD).box(5, 4, 0, 5, 6, 0, P.ironD).set(4, 2, 0, P.brassL).box(0, 0, 1, 6, 0, 1, P.blueD));
+  add('big_wheel', bigWheel(new Vox(), 0, 0), 0.1);
+  {
+    const v = new Vox().box(1, 0, 0, 8, 0, 1, P.tyre).box(0, 1, 0, 9, 2, 1, P.tyre).box(1, 3, 0, 8, 3, 1, P.tyre);
+    for (const x of [1, 4, 7]) v.box(x, 1, 0, x + 1, 2, 1, P.ironL);
+    add('tracks', v, 0.1);
+  }
+  add('armor_plate', new Vox().box(0, 0, 0, 5, 4, 0, P.primer).box(0, 4, 0, 5, 4, 0, P.primerL).box(0, 0, 0, 5, 0, 0, P.primerD)
+    .set(0, 4, 0, P.ironD).set(5, 4, 0, P.ironD).set(0, 0, 0, P.ironD).set(5, 0, 0, P.ironD));
+  add('turret', new Vox().box(0, 0, 0, 6, 2, 5, P.primer).box(1, 3, 1, 5, 3, 4, P.primerL).box(2, 4, 2, 3, 4, 3, P.ironD).box(7, 1, 2, 7, 1, 3, P.ironD));
+  add('cannon', new Vox().box(0, 1, 0, 8, 1, 1, P.ironD).box(9, 0, 0, 9, 2, 1, P.ironD).box(0, 0, 0, 1, 2, 1, P.iron).box(4, 1, 0, 4, 1, 1, P.brass));
   add('propeller', new Vox().box(1, 0, 0, 2, 7, 0, P.brass).box(-2, 3, 0, 5, 4, 0, P.brass).box(1, 3, 0, 2, 4, 1, P.brassL).box(1, 3, -1, 2, 4, -1, P.iron));
 }
 
