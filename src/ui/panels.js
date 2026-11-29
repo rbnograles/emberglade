@@ -1,4 +1,4 @@
-import { ITEMS, ARMOR_SLOTS, MAX_DEFENSE } from '../game/items.js';
+import { ITEMS, ARMOR_SLOTS, armourBlock } from '../game/items.js';
 import { RECIPES, ingredients } from '../game/crafting.js';
 import { Inventory } from '../game/inventory.js';
 import { HOTBAR, VEHICLES } from '../game/game.js';
@@ -168,7 +168,7 @@ export class Panels {
       slot.addEventListener('mousedown', () => game.clickArmor(i));
       worn.append(slot);
     });
-    worn.append(el('b', 'armor-total', `Armor ${game.defense}/${MAX_DEFENSE}`));
+    worn.append(el('b', 'armor-total', `Armor ${game.defense} · stops ${Math.round(armourBlock(game.defense) * 100)}%`));
     const trash = el('div', 'slot trash', '✕');
     trash.dataset.label = 'discard';
     trash.dataset.tip ='Pick up a stack and click here to throw it away';
@@ -315,9 +315,9 @@ export class Panels {
     if (this.tab === 'enhance') {
       // enhancements go on whatever tool or weapon is in the hand
       const held = game.held, def = held ? ITEMS[held.id] : null;
-      card.append(el('p', 'note', def?.uses
+      card.append(el('p', 'note', def && (def.uses || (def.armor && def.armor !== 'back'))
         ? `In hand: ${def.name}${held.e ? ' (' + ENHANCEMENTS[held.e].name + ')' : ''}. A new enhancement replaces the old one.`
-        : 'Hold a tool or weapon, then choose what to work into it. Creatures and animals drop what these need.'));
+        : 'Hold a tool, a weapon or a piece of armour, then choose what to work into it. Creatures and animals drop what most of these need.'));
       const list = el('div', 'list');
       // worn gear: each piece takes up to three ranks, each adding one to its fixed stat
       list.append(el('h3', 'group-title', 'Worn gear'));
@@ -355,7 +355,7 @@ export class Panels {
         const gem = el('i', 'gem big');
         gem.style.background = '#' + e.color.toString(16).padStart(6, '0');
         const body = el('div', 'body');
-        body.append(el('b', '', e.name), el('small', '', e.text + (e.on === 'weapon' ? ' · weapons only' : '')));
+        body.append(el('b', '', e.name), el('small', '', e.text + (e.on === 'weapon' ? ' · weapons only' : e.on === 'armor' ? ' · armour and clothing' : '')));
         const needs = el('div', 'needs');
         for (const [item, n] of Object.entries(e.cost)) {
           const have = game.inv.count(item);

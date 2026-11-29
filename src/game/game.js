@@ -19,7 +19,7 @@ import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../wo
 import { WorldState, STOREY, TOP_LEVEL } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { OBJECTS } from '../world/objects.js';
-import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS } from './items.js';
+import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals } from './goals.js';
@@ -49,6 +49,14 @@ const BANK_LIP = 1.45; // bank height you can climb out of the water onto
 const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under water
 // What each kind of vehicle is lives with the fuel and condition rules, in vehicle-rules.js.
 export { VEHICLES };
+// Better running gear and plating for a finished vehicle. drive: how many times as fast it goes.
+// plate: the further share of every blow it takes for its rider. One of each kind fits at a time.
+export const UPGRADES = {
+  silver_drive: { drive: 1.15 },
+  gold_drive: { drive: 1.3 },
+  starmetal_drive: { drive: 1.5 },
+  diamond_plating: { plate: 0.3 },
+};
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const PLANE_CLEAR = 2; // it never comes lower than this above what is beneath it
@@ -403,6 +411,8 @@ export class Game {
     this.inv.removeAt(this.selected, 1);
     // a vehicle that was picked up comes back with the fuel and condition it left with
     const v = normalizeVehicle({ id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : WATER_Y + VEHICLES[kind].float, dir: 0, fuel: held.fuel, hp: held.hp });
+    if (held.drive) v.drive = held.drive;
+    if (held.plate) v.plate = held.plate;
     if (ITEMS[held.id].frame) v.stage = 0; // only the frame so far
     this.vehicles.push(v);
     this.toast(v.stage === 0 ? `${ITEMS[held.id].name} set down. ${this.partNote(v)}`
@@ -619,6 +629,34 @@ export class Game {
     return true;
   }
 
+  // ---- improving a finished vehicle ----
+  // How fast a vehicle goes, with whatever running gear it has been given.
+  vehicleSpeed(v) { return VEHICLES[v.kind].speed * (UPGRADES[v.drive]?.drive ?? 1); }
+
+  // The share of a blow the vehicle being ridden takes for its rider.
+  get vehicleArmor() {
+    const v = this.vehicle;
+    return v ? Math.min(0.9, (VEHICLES[v.kind].protect ?? 0) + (UPGRADES[v.plate]?.plate ?? 0)) : 0;
+  }
+
+  // Fit the held running gear or plating to a finished vehicle. What it replaces comes back.
+  upgradeVehicle(v = this.vehicleNear()) {
+    const id = this.held?.id, up = UPGRADES[id];
+    if (!up || !v || VEHICLES[v.kind].fly) return false;
+    // from here the part in hand is what the key press was about, so it never boards instead
+    if (v.stage !== undefined) return this.toast('Finish building it first'), false;
+    const slot = up.drive ? 'drive' : 'plate';
+    if (v[slot] === id) return this.toast('It already has that'), false;
+    const old = v[slot];
+    this.inv.removeAt(this.selected, 1);
+    v[slot] = id;
+    if (old) this.give(old, 1);
+    this.toast(`${ITEMS[v.kind].name}: fitted the ${ITEMS[id].name.toLowerCase()}`);
+    this.record('upgrade:' + slot);
+    this.emit('inv');
+    return true;
+  }
+
   board(v = this.vehicleNear()) {
     if (!v || this.player.riding || v.stage !== undefined) return false;
     if (this.vehicleStatus(v).disabled) {
@@ -680,10 +718,12 @@ export class Game {
       return false;
     }
     if (v.stage === undefined) {
-      // carried whole, with the fuel and condition it has
+      // carried whole, with the fuel and condition it has and whatever it was improved with
       this.readyVehicle(v);
       const slot = { id: v.kind, n: 1, hp: v.hp };
       if (v.fuel !== undefined) slot.fuel = v.fuel;
+      if (v.drive) slot.drive = v.drive;
+      if (v.plate) slot.plate = v.plate;
       this.inv.slots[this.inv.slots.findIndex((s, i) => !s && i < this.capacity)] = slot;
     } else for (const [id, n] of pieces) this.inv.add(id, n);
     this.vehicles.splice(this.vehicles.indexOf(v), 1);
@@ -1465,8 +1505,17 @@ export class Game {
 
   updateCapacity() { this.inv.limit = this.endlessBag ? Infinity : this.capacity; }
 
+  // What everything worn adds up to for one property (def, warm, cool, speed): each piece's own,
+  // and whatever has been worked into it.
+  gear(prop) {
+    return this.armor.slots.reduce((sum, s) => sum + (s ? (ITEMS[s.id][prop] ?? 0) + (ENHANCEMENTS[s.e]?.[prop] ?? 0) : 0), 0);
+  }
+
+  // How many times as fast the character goes on foot for what they wear.
+  get gearSpeed() { return 1 + this.gear('speed'); }
+
   get defense() {
-    return this.armor.slots.reduce((sum, s) => sum + (s ? ITEMS[s.id].def ?? 0 : 0), 0) + (this.progress.has('tough_hide') ? 1 : 0);
+    return this.gear('def') + (this.progress.has('tough_hide') ? 1 : 0);
   }
 
   // ---- water ----
@@ -1542,7 +1591,7 @@ export class Game {
     if (kind === 'frost' && (this.world.getFloor(px, pz, this.playerLevel) || this.nearCampfire(p.x, p.z, 5))) need = 0;
     if (kind === 'heat' && this.vehicle?.kind === 'submarine') need = 0;
     const prop = kind === 'frost' ? 'warm' : 'cool';
-    const have = this.armor.slots.reduce((sum, s) => sum + (s ? ITEMS[s.id][prop] ?? 0 : 0), 0);
+    const have = this.gear(prop);
     return { kind, need, have, short: Math.max(0, need - have), depth };
   }
 
@@ -2583,18 +2632,18 @@ export class Game {
     }
   }
 
-  // Damage to the player, reduced by armor (10% per point, up to 60%).
+  // Damage to the player, reduced by armor (see armourBlock) and by a vehicle that shields its rider.
   // from: {x, z} of whatever hit the player, used to shove them away from it.
   hurt(amount, from = null) {
     if (this.invulnerable) return;
     const p = this.player, v = this.vehicle;
     if (v && v.stage === undefined) {
-      // the vehicle takes its share of the blow, and wears for it; a tank takes most
-      const share = VEHICLES[v.kind].protect ?? 0;
-      this.damageVehicle(amount * share, from);
-      amount *= 1 - share;
+      // the vehicle takes its share of the blow, and wears for it; a tank takes most. Plating turns
+      // aside more still, and that part costs the vehicle nothing.
+      this.damageVehicle(amount * (VEHICLES[v.kind].protect ?? 0), from);
+      amount *= 1 - this.vehicleArmor;
     }
-    p.health = Math.max(0, p.health - amount * (1 - Math.min(0.6, this.defense * 0.1)));
+    p.health = Math.max(0, p.health - amount * (1 - armourBlock(this.defense)));
     if (from) {
       const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
       this.knock = { x: ((p.x - from.x) / d) * 5, z: ((p.z - from.z) / d) * 5, t: 0.14 };
@@ -2615,12 +2664,12 @@ export class Game {
   // Seconds between swings: a feather-balanced tool is quicker.
   get swingTime() { return this.held?.e === 'swift' ? 0.21 : 0.32; }
 
-  // Work an enhancement into the tool or weapon in hand. Returns true when it took.
+  // Work an enhancement into the tool, weapon or piece of armour in hand. Returns true when it took.
   enhance(id) {
     const held = this.held, def = held ? ITEMS[held.id] : null, e = ENHANCEMENTS[id];
     if (!e) return false;
     if (!fits(id, def)) {
-      this.toast(e.on === 'any' ? 'Hold the tool or weapon to enhance' : 'Hold the weapon to enhance');
+      this.toast(e.on === 'armor' ? 'Hold the piece of armour or clothing to enhance' : e.on === 'any' ? 'Hold the tool or weapon to enhance' : 'Hold the weapon to enhance');
       return false;
     }
     if (held.e === id) {

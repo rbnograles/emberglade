@@ -400,7 +400,7 @@ export function buildItemModels(world) {
   m.set('cooked_fish', fishy([0xb9834a, 0xa8743c]));
 
   // tools and weapons, one shape per kind in three metals
-  for (const [tier, c] of [['stone', STONE], ['copper', COPPER], ['iron', IRON]]) {
+  for (const [tier, c] of [['stone', STONE], ['copper', COPPER], ['iron', IRON], ['silver', 0xdfe6ee], ['gold', 0xf2c94c], ['diamond', 0x7fe9f5], ['starmetal', 0x9a7cf0]]) {
     m.set(tier + '_axe', axe(c));
     m.set(tier + '_pickaxe', pickaxe(c));
     m.set(tier + '_sword', sword(c));
@@ -428,6 +428,24 @@ export function buildItemModels(world) {
   m.set('fur_hat', hat(FUR, 'fur'));
   m.set('fur_coat', tunic(FUR, 'fur'));
   m.set('fur_boots', boots(FUR, 'fur'));
+  // running gear: a toothed wheel in its metal; plating: a studded plate
+  for (const [id, c] of [['silver_drive', 0xdfe6ee], ['gold_drive', 0xf2c94c], ['starmetal_drive', 0x9a7cf0]]) {
+    m.set(id, new Vox().box(1, 0, 0, 3, 4, 0, c).box(0, 1, 0, 4, 3, 0, c).set(2, 2, 0, 0x2b2b33).set(2, 5, 0, c).set(2, -1, 0, c).set(-1, 2, 0, c).set(5, 2, 0, c).build(0.1));
+  }
+  m.set('diamond_plating', new Vox().box(0, 0, 0, 5, 4, 0, 0x8d949c).set(1, 1, 1, 0x7fe9f5).set(4, 1, 1, 0x7fe9f5).set(1, 3, 1, 0x7fe9f5).set(4, 3, 1, 0x7fe9f5).build(0.1));
+  // the deep ores, their bars, and a plate suit in each metal
+  m.set('silver_ore', lump(GRAYS, 78, 0xdfe6ee));
+  m.set('gold_ore', lump(GRAYS, 79, 0xf2c94c));
+  m.set('starmetal_ore', lump(GRAYS, 80, 0x9a7cf0));
+  m.set('silver_bar', ingot(0xdfe6ee, 0xffffff));
+  m.set('gold_bar', ingot(0xf2c94c, 0xffe27a));
+  m.set('starmetal_bar', ingot(0x9a7cf0, 0xc9b6ff));
+  m.set('diamond', new Vox().box(0, 1, 0, 2, 2, 2, 0x7fe9f5).box(1, 0, 1, 1, 0, 1, 0x5fcfe0).box(0, 3, 0, 2, 3, 2, 0xc8f8ff).set(1, 4, 1, 0xffffff).build(0.1));
+  for (const [tier, c] of [['iron', 0xb8c0c8], ['silver', 0xdfe6ee], ['gold', 0xf2c94c], ['diamond', 0x7fe9f5], ['starmetal', 0x9a7cf0]]) {
+    m.set(tier + '_helmet', hat(c, 'helm'));
+    m.set(tier + '_chestplate', tunic(c, 'plate'));
+    m.set(tier + '_boots', boots(c, 'plate'));
+  }
   m.set('copper_helmet', hat(COPPER, 'helm'));
   m.set('copper_chestplate', tunic(COPPER, 'plate'));
   m.set('copper_boots', boots(COPPER, 'plate'));
