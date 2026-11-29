@@ -1293,6 +1293,22 @@ const lookAt = new THREE.Vector3();
 const peekPoint = new THREE.Vector3(), peekSize = new THREE.Vector2();
 const hoverNdc = new THREE.Vector2();
 const worldPortrait = (id) => (models.has(id) ? picture(id) : null);
+// A villager's face for their hover card: the same 16 x 16 pixel art as the player's own portrait,
+// blown up without smoothing and kept, since a village's people never change their looks.
+const faces = new Map();
+const faceCanvas = Object.assign(document.createElement('canvas'), { width: 16, height: 16 });
+const villagerFace = (v) => {
+  if (!v.look) return null;
+  if (!faces.has(v.id)) {
+    drawFace(v.look, faceCanvas);
+    const big = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
+    const c = big.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.drawImage(faceCanvas, 0, 0, 64, 64);
+    faces.set(v.id, big.toDataURL('image/png'));
+  }
+  return faces.get(v.id);
+};
 
 /**
  * Resolves the live creature, animal, keeper, fish, or mount under the mouse cursor (or screen
@@ -1329,7 +1345,7 @@ setWorldHover(({ x, y, hasPointer }) => {
   const hit = pickHoverTarget({
     raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize,
   });
-  const tip = creatureTip(hit, game, { portrait: worldPortrait });
+  const tip = creatureTip(hit, game, { portrait: worldPortrait, face: villagerFace });
   if (!tip) return hide();
   updateHoverMarker(creatureMarker, hit.root);
   return view.active ? { tip, x: innerWidth / 2, y: innerHeight / 2 } : { tip, x, y };
