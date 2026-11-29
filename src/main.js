@@ -40,6 +40,7 @@ import { FirstPersonItem, aimNdc, firstPersonPresentation, placeFirstPersonCamer
 import { openTrade } from './ui/trade.js';
 import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
 import { footprintDistance } from './game/vehicle-rules.js';
+import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
@@ -338,6 +339,7 @@ game.on((type, data) => {
     sfx('place');
     hud.refresh();
   }
+  if (type === 'vehicle' || type === 'vehiclehit') hud.refresh(); // its meters move at once
   if (type === 'hurt') {
     const flash = $('hurt');
     flash.style.transition = 'none';
@@ -634,14 +636,16 @@ addEventListener('wheel', (e) => {
 
 // E: use what the cursor is on, otherwise the nearest usable thing.
 function interact() {
-  // vehicles first: get off the one you are riding, or on the nearest one
-  if (game.player.riding) return void game.dismount();
-  // one still being built takes its next part; a finished one is boarded
-  const near = game.vehicleNear();
-  if (near && near.stage !== undefined) return void (game.fitPart(near) && sfx('ui'));
+  // vehicles first: out of the one you are riding, or see to the one at hand
+  const near = game.vehicle ? null : game.vehicleNear(), stage = near?.stage;
   // running gear or plating in hand goes onto a finished one
-  if (near && game.held && ITEMS[game.held.id].upgrade) return void (game.upgradeVehicle(near) && sfx('ui'));
-  if (game.board()) return;
+  if (near && stage === undefined && game.held && ITEMS[game.held.id].upgrade) return void (game.upgradeVehicle(near) && sfx('ui'));
+  // otherwise it is mended with a held repair kit, fuelled from a held canister, given its next part, or boarded
+  if (useVehicle(game)) {
+    if (near && near.stage !== stage) sfx('ui'); // a part went on
+    hud.refresh();
+    return;
+  }
   // a villager at hand comes before the things around them: see what they trade
   const villager = game.villagers.near();
   if (villager) return void openTrade(game, villager);
@@ -672,9 +676,8 @@ function nearestUsable() {
 
 // What the Use button would do right now, for its label on touch screens.
 function useVerb() {
-  if (game.player.riding) return 'Get off';
-  const near = game.vehicleNear();
-  if (near) return near.stage === undefined ? 'Board' : 'Fit part';
+  const vehicleUse = vehicleUseLabel(game); // Get off, Land, Repair, Refuel, Fit part, Board, or what stops it
+  if (vehicleUse) return vehicleUse;
   if (game.villagers.near()) return 'Trade';
   const aimed = target?.reach ? game.world.getAt(target.x, target.z, game.playerLevel) : null;
   const obj = aimed && usable(aimed.t) ? aimed : nearestUsable()?.obj;
@@ -1427,13 +1430,13 @@ requestAnimationFrame(frame);
 if (import.meta.env.DEV) {
   // Developers' plane, on the dev server only: P gets in where you stand and P again lands.
   // Space climbs, the sprint key sinks, and it crosses the map at many times walking pace.
-  const tag = Object.assign(document.createElement('div'), { textContent: 'DEV: plane · Space up · Shift down · P to land' });
+  const tag = Object.assign(document.createElement('div'), { textContent: 'DEV: plane · endless fuel · Space up · Shift down · P to land' });
   Object.assign(tag.style, { position: 'fixed', top: '56px', left: '50%', transform: 'translateX(-50%)', padding: '4px 12px', borderRadius: '10px', background: 'rgba(30,26,20,0.85)', color: '#f2c94c', font: 'bold 13px Nunito, sans-serif', zIndex: 20, display: 'none' });
   document.body.append(tag);
   addEventListener('keydown', (e) => {
     if (e.code !== 'KeyP' || e.repeat || paused || /INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) return;
     game.devPlane();
-    tag.style.display = game.flying ? 'block' : 'none';
+    tag.style.display = game.invulnerable ? 'block' : 'none';
   });
   window.__emberglade = { game, chunks, camera, scene, view, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 }
