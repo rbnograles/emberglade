@@ -26,6 +26,7 @@ const GEN_VERSION = 6; // bump when world generation changes shape, so old saves
 export const REACH = 3.5;
 export const CAN_CAPACITY = 10;
 export const HOTBAR = 9;
+const ENDLESS_ROWS = 6; // storage rows a bag with no end shows at the least, on top of the first one
 export const CHEST_SLOTS = 18;
 const STEP_LIP = 0.15; // height the player can walk up without jumping
 const JUMP_SPEED = 6.2; // about 0.95 units high: clears a 0.5 step comfortably
@@ -1084,10 +1085,17 @@ export class Game {
   }
 
   // Usable inventory slots: hotbar + base storage + whatever the worn bag adds.
+  // A bag with no end shows every row in use and one empty row after them. The slot list is
+  // lengthened to match, so every slot on show exists.
   get capacity() {
-    const bag = this.armor.slots[ARMOR_SLOTS.indexOf('back')];
-    return HOTBAR + BASE_STORAGE + (bag ? ITEMS[bag.id].bag : 0);
+    const bag = this.armor.slots[ARMOR_SLOTS.indexOf('back')], slots = this.inv.slots;
+    let cap = HOTBAR + BASE_STORAGE + (bag ? ITEMS[bag.id].bag : 0);
+    if (cap === Infinity) cap = Math.max(HOTBAR + BASE_STORAGE + ENDLESS_ROWS * 9, Math.ceil((slots.findLastIndex(Boolean) + 1) / 9) * 9 + 9);
+    while (slots.length < cap) slots.push(null);
+    return cap;
   }
+
+  get endlessBag() { return ITEMS[this.armor.slots[ARMOR_SLOTS.indexOf('back')]?.id]?.bag === Infinity; }
 
   // A bag can only come off (or be swapped for a smaller one) when the slots it adds are empty.
   bagStillFits() {
@@ -1095,7 +1103,7 @@ export class Game {
     return this.inv.slots.every((s, i) => i < cap || !s);
   }
 
-  updateCapacity() { this.inv.limit = this.capacity; }
+  updateCapacity() { this.inv.limit = this.endlessBag ? Infinity : this.capacity; }
 
   get defense() {
     return this.armor.slots.reduce((sum, s) => sum + (s ? ITEMS[s.id].def ?? 0 : 0), 0) + (this.progress.has('tough_hide') ? 1 : 0);

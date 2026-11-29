@@ -913,3 +913,5 @@ canvas#game { touch-action: none; }
 .chip.take-all { color: #2b2420; background: var(--accent); border-color: #ffdf82; font-weight: 800; }
 .chip.take-all:hover { background: #ffd866; }
 .chip.take-all:disabled { opacity: 0.4; cursor: default; }
+/* a big bag's rows scroll past the fifth; the bar sits in the card's own padding */
+@media (pointer: fine) { #panel .grid.storage { max-height: 280px; overflow: hidden auto; scrollbar-width: thin; scrollbar-gutter: stable; margin-right: -14px; } }

@@ -368,6 +368,9 @@ export function buildItemModels(world) {
   m.set('heat_boots', boots(CRYSTAL));
   m.set('woven_bag', bag(STRAW));
   m.set('trail_pack', bag(0x8a5a34));
+  m.set('large_bag', bag(0x5f7a4a));
+  m.set('huge_bag', bag(0x4a5f8a));
+  m.set('infinite_bag', bag(0x8a5ad9));
   addFieldItemModels(m);
   m.set('rime_pickaxe', pickaxe(0x90d7e8));
   m.set('coin', new Vox().blob(0, 0.9, 0, 2.4, 0.9, 2.4, mix([0xf2c94c, 0xe0b53a, 0xffdf82], 93), 0.05, 93).set(0, 1, 0, 0xffefb0).build(0.1));

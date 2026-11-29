@@ -962,6 +962,44 @@ describe('game rules', () => {
     expect(copy.capacity).toBe(18);
   });
 
+  it('has a ladder of bags, each made from the one before, up to one with no end', () => {
+    const ladder = ['woven_bag', 'trail_pack', 'large_bag', 'huge_bag', 'infinite_bag'];
+    expect(ladder.map((id) => ITEMS[id].bag)).toEqual([9, 18, 27, 45, Infinity]);
+    ladder.forEach((id, i) => {
+      const r = RECIPES.find((x) => x.out === id);
+      expect(r, id).toBeTruthy();
+      if (i > 1) expect(r.shapeless).toContain(ladder[i - 1]);
+      expect(matchRecipe(layout(r), new Set(['workbench']))).toBe(r); // no other recipe shadows it
+    });
+
+    const g = newGame();
+    const wearBag = (id) => {
+      g.inv.slots[0] = { id, n: 1 };
+      return g.wear(0);
+    };
+    wearBag('huge_bag');
+    expect(g.capacity).toBe(18 + 45); // more than the 36 slots a pack used to stop at
+    expect(g.inv.add('stone', 99 * 62)).toBe(0); // slot 0 holds nothing now, so 63 are free
+    expect(g.inv.add('wood', 99 * 2)).toBe(99);
+    g.inv.remove('wood', 99);
+
+    g.inv.remove('stone', 99);
+    wearBag('infinite_bag');
+    expect(g.inv.add('wood', 99 * 200)).toBe(0); // it never fills
+    expect(g.inv.count('wood')).toBe(99 * 200);
+    expect(g.capacity % 9).toBe(0);
+    expect(g.capacity).toBeGreaterThan(g.inv.slots.findLastIndex(Boolean) + 1); // always a free slot on show
+    expect(g.inv.slots.length).toBeGreaterThanOrEqual(g.capacity);
+    expect(g.inv.slots.includes(undefined)).toBe(false);
+    g.clickArmor(3); // it will not come off while it holds more than you can carry
+    expect(g.armor.slots[3].id).toBe('infinite_bag');
+    const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(copy.inv.count('wood')).toBe(99 * 200);
+    expect(copy.inv.add('stone', 99 * 50)).toBe(0);
+    g.sortInventory();
+    expect(g.inv.count('wood')).toBe(99 * 200);
+  });
+
   it('wears tools out, and the wear travels with the tool', () => {
     const g = newGame();
     g.inv.slots[0] = { id: 'stone_sword', n: 1, d: 2 };
