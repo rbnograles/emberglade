@@ -17,7 +17,7 @@ export function vehicleMeters(state) {
 // The word for what Use would do with a vehicle right now, or null when no vehicle is involved.
 export function vehicleUseLabel(game) {
   const riding = game.vehicle;
-  if (riding) return riding.air ? 'Land' : 'Get off';
+  if (riding) return game.vehicleAction(riding)?.action === 'refuel' ? 'Refuel' : riding.air ? 'Land' : 'Get off';
   return game.vehicleNear() ? game.vehicleAction()?.label ?? null : null;
 }
 
@@ -25,7 +25,9 @@ export function vehicleUseLabel(game) {
 // Returns false when there is no vehicle to do anything with, so the caller can try other things.
 export function useVehicle(game) {
   if (game.vehicle) {
-    game.dismount();
+    // a canister in hand goes into the tank of what you are riding; otherwise out you get
+    if (game.vehicleAction(game.vehicle)?.action === 'refuel') game.refuel(game.vehicle);
+    else game.dismount();
     return true;
   }
   const near = game.vehicleNear(), action = near && game.vehicleAction()?.action;

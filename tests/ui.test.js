@@ -411,6 +411,7 @@ describe('vehicle status and the Use button', () => {
   it('names what Use does around a vehicle the same for keyboard and phone', async () => {
     const { vehicleUseLabel } = await import('../src/ui/vehicle-view.js');
     const game = ({ riding = null, near = null, action = null } = {}) => ({ vehicle: riding, vehicleNear: () => near, vehicleAction: () => action });
+    expect(vehicleUseLabel(game({ riding: { kind: 'car' }, action: { action: 'refuel', label: 'Refuel' } }))).toBe('Refuel'); // a canister in hand fills what you ride
     expect(vehicleUseLabel(game())).toBe(null); // nothing to do with vehicles: Use means something else
     expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'repair', label: 'Repair' } }))).toBe('Repair');
     expect(vehicleUseLabel(game({ near: { kind: 'car' }, action: { action: 'refuel', label: 'Refuel' } }))).toBe('Refuel');
@@ -433,6 +434,7 @@ describe('vehicle status and the Use button', () => {
     expect(useVehicle(game(null))).toBe(false); // not a vehicle matter: the caller carries on
     for (const action of ['repair', 'refuel', 'fit', 'board', 'disabled']) expect(useVehicle(game(action))).toBe(true);
     expect(useVehicle(game('board', { kind: 'car' }))).toBe(true);
-    expect(calls).toEqual(['repair', 'refuel', 'fit', 'board', 'board', 'dismount']); // boarding a wreck is what says it needs repair
+    expect(useVehicle(game('refuel', { kind: 'car' }))).toBe(true);
+    expect(calls).toEqual(['repair', 'refuel', 'fit', 'board', 'board', 'dismount', 'refuel']); // boarding a wreck is what says it needs repair
   });
 });
