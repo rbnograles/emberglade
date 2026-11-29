@@ -390,6 +390,39 @@ describe('gear presentation', () => {
   });
 });
 
+describe('character outfit rendering', () => {
+  it('resolves six distinct starter cuts and twenty distinct craftable visuals', async () => {
+    const { outfitVisual } = await import('../src/render/characters.js');
+    const { OUTFIT_LIST, STARTER_CUTS } = await import('../src/game/outfits.js');
+    const starter = STARTER_CUTS.map(([id]) => outfitVisual(null, id));
+    expect(new Set(starter.map((visual) => JSON.stringify(visual.details))).size).toBe(6);
+    expect(outfitVisual('not_real', 'trail')).toMatchObject({ id: 'trail', outfit: false });
+    const crafted = OUTFIT_LIST.map((outfit) => outfitVisual(outfit.id));
+    expect(new Set(crafted.map((visual) => JSON.stringify([visual.details, visual.primary, visual.secondary, visual.accent]))).size).toBe(20);
+  });
+
+  it('reuses outfit meshes and keeps armor layered without breaking hidden hair', async () => {
+    const { PlayerModel } = await import('../src/render/characters.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    const model = new PlayerModel({ ...DEFAULT_LOOK, style: 'spiky', accessory: 'scarf' });
+    const children = model.frame.children.length;
+    const meshes = model.outfitMeshes;
+
+    model.applyLook({ ...DEFAULT_LOOK, style: 'spiky', accessory: 'scarf', outfit: 'worldheart_raiment' });
+    expect(model.frame.children.length).toBe(children);
+    expect(model.outfitMeshes).toBe(meshes);
+    expect(meshes.some((mesh) => mesh.visible)).toBe(true);
+    model.setArmor([0xb8c0c8, 0xb8c0c8, 0xb8c0c8, null]);
+    expect(model.armorParts[0][0].visible).toBe(true);
+    expect(model.armorParts[1][0].visible).toBe(true);
+    expect(meshes.some((mesh) => mesh.visible)).toBe(true);
+    expect(model.hairPieces.spikeA.visible).toBe(false);
+    model.setArmor([null, null, null, null]);
+    expect(model.hairPieces.spikeA.visible).toBe(true);
+    expect(model.accessoryPieces.scarf.some((mesh) => mesh.visible)).toBe(true);
+  });
+});
+
 describe('vehicle status and the Use button', () => {
   const state = (over = {}) => ({ powered: true, fuel: 50, fuelCapacity: 100, fuelShare: 0.5, hp: 60, maxHp: 60, hpShare: 1, disabled: false, empty: false, infinite: false, ...over });
 

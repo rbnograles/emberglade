@@ -5,6 +5,7 @@ import { ANIMAL_RIGS } from './animals.js';
 import { ENEMY_RIGS } from './creatures.js';
 import { WATER_Y } from '../world/worldgen.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
+import { OUTFITS } from '../game/outfits.js';
 
 // Two 0xRRGGBB colours blended: k = 0 gives a, 1 gives b.
 const mix = (a, b, k) => {
@@ -13,6 +14,19 @@ const mix = (a, b, k) => {
 };
 const EAT_TIME = 1.1, EAT_BITES = 4;
 const HURT_RED = new THREE.Color(0xff2a2a), HURT_GLOW = new THREE.Color(0x8a0f0f);
+
+const STARTER_VISUALS = {
+  trail: [], layered: ['layered_panel', 'collar'], apron: ['apron', 'rolled_sleeves'],
+  coat: ['coat_tails', 'collar'], wrapped: ['sash'], vest: ['vest', 'utility_belt'],
+};
+
+// Pure presentation lookup: ownership is enforced by Game, while the renderer safely falls back.
+export function outfitVisual(id, cut = 'trail') {
+  const outfit = OUTFITS[id];
+  if (outfit) return { id: outfit.id, outfit: true, details: outfit.details, primary: outfit.primary, secondary: outfit.secondary, accent: outfit.accent };
+  const starter = Object.hasOwn(STARTER_VISUALS, cut) ? cut : 'trail';
+  return { id: starter, outfit: false, details: STARTER_VISUALS[starter], primary: null, secondary: null, accent: null };
+}
 
 const part = (w, h, d, color, x, y, z) => {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
@@ -90,9 +104,12 @@ export class PlayerModel {
       freckles: [[-0.14, 1.16], [-0.08, 1.14], [0.08, 1.14], [0.14, 1.16]].map(([x, y]) => some(part(0.03, 0.03, 0.01, skin, x, y, 0.213))),
       blush: [some(part(0.08, 0.05, 0.01, skin, -0.15, 1.14, 0.213)), some(part(0.08, 0.05, 0.01, skin, 0.15, 1.14, 0.213))],
       scar: [scar],
+      vitiligo: [some(part(0.12, 0.09, 0.012, skin, -0.14, 1.13, 0.214)), some(part(0.07, 0.12, 0.012, skin, 0.15, 1.25, 0.214))],
+      beauty: [some(part(0.035, 0.035, 0.014, hair, 0.15, 1.13, 0.216))],
+      undereye: [some(part(0.13, 0.025, 0.012, accent, -0.11, 1.165, 0.216)), some(part(0.13, 0.025, 0.012, accent, 0.11, 1.165, 0.216))],
       paint: [some(part(0.12, 0.035, 0.012, accent, -0.12, 1.165, 0.214)), some(part(0.12, 0.035, 0.012, accent, 0.12, 1.165, 0.214))],
     };
-    this.lookParts.accent.push(...this.markPieces.paint);
+    this.lookParts.accent.push(...this.markPieces.paint, ...this.markPieces.undereye);
     // something extra to wear
     const lens = (x) => {
       const mesh = part(0.13, 0.1, 0.012, 0xcfe8f5, x, 1.22, 0.236);
@@ -123,6 +140,52 @@ export class PlayerModel {
       leg.add(boot);
       this.lookParts.boots.push(boot);
     }
+    // Reusable cloth layers combine into all starter cuts and craftable designs. They sit outside
+    // the base clothes and inside protective armor, so cosmetics never replace survival gear.
+    const outfitPart = (mesh, channel = 'primary', under = '') => {
+      mesh.userData.outfitChannel = channel;
+      return some(mesh, under);
+    };
+    const collar = outfitPart(part(0.55, 0.09, 0.38, shirt, 0, 1.01, 0), 'secondary');
+    const highCollar = outfitPart(part(0.58, 0.2, 0.4, shirt, 0, 1.08, -0.01), 'secondary');
+    const panel = outfitPart(part(0.34, 0.4, 0.04, shirt, 0, 0.78, 0.185), 'secondary');
+    const vestL = outfitPart(part(0.2, 0.48, 0.04, shirt, -0.14, 0.76, 0.185));
+    const vestR = outfitPart(part(0.2, 0.48, 0.04, shirt, 0.14, 0.76, 0.185));
+    const sash = outfitPart(part(0.62, 0.1, 0.04, accent, 0, 0.73, 0.19), 'accent');
+    sash.rotation.z = -0.34;
+    const belt = outfitPart(part(0.56, 0.09, 0.36, accent, 0, 0.57, 0), 'accent');
+    const apron = outfitPart(part(0.46, 0.55, 0.04, shirt, 0, 0.57, 0.19), 'secondary');
+    const tailL = outfitPart(part(0.23, 0.5, 0.06, shirt, -0.13, 0.34, -0.18));
+    const tailR = outfitPart(part(0.23, 0.5, 0.06, shirt, 0.13, 0.34, -0.18));
+    const cape = outfitPart(part(0.58, 0.66, 0.05, shirt, 0, 0.67, -0.22), 'secondary');
+    const shoulderL = outfitPart(part(0.25, 0.14, 0.32, accent, -0.34, 0.98, 0), 'accent');
+    const shoulderR = outfitPart(part(0.25, 0.14, 0.32, accent, 0.34, 0.98, 0), 'accent');
+    const cuffL = outfitPart(part(0.18, 0.12, 0.25, shirt, -0.34, 0.58, 0), 'secondary');
+    const cuffR = outfitPart(part(0.18, 0.12, 0.25, shirt, 0.34, 0.58, 0), 'secondary');
+    const trimL = outfitPart(part(0.05, 0.5, 0.025, accent, -0.24, 0.76, 0.205), 'accent');
+    const trimR = outfitPart(part(0.05, 0.5, 0.025, accent, 0.24, 0.76, 0.205), 'accent');
+    const pocketL = outfitPart(part(0.13, 0.14, 0.035, accent, -0.14, 0.58, 0.205), 'accent');
+    const pocketR = outfitPart(part(0.13, 0.14, 0.035, accent, 0.14, 0.58, 0.205), 'accent');
+    const brooch = outfitPart(part(0.11, 0.11, 0.07, accent, 0, 0.98, 0.21), 'accent');
+    const hood = outfitPart(part(0.56, 0.24, 0.48, shirt, 0, 1.42, -0.04), 'secondary', 'helmet');
+    const crown = outfitPart(part(0.5, 0.08, 0.46, accent, 0, 1.49, 0), 'accent', 'helmet');
+    const crystal = outfitPart(part(0.12, 0.2, 0.08, 0xffffff, 0, 0.83, 0.23), 'glow');
+    crystal.material.emissive.setHex(0xffffff);
+    crystal.material.emissiveIntensity = 0.5;
+    this.outfitPieces = {
+      layered_panel: [panel], collar: [collar], apron: [apron], reinforced_apron: [apron, trimL, trimR], rolled_sleeves: [cuffL, cuffR],
+      sash: [sash], split_sash: [sash, tailL, tailR], bright_sash: [sash], waist_wraps: [sash, belt], vest: [vestL, vestR],
+      utility_belt: [belt], pockets: [pocketL, pocketR], reed_collar: [collar], tied_cuffs: [cuffL, cuffR],
+      capelet: [cape], mantle: [cape], fur_mantle: [cape, highCollar], shoulder_veil: [cape, shoulderL], half_cape: [cape],
+      star_cape: [cape, crystal], winged_mantle: [cape, shoulderL, shoulderR], leaf_trim: [trimL, trimR], ember_trim: [trimL, trimR],
+      crystal_trim: [trimL, trimR, crystal], vine_trim: [trimL, trimR], coat_tails: [tailL, tailR], battle_coat: [tailL, tailR, belt],
+      fasteners: [brooch, belt], wave_shoulders: [shoulderL, shoulderR], high_collar: [highCollar], bracers: [cuffL, cuffR],
+      hood: [hood], gloves: [cuffL, cuffR], buckles: [brooch, belt], petal_panels: [vestL, vestR, tailL, tailR],
+      broad_shoulders: [shoulderL, shoulderR], ribbed_panels: [panel, trimL, trimR], fin_cuffs: [cuffL, cuffR],
+      sun_collar: [highCollar, shoulderL, shoulderR], layered_panels: [panel, tailL, tailR], bloom_shoulders: [shoulderL, shoulderR, brooch],
+      brooch: [brooch], heart_crystal: [crystal], soft_glow: [crystal], crown_trim: [crown], ember_glow: [crystal],
+    };
+    this.outfitMeshes = [...new Set(Object.values(this.outfitPieces).flat())];
     // Armor pieces sit just outside the body parts and are shown when worn.
     this.armorParts = [
       [part(0.52, 0.24, 0.48, 0xffffff, 0, 1.44, 0)],
@@ -163,25 +226,38 @@ export class PlayerModel {
   // Recolour the body, and show the hair, beard, marks and accessory this look has.
   applyLook(raw) {
     const look = { ...DEFAULT_LOOK, ...raw };
+    const visual = outfitVisual(look.outfit, look.cut);
+    const shown = visual.outfit ? { ...look, shirt: visual.primary, pants: visual.secondary, boots: visual.accent, accent: visual.accent } : look;
+    const palette = {
+      primary: visual.primary ?? look.shirt,
+      secondary: visual.secondary ?? mix(look.shirt, look.pants, 0.35),
+      accent: visual.accent ?? look.accent,
+      glow: visual.accent ?? 0xffffff,
+    };
     const paint = (mesh, colour) => {
       mesh.material.color.setHex(colour);
       mesh.userData.base?.setHex(colour); // so the damage flash fades back to the new colour
     };
     for (const [key, meshes] of Object.entries(this.lookParts)) {
-      for (const mesh of meshes) paint(mesh, look[key]);
+      for (const mesh of meshes) paint(mesh, shown[key]);
     }
+    for (const mesh of this.outfitMeshes) paint(mesh, palette[mesh.userData.outfitChannel]);
     // colours worked out from the chosen ones
     paint(this.beardPieces.stubble, mix(look.skin, look.hair, 0.4));
     for (const mesh of this.markPieces.freckles) paint(mesh, mix(look.skin, 0x5a2f1a, 0.4));
     for (const mesh of this.markPieces.blush) paint(mesh, mix(look.skin, 0xe8606e, 0.5));
     paint(this.markPieces.scar[0], mix(look.skin, 0x9a3038, 0.55));
+    for (const mesh of this.markPieces.vitiligo) paint(mesh, mix(look.skin, 0xf8eee7, 0.65));
+    paint(this.markPieces.beauty[0], mix(look.skin, 0x3b241b, 0.7));
     for (const mesh of this.optional) mesh.userData.on = false;
     const on = (meshes) => {
       for (const mesh of meshes ?? []) mesh.userData.on = true;
     };
     const HAIR = {
       short: ['top', 'back'], long: ['top', 'back', 'long', 'sides'], bob: ['top', 'back', 'sides', 'fringe'],
-      ponytail: ['top', 'back', 'tail'], bun: ['top', 'back', 'bun'], braids: ['top', 'back', 'braidL', 'braidR'],
+      waves: ['top', 'back', 'long', 'sides', 'fringe'], ponytail: ['top', 'back', 'tail'], bun: ['top', 'back', 'bun'],
+      braids: ['top', 'back', 'braidL', 'braidR'], twinbraids: ['top', 'back', 'braidL', 'braidR'],
+      locs: ['top', 'back', 'long', 'braidL', 'braidR'], undercut: ['top', 'fringe'],
       tuft: ['top', 'tuft'], spiky: ['top', 'spikeA', 'spikeB', 'spikeC'], mohawk: ['hawk'], bald: [],
     };
     on((HAIR[look.style] ?? HAIR.short).map((name) => this.hairPieces[name]));
@@ -191,8 +267,9 @@ export class PlayerModel {
     for (const brow of this.brows) brow.scale.y = look.brows === 'bold' ? 2 : 1;
     on(this.markPieces[look.mark]);
     on(this.accessoryPieces[look.accessory]);
+    for (const detail of visual.details) on(this.outfitPieces[detail]);
     this.hat = look.accessory === 'hat';
-    const wide = { slim: 0.9, stocky: 1.12 }[look.build] ?? 1, tall = { short: 0.93, tall: 1.07 }[look.height] ?? 1;
+    const wide = { slim: 0.9, stocky: 1.12, broad: 1.2, soft: 1.06 }[look.build] ?? 1, tall = { short: 0.93, tall: 1.07 }[look.height] ?? 1;
     this.frame.scale.set(wide, tall, wide);
     this.showHair();
   }
