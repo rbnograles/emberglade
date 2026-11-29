@@ -100,9 +100,10 @@ describe('armour', () => {
       return before - g.player.health;
     };
     expect(hitIn('copper')).toBeCloseTo(1.6);
-    expect(hitIn('iron')).toBeCloseTo(4 * 0.34);
+    // a full iron, diamond or starmetal suit also brings its set's armor: +1, +2 and +1
+    expect(hitIn('iron')).toBeCloseTo(4 * (1 - armourBlock(9 + 1)));
     expect(hitIn('diamond')).toBeLessThan(hitIn('gold'));
-    expect(hitIn('starmetal')).toBeCloseTo(1);
+    expect(hitIn('starmetal')).toBeCloseTo(4 * (1 - armourBlock(18 + 1)));
   });
 });
 

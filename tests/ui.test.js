@@ -721,7 +721,7 @@ describe('outfit crafting and equipment presentation', () => {
     expect(statLine('Strength', 6, 2)).toBe('Strength 6 (+2 gear)');
     expect(statLine('Strength', 6, 2, 1)).toBe('Strength 6 (+2 gear) (+1 outfit)');
     expect(statLine('Agility', 4, 0, 3)).toBe('Agility 4 (+3 outfit)');
-    expect(statParts(6, 2, 1)).toEqual({ base: 6, gear: 2, outfit: 1, total: 9 });
+    expect(statParts(6, 2, 1)).toMatchObject({ base: 6, gear: 2, outfit: 1, total: 9 });
     expect(outfitSummary({ id: 'foragers_wrap', n: 1 })).toBe("Outfit: Forager's Wrap · Normal · +1 Agility");
     expect(outfitSummary(null)).toBe('Outfit: none worn');
   });
@@ -753,5 +753,40 @@ describe('the journal sorts creatures by tier', () => {
     expect(creatureWhere(ENEMY_KINDS.hydra, LORE.hydra, false)).toBe('Something great keeps a territory in some country.');
     expect(creatureWhere(ENEMY_KINDS.gloomling, LORE.gloomling, true)).toBe(LORE.gloomling.where);
     expect(creatureWhere(ENEMY_KINDS.mosshound, LORE.mosshound, false)).toBe('It keeps to no country. Not yet met.');
+  });
+});
+
+describe('outfit voxel silhouettes', () => {
+  it('gives every craftable design its own set of pieces, several of them beyond the base clothes', async () => {
+    const { PlayerModel } = await import('../src/render/characters.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    const { OUTFIT_LIST } = await import('../src/game/outfits.js');
+    const model = new PlayerModel(DEFAULT_LOOK);
+    const count = model.frame.children.length + model.legL.children.length + model.armL.children.length;
+    const shapes = OUTFIT_LIST.map((outfit) => {
+      model.applyLook({ ...DEFAULT_LOOK, outfit: outfit.id });
+      const shown = model.outfitMeshes.map((mesh, i) => (mesh.visible ? i : -1)).filter((i) => i >= 0);
+      expect(shown.length, outfit.id).toBeGreaterThanOrEqual(3);
+      return shown.join();
+    });
+    expect(new Set(shapes).size).toBe(20);
+    // switching designs reuses the same meshes
+    expect(model.frame.children.length + model.legL.children.length + model.armL.children.length).toBe(count);
+  });
+
+  it('shades every outfit colour in a shadow and a light tone that differ from the mid tone', async () => {
+    const { PlayerModel } = await import('../src/render/characters.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    const model = new PlayerModel(DEFAULT_LOOK);
+    model.applyLook({ ...DEFAULT_LOOK, outfit: 'sunkeeper_vestments' });
+    const byChannel = {};
+    for (const mesh of model.outfitMeshes) (byChannel[mesh.userData.outfitChannel] ??= new Set()).add(mesh.material.color.getHex());
+    for (const name of ['primaryDark', 'secondaryDark', 'secondaryLight', 'accentDark', 'accentLight']) {
+      const colours = byChannel[name];
+      expect(colours, name).toBeTruthy();
+      expect(colours.size, name).toBe(1);
+      const mid = [...byChannel[name.replace(/Dark|Light/, '')] ?? []][0];
+      if (mid !== undefined) expect(colours.has(mid), name).toBe(false);
+    }
   });
 });

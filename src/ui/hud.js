@@ -3,6 +3,8 @@ import { GOALS } from '../game/goals.js';
 import { xpToNext, MAX_LEVEL, STATS } from '../game/progress.js';
 import { gearBonus, gearRank } from '../game/gear.js';
 import { RARITIES } from '../game/outfits.js';
+import { setTip, hexOf } from './set-view.js';
+import { setOf, SETS } from '../game/sets.js';
 import { vehicleMeters } from './vehicle-view.js';
 import { placeName } from '../world/biomes.js';
 import { HOTBAR, CAN_CAPACITY } from '../game/game.js';
@@ -57,6 +59,7 @@ export function tipFor(slot) {
     enh: e ? { name: e.name, text: e.text, color: hexColor(e.color) } : null,
     color: e ? hexColor(e.color) : '',
     note: def.hint ? touchWords(def.hint) : '',
+    set: setTip(slot.id),
   };
 }
 
@@ -382,6 +385,11 @@ export class Hud {
         renderSlot(slot, worn);
       }
       if (!worn) slot.dataset.tip = 'Nothing worn on your ' + ARMOR_SLOTS[i];
+      // a piece of a set with two or more pieces on glows in the set's colour
+      const made = worn && setOf(worn.id) && g.setProgress.find((s) => s.id === setOf(worn.id).id && s.count >= 2);
+      slot.classList.toggle('set-piece', !!made);
+      if (made) slot.style.setProperty('--set', hexOf(SETS[made.id].colour));
+      else slot.style.removeProperty('--set');
     });
     // the portrait: the ring fills with experience toward the next level
     const full = pr.level >= MAX_LEVEL ? 1 : pr.xp / need;

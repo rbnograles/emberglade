@@ -11,6 +11,7 @@ import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
 import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
+import { setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
@@ -1283,14 +1284,22 @@ export class Game {
     if (bonus) total[bonus.stat] += bonus.value;
     return total;
   }
+  // What a worn armor set adds: stats here, passives in setPassive. Apart from gear and outfit, like them.
+  get setProgress() { return setProgress(this.armor.slots); }
+  get setStats() {
+    const total = Object.fromEntries(Object.keys(this.progress.stats).map((id) => [id, 0]));
+    for (const [id, n] of Object.entries(setBonus(this.armor.slots).stats)) total[id] += n;
+    return total;
+  }
+  get setPassive() { return setBonus(this.armor.slots).passive; }
   get effectiveStats() {
-    const gear = this.gearStats, outfit = this.outfitStats;
-    return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id] + outfit[id]]));
+    const gear = this.gearStats, outfit = this.outfitStats, set = this.setStats;
+    return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id] + outfit[id] + set[id]]));
   }
   get maxHealth() { return 10 + this.effectiveStats.vitality * 0.5; }
   get maxStamina() { return 10 + this.effectiveStats.endurance * 0.5; }
-  get needsScale() { return Math.max(0.2, 1 - this.effectiveStats.hardiness * 0.02); }
-  get damageScale() { return (1 + this.effectiveStats.strength * 0.04) * (this.progress.has('keen_edge') ? 1.15 : 1); }
+  get needsScale() { return Math.max(0.2, 1 - this.effectiveStats.hardiness * 0.02 - (this.setPassive.needs ?? 0)); }
+  get damageScale() { return (1 + this.effectiveStats.strength * 0.04) * (this.progress.has('keen_edge') ? 1.15 : 1) * (1 + (this.setPassive.damage ?? 0)); }
   get speedScale() { return 1 + this.effectiveStats.agility * 0.01; }
 
   // Gear came off or changed: what you have cannot exceed what you can now hold. Putting gear on
@@ -1720,7 +1729,7 @@ export class Game {
   // What everything worn adds up to for one property (def, warm, cool, speed): each piece's own,
   // and whatever has been worked into it.
   gear(prop) {
-    return this.armor.slots.reduce((sum, s) => sum + (s ? (ITEMS[s.id][prop] ?? 0) + (ENHANCEMENTS[s.e]?.[prop] ?? 0) : 0), 0);
+    return this.armor.slots.reduce((sum, s) => sum + (s ? (ITEMS[s.id][prop] ?? 0) + (ENHANCEMENTS[s.e]?.[prop] ?? 0) : 0), 0) + (this.setPassive[prop] ?? 0);
   }
 
   // How many times as fast the character goes on foot for what they wear.
