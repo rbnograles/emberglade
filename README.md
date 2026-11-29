@@ -14,6 +14,7 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 - **Rugged country:** three kinds of land rise out of the gentle lowlands, and their rock is truly three-dimensional: it overhangs, arches over and hollows into caves you can walk through. The Stack Coast has sheer limestone islands and sea stacks joined by arches a boat can pass under. The Tablelands are flat-topped plateaus in tiers, with forest on top. The Canyon Lands are sandstone mesas cut by winding canyons, with rock pillars and natural bridges. Every island, plateau and mesa has a trail to its top.
 - **Mine anything:** every block of ground can be broken, from above, below or the side, with whatever is in your hand; a shovel makes short work of earth and a pickaxe of stone. Under the turf is earth, then stone, with coal, copper, iron and crystal the deeper you go, down to bedrock. Lay earth and stone back as blocks to fill a hole, raise a step or wall off a tunnel. Your tunnels stay yours: nothing follows you into them.
 - **Underground:** step under a close roof and the camera comes down into the tunnel behind you; turn it to look along the passage, up at the roof or down a shaft, and mine what you point at. It is dim down there, dimmer the farther from daylight: hold a torch, or set torches on the floor and the walls. Castle and village ground can be dug like any other.
+- **First-person view:** press `V`, or use the view button beside fullscreen on a phone, for a Minecraft-like eye-level view with a centred crosshair and the held item in the lower-right. It works on foot, underground, underwater and in every vehicle.
 - **Water:** wade through ponds and shallows and swim in deep water, which drains your energy. Dive under the surface on a limited breath of air. Sea water is too salty to drink.
 - **The sea floor:** kelp, clams with the odd pearl, coral, and iron ore in the deep. Fish to catch, and snappers that hunt swimmers. A diving mask doubles your air.
 - **Vehicles:** a boat to cross open water without tiring, and a submarine that dives, holds its depth, carries its own air and lamp, and keeps sea creatures off you.
@@ -62,6 +63,7 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 | Right click | Place, lay earth and stone, plant, water, wear |
 | Right-drag, `Q` / `E` | Turn and tilt the camera; tilt low to look at the sky |
 | `R` | Reset the camera |
+| `V` | Toggle first-person view; move the mouse to look while the pointer is captured |
 | Mouse wheel | Zoom |
 | `1`–`9` | Select a hotbar slot (drag slots to rearrange) |
 | `Tab` | Inventory and crafting |
@@ -91,7 +93,7 @@ npm run build   # production build into dist/
 
 ## Phones and tablets
 
-Hold the device sideways. The left thumb moves the stick; the right thumb has Tool (hold to keep swinging), Place, Use, Jump and Run. A row of buttons under the compass opens the pack, map and skills, eats and drinks, turns the view and zooms. Tap the ground to aim, drag with two fingers to turn, pinch to zoom.
+Hold the device sideways. The left thumb moves the stick; the right thumb has Tool (hold to keep swinging), Place, Use, Jump and Run. The view button beside fullscreen toggles first person. Drag one finger on the world to look around; in first person the centred crosshair is the target. Tap the ground to aim in third person, and pinch to zoom the third-person camera.
 
 ## Cloud storage (optional)
 

@@ -76,6 +76,18 @@ describe('first-person view mode', () => {
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(crosshair.classList.contains('hidden')).toBe(true);
   });
+
+  it('keeps first person selected through a blocked panel and reacquires on request', async () => {
+    const { view, lockRequests } = await setup();
+    view.set(true);
+    view.updateBlocked(true);
+    view.updateBlocked(false);
+
+    expect(view.active).toBe(true);
+    expect(lockRequests()).toBe(1);
+    view.requestPointerLock();
+    expect(lockRequests()).toBe(2);
+  });
 });
 
 describe('first-person camera', () => {
@@ -86,6 +98,8 @@ describe('first-person camera', () => {
     expect(aimNdc(true, mouse)).toMatchObject({ x: 0, y: 0 });
     expect(aimNdc(false, mouse)).toBe(mouse);
     expect(mouse).toMatchObject({ x: 0.35, y: -0.6 });
+    mouse.set(-0.8, 0.9); // a touch tap updates the stored cursor, but not first-person aim
+    expect(aimNdc(true, mouse)).toMatchObject({ x: 0, y: 0 });
   });
 
   it('places the first-person eye at player head height and looks along yaw and pitch', async () => {
@@ -120,6 +134,15 @@ describe('first-person camera', () => {
     const forward = camera.getWorldDirection(new THREE.Vector3());
     expect(forward.y).toBeCloseTo(-Math.sin(1.48), 6);
     expect(forward.z).toBeCloseTo(-Math.cos(1.48), 6);
+  });
+
+  it('hides the player in open and enclosed vehicles only when the view requires it', async () => {
+    const { firstPersonPresentation } = await import('../src/render/firstperson.js');
+
+    expect(firstPersonPresentation(true, { seat: 0.8 })).toEqual({ hidePlayer: true, showItem: true, eyeLift: 0 });
+    expect(firstPersonPresentation(true, { enclosed: true, seat: 0 })).toEqual({ hidePlayer: true, showItem: true, eyeLift: 0 });
+    expect(firstPersonPresentation(false, { seat: 0.8 })).toEqual({ hidePlayer: false, showItem: false, eyeLift: 0 });
+    expect(firstPersonPresentation(false, { enclosed: true })).toEqual({ hidePlayer: true, showItem: false, eyeLift: 0 });
   });
 });
 

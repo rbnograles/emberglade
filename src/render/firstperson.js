@@ -10,6 +10,12 @@ const LOOK_AT = new THREE.Vector3();
 
 export const aimNdc = (firstPerson, mouse) => (firstPerson ? CENTER_AIM : mouse);
 
+export const firstPersonPresentation = (active, vehicleSpec = null) => ({
+  hidePlayer: !!active || !!vehicleSpec?.enclosed,
+  showItem: !!active,
+  eyeLift: 0,
+});
+
 export function placeFirstPersonCamera(camera, player, yaw, pitch) {
   const clamped = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch));
   const flat = Math.cos(clamped);
