@@ -1,3 +1,5 @@
+import { createTouchLook, createRunLatch } from './touch-look.js';
+
 const clamp = value => Math.max(-1, Math.min(1, value));
 const axis = value => Math.abs(value ?? 0) > 0.18 ? value : 0;
 
@@ -33,13 +35,13 @@ export function navigatePanel(root, delta, adjust, accept) {
 }
 
 // buttons that act for as long as a finger rests on them
-const HELD = ['jump', 'sprint', 'strike', 'secondary', 'camLeft', 'camRight', 'zoomIn', 'zoomOut'];
+const HELD = ['jump', 'strike', 'secondary', 'camLeft', 'camRight', 'zoomIn', 'zoomOut'];
 
 export function installControllers(canvas, actions) {
   const controls = document.querySelector('#touch-controls');
   const stick = document.querySelector('#walk-stick');
-  const touches = new Map();
   const held = new Set();
+  const run = createRunLatch();
   let walkX = 0, walkY = 0, stickId = null, previous = [], previousPad = null;
   const state = { x: 0, y: 0, jump: false, sprint: false, strike: false, place: false, turn: 0, zoom: 0 };
   const resetStick = () => {
@@ -71,35 +73,45 @@ export function installControllers(canvas, actions) {
         if (name === 'strike' || name === 'secondary') actions.command(name); // act at once, then keep going while held
       });
       for (const end of ['lostpointercapture', 'pointerup', 'pointercancel']) button.addEventListener(end, () => held.delete(name));
-    } else button.addEventListener('click', () => actions.command(name));
+    } else if (name === 'sprint') {
+      // held it runs; tapped it stays on, so no third finger is needed to run and look about
+      const show = () => button.classList.toggle('on', run.latched);
+      button.addEventListener('pointerdown', e => {
+        try { button.setPointerCapture(e.pointerId); } catch { /* as above */ }
+        run.press();
+      });
+      for (const end of ['lostpointercapture', 'pointerup', 'pointercancel']) button.addEventListener(end, () => { run.release(); show(); });
+    } else {
+      // A browser only sends a click for the first finger on the screen. With a thumb already on the
+      // stick, a second finger on Use would do nothing, so a touch is acted on when it lifts.
+      let finger = null, touched = 0;
+      button.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') finger = e.pointerId; });
+      button.addEventListener('pointercancel', () => { finger = null; });
+      button.addEventListener('pointerup', e => {
+        if (e.pointerId !== finger) return;
+        finger = null;
+        const b = button.getBoundingClientRect();
+        if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return; // slid off: changed their mind
+        touched = performance.now();
+        actions.command(name);
+      });
+      button.addEventListener('click', () => { if (performance.now() - touched > 600) actions.command(name); }); // not twice for the one touch
+    }
   }
-  // One finger aims. Two fingers orbit and pinch to zoom.
-  let tap = null; // a single finger that has not moved far: lifting it quickly is a tap
+  // Fingers on the world: one turns the camera, two pinch to zoom, a quick touch is a tap.
+  // Each finger is followed by its own id, so the stick and the buttons can be in use at the same time.
+  const look = createTouchLook({ orbit: actions.orbit, zoom: actions.zoom, tap: actions.tap });
   canvas.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'touch') return;
-    e.preventDefault(); canvas.setPointerCapture(e.pointerId);
-    touches.set(e.pointerId, [e.clientX, e.clientY]);
-    tap = touches.size === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() } : null;
-    if (touches.size === 1) actions.aim(e.clientX, e.clientY);
+    e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ }
+    look.down(e.pointerId, e.clientX, e.clientY);
   });
-  canvas.addEventListener('pointerup', e => {
-    if (tap && tap.id === e.pointerId && performance.now() - tap.at < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 14) actions.tap(e.clientX, e.clientY);
-    tap = null;
-  });
-  canvas.addEventListener('pointermove', e => {
-    const prev = touches.get(e.pointerId);
-    if (!prev) return;
-    if (touches.size === 2) {
-      const other = [...touches].find(([id]) => id !== e.pointerId)[1];
-      const before = Math.hypot(prev[0] - other[0], prev[1] - other[1]);
-      const after = Math.hypot(e.clientX - other[0], e.clientY - other[1]);
-      actions.orbit((e.clientX - prev[0]) * -0.004, (e.clientY - prev[1]) * 0.003);
-      actions.zoom((before - after) * 0.035);
-    } else if (touches.size === 1) actions.aim(e.clientX, e.clientY);
-    touches.set(e.pointerId, [e.clientX, e.clientY]);
-  });
-  canvas.addEventListener('lostpointercapture', e => touches.delete(e.pointerId));
-  addEventListener('blur', () => { resetStick(); held.clear(); touches.clear(); });
+  canvas.addEventListener('pointermove', e => look.move(e.pointerId, e.clientX, e.clientY));
+  canvas.addEventListener('pointerup', e => look.up(e.pointerId, e.clientX, e.clientY));
+  canvas.addEventListener('pointercancel', e => look.cancel(e.pointerId));
+  canvas.addEventListener('lostpointercapture', e => look.cancel(e.pointerId));
+  addEventListener('blur', () => { resetStick(); held.clear(); look.clear(); run.clear(); controls.querySelector('[data-action=sprint]')?.classList.remove('on'); });
   return {
     state,
     poll(dt, panel) {
@@ -122,7 +134,7 @@ export function installControllers(canvas, actions) {
       state.x = panel ? 0 : clamp(walkX + axis(pad?.axes[0]));
       state.y = panel ? 0 : clamp(walkY + axis(pad?.axes[1]));
       state.jump = !panel && (held.has('jump') || pressed[0]);
-      state.sprint = !panel && (held.has('sprint') || pressed[6]);
+      state.sprint = !panel && (run.on || pressed[6]);
       state.strike = !panel && (held.has('strike') || pressed[7]);
       state.place = !panel && held.has('secondary');
       // held camera buttons: turn the view and zoom while a finger stays down

@@ -946,7 +946,6 @@ function updateGhost() {
 }
 
 const controllers = installControllers(canvas, {
-  aim: (x, y) => mouse.set(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight),
   // a tap on the world acts on that spot at once, as a click would
   tap: (x, y) => {
     if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
