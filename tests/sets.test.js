@@ -66,7 +66,7 @@ describe('armor sets in the game', () => {
     const base = { ...g.progress.stats };
     wear(g, HEAD, 'iron_helmet');
     const gearOnly = { ...g.gearStats };
-    expect(g.setStats).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0 });
+    expect(g.setStats).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0, fortitude: 0, spirit: 0, precision: 0 });
     wear(g, BODY, 'iron_chestplate');
     wear(g, FEET, 'iron_boots');
     const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
@@ -94,7 +94,7 @@ describe('armor sets in the game', () => {
     wear(g, HEAD, 'iron_helmet');
     wear(g, BODY, 'gold_chestplate');
     wear(g, FEET, 'copper_boots');
-    expect(g.setStats).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0 });
+    expect(g.setStats).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0, fortitude: 0, spirit: 0, precision: 0 });
     expect(g.setProgress.every((s) => s.tier === 0)).toBe(true);
   });
 });

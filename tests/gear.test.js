@@ -43,8 +43,8 @@ describe('gear rules', () => {
 
   it('sums worn pieces by stat', () => {
     expect(sumGearStats([{ id: 'copper_helmet', n: 1, u: 2 }, { id: 'copper_chestplate', n: 1 }, { id: 'copper_boots', n: 1 }, { id: 'woven_bag', n: 1 }]))
-      .toEqual({ vitality: 3, endurance: 0, hardiness: 0, strength: 8, agility: 0 });
-    expect(sumGearStats([null, null, null, null])).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0 });
+      .toEqual({ vitality: 3, endurance: 0, hardiness: 0, strength: 8, agility: 0, fortitude: 0, spirit: 0, precision: 0 });
+    expect(sumGearStats([null, null, null, null])).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0, fortitude: 0, spirit: 0, precision: 0 });
   });
 
   it('prices the three ranks in order and stops at rank 3', () => {
@@ -71,18 +71,18 @@ describe('worn gear on the character', () => {
     wearOn(g, HEAD, 'copper_helmet', 2); // +5 strength
     wearOn(g, BODY, 'copper_chestplate'); // +3 vitality
     wearOn(g, FEET, 'leather_boots'); // +2 agility
-    expect(g.gearStats).toEqual({ vitality: 3, endurance: 0, hardiness: 0, strength: 5, agility: 2 });
+    expect(g.gearStats).toEqual({ vitality: 3, endurance: 0, hardiness: 0, strength: 5, agility: 2, fortitude: 0, spirit: 0, precision: 0 });
     // the two copper pieces also make half a copper set: +1 strength, kept apart from gear
     expect(g.setStats.strength).toBe(1);
     expect(g.effectiveStats.strength).toBe(base.strength + 5 + 1);
     expect(g.progress.stats).toEqual(base);
     expect(g.progress.statPoints).toBe(points);
-    expect(g.maxHealth).toBe(10 + (base.vitality + 3) * 0.5);
+    expect(g.maxHealth).toBe(10 + base.vitality + 3);
     expect(g.attackPower).toBeCloseTo(swing * (1 + (base.strength + 6) * 0.04) / (1 + base.strength * 0.04));
     expect(g.damageScale).toBeCloseTo(1 + (base.strength + 6) * 0.04);
     expect(g.speedScale).toBeCloseTo(1 + (base.agility + 2) * 0.01);
     wearOn(g, HEAD, 'heat_hood'); // +3 endurance instead of strength
-    expect(g.maxStamina).toBe(10 + (base.endurance + 3) * 0.5);
+    expect(g.maxStamina).toBe(10 + base.endurance + 3);
     wearOn(g, BODY, 'fur_coat'); // +2 hardiness
     expect(g.needsScale).toBeCloseTo(1 - (base.hardiness + 2) * 0.02);
   });
@@ -92,10 +92,10 @@ describe('worn gear on the character', () => {
     p.health = g.maxHealth;
     p.stamina = g.maxStamina;
     const health = p.health, stamina = p.stamina;
-    wearOn(g, BODY, 'copper_chestplate', 3); // +6 vitality: 3 more health
-    wearOn(g, HEAD, 'heat_hood', 1); // +4 endurance: 2 more energy
-    expect(g.maxHealth).toBe(health + 3);
-    expect(g.maxStamina).toBe(stamina + 2);
+    wearOn(g, BODY, 'copper_chestplate', 3); // +6 vitality: 6 more health
+    wearOn(g, HEAD, 'heat_hood', 1); // +4 endurance: 4 more energy
+    expect(g.maxHealth).toBe(health + 6);
+    expect(g.maxStamina).toBe(stamina + 4);
     expect(p.health).toBe(health);
     expect(p.stamina).toBe(stamina);
     p.health = g.maxHealth;
@@ -183,7 +183,7 @@ describe('physical outfit perks', () => {
     g.outfit = { id: 'worldheart_raiment', n: 1 }; // +6 hardiness from outfit
 
     expect(g.gearStats).toMatchObject({ strength: 5, hardiness: 0 });
-    expect(g.outfitStats).toEqual({ vitality: 0, endurance: 0, hardiness: 6, strength: 0, agility: 0 });
+    expect(g.outfitStats).toEqual({ vitality: 0, endurance: 0, hardiness: 6, strength: 0, agility: 0, fortitude: 0, spirit: 0, precision: 0 });
     expect(g.effectiveStats.strength).toBe(base.strength + 5);
     expect(g.effectiveStats.hardiness).toBe(base.hardiness + 6);
     expect(g.progress.stats).toEqual(base);
@@ -193,7 +193,7 @@ describe('physical outfit perks', () => {
     const g = newGame();
     g.wardrobe.add('skyfire_sovereign');
     expect(g.applyOutfit('skyfire_sovereign')).toBe(false); // characterless legacy worlds cannot apply cosmetics
-    expect(g.outfitStats).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0 });
+    expect(g.outfitStats).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0, fortitude: 0, spirit: 0, precision: 0 });
   });
 
   it('clamps lowered vitality and endurance without refilling either vital', () => {

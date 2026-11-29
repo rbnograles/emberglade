@@ -16,18 +16,19 @@ const WINDED_UNTIL = 3; // stamina needed before sprinting again after running d
 
 // Advances food, water and health; returns true when the player has fainted.
 // hungerRate: extra multiplier on hunger drain (being cold makes you hungrier).
-// mods: { maxHealth, regen } from the player's level-up choices.
+// mods: { maxHealth, regen, heart } from the player's level-up choices. heart: a tenth of max health,
+// which starving takes and healing gives back in (1 for a character with 10 health).
 export function tickSurvival(p, dt, sprinting = false, hungerRate = 1, drain = 1, mods = {}) {
   p.thirst ??= MAX_THIRST;
-  const effort = (sprinting ? 2 : 1) * drain;
+  const effort = (sprinting ? 2 : 1) * drain, heart = mods.heart ?? 1;
   p.hunger = Math.max(0, p.hunger - (dt * effort * hungerRate) / HUNGER_SECONDS);
   p.thirst = Math.max(0, p.thirst - (dt * effort) / THIRST_SECONDS);
   // Going without food or water wears health down to a single heart and no further. It leaves you
   // weak, not unconscious: only real harm (a creature, a fall, fire, drowning, the cold) can do that.
-  const least = Math.min(p.health, WEAK_HEALTH);
-  if (p.hunger <= 0) p.health = Math.max(least, p.health - dt / STARVE_SECONDS);
-  if (p.thirst <= 0) p.health = Math.max(least, p.health - dt / STARVE_SECONDS);
-  if (p.hunger >= 7 && p.thirst >= 3) p.health = Math.min(mods.maxHealth ?? MAX_HEALTH, p.health + (dt * (mods.regen ?? 1)) / REGEN_SECONDS);
+  const least = Math.min(p.health, WEAK_HEALTH * heart);
+  if (p.hunger <= 0) p.health = Math.max(least, p.health - (dt * heart) / STARVE_SECONDS);
+  if (p.thirst <= 0) p.health = Math.max(least, p.health - (dt * heart) / STARVE_SECONDS);
+  if (p.hunger >= 7 && p.thirst >= 3) p.health = Math.min(mods.maxHealth ?? MAX_HEALTH, p.health + (dt * (mods.regen ?? 1) * heart) / REGEN_SECONDS);
   return p.health <= 0;
 }
 

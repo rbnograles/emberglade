@@ -1,0 +1,80 @@
+// The skill bar: the six actives chosen in the character sheet, on their keys, with their cooldowns
+// sweeping down and the ones there is not mana for dimmed. Tapping or clicking a slot casts it.
+import { NODE, BRANCHES, SKILL_SLOTS } from '../game/skilltree.js';
+import { settings, keyName } from '../settings.js';
+
+// A small line drawing for each kind of active, drawn in the colour of its branch.
+const GLYPHS = {
+  heal: '<path d="M12 5v14M5 12h14"/>',
+  phoenix: '<path d="M12 21c-4-2-6-5-5-9 1 2 2 3 3 3-1-4 1-8 4-10 0 3 2 4 3 6 1 2 2 4 0 7-1 2-3 3-5 3z"/>',
+  buff: '<path d="M6 14l6-6 6 6M6 19l6-6 6 6"/>',
+  ward: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>',
+  dash: '<path d="M4 6l6 6-6 6M12 6l6 6-6 6"/>',
+  blink: '<path d="M12 3l2 6 6 1-5 4 2 7-5-4-5 4 2-7-5-4 6-1z"/>',
+  mark: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+  burst: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+  strike: '<path d="M5 19L17 7M14 4h6v6M4 16l4 4"/>',
+  bolt: '<circle cx="15" cy="9" r="4"/><path d="M11 13l-7 7M9 11l-4 1M13 15l-1 4"/>',
+  chain: '<path d="M13 2L6 13h5l-2 9 8-12h-5z"/>',
+  zone: '<circle cx="12" cy="14" r="7"/><path d="M12 2v8M9 7l3 3 3-3"/>',
+  volley: '<path d="M4 20L20 4M4 20l12-14M4 20l14-12M16 4h4v4"/>',
+};
+
+export function skillIcon(id) {
+  const node = NODE[id];
+  if (!node?.active) return '';
+  const colour = BRANCHES[node.branch].colour;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" style="--glyph:${colour}">${GLYPHS[node.active.kind] ?? GLYPHS.burst}</svg>`;
+}
+
+export const SKILL_KEYS = Array.from({ length: SKILL_SLOTS }, (_, i) => 'skill' + (i + 1));
+
+export class SkillBar {
+  // cast(slot): what pressing a slot does (main.js aims it and casts)
+  constructor(game, root, cast) {
+    this.game = game;
+    this.root = root;
+    this.slots = Array.from({ length: SKILL_SLOTS }, (_, i) => {
+      const b = document.createElement('button');
+      b.className = 'skill-slot empty';
+      b.innerHTML = '<span class="icon"></span><span class="cool"></span><em class="key"></em><b class="secs"></b>';
+      for (const type of ['mousedown', 'touchstart']) b.addEventListener(type, (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        cast(i);
+      }, { passive: false });
+      root.append(b);
+      return { b, id: undefined, icon: b.querySelector('.icon'), cool: b.querySelector('.cool'), key: b.querySelector('.key'), secs: b.querySelector('.secs') };
+    });
+    const loop = () => {
+      this.update();
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  update() {
+    const g = this.game, bar = g.progress.bar, act = g.actives, mana = g.player.mana ?? 0;
+    // the bar stays out of the way until there is an active to put on it
+    const any = bar.some(Boolean);
+    this.root.classList.toggle('hidden', !any);
+    if (!any) return;
+    this.slots.forEach((s, i) => {
+      const id = bar[i], keyText = keyName(settings.keys[SKILL_KEYS[i]] ?? '');
+      if (s.key.textContent !== keyText) s.key.textContent = keyText;
+      if (s.id !== id) {
+        s.id = id;
+        s.icon.innerHTML = id ? skillIcon(id) : '';
+        s.b.classList.toggle('empty', !id);
+        s.b.dataset.tip = id ? `${NODE[id].name} (${keyText}) · ${act.manaCost(id)} mana` : `Empty (${keyText}). Put an active skill here from the character sheet (K)`;
+      }
+      if (!id) return;
+      const left = act.left(id), full = act.cooldownOf(id) || 1;
+      s.cool.style.height = left > 0 ? Math.min(100, (left / full) * 100) + '%' : '0%';
+      const secs = left > 0 ? String(Math.ceil(left)) : '';
+      if (s.secs.textContent !== secs) s.secs.textContent = secs;
+      s.b.classList.toggle('low', mana < act.manaCost(id));
+      s.b.classList.toggle('on', !!act.buffOf(id) || (id === 'phoenix_heart' && !!act.phoenix) || (id === 'bulwark' && !!act.ward));
+    });
+  }
+}
