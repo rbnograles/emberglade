@@ -51,3 +51,88 @@ describe('the touch button looks after hunger and thirst', () => {
     expect(needAction(game({ hunger: 2, thirst: 2, foodSlot: 3, source: 'flask' }))).toBe('drink');
   });
 });
+
+describe('one finger on the world turns the camera', () => {
+  const setup = async () => {
+    const { createTouchLook } = await import('../src/ui/touch-look.js');
+    const calls = { orbit: [], zoom: [], tap: [] };
+    let t = 0;
+    const look = createTouchLook({
+      orbit: (yaw, pitch) => calls.orbit.push([yaw, pitch]),
+      zoom: (d) => calls.zoom.push(d),
+      tap: (x, y) => calls.tap.push([x, y]),
+      now: () => t,
+    });
+    return { look, calls, wait: (ms) => (t += ms) };
+  };
+
+  it('turns the view as the finger drags, and does not count as a tap', async () => {
+    const { look, calls, wait } = await setup();
+    look.down(1, 100, 100);
+    look.move(1, 104, 101); // a finger never holds perfectly still
+    expect(calls.orbit).toEqual([]);
+    look.move(1, 150, 100);
+    look.move(1, 150, 140);
+    wait(100);
+    look.up(1, 150, 140);
+    expect(calls.orbit.length).toBe(2);
+    expect(calls.orbit[0][0]).toBeLessThan(0); // dragging right swings the view the same way the mouse does
+    expect(calls.orbit[0][1]).toBe(0);
+    expect(calls.orbit[1][0]).toBe(0);
+    expect(calls.orbit[1][1]).toBeGreaterThan(0);
+    expect(calls.tap).toEqual([]);
+  });
+
+  it('still takes a quick touch that stays put as a tap', async () => {
+    const { look, calls, wait } = await setup();
+    look.down(1, 100, 100);
+    look.move(1, 103, 102);
+    wait(150);
+    look.up(1, 103, 102);
+    expect(calls.tap).toEqual([[103, 102]]);
+    expect(calls.orbit).toEqual([]);
+    look.down(2, 50, 50);
+    wait(900); // resting a finger is not a tap
+    look.up(2, 50, 50);
+    expect(calls.tap.length).toBe(1);
+  });
+
+  it('pinches to zoom with two fingers and goes back to turning with the one that stays', async () => {
+    const { look, calls } = await setup();
+    look.down(1, 100, 100);
+    look.down(2, 200, 100);
+    look.move(2, 260, 100); // spreading apart
+    expect(calls.zoom.length).toBe(1);
+    expect(calls.zoom[0]).toBeLessThan(0); // closer
+    expect(calls.orbit).toEqual([]); // a pinch does not swing the view about
+    look.up(2, 260, 100);
+    expect(calls.tap).toEqual([]); // the second finger of a pinch is not a tap
+    look.move(1, 160, 100);
+    expect(calls.orbit.length).toBeGreaterThan(0);
+    look.up(1, 160, 100);
+    expect(calls.tap).toEqual([]);
+  });
+});
+
+describe('the run button', () => {
+  it('runs while held, and a quick tap keeps it running until the next tap', async () => {
+    const { createRunLatch } = await import('../src/ui/touch-look.js');
+    let t = 0;
+    const run = createRunLatch(() => t);
+    expect(run.on).toBe(false);
+    run.press();
+    expect(run.on).toBe(true);
+    t += 800;
+    run.release(); // a long hold stops when the finger lifts
+    expect(run.on).toBe(false);
+    run.press(); t += 120; run.release(); // a tap latches it: no third finger needed
+    expect(run.on).toBe(true);
+    expect(run.latched).toBe(true);
+    t += 5000;
+    run.press(); t += 120; run.release();
+    expect(run.on).toBe(false);
+    run.press(); t += 100; run.release();
+    run.clear();
+    expect(run.on).toBe(false);
+  });
+});

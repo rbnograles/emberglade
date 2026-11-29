@@ -965,3 +965,5 @@ canvas#game { touch-action: none; }
 @media (max-width: 900px), (max-height: 520px) {
   #btn-pack img { width: 92%; height: 92%; }
 }
+/* Run latched on by a tap: it stays lit until it is tapped again */
+#touch-controls .touch-pad .run.on { color: #2b2420; background: var(--accent); border-color: var(--accent); }
