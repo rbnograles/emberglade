@@ -504,6 +504,11 @@ const GAITS = {
   frostprowler: { pace: 12, hop: 0.06, sway: 0.04 }, kilncrab: { pace: 14, hop: 0.03, sway: 0.05 },
   snapper: { pace: 6, hop: 0, sway: 0 },
 };
+// for the kinds with no gait of their own (the mythical ones), by how their rig says they move
+const RIG_GAITS = {
+  walk: { pace: 5, hop: 0.08, sway: 0.07 }, hop: { pace: 7, hop: 0.22, sway: 0.04 }, swim: { pace: 5, hop: 0, sway: 0 },
+  crawl: { pace: 6, hop: 0.02, sway: 0.12 }, scuttle: { pace: 13, hop: 0.03, sway: 0.05 }, drift: { pace: 3, hop: 0.12, sway: 0.1 },
+};
 
 // Creatures: one jointed figure per entry in game.enemies. Legs step, arms swing and are thrown
 // forward to strike, heads lunge, jaws drop open to bite and tails lash. Each kind keeps its own
@@ -512,9 +517,10 @@ export class Enemies {
   constructor(scene, game) {
     this.scene = scene;
     this.game = game;
-    this.material = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x2a1f44 });
-    // per kind: the body geometry, and each part's geometry moved so its pivot is the origin
+    // per kind: its own faint glow, the body geometry, and each part's geometry moved so its pivot is the origin
     this.kinds = Object.fromEntries(Object.entries(ENEMY_RIGS).map(([kind, rig]) => [kind, {
+      material: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: rig.glow }),
+      gait: rig.gait,
       body: toGeometry(rig.body),
       parts: rig.parts.map((p) => ({ ...p, geometry: toGeometry(p.model).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]) })),
     }]));
@@ -522,6 +528,10 @@ export class Enemies {
     this.spitGeo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
     this.spitMat = new THREE.MeshBasicMaterial({ color: 0xb8f25a });
     this.spits = [];
+    // castle tower bolts in flight
+    this.boltGeo = new THREE.BoxGeometry(0.09, 0.09, 0.8);
+    this.boltMat = new THREE.MeshBasicMaterial({ color: 0xfff1c2 });
+    this.boltMeshes = [];
     this.shown = new Map(); // enemy id -> { group, parts: [{ mesh, kind, phase }], step }
   }
 
@@ -529,7 +539,7 @@ export class Enemies {
     const kind = this.kinds[e.kind], group = new THREE.Group();
     const entry = { group, parts: [], step: 0 };
     const mesh = (geometry) => {
-      const m = new THREE.Mesh(geometry, this.material);
+      const m = new THREE.Mesh(geometry, kind.material);
       m.castShadow = true;
       group.add(m);
       return m;
@@ -550,7 +560,7 @@ export class Enemies {
     for (const e of this.game.enemies) {
       alive.add(e.id);
       const v = this.shown.get(e.id) ?? this.add(e);
-      const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? GAITS.gloomling, t = clock + e.id;
+      const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? RIG_GAITS[this.kinds[e.kind].gait] ?? GAITS.gloomling, t = clock + e.id;
       // ease in and out of the walk, so limbs never snap to rest
       v.step += ((e.moving ? 1 : 0) - v.step) * Math.min(1, dt * 8);
       const stride = Math.sin(t * gait.pace) * v.step, idle = Math.sin(t * 1.8);
@@ -593,6 +603,20 @@ export class Enemies {
         s.position.set(shots[i].x, shots[i].y, shots[i].z);
         s.rotation.set(clock * 9, clock * 7, 0);
       }
+    });
+    // one pale shaft per tower bolt, pointing the way it flies
+    const bolts = this.game.bolts ?? [];
+    while (this.boltMeshes.length < bolts.length) {
+      const m = new THREE.Mesh(this.boltGeo, this.boltMat);
+      this.scene.add(m);
+      this.boltMeshes.push(m);
+    }
+    this.boltMeshes.forEach((m, i) => {
+      m.visible = i < bolts.length;
+      if (!m.visible) return;
+      const b = bolts[i];
+      m.position.set(b.x, b.y, b.z);
+      m.lookAt(b.x + b.vx, b.y + b.vy, b.z + b.vz);
     });
   }
 }

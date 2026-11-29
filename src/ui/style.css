@@ -913,3 +913,51 @@ canvas#game { touch-action: none; }
 .chip.take-all { color: #2b2420; background: var(--accent); border-color: #ffdf82; font-weight: 800; }
 .chip.take-all:hover { background: #ffd866; }
 .chip.take-all:disabled { opacity: 0.4; cursor: default; }
+/* a big bag's rows scroll past the fifth; the bar sits in the card's own padding */
+@media (pointer: fine) { #panel .grid.storage { max-height: 280px; overflow: hidden auto; scrollbar-width: thin; scrollbar-gutter: stable; margin-right: -14px; } }
+
+/* ---- journal ---- */
+#journal { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: rgba(12, 10, 9, 0.6); backdrop-filter: blur(3px); }
+.journal-card { width: min(1080px, 96vw); height: min(760px, 92dvh); display: flex; flex-direction: column; padding: 18px 22px; color: var(--cream);
+  background: var(--card); border: 3px solid var(--card-edge); border-radius: 18px; box-shadow: 0 10px 0 rgba(0, 0, 0, 0.3); }
+.journal-card header { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.journal-card h2 { margin: 0; font-size: 24px; color: var(--accent); }
+.journal-card nav { flex: 1; display: flex; gap: 6px; }
+.journal-card .tab { padding: 6px 14px; font: inherit; font-weight: 700; color: var(--cream); background: rgba(255, 246, 227, 0.07); border: 2px solid transparent; border-radius: 10px; cursor: pointer; }
+.journal-card .tab small { margin-left: 8px; font-weight: 500; opacity: 0.65; }
+.journal-card .tab.on { color: #2b2420; background: var(--accent); }
+.journal-body { flex: 1; min-height: 0; overflow-y: auto; padding-right: 6px; }
+.journal-card h3 { margin: 14px 0 8px; font-size: 16px; color: var(--accent); }
+.journal-card h3:first-child { margin-top: 0; }
+.journal-card .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.journal-card .grid.things { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.journal-card article { display: flex; gap: 12px; padding: 10px; background: rgba(255, 246, 227, 0.07); border-radius: 12px; }
+.journal-card article.mythic { box-shadow: inset 0 0 0 1px rgba(242, 201, 76, 0.45); }
+.journal-card article img { flex: none; width: 84px; height: 84px; image-rendering: auto; background: rgba(0, 0, 0, 0.22); border-radius: 10px; }
+.journal-card .thing img { width: 52px; height: 52px; }
+.journal-card article .text { flex: 1; min-width: 0; }
+.journal-card h4 { margin: 0; font-size: 15px; }
+.journal-card article p { margin: 3px 0 0; font-size: 12px; line-height: 1.35; }
+.journal-card .where { opacity: 0.7; }
+.journal-card .lore { opacity: 0.85; font-style: italic; }
+.journal-card .fact { opacity: 0.9; }
+.journal-card .weak b { color: #8be06a; }
+.journal-card .resist b { color: #ff8a7a; }
+.journal-card .strong b, .journal-card .drops b { color: var(--accent); }
+.journal-card .stats { display: flex; gap: 6px; margin: 6px 0 2px; }
+.journal-card .stats span { flex: 1; padding: 3px 0; text-align: center; background: rgba(0, 0, 0, 0.25); border-radius: 7px; }
+.journal-card .stats b { display: block; font-size: 14px; }
+.journal-card .stats small { display: block; font-size: 10px; opacity: 0.7; }
+.journal-card .blank { opacity: 0.6; }
+.journal-card .blank img { filter: brightness(0) opacity(0.55); }
+.journal-card .swatch { flex: none; width: 40px; height: 40px; border-radius: 9px; border: 2px solid rgba(0, 0, 0, 0.3); }
+.journal-card .blank .swatch { filter: grayscale(1) brightness(0.5); }
+.journal-card .note { margin: 10px 0 0; font-size: 12px; opacity: 0.7; }
+#btn-journal { pointer-events: auto; flex: none; display: grid; place-items: center; width: 54px; height: 54px; padding: 0; color: var(--accent); background: var(--panel); border: 2px solid rgba(242, 201, 76, 0.55); border-radius: 12px; cursor: pointer; }
+#btn-journal:hover { background: rgba(242, 201, 76, 0.18); }
+#btn-journal svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 900px), (max-height: 520px) {
+  #btn-journal { display: none; } /* the touch bar has its own Journal button */
+  .journal-card { padding: 10px 12px; }
+  .journal-card .grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+}

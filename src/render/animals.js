@@ -172,6 +172,7 @@ export const buildRigs = (rigs) => Object.fromEntries(Object.entries(rigs).map((
   const range = heights(rig), fine = (v) => v.refine(...range).build(rig.size / 2, { center: false, jitter: 0.03 });
   return [id, {
     gait: rig.gait,
+    glow: rig.glow ?? 0,
     body: fine(rig.body),
     parts: rig.parts.map((p) => ({ kind: p.kind, phase: p.phase, model: fine(p.v), pivot: p.pivot.map((n) => n * rig.size) })),
   }];

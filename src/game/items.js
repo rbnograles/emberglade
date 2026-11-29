@@ -120,9 +120,12 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   wood_floor: { name: 'Wood floor', floor: true, hint: 'RMB: lay floor (shelter from the cold)' },
   stone_floor: { name: 'Stone floor', floor: true, hint: 'RMB: lay floor (shelter from the cold)' },
   flask: { name: 'Water flask', flask: true, stack: 1, hint: 'X: drink. Refills when you drink at a pond' },
-  // bags are worn on the back and add inventory slots
-  woven_bag: { name: 'Woven bag', armor: 'back', bag: 9, color: 0xd9c27a, stack: 1, hint: 'RMB: wear (+9 slots)' },
-  trail_pack: { name: 'Trail pack', armor: 'back', bag: 18, color: 0x8a5a34, stack: 1, hint: 'RMB: wear (+18 slots)' },
+  // bags are worn on the back and add inventory slots. Each is made from the one before it.
+  woven_bag: { name: 'Small bag', armor: 'back', bag: 9, color: 0xd9c27a, stack: 1, hint: 'RMB: wear (+9 slots)' },
+  trail_pack: { name: 'Medium bag', armor: 'back', bag: 18, color: 0x8a5a34, stack: 1, hint: 'RMB: wear (+18 slots)' },
+  large_bag: { name: 'Large bag', armor: 'back', bag: 27, color: 0x5f7a4a, stack: 1, hint: 'RMB: wear (+27 slots)' },
+  huge_bag: { name: 'Huge bag', armor: 'back', bag: 45, color: 0x4a5f8a, stack: 1, hint: 'RMB: wear (+45 slots)' },
+  infinite_bag: { name: 'Infinite bag', armor: 'back', bag: Infinity, color: 0x8a5ad9, stack: 1, hint: 'RMB: wear. It never fills up' },
   crystal: { name: 'Crystal' },
   lantern: { name: 'Crystal lantern', place: 'lantern', hint: 'RMB: place (lights the area, no fuel needed)' },
   coral_wall: { name: 'Coral wall', place: 'coral_wall', hint: 'RMB: place' },

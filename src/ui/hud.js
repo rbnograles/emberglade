@@ -37,7 +37,7 @@ export function tipFor(slot) {
   if (def.weapon) stats.push(['Damage', def.weapon]);
   if (def.power) stats.push(['Strength', def.power]);
   if (def.def) stats.push(['Armor', def.def]);
-  if (def.bag) stats.push(['Slots', '+' + def.bag]);
+  if (def.bag) stats.push(['Slots', def.bag === Infinity ? 'No limit' : '+' + def.bag]);
   if (def.uses) stats.push(['Uses left', `${slot.d ?? def.uses} / ${def.uses}`]);
   return {
     name: def.name,

@@ -4,7 +4,7 @@ import { stackSize } from './items.js';
 export class Inventory {
   constructor(size = 36, slots = null) {
     this.slots = slots ?? Array(size).fill(null);
-    this.limit = this.slots.length; // add() only fills slots below this (bags raise it)
+    this.limit = this.slots.length; // add() only fills slots below this (bags raise it; Infinity grows the list as needed)
   }
 
   // Adds up to n items; returns how many did not fit.
@@ -68,7 +68,8 @@ export class Inventory {
     if (!s) return;
     if (stackSize(s.id) === 1) {
       // single items (tools, armor) move as they are, so wear and tear travels with them
-      const free = other.slots.findIndex((x, j) => !x && j < other.limit);
+      let free = other.slots.findIndex((x, j) => !x && j < other.limit);
+      if (free < 0 && other.limit > other.slots.length) free = other.slots.length;
       if (free < 0) return;
       other.slots[free] = s;
       this.slots[i] = null;

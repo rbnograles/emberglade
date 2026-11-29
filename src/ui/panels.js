@@ -172,12 +172,13 @@ export class Panels {
     card.append(worn);
 
     // Only the slots you can carry are shown: a worn bag adds rows.
-    card.append(this.grid(inv, range(game.capacity - HOTBAR, HOTBAR), this.chest));
+    // More than five rows scroll, so a big bag does not push the hotbar off the card.
+    card.append(this.grid(inv, range(game.capacity - HOTBAR, HOTBAR), this.chest, 'storage'));
     card.append(this.grid(inv, range(HOTBAR), this.chest, 'hotbar-row'));
     card.append(el('p', 'note', this.chest
       ? 'Click to pick up or put down. Right click splits. Shift + click moves to or from the chest.'
-      : game.capacity < inv.slots.length
-        ? 'Click to pick up or put down. Right click splits. Shift + click equips. Wear a bag for more rows.'
+      : !game.endlessBag
+        ? 'Click to pick up or put down. Right click splits. Shift + click equips. Wear a bigger bag for more rows.'
         : 'Click to pick up or put down. Right click splits. Shift + click equips.'));
     return card;
   }
@@ -296,9 +297,11 @@ export class Panels {
     this.renderCursor();
     if (!this.open) return;
     const scroll = this.root.querySelector('.list')?.scrollTop ?? 0;
+    const stored = this.root.querySelector('.storage')?.scrollTop ?? 0;
     const [crafting, list] = this.renderCrafting();
     this.root.replaceChildren(this.renderInventory(), crafting);
     list.scrollTop = scroll;
+    this.root.querySelector('.storage').scrollTop = stored;
     this.fit();
     refreshTip(); // the slot under the mouse was just redrawn
   }

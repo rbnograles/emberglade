@@ -5,6 +5,7 @@ import { ask } from './ui/dialog.js';
 import { startCloud, syncWorld, logEvent } from './cloud.js';
 import { eventFor } from './game/summary.js';
 import { Sheet } from './ui/sheet.js';
+import { Journal } from './ui/journal.js';
 import { Compass } from './ui/compass.js';
 import { confirmRelocation } from './ui/relocation.js';
 import { Game, needsRelocation } from './game/game.js';
@@ -35,7 +36,7 @@ import { Chunks, toGeometry, PEEK_STEP } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
 import { openTrade } from './ui/trade.js';
-import { VEHICLES } from './game/game.js';
+import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
@@ -169,6 +170,14 @@ const useButton = document.querySelector('.touch-pad .use');
 const layerButtons = [...document.querySelectorAll('#touch-controls .layer')];
 const compass = new Compass(game);
 const sheet = new Sheet(game);
+// The journal's creature pictures are photographed from the same sculptures the world uses.
+// On the dev server every page is open from the start.
+const journal = new Journal(game, { all: import.meta.env.DEV, portrait: renderItemIcons(models) });
+$('btn-journal').addEventListener('mousedown', (e) => {
+  e.stopPropagation();
+  journal.toggle();
+  sfx('ui');
+});
 drawFace(look);
 $('portrait').dataset.tip = `${game.character.name}: character sheet (K)`;
 $('gear').addEventListener('mousedown', (e) => {
@@ -201,6 +210,7 @@ game.on((type, data) => {
     } else sparks.rise(p.x, p.y + 0.4, p.z, 0x8be06a, 8, 0.5);
     hud.refresh();
     sheet.render();
+    journal.render();
   }
   // Every blow throws chips in the colour of what was struck, and a bigger burst when it breaks.
   // This is its own check, not part of the chain below: there a hit is already taken by its sound.
@@ -215,6 +225,7 @@ game.on((type, data) => {
   else if (type === 'eat' || type === 'drink' || type === 'hurt' || type === 'break') sfx(type);
   else if (type === 'enemygone') sfx('gone');
   else if (type === 'spit') sfx('pick');
+  else if (type === 'bolt' && Math.hypot(data.x - p.x, data.z - p.z) < 45) sfx('pick'); // a tower looses
   else if (type === 'dive' || type === 'surface') {
     sfx('splash');
     particles.burst(p.x, WATER_Y + 0.1, p.z, 0xcfeaff, 10);
@@ -297,8 +308,9 @@ game.on((type, data) => {
     hud.refresh();
   } else if (type === 'enemygone') {
     const y = game.ground(data.x, data.z) + 0.4;
-    particles.burst(data.x, y, data.z, 0x46336b, 12);
-    sparks.rise(data.x, y, data.z, 0xb08cff, 9, 0.4, 1.8);
+    // a puff of soot, and sparks in the creature's own colour
+    particles.burst(data.x, y, data.z, 0x2a2f36, 12);
+    sparks.rise(data.x, y, data.z, ENEMY_KINDS[data.kind]?.tint ?? 0xb08cff, 9, 0.4, 1.8);
   }
   if (type === 'newday' && data.skipped) {
     // Sleeping or fainting jumps the clock: cover the jump with a quick fade from black.
@@ -449,6 +461,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'Escape') {
     if (bigmap.open) bigmap.hide();
+    else if (journal.open) journal.hide();
     else if (sheet.open) sheet.hide();
     else if (panels.open) panels.hide();
     else menuBack();
@@ -470,6 +483,9 @@ addEventListener('keydown', (e) => {
     hud.refresh();
   } else if (e.code === K.sheet) {
     sheet.toggle();
+    sfx('ui');
+  } else if (e.code === K.journal) {
+    journal.toggle();
     sfx('ui');
   }
   else if (e.code.startsWith('Digit') && e.code !== 'Digit0') {
@@ -805,10 +821,11 @@ function pickFoe() {
   let best = null, bestD = Infinity;
   const keeper = game.encounters.active;
   for (const e of keeper ? [keeper, ...game.enemies] : game.enemies) {
+    const bulk = reachOf(e.kind) - 0.95; // a big creature can be hit from further off, anywhere on its body
     const fromPlayer = Math.hypot(e.x - p.x, e.z - p.z);
-    if (fromPlayer > 2.8 || Math.abs(e.y - p.y) > 2.2) continue; // must be near in depth as well
+    if (fromPlayer > 2.8 + bulk || Math.abs(e.y - p.y) > 2.2 + bulk) continue; // must be near in depth as well
     const fromCursor = target ? Math.hypot(e.x - target.px, e.z - target.pz) : Infinity;
-    if (fromCursor > 1.5 && fromPlayer > 1.5) continue;
+    if (fromCursor > 1.5 + bulk && fromPlayer > 1.5 + bulk) continue;
     const d = Math.min(fromCursor, fromPlayer);
     if (d < bestD) {
       best = e;
@@ -926,7 +943,7 @@ const controllers = installControllers(canvas, {
   aim: (x, y) => mouse.set(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight),
   // a tap on the world acts on that spot at once, as a click would
   tap: (x, y) => {
-    if (paused || panels.open || bigmap.open || sheet.open) return;
+    if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
     mouse.set(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight);
     // with something to build or launch in hand, a tap puts it right there
     if (holdingBuildable() || ITEMS[game.held?.id]?.vehicle) {
@@ -945,6 +962,7 @@ const controllers = installControllers(canvas, {
   command(action) {
     if (action === 'back') {
       if (bigmap.open) bigmap.hide();
+      else if (journal.open) journal.hide();
       else if (sheet.open) sheet.hide();
       else if (panels.open) panels.hide();
       else menuBack();
@@ -960,7 +978,8 @@ const controllers = installControllers(canvas, {
       return;
     }
     if (action === 'sheet' && !paused) return void sheet.toggle();
-    if (paused || panels.open || bigmap.open || sheet.open) return;
+    if (action === 'journal' && !paused) return void journal.toggle();
+    if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
     if (action === 'strike') {
       const need = touchNeed();
       if (need) return void tendNeed(need);

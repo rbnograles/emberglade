@@ -81,7 +81,7 @@ function village(rand) {
     plan.floor(0, i, 'stone_floor');
   }
   for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) plan.floor(x, z, 'stone_floor');
-  plan.obj(0, 0, placed('campfire')); // the village hearth: warmth, cooking, and no creatures nearby
+  plan.obj(0, 0, placed('campfire')); // the village hearth: warmth and cooking (it does not keep creatures off: see Game.nearCampfire)
   for (const [x, z] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) plan.obj(x, z, placed('lamp'));
   plan.obj(3, 1, placed('workbench'));
   // four plots round the square: houses, and one field if the dice say so
@@ -411,6 +411,17 @@ function outerWard(plan, court, wall) {
       else if (roll < 0.7) plan.obj(cx + dx, cz + dz, { t: 'bush' });
     }
   }
+}
+
+// Is this tile inside a castle's curtain wall (the wall itself included)? Creatures never are.
+export const withinWalls = (st, x, z) => Math.max(Math.abs(x - st.x - st.court.dx), Math.abs(z - st.z - st.court.dz)) <= WALL + 1;
+
+// Where a castle's wall towers stand: the corners, the middle of each side, and the pair at the gate.
+export function castleTowers(st) {
+  const cx = st.x + st.court.dx, cz = st.z + st.court.dz, out = [];
+  for (const dx of [-WALL + 1, WALL - 1]) for (const dz of [-WALL + 1, 0, WALL - 1]) out.push({ x: cx + dx, z: cz + dz });
+  for (const dx of [-5, 5]) out.push({ x: cx + dx, z: cz + WALL - 1 });
+  return out;
 }
 
 export function castleGround(st, x, z, naturalHeight) {
