@@ -28,6 +28,7 @@ import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cle
 import { cropFor } from '../world/crops.js';
 import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
 import { FALL_MIN } from '../world/landforms.js';
+import { vineAt } from '../world/vines.js';
 import { OBJECTS } from '../world/objects.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { rangedOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
@@ -128,6 +129,8 @@ export const heightOfKind = (kind) => Math.min(6, 1.5 * (ENEMY_KINDS[kind]?.size
 // The step a walker takes: the ledge it clambers up, the drop it makes, and the room over its head.
 const stepOf = (kind) => ({ up: CLIMB, down: DROP, height: heightOfKind(kind) });
 const STEP_OFF = { up: 1.5, down: 1.5, height: 1.5 }; // the floor beside a mount that someone steps off onto
+const CLIMB_SPEED = 1.6; // tiles a second up a vine
+const CLIMB_SECONDS = 20; // seconds of climbing on full stamina
 const HUNT_HEIGHT = 6; // a creature does not hunt someone this much higher or lower than itself
 export const reachOf = (kind) => 0.95 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.9;
 const EXPOSURE_SECONDS = 3; // seconds per heart lost for each missing piece of gear in a harsh region
@@ -159,6 +162,8 @@ export class Game {
     this.rules = ruled.rules;
     this.xpCarry = 0; // the fraction of a point left over when experience is scaled
     this.gen = new Worldgen(this.seed, made?.worldType);
+    // a world saved before landmarks may have been built on where one would stand: it has none
+    if (save && !save.landmarks) this.gen.noLandmarks = true;
     // who the player is in this world: null for a world from before characters were made
     this.character = normalizeCharacter(made?.character);
     this.wardrobe = unlockedOutfits(save?.wardrobe);
@@ -443,7 +448,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(),
@@ -1255,7 +1260,24 @@ export class Game {
     }
     const stuck = this.blocked(p.x, p.z); // e.g. something regrew on top of us: let the player walk out
     if (stuck || this.canEnter(p.x + dx, p.z)) p.x += dx;
+    else this.reachVine(p.x + dx, p.z, dx > 0 ? 1 : 0);
     if (stuck || this.canEnter(p.x, p.z + dz)) p.z += dz;
+    else this.reachVine(p.x, p.z + dz, dz > 0 ? 3 : 2);
+  }
+
+  // Pressing into a cliff face that has a vine on it, at a height the vine covers, takes hold of it: the
+  // next physics step climbs. (tx, tz): where the step would have gone. dir: the face of that tile that
+  // meets the player, as vines.js counts them (0 +x, 1 -x, 2 +z, 3 -z).
+  reachVine(x, z, dir) {
+    const p = this.player;
+    if (p.riding || this.inWater || p.stamina <= 0 || p.winded) return;
+    const vine = vineAt(this.gen, Math.floor(x), Math.floor(z), dir);
+    if (!vine || p.y < vine.foot - 0.5 || p.y >= vine.top - 0.15) return;
+    this.climbing = vine;
+    if (!p.tipClimb) {
+      p.tipClimb = true; // shown once per world
+      this.toast('Climbing: keep pressing into the vine. Jump to let go');
+    }
   }
 
   // Gravity and jumping. Call after move() each frame.
@@ -1314,6 +1336,15 @@ export class Game {
       this.atBed = atBed;
       return;
     }
+    // holding a vine: up it, with no weight and no jump
+    if (this.climbing && !jump && p.stamina > 0 && !p.winded) {
+      p.y += CLIMB_SPEED * dt;
+      p.vy = 0;
+      this.climbTimer = 0.2;
+      this.climbing = null;
+      return;
+    }
+    this.climbing = null;
     const g = this.standY(p.x, p.z);
     // a long drop hurts: two storeys is safe, more costs a heart or so, and a cliff can cost four
     const land = () => {
@@ -2814,7 +2845,7 @@ export class Game {
     for (let tz = cz - r; tz <= cz + r; tz++) {
       for (let tx = cx - r; tx <= cx + r; tx++) {
         if (!this.anyStorey(tx, tz, (o) => o?.t === 'campfire', y) || Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius) continue;
-        if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz).kind !== 'village') return true;
+        if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz)?.kind !== 'village') return true;
       }
     }
     return false;
@@ -3868,6 +3899,12 @@ export class Game {
         if (!this.drowning) this.toast('You are drowning! Get to land');
         this.drowning = true;
       }
+    } else if (this.climbTimer > 0) {
+      // climbing uses energy and gives none back
+      this.climbTimer -= dt;
+      this.drowning = false;
+      const p = this.player;
+      p.stamina = Math.max(0, p.stamina - (dt * drain * MAX_STAMINA) / CLIMB_SECONDS);
     } else {
       this.drowning = false;
       const mods = { max: this.maxStamina, regen: 1 + this.mod('energyRegen'), sprintCost: this.mod('freeSprint') ? 0 : 1 - this.mod('sprintCost') };

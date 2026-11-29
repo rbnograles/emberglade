@@ -1,6 +1,7 @@
 import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
 import { CELL, planSettlement, castleGround } from './structures.js';
+import { LCELL, planLandmark, landmarkCovers } from './landmarks.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
 import { surfaces, ceilingAbove } from './columns.js';
@@ -34,6 +35,8 @@ export class Worldgen {
     // now stands, with what was laid on it (on water, h is the bed). Tiles never touched are not in here.
     this.ground = new Map();
     this.settlements = new Map(); // settlement grid square -> village, castle or null
+    this.landmarks = new Map(); // landmark grid square -> lighthouse, ruin, pier or null
+    this.noLandmarks = false; // set for a world saved before landmarks: its ground may already be built on
     this.volcanoes = new Map(); // grid cell -> volcano or null
     // stacks, islands, plateaus and canyon mesas: the rugged country between the gentle lowlands
     this.forms = new Landforms({
@@ -148,6 +151,14 @@ export class Worldgen {
       }
       Object.assign(t, { h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     }
+    // a landmark: a lighthouse or ruin on level ground, or a pier whose deck stands over the water
+    const lm = st || this.noLandmarks ? null : this.landmarkAt(x, z);
+    if (lm) {
+      if (lm.deck) {
+        if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
+      } else Object.assign(t, { h: lm.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined });
+      t.settled = true;
+    }
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;
@@ -188,10 +199,27 @@ export class Worldgen {
     return st && Math.abs(x - st.x) <= st.radius + 1 && Math.abs(z - st.z) <= st.radius + 1 ? st : null;
   }
 
-  // One cell of a settlement's plan ({ obj, floor, roof }), or null.
+  // The landmark planned for one square of the landmark grid, or null. Worked out once.
+  landmarkFor(cellX, cellZ) {
+    const key = cellX + ',' + cellZ;
+    if (!this.landmarks.has(key)) {
+      this.landmarks.set(key, planLandmark(this.seed, cellX, cellZ, (x, z) => this.natural(x, z), (x, z) => !this.settlementsNear(x, z, 50).length));
+    }
+    return this.landmarks.get(key);
+  }
+
+  // The landmark whose ground this tile is part of, or null.
+  landmarkAt(x, z) {
+    const lm = this.landmarkFor(Math.floor(x / LCELL), Math.floor(z / LCELL));
+    return lm && landmarkCovers(lm, x, z) ? lm : null;
+  }
+
+  // One cell of a settlement's or landmark's plan ({ obj, floor, roof }), or null.
   settledCell(x, z) {
     const st = this.settlementAt(x, z);
-    return st ? st.cells.get((x - st.x) + ',' + (z - st.z)) ?? null : null;
+    if (st) return st.cells.get((x - st.x) + ',' + (z - st.z)) ?? null;
+    const lm = this.noLandmarks ? null : this.landmarkAt(x, z);
+    return lm ? lm.cells.get((x - lm.x) + ',' + (z - lm.z)) ?? null : null;
   }
 
   floorAt(x, z) { return this.settledCell(x, z)?.floor ?? null; }

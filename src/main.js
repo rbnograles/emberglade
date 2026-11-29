@@ -28,7 +28,7 @@ import { WATER_Y } from './world/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
-import { roofed, sunk, gloomAt, cameraReach } from './world/caveview.js';
+import { roofed, sunk, walledIn, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
 import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
@@ -37,6 +37,7 @@ import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
+import { FarLand } from './render/farland.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
@@ -105,15 +106,20 @@ let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
 let fpYaw = camYaw, fpPitch = 0;
 let camFloor = -Infinity; // smoothed lowest height the camera may sit at
-// Under a close roof the camera comes down into the tunnel and follows close behind the character.
+// Under a close roof the camera comes down into the tunnel and follows close behind the character,
+// and the same between the walls of a canyon, where from on high it would only see the rim.
 // under: how far the view has changed over (0 above ground, 1 underground). It has its own tilt
 // and distance, so the view above ground is as it was left on coming back out.
 // The tilt starts nearly level: a tunnel is only two tiles high, and a camera raised behind the
-// character would meet the roof at once and have to close right in.
+// character would meet the roof at once and be left pressed up under it.
 const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5, maxPitch: 1.2, head: 1.3 };
 let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
-const closeHead = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
+// seconds the close view is kept after the canyon walls fall away, so crossing a gap in them or a
+// basin where two canyons meet (about ten tiles at a walk) does not throw it up and back down
+const WALLED_HOLD = 2.5;
+let walledHold = 0;
+const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
 // Up in an aircraft the view opens out: the world is built much further round it, the haze draws
 // back (further the higher it flies), and the camera may pull a long way out.
 // zoom: the furthest the camera goes. far: tiles of extra clear air, and more for each metre up.
@@ -162,6 +168,7 @@ setRenderedIcons(renderItemIcons(itemModels));
   };
   idle(warm);
 }const chunks = new Chunks(scene, game, models);
+const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz)); // the land beyond the chunks
 const sky = new Sky(scene);
 const particles = new Particles(scene);
 const sparks = new Sparks(scene);
@@ -1471,6 +1478,7 @@ function step(dt) {
   // the ground has to keep up with a plane
   // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling)
   chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? FLY_RADIUS : undefined, game.flying ? 5 : Infinity);
+  farLand.update(p.x, p.z, chunks.version);
 
   // camera
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
@@ -1483,7 +1491,8 @@ function step(dt) {
   camTarget.z += (p.z - camTarget.z) * follow;
   camTarget.y += (playerY + 0.8 - camTarget.y) * ease(4, dt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
-  const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
+  walledHold = !riding && walledIn(game.gen, tileX, tileZ, p.y) ? WALLED_HOLD : Math.max(0, walledHold - dt);
+  const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y) || walledHold > 0);
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;
@@ -1504,25 +1513,31 @@ function step(dt) {
     // Tilted low, the camera also looks upward so the sky fills the view.
     lookAt.copy(camTarget);
     lookAt.y += Math.max(0, SKY_PITCH - camPitch) * 13; // gentle enough that the horizon stays in view
-    // Under a close roof: down into the tunnel, behind the character's shoulder, stopping short of
-    // any rock in the way. The two views are blended while stepping in or out.
+    // Under a close roof: down into the tunnel, behind the character, backing away as far as the
+    // passage allows and sliding along any rock in the way. The two views are blended while stepping
+    // in or out. It turns about the character itself rather than the eased follow point, which can
+    // cut a corner of the passage into rock.
     under += ((wantUnder ? 1 : 0) - under) * ease(7, dt);
     closePitch += (closePitchGoal - closePitch) * ease(10, dt);
     closeDist += (closeDistGoal - closeDist) * ease(8, dt);
     if (under > 0.002) {
       const c2 = Math.cos(closePitch);
-      closeHead.set(camTarget.x, playerY + CLOSE.head, camTarget.z);
+      closeHead.set(p.x, playerY + CLOSE.head, p.z);
+      const pivot = cameraPivot(game.gen, closeHead);
+      closePivot.set(pivot.x, pivot.y, pivot.z);
       closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
-      const reach = cameraReach(game.gen, closeHead, closeDir, closeDist);
-      closeReach += (reach - closeReach) * (reach < closeReach ? 1 : ease(6, dt)); // in at once, out gently
-      closePos.copy(closeHead).addScaledVector(closeDir, closeReach);
+      const room = cameraSpot(game.gen, pivot, closeDir, closeDist).reach;
+      closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, dt)); // in at once, out gently
+      const spot = cameraSpot(game.gen, pivot, closeDir, closeReach);
+      closePos.set(spot.x, spot.y, spot.z);
       const k = under * under * (3 - 2 * under);
       camera.position.lerp(closePos, k);
-      // Look on past the head so the view stays steady when there is no room to stand back.
-      closeLook.copy(closePos).addScaledVector(closeDir, -Math.max(closeReach, 1));
+      // Look at the character; pressed close, on past them the way the camera faces, so the view
+      // stays steady when there is no room to stand back.
+      closeLook.copy(closePivot).addScaledVector(closeDir, -Math.max(0, 1 - closePos.distanceTo(closePivot)));
       lookAt.lerp(closeLook, k);
       // pressed right up against the character, they would fill the view
-      if (k > 0.5 && closeReach < 0.9) playerModel.group.visible = false;
+      if (k > 0.5 && closePos.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
     } else closeReach = closeDist;
     // From far above a narrow view is right; from three tiles behind, it would show little but the
     // back of a head. Underground the view widens.

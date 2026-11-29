@@ -63,6 +63,18 @@ const glowcap = () =>
     .box(-3, 0, 1, -3, 0, 1, 0xe8e3d2).blob(-3, 1.4, 1, 1.3, 0.9, 1.3, mix([0x3fd9b5, 0x7affd9], 43), 0.15, 43)
     .build(0.12);
 
+// A strip of vine for a cliff face, three tiles tall, its flat side toward +z.
+const vine = () => {
+  const v = new Vox(), stem = 0x3d6b2f, leaf = mix([0x4f9a3c, 0x5db04a, 0x438a33], 55);
+  v.box(0, 0, 0, 0, 23, 0, stem);
+  for (let y = 1; y <= 22; y += 3) {
+    const side = y % 2 ? 1 : -1;
+    v.box(side > 0 ? 1 : -3, y, 0, side > 0 ? 3 : -1, y + 1, 1, leaf);
+    v.box(side > 0 ? -2 : 1, y + 1, 0, side > 0 ? -1 : 2, y + 2, 1, leaf);
+  }
+  return v.build(0.125);
+};
+
 function flower(color) {
   return new Vox()
     .box(0, 0, 0, 0, 3, 0, 0x4f9c3f).set(1, 1, 0, 0x6cc257)
@@ -161,6 +173,7 @@ export function buildModels() {
   [0xe8556a, 0xffffff, 0xa77be0, 0xf2a03d].forEach((c, i) => m.set('flower' + i, flower(c)));
   m.set('tallgrass', tallgrass());
   m.set('glowcap', glowcap());
+  m.set('vine', vine());
   m.set('stick', new Vox().box(-4, 0, 0, 3, 0, 0, WOOD_DARK).set(1, 0, 1, WOOD_DARK).set(2, 0, 2, WOOD_DARK).build(0.1));
   m.set('pebble', new Vox().blob(0, 0.8, 0, 1.8, 1.3, 1.6, mix(GRAYS, 5), 0.3, 5).build(0.12));
   m.set('boulder', rock(null));

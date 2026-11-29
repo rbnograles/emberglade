@@ -164,6 +164,10 @@ void main() {
 }`;
 
 // Sky dome, sun, moon, stars, clouds, lights and fog for the day/night cycle.
+// How much farther the fog lets the eye reach, in clear weather, for the far view: it is nearly clear where the chunks
+// end and gone by about FAR_HAZE_FAR past the usual edge.
+const FAR_HAZE_NEAR = 30, FAR_HAZE_FAR = 150;
+
 export class Sky {
   constructor(scene) {
     this.scene = scene;
@@ -254,8 +258,10 @@ export class Sky {
     this.scene.background.copy(u.horizon.value);
     this.scene.fog.color.copy(u.horizon.value);
     // a blizzard or an ash storm pulls the fog in close
-    this.scene.fog.near = camDist + 18 - thick * 22 + far * 0.55;
-    this.scene.fog.far = camDist + 44 - thick * 26 + far;
+    // the far view (see farland.js) is seen through a thin haze that thickens with distance; a blizzard or
+    // an ash storm still closes it in
+    this.scene.fog.near = camDist + 18 + FAR_HAZE_NEAR * (1 - thick) - thick * 22 + far * 0.55;
+    this.scene.fog.far = camDist + 44 + FAR_HAZE_FAR * (1 - thick) - thick * 26 + far;
 
     // The shadow light is the sun by day and the moon by night. It dims to almost nothing
     // at the two hand-overs (6:00 and 18:00) so the change of direction is never seen.
