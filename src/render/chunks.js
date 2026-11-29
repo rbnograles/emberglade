@@ -6,6 +6,7 @@ import { mergeModels, rgb } from './voxel.js';
 import { ROCK_COLORS } from '../world/biomes.js';
 import { OBJECTS } from '../world/objects.js';
 import { STOREY, TOP_LEVEL, seatY } from '../world/worldstate.js';
+import { vineAt, SIDES } from '../world/vines.js';
 
 // Stairs are sculpted rising toward +x. Their saved rotation (0 +x, 1 +z, 2 -x, 3 -z) as quarter turns for the mesh builder.
 export const STAIR_TURN = [0, 3, 2, 1];
@@ -13,6 +14,8 @@ export const STAIR_TURN = [0, 3, 2, 1];
 export const PEEK_STEP = 0.3;
 // Everything else is sculpted with its front toward +z; the same saved rotation names where the front faces.
 export const FRONT_TURN = [1, 0, 3, 2];
+// Quarter turns that bring a sculpture's front (+z) round to face +x, -x, +z, -z: a vine on the face toward that side.
+const VINE_TURN = [1, 3, 0, 2];
 // Quarter turns for the mesh builder of a placed thing. Things saved before turning existed have no rotation and stay as they were.
 export const turnOf = (obj) => (obj.rotation === undefined ? 0 : (OBJECTS[obj.t].stairs ? STAIR_TURN : FRONT_TURN)[obj.rotation]);
 
@@ -28,14 +31,16 @@ const FLOOR_COVER = 0.07;
 // How living things move in the wind: sway is how freely, stem the height (above its foot) that stays put.
 const WIND_IN = { tree: { sway: 1, stem: 1.2 }, tallgrass: { sway: 1.8, stem: 0.08 }, flower: { sway: 1.5, stem: 0.08 }, bush: { sway: 0.45, stem: 0.25 }, bush_bare: { sway: 0.45, stem: 0.25 }, kelp: { sway: 1.6, stem: 0.1 } };
 const RADIUS = 3;
+export const FLY_RADIUS = 8; // chunks kept built round an aircraft in the air
 
-export function toGeometry({ pos, norm, col, idx, sway, rock }) {
+export function toGeometry({ pos, norm, col, idx, sway, rock, lip }) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   if (sway) g.setAttribute('sway', new THREE.BufferAttribute(sway, 1));
   if (rock) g.setAttribute('rock', new THREE.BufferAttribute(rock, 1));
+  if (lip) g.setAttribute('lip', new THREE.BufferAttribute(lip, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeBoundingSphere();
   return g;
@@ -49,6 +54,7 @@ export class Chunks {
     this.world = game.world;
     this.models = models;
     this.map = new Map();
+    this.version = 0; // counts the chunks built and let go, for whatever is cut out round them
     this.game = game;
     // Each storey above the ground, and each storey's roofs, are drawn in a group of their own, so
     // everything above the player can be lifted out of view when they step indoors.
@@ -131,15 +137,16 @@ export class Chunks {
     // Ground: a fine grain, so grass, sand and rock are not flat sheets of one colour; cliffs of
     // the rugged country in layers of rock; and rock thinned away where it would hide the player.
     this.terrainMat.onBeforeCompile = (shader) => {
-      placed(shader, '\nvRock = rock;');
+      placed(shader, '\nvRock = rock;\nvLip = lip;');
       // a bank or cliff between the camera and the player is thinned like a wall
       shader.uniforms.peek = this.peek;
       shader.uniforms.peekFeet = this.peekFeet;
       shader.uniforms.rockTints = this.rockTints;
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float rock;\nvarying float vRock;');
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float rock;\nattribute float lip;\nvarying float vRock;\nvarying float vLip;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           varying float vRock;
+          varying float vLip;
           uniform vec3 rockTints[12];${PEEK_HEAD}`)
         .replace('#include <clipping_planes_fragment>', peekCut('vPlace.y'))
         .replace('#include <color_fragment>', `#include <color_fragment>
@@ -149,6 +156,15 @@ export class Chunks {
             float layer = floor((vPlace.y + shift) / 1.5);
             int tint = (int(vRock + 0.5) - 1) * 4 + int(grainAt(vec3(layer, 5.0, 1.0)) * 3.999);
             diffuseColor.rgb *= rockTints[tint];
+            // moss and lichen growing down from the lip, thicker near it, in blotches
+            float drop = vLip - vPlace.y;
+            if (drop >= 0.0) {
+              float reach = 1.0 + 3.5 * grainAt(vec3(floor(vPlace.x * 0.5), 7.0, floor(vPlace.z * 0.5)));
+              float amount = clamp(1.0 - drop / reach, 0.0, 1.0);
+              float blot = grainAt(floor(vPlace * 6.0));
+              amount *= smoothstep(0.2, 0.75, blot + amount * 0.6);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.30, 0.08), amount * 0.85);
+            }
           }
           vec3 cell = floor(mod(vPlace, 64.0) * 8.0 + 0.001);
           float grain = grainAt(cell), blotch = grainAt(floor(cell / 4.0));
@@ -179,7 +195,14 @@ export class Chunks {
         diffuseColor.rgb *= 1.0 + 0.07 * sin(at.x * 0.6 + at.y * 0.5 + uTime * 0.6); // slow light and dark bands
         diffuseColor.rgb += glint * 0.2;
         diffuseColor.rgb *= mix(1.0, 0.9, smoothstep(0.75, 1.0, -ripple)); // the troughs between
-        diffuseColor.a = min(1.0, diffuseColor.a + glint * 0.22);`);
+        diffuseColor.a = min(1.0, diffuseColor.a + glint * 0.22);
+        // the sheet of a waterfall: upright, white, streaked, running down
+        vec3 faceNormal = normalize(cross(dFdx(vPlace), dFdy(vPlace))); // in the world, whatever the camera does
+        float sheet = 1.0 - smoothstep(0.3, 0.6, abs(faceNormal.y));
+        float run = vPlace.x + vPlace.z;
+        float streak = step(0.6, fract(run * 6.0 + sin(run * 17.0) * 0.5)) * (0.5 + 0.5 * sin(vPlace.y * 9.0 + uTime * 7.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), sheet * (0.3 + 0.35 * streak));
+        diffuseColor.a = mix(diffuseColor.a, 0.92, sheet);`);
     };
     this.groundDirty = new Set();
     this.world.onChange((x, z, ground = false) => {
@@ -191,8 +214,11 @@ export class Chunks {
     });
   }
 
-  // budget: how many missing chunks to build this frame
-  update(px, pz, budget = 2) {
+  // budget: how many missing chunks to build this frame, and ms: the time they may take between
+  // them (one is always built if any is missing). radius: how many chunks out from the player's
+  // own are kept built (more from the air, where the view reaches much further).
+  // Afterwards this.reach is how far out, in tiles, the world round the player is all built.
+  update(px, pz, budget = 2, radius = RADIUS, ms = Infinity) {
     const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
     // Under a roof or the floor of the storey above, hide what is overhead so the room can be seen.
     const tx = Math.floor(px), tz = Math.floor(pz), level = this.game.playerLevel;
@@ -202,21 +228,23 @@ export class Chunks {
       if (l > 0) this.storeyGroups[l].visible = !(covered && l > level);
     }
     const missing = [];
-    for (let dz = -RADIUS; dz <= RADIUS; dz++) {
-      for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
         if (!this.map.has(ccx + dx + ',' + (ccz + dz))) missing.push([dx * dx + dz * dz, ccx + dx, ccz + dz]);
       }
     }
     missing.sort((a, b) => a[0] - b[0]);
-    // a castle's chunks are slow to build: once one has taken a good part of the frame, the rest wait
     const start = performance.now();
-    for (const [, cx, cz] of missing.slice(0, budget)) {
+    let built = 0;
+    while (built < Math.min(budget, missing.length) && (built === 0 || performance.now() - start < ms)) {
+      const [, cx, cz] = missing[built++];
       this.create(cx, cz);
-      if (performance.now() - start > 12) break;
     }
+    // the nearest chunk still to build, less the way across the player's own chunk
+    this.reach = (built < missing.length ? Math.max(0, Math.sqrt(missing[built][0]) - 1.2) : radius) * CHUNK;
 
     for (const [key, c] of this.map) {
-      if (Math.abs(c.cx - ccx) > RADIUS + 1 || Math.abs(c.cz - ccz) > RADIUS + 1) {
+      if (Math.abs(c.cx - ccx) > radius + 1 || Math.abs(c.cz - ccz) > radius + 1) {
         this.scene.remove(c.terrain, c.water, c.lava, c.objects);
         c.terrain.geometry.dispose();
         c.water.geometry.dispose();
@@ -232,6 +260,7 @@ export class Chunks {
         }
         c.objects.geometry.dispose();
         this.map.delete(key);
+        this.version++;
       }
     }
     // dug or filled ground: the land itself is drawn again
@@ -270,6 +299,7 @@ export class Chunks {
     this.buildObjects(c);
     this.scene.add(terrain, water, lava, objects);
     this.map.set(cx + ',' + cz, c);
+    this.version++;
   }
 
   // -> {land, water, lava}: the geometry of one chunk's ground (see terrain.js)
@@ -345,6 +375,15 @@ export class Chunks {
     };
     for (let z = c.cz * CHUNK; z < (c.cz + 1) * CHUNK; z++) {
       for (let x = c.cx * CHUNK; x < (c.cx + 1) * CHUNK; x++) {
+        // vines hanging down the cliffs of the rugged country, a strip at a time from the lip to the foot
+        for (let dir = 0; dir < 4; dir++) {
+          const v = vineAt(this.gen, x, z, dir);
+          if (!v) continue;
+          const [dx, dz] = SIDES[dir], rot = VINE_TURN[dir];
+          for (let k = 0; k * 3 < v.len; k++) {
+            list.push({ m: M.get('vine'), x: x + 0.5 + dx * 0.57, y: Math.max(v.foot, v.top - 3 * (k + 1)), z: z + 0.5 + dz * 0.57, rot });
+          }
+        }
         const obj = this.world.get(x, z);
         const floor = this.world.getFloor(x, z);
         const roof = this.world.getRoof(x, z);
@@ -417,6 +456,7 @@ export class Chunks {
       if (!c.upper[l]) {
         if (!upper[l].length && !upperRoofs[l].length) continue;
         c.upper[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
+        c.upper[l].userData.storey = l; // so the cursor knows which storey it points at
         c.upperRoof[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
         c.upper[l].castShadow = c.upper[l].receiveShadow = c.upperRoof[l].castShadow = true;
         this.storeyGroups[l].add(c.upper[l]);

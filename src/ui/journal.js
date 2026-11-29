@@ -1,5 +1,5 @@
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, MYTHICS_OF, TIER_NAMES, isGreat } from '../game/mythics.js';
+import { LORE, MYTHICS_OF, DENIZENS_OF, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
 import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder, creatureSections, creatureWhere } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
@@ -50,13 +50,16 @@ const ANIMALS = {
 const NOTES = [
   ['Day and night', 'The night creatures come out after dark from the second night on, and daylight burns them away. Mountain, frozen and volcanic creatures keep no such hours.'],
   ['Fire and floors', 'Creatures will not step into the light of a campfire you have built, or onto a floor you have laid. Walls stop them, but they will walk round the end of one.'],
-  ['Castles', 'Nothing hostile can enter a castle\'s walls, save a great creature come in a disaster, and its towers shoot whatever comes near. The guards inside trade for what creatures drop.'],
+  ['Castles', 'Nothing hostile can enter a castle\'s walls, save a great creature come in a disaster. Ballistas on its towers and cannons over its gate turn on whatever comes near, and archers on the wall-walks shoot from the battlements. Climb any wall tower to walk the walls. The guards trade for what creatures drop.'],
   ['Villages', 'Villagers buy and sell for glade coins. At night creatures raid villages: the people run, the militia fight, and anyone hurt stays indoors until morning.'],
-  ['Tiers', 'Every creature has a tier: Common, Rare, Unique, Legendary, Mythical or Absolute. Each tier up is twice as hard to bring down as the one below. A creature\'s page shows its tier.'],
-  ['Mythical creatures', 'Each kind of country has three of them, three times the size of anything else there and with ten times the health. They do not roam: each keeps a territory of its own.'],
+  ['Tiers', 'Every creature has a tier: Common, Rare, Unique, Legendary, Mythical or Absolute, and a level at which it is a fair fight: Unique 60, Legendary 150, Mythical 300 (the Behemoth 500) and the Absolute 1000. A creature\'s page shows both. The great ones hit far harder than anything else, and only a strong character with their skills can stand up to them.'],
+  ['Mythical creatures', 'Each kind of country has three of them, three times the size of anything else there and with hundreds of times its health. They do not roam: each keeps a territory of its own.'],
+  ['Skills', 'Every level brings a stat point and a skill point. Spend them in the character sheet (K): eight branches of passive skills, always in force, and active skills cast with mana from the six keys of the skill bar.'],
   ['Wanderers', 'Three creatures keep to no country: the Mosshound, the Stormcrow and the Glasswalker cross your path anywhere. The greater three, the Hydra, the Behemoth and the Unmade Titan, keep territories like the mythical creatures.'],
   ['Territories', 'A Legendary, Mythical or Absolute creature keeps to its own ground and fights only those who come into it. Once you have seen a territory it is marked on your maps. One that is slain comes back after 5, 10 or 20 days, by its tier.'],
   ['Disasters', 'Every few days a great creature leaves its territory and attacks the castle or village nearest you. It smashes walls, towers and houses. Kill it for a bounty. What it broke is rebuilt three days later.'],
+  ['The Adventurers\' Guild', 'Every castle\'s old barracks is a guild hall, and every village square has a guild board. Boards hold new quests each morning, sized to your rank, from F up to SSS; any board takes any guild quest in. Finish enough quests at your rank and reach the level, then take the guild master\'s trial and pay the fee to rise a rank. Every rank brings 5% more experience.'],
+  ['Elders', 'Every village has an Elder, marked with a gold !. Their stories are chains of several steps that finish by themselves as you go, all but the things to be brought back. The end of a story pays two levels\' worth of experience and a piece of gear for your rank.'],
   ['Jobs', 'Every villager has a job for you: something to bring, creatures to see off, a parcel to carry, or a great creature to hunt. Up to three can be carried, and they are listed under your goal. The places they send you are marked on the maps.'],
   ['Great hunts', 'A hunt for a creature of the Mythical tier or above is a chain of jobs: follow its trail, bring what its weakness is made from, then face it in its territory. The Absolute has a herald to be killed first.'],
   ['Treasure', 'Now and then a chest lies out in the wild or sunk on the seabed. Each opens once. Castles and the harsh regions hide richer hoards.'],
@@ -174,7 +177,7 @@ export class Journal {
       const text = el('div', 'text');
       const title = el('h4', '', known ? lore.name : '???');
       // the tier is known even of a creature not yet met: it is what the stories all agree on
-      if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, TIER_NAMES[spec.tier]));
+      if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, `${TIER_NAMES[spec.tier]} · Lv ${levelOf(kind, spec.tier)}`));
       text.append(title);
       if (!known) {
         text.append(el('p', 'where', where));
@@ -183,7 +186,7 @@ export class Journal {
       }
       text.append(el('p', 'where', where));
       const stats = el('div', 'stats');
-      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic || spec.wanderer ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
+      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic || spec.wanderer || spec.denizen ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
         const s = el('span');
         s.append(el('b', '', String(value)), el('small', '', label));
         stats.append(s);
@@ -397,6 +400,8 @@ export class Journal {
         if (biome !== 'ocean') t.append(el('p', 'made', 'In the rock: ' + rock.ores.map((o) => o.name).join(', ') + (rock.rich ? ' (rich: nearly twice the ore)' : '')));
         const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
         t.append(el('p', 'drops', 'Mythical creatures: ' + rare.join(', ')));
+        const own = (DENIZENS_OF[biome] ?? []).map((k) => (this.met(k) ? LORE[k].name : '???'));
+        if (own.length) t.append(el('p', 'drops', 'Denizens: ' + own.join(', ')));
       } else t.append(el('p', 'where', 'Not yet walked.'));
       p.append(swatch, t);
       grid.append(p);

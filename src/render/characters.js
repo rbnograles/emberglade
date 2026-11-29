@@ -9,6 +9,8 @@ import { WATER_Y } from '../world/worldgen.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 import { SETS } from '../game/sets.js';
+import { RANK_ARMOR } from '../game/villagers.js';
+import { RANKS } from '../game/garrison.js';
 
 // Two 0xRRGGBB colours blended: k = 0 gives a, 1 gives b.
 const mix = (a, b, k) => {
@@ -332,7 +334,7 @@ export class PlayerModel {
     for (const brow of this.brows) brow.scale.y = look.brows === 'bold' ? 2 : 1;
     on(this.markPieces[look.mark]);
     on(this.accessoryPieces[look.accessory]);
-    for (const detail of visual.details) on(this.outfitPieces[detail]);
+    for (const detail of [...visual.details, ...(look.extra ?? [])]) on(this.outfitPieces[detail]); // extra: pieces worn over it (a king's crown)
     this.hat = look.accessory === 'hat';
     const wide = { slim: 0.9, stocky: 1.12, broad: 1.2, soft: 1.06 }[look.build] ?? 1, tall = { short: 0.93, tall: 1.07 }[look.height] ?? 1;
     this.frame.scale.set(wide, tall, wide);
@@ -578,7 +580,40 @@ export class PlayerModel {
   }
 }
 
+// The mark over an Elder or a guild master: '!' when they have something to give (a story not yet
+// taken; the guild's work), '?' when something is ready for them, '' while a story is under way.
+export function questMark(game, v) {
+  const qs = game.quests;
+  if (v.role === 'elder') {
+    const q = qs.active.get('chain:' + v.id);
+    return !q ? '!' : q.type === 'fetch' && qs.ready(q) ? '?' : '';
+  }
+  const trial = game.guild.trial;
+  return (trial && qs.ready(trial)) || qs.list.some((q) => q.guild && !q.trial && qs.ready(q)) ? '?' : '!';
+}
+
+// A gold '!' or '?' drawn once onto a little canvas, for the sprite that floats over a quest giver.
+const MARKS = {};
+function markMaterial(text) {
+  if (MARKS[text]) return MARKS[text];
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.font = '900 54px Nunito, sans-serif';
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.lineWidth = 8;
+  x.strokeStyle = '#3b2a12';
+  x.strokeText(text, 32, 34);
+  x.fillStyle = text === '?' ? '#8be06a' : '#f2c94c';
+  x.fillText(text, 32, 34);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return (MARKS[text] = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false }));
+}
+
 // Villagers: one figure per entry in game.villagers.list, built like the player in that villager's own colours.
+const FIGURE_REACH = 110; // tiles: villagers further from the player than this are not drawn
 export class VillagerFigures {
   constructor(scene, game, itemModels = null) {
     this.scene = scene;
@@ -587,26 +622,46 @@ export class VillagerFigures {
     this.shown = new Map(); // villager id -> PlayerModel
   }
 
+  // Float a '!' or '?' over a figure (bobbing gently), or take it away for ''.
+  mark(model, text) {
+    if (!model.markSprite) {
+      model.markSprite = new THREE.Sprite(markMaterial('!'));
+      model.markSprite.scale.set(0.7, 0.7, 1);
+      model.markSprite.renderOrder = 7;
+      model.group.add(model.markSprite);
+    }
+    const s = model.markSprite;
+    s.visible = !!text;
+    if (!text) return;
+    if (s.material !== markMaterial(text)) s.material = markMaterial(text);
+    s.position.y = 2.35 + Math.sin(performance.now() / 300) * 0.08;
+  }
+
   update(dt) {
-    const g = this.game, alive = new Set();
+    const g = this.game, p = g.player, alive = new Set();
     for (const v of g.villagers.list) {
       alive.add(v.id);
       let model = this.shown.get(v.id);
       if (!model) {
         model = new PlayerModel(v.look, this.itemModels);
         if (v.guard) {
-          // a guard wears iron and carries a sword
-          model.setArmor([0xb8c0c8, 0x8f98a3, 0x5a626c, null]);
-          if (this.itemModels) model.setHeld('iron_sword', true);
+          // a guard wears armour of their rank and carries its sword; an archer on the walls, a longbow
+          model.setArmor(RANK_ARMOR[v.rank] ?? RANK_ARMOR.soldier);
+          if (this.itemModels) model.setHeld(v.archer ? 'longbow' : RANKS[v.rank]?.weapon ?? 'iron_sword', v.archer ? 'bow' : true);
         }
         model.group.rotation.y = v.dir;
         this.scene.add(model.group);
         this.shown.set(v.id, model);
       }
+      // a castle's garrison is large: those far off are not drawn until you come nearer
+      model.group.visible = Math.hypot(v.x - p.x, v.z - p.z) < FIGURE_REACH;
+      if (!model.group.visible) continue;
       model.group.position.set(v.x, v.y ?? g.ground(v.x, v.z), v.z);
       model.facing = v.dir;
+      if (v.archer) model.setDraw(v.draw);
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
+      if (v.role === 'elder' || v.role === 'guildmaster') this.mark(model, questMark(g, v));
     }
     for (const [id, model] of this.shown) {
       if (alive.has(id)) continue;
@@ -851,8 +906,8 @@ export class Enemies {
       }
     }
     for (let i = used; i < this.spits.length; i++) this.spits[i].visible = false;
-    // one pale shaft per tower bolt, pointing the way it flies
-    const bolts = this.game.bolts ?? [];
+    // one pale shaft per ballista bolt, pointing the way it flies (arrows and cannon balls: render/defences.js)
+    const bolts = (this.game.bolts ?? []).filter((b) => (b.kind ?? 'bolt') === 'bolt');
     while (this.boltMeshes.length < bolts.length) {
       const m = new THREE.Mesh(this.boltGeo, this.boltMat);
       this.scene.add(m);
@@ -927,40 +982,131 @@ export class Fish {
     }
   }
 }
-// Boats and submarines: one mesh per entry in game.vehicles.
+// Vehicles: one figure per entry in game.vehicles, its body and whatever on it moves (the `rig` its
+// sculpture carries, see vehiclemodels.js). Propellers and rotors spin up while the engine runs and
+// wind down when it stops; wheels roll with the ground covered; a boat's oars sweep as it goes.
+// What floats rocks on the water, and a jet ski lifts its nose as it gets up to speed.
+const TURN = Math.PI * 2;
 export class Vehicles {
   constructor(scene, game, models) {
     this.scene = scene;
     this.game = game;
     this.models = models; // the world's sculptures: 'boat' whole, 'boat@2' with two steps of its build done
-    this.geometries = new Map();
+    this.looks = new Map(); // sculpture -> { body, parts: [{ geometry about its own pivot, kind, axis, pivot, ... }] }
     this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.meshes = new Map();
+    this.meshes = new Map(); // vehicle id -> the root of its figure, for anything picking vehicles under the pointer
+    this.shown = new Map(); // vehicle id -> { key, group, parts, x, z, speed, power, stroke, row, pitch }
+    this.last = null;
+  }
+
+  look(key, kind) {
+    let found = this.looks.get(key);
+    if (!found) {
+      const model = this.models.get(key) ?? this.models.get(kind);
+      found = {
+        body: toGeometry(model),
+        // each part about its own pivot; a tread is a geometry for every frame of it
+        parts: (model.rig ?? []).map((p) => {
+          const about = (m) => toGeometry(m).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]);
+          return { ...p, geometry: p.frames ? null : about(p.model), frames: p.frames?.map(about) };
+        }),
+      };
+      this.looks.set(key, found);
+    }
+    return found;
+  }
+
+  // The figure for one vehicle, built again when a part is fitted. What was turning keeps turning.
+  show(v, key, old) {
+    if (old) this.scene.remove(old.group);
+    const look = this.look(key, v.kind), group = new THREE.Group();
+    const mesh = (geometry) => {
+      const m = new THREE.Mesh(geometry, this.material);
+      m.castShadow = true;
+      group.add(m);
+      return m;
+    };
+    mesh(look.body);
+    const parts = look.parts.map((spec) => {
+      const frames = (spec.frames ?? [spec.geometry]).map((geometry, i) => {
+        const m = mesh(geometry);
+        m.position.set(...spec.pivot);
+        m.visible = i === 0;
+        return m;
+      });
+      return { mesh: frames[0], frames, spec };
+    });
+    this.scene.add(group);
+    const entry = { key, group, parts, x: v.x, z: v.z, speed: old?.speed ?? 0, power: old?.power ?? 0, stroke: 0, row: 0, pitch: 0, tread: old?.tread ?? 0 };
+    this.shown.set(v.id, entry);
+    this.meshes.set(v.id, group);
+    return entry;
+  }
+
+  // Is its engine running? Only with someone aboard, and fuel in a sound vehicle.
+  running(v, spec) {
+    if (this.game.player.riding !== v.id || spec.mount || v.stage !== undefined) return false;
+    const state = this.game.vehicleStatus(v);
+    return !state.disabled && !state.empty;
   }
 
   update(clock) {
+    const dt = this.last === null ? 0 : Math.max(0, Math.min(0.1, clock - this.last));
+    this.last = clock;
     const seen = new Set();
     for (const v of this.game.vehicles) {
       seen.add(v.id);
-      const look = v.stage !== undefined ? v.kind + '@' + v.stage : VEHICLES[v.kind]?.mount ? mountLook(v) : v.kind;
-      if (!this.geometries.has(look)) this.geometries.set(look, toGeometry(this.models.get(look) ?? this.models.get(v.kind)));
-      let mesh = this.meshes.get(v.id);
-      if (!mesh) {
-        mesh = new THREE.Mesh(this.geometries.get(look), this.material);
-        mesh.castShadow = true;
-        this.scene.add(mesh);
-        this.meshes.set(v.id, mesh);
+      const spec = VEHICLES[v.kind];
+      const key = v.stage !== undefined ? v.kind + '@' + v.stage : spec?.mount ? mountLook(v) : v.kind;
+      let e = this.shown.get(v.id);
+      if (!e || e.key !== key) e = this.show(v, key, e);
+      // how far it came since the last frame along the way it points (a vehicle set down somewhere
+      // else has not driven there)
+      const dir = v.dir ?? 0, dx = v.x - e.x, dz = v.z - e.z;
+      const ahead = Math.hypot(dx, dz) < 8 ? dx * Math.cos(dir) - dz * Math.sin(dir) : 0;
+      e.x = v.x;
+      e.z = v.z;
+      if (dt > 0) e.speed += (Math.abs(ahead) / dt - e.speed) * Math.min(1, dt * 6);
+      // the engine idles while it stands and runs flat out under way or in the air; a propeller
+      // spins up quickly and runs down slowly
+      const want = this.running(v, spec) ? (v.air || e.speed > 0.5 ? 1 : 0.45) : 0;
+      e.power += (want - e.power) * Math.min(1, dt * (want > e.power ? 1.5 : 0.6));
+      const going = Math.min(1, e.speed / 1.5);
+      e.row += (going - e.row) * Math.min(1, dt * 3);
+      e.stroke = (e.stroke + Math.abs(ahead) * 1.4) % TURN;
+      for (const { mesh, frames, spec: p } of e.parts) {
+        if (p.kind === 'tread') {
+          // the links come round one cell for every step of ground covered, forward or back
+          e.tread = (e.tread + ahead / p.step) % frames.length;
+          const shown = ((Math.floor(e.tread) % frames.length) + frames.length) % frames.length;
+          frames.forEach((m, i) => (m.visible = i === shown));
+        } else if (p.kind === 'aim') {
+          // the turret swings round, the short way, to face where the gun is aimed
+          const off = (v.aim ?? dir) - dir - mesh.rotation[p.axis];
+          mesh.rotation[p.axis] += (Math.atan2(Math.sin(off), Math.cos(off))) * Math.min(1, dt * 8);
+        } else if (p.kind === 'spin') mesh.rotation[p.axis] = (mesh.rotation[p.axis] + p.rate * e.power * dt) % TURN;
+        else if (p.kind === 'roll') mesh.rotation[p.axis] = (mesh.rotation[p.axis] - ahead / p.radius) % TURN;
+        else if (p.kind === 'row') {
+          // swept fore and aft from the rowlock, the blade lifting on the way back
+          mesh.rotation[p.axis] = Math.sin(e.stroke) * 0.45 * e.row * p.side;
+          mesh.rotation.z = Math.cos(e.stroke) * 0.12 * e.row;
+        }
       }
-      mesh.geometry = this.geometries.get(look); // a part fitted since the last frame shows at once
-      // a boat rocks gently on the water
-      const bob = v.kind === 'boat' ? Math.sin(clock * 2 + v.id) * 0.04 : 0;
-      mesh.position.set(v.x, v.y + bob, v.z);
-      mesh.rotation.y = v.dir ?? 0;
-      mesh.rotation.z = v.kind === 'boat' ? Math.sin(clock * 1.6 + v.id) * 0.03 : 0;
+      // what floats rocks on the water; a jet ski at speed lifts its nose and skims, and a
+      // helicopter under way dips its nose into the way it is going
+      const afloat = !spec.land && !spec.dive;
+      const quick = Math.min(1, e.speed / spec.speed);
+      const lean = v.kind === 'jetski' ? quick * 0.09 : v.kind === 'helicopter' && v.air ? -quick * 0.12 : 0;
+      e.pitch += (lean - e.pitch) * Math.min(1, dt * 3);
+      const bob = afloat ? Math.sin(clock * 2 + v.id) * 0.04 * (1 - quick * 0.6) : 0;
+      e.group.position.set(v.x, v.y + bob + (v.kind === 'jetski' ? quick * 0.05 : 0), v.z);
+      e.group.rotation.y = dir;
+      e.group.rotation.z = (afloat ? Math.sin(clock * 1.6 + v.id) * 0.03 * (1 - quick * 0.6) : 0) + e.pitch;
     }
-    for (const [id, mesh] of this.meshes) {
+    for (const [id, e] of this.shown) {
       if (!seen.has(id)) {
-        this.scene.remove(mesh);
+        this.scene.remove(e.group);
+        this.shown.delete(id);
         this.meshes.delete(id);
       }
     }

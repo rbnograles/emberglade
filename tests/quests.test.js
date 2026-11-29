@@ -17,23 +17,25 @@ const withJob = (g, type) => {
 
 describe('more people in the villages', () => {
   it('has eight trades, and a village of three to six of them', () => {
-    const trades = Object.keys(ROLES).filter((id) => id !== 'guard');
+    // the guild master and the Elder trade nothing: they have the guild and their stories instead
+    const trades = Object.keys(ROLES).filter((id) => !['guard', 'guildmaster', 'elder'].includes(id));
     expect(trades).toEqual(expect.arrayContaining(['farmer', 'hunter', 'smith', 'trader', 'cook', 'carpenter', 'mechanic', 'tailor']));
-    for (const role of Object.values(ROLES)) {
+    for (const role of [...trades, 'guard'].map((id) => ROLES[id])) {
       expect(role.buys.length).toBeGreaterThan(2);
       for (const [id] of [...role.buys, ...role.sells]) expect(ITEMS[id], id).toBeTruthy();
     }
     const g = newGame();
     const sizes = new Set();
     for (const st of g.gen.settlementsNear(0, 0, 6000).filter((s) => s.kind === 'village')) {
-      const traders = villagersOf(st, g.seed).filter((v) => !v.guard);
+      const traders = villagersOf(st, g.seed).filter((v) => !v.guard && v.role !== 'elder');
       expect(traders.length).toBeGreaterThanOrEqual(3);
       expect(traders.length).toBeLessThanOrEqual(6);
       expect(new Set(traders.map((v) => v.role)).size).toBe(traders.length); // no two of a trade
       const all = villagersOf(st, g.seed);
+      expect(all.filter((v) => v.role === 'elder')).toHaveLength(1); // and one Elder, with stories to tell
       expect(new Set(all.map((v) => v.name)).size, st.name).toBe(all.length); // and no two of a name
       // nobody is given a place to stand that something else is built on
-      for (const v of traders) expect(g.gen.object(Math.floor(v.home.x), Math.floor(v.home.z)), v.id).toBeFalsy();
+      for (const v of all.filter((x) => !x.guard)) expect(g.gen.object(Math.floor(v.home.x), Math.floor(v.home.z)), v.id).toBeFalsy();
       sizes.add(traders.length);
     }
     expect(sizes.size).toBeGreaterThan(1); // villages are not all the same size
@@ -156,7 +158,7 @@ describe('quests', () => {
 
 describe('tiers of creature', () => {
   it('has six tiers, each twice as hard as the last, and one wanderer to each', async () => {
-    const { TIERS, tierHealth, WANDERER_OF, WANDERER_HEALTH, WANDERERS, LORE, MYTHICS, MYTHIC_HEALTH, MYTHIC_SIZE } = await import('../src/game/mythics.js');
+    const { TIERS, tierHealth, WANDERER_OF, WANDERER_HEALTH, WANDERERS, LORE, MYTHICS, MYTHIC_HEALTH, MYTHIC_SIZE, mightOf } = await import('../src/game/mythics.js');
     const { ENEMY_KINDS } = await import('../src/game/game.js');
     const { ENEMY_RIGS } = await import('../src/render/creatures.js');
     expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'absolute']);
@@ -166,9 +168,11 @@ describe('tiers of creature', () => {
       const kind = WANDERER_OF[tier], spec = ENEMY_KINDS[kind];
       expect(spec, tier).toBeTruthy();
       expect(spec.tier).toBe(tier);
-      expect(spec.hp).toBe(WANDERER_HEALTH * tierHealth(tier));
-      if (last) expect(spec.hp).toBe(last * 2);
-      last = spec.hp;
+      // twice the tier below, and then the great tiers' might on top (see TIER_MIGHT)
+      const might = mightOf(kind, tier).hp;
+      expect(spec.hp).toBe(WANDERER_HEALTH * tierHealth(tier) * might);
+      if (last) expect(spec.hp / might).toBe(last * 2);
+      last = spec.hp / might;
       expect(spec.wanderer).toBe(true);
       expect(spec.weak && spec.resist && spec.weak !== spec.resist).toBeTruthy();
       expect(LORE[kind].name && LORE[kind].strong && LORE[kind].text && LORE[kind].where).toBeTruthy();
@@ -180,12 +184,16 @@ describe('tiers of creature', () => {
     expect([...sizes].sort((a, b) => a - b)).toEqual(sizes);
     // every creature in the game has a tier
     for (const [kind, spec] of Object.entries(ENEMY_KINDS)) expect(TIERS.includes(spec.tier), kind).toBe(true);
-    // the mythical beasts: ten times the health and three times the size they were made with
+    // the mythical beasts: ten times the health and three times the size they were made with, and
+    // then the Mythical tier's might on top (see TIER_MIGHT)
     expect(MYTHIC_HEALTH).toBe(10);
     expect(MYTHIC_SIZE).toBe(3);
-    expect(ENEMY_KINDS.griffin.hp).toBe(460);
+    const mythic = mightOf('griffin', 'mythical');
+    expect(mythic.hp).toBeGreaterThan(1);
+    expect(ENEMY_KINDS.griffin.hp).toBe(460 * mythic.hp);
     expect(ENEMY_KINDS.griffin.size).toBeCloseTo(4.8);
-    expect(ENEMY_KINDS.dragon.hp).toBe(1100);
+    expect(ENEMY_KINDS.dragon.hp).toBe(1100 * mythic.hp);
+    expect(ENEMY_KINDS.dragon.might).toBe(mythic.hit);
     for (const spec of Object.values(MYTHICS)) expect(spec.tier).toBe('mythical');
   });
 

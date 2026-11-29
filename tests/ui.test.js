@@ -229,6 +229,82 @@ describe('first-person held item', () => {
     expect(camera.children).not.toContain(item.group);
     expect(disposed).toBe(true);
   });
+
+  it('shows and swings a bare hand when no item is held, then returns cleanly to rest', async () => {
+    const { item } = await setup();
+    expect(item.mesh.visible).toBe(false);
+    expect(item.hand.visible).toBe(true);
+    const restPos = item.hand.position.toArray();
+    const restRot = [item.hand.rotation.x, item.hand.rotation.y, item.hand.rotation.z];
+
+    item.startSwing('mine', 0.32);
+    item.update(0.1);
+    expect(item.hand.position.toArray()).not.toEqual(restPos);
+    expect([item.hand.rotation.x, item.hand.rotation.y, item.hand.rotation.z]).not.toEqual(restRot);
+
+    item.update(1);
+    expect(item.hand.position.toArray()).toEqual(restPos);
+    expect([item.hand.rotation.x, item.hand.rotation.y, item.hand.rotation.z]).toEqual(restRot);
+
+    item.setHeld('test_pick', true);
+    expect(item.hand.visible).toBe(false);
+    item.setHeld(null);
+    expect(item.hand.visible).toBe(true);
+  });
+
+  it('updates bare-hand geometry only when appearance colors change', async () => {
+    const { item } = await setup();
+    const initial = item.hand.geometry;
+    item.setLook({ skin: 0xf2c7a0, shirt: 0x4fa56a });
+    expect(item.hand.geometry).toBe(initial);
+
+    item.setLook({ skin: 0x8a5a3c, shirt: 0xd9534f });
+    expect(item.hand.geometry).not.toBe(initial);
+  });
+
+  it('animates distinct attack, dig, and mine swings and ignores bows', async () => {
+    const { Vox } = await import('../src/render/voxel.js');
+    const { FirstPersonItem } = await import('../src/render/firstperson.js');
+    const pick = new Vox().box(0, 0, 0, 0, 2, 0, 0xd8b06a).build(0.1, { jitter: 0 });
+    const bow = new Vox().box(0, 0, 0, 1, 4, 0, 0x8a5a34).build(0.1, { jitter: 0 });
+    const camera = new THREE.PerspectiveCamera();
+    const item = new FirstPersonItem(camera, new Map([['test_pick', pick], ['test_bow', bow]]));
+
+    const sample = (kind) => {
+      item.setHeld('test_pick', true);
+      item.startSwing(kind, 0.32);
+      item.update(0.1);
+      const pose = { pos: item.mesh.position.toArray(), rot: [item.mesh.rotation.x, item.mesh.rotation.y, item.mesh.rotation.z] };
+      item.update(1);
+      return pose;
+    };
+
+    const attack = sample('attack');
+    const dig = sample('dig');
+    const mine = sample('mine');
+    expect(attack.pos).not.toEqual(dig.pos);
+    expect(mine.rot).not.toEqual(attack.rot);
+    expect(mine.rot).not.toEqual(dig.rot);
+
+    item.setHeld('test_bow', 'bow');
+    item.startSwing('attack', 0.32);
+    expect(item.swing).toBe(0);
+  });
+
+  it('classifies first-person swing actions for attacking, digging, and mining', async () => {
+    const { firstPersonSwingKind } = await import('../src/render/firstperson.js');
+
+    expect(firstPersonSwingKind({ foe: true, heldDef: { tool: 'pickaxe' } })).toBe('attack');
+    expect(firstPersonSwingKind({ minesGround: true, blockTool: 'shovel' })).toBe('dig');
+    expect(firstPersonSwingKind({ minesGround: true, blockTool: 'pickaxe' })).toBe('mine');
+    expect(firstPersonSwingKind({ objectType: 'soil', heldDef: { tool: 'hoe' } })).toBe('dig');
+    expect(firstPersonSwingKind({ objectTool: 'pickaxe' })).toBe('mine');
+    expect(firstPersonSwingKind({ objectTool: 'axe' })).toBe('mine');
+    expect(firstPersonSwingKind({ heldDef: { tool: 'shovel' } })).toBe('dig');
+    expect(firstPersonSwingKind({ heldDef: { tool: 'pickaxe' } })).toBe('mine');
+    expect(firstPersonSwingKind({ heldDef: { weapon: 5 } })).toBe('attack');
+    expect(firstPersonSwingKind({})).toBe('attack');
+  });
 });
 
 describe('harvest presentation', () => {
@@ -749,7 +825,7 @@ describe('the journal sorts creatures by tier', () => {
   it('has one section to each tier, Common to Absolute, with every creature in its own', async () => {
     const { creatureSections, creatureWhere } = await import('../src/ui/journal-facts.js');
     const { ENEMY_KINDS } = await import('../src/game/game.js');
-    const { TIERS, MYTHICS_OF, LORE } = await import('../src/game/mythics.js');
+    const { TIERS, MYTHICS_OF, LORE, levelOf } = await import('../src/game/mythics.js');
     const { BIOMES } = await import('../src/world/biomes.js');
     const sections = creatureSections(ENEMY_KINDS);
     expect(sections.map((s) => s.tier)).toEqual(TIERS);
@@ -761,7 +837,11 @@ describe('the journal sorts creatures by tier', () => {
     const mythical = sections.find((s) => s.tier === 'mythical').kinds;
     expect(mythical.slice(0, 36)).toEqual(Object.values(MYTHICS_OF).flat());
     expect(mythical.at(-1)).toBe('behemoth');
-    expect(sections.find((s) => s.tier === 'legendary').kinds).toEqual(['hydra']);
+    // within a tier, by level: the Hydra (150) and then the legendary denizens of the countries
+    const legendary = sections.find((s) => s.tier === 'legendary').kinds, levels = legendary.map((k) => levelOf(k, 'legendary'));
+    expect(legendary[0]).toBe('hydra');
+    expect(legendary.length).toBeGreaterThan(1);
+    expect(levels).toEqual([...levels].sort((a, b) => a - b));
     expect(sections.find((s) => s.tier === 'absolute').kinds).toEqual(['titan']);
     expect(sections.find((s) => s.tier === 'common').kinds).toContain('mosshound');
     // where each is to be found

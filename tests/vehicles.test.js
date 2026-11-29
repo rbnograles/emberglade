@@ -1,18 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import { Game, VEHICLES } from '../src/game/game.js';
-import { VEHICLES as RULES, FUEL_PER_CANISTER, normalizeVehicle, fuelCost, vehicleCondition } from '../src/game/vehicle-rules.js';
+import { VEHICLES as RULES, FUEL_PER_CANISTER, normalizeVehicle, fuelCost, vehicleCondition, footprintDistance } from '../src/game/vehicle-rules.js';
 import { ITEMS } from '../src/game/items.js';
 import { RECIPES, ingredients } from '../src/game/crafting.js';
 import { WATER_Y } from '../src/world/worldgen.js';
 
-// A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.
+// A game on hand-made ground: flat at height 0 except where `tiles` (a map, or a function of x and z) says otherwise.
 function flatWorld(tiles = {}, options = undefined) {
   const g = new Game({ seed: 1 }, null, options);
   const made = new Map();
   g.gen.tile = (x, z) => {
     const key = x + ',' + z;
     let t = made.get(key);
-    if (!t) made.set(key, (t = { h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: null, ...tiles[key] }));
+    if (!t) made.set(key, (t = { h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: null, ...(typeof tiles === 'function' ? tiles(x, z) : tiles[key]) }));
     return t;
   };
   g.gen.object = () => null;
@@ -52,10 +52,10 @@ describe('vehicle rules', () => {
 
   it('pins condition, protection, tank size and burn for every kind', () => {
     const pick = (key) => Object.fromEntries(Object.entries(RULES).filter(([, s]) => s[key] !== undefined && !s.mount).map(([k, s]) => [k, s[key]])); // the machines; mounts are pinned in mounts.test.js
-    expect(pick('maxHp')).toEqual({ motorbike: 30, boat: 40, trail_cart: 45, car: 60, tractor: 70, plane: 80, submarine: 100, tank: 160 });
-    expect(pick('protect')).toEqual({ motorbike: 0.25, boat: 0.25, trail_cart: 0.25, tractor: 0.25, car: 0.4, plane: 0.4, submarine: 0.5, tank: 0.75 });
-    expect(pick('fuelCapacity')).toEqual({ motorbike: 100, trail_cart: 100, car: 100, tractor: 100, plane: 100, submarine: 100, tank: 100 });
-    expect(pick('fuelPerMetre')).toEqual({ motorbike: 0.017, car: 0.02, trail_cart: 0.022, tractor: 0.03, submarine: 0.035, tank: 0.04, plane: 0.0045 });
+    expect(pick('maxHp')).toEqual({ motorbike: 30, jetski: 30, boat: 40, trail_cart: 45, car: 60, tractor: 70, helicopter: 70, plane: 80, submarine: 100, tank: 160 });
+    expect(pick('protect')).toEqual({ jetski: 0.15, motorbike: 0.25, boat: 0.25, trail_cart: 0.25, tractor: 0.25, car: 0.4, plane: 0.4, helicopter: 0.4, submarine: 0.5, tank: 0.75 });
+    expect(pick('fuelCapacity')).toEqual({ motorbike: 100, trail_cart: 100, car: 100, tractor: 100, plane: 100, submarine: 100, tank: 100, jetski: 100, helicopter: 100 });
+    expect(pick('fuelPerMetre')).toEqual({ motorbike: 0.017, car: 0.02, trail_cart: 0.022, tractor: 0.03, submarine: 0.035, tank: 0.04, plane: 0.0045, jetski: 0.016, helicopter: 0.0075 });
     expect(RULES.boat.fuelCapacity).toBeUndefined(); // a sail needs no fuel
     expect(FUEL_PER_CANISTER).toBe(25);
     // a full tank is eight to twelve minutes at full speed
@@ -409,8 +409,15 @@ describe('an aircraft that was built', () => {
     expect(g.vehicles).toContain(v);
   });
 
-  it('will not land on lava unless the tank is dry', () => {
-    const g = flatWorld({ '0,0': { lava: true } });
+  it('lands clear of lava, and comes down onto it only when the tank is dry', () => {
+    const near = flatWorld({ '0,0': { lava: true } });
+    const glide = ride(near, 'plane', { y: 30, air: 2 });
+    expect(near.dismount()).toBe(true);
+    for (let i = 0; i < 600 && glide.landing; i++) near.physics(1 / 60, false);
+    expect(near.player.riding).toBe(null);
+    expect(footprintDistance(glide, 0.5, 0.5)).toBeGreaterThan(0); // no part of it over the lava
+
+    const g = flatWorld(() => ({ lava: true }));
     const v = ride(g, 'plane', { y: 30, air: 2 });
     expect(g.dismount()).toBe(false);
     expect(g.player.riding).toBe(v.id);

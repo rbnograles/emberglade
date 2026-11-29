@@ -1,0 +1,226 @@
+// The skill tree: eight branches, each eight tiers of two nodes. Data only; Progress keeps the ranks a
+// character holds and adds up what they are worth (see `mods` there), and actives.js casts the actives.
+//
+// A passive node is { id, branch, tier, name, ranks, mods, text }: mods are what one rank adds to the
+// character's modifiers (see MOD_LIMITS for the keys that are capped), text describes the node at a
+// rank, with {key} for a modifier at that rank, as a percentage, and {key:n} as a plain number.
+// An active node also has `active`: what kind of skill it is, its mana and cooldown, and its numbers;
+// a number given as [a, b, c] is the value at ranks 1, 2 and 3. Its text uses {field} the same way.
+
+export const BRANCHES = {
+  survivor: { name: 'Survivor', colour: '#7fbf5a', text: 'Healing, food and living off the land' },
+  explorer: { name: 'Explorer', colour: '#5ab0d9', text: 'Speed, dodging, swimming and the weather' },
+  warrior: { name: 'Warrior', colour: '#d9624a', text: 'Blades and blows, up close' },
+  hunter: { name: 'Hunter', colour: '#c9a24a', text: 'Bows, crossbows and critical hits' },
+  guardian: { name: 'Guardian', colour: '#8f9fb3', text: 'Armor, health and turning blows aside' },
+  arcanist: { name: 'Arcanist', colour: '#9a6fe0', text: 'Mana, fire, frost and lightning' },
+  beastslayer: { name: 'Beastslayer', colour: '#c0563a', text: 'Bringing down the great creatures' },
+  ascendant: { name: 'Ascendant', colour: '#f2c94c', text: 'The road from level 300 to 1000' },
+};
+
+// The level each tier opens at, and what one rank in it costs.
+const LEVELS = [1, 25, 75, 150, 300, 500, 700, 900];
+const COSTS = [1, 1, 2, 2, 3, 3, 4, 5];
+const ASC_LEVELS = [300, 400, 500, 600, 700, 800, 900, 1000];
+const ASC_COSTS = [3, 3, 4, 4, 5, 5, 6, 8];
+export const TIER_NAMES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+export const tierLevel = (branch, tier) => (branch === 'ascendant' ? ASC_LEVELS : LEVELS)[tier];
+export const tierCost = (branch, tier) => (branch === 'ascendant' ? ASC_COSTS : COSTS)[tier];
+
+// The most any modifier can add up to, from ranks and buffs together.
+export const MOD_LIMITS = { guard: 0.6, greatGuard: 0.6, dodge: 0.35, crit: 0.75, cooldown: 0.5, manaCost: 0.6, weather: 0.8, swim: 0.8, sprintCost: 0.8, fall: 0.9, knock: 1, manaShield: 0.5, needs: 0.6 };
+
+const P = (id, name, ranks, mods, text) => ({ id, name, ranks, mods, text });
+const A = (id, name, active, text) => ({ id, name, ranks: 3, mods: {}, active, text });
+
+// [branch, [[tier I nodes], [tier II nodes], ...]]
+const TREE = {
+  survivor: [
+    [P('forager', 'Bountiful', 1, { gather: 0.2 }, '{gather} chance of one extra from anything you gather'),
+      P('iron_stomach', 'Hearty meals', 1, { meals: 0.25 }, 'Food fills you {meals} more')],
+    [P('second_wind', 'Second wind', 1, { energyRegen: 0.4 }, 'Energy comes back {energyRegen} faster'),
+      P('mender', 'Mender', 1, { regen: 1 }, 'Health returns twice as fast when fed and watered')],
+    [A('mend', 'Mend', { kind: 'heal', mana: 25, cd: 14, heal: [0.25, 0.3, 0.35] }, 'Heal {heal} of your max health'),
+      P('thick_blood', 'Thick blood', 5, { health: 0.04 }, '+{health} max health')],
+    [A('rally', 'Rally', { kind: 'heal', mana: 45, cd: 40, heal: [0.4, 0.5, 0.6], time: 8, energy: true }, 'Regain {heal} of your health over {time:n} s, and all your energy'),
+      P('survivalist', 'Survivalist', 4, { needs: 0.05 }, 'Hunger and thirst come {needs} slower')],
+    [P('field_medic', 'Field medic', 5, { healing: 0.1 }, 'Healing from skills and food {healing} stronger'),
+      P('iron_will', 'Iron will', 5, { lowGuard: 0.06 }, 'Below 30% health, take {lowGuard} less damage')],
+    [A('phoenix_heart', 'Phoenix heart', { kind: 'phoenix', mana: 60, cd: 180, time: 30, rise: [0.4, 0.55, 0.7] }, 'For {time:n} s, a blow that would make you faint leaves you at {rise} health instead'),
+      P('undying', 'Undying', 4, { regen: 0.25 }, 'Natural healing {regen} faster')],
+    [P('vigour', 'Vigour', 5, { health: 0.05 }, '+{health} max health'),
+      P('evergreen', 'Evergreen', 5, { evergreen: 0.002 }, 'Heal {evergreen} of your max health every second, fed or not')],
+    [P('wild_heart', 'Heart of the wild', 1, { health: 0.15, healing: 0.25 }, '+{health} max health and healing {healing} stronger'),
+      P('deathless', 'Deathless', 1, { deathless: 1 }, 'Once every 5 minutes, a blow that would make you faint leaves you at one heart')],
+  ],
+  explorer: [
+    [P('deep_lungs', 'Deep lungs', 1, { breath: 0.5 }, 'Hold your breath {breath} longer'),
+      A('dash', 'Dash', { kind: 'dash', mana: 10, cd: [5, 4.5, 4], dist: [6, 7, 8] }, 'Dash {dist:n} tiles; nothing can touch you on the way')],
+    [P('swimmer', 'Strong swimmer', 1, { swim: 0.4 }, 'Swimming tires you {swim} slower'),
+      P('fleet_foot', 'Fleet foot', 5, { speed: 0.03 }, '+{speed} movement speed')],
+    [P('weatherproof', 'Weatherproof', 1, { weather: 0.35 }, 'Frost and heat wear you down {weather} slower'),
+      P('pathfinder', 'Pathfinder', 1, { sprintCost: 0.3 }, 'Sprinting costs {sprintCost} less energy')],
+    [A('wind_walk', 'Wind walk', { kind: 'buff', mana: 25, cd: 30, time: [8, 10, 12], buff: { speed: 0.5, freeSprint: 1 } }, '+50% speed and free sprinting for {time:n} s'),
+      P('long_stride', 'Long stride', 5, { energy: 0.08 }, '+{energy} max energy')],
+    [P('light_landing', 'Light landing', 5, { fall: 0.2 }, 'Falls hurt {fall} less'),
+      P('evasion', 'Evasion', 5, { dodge: 0.02 }, '{dodge} chance to dodge a blow')],
+    [A('blink', 'Blink', { kind: 'blink', mana: 35, cd: 15, range: [10, 13, 16] }, 'Step to the cursor, up to {range:n} tiles away'),
+      P('wanderers_luck', 'Wanderer\'s luck', 5, { loot: 0.08 }, '{loot} chance of extra loot from creatures')],
+    [P('untouchable', 'Untouchable', 5, { dodge: 0.02 }, '{dodge} chance to dodge a blow'),
+      P('windrunner', 'Windrunner', 5, { energyRegen: 0.15 }, 'Energy comes back {energyRegen} faster')],
+    [P('horizon', 'Horizon', 1, { speed: 0.1, dodge: 0.05 }, '+{speed} speed and {dodge} chance to dodge'),
+      P('shadowstep', 'Shadowstep', 1, { cooldown: 0.1, dodge: 0.03 }, 'Cooldowns {cooldown} shorter and {dodge} chance to dodge')],
+  ],
+  warrior: [
+    [P('tough_hide', 'Tough hide', 1, { armor: 1 }, '+{armor:n} armor, always'),
+      P('heavy_hand', 'Heavy hand', 5, { melee: 0.05 }, '+{melee} melee damage')],
+    [P('keen_edge', 'Keen edge', 1, { damage: 0.15 }, '+{damage} damage'),
+      A('whirlwind', 'Whirlwind', { kind: 'burst', mana: 15, cd: 6, radius: 3, power: [1.8, 2.2, 2.6], knock: 6 }, 'Strike everything within {radius:n} tiles for {power} power')],
+    [P('tool_care', 'Tool care', 1, { toolCare: 0.35 }, 'Tools and weapons wear out {toolCare} slower'),
+      P('quick_hands', 'Quick hands', 5, { swing: 0.04 }, '+{swing} attack speed')],
+    [P('giant_slayer', 'Giant slayer', 1, { keeper: 0.3 }, '+{keeper} damage to keepers'),
+      A('ground_slam', 'Ground slam', { kind: 'burst', mana: 30, cd: 14, radius: 4.5, power: [2.5, 3, 3.5], stun: [2, 2.5, 3], knock: 3 }, 'Everything within {radius:n} tiles takes {power} power and is stunned {stun:n} s')],
+    [P('cleave', 'Cleave', 5, { cleave: 0.1 }, 'Melee blows hit others within 2.5 tiles for {cleave}'),
+      P('bloodthirst', 'Bloodthirst', 5, { leech: 0.002 }, 'Every blow or arrow that lands heals {leech} of your max health')],
+    [P('executioner', 'Executioner', 5, { execute: 0.1 }, '+{execute} damage to creatures below 30% health'),
+      P('brutal', 'Brutal blows', 5, { critDamage: 0.2 }, 'Critical hits deal {critDamage} more')],
+    [A('titan_breaker', 'Titan breaker', { kind: 'strike', mana: 60, cd: 30, range: 4.5, power: [12, 15, 18], great: 2 }, 'One blow to the creature in front for {power} power, doubled against great creatures'),
+      P('warlord', 'Warlord', 5, { melee: 0.08 }, '+{melee} melee damage')],
+    [P('berserker', 'Berserker', 1, { fury: 1 }, '+1% damage for every 2% of health you are missing'),
+      P('master_of_arms', 'Master of arms', 1, { swing: 0.15, crit: 0.05 }, '+{swing} attack speed and {crit} critical chance')],
+  ],
+  hunter: [
+    [P('steady_aim', 'Steady aim', 5, { ranged: 0.06 }, '+{ranged} arrow damage'),
+      P('fletcher', 'Fletcher', 5, { arrowSave: 0.08 }, '{arrowSave} chance an arrow is not used up')],
+    [A('volley', 'Volley', { kind: 'volley', mana: 15, cd: 8, arrows: [5, 7, 9], bow: true }, 'Loose {arrows:n} arrows in a fan at full draw, for the price of one. Needs a bow'),
+      P('quick_draw', 'Quick draw', 5, { draw: 0.08 }, 'Draw {draw} faster')],
+    [P('eagle_eye', 'Eagle eye', 5, { crit: 0.02 }, '+{crit} critical chance'),
+      P('sharpshooter', 'Sharpshooter', 5, { critDamage: 0.15 }, 'Critical hits deal {critDamage} more')],
+    [P('skirmisher', 'Skirmisher', 5, { speed: 0.03, dodge: 0.01 }, '+{speed} speed and {dodge} chance to dodge'),
+      P('deadeye', 'Deadeye', 5, { ranged: 0.08 }, '+{ranged} arrow damage')],
+    [A('arrow_rain', 'Hail of arrows', { kind: 'zone', mana: 40, cd: 20, radius: 2, time: 4, every: 0.4, power: [0.6, 0.75, 0.9], ranged: true, look: 'arrows' }, 'Arrows fall on the cursor for {time:n} s, {power} power every 0.4 s'),
+      P('predator', 'Predator', 5, { execute: 0.1 }, '+{execute} damage to creatures below 30% health')],
+    [P('fleet_quiver', 'Fleet quiver', 5, { draw: 0.1 }, 'Draw {draw} faster'),
+      P('patience', 'Hunter\'s patience', 5, { crit: 0.02 }, '+{crit} critical chance')],
+    [A('piercing_shot', 'Piercing shot', { kind: 'bolt', mana: 50, cd: 18, power: [8, 10, 12], speed: 34, range: 30, pierce: true, ranged: true, look: 'arrow' }, 'A shot that goes through everything in a line, {range:n} tiles, for {power} power'),
+      P('marksman', 'Marksman', 5, { ranged: 0.1 }, '+{ranged} arrow damage')],
+    [P('endless_quiver', 'Endless quiver', 1, { endlessArrows: 1 }, 'Arrows are never used up'),
+      P('kill_shot', 'Kill shot', 1, { crit: 0.05, critDamage: 0.5 }, '+{crit} critical chance, and critical hits deal {critDamage} more')],
+  ],
+  guardian: [
+    [P('stout', 'Stout', 5, { health: 0.05 }, '+{health} max health'),
+      P('plated', 'Plated', 3, { armor: 1 }, '+{armor:n} armor')],
+    [A('iron_skin', 'Iron skin', { kind: 'buff', mana: 20, cd: 20, time: 6, buff: { guard: [0.4, 0.5, 0.6] } }, 'Take {guard} less damage for {time:n} s'),
+      P('steadfast', 'Steadfast', 5, { guard: 0.02 }, 'Take {guard} less damage')],
+    [P('thorns', 'Thorns', 5, { thorns: 0.1 }, '{thorns} of each blow you take is dealt back'),
+      P('recovery', 'Recovery', 5, { regen: 0.2 }, 'Natural healing {regen} faster')],
+    [A('bulwark', 'Bulwark', { kind: 'ward', mana: 35, cd: 30, time: 10, ward: [0.3, 0.4, 0.5] }, 'A ward that soaks up {ward} of your max health in harm, for {time:n} s'),
+      P('bastion', 'Bastion', 5, { armor: 1 }, '+{armor:n} armor')],
+    [P('great_shield', 'Great shield', 5, { greatGuard: 0.04 }, 'Take {greatGuard} less damage from great creatures'),
+      P('stalwart', 'Stalwart', 5, { health: 0.06 }, '+{health} max health')],
+    [P('retribution', 'Retribution', 5, { thorns: 0.15 }, '{thorns} more of each blow is dealt back'),
+      P('unshaken', 'Unshaken', 5, { guard: 0.03 }, 'Take {guard} less damage')],
+    [P('colossus', 'Colossus', 5, { health: 0.08 }, '+{health} max health'),
+      P('aegis', 'Aegis', 5, { armor: 2 }, '+{armor:n} armor')],
+    [A('unbreakable', 'Unbreakable', { kind: 'buff', mana: 80, cd: 120, time: [3, 4, 5], buff: { immune: 1 } }, 'Nothing can harm you for {time:n} s'),
+      P('immortal_bastion', 'Immortal bastion', 1, { guard: 0.1, health: 0.2 }, 'Take {guard} less damage and +{health} max health')],
+  ],
+  arcanist: [
+    [A('fireball', 'Fireball', { kind: 'bolt', mana: 12, cd: 3, power: [2, 2.4, 2.8], speed: 18, range: 24, radius: 2.5, burn: 3, look: 'fire' }, 'A fireball that bursts {radius:n} tiles across for {power} power and sets alight'),
+      P('deep_well', 'Deep well', 5, { mana: 0.08 }, '+{mana} max mana')],
+    [P('attunement', 'Attunement', 5, { manaRegen: 0.1 }, 'Mana comes back {manaRegen} faster'),
+      P('spellcraft', 'Spellcraft', 5, { skill: 0.06 }, '+{skill} skill power')],
+    [A('frost_nova', 'Frost nova', { kind: 'burst', mana: 25, cd: 12, radius: 5, power: [1.2, 1.5, 1.8], slow: [4, 5, 6], look: 'frost' }, 'Everything within {radius:n} tiles takes {power} power and is slowed for {slow:n} s'),
+      P('focus', 'Focus', 5, { cooldown: 0.03 }, 'Cooldowns {cooldown} shorter')],
+    [P('efficiency', 'Efficiency', 5, { manaCost: 0.05 }, 'Skills cost {manaCost} less mana'),
+      P('elemental_mastery', 'Elemental mastery', 5, { skill: 0.08 }, '+{skill} skill power')],
+    [A('chain_lightning', 'Chain lightning', { kind: 'chain', mana: 40, cd: 10, power: [2.2, 2.6, 3], leaps: [4, 5, 6], range: 16, leap: 6 }, 'Lightning strikes the creature nearest the cursor and leaps to {leaps:n} more, {power} power each'),
+      P('arcane_flow', 'Arcane flow', 5, { manaRegen: 0.15 }, 'Mana comes back {manaRegen} faster')],
+    [P('overcharge', 'Overcharge', 5, { crit: 0.02 }, '+{crit} critical chance'),
+      P('mana_shield', 'Mana shield', 5, { manaShield: 0.06 }, '{manaShield} of the harm you take is paid from mana instead')],
+    [P('archmage', 'Archmage', 5, { skill: 0.1 }, '+{skill} skill power'),
+      P('quickening', 'Quickening', 5, { cooldown: 0.04 }, 'Cooldowns {cooldown} shorter')],
+    [A('meteor', 'Meteor', { kind: 'zone', mana: 90, cd: 45, radius: 5, delay: 1.2, power: [15, 19, 23], burn: 5, look: 'meteor' }, 'A meteor lands on the cursor: {power} power within {radius:n} tiles, and sets alight'),
+      P('limitless', 'Limitless', 1, { mana: 0.3, manaCost: 0.15 }, '+{mana} max mana, and skills cost {manaCost} less')],
+  ],
+  beastslayer: [
+    [P('monster_lore', 'Monster lore', 5, { great: 0.04 }, '+{great} damage to great creatures'),
+      P('trophy_hunter', 'Trophy hunter', 5, { loot: 0.06 }, '{loot} chance of extra loot from creatures')],
+    [A('hunters_mark', 'Hunter\'s mark', { kind: 'mark', mana: 15, cd: 12, time: 15, range: 16, mark: [0.2, 0.25, 0.3] }, 'The creature nearest the cursor takes {mark} more from you for {time:n} s'),
+      P('weakpoint', 'Weakpoint', 5, { weakEdge: 0.1 }, 'Striking a creature\'s weakness counts for {weakEdge} more')],
+    [P('beast_hide', 'Hide of the beast', 5, { greatGuard: 0.03 }, 'Take {greatGuard} less damage from great creatures'),
+      P('bounty', 'Bounty', 5, { xp: 0.04 }, '+{xp} experience')],
+    [P('giants_bane', 'Giant\'s bane', 5, { great: 0.05 }, '+{great} damage to great creatures'),
+      P('unflinching', 'Unflinching', 5, { knock: 0.2 }, 'Knocked back {knock} less')],
+    [A('expose_weakness', 'Expose weakness', { kind: 'buff', mana: 40, cd: 35, time: [10, 12, 14], buff: { exposeAll: 1 } }, 'For {time:n} s every blow strikes the creature\'s weakness'),
+      P('legend_killer', 'Legend killer', 5, { great: 0.06 }, '+{great} damage to great creatures')],
+    [P('dragon_hide', 'Dragon hide', 5, { greatGuard: 0.04 }, 'Take {greatGuard} less damage from great creatures'),
+      P('relentless', 'Relentless', 5, { leech: 0.002 }, 'Every blow or arrow that lands heals {leech} of your max health')],
+    [P('mythbreaker', 'Mythbreaker', 5, { great: 0.08 }, '+{great} damage to great creatures'),
+      P('scavenger', 'Scavenger', 5, { loot: 0.1 }, '{loot} chance of extra loot from creatures')],
+    [A('slayers_oath', 'Slayer\'s oath', { kind: 'buff', mana: 70, cd: 75, time: 12, buff: { great: [0.6, 0.8, 1], leech: [0.005, 0.0075, 0.01] } }, 'For {time:n} s, +{great} damage to great creatures, and every blow heals {leech} of your max health'),
+      P('godslayer', 'Godslayer', 1, { great: 0.2, greatGuard: 0.1 }, '+{great} damage to great creatures, and take {greatGuard} less from them')],
+  ],
+  ascendant: [
+    [P('transcend', 'Transcend', 5, { statPoints: 10 }, '+{statPoints:n} stat points'),
+      P('limit_break', 'Limit break', 3, { statCap: 20 }, 'Every stat can hold {statCap:n} more points')],
+    [P('asc_might', 'Ascendant might', 5, { damage: 0.05 }, '+{damage} damage'),
+      P('asc_body', 'Ascendant body', 5, { health: 0.05 }, '+{health} max health')],
+    [A('avatar', 'Avatar', { kind: 'buff', mana: 100, cd: 120, time: [12, 14, 16], buff: { damage: [0.4, 0.5, 0.6], guard: [0.3, 0.35, 0.4], grow: 1 } }, 'For {time:n} s, +{damage} damage and take {guard} less'),
+      P('asc_mind', 'Ascendant mind', 5, { mana: 0.1, skill: 0.05 }, '+{mana} max mana and +{skill} skill power')],
+    [P('eternal', 'Eternal', 5, { evergreen: 0.002 }, 'Heal {evergreen} of your max health every second'),
+      P('inevitability', 'Inevitability', 5, { crit: 0.02 }, '+{crit} critical chance')],
+    [P('worldbreaker', 'Worldbreaker', 5, { great: 0.06 }, '+{great} damage to great creatures'),
+      P('celestial_ward', 'Celestial ward', 5, { guard: 0.03 }, 'Take {guard} less damage')],
+    [A('stillness', 'Stillness', { kind: 'burst', mana: 120, cd: 90, radius: 20, power: 0, stun: [2, 2.5, 3], look: 'still' }, 'Every creature within {radius:n} tiles is held still for {stun:n} s'),
+      P('timeless', 'Timeless', 5, { cooldown: 0.04 }, 'Cooldowns {cooldown} shorter')],
+    [P('apotheosis', 'Apotheosis', 3, { damage: 0.1, health: 0.1 }, '+{damage} damage and +{health} max health'),
+      P('second_sun', 'Second sun', 5, { skill: 0.1 }, '+{skill} skill power')],
+    [A('starfall', 'Starfall', { kind: 'zone', mana: 150, cd: 120, radius: 12, time: 6, every: 0.25, power: [6, 7.5, 9], single: true, self: true, look: 'stars' }, 'For {time:n} s a star strikes a creature within {radius:n} tiles every 0.25 s, for {power} power'),
+      P('unmade_equal', 'Equal of the Unmade', 1, { damage: 0.25, health: 0.25, guard: 0.15 }, '+{damage} damage, +{health} max health, and take {guard} less damage')],
+  ],
+};
+
+export const NODES = [];
+for (const [branch, tiers] of Object.entries(TREE)) {
+  tiers.forEach((nodes, tier) => {
+    for (const node of nodes) NODES.push(Object.freeze({ ...node, branch, tier, cost: tierCost(branch, tier), level: tierLevel(branch, tier) }));
+  });
+}
+export const NODE = Object.fromEntries(NODES.map((n) => [n.id, n]));
+export const ACTIVES = NODES.filter((n) => n.active);
+export const SKILL_SLOTS = 6;
+
+// A value of an active at a rank: arrays are per rank (1 to 3), anything else the same at every rank.
+export const atRank = (v, rank) => (Array.isArray(v) ? v[Math.max(0, Math.min(v.length, rank) - 1)] : v);
+
+const pct = (x) => {
+  const n = Math.round(x * 1000) / 10;
+  return (Number.isInteger(n) ? n : n.toFixed(1)) + '%';
+};
+const plain = (x) => String(Math.round(x * 100) / 100);
+
+// What a node does at a rank (1 and up), in words.
+export function describe(node, rank = 1) {
+  const r = Math.max(1, Math.min(node.ranks, rank));
+  const value = (key) => {
+    if (node.active) {
+      const a = node.active;
+      return a[key] ?? atRank(a.buff?.[key], r);
+    }
+    return (node.mods[key] ?? 0) * r;
+  };
+  return node.text.replace(/\{(\w+)(:n)?\}/g, (_, key, n) => {
+    const v = atRank(value(key), r);
+    return v === undefined ? '' : n ? plain(v) : pct(v);
+  });
+}
+
+// The cost line of an active: its mana and cooldown at a rank.
+export function activeCost(node, rank = 1) {
+  const a = node.active;
+  return `${a.mana} mana · ${plain(atRank(a.cd, rank))} s cooldown`;
+}
+
+// What every rank of the tree costs together, for the record (about 1,380).
+export const TREE_COST = NODES.reduce((sum, n) => sum + n.cost * n.ranks, 0);

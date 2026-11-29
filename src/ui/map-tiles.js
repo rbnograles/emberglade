@@ -1,4 +1,4 @@
-import { BIOMES, SHORE, WATER_COLORS, roofColour } from '../world/biomes.js';
+import { BIOMES, SHORE, WATER_COLORS, roofColour, bandOf, WATER_BAND_COLORS } from '../world/biomes.js';
 
 // The world map is drawn as square chunks, cached per zoom level, the way a web map is. Level L draws
 // 2^L screen pixels per world tile: level -5 takes in a whole continent, level 6 shows each tile as a
@@ -62,7 +62,7 @@ export function shade(color, factor) {
 export function tileColour(t, tx = 0, tz = 0, detailed = false) {
   if (t.slabs) return roofColour(t); // seen from above, an arch or an overhang shows the top of its rock
   if (t.boiling) return t.bed < -5 ? 0x8a3524 : 0xb0502e;
-  if (t.salt) return t.bed < -12 ? 0x24558f : t.bed < -7 ? 0x2f6aa8 : t.bed < -3 ? 0x3d7fbd : t.bed < -1.2 ? 0x4f9fd6 : 0x74bfe8;
+  if (t.salt) return WATER_BAND_COLORS[bandOf(t.h - t.bed)]; // the same bands of depth as the sea itself
   if (t.lava) return 0xff7a1a;
   if (t.ice) return 0xbfe6f5;
   const alt = detailed ? (tx + tz) & 1 : 0;

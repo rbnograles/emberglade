@@ -44,3 +44,13 @@ A castle at this scale is about five thousand wall blocks. Measured in the Brows
 - Chunk loading stops for the frame once a chunk has taken 12 ms.
 
 Result in the Browser pane at the normal camera: 14 and 24 fps by the castle in two runs, against 17 in open country, so about the same; the whole castle seen from far above is still slow (2-4 fps), but the game camera never sees that much. The worst citadel chunk builds in about 60 ms, which shows as one long frame when it first loads or is edited.
+
+## Merged with the castle defences, the great gate and the garrison
+
+While this was built, main gained castle defences, a great gate, and a garrison with a king. They are kept and fitted to the new scale:
+
+- The six ballista towers (corners and the middle of the east and west walls) and the two cannon towers at the gate are round towers with open, battlemented tops; their weapons stand on storey 10 and 12. The tower in the middle of the north wall is gone, as on main. Spires stay on the citadel, the keep's turrets, the great tower and the gate's turret.
+- The great gate's dressed arch, banded columns, ribbed vault and portcullis spring from storey 3 of the fifteen-tile gatehouse; the crest and banners hang under its teeth on storey 9, and the rose-window turret stands on its roof.
+- Archers keep watch on the outer walk (storey 6) and the citadel's (storey 7), placed clear of the round towers. The walk's tower doors stand open.
+- The garrison's posts moved off walls: knights inside the citadel gate, the king in the keep's hall before the great tower's door with the elite at the keep's door, gate soldiers on the ward side of the outer gate. The guild board and guild master are in the citadel's smithy.
+- A shot at a wanted player clears the parapet measured across the ground (3.6 tiles), so a weapon high on a round tower does not hit its own wall.

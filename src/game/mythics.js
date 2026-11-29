@@ -108,9 +108,31 @@ export const COMMON_TIERS = { gloomling: 'common', spitter: 'common', snapper: '
 // times the size it gives. All of them are of the Mythical tier.
 export const MYTHIC_HEALTH = 10, MYTHIC_SIZE = 3;
 
+// What each tier asks of whoever fights it: the level at which it is a fair fight, and how much
+// tougher (hp) and harder-hitting (hit) it is than the rows say. A great creature's might is how many
+// times its blow lands on the player (never on villagers or walls). The Behemoth is a Mythical of its own.
+export const TIER_LEVEL = { common: 1, rare: 10, unique: 60, legendary: 150, mythical: 300, absolute: 1000 };
+export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, rare: { hp: 1, hit: 1 }, unique: { hp: 5, hit: 5 }, legendary: { hp: 16, hit: 14 }, mythical: { hp: 35, hit: 30 }, absolute: { hp: 2600, hit: 250 } };
+const KIND_MIGHT = { behemoth: { level: 500, hp: 220, hit: 80 } };
+export const mightOf = (kind, tier) => KIND_MIGHT[kind] ?? TIER_MIGHT[tier] ?? TIER_MIGHT.common;
+// The level a creature is a fair fight at, as the hover tip and the journal show it.
+export const levelOf = (kind, tier) => KIND_MIGHT[kind]?.level ?? TIER_LEVEL[tier] ?? 1;
+export const REACH_ABOVE = 50; // hunts and disasters bring nothing more than this many levels above you, if they can help it
+
+// Of these territories ({ kind, tier }), the ones a character of this level can hope to face: those at
+// most REACH_ABOVE levels above them, or, when there are none, those of the lowest level there is.
+export function withinReach(list, level) {
+  const near = list.filter((t) => levelOf(t.kind, t.tier) <= level + REACH_ABOVE);
+  if (near.length || !list.length) return near;
+  const least = Math.min(...list.map((t) => levelOf(t.kind, t.tier)));
+  return list.filter((t) => levelOf(t.kind, t.tier) === least);
+}
+// The Glasswalker, and anything else that roams by chance, keeps away from those far below it.
+export const ROAM_FROM = { unique: 30 };
+
 // id -> the entry it adds to ENEMY_KINDS (see game.js)
 export const MYTHICS = Object.fromEntries(ROWS.map(([id, name, biome, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: hp * MYTHIC_HEALTH, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true, tier: 'mythical', biome, ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
+  hp: hp * MYTHIC_HEALTH * mightOf(id, 'mythical').hp, might: mightOf(id, 'mythical').hit, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true, tier: 'mythical', biome, ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const MYTHIC_LOOT = Object.fromEntries(ROWS.map((r) => [r[0], r[11]]));
 // biome -> the three that live there
@@ -137,7 +159,7 @@ const WANDER_ROWS = [
     'Nothing else in the world is its equal', 'Older than the hearths and the keepers both. It was never finished, and it has not forgiven that.'],
 ];
 export const WANDERERS = Object.fromEntries(WANDER_ROWS.map(([id, , tier, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: WANDERER_HEALTH * tierHealth(tier), speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
+  hp: WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp, might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const WANDERER_LOOT = Object.fromEntries(WANDER_ROWS.map((r) => [r[0], r[10]]));
 // tier -> the wanderer of that tier
@@ -145,6 +167,96 @@ export const WANDERER_OF = Object.fromEntries(WANDER_ROWS.map((r) => [r[2], r[0]
 // how often each of the lesser wanderers is the one that turns up, against the others. The greater
 // three keep territories and never come by chance.
 export const WANDER_ODDS = { common: 42, rare: 26, unique: 15 };
+
+// ---- denizens: twenty creatures of the countries, from level 50 to level 500 ----
+// They fill the long climb between the Glasswalker and the Behemoth, one or two to every country.
+// Each has a level of its own, and its tier follows from it (see tierOfLevel). The Unique ones roam
+// their country by day and by night; the greater ones keep territories in it, as the mythical
+// creatures do. A row is:
+//   [id, name, biome, level, hp, speed, damage, size, weak, resist, tint, flags, loot, strength, lore]
+// hp: before DENIZEN_HEALTH and the might of its level (see mightAt). size: as it is drawn, not
+// multiplied up as the mythical ones are. The rest as in the mythical rows.
+const DENIZEN_ROWS = [
+  // ---- Unique: they roam their country ----
+  ['thornback', 'Thornback boar', 'meadow', 50, 55, 2.9, 3, 1.9, 'ember', 'venom', 0x7a5a3a, '', [['hide', 2, 3], ['raw_meat', 3, 4], ['brute_tusk', 1, 1, 0.5], ['coin', 10, 16]],
+    'Charges, and its back is a hedge of thorns', 'A boar grown as big as a haycart, with brambles rooted in its bristles. The meadow paths bend round its wallows.'],
+  ['moonmoth', 'Moonmoth', 'blossom', 65, 44, 3.2, 3, 2.1, 'ember', 'swift', 0xb89ad8, 'ranged', [['feather', 3, 5], ['flower', 4, 6], ['crystal', 1, 2], ['coin', 12, 18]],
+    'Flutters out of reach and showers stinging dust', 'A moth with wings like two lanterns, that comes out to the blossom whatever the hour. The dust off its wings burns.'],
+  ['strawwight', 'Strawwight', 'autumn', 80, 60, 2.4, 3.5, 2.2, 'ember', 'venom', 0xd9b46a, '', [['wheat', 4, 8], ['pumpkin', 1, 2], ['fiber', 4, 6], ['coin', 14, 20]],
+    'Never tires, never bleeds, and swings a pitchfork', 'A scarecrow that grew tired of standing. It walks the edge of the woods looking for a field to guard.'],
+  ['hookbeak', 'Hookbeak bear', 'pine', 95, 70, 2.5, 4, 2.3, 'venom', 'heavy', 0x6a5040, '', [['hide', 3, 4], ['feather', 3, 5], ['raw_meat', 3, 5], ['silver_ore', 1, 2], ['coin', 14, 20]],
+    'A bear\'s hug and an owl\'s beak', 'Feathered at the head and furred below. It hunts the pines at night and dozes in them by day, which is no safer.'],
+  ['dunevulture', 'Dune vulture', 'sand', 110, 52, 3.3, 3.5, 2.4, 'keen', 'venom', 0x3a2e2e, '', [['feather', 5, 8], ['bone', 3, 5], ['silver_ore', 1, 3], ['coin', 16, 22]],
+    'Quick on the wing, and it never gives up a chase', 'A bald-headed bird with wings like sails. It follows anyone who crosses the flats, and waits.'],
+  ['sabrecat', 'Sabrecat', 'canyon', 125, 62, 3.4, 4, 2.5, 'frost', 'swift', 0xd98a4a, '', [['hide', 3, 4], ['snapper_fang', 2, 3], ['silver_ore', 2, 3], ['coin', 18, 24]],
+    'The fastest thing in the canyons, with fangs like daggers', 'A striped cat as long as a wagon, from before the rivers cut the canyons. It hunts from the ledges.'],
+  ['gargoyle', 'Gargoyle', 'mountain', 140, 75, 2.6, 4.5, 2.6, 'heavy', 'venom', 0x7d838a, '', [['stone', 8, 12], ['golem_core', 1, 1, 0.4], ['silver_bar', 1, 2], ['coin', 18, 26]],
+    'Stone skin, and claws to match', 'It sat on a ruined tower for so long that it turned to the same stone. Now it has remembered its wings.'],
+  // ---- Legendary: they keep territories ----
+  ['stormmare', 'Stormmare', 'meadow', 160, 62, 3.4, 3.5, 3.2, 'venom', 'swift', 0x4a5a8a, 'ranged', [['feather', 6, 9], ['hide', 3, 4], ['gold_ore', 1, 2], ['crystal', 2, 3], ['coin', 30, 40]],
+    'Outruns a horse and throws lightning', 'A winged mare the colour of a thunderhead, with a single horn that crackles. The grass lies flat where she has run.'],
+  ['qilin', 'Qilin', 'blossom', 180, 58, 3, 3.5, 3, 'gloom', 'ember', 0x5fb89a, 'ranged', [['crystal', 3, 4], ['flower', 6, 10], ['gold_ore', 1, 2], ['coin', 30, 40]],
+    'Scaled, swift, and it throws spirit-fire', 'A scaled stag with a golden mane that walks without bending the grass. It is said to come only in a good age. It does not seem pleased about it.'],
+  ['harvestwraith', 'Harvest wraith', 'autumn', 200, 55, 2.6, 4, 3.1, 'ember', 'gloom', 0x6a4a2a, 'ranged', [['pumpkin', 2, 4], ['gloom_shard', 3, 5], ['gold_ore', 2, 3], ['coin', 32, 44]],
+    'Throws burning seeds from a distance', 'A robed thing with a lantern for a head, that comes when the leaves lie thickest. Whatever it gathers is not wheat.'],
+  ['hailstag', 'Hailstag', 'snow', 225, 66, 3.2, 4, 3.4, 'ember', 'frost', 0xe2eef6, 'ranged', [['rimeglass', 4, 6], ['hide', 3, 4], ['gold_ore', 2, 3], ['coin', 34, 46]],
+    'Its antlers fire splinters of ice', 'A white stag twice the height of a man, crowned with antlers of clear ice. Where it shakes its head, the air fills with hail.'],
+  ['anglerking', 'Angler king', 'ocean', 250, 95, 2.8, 4.5, 3.6, 'keen', 'frost', 0x2a3a4a, 'sea', [['pearl', 3, 5], ['raw_fish', 5, 8], ['diamond', 1, 1, 0.5], ['coin', 36, 50]],
+    'All mouth, and the light is the bait', 'A fish as big as a boat that hangs in the deep with a lamp on a rod over its head. Sailors steer clear of lights on the water at night.'],
+  ['webmother', 'Webmother', 'pine', 275, 72, 2.7, 4.5, 3.3, 'ember', 'venom', 0x2e2a36, 'ranged', [['fiber', 10, 16], ['venom_sac', 4, 6], ['diamond', 1, 1, 0.6], ['coin', 38, 52]],
+    'Eight legs, and it spits venom from the branches', 'A spider the size of a cottage that has strung the oldest pines together. What it keeps in the silk is better not asked.'],
+  // ---- Mythical: they keep territories ----
+  ['sunscarab', 'Sun scarab', 'sand', 320, 100, 2.2, 5, 4.4, 'frost', 'ember', 0xd9a53a, '', [['crystal', 4, 6], ['gold_bar', 2, 3], ['diamond', 1, 2], ['coin', 50, 70]],
+    'A shell of gold that turns most blades', 'A beetle as big as a house. The old songs say it rolls the sun across the flats each morning. It does not like the songs.'],
+  ['rimewyrm', 'Rime wyrm', 'winter', 350, 96, 2.5, 5, 5, 'ember', 'frost', 0x9fc8e0, 'ranged', [['rimeglass', 6, 9], ['diamond', 1, 2], ['crystal', 3, 4], ['coin', 55, 75]],
+    'Long, winged, and it breathes shards of ice', 'A winged serpent that sleeps under the snowfields. When it wakes, the snow rises with it.'],
+  ['gravedrake', 'Grave drake', 'ash', 380, 92, 2.7, 5, 5.2, 'heavy', 'gloom', 0xd8d0c0, 'ranged', [['bone', 10, 14], ['gloom_shard', 5, 8], ['diamond', 1, 2], ['coin', 60, 80]],
+    'Bare bones, and it spits a green rot', 'A dragon that died in the ash long ago and has not let that stop it. Its breath smells of the grave.'],
+  ['mesacolossus', 'Mesa colossus', 'canyon', 410, 120, 1.6, 6, 6, 'heavy', 'keen', 0xb8643a, '', [['stone', 12, 20], ['iron_bar', 4, 6], ['starmetal_ore', 1, 2], ['coin', 65, 90]],
+    'A walking cliff: its blows are rockfalls', 'A giant of red sandstone that stands so still among the mesas that travellers camp in its shadow. Few of them break camp.'],
+  ['cinderwyrm', 'Cinder wyrm', 'volcano', 440, 104, 2.6, 5.5, 5.6, 'frost', 'ember', 0x3a2422, 'ranged', [['emberglass', 6, 9], ['starmetal_ore', 1, 3], ['diamond', 1, 2], ['coin', 70, 95]],
+    'Swims through the lava, and spits it', 'A serpent of cooled crust, cracked through with fire, that coils in the vents of the burning mountain.'],
+  ['stormgiant', 'Storm giant', 'mountain', 470, 115, 2, 6, 6.4, 'venom', 'swift', 0x3a3f6a, 'ranged', [['crystal', 6, 9], ['starmetal_ore', 2, 3], ['gold_bar', 2, 4], ['coin', 80, 110]],
+    'Throws lightning, and the mountain shakes when it walks', 'The tallest thing on the peaks. It keeps the thunder in a bag at its belt, and it is not a big bag.'],
+  ['archon', 'Ashen archon', 'ash', 500, 125, 2.1, 6.5, 7, 'frost', 'ember', 0x2e2a33, 'ranged', [['emberglass', 8, 12], ['starmetal_bar', 1, 2], ['diamond', 2, 3], ['golem_core', 1, 2], ['coin', 100, 140]],
+    'Wings of soot and a fan of fire', 'The lord of the Ashlands, horned and crowned in embers, for whom the banshees mourn. It burned the country grey and has stayed to watch.'],
+];
+
+// A creature's tier, from its level: Unique below 150, Legendary below 300, and Mythical from there.
+export const tierOfLevel = (level) => (level < 150 ? 'unique' : level < 300 ? 'legendary' : 'mythical');
+
+// How much tougher (hp), harder-hitting (hit) and better paid (xp) a creature of a level is, read
+// off the marks the game already set: the Glasswalker at 60, the Hydra at 150, the mythical ones at
+// 300 and the Behemoth at 500. Between two marks each grows by the same factor every level, so a
+// level-220 creature sits between a Legendary and a Mythical; below 60 the first step carries on down.
+// hp is on the scale of the mythical rows (row hp x DENIZEN_HEALTH); hit and xp are as TIER_MIGHT
+// and KILL_XP (progress.js) give them.
+const MARKS = [[60, 1.5, 5, 400], [150, 9, 14, 4000], [300, 35, 30, 12000], [500, 130, 80, 25000]];
+export function mightAt(level) {
+  let i = 0;
+  while (i < MARKS.length - 2 && level > MARKS[i + 1][0]) i++;
+  const [l0, ...a] = MARKS[i], [l1, ...b] = MARKS[i + 1], t = (level - l0) / (l1 - l0);
+  const [hp, hit, xp] = a.map((v, k) => v * (b[k] / v) ** t);
+  return { hp, hit, xp };
+}
+
+export const DENIZEN_HEALTH = 10;
+// A denizen that roams keeps away from anyone more than this many levels below it, as the Glasswalker does.
+export const ROAM_BELOW = 30;
+for (const [id, , , level] of DENIZEN_ROWS) {
+  const m = mightAt(level);
+  KIND_MIGHT[id] = { level, hp: m.hp, hit: Math.round(m.hit * 10) / 10 };
+}
+export const DENIZENS = Object.fromEntries(DENIZEN_ROWS.map(([id, , biome, level, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
+  hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist, denizen: true, tier: tierOfLevel(level), biome,
+  ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
+}]));
+export const DENIZEN_LOOT = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], r[12]]));
+// what bringing each one down is worth (see killXp in progress.js)
+export const DENIZEN_XP = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], Math.round(mightAt(r[3]).xp / 10) * 10]));
+// biome -> its denizens, lowest level first
+export const DENIZENS_OF = {};
+for (const [id, , biome] of DENIZEN_ROWS) (DENIZENS_OF[biome] ??= []).push(id);
 
 // What the journal says of each creature: { name, where, strong, text }.
 export const LORE = {
@@ -157,6 +269,7 @@ export const LORE = {
   snapper: { name: 'Snapper', where: 'Deep salt water, at any hour', strong: 'Fast in the water', text: 'A long blue hunter that goes for swimmers. It cannot follow you into a boat.' },
   ...Object.fromEntries(ROWS.map(([id, name, , , , , , , , , , , strong, text]) => [id, { name, strong, text }])),
   ...Object.fromEntries(WANDER_ROWS.map((r) => [r[0], { name: r[1], where: isGreat(r[2]) ? 'Keeps a territory in any country' : 'Any country, by day and by night', strong: r[11], text: r[12] }])),
+  ...Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], { name: r[1], strong: r[13], text: r[14] }])),
 };
 // What each creature that attacks from a distance throws. The view draws every kind of shot its own
 // way (see SHOT_LOOKS in render/characters.js), and some fly faster than others (SHOT_SPEED).
@@ -164,10 +277,12 @@ export const SHOTS = {
   spitter: 'spit', kilncrab: 'fire', manticore: 'barb', kitsune: 'foxfire', bloomwyrm: 'pollen', wyvern: 'venom',
   icedrake: 'ice', icewraith: 'ice', dragon: 'fire', phoenix: 'fire', chimera: 'fire', basilisk: 'venom',
   banshee: 'wail', thunderbird: 'bolt', stormcrow: 'bolt', hydra: 'venom',
+  moonmoth: 'pollen', stormmare: 'bolt', qilin: 'foxfire', harvestwraith: 'fire', hailstag: 'ice', webmother: 'venom',
+  rimewyrm: 'ice', gravedrake: 'venom', cinderwyrm: 'fire', stormgiant: 'bolt', archon: 'fire',
 };
 export const SHOT_SPEED = { spit: 6.5, pollen: 6, venom: 7, fire: 8, foxfire: 7.5, wail: 7, ice: 10, barb: 11, bolt: 16 };
 // the dragon does not spit once: it breathes a fan of fire
-export const VOLLEYS = { dragon: 3, hydra: 3 }; // and the hydra spits once from each head
+export const VOLLEYS = { dragon: 3, hydra: 3, archon: 3 }; // and the hydra spits once from each head; the archon fans fire as the dragon does
 
 // what hurts the common creatures most, and least
 export const COMMON_EDGES = {

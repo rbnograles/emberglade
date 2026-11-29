@@ -1,9 +1,9 @@
 import { hash2 } from '../core/noise.js';
-import { BIOMES, SHORE, WATER_COLORS, SEABED_COLORS, LAVA_COLORS, ICE_COLORS } from '../world/biomes.js';
-import { WATER_Y } from '../world/worldgen.js';
+import { BIOMES, SHORE, WATER_COLORS, SEABED_COLORS, LAVA_COLORS, ICE_COLORS, bandOf, WATER_BAND_COLORS, BED_BAND_COLORS } from '../world/biomes.js';
 import { floorOf, solids, BLOCK } from '../world/columns.js';
 import { MATERIALS, materialAt } from '../world/blocks.js';
 import { rgb } from './voxel.js';
+import { FALL_MIN } from '../world/landforms.js';
 
 export const CHUNK = 16;
 
@@ -13,6 +13,10 @@ const SHORE_GROUND = linearPair(SHORE.ground);
 const WATER = linearPair(WATER_COLORS);
 const SIDE_TINT = rgb(0x9a7a5a);
 const SEABED = [rgb(SEABED_COLORS.shallow), rgb(SEABED_COLORS.deep)];
+// the bands of the sea (see biomes.js) in linear colour
+const WATER_BANDS = WATER_BAND_COLORS.map(rgb);
+const BED_BANDS = BED_BAND_COLORS.map(rgb);
+const FALL = rgb(0xe4f4fb); // the sheet of a waterfall
 const LAVA = linearPair(LAVA_COLORS), ICE = linearPair(ICE_COLORS), BOIL = linearPair([0xd9703a, 0xc25a2e]);
 const STONE = linearPair([0xb8b4a8, 0xa39f94]); // bare patches on the tops of the stacks
 const UNDERSIDE = rgb(0x3b3632); // the underside of rock
@@ -65,25 +69,33 @@ function cover(gen, x, z) {
 }
 const dimmed = (depth) => 1 - 0.13 * depth;
 
+// the height of the lip above a cliff face, for the moss that grows down from it; NO_LIP where there is none
+export const NO_LIP = -10000;
 function maker(withRock = false) {
-  const pos = [], norm = [], col = [], idx = [], rock = [];
+  const pos = [], norm = [], col = [], idx = [], rock = [], lip = [];
   // light: how bright each of the four corners is (1 = full), for shading that fades across the square
   // kind: 0 for an ordinary face, or which layered rock the shader should draw it in
-  const quad = (corners, n, c, light = null, kind = 0) => {
+  const quad = (corners, n, c, light = null, kind = 0, lipY = NO_LIP) => {
     const base = pos.length / 3;
     corners.forEach((p, i) => {
       const k = light ? light[i] : 1;
       pos.push(p[0], p[1], p[2]);
       norm.push(n[0], n[1], n[2]);
       col.push(c[0] * k, c[1] * k, c[2] * k);
-      if (withRock) rock.push(kind);
+      if (withRock) {
+        rock.push(kind);
+        lip.push(lipY);
+      }
     });
     if (!light || light[0] + light[2] >= light[1] + light[3]) idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     else idx.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
   };
   const done = () => {
     const out = { pos: new Float32Array(pos), norm: new Float32Array(norm), col: new Float32Array(col), idx: new Uint32Array(idx) };
-    if (withRock) out.rock = new Float32Array(rock);
+    if (withRock) {
+      out.rock = new Float32Array(rock);
+      out.lip = new Float32Array(lip);
+    }
     return out;
   };
   return { quad, done };
@@ -92,10 +104,10 @@ function maker(withRock = false) {
 // One upright face of a tile toward a neighbour (dir: 0 +x, 1 -x, 2 +z, 3 -z), from y0 up to y1,
 // wound to face outward. lo, hi: how bright its foot and its lip are.
 function wall(land, dir, x, z, y0, y1, c, lo, hi, kind) {
-  if (dir === 0) land.quad([[x + 1, y0, z], [x + 1, y1, z], [x + 1, y1, z + 1], [x + 1, y0, z + 1]], [1, 0, 0], c, [lo, hi, hi, lo], kind);
-  else if (dir === 1) land.quad([[x, y0, z], [x, y0, z + 1], [x, y1, z + 1], [x, y1, z]], [-1, 0, 0], c, [lo, lo, hi, hi], kind);
-  else if (dir === 2) land.quad([[x, y0, z + 1], [x + 1, y0, z + 1], [x + 1, y1, z + 1], [x, y1, z + 1]], [0, 0, 1], c, [lo, lo, hi, hi], kind);
-  else land.quad([[x, y0, z], [x, y1, z], [x + 1, y1, z], [x + 1, y0, z]], [0, 0, -1], c, [lo, hi, hi, lo], kind);
+  if (dir === 0) land.quad([[x + 1, y0, z], [x + 1, y1, z], [x + 1, y1, z + 1], [x + 1, y0, z + 1]], [1, 0, 0], c, [lo, hi, hi, lo], kind, kind ? y1 : NO_LIP);
+  else if (dir === 1) land.quad([[x, y0, z], [x, y0, z + 1], [x, y1, z + 1], [x, y1, z]], [-1, 0, 0], c, [lo, lo, hi, hi], kind, kind ? y1 : NO_LIP);
+  else if (dir === 2) land.quad([[x, y0, z + 1], [x + 1, y0, z + 1], [x + 1, y1, z + 1], [x, y1, z + 1]], [0, 0, 1], c, [lo, lo, hi, hi], kind, kind ? y1 : NO_LIP);
+  else land.quad([[x, y0, z], [x, y1, z], [x + 1, y1, z], [x + 1, y0, z]], [0, 0, -1], c, [lo, hi, hi, lo], kind, kind ? y1 : NO_LIP);
 }
 
 // The ground of one chunk as plain arrays, ready for toGeometry.
@@ -115,19 +127,39 @@ export function buildTerrain(gen, cx, cz) {
       const top = [0, 1, 2].map((i) => (sky[0][i] + (sky[1][i] - sky[0][i]) * k) * shade);
       let c;
       if (t.water) {
-        // bed: sandy in the shallows, fading to dark blue-grey in the deep
-        const depth = Math.min(1, (WATER_Y - t.bed) / 9);
-        c = [0, 1, 2].map((i) => (SEABED[0][i] + (SEABED[1][i] - SEABED[0][i]) * depth) * shade);
+        // The sea is read in bands of depth. Fresh water (a pond, a stream, a pool) is smooth: sandy bed
+        // in the shallows, darker where it is deeper.
+        const dep = t.h - t.bed, banded = t.salt && !t.boiling, band = bandOf(dep);
+        const depth = Math.min(1, dep / (t.salt ? 9 : 3));
+        c = banded
+          ? BED_BANDS[band].map((v) => v * shade)
+          : [0, 1, 2].map((i) => (SEABED[0][i] + (SEABED[1][i] - SEABED[0][i]) * depth) * shade);
         // the boiling sea of the volcanic region is a murky orange-red
         const w = t.boiling
           ? [0, 1, 2].map((i) => BOIL[0][i] + (BOIL[1][i] - BOIL[0][i]) * k)
-          : [0, 1, 2].map((i) => (WATER[0][i] + (WATER[1][i] - WATER[0][i]) * k) * (1 - depth * 0.35));
-        // paler where it laps against land: a line of foam along every shore
+          : banded
+            ? WATER_BANDS[band].map((v) => v * (0.97 + 0.06 * k))
+            : [0, 1, 2].map((i) => (WATER[0][i] + (WATER[1][i] - WATER[0][i]) * k) * (1 - depth * 0.35));
+        // paler where it laps against land: a line of foam along every shore; and a fainter line where one
+        // band of depth gives way to the next, brightest at the edge of the shallows where wading ends
         const foam = (gx, gz) => {
-          for (const [ox, oz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) if (!gen.tile(gx + ox, gz + oz).water) return 1.55;
-          return 1;
+          let edge = 1;
+          for (const [ox, oz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
+            const n = gen.tile(gx + ox, gz + oz);
+            if (!n.water) return 1.55;
+            if (banded && n.salt && !n.boiling) {
+              const nb = bandOf(n.h - n.bed);
+              if (nb !== band) edge = Math.max(edge, Math.min(nb, band) === 0 ? 1.35 : 1.15);
+            }
+          }
+          return edge;
         };
-        water.quad([[x, WATER_Y, z], [x, WATER_Y, z + 1], [x + 1, WATER_Y, z + 1], [x + 1, WATER_Y, z]], [0, 1, 0], w, [foam(x, z), foam(x, z + 1), foam(x + 1, z + 1), foam(x + 1, z)]);
+        water.quad([[x, t.h, z], [x, t.h, z + 1], [x + 1, t.h, z + 1], [x + 1, t.h, z]], [0, 1, 0], w, [foam(x, z), foam(x, z + 1), foam(x + 1, z + 1), foam(x + 1, z)]);
+        // a waterfall: a sheet of water down the edge toward a water tile lower by a tile or more, foamy at its foot
+        [[1, 0, 0], [-1, 0, 1], [0, 1, 2], [0, -1, 3]].forEach(([dx, dz, dir]) => {
+          const n = gen.tile(x + dx, z + dz);
+          if (n.water && t.h - n.h >= FALL_MIN) wall(water, dir, x, z, n.h, t.h, FALL, 1.5, 1);
+        });
       } else {
         // ground under rock keeps its biome's own colour: the bare stone patches belong to the top
         const pair = t.ice ? ICE : t.shore ? SHORE_GROUND : t.slabs ? GROUND[t.biome] : sky;

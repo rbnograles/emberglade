@@ -1,33 +1,23 @@
 // Levels, stat points and the skill tree. Pure rules: the Game asks this what the player's bonuses are.
-export const MAX_LEVEL = 100;
-export const STAT_CAP = 20; // points one stat can hold
-const SKILL_EVERY = 3; // a skill point every third level; a stat point every level
+import { NODE, NODES, MOD_LIMITS, SKILL_SLOTS } from './skilltree.js';
+import { DENIZEN_XP } from './mythics.js';
+export { BRANCHES, NODES as SKILLS, SKILL_SLOTS } from './skilltree.js';
 
+export const MAX_LEVEL = 1000;
+
+// The eight stats, what a point is worth and how many points each can hold. A stat point comes with
+// every level; the caps add up to far more than a character ever has, so a build has to choose.
 export const STATS = {
-  vitality: { name: 'Vitality', text: '+0.5 max health per point' },
-  endurance: { name: 'Endurance', text: '+0.5 max energy per point' },
-  hardiness: { name: 'Hardiness', text: 'Hunger and thirst come 2% slower per point' },
-  strength: { name: 'Strength', text: '+4% damage per point' },
-  agility: { name: 'Agility', text: '+1% movement speed per point' },
+  vitality: { name: 'Vitality', text: '+1 max health per point', cap: 300 },
+  endurance: { name: 'Endurance', text: '+1 max energy per point', cap: 200 },
+  hardiness: { name: 'Hardiness', text: 'Hunger and thirst come 2% slower per point', cap: 30 },
+  strength: { name: 'Strength', text: '+4% damage per point', cap: 300 },
+  agility: { name: 'Agility', text: '+1% movement speed per point', cap: 60 },
+  fortitude: { name: 'Fortitude', text: '0.2% less damage from every blow per point', cap: 200 },
+  spirit: { name: 'Spirit', text: '+2 max mana and +1% skill power per point', cap: 300 },
+  precision: { name: 'Precision', text: '+0.25% critical chance per point', cap: 200 },
 };
-
-// Three branches, each a chain: a skill needs the one before it. cost is in skill points.
-export const BRANCHES = { survivor: 'Survivor', explorer: 'Explorer', warrior: 'Warrior' };
-export const SKILLS = [
-  { id: 'forager', branch: 'survivor', cost: 1, name: 'Bountiful', text: '20% chance of one extra from anything you gather' },
-  { id: 'iron_stomach', branch: 'survivor', cost: 2, name: 'Hearty meals', text: 'Food fills you 25% more' },
-  { id: 'second_wind', branch: 'survivor', cost: 3, name: 'Second wind', text: 'Energy comes back 40% faster' },
-  { id: 'mender', branch: 'survivor', cost: 4, name: 'Mender', text: 'Health returns twice as fast when fed and watered' },
-  { id: 'deep_lungs', branch: 'explorer', cost: 1, name: 'Deep lungs', text: 'Hold your breath 50% longer' },
-  { id: 'swimmer', branch: 'explorer', cost: 2, name: 'Strong swimmer', text: 'Swimming tires you 40% slower' },
-  { id: 'weatherproof', branch: 'explorer', cost: 3, name: 'Weatherproof', text: 'Frost and heat wear you down 35% slower' },
-  { id: 'pathfinder', branch: 'explorer', cost: 4, name: 'Pathfinder', text: 'Sprinting costs 30% less energy' },
-  { id: 'tough_hide', branch: 'warrior', cost: 1, name: 'Tough hide', text: '+1 armor, always' },
-  { id: 'keen_edge', branch: 'warrior', cost: 2, name: 'Keen edge', text: '+15% damage' },
-  { id: 'tool_care', branch: 'warrior', cost: 3, name: 'Tool care', text: 'Tools and weapons wear out 35% slower' },
-  { id: 'giant_slayer', branch: 'warrior', cost: 4, name: 'Giant slayer', text: '+30% damage to keepers' },
-];
-const SKILL_BY_ID = Object.fromEntries(SKILLS.map((s) => [s.id, s]));
+export const STAT_CAP = 300; // the most any one stat holds before Limit break
 
 // Experience for the things a player does, matched on the start of the recorded event key.
 const XP = [
@@ -36,23 +26,131 @@ const XP = [
 ];
 export const xpFor = (key) => XP.find(([start]) => key.startsWith(start))?.[1] ?? 0;
 
-// Experience needed to go from `level` to the next one.
-export const xpToNext = (level) => 20 + level * 10;
+// What bringing down a creature is worth, by its tier. The Behemoth is a Mythical worth more than most,
+// and each denizen of the countries is worth what its own level is (see mightAt in mythics.js).
+export const KILL_XP = { common: 8, rare: 30, unique: 400, legendary: 4000, mythical: 12000, absolute: 60000 };
+const KILL_XP_OF = { behemoth: 25000, ...DENIZEN_XP };
+export const killXp = (kind, tier) => KILL_XP_OF[kind] ?? KILL_XP[tier] ?? KILL_XP.common;
+
+// Experience needed to go from `level` to the next one: as it always was up to 100, then a slow climb.
+export const xpToNext = (level) => (level < 100 ? 20 + level * 10 : 1020 + (level - 100) * 3);
+
+// The modifiers the tree's ranks (and an active's buffs) add up: every key starts at nothing.
+export const emptyMods = () => ({});
+export const limitMod = (key, value) => (key in MOD_LIMITS ? Math.min(MOD_LIMITS[key], value) : value);
 
 export class Progress {
   constructor(saved = {}) {
-    this.level = Math.max(1, Math.min(MAX_LEVEL, saved.level ?? 1));
-    this.xp = saved.xp ?? 0;
-    this.stats = Object.fromEntries(Object.keys(STATS).map((id) => [id, Math.min(STAT_CAP, saved.stats?.[id] ?? 0)]));
-    this.skills = new Set((saved.skills ?? []).filter((id) => SKILL_BY_ID[id]));
+    this.level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(saved.level ?? 1) || 1));
+    this.xp = Math.max(0, saved.xp ?? 0);
+    // ranks held: a save from before ranks lists the ids it has, each at rank one
+    this.ranks = new Map();
+    const skills = saved.skills;
+    if (Array.isArray(skills)) for (const id of skills) if (NODE[id]) this.ranks.set(id, 1);
+    if (skills && !Array.isArray(skills) && typeof skills === 'object') {
+      for (const [id, r] of Object.entries(skills)) if (NODE[id] && r >= 1) this.ranks.set(id, Math.min(NODE[id].ranks, Math.floor(r)));
+    }
+    this._mods = null;
     // stat points a class starts with, on top of the one earned at every level
     this.bonus = Math.max(0, Math.min(10, Math.floor(saved.bonus ?? 0)));
+    this.stats = Object.fromEntries(Object.keys(STATS).map((id) => [id, Math.max(0, Math.min(this.cap(id), Math.floor(saved.stats?.[id] ?? 0)))]));
+    // the skill bar: the actives on its six keys
+    this.bar = Array.from({ length: SKILL_SLOTS }, (_, i) => {
+      const id = saved.bar?.[i];
+      return NODE[id]?.active && this.ranks.has(id) ? id : null;
+    });
   }
 
-  toJSON() { return { level: this.level, xp: this.xp, stats: this.stats, skills: [...this.skills], bonus: this.bonus }; }
+  toJSON() { return { level: this.level, xp: this.xp, stats: this.stats, skills: Object.fromEntries(this.ranks), bonus: this.bonus, bar: this.bar }; }
 
-  get statPoints() { return this.level - 1 + this.bonus - Object.values(this.stats).reduce((a, b) => a + b, 0); }
-  get skillPoints() { return Math.floor(this.level / SKILL_EVERY) - [...this.skills].reduce((sum, id) => sum + SKILL_BY_ID[id].cost, 0); }
+  // ---- the tree ----
+  rank(id) { return this.ranks.get(id) ?? 0; }
+  has(id) { return this.rank(id) > 0; }
+
+  // Everything the ranks held add up to, by modifier, before limits (see mod).
+  get mods() {
+    if (!this._mods) {
+      const total = {};
+      for (const [id, r] of this.ranks) for (const [k, v] of Object.entries(NODE[id].mods)) total[k] = (total[k] ?? 0) + v * r;
+      this._mods = total;
+    }
+    return this._mods;
+  }
+
+  mod(key) { return limitMod(key, this.mods[key] ?? 0); }
+
+  get spentSkill() { let sum = 0; for (const [id, r] of this.ranks) sum += NODE[id].cost * r; return sum; }
+  get skillPoints() { return this.level - this.spentSkill; }
+
+  // The tier below in the same branch has at least one rank learned (tier I needs nothing).
+  opened(id) {
+    const node = NODE[id];
+    return !!node && this.level >= node.level && (node.tier === 0 || NODES.some((n) => n.branch === node.branch && n.tier === node.tier - 1 && this.has(n.id)));
+  }
+
+  // Why a node cannot take another rank now, or '' when it can.
+  blocker(id) {
+    const node = NODE[id];
+    if (!node) return 'Unknown';
+    if (this.rank(id) >= node.ranks) return 'Mastered';
+    if (this.level < node.level) return `Opens at level ${node.level}`;
+    if (!this.opened(id)) return 'Learn a skill in the tier below';
+    if (this.skillPoints < node.cost) return `Needs ${node.cost} point${node.cost === 1 ? '' : 's'}`;
+    return '';
+  }
+
+  canLearn(id) { return !this.blocker(id); }
+
+  learn(id) {
+    if (!this.canLearn(id)) return false;
+    const first = !this.has(id);
+    this.ranks.set(id, this.rank(id) + 1);
+    this._mods = null;
+    // a new active goes on the first free key of the skill bar
+    if (first && NODE[id].active && !this.bar.includes(id)) {
+      const free = this.bar.indexOf(null);
+      if (free >= 0) this.bar[free] = id;
+    }
+    return true;
+  }
+
+  // Put a learned active on a key of the skill bar (moving it if it is on another), or clear the key.
+  assign(slot, id) {
+    if (!(slot >= 0 && slot < SKILL_SLOTS)) return false;
+    if (id === null) {
+      this.bar[slot] = null;
+      return true;
+    }
+    if (!NODE[id]?.active || !this.has(id)) return false;
+    const was = this.bar.indexOf(id);
+    if (was >= 0) this.bar[was] = this.bar[slot];
+    this.bar[slot] = id;
+    return true;
+  }
+
+  // Forget every skill and take back the points; the skill bar empties. Stats above the caps the tree
+  // gave come back as stat points.
+  reset() {
+    this.ranks.clear();
+    this._mods = null;
+    this.bar.fill(null);
+    for (const id of Object.keys(this.stats)) this.stats[id] = Math.min(this.stats[id], this.cap(id));
+    // the points Transcend gave go too: take them back from the fullest stats
+    while (this.statPoints < 0) {
+      const [top] = Object.entries(this.stats).sort((a, b) => b[1] - a[1])[0];
+      this.stats[top]--;
+    }
+  }
+
+  // ---- stats ----
+  cap(id) { return (STATS[id]?.cap ?? 0) + (this.mods.statCap ?? 0); }
+  get statPoints() { return this.level - 1 + this.bonus + (this.mods.statPoints ?? 0) - Object.values(this.stats).reduce((a, b) => a + b, 0); }
+
+  raise(stat) {
+    if (!(stat in this.stats) || this.statPoints < 1 || this.stats[stat] >= this.cap(stat)) return false;
+    this.stats[stat]++;
+    return true;
+  }
 
   // Returns how many levels were gained.
   addXp(n) {
@@ -68,35 +166,11 @@ export class Progress {
     return gained;
   }
 
-  raise(stat) {
-    if (!(stat in this.stats) || this.statPoints < 1 || this.stats[stat] >= STAT_CAP) return false;
-    this.stats[stat]++;
-    return true;
-  }
-
-  has(id) { return this.skills.has(id); }
-
-  // The skill before this one in its branch, if any.
-  needs(id) {
-    const chain = SKILLS.filter((s) => s.branch === SKILL_BY_ID[id].branch);
-    return chain[chain.findIndex((s) => s.id === id) - 1] ?? null;
-  }
-
-  canLearn(id) {
-    const skill = SKILL_BY_ID[id], before = skill && this.needs(id);
-    return !!skill && !this.has(id) && this.skillPoints >= skill.cost && (!before || this.has(before.id));
-  }
-
-  learn(id) {
-    if (!this.canLearn(id)) return false;
-    this.skills.add(id);
-    return true;
-  }
-
-  // ---- what the points are worth ----
-  get maxHealth() { return 10 + this.stats.vitality * 0.5; }
-  get maxStamina() { return 10 + this.stats.endurance * 0.5; }
+  // ---- what the points are worth, before gear (the Game adds gear, outfits and sets) ----
+  get maxHealth() { return 10 + this.stats.vitality; }
+  get maxStamina() { return 10 + this.stats.endurance; }
+  get maxMana() { return 20 + this.stats.spirit * 2; }
   get needsScale() { return 1 - this.stats.hardiness * 0.02; }
-  get damageScale() { return (1 + this.stats.strength * 0.04) * (this.has('keen_edge') ? 1.15 : 1); }
+  get damageScale() { return (1 + this.stats.strength * 0.04) * (1 + this.mod('damage')); }
   get speedScale() { return 1 + this.stats.agility * 0.01; }
 }

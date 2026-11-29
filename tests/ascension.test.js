@@ -1,0 +1,392 @@
+import { describe, it, expect, vi } from 'vitest';
+import { Game, ENEMY_KINDS, reachOf } from '../src/game/game.js';
+import { NODES, NODE, ACTIVES, BRANCHES, TREE_COST, describe as describeNode, tierLevel } from '../src/game/skilltree.js';
+import { killXp, STATS } from '../src/game/progress.js';
+import { levelOf, withinReach } from '../src/game/mythics.js';
+import { armourBlock } from '../src/game/items.js';
+
+const newGame = (level = 1) => {
+  const g = new Game({ seed: 1 });
+  g.spawnTimer = g.golemTimer = g.wanderTimer = g.seaTimer = Infinity;
+  g.progress.level = level;
+  g.player.mana = g.maxMana;
+  return g;
+};
+// learn a node and everything it needs: one rank of the first node of every tier below it
+const teach = (g, id, ranks = 1) => {
+  const node = NODE[id];
+  for (let t = 0; t < node.tier; t++) {
+    const first = NODES.find((n) => n.branch === node.branch && n.tier === t);
+    if (!NODES.some((n) => n.branch === node.branch && n.tier === t && g.progress.has(n.id))) expect(g.learnSkill(first.id), first.id).toBe(true);
+  }
+  for (let r = 0; r < ranks; r++) expect(g.learnSkill(id), id).toBe(true);
+};
+// a deep well of mana, for the costlier actives
+const fill = (g) => {
+  for (let i = 0; i < 200; i++) g.raiseStat('spirit');
+  g.player.mana = g.maxMana;
+  return g;
+};
+const aimAt = (g, e) => ({ x: e.x, z: e.z, dx: Math.sign(e.x - g.player.x) || 1, dz: 0 });
+const spawnNear = (g, kind, dx, dz = 0) => g.spawnEnemy(g.player.x + dx, g.player.z + dz, kind);
+const run = (g, seconds, dt = 0.05) => {
+  for (let t = 0; t < seconds; t += dt) {
+    g.player.hunger = g.player.thirst = 10;
+    g.tick(dt);
+  }
+};
+
+describe('the skill tree', () => {
+  it('has eight branches of eight tiers of two, with actives in every branch', () => {
+    expect(Object.keys(BRANCHES)).toHaveLength(8);
+    expect(NODES).toHaveLength(128);
+    for (const b of Object.keys(BRANCHES)) {
+      for (let t = 0; t < 8; t++) expect(NODES.filter((n) => n.branch === b && n.tier === t), `${b} ${t}`).toHaveLength(2);
+      expect(ACTIVES.filter((n) => n.branch === b).length, b).toBeGreaterThanOrEqual(2);
+    }
+    expect(ACTIVES.length).toBeGreaterThanOrEqual(24);
+    // the Ascendant opens at 300, and its last tier only at the highest level
+    expect(tierLevel('ascendant', 0)).toBe(300);
+    expect(tierLevel('ascendant', 7)).toBe(1000);
+    expect(TREE_COST).toBeGreaterThan(1200);
+    // every node says what it does, with its numbers filled in
+    for (const n of NODES) for (let r = 1; r <= n.ranks; r++) expect(describeNode(n, r), n.id).not.toMatch(/undefined|NaN|\{|\}/);
+    // the old twelve skills are still there, so old saves keep them
+    for (const id of ['forager', 'iron_stomach', 'second_wind', 'mender', 'deep_lungs', 'swimmer', 'weatherproof', 'pathfinder', 'tough_hide', 'keen_edge', 'tool_care', 'giant_slayer']) expect(NODE[id], id).toBeTruthy();
+  });
+});
+
+describe('stats and the tenths of health', () => {
+  it('turns points into health, mana, critical hits and fortitude', () => {
+    const g = newGame(1000);
+    for (let i = 0; i < 100; i++) g.raiseStat('vitality');
+    for (let i = 0; i < 50; i++) g.raiseStat('spirit');
+    for (let i = 0; i < 100; i++) g.raiseStat('precision');
+    expect(g.maxHealth).toBe(110);
+    expect(g.heart).toBe(11);
+    expect(g.maxMana).toBe(120);
+    expect(g.critChance).toBeCloseTo(0.25);
+    expect(Object.keys(STATS)).toEqual(['vitality', 'endurance', 'hardiness', 'strength', 'agility', 'fortitude', 'spirit', 'precision']);
+    // Fortitude: every blow is lighter
+    const brute = spawnNear(g, 'brute', 2);
+    const blow = (game) => {
+      game.player.health = 1000;
+      game.hurt(10, brute);
+      return 1000 - game.player.health;
+    };
+    const plain = blow(g);
+    for (let i = 0; i < 200; i++) g.raiseStat('fortitude');
+    expect(blow(g)).toBeCloseTo(plain * 0.6);
+  });
+
+  it('counts falls, lava, starving and healing in tenths of max health', () => {
+    const small = newGame(1), big = newGame(1000);
+    for (let i = 0; i < 290; i++) big.raiseStat('vitality');
+    expect(big.maxHealth).toBe(300);
+    for (const g of [small, big]) {
+      g.player.health = g.maxHealth;
+      g.hurt(2 * g.heart); // what the lava does
+    }
+    expect(small.maxHealth - small.player.health).toBeCloseTo(2);
+    expect(big.maxHealth - big.player.health).toBeCloseTo(60);
+  });
+});
+
+describe('experience', () => {
+  it('pays for a kill by the tier of what fell', () => {
+    for (const [kind, want] of [['brute', 30], ['glasswalker', 400], ['hydra', 4000], ['dragon', 12000], ['behemoth', 25000], ['titan', 60000]]) {
+      const g = newGame(1), got = [], gain = g.gainXp.bind(g);
+      g.gainXp = (n) => {
+        got.push(n);
+        gain(n);
+      };
+      g.killEnemy(spawnNear(g, kind, 5));
+      expect(got, kind).toContain(want - 8); // on top of the 8 every kill is worth
+      expect(killXp(kind, ENEMY_KINDS[kind].tier)).toBe(want);
+    }
+  });
+});
+
+describe('the great creatures', () => {
+  it('have a level, and land their blows on the player with their might', () => {
+    expect(levelOf('titan', 'absolute')).toBe(1000);
+    expect(levelOf('behemoth', 'mythical')).toBe(500);
+    expect(levelOf('griffin', 'mythical')).toBe(300);
+    expect(levelOf('gloomling', 'common')).toBe(1);
+    const g = newGame(1), titan = spawnNear(g, 'titan', 6), spec = ENEMY_KINDS.titan;
+    expect(spec.might).toBeGreaterThan(100);
+    g.player.health = 1e7;
+    g.hurt(spec.damage, titan);
+    expect(1e7 - g.player.health).toBeCloseTo(spec.damage * spec.might);
+    // and through half of the armor only
+    g.armor.slots[1] = { id: 'starmetal_chestplate', n: 1 };
+    g.player.health = 1e7;
+    g.hurt(spec.damage, titan);
+    expect(1e7 - g.player.health).toBeCloseTo(spec.damage * spec.might * (1 - armourBlock(g.defense) * 0.5));
+  });
+
+  it('shrug off the stagger of ordinary blows', () => {
+    const g = newGame(1000), titan = spawnNear(g, 'titan', 3), brute = spawnNear(g, 'brute', -3);
+    g.woundEnemy(titan, 1, null, 1, 0, 0.25, 7, { melee: true });
+    g.woundEnemy(brute, 1, null, 1, 0, 0.25, 7, { melee: true });
+    expect(titan.stun).toBeCloseTo(0.05);
+    expect(brute.stun).toBeCloseTo(0.25);
+  });
+
+  it('keep hunts and disasters to what the player can reach', () => {
+    const list = [{ kind: 'titan', tier: 'absolute' }, { kind: 'griffin', tier: 'mythical' }, { kind: 'hydra', tier: 'legendary' }];
+    expect(withinReach(list, 1).map((t) => t.kind)).toEqual(['hydra']); // the least of them, when none is in reach
+    expect(withinReach(list, 260).map((t) => t.kind)).toEqual(['griffin', 'hydra']);
+    expect(withinReach(list, 1000)).toHaveLength(3);
+  });
+});
+
+describe('active skills', () => {
+  it('cost mana, cool down, and say why when they cannot be cast', () => {
+    const g = newGame(30), p = g.player, toasts = [];
+    g.on((type, d) => { if (type === 'toast') toasts.push(d.text); });
+    teach(g, 'fireball');
+    expect(g.progress.bar[0]).toBe('fireball');
+    const brute = spawnNear(g, 'brute', 6);
+    const mana = p.mana;
+    expect(g.castSkill(0, aimAt(g, brute))).toBe(true);
+    expect(p.mana).toBeCloseTo(mana - 12);
+    expect(g.actives.left('fireball')).toBeCloseTo(3);
+    expect(g.castSkill(0, aimAt(g, brute))).toBe(false);
+    expect(toasts.at(-1)).toMatch(/ready in/);
+    expect(g.castSkill(1, aimAt(g, brute))).toBe(false); // nothing on that key
+    run(g, 3.1);
+    p.mana = 5;
+    expect(g.castSkill(0, aimAt(g, brute))).toBe(false);
+    expect(toasts.at(-1)).toMatch(/mana/);
+    // mana comes back: the whole bar in half a minute
+    run(g, 30);
+    expect(p.mana).toBeCloseTo(g.maxMana);
+  });
+
+  it('strike what they should: a burst near and not far, a bolt where it is aimed, lightning that leaps', () => {
+    const g = newGame(200);
+    g.time = 0.7; // night, so nothing is burned by daylight
+    g.player.health = 1e6;
+    teach(g, 'whirlwind');
+    const near = spawnNear(g, 'golem', 2), far = spawnNear(g, 'golem', 9);
+    const hp = ENEMY_KINDS.golem.hp;
+    expect(g.actives.cast('whirlwind', aimAt(g, near))).toBe(true);
+    expect(near.hp).toBeLessThan(hp);
+    expect(far.hp).toBe(hp);
+
+    const h = fill(newGame(400));
+    h.time = 0.7;
+    h.player.health = 1e6;
+    teach(h, 'fireball');
+    teach(h, 'chain_lightning');
+    const target = spawnNear(h, 'golem', 6);
+    expect(h.actives.cast('fireball', aimAt(h, target))).toBe(true);
+    for (let i = 0; i < 40 && h.actives.shots.length; i++) h.actives.tick(0.05);
+    expect(target.hp).toBeLessThan(ENEMY_KINDS.golem.hp);
+    const row = [3, 7, 11].map((dx) => spawnNear(h, 'golem', dx, 3));
+    const before = row.map((e) => e.hp);
+    expect(h.actives.cast('chain_lightning', aimAt(h, row[0]))).toBe(true);
+    row.forEach((e, i) => expect(e.hp, `golem ${i}`).toBeLessThan(before[i]));
+  });
+
+  it('a meteor lands after its fall, and arrows rain for their time', () => {
+    const g = fill(newGame(1000));
+    g.time = 0.7;
+    g.player.health = 1e6;
+    teach(g, 'meteor');
+    const e = spawnNear(g, 'golem', 8);
+    e.hp = 1e6;
+    expect(g.actives.cast('meteor', aimAt(g, e))).toBe(true);
+    g.actives.tick(0.5);
+    expect(e.hp).toBe(1e6); // still falling
+    g.actives.tick(0.8);
+    expect(e.hp).toBeLessThan(1e6);
+    expect(g.actives.zones).toHaveLength(0);
+  });
+
+  it('buffs, wards, the phoenix and deathless keep the character standing', () => {
+    const g = fill(newGame(1000)), p = g.player, brute = spawnNear(g, 'brute', 2);
+    const blow = () => {
+      const before = p.health;
+      g.hurt(4, brute);
+      return before - p.health;
+    };
+    p.health = 1e4;
+    const plain = blow();
+    teach(g, 'iron_skin', 2);
+    expect(g.actives.cast('iron_skin', {})).toBe(true);
+    expect(blow()).toBeCloseTo(plain * 0.5);
+    g.actives.tick(6.1);
+    expect(g.actives.buffs).toHaveLength(0);
+    expect(blow()).toBeCloseTo(plain);
+    // a ward soaks up harm until it is spent
+    teach(g, 'bulwark');
+    p.health = g.maxHealth;
+    expect(g.actives.cast('bulwark', {})).toBe(true);
+    const ward = g.actives.ward.left;
+    expect(ward).toBeCloseTo(0.3 * g.maxHealth);
+    g.hurt(1, brute);
+    expect(p.health).toBe(g.maxHealth);
+    expect(g.actives.ward.left).toBeLessThan(ward);
+    // the phoenix: a blow that would make you faint leaves you standing
+    teach(g, 'phoenix_heart');
+    let fainted = false;
+    g.on((type) => { if (type === 'faint') fainted = true; });
+    g.actives.ward = null;
+    expect(g.actives.cast('phoenix_heart', {})).toBe(true);
+    p.health = 1;
+    g.hurt(1000, brute);
+    expect(fainted).toBe(false);
+    expect(p.health).toBeCloseTo(g.maxHealth * 0.4);
+    // and then it is spent
+    p.health = 1;
+    g.hurt(1000, brute);
+    expect(fainted).toBe(true);
+  });
+
+  it('dash and blink carry the character across open ground', () => {
+    const g = fill(newGame(600)), p = g.player;
+    teach(g, 'dash');
+    teach(g, 'blink');
+    const x = p.x;
+    expect(g.actives.cast('dash', { dx: 1, dz: 0 })).toBe(true);
+    expect(g.actives.immune).toBe(true);
+    for (let i = 0; i < 8; i++) g.actives.tick(0.05);
+    expect(g.actives.immune).toBe(false);
+    expect(Math.abs(p.x - x)).toBeGreaterThan(1);
+    const from = { x: p.x, z: p.z };
+    expect(g.actives.cast('blink', { x: p.x, z: p.z + 8, dx: 0, dz: 1 })).toBe(true);
+    expect(Math.hypot(p.x - from.x, p.z - from.z)).toBeGreaterThan(0.5);
+  });
+
+  it('a mark and an exposed weakness make every blow count for more', () => {
+    const g = fill(newGame(1000)), titan = spawnNear(g, 'titan', 4);
+    titan.hp = 1e7;
+    const hit = () => {
+      const before = titan.hp;
+      g.woundEnemy(titan, 100, null, 0, 0, 0, 0, { melee: true });
+      return before - titan.hp;
+    };
+    const plain = hit();
+    teach(g, 'hunters_mark', 3);
+    expect(g.actives.cast('hunters_mark', aimAt(g, titan))).toBe(true);
+    // (the Beastslayer skills learned on the way add their own share against great creatures)
+    expect(hit()).toBeCloseTo(plain * (1 + g.mod('great')) * 1.3);
+    teach(g, 'expose_weakness');
+    expect(g.actives.cast('expose_weakness', {})).toBe(true);
+    expect(hit()).toBeCloseTo(plain * (1 + g.mod('great')) * 1.3 * 1.5); // the Titan fears a keen edge
+  });
+
+  it('can be forgotten for coins, every point coming back', () => {
+    const g = newGame(100);
+    teach(g, 'mend');
+    expect(g.progress.skillPoints).toBeLessThan(100);
+    expect(g.resetSkills()).toBe(false); // no coins
+    g.inv.add('coin', g.resetCost);
+    expect(g.resetSkills()).toBe(true);
+    expect(g.progress.skillPoints).toBe(100);
+    expect(g.inv.count('coin')).toBe(0);
+    expect(g.progress.bar.every((s) => s === null)).toBe(true);
+  });
+
+  it('come back from a save with their cooldowns, and the mana bar with them', () => {
+    const g = newGame(30);
+    teach(g, 'fireball');
+    g.actives.cast('fireball', { x: g.player.x + 5, z: g.player.z });
+    g.player.mana = 7;
+    const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(again.actives.left('fireball')).toBeGreaterThan(0);
+    expect(again.player.mana).toBe(7);
+    expect(again.progress.bar[0]).toBe('fireball');
+  });
+});
+
+// A strong character of a level against a great creature, the real game loop between them: the
+// character closes in, swings whenever they can, and (when allowed) casts their actives as a player
+// would, saving the life-savers for when they are needed.
+function build(level) {
+  const g = newGame(level), pr = g.progress;
+  for (const b of ['warrior', 'guardian', 'beastslayer', 'survivor', 'ascendant', 'arcanist', 'explorer', 'hunter']) {
+    for (let t = 0; t < 8; t++) for (const n of NODES.filter((x) => x.branch === b && x.tier === t)) while (pr.learn(n.id));
+  }
+  const points = pr.statPoints;
+  for (const [s, f] of Object.entries({ vitality: 0.3, strength: 0.3, fortitude: 0.15, precision: 0.1, spirit: 0.15 })) for (let i = 0; i < Math.floor(points * f); i++) pr.raise(s);
+  const metal = level >= 400 ? 'starmetal' : level >= 150 ? 'diamond' : 'iron';
+  g.inv.slots[0] = { id: metal + '_sword', n: 1 };
+  g.selected = 0;
+  g.armor.slots[0] = { id: metal + '_helmet', n: 1, u: 3 };
+  g.armor.slots[1] = { id: metal + '_chestplate', n: 1, u: 3 };
+  g.armor.slots[3] = { id: metal + '_boots', n: 1, u: 3 };
+  g.player.health = g.maxHealth;
+  g.player.mana = g.maxMana;
+  return g;
+}
+
+// The same dice every run (critical hits, dodges, how creatures wander), so the fights are fair to judge.
+function seeded(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function fight(kind, level, actives, seed = 7) {
+  const dice = vi.spyOn(Math, 'random').mockImplementation(seeded(seed));
+  try {
+    return fightOnce(kind, level, actives);
+  } finally {
+    dice.mockRestore();
+  }
+}
+
+function fightOnce(kind, level, actives) {
+  const g = build(level), p = g.player, e = g.spawnEnemy(p.x + 6, p.z, kind), reach = reachOf(kind), dt = 1 / 20;
+  let t = 0, swing = 0, fainted = false;
+  g.on((type) => { if (type === 'faint') fainted = true; });
+  const order = ['unbreakable', 'phoenix_heart', 'mend', 'rally', 'bulwark', 'iron_skin', 'avatar', 'slayers_oath', 'expose_weakness', 'hunters_mark', 'titan_breaker', 'ground_slam', 'whirlwind'];
+  while (t < 240 && g.enemies.includes(e) && !fainted) {
+    p.hunger = p.thirst = 10;
+    g.tick(dt);
+    t += dt;
+    let d = Math.hypot(e.x - p.x, e.z - p.z);
+    if (d > reach * 0.8) {
+      g.move(((e.x - p.x) / d) * 4.2 * dt, ((e.z - p.z) / d) * 4.2 * dt);
+      d = Math.hypot(e.x - p.x, e.z - p.z);
+    }
+    if (actives) {
+      const share = p.health / g.maxHealth, aim = { x: e.x, z: e.z, dx: (e.x - p.x) / d, dz: (e.z - p.z) / d };
+      const want = (id) => g.progress.has(id) && !g.actives.blocker(id) &&
+        !(id === 'unbreakable' && share > 0.3) && !(['mend', 'rally'].includes(id) && share > 0.55) && !(id === 'phoenix_heart' && share > 0.5) &&
+        !(['titan_breaker', 'ground_slam', 'whirlwind'].includes(id) && d > reach);
+      const id = order.find(want);
+      if (id) g.actives.cast(id, aim);
+    }
+    if ((swing -= dt) <= 0 && d < reach && g.enemies.includes(e)) {
+      g.attack(e);
+      swing = g.swingTime;
+    }
+  }
+  return { won: !g.enemies.includes(e) && !fainted, t };
+}
+
+describe('the balance of the great fights', () => {
+  it('a level-1000 character beats the Unmade Titan with their actives, slowly, and falls without them', () => {
+    const hard = fight('titan', 1000, true);
+    expect(hard.won).toBe(true);
+    expect(hard.t).toBeGreaterThan(50);
+    expect(hard.t).toBeLessThan(160);
+    expect(fight('titan', 1000, false).won).toBe(false);
+  }, 120000);
+
+  it('a level-300 character can bring down a Mythical with their actives, and not with the sword alone', () => {
+    const fair = fight('cyclops', 300, true);
+    expect(fair.won).toBe(true);
+    expect(fair.t).toBeGreaterThan(12);
+    expect(fight('cyclops', 300, false).won).toBe(false);
+    // by level 500 it is a comfortable fight, even without them
+    expect(fight('cyclops', 500, false).won).toBe(true);
+  }, 120000);
+});

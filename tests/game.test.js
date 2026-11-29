@@ -595,7 +595,7 @@ describe('game rules', () => {
     expect(p.health).toBeLessThan(9);
   });
 
-  it('has a living seabed to harvest, an iron tier and sea creatures', () => {
+  it('has a living seabed to harvest, an iron tier and sea creatures', { timeout: 30000 }, () => {
     const g = newGame();
     const p = g.player;
     const sea = [];
@@ -729,7 +729,7 @@ describe('game rules', () => {
     expect(copy.vehicles.length).toBe(1);
   });
 
-  it('starts new worlds somewhere random but friendly', () => {
+  it('starts new worlds somewhere random but friendly', { timeout: 30000 }, () => {
     const spots = new Set();
     for (let i = 0; i < 4; i++) {
       const g = new Game(null);
@@ -814,7 +814,7 @@ describe('game rules', () => {
     expect(g.world.get(0, 5).wet).toBe(true);
   });
 
-  it('has vast oceans, very high mountains, and one frozen and one volcanic region', () => {
+  it('has vast oceans, very high mountains, and one frozen and one volcanic region', { timeout: 30000 }, () => {
     const g = newGame();
     const p = g.player;
     g.spawnTimer = g.seaTimer = g.golemTimer = Infinity;

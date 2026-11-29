@@ -8,7 +8,8 @@ import { CROPS } from '../src/world/crops.js';
 import { WILDLIFE } from '../src/game/wildlife.js';
 import { KEEPERS, carvingId } from '../src/game/keepers.js';
 import { suitsSite, attackWarnings, inWarning, rewardFor } from '../src/game/encounters.js';
-import { Progress, SKILLS, STAT_CAP, MAX_LEVEL, xpToNext } from '../src/game/progress.js';
+import { Progress, STATS, MAX_LEVEL, xpToNext } from '../src/game/progress.js';
+import { TREE_COST } from '../src/game/skilltree.js';
 import { tickSurvival, tickStamina } from '../src/game/survival.js';
 import { STOREY, TOP_LEVEL } from '../src/world/worldstate.js';
 import { ENHANCEMENTS, LOOT, fits } from '../src/game/enhance.js';
@@ -16,6 +17,7 @@ import { MYTHICS_OF, LORE } from '../src/game/mythics.js';
 import { BIOMES, SEABED } from '../src/world/biomes.js';
 import { ENEMY_RIGS } from '../src/render/creatures.js';
 import { ROLES, villagersOf } from '../src/game/villagers.js';
+import { garrisonPosts } from '../src/game/garrison.js';
 import { Worldgen } from '../src/world/worldgen.js';
 import { summarise, eventFor } from '../src/game/summary.js';
 import { cloud, syncWorld, fetchWorld } from '../src/cloud.js';
@@ -328,21 +330,24 @@ describe('vehicles', () => {
 
   it('has a sculpture for every stage of every build, and they are the size of real vehicles', () => {
     const world = buildModels();
+    // a vehicle is its body and its moving parts (wheels, propellers, oars), each built where it sits
+    const whole = (model) => [model, ...(model.rig ?? []).map((p) => p.model)];
     const span = (model, axis) => {
       let lo = Infinity, hi = -Infinity;
-      for (let i = axis; i < model.pos.length; i += 3) { lo = Math.min(lo, model.pos[i]); hi = Math.max(hi, model.pos[i]); }
+      for (const m of whole(model)) for (let i = axis; i < m.pos.length; i += 3) { lo = Math.min(lo, m.pos[i]); hi = Math.max(hi, m.pos[i]); }
       return hi - lo;
     };
+    const size = (model) => whole(model).reduce((n, m) => n + m.pos.length, 0);
     for (const [kind, spec] of Object.entries(VEHICLES)) {
       if (!spec.parts) continue;
       let last = 0;
       for (let stage = 0; stage < spec.parts.length; stage++) {
         const model = world.get(kind + '@' + stage);
         expect(model, kind + '@' + stage).toBeTruthy();
-        expect(model.pos.length, kind + '@' + stage).toBeGreaterThan(last); // each part adds something to see
-        last = model.pos.length;
+        expect(size(model), kind + '@' + stage).toBeGreaterThan(last); // each part adds something to see
+        last = size(model);
       }
-      expect(world.get(kind).pos.length).toBeGreaterThan(last);
+      expect(size(world.get(kind))).toBeGreaterThan(last);
     }
     // a person here is about half a tile wide and a tile and a half tall
     expect(span(world.get('trail_cart'), 0)).toBeGreaterThan(2.4);
@@ -468,30 +473,80 @@ describe('keepers', () => {
 });
 
 describe('levels, stats and skills', () => {
-  it('levels up to 100 and hands out stat and skill points', () => {
+  it('levels up to 1000 and hands out a stat point and a skill point every level', () => {
     const pr = new Progress();
     expect(pr.level).toBe(1);
+    expect(pr.skillPoints).toBe(1); // one to spend from the start
     expect(pr.addXp(xpToNext(1) - 1)).toBe(0);
     expect(pr.addXp(1)).toBe(1);
     expect(pr.statPoints).toBe(1);
-    expect(pr.skillPoints).toBe(0);
-    pr.addXp(xpToNext(2));
-    expect(pr.skillPoints).toBe(1); // level 3
-    expect(pr.addXp(1e9)).toBe(MAX_LEVEL - 3);
-    expect(pr.level).toBe(100);
+    expect(pr.skillPoints).toBe(2);
+    // the climb: as it always was up to level 100, then slowly steeper
+    expect(xpToNext(50)).toBe(520);
+    expect(xpToNext(100)).toBe(1020);
+    expect(xpToNext(999)).toBe(1020 + 899 * 3);
+    expect(pr.addXp(1e12)).toBe(MAX_LEVEL - 2);
+    expect(pr.level).toBe(1000);
     expect(pr.addXp(500)).toBe(0); // nothing past the top
-    expect(pr.statPoints).toBe(99);
-    // a stat stops at its cap, and every skill in the tree can be afforded by level 100
-    for (let i = 0; i < 30; i++) pr.raise('vitality');
-    expect(pr.stats.vitality).toBe(STAT_CAP);
-    expect(pr.maxHealth).toBe(20);
-    expect(pr.learn('keen_edge')).toBe(false); // needs Tough hide first
-    for (const s of SKILLS) expect(pr.learn(s.id), s.id).toBe(true);
-    expect(pr.skillPoints).toBeGreaterThanOrEqual(0);
+    expect(pr.statPoints).toBe(999);
+    expect(pr.skillPoints).toBe(1000);
+    // each stat stops at its own cap
+    for (let i = 0; i < 400; i++) pr.raise('vitality');
+    expect(pr.stats.vitality).toBe(STATS.vitality.cap);
+    expect(pr.maxHealth).toBe(10 + 300);
+    for (let i = 0; i < 50; i++) pr.raise('hardiness');
+    expect(pr.stats.hardiness).toBe(30);
+    // the whole tree is more than a lifetime of points: a build has to choose
+    expect(TREE_COST).toBeGreaterThan(pr.skillPoints);
     const again = new Progress(JSON.parse(JSON.stringify(pr)));
-    expect(again.level).toBe(100);
-    expect(again.has('giant_slayer')).toBe(true);
-    expect(again.stats.vitality).toBe(STAT_CAP);
+    expect(again.level).toBe(1000);
+    expect(again.stats.vitality).toBe(300);
+  });
+
+  it('opens each tier at its level, after a skill in the tier below, and takes ranks', () => {
+    const pr = new Progress({ level: 30 });
+    expect(pr.blocker('keen_edge')).toMatch(/tier below/); // Warrior II needs a Warrior I skill
+    expect(pr.learn('tough_hide')).toBe(true);
+    expect(pr.learn('keen_edge')).toBe(true);
+    expect(pr.blocker('tool_care')).toMatch(/level 75/);
+    expect(pr.blocker('transcend')).toMatch(/level 300/); // the Ascendant starts at 300
+    // ranks: a passive adds up, and stops at its last rank
+    for (let i = 0; i < 5; i++) expect(pr.learn('heavy_hand')).toBe(true);
+    expect(pr.rank('heavy_hand')).toBe(5);
+    expect(pr.learn('heavy_hand')).toBe(false);
+    expect(pr.mod('melee')).toBeCloseTo(0.25);
+    expect(pr.mod('damage')).toBeCloseTo(0.15);
+    // a learned active goes on the first free key of the skill bar
+    expect(pr.learn('whirlwind')).toBe(true);
+    expect(pr.bar[0]).toBe('whirlwind');
+    expect(pr.assign(3, 'whirlwind')).toBe(true);
+    expect(pr.bar[0]).toBe(null);
+    expect(pr.bar[3]).toBe('whirlwind');
+    expect(pr.assign(1, 'tough_hide')).toBe(false); // only actives go on the bar
+    expect(pr.skillPoints).toBe(30 - 1 - 1 - 5 - 1);
+    // saved, and a save from before ranks keeps its skills at rank one
+    const again = new Progress(JSON.parse(JSON.stringify(pr)));
+    expect(again.rank('heavy_hand')).toBe(5);
+    expect(again.bar[3]).toBe('whirlwind');
+    const old = new Progress({ level: 40, skills: ['forager', 'tough_hide', 'nonsense'] });
+    expect(old.rank('forager')).toBe(1);
+    expect(old.has('tough_hide')).toBe(true);
+    expect(old.skillPoints).toBe(38);
+    // forgetting it all gives every point back, and the Transcend points with it
+    const high = new Progress({ level: 400 });
+    high.learn('forager');
+    high.learn('second_wind');
+    high.learn('mend');
+    high.learn('rally');
+    high.learn('field_medic');
+    high.learn('transcend');
+    for (let i = 0; i < high.level - 1 + 10; i++) high.raise(i % 2 ? 'strength' : 'vitality');
+    expect(high.statPoints).toBe(0);
+    high.reset();
+    expect(high.skillPoints).toBe(400);
+    expect(high.statPoints).toBe(0);
+    expect(Object.values(high.stats).reduce((a, b) => a + b, 0)).toBe(399);
+    expect(high.bar.every((s) => s === null)).toBe(true);
   });
 
   it('earns experience from play, and the points change the game', () => {
@@ -504,13 +559,13 @@ describe('levels, stats and skills', () => {
     g.gainXp(1e9);
     expect(g.raiseStat('nonsense')).toBe(false);
 
-    // vitality: more health to fill
+    // vitality: more health to fill, a whole point of it for every point
     for (let i = 0; i < 10; i++) g.raiseStat('vitality');
-    expect(g.maxHealth).toBe(15);
+    expect(g.maxHealth).toBe(20);
     g.player.health = 10;
     g.player.hunger = g.player.thirst = 10;
-    for (let i = 0; i < 400; i++) tickSurvival(g.player, 0.5, false, 1, 0, { maxHealth: g.maxHealth });
-    expect(g.player.health).toBe(15);
+    for (let i = 0; i < 400; i++) tickSurvival(g.player, 0.5, false, 1, 0, { maxHealth: g.maxHealth, heart: g.heart });
+    expect(g.player.health).toBe(20);
 
     // endurance: a bigger pool lasts longer at a sprint
     const plain = { stamina: 10, hunger: 10 }, fit = { stamina: 15, hunger: 10 };
@@ -545,8 +600,8 @@ describe('levels, stats and skills', () => {
 
     // it all comes back from a save
     const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
-    expect(again.progress.level).toBe(100);
-    expect(again.maxHealth).toBe(15);
+    expect(again.progress.level).toBe(MAX_LEVEL);
+    expect(again.maxHealth).toBe(20);
     expect(again.defense).toBe(1);
   });
 });
@@ -1378,8 +1433,8 @@ describe('castle starts, guards and digging', () => {
     g.player.x = castle.x + 0.5;
     g.player.z = castle.z + 5.5;
     g.villagers.tick(0.1);
-    const guards = g.villagers.list.filter((v) => v.guard);
-    expect(guards.length).toBe(3);
+    const guards = g.villagers.list.filter((v) => v.guard && !v.archer); // the archers on the walls are tested in castle-defences
+    expect(guards.length).toBe(garrisonPosts(castle).length);
     expect(guards.every((v) => v.role === 'guard' && v.village === castle.name)).toBe(true);
     g.inv.add('coin', 40);
     expect(g.villagers.trade(guards[0], 'sell', 0)).toBe(true);
@@ -1494,17 +1549,20 @@ describe('castle starts, guards and digging', () => {
 describe('a castle worth the name', () => {
   const castleOf = (g) => g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find((st) => st.kind === 'castle');
 
-  it('stands tall: a gatehouse fifteen tiles high, round towers under spires, wall-walks and a keep', () => {
+  it('stands tall: a gatehouse fifteen tiles high, round towers, wall-walks and a keep', { timeout: 30000 }, () => {
     const g = newGame(), w = g.world, c = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'castle');
     const cx = c.x + c.court.dx, cz = c.z + c.court.dz;
-    // the outer gatehouse: an arch four storeys high and teeth on storey 10, fifteen tiles up
-    for (let l = 0; l <= 4; l++) expect(w.getAt(cx, cz + 45, l)).toBeNull();
-    expect(w.getAt(cx, cz + 45, 5)).toBeTruthy();
+    // the outer gatehouse: a passage three storeys high to the spring of its arch, the crest under the
+    // teeth, and the teeth on storey 10, fifteen tiles up
+    for (let l = 0; l <= 2; l++) expect(w.getAt(cx, cz + 45, l)).toBeNull();
+    expect(w.getAt(cx, cz + 45, 3).t).toBe('great_arch');
+    expect(w.getAt(cx, cz + 44, 3).t).toBe('portcullis');
+    expect(w.getAt(cx, cz + 45, 9).t).toBe('crest_wall');
     expect(w.getAt(cx - 2, cz + 45, 10).t).toBe('battlement');
     expect(10 * STOREY).toBe(15);
-    // a corner tower of the outer ward stands eleven storeys under the widest spire
-    expect(w.getAt(cx + 46, cz + 43, 10)).toBeTruthy();
-    expect(w.getRoof(cx + 43, cz + 43, 10)).toMatch(/^spire.*_3$/);
+    // a corner tower of the outer ward stands eleven storeys, open on top to fight from
+    expect(w.getAt(cx + 46, cz + 43, 10).t).toBe('battlement');
+    expect(w.getAt(cx + 43, cz + 43, 10).t).toBe('ballista_mount');
     // the outer wall: six storeys, teeth on the seventh and a walk behind them
     expect(w.getAt(cx + 20, cz - 45, 5)).toBeTruthy();
     expect(w.getAt(cx + 20, cz - 45, 6).t).toBe('battlement');

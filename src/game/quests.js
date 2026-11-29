@@ -1,9 +1,10 @@
 import { hash2 } from '../core/noise.js';
 import { ITEMS } from './items.js';
 import { ROLES } from './villagers.js';
-import { LORE, WANDERER_OF, TIERS, TIER_NAMES, isGreat } from './mythics.js';
+import { LORE, WANDERER_OF, TIERS, TIER_NAMES, isGreat, withinReach } from './mythics.js';
 import { ENEMY_KINDS, bodyOf } from './game.js';
 import { ENHANCEMENTS } from './enhance.js';
+import { makeChain } from './chains.js';
 
 // Quests: every villager has one job they would like done. It is worked out from who they are and
 // how many jobs they have already had done, so the same villager always asks the same things in the
@@ -43,7 +44,7 @@ const TRAIL_FOUND = 10; // tiles: a trail is found on coming this close to its m
 const CHAIN_FROM = 4; // the tier (Mythical) from which a hunt is a chain of jobs
 const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is this close
 // what a hunt pays, by the tier of the creature: [coins, experience]
-export const BOUNTY = { common: [20, 30], rare: [40, 50], unique: [80, 80], legendary: [150, 120], mythical: [300, 200], absolute: [600, 400] };
+export const BOUNTY = { common: [20, 30], rare: [40, 60], unique: [80, 300], legendary: [150, 2000], mythical: [300, 6000], absolute: [600, 30000] };
 const DELIVER = 0.22; // and how often anyone has a parcel for the next settlement
 const DELIVER_RANGE = 700; // tiles: no further than this
 const BEARINGS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -62,12 +63,14 @@ export class Quests {
     this.active = new Map((saved?.active ?? []).map((q) => [q.id, q]));
     this.done = { ...saved?.done }; // villager id -> jobs done for them
     this.rested = { ...saved?.rested }; // villager id -> the day their last job was done
+    this.chains = { ...saved?.chains }; // Elder id -> chains told to the end
   }
 
   get list() { return [...this.active.values()]; }
 
   // The job this villager has now: the one already taken, a fresh one, or null until tomorrow.
   offer(v) {
+    if (v.role === 'elder' || v.role === 'guildmaster') return null; // they have work of their own: chains and the guild
     if (this.active.has(v.id)) return this.active.get(v.id);
     if (this.rested[v.id] === this.game.day) return null;
     return this.make(v);
@@ -118,28 +121,35 @@ export class Quests {
       if (great) return great;
     }
     const kind = WANDERER_OF[isGreat(trust) || !wanderer ? 'unique' : trust];
+    const hunt = this.lairFor(v.home, kind, roll);
+    if (!hunt) return null;
+    const [coins, xp] = BOUNTY[hunt.tier];
+    return { ...hunt, coins, xp, text: `Hunt the ${hunt.name} (${TIER_NAMES[hunt.tier]}). It lairs ${hunt.far} tiles to the ${hunt.way}, and is marked on your map` };
+  }
+
+  // A lair for a wanderer of this kind, somewhere on dry, open land a good walk from `from` ({x, z}):
+  // the hunt without its pay or words ({ type, kind, name, tier, n, count, x, z, far, way }), or null.
+  lairFor(from, kind, roll) {
     const g = this.game;
     for (let k = 0; k < 8; k++) {
       const a = roll(6) * Math.PI * 2 + k * 0.8, far = LAIR_NEAR + roll(7) * (LAIR_FAR - LAIR_NEAR);
-      const x = Math.floor(v.home.x + Math.cos(a) * far), z = Math.floor(v.home.z + Math.sin(a) * far), t = g.gen.tile(x, z);
+      const x = Math.floor(from.x + Math.cos(a) * far), z = Math.floor(from.z + Math.sin(a) * far), t = g.gen.tile(x, z);
       if (t.water || t.lava || t.ice || t.settled || t.slabs) continue;
-      const tier = ENEMY_KINDS[kind].tier, [coins, xp] = BOUNTY[tier], name = LORE[kind].name;
-      return {
-        type: 'hunt', kind, name, tier, n: 1, count: 0, x: x + 0.5, z: z + 0.5, coins, xp,
-        text: `Hunt the ${name} (${TIER_NAMES[tier]}). It lairs ${Math.round(far)} tiles to the ${bearing(v.home.x, v.home.z, x, z)}, and is marked on your map`,
-      };
+      return { type: 'hunt', kind, name: LORE[kind].name, tier: ENEMY_KINDS[kind].tier, n: 1, count: 0, x: x + 0.5, z: z + 0.5, far: Math.round(far), way: bearing(from.x, from.z, x, z) };
     }
     return null;
   }
 
   // A hunt for the creature of a territory near the village, alive and on land. want: the tier asked
   // for; exact: only that tier, or else (when none of it is near) any lesser great tier. Null if none.
-  territoryHunt(v, roll, want, exact) {
+  // plain: the bare hunt, never turned into a great hunt's chain of jobs (as the guild sets them).
+  territoryHunt(v, roll, want, exact, plain = false) {
     const ter = this.game.territories;
     const near = ter.near(v.home.x, v.home.z, TERRITORY_FAR)
       .filter((t) => !t.sea && ter.alive(t) && Math.hypot(t.x - v.home.x, t.z - v.home.z) >= LAIR_NEAR);
     const same = near.filter((t) => t.tier === want);
-    const list = same.length || exact ? same : near.filter((t) => TIERS.indexOf(t.tier) <= TIERS.indexOf(want));
+    // and none far above the hunter, when there is one nearer their level (see withinReach)
+    const list = withinReach(same.length || exact ? same : near.filter((t) => TIERS.indexOf(t.tier) <= TIERS.indexOf(want)), this.game.progress.level);
     if (!list.length) return null;
     const t = list[(roll(12) * list.length) | 0], far = Math.hypot(t.x - v.home.x, t.z - v.home.z);
     const [coins, xp] = BOUNTY[t.tier], name = LORE[t.kind].name;
@@ -147,7 +157,7 @@ export class Quests {
       type: 'hunt', kind: t.kind, name, tier: t.tier, n: 1, count: 0, x: t.x, z: t.z, territory: t.key, coins, xp,
       text: `Hunt the ${name} (${TIER_NAMES[t.tier]}). It keeps a territory ${Math.round(far)} tiles to the ${bearing(v.home.x, v.home.z, t.x, t.z)}, marked on your map`,
     };
-    return TIERS.indexOf(t.tier) >= CHAIN_FROM ? this.chain(v, hunt, roll) : hunt;
+    return TIERS.indexOf(t.tier) >= CHAIN_FROM && !plain ? this.chain(v, hunt, roll) : hunt;
   }
 
   // A great hunt: the steps that lead up to facing a creature of the Mythical tier or above.
@@ -191,25 +201,61 @@ export class Quests {
     };
   }
 
-  // A step of a chain is done: the job becomes its next step.
+  // A step of a chain is done: the job becomes its next step. A parcel to carry is handed over now.
   advance(q) {
     const next = q.chain.steps[++q.chain.at];
-    for (const key of ['item', 'kind', 'name', 'x', 'z', 'count', 'territory']) delete q[key];
+    for (const key of ['item', 'kind', 'name', 'x', 'z', 'count', 'territory', 'least', 'to', 'toName', 'far', 'way']) delete q[key];
     Object.assign(q, next);
+    if (q.type === 'deliver' && this.game.inv.add('parcel', 1) > 0) this.game.toast('No room for the parcel: make some, then speak to the one who gave you the job');
     this.game.toast(`${q.title}, step ${q.chain.at + 1} of ${q.chain.steps.length}: ${q.text}`);
+    this.game.emit('inv');
     this.game.emit('quest', { quest: q, state: 'step' });
   }
 
-  // Once a second: a trail is found on reaching its mark, and a hunted creature is at its lair
-  // whenever the hunter comes near it.
+  // A step of an Elder's chain is done: it pays its share and the chain goes on, or ends.
+  stepDone(q) {
+    const g = this.game;
+    if (this.last(q)) return this.reward(q);
+    g.gainXp(q.stepXp ?? 0);
+    this.advance(q);
+  }
+
+  // The jobs carried for villagers and Elders, and the guild quests (the trial apart): each has its own limit.
+  get jobCount() { return this.list.filter((q) => !q.guild).length; }
+  get guildCount() { return this.list.filter((q) => q.guild && !q.trial).length; }
+
+  // Where a job that is done goes to be handed in, in words.
+  backTo(q) { return q.guild ? 'hand it in at any guild board' : `go back to ${q.giver} in ${q.village}`; }
+
+  // Dry, open ground near a point, for a trail to be found at.
+  groundNear(x, z) {
+    const g = this.game;
+    for (let ring = 0; ring <= 12; ring += 3) {
+      for (let i = 0; i < 8; i++) {
+        const tx = Math.floor(x + Math.cos(i * 0.785) * ring), tz = Math.floor(z + Math.sin(i * 0.785) * ring), t = g.gen.tile(tx, tz);
+        if (!t.water && !t.lava && !t.settled) return [tx + 0.5, tz + 0.5];
+      }
+    }
+    return [x, z];
+  }
+
+  // Once a second: a trail is found on reaching its mark, a hunted creature is at its lair whenever
+  // the hunter comes near it, and the steps of an Elder's chain that are done move on by themselves.
   tick(dt) {
     if ((this.wait = (this.wait ?? 0) - dt) > 0) return;
     this.wait = 1;
     const g = this.game, p = g.player;
-    for (const q of this.active.values()) {
+    for (const q of [...this.active.values()]) {
       if (q.type === 'track' && Math.hypot(q.x - p.x, q.z - p.z) <= TRAIL_FOUND) {
-        g.gainXp(10);
-        this.advance(q);
+        if (q.elder) this.stepDone(q);
+        else {
+          g.gainXp(10);
+          this.advance(q);
+        }
+        continue;
+      }
+      if (q.elder && (q.type === 'slay' || q.type === 'hunt') && q.count >= q.n) {
+        this.stepDone(q);
         continue;
       }
       // (a creature that keeps a territory is woken by the territory itself, not called out here)
@@ -231,19 +277,25 @@ export class Quests {
     }
   }
 
-  // A creature has fallen: was it one that somebody wanted hunted?
+  // A creature has fallen: was it one that somebody wanted hunted, or of a tier somebody wanted seen off?
   slain(e) {
+    const tier = TIERS.indexOf(ENEMY_KINDS[e.kind]?.tier ?? 'common');
     for (const q of this.active.values()) {
+      if (q.type === 'slay' && q.least && q.count < q.n && tier >= TIERS.indexOf(q.least)) {
+        q.count++;
+        if (q.count >= q.n && !q.elder) this.game.toast(`${q.guild ? 'Guild quest' : 'Job'} done: ${this.backTo(q)}`);
+        continue;
+      }
       if (q.type !== 'hunt' || q.count >= q.n || (e.quest !== q.id && e.kind !== q.kind)) continue;
       q.count = q.n;
-      this.game.toast(`The ${q.name} is dead. Go back to ${q.giver} in ${q.village}`);
+      this.game.toast(`The ${q.name} is dead${q.elder ? '' : `. ${this.backTo(q)[0].toUpperCase()}${this.backTo(q).slice(1)}`}`);
     }
   }
 
   accept(v) {
     const g = this.game, q = this.offer(v);
     if (!q || this.active.has(v.id)) return false;
-    if (this.active.size >= MAX_QUESTS) {
+    if (this.jobCount >= MAX_QUESTS) {
       g.toast(`You are already on ${MAX_QUESTS} jobs. Finish one or give one up first`);
       return false;
     }
@@ -255,6 +307,46 @@ export class Quests {
     g.toast(`Job taken for ${v.name}: ${q.text}`);
     g.emit('inv');
     g.emit('quest', { quest: q, state: 'taken' });
+    return true;
+  }
+
+  // ---- an Elder's chains ----
+  // The chain an Elder has: the one already taken, or the next they have to tell.
+  chainOffer(v) { return this.active.get('chain:' + v.id) ?? makeChain(this.game, v, this.chains[v.id] ?? 0); }
+
+  acceptChain(v) {
+    const g = this.game, q = this.chainOffer(v);
+    if (this.active.has(q.id)) return false;
+    if (this.jobCount >= MAX_QUESTS) {
+      g.toast(`You are already on ${MAX_QUESTS} jobs. Finish one or give one up first`);
+      return false;
+    }
+    if (q.type === 'deliver' && g.inv.add('parcel', 1) > 0) {
+      g.toast('No room to carry the parcel');
+      return false;
+    }
+    this.active.set(q.id, q);
+    g.toast(`${q.title} (rank ${q.rank}), step 1 of ${q.chain.steps.length}: ${q.text}`);
+    g.emit('inv');
+    g.emit('quest', { quest: q, state: 'taken' });
+    return true;
+  }
+
+  // Hand the Elder what a step asked to be brought. Returns true when it was taken.
+  turnInChain(v) {
+    const q = this.active.get('chain:' + v.id);
+    if (!q || q.type !== 'fetch' || !this.ready(q)) return false;
+    this.game.inv.remove(q.item, q.n);
+    this.stepDone(q);
+    return true;
+  }
+
+  // Hand a guild quest in at a board or to a guild master. Returns true when it was taken.
+  turnInGuild(id) {
+    const q = this.active.get(id);
+    if (!q?.guild || q.trial || !this.ready(q)) return false;
+    if (q.type === 'fetch') this.game.inv.remove(q.item, q.n);
+    this.reward(q);
     return true;
   }
 
@@ -290,13 +382,14 @@ export class Quests {
   // Speaking to someone: if they live where a parcel is bound for, it is handed over.
   deliver(v) {
     const g = this.game, home = v.id.slice(0, v.id.lastIndexOf(':'));
-    for (const q of this.active.values()) {
+    for (const q of [...this.active.values()]) {
       if (q.type !== 'deliver' || q.to !== home) continue;
       if (!g.inv.remove('parcel', 1)) {
         g.toast(`${v.name} was expecting a parcel, but you no longer have it`);
         return null;
       }
-      this.reward(q);
+      if (q.elder) this.stepDone(q);
+      else this.reward(q);
       return q;
     }
     return null;
@@ -307,36 +400,43 @@ export class Quests {
     if (!q) return false;
     this.active.delete(id);
     if (q.type === 'deliver') this.game.inv.remove('parcel', 1);
-    this.game.toast(`Gave up the job for ${q.giver}`);
+    this.game.toast(q.guild ? `Gave up the guild quest` : `Gave up the job for ${q.giver}`);
     this.game.emit('inv');
     this.game.emit('quest', { quest: q, state: 'dropped' });
     return true;
   }
 
-  // Things that happen in the world count toward the jobs that ask for them.
+  // Things that happen in the world count toward the jobs that ask for them (a slay of a tier is
+  // counted in slain() instead).
   note(key, n = 1) {
     if (key !== 'kill') return;
     for (const q of this.active.values()) {
-      if (q.type !== 'slay' || q.count >= q.n) continue;
+      if (q.type !== 'slay' || q.least || q.count >= q.n) continue;
       q.count = Math.min(q.n, q.count + n);
-      if (q.count >= q.n) this.game.toast(`Job done: go back to ${q.giver} in ${q.village}`);
+      if (q.count >= q.n) this.game.toast(`Job done: ${this.backTo(q)}`);
     }
   }
 
   reward(q) {
     const g = this.game;
     this.active.delete(q.id);
-    this.done[q.id] = (this.done[q.id] ?? 0) + 1;
-    this.rested[q.id] = g.day;
-    g.give('coin', q.coins);
-    if (q.bonus) g.give(...q.bonus);
-    g.gainXp(q.xp);
-    g.toast(`Job done for ${q.giver}: ${q.coins} coins${q.bonus ? ' and ' + ITEMS[q.bonus[0]].name.toLowerCase() : ''}`);
+    if (q.guild) g.guild.finished(q);
+    else {
+      if (q.elder) this.chains[q.elder] = (this.chains[q.elder] ?? 0) + 1;
+      else {
+        this.done[q.id] = (this.done[q.id] ?? 0) + 1;
+        this.rested[q.id] = g.day;
+      }
+      g.give('coin', q.coins);
+      if (q.bonus) g.give(...q.bonus);
+      g.gainXp(q.xp);
+      g.toast(`${q.elder ? `${q.title} is done` : `Job done for ${q.giver}`}: ${q.coins} coins${q.bonus ? ' and ' + ITEMS[q.bonus[0]].name.toLowerCase() : ''}`);
+    }
     g.emit('inv');
     g.emit('quest', { quest: q, state: 'done' });
   }
 
   get total() { return Object.values(this.done).reduce((sum, n) => sum + n, 0); }
 
-  toJSON() { return { active: this.list, done: this.done, rested: this.rested }; }
+  toJSON() { return { active: this.list, done: this.done, rested: this.rested, chains: this.chains }; }
 }

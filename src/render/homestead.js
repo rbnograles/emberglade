@@ -37,6 +37,10 @@ export function homesteadModels(m) {
   // battlement: a low parapet with one tooth, so a row of them reads as crenellations from any side
   // Cut on the same grid as a wall, so the faces it presses against its neighbours can be left out.
   m.set('battlement', new Vox().box(0, 0, 0, 3, 1, 3, stone).box(1, 2, 1, 2, 3, 2, stone).box(0, 1, 0, 3, 1, 3, 0xb8bdc4).build(0.25, { ysize: 0.28 }));
+  // the mount a tower's weapon turns on: a squat stone drum with an iron ring (WEAPON_RISE in game.js)
+  const mount = new Vox().box(0, 0, 0, 7, 1, 7, stone).box(1, 2, 1, 6, 2, 6, 0x5a626c);
+  add('ballista_mount', mount);
+  add('cannon_mount', mount);
   // spire: a tall cone that caps a round tower (radius 1 is three tiles across, 3 is seven), with a
   // pennant at its tip. The wider ones have an oak band round the eave.
   const SPIRE_LOOK = {
@@ -58,7 +62,6 @@ export function homesteadModels(m) {
   }
   // a tall pitched roof, one tile deep per course: n rises toward +z, s falls away, the ridge joins them
   const slate = (x, y, z) => [0x4f5f78, 0x5f7090, 0x44526a][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3];
-  // Each tile spans eight voxels. Successive courses meet eight voxels higher.
   // The fill shows only where a roof ends in a gable: dark under slate, brick under clay, and boards
   // under shingles, so a cottage's gable reads as timber.
   const ROOF_LOOK = {
@@ -87,6 +90,7 @@ export function homesteadModels(m) {
   const loop = new Vox().box(0, 0, 0, 3, 5, 3, stone);
   for (let y = 2; y <= 4; y++) for (let z = 0; z <= 3; z++) for (const x of [1, 2]) loop.m.delete(`${x},${y},${z}`);
   m.set('slit_window', loop.build(0.25, { jitter: 0.07 }));
+  greatGateModels(m, stone);
   add('chart_table', legs(new Vox(), 6, 5, 3).box(0, 4, 0, 6, 4, 5, oak)
     .box(1, 5, 1, 5, 5, 4, 0xe9d19b).box(2, 5, 2, 4, 5, 2, 0x739aa0).set(4, 6, 3, brass));
   const RISE = 6;
@@ -125,6 +129,14 @@ export function homesteadModels(m) {
   add('shelf', shelf);
   add('cabinet', new Vox().box(0, 0, 0, 6, 8, 3, edge).box(0, 1, 4, 2, 7, 4, oak)
     .box(4, 1, 4, 6, 7, 4, oak).set(2, 4, 5, brass).set(4, 4, 5, brass));
+  // the guild's notice board: two posts and a plank face under a little roof, pinned all over with
+  // quests, and the guild's red seal at the top
+  const board = new Vox().box(0, 0, 2, 0, 12, 2, edge).box(7, 0, 2, 7, 12, 2, edge)
+    .box(0, 4, 2, 7, 11, 2, honey).box(-1, 12, 1, 8, 12, 3, oak).box(0, 13, 2, 7, 13, 2, oak);
+  for (const [x, y, w, h, c] of [[1, 5, 2, 2, 0xf2efe6], [4, 5, 2, 1, 0xf2e2b8], [1, 8, 1, 2, 0xe8d8a8], [3, 8, 2, 2, 0xf2efe6], [6, 7, 1, 3, 0xf2e2b8]]) {
+    board.box(x, y, 3, x + w - 1, y + h - 1, 3, c);
+  }
+  add('guild_board', board.set(3, 10, 3, 0xc0392b).set(4, 10, 3, 0xc0392b));
   add('lamp', new Vox().box(0, 0, 0, 2, 0, 2, edge).box(1, 1, 1, 1, 5, 1, brass)
     .box(0, 6, 0, 2, 8, 2, 0xffcd77).box(0, 9, 0, 2, 9, 2, edge));
   const planter = new Vox().box(0, 0, 0, 7, 2, 2, oak);
@@ -230,4 +242,88 @@ export function homesteadModels(m) {
     .box(x - 1, 0, -3, x + 1, 2, -3, edge).box(x - 1, 0, 3, x + 1, 2, 3, edge);
   add('axle', axle(new Vox(), 0));
   add('trail_cart', axle(axle(hull(), -3), 3).box(0, 3, -1, 1, 3, 1, 0x9b5140), 0.18);
+}
+
+// ---- the great gate of a castle's outer ward ----
+// Built on the tile's centre (not centred on their own extent), so carving can stand proud of the
+// wall face toward +z, the side the front of anything faces, and the piece still sits on its tile.
+const DRESSED = [0xd3cdbd, 0xc6c0af, 0xbab4a3];
+const GOLD = 0xd9a441, GOLD_D = 0xb07f2a, GRILLE = 0x3f4652, GLOW = 0xffd27a;
+
+function greatGateModels(m, stone) {
+  const fixed = (id, v) => m.set(id, v.build(0.125, { center: false }));
+  const dressed = (x, y, z) => DRESSED[Math.abs(x + y * 2 + z) % 3];
+  const body = () => new Vox().box(-4, 0, -4, 3, 11, 3, stone);
+
+  // The great arch spans the passage's three tiles, springing from the top of the ground storey: an
+  // ellipse twelve voxels to either side and ten high, so the passage stands two storeys tall at its
+  // middle. Each tile is one slice: col 0 the left haunch, 1 the crown, 2 the right haunch. Voussoirs
+  // and a keystone stand proud on the front, and a rib under each slice's front edge makes a row of
+  // slices a ribbed vault. With a grille, a raised portcullis hangs its teeth in the top of the arch.
+  const arch = (col, grille) => {
+    const v = new Vox();
+    for (let vx = 0; vx < 8; vx++) {
+      const sx = col * 8 + vx + 0.5 - 12, x = vx - 4, bar = (col * 8 + vx) % 3 === 1;
+      for (let y = 0; y < 12; y++) {
+        const r = Math.hypot(sx / 12, (y + 0.5) / 10); // under 1 is the opening
+        if (r >= 1) {
+          v.box(x, y, -4, x, y, 3, r < 1.12 ? dressed : stone);
+          const k = Math.floor(Math.atan2((y + 0.5) / 10, sx / 12) / (Math.PI / 9));
+          if (r < 1.32) v.set(x, y, 4, DRESSED[k % 2 ? 0 : 2]);
+        } else if (r >= 0.92) v.box(x, y, 2, x, y, 3, dressed);
+        else if (grille && y >= 2 && (bar || y % 3 === 0)) v.box(x, y, -1, x, y, 0, GRILLE);
+      }
+      v.set(x, 11, 4, DRESSED[1]); // the string course over the arch
+    }
+    if (col === 1) v.box(-1, 8, 2, 0, 11, 5, 0xe8dfc6).box(-1, 9, 5, 0, 9, 5, GOLD); // the keystone
+    return v;
+  };
+  ['great_arch_l', 'great_arch', 'great_arch_r'].forEach((id, col) => fixed(id, arch(col, false)));
+  ['portcullis_l', 'portcullis', 'portcullis_r'].forEach((id, col) => fixed(id, arch(col, true)));
+
+  // the jambs: a fluted pillar on the ground storey, a lantern on its bracket above it
+  fixed('arch_pilaster', body().box(-3, 0, 4, 2, 1, 5, dressed)
+    .box(-2, 2, 4, 1, 8, 4, (x) => [DRESSED[2], DRESSED[0], DRESSED[1], DRESSED[2]][x + 2])
+    .box(-3, 9, 4, 2, 10, 5, dressed).box(-2, 10, 5, 1, 10, 5, GOLD)
+    .box(-4, 11, 4, 3, 11, 4, DRESSED[1]));
+  fixed('arch_pilaster_top', body().box(-1, 7, 4, 0, 9, 4, iron).box(-1, 8, 5, 0, 8, 6, iron)
+    .box(-1, 7, 5, 0, 7, 6, GRILLE).box(-1, 4, 5, 0, 6, 6, GLOW).box(-1, 3, 5, 0, 3, 6, GRILLE)
+    .box(-4, 11, 4, 3, 11, 4, DRESSED[1]));
+
+  // the front of the hall over the gate: corbels carry a band the battlements stand above
+  const corbelled = () => {
+    const v = body();
+    for (const x of [-3, 1]) v.box(x, 8, 4, x + 1, 8, 4, dressed).box(x, 9, 4, x + 1, 9, 5, dressed);
+    return v.box(-4, 10, 4, 3, 11, 5, dressed);
+  };
+  fixed('corbel_wall', corbelled().box(-1, 3, 3, 0, 7, 3, 0x23262c));
+  for (const [id, field] of [['banner_wall', 0x9c2a2a], ['banner_wall_blue', 0x2a4f9c]]) {
+    const v = corbelled().box(-4, 11, 6, 3, 11, 6, brass);
+    for (let y = 1; y <= 10; y++) for (let x = -3; x <= 2; x++) {
+      if (y === 1 && (x === -1 || x === 0)) continue; // a swallowtail
+      v.set(x, y, 6, x === -3 || x === 2 || y === 10 ? GOLD : field);
+    }
+    fixed(id, v.box(-1, 4, 6, 0, 7, 6, GOLD).box(-2, 5, 6, 1, 6, 6, GOLD));
+  }
+  // the castle's arms over the arch: a quartered shield under a crown
+  const crest = corbelled();
+  for (let y = 1; y <= 7; y++) {
+    const half = y >= 3 ? 3 : y;
+    for (let x = -half; x < half; x++) {
+      const rim = x === -half || x === half - 1 || y === 7 || y === 1;
+      crest.set(x, y, 4, rim ? GOLD_D : x < 0 === y > 4 ? 0x2f4f8f : 0x9c2a2a);
+      if (rim) crest.set(x, y, 5, GOLD);
+    }
+  }
+  fixed('crest_wall', crest.box(-1, 2, 5, 0, 6, 5, GOLD).box(-2, 5, 5, 1, 5, 5, GOLD)
+    .box(-2, 8, 5, 1, 8, 5, GOLD).box(-1, 9, 5, 0, 9, 5, GOLD_D));
+  // a round window of coloured glass in the turret over the gate
+  const rose = body();
+  for (let y = 1; y <= 11; y++) for (let x = -4; x <= 3; x++) {
+    const dx = x + 0.5, dy = y - 6, r = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    if (r < 0.9) rose.set(x, y, 3, GOLD);
+    else if (r < 3.3) rose.set(x, y, 3, Math.abs(Math.sin(a * 4)) < 0.3 ? DRESSED[0] : [0x3b6fb6, 0xb83a3a, 0xe0b040][Math.floor((a + Math.PI) / (Math.PI / 4)) % 3]);
+    else if (r < 4.3) rose.set(x, y, 4, DRESSED[(x + y) & 1 ? 0 : 2]);
+  }
+  fixed('rose_window', rose);
 }
