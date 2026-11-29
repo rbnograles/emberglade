@@ -1,4 +1,4 @@
-import { ITEMS, ARMOR_SLOTS, MAX_DEFENSE } from '../game/items.js';
+import { ITEMS, ARMOR_SLOTS, armourBlock } from '../game/items.js';
 import { RECIPES, ingredients } from '../game/crafting.js';
 import { Inventory } from '../game/inventory.js';
 import { HOTBAR, VEHICLES } from '../game/game.js';
@@ -166,7 +166,7 @@ export class Panels {
       slot.addEventListener('mousedown', () => game.clickArmor(i));
       worn.append(slot);
     });
-    worn.append(el('b', 'armor-total', `Armor ${game.defense}/${MAX_DEFENSE}`));
+    worn.append(el('b', 'armor-total', `Armor ${game.defense} · stops ${Math.round(armourBlock(game.defense) * 100)}%`));
     const trash = el('div', 'slot trash', '✕');
     trash.dataset.label = 'discard';
     trash.dataset.tip ='Pick up a stack and click here to throw it away';

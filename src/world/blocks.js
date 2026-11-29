@@ -12,6 +12,10 @@ export const MATERIALS = {
   copper: { name: 'Copper ore', item: 'copper_ore', hits: 7, tool: 'pickaxe', minDepth: 4, color: 0xd9824a },
   iron: { name: 'Iron ore', item: 'iron_ore', hits: 8, tool: 'pickaxe', minDepth: 8, color: 0x8a3f2c },
   crystal: { name: 'Crystal', item: 'crystal', hits: 9, tool: 'pickaxe', minDepth: 14, color: 0x9fe0ff },
+  silver: { name: 'Silver ore', item: 'silver_ore', hits: 9, tool: 'pickaxe', minDepth: 12, color: 0xdfe6ee },
+  gold: { name: 'Gold ore', item: 'gold_ore', hits: 10, tool: 'pickaxe', minDepth: 16, color: 0xf2c94c },
+  diamond: { name: 'Diamond', item: 'diamond', hits: 12, tool: 'pickaxe', minDepth: 22, color: 0x7fe9f5 },
+  starmetal: { name: 'Starmetal ore', item: 'starmetal_ore', hits: 16, tool: 'pickaxe', minDepth: 27, color: 0x9a7cf0 },
   rime: { name: 'Rimeglass', item: 'rimeglass', hits: 9, tool: 'pickaxe', minDepth: 6, color: 0xbfe6f5 },
   ember: { name: 'Emberglass', item: 'emberglass', hits: 9, tool: 'pickaxe', minDepth: 6, color: 0xff7a1a },
   bedrock: { name: 'Bedrock', item: null, hits: Infinity, tool: null },
@@ -19,7 +23,7 @@ export const MATERIALS = {
 // the items that can be laid as blocks, and what they become
 export const PLACEABLE = { dirt: 'earth', stone: 'stone' };
 // how the ore found in a block is shared out, rarest first; an ore not yet deep enough is passed over
-const ORE_SHARE = [['crystal', 0.08], ['iron', 0.22], ['copper', 0.3], ['coal', 0.4]];
+const ORE_SHARE = [['starmetal', 0.02], ['diamond', 0.04], ['gold', 0.06], ['crystal', 0.08], ['silver', 0.12], ['iron', 0.2], ['copper', 0.22], ['coal', 0.26]];
 
 // What the block whose bottom is at height `y` on a tile is made of. The tile is the one the world
 // gives (gen.tile): it knows what the player has laid there (put) and where nature left the

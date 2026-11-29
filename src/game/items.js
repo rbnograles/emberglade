@@ -169,6 +169,42 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   heat_hood: { name: 'Crystal hood', armor: 'head', def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
   heat_suit: { name: 'Crystal suit', armor: 'body', def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
   heat_boots: { name: 'Crystal boots', armor: 'feet', def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
+  // Deep ores, and the gear made from them. Each tier has a pickaxe, an axe, a sword and a suit of
+  // armour; iron, which had only tools, has its armour here too.
+  silver_ore: { name: 'Silver ore' },
+  silver_bar: { name: 'Silver bar' },
+  gold_ore: { name: 'Gold ore' },
+  gold_bar: { name: 'Gold bar' },
+  diamond: { name: 'Diamond', hint: 'From deep in the rock. Makes the hardest edges short of starmetal' },
+  starmetal_ore: { name: 'Starmetal ore', hint: 'From just above the bedrock' },
+  starmetal_bar: { name: 'Starmetal bar' },
+  silver_axe: { name: 'Silver axe', tool: 'axe', power: 3, uses: 800, stack: 1, hint: 'LMB: chop trees' },
+  silver_pickaxe: { name: 'Silver pickaxe', tool: 'pickaxe', power: 3, uses: 800, stack: 1, hint: 'LMB: mine rocks' },
+  silver_sword: { name: 'Silver sword', weapon: 8, uses: 800, stack: 1, hint: 'LMB: attack' },
+  gold_axe: { name: 'Gold axe', tool: 'axe', power: 4, uses: 600, stack: 1, hint: 'LMB: chop trees' },
+  gold_pickaxe: { name: 'Gold pickaxe', tool: 'pickaxe', power: 4, uses: 600, stack: 1, hint: 'LMB: mine rocks' },
+  gold_sword: { name: 'Gold sword', weapon: 9, uses: 600, stack: 1, hint: 'LMB: attack' },
+  diamond_axe: { name: 'Diamond axe', tool: 'axe', power: 5, uses: 2000, stack: 1, hint: 'LMB: chop trees' },
+  diamond_pickaxe: { name: 'Diamond pickaxe', tool: 'pickaxe', power: 5, uses: 2000, stack: 1, hint: 'LMB: mine rocks' },
+  diamond_sword: { name: 'Diamond sword', weapon: 11, uses: 2000, stack: 1, hint: 'LMB: attack' },
+  starmetal_axe: { name: 'Starmetal axe', tool: 'axe', power: 6, uses: 3500, stack: 1, hint: 'LMB: chop trees' },
+  starmetal_pickaxe: { name: 'Starmetal pickaxe', tool: 'pickaxe', power: 6, uses: 3500, stack: 1, hint: 'LMB: mine rocks' },
+  starmetal_sword: { name: 'Starmetal sword', weapon: 13, uses: 3500, stack: 1, hint: 'LMB: attack' },
+  iron_helmet: { name: 'Iron helmet', armor: 'head', def: 3, color: 0xb8c0c8, stack: 1, hint: 'RMB: wear' },
+  iron_chestplate: { name: 'Iron chestplate', armor: 'body', def: 3, color: 0xb8c0c8, stack: 1, hint: 'RMB: wear' },
+  iron_boots: { name: 'Iron boots', armor: 'feet', def: 3, color: 0xb8c0c8, stack: 1, hint: 'RMB: wear' },
+  silver_helmet: { name: 'Silver helmet', armor: 'head', def: 3, color: 0xdfe6ee, stack: 1, hint: 'RMB: wear' },
+  silver_chestplate: { name: 'Silver chestplate', armor: 'body', def: 3, color: 0xdfe6ee, stack: 1, hint: 'RMB: wear' },
+  silver_boots: { name: 'Silver boots', armor: 'feet', def: 3, color: 0xdfe6ee, stack: 1, hint: 'RMB: wear' },
+  gold_helmet: { name: 'Gold helmet', armor: 'head', def: 4, color: 0xf2c94c, stack: 1, hint: 'RMB: wear' },
+  gold_chestplate: { name: 'Gold chestplate', armor: 'body', def: 4, color: 0xf2c94c, stack: 1, hint: 'RMB: wear' },
+  gold_boots: { name: 'Gold boots', armor: 'feet', def: 4, color: 0xf2c94c, stack: 1, hint: 'RMB: wear' },
+  diamond_helmet: { name: 'Diamond helmet', armor: 'head', def: 5, color: 0x7fe9f5, stack: 1, hint: 'RMB: wear' },
+  diamond_chestplate: { name: 'Diamond chestplate', armor: 'body', def: 5, color: 0x7fe9f5, stack: 1, hint: 'RMB: wear' },
+  diamond_boots: { name: 'Diamond boots', armor: 'feet', def: 5, color: 0x7fe9f5, stack: 1, hint: 'RMB: wear' },
+  starmetal_helmet: { name: 'Starmetal helmet', armor: 'head', def: 6, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
+  starmetal_chestplate: { name: 'Starmetal chestplate', armor: 'body', def: 6, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
+  starmetal_boots: { name: 'Starmetal boots', armor: 'feet', def: 6, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
   copper_helmet: { name: 'Copper helmet', armor: 'head', def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
   copper_chestplate: { name: 'Copper chestplate', armor: 'body', def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
   copper_boots: { name: 'Copper boots', armor: 'feet', def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
@@ -178,5 +214,8 @@ export const ARMOR_SLOTS = ['head', 'body', 'feet', 'back'];
 export const BASE_STORAGE = 9; // storage slots without a bag (the hotbar is extra)
 export const FLASK_DRINKS = 3;
 export const MAX_DEFENSE = 6;
+// The share of a blow that armour stops. A tenth for each point up to 6 (a full copper suit), as
+// it always was; past that each point helps a little less, toward three quarters for the best.
+export const armourBlock = (defense) => (defense <= 6 ? Math.max(0, defense) * 0.1 : 0.6 + (0.3 * (defense - 6)) / (defense + 6));
 
 export const stackSize = (id) => ITEMS[id].stack ?? 99;

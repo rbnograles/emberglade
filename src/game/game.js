@@ -17,7 +17,7 @@ import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../wo
 import { WorldState, STOREY, TOP_LEVEL } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { OBJECTS } from '../world/objects.js';
-import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS } from './items.js';
+import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals } from './goals.js';
@@ -2349,7 +2349,7 @@ export class Game {
     if (this.flying) return;
     const p = this.player;
     amount *= 1 - (VEHICLES[this.vehicle?.kind]?.armor ?? 0); // a tank takes most of the blow
-    p.health = Math.max(0, p.health - amount * (1 - Math.min(0.6, this.defense * 0.1)));
+    p.health = Math.max(0, p.health - amount * (1 - armourBlock(this.defense)));
     if (from) {
       const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
       this.knock = { x: ((p.x - from.x) / d) * 5, z: ((p.z - from.z) / d) * 5, t: 0.14 };
