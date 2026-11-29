@@ -301,9 +301,9 @@ game.on((type, data) => {
     sparks.burst(data.x, data.y + 0.5, data.z, 0xff9a3a, 12, 4);
     sparks.rise(data.x, data.y + 0.3, data.z, 0xb8b2a8, 8, 0.8, 1.6);
     if (Math.hypot(data.x - p.x, data.z - p.z) < 50) sfx('break');
-  else if (type === 'dive' || type === 'surface') {
+  } else if (type === 'dive' || type === 'surface') {
     sfx('splash');
-    particles.burst(p.x, WATER_Y + 0.1, p.z, 0xcfeaff, 10);
+    particles.burst(p.x, game.waterAt(p.x, p.z) + 0.1, p.z, 0xcfeaff, 10);
   }
   else if (type === 'record') {
     if (data.key.startsWith('craft:')) sfx('craft');
@@ -385,7 +385,7 @@ game.on((type, data) => {
     shake = Math.max(shake, 0.45 - away * 0.012);
   } else if (type === 'shellsplash') {
     sfx('splash');
-    particles.burst(data.x, WATER_Y + 0.1, data.z, data.lava ? 0xff7a2a : 0xcfeaff, 16);
+    particles.burst(data.x, game.waterAt(data.x, data.z) + 0.1, data.z, data.lava ? 0xff7a2a : 0xcfeaff, 16);
   } else if (type === 'crash') {
     // a vehicle comes down off an edge: dust, a thump, and a jolt to the view if it was a long way
     sfx(data.hard ? 'break' : 'thunk');
@@ -1084,7 +1084,7 @@ function updateGhost() {
   ghost.material.opacity = ok ? 0.7 : 0.55;
   const tile = game.gen.tile(target.x, target.z);
   const base = def.vehicle ? tile.h : game.baseAt(target.x, target.z);
-  const y = def.roof ? base + 1.55 : def.vehicle && !VEHICLES[what].land && tile.water ? WATER_Y + VEHICLES[what].float : base + 0.02;
+  const y = def.roof ? base + 1.55 : def.vehicle && !VEHICLES[what].land && tile.water ? tile.h + VEHICLES[what].float : base + 0.02;
   if (what !== 'door') {
     ghost.position.set(target.x + 0.5, y, target.z + 0.5);
     // turned the way it will stand: stairs by the way they climb, the rest by where the front is
@@ -1272,7 +1272,7 @@ function step(dt) {
   // In first person the world body is always hidden; enclosed vehicles also hide it in third person.
   const presentation = firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null);
   playerModel.group.visible = !presentation.hidePlayer;
-  $('underwater').style.opacity = submerged ? Math.min(0.38, 0.16 + (WATER_Y - p.y) * 0.03) : 0;
+  $('underwater').style.opacity = submerged ? Math.min(0.38, 0.16 + (game.waterAt(p.x, p.z) - p.y) * 0.03) : 0;
   // from below, the surface thins out so the diver and the seabed stay clear
   const waterOpacity = chunks.waterMat.opacity;
   chunks.waterMat.opacity = waterOpacity + ((submerged ? 0.28 : 0.68) - waterOpacity) * Math.min(1, dt * 5);
@@ -1284,7 +1284,7 @@ function step(dt) {
   // a jet ski under way throws up spray from its stern
   if (riding?.kind === 'jetski' && moving && Math.random() < dt * 24) {
     const back = VEHICLES.jetski.halfLength + 0.2, dir = riding.dir ?? 0;
-    particles.burst(riding.x - Math.cos(dir) * back, WATER_Y + 0.15, riding.z + Math.sin(dir) * back, 0xe8f6ff, 3);
+    particles.burst(riding.x - Math.cos(dir) * back, game.waterAt(riding.x, riding.z) + 0.15, riding.z + Math.sin(dir) * back, 0xe8f6ff, 3);
   }
   if (wasGrounded && p.vy > 0) sfx('jump');
   // footsteps, quicker when sprinting

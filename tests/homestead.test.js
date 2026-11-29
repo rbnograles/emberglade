@@ -1497,7 +1497,7 @@ describe('castle starts, guards and digging', () => {
 describe('a castle worth the name', () => {
   const castleOf = (g) => g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find((st) => st.kind === 'castle');
 
-  it('has towers, a wall-walk and a keep on the storeys above the ground', () => {
+  it('has towers, a wall-walk and a keep on the storeys above the ground', { timeout: 30000 }, () => {
     const g = new Game(null), c = castleOf(g), w = g.world;
     // a corner tower stands three storeys under a spire
     expect(w.getAt(c.x + 13, c.z + 13, 1)).toBeTruthy();

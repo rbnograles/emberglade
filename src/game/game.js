@@ -25,6 +25,7 @@ import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../wo
 import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
+import { FALL_MIN } from '../world/landforms.js';
 import { OBJECTS } from '../world/objects.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { rangedOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
@@ -179,6 +180,8 @@ export class Game {
       else this.gen.setGround(x, z, { ...place(col, col.h, col.h + by), put: [[col.h, col.h + by, 'earth']] });
     }
     this.world = new WorldState(this.gen, save?.world, save?.floors, save?.roofs, save?.upper, keepGround ? save?.torches : null);
+    // in a world saved before rivers, the floor of a canyon that the player has changed is not flooded
+    if (save && !save.rivers) this.gen.keepDry = (x, z) => this.world.touched(x, z);
     this.lastLevel = 0;
     this.buildShift = 0; // storeys above (+) or below (-) the player's own that building is aimed at
     this.armor = new Inventory(ARMOR_SLOTS.length, save?.armor); // worn items: head, body, feet
@@ -433,7 +436,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(),
@@ -452,7 +455,7 @@ export class Game {
   // In a submarine below the surface (for the underwater look; the crew still has air).
   get underwater() {
     const v = this.vehicle;
-    return this.submerged || (!!v && v.kind === 'submarine' && v.y < WATER_Y + VEHICLES.submarine.float - 0.65);
+    return this.submerged || (!!v && v.kind === 'submarine' && v.y < this.waterAt(v.x, v.z) + VEHICLES.submarine.float - 0.65);
   }
 
   launchProblem(kind, tx, tz) {
@@ -465,7 +468,7 @@ export class Game {
     if (!tile.water || Math.hypot(tx + 0.5 - this.player.x, tz + 0.5 - this.player.z) > REACH + 0.5) {
       return 'Aim at water close to you to launch it';
     }
-    if (spec.dive && WATER_Y - tile.bed < 2) return 'A submarine needs deeper water';
+    if (spec.dive && tile.h - tile.bed < 2) return 'A submarine needs deeper water';
     return vehicleFits(this, kind, tx + 0.5, tz + 0.5, 0) ? null : `It needs ${spec.dive ? 'deep' : 'open'} water with room to float: about ${size}`;
   }
 
@@ -479,7 +482,7 @@ export class Game {
     }
     this.inv.removeAt(this.selected, 1);
     // a vehicle that was picked up comes back with the fuel and condition it left with
-    const v = normalizeVehicle({ id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : WATER_Y + VEHICLES[kind].float, dir: 0, fuel: held.fuel, hp: held.hp });
+    const v = normalizeVehicle({ id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : this.waterAt(tx + 0.5, tz + 0.5) + VEHICLES[kind].float, dir: 0, fuel: held.fuel, hp: held.hp });
     if (held.drive) v.drive = held.drive;
     if (held.plate) v.plate = held.plate;
     if (ITEMS[held.id].frame) v.stage = 0; // only the frame so far
@@ -675,16 +678,16 @@ export class Game {
     this.settle(v);
     const p = this.player, spec = VEHICLES[v.kind];
     if (spec.fly) {
-      const top = this.topAt(v.x, v.z), wet = top <= WATER_Y;
-      v.y = wet ? WATER_Y : top;
+      const sea = this.waterAt(v.x, v.z), top = this.topAt(v.x, v.z), wet = top <= sea;
+      v.y = wet ? sea : top;
       delete v.air;
       p.riding = null;
       p.vy = 0;
-      p.y = wet ? this.standY(p.x, p.z, WATER_Y) : top;
+      p.y = wet ? this.standY(p.x, p.z, sea) : top;
       this.emit('ride', { kind: null });
       return;
     }
-    if (!spec.land) v.y = WATER_Y + spec.float;
+    if (!spec.land) v.y = this.waterAt(v.x, v.z) + spec.float;
     this.dismount();
   }
 
@@ -704,7 +707,13 @@ export class Game {
   // The highest thing to stand on at a spot: the ground, the top of any rock over it, or the water.
   topAt(x, z) {
     const t = this.gen.tile(Math.floor(x), Math.floor(z));
-    return Math.max(t.water ? WATER_Y : t.h, ...surfaces(t));
+    return Math.max(t.h, ...surfaces(t)); // a water tile's h is its surface
+  }
+
+  // Where the water is at this spot: the surface of a water tile (the sea's, or a river's or pool's), else sea level.
+  waterAt(x, z) {
+    const t = this.gen.tile(Math.floor(x), Math.floor(z));
+    return t.water ? t.h : WATER_Y;
   }
 
   // For developers: get into a plane on the spot, or land it and step out onto whatever is below.
@@ -718,7 +727,7 @@ export class Game {
       p.vy = 0;
       // onto the highest ground or rock below; over open water, into it
       const top = this.topAt(p.x, p.z);
-      p.y = top <= WATER_Y ? this.standY(p.x, p.z, WATER_Y) : top;
+      p.y = top <= this.waterAt(p.x, p.z) ? this.standY(p.x, p.z, this.waterAt(p.x, p.z)) : top;
       this.emit('ride', { kind: null });
       return true;
     }
@@ -842,11 +851,12 @@ export class Game {
       // F lands it: straight down onto whatever is below, which has to be something to stand on
       const top = this.topAt(v.x, v.z);
       const lava = this.gen.tile(Math.floor(v.x), Math.floor(v.z)).lava;
-      if ((top <= WATER_Y || lava) && !this.vehicleStatus(v).empty) {
+      const sea = this.waterAt(v.x, v.z);
+      if ((top <= sea || lava) && !this.vehicleStatus(v).empty) {
         this.toast(lava ? 'Not onto lava. Fly on and land somewhere cooler' : 'Nowhere to land here. Fly back over land first');
         return false;
       }
-      v.y = Math.max(top, WATER_Y);
+      v.y = Math.max(top, sea);
       delete v.air;
     }
     p.riding = null;
@@ -869,12 +879,12 @@ export class Game {
         }
       }
     }
-    const afloat = spec.land || v.y > WATER_Y + spec.float - 0.65;
+    const afloat = spec.land || v.y > this.waterAt(v.x, v.z) + spec.float - 0.65;
     if (best && afloat) {
       p.x = best[0] + 0.5;
       p.z = best[1] + 0.5;
       p.y = spec.fly ? this.topAt(p.x, p.z) : spec.land ? floorFor(this.gen.tile(best[0], best[1]), v.y, STEP_OFF) ?? this.ground(p.x, p.z) : this.ground(p.x, p.z);
-    } else p.y = this.deepAt(v.x, v.z) ? Math.min(WATER_Y - FLOAT_SINK, v.y) : this.standY(v.x, v.z);
+    } else p.y = this.deepAt(v.x, v.z) ? Math.min(this.waterAt(v.x, v.z) - FLOAT_SINK, v.y) : this.standY(v.x, v.z);
     this.emit('ride', { kind: null });
     return true;
   }
@@ -1000,7 +1010,7 @@ export class Game {
   // Is the water at this spot deep enough that the player has to swim?
   deepAt(x, z) {
     const t = this.gen.tile(Math.floor(x), Math.floor(z));
-    return t.water && WATER_Y - t.bed > SWIM_DEPTH;
+    return t.water && t.h - t.bed > SWIM_DEPTH;
   }
 
   // Are these feet inside one of the hollows dug under the tile's surface? Then what stands on the
@@ -1023,7 +1033,7 @@ export class Game {
     const lip = y + STEP_LIP + 0.02;
     // rock above the tile (an arch, a cave roof, an overhang) can be stood on like any other surface
     const rock = slabTopBelow(t, lip);
-    if (t.water) return Math.max(rock, WATER_Y - t.bed > SWIM_DEPTH ? WATER_Y - FLOAT_SINK : t.bed);
+    if (t.water) return Math.max(rock, t.h - t.bed > SWIM_DEPTH ? t.h - FLOAT_SINK : t.bed);
     // in a hollow dug under the surface, the hollow's floor is the ground
     if (t.hollows && lip < t.h) {
       const floor = surfaceBelow(t, lip);
@@ -1161,13 +1171,16 @@ export class Game {
     return !this.player.riding && this.deepAt(this.player.x, this.player.z) && !this.aloft(this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z)));
   }
   // head under the surface
-  get submerged() { return this.swimming && this.player.y < WATER_Y - FLOAT_SINK - 0.35; }
+  get submerged() { return this.swimming && this.player.y < this.waterAt(this.player.x, this.player.z) - FLOAT_SINK - 0.35; }
 
   // Ledges higher than a small lip stop the player unless they have jumped high enough.
   canEnter(x, z) {
     // rock at body height is a wall, whatever lies under it
     const rockAt = this.gen.tile(Math.floor(x), Math.floor(z)), feet = this.player.y;
     if ((rockAt.slabs || rockAt.hollows) && solidAt(rockAt, feet + STEP_LIP + 0.02, feet + PLAYER_HEIGHT)) return false;
+    // a waterfall cannot be climbed: from a pool into the water above it
+    const here = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
+    if (rockAt.water && this.inWater && rockAt.h - here.h >= FALL_MIN) return false; // (not from a bridge above the water)
     // deep water is open at any depth; the bed pushes a diver up where it rises
     if (this.deepAt(x, z)) return !this.blocked(x, z);
     // from the water you can haul yourself out onto a low bank
@@ -1220,7 +1233,8 @@ export class Game {
         const middle = (x, z) => {
           const tile = this.gen.tile(Math.floor(x), Math.floor(z));
           if (spec.land) return !tile.water && !tile.lava && !this.blocked(x, z) && (this.mountFloor(v, x, z) !== null || (falls(v.kind) && this.openBelow(v, tile)));
-          return spec.dive ? this.deepAt(x, z) : tile.water;
+          // a boat keeps to one level of water: it cannot go over a waterfall, or up one
+          return spec.dive ? this.deepAt(x, z) : tile.water && Math.abs(tile.h - this.waterAt(v.x, v.z)) < FALL_MIN;
         };
         const ok = (x, z) => middle(x, z) && (dir === null || fits(x, z, dir));
         if (ok(p.x + dx, p.z)) p.x += dx;
@@ -1267,9 +1281,9 @@ export class Game {
       } else if (spec.dive) {
         const bed = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).bed ?? WATER_Y;
         const rate = dive ? -DIVE_SPEED : jump ? RISE_SPEED : 0;
-        v.y = Math.min(WATER_Y + spec.float, Math.max(bed + 0.3, v.y + rate * dt));
+        v.y = Math.min(this.waterAt(p.x, p.z) + spec.float, Math.max(bed + 0.3, v.y + rate * dt));
       } else if (falls(v.kind)) this.vehicleGravity(v, p.x, p.z, dt);
-      else v.y = spec.land ? this.mountFloor(v, p.x, p.z) ?? floorBelow(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), v.y) : WATER_Y + spec.float;
+      else v.y = spec.land ? this.mountFloor(v, p.x, p.z) ?? floorBelow(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), v.y) : this.waterAt(p.x, p.z) + spec.float;
       v.x = p.x;
       v.z = p.z;
       p.y = v.y + spec.seat;
@@ -1277,7 +1291,7 @@ export class Game {
       return;
     }
     if (this.swimming) {
-      const top = WATER_Y - FLOAT_SINK, bed = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).bed;
+      const top = this.waterAt(p.x, p.z) - FLOAT_SINK, bed = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).bed;
       if (p.y > top + 0.05) {
         // dropping in from a bank
         p.vy -= GRAVITY * dt;
@@ -1990,7 +2004,7 @@ export class Game {
     if (!blocks.length) return 'Nothing to mine there';
     // the bed of the sea or a pond, or ground below the waterline right beside one
     if (t.water && y0 < t.h) return 'Water would pour in';
-    if (y0 < WATER_Y && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => this.gen.tile(x + dx, z + dz).water)) return 'Water would pour in';
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => { const n = this.gen.tile(x + dx, z + dz); return n.water && y0 < n.h; })) return 'Water would pour in';
     // taking the block things stand on: a chest or cabinet with things in it is not tipped out
     const holds = (o) => !!o?.items?.some(Boolean);
     if (!t.water && y1 >= t.h && y0 < t.h) {
@@ -3478,7 +3492,11 @@ export class Game {
   // kept. Never below the waterline beside water, nor into bedrock. Returns whether any went.
   cutGround(x, z, y0, y1) {
     const t = this.gen.tile(x, z);
-    if (y0 < WATER_Y && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => this.gen.tile(x + dx, z + dz).water)) y0 = Math.ceil(WATER_Y / BLOCK) * BLOCK;
+    // (the waterline is that of the water beside it: the sea's, or a river's)
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = this.gen.tile(x + dx, z + dz);
+      if (n.water && y0 < n.h) y0 = Math.ceil(n.h / BLOCK) * BLOCK;
+    }
     y0 = Math.max(y0, BEDROCK);
     const col = columnOf(t);
     if (y1 - y0 < BLOCK - 1e-9 || rockBetween(col, y0, y1) <= 0) return false;
@@ -3610,6 +3628,23 @@ export class Game {
     }
   }
 
+  // Water at the lip of a waterfall carries whoever is in it over, into the pool below. The drop is never
+  // more than two tiles, so it does not hurt.
+  carryOverFalls(dt) {
+    const p = this.player;
+    if (p.riding || !this.inWater) return;
+    const tx = Math.floor(p.x), tz = Math.floor(p.z), t = this.gen.tile(tx, tz), fx = p.x - tx, fz = p.z - tz;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = this.gen.tile(tx + dx, tz + dz);
+      if (!n.water || t.h - n.h < FALL_MIN) continue;
+      // the lip: the half of the tile that faces the drop
+      if ((dx ? (dx > 0 ? fx : 1 - fx) : dz > 0 ? fz : 1 - fz) < 0.4) continue;
+      p.x += dx * 3 * dt;
+      p.z += dz * 3 * dt;
+      return;
+    }
+  }
+
   tick(dt, sprinting = false) {
     this.reachMarkers();
     this.time += dt / (DAY_SECONDS * this.rules.dayLength);
@@ -3626,6 +3661,7 @@ export class Game {
       this.move(this.knock.x * dt, this.knock.z * dt);
       if ((this.knock.t -= dt) <= 0) this.knock = null;
     }
+    this.carryOverFalls(dt);
     // rain soaks every tilled plot, once when it starts
     const rain = this.raining;
     if (rain && !this.wasRaining) {
