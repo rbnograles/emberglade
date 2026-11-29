@@ -55,23 +55,44 @@ function tower(rand, ruin) {
     }
     if (!ruin) plan.up(x, z, storeys - 1).roof = roofOf(x, z);
   }
-  // the stair: west side, climbing north from the south end
-  plan.at(-1, 1).obj = placed('stone_stairs', { rotation: 3 });
-  plan.up(-1, 1, 1).floor = null;
-  plan.up(-1, 0, 1).floor = 'wood_floor'; // the landing
+  // The stairs climb north (a stair arrives one level up, a tile north of itself) and their feet are
+  // in the open hall. First flight on the west side, to a landing at the north; walk round the east
+  // side to the foot of the second flight in the middle.
+  plan.at(-1, 0).obj = placed('stone_stairs', { rotation: 3 });
+  plan.up(-1, 0, 1).floor = null;
+  plan.up(-1, -1, 1).floor = 'wood_floor'; // the landing
   if (!ruin) {
-    plan.up(-1, 0, 1).obj = placed('stone_stairs', { rotation: 3 });
-    plan.up(-1, 0, 2).floor = null;
-    plan.up(-1, 1, 2).floor = null;
-    plan.up(-1, -1, 2).floor = 'wood_floor';
-    plan.up(0, 0, 2).obj = placed('lantern');
+    plan.up(0, 0, 1).obj = placed('stone_stairs', { rotation: 3 });
+    plan.up(0, 0, 2).floor = null;
+    plan.up(0, -1, 2).floor = 'wood_floor';
+    plan.up(1, 0, 2).obj = placed('lantern');
     plan.up(1, -1, 2).obj = placed('chart_table');
   } else {
     plan.up(0, 0, 1).obj = placed('chest');
     plan.up(0, 0, 1).floor = 'wood_floor'; // the chest never hangs over a hole
     plan.at(1, -1).obj = placed('planter');
   }
-  plan.at(0, 0).obj = placed(ruin ? 'campfire' : 'table');
+  if (ruin) plan.at(0, 0).obj = placed('campfire');
+  else plan.at(1, 1).obj = placed('table');
+  // the landing and the foot of the stairs are never lost to rot
+  if (ruin) for (const [x, z] of [[-1, -1], [0, 0]]) plan.up(x, z, 1).floor = 'wood_floor';
+  return plan.cells;
+}
+
+// A wreck: the hull of a ship run aground on the beach, seven long and three wide, its
+// planks gapped where the sea has had them, a chest in the hold and the stump of a mast.
+function wreck(rand) {
+  const plan = new Plan();
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      if (dx === 3 && dz !== 0) continue; // the bow narrows
+      const edge = Math.abs(dz) === 1 || dx === -3 || dx === 3, c = plan.at(dx, dz);
+      c.floor = 'wood_floor';
+      if (edge && rand() > 0.3) c.obj = placed('wood_wall');
+    }
+  }
+  plan.at(-1, 0).obj = placed('chest');
+  plan.at(1, 0).obj = placed('fence');
   return plan.cells;
 }
 
@@ -108,10 +129,10 @@ function level(natural, x, z, r, tolerance = 1) {
 // `natural(x, z)`: the untouched terrain. `clear(x, z)`: no settlement near enough to crowd it.
 export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
   if (hash2(cellX, cellZ, seed + 601) >= CHANCE) return null;
-  const roll = hash2(cellX, cellZ, seed + 602), kind = roll < 0.4 ? 'ruin' : roll < 0.75 ? 'lighthouse' : 'pier';
+  const roll = hash2(cellX, cellZ, seed + 602), kind = roll < 0.35 ? 'ruin' : roll < 0.6 ? 'lighthouse' : roll < 0.8 ? 'pier' : 'wreck';
   const x0 = cellX * LCELL + LMARGIN, span = LCELL - LMARGIN * 2;
   const pick = (n) => [x0 + Math.floor(hash2(cellX, cellZ, seed + 610 + n * 2) * span), cellZ * LCELL + LMARGIN + Math.floor(hash2(cellX, cellZ, seed + 611 + n * 2) * span)];
-  const names = { ruin: 'Ruined Tower', lighthouse: 'Lighthouse', pier: 'Pier' };
+  const names = { ruin: 'Ruined Tower', lighthouse: 'Lighthouse', pier: 'Pier', wreck: 'Shipwreck' };
   let n = 0;
   const rand = () => hash2(cellX * 5 + n, cellZ * 11 - n++, seed + 620);
   const make = (x, z, h, extra) => ({ kind, name: names[kind], x, z, h, key: cellX + ',' + cellZ, ...extra });
@@ -146,6 +167,12 @@ export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
         // the deck runs out from the beach, three wide: the beach beside it must not be a wall of rock
         const cells = pier(d), tiles = new Set(cells.keys());
         return make(x, z, 0, { radius: PIER_LENGTH + 1, tiles, cells, dir: d, deck: true });
+      }
+      if (kind === 'wreck') {
+        // lying on the beach, three tiles in from the water's edge
+        const cx = x - dx * 3, cz = z - dz * 3, h = level(natural, cx, cz, 3, 1.5);
+        if (h !== null) return make(cx, cz, h, { radius: 3, cells: wreck(rand) });
+        continue;
       }
       const cx = x - dx * 4, cz = z - dz * 4, h = level(natural, cx, cz, 3, 1.5);
       if (h !== null && LOWLAND.has(natural(cx, cz).biome)) return make(cx, cz, h, { radius: 3, cells: tower(rand, false), lit: true });

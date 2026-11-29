@@ -40,7 +40,20 @@ describe('landmarks', () => {
   });
 
   it('have all three kinds', () => {
-    for (const kind of ['ruin', 'lighthouse', 'pier']) expect(find(kind).lm.kind).toBe(kind);
+    for (const kind of ['ruin', 'lighthouse', 'pier', 'wreck']) expect(find(kind).lm.kind).toBe(kind);
+  });
+
+  it('put a wreck on the beach, with a chest in its hold, and name every landmark for the map', () => {
+    const { g, lm } = find('wreck');
+    expect(lm.name).toBe('Shipwreck');
+    expect(g.floorAt(lm.x, lm.z)).toBe('wood_floor');
+    expect(g.object(lm.x - 1, lm.z)?.t).toBe('chest');
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) expect(g.tile(lm.x + dx, lm.z + dz).water).toBe(false);
+    const near = g.landmarksNear(lm.x, lm.z, 5);
+    expect(near).toContain(lm);
+    expect(near.every((l) => l.name)).toBe(true);
+    g.noLandmarks = true;
+    expect(g.landmarksNear(lm.x, lm.z, 500)).toEqual([]);
   });
 
   it('stand on level, dry ground, and are not on any settlement list', () => {
@@ -64,12 +77,18 @@ describe('landmarks', () => {
     expect(cell(-2, -2).obj.t).toBe('stone_wall');
     expect(cell(0, 0).floor).toBe('stone_floor');
     expect(g.floorAt(lm.x, lm.z)).toBe('stone_floor');
-    expect(cell(-1, 1).obj.t).toBe('stone_stairs');
-    expect(g.upperAt(lm.x + 1, lm.z, 1).floor).toBe('wood_floor');
-    expect(g.upperAt(lm.x - 1, lm.z, 1).obj.t).toBe('stone_stairs');
-    expect(g.upperAt(lm.x, lm.z, 2).obj.t).toBe('lantern');
+    // both flights have open hall at their feet, and a floor at their tops
+    expect(cell(-1, 0).obj.t).toBe('stone_stairs');
+    expect(cell(-1, 1).obj).toBe(null);
+    expect(g.upperAt(lm.x - 1, lm.z, 1).floor).toBe(null);
+    expect(g.upperAt(lm.x - 1, lm.z - 1, 1).floor).toBe('wood_floor');
+    expect(g.upperAt(lm.x, lm.z, 1).obj.t).toBe('stone_stairs');
+    expect(g.upperAt(lm.x, lm.z + 1, 1).floor).toBe('wood_floor');
+    expect(g.upperAt(lm.x, lm.z, 2).floor).toBe(null);
+    expect(g.upperAt(lm.x, lm.z - 1, 2).floor).toBe('wood_floor');
+    expect(g.upperAt(lm.x + 1, lm.z, 2).obj.t).toBe('lantern');
     expect(g.roofAt(lm.x, lm.z) ?? g.upperAt(lm.x, lm.z, 2).roof).toBeTruthy();
-    expect(g.object(lm.x, lm.z)?.t).toBe('table');
+    expect(g.object(lm.x + 1, lm.z + 1)?.t).toBe('table');
     const ruin = find('ruin');
     expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 1).obj.t).toBe('chest');
     expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 2)).toBe(null);
