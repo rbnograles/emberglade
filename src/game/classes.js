@@ -31,7 +31,7 @@ export const CLASSES = {
     name: 'Farmer', motto: 'Plant today, feast all season.',
     text: 'Steady and hardy, with a hoe, a watering can and seed for the first field.',
     stats: { endurance: 2, hardiness: 1 },
-    kit: [['hoe', 1], ['watering_can', 1], ['seeds', 8], ['turnip_seeds', 4]],
+    kit: [['hoe', 1], ['watering_can', 1], ['seeds', 8], ['turnip_seeds', 4], ['corn_seeds', 3], ['carrot_seeds', 3]],
   },
   mariner: {
     name: 'Mariner', motto: 'The sea is only another road.',

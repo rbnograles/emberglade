@@ -32,6 +32,12 @@ export const HOTBAR = 9;
 const ENDLESS_ROWS = 6; // storage rows a bag with no end shows at the least, on top of the first one
 export const CHEST_SLOTS = 18;
 const STEP_LIP = 0.15; // height the player can walk up without jumping
+// How much of the body counts when asking what it would touch. A little under one storey, so that
+// what stands on the floor above is over the head of someone walking beneath it.
+const BODY_REACH = STOREY - 0.1;
+// How high a thing stands above the floor it is on: a wall or a piece of furniture one storey (or
+// its own `top`), a tree far higher than anyone jumps.
+const heightOf = (t) => OBJECTS[t].top ?? (t.startsWith('tree_') ? 6 : STOREY);
 const JUMP_SPEED = 6.2; // about 0.95 units high: clears a 0.5 step comfortably
 const GRAVITY = 20;
 const FALL_SAFE = 11.5; // landing speed (about a two-storey drop) below which a fall does no harm
@@ -518,24 +524,35 @@ export class Game {
   }
 
   // ---- movement ----  // animal: doors count as walls for animals
-  // level: the storey being walked on. Things on other storeys are not in the way; animals and
-  // creatures never leave the ground.
-  blocked(x, z, r = 0.28, animal = false, level = animal ? 0 : this.playerLevel) {
+  // Animals and creatures never leave the ground, so only what stands on it is in their way. The
+  // player is stopped by whatever their body would actually touch: things are judged by height,
+  // not by which storey the feet are nearest. So a jump does not carry anyone through a wall or a
+  // tree, and neither does the raised seat of a vehicle, while someone upstairs still walks over
+  // what stands below and someone below walks under what stands above.
+  blocked(x, z, r = 0.28, animal = false) {
     // a body wider than a tile (the big creatures) can touch things two tiles off
     const cx = Math.floor(x), cz = Math.floor(z), span = r > 0.5 ? Math.ceil(r + 0.5) : 1;
+    const feet = this.player.y + STEP_LIP + 0.02, head = this.player.y + BODY_REACH;
     for (let tz = cz - span; tz <= cz + span; tz++) {
       for (let tx = cx - span; tx <= cx + span; tx++) {
         // whoever walks on rock above a tile is clear of everything standing under it
         const here = this.gen.tile(tx, tz);
         if (!animal && ((here.slabs && this.aloft(here)) || this.under(here))) continue;
-        if (level > 0) {
-          const up = this.world.getAt(tx, tz, level), ud = up && OBJECTS[up.t];
-          if (!ud || ud.stairs) continue;
-          if (ud.block || (up.t === 'gate' && !up.open) || (ud.door && up.open !== true)) {
-            const nx = Math.max(tx, Math.min(x, tx + 1)), nz = Math.max(tz, Math.min(z, tz + 1));
-            if (Math.hypot(x - nx, z - nz) < r) return true;
-          } else if (ud.solid && Math.hypot(x - tx - 0.5, z - tz - 0.5) < r + ud.solid) return true;
-          continue;
+        if (!animal) {
+          // the storeys above the ground: anything there that the body reaches
+          for (let l = 1; l <= TOP_LEVEL; l++) {
+            const base = here.h + l * STOREY;
+            if (base >= head) break;
+            const up = this.world.getAt(tx, tz, l), ud = up && OBJECTS[up.t];
+            if (!ud || ud.stairs || base + heightOf(up.t) <= feet) continue;
+            if (ud.block || (up.t === 'gate' && !up.open) || (ud.door && up.open !== true)) {
+              const nx = Math.max(tx, Math.min(x, tx + 1)), nz = Math.max(tz, Math.min(z, tz + 1));
+              if (Math.hypot(x - nx, z - nz) < r) return true;
+            } else if (ud.solid && Math.hypot(x - tx - 0.5, z - tz - 0.5) < r + ud.solid) return true;
+          }
+          // and what stands on the ground, unless the feet are already clear over the top of it
+          const low = this.world.get(tx, tz);
+          if (low && !here.water && here.h + heightOf(low.t) <= feet) continue;
         }
         if (this.gen.tile(tx, tz).water) {
           // the player wades and swims; animals and creatures stay out of the water

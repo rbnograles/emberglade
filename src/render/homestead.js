@@ -127,6 +127,72 @@ export function homesteadModels(m) {
     m.set(id, m.get(id + days));
     add(id + '_seeds', new Vox().set(0, 0, 0, color).set(2, 0, 1, color).set(1, 0, 3, color));
   }
+  // ---- more of the kitchen garden. Each crop has its own outline at every stage, so a field can be
+  // read from above: corn stands tall, tomatoes climb stakes, carrots are tufts, potatoes low bushes. ----
+  const LEAF = 0x628749, LEAF_L = 0x80a35b, LEAF_D = 0x4f6f3a, FOUR = [[-2, -2], [2, -2], [-2, 2], [2, 2]];
+  // corn: a stalk that climbs a storey high, leaves to either side, and cobs once it is ripe
+  for (let stage = 0; stage <= 4; stage++) {
+    const v = new Vox(), tall = [1, 4, 7, 10, 12][stage];
+    for (const [x, z] of FOUR) {
+      v.box(x, 0, z, x, tall - 1, z, LEAF);
+      for (let y = 2; y < tall; y += 3) v.set(x + (y % 2 ? 1 : -1), y, z, LEAF_L).set(x, y + 1, z + (y % 2 ? -1 : 1), LEAF_L);
+      if (stage >= 3) v.set(x, tall, z, 0xe9dcae); // the tassel
+      if (stage === 4) v.box(x + 1, 6, z, x + 1, 8, z, 0xf2c94c).set(x + 1, 5, z, LEAF_D).box(x - 1, 8, z, x - 1, 9, z, 0xf2c94c);
+    }
+    add('corn' + stage, v);
+  }
+  // carrot: feathery tops, and at the last an orange shoulder pushing out of the soil
+  for (let stage = 0; stage <= 3; stage++) {
+    const v = new Vox();
+    for (const [x, z] of [...FOUR, [0, 0]]) {
+      const ripe = stage === 3;
+      if (ripe) v.box(x, 0, z, x, 0, z, 0xe8872e);
+      const base = ripe ? 1 : 0, tall = [1, 2, 3, 3][stage];
+      v.box(x, base, z, x, base + tall - 1, z, LEAF_L);
+      if (stage >= 1) v.set(x + 1, base + tall - 1, z, LEAF).set(x - 1, base + tall - 1, z, LEAF);
+      if (stage >= 2) v.set(x, base + tall - 1, z + 1, LEAF).set(x, base + tall - 1, z - 1, LEAF).set(x, base + tall, z, LEAF_L);
+    }
+    add('carrot' + stage, v);
+  }
+  // potato: a low, spreading bush; ripe, it flowers white and the tubers show at its foot
+  for (let stage = 0; stage <= 3; stage++) {
+    const v = new Vox().box(-1, 0, 0, 1, 0, 0, LEAF).set(0, 1, 0, LEAF_L);
+    if (stage > 0) {
+      const r = 1.4 + stage * 0.8;
+      v.blob(-1, r * 0.45, -1, r, r * 0.6, r, LEAF, 0.35, 61).blob(1.5, r * 0.4, 1.5, r * 0.8, r * 0.55, r * 0.8, LEAF_D, 0.35, 62);
+    }
+    if (stage === 3) v.set(-3, 0, 2, 0xc9a66b).set(3, 0, -1, 0xc9a66b).set(0, 0, 3, 0xb8935a).set(-2, 3, -1, 0xffffff).set(1, 3, 1, 0xffffff).set(2, 2, -2, 0xf2e6ff);
+    add('potato' + stage, v);
+  }
+  // tomato: a vine tied up a stake, hung with fruit that turns from green to red
+  for (let stage = 0; stage <= 4; stage++) {
+    const v = new Vox();
+    for (const [x, z] of [[-2, -1], [2, 1]]) {
+      const tall = [1, 3, 5, 7, 8][stage];
+      if (stage >= 1) v.box(x, 0, z, x, Math.max(tall, 4) + 1, z, 0x9a7a4c); // the stake
+      v.box(x + 1, 0, z, x + 1, tall - 1, z, LEAF);
+      for (let y = 1; y < tall; y += 2) v.set(x + 2, y, z, LEAF_L).set(x + 1, y, z + (y % 4 === 1 ? 1 : -1), LEAF_L).set(x, y + 1, z - 1, LEAF_D);
+      if (stage >= 3) {
+        const fruit = stage === 4 ? 0xd9432f : 0x9fc45a;
+        v.set(x + 2, 2, z + 1, fruit).set(x, 4, z + 1, fruit).set(x + 2, 5, z - 1, fruit).set(x + 1, 3, z - 1, stage === 4 ? 0xe85a3a : fruit);
+      }
+    }
+    add('tomato' + stage, v);
+  }
+  // what comes off them, their seed, and what the fire makes of them
+  add('carrot', new Vox().box(0, 0, 0, 0, 1, 0, 0xd9772a).box(0, 2, 0, 1, 4, 1, 0xe8872e).box(0, 5, 0, 1, 6, 1, 0xf09a3e)
+    .box(0, 7, 0, 0, 9, 0, LEAF_L).set(1, 8, 1, LEAF).set(-1, 8, 0, LEAF).set(1, 7, 0, LEAF), 0.1);
+  add('potato', new Vox().blob(0, 1.6, 0, 2.6, 1.8, 2.0, 0xc9a66b, 0.25, 63).set(1, 2, 2, 0x8a6a3c).set(-2, 1, 1, 0x8a6a3c).set(0, 3, -1, 0xdcc08a), 0.1);
+  add('corn', new Vox().box(0, 0, 0, 1, 7, 1, (x, y, z) => ((x + y + z) % 3 ? 0xf2c94c : 0xe0b53a)).box(0, 8, 0, 1, 8, 1, 0xf7dd7a)
+    .box(-1, 0, 0, -1, 4, 1, LEAF_L).box(2, 0, 0, 2, 3, 1, LEAF).box(0, 0, -1, 1, 2, -1, LEAF).set(0, 9, 0, 0xe9dcae), 0.1);
+  add('tomato', new Vox().blob(0, 2, 0, 2.5, 2.2, 2.5, 0xd9432f, 0.12, 64).set(-1, 3, 1, 0xf08a70).box(0, 4, 0, 0, 5, 0, LEAF_D).set(1, 4, 0, LEAF).set(-1, 4, 0, LEAF).set(0, 4, 1, LEAF).set(0, 4, -1, LEAF), 0.1);
+  for (const [id, color] of [['carrot', 0xe8872e], ['potato', 0xc9a66b], ['corn', 0xf2c94c], ['tomato', 0xd9432f]]) {
+    add(id + '_seeds', new Vox().set(0, 0, 0, color).set(2, 0, 1, color).set(1, 0, 3, color).set(3, 0, 3, color));
+  }
+  add('roasted_corn', new Vox().box(0, 0, 0, 0, 2, 0, oak).box(-1, 3, -1, 0, 9, 0, (x, y, z) => ((x + y + z) % 3 ? 0xe0a53a : 0x7a4f24)).box(-1, 10, -1, 0, 10, 0, 0xf2c94c), 0.1);
+  add('baked_potato', new Vox().blob(0, 1.6, 0, 2.7, 1.8, 2.1, 0x9a6a3c, 0.2, 65).box(-1, 3, 0, 1, 3, 0, 0xf3e6cc).set(0, 4, 0, 0xf2c94c), 0.1);
+  add('vegetable_stew', new Vox().box(-2, 0, -2, 2, 0, 2, oak).box(-3, 1, -3, 3, 2, 3, honey).box(-2, 2, -2, 2, 2, 2, 0xb8552a)
+    .set(-1, 2, -1, 0xe8872e).set(1, 2, 0, 0xc9a66b).set(0, 2, 1, 0xd9432f).set(-2, 2, 1, 0xe8872e).set(1, 2, -2, 0x80a35b), 0.1);
   const hull = () => new Vox().box(-5, 1, -2, 5, 1, 2, oak).box(-5, 2, -2, 5, 3, -2, honey)
     .box(-5, 2, 2, 5, 3, 2, honey).box(-5, 2, -1, -5, 3, 1, oak);
   add('hull', hull());
