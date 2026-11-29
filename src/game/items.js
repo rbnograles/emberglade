@@ -1,9 +1,15 @@
 import { ROOF_COURSES } from '../world/castle-roofs.js';
 // tool/power: what it harvests. food: hunger restored. place: object id it becomes. stack: max per slot.
 import { KEEPERS, carvingId, carvingName } from './keepers.js';
+import { OUTFIT_LIST } from './outfits.js';
 
 export const ITEMS = {
   ...Object.fromEntries(KEEPERS.map(k => [carvingId(k), { name: carvingName(k), place: carvingId(k), hint: 'RMB: place your keeper carving' }])),
+  ...Object.fromEntries(OUTFIT_LIST.map((outfit) => [outfit.id, {
+    name: outfit.name, outfit: outfit.id, stat: outfit.stat, outfitValue: outfit.value,
+    rarity: outfit.rarity, stack: 1, color: outfit.primary,
+    hint: `RMB: wear (+${outfit.value} ${outfit.stat}). Crafting permanently unlocks its appearance.`,
+  }])),
   ...Object.fromEntries(ROOF_COURSES.map(({ id, name, shape }) => [id, {
     name, roof: true, turnRoof: shape !== 'peak',
     hint: 'Build inward from eave to middle to upper. Slopes form rows, corners turn them, ridges and peaks finish the centre.',

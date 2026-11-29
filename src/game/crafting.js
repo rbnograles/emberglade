@@ -3,11 +3,13 @@ import { ROOF_COURSES } from '../world/castle-roofs.js';
 // pattern: rows of legend characters, '.' = empty. Shaped recipes may sit anywhere in the grid and may be mirrored.
 // shapeless: list of items, any arrangement. station: null, 'workbench' or 'campfire' (must be standing near one).
 import { KEEPERS, carvingId } from './keepers.js';
+import { OUTFIT_LIST } from './outfits.js';
 
 export const GRID = 3;
 const LEGEND = { '#': 'stone', '|': 'stick', W: 'wood', C: 'copper_bar', F: 'fiber', K: 'coal', H: 'hide', I: 'iron_bar', P: 'pearl', X: 'crystal', O: 'coral', S: 'silver_bar', G: 'gold_bar', D: 'diamond', M: 'starmetal_bar' };
 
 export const RECIPES = [
+  ...OUTFIT_LIST.map((outfit) => ({ out: outfit.id, n: 1, shapeless: [...outfit.ingredients], station: outfit.station })),
   ...ROOF_COURSES.map(({ id, shape, tier }) => ({
     out: id, n: 4, station: 'workbench',
     shapeless: [...Array(tier + 1).fill('stone_floor'), 'fiber',

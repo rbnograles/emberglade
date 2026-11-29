@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Game, DAY_SECONDS } from '../src/game/game.js';
 import { DIFFICULTIES, STANDARD_RULES, RULE_FIELDS, normalizeRules, presetOf, rulesFor } from '../src/game/rules.js';
 import { CLASSES, CLASS_POINTS } from '../src/game/classes.js';
-import { DEFAULT_LOOK, LOOK_CHOICES, LOOK_COLOURS, LOOK_TABS, normalizeLook, randomLook, cleanName, normalizeCharacter } from '../src/game/looks.js';
+import { DEFAULT_LOOK, LOOK_CHOICES, LOOK_COLOURS, COLOUR_NAMES, LOOK_TABS, normalizeLook, randomLook, cleanName, normalizeCharacter } from '../src/game/looks.js';
 import { STATS, Progress } from '../src/game/progress.js';
 import { ITEMS } from '../src/game/items.js';
 import { WORLD_TYPES, worldType, seedFrom } from '../src/world/worldtypes.js';
@@ -115,6 +115,8 @@ describe('classes', () => {
     const g = new Game({ seed: 1 });
     expect(g.character).toBe(null);
     expect(g.progress.statPoints).toBe(0);
+    expect(g.wardrobe).toEqual(new Set());
+    expect(g.outfit).toBe(null);
   });
 });
 
@@ -122,7 +124,7 @@ describe('looks', () => {
   it('has a default for every part, offered by the creator exactly once', () => {
     const offered = LOOK_TABS.flatMap(([, keys]) => keys).sort();
     expect(offered).toEqual(Object.keys(DEFAULT_LOOK).sort());
-    for (const key of offered) expect(LOOK_CHOICES[key] ?? LOOK_COLOURS[key], key).toBeTruthy();
+    for (const key of offered) if (key !== 'outfit') expect(LOOK_CHOICES[key] ?? LOOK_COLOURS[key], key).toBeTruthy();
     expect(normalizeLook(DEFAULT_LOOK)).toEqual(DEFAULT_LOOK);
   });
 
@@ -134,10 +136,28 @@ describe('looks', () => {
   });
 
   it('makes random looks that are always valid', () => {
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 100; i++) {
       const look = randomLook();
       expect(normalizeLook(look)).toEqual(look);
+      expect(look.outfit).toBe(null);
     }
+  });
+
+  it('offers inclusive free choices and names every colour for assistive technology', () => {
+    expect(DEFAULT_LOOK).toMatchObject({ cut: 'trail', outfit: null });
+    expect(LOOK_CHOICES.build.map(([id]) => id)).toEqual(['slim', 'average', 'stocky', 'broad', 'soft']);
+    expect(LOOK_CHOICES.style.map(([id]) => id)).toContain('locs');
+    expect(LOOK_CHOICES.style.map(([id]) => id)).toContain('waves');
+    expect(LOOK_CHOICES.style.map(([id]) => id)).toContain('undercut');
+    expect(LOOK_CHOICES.style.map(([id]) => id)).toContain('twinbraids');
+    expect(LOOK_CHOICES.mark.map(([id]) => id)).toEqual(expect.arrayContaining(['vitiligo', 'beauty', 'undereye']));
+    for (const colours of Object.values(LOOK_COLOURS)) for (const colour of colours) expect(COLOUR_NAMES[colour], colour.toString(16)).toBeTruthy();
+  });
+
+  it('keeps legacy appearance while repairing unknown cuts and outfits', () => {
+    const old = normalizeLook({ skin: 0x5c3a26, hair: 0x6b3f24, shirt: 0xd9534f, pants: 0x2f4a6b, style: 'long' });
+    expect(old).toMatchObject({ skin: 0x5c3a26, hair: 0x6b3f24, shirt: 0xd9534f, pants: 0x2f4a6b, style: 'long', cut: 'trail', outfit: null });
+    expect(normalizeLook({ cut: 'spacesuit', outfit: 'not_real' })).toMatchObject({ cut: 'trail', outfit: null });
   });
 
   it('tidies names', () => {
@@ -145,6 +165,19 @@ describe('looks', () => {
     expect(cleanName('   ')).toBe('Wanderer');
     expect(normalizeCharacter({ name: 'X', cls: 'wizard' })).toEqual({ name: 'X', cls: null, look: DEFAULT_LOOK });
     expect(normalizeCharacter(null)).toBe(null);
+  });
+
+  it('keeps only valid wardrobe state and refuses a locked saved cosmetic', () => {
+    const g = new Game({
+      seed: 1,
+      character: { name: 'Ash', cls: null, look: { ...DEFAULT_LOOK, outfit: 'skyfire_sovereign' } },
+      wardrobe: ['foragers_wrap', 'bad', 'foragers_wrap'],
+      outfit: { id: 'worldheart_raiment', n: 1 },
+    });
+    expect(g.wardrobe).toEqual(new Set(['foragers_wrap', 'worldheart_raiment']));
+    expect(g.outfit).toEqual({ id: 'worldheart_raiment', n: 1 });
+    expect(g.character.look.outfit).toBe(null);
+    expect(g.character.look.cut).toBe('trail');
   });
 });
 

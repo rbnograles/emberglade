@@ -1042,6 +1042,28 @@ canvas#game { touch-action: none; }
 #panel .worn .slot[data-label=back], #gear .slot[data-label=back] { --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M4 1h4v1h-4zM3 2h1v2h-1zM8 2h1v2h-1zM2 4h8v7h-8zM1 6h1v3h-1zM10 6h1v3h-1z'/%3E%3C/svg%3E"); }
 #panel .worn .slot:empty::after { bottom: 1px; font-size: 9px; }
 
+/* ---- crafted outfits: the separate Outfit slot and the rarity written on its recipes ---- */
+#panel .worn .outfit-slot { margin-left: 10px; border-style: dashed; border-color: rgba(242, 201, 76, 0.55); }
+#panel .worn .outfit-slot::before { content: ''; position: absolute; left: -8px; top: 6px; bottom: 6px; border-left: 2px solid rgba(255, 246, 227, 0.25); }
+#panel .worn { flex-wrap: wrap; }
+#panel .recipe .outfit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 3px; font-size: 12px; }
+#panel .recipe .outfit-perk { font-weight: 800; color: var(--accent); }
+#panel .recipe .rarity-badge { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; color: var(--rarity, var(--cream)); border: 2px solid currentColor; border-radius: 6px; }
+#panel .recipe .rarity-pips { font-size: 8px; letter-spacing: 1px; }
+#panel .recipe[data-rarity='normal'] { --rarity: #cfc7b8; border-left: 5px solid var(--rarity); }
+#panel .recipe[data-rarity='uncommon'] { --rarity: #7cc46a; border-left: 5px double var(--rarity); }
+#panel .recipe[data-rarity='rare'] { --rarity: #6aa6e8; border-left: 5px dotted var(--rarity); }
+#panel .recipe[data-rarity='epic'] { --rarity: #b588e8; border-left: 5px dashed var(--rarity); }
+#panel .recipe[data-rarity='legendary'] { --rarity: #f2b84c; border-left: 8px double var(--rarity); }
+#panel .recipe[data-rarity='mythic'] { --rarity: #ff7b8f; border-left: 8px ridge var(--rarity); }
+#sheet .outfit-line { margin: 6px 0 0; font-size: 13px; opacity: 0.85; }
+#sheet .stat .outfit-bonus { font-style: normal; font-weight: 700; color: #8fd3ff; }
+@media (pointer: coarse) and (max-width: 640px) {
+  #panel .worn .outfit-slot { margin-left: 8px; }
+  #panel .worn .armor-total { flex-basis: 100%; margin-left: 0; }
+  #panel .recipe .outfit-meta { font-size: 11px; }
+}
+
 /* ---- jobs for villagers: in the trading window, and listed under the goal ---- */
 .relocation.trade .quest { margin-bottom: 14px; padding: 10px 12px; background: rgba(242, 201, 76, 0.08); border: 2px solid rgba(242, 201, 76, 0.3); border-radius: 12px; }
 .relocation.trade .quest .offer { align-items: flex-start; margin: 4px 0 8px; background: none; padding: 0; }

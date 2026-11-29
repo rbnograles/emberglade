@@ -153,6 +153,55 @@
 :is(#front, #menu) .creator .swatch { width: 32px; height: 32px; padding: 0; border: 3px solid rgba(255, 246, 227, 0.2); border-radius: 50%; transition: transform 0.12s; }
 :is(#front, #menu) .creator .swatch.active { border-color: var(--accent); transform: scale(1.14); }
 
+/* ---- history toolbar, accessibility, and the crafted wardrobe ---- */
+.history-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.creator .chosen-name { font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--cream); }
+:is(#front, #menu) .creator :is(button, input):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+:is(#front, #menu) .creator .history-button, :is(#front, #menu) .creator .chip, :is(#front, #menu) .creator .card-button {
+  padding: 6px 12px; font-size: 13px; color: var(--cream); background: rgba(255, 246, 227, 0.1); border: 2px solid rgba(255, 246, 227, 0.16); border-radius: 10px;
+}
+:is(#front, #menu) .creator :is(.history-button, .chip, .card-button):hover:not(:disabled) { border-color: rgba(255, 246, 227, 0.45); }
+:is(#front, #menu) .creator :is(.history-button, .chip, .card-button):disabled { cursor: not-allowed; opacity: 0.45; }
+:is(#front, #menu) .creator .chip.active, :is(#front, #menu) .creator .card-button[aria-pressed='true'] { color: var(--accent); background: rgba(242, 201, 76, 0.12); border-color: var(--accent); }
+:is(#front, #menu) .creator .swatch.active::after { content: '\2713'; display: block; font-size: 15px; line-height: 1; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.wardrobe-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.wardrobe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding-bottom: 6px; }
+.wardrobe-card {
+  display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px; font-size: 12px; background: rgba(255, 246, 227, 0.07);
+  border: 2px solid rgba(255, 246, 227, 0.2); border-radius: 12px; overflow-wrap: anywhere;
+}
+.wardrobe-card img { align-self: center; width: 44px; height: 44px; image-rendering: pixelated; }
+.wardrobe-card.locked img { filter: grayscale(0.8) brightness(0.8); }
+.wardrobe-card.locked { opacity: 0.88; border-style: dashed; }
+.wardrobe-card.previewing { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(242, 201, 76, 0.35); }
+.wardrobe-card.applied { background: rgba(111, 168, 90, 0.18); border-color: #6fa85a; }
+.wardrobe-card .card-name { font-size: 13px; line-height: 1.2; }
+.wardrobe-card .card-perk { font-weight: 800; }
+.wardrobe-card .card-status { font-size: 11.5px; opacity: 0.8; }
+.wardrobe-card .card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 4px; }
+:is(#front, #menu) .creator .wardrobe-card .card-button { flex: 1 1 auto; padding: 5px 8px; font-size: 12px; }
+.rarity-badge { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; padding: 1px 7px; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; border: 2px solid currentColor; border-radius: 6px; }
+.rarity-pips { font-size: 8px; letter-spacing: 1px; }
+/* rarity reads from the word and the pips; the border motif and tint only back it up */
+.wardrobe-card[data-rarity='normal'] { --rarity: #cfc7b8; border-left: 5px solid var(--rarity); }
+.wardrobe-card[data-rarity='uncommon'] { --rarity: #7cc46a; border-left: 5px double var(--rarity); }
+.wardrobe-card[data-rarity='rare'] { --rarity: #6aa6e8; border-left: 5px dotted var(--rarity); }
+.wardrobe-card[data-rarity='epic'] { --rarity: #b588e8; border-left: 5px dashed var(--rarity); }
+.wardrobe-card[data-rarity='legendary'] { --rarity: #f2b84c; border-left: 8px double var(--rarity); }
+.wardrobe-card[data-rarity='mythic'] { --rarity: #ff7b8f; border-left: 8px ridge var(--rarity); box-shadow: inset 0 0 12px rgba(255, 123, 143, 0.18); }
+.wardrobe-card .rarity-badge { color: var(--rarity); }
+@media (max-width: 760px) {
+  .history-bar { gap: 4px; }
+  :is(#front, #menu) .creator .history-button { padding: 6px 9px; font-size: 12px; }
+  :is(#front, #menu) .creator .creator-tabs button { padding: 8px 11px; font-size: 13px; }
+  .wardrobe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(#front, #menu) .creator :is(.history-button, .chip, .card-button, .style, .creator-tabs button) { min-height: 40px; }
+  :is(#front, #menu) .creator .swatch { width: 40px; height: 40px; }
+}
+@media (max-height: 560px) {
+  :is(#front, #menu) .creator .history-button { padding: 3px 8px; font-size: 11px; min-height: 0; }
+}
+
 .class-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
 :is(#front, #menu) .creator .class-card { display: flex; flex-direction: column; gap: 5px; padding: 12px; font-weight: 500; text-align: left; color: var(--cream); background: rgba(255, 246, 227, 0.07); border: 2px solid rgba(255, 246, 227, 0.1); border-radius: 14px; }
 :is(#front, #menu) .creator .class-card:hover { border-color: rgba(255, 246, 227, 0.45); }
@@ -183,9 +232,9 @@
   .fd-slots { grid-template-columns: 1fr; }
   .creator { flex-direction: column; gap: 10px; }
   .creator .stage { flex: 0 0 210px; min-height: 0; }
-  #menu .creator-host { height: 520px; }
+  #menu .creator-host { height: 640px; }
   .fd-step[data-step='character'] { overflow-y: auto; }
-  .fd-step[data-step='character'] .creator-host { flex: none; height: 560px; }
+  .fd-step[data-step='character'] .creator-host { flex: none; height: 700px; }
 }
 @media (max-height: 560px) {
   #front { padding: 6px; }

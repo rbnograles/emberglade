@@ -1,4 +1,5 @@
-import { ITEMS } from '../game/items.js';
+import { ITEMS, ARMOR_SLOTS } from '../game/items.js';
+import { OUTFITS, RARITIES } from '../game/outfits.js';
 import { STATS } from '../game/progress.js';
 import { gearBonus, gearRank, nextGearUpgrade } from '../game/gear.js';
 
@@ -19,5 +20,33 @@ export function gearUpgradeView(slot, count) {
     can: !!next && cost.every(([, n, have]) => have >= n),
     cost,
     label: next ? `Upgrade to +${next.rank}` : 'Fully upgraded',
+  };
+}
+
+// ---- crafted outfits: a physical slot of their own, with a fixed rarity perk ----
+const RARITY_ORDER = Object.keys(RARITIES);
+
+// What a recipe row says about an outfit: its written rarity and fixed perk. null for anything else.
+export function outfitRecipeView(id) {
+  const outfit = OUTFITS[id];
+  if (!outfit) return null;
+  const perk = `+${outfit.value} ${STATS[outfit.stat].name}`;
+  return { rarity: outfit.rarity, label: RARITIES[outfit.rarity].label, perk, text: `Outfit perk ${perk}`, pips: RARITY_ORDER.indexOf(outfit.rarity) + 1 };
+}
+
+// The Clothing list: armor first, what you can make leading as everywhere else, then the outfits
+// from Normal to Mythic and by name within a rarity. `ready` maps a recipe to whether it can be made.
+export function sortClothing(recipes, ready = new Map()) {
+  const outfit = (r) => OUTFITS[r.out];
+  const armor = recipes.filter((r) => !outfit(r)).sort((a, b) => !!ready.get(b) - !!ready.get(a));
+  const outfits = recipes.filter(outfit).sort((a, b) => RARITY_ORDER.indexOf(outfit(a).rarity) - RARITY_ORDER.indexOf(outfit(b).rarity) || outfit(a).name.localeCompare(outfit(b).name));
+  return [...armor, ...outfits];
+}
+
+// The worn area of the inventory: the four protective slots, then the separate Outfit slot.
+export function wornView({ armor, outfit }) {
+  return {
+    armor: ARMOR_SLOTS.map((label, i) => ({ label, slot: armor[i] ?? null })),
+    outfit: { label: 'Outfit', slot: outfit ?? null, empty: 'Nothing worn as an outfit. Its perk is active while worn; change its look in Character.' },
   };
 }

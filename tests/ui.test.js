@@ -390,6 +390,39 @@ describe('gear presentation', () => {
   });
 });
 
+describe('character outfit rendering', () => {
+  it('resolves six distinct starter cuts and twenty distinct craftable visuals', async () => {
+    const { outfitVisual } = await import('../src/render/characters.js');
+    const { OUTFIT_LIST, STARTER_CUTS } = await import('../src/game/outfits.js');
+    const starter = STARTER_CUTS.map(([id]) => outfitVisual(null, id));
+    expect(new Set(starter.map((visual) => JSON.stringify(visual.details))).size).toBe(6);
+    expect(outfitVisual('not_real', 'trail')).toMatchObject({ id: 'trail', outfit: false });
+    const crafted = OUTFIT_LIST.map((outfit) => outfitVisual(outfit.id));
+    expect(new Set(crafted.map((visual) => JSON.stringify([visual.details, visual.primary, visual.secondary, visual.accent]))).size).toBe(20);
+  });
+
+  it('reuses outfit meshes and keeps armor layered without breaking hidden hair', async () => {
+    const { PlayerModel } = await import('../src/render/characters.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    const model = new PlayerModel({ ...DEFAULT_LOOK, style: 'spiky', accessory: 'scarf' });
+    const children = model.frame.children.length;
+    const meshes = model.outfitMeshes;
+
+    model.applyLook({ ...DEFAULT_LOOK, style: 'spiky', accessory: 'scarf', outfit: 'worldheart_raiment' });
+    expect(model.frame.children.length).toBe(children);
+    expect(model.outfitMeshes).toBe(meshes);
+    expect(meshes.some((mesh) => mesh.visible)).toBe(true);
+    model.setArmor([0xb8c0c8, 0xb8c0c8, 0xb8c0c8, null]);
+    expect(model.armorParts[0][0].visible).toBe(true);
+    expect(model.armorParts[1][0].visible).toBe(true);
+    expect(meshes.some((mesh) => mesh.visible)).toBe(true);
+    expect(model.hairPieces.spikeA.visible).toBe(false);
+    model.setArmor([null, null, null, null]);
+    expect(model.hairPieces.spikeA.visible).toBe(true);
+    expect(model.accessoryPieces.scarf.some((mesh) => mesh.visible)).toBe(true);
+  });
+});
+
 describe('the journal keeps up with the game', () => {
   it('has a page for every vehicle that can be built, with its frame, parts and range', async () => {
     const { BUILDABLE, vehicleFacts, VEHICLE_PIECES } = await import('../src/ui/journal-facts.js');
@@ -502,5 +535,194 @@ describe('the journal knows what lies underground', () => {
     expect(rockUnder('volcano').ores.some((o) => o.item === 'rimeglass')).toBe(false);
     expect(rockUnder('mountain').rich).toBe(true);
     expect(rockUnder('meadow').rich).toBe(false);
+  });
+});
+
+describe('creator look history', () => {
+  const setup = async () => {
+    const { createLookHistory } = await import('../src/ui/creator-history.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    return { createLookHistory, DEFAULT_LOOK };
+  };
+
+  it('undoes and redoes whole appearance steps with cloned, normalized snapshots', async () => {
+    const { createLookHistory, DEFAULT_LOOK } = await setup();
+    const history = createLookHistory(DEFAULT_LOOK);
+    expect(history.canUndo).toBe(false);
+    expect(history.canRedo).toBe(false);
+    const edit = { ...DEFAULT_LOOK, style: 'locs', beard: 'full' };
+    history.push(edit);
+    edit.style = 'bald'; // later mutation of the live look must not rewrite history
+    expect(history.canUndo).toBe(true);
+    expect(history.undo()).toEqual(DEFAULT_LOOK);
+    expect(history.canRedo).toBe(true);
+    expect(history.redo()).toEqual({ ...DEFAULT_LOOK, style: 'locs', beard: 'full' });
+    expect(history.redo()).toBe(null);
+    const snapshot = history.undo();
+    snapshot.style = 'mohawk';
+    expect(history.redo().style).toBe('locs');
+    history.push({ ...DEFAULT_LOOK, style: 'not-real', skin: -4 });
+    expect(history.undo()).toEqual({ ...DEFAULT_LOOK, style: 'locs', beard: 'full' });
+  });
+
+  it('drops the redo line after a new action and ignores a no-op', async () => {
+    const { createLookHistory, DEFAULT_LOOK } = await setup();
+    const history = createLookHistory(DEFAULT_LOOK);
+    history.push({ ...DEFAULT_LOOK, style: 'bun' });
+    history.undo();
+    expect(history.canRedo).toBe(true);
+    history.push({ ...DEFAULT_LOOK, style: 'waves' });
+    expect(history.canRedo).toBe(false);
+    expect(history.undo()).toEqual(DEFAULT_LOOK);
+    history.push(DEFAULT_LOOK); // nothing changed: not a step
+    expect(history.canUndo).toBe(false);
+  });
+
+  it('makes Reset one undoable step back to the default look', async () => {
+    const { createLookHistory, DEFAULT_LOOK } = await setup();
+    const history = createLookHistory({ ...DEFAULT_LOOK, build: 'broad', hair: 0x278b8b });
+    expect(history.reset()).toEqual(DEFAULT_LOOK);
+    expect(history.canUndo).toBe(true);
+    expect(history.undo()).toEqual({ ...DEFAULT_LOOK, build: 'broad', hair: 0x278b8b });
+    expect(history.redo()).toEqual(DEFAULT_LOOK);
+  });
+
+  it('starts every history fresh', async () => {
+    const { createLookHistory, DEFAULT_LOOK } = await setup();
+    const a = createLookHistory(DEFAULT_LOOK);
+    a.push({ ...DEFAULT_LOOK, style: 'bun' });
+    const b = createLookHistory(a.current);
+    expect(b.canUndo).toBe(false);
+    expect(b.canRedo).toBe(false);
+    expect(b.undo()).toBe(null);
+  });
+});
+
+describe('creator wardrobe view', () => {
+  it('lists all twenty designs as cards with written rarity and perk', async () => {
+    const { wardrobeCards } = await import('../src/ui/wardrobe-view.js');
+    const cards = wardrobeCards({ unlocked: new Set() });
+    expect(cards).toHaveLength(20);
+    expect(cards.every((card) => card.locked && card.state === 'locked' && card.canPreview && !card.canApply)).toBe(true);
+    expect(cards[0]).toMatchObject({ id: 'foragers_wrap', rarityLabel: 'Normal', perk: '+1 Agility' });
+    expect(cards.at(-1)).toMatchObject({ id: 'skyfire_sovereign', rarityLabel: 'Mythic', perk: '+6 Strength' });
+    expect(cards[0].status).toMatch(/craft in this world to unlock/i);
+  });
+
+  it('filters by rarity and treats an unknown filter as All', async () => {
+    const { wardrobeCards, WARDROBE_FILTERS } = await import('../src/ui/wardrobe-view.js');
+    expect(WARDROBE_FILTERS.map(([, label]) => label)).toEqual(['All', 'Normal', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic']);
+    expect(wardrobeCards({ rarity: 'normal' })).toHaveLength(4);
+    expect(wardrobeCards({ rarity: 'mythic' }).map((c) => c.id)).toEqual(['worldheart_raiment', 'skyfire_sovereign']);
+    expect(wardrobeCards({ rarity: 'bogus' })).toHaveLength(20);
+  });
+
+  it('marks unlocked, applied and previewing designs without ever applying a locked one', async () => {
+    const { wardrobeCards } = await import('../src/ui/wardrobe-view.js');
+    const unlocked = new Set(['foragers_wrap', 'trailhand_vest']);
+    const cards = wardrobeCards({ unlocked, applied: 'foragers_wrap', preview: 'skyfire_sovereign' });
+    const by = Object.fromEntries(cards.map((c) => [c.id, c]));
+    expect(by.foragers_wrap).toMatchObject({ state: 'applied', locked: false, canApply: false, status: 'Applied' });
+    expect(by.trailhand_vest).toMatchObject({ state: 'apply', locked: false, canApply: true, status: 'Apply' });
+    expect(by.skyfire_sovereign).toMatchObject({ state: 'locked', locked: true, previewing: true, canApply: false });
+    expect(cards.filter((c) => c.previewing)).toHaveLength(1);
+    // an applied id that is not unlocked is not shown as applied
+    expect(wardrobeCards({ unlocked: new Set(), applied: 'skyfire_sovereign' }).some((c) => c.state === 'applied')).toBe(false);
+  });
+});
+
+describe('creator choice labels', () => {
+  it('gives every colour a name and every choice a pressed state with visible text', async () => {
+    const { choiceModels } = await import('../src/ui/wardrobe-view.js');
+    const { LOOK_COLOURS, LOOK_CHOICES, LOOK_LABELS, COLOUR_NAMES, DEFAULT_LOOK } = await import('../src/game/looks.js');
+    for (const [key, list] of Object.entries(LOOK_COLOURS)) {
+      for (const c of list) expect(COLOUR_NAMES[c], `${key} ${c.toString(16)}`).toBeTruthy();
+      const models = choiceModels(key, DEFAULT_LOOK);
+      expect(models).toHaveLength(list.length);
+      expect(new Set(models.map((m) => m.ariaLabel)).size).toBe(list.length);
+      expect(models.every((m) => m.ariaLabel.startsWith(LOOK_LABELS[key] + ' '))).toBe(true);
+      expect(models.filter((m) => m.ariaPressed === 'true')).toHaveLength(1);
+      expect(models.find((m) => m.selected).text).toMatch(/selected/i);
+    }
+    for (const key of Object.keys(LOOK_CHOICES)) {
+      const models = choiceModels(key, DEFAULT_LOOK);
+      expect(models).toHaveLength(LOOK_CHOICES[key].length);
+      expect(models.filter((m) => m.selected)).toHaveLength(1);
+      expect(models.every((m) => m.ariaPressed === (m.selected ? 'true' : 'false'))).toBe(true);
+    }
+  });
+});
+
+describe('outfit crafting and equipment presentation', () => {
+  it('routes every outfit recipe to Clothing', async () => {
+    const { categoryOf } = await import('../src/ui/panels.js');
+    const { RECIPES } = await import('../src/game/crafting.js');
+    const { OUTFIT_LIST } = await import('../src/game/outfits.js');
+    for (const outfit of OUTFIT_LIST) {
+      const recipe = RECIPES.find((r) => r.out === outfit.id);
+      expect(recipe, outfit.id).toBeTruthy();
+      expect(categoryOf(recipe), outfit.id).toBe('wear');
+    }
+    // existing routing is unchanged
+    expect(categoryOf(RECIPES.find((r) => r.out === 'copper_helmet'))).toBe('wear');
+  });
+
+  it('sorts Clothing Normal to Mythic then by name, keeping armor ahead and ready-first', async () => {
+    const { sortClothing } = await import('../src/ui/gear-view.js');
+    const { RECIPES } = await import('../src/game/crafting.js');
+    const { OUTFITS, RARITIES } = await import('../src/game/outfits.js');
+    const clothing = RECIPES.filter((r) => OUTFITS[r.out] || r.out === 'copper_helmet' || r.out === 'woven_hat');
+    const shuffled = [...clothing].reverse();
+    const ready = new Map(clothing.map((r) => [r, r.out === 'woven_hat']));
+    const sorted = sortClothing(shuffled, ready);
+    const outfits = sorted.filter((r) => OUTFITS[r.out]);
+    expect(sorted.slice(0, 2).map((r) => r.out)).toEqual(['woven_hat', 'copper_helmet']);
+    expect(sorted.slice(2)).toEqual(outfits);
+    const order = Object.keys(RARITIES);
+    const keys = outfits.map((r) => [order.indexOf(OUTFITS[r.out].rarity), OUTFITS[r.out].name]);
+    expect(keys).toEqual([...keys].sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])));
+    expect(outfits).toHaveLength(20);
+  });
+
+  it('writes the rarity and fixed perk on an outfit recipe and nothing on other recipes', async () => {
+    const { outfitRecipeView } = await import('../src/ui/gear-view.js');
+    expect(outfitRecipeView('skyfire_sovereign')).toEqual({ rarity: 'mythic', label: 'Mythic', perk: '+6 Strength', text: 'Outfit perk +6 Strength', pips: 6 });
+    expect(outfitRecipeView('foragers_wrap')).toMatchObject({ label: 'Normal', perk: '+1 Agility', pips: 1 });
+    expect(outfitRecipeView('copper_helmet')).toBe(null);
+  });
+
+  it('tells outfit perks apart from armor gear and ranks in tooltips', async () => {
+    const { tipFor, secondaryVerb } = await import('../src/ui/hud.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    const tip = tipFor({ id: 'copperstitch_coat', n: 1, u: 3, e: 'ember' });
+    expect(tip.name).toBe('Copperstitch Coat');
+    expect(tip.kind).toBe('Outfit · Uncommon');
+    expect(tip.stats).toEqual([['Outfit perk', '+2 Vitality']]);
+    expect(tip.enh).toBe(null);
+    expect(tip.stats.some(([label]) => label === 'Armor')).toBe(false);
+    expect(secondaryVerb(ITEMS.copperstitch_coat)).toBe('Wear');
+    // armor tooltips keep their own presentation
+    expect(tipFor({ id: 'copper_helmet', n: 1 }).kind).toBe('Worn on the head');
+  });
+
+  it('gives the physical Outfit its own slot outside the armor slots', async () => {
+    const { wornView } = await import('../src/ui/gear-view.js');
+    const { ARMOR_SLOTS } = await import('../src/game/items.js');
+    expect(ARMOR_SLOTS).not.toContain('outfit');
+    expect(ARMOR_SLOTS).not.toContain('Outfit');
+    const view = wornView({ armor: [null, { id: 'copper_chestplate', n: 1 }, null, null], outfit: { id: 'foragers_wrap', n: 1 } });
+    expect(view.armor.map((s) => s.label)).toEqual(ARMOR_SLOTS);
+    expect(view.outfit).toEqual({ label: 'Outfit', slot: { id: 'foragers_wrap', n: 1 }, empty: 'Nothing worn as an outfit. Its perk is active while worn; change its look in Character.' });
+    expect(wornView({ armor: [], outfit: null }).outfit.slot).toBe(null);
+  });
+
+  it('writes outfit apart from armor gear on the character sheet', async () => {
+    const { statLine, statParts, outfitSummary } = await import('../src/ui/sheet.js');
+    expect(statLine('Strength', 6, 2)).toBe('Strength 6 (+2 gear)');
+    expect(statLine('Strength', 6, 2, 1)).toBe('Strength 6 (+2 gear) (+1 outfit)');
+    expect(statLine('Agility', 4, 0, 3)).toBe('Agility 4 (+3 outfit)');
+    expect(statParts(6, 2, 1)).toEqual({ base: 6, gear: 2, outfit: 1, total: 9 });
+    expect(outfitSummary({ id: 'foragers_wrap', n: 1 })).toBe("Outfit: Forager's Wrap · Normal · +1 Agility");
+    expect(outfitSummary(null)).toBe('Outfit: none worn');
   });
 });

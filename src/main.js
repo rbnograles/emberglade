@@ -68,7 +68,7 @@ const keep = () => {
   if (hasWorld) writeSave(game);
 };
 // Worlds from before characters were made play as the look kept on this device.
-game.character ??= { name: 'Wanderer', cls: null, look: normalizeLook(settings.look) };
+game.character ??= { name: 'Wanderer', cls: null, look: { ...normalizeLook(settings.look), outfit: null } };
 const look = game.character.look;
 if (setup) keep(); // so the new world exists from its first moment
 const p = game.player;
@@ -403,9 +403,9 @@ function setPaused(v) {
   if (v) {
     $('btn-play').textContent = 'Resume';
     $('menu-sub').textContent = `Paused on day ${game.day}. Your world is saved.`;
-    creator.mount($('creator-host'), { character: game.character, onChange: applyLook });
+    creator.mount($('creator-host'), { character: game.character, wardrobe: game.wardrobe, applyOutfit: (id) => game.applyOutfit(id), onChange: applyLook });
     keep();
-  }
+  } else creator.close(); // a design tried on but not applied is taken off again
 }
 // The settings can also be opened from the title screen, where there is no game to resume:
 // the same menu, with only its Settings and Controls tabs.
@@ -435,7 +435,7 @@ function menuBack() {
 function applyLook() {
   playerModel.applyLook(look);
   drawFace(look);
-  settings.look = { ...look };
+  settings.look = { ...look, outfit: null }; // a crafted design belongs to its world, not to the next new character
   saveSettings();
   keep();
 }
@@ -446,6 +446,7 @@ const beforeLeave = (discard) => {
 $('btn-play').addEventListener('click', () => (fromTitle ? showSettings(false) : setPaused(false)));
 $('btn-title').addEventListener('click', () => {
   keep();
+  creator.close();
   menu.classList.add('hidden');
   view.reset();
   front.show('title');

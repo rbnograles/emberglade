@@ -173,7 +173,75 @@ describe('worn gear on the character', () => {
   });
 });
 
+describe('physical outfit perks', () => {
+  it('adds only the equipped outfit perk beside armor without changing permanent stats', () => {
+    const g = newGame();
+    const base = { ...g.progress.stats };
+    wearOn(g, HEAD, 'copper_helmet', 2); // +5 strength from armor
+    g.outfit = { id: 'worldheart_raiment', n: 1 }; // +6 hardiness from outfit
+
+    expect(g.gearStats).toMatchObject({ strength: 5, hardiness: 0 });
+    expect(g.outfitStats).toEqual({ vitality: 0, endurance: 0, hardiness: 6, strength: 0, agility: 0 });
+    expect(g.effectiveStats.strength).toBe(base.strength + 5);
+    expect(g.effectiveStats.hardiness).toBe(base.hardiness + 6);
+    expect(g.progress.stats).toEqual(base);
+  });
+
+  it('never grants a perk for cosmetic selection alone', () => {
+    const g = newGame();
+    g.wardrobe.add('skyfire_sovereign');
+    expect(g.applyOutfit('skyfire_sovereign')).toBe(false); // characterless legacy worlds cannot apply cosmetics
+    expect(g.outfitStats).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0 });
+  });
+
+  it('clamps lowered vitality and endurance without refilling either vital', () => {
+    const g = newGame();
+    g.inv.slots[0] = { id: 'sunkeeper_vestments', n: 1 }; // +5 vitality
+    expect(g.wearOutfit(0)).toBe(true);
+    g.player.health = g.maxHealth - 1;
+    g.player.stamina = g.maxStamina - 2;
+    const health = g.player.health, stamina = g.player.stamina;
+    g.inv.slots[1] = { id: 'moonpetal_formal', n: 1 }; // agility replaces vitality
+    expect(g.wearOutfit(1)).toBe(true);
+    expect(g.player.health).toBe(Math.min(health, g.maxHealth));
+    expect(g.player.stamina).toBe(stamina);
+  });
+});
+
 function hold(g, id) {
   g.inv.slots[0] = { id, n: 1 };
   g.selected = 0;
 }
+
+describe('character sheet stat parts', () => {
+  it('adds up to Game.effectiveStats with outfit kept apart from armor gear', async () => {
+    const { statParts } = await import('../src/ui/sheet.js');
+    const g = newGame();
+    wearOn(g, HEAD, 'copper_helmet'); // +3 strength
+    g.outfit = { id: 'skyfire_sovereign', n: 1 }; // +6 strength
+    const eff = g.effectiveStats;
+    for (const id of Object.keys(g.progress.stats)) {
+      const parts = statParts(g.progress.stats[id], g.gearStats[id], g.outfitStats[id]);
+      expect(parts.total, id).toBe(eff[id]);
+    }
+    expect(statParts(g.progress.stats.strength, g.gearStats.strength, g.outfitStats.strength)).toMatchObject({ gear: 3, outfit: 6 });
+  });
+});
+
+describe('crafting an outfit with a full inventory', () => {
+  it('consumes no materials and unlocks no design when the result has no room', async () => {
+    const { RECIPES } = await import('../src/game/crafting.js');
+    const g = newGame();
+    for (let i = 0; i < g.inv.slots.length; i++) g.inv.slots[i] = null;
+    const fillers = Object.keys(ITEMS).filter((id) => !ITEMS[id].outfit && id !== 'fiber' && id !== 'flower');
+    // the materials stay partly in their slots, so crafting frees none
+    g.inv.slots[0] = { id: 'fiber', n: 4 };
+    g.inv.slots[1] = { id: 'flower', n: 2 };
+    for (let i = 2; i < g.capacity; i++) g.inv.slots[i] = { id: fillers[i], n: 1 };
+    const before = JSON.stringify(g.inv.slots);
+    expect(g.quickCraft(RECIPES.find((r) => r.out === 'foragers_wrap'))).toBe(0);
+    expect(JSON.stringify(g.inv.slots)).toBe(before);
+    expect(g.wardrobe.has('foragers_wrap')).toBe(false);
+    expect(g.craftGrid.slots.some(Boolean)).toBe(false);
+  });
+});

@@ -2,6 +2,7 @@ import { ITEMS, FLASK_DRINKS, ARMOR_SLOTS } from '../game/items.js';
 import { GOALS } from '../game/goals.js';
 import { xpToNext, MAX_LEVEL, STATS } from '../game/progress.js';
 import { gearBonus, gearRank } from '../game/gear.js';
+import { RARITIES } from '../game/outfits.js';
 import { vehicleMeters } from './vehicle-view.js';
 import { placeName } from '../world/biomes.js';
 import { HOTBAR, CAN_CAPACITY } from '../game/game.js';
@@ -33,7 +34,9 @@ const hexColor = (n) => '#' + n.toString(16).padStart(6, '0');
 
 // The item card the themed tooltip draws (see tooltip.js).
 export function tipFor(slot) {
-  const def = ITEMS[slot.id], stats = [], e = slot.e && ENHANCEMENTS[slot.e];
+  const def = ITEMS[slot.id], stats = [], outfit = !!def.outfit;
+  // a crafted outfit has one fixed perk: no armor, rank or enhancement
+  const e = !outfit && slot.e && ENHANCEMENTS[slot.e];
   const gear = gearBonus(slot), rank = gear ? gearRank(slot) : 0;
   if (def.food) stats.push(['Food', '+' + def.food]);
   if (def.water) stats.push(['Water', '+' + def.water]);
@@ -42,12 +45,13 @@ export function tipFor(slot) {
   const armour = (def.def ?? 0) + (def.armor ? ENHANCEMENTS[slot.e]?.def ?? 0 : 0);
   if (armour) stats.push(['Armor', armour]);
   if (gear) stats.push([STATS[gear.stat].name, '+' + gear.value]);
+  if (outfit) stats.push(['Outfit perk', `+${def.outfitValue} ${STATS[def.stat].name}`]);
   if (def.bag) stats.push(['Slots', def.bag === Infinity ? 'No limit' : '+' + def.bag]);
   if (def.uses) stats.push(['Uses left', `${slot.d ?? def.uses} / ${def.uses}`]);
   return {
     name: def.name + (rank ? ' +' + rank : ''),
     count: slot.n ?? 1,
-    kind: def.armor ? 'Worn on the ' + def.armor : KINDS.find(([key]) => def[key])?.[1] ?? 'Material',
+    kind: outfit ? 'Outfit · ' + RARITIES[def.rarity].label : def.armor ? 'Worn on the ' + def.armor : KINDS.find(([key]) => def[key])?.[1] ?? 'Material',
     stats,
     wear: def.uses ? Math.max(0, (slot.d ?? def.uses) / def.uses) : undefined,
     enh: e ? { name: e.name, text: e.text, color: hexColor(e.color) } : null,
@@ -60,7 +64,7 @@ export function tipFor(slot) {
 export function secondaryVerb(def) {
   if (!def) return '';
   if (def.food) return 'Eat';
-  if (def.armor) return 'Wear';
+  if (def.armor || def.outfit) return 'Wear';
   if (def.flask) return 'Drink';
   if (def.vehicle) return def.vehicle === 'boat' || def.vehicle === 'submarine' ? 'Launch' : def.frame ? 'Set down' : 'Park';
   if (def.roof) return 'Roof over';

@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { PlayerModel } from '../render/characters.js';
-import { DEFAULT_LOOK, LOOK_COLOURS, LOOK_CHOICES, LOOK_LABELS, LOOK_TABS, randomLook, randomName, cleanName } from '../game/looks.js';
+import { DEFAULT_LOOK, LOOK_COLOURS, LOOK_LABELS, LOOK_TABS, randomLook, randomName, cleanName } from '../game/looks.js';
+import { RARITIES } from '../game/outfits.js';
+import { createLookHistory } from './creator-history.js';
+import { wardrobeCards, choiceModels, WARDROBE_FILTERS } from './wardrobe-view.js';
 import { CLASSES } from '../game/classes.js';
 import { STATS } from '../game/progress.js';
 import { ITEMS } from '../game/items.js';
@@ -20,6 +23,8 @@ const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 // pause menu's Character tab) and points it at the character to edit.
 //   character: { name, cls, look }, changed in place
 //   withClass: also offer the name and the class (a new character); otherwise only the look
+//   wardrobe: Set of crafted outfit ids this world has unlocked (none while a character is being created)
+//   applyOutfit(id): asks the game to wear a crafted look; true when it did (absent while creating)
 //   onChange(): called after every change
 export class Creator {
   constructor() {
@@ -27,6 +32,11 @@ export class Creator {
     this.character = null;
     this.onChange = () => {};
     this.tab = 'Body';
+    this.wardrobe = new Set();
+    this.applyOutfit = null;
+    this.previewId = null;
+    this.filter = 'all';
+    this.history = createLookHistory(DEFAULT_LOOK);
 
     // ---- the figure ----
     const stage = el('div', 'stage');
@@ -44,14 +54,6 @@ export class Creator {
       return b;
     };
     this.zoomButton = tool('Face', 'Look closer at the face', () => this.setZoom(!this.zoomed));
-    tool('Surprise me', 'A random look', () => {
-      Object.assign(this.character.look, randomLook());
-      this.changed();
-    });
-    tool('Reset', 'Back to the plain look', () => {
-      Object.assign(this.character.look, DEFAULT_LOOK);
-      this.changed();
-    });
     stage.append(this.canvas, el('p', 'stage-hint', 'Drag to turn'), tools);
 
     // ---- the choices ----
@@ -76,24 +78,51 @@ export class Creator {
       sfx('ui');
     });
     this.nameRow.append(el('span', '', 'Name'), this.nameInput, dice);
+    this.toolbar = el('div', 'history-bar');
+    this.toolbar.setAttribute('role', 'toolbar');
+    this.toolbar.setAttribute('aria-label', 'Look history');
+    const action = (label, tip, fn) => {
+      const b = el('button', 'history-button', label);
+      b.type = 'button';
+      b.dataset.tip = tip;
+      b.addEventListener('click', () => {
+        fn();
+        sfx('ui');
+      });
+      this.toolbar.append(b);
+      return b;
+    };
+    this.undoButton = action('Undo', 'Undo the last appearance change', () => this.stepHistory('undo'));
+    this.redoButton = action('Redo', 'Redo the change you undid', () => this.stepHistory('redo'));
+    action('Randomize', 'A random look from everything on offer', () => this.randomize());
+    action('Reset to default', 'Back to the plain look (you can undo this)', () => this.resetLook());
     this.tabBar = el('div', 'creator-tabs');
+    this.tabBar.setAttribute('role', 'tablist');
+    this.tabBar.setAttribute('aria-label', 'Character options');
     this.pane = el('div', 'creator-pane');
-    side.append(this.nameRow, this.tabBar, this.pane);
+    this.pane.setAttribute('role', 'tabpanel');
+    side.append(this.nameRow, this.toolbar, this.tabBar, this.pane);
     this.root.append(stage, side);
 
     this.buildScene();
   }
 
-  mount(parent, { character, withClass = false, onChange = () => {} }) {
+  mount(parent, { character, withClass = false, wardrobe = new Set(), applyOutfit = null, onChange = () => {} }) {
     // a character not seen before starts on the first tab, facing forward; coming back to one keeps its place
     if (character !== this.character || withClass !== this.withClass) {
       this.tab = withClass ? 'Class' : 'Body';
       this.yaw = 0.45;
+      this.filter = 'all';
       this.setZoom(false);
     }
     this.character = character;
     this.withClass = withClass;
+    this.wardrobe = wardrobe;
+    this.applyOutfit = applyOutfit;
     this.onChange = onChange;
+    // undo and redo belong to this sitting only: a mount always starts from the look as saved
+    this.history = createLookHistory(character.look);
+    this.previewId = null;
     this.nameRow.hidden = !withClass;
     this.nameInput.value = character.name ?? '';
     parent.append(this.root);
@@ -101,63 +130,204 @@ export class Creator {
     this.model.applyLook(character.look);
   }
 
+  // The creator is being put away (the pause menu closed, or the screen left): stop trying outfits on.
+  close() {
+    this.endPreview();
+  }
+
+  // What the figure wears: the character's look, or that look with a crafted design tried on.
+  showLook() {
+    const look = this.character.look;
+    this.model.applyLook(this.previewId ? { ...look, outfit: this.previewId } : look);
+  }
+
+  endPreview() {
+    if (!this.previewId) return;
+    this.previewId = null;
+    if (this.character) this.showLook();
+  }
+
   // Something about the character changed: redraw the figure and the choices, and tell whoever asked.
   changed() {
-    this.model.applyLook(this.character.look);
+    this.showLook();
     this.render();
     this.onChange();
   }
 
+  // A finished appearance choice: one step in the history.
+  commit() {
+    this.history.push(this.character.look);
+  }
+
+  // A look from history, never one that wears a design this world has not unlocked.
+  restore(snapshot) {
+    if (!snapshot) return;
+    if (snapshot.outfit && !this.wardrobe.has(snapshot.outfit)) snapshot.outfit = null;
+    Object.assign(this.character.look, snapshot);
+    this.changed();
+  }
+
+  stepHistory(direction) {
+    this.restore(this.history[direction]());
+  }
+
+  randomize() {
+    // the wardrobe is earned, not free: a random look keeps whatever crafted design is worn
+    this.restore({ ...randomLook(), outfit: this.character.look.outfit });
+    this.commit();
+  }
+
+  resetLook() {
+    this.restore(this.history.reset());
+  }
+
   render() {
     const tabs = [...(this.withClass ? ['Class'] : []), ...LOOK_TABS.map(([name]) => name)];
-    this.tabBar.replaceChildren(...tabs.map((name) => {
-      const b = el('button', name === this.tab ? 'active' : '', name);
+    const select = (name) => {
+      this.endPreview();
+      this.tab = name;
+      // the face and hair are easier to choose close up
+      this.setZoom(name === 'Face' || name === 'Hair');
+      this.render();
+      this.tabBar.querySelector('[aria-selected="true"]')?.focus();
+      sfx('ui');
+    };
+    this.tabBar.replaceChildren(...tabs.map((name, i) => {
+      const on = name === this.tab;
+      const b = el('button', on ? 'active' : '', name);
       b.type = 'button';
-      b.addEventListener('click', () => {
-        this.tab = name;
-        // the face and hair are easier to choose close up
-        this.setZoom(name === 'Face' || name === 'Hair');
-        this.render();
-        sfx('ui');
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      b.addEventListener('click', () => select(name));
+      b.addEventListener('keydown', (e) => {
+        const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault();
+        select(tabs[(to + tabs.length) % tabs.length]);
       });
       return b;
     }));
+    this.pane.setAttribute('aria-label', this.tab);
     this.pane.replaceChildren(...(this.tab === 'Class' ? this.classCards() : this.lookRows()));
+    this.undoButton.disabled = !this.history.canUndo;
+    this.redoButton.disabled = !this.history.canRedo;
   }
 
   lookRows() {
     const look = this.character.look, rows = [];
     const keys = LOOK_TABS.find(([name]) => name === this.tab)[1];
     for (const key of keys) {
+      if (key === 'outfit') {
+        rows.push(...this.wardrobeSection());
+        continue;
+      }
       // the accessory's colour only matters when something uses it
       if (key === 'accent' && look.accessory === 'none' && look.mark !== 'paint') continue;
-      rows.push(el('h4', '', LOOK_LABELS[key]));
+      const isColour = key in LOOK_COLOURS;
+      const models = choiceModels(key, look);
+      const chosen = models.find((m) => m.selected);
+      const head = el('h4', '', LOOK_LABELS[key]);
+      // a colour is named beside its heading; the swatches themselves are only colour
+      if (isColour && chosen) head.append(el('span', 'chosen-name', ': ' + chosen.label));
+      rows.push(head);
       const row = el('div', 'swatches');
-      const choose = (value) => {
-        look[key] = value;
-        this.changed();
-        sfx('ui');
-      };
-      if (key in LOOK_COLOURS) {
-        for (const c of LOOK_COLOURS[key]) {
-          const b = el('button', 'swatch' + (look[key] === c ? ' active' : ''));
-          b.type = 'button';
-          b.style.background = hex(c);
-          b.setAttribute('aria-label', LOOK_LABELS[key] + ' ' + hex(c));
-          b.addEventListener('click', () => choose(c));
-          row.append(b);
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', LOOK_LABELS[key]);
+      for (const m of models) {
+        const b = el('button', (isColour ? 'swatch' : 'style') + (m.selected ? ' active' : ''), isColour ? '' : m.selected ? '✓ ' + m.label : m.label);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', m.ariaPressed);
+        b.setAttribute('aria-label', m.ariaLabel);
+        if (isColour) {
+          b.style.background = hex(m.value);
+          b.dataset.tip = m.label;
         }
-      } else {
-        for (const [id, label] of LOOK_CHOICES[key]) {
-          const b = el('button', 'style' + (look[key] === id ? ' active' : ''), label);
-          b.type = 'button';
-          b.addEventListener('click', () => choose(id));
-          row.append(b);
-        }
+        b.addEventListener('click', () => {
+          look[key] = m.value;
+          // wearing a starter cut replaces a crafted design
+          if (key === 'cut' && look.outfit) {
+            if (this.applyOutfit) this.applyOutfit(null);
+            look.outfit = null;
+          }
+          this.commit();
+          this.changed();
+          sfx('ui');
+        });
+        row.append(b);
       }
       rows.push(row);
     }
     return rows;
+  }
+
+  // The crafted wardrobe: filter chips, then a card for every design.
+  wardrobeSection() {
+    const head = el('h4', '', LOOK_LABELS.outfit);
+    const note = el('p', 'lead', this.applyOutfit
+      ? 'Crafting an outfit unlocks its look for good. Wear any unlocked look, whichever outfit you carry.'
+      : 'Outfits are crafted in your world, and each one unlocks its look for good. You can try any of them on here.');
+    const filters = el('div', 'wardrobe-filters');
+    filters.setAttribute('role', 'group');
+    filters.setAttribute('aria-label', 'Filter by rarity');
+    for (const [id, label] of WARDROBE_FILTERS) {
+      const on = this.filter === id;
+      const b = el('button', 'chip' + (on ? ' active' : ''), on ? '✓ ' + label : label);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(on));
+      b.addEventListener('click', () => {
+        this.filter = id;
+        this.render();
+        sfx('ui');
+      });
+      filters.append(b);
+    }
+    const grid = el('div', 'wardrobe-grid');
+    const rarityOrder = Object.keys(RARITIES);
+    for (const card of wardrobeCards({ unlocked: this.wardrobe, applied: this.character.look.outfit, preview: this.previewId, rarity: this.filter })) {
+      const node = el('div', 'wardrobe-card' + (card.locked ? ' locked' : '') + (card.state === 'applied' ? ' applied' : '') + (card.previewing ? ' previewing' : ''));
+      node.dataset.rarity = card.rarity;
+      node.dataset.outfit = card.id;
+      const img = el('img');
+      img.src = iconURL(card.id);
+      img.alt = '';
+      const pips = el('span', 'rarity-pips', '◆'.repeat(rarityOrder.indexOf(card.rarity) + 1));
+      pips.setAttribute('aria-hidden', 'true');
+      const badge = el('span', 'rarity-badge');
+      badge.append(pips, el('span', '', card.rarityLabel));
+      const buttons = el('div', 'card-actions');
+      const preview = el('button', 'card-button', card.previewing ? '✓ Previewing' : 'Preview');
+      preview.type = 'button';
+      preview.disabled = !card.canPreview;
+      preview.setAttribute('aria-pressed', String(card.previewing));
+      preview.setAttribute('aria-label', `Preview ${card.name}`);
+      preview.addEventListener('click', () => {
+        this.previewId = card.previewing ? null : card.id;
+        this.showLook();
+        this.render();
+        sfx('ui');
+      });
+      const label = card.state === 'locked' ? 'Locked' : card.state === 'applied' ? 'Applied' : 'Apply';
+      const apply = el('button', 'card-button apply', label);
+      apply.type = 'button';
+      apply.disabled = !card.canApply || !this.applyOutfit;
+      apply.setAttribute('aria-label', `${label}: ${card.name}`);
+      apply.addEventListener('click', () => this.apply(card.id));
+      buttons.append(preview, apply);
+      node.append(img, el('b', 'card-name', card.name), badge, el('span', 'card-perk', card.perk), el('span', 'card-status', card.status), buttons);
+      grid.append(node);
+    }
+    return [head, note, filters, grid];
+  }
+
+  // Wear an unlocked design. The game decides; the look only changes when it says yes.
+  apply(id) {
+    if (!this.wardrobe.has(id) || !this.applyOutfit) return;
+    if (!this.applyOutfit(id)) return;
+    this.previewId = null;
+    this.commit();
+    this.changed();
+    sfx('ui');
   }
 
   classCards() {
