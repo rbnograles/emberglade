@@ -22,6 +22,7 @@ import { Worldgen } from '../src/world/worldgen.js';
 import { summarise, eventFor } from '../src/game/summary.js';
 import { cloud, syncWorld, fetchWorld } from '../src/cloud.js';
 import { buildModels, buildItemModels } from '../src/render/models.js';
+import { CHEST_TIERS, chestTier, chestLoot } from '../src/world/chests.js';
 
 const newGame = () => new Game({ seed: 1 });
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
@@ -1775,5 +1776,29 @@ describe('MagicaVoxel files', () => {
     const view = new DataView(bytes.buffer);
     expect([view.getInt32(32, true), view.getInt32(36, true), view.getInt32(40, true)]).toEqual([2, 2, 3]);
     expect(() => parseVox(new Uint8Array(40))).toThrow(/not a MagicaVoxel/);
+  });
+});
+
+describe('treasure chest tiers', () => {
+  it('come in seven tiers, Common and up: the better, the rarer and the richer', () => {
+    expect(CHEST_TIERS.map((t) => t.id)).toEqual(['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'celestial']);
+    for (let i = 1; i < CHEST_TIERS.length; i++) expect(CHEST_TIERS[i].weight).toBeLessThan(CHEST_TIERS[i - 1].weight);
+    const counts = CHEST_TIERS.map(() => 0);
+    for (let i = 0; i < 20000; i++) counts[chestTier(1, i, 7)]++;
+    expect(counts[0]).toBeGreaterThan(counts[2]);
+    expect(counts[2]).toBeGreaterThan(counts[6]);
+    const coins = (loot) => loot.find(([id]) => id === 'coin');
+    expect(coins(chestLoot(OBJECTS.treasure_chest.hoard, 5))[1]).toBeGreaterThan(coins(OBJECTS.treasure_chest.hoard)[1]);
+    // a chest the world grew carries its tier, and opening it pays that tier
+    const g = newGame();
+    let grown = null;
+    for (let tz = -300; tz < 300 && !grown; tz++) for (let tx = -300; tx < 300 && !grown; tx++) if (g.gen.object(tx, tz)?.t === 'treasure_chest') grown = g.gen.object(tx, tz);
+    expect(Number.isInteger(grown.tier)).toBe(true);
+    const [x, z] = clearing(g, 2);
+    standAt(g, x + 1, z + 1);
+    g.world.set(x, z, { t: 'treasure_chest', tier: 6 });
+    expect(g.interact(x, z)).toBe(true);
+    expect(g.inv.count('starmetal_bar')).toBeGreaterThanOrEqual(1);
+    expect(g.inv.count('coin')).toBeGreaterThanOrEqual(30);
   });
 });

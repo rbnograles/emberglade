@@ -301,7 +301,17 @@ export class Panels {
         strip.append(chip);
       }
       body.append(strip);
-      head.append(body, el('i', 'chev', open ? '▾' : '▸'));
+      // with the frame and every part in the pack, the whole vehicle is put together in one go
+      const ready = game.canAssemble(kind);
+      const build = el('button', 'craft-btn assemble', 'Assemble');
+      build.disabled = !ready;
+      build.dataset.tip = ready ? `Put the ${ITEMS[kind].name.toLowerCase()} together from its frame and parts` : 'Needs the frame and every part in your pack';
+      build.addEventListener('click', (e) => {
+        e.stopPropagation();
+        game.assembleVehicle(kind);
+      });
+      build.addEventListener('keydown', (e) => e.stopPropagation());
+      head.append(body, build, el('i', 'chev', open ? '▾' : '▸'));
       const toggle = () => {
         if (open) this.openGroups.delete(kind);
         else this.openGroups.add(kind);
@@ -428,7 +438,7 @@ export class Panels {
       const list = el('div', 'list');
       this.vehicleGroups(list, stations);
       card.append(list);
-      card.append(el('p', 'note', 'Open a vehicle to see its frame and parts. Set the frame down, then fit each part with F.'));
+      card.append(el('p', 'note keep', 'With the frame and every part in your pack, Assemble builds the vehicle. Or set the frame down and fit each part with Use (F).'));
       return [card, list];
     }
     const ready = new Map(RECIPES.map((r) => [r, game.canMake(r, stations)]));

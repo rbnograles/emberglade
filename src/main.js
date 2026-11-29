@@ -1,6 +1,12 @@
 import { roofTurn } from './world/castle-roofs.js';
 import * as THREE from 'three';
 import { installControllers } from './ui/controllers.js';
+import { onPress } from './ui/touch-look.js';
+import { ChestGlow } from './render/chestglow.js';
+import { SkillAim, skillShape } from './render/skillaim.js';
+import { seesTreasure } from './game/classes.js';
+import { NODE, BRANCHES } from './game/skilltree.js';
+import { isTreasure, chestName } from './world/chests.js';
 import { ask } from './ui/dialog.js';
 import { startCloud, syncWorld, logEvent } from './cloud.js';
 import { eventFor } from './game/summary.js';
@@ -28,7 +34,7 @@ import { WATER_Y } from './world/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
-import { roofed, sunk, walledIn, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
+import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
 import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
@@ -107,19 +113,15 @@ let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
 let fpYaw = camYaw, fpPitch = 0;
 let camFloor = -Infinity; // smoothed lowest height the camera may sit at
-// Under a close roof the camera comes down into the tunnel and follows close behind the character,
-// and the same between the walls of a canyon, where from on high it would only see the rim.
-// under: how far the view has changed over (0 above ground, 1 underground). It has its own tilt
-// and distance, so the view above ground is as it was left on coming back out.
-// The tilt starts nearly level: a tunnel is only two tiles high, and a camera raised behind the
-// character would meet the roof at once and be left pressed up under it.
-const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5, maxPitch: 1.2, head: 1.3 };
-let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
+// On foot the camera follows close behind the character, Minecraft-style, wherever they are: out in
+// the open, down a tunnel or between the walls of a canyon alike, so it never pulls away on its own.
+// Rock in the way only brings it in nearer for as long as it is in the way. The far view from on high
+// is kept for riding, where a vehicle needs the room.
+// under: how far the view has changed over (0 the far view, 1 the close one). Each has its own tilt
+// and distance, so either is as it was left on coming back to it.
+const CLOSE = { dist: 4.6, minDist: 1.6, maxDist: 14, pitch: 0.34, minPitch: -0.5, maxPitch: 1.3, head: 1.3 };
+let under = 1, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
-// seconds the close view is kept after the canyon walls fall away, so crossing a gap in them or a
-// basin where two canyons meet (about ten tiles at a walk) does not throw it up and back down
-const WALLED_HOLD = 2.5;
-let walledHold = 0;
 const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
 // Up in an aircraft the view opens out: the world is built much further round it, the haze draws
 // back (further the higher it flies), and the camera may pull a long way out.
@@ -133,7 +135,7 @@ const tiltView = (by) => {
   else pitchGoal = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitchGoal + by));
 };
 const zoomView = (by) => {
-  if (under > 0.5) closeDistGoal = Math.max(CLOSE.minDist, Math.min(CLOSE.maxDist, closeDistGoal + by * 0.2));
+  if (under > 0.5) closeDistGoal = Math.max(CLOSE.minDist, Math.min(CLOSE.maxDist, closeDistGoal + by * 0.35));
   else distGoal = Math.max(12, Math.min(airView > 0.5 ? AIR_VIEW.zoom : ZOOM_MAX, distGoal + by));
 };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -189,6 +191,7 @@ const view = createViewMode({
   canvas,
   button: $('btn-view'),
   crosshair: $('crosshair'),
+  canLock: () => !touchMode,
   onChange: (active) => {
     if (active) {
       fpYaw = camYaw;
@@ -220,9 +223,9 @@ scene.add(creatureMarker);
 
 const hud = new Hud(game);
 // the six actives chosen in the sheet, on their keys and tappable
-const skillBar = new SkillBar(game, $('skillbar'), (slot) => castSkill(slot));
+const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e));
 // on touch the same six sit on a pad that swaps places with the action buttons; an empty one opens the sheet
-new SkillBar(game, $('touch-skills'), (slot) => (game.progress.bar[slot] ? castSkill(slot) : openSkillSheet()));
+new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()));
 const touchControls = $('touch-controls'), skillToggle = touchControls.querySelector('.mode-toggle');
 function showSkillPad(on) {
   touchControls.classList.toggle('skills-mode', on);
@@ -249,6 +252,8 @@ $('minimap').addEventListener('contextmenu', (e) => e.preventDefault());
 const waypoints = new Waypoints(scene, game, $('waypoints'));
 const toolButton = document.querySelector('.touch-pad .tool');
 const useButton = document.querySelector('.touch-pad .use');
+const jumpButton = document.querySelector('.touch-pad .jump');
+const runButton = document.querySelector('.touch-pad .run');
 const layerButtons = [...document.querySelectorAll('#touch-controls .layer')];
 const compass = new Compass(game);
 const sheet = new Sheet(game);
@@ -261,8 +266,8 @@ for (const [button, model] of [['btn-journal', 'icon_journal'], ['touch-journal'
   const img = Object.assign(new Image(), { src: picture(model), alt: '', draggable: false });
   $(button).replaceChildren(img);
 }
-$('btn-journal').addEventListener('mousedown', (e) => {
-  e.stopPropagation();
+onPress($('btn-journal'), () => {
+  if (paused) return;
   journal.toggle();
   sfx('ui');
 });
@@ -279,6 +284,10 @@ $('portrait').addEventListener('mousedown', (e) => {
 });
 const torch = new THREE.PointLight(0xffb060, 0, 17, 1.4);
 scene.add(torch);
+// treasure chests nearby wear a sheen; for an eye for treasure (a Hunter or Forager, or any rank in
+// the Hunter branch) it glows in the chest's tier colour from much further
+const chestGlow = new ChestGlow(scene, models);
+const keenEye = () => seesTreasure(game.character) || [...game.progress.ranks.keys()].some((id) => NODE[id]?.branch === 'hunter');
 
 const panels = new Panels(game);
 
@@ -563,8 +572,7 @@ const front = new FrontDoor({
   },
   onSettings: () => showSettings(true),
 });
-$('btn-pack').addEventListener('mousedown', (e) => {
-  e.stopPropagation();
+onPress($('btn-pack'), () => {
   if (!paused) panels.toggle();
   sfx('ui');
 });
@@ -643,7 +651,7 @@ addEventListener('keydown', (e) => {
     journal.toggle();
     sfx('ui');
   } else if (SKILL_KEYS.some((k) => K[k] === e.code)) {
-    castSkill(SKILL_KEYS.findIndex((k) => K[k] === e.code));
+    beginAim(SKILL_KEYS.findIndex((k) => K[k] === e.code), null, e.code);
   }
   else if (e.code.startsWith('Digit') && e.code !== 'Digit0') {
     const slot = Number(e.code.slice(5)) - 1;
@@ -662,10 +670,14 @@ addEventListener('keydown', (e) => {
     else interact();
   }
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (aiming && aiming.code === e.code) releaseAim();
+});
 addEventListener('blur', () => {
   keys.clear();
   lmb = false;
+  aiming = null;
 });
 
 // Right or middle button held and dragged turns the camera; a right click without dragging is the item action.
@@ -677,6 +689,15 @@ addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas) {
       fpYaw -= e.movementX * 0.0025;
       fpPitch = Math.max(-1.48, Math.min(1.48, fpPitch + e.movementY * 0.0025));
+    } else if (drag) {
+      // the browser would not capture the pointer: a held drag looks about instead
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      fpYaw -= dx * 0.005;
+      fpPitch = Math.max(-1.48, Math.min(1.48, fpPitch + dy * 0.005));
     }
     return;
   }
@@ -832,7 +853,22 @@ function autoTarget() {
   };
   const wantsSoil = def?.plant || game.held?.id === 'watering_can';
   if (def?.lay) return groundAhead();
-  if (def?.place || def?.floor || def?.roof || def?.vehicle) {
+  if (def?.vehicle) {
+    // a vehicle is big: it goes on the spot in reach, ahead first, where the whole of it fits
+    const spots = [];
+    const px = Math.floor(p.x), pz = Math.floor(p.z);
+    for (let z = pz - 4; z <= pz + 4; z++) {
+      for (let x = px - 4; x <= px + 4; x++) {
+        const ox = x + 0.5 - p.x, oz = z + 0.5 - p.z, d = Math.hypot(ox, oz) || 0.001;
+        if (d > 4.5) continue;
+        spots.push({ x, z, score: d + (1 - (ox * fx + oz * fz) / d) * 2 });
+      }
+    }
+    spots.sort((a, b) => a.score - b.score);
+    for (const s of spots) if (game.canPlace(s.x, s.z)) return at(s.x, s.z);
+    return at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3));
+  }
+  if (def?.place || def?.floor || def?.roof) {
     // the first tile ahead the thing could go on, out to arm's length
     for (const d of [1.3, 2.1, 2.9]) {
       const tile = at(Math.floor(p.x + fx * d), Math.floor(p.z + fz * d));
@@ -1057,15 +1093,23 @@ function pickTarget() {
 }
 
 // The creature a swing would hit: the one under the cursor if it is close enough, else one right next to the player.
+// With a weapon in hand, or on a touch screen where there is no cursor to point with, a swing snaps to
+// the nearest foe within reach, the one most nearly ahead first, instead of digging the ground at your
+// feet; a weapon also snaps to an untamed animal close in front.
 function pickFoe() {
-  const foe = meleeFoe(game, target);
+  const weapon = !!ITEMS[game.held?.id]?.weapon, assist = touchMode || weapon;
+  const foe = meleeFoe(game, target, assist ? playerModel.facing : null);
   if (foe) return foe;
   // fish: any one within arm's reach of a diver
   for (const f of fish.list) {
     if (Math.hypot(f.x - p.x, f.y - p.y - 0.6, f.z - p.z) < 1.9) return { fish: f, x: f.x, z: f.z };
   }
   // no creature in range: an animal under the cursor can be hunted
-  const animal = target && game.wildlife.near(target.px, target.pz, 1.3);
+  let animal = target && game.wildlife.near(target.px, target.pz, 1.3);
+  if (!animal && weapon) {
+    const ahead = game.wildlife.near(p.x + Math.sin(playerModel.facing) * 1.2, p.z + Math.cos(playerModel.facing) * 1.2, 1.5);
+    if (ahead && !ahead.tame) animal = ahead;
+  }
   return animal ? { animal, x: animal.x, z: animal.z } : null;
 }
 
@@ -1093,33 +1137,103 @@ function rangedAim() {
   return { x: o.x + d.x * 60, y: o.y + d.y * 60, z: o.z + d.z * 60 };
 }
 
-// Where an active skill goes: the creature under the cursor, or else the ground there, no further
-// than 30 tiles; on a touch screen the nearest creature ahead. dx, dz: the way the character faces.
-const SKILL_REACH = 30;
-function skillAim() {
+// Where an active skill goes: the creature under the cursor (or the crosshair), or else the ground
+// there, no further than the skill reaches. On a touch screen in third person it is the nearest
+// creature ahead, unless the finger on the skill button has been dragged: then the drag steers it,
+// the way the stick steers walking, and further out the further it is dragged.
+// dx, dz: the way the character faces. a: the skill being aimed (see beginAim), if any.
+const SKILL_REACH = 30, AIM_DRAG = 90; // pixels of drag for the full reach
+const pickRank = (id) => (v) => (Array.isArray(v) ? v[Math.max(0, Math.min(v.length, game.actives.rank(id)) - 1)] : v);
+function skillReach(id) {
+  const a = NODE[id]?.active;
+  if (!a) return SKILL_REACH;
+  const pick = pickRank(id);
+  return Math.min(SKILL_REACH, pick(a.range) ?? (a.kind === 'dash' ? pick(a.dist) : null) ?? SKILL_REACH);
+}
+function skillAim(a = null) {
   const dx = Math.sin(playerModel.facing), dz = Math.cos(playerModel.facing);
-  if (touchMode) {
-    const body = assistTarget(p, playerModel.facing, game.arrowTargets());
-    return body ? { x: body.x, z: body.z, dx, dz } : { dx, dz };
+  const reach = a ? skillReach(a.id) : SKILL_REACH, bodies = game.arrowTargets();
+  const clampTo = (x, z) => {
+    const far = Math.hypot(x - p.x, z - p.z);
+    return far > reach ? [p.x + ((x - p.x) * reach) / far, p.z + ((z - p.z) * reach) / far] : [x, z];
+  };
+  if (touchMode && a?.touch && Math.hypot(a.dx, a.dy) > 14) {
+    const yaw = view.active ? fpYaw : camYaw, c = Math.cos(yaw), sn = Math.sin(yaw), len = Math.hypot(a.dx, a.dy);
+    const ux = (a.dx * c + a.dy * sn) / len, uz = (-a.dx * sn + a.dy * c) / len, dist = reach * Math.min(1, len / AIM_DRAG);
+    let x = p.x + ux * dist, z = p.z + uz * dist;
+    // a creature close to the spot dragged to is the one meant
+    let best = null, bestD = 2.2;
+    for (const b of bodies) {
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d < bestD) [best, bestD] = [b, d];
+    }
+    if (best) [x, z] = clampTo(best.x, best.z);
+    return { x, z, dx: ux, dz: uz };
+  }
+  if (touchMode && !view.active) {
+    const body = assistTarget(p, playerModel.facing, bodies, reach);
+    if (body) return { x: body.x, z: body.z, dx, dz };
+    const ahead = Math.min(6, reach);
+    return { x: p.x + dx * ahead, z: p.z + dz * ahead, dx, dz };
   }
   raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
-  const body = bodyOnRay(o, d, game.arrowTargets());
+  const body = bodyOnRay(o, d, bodies);
   let x, z;
   if (body) [x, z] = [body.x, body.z];
   else if (d.y < -0.01) {
     const t = (p.y - o.y) / d.y;
     [x, z] = [o.x + d.x * t, o.z + d.z * t];
-  } else [x, z] = [o.x + d.x * SKILL_REACH, o.z + d.z * SKILL_REACH];
-  const far = Math.hypot(x - p.x, z - p.z);
-  if (far > SKILL_REACH) [x, z] = [p.x + ((x - p.x) * SKILL_REACH) / far, p.z + ((z - p.z) * SKILL_REACH) / far];
+  } else [x, z] = [o.x + d.x * reach, o.z + d.z * reach];
+  [x, z] = clampTo(x, z);
   return { x, z, dx, dz };
 }
 
-// Cast the active on a key of the skill bar, and turn to face where it went.
-function castSkill(slot) {
+// A skill held ready: { slot, id, code (the key held), pointerId, touch, sx, sy, dx, dy (drag) }.
+let aiming = null;
+function beginAim(slot, e = null, code = null) {
   if (paused || panels.open || sheet.open || bigmap.open || journal.open) return;
-  const aim = skillAim();
+  const id = game.progress.bar[slot];
+  if (!id) return;
+  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0 };
+}
+function releaseAim() {
+  const a = aiming;
+  aiming = null;
+  if (a) castSkill(a.slot, skillAim(a));
+}
+addEventListener('pointermove', (e) => {
+  if (!aiming || e.pointerId !== aiming.pointerId) return;
+  aiming.dx = e.clientX - aiming.sx;
+  aiming.dy = e.clientY - aiming.sy;
+}, true);
+addEventListener('pointerup', (e) => { if (aiming && aiming.pointerId !== null && e.pointerId === aiming.pointerId) releaseAim(); }, true);
+addEventListener('pointercancel', (e) => { if (aiming && e.pointerId === aiming.pointerId) aiming = null; }, true);
+
+// The guide drawn while a skill is held ready: where it lands and, in third person, how it gets there.
+const skillGuide = new SkillAim(scene);
+function updateSkillGuide() {
+  const id = aiming?.id;
+  const active = id && NODE[id]?.active;
+  if (!active || paused || panels.open || sheet.open || bigmap.open || journal.open) return void skillGuide.hide();
+  const aim = skillAim(aiming), shape = skillShape(active, pickRank(id));
+  const len = Math.hypot(aim.dx, aim.dz) || 1;
+  let ax = aim.dx / len, az = aim.dz / len;
+  if (Number.isFinite(aim.x) && Math.hypot(aim.x - p.x, aim.z - p.z) > 0.5) {
+    const d = Math.hypot(aim.x - p.x, aim.z - p.z);
+    [ax, az] = [(aim.x - p.x) / d, (aim.z - p.z) / d];
+  }
+  let tx = Number.isFinite(aim.x) ? aim.x : p.x + ax * 6, tz = Number.isFinite(aim.z) ? aim.z : p.z + az * 6;
+  if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
+  skillGuide.show({
+    from: { x: p.x, y: playerY, z: p.z }, to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
+    shape, colour: new THREE.Color(BRANCHES[NODE[id].branch]?.colour ?? '#f2c94c').getHex(), firstPerson: view.active, clock,
+  });
+}
+
+// Cast the active on a key of the skill bar, and turn to face where it went.
+function castSkill(slot, aim = skillAim()) {
+  if (paused || panels.open || sheet.open || bigmap.open || journal.open) return;
   if (!game.castSkill(slot, aim)) return;
   const id = game.progress.bar[slot];
   if (Number.isFinite(aim.x) && !['dash', 'wind_walk'].includes(id)) playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
@@ -1130,7 +1244,7 @@ function targetLabel() {
   if (!target?.reach) return '';
   const obj = objAt(target.x, target.z);
   if (!obj) return '';
-  if (obj.t !== 'soil') return OBJECTS[obj.t].name;
+  if (obj.t !== 'soil') return isTreasure(obj.t) ? chestName(obj, OBJECTS[obj.t].name) : OBJECTS[obj.t].name;
   if (obj.crop < 0) return obj.wet ? 'Soil (watered)' : 'Soil';
   const crop = cropFor(obj);
   if (obj.crop >= crop.days) return crop.name + ' (ripe, click to harvest)';
@@ -1223,11 +1337,28 @@ function updateGhost() {
   }
 }
 
+// ---------- touch: a tap on a creature shows its card, kept up while it lasts ----------
+const INSPECT_MS = 4500;
+let inspected = null; // { hit, until }
+const inspectAnchor = new THREE.Vector3();
+function inspectAt(x, y) {
+  camera.updateMatrixWorld();
+  const ndc = new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  const hit = pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize });
+  if (!hit || !creatureTip(hit, game)) return null;
+  inspected = { hit, until: performance.now() + INSPECT_MS };
+  sfx('ui');
+  return hit;
+}
+
 const controllers = installControllers(canvas, {
-  // a tap on the world acts on that spot at once, as a click would
+  // a tap on the world acts on that spot at once, as a click would; on a creature it shows what it
+  // is, and strikes it only if it is a foe
   tap: (x, y) => {
     if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
+    const seen = inspectAt(x, y);
     mouse.set(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight);
+    if (seen && seen.kind !== 'enemy' && seen.kind !== 'keeper') return;
     // with something to build or launch in hand, a tap puts it right there
     if (holdingBuildable() || ITEMS[game.held?.id]?.vehicle) {
       tapHold = 4; // and that tile stays the aim for a while, for the Place button
@@ -1318,8 +1449,24 @@ setWorldHover(({ x, y, hasPointer }) => {
     updateHoverMarker(creatureMarker, null);
     return null;
   };
-  if (paused || touchMode || drag) return hide();
+  if (paused || drag) return hide();
   if (front.open || bigmap.open || panels.open || sheet.open || journal.open) return hide();
+  if (touchMode) {
+    // no cursor to hover with: the creature last tapped, its card above it while it lasts
+    const hit = inspected?.hit;
+    if (!hit || performance.now() > inspected.until || !hit.root?.parent || !hit.root.visible) {
+      inspected = null;
+      return hide();
+    }
+    const tip = creatureTip(hit, game, { portrait: worldPortrait });
+    if (!tip) return hide();
+    updateHoverMarker(creatureMarker, hit.root);
+    hit.root.getWorldPosition(inspectAnchor);
+    inspectAnchor.y += 1.8;
+    inspectAnchor.project(camera);
+    if (inspectAnchor.z > 1) return hide(); // behind the camera
+    return { tip, x: (inspectAnchor.x * 0.5 + 0.5) * innerWidth, y: (-inspectAnchor.y * 0.5 + 0.5) * innerHeight };
+  }
   if (document.querySelector('dialog[open]')) return hide();
   const locked = view.active && document.pointerLockElement === canvas;
   if (!locked && (!hasPointer || document.elementFromPoint(x, y) !== canvas)) return hide();
@@ -1410,7 +1557,11 @@ function step(dt) {
     if (controllers.state.zoom && !view.active) zoomView(controllers.state.zoom * 22 * dt);
     if (keys.has(K.camReset)) {
       if (view.active) fpPitch = 0;
-      else {
+      else if (under > 0.5) {
+        yawGoal = Math.round(camYaw / (2 * Math.PI)) * 2 * Math.PI;
+        closePitchGoal = CLOSE.pitch;
+        closeDistGoal = CLOSE.dist;
+      } else {
         // unwind to the nearest full turn so the reset takes the short way round
         yawGoal = Math.round(camYaw / (2 * Math.PI)) * 2 * Math.PI;
         pitchGoal = DEFAULT_PITCH;
@@ -1430,7 +1581,7 @@ function step(dt) {
   else if (riding && VEHICLES[riding.kind]?.mount) playerModel.facing = (riding.dir ?? 0) + Math.PI / 2;
   const wasGrounded = p.vy === 0;
   // in deep water the jump key swims up and the sprint key dives
-  game.physics(dt, !panels.open && (keys.has(K.jump) || controllers.state.jump), !panels.open && (keys.has(K.sprint) || controllers.state.sprint));
+  game.physics(dt, !panels.open && (keys.has(K.jump) || controllers.state.jump), !panels.open && (keys.has(K.sprint) || controllers.state.dive));
   const submerged = game.underwater; // diving, or below the surface in a submarine
   // In first person the world body is always hidden; enclosed vehicles also hide it in third person.
   const presentation = firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null);
@@ -1495,8 +1646,9 @@ function step(dt) {
   camTarget.z += (p.z - camTarget.z) * follow;
   camTarget.y += (playerY + 0.8 - camTarget.y) * ease(4, dt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
-  walledHold = !riding && walledIn(game.gen, tileX, tileZ, p.y) ? WALLED_HOLD : Math.max(0, walledHold - dt);
-  const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y) || walledHold > 0);
+  // under rock, or down a pit, the see-through circle stays off: it would thin the roof over the camera
+  const caveHere = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
+  const wantUnder = !riding;
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;
@@ -1571,8 +1723,10 @@ function step(dt) {
   peekPoint.project(camera);
   const buffer = renderer.getDrawingBufferSize(peekSize);
   chunks.peekFeet.value = playerY;
-  chunks.peek.value.set((peekPoint.x * 0.5 + 0.5) * buffer.x, (peekPoint.y * 0.5 + 0.5) * buffer.y, (buffer.y * 2.6) / camDist, playerDepth);
-  if (view.active || under > 0.5) chunks.peek.value.z = 0; // first person and tunnels do not use the see-through circle
+  // the circle is about the size the character stands on screen, however near the camera is
+  const peekSize3 = (buffer.y * 0.82) / (Math.max(1, playerDepth) * Math.tan((camera.fov * Math.PI) / 360));
+  chunks.peek.value.set((peekPoint.x * 0.5 + 0.5) * buffer.x, (peekPoint.y * 0.5 + 0.5) * buffer.y, peekSize3, playerDepth);
+  if (view.active || (under > 0.5 && caveHere)) chunks.peek.value.z = 0; // first person and tunnels do not use the see-through circle
 
   tapHold -= dt;
   target = panels.open ? null : currentTarget();
@@ -1755,6 +1909,8 @@ function step(dt) {
   particles.update(dt);
   sparks.update(dt);
   skillFx.update(dt, clock);
+  updateSkillGuide();
+  chestGlow.update(dt, clock, () => chunks.chests(), p.x, p.z, keenEye());
   // Avatar: the character stands taller while it lasts
   const grow = game.mod('grow') ? 1.3 : 1;
   if (grow !== 1 || playerModel.grown) {
@@ -1820,6 +1976,11 @@ function step(dt) {
     if (toolButton.textContent !== verb) toolButton.textContent = verb;
     const use = useVerb();
     if (useButton.textContent !== use) useButton.textContent = use;
+    // in deep water Jump swims up (and leaps out at the surface) and Run, held, dives
+    const spec = riding ? VEHICLES[riding.kind] : null;
+    const [up, down] = spec?.fly ? ['Climb', 'Sink'] : spec?.dive ? ['Rise', 'Dive'] : game.swimming ? [game.submerged ? 'Up' : 'Jump', 'Dive'] : ['Jump', 'Run'];
+    if (jumpButton.textContent !== up) jumpButton.textContent = up;
+    if (runButton.textContent !== down) runButton.textContent = down;
   }
   saveTimer += dt;
   if (saveTimer > 30) {

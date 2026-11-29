@@ -7,6 +7,7 @@
 // finished thing is its real length: a 2.2 m motorbike, a 4.5 m car, a 9 m aircraft.
 import { Vox } from './voxel.js';
 import { VEHICLES } from '../game/game.js';
+import { CHEST_TIERS } from '../world/chests.js';
 
 
 // One palette for all of it: each material in a shadow, a mid and a light tone, and one red for paint.
@@ -647,4 +648,10 @@ export function addVehicleModels(m) {
   m.set('treasure_chest', treasure(wood, P.ironD));
   m.set('sunken_chest', treasure(soaked, 0x3f5a52, { weed: true }));
   m.set('treasure_open', treasure(wood, P.ironD, { open: true }));
+  // the better the tier, the brighter its bands: green, blue, violet, gold, rose, starlight
+  CHEST_TIERS.forEach((tier, i) => {
+    if (!i) return;
+    m.set('treasure_chest@' + i, treasure(wood, tier.colour));
+    m.set('sunken_chest@' + i, treasure(soaked, tier.colour, { weed: true }));
+  });
 }

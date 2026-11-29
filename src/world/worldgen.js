@@ -6,6 +6,7 @@ import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
 import { surfaces, ceilingAbove } from './columns.js';
 import { seatLevel } from './worldstate.js';
+import { isTreasure, chestTier } from './chests.js';
 
 export const WATER_Y = -0.3;
 export const SWIM_DEPTH = 0.8; // water deeper than this (surface to bed) is swum, shallower is waded
@@ -166,7 +167,12 @@ export class Worldgen {
       t.slabs0 = t.slabs;
       t.slabs = changed.slabs;
       t.put = changed.put;
-      if (!t.water) {
+      if (changed.wet && (t.water || Number.isFinite(changed.flood))) {
+        // water reaches this ground: a bed dug deeper, or dry ground dug below the water beside it
+        if (!t.water) Object.assign(t, { h0: t.h, h: changed.flood, water: true, salt: !!changed.salt, shore: false, flooded: true });
+        t.bed = changed.h;
+        t.hollows = changed.hollows;
+      } else if (!t.water) {
         t.h0 = t.h;
         t.h = changed.h;
         t.hollows = changed.hollows;
@@ -393,6 +399,7 @@ export class Worldgen {
         const p = trees !== 1 && id.startsWith('tree_') ? chance * trees : chance;
         if (r < p) {
           obj = { t: id, v: (hash2(x, z, this.seed + 12) * 4) | 0 };
+          if (isTreasure(id)) obj.tier = chestTier(this.seed, x, z);
           break;
         }
         r -= p;
