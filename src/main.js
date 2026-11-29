@@ -44,7 +44,8 @@ import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
 import { openGuild, openElder } from './ui/guild.js';
-import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
+import { VEHICLES, ENEMY_KINDS } from './game/game.js';
+import { meleeFoe } from './game/melee.js';
 import { footprintDistance } from './game/vehicle-rules.js';
 import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
@@ -431,6 +432,7 @@ game.on((type, data) => {
     if (data.hard) shake = Math.max(shake, Math.min(0.5, data.drop * 0.02));
   }
   if (type === 'vehicle' || type === 'vehiclehit') hud.refresh(); // its meters move at once
+  if (type === 'wanted') hud.refresh(); // a castle's stars rise or fall
   if (type === 'hurt') {
     const flash = $('hurt');
     flash.style.transition = 'none';
@@ -750,8 +752,10 @@ function interact() {
   // a guild board aimed at is read even with people about the square
   const aimedAt = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
   if (aimedAt?.t === 'guild_board' && game.interact(target.x, target.z)) return;
-  // a villager at hand comes before the things around them: see what they trade
+  // a villager at hand comes before the things around them: see what they trade. One of a castle's
+  // garrison while that castle wants you takes your fine instead.
   const villager = game.villagers.near();
+  if (villager && game.law.heat(villager.castle)) return void (game.law.surrender(villager) && hud.refresh());
   // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades
   if (villager?.role === 'guildmaster') return void openGuild(game, game.guildPlace(villager.id), villager);
   if (villager?.role === 'elder') return void openElder(game, villager);
@@ -789,7 +793,7 @@ function useVerb() {
   const aimed = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
   if (aimed?.t === 'guild_board') return 'Read the board';
   const someone = game.villagers.near();
-  if (someone) return someone.role === 'elder' || someone.role === 'guildmaster' ? 'Talk' : 'Trade';
+  if (someone) return game.law.heat(someone.castle) ? `Pay fine (${game.law.fine(someone.castle)})` : someone.role === 'elder' || someone.role === 'guildmaster' ? 'Talk' : 'Trade';
   const obj = aimed && usable(aimed.t) ? aimed : nearestUsable()?.obj;
   if (!obj) return game.wildlife.near(p.x, p.z, 1.6) ? 'Tend' : 'Use';
   if (obj.t === 'door' || obj.t === 'gate') return obj.open ? 'Close' : 'Open';
@@ -1054,21 +1058,8 @@ function pickTarget() {
 
 // The creature a swing would hit: the one under the cursor if it is close enough, else one right next to the player.
 function pickFoe() {
-  let best = null, bestD = Infinity;
-  const keeper = game.encounters.active;
-  for (const e of keeper ? [keeper, ...game.enemies] : game.enemies) {
-    const bulk = reachOf(e.kind) - 0.95; // a big creature can be hit from further off, anywhere on its body
-    const fromPlayer = Math.hypot(e.x - p.x, e.z - p.z);
-    if (fromPlayer > 2.8 + bulk || Math.abs(e.y - p.y) > 2.2 + bulk) continue; // must be near in depth as well
-    const fromCursor = target ? Math.hypot(e.x - target.px, e.z - target.pz) : Infinity;
-    if (fromCursor > 1.5 + bulk && fromPlayer > 1.5 + bulk) continue;
-    const d = Math.min(fromCursor, fromPlayer);
-    if (d < bestD) {
-      best = e;
-      bestD = d;
-    }
-  }
-  if (best) return best;
+  const foe = meleeFoe(game, target);
+  if (foe) return foe;
   // fish: any one within arm's reach of a diver
   for (const f of fish.list) {
     if (Math.hypot(f.x - p.x, f.y - p.y - 0.6, f.z - p.z) < 1.9) return { fish: f, x: f.x, z: f.z };
@@ -1336,7 +1327,7 @@ setWorldHover(({ x, y, hasPointer }) => {
     ? aimNdc(true, hoverNdc)
     : hoverNdc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
   const hit = pickHoverTarget({
-    raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, chunks, peekSize,
+    raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize,
   });
   const tip = creatureTip(hit, game, { portrait: worldPortrait });
   if (!tip) return hide();
@@ -1711,6 +1702,9 @@ function step(dt) {
         sparks.burst(foe.x, foe.y + 1.2, foe.z, 0xff4a3a, 10, 3.2);
         shake = Math.max(shake, 0.18);
       }
+    } else if (foe.soldier) {
+      game.strikeSoldier(foe.soldier);
+      sparks.burst(foe.x, foe.y + 1, foe.z, 0xff5a4a, 8, 2.6);
     } else {
       game.attack(foe);
       sparks.burst(foe.x, foe.y + 0.6, foe.z, 0xfff6e3, 8);

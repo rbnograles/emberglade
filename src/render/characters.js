@@ -9,6 +9,8 @@ import { WATER_Y } from '../world/worldgen.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 import { SETS } from '../game/sets.js';
+import { RANK_ARMOR } from '../game/villagers.js';
+import { RANKS } from '../game/garrison.js';
 
 // Two 0xRRGGBB colours blended: k = 0 gives a, 1 gives b.
 const mix = (a, b, k) => {
@@ -332,7 +334,7 @@ export class PlayerModel {
     for (const brow of this.brows) brow.scale.y = look.brows === 'bold' ? 2 : 1;
     on(this.markPieces[look.mark]);
     on(this.accessoryPieces[look.accessory]);
-    for (const detail of visual.details) on(this.outfitPieces[detail]);
+    for (const detail of [...visual.details, ...(look.extra ?? [])]) on(this.outfitPieces[detail]); // extra: pieces worn over it (a king's crown)
     this.hat = look.accessory === 'hat';
     const wide = { slim: 0.9, stocky: 1.12, broad: 1.2, soft: 1.06 }[look.build] ?? 1, tall = { short: 0.93, tall: 1.07 }[look.height] ?? 1;
     this.frame.scale.set(wide, tall, wide);
@@ -643,9 +645,9 @@ export class VillagerFigures {
       if (!model) {
         model = new PlayerModel(v.look, this.itemModels);
         if (v.guard) {
-          // a guard wears iron and carries a sword; an archer on the walls, a longbow
-          model.setArmor([0xb8c0c8, 0x8f98a3, 0x5a626c, null]);
-          if (this.itemModels) model.setHeld(v.archer ? 'longbow' : 'iron_sword', v.archer ? 'bow' : true);
+          // a guard wears armour of their rank and carries its sword; an archer on the walls, a longbow
+          model.setArmor(RANK_ARMOR[v.rank] ?? RANK_ARMOR.soldier);
+          if (this.itemModels) model.setHeld(v.archer ? 'longbow' : RANKS[v.rank]?.weapon ?? 'iron_sword', v.archer ? 'bow' : true);
         }
         model.group.rotation.y = v.dir;
         this.scene.add(model.group);

@@ -28,6 +28,8 @@ import { ITEMS } from '../game/items.js';
 import { VEHICLES } from '../game/vehicle-rules.js';
 import { gearHint } from '../game/encounters.js';
 import { carvingId } from '../game/keepers.js';
+import { ROLES, VILLAGER_HP } from '../game/villagers.js';
+import { RANKS } from '../game/garrison.js';
 
 const TIER_COLORS = {
   common: '#c9c2b0',
@@ -313,6 +315,57 @@ export function mountTip(mount, portrait = null) {
   };
 }
 
+const RANK_COLORS = { militia: '#b9c4a8', soldier: '#9fb3c8', elite: '#7fb8e0', knight: '#c58bff', king: '#f2c94c' };
+const listed = (offers) => offers.slice(0, 3).map(([id]) => ITEMS[id]?.name ?? id).join(', ') + (offers.length > 3 ? ` +${offers.length - 3}` : '');
+
+/**
+ * Builds the hover card payload for a villager, militia or castle garrison member in
+ * `game.villagers.list`: their trade or rank and level, health, the blow they strike, what they
+ * are doing now, and how the player stands with their castle.
+ *
+ * @param {Object} v - Live villager record.
+ * @param {Object} game - Game state (`law`, `isNight`).
+ * @returns {Object|null} Tooltip descriptor for `tooltip.js`.
+ */
+export function villagerTip(v, game) {
+  if (!v) return null;
+  const rank = v.rank ? RANKS[v.rank] : null, role = ROLES[v.role];
+  const title = v.archer ? 'Archer' : rank?.title ?? role?.title ?? 'Villager';
+  const hostile = !!game?.law?.hostile(v), heat = game?.law?.heat(v.castle) ?? 0;
+  const maxHp = v.maxHp ?? VILLAGER_HP, hp = Math.max(0, Math.min(maxHp, v.hp ?? maxHp));
+  const stats = [['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`]];
+  if (rank) {
+    stats.push(['Level', String(v.lv ?? 1)], ['Strikes', formatHealth(v.archer ? v.hit * 0.4 : v.hit)]);
+    stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
+  }
+  const doing = hostile ? (v.chase || v.archer ? 'Hunting you' : 'After you') : v.stun > 0 ? 'Reeling' : v.moving ? (v.guard ? 'On patrol' : 'Walking') : v.guard ? 'On watch' : 'Idle';
+  stats.push(['Doing', doing]);
+
+  const traits = [];
+  if (role && !v.guard) {
+    traits.push({ label: 'Sells', text: listed(role.sells), tone: 'gold' });
+    traits.push({ label: 'Buys', text: listed(role.buys), tone: 'good' });
+  } else if (v.guard && ROLES.guard) traits.push({ label: 'Quartermaster', text: listed(ROLES.guard.sells), tone: 'gold' });
+  if (heat) traits.push({ label: 'Wanted', text: `${'★'.repeat(heat)} by ${v.village}`, tone: 'warn' });
+
+  const color = hostile ? '#ff6a4a' : RANK_COLORS[v.rank] ?? '#b9e89a';
+  let note = 'Press F to trade.';
+  if (heat) note = `Press F beside one of ${v.village}'s soldiers to pay the ${game.law.fine(v.castle)}-coin fine.`;
+  else if (v.castle) note = 'Breaking any of this castle will make you wanted. Press F to trade.';
+  else if (v.rank === 'militia') note = 'Guards the village against raids. Press F to trade.';
+  return {
+    name: v.name,
+    kind: `${title} of ${v.village}${rank ? ` · Lv ${v.lv}` : ''}`,
+    color,
+    icon: null,
+    badge: hostile ? { text: 'Hostile', color: '#ff5a3a' } : { text: rank ? rank.title : 'Villager', color: RANK_COLORS[v.rank] ?? '#8be06a' },
+    stats,
+    wear: maxHp > 0 ? hp / maxHp : undefined,
+    traits,
+    note,
+  };
+}
+
 /**
  * Dispatches any hovered 3D world target (`{ kind, entity }`) to the matching tooltip formatter.
  *
@@ -334,6 +387,7 @@ export function creatureTip(target, game, options = {}) {
     case 'keeper': return keeperTip(target.entity, portrait);
     case 'fish': return fishTip(portrait);
     case 'mount': return mountTip(target.entity, portrait);
+    case 'villager': return villagerTip(target.entity, game);
     default: return null;
   }
 }
