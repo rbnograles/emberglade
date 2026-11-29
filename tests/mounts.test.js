@@ -45,19 +45,26 @@ describe('mounts', () => {
       expect(ANIMAL_RIGS[kind].parts.length, kind).toBeGreaterThan(4); // it walks on its own legs
       expect(world.get(kind), kind).toBeTruthy();
     }
-    expect(Object.values(WILDLIFE).filter((s) => s.mount).map((s) => s.mount).sort()).toEqual(['camel', 'horse', 'pegasus', 'unicorn']);
+    expect([...new Set(Object.values(WILDLIFE).filter((s) => s.mount).map((s) => s.mount))].sort()).toEqual(['camel', 'horse', 'pegasus', 'unicorn', 'war_horse']);
     // the saddled ones are sculptures of their own, with tack on, the size of a real horse
     const span = (model, axis) => {
       let lo = Infinity, hi = -Infinity;
       for (let i = axis; i < model.pos.length; i += 3) { lo = Math.min(lo, model.pos[i]); hi = Math.max(hi, model.pos[i]); }
       return hi - lo;
     };
-    for (const kind of MOUNTS) {
+    for (const kind of MOUNTS.filter((k) => k !== 'war_horse')) {
       expect(world.get(kind), kind).toBeTruthy();
       expect(span(world.get(kind), 0), kind).toBeGreaterThan(1.8);
       expect(span(world.get(kind), 0), kind).toBeLessThan(3.6);
       expect(span(world.get(kind), 1), kind).toBeGreaterThan(1.6); // taller than its rider's waist by a long way
     }
+    // the war horse: twice a horse, in black or white, with or without barding
+    for (const look of ['war_horse', 'war_horse#white', 'war_horse#barded', 'war_horse#white#barded', 'horse#barded']) expect(world.get(look), look).toBeTruthy();
+    expect(span(world.get('war_horse'), 0) / span(world.get('horse'), 0)).toBeGreaterThan(1.8);
+    expect(span(world.get('war_horse'), 1) / span(world.get('horse'), 1)).toBeGreaterThan(1.8);
+    expect(world.get('war_horse#white').col).not.toEqual(world.get('war_horse').col);
+    expect(WILDLIFE.black_war_horse.coat).toBe('black');
+    expect(WILDLIFE.white_war_horse.coat).toBe('white');
     expect(world.get('horse').pos.length).toBeGreaterThan(world.get(Object.keys(WILDLIFE).find((k) => WILDLIFE[k].mount === 'horse')).pos.length);
     expect(span(world.get('pegasus'), 2)).toBeGreaterThan(span(world.get('horse'), 2) * 2); // wings
     for (const id of ['saddle', 'horse_armor']) {
@@ -66,9 +73,10 @@ describe('mounts', () => {
     }
     // each differs in what it is good for
     expect(VEHICLES.unicorn.speed).toBeGreaterThan(VEHICLES.horse.speed);
-    expect(VEHICLES.horse.speed).toBeGreaterThan(VEHICLES.war_horse.speed);
+    expect(VEHICLES.war_horse.speed).toBeGreaterThan(VEHICLES.horse.speed * 1.4); // a war horse is faster, not slower
     expect(VEHICLES.war_horse.protect).toBeGreaterThan(VEHICLES.horse.protect * 2);
-    expect(VEHICLES.war_horse.maxHp).toBeGreaterThan(VEHICLES.horse.maxHp * 2);
+    expect(VEHICLES.war_horse.maxHp).toBeGreaterThanOrEqual(VEHICLES.horse.maxHp * 3);
+    expect(VEHICLES.war_horse.halfLength).toBeCloseTo(VEHICLES.horse.halfLength * 2);
     expect(VEHICLES.camel.climb).toBeGreaterThan(1);
     expect(VEHICLES.pegasus.fly).toBe(true);
     for (const kind of MOUNTS) expect(VEHICLES[kind].fuelCapacity, kind).toBeUndefined(); // hay, not fuel
@@ -118,29 +126,64 @@ describe('mounts', () => {
     expect(copy.vehicles.map((v) => v.kind)).toEqual(['horse']);
   });
 
-  it('armors a saddled horse into a war horse that shields its rider', () => {
+  it('tames a white war horse, keeps its coat, and armors it to shield its rider still better', () => {
     const g = newGame();
     g.spawnTimer = Infinity;
-    const [x, z] = clearing(g, 7);
-    standAt(g, x + 1, z + 3);
-    g.vehicles.push({ id: 3, kind: 'horse', x: x + 3.5, z: z + 3.5, y: g.ground(x + 3.5, z + 3.5), dir: 0 });
+    const [x, z] = clearing(g, 9);
+    standAt(g, x + 1, z + 4);
+    const wild = g.wildlife.spawn('white_war_horse', x + 3.5, z + 4.5, { tame: true });
+    hold(g, 'saddle');
+    expect(g.wildlife.handle(wild)).toBe(true);
     const mount = g.vehicles[0];
-    expect(g.armorMount(mount)).toBe(false); // nothing in hand
-    hold(g, 'horse_armor');
-    expect(g.armorMount(mount)).toBe(true);
     expect(mount.kind).toBe('war_horse');
-    expect(mount.hp).toBe(VEHICLES.war_horse.maxHp);
-    expect(g.inv.count('horse_armor')).toBe(0);
-    hold(g, 'horse_armor');
-    expect(g.armorMount(mount)).toBe(false); // only a plain horse takes it
-    // a blow lands lighter on someone riding it
+    expect(mount.coat).toBe('white');
+    expect(g.vehicleName(mount)).toBe('War horse');
+    // it is faster than a horse under the rider
+    expect(g.board(mount)).toBe(true);
+    const from = g.player.x;
+    for (let i = 0; i < 20; i++) { g.move(VEHICLES.war_horse.speed * 0.016, 0); g.physics(0.016, false, false); }
+    expect(g.player.x - from).toBeGreaterThan(VEHICLES.horse.speed * 0.016 * 20 * 1.3);
+    expect(g.player.y).toBeCloseTo(g.ground(g.player.x, g.player.z) + VEHICLES.war_horse.seat);
+    // a blow lands lighter on its rider
+    g.player.health = 10;
+    g.hurt(4);
+    const plain = 10 - g.player.health;
+    g.dismount();
     g.player.health = 10;
     g.hurt(4);
     const onFoot = 10 - g.player.health;
+    expect(plain).toBeLessThan(onFoot * 0.6);
+    // armor makes it lighter still, and only goes on once
+    expect(g.armorMount(mount)).toBe(false); // nothing in hand
+    hold(g, 'horse_armor');
+    expect(g.vehicleAction(mount).label).toBe('Armor it');
+    expect(g.armorMount(mount)).toBe(true);
+    expect(mount.plate).toBe('horse_armor');
+    expect(mount.kind).toBe('war_horse'); // still itself
+    expect(g.inv.count('horse_armor')).toBe(0);
+    hold(g, 'horse_armor');
+    expect(g.armorMount(mount)).toBe(false);
     g.player.health = 10;
     expect(g.board(mount)).toBe(true);
     g.hurt(4);
-    expect(10 - g.player.health).toBeLessThan(onFoot * 0.6);
+    expect(10 - g.player.health).toBeLessThan(plain);
+    // the coat and the armor survive a save
+    const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(copy.vehicles[0]).toMatchObject({ kind: 'war_horse', coat: 'white', plate: 'horse_armor' });
+  });
+
+  it('armors a plain horse too, and does not make it something else', () => {
+    const g = newGame();
+    const [x, z] = clearing(g, 7);
+    standAt(g, x + 1, z + 3);
+    g.vehicles.push({ id: 3, kind: 'horse', x: x + 3.5, z: z + 3.5, y: g.ground(x + 3.5, z + 3.5), dir: 0 });
+    hold(g, 'horse_armor');
+    expect(g.armorMount(g.vehicles[0])).toBe(true);
+    expect(g.vehicles[0].kind).toBe('horse');
+    expect(g.vehicles[0].plate).toBe('horse_armor');
+    g.vehicles.push({ id: 4, kind: 'camel', x: x + 1.5, z: z + 5.5, y: g.ground(x + 1.5, z + 5.5), dir: 0 });
+    hold(g, 'horse_armor');
+    expect(g.armorMount(g.vehicles[1])).toBe(false); // it does not fit a camel
   });
 
   it('flies a pegasus: up on Space, and over what a horse must go round', () => {

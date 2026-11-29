@@ -12,6 +12,9 @@ export const WILDLIFE = {
   fox: { name: 'Red fox', biomes: ['autumn', 'pine', 'meadow'], hp: 5, speed: 1.6, shy: 5, drops: [['hide', 1, 2]] },
   boar: { name: 'Wild boar', biomes: ['autumn', 'pine', 'blossom'], hp: 9, speed: 1.0, shy: 1.5, drops: [['raw_meat', 2, 3], ['hide', 1, 1], ['bone', 1, 2, 0.7]] },
   wild_horse: { name: 'Wild horse', biomes: ['meadow', 'autumn', 'sand'], hp: 12, speed: 1.6, shy: 4, feed: 'carrot', mount: 'horse', rare: 0.6, drops: [['hide', 1, 2], ['raw_meat', 2, 3]] },
+  // war horses: rare, black or white, twice a horse's size. They come to a carrot like any horse.
+  black_war_horse: { name: 'Black war horse', biomes: ['meadow', 'pine', 'mountain', 'autumn'], hp: 40, speed: 2.2, shy: 5, feed: 'carrot', mount: 'war_horse', coat: 'black', rare: 0.15, drops: [['hide', 3, 4], ['raw_meat', 4, 6]] },
+  white_war_horse: { name: 'White war horse', biomes: ['meadow', 'blossom', 'snow', 'winter'], hp: 40, speed: 2.2, shy: 5, feed: 'carrot', mount: 'war_horse', coat: 'white', rare: 0.15, drops: [['hide', 3, 4], ['raw_meat', 4, 6]] },
   wild_camel: { name: 'Dune camel', biomes: ['sand', 'canyon'], hp: 14, speed: 1.0, shy: 2, feed: 'wheat', mount: 'camel', rare: 0.5, drops: [['hide', 1, 2], ['raw_meat', 2, 3]] },
   wild_unicorn: { name: 'Wild unicorn', biomes: ['blossom'], hp: 14, speed: 1.9, shy: 6, feed: 'flower', mount: 'unicorn', rare: 0.12, drops: [['crystal', 1, 2]] },
   wild_pegasus: { name: 'Wild pegasus', biomes: ['mountain', 'snow'], hp: 14, speed: 1.8, shy: 6, feed: 'apple', mount: 'pegasus', rare: 0.12, drops: [['feather', 3, 5]] },
@@ -73,6 +76,7 @@ export class Wildlife {
         g.inv.removeAt(g.selected, 1);
         this.list.splice(this.list.indexOf(a), 1);
         const mount = normalizeVehicle({ id: g.nextVehicleId++, kind: spec.mount, x: a.x, z: a.z, y: g.ground(a.x, a.z), dir: a.dir ?? 0 });
+        if (spec.coat) mount.coat = spec.coat;
         g.vehicles.push(mount);
         g.toast(`${VEHICLES[spec.mount].name} saddled. Press F beside it to ride`);
         g.record('tame:' + spec.mount);

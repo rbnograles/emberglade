@@ -641,7 +641,7 @@ function interact() {
   // running gear or plating in hand goes onto a finished one
   if (near && stage === undefined && game.held && ITEMS[game.held.id].upgrade) return void (game.upgradeVehicle(near) && sfx('ui'));
   // armor in hand turns a saddled horse into a war horse
-  if (near && game.held?.id === 'horse_armor' && near.kind === 'horse') return void (game.armorMount(near) && sfx('ui'));
+  if (near && game.vehicleAction(near)?.action === 'armor') return void (game.armorMount(near) && sfx('ui'));
   // otherwise it is mended with a held repair kit, fuelled from a held canister, given its next part, or boarded
   if (useVehicle(game)) {
     if (near && near.stage !== stage) sfx('ui'); // a part went on

@@ -63,7 +63,7 @@ export const ITEMS = {
   turret: { name: 'Turret', stack: 1, hint: 'Sits on top of a tank' },
   cannon: { name: 'Cannon', stack: 1, hint: 'The gun of a tank' },
   saddle: { name: 'Saddle', stack: 1, hint: 'Use it on a tame horse, camel, unicorn or pegasus to make a mount of it' },
-  horse_armor: { name: 'Horse armor', stack: 1, hint: 'Hold it beside a saddled horse and press F: it becomes a war horse' },
+  horse_armor: { name: 'Horse armor', stack: 1, hint: 'Hold it beside a saddled horse or war horse and press F: it takes more of every blow for its rider' },
   parcel: { name: 'Sealed parcel', stack: 1, hint: 'A villager\'s parcel for another settlement. Speak to anyone who lives there' },
   wheel: { name: 'Spoked wheel', hint: 'Two on an iron bar make a wheeled axle' },
   axle: { name: 'Wheeled axle', hint: 'A buggy runs on two' },
