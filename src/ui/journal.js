@@ -143,7 +143,7 @@ export class Journal {
     const page = (kind) => {
       const spec = ENEMY_KINDS[kind], lore = LORE[kind], known = this.met(kind);
       const where = lore.where ?? `${BIOMES[spec.biome].name}, day and night`;
-      const p = el('article', 'creature' + (known ? '' : ' blank') + (spec.mythic ? ' mythic' : ''));
+      const p = el('article', 'creature' + (known ? '' : ' blank') + (spec.mythic || spec.wanderer ? ' mythic' : ''));
       const img = el('img');
       img.src = this.portrait(kind);
       img.alt = '';
@@ -154,7 +154,7 @@ export class Journal {
         p.append(img, text);
         return p;
       }
-      text.append(el('p', 'where', where + (spec.mythic ? ' · mythical' : '')));
+      text.append(el('p', 'where', where + (spec.tier ? ' · ' + spec.tier : '')));
       const stats = el('div', 'stats');
       for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
         const s = el('span');
@@ -183,7 +183,8 @@ export class Journal {
       body.append(grid);
     };
     this.animals(body);
-    section('Common creatures', Object.keys(ENEMY_KINDS).filter((k) => !ENEMY_KINDS[k].mythic));
+    section('Common creatures', Object.keys(ENEMY_KINDS).filter((k) => !ENEMY_KINDS[k].mythic && !ENEMY_KINDS[k].wanderer));
+    section('Wanderers · one to each tier', Object.keys(ENEMY_KINDS).filter((k) => ENEMY_KINDS[k].wanderer));
     for (const [biome, kinds] of Object.entries(MYTHICS_OF)) section(`Mythical · ${BIOMES[biome].name}`, kinds);
   }
 

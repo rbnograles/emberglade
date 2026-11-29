@@ -9,12 +9,69 @@ const el = (tag, cls, text) => {
   return e;
 };
 
-// The trading window: what a villager sells, what they will buy, and your coins.
-// It stays open across trades and redraws after each one.
+// What a job pays, as a line of small pictures and numbers.
+function rewardLine(q) {
+  const line = el('span', 'pay');
+  const coin = el('img');
+  coin.src = iconURL('coin');
+  line.append(coin, String(q.coins));
+  if (q.bonus) {
+    const gift = el('img');
+    gift.src = iconURL(q.bonus[0]);
+    line.append(gift, ITEMS[q.bonus[0]].name + (q.bonus[1] > 1 ? ' ×' + q.bonus[1] : ''));
+  }
+  return line;
+}
+
+// The job this villager has: to take, to hand in, or to hear that there is nothing more today.
+function questBox(game, villager, delivered, draw) {
+  const box = el('section', 'quest');
+  box.append(el('h2', '', 'A job'));
+  if (delivered) box.append(el('p', 'thanks', `"A parcel from ${delivered.giver} in ${delivered.village}! Thank you for carrying it all this way."`));
+  const q = game.quests.offer(villager);
+  if (!q) {
+    box.append(el('p', 'rest', '"That was a great help. Come back tomorrow and I may have something else."'));
+    return box;
+  }
+  const taken = game.quests.active.has(villager.id);
+  const row = el('div', 'offer');
+  if (q.type === 'fetch' || q.type === 'deliver') {
+    const img = el('img');
+    img.src = iconURL(q.type === 'fetch' ? q.item : 'parcel');
+    row.append(img);
+  }
+  const [done, of] = game.quests.progress(q);
+  const text = el('b', '', q.text);
+  const state = el('span', '', !taken ? '' : q.type === 'deliver' ? 'On its way' : `${done}/${of}`);
+  row.append(text, state, rewardLine(q));
+  const buttons = el('div', 'quest-buttons');
+  if (!taken) {
+    const take = el('button', 'main', 'Take the job');
+    take.addEventListener('click', () => { if (game.quests.accept(villager)) draw(); });
+    buttons.append(take);
+  } else {
+    if (q.type !== 'deliver') {
+      const hand = el('button', game.quests.ready(q) ? 'main' : '', 'Hand in');
+      hand.disabled = !game.quests.ready(q);
+      hand.addEventListener('click', () => { if (game.quests.turnIn(villager)) draw(); });
+      buttons.append(hand);
+    }
+    const drop = el('button', '', 'Give up');
+    drop.addEventListener('click', () => { if (game.quests.abandon(villager.id)) draw(); });
+    buttons.append(drop);
+  }
+  box.append(row, buttons);
+  return box;
+}
+
+// The trading window: the job a villager has for you, what they sell, what they will buy, and
+// your coins. It stays open across trades and redraws after each one.
 export function openTrade(game, villager) {
   document.querySelector('dialog.trade')?.remove();
   const dialog = el('dialog', 'relocation trade');
   const role = ROLES[villager.role];
+  // a parcel bound for this place is handed over on the way in
+  const delivered = game.quests.deliver(villager);
   const draw = () => {
     const coins = game.inv.count('coin');
     const head = el('header');
@@ -52,7 +109,7 @@ export function openTrade(game, villager) {
     });
     const foot = el('div', 'row-buttons');
     foot.append(close);
-    dialog.replaceChildren(head, purse, lists, foot);
+    dialog.replaceChildren(head, purse, questBox(game, villager, delivered, draw), lists, foot);
   };
   // typing and Esc stay in the window
   dialog.addEventListener('keydown', (e) => e.stopPropagation());

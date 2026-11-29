@@ -56,6 +56,7 @@ export const ITEMS = {
   armor_plate: { name: 'Armor plate', hint: 'A tank is clad in four' },
   turret: { name: 'Turret', stack: 1, hint: 'Sits on top of a tank' },
   cannon: { name: 'Cannon', stack: 1, hint: 'The gun of a tank' },
+  parcel: { name: 'Sealed parcel', stack: 1, hint: 'A villager\'s parcel for another settlement. Speak to anyone who lives there' },
   wheel: { name: 'Spoked wheel', hint: 'Two on an iron bar make a wheeled axle' },
   axle: { name: 'Wheeled axle', hint: 'A buggy runs on two' },
   engine: { name: 'Steam engine', stack: 1, hint: 'Drives a buggy or a submarine' },

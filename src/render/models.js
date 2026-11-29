@@ -365,7 +365,7 @@ export function buildItemModels(world) {
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
     'lamp', 'planter', 'gate', 'irrigator', 'turnip', 'pumpkin', 'turnip_seeds', 'pumpkin_seeds',
-    'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
+    'parcel', 'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
     'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
     'armor_plate', 'turret', 'cannon']) use(id);

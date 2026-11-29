@@ -1,0 +1,249 @@
+import { hash2 } from '../core/noise.js';
+import { ITEMS } from './items.js';
+import { ROLES } from './villagers.js';
+import { LORE, MYTHICS_OF, WANDERER_OF, TIERS, TIER_NAMES } from './mythics.js';
+import { ENEMY_KINDS, bodyOf } from './game.js';
+
+// Quests: every villager has one job they would like done. It is worked out from who they are and
+// how many jobs they have already had done, so the same villager always asks the same things in the
+// same order. There are three kinds:
+//   fetch   - bring so many of something (handed over when the job is turned in)
+//   slay    - see off so many creatures (counted from the moment the job is taken)
+//   deliver - carry a sealed parcel to another settlement (done on speaking to anyone who lives there)
+//   hunt    - track one great creature to its lair, out in the wild, and bring it down. The lair is
+//             marked on the maps; the creature is there whenever the hunter comes near
+// A villager whose job was done today has nothing more until tomorrow.
+export const MAX_QUESTS = 3; // jobs that can be carried at once
+
+// What each trade asks to be brought: [item, how many, coins paid].
+const WANTS = {
+  farmer: [['wheat', 6, 8], ['carrot', 4, 8], ['corn', 4, 10], ['tomato', 4, 10], ['pumpkin', 2, 9], ['egg', 4, 7]],
+  hunter: [['hide', 3, 9], ['raw_meat', 4, 7], ['feather', 5, 7], ['bone', 4, 8]],
+  smith: [['coal', 8, 8], ['copper_ore', 6, 10], ['iron_ore', 4, 14], ['stone', 14, 6]],
+  trader: [['pearl', 2, 16], ['crystal', 2, 14], ['flower', 8, 6], ['berries', 10, 6]],
+  cook: [['egg', 4, 8], ['raw_fish', 3, 8], ['potato', 4, 8], ['tomato', 4, 10], ['raw_meat', 3, 7]],
+  carpenter: [['wood', 16, 8], ['stick', 12, 5], ['stone', 12, 6], ['fiber', 10, 6]],
+  mechanic: [['iron_bar', 3, 20], ['copper_bar', 4, 16], ['coal', 8, 8], ['crystal', 1, 8]],
+  tailor: [['fiber', 12, 6], ['fleece', 4, 9], ['leather', 3, 12], ['feather', 4, 6]],
+  guard: [['bone', 4, 8], ['gloom_shard', 2, 12], ['torch', 6, 6]],
+};
+// How often each trade wants creatures seen off instead. Those who fight ask it most.
+const SLAY = { guard: 0.6, hunter: 0.35 };
+// How often each trade knows of a great creature that needs hunting. Anyone might.
+const HUNT = { guard: 0.35, hunter: 0.32 }, HUNT_ANY = 0.14;
+const LAIR_NEAR = 70, LAIR_FAR = 170; // tiles from the village to the lair
+const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is this close
+// what a hunt pays, by the tier of the creature: [coins, experience]
+const BOUNTY = { common: [20, 30], rare: [40, 50], unique: [80, 80], legendary: [150, 120], mythical: [300, 200], absolute: [600, 400] };
+const DELIVER = 0.22; // and how often anyone has a parcel for the next settlement
+const DELIVER_RANGE = 700; // tiles: no further than this
+const BEARINGS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+
+const number = (text) => {
+  let h = 7;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return h;
+};
+// which way (x, z) lies from (fx, fz), as on the compass: north is -z
+const bearing = (fx, fz, x, z) => BEARINGS[Math.round(Math.atan2(x - fx, -(z - fz)) / (Math.PI / 4) + 8) % 8];
+
+export class Quests {
+  constructor(game, saved) {
+    this.game = game;
+    this.active = new Map((saved?.active ?? []).map((q) => [q.id, q]));
+    this.done = { ...saved?.done }; // villager id -> jobs done for them
+    this.rested = { ...saved?.rested }; // villager id -> the day their last job was done
+  }
+
+  get list() { return [...this.active.values()]; }
+
+  // The job this villager has now: the one already taken, a fresh one, or null until tomorrow.
+  offer(v) {
+    if (this.active.has(v.id)) return this.active.get(v.id);
+    if (this.rested[v.id] === this.game.day) return null;
+    return this.make(v);
+  }
+
+  make(v) {
+    const g = this.game, round = this.done[v.id] ?? 0, key = number(v.id);
+    const roll = (salt) => hash2(key, round * 13 + salt, g.seed + 400);
+    const quest = { id: v.id, giver: v.name, role: v.role, village: v.village, round, xp: 25 };
+    const bonus = round % 3 === 2 ? ROLES[v.role].sells[(round / 3 | 0) % ROLES[v.role].sells.length] : null;
+    if (bonus) quest.bonus = [bonus[0], bonus[1]]; // every third job earns something from their own stock
+    if (roll(5) < (HUNT[v.role] ?? HUNT_ANY)) {
+      const hunt = this.lair(v, round, roll);
+      if (hunt) return { ...quest, ...hunt };
+    }
+    if (roll(1) < (SLAY[v.role] ?? 0)) {
+      const n = 3 + (round % 3);
+      return { ...quest, type: 'slay', n, count: 0, coins: 10 + n * 3, text: `See off ${n} of the creatures that come by night` };
+    }
+    if (roll(2) < DELIVER) {
+      const home = v.id.slice(0, v.id.lastIndexOf(':'));
+      const others = g.gen.settlementsNear(v.home.x, v.home.z, DELIVER_RANGE).filter((st) => st.key !== home)
+        .sort((a, b) => Math.hypot(a.x - v.home.x, a.z - v.home.z) - Math.hypot(b.x - v.home.x, b.z - v.home.z));
+      const to = others[(roll(3) * Math.min(2, others.length)) | 0];
+      if (to) {
+        const far = Math.round(Math.hypot(to.x - v.home.x, to.z - v.home.z));
+        return {
+          ...quest, type: 'deliver', n: 1, to: to.key, toName: to.name, x: to.x, z: to.z, xp: 35, coins: Math.min(40, 8 + Math.round(far / 18)),
+          text: `Carry this parcel to ${to.name}, ${far} tiles to the ${bearing(v.home.x, v.home.z, to.x, to.z)}, and give it to anyone there`,
+        };
+      }
+    }
+    const wants = WANTS[v.role] ?? WANTS.trader;
+    const [item, n, coins] = wants[(roll(4) * wants.length) | 0];
+    return { ...quest, type: 'fetch', item, n, coins, text: `Bring me ${n} ${ITEMS[item].name.toLowerCase()}` };
+  }
+
+  // A great creature and where it lairs: somewhere on dry, open land a good walk from the village.
+  // The first hunts a villager knows of are for the lesser wanderers; the more jobs done for them,
+  // the greater the creature they will trust you with. Or it is one of the mythical beasts of the
+  // country the lair lies in.
+  lair(v, round, roll) {
+    const g = this.game;
+    for (let k = 0; k < 8; k++) {
+      const a = roll(6) * Math.PI * 2 + k * 0.8, far = LAIR_NEAR + roll(7) * (LAIR_FAR - LAIR_NEAR);
+      const x = Math.floor(v.home.x + Math.cos(a) * far), z = Math.floor(v.home.z + Math.sin(a) * far), t = g.gen.tile(x, z);
+      if (t.water || t.lava || t.ice || t.settled || t.slabs) continue;
+      let kind;
+      if (roll(8) < 0.5) kind = WANDERER_OF[TIERS[Math.min(TIERS.length - 1, (round >> 1) + (roll(9) < 0.3 ? 1 : 0))]];
+      else {
+        const local = MYTHICS_OF[t.biome] ?? [];
+        kind = local[(roll(9) * local.length) | 0];
+      }
+      if (!kind) continue;
+      const tier = ENEMY_KINDS[kind].tier, [coins, xp] = BOUNTY[tier], name = LORE[kind].name;
+      return {
+        type: 'hunt', kind, name, tier, n: 1, count: 0, x: x + 0.5, z: z + 0.5, coins, xp,
+        text: `Hunt the ${name} (${TIER_NAMES[tier]}). It lairs ${Math.round(far)} tiles to the ${bearing(v.home.x, v.home.z, x, z)}, and is marked on your map`,
+      };
+    }
+    return null;
+  }
+
+  // Once a second: a hunted creature is at its lair whenever the hunter comes near it.
+  tick(dt) {
+    if ((this.wait = (this.wait ?? 0) - dt) > 0) return;
+    this.wait = 1;
+    const g = this.game, p = g.player;
+    for (const q of this.active.values()) {
+      if (q.type !== 'hunt' || q.count >= q.n || Math.hypot(q.x - p.x, q.z - p.z) > LAIR_WAKE) continue;
+      if (g.enemies.some((e) => e.quest === q.id)) continue;
+      // the nearest spot to the lair with room for it to stand
+      const r = bodyOf(q.kind);
+      let spot = null;
+      for (let ring = 0; ring <= 8 && !spot; ring++) {
+        for (let i = 0; i < Math.max(1, ring * 6) && !spot; i++) {
+          const a = (i / Math.max(1, ring * 6)) * Math.PI * 2, x = q.x + Math.cos(a) * ring, z = q.z + Math.sin(a) * ring;
+          if (g.enemyCanStand(x, z, r) && Math.hypot(x - p.x, z - p.z) > 6) spot = [x, z];
+        }
+      }
+      if (!spot) continue;
+      const e = g.spawnEnemy(spot[0], spot[1], q.kind);
+      e.quest = q.id;
+      g.toast(`The ${q.name} is close. This is its lair`);
+    }
+  }
+
+  // A creature has fallen: was it one that somebody wanted hunted?
+  slain(e) {
+    for (const q of this.active.values()) {
+      if (q.type !== 'hunt' || q.count >= q.n || (e.quest !== q.id && e.kind !== q.kind)) continue;
+      q.count = q.n;
+      this.game.toast(`The ${q.name} is dead. Go back to ${q.giver} in ${q.village}`);
+    }
+  }
+
+  accept(v) {
+    const g = this.game, q = this.offer(v);
+    if (!q || this.active.has(v.id)) return false;
+    if (this.active.size >= MAX_QUESTS) {
+      g.toast(`You are already on ${MAX_QUESTS} jobs. Finish one or give one up first`);
+      return false;
+    }
+    if (q.type === 'deliver' && g.inv.add('parcel', 1) > 0) {
+      g.toast('No room to carry the parcel');
+      return false;
+    }
+    this.active.set(v.id, q);
+    g.toast(`Job taken for ${v.name}: ${q.text}`);
+    g.emit('inv');
+    g.emit('quest', { quest: q, state: 'taken' });
+    return true;
+  }
+
+  // How far along a job is, as [done, of].
+  progress(q) {
+    if (q.type === 'fetch') return [Math.min(q.n, this.game.inv.count(q.item)), q.n];
+    if (q.type === 'slay' || q.type === 'hunt') return [Math.min(q.n, q.count), q.n];
+    return [0, 1];
+  }
+
+  // Can it be handed in to the one who asked? A parcel is finished where it is delivered instead.
+  ready(q) {
+    const [done, of] = this.progress(q);
+    return q.type !== 'deliver' && done >= of;
+  }
+
+  turnIn(v) {
+    const q = this.active.get(v.id);
+    if (!q || !this.ready(q)) return false;
+    if (q.type === 'fetch') this.game.inv.remove(q.item, q.n);
+    this.reward(q);
+    return true;
+  }
+
+  // Speaking to someone: if they live where a parcel is bound for, it is handed over.
+  deliver(v) {
+    const g = this.game, home = v.id.slice(0, v.id.lastIndexOf(':'));
+    for (const q of this.active.values()) {
+      if (q.type !== 'deliver' || q.to !== home) continue;
+      if (!g.inv.remove('parcel', 1)) {
+        g.toast(`${v.name} was expecting a parcel, but you no longer have it`);
+        return null;
+      }
+      this.reward(q);
+      return q;
+    }
+    return null;
+  }
+
+  abandon(id) {
+    const q = this.active.get(id);
+    if (!q) return false;
+    this.active.delete(id);
+    if (q.type === 'deliver') this.game.inv.remove('parcel', 1);
+    this.game.toast(`Gave up the job for ${q.giver}`);
+    this.game.emit('inv');
+    this.game.emit('quest', { quest: q, state: 'dropped' });
+    return true;
+  }
+
+  // Things that happen in the world count toward the jobs that ask for them.
+  note(key, n = 1) {
+    if (key !== 'kill') return;
+    for (const q of this.active.values()) {
+      if (q.type !== 'slay' || q.count >= q.n) continue;
+      q.count = Math.min(q.n, q.count + n);
+      if (q.count >= q.n) this.game.toast(`Job done: go back to ${q.giver} in ${q.village}`);
+    }
+  }
+
+  reward(q) {
+    const g = this.game;
+    this.active.delete(q.id);
+    this.done[q.id] = (this.done[q.id] ?? 0) + 1;
+    this.rested[q.id] = g.day;
+    g.give('coin', q.coins);
+    if (q.bonus) g.give(...q.bonus);
+    g.gainXp(q.xp);
+    g.toast(`Job done for ${q.giver}: ${q.coins} coins${q.bonus ? ' and ' + ITEMS[q.bonus[0]].name.toLowerCase() : ''}`);
+    g.emit('inv');
+    g.emit('quest', { quest: q, state: 'done' });
+  }
+
+  get total() { return Object.values(this.done).reduce((sum, n) => sum + n, 0); }
+
+  toJSON() { return { active: this.list, done: this.done, rested: this.rested }; }
+}

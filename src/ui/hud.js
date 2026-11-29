@@ -282,6 +282,27 @@ export class Hud {
       $('goal-title').textContent = 'ALL GOALS COMPLETE';
       $('goal-text').textContent = 'The glade is yours. Keep building!';
     }
+    // the jobs taken for villagers, under the goal
+    const jobs = g.quests.list, quests = $('quests');
+    const lines = jobs.map((q) => {
+      const [done, of] = g.quests.progress(q);
+      const state = q.type === 'deliver' ? `to ${q.toName}` : g.quests.ready(q) ? 'done: go back' : `${done}/${of}`;
+      return `${q.giver}, ${q.village}|${q.text}|${state}`;
+    }).join('\n');
+    if (quests.dataset.lines !== lines) {
+      quests.dataset.lines = lines;
+      quests.hidden = !jobs.length;
+      quests.replaceChildren(...lines.split('\n').filter(Boolean).map((line) => {
+        const [who, what, state] = line.split('|'), row = document.createElement('div');
+        const from = document.createElement('small'), text = document.createElement('span'), at = document.createElement('b');
+        from.textContent = who;
+        text.textContent = what;
+        at.textContent = state;
+        row.className = state.startsWith('done') ? 'ready' : '';
+        row.append(from, text, at);
+        return row;
+      }));
+    }
     const minutes = Math.floor(((6 + g.time * 24) % 24) * 60);
     const clock = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
     $('day').textContent = `${g.isNight ? '☾' : '☀'} DAY ${g.day} · ${clock}`;
