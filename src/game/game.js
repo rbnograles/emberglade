@@ -78,6 +78,12 @@ const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground
 const PLANE_CLEAR = 2; // it never comes lower than this above what is beneath it
 const PLANE_CEILING = 120;
+// F in the air: where an aircraft may come down, and how it gets there
+const LANDING_REACH = 96; // tiles round it that it looks for somewhere to land (the ground drawn round it in the air reaches 128)
+const LANDING_GRID = 3; // the spacing of the spots it tries
+const LANDING_RISE = 0.5, LANDING_DIP = 1; // how far the ground under it may stand above or below where it sets down
+const LANDING_SINK = 25; // tiles a second it comes down on the way in
+const LANDING_TIME = 0.8; // the quickest way in, in seconds
 export const MAX_BREATH = 10;
 const BREATH_SECONDS = 26; // seconds of air on a full breath
 const SUFFOCATE_SECONDS = 1.2; // seconds per heart lost once the air is gone
@@ -686,6 +692,7 @@ export class Game {
       const sea = this.waterAt(v.x, v.z), top = this.topAt(v.x, v.z), wet = top <= sea;
       v.y = wet ? sea : top;
       delete v.air;
+      delete v.landing;
       p.riding = null;
       p.vy = 0;
       p.y = wet ? this.standY(p.x, p.z, sea) : top;
@@ -721,21 +728,14 @@ export class Game {
     return t.water ? t.h : WATER_Y;
   }
 
-  // For developers: get into a plane on the spot, or land it and step out onto whatever is below.
+  // For developers: get into a plane on the spot, or bring it in to land as F does. It stays parked
+  // where it comes down, until P calls a fresh one (there is only ever one).
   // The plane is never saved and never offered to players; main.js wires it up on the dev server only.
   devPlane() {
     const p = this.player, v = this.vehicle;
     if (v && !v.dev) return false; // already riding something else: a plane that was built is left alone
-    if (v) {
-      this.vehicles.splice(this.vehicles.indexOf(v), 1);
-      p.riding = null;
-      p.vy = 0;
-      // onto the highest ground or rock below; over open water, into it
-      const top = this.topAt(p.x, p.z);
-      p.y = top <= this.waterAt(p.x, p.z) ? this.standY(p.x, p.z, this.waterAt(p.x, p.z)) : top;
-      this.emit('ride', { kind: null });
-      return true;
-    }
+    if (v) return this.dismount();
+    for (let i = this.vehicles.length - 1; i >= 0; i--) if (this.vehicles[i].dev) this.vehicles.splice(i, 1);
     const plane = normalizeVehicle({ id: this.nextVehicleId++, kind: 'plane', x: p.x, z: p.z, y: this.topAt(p.x, p.z) + PLANE_CLEAR + 4, dir: 0, dev: true, air: AIRBORNE });
     this.vehicles.push(plane);
     p.riding = plane.id;
@@ -848,22 +848,112 @@ export class Game {
   }
 
   dismount() {
-    const v = this.vehicle, p = this.player;
+    const v = this.vehicle;
     if (!v || this.fall) return false; // not while it is still coming down
-    const spec = VEHICLES[v.kind];
-    if (v.dev) return this.devPlane();
-    if (spec.fly && v.air) {
-      // F lands it: straight down onto whatever is below, which has to be something to stand on
-      const top = this.topAt(v.x, v.z);
-      const lava = this.gen.tile(Math.floor(v.x), Math.floor(v.z)).lava;
-      const sea = this.waterAt(v.x, v.z);
-      if ((top <= sea || lava) && !this.vehicleStatus(v).empty) {
-        this.toast(lava ? 'Not onto lava. Fly on and land somewhere cooler' : 'Nowhere to land here. Fly back over land first');
-        return false;
+    // in the air, F brings it in to land, and the pilot gets out once it is down
+    return VEHICLES[v.kind].fly && v.air ? this.comeInToLand(v) : this.stepOut(v);
+  }
+
+  // Somewhere near an aircraft to come down: dry, level ground (or a flat rock top) with room for
+  // all of it and nothing standing in its way, the nearest first and what lies ahead before what
+  // lies behind. { x, z, y, dir }, or null when there is nowhere within reach.
+  landingSpot(v) {
+    const spec = VEHICLES[v.kind], hl = spec.halfLength, hw = spec.halfWidth;
+    const span = Math.hypot(hl, hw) + 1, R = LANDING_REACH + Math.ceil(span) + 1, W = 2 * R + 1;
+    const cx = Math.floor(v.x), cz = Math.floor(v.z);
+    // every tile looked at once: the height it is landed on (NaN where it cannot be) and what stands on it
+    const seen = new Uint8Array(W * W), height = new Float64Array(W * W), girth = new Float64Array(W * W);
+    const look = (tx, tz) => {
+      const i = (tz - cz + R) * W + (tx - cx + R);
+      if (!seen[i]) {
+        seen[i] = 1;
+        const t = this.gen.tile(tx, tz), top = Math.max(t.h, ...surfaces(t));
+        height[i] = t.lava || (t.water && !(top > t.h)) ? NaN : top; // water counts only with rock over it
+        girth[i] = this.obstacleAt(tx, tz);
       }
-      v.y = Math.max(top, sea);
-      delete v.air;
+      return i;
+    };
+    const others = this.vehicles.filter((u) => u !== v && Math.hypot(u.x - v.x, u.z - v.z) < LANDING_REACH + 2 * span + 12);
+    const fits = (x, z, dir) => {
+      const y = height[look(Math.floor(x), Math.floor(z))];
+      if (Number.isNaN(y) || others.some((u) => footprintDistance(u, x, z) < span)) return null;
+      const c = Math.cos(dir), s = Math.sin(dir);
+      for (let tz = Math.floor(z - span); tz <= Math.floor(z + span); tz++) {
+        for (let tx = Math.floor(x - span); tx <= Math.floor(x + span); tx++) {
+          const dx = tx + 0.5 - x, dz = tz + 0.5 - z, a = Math.abs(dx * c - dz * s), b = Math.abs(dx * s + dz * c);
+          const i = look(tx, tz), g = girth[i];
+          if (g > 0 && a < hl + g && b < hw + g) return null;
+          if (a > hl || b > hw) continue;
+          const rise = height[i] - y;
+          if (!(rise <= LANDING_RISE && rise >= -LANDING_DIP)) return null; // NaN fails too
+        }
+      }
+      return y;
+    };
+    // nose along (cos dir, -sin dir); a spot behind counts as half as far again as one ahead
+    const nose = v.dir ?? 0, ax = Math.cos(nose), az = -Math.sin(nose), spots = [];
+    for (let dz = -LANDING_REACH; dz <= LANDING_REACH; dz += LANDING_GRID) {
+      for (let dx = -LANDING_REACH; dx <= LANDING_REACH; dx += LANDING_GRID) {
+        const d = Math.hypot(dx, dz);
+        if (d <= LANDING_REACH) spots.push([dx, dz, d && d * (1.25 - (0.25 * (dx * ax + dz * az)) / d)]);
+      }
     }
+    spots.sort((a, b) => a[2] - b[2]);
+    for (const [dx, dz] of spots) {
+      const x = cx + dx + 0.5, z = cz + dz + 0.5;
+      // pointing the way it flies in, else across that (turned right round it covers the same ground)
+      const along = dx || dz ? Math.atan2(-dz, dx) : nose;
+      for (const dir of [along, along + Math.PI / 2]) {
+        const y = fits(x, z, dir);
+        if (y !== null) return { x, z, y, dir };
+      }
+    }
+    return null;
+  }
+
+  // F in the air: choose somewhere near to land and fly in to it (see glideIn). With nowhere to
+  // land it stays up, unless the tank is dry: then it comes down where it is, whatever is below.
+  comeInToLand(v) {
+    if (v.landing) return true; // already on its way in
+    const spot = this.landingSpot(v);
+    if (spot) {
+      const far = Math.hypot(spot.x - v.x, spot.z - v.z), drop = Math.abs(v.y - spot.y);
+      v.landing = { ...spot, left: Math.max(LANDING_TIME, far / this.vehicleSpeed(v), drop / LANDING_SINK) };
+      this.emit('vehicle', { kind: v.kind });
+      return true;
+    }
+    if (!this.vehicleStatus(v).empty) {
+      this.toast('Nowhere to land near here. Fly on over open, level ground');
+      return false;
+    }
+    v.y = Math.max(this.topAt(v.x, v.z), this.waterAt(v.x, v.z));
+    delete v.air;
+    return this.stepOut(v);
+  }
+
+  // One step of an aircraft's way in to land: straight for the spot it chose, coming down as it
+  // goes but never into what rises under it, and turning to the way it will stand. True once it
+  // is down and its pilot has stepped out beside it.
+  glideIn(v, dt) {
+    const p = this.player, to = v.landing, k = to.left > dt ? dt / to.left : 1, dir = v.dir ?? 0;
+    to.left -= dt;
+    const fromX = p.x, fromZ = p.z;
+    p.x += (to.x - p.x) * k;
+    p.z += (to.z - p.z) * k;
+    v.dir = dir + Math.atan2(Math.sin(to.dir - dir), Math.cos(to.dir - dir)) * k;
+    v.y = Math.max(v.y + (to.y - v.y) * k, k < 1 ? this.topAt(p.x, p.z) : -Infinity);
+    this.burnFuel(v, Math.hypot(p.x - fromX, p.z - fromZ));
+    if (k < 1) return false;
+    Object.assign(v, { x: to.x, z: to.z, y: to.y, dir: to.dir });
+    p.y = to.y; // so what stands beside it is judged from the ground
+    delete v.landing;
+    delete v.air;
+    return this.stepOut(v);
+  }
+
+  // Out of a vehicle that is on the ground or the water.
+  stepOut(v) {
+    const p = this.player, spec = VEHICLES[v.kind];
     p.riding = null;
     const px = Math.floor(v.x), pz = Math.floor(v.z);
     // The nearest clear tile beside it, not under it. The reach is generous, so a boat nosed up to
@@ -898,6 +988,7 @@ export class Game {
   pickupVehicle(v) {
     if (this.player.riding === v.id) return false;
     if (VEHICLES[v.kind].mount) return false; // a living thing is ridden, not put in a pack
+    if (v.dev) return this.toast("The developers' plane is not carried. P brings it to you"), false;
     // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
     const spec = VEHICLES[v.kind];
     const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
@@ -1209,6 +1300,7 @@ export class Game {
       const spec = VEHICLES[v.kind], turn = Math.atan2(-dz, dx);
       const fromX = p.x, fromZ = p.z;
       if (spec.fly) {
+        if (v.landing) return; // it is flying itself in to land
         // An aircraft that starts to roll is taking off, and in the air it goes over everything.
         // The wheel still turns on an empty tank, but nothing moves.
         v.dir = turn;
@@ -1264,7 +1356,14 @@ export class Game {
     if (v) {
       // a boat rides the surface; a submarine holds whatever depth you leave it at
       const spec = VEHICLES[v.kind];
-      if (spec.fly) {
+      // on its way in to land, Space pulls it up again
+      if (v.landing && jump && !this.vehicleStatus(v).empty) {
+        delete v.landing;
+        this.emit('vehicle', { kind: v.kind });
+      }
+      if (v.landing) {
+        if (this.glideIn(v, dt)) return; // down, and the pilot has stepped out
+      } else if (spec.fly) {
         // the plane climbs, sinks or holds its height, and is lifted over whatever rises beneath it
         // Parked, it stands where it was left until Space or the first roll takes it up; on an
         // empty tank it can only settle back onto whatever is below.
@@ -3892,6 +3991,7 @@ export class Game {
     if (ridden?.air) {
       ridden.y = Math.max(WATER_Y, this.topAt(ridden.x, ridden.z));
       delete ridden.air;
+      delete ridden.landing;
     }
     p.riding = null;
     const dropped = this.rules.keepPack ? false : this.dropPack();

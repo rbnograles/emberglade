@@ -1803,15 +1803,18 @@ step(0);
 requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
-  // Developers' plane, on the dev server only: P gets in where you stand and P again lands.
-  // Space climbs, the sprint key sinks, and it crosses the map at many times walking pace.
-  const tag = Object.assign(document.createElement('div'), { textContent: 'DEV: plane · endless fuel · Space up · Shift down · P to land' });
+  // Developers' plane, on the dev server only: P gets in where you stand, and P or F lands it on the
+  // nearest open, level ground, where it stays parked. Space climbs, the sprint key sinks, and it
+  // crosses the map at many times walking pace.
+  const tag = Object.assign(document.createElement('div'), { textContent: 'DEV: plane · endless fuel · Space up · Shift down · P or F to land' });
   Object.assign(tag.style, { position: 'fixed', top: '56px', left: '50%', transform: 'translateX(-50%)', padding: '4px 12px', borderRadius: '10px', background: 'rgba(30,26,20,0.85)', color: '#f2c94c', font: 'bold 13px Nunito, sans-serif', zIndex: 20, display: 'none' });
   document.body.append(tag);
+  const showTag = () => (tag.style.display = game.vehicle?.dev ? 'block' : 'none');
+  game.on((type) => type === 'ride' && showTag());
   addEventListener('keydown', (e) => {
     if (e.code !== 'KeyP' || e.repeat || paused || /INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) return;
     game.devPlane();
-    tag.style.display = game.vehicle?.dev ? 'block' : 'none';
+    showTag();
   });
   window.__emberglade = { game, chunks, camera, scene, view, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 }

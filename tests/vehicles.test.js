@@ -1,18 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import { Game, VEHICLES } from '../src/game/game.js';
-import { VEHICLES as RULES, FUEL_PER_CANISTER, normalizeVehicle, fuelCost, vehicleCondition } from '../src/game/vehicle-rules.js';
+import { VEHICLES as RULES, FUEL_PER_CANISTER, normalizeVehicle, fuelCost, vehicleCondition, footprintDistance } from '../src/game/vehicle-rules.js';
 import { ITEMS } from '../src/game/items.js';
 import { RECIPES, ingredients } from '../src/game/crafting.js';
 import { WATER_Y } from '../src/world/worldgen.js';
 
-// A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.
+// A game on hand-made ground: flat at height 0 except where `tiles` (a map, or a function of x and z) says otherwise.
 function flatWorld(tiles = {}, options = undefined) {
   const g = new Game({ seed: 1 }, null, options);
   const made = new Map();
   g.gen.tile = (x, z) => {
     const key = x + ',' + z;
     let t = made.get(key);
-    if (!t) made.set(key, (t = { h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: null, ...tiles[key] }));
+    if (!t) made.set(key, (t = { h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: null, ...(typeof tiles === 'function' ? tiles(x, z) : tiles[key]) }));
     return t;
   };
   g.gen.object = () => null;
@@ -409,8 +409,15 @@ describe('an aircraft that was built', () => {
     expect(g.vehicles).toContain(v);
   });
 
-  it('will not land on lava unless the tank is dry', () => {
-    const g = flatWorld({ '0,0': { lava: true } });
+  it('lands clear of lava, and comes down onto it only when the tank is dry', () => {
+    const near = flatWorld({ '0,0': { lava: true } });
+    const glide = ride(near, 'plane', { y: 30, air: 2 });
+    expect(near.dismount()).toBe(true);
+    for (let i = 0; i < 600 && glide.landing; i++) near.physics(1 / 60, false);
+    expect(near.player.riding).toBe(null);
+    expect(footprintDistance(glide, 0.5, 0.5)).toBeGreaterThan(0); // no part of it over the lava
+
+    const g = flatWorld(() => ({ lava: true }));
     const v = ride(g, 'plane', { y: 30, air: 2 });
     expect(g.dismount()).toBe(false);
     expect(g.player.riding).toBe(v.id);

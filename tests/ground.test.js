@@ -428,6 +428,8 @@ function rockWorld(tiles = {}) {
 }
 const stand = (g, x, z, y) => Object.assign(g.player, { x: x + 0.5, z: z + 0.5, y, vy: 0 });
 const settleDown = (g, jump = false) => { for (let i = 0; i < 240; i++) g.physics(1 / 60, jump); };
+// F in the air starts an aircraft's way in to land; this flies it the rest of the way down
+const landNow = (g) => { for (let i = 0; i < 600 && g.vehicle?.landing; i++) g.physics(1 / 60, false); };
 
 describe('walking over and under rock', () => {
   const ARCH = { '1,0': { slabs: [[2, 4]] }, '2,0': { h: 4 } };
@@ -826,19 +828,36 @@ describe("the developers' plane", () => {
     expect(g.vehicle.y).toBe(2);
   });
 
-  it('keeps its pilot from harm and hunger, lands on the rock below, and is never saved', () => {
+  it('keeps its pilot from harm and hunger, lands on level ground beside a lone rock, and is never saved', () => {
     const g = rockWorld({ '0,0': { slabs: [[4, 9]] } });
     g.devPlane();
+    const plane = g.vehicle;
     const health = g.player.health;
     g.hurt(5);
     expect(g.player.health).toBe(health);
     expect(g.serialize().vehicles.some((v) => v.kind === 'plane')).toBe(false);
-    expect(g.dismount()).toBe(true); // F lands it too
+    expect(g.dismount()).toBe(true); // F brings it in to land
+    landNow(g);
     expect(g.flying).toBe(false);
-    expect(g.vehicles.length).toBe(0);
-    expect(g.player.y).toBe(9);
+    expect(g.vehicles).toEqual([plane]); // parked where it came down, not gone
+    expect(plane.air).toBeUndefined();
+    expect(plane.y).toBe(0); // a one-tile rock is no runway
+    expect(g.player.y).toBe(0);
+    expect(g.serialize().vehicles.some((v) => v.kind === 'plane')).toBe(false);
     g.hurt(1);
     expect(g.player.health).toBeLessThan(health);
+  });
+
+  it('comes down on a broad, flat rock top as readily as on the ground', () => {
+    const top = {};
+    for (let z = -12; z <= 12; z++) for (let x = -12; x <= 12; x++) top[x + ',' + z] = { slabs: [[4, 9]] };
+    const g = rockWorld(top);
+    g.devPlane();
+    expect(g.vehicle.y).toBeGreaterThan(9);
+    g.devPlane(); // P lands it as F does
+    landNow(g);
+    expect(g.vehicles[0].y).toBe(9);
+    expect(g.player.y).toBe(9);
   });
 
   it('will not replace a vehicle already being ridden', () => {
