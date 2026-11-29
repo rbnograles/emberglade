@@ -159,6 +159,7 @@ export class Worldgen {
     if (ground) this.ground.set(x + ',' + z, ground);
     else this.ground.delete(x + ',' + z);
     this.cache.delete((x + 33554432) * 67108864 + (z + 33554432));
+    this.groundVersion = (this.groundVersion ?? 0) + 1; // lets the world map know its copy is stale
   }
 
   // The settlement planned for one square of the settlement grid, or null. Worked out once.

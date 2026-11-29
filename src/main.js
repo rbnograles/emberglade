@@ -1091,10 +1091,7 @@ const controllers = installControllers(canvas, {
   },
 });
 $('close-pack').addEventListener('click', () => panels.hide());
-$('map-close').addEventListener('click', () => bigmap.hide());
-for (const [id, delta] of [['map-in', -1], ['map-out', 1]]) {
-  $(id).addEventListener('click', () => bigmap.root.dispatchEvent(new WheelEvent('wheel', { deltaY: delta })));
-}
+$('map-close').addEventListener('click', () => bigmap.hide()); // its zoom and centre buttons are the map's own
 
 // ---------- main loop ----------
 const camTarget = new THREE.Vector3(p.x, playerY, p.z);
@@ -1122,6 +1119,7 @@ function frame(now) {
   view.updateBlocked(!!activePanel);
   firstPersonItem.group.visible = view.active && !activePanel;
   if (!paused) step(dt);
+  if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show
   renderer.render(scene, camera);
   renderHeldItem();
 }
