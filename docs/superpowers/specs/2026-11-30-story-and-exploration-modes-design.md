@@ -17,7 +17,7 @@ Emberglade has no one who tells the player what the world is about. This adds a 
 - A new first step in the new-game screens, before Character: **How do you want to begin?** Two cards:
   - **Story** (chosen by default): "Wake beside Hesper's camp, with a task for your first day."
   - **Exploration**: "Wake somewhere in the wild. Hesper's camp is out there; find it to begin the story."
-- The steps become Begin, Character, Difficulty, World, Rules, Summary. The summary shows the mode; so does the world's line in the save slots ("Story" or "Exploration" beside the world type and difficulty).
+- The steps become Mode, Character, Difficulty, World, Rules, Begin (the last is the summary, as now). The summary shows the mode; so does the world's line in the save slots ("Story" or "Exploration" between the world type and the difficulty).
 - The mode is kept as `mode` in the new-game setup and in the save: `'story'` or `'exploration'`.
 - A world saved before this has no mode. It loads as an Exploration world, with the camp planned for it like any other.
 
@@ -25,11 +25,12 @@ Emberglade has no one who tells the player what the world is about. This adds a 
 
 - **One camp per world**, planned from the seed (the same seed always puts it in the same place), never saved. It is worked out once, when the world is made or loaded.
 - **Where:** friendly ground, by the same standard as a new start: one of the lowland biomes (Green Meadow, Autumn Woods, Blossom Grove, Pine Forest), not shore and not in the rugged country, level for 4 tiles around, at least 3 trees within 10 tiles, fresh water within 24, the sea within 700. It is kept well clear of both harsh regions (as a start is), at least 60 tiles from any settlement, at least 150 from any great creature's territory, and at least 30 from any landmark. If no spot passes all of these after a long seeded search, the conditions are eased in order (sea, then water, then trees) until one does.
-- **What is there**, laid out like a landmark's plan around the camp's anchor:
-  - a small canvas **tent** (a new voxel model, `camp_tent`), which cannot be broken;
-  - a **campfire** (an ordinary placed campfire: it cooks, warms and lights like any other);
-  - a **bed** for a bedroll, a **chest** and two **chairs** as log seats.
-- The camp's ground counts as settled for building and digging the way a landmark's does. Nothing else that asks about settlements (quests, disasters, the chart table) sees it.
+- **What is there**, laid out like a landmark's plan around the camp's anchor (the campfire):
+  - a small canvas **tent** three tiles north of the fire, open to the south, with Hesper's bedroll drawn inside it (a new voxel model, `camp_tent`);
+  - the **campfire** itself (an ordinary placed campfire: it cooks, warms and lights like any other);
+  - two **chairs** as log seats, two tiles either side of the fire.
+- Every piece of the camp is marked `fixed`: it cannot be broken or taken, and the camp's ground (7 by 7 tiles) cannot be dug. (No bed or chest: a planned bed could be broken for a free bed on day 1, which would make day 2 trivial.)
+- The camp's ground counts as settled the way a landmark's does. Nothing else that asks about settlements (quests, disasters, the chart table) sees it.
 - **The smoke column:** while the camp's campfire stands, a tall column of smoke rises from it, drawn apart from the chunks so that it shows far beyond them, hazed with distance like the far terrain.
 
 ## 3. Hesper
@@ -67,8 +68,8 @@ The prologue is three story days. Each day is a list of steps done one at a time
 3. *Sleep in a bed.* (`sleep`)
 
 **Day 3**
-1. *Find {village}, {far} tiles to the {bearing}.* The settlement is the nearest village to the camp, fixed when Day 3 opens (kept as `story.village`). Done on coming within 30 tiles of it (`visit:<village key>`, recorded by the story's own once-a-second check).
-2. *Speak to anyone in {village}.* Done on using any villager who lives there (`talk:<village key>`).
+1. *Find {village}, {far} tiles to the {bearing}.* The settlement is the nearest village to the camp, fixed when Day 3 opens (kept as `story.village`). Done on coming within 30 tiles of it (`reach`, noted by the story's own once-a-second check). If there is no village within 3,000 tiles of the camp, Day 3 goes straight to its last step.
+2. *Speak to anyone in {village}.* Done on using any villager who lives there (`talk:village`).
 3. *Go back to Hesper.* (`talk:hesper`)
 
 **Days open at dawn.** When the last step of a day is done, the next day's steps open at the next dawn (`story.opens` holds the game day on which they open). A step that is itself done by a dawn (Day 1's night) opens the next day at that same dawn, not a day later. Until then the HUD reads "Hesper: rest now. More at dawn". Sleeping in a bed brings the dawn as it does now, so Day 2's last step (sleep) opens Day 3 on waking.
@@ -81,13 +82,13 @@ The prologue is three story days. Each day is a list of steps done one at a time
 
 ## 7. Showing it
 
-- **HUD:** a story line above the goal, in the same style: a title such as `STORY · DAY 1 (2/3)` and the step's words. Before meeting Hesper in Exploration it shows only once a rumour has been heard ("RUMOUR" and "Hesper keeps a camp about 450 tiles to the north-east"), and once the camp is seen ("Find Hesper at her camp"). It works on phones like the goal line.
+- **HUD:** a story line at the top of the list of jobs under the goal, in the same style as a job: a title such as `Story · day 1 · 2/3`, the step's words, and its count. Before meeting Hesper in Exploration it shows only once a rumour has been heard ("RUMOUR" and "Hesper keeps a camp about 450 tiles to the north-east"), and once the camp is seen ("Find Hesper at her camp"). It works on phones like the goal line.
 - **Toasts:** a step done ("Story: Live through the night, done"), a new day open ("Story, day 2: …"), the camp seen.
 - **Maps and compass:** "Hesper's camp" with its own mark, once seen.
 
 ## 8. Saving
 
-- Saves gain `mode` and `story`: `{ met, day, step, progress, opens, fainted, village, rumoured, seen, done }`. `progress` is event key to count for the step in hand, as the goals keep theirs.
+- Saves gain `mode` and `story`: `{ met, day, step, progress, opens, fainted, village, rumoured, seen, fresh, done }` (`fresh`: a day has opened that Hesper has not yet been spoken to about, for her **!**). `progress` is event key to count for the step in hand, as the goals keep theirs.
 - A save without these loads as an Exploration world whose story has not begun.
 - Cloud sync carries them as part of the save, with nothing more to do.
 
