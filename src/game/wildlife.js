@@ -92,6 +92,9 @@ export class Wildlife {
     if (a.hp <= 0) {
       this.list.splice(this.list.indexOf(a), 1);
       g.giveDrops(WILDLIFE[a.kind].drops);
+      // the journal keeps count, and an animal brought down is one seen up close
+      g.noteCreature(a.kind, WILDLIFE[a.kind].name);
+      g.journal.slain[a.kind] = (g.journal.slain[a.kind] ?? 0) + 1;
       g.record('hunt');
     }
     g.wearTool();

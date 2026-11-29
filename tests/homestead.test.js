@@ -952,6 +952,14 @@ describe('mythical creatures and the journal', () => {
     g.updateEnemies(1 / 30);
     expect([...g.journal.seen]).toEqual(['deer']);
     expect(Object.keys(WILDLIFE).every((kind) => !ENEMY_KINDS[kind])).toBe(true); // one logbook, no name used twice
+    // one brought down is counted, and is written up even if it was never seen first
+    const hen = g.wildlife.spawn('hen', p.x + 1, p.z);
+    hold(g, 'iron_sword');
+    expect(g.journal.slain.hen).toBe(undefined);
+    while (g.wildlife.list.includes(hen)) g.wildlife.hit(hen);
+    expect(g.journal.slain).toEqual({ hen: 1 });
+    expect(g.journal.seen.has('hen')).toBe(true);
+    expect(new Game(JSON.parse(JSON.stringify(g.serialize()))).journal.slain).toEqual({ hen: 1 });
     const models = buildModels();
     for (const id of [...Object.keys(WILDLIFE), 'icon_journal', 'icon_bag']) expect(models.get(id).pos.length).toBeGreaterThan(0);
   });

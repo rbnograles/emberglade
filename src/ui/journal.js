@@ -202,7 +202,7 @@ export class Journal {
       else {
         text.append(el('p', 'where', a.biomes.map((b) => BIOMES[b].name).join(', ')));
         const stats = el('div', 'stats');
-        for (const [label, value] of [['Health', a.hp], ['Pace', a.speed < 1 ? 'Slow' : a.speed < 1.5 ? 'Steady' : 'Fast'], ['Temper', a.shy >= 4 ? 'Skittish' : a.shy >= 2 ? 'Wary' : 'Bold']]) {
+        for (const [label, value] of [['Health', a.hp], ['Pace', a.speed < 1 ? 'Slow' : a.speed < 1.5 ? 'Steady' : 'Fast'], ['Temper', a.shy >= 4 ? 'Skittish' : a.shy >= 2 ? 'Wary' : 'Bold'], ['Slain', this.game.journal.slain[kind] ?? 0]]) {
           const s = el('span');
           s.append(el('b', '', String(value)), el('small', '', label));
           stats.append(s);
