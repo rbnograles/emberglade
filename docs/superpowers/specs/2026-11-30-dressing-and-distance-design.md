@@ -25,7 +25,7 @@ Phase 4 of `2026-11-28-3d-ground-design.md`: "vines and moss over cliff lips, la
 
 **Vines** hang from a lip down a cliff face.
 
-- A pure function of the seed says whether a face has one: a face of rugged-country rock at least 3 tiles high, about one face in six, and how far down it hangs (4 to 10 tiles, never past the foot). It is not saved. It is the same function for the drawing and the climbing.
+- A pure function of the seed says whether a face has one: a face of rugged-country rock at least 3 tiles high, about one face in six, for faces from 3 to 16 tiles high. A vine hangs the whole height of its face, from the lip to the foot, so it can be climbed from the ground. It is not saved. It is the same function for the drawing and the climbing.
 - They are drawn as chunky voxel strips against the wall, merged into the chunk's object mesh.
 - A tile you have changed (dug, laid, built on) or whose neighbour has been dug loses its vines.
 

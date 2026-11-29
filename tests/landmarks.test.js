@@ -1,0 +1,104 @@
+import { describe, it, expect } from 'vitest';
+import { Worldgen } from '../src/world/worldgen.js';
+import { LCELL, PIER_LENGTH, landmarkCovers } from '../src/world/landmarks.js';
+
+const all = (g, n = 6) => {
+  const out = [];
+  for (let cz = -n; cz < n; cz++) for (let cx = -n; cx < n; cx++) {
+    const lm = g.landmarkFor(cx, cz);
+    if (lm) out.push(lm);
+  }
+  return out;
+};
+// the first landmark of a kind over a few seeds
+const find = (kind) => {
+  for (let seed = 1; seed < 12; seed++) {
+    const g = new Worldgen(seed, 'continents');
+    const lm = all(g, 8).find((l) => l.kind === kind);
+    if (lm) return { g, lm };
+  }
+  throw new Error('no ' + kind);
+};
+
+describe('landmarks', () => {
+  it('are the same every time, and differ with the seed', () => {
+    const key = (seed) => all(new Worldgen(seed, 'continents')).map((l) => [l.kind, l.x, l.z].join()).join('|');
+    expect(key(1)).toBe(key(1));
+    expect(key(1)).not.toBe(key(2));
+  });
+
+  it('keep the start wild, keep away from settlements and from each other', () => {
+    for (const seed of [1, 2, 3]) {
+      const g = new Worldgen(seed, 'continents'), lms = all(g, 8);
+      expect(lms.length).toBeGreaterThan(5);
+      for (const a of lms) {
+        expect(Math.hypot(a.x, a.z)).toBeGreaterThanOrEqual(200);
+        expect(g.settlementsNear(a.x, a.z, 50)).toEqual([]);
+        for (const b of lms) if (a !== b) expect(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z))).toBeGreaterThanOrEqual(24);
+      }
+    }
+  });
+
+  it('have all three kinds', () => {
+    for (const kind of ['ruin', 'lighthouse', 'pier']) expect(find(kind).lm.kind).toBe(kind);
+  });
+
+  it('stand on level, dry ground, and are not on any settlement list', () => {
+    for (const kind of ['ruin', 'lighthouse']) {
+      const { g, lm } = find(kind);
+      for (let dz = -lm.radius; dz <= lm.radius; dz++) for (let dx = -lm.radius; dx <= lm.radius; dx++) {
+        const t = g.tile(lm.x + dx, lm.z + dz);
+        expect(t.h).toBe(lm.h);
+        expect(t.water).toBe(false);
+        expect(t.settled).toBe(true);
+        expect(g.settlementAt(lm.x + dx, lm.z + dz)).toBe(null);
+      }
+      expect(g.settlementsNear(lm.x, lm.z, 500).includes(lm)).toBe(false);
+    }
+  });
+
+  it('give floors, walls, a door, a stair and something to find', () => {
+    const { g, lm } = find('lighthouse');
+    const cell = (dx, dz) => g.settledCell(lm.x + dx, lm.z + dz);
+    expect(cell(0, 2).obj.t).toBe('door');
+    expect(cell(-2, -2).obj.t).toBe('stone_wall');
+    expect(cell(0, 0).floor).toBe('stone_floor');
+    expect(g.floorAt(lm.x, lm.z)).toBe('stone_floor');
+    expect(cell(-1, 1).obj.t).toBe('stone_stairs');
+    expect(g.upperAt(lm.x + 1, lm.z, 1).floor).toBe('wood_floor');
+    expect(g.upperAt(lm.x - 1, lm.z, 1).obj.t).toBe('stone_stairs');
+    expect(g.upperAt(lm.x, lm.z, 2).obj.t).toBe('lantern');
+    expect(g.roofAt(lm.x, lm.z) ?? g.upperAt(lm.x, lm.z, 2).roof).toBeTruthy();
+    expect(g.object(lm.x, lm.z)?.t).toBe('table');
+    const ruin = find('ruin');
+    expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 1).obj.t).toBe('chest');
+    expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 2)).toBe(null);
+  });
+
+  it('put a pier over the water, a deck three wide with a lantern at its end', () => {
+    const { g, lm } = find('pier');
+    const [dx, dz] = lm.dir, end = [lm.x + dx * PIER_LENGTH, lm.z + dz * PIER_LENGTH];
+    for (let i = 0; i <= PIER_LENGTH; i++) {
+      for (let w = -1; w <= 1; w++) {
+        const x = lm.x + dx * i - dz * w, z = lm.z + dz * i + dx * w, t = g.tile(x, z);
+        expect(t.water).toBe(false);
+        expect(g.floorAt(x, z)).toBe('wood_floor');
+        expect(landmarkCovers(lm, x, z)).toBe(true);
+      }
+    }
+    expect(g.object(...end).t).toBe('lantern');
+    // beyond the end it is the sea again
+    expect(g.tile(end[0] + dx * 2, end[1] + dz * 2).water).toBe(true);
+    // the sea round the deck is untouched
+    expect(g.tile(lm.x + dx * 5 - dz * 3, lm.z + dz * 5 + dx * 3).water).toBe(true);
+  });
+
+  it('are left out of a world saved before them, but not of the settlements', () => {
+    const { g, lm } = find('ruin');
+    g.noLandmarks = true;
+    g.cache.clear();
+    expect(g.settledCell(lm.x - 2, lm.z)).toBe(null);
+    expect(g.tile(lm.x, lm.z).settled).toBeFalsy();
+    expect(LCELL).toBeGreaterThan(24);
+  });
+});

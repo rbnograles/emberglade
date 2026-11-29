@@ -37,6 +37,7 @@ import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
+import { FarLand } from './render/farland.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
@@ -157,6 +158,7 @@ setRenderedIcons(renderItemIcons(itemModels));
   };
   idle(warm);
 }const chunks = new Chunks(scene, game, models);
+const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz)); // the land beyond the chunks
 const sky = new Sky(scene);
 const particles = new Particles(scene);
 const sparks = new Sparks(scene);
@@ -1319,6 +1321,7 @@ function step(dt) {
   // the ground has to keep up with a plane
   // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling)
   chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? FLY_RADIUS : undefined, game.flying ? 5 : Infinity);
+  farLand.update(p.x, p.z, chunks.version);
 
   // camera
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
