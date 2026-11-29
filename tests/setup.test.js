@@ -115,6 +115,8 @@ describe('classes', () => {
     const g = new Game({ seed: 1 });
     expect(g.character).toBe(null);
     expect(g.progress.statPoints).toBe(0);
+    expect(g.wardrobe).toEqual(new Set());
+    expect(g.outfit).toBe(null);
   });
 });
 
@@ -163,6 +165,19 @@ describe('looks', () => {
     expect(cleanName('   ')).toBe('Wanderer');
     expect(normalizeCharacter({ name: 'X', cls: 'wizard' })).toEqual({ name: 'X', cls: null, look: DEFAULT_LOOK });
     expect(normalizeCharacter(null)).toBe(null);
+  });
+
+  it('keeps only valid wardrobe state and refuses a locked saved cosmetic', () => {
+    const g = new Game({
+      seed: 1,
+      character: { name: 'Ash', cls: null, look: { ...DEFAULT_LOOK, outfit: 'skyfire_sovereign' } },
+      wardrobe: ['foragers_wrap', 'bad', 'foragers_wrap'],
+      outfit: { id: 'worldheart_raiment', n: 1 },
+    });
+    expect(g.wardrobe).toEqual(new Set(['foragers_wrap', 'worldheart_raiment']));
+    expect(g.outfit).toEqual({ id: 'worldheart_raiment', n: 1 });
+    expect(g.character.look.outfit).toBe(null);
+    expect(g.character.look.cut).toBe('trail');
   });
 });
 

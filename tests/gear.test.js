@@ -173,6 +173,41 @@ describe('worn gear on the character', () => {
   });
 });
 
+describe('physical outfit perks', () => {
+  it('adds only the equipped outfit perk beside armor without changing permanent stats', () => {
+    const g = newGame();
+    const base = { ...g.progress.stats };
+    wearOn(g, HEAD, 'copper_helmet', 2); // +5 strength from armor
+    g.outfit = { id: 'worldheart_raiment', n: 1 }; // +6 hardiness from outfit
+
+    expect(g.gearStats).toMatchObject({ strength: 5, hardiness: 0 });
+    expect(g.outfitStats).toEqual({ vitality: 0, endurance: 0, hardiness: 6, strength: 0, agility: 0 });
+    expect(g.effectiveStats.strength).toBe(base.strength + 5);
+    expect(g.effectiveStats.hardiness).toBe(base.hardiness + 6);
+    expect(g.progress.stats).toEqual(base);
+  });
+
+  it('never grants a perk for cosmetic selection alone', () => {
+    const g = newGame();
+    g.wardrobe.add('skyfire_sovereign');
+    expect(g.applyOutfit('skyfire_sovereign')).toBe(false); // characterless legacy worlds cannot apply cosmetics
+    expect(g.outfitStats).toEqual({ vitality: 0, endurance: 0, hardiness: 0, strength: 0, agility: 0 });
+  });
+
+  it('clamps lowered vitality and endurance without refilling either vital', () => {
+    const g = newGame();
+    g.inv.slots[0] = { id: 'sunkeeper_vestments', n: 1 }; // +5 vitality
+    expect(g.wearOutfit(0)).toBe(true);
+    g.player.health = g.maxHealth - 1;
+    g.player.stamina = g.maxStamina - 2;
+    const health = g.player.health, stamina = g.player.stamina;
+    g.inv.slots[1] = { id: 'moonpetal_formal', n: 1 }; // agility replaces vitality
+    expect(g.wearOutfit(1)).toBe(true);
+    expect(g.player.health).toBe(Math.min(health, g.maxHealth));
+    expect(g.player.stamina).toBe(stamina);
+  });
+});
+
 function hold(g, id) {
   g.inv.slots[0] = { id, n: 1 };
   g.selected = 0;

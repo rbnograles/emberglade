@@ -7,6 +7,7 @@ import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, 
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
+import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
@@ -129,6 +130,10 @@ export class Game {
     this.gen = new Worldgen(this.seed, made?.worldType);
     // who the player is in this world: null for a world from before characters were made
     this.character = normalizeCharacter(made?.character);
+    this.wardrobe = unlockedOutfits(save?.wardrobe);
+    this.outfit = outfitBonus(save?.outfit) ? { id: save.outfit.id, n: 1 } : null;
+    if (this.outfit) this.wardrobe.add(this.outfit.id);
+    if (this.character?.look.outfit && !this.wardrobe.has(this.character.look.outfit)) this.character.look.outfit = null;
     const startClass = save ? null : classOf(this.character?.cls);
     // Changed ground is kept as heights: in land that has changed shape since the save it would
     // stand as pillars and pits, so a world whose player is moved to a new start lets it go.
@@ -343,7 +348,25 @@ export class Game {
   // ---- journal ----
   // Whatever is in the pack or worn has been held, and is written up in the journal from then on.
   noteItems() {
-    for (const slot of [...this.inv.slots, ...this.armor.slots]) if (slot) this.journal.items.add(slot.id);
+    for (const slot of [...this.inv.slots, ...this.armor.slots, this.outfit]) {
+      if (!slot) continue;
+      this.journal.items.add(slot.id);
+      if (ITEMS[slot.id]?.outfit) this.unlockOutfit(slot.id);
+    }
+  }
+
+  unlockOutfit(id) {
+    const outfit = outfitOf(id);
+    if (!outfit || this.wardrobe.has(id)) return false;
+    this.wardrobe.add(id);
+    this.toast(`Design unlocked: ${outfit.name}`);
+    return true;
+  }
+
+  applyOutfit(id) {
+    if (!this.character || (id !== null && !this.wardrobe.has(id))) return false;
+    this.character.look.outfit = id;
+    return true;
   }
 
   // A creature seen up close for the first time gets its page.
@@ -369,7 +392,7 @@ export class Game {
     return {
       seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
-      armor: this.armor.slots, vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), encounters: this.encounters.toJSON(),
+      armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), encounters: this.encounters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
@@ -1147,9 +1170,15 @@ export class Game {
   // What worn gear adds, and the stats everything else is worked out from: permanent points plus gear.
   // The permanent points in Progress are never changed by what is worn.
   get gearStats() { return sumGearStats(this.armor.slots); }
+  get outfitStats() {
+    const total = Object.fromEntries(Object.keys(this.progress.stats).map((id) => [id, 0]));
+    const bonus = outfitBonus(this.outfit);
+    if (bonus) total[bonus.stat] += bonus.value;
+    return total;
+  }
   get effectiveStats() {
-    const gear = this.gearStats;
-    return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id]]));
+    const gear = this.gearStats, outfit = this.outfitStats;
+    return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id] + outfit[id]]));
   }
   get maxHealth() { return 10 + this.effectiveStats.vitality * 0.5; }
   get maxStamina() { return 10 + this.effectiveStats.endurance * 0.5; }
@@ -1312,6 +1341,7 @@ export class Game {
   equip(i, slot = this.selected) {
     const s = this.inv.slots[i];
     if (s && ITEMS[s.id].armor) return this.wear(i);
+    if (s && ITEMS[s.id].outfit) return this.wearOutfit(i);
     if (i < HOTBAR && slot === this.selected) this.selected = i;
     else {
       this.inv.swap(i, slot);
@@ -1539,6 +1569,26 @@ export class Game {
     this.updateCapacity();
     this.clampVitals();
     this.emit('inv');
+  }
+
+  // Physical outfits have a separate perk slot and never replace protective armor.
+  wearOutfit(i) {
+    const piece = this.inv.slots[i];
+    if (!piece || !ITEMS[piece.id]?.outfit) return false;
+    this.inv.slots[i] = this.outfit;
+    this.outfit = piece;
+    this.clampVitals();
+    this.toast(`Wearing ${ITEMS[piece.id].name}`);
+    this.emit('inv');
+    return true;
+  }
+
+  clickOutfit() {
+    if (this.cursor && !ITEMS[this.cursor.id]?.outfit) return false;
+    [this.outfit, this.cursor] = [this.cursor, this.outfit];
+    this.clampVitals();
+    this.emit('inv');
+    return true;
   }
 
   // Usable inventory slots: hotbar + base storage + whatever the worn bag adds.
