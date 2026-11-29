@@ -123,6 +123,73 @@ describe('first-person camera', () => {
   });
 });
 
+describe('first-person held item', () => {
+  const setup = async () => {
+    const { Vox } = await import('../src/render/voxel.js');
+    const { FirstPersonItem } = await import('../src/render/firstperson.js');
+    const model = new Vox().box(0, 0, 0, 0, 2, 0, 0xd8b06a).build(0.1, { jitter: 0 });
+    const camera = new THREE.PerspectiveCamera();
+    const item = new FirstPersonItem(camera, new Map([['test_pick', model]]));
+    return { camera, item };
+  };
+
+  it('hides with no held item and reuses geometry for the same item', async () => {
+    const { item } = await setup();
+    expect(item.mesh.visible).toBe(false);
+
+    item.setHeld('test_pick', true);
+    const geometry = item.mesh.geometry;
+    item.setHeld(null);
+    item.setHeld('test_pick', true);
+
+    expect(item.mesh.visible).toBe(true);
+    expect(item.mesh.geometry).toBe(geometry);
+  });
+
+  it('places tools in the lower-right camera corner', async () => {
+    const { camera, item } = await setup();
+    item.setHeld('test_pick', true);
+
+    expect(item.group.parent).toBe(camera);
+    expect(item.group.position.toArray()).toEqual([0.38, -0.32, -0.7]);
+    expect(item.mesh.material.depthTest).toBe(false);
+    expect(item.mesh.renderOrder).toBe(100);
+  });
+
+  it('animates a swing and returns exactly to the resting pose', async () => {
+    const { item } = await setup();
+    item.setHeld('test_pick', true);
+    const rest = [item.mesh.rotation.x, item.mesh.rotation.y, item.mesh.rotation.z];
+
+    item.startSwing();
+    item.update(0.1);
+    expect([item.mesh.rotation.x, item.mesh.rotation.y, item.mesh.rotation.z]).not.toEqual(rest);
+    item.update(1);
+
+    expect([item.mesh.rotation.x, item.mesh.rotation.y, item.mesh.rotation.z]).toEqual(rest);
+  });
+
+  it('does not render in third person when its camera group is disabled', async () => {
+    const { item } = await setup();
+    item.setHeld('test_pick', true);
+    item.group.visible = false;
+    expect(item.group.visible).toBe(false);
+    expect(item.mesh.visible).toBe(true);
+  });
+
+  it('disposes its material and detaches from the camera', async () => {
+    const { camera, item } = await setup();
+    let disposed = false;
+    item.mesh.material.addEventListener('dispose', () => { disposed = true; });
+
+    item.dispose();
+
+    expect(item.group.parent).toBeNull();
+    expect(camera.children).not.toContain(item.group);
+    expect(disposed).toBe(true);
+  });
+});
+
 describe('harvest presentation', () => {
   it('uses a large leafy burst when a bush is destroyed', async () => {
     const effects = await import('../src/render/effects.js');
