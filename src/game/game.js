@@ -3,6 +3,8 @@ import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor } from './progress.js';
 import { Quests } from './quests.js';
+import { Territories, TERRITORY_RADIUS } from './territories.js';
+import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance } from './vehicle-rules.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
@@ -13,7 +15,7 @@ import { setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, MYTHICS_OF, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
@@ -94,8 +96,7 @@ Object.assign(LOOT, MYTHIC_LOOT, WANDERER_LOOT);
 for (const [id, tier] of Object.entries(COMMON_TIERS)) ENEMY_KINDS[id].tier = tier;
 for (const [id, shot] of Object.entries(SHOTS)) ENEMY_KINDS[id].shot = shot;
 const FIRE_SAFE = 4; // creatures keep this far from a campfire
-const WANDER_EVERY = 70; // and for one of the wanderers, who keep to no country
-const MYTHIC_EVERY = 45; // seconds between chances for a mythical creature to appear
+const WANDER_EVERY = 70; // seconds between chances for one of the wanderers, who keep to no country
 const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
 const TOWER_RANGE = 20; // tiles: a castle tower looses at any creature this close to it
@@ -175,7 +176,6 @@ export class Game {
     this.towerScan = 0;
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
     this.standAge = 0;
-    this.mythicTimer = 60;
     this.wanderTimer = 90;
     // what the journal has to say so far: creatures met and slain, things held, places walked
     const j = save?.journal ?? {};
@@ -192,11 +192,13 @@ export class Game {
     this.goals = new Goals(save?.goals);
     this.quests = new Quests(this, save?.quests); // the jobs villagers have asked for
     this.encounters = new Encounters(save?.encounters);
-    this.progress = new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
+    this.territories = new Territories(this, save?.territories); // where the great creatures keep, and what has befallen them
+    this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
     // places the player has pinned on the map: [{x, z, color}], also shown as beacons in the world
     this.markers = (save?.markers ?? []).map((m) => ({ ...m }));
     this.day = save?.day ?? 1;
     this.time = save?.time ?? 0.08; // 0 = 6:00, 0.25 = noon, 0.5 = 18:00
+    this.disasters = new Disasters(this, save?.disasters); // a great creature attacking a castle or village
     this.selected = save?.selected ?? 0;
     this.player = save?.player ?? { x: 0.5, z: 0.5, health: MAX_HEALTH, hunger: 10, water: CAN_CAPACITY, bed: null };
     // A brand new world starts somewhere random; worlds from before this keep the old start at the origin.
@@ -290,7 +292,9 @@ export class Game {
           if (Math.abs(dx) <= 10 && Math.abs(dz) <= 10 && this.gen.object(x + dx, z + dz)?.t.startsWith('tree_')) trees++;
         }
       }
-      if (trees >= 3 && pond) return { x, z };
+      if (trees < 3 || !pond) continue;
+      if (this.territories.near(x, z, 150).length) continue; // never beside a great creature
+      return { x, z };
     }
     return { x: 0, z: 0 };
   }
@@ -404,6 +408,7 @@ export class Game {
       seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
+      territories: this.territories.toJSON(), disasters: this.disasters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
@@ -2575,6 +2580,8 @@ export class Game {
     this.time = 0;
     this.day++;
     this.world.newDay(this.day);
+    this.territories.newDay();
+    this.disasters.newDay(); // after the territories: a creature going home from a disaster keeps its wounds a day
     if (reason === 'natural') this.recordCheckpoint('morning');
     this.emit('newday', { skipped: reason !== 'natural' });
   }
@@ -2689,30 +2696,17 @@ export class Game {
     return this.spawnEnemy(x, z, kind);
   }
 
-  // A mythical creature of the country around the player, out at the edge of sight. At sea they come
-  // only for someone out on the deep water, in a boat or swimming.
-  trySpawnMythic() {
-    const p = this.player, a = Math.random() * Math.PI * 2, r = 16 + Math.random() * 8;
-    const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, t = this.gen.tile(Math.floor(x), Math.floor(z));
-    const sea = t.water && t.salt, kinds = MYTHICS_OF[sea ? 'ocean' : t.biome];
-    if (!kinds || (t.water && !sea)) return null;
-    if (sea ? t.boiling || t.bed > -2.5 || !this.gen.tile(Math.floor(p.x), Math.floor(p.z)).salt : !this.enemyCanStand(x, z)) return null;
-    const kind = kinds[(Math.random() * kinds.length) | 0];
-    if (!sea && !this.enemyCanStand(x, z, bodyOf(kind))) return null; // it needs room to stand
-    const e = this.spawnEnemy(x, z, kind);
-    if (sea) e.y = t.bed + 1;
-    return e;
-  }
-
-  // One of the wanderers, out at the edge of sight on dry land. The lesser tiers come far more often.
+  // One of the wanderers, out at the edge of sight on dry land. The lesser tiers come far more often,
+  // and the greater three (who keep territories) never by chance.
   // tier: ask for that one; otherwise the dice choose by WANDER_ODDS.
   trySpawnWanderer(tier = null) {
     const p = this.player, a = Math.random() * Math.PI * 2, r = 16 + Math.random() * 8;
     const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, t = this.gen.tile(Math.floor(x), Math.floor(z));
     if (t.water || t.lava) return null;
     if (!tier) {
-      let roll = Math.random() * 100;
-      tier = TIERS.find((id) => (roll -= WANDER_ODDS[id]) < 0) ?? 'common';
+      const odds = Object.entries(WANDER_ODDS);
+      let roll = Math.random() * odds.reduce((n, [, w]) => n + w, 0);
+      tier = odds.find(([, w]) => (roll -= w) < 0)?.[0] ?? 'common';
     }
     const kind = WANDERER_OF[tier];
     if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
@@ -2731,7 +2725,12 @@ export class Game {
   }
 
   removeEnemy(e) {
-    this.enemies.splice(this.enemies.indexOf(e), 1);
+    const i = this.enemies.indexOf(e);
+    if (i < 0) return;
+    this.enemies.splice(i, 1);
+    // a great creature gone: slain (back after its days), or gone home with its wounds
+    if (e.home) this.territories.gone(e);
+    if (e.disaster) this.disasters.gone(e);
     this.emit('enemygone', { x: e.x, z: e.z, kind: e.kind });
   }
 
@@ -2748,17 +2747,13 @@ export class Game {
       }
     }
     const golems = this.enemies.filter((e) => ENEMY_KINDS[e.kind].mountain).length;
-    const mythics = this.enemies.filter((e) => ENEMY_KINDS[e.kind].mythic).length;
+    // the great creatures (at home, at a disaster or called out by a hunt) do not count against the night's spawns
+    const great = this.enemies.filter((e) => isGreat(ENEMY_KINDS[e.kind].tier) && !ENEMY_KINDS[e.kind].sea).length;
     // the wanderers: one abroad at a time as well, not counting any that a hunt has called out
-    const wanderers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].wanderer && !e.quest).length;
+    const wanderers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].wanderer && !e.quest && !e.home).length;
     if (this.rules.enemies && this.day >= 2 && !wanderers && (this.wanderTimer -= dt) <= 0) {
       this.wanderTimer = WANDER_EVERY;
       if (Math.random() < 0.4) this.trySpawnWanderer();
-    }
-    // mythical creatures: rare, one abroad at a time, each in its own country by day or night
-    if (crowd > 0 && this.day >= 3 && !mythics && (this.mythicTimer -= dt) <= 0) {
-      this.mythicTimer = MYTHIC_EVERY;
-      if (Math.random() < 0.35 * Math.min(1.5, crowd)) this.trySpawnMythic();
     }
     // where the player has been goes in the journal too
     if ((this.journalScan -= dt) <= 0) {
@@ -2782,7 +2777,7 @@ export class Game {
       }
     }
     // the first night is quiet, to give a new player time to find their feet
-    if (night && this.day >= 2 && this.enemies.length - seaCount - golems - mythics < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
+    if (night && this.day >= 2 && this.enemies.length - seaCount - golems - great < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this.spawnTimer = 5;
@@ -2796,13 +2791,16 @@ export class Game {
     for (const e of [...this.enemies]) {
       const away = Math.hypot(p.x - e.x, p.z - e.z); // from the player, whoever it is after
       const sea = !!ENEMY_KINDS[e.kind].sea;
-      // land creatures hunt at night; sea creatures hunt whoever is in deep water
       const spec = ENEMY_KINDS[e.kind];
+      // a great creature at home keeps to its territory: it hunts only someone inside it
+      const home = e.home && !e.disaster ? this.territories.byKey(e.home) : null;
+      const inside = !home || Math.hypot(p.x - home.x, p.z - home.z) <= TERRITORY_RADIUS + 2;
+      // land creatures hunt at night; sea creatures hunt whoever is in deep water
       const roams = spec.mountain || spec.mythic || spec.wanderer; // abroad at any hour
-      const hunting = sea ? this.swimming : roams ? true : night;
+      const hunting = (sea ? this.swimming : roams ? true : night) && inside;
       if (away < NOTICE) this.noteCreature(e.kind);
-      // what it is after: you, or a villager who is nearer to it than you are
-      const prey = hunting && !sea ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
+      // what it is after: you, or a villager who is nearer to it than you are (never, for one at home)
+      const prey = hunting && !sea && !home && !e.disaster ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
       const body = bodyOf(e.kind);
       const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body));
@@ -2816,6 +2814,12 @@ export class Game {
           this.killEnemy(e);
           continue;
         }
+      }
+      // the creature of a disaster goes its own way: into the place it has come to wreck
+      if (e.disaster) {
+        if (e.hp <= 0) this.removeEnemy(e);
+        else this.disasters.move(e, dt);
+        continue;
       }
       if (e.hp <= 0 || away > 48) {
         this.removeEnemy(e);
@@ -2856,12 +2860,19 @@ export class Game {
         const [ux, uz] = sea ? [dx / d, dz / d] : this.chase(e, quarry.x, quarry.z, dt);
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
-      } else if (d >= 16) {
-        // idle wander
+      } else if (home && !inside && Math.hypot(home.x - e.x, home.z - e.z) > 3) {
+        // the player has left its territory: back to the middle of it
+        const hx = home.x - e.x, hz = home.z - e.z, hd = Math.hypot(hx, hz);
+        const [ux, uz] = sea ? [hx / hd, hz / hd] : this.chase(e, home.x, home.z, dt);
+        mx = ux * spec.speed * pace * dt;
+        mz = uz * spec.speed * pace * dt;
+      } else if (d >= 16 || (home && !inside)) {
+        // idle wander, and never far from home for one that keeps a territory
         if ((e.wait -= dt) <= 0) {
+          const base = home ?? e;
           e.wait = 2 + Math.random() * 3;
-          e.tx = e.x + (Math.random() - 0.5) * 8;
-          e.tz = e.z + (Math.random() - 0.5) * 8;
+          e.tx = base.x + (Math.random() - 0.5) * 8;
+          e.tz = base.z + (Math.random() - 0.5) * 8;
         }
         const wx = e.tx - e.x, wz = e.tz - e.z, wd = Math.hypot(wx, wz);
         if (wd > 0.2) {
@@ -2922,7 +2933,7 @@ export class Game {
       else if (d > step) Object.assign(b, { x: b.x + (dx / d) * step, y: b.y + (dy / d) * step, z: b.z + (dz / d) * step, vx: dx / d, vy: dy / d, vz: dz / d });
       else {
         this.bolts.splice(this.bolts.indexOf(b), 1);
-        e.hp -= TOWER_HIT;
+        e.hp -= TOWER_HIT * (isGreat(ENEMY_KINDS[e.kind].tier) ? DEFENDER_SHARE : 1);
         e.stun = Math.max(e.stun ?? 0, 0.3);
         e.kx = (dx / d) * 4;
         e.kz = (dz / d) * 4;
@@ -2942,7 +2953,7 @@ export class Game {
       if (st.kind !== 'castle') continue;
       for (const tower of castleTowers(st)) {
         const key = tower.x + ',' + tower.z;
-        if (this.towerCool.has(key)) continue;
+        if (this.towerCool.has(key) || this.disasters.ruinedNear(tower.x, tower.z)) continue; // a broken tower looses nothing
         let foe = null, best = TOWER_RANGE;
         for (const e of this.enemies) {
           const d = Math.hypot(e.x - tower.x - 0.5, e.z - tower.z - 0.5);
@@ -3018,6 +3029,8 @@ export class Game {
 
   // A creature falls: it is gone, and leaves what its kind carries.
   killEnemy(e) {
+    e.hp = Math.min(e.hp, 0); // dead, however it came to fall
+    e.byPlayer = true;
     this.removeEnemy(e);
     this.record('kill');
     this.noteCreature(e.kind);
@@ -3118,6 +3131,8 @@ export class Game {
     this.wildlife.tick(dt);
     this.villagers.tick(dt);
     this.quests.tick(dt);
+    this.territories.tick(dt);
+    this.disasters.tick(dt);
     this.encounters.step(this, dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);

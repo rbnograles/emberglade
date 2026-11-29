@@ -309,24 +309,24 @@ export class Hud {
       $('goal-title').textContent = 'ALL GOALS COMPLETE';
       $('goal-text').textContent = 'The glade is yours. Keep building!';
     }
-    // the jobs taken for villagers, under the goal
-    const jobs = g.quests.list, quests = $('quests');
-    const lines = jobs.map((q) => {
+    // the jobs taken for villagers, under the goal, and above them a disaster while one lasts
+    const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.current;
+    const lines = [...(dis ? [`Disaster|The ${dis.name} is attacking ${dis.placeName}|defend`] : []), ...jobs.map((q) => {
       const [done, of] = g.quests.progress(q);
       const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? 'done: go back' : `${done}/${of}`;
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
       return `${q.giver}, ${q.village}${step}|${q.text}|${state}`;
-    }).join('\n');
+    })].join('\n');
     if (quests.dataset.lines !== lines) {
       quests.dataset.lines = lines;
-      quests.hidden = !jobs.length;
+      quests.hidden = !lines;
       quests.replaceChildren(...lines.split('\n').filter(Boolean).map((line) => {
         const [who, what, state] = line.split('|'), row = document.createElement('div');
         const from = document.createElement('small'), text = document.createElement('span'), at = document.createElement('b');
         from.textContent = who;
         text.textContent = what;
         at.textContent = state;
-        row.className = state.startsWith('done') ? 'ready' : '';
+        row.className = state === 'defend' ? 'danger' : state.startsWith('done') ? 'ready' : '';
         row.append(from, text, at);
         return row;
       }));

@@ -153,6 +153,10 @@ export class BigMap {
       else if (g.encounters.discovered.has(id)) this.marker(site.x, site.z, '#ff6a8a', k.name);
       else this.marker(site.x, site.z, '#9a92a6', '? ' + k.habitat);
     }
+    // the territories of the great creatures you have seen: dark red, or grey while the one there is dead
+    for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
+    const dis = g.disasters.current;
+    if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Disaster: ${dis.name}`, true);
     // villages and castles, when zoomed in enough for their names to be read
     if (ZOOMS[this.zoom] <= 8) {
       const reach = (CELLS * ZOOMS[this.zoom]) / 2;

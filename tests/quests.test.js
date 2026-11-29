@@ -204,8 +204,10 @@ describe('tiers of creature', () => {
       seen[ENEMY_KINDS[e.kind].tier] = (seen[ENEMY_KINDS[e.kind].tier] ?? 0) + 1;
       g.removeEnemy(e);
     }
-    expect(seen.common).toBeGreaterThan(seen.legendary ?? 0);
-    expect(seen.common).toBeGreaterThan((seen.absolute ?? 0) * 5);
+    expect(seen.common).toBeGreaterThan(seen.unique ?? 0);
+    expect(seen.legendary ?? 0).toBe(0); // the greater three keep territories and never come by chance
+    expect(seen.mythical ?? 0).toBe(0);
+    expect(seen.absolute ?? 0).toBe(0);
     const asked = g.trySpawnWanderer('absolute') ?? g.trySpawnWanderer('absolute') ?? g.trySpawnWanderer('absolute');
     if (asked) expect(ENEMY_KINDS[asked.kind].tier).toBe('absolute');
     expect(TIERS.length).toBe(6);
@@ -238,7 +240,7 @@ describe('hunts', () => {
     expect(q.text).toContain(q.name);
     const far = Math.hypot(q.x - v.home.x, q.z - v.home.z);
     expect(far).toBeGreaterThan(60);
-    expect(far).toBeLessThan(180);
+    expect(far).toBeLessThan(q.territory ? 410 : 180);
     const lair = g.gen.tile(Math.floor(q.x), Math.floor(q.z));
     expect(lair.water || lair.lava).toBeFalsy();
 
@@ -246,11 +248,11 @@ describe('hunts', () => {
     expect(g.quests.list[0]).toEqual(q);
     q = g.quests.list[0]; // the job as it is now carried
     // far from the lair there is nothing yet
-    for (let i = 0; i < 5; i++) g.quests.tick(1);
+    for (let i = 0; i < 5; i++) { g.quests.tick(1); g.territories.wait = 0; g.territories.tick(1); }
     expect(g.enemies.length).toBe(0);
     // near it, the creature is there, and only the one
     Object.assign(p, { x: q.x + 14, z: q.z, y: g.ground(q.x + 14, q.z), vy: 0 });
-    for (let i = 0; i < 5; i++) g.quests.tick(1);
+    for (let i = 0; i < 5; i++) { g.quests.tick(1); g.territories.wait = 0; g.territories.tick(1); }
     const prey = g.enemies.filter((e) => e.quest === q.id);
     expect(prey.length).toBe(1);
     expect(prey[0].kind).toBe(q.kind);
@@ -260,7 +262,7 @@ describe('hunts', () => {
     expect(g.quests.ready(q)).toBe(false);
     g.killEnemy(prey[0]);
     expect(g.quests.ready(q)).toBe(true);
-    for (let i = 0; i < 5; i++) g.quests.tick(1);
+    for (let i = 0; i < 5; i++) { g.quests.tick(1); g.territories.wait = 0; g.territories.tick(1); }
     expect(g.enemies.filter((e) => e.quest === q.id).length).toBe(0); // it does not come back
     const coins = g.inv.count('coin');
     expect(g.quests.turnIn(v)).toBe(true);
@@ -304,6 +306,35 @@ describe('great hunts', () => {
     throw new Error('no great hunt of tier ' + tier);
   };
   const goTo = (g, x, z) => Object.assign(g.player, { x, z, y: g.ground(x, z), vy: 0 });
+
+  it('sends the hunter to a real territory for any creature of the Legendary tier and above', async () => {
+    const { ENEMY_KINDS } = await import('../src/game/game.js');
+    const { isGreat } = await import('../src/game/mythics.js');
+    const g = newGame();
+    let great = 0;
+    for (const who of everyone(g).slice(0, 400)) {
+      for (let round = 0; round < 12; round++) {
+        g.quests.done[who.id] = round;
+        const q = g.quests.make(who);
+        if (q.type !== 'hunt' && !q.chain) continue;
+        const last = q.chain ? q.chain.steps.at(-1) : q;
+        if (!isGreat(ENEMY_KINDS[last.kind].tier)) {
+          expect(last.territory).toBeUndefined();
+          continue;
+        }
+        great++;
+        const t = g.territories.byKey(last.territory);
+        expect(t.kind).toBe(last.kind);
+        expect([last.x, last.z]).toEqual([t.x, t.z]);
+        const far = Math.hypot(t.x - who.home.x, t.z - who.home.z);
+        expect(far).toBeGreaterThanOrEqual(70);
+        expect(far).toBeLessThanOrEqual(400);
+        expect(t.sea).toBe(false);
+      }
+      delete g.quests.done[who.id];
+    }
+    expect(great).toBeGreaterThan(5);
+  });
 
   it('makes every hunt of the Mythical tier and above a chain: a trail, a weakness, then the lair', async () => {
     const { ENEMY_KINDS } = await import('../src/game/game.js');
@@ -355,8 +386,9 @@ describe('great hunts', () => {
     expect(q.kind).toBe(q.target);
     expect(q.count).toBe(0);
     goTo(g, q.x + 14, q.z);
-    for (let i = 0; i < 4; i++) g.quests.tick(1);
+    for (let i = 0; i < 4; i++) { g.quests.tick(1); g.territories.wait = 0; g.territories.tick(1); }
     const prey = g.enemies.find((e) => e.quest === q.id);
+    expect(g.enemies.filter((e) => e.kind === q.target).length).toBe(1); // the territory's own, and no second
     expect(prey.kind).toBe(q.target);
     expect(prey.hp).toBe(target.hp);
     g.killEnemy(prey);
