@@ -1141,7 +1141,8 @@ describe('settlements', () => {
     const people = villagersOf(village, g.seed), traders = people.filter((v) => !v.guard);
     expect(traders.length).toBeGreaterThanOrEqual(2);
     expect(new Set(traders.map((v) => v.role)).size).toBe(traders.length); // each has their own trade
-    expect(people.length - traders.length).toBe(2); // and two militia stand watch
+    expect(people.length - traders.length).toBe(4); // and four militia: two stand watch, two walk the streets
+    expect(people.filter((v) => v.patrol)).toHaveLength(2);
     expect(villagersOf(village, g.seed).map((v) => [v.name, v.role])).toEqual(people.map((v) => [v.name, v.role]));
     standAt(g, village.x + 1, village.z + 2);
     g.villagers.tick(0.1);
@@ -1162,6 +1163,40 @@ describe('settlements', () => {
     g.villagers.scan = 0;
     g.villagers.tick(0.1);
     expect(g.villagers.list.length).toBe(0);
+  });
+
+  it('goes about the village by the clock: off to work by day, home to bed at night, never through a wall', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 30, village.z + 30); // near enough to keep them in mind, too far to stop them for a word
+    g.time = 0.1; // mid-morning
+    g.villagers.tick(0.1);
+    const folk = g.villagers.list.filter((v) => v.place === village.key && v.day);
+    expect(folk.length).toBeGreaterThan(1);
+    const start = folk.map((v) => [v.x, v.z]);
+    const watch = g.villagers.list.filter((v) => v.place === village.key && v.patrol), beats = watch.map(() => new Set());
+    for (let i = 0; i < 300; i++) {
+      g.villagers.tick(0.1);
+      watch.forEach((v, k) => beats[k].add(Math.floor(v.x) + ',' + Math.floor(v.z)));
+    }
+    expect(folk.some((v, k) => Math.hypot(v.x - start[k][0], v.z - start[k][1]) > 3)).toBe(true); // they left the square
+    for (const tiles of beats) expect(tiles.size).toBeGreaterThan(10); // the watch walk their rounds
+    expect(folk.every((v) => !g.blocked(v.x, v.z, 0.2, true, v.y))).toBe(true);
+    // night: each walks home and goes to bed
+    g.time = 0.6;
+    for (let i = 0; i < 900; i++) g.villagers.tick(0.1);
+    const abed = folk.filter((v) => v.day.bed);
+    expect(abed.length).toBe(folk.length);
+    for (const v of abed) {
+      expect(Math.hypot(v.x - v.day.bed.x - 0.5, v.z - v.day.bed.z - 0.5)).toBeLessThan(1.6);
+      expect(v.asleep).toBe(true);
+    }
+    // and they shut the doors behind them
+    for (const [key, cell] of village.cells) {
+      if (cell.obj?.t !== 'door') continue;
+      const [dx, dz] = key.split(',').map(Number);
+      expect(g.world.get(village.x + dx, village.z + dz)?.open).not.toBe(true);
+    }
   });
 });
 
@@ -1377,13 +1412,14 @@ describe('mythical creatures and the journal', () => {
     expect(g.player.health).toBeLessThan(10);
   });
 
-  it('posts two militia in a village, who run down and kill what raids it', () => {
+  it('posts militia in a village, two on watch and two on patrol, who run down and kill what raids it', () => {
     const g = newGame();
     const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
     standAt(g, village.x + 1, village.z + 2);
     g.villagers.tick(0.1);
-    const militia = g.villagers.list.filter((v) => v.guard);
-    expect(militia.length).toBe(2);
+    const militia = g.villagers.list.filter((v) => v.guard && v.place === village.key);
+    expect(militia.length).toBe(4);
+    expect(militia.filter((v) => v.patrol)).toHaveLength(2);
     expect(g.villagers.preyNear({ x: militia[0].x, z: militia[0].z }, 0.5)).toBe(null); // creatures leave the armed ones be
     const foe = g.spawnEnemy(militia[0].x + 5, militia[0].z + 1, 'brute'), xp = g.progress.xp;
     for (let i = 0; i < 600 && g.enemies.includes(foe); i++) g.villagers.tick(0.1);

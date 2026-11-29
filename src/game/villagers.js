@@ -6,6 +6,7 @@ import { STOREY } from '../world/worldstate.js';
 import { floorFor, floorBelow } from '../world/floors.js';
 import { OBJECTS } from '../world/objects.js';
 import { RANKS, castleMight, garrisonPosts, rankLevel, soldierHealth, soldierHit } from './garrison.js';
+import { dayPart, errandsFor, findPath, patrolRoute, routineFor, tradeTool, villageSites } from './routines.js';
 
 // A villager steps up a little, down a little more, and needs a person's height of room.
 const STEP = { up: 0.55, down: 1.05, height: 1.5 };
@@ -75,6 +76,8 @@ const ELDER_SPOT = [0, 3]; // and the Elder, on the village street south of the 
 const GUARD_SIGHT = 9; // tiles: a guard goes for any creature this close to their post
 const MILITIA_SIGHT = 15; // a village's militia answer for the whole village
 const MILITIA_POSTS = [[-4, 3], [4, -3]]; // where they stand watch, either side of the square
+const PATROLS = 2; // and more of the watch walk the streets, day and night
+const SITES = new WeakMap(); // settlement -> villageSites(st), read once from its plan
 const GUARD_HIT = 4; // damage of one blow
 const NAMES = ['Ada', 'Bram', 'Cora', 'Dov', 'Esme', 'Finn', 'Greta', 'Hale', 'Ines', 'Joss', 'Kit', 'Lune', 'Mira', 'Nell', 'Odo', 'Pia', 'Quill', 'Rosa', 'Sten', 'Tess'];
 // more names for a castle's archers: a garrison is bigger than a village
@@ -167,6 +170,24 @@ export function villagersOf(st, seed, from = null) {
     id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, still: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
     look: { skin: pick(i, SKIN, 322), hair: role === 'elder' ? 0xf2efe6 : pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x3a3040, style: role === 'elder' ? 'long' : pick(i, STYLES, 324) },
   });
+  if (castle) return people;
+  // A village's people go about its work through the day (routines.js); and after everyone else (so
+  // nobody's id moves) come the watch who walk its streets.
+  if (!SITES.has(st)) SITES.set(st, villageSites(st));
+  const sites = SITES.get(st), town = { x: st.x, z: st.z, r: st.radius ?? 12 };
+  people.forEach((v, k) => {
+    if (!v.guard && !v.still) Object.assign(v, { day: routineFor(v, sites, k), sites, town });
+  });
+  for (let k = 0; k < PATROLS; k++) {
+    const i = people.length, route = patrolRoute(st, sites, k), start = route[0] ?? { x: st.x, z: st.z };
+    const home = { x: start.x + 0.5, z: start.z + 0.5 };
+    people.push({
+      id: st.key + ':' + i, name: nameFor(i, names), role: 'guard', guard: true, patrol: route, leg: 0, town, sight: MILITIA_SIGHT, cool: 0, swing: 0, village: st.name, place: st.key,
+      home, x: home.x, z: home.z, dir: 0, moving: false, wait: k * 2,
+      look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT.guard, pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
+      ...armed('militia', might, jitter(i)),
+    });
+  }
   return people;
 }
 
@@ -344,8 +365,9 @@ export class Villagers {
       return true;
     }
     let foe = null, best = v.sight;
+    const watch = v.patrol ? v : v.home; // one on patrol keeps an eye about them, not on a post
     for (const e of g.enemies) {
-      const d = Math.abs(e.y - (v.y ?? e.y)) >= 3 ? Infinity : Math.hypot(e.x - v.home.x, e.z - v.home.z);
+      const d = Math.abs(e.y - (v.y ?? e.y)) >= 3 ? Infinity : Math.hypot(e.x - watch.x, e.z - watch.z);
       if (d < best) {
         foe = e;
         best = d;
@@ -449,8 +471,175 @@ export class Villagers {
     v.moving = true;
   }
 
+  // ---- a village's day (routines.js) ----
+
+  // The height a villager stands at on tile (x, z) stepping from height fromY, or null where they cannot
+  // go: water, a cliff, or anything in the way. A shut door or gate is no bar: they open it.
+  walkable(v, x, z, fromY) {
+    const g = this.game, t = v.town;
+    if (t && Math.max(Math.abs(x - t.x), Math.abs(z - t.z)) > t.r + 4) return null; // they keep to their village
+    const here = g.gen.tile(x, z);
+    if (here.water) return null;
+    const y = floorFor(here, fromY, STEP);
+    if (y === null) return null;
+    const o = g.world.get(x, z);
+    if (o && (OBJECTS[o.t]?.door || o.t === 'gate')) return y;
+    return g.blocked(x + 0.5, z + 0.5, 0.3, true, y) ? null : y;
+  }
+
+  // Set off for the nearest open tile on or beside (tx, tz). Returns false when there is no way there.
+  setOff(v, tx, tz, task) {
+    // nobody makes for a tile someone else stands on or is bound for, while there is another
+    const taken = new Set();
+    for (const u of this.list) {
+      if (u === v) continue;
+      taken.add(Math.floor(u.x) + ',' + Math.floor(u.z));
+      const end = u.path?.[u.path.length - 1];
+      if (end) taken.add(end.x + ',' + end.z);
+    }
+    const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: tx + dx, z: tz + dz }));
+    const free = near.filter((s) => !taken.has(s.x + ',' + s.z)), goals = free.length ? free : near;
+    const path = findPath(Math.floor(v.x), Math.floor(v.z), v.y ?? this.game.ground(v.x, v.z), goals, (x, z, y) => this.walkable(v, x, z, y));
+    if (!path) return false;
+    v.path = path;
+    v.task = { ...task, x: tx, z: tz };
+    v.doing = task.going ?? task.doing;
+    v.tool = task.carry ?? null;
+    v.asleep = false;
+    if (!path.length) this.arrive(v); // already there
+    return true;
+  }
+
+  // What a villager sets about next, for this part of the day: [tile x, tile z, task], or null.
+  nextTask(v, part) {
+    const day = v.day, sites = v.sites, rnd = Math.random();
+    const any = (list) => list[(Math.random() * list.length) | 0];
+    const hearth = sites?.hearth?.[0] ?? v.town;
+    // a spot on the square a few steps out from the hearth, turned toward it, each to their own side
+    const round = (doing) => {
+      const a = Math.random() * Math.PI * 2, r = 2.5 + Math.random() * 1.5;
+      return [Math.floor(hearth.x + 0.5 + Math.cos(a) * r), Math.floor(hearth.z + 0.5 + Math.sin(a) * r), { doing, face: hearth, stay: 8 + rnd * 8 }];
+    };
+    const errand = () => {
+      const [kind, doing] = any(errandsFor(sites));
+      const s = any(sites[kind]);
+      return [s.x, s.z, { doing, going: 'Running an errand', face: s, stay: 4 + rnd * 5 }];
+    };
+    if (v.patrol) {
+      const s = v.patrol[v.leg % v.patrol.length];
+      v.leg += 1;
+      return s ? [s.x, s.z, { doing: 'On patrol', stay: 1.5 + rnd * 3 }] : null;
+    }
+    if (part === 'night') {
+      if (!day.bed) return null;
+      return [day.bed.x, day.bed.z, { doing: 'Asleep', going: 'Heading home', sleep: true, stay: 60 }];
+    }
+    if (part === 'morning') return errandsFor(sites).length ? errand() : round('Warming at the hearth');
+    if (part === 'evening') {
+      if (rnd < 0.3 && sites.seat.length) {
+        const s = any(sites.seat);
+        return [s.x, s.z, { doing: 'Resting', stay: 10 + rnd * 8 }];
+      }
+      return round('Chatting');
+    }
+    if (part === 'noon' && rnd < 0.6) return round('Having a meal');
+    // at work: mostly at their own trade, now and then the other place it takes them, or an errand
+    const where = rnd < 0.72 || !day.side.length ? day.work : rnd < 0.88 ? day.side : null;
+    if (!where?.length) return errandsFor(sites).length ? errand() : round('Idling');
+    const s = any(where);
+    return [s.x, s.z, { doing: day.doing[s.kind], going: 'Off to work', face: s, carry: tradeTool(v.role, s.kind), busy: true, stay: 8 + rnd * 10 }];
+  }
+
+  // One step along the way. A shut door or gate ahead is opened, and shut again once they are through.
+  walk(v, dt) {
+    const g = this.game, wp = v.path[0], tx = wp.x + 0.5, tz = wp.z + 0.5;
+    const o = g.world.get(wp.x, wp.z), near = Math.hypot(tx - v.x, tz - v.z);
+    // the last one through a door shuts it, whoever opened it
+    if (o && (OBJECTS[o.t]?.door || o.t === 'gate') && (near < 0.8 || (near < 1.6 && this.openWay(tx, tz)))) v.shut = { x: wp.x, z: wp.z };
+    const last = v.path.length === 1, dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
+    const step = Math.min(d, dt * (v.patrol ? 1.5 : 1.15));
+    if (d > 0.001) {
+      const nx = v.x + (dx / d) * step, nz = v.z + (dz / d) * step;
+      // something new in the way (what the player built): look again in a moment. One already caught
+      // in something (built round them, or shoved there) may always walk out of it.
+      if (g.blocked(nx, nz, 0.25, true, v.y) && !g.blocked(v.x, v.z, 0.25, true, v.y)) {
+        v.path = null;
+        v.wait = 0.5 + Math.random();
+        return;
+      }
+      v.x = nx;
+      v.z = nz;
+      v.dir = Math.atan2(dx, dz);
+      v.moving = true;
+    }
+    if (d - step > 0.06) return;
+    v.path.shift();
+    if (last) this.arrive(v);
+  }
+
+  // A door they came through is shut once they are clear of it; while someone stands in it, a little later.
+  shutBehind(v) {
+    const s = v.shut, g = this.game, p = g.player;
+    const away = s ? Math.hypot(s.x + 0.5 - v.x, s.z + 0.5 - v.z) : 0;
+    if (!s || away < 1.2) return;
+    if (away < 6 && (Math.hypot(s.x + 0.5 - p.x, s.z + 0.5 - p.z) < 1.3 || this.list.some((u) => u !== v && Math.hypot(s.x + 0.5 - u.x, s.z + 0.5 - u.z) < 0.9))) return;
+    v.shut = null;
+    const o = g.world.get(s.x, s.z);
+    if (away < 6 && o?.open === true) g.world.setAt(s.x, s.z, 0, { ...o, open: false });
+  }
+
+  // There: turn to the work, and stay a while.
+  arrive(v) {
+    const t = v.task;
+    v.path = null;
+    if (!t) return;
+    v.doing = t.doing;
+    v.asleep = !!t.sleep;
+    v.wait = t.stay;
+    v.beat = 1 + Math.random();
+    if (t.face) v.dir = Math.atan2(t.face.x + 0.5 - v.x, t.face.z + 0.5 - v.z);
+  }
+
+  // A villager's day: off to their work, a meal at noon, the square in the evening and home to bed at
+  // night, with an errand now and then; or for the watch, round their patrol. Each leg is walked by a
+  // way found round walls and fences (findPath), at most a couple of ways found each frame.
+  live(v, dt) {
+    const part = v.patrol ? 'patrol' : dayPart(this.game.time);
+    this.shutBehind(v);
+    if (v.part !== part) {
+      // a new part of the day: whatever they were at, or on their way to, is dropped
+      v.part = part;
+      v.task = null;
+      v.path = null;
+      v.wait = Math.min(v.wait, Math.random() * 3);
+    }
+    if (v.path) return this.walk(v, dt);
+    if ((v.wait -= dt) > 0) {
+      if (v.task?.busy && (v.beat -= dt) <= 0) {
+        v.beat = 1.4 + Math.random() * 1.8;
+        v.swing = 0.3; // a stroke of the hoe, the hammer or the axe
+      }
+      if (v.task?.doing === 'Chatting' && (v.beat -= dt) <= 0) {
+        v.beat = 3 + Math.random() * 3;
+        const other = this.list.find((u) => u !== v && Math.hypot(u.x - v.x, u.z - v.z) < 4 && !u.moving);
+        if (other) v.dir = Math.atan2(other.x - v.x, other.z - v.z);
+      }
+      return;
+    }
+    if (v.task?.sleep && part === 'night') return void (v.wait = 30); // still abed
+    if (this.ways <= 0) return; // the way is found next frame
+    this.ways -= 1;
+    const next = this.nextTask(v, part);
+    if (!next || !this.setOff(v, ...next)) {
+      v.task = null;
+      v.doing = part === 'night' ? 'Turned in for the night' : null;
+      v.wait = 1.5 + Math.random() * 2;
+    }
+  }
+
   tick(dt) {
     const g = this.game, p = g.player;
+    this.ways = 2; // ways found this frame, shared by everyone
     this.scan -= dt;
     if (this.scan <= 0) {
       // every second or so: welcome the people of villages coming into range, forget those left behind
@@ -491,13 +680,23 @@ export class Villagers {
         this.keepWatch(v, dt);
         continue;
       }
-      if (v.guard && this.defend(v, dt)) continue;
+      if (v.guard && this.defend(v, dt)) {
+        v.path = null; // a fight or a fright leaves them somewhere else: the way is found afresh
+        continue;
+      }
       if (!g.isNight) v.hp = v.maxHp ?? VILLAGER_HP; // a day's rest mends them
-      if (v.guard && this.returning(v, dt)) continue;
-      if (!v.guard && this.flee(v, dt)) continue;
+      if (v.guard && !v.patrol && this.returning(v, dt)) continue;
+      if (!v.guard && this.flee(v, dt)) {
+        v.path = null;
+        continue;
+      }
       if (toPlayer < 3) {
         // someone is here: stop and face them
         v.dir = Math.atan2(p.x - v.x, p.z - v.z);
+        continue;
+      }
+      if (v.day || v.patrol) {
+        this.live(v, dt);
         continue;
       }
       if ((v.wait -= dt) > 0) continue;
