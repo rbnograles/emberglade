@@ -1,4 +1,4 @@
-import { ROOF_COURSES } from '../world/castle-roofs.js';
+import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 // tool/power: what it harvests. food: hunger restored. place: object id it becomes. stack: max per slot.
 import { KEEPERS, carvingId, carvingName } from './keepers.js';
 import { OUTFIT_LIST } from './outfits.js';
@@ -91,8 +91,10 @@ export const ITEMS = {
   viewport: { name: 'Crystal viewport', hint: 'A window for a submarine' },
   propeller: { name: 'Propeller', hint: 'Drives a submarine, a jet ski or an aircraft, and steadies a helicopter\'s tail' },
 battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toothed parapet for the top of a wall' },
-  spire: { name: 'Slate spire', roof: true, hint: 'RMB: cap a tower. It covers the tiles around it too' },
-  spire_red: { name: 'Tiled spire', roof: true, hint: 'RMB: cap a tower. It covers the tiles around it too' },
+  ...Object.fromEntries(SPIRES.map(({ id, colour, radius }) => [id, {
+    name: ['', 'Great ', 'Grand '][radius - 1] + { '': 'slate', _red: 'tiled', _teal: 'verdigris' }[colour] + ' spire', roof: true,
+    hint: `RMB: cap a tower ${radius * 2 + 1} tiles across. It covers the tiles around it too`,
+  }])),
   ...Object.fromEntries(['n0', 'n1', 'n2', 's0', 's1', 's2'].map((k) => ['pitch_' + k, { name: 'Slate roof slope', roof: true, hint: 'RMB: cover tile. One course of a tall pitched roof' }])),
   pitch_ridge: { name: 'Slate roof ridge', roof: true, hint: 'RMB: cover tile. The top of a tall pitched roof' },
   stairs: { name: 'Timber stairs', place: 'stairs', hint: 'RMB: place. They climb the way you face, up one storey' },
@@ -191,6 +193,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   // base building. floor: laid under a tile (things can stand on it) and counts as shelter.
   wood_wall: { name: 'Wood wall', place: 'wood_wall', hint: 'RMB: place' },
   stone_wall: { name: 'Stone wall', place: 'stone_wall', hint: 'RMB: place' },
+  timber_wall: { name: 'Timber-framed wall', place: 'timber_wall', hint: 'RMB: place. Plaster between oak beams, for the upper storeys of a house' },
   door: { name: 'Door', place: 'door', hint: 'RMB: place. Use to open or close' },
   wood_floor: { name: 'Wood floor', floor: true, hint: 'RMB: lay floor (shelter from the cold)' },
   stone_floor: { name: 'Stone floor', floor: true, hint: 'RMB: lay floor (shelter from the cold)' },

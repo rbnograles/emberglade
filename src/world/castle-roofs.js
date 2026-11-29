@@ -1,11 +1,26 @@
-export const ROOF_COURSES = ['Eave', 'Middle', 'Upper', 'Crown'].flatMap((course, tier) =>
-  (tier === 3 ? ['ridge', 'peak'] : ['slope', 'corner', 'ridge', 'peak']).map(shape => ({
-    id: 'castle_' + shape + '_' + tier, shape, tier,
-    name: course + ' slate ' + shape,
+// Roof courses in three materials. Slate keeps its old 'castle_' ids, so saved worlds still load.
+// Each tier rises one tile above the last, so a roof six tiers deep spans eleven tiles.
+export const ROOF_MATERIALS = [
+  { key: 'castle', name: 'slate', floor: 'stone_floor' },
+  { key: 'clay', name: 'clay tile', floor: 'brick_floor' },
+  { key: 'shingle', name: 'shingle', floor: 'wood_floor' },
+];
+export const ROOF_TOP = 5; // the highest tier: only ridges and peaks are made that high
+const TIERS = ['Eave', 'Lower', 'Middle', 'Upper', 'High', 'Crown'];
+
+export const ROOF_COURSES = ROOF_MATERIALS.flatMap(({ key, name: material }) => TIERS.flatMap((course, tier) =>
+  (tier === ROOF_TOP ? ['ridge', 'peak'] : ['slope', 'corner', 'ridge', 'peak']).map(shape => ({
+    id: key + '_' + shape + '_' + tier, shape, tier, material: key,
+    name: course + ' ' + material + ' ' + shape,
   }))
-);
+));
 
 // Old and generated roofs use plain item IDs. Only turned pieces need a suffix.
 export const turnedRoof = (id, turn) => turn ? id + '@' + turn : id;
 export const roofItem = roof => roof.split('@')[0];
 export const roofTurn = roof => Number(roof.split('@')[1] ?? 0);
+
+// Round towers are capped by cones made for their width: radius 1 is three tiles across, 3 is seven.
+export const SPIRE_COLOURS = ['', '_red', '_teal'];
+export const spireId = (colour, radius) => 'spire' + colour + (radius > 1 ? '_' + radius : '');
+export const SPIRES = SPIRE_COLOURS.flatMap((colour) => [1, 2, 3].map((radius) => ({ id: spireId(colour, radius), colour, radius })));

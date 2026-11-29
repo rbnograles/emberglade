@@ -3470,9 +3470,10 @@ export class Game {
       if (st.kind !== 'castle') continue;
       for (const t of castleTowers(st)) {
         const key = t.x + ',' + t.z;
+        if (!t.kind) continue; // a tower under a spire carries no weapon mount
         let w = this.defences.get(key);
         if (!w) {
-          w = { key, kind: t.kind, tx: t.x, tz: t.z, x: t.x + 0.5, z: t.z + 0.5, y: this.gen.tile(t.x, t.z).h + 3 * STOREY + WEAPON_RISE,
+          w = { key, kind: t.kind, tx: t.x, tz: t.z, x: t.x + 0.5, z: t.z + 0.5, y: this.gen.tile(t.x, t.z).h + STOREY * ((t.top ?? 3) + 0.6),
             rest: t.rest, yaw: t.rest, pitch: 0, cool: 0, shot: Infinity, target: null, ruined: false, castle: st.key, might: castleMight(st, this.seed, p.spawn) };
           this.defences.set(key, w);
         }

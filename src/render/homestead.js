@@ -1,4 +1,4 @@
-import { ROOF_COURSES } from '../world/castle-roofs.js';
+import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 import { Vox } from './voxel.js';
 
 const oak = 0xa16a42, edge = 0x624332, honey = 0xd8a467, iron = 0x6b7481, brass = 0xd08a50;
@@ -53,7 +53,25 @@ export function homesteadModels(m) {
     v.box(-1, H, -1, 0, H + 1, 0, 0x6b7481).box(0, H + 2, 0, 0, H + 6, 0, 0x6b7481).box(1, H + 4, 0, 3, H + 6, 0, flag).set(4, H + 5, 0, flag);
     add(id, v, 0.25);
   }
-  // a tall pitched roof, one tile deep per course: n rises toward +z, s falls away, the ridge joins them
+  // the wider spires that cap the great round towers (radius 2 and 3), in each colour; radius 1 is the
+  // three-by-three spire above. The wider ones have an oak band round the eave.
+  const SPIRE_LOOK = {
+    '': [[0x4f5f78, 0x5f7090, 0x44526a], 0xd9432f],
+    _red: [[0xb85436, 0xc9603f, 0xa54a30], 0x3d7fbd],
+    _teal: [[0x3f9a8a, 0x52b09e, 0x347f72], 0xe0b040],
+  };
+  for (const { id, colour, radius } of SPIRES) {
+    const [tiles, flag] = SPIRE_LOOK[colour], v = new Vox(), R = 4 * radius + 3, H = [22, 30, 40][radius - 1];
+    for (let y = 0; y < H; y++) {
+      const r = R * (1 - y / H) + 0.7;
+      for (let z = -R - 1; z <= R; z++) for (let x = -R - 1; x <= R; x++) {
+        const d = Math.hypot(x + 0.5, z + 0.5);
+        if (d <= r) v.set(x, y, z, y === 0 ? 0x3a4456 : radius > 1 && y < 3 ? oak : tiles[(y + ((x + z) >> 1) + 60) % 3]);
+      }
+    }
+    v.box(-1, H, -1, 0, H + 1, 0, 0x6b7481).box(0, H + 2, 0, 0, H + 6, 0, 0x6b7481).box(1, H + 4, 0, 3, H + 6, 0, flag).set(4, H + 5, 0, flag);
+    add(id, v, 0.25);
+  }
   const slate = (x, y, z) => [0x4f5f78, 0x5f7090, 0x44526a][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3];
   // Each tile spans eight voxels. Successive courses meet eight voxels higher.
   for (const { id, shape, tier } of ROOF_COURSES) {

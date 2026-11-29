@@ -1,4 +1,4 @@
-import { ROOF_COURSES } from '../world/castle-roofs.js';
+import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 import { homesteadModels } from './homestead.js';
 import { addFieldModels, addFieldItemModels } from './fieldmodels.js';
 import { addBowModels } from './bowmodels.js';
@@ -187,6 +187,8 @@ export function buildModels() {
   m.set('chest', chest());
   m.set('wood_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y) => (y % 2 ? 0xb9834a : 0xa8743c)).build(0.25, { jitter: 0.07 }));
   m.set('stone_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => GRAYS[(x + y * 2 + z) % 3]).build(0.25, { jitter: 0.07 }));
+  // timber-framed wall: plaster panels between oak beams, for the upper storeys of a house
+  m.set('timber_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y) => (x === 0 || x === 2 || y === 0 || y === 4 ? 0x6b4a2f : 0xe9dcc4)).build(0.25, { jitter: 0.05 }));
   // door: two posts and a lintel across the tile (along x), with closed and swung-open panels
   const doorClosed = new Vox()
     .box(0, 0, 3, 0, 11, 4, WOOD_DARK).box(7, 0, 3, 7, 11, 4, WOOD_DARK).box(1, 11, 3, 6, 11, 4, WOOD_DARK)
@@ -400,9 +402,10 @@ export function buildItemModels(world) {
   const use = (id, key = id) => m.set(id, world.get(key));
   for (const k of KEEPERS) use(carvingId(k));
   for (const { id } of ROOF_COURSES) use(id);
+  for (const { id } of SPIRES) use(id);
   for (const id of ['stone_arch', 'stone_pier', 'slit_window', 'chart_table']) use(id);
   // straight from the world
-  for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
+  for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'timber_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
     'lantern', 'kelp', 'clam', 'coral']) use(id);
   // a vehicle in the hand is a small copy of the one in the world
   for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter']) use(id, id + '#item');
