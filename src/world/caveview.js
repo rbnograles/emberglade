@@ -1,7 +1,7 @@
 import { PLAYER_HEIGHT, ceilingAbove, floorOf, solids } from './columns.js';
 
 // Being underground, for the camera and the light: when the character counts as under a roof, how
-// far from daylight a spot is, and how far back a camera may sit before it meets rock.
+// far from daylight a spot is, and where a camera may sit without meeting rock.
 export const ROOF_REACH = 6; // a roof higher than this above the head is sky as far as the camera cares
 
 // Is there rock close overhead for someone whose feet are at this height on this tile?
@@ -51,28 +51,67 @@ export function sunk(gen, x, z, feet) {
   return walls >= 3;
 }
 
-// Is there rock within `clear` of a point, to any side of it or above or below?
+// Is the tile rock anywhere across the heights a camera at `y` takes up?
+const rockAround = (tile, y, clear) => rockAt(tile, y - clear) || rockAt(tile, y) || rockAt(tile, y + clear);
+
+// Is there rock within `clear` of a point, to any side of it or above or below? Only the tiles the box
+// reaches into count: one just touching the face of a wall is clear of it, on either side.
 function crowded(gen, x, y, z, clear) {
-  for (const ox of [-clear, clear]) {
-    for (const oz of [-clear, clear]) {
-      const tile = gen.tile(Math.floor(x + ox), Math.floor(z + oz));
-      if (rockAt(tile, y - clear) || rockAt(tile, y) || rockAt(tile, y + clear)) return true;
-    }
+  for (let tx = Math.floor(x - clear); tx < x + clear; tx++) {
+    for (let tz = Math.floor(z - clear); tz < z + clear; tz++) if (rockAround(gen.tile(tx, tz), y, clear)) return true;
   }
   return false;
 }
 
-// How far back from a point a camera may sit along a direction: as far as it can go, up to `want`,
-// while staying `clear` of rock on every side, so that no edge of the view cuts into a wall. It is
-// 0 when there is no room at all; the camera is never pushed into rock to keep a distance.
-// from: { x, y, z }. dir: a unit vector { x, y, z }.
-export function cameraReach(gen, from, dir, want, clear = 0.25) {
-  const STEP = 0.125;
-  let reach = 0;
-  for (let i = 0; ; i++) {
-    const d = Math.min(want, i * STEP);
-    if (crowded(gen, from.x + dir.x * d, from.y + dir.y * d, from.z + dir.z * d, clear)) return reach;
-    reach = d;
-    if (d >= want) return want;
+// The point the camera turns about: the head, moved the least that gives it `clear` of rock. Someone
+// can stand right up against a wall, or in a passage so low that the roof is just over their head,
+// and a camera turning about a point that close to rock would have no room to go anywhere.
+// head: { x, y, z }, in open space.
+export function cameraPivot(gen, head, clear = 0.25) {
+  let { x, y, z } = head;
+  const tx = Math.floor(x), tz = Math.floor(z);
+  y = Math.min(y, ceilingAbove(gen.tile(tx, tz), y) - clear);
+  const rock = (ox, oz) => rockAround(gen.tile(tx + ox, tz + oz), y, clear);
+  // off a wall to either side
+  if (x - tx < clear && rock(-1, 0)) x = tx + clear;
+  else if (tx + 1 - x < clear && rock(1, 0)) x = tx + 1 - clear;
+  if (z - tz < clear && rock(0, -1)) z = tz + clear;
+  else if (tz + 1 - z < clear && rock(0, 1)) z = tz + 1 - clear;
+  // off a corner of rock across the diagonal, whichever way is shorter
+  const ox = x - tx < clear ? -1 : tx + 1 - x < clear ? 1 : 0, oz = z - tz < clear ? -1 : tz + 1 - z < clear ? 1 : 0;
+  if (ox && oz && rock(ox, oz)) {
+    const toX = ox < 0 ? tx + clear : tx + 1 - clear, toZ = oz < 0 ? tz + clear : tz + 1 - clear;
+    if (Math.abs(toX - x) < Math.abs(toZ - z)) x = toX;
+    else z = toZ;
   }
+  return { x, y, z };
+}
+
+// Where a camera sits behind a point: it backs away along a direction, up to `want`, staying `clear`
+// of rock on every side so that no edge of the view cuts into a wall. Rock in the way does not stop
+// it outright: like someone backing down a passage, it slides along a wall, the roof or the floor
+// and goes on as far as there is room, and stops only when it can go no way at all. Once it has met
+// rock across one way it does not turn back that way, so it cannot wander round a corner out of sight.
+// It is never pushed into rock to keep a distance.
+// from: { x, y, z }, clear of rock (see cameraPivot). dir: a unit vector { x, y, z }.
+// Returns { x, y, z, reach }: where it stopped, and how far along the direction it got.
+export function cameraSpot(gen, from, dir, want, clear = 0.25) {
+  const STEP = 0.125, at = { x: from.x, y: from.y, z: from.z }, way = { x: dir.x, y: dir.y, z: dir.z };
+  let reach = 0;
+  while (reach < want) {
+    const step = Math.min(STEP, want - reach);
+    let moved = false;
+    for (const k of ['x', 'z', 'y']) {
+      if (!way[k]) continue;
+      const was = at[k];
+      at[k] += way[k] * step;
+      if (crowded(gen, at.x, at.y, at.z, clear)) {
+        at[k] = was;
+        way[k] = 0;
+      } else moved = true;
+    }
+    if (!moved) break;
+    reach += step;
+  }
+  return { ...at, reach };
 }

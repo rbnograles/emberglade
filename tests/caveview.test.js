@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { ROOF_REACH, roofed, rockAt, gloomAt, cameraReach, sunk } from '../src/world/caveview.js';
+import { ROOF_REACH, roofed, rockAt, gloomAt, cameraPivot, cameraSpot, sunk } from '../src/world/caveview.js';
 
 const land = (h, more = {}) => ({ h, bed: null, water: false, ...more });
 // flat ground at height 0 except where `tiles` says otherwise
 const world = (tiles = {}) => ({ tile: (x, z) => tiles[x + ',' + z] ?? land(0) });
-// a hill 6 high over x = 1..8 on the row z = 0, with a tunnel 2 high at ground level through it
-const hill = () => {
+// a hill 6 high over x = 1..8 on the row z = 0, with a tunnel (2 high unless said) at ground level through it
+const hill = (high = 2) => {
   const tiles = {};
   for (let x = 1; x <= 8; x++) {
-    tiles[x + ',0'] = land(6, { hollows: [[0, 2]] });
+    tiles[x + ',0'] = land(6, { hollows: [[0, high]] });
     tiles[x + ',1'] = land(6);
     tiles[x + ',-1'] = land(6);
   }
@@ -59,38 +59,95 @@ describe('the gloom', () => {
   });
 });
 
-describe('how far back the camera may sit', () => {
+describe('the point the camera turns about', () => {
   const head = (x) => ({ x: x + 0.5, y: 1.3, z: 0.5 });
 
-  it('has its full reach along an open tunnel', () => {
-    expect(cameraReach(hill(), head(6), { x: -1, y: 0, z: 0 }, 3.2)).toBe(3.2);
+  it('is the head itself where there is room round it', () => {
+    expect(cameraPivot(hill(), head(6))).toEqual(head(6));
+  });
+
+  it('comes off a wall the character is pressed against', () => {
+    expect(cameraPivot(hill(), { x: 6.5, y: 1.3, z: 0.02 })).toEqual({ x: 6.5, y: 1.3, z: 0.25 });
+    expect(cameraPivot(hill(), { x: 8.95, y: 1.3, z: 0.5 })).toEqual({ x: 8.75, y: 1.3, z: 0.5 });
+  });
+
+  it('comes down from a roof just over the head', () => {
+    // a passage 1.5 high, only just tall enough to walk in: the roof is 0.2 over the head
+    expect(cameraPivot(hill(1.5), head(6))).toEqual({ x: 6.5, y: 1.25, z: 0.5 });
+  });
+
+  it('comes off a corner of rock across the diagonal the shorter way', () => {
+    // just outside the tunnel's mouth at x = 0.9, z = 0.95, the hill's corner tile (1, 1) is across
+    // the diagonal: 0.15 back in x clears it, sooner than 0.2 back in z
+    expect(cameraPivot(hill(), { x: 0.9, y: 1.3, z: 0.95 })).toEqual({ x: 0.75, y: 1.3, z: 0.95 });
+  });
+});
+
+describe('where the camera sits', () => {
+  const head = (x) => ({ x: x + 0.5, y: 1.3, z: 0.5 });
+  const back = (pitch) => ({ x: -Math.cos(pitch), y: Math.sin(pitch), z: 0 });
+  // clear of rock by a quarter tile on every side: touching a face of rock is clear, reaching into it is not
+  const clearOf = (gen, s) => {
+    for (let tx = Math.floor(s.x - 0.25); tx < s.x + 0.25; tx++) {
+      for (let tz = Math.floor(s.z - 0.25); tz < s.z + 0.25; tz++) {
+        for (const oy of [-0.25, 0, 0.25]) if (rockAt(gen.tile(tx, tz), s.y + oy)) return false;
+      }
+    }
+    return true;
+  };
+
+  it('backs straight away along an open tunnel', () => {
+    const spot = cameraSpot(hill(), head(6), { x: -1, y: 0, z: 0 }, 3.2);
+    expect(spot.reach).toBe(3.2);
+    expect(spot.x).toBeCloseTo(3.3);
+    expect(spot.y).toBeCloseTo(1.3);
+    expect(spot.z).toBeCloseTo(0.5);
   });
 
   it('stops short of a wall behind', () => {
     // from the middle of tile 7, the closed end begins at x = 9: 1.5 away
-    const reach = cameraReach(hill(), head(7), { x: 1, y: 0, z: 0 }, 3.2);
-    expect(reach).toBeGreaterThan(1);
-    expect(7.5 + reach + 0.25).toBeLessThan(9); // a quarter tile clear of it
+    const gen = hill(), spot = cameraSpot(gen, head(7), { x: 1, y: 0, z: 0 }, 3.2);
+    expect(spot.x).toBeGreaterThan(8.5);
+    expect(spot.x + 0.25).toBeLessThanOrEqual(9); // a quarter tile clear of it
+    expect(spot.reach).toBeLessThan(3.2);
   });
 
-  it('stops short of the roof when it would look down from above', () => {
-    const up = { x: -Math.SQRT1_2, y: Math.SQRT1_2, z: 0 };
-    const reach = cameraReach(hill(), head(6), up, 3.2);
-    expect(reach).toBeLessThan(1);
-    expect(1.3 + up.y * reach + 0.25).toBeLessThan(2); // a quarter tile under the roof at height 2
+  it('backs away along a passage only just tall enough to walk in', () => {
+    // tilted a little, as it starts out underground: it meets the roof at once and keeps going under it
+    const gen = hill(1.5), spot = cameraSpot(gen, cameraPivot(gen, head(8)), back(0.1), 3.2);
+    expect(spot.x).toBeLessThan(8.5 - 3);
+    expect(spot.y + 0.25).toBeLessThanOrEqual(1.5);
+    expect(clearOf(gen, spot)).toBe(true);
   });
 
-  it('keeps clear of the walls beside it, not only the rock straight behind', () => {
+  it('slides along the roof when tilted to look down from above', () => {
+    const gen = hill(), spot = cameraSpot(gen, head(6), back(Math.PI / 4), 3.2);
+    expect(spot.y + 0.25).toBeLessThanOrEqual(2); // a quarter tile under the roof at height 2
+    expect(spot.x).toBeLessThan(6.5 - 2);
+    expect(clearOf(gen, spot)).toBe(true);
+  });
+
+  it('slides along the side wall of a narrow passage when turned across it', () => {
     // heading back and towards the side wall of a tunnel one tile wide: the wall is at z = 1
-    const dir = { x: -0.8, y: 0, z: 0.6 };
-    const reach = cameraReach(hill(), head(6), dir, 3.2);
-    expect(reach).toBeGreaterThan(0);
-    expect(0.5 + dir.z * reach + 0.25).toBeLessThan(1);
+    const gen = hill(), spot = cameraSpot(gen, head(6), { x: -0.8, y: 0, z: 0.6 }, 3.2);
+    expect(spot.z + 0.25).toBeLessThanOrEqual(1);
+    expect(spot.x).toBeLessThan(6.5 - 2.5);
+    expect(clearOf(gen, spot)).toBe(true);
+  });
+
+  it('backs away from a character pressed against either side wall', () => {
+    for (const z of [0.02, 0.98]) {
+      const gen = hill(), spot = cameraSpot(gen, cameraPivot(gen, { x: 6.5, y: 1.3, z }), { x: -1, y: 0, z: 0 }, 3.2);
+      expect(spot.reach).toBe(3.2);
+      expect(clearOf(gen, spot)).toBe(true);
+    }
   });
 
   it('is never pushed into rock to keep a distance', () => {
     // hard up against the closed end: there is no room behind at all
-    expect(cameraReach(hill(), { x: 8.95, y: 1.3, z: 0.5 }, { x: 1, y: 0, z: 0 }, 3.2)).toBe(0);
+    const gen = hill(), spot = cameraSpot(gen, cameraPivot(gen, { x: 8.95, y: 1.3, z: 0.5 }), { x: 1, y: 0, z: 0 }, 3.2);
+    expect(spot.reach).toBe(0);
+    expect(spot.x + 0.25).toBeLessThanOrEqual(9);
   });
 });
 
