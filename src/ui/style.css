@@ -1094,3 +1094,28 @@ canvas#game { touch-action: none; }
 .journal-card .made { opacity: 0.9; color: #9fd0f0; }
 .journal-card .vehicle img { image-rendering: auto; }
 .relocation.trade .quest .chain { margin: 2px 0 0; font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; color: #e07ad0; opacity: 1; }
+
+/* ---- armor sets: badges, glowing set pieces, and the set line under the worn slots ---- */
+#panel .worn .slot.set-piece, #gear .slot.set-piece { border-color: var(--set); box-shadow: 0 0 0 1px var(--set), 0 0 10px color-mix(in srgb, var(--set) 55%, transparent); }
+#panel .set-line { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 10px; }
+#panel .set-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 3px; font-size: 12px; color: var(--cream);
+  background: rgba(255, 246, 227, 0.07); border: 2px solid color-mix(in srgb, var(--set) 55%, transparent); border-radius: 8px;
+}
+#panel .set-chip img, .set-entry img, #tip .set-tip img { width: 20px; height: 20px; flex: none; image-rendering: pixelated; }
+#panel .set-chip b { font-weight: 800; color: var(--set); }
+#panel .set-chip i { font-style: normal; font-weight: 800; }
+#panel .set-chip.idle { opacity: 0.7; border-style: dashed; }
+#panel .set-chip.full { background: color-mix(in srgb, var(--set) 18%, transparent); border-color: var(--set); }
+#tip .set-tip { display: block; }
+#tip .set-tip img { display: inline-block; margin-right: 6px; vertical-align: middle; }
+#sheet .set-sheet { display: grid; gap: 6px; margin-top: 8px; }
+#sheet .set-entry { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; background: rgba(255, 246, 227, 0.06); border-left: 4px solid var(--set); border-radius: 8px; }
+#sheet .set-entry img { width: 28px; height: 28px; }
+#sheet .set-entry .text { display: grid; gap: 1px; min-width: 0; }
+#sheet .set-entry .text b { font-size: 13px; color: var(--set); }
+#sheet .set-entry .text small { font-size: 12px; opacity: 0.6; overflow-wrap: anywhere; }
+#sheet .set-entry .text small.on { opacity: 1; font-weight: 700; }
+#sheet .set-entry.full { background: color-mix(in srgb, var(--set) 14%, transparent); }
+#sheet .stat .set-bonus { font-style: normal; font-weight: 700; color: #b3e08a; }
+@media (pointer: coarse) and (max-width: 640px) { #panel .set-chip { font-size: 11px; } }

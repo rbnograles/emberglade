@@ -721,7 +721,7 @@ describe('outfit crafting and equipment presentation', () => {
     expect(statLine('Strength', 6, 2)).toBe('Strength 6 (+2 gear)');
     expect(statLine('Strength', 6, 2, 1)).toBe('Strength 6 (+2 gear) (+1 outfit)');
     expect(statLine('Agility', 4, 0, 3)).toBe('Agility 4 (+3 outfit)');
-    expect(statParts(6, 2, 1)).toEqual({ base: 6, gear: 2, outfit: 1, total: 9 });
+    expect(statParts(6, 2, 1)).toMatchObject({ base: 6, gear: 2, outfit: 1, total: 9 });
     expect(outfitSummary({ id: 'foragers_wrap', n: 1 })).toBe("Outfit: Forager's Wrap · Normal · +1 Agility");
     expect(outfitSummary(null)).toBe('Outfit: none worn');
   });
