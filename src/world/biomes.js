@@ -83,3 +83,13 @@ export const placeName = (t) => LAND_NAMES[t.land] ?? BIOMES[t.biome].name;
 // the grass or sand on top of the rock, as the ground there is drawn. Rock over the sea is grassed
 // over like any rock risen from it.
 export const roofColour = (t) => (t.slabs ? BIOMES[t.biome === 'ocean' ? 'meadow' : t.biome].ground[0] : null);
+
+// The sea in bands of depth (surface to bed), the colour changing at each band's edge: the wading
+// shallows, then four bands of swimming water. Each has a water tone and the tone of the bed under it.
+export const BAND_EDGES = [0.7, 1.2, 2.2, 4.2]; // depth where one band ends
+export const bandOf = (depth) => {
+  const i = BAND_EDGES.findIndex((e) => depth < e);
+  return i < 0 ? BAND_EDGES.length : i;
+};
+export const WATER_BAND_COLORS = [0xa6e8ee, 0x86d6ee, 0x64b8e6, 0x4b98d6, 0x3b78bd];
+export const BED_BAND_COLORS = [0xf0e6b8, 0xd6e2bc, 0xa8c8c4, 0x7aa6c2, 0x5189b0];

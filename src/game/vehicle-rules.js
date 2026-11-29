@@ -143,7 +143,7 @@ export function vehicleFits(game, kind, x, z, dir = 0, y = null) {
         // some floor of the tile it can climb to, with room for it and its rider (a tunnel is two high)
         const rise = (spec.climb ?? 0.55) + SLOPE * Math.hypot(along, across);
         if (floorFor(tile, base, { up: rise, down: Infinity, height: Math.min((spec.seat ?? 0) + 1.5, 2) }) === null) return false;
-      } else if (spec.dive ? !game.deepAt(tx + 0.5, tz + 0.5) : !tile.water) return false;
+      } else if (spec.dive ? !game.deepAt(tx + 0.5, tz + 0.5) : !tile.water || Math.abs(tile.h - game.waterAt(x, z)) > 0.5) return false; // one level of water under it
     }
   }
   return true;
