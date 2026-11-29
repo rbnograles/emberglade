@@ -646,7 +646,6 @@ describe('rules beside and beneath rock', () => {
     expect(g.inReach(1, 0)).toBe(false);
     expect(g.canPlace(1, 0)).toBe(false);
     expect(g.placeProblem(1, 0)).toBe('Nothing can be built up here yet');
-    expect(g.groundProblem(1, 0)).toBe('Nothing can be built up here yet');
     // the plateau beside it is ordinary ground
     expect(g.overTile(3, 0)).toBe(false);
     expect(g.inReach(3, 0)).toBe(true);
@@ -664,17 +663,6 @@ describe('rules beside and beneath rock', () => {
     stand(g, 0, 0, 0);
     expect(g.interact(1, 0)).toBe(true);
     expect(opened).toEqual([{ what: 'chest', x: 1, z: 0, l: 0 }]);
-  });
-
-  it('will not pile the ground up into the rock', () => {
-    const g = rockWorld({ '1,0': { slabs: [[2, 4]] } });
-    const said = [];
-    g.toast = (text) => said.push(text);
-    hold(g, 'dirt', 5);
-    const before = g.gen.dug.get('1,0') ?? 0;
-    g.fill(1, 0);
-    expect(g.gen.dug.get('1,0') ?? 0).toBe(before);
-    expect(said).toContain('No room under the rock');
   });
 
   it('moves every world saved under the old land to a fresh start', () => {

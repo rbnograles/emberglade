@@ -26,6 +26,8 @@ import { cropFor } from './world/crops.js';
 import { OBJECTS } from './world/objects.js';
 import { WATER_Y } from './world/worldgen.js';
 import { STOREY } from './world/worldstate.js';
+import { BLOCK, BEDROCK } from './world/columns.js';
+import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
 import { buildModels, buildItemModels } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
@@ -143,6 +145,10 @@ marker.rotation.set(-Math.PI / 2, 0, Math.PI / 4);
 marker.renderOrder = 10;
 marker.visible = false;
 scene.add(marker);
+// The piece of ground a swing would take, or the block that would be laid: an outline box.
+const blockMarker = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+blockMarker.visible = false;
+scene.add(blockMarker);
 
 const hud = new Hud(game);
 startCloud();
@@ -539,12 +545,12 @@ addEventListener('mouseup', (e) => {
   secondaryAction();
 });
 let placeNote = 0; // seconds until the next "why it will not go there" message may show
-// Aimed at a tile under the rock the player stands on: digging, filling and taking things apart
-// there are refused, so say why instead of doing nothing.
+// Aimed at a tile under the rock the player stands on: taking apart what stands there is refused,
+// so say why instead of doing nothing.
 function overNote() {
   if (!target || target.reach || !game.overTile(target.x, target.z) || placeNote > 0) return;
   placeNote = 1.5;
-  game.toast(game.groundProblem(target.x, target.z));
+  game.toast('Nothing can be built up here yet');
 }
 function secondaryAction() {
   camera.updateMatrixWorld();
@@ -554,8 +560,8 @@ function secondaryAction() {
   if (problem && placeNote <= 0) {
     placeNote = 1.5;
     game.toast(problem);
-  } else if (ITEMS[game.held?.id]?.fill) overNote();
-  if (target || !ITEMS[game.held?.id]?.vehicle) game.secondary(target?.x ?? 0, target?.z ?? 0, !!target?.reach, playerModel.facing);
+  }
+  if (target || !ITEMS[game.held?.id]?.vehicle) game.secondary(target?.x ?? 0, target?.z ?? 0, !!target?.reach, playerModel.facing, target?.block ?? null);
   hud.refresh();
 }
 addEventListener('contextmenu', (e) => e.preventDefault());
@@ -625,13 +631,20 @@ const USABLE = ['chart_table', 'bed', 'chest', 'cabinet', 'campfire', 'workbench
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to
-// build or till in hand it is the clear tile just ahead instead; seeds and water go to the nearest soil.
+// build or till in hand it is the clear tile just ahead instead, and with earth or stone the ground
+// there; a shovel or a pickaxe digs that ground when nothing nearer is in reach. Seeds and water go
+// to the nearest soil.
 function autoTarget() {
   const def = ITEMS[game.held?.id];
   const fx = Math.sin(playerModel.facing), fz = Math.cos(playerModel.facing);
   const at = (x, z) => ({ x, z, reach: game.inReach(x, z), px: x + 0.5, pz: z + 0.5 });
+  // the ground just ahead, aimed at from above: to lay a block on, or to dig
+  const groundAhead = () => {
+    const t = at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)), h = game.gen.tile(t.x, t.z).h;
+    return { ...t, block: { x: t.x, z: t.z, y: h - BLOCK, face: 'top', ox: t.x, oz: t.z, oy: h } };
+  };
   const wantsSoil = def?.plant || game.held?.id === 'watering_can';
-  if (def?.fill) return at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3));
+  if (def?.lay) return groundAhead();
   if (def?.place || def?.floor || def?.roof || def?.vehicle) {
     // the first tile ahead the thing could go on, out to arm's length
     for (const d of [1.3, 2.1, 2.9]) {
@@ -657,14 +670,16 @@ function autoTarget() {
     }
   }
   if (best) return best;
-  // nothing nearby: a hoe tills the ground just ahead
-  return def?.tool === 'hoe' || def?.tool === 'shovel' ? at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)) : null;
+  // nothing nearby: a shovel or a pickaxe digs the ground just ahead, a hoe tills it
+  if (def?.tool === 'shovel' || def?.tool === 'pickaxe') return groundAhead();
+  return def?.tool === 'hoe' ? at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)) : null;
 }
 const currentTarget = () => (touchMode && tapHold <= 0 ? autoTarget() : pickTarget());
 
 // What the Tool button will do right now, for its label on touch screens.
 // On touch, with nothing in reach to hit or pick up, the big button eats or drinks instead.
-// Returns 'eat', 'drink' or null. A hoe keeps its job of tilling the ground ahead.
+// Returns 'eat', 'drink' or null. A hoe keeps its job of tilling the ground ahead, and a shovel or
+// a pickaxe its job of digging it.
 function touchNeed() {
   if (!touchMode || pickFoe()) return null;
   // what is in the hand decides first: food is for eating, a flask for drinking
@@ -672,7 +687,7 @@ function touchNeed() {
   if (held?.food) return 'eat';
   if (held?.flask) return 'drink';
   if (target?.reach && objAt(target.x, target.z)) return null;
-  if (['hoe', 'shovel'].includes(ITEMS[game.held?.id]?.tool)) return null;
+  if (['hoe', 'shovel', 'pickaxe'].includes(ITEMS[game.held?.id]?.tool)) return null;
   return needAction(game);
 }
 
@@ -680,8 +695,25 @@ function toolVerb() {
   if (pickFoe()) return 'Attack';
   const need = touchNeed();
   if (need) return NEED_LABEL[need];
+  if (game.minesGround(target?.block) && !game.mineProblem(target.block)) return mineVerb(target.block);
   const obj = target?.reach ? objAt(target.x, target.z) : null;
   return objectToolVerb(ITEMS[game.held?.id]?.tool, obj);
+}
+
+// 'Mine' and the hardest thing in the piece a swing would take: 'Mine stone', 'Mine iron ore'.
+function mineVerb(block) {
+  const [y0, y1] = game.pieceAt(block);
+  const blocks = game.blocksIn(block.x, block.z, Math.max(y0, BEDROCK), y1);
+  const hardest = blocks.reduce((a, b) => (MATERIALS[b[1]].hits > MATERIALS[a[1]].hits ? b : a))[1];
+  return 'Mine ' + MATERIALS[hardest].name.toLowerCase();
+}
+
+// Does a swing at the target reach anything? A click that would mine the ground needs the piece
+// within arm's reach, and out of reach does nothing; anything else needs the tile within reach.
+function canSwing() {
+  const block = target?.block;
+  if (!game.minesGround(block)) return !!target?.reach;
+  return game.blockInReach(block.x, block.z, ...game.pieceAt(block));
 }
 
 // Eat or drink, whichever is more pressing; used by the big button and by tapping the warning banner.
@@ -736,16 +768,15 @@ function pickTarget() {
   }
   // under water the cursor points at the seabed, not the surface above it
   const hits = raycaster.intersectObjects(chunks.nearMeshes(p.x, p.z, !game.submerged), false);
-  const def = ITEMS[game.held?.id];
-  const placing = def?.place || def?.vehicle || def?.floor || def?.roof;
   const peek = chunks.peek.value;
   const insidePeek = Math.hypot((mouse.x + 1) * peekSize.x / 2 - peek.x,
     (mouse.y + 1) * peekSize.y / 2 - peek.y) < peek.z * 0.45;
-  // what the circle has thinned away cannot be pointed at: the cursor goes through it too
+  // what the circle has thinned away cannot be pointed at, whatever is in the hand: the cursor goes
+  // through it too, to the cave floor or the tunnel wall the player can see
   const thinned = (h) => (h.object.material === chunks.objectMat || h.object.material === chunks.terrainMat) &&
     h.point.y > chunks.peekFeet.value + PEEK_STEP &&
     -peekPoint.copy(h.point).applyMatrix4(camera.matrixWorldInverse).z < peek.w - 0.7;
-  const hit = placing && insidePeek ? hits.find(h => !thinned(h)) : hits[0];
+  const hit = insidePeek ? hits.find(h => !thinned(h)) : hits[0];
   if (!hit) return null;
   const pt = hit.point;
   let best = null;
@@ -771,7 +802,18 @@ function pickTarget() {
     const n = hit.face.normal;
     best = [Math.floor(pt.x - n.x * 0.01), Math.floor(pt.z - n.z * 0.01)];
   }
-  return { x: best[0], z: best[1], reach: game.inReach(best[0], best[1]), px: pt.x, pz: pt.z };
+  // On the ground itself, which block the cursor is on: the one just inside the face it touches,
+  // and the empty one just outside it (where a block would be laid).
+  let block = null;
+  if (hit.object.material === chunks.terrainMat) {
+    const n = hit.face.normal, e = 0.01;
+    block = {
+      x: Math.floor(pt.x - n.x * e), z: Math.floor(pt.z - n.z * e), y: Math.floor((pt.y - n.y * e) / BLOCK) * BLOCK,
+      face: n.y > 0.5 ? 'top' : n.y < -0.5 ? 'bottom' : 'side',
+      ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.floor((pt.y + n.y * e) / BLOCK) * BLOCK,
+    };
+  }
+  return { x: best[0], z: best[1], reach: game.inReach(best[0], best[1]), px: pt.x, pz: pt.z, block };
 }
 
 // The creature a swing would hit: the one under the cursor if it is close enough, else one right next to the player.
@@ -1104,6 +1146,18 @@ function step(dt) {
     const tt = game.gen.tile(target.x, target.z);
     marker.position.set(target.x + 0.5, (tt.water && game.submerged ? tt.bed : tt.h) + game.buildLevel * STOREY + 0.04, target.z + 0.5);
   }
+  // the block outline: where a laid block would go, or the piece a swing would take
+  const aimed = target?.block, laying = !!aimed && !!ITEMS[game.held?.id]?.lay;
+  const digging = !!aimed && !laying && game.minesGround(aimed);
+  blockMarker.visible = laying || digging;
+  if (blockMarker.visible) {
+    const [y0, y1] = laying ? [aimed.oy, aimed.oy + BLOCK] : game.pieceAt(aimed);
+    const ok = laying ? !game.placeBlockProblem(aimed) : !game.mineProblem(aimed);
+    blockMarker.position.set((laying ? aimed.ox : aimed.x) + 0.5, (y0 + y1) / 2, (laying ? aimed.oz : aimed.z) + 0.5);
+    blockMarker.scale.set(1.02, y1 - y0 + 0.02, 1.02);
+    blockMarker.material.color.setHex(ok ? 0xffffff : 0xff6a5a);
+    marker.visible = false; // the box says it all
+  }
   updateGhost();
   swingCooldown -= dt;
   // holding the Place button keeps building as you walk: floors and walls go down in a row
@@ -1144,12 +1198,12 @@ function step(dt) {
       game.attack(foe);
       sparks.burst(foe.x, foe.y + 0.6, foe.z, 0xfff6e3, 8);
     }
-  } else if (wantUse && target?.reach && swingCooldown <= 0 && !riding) {
+  } else if (wantUse && canSwing() && swingCooldown <= 0 && !riding) {
     swingCooldown = game.swingTime;
     const obj = game.world.get(target.x, target.z);
     hitColor = obj ? colorFor(obj.t) : 0xffffff;
     hitSound = !obj ? 'pick' : obj.t.startsWith('tree_') ? 'chop' : OBJECTS[obj.t].tool === 'pickaxe' ? 'mine' : OBJECTS[obj.t].hp ? 'hit' : 'pick';
-    game.primary(target.x, target.z);
+    game.primary(target.x, target.z, target.block);
   } else if (wantUse && swingCooldown <= 0 && !riding) overNote();
 
   chunks.time.value = clock;

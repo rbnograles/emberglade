@@ -12,6 +12,7 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 
 - **Infinite seeded world** of whole continents and open oceans thousands of tiles across, with deep trenches and broad inland mountain ranges that climb to snowy peaks, one Frozen Wastes region and one Volcanic Lands region per world, and five lowland biomes (Green Meadow, Autumn Woods, Blossom Grove, Pine Forest, Sandy Flats). Everything is generated as you walk and nature regrows over time.
 - **Rugged country:** three kinds of land rise out of the gentle lowlands, and their rock is truly three-dimensional: it overhangs, arches over and hollows into caves you can walk through. The Stack Coast has sheer limestone islands and sea stacks joined by arches a boat can pass under. The Tablelands are flat-topped plateaus in tiers, with forest on top. The Canyon Lands are sandstone mesas cut by winding canyons, with rock pillars and natural bridges. Every island, plateau and mesa has a trail to its top.
+- **Mine anything:** every block of ground can be broken, from above, below or the side, with whatever is in your hand; a shovel makes short work of earth and a pickaxe of stone. Under the turf is earth, then stone, with coal, copper, iron and crystal the deeper you go, down to bedrock. Lay earth and stone back as blocks to fill a hole, raise a step or wall off a tunnel. Your tunnels stay yours: nothing follows you into them.
 - **Water:** wade through ponds and shallows and swim in deep water, which drains your energy. Dive under the surface on a limited breath of air. Sea water is too salty to drink.
 - **The sea floor:** kelp, clams with the odd pearl, coral, and iron ore in the deep. Fish to catch, and snappers that hunt swimmers. A diving mask doubles your air.
 - **Vehicles:** a boat to cross open water without tiring, and a submarine that dives, holds its depth, carries its own air and lamp, and keeps sea creatures off you.
@@ -56,8 +57,8 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 | `W` `A` `S` `D` | Move (relative to the camera) |
 | `Shift` | Sprint (uses energy); in deep water, dive |
 | `Space` | Jump up ledges; under water, swim up |
-| Left click | Use tool, pick, harvest, attack |
-| Right click | Place, plant, water, wear |
+| Left click | Use tool, mine, pick, harvest, attack |
+| Right click | Place, lay earth and stone, plant, water, wear |
 | Right-drag, `Q` / `E` | Turn and tilt the camera; tilt low to look at the sky |
 | `R` | Reset the camera |
 | Mouse wheel | Zoom |

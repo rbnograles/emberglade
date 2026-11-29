@@ -1082,25 +1082,24 @@ describe('castle starts, guards and digging', () => {
     g.selected = 0;
     let ground = 0;
     g.world.onChange((x, z, isGround) => { if (isGround) ground++; });
-    g.primary(tx, tz);
-    expect(g.gen.tile(tx, tz).h).toBe(before - 0.5);
-    expect(g.ground(tx + 0.5, tz + 0.5)).toBe(before - 0.5);
-    expect(g.inv.count('dirt')).toBe(1);
+    // one blow of the shovel takes the turf and the earth under it: a piece one tile tall
+    const top = { x: tx, z: tz, y: before - 0.5, face: 'top', ox: tx, oz: tz, oy: before };
+    g.primary(tx, tz, top);
+    expect(g.gen.tile(tx, tz).h).toBe(before - 1);
+    expect(g.ground(tx + 0.5, tz + 0.5)).toBe(before - 1);
+    expect(g.inv.count('dirt')).toBe(2);
     expect(g.inv.slots[0].d).toBe(149);
     expect(ground).toBe(1);
     // it survives a save
     const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
-    expect(copy.gen.tile(tx, tz).h).toBe(before - 0.5);
-    // dirt puts it back
+    expect(copy.gen.tile(tx, tz).h).toBe(before - 1);
+    // dirt puts it back, half a tile at a time
     g.selected = g.inv.slots.findIndex((s) => s?.id === 'dirt');
-    g.secondary(tx, tz, true);
+    g.secondary(tx, tz, true, 0, { x: tx, z: tz, y: before - 1.5, face: 'top', ox: tx, oz: tz, oy: before - 1 });
+    g.secondary(tx, tz, true, 0, { x: tx, z: tz, y: before - 1, face: 'top', ox: tx, oz: tz, oy: before - 0.5 });
     expect(g.gen.tile(tx, tz).h).toBe(before);
     expect(g.inv.count('dirt')).toBe(0);
-    expect(g.serialize().dug).toEqual({});
-    // not the tile you stand on
-    g.selected = 0;
-    g.primary(Math.floor(p.x), Math.floor(p.z));
-    expect(g.gen.tile(Math.floor(p.x), Math.floor(p.z)).dug).toBeUndefined();
+    expect(g.serialize().dug).toBeUndefined();
   });
 });
 
