@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { ROOF_REACH, roofed, rockAt, gloomAt, cameraPivot, cameraSpot, sunk } from '../src/world/caveview.js';
+import { ROOF_REACH, roofed, rockAt, gloomAt, cameraPivot, cameraSpot, sunk, walledIn } from '../src/world/caveview.js';
+import { Worldgen } from '../src/world/worldgen.js';
+import { floorOf } from '../src/world/columns.js';
 
 const land = (h, more = {}) => ({ h, bed: null, water: false, ...more });
 // flat ground at height 0 except where `tiles` says otherwise
@@ -172,5 +174,59 @@ describe('being down a pit', () => {
     const banks = [];
     for (let x = -5; x <= 5; x++) banks.push(x + ',1', x + ',-1');
     expect(sunk(world(walled(banks, 3)), 0, 0, 0)).toBe(false);
+  });
+});
+
+describe('being between canyon walls', () => {
+  // a canyon running north to south: a floor at 0 out to `half` tiles either side, walls `h` high beyond
+  const gorge = (half, h) => ({ tile: (x) => land(Math.abs(x) >= half ? h : 0) });
+
+  it('counts the floor of a narrow canyon, in the middle or beside one wall', () => {
+    expect(walledIn(gorge(4, 12), 0, 0, 0)).toBe(true);
+    expect(walledIn(gorge(4, 12), 3, 0, 0)).toBe(true);
+  });
+
+  it('counts a broad canyon whose walls stand tall for how far off they are', () => {
+    expect(walledIn(gorge(20, 12), 0, 0, 0)).toBe(true);
+  });
+
+  it('counts a canyon running across the diagonal', () => {
+    expect(walledIn({ tile: (x, z) => land(Math.abs(x - z) >= 6 ? 20 : 0) }, 0, 0, 0)).toBe(true);
+  });
+
+  it('does not count open ground, a lane between low banks, a cliff on one side or a valley between low hills', () => {
+    expect(walledIn(world(), 0, 0, 0)).toBe(false);
+    const banks = [];
+    for (let x = -5; x <= 5; x++) banks.push(x + ',1', x + ',-1');
+    expect(walledIn(world(Object.fromEntries(banks.map((k) => [k, land(3)]))), 0, 0, 0)).toBe(false);
+    expect(walledIn({ tile: (x) => land(x >= 4 ? 30 : 0) }, 0, 0, 0)).toBe(false);
+    expect(walledIn(gorge(20, 6), 0, 0, 0)).toBe(false);
+  });
+
+  it('does not count the top of a wall', () => {
+    expect(walledIn(gorge(4, 12), 6, 0, 12)).toBe(false);
+  });
+
+  it('counts most of the floor of a real canyon, and next to nothing outside canyon country', { timeout: 60000 }, () => {
+    const gen = new Worldgen(1);
+    const mesa = gen.landformsNear(0, 0, 4000).find((f) => f.layer.id === 'mesa');
+    const R = Math.ceil(mesa.reach * 0.6);
+    let floors = 0, inside = 0;
+    for (let x = mesa.x - R; x <= mesa.x + R; x += 4) for (let z = mesa.z - R; z <= mesa.z + R; z += 4) {
+      const t = gen.tile(x, z);
+      if (Math.hypot(x - mesa.x, z - mesa.z) > R || gen.forms.canyon(x, z) !== 0 || t.slabs || floorOf(t) > 3) continue;
+      floors++;
+      if (walledIn(gen, x, z, floorOf(t))) inside++;
+    }
+    let open = 0, fooled = 0;
+    for (let x = -3000; x <= 3000; x += 61) for (let z = -3000; z <= 3000; z += 61) {
+      const t = gen.tile(x, z);
+      if (t.water || t.land === 'canyon') continue;
+      open++;
+      if (walledIn(gen, x, z, floorOf(t))) fooled++;
+    }
+    expect(floors).toBeGreaterThan(200);
+    expect(inside / floors).toBeGreaterThan(0.8);
+    expect(fooled / open).toBeLessThan(0.01);
   });
 });

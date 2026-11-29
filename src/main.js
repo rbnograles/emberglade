@@ -28,7 +28,7 @@ import { WATER_Y } from './world/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
-import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
+import { roofed, sunk, walledIn, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
 import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
@@ -105,7 +105,8 @@ let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
 let fpYaw = camYaw, fpPitch = 0;
 let camFloor = -Infinity; // smoothed lowest height the camera may sit at
-// Under a close roof the camera comes down into the tunnel and follows close behind the character.
+// Under a close roof the camera comes down into the tunnel and follows close behind the character,
+// and the same between the walls of a canyon, where from on high it would only see the rim.
 // under: how far the view has changed over (0 above ground, 1 underground). It has its own tilt
 // and distance, so the view above ground is as it was left on coming back out.
 // The tilt starts nearly level: a tunnel is only two tiles high, and a camera raised behind the
@@ -113,6 +114,10 @@ let camFloor = -Infinity; // smoothed lowest height the camera may sit at
 const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5, maxPitch: 1.2, head: 1.3 };
 let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
+// seconds the close view is kept after the canyon walls fall away, so crossing a gap in them or a
+// basin where two canyons meet (about ten tiles at a walk) does not throw it up and back down
+const WALLED_HOLD = 2.5;
+let walledHold = 0;
 const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
 // Up in an aircraft the view opens out: the world is built much further round it, the haze draws
 // back (further the higher it flies), and the camera may pull a long way out.
@@ -1471,7 +1476,8 @@ function step(dt) {
   camTarget.z += (p.z - camTarget.z) * follow;
   camTarget.y += (playerY + 0.8 - camTarget.y) * ease(4, dt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
-  const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
+  walledHold = !riding && walledIn(game.gen, tileX, tileZ, p.y) ? WALLED_HOLD : Math.max(0, walledHold - dt);
+  const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y) || walledHold > 0);
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;

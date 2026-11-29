@@ -51,6 +51,21 @@ export function sunk(gen, x, z, feet) {
   return walls >= 3;
 }
 
+// Between the walls of a canyon or a gorge under open sky: on two opposite sides, rock rising at
+// least half as high above the feet as it is far away, and never less than CANYON_RISE, within
+// CANYON_REACH tiles. Low banks beside a lane, a cliff on one side only and a broad valley between
+// low hills do not count. Asked along the two axes, which also finds a canyon running across them.
+export const CANYON_REACH = 32, CANYON_RISE = 4;
+export function walledIn(gen, x, z, feet) {
+  const wall = (dx, dz) => {
+    for (let n = 1; n <= CANYON_REACH; n++) {
+      if (rockAt(gen.tile(x + dx * n, z + dz * n), feet + Math.max(CANYON_RISE, n / 2))) return true;
+    }
+    return false;
+  };
+  return (wall(1, 0) && wall(-1, 0)) || (wall(0, 1) && wall(0, -1));
+}
+
 // Is the tile rock anywhere across the heights a camera at `y` takes up?
 const rockAround = (tile, y, clear) => rockAt(tile, y - clear) || rockAt(tile, y) || rockAt(tile, y + clear);
 
