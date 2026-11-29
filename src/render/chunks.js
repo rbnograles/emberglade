@@ -373,6 +373,7 @@ export class Chunks {
       if (!c.upper[l]) {
         if (!upper[l].length && !upperRoofs[l].length) continue;
         c.upper[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
+        c.upper[l].userData.storey = l; // so the cursor knows which storey it points at
         c.upperRoof[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
         c.upper[l].castShadow = c.upper[l].receiveShadow = c.upperRoof[l].castShadow = true;
         this.storeyGroups[l].add(c.upper[l]);

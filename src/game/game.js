@@ -2159,9 +2159,11 @@ export class Game {
   }
 
   // ---- left click: use tool / harvest ----
-  primary(tx, tz, block = null) {
+  // aimLevel: a storey overhead that the cursor points at and the arm reaches (a tower's upper wall
+  // from the ground); otherwise the level the player works on.
+  primary(tx, tz, block = null, aimLevel = null) {
     // a torch set down there is taken back before anything is mined
-    const level = this.levelAt(tx, tz) ?? 0, upstairs = typeof level === 'number' && level > 0;
+    const level = aimLevel ?? this.levelAt(tx, tz) ?? 0, upstairs = typeof level === 'number' && level > 0;
     const lv = isSeat(level) ? { level } : {}; // a swing on a seat says which, so the sparks fly at its height
     const lit = upstairs ? null : this.torchUnder(block);
     if (lit) return void this.takeTorch(lit.x, lit.z, lit.y);

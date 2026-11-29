@@ -26,6 +26,7 @@ import { cropFor } from './world/crops.js';
 import { OBJECTS } from './world/objects.js';
 import { WATER_Y } from './world/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/worldstate.js';
+import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraReach } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
@@ -776,7 +777,7 @@ function toolVerb() {
   if (need) return NEED_LABEL[need];
   if (game.torchUnder(target?.block)) return 'Take torch';
   if (game.minesGround(target?.block) && !game.mineProblem(target.block)) return mineVerb(target.block);
-  const obj = target?.reach ? objAt(target.x, target.z) : null;
+  const obj = target?.reach ? aimedObj(target) : null;
   return objectToolVerb(ITEMS[game.held?.id]?.tool, obj);
 }
 
@@ -815,6 +816,8 @@ function toggleFullscreen() {
 }
 // What stands on the storey that building and tools are aimed at.
 const objAt = (x, z) => game.world.getAt(x, z, game.levelAt(x, z) ?? 0);
+// What stands where the cursor points: on the storey overhead it hit, or else as objAt.
+const aimedObj = (t) => (t.level ? game.world.getAt(t.x, t.z, t.level) : objAt(t.x, t.z));
 const storeyName = level => (typeof level === 'string' ? 'Rock floor' : level ? 'Floor ' + (level + 1) : 'Ground');
 // Is the thing in hand one that the rotate key turns?
 const canTurn = () => {
@@ -860,6 +863,8 @@ function pickTarget() {
   const hit = insidePeek ? hits.find(h => !thinned(h)) : hits[0];
   if (!hit) return null;
   const pt = hit.point;
+  // a built storey above the ground (a tower's upper wall, the floor overhead) is aimed at itself
+  const storey = hit.object.userData.storey ?? 0;
   let best = null;
   if (hit.object.material === chunks.objectMat) {
     // The object mesh is merged per chunk, so find which object this point belongs to.
@@ -867,10 +872,10 @@ function pickTarget() {
     let bestScore = 0.35;
     for (let z = fz - 2; z <= fz + 2; z++) {
       for (let x = fx - 2; x <= fx + 2; x++) {
-        const obj = game.world.get(x, z);
+        const obj = storey ? game.world.getAt(x, z, storey) : game.world.get(x, z);
         if (!obj) continue;
         const r = OBJECTS[obj.t].pickR ?? 0.5;
-        if (pt.y - game.gen.tile(x, z).h > 1 && r < 1) continue; // high up: only a tree can be there
+        if (pt.y - game.gen.tile(x, z).h - storey * STOREY > 1 && r < 1) continue; // high up: only a tree can be there
         const score = Math.hypot(pt.x - x - 0.5, pt.z - z - 0.5) - r;
         if (score < bestScore) {
           best = [x, z];
@@ -893,6 +898,12 @@ function pickTarget() {
       face: n.y > 0.5 ? 'top' : n.y < -0.5 ? 'bottom' : 'side',
       ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.floor((pt.y + n.y * e) / BLOCK) * BLOCK,
     };
+  }
+  if (storey) {
+    // a storey overhead is only in reach when the arm gets up to it, as with rock overhead
+    const [x, z] = best, base = game.gen.tile(x, z).h + storey * STOREY;
+    const reach = game.inReach(x, z) && game.blockInReach(x, z, base, base + STOREY);
+    return { x, z, reach, px: pt.x, pz: pt.z, block, level: storey };
   }
   return { x: best[0], z: best[1], reach: game.inReach(best[0], best[1]), px: pt.x, pz: pt.z, block };
 }
@@ -1341,6 +1352,18 @@ function step(dt) {
     blockMarker.scale.set(1.02, y1 - y0 + 0.02, 1.02);
     blockMarker.material.color.setHex(ok ? 0xffffff : 0xff6a5a);
     marker.visible = false; // the box says it all
+  } else if (target) {
+    // what a swing would take there: a castle wall or window, a door, a floor, a roof piece, a rock,
+    // on whichever storey is aimed at. A tree keeps the frame on the ground: its box would fill the view.
+    const piece = swingPiece(game, target.x, target.z, target.level ?? game.levelAt(target.x, target.z) ?? 0);
+    if (piece && !(piece.kind === 'object' && piece.obj.t.startsWith('tree_'))) {
+      const { min, max } = pieceBox(models, game.world, piece, target.x, target.z);
+      blockMarker.position.set((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+      blockMarker.scale.set(max[0] - min[0] + 0.03, max[1] - min[1] + 0.03, max[2] - min[2] + 0.03);
+      blockMarker.material.color.setHex(target.reach ? 0xffffff : 0xff6a5a);
+      blockMarker.visible = true;
+      marker.visible = false;
+    }
   }
   updateGhost();
   swingCooldown -= dt;
@@ -1430,10 +1453,10 @@ function step(dt) {
     }
   } else if (wantUse && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
     swingCooldown = game.swingTime;
-    const obj = game.world.get(target.x, target.z);
+    const obj = target.level ? game.world.getAt(target.x, target.z, target.level) : game.world.get(target.x, target.z);
     hitColor = obj ? colorFor(obj.t) : 0xffffff;
     hitSound = !obj ? 'pick' : obj.t.startsWith('tree_') ? 'chop' : OBJECTS[obj.t].tool === 'pickaxe' ? 'mine' : OBJECTS[obj.t].hp ? 'hit' : 'pick';
-    game.primary(target.x, target.z, target.block);
+    game.primary(target.x, target.z, target.block, target.level);
   } else if (wantUse && !ranged && swingCooldown <= 0 && !riding) overNote();
 
   chunks.time.value = clock;
