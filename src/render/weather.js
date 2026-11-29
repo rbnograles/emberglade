@@ -53,10 +53,14 @@ export class Rain {
       const d = this.drops[i];
       d.y -= FALL * d.speed * dt;
       d.x += WIND * dt;
-      if (d.y < -4) {
-        d.y += TOP + 4;
+      // a drop falls until it meets the highest thing under it: rock, a roof, the ground
+      const lower = Math.max(-4, Math.min((d.floor ?? -Infinity) - cy, TOP - 1));
+      if (d.y < lower) {
+        const over = lower - d.y;
         d.x = (Math.random() * 2 - 1) * HALF;
         d.z = (Math.random() * 2 - 1) * HALF;
+        d.floor = surfaceAt(cx + d.x, cz + d.z); // absolute, so it stays right as the player climbs
+        d.y = TOP - over;
       }
       if (d.x > HALF) d.x -= HALF * 2;
       dummy.position.set(cx + d.x, cy + d.y, cz + d.z);

@@ -5,6 +5,11 @@ import { BOUNTY } from './quests.js';
 import { roomNear } from './territories.js';
 import { OBJECTS } from '../world/objects.js';
 import { TOP_LEVEL } from '../world/worldstate.js';
+import { floorFor, floorBelow } from '../world/floors.js';
+
+// A giant steps up a cliff of three and down one of six; and a blow reaches three up or down.
+const GIANT_STEP = { up: 3, down: 6, height: 0 };
+const GIANT_REACH_HEIGHT = 3;
 
 // Disasters: every few days a great creature leaves its territory at dusk and attacks the castle or
 // village nearest the player. It smashes what stands in its way and strikes whoever is near; towers
@@ -134,7 +139,9 @@ export class Disasters {
         best = dv;
       }
     }
-    if (best < reach + 0.3 && e.cool <= 0) {
+    // it strikes what it can reach: not across rock, nor from a floor far above or below
+    const fy = foe === p ? p.y : foe.y ?? g.ground(foe.x, foe.z);
+    if (best < reach + 0.3 && e.cool <= 0 && Math.abs(fy - e.y) <= GIANT_REACH_HEIGHT && g.canSee(e.x, e.y + 1, e.z, foe.x, fy + 1, foe.z)) {
       e.cool = 1.3;
       e.strike = 0.35;
       if (foe === p) g.hurt(spec.damage * g.rules.enemyDamage, e);
@@ -171,7 +178,8 @@ export class Disasters {
         }
       }
     }
-    e.y = g.ground(e.x, e.z);
+    const tile = g.gen.tile(Math.floor(e.x), Math.floor(e.z));
+    e.y = floorFor(tile, e.y, GIANT_STEP) ?? floorBelow(tile, e.y, 3);
   }
 
   // One blow on the piece at (x, z); the last brings it down.
