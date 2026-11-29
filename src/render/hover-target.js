@@ -1,5 +1,5 @@
 /**
- * 3D world raycasting for hovering over animals, hostile creatures, keepers, fish, and mounts.
+ * 3D world raycasting for hovering over animals, hostile creatures, keepers, fish, mounts and villagers.
  *
  * How it works:
  * 1. Collects the visible Three.js root objects (`Group` or `Mesh`) representing living entities in
@@ -36,6 +36,7 @@ const FALLBACK_PAD = 0.1;
 const OCCLUDE_EPSILON = 0.35;
 const OUTLINE_INFLATE = 0.025;
 const OUTLINE_EDGE_ANGLE = 25;
+const FOLK_REACH = 48; // tiles: villagers further off than this are not worth a hover card (a castle holds dozens)
 
 const WORK_BOX = new THREE.Box3();
 const WORK_CENTER = new THREE.Vector3();
@@ -72,9 +73,10 @@ function findRoot(obj, byRoot) {
  * @param {Object} [world.keeperView] - `KeeperView` renderer (`body` mesh).
  * @param {Object} [world.fish] - `Fish` renderer (`list` entries with `mesh`).
  * @param {Object} [world.vehicles] - `Vehicles` renderer (`meshes` map).
+ * @param {Object} [world.folk] - `VillagerFigures` renderer (`shown` map of villager id -> figure).
  * @returns {{ roots: THREE.Object3D[], byRoot: Map<THREE.Object3D, { kind: string, entity: Object }> }}
  */
-export function collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles }) {
+export function collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles, folk }) {
   const roots = [];
   const byRoot = new Map();
   const track = (root, kind, entity) => {
@@ -100,6 +102,10 @@ export function collectHoverRoots({ game, animals, enemies, keeperView, fish, ve
     if (v.id === ridingId || !VEHICLES[v.kind]?.mount) continue;
     track(vehicles?.meshes?.get(v.id), 'mount', v);
   }
+  const p = game.player;
+  for (const v of game.villagers?.list ?? []) {
+    if (!p || Math.hypot(v.x - p.x, v.z - p.z) < FOLK_REACH) track(folk?.shown?.get(v.id)?.group, 'villager', v);
+  }
   return { roots, byRoot };
 }
 
@@ -116,12 +122,13 @@ export function collectHoverRoots({ game, animals, enemies, keeperView, fish, ve
  * @param {Object} [params.keeperView] - `KeeperView` renderer.
  * @param {Object} [params.fish] - `Fish` renderer.
  * @param {Object} [params.vehicles] - `Vehicles` renderer.
+ * @param {Object} [params.folk] - `VillagerFigures` renderer.
  * @param {Object} [params.chunks] - `Chunks` renderer used for terrain/wall occlusion checks.
  * @param {THREE.Vector2} [params.peekSize] - Render buffer pixel size `{ x, y }` for `peek` checks.
  * @returns {{ kind: string, entity: Object, root: THREE.Object3D, distance: number }|null} Closest visible target or `null`.
  */
-export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, chunks, peekSize }) {
-  const { roots, byRoot } = collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles });
+export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize }) {
+  const { roots, byRoot } = collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles, folk });
   if (!roots.length) return null;
 
   raycaster.setFromCamera(ndc, camera);

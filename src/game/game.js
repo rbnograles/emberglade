@@ -16,6 +16,8 @@ import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
 import { setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers } from './villagers.js';
+import { Law, TOWERS_AT } from './law.js';
+import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
@@ -117,6 +119,7 @@ const WEAPONS = {
 const ON_AIM = 0.2; // radians: a weapon fires once it is this near on target
 const WEAPON_RISE = 0.375; // the height of a weapon's mount: where it turns, above the tower top
 const ARROW_SPEED = 26; // an archer's arrow
+const PARAPET_CLEAR = 2.6; // tiles a shot loosed at the player flies before a wall can stop it: the battlements it was loosed over
 const turnToward = (a, b, most) => a + Math.max(-most, Math.min(most, Math.atan2(Math.sin(b - a), Math.cos(b - a))));
 // How wide a creature is, as the half-width it keeps clear of trees, rocks, walls and water: a common
 // one slips through a one-tile gap, a troll needs more room, and a dragon needs a clearing.
@@ -233,6 +236,7 @@ export class Game {
     this.day = save?.day ?? 1;
     this.time = save?.time ?? 0.08; // 0 = 6:00, 0.25 = noon, 0.5 = 18:00
     this.disasters = new Disasters(this, save?.disasters); // a great creature attacking a castle or village
+    this.law = new Law(this, save?.law); // the castles that want the player for breaking them
     this.selected = save?.selected ?? 0;
     this.player = save?.player ?? { x: 0.5, z: 0.5, health: MAX_HEALTH, hunger: 10, water: CAN_CAPACITY, bed: null };
     // A brand new world starts somewhere random; worlds from before this keep the old start at the origin.
@@ -444,7 +448,7 @@ export class Game {
       seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
-      territories: this.territories.toJSON(), disasters: this.disasters.toJSON(),
+      territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
@@ -2329,6 +2333,7 @@ export class Game {
 
     const roof = w.getRoof(tx, tz, level);
     if (roof && (def?.roof || (!obj && !def))) {
+      this.castleStruck(tx, tz, level, 'roof', roof, true);
       w.setRoof(tx, tz, null, level);
       this.give(roofItem(roof), 1);
       return;
@@ -2336,6 +2341,7 @@ export class Game {
     if (!obj) {
       const floor = w.getFloor(tx, tz, level);
       if (floor) {
+        this.castleStruck(tx, tz, level, 'floor', floor, true);
         w.setFloor(tx, tz, null, level);
         this.emit('hit', { x: tx, z: tz, object: floor, destroyed: true, ...lv });
         this.give(floor, 1);
@@ -2399,6 +2405,7 @@ export class Game {
     const key = tx + ',' + tz + (level ? ',' + level : '');
     const hp = (this.damage.get(key) ?? od.hp) - power;
     this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: hp <= 0, ...lv });
+    this.castleStruck(tx, tz, level, 'obj', obj.t, hp <= 0);
     if (hp > 0) {
       this.damage.set(key, hp);
       return;
@@ -2419,6 +2426,7 @@ export class Game {
     this.emit('swing', { x: tx, z: tz });
     const obj = w.getAt(tx, tz, level), roof = w.getRoof(tx, tz, level), floor = w.getFloor(tx, tz, level);
     if (roof && (def?.roof || (!obj && !def))) {
+      this.castleStruck(tx, tz, level, 'roof', roof, true);
       w.setRoof(tx, tz, null, level);
       this.give(roofItem(roof), 1);
       return;
@@ -2429,6 +2437,7 @@ export class Game {
       const key = tx + ',' + tz + ',' + level;
       const hp = (this.damage.get(key) ?? od.hp ?? 1) - 1;
       this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: hp <= 0, level });
+      this.castleStruck(tx, tz, level, 'obj', obj.t, hp <= 0);
       if (hp > 0) return void this.damage.set(key, hp);
       this.damage.delete(key);
       const bed = this.player.bed;
@@ -2440,15 +2449,33 @@ export class Game {
     if (floor) {
       const p = this.player;
       if (this.playerLevel === level && tx === Math.floor(p.x) && tz === Math.floor(p.z)) return void this.toast('Step off it first');
+      this.castleStruck(tx, tz, level, 'floor', floor, true);
       w.setFloor(tx, tz, null, level);
       this.emit('hit', { x: tx, z: tz, object: floor, destroyed: true, level });
       this.give(floor, 1);
       return;
     }
     if (roof) {
+      this.castleStruck(tx, tz, level, 'roof', roof, true);
       w.setRoof(tx, tz, null, level);
       this.give(roofItem(roof), 1);
     }
+  }
+
+  // A blow on a piece of a castle's own (part: 'obj', 'roof' or 'floor'; piece: what stands there),
+  // on the ground or a storey (level), anywhere within its outer walls. One that brings it down
+  // puts the player on the castle's wanted list (law.js); one that does not yet earns a warning.
+  // Growing things, what is gathered by hand and anything the player built there do not count.
+  // Returns the castle, or null.
+  castleStruck(tx, tz, level, part, piece, destroyed) {
+    const st = this.gen.settlementAt(tx, tz);
+    if (st?.kind !== 'castle' || !withinWalls(st, tx, tz)) return null;
+    const cell = st.cells.get((tx - st.x) + ',' + (tz - st.z)), planned = level ? cell?.up?.[level] : cell;
+    const own = part === 'obj' ? planned?.obj?.t === piece && !OBJECTS[piece]?.regrow && !OBJECTS[piece]?.pick : !!planned?.[part];
+    if (!own) return null;
+    if (destroyed) this.law.offend(st, 1, 'damage');
+    else this.law.warn(st);
+    return st;
   }
 
   // Using a tool or weapon wears it down; at zero it breaks.
@@ -3202,6 +3229,10 @@ export class Game {
     // Every shot homes on its creature. A cannon ball flies in an arc (lift: how far above its
     // straight line it is drawn) and bursts where it lands, hurting whatever is close.
     for (const b of [...this.bolts]) {
+      if (b.free) {
+        this.flyFree(b, dt);
+        continue;
+      }
       const e = b.target, gone = !this.enemies.includes(e);
       const dx = e.x - b.x, dy = e.y + 0.5 - b.y, dz = e.z - b.z, d = Math.hypot(dx, dy, dz) || 0.001;
       const step = (b.speed ?? WEAPONS.ballista.speed) * dt;
@@ -3225,7 +3256,7 @@ export class Game {
       const spec = WEAPONS[w.kind];
       w.shot += dt;
       w.cool = Math.max(0, w.cool - dt);
-      if (w.target && (w.ruined || !this.enemies.includes(w.target))) w.target = null;
+      if (w.target && (w.ruined || (w.target === this.player ? this.law.heat(w.castle) < TOWERS_AT : !this.enemies.includes(w.target)))) w.target = null;
       const t = w.target, want = t ? Math.atan2(t.x - w.x, t.z - w.z) : w.rest;
       w.yaw = turnToward(w.yaw, want, spec.turn * dt);
       w.pitch = t ? Math.atan2(w.y - t.y - 0.5, Math.hypot(t.x - w.x, t.z - w.z)) : 0;
@@ -3234,7 +3265,8 @@ export class Game {
     if ((this.towerScan -= dt) > 0) return;
     this.towerScan = 0.25;
     this.refreshDefences();
-    if (!this.enemies.length) return;
+    if (!this.enemies.length && !this.law.wanted.size) return;
+    const p = this.player;
     for (const w of this.defences.values()) {
       if (w.ruined) continue; // a broken tower looses nothing
       const range = WEAPONS[w.kind].range, reach = (e) => Math.hypot(e.x - w.x, e.z - w.z);
@@ -3242,7 +3274,7 @@ export class Game {
       // keep the one in its sights while it stays in range and in view; otherwise take the nearest in
       // view that the shots already in the air will not finish
       const t = w.target;
-      if (t && reach(t) < range && this.incoming(t) < t.hp && sees(t)) continue;
+      if (t && t !== p && reach(t) < range && this.incoming(t) < t.hp && sees(t)) continue;
       let foe = null, best = range;
       for (const e of this.enemies) {
         const d = reach(e);
@@ -3251,6 +3283,8 @@ export class Game {
           best = d;
         }
       }
+      // a castle that wants the player badly enough turns its towers on them too, if a shot would reach them
+      if (this.law.heat(w.castle) >= TOWERS_AT && reach(p) < best && !this.vehicle?.air && this.clearShot({ x: w.x, y: w.y + 0.3, z: w.z })) foe = p;
       w.target = foe;
     }
   }
@@ -3268,7 +3302,7 @@ export class Game {
         let w = this.defences.get(key);
         if (!w) {
           w = { key, kind: t.kind, tx: t.x, tz: t.z, x: t.x + 0.5, z: t.z + 0.5, y: this.gen.tile(t.x, t.z).h + 3 * STOREY + WEAPON_RISE,
-            rest: t.rest, yaw: t.rest, pitch: 0, cool: 0, shot: Infinity, target: null, ruined: false };
+            rest: t.rest, yaw: t.rest, pitch: 0, cool: 0, shot: Infinity, target: null, ruined: false, castle: st.key, might: castleMight(st, this.seed, p.spawn) };
           this.defences.set(key, w);
         }
         w.ruined = this.disasters.ruinedNear(t.x, t.z);
@@ -3286,11 +3320,18 @@ export class Game {
   }
 
   // Loose a tower's weapon at what it has in its sights: a ballista bolt, or a cannon ball lobbed in an arc.
+  // At the player, it flies straight to where they stood, as hard as a soldier of that castle strikes.
   fire(w) {
     const spec = WEAPONS[w.kind], t = w.target;
     w.cool = spec.reload;
     w.shot = 0;
     const x = w.x + Math.sin(w.yaw) * 0.7, y = w.y + 0.3, z = w.z + Math.cos(w.yaw) * 0.7;
+    if (t === this.player) {
+      const hit = soldierHit('soldier', rankLevel('soldier', w.might ?? 0)) * (spec.shot === 'ball' ? 1.6 : 1.2);
+      this.looseAtPlayer({ x, y, z }, spec.shot, hit, spec);
+      this.emit(spec.shot === 'ball' ? 'cannon' : 'bolt', { x, y, z, yaw: w.yaw });
+      return;
+    }
     const span = Math.hypot(t.x - x, t.y + 0.5 - y, t.z - z) || 1;
     this.bolts.push({ kind: spec.shot, x, y, z, vx: Math.sin(w.yaw), vy: 0, vz: Math.cos(w.yaw), target: t, life: 3, hit: spec.hit, speed: spec.speed,
       splash: spec.splash ?? 0, blast: spec.blast ?? 0, arc: spec.shot === 'ball' ? Math.min(4, span * 0.2) : 0, span, lift: 0 });
@@ -3303,6 +3344,50 @@ export class Game {
     this.bolts.push({ kind: 'arrow', x: from.x, y: from.y, z: from.z, vx: (target.x - from.x) / span, vy: 0, vz: (target.z - from.z) / span,
       target, life: 2.5, hit, speed: ARROW_SPEED, arc: Math.min(1.5, span * 0.06), span, lift: 0 });
     this.emit('arrow', { x: from.x, z: from.z });
+  }
+
+  // A shot loosed at the player from a castle (kind: 'arrow', 'bolt' or 'ball'): it flies straight at
+  // where they stand now, so one who keeps moving can step out of its way. spec: the weapon's speed,
+  // and a cannon ball's blast. It clears the parapet it was loosed over before anything can stop it.
+  looseAtPlayer(from, kind, hit, spec = null) {
+    const p = this.player, speed = spec?.speed ?? ARROW_SPEED;
+    const dx = p.x - from.x, dy = p.y + 1 - from.y, dz = p.z - from.z, d = Math.hypot(dx, dy, dz) || 1;
+    this.bolts.push({ kind, free: true, x: from.x, y: from.y, z: from.z, vx: dx / d, vy: dy / d, vz: dz / d, speed, hit,
+      blast: spec?.blast ?? 0, life: d / speed + 0.6, lift: 0, flown: 0, clear: Math.min(d * 0.5, PARAPET_CLEAR) });
+    if (kind === 'arrow') this.emit('arrow', { x: from.x, z: from.z });
+  }
+
+  // Would a shot loosed from here at the player reach them, past the parapet it is loosed over?
+  clearShot(from) {
+    const p = this.player, dx = p.x - from.x, dy = p.y + 1 - from.y, dz = p.z - from.z, d = Math.hypot(dx, dy, dz) || 1;
+    const pt = { x: 0, y: 0, z: 0 };
+    for (let t = Math.min(d * 0.5, PARAPET_CLEAR); t < d - 0.5; t += 0.25) {
+      Object.assign(pt, { x: from.x + (dx / d) * t, y: from.y + (dy / d) * t, z: from.z + (dz / d) * t });
+      if (this.arrowStop(pt)) return false;
+    }
+    return true;
+  }
+
+  // One frame of a shot loosed at the player: it strikes them if it passes through them, and stops
+  // at the first wall, rock or water in its way. A cannon ball bursts, and hurts them if it is close.
+  flyFree(b, dt) {
+    const p = this.player, steps = Math.max(1, Math.ceil((b.speed * dt) / 0.25)), h = (b.speed * dt) / steps;
+    let end = null;
+    for (let i = 0; i < steps && !end; i++) {
+      b.x += b.vx * h;
+      b.y += b.vy * h;
+      b.z += b.vz * h;
+      b.flown = (b.flown ?? 0) + h;
+      if (Math.hypot(b.x - p.x, b.z - p.z) < 0.5 && b.y > p.y - 0.1 && b.y < p.y + PLAYER_HEIGHT) end = 'player';
+      else if (b.flown > (b.clear ?? 0) && this.arrowStop(b)) end = 'stop';
+    }
+    if (!end && (b.life -= dt) > 0) return;
+    this.bolts.splice(this.bolts.indexOf(b), 1);
+    if (b.kind === 'ball' && end) {
+      const near = Math.hypot(b.x - p.x, b.z - p.z);
+      if (end === 'player' || near < b.blast) this.hurt(b.hit * this.rules.enemyDamage * (end === 'player' ? 1 : 0.5), { x: b.x - b.vx, z: b.z - b.vz });
+      this.emit('blast', { x: b.x, y: b.y, z: b.z });
+    } else if (end === 'player') this.hurt(b.hit * this.rules.enemyDamage, { x: b.x - b.vx, z: b.z - b.vz });
   }
 
   // A shot from a tower or an archer lands. A great creature shrugs off most of it.
@@ -3330,6 +3415,9 @@ export class Game {
         return;
       }
       amount *= spec.might ?? 1;
+    } else if (from?.soldier && Math.random() < this.mod('dodge')) {
+      this.emit('dodge');
+      return;
     }
     if (shielded && v && v.stage === undefined) {
       // the vehicle takes its share of the blow, and wears for it; a tank takes most. Plating turns
@@ -3441,6 +3529,7 @@ export class Game {
     if (e.mark?.t > 0) amount *= 1 + e.mark.bonus;
     const crit = !how.thorns && Math.random() < this.critChance;
     if (crit) amount *= 2 + this.mod('critDamage');
+    if (e.disaster) this.disasters.credit(Math.min(amount, Math.max(0, e.hp)));
     e.hp -= amount;
     if (edge === 'venom') e.poison = 4;
     else if (edge === 'ember') e.poison = Math.max(e.poison ?? 0, 2);
@@ -3456,6 +3545,35 @@ export class Game {
     if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
     this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), crit, amount, at: { x: e.x, y: e.y + 0.9 * (spec.size ?? 1), z: e.z } });
     if (e.hp <= 0) this.killEnemy(e);
+    return amount;
+  }
+
+  // A swing at one of the garrison of a castle that is out to get the player.
+  strikeSoldier(v) {
+    const p = this.player, d = Math.hypot(v.x - p.x, v.z - p.z) || 1;
+    this.emit('swing', { x: v.x - 0.5, z: v.z - 0.5 });
+    if (this.held?.e === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25 * this.heart);
+    this.wearTool();
+    return this.woundSoldier(v, this.attackPower, (v.x - p.x) / d, (v.z - p.z) / d, { melee: true });
+  }
+
+  // A blow, arrow, shell or skill lands on one of the garrison after the player. Beaten, they go
+  // indoors until morning; the castle wants the player the more for it, and it is worth experience
+  // as a creature of that level would be. how: as for woundEnemy. Returns the damage done.
+  woundSoldier(v, power, kx = 0, kz = 0, how = {}) {
+    let amount = power * (1 + this.mod('execute') * (v.hp < (v.maxHp ?? 1) * 0.3 ? 1 : 0));
+    const crit = !how.thorns && Math.random() < this.critChance;
+    if (crit) amount *= 2 + this.mod('critDamage');
+    const y = v.y ?? this.ground(v.x, v.z);
+    const leech = how.melee || how.ranged ? this.mod('leech') : 0;
+    if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
+    this.emit('hit', { x: Math.floor(v.x), z: Math.floor(v.z), crit, amount, object: 'soldier', at: { x: v.x, y: y + 1.1, z: v.z }, ...(v.archer ? { level: v.level } : {}) });
+    if (!this.villagers.struck(v, amount, kx, kz)) return amount;
+    const title = v.archer ? 'Archer' : RANKS[v.rank]?.title ?? 'Soldier';
+    this.gainXp(soldierXp(v.rank, v.lv ?? 1));
+    this.toast(`You have beaten ${v.name}, ${title} of ${v.village} (Lv ${v.lv}). They will be back in the morning`);
+    const st = v.castle && this.gen.settlementFor(...v.castle.split(',').map(Number));
+    if (st) this.law.offend(st, 1, 'beaten');
     return amount;
   }
 
@@ -3475,14 +3593,18 @@ export class Game {
     return (!v || !!VEHICLES[v.kind].mount) && !this.submerged;
   }
 
-  // Everything an arrow can strike, as bodies (see inBody): creatures, the keeper being fought and
-  // wild animals. Villagers, tame animals and whatever is being ridden are never struck.
+  // Everything an arrow can strike, as bodies (see inBody): creatures, the keeper being fought, wild
+  // animals, and the garrison of a castle that is out to get the player. Other villagers, tame
+  // animals and whatever is being ridden are never struck.
   arrowTargets() {
     const out = [];
     for (const e of this.enemies) out.push({ x: e.x, y: e.y, z: e.z, r: bodyOf(e.kind) + 0.15, h: 0.9 * (ENEMY_KINDS[e.kind].size ?? 1), enemy: e });
     const keeper = this.encounters.active;
     if (keeper) out.push({ x: keeper.x, y: keeper.y ?? this.ground(keeper.x, keeper.z), z: keeper.z, r: 0.9, h: 2.4, keeper });
     for (const a of this.wildlife.list) if (!a.tame) out.push({ x: a.x, y: a.y ?? this.ground(a.x, a.z), z: a.z, r: 0.4, h: 1, animal: a });
+    if (this.law.wanted.size) {
+      for (const v of this.villagers.list) if (this.law.hostile(v)) out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
+    }
     return out;
   }
 
@@ -3567,11 +3689,13 @@ export class Game {
     if (b.enemy) this.woundEnemy(b.enemy, a.damage, a.edge, a.vx / flat, a.vz / flat, a.heavy ? 0.4 : 0.2, a.heavy ? 5 : 3, { ranged: true });
     else if (b.keeper) this.encounters.shot(this, b.keeper, a.damage);
     else if (b.animal) this.wildlife.hit(b.animal, a.damage, false);
+    else if (b.soldier) this.woundSoldier(b.soldier, a.damage, a.vx / flat, a.vz / flat, { ranged: true });
     this.emit('arrowhit', { x: a.x, y: a.y, z: a.z, id: a.id });
   }
 
   // Is what this body stands for still about? An arrow flies on past one that has just fallen.
   stillThere(b) {
+    if (b.soldier) return this.villagers.list.includes(b.soldier) && this.law.hostile(b.soldier);
     return b.enemy ? this.enemies.includes(b.enemy) : b.animal ? this.wildlife.list.includes(b.animal) : b.keeper === this.encounters.active;
   }
 
@@ -3715,6 +3839,7 @@ export class Game {
       if (b.enemy) this.woundEnemy(b.enemy, power, null, kx, kz, 0.6, 8);
       else if (b.keeper) this.encounters.shot(this, b.keeper, power);
       else if (b.animal) this.wildlife.hit(b.animal, power, false);
+      else if (b.soldier) this.woundSoldier(b.soldier, power, kx, kz, { skill: true });
     }
     const p = this.player, v = this.vehicle, above = (foot, tall) => Math.max(0, foot - y, y - foot - tall);
     const near = v ? Math.hypot(footprintDistance(v, x, z), above(v.y, HULL_HEIGHT)) : Math.hypot(p.x - x, p.z - z, above(p.y, PLAYER_HEIGHT));
@@ -3818,6 +3943,7 @@ export class Game {
     }
     this.wildlife.tick(dt);
     this.villagers.tick(dt);
+    this.law.tick(dt);
     this.quests.tick(dt);
     this.territories.tick(dt);
     this.disasters.tick(dt);
@@ -3886,6 +4012,7 @@ export class Game {
       this.emit('progress');
       return;
     }
+    this.law.arrest(); // knocked down by a castle's soldiers: they take the fine
     const p = this.player, ridden = this.vehicle;
     if (ridden) this.settle(ridden); // one still falling comes to rest where it would have landed
     // a plane does not stay up without its pilot: it comes down where it was, to be fetched later

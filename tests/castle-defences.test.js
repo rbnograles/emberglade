@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
 import { castleTowers } from '../src/world/structures.js';
 import { villagersOf } from '../src/game/villagers.js';
+import { garrisonPosts } from '../src/game/garrison.js';
 import { STOREY } from '../src/world/worldstate.js';
 
 const castleOf = (g) => g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find((st) => st.kind === 'castle');
@@ -128,7 +129,10 @@ describe('archers on the walls', () => {
     const g = new Game({ seed: 1 }), c = castleOf(g);
     const people = villagersOf(c, g.seed), archers = people.filter((v) => v.archer);
     expect(archers.length).toBe(32);
-    expect(people.filter((v) => !v.archer).length).toBe(3);
+    const garrison = people.filter((v) => !v.archer);
+    expect(garrison.length).toBe(garrisonPosts(c).length);
+    expect(garrison.filter((v) => v.rank === 'king').length).toBe(1);
+    expect(garrison.filter((v) => v.rank === 'knight').length).toBe(2);
     expect(new Set(people.map((v) => v.name)).size).toBe(people.length); // no two share a name
     for (const v of archers) {
       expect(v).toMatchObject({ guard: true, role: 'guard', level: 2 });

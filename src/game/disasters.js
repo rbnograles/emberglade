@@ -25,6 +25,16 @@ export const OFFSCREEN_BREAKS = 20; // pieces down by dawn when nobody came
 export const REBUILD_DAYS = 3;
 export const DEFENDER_SHARE = 0.2; // towers and guards do a fifth of their damage to a great creature
 const DUSK = 0.56;
+// Defending a place is rewarded. Whoever brings its creature down is paid the bounty; whoever did a
+// fair share of the damage is paid that share of it; and whoever was there (dealt a fair share, or
+// stood guard by the place long enough) is thanked besides, with half the bounty's coins and a
+// quarter of its experience for every piece still standing, and gold from a castle's king. A castle
+// saved forgives the player whatever they have done to it (law.js). And a place watched over through
+// the night loses that much less by dawn than one nobody came to.
+export const FAIR_SHARE = 0.1; // of the damage the creature took
+export const STOOD_GUARD = 30; // seconds near the place while its creature is there
+export const NIGHT_WATCH = 120; // seconds of standing guard that spare the place everything nobody stopped
+export const KING_GOLD = { common: 1, rare: 1, unique: 2, legendary: 3, mythical: 4, absolute: 6 }; // gold bars
 
 // What a great creature can bring down: anything solid on the ground, but never a chest with things in it.
 const smashable = (o) => !!o && !o.items?.some(Boolean) && o.t !== 'lostbag' &&
@@ -55,12 +65,13 @@ export class Disasters {
   // Has a disaster broken the piece at, or next to, this tile? A tower that has does not shoot.
   ruinedNear(x, z) { return this.ruins.some((r) => Math.abs(r.x - x) <= 1 && Math.abs(r.z - z) <= 1); }
 
-  tick() {
+  tick(dt = 0) {
     const g = this.game;
     if (!this.current && g.day >= this.next && g.time >= DUSK && g.rules.enemies > 0) this.start();
     const d = this.current;
     if (!d) return;
     const p = g.player, e = this.creature(), near = Math.hypot(p.x - d.x, p.z - d.z) <= DISASTER_NEAR;
+    if (near && e) d.stood = (d.stood ?? 0) + dt;
     if (near && !e) this.arrive();
     else if (!near && e) g.removeEnemy(e); // its health is kept in `current` by gone()
   }
@@ -80,8 +91,9 @@ export class Disasters {
     const max = ENEMY_KINDS[t.kind].hp, name = LORE[t.kind].name;
     this.current = {
       place: place.key, placeName: place.name, name, kind: t.kind, territory: t.key, x: place.x + 0.5, z: place.z + 0.5,
-      from: { x: t.x, z: t.z }, hp: Math.min(max, g.territories.wounds[t.key] ?? max), broken: 0,
+      from: { x: t.x, z: t.z }, hp: Math.min(max, g.territories.wounds[t.key] ?? max), broken: 0, dealt: 0, stood: 0,
     };
+    this.current.max = this.current.hp; // what it came with, against which the player's share is reckoned
     g.toast(`The ${name} has left its territory and is marching on ${place.name}! Defend it before dawn`);
     g.emit('disaster', { state: 'start', disaster: this.current });
     return this.current;
@@ -224,6 +236,38 @@ export class Disasters {
     for (const [x, z] of pieces.slice(0, n)) this.breakColumn(x, z);
   }
 
+  // Damage the player has done to the creature of the disaster.
+  credit(amount) {
+    if (this.current && amount > 0) this.current.dealt = (this.current.dealt ?? 0) + amount;
+  }
+
+  // The place thanks its defender (see FAIR_SHARE). killed: the player brought its creature down;
+  // left: the health it still has. Pays it out and returns { coins, xp, gold, pardoned }, or null
+  // when the player did nothing to earn it.
+  reward(killed, left = 0) {
+    const g = this.game, d = this.current, tier = ENEMY_KINDS[d.kind].tier, [coins, xp] = BOUNTY[tier];
+    const taken = Math.max(1, (d.max ?? d.hp) - Math.max(0, left));
+    const share = killed ? 1 : Math.min(1, (d.dealt ?? 0) / taken), fair = share >= FAIR_SHARE;
+    if (!fair && (d.stood ?? 0) < STOOD_GUARD) return null;
+    const saved = Math.max(0, 1 - d.broken / OFFSCREEN_BREAKS);
+    const paid = fair ? share : 0, st = this.place(), castle = st?.kind === 'castle';
+    const r = {
+      coins: Math.round(coins * (paid + 0.5 * saved)), xp: Math.round(xp * (paid + 0.25 * saved)),
+      gold: castle && fair ? KING_GOLD[tier] ?? 1 : 0, pardoned: castle && g.law.pardon(d.place, 'saved'),
+    };
+    if (r.coins) g.give('coin', r.coins);
+    if (r.gold) g.give('gold_bar', r.gold);
+    if (r.xp) g.gainXp(r.xp);
+    return r;
+  }
+
+  // What a reward came to, for the toast.
+  static thanks(r) {
+    if (!r) return '';
+    const gold = r.gold ? ` and ${r.gold} gold bar${r.gold > 1 ? 's' : ''} from the King` : '';
+    return ` ${r.coins} coins, ${r.xp} XP${gold}.${r.pardoned ? ' All you did here is forgiven.' : ''}`;
+  }
+
   // Its creature has gone: walked off with the player away (its health kept), or brought down.
   gone(e) {
     const g = this.game, d = this.current;
@@ -232,12 +276,9 @@ export class Disasters {
       d.hp = e.hp;
       return;
     }
-    if (e.byPlayer) {
-      const [coins, xp] = BOUNTY[ENEMY_KINDS[e.kind].tier];
-      g.give('coin', coins);
-      g.gainXp(xp);
-      g.toast(`You have saved ${d.placeName} from the ${d.name}. ${coins} coins from its people`);
-    } else g.toast(`The defenders of ${d.placeName} have brought down the ${d.name}`);
+    const r = this.reward(!!e.byPlayer);
+    if (e.byPlayer) g.toast(`You have saved ${d.placeName} from the ${d.name}! Its people thank you:${Disasters.thanks(r)}`);
+    else g.toast(`The defenders of ${d.placeName} have brought down the ${d.name}${r ? `. For your part:${Disasters.thanks(r)}` : ''}`);
     this.finish();
   }
 
@@ -254,11 +295,12 @@ export class Disasters {
   newDay() {
     const g = this.game, w = g.world, d = this.current;
     if (d) {
-      this.breakAway(OFFSCREEN_BREAKS - d.broken);
-      const e = this.creature();
+      const e = this.creature(), left = e?.hp ?? d.hp;
+      const r = this.reward(false, left); // before the dawn's damage: what stood while the player was there
+      this.breakAway(Math.round((OFFSCREEN_BREAKS - d.broken) * (1 - Math.min(1, (d.stood ?? 0) / NIGHT_WATCH))));
       if (e) g.removeEnemy(e); // home, with its wounds (see Territories.gone)
       else if (d.hp < ENEMY_KINDS[d.kind].hp) g.territories.wounds[d.territory] = d.hp;
-      g.toast(`The ${d.name} has gone back to its territory. ${d.placeName} will rebuild`);
+      g.toast(`The ${d.name} has gone back to its territory. ${d.placeName} will rebuild${r ? `. For holding the line:${Disasters.thanks(r)}` : ''}`);
       this.finish();
     }
     this.ruins = this.ruins.filter((r) => {

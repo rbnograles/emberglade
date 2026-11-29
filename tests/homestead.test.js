@@ -17,6 +17,7 @@ import { MYTHICS_OF, LORE } from '../src/game/mythics.js';
 import { BIOMES, SEABED } from '../src/world/biomes.js';
 import { ENEMY_RIGS } from '../src/render/creatures.js';
 import { ROLES, villagersOf } from '../src/game/villagers.js';
+import { garrisonPosts } from '../src/game/garrison.js';
 import { Worldgen } from '../src/world/worldgen.js';
 import { summarise, eventFor } from '../src/game/summary.js';
 import { cloud, syncWorld, fetchWorld } from '../src/cloud.js';
@@ -1433,7 +1434,7 @@ describe('castle starts, guards and digging', () => {
     g.player.z = castle.z + 5.5;
     g.villagers.tick(0.1);
     const guards = g.villagers.list.filter((v) => v.guard && !v.archer); // the archers on the walls are tested in castle-defences
-    expect(guards.length).toBe(3);
+    expect(guards.length).toBe(garrisonPosts(castle).length);
     expect(guards.every((v) => v.role === 'guard' && v.village === castle.name)).toBe(true);
     g.inv.add('coin', 40);
     expect(g.villagers.trade(guards[0], 'sell', 0)).toBe(true);
