@@ -1,7 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { ITEMS } from './items.js';
 import { ROLES } from './villagers.js';
-import { LORE, WANDERER_OF, TIERS, TIER_NAMES, isGreat } from './mythics.js';
+import { LORE, WANDERER_OF, TIERS, TIER_NAMES, isGreat, withinReach } from './mythics.js';
 import { ENEMY_KINDS, bodyOf } from './game.js';
 import { ENHANCEMENTS } from './enhance.js';
 
@@ -43,7 +43,7 @@ const TRAIL_FOUND = 10; // tiles: a trail is found on coming this close to its m
 const CHAIN_FROM = 4; // the tier (Mythical) from which a hunt is a chain of jobs
 const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is this close
 // what a hunt pays, by the tier of the creature: [coins, experience]
-export const BOUNTY = { common: [20, 30], rare: [40, 50], unique: [80, 80], legendary: [150, 120], mythical: [300, 200], absolute: [600, 400] };
+export const BOUNTY = { common: [20, 30], rare: [40, 60], unique: [80, 300], legendary: [150, 2000], mythical: [300, 6000], absolute: [600, 30000] };
 const DELIVER = 0.22; // and how often anyone has a parcel for the next settlement
 const DELIVER_RANGE = 700; // tiles: no further than this
 const BEARINGS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -139,7 +139,8 @@ export class Quests {
     const near = ter.near(v.home.x, v.home.z, TERRITORY_FAR)
       .filter((t) => !t.sea && ter.alive(t) && Math.hypot(t.x - v.home.x, t.z - v.home.z) >= LAIR_NEAR);
     const same = near.filter((t) => t.tier === want);
-    const list = same.length || exact ? same : near.filter((t) => TIERS.indexOf(t.tier) <= TIERS.indexOf(want));
+    // and none far above the hunter, when there is one nearer their level (see withinReach)
+    const list = withinReach(same.length || exact ? same : near.filter((t) => TIERS.indexOf(t.tier) <= TIERS.indexOf(want)), this.game.progress.level);
     if (!list.length) return null;
     const t = list[(roll(12) * list.length) | 0], far = Math.hypot(t.x - v.home.x, t.z - v.home.z);
     const [coins, xp] = BOUNTY[t.tier], name = LORE[t.kind].name;

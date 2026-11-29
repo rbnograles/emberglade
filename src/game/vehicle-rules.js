@@ -19,10 +19,17 @@ export const VEHICLES = {
   motorbike: { speed: 10, land: true, seat: 0.85, modelSize: 0.169, halfLength: 1.1, halfWidth: 0.4, maxHp: 30, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.017, frame: 'bike_frame', parts: [['wheel', 2], ['engine', 1], ['handlebars', 1], ['seat', 1]] },
   car: { speed: 9, land: true, seat: 0.82, modelSize: 0.205, halfLength: 2.25, halfWidth: 1, maxHp: 60, protect: 0.4, fuelCapacity: 100, fuelPerMetre: 0.02, frame: 'car_frame', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 2], ['car_body', 1], ['lantern', 2]] },
   tractor: { speed: 5.5, land: true, climb: 1.05, seat: 1.6, modelSize: 0.267, halfLength: 2, halfWidth: 1.1, maxHp: 70, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.03, frame: 'tractor_frame', parts: [['axle', 1], ['big_wheel', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
-  tank: { speed: 4.5, land: true, climb: 1.05, seat: 1.08, enclosed: true, modelSize: 0.271, halfLength: 3.25, halfWidth: 1.6, maxHp: 160, protect: 0.75, fuelCapacity: 100, fuelPerMetre: 0.04, frame: 'tank_hull', parts: [['tracks', 2], ['engine', 2], ['armor_plate', 4], ['turret', 1], ['cannon', 1]] },
+  // bulldoze: crushes wild growth and grinds ground too steep for it into a ramp (see tank.js).
+  // cannon: a click fires a shell that blasts a crater
+  tank: { speed: 4.5, land: true, climb: 1.05, bulldoze: true, cannon: true, seat: 1.08, enclosed: true, modelSize: 0.271, halfLength: 3.25, halfWidth: 1.6, maxHp: 160, protect: 0.75, fuelCapacity: 100, fuelPerMetre: 0.04, frame: 'tank_hull', parts: [['tracks', 2], ['engine', 2], ['armor_plate', 4], ['turret', 1], ['cannon', 1]] },
   // a light aircraft: it stands on the ground like anything else, and once it rolls or climbs it
   // flies over everything, fast, at whatever height it is left
   plane: { speed: 40, land: true, fly: true, seat: 1, enclosed: true, modelSize: 0.25, halfLength: 4.5, halfWidth: 5.5, maxHp: 80, protect: 0.4, fuelCapacity: 100, fuelPerMetre: 0.0045, frame: 'airframe', parts: [['landing_gear', 1], ['wing', 2], ['engine', 1], ['propeller', 1], ['flight_controls', 1], ['fuel_tank', 1], ['seat', 1]] },
+  // a jet ski: small, quick and thirsty, ridden standing in its footwells
+  jetski: { speed: 12, dive: false, float: -0.2, seat: 0.64, modelSize: 0.161, halfLength: 1.75, halfWidth: 0.5, maxHp: 30, protect: 0.15, fuelCapacity: 100, fuelPerMetre: 0.016, frame: 'jetski_hull', parts: [['engine', 1], ['propeller', 1], ['handlebars', 1], ['seat', 1]] },
+  // a helicopter flies as the aircraft does, slower, but it stands on two skids instead of under
+  // a pair of wings, so it is set down and parked where an aircraft has no room
+  helicopter: { speed: 24, land: true, fly: true, seat: 1, enclosed: true, modelSize: 0.25, halfLength: 4.5, halfWidth: 1.25, maxHp: 70, protect: 0.4, fuelCapacity: 100, fuelPerMetre: 0.0075, frame: 'heli_frame', parts: [['landing_skids', 1], ['engine', 1], ['rotor', 1], ['propeller', 1], ['flight_controls', 1], ['fuel_tank', 1], ['seat', 1]] },
 };
 
 // Mounts: living things, tamed from the wild and saddled (see WILDLIFE in wildlife.js), then ridden
@@ -41,6 +48,23 @@ import { floorFor } from '../world/floors.js';
 
 export const FUEL_PER_CANISTER = 25;
 export const REPAIR_SHARE = 0.25; // of full condition, for one repair kit
+
+// ---- falls ----
+// A machine on wheels or tracks driven off an edge higher than it could climb falls, and a drop
+// deeper than SAFE_DROP tiles wears it FALL_WEAR of its condition for every tile beyond, and jolts
+// whoever is inside FALL_JOLT of their health a tile, less what the vehicle shields them from. A
+// mount picks its own way down, and what flies or floats never falls.
+export const SAFE_DROP = 3;
+export const FALL_WEAR = 2.5;
+export const FALL_JOLT = 0.15;
+export const falls = (kind) => {
+  const spec = VEHICLES[kind];
+  return !!spec?.land && !spec.fly && !spec.mount;
+};
+export function fallHarm(drop) {
+  const over = Number.isFinite(drop) ? Math.max(0, drop - SAFE_DROP) : 0;
+  return { wear: over * FALL_WEAR, jolt: over * FALL_JOLT };
+}
 const CLIMB_FUEL = 0.01; // what an aircraft burns for each metre it climbs, on top of the distance
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -93,7 +117,7 @@ export function footprintDistance(v, x, z) {
   return Math.hypot(Math.max(0, Math.abs(along) - spec.halfLength), Math.max(0, Math.abs(across) - spec.halfWidth));
 }
 
-const SLOPE = 0.6; // ground may rise this much for every tile out from the middle and still be driven over
+export const SLOPE = 0.6; // ground may rise this much for every tile out from the middle and still be driven over
 
 // Is there room for this kind of vehicle with its middle at (x, z), pointing along dir?
 // game: asked for the ground (gen.tile), what stands on it (obstacleAt) and deep water (deepAt).
@@ -119,7 +143,7 @@ export function vehicleFits(game, kind, x, z, dir = 0, y = null) {
         // some floor of the tile it can climb to, with room for it and its rider (a tunnel is two high)
         const rise = (spec.climb ?? 0.55) + SLOPE * Math.hypot(along, across);
         if (floorFor(tile, base, { up: rise, down: Infinity, height: Math.min((spec.seat ?? 0) + 1.5, 2) }) === null) return false;
-      } else if (spec.dive ? !game.deepAt(tx + 0.5, tz + 0.5) : !tile.water) return false;
+      } else if (spec.dive ? !game.deepAt(tx + 0.5, tz + 0.5) : !tile.water || Math.abs(tile.h - game.waterAt(x, z)) > 0.5) return false; // one level of water under it
     }
   }
   return true;

@@ -236,6 +236,7 @@ export class Hud {
     this.hunger = segments($('hunger'));
     this.thirst = segments($('thirst'));
     this.stamina = segments($('stamina'));
+    this.mana = segments($('mana'));
     this.air = segments($('air'));
     this.fuel = segments($('fuel'));
     this.condition = segments($('condition'));
@@ -347,8 +348,10 @@ export class Hud {
       motorbike: 'Riding the motorbike. F to get off',
       car: 'Driving. F to get out',
       tractor: 'On the tractor: it climbs ledges. F to get off',
-      tank: 'In the tank: its armor takes most of a blow. F to get out',
+      tank: 'In the tank: click fires the cannon, and it grinds its way through trees and up slopes. F to get out',
       plane: ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the aircraft: Space or a push forward takes off. F to get out',
+      helicopter: ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the helicopter: Space or a push forward lifts off. F to get out',
+      jetski: 'Riding the jet ski. F to get off',
     };
     const status = $('status');
     // the harsh regions come first: they kill fastest
@@ -376,6 +379,10 @@ export class Hud {
     setBar(this.hunger, p.hunger);
     setBar(this.thirst, p.thirst);
     setBar(this.stamina, p.stamina, g.maxStamina);
+    setBar(this.mana, p.mana ?? 0, g.maxMana);
+    // the bars are always ten segments; the tip gives the real numbers, which grow large by level 1000
+    $('hearts').dataset.tip = `${Math.ceil(p.health)} / ${Math.round(g.maxHealth)} health`;
+    $('mana').dataset.tip = `${Math.floor(p.mana ?? 0)} / ${Math.round(g.maxMana)} mana. Active skills cost mana`;
     this.refreshVehicle();
     const pr = g.progress, need = xpToNext(pr.level), points = pr.statPoints + pr.skillPoints;
     this.gear.forEach((slot, i) => {

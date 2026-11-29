@@ -302,9 +302,14 @@ const WRAP = 0x5c3a20, GOLD = 0xf2c94c;
 const handle = (v, top = 11) => v.box(0, 0, 0, 0, top, 0, HANDLE).set(0, 0, 0, WRAP).box(0, 2, 0, 0, 3, 0, WRAP).box(0, top - 4, 0, 0, top, 0, tone(HANDLE, 1.14));
 // axe: a bearded head with a bright cutting edge, a dark socket and a poll behind the shaft
 const axe = (c) => handle(new Vox())
-  .box(1, 7, 0, 3, 10, 0, c).box(1, 7, 0, 1, 10, 0, tone(c, 0.72)).box(2, 5, 0, 3, 6, 0, c).set(3, 11, 0, c)
-  .box(4, 5, 0, 4, 11, 0, tone(c, 1.22)).set(4, 4, 0, tone(c, 1.22))
-  .box(-1, 8, 0, -1, 9, 0, tone(c, 0.72)).set(0, 9, 0, WRAP)
+  .box(1, 7, 0, 3, 10, 0, c)
+  .box(1, 7, 0, 1, 10, 0, tone(c, 0.72))
+  .box(2, 5, 0, 3, 6, 0, c)
+  .set(3, 11, 0, c)
+  .box(4, 5, 0, 4, 11, 0, tone(c, 1.22))
+  .set(4, 4, 0, tone(c, 1.22))
+  .box(-1, 8, 0, -1, 9, 0, tone(c, 0.72))
+  .set(0, 9, 0, WRAP)
   .build(0.1);
 // pickaxe: a curved head, thick at the eye and drawn out to two bright points
 const pickaxe = (c) => handle(new Vox())
@@ -387,7 +392,7 @@ export function buildItemModels(world) {
   for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
     'lantern', 'kelp', 'clam', 'coral']) use(id);
   // a vehicle in the hand is a small copy of the one in the world
-  for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane']) use(id, id + '#item');
+  for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter']) use(id, id + '#item');
   for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'spire', 'spire_red', 'pitch_ridge',
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
@@ -395,7 +400,8 @@ export function buildItemModels(world) {
     'parcel', 'saddle', 'horse_armor', 'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
     'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
-    'armor_plate', 'turret', 'cannon', 'airframe', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank']) use(id);
+    'armor_plate', 'turret', 'cannon', 'airframe', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank',
+    'jetski_hull', 'heli_frame', 'rotor', 'landing_skids']) use(id);
   use('fence', 'fence_post');
   use('flower', 'flower0');
   use('fiber', 'tallgrass');

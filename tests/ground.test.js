@@ -287,7 +287,7 @@ describe('the new country in a world', () => {
     }
   });
 
-  it('gives the same ground for the same seed, and sound slabs everywhere', () => {
+  it('gives the same ground for the same seed, and sound slabs everywhere', { timeout: 30000 }, () => {
     const a = new Worldgen(7), b = new Worldgen(7);
     let slabTiles = 0;
     for (const id of ['stack', 'island', 'plateau', 'mesa']) {

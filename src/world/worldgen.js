@@ -39,7 +39,10 @@ export class Worldgen {
     this.forms = new Landforms({
       seed: this.seed, sea: this.type.sea, rugged: this.type.rugged,
       continent: (x, z) => this.continent(x, z), plain: (x, z) => this.plain(x, z),
+      // tiles the player has changed in a world saved before rivers: a river does not flood them
+      keepDry: (x, z) => !!this.keepDry?.(x, z),
     });
+    this.keepDry = null;
     // Each world has exactly one frozen region and one volcanic region, on roughly opposite sides.
     // They are put where there is the most land, so neither is lost at sea.
     const start = hash2(this.seed, 1, 900) * Math.PI * 2;
@@ -318,6 +321,10 @@ export class Worldgen {
     if (frost <= 0 && heat <= 0 && !ice && !lava && biome !== 'mountain' && biome !== 'snow') {
       const form = this.forms.at(x, z, { h, water, salt, bed });
       if (form) {
+        if (form.water) {
+          water = true; // a river
+          salt = shore = false;
+        }
         if (form.dry) {
           water = salt = shore = false;
           bed = null;

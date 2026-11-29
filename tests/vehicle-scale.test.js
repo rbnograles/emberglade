@@ -44,15 +44,21 @@ const toasts = (g) => {
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
 
 describe('real scale and footprints', () => {
-  const LENGTHS = { motorbike: 2.2, trail_cart: 3.2, tractor: 4.0, car: 4.5, boat: 5.0, tank: 6.5, submarine: 8.0, plane: 9.0 };
+  // end to end, propellers and rotors included: a helicopter's rotor reaches well past its nose
+  const LENGTHS = { motorbike: 2.2, jetski: 3.5, trail_cart: 3.2, tractor: 4.0, car: 4.5, boat: 5.0, tank: 6.5, submarine: 8.0, plane: 9.0, helicopter: 11.25 };
+  let built = null;
+  const models = () => (built ??= buildModels()); // every sculpture, made once for these
+  // a moving part is built where it sits on the vehicle, so the whole thing is the body and its rig
   const span = (model, axis) => {
     let lo = Infinity, hi = -Infinity;
-    for (let i = axis; i < model.pos.length; i += 3) { lo = Math.min(lo, model.pos[i]); hi = Math.max(hi, model.pos[i]); }
+    for (const m of [model, ...(model.rig ?? []).map((p) => p.model)]) {
+      for (let i = axis; i < m.pos.length; i += 3) { lo = Math.min(lo, m.pos[i]); hi = Math.max(hi, m.pos[i]); }
+    }
     return hi - lo;
   };
 
   it('sculpts every finished vehicle at its real length, a metre to the tile', () => {
-    const world = buildModels();
+    const world = models();
     for (const [kind, metres] of Object.entries(LENGTHS)) {
       expect(Math.abs(span(world.get(kind), 0) - metres), `${kind} is ${span(world.get(kind), 0).toFixed(2)} m long`).toBeLessThanOrEqual(0.25);
       expect(VEHICLES[kind].modelSize, kind).toBeGreaterThan(0.16);
@@ -65,20 +71,34 @@ describe('real scale and footprints', () => {
 
   it('gives every kind a footprint that matches its sculpture', () => {
     const pick = (key) => Object.fromEntries(Object.entries(VEHICLES).filter(([, s]) => s.parts).map(([k, s]) => [k, s[key]])); // the built ones; mounts have their own test
-    expect(pick('halfLength')).toEqual({ motorbike: 1.1, trail_cart: 1.6, tractor: 2, car: 2.25, boat: 2.5, tank: 3.25, submarine: 4, plane: 4.5 });
-    expect(pick('halfWidth')).toEqual({ motorbike: 0.4, trail_cart: 0.9, tractor: 1.1, car: 1, boat: 1.1, tank: 1.6, submarine: 1.3, plane: 5.5 });
+    expect(pick('halfLength')).toEqual({ motorbike: 1.1, trail_cart: 1.6, tractor: 2, car: 2.25, boat: 2.5, tank: 3.25, submarine: 4, plane: 4.5, jetski: 1.75, helicopter: 4.5 });
+    expect(pick('halfWidth')).toEqual({ motorbike: 0.4, trail_cart: 0.9, tractor: 1.1, car: 1, boat: 1.1, tank: 1.6, submarine: 1.3, plane: 5.5, jetski: 0.5, helicopter: 1.25 });
+    // the helicopter's footprint is its cabin, boom and skids: the rotor turns high over everything
+    const body = (axis) => {
+      const m = models().get('helicopter');
+      let lo = Infinity, hi = -Infinity;
+      for (let i = axis; i < m.pos.length; i += 3) { lo = Math.min(lo, m.pos[i]); hi = Math.max(hi, m.pos[i]); }
+      return [lo, hi];
+    };
+    expect(body(0)[0]).toBeGreaterThanOrEqual(-4.5);
+    expect(body(0)[1]).toBeLessThanOrEqual(4.5);
+    expect(body(2)[0]).toBeGreaterThanOrEqual(-1.25);
+    expect(body(2)[1]).toBeLessThanOrEqual(1.25);
   });
 
-  it('shows the aircraft growing at every step of its build', () => {
-    const world = buildModels(), parts = VEHICLES.plane.parts;
-    let last = 0;
-    for (let stage = 0; stage < parts.length; stage++) {
-      const model = world.get('plane@' + stage);
-      expect(model, 'plane@' + stage).toBeTruthy();
-      expect(model.pos.length, 'plane@' + stage).toBeGreaterThan(last);
-      last = model.pos.length;
+  it('shows the aircraft, the helicopter and the jet ski growing at every step of their builds', () => {
+    const world = models();
+    const size = (model) => model.pos.length + (model.rig ?? []).reduce((n, p) => n + p.model.pos.length, 0); // moving parts count
+    for (const kind of ['plane', 'helicopter', 'jetski']) {
+      let last = 0;
+      for (let stage = 0; stage < VEHICLES[kind].parts.length; stage++) {
+        const model = world.get(kind + '@' + stage);
+        expect(model, kind + '@' + stage).toBeTruthy();
+        expect(size(model), kind + '@' + stage).toBeGreaterThan(last);
+        last = size(model);
+      }
+      expect(size(world.get(kind)), kind).toBeGreaterThan(last);
     }
-    expect(world.get('plane').pos.length).toBeGreaterThan(last);
   });
 
   it('needs the whole footprint clear, whichever way the vehicle points', () => {

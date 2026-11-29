@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
+import { Vox } from './voxel.js';
+import { DEFAULT_LOOK } from '../game/looks.js';
+import { OUTFITS } from '../game/outfits.js';
 
 export const FIRST_PERSON_FOV = 72;
 export const FIRST_PERSON_EYE = 1.42;
@@ -8,14 +11,93 @@ const CENTER_AIM = new THREE.Vector2(0, 0);
 const DIRECTION = new THREE.Vector3();
 const LOOK_AT = new THREE.Vector3();
 
+/**
+ * Selects normalized device coordinates (NDC) for raycasting based on the active camera view.
+ *
+ * How: Returns the fixed center-screen vector `(0, 0)` when first-person is active, or passes
+ * through the caller's pointer `mouse` vector in third-person mode without mutating it.
+ * Why: First-person interactions always target what sits under the centered crosshair regardless
+ * of prior mouse coordinates or touch tap positions.
+ * Benefits: Prevents touch taps or stale cursor positions from mis-aiming first-person actions.
+ *
+ * @param {boolean} firstPerson - Whether first-person view mode is currently active.
+ * @param {THREE.Vector2} mouse - Current third-person pointer position in NDC space.
+ * @returns {THREE.Vector2} Aim coordinates in normalized device space.
+ */
 export const aimNdc = (firstPerson, mouse) => (firstPerson ? CENTER_AIM : mouse);
 
+/**
+ * Computes first-person presentation flags for player body visibility and held viewmodel rendering.
+ *
+ * How: Hides the third-person character mesh whenever first-person is active or the player rides
+ * an enclosed vehicle, and enables the camera-attached first-person item/hand viewmodel in first person.
+ * Why: Prevents the character's head or torso from clipping into the near plane of the eye camera.
+ * Benefits: Centralizes visibility rules into a pure helper shared by the frame loop and unit tests.
+ *
+ * @param {boolean} active - Whether first-person mode is enabled.
+ * @param {object|null} [vehicleSpec=null] - Specification of the vehicle currently ridden, if any.
+ * @returns {{ hidePlayer: boolean, showItem: boolean, eyeLift: number }} Presentation flags.
+ */
 export const firstPersonPresentation = (active, vehicleSpec = null) => ({
   hidePlayer: !!active || !!vehicleSpec?.enclosed,
   showItem: !!active,
   eyeLift: 0,
 });
 
+/**
+ * Classifies a first-person primary action into an animation profile (`'attack'`, `'dig'`, or `'mine'`).
+ *
+ * How: Evaluates whether a target creature is being struck, whether terrain or resource objects are
+ * being dug/harvested versus mined/chopped, and falls back to the held item's tool/weapon category
+ * when swinging through open air.
+ * Why: Attacking enemies, digging soft ground/crops, and mining rock/trees each have distinct physical
+ * weight and arc trajectories in first-person view.
+ * Benefits: Keeps action classification deterministic, pure, and testable without coupling to Three.js.
+ *
+ * @param {object} [context={}] - Action context describing the target and equipped item.
+ * @param {boolean} [context.foe=false] - True when attacking a creature, wildlife, fish, or keeper.
+ * @param {object|null} [context.heldDef=null] - Item definition from `ITEMS` for the equipped slot.
+ * @param {boolean} [context.minesGround=false] - True when the swing targets terrain blocks.
+ * @param {string|null} [context.blockTool=null] - Preferred tool for the targeted block material (e.g. `'shovel'`, `'pickaxe'`).
+ * @param {string|null} [context.objectTool=null] - Preferred tool for the targeted world object, if any.
+ * @param {string|null} [context.objectType=null] - Object id on the targeted tile (e.g. `'soil'`, `'bush'`).
+ * @returns {'attack'|'dig'|'mine'} The first-person swing animation profile to play.
+ */
+export function firstPersonSwingKind({
+  foe = false,
+  heldDef = null,
+  minesGround = false,
+  blockTool = null,
+  objectTool = null,
+  objectType = null,
+} = {}) {
+  if (foe) return 'attack';
+  if (minesGround) return blockTool === 'shovel' || heldDef?.tool === 'shovel' ? 'dig' : 'mine';
+  if (objectType === 'soil' || objectType === 'tallgrass' || objectType === 'bush' || objectType === 'bush_bare' || objectType === 'flower') {
+    return 'dig';
+  }
+  if (objectTool === 'pickaxe' || objectTool === 'axe') return 'mine';
+  if (heldDef?.weapon) return 'attack';
+  if (heldDef?.tool === 'pickaxe' || heldDef?.tool === 'axe') return 'mine';
+  if (heldDef?.tool === 'shovel' || heldDef?.tool === 'hoe') return 'dig';
+  return 'attack';
+}
+
+/**
+ * Positions and orients the shared scene camera at the player's first-person eye level.
+ *
+ * How: Places the camera at `(player.x, player.y + FIRST_PERSON_EYE, player.z)`, clamps pitch to
+ * avoid gimbal inversion, aims along the yaw/pitch unit vector via reusable scratch vectors, and
+ * enforces `FIRST_PERSON_FOV`.
+ * Why: Keeps camera placement zero-allocation per frame while cleanly overriding third-person orbit math.
+ * Benefits: Produces crisp, responsive head look without garbage-collection jitter or camera flips.
+ *
+ * @param {THREE.PerspectiveCamera} camera - The active Three.js scene camera.
+ * @param {{ x: number, y: number, z: number }} player - Player world coordinates.
+ * @param {number} yaw - Horizontal look angle in radians.
+ * @param {number} pitch - Vertical look angle in radians.
+ * @returns {void}
+ */
 export function placeFirstPersonCamera(camera, player, yaw, pitch) {
   const clamped = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch));
   const flat = Math.cos(clamped);
@@ -29,26 +111,100 @@ export function placeFirstPersonCamera(camera, player, yaw, pitch) {
   }
 }
 
-const REST_TOOL = [-0.35, -0.65, 0.18];
-const REST_ITEM = [-0.1, -0.45, 0];
+// Resting transforms inside `group` (at [0.38, -0.32, -0.7]) so tools, items, and the bare hand
+// sit comfortably in the lower-right corner without encroaching on the centered crosshair.
+const REST_TOOL = { pos: [0.21, -0.14, -0.16], rot: [0.1, 1.85, -0.25], order: 'YXZ' };
+const REST_ITEM = { pos: [0.16, -0.05, -0.14], rot: [-0.1, -0.45, 0], order: 'XYZ' };
+const REST_HAND = { pos: [0.22, -0.17, -0.14], rot: [-0.95, 0.3, 0.15], order: 'YXZ' };
+
+// Swing motion envelopes per action profile: fast strike curve peaking early on impact and easing home.
+const SWING_PROFILES = {
+  attack: {
+    tool: { pos: [-0.22, -0.03, -0.22], rot: [0.18, 0.52, -1.08], windY: 0.01, windZ: 0.08 },
+    item: { pos: [-0.18, -0.04, -0.2], rot: [-0.85, 0.45, 0.35], windY: 0.01, windZ: -0.05 },
+    hand: { pos: [-0.2, 0.06, -0.26], rot: [-0.55, 0.38, 0.25], windY: 0.01, windZ: -0.06 },
+  },
+  dig: {
+    tool: { pos: [-0.14, -0.12, -0.2], rot: [0.12, 0.24, -1.18], windY: 0.02, windZ: 0.12 },
+    item: { pos: [-0.14, -0.1, -0.18], rot: [-0.95, 0.32, 0.28], windY: 0.02, windZ: -0.08 },
+    hand: { pos: [-0.15, -0.08, -0.22], rot: [-0.72, 0.26, 0.2], windY: 0.01, windZ: -0.08 },
+  },
+  mine: {
+    tool: { pos: [-0.15, -0.11, -0.21], rot: [0.14, 0.26, -1.32], windY: 0.045, windZ: 0.24 },
+    item: { pos: [-0.15, -0.09, -0.19], rot: [-1.05, 0.34, 0.3], windY: 0.035, windZ: -0.12 },
+    hand: { pos: [-0.16, -0.07, -0.24], rot: [-0.82, 0.28, 0.22], windY: 0.04, windZ: -0.14 },
+  },
+};
+
 // A bow or crossbow is held up nearer the middle, turned to point where the crosshair is; drawn, it
 // comes in closer and squarer to the eye. [x, y, z] offsets from the held item's corner, and turns.
 const BOW_REST = { at: [-0.16, 0.02, 0], turn: 1.2, cant: 0.32 };
 const BOW_DRAWN = { at: [-0.3, 0.07, 0.05], turn: 1.45, cant: 0.12 };
 
+/**
+ * Builds the voxel forearm and fist geometry used when the player is empty-handed in first person.
+ *
+ * How: Sculpts a shaded cuff/sleeve base and forearm/fist box along `+Y` using `Vox` so its vertex
+ * colors and crease shading match every other sculpture in the game.
+ * Why: Empty-handed attacking, digging, and mining need a visible limb in first-person view so the
+ * player receives immediate visual swing feedback even with no tool equipped.
+ * Benefits: Reuses the project's `Vox` pipeline, matches the player's customized skin/shirt/outfit
+ * colors, and pivots cleanly at the base of the forearm.
+ *
+ * @param {object} [look=DEFAULT_LOOK] - Normalized player appearance object containing skin/shirt/outfit colors.
+ * @returns {THREE.BufferGeometry} Built voxel geometry for the first-person bare hand.
+ */
+function buildHandGeometry(look = DEFAULT_LOOK) {
+  const skin = look?.skin ?? DEFAULT_LOOK.skin;
+  const sleeve = (look?.outfit && OUTFITS[look.outfit]?.primary) || look?.shirt || DEFAULT_LOOK.shirt;
+  const model = new Vox()
+    .box(0, 0, 0, 2, 2, 2, sleeve)
+    .box(0, 3, 0, 2, 7, 2, skin)
+    .build(0.05, { jitter: 0.02 });
+  return toGeometry(model);
+}
+
+/**
+ * Manages the camera-mounted first-person viewmodel (held items, bows/crossbows, and bare hand).
+ *
+ * How: Attaches a `THREE.Group` to the scene camera with depth-test-disabled meshes rendered last
+ * (`renderOrder >= 100`), caches normalized item geometries keyed by `(id, grip kind)`, displays
+ * either the held item or the player's bare hand, and drives distinct swing/draw/kick animations.
+ * Why: Keeping viewmodel geometry attached to the camera prevents nearby terrain from clipping into
+ * held tools while guaranteeing zero world-state side effects.
+ * Benefits: Supports smooth attacking, digging, and mining animations for both tools and bare hands,
+ * preserves bow drawing mechanics, and avoids per-frame allocations.
+ */
 export class FirstPersonItem {
-  constructor(camera, itemModels) {
+  /**
+   * Initializes the first-person viewmodel group, meshes, caches, and initial bare-hand look.
+   *
+   * How: Creates the camera-child group plus separate meshes for the held item, nocked arrow, and
+   * bare hand so empty-handed visibility never conflicts with held-item visibility state.
+   * Why: Separating `this.mesh` and `this.hand` preserves existing contracts (`mesh.visible === false`
+   * when nothing is held) while allowing a visible, animatable bare hand.
+   * Benefits: Zero geometry leaks on item switches and clean cleanup on `dispose()`.
+   *
+   * @param {THREE.Camera} camera - Scene camera to attach the viewmodel group to.
+   * @param {Map<string, object>} itemModels - Map of item IDs to built voxel mesh buffers.
+   * @param {object} [look=DEFAULT_LOOK] - Initial player appearance colors for the bare hand.
+   */
+  constructor(camera, itemModels, look = DEFAULT_LOOK) {
     this.itemModels = itemModels;
     this.cache = new Map();
     this.heldKey = null;
     this.isTool = false;
+    this.isBow = false;
     this.swing = 0;
+    this.swingDuration = 0.28;
+    this.swingKind = 'attack';
     this.draw = 0; // how far the bow is drawn, 0 to 1
     this.kick = 0; // the jolt of a shot, fading
     this.clock = 0;
+    this.lookKey = null;
     // the arrow on the string while a bow is drawn, one shape per kind of arrow
     this.nockShapes = new Map();
-    this.nock = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, depthTest: false, depthWrite: false }));
+    this.nock = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, depthTest: false, depthWrite: false, transparent: true }));
     this.nock.renderOrder = 101;
     this.nock.frustumCulled = false;
     this.nock.visible = false;
@@ -58,20 +214,70 @@ export class FirstPersonItem {
       vertexColors: true,
       depthTest: false,
       depthWrite: false,
+      transparent: true, // opaque meshes draw before the transparent sun and moon sprites, which would then paint over the held item
     }));
     this.mesh.visible = false;
     this.mesh.renderOrder = 100;
     this.mesh.frustumCulled = false;
-    this.group.add(this.mesh);
+    this.hand = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({
+      vertexColors: true,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true, // opaque meshes draw before the transparent sun and moon sprites, which would then paint over the held item
+    }));
+    this.hand.renderOrder = 100;
+    this.hand.frustumCulled = false;
+    this.hand.visible = true;
+    this.group.add(this.mesh, this.hand);
     this.mesh.add(this.nock);
+    this.setLook(look);
+    this.rest();
     camera.add(this.group);
   }
 
+  /**
+   * Updates the bare-hand voxel geometry colors to match the player's current appearance.
+   *
+   * How: Hashes the resolved skin and sleeve colors into `lookKey`, rebuilding and disposing the old
+   * hand geometry only when either color actually changes.
+   * Why: Character customization and crafted outfits change skin and sleeve tones mid-session.
+   * Benefits: Keeps the first-person arm visually synchronized with the character model without
+   * rebuilding geometry every frame.
+   *
+   * @param {object} [look=DEFAULT_LOOK] - Player appearance configuration.
+   * @returns {void}
+   */
+  setLook(look = DEFAULT_LOOK) {
+    const skin = look?.skin ?? DEFAULT_LOOK.skin;
+    const sleeve = (look?.outfit && OUTFITS[look.outfit]?.primary) || look?.shirt || DEFAULT_LOOK.shirt;
+    const nextKey = `${skin}:${sleeve}`;
+    if (nextKey === this.lookKey) return;
+    this.lookKey = nextKey;
+    const old = this.hand.geometry;
+    this.hand.geometry = buildHandGeometry(look);
+    old?.dispose();
+  }
+
+  /**
+   * Resets the active viewmodel (`mesh` and `hand`) to its exact resting position and orientation.
+   *
+   * How: Delegates to `aimBow()` when holding a bow/crossbow, or applies the exact `REST_TOOL`,
+   * `REST_ITEM`, and `REST_HAND` transforms and rotation orders.
+   * Why: Guarantees that once a swing finishes (`swing === 0`), the viewmodel snaps to deterministic
+   * resting coordinates with zero accumulated floating-point drift.
+   * Benefits: Keeps resting alignment crisp and predictable across repeated swings and tests.
+   *
+   * @returns {void}
+   */
   rest() {
+    this.hand.position.set(...REST_HAND.pos);
+    this.hand.rotation.order = REST_HAND.order;
+    this.hand.rotation.set(...REST_HAND.rot);
     if (this.isBow) return this.aimBow();
-    this.mesh.position.set(0, 0, 0);
-    this.mesh.rotation.order = 'XYZ';
-    this.mesh.rotation.set(...(this.isTool ? REST_TOOL : REST_ITEM));
+    const pose = this.isTool ? REST_TOOL : REST_ITEM;
+    this.mesh.position.set(...pose.pos);
+    this.mesh.rotation.order = pose.order;
+    this.mesh.rotation.set(...pose.rot);
   }
 
   // The bow, between resting and fully drawn; a fully drawn bow trembles a little, and a shot kicks.
@@ -108,52 +314,140 @@ export class FirstPersonItem {
     this.nock.visible = false;
   }
 
+  /**
+   * Synchronizes the first-person viewmodel with the currently equipped hotbar item.
+   *
+   * How: Hides `mesh` and shows `hand` when `id` is null; otherwise caches a normalized geometry
+   * (pivoted near the lower grip for melee tools/weapons so swings pivot naturally around the wrist)
+   * and displays `mesh` while hiding `hand`.
+   * Why: Switching hotbar slots happens constantly during gameplay, so geometries must be cached
+   * and reused without recreating buffers or disturbing bow poses.
+   * Benefits: Zero allocation after first equip, proper grip-pivoted swings, and seamless fallback
+   * to the player's bare hand when empty-handed.
+   *
+   * @param {string|null} id - Item identifier from `ITEMS`, or null for bare hands.
+   * @param {boolean|'bow'} [isTool=false] - Tool/weapon classification (`'bow'`, `true`, or `false`).
+   * @returns {void}
+   */
   setHeld(id, isTool = false) {
     if (!id) {
       this.heldKey = null;
+      this.isTool = false;
+      this.isBow = false;
       this.mesh.visible = false;
+      this.nock.visible = false;
+      this.hand.visible = true;
+      if (this.swing <= 0) this.rest();
       return;
     }
-    const key = `${id}:${isTool === 'bow' ? 'bow' : isTool ? 'tool' : 'item'}`;
+    const kindTag = isTool === 'bow' ? 'bow' : isTool ? 'tool' : 'item';
+    const key = `${id}:${kindTag}`;
     this.isBow = isTool === 'bow';
     this.isTool = !!isTool;
     if (!this.cache.has(key)) {
       const geometry = toGeometry(this.itemModels.get(id)).clone();
       geometry.computeBoundingBox();
-      const size = geometry.boundingBox.getSize(new THREE.Vector3());
-      const centre = geometry.boundingBox.getCenter(new THREE.Vector3());
-      const scale = 0.62 / Math.max(size.x, size.y, size.z);
-      geometry.translate(-centre.x, -centre.y, -centre.z);
+      const bounds = geometry.boundingBox;
+      const size = bounds.getSize(new THREE.Vector3());
+      const centre = bounds.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const targetSize = this.isBow ? 0.62 : this.isTool ? 0.44 : 0.30;
+      const scale = targetSize / maxDim;
+      // Tools and weapons pivot near the lower grip so swings arc from the wrist rather than the head.
+      const pivotY = kindTag === 'tool' ? bounds.min.y + size.y * 0.2 : centre.y;
+      geometry.translate(-centre.x, -pivotY, -centre.z);
       geometry.scale(scale, scale, scale);
       this.cache.set(key, geometry);
     }
     this.heldKey = key;
     this.mesh.geometry = this.cache.get(key);
     this.mesh.visible = true;
-    this.mesh.scale.setScalar(this.isBow ? 1.3 : this.isTool ? 1.15 : 0.75);
+    this.hand.visible = false;
+    this.mesh.scale.setScalar(this.isBow ? 1.3 : 1);
     if (!this.isBow) this.nock.visible = false;
-    this.rest();
+    if (this.swing <= 0) this.rest();
   }
 
-  startSwing() {
-    if (this.mesh.visible && !this.isBow) this.swing = 1;
+  /**
+   * Starts a first-person swinging animation for attacking, digging, or mining.
+   *
+   * How: Activates `swing = 1` whenever either a non-bow item or the bare hand is active, storing
+   * the swing profile (`'attack'`, `'dig'`, or `'mine'`) and pacing duration slightly inside `duration`.
+   * Why: Keeps continuous swings synced to `game.swingTime` (including swift enhancements) and ensures
+   * empty-handed punching/digging/mining animates identically to tool swings.
+   * Benefits: Responsive visual feedback across every melee, digging, mining, and air-swing action.
+   *
+   * @param {'attack'|'dig'|'mine'|string} [kind='attack'] - Swing motion profile to animate.
+   * @param {number} [duration=0.28] - Cooldown window in seconds used to pace the swing arc.
+   * @returns {void}
+   */
+  startSwing(kind = 'attack', duration = 0.28) {
+    if (this.isBow || (!this.mesh.visible && !this.hand.visible)) return;
+    this.swingKind = SWING_PROFILES[kind] ? kind : 'attack';
+    this.swingDuration = Math.max(0.12, (duration || 0.28) * 0.92);
+    this.swing = 1;
   }
 
+  /**
+   * Advances the active first-person viewmodel animations (swing arc, bow kick, and draw shake).
+   *
+   * How: Steps `swing` and `kick` timers, resets to the canonical resting pose, and if `swing > 0`
+   * applies an asymmetric fast-strike/smooth-return envelope (`sin(t^0.72 * PI)`) plus a brief
+   * early wind-up to either the held item or the bare hand according to `swingKind`.
+   * Why: Applying offsets on top of `rest()` each frame prevents cumulative drift and cleanly handles
+   * mid-swing item swaps or framerate spikes.
+   * Benefits: Crisp, weightful motion for attacks, digging, and mining that always returns exactly to rest.
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   * @returns {void}
+   */
   update(dt) {
     this.clock += dt;
-    this.swing = Math.max(0, this.swing - dt * 4);
+    const step = dt / (this.swingDuration || 0.28);
+    this.swing = Math.max(0, this.swing - step);
     this.kick = Math.max(0, this.kick - dt * 5);
     this.rest();
-    if (this.swing > 0) {
-      const arc = Math.sin(this.swing * Math.PI);
-      this.mesh.rotation.x -= arc * 0.8;
-      this.mesh.rotation.z -= arc * 0.65;
+    if (this.swing > 0 && !this.isBow) {
+      const t = 1 - this.swing;
+      const strike = Math.sin(Math.pow(t, 0.72) * Math.PI);
+      const wind = t < 0.22 ? Math.sin((t / 0.22) * Math.PI) : 0;
+      const profile = SWING_PROFILES[this.swingKind] ?? SWING_PROFILES.attack;
+      if (this.mesh.visible) {
+        const cfg = this.isTool ? profile.tool : profile.item;
+        this.mesh.position.x += cfg.pos[0] * strike;
+        this.mesh.position.y += cfg.pos[1] * strike + cfg.windY * wind;
+        this.mesh.position.z += cfg.pos[2] * strike;
+        this.mesh.rotation.x += cfg.rot[0] * strike;
+        this.mesh.rotation.y += cfg.rot[1] * strike;
+        this.mesh.rotation.z += cfg.rot[2] * strike + cfg.windZ * wind;
+      } else if (this.hand.visible) {
+        const cfg = profile.hand;
+        this.hand.position.x += cfg.pos[0] * strike;
+        this.hand.position.y += cfg.pos[1] * strike + cfg.windY * wind;
+        this.hand.position.z += cfg.pos[2] * strike;
+        this.hand.rotation.x += cfg.rot[0] * strike;
+        this.hand.rotation.y += cfg.rot[1] * strike;
+        this.hand.rotation.z += cfg.rot[2] * strike + cfg.windZ * wind;
+      }
     }
   }
 
+  /**
+   * Disposes all GPU geometries and materials owned by the first-person viewmodel and detaches it.
+   *
+   * How: Removes `group` from the camera, disposes mesh/hand/nock materials and hand geometry, and
+   * clears all cached item and arrow geometries.
+   * Why: Prevents WebGL buffer/material leaks when scenes or test harnesses are torn down.
+   * Benefits: Clean memory lifecycle verified by unit tests.
+   *
+   * @returns {void}
+   */
   dispose() {
     this.group.removeFromParent();
     this.mesh.material.dispose();
+    this.hand.material.dispose();
+    this.nock.material.dispose();
+    this.hand.geometry.dispose();
     for (const geometry of this.cache.values()) geometry.dispose();
     this.cache.clear();
     for (const geometry of this.nockShapes.values()) geometry.dispose();

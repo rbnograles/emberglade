@@ -1,0 +1,339 @@
+/**
+ * Pure hover-card formatter for living creatures, animals, keepers, fish, and tamed mounts
+ * targeted in the 3D world.
+ *
+ * How it works:
+ * Converts a hovered world target `{ kind, entity }` plus current `game` state into a structured
+ * tooltip descriptor (`{ name, kind, icon, badge, color, stats, wear, traits, note }`) consumed
+ * by `tooltip.js`. It imports only pure game/world data tables and avoids DOM or Three.js
+ * dependencies so formatting rules can be unit-tested directly under Vitest.
+ *
+ * Why this exists:
+ * Keeping tooltip content construction separate from 3D raycasting and DOM rendering preserves
+ * Emberglade's rules-vs-view boundary and prevents duplicated lore/stat formatting logic across
+ * animals, hostile creatures, keepers, fish, and saddled mounts.
+ *
+ * Benefits:
+ * - Uniform hover UI across every living creature and animal in the game.
+ * - Live health, status effect, feeding, taming, and weakness hints at a glance.
+ * - Zero side effects on gameplay state (does not unlock journal pages on distant hover).
+ *
+ * @module ui/creature-tip
+ */
+import { WILDLIFE } from '../game/wildlife.js';
+import { ENEMY_KINDS } from '../game/game.js';
+import { LORE, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
+import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
+import { ITEMS } from '../game/items.js';
+import { VEHICLES } from '../game/vehicle-rules.js';
+import { gearHint } from '../game/encounters.js';
+import { carvingId } from '../game/keepers.js';
+
+const TIER_COLORS = {
+  common: '#c9c2b0',
+  rare: '#7fb8e0',
+  unique: '#b9e89a',
+  legendary: '#f2c94c',
+  mythical: '#e07ad0',
+  absolute: '#ff5a3a',
+};
+
+const THROWS = {
+  spit: 'Spit',
+  pollen: 'Pollen',
+  venom: 'Venom',
+  fire: 'Fire',
+  foxfire: 'Fox-fire',
+  ice: 'Ice shards',
+  barb: 'Barbs',
+  bolt: 'Lightning',
+  wail: 'Wail',
+};
+
+const paceLabel = (speed, thresholdSlow, thresholdFast) => (speed < thresholdSlow ? 'Slow' : speed < thresholdFast ? 'Steady' : 'Fast');
+
+/**
+ * Formats a numeric health value cleanly for display, keeping halves and small positive remainders
+ * visible without ever printing `0` for an entity that is still alive.
+ *
+ * @param {number} value - Current or maximum health points.
+ * @returns {string} Human-readable health number string.
+ */
+export function formatHealth(value) {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  const rounded = Math.round(value * 10) / 10;
+  return String(rounded > 0 ? rounded : 0.1);
+}
+
+/**
+ * Resolves unique, human-readable item names from a drop table (`[[itemId, ...], ...]`).
+ *
+ * @param {Array<Array>} drops - Drop specification tuples whose first entry is an item ID.
+ * @returns {string[]} Deduplicated display names in drop-table order.
+ */
+function dropNames(drops = []) {
+  const seen = new Set();
+  const names = [];
+  for (const [id] of drops) {
+    const name = ITEMS[id]?.name;
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Builds the hover card payload for a wild or tame animal in `game.wildlife.list`.
+ *
+ * How it works:
+ * Reads species metadata from `WILDLIFE`, combines it with live instance flags (`hp`, `tame`,
+ * `grownDay`, `fed`, `harvested`), and produces stats plus an actionable feeding/saddle/breed hint.
+ *
+ * @param {Object} animal - Live animal record from `game.wildlife.list`.
+ * @param {Object} game - Game state used for `day` comparisons.
+ * @param {Function|null} [portrait=null] - Optional callback `(modelId) => string|null` for thumbnails.
+ * @returns {Object|null} Tooltip descriptor for `tooltip.js`, or `null` if unknown species.
+ */
+export function animalTip(animal, game, portrait = null) {
+  const spec = WILDLIFE[animal?.kind];
+  if (!spec) return null;
+  const day = game?.day ?? 1;
+  const maxHp = spec.hp;
+  const hp = Math.max(0, Math.min(maxHp, animal.hp ?? maxHp));
+  const young = (animal.grownDay ?? 0) > day;
+  const daysLeft = young ? Math.max(1, (animal.grownDay ?? day) - day) : 0;
+  const temper = spec.shy >= 4 ? 'Skittish' : spec.shy >= 2 ? 'Wary' : 'Bold';
+  const feedName = spec.feed ? ITEMS[spec.feed]?.name : null;
+  const produceName = spec.produce ? ITEMS[spec.produce]?.name : null;
+  const drops = dropNames(spec.drops);
+
+  const stats = [
+    ['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`],
+    ['Pace', paceLabel(spec.speed, 1, 1.5)],
+    ['Temper', animal.tame ? 'Tame' : temper],
+  ];
+  if (feedName) stats.push(['Likes', feedName]);
+  if (produceName) {
+    const state = young ? 'When grown' : animal.tame ? (animal.harvested === day ? 'Collected today' : 'Ready (F)') : 'When tame';
+    stats.push(['Gives', `${produceName} · ${state}`]);
+  }
+  if (spec.mount) {
+    stats.push(['Mount', VEHICLES[spec.mount]?.name ?? spec.mount]);
+  }
+
+  const traits = [];
+  if (drops.length) traits.push({ label: 'Drops', text: drops.join(', '), tone: 'gold' });
+
+  let note = 'Wild animal.';
+  if (young) {
+    note = `Youngster · ${daysLeft} day${daysLeft > 1 ? 's' : ''} until grown.`;
+  } else if (animal.tame) {
+    if (produceName && animal.harvested !== day) note = `Tame · Press F to collect ${produceName.toLowerCase()}.`;
+    else if (spec.mount) note = 'Tame · Use a saddle (F) to ride.';
+    else if (animal.fed === day) note = 'Tame · Fed today.';
+    else if (feedName) note = `Tame · Feed ${feedName.toLowerCase()} in a closed pen to breed.`;
+    else note = 'Tame · Resting peacefully.';
+  } else if (feedName) {
+    note = `Hold ${feedName.toLowerCase()} and press F to tame.`;
+  } else if (drops.length) {
+    note = 'Wild · Cannot be tamed or penned.';
+  }
+
+  const badge = animal.tame
+    ? { text: young ? 'Tame · Young' : 'Tame', color: '#8be06a' }
+    : young
+      ? { text: 'Young', color: '#f2c94c' }
+      : { text: 'Wild', color: '#cfc7b8' };
+
+  return {
+    name: spec.name,
+    kind: spec.mount ? 'Wild mount' : 'Animal',
+    color: animal.tame ? '#b9e89a' : '#ffe29a',
+    icon: portrait?.(animal.kind) ?? null,
+    badge,
+    stats,
+    wear: maxHp > 0 ? hp / maxHp : undefined,
+    traits,
+    note,
+  };
+}
+
+/**
+ * Builds the hover card payload for a hostile creature in `game.enemies`.
+ *
+ * How it works:
+ * Merges static tier, attack, weakness, resistance, and loot info from `ENEMY_KINDS`, `LORE`,
+ * `ENHANCEMENTS`, and `LOOT` with live health, status effects (`poison`, `slow`), and origin tags.
+ *
+ * @param {Object} enemy - Live enemy entity from `game.enemies`.
+ * @param {Function|null} [portrait=null] - Optional callback `(modelId) => string|null` for thumbnails.
+ * @returns {Object|null} Tooltip descriptor for `tooltip.js`, or `null` if unknown kind.
+ */
+export function enemyTip(enemy, portrait = null) {
+  const spec = ENEMY_KINDS[enemy?.kind];
+  if (!spec) return null;
+  const lore = LORE[enemy.kind] ?? { name: enemy.kind };
+  const maxHp = spec.hp;
+  const hp = Math.max(0, Math.min(maxHp, enemy.hp ?? maxHp));
+  const tier = spec.tier ?? 'common';
+  const tierColor = TIER_COLORS[tier] ?? '#f2c94c';
+  const flags = [];
+  if (spec.sea) flags.push('Sea');
+  if (spec.ranged) flags.push('Ranged');
+  if (enemy.disaster) flags.push('Raid');
+  else if (enemy.home) flags.push('Territory');
+  else if (spec.wanderer) flags.push('Wanderer');
+
+  const stats = [
+    ['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`],
+    ['Damage', formatHealth(spec.damage)],
+    ['Pace', spec.speed >= 3.2 ? 'Very fast' : paceLabel(spec.speed, 2, 2.8)],
+    ['Attack', spec.ranged ? THROWS[spec.shot] ?? 'Ranged' : 'Melee'],
+  ];
+
+  const effects = [];
+  if ((enemy.poison ?? 0) > 0) effects.push('Burning / Poisoned');
+  if ((enemy.slow ?? 0) > 0) effects.push('Chilled');
+  if (effects.length) stats.push(['Status', effects.join(', ')]);
+
+  const traits = [];
+  if (spec.weak && ENHANCEMENTS[spec.weak]) {
+    traits.push({ label: 'Weak to', text: `${ENHANCEMENTS[spec.weak].name} (+50%)`, tone: 'good' });
+  }
+  if (spec.resist && ENHANCEMENTS[spec.resist]) {
+    traits.push({ label: 'Resists', text: `${ENHANCEMENTS[spec.resist].name} (-50%)`, tone: 'warn' });
+  }
+  const drops = dropNames(LOOT[enemy.kind]);
+  if (drops.length) traits.push({ label: 'Drops', text: drops.join(', '), tone: 'gold' });
+
+  return {
+    name: lore.name,
+    kind: `${TIER_NAMES[tier] ?? 'Hostile'} creature · Lv ${levelOf(enemy.kind, tier)}${flags.length ? ' · ' + flags.join(' · ') : ''}`,
+    color: tierColor,
+    icon: portrait?.(enemy.kind) ?? null,
+    badge: { text: TIER_NAMES[tier] ?? 'Hostile', color: tierColor },
+    stats,
+    wear: maxHp > 0 ? hp / maxHp : undefined,
+    traits,
+    note: lore.strong ?? (isGreat(tier) ? 'Great creature.' : ''),
+  };
+}
+
+/**
+ * Builds the hover card payload for an active Site Keeper boss encounter (`game.encounters.active`).
+ *
+ * @param {Object} keeper - Active keeper encounter `{ spec, hp, engaged, warnings }`.
+ * @param {Function|null} [portrait=null] - Optional callback `(modelId) => string|null` for thumbnails.
+ * @returns {Object|null} Tooltip descriptor for `tooltip.js`, or `null` if invalid.
+ */
+export function keeperTip(keeper, portrait = null) {
+  const k = keeper?.spec;
+  if (!k) return null;
+  const maxHp = k.hp;
+  const hp = Math.max(0, Math.min(maxHp, keeper.hp ?? maxHp));
+  const tierLabel = k.tier ? k.tier[0].toUpperCase() + k.tier.slice(1) : 'Site';
+  const stats = [
+    ['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`],
+    ['Site', k.site],
+    ['Habitat', k.habitat],
+    ['State', keeper.engaged ? (keeper.warnings?.length ? `Winding up: ${k.attack}` : 'Awake') : 'Sleeping'],
+  ];
+
+  return {
+    name: k.name,
+    kind: `Site keeper · ${tierLabel} tier`,
+    color: '#ffd24a',
+    icon: portrait?.(carvingId(k)) ?? null,
+    badge: { text: 'Keeper', color: '#ffd24a' },
+    stats,
+    wear: maxHp > 0 ? hp / maxHp : undefined,
+    traits: [{ label: 'Attack', text: k.attack, tone: 'warn' }],
+    note: keeper.engaged ? `Defeat to unlock ${k.name} carving.` : `Wake with ${gearHint(k)}.`,
+  };
+}
+
+/**
+ * Builds the hover card payload for a sea fish in `fish.list`.
+ *
+ * @param {Function|null} [portrait=null] - Optional callback `(modelId) => string|null` for thumbnails.
+ * @returns {Object} Tooltip descriptor for `tooltip.js`.
+ */
+export function fishTip(portrait = null) {
+  return {
+    name: 'Sea fish',
+    kind: 'Sea animal',
+    color: '#f2a03d',
+    icon: portrait?.('fish') ?? null,
+    badge: { text: 'Wild', color: '#8fd0ff' },
+    stats: [
+      ['Temper', 'Skittish'],
+      ['Habitat', 'Open sea'],
+    ],
+    traits: [{ label: 'Drops', text: ITEMS.raw_fish?.name ?? 'Raw fish', tone: 'gold' }],
+    note: 'Darts away when you swim near. LMB when close to catch.',
+  };
+}
+
+/**
+ * Builds the hover card payload for a saddled mount in `game.vehicles`.
+ *
+ * @param {Object} mount - Vehicle record from `game.vehicles` where `VEHICLES[v.kind]?.mount` is true.
+ * @param {Function|null} [portrait=null] - Optional callback `(modelId) => string|null` for thumbnails.
+ * @returns {Object|null} Tooltip descriptor for `tooltip.js`, or `null` if not a mount.
+ */
+export function mountTip(mount, portrait = null) {
+  const spec = VEHICLES[mount?.kind];
+  if (!spec?.mount) return null;
+  const maxHp = spec.maxHp;
+  const hp = Math.max(0, Math.min(maxHp, mount.hp ?? maxHp));
+  const shield = Math.round(((spec.protect ?? 0) + (mount.plate === 'horse_armor' ? 0.25 : 0)) * 100);
+  const lookKey = mount.kind + (mount.coat === 'white' ? '#white' : '') + (mount.plate === 'horse_armor' ? '#barded' : '');
+  const flags = [];
+  if (spec.fly) flags.push('Flies');
+  if (spec.climb) flags.push('Climbs ledges');
+  if (mount.plate === 'horse_armor') flags.push('Armored');
+
+  const stats = [
+    ['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`],
+    ['Speed', String(spec.speed)],
+    ['Shields', `${shield}%`],
+  ];
+
+  return {
+    name: spec.name,
+    kind: `Tamed mount${flags.length ? ' · ' + flags.join(' · ') : ''}`,
+    color: '#b9e89a',
+    icon: portrait?.(lookKey) ?? null,
+    badge: { text: 'Mount', color: '#8be06a' },
+    stats,
+    wear: maxHp > 0 ? hp / maxHp : undefined,
+    traits: [],
+    note: hp <= 0 ? 'Injured · Use a repair kit (F) to mend.' : 'Press F beside it to ride.',
+  };
+}
+
+/**
+ * Dispatches any hovered 3D world target (`{ kind, entity }`) to the matching tooltip formatter.
+ *
+ * Why this exists:
+ * Gives `main.js` and tests a single uniform entry point for all living entities that can be
+ * hovered in the 3D scene.
+ *
+ * @param {{ kind: string, entity: Object }|null} target - Raycast hit descriptor from `hover-target.js`.
+ * @param {Object} game - Live `Game` instance.
+ * @param {{ portrait?: Function|null }} [options] - Optional portrait renderer `(modelId) => string|null`.
+ * @returns {Object|null} Tooltip card descriptor ready for `tooltip.js`, or `null`.
+ */
+export function creatureTip(target, game, options = {}) {
+  if (!target) return null;
+  const portrait = options.portrait ?? null;
+  switch (target.kind) {
+    case 'animal': return animalTip(target.entity, game, portrait);
+    case 'enemy': return enemyTip(target.entity, portrait);
+    case 'keeper': return keeperTip(target.entity, portrait);
+    case 'fish': return fishTip(portrait);
+    case 'mount': return mountTip(target.entity, portrait);
+    default: return null;
+  }
+}

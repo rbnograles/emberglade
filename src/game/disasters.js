@@ -1,5 +1,5 @@
 import { hash2 } from '../core/noise.js';
-import { LORE } from './mythics.js';
+import { LORE, withinReach } from './mythics.js';
 import { ENEMY_KINDS, bodyOf, reachOf } from './game.js';
 import { BOUNTY } from './quests.js';
 import { roomNear } from './territories.js';
@@ -73,7 +73,8 @@ export class Disasters {
     const place = g.gen.settlementsNear(p.x, p.z, DISASTER_REACH).sort((a, b) => dist(a, p.x, p.z) - dist(b, p.x, p.z))[0];
     if (!place) return null;
     const out = new Set(g.enemies.filter((e) => e.home).map((e) => e.home));
-    const t = g.territories.near(place.x, place.z, DISASTER_FROM).filter((x) => !x.sea && g.territories.alive(x) && !out.has(x.key))
+    // the nearest of those within the player's reach (see withinReach)
+    const t = withinReach(g.territories.near(place.x, place.z, DISASTER_FROM).filter((x) => !x.sea && g.territories.alive(x) && !out.has(x.key)), g.progress.level)
       .sort((a, b) => dist(a, place.x, place.z) - dist(b, place.x, place.z))[0];
     if (!t) return null;
     const max = ENEMY_KINDS[t.kind].hp, name = LORE[t.kind].name;

@@ -1,9 +1,9 @@
 import { hash2 } from '../core/noise.js';
-import { BIOMES, SHORE, WATER_COLORS, SEABED_COLORS, LAVA_COLORS, ICE_COLORS } from '../world/biomes.js';
-import { WATER_Y } from '../world/worldgen.js';
+import { BIOMES, SHORE, WATER_COLORS, SEABED_COLORS, LAVA_COLORS, ICE_COLORS, bandOf, WATER_BAND_COLORS, BED_BAND_COLORS } from '../world/biomes.js';
 import { floorOf, solids, BLOCK } from '../world/columns.js';
 import { MATERIALS, materialAt } from '../world/blocks.js';
 import { rgb } from './voxel.js';
+import { FALL_MIN } from '../world/landforms.js';
 
 export const CHUNK = 16;
 
@@ -13,6 +13,10 @@ const SHORE_GROUND = linearPair(SHORE.ground);
 const WATER = linearPair(WATER_COLORS);
 const SIDE_TINT = rgb(0x9a7a5a);
 const SEABED = [rgb(SEABED_COLORS.shallow), rgb(SEABED_COLORS.deep)];
+// the bands of the sea (see biomes.js) in linear colour
+const WATER_BANDS = WATER_BAND_COLORS.map(rgb);
+const BED_BANDS = BED_BAND_COLORS.map(rgb);
+const FALL = rgb(0xe4f4fb); // the sheet of a waterfall
 const LAVA = linearPair(LAVA_COLORS), ICE = linearPair(ICE_COLORS), BOIL = linearPair([0xd9703a, 0xc25a2e]);
 const STONE = linearPair([0xb8b4a8, 0xa39f94]); // bare patches on the tops of the stacks
 const UNDERSIDE = rgb(0x3b3632); // the underside of rock
@@ -115,19 +119,39 @@ export function buildTerrain(gen, cx, cz) {
       const top = [0, 1, 2].map((i) => (sky[0][i] + (sky[1][i] - sky[0][i]) * k) * shade);
       let c;
       if (t.water) {
-        // bed: sandy in the shallows, fading to dark blue-grey in the deep
-        const depth = Math.min(1, (WATER_Y - t.bed) / 9);
-        c = [0, 1, 2].map((i) => (SEABED[0][i] + (SEABED[1][i] - SEABED[0][i]) * depth) * shade);
+        // The sea is read in bands of depth. Fresh water (a pond, a stream, a pool) is smooth: sandy bed
+        // in the shallows, darker where it is deeper.
+        const dep = t.h - t.bed, banded = t.salt && !t.boiling, band = bandOf(dep);
+        const depth = Math.min(1, dep / (t.salt ? 9 : 3));
+        c = banded
+          ? BED_BANDS[band].map((v) => v * shade)
+          : [0, 1, 2].map((i) => (SEABED[0][i] + (SEABED[1][i] - SEABED[0][i]) * depth) * shade);
         // the boiling sea of the volcanic region is a murky orange-red
         const w = t.boiling
           ? [0, 1, 2].map((i) => BOIL[0][i] + (BOIL[1][i] - BOIL[0][i]) * k)
-          : [0, 1, 2].map((i) => (WATER[0][i] + (WATER[1][i] - WATER[0][i]) * k) * (1 - depth * 0.35));
-        // paler where it laps against land: a line of foam along every shore
+          : banded
+            ? WATER_BANDS[band].map((v) => v * (0.97 + 0.06 * k))
+            : [0, 1, 2].map((i) => (WATER[0][i] + (WATER[1][i] - WATER[0][i]) * k) * (1 - depth * 0.35));
+        // paler where it laps against land: a line of foam along every shore; and a fainter line where one
+        // band of depth gives way to the next, brightest at the edge of the shallows where wading ends
         const foam = (gx, gz) => {
-          for (const [ox, oz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) if (!gen.tile(gx + ox, gz + oz).water) return 1.55;
-          return 1;
+          let edge = 1;
+          for (const [ox, oz] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
+            const n = gen.tile(gx + ox, gz + oz);
+            if (!n.water) return 1.55;
+            if (banded && n.salt && !n.boiling) {
+              const nb = bandOf(n.h - n.bed);
+              if (nb !== band) edge = Math.max(edge, Math.min(nb, band) === 0 ? 1.35 : 1.15);
+            }
+          }
+          return edge;
         };
-        water.quad([[x, WATER_Y, z], [x, WATER_Y, z + 1], [x + 1, WATER_Y, z + 1], [x + 1, WATER_Y, z]], [0, 1, 0], w, [foam(x, z), foam(x, z + 1), foam(x + 1, z + 1), foam(x + 1, z)]);
+        water.quad([[x, t.h, z], [x, t.h, z + 1], [x + 1, t.h, z + 1], [x + 1, t.h, z]], [0, 1, 0], w, [foam(x, z), foam(x, z + 1), foam(x + 1, z + 1), foam(x + 1, z)]);
+        // a waterfall: a sheet of water down the edge toward a water tile lower by a tile or more, foamy at its foot
+        [[1, 0, 0], [-1, 0, 1], [0, 1, 2], [0, -1, 3]].forEach(([dx, dz, dir]) => {
+          const n = gen.tile(x + dx, z + dz);
+          if (n.water && t.h - n.h >= FALL_MIN) wall(water, dir, x, z, n.h, t.h, FALL, 1.5, 1);
+        });
       } else {
         // ground under rock keeps its biome's own colour: the bare stone patches belong to the top
         const pair = t.ice ? ICE : t.shore ? SHORE_GROUND : t.slabs ? GROUND[t.biome] : sky;
