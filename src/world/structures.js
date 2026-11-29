@@ -541,6 +541,51 @@ const OUTER_TOWERS = [[-43, -43], [43, -43], [-43, 43], [43, 43], [-43, 0], [43,
 // A square gate tower stands a tile further out, clear of the gatehouse's columns.
 const gateTowers = (square) => (square ? [[-6, 43], [6, 43]] : [[-5, 43], [5, 43]]);
 
+// The plots of a castle's outer ward, from the middle of the castle: every crossing of a grid fifteen
+// tiles apart that is clear of the citadel and of the street to the gate. The plot nearest where that
+// street turns is the market square, the next the inn, the next the chapel; of the rest, every fourth
+// is a field and the others houses.
+function wardPlots(court) {
+  const { dx: cx, dz: cz } = court, gateZ = cz + WALL, streetZ = Math.min(22, gateZ - 6), out = [];
+  for (const dz of [-30, -15, 0, 15, 30]) for (const dx of [-30, -15, 0, 15, 30]) {
+    const x = cx + dx, z = cz + dz;
+    if (Math.abs(x) < 25 && Math.abs(z) < 24) continue;
+    if (dx === 0 && z >= streetZ - 4) continue;
+    if (Math.abs(z - streetZ) <= 4 && x >= Math.min(0, cx) - 5 && x <= Math.max(0, cx) + 5) continue;
+    out.push({ x, z, use: 'house' });
+  }
+  const byStreet = [...out].sort((a, b) => Math.hypot(a.x - cx, a.z - streetZ) - Math.hypot(b.x - cx, b.z - streetZ) || a.x - b.x);
+  ['square', 'inn', 'chapel'].forEach((use, i) => { if (byStreet[i]) byStreet[i].use = use; });
+  out.filter((p) => p.use === 'house').forEach((p, i) => { if (i % 4 === 3) p.use = 'field'; });
+  return out;
+}
+
+// Where a castle's townsfolk stand, from its middle: about the market square, and at the doors of the
+// inn and the chapel.
+export function wardTownsfolk(court) {
+  const plots = wardPlots(court), at = (use) => plots.find((p) => p.use === use);
+  const out = [], sq = at('square');
+  if (sq) for (const [dx, dz] of [[-2, -2], [2, -2], [-3, 1], [3, 1], [0, 3]]) out.push([sq.x + dx, sq.z + dz]);
+  for (const use of ['inn', 'chapel']) {
+    const p = at(use);
+    if (p) out.push([p.x + 2, p.z + 5]);
+  }
+  return out;
+}
+
+// The ward's market square: cobbles round a covered well, stalls at its corners under little roofs,
+// lamps, and flower boxes along its edges.
+function marketSquare(plan, x, z, style) {
+  for (let dz = -4; dz <= 5; dz++) for (let dx = -6; dx <= 6; dx++) plan.floor(x + dx, z + dz, 'stone_floor');
+  well(plan, x, z - 1, style.roof);
+  for (const [dx, dz] of [[-5, -3], [5, -3], [-5, 3], [5, 3]]) {
+    plan.obj(x + dx, z + dz, placed('table'));
+    plan.roof(x + dx, z + dz, style.roof + '_peak_0');
+  }
+  for (const [dx, dz] of [[-6, -4], [6, -4], [-6, 5], [6, 5]]) plan.obj(x + dx, z + dz, placed('lamp'));
+  for (const [dx, dz] of [[-3, -4], [3, -4], [-1, -4], [1, -4]]) plan.obj(x + dx, z + dz, placed('planter'));
+}
+
 // A sheet to draw on whose cells are laid over `under` by lay(), all but those of the citadel's
 // raised court, which the citadel has already drawn.
 function wardSheet(under) {
@@ -656,28 +701,31 @@ function outerWard(plan, court, style) {
   for (let i = 1; i <= court.innerFlights; i++) for (let x = -1; x <= 1; x++)
     plan.obj(x, 14 + i, placed('stone_steps', { rotation: 3 }));
 
-  // Workshops, granaries, dormitories and kitchen gardens fill the ward: a town inside the walls.
-  // Reserve the citadel and the approach before laying out a plot.
-  const town = { base: wall, upper: 'timber_wall', roof: style.roof, floor: 'wood_floor' };
-  let plot = 0;
-  for (const dz of [-30, -15, 0, 15, 30]) for (const dx of [-30, -15, 0, 15, 30]) {
-    const x = cx + dx, z = cz + dz;
-    if (Math.abs(x) < 25 && Math.abs(z) < 24) continue;
-    if (dx === 0 && z >= streetZ - 4) continue;
-    if (Math.abs(z - streetZ) <= 4 && x >= Math.min(0, cx) - 5 && x <= Math.max(0, cx) + 5) continue;
-    const use = plot++ % 4;
-    if (use === 3) {
+  // A town fills the ward: a market square by the main street, an inn and a chapel, and houses in
+  // the manner of a village's, with kitchen gardens between them.
+  const town = { base: wall, upper: 'timber_wall', roof: style.roof, floor: 'wood_floor', spire: style.spire };
+  for (const { x, z, use } of wardPlots(court)) {
+    const roll = (n) => hash2(x * 3 + n, z * 7 - n, 451);
+    if (use === 'square') {
+      marketSquare(plan, x, z, town);
+      continue;
+    }
+    if (use === 'field') {
       field(plan, x, z, () => 0.2);
       plan.obj(x, z, placed('irrigator'));
       continue;
     }
-    timberHouse(plan, { x0: x - 4, x1: x + 4, z0: z - 3, z1: z + 3, front: 's', storeys: 2 + (use === 2), style: town, furnish: use === 2 });
-    plan.obj(x - 2, z, placed(['workbench', 'cabinet', 'bed'][use]));
-    plan.obj(x + 2, z, placed(['campfire', 'chest', 'bed'][use]));
-    floor(x, z + 4);
-    for (let path = -6; path <= 6; path++) floor(x + path, z + 5);
+    if (use === 'chapel') chapel(plan, { x0: x - 3, x1: x + 3, z0: z - 4, z1: z + 4, front: 's', style: town });
+    else if (use === 'inn') inn(plan, { x0: x - 4, x1: x + 4, z0: z - 3, z1: z + 3, front: 's', style: town });
+    else {
+      const narrow = roll(1) < 0.4;
+      timberHouse(plan, { x0: x - (narrow ? 3 : 4), x1: x + (narrow ? 3 : 4), z0: z - 3, z1: z + 3, front: 's', storeys: roll(2) < 0.35 ? 3 : 2,
+        style: { ...town, upper: roll(3) < 0.3 ? 'wood_wall' : town.upper }, gableFront: roll(4) < 0.5, chimney: roll(5) < 0.65, porch: roll(6) < 0.5 });
+    }
+    for (let path = -6; path <= 6; path++) if (!plan.at(x + path, z + 5).obj) floor(x + path, z + 5);
+    if (!plan.at(x, z + 4).obj) floor(x, z + 4);
     plan.obj(x - 5, z + 5, placed('lantern'));
-    plan.obj(x + 5, z + 5, placed('planter'));
+    for (const dx of [-6, 6]) if (!plan.at(x + dx, z).obj && !plan.at(x + dx, z).up) plan.obj(x + dx, z, { t: roll(7 + dx) < 0.5 ? 'tree_oak' : 'bush' });
   }
   // Pines on the broken rock faces soften the boundary between hill and forest.
   for (let i = -WALL; i <= WALL; i += 2) {
@@ -786,6 +834,6 @@ export function planSettlement(seed, cellX, cellZ, natural) {
   // Map searches need only the anchor. Draw the tile plan on first visit.
   let cells;
   const design = castleDesign(seed, cellX, cellZ);
-  return { ...st, court, foot, design, h: base + (FLIGHTS + court.innerFlights) * FLIGHT_HEIGHT, radius: CLIFF_EDGE,
+  return { ...st, court, foot, design, town: wardTownsfolk(court), h: base + (FLIGHTS + court.innerFlights) * FLIGHT_HEIGHT, radius: CLIFF_EDGE,
     spots: [[-2, 9], [2, 9], [0, 0]], get cells() { return cells ??= castle(rand, court, design); } };
 }

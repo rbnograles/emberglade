@@ -77,9 +77,12 @@ const MILITIA_SIGHT = 15; // a village's militia answer for the whole village
 const MILITIA_POSTS = [[-4, 3], [4, -3]]; // where they stand watch, either side of the square
 const GUARD_HIT = 4; // damage of one blow
 const NAMES = ['Ada', 'Bram', 'Cora', 'Dov', 'Esme', 'Finn', 'Greta', 'Hale', 'Ines', 'Joss', 'Kit', 'Lune', 'Mira', 'Nell', 'Odo', 'Pia', 'Quill', 'Rosa', 'Sten', 'Tess'];
-// more names for a castle's archers: a garrison is bigger than a village
+// more names for a castle's archers and townsfolk: a castle is bigger than a village
 const MORE_NAMES = ['Aldo', 'Bryn', 'Cael', 'Dara', 'Edda', 'Fen', 'Gil', 'Hana', 'Ivo', 'Jory', 'Kara', 'Lio', 'Maud', 'Noor', 'Orin', 'Penn', 'Rhea', 'Sol', 'Tam', 'Una',
-  'Vale', 'Wren', 'Yara', 'Zed', 'Alba', 'Bors', 'Cleo', 'Drew', 'Elric', 'Faye', 'Gwen', 'Hugo'];
+  'Vale', 'Wren', 'Yara', 'Zed', 'Alba', 'Bors', 'Cleo', 'Drew', 'Elric', 'Faye', 'Gwen', 'Hugo',
+  // and for the townsfolk of a castle's ward: a castle has more people than names otherwise
+  'Ivy', 'Jude', 'Kai', 'Lena', 'Milo', 'Nia', 'Otto', 'Petra', 'Quin', 'Rafe', 'Sage', 'Teo',
+  'Ula', 'Vera', 'Wynn', 'Xan', 'Yves', 'Zora', 'Arlo', 'Bea', 'Cass', 'Dax', 'Elin', 'Fitz'];
 // Archers keep watch on a castle's wall-walks and shoot whatever comes within sight of them. An
 // arrow loosed at the player strikes for this share of the archer's blow, and flies straight: keep moving.
 const ARCHER_SIGHT = 18, ARCHER_RELOAD = 1.8, ARCHER_HIT = 2, ARCHER_PACE = 0.8, ARCHER_AT_PLAYER = 0.4;
@@ -169,6 +172,17 @@ export function villagersOf(st, seed, from = null) {
       look: { skin: pick(i, SKIN, 322), hair: role === 'elder' ? 0xf2efe6 : pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x3a3040, style: role === 'elder' ? 'long' : pick(i, STYLES, 324) },
     });
   }
+  // a castle's townsfolk, who live and trade in its outer ward, no two of a trade (after everyone
+  // else, so nobody's id moves). They are not of the garrison: the castle's quarrels are not theirs.
+  if (castle) (st.town ?? []).forEach(([dx, dz], k) => {
+    const i = people.length, role = ROLE_IDS[(k + ((hash2(st.x, st.z, seed + 330) * ROLE_IDS.length) | 0)) % ROLE_IDS.length];
+    const home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
+    people.push({
+      id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, sight: MILITIA_SIGHT, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key,
+      home, x: home.x, z: home.z, dir: 0, moving: false, wait: k,
+      look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
+    });
+  });
   return people;
 }
 
