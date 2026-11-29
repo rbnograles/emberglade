@@ -96,6 +96,9 @@ const SFX = {
   // a bow: the creak of the stave bending, the twang of the string, the thunk of a miss going home
   draw: () => { tone(110, 0.45, 'sawtooth', 0.04, 70); noise(0.4, 0.06, 700, 'bandpass'); },
   shoot: () => { tone(260, 0.16, 'triangle', 0.22, -140); noise(0.05, 0.25, 2600, 'highpass'); },
+  // the tank's gun, and its shell bursting
+  cannon: () => { noise(0.35, 0.6, 600); tone(70, 0.3, 'sawtooth', 0.3, -40); noise(0.08, 0.35, 3000, 'highpass'); },
+  boom: () => { noise(0.9, 0.7, 380); tone(55, 0.7, 'sine', 0.45, -30); noise(0.25, 0.3, 1600, 'bandpass', 0.05); },
   thunk: () => { noise(0.05, 0.3, 500); tone(130, 0.07, 'square', 0.1, -50); },
   place: () => { tone(170, 0.12, 'sine', 0.35, -70); noise(0.05, 0.2, 600); },
   craft: () => { tone(520, 0.08, 'triangle', 0.22); tone(780, 0.14, 'triangle', 0.22, 0, 0.08); },

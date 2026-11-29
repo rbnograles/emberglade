@@ -149,6 +149,10 @@ export const RECIPES = [
   { out: 'wing', n: 1, pattern: ['FFF', 'WIW', 'FFF'], station: 'workbench' },
   { out: 'flight_controls', n: 1, shapeless: ['steering_wheel', 'copper_bar', 'fiber', 'fiber', 'stick'], station: 'workbench' },
   { out: 'fuel_tank', n: 1, shapeless: ['empty_canister', 'empty_canister', 'copper_bar', 'iron_bar'], station: 'workbench' },
+  { out: 'jetski_hull', n: 1, pattern: ['I.I', 'IWI', 'III'], station: 'workbench' },
+  { out: 'heli_frame', n: 1, pattern: ['IWI', 'ICI', 'I.I'], station: 'workbench' },
+  { out: 'rotor', n: 1, pattern: ['I.I', '.C.', 'I.I'], station: 'workbench' },
+  { out: 'landing_skids', n: 1, shapeless: ['iron_bar', 'iron_bar', 'iron_bar', 'iron_bar', 'stick', 'stick'], station: 'workbench' },
   { out: 'handlebars', n: 1, pattern: ['|C|', '.|.'], station: 'workbench' },
   { out: 'car_body', n: 1, shapeless: ['iron_bar', 'iron_bar', 'iron_bar', 'iron_bar', 'copper_bar', 'crystal', 'crystal'], station: 'workbench' },
   { out: 'big_wheel', n: 1, pattern: ['WIW', 'I.I', 'WIW'], station: 'workbench' },
@@ -180,6 +184,7 @@ export const RECIPES = [
   { out: 'saddle', n: 1, shapeless: ['leather', 'leather', 'leather', 'fiber', 'iron_bar'], station: 'workbench' },
   { out: 'horse_armor', n: 1, shapeless: ['iron_bar', 'iron_bar', 'iron_bar', 'iron_bar', 'leather', 'leather', 'fiber'], station: 'workbench' },
   { out: 'roasted_corn', n: 1, shapeless: ['corn'], station: 'campfire' },
+  { out: 'roasted_glowcap', n: 1, shapeless: ['glowcap'], station: 'campfire' },
   { out: 'baked_potato', n: 1, shapeless: ['potato'], station: 'campfire' },
   { out: 'vegetable_stew', n: 1, shapeless: ['carrot', 'potato', 'tomato'], station: 'campfire' },
 ];

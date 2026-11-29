@@ -55,6 +55,14 @@ function pine(snowy = false, slim = false) {
 const bush = (berries) =>
   new Vox().blob(0, 2, 0, 2.7, 2.3, 2.7, mix([0x4fa544, 0x5cb850, 0x439a3b], 9, berries ? 0xd9304f : null, 0.13), 0.3, 9).build(0.2);
 
+// A clutch of mushrooms with caps that glow blue-green.
+const glowcap = () =>
+  new Vox()
+    .box(0, 0, 0, 0, 2, 0, 0xe8e3d2).blob(0, 3, 0, 2.2, 1.3, 2.2, mix([0x56f0c8, 0x3fd9b5, 0x7affd9], 41), 0.15, 41)
+    .box(3, 0, 1, 3, 1, 1, 0xe8e3d2).blob(3, 2, 1, 1.6, 1, 1.6, mix([0x56f0c8, 0x7affd9], 42), 0.15, 42)
+    .box(-3, 0, 1, -3, 0, 1, 0xe8e3d2).blob(-3, 1.4, 1, 1.3, 0.9, 1.3, mix([0x3fd9b5, 0x7affd9], 43), 0.15, 43)
+    .build(0.12);
+
 function flower(color) {
   return new Vox()
     .box(0, 0, 0, 0, 3, 0, 0x4f9c3f).set(1, 1, 0, 0x6cc257)
@@ -152,6 +160,7 @@ export function buildModels() {
   m.set('bush_bare', bush(false));
   [0xe8556a, 0xffffff, 0xa77be0, 0xf2a03d].forEach((c, i) => m.set('flower' + i, flower(c)));
   m.set('tallgrass', tallgrass());
+  m.set('glowcap', glowcap());
   m.set('stick', new Vox().box(-4, 0, 0, 3, 0, 0, WOOD_DARK).set(1, 0, 1, WOOD_DARK).set(2, 0, 2, WOOD_DARK).build(0.1));
   m.set('pebble', new Vox().blob(0, 0.8, 0, 1.8, 1.3, 1.6, mix(GRAYS, 5), 0.3, 5).build(0.12));
   m.set('boulder', rock(null));
@@ -378,7 +387,7 @@ export function buildItemModels(world) {
   for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
     'lantern', 'kelp', 'clam', 'coral']) use(id);
   // a vehicle in the hand is a small copy of the one in the world
-  for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane']) use(id, id + '#item');
+  for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter']) use(id, id + '#item');
   for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'spire', 'spire_red', 'pitch_ridge',
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
@@ -386,10 +395,12 @@ export function buildItemModels(world) {
     'parcel', 'saddle', 'horse_armor', 'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
     'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
-    'armor_plate', 'turret', 'cannon', 'airframe', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank']) use(id);
+    'armor_plate', 'turret', 'cannon', 'airframe', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank',
+    'jetski_hull', 'heli_frame', 'rotor', 'landing_skids']) use(id);
   use('fence', 'fence_post');
   use('flower', 'flower0');
   use('fiber', 'tallgrass');
+  use('glowcap');
   use('wheat', 'crop3');
   use('stone', 'pebble');
   use('raw_fish', 'fish');
@@ -407,6 +418,7 @@ export function buildItemModels(world) {
   m.set('crystal', new Vox().box(0, 0, 0, 0, 6, 0, 0x9fe8ff).box(-1, 0, -1, -1, 4, -1, 0x7fd4f2).box(1, 0, 1, 1, 5, 1, 0xc8f4ff).box(-2, 0, 1, -2, 2, 1, 0x9fe8ff).build(0.1));
 
   // food
+  m.set('roasted_glowcap', new Vox().box(0, 0, 0, 0, 2, 0, 0xe8e3d2).blob(0, 3, 0, 2.2, 1.3, 2.2, mix([0xb8844a, 0x9a6a3a, 0xc9955a], 44), 0.15, 44).build(0.12));
   m.set('berries', new Vox().blob(-1.2, 1.3, 0, 1.4, 1.4, 1.4, mix([0xd9304f, 0xe8556a], 80), 0.05, 80).blob(1.4, 1.3, 0.6, 1.4, 1.4, 1.4, mix([0xd9304f, 0xc22841], 81), 0.05, 81)
     .blob(0.2, 3, -0.3, 1.3, 1.3, 1.3, mix([0xe8556a, 0xd9304f], 82), 0.05, 82).set(0, 4, 0, 0x4f9c3f).set(1, 5, 0, 0x4f9c3f).build(0.1));
   const apple = (c) => new Vox().blob(0, 2.4, 0, 2.5, 2.4, 2.5, mix(c, 83), 0.08, 83).set(0, 5, 0, 0x5c3a20).set(1, 5, 0, 0x5cb850).build(0.1);

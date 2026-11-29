@@ -1,5 +1,9 @@
 import { ITEMS } from './items.js';
 import { VEHICLES, normalizeVehicle } from './vehicle-rules.js';
+import { floorFor, floorBelow } from '../world/floors.js';
+
+// An animal steps up or down a little, and needs a body's height of room.
+const STEP = { up: 0.55, down: 0.55, height: 1 };
 
 // mount: the thing to ride it becomes once it is tame and saddled (see VEHICLES). rare: the share
 // of the times it would have appeared that it really does.
@@ -56,7 +60,7 @@ export class Wildlife {
     const p = this.game.player;
     let best = null;
     for (const a of this.list) {
-      if (Math.hypot(a.x-p.x, a.z-p.z) > 2.8 || Math.abs(this.game.ground(a.x, a.z)-p.y) > 2.2) continue;
+      if (Math.hypot(a.x-p.x, a.z-p.z) > 2.8 || Math.abs((a.y ?? this.game.ground(a.x, a.z))-p.y) > 2.2) continue;
       const d = Math.hypot(a.x-x, a.z-z);
       if (d <= range) { best = a; range = d; }
     }
@@ -75,7 +79,7 @@ export class Wildlife {
       else {
         g.inv.removeAt(g.selected, 1);
         this.list.splice(this.list.indexOf(a), 1);
-        const mount = normalizeVehicle({ id: g.nextVehicleId++, kind: spec.mount, x: a.x, z: a.z, y: g.ground(a.x, a.z), dir: a.dir ?? 0 });
+        const mount = normalizeVehicle({ id: g.nextVehicleId++, kind: spec.mount, x: a.x, z: a.z, y: a.y ?? g.ground(a.x, a.z), dir: a.dir ?? 0 });
         if (spec.coat) mount.coat = spec.coat;
         g.vehicles.push(mount);
         g.toast(`${VEHICLES[spec.mount].name} saddled. Press F beside it to ride`);
@@ -155,6 +159,9 @@ export class Wildlife {
     }
     for (let i = this.list.length-1; i >= 0; i--) {
       const a = this.list[i], spec = WILDLIFE[a.kind], dx = p.x-a.x, dz = p.z-a.z, d = Math.hypot(dx,dz);
+      // the floor it stands on, kept every frame: the ground under it may have been dug away or built up
+      const here = g.gen.tile(Math.floor(a.x), Math.floor(a.z));
+      a.y = floorFor(here, a.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, a.y ?? here.h);
       if (d > 48) {
         if (!a.tame) this.list.splice(i,1);
         continue;
@@ -182,8 +189,9 @@ export class Wildlife {
       }
       const distance = speed * Math.min(dt,0.12);
       const x = a.x + Math.cos(a.dir)*distance, z = a.z - Math.sin(a.dir)*distance;
-      if (!g.blocked(x,z,0.29,true) && !g.gen.tile(Math.floor(x),Math.floor(z)).lava && Math.abs(g.ground(x,z)-g.ground(a.x,a.z)) <= 0.55) {
-        a.x = x; a.z = z; a.moving = true;
+      const tile = g.gen.tile(Math.floor(x), Math.floor(z)), floor = floorFor(tile, a.y, STEP);
+      if (floor !== null && !g.blocked(x,z,0.29,true,a.y) && !tile.lava) {
+        a.x = x; a.z = z; a.y = floor; a.moving = true;
       } else { a.roam = 0; a.rest = 0.4; }
     }
   }

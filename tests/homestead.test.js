@@ -328,21 +328,24 @@ describe('vehicles', () => {
 
   it('has a sculpture for every stage of every build, and they are the size of real vehicles', () => {
     const world = buildModels();
+    // a vehicle is its body and its moving parts (wheels, propellers, oars), each built where it sits
+    const whole = (model) => [model, ...(model.rig ?? []).map((p) => p.model)];
     const span = (model, axis) => {
       let lo = Infinity, hi = -Infinity;
-      for (let i = axis; i < model.pos.length; i += 3) { lo = Math.min(lo, model.pos[i]); hi = Math.max(hi, model.pos[i]); }
+      for (const m of whole(model)) for (let i = axis; i < m.pos.length; i += 3) { lo = Math.min(lo, m.pos[i]); hi = Math.max(hi, m.pos[i]); }
       return hi - lo;
     };
+    const size = (model) => whole(model).reduce((n, m) => n + m.pos.length, 0);
     for (const [kind, spec] of Object.entries(VEHICLES)) {
       if (!spec.parts) continue;
       let last = 0;
       for (let stage = 0; stage < spec.parts.length; stage++) {
         const model = world.get(kind + '@' + stage);
         expect(model, kind + '@' + stage).toBeTruthy();
-        expect(model.pos.length, kind + '@' + stage).toBeGreaterThan(last); // each part adds something to see
-        last = model.pos.length;
+        expect(size(model), kind + '@' + stage).toBeGreaterThan(last); // each part adds something to see
+        last = size(model);
       }
-      expect(world.get(kind).pos.length).toBeGreaterThan(last);
+      expect(size(world.get(kind))).toBeGreaterThan(last);
     }
     // a person here is about half a tile wide and a tile and a half tall
     expect(span(world.get('trail_cart'), 0)).toBeGreaterThan(2.4);

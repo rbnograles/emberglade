@@ -20,6 +20,7 @@ export { CHUNK };
 // How living things move in the wind: sway is how freely, stem the height (above its foot) that stays put.
 const WIND_IN = { tree: { sway: 1, stem: 1.2 }, tallgrass: { sway: 1.8, stem: 0.08 }, flower: { sway: 1.5, stem: 0.08 }, bush: { sway: 0.45, stem: 0.25 }, bush_bare: { sway: 0.45, stem: 0.25 }, kelp: { sway: 1.6, stem: 0.1 } };
 const RADIUS = 3;
+export const FLY_RADIUS = 8; // chunks kept built round an aircraft in the air
 
 export function toGeometry({ pos, norm, col, idx, sway, rock }) {
   const g = new THREE.BufferGeometry();
@@ -183,8 +184,11 @@ export class Chunks {
     });
   }
 
-  // budget: how many missing chunks to build this frame
-  update(px, pz, budget = 2) {
+  // budget: how many missing chunks to build this frame, and ms: the time they may take between
+  // them (one is always built if any is missing). radius: how many chunks out from the player's
+  // own are kept built (more from the air, where the view reaches much further).
+  // Afterwards this.reach is how far out, in tiles, the world round the player is all built.
+  update(px, pz, budget = 2, radius = RADIUS, ms = Infinity) {
     const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
     // Under a roof or the floor of the storey above, hide what is overhead so the room can be seen.
     const tx = Math.floor(px), tz = Math.floor(pz), level = this.game.playerLevel;
@@ -194,16 +198,23 @@ export class Chunks {
       if (l > 0) this.storeyGroups[l].visible = !(covered && l > level);
     }
     const missing = [];
-    for (let dz = -RADIUS; dz <= RADIUS; dz++) {
-      for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
         if (!this.map.has(ccx + dx + ',' + (ccz + dz))) missing.push([dx * dx + dz * dz, ccx + dx, ccz + dz]);
       }
     }
     missing.sort((a, b) => a[0] - b[0]);
-    for (const [, cx, cz] of missing.slice(0, budget)) this.create(cx, cz);
+    const start = performance.now();
+    let built = 0;
+    while (built < Math.min(budget, missing.length) && (built === 0 || performance.now() - start < ms)) {
+      const [, cx, cz] = missing[built++];
+      this.create(cx, cz);
+    }
+    // the nearest chunk still to build, less the way across the player's own chunk
+    this.reach = (built < missing.length ? Math.max(0, Math.sqrt(missing[built][0]) - 1.2) : radius) * CHUNK;
 
     for (const [key, c] of this.map) {
-      if (Math.abs(c.cx - ccx) > RADIUS + 1 || Math.abs(c.cz - ccz) > RADIUS + 1) {
+      if (Math.abs(c.cx - ccx) > radius + 1 || Math.abs(c.cz - ccz) > radius + 1) {
         this.scene.remove(c.terrain, c.water, c.lava, c.objects);
         c.terrain.geometry.dispose();
         c.water.geometry.dispose();
@@ -286,6 +297,21 @@ export class Chunks {
         if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
       }
     };
+    // What the world grew: a stable random turn, size and (if small) nudge. Glowcaps give light.
+    const natural = (obj, x, z, y) => {
+      const px = x + 0.5, pz = z + 0.5;
+      const small = obj.t === 'flower' || obj.t === 'tallgrass' || obj.t === 'stick' || obj.t === 'pebble' || obj.t === 'clam' || obj.t === 'glowcap';
+      const j = small ? 0.25 : 0;
+      const tall = obj.t.startsWith('tree_');
+      const alt = obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
+      list.push({
+        m: M.get(obj.t === 'flower' ? 'flower' + (obj.v ?? 0) : M.has(alt) ? alt : obj.t),
+        x: px + (hash2(x, z, 93) - 0.5) * j, y, z: pz + (hash2(x, z, 94) - 0.5) * j,
+        rot: (hash2(x, z, 91) * 4) | 0, scale: tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3,
+        ...WIND_IN[obj.t.startsWith('tree_') && obj.t !== 'tree_dead' ? 'tree' : obj.t],
+      });
+      if (obj.t === 'glowcap') c.fires.push({ x: px, y, z: pz, lantern: true });
+    };
     for (let z = c.cz * CHUNK; z < (c.cz + 1) * CHUNK; z++) {
       for (let x = c.cx * CHUNK; x < (c.cx + 1) * CHUNK; x++) {
         const obj = this.world.get(x, z);
@@ -305,8 +331,9 @@ export class Chunks {
           const cell = this.world.cell(x, z, s), o = cell?.obj, base = seatY(s);
           if (!cell) continue;
           if (cell.floor && M.has(cell.floor)) list.push({ m: M.get(cell.floor), x: x + 0.5, y: base, z: z + 0.5 });
-          if (!o) continue;
-          if (o.t === 'soil') {
+          if (!o || o.t === 'empty') continue;
+          if (!o.placed && o.t !== 'soil' && !OBJECTS[o.t]?.item) natural(o, x, z, base);
+          else if (o.t === 'soil') {
             list.push({ m: M.get(o.wet ? 'soil_wet' : 'soil'), x: x + 0.5, y: base, z: z + 0.5 });
             if (o.crop >= 0) list.push({ m: M.get((!o.species || o.species === 'wheat' ? 'crop' : o.species) + o.crop), x: x + 0.5, y: base + 0.07, z: z + 0.5, sway: 1.2, stem: 0.15 });
           } else piece(o, x, z, base, list);
@@ -339,19 +366,7 @@ export class Chunks {
           add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
           if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
           if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
-        } else {
-          // Natural objects get a stable random turn, size and (if small) nudge.
-          const small = obj.t === 'flower' || obj.t === 'tallgrass' || obj.t === 'stick' || obj.t === 'pebble' || obj.t === 'clam';
-          const j = small ? 0.25 : 0;
-          const tall = obj.t.startsWith('tree_');
-          const alt = obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
-          list.push({
-            m: M.get(obj.t === 'flower' ? 'flower' + (obj.v ?? 0) : M.has(alt) ? alt : obj.t),
-            x: px + (hash2(x, z, 93) - 0.5) * j, y, z: pz + (hash2(x, z, 94) - 0.5) * j,
-            rot: (hash2(x, z, 91) * 4) | 0, scale: tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3,
-            ...WIND_IN[obj.t.startsWith('tree_') && obj.t !== 'tree_dead' ? 'tree' : obj.t],
-          });
-        }
+        } else natural(obj, x, z, y);
       }
     }
     // torches the player has set down: standing on their floor, or up on the wall they hang on

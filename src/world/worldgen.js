@@ -3,6 +3,8 @@ import { BIOMES, SHORE, SEABED } from './biomes.js';
 import { CELL, planSettlement, castleGround } from './structures.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
+import { surfaces, ceilingAbove } from './columns.js';
+import { seatLevel } from './worldstate.js';
 
 export const WATER_Y = -0.3;
 export const SWIM_DEPTH = 0.8; // water deeper than this (surface to bed) is swum, shallower is waded
@@ -12,6 +14,13 @@ const VOLCANO_CELL = 560; // one possible volcano per square of this many tiles,
 const REGION_DISTANCE = 4300; // how far from the centre of the world the two harsh regions lie
 // What still grows or lies on dry ground with rock overhead: no trees, bushes, grass or flowers.
 const UNDER_ROCK = new Set(['pebble', 'stick', 'boulder']);
+// What lies on the floor of a natural cave: a floor with rock no more than CAVE_ROOF over it. Mostly
+// glowcap mushrooms, with crystal to find, and a little ore. [objectId, chance per tile]
+const CAVE = [['glowcap', 0.07], ['rock_crystal', 0.025], ['pebble', 0.03], ['stick', 0.01], ['boulder', 0.02], ['rock_coal', 0.015], ['rock_iron', 0.008]];
+const CAVE_ROOF = 4;
+const SIDES4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+// The rock over open space as the world made it, before the player mined or laid anything.
+const naturalSlabs = (t) => (t.h0 !== undefined ? t.slabs0 : t.slabs);
 
 // Deterministic description of every tile: height, water, biome and natural object.
 export class Worldgen {
@@ -354,9 +363,54 @@ export class Worldgen {
         r -= p;
       }
     }
-    // under rock there is no light to grow by
-    if (obj && t.slabs && !t.water && !UNDER_ROCK.has(obj.t) && !obj.t.startsWith('rock_')) obj = null;
+    // under rock there is no light to grow by: a natural cave has its own things instead
+    const nat = naturalSlabs(t), floor = t.h0 ?? t.h; // as the world made it, whatever the player has dug since
+    if (nat && !t.water && !t.lava && !t.ice && !t.boiling && Math.hypot(x, z) > 2 && ceilingAbove({ h: floor, slabs: nat }, floor + 0.01) - floor <= CAVE_ROOF) obj = this.caveFind(x, z);
+    else if (obj && t.slabs && !t.water && !UNDER_ROCK.has(obj.t) && !obj.t.startsWith('rock_')) obj = null;
     t.obj = obj;
     return obj;
+  }
+
+  // What the dice leave on the floor of a natural cave here, or null.
+  caveFind(x, z) {
+    let r = hash2(x, z, this.seed + 31);
+    for (const [id, chance] of CAVE) {
+      if (r < chance) return { t: id, v: (hash2(x, z, this.seed + 32) * 4) | 0 };
+      r -= chance;
+    }
+    return null;
+  }
+
+  // What grows on the tops of rock over open space (arches, overhangs, ledges), as { '@4': object }, or
+  // null: a thinner version of the biome's own plants, only on a top with open sky over it and a floor
+  // at the same height on at least three sides, so a thin crest stays bare. A tree wants all four.
+  seatNatural(x, z) {
+    const t = this.tile(x, z);
+    if (t.seatObjs !== undefined) return t.seatObjs;
+    let out = null;
+    const nat = naturalSlabs(t);
+    if (nat && !t.settled && !t.path && !t.water && !t.lava && !t.ice && !t.boiling && BIOMES[t.biome]) {
+      const floors = surfaces(t);
+      nat.forEach(([, top], k) => {
+        if (nat.some(([lo]) => lo >= top - 1e-6)) return; // rock over it
+        if (!floors.some((f) => Math.abs(f - top) < 0.05)) return; // dug away, or laid over, since
+        let level = 0;
+        for (const [dx, dz] of SIDES4) if (surfaces(this.tile(x + dx, z + dz)).some((f) => Math.abs(f - top) < 0.05)) level++;
+        if (level < 3) return;
+        let r = hash2(x, z, this.seed + 21 + k);
+        for (const [id, chance] of BIOMES[t.biome].spawn) {
+          const tree = id.startsWith('tree_');
+          if (tree && level < 4) continue;
+          const p = chance * (tree ? 0.4 : 0.7);
+          if (r < p) {
+            (out ??= {})[seatLevel(top)] = { t: id, v: (hash2(x, z, this.seed + 22 + k) * 4) | 0 };
+            return;
+          }
+          r -= p;
+        }
+      });
+    }
+    t.seatObjs = out;
+    return out;
   }
 }

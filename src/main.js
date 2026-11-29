@@ -34,10 +34,11 @@ import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, c
 import { buildModels, buildItemModels } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
-import { Chunks, toGeometry, PEEK_STEP } from './render/chunks.js';
+import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
 import { Defences } from './render/defences.js';
+import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
 import { VEHICLES, ENEMY_KINDS, reachOf } from './game/game.js';
@@ -107,6 +108,12 @@ const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5,
 let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
 const closeHead = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
+// Up in an aircraft the view opens out: the world is built much further round it, the haze draws
+// back (further the higher it flies), and the camera may pull a long way out.
+// zoom: the furthest the camera goes. far: tiles of extra clear air, and more for each metre up.
+const AIR_VIEW = { zoom: 64, far: 95, perMetre: 0.7, maxHeight: 90 };
+const ZOOM_MAX = 36;
+let airView = 0; // 0 on the ground, easing up to 1 while an aircraft is in the air
 // Tilting and zooming go to whichever view is showing.
 const tiltView = (by) => {
   if (under > 0.5) closePitchGoal = Math.max(CLOSE.minPitch, Math.min(CLOSE.maxPitch, closePitchGoal + by));
@@ -114,7 +121,7 @@ const tiltView = (by) => {
 };
 const zoomView = (by) => {
   if (under > 0.5) closeDistGoal = Math.max(CLOSE.minDist, Math.min(CLOSE.maxDist, closeDistGoal + by * 0.2));
-  else distGoal = Math.max(12, Math.min(36, distGoal + by));
+  else distGoal = Math.max(12, Math.min(airView > 0.5 ? AIR_VIEW.zoom : ZOOM_MAX, distGoal + by));
 };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
@@ -159,6 +166,7 @@ const enemies = new Enemies(scene, game, models);
 const defences = new Defences(scene, game); // castle tower weapons, and the arrows and cannon balls they loose
 const fish = new Fish(scene, game, models.get('fish'));
 const vehicles = new Vehicles(scene, game, models);
+const shellView = new ShellView(scene, game);
 const playerModel = new PlayerModel(look, itemModels);
 const firstPersonItem = new FirstPersonItem(camera, itemModels);
 firstPersonItem.group.visible = false;
@@ -359,6 +367,29 @@ game.on((type, data) => {
   if (type === 'ride') {
     sfx('place');
     hud.refresh();
+  }
+  // the tank's gun: a flash and smoke at the muzzle and a kick to the view; then where the shell
+  // lands, a burst of earth, smoke and fire, felt the nearer it is
+  if (type === 'tankfire') {
+    sfx('cannon');
+    particles.burst(data.x, data.y, data.z, 0x77726a, 10);
+    sparks.burst(data.x, data.y, data.z, 0xffc04a, 12, 3);
+    shake = Math.max(shake, 0.15);
+  } else if (type === 'shellburst') {
+    const away = Math.hypot(data.x - p.x, data.z - p.z);
+    if (away < 90) sfx('boom');
+    particles.burst(data.x, data.y + 0.3, data.z, 0x6b5a45, 30);
+    particles.burst(data.x, data.y + 0.8, data.z, 0x3a3632, 18);
+    sparks.burst(data.x, data.y + 0.5, data.z, 0xffa53a, 26, 5);
+    shake = Math.max(shake, 0.45 - away * 0.012);
+  } else if (type === 'shellsplash') {
+    sfx('splash');
+    particles.burst(data.x, WATER_Y + 0.1, data.z, data.lava ? 0xff7a2a : 0xcfeaff, 16);
+  } else if (type === 'crash') {
+    // a vehicle comes down off an edge: dust, a thump, and a jolt to the view if it was a long way
+    sfx(data.hard ? 'break' : 'thunk');
+    particles.burst(data.x, data.y + 0.2, data.z, 0x8a7a62, data.hard ? 24 : 10);
+    if (data.hard) shake = Math.max(shake, Math.min(0.5, data.drop * 0.02));
   }
   if (type === 'vehicle' || type === 'vehiclehit') hud.refresh(); // its meters move at once
   if (type === 'hurt') {
@@ -945,6 +976,20 @@ function pickFoe() {
 
 // Where an arrow would land: the body under the crosshair if there is one, else a far point along
 // the aim ray. Used both to aim the shot and to turn the character toward it while drawing.
+// Where a tank's gun is aimed: a creature under the cursor, else the first ground, rock or water
+// the cursor's line of sight meets, else far along it, up into the sky.
+function cannonAim() {
+  raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  const body = bodyOnRay(o, d, game.arrowTargets());
+  if (body) return chestOf(body);
+  for (let t = 1; t < 200; t += 0.5) {
+    const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, top = game.topAt(x, z);
+    if (y <= top) return { x, y: top, z };
+  }
+  return { x: o.x + d.x * 200, y: o.y + d.y * 200, z: o.z + d.z * 200 };
+}
+
 function rangedAim() {
   raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
@@ -1225,6 +1270,11 @@ function step(dt) {
     bubbleTimer = 0.55;
     particles.burst(p.x, p.y + 1.2, p.z, 0xd8f2ff, 2);
   }
+  // a jet ski under way throws up spray from its stern
+  if (riding?.kind === 'jetski' && moving && Math.random() < dt * 24) {
+    const back = VEHICLES.jetski.halfLength + 0.2, dir = riding.dir ?? 0;
+    particles.burst(riding.x - Math.cos(dir) * back, WATER_Y + 0.15, riding.z + Math.sin(dir) * back, 0xe8f6ff, 3);
+  }
   if (wasGrounded && p.vy > 0) sfx('jump');
   // footsteps, quicker when sprinting
   stepTimer -= dt;
@@ -1251,7 +1301,13 @@ function step(dt) {
   }
 
   game.tick(dt, sprinting);
-  chunks.update(p.x, p.z, game.flying ? 8 : 2); // the ground has to keep up with a plane
+  // in the air the view reaches much further; back on the ground it closes in again
+  const aloft = !!riding?.air && !!VEHICLES[riding.kind]?.fly;
+  airView += ((aloft ? 1 : 0) - airView) * ease(aloft ? 0.9 : 2.5, dt);
+  if (!aloft && distGoal > ZOOM_MAX) distGoal = ZOOM_MAX;
+  // the ground has to keep up with a plane
+  // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling)
+  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? FLY_RADIUS : undefined, game.flying ? 5 : Infinity);
 
   // camera
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
@@ -1412,6 +1468,12 @@ function step(dt) {
     bowWasAiming = false;
     firstPersonItem.setDraw(0);
   }
+  // in a tank the gun follows the cursor, and a click fires it (once it has reloaded)
+  if (riding && VEHICLES[riding.kind].cannon && !panels.open) {
+    const aim = cannonAim();
+    game.aimCannon(aim);
+    if (wantUse) game.fireCannon(aim);
+  }
   // a vehicle under the cursor is picked back up with a click (not while riding it)
   if (wantUse && !ranged && swingCooldown <= 0 && !riding && target) {
     // the cursor has to be on it and the player beside it, wherever along its length that is
@@ -1457,7 +1519,11 @@ function step(dt) {
   } else if (wantUse && !ranged && swingCooldown <= 0 && !riding) overNote();
 
   chunks.time.value = clock;
-  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom);
+  const aboveGround = Math.min(AIR_VIEW.maxHeight, Math.max(0, playerY - game.topAt(p.x, p.z)));
+  // never clearer than the world is built: the haze draws back as the far chunks fill in
+  const builtOut = Math.hypot(chunks.reach ?? 0, aboveGround) - 34;
+  const clearAir = airView * Math.max(0, Math.min(AIR_VIEW.far + aboveGround * AIR_VIEW.perMetre, builtOut));
+  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, clearAir);
   fires.update(chunks.fires(), p.x, p.z, clock, game.isNight);
   // a held torch lights the way
   const lit = game.held && ITEMS[game.held.id].light;
@@ -1483,10 +1549,11 @@ function step(dt) {
   keeperView.update(clock);
   fish.update(dt, p.x, p.y, p.z);
   vehicles.update(clock);
+  shellView.update();
   bigmap.update();
   // weather: rain streaks over the view, and the water surface rises and falls a little
   // rain falls as real streaks with splashes; the tallest water is what a drop lands on
-  rain.update(dt, game.raining, p.x, playerY, p.z, (x, z) => game.ground(x, z));
+  rain.update(dt, game.raining, p.x, playerY, p.z, (x, z) => game.rainTop(x, z));
   // snow thickens toward the heart of the frozen region; ash drifts over the volcanic lands
   const here = game.gen.tile(Math.floor(p.x), Math.floor(p.z));
   snow.update(dt, here.frost > 0 ? Math.min(1, 0.12 + here.frost * 1.15) : 0, p.x, playerY, p.z, clock);
@@ -1499,7 +1566,7 @@ function step(dt) {
     if (game.gen.tile(Math.floor(sx), Math.floor(sz)).boiling) particles.burst(sx, WATER_Y, sz, 0xf2e6dc, 2);
   }
   haze = snow.level > 0.02 ? { level: snow.level * snow.level, color: 0xe8f0f5 } : ash.level > 0.02 ? { level: ash.level * 0.8, color: 0x6b5048 } : null;
-  setRain(submerged ? 0 : Math.max(rain.level, snow.level * snow.level * 0.8)); // the hiss doubles as blizzard wind
+  setRain(submerged ? 0 : Math.max(rain.level * (game.rainCovered ? 0.3 : 1), snow.level * snow.level * 0.8)); // the hiss doubles as blizzard wind
   const swell = Math.sin(clock * 1.3) * 0.035;
   for (const c of chunks.map.values()) c.water.position.y = swell;
 
