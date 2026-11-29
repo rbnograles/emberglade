@@ -72,12 +72,14 @@ describe('worn gear on the character', () => {
     wearOn(g, BODY, 'copper_chestplate'); // +3 vitality
     wearOn(g, FEET, 'leather_boots'); // +2 agility
     expect(g.gearStats).toEqual({ vitality: 3, endurance: 0, hardiness: 0, strength: 5, agility: 2 });
-    expect(g.effectiveStats.strength).toBe(base.strength + 5);
+    // the two copper pieces also make half a copper set: +1 strength, kept apart from gear
+    expect(g.setStats.strength).toBe(1);
+    expect(g.effectiveStats.strength).toBe(base.strength + 5 + 1);
     expect(g.progress.stats).toEqual(base);
     expect(g.progress.statPoints).toBe(points);
     expect(g.maxHealth).toBe(10 + (base.vitality + 3) * 0.5);
-    expect(g.attackPower).toBeCloseTo(swing * (1 + (base.strength + 5) * 0.04) / (1 + base.strength * 0.04));
-    expect(g.damageScale).toBeCloseTo(1 + (base.strength + 5) * 0.04);
+    expect(g.attackPower).toBeCloseTo(swing * (1 + (base.strength + 6) * 0.04) / (1 + base.strength * 0.04));
+    expect(g.damageScale).toBeCloseTo(1 + (base.strength + 6) * 0.04);
     expect(g.speedScale).toBeCloseTo(1 + (base.agility + 2) * 0.01);
     wearOn(g, HEAD, 'heat_hood'); // +3 endurance instead of strength
     expect(g.maxStamina).toBe(10 + (base.endurance + 3) * 0.5);
@@ -221,7 +223,7 @@ describe('character sheet stat parts', () => {
     g.outfit = { id: 'skyfire_sovereign', n: 1 }; // +6 strength
     const eff = g.effectiveStats;
     for (const id of Object.keys(g.progress.stats)) {
-      const parts = statParts(g.progress.stats[id], g.gearStats[id], g.outfitStats[id]);
+      const parts = statParts(g.progress.stats[id], g.gearStats[id], g.outfitStats[id], g.setStats[id]);
       expect(parts.total, id).toBe(eff[id]);
     }
     expect(statParts(g.progress.stats.strength, g.gearStats.strength, g.outfitStats.strength)).toMatchObject({ gear: 3, outfit: 6 });

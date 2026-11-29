@@ -8,12 +8,14 @@ import { ENEMY_RIGS } from './creatures.js';
 import { WATER_Y } from '../world/worldgen.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
+import { SETS } from '../game/sets.js';
 
 // Two 0xRRGGBB colours blended: k = 0 gives a, 1 gives b.
 const mix = (a, b, k) => {
   const ch = (shift) => Math.round(((a >> shift) & 255) * (1 - k) + ((b >> shift) & 255) * k) << shift;
   return ch(16) | ch(8) | ch(0);
 };
+const AURA_MOTES = 12;
 const EAT_TIME = 1.1, EAT_BITES = 4;
 const HURT_RED = new THREE.Color(0xff2a2a), HURT_GLOW = new THREE.Color(0x8a0f0f);
 
@@ -243,6 +245,16 @@ export class PlayerModel {
     g.add(this.armorParts[0][0], this.armorParts[1][0], this.armorParts[3][0]);
     this.legL.add(this.armorParts[2][0]);
     this.legR.add(this.armorParts[2][1]);
+    // motes that circle, rise or fall around the character while a full armor set is worn
+    this.aura = new THREE.Group();
+    this.aura.visible = false;
+    for (let i = 0; i < AURA_MOTES; i++) {
+      const mote = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.8 }));
+      this.aura.add(mote);
+    }
+    this.auraMotion = 'orbit';
+    this.auraTime = 0;
+    g.add(this.aura);
     // the glider's wing, shown overhead while gliding
     this.wing = part(2.2, 0.06, 0.9, 0xf2efe6, 0, 1.95, 0.05);
     this.wing.visible = false;
@@ -252,7 +264,7 @@ export class PlayerModel {
     this.hurt = 0;
     this.tinted = [];
     g.traverse((o) => {
-      if (!o.isMesh) return;
+      if (!o.isMesh || o.parent === this.aura) return; // the aura keeps its own glow when hurt
       o.userData.base = o.material.color.clone();
       this.tinted.push(o);
     });
@@ -333,6 +345,40 @@ export class PlayerModel {
       const under = mesh.userData.under;
       mesh.visible = mesh.userData.on && !(helmet && under.includes('helmet')) && !(hat && under.includes('hat'));
     }
+  }
+
+  // Show the aura of a full armor set (an id from game/sets.js), or none for null.
+  setAura(setId) {
+    const set = SETS[setId];
+    this.aura.visible = !!set;
+    if (!set) return;
+    this.auraMotion = set.motion;
+    this.aura.children.forEach((mote, i) => {
+      const colour = mix(set.colour, 0xffffff, i % 2 ? 0.5 : 0.1);
+      mote.material.color.setHex(colour);
+      mote.material.emissive.setHex(colour);
+    });
+    this.moveAura(0);
+  }
+
+  moveAura(dt) {
+    if (!this.aura.visible) return;
+    this.auraTime += dt;
+    const n = this.aura.children.length, t = this.auraTime;
+    this.aura.children.forEach((mote, i) => {
+      const k = i / n, turn = (this.auraMotion === 'orbit' ? t * 1.3 : t * 0.5) + k * Math.PI * 2;
+      const r = this.auraMotion === 'orbit' ? 0.62 : 0.5 + 0.08 * Math.sin(i * 2.1);
+      const phase = (t * (this.auraMotion === 'snow' ? 0.25 : 0.45) + k * 3.1) % 1;
+      let y = 0.95 + Math.sin(t * 1.6 + i) * 0.5;
+      if (this.auraMotion === 'rise') y = 0.1 + phase * 1.7;
+      else if (this.auraMotion === 'snow') y = 1.8 - phase * 1.8;
+      else if (this.auraMotion === 'drift') y = 0.9 + Math.sin(t * 0.8 + i * 1.7) * 0.7;
+      mote.position.set(Math.cos(turn) * r, y, Math.sin(turn) * r);
+      mote.rotation.y = turn;
+      // rising and falling motes shrink away at the ends of their path
+      const fade = this.auraMotion === 'rise' || this.auraMotion === 'snow' ? Math.sin(phase * Math.PI) : 1;
+      mote.scale.setScalar(0.4 + 0.9 * fade);
+    });
   }
 
   startSwing() { this.swing = 1; }
@@ -421,6 +467,7 @@ export class PlayerModel {
     // under water the body lies flat and glides; the tilt eases in and out
     this.prone = (this.prone ?? 0) + ((submerged ? 1 : 0) - (this.prone ?? 0)) * Math.min(1, dt * 6);
     if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = this.prone * 1.25;
+    this.moveAura(dt);
     this.phase = moving || swimming ? this.phase + dt * (swimming ? 7 : speed * 2.4) : 0;
     const s = Math.sin(this.phase) * 0.7;
     this.legL.rotation.x = s;

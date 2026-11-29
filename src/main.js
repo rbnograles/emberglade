@@ -1188,6 +1188,7 @@ function step(dt) {
   if (worn !== wornKey) {
     wornKey = worn;
     playerModel.setArmor(game.armor.slots.map((s) => (s ? ITEMS[s.id].color : null)));
+    playerModel.setAura(game.setProgress.find((s) => s.tier === 3)?.id ?? null);
   }
 
   game.tick(dt, sprinting);

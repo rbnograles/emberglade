@@ -2,6 +2,8 @@
 // fades in. An element shows a tip when it has `el.tip` (an item card: see tipFor in hud.js) or a
 // `data-tip` attribute (plain text). Touch has no hover: there, resting a finger on the thing for a
 // moment shows its card above the finger until the finger lifts.
+import { badgeURL } from './set-badges.js';
+
 const MOUSE = (side) => `<svg class="mouse ${side}" viewBox="0 0 14 20" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="6"/><path class="btn" d="M7 1.7A5.3 5.3 0 0 0 1.7 7v2H7z"/><path d="M7 1v8M1 9h12"/></svg>`;
 export const MOUSE_LEFT = MOUSE('l'), MOUSE_RIGHT = MOUSE('r');
 
@@ -18,6 +20,10 @@ function html(tip) {
   if (tip.stats.length) out += '<dl>' + tip.stats.map(([k, v]) => `<div><dt>${escape(k)}</dt><dd>${escape(v)}</dd></div>`).join('') + '</dl>';
   if (tip.wear !== undefined) out += `<u><s style="width:${Math.round(tip.wear * 100)}%;background:${tip.wear > 0.5 ? '#7ad04f' : tip.wear > 0.2 ? '#f2c94c' : '#e8505b'}"></s></u>`;
   if (tip.enh) out += `<em style="color:${tip.enh.color}">◆ ${escape(tip.enh.name)}<span>${escape(tip.enh.text)}</span></em>`;
+  if (tip.set) {
+    const badge = badgeURL(tip.set.id);
+    out += `<em class="set-tip" style="color:${tip.set.colour}">${badge ? `<img src="${badge}" alt="">` : ''}${escape(tip.set.name)}${tip.set.lines.map((l) => `<span>${escape(l)}</span>`).join('')}</em>`;
+  }
   if (tip.note) out += `<p>${keyed(tip.note)}</p>`;
   return out;
 }

@@ -8,6 +8,9 @@ import { iconURL } from './icons.js';
 import { ENHANCEMENTS, fits } from '../game/enhance.js';
 import { touchDrag } from './dragswap.js';
 import { gearUpgradeView, outfitRecipeView, sortClothing, wornView } from './gear-view.js';
+import { setView } from './set-view.js';
+import { setOf } from '../game/sets.js';
+import { badgeURL } from './set-badges.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -162,10 +165,17 @@ export class Panels {
 
     const worn = el('div', 'worn');
     const wornSlots = wornView({ armor: game.armor.slots, outfit: game.outfit });
+    const sets = setView(game.setProgress);
     wornSlots.armor.forEach(({ label, slot: piece }, i) => {
       const slot = el('div', 'slot');
       slot.dataset.label = label;
       renderSlot(slot, piece);
+      // a piece of a set being built is marked in the set's colour
+      const made = piece && setOf(piece.id) && sets.find((s) => s.id === setOf(piece.id).id && s.count >= 2);
+      if (made) {
+        slot.classList.add('set-piece');
+        slot.style.setProperty('--set', made.colour);
+      }
       slot.addEventListener('mousedown', () => game.clickArmor(i));
       worn.append(slot);
     });
@@ -185,6 +195,22 @@ export class Panels {
     trash.addEventListener('mousedown', () => game.trashCursor());
     worn.append(trash);
     card.append(worn);
+    // the armor sets being worn: how many pieces, and what that gives
+    if (sets.length) {
+      const line = el('div', 'set-line');
+      for (const s of sets) {
+        const chip = el('span', 'set-chip' + (s.complete ? ' full' : '') + (s.tier ? '' : ' idle'));
+        chip.style.setProperty('--set', s.colour);
+        const img = el('img');
+        img.src = badgeURL(s.id);
+        img.alt = '';
+        chip.append(img, el('b', '', s.name), el('i', '', s.status));
+        chip.tip = { name: s.name + ' set', count: 1, kind: 'Armor set · ' + s.status + ' worn', stats: [], color: s.colour, note: s.text, set: { id: s.id, name: 'Bonuses', colour: s.colour, lines: s.lines.map((l) => (l.active ? '✓ ' : '') + l.text) } };
+        chip.classList.add('has-tip');
+        line.append(chip);
+      }
+      card.append(line);
+    }
 
     // Only the slots you can carry are shown: a worn bag adds rows.
     // More than five rows scroll, so a big bag does not push the hotbar off the card.
