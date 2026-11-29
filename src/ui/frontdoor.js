@@ -321,7 +321,7 @@ export class FrontDoor {
     for (let n = SLOTS; n >= 1; n--) if (!slotInfo(n)) free = n;
     this.draft = {
       slot: slot ?? free ?? currentSlot(),
-      character: { name: randomName(), cls: 'forager', look: normalizeLook(settings.look) },
+      character: { name: randomName(), cls: 'forager', look: { ...normalizeLook(settings.look), outfit: null } },
       base: 'standard', // the difficulty the rules started from
       rules: { ...DIFFICULTIES.standard.rules },
       worldType: 'continents',
@@ -581,7 +581,7 @@ export class FrontDoor {
     const setup = { slot: d.slot, seed: d.seed, worldType: d.worldType, difficulty: presetOf(d.rules), rules: d.rules, character: d.character };
     if (!stashNewGame(setup)) return void ask({ title: 'Could not start', text: 'This browser is not letting the game store anything, so a new world cannot be made.' });
     // the look just made is where the next new character starts from
-    settings.look = { ...d.character.look };
+    settings.look = { ...d.character.look, outfit: null };
     saveSettings();
     // the world being left is saved first, unless it is the very one being replaced
     this.hooks.beforeLeave(d.slot === currentSlot());

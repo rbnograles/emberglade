@@ -212,3 +212,18 @@ function hold(g, id) {
   g.inv.slots[0] = { id, n: 1 };
   g.selected = 0;
 }
+
+describe('character sheet stat parts', () => {
+  it('adds up to Game.effectiveStats with outfit kept apart from armor gear', async () => {
+    const { statParts } = await import('../src/ui/sheet.js');
+    const g = newGame();
+    wearOn(g, HEAD, 'copper_helmet'); // +3 strength
+    g.outfit = { id: 'skyfire_sovereign', n: 1 }; // +6 strength
+    const eff = g.effectiveStats;
+    for (const id of Object.keys(g.progress.stats)) {
+      const parts = statParts(g.progress.stats[id], g.gearStats[id], g.outfitStats[id]);
+      expect(parts.total, id).toBe(eff[id]);
+    }
+    expect(statParts(g.progress.stats.strength, g.gearStats.strength, g.outfitStats.strength)).toMatchObject({ gear: 3, outfit: 6 });
+  });
+});

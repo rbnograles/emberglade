@@ -584,3 +584,77 @@ describe('creator choice labels', () => {
     }
   });
 });
+
+describe('outfit crafting and equipment presentation', () => {
+  it('routes every outfit recipe to Clothing', async () => {
+    const { categoryOf } = await import('../src/ui/panels.js');
+    const { RECIPES } = await import('../src/game/crafting.js');
+    const { OUTFIT_LIST } = await import('../src/game/outfits.js');
+    for (const outfit of OUTFIT_LIST) {
+      const recipe = RECIPES.find((r) => r.out === outfit.id);
+      expect(recipe, outfit.id).toBeTruthy();
+      expect(categoryOf(recipe), outfit.id).toBe('wear');
+    }
+    // existing routing is unchanged
+    expect(categoryOf(RECIPES.find((r) => r.out === 'copper_helmet'))).toBe('wear');
+  });
+
+  it('sorts Clothing Normal to Mythic then by name, keeping armor ahead and ready-first', async () => {
+    const { sortClothing } = await import('../src/ui/gear-view.js');
+    const { RECIPES } = await import('../src/game/crafting.js');
+    const { OUTFITS, RARITIES } = await import('../src/game/outfits.js');
+    const clothing = RECIPES.filter((r) => OUTFITS[r.out] || r.out === 'copper_helmet' || r.out === 'woven_hat');
+    const shuffled = [...clothing].reverse();
+    const ready = new Map(clothing.map((r) => [r, r.out === 'woven_hat']));
+    const sorted = sortClothing(shuffled, ready);
+    const outfits = sorted.filter((r) => OUTFITS[r.out]);
+    expect(sorted.slice(0, 2).map((r) => r.out)).toEqual(['woven_hat', 'copper_helmet']);
+    expect(sorted.slice(2)).toEqual(outfits);
+    const order = Object.keys(RARITIES);
+    const keys = outfits.map((r) => [order.indexOf(OUTFITS[r.out].rarity), OUTFITS[r.out].name]);
+    expect(keys).toEqual([...keys].sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])));
+    expect(outfits).toHaveLength(20);
+  });
+
+  it('writes the rarity and fixed perk on an outfit recipe and nothing on other recipes', async () => {
+    const { outfitRecipeView } = await import('../src/ui/gear-view.js');
+    expect(outfitRecipeView('skyfire_sovereign')).toEqual({ rarity: 'mythic', label: 'Mythic', perk: '+6 Strength', text: 'Outfit perk +6 Strength', pips: 6 });
+    expect(outfitRecipeView('foragers_wrap')).toMatchObject({ label: 'Normal', perk: '+1 Agility', pips: 1 });
+    expect(outfitRecipeView('copper_helmet')).toBe(null);
+  });
+
+  it('tells outfit perks apart from armor gear and ranks in tooltips', async () => {
+    const { tipFor, secondaryVerb } = await import('../src/ui/hud.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    const tip = tipFor({ id: 'copperstitch_coat', n: 1, u: 3, e: 'ember' });
+    expect(tip.name).toBe('Copperstitch Coat');
+    expect(tip.kind).toBe('Outfit · Uncommon');
+    expect(tip.stats).toEqual([['Outfit perk', '+2 Vitality']]);
+    expect(tip.enh).toBe(null);
+    expect(tip.stats.some(([label]) => label === 'Armor')).toBe(false);
+    expect(secondaryVerb(ITEMS.copperstitch_coat)).toBe('Wear');
+    // armor tooltips keep their own presentation
+    expect(tipFor({ id: 'copper_helmet', n: 1 }).kind).toBe('Worn on the head');
+  });
+
+  it('gives the physical Outfit its own slot outside the armor slots', async () => {
+    const { wornView } = await import('../src/ui/gear-view.js');
+    const { ARMOR_SLOTS } = await import('../src/game/items.js');
+    expect(ARMOR_SLOTS).not.toContain('outfit');
+    expect(ARMOR_SLOTS).not.toContain('Outfit');
+    const view = wornView({ armor: [null, { id: 'copper_chestplate', n: 1 }, null, null], outfit: { id: 'foragers_wrap', n: 1 } });
+    expect(view.armor.map((s) => s.label)).toEqual(ARMOR_SLOTS);
+    expect(view.outfit).toEqual({ label: 'Outfit', slot: { id: 'foragers_wrap', n: 1 }, empty: 'Nothing worn as an outfit. Its perk is active while worn; change its look in Character.' });
+    expect(wornView({ armor: [], outfit: null }).outfit.slot).toBe(null);
+  });
+
+  it('writes outfit apart from armor gear on the character sheet', async () => {
+    const { statLine, statParts, outfitSummary } = await import('../src/ui/sheet.js');
+    expect(statLine('Strength', 6, 2)).toBe('Strength 6 (+2 gear)');
+    expect(statLine('Strength', 6, 2, 1)).toBe('Strength 6 (+2 gear) (+1 outfit)');
+    expect(statLine('Agility', 4, 0, 3)).toBe('Agility 4 (+3 outfit)');
+    expect(statParts(6, 2, 1)).toEqual({ base: 6, gear: 2, outfit: 1, total: 9 });
+    expect(outfitSummary({ id: 'foragers_wrap', n: 1 })).toBe("Outfit: Forager's Wrap · Normal · +1 Agility");
+    expect(outfitSummary(null)).toBe('Outfit: none worn');
+  });
+});

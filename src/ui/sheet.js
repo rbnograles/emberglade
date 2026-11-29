@@ -1,3 +1,5 @@
+import { ITEMS } from '../game/items.js';
+import { OUTFITS, RARITIES } from '../game/outfits.js';
 import { STATS, STAT_CAP, SKILLS, BRANCHES, MAX_LEVEL, xpToNext } from '../game/progress.js';
 
 const el = (tag, cls, text) => {
@@ -8,7 +10,17 @@ const el = (tag, cls, text) => {
 };
 
 // A stat's heading: the permanent points, with what worn gear adds kept apart.
-export const statLine = (name, base, gear) => `${name} ${base}` + (gear ? ` (+${gear} gear)` : '');
+export const statLine = (name, base, gear, outfit = 0) => `${name} ${base}` + (gear ? ` (+${gear} gear)` : '') + (outfit ? ` (+${outfit} outfit)` : '');
+
+// The three parts of a stat and their sum, which is what Game.effectiveStats reports.
+export const statParts = (base, gear, outfit) => ({ base, gear, outfit, total: base + gear + outfit });
+
+// The one line the sheet gives the physical outfit.
+export function outfitSummary(slot) {
+  const outfit = slot && OUTFITS[slot.id];
+  if (!outfit) return 'Outfit: none worn';
+  return `Outfit: ${ITEMS[slot.id].name} · ${RARITIES[outfit.rarity].label} · +${outfit.value} ${STATS[outfit.stat].name}`;
+}
 
 // The character sheet: level and experience, stat points to spend, and the skill tree.
 export class Sheet {
@@ -59,7 +71,7 @@ export class Sheet {
     // ---- stats ----
     const stats = el('section', 'stats');
     stats.append(el('h3', '', 'Stats'), el('p', 'points' + (pr.statPoints ? ' have' : ''), `${pr.statPoints} point${pr.statPoints === 1 ? '' : 's'} to spend · one per level`));
-    const gear = g.gearStats, eff = g.effectiveStats;
+    const gear = g.gearStats, outfit = g.outfitStats, eff = g.effectiveStats;
     const now = {
       vitality: `${g.maxHealth} health`, endurance: `${g.maxStamina} energy`,
       hardiness: `${Math.round((1 - g.needsScale) * 100)}% slower`, strength: `+${Math.round(eff.strength * 4)}% damage`,
@@ -71,6 +83,7 @@ export class Sheet {
       const name = el('b', '', statLine(stat.name, pr.stats[id], 0));
       name.append(el('em', '', `/${STAT_CAP}`));
       if (gear[id]) name.append(el('i', 'gear-bonus', ` (+${gear[id]} gear)`));
+      if (outfit[id]) name.append(el('i', 'outfit-bonus', ` (+${outfit[id]} outfit)`));
       const pips = el('div', 'pips');
       const bar = el('span');
       bar.style.width = (pr.stats[id] / STAT_CAP) * 100 + '%';
@@ -83,6 +96,7 @@ export class Sheet {
       row.append(text, plus);
       stats.append(row);
     }
+    stats.append(el('p', 'outfit-line', outfitSummary(g.outfit)));
     body.append(stats);
 
     // ---- skill tree ----

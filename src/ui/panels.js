@@ -7,7 +7,7 @@ import { refreshTip } from './tooltip.js';
 import { iconURL } from './icons.js';
 import { ENHANCEMENTS, fits } from '../game/enhance.js';
 import { touchDrag } from './dragswap.js';
-import { gearUpgradeView } from './gear-view.js';
+import { gearUpgradeView, outfitRecipeView, sortClothing, wornView } from './gear-view.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -36,10 +36,10 @@ const VEHICLE_PARTS = ['wheel', 'axle', 'engine', 'steering_wheel', 'seat', 'sai
   'handlebars', 'car_body', 'big_wheel', 'tracks', 'armor_plate', 'turret', 'cannon', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank'];
 const VEHICLE_SUPPLIES = ['empty_canister', 'fuel_canister', 'repair_kit']; // listed under Vehicles, after the builds
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
-const categoryOf = (r) => {
+export const categoryOf = (r) => {
   const def = ITEMS[r.out];
   if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out) || VEHICLE_SUPPLIES.includes(r.out)) return 'vehicles';
-  if (def.armor) return 'wear';
+  if (def.armor || def.outfit) return 'wear';
   if (def.place || def.floor || def.roof) return 'build';
   if (def.tool || def.weapon || def.flask || def.vehicle || def.glide || def.light) return 'tools';
   if (def.food) return 'food';
@@ -161,13 +161,23 @@ export class Panels {
     card.append(head);
 
     const worn = el('div', 'worn');
-    ARMOR_SLOTS.forEach((name, i) => {
+    const wornSlots = wornView({ armor: game.armor.slots, outfit: game.outfit });
+    wornSlots.armor.forEach(({ label, slot: piece }, i) => {
       const slot = el('div', 'slot');
-      slot.dataset.label = name;
-      renderSlot(slot, game.armor.slots[i]);
+      slot.dataset.label = label;
+      renderSlot(slot, piece);
       slot.addEventListener('mousedown', () => game.clickArmor(i));
       worn.append(slot);
     });
+    // the physical outfit sits apart from protective armor: its perk is separate from armor and enhancements
+    const outfitSlot = el('div', 'slot outfit-slot');
+    outfitSlot.dataset.label = wornSlots.outfit.label;
+    renderSlot(outfitSlot, wornSlots.outfit.slot);
+    if (!wornSlots.outfit.slot) outfitSlot.dataset.tip = wornSlots.outfit.empty;
+    outfitSlot.setAttribute('role', 'button');
+    outfitSlot.setAttribute('aria-label', wornSlots.outfit.slot ? `Outfit: ${ITEMS[wornSlots.outfit.slot.id].name}` : 'Outfit slot, empty');
+    outfitSlot.addEventListener('mousedown', () => game.clickOutfit());
+    worn.append(outfitSlot);
     worn.append(el('b', 'armor-total', `Armor ${game.defense} · stops ${Math.round(armourBlock(game.defense) * 100)}%`));
     const trash = el('div', 'slot trash', '✕');
     trash.dataset.label = 'discard';
@@ -203,6 +213,18 @@ export class Panels {
       title.append(el('i', 'have' + (have >= need ? ' met' : ''), `${Math.min(have, 99)}/${need}`));
     }
     body.append(title);
+    // an outfit says its rarity and fixed perk in words, so neither depends on colour
+    const outfit = outfitRecipeView(r.out);
+    if (outfit) {
+      row.dataset.rarity = outfit.rarity;
+      const meta = el('div', 'outfit-meta');
+      const badge = el('span', 'rarity-badge');
+      const pips = el('span', 'rarity-pips', '◆'.repeat(outfit.pips));
+      pips.setAttribute('aria-hidden', 'true');
+      badge.append(pips, el('span', '', outfit.label));
+      meta.append(badge, el('span', 'outfit-perk', outfit.text));
+      body.append(meta);
+    }
     const needs = el('div', 'needs');
     for (const [id, n] of Object.entries(ingredients(r))) {
       const have = game.inv.count(id);
@@ -384,8 +406,10 @@ export class Panels {
     const ready = new Map(RECIPES.map((r) => [r, game.canMake(r, stations)]));
     const shown = RECIPES.filter((r) => game.knowsRecipe(r) && (this.tab === 'all' || categoryOf(r) === this.tab) && (!this.onlyReady || ready.get(r)));
     shown.sort((a, b) => ready.get(b) - ready.get(a)); // what you can make comes first
+    // Clothing lists armor, then the outfits from Normal to Mythic
+    const ordered = this.tab === 'wear' ? sortClothing(shown, ready) : shown;
     const list = el('div', 'list');
-    if (shown.length) for (const r of shown) list.append(this.recipeRow(r, stations));
+    if (ordered.length) for (const r of ordered) list.append(this.recipeRow(r, stations));
     else list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet. Gather more, or stand near a workbench or campfire.' : 'Nothing in this group.'));
     card.append(list);
     card.append(el('p', 'note', 'Pick a recipe and press Craft. Hold Shift to make 10.'));
