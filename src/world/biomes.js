@@ -59,6 +59,10 @@ export const SEABED = {
   mid: [['kelp', 0.045], ['coral', 0.04], ['clam', 0.025], ['rock_iron', 0.008]],
   deep: [['rock_iron', 0.035], ['coral', 0.025], ['boulder', 0.02], ['clam', 0.01]],
 };
+// treasure: rare on ordinary land, a little less so on the seabed where fewer people look
+for (const biome of ['meadow', 'autumn', 'blossom', 'pine', 'sand', 'mountain', 'canyon']) BIOMES[biome].spawn.push(['treasure_chest', 0.0004]);
+SEABED.mid.push(['sunken_chest', 0.0008]);
+SEABED.deep.push(['sunken_chest', 0.0012]);
 export const WATER_COLORS = [0x82cbec, 0x74c0e6];
 export const LAVA_COLORS = [0xff7a1a, 0xffb02e];
 export const ICE_COLORS = [0xbfe6f5, 0xa9d8ee];

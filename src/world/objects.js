@@ -19,6 +19,12 @@ export const OBJECTS = {
   royal_hoard: { name: 'Castle hoard', solid: 0.45, pickR: 0.7, hoard: [['coin', 12, 20], ['iron_bar', 4, 6], ['crystal', 2, 3], ['pearl', 1, 2], ['golem_core', 1, 1, 0.5]] },
   frost_hoard: { name: 'Frozen hoard', solid: 0.45, pickR: 0.7, hoard: [['rimeglass', 5, 7], ['iron_bar', 2, 4], ['crystal', 1, 2], ['pearl', 1, 1, 0.5]] },
   ember_hoard: { name: 'Ember hoard', solid: 0.45, pickR: 0.7, hoard: [['emberglass', 5, 7], ['iron_bar', 2, 4], ['crystal', 2, 3], ['coal', 3, 6]] },
+  // treasure anyone might stumble on: rare, opened once (F), and the empty chest stays where it lay
+  treasure_chest: { name: 'Treasure chest', solid: 0.45, pickR: 0.7, opens: 'treasure_open',
+    hoard: [['coin', 6, 12], ['copper_bar', 2, 4], ['iron_bar', 1, 2, 0.5], ['crystal', 1, 1, 0.4], ['pearl', 1, 1, 0.2], ['woven_bag', 1, 1, 0.15]] },
+  sunken_chest: { name: 'Sunken chest', solid: 0.45, pickR: 0.7, opens: 'treasure_open',
+    hoard: [['coin', 8, 14], ['pearl', 2, 3], ['iron_bar', 2, 4], ['coral', 2, 4], ['crystal', 1, 2, 0.5], ['trail_pack', 1, 1, 0.1]] },
+  treasure_open: { name: 'Opened treasure chest', solid: 0.45, hp: 2, tool: null, drops: [['wood', 1, 2]], pickR: 0.7 },
   // stairs: climbed, not walked round. They rise one whole storey across their tile.
   stairs: { ...placed('Timber stairs', 0), item: 'stairs', stairs: true },
   stone_stairs: { ...placed('Stone stairs', 0), item: 'stone_stairs', stairs: true, hp: 3 },
