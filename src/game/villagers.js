@@ -15,7 +15,7 @@ export const ROLES = {
   hunter: {
     title: 'Hunter',
     buys: [['hide', 2, 3], ['raw_meat', 3, 2], ['feather', 4, 2], ['fleece', 2, 3], ['raw_fish', 3, 2]],
-    sells: [['leather', 1, 3], ['cooked_meat', 1, 2], ['fur_coat', 1, 14], ['trail_pack', 1, 18]],
+    sells: [['leather', 1, 3], ['cooked_meat', 1, 2], ['fur_coat', 1, 14], ['trail_pack', 1, 18], ['arrow', 8, 3], ['hunting_bow', 1, 10]],
   },
   smith: {
     title: 'Smith',
@@ -53,7 +53,7 @@ export const ROLES = {
 export const GUARD = {
   title: 'Guard',
   buys: [['bone', 3, 2], ['brute_tusk', 1, 5], ['snapper_fang', 1, 5], ['gloom_shard', 2, 4], ['venom_sac', 1, 4]],
-  sells: [['iron_sword', 1, 28], ['copper_helmet', 1, 12], ['copper_chestplate', 1, 16], ['torch', 4, 2]],
+  sells: [['iron_sword', 1, 28], ['copper_helmet', 1, 12], ['copper_chestplate', 1, 16], ['torch', 4, 2], ['arrow', 12, 4], ['longbow', 1, 32]],
 };
 const ROLE_IDS = Object.keys(ROLES);
 ROLES.guard = GUARD;

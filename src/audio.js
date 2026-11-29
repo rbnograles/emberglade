@@ -93,6 +93,10 @@ const SFX = {
   chop: () => { noise(0.1, 0.5, 900); tone(150, 0.1, 'square', 0.12, -60); },
   mine: () => { noise(0.07, 0.35, 2800, 'highpass'); tone(540, 0.07, 'square', 0.1, -220); },
   hit: () => noise(0.09, 0.5, 1400),
+  // a bow: the creak of the stave bending, the twang of the string, the thunk of a miss going home
+  draw: () => { tone(110, 0.45, 'sawtooth', 0.04, 70); noise(0.4, 0.06, 700, 'bandpass'); },
+  shoot: () => { tone(260, 0.16, 'triangle', 0.22, -140); noise(0.05, 0.25, 2600, 'highpass'); },
+  thunk: () => { noise(0.05, 0.3, 500); tone(130, 0.07, 'square', 0.1, -50); },
   place: () => { tone(170, 0.12, 'sine', 0.35, -70); noise(0.05, 0.2, 600); },
   craft: () => { tone(520, 0.08, 'triangle', 0.22); tone(780, 0.14, 'triangle', 0.22, 0, 0.08); },
   eat: () => [0.22, 0.45, 0.68, 0.9].forEach((d) => noise(0.07, 0.3, 1100, 'bandpass', d)),

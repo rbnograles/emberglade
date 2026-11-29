@@ -25,6 +25,8 @@ import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cle
 import { cropFor } from '../world/crops.js';
 import { OBJECTS } from '../world/objects.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
+import { rangedOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
+import { rockAt } from '../world/caveview.js';
 import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals } from './goals.js';
@@ -172,6 +174,10 @@ export class Game {
     this.golemTimer = 8;
     this.projectiles = []; // whatever creatures throw, in flight: {x, z, y, vx, vy, vz, life, damage, shot, big}
     this.bolts = []; // castle tower bolts in flight: {x, y, z, vx, vy, vz, target, life}
+    // the player's arrows, not saved: in flight {x, y, z, vx, vy, vz, life, id, damage, edge, heavy},
+    // and missed ones stuck where they landed {x, y, z, vx, vy, vz, id, age}
+    this.arrows = [];
+    this.stuck = [];
     this.towerCool = new Map(); // "x,z" of a tower -> seconds until it can loose again
     this.towerScan = 0;
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
@@ -3044,19 +3050,139 @@ export class Game {
   attack(e) {
     const p = this.player, d = Math.hypot(e.x - p.x, e.z - p.z) || 1;
     this.emit('swing', { x: e.x - 0.5, z: e.z - 0.5 });
-    // what the weapon has been enhanced with leaves its mark, and counts for more or less against some
-    const edge = this.held?.e, spec = ENEMY_KINDS[e.kind];
-    e.hp -= this.attackPower * (edge && spec.weak === edge ? 1.5 : edge && spec.resist === edge ? 0.5 : 1);
+    const edge = this.held?.e, power = this.attackPower;
+    if (edge === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25);
+    this.wearTool();
+    this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, edge === 'heavy' ? 0.6 : 0.25, 7);
+  }
+
+  // A blow or an arrow lands on a creature. What the weapon or arrow carries leaves its mark, and
+  // counts for more or less against some. (kx, kz): the way it is knocked; stun: for how long;
+  // shove: how hard.
+  woundEnemy(e, power, edge, kx, kz, stun, shove) {
+    const spec = ENEMY_KINDS[e.kind];
+    e.hp -= power * (edge && spec.weak === edge ? 1.5 : edge && spec.resist === edge ? 0.5 : 1);
     if (edge === 'venom') e.poison = 4;
     else if (edge === 'ember') e.poison = Math.max(e.poison ?? 0, 2);
     else if (edge === 'frost') e.slow = 3;
-    else if (edge === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25);
-    this.wearTool();
-    e.stun = edge === 'heavy' ? 0.6 : 0.25;
-    e.kx = ((e.x - p.x) / d) * 7;
-    e.kz = ((e.z - p.z) / d) * 7;
+    e.stun = stun;
+    e.kx = kx * shove;
+    e.kz = kz * shove;
     this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z) });
     if (e.hp <= 0) this.killEnemy(e);
+  }
+
+  // ---- bows and arrows (the rules are in archery.js) ----
+  // On foot or on a mount, and not with the head under water. A vehicle has its own controls.
+  get canShoot() {
+    const v = this.vehicle;
+    return (!v || !!VEHICLES[v.kind].mount) && !this.submerged;
+  }
+
+  // Everything an arrow can strike, as bodies (see inBody): creatures, the keeper being fought and
+  // wild animals. Villagers, tame animals and whatever is being ridden are never struck.
+  arrowTargets() {
+    const out = [];
+    for (const e of this.enemies) out.push({ x: e.x, y: e.y, z: e.z, r: bodyOf(e.kind) + 0.15, h: 0.9 * (ENEMY_KINDS[e.kind].size ?? 1), enemy: e });
+    const keeper = this.encounters.active;
+    if (keeper) out.push({ x: keeper.x, y: keeper.y ?? this.ground(keeper.x, keeper.z), z: keeper.z, r: 0.9, h: 2.4, keeper });
+    for (const a of this.wildlife.list) if (!a.tame) out.push({ x: a.x, y: this.ground(a.x, a.z), z: a.z, r: 0.4, h: 1, animal: a });
+    return out;
+  }
+
+  // Loose an arrow from the bow or crossbow in hand. aim: the point {x, y, z} to land it on, or
+  // {dir: {x, y, z}} to send it that way when nothing is aimed at. draw: the share of a full draw.
+  // Uses up the first arrows in the inventory. Returns the arrow, or null (saying why) when none flew.
+  shoot(aim, draw = 1) {
+    const ranged = rangedOf(this.held);
+    if (!ranged || !this.canShoot) return null;
+    const slot = nextArrowSlot(this.inv.slots);
+    if (slot < 0) {
+      this.toast('No arrows. Make four from stone, a stick and a feather');
+      return null;
+    }
+    const p = this.player, id = this.inv.slots[slot].id;
+    const from = { x: p.x, y: p.y + (this.vehicle ? 0.75 : 1.3), z: p.z };
+    const { damage, speed } = shotPower(ranged, draw);
+    const v = aim.dir ? velocityAlong(aim.dir, speed) : launchVelocity(from, aim, speed);
+    this.inv.removeAt(slot, 1);
+    const arrow = { ...from, ...v, life: ARROW_LIFE, id, damage: damage * this.damageScale + arrowBonus(id), edge: ITEMS[id].edge ?? null, heavy: !!ranged.reload };
+    this.arrows.push(arrow);
+    this.wearTool();
+    this.record('shoot');
+    this.emit('shoot', { dx: v.vx, dz: v.vz, crossbow: !!ranged.reload });
+    this.emit('inv');
+    return arrow;
+  }
+
+  // Arrows in flight fall as they go and strike the first body or solid thing in their way. One
+  // that misses stays stuck where it landed for a while, and walking over it picks it up again.
+  updateArrows(dt) {
+    const p = this.player, bodies = this.arrows.length ? this.arrowTargets() : [];
+    for (const a of [...this.arrows]) {
+      const hit = fly(a, dt, (pt) => bodies.find((b) => inBody(pt, b) && this.stillThere(b)) ?? this.arrowStop(pt));
+      const gone = hit === 'lost' || (!hit && (a.life <= 0 || Math.hypot(a.x - p.x, a.z - p.z) > 64));
+      if (!hit && !gone) continue;
+      this.arrows.splice(this.arrows.indexOf(a), 1);
+      if (hit === 'stuck') this.stickArrow(a);
+      else if (hit && !gone) this.arrowHit(hit, a);
+    }
+    const low = p.y - (this.vehicle ? 2.6 : 0.8); // from the saddle the ground is further down
+    for (const s of [...this.stuck]) {
+      s.age += dt;
+      const near = Math.hypot(s.x - p.x, s.z - p.z) < PICKUP_REACH && s.y > low && s.y < p.y + 2.2;
+      if (near && this.inv.add(s.id, 1) === 0) {
+        this.stuck.splice(this.stuck.indexOf(s), 1);
+        this.toast(`+1 ${ITEMS[s.id].name}`);
+        this.emit('inv');
+        this.emit('pickup');
+      } else if (s.age > STUCK_SECONDS) this.stuck.splice(this.stuck.indexOf(s), 1);
+    }
+  }
+
+  // What an arrow at this point has run into: 'stuck' for rock, the ground, a wall or a tree; 'lost'
+  // for water, where it sinks, and lava, where it burns; null for open air.
+  arrowStop(pt) {
+    const tx = Math.floor(pt.x), tz = Math.floor(pt.z), t = this.gen.tile(tx, tz);
+    if (t.lava && pt.y <= t.h + 0.05) return 'lost';
+    if (t.water && pt.y < t.h && !rockAt(t, pt.y)) return 'lost';
+    if (rockAt(t, pt.y)) return 'stuck';
+    return this.arrowBlocked(tx, tz, t, pt) ? 'stuck' : null;
+  }
+
+  // Does something built or growing on this tile stand in the way of an arrow at this point? An
+  // arrow loop lets arrows through, as it was made to.
+  arrowBlocked(tx, tz, t, pt) {
+    const stops = (obj, base) => {
+      const od = obj && OBJECTS[obj.t];
+      if (!od || obj.t === 'slit_window' || pt.y < base || pt.y > base + heightOf(obj.t)) return false;
+      if (od.block || (obj.t === 'gate' && !obj.open) || (od.door && obj.open !== true)) return true;
+      return !!od.solid && Math.hypot(pt.x - tx - 0.5, pt.z - tz - 0.5) < od.solid;
+    };
+    if (!t.water && stops(this.world.get(tx, tz), t.h)) return true;
+    for (let l = 1; l <= TOP_LEVEL; l++) if (stops(this.world.getAt(tx, tz, l), t.h + l * STOREY)) return true;
+    return this.world.seatsAt(tx, tz).some((s) => stops(this.world.getAt(tx, tz, s), seatY(s)));
+  }
+
+  // An arrow strikes a body: a creature is wounded and knocked back the way it flew, the keeper is
+  // struck as by a blow (if the arrow is strong enough to wake it), a wild animal is hunted.
+  arrowHit(b, a) {
+    const flat = Math.hypot(a.vx, a.vz) || 1;
+    if (b.enemy) this.woundEnemy(b.enemy, a.damage, a.edge, a.vx / flat, a.vz / flat, a.heavy ? 0.4 : 0.2, a.heavy ? 5 : 3);
+    else if (b.keeper) this.encounters.shot(this, b.keeper, a.damage);
+    else if (b.animal) this.wildlife.hit(b.animal, a.damage, false);
+    this.emit('arrowhit', { x: a.x, y: a.y, z: a.z, id: a.id });
+  }
+
+  // Is what this body stands for still about? An arrow flies on past one that has just fallen.
+  stillThere(b) {
+    return b.enemy ? this.enemies.includes(b.enemy) : b.animal ? this.wildlife.list.includes(b.animal) : b.keeper === this.encounters.active;
+  }
+
+  stickArrow(a) {
+    this.stuck.push({ x: a.x, y: a.y, z: a.z, vx: a.vx, vy: a.vy, vz: a.vz, id: a.id, age: 0 });
+    if (this.stuck.length > MAX_STUCK) this.stuck.shift();
+    this.emit('arrowstuck', { x: a.x, y: a.y, z: a.z });
   }
 
   // ---- per-frame simulation ----
@@ -3136,6 +3262,7 @@ export class Game {
     this.encounters.step(this, dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
+    this.updateArrows(dt);
     this.updateDefences(dt);
     // breath: runs down with your head under water, comes back quickly at the surface
     const pl = this.player, under = this.submerged;

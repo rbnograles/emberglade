@@ -170,11 +170,29 @@ describe('first-person held item', () => {
   });
 
   it('places tools in the lower-right camera corner', async () => {
-    const { camera, item } = await setup();
-    item.setHeld('test_pick', true);
+    const { buildItemModels, buildModels } = await import('../src/render/models.js');
+    const { FirstPersonItem } = await import('../src/render/firstperson.js');
+    const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 300);
+    const item = new FirstPersonItem(camera, buildItemModels(buildModels()));
+    item.setHeld('stone_axe', true);
+    camera.updateMatrixWorld(true);
+
+    const position = item.mesh.geometry.getAttribute('position');
+    const point = new THREE.Vector3();
+    const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i).applyMatrix4(item.mesh.matrixWorld).project(camera);
+      bounds.minX = Math.min(bounds.minX, point.x);
+      bounds.maxX = Math.max(bounds.maxX, point.x);
+      bounds.minY = Math.min(bounds.minY, point.y);
+      bounds.maxY = Math.max(bounds.maxY, point.y);
+    }
 
     expect(item.group.parent).toBe(camera);
-    expect(item.group.position.toArray()).toEqual([0.38, -0.32, -0.7]);
+    expect(bounds.minX).toBeGreaterThan(0.35);
+    expect(bounds.maxX).toBeLessThan(0.85);
+    expect(bounds.minY).toBeGreaterThan(-1);
+    expect(bounds.maxY).toBeLessThan(-0.1);
     expect(item.mesh.material.depthTest).toBe(false);
     expect(item.mesh.renderOrder).toBe(100);
   });

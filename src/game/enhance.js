@@ -26,7 +26,8 @@ export function fits(id, def) {
   // a piece worn on the head, body or feet; a bag is not armour
   if (e.on === 'armor') return !!def.armor && def.armor !== 'back';
   if (!def.uses) return false;
-  return e.on === 'any' ? !!(def.weapon || def.tool) : !!def.weapon;
+  // a bow or the crossbow takes the balance and the core, but not an edge: its arrows carry that
+  return e.on === 'any' ? !!(def.weapon || def.tool || def.ranged) : !!def.weapon;
 }
 
 // What creatures leave behind when they fall: [item, min, max, chance].

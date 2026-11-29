@@ -1,6 +1,7 @@
 import { ROOF_COURSES } from '../world/castle-roofs.js';
 import { homesteadModels } from './homestead.js';
 import { addFieldModels, addFieldItemModels } from './fieldmodels.js';
+import { addBowModels } from './bowmodels.js';
 import { addVehicleModels } from './vehiclemodels.js';
 import { addMountModels } from './mounts.js';
 import { KEEPERS, carvingId } from '../game/keepers.js';
@@ -476,6 +477,7 @@ export function buildItemModels(world) {
   m.set('huge_bag', bag(0x4a5f8a, 3));
   m.set('infinite_bag', bag(0x8a5ad9, 4));
   addFieldItemModels(m);
+  addBowModels(m);
   m.set('rime_pickaxe', pickaxe(0x90d7e8));
   m.set('coin', new Vox().blob(0, 0.9, 0, 2.4, 0.9, 2.4, mix([0xf2c94c, 0xe0b53a, 0xffdf82], 93), 0.05, 93).set(0, 1, 0, 0xffefb0).build(0.1));
   // animal goods and what creatures drop

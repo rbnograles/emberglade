@@ -11,7 +11,7 @@ import { ANIMAL_RIGS, WHITE, buildRigs, addWholeModels } from './animals.js';
 // against a rider a tile and a half tall. Each is told from the others by outline first (the
 // camel's hump and long neck, the pegasus's wings, the unicorn's horn) and one colour of its own.
 // The war horse is the same shape built heavier, and drawn at twice the scale: black or white.
-const SIZE = 0.15, GOLD = 0xf2c94c, STEEL = 0x8a929b;
+const SIZE = 0.1, GOLD = 0xf2c94c, STEEL = 0x8a929b;
 const WAR = 2; // how many times bigger a war horse is than a horse
 const horse = (o) => beast({ leg: 6, rx: 4.6, ry: 2.4, rz: 2, neck: 3, head: [4, 3, 4], snout: 2, ears: 1, tail: 'long', size: SIZE, eye: 0x241d2b, ...o });
 // a charger: deeper in the chest, thicker in the leg, with feathered hooves

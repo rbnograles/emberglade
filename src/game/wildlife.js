@@ -115,10 +115,13 @@ export class Wildlife {
     return true;
   }
 
-  hit(a) {
+  // A blow lands on an animal, or an arrow does (power: the arrow's; melee false: no swing, and the
+  // bow has already worn for the shot).
+  hit(a, power = this.game.attackPower, melee = true) {
     const g = this.game;
-    a.hp -= g.attackPower;
+    a.hp -= power;
     a.flee = 3;
+    a.hit = 0.32; // a short red flash over the coat, shown by the view
     if (a.hp <= 0) {
       this.list.splice(this.list.indexOf(a), 1);
       g.giveDrops(WILDLIFE[a.kind].drops);
@@ -127,8 +130,10 @@ export class Wildlife {
       g.journal.slain[a.kind] = (g.journal.slain[a.kind] ?? 0) + 1;
       g.record('hunt');
     }
-    g.wearTool();
-    g.emit('swing', { x: a.x - 0.5, z: a.z - 0.5 });
+    if (melee) {
+      g.wearTool();
+      g.emit('swing', { x: a.x - 0.5, z: a.z - 0.5 });
+    }
     g.emit('hit', { x: Math.floor(a.x), z: Math.floor(a.z) });
   }
 
@@ -156,6 +161,7 @@ export class Wildlife {
       }
       a.moving = false;
       a.flee = Math.max(0,a.flee-dt);
+      a.hit = Math.max(0, (a.hit ?? 0) - dt);
       let speed = spec.speed;
       const bait = spec.feed && g.held?.id === spec.feed && d < 8;
       if (a.flee || (!a.tame && !bait && d < spec.shy)) {

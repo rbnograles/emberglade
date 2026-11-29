@@ -130,6 +130,9 @@ export class Encounters {
     if (!b) return;
     b.hit = Math.max(0, b.hit - dt);
     if (!b.engaged) return;
+    // a sword blow staggers a keeper: while it reels, its attack countdown holds, so pressing the
+    // attack with a blade buys breathing room. The timer still ticks once it has recovered.
+    if (b.stagger > 0) { b.stagger = Math.max(0, b.stagger - dt); return; }
     b.timer -= dt;
     if (b.timer > 0) return;
     if (!b.warnings.length) {
@@ -146,18 +149,37 @@ export class Encounters {
 
   strike(game, b) {
     if (b !== this.active || Math.hypot(b.x - game.player.x, b.z - game.player.z) > 2.8 || Math.abs(b.y - game.player.y) > 2.2) return false;
+    const power = game.attackPower;
+    if (!this.canWound(game, b, power)) return false;
+    game.emit('swing', { x: b.x - 0.5, z: b.z - 0.5 });
+    game.wearTool();
+    this.wound(game, b, power, 0.3); // a melee blow briefly staggers the keeper
+    return true;
+  }
+
+  // An arrow strikes the keeper: as a blow does, with the arrow's own strength, from any distance.
+  shot(game, b, power) {
+    if (b !== this.active || !this.canWound(game, b, power)) return false;
+    this.wound(game, b, power, 0); // arrows do not stagger it
+    return true;
+  }
+
+  // A keeper only wakes to a blow strong enough for its tier, from someone wearing what it asks for.
+  canWound(game, b, power) {
     const k = b.spec;
     const hasGear = !k.gear || game.armor.slots.some(s => s?.id === k.gear);
-    if (game.attackPower < POWER[k.tier] || !hasGear) {
-      if (!b.warned) game.toast('To wake ' + k.name + ', bring ' + gearHint(k) + '.');
-      b.warned = true;
-      return false;
-    }
-    game.emit('swing', { x: b.x - 0.5, z: b.z - 0.5 });
+    if (power >= POWER[k.tier] && hasGear) return true;
+    if (!b.warned) game.toast('To wake ' + k.name + ', bring ' + gearHint(k) + '.');
+    b.warned = true;
+    return false;
+  }
+
+  wound(game, b, power, stagger = 0) {
+    const k = b.spec;
     b.engaged = true;
-    b.hp -= game.attackPower * (game.progress.has('giant_slayer') ? 1.3 : 1);
+    b.hp -= power * (game.progress.has('giant_slayer') ? 1.3 : 1);
     b.hit = 0.25;
-    game.wearTool();
+    b.stagger = Math.max(b.stagger ?? 0, stagger); // a fresh blow keeps it reeling
     if (b.hp <= 0) {
       this.restored.add(k.id);
       b.hp = 0;

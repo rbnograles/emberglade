@@ -30,6 +30,7 @@ import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraReach } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
+import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
 import { buildModels, buildItemModels } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
@@ -922,6 +923,16 @@ function pickFoe() {
   return animal ? { animal, x: animal.x, z: animal.z } : null;
 }
 
+// Where an arrow would land: the body under the crosshair if there is one, else a far point along
+// the aim ray. Used both to aim the shot and to turn the character toward it while drawing.
+function rangedAim() {
+  raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  const body = bodyOnRay(o, d, game.arrowTargets());
+  if (body) return chestOf(body);
+  return { x: o.x + d.x * 60, y: o.y + d.y * 60, z: o.z + d.z * 60 };
+}
+
 function targetLabel() {
   if (!target?.reach) return '';
   const obj = objAt(target.x, target.z);
@@ -1092,6 +1103,8 @@ const peekPoint = new THREE.Vector3(), peekSize = new THREE.Vector2();
 let last = performance.now();
 let placeRepeat = 0;
 let swingCooldown = 0, saveTimer = 0, hudTimer = 0, clock = 0, cloudTicks = 0;
+let bowCharge = 0; // seconds a bow has been drawn this hold
+let bowWasAiming = false; // was the strike held last frame, so a release can loose the arrow
 let shake = 0; // seconds of camera shake left
 let steamTimer = 0;
 let haze = null; // snow or ash thick enough to close the view in
@@ -1179,10 +1192,12 @@ function step(dt) {
   wasWinded = !!p.winded;
   playerY = p.y;
   playerModel.group.position.set(p.x, playerY, p.z);
+  playerModel.setDraw(firstPersonItem.draw); // third-person bow pose follows the first-person draw
   playerModel.update(dt, moving && !riding, speed, swimming, clock, game.submerged);
-  const heldIsTool = !!(game.held && (ITEMS[game.held.id].tool || ITEMS[game.held.id].weapon));
-  playerModel.setHeld(game.held?.id ?? null, heldIsTool);
-  firstPersonItem.setHeld(game.held?.id ?? null, heldIsTool);
+  const heldDef = game.held ? ITEMS[game.held.id] : null;
+  const heldKind = heldDef?.ranged ? 'bow' : heldDef && (heldDef.tool || heldDef.weapon) ? true : false;
+  playerModel.setHeld(game.held?.id ?? null, heldKind);
+  firstPersonItem.setHeld(game.held?.id ?? null, heldKind);
   firstPersonItem.update(dt);
   const worn = game.armor.slots.map((s) => s?.id ?? '').join();
   if (worn !== wornKey) {
@@ -1314,8 +1329,47 @@ function step(dt) {
   }
   const wantUse = (lmb || clicked || controllers.state.strike) && !panels.open && !bigmap.open;
   if (swingCooldown <= 0) clicked = false;
+  // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
+  // replaces the melee swing while a ranged weapon is held.
+  const ranged = rangedOf(game.held);
+  if (ranged) {
+    const full = ranged.reload ? 1 : readyTime(game.held);
+    if (ranged.reload) {
+      firstPersonItem.setDraw(0); // a crossbow shows no draw; it fires when ready
+      if (wantUse && swingCooldown <= 0 && !riding && game.canShoot) {
+        game.shoot(rangedAim(), 1);
+        firstPersonItem.startShot();
+        sfx('shoot');
+        swingCooldown = full;
+      }
+    } else if (wantUse && !riding && game.canShoot) {
+      bowCharge = Math.min(full, bowCharge + dt);
+      const share = full > 0 ? bowCharge / full : 1;
+      const slot = nextArrowSlot(game.inv.slots);
+      const arrowId = slot >= 0 ? game.inv.slots[slot].id : null;
+      firstPersonItem.setDraw(share, arrowId, arrowId ? itemModels.get(arrowId) : null);
+      const aim = rangedAim();
+      playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z); // turn to face the shot
+      bowWasAiming = true;
+    } else if (bowWasAiming) {
+      const share = full > 0 ? Math.min(1, bowCharge / full) : 1;
+      game.shoot(rangedAim(), share);
+      firstPersonItem.startShot();
+      sfx('shoot');
+      bowCharge = 0;
+      bowWasAiming = false;
+      swingCooldown = 0.2;
+    } else {
+      bowCharge = 0;
+      firstPersonItem.setDraw(0);
+    }
+  } else {
+    bowCharge = 0;
+    bowWasAiming = false;
+    firstPersonItem.setDraw(0);
+  }
   // a vehicle under the cursor is picked back up with a click (not while riding it)
-  if (wantUse && swingCooldown <= 0 && !riding && target) {
+  if (wantUse && !ranged && swingCooldown <= 0 && !riding && target) {
     // the cursor has to be on it and the player beside it, wherever along its length that is
     const v = game.vehicles.find((x) => (VEHICLES[x.kind].fly ? Math.hypot(x.x - target.px, x.z - target.pz) < 2 : footprintDistance(x, target.px, target.pz) < 0.4) && footprintDistance(x, p.x, p.z) < 2);
     if (v) {
@@ -1324,7 +1378,7 @@ function step(dt) {
       hud.refresh(); // the cooldown just set keeps this click from also swinging at something
     }
   }
-  const foe = wantUse && swingCooldown <= 0 && !riding ? pickFoe() : null;
+  const foe = wantUse && !ranged && swingCooldown <= 0 && !riding ? pickFoe() : null;
   if (foe) {
     swingCooldown = game.swingTime;
     hitColor = 0x6b4f9a;
@@ -1336,21 +1390,27 @@ function step(dt) {
       game.emit('swing', { x: foe.x - 0.5, z: foe.z - 0.5 });
       particles.burst(foe.x, foe.fish.y, foe.z, 0xf2a03d, 6);
       sfx('hit');
-    } else if (foe.animal) game.wildlife.hit(foe.animal); // it bolts when hit and leaves its drops when it falls
-    else if (foe === game.encounters.active) {
-      // a blow that lands on a keeper throws sparks in its own colour
-      if (game.encounters.strike(game, foe)) sparks.burst(foe.x, foe.y + 1.2, foe.z, foe.spec.accent, 14, 4);
+    } else if (foe.animal) {
+      game.wildlife.hit(foe.animal); // it bolts when hit and leaves its drops when it falls
+      sparks.burst(foe.x, game.ground(foe.x, foe.z) + 0.6, foe.z, 0xff5a4a, 8, 2.6); // a red burst marks the blow
+    } else if (foe === game.encounters.active) {
+      // a blow that lands on a keeper throws sparks in its own colour, a red flash of impact, and a jolt
+      if (game.encounters.strike(game, foe)) {
+        sparks.burst(foe.x, foe.y + 1.2, foe.z, foe.spec.accent, 14, 4);
+        sparks.burst(foe.x, foe.y + 1.2, foe.z, 0xff4a3a, 10, 3.2);
+        shake = Math.max(shake, 0.18);
+      }
     } else {
       game.attack(foe);
       sparks.burst(foe.x, foe.y + 0.6, foe.z, 0xfff6e3, 8);
     }
-  } else if (wantUse && canSwing() && swingCooldown <= 0 && !riding) {
+  } else if (wantUse && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
     swingCooldown = game.swingTime;
     const obj = game.world.get(target.x, target.z);
     hitColor = obj ? colorFor(obj.t) : 0xffffff;
     hitSound = !obj ? 'pick' : obj.t.startsWith('tree_') ? 'chop' : OBJECTS[obj.t].tool === 'pickaxe' ? 'mine' : OBJECTS[obj.t].hp ? 'hit' : 'pick';
     game.primary(target.x, target.z, target.block);
-  } else if (wantUse && swingCooldown <= 0 && !riding) overNote();
+  } else if (wantUse && !ranged && swingCooldown <= 0 && !riding) overNote();
 
   chunks.time.value = clock;
   sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom);

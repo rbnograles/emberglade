@@ -131,6 +131,17 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   rime_pickaxe: { name: 'Rimeglass pickaxe', tool: 'pickaxe', power: 4, uses: 1200, stack: 1, hint: 'LMB: mine rocks. The hardest pick there is' },
   ember_axe: { name: 'Emberglass axe', tool: 'axe', power: 4, uses: 1200, stack: 1, hint: 'LMB: chop trees. Fells one in a couple of blows' },
   ember_pike: { name: 'Ember pike', weapon: 9, uses: 550, stack: 1, hint: 'Attack with a forged emberglass tip' },
+  // Ranged weapons (see archery.js). ranged.damage: a fully drawn shot, before the arrow adds its
+  // own; speed: tiles a second at full draw; draw: seconds to draw a bow fully; reload: seconds the
+  // crossbow takes between shots. Each shot wears it by one use.
+  hunting_bow: { name: 'Hunting bow', ranged: { damage: 4, speed: 20, draw: 0.8 }, uses: 150, stack: 1, hint: 'Hold LMB to draw, let go to shoot. Needs arrows' },
+  longbow: { name: 'Longbow', ranged: { damage: 7, speed: 28, draw: 1.1 }, uses: 400, stack: 1, hint: 'Hold LMB to draw, let go to shoot. Slower to draw, hits harder and further' },
+  crossbow: { name: 'Crossbow', ranged: { damage: 11, speed: 34, reload: 1.3 }, uses: 800, stack: 1, hint: 'LMB: shoot. It reloads itself between shots. Needs arrows' },
+  // arrow: shot from a bow or the crossbow. edge: the weapon enhancement whose mark it leaves.
+  arrow: { name: 'Arrow', arrow: true, hint: 'Shot from a bow or crossbow. One that misses can be picked up again' },
+  fire_arrow: { name: 'Fire arrow', arrow: true, edge: 'ember', hint: '+2 damage, and the wound burns for 2 seconds more' },
+  frost_arrow: { name: 'Frost arrow', arrow: true, edge: 'frost', hint: 'Chills what it hits to half speed for 3 seconds' },
+  venom_arrow: { name: 'Venom arrow', arrow: true, edge: 'venom', hint: 'Poisons what it hits: 1 damage a second for 4 seconds' },
   coal: { name: 'Coal' },
   copper_ore: { name: 'Copper ore' },
   copper_bar: { name: 'Copper bar' },

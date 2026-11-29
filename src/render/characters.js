@@ -278,6 +278,7 @@ export class PlayerModel {
     this.heldCache = new Map();
     this.phase = 0;
     this.swing = 0;
+    this.draw = 0; // how far a held bow is drawn, 0 to 1 (third-person aiming pose)
     this.facing = 0;
     this.applyLook(look ?? DEFAULT_LOOK);
   }
@@ -383,6 +384,10 @@ export class PlayerModel {
 
   startSwing() { this.swing = 1; }
 
+  // How far the bow in hand is drawn (0 to 1). While it is up, update() holds the aiming pose:
+  // the bow arm level before the chest, the other hand back at the cheek drawing the string.
+  setDraw(share) { this.draw = Math.max(0, Math.min(1, share || 0)); }
+
   // Eat animation: the food appears in the hand, is lifted to the mouth and bitten down to nothing.
   startEat(id) {
     this.eating = 0;
@@ -418,22 +423,25 @@ export class PlayerModel {
     if (this.hairPieces) this.showHair();
   }
 
-  // Show item `id` (or nothing) in the hand. Tools are held full size, other items smaller.
+  // Show item `id` (or nothing) in the hand. Tools are held full size, a bow stands upright in a
+  // larger grip, and other items are carried smaller.
   setHeld(id, isTool = false) {
     if (this.eating > 0) return; // the hand is busy eating or drinking
     if (id === this.heldId) return;
     this.heldId = id;
+    this.heldIsBow = isTool === 'bow';
     this.held.visible = !!id;
     if (!id) return;
-    const key = id + (isTool ? ':grip' : '');
+    const key = id + (this.heldIsBow ? ':bow' : isTool ? ':grip' : '');
     if (!this.heldCache.has(key)) {
       const geometry = toGeometry(this.itemModels.get(id)).clone();
       geometry.computeBoundingBox();
       const bounds = geometry.boundingBox;
       const size = bounds.getSize(new THREE.Vector3());
       const centre = bounds.getCenter(new THREE.Vector3());
-      const scale = 0.6 / Math.max(size.x, size.y, size.z);
-      if (isTool) {
+      const scale = (this.heldIsBow ? 1.15 : 0.6) / Math.max(size.x, size.y, size.z);
+      if (this.heldIsBow) geometry.translate(-centre.x, -centre.y, -centre.z); // gripped at its middle
+      else if (isTool) {
         // A tool is gripped by its handle: the origin goes on the handle (found as the middle of the
         // model's lowest part), a little way up from its end, so the fist closes around it.
         const pos = geometry.getAttribute('position');
@@ -450,7 +458,12 @@ export class PlayerModel {
       this.heldCache.set(key, geometry);
     }
     this.held.geometry = this.heldCache.get(key);
-    if (isTool) {
+    if (this.heldIsBow) {
+      // upright in the fist; update() lifts and aims it while a draw is held
+      this.held.scale.setScalar(1);
+      this.held.position.set(0, -0.45, 0.05);
+      this.held.rotation.set(0, 0, 0);
+    } else if (isTool) {
       // in the fist at the end of the arm, blade edge forward, shaft leaning ahead of the body
       this.held.scale.setScalar(1.25);
       this.held.position.set(0, -0.43, 0.03);
@@ -488,6 +501,20 @@ export class PlayerModel {
       this.legL.rotation.x = paddle * 0.5;
       this.legR.rotation.x = -paddle * 0.5;
       if (!submerged) this.group.position.y += Math.sin(clock * 2.6) * 0.05;
+    }
+    // drawing a bow: the bow arm lifts level before the chest and the other hand draws the string
+    // back to the cheek. The pose deepens with the draw and trembles when held at full.
+    const aiming = this.draw > 0 && !this.gliding && !swimming;
+    if (aiming) {
+      const k = this.draw, tremble = k >= 1 ? Math.sin(clock * 41) * 0.012 : 0;
+      this.armR.rotation.x = -1.5 - k * 0.12 + tremble; // bow arm out in front
+      this.armR.rotation.z = 0.1;
+      this.armL.rotation.x = -1.3 - k * 0.55 + tremble; // draw hand up to the cheek
+      this.armL.rotation.z = 0.65 * k; // and tucked in toward the face
+      this.held.rotation.set(0, 0, 0); // the bow stands upright in the hand
+    } else if (!this.eating) {
+      this.armL.rotation.z = 0; // let the draw arm fall back to the walk pose
+      if (!this.heldIsBow) this.held.rotation.y = -Math.PI / 4;
     }
     if (this.eating > 0) {
       this.eating = Math.max(0, this.eating - dt);
@@ -586,8 +613,6 @@ export class Animals {
   constructor(scene, game) {
     this.scene = scene;
     this.game = game;
-    this.wild = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.tame = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a2a12 });
     // per kind: the body geometry, and each part's geometry moved so its pivot is the origin
     this.kinds = Object.fromEntries(Object.entries(ANIMAL_RIGS).map(([kind, rig]) => [kind, {
       gait: rig.gait,
@@ -599,9 +624,9 @@ export class Animals {
 
   add(a) {
     const kind = this.kinds[a.kind], group = new THREE.Group();
-    const entry = { group, legs: [], head: null, tail: null, step: 0, graze: 0, gait: kind.gait };
+    const entry = { group, legs: [], head: null, tail: null, step: 0, graze: 0, gait: kind.gait, material: new THREE.MeshLambertMaterial({ vertexColors: true }) };
     const mesh = (geometry) => {
-      const m = new THREE.Mesh(geometry, this.wild);
+      const m = new THREE.Mesh(geometry, entry.material);
       m.castShadow = true;
       group.add(m);
       return m;
@@ -624,8 +649,10 @@ export class Animals {
     for (const a of g.wildlife.list) {
       alive.add(a.id);
       const e = this.shown.get(a.id) ?? this.add(a);
-      const material = a.tame ? this.tame : this.wild;
-      if (e.group.children[0].material !== material) for (const m of e.group.children) m.material = material;
+      // tame animals keep a soft glow; a struck one flashes red over its coat, fading as the timer runs out
+      const flash = Math.min(1, (a.hit ?? 0) * 4);
+      e.material.emissive.setHex(flash > 0 ? 0xd23a2a : a.tame ? 0x3a2a12 : 0x000000);
+      e.material.emissiveIntensity = flash > 0 ? 0.6 + flash * 0.9 : 1;
       const t = clock + a.id * 1.7, running = a.flee > 0;
       // ease in and out of the walk, so legs never snap to rest
       e.step += ((a.moving ? 1 : 0) - e.step) * Math.min(1, dt * 8);

@@ -6,7 +6,7 @@ import { KEEPERS, carvingId } from './keepers.js';
 import { OUTFIT_LIST } from './outfits.js';
 
 export const GRID = 3;
-const LEGEND = { '#': 'stone', '|': 'stick', W: 'wood', C: 'copper_bar', F: 'fiber', K: 'coal', H: 'hide', I: 'iron_bar', P: 'pearl', X: 'crystal', O: 'coral', S: 'silver_bar', G: 'gold_bar', D: 'diamond', M: 'starmetal_bar' };
+const LEGEND = { '#': 'stone', '|': 'stick', W: 'wood', C: 'copper_bar', F: 'fiber', K: 'coal', H: 'hide', I: 'iron_bar', P: 'pearl', X: 'crystal', O: 'coral', S: 'silver_bar', G: 'gold_bar', D: 'diamond', M: 'starmetal_bar', L: 'leather' };
 
 export const RECIPES = [
   ...OUTFIT_LIST.map((outfit) => ({ out: outfit.id, n: 1, shapeless: [...outfit.ingredients], station: outfit.station })),
@@ -30,6 +30,14 @@ export const RECIPES = [
   { out: 'rime_pickaxe', n: 1, shapeless: ['iron_pickaxe', 'rimeglass', 'rimeglass', 'rimeglass'], station: 'workbench' },
   { out: 'ember_axe', n: 1, shapeless: ['iron_axe', 'emberglass', 'emberglass', 'emberglass'], station: 'workbench' },
   { out: 'ember_pike', n: 1, shapeless: ['iron_bar', 'emberglass', 'emberglass', 'stick'], station: 'workbench' },
+  // bows are a curved stave with the string down one side; the crossbow is a stock with a metal bow across it
+  { out: 'hunting_bow', n: 1, pattern: ['.|F', '|.F', '.|F'], station: 'workbench' },
+  { out: 'longbow', n: 1, pattern: ['.WF', 'L.F', '.WF'], station: 'workbench' },
+  { out: 'crossbow', n: 1, pattern: ['WSW', 'FIF', '.W.'], station: 'workbench' },
+  { out: 'arrow', n: 4, shapeless: ['stone', 'stick', 'feather'], station: null },
+  { out: 'fire_arrow', n: 4, shapeless: ['arrow', 'arrow', 'arrow', 'arrow', 'emberglass'], station: 'workbench' },
+  { out: 'frost_arrow', n: 4, shapeless: ['arrow', 'arrow', 'arrow', 'arrow', 'rimeglass'], station: 'workbench' },
+  { out: 'venom_arrow', n: 4, shapeless: ['arrow', 'arrow', 'arrow', 'arrow', 'venom_sac'], station: 'workbench' },
   { out: 'stick', n: 2, shapeless: ['wood'], station: null },
   { out: 'stone_axe', n: 1, pattern: ['##', '#|'], station: null },
   { out: 'stone_pickaxe', n: 1, pattern: ['##', '||'], station: null },
