@@ -1179,6 +1179,57 @@ describe('game rules', () => {
     expect(g.world.get(x, z)).not.toBe(null); // nearby nature may regrow without moving the player
   });
 
+  it('uses the safe wilderness candidate directly for a genuinely random start', () => {
+    const spot = { x: 1234, z: -567 };
+    expect(Game.prototype.pickSpawn.call({ wildSpawn: () => spot })).toEqual(spot);
+  });
+
+  it('records camp, morning and sleep checkpoints and wakes at the latest valid one', () => {
+    const g = newGame(), p = g.player;
+    const x = Math.floor(p.x), z = Math.floor(p.z);
+    p.checkpoints = {};
+    p.checkpointOrder = 0;
+
+    const morning = g.recordCheckpoint('morning', { x, z, l: 0 });
+    g.world.set(x + 2, z, { t: 'campfire', placed: true });
+    const camp = g.recordCheckpoint('camp', { x: x + 2, z, l: 0 });
+    g.world.set(x + 4, z, { t: 'bed', placed: true });
+    p.bed = { x: x + 4, z };
+    const sleep = g.recordCheckpoint('sleep', p.bed);
+
+    expect([morning.order, camp.order, sleep.order]).toEqual([1, 2, 3]);
+    expect(g.wakeCheckpoint().kind).toBe('sleep');
+    g.world.remove(x + 4, z);
+    expect(g.wakeCheckpoint().kind).toBe('camp');
+    g.world.remove(x + 2, z);
+    expect(g.wakeCheckpoint().kind).toBe('morning');
+    g.world.set(x, z, { t: 'wood_wall', placed: true });
+    expect(g.wakeCheckpoint().kind).toBe('start');
+  });
+
+  it('records checkpoints from dawn, campfire use and sleep but not from fainting', () => {
+    const g = newGame(), p = g.player;
+    const x = Math.floor(p.x), z = Math.floor(p.z);
+    p.checkpoints = {};
+    p.checkpointOrder = 0;
+
+    g.startDay('natural');
+    expect(p.checkpoints.morning).toMatchObject({ kind: 'morning', x, z, order: 1 });
+    g.world.set(x + 1, z, { t: 'campfire', placed: true });
+    expect(g.interact(x + 1, z)).toBe(true);
+    expect(p.checkpoints.camp).toMatchObject({ kind: 'camp', x: x + 1, z, order: 2 });
+    g.world.set(x + 2, z, { t: 'bed', placed: true });
+    p.bed = { x: x + 2, z };
+    g.time = 0.7;
+    expect(g.sleep()).toBe(true);
+    expect(p.checkpoints.sleep).toMatchObject({ kind: 'sleep', x: x + 2, z, order: 3 });
+
+    Object.assign(p, { x: x + 20.5, z: z + 20.5, health: 0 });
+    g.faint();
+    expect(p.checkpointOrder).toBe(3);
+    expect(Math.floor(p.x)).not.toBe(x + 20);
+  });
+
   it('fainting explains an intentional morning relocation', () => {
     const atStart = newGame();
     const startToasts = [];

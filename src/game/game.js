@@ -2,6 +2,7 @@ import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor } from './progress.js';
+import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
@@ -220,12 +221,17 @@ export class Game {
     this.player.stamina ??= MAX_STAMINA;
     this.player.flask ??= 0;
     this.player.breath ??= MAX_BREATH;
+    const checkpoints = this.player.checkpoints && typeof this.player.checkpoints === 'object' ? this.player.checkpoints : {};
+    this.player.checkpoints = Object.fromEntries(Object.entries(checkpoints).filter(([kind, c]) =>
+      ['camp', 'morning', 'sleep'].includes(kind) && c && Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.order)));
+    this.player.checkpointOrder = Math.max(0, Number.isFinite(this.player.checkpointOrder) ? this.player.checkpointOrder : 0,
+      ...Object.values(this.player.checkpoints).map((c) => c.order));
     this.updateCapacity();
     // a new character starts with the kit of their class in the pack, and in full health for their stats
     if (startClass) {
       for (const [id, n] of startClass.kit) this.inv.add(id, n);
-      this.player.health = this.progress.maxHealth;
-      this.player.stamina = this.progress.maxStamina;
+      this.player.health = this.maxHealth;
+      this.player.stamina = this.maxStamina;
     }
     // Saves from before bags existed may hold items in slots that now need a bag: pull them forward.
     this.inv.slots.forEach((s, i) => {
@@ -240,23 +246,8 @@ export class Game {
     this.villagers = new Villagers(this);
   }
 
-  // Where a new world begins: on the road before the gate of the castle nearest a friendly stretch
-  // of lowland, so there are walls, guards and a keep to explore from the first morning. If no
-  // castle stands within a long walk, it is the lowland spot itself.
-  pickSpawn() {
-    const wild = this.wildSpawn(), lowland = new Set(['meadow', 'autumn', 'blossom', 'pine']);
-    const far = (x, z, c, r) => Math.hypot(x - c.x, z - c.z) > r;
-    for (const reach of [500, 1100, 2200]) {
-      const castles = this.gen.settlementsNear(wild.x, wild.z, reach).filter((st) => st.kind === 'castle')
-        .sort((a, b) => Math.hypot(a.x - wild.x, a.z - wild.z) - Math.hypot(b.x - wild.x, b.z - wild.z));
-      for (const st of castles) {
-        const { x, z } = st.foot;
-        if (!lowland.has(this.gen.tile(x, z).biome) || this.gen.tile(x, z).land) continue;
-        if (far(x, z, this.gen.frostCentre, this.gen.type.frost + 800) && far(x, z, this.gen.heatCentre, this.gen.type.heat + 800)) return { x, z };
-      }
-    }
-    return wild;
-  }
+  // Where a new world begins: genuinely random safe wilderness, not a settlement chosen afterward.
+  pickSpawn() { return this.wildSpawn(); }
 
   // A friendly place in the wild: gentle lowland with trees close by and fresh water not far off.
   wildSpawn() {
@@ -286,6 +277,50 @@ export class Game {
       if (trees >= 3 && pond) return { x, z };
     }
     return { x: 0, z: 0 };
+  }
+
+  recordCheckpoint(kind, spot = null) {
+    if (!['camp', 'morning', 'sleep'].includes(kind)) return null;
+    const p = this.player, at = spot ?? { x: Math.floor(p.x), z: Math.floor(p.z), l: this.playerLevel };
+    if (!Number.isFinite(at.x) || !Number.isFinite(at.z)) return null;
+    const record = { kind, x: Math.floor(at.x), z: Math.floor(at.z), l: Math.max(0, Math.floor(at.l ?? 0)), day: this.day, order: ++p.checkpointOrder };
+    p.checkpoints[kind] = record;
+    return record;
+  }
+
+  checkpointSpot(record) {
+    if (!record) return null;
+    const level = Math.max(0, Math.floor(record.l ?? 0));
+    const candidates = record.kind === 'morning' || record.kind === 'start'
+      ? [[record.x, record.z]] : [[record.x, record.z + 1], [record.x + 1, record.z], [record.x - 1, record.z], [record.x, record.z - 1]];
+    for (const [x, z] of candidates) {
+      const tile = this.gen.tile(x, z);
+      if (tile.water || tile.lava || this.blocked(x + 0.5, z + 0.5, 0.28, false, level)) continue;
+      if (level > 0 && !this.world.getFloor(x, z, level)) continue;
+      return { kind: record.kind, x, z, l: level, order: record.order ?? -1 };
+    }
+    return null;
+  }
+
+  validCheckpoint(record) {
+    if (!record || !Number.isFinite(record.x) || !Number.isFinite(record.z)) return false;
+    const level = Math.max(0, Math.floor(record.l ?? 0));
+    if (record.kind === 'camp') {
+      const fire = this.world.getAt(record.x, record.z, level);
+      if (fire?.t !== 'campfire' || !fire.placed) return false;
+    } else if (record.kind === 'sleep') {
+      const bed = this.world.getAt(record.x, record.z, level);
+      if (bed?.t !== 'bed' && !record.legacy) return false;
+    }
+    return !!this.checkpointSpot(record);
+  }
+
+  wakeCheckpoint() {
+    const p = this.player, records = Object.values(p.checkpoints ?? {});
+    if (!p.checkpoints?.sleep && p.bed) records.push({ kind: 'sleep', ...p.bed, order: 0, legacy: true });
+    records.sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
+    for (const record of records) if (this.validCheckpoint(record)) return this.checkpointSpot(record);
+    return this.checkpointSpot({ kind: 'start', ...p.spawn, order: -1 }) ?? { kind: 'start', x: p.spawn.x, z: p.spawn.z, l: 0, order: -1 };
   }
 
   // Switch this world to one of the named difficulties.
@@ -873,8 +908,48 @@ export class Game {
     });
   }
 
-  get maxHealth() { return this.progress.maxHealth; }
-  get maxStamina() { return this.progress.maxStamina; }
+  // What worn gear adds, and the stats everything else is worked out from: permanent points plus gear.
+  // The permanent points in Progress are never changed by what is worn.
+  get gearStats() { return sumGearStats(this.armor.slots); }
+  get effectiveStats() {
+    const gear = this.gearStats;
+    return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id]]));
+  }
+  get maxHealth() { return 10 + this.effectiveStats.vitality * 0.5; }
+  get maxStamina() { return 10 + this.effectiveStats.endurance * 0.5; }
+  get needsScale() { return Math.max(0.2, 1 - this.effectiveStats.hardiness * 0.02); }
+  get damageScale() { return (1 + this.effectiveStats.strength * 0.04) * (this.progress.has('keen_edge') ? 1.15 : 1); }
+  get speedScale() { return 1 + this.effectiveStats.agility * 0.01; }
+
+  // Gear came off or changed: what you have cannot exceed what you can now hold. Putting gear on
+  // raises the ceiling without filling it.
+  clampVitals() {
+    const p = this.player;
+    if (p.health > this.maxHealth) p.health = this.maxHealth;
+    if (p.stamina > this.maxStamina) p.stamina = this.maxStamina;
+  }
+
+  // Raise the piece worn in an armor slot by one rank, for that rank's cost. Returns true when it took.
+  upgradeGear(armorSlot) {
+    const piece = this.armor.slots[armorSlot];
+    if (!piece || !gearBonus(piece)) return false;
+    const next = nextGearUpgrade(piece);
+    if (!next) {
+      this.toast(`${ITEMS[piece.id].name} is fully upgraded`);
+      return false;
+    }
+    if (!Object.entries(next.cost).every(([item, n]) => this.inv.has(item, n))) {
+      this.toast('You do not have what it takes yet');
+      return false;
+    }
+    for (const [item, n] of Object.entries(next.cost)) this.inv.remove(item, n);
+    piece.u = next.rank;
+    this.toast(`${ITEMS[piece.id].name} +${next.rank}`);
+    this.record('enhance');
+    this.emit('inv');
+    this.emit('progress');
+    return true;
+  }
   get mealScale() { return this.progress.has('iron_stomach') ? 1.25 : 1; }
 
   // Experience toward the next level; each level brings a stat point, every third a skill point.
@@ -1207,6 +1282,7 @@ export class Game {
       return false;
     }
     this.updateCapacity();
+    this.clampVitals();
     this.toast(`Wearing ${ITEMS[s.id].name}`);
     this.record(ITEMS[s.id].bag ? 'wear:back' : 'wear:armor');
     this.emit('inv');
@@ -1225,6 +1301,7 @@ export class Game {
     }
     this.cursor = worn;
     this.updateCapacity();
+    this.clampVitals();
     this.emit('inv');
   }
 
@@ -1871,6 +1948,7 @@ export class Game {
         this.record('place:floor');
       } else {
         this.world.setAt(tx, tz, level, this.newPlaced(def.place, tx, tz, facing, level));
+        if (def.place === 'campfire') this.recordCheckpoint('camp', { x: tx, z: tz, l: level });
         this.record('place:' + def.place);
         if (OBJECTS[def.place].block) this.record('place:wall');
       }
@@ -1929,6 +2007,7 @@ export class Game {
       const placed = this.newPlaced(def.place, tx, tz, facing, 0);
       this.inv.removeAt(this.selected, 1);
       this.world.set(tx, tz, placed);
+      if (def.place === 'campfire') this.recordCheckpoint('camp', { x: tx, z: tz, l: 0 });
       this.record('place:' + def.place);
       if (OBJECTS[def.place].block) this.record('place:wall');
       this.emit('inv');
@@ -1975,7 +2054,10 @@ export class Game {
     } else if (obj.t === 'chest' || obj.t === 'cabinet' || obj.t === 'lostbag') {
       if (!obj.items) this.world.setAt(tx, tz, level, { ...obj, items: Array(CHEST_SLOTS).fill(null) });
       this.emit('open', { what: 'chest', x: tx, z: tz, l: level });
-    } else if (obj.t === 'campfire' || obj.t === 'workbench') this.emit('open', { what: 'craft' });
+    } else if (obj.t === 'campfire' || obj.t === 'workbench') {
+      if (obj.t === 'campfire' && obj.placed) this.recordCheckpoint('camp', { x: tx, z: tz, l: level });
+      this.emit('open', { what: 'craft' });
+    }
     else return false;
     return true;
   }
@@ -1985,19 +2067,21 @@ export class Game {
       this.toast('You can only sleep in the evening or at night');
       return false;
     }
-    this.startDay(true);
+    this.startDay('sleep');
+    if (this.player.bed) this.recordCheckpoint('sleep', this.player.bed);
     this.player.health = Math.min(this.maxHealth, this.player.health + 3);
     this.toast(`Good morning! Day ${this.day}`);
     this.record('sleep');
     return true;
   }
 
-  // skipped: the clock jumped (sleep or fainting) rather than ticking over naturally
-  startDay(skipped = false) {
+  // reason: natural clock rollover, sleep, or fainting. Only natural dawn records where you stood.
+  startDay(reason = 'natural') {
     this.time = 0;
     this.day++;
     this.world.newDay(this.day);
-    this.emit('newday', { skipped });
+    if (reason === 'natural') this.recordCheckpoint('morning');
+    this.emit('newday', { skipped: reason !== 'natural' });
   }
 
   // ---- night creatures ----
@@ -2381,7 +2465,7 @@ export class Game {
     const base = def?.weapon ?? (def?.tool === 'axe' || def?.tool === 'pickaxe' ? 2 : 1);
     const edge = this.held?.e;
     const bonus = edge === 'ember' ? 2 : edge === 'heavy' ? 1 : 0;
-    return (base + bonus) * (edge === 'keen' ? 1.25 : 1) * this.progress.damageScale;
+    return (base + bonus) * (edge === 'keen' ? 1.25 : 1) * this.damageScale;
   }
 
   // Seconds between swings: a feather-balanced tool is quicker.
@@ -2544,7 +2628,7 @@ export class Game {
       const mods = { max: this.maxStamina, regen: this.progress.has('second_wind') ? 1.4 : 1, sprintCost: this.progress.has('pathfinder') ? 0.7 : 1 };
       if (tickStamina(this.player, dt, sprinting, drain, mods)) this.toast('Out of breath. Walk for a moment to recover');
     }
-    const needs = drain * this.progress.needsScale;
+    const needs = drain * this.needsScale;
     if (!this.flying && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: this.progress.has('mender') ? 2 : 1 })) this.faint();
   }
 
@@ -2574,27 +2658,22 @@ export class Game {
     const p = this.player;
     p.riding = null;
     const dropped = this.rules.keepPack ? false : this.dropPack();
-    const wake = p.bed ? 'your bed' : 'your original start';
+    const destination = this.wakeCheckpoint();
+    const wake = { camp: 'your campsite', morning: 'your morning camp', sleep: 'your bed', start: 'your original start' }[destination.kind];
     p.health = 6;
     p.hunger = 6;
     p.thirst = 6;
     p.stamina = this.maxStamina;
     p.winded = false;
     p.breath = MAX_BREATH;
-    if (p.bed) {
-      p.x = p.bed.x + 0.5;
-      p.z = p.bed.z + 1.5;
-    } else {
-      p.x = p.spawn.x + 0.5;
-      p.z = p.spawn.z + 0.5;
-    }
-    // beside the bed on its own storey; if that floor is gone, on the ground below
-    const bedLevel = p.bed?.l ?? 0;
-    const upstairs = bedLevel > 0 && this.world.getFloor(Math.floor(p.x), Math.floor(p.z), bedLevel);
-    p.y = this.ground(p.x, p.z) + (upstairs ? bedLevel * STOREY : 0);
+    p.x = destination.x + 0.5;
+    p.z = destination.z + 0.5;
+    const wakeLevel = destination.l ?? 0;
+    const upstairs = wakeLevel > 0 && this.world.getFloor(destination.x, destination.z, wakeLevel);
+    p.y = this.ground(p.x, p.z) + (upstairs ? wakeLevel * STOREY : 0);
     p.vy = 0;
     for (const e of [...this.enemies]) this.removeEnemy(e);
-    this.startDay(true);
+    this.startDay('faint');
     this.toast(dropped
       ? `You fainted and woke at ${wake}. Your pack is where you fell (red dot on the map)`
       : `You fainted and woke at ${wake} the next morning`);
