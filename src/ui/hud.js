@@ -62,6 +62,7 @@ export function secondaryVerb(def) {
   if (def.floor) return 'Lay floor';
   if (def.place) return 'Place';
   if (def.lay) return 'Lay';
+  if (def.light) return 'Set torch';
   if (def.plant) return 'Plant';
   if (def.tool === 'can') return 'Water';
   return '';

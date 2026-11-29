@@ -115,7 +115,8 @@ export class Sky {
 
   // time: 0..1 of the day. (cx, cy, cz): player. cam: camera position. clock: seconds, for cloud drift.
   // haze: {level 0..1, color} closes the view in with snow or ash
-  update(time, cx, cy, cz, camDist, cam, clock, raining = false, haze = null) {
+  // gloom: how far from daylight the character is, 0 in the open to 1 deep underground
+  update(time, cx, cy, cz, camDist, cam, clock, raining = false, haze = null, gloom = 0) {
     // rain eases in and out, dimming the light and greying the sky
     this.rain = (this.rain ?? 0) + ((raining ? 1 : 0) - (this.rain ?? 0)) * 0.02;
     let i = 0;
@@ -146,6 +147,14 @@ export class Sky {
     this.sun.color.copy(a.setHex(k0[1])).lerp(b.setHex(k1[1]), f);
     this.sun.intensity = lerp(2) * (0.12 + 0.88 * flip) * (1 - this.rain * 0.45);
     this.hemi.intensity = lerp(3) + (1 - flip) * 0.3;
+    // underground the daylight thins out and the far end of a tunnel fades to dark stone
+    if (gloom > 0) {
+      this.sun.intensity *= 1 - 0.7 * gloom;
+      this.hemi.intensity *= 1 - 0.55 * gloom;
+      this.scene.fog.color.lerp(a.setHex(0x2b2826), gloom);
+      this.scene.fog.near += (6 - this.scene.fog.near) * gloom;
+      this.scene.fog.far += (26 - this.scene.fog.far) * gloom;
+    }
     const ang = (time % 0.5) * 2 * Math.PI;
     const dx = Math.cos(ang) * 0.75, dy = Math.max(0.45, Math.min(0.8, Math.sin(ang))), dz = 0.5;
     this.sun.position.set(cx + dx * 60, cy + dy * 60, cz + dz * 60);

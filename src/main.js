@@ -27,6 +27,7 @@ import { OBJECTS } from './world/objects.js';
 import { WATER_Y } from './world/worldgen.js';
 import { STOREY } from './world/worldstate.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
+import { roofed, gloomAt, cameraReach } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
 import { buildModels, buildItemModels } from './render/models.js';
@@ -88,6 +89,24 @@ const CAM_DIR = new THREE.Vector3();
 let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
 let camFloor = -Infinity; // smoothed lowest height the camera may sit at
+// Under a close roof the camera comes down into the tunnel and follows close behind the character.
+// under: how far the view has changed over (0 above ground, 1 underground). It has its own tilt
+// and distance, so the view above ground is as it was left on coming back out.
+// The tilt starts nearly level: a tunnel is only two tiles high, and a camera raised behind the
+// character would meet the roof at once and have to close right in.
+const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5, maxPitch: 1.2, head: 1.3 };
+let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
+let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
+const closeHead = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3();
+// Tilting and zooming go to whichever view is showing.
+const tiltView = (by) => {
+  if (under > 0.5) closePitchGoal = Math.max(CLOSE.minPitch, Math.min(CLOSE.maxPitch, closePitchGoal + by));
+  else pitchGoal = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitchGoal + by));
+};
+const zoomView = (by) => {
+  if (under > 0.5) closeDistGoal = Math.max(CLOSE.minDist, Math.min(CLOSE.maxDist, closeDistGoal + by * 0.2));
+  else distGoal = Math.max(12, Math.min(36, distGoal + by));
+};
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 function resize() {
@@ -531,7 +550,7 @@ addEventListener('mousemove', (e) => {
   drag.x = e.clientX;
   drag.y = e.clientY;
   yawGoal -= dx * 0.006;
-  pitchGoal = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitchGoal + dy * 0.005));
+  tiltView(dy * 0.005);
 });
 canvas.addEventListener('mousedown', (e) => {
   if (paused || panels.open) return;
@@ -572,7 +591,7 @@ function secondaryAction() {
 }
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('wheel', (e) => {
-  if (!paused && !panels.open) distGoal = Math.max(12, Math.min(36, distGoal + Math.sign(e.deltaY) * 2));
+  if (!paused && !panels.open) zoomView(Math.sign(e.deltaY) * 2);
 });
 
 // E: use what the cursor is on, otherwise the nearest usable thing.
@@ -701,6 +720,7 @@ function toolVerb() {
   if (pickFoe()) return 'Attack';
   const need = touchNeed();
   if (need) return NEED_LABEL[need];
+  if (game.torchUnder(target?.block)) return 'Take torch';
   if (game.minesGround(target?.block) && !game.mineProblem(target.block)) return mineVerb(target.block);
   const obj = target?.reach ? objAt(target.x, target.z) : null;
   return objectToolVerb(ITEMS[game.held?.id]?.tool, obj);
@@ -718,6 +738,7 @@ function mineVerb(block) {
 // within arm's reach, and out of reach does nothing; anything else needs the tile within reach.
 function canSwing() {
   const block = target?.block;
+  if (game.torchUnder(block)) return true; // a torch set down is taken back
   if (!game.minesGround(block)) return !!target?.reach;
   return game.blockInReach(block.x, block.z, ...game.pieceAt(block));
 }
@@ -962,9 +983,9 @@ const controllers = installControllers(canvas, {
   nudgeAim: (x, y) => mouse.set(Math.max(-1, Math.min(1, mouse.x + x)), Math.max(-1, Math.min(1, mouse.y - y))),
   orbit: (yaw, pitch) => {
     yawGoal += yaw;
-    pitchGoal = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitchGoal + pitch));
+    tiltView(pitch);
   },
-  zoom: delta => { distGoal = Math.max(12, Math.min(36, distGoal + delta)); },
+  zoom: delta => zoomView(delta),
   command(action) {
     if (action === 'back') {
       if (bigmap.open) bigmap.hide();
@@ -1050,7 +1071,7 @@ function step(dt) {
   const speed = riding ? VEHICLES[riding.kind].speed : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.progress.speedScale;
   if (!panels.open) {
     yawGoal += ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
-  if (controllers.state.zoom) distGoal = Math.max(12, Math.min(36, distGoal + controllers.state.zoom * 22 * dt));
+  if (controllers.state.zoom) zoomView(controllers.state.zoom * 22 * dt);
     if (keys.has(K.camReset)) {
       // unwind to the nearest full turn so the reset takes the short way round
       yawGoal = Math.round(camYaw / (2 * Math.PI)) * 2 * Math.PI;
@@ -1118,7 +1139,7 @@ function step(dt) {
   // itself eased, so crossing ledges lifts the view gently instead of snapping.
   let floor = -Infinity;
   for (let oz = -1; oz <= 1; oz++) {
-    for (let ox = -1; ox <= 1; ox++) floor = Math.max(floor, game.ground(camera.position.x + ox, camera.position.z + oz));
+    for (let ox = -1; ox <= 1; ox++) floor = Math.max(floor, game.topAt(camera.position.x + ox, camera.position.z + oz)); // rock counts, not the ground alone
   }
   floor += 0.9;
   camFloor = camFloor === -Infinity ? floor : camFloor + (floor - camFloor) * ease(5, dt);
@@ -1126,6 +1147,34 @@ function step(dt) {
   // Tilted low, the camera also looks upward so the sky fills the view.
   lookAt.copy(camTarget);
   lookAt.y += Math.max(0, SKY_PITCH - camPitch) * 13; // gentle enough that the horizon stays in view
+  // Under a close roof: down into the tunnel, behind the character's shoulder, stopping short of
+  // any rock in the way. The two views are blended while stepping in or out.
+  const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
+  const wantUnder = !riding && roofed(game.gen.tile(tileX, tileZ), p.y);
+  under += ((wantUnder ? 1 : 0) - under) * ease(7, dt);
+  gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
+  closePitch += (closePitchGoal - closePitch) * ease(10, dt);
+  closeDist += (closeDistGoal - closeDist) * ease(8, dt);
+  if (under > 0.002) {
+    const c2 = Math.cos(closePitch);
+    closeHead.set(camTarget.x, playerY + CLOSE.head, camTarget.z);
+    closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
+    const reach = cameraReach(game.gen, closeHead, closeDir, closeDist);
+    closeReach += (reach - closeReach) * (reach < closeReach ? 1 : ease(6, dt)); // in at once, out gently
+    closePos.copy(closeHead).addScaledVector(closeDir, closeReach);
+    const k = under * under * (3 - 2 * under);
+    camera.position.lerp(closePos, k);
+    lookAt.lerp(closeHead, k);
+    // pressed right up against the character, they would fill the view
+    if (k > 0.5 && closeReach < 0.9) playerModel.group.visible = false;
+  } else closeReach = closeDist;
+  // From far above a narrow view is right; from three tiles behind, it would show little but the
+  // back of a head. Underground the view widens.
+  const wide = 35 + 37 * (under > 0.002 ? under * under * (3 - 2 * under) : 0);
+  if (Math.abs(camera.fov - wide) > 0.01) {
+    camera.fov = wide;
+    camera.updateProjectionMatrix();
+  }
   if (shake > 0) {
     // a short jolt when hit, fading out
     shake = Math.max(0, shake - dt);
@@ -1144,6 +1193,7 @@ function step(dt) {
   const buffer = renderer.getDrawingBufferSize(peekSize);
   chunks.peekFeet.value = playerY;
   chunks.peek.value.set((peekPoint.x * 0.5 + 0.5) * buffer.x, (peekPoint.y * 0.5 + 0.5) * buffer.y, (buffer.y * 2.6) / camDist, playerDepth);
+  if (under > 0.5) chunks.peek.value.z = 0; // inside the tunnel there is nothing to see through
 
   tapHold -= dt;
   target = panels.open ? null : currentTarget();
@@ -1154,9 +1204,16 @@ function step(dt) {
   }
   // the block outline: where a laid block would go, or the piece a swing would take
   const aimed = target?.block, laying = !!aimed && !!ITEMS[game.held?.id]?.lay;
-  const digging = !!aimed && !laying && game.minesGround(aimed);
-  blockMarker.visible = laying || digging;
-  if (blockMarker.visible) {
+  const torching = !!aimed && game.held?.id === 'torch' && game.torchSpot(aimed);
+  const digging = !!aimed && !laying && !torching && game.minesGround(aimed);
+  blockMarker.visible = laying || digging || !!torching;
+  if (torching) {
+    // where the torch would stand or hang
+    blockMarker.position.set(torching.x + 0.5, torching.y + 0.75, torching.z + 0.5);
+    blockMarker.scale.set(0.4, 1.5, 0.4);
+    blockMarker.material.color.setHex(game.torchProblem(aimed) ? 0xff6a5a : 0xffffff);
+    marker.visible = false;
+  } else if (blockMarker.visible) {
     const [y0, y1] = laying ? [aimed.oy, aimed.oy + BLOCK] : game.pieceAt(aimed);
     const ok = laying ? !game.placeBlockProblem(aimed) : !game.mineProblem(aimed);
     blockMarker.position.set((laying ? aimed.ox : aimed.x) + 0.5, (y0 + y1) / 2, (laying ? aimed.oz : aimed.z) + 0.5);
@@ -1213,14 +1270,14 @@ function step(dt) {
   } else if (wantUse && swingCooldown <= 0 && !riding) overNote();
 
   chunks.time.value = clock;
-  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze);
+  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom);
   fires.update(chunks.fires(), p.x, p.z, clock, game.isNight);
   // a held torch lights the way
   const lit = game.held && ITEMS[game.held.id].light;
   torch.position.set(p.x, playerY + 1.7, p.z);
   // a submarine carries its own lamp
   const lamp = riding && riding.kind === 'submarine';
-  torch.intensity = lamp ? 12 : lit ? (game.isNight ? 9 : 2) * (1 + Math.sin(clock * 12) * 0.06) : 0;
+  torch.intensity = lamp ? 12 : lit ? (game.isNight || gloom > 0.3 ? 9 : 2) * (1 + Math.sin(clock * 12) * 0.06) : 0;
   setNight(game.isNight);
   particles.update(dt);
   sparks.update(dt);

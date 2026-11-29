@@ -343,6 +343,13 @@ export class Chunks {
         }
       }
     }
+    // torches the player has set down: standing on their floor, or up on the wall they hang on
+    for (const t of this.world.torchesIn(c.cx, c.cz)) {
+      const [ox, oz] = t.wall === null ? [0, 0] : [[0.38, 0], [0, 0.38], [-0.38, 0], [0, -0.38]][t.wall];
+      const at = { x: t.x + 0.5 + ox, y: t.y + (t.wall === null ? 0 : 1.1), z: t.z + 0.5 + oz };
+      list.push({ m: M.get('torch_placed'), ...at });
+      c.fires.push({ ...at, lantern: true });
+    }
     c.objects.geometry.dispose();
     c.objects.geometry = toGeometry(mergeModels(list));
     c.roof.geometry.dispose();

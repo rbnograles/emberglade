@@ -233,6 +233,8 @@ export function buildModels() {
     .blob(0, 1, 0, 2.2, 1.5, 2.0, mix(GRAYS, 64), 0.3, 64)
     .box(0, 2, 0, 0, 6, 0, 0x9fe8ff).box(-1, 2, -1, -1, 4, -1, 0x7fd4f2).box(1, 2, 1, 1, 5, 1, 0xc8f4ff)
     .build(0.22));
+  // a torch set down by the player: a short stick with a burning head
+  m.set('torch_placed', new Vox().box(0, 0, 0, 0, 5, 0, 0x7a4b2c).box(-1, 6, -1, 1, 7, 1, 0xffb02e).set(0, 8, 0, 0xffe27a).build(0.07));
   m.set('lantern', new Vox()
     .box(0, 0, 0, 2, 0, 2, 0x6b7078).box(0, 4, 0, 2, 4, 2, 0x6b7078).box(1, 5, 1, 1, 5, 1, 0x6b7078)
     .box(0, 1, 0, 0, 3, 0, 0x6b7078).box(2, 1, 0, 2, 3, 0, 0x6b7078).box(0, 1, 2, 0, 3, 2, 0x6b7078).box(2, 1, 2, 2, 3, 2, 0x6b7078)
