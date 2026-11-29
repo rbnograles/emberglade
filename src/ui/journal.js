@@ -1,6 +1,6 @@
 import { ENEMY_KINDS } from '../game/game.js';
 import { LORE, MYTHICS_OF, TIERS, TIER_NAMES } from '../game/mythics.js';
-import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts } from './journal-facts.js';
+import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { BIOMES } from '../world/biomes.js';
@@ -41,6 +41,8 @@ const ANIMALS = {
   wild_horse: 'Runs in small herds on open ground and keeps its distance. Offer it a carrot, and once it is tame a saddle makes a mount of it.',
   wild_camel: 'Unhurried, and not much bothered by you or by anything. It likes wheat. Saddled, it is slow but walks up ledges a horse cannot.',
   wild_unicorn: 'White, shy and seldom seen, among the blossom trees. It will come to a flower held out. There is nothing faster to ride.',
+  black_war_horse: 'Twice the size of any other horse, coal black, and in no hurry to be caught. A carrot wins it over in the end. Nothing on four legs is faster to ride but the unicorn, or harder to bring down.',
+  white_war_horse: 'The white kind, seen on the snow and in the blossom woods. As big, as fast and as strong as the black, and just as rare.',
   wild_pegasus: 'A winged horse of the high rock and the snow. It can be won over with an apple. Saddled, it flies.',
   salamander: 'A little lizard with coals down its back. It lives where nothing else can, and carries emberglass.',
 };
@@ -57,6 +59,11 @@ const NOTES = [
   ['Great hunts', 'A hunt for a creature of the Mythical tier or above is a chain of jobs: follow its trail, bring what its weakness is made from, then face it at its lair. The Absolute has a herald to be killed first.'],
   ['Treasure', 'Now and then a chest lies out in the wild or sunk on the seabed. Each opens once. Castles and the harsh regions hide richer hoards.'],
   ['Farming', 'Seven crops grow on tilled, watered soil: wheat, turnip, pumpkin, carrot, potato, corn and tomato. Seeds turn up in tall grass and at the farmer\'s. Most are better cooked.'],
+  ['Digging down', 'Every block of ground can be mined, and the deeper you go the richer the rock: coal first, then copper, iron, silver, gold, diamond and starmetal just above the bedrock. Mountains, peaks, canyons and volcanoes carry nearly twice the ore. The Underground list below gives the depth of each.'],
+  ['Better gear', 'Each new ore makes a better set of tools, a sword and a suit of armour: silver, then gold, diamond and starmetal. Armour past a full copper suit still helps, but less with every piece, and never stops more than three blows in four.'],
+  ['Fuel', 'Everything with an engine burns fuel as it goes, and stops dead when the tank is empty. Fill an empty canister with coal at a campfire, then hold it by the vehicle, or while riding it, and press F: a quarter of a tank each. Sailboats and mounts need none.'],
+  ['Repairs', 'Blows wear a vehicle down, and a wrecked one will not move. Make a repair kit at the workbench, hold it by the vehicle and press F: it mends a quarter each time.'],
+  ['Vehicle upgrades', 'Running gear of silver, gold or starmetal makes a finished vehicle faster, and diamond plating makes it shield you better. Hold the part beside it and press F.'],
   ['Vehicles', 'Nothing to ride comes ready-made. A frame is set down where it will stand and its parts are fitted one by one. The Vehicles chapter lists every one and what it takes.'],
   ['Weaknesses', 'Every creature is weak to one weapon enhancement and shrugs off another. A weak spot takes half as much damage again; a resisted edge does half.'],
 ];
@@ -289,10 +296,10 @@ export class Journal {
     body.append(el('h3', '', 'Mounts: tamed, saddled and ridden'));
     const stable = el('div', 'grid');
     for (const m of mountFacts()) {
-      const known = this.met(m.wild ?? 'wild_horse');
+      const known = this.met(m.wild);
       const p = el('article', 'creature vehicle' + (known ? '' : ' blank'));
       const img = el('img');
-      img.src = this.portrait(m.wild ?? 'wild_horse');
+      img.src = this.portrait(m.wild);
       img.alt = '';
       const text = el('div', 'text');
       text.append(el('h4', '', known ? m.name : '???'));
@@ -386,6 +393,8 @@ export class Journal {
         const facts = placeFacts(biome);
         if (facts.found.length) t.append(el('p', 'fact', 'Found here: ' + facts.found.join(', ')));
         if (facts.animals.length) t.append(el('p', 'weak', 'Animals: ' + facts.animals.map((k) => (this.met(k) ? WILDLIFE[k].name : '???')).join(', ')));
+        const rock = rockUnder(biome);
+        if (biome !== 'ocean') t.append(el('p', 'made', 'In the rock: ' + rock.ores.map((o) => o.name).join(', ') + (rock.rich ? ' (rich: nearly twice the ore)' : '')));
         const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
         t.append(el('p', 'drops', 'Mythical creatures: ' + rare.join(', ')));
       } else t.append(el('p', 'where', 'Not yet walked.'));
@@ -393,5 +402,23 @@ export class Journal {
       grid.append(p);
     }
     body.append(grid);
+
+    // what lies in the rock, by depth: a page stays blank until something from that layer is held
+    body.append(el('h3', '', 'Underground'));
+    const deep = el('div', 'grid things');
+    for (const ore of underground()) {
+      const known = this.held(ore.item), p = el('article', 'thing' + (known ? '' : ' blank'));
+      const img = el('img');
+      img.src = iconURL(ore.item);
+      img.alt = '';
+      img.loading = 'lazy';
+      const t = el('div', 'text');
+      t.append(el('h4', '', known ? ore.name : '???'));
+      t.append(el('p', 'fact', `From ${ore.depth} tiles down` + (ore.region === 'frost' ? ', under the frozen country only' : ore.region === 'heat' ? ', under the volcanic country only' : '')));
+      if (known) t.append(el('p', 'fact', `${ore.hits} blows by hand; a good pickaxe is far quicker`));
+      p.append(img, t);
+      deep.append(p);
+    }
+    body.append(deep);
   }
 }

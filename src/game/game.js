@@ -57,7 +57,9 @@ export const UPGRADES = {
   gold_drive: { drive: 1.3 },
   starmetal_drive: { drive: 1.5 },
   diamond_plating: { plate: 0.3 },
+  horse_armor: { plate: 0.25 }, // barding for a horse or war horse (see armorMount)
 };
+const BARDED = ['horse', 'war_horse']; // the mounts horse armor fits
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground
@@ -584,7 +586,7 @@ export class Game {
     if (held === 'repair_kit' && state.hp < state.maxHp) return { action: 'repair', label: 'Repair' };
     if (state.disabled) return { action: 'disabled', label: 'Needs repair' };
     if (held === 'fuel_canister' && state.powered && state.fuel < state.fuelCapacity) return { action: 'refuel', label: 'Refuel' };
-    if (held === 'horse_armor' && v.kind === 'horse' && this.player.riding !== v.id) return { action: 'armor', label: 'Armor it' };
+    if (held === 'horse_armor' && BARDED.includes(v.kind) && v.plate !== 'horse_armor') return { action: 'armor', label: 'Armor it' };
     return { action: 'board', label: VEHICLES[v.kind].mount ? 'Mount' : 'Board' };
   }
 
@@ -677,14 +679,14 @@ export class Game {
     return true;
   }
 
-  // Armor for a saddled horse: it is a war horse from then on, slower but far harder to bring down.
+  // Armor for a saddled horse or war horse: barding that takes more of every blow for its rider.
   armorMount(v = this.vehicleNear()) {
-    if (!v || v.kind !== 'horse' || this.held?.id !== 'horse_armor' || this.player.riding === v.id) return false;
+    if (!v || !BARDED.includes(v.kind) || this.held?.id !== 'horse_armor' || v.plate === 'horse_armor') return false;
     this.inv.removeAt(this.selected, 1);
-    v.kind = 'war_horse';
-    v.hp = VEHICLES.war_horse.maxHp;
-    this.toast('The horse is armored: a war horse now. Press F to ride');
-    this.record('tame:war_horse');
+    if (v.plate) this.give(v.plate, 1); // whatever it wore before comes back
+    v.plate = 'horse_armor';
+    this.toast(`The ${this.vehicleName(v).toLowerCase()} is armored`);
+    this.record('armor:' + v.kind);
     this.emit('inv');
     return true;
   }

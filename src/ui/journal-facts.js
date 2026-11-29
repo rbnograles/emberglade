@@ -4,6 +4,7 @@ import { RECIPES, ingredients } from '../game/crafting.js';
 import { OBJECTS } from '../world/objects.js';
 import { BIOMES, SEABED } from '../world/biomes.js';
 import { WILDLIFE } from '../game/wildlife.js';
+import { MATERIALS } from '../world/blocks.js';
 
 // What the journal has to say that can be worked out from the game's own tables, so its pages never
 // fall behind what is really in the game: every vehicle that can be built, how every craftable
@@ -57,12 +58,31 @@ export function placeFacts(biome) {
 // Every mount: what it is like to ride, and how it is come by.
 export function mountFacts() {
   return Object.keys(VEHICLES).filter((kind) => VEHICLES[kind].mount).map((kind) => {
-    const v = VEHICLES[kind], wild = Object.keys(WILDLIFE).find((id) => WILDLIFE[id].mount === kind) ?? null;
+    const v = VEHICLES[kind], wilds = Object.keys(WILDLIFE).filter((id) => WILDLIFE[id].mount === kind), wild = wilds[0] ?? null;
     return {
       kind, wild, name: v.name, speed: v.speed, condition: v.maxHp, shields: Math.round((v.protect ?? 0) * 100), climbs: !!v.climb,
       goes: v.fly ? 'Flies' : 'On land',
-      how: wild ? `Feed a ${WILDLIFE[wild].name.toLowerCase()} ${ITEMS[WILDLIFE[wild].feed].name.toLowerCase()} to tame it, then use a saddle on it`
-        : 'Hold horse armor beside a saddled horse and press F',
+      how: `Feed ${wilds.map((id) => 'a ' + WILDLIFE[id].name.toLowerCase()).join(' or ')} ${ITEMS[WILDLIFE[wild].feed].name.toLowerCase()} to tame it, then use a saddle on it`
+        + (['horse', 'war_horse'].includes(kind) ? '. Horse armor makes it take more of every blow' : ''),
     };
   });
+}
+
+// What lies in the rock, shallowest first: every ore and the depth it is first met at.
+// region: 'frost' or 'heat' for the glass found only under the frozen or the volcanic country.
+export function underground() {
+  return Object.values(MATERIALS).filter((m) => m.minDepth !== undefined && m.item).map((m) => ({
+    name: m.name, item: m.item, depth: m.minDepth, hits: m.hits, color: m.color,
+    region: m.item === 'rimeglass' ? 'frost' : m.item === 'emberglass' ? 'heat' : null,
+  })).sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
+}
+
+// What lies under a kind of country: the ores of the rock everywhere, plus the region's own glass.
+// rich: mountains, peaks, canyons and volcanoes carry nearly twice the ore.
+export function rockUnder(biome) {
+  const frost = biome === 'winter' || biome === 'snow', heat = biome === 'ash' || biome === 'volcano';
+  return {
+    ores: underground().filter((o) => !o.region || (o.region === 'frost' && frost) || (o.region === 'heat' && heat)),
+    rich: ['mountain', 'snow', 'canyon', 'volcano'].includes(biome),
+  };
 }

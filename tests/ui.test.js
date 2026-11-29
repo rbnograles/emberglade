@@ -483,3 +483,24 @@ describe('vehicle status and the Use button', () => {
     expect(calls).toEqual(['repair', 'refuel', 'fit', 'board', 'board', 'dismount', 'refuel']); // boarding a wreck is what says it needs repair
   });
 });
+
+describe('the journal knows what lies underground', () => {
+  it('lists every ore in the rock, shallowest first, and which only lie under the harsh regions', async () => {
+    const { underground, rockUnder } = await import('../src/ui/journal-facts.js');
+    const { MATERIALS } = await import('../src/world/blocks.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    const ores = underground();
+    expect(ores.map((o) => o.item)).toEqual(expect.arrayContaining(['coal', 'copper_ore', 'iron_ore', 'silver_ore', 'gold_ore', 'diamond', 'starmetal_ore', 'crystal', 'rimeglass', 'emberglass']));
+    expect(ores.length).toBe(Object.values(MATERIALS).filter((m) => m.minDepth !== undefined).length);
+    for (let i = 1; i < ores.length; i++) expect(ores[i].depth).toBeGreaterThanOrEqual(ores[i - 1].depth);
+    for (const o of ores) expect(ITEMS[o.item], o.item).toBeTruthy();
+    expect(ores.at(-1).item).toBe('starmetal_ore'); // deepest of all
+    // the regions' glass is only under them
+    expect(rockUnder('meadow').ores.some((o) => o.item === 'rimeglass')).toBe(false);
+    expect(rockUnder('winter').ores.some((o) => o.item === 'rimeglass')).toBe(true);
+    expect(rockUnder('volcano').ores.some((o) => o.item === 'emberglass')).toBe(true);
+    expect(rockUnder('volcano').ores.some((o) => o.item === 'rimeglass')).toBe(false);
+    expect(rockUnder('mountain').rich).toBe(true);
+    expect(rockUnder('meadow').rich).toBe(false);
+  });
+});
