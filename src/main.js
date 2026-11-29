@@ -28,7 +28,7 @@ import { WATER_Y } from './world/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
-import { roofed, sunk, gloomAt, cameraReach } from './world/caveview.js';
+import { roofed, sunk, walledIn, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
 import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
@@ -37,11 +37,13 @@ import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
+import { FarLand } from './render/farland.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
+import { openGuild, openElder } from './ui/guild.js';
 import { VEHICLES, ENEMY_KINDS } from './game/game.js';
 import { meleeFoe } from './game/melee.js';
 import { footprintDistance } from './game/vehicle-rules.js';
@@ -105,15 +107,20 @@ let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
 let fpYaw = camYaw, fpPitch = 0;
 let camFloor = -Infinity; // smoothed lowest height the camera may sit at
-// Under a close roof the camera comes down into the tunnel and follows close behind the character.
+// Under a close roof the camera comes down into the tunnel and follows close behind the character,
+// and the same between the walls of a canyon, where from on high it would only see the rim.
 // under: how far the view has changed over (0 above ground, 1 underground). It has its own tilt
 // and distance, so the view above ground is as it was left on coming back out.
 // The tilt starts nearly level: a tunnel is only two tiles high, and a camera raised behind the
-// character would meet the roof at once and have to close right in.
+// character would meet the roof at once and be left pressed up under it.
 const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5, maxPitch: 1.2, head: 1.3 };
 let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
-const closeHead = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
+// seconds the close view is kept after the canyon walls fall away, so crossing a gap in them or a
+// basin where two canyons meet (about ten tiles at a walk) does not throw it up and back down
+const WALLED_HOLD = 2.5;
+let walledHold = 0;
+const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
 // Up in an aircraft the view opens out: the world is built much further round it, the haze draws
 // back (further the higher it flies), and the camera may pull a long way out.
 // zoom: the furthest the camera goes. far: tiles of extra clear air, and more for each metre up.
@@ -162,6 +169,7 @@ setRenderedIcons(renderItemIcons(itemModels));
   };
   idle(warm);
 }const chunks = new Chunks(scene, game, models);
+const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz)); // the land beyond the chunks
 const sky = new Sky(scene);
 const particles = new Particles(scene);
 const sparks = new Sparks(scene);
@@ -213,6 +221,18 @@ scene.add(creatureMarker);
 const hud = new Hud(game);
 // the six actives chosen in the sheet, on their keys and tappable
 const skillBar = new SkillBar(game, $('skillbar'), (slot) => castSkill(slot));
+// on touch the same six sit on a pad that swaps places with the action buttons; an empty one opens the sheet
+new SkillBar(game, $('touch-skills'), (slot) => (game.progress.bar[slot] ? castSkill(slot) : openSkillSheet()));
+const touchControls = $('touch-controls'), skillToggle = touchControls.querySelector('.mode-toggle');
+function showSkillPad(on) {
+  touchControls.classList.toggle('skills-mode', on);
+  skillToggle.setAttribute('aria-pressed', String(on));
+  skillToggle.setAttribute('aria-label', on ? 'Show action buttons' : 'Show skill buttons');
+}
+function openSkillSheet() {
+  sheet.tab = 'skills';
+  sheet.show();
+}
 startCloud();
 if (game.relocated) setTimeout(() => hud.toast('The world has been reshaped, so you wake at a new start. Your items came with you.'), 1200);
 const minimap = new Minimap(game);
@@ -237,7 +257,7 @@ const sheet = new Sheet(game);
 const picture = renderItemIcons(models); // photographs any sculpture in the world's own set
 const journal = new Journal(game, { all: import.meta.env.DEV, portrait: picture });
 // the journal and bag buttons wear voxel pictures of a book and a pack, in place of their line drawings
-for (const [button, model] of [['btn-journal', 'icon_journal'], ['btn-pack', 'icon_bag']]) {
+for (const [button, model] of [['btn-journal', 'icon_journal'], ['touch-journal', 'icon_journal'], ['btn-pack', 'icon_bag']]) {
   const img = Object.assign(new Image(), { src: picture(model), alt: '', draggable: false });
   $(button).replaceChildren(img);
 }
@@ -269,6 +289,11 @@ let playerY = p.y;
 
 game.on((type, data) => {
   if (type === 'toast') hud.toast(data.text);
+  if (type === 'guild') openGuild(game, data.place); // a guild board, used
+  if (type === 'guildrank') {
+    sfx('goal');
+    sparks.rise(p.x, p.y + 0.1, p.z, 0xf2c94c, 26, 0.9, 3.2);
+  }
   if (type === 'levelup' || type === 'progress') {
     if (type === 'levelup') {
       sfx('goal');
@@ -724,10 +749,16 @@ function interact() {
     hud.refresh();
     return;
   }
+  // a guild board aimed at is read even with people about the square
+  const aimedAt = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
+  if (aimedAt?.t === 'guild_board' && game.interact(target.x, target.z)) return;
   // a villager at hand comes before the things around them: see what they trade. One of a castle's
   // garrison while that castle wants you takes your fine instead.
   const villager = game.villagers.near();
   if (villager && game.law.heat(villager.castle)) return void (game.law.surrender(villager) && hud.refresh());
+  // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades
+  if (villager?.role === 'guildmaster') return void openGuild(game, game.guildPlace(villager.id), villager);
+  if (villager?.role === 'elder') return void openElder(game, villager);
   if (villager) return void openTrade(game, villager);
   if (target?.reach && game.interact(target.x, target.z)) return;
   // an animal beside you: feed it, or gather eggs or fleece from a tame one
@@ -759,13 +790,15 @@ function nearestUsable() {
 function useVerb() {
   const vehicleUse = vehicleUseLabel(game); // Get off, Land, Repair, Refuel, Fit part, Board, or what stops it
   if (vehicleUse) return vehicleUse;
-  const villager = game.villagers.near();
-  if (villager) return game.law.heat(villager.castle) ? `Pay fine (${game.law.fine(villager.castle)})` : 'Trade';
   const aimed = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
+  if (aimed?.t === 'guild_board') return 'Read the board';
+  const someone = game.villagers.near();
+  if (someone) return game.law.heat(someone.castle) ? `Pay fine (${game.law.fine(someone.castle)})` : someone.role === 'elder' || someone.role === 'guildmaster' ? 'Talk' : 'Trade';
   const obj = aimed && usable(aimed.t) ? aimed : nearestUsable()?.obj;
   if (!obj) return game.wildlife.near(p.x, p.z, 1.6) ? 'Tend' : 'Use';
   if (obj.t === 'door' || obj.t === 'gate') return obj.open ? 'Close' : 'Open';
   if (obj.t === 'chart_table') return 'Survey';
+  if (obj.t === 'guild_board') return 'Read the board';
   if (obj.t === 'bed') return 'Sleep';
   if (obj.t === 'campfire' || obj.t === 'workbench') return 'Craft';
   if (OBJECTS[obj.t].cache || OBJECTS[obj.t].hoard) return 'Search';
@@ -781,7 +814,7 @@ let tapHold = 0; // seconds a tapped tile stays the target before aiming goes ba
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touchMode = true; }, true);
 addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') touchMode = false; }, true);
 
-const USABLE = ['chart_table', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to
@@ -1234,6 +1267,7 @@ const controllers = installControllers(canvas, {
     }
     if (action === 'sheet' && !paused) return void sheet.toggle();
     if (action === 'journal' && !paused) return void journal.toggle();
+    if (action === 'skills' && !paused) return void showSkillPad(!touchControls.classList.contains('skills-mode'));
     if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
     if (action === 'strike') {
       const need = touchNeed();
@@ -1448,6 +1482,7 @@ function step(dt) {
   // the ground has to keep up with a plane
   // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling)
   chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? FLY_RADIUS : undefined, game.flying ? 5 : Infinity);
+  farLand.update(p.x, p.z, chunks.version);
 
   // camera
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
@@ -1460,7 +1495,8 @@ function step(dt) {
   camTarget.z += (p.z - camTarget.z) * follow;
   camTarget.y += (playerY + 0.8 - camTarget.y) * ease(4, dt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
-  const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
+  walledHold = !riding && walledIn(game.gen, tileX, tileZ, p.y) ? WALLED_HOLD : Math.max(0, walledHold - dt);
+  const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y) || walledHold > 0);
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;
@@ -1481,25 +1517,31 @@ function step(dt) {
     // Tilted low, the camera also looks upward so the sky fills the view.
     lookAt.copy(camTarget);
     lookAt.y += Math.max(0, SKY_PITCH - camPitch) * 13; // gentle enough that the horizon stays in view
-    // Under a close roof: down into the tunnel, behind the character's shoulder, stopping short of
-    // any rock in the way. The two views are blended while stepping in or out.
+    // Under a close roof: down into the tunnel, behind the character, backing away as far as the
+    // passage allows and sliding along any rock in the way. The two views are blended while stepping
+    // in or out. It turns about the character itself rather than the eased follow point, which can
+    // cut a corner of the passage into rock.
     under += ((wantUnder ? 1 : 0) - under) * ease(7, dt);
     closePitch += (closePitchGoal - closePitch) * ease(10, dt);
     closeDist += (closeDistGoal - closeDist) * ease(8, dt);
     if (under > 0.002) {
       const c2 = Math.cos(closePitch);
-      closeHead.set(camTarget.x, playerY + CLOSE.head, camTarget.z);
+      closeHead.set(p.x, playerY + CLOSE.head, p.z);
+      const pivot = cameraPivot(game.gen, closeHead);
+      closePivot.set(pivot.x, pivot.y, pivot.z);
       closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
-      const reach = cameraReach(game.gen, closeHead, closeDir, closeDist);
-      closeReach += (reach - closeReach) * (reach < closeReach ? 1 : ease(6, dt)); // in at once, out gently
-      closePos.copy(closeHead).addScaledVector(closeDir, closeReach);
+      const room = cameraSpot(game.gen, pivot, closeDir, closeDist).reach;
+      closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, dt)); // in at once, out gently
+      const spot = cameraSpot(game.gen, pivot, closeDir, closeReach);
+      closePos.set(spot.x, spot.y, spot.z);
       const k = under * under * (3 - 2 * under);
       camera.position.lerp(closePos, k);
-      // Look on past the head so the view stays steady when there is no room to stand back.
-      closeLook.copy(closePos).addScaledVector(closeDir, -Math.max(closeReach, 1));
+      // Look at the character; pressed close, on past them the way the camera faces, so the view
+      // stays steady when there is no room to stand back.
+      closeLook.copy(closePivot).addScaledVector(closeDir, -Math.max(0, 1 - closePos.distanceTo(closePivot)));
       lookAt.lerp(closeLook, k);
       // pressed right up against the character, they would fill the view
-      if (k > 0.5 && closeReach < 0.9) playerModel.group.visible = false;
+      if (k > 0.5 && closePos.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
     } else closeReach = closeDist;
     // From far above a narrow view is right; from three tiles behind, it would show little but the
     // back of a head. Underground the view widens.
@@ -1769,6 +1811,10 @@ function step(dt) {
   const quiet = touchMode || panels.open, hintTool = quiet ? '' : toolVerb(), hintUse = quiet ? '' : useVerb();
   hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(game.buildLevel) : '', rotate: canTurn() ? keyName(K.rotate) : '' });
   for (const b of layerButtons) if (b.hidden === building) b.hidden = !building;
+  // the Skills button waits for an active on the bar, and the pad swaps back if the last one is taken off
+  const hasSkills = game.progress.bar.some(Boolean);
+  if (skillToggle.hidden === hasSkills) skillToggle.hidden = !hasSkills;
+  if (!hasSkills && touchControls.classList.contains('skills-mode')) showSkillPad(false);
   if (touchMode) {
     const verb = toolVerb();
     if (toolButton.textContent !== verb) toolButton.textContent = verb;
@@ -1792,15 +1838,18 @@ step(0);
 requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
-  // Developers' plane, on the dev server only: P gets in where you stand and P again lands.
-  // Space climbs, the sprint key sinks, and it crosses the map at many times walking pace.
-  const tag = Object.assign(document.createElement('div'), { textContent: 'DEV: plane · endless fuel · Space up · Shift down · P to land' });
+  // Developers' plane, on the dev server only: P gets in where you stand, and P or F lands it on the
+  // nearest open, level ground, where it stays parked. Space climbs, the sprint key sinks, and it
+  // crosses the map at many times walking pace.
+  const tag = Object.assign(document.createElement('div'), { textContent: 'DEV: plane · endless fuel · Space up · Shift down · P or F to land' });
   Object.assign(tag.style, { position: 'fixed', top: '56px', left: '50%', transform: 'translateX(-50%)', padding: '4px 12px', borderRadius: '10px', background: 'rgba(30,26,20,0.85)', color: '#f2c94c', font: 'bold 13px Nunito, sans-serif', zIndex: 20, display: 'none' });
   document.body.append(tag);
+  const showTag = () => (tag.style.display = game.vehicle?.dev ? 'block' : 'none');
+  game.on((type) => type === 'ride' && showTag());
   addEventListener('keydown', (e) => {
     if (e.code !== 'KeyP' || e.repeat || paused || /INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) return;
     game.devPlane();
-    tag.style.display = game.vehicle?.dev ? 'block' : 'none';
+    showTag();
   });
   window.__emberglade = { game, chunks, camera, scene, view, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 }

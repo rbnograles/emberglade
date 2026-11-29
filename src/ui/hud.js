@@ -28,6 +28,7 @@ export function objectToolVerb(tool, obj) {
   if (def.pick && !(obj.t === 'bush' && tool === 'axe')) return obj.t === 'bush' ? 'Gather berries' : 'Pick up';
   if (def.tool === 'axe') return 'Chop';
   if (def.tool === 'pickaxe') return 'Mine';
+  if (def.guild) return 'Tool'; // the guild's board stays where it is
   return obj.placed ? 'Take' : 'Tool';
 }
 
@@ -224,7 +225,7 @@ const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)'
 const TOUCH_WORDS = [
   [/\bLMB\b/g, 'Tool'], [/\bRMB\b/g, 'Place'], [/\b([Pp])ress F\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' Use'], [/\bF: /g, 'Use: '], [/\(F to /g, '(Use to '],
   [/\b([Pp])ress [XC]\b/g, (m, p) => (p === 'P' ? 'Tap here' : 'tap here')], [/\bX: drink\b/g, 'Tool: drink'],
-  [/\b([Pp])ress K\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' Skills'], [/\b([Pp])ress M\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' Map'],
+  [/\b([Pp])ress K\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' your portrait'], [/\b([Pp])ress M\b/g, (m, p) => (p === 'P' ? 'Tap' : 'tap') + ' the minimap'],
   [/\bclick\b/g, 'tap'], [/\bClick\b/g, 'Tap'], [/\bhold Space\b/g, 'hold Jump'], [/\bHold Shift\b/g, 'Hold Run'], [/\bShift\b/g, 'Run'], [/\bSpace\b/g, 'Jump'],
 ];
 export const touchWords = (text) => (TOUCH ? TOUCH_WORDS.reduce((s, [from, to]) => s.replace(from, to), text) : text);
@@ -317,9 +318,11 @@ export class Hud {
     const wanted = g.law.list.map((w) => `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} is hunting you. Lie low, or pay ${g.law.fine(w.key)} coins to a soldier (F)|${g.law.seen(w.key) ? 'hunted' : 'lying low'}`);
     const lines = [...(dis ? [`Disaster|The ${dis.name} is attacking ${dis.placeName}. Defend it for a reward|defend`] : []), ...wanted, ...jobs.map((q) => {
       const [done, of] = g.quests.progress(q);
-      const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? 'done: go back' : `${done}/${of}`;
+      const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
-      return `${q.giver}, ${q.village}${step}|${q.text}|${state}`;
+      // a guild quest names its rank; an Elder's chain, its story
+      const who = q.guild ? `${q.trial ? 'Guild trial' : 'Guild'} · rank ${q.rank}` : q.elder ? `${q.title} · rank ${q.rank}` : `${q.giver}, ${q.village}`;
+      return `${who}${step}|${q.text}|${state}`;
     })].join('\n');
     if (quests.dataset.lines !== lines) {
       quests.dataset.lines = lines;
@@ -352,8 +355,8 @@ export class Hud {
       car: 'Driving. F to get out',
       tractor: 'On the tractor: it climbs ledges. F to get off',
       tank: 'In the tank: click fires the cannon, and it grinds its way through trees and up slopes. F to get out',
-      plane: ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the aircraft: Space or a push forward takes off. F to get out',
-      helicopter: ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the helicopter: Space or a push forward lifts off. F to get out',
+      plane: ride?.landing ? 'Coming in to land. Space pulls up' : ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the aircraft: Space or a push forward takes off. F to get out',
+      helicopter: ride?.landing ? 'Coming in to land. Space pulls up' : ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the helicopter: Space or a push forward lifts off. F to get out',
       jetski: 'Riding the jet ski. F to get off',
     };
     const status = $('status');
@@ -386,6 +389,13 @@ export class Hud {
     // the bars are always ten segments; the tip gives the real numbers, which grow large by level 1000
     $('hearts').dataset.tip = `${Math.ceil(p.health)} / ${Math.round(g.maxHealth)} health`;
     $('mana').dataset.tip = `${Math.floor(p.mana ?? 0)} / ${Math.round(g.maxMana)} mana. Active skills cost mana`;
+    $('hunger').dataset.tip = `Food ${Math.ceil(p.hunger)} / 10`;
+    $('thirst').dataset.tip = `Water ${Math.ceil(p.thirst)} / 10`;
+    $('stamina').dataset.tip = `Energy ${Math.ceil(p.stamina)} / ${Math.round(g.maxStamina)}`;
+    // a picture pulses once its bar runs low
+    $('hearts').classList.toggle('low', p.health <= g.maxHealth * 0.3);
+    $('hunger').classList.toggle('low', p.hunger < 4);
+    $('thirst').classList.toggle('low', p.thirst < 4);
     this.refreshVehicle();
     const pr = g.progress, need = xpToNext(pr.level), points = pr.statPoints + pr.skillPoints;
     this.gear.forEach((slot, i) => {

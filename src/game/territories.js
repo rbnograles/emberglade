@@ -1,27 +1,30 @@
 import { hash2 } from '../core/noise.js';
-import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE } from './mythics.js';
+import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE, DENIZENS, DENIZENS_OF, isGreat } from './mythics.js';
 import { bodyOf } from './game.js';
 
 // The great creatures (Legendary, Mythical and Absolute) do not roam: each keeps a territory, a
 // circle of ground where it waits and fights whoever comes into it. Where they lie is worked out from
 // the world seed on a grid, the way villages and castles are, so it is never saved; only what has
-// happened to them is (seen, slain, wounded).
+// happened to them is (seen, slain, wounded). The great denizens of a country (levels 150 to 500)
+// share its territories with its three mythical creatures.
 export const TERRITORY_CELL = 256; // one possible territory to each square of this many tiles
 export const TERRITORY_RADIUS = 24; // tiles: the ground it keeps to
 export const TERRITORY_WAKE = 32; // tiles: it is there once the player is this close
 export const RETURN_DAYS = { legendary: 5, mythical: 10, absolute: 20 }; // a slain one comes back after this long
 const CHANCE = 0.6, EDGE = 24, TRIES = 12, CLEAR_OF_SETTLEMENTS = 60, CLEAR_OF_ORIGIN = 150;
-const GREAT = { ...MYTHICS, ...WANDERERS };
+const GREAT = { ...MYTHICS, ...WANDERERS, ...DENIZENS };
+// the creatures of a country that keep territories in it: its mythical three and its great denizens
+const keepers = (biome) => [...(MYTHICS_OF[biome] ?? []), ...(DENIZENS_OF[biome] ?? []).filter((k) => isGreat(DENIZENS[k].tier))];
 
 // Which creature lives at a site: an ocean one at sea; on land now and then a great wanderer, and
-// otherwise one of the three of that country. roll and which: two hashed numbers for the site.
+// otherwise one of those of that country. roll and which: two hashed numbers for the site.
 function resident(sea, biome, roll, which) {
   const from = (list) => (list.length ? list[(which * list.length) | 0] : null);
-  if (sea) return from(MYTHICS_OF.ocean);
+  if (sea) return from(keepers('ocean'));
   if (roll < 0.01) return WANDERER_OF.absolute;
   if (roll < 0.05) return WANDERER_OF.mythical;
   if (roll < 0.15) return WANDERER_OF.legendary;
-  return from((MYTHICS_OF[biome] ?? []).filter((k) => !GREAT[k].sea));
+  return from(keepers(biome).filter((k) => !GREAT[k].sea));
 }
 
 // The territory of one square of the grid ({ key, x, z, kind, tier, sea }), or null.

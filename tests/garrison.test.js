@@ -37,8 +37,8 @@ describe('a castle garrison', () => {
       const people = villagersOf(st, g.seed), king = people.filter((v) => v.rank === 'king');
       expect(king.length).toBe(1);
       kings.push(king[0].lv);
-      for (const v of people) {
-        expect(v.lv).toBeGreaterThanOrEqual(1);
+        for (const v of people.filter((x) => x.rank)) {
+          expect(v.lv).toBeGreaterThanOrEqual(1);
         expect(v.lv).toBeLessThanOrEqual(v.rank === 'soldier' ? SOLDIER_MAX : GARRISON_MAX);
         expect(v.lv).toBeLessThanOrEqual(king[0].lv);
         expect(v.hp).toBe(v.maxHp);

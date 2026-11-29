@@ -109,6 +109,14 @@ export function homesteadModels(m) {
   add('shelf', shelf);
   add('cabinet', new Vox().box(0, 0, 0, 6, 8, 3, edge).box(0, 1, 4, 2, 7, 4, oak)
     .box(4, 1, 4, 6, 7, 4, oak).set(2, 4, 5, brass).set(4, 4, 5, brass));
+  // the guild's notice board: two posts and a plank face under a little roof, pinned all over with
+  // quests, and the guild's red seal at the top
+  const board = new Vox().box(0, 0, 2, 0, 12, 2, edge).box(7, 0, 2, 7, 12, 2, edge)
+    .box(0, 4, 2, 7, 11, 2, honey).box(-1, 12, 1, 8, 12, 3, oak).box(0, 13, 2, 7, 13, 2, oak);
+  for (const [x, y, w, h, c] of [[1, 5, 2, 2, 0xf2efe6], [4, 5, 2, 1, 0xf2e2b8], [1, 8, 1, 2, 0xe8d8a8], [3, 8, 2, 2, 0xf2efe6], [6, 7, 1, 3, 0xf2e2b8]]) {
+    board.box(x, y, 3, x + w - 1, y + h - 1, 3, c);
+  }
+  add('guild_board', board.set(3, 10, 3, 0xc0392b).set(4, 10, 3, 0xc0392b));
   add('lamp', new Vox().box(0, 0, 0, 2, 0, 2, edge).box(1, 1, 1, 1, 5, 1, brass)
     .box(0, 6, 0, 2, 8, 2, 0xffcd77).box(0, 9, 0, 2, 9, 2, edge));
   const planter = new Vox().box(0, 0, 0, 7, 2, 2, oak);

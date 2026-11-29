@@ -1,5 +1,5 @@
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, MYTHICS_OF, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
+import { LORE, MYTHICS_OF, DENIZENS_OF, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
 import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder, creatureSections, creatureWhere } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
@@ -58,6 +58,8 @@ const NOTES = [
   ['Wanderers', 'Three creatures keep to no country: the Mosshound, the Stormcrow and the Glasswalker cross your path anywhere. The greater three, the Hydra, the Behemoth and the Unmade Titan, keep territories like the mythical creatures.'],
   ['Territories', 'A Legendary, Mythical or Absolute creature keeps to its own ground and fights only those who come into it. Once you have seen a territory it is marked on your maps. One that is slain comes back after 5, 10 or 20 days, by its tier.'],
   ['Disasters', 'Every few days a great creature leaves its territory and attacks the castle or village nearest you. It smashes walls, towers and houses. Kill it for a bounty. What it broke is rebuilt three days later.'],
+  ['The Adventurers\' Guild', 'Every castle\'s old barracks is a guild hall, and every village square has a guild board. Boards hold new quests each morning, sized to your rank, from F up to SSS; any board takes any guild quest in. Finish enough quests at your rank and reach the level, then take the guild master\'s trial and pay the fee to rise a rank. Every rank brings 5% more experience.'],
+  ['Elders', 'Every village has an Elder, marked with a gold !. Their stories are chains of several steps that finish by themselves as you go, all but the things to be brought back. The end of a story pays two levels\' worth of experience and a piece of gear for your rank.'],
   ['Jobs', 'Every villager has a job for you: something to bring, creatures to see off, a parcel to carry, or a great creature to hunt. Up to three can be carried, and they are listed under your goal. The places they send you are marked on the maps.'],
   ['Great hunts', 'A hunt for a creature of the Mythical tier or above is a chain of jobs: follow its trail, bring what its weakness is made from, then face it in its territory. The Absolute has a herald to be killed first.'],
   ['Treasure', 'Now and then a chest lies out in the wild or sunk on the seabed. Each opens once. Castles and the harsh regions hide richer hoards.'],
@@ -184,7 +186,7 @@ export class Journal {
       }
       text.append(el('p', 'where', where));
       const stats = el('div', 'stats');
-      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic || spec.wanderer ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
+      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic || spec.wanderer || spec.denizen ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
         const s = el('span');
         s.append(el('b', '', String(value)), el('small', '', label));
         stats.append(s);
@@ -398,6 +400,8 @@ export class Journal {
         if (biome !== 'ocean') t.append(el('p', 'made', 'In the rock: ' + rock.ores.map((o) => o.name).join(', ') + (rock.rich ? ' (rich: nearly twice the ore)' : '')));
         const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
         t.append(el('p', 'drops', 'Mythical creatures: ' + rare.join(', ')));
+        const own = (DENIZENS_OF[biome] ?? []).map((k) => (this.met(k) ? LORE[k].name : '???'));
+        if (own.length) t.append(el('p', 'drops', 'Denizens: ' + own.join(', ')));
       } else t.append(el('p', 'where', 'Not yet walked.'));
       p.append(swatch, t);
       grid.append(p);

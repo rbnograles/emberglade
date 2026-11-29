@@ -317,6 +317,7 @@ describe('the helicopter', () => {
     expect(g.player.x).toBeGreaterThan(20);
     expect(v.fuel).toBeLessThan(100);
     expect(g.dismount()).toBe(true);
+    for (let i = 0; i < 600 && v.landing; i++) g.physics(1 / 60, false); // it flies itself down
     expect(v.y).toBe(0);
     expect(v.air).toBeUndefined();
     expect(g.player.riding).toBe(null);

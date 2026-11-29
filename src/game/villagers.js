@@ -66,6 +66,12 @@ export const GUARD = {
 };
 const ROLE_IDS = Object.keys(ROLES);
 ROLES.guard = GUARD;
+// Two who trade nothing: a castle's guild master, who keeps the Adventurers' Guild in the old barracks
+// and sets its trials, and a village's Elder, who has long stories that need doing (chain quests).
+ROLES.guildmaster = { title: 'Guild master', buys: [], sells: [] };
+ROLES.elder = { title: 'Elder', buys: [], sells: [] };
+export const GUILD_HALL = [7, 6]; // where the guild master stands in a castle: in the barracks, by the board
+const ELDER_SPOT = [0, 3]; // and the Elder, on the village street south of the square
 const GUARD_SIGHT = 9; // tiles: a guard goes for any creature this close to their post
 const MILITIA_SIGHT = 15; // a village's militia answer for the whole village
 const MILITIA_POSTS = [[-4, 3], [4, -3]]; // where they stand watch, either side of the square
@@ -96,7 +102,7 @@ export const RANK_ARMOR = {
 const SKIN = [0xf9dcc4, 0xf2c7a0, 0xd9a47a, 0xb9794f, 0x8a5a3c, 0x5c3a26];
 const HAIR = [0x2b2b33, 0x6b3f24, 0xa8743c, 0xe9c545, 0xd9432f, 0xf2efe6];
 const SHIRT = { farmer: 0x6a9a4e, hunter: 0x8a5a34, smith: 0x5a6b7a, trader: 0xb0558a, guard: 0x7a2f3a,
-  cook: 0xf2efe6, carpenter: 0xc98f3a, mechanic: 0x3f6f96, tailor: 0x8a5ad9 };
+  cook: 0xf2efe6, carpenter: 0xc98f3a, mechanic: 0x3f6f96, tailor: 0x8a5ad9, guildmaster: 0x2f4f8f, elder: 0x7a6a9a };
 const STYLES = ['short', 'long', 'tuft', 'bald'];
 const RANGE = 70; // villagers are only kept in mind this close to the player
 export const VILLAGER_HP = 6; // what a villager can take before going indoors until morning
@@ -152,6 +158,14 @@ export function villagersOf(st, seed, from = null) {
       look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT.guard, pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
       ...armed('soldier', might, jitter(i)),
     });
+  });
+  // last of all (so nobody else's id moves): the castle's guild master, or the village's Elder. They
+  // keep to their place, to be found again.
+  const role = st.kind === 'castle' ? 'guildmaster' : 'elder', [dx, dz] = role === 'guildmaster' ? GUILD_HALL : ELDER_SPOT, i = people.length;
+  const home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
+  people.push({
+    id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, still: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
+    look: { skin: pick(i, SKIN, 322), hair: role === 'elder' ? 0xf2efe6 : pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x3a3040, style: role === 'elder' ? 'long' : pick(i, STYLES, 324) },
   });
   return people;
 }
@@ -487,8 +501,10 @@ export class Villagers {
         continue;
       }
       if ((v.wait -= dt) > 0) continue;
+      // one who keeps to their place walks back to it, if a fright moved them, and stays
+      if (v.still && Math.hypot(v.x - v.home.x, v.z - v.home.z) < 0.3) continue;
       if (!v.goal) {
-        const a = Math.random() * Math.PI * 2, r = Math.random() * 2.5;
+        const a = Math.random() * Math.PI * 2, r = v.still ? 0 : Math.random() * 2.5;
         v.goal = { x: v.home.x + Math.cos(a) * r, z: v.home.z + Math.sin(a) * r };
       }
       const dx = v.goal.x - v.x, dz = v.goal.z - v.z, d = Math.hypot(dx, dz);

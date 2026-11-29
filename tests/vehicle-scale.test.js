@@ -5,14 +5,14 @@ import { buildModels, buildItemModels } from '../src/render/models.js';
 import { ITEMS } from '../src/game/items.js';
 import { RECIPES, ingredients } from '../src/game/crafting.js';
 
-// A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.
+// A game on hand-made ground: flat at height 0 except where `tiles` (a map, or a function of x and z) says otherwise.
 function flatWorld(tiles = {}, options = undefined) {
   const g = new Game({ seed: 1 }, null, options);
   const made = new Map();
   g.gen.tile = (x, z) => {
     const key = x + ',' + z;
     let t = made.get(key);
-    if (!t) made.set(key, (t = { h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: null, ...tiles[key] }));
+    if (!t) made.set(key, (t = { h: 0, bed: null, water: false, salt: false, biome: 'meadow', shore: false, lava: false, ice: false, boiling: false, frost: 0, heat: 0, obj: null, ...(typeof tiles === 'function' ? tiles(x, z) : tiles[key]) }));
     return t;
   };
   g.gen.object = () => null;
@@ -42,6 +42,8 @@ const toasts = (g) => {
   return seen;
 };
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
+// F in the air starts an aircraft's way in to land; this flies it the rest of the way down
+const landNow = (g) => { for (let i = 0; i < 600 && g.vehicle?.landing; i++) g.physics(1 / 60, false); };
 
 describe('real scale and footprints', () => {
   // end to end, propellers and rotors included: a helicopter's rotor reaches well past its nose
@@ -198,7 +200,9 @@ describe('the craftable aircraft', () => {
   });
 
   it('is set down, fitted out, flown, landed and picked up like any other vehicle', () => {
-    const g = flatWorld({ '40,0': { h: 12 }, '60,0': { h: -0.3, water: true, salt: true, bed: -8 } });
+    // a field, a lone stack at 40, and the open sea from 50 on
+    const SEA = { h: -0.3, water: true, salt: true, bed: -8 };
+    const g = flatWorld((x, z) => (x === 40 && z === 0 ? { h: 12 } : x >= 50 ? SEA : null));
     Object.assign(g.player, { x: 10.5, z: 10.5 });
     hold(g, 'airframe');
     expect(g.launch(11, 10)).toBe(true);
@@ -222,23 +226,30 @@ describe('the craftable aircraft', () => {
     expect(plane.y).toBeGreaterThan(5);
     expect(plane.fuel).toBeLessThan(100);
 
-    // it goes over a cliff and out over the sea, where it will not be set down
+    // it goes over a cliff and far out over the sea, where there is nowhere to set it down
     Object.assign(g.player, { x: 40.5, z: 0.5 });
     g.physics(1 / 60, false);
     expect(plane.y).toBeGreaterThanOrEqual(14);
-    Object.assign(g.player, { x: 60.5, z: 0.5 });
+    Object.assign(g.player, { x: 170.5, z: 0.5 });
     g.physics(1 / 60, false);
     const said = toasts(g);
     expect(g.dismount()).toBe(false);
     expect(g.player.riding).toBe(plane.id);
     expect(said.some((t) => /land/i.test(t))).toBe(true);
 
-    // back over the field, F lands it and the pilot steps out beside it
-    Object.assign(g.player, { x: 20.5, z: 20.5 });
+    // just off the coast, F finds the field and flies in to it: it takes a moment, not a jump
+    Object.assign(g.player, { x: 56.5, z: 0.5 });
     g.physics(1 / 60, false);
     expect(g.dismount()).toBe(true);
+    g.physics(1 / 60, false);
+    expect(g.player.riding).toBe(plane.id);
+    expect(plane.y).toBeGreaterThan(1);
+    landNow(g);
     expect(g.player.riding).toBe(null);
     expect(g.vehicles.includes(plane)).toBe(true);
+    expect(plane.air).toBeUndefined();
+    expect(plane.x + VEHICLES.plane.halfWidth).toBeLessThanOrEqual(50); // all of it on the shore side, wings too
+    expect(vehicleFits(g, 'plane', plane.x, plane.z, plane.dir)).toBe(true);
     expect(plane.y).toBe(0);
     expect(g.player.y).toBe(0);
     expect(g.vehicleNear()).toBe(plane);
@@ -272,13 +283,59 @@ describe('the craftable aircraft', () => {
     expect(g.vehicles.includes(plane)).toBe(true);
   });
 
-  it('keeps the developer shortcut: a plane out of nowhere that is gone again when it lands', () => {
+  it('keeps the developer shortcut: a plane out of nowhere that stays parked where it lands', () => {
     const g = flatWorld();
     expect(g.devPlane()).toBe(true);
-    expect(g.vehicle).toMatchObject({ kind: 'plane', dev: true });
+    const first = g.vehicle;
+    expect(first).toMatchObject({ kind: 'plane', dev: true });
     expect(g.invulnerable).toBe(true);
     expect(g.serialize().vehicles.length).toBe(0);
+    expect(g.devPlane()).toBe(true); // P lands it as F does
+    landNow(g);
+    expect(g.vehicle).toBe(null);
+    expect(g.vehicles).toEqual([first]);
+    expect(first.air).toBeUndefined();
+    expect(g.vehicleNear()).toBe(first);
+    expect(g.serialize().vehicles.length).toBe(0); // parked, and still never saved
+    expect(g.pickupVehicle(first)).toBe(false); // nor carried off as a plane of one's own
+    expect(g.board(first)).toBe(true);
+    expect(g.dismount()).toBe(true); // on the ground, F just gets out
+    expect(g.vehicles).toEqual([first]);
+    // somewhere else, P brings a fresh one and the parked one goes: there is only ever one
+    Object.assign(g.player, { x: 80.5, z: 0.5 });
     expect(g.devPlane()).toBe(true);
-    expect(g.vehicles.length).toBe(0);
+    expect(g.vehicles.length).toBe(1);
+    expect(g.vehicle).not.toBe(first);
+  });
+
+  it('looks past trees and walls for a clearing with room for its wings, nearest and ahead first', () => {
+    // woods everywhere but a clearing 30 tiles ahead (east) and another 30 behind
+    const clear = (x, z) => Math.abs(z) <= 9 && (Math.abs(x - 30) <= 9 || Math.abs(x + 30) <= 9);
+    const g = flatWorld();
+    for (let z = -60; z <= 60; z += 2) for (let x = -60; x <= 60; x += 2) if (!clear(x, z)) g.world.set(x, z, { t: 'tree_oak' });
+    const plane = ride(g, 'plane', { y: 20, air: 2, dir: 0 }); // nose along +x
+    expect(g.dismount()).toBe(true);
+    expect(plane.landing).toMatchObject({ x: expect.any(Number), z: expect.any(Number) });
+    expect(plane.landing.x).toBeGreaterThan(20); // the clearing ahead, not the one behind
+    // Space pulls it up and it flies on; F again picks the same way in
+    g.physics(1 / 60, true);
+    expect(plane.landing).toBeUndefined();
+    expect(plane.air).toBeTruthy();
+    expect(g.dismount()).toBe(true);
+    landNow(g);
+    expect(g.player.riding).toBe(null);
+    expect(plane.x).toBeGreaterThan(20);
+    expect(vehicleFits(g, 'plane', plane.x, plane.z, plane.dir)).toBe(true);
+    expect(plane.y).toBe(0);
+  });
+
+  it('will not come down on another vehicle that is parked there', () => {
+    const g = flatWorld();
+    const car = park(g, 'car', { x: 0.5, z: 0.5 });
+    const plane = ride(g, 'plane', { y: 20, air: 2 });
+    expect(g.dismount()).toBe(true);
+    landNow(g);
+    expect(g.player.riding).toBe(null);
+    expect(footprintDistance(car, plane.x, plane.z)).toBeGreaterThan(Math.hypot(VEHICLES.plane.halfLength, VEHICLES.plane.halfWidth));
   });
 });

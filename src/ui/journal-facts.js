@@ -5,7 +5,7 @@ import { OBJECTS } from '../world/objects.js';
 import { BIOMES, SEABED } from '../world/biomes.js';
 import { WILDLIFE } from '../game/wildlife.js';
 import { MATERIALS } from '../world/blocks.js';
-import { TIERS, TIER_NAMES, MYTHICS_OF, isGreat } from '../game/mythics.js';
+import { TIERS, TIER_NAMES, MYTHICS_OF, isGreat, levelOf } from '../game/mythics.js';
 
 // What the journal has to say that can be worked out from the game's own tables, so its pages never
 // fall behind what is really in the game: every vehicle that can be built, how every craftable
@@ -89,13 +89,15 @@ export function rockUnder(biome) {
 }
 
 // The creature logbook's sections after the animals: one to each tier, Common to Absolute. Within
-// a tier creatures keep the order of the game's table, except the Mythical: the country creatures in
-// country order, then the Behemoth. kinds: ENEMY_KINDS (passed in, so this file need not import the game).
+// a tier creatures go by level, and those of a level keep the order of the game's table, except the
+// Mythical: the country creatures in country order, then the denizens, then the Behemoth.
+// kinds: ENEMY_KINDS (passed in, so this file need not import the game).
 export function creatureSections(kinds) {
   const country = Object.values(MYTHICS_OF).flat();
   return TIERS.map((tier) => {
     let list = Object.keys(kinds).filter((k) => kinds[k].tier === tier);
     if (tier === 'mythical') list = [...country.filter((k) => list.includes(k)), ...list.filter((k) => !country.includes(k))];
+    list.sort((a, b) => levelOf(a, tier) - levelOf(b, tier)); // a stable sort: a level's own order holds
     return { tier, title: `${TIER_NAMES[tier]} · ${list.length}`, kinds: list };
   }).filter((s) => s.kinds.length);
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Enemies, PlayerModel } from '../render/characters.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE } from '../game/mythics.js';
+import { LORE, TIER_NAMES, levelOf } from '../game/mythics.js';
 import { BIOMES } from '../world/biomes.js';
 
 // The creature gallery (creatures.html): every hostile creature drawn by the game's own Enemies view,
@@ -12,7 +12,7 @@ import { BIOMES } from '../world/biomes.js';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const kinds = Object.keys(ENEMY_KINDS), APART = 60;
-const where = (kind) => LORE[kind].where ?? `${BIOMES[ENEMY_KINDS[kind].biome].name} · mythical`;
+const where = (kind) => LORE[kind].where ?? `${BIOMES[ENEMY_KINDS[kind].biome].name} · ${TIER_NAMES[ENEMY_KINDS[kind].tier]} · Lv ${levelOf(kind, ENEMY_KINDS[kind].tier)}`;
 
 // a stand-in for the game: just the creatures, each on its own patch of ground
 const world = {
