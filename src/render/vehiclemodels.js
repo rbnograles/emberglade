@@ -2,12 +2,12 @@
 // 'boat@0' is the bare hull, 'boat@1' has the first part fitted, and 'boat' is the finished thing.
 // All of them face +x and are modelled about the origin, so a part going on never shifts the rest.
 //
-// Scale: a person here is about half a tile wide and a tile and a half tall. One voxel is 0.16 of a
-// tile, which keeps a wheel, an oar or a porthole a few voxels across at the game's camera distance.
+// Scale: a tile is a metre, and a person here is about half a tile wide and a tile and a half tall.
+// Each vehicle is sculpted in voxels of its own size (modelSize in vehicle-rules.js), chosen so the
+// finished thing is its real length: a 2.2 m motorbike, a 4.5 m car, a 9 m aircraft.
 import { Vox } from './voxel.js';
 import { VEHICLES } from '../game/game.js';
 
-const SIZE = 0.16;
 
 // One palette for all of it: each material in a shadow, a mid and a light tone, and one red for paint.
 const P = {
@@ -264,7 +264,78 @@ function tank(done) {
   return v;
 }
 
-const SHAPES = { trail_cart: buggy, boat, submarine, motorbike, car, tractor, tank };
+// ---- light aircraft: an airframe, landing gear, two wings, engine, propeller, controls, fuel tank, seat ----
+// A high-wing single-engine tourer, nine metres from spinner to rudder and eleven across the wings.
+function aircraft(done) {
+  const v = new Vox();
+  const whole = done >= 7; // doped canvas in primer until the seat is in, then painted
+  const [dark, mid, light] = whole ? [0xc9ced4, 0xf2f2f2, 0xffffff] : [P.primerD, P.primer, P.primerL];
+  const trim = whole ? P.red : P.primerD;
+  // the cabin: floor, sides and roof, closed at the nose by a firewall the engine hangs on
+  v.box(-6, 3, -2, 11, 3, 1, dark).box(-6, 4, -2, 11, 7, -2, mid).box(-6, 4, 1, 11, 7, 1, mid).box(-6, 8, -2, 11, 8, 1, light);
+  v.box(-6, 5, -2, 11, 5, -2, trim).box(-6, 5, 1, 11, 5, 1, trim); // a stripe down each side
+  v.box(11, 4, -1, 11, 7, 0, dark);
+  // the tail boom draws in and lifts toward the fin, which with the tailplane is part of the frame
+  for (let x = -17; x <= -7; x++) {
+    const low = 4 + Math.round((-7 - x) * 0.18), wide = x <= -13 ? 0 : 1;
+    v.box(x, low, -1 - wide, x, 7, wide, x & 1 ? mid : dark);
+    v.box(x, 8, -1, x, 8, 0, light);
+  }
+  v.box(-18, 6, -1, -15, 11, 0, mid).box(-18, 12, -1, -16, 12, 0, mid).box(-14, 9, -1, -13, 10, 0, mid);
+  v.box(-18, 7, -6, -15, 7, 5, mid);
+  // the cabin windows are bare frames until the end
+  for (const z of [-2, 1]) {
+    if (whole) v.box(1, 6, z, 9, 7, z, P.glass).box(5, 6, z, 5, 7, z, dark);
+    else v.box(1, 6, z, 9, 7, z, P.ironD).box(2, 6, z, 4, 7, z, P.primerL).box(6, 6, z, 8, 7, z, P.primerL);
+  }
+  // on trestles until it has wheels of its own
+  if (done < 1) for (const x of [-12, 6]) v.box(x, 0, -1, x, 2, 0, P.oakD).box(x, 0, -2, x, 0, 1, P.oak);
+  if (done >= 1) {
+    // tricycle gear: a sprung leg and a wheel out under each wing root, one under the nose, a skid at the tail
+    for (const z of [-6, 4]) v.box(2, 0, z, 4, 1, z + 1, P.tyre).box(3, 0, z, 3, 2, z + 1, P.tyre).box(3, 1, z, 3, 1, z + 1, P.ironL);
+    v.box(3, 2, -4, 3, 2, -3, P.iron).box(3, 2, 2, 3, 2, 3, P.iron);
+    v.box(10, 1, -1, 10, 2, 0, P.ironD).box(9, 0, -1, 11, 1, 0, P.tyre).box(-15, 2, -1, -15, 5, 0, P.ironD).box(-16, 1, -1, -15, 1, 0, P.tyre);
+  }
+  if (done >= 2) {
+    // one long wing over the cabin, with a strut down to the sill on each side
+    for (let z = -22; z <= 21; z++) {
+      const tip = z <= -21 || z >= 20;
+      v.box(tip ? 2 : 0, 9, z, 6, 9, z, z & 1 ? mid : light).set(6, 9, z, dark);
+      if (z % 4 === 0 && !tip) v.box(1, 9, z, 5, 9, z, dark); // ribs showing through the canvas
+    }
+    for (const [z, step] of [[-3, -1], [2, 1]]) for (let i = 0; i < 5; i++) v.set(3, 4 + i, z + step * i, P.ironD);
+    v.box(2, 9, -22, 6, 9, -22, trim).box(2, 9, 21, 6, 9, 21, trim);
+  }
+  if (done >= 3) {
+    // the engine in its cowl, with cooling slots and an exhaust stub
+    v.box(12, 3, -2, 15, 6, 1, whole ? mid : P.iron).box(12, 7, -1, 14, 7, 0, whole ? light : P.ironL);
+    v.box(13, 4, -2, 14, 4, -2, P.ironD).box(13, 4, 1, 14, 4, 1, P.ironD).box(12, 2, 1, 13, 2, 1, P.brass);
+  }
+  if (done >= 4) {
+    // spinner and a two-bladed propeller
+    v.box(16, 4, -1, 16, 5, 0, P.brass).box(17, 4, -1, 17, 5, 0, P.brassL);
+    v.box(16, 6, -1, 16, 9, -1, P.oakD).box(16, 0, 0, 16, 3, 0, P.oakD).set(16, 10, -1, P.brassL).set(16, 0, 0, P.brassL);
+  }
+  if (done >= 5) {
+    // yoke and panel inside, and the surfaces they move: rudder, elevators and ailerons
+    v.box(9, 5, -1, 9, 6, 0, P.oakD).set(8, 6, -1, P.brassL).set(8, 6, 0, P.brassL);
+    v.box(-18, 8, -6, -18, 8, 5, trim).box(-18, 13, -1, -17, 13, 0, trim);
+    v.box(7, 9, -20, 7, 9, -12, trim).box(7, 9, 11, 7, 9, 19, trim);
+  }
+  if (done >= 6) {
+    // a tank on each wing root, with a brass filler cap
+    for (const z of [-7, 3]) v.box(1, 10, z, 5, 10, z + 3, whole ? light : P.ironL).set(3, 11, z + 1, P.brass);
+  }
+  if (whole) {
+    // the seat, the windscreen, and lamps: red to port, green to starboard, white on the fin
+    v.box(4, 4, -1, 5, 4, 0, P.leather).box(3, 4, -1, 3, 6, 0, P.leatherD);
+    v.box(10, 6, -2, 11, 7, 1, P.glassL);
+    v.set(3, 10, -22, P.redL).set(3, 10, 21, 0x6ad08a).set(-17, 14, 0, P.lamp).set(15, 2, -1, P.lamp);
+  }
+  return v;
+}
+
+const SHAPES = { trail_cart: buggy, boat, submarine, motorbike, car, tractor, tank, plane: aircraft };
 
 // ---- the parts as you carry them ----
 function parts(m) {
@@ -299,6 +370,17 @@ function parts(m) {
     .set(0, 4, 0, P.ironD).set(5, 4, 0, P.ironD).set(0, 0, 0, P.ironD).set(5, 0, 0, P.ironD));
   add('turret', new Vox().box(0, 0, 0, 6, 2, 5, P.primer).box(1, 3, 1, 5, 3, 4, P.primerL).box(2, 4, 2, 3, 4, 3, P.ironD).box(7, 1, 2, 7, 1, 3, P.ironD));
   add('cannon', new Vox().box(0, 1, 0, 8, 1, 1, P.ironD).box(9, 0, 0, 9, 2, 1, P.ironD).box(0, 0, 0, 1, 2, 1, P.iron).box(4, 1, 0, 4, 1, 1, P.brass));
+  add('landing_gear', new Vox().box(0, 0, 0, 2, 2, 0, P.tyre).set(1, 1, 0, P.ironL).box(1, 3, 0, 1, 5, 0, P.ironD).box(1, 6, 0, 5, 6, 0, P.iron)
+    .box(6, 0, 0, 8, 2, 0, P.tyre).set(7, 1, 0, P.ironL).box(7, 3, 0, 7, 5, 0, P.ironD).box(3, 6, 0, 9, 6, 0, P.iron));
+  {
+    const v = new Vox();
+    for (let x = 0; x <= 11; x++) v.box(x, 0, 0, x, 0, 3, x % 3 === 0 ? P.primerD : x & 1 ? P.canvas : P.canvasD);
+    add('wing', v.box(0, 0, 0, 11, 0, 0, P.oak).box(11, 0, 1, 11, 0, 3, P.red), 0.1);
+  }
+  add('flight_controls', new Vox().box(2, 0, 0, 2, 3, 0, P.ironD).box(0, 4, 0, 4, 4, 0, P.oakD).box(0, 5, 0, 0, 6, 0, P.oakD).box(4, 5, 0, 4, 6, 0, P.oakD)
+    .set(2, 4, 0, P.brassL).box(0, 0, 1, 1, 0, 1, P.iron).box(3, 0, 1, 4, 0, 1, P.iron));
+  add('fuel_tank', new Vox().box(0, 0, 0, 6, 2, 3, P.ironL).box(0, 0, 0, 6, 0, 3, P.ironD).box(1, 0, 0, 1, 2, 3, P.iron).box(5, 0, 0, 5, 2, 3, P.iron)
+    .set(3, 3, 1, P.brass).set(3, 3, 2, P.brass));
   add('propeller', new Vox().box(1, 0, 0, 2, 7, 0, P.brass).box(-2, 3, 0, 5, 4, 0, P.brass).box(1, 3, 0, 2, 4, 1, P.brassL).box(1, 3, -1, 2, 4, -1, P.iron));
 }
 
@@ -321,11 +403,12 @@ function treasure(wood, band, { open = false, weed = false } = {}) {
 }
 
 export function addVehicleModels(m) {
-  const build = (v, size = SIZE) => v.build(size, { center: false, jitter: 0.04 });
+  const build = (v, size) => v.build(size, { center: false, jitter: 0.04 });
   for (const [kind, shape] of Object.entries(SHAPES)) {
-    const steps = VEHICLES[kind].parts.length;
-    for (let done = 0; done < steps; done++) m.set(kind + '@' + done, build(shape(done)));
-    m.set(kind, build(shape(steps)));
+    // each kind has its own voxel size, so that the finished thing is as long as the real one
+    const steps = VEHICLES[kind].parts.length, size = VEHICLES[kind].modelSize;
+    for (let done = 0; done < steps; done++) m.set(kind + '@' + done, build(shape(done), size));
+    m.set(kind, build(shape(steps), size));
     // the same things small enough to carry: the finished vehicle, and the bare frame it starts as
     m.set(kind + '#item', shape(steps).build(0.05));
     m.set(VEHICLES[kind].frame, shape(0).build(0.05));

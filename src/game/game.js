@@ -3,7 +3,7 @@ import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor } from './progress.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
-import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, vehicleCondition } from './vehicle-rules.js';
+import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance } from './vehicle-rules.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
@@ -51,6 +51,7 @@ const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under
 export { VEHICLES };
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
+const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground
 const PLANE_CLEAR = 2; // it never comes lower than this above what is beneath it
 const PLANE_CEILING = 120;
 export const MAX_BREATH = 10;
@@ -376,20 +377,21 @@ export class Game {
   // In a submarine below the surface (for the underwater look; the crew still has air).
   get underwater() {
     const v = this.vehicle;
-    return this.submerged || (!!v && v.kind === 'submarine' && v.y < WATER_Y - 1.4);
+    return this.submerged || (!!v && v.kind === 'submarine' && v.y < WATER_Y + VEHICLES.submarine.float - 0.65);
   }
 
   launchProblem(kind, tx, tz) {
     const tile = this.gen.tile(tx, tz);
-    if (VEHICLES[kind].land) {
-      return !tile.water && !tile.lava && this.inReach(tx, tz) && !this.blocked(tx + 0.5, tz + 0.5)
-        ? null : 'Park the cart on clear ground nearby';
+    const spec = VEHICLES[kind], size = `${Math.round(spec.halfLength * 2)} by ${Math.round(spec.halfWidth * 2)} tiles`;
+    if (spec.land) {
+      if (tile.water || tile.lava || !this.inReach(tx, tz) || this.blocked(tx + 0.5, tz + 0.5)) return 'Set it down on clear ground nearby';
+      return vehicleFits(this, kind, tx + 0.5, tz + 0.5, 0) ? null : `It needs clear, level ground: about ${size}`;
     }
     if (!tile.water || Math.hypot(tx + 0.5 - this.player.x, tz + 0.5 - this.player.z) > REACH + 0.5) {
       return 'Aim at water close to you to launch it';
     }
-    if (VEHICLES[kind].dive && WATER_Y - tile.bed < 2) return 'A submarine needs deeper water';
-    return null;
+    if (spec.dive && WATER_Y - tile.bed < 2) return 'A submarine needs deeper water';
+    return vehicleFits(this, kind, tx + 0.5, tz + 0.5, 0) ? null : `It needs ${spec.dive ? 'deep' : 'open'} water with room to float: about ${size}`;
   }
 
   launch(tx, tz) {
@@ -412,12 +414,23 @@ export class Game {
     return true;
   }
 
-  // The nearest vehicle within reach of the player (a submarine may be below you).
-  vehicleNear(range = 2.6) {
+  // What stands in a vehicle's way on a tile, as the girth it fills: half a tile for a wall or a
+  // shut door or gate, its own radius for a tree, a rock or a bush, and 0 for nothing.
+  obstacleAt(tx, tz) {
+    const obj = this.world.get(tx, tz);
+    if (!obj) return 0;
+    const od = OBJECTS[obj.t];
+    if (od.block || od.stairs || (obj.t === 'gate' && !obj.open) || (od.door && obj.open !== true)) return 0.5;
+    return od.solid ?? 0;
+  }
+
+  // The nearest vehicle within reach of the player (a submarine may be below you). Reach is from
+  // its sides, not its middle: a tank is boarded from its nose as easily as from beside its turret.
+  vehicleNear(range = 1.6) {
     const p = this.player;
     let best = null, bestD = range;
     for (const v of this.vehicles) {
-      const d = Math.hypot(v.x - p.x, v.z - p.z);
+      const d = footprintDistance(v, p.x, p.z) + Math.hypot(v.x - p.x, v.z - p.z) * 1e-3; // of two you stand over, the nearer middle
       if (d < bestD && Math.abs(v.y - p.y) < 3) {
         best = v;
         bestD = d;
@@ -536,6 +549,7 @@ export class Game {
     if (spec.fly) {
       const top = this.topAt(v.x, v.z), wet = top <= WATER_Y;
       v.y = wet ? WATER_Y : top;
+      delete v.air;
       p.riding = null;
       p.vy = 0;
       p.y = wet ? this.standY(p.x, p.z, WATER_Y) : top;
@@ -579,7 +593,7 @@ export class Game {
       this.emit('ride', { kind: null });
       return true;
     }
-    const plane = normalizeVehicle({ id: this.nextVehicleId++, kind: 'plane', x: p.x, z: p.z, y: this.topAt(p.x, p.z) + PLANE_CLEAR + 4, dir: 0, dev: true });
+    const plane = normalizeVehicle({ id: this.nextVehicleId++, kind: 'plane', x: p.x, z: p.z, y: this.topAt(p.x, p.z) + PLANE_CLEAR + 4, dir: 0, dev: true, air: AIRBORNE });
     this.vehicles.push(plane);
     p.riding = plane.id;
     p.vy = 0;
@@ -645,24 +659,43 @@ export class Game {
   dismount() {
     const v = this.vehicle, p = this.player;
     if (!v) return false;
-    if (VEHICLES[v.kind].fly) return this.devPlane();
+    const spec = VEHICLES[v.kind];
+    if (v.dev) return this.devPlane();
+    if (spec.fly && v.air) {
+      // F lands it: straight down onto whatever is below, which has to be something to stand on
+      const top = this.topAt(v.x, v.z);
+      if (top <= WATER_Y && !this.vehicleStatus(v).empty) {
+        this.toast('Nowhere to land here. Fly back over land first');
+        return false;
+      }
+      v.y = Math.max(top, WATER_Y);
+      delete v.air;
+    }
     p.riding = null;
     const px = Math.floor(v.x), pz = Math.floor(v.z);
-    // generous reach, so a boat nosed up to a ragged coast can always be left
-    let best = null, bestD = 3;
-    for (let z = pz - 3; z <= pz + 3; z++) {
-      for (let x = px - 3; x <= px + 3; x++) {
-        const d = Math.hypot(x + 0.5 - v.x, z + 0.5 - v.z), t = this.gen.tile(x, z);
-        if (d < bestD && !t.water && !this.aboveBank(t, v.y) && !this.blocked(x + 0.5, z + 0.5)) {
+    // The nearest clear tile beside it, not under it. The reach is generous, so a boat nosed up to
+    // a ragged coast can always be left. An aircraft is left from under its wing, beside the cabin.
+    // What floats is left over its bow onto whatever shore is nearest its middle.
+    const hull = spec.land && !spec.fly; // judged by its sides: a car, a tank
+    const middle = (x, z) => Math.hypot(x - v.x, z - v.z);
+    const beside = (x, z) => (hull ? footprintDistance(v, x, z) > 0.3 : !spec.fly || middle(x, z) > 1.2);
+    const away = (x, z) => (hull ? footprintDistance(v, x, z) + middle(x, z) * 1e-3 : middle(x, z));
+    let best = null, bestD = hull ? 2.5 : spec.fly ? 3 : Math.max(3, spec.halfLength + 1.5);
+    const reach = Math.ceil(bestD + (hull ? Math.max(spec.halfLength, spec.halfWidth) : 0));
+    for (let z = pz - reach; z <= pz + reach; z++) {
+      for (let x = px - reach; x <= px + reach; x++) {
+        const d = away(x + 0.5, z + 0.5), t = this.gen.tile(x, z);
+        if (d < bestD && beside(x + 0.5, z + 0.5) && (!spec.fly || Math.abs(this.topAt(x + 0.5, z + 0.5) - v.y) < 0.6) && !t.water && !t.lava && !this.aboveBank(t, v.y) && !this.blocked(x + 0.5, z + 0.5)) {
           best = [x, z];
           bestD = d;
         }
       }
     }
-    if (best && v.y > WATER_Y - 1.4) {
+    const afloat = spec.land || v.y > WATER_Y + spec.float - 0.65;
+    if (best && afloat) {
       p.x = best[0] + 0.5;
       p.z = best[1] + 0.5;
-      p.y = this.ground(p.x, p.z);
+      p.y = spec.fly ? this.topAt(p.x, p.z) : this.ground(p.x, p.z);
     } else p.y = this.deepAt(v.x, v.z) ? Math.min(WATER_Y - FLOAT_SINK, v.y) : this.standY(v.x, v.z);
     this.emit('ride', { kind: null });
     return true;
@@ -874,21 +907,33 @@ export class Game {
     const p = this.player;
     const v = this.vehicle;
     if (v) {
-      // the wheel still turns on an empty tank, but nothing moves
-      if (dx || dz) v.dir = Math.atan2(-dz, dx);
-      if (!(dx || dz) || !this.canDrive(v)) return;
+      if (!(dx || dz)) return;
+      const spec = VEHICLES[v.kind], turn = Math.atan2(-dz, dx);
       const fromX = p.x, fromZ = p.z;
-      if (VEHICLES[v.kind].fly) {
-        // the plane goes over everything
+      if (spec.fly) {
+        // An aircraft that starts to roll is taking off, and in the air it goes over everything.
+        // The wheel still turns on an empty tank, but nothing moves.
+        v.dir = turn;
+        if (!this.canDrive(v)) return;
+        v.air ||= TAKING_OFF;
         p.x += dx;
         p.z += dz;
       } else {
-        // a boat goes anywhere there is water; a submarine needs room to dive
-        const ok = (x, z) => {
+        // All of it has to fit where it is going: a boat on water, a submarine in deep water, and
+        // anything on wheels on clear ground it can climb. It will not swing its tail through a
+        // wall either; where the turn does not fit it keeps the way it was pointing.
+        const fits = (x, z, dir) => vehicleFits(this, v.kind, x, z, dir, v.y);
+        const dir = fits(p.x, p.z, turn) ? turn : fits(p.x, p.z, v.dir ?? 0) ? v.dir ?? 0 : null;
+        v.dir = dir ?? turn;
+        if (!this.canDrive(v)) return;
+        // One left overlapping something (an older save, a wall built round it) is never trapped:
+        // it is judged by its middle alone until it is clear again.
+        const middle = (x, z) => {
           const tile = this.gen.tile(Math.floor(x), Math.floor(z));
-          if (VEHICLES[v.kind].land) return !tile.water && !tile.lava && !this.blocked(x, z) && tile.h <= v.y + (VEHICLES[v.kind].climb ?? 0.55);
-          return VEHICLES[v.kind].dive ? this.deepAt(x, z) : tile.water;
+          if (spec.land) return !tile.water && !tile.lava && !this.blocked(x, z) && tile.h <= v.y + (spec.climb ?? 0.55);
+          return spec.dive ? this.deepAt(x, z) : tile.water;
         };
+        const ok = (x, z) => middle(x, z) && (dir === null || fits(x, z, dir));
         if (ok(p.x + dx, p.z)) p.x += dx;
         if (ok(p.x, p.z + dz)) p.z += dz;
       }
@@ -913,11 +958,23 @@ export class Game {
       const spec = VEHICLES[v.kind];
       if (spec.fly) {
         // the plane climbs, sinks or holds its height, and is lifted over whatever rises beneath it
-        // On an empty tank it can only settle.
-        const dry = this.vehicleStatus(v).empty, from = v.y;
-        const rate = dry ? -PLANE_SINK : jump ? PLANE_CLIMB : dive ? -PLANE_CLIMB : 0;
-        v.y = Math.min(PLANE_CEILING, Math.max(this.topAt(p.x, p.z) + PLANE_CLEAR, v.y + rate * dt));
-        if (rate > 0 && v.y > from) this.burnFuel(v, 0, v.y - from);
+        // Parked, it stands where it was left until Space or the first roll takes it up; on an
+        // empty tank it can only settle back onto whatever is below.
+        const top = Math.max(this.topAt(p.x, p.z), WATER_Y), floor = top + PLANE_CLEAR, from = v.y;
+        const dry = this.vehicleStatus(v).empty;
+        if (!v.air && jump && !dry) v.air = TAKING_OFF;
+        if (dry && v.air) {
+          v.y = Math.max(top, v.y - PLANE_SINK * dt);
+          if (v.y <= top) delete v.air;
+        } else if (v.air === TAKING_OFF) {
+          v.y = Math.max(top, Math.min(floor, v.y + PLANE_CLIMB * dt));
+          if (v.y >= floor) v.air = AIRBORNE;
+          this.burnFuel(v, 0, v.y - from);
+        } else if (v.air) {
+          const rate = jump ? PLANE_CLIMB : dive ? -PLANE_CLIMB : 0;
+          v.y = Math.min(PLANE_CEILING, Math.max(floor, v.y + rate * dt));
+          if (rate > 0 && v.y > from) this.burnFuel(v, 0, v.y - from);
+        }
       } else if (spec.dive) {
         const bed = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).bed ?? WATER_Y;
         const rate = dive ? -DIVE_SPEED : jump ? RISE_SPEED : 0;

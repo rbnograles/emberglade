@@ -42,7 +42,8 @@ const toasts = (g) => {
   return seen;
 };
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
-const SEA = Object.fromEntries([-2, -1, 0, 1, 2].flatMap((x) => [-2, -1, 0, 1, 2].map((z) => [x + ',' + z, { h: -0.3, water: true, salt: true, bed: -8 }])));
+const AROUND = Array.from({ length: 17 }, (_, i) => i - 8);
+const SEA = Object.fromEntries(AROUND.flatMap((x) => AROUND.map((z) => [x + ',' + z, { h: -0.3, water: true, salt: true, bed: -8 }])));
 
 describe('vehicle rules', () => {
   it('keeps one table of vehicles for the game and the rules', () => {
@@ -129,21 +130,21 @@ describe('fuel', () => {
   });
 
   it('burns nothing while parked or idling, and only for ground actually covered', () => {
-    const g = flatWorld({ '3,0': { h: 9 } });
+    const g = flatWorld(Object.fromEntries([-2, -1, 0, 1, 2].map((z) => ['6,' + z, { h: 9 }])));
     const v = ride(g, 'car');
     for (let i = 0; i < 200; i++) { g.move(0, 0); g.physics(1 / 60, false); g.tick(1 / 60); }
     expect(v.fuel).toBe(100);
     g.move(1, 0);
     expect(v.fuel).toBeCloseTo(100 - 0.02);
-    // straight into a cliff: nothing moves, nothing burns
-    Object.assign(g.player, { x: 2.5, z: 0.5 });
+    // straight into a cliff, its nose a step short of it: nothing moves, nothing burns
+    Object.assign(g.player, { x: 3.5, z: 0.5 });
     const before = v.fuel;
     g.move(1, 0);
-    expect(g.player.x).toBe(2.5);
+    expect(g.player.x).toBe(3.5);
     expect(v.fuel).toBe(before);
     // sliding along it: only the distance that was let through is charged
     g.move(1, 1);
-    expect(g.player.x).toBe(2.5);
+    expect(g.player.x).toBe(3.5);
     expect(g.player.z).toBe(1.5);
     expect(v.fuel).toBeCloseTo(before - 0.02);
     // parked and walked away from: never
