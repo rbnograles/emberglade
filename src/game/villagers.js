@@ -1,6 +1,6 @@
 import { hash2 } from '../core/noise.js';
 import { MYTHICS, WANDERERS, isGreat } from './mythics.js';
-import { floorFor } from '../world/floors.js';
+import { floorFor, floorBelow } from '../world/floors.js';
 
 // A villager steps up a little, down a little more, and needs a person's height of room.
 const STEP = { up: 0.55, down: 1.05, height: 1.5 };
@@ -260,7 +260,9 @@ export class Villagers {
       }
     }
     for (const v of this.list) {
-      v.y ??= g.ground(v.x, v.z);
+      // the floor they stand on, kept every frame: the ground under them may have been dug away or built up
+      const here = g.gen.tile(Math.floor(v.x), Math.floor(v.z));
+      v.y = floorFor(here, v.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, v.y ?? here.h);
       const toPlayer = Math.hypot(p.x - v.x, p.z - v.z);
       v.moving = false;
       v.swing = Math.max(0, v.swing - dt);

@@ -104,7 +104,6 @@ const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
 const TOWER_RANGE = 20; // tiles: a castle tower looses at any creature this close to it
 const TOWER_HIT = 5, TOWER_RELOAD = 1.5, BOLT_SPEED = 24;
-const climbable = (from, to) => to - from <= CLIMB && from - to <= DROP;
 // How wide a creature is, as the half-width it keeps clear of trees, rocks, walls and water: a common
 // one slips through a one-tile gap, a troll needs more room, and a dragon needs a clearing.
 export const bodyOf = (kind) => Math.min(1.4, 0.3 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.45);
@@ -2944,7 +2943,7 @@ export class Game {
         const [ux, uz] = dir > 0 ? this.chase(e, quarry.x, quarry.z, dt) : [(dx / d) * dir, (dz / d) * dir];
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
-        if (d < 9 && e.cool <= 0 && this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z)) {
+        if (d < 9 && e.cool <= 0 && this.canSee(e.x, e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, e.z, quarry.x, qy + 0.7, quarry.z)) {
           e.cool = 2.6;
           e.strike = 0.35;
           // Thrown from the creature's head, which on a big one is high up, and aimed down at the
@@ -2969,7 +2968,7 @@ export class Game {
         const [ux, uz] = sea ? [hx / hd, hz / hd] : this.chase(e, home.x, home.z, dt);
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
-      } else if (d >= 16 || (home && !inside)) {
+      } else if ((high && !hunting) || d >= 16 || (home && !inside)) {
         // idle wander, and never far from home for one that keeps a territory
         if ((e.wait -= dt) <= 0) {
           const base = home ?? e;
@@ -2997,8 +2996,8 @@ export class Game {
       e.moving = mx !== 0 || mz !== 0;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
       // a creature cannot reach someone on another floor, or with rock between them
-      const level = sea ? 0 : Math.abs(qy - e.y) > 1.1 || !this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z);
-      if (hunting && !spec.ranged && !level && reach < strikeAt && e.cool <= 0 && e.stun <= 0) {
+      if (hunting && !spec.ranged && reach < strikeAt && e.cool <= 0 && e.stun <= 0 &&
+        (sea || (Math.abs(qy - e.y) <= 1.1 && this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z)))) {
         e.cool = 1.3;
         e.strike = 0.35;
         if (prey) this.villagers.hurt(prey, spec.damage);

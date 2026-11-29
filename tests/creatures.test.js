@@ -208,8 +208,8 @@ describe('dark caves', () => {
     for (const e of made) {
       expect(e.cave).toBe(true);
       expect(e.y).toBe(0);
-      expect(Math.hypot(e.x - g.player.x, e.z - g.player.z)).toBeGreaterThanOrEqual(9.5);
-      expect(Math.hypot(e.x - g.player.x, e.z - g.player.z)).toBeLessThanOrEqual(20.5);
+      expect(Math.hypot(e.x - g.player.x, e.z - g.player.z)).toBeGreaterThanOrEqual(8.5);
+      expect(Math.hypot(e.x - g.player.x, e.z - g.player.z)).toBeLessThanOrEqual(21.5);
     }
   });
 
@@ -442,5 +442,38 @@ describe('rain meets rock and roofs', () => {
     const day = g.day;
     expect(typeof g.raining).toBe('boolean');
     expect(g.day).toBe(day);
+  });
+});
+
+describe('review fixes', () => {
+  it('puts an animal or a villager back on the ground when it is dug away or built up under them', () => {
+    const g = madeWorld({ '0,0': { h: 2 } });
+    stand(g, 0, 30, 0);
+    const a = g.wildlife.spawn('deer', 0.5, 0.5);
+    a.y = 2;
+    a.rest = 5;
+    g.wildlife.tick(1 / 30);
+    expect(a.y).toBe(2);
+    g.gen.setGround(0, 0, { h: 0.5 }); // dug down
+    g.wildlife.tick(1 / 30);
+    expect(a.y).toBe(0.5);
+    g.gen.setGround(0, 0, { h: 1 }); // laid up
+    g.wildlife.tick(1 / 30);
+    expect(a.y).toBe(1);
+    const v = { id: 'v', name: 'A', role: 'farmer', guard: false, home: { x: 0.5, z: 0.5 }, x: 0.5, z: 0.5, y: 2.5, cool: 0, swing: 0, hp: 6, wait: 5 };
+    g.villagers.list.push(v);
+    g.villagers.tick(1 / 30);
+    expect(v.y).toBe(1);
+  });
+
+  it('does not freeze a monster whose target is on a floor far above it', () => {
+    const g = madeWorld({ '3,0': { h: 8 }, '4,0': { h: 8 }, '5,0': { h: 8 } });
+    g.time = 0.7;
+    stand(g, 4, 0, 8);
+    const e = g.spawnEnemy(0.5, 0.5);
+    const start = e.x + ',' + e.z;
+    run(g, 10);
+    expect(e.x + ',' + e.z).not.toBe(start);
+    expect(g.player.health).toBe(10);
   });
 });

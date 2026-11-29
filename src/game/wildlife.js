@@ -1,6 +1,6 @@
 import { ITEMS } from './items.js';
 import { VEHICLES, normalizeVehicle } from './vehicle-rules.js';
-import { floorFor } from '../world/floors.js';
+import { floorFor, floorBelow } from '../world/floors.js';
 
 // An animal steps up or down a little, and needs a body's height of room.
 const STEP = { up: 0.55, down: 0.55, height: 1 };
@@ -159,7 +159,9 @@ export class Wildlife {
     }
     for (let i = this.list.length-1; i >= 0; i--) {
       const a = this.list[i], spec = WILDLIFE[a.kind], dx = p.x-a.x, dz = p.z-a.z, d = Math.hypot(dx,dz);
-      a.y ??= g.ground(a.x, a.z); // the floor it stands on: animals keep to the surface unless a ledge is a step
+      // the floor it stands on, kept every frame: the ground under it may have been dug away or built up
+      const here = g.gen.tile(Math.floor(a.x), Math.floor(a.z));
+      a.y = floorFor(here, a.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, a.y ?? here.h);
       if (d > 48) {
         if (!a.tame) this.list.splice(i,1);
         continue;
