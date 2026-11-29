@@ -25,7 +25,7 @@ import { Creator } from './ui/creator.js';
 import { cropFor } from './world/crops.js';
 import { OBJECTS } from './world/objects.js';
 import { WATER_Y } from './world/worldgen.js';
-import { STOREY } from './world/worldstate.js';
+import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraReach } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
@@ -260,7 +260,7 @@ game.on((type, data) => {
   // Every blow throws chips in the colour of what was struck, and a bigger burst when it breaks.
   // This is its own check, not part of the chain below: there a hit is already taken by its sound.
   if (type === 'hit') {
-    const y = game.gen.tile(data.x, data.z).h + (data.level ?? 0) * STOREY + 0.4;
+    const y = (isSeat(data.level) ? seatY(data.level) : game.gen.tile(data.x, data.z).h + (data.level ?? 0) * STOREY) + 0.4;
     const effect = data.object ? hitEffect(data.object, data.destroyed) : { color: hitColor, cubes: 6, sparks: 4 };
     particles.burst(data.x + 0.5, y, data.z + 0.5, effect.color, effect.cubes);
     sparks.burst(data.x + 0.5, y + 0.2, data.z + 0.5, data.destroyed ? effect.color : 0xfff6e3, effect.sparks, data.destroyed ? 3.6 : 2.2);
@@ -614,9 +614,11 @@ let placeNote = 0; // seconds until the next "why it will not go there" message 
 // Aimed at a tile under the rock the player stands on: taking apart what stands there is refused,
 // so say why instead of doing nothing.
 function overNote() {
-  if (!target || target.reach || !game.overTile(target.x, target.z) || placeNote > 0) return;
+  if (!target || target.reach || placeNote > 0) return;
+  const why = game.reachProblem(target.x, target.z);
+  if (why !== 'Too far above you' && why !== 'Too far below you') return;
   placeNote = 1.5;
-  game.toast('Nothing can be built up here yet');
+  game.toast(why);
 }
 function secondaryAction() {
   camera.updateMatrixWorld();
@@ -641,6 +643,8 @@ function interact() {
   const near = game.vehicle ? null : game.vehicleNear(), stage = near?.stage;
   // running gear or plating in hand goes onto a finished one
   if (near && stage === undefined && game.held && ITEMS[game.held.id].upgrade) return void (game.upgradeVehicle(near) && sfx('ui'));
+  // armor in hand turns a saddled horse into a war horse
+  if (near && game.vehicleAction(near)?.action === 'armor') return void (game.armorMount(near) && sfx('ui'));
   // otherwise it is mended with a held repair kit, fuelled from a held canister, given its next part, or boarded
   if (useVehicle(game)) {
     if (near && near.stage !== stage) sfx('ui'); // a part went on
@@ -660,13 +664,14 @@ function interact() {
 // The closest thing on the player's own storey that Use works on, or null. Nothing under the rock
 // the player stands on counts.
 function nearestUsable() {
-  const px = Math.floor(p.x), pz = Math.floor(p.z), level = game.playerLevel;
+  const px = Math.floor(p.x), pz = Math.floor(p.z);
   let best = null, bestD = 2.6;
   for (let z = pz - 3; z <= pz + 3; z++) {
     for (let x = px - 3; x <= px + 3; x++) {
-      const obj = game.world.getAt(x, z, level);
+      const level = game.levelAt(x, z, false);
+      const obj = level === null ? null : game.world.getAt(x, z, level);
       const d = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z);
-      if (obj && usable(obj.t) && d < bestD && !game.overTile(x, z)) {
+      if (obj && usable(obj.t) && d < bestD) {
         best = { x, z, obj };
         bestD = d;
       }
@@ -680,7 +685,7 @@ function useVerb() {
   const vehicleUse = vehicleUseLabel(game); // Get off, Land, Repair, Refuel, Fit part, Board, or what stops it
   if (vehicleUse) return vehicleUse;
   if (game.villagers.near()) return 'Trade';
-  const aimed = target?.reach ? game.world.getAt(target.x, target.z, game.playerLevel) : null;
+  const aimed = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
   const obj = aimed && usable(aimed.t) ? aimed : nearestUsable()?.obj;
   if (!obj) return game.wildlife.near(p.x, p.z, 1.6) ? 'Tend' : 'Use';
   if (obj.t === 'door' || obj.t === 'gate') return obj.open ? 'Close' : 'Open';
@@ -713,7 +718,7 @@ function autoTarget() {
   const at = (x, z) => ({ x, z, reach: game.inReach(x, z), px: x + 0.5, pz: z + 0.5 });
   // the ground just ahead, aimed at from above: to lay a block on, or to dig
   const groundAhead = () => {
-    const t = at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)), h = game.gen.tile(t.x, t.z).h;
+    const t = at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)), h = game.baseAt(t.x, t.z);
     return { ...t, block: { x: t.x, z: t.z, y: h - BLOCK, face: 'top', ox: t.x, oz: t.z, oy: h } };
   };
   const wantsSoil = def?.plant || game.held?.id === 'watering_can';
@@ -808,8 +813,8 @@ function toggleFullscreen() {
   root.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')?.catch(() => {})).catch(() => {});
 }
 // What stands on the storey that building and tools are aimed at.
-const objAt = (x, z) => game.world.getAt(x, z, game.buildLevel);
-const storeyName = level => level ? 'Floor ' + (level + 1) : 'Ground';
+const objAt = (x, z) => game.world.getAt(x, z, game.levelAt(x, z) ?? 0);
+const storeyName = level => (typeof level === 'string' ? 'Rock floor' : level ? 'Floor ' + (level + 1) : 'Ground');
 // Is the thing in hand one that the rotate key turns?
 const canTurn = () => {
   if (ITEMS[game.held?.id]?.turnRoof) return true;
@@ -832,7 +837,7 @@ function pickTarget() {
   // the tile under it is the one meant, however the camera is tilted. Storeys count up from what
   // is underfoot, which may be the top of an arch rather than the ground beneath it.
   const level = game.buildLevel;
-  if (level > 0) {
+  if (typeof level === 'number' && level > 0) {
     const ray = raycaster.ray, planeY = game.underfoot + level * STOREY + 0.05;
     if (Math.abs(ray.direction.y) < 1e-4) return null;
     const t = (planeY - ray.origin.y) / ray.direction.y;
@@ -991,8 +996,8 @@ function updateGhost() {
   ghost.material.color.setHex(ok ? 0xffffff : 0xff4a4a);
   ghost.material.opacity = ok ? 0.7 : 0.55;
   const tile = game.gen.tile(target.x, target.z);
-  const level = def.vehicle ? 0 : game.buildLevel, lift = level * STOREY;
-  const y = def.roof ? tile.h + lift + 1.55 : def.vehicle && !VEHICLES[what].land && tile.water ? WATER_Y + VEHICLES[what].float : tile.h + lift + 0.02;
+  const base = def.vehicle ? tile.h : game.baseAt(target.x, target.z);
+  const y = def.roof ? base + 1.55 : def.vehicle && !VEHICLES[what].land && tile.water ? WATER_Y + VEHICLES[what].float : base + 0.02;
   if (what !== 'door') {
     ghost.position.set(target.x + 0.5, y, target.z + 0.5);
     // turned the way it will stand: stairs by the way they climb, the rest by where the front is
@@ -1276,7 +1281,7 @@ function step(dt) {
   marker.visible = !!target?.reach;
   if (marker.visible) {
     const tt = game.gen.tile(target.x, target.z);
-    marker.position.set(target.x + 0.5, (tt.water && game.submerged ? tt.bed : tt.h) + game.buildLevel * STOREY + 0.04, target.z + 0.5);
+    marker.position.set(target.x + 0.5, (tt.water && game.submerged ? tt.bed : game.baseAt(target.x, target.z)) + 0.04, target.z + 0.5);
   }
   // the block outline: where a laid block would go, or the piece a swing would take
   const aimed = target?.block, laying = !!aimed && !!ITEMS[game.held?.id]?.lay;
@@ -1437,7 +1442,7 @@ if (import.meta.env.DEV) {
   addEventListener('keydown', (e) => {
     if (e.code !== 'KeyP' || e.repeat || paused || /INPUT|TEXTAREA/.test(document.activeElement?.tagName ?? '')) return;
     game.devPlane();
-    tag.style.display = game.invulnerable ? 'block' : 'none';
+    tag.style.display = game.vehicle?.dev ? 'block' : 'none';
   });
   window.__emberglade = { game, chunks, camera, scene, view, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 }

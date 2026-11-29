@@ -64,7 +64,7 @@ describe('real scale and footprints', () => {
   });
 
   it('gives every kind a footprint that matches its sculpture', () => {
-    const pick = (key) => Object.fromEntries(Object.entries(VEHICLES).map(([k, s]) => [k, s[key]]));
+    const pick = (key) => Object.fromEntries(Object.entries(VEHICLES).filter(([, s]) => s.parts).map(([k, s]) => [k, s[key]])); // the built ones; mounts have their own test
     expect(pick('halfLength')).toEqual({ motorbike: 1.1, trail_cart: 1.6, tractor: 2, car: 2.25, boat: 2.5, tank: 3.25, submarine: 4, plane: 4.5 });
     expect(pick('halfWidth')).toEqual({ motorbike: 0.4, trail_cart: 0.9, tractor: 1.1, car: 1, boat: 1.1, tank: 1.6, submarine: 1.3, plane: 5.5 });
   });

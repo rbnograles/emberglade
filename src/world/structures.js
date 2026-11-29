@@ -93,8 +93,9 @@ function village(rand) {
   });
   for (const [x, z] of [[-5, 1], [5, -1], [1, 6], [-1, -6]]) if (!plan.at(x, z).obj) plan.obj(x, z, placed('planter'));
   // where its people stand about: on the square
-  const spots = [[-1, 1], [1, -1], [2, 1], [-2, -1]];
-  return { cells: plan.cells, radius: 12, spots: spots.slice(0, 2 + ((rand() * 3) | 0)) };
+  // where its people stand about: on the square. Three to six of them live here.
+  const spots = [[-1, 1], [1, -1], [2, 1], [-2, -1], [1, 2], [-1, -2]];
+  return { cells: plan.cells, radius: 12, spots: spots.slice(0, 3 + ((rand() * 4) | 0)) };
 }
 
 // Lay one square roof from the same rotatable pieces a player can craft.

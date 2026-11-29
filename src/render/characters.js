@@ -1,3 +1,5 @@
+import { VEHICLES } from '../game/vehicle-rules.js';
+import { mountLook } from './mounts.js';
 import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { ENEMY_KINDS } from '../game/game.js';
@@ -807,7 +809,7 @@ export class Vehicles {
     const seen = new Set();
     for (const v of this.game.vehicles) {
       seen.add(v.id);
-      const look = v.stage === undefined ? v.kind : v.kind + '@' + v.stage;
+      const look = v.stage !== undefined ? v.kind + '@' + v.stage : VEHICLES[v.kind]?.mount ? mountLook(v) : v.kind;
       if (!this.geometries.has(look)) this.geometries.set(look, toGeometry(this.models.get(look) ?? this.models.get(v.kind)));
       let mesh = this.meshes.get(v.id);
       if (!mesh) {

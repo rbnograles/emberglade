@@ -51,7 +51,7 @@ describe('vehicle rules', () => {
   });
 
   it('pins condition, protection, tank size and burn for every kind', () => {
-    const pick = (key) => Object.fromEntries(Object.entries(RULES).filter(([, s]) => s[key] !== undefined).map(([k, s]) => [k, s[key]]));
+    const pick = (key) => Object.fromEntries(Object.entries(RULES).filter(([, s]) => s[key] !== undefined && !s.mount).map(([k, s]) => [k, s[key]])); // the machines; mounts are pinned in mounts.test.js
     expect(pick('maxHp')).toEqual({ motorbike: 30, boat: 40, trail_cart: 45, car: 60, tractor: 70, plane: 80, submarine: 100, tank: 160 });
     expect(pick('protect')).toEqual({ motorbike: 0.25, boat: 0.25, trail_cart: 0.25, tractor: 0.25, car: 0.4, plane: 0.4, submarine: 0.5, tank: 0.75 });
     expect(pick('fuelCapacity')).toEqual({ motorbike: 100, trail_cart: 100, car: 100, tractor: 100, plane: 100, submarine: 100, tank: 100 });
@@ -374,5 +374,47 @@ describe('condition', () => {
     expect(g.vehicleAction(v)).toEqual({ action: 'repair', label: 'Repair' });
     expect(g.vehicleAction(park(g, 'car', { x: 1.5, stage: 0 }))).toEqual({ action: 'fit', label: 'Fit part' });
     expect(g.vehicleAction(null)).toBe(null);
+  });
+});
+
+describe('an aircraft that was built', () => {
+  it("is left alone by the developers' key, and takes running gear like any vehicle", () => {
+    const g = flatWorld();
+    const v = ride(g, 'plane');
+    expect(g.devPlane()).toBe(false);
+    expect(g.vehicles).toContain(v);
+    g.player.riding = null;
+    hold(g, 'gold_drive');
+    expect(g.upgradeVehicle(v)).toBe(true);
+    expect(g.vehicleSpeed(v)).toBeCloseTo(VEHICLES.plane.speed * 1.3);
+  });
+
+  it('takes fuel in the air from a canister in hand', () => {
+    const g = flatWorld();
+    const v = ride(g, 'plane', { y: 30, air: 2, fuel: 0 });
+    hold(g, 'fuel_canister');
+    expect(g.vehicleAction(v).action).toBe('refuel');
+    expect(g.refuel(v)).toBe(true);
+    expect(v.fuel).toBeGreaterThan(0);
+    expect(g.player.riding).toBe(v.id);
+  });
+
+  it('comes down where it was when its pilot faints, so it can be found again', () => {
+    const g = flatWorld();
+    const v = ride(g, 'plane', { y: 30, air: 2 });
+    g.faint();
+    expect(g.player.riding).toBe(null);
+    expect(v.y).toBe(0);
+    expect(v.air).toBeUndefined();
+    expect(g.vehicles).toContain(v);
+  });
+
+  it('will not land on lava unless the tank is dry', () => {
+    const g = flatWorld({ '0,0': { lava: true } });
+    const v = ride(g, 'plane', { y: 30, air: 2 });
+    expect(g.dismount()).toBe(false);
+    expect(g.player.riding).toBe(v.id);
+    v.fuel = 0;
+    expect(g.dismount()).toBe(true);
   });
 });

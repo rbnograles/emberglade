@@ -27,6 +27,26 @@ export const ROLES = {
     buys: [['pearl', 1, 6], ['crystal', 1, 5], ['flower', 6, 1], ['berries', 8, 2]],
     sells: [['flask', 1, 6], ['roof', 8, 3], ['diving_mask', 1, 20], ['glider', 1, 25]],
   },
+  cook: {
+    title: 'Cook',
+    buys: [['egg', 3, 2], ['raw_fish', 3, 2], ['tomato', 3, 3], ['potato', 3, 2], ['corn', 3, 3]],
+    sells: [['vegetable_stew', 1, 5], ['roasted_corn', 1, 3], ['baked_potato', 1, 3], ['omelet', 1, 3], ['cooked_fish', 1, 3]],
+  },
+  carpenter: {
+    title: 'Carpenter',
+    buys: [['wood', 10, 2], ['stick', 12, 1], ['fiber', 8, 2]],
+    sells: [['table', 1, 6], ['chair', 1, 4], ['shelf', 1, 8], ['door', 1, 5], ['window', 2, 5], ['chest', 1, 8]],
+  },
+  mechanic: {
+    title: 'Mechanic',
+    buys: [['iron_bar', 1, 6], ['copper_bar', 1, 3], ['coal', 6, 2]],
+    sells: [['wheel', 1, 10], ['steering_wheel', 1, 10], ['seat', 1, 10], ['propeller', 1, 18], ['engine', 1, 45]],
+  },
+  tailor: {
+    title: 'Tailor',
+    buys: [['fiber', 8, 2], ['fleece', 2, 3], ['leather', 1, 3], ['feather', 4, 2]],
+    sells: [['woven_bag', 1, 8], ['leather_boots', 1, 10], ['fur_hat', 1, 10], ['leather_tunic', 1, 14], ['large_bag', 1, 40]],
+  },
 };
 // Castle guards are not one of the village trades: they hold the walls, and their quartermaster's
 // stores are open to anyone who brings what the garrison needs.
@@ -44,7 +64,8 @@ const GUARD_HIT = 4; // damage of one blow
 const NAMES = ['Ada', 'Bram', 'Cora', 'Dov', 'Esme', 'Finn', 'Greta', 'Hale', 'Ines', 'Joss', 'Kit', 'Lune', 'Mira', 'Nell', 'Odo', 'Pia', 'Quill', 'Rosa', 'Sten', 'Tess'];
 const SKIN = [0xf9dcc4, 0xf2c7a0, 0xd9a47a, 0xb9794f, 0x8a5a3c, 0x5c3a26];
 const HAIR = [0x2b2b33, 0x6b3f24, 0xa8743c, 0xe9c545, 0xd9432f, 0xf2efe6];
-const SHIRT = { farmer: 0x6a9a4e, hunter: 0x8a5a34, smith: 0x5a6b7a, trader: 0xb0558a, guard: 0x7a2f3a };
+const SHIRT = { farmer: 0x6a9a4e, hunter: 0x8a5a34, smith: 0x5a6b7a, trader: 0xb0558a, guard: 0x7a2f3a,
+  cook: 0xf2efe6, carpenter: 0xc98f3a, mechanic: 0x3f6f96, tailor: 0x8a5ad9 };
 const STYLES = ['short', 'long', 'tuft', 'bald'];
 const RANGE = 70; // villagers are only kept in mind this close to the player
 const VILLAGER_HP = 6; // what a villager can take before going indoors until morning
@@ -55,13 +76,17 @@ const FRIGHT = 6; // tiles: a villager runs from any creature this close
 // castle guards: they do not trade a craft of their own, and they fight whatever raids the village.
 export function villagersOf(st, seed) {
   const posts = st.kind === 'village' ? MILITIA_POSTS : [];
+  const taken = new Set(); // names already given out here: no two neighbours share one
   return [...st.spots, ...posts].map(([dx, dz], i) => {
     const pick = (list, salt) => list[(hash2(st.x + i * 17, st.z - i * 31, seed + salt) * list.length) | 0];
+    let name = NAMES.indexOf(pick(NAMES, 321));
+    while (taken.has(name)) name = (name + 1) % NAMES.length;
+    taken.add(name);
     const guard = st.kind === 'castle' || i >= st.spots.length;
     const role = guard ? 'guard' : ROLE_IDS[(i + ((hash2(st.x, st.z, seed + 320) * ROLE_IDS.length) | 0)) % ROLE_IDS.length]; // no two alike
     const home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
     return {
-      id: st.key + ':' + i, name: pick(NAMES, 321), role, guard, sight: st.kind === 'village' ? MILITIA_SIGHT : GUARD_SIGHT, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, home, x: home.x, z: home.z, dir: 0, moving: false, wait: i,
+      id: st.key + ':' + i, name: NAMES[name], role, guard, sight: st.kind === 'village' ? MILITIA_SIGHT : GUARD_SIGHT, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, home, x: home.x, z: home.z, dir: 0, moving: false, wait: i,
       look: { skin: pick(SKIN, 322), hair: pick(HAIR, 323), shirt: SHIRT[role], pants: 0x4a3a2c, style: pick(STYLES, 324) },
     };
   });

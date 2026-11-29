@@ -1,5 +1,6 @@
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, MYTHICS_OF } from '../game/mythics.js';
+import { LORE, MYTHICS_OF, TIERS, TIER_NAMES } from '../game/mythics.js';
+import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { BIOMES } from '../world/biomes.js';
@@ -37,6 +38,12 @@ const ANIMALS = {
   ptarmigan: 'A white bird of the snow, hard to see until it moves. It lays in a pen like a hen does.',
   fox: 'Clever and wary, with a fine red coat. It will not be led and it will not be caught napping.',
   boar: 'Heavy, bristled and not easily frightened. The best meat in the woods comes on four short legs.',
+  wild_horse: 'Runs in small herds on open ground and keeps its distance. Offer it a carrot, and once it is tame a saddle makes a mount of it.',
+  wild_camel: 'Unhurried, and not much bothered by you or by anything. It likes wheat. Saddled, it is slow but walks up ledges a horse cannot.',
+  wild_unicorn: 'White, shy and seldom seen, among the blossom trees. It will come to a flower held out. There is nothing faster to ride.',
+  black_war_horse: 'Twice the size of any other horse, coal black, and in no hurry to be caught. A carrot wins it over in the end. Nothing on four legs is faster to ride but the unicorn, or harder to bring down.',
+  white_war_horse: 'The white kind, seen on the snow and in the blossom woods. As big, as fast and as strong as the black, and just as rare.',
+  wild_pegasus: 'A winged horse of the high rock and the snow. It can be won over with an apple. Saddled, it flies.',
   salamander: 'A little lizard with coals down its back. It lives where nothing else can, and carries emberglass.',
 };
 // How the world works, for a traveller new to it.
@@ -45,15 +52,27 @@ const NOTES = [
   ['Fire and floors', 'Creatures will not step into the light of a campfire you have built, or onto a floor you have laid. Walls stop them, but they will walk round the end of one.'],
   ['Castles', 'Nothing hostile can enter a castle\'s walls, and its towers shoot whatever comes near. The guards inside trade for what creatures drop.'],
   ['Villages', 'Villagers buy and sell for glade coins. At night creatures raid villages: the people run, the militia fight, and anyone hurt stays indoors until morning.'],
-  ['Mythical creatures', 'Each kind of country hides three of them. They are rare, one abroad at a time, and far stronger than anything else there. Meet one and it is written up here.'],
+  ['Tiers', 'Every creature has a tier: Common, Rare, Unique, Legendary, Mythical or Absolute. Each tier up is twice as hard to bring down as the one below. A creature\'s page shows its tier.'],
+  ['Mythical creatures', 'Each kind of country hides three of them. They are rare, one abroad at a time, three times the size of anything else there and with ten times the health. Meet one and it is written up here.'],
+  ['Wanderers', 'Six creatures keep to no country, one of each tier from the Mosshound to the Unmade Titan. The lesser ones cross your path often; the greatest almost never.'],
+  ['Jobs', 'Every villager has a job for you: something to bring, creatures to see off, a parcel to carry, or a great creature to hunt. Up to three can be carried, and they are listed under your goal. The places they send you are marked on the maps.'],
+  ['Great hunts', 'A hunt for a creature of the Mythical tier or above is a chain of jobs: follow its trail, bring what its weakness is made from, then face it at its lair. The Absolute has a herald to be killed first.'],
+  ['Treasure', 'Now and then a chest lies out in the wild or sunk on the seabed. Each opens once. Castles and the harsh regions hide richer hoards.'],
+  ['Farming', 'Seven crops grow on tilled, watered soil: wheat, turnip, pumpkin, carrot, potato, corn and tomato. Seeds turn up in tall grass and at the farmer\'s. Most are better cooked.'],
+  ['Digging down', 'Every block of ground can be mined, and the deeper you go the richer the rock: coal first, then copper, iron, silver, gold, diamond and starmetal just above the bedrock. Mountains, peaks, canyons and volcanoes carry nearly twice the ore. The Underground list below gives the depth of each.'],
+  ['Better gear', 'Each new ore makes a better set of tools, a sword and a suit of armour: silver, then gold, diamond and starmetal. Armour past a full copper suit still helps, but less with every piece, and never stops more than three blows in four.'],
+  ['Fuel', 'Everything with an engine burns fuel as it goes, and stops dead when the tank is empty. Fill an empty canister with coal at a campfire, then hold it by the vehicle, or while riding it, and press F: a quarter of a tank each. Sailboats and mounts need none.'],
+  ['Repairs', 'Blows wear a vehicle down, and a wrecked one will not move. Make a repair kit at the workbench, hold it by the vehicle and press F: it mends a quarter each time.'],
+  ['Vehicle upgrades', 'Running gear of silver, gold or starmetal makes a finished vehicle faster, and diamond plating makes it shield you better. Hold the part beside it and press F.'],
+  ['Vehicles', 'Nothing to ride comes ready-made. A frame is set down where it will stand and its parts are fitted one by one. The Vehicles chapter lists every one and what it takes.'],
   ['Weaknesses', 'Every creature is weak to one weapon enhancement and shrugs off another. A weak spot takes half as much damage again; a resisted edge does half.'],
 ];
 
-const bulk = (size) => (size < 1 ? 'Small' : size < 1.5 ? 'Large' : size < 2.2 ? 'Huge' : 'Colossal');
+const bulk = (size) => (size < 1 ? 'Small' : size < 2 ? 'Large' : size < 4 ? 'Huge' : size < 7 ? 'Colossal' : 'Titanic');
 const THROWS = { spit: 'spit', pollen: 'stinging pollen', venom: 'venom', fire: 'fire', foxfire: 'fox-fire', ice: 'shards of ice', barb: 'barbs', bolt: 'lightning', wail: 'a wail' };
 const pace = (speed) => (speed < 2 ? 'Slow' : speed < 2.8 ? 'Steady' : speed < 3.2 ? 'Fast' : 'Very fast');
-const GROUPS = ['Weapons', 'Tools', 'Gear', 'Food and drink', 'Farming', 'Building', 'Vehicles', 'Materials'];
-const groupOf = (def) => (def.weapon ? 'Weapons' : def.tool ? 'Tools' : def.armor ? 'Gear' : def.food || def.water || def.flask ? 'Food and drink'
+const GROUPS = ['Weapons', 'Tools', 'Gear', 'Food and drink', 'Farming', 'Building', 'Vehicles', 'Vehicle parts', 'Materials'];
+const groupOf = (def, id) => (VEHICLE_PIECES.has(id) ? 'Vehicle parts' : def.weapon ? 'Weapons' : def.tool ? 'Tools' : def.armor ? 'Gear' : def.food || def.water || def.flask ? 'Food and drink'
   : def.plant ? 'Farming' : def.place || def.floor || def.roof || def.fill ? 'Building' : def.vehicle ? 'Vehicles' : 'Materials');
 
 // The journal: a book of everything the traveller has learned. Three chapters: the creature logbook
@@ -101,6 +120,7 @@ export class Journal {
     if (!this.open) return;
     const j = this.game.journal, card = el('div', 'journal-card');
     const kinds = [...Object.keys(WILDLIFE), ...Object.keys(ENEMY_KINDS)], items = Object.keys(ITEMS), places = Object.keys(PLACES);
+    const built = (kind) => this.held(kind) || this.held(vehicleFacts(kind).frame && Object.keys(ITEMS).find((id) => ITEMS[id].frame && ITEMS[id].vehicle === kind));
     const count = (list, known) => `${list.filter(known).length} / ${list.length}`;
 
     const head = el('header');
@@ -108,6 +128,7 @@ export class Journal {
     const tabs = el('nav');
     for (const [id, label, tally] of [
       ['creatures', 'Creatures', count(kinds, (k) => this.met(k))],
+      ['vehicles', 'Vehicles', count(BUILDABLE, built)],
       ['items', 'Things', count(items, (i) => this.held(i))],
       ['world', 'The world', count(places, (b) => this.walked(b))],
     ]) {
@@ -127,12 +148,13 @@ export class Journal {
 
     const body = el('div', 'journal-body');
     if (this.tab === 'creatures') this.creatures(body, j);
+    else if (this.tab === 'vehicles') this.vehicles(body, built);
     else if (this.tab === 'items') this.items(body);
     else this.world(body);
     card.append(body);
     card.append(el('p', 'note', this.all
       ? 'Developer build: every page is open from the start. In a released game a page is written when you find its subject.'
-      : 'A page is written the first time you come close to a creature, hold a thing or walk a kind of country.'));
+      : 'A page is written the first time you come close to a creature, hold a thing, hold a vehicle or its frame, or walk a kind of country.'));
     const scroll = this.root.querySelector('.journal-body')?.scrollTop ?? 0;
     this.root.replaceChildren(card);
     card.querySelector('.journal-body').scrollTop = scroll;
@@ -143,20 +165,23 @@ export class Journal {
     const page = (kind) => {
       const spec = ENEMY_KINDS[kind], lore = LORE[kind], known = this.met(kind);
       const where = lore.where ?? `${BIOMES[spec.biome].name}, day and night`;
-      const p = el('article', 'creature' + (known ? '' : ' blank') + (spec.mythic ? ' mythic' : ''));
+      const p = el('article', 'creature' + (known ? '' : ' blank') + (spec.mythic || spec.wanderer ? ' mythic' : ''));
       const img = el('img');
       img.src = this.portrait(kind);
       img.alt = '';
       const text = el('div', 'text');
-      text.append(el('h4', '', known ? lore.name : '???'));
+      const title = el('h4', '', known ? lore.name : '???');
+      // the tier is known even of a creature not yet met: it is what the stories all agree on
+      if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, TIER_NAMES[spec.tier]));
+      text.append(title);
       if (!known) {
-        text.append(el('p', 'where', spec.mythic ? `Something rare lives in the ${BIOMES[spec.biome].name}.` : 'Not yet met.'));
+        text.append(el('p', 'where', spec.mythic ? `Something rare lives in the ${BIOMES[spec.biome].name}.` : spec.wanderer ? 'It keeps to no country. Not yet met.' : 'Not yet met.'));
         p.append(img, text);
         return p;
       }
-      text.append(el('p', 'where', where + (spec.mythic ? ' · mythical' : '')));
+      text.append(el('p', 'where', where));
       const stats = el('div', 'stats');
-      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
+      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic || spec.wanderer ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
         const s = el('span');
         s.append(el('b', '', String(value)), el('small', '', label));
         stats.append(s);
@@ -183,7 +208,9 @@ export class Journal {
       body.append(grid);
     };
     this.animals(body);
-    section('Common creatures', Object.keys(ENEMY_KINDS).filter((k) => !ENEMY_KINDS[k].mythic));
+    section('Common creatures', Object.keys(ENEMY_KINDS).filter((k) => !ENEMY_KINDS[k].mythic && !ENEMY_KINDS[k].wanderer));
+    section('Wanderers · one to each tier', Object.keys(ENEMY_KINDS).filter((k) => ENEMY_KINDS[k].wanderer)
+      .sort((a, b) => TIERS.indexOf(ENEMY_KINDS[a].tier) - TIERS.indexOf(ENEMY_KINDS[b].tier)));
     for (const [biome, kinds] of Object.entries(MYTHICS_OF)) section(`Mythical · ${BIOMES[biome].name}`, kinds);
   }
 
@@ -224,6 +251,78 @@ export class Journal {
     body.append(grid);
   }
 
+  // ---- vehicles: every one that can be built, what it is good for and what it takes ----
+  vehicles(body, built) {
+    body.append(el('h3', '', 'Built from a frame and its parts'));
+    const grid = el('div', 'grid');
+    for (const kind of BUILDABLE) {
+      const f = vehicleFacts(kind), known = built(kind);
+      const p = el('article', 'creature vehicle' + (known ? '' : ' blank'));
+      const img = el('img');
+      img.src = iconURL(kind);
+      img.alt = '';
+      const text = el('div', 'text');
+      text.append(el('h4', '', known ? f.name : '???'));
+      if (!known) {
+        text.append(el('p', 'where', 'Not yet built. Hold its frame, or the finished thing, to open this page.'));
+        p.append(img, text);
+        grid.append(p);
+        continue;
+      }
+      text.append(el('p', 'where', f.goes + (f.climbs ? ' · climbs ledges' : '') + (f.inside ? ' · you ride inside' : '')));
+      const stats = el('div', 'stats');
+      for (const [label, value] of [['Speed', f.speed], ['Condition', f.condition ?? '-'], ['Shields', f.shields + '%'], ['Tiles', f.size ?? '-'], ['Range', f.range ? f.range : 'No fuel']]) {
+        const s = el('span');
+        s.append(el('b', '', String(value)), el('small', '', label));
+        stats.append(s);
+      }
+      text.append(stats);
+      const line = (cls, label, value) => {
+        const row = el('p', cls);
+        row.append(el('b', '', label + ' '), value);
+        text.append(row);
+      };
+      line('strong', 'Frame:', f.frame);
+      line('drops', 'Parts, in order:', f.parts.join(', '));
+      line('weak', 'Runs on:', f.range ? `fuel, about ${f.range} tiles to a full tank` : 'wind and oars: it needs no fuel');
+      if (f.shields) line('resist', 'Protection:', `takes ${f.shields} in every hundred of a blow for its rider`);
+      text.append(el('p', 'lore', ITEMS[kind].hint ?? ''));
+      p.append(img, text);
+      grid.append(p);
+    }
+    body.append(grid);
+
+    // mounts: not built but tamed
+    body.append(el('h3', '', 'Mounts: tamed, saddled and ridden'));
+    const stable = el('div', 'grid');
+    for (const m of mountFacts()) {
+      const known = this.met(m.wild);
+      const p = el('article', 'creature vehicle' + (known ? '' : ' blank'));
+      const img = el('img');
+      img.src = this.portrait(m.wild);
+      img.alt = '';
+      const text = el('div', 'text');
+      text.append(el('h4', '', known ? m.name : '???'));
+      if (!known) text.append(el('p', 'where', 'Not yet seen in the wild.'));
+      else {
+        text.append(el('p', 'where', m.goes + (m.climbs ? ' · climbs ledges' : '')));
+        const stats = el('div', 'stats');
+        for (const [label, value] of [['Speed', m.speed], ['Health', m.condition], ['Shields', m.shields + '%'], ['Fuel', 'None']]) {
+          const s = el('span');
+          s.append(el('b', '', String(value)), el('small', '', label));
+          stats.append(s);
+        }
+        text.append(stats);
+        const how = el('p', 'weak');
+        how.append(el('b', '', 'How: '), m.how);
+        text.append(how);
+      }
+      p.append(img, text);
+      stable.append(p);
+    }
+    body.append(stable);
+  }
+
   // ---- things ----
   items(body) {
     const facts = (def) => {
@@ -236,11 +335,13 @@ export class Journal {
       if (def.water) out.push(`Restores ${def.water} water`);
       if (def.place || def.floor || def.roof) out.push('Can be built with');
       if (def.plant) out.push('Planted on tilled soil');
-      if (def.vehicle) out.push('Something to ride');
+      if (def.bag) out.push(def.bag === Infinity ? 'Carries without limit' : `Adds ${def.bag} slots to carry in`);
+      if (def.frame) out.push('The frame a vehicle is built on');
+      else if (def.vehicle) out.push('Something to ride');
       return out;
     };
     for (const group of GROUPS) {
-      const ids = Object.keys(ITEMS).filter((id) => groupOf(ITEMS[id]) === group).sort((a, b) => ITEMS[a].name.localeCompare(ITEMS[b].name));
+      const ids = Object.keys(ITEMS).filter((id) => groupOf(ITEMS[id], id) === group).sort((a, b) => ITEMS[a].name.localeCompare(ITEMS[b].name));
       if (!ids.length) continue;
       body.append(el('h3', '', group));
       const grid = el('div', 'grid things');
@@ -256,6 +357,8 @@ export class Journal {
         if (known) {
           for (const f of facts(def)) text.append(el('p', 'fact', f));
           if (def.hint) text.append(el('p', 'lore', def.hint));
+          const made = madeFrom(id);
+          if (made) text.append(el('p', 'made', `Made ${made.at ? 'at a ' + made.at : 'by hand'}${made.makes > 1 ? ' (' + made.makes + ' at a time)' : ''}: ${made.needs.join(', ')}`));
           const from = (this.droppedBy[id] ?? []).filter((k) => this.met(k)).map((k) => LORE[k].name);
           if (from.length) text.append(el('p', 'drops', 'Left by: ' + from.join(', ')));
         } else text.append(el('p', 'where', 'Not yet held.'));
@@ -287,6 +390,11 @@ export class Journal {
       t.append(el('h4', '', known ? BIOMES[biome].name : '???'));
       if (known) {
         t.append(el('p', 'lore', text));
+        const facts = placeFacts(biome);
+        if (facts.found.length) t.append(el('p', 'fact', 'Found here: ' + facts.found.join(', ')));
+        if (facts.animals.length) t.append(el('p', 'weak', 'Animals: ' + facts.animals.map((k) => (this.met(k) ? WILDLIFE[k].name : '???')).join(', ')));
+        const rock = rockUnder(biome);
+        if (biome !== 'ocean') t.append(el('p', 'made', 'In the rock: ' + rock.ores.map((o) => o.name).join(', ') + (rock.rich ? ' (rich: nearly twice the ore)' : '')));
         const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
         t.append(el('p', 'drops', 'Mythical creatures: ' + rare.join(', ')));
       } else t.append(el('p', 'where', 'Not yet walked.'));
@@ -294,5 +402,23 @@ export class Journal {
       grid.append(p);
     }
     body.append(grid);
+
+    // what lies in the rock, by depth: a page stays blank until something from that layer is held
+    body.append(el('h3', '', 'Underground'));
+    const deep = el('div', 'grid things');
+    for (const ore of underground()) {
+      const known = this.held(ore.item), p = el('article', 'thing' + (known ? '' : ' blank'));
+      const img = el('img');
+      img.src = iconURL(ore.item);
+      img.alt = '';
+      img.loading = 'lazy';
+      const t = el('div', 'text');
+      t.append(el('h4', '', known ? ore.name : '???'));
+      t.append(el('p', 'fact', `From ${ore.depth} tiles down` + (ore.region === 'frost' ? ', under the frozen country only' : ore.region === 'heat' ? ', under the volcanic country only' : '')));
+      if (known) t.append(el('p', 'fact', `${ore.hits} blows by hand; a good pickaxe is far quicker`));
+      p.append(img, t);
+      deep.append(p);
+    }
+    body.append(deep);
   }
 }

@@ -2,6 +2,7 @@ import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor } from './progress.js';
+import { Quests } from './quests.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance } from './vehicle-rules.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
@@ -11,13 +12,13 @@ import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers } from './villagers.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, MYTHICS_OF, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, MYTHICS_OF, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
-import { WorldState, STOREY, TOP_LEVEL } from '../world/worldstate.js';
+import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { OBJECTS } from '../world/objects.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
@@ -29,6 +30,7 @@ import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIR
 export const DAY_SECONDS = 480;
 const GEN_VERSION = 6; // bump when world generation changes shape, so old saves are moved to safe ground
 export const REACH = 3.5;
+const SHELTER_REACH = 3.5; // rock this close over the feet shelters, like a built roof
 const BUILD_TOP = 64; // no block of ground can be laid with its top higher than this
 export const CAN_CAPACITY = 10;
 export const HOTBAR = 9;
@@ -57,7 +59,9 @@ export const UPGRADES = {
   gold_drive: { drive: 1.3 },
   starmetal_drive: { drive: 1.5 },
   diamond_plating: { plate: 0.3 },
+  horse_armor: { plate: 0.25 }, // barding for a horse or war horse (see armorMount)
 };
+const BARDED = ['horse', 'war_horse']; // the mounts horse armor fits
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground
@@ -84,10 +88,12 @@ export const ENEMY_KINDS = {
 };
 // the common creatures have a weakness too, and the mythical ones (rare, three to each biome) join the list
 for (const [id, edges] of Object.entries(COMMON_EDGES)) Object.assign(ENEMY_KINDS[id], edges);
-Object.assign(ENEMY_KINDS, MYTHICS);
-Object.assign(LOOT, MYTHIC_LOOT);
+Object.assign(ENEMY_KINDS, MYTHICS, WANDERERS);
+Object.assign(LOOT, MYTHIC_LOOT, WANDERER_LOOT);
+for (const [id, tier] of Object.entries(COMMON_TIERS)) ENEMY_KINDS[id].tier = tier;
 for (const [id, shot] of Object.entries(SHOTS)) ENEMY_KINDS[id].shot = shot;
 const FIRE_SAFE = 4; // creatures keep this far from a campfire
+const WANDER_EVERY = 70; // and for one of the wanderers, who keep to no country
 const MYTHIC_EVERY = 45; // seconds between chances for a mythical creature to appear
 const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
@@ -169,6 +175,7 @@ export class Game {
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
     this.standAge = 0;
     this.mythicTimer = 60;
+    this.wanderTimer = 90;
     // what the journal has to say so far: creatures met and slain, things held, places walked
     const j = save?.journal ?? {};
     this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
@@ -182,6 +189,7 @@ export class Game {
     this.craftGrid = new Inventory(GRID * GRID, save?.craft);
     this.cursor = null; // stack being carried by the mouse in the inventory panel
     this.goals = new Goals(save?.goals);
+    this.quests = new Quests(this, save?.quests); // the jobs villagers have asked for
     this.encounters = new Encounters(save?.encounters);
     this.progress = new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
     // places the player has pinned on the map: [{x, z, color}], also shown as beacons in the world
@@ -290,20 +298,22 @@ export class Game {
     if (!['camp', 'morning', 'sleep'].includes(kind)) return null;
     const p = this.player, at = spot ?? { x: Math.floor(p.x), z: Math.floor(p.z), l: this.playerLevel };
     if (!Number.isFinite(at.x) || !Number.isFinite(at.z)) return null;
-    const record = { kind, x: Math.floor(at.x), z: Math.floor(at.z), l: Math.max(0, Math.floor(at.l ?? 0)), day: this.day, order: ++p.checkpointOrder };
+    const record = { kind, x: Math.floor(at.x), z: Math.floor(at.z), l: cleanLevel(at.l), day: this.day, order: ++p.checkpointOrder };
     p.checkpoints[kind] = record;
     return record;
   }
 
   checkpointSpot(record) {
     if (!record) return null;
-    const level = Math.max(0, Math.floor(record.l ?? 0));
+    const level = cleanLevel(record.l);
     const candidates = record.kind === 'morning' || record.kind === 'start'
       ? [[record.x, record.z]] : [[record.x, record.z + 1], [record.x + 1, record.z], [record.x - 1, record.z], [record.x, record.z - 1]];
     for (const [x, z] of candidates) {
       const tile = this.gen.tile(x, z);
       if (tile.water || tile.lava || this.blocked(x + 0.5, z + 0.5, 0.28, false, level)) continue;
       if (level > 0 && !this.world.getFloor(x, z, level)) continue;
+      if (isSeat(level) && !surfaces(tile).some((f) => Math.abs(f - seatY(level)) < 0.05)) continue; // the floor is gone
+      if (isSeat(level) && ceilingAbove(tile, seatY(level) + 0.01) - seatY(level) < PLAYER_HEIGHT) continue; // no room to stand
       return { kind: record.kind, x, z, l: level, order: record.order ?? -1 };
     }
     return null;
@@ -311,7 +321,7 @@ export class Game {
 
   validCheckpoint(record) {
     if (!record || !Number.isFinite(record.x) || !Number.isFinite(record.z)) return false;
-    const level = Math.max(0, Math.floor(record.l ?? 0));
+    const level = cleanLevel(record.l);
     if (record.kind === 'camp') {
       const fire = this.world.getAt(record.x, record.z, level);
       if (fire?.t !== 'campfire' || !fire.placed) return false;
@@ -392,7 +402,7 @@ export class Game {
     return {
       seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(),
-      armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), encounters: this.encounters.toJSON(),
+      armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
@@ -483,7 +493,7 @@ export class Game {
     return v;
   }
 
-  vehicleName(v) { return ITEMS[v.kind]?.name ?? 'Aircraft'; }
+  vehicleName(v) { return VEHICLES[v.kind].name ?? ITEMS[v.kind]?.name ?? 'Aircraft'; }
 
   vehicleStatus(v = this.vehicle) { return v ? vehicleCondition(this.readyVehicle(v), this.dev) : null; }
 
@@ -602,7 +612,8 @@ export class Game {
     if (held === 'repair_kit' && state.hp < state.maxHp) return { action: 'repair', label: 'Repair' };
     if (state.disabled) return { action: 'disabled', label: 'Needs repair' };
     if (held === 'fuel_canister' && state.powered && state.fuel < state.fuelCapacity) return { action: 'refuel', label: 'Refuel' };
-    return { action: 'board', label: 'Board' };
+    if (held === 'horse_armor' && BARDED.includes(v.kind) && v.plate !== 'horse_armor') return { action: 'armor', label: 'Armor it' };
+    return { action: 'board', label: VEHICLES[v.kind].mount ? 'Mount' : 'Board' };
   }
 
   // The highest thing to stand on at a spot: the ground, the top of any rock over it, or the water.
@@ -615,7 +626,7 @@ export class Game {
   // The plane is never saved and never offered to players; main.js wires it up on the dev server only.
   devPlane() {
     const p = this.player, v = this.vehicle;
-    if (v && !VEHICLES[v.kind].fly) return false; // already riding something else
+    if (v && !v.dev) return false; // already riding something else: a plane that was built is left alone
     if (v) {
       this.vehicles.splice(this.vehicles.indexOf(v), 1);
       p.riding = null;
@@ -679,7 +690,7 @@ export class Game {
   // Fit the held running gear or plating to a finished vehicle. What it replaces comes back.
   upgradeVehicle(v = this.vehicleNear()) {
     const id = this.held?.id, up = UPGRADES[id];
-    if (!up || !v || VEHICLES[v.kind].fly) return false;
+    if (!up || !v || v.dev) return false;
     // from here the part in hand is what the key press was about, so it never boards instead
     if (v.stage !== undefined) return this.toast('Finish building it first'), false;
     const slot = up.drive ? 'drive' : 'plate';
@@ -690,6 +701,18 @@ export class Game {
     if (old) this.give(old, 1);
     this.toast(`${ITEMS[v.kind].name}: fitted the ${ITEMS[id].name.toLowerCase()}`);
     this.record('upgrade:' + slot);
+    this.emit('inv');
+    return true;
+  }
+
+  // Armor for a saddled horse or war horse: barding that takes more of every blow for its rider.
+  armorMount(v = this.vehicleNear()) {
+    if (!v || !BARDED.includes(v.kind) || this.held?.id !== 'horse_armor' || v.plate === 'horse_armor') return false;
+    this.inv.removeAt(this.selected, 1);
+    if (v.plate) this.give(v.plate, 1); // whatever it wore before comes back
+    v.plate = 'horse_armor';
+    this.toast(`The ${this.vehicleName(v).toLowerCase()} is armored`);
+    this.record('armor:' + v.kind);
     this.emit('inv');
     return true;
   }
@@ -725,8 +748,9 @@ export class Game {
     if (spec.fly && v.air) {
       // F lands it: straight down onto whatever is below, which has to be something to stand on
       const top = this.topAt(v.x, v.z);
-      if (top <= WATER_Y && !this.vehicleStatus(v).empty) {
-        this.toast('Nowhere to land here. Fly back over land first');
+      const lava = this.gen.tile(Math.floor(v.x), Math.floor(v.z)).lava;
+      if ((top <= WATER_Y || lava) && !this.vehicleStatus(v).empty) {
+        this.toast(lava ? 'Not onto lava. Fly on and land somewhere cooler' : 'Nowhere to land here. Fly back over land first');
         return false;
       }
       v.y = Math.max(top, WATER_Y);
@@ -765,6 +789,7 @@ export class Game {
   // Take a vehicle you are not riding back into the inventory.
   pickupVehicle(v) {
     if (this.player.riding === v.id) return false;
+    if (VEHICLES[v.kind].mount) return false; // a living thing is ridden, not put in a pack
     // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
     const spec = VEHICLES[v.kind];
     const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
@@ -800,8 +825,19 @@ export class Game {
     const feet = this.player.y + STEP_LIP + 0.02, head = this.player.y + BODY_REACH;
     for (let tz = cz - span; tz <= cz + span; tz++) {
       for (let tx = cx - span; tx <= cx + span; tx++) {
-        // whoever walks on rock above a tile is clear of everything standing under it
         const here = this.gen.tile(tx, tz);
+        // what is built on a floor of rock in this tile, where the body reaches it
+        if (!animal) {
+          for (const s of this.world.seatsAt(tx, tz)) {
+            const base = seatY(s), so = this.world.getAt(tx, tz, s), sd = so && OBJECTS[so.t];
+            if (!sd || sd.stairs || base >= head || base + heightOf(so.t) <= feet) continue;
+            if (sd.block || (so.t === 'gate' && !so.open) || (sd.door && so.open !== true)) {
+              const nx = Math.max(tx, Math.min(x, tx + 1)), nz = Math.max(tz, Math.min(z, tz + 1));
+              if (Math.hypot(x - nx, z - nz) < r) return true;
+            } else if (sd.solid && Math.hypot(x - tx - 0.5, z - tz - 0.5) < r + sd.solid) return true;
+          }
+        }
+        // whoever walks on rock above a tile is clear of everything standing under it
         if (!animal && ((here.slabs && this.aloft(here)) || this.under(here))) continue;
         if (!animal) {
           // the storeys above the ground: anything there that the body reaches
@@ -907,20 +943,70 @@ export class Game {
     return Math.max(t.h, slabTopBelow(t, p.y + STEP_LIP + 0.02));
   }
 
-  // Which storey the player's feet are on: 0 on the ground, 1 or 2 on the floors above.
+  // Which level the player's feet are on: 0 on the ground, 1 to 5 on the floors built above it, or
+  // a seat ('@12.5') when they stand on a floor of rock that is not the tile's surface: the floor of
+  // a hollow dug under it, or the top of rock over open space.
   get playerLevel() {
-    return Math.max(0, Math.min(TOP_LEVEL, Math.round((this.player.y - this.underfoot) / STOREY)));
+    const p = this.player, t = this.gen.tile(Math.floor(p.x), Math.floor(p.z)), u = this.underfoot;
+    if (Math.abs(u - t.h) > 0.05) return seatLevel(u);
+    return Math.max(0, Math.min(TOP_LEVEL, Math.round((p.y - u) / STOREY)));
   }
 
-  // The storey that building and dismantling act on: the player's own, or one above or below it
-  // while something buildable is held and the builder has asked for that.
+  // The level that building and dismantling act on: the player's own, or a storey above or below it
+  // while something buildable is held and the builder has asked for that. A seat has no storeys.
   get buildLevel() {
+    const here = this.playerLevel;
+    if (isSeat(here)) return here;
     const def = this.held ? ITEMS[this.held.id] : null;
     const shift = def && (def.place || def.floor || def.roof) ? this.buildShift : 0;
-    return Math.max(0, Math.min(TOP_LEVEL, this.playerLevel + shift));
+    return Math.max(0, Math.min(TOP_LEVEL, here + shift));
+  }
+
+  // The floor of a tile that is nearest the player's feet: { y, level, d }. Water has its surface
+  // and its bed, and rock over it its top.
+  floorNear(tx, tz) {
+    const t = this.gen.tile(tx, tz), y = this.player.y;
+    let best = null;
+    const consider = (s, level) => {
+      const d = Math.abs(s - y);
+      if (!best || d < best.d - 1e-9) best = { y: s, level, d };
+    };
+    const seat = (s) => (Math.abs(s - t.h) < 0.05 ? 0 : seatLevel(s));
+    if (t.water) {
+      consider(t.h, 0);
+      consider(t.bed, 0);
+      for (const s of surfaces(t)) if (s > t.h + 0.05) consider(s, seat(s));
+    } else for (const s of surfaces(t)) consider(s, seat(s));
+    return best;
+  }
+
+  // The level a piece aimed at this tile goes on, or null when no floor of the tile is within a
+  // storey of the player's feet. Upstairs it is the storey being built on, as ever; on the ground
+  // or on rock it is the floor of that tile the player could step to.
+  levelAt(tx, tz, shift = true) {
+    const mine = shift ? this.buildLevel : this.playerLevel;
+    if (typeof mine === 'number' && mine > 0) return mine;
+    const f = this.floorNear(tx, tz);
+    return f && f.d <= STOREY + 0.02 ? f.level : null;
+  }
+
+  // The height a piece aimed at this tile stands at.
+  baseAt(tx, tz) {
+    const t = this.gen.tile(tx, tz), level = this.levelAt(tx, tz);
+    return level === null ? t.h : levelBase(t, level);
+  }
+
+  // Why a tile cannot be reached for building or using, in words; null when it can.
+  reachProblem(tx, tz) {
+    if (this.inReach(tx, tz)) return null;
+    if (Math.hypot(tx + 0.5 - this.player.x, tz + 0.5 - this.player.z) > REACH) return 'Too far away: step closer';
+    const f = this.floorNear(tx, tz);
+    if (!f || f.d <= STOREY + 0.02) return 'Too far away: step closer';
+    return f.y > this.player.y ? 'Too far above you' : 'Too far below you';
   }
 
   shiftBuildLevel(by) {
+    if (isSeat(this.playerLevel)) return this.buildLevel; // rock has no storeys to build up or down
     const before = this.buildLevel;
     this.buildShift = Math.max(-TOP_LEVEL, Math.min(TOP_LEVEL, this.buildShift + by));
     // a shift that the top or bottom storey swallowed is not kept, so the next press works at once
@@ -929,11 +1015,23 @@ export class Game {
     return this.buildLevel;
   }
 
-  // Does something on any storey of this tile satisfy `test`?
-  anyStorey(x, z, test) {
-    for (let l = 0; l <= TOP_LEVEL; l++) if (test(this.world.getAt(x, z, l))) return true;
-    return false;
+  // The things built on every level of this tile: its storeys and its seats. With a height, only
+  // those standing within a storey of it, so a fire on the ground above does not warm a tunnel.
+  objectsAt(x, z, y = null) {
+    const t = this.gen.tile(x, z), out = [], near = (base) => y === null || Math.abs(base - y) < 1.9;
+    for (let l = 0; l <= TOP_LEVEL; l++) {
+      const o = this.world.getAt(x, z, l);
+      if (o && near(t.h + l * STOREY)) out.push(o);
+    }
+    for (const s of this.world.seatsAt(x, z)) {
+      const o = this.world.getAt(x, z, s);
+      if (o && near(seatY(s))) out.push(o);
+    }
+    return out;
   }
+
+  // Does something on any level of this tile satisfy `test`?
+  anyStorey(x, z, test, y = null) { return this.objectsAt(x, z, y).some(test); }
 
   // riding a vehicle keeps you out of the water, and so does standing on rock that spans it
   get inWater() {
@@ -1113,12 +1211,16 @@ export class Game {
   // Would a piece on storey `level` of this tile reach up into the rock over it?
   noRoom(tx, tz, level, roof = false) {
     const t = this.gen.tile(tx, tz);
-    return !!t.slabs && t.h + (level + 1) * STOREY + (roof ? 0.75 : 0) > t.slabs[0][0];
+    if (!t.slabs && !t.hollows) return false;
+    const base = levelBase(t, level);
+    return base + STOREY + (roof ? 0.75 : 0) > ceilingAbove(t, base + 0.01);
   }
 
+  // Can the player's hand get to this tile: close enough, and some floor of it within a storey of
+  // their feet (not the ground under the rock they stand on, nor the top of a cliff from its foot)?
   inReach(tx, tz) {
     if (Math.hypot(tx + 0.5 - this.player.x, tz + 0.5 - this.player.z) > REACH) return false;
-    if (this.overTile(tx, tz)) return false;
+    if (this.levelAt(tx, tz) === null) return false;
     // the seabed is only in reach when you have dived down near it
     const t = this.gen.tile(tx, tz);
     return !t.water || this.player.y - t.bed <= 1.6;
@@ -1242,6 +1344,7 @@ export class Game {
   }
 
   record(key, n = 1) {
+    this.quests.note(key, n);
     this.gainXp(xpFor(key));
     const previous = this.goals.index;
     this.goals.record(key, n);
@@ -1469,10 +1572,7 @@ export class Game {
     const px = Math.floor(this.player.x), pz = Math.floor(this.player.z);
     for (let z = pz - 3; z <= pz + 3; z++) {
       for (let x = px - 3; x <= px + 3; x++) {
-        for (let l = 0; l <= TOP_LEVEL; l++) {
-          const o = this.world.getAt(x, z, l);
-          if (o && (o.t === 'workbench' || o.t === 'campfire')) s.add(o.t);
-        }
+        for (const o of this.objectsAt(x, z, this.player.y)) if (o.t === 'workbench' || o.t === 'campfire') s.add(o.t);
       }
     }
     return s;
@@ -1676,9 +1776,10 @@ export class Game {
     const biome = this.gen.tile(px, pz).biome;
     const freezing = biome === 'winter' || biome === 'snow';
     if (!this.isNight && !freezing) return (this.status = 'ok');
-    if (this.world.getFloor(px, pz, this.playerLevel)) return (this.status = 'sheltered');
+    this.shelter = this.world.getFloor(px, pz, this.playerLevel) ? 'roof' : this.underRock ? 'rock' : null;
+    if (this.shelter) return (this.status = 'sheltered');
     for (let z = pz - 5; z <= pz + 5; z++) {
-      for (let x = px - 5; x <= px + 5; x++) if (this.anyStorey(x, z, (o) => o?.t === 'campfire')) return (this.status = 'warm');
+      for (let x = px - 5; x <= px + 5; x++) if (this.anyStorey(x, z, (o) => o?.t === 'campfire', this.player.y)) return (this.status = 'warm');
     }
     return (this.status = 'cold');
   }
@@ -1695,11 +1796,18 @@ export class Game {
     const depth = kind === 'frost' ? t.frost : t.heat;
     let need = Math.min(3, 1 + Math.floor(depth * 3));
     // a fire or a floor underfoot beats the cold; only a submarine's hull beats the heat
-    if (kind === 'frost' && (this.world.getFloor(px, pz, this.playerLevel) || this.nearCampfire(p.x, p.z, 5))) need = 0;
+    if (kind === 'frost' && (this.world.getFloor(px, pz, this.playerLevel) || this.underRock || this.nearCampfire(p.x, p.z, 5, false, p.y))) need = 0;
     if (kind === 'heat' && this.vehicle?.kind === 'submarine') need = 0;
     const prop = kind === 'frost' ? 'warm' : 'cool';
     const have = this.gear(prop);
     return { kind, need, have, short: Math.max(0, need - have), depth };
+  }
+
+  // Rock close overhead is a roof, as a built one is: out of the cold and the rain.
+  get underRock() {
+    const p = this.player;
+    // a roof within a couple of tiles over the head: a tall arch or a cliff far above is open sky
+    return !this.vehicle && ceilingAbove(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), p.y) - p.y <= SHELTER_REACH;
   }
 
   get hungerRate() {
@@ -1747,12 +1855,50 @@ export class Game {
     if (t.water && y0 < t.h) return 'Water would pour in';
     if (y0 < WATER_Y && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => this.gen.tile(x + dx, z + dz).water)) return 'Water would pour in';
     // taking the block things stand on: a chest or cabinet with things in it is not tipped out
+    const holds = (o) => !!o?.items?.some(Boolean);
     if (!t.water && y1 >= t.h && y0 < t.h) {
-      const holds = (o) => !!o?.items?.some(Boolean);
       if (holds(this.world.get(x, z))) return 'Empty it first';
       for (let l = 1; l <= TOP_LEVEL; l++) if (holds(this.world.getAt(x, z, l))) return 'Empty it first';
     }
+    // the same for the floor of a hollow or a ledge: the block under a seat
+    for (const s of this.world.seatsAt(x, z)) {
+      const base = seatY(s);
+      if (y0 < base - 1e-6 && y1 >= base - 1e-6 && holds(this.world.getAt(x, z, s))) return 'Empty it first';
+    }
+    // what stands on a floor that goes comes down into the pack, so there has to be room for it
+    const fall = this.fallingItems(x, z, Math.max(y0, BEDROCK), y1);
+    // the rock itself is given first, and takes its room
+    if (fall.length && !this.fitsInPack([...blocks.map(([, m]) => [MATERIALS[m].item, 1]), ...fall])) return 'Make room in your pack first';
     return null;
+  }
+
+  // What comes down when the rock between two heights of this tile is taken: the pieces built on
+  // every floor of it that goes, [[item, n], ...].
+  fallingItems(x, z, y0, y1) {
+    const w = this.world, t = this.gen.tile(x, z);
+    const levels = [];
+    for (let l = 0; l <= TOP_LEVEL; l++) levels.push(l);
+    levels.push(...w.seatsAt(x, z));
+    if (!levels.some((l) => w.getAt(x, z, l) || w.getFloor(x, z, l) || w.getRoof(x, z, l))) return [];
+    const col = columnOf(t), next = mine(col, y0, y1), after = surfaces({ ...t, ...next });
+    const gone = (l) => (isSeat(l) ? !after.some((f) => Math.abs(f - seatY(l)) < 0.05) : next.h !== col.h);
+    const out = [];
+    for (const l of levels) {
+      if (!gone(l)) continue;
+      const roof = w.getRoof(x, z, l), obj = w.getAt(x, z, l), floor = w.getFloor(x, z, l);
+      if (roof) out.push([roofItem(roof), 1]);
+      if (obj && OBJECTS[obj.t].item) out.push([OBJECTS[obj.t].item, 1]);
+      else if (obj && OBJECTS[obj.t].drops) out.push(['stick', 1]);
+      if (floor) out.push([floor, 1]);
+    }
+    return out;
+  }
+
+  // Would all of these go into the pack?
+  fitsInPack(items) {
+    const sim = new Inventory(0, this.inv.slots.slice(0, this.inv.limit).map((s) => (s ? { ...s } : null)));
+    sim.limit = this.inv.limit;
+    return items.every(([id, n]) => sim.add(id, n) === 0);
   }
 
   // One blow at the aimed piece. Returns true when it breaks. Whatever is in the hand will do;
@@ -1776,6 +1922,7 @@ export class Game {
     for (const [, m] of blocks) this.give(MATERIALS[m].item, 1);
     this.gen.setGround(x, z, { ...next, put: cutPut(t.put, lo, y1) });
     if (next.h !== col.h) this.unseat(x, z);
+    this.dropSeats(x, z);
     this.dropTorches(x, z, lo, y1);
     this.world.changed(x, z, true);
     this.record('dig');
@@ -1784,25 +1931,36 @@ export class Game {
 
   // The ground a tile's things stood on has gone: they come down as what they were made from.
   unseat(x, z) {
+    for (let l = TOP_LEVEL; l >= 0; l--) this.unseatLevel(x, z, l);
+  }
+
+  // One level of a tile has lost its floor: what was built on it comes down as what it was made from.
+  unseatLevel(x, z, l) {
     const w = this.world, bed = this.player.bed;
-    if (bed && bed.x === x && bed.z === z) this.player.bed = null;
-    for (let l = TOP_LEVEL; l >= 0; l--) {
-      const roof = w.getRoof(x, z, l), obj = w.getAt(x, z, l), floor = w.getFloor(x, z, l);
-      if (roof) {
-        w.setRoof(x, z, null, l);
-        this.give(roofItem(roof), 1);
-      }
-      if (obj) {
-        const od = OBJECTS[obj.t];
-        w.removeAt(x, z, l, this.day, obj.regrow ?? od.regrow);
-        if (obj.t === 'lostbag') this.player.lost = null;
-        if (od.item) this.give(od.item, 1);
-        else if (od.drops) this.giveDrops(od.drops);
-      }
-      if (floor) {
-        w.setFloor(x, z, null, l);
-        this.give(floor, 1);
-      }
+    if (bed && bed.x === x && bed.z === z && (bed.l ?? 0) === l) this.player.bed = null;
+    const roof = w.getRoof(x, z, l), obj = w.getAt(x, z, l), floor = w.getFloor(x, z, l);
+    if (roof) {
+      w.setRoof(x, z, null, l);
+      this.give(roofItem(roof), 1);
+    }
+    if (obj) {
+      const od = OBJECTS[obj.t];
+      w.removeAt(x, z, l, this.day, obj.regrow ?? od.regrow);
+      if (obj.t === 'lostbag') this.player.lost = null;
+      if (od.item) this.give(od.item, 1);
+      else if (od.drops) this.giveDrops(od.drops);
+    }
+    if (floor) {
+      w.setFloor(x, z, null, l);
+      this.give(floor, 1);
+    }
+  }
+
+  // The seats of a tile whose floor has been mined away or buried come down too.
+  dropSeats(x, z) {
+    const floors = surfaces(this.gen.tile(x, z));
+    for (const l of this.world.seatsAt(x, z)) {
+      if (!floors.some((f) => Math.abs(f - seatY(l)) < 0.05)) this.unseatLevel(x, z, l);
     }
   }
 
@@ -1811,13 +1969,18 @@ export class Game {
   // tile is bare on every storey and no hoe is in hand. On water only the rock over it is ground:
   // a click on the bed is for what grows there.
   minesGround(block) {
-    if (!block || this.buildLevel > 0) return false;
+    if (!block || typeof block.x !== 'number') return false;
     const { x, z } = block, t = this.gen.tile(x, z), w = this.world;
+    const level = this.levelAt(x, z);
+    if (typeof level === 'number' && level > 0) return false;
+    if (level === null) return true; // out of reach: it is a mining swing, and says so
     if (t.water) return block.y >= t.h;
-    if (block.y + BLOCK < t.h - 1e-6 || block.y >= t.h - 1e-6) return true;
+    // the block the floor of this level is made of is the one things stand on
+    const base = levelBase(t, level);
+    if (block.y + BLOCK < base - 1e-6 || block.y >= base - 1e-6) return true;
     if (ITEMS[this.held?.id]?.tool === 'hoe') return false;
-    if (w.get(x, z) || w.getFloor(x, z) || w.getRoof(x, z)) return false;
-    for (let l = 1; l <= TOP_LEVEL; l++) if (w.cell(x, z, l)) return false;
+    if (w.getAt(x, z, level) || w.getFloor(x, z, level) || w.getRoof(x, z, level)) return false;
+    if (level === 0) for (let l = 1; l <= TOP_LEVEL; l++) if (w.cell(x, z, l)) return false;
     return true;
   }
 
@@ -1908,6 +2071,11 @@ export class Game {
       if (y !== t.h && (y + BLOCK <= base || y >= base + STOREY)) continue;
       if (l ? w.cell(x, z, l) : w.get(x, z) || w.getFloor(x, z) || w.getRoof(x, z)) return 'Clear the tile first';
     }
+    // nor over a floor of rock with things built on it
+    for (const s of w.seatsAt(x, z)) {
+      const base = seatY(s);
+      if (y + BLOCK > base + 1e-6 && y < base + STOREY - 1e-6 && w.cell(x, z, s)) return 'Clear the tile first';
+    }
     // creatures and animals stand on the surface, about as tall as the player
     const onTile = (c) => Math.floor(c.x) === x && Math.floor(c.z) === z;
     if (y < t.h + PLAYER_HEIGHT && y + BLOCK > t.h && (this.enemies.some(onTile) || this.wildlife.list.some(onTile))) return 'Something is in the way';
@@ -1923,6 +2091,7 @@ export class Game {
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z);
     this.inv.removeAt(this.selected, 1);
     this.gen.setGround(x, z, { ...place(columnOf(t), y, y + BLOCK), put: addPut(t.put, y, y + BLOCK, material) });
+    this.dropSeats(x, z);
     this.dropTorches(x, z, y, y + BLOCK, true);
     this.world.changed(x, z, true);
     this.emit('hit', { x, z, object: material === 'earth' ? 'dirt' : 'boulder', destroyed: false });
@@ -1933,33 +2102,37 @@ export class Game {
   // ---- left click: use tool / harvest ----
   primary(tx, tz, block = null) {
     // a torch set down there is taken back before anything is mined
-    const lit = this.buildLevel > 0 ? null : this.torchUnder(block);
+    const level = this.levelAt(tx, tz) ?? 0, upstairs = typeof level === 'number' && level > 0;
+    const lv = isSeat(level) ? { level } : {}; // a swing on a seat says which, so the sparks fly at its height
+    const lit = upstairs ? null : this.torchUnder(block);
     if (lit) return void this.takeTorch(lit.x, lit.z, lit.y);
     if (this.minesGround(block)) return void this.mineBlock(block);
-    if (this.buildLevel > 0) return void this.primaryUpper(tx, tz, this.buildLevel);
+    if (upstairs) return void this.primaryUpper(tx, tz, level);
+    const w = this.world;
     const def = this.held ? ITEMS[this.held.id] : null;
-    const obj = this.world.get(tx, tz);
+    const obj = w.getAt(tx, tz, level);
     const tile = this.gen.tile(tx, tz);
     this.emit('swing', { x: tx, z: tz });
 
-    const roof = this.world.getRoof(tx, tz);
+    const roof = w.getRoof(tx, tz, level);
     if (roof && (def?.roof || (!obj && !def))) {
-      this.world.setRoof(tx, tz, null);
+      w.setRoof(tx, tz, null, level);
       this.give(roofItem(roof), 1);
       return;
     }
     if (!obj) {
-      const floor = this.world.getFloor(tx, tz);
+      const floor = w.getFloor(tx, tz, level);
       if (floor) {
-        this.world.setFloor(tx, tz, null);
-        this.emit('hit', { x: tx, z: tz, object: floor, destroyed: true });
+        w.setFloor(tx, tz, null, level);
+        this.emit('hit', { x: tx, z: tz, object: floor, destroyed: true, ...lv });
         this.give(floor, 1);
         return;
       }
       if (def?.tool === 'hoe') {
         if (tile.water || tile.shore || tile.biome === 'sand') this.toast("Can't till here");
+        else if (isSeat(level) && materialAt(this.seed, tile, tx, seatY(level) - BLOCK, tz) !== 'earth') this.toast('Lay earth here first: stone cannot be tilled');
         else {
-          this.world.set(tx, tz, { t: 'soil', wet: false, crop: -1, placed: true });
+          w.setAt(tx, tz, level, { t: 'soil', wet: false, crop: -1, placed: true });
           this.wearTool();
         }
       }
@@ -1970,24 +2143,24 @@ export class Game {
     if (obj.t === 'soil') {
       const species = obj.species ?? 'wheat';
       if (obj.crop >= cropFor(obj).days) {
-        this.world.set(tx, tz, { ...obj, crop: -1 });
-        this.emit('hit', { x: tx, z: tz, object: 'soil', destroyed: false });
+        w.setAt(tx, tz, level, { ...obj, crop: -1 });
+        this.emit('hit', { x: tx, z: tz, object: 'soil', destroyed: false, ...lv });
         this.give(species, rand(1, 2));
         this.give(cropFor(obj).seed, rand(1, 2));
       } else if (obj.crop >= 0) this.toast('Not ready yet');
       else if (def?.tool === 'hoe') {
-        this.world.remove(tx, tz);
+        w.removeAt(tx, tz, level);
         this.wearTool();
-        this.emit('hit', { x: tx, z: tz, object: 'soil', destroyed: true });
+        this.emit('hit', { x: tx, z: tz, object: 'soil', destroyed: true, ...lv });
       }
       return;
     }
 
     // A berry bush is gathered by hand, but an axe clears it as a building obstacle.
     if (od.pick && !(obj.t === 'bush' && def?.tool === 'axe')) {
-      if (od.becomes) this.world.set(tx, tz, { t: od.becomes, since: this.day, regrow: od.regrow });
-      else this.world.remove(tx, tz, this.day, od.regrow);
-      this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: !od.becomes });
+      if (od.becomes) w.setAt(tx, tz, level, { t: od.becomes, since: this.day, regrow: od.regrow });
+      else w.removeAt(tx, tz, level, this.day, od.regrow);
+      this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: !od.becomes, ...lv });
       this.giveDrops(od.drops);
       return;
     }
@@ -2010,17 +2183,17 @@ export class Game {
       this.toast(obj.t === 'chest' ? 'Empty the chest first' : 'Open it with F and take your things first');
       return;
     }
-    const key = tx + ',' + tz;
+    const key = tx + ',' + tz + (level ? ',' + level : '');
     const hp = (this.damage.get(key) ?? od.hp) - power;
-    this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: hp <= 0 });
+    this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: hp <= 0, ...lv });
     if (hp > 0) {
       this.damage.set(key, hp);
       return;
     }
     this.damage.delete(key);
     const bed = this.player.bed;
-    if (obj.t === 'bed' && bed && bed.x === tx && bed.z === tz) this.player.bed = null;
-    this.world.remove(tx, tz, this.day, obj.regrow ?? od.regrow);
+    if (obj.t === 'bed' && bed && bed.x === tx && bed.z === tz && (bed.l ?? 0) === level) this.player.bed = null;
+    w.removeAt(tx, tz, level, this.day, obj.regrow ?? od.regrow);
     if (obj.t === 'lostbag') this.player.lost = null;
     if (od.item) this.give(od.item, 1);
     else if (od.drops) this.giveDrops(od.drops);
@@ -2083,11 +2256,17 @@ export class Game {
   placeProblem(tx, tz) {
     const def = this.held ? ITEMS[this.held.id] : null;
     if (!def || (!def.place && !def.floor && !def.roof) || this.canPlace(tx, tz)) return null;
-    if (this.overTile(tx, tz)) return 'Nothing can be built up here yet';
-    if (this.inReach(tx, tz) && this.noRoom(tx, tz, this.buildLevel, !!def.roof)) return 'No room under the rock';
-    if (!this.inReach(tx, tz)) return 'Too far away: step closer';
-    const t = this.gen.tile(tx, tz), w = this.world, level = this.buildLevel;
+    if (!this.inReach(tx, tz)) return this.reachProblem(tx, tz);
+    const t = this.gen.tile(tx, tz), w = this.world, level = this.levelAt(tx, tz);
+    if (isSeat(level) && def.roof) return 'Roofs go on built walls and floors, not on bare rock';
+    if (this.noRoom(tx, tz, level, !!def.roof)) return 'No room under the rock';
     if (t.water || t.lava) return 'It cannot stand on water';
+    if (isSeat(level)) {
+      if (OBJECTS[def.place]?.stairs) return 'Stairs need a built storey to climb';
+      if (def.floor) return w.getFloor(tx, tz, level) ? 'There is already a floor here' : 'Clear what is standing here first';
+      if (w.getAt(tx, tz, level)) return 'Something is in the way: clear it first';
+      return 'You are standing there';
+    }
     if (level > 0) {
       if (def.floor) {
         if (w.getFloor(tx, tz, level)) return 'There is already a floor here';
@@ -2120,10 +2299,11 @@ export class Game {
     const def = this.held ? ITEMS[this.held.id] : null;
     if (def?.vehicle) return !this.launchProblem(def.vehicle, tx, tz);
     if (!def || (!def.place && !def.floor && !def.roof) || !this.inReach(tx, tz)) return false;
-    if (this.noRoom(tx, tz, this.buildLevel, !!def.roof)) return false;
-    const obj = this.world.get(tx, tz);
+    const level = this.levelAt(tx, tz);
+    if (this.noRoom(tx, tz, level, !!def.roof)) return false;
+    const obj = this.world.getAt(tx, tz, level);
     if (this.gen.tile(tx, tz).water || this.gen.tile(tx, tz).lava) return false;
-    const level = this.buildLevel;
+    if (isSeat(level)) return this.canPlaceSeat(tx, tz, level, def, obj);
     if (level > 0) return this.canPlaceUpper(tx, tz, level, def);
     // a roof and the floor of the storey above cannot share a tile
     if (def.roof) return !this.world.getRoof(tx, tz) && !this.world.getFloor(tx, tz, 1) && (!obj || obj.placed);
@@ -2131,6 +2311,15 @@ export class Game {
     if (OBJECTS[def.place].stairs && (this.world.getFloor(tx, tz, 1) || this.world.getAt(tx, tz, 1))) return false; // nowhere to come up
     const p = this.player;
     return !obj && !(tx === Math.floor(p.x) && tz === Math.floor(p.z) && this.playerLevel === 0);
+  }
+
+  // On a floor of rock (a hollow's floor, a ledge) a piece stands straight on the rock: no storeys
+  // and no stairs, and the rock is the roof.
+  canPlaceSeat(tx, tz, level, def, obj) {
+    if (def.roof || OBJECTS[def.place]?.stairs) return false;
+    const w = this.world, p = this.player;
+    if (def.floor) return !w.getFloor(tx, tz, level) && !(obj && !obj.placed) && obj?.t !== 'soil';
+    return !obj && !(tx === Math.floor(p.x) && tz === Math.floor(p.z) && this.playerLevel === level);
   }
 
   // Building above the ground needs something to stand on:
@@ -2222,7 +2411,9 @@ export class Game {
     const def = held ? ITEMS[held.id] : null;
     const p = this.player;
 
-    if (hasTarget && held?.id === 'wheat' && this.wildlife.handle(this.wildlife.near(tx + 0.5, tz + 0.5))) return;
+    // something an animal wants, or a saddle for one, goes to the animal aimed at before anything else
+    const beast = hasTarget && held ? this.wildlife.near(tx + 0.5, tz + 0.5) : null;
+    if (beast && (held.id === 'saddle' || WILDLIFE[beast.kind].feed === held.id) && this.wildlife.handle(beast)) return;
     if (def?.food) return void this.eatHeld();
     if (def?.armor) return void this.wear(this.selected);
     if (def?.flask) return void this.drinkWater();
@@ -2231,8 +2422,8 @@ export class Game {
     if (held?.id === 'torch' && block) return void this.placeTorch(block);
     if (PLACEABLE[held?.id]) return void (block && this.placeBlock(block));
     if (!hasTarget) return;
-    const level = this.buildLevel;
-    if (level > 0) {
+    const level = this.levelAt(tx, tz) ?? 0;
+    if (typeof level === 'number' && level > 0) {
       // upstairs: build on that storey, or use what stands there
       if (!def?.roof && !def?.floor && !def?.place) return void this.interact(tx, tz);
       if (!this.canPlace(tx, tz)) return;
@@ -2251,7 +2442,7 @@ export class Game {
       this.emit('inv');
       return;
     }
-    const obj = this.world.get(tx, tz);
+    const obj = this.world.getAt(tx, tz, level);
     const tile = this.gen.tile(tx, tz);
 
     if (def?.tool === 'can') {
@@ -2263,7 +2454,7 @@ export class Game {
         else if (obj.wet) this.toast('Already watered');
         else {
           p.water--;
-          this.world.set(tx, tz, { ...obj, wet: true });
+          this.world.setAt(tx, tz, level, { ...obj, wet: true });
           this.emit('swing', { x: tx, z: tz });
           if (obj.crop >= 0) this.record('water');
         }
@@ -2275,7 +2466,7 @@ export class Game {
     if (def?.plant && obj?.t === 'soil') {
       if (obj.crop >= 0) return;
       this.inv.removeAt(this.selected, 1);
-      this.world.set(tx, tz, { ...obj, crop: 0, species: def.plant });
+      this.world.setAt(tx, tz, level, { ...obj, crop: 0, species: def.plant });
       this.record('plant');
       this.emit('inv');
       return;
@@ -2283,7 +2474,7 @@ export class Game {
 
     if (def?.roof) {
       if (!this.canPlace(tx, tz)) return;
-      this.world.setRoof(tx, tz, this.roofForPlacement(held.id, facing));
+      this.world.setRoof(tx, tz, this.roofForPlacement(held.id, facing), level);
       this.inv.removeAt(this.selected, 1);
       this.emit('inv');
       return;
@@ -2291,7 +2482,7 @@ export class Game {
     if (def?.floor) {
       if (!this.canPlace(tx, tz)) return;
       this.inv.removeAt(this.selected, 1);
-      this.world.setFloor(tx, tz, held.id);
+      this.world.setFloor(tx, tz, held.id, level);
       this.record('place:floor');
       this.emit('inv');
       return;
@@ -2299,10 +2490,10 @@ export class Game {
 
     if (def?.place && !obj) {
       if (!this.canPlace(tx, tz)) return;
-      const placed = this.newPlaced(def.place, tx, tz, facing, 0);
+      const placed = this.newPlaced(def.place, tx, tz, facing, level);
       this.inv.removeAt(this.selected, 1);
-      this.world.set(tx, tz, placed);
-      if (def.place === 'campfire') this.recordCheckpoint('camp', { x: tx, z: tz, l: 0 });
+      this.world.setAt(tx, tz, level, placed);
+      if (def.place === 'campfire') this.recordCheckpoint('camp', { x: tx, z: tz, l: level });
       this.record('place:' + def.place);
       if (OBJECTS[def.place].block) this.record('place:wall');
       this.emit('inv');
@@ -2314,8 +2505,8 @@ export class Game {
 
   // ---- E: use a placed object ----
   interact(tx, tz) {
-    if (this.overTile(tx, tz)) return false; // what stands under the rock underfoot is out of reach
-    const level = this.playerLevel;
+    const level = this.levelAt(tx, tz, false); // the floor of that tile the player could step to
+    if (level === null) return false; // what stands under the rock underfoot, or over a cliff, is out of reach
     const obj = this.world.getAt(tx, tz, level);
     if (!obj) return false;
     if (obj.t === 'chart_table') {
@@ -2383,11 +2574,11 @@ export class Game {
   // Gloomlings appear in the dark, hop toward the player and bite. They never cross walls or doors,
   // never step on built floors or into campfire light, and burn away at dawn.
   // wards: only fires that keep creatures off. A village's own hearth does not, so villages can be raided.
-  nearCampfire(x, z, radius, wards = false) {
+  nearCampfire(x, z, radius, wards = false, y = null) {
     const cx = Math.floor(x), cz = Math.floor(z), r = Math.ceil(radius);
     for (let tz = cz - r; tz <= cz + r; tz++) {
       for (let tx = cx - r; tx <= cx + r; tx++) {
-        if (!this.anyStorey(tx, tz, (o) => o?.t === 'campfire') || Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius) continue;
+        if (!this.anyStorey(tx, tz, (o) => o?.t === 'campfire', y) || Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius) continue;
         if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz).kind !== 'village') return true;
       }
     }
@@ -2403,7 +2594,7 @@ export class Game {
     const st = this.gen.settlementAt(tx, tz);
     if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
     if (this.world.getFloor(tx, tz) && !(st?.kind === 'village' && !this.world.getRoof(tx, tz))) return false;
-    return !this.blocked(x, z, r, true) && !this.nearCampfire(x, z, FIRE_SAFE, true);
+    return !this.blocked(x, z, r, true) && !this.nearCampfire(x, z, FIRE_SAFE, true, this.ground(x, z));
   }
 
   // Can a creature whose feet are at height `y` step to this spot? Cliffs stop it, low ledges do not.
@@ -2483,7 +2674,7 @@ export class Game {
     const r = village ? village.radius + 3 + Math.random() * 6 : 14 + Math.random() * 7;
     const x = (village ? village.x + 0.5 : p.x) + Math.cos(a) * r, z = (village ? village.z + 0.5 : p.z) + Math.sin(a) * r;
     if (village && Math.hypot(x - p.x, z - p.z) < 9) return null; // never right beside you
-    if (!this.enemyCanStand(x, z) || this.nearCampfire(x, z, 8, true)) return null;
+    if (!this.enemyCanStand(x, z) || this.nearCampfire(x, z, 8, true, this.ground(x, z))) return null;
     const roll = Math.random();
     const kind = this.day >= 4 && roll < 0.22 ? 'brute' : this.day >= 3 && roll > 0.78 ? 'spitter' : 'gloomling';
     return this.spawnEnemy(x, z, kind);
@@ -2502,6 +2693,21 @@ export class Game {
     const e = this.spawnEnemy(x, z, kind);
     if (sea) e.y = t.bed + 1;
     return e;
+  }
+
+  // One of the wanderers, out at the edge of sight on dry land. The lesser tiers come far more often.
+  // tier: ask for that one; otherwise the dice choose by WANDER_ODDS.
+  trySpawnWanderer(tier = null) {
+    const p = this.player, a = Math.random() * Math.PI * 2, r = 16 + Math.random() * 8;
+    const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, t = this.gen.tile(Math.floor(x), Math.floor(z));
+    if (t.water || t.lava) return null;
+    if (!tier) {
+      let roll = Math.random() * 100;
+      tier = TIERS.find((id) => (roll -= WANDER_ODDS[id]) < 0) ?? 'common';
+    }
+    const kind = WANDERER_OF[tier];
+    if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
+    return this.spawnEnemy(x, z, kind);
   }
 
   // A snapper appears out in the deep while you are swimming in the sea.
@@ -2534,6 +2740,12 @@ export class Game {
     }
     const golems = this.enemies.filter((e) => ENEMY_KINDS[e.kind].mountain).length;
     const mythics = this.enemies.filter((e) => ENEMY_KINDS[e.kind].mythic).length;
+    // the wanderers: one abroad at a time as well, not counting any that a hunt has called out
+    const wanderers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].wanderer && !e.quest).length;
+    if (this.rules.enemies && this.day >= 2 && !wanderers && (this.wanderTimer -= dt) <= 0) {
+      this.wanderTimer = WANDER_EVERY;
+      if (Math.random() < 0.4) this.trySpawnWanderer();
+    }
     // mythical creatures: rare, one abroad at a time, each in its own country by day or night
     if (crowd > 0 && this.day >= 3 && !mythics && (this.mythicTimer -= dt) <= 0) {
       this.mythicTimer = MYTHIC_EVERY;
@@ -2577,7 +2789,7 @@ export class Game {
       const sea = !!ENEMY_KINDS[e.kind].sea;
       // land creatures hunt at night; sea creatures hunt whoever is in deep water
       const spec = ENEMY_KINDS[e.kind];
-      const roams = spec.mountain || spec.mythic; // abroad at any hour
+      const roams = spec.mountain || spec.mythic || spec.wanderer; // abroad at any hour
       const hunting = sea ? this.swimming : roams ? true : night;
       if (away < NOTICE) this.noteCreature(e.kind);
       // what it is after: you, or a villager who is nearer to it than you are
@@ -2630,7 +2842,7 @@ export class Game {
           }
           this.emit('spit', { x: e.x, z: e.z, shot });
         }
-      } else if (hunting && d < (sea ? 11 : spec.mythic ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
+      } else if (hunting && d < (sea ? 11 : spec.mythic || spec.wanderer ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
         // creatures on foot find their way round walls, trees, water and cliffs
         const [ux, uz] = sea ? [dx / d, dz / d] : this.chase(e, quarry.x, quarry.z, dt);
         mx = ux * spec.speed * pace * dt;
@@ -2801,7 +3013,9 @@ export class Game {
     this.record('kill');
     this.noteCreature(e.kind);
     this.journal.slain[e.kind] = (this.journal.slain[e.kind] ?? 0) + 1;
-    if (ENEMY_KINDS[e.kind].mythic) this.toast(`You have slain the ${LORE[e.kind].name}`);
+    const fallen = ENEMY_KINDS[e.kind];
+    if (fallen.mythic || fallen.wanderer) this.toast(`You have slain the ${LORE[e.kind].name} (${TIER_NAMES[fallen.tier]})`);
+    this.quests.slain(e);
     this.giveDrops(LOOT[e.kind] ?? []);
   }
 
@@ -2858,11 +3072,7 @@ export class Game {
     // rain soaks every tilled plot, once when it starts
     const rain = this.raining;
     if (rain && !this.wasRaining) {
-      for (const [key, o] of [...this.world.over]) {
-        if (o.t !== 'soil' || o.wet) continue;
-        const [x, z] = key.split(',').map(Number);
-        this.world.set(x, z, { ...o, wet: true });
-      }
+      this.world.rain();
       this.toast('It starts to rain');
     }
     this.wasRaining = rain;
@@ -2877,7 +3087,7 @@ export class Game {
     // the sea of the volcanic region boils: swimming in it, wading in it or sailing a wooden boat over it
     // scalds, and no gear helps. Only a submarine can cross it.
     const sea = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
-    this.scalding = sea.boiling && this.vehicle?.kind !== 'submarine';
+    this.scalding = sea.boiling && this.vehicle?.kind !== 'submarine' && !this.vehicle?.air; // nor anyone flying over it
     this.scaldTimer = Math.max(0, (this.scaldTimer ?? 0) - dt);
     if (this.scalding && this.scaldTimer <= 0) {
       this.scaldTimer = 0.5;
@@ -2898,6 +3108,7 @@ export class Game {
     }
     this.wildlife.tick(dt);
     this.villagers.tick(dt);
+    this.quests.tick(dt);
     this.encounters.step(this, dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
@@ -2955,7 +3166,12 @@ export class Game {
   }
 
   faint() {
-    const p = this.player;
+    const p = this.player, ridden = this.vehicle;
+    // a plane does not stay up without its pilot: it comes down where it was, to be fetched later
+    if (ridden?.air) {
+      ridden.y = Math.max(WATER_Y, this.topAt(ridden.x, ridden.z));
+      delete ridden.air;
+    }
     p.riding = null;
     const dropped = this.rules.keepPack ? false : this.dropPack();
     const destination = this.wakeCheckpoint();
@@ -2970,7 +3186,7 @@ export class Game {
     p.z = destination.z + 0.5;
     const wakeLevel = destination.l ?? 0;
     const upstairs = wakeLevel > 0 && this.world.getFloor(destination.x, destination.z, wakeLevel);
-    p.y = this.ground(p.x, p.z) + (upstairs ? wakeLevel * STOREY : 0);
+    p.y = isSeat(wakeLevel) ? seatY(wakeLevel) : this.ground(p.x, p.z) + (upstairs ? wakeLevel * STOREY : 0);
     p.vy = 0;
     for (const e of [...this.enemies]) this.removeEnemy(e);
     this.startDay('faint');

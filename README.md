@@ -16,10 +16,14 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 | **Villages** with a hearth, a field and villagers to trade with | **Castles** with an outer ward, a six-storey keep and a hoard |
 | ![Pink and purple trees of the Blossom Grove beside the Autumn Woods](docs/screenshots/blossom-grove.png) | ![A sandy shore with kelp growing in the shallows](docs/screenshots/coast.png) |
 | **Biomes** that run into one another: Blossom Grove and Autumn Woods | **The coast**, with kelp in the shallows and open ocean beyond |
-| ![The inventory beside the crafting list, with recipes in tabs](docs/screenshots/crafting.png) | ![The character sheet with five stats and a three-branch skill tree](docs/screenshots/character-sheet.png) |
-| **Inventory and crafting** (`Tab`) | **Stats and skills** (`K`) |
-| ![The world map showing a continent, its settlements and unexplored land](docs/screenshots/world-map.png) | ![The game on a phone held sideways, with a stick and action buttons](docs/screenshots/phone.png) |
-| **World map** (`M`) with settlements marked | **Touch controls** on a phone |
+| ![First-person view of a field of parked vehicles, with a crosshair and an axe held in the lower right](docs/screenshots/first-person.png) | ![A motorbike, buggy, tractor, car, tank and light aircraft parked on a field, seen from the driver's seat of the car with Fuel and Condition meters](docs/screenshots/vehicles.png) |
+| **First person** (`V`): a crosshair and the held tool, here beside a tractor | **Real-scale vehicles**, with Fuel and Condition meters while you drive |
+| ![The inventory beside the Vehicles tab of the crafting list, open at the light aircraft and its parts](docs/screenshots/crafting.png) | ![The character sheet with five stats, the bonus worn gear adds to each, and a three-branch skill tree](docs/screenshots/character-sheet.png) |
+| **Inventory and crafting** (`Tab`): every vehicle lists its frame and parts | **Stats and skills** (`K`), with what your gear adds shown apart |
+| ![The Enhance tab offering the next rank for a worn copper helmet, chestplate and leather boots](docs/screenshots/armor-enhancement.png) | ![The world map showing a coast, its named settlements and the sea](docs/screenshots/world-map.png) |
+| **Gear upgrades**: three ranks a piece, each adding one to its stat | **World map** (`M`) with settlements marked |
+| ![The game on a phone held sideways, with a stick, action buttons and the view button beside fullscreen](docs/screenshots/phone.png) | |
+| **Touch controls** on a phone | |
 
 ## Features
 
@@ -27,12 +31,20 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 - **Rugged country:** three kinds of land rise out of the gentle lowlands, and their rock is truly three-dimensional: it overhangs, arches over and hollows into caves you can walk through. The Stack Coast has sheer limestone islands and sea stacks joined by arches a boat can pass under. The Tablelands are flat-topped plateaus in tiers, with forest on top. The Canyon Lands are sandstone mesas cut by winding canyons, with rock pillars and natural bridges. Every island, plateau and mesa has a trail to its top.
 - **Mine anything:** every block of ground can be broken, from above, below or the side, with whatever is in your hand; a shovel makes short work of earth and a pickaxe of stone. Under the turf is earth, then stone, with coal, copper, iron and crystal the deeper you go, down to bedrock. Lay earth and stone back as blocks to fill a hole, raise a step or wall off a tunnel. Your tunnels stay yours: nothing follows you into them.
 - **Underground:** step under a close roof and the camera comes down into the tunnel behind you; turn it to look along the passage, up at the roof or down a shaft, and mine what you point at. It is dim down there, dimmer the farther from daylight: hold a torch, or set torches on the floor and the walls. Castle and village ground can be dug like any other.
+- **Live in the rock:** walls, floors, doors, a bed, a chest, a workbench, a campfire and tilled soil all go on the floor of a cave you dug and on ledges and arches of rock, wherever you stand, and a piece is only within reach if its floor is within a storey of your feet. Rock overhead shelters you like a roof. Crops under rock grow only with a torch, lamp, lantern or fire within three tiles, and rain does not reach them. Mine the floor under your things and they come back to your pack.
 - **Deep ores:** below the iron lie silver and gold, then diamond, and starmetal just above the bedrock. Each makes a pickaxe, an axe, a sword and a suit of armour, better and longer-lasting the deeper it came from; diamond and starmetal picks break stone in a single blow, and their armour turns aside more of every hit than copper ever could.
 - **Better gear all round:** armour and clothing take enhancements too: golem plating or diamond studs for more armour, a fur or crystal lining against the cold or the heat, feather padding to move faster. A finished vehicle takes silver, gold or starmetal running gear to go faster, and diamond plating to shield its rider.
 - **First-person view:** press `V`, or use the view button beside fullscreen on a phone, for a Minecraft-like eye-level view with a centred crosshair and the held item in the lower-right. It works on foot, underground, underwater and in every vehicle.
 - **Water:** wade through ponds and shallows and swim in deep water, which drains your energy. Dive under the surface on a limited breath of air. Sea water is too salty to drink.
 - **The sea floor:** kelp, clams with the odd pearl, coral, and iron ore in the deep. Fish to catch, and snappers that hunt swimmers. A diving mask doubles your air.
-- **Vehicles:** a boat to cross open water without tiring, and a submarine that dives, holds its depth, carries its own air and lamp, and keeps sea creatures off you.
+- **A random start:** every new world begins somewhere different: gentle lowland with trees, fresh water and the sea within a walk, never at a settlement's gate, in the water or in a harsh region.
+- **Waking where you last made camp:** fainting no longer always sends you back to the start. You wake at whichever of these happened most recently and is still there: the campfire you last placed or used, the spot where you saw the last dawn, or the bed you last slept in. If a fire or bed is gone, or the spot is blocked, the one before it is used, and the original start is the last resort. The maps and compass mark where you would wake.
+- **Vehicles:** a boat to cross open water without tiring, and a submarine that dives, holds its depth, carries its own air and lamp, and keeps sea creatures off you. On land there are a motorbike, a trail buggy, a tractor, a motor car and a tank.
+- **Real-scale vehicles:** a tile is a metre, and every vehicle is its real size beside you: a 2.2 m motorbike, a 3.2 m buggy, a 4 m tractor, a 4.5 m car, a 5 m boat, a 6.5 m tank and an 8 m submarine. They take up that much ground too: a vehicle is set down, and driven, only where all of it fits, so a tank will not squeeze through a gap a motorbike rides through.
+- **A light aircraft:** build a 9 m, 11 m-wingspan aeroplane from an airframe, landing gear, two wings, an engine, a propeller, flight controls, a fuel tank and a seat. Set the airframe down in a wide clearing. `Space` (or pushing forward) takes off, `Space` climbs, `Shift` sinks, and `F` lands it on whatever ground is below.
+- **Fuel:** everything with an engine has a tank that lasts nine or ten minutes at full speed; the sailboat needs none. Fuel burns only for ground actually covered (and a little for an aircraft's climb), never while parked. Make an empty canister from two iron bars at a workbench, fill it with three coal at a campfire, then hold it beside the vehicle and press `F` for a quarter of a tank; the empty comes back. On an empty tank a vehicle stops, and an aircraft settles to the ground. A vehicle you pick up keeps the fuel and condition it had.
+- **Condition and repair:** a vehicle takes part of every blow meant for its rider (a quarter on an open one, half in a submarine, three quarters in a tank) and wears for it. At nothing it is wrecked: it stops, puts you out somewhere safe, and stays where it is until mended. A repair kit (an iron bar, wood and two fiber at a workbench), held beside it with `F`, restores a quarter of its condition.
+- **Fuel and Condition meters** show while you ride, and the Use prompt beside a vehicle says what `F` will do: Repair, Refuel, Fit part or Board.
 - **Gathering and tools:** pick sticks, stones, flowers, fiber and berries by hand; chop trees with an axe; mine stone, coal and copper with a pickaxe.
 - **Crafting:** a list of recipes in tabs, each showing what it needs against what you have, with a Craft button (Shift makes 10). More recipes unlock beside a workbench or a campfire. Every item icon is rendered from its own voxel model.
 - **See-through cover:** trees and walls between you and the camera thin out around the character, so you never lose sight of them.
@@ -44,10 +56,12 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 - **Glider:** jump from a height and glide. **Weather:** real falling rain with splashes and sound, which waters your fields.
 - **Harsh regions:** the Frozen Wastes and the Volcanic Lands each lie in one place, marked on the world map. The Frozen Wastes cover a whole stretch of land and the sea beside it, frozen into an ice sheet you can walk across. The sea of the Volcanic Lands boils, and only a submarine can cross it. Going in without fur or crystal gear drains your health fast, and the deeper you go the more pieces you need. Snow falls harder toward the heart of the wastes; ash drifts over the volcanoes.
 - **Armor and bags:** woven and copper armor reduce damage and night cold; bags add inventory rows.
+- **Gear stats:** every piece of clothing and armor adds to one fixed stat while worn. Woven pieces give +1 Agility; leather gives +2 (Vitality on the tunic, Agility on cap and boots); fur gives +2 Hardiness; the diving mask +2 Endurance; crystal heat gear +3 Endurance; copper armor +3 (Vitality on the chestplate, Strength on helmet and boots). These sit on top of the points you spend and never use them up; the character sheet shows them apart, as in `Strength 3 (+5 gear)`. Taking gear off never leaves you with more health or energy than you can now hold, and putting it on does not refill you.
+- **Gear upgrades:** in the Enhance tab each worn piece takes three ranks, one at a time, each adding one more to its stat: +1 for a copper bar and a crystal, +2 for two iron bars and a golem core, +3 for a rimeglass, an emberglass and a golem core. The rank stays with the piece through chests, saves and a dropped pack.
 - **Base building:** walls, doors, floors, fences, beds and chests, with a placement preview. Creatures cannot cross walls or step on built floors.
 - **Hunting and light:** hunt deer for meat and hide, and carry a torch to see at night.
 - **Wear and loss:** tools wear out, and fainting leaves your pack where you fell for you to fetch.
-- **Minimap** with markers for home, your dropped pack and nearby creatures.
+- **Minimap** with markers for where you would wake, your dropped pack and nearby creatures.
 - **Sound and music** synthesised in the browser, with volume sliders.
 - **Menu:** worlds, character, settings and controls as tabs, on the title screen and when paused. Three world slots, export / import, volume, and rebindable keys.
 - **Character:** every look is freely combinable, and no option is tied to a gender. Choose five builds and three heights, fourteen hairstyles, facial hair, face details and colours, an accessory, and one of six free starter cuts (Trail Shirt, Layered Tunic, Work Apron, Long Coat, Wrapped Top, Field Vest), with a live preview. Undo, Redo, Randomize and Reset to default are always at hand, and every swatch has a spoken colour name.
@@ -60,7 +74,7 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 - **Accounts:** with cloud storage set up, sign in from the Worlds tab to play the same worlds on your phone, tablet and computer.
 - **Castle roofing** — At a workbench, turn stone floors and fiber into batches of four slate pieces. For a five-tile tower, lay eave slopes and corners around the outside, middle pieces one row inward, and one upper peak in the centre. Use the rotate control (default `T`) to aim each slope uphill. For a long hall, run a ridge along the centre instead. The castle barracks has a roof you can take apart to study, beds below and storage upstairs. The keep’s lookout has a chart table that locates another settlement.
 - **Multi-storey houses:** build up to six storeys. Stairs climb a whole storey the way you face, upper floors rest on what is below, and walls, doors, windows, furniture and roofs go on any storey. Press `[` and `]` (or the Layer buttons on touch) to choose the storey. Indoors, everything overhead lifts out of view. Wood, stone and brick each have walls, floors, stairs and a roof.
-- **Built from parts:** boats, submarines and the land-going trail cart are assembled from hulls, oars, propellers and axles.
+- **Built from parts:** every vehicle, from the boat to the aircraft, starts as a frame set down in the world and takes its parts one at a time. The Vehicles tab lists each one's frame and parts.
 - **Levels, stats and skills:** earn experience from everything you do, up to level 100. Each level gives a stat point (Vitality, Endurance, Hardiness, Strength, Agility) and every third a skill point for a three-branch tree (Survivor, Explorer, Warrior). Press K for the character sheet.
 - **Compass:** a strip across the top shows where the camera looks, with home, your markers and found keepers at their bearings.
 - **Map markers:** click the world map, or right click the minimap, to pin up to five markers. Each one stands in the world as a beam of light with a turning gem, and a tag on screen shows the distance and points the way when it is out of view.
@@ -86,7 +100,10 @@ Gather, craft, farm and build by day. When night falls it gets cold and gloomlin
 | `M` | World map (scroll to zoom) |
 | `C` | Eat |
 | `X` | Drink (next to a pond, or from a flask) |
-| `F` | Use a bed, chest, campfire or workbench; get on or off a boat or submarine |
+| `F` | Use a bed, chest, campfire or workbench; get in or out of a vehicle; beside one, fit its next part, or repair or refuel it with a kit or canister in hand |
+| `Space` / `Shift` in an aircraft | Take off and climb / sink; `F` lands |
+| `Shift` / `Space` in a submarine | Dive / rise |
+| `K` | Character sheet: stats, gear bonuses and skills |
 | `Esc` | Pause |
 
 ## Run it
@@ -100,6 +117,8 @@ npm run dev
 
 Then open http://localhost:5173. Add `?play` to the address to skip the title menu.
 
+The dev server is for developing: vehicles never run out of fuel there (the Fuel meter reads `∞`), and `P` drops you into an aircraft on the spot and removes it again when you land. A production build (`npm run build`, then `npm run preview`) plays as players get it: fuel burns, and an aircraft has to be built.
+
 Other scripts:
 
 ```bash
@@ -109,7 +128,7 @@ npm run build   # production build into dist/
 
 ## Phones and tablets
 
-Hold the device sideways. The left thumb moves the stick; the right thumb has Tool (hold to keep swinging), Place, Use, Jump and Run. The view button beside fullscreen toggles first person. Drag one finger on the world to look around; in first person the centred crosshair is the target. Tap the ground to aim in third person, and pinch to zoom the third-person camera.
+Hold the device sideways. The left thumb moves the stick; the right thumb has Tool (hold to keep swinging), Place, Use, Jump and Run. Beside a vehicle the Use button names what it will do (Board, Fit part, Repair, Refuel), and while you ride it reads Get off, or Land in the air; Jump climbs an aircraft and Run sinks it. The view button beside fullscreen toggles first person. Drag one finger on the world to look around; in first person the centred crosshair is the target. Tap the ground to aim in third person, and pinch to zoom the third-person camera.
 
 ## Cloud storage (optional)
 
