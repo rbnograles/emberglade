@@ -800,6 +800,8 @@ canvas#game { touch-action: none; }
 @media (pointer: coarse) { body:has(#touch-controls .layer:not([hidden])) #goal { display: none; } } /* while building, the layer buttons take the goal's room */
 
 /* ---------- enhancements: a gem on the slot, and the Enhance list ---------- */
+.slot span.rank { right: auto; left: 4px; bottom: auto; top: 1px; font-size: 11px; color: var(--accent); }
+#sheet .stat .gear-bonus { font-style: normal; font-weight: 700; color: var(--accent); }
 .slot .gem { position: absolute; right: 3px; top: 3px; width: 9px; height: 9px; border: 1.5px solid #1e1815; border-radius: 2px; transform: rotate(45deg); }
 #panel .recipe .gem.big { flex: none; width: 26px; height: 26px; margin: 0 10px; border: 2px solid #1e1815; border-radius: 5px; transform: rotate(45deg); }
 #panel .recipe small { display: block; font-size: 12px; opacity: 0.8; margin-bottom: 3px; }

@@ -1116,7 +1116,7 @@ function step(dt) {
   const swimming = game.swimming;
   const riding = game.vehicle;
   playerModel.gliding = game.gliding;
-  const speed = riding ? VEHICLES[riding.kind].speed : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.progress.speedScale;
+  const speed = riding ? VEHICLES[riding.kind].speed : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale;
   if (!panels.open) {
     const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
     if (view.active) fpYaw += turn;

@@ -1,6 +1,7 @@
 import { ITEMS, FLASK_DRINKS, ARMOR_SLOTS } from '../game/items.js';
 import { GOALS } from '../game/goals.js';
-import { xpToNext, MAX_LEVEL } from '../game/progress.js';
+import { xpToNext, MAX_LEVEL, STATS } from '../game/progress.js';
+import { gearBonus, gearRank } from '../game/gear.js';
 import { placeName } from '../world/biomes.js';
 import { HOTBAR, CAN_CAPACITY } from '../game/game.js';
 import { OBJECTS } from '../world/objects.js';
@@ -32,15 +33,17 @@ const hexColor = (n) => '#' + n.toString(16).padStart(6, '0');
 // The item card the themed tooltip draws (see tooltip.js).
 export function tipFor(slot) {
   const def = ITEMS[slot.id], stats = [], e = slot.e && ENHANCEMENTS[slot.e];
+  const gear = gearBonus(slot), rank = gear ? gearRank(slot) : 0;
   if (def.food) stats.push(['Food', '+' + def.food]);
   if (def.water) stats.push(['Water', '+' + def.water]);
   if (def.weapon) stats.push(['Damage', def.weapon]);
   if (def.power) stats.push(['Strength', def.power]);
   if (def.def) stats.push(['Armor', def.def]);
+  if (gear) stats.push([STATS[gear.stat].name, '+' + gear.value]);
   if (def.bag) stats.push(['Slots', def.bag === Infinity ? 'No limit' : '+' + def.bag]);
   if (def.uses) stats.push(['Uses left', `${slot.d ?? def.uses} / ${def.uses}`]);
   return {
-    name: def.name,
+    name: def.name + (rank ? ' +' + rank : ''),
     count: slot.n ?? 1,
     kind: def.armor ? 'Worn on the ' + def.armor : KINDS.find(([key]) => def[key])?.[1] ?? 'Material',
     stats,
@@ -70,8 +73,10 @@ export function secondaryVerb(def) {
 
 // Fills a slot element with an item icon and count. Nothing is rebuilt while the slot holds the same
 // thing, so hovering and transitions are not interrupted by the HUD's regular refresh.
+export const slotSignature = (slot) => (slot ? `${slot.id}|${slot.n}|${slot.d}|${slot.e}|${slot.u}` : '');
+
 export function renderSlot(el, slot) {
-  const sig = slot ? `${slot.id}|${slot.n}|${slot.d}|${slot.e}` : '';
+  const sig = slotSignature(slot);
   const old = el.dataset.sig;
   if (old === sig) return;
   // a new item, or a stack that grew, gives a little bounce
@@ -101,6 +106,13 @@ export function renderSlot(el, slot) {
     gem.className = 'gem';
     gem.style.background = '#' + ENHANCEMENTS[slot.e].color.toString(16).padStart(6, '0');
     el.append(gem);
+  }
+  if (gearRank(slot) && gearBonus(slot)) {
+    // an upgraded piece of gear wears its rank in the corner
+    const rank = document.createElement('span');
+    rank.className = 'rank';
+    rank.textContent = '+' + gearRank(slot);
+    el.append(rank);
   }
   if (slot.n > 1) {
     const n = document.createElement('span');

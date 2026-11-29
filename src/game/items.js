@@ -86,9 +86,9 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   feather: { name: 'Feather', hint: 'From hens and grouse. Balances a tool so it swings faster' },
   bone: { name: 'Bone', hint: 'From larger animals. Used in enhancements' },
   leather: { name: 'Leather', hint: 'Hide cured at a campfire. For armor and grips' },
-  leather_cap: { name: 'Leather cap', armor: 'head', def: 1, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
-  leather_tunic: { name: 'Leather tunic', armor: 'body', def: 2, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
-  leather_boots: { name: 'Leather boots', armor: 'feet', def: 1, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
+  leather_cap: { name: 'Leather cap', armor: 'head', stat: 'agility', tier: 2, def: 1, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
+  leather_tunic: { name: 'Leather tunic', armor: 'body', stat: 'vitality', tier: 2, def: 2, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
+  leather_boots: { name: 'Leather boots', armor: 'feet', stat: 'agility', tier: 2, def: 1, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
   // what creatures leave behind, for enhancing tools and weapons
   gloom_shard: { name: 'Gloom shard', hint: 'From gloomlings. Three make a blade that heals its wielder' },
   brute_tusk: { name: 'Brute tusk', hint: 'From brutes. Adds weight to a weapon' },
@@ -121,7 +121,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   iron_axe: { name: 'Iron axe', tool: 'axe', power: 3, uses: 500, stack: 1, hint: 'LMB: chop trees' },
   iron_pickaxe: { name: 'Iron pickaxe', tool: 'pickaxe', power: 3, uses: 500, stack: 1, hint: 'LMB: mine rocks' },
   iron_sword: { name: 'Iron sword', weapon: 7, uses: 500, stack: 1, hint: 'LMB: attack' },
-  diving_mask: { name: 'Diving mask', armor: 'head', def: 0, air: 2, color: 0x6fc3e8, stack: 1, hint: 'RMB: wear (air lasts twice as long)' },
+  diving_mask: { name: 'Diving mask', armor: 'head', stat: 'endurance', tier: 2, def: 0, air: 2, color: 0x6fc3e8, stack: 1, hint: 'RMB: wear (air lasts twice as long)' },
   torch: { name: 'Torch', light: true, hint: 'Hold it to light your way. RMB: set it on the ground or a wall' },
   roasted_apple: { name: 'Roasted apple', food: 4, hint: 'C or right click: eat' },
   bread: { name: 'Bread', food: 6, hint: 'C or right click: eat' },
@@ -158,20 +158,21 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   glider: { name: 'Glider', glide: true, stack: 1, hint: 'Hold it, jump from a height and hold Space to glide' },
   boat: { name: 'Boat', vehicle: 'boat', stack: 1, hint: 'RMB on water: launch. F next to it: get on' },
   submarine: { name: 'Submarine', vehicle: 'submarine', stack: 1, hint: 'RMB on deep water: launch. F next to it: get in' },
-  // armor: which body slot it goes on, its armor points and the colour shown on the character
-  woven_hat: { name: 'Woven hat', armor: 'head', def: 1, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
-  woven_tunic: { name: 'Woven tunic', armor: 'body', def: 1, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
-  woven_boots: { name: 'Woven boots', armor: 'feet', def: 1, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
+  // armor: which body slot it goes on, its armor points and the colour shown on the character.
+  // stat/tier: the one stat the piece adds to while worn, and how much (see gear.js). Bags have none.
+  woven_hat: { name: 'Woven hat', armor: 'head', stat: 'agility', tier: 1, def: 1, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
+  woven_tunic: { name: 'Woven tunic', armor: 'body', stat: 'agility', tier: 1, def: 1, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
+  woven_boots: { name: 'Woven boots', armor: 'feet', stat: 'agility', tier: 1, def: 1, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
   // gear for the harsh regions: warm pieces for the frozen wastes, cool pieces for the volcanic lands
-  fur_hat: { name: 'Fur hat', armor: 'head', def: 1, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
-  fur_coat: { name: 'Fur coat', armor: 'body', def: 1, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
-  fur_boots: { name: 'Fur boots', armor: 'feet', def: 1, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
-  heat_hood: { name: 'Crystal hood', armor: 'head', def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
-  heat_suit: { name: 'Crystal suit', armor: 'body', def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
-  heat_boots: { name: 'Crystal boots', armor: 'feet', def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
-  copper_helmet: { name: 'Copper helmet', armor: 'head', def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
-  copper_chestplate: { name: 'Copper chestplate', armor: 'body', def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
-  copper_boots: { name: 'Copper boots', armor: 'feet', def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
+  fur_hat: { name: 'Fur hat', armor: 'head', stat: 'hardiness', tier: 2, def: 1, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
+  fur_coat: { name: 'Fur coat', armor: 'body', stat: 'hardiness', tier: 2, def: 1, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
+  fur_boots: { name: 'Fur boots', armor: 'feet', stat: 'hardiness', tier: 2, def: 1, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
+  heat_hood: { name: 'Crystal hood', armor: 'head', stat: 'endurance', tier: 3, def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
+  heat_suit: { name: 'Crystal suit', armor: 'body', stat: 'endurance', tier: 3, def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
+  heat_boots: { name: 'Crystal boots', armor: 'feet', stat: 'endurance', tier: 3, def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
+  copper_helmet: { name: 'Copper helmet', armor: 'head', stat: 'strength', tier: 3, def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
+  copper_chestplate: { name: 'Copper chestplate', armor: 'body', stat: 'vitality', tier: 3, def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
+  copper_boots: { name: 'Copper boots', armor: 'feet', stat: 'strength', tier: 3, def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
 };
 
 export const ARMOR_SLOTS = ['head', 'body', 'feet', 'back'];

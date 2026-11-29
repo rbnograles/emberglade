@@ -2,6 +2,7 @@ import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor } from './progress.js';
+import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
@@ -223,8 +224,8 @@ export class Game {
     // a new character starts with the kit of their class in the pack, and in full health for their stats
     if (startClass) {
       for (const [id, n] of startClass.kit) this.inv.add(id, n);
-      this.player.health = this.progress.maxHealth;
-      this.player.stamina = this.progress.maxStamina;
+      this.player.health = this.maxHealth;
+      this.player.stamina = this.maxStamina;
     }
     // Saves from before bags existed may hold items in slots that now need a bag: pull them forward.
     this.inv.slots.forEach((s, i) => {
@@ -890,8 +891,48 @@ export class Game {
     });
   }
 
-  get maxHealth() { return this.progress.maxHealth; }
-  get maxStamina() { return this.progress.maxStamina; }
+  // What worn gear adds, and the stats everything else is worked out from: permanent points plus gear.
+  // The permanent points in Progress are never changed by what is worn.
+  get gearStats() { return sumGearStats(this.armor.slots); }
+  get effectiveStats() {
+    const gear = this.gearStats;
+    return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id]]));
+  }
+  get maxHealth() { return 10 + this.effectiveStats.vitality * 0.5; }
+  get maxStamina() { return 10 + this.effectiveStats.endurance * 0.5; }
+  get needsScale() { return Math.max(0.2, 1 - this.effectiveStats.hardiness * 0.02); }
+  get damageScale() { return (1 + this.effectiveStats.strength * 0.04) * (this.progress.has('keen_edge') ? 1.15 : 1); }
+  get speedScale() { return 1 + this.effectiveStats.agility * 0.01; }
+
+  // Gear came off or changed: what you have cannot exceed what you can now hold. Putting gear on
+  // raises the ceiling without filling it.
+  clampVitals() {
+    const p = this.player;
+    if (p.health > this.maxHealth) p.health = this.maxHealth;
+    if (p.stamina > this.maxStamina) p.stamina = this.maxStamina;
+  }
+
+  // Raise the piece worn in an armor slot by one rank, for that rank's cost. Returns true when it took.
+  upgradeGear(armorSlot) {
+    const piece = this.armor.slots[armorSlot];
+    if (!piece || !gearBonus(piece)) return false;
+    const next = nextGearUpgrade(piece);
+    if (!next) {
+      this.toast(`${ITEMS[piece.id].name} is fully upgraded`);
+      return false;
+    }
+    if (!Object.entries(next.cost).every(([item, n]) => this.inv.has(item, n))) {
+      this.toast('You do not have what it takes yet');
+      return false;
+    }
+    for (const [item, n] of Object.entries(next.cost)) this.inv.remove(item, n);
+    piece.u = next.rank;
+    this.toast(`${ITEMS[piece.id].name} +${next.rank}`);
+    this.record('enhance');
+    this.emit('inv');
+    this.emit('progress');
+    return true;
+  }
   get mealScale() { return this.progress.has('iron_stomach') ? 1.25 : 1; }
 
   // Experience toward the next level; each level brings a stat point, every third a skill point.
@@ -1224,6 +1265,7 @@ export class Game {
       return false;
     }
     this.updateCapacity();
+    this.clampVitals();
     this.toast(`Wearing ${ITEMS[s.id].name}`);
     this.record(ITEMS[s.id].bag ? 'wear:back' : 'wear:armor');
     this.emit('inv');
@@ -1242,6 +1284,7 @@ export class Game {
     }
     this.cursor = worn;
     this.updateCapacity();
+    this.clampVitals();
     this.emit('inv');
   }
 
@@ -2405,7 +2448,7 @@ export class Game {
     const base = def?.weapon ?? (def?.tool === 'axe' || def?.tool === 'pickaxe' ? 2 : 1);
     const edge = this.held?.e;
     const bonus = edge === 'ember' ? 2 : edge === 'heavy' ? 1 : 0;
-    return (base + bonus) * (edge === 'keen' ? 1.25 : 1) * this.progress.damageScale;
+    return (base + bonus) * (edge === 'keen' ? 1.25 : 1) * this.damageScale;
   }
 
   // Seconds between swings: a feather-balanced tool is quicker.
@@ -2568,7 +2611,7 @@ export class Game {
       const mods = { max: this.maxStamina, regen: this.progress.has('second_wind') ? 1.4 : 1, sprintCost: this.progress.has('pathfinder') ? 0.7 : 1 };
       if (tickStamina(this.player, dt, sprinting, drain, mods)) this.toast('Out of breath. Walk for a moment to recover');
     }
-    const needs = drain * this.progress.needsScale;
+    const needs = drain * this.needsScale;
     if (!this.flying && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: this.progress.has('mender') ? 2 : 1 })) this.faint();
   }
 

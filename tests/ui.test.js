@@ -349,3 +349,43 @@ describe('the run button', () => {
     expect(run.on).toBe(false);
   });
 });
+
+describe('gear presentation', () => {
+  it('shows the fixed stat and rank of a wearable in its tooltip', async () => {
+    const { tipFor } = await import('../src/ui/hud.js');
+    const plain = tipFor({ id: 'copper_helmet', n: 1 });
+    expect(plain.name).toBe('Copper helmet');
+    expect(plain.stats).toContainEqual(['Strength', '+3']);
+    const ranked = tipFor({ id: 'copper_helmet', n: 1, u: 2 });
+    expect(ranked.name).toBe('Copper helmet +2');
+    expect(ranked.stats).toContainEqual(['Strength', '+5']);
+    expect(tipFor({ id: 'woven_bag', n: 1 }).stats.some(([label]) => label === 'Strength')).toBe(false);
+    // a pickaxe's own Strength line is its mining power, not a gear bonus
+    expect(tipFor({ id: 'iron_pickaxe', n: 1 }).stats).toContainEqual(['Strength', 3]);
+  });
+
+  it('redraws a slot when only its rank changes', async () => {
+    const { slotSignature } = await import('../src/ui/hud.js');
+    expect(slotSignature({ id: 'copper_helmet', n: 1 })).not.toBe(slotSignature({ id: 'copper_helmet', n: 1, u: 1 }));
+    expect(slotSignature(null)).toBe('');
+  });
+
+  it('writes base and gear apart on the character sheet', async () => {
+    const { statLine } = await import('../src/ui/sheet.js');
+    expect(statLine('Strength', 6, 2)).toBe('Strength 6 (+2 gear)');
+    expect(statLine('Agility', 4, 0)).toBe('Agility 4');
+  });
+
+  it('describes the next armor upgrade for the Enhance tab', async () => {
+    const { gearUpgradeView } = await import('../src/ui/gear-view.js');
+    const count = (have) => (id) => have[id] ?? 0;
+    expect(gearUpgradeView({ id: 'copper_helmet', n: 1 }, count({ copper_bar: 1, crystal: 1 }))).toEqual({
+      name: 'Copper helmet', rank: 0, stat: 'Strength', now: 3, next: 4, maxed: false, can: true,
+      cost: [['copper_bar', 1, 1], ['crystal', 1, 1]], label: 'Upgrade to +1',
+    });
+    expect(gearUpgradeView({ id: 'copper_helmet', n: 1, u: 1 }, count({ iron_bar: 1 }))).toMatchObject({ rank: 1, now: 4, next: 5, can: false, cost: [['iron_bar', 2, 1], ['golem_core', 1, 0]], label: 'Upgrade to +2' });
+    expect(gearUpgradeView({ id: 'copper_helmet', n: 1, u: 3 }, count({}))).toMatchObject({ rank: 3, now: 6, next: 6, maxed: true, can: false, cost: [], label: 'Fully upgraded' });
+    expect(gearUpgradeView({ id: 'woven_bag', n: 1 }, count({}))).toBe(null);
+    expect(gearUpgradeView(null, count({}))).toBe(null);
+  });
+});
