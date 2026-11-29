@@ -1,5 +1,6 @@
 // Levels, stat points and the skill tree. Pure rules: the Game asks this what the player's bonuses are.
 import { NODE, NODES, MOD_LIMITS, SKILL_SLOTS } from './skilltree.js';
+import { DENIZEN_XP } from './mythics.js';
 export { BRANCHES, NODES as SKILLS, SKILL_SLOTS } from './skilltree.js';
 
 export const MAX_LEVEL = 1000;
@@ -25,9 +26,10 @@ const XP = [
 ];
 export const xpFor = (key) => XP.find(([start]) => key.startsWith(start))?.[1] ?? 0;
 
-// What bringing down a creature is worth, by its tier. The Behemoth is a Mythical worth more than most.
+// What bringing down a creature is worth, by its tier. The Behemoth is a Mythical worth more than most,
+// and each denizen of the countries is worth what its own level is (see mightAt in mythics.js).
 export const KILL_XP = { common: 8, rare: 30, unique: 400, legendary: 4000, mythical: 12000, absolute: 60000 };
-const KILL_XP_OF = { behemoth: 25000 };
+const KILL_XP_OF = { behemoth: 25000, ...DENIZEN_XP };
 export const killXp = (kind, tier) => KILL_XP_OF[kind] ?? KILL_XP[tier] ?? KILL_XP.common;
 
 // Experience needed to go from `level` to the next one: as it always was up to 100, then a slow climb.
