@@ -214,6 +214,19 @@ export class Worldgen {
     return lm && landmarkCovers(lm, x, z) ? lm : null;
   }
 
+  // Every landmark whose anchor is within `radius` tiles (none in a world saved before landmarks).
+  landmarksNear(x, z, radius) {
+    const out = [];
+    if (this.noLandmarks) return out;
+    for (let cz = Math.floor((z - radius) / LCELL); cz <= Math.floor((z + radius) / LCELL); cz++) {
+      for (let cx = Math.floor((x - radius) / LCELL); cx <= Math.floor((x + radius) / LCELL); cx++) {
+        const lm = this.landmarkFor(cx, cz);
+        if (lm && Math.hypot(lm.x - x, lm.z - z) <= radius) out.push(lm);
+      }
+    }
+    return out;
+  }
+
   // One cell of a settlement's or landmark's plan ({ obj, floor, roof }), or null.
   settledCell(x, z) {
     const st = this.settlementAt(x, z);
