@@ -20,6 +20,7 @@ export { CHUNK };
 // How living things move in the wind: sway is how freely, stem the height (above its foot) that stays put.
 const WIND_IN = { tree: { sway: 1, stem: 1.2 }, tallgrass: { sway: 1.8, stem: 0.08 }, flower: { sway: 1.5, stem: 0.08 }, bush: { sway: 0.45, stem: 0.25 }, bush_bare: { sway: 0.45, stem: 0.25 }, kelp: { sway: 1.6, stem: 0.1 } };
 const RADIUS = 3;
+export const FLY_RADIUS = 8; // chunks kept built round an aircraft in the air
 
 export function toGeometry({ pos, norm, col, idx, sway, rock }) {
   const g = new THREE.BufferGeometry();
@@ -183,8 +184,11 @@ export class Chunks {
     });
   }
 
-  // budget: how many missing chunks to build this frame
-  update(px, pz, budget = 2) {
+  // budget: how many missing chunks to build this frame, and ms: the time they may take between
+  // them (one is always built if any is missing). radius: how many chunks out from the player's
+  // own are kept built (more from the air, where the view reaches much further).
+  // Afterwards this.reach is how far out, in tiles, the world round the player is all built.
+  update(px, pz, budget = 2, radius = RADIUS, ms = Infinity) {
     const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
     // Under a roof or the floor of the storey above, hide what is overhead so the room can be seen.
     const tx = Math.floor(px), tz = Math.floor(pz), level = this.game.playerLevel;
@@ -194,16 +198,23 @@ export class Chunks {
       if (l > 0) this.storeyGroups[l].visible = !(covered && l > level);
     }
     const missing = [];
-    for (let dz = -RADIUS; dz <= RADIUS; dz++) {
-      for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
         if (!this.map.has(ccx + dx + ',' + (ccz + dz))) missing.push([dx * dx + dz * dz, ccx + dx, ccz + dz]);
       }
     }
     missing.sort((a, b) => a[0] - b[0]);
-    for (const [, cx, cz] of missing.slice(0, budget)) this.create(cx, cz);
+    const start = performance.now();
+    let built = 0;
+    while (built < Math.min(budget, missing.length) && (built === 0 || performance.now() - start < ms)) {
+      const [, cx, cz] = missing[built++];
+      this.create(cx, cz);
+    }
+    // the nearest chunk still to build, less the way across the player's own chunk
+    this.reach = (built < missing.length ? Math.max(0, Math.sqrt(missing[built][0]) - 1.2) : radius) * CHUNK;
 
     for (const [key, c] of this.map) {
-      if (Math.abs(c.cx - ccx) > RADIUS + 1 || Math.abs(c.cz - ccz) > RADIUS + 1) {
+      if (Math.abs(c.cx - ccx) > radius + 1 || Math.abs(c.cz - ccz) > radius + 1) {
         this.scene.remove(c.terrain, c.water, c.lava, c.objects);
         c.terrain.geometry.dispose();
         c.water.geometry.dispose();
