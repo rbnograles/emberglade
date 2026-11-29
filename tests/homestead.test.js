@@ -13,7 +13,7 @@ import { tickSurvival, tickStamina } from '../src/game/survival.js';
 import { STOREY } from '../src/world/worldstate.js';
 import { ENHANCEMENTS, LOOT, fits } from '../src/game/enhance.js';
 import { MYTHICS_OF, LORE } from '../src/game/mythics.js';
-import { BIOMES } from '../src/world/biomes.js';
+import { BIOMES, SEABED } from '../src/world/biomes.js';
 import { ENEMY_RIGS } from '../src/render/creatures.js';
 import { ROLES, villagersOf } from '../src/game/villagers.js';
 import { Worldgen } from '../src/world/worldgen.js';
@@ -193,11 +193,89 @@ describe('house', () => {
 });
 
 describe('vehicles', () => {
-  it('builds boats, submarines and carts from parts', () => {
-    expect(recipeFor('boat').shapeless.sort()).toEqual(['hull', 'oar']);
-    expect(recipeFor('submarine').shapeless.sort()).toEqual(['pressure_hull', 'propeller']);
-    expect(recipeFor('trail_cart').shapeless.sort()).toEqual(['axle', 'axle', 'hull']);
-    for (const part of ['hull', 'oar', 'pressure_hull', 'propeller', 'axle']) expect(recipeFor(part), part).toBeTruthy();
+  it('builds a vehicle the long way: a frame first, then every part fitted in its order', () => {
+    for (const kind of ['boat', 'submarine', 'trail_cart']) {
+      const spec = VEHICLES[kind];
+      expect(recipeFor(kind), kind).toBeFalsy(); // nothing comes ready-made from the workbench
+      expect(recipeFor(spec.frame), spec.frame).toBeTruthy();
+      expect(ITEMS[spec.frame].vehicle).toBe(kind);
+      expect(ITEMS[spec.frame].frame).toBe(true);
+      expect(spec.parts.length).toBeGreaterThanOrEqual(4);
+      for (const [part, n] of spec.parts) {
+        expect(recipeFor(part), part).toBeTruthy();
+        expect(n).toBeGreaterThan(0);
+      }
+    }
+    // a car has wheels on axles and an engine; a submarine has an engine and a screw
+    expect(VEHICLES.trail_cart.parts.map(([id]) => id)).toEqual(expect.arrayContaining(['axle', 'engine', 'steering_wheel', 'seat']));
+    expect(VEHICLES.submarine.parts.map(([id]) => id)).toEqual(expect.arrayContaining(['engine', 'propeller', 'ballast_tank']));
+    expect(recipeFor('axle').shapeless.filter((id) => id === 'wheel').length).toBe(2);
+
+    const g = newGame();
+    g.spawnTimer = Infinity;
+    const [x, z] = clearing(g, 6);
+    standAt(g, x, z + 2);
+    hold(g, 'chassis');
+    g.secondary(x + 1, z + 2, true);
+    const v = g.vehicles[0];
+    expect(v.kind).toBe('trail_cart');
+    expect(v.stage).toBe(0);
+    expect(g.board()).toBe(false); // nothing to drive yet
+    expect(g.fitPart(v)).toBe(false); // and no parts to hand
+    const parts = VEHICLES.trail_cart.parts;
+    g.inv.add(parts[1][0], parts[1][1]);
+    expect(g.fitPart(v)).toBe(false); // the second part will not go on before the first
+    g.inv.add(parts[0][0], parts[0][1] - 1);
+    expect(g.fitPart(v)).toBe(parts[0][1] === 1); // and not with too few of them
+    g.inv.add(parts[0][0], 1);
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 1) g.inv.add(parts[i][0], parts[i][1]);
+      if (v.stage !== undefined && v.stage === i) expect(g.fitPart(v), parts[i][0]).toBe(true);
+    }
+    expect(v.stage).toBeUndefined(); // finished
+    for (const [part] of parts) expect(g.inv.count(part), part).toBe(0);
+    expect(g.board()).toBe(true);
+    g.dismount();
+    g.pickupVehicle(v);
+    expect(g.inv.count('trail_cart')).toBe(1); // a finished one is carried whole
+
+    // one taken apart half-built gives back its frame and what was fitted
+    hold(g, 'chassis');
+    g.secondary(x + 1, z + 2, true);
+    const half = g.vehicles[0];
+    g.inv.add(parts[0][0], parts[0][1]);
+    expect(g.fitPart(half)).toBe(true);
+    expect(half.stage).toBe(1);
+    g.pickupVehicle(half);
+    expect(g.vehicles.length).toBe(0);
+    expect(g.inv.count('chassis')).toBe(1);
+    expect(g.inv.count(parts[0][0])).toBe(parts[0][1]);
+  });
+
+  it('has a sculpture for every stage of every build, and they are the size of real vehicles', () => {
+    const world = buildModels();
+    const span = (model, axis) => {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = axis; i < model.pos.length; i += 3) { lo = Math.min(lo, model.pos[i]); hi = Math.max(hi, model.pos[i]); }
+      return hi - lo;
+    };
+    for (const [kind, spec] of Object.entries(VEHICLES)) {
+      if (!spec.parts) continue;
+      let last = 0;
+      for (let stage = 0; stage < spec.parts.length; stage++) {
+        const model = world.get(kind + '@' + stage);
+        expect(model, kind + '@' + stage).toBeTruthy();
+        expect(model.pos.length, kind + '@' + stage).toBeGreaterThan(last); // each part adds something to see
+        last = model.pos.length;
+      }
+      expect(world.get(kind).pos.length).toBeGreaterThan(last);
+    }
+    // a person here is about half a tile wide and a tile and a half tall
+    expect(span(world.get('trail_cart'), 0)).toBeGreaterThan(2.4);
+    expect(span(world.get('trail_cart'), 2)).toBeGreaterThan(1.3);
+    expect(span(world.get('boat'), 0)).toBeGreaterThan(3);
+    expect(span(world.get('submarine'), 0)).toBeGreaterThan(3.8);
+    expect(span(world.get('submarine'), 0)).toBeGreaterThan(span(world.get('boat'), 0));
   });
 
   it('drives a cart over land, faster than walking, and not into water', () => {
@@ -410,6 +488,38 @@ describe('map markers', () => {
     expect(new Set(g.markers.map((m) => m.color)).size).toBe(5);
     const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
     expect(again.markers).toEqual(g.markers);
+  });
+});
+
+describe('treasure chests', () => {
+  it('lie in the wild and on the seabed, pay out once and stay behind empty', () => {
+    const world = buildModels();
+    for (const id of ['treasure_chest', 'sunken_chest', 'treasure_open']) expect(world.get(id), id).toBeTruthy();
+    expect(OBJECTS.treasure_chest.hoard.length).toBeGreaterThan(3);
+    expect(OBJECTS.sunken_chest.hoard.some(([id]) => id === 'pearl')).toBe(true);
+    for (const biome of ['meadow', 'autumn', 'blossom', 'pine', 'sand', 'mountain']) {
+      expect(BIOMES[biome].spawn.some(([id]) => id === 'treasure_chest'), biome).toBe(true);
+    }
+    expect(SEABED.mid.some(([id]) => id === 'sunken_chest')).toBe(true);
+    expect(SEABED.deep.some(([id]) => id === 'sunken_chest')).toBe(true);
+
+    const g = newGame();
+    const [x, z] = clearing(g, 2);
+    standAt(g, x + 1, z + 1);
+    g.world.set(x, z, { t: 'treasure_chest' });
+    expect(g.interact(x, z)).toBe(true);
+    const coins = g.inv.count('coin');
+    expect(coins).toBeGreaterThanOrEqual(6);
+    expect(g.world.get(x, z).t).toBe('treasure_open'); // the empty chest stays where it was found
+    g.interact(x, z);
+    expect(g.inv.count('coin')).toBe(coins); // nothing more to take
+    expect(OBJECTS.treasure_open.hoard).toBeUndefined();
+
+    // rare: a handful in a wide stretch of country, not one behind every tree
+    let found = 0;
+    for (let tz = -150; tz < 150; tz++) for (let tx = -150; tx < 150; tx++) if (g.gen.object(tx, tz)?.t === 'treasure_chest') found++;
+    expect(found).toBeGreaterThan(0);
+    expect(found).toBeLessThan(90);
   });
 });
 

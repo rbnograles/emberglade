@@ -1,5 +1,6 @@
 import { BIOMES, SHORE, WATER_COLORS, roofColour } from '../world/biomes.js';
 import { KEEPER_BY_ID } from '../game/keepers.js';
+import { ITEMS } from '../game/items.js';
 
 const CELLS = 300; // map cells across
 const PX = 2; // canvas pixels per cell
@@ -135,7 +136,7 @@ export class BigMap {
   drawMarkers() {
     const g = this.game, p = g.player, c = this.ctx;
     c.putImageData(this.terrain, 0, 0);
-    for (const v of g.vehicles) this.marker(v.x, v.z, '#ff9a3a', v.kind === 'boat' ? 'Boat' : 'Submarine');
+    for (const v of g.vehicles) this.marker(v.x, v.z, '#ff9a3a', ITEMS[v.kind]?.name ?? 'Vehicle');
     if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack');
     this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
     if (p.bed) this.marker(p.bed.x + 0.5, p.bed.z + 0.5, '#ffd24a', 'Bed');

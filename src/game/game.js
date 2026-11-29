@@ -40,10 +40,12 @@ const FLOAT_SINK = 0.95; // how far below the surface a swimmer's feet hang
 const BANK_LIP = 1.45; // bank height you can climb out of the water onto
 const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under water
 // float: hull height relative to the water surface. seat: where the rider sits relative to the hull.
+// frame: the item set down to begin the build. parts: [item, how many], fitted in this order; a
+// vehicle in the world carries `stage`, the number of steps done, until the last part is on.
 export const VEHICLES = {
-  trail_cart: { speed: 8, land: true, seat: 0.45 },
-  boat: { speed: 6.2, dive: false, float: -0.2, seat: 0.25 },
-  submarine: { speed: 5, dive: true, float: -0.75, seat: 0 },
+  trail_cart: { speed: 8, land: true, seat: 0.64, frame: 'chassis', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
+  boat: { speed: 6.2, dive: false, float: -0.2, seat: 0.32, frame: 'hull', parts: [['sail', 1], ['rudder', 1], ['oar', 2], ['seat', 1]] },
+  submarine: { speed: 5, dive: true, float: -0.75, seat: 0, frame: 'pressure_hull', parts: [['ballast_tank', 2], ['engine', 1], ['propeller', 1], ['rudder', 1], ['viewport', 1]] },
   // for developers only (see devPlane): flies over everything, fast, at whatever height it is left
   plane: { speed: 40, fly: true, seat: 0.3 },
 };
@@ -359,8 +361,11 @@ export class Game {
       return false;
     }
     this.inv.removeAt(this.selected, 1);
-    this.vehicles.push({ id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : WATER_Y + VEHICLES[kind].float, dir: 0 });
-    this.toast(`${ITEMS[held.id].name} launched. Press F next to it to get ${kind === 'boat' ? 'on' : 'in'}`);
+    const v = { id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : WATER_Y + VEHICLES[kind].float, dir: 0 };
+    if (ITEMS[held.id].frame) v.stage = 0; // only the frame so far
+    this.vehicles.push(v);
+    this.toast(v.stage === 0 ? `${ITEMS[held.id].name} set down. ${this.partNote(v)}`
+      : `${ITEMS[held.id].name} launched. Press F next to it to get ${kind === 'boat' ? 'on' : 'in'}`);
     this.record('place:' + kind);
     this.emit('inv');
     return true;
@@ -412,8 +417,40 @@ export class Game {
     return true;
   }
 
+  // ---- building a vehicle: the frame stands in the world and takes its parts one at a time ----
+  // What an unfinished vehicle is waiting for, [item, how many], or null once it is whole.
+  nextPart(v) { return v.stage === undefined ? null : VEHICLES[v.kind].parts[v.stage] ?? null; }
+
+  partNote(v) {
+    const next = this.nextPart(v);
+    if (!next) return '';
+    const [id, n] = next, name = ITEMS[id].name.toLowerCase();
+    return `Next: ${n > 1 ? n + ' × ' : ''}${name} (you have ${this.inv.count(id)}). Stand by it and press F`;
+  }
+
+  // Fit the next part from the inventory. Returns true if it went on.
+  fitPart(v = this.vehicleNear()) {
+    const next = v && this.nextPart(v);
+    if (!next) return false;
+    const [id, n] = next;
+    if (!this.inv.has(id, n)) {
+      this.toast(this.partNote(v));
+      return false;
+    }
+    this.inv.remove(id, n);
+    v.stage++;
+    const done = v.stage >= VEHICLES[v.kind].parts.length;
+    if (done) delete v.stage;
+    this.toast(done ? `${ITEMS[v.kind].name} finished! Press F to get ${v.kind === 'boat' ? 'on' : 'in'}`
+      : `Fitted the ${ITEMS[id].name.toLowerCase()}. ${this.partNote(v)}`);
+    this.record(done ? 'build:' + v.kind : 'fit:' + id);
+    this.emit('inv');
+    this.emit('built', { kind: v.kind, done });
+    return true;
+  }
+
   board(v = this.vehicleNear()) {
-    if (!v || this.player.riding) return false;
+    if (!v || this.player.riding || v.stage !== undefined) return false;
     const p = this.player;
     p.riding = v.id;
     p.x = v.x;
@@ -459,12 +496,17 @@ export class Game {
   // Take a vehicle you are not riding back into the inventory.
   pickupVehicle(v) {
     if (this.player.riding === v.id) return false;
-    if (this.inv.add(v.kind, 1) > 0) {
+    // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
+    const spec = VEHICLES[v.kind];
+    const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
+    const free = this.inv.slots.slice(0, this.capacity).filter((s) => !s).length;
+    if (free < pieces.length) {
       this.toast('Inventory full');
       return false;
     }
+    for (const [id, n] of pieces) this.inv.add(id, n);
     this.vehicles.splice(this.vehicles.indexOf(v), 1);
-    this.toast(`Picked up the ${ITEMS[v.kind].name.toLowerCase()}`);
+    this.toast(v.stage === undefined ? `Picked up the ${ITEMS[v.kind].name.toLowerCase()}` : `Took the ${ITEMS[spec.frame].name.toLowerCase()} apart`);
     this.emit('inv');
     return true;
   }
@@ -1807,7 +1849,7 @@ export class Game {
     }
     if (OBJECTS[obj.t].hoard) {
       // a one-time treasure: it is gone for good once opened
-      this.world.set(tx, tz, { t: 'empty' });
+      this.world.set(tx, tz, { t: OBJECTS[obj.t].opens ?? 'empty' });
       this.toast(OBJECTS[obj.t].name + ' opened!');
       this.giveDrops(OBJECTS[obj.t].hoard);
       this.record('hoard');

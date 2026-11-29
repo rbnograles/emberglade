@@ -720,7 +720,8 @@ export class Vehicles {
   constructor(scene, game, models) {
     this.scene = scene;
     this.game = game;
-    this.geometries = { trail_cart: toGeometry(models.trail_cart), boat: toGeometry(models.boat), submarine: toGeometry(models.submarine), plane: toGeometry(models.plane) };
+    this.models = models; // the world's sculptures: 'boat' whole, 'boat@2' with two steps of its build done
+    this.geometries = new Map();
     this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.meshes = new Map();
   }
@@ -729,13 +730,16 @@ export class Vehicles {
     const seen = new Set();
     for (const v of this.game.vehicles) {
       seen.add(v.id);
+      const look = v.stage === undefined ? v.kind : v.kind + '@' + v.stage;
+      if (!this.geometries.has(look)) this.geometries.set(look, toGeometry(this.models.get(look) ?? this.models.get(v.kind)));
       let mesh = this.meshes.get(v.id);
       if (!mesh) {
-        mesh = new THREE.Mesh(this.geometries[v.kind], this.material);
+        mesh = new THREE.Mesh(this.geometries.get(look), this.material);
         mesh.castShadow = true;
         this.scene.add(mesh);
         this.meshes.set(v.id, mesh);
       }
+      mesh.geometry = this.geometries.get(look); // a part fitted since the last frame shows at once
       // a boat rocks gently on the water
       const bob = v.kind === 'boat' ? Math.sin(clock * 2 + v.id) * 0.04 : 0;
       mesh.position.set(v.x, v.y + bob, v.z);
