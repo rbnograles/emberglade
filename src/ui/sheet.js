@@ -149,6 +149,7 @@ export class Sheet {
       ['Armor', `${g.defense} (turns aside ${pct(armourBlock(g.defense))})`],
       ['Take less damage', pct(g.mod('guard'))],
       ['Dodge', pct(g.mod('dodge'))],
+      ['Guild rank', `${g.guild.rank} · +${Math.round(g.guild.xpBonus * 100)}% experience`],
       ['Against great creatures', `+${pct(g.mod('great'))} damage, ${pct(g.mod('greatGuard'))} less taken`],
     ];
     for (const [k, v] of lines) {

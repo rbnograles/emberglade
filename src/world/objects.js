@@ -51,6 +51,8 @@ export const OBJECTS = {
   crest_wall: { name: 'Castle crest', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   rose_window: { name: 'Rose window', block: true, hp: 3, tool: null, pickR: 0.75, item: 'window' },
   chart_table: { ...placed('Chart table', 0.35), item: 'chart_table' },
+  // the Adventurers' Guild's notice board (see game/guild.js): laid by the world and never broken
+  guild_board: { ...placed('Guild board', 0.35), hp: Infinity, guild: true },
   table: { ...placed('Kitchen table', 0.35), item: 'table' },
   chair: { ...placed('Oak chair', 0.35), item: 'chair' },
   shelf: { ...placed('Bookcase', 0.35), item: 'shelf' },

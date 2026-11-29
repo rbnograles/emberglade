@@ -27,6 +27,7 @@ export function objectToolVerb(tool, obj) {
   if (def.pick && !(obj.t === 'bush' && tool === 'axe')) return obj.t === 'bush' ? 'Gather berries' : 'Pick up';
   if (def.tool === 'axe') return 'Chop';
   if (def.tool === 'pickaxe') return 'Mine';
+  if (def.guild) return 'Tool'; // the guild's board stays where it is
   return obj.placed ? 'Take' : 'Tool';
 }
 
@@ -314,9 +315,11 @@ export class Hud {
     const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.current;
     const lines = [...(dis ? [`Disaster|The ${dis.name} is attacking ${dis.placeName}|defend`] : []), ...jobs.map((q) => {
       const [done, of] = g.quests.progress(q);
-      const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? 'done: go back' : `${done}/${of}`;
+      const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
-      return `${q.giver}, ${q.village}${step}|${q.text}|${state}`;
+      // a guild quest names its rank; an Elder's chain, its story
+      const who = q.guild ? `${q.trial ? 'Guild trial' : 'Guild'} · rank ${q.rank}` : q.elder ? `${q.title} · rank ${q.rank}` : `${q.giver}, ${q.village}`;
+      return `${who}${step}|${q.text}|${state}`;
     })].join('\n');
     if (quests.dataset.lines !== lines) {
       quests.dataset.lines = lines;

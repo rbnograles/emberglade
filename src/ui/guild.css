@@ -1,0 +1,40 @@
+/* ---------- the Adventurers' Guild and the Elders ---------- */
+.rank-badge { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 5px; font-size: 13px; font-weight: 900; letter-spacing: -0.5px; color: #1e1a17; background: var(--rank); border-radius: 7px; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25); flex: none; }
+.rank-badge.big { min-width: 58px; height: 58px; font-size: 26px; border-radius: 14px; }
+
+.guild-window { width: min(760px, 95vw); }
+.guild-window .rank-card { display: flex; align-items: center; gap: 14px; margin: 10px 0 14px; padding: 12px; background: rgba(255, 246, 227, 0.06); border: 2px solid rgba(255, 246, 227, 0.12); border-radius: 14px; flex-wrap: wrap; }
+.guild-window .rank-info { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 5px; }
+.guild-window .rank-info small, .guild-window .rank-act small { font-size: 12px; opacity: 0.75; }
+.guild-window .merit-bar { height: 8px; background: rgba(0, 0, 0, 0.35); border-radius: 4px; overflow: hidden; }
+.guild-window .merit-bar span { display: block; height: 100%; background: linear-gradient(90deg, #8be06a, #f2c94c); }
+.guild-window .rank-act { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 260px; }
+.guild-window h2 { display: flex; align-items: center; gap: 8px; }
+.guild-window .carried { margin-bottom: 12px; }
+.guild-window .carried-row { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: center; padding: 8px 10px; margin-bottom: 6px; background: rgba(255, 246, 227, 0.07); border: 2px solid transparent; border-radius: 10px; }
+.guild-window .carried-row.ready { border-color: rgba(139, 224, 106, 0.6); }
+.guild-window .carried-row .text { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.3; }
+.guild-window .carried-row .state { font-size: 12px; font-weight: 700; color: #b9ef95; white-space: nowrap; }
+.guild-window .carried-row .foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.guild-window .carried-row .buttons { display: flex; gap: 6px; }
+.guild-window .pay { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; flex-wrap: wrap; }
+.guild-window .pay img { width: 18px; height: 18px; }
+.guild-window .pay i { font-style: normal; padding: 1px 6px; border-radius: 6px; background: rgba(255, 246, 227, 0.08); }
+.guild-window .pay .xp { color: #b9ef95; }
+.guild-window .pay .merit { color: #9fcbff; }
+.guild-window .board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+.guild-window .quest-card { display: flex; flex-direction: column; gap: 6px; padding: 9px; background: rgba(255, 246, 227, 0.06); border: 2px solid color-mix(in srgb, var(--rank, #888) 55%, transparent); border-radius: 12px; }
+.guild-window .quest-card.gone { place-items: center; justify-content: center; min-height: 90px; font-size: 12px; opacity: 0.4; border-style: dashed; border-color: rgba(255, 246, 227, 0.2); text-align: center; }
+.guild-window .quest-card .what { margin: 0; flex: 1; font-size: 13px; line-height: 1.3; }
+.guild-window .card-top { display: flex; align-items: center; gap: 8px; }
+.guild-window .card-top .kind { font-size: 11px; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.7; }
+.guild-window .card-top h2 { margin: 0; }
+.guild-window .chain-story .steps { margin: 8px 0; padding-left: 22px; font-size: 13px; line-height: 1.45; }
+.guild-window .chain-story .steps li { opacity: 0.6; }
+.guild-window .chain-story .steps li.done { opacity: 0.45; text-decoration: line-through; }
+.guild-window .chain-story .steps li.now { opacity: 1; font-weight: 700; color: var(--accent); }
+.guild-window .chain-story .steps li em { font-style: normal; font-weight: 600; color: #b9ef95; }
+.guild-window .chain-story .end { margin: 6px 0 2px; font-size: 12px; opacity: 0.75; }
+.guild-window .chain-story .note { display: block; margin-top: 6px; font-size: 11px; opacity: 0.65; }
+.guild-window .quest-buttons { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.guild-window .rest, .guild-window .thanks { font-size: 13px; opacity: 0.8; }

@@ -578,6 +578,38 @@ export class PlayerModel {
   }
 }
 
+// The mark over an Elder or a guild master: '!' when they have something to give (a story not yet
+// taken; the guild's work), '?' when something is ready for them, '' while a story is under way.
+export function questMark(game, v) {
+  const qs = game.quests;
+  if (v.role === 'elder') {
+    const q = qs.active.get('chain:' + v.id);
+    return !q ? '!' : q.type === 'fetch' && qs.ready(q) ? '?' : '';
+  }
+  const trial = game.guild.trial;
+  return (trial && qs.ready(trial)) || qs.list.some((q) => q.guild && !q.trial && qs.ready(q)) ? '?' : '!';
+}
+
+// A gold '!' or '?' drawn once onto a little canvas, for the sprite that floats over a quest giver.
+const MARKS = {};
+function markMaterial(text) {
+  if (MARKS[text]) return MARKS[text];
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.font = '900 54px Nunito, sans-serif';
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.lineWidth = 8;
+  x.strokeStyle = '#3b2a12';
+  x.strokeText(text, 32, 34);
+  x.fillStyle = text === '?' ? '#8be06a' : '#f2c94c';
+  x.fillText(text, 32, 34);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return (MARKS[text] = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false }));
+}
+
 // Villagers: one figure per entry in game.villagers.list, built like the player in that villager's own colours.
 const FIGURE_REACH = 110; // tiles: villagers further from the player than this are not drawn
 export class VillagerFigures {
@@ -586,6 +618,21 @@ export class VillagerFigures {
     this.game = game;
     this.itemModels = itemModels;
     this.shown = new Map(); // villager id -> PlayerModel
+  }
+
+  // Float a '!' or '?' over a figure (bobbing gently), or take it away for ''.
+  mark(model, text) {
+    if (!model.markSprite) {
+      model.markSprite = new THREE.Sprite(markMaterial('!'));
+      model.markSprite.scale.set(0.7, 0.7, 1);
+      model.markSprite.renderOrder = 7;
+      model.group.add(model.markSprite);
+    }
+    const s = model.markSprite;
+    s.visible = !!text;
+    if (!text) return;
+    if (s.material !== markMaterial(text)) s.material = markMaterial(text);
+    s.position.y = 2.35 + Math.sin(performance.now() / 300) * 0.08;
   }
 
   update(dt) {
@@ -612,6 +659,7 @@ export class VillagerFigures {
       if (v.archer) model.setDraw(v.draw);
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
+      if (v.role === 'elder' || v.role === 'guildmaster') this.mark(model, questMark(g, v));
     }
     for (const [id, model] of this.shown) {
       if (alive.has(id)) continue;
