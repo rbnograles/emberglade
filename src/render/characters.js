@@ -144,48 +144,93 @@ export class PlayerModel {
     }
     // Reusable cloth layers combine into all starter cuts and craftable designs. They sit outside
     // the base clothes and inside protective armor, so cosmetics never replace survival gear.
+    // Every colour comes as a shadow, a mid and a light tone (primary, primaryDark, primaryLight and so on),
+    // so a flat panel reads as cloth with depth rather than one slab, and each piece stays visible against
+    // the body it sits on.
     const outfitPart = (mesh, channel = 'primary', under = '') => {
       mesh.userData.outfitChannel = channel;
       return some(mesh, under);
     };
-    const collar = outfitPart(part(0.55, 0.09, 0.38, shirt, 0, 1.01, 0), 'secondary');
-    const highCollar = outfitPart(part(0.58, 0.2, 0.4, shirt, 0, 1.08, -0.01), 'secondary');
+    const tilt = (mesh, x = 0, y = 0, z = 0) => {
+      mesh.rotation.set(x, y, z);
+      return mesh;
+    };
+    // pieces that swing with a limb rather than stand still on the body
+    const onLimb = (limbPivot, mesh) => {
+      limbPivot.add(mesh);
+      return mesh;
+    };
+    const collar = outfitPart(part(0.55, 0.09, 0.38, shirt, 0, 1.01, 0), 'secondaryLight');
+    const highCollar = outfitPart(part(0.58, 0.2, 0.4, shirt, 0, 1.08, -0.01), 'secondaryLight');
+    const ruff = outfitPart(part(0.7, 0.13, 0.52, shirt, 0, 1.04, 0), 'secondaryLight');
     const panel = outfitPart(part(0.34, 0.4, 0.04, shirt, 0, 0.78, 0.185), 'secondary');
-    const vestL = outfitPart(part(0.2, 0.48, 0.04, shirt, -0.14, 0.76, 0.185));
-    const vestR = outfitPart(part(0.2, 0.48, 0.04, shirt, 0.14, 0.76, 0.185));
-    const sash = outfitPart(part(0.62, 0.1, 0.04, accent, 0, 0.73, 0.19), 'accent');
-    sash.rotation.z = -0.34;
-    const belt = outfitPart(part(0.56, 0.09, 0.36, accent, 0, 0.57, 0), 'accent');
+    const vestL = outfitPart(part(0.2, 0.48, 0.04, shirt, -0.14, 0.76, 0.185), 'primaryDark');
+    const vestR = outfitPart(part(0.2, 0.48, 0.04, shirt, 0.14, 0.76, 0.185), 'primaryDark');
+    const sash = tilt(outfitPart(part(0.62, 0.1, 0.04, accent, 0, 0.73, 0.19), 'accentLight'), 0, 0, -0.34);
+    const belt = outfitPart(part(0.56, 0.09, 0.36, accent, 0, 0.57, 0), 'accentDark');
     const apron = outfitPart(part(0.46, 0.55, 0.04, shirt, 0, 0.57, 0.19), 'secondary');
-    const tailL = outfitPart(part(0.23, 0.5, 0.06, shirt, -0.13, 0.34, -0.18));
-    const tailR = outfitPart(part(0.23, 0.5, 0.06, shirt, 0.13, 0.34, -0.18));
+    const tailL = outfitPart(part(0.23, 0.5, 0.06, shirt, -0.13, 0.34, -0.18), 'primaryDark');
+    const tailR = outfitPart(part(0.23, 0.5, 0.06, shirt, 0.13, 0.34, -0.18), 'primaryDark');
     const cape = outfitPart(part(0.58, 0.66, 0.05, shirt, 0, 0.67, -0.22), 'secondary');
+    // the cape widens toward its hem, so the figure has a bell shape from behind
+    const capeLow = outfitPart(part(0.8, 0.3, 0.05, shirt, 0, 0.34, -0.25), 'secondaryDark');
     const shoulderL = outfitPart(part(0.25, 0.14, 0.32, accent, -0.34, 0.98, 0), 'accent');
     const shoulderR = outfitPart(part(0.25, 0.14, 0.32, accent, 0.34, 0.98, 0), 'accent');
-    const cuffL = outfitPart(part(0.18, 0.12, 0.25, shirt, -0.34, 0.58, 0), 'secondary');
-    const cuffR = outfitPart(part(0.18, 0.12, 0.25, shirt, 0.34, 0.58, 0), 'secondary');
-    const trimL = outfitPart(part(0.05, 0.5, 0.025, accent, -0.24, 0.76, 0.205), 'accent');
-    const trimR = outfitPart(part(0.05, 0.5, 0.025, accent, 0.24, 0.76, 0.205), 'accent');
-    const pocketL = outfitPart(part(0.13, 0.14, 0.035, accent, -0.14, 0.58, 0.205), 'accent');
-    const pocketR = outfitPart(part(0.13, 0.14, 0.035, accent, 0.14, 0.58, 0.205), 'accent');
-    const brooch = outfitPart(part(0.11, 0.11, 0.07, accent, 0, 0.98, 0.21), 'accent');
-    const hood = outfitPart(part(0.56, 0.24, 0.48, shirt, 0, 1.42, -0.04), 'secondary', 'helmet');
-    const crown = outfitPart(part(0.5, 0.08, 0.46, accent, 0, 1.49, 0), 'accent', 'helmet');
+    // a second, higher tier of shoulder guard
+    const padL = outfitPart(part(0.3, 0.1, 0.38, accent, -0.37, 1.08, 0), 'accentDark');
+    const padR = outfitPart(part(0.3, 0.1, 0.38, accent, 0.37, 1.08, 0), 'accentDark');
+    // blooms turned on their corners
+    const bloomL = tilt(outfitPart(part(0.2, 0.2, 0.2, shirt, -0.4, 1.1, 0.02), 'secondaryLight'), 0.5, 0.8, 0.5);
+    const bloomR = tilt(outfitPart(part(0.2, 0.2, 0.2, shirt, 0.4, 1.1, 0.02), 'secondaryLight'), 0.5, 0.8, 0.5);
+    const cuffL = outfitPart(part(0.18, 0.12, 0.25, shirt, -0.34, 0.58, 0), 'secondaryLight');
+    const cuffR = outfitPart(part(0.18, 0.12, 0.25, shirt, 0.34, 0.58, 0), 'secondaryLight');
+    // fins flare out from the cuffs
+    const finL = tilt(outfitPart(part(0.09, 0.2, 0.32, accent, -0.47, 0.56, 0.02), 'accentLight'), 0, 0, 0.45);
+    const finR = tilt(outfitPart(part(0.09, 0.2, 0.32, accent, 0.47, 0.56, 0.02), 'accentLight'), 0, 0, -0.45);
+    const trimL = outfitPart(part(0.05, 0.5, 0.025, accent, -0.24, 0.76, 0.205), 'accentLight');
+    const trimR = outfitPart(part(0.05, 0.5, 0.025, accent, 0.24, 0.76, 0.205), 'accentLight');
+    const ribs = [0.66, 0.76, 0.86].map((y) => outfitPart(part(0.46, 0.04, 0.02, accent, 0, y, 0.205), 'accentLight'));
+    const pocketL = outfitPart(part(0.13, 0.14, 0.035, accent, -0.14, 0.58, 0.205), 'accentDark');
+    const pocketR = outfitPart(part(0.13, 0.14, 0.035, accent, 0.14, 0.58, 0.205), 'accentDark');
+    const brooch = outfitPart(part(0.11, 0.11, 0.07, accent, 0, 0.98, 0.21), 'accentLight');
+    const hood = outfitPart(part(0.56, 0.24, 0.48, shirt, 0, 1.42, -0.04), 'secondaryDark', 'helmet');
+    const crown = outfitPart(part(0.5, 0.08, 0.46, accent, 0, 1.49, 0), 'accentLight', 'helmet');
+    const spikes = [-0.17, 0, 0.17].map((x, i) => outfitPart(part(0.07, i === 1 ? 0.2 : 0.13, 0.07, accent, x, i === 1 ? 1.62 : 1.585, 0), 'accentLight', 'helmet'));
+    // rays behind the head, fanned like a sunburst
+    const rays = [-0.9, -0.45, 0, 0.45, 0.9].map((a) => tilt(outfitPart(part(0.07, 0.26, 0.05, accent, Math.sin(a) * 0.42, 1.3 + Math.cos(a) * 0.3, -0.27), 'accentLight'), 0, 0, -a));
+    // wings behind the shoulders: a broad root and a swept tip
+    const wings = [-1, 1].flatMap((s) => [
+      tilt(outfitPart(part(0.1, 0.7, 0.34, shirt, s * 0.4, 1.0, -0.32), 'secondaryDark'), 0, 0, -s * 0.5),
+      tilt(outfitPart(part(0.08, 0.42, 0.26, accent, s * 0.68, 1.2, -0.33), 'accentLight'), 0, 0, -s * 0.9),
+    ]);
+    // leaves at the collarbone
+    const leafL = tilt(outfitPart(part(0.18, 0.08, 0.22, accent, -0.28, 1.05, 0.12), 'accentLight'), 0.2, 0.4, 0.5);
+    const leafR = tilt(outfitPart(part(0.18, 0.08, 0.22, accent, 0.28, 1.05, 0.12), 'accentLight'), 0.2, -0.4, -0.5);
+    // petals flaring at the hips
+    const petalL = tilt(outfitPart(part(0.16, 0.28, 0.05, shirt, -0.3, 0.42, 0.14), 'secondaryLight'), 0, 0, 0.35);
+    const petalR = tilt(outfitPart(part(0.16, 0.28, 0.05, shirt, 0.3, 0.42, 0.14), 'secondaryLight'), 0, 0, -0.35);
+    // sleeves ride the arms; a flared skirt rides the legs, so both swing as the character walks
+    const sleeves = [onLimb(this.armL, outfitPart(part(0.21, 0.3, 0.27, shirt, 0, -0.15, 0), 'primaryDark')), onLimb(this.armR, outfitPart(part(0.21, 0.3, 0.27, shirt, 0, -0.15, 0), 'primaryDark'))];
+    const flares = [onLimb(this.legL, outfitPart(part(0.27, 0.2, 0.34, shirt, 0, -0.1, 0), 'primaryDark')), onLimb(this.legR, outfitPart(part(0.27, 0.2, 0.34, shirt, 0, -0.1, 0), 'primaryDark'))];
+    const robes = [onLimb(this.legL, outfitPart(part(0.28, 0.32, 0.36, shirt, 0, -0.16, 0), 'secondaryDark')), onLimb(this.legR, outfitPart(part(0.28, 0.32, 0.36, shirt, 0, -0.16, 0), 'secondaryDark'))];
     const crystal = outfitPart(part(0.12, 0.2, 0.08, 0xffffff, 0, 0.83, 0.23), 'glow');
     crystal.material.emissive.setHex(0xffffff);
     crystal.material.emissiveIntensity = 0.5;
     this.outfitPieces = {
-      layered_panel: [panel], collar: [collar], apron: [apron], reinforced_apron: [apron, trimL, trimR], rolled_sleeves: [cuffL, cuffR],
-      sash: [sash], split_sash: [sash, tailL, tailR], bright_sash: [sash], waist_wraps: [sash, belt], vest: [vestL, vestR],
-      utility_belt: [belt], pockets: [pocketL, pocketR], reed_collar: [collar], tied_cuffs: [cuffL, cuffR],
-      capelet: [cape], mantle: [cape], fur_mantle: [cape, highCollar], shoulder_veil: [cape, shoulderL], half_cape: [cape],
-      star_cape: [cape, crystal], winged_mantle: [cape, shoulderL, shoulderR], leaf_trim: [trimL, trimR], ember_trim: [trimL, trimR],
-      crystal_trim: [trimL, trimR, crystal], vine_trim: [trimL, trimR], coat_tails: [tailL, tailR], battle_coat: [tailL, tailR, belt],
-      fasteners: [brooch, belt], wave_shoulders: [shoulderL, shoulderR], high_collar: [highCollar], bracers: [cuffL, cuffR],
-      hood: [hood], gloves: [cuffL, cuffR], buckles: [brooch, belt], petal_panels: [vestL, vestR, tailL, tailR],
-      broad_shoulders: [shoulderL, shoulderR], ribbed_panels: [panel, trimL, trimR], fin_cuffs: [cuffL, cuffR],
-      sun_collar: [highCollar, shoulderL, shoulderR], layered_panels: [panel, tailL, tailR], bloom_shoulders: [shoulderL, shoulderR, brooch],
-      brooch: [brooch], heart_crystal: [crystal], soft_glow: [crystal], crown_trim: [crown], ember_glow: [crystal],
+      layered_panel: [panel], collar: [collar], apron: [apron], reinforced_apron: [apron, trimL, trimR, padL, padR], rolled_sleeves: [cuffL, cuffR],
+      sash: [sash], split_sash: [sash, tailL, tailR, flares[0], flares[1]], bright_sash: [sash], waist_wraps: [sash, belt, flares[0], flares[1]], vest: [vestL, vestR],
+      utility_belt: [belt], pockets: [pocketL, pocketR], reed_collar: [collar, ruff], tied_cuffs: [cuffL, cuffR],
+      capelet: [cape], mantle: [cape, shoulderL, robes[0], robes[1]], fur_mantle: [cape, capeLow, highCollar, ruff, sleeves[0], sleeves[1]],
+      shoulder_veil: [cape, capeLow, shoulderL], half_cape: [cape, capeLow],
+      star_cape: [cape, capeLow, crystal], winged_mantle: [cape, shoulderL, shoulderR, ...wings], leaf_trim: [trimL, trimR, leafL, leafR, shoulderL, shoulderR], ember_trim: [trimL, trimR],
+      crystal_trim: [trimL, trimR, crystal, padL, padR], vine_trim: [trimL, trimR, sleeves[0], sleeves[1]], coat_tails: [tailL, tailR],
+      battle_coat: [tailL, tailR, belt, flares[0], flares[1]],
+      fasteners: [brooch, belt], wave_shoulders: [shoulderL, shoulderR, finL, finR], high_collar: [highCollar], bracers: [cuffL, cuffR],
+      hood: [hood], gloves: [cuffL, cuffR], buckles: [brooch, belt], petal_panels: [vestL, vestR, tailL, tailR, petalL, petalR, flares[0], flares[1]],
+      broad_shoulders: [shoulderL, shoulderR, padL, padR], ribbed_panels: [panel, trimL, trimR, ...ribs], fin_cuffs: [cuffL, cuffR, finL, finR],
+      sun_collar: [highCollar, shoulderL, shoulderR, ...rays], layered_panels: [panel, tailL, tailR, flares[0], flares[1]],
+      bloom_shoulders: [shoulderL, shoulderR, bloomL, bloomR, brooch],
+      brooch: [brooch], heart_crystal: [crystal], soft_glow: [crystal], crown_trim: [crown, ...spikes], ember_glow: [crystal],
     };
     this.outfitMeshes = [...new Set(Object.values(this.outfitPieces).flat())];
     // Armor pieces sit just outside the body parts and are shown when worn.
@@ -236,6 +281,11 @@ export class PlayerModel {
       accent: visual.accent ?? look.accent,
       glow: visual.accent ?? 0xffffff,
     };
+    // shadow and light tones of each colour: the shadow reads as cloth in fold, the light as a lit edge
+    for (const name of ['primary', 'secondary', 'accent']) {
+      palette[name + 'Dark'] = mix(palette[name], 0x000000, 0.28);
+      palette[name + 'Light'] = mix(palette[name], 0xffffff, 0.24);
+    }
     const paint = (mesh, colour) => {
       mesh.material.color.setHex(colour);
       mesh.userData.base?.setHex(colour); // so the damage flash fades back to the new colour

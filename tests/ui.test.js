@@ -726,3 +726,38 @@ describe('outfit crafting and equipment presentation', () => {
     expect(outfitSummary(null)).toBe('Outfit: none worn');
   });
 });
+
+describe('outfit voxel silhouettes', () => {
+  it('gives every craftable design its own set of pieces, several of them beyond the base clothes', async () => {
+    const { PlayerModel } = await import('../src/render/characters.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    const { OUTFIT_LIST } = await import('../src/game/outfits.js');
+    const model = new PlayerModel(DEFAULT_LOOK);
+    const count = model.frame.children.length + model.legL.children.length + model.armL.children.length;
+    const shapes = OUTFIT_LIST.map((outfit) => {
+      model.applyLook({ ...DEFAULT_LOOK, outfit: outfit.id });
+      const shown = model.outfitMeshes.map((mesh, i) => (mesh.visible ? i : -1)).filter((i) => i >= 0);
+      expect(shown.length, outfit.id).toBeGreaterThanOrEqual(3);
+      return shown.join();
+    });
+    expect(new Set(shapes).size).toBe(20);
+    // switching designs reuses the same meshes
+    expect(model.frame.children.length + model.legL.children.length + model.armL.children.length).toBe(count);
+  });
+
+  it('shades every outfit colour in a shadow and a light tone that differ from the mid tone', async () => {
+    const { PlayerModel } = await import('../src/render/characters.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    const model = new PlayerModel(DEFAULT_LOOK);
+    model.applyLook({ ...DEFAULT_LOOK, outfit: 'sunkeeper_vestments' });
+    const byChannel = {};
+    for (const mesh of model.outfitMeshes) (byChannel[mesh.userData.outfitChannel] ??= new Set()).add(mesh.material.color.getHex());
+    for (const name of ['primaryDark', 'secondaryDark', 'secondaryLight', 'accentDark', 'accentLight']) {
+      const colours = byChannel[name];
+      expect(colours, name).toBeTruthy();
+      expect(colours.size, name).toBe(1);
+      const mid = [...byChannel[name.replace(/Dark|Light/, '')] ?? []][0];
+      if (mid !== undefined) expect(colours.has(mid), name).toBe(false);
+    }
+  });
+});
