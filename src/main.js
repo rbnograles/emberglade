@@ -148,7 +148,7 @@ const animals = new Animals(scene, game, models);
 const folk = new VillagerFigures(scene, game, itemModels);
 const enemies = new Enemies(scene, game, models);
 const fish = new Fish(scene, game, models.get('fish'));
-const vehicles = new Vehicles(scene, game, { trail_cart: models.get('trail_cart'), boat: models.get('boat'), submarine: models.get('submarine'), plane: models.get('plane') });
+const vehicles = new Vehicles(scene, game, models);
 const playerModel = new PlayerModel(look, itemModels);
 const rain = new Rain(scene);
 const snow = new Flurry(scene, 0xffffff, 0.075);
@@ -598,6 +598,9 @@ addEventListener('wheel', (e) => {
 function interact() {
   // vehicles first: get off the one you are riding, or on the nearest one
   if (game.player.riding) return void game.dismount();
+  // one still being built takes its next part; a finished one is boarded
+  const near = game.vehicleNear();
+  if (near && near.stage !== undefined) return void (game.fitPart(near) && sfx('ui'));
   if (game.board()) return;
   // a villager at hand comes before the things around them: see what they trade
   const villager = game.villagers.near();
@@ -630,7 +633,8 @@ function nearestUsable() {
 // What the Use button would do right now, for its label on touch screens.
 function useVerb() {
   if (game.player.riding) return 'Get off';
-  if (game.vehicleNear()) return 'Board';
+  const near = game.vehicleNear();
+  if (near) return near.stage === undefined ? 'Board' : 'Fit part';
   if (game.villagers.near()) return 'Trade';
   const aimed = target?.reach ? game.world.getAt(target.x, target.z, game.playerLevel) : null;
   const obj = aimed && usable(aimed.t) ? aimed : nearestUsable()?.obj;
@@ -967,7 +971,6 @@ function updateGhost() {
 }
 
 const controllers = installControllers(canvas, {
-  aim: (x, y) => mouse.set(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight),
   // a tap on the world acts on that spot at once, as a click would
   tap: (x, y) => {
     if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;

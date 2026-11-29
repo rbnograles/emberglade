@@ -1,6 +1,7 @@
 import { ROOF_COURSES } from '../world/castle-roofs.js';
 import { homesteadModels } from './homestead.js';
 import { addFieldModels, addFieldItemModels } from './fieldmodels.js';
+import { addVehicleModels } from './vehiclemodels.js';
 import { KEEPERS, carvingId } from '../game/keepers.js';
 import { keeperModel } from './keeper-models.js';
 import { Vox } from './voxel.js';
@@ -250,6 +251,7 @@ export function buildModels() {
   homesteadModels(m);
   for (const k of KEEPERS) m.set(carvingId(k), keeperModel(k, true));
   addFieldModels(m);
+  addVehicleModels(m); // the vehicles at every step of their build, their parts, and treasure chests
   return m;
 }
 
@@ -305,12 +307,15 @@ export function buildItemModels(world) {
   for (const id of ['stone_arch', 'stone_pier', 'slit_window', 'chart_table']) use(id);
   // straight from the world
   for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
-    'lantern', 'boat', 'submarine', 'kelp', 'clam', 'coral']) use(id);
+    'lantern', 'kelp', 'clam', 'coral']) use(id);
+  // a vehicle in the hand is a small copy of the one in the world
+  for (const id of ['boat', 'submarine', 'trail_cart']) use(id, id + '#item');
   for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'spire', 'spire_red', 'pitch_ridge',
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
     'lamp', 'planter', 'gate', 'irrigator', 'turnip', 'pumpkin', 'turnip_seeds', 'pumpkin_seeds',
-    'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'trail_cart']) use(id);
+    'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
+    'ballast_tank', 'viewport']) use(id);
   use('fence', 'fence_post');
   use('flower', 'flower0');
   use('fiber', 'tallgrass');

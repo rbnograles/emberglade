@@ -40,10 +40,12 @@ const FLOAT_SINK = 0.95; // how far below the surface a swimmer's feet hang
 const BANK_LIP = 1.45; // bank height you can climb out of the water onto
 const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under water
 // float: hull height relative to the water surface. seat: where the rider sits relative to the hull.
+// frame: the item set down to begin the build. parts: [item, how many], fitted in this order; a
+// vehicle in the world carries `stage`, the number of steps done, until the last part is on.
 export const VEHICLES = {
-  trail_cart: { speed: 8, land: true, seat: 0.45 },
-  boat: { speed: 6.2, dive: false, float: -0.2, seat: 0.25 },
-  submarine: { speed: 5, dive: true, float: -0.75, seat: 0 },
+  trail_cart: { speed: 8, land: true, seat: 0.64, frame: 'chassis', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
+  boat: { speed: 6.2, dive: false, float: -0.2, seat: 0.32, frame: 'hull', parts: [['sail', 1], ['rudder', 1], ['oar', 2], ['seat', 1]] },
+  submarine: { speed: 5, dive: true, float: -0.75, seat: 0, frame: 'pressure_hull', parts: [['ballast_tank', 2], ['engine', 1], ['propeller', 1], ['rudder', 1], ['viewport', 1]] },
   // for developers only (see devPlane): flies over everything, fast, at whatever height it is left
   plane: { speed: 40, fly: true, seat: 0.3 },
 };
@@ -81,6 +83,9 @@ const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the
 const TOWER_RANGE = 20; // tiles: a castle tower looses at any creature this close to it
 const TOWER_HIT = 5, TOWER_RELOAD = 1.5, BOLT_SPEED = 24;
 const climbable = (from, to) => to - from <= CLIMB && from - to <= DROP;
+// How wide a creature is, as the half-width it keeps clear of trees, rocks, walls and water: a common
+// one slips through a one-tile gap, a troll needs more room, and a dragon needs a clearing.
+export const bodyOf = (kind) => Math.min(1.4, 0.3 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.45);
 // How far a creature's blow reaches from its middle: a big one strikes, and can be struck, from further off.
 export const reachOf = (kind) => 0.95 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.9;
 const EXPOSURE_SECONDS = 3; // seconds per heart lost for each missing piece of gear in a harsh region
@@ -143,7 +148,7 @@ export class Game {
     this.bolts = []; // castle tower bolts in flight: {x, y, z, vx, vy, vz, target, life}
     this.towerCool = new Map(); // "x,z" of a tower -> seconds until it can loose again
     this.towerScan = 0;
-    this.standTiles = new Map(); // tile -> can a creature stand on it? Forgotten twice a second.
+    this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
     this.standAge = 0;
     this.mythicTimer = 60;
     // what the journal has to say so far: creatures met and slain, things held, places walked
@@ -356,8 +361,11 @@ export class Game {
       return false;
     }
     this.inv.removeAt(this.selected, 1);
-    this.vehicles.push({ id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : WATER_Y + VEHICLES[kind].float, dir: 0 });
-    this.toast(`${ITEMS[held.id].name} launched. Press F next to it to get ${kind === 'boat' ? 'on' : 'in'}`);
+    const v = { id: this.nextVehicleId++, kind, x: tx + 0.5, z: tz + 0.5, y: VEHICLES[kind].land ? this.ground(tx, tz) : WATER_Y + VEHICLES[kind].float, dir: 0 };
+    if (ITEMS[held.id].frame) v.stage = 0; // only the frame so far
+    this.vehicles.push(v);
+    this.toast(v.stage === 0 ? `${ITEMS[held.id].name} set down. ${this.partNote(v)}`
+      : `${ITEMS[held.id].name} launched. Press F next to it to get ${kind === 'boat' ? 'on' : 'in'}`);
     this.record('place:' + kind);
     this.emit('inv');
     return true;
@@ -409,8 +417,40 @@ export class Game {
     return true;
   }
 
+  // ---- building a vehicle: the frame stands in the world and takes its parts one at a time ----
+  // What an unfinished vehicle is waiting for, [item, how many], or null once it is whole.
+  nextPart(v) { return v.stage === undefined ? null : VEHICLES[v.kind].parts[v.stage] ?? null; }
+
+  partNote(v) {
+    const next = this.nextPart(v);
+    if (!next) return '';
+    const [id, n] = next, name = ITEMS[id].name.toLowerCase();
+    return `Next: ${n > 1 ? n + ' × ' : ''}${name} (you have ${this.inv.count(id)}). Stand by it and press F`;
+  }
+
+  // Fit the next part from the inventory. Returns true if it went on.
+  fitPart(v = this.vehicleNear()) {
+    const next = v && this.nextPart(v);
+    if (!next) return false;
+    const [id, n] = next;
+    if (!this.inv.has(id, n)) {
+      this.toast(this.partNote(v));
+      return false;
+    }
+    this.inv.remove(id, n);
+    v.stage++;
+    const done = v.stage >= VEHICLES[v.kind].parts.length;
+    if (done) delete v.stage;
+    this.toast(done ? `${ITEMS[v.kind].name} finished! Press F to get ${v.kind === 'boat' ? 'on' : 'in'}`
+      : `Fitted the ${ITEMS[id].name.toLowerCase()}. ${this.partNote(v)}`);
+    this.record(done ? 'build:' + v.kind : 'fit:' + id);
+    this.emit('inv');
+    this.emit('built', { kind: v.kind, done });
+    return true;
+  }
+
   board(v = this.vehicleNear()) {
-    if (!v || this.player.riding) return false;
+    if (!v || this.player.riding || v.stage !== undefined) return false;
     const p = this.player;
     p.riding = v.id;
     p.x = v.x;
@@ -456,12 +496,17 @@ export class Game {
   // Take a vehicle you are not riding back into the inventory.
   pickupVehicle(v) {
     if (this.player.riding === v.id) return false;
-    if (this.inv.add(v.kind, 1) > 0) {
+    // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
+    const spec = VEHICLES[v.kind];
+    const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
+    const free = this.inv.slots.slice(0, this.capacity).filter((s) => !s).length;
+    if (free < pieces.length) {
       this.toast('Inventory full');
       return false;
     }
+    for (const [id, n] of pieces) this.inv.add(id, n);
     this.vehicles.splice(this.vehicles.indexOf(v), 1);
-    this.toast(`Picked up the ${ITEMS[v.kind].name.toLowerCase()}`);
+    this.toast(v.stage === undefined ? `Picked up the ${ITEMS[v.kind].name.toLowerCase()}` : `Took the ${ITEMS[spec.frame].name.toLowerCase()} apart`);
     this.emit('inv');
     return true;
   }
@@ -470,9 +515,10 @@ export class Game {
   // level: the storey being walked on. Things on other storeys are not in the way; animals and
   // creatures never leave the ground.
   blocked(x, z, r = 0.28, animal = false, level = animal ? 0 : this.playerLevel) {
-    const cx = Math.floor(x), cz = Math.floor(z);
-    for (let tz = cz - 1; tz <= cz + 1; tz++) {
-      for (let tx = cx - 1; tx <= cx + 1; tx++) {
+    // a body wider than a tile (the big creatures) can touch things two tiles off
+    const cx = Math.floor(x), cz = Math.floor(z), span = r > 0.5 ? Math.ceil(r + 0.5) : 1;
+    for (let tz = cz - span; tz <= cz + span; tz++) {
+      for (let tx = cx - span; tx <= cx + span; tx++) {
         // whoever walks on rock above a tile is clear of everything standing under it
         const here = this.gen.tile(tx, tz);
         if (!animal && ((here.slabs && this.aloft(here)) || this.under(here))) continue;
@@ -1876,7 +1922,7 @@ export class Game {
     }
     if (OBJECTS[obj.t].hoard) {
       // a one-time treasure: it is gone for good once opened
-      this.world.set(tx, tz, { t: 'empty' });
+      this.world.set(tx, tz, { t: OBJECTS[obj.t].opens ?? 'empty' });
       this.toast(OBJECTS[obj.t].name + ' opened!');
       this.giveDrops(OBJECTS[obj.t].hoard);
       this.record('hoard');
@@ -1938,23 +1984,27 @@ export class Game {
 
   // Can a creature stand here? Never in lava, on a built floor, in campfire light or inside a castle's walls.
   // A village is the exception: its streets and square are open to them, though its houses are not.
-  enemyCanStand(x, z) {
+  // r: half the creature's width (see bodyOf).
+  enemyCanStand(x, z, r = 0.3) {
     const tx = Math.floor(x), tz = Math.floor(z);
     if (this.gen.tile(tx, tz).lava) return false; // nothing walks into lava
     const st = this.gen.settlementAt(tx, tz);
     if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
     if (this.world.getFloor(tx, tz) && !(st?.kind === 'village' && !this.world.getRoof(tx, tz))) return false;
-    return !this.blocked(x, z, 0.3, true) && !this.nearCampfire(x, z, FIRE_SAFE, true);
+    return !this.blocked(x, z, r, true) && !this.nearCampfire(x, z, FIRE_SAFE, true);
   }
 
   // Can a creature whose feet are at height `y` step to this spot? Cliffs stop it, low ledges do not.
-  enemyCanGo(y, x, z) { return climbable(y, this.ground(x, z)) && this.enemyCanStand(x, z); }
+  enemyCanGo(y, x, z, r = 0.3) { return climbable(y, this.ground(x, z)) && this.enemyCanStand(x, z, r); }
 
   // enemyCanStand for the middle of a tile, remembered for a moment: finding a path asks it of hundreds.
-  standTile(tx, tz) {
+  // Kept apart for each width of body, since a gap that lets a gloomling through stops a troll.
+  standTile(tx, tz, r = 0.3) {
+    let tiles = this.standTiles.get(r);
+    if (!tiles) this.standTiles.set(r, (tiles = new Map()));
     const key = (tx + 33554432) * 67108864 + (tz + 33554432);
-    let ok = this.standTiles.get(key);
-    if (ok === undefined) this.standTiles.set(key, (ok = this.enemyCanStand(tx + 0.5, tz + 0.5)));
+    let ok = tiles.get(key);
+    if (ok === undefined) tiles.set(key, (ok = this.enemyCanStand(tx + 0.5, tz + 0.5, r)));
     return ok;
   }
 
@@ -1962,11 +2012,11 @@ export class Game {
   clearRun(e, gx, gz) {
     const dx = gx - e.x, dz = gz - e.z, d = Math.hypot(dx, dz);
     if (d < 0.01) return true;
-    const ux = dx / d, uz = dz / d;
+    const ux = dx / d, uz = dz / d, r = bodyOf(e.kind);
     let h = e.y;
     for (let t = 0.4; t < d - 0.3; t += 0.4) {
       const x = e.x + ux * t, z = e.z + uz * t;
-      for (const side of [-0.3, 0, 0.3]) if (!this.standTile(Math.floor(x - uz * side), Math.floor(z + ux * side))) return false;
+      for (const side of [-r, 0, r]) if (!this.standTile(Math.floor(x - uz * side), Math.floor(z + ux * side), r)) return false;
       const here = this.ground(x, z);
       if (!climbable(h, here)) return false;
       h = here;
@@ -1997,7 +2047,8 @@ export class Game {
     const sx = Math.floor(e.x), sz = Math.floor(e.z), tx = Math.floor(gx), tz = Math.floor(gz), goal = tx + ',' + tz;
     if (sx === tx && sz === tz) return [dx / d, dz / d];
     if (!e.path || e.repath <= 0 || e.pathGoal !== goal) {
-      e.path = findPath(sx, sz, tx, tz, (x, z) => this.standTile(x, z), (ax, az, bx, bz) => climbable(this.gen.tile(ax, az).h, this.gen.tile(bx, bz).h));
+      const r = bodyOf(e.kind);
+      e.path = findPath(sx, sz, tx, tz, (x, z) => this.standTile(x, z, r), (ax, az, bx, bz) => climbable(this.gen.tile(ax, az).h, this.gen.tile(bx, bz).h));
       e.pathGoal = goal;
       e.repath = 0.6 + Math.random() * 0.4; // the quarry moves, and so may the walls
     }
@@ -2034,7 +2085,9 @@ export class Game {
     const sea = t.water && t.salt, kinds = MYTHICS_OF[sea ? 'ocean' : t.biome];
     if (!kinds || (t.water && !sea)) return null;
     if (sea ? t.boiling || t.bed > -2.5 || !this.gen.tile(Math.floor(p.x), Math.floor(p.z)).salt : !this.enemyCanStand(x, z)) return null;
-    const e = this.spawnEnemy(x, z, kinds[(Math.random() * kinds.length) | 0]);
+    const kind = kinds[(Math.random() * kinds.length) | 0];
+    if (!sea && !this.enemyCanStand(x, z, bodyOf(kind))) return null; // it needs room to stand
+    const e = this.spawnEnemy(x, z, kind);
     if (sea) e.y = t.bed + 1;
     return e;
   }
@@ -2118,7 +2171,8 @@ export class Game {
       // what it is after: you, or a villager who is nearer to it than you are
       const prey = hunting && !sea ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
-      const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z));
+      const body = bodyOf(e.kind);
+      const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body));
       const strikeAt = reachOf(e.kind);
       if (!night && !sea && !roams) e.hp -= dt * 3; // daylight burns the night creatures away
       if (e.poison > 0) {

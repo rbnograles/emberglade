@@ -31,7 +31,7 @@ const withTip = (e, id) => {
 };
 
 // Which tab a recipe sits under.
-const VEHICLE_PARTS = ['hull', 'oar', 'pressure_hull', 'propeller', 'axle'];
+const VEHICLE_PARTS = ['wheel', 'axle', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder', 'oar', 'ballast_tank', 'viewport', 'propeller'];
 const categoryOf = (r) => {
   const def = ITEMS[r.out];
   if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out)) return 'vehicles';

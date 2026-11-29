@@ -1,0 +1,66 @@
+// Fingers on the world itself (not on a button or the stick). One finger dragged turns the camera,
+// two fingers pinch to zoom, and a quick touch that stays put is a tap on that spot.
+// Only the fingers handed to it are counted, so a thumb on the stick or on Run changes nothing here.
+const SLOP = 10; // pixels a finger may wander before it is a drag and no longer a tap
+const TAP_MS = 400;
+const YAW = 0.006, PITCH = 0.005; // radians per pixel, the same as dragging with the mouse
+const PINCH = 0.035;
+
+export function createTouchLook({ orbit, zoom, tap, now = () => performance.now() }) {
+  const fingers = new Map(); // id -> {x, y, sx, sy, at, dragging}
+  return {
+    get count() { return fingers.size; },
+    down(id, x, y) {
+      // a second finger makes it a pinch: neither of the two is a tap after that
+      const pinch = fingers.size > 0;
+      if (pinch) for (const f of fingers.values()) f.dragging = true;
+      fingers.set(id, { x, y, sx: x, sy: y, at: now(), dragging: pinch });
+    },
+    move(id, x, y) {
+      const f = fingers.get(id);
+      if (!f) return;
+      if (fingers.size >= 2) {
+        const other = [...fingers].find(([key]) => key !== id)[1];
+        const before = Math.hypot(f.x - other.x, f.y - other.y), after = Math.hypot(x - other.x, y - other.y);
+        zoom((before - after) * PINCH);
+      } else if (f.dragging) orbit((f.x - x) * YAW, (y - f.y) * PITCH);
+      else if (Math.hypot(x - f.sx, y - f.sy) >= SLOP) {
+        // the drag starts from where the finger first came down, so the slop is not lost
+        f.dragging = true;
+        orbit((f.sx - x) * YAW, (y - f.sy) * PITCH);
+      } else return; // still inside the slop: leave the last point where it was
+      f.x = x;
+      f.y = y;
+    },
+    up(id, x, y) {
+      const f = fingers.get(id);
+      if (!f) return;
+      fingers.delete(id);
+      if (!f.dragging && now() - f.at < TAP_MS && Math.hypot(x - f.sx, y - f.sy) < SLOP) tap(x, y);
+    },
+    cancel(id) { fingers.delete(id); },
+    clear() { fingers.clear(); },
+  };
+}
+
+// The Run button. Held, it runs for as long as the finger stays. Tapped, it stays on until it is
+// tapped again, so a thumb is free to turn the camera while the other one walks.
+const LATCH_MS = 300;
+
+export function createRunLatch(now = () => performance.now()) {
+  let held = false, latched = false, since = 0;
+  return {
+    get on() { return held || latched; },
+    get latched() { return latched; },
+    press() {
+      held = true;
+      since = now();
+    },
+    release() {
+      if (!held) return;
+      held = false;
+      latched = now() - since < LATCH_MS ? !latched : false;
+    },
+    clear() { held = latched = false; },
+  };
+}
