@@ -5,6 +5,7 @@ import { ITEMS } from '../src/game/items.js';
 import { Worldgen, WATER_Y } from '../src/world/worldgen.js';
 import { Game } from '../src/game/game.js';
 import { buildTerrain, CHUNK } from '../src/render/terrain.js';
+import { hash2 } from '../src/core/noise.js';
 
 describe('a column with hollows dug in it', () => {
   const t = { h: 10, hollows: [[2, 4]], slabs: [[14, 16]] };
@@ -695,5 +696,63 @@ describe('drawing changed ground', () => {
     const g = [grass.col[at], grass.col[at + 1], grass.col[at + 2]], d = [dug.col[at], dug.col[at + 1], dug.col[at + 2]];
     expect(g[1]).toBeGreaterThan(g[0]); // grass is green
     expect(d[1] - d[0]).toBeLessThan(g[1] - g[0]); // three tiles down is stone or ore, never grass
+  });
+
+  // The upright faces at x = 6 that face +x (the east side of tile 5,5): [{ y, rock, col }], one per square.
+  const eastWall = (land) => {
+    const out = [];
+    for (let v = 0; v < land.pos.length / 3; v += 4) {
+      const ys = [0, 1, 2, 3].map((i) => land.pos[(v + i) * 3 + 1]);
+      if (land.pos[v * 3] !== 6 || land.pos[(v + 2) * 3] !== 6 || land.norm[v * 3] !== 1) continue;
+      out.push({ y: Math.min(...ys), rock: land.rock[v], col: [0, 1, 2].map((i) => land.col[v * 3 + i]) });
+    }
+    return out;
+  };
+
+  it('keeps the layered rock of the rugged country, and the dark stone under a castle, beside a tunnel', () => {
+    const shade = 0.95 + hash2(5, 5, 32) * 0.1;
+    for (const look of [{ land: 'canyon' }, { cliff: true }]) {
+      const tiles = { '5,5': { h: 5, ...look }, '6,5': { h: 5, hollows: [[0, 2]] } };
+      const faces = eastWall(buildTerrain(flat(tiles), 0, 0).land);
+      expect(faces.map((f) => f.y)).toEqual([0, 0.5, 1, 1.5]); // the wall of the tunnel, block by block
+      let stone = 0;
+      for (const f of faces) {
+        if (materialAt(1, flat(tiles).tile(5, 5), 5, f.y, 5) !== 'stone') continue;
+        stone++;
+        // a face looking into the tunnel is dimmed to 0.6
+        if (look.land) {
+          expect(f.rock).toBe(3);
+          f.col.forEach((v) => expect(v).toBeCloseTo(0.6, 5));
+        } else {
+          expect(f.rock).toBe(0);
+          f.col.forEach((v, i) => expect(v).toBeCloseTo([0.16, 0.17, 0.18][i] * shade * 0.6, 5));
+        }
+      }
+      expect(stone).toBeGreaterThan(0);
+    }
+  });
+
+  it('dims only the faces that look into a hollow', () => {
+    const above = (tile) => eastWall(buildTerrain(flat({ '5,5': tile }), 0, 0).land).filter((f) => f.y >= 2);
+    // the outside of a pillar with a hollow through it is as bright as the outside of one without
+    const hollowed = above({ h: 5, hollows: [[1, 2]] }), solid = above({ h: 5, h0: 5 });
+    expect(hollowed.length).toBe(6);
+    expect(hollowed).toEqual(solid);
+  });
+
+  it('shows what rock overhead is made of on its top once it has been dug into or laid', () => {
+    const lid = (tile, y) => {
+      const { land } = buildTerrain(flat({ '5,5': tile }), 0, 0);
+      for (let i = 0; i < land.pos.length; i += 3) {
+        if (land.norm[i + 1] === 1 && land.pos[i + 1] === y && land.pos[i] >= 5 && land.pos[i] <= 6) return [land.col[i], land.col[i + 1], land.col[i + 2]];
+      }
+      throw new Error('no top at ' + y);
+    };
+    const grass = lid({ slabs: [[2, 8]] }, 8);
+    const dug = lid({ h0: 0, slabs: [[2, 6]], slabs0: [[2, 8]] }, 6);
+    const laid = lid({ h0: 0, slabs: [[2, 2.5]], put: [[2, 2.5, 'stone']] }, 2.5);
+    expect(grass[1]).toBeGreaterThan(grass[0]); // grass is green
+    expect(dug[1] - dug[0]).toBeLessThan(grass[1] - grass[0]); // two tiles down into it is stone or ore
+    expect(laid[1] - laid[0]).toBeLessThan(grass[1] - grass[0]); // laid stone
   });
 });

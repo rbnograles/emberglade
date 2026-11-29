@@ -154,10 +154,12 @@ export function buildTerrain(gen, cx, cz) {
       };
       land.quad([[x, h, z], [x, h, z + 1], [x + 1, h, z + 1], [x + 1, h, z]], [0, 1, 0], c, [nook(x, z), nook(x, z + 1), nook(x + 1, z + 1), nook(x + 1, z)]);
 
-      // rock above the ground: a top in the colour of open ground, and a dark underside
+      // rock above the ground: a top in the colour of open ground (or of what its top block is made
+      // of, once it has been dug into or laid), and a dark underside
       if (t.slabs) {
         for (const [lo, hi] of t.slabs) {
-          land.quad([[x, hi, z], [x, hi, z + 1], [x + 1, hi, z + 1], [x + 1, hi, z]], [0, 1, 0], top);
+          const m = materialAt(seed, t, x, hi - BLOCK, z), lid = m === 'turf' ? top : blockColour(m).map((v) => v * shade);
+          land.quad([[x, hi, z], [x, hi, z + 1], [x + 1, hi, z + 1], [x + 1, hi, z]], [0, 1, 0], lid);
           land.quad([[x, lo, z], [x + 1, lo, z], [x + 1, lo, z + 1], [x, lo, z + 1]], [0, -1, 0], UNDERSIDE);
         }
       }
@@ -189,10 +191,15 @@ export function buildTerrain(gen, cx, cz) {
             // changed ground, or the wall of a hollow in the tile beside it: each block in its own colour
             if (changed(t) || nt.hollows) {
               for (let y = y0; y < y1; y += BLOCK) {
-                const m = materialAt(seed, t, x, y, z), colour = m === 'turf' ? bank : blockColour(m).map((v) => v * shade * 0.8);
-                // the walls of a hollow are dim
-                const dim = (nt.hollows && nt.hollows.some((hh) => hh[0] <= y && y < hh[1])) || (t.hollows && y < h) ? 0.6 : 1;
-                wall(land, dir, x, z, y, Math.min(y1, y + BLOCK), colour, dim, dim, 0);
+                const m = materialAt(seed, t, x, y, z), up = Math.min(y1, y + BLOCK);
+                // the walls of a hollow are dim: a face that looks into a hollow of the tile beside it
+                const dim = nt.hollows?.some((hh) => hh[0] <= y && y < hh[1]) ? 0.6 : 1;
+                // stone nature left keeps the tile's own look: layered rock in the rugged country,
+                // the dark stone under a castle
+                const natural = m === 'stone' && !t.put?.some(([lo, hi]) => lo <= y && y < hi);
+                if (natural && kind) wall(land, dir, x, z, y, up, WHITE, dim, dim, kind);
+                else if (natural && t.cliff) wall(land, dir, x, z, y, up, bank, dim, dim, 0);
+                else wall(land, dir, x, z, y, up, m === 'turf' ? bank : blockColour(m).map((v) => v * shade * 0.8), dim, dim, 0);
               }
               continue;
             }
