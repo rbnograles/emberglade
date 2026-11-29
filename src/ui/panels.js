@@ -44,11 +44,12 @@ export const categoryOf = (r) => {
   if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out) || VEHICLE_SUPPLIES.includes(r.out)) return 'vehicles';
   if (def.armor || def.outfit) return 'wear';
   if (def.place || def.floor || def.roof) return 'build';
-  if (def.tool || def.weapon || def.flask || def.vehicle || def.glide || def.light) return 'tools';
+  if (def.weapon || def.ranged || def.arrow) return 'weapons';
+  if (def.tool || def.flask || def.vehicle || def.glide || def.light) return 'tools';
   if (def.food) return 'food';
   return 'materials';
 };
-const TABS = [['all', 'All'], ['tools', 'Tools'], ['materials', 'Materials'], ['build', 'Building'], ['vehicles', 'Vehicles'], ['wear', 'Clothing'], ['food', 'Cooking'], ['enhance', 'Enhance']];
+const TABS = [['all', 'All'], ['tools', 'Tools'], ['weapons', 'Weapons'], ['materials', 'Materials'], ['build', 'Building'], ['vehicles', 'Vehicles'], ['wear', 'Clothing'], ['food', 'Cooking'], ['enhance', 'Enhance']];
 
 // Two cards side by side: the inventory on the left, crafting on the right.
 // Items are moved by picking a stack up onto the cursor and putting it down.
