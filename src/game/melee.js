@@ -19,9 +19,11 @@ const BODY_REACH = 1.5; // tiles: how near the player must be to hit one with no
  *
  * @param {Object} game - Live `Game` state (`player`, `enemies`, `encounters`, `villagers`, `law`).
  * @param {{ px: number, pz: number }|null} target - The ground point under the cursor, or `null`.
+ * @param {number|null} [facing=null] - Assisted aim (touch, or a weapon in hand): the way the player
+ *   faces, in radians. Any foe within reach then counts, the nearest and most nearly ahead first.
  * @returns {Object|null} The foe to strike, or `null` when nothing is in reach.
  */
-export function meleeFoe(game, target) {
+export function meleeFoe(game, target, facing = null) {
   const p = game.player;
   let best = null, bestD = Infinity;
   const keeper = game.encounters.active;
@@ -34,8 +36,15 @@ export function meleeFoe(game, target) {
     const fromPlayer = Math.hypot(e.x - p.x, e.z - p.z);
     if (fromPlayer > REACH + bulk || Math.abs(e.y - p.y) > DEPTH + bulk) continue; // must be near in depth as well
     const fromCursor = target ? Math.hypot(e.x - target.px, e.z - target.pz) : Infinity;
-    if (fromCursor > CURSOR_REACH + bulk && fromPlayer > BODY_REACH + bulk) continue;
-    const d = Math.min(fromCursor, fromPlayer);
+    let d;
+    if (facing !== null) {
+      // one off to the side or behind counts for a little further away than it is
+      const ahead = fromPlayer > 0.01 ? ((e.x - p.x) * Math.sin(facing) + (e.z - p.z) * Math.cos(facing)) / fromPlayer : 1;
+      d = Math.min(fromCursor, fromPlayer + (1 - ahead) * 0.9);
+    } else {
+      if (fromCursor > CURSOR_REACH + bulk && fromPlayer > BODY_REACH + bulk) continue;
+      d = Math.min(fromCursor, fromPlayer);
+    }
     if (d < bestD) {
       best = e;
       bestD = d;

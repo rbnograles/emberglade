@@ -32,6 +32,7 @@ import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
 import { FALL_MIN } from '../world/landforms.js';
 import { vineAt } from '../world/vines.js';
 import { OBJECTS } from '../world/objects.js';
+import { isTreasure, chestLoot, chestName } from '../world/chests.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { rangedOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
 import { rockAt } from '../world/caveview.js';
@@ -64,6 +65,9 @@ const GLIDE_FALL = 1.2; // units per second a glider sinks
 const FLOAT_SINK = 0.95; // how far below the surface a swimmer's feet hang
 const BANK_LIP = 1.45; // bank height you can climb out of the water onto
 const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under water
+const SWIM_JUMP = 5.6; // a jump from the surface of deep water: out onto a higher bank, or a splash and back
+const FALL_CLIMB = 2.2; // the highest waterfall that can be swum up (falls are never more than two tiles)
+const FALL_PULL = 1.6; // tiles a second the lip of a fall pulls toward the drop: slower than swimming against it
 // What each kind of vehicle is lives with the fuel and condition rules, in vehicle-rules.js.
 export { VEHICLES };
 // Better running gear and plating for a finished vehicle. drive: how many times as fast it goes.
@@ -186,7 +190,9 @@ export class Game {
     // stand as pillars and pits, so a world whose player is moved to a new start lets it go.
     const keepGround = !needsRelocation(save);
     for (const [key, g] of Object.entries(keepGround ? save?.ground ?? {} : {})) {
-      if (g && Number.isFinite(g.h)) this.gen.ground.set(key, { h: g.h, hollows: g.hollows ?? undefined, slabs: g.slabs ?? undefined, put: g.put ?? undefined });
+      if (!g || !Number.isFinite(g.h)) continue;
+      const wet = g.wet ? { wet: true, flood: Number.isFinite(g.flood) ? g.flood : undefined, salt: g.salt ? true : undefined } : {};
+      this.gen.ground.set(key, { h: g.h, hollows: g.hollows ?? undefined, slabs: g.slabs ?? undefined, put: g.put ?? undefined, ...wet });
     }
     // Worlds saved before blocks could be mined kept only how many half steps a shovel had taken
     // off a tile or dirt had added to it. Carry each over as ground mined or earth laid.
@@ -790,6 +796,36 @@ export class Game {
     return true;
   }
 
+  // Everything a vehicle is built from, frame first, as [[item, n], ...]; null for one that is not built.
+  vehicleKit(kind) {
+    const spec = VEHICLES[kind];
+    return spec?.parts && spec.frame && ITEMS[kind] ? [[spec.frame, 1], ...spec.parts] : null;
+  }
+
+  canAssemble(kind) {
+    const kit = this.vehicleKit(kind);
+    return !!kit && kit.every(([id, n]) => this.inv.has(id, n));
+  }
+
+  // With the frame and every part in the pack, put the whole vehicle together in one go, ready to
+  // set down. The same as setting the frame down and fitting each part, without the walking about.
+  assembleVehicle(kind) {
+    const kit = this.vehicleKit(kind);
+    if (!kit) return false;
+    if (!this.canAssemble(kind)) {
+      const missing = kit.filter(([id, n]) => !this.inv.has(id, n)).map(([id, n]) => `${n > 1 ? n + ' × ' : ''}${ITEMS[id].name.toLowerCase()}`);
+      this.toast(`Still needed: ${missing.join(', ')}`);
+      return false;
+    }
+    for (const [id, n] of kit) this.inv.remove(id, n);
+    this.give(kind, 1);
+    this.toast(`${ITEMS[kind].name} assembled. Hold it and Place it where it fits, then get ${STEP_ON.includes(kind) ? 'on' : 'in'}`);
+    this.record('build:' + kind);
+    this.emit('built', { kind, done: true });
+    this.emit('inv');
+    return true;
+  }
+
   // ---- improving a finished vehicle ----
   // How fast a vehicle goes, with whatever running gear it has been given.
   vehicleSpeed(v) { return VEHICLES[v.kind].speed * (UPGRADES[v.drive]?.drive ?? 1); }
@@ -1288,9 +1324,9 @@ export class Game {
     // rock at body height is a wall, whatever lies under it
     const rockAt = this.gen.tile(Math.floor(x), Math.floor(z)), feet = this.player.y;
     if ((rockAt.slabs || rockAt.hollows) && solidAt(rockAt, feet + STEP_LIP + 0.02, feet + PLAYER_HEIGHT)) return false;
-    // a waterfall cannot be climbed: from a pool into the water above it
+    // a waterfall is swum up from the water below it, as long as it is no higher than a jump reaches
     const here = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
-    if (rockAt.water && this.inWater && rockAt.h - here.h >= FALL_MIN) return false; // (not from a bridge above the water)
+    if (rockAt.water && this.inWater && rockAt.h - here.h >= FALL_MIN) return rockAt.h - here.h <= FALL_CLIMB && !this.blocked(x, z); // (not from a bridge above the water)
     // deep water is open at any depth; the bed pushes a diver up where it rises
     if (this.deepAt(x, z)) return !this.blocked(x, z);
     // from the water you can haul yourself out onto a low bank
@@ -1433,7 +1469,16 @@ export class Game {
         p.y = Math.max(top, p.y + p.vy * dt);
         return;
       }
-      const v = dive ? -DIVE_SPEED : jump ? RISE_SPEED : BUOYANCY;
+      // at the surface a jump leaps clear of the water, high enough to reach a bank or the next pool up
+      this.swimHop = Math.max(0, (this.swimHop ?? 0) - dt);
+      if (jump && p.y >= top - 0.05 && this.swimHop <= 0) {
+        p.vy = SWIM_JUMP;
+        p.y = top + 0.06;
+        this.swimHop = 0.3;
+        return;
+      }
+      // swimming up wins over diving, so a thumb on Jump always brings you up
+      const v = jump ? RISE_SPEED : dive ? -DIVE_SPEED : BUOYANCY;
       p.y = Math.min(top, Math.max(bed, p.y + v * dt));
       p.vy = 0;
       // reaching a deep bed counts once per dive
@@ -2212,9 +2257,7 @@ export class Game {
     if (t.lava || t.ice) return 'The ground here cannot be worked';
     const blocks = this.blocksIn(x, z, Math.max(y0, BEDROCK), y1);
     if (!blocks.length) return 'Nothing to mine there';
-    // the bed of the sea or a pond, or ground below the waterline right beside one
-    if (t.water && y0 < t.h) return 'Water would pour in';
-    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => { const n = this.gen.tile(x + dx, z + dz); return n.water && y0 < n.h; })) return 'Water would pour in';
+    // the bed of the sea or a pond, or ground below the waterline beside one, can be dug: the water comes in (floodLevel)
     // taking the block things stand on: a chest or cabinet with things in it is not tipped out
     const holds = (o) => !!o?.items?.some(Boolean);
     if (!t.water && y1 >= t.h && y0 < t.h) {
@@ -2231,6 +2274,19 @@ export class Game {
     // the rock itself is given first, and takes its room
     if (fall.length && !this.fitsInPack([...blocks.map(([, m]) => [MATERIALS[m].item, 1]), ...fall])) return 'Make room in your pack first';
     return null;
+  }
+
+  // The water that would pour into a dry tile whose surface is dug down to `next`: the highest water
+  // beside it standing over the new floor, as { h, salt }, or null. A hollow dug under the ground
+  // stays dry, since the ground over it holds the water back.
+  floodLevel(x, z, t, next) {
+    if (t.water || next.h >= t.h - 1e-6) return null;
+    let best = null;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = this.gen.tile(x + dx, z + dz);
+      if (n.water && !n.lava && n.h > next.h + 0.05 && (!best || n.h > best.h)) best = { h: n.h, salt: !!n.salt };
+    }
+    return best;
   }
 
   // What comes down when the rock between two heights of this tile is taken: the pieces built on
@@ -2281,7 +2337,12 @@ export class Game {
     this.mining = null;
     const t = this.gen.tile(x, z), col = columnOf(t), next = mine(col, lo, y1);
     for (const [, m] of blocks) this.give(MATERIALS[m].item, 1);
-    this.gen.setGround(x, z, { ...next, put: cutPut(t.put, lo, y1) });
+    const edit = { ...next, put: cutPut(t.put, lo, y1) };
+    const flood = this.floodLevel(x, z, t, next);
+    if (t.water) edit.wet = true;
+    else if (flood) Object.assign(edit, { wet: true, flood: flood.h, salt: flood.salt || undefined });
+    this.gen.setGround(x, z, edit);
+    if (flood) this.toast('Water pours in');
     if (next.h !== col.h) this.unseat(x, z);
     this.dropSeats(x, z);
     this.dropTorches(x, z, lo, y1);
@@ -2335,7 +2396,8 @@ export class Game {
     const level = this.levelAt(x, z);
     if (typeof level === 'number' && level > 0) return false;
     if (level === null) return true; // out of reach: it is a mining swing, and says so
-    if (t.water) return block.y >= t.h;
+    // on water: the rock over it, and the bed itself where nothing grows on it
+    if (t.water) return block.y >= t.h || (block.y < t.bed && !w.get(x, z));
     // the block the floor of this level is made of is the one things stand on
     const base = levelBase(t, level);
     if (block.y + BLOCK < base - 1e-6 || block.y >= base - 1e-6) return true;
@@ -2422,7 +2484,7 @@ export class Game {
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z), p = this.player, w = this.world;
     if (!this.blockInReach(x, z, y, y + BLOCK)) return 'Too far away: step closer';
     if (y + BLOCK > BUILD_TOP) return 'That is as high as the ground can be built';
-    if (t.water || t.lava || t.ice) return 'It cannot stand on water';
+    if ((t.water && !t.flooded) || t.lava || t.ice) return 'It cannot stand on water';
     if (y < BEDROCK || rockBetween(columnOf(t), y, y + BLOCK) > 0) return 'Something is already there';
     if (Math.floor(p.x) === x && Math.floor(p.z) === z && y < p.y + PLAYER_HEIGHT && y + BLOCK > p.y) return 'You are standing there';
     // what stands on the tile: nothing goes through a storey with something in it, and a block on
@@ -2451,7 +2513,10 @@ export class Game {
     if (problem) return this.toast(problem), false;
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z);
     this.inv.removeAt(this.selected, 1);
-    this.gen.setGround(x, z, { ...place(columnOf(t), y, y + BLOCK), put: addPut(t.put, y, y + BLOCK, material) });
+    const edit = { ...place(columnOf(t), y, y + BLOCK), put: addPut(t.put, y, y + BLOCK, material) };
+    // a flooded hole filled back up to its water is dry ground again
+    if (t.flooded && edit.h < t.h - 1e-6) Object.assign(edit, { wet: true, flood: t.h, salt: t.salt || undefined });
+    this.gen.setGround(x, z, edit);
     this.dropSeats(x, z);
     this.dropTorches(x, z, y, y + BLOCK, true);
     this.world.changed(x, z, true);
@@ -2911,10 +2976,10 @@ export class Game {
       return true;
     }
     if (OBJECTS[obj.t].hoard) {
-      // a one-time treasure: it is gone for good once opened
+      // a one-time treasure: it is gone for good once opened. A chest pays out by its tier.
       this.world.set(tx, tz, { t: OBJECTS[obj.t].opens ?? 'empty' });
-      this.toast(OBJECTS[obj.t].name + ' opened!');
-      this.giveDrops(OBJECTS[obj.t].hoard);
+      this.toast(chestName(obj, OBJECTS[obj.t].name) + ' opened!');
+      this.giveDrops(isTreasure(obj.t) ? chestLoot(OBJECTS[obj.t].hoard, obj.tier ?? 0) : OBJECTS[obj.t].hoard);
       this.record('hoard');
       return true;
     }
@@ -4053,8 +4118,8 @@ export class Game {
       if (!n.water || t.h - n.h < FALL_MIN) continue;
       // the lip: the half of the tile that faces the drop
       if ((dx ? (dx > 0 ? fx : 1 - fx) : dz > 0 ? fz : 1 - fz) < 0.4) continue;
-      p.x += dx * 3 * dt;
-      p.z += dz * 3 * dt;
+      p.x += dx * FALL_PULL * dt;
+      p.z += dz * FALL_PULL * dt;
       return;
     }
   }
