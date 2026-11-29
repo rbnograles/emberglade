@@ -1,3 +1,8 @@
+import { ITEMS } from './items.js';
+import { VEHICLES, normalizeVehicle } from './vehicle-rules.js';
+
+// mount: the thing to ride it becomes once it is tame and saddled (see VEHICLES). rare: the share
+// of the times it would have appeared that it really does.
 export const WILDLIFE = {
   deer: { name: 'Deer', biomes: ['meadow', 'autumn', 'blossom', 'pine'], hp: 5, speed: 1.3, shy: 3.5, drops: [['raw_meat', 1, 2], ['hide', 1, 1], ['bone', 1, 1, 0.5]] },
   hen: { name: 'Crested hen', biomes: ['meadow', 'blossom'], hp: 3, speed: 0.8, shy: 1.2, feed: 'wheat', produce: 'egg', drops: [['raw_meat', 1, 1], ['feather', 1, 2]] },
@@ -6,6 +11,10 @@ export const WILDLIFE = {
   ptarmigan: { name: 'Rime grouse', biomes: ['snow', 'winter'], hp: 4, speed: 1.1, shy: 4, feed: 'wheat', produce: 'egg', drops: [['raw_meat', 1, 2], ['feather', 1, 2]] },
   fox: { name: 'Red fox', biomes: ['autumn', 'pine', 'meadow'], hp: 5, speed: 1.6, shy: 5, drops: [['hide', 1, 2]] },
   boar: { name: 'Wild boar', biomes: ['autumn', 'pine', 'blossom'], hp: 9, speed: 1.0, shy: 1.5, drops: [['raw_meat', 2, 3], ['hide', 1, 1], ['bone', 1, 2, 0.7]] },
+  wild_horse: { name: 'Wild horse', biomes: ['meadow', 'autumn', 'sand'], hp: 12, speed: 1.6, shy: 4, feed: 'carrot', mount: 'horse', rare: 0.6, drops: [['hide', 1, 2], ['raw_meat', 2, 3]] },
+  wild_camel: { name: 'Dune camel', biomes: ['sand', 'canyon'], hp: 14, speed: 1.0, shy: 2, feed: 'wheat', mount: 'camel', rare: 0.5, drops: [['hide', 1, 2], ['raw_meat', 2, 3]] },
+  wild_unicorn: { name: 'Wild unicorn', biomes: ['blossom'], hp: 14, speed: 1.9, shy: 6, feed: 'flower', mount: 'unicorn', rare: 0.12, drops: [['crystal', 1, 2]] },
+  wild_pegasus: { name: 'Wild pegasus', biomes: ['mountain', 'snow'], hp: 14, speed: 1.8, shy: 6, feed: 'apple', mount: 'pegasus', rare: 0.12, drops: [['feather', 3, 5]] },
   salamander: { name: 'Cinder newt', biomes: ['ash', 'volcano'], hp: 4, speed: 0.85, shy: 2.5, drops: [['emberglass', 1, 1]] },
 };
 
@@ -55,6 +64,23 @@ export class Wildlife {
     if (!a) return false;
     const g = this.game, spec = WILDLIFE[a.kind];
     const adult = (a.grownDay ?? 0) <= g.day;
+    const likes = spec.feed ? ITEMS[spec.feed].name.toLowerCase() : '';
+    if (g.held?.id === 'saddle') {
+      // a saddle goes on a tame, grown animal that will carry a rider: from then on it is a mount
+      if (!spec.mount) g.toast(`A ${spec.name.toLowerCase()} will not carry a rider`);
+      else if (!a.tame || !adult) g.toast(adult ? `It will not stand for a saddle yet. Tame it first: it likes ${likes}` : 'This youngster is still growing');
+      else {
+        g.inv.removeAt(g.selected, 1);
+        this.list.splice(this.list.indexOf(a), 1);
+        const mount = normalizeVehicle({ id: g.nextVehicleId++, kind: spec.mount, x: a.x, z: a.z, y: g.ground(a.x, a.z), dir: a.dir ?? 0 });
+        g.vehicles.push(mount);
+        g.toast(`${VEHICLES[spec.mount].name} saddled. Press F beside it to ride`);
+        g.record('tame:' + spec.mount);
+        g.emit('charm', { x: a.x, z: a.z });
+        g.emit('inv');
+      }
+      return true;
+    }
     if (spec.feed && g.held?.id === spec.feed) {
       if (!adult || a.fed === g.day) {
         g.toast(adult ? 'Already fed today' : 'This youngster is still growing');
@@ -71,7 +97,7 @@ export class Wildlife {
         g.toast('A new ' + spec.name.toLowerCase() + ' was born!');
         g.emit('charm', { x: a.x, z: a.z, born: true });
       } else {
-        g.toast(spec.name + ' fed. Lead a pair into a closed pen with wheat.');
+        g.toast(spec.mount ? `${spec.name} fed: it is tame now. Put a saddle on it to ride` : `${spec.name} fed. Lead a pair into a closed pen with ${likes}.`);
         g.emit('charm', { x: a.x, z: a.z });
       }
       g.emit('inv');
@@ -81,7 +107,7 @@ export class Wildlife {
       if (g.give(spec.produce, 1)) a.harvested = g.day;
       return true;
     }
-    g.toast(spec.name + (spec.feed && !a.tame ? ' likes wheat' : a.tame ? ' is resting' : ' watches you'));
+    g.toast(spec.name + (spec.feed && !a.tame ? ' likes ' + likes : a.tame && spec.mount ? ' is tame. It needs a saddle to be ridden' : a.tame ? ' is resting' : ' watches you'));
     return true;
   }
 
@@ -113,7 +139,8 @@ export class Wildlife {
         const tile = g.gen.tile(Math.floor(x), Math.floor(z));
         const kinds = Object.keys(WILDLIFE).filter(k => WILDLIFE[k].biomes.includes(tile.biome));
         if (kinds.length && !tile.water && !tile.lava && !g.blocked(x,z,0.3,true)) {
-          this.spawn(kinds[Math.floor(Math.random()*kinds.length)], x, z);
+          const kind = kinds[Math.floor(Math.random()*kinds.length)];
+          if (Math.random() < (WILDLIFE[kind].rare ?? 1)) this.spawn(kind, x, z); // the rare ones mostly stay away
         }
       }
     }

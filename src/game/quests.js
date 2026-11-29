@@ -3,6 +3,7 @@ import { ITEMS } from './items.js';
 import { ROLES } from './villagers.js';
 import { LORE, MYTHICS_OF, WANDERER_OF, TIERS, TIER_NAMES } from './mythics.js';
 import { ENEMY_KINDS, bodyOf } from './game.js';
+import { ENHANCEMENTS } from './enhance.js';
 
 // Quests: every villager has one job they would like done. It is worked out from who they are and
 // how many jobs they have already had done, so the same villager always asks the same things in the
@@ -12,6 +13,11 @@ import { ENEMY_KINDS, bodyOf } from './game.js';
 //   deliver - carry a sealed parcel to another settlement (done on speaking to anyone who lives there)
 //   hunt    - track one great creature to its lair, out in the wild, and bring it down. The lair is
 //             marked on the maps; the creature is there whenever the hunter comes near
+//   chain   - a great hunt, for a creature of the Mythical tier or above. It is several of the
+//             above one after another: follow its trail to a marked place, bring what its weakness
+//             is made from, then face it at its lair. The greatest of all has a herald to be dealt
+//             with first. A job in a chain looks like any other job while it is the one in hand
+//             (its type, text and place are those of the step); `chain` keeps the rest.
 // A villager whose job was done today has nothing more until tomorrow.
 export const MAX_QUESTS = 3; // jobs that can be carried at once
 
@@ -32,6 +38,8 @@ const SLAY = { guard: 0.6, hunter: 0.35 };
 // How often each trade knows of a great creature that needs hunting. Anyone might.
 const HUNT = { guard: 0.35, hunter: 0.32 }, HUNT_ANY = 0.14;
 const LAIR_NEAR = 70, LAIR_FAR = 170; // tiles from the village to the lair
+const TRAIL_FOUND = 10; // tiles: a trail is found on coming this close to its mark
+const CHAIN_FROM = 4; // the tier (Mythical) from which a hunt is a chain of jobs
 const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is this close
 // what a hunt pays, by the tier of the creature: [coins, experience]
 const BOUNTY = { common: [20, 30], rare: [40, 50], unique: [80, 80], legendary: [150, 120], mythical: [300, 200], absolute: [600, 400] };
@@ -114,20 +122,77 @@ export class Quests {
       }
       if (!kind) continue;
       const tier = ENEMY_KINDS[kind].tier, [coins, xp] = BOUNTY[tier], name = LORE[kind].name;
-      return {
+      const hunt = {
         type: 'hunt', kind, name, tier, n: 1, count: 0, x: x + 0.5, z: z + 0.5, coins, xp,
         text: `Hunt the ${name} (${TIER_NAMES[tier]}). It lairs ${Math.round(far)} tiles to the ${bearing(v.home.x, v.home.z, x, z)}, and is marked on your map`,
       };
+      return TIERS.indexOf(tier) >= CHAIN_FROM ? this.chain(v, hunt, roll) : hunt;
     }
     return null;
   }
 
-  // Once a second: a hunted creature is at its lair whenever the hunter comes near it.
+  // A great hunt: the steps that lead up to facing a creature of the Mythical tier or above.
+  // hunt: the last step, as lair() made it. Returns the whole job, standing at its first step.
+  chain(v, hunt, roll) {
+    const g = this.game, spec = ENEMY_KINDS[hunt.kind], top = hunt.tier === 'absolute';
+    // dry open ground near a point, for a trail to be found at
+    const ground = (x, z) => {
+      for (let ring = 0; ring <= 12; ring += 3) {
+        for (let i = 0; i < 8; i++) {
+          const tx = Math.floor(x + Math.cos(i * 0.785) * ring), tz = Math.floor(z + Math.sin(i * 0.785) * ring), t = g.gen.tile(tx, tz);
+          if (!t.water && !t.lava && !t.settled) return [tx + 0.5, tz + 0.5];
+        }
+      }
+      return [x, z];
+    };
+    const along = (k, side) => {
+      const dx = hunt.x - v.home.x, dz = hunt.z - v.home.z, len = Math.hypot(dx, dz) || 1;
+      return ground(v.home.x + dx * k - (dz / len) * side, v.home.z + dz * k + (dx / len) * side);
+    };
+    const [sx, sz] = along(0.55, (roll(10) - 0.5) * 50);
+    const [bait, n] = Object.entries(ENHANCEMENTS[spec.weak].cost)[0];
+    const edge = ENHANCEMENTS[spec.weak].name.toLowerCase();
+    const steps = [
+      { type: 'track', n: 1, count: 0, x: sx, z: sz, text: `Find the trail of the ${hunt.name}: go to the place marked on your map` },
+      { type: 'fetch', item: bait, n: n * 2, text: `It is weak to a ${edge}. Bring me ${n * 2} ${ITEMS[bait].name.toLowerCase()}, and keep as much again for your own blade` },
+    ];
+    if (top) {
+      // nothing reaches the greatest of them without first dealing with what goes before it
+      const herald = WANDERER_OF.legendary, heraldName = LORE[herald].name;
+      const [hx, hz] = along(0.75, (roll(11) - 0.5) * 40);
+      steps.push({ type: 'hunt', kind: herald, name: heraldName, n: 1, count: 0, x: hx, z: hz, text: `Its herald, the ${heraldName}, bars the way. Kill it at the place marked on your map` });
+      const [ax, az] = along(0.9, 0);
+      steps.push({ type: 'track', n: 1, count: 0, x: ax, z: az, text: `The way is open. Follow the ${hunt.name}'s trail to the last mark before its lair` });
+    }
+    steps.push({ type: 'hunt', kind: hunt.kind, name: hunt.name, n: 1, count: 0, x: hunt.x, z: hunt.z, text: `Now face the ${hunt.name} (${TIER_NAMES[hunt.tier]}) at its lair, marked on your map` });
+    const reward = top ? ['infinite_bag', 1] : ['golem_core', 1];
+    return {
+      ...steps[0], title: `The great hunt for the ${hunt.name}`, tier: hunt.tier, target: hunt.kind,
+      coins: Math.round(hunt.coins * 1.5), xp: Math.round(hunt.xp * 1.5), bonus: reward, chain: { at: 0, steps },
+    };
+  }
+
+  // A step of a chain is done: the job becomes its next step.
+  advance(q) {
+    const next = q.chain.steps[++q.chain.at];
+    for (const key of ['item', 'kind', 'name', 'x', 'z', 'count']) delete q[key];
+    Object.assign(q, next);
+    this.game.toast(`${q.title}, step ${q.chain.at + 1} of ${q.chain.steps.length}: ${q.text}`);
+    this.game.emit('quest', { quest: q, state: 'step' });
+  }
+
+  // Once a second: a trail is found on reaching its mark, and a hunted creature is at its lair
+  // whenever the hunter comes near it.
   tick(dt) {
     if ((this.wait = (this.wait ?? 0) - dt) > 0) return;
     this.wait = 1;
     const g = this.game, p = g.player;
     for (const q of this.active.values()) {
+      if (q.type === 'track' && Math.hypot(q.x - p.x, q.z - p.z) <= TRAIL_FOUND) {
+        g.gainXp(10);
+        this.advance(q);
+        continue;
+      }
       if (q.type !== 'hunt' || q.count >= q.n || Math.hypot(q.x - p.x, q.z - p.z) > LAIR_WAKE) continue;
       if (g.enemies.some((e) => e.quest === q.id)) continue;
       // the nearest spot to the lair with room for it to stand
@@ -177,20 +242,28 @@ export class Quests {
   progress(q) {
     if (q.type === 'fetch') return [Math.min(q.n, this.game.inv.count(q.item)), q.n];
     if (q.type === 'slay' || q.type === 'hunt') return [Math.min(q.n, q.count), q.n];
+    if (q.type === 'track') return [0, 1];
     return [0, 1];
   }
 
   // Can it be handed in to the one who asked? A parcel is finished where it is delivered instead.
   ready(q) {
     const [done, of] = this.progress(q);
-    return q.type !== 'deliver' && done >= of;
+    return q.type !== 'deliver' && q.type !== 'track' && done >= of;
   }
+
+  // Is this the last thing the job asks, so that handing it in pays?
+  last(q) { return !q.chain || q.chain.at >= q.chain.steps.length - 1; }
 
   turnIn(v) {
     const q = this.active.get(v.id);
     if (!q || !this.ready(q)) return false;
     if (q.type === 'fetch') this.game.inv.remove(q.item, q.n);
-    this.reward(q);
+    if (this.last(q)) this.reward(q);
+    else {
+      this.game.emit('inv');
+      this.advance(q); // a great hunt goes on to its next step
+    }
     return true;
   }
 

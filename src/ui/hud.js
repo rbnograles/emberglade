@@ -287,8 +287,9 @@ export class Hud {
     const jobs = g.quests.list, quests = $('quests');
     const lines = jobs.map((q) => {
       const [done, of] = g.quests.progress(q);
-      const state = q.type === 'deliver' ? `to ${q.toName}` : g.quests.ready(q) ? 'done: go back' : `${done}/${of}`;
-      return `${q.giver}, ${q.village}|${q.text}|${state}`;
+      const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? 'done: go back' : `${done}/${of}`;
+      const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
+      return `${q.giver}, ${q.village}${step}|${q.text}|${state}`;
     }).join('\n');
     if (quests.dataset.lines !== lines) {
       quests.dataset.lines = lines;

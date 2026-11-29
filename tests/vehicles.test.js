@@ -51,7 +51,7 @@ describe('vehicle rules', () => {
   });
 
   it('pins condition, protection, tank size and burn for every kind', () => {
-    const pick = (key) => Object.fromEntries(Object.entries(RULES).filter(([, s]) => s[key] !== undefined).map(([k, s]) => [k, s[key]]));
+    const pick = (key) => Object.fromEntries(Object.entries(RULES).filter(([, s]) => s[key] !== undefined && !s.mount).map(([k, s]) => [k, s[key]])); // the machines; mounts are pinned in mounts.test.js
     expect(pick('maxHp')).toEqual({ motorbike: 30, boat: 40, trail_cart: 45, car: 60, tractor: 70, plane: 80, submarine: 100, tank: 160 });
     expect(pick('protect')).toEqual({ motorbike: 0.25, boat: 0.25, trail_cart: 0.25, tractor: 0.25, car: 0.4, plane: 0.4, submarine: 0.5, tank: 0.75 });
     expect(pick('fuelCapacity')).toEqual({ motorbike: 100, trail_cart: 100, car: 100, tractor: 100, plane: 100, submarine: 100, tank: 100 });

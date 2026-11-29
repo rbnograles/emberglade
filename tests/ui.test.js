@@ -389,3 +389,48 @@ describe('gear presentation', () => {
     expect(gearUpgradeView(null, count({}))).toBe(null);
   });
 });
+
+describe('the journal keeps up with the game', () => {
+  it('has a page for every vehicle that can be built, with its frame, parts and range', async () => {
+    const { BUILDABLE, vehicleFacts, VEHICLE_PIECES } = await import('../src/ui/journal-facts.js');
+    const { VEHICLES } = await import('../src/game/vehicle-rules.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    expect(BUILDABLE).toEqual(expect.arrayContaining(['trail_cart', 'boat', 'submarine', 'motorbike', 'car', 'tractor', 'tank']));
+    for (const kind of BUILDABLE) {
+      const f = vehicleFacts(kind);
+      expect(f.name).toBe(ITEMS[kind].name);
+      expect(f.frame).toBe(ITEMS[VEHICLES[kind].frame].name);
+      expect(f.parts.length).toBe(VEHICLES[kind].parts.length);
+      expect(f.goes).toBeTruthy();
+      expect(f.speed).toBeGreaterThan(0);
+      expect(VEHICLE_PIECES.has(VEHICLES[kind].frame)).toBe(true);
+    }
+    expect(vehicleFacts('boat').range).toBe(null); // wind and oars
+    expect(vehicleFacts('car').range).toBeGreaterThan(1000);
+    expect(vehicleFacts('tank').inside).toBe(true);
+    expect(vehicleFacts('tractor').climbs).toBe(true);
+    expect(vehicleFacts('car').parts).toContain('2 × Wheeled axle');
+  });
+
+  it('says how each craftable thing is made, and what each kind of country holds', async () => {
+    const { madeFrom, placeFacts } = await import('../src/ui/journal-facts.js');
+    const { RECIPES } = await import('../src/game/crafting.js');
+    const { BIOMES } = await import('../src/world/biomes.js');
+    for (const r of RECIPES) {
+      const made = madeFrom(r.out);
+      expect(made, r.out).toBeTruthy();
+      expect(made.needs.length).toBeGreaterThan(0);
+    }
+    expect(madeFrom('stick')).toEqual({ at: null, makes: 2, needs: ['1 wood'] });
+    expect(madeFrom('bread').at).toBe('campfire');
+    expect(madeFrom('stone')).toBe(null); // found, not made
+    for (const biome of Object.keys(BIOMES)) {
+      const facts = placeFacts(biome);
+      if (biome !== 'ocean') expect(facts.found.length, biome).toBeGreaterThan(0);
+      expect(Array.isArray(facts.animals)).toBe(true);
+    }
+    expect(placeFacts('ocean').found).toEqual(expect.arrayContaining(['Kelp', 'Clam', 'Coral']));
+    expect(placeFacts('meadow').found).toContain('Treasure chest');
+    expect(placeFacts('meadow').animals).toContain('hen');
+  });
+});

@@ -41,8 +41,9 @@ function questBox(game, villager, delivered, draw) {
     row.append(img);
   }
   const [done, of] = game.quests.progress(q);
+  if (q.chain) box.append(el('p', 'chain', `${q.title} · step ${q.chain.at + 1} of ${q.chain.steps.length}`));
   const text = el('b', '', q.text);
-  const state = el('span', '', !taken ? '' : q.type === 'deliver' ? 'On its way' : `${done}/${of}`);
+  const state = el('span', '', !taken ? '' : q.type === 'deliver' ? 'On its way' : q.type === 'track' ? 'Follow the map' : `${done}/${of}`);
   row.append(text, state, rewardLine(q));
   const buttons = el('div', 'quest-buttons');
   if (!taken) {
@@ -50,8 +51,8 @@ function questBox(game, villager, delivered, draw) {
     take.addEventListener('click', () => { if (game.quests.accept(villager)) draw(); });
     buttons.append(take);
   } else {
-    if (q.type !== 'deliver') {
-      const hand = el('button', game.quests.ready(q) ? 'main' : '', 'Hand in');
+    if (q.type !== 'deliver' && q.type !== 'track') {
+      const hand = el('button', game.quests.ready(q) ? 'main' : '', game.quests.last(q) ? 'Hand in' : 'Report back');
       hand.disabled = !game.quests.ready(q);
       hand.addEventListener('click', () => { if (game.quests.turnIn(villager)) draw(); });
       buttons.append(hand);

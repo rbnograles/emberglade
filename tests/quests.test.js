@@ -140,8 +140,12 @@ describe('quests', () => {
       g.quests.done[v.id] = round;
       jobs.push(g.quests.make(v));
     }
-    expect(jobs.filter((q) => q.bonus).map((q) => q.round)).toEqual([2, 5]);
-    for (const q of jobs) if (q.bonus) expect(ROLES[v.role].sells.some(([id]) => id === q.bonus[0])).toBe(true);
+    // (a great hunt has a prize of its own, whichever job it is)
+    for (const q of jobs.filter((job) => !job.chain)) {
+      expect(!!q.bonus, 'round ' + q.round).toBe(q.round % 3 === 2);
+      if (q.bonus) expect(ROLES[v.role].sells.some(([id]) => id === q.bonus[0])).toBe(true);
+    }
+    expect(jobs.some((q) => !q.chain && q.bonus) || jobs.every((q) => q.chain || q.round % 3 !== 2)).toBe(true);
   });
 
   it('has a parcel to carry, with a picture', () => {
@@ -271,7 +275,7 @@ describe('hunts', () => {
       for (let round = 0; round < 12; round++) {
         g.quests.done[who.id] = round;
         const q = g.quests.make(who);
-        if (q.type === 'hunt') hunts.push(q);
+        if (q.type === 'hunt' || q.chain) hunts.push(q);
       }
       delete g.quests.done[who.id];
     }
@@ -283,5 +287,124 @@ describe('hunts', () => {
     // nobody is sent after the greatest of them on a first job
     expect(hunts.filter((q) => q.round === 0).every((q) => q.tier !== 'absolute')).toBe(true);
     expect(hunts.some((q) => q.tier === 'absolute')).toBe(true);
+  });
+});
+
+describe('great hunts', () => {
+  // the first great hunt anyone offers for a creature of this tier
+  const greatHunt = (g, tier) => {
+    for (const who of everyone(g)) {
+      for (let round = 0; round < 14; round++) {
+        g.quests.done[who.id] = round;
+        const q = g.quests.make(who);
+        if (q.chain && q.tier === tier) return who;
+      }
+      delete g.quests.done[who.id];
+    }
+    throw new Error('no great hunt of tier ' + tier);
+  };
+  const goTo = (g, x, z) => Object.assign(g.player, { x, z, y: g.ground(x, z), vy: 0 });
+
+  it('makes every hunt of the Mythical tier and above a chain: a trail, a weakness, then the lair', async () => {
+    const { ENEMY_KINDS } = await import('../src/game/game.js');
+    const { ENHANCEMENTS } = await import('../src/game/enhance.js');
+    const g = newGame();
+    g.spawnTimer = g.golemTimer = g.mythicTimer = g.wanderTimer = Infinity;
+    // no single-step hunt is ever for a creature that great
+    for (const who of everyone(g)) {
+      for (let round = 0; round < 10; round++) {
+        g.quests.done[who.id] = round;
+        const q = g.quests.make(who);
+        if (q.type === 'hunt' && !q.chain) expect(['common', 'rare', 'unique', 'legendary']).toContain(q.tier);
+        if (q.chain) expect(['mythical', 'absolute']).toContain(q.tier);
+      }
+      delete g.quests.done[who.id];
+    }
+
+    const v = greatHunt(g, 'mythical');
+    expect(g.quests.accept(v)).toBe(true);
+    const q = g.quests.list[0];
+    expect(q.chain.steps.map((s) => s.type)).toEqual(['track', 'fetch', 'hunt']);
+    expect(q.title).toContain('great hunt');
+    const target = ENEMY_KINDS[q.target];
+    expect(target.tier).toBe('mythical');
+
+    // step 1: the trail is found by going to its mark, and not before
+    expect(q.type).toBe('track');
+    expect(g.quests.ready(q)).toBe(false);
+    expect(g.quests.turnIn(v)).toBe(false);
+    for (let i = 0; i < 3; i++) g.quests.tick(1);
+    expect(q.chain.at).toBe(0);
+    goTo(g, q.x + 3, q.z);
+    for (let i = 0; i < 3; i++) g.quests.tick(1);
+    expect(q.chain.at).toBe(1);
+
+    // step 2: what its weakness is made from, brought to the one who asked; no pay yet
+    expect(q.type).toBe('fetch');
+    expect(Object.keys(ENHANCEMENTS[target.weak].cost)).toContain(q.item);
+    expect(q.x).toBeUndefined(); // nothing to mark on the map for this one
+    g.inv.add(q.item, q.n);
+    expect(g.quests.last(q)).toBe(false);
+    expect(g.quests.turnIn(v)).toBe(true);
+    expect(g.inv.count('coin')).toBe(0);
+    expect(g.inv.count(q.item)).toBe(0);
+    expect(g.quests.list.length).toBe(1);
+
+    // step 3: the creature itself, at its lair
+    expect(q.type).toBe('hunt');
+    expect(q.kind).toBe(q.target);
+    expect(q.count).toBe(0);
+    goTo(g, q.x + 14, q.z);
+    for (let i = 0; i < 4; i++) g.quests.tick(1);
+    const prey = g.enemies.find((e) => e.quest === q.id);
+    expect(prey.kind).toBe(q.target);
+    expect(prey.hp).toBe(target.hp);
+    g.killEnemy(prey);
+    expect(g.quests.ready(q)).toBe(true);
+    expect(g.quests.last(q)).toBe(true);
+    const cores = g.inv.count('golem_core'), purse = g.inv.count('coin'); // (the creature left coins of its own)
+    expect(g.quests.turnIn(v)).toBe(true);
+    expect(g.inv.count('coin') - purse).toBe(q.coins);
+    expect(q.coins).toBeGreaterThan(300); // more than a plain hunt of the tier would pay
+    expect(g.inv.count('golem_core')).toBeGreaterThan(cores);
+    expect(g.quests.list.length).toBe(0);
+  });
+
+  it('puts a herald and a second trail before the Absolute, and is kept step by step in a save', () => {
+    const g = newGame();
+    g.spawnTimer = g.golemTimer = g.mythicTimer = g.wanderTimer = Infinity;
+    const v = greatHunt(g, 'absolute');
+    expect(g.quests.accept(v)).toBe(true);
+    const q = g.quests.list[0];
+    expect(q.chain.steps.map((s) => s.type)).toEqual(['track', 'fetch', 'hunt', 'track', 'hunt']);
+    expect(q.chain.steps[2].kind).toBe('hydra');
+    expect(q.chain.steps[4].kind).toBe('titan');
+    expect(q.bonus[0]).toBe('infinite_bag');
+    // every place it sends you is dry land
+    for (const step of q.chain.steps) {
+      if (step.x === undefined) continue;
+      const t = g.gen.tile(Math.floor(step.x), Math.floor(step.z));
+      expect(t.water || t.lava, step.type).toBeFalsy();
+    }
+    // two steps in, saved and loaded: still two steps in
+    goTo(g, q.x, q.z);
+    g.quests.tick(1);
+    g.inv.add(q.item, q.n);
+    g.quests.turnIn(v);
+    expect(q.chain.at).toBe(2);
+    const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    const again = copy.quests.list[0];
+    expect(again.chain.at).toBe(2);
+    expect(again.type).toBe('hunt');
+    expect(again.kind).toBe('hydra');
+    // the herald falls: reported, and the hunt goes on rather than paying out
+    goTo(g, q.x + 14, q.z);
+    for (let i = 0; i < 4; i++) g.quests.tick(1);
+    g.killEnemy(g.enemies.find((e) => e.quest === q.id));
+    const purse = g.inv.count('coin');
+    expect(g.quests.turnIn(v)).toBe(true);
+    expect(g.inv.count('coin')).toBe(purse);
+    expect(q.type).toBe('track');
+    expect(q.chain.at).toBe(3);
   });
 });

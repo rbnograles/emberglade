@@ -38,7 +38,7 @@ function wing(side, y, z0, span, c, edge) {
 }
 
 // ---- beast: four legs ----
-function beast(o) {
+export function beast(o) {
   const { c, seed = 70, rx = 4.4, ry = 2.6, rz = 2.6, leg = 4, neck = 0, size = 0.17 } = o;
   const dark = o.dark ?? shade(c, 0.5), eye = o.eye ?? 0xffd24a, [hl, hh, hw] = o.head ?? [4, 4, 4];
   const cy = leg + ry - 0.4, mid = Math.round(cy), top = Math.floor(cy + ry - 0.5) + 1, fz = Math.floor(rz - 0.5), fx = Math.floor(rx - 0.5);

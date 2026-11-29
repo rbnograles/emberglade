@@ -193,6 +193,10 @@ export function homesteadModels(m) {
   add('baked_potato', new Vox().blob(0, 1.6, 0, 2.7, 1.8, 2.1, 0x9a6a3c, 0.2, 65).box(-1, 3, 0, 1, 3, 0, 0xf3e6cc).set(0, 4, 0, 0xf2c94c), 0.1);
   add('vegetable_stew', new Vox().box(-2, 0, -2, 2, 0, 2, oak).box(-3, 1, -3, 3, 2, 3, honey).box(-2, 2, -2, 2, 2, 2, 0xb8552a)
     .set(-1, 2, -1, 0xe8872e).set(1, 2, 0, 0xc9a66b).set(0, 2, 1, 0xd9432f).set(-2, 2, 1, 0xe8872e).set(1, 2, -2, 0x80a35b), 0.1);
+  add('saddle', new Vox().box(0, 0, 0, 5, 0, 4, 0x5f7a4a).box(1, 1, 1, 4, 1, 3, 0x8a5a34).box(1, 2, 1, 1, 3, 3, 0x6b3f24).box(4, 2, 2, 4, 2, 2, 0x6b3f24)
+    .box(2, -0, -1, 2, 0, -1, 0x5c3a20).box(2, 0, 5, 2, 0, 5, 0x5c3a20).set(3, 2, 2, 0xf2c94c), 0.1);
+  add('horse_armor', new Vox().box(0, 0, 0, 6, 3, 0, 0xb8433a).box(0, 0, 0, 6, 0, 0, 0xf2c94c).box(0, 4, 0, 6, 4, 0, 0x8a929b).box(6, 1, 0, 7, 5, 0, 0x8a929b)
+    .box(7, 6, 0, 8, 7, 0, 0xa8b0b8).set(1, 2, 0, 0xf2c94c).set(4, 2, 0, 0xf2c94c), 0.1);
   add('parcel', new Vox().box(0, 0, 0, 5, 3, 4, (x, y, z) => ((x + z) % 3 ? 0xc9a56a : 0xb9955a))
     .box(0, 0, 2, 5, 3, 2, 0x8a5a34).box(2, 0, 0, 3, 3, 4, 0x8a5a34).box(2, 4, 2, 3, 4, 2, 0xb8433a), 0.1);
   const hull = () => new Vox().box(-5, 1, -2, 5, 1, 2, oak).box(-5, 2, -2, 5, 3, -2, honey)

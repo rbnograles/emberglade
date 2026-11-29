@@ -641,6 +641,7 @@ function interact() {
   if (near && near.stage !== undefined) return void (game.fitPart(near) && sfx('ui'));
   // running gear or plating in hand goes onto a finished one
   if (near && game.held && ITEMS[game.held.id].upgrade) return void (game.upgradeVehicle(near) && sfx('ui'));
+  if (near && game.held?.id === 'horse_armor' && near.kind === 'horse') return void (game.armorMount(near) && sfx('ui'));
   if (game.board()) return;
   // a villager at hand comes before the things around them: see what they trade
   const villager = game.villagers.near();

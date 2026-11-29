@@ -2,6 +2,7 @@ import { ROOF_COURSES } from '../world/castle-roofs.js';
 import { homesteadModels } from './homestead.js';
 import { addFieldModels, addFieldItemModels } from './fieldmodels.js';
 import { addVehicleModels } from './vehiclemodels.js';
+import { addMountModels } from './mounts.js';
 import { KEEPERS, carvingId } from '../game/keepers.js';
 import { keeperModel } from './keeper-models.js';
 import { Vox } from './voxel.js';
@@ -250,6 +251,7 @@ export function buildModels() {
   for (const k of KEEPERS) m.set(carvingId(k), keeperModel(k, true));
   addFieldModels(m);
   addVehicleModels(m); // the vehicles at every step of their build, their parts, and treasure chests
+  addMountModels(m); // horses and their kin, wild and under saddle
   return m;
 }
 
@@ -360,7 +362,7 @@ export function buildItemModels(world) {
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
     'lamp', 'planter', 'gate', 'irrigator', 'turnip', 'pumpkin', 'turnip_seeds', 'pumpkin_seeds',
-    'parcel', 'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
+    'parcel', 'saddle', 'horse_armor', 'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
     'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
     'armor_plate', 'turret', 'cannon', 'airframe', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank']) use(id);

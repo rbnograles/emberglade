@@ -465,7 +465,7 @@ export class Game {
     return v;
   }
 
-  vehicleName(v) { return ITEMS[v.kind]?.name ?? 'Aircraft'; }
+  vehicleName(v) { return VEHICLES[v.kind].name ?? ITEMS[v.kind]?.name ?? 'Aircraft'; }
 
   vehicleStatus(v = this.vehicle) { return v ? vehicleCondition(this.readyVehicle(v), this.dev) : null; }
 
@@ -584,7 +584,7 @@ export class Game {
     if (held === 'repair_kit' && state.hp < state.maxHp) return { action: 'repair', label: 'Repair' };
     if (state.disabled) return { action: 'disabled', label: 'Needs repair' };
     if (held === 'fuel_canister' && state.powered && state.fuel < state.fuelCapacity) return { action: 'refuel', label: 'Refuel' };
-    return { action: 'board', label: 'Board' };
+    return { action: 'board', label: VEHICLES[v.kind].mount ? 'Mount' : 'Board' };
   }
 
   // The highest thing to stand on at a spot: the ground, the top of any rock over it, or the water.
@@ -676,6 +676,18 @@ export class Game {
     return true;
   }
 
+  // Armor for a saddled horse: it is a war horse from then on, slower but far harder to bring down.
+  armorMount(v = this.vehicleNear()) {
+    if (!v || v.kind !== 'horse' || this.held?.id !== 'horse_armor' || this.player.riding === v.id) return false;
+    this.inv.removeAt(this.selected, 1);
+    v.kind = 'war_horse';
+    v.hp = VEHICLES.war_horse.maxHp;
+    this.toast('The horse is armored: a war horse now. Press F to ride');
+    this.record('tame:war_horse');
+    this.emit('inv');
+    return true;
+  }
+
   board(v = this.vehicleNear()) {
     if (!v || this.player.riding || v.stage !== undefined) return false;
     if (this.vehicleStatus(v).disabled) {
@@ -747,6 +759,7 @@ export class Game {
   // Take a vehicle you are not riding back into the inventory.
   pickupVehicle(v) {
     if (this.player.riding === v.id) return false;
+    if (VEHICLES[v.kind].mount) return false; // a living thing is ridden, not put in a pack
     // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
     const spec = VEHICLES[v.kind];
     const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
@@ -2178,7 +2191,9 @@ export class Game {
     const def = held ? ITEMS[held.id] : null;
     const p = this.player;
 
-    if (hasTarget && held?.id === 'wheat' && this.wildlife.handle(this.wildlife.near(tx + 0.5, tz + 0.5))) return;
+    // something an animal wants, or a saddle for one, goes to the animal aimed at before anything else
+    const beast = hasTarget && held ? this.wildlife.near(tx + 0.5, tz + 0.5) : null;
+    if (beast && (held.id === 'saddle' || WILDLIFE[beast.kind].feed === held.id) && this.wildlife.handle(beast)) return;
     if (def?.food) return void this.eatHeld();
     if (def?.armor) return void this.wear(this.selected);
     if (def?.flask) return void this.drinkWater();

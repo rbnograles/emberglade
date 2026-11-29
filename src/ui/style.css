@@ -1050,3 +1050,15 @@ canvas#game { touch-action: none; }
 #quests b { align-self: end; color: rgba(255, 246, 227, 0.75); white-space: nowrap; }
 #quests .ready b { color: #b9e89a; }
 @media (max-width: 900px), (max-height: 520px) { #quests { max-width: 46vw; font-size: 10px; padding: 3px 7px; } #quests span { display: none; } #quests > div { grid-template-columns: auto auto; } #quests small { grid-column: auto; } }
+
+/* ---- journal: tiers, vehicles and how things are made ---- */
+.journal-card .tier { margin-left: 8px; padding: 1px 8px; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; border-radius: 7px; vertical-align: 2px; color: #2b2420; }
+.journal-card .tier-common { background: #c9c2b0; }
+.journal-card .tier-rare { background: #7fb8e0; }
+.journal-card .tier-unique { background: #b9e89a; }
+.journal-card .tier-legendary { background: #f2c94c; }
+.journal-card .tier-mythical { background: #e07ad0; }
+.journal-card .tier-absolute { background: #ff5a3a; color: #fff; }
+.journal-card .made { opacity: 0.9; color: #9fd0f0; }
+.journal-card .vehicle img { image-rendering: auto; }
+.relocation.trade .quest .chain { margin: 2px 0 0; font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; color: #e07ad0; opacity: 1; }
