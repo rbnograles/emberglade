@@ -25,7 +25,42 @@ const P = {
   blueD: 0x2f5573, blue: 0x3f6f96, blueL: 0x5a8fb8,
   greenD: 0x3d6e3a, green: 0x4f8a4a,
   oliveD: 0x55633a, olive: 0x6b7a45, oliveL: 0x8a9a5a,
+  // and for the jet ski and the helicopter
+  sunD: 0xc2601f, sun: 0xe07b2c, sunL: 0xf29a4a,
+  tealD: 0x2a6b6b, teal: 0x3a8f8a, tealL: 0x5ab5ad,
 };
+
+// ---- moving parts ----
+// Given a rig to collect them in, a shape draws each moving part into a sculpture of its own, which
+// the renderer turns about `pivot` (in voxels) on `axis` ('x', 'y' or 'z'). Without one (the small
+// copies carried in the hand) the part is drawn into the body with the rest.
+// kind: 'spin' turns while the engine runs, `rate` radians a second at full power (propellers,
+// rotors); 'roll' turns with the ground covered, `radius` voxels from its hub (wheels); 'row' sweeps
+// to and fro as it goes, `side` 1 or -1 (oars); 'tread' runs round with the ground covered, drawn
+// in frames (a tank's tracks, see runningTracks); 'aim' turns to face where the vehicle's `aim`
+// points (a tank's turret).
+function part(v, rig, kind, axis, pivot, extra = {}) {
+  if (!rig) return v;
+  const own = new Vox();
+  rig.push({ vox: own, kind, axis, pivot, ...extra });
+  return own;
+}
+
+// Moves a drawn part into its own sculpture, taking with it whatever of the body it covers (a fork
+// or a frame rail hidden inside a wheel would otherwise show through it as it turns).
+function lift(v, own, drawn) {
+  for (const [key, cell] of drawn.m) {
+    v.m.delete(key);
+    own.m.set(key, cell);
+  }
+  return v;
+}
+
+// A wheel that rolls, its hub at (cx, 2): one spoke is darker, so its turning shows.
+function rollingWheel(v, rig, cx, z, wide = 2) {
+  const drawn = wheel(new Vox(), cx, z, wide).box(cx - 1, 1, z, cx - 1, 1, z + wide - 1, P.ironD);
+  return lift(v, part(v, rig, 'roll', 'z', [cx, 2, 0], { radius: 2 }), drawn);
+}
 
 // A wheel standing in the x-y plane, `wide` voxels thick from depth z, its hub at (cx, 2).
 // Thick enough to show from above, which is where the camera mostly is.
@@ -35,7 +70,7 @@ function wheel(v, cx, z, wide = 2) {
 }
 
 // ---- trail buggy: chassis, two wheeled axles, steam engine, steering wheel, seat ----
-function buggy(done) {
+function buggy(done, rig) {
   const v = new Vox();
   // the chassis: two iron rails with cross members, planked from the back to the engine bed
   v.box(-8, 2, -3, 7, 2, -3, P.ironD).box(-8, 2, 2, 7, 2, 2, P.ironD);
@@ -46,7 +81,7 @@ function buggy(done) {
   if (done >= 1) {
     for (const x of [-5, 5]) {
       v.box(x - 1, 1, -3, x - 1, 1, 2, P.iron);
-      wheel(wheel(v, x, -5), x, 3);
+      rollingWheel(rollingWheel(v, rig, x, -5), rig, x, 3);
     }
   }
   if (done >= 2) {
@@ -73,7 +108,7 @@ function buggy(done) {
 }
 
 // ---- boat: planked hull, mast and sail, rudder, a pair of oars, a thwart to sit on ----
-function boat(done) {
+function boat(done, rig) {
   const v = new Vox();
   const half = (x) => (x >= 10 ? 1 : x >= 8 ? 2 : x >= 6 ? 3 : 4); // the bow draws in toward the stem
   const plank = (x) => (x & 1 ? P.oak : P.oakL);
@@ -96,7 +131,11 @@ function boat(done) {
   }
   if (done >= 2) v.box(-12, 0, 0, -11, 3, 0, P.oakD).set(-11, 4, 0, P.brass).box(-11, 5, 0, -8, 5, 0, P.oakL);
   if (done >= 3) {
-    for (const z of [-4, 3]) v.box(-6, 5, z, 1, 5, z, P.honey).box(-8, 5, z, -7, 6, z, P.oakL).set(-2, 5, z, P.brass);
+    // each oar swings from its rowlock as the boat goes
+    for (const z of [-4, 3]) {
+      v.set(-2, 4, z, P.brass);
+      part(v, rig, 'row', 'y', [-1.5, 5.5, z + 0.5], { side: z < 0 ? 1 : -1 }).box(-6, 5, z, 1, 5, z, P.honey).box(-8, 5, z, -7, 6, z, P.oakL).set(-2, 5, z, P.brass);
+    }
   }
   if (done >= 4) {
     // the thwart, a painted strake along each side and a lantern on the stem
@@ -108,7 +147,7 @@ function boat(done) {
 }
 
 // ---- submarine: pressure hull, two ballast tanks, engine, propeller, rudder and fins, viewport ----
-function submarine(done) {
+function submarine(done, rig) {
   const v = new Vox();
   const whole = done >= 5; // bare iron in primer until the last part is on, then painted
   const radius = (x) => (x > 8 ? 5 - (x - 8) * 1.1 : x < -7 ? 5 - (-7 - x) * 0.7 : 5);
@@ -131,7 +170,8 @@ function submarine(done) {
   if (done >= 2) v.box(-8, 10, -2, -4, 10, 1, P.iron).box(-7, 11, -1, -5, 11, 0, P.ironL).box(-9, 10, 0, -9, 12, 0, P.brass);
   if (done >= 3) {
     v.box(-14, 4, -1, -14, 5, 0, P.iron);
-    v.box(-15, 1, -1, -15, 8, 0, P.brass).box(-15, 4, -4, -15, 5, 3, P.brass).box(-15, 4, -1, -15, 5, 0, P.brassL);
+    part(v, rig, 'spin', 'x', [-14.5, 5, 0], { rate: 14 })
+      .box(-15, 1, -1, -15, 8, 0, P.brass).box(-15, 4, -4, -15, 5, 3, P.brass).box(-15, 4, -1, -15, 5, 0, P.brassL);
   }
   if (done >= 4) v.box(-12, 0, -1, -10, 9, 0, P.red).box(-12, 4, -5, -10, 5, 4, P.redD);
   if (whole) {
@@ -142,13 +182,13 @@ function submarine(done) {
 }
 
 // ---- motorbike: a frame on two wheels, engine slung beneath, handlebars, saddle ----
-function motorbike(done) {
+function motorbike(done, rig) {
   const v = new Vox();
   // the frame: a spine from the rear hub over the engine bay to the steering head, and a front fork
   v.box(-4, 3, -1, 2, 3, 0, P.red).box(-4, 2, -1, -4, 2, 0, P.ironD).box(-1, 1, -1, -1, 2, 0, P.ironD);
   v.box(3, 2, -1, 3, 5, 0, P.ironD).box(4, 1, -1, 4, 2, 0, P.ironD);
   if (done < 1) v.box(-1, 0, -2, -1, 0, 1, P.stone); // propped up until it has wheels
-  if (done >= 1) wheel(wheel(v, -4, -1), 4, -1);
+  if (done >= 1) rollingWheel(rollingWheel(v, rig, -4, -1), rig, 4, -1);
   if (done >= 2) {
     v.box(-2, 1, -1, 1, 2, 0, P.iron).box(-1, 1, -2, 0, 2, -2, P.ironL).box(-1, 1, 1, 0, 2, 1, P.ironL); // finned cylinders
     v.box(-6, 1, 1, -2, 1, 1, P.brass); // exhaust
@@ -159,7 +199,7 @@ function motorbike(done) {
 }
 
 // ---- motor car: a long chassis, two axles, engine under a bonnet, two rows of seats, coachwork, lamps ----
-function car(done) {
+function car(done, rig) {
   const v = new Vox();
   v.box(-10, 2, -3, 9, 2, -3, P.ironD).box(-10, 2, 2, 9, 2, 2, P.ironD);
   for (const x of [-10, -5, 0, 5, 9]) v.box(x, 2, -3, x, 2, 2, P.iron);
@@ -168,7 +208,7 @@ function car(done) {
   if (done >= 1) {
     for (const x of [-6, 6]) {
       v.box(x - 1, 1, -3, x - 1, 1, 2, P.iron);
-      wheel(wheel(v, x, -5), x, 3);
+      rollingWheel(rollingWheel(v, rig, x, -5), rig, x, 3);
     }
   }
   if (done >= 2) {
@@ -204,19 +244,26 @@ function bigWheel(v, cx, z) {
   return v;
 }
 
+// The same, rolling about its hub at (cx, 4), with a darker spoke across it so its turning shows.
+function rollingBigWheel(v, rig, cx, z) {
+  const drawn = bigWheel(new Vox(), cx, z);
+  for (const y of [1, 2, 5, 6]) drawn.box(cx - 1, y, z, cx - 1, y, z + 1, P.redD);
+  return lift(v, part(v, rig, 'roll', 'z', [cx, 4, 0], { radius: 4 }), drawn);
+}
+
 // ---- tractor: a spine, small wheels in front and tall ones behind, engine and stack, wheel, seat ----
-function tractor(done) {
+function tractor(done, rig) {
   const v = new Vox();
   v.box(-6, 4, -1, 7, 5, 0, P.ironD).box(-6, 5, -2, 1, 5, 1, P.iron); // the spine, and a footplate behind the engine
   if (done < 1) v.box(5, 0, -1, 5, 3, 0, P.stone);
   if (done < 2) v.box(-4, 0, -1, -4, 3, 0, P.stone);
   if (done >= 1) {
     v.box(4, 2, -3, 4, 2, 2, P.iron).box(4, 3, -1, 4, 3, 0, P.iron);
-    wheel(wheel(v, 5, -5), 5, 3);
+    rollingWheel(rollingWheel(v, rig, 5, -5), rig, 5, 3);
   }
   if (done >= 2) {
     v.box(-3, 4, -3, -3, 4, 2, P.iron);
-    bigWheel(bigWheel(v, -3, -5), -3, 3);
+    rollingBigWheel(rollingBigWheel(v, rig, -3, -5), rig, -3, 3);
   }
   if (done >= 3) {
     v.box(2, 6, -2, 6, 8, 1, P.iron).box(2, 7, -3, 6, 7, -3, P.brass).box(2, 7, 2, 6, 7, 2, P.brass);
@@ -234,19 +281,51 @@ function tractor(done) {
   return v;
 }
 
+// ---- tank tracks ----
+// How far round its loop each cell of a track's outline lies, starting at the front of the run along
+// the ground and going the way the track turns when the tank drives forward: back along the ground,
+// up over the rear, forward along the top and down at the front. null for the cells inside the loop,
+// where the road wheels show through. The loop is 42 cells round, so a link every 3 meets itself.
+function trackPlace(x, y) {
+  if (y === 0) return 7 - x;
+  if (y === 3) return 28 + x;
+  if (x === -10) return 16 + y;
+  if (x === 9) return 40 - y;
+  return null;
+}
+const LINK = 3; // a steel link every third cell of the track, the rubber between
+
+// Both tracks, their links `shift` cells further round than at rest.
+function tracks(v, shift) {
+  for (const z of [-6, 4]) {
+    v.box(-8, 0, z, 7, 0, z + 1, P.tyre).box(-10, 1, z, 9, 2, z + 1, P.tyre).box(-9, 3, z, 8, 3, z + 1, P.tyre);
+    for (let x = -8; x <= 8; x += 3) v.box(x, 1, z, x, 2, z + 1, P.ironL); // road wheels showing through
+    for (let y = 0; y <= 3; y++) for (let x = -10; x <= 9; x++) {
+      const s = trackPlace(x, y);
+      if (s !== null && v.m.has(`${x},${y},${z}`) && (((s - shift) % LINK) + LINK) % LINK === 0) v.box(x, y, z, x, y, z + 1, P.iron);
+    }
+  }
+  return v;
+}
+
+// The tracks run: given a rig they are drawn once for each place their links can stand, and the
+// renderer shows the one the ground covered has brought round ('tread', `step` voxels a frame).
+function runningTracks(v, rig) {
+  if (!rig) return tracks(v, 0);
+  const frames = Array.from({ length: LINK }, (_, shift) => tracks(new Vox(), shift));
+  for (const key of frames[0].m.keys()) v.m.delete(key);
+  rig.push({ kind: 'tread', frames, pivot: [0, 0, 0], step: 1 });
+  return v;
+}
+
 // ---- tank: a hull, two tracks, two engines, armor all round, a turret and its gun ----
-function tank(done) {
+function tank(done, rig) {
   const v = new Vox();
   const whole = done >= 5; // bare iron in primer until the gun is on, then painted
   const [dark, mid, light] = whole ? [P.oliveD, P.olive, P.oliveL] : [P.primerD, P.primer, P.primerL];
   v.box(-9, 2, -4, 8, 4, 3, mid).box(-9, 5, -4, 8, 5, 3, light).box(9, 2, -4, 9, 3, 3, dark);
   if (done < 1) for (const [x, z] of [[-8, -4], [-8, 3], [7, -4], [7, 3]]) v.box(x, 0, z, x, 1, z, P.stone);
-  if (done >= 1) {
-    for (const z of [-6, 4]) {
-      v.box(-8, 0, z, 7, 0, z + 1, P.tyre).box(-10, 1, z, 9, 2, z + 1, P.tyre).box(-9, 3, z, 8, 3, z + 1, P.tyre);
-      for (let x = -8; x <= 8; x += 3) v.box(x, 1, z, x, 2, z + 1, P.ironL); // road wheels showing through
-    }
-  }
+  if (done >= 1) runningTracks(v, rig);
   if (done >= 2) {
     v.box(-8, 6, -3, -4, 6, 2, (x) => (x & 1 ? P.ironD : P.iron));
     v.box(-10, 4, -3, -10, 5, -3, P.brass).box(-10, 4, 2, -10, 5, 2, P.brass);
@@ -256,17 +335,19 @@ function tank(done) {
     for (const z of [-6, 4]) v.box(-10, 4, z, 9, 4, z + 1, dark);
     v.box(9, 4, -4, 10, 5, 3, dark).box(-10, 2, -2, -10, 3, 1, dark);
   }
+  // the turret and its gun turn together, about the middle of the turret, to face what is aimed at
+  const turret = done >= 4 ? part(v, rig, 'aim', 'y', [0.5, 7, 0]) : null;
   if (done >= 4) {
-    v.box(-3, 6, -3, 3, 8, 2, mid).box(-2, 6, -4, 2, 8, 3, mid).box(-2, 9, -2, 2, 9, 1, light);
-    v.box(-1, 10, -1, 0, 10, 0, P.ironD).set(2, 9, -3, P.glass);
+    turret.box(-3, 6, -3, 3, 8, 2, mid).box(-2, 6, -4, 2, 8, 3, mid).box(-2, 9, -2, 2, 9, 1, light);
+    turret.box(-1, 10, -1, 0, 10, 0, P.ironD).set(2, 9, -3, P.glass);
   }
-  if (done >= 5) v.box(4, 7, -1, 12, 7, 0, P.ironD).box(13, 6, -1, 13, 8, 0, P.ironD).box(13, 7, -2, 13, 7, 1, P.ironD).box(4, 6, -1, 4, 8, 0, dark);
+  if (done >= 5) turret.box(4, 7, -1, 12, 7, 0, P.ironD).box(13, 6, -1, 13, 8, 0, P.ironD).box(13, 7, -2, 13, 7, 1, P.ironD).box(4, 6, -1, 4, 8, 0, dark);
   return v;
 }
 
 // ---- light aircraft: an airframe, landing gear, two wings, engine, propeller, controls, fuel tank, seat ----
 // A high-wing single-engine tourer, nine metres from spinner to rudder and eleven across the wings.
-function aircraft(done) {
+function aircraft(done, rig) {
   const v = new Vox();
   const whole = done >= 7; // doped canvas in primer until the seat is in, then painted
   const [dark, mid, light] = whole ? [0xc9ced4, 0xf2f2f2, 0xffffff] : [P.primerD, P.primer, P.primerL];
@@ -312,9 +393,10 @@ function aircraft(done) {
     v.box(13, 4, -2, 14, 4, -2, P.ironD).box(13, 4, 1, 14, 4, 1, P.ironD).box(12, 2, 1, 13, 2, 1, P.brass);
   }
   if (done >= 4) {
-    // spinner and a two-bladed propeller
-    v.box(16, 4, -1, 16, 5, 0, P.brass).box(17, 4, -1, 17, 5, 0, P.brassL);
-    v.box(16, 6, -1, 16, 9, -1, P.oakD).box(16, 0, 0, 16, 3, 0, P.oakD).set(16, 10, -1, P.brassL).set(16, 0, 0, P.brassL);
+    // spinner and a two-bladed propeller, turning about the middle of the spinner
+    part(v, rig, 'spin', 'x', [16.5, 5, 0], { rate: 30 })
+      .box(16, 4, -1, 16, 5, 0, P.brass).box(17, 4, -1, 17, 5, 0, P.brassL)
+      .box(16, 6, -1, 16, 8, -1, P.oakD).box(16, 1, 0, 16, 3, 0, P.oakD).set(16, 9, -1, P.brassL).set(16, 0, 0, P.brassL);
   }
   if (done >= 5) {
     // yoke and panel inside, and the surfaces they move: rudder, elevators and ailerons
@@ -335,7 +417,106 @@ function aircraft(done) {
   return v;
 }
 
-const SHAPES = { trail_cart: buggy, boat, submarine, motorbike, car, tractor, tank, plane: aircraft };
+// ---- jet ski: a moulded hull, engine under the hood, a water jet, handlebars and a saddle ----
+// Three and a third metres long. Whoever rides it stands in the footwells, astride the saddle.
+function jetski(done, rig) {
+  const v = new Vox();
+  const whole = done >= 4; // grey gelcoat until the saddle is on, then painted
+  const [dark, mid, light] = whole ? [P.sunD, P.sun, P.sunL] : [P.primerD, P.primer, P.primerL];
+  const half = (x) => (x >= 9 ? 1 : x >= 7 ? 2 : 3); // the bow draws to a point
+  for (let x = -9; x <= 10; x++) {
+    const h = half(x);
+    if (x >= -8 && x <= 8) v.box(x, 0, -1, x, 0, 0, P.ironD); // the keel
+    if (x <= 9) v.box(x, 1, -h + 1, x, 1, h - 2, dark); // the chine
+    v.box(x, 2, -h, x, 2, h - 1, mid); // the sides
+    v.box(x, 3, -h, x, 3, h - 1, x >= 4 ? light : P.ironD); // the deck: dark footwells, a pale bow
+    v.set(x, 3, -h, light).set(x, 3, h - 1, light); // the gunwales
+  }
+  v.box(-9, 2, -3, -9, 3, 2, dark); // the transom
+  if (done >= 1) {
+    // the hood over the engine, and the steering column ahead of the rider
+    v.box(4, 4, -2, 8, 4, 1, whole ? mid : P.iron).box(4, 5, -1, 7, 5, 0, whole ? light : P.ironL);
+    v.box(1, 4, -1, 3, 4, 0, P.iron).set(2, 5, -1, P.brass);
+  }
+  if (done >= 2) v.box(-10, 1, -1, -10, 2, 0, P.ironD).set(-11, 1, -1, P.iron).set(-11, 1, 0, P.iron); // the jet nozzle
+  if (done >= 3) {
+    // handlebars on a short column
+    v.box(3, 5, -1, 3, 6, 0, P.ironD).box(3, 7, -3, 3, 7, 2, P.ironD).set(3, 7, -3, P.leather).set(3, 7, 2, P.leather).set(4, 6, -1, P.glassL);
+  }
+  if (whole) {
+    // the saddle down the middle, a stripe down each side and a grab rail at the stern
+    v.box(-6, 4, -1, 0, 4, 0, P.leatherD).box(-5, 5, -1, -1, 5, 0, P.leather);
+    for (let x = -8; x <= 6; x++) v.set(x, 2, -half(x), P.ironD).set(x, 2, half(x) - 1, P.ironD);
+    v.box(-8, 4, -2, -8, 4, 1, P.ironL).set(10, 4, -1, P.lamp).set(10, 4, 0, P.lamp);
+  }
+  return v;
+}
+
+// ---- helicopter: a cabin and tail boom, skids, engine, main rotor, tail rotor, controls, tank, seat ----
+// Nine metres from nose to tail, under a rotor ten metres across.
+function helicopter(done, rig) {
+  const v = new Vox();
+  const whole = done >= 7; // in primer until the seat is in, then painted
+  const [dark, mid, light] = whole ? [P.tealD, P.teal, P.tealL] : [P.primerD, P.primer, P.primerL];
+  const trim = whole ? 0xf2f2f2 : P.primerD;
+  // the cabin: floor, sides, roof and a blunt nose
+  v.box(3, 3, -3, 15, 3, 2, dark).box(3, 4, -3, 15, 9, -3, mid).box(3, 4, 2, 15, 9, 2, mid);
+  v.box(3, 4, -2, 3, 9, 1, mid).box(3, 10, -3, 15, 10, 2, light);
+  v.box(16, 4, -2, 16, 9, 1, mid).box(17, 5, -1, 17, 8, 0, mid);
+  v.box(3, 5, -3, 15, 5, -3, trim).box(3, 5, 2, 15, 5, 2, trim); // a stripe down each side
+  // the fairing behind the cabin and the tail boom drawing in toward the fin
+  v.box(-1, 5, -2, 2, 9, 1, mid);
+  for (let x = -16; x <= -2; x++) v.box(x, 6 + Math.floor((-2 - x) / 6), -1, x, 8, 0, x & 1 ? mid : dark);
+  v.box(-17, 7, -1, -15, 12, 0, mid).box(-17, 13, -1, -16, 13, 0, trim); // the fin
+  v.box(-13, 7, -4, -11, 7, 3, mid); // the tailplane
+  // windows: bare frames until the end, then glass all round the front
+  if (whole) {
+    for (const z of [-3, 2]) v.box(6, 6, z, 15, 9, z, P.glass).box(10, 6, z, 10, 9, z, dark);
+    v.box(16, 6, -2, 16, 9, 1, P.glassL).box(17, 6, -1, 17, 8, 0, P.glassL).box(12, 10, -2, 15, 10, 1, P.glass);
+  } else for (const z of [-3, 2]) v.box(6, 6, z, 15, 9, z, P.ironD).box(7, 6, z, 9, 8, z, P.primerL).box(11, 6, z, 14, 8, z, P.primerL);
+  // on trestles until it has skids
+  if (done < 1) for (const x of [5, 13]) v.box(x, 0, -1, x, 2, 0, P.oakD).box(x, 0, -2, x, 0, 1, P.oak);
+  if (done >= 1) {
+    // two long skids with turned-up toes, each on a pair of struts
+    for (const [z, inner] of [[-5, -4], [4, 3]]) {
+      v.box(3, 0, z, 15, 0, z, P.ironD).set(16, 1, z, P.ironD);
+      for (const x of [5, 12]) v.set(x, 1, z, P.iron).set(x, 2, inner, P.iron);
+    }
+  }
+  if (done >= 2) {
+    // the engine and gearbox on the roof behind the mast, with its exhaust
+    v.box(-1, 10, -2, 5, 11, 1, whole ? mid : P.iron).box(0, 12, -1, 4, 12, 0, whole ? light : P.ironL);
+    v.box(-1, 11, -3, 3, 11, -3, P.ironD).box(-2, 11, 1, -2, 12, 1, P.brass);
+  }
+  if (done >= 3) {
+    // the mast and a four-bladed rotor on it, turning about the mast
+    v.box(6, 11, -1, 7, 13, 0, P.ironD);
+    const rotor = part(v, rig, 'spin', 'y', [7, 14.5, 0], { rate: 17 });
+    rotor.box(6, 14, -1, 7, 14, 0, P.iron).box(6, 15, -1, 7, 15, 0, P.brassL);
+    rotor.box(8, 14, -1, 26, 14, 0, P.ironD).box(-13, 14, -1, 5, 14, 0, P.ironD); // along
+    rotor.box(6, 14, 1, 7, 14, 19, P.ironD).box(6, 14, -20, 7, 14, -2, P.ironD); // across
+    for (const [x, z] of [[26, -1], [26, 0], [-13, -1], [-13, 0], [6, 19], [7, 19], [6, -20], [7, -20]]) rotor.set(x, 14, z, P.redL); // painted tips
+  }
+  if (done >= 4) {
+    // the tail rotor, on the left of the fin
+    v.set(-15, 11, -2, P.iron);
+    part(v, rig, 'spin', 'z', [-15, 11, -2.5], { rate: 30 })
+      .box(-16, 8, -3, -15, 13, -3, P.ironD).box(-18, 10, -3, -13, 11, -3, P.ironD).box(-16, 10, -3, -15, 11, -3, P.brass);
+  }
+  if (done >= 5) {
+    // the stick and the panel inside, and the pedals at the nose
+    v.box(12, 4, -1, 12, 6, -1, P.ironD).set(12, 7, -1, P.leather).box(15, 6, -2, 15, 7, 1, P.ironD).set(15, 7, -1, P.brassL).set(15, 7, 0, P.lamp);
+  }
+  if (done >= 6) for (const z of [-4, 3]) v.box(-1, 4, z, 3, 6, z, whole ? light : P.ironL).set(1, 7, z, P.brass); // a tank on each side
+  if (whole) {
+    // the seat, and lamps: red to port, green to starboard, white on the fin and under the nose
+    v.box(8, 4, -2, 9, 4, 1, P.leather).box(7, 4, -2, 7, 7, 1, P.leatherD);
+    v.set(15, 9, -3, P.redL).set(15, 9, 2, 0x6ad08a).set(-17, 14, 0, P.lamp).set(17, 4, -1, P.lamp).set(17, 4, 0, P.lamp);
+  }
+  return v;
+}
+
+const SHAPES = { trail_cart: buggy, boat, submarine, motorbike, car, tractor, tank, plane: aircraft, jetski, helicopter };
 
 // ---- the parts as you carry them ----
 function parts(m) {
@@ -382,6 +563,14 @@ function parts(m) {
   add('fuel_tank', new Vox().box(0, 0, 0, 6, 2, 3, P.ironL).box(0, 0, 0, 6, 0, 3, P.ironD).box(1, 0, 0, 1, 2, 3, P.iron).box(5, 0, 0, 5, 2, 3, P.iron)
     .set(3, 3, 1, P.brass).set(3, 3, 2, P.brass));
   add('propeller', new Vox().box(1, 0, 0, 2, 7, 0, P.brass).box(-2, 3, 0, 5, 4, 0, P.brass).box(1, 3, 0, 2, 4, 1, P.brassL).box(1, 3, -1, 2, 4, -1, P.iron));
+  {
+    // four long blades crossed on a hub, with red tips
+    const v = new Vox().box(-9, 0, -1, 8, 0, 0, P.ironD).box(-1, 0, -9, 0, 0, 8, P.ironD).box(-1, 1, -1, 0, 1, 0, P.brassL);
+    for (const [x, z] of [[-9, -1], [-9, 0], [8, -1], [8, 0], [-1, -9], [0, -9], [-1, 8], [0, 8]]) v.set(x, 0, z, P.redL);
+    add('rotor', v, 0.08);
+  }
+  add('landing_skids', new Vox().box(0, 0, 0, 10, 0, 0, P.ironD).set(11, 1, 0, P.ironD).box(0, 0, 4, 10, 0, 4, P.ironD).set(11, 1, 4, P.ironD)
+    .set(2, 1, 0, P.iron).set(2, 1, 4, P.iron).set(8, 1, 0, P.iron).set(8, 1, 4, P.iron).box(2, 2, 1, 2, 2, 3, P.iron).box(8, 2, 1, 8, 2, 3, P.iron), 0.1);
 }
 
 // ---- treasure: iron-bound, with gold showing; weed and barnacles on the one from the seabed ----
@@ -402,16 +591,55 @@ function treasure(wood, band, { open = false, weed = false } = {}) {
   return v.build(0.14);
 }
 
+// A moving part, built where it sits on the vehicle (the renderer moves it to turn about its pivot).
+// It is built raised clear of the ground and set back down, so it keeps the underside a body
+// standing on the ground leaves out: a wheel's tread shows that face as it turns.
+const RAISE = 64;
+function buildPart(vox, size) {
+  const raised = new Vox();
+  for (const [x, y, z, hex] of vox.m.values()) raised.set(x, y + RAISE, z, hex);
+  const built = raised.build(size, { center: false, jitter: 0.04 });
+  for (let i = 1; i < built.pos.length; i += 3) built.pos[i] -= RAISE * size;
+  return built;
+}
+
+// One step of a vehicle's build: the body, and its moving parts as `rig` ({model, kind, axis,
+// pivot in metres, rate, radius in metres, side}) when it has any. A tread is its `frames` instead,
+// `step` metres of ground apart; its model is the first of them, the tracks at rest.
+function buildVehicle(shape, done, size) {
+  const rig = [], body = shape(done, rig);
+  const model = body.build(size, { center: false, jitter: 0.04 });
+  if (rig.length) {
+    model.rig = rig.map(({ vox, frames, pivot, radius, step, ...rest }) => {
+      const built = frames ? { frames: frames.map((f) => f.build(size, { center: false, jitter: 0.04 })), step: step * size } : { model: buildPart(vox, size) };
+      return { ...rest, model: built.frames?.[0], ...built, pivot: pivot.map((c) => c * size), ...(radius ? { radius: radius * size } : {}) };
+    });
+  }
+  if (model.src) model.src.vox = shape(done); // the export script keeps the whole sculpture, moving parts and all
+  return model;
+}
+
+// The small copy carried in the hand: no longer than ITEM_LENGTH from end to end, however long the
+// real thing (a helicopter's rotor reaches well past its nose).
+const ITEM_SIZE = 0.05, ITEM_LENGTH = 1.9;
+function buildItem(vox) {
+  let lo = Infinity, hi = -Infinity;
+  for (const [x] of vox.m.values()) {
+    lo = Math.min(lo, x);
+    hi = Math.max(hi, x + 1);
+  }
+  return vox.build(Math.min(ITEM_SIZE, ITEM_LENGTH / (hi - lo)));
+}
+
 export function addVehicleModels(m) {
-  const build = (v, size) => v.build(size, { center: false, jitter: 0.04 });
   for (const [kind, shape] of Object.entries(SHAPES)) {
     // each kind has its own voxel size, so that the finished thing is as long as the real one
     const steps = VEHICLES[kind].parts.length, size = VEHICLES[kind].modelSize;
-    for (let done = 0; done < steps; done++) m.set(kind + '@' + done, build(shape(done), size));
-    m.set(kind, build(shape(steps), size));
+    for (let done = 0; done < steps; done++) m.set(kind + '@' + done, buildVehicle(shape, done, size));
+    m.set(kind, buildVehicle(shape, steps, size));
     // the same things small enough to carry: the finished vehicle, and the bare frame it starts as
-    m.set(kind + '#item', shape(steps).build(0.05));
-    m.set(VEHICLES[kind].frame, shape(0).build(0.05));
+    m.set(kind + '#item', buildItem(shape(steps)));
+    m.set(VEHICLES[kind].frame, buildItem(shape(0)));
   }
   parts(m);
   const wood = (x, y, z) => [P.oak, P.oakL, P.oak, P.oakD][(x * 3 + y * 5 + z * 7 + 40) % 4];

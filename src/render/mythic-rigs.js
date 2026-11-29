@@ -12,7 +12,7 @@ import { EYE, BONE, WHITE, coat, pair, part } from './animals.js';
 // As with the common creatures, each is told apart by outline and colour first: one main colour in
 // three tones, a dark for the limbs, one accent, and the heads, horns and claws drawn oversized.
 const limb = (kind, phase, pivot, v) => ({ kind, phase, pivot, v });
-const shade = (hex, k) => {
+export const shade = (hex, k) => {
   const f = (s) => Math.max(0, Math.min(255, Math.round(((hex >> s) & 255) * k)));
   return (f(16) << 16) | (f(8) << 8) | f(0);
 };
@@ -27,7 +27,7 @@ const sbox = (v, side, x0, y0, z0, x1, y1, z1, c) => (side ? v.box(x0, y0, -1 - 
 const glowOf = (c) => shade(c, 0.22);
 
 // A wing as an 'arm' part: a slab that rises and narrows as it goes out from the shoulder.
-function wing(side, y, z0, span, c, edge) {
+export function wing(side, y, z0, span, c, edge) {
   const v = new Vox();
   for (let i = 0; i < span; i++) {
     const up = y + (i >> 1), back = -3 - (i < span - 2 ? 1 : 0) + (i >> 2), front = 1 - (i >> 1);

@@ -6,7 +6,8 @@ import { Quests } from './quests.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
-import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance } from './vehicle-rules.js';
+import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
+import { CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
@@ -69,6 +70,7 @@ export const UPGRADES = {
   horse_armor: { plate: 0.25 }, // barding for a horse or war horse (see armorMount)
 };
 const BARDED = ['horse', 'war_horse']; // the mounts horse armor fits
+const STEP_ON = ['boat', 'jetski']; // got on, not into
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground
@@ -103,8 +105,17 @@ const FIRE_SAFE = 4; // creatures keep this far from a campfire
 const WANDER_EVERY = 70; // seconds between chances for one of the wanderers, who keep to no country
 const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
-const TOWER_RANGE = 20; // tiles: a castle tower looses at any creature this close to it
-const TOWER_HIT = 5, TOWER_RELOAD = 1.5, BOLT_SPEED = 24;
+// The weapons on a castle's tower tops. range: tiles, reload: seconds, hit: damage of one shot, speed:
+// how fast the shot flies, turn: radians a second the weapon swings round. A cannon ball also hurts
+// every other creature within `blast` tiles of where it lands, for `splash`.
+const WEAPONS = {
+  ballista: { range: 20, reload: 1.5, hit: 5, speed: 24, turn: 2.6, shot: 'bolt' },
+  cannon: { range: 26, reload: 4, hit: 7, splash: 3, blast: 2.5, speed: 16, turn: 1.4, shot: 'ball' },
+};
+const ON_AIM = 0.2; // radians: a weapon fires once it is this near on target
+const WEAPON_RISE = 0.375; // the height of a weapon's mount: where it turns, above the tower top
+const ARROW_SPEED = 26; // an archer's arrow
+const turnToward = (a, b, most) => a + Math.max(-most, Math.min(most, Math.atan2(Math.sin(b - a), Math.cos(b - a))));
 // How wide a creature is, as the half-width it keeps clear of trees, rocks, walls and water: a common
 // one slips through a one-tile gap, a troll needs more room, and a dragon needs a clearing.
 export const bodyOf = (kind) => Math.min(1.4, 0.3 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.45);
@@ -182,12 +193,17 @@ export class Game {
     this.seaTimer = 6;
     this.golemTimer = 8;
     this.projectiles = []; // whatever creatures throw, in flight: {x, z, y, vx, vy, vz, life, damage, shot, big}
-    this.bolts = []; // castle tower bolts in flight: {x, y, z, vx, vy, vz, target, life}
+    // shots from castle towers and wall archers in flight: {kind: 'bolt' | 'ball' | 'arrow', x, y, z, vx, vy, vz,
+    // target, life, hit, speed, splash, blast, arc, span, lift} (see updateDefences)
+    this.bolts = [];
     // the player's arrows, not saved: in flight {x, y, z, vx, vy, vz, life, id, damage, edge, heavy},
     // and missed ones stuck where they landed {x, y, z, vx, vy, vz, id, age}
     this.arrows = [];
     this.stuck = [];
-    this.towerCool = new Map(); // "x,z" of a tower -> seconds until it can loose again
+    this.shells = []; // a tank's shells in flight
+    this.fall = null; // { id, vy, from }: the ridden vehicle, falling from height `from`
+    this.cannonReload = 0; // seconds until the tank's gun can fire again
+    this.defences = new Map(); // "x,z" of a tower -> its weapon (see refreshDefences)
     this.towerScan = 0;
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
     this.standAge = 0;
@@ -472,7 +488,7 @@ export class Game {
     if (ITEMS[held.id].frame) v.stage = 0; // only the frame so far
     this.vehicles.push(v);
     this.toast(v.stage === 0 ? `${ITEMS[held.id].name} set down. ${this.partNote(v)}`
-      : `${ITEMS[held.id].name} launched. Press F next to it to get ${kind === 'boat' ? 'on' : 'in'}`);
+      : `${ITEMS[held.id].name} launched. Press F next to it to get ${STEP_ON.includes(kind) ? 'on' : 'in'}`);
     this.record('place:' + kind);
     this.emit('inv');
     return true;
@@ -589,10 +605,10 @@ export class Game {
     return true;
   }
 
-  // Damage to the vehicle being ridden. Returns how much it took. At nothing it is disabled: it
-  // stops, its rider is put out somewhere safe, and it stays in the world to be repaired.
-  damageVehicle(amount, from = null) {
-    const v = this.vehicle;
+  // Damage to a vehicle: the one being ridden unless another is named. Returns how much it took.
+  // At nothing it is disabled: it stops, its rider (if it has one) is put out somewhere safe, and
+  // it stays in the world to be repaired. One still being built takes none.
+  damageVehicle(amount, from = null, v = this.vehicle) {
     if (!v || v.stage !== undefined || !(amount > 0)) return 0;
     this.readyVehicle(v);
     if (v.hp <= 0) return 0;
@@ -601,14 +617,65 @@ export class Game {
     this.emit('vehiclehit', { kind: v.kind, hp: v.hp, maxHp: VEHICLES[v.kind].maxHp, from });
     if (v.hp <= 0) {
       this.toast(`Your ${this.vehicleName(v).toLowerCase()} is wrecked. Hold a repair kit beside it and press F`);
-      this.eject(v);
+      if (v === this.vehicle) this.eject(v);
     }
     return taken;
+  }
+
+  // Is there open air over this tile at a vehicle's height, with ground somewhere below to come down
+  // on? A machine on wheels or tracks drives off an edge into it, however high, and falls.
+  openBelow(v, tile) {
+    const room = Math.min((VEHICLES[v.kind].seat ?? 0) + PLAYER_HEIGHT, 2);
+    return !solidAt(tile, v.y + STEP_LIP + 0.02, v.y + room) && floorBelow(tile, v.y) <= v.y + 1e-6;
+  }
+
+  // A machine on wheels or tracks keeps to the ground, down any step it could climb back up. Off a
+  // higher edge it falls, rolling on as it goes, and comes down hard (see crashLanding).
+  vehicleGravity(v, x, z, dt) {
+    if (this.fall && this.fall.id !== v.id) this.fall = null;
+    const climb = VEHICLES[v.kind].climb ?? 0.55;
+    // a floor it can step to, up or down, with room for it
+    const step = this.fall ? null : this.mountFloor(v, x, z, climb);
+    if (step !== null) {
+      v.y = step;
+      return;
+    }
+    // otherwise the floor below it, which it drops to if it is more than a step down
+    const ground = floorBelow(this.gen.tile(Math.floor(x), Math.floor(z)), v.y);
+    if (!this.fall && v.y - ground <= climb + 1e-6) {
+      v.y = ground;
+      return;
+    }
+    const fall = (this.fall ??= { id: v.id, vy: 0, from: v.y });
+    fall.vy -= GRAVITY * dt;
+    v.y = Math.max(ground, v.y + fall.vy * dt);
+    if (v.y > ground) return;
+    this.fall = null;
+    this.crashLanding(v, fall.from - ground);
+  }
+
+  // The landing after a fall: a drop deeper than the vehicle takes in its stride wears it, and
+  // jolts whoever is inside, less what the vehicle and its plating shield them from.
+  crashLanding(v, drop) {
+    const { wear, jolt } = fallHarm(drop);
+    this.emit('crash', { x: v.x, y: v.y, z: v.z, drop, hard: wear > 0 });
+    if (wear <= 0) return;
+    const aboard = this.player.riding === v.id, felt = jolt * (1 - this.vehicleArmor);
+    this.damageVehicle(wear, null, v); // a wreck puts its crew out
+    if (aboard && felt > 0) this.hurt(felt, null, false);
+  }
+
+  // A vehicle left mid-fall comes straight down onto the ground below it, without harm.
+  settle(v) {
+    if (this.fall?.id !== v.id) return;
+    this.fall = null;
+    v.y = floorBelow(this.gen.tile(Math.floor(v.x), Math.floor(v.z)), v.y);
   }
 
   // Out of a vehicle that can no longer carry you. An aircraft comes down onto whatever is under
   // it; a boat or submarine floats at the surface; the rider is left beside or on top of it.
   eject(v) {
+    this.settle(v);
     const p = this.player, spec = VEHICLES[v.kind];
     if (spec.fly) {
       const sea = this.waterAt(v.x, v.z), top = this.topAt(v.x, v.z), wet = top <= sea;
@@ -696,7 +763,7 @@ export class Game {
     v.stage++;
     const done = v.stage >= VEHICLES[v.kind].parts.length;
     if (done) delete v.stage;
-    this.toast(done ? `${this.vehicleName(v)} finished! Press F to get ${v.kind === 'boat' ? 'on' : 'in'}`
+    this.toast(done ? `${this.vehicleName(v)} finished! Press F to get ${STEP_ON.includes(v.kind) ? 'on' : 'in'}`
       : `Fitted the ${ITEMS[id].name.toLowerCase()}. ${this.partNote(v)}`);
     this.record(done ? 'build:' + v.kind : 'fit:' + id);
     this.emit('inv');
@@ -769,14 +836,15 @@ export class Game {
   // Step out: onto land beside the vehicle if there is any, otherwise into the water where it floats.
   // The floor a land mount steps to at this spot: up its own climb, down a drop, with room for it and
   // its rider (never asking for more than a tunnel is high). null when there is none.
-  mountFloor(v, x, z) {
+  // down: the furthest it will step down
+  mountFloor(v, x, z, down = DROP) {
     const spec = VEHICLES[v.kind];
-    return floorFor(this.gen.tile(Math.floor(x), Math.floor(z)), v.y, { up: spec.climb ?? 0.55, down: DROP, height: Math.min((spec.seat ?? 0) + PLAYER_HEIGHT, 2) });
+    return floorFor(this.gen.tile(Math.floor(x), Math.floor(z)), v.y, { up: spec.climb ?? 0.55, down, height: Math.min((spec.seat ?? 0) + PLAYER_HEIGHT, 2) });
   }
 
   dismount() {
     const v = this.vehicle, p = this.player;
-    if (!v) return false;
+    if (!v || this.fall) return false; // not while it is still coming down
     const spec = VEHICLES[v.kind];
     if (v.dev) return this.devPlane();
     if (spec.fly && v.air) {
@@ -1147,6 +1215,15 @@ export class Game {
         // All of it has to fit where it is going: a boat on water, a submarine in deep water, and
         // anything on wheels on clear ground it can climb. It will not swing its tail through a
         // wall either; where the turn does not fit it keeps the way it was pointing.
+        // A tank clears its own way first, where it stands turned the new way and a step on: what
+        // grows there is crushed and ground too steep for it is cut down. Grinding slows it.
+        if (spec.bulldoze) {
+          const state = this.vehicleStatus(v);
+          if (!state.disabled && !state.empty && (this.bulldoze(v, p.x, p.z, turn) | this.bulldoze(v, p.x + dx, p.z + dz, turn))) {
+            dx *= GRIND_PACE;
+            dz *= GRIND_PACE;
+          }
+        }
         const fits = (x, z, dir) => vehicleFits(this, v.kind, x, z, dir, v.y);
         const dir = fits(p.x, p.z, turn) ? turn : fits(p.x, p.z, v.dir ?? 0) ? v.dir ?? 0 : null;
         v.dir = dir ?? turn;
@@ -1155,7 +1232,7 @@ export class Game {
         // it is judged by its middle alone until it is clear again.
         const middle = (x, z) => {
           const tile = this.gen.tile(Math.floor(x), Math.floor(z));
-          if (spec.land) return !tile.water && !tile.lava && !this.blocked(x, z) && this.mountFloor(v, x, z) !== null;
+          if (spec.land) return !tile.water && !tile.lava && !this.blocked(x, z) && (this.mountFloor(v, x, z) !== null || (falls(v.kind) && this.openBelow(v, tile)));
           // a boat keeps to one level of water: it cannot go over a waterfall, or up one
           return spec.dive ? this.deepAt(x, z) : tile.water && Math.abs(tile.h - this.waterAt(v.x, v.z)) < FALL_MIN;
         };
@@ -1205,7 +1282,8 @@ export class Game {
         const bed = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).bed ?? WATER_Y;
         const rate = dive ? -DIVE_SPEED : jump ? RISE_SPEED : 0;
         v.y = Math.min(this.waterAt(p.x, p.z) + spec.float, Math.max(bed + 0.3, v.y + rate * dt));
-      } else v.y = spec.land ? this.mountFloor(v, p.x, p.z) ?? floorBelow(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), v.y) : this.waterAt(p.x, p.z) + spec.float;
+      } else if (falls(v.kind)) this.vehicleGravity(v, p.x, p.z, dt);
+      else v.y = spec.land ? this.mountFloor(v, p.x, p.z) ?? floorBelow(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), v.y) : this.waterAt(p.x, p.z) + spec.float;
       v.x = p.x;
       v.z = p.z;
       p.y = v.y + spec.seat;
@@ -2173,9 +2251,11 @@ export class Game {
   }
 
   // ---- left click: use tool / harvest ----
-  primary(tx, tz, block = null) {
+  // aimLevel: a storey overhead that the cursor points at and the arm reaches (a tower's upper wall
+  // from the ground); otherwise the level the player works on.
+  primary(tx, tz, block = null, aimLevel = null) {
     // a torch set down there is taken back before anything is mined
-    const level = this.levelAt(tx, tz) ?? 0, upstairs = typeof level === 'number' && level > 0;
+    const level = aimLevel ?? this.levelAt(tx, tz) ?? 0, upstairs = typeof level === 'number' && level > 0;
     const lv = isSeat(level) ? { level } : {}; // a swing on a seat says which, so the sparks fly at its height
     const lit = upstairs ? null : this.torchUnder(block);
     if (lit) return void this.takeTorch(lit.x, lit.z, lit.y);
@@ -3054,61 +3134,134 @@ export class Game {
   }
 
   // ---- castle defences ----
-  // Every tower on a castle's wall looses bolts at any creature that comes within range, so the
-  // ground before a castle is a safe place to run to. What a tower kills leaves nothing behind.
+  // The weapons on a castle's towers, and the archers on its walls, shoot at any creature that comes
+  // within range, so the ground before a castle is a safe place to run to. A weapon turns to face what
+  // it has in its sights and fires once it is on aim. What they kill leaves nothing behind.
   updateDefences(dt) {
+    // Every shot homes on its creature. A cannon ball flies in an arc (lift: how far above its
+    // straight line it is drawn) and bursts where it lands, hurting whatever is close.
     for (const b of [...this.bolts]) {
       const e = b.target, gone = !this.enemies.includes(e);
       const dx = e.x - b.x, dy = e.y + 0.5 - b.y, dz = e.z - b.z, d = Math.hypot(dx, dy, dz) || 0.001;
-      const step = BOLT_SPEED * dt;
+      const step = (b.speed ?? WEAPONS.ballista.speed) * dt;
       if (gone || (b.life -= dt) <= 0) this.bolts.splice(this.bolts.indexOf(b), 1);
-      else if (d > step) Object.assign(b, { x: b.x + (dx / d) * step, y: b.y + (dy / d) * step, z: b.z + (dz / d) * step, vx: dx / d, vy: dy / d, vz: dz / d });
-      else {
+      else if (d > step) {
+        Object.assign(b, { x: b.x + (dx / d) * step, y: b.y + (dy / d) * step, z: b.z + (dz / d) * step, vx: dx / d, vy: dy / d, vz: dz / d });
+        if (b.arc) b.lift = b.arc * Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - d / b.span)));
+      } else {
         this.bolts.splice(this.bolts.indexOf(b), 1);
-        e.hp -= TOWER_HIT * (isGreat(ENEMY_KINDS[e.kind].tier) ? DEFENDER_SHARE : 1);
-        e.stun = Math.max(e.stun ?? 0, 0.3);
-        e.kx = (dx / d) * 4;
-        e.kz = (dz / d) * 4;
-        this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), object: 'guard', destroyed: e.hp <= 0 });
-        if (e.hp <= 0) this.removeEnemy(e);
+        this.defenderHit(e, b.hit ?? WEAPONS.ballista.hit, dx / d, dz / d);
+        if (!b.splash) continue;
+        for (const o of [...this.enemies]) {
+          const r = Math.hypot(o.x - e.x, o.z - e.z);
+          if (o !== e && r < b.blast) this.defenderHit(o, b.splash, (o.x - e.x) / (r || 1), (o.z - e.z) / (r || 1));
+        }
+        this.emit('blast', { x: e.x, y: e.y, z: e.z });
       }
+    }
+    // each weapon turns toward what it has in its sights, or back to face out over the wall
+    for (const w of this.defences.values()) {
+      const spec = WEAPONS[w.kind];
+      w.shot += dt;
+      w.cool = Math.max(0, w.cool - dt);
+      if (w.target && (w.ruined || !this.enemies.includes(w.target))) w.target = null;
+      const t = w.target, want = t ? Math.atan2(t.x - w.x, t.z - w.z) : w.rest;
+      w.yaw = turnToward(w.yaw, want, spec.turn * dt);
+      w.pitch = t ? Math.atan2(w.y - t.y - 0.5, Math.hypot(t.x - w.x, t.z - w.z)) : 0;
+      if (t && w.cool <= 0 && Math.abs(turnToward(w.yaw, want, Infinity) - w.yaw) < ON_AIM) this.fire(w);
     }
     if ((this.towerScan -= dt) > 0) return;
-    for (const [key, wait] of this.towerCool) {
-      if (wait <= 0.25) this.towerCool.delete(key);
-      else this.towerCool.set(key, wait - 0.25);
-    }
     this.towerScan = 0.25;
+    this.refreshDefences();
     if (!this.enemies.length) return;
-    const p = this.player;
+    for (const w of this.defences.values()) {
+      if (w.ruined) continue; // a broken tower looses nothing
+      const range = WEAPONS[w.kind].range, reach = (e) => Math.hypot(e.x - w.x, e.z - w.z);
+      const sees = (e) => this.canSee(w.x, w.y + 0.3, w.z, e.x, e.y + 0.5, e.z); // a cliff or a hill can hide it
+      // keep the one in its sights while it stays in range and in view; otherwise take the nearest in
+      // view that the shots already in the air will not finish
+      const t = w.target;
+      if (t && reach(t) < range && this.incoming(t) < t.hp && sees(t)) continue;
+      let foe = null, best = range;
+      for (const e of this.enemies) {
+        const d = reach(e);
+        if (d < best && !ENEMY_KINDS[e.kind].sea && this.incoming(e) < e.hp && sees(e)) {
+          foe = e;
+          best = d;
+        }
+      }
+      w.target = foe;
+    }
+  }
+
+  // The weapons of the castles near the player, one per tower: where it turns (x, y, z), which way it
+  // faces (yaw, and pitch: positive when aimed down), how long until it is loaded again (cool), the
+  // seconds since it last fired (shot), what it has in its sights, and whether a disaster broke its
+  // tower. Refreshed on every scan; it is what the renderer draws.
+  refreshDefences() {
+    const p = this.player, seen = new Set();
     for (const st of this.gen.settlementsNear(p.x, p.z, 140)) {
       if (st.kind !== 'castle') continue;
-      for (const tower of castleTowers(st)) {
-        const key = tower.x + ',' + tower.z;
-        if (this.towerCool.has(key) || this.disasters.ruinedNear(tower.x, tower.z)) continue; // a broken tower looses nothing
-        let foe = null, best = TOWER_RANGE;
-        for (const e of this.enemies) {
-          const d = Math.hypot(e.x - tower.x - 0.5, e.z - tower.z - 0.5);
-          // not one that the bolts already in the air will finish
-          if (d < best && !ENEMY_KINDS[e.kind].sea && this.bolts.filter((b) => b.target === e).length * TOWER_HIT < e.hp && this.canSee(tower.x + 0.5, st.h + STOREY * 3.5, tower.z + 0.5, e.x, e.y + 0.5, e.z)) {
-            foe = e;
-            best = d;
-          }
+      for (const t of castleTowers(st)) {
+        const key = t.x + ',' + t.z;
+        let w = this.defences.get(key);
+        if (!w) {
+          w = { key, kind: t.kind, tx: t.x, tz: t.z, x: t.x + 0.5, z: t.z + 0.5, y: this.gen.tile(t.x, t.z).h + 3 * STOREY + WEAPON_RISE,
+            rest: t.rest, yaw: t.rest, pitch: 0, cool: 0, shot: Infinity, target: null, ruined: false };
+          this.defences.set(key, w);
         }
-        if (!foe) continue;
-        this.towerCool.set(key, TOWER_RELOAD);
-        this.bolts.push({ x: tower.x + 0.5, y: st.h + STOREY * 3.5, z: tower.z + 0.5, vx: 0, vy: -1, vz: 0, target: foe, life: 3 });
-        this.emit('bolt', { x: tower.x + 0.5, z: tower.z + 0.5 });
+        w.ruined = this.disasters.ruinedNear(t.x, t.z);
+        seen.add(key);
       }
     }
+    for (const key of [...this.defences.keys()]) if (!seen.has(key)) this.defences.delete(key);
+  }
+
+  // The damage of the shots already in the air toward this creature.
+  incoming(e) {
+    let n = 0;
+    for (const b of this.bolts) if (b.target === e) n += b.hit ?? 0;
+    return n;
+  }
+
+  // Loose a tower's weapon at what it has in its sights: a ballista bolt, or a cannon ball lobbed in an arc.
+  fire(w) {
+    const spec = WEAPONS[w.kind], t = w.target;
+    w.cool = spec.reload;
+    w.shot = 0;
+    const x = w.x + Math.sin(w.yaw) * 0.7, y = w.y + 0.3, z = w.z + Math.cos(w.yaw) * 0.7;
+    const span = Math.hypot(t.x - x, t.y + 0.5 - y, t.z - z) || 1;
+    this.bolts.push({ kind: spec.shot, x, y, z, vx: Math.sin(w.yaw), vy: 0, vz: Math.cos(w.yaw), target: t, life: 3, hit: spec.hit, speed: spec.speed,
+      splash: spec.splash ?? 0, blast: spec.blast ?? 0, arc: spec.shot === 'ball' ? Math.min(4, span * 0.2) : 0, span, lift: 0 });
+    this.emit(spec.shot === 'ball' ? 'cannon' : 'bolt', { x, y, z, yaw: w.yaw });
+  }
+
+  // An archer on a castle wall looses an arrow at a creature (from: where it leaves the bow).
+  looseArrow(from, target, hit) {
+    const span = Math.hypot(target.x - from.x, target.y + 0.5 - from.y, target.z - from.z) || 1;
+    this.bolts.push({ kind: 'arrow', x: from.x, y: from.y, z: from.z, vx: (target.x - from.x) / span, vy: 0, vz: (target.z - from.z) / span,
+      target, life: 2.5, hit, speed: ARROW_SPEED, arc: Math.min(1.5, span * 0.06), span, lift: 0 });
+    this.emit('arrow', { x: from.x, z: from.z });
+  }
+
+  // A shot from a tower or an archer lands. A great creature shrugs off most of it.
+  defenderHit(e, amount, ux, uz) {
+    e.hp -= amount * (isGreat(ENEMY_KINDS[e.kind].tier) ? DEFENDER_SHARE : 1);
+    e.stun = Math.max(e.stun ?? 0, 0.3);
+    e.kx = ux * 4;
+    e.kz = uz * 4;
+    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), object: 'guard', destroyed: e.hp <= 0 });
+    if (e.hp <= 0) this.removeEnemy(e);
   }
 
   // Damage to the player, reduced by armor (see armourBlock) and by a vehicle that shields its rider.
   // from: {x, z} of whatever hit the player, used to shove them away from it.
-  hurt(amount, from = null) {
+  // shielded: the vehicle being ridden takes its share of the blow first (false when that has
+  // already been reckoned, as for a hard landing).
+  hurt(amount, from = null, shielded = true) {
     if (this.invulnerable) return;
     const p = this.player, v = this.vehicle;
-    if (v && v.stage === undefined) {
+    if (shielded && v && v.stage === undefined) {
       // the vehicle takes its share of the blow, and wears for it; a tank takes most. Plating turns
       // aside more still, and that part costs the vehicle nothing.
       this.damageVehicle(amount * (VEHICLES[v.kind].protect ?? 0), from);
@@ -3311,6 +3464,154 @@ export class Game {
     this.emit('arrowstuck', { x: a.x, y: a.y, z: a.z });
   }
 
+  // ---- the tank: its blade and its gun (the numbers are in tank.js) ----
+  // Ground that neither the blade nor a shell touches: water, lava and ice; the ground of a
+  // settlement; and any tile with something built on it, on any storey or in the rock, or with
+  // something set down there that is not wild growth.
+  sparedGround(x, z) {
+    const t = this.gen.tile(x, z), w = this.world;
+    if (t.water || t.lava || t.ice || this.gen.settlementAt(x, z)) return true;
+    const obj = w.get(x, z);
+    if (obj && !crushable(obj)) return true;
+    if (w.getFloor(x, z) || w.getRoof(x, z) || w.seatsAt(x, z).length) return true;
+    for (let l = 1; l <= TOP_LEVEL; l++) if (w.cell(x, z, l)) return true;
+    return false;
+  }
+
+  // Wild growth under the tracks or in a blast: flattened, to grow back in time. Nothing is kept.
+  crush(x, z) {
+    const obj = this.world.get(x, z);
+    if (!crushable(obj)) return false;
+    this.world.remove(x, z, this.day, obj.regrow ?? OBJECTS[obj.t].regrow);
+    this.damage.delete(x + ',' + z);
+    this.emit('hit', { x, z, object: obj.t, destroyed: true });
+    return true;
+  }
+
+  // The rock between two heights of a tile taken away all at once, as a pick would but with nothing
+  // kept. Never below the waterline beside water, nor into bedrock. Returns whether any went.
+  cutGround(x, z, y0, y1) {
+    const t = this.gen.tile(x, z);
+    // (the waterline is that of the water beside it: the sea's, or a river's)
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = this.gen.tile(x + dx, z + dz);
+      if (n.water && y0 < n.h) y0 = Math.ceil(n.h / BLOCK) * BLOCK;
+    }
+    y0 = Math.max(y0, BEDROCK);
+    const col = columnOf(t);
+    if (y1 - y0 < BLOCK - 1e-9 || rockBetween(col, y0, y1) <= 0) return false;
+    this.gen.setGround(x, z, { ...mine(col, y0, y1), put: cutPut(t.put, y0, y1) });
+    this.dropTorches(x, z, y0, y1);
+    this.world.changed(x, z, true);
+    return true;
+  }
+
+  // A tank with its middle at (x, z), pointing along dir, clears the ground it covers: wild growth
+  // in the way is crushed, and where a tile has no floor it can drive to (ground rising more steeply
+  // than it can climb, or rock too low over it) that is cut down to a ramp it can climb, with room
+  // above for the hull. A cave or tunnel it fits is driven into, not cut. Returns whether there was
+  // any work to do.
+  bulldoze(v, x, z, dir) {
+    const spec = VEHICLES[v.kind], hl = spec.halfLength, hw = spec.halfWidth, climb = spec.climb ?? 0.55;
+    const reach = Math.hypot(hl, hw) + 1, c = Math.cos(dir), s = Math.sin(dir);
+    let worked = false;
+    for (let tz = Math.floor(z - reach); tz <= Math.floor(z + reach); tz++) {
+      for (let tx = Math.floor(x - reach); tx <= Math.floor(x + reach); tx++) {
+        const dx = tx + 0.5 - x, dz = tz + 0.5 - z, along = dx * c - dz * s, across = dx * s + dz * c;
+        const a = Math.abs(along), b = Math.abs(across), girth = this.obstacleAt(tx, tz);
+        if (a < hl + girth && b < hw + girth && this.crush(tx, tz)) worked = true;
+        if (a > hl || b > hw) continue; // only tiles whose middle is under it are its ground
+        const t = this.gen.tile(tx, tz), d = Math.hypot(along, across), blade = bladeHeight(v.y, d, climb, SLOPE);
+        const room = Math.min((spec.seat ?? 0) + PLAYER_HEIGHT, 2);
+        const reached = floorFor(t, v.y, { up: climb + SLOPE * d, down: climb, height: room }) !== null || this.openBelow(v, t);
+        if (reached || this.sparedGround(tx, tz)) continue;
+        if (this.cutGround(tx, tz, blade, Math.max(t.h, blade + CLEARANCE))) worked = true;
+      }
+    }
+    return worked;
+  }
+
+  // The gun of the tank being ridden turns toward a point {x, z}.
+  aimCannon(at) {
+    const v = this.vehicle;
+    if (v && VEHICLES[v.kind].cannon && at) v.aim = aimAt(v.x, v.z, at.x, at.z);
+  }
+
+  // Fire the tank's gun at a point {x, y, z}: the turret swings round and a shell flies on the arc
+  // that lands it there (or falls short, out of range). Only from a tank that is sound and has
+  // fuel, once it has reloaded. Returns the shell, or null.
+  fireCannon(at) {
+    const v = this.vehicle;
+    if (!v || !VEHICLES[v.kind].cannon || this.cannonReload > 0 || !at) return null;
+    const state = this.vehicleStatus(v);
+    if (state.disabled || state.empty) return null;
+    this.aimCannon(at);
+    const from = { x: v.x + Math.cos(v.aim) * CANNON.muzzle, y: v.y + CANNON.height, z: v.z - Math.sin(v.aim) * CANNON.muzzle };
+    const shell = { ...from, ...launchVelocity(from, at, CANNON.speed), life: CANNON.life };
+    this.shells.push(shell);
+    this.cannonReload = CANNON.reload;
+    this.burnFuel(v, CANNON.fuel / VEHICLES[v.kind].fuelPerMetre);
+    this.record('tankfire');
+    this.emit('tankfire', { x: from.x, y: from.y, z: from.z, aim: v.aim });
+    return shell;
+  }
+
+  // Shells fall as they fly, and burst on the first body, rock, ground, wall or tree in their way.
+  // In water or lava one is only swallowed up.
+  updateShells(dt) {
+    this.cannonReload = Math.max(0, this.cannonReload - dt);
+    if (!this.shells.length) return;
+    const p = this.player, bodies = this.arrowTargets();
+    for (const s of [...this.shells]) {
+      const hit = fly(s, dt, (pt) => bodies.find((b) => inBody(pt, b) && this.stillThere(b)) ?? this.arrowStop(pt));
+      if (!hit && s.life > 0 && Math.hypot(s.x - p.x, s.z - p.z) < CANNON.range) continue;
+      this.shells.splice(this.shells.indexOf(s), 1);
+      if (hit === 'lost') this.emit('shellsplash', { x: s.x, y: s.y, z: s.z, lava: this.gen.tile(Math.floor(s.x), Math.floor(s.z)).lava });
+      else if (hit) this.blast(s.x, s.y, s.z);
+    }
+  }
+
+  // A shell bursts at (x, y, z): a round crater is torn out of the ground in reach, wild growth
+  // there is flattened, and every creature and wild animal near it is hurt and thrown back, the
+  // nearest worst. Whoever fired is not safe either: a shell bursting by the tank strikes it as
+  // any blow does, the hull taking most of it and the crew the rest, judged from the nearest side
+  // of the hull. A vehicle standing empty nearby takes the whole blow, there being nobody inside
+  // to share it (a saddled mount too). Built things, settlements and water are spared.
+  blast(x, y, z) {
+    const R = CANNON.radius;
+    for (let tz = Math.floor(z - R); tz <= Math.floor(z + R); tz++) {
+      for (let tx = Math.floor(x - R); tx <= Math.floor(x + R); tx++) {
+        const reach = craterReach(Math.hypot(tx + 0.5 - x, tz + 0.5 - z), R);
+        if (reach <= 0) continue;
+        const base = this.gen.tile(tx, tz).h;
+        if (base < y + reach && base + 3 > y - reach) this.crush(tx, tz); // growth at the height of the blast
+        if (this.sparedGround(tx, tz)) continue;
+        const lo = Math.round((y - reach) / BLOCK) * BLOCK, hi = Math.round((y + reach) / BLOCK) * BLOCK;
+        this.cutGround(tx, tz, lo, hi);
+      }
+    }
+    for (const b of this.arrowTargets()) {
+      const d = Math.hypot(b.x - x, b.z - z, Math.max(0, b.y - y, y - b.y - b.h));
+      const power = blastPower(d, R) * this.damageScale;
+      if (power <= 0) continue;
+      const flat = Math.hypot(b.x - x, b.z - z) || 1, kx = (b.x - x) / flat, kz = (b.z - z) / flat;
+      if (b.enemy) this.woundEnemy(b.enemy, power, null, kx, kz, 0.6, 8);
+      else if (b.keeper) this.encounters.shot(this, b.keeper, power);
+      else if (b.animal) this.wildlife.hit(b.animal, power, false);
+    }
+    const p = this.player, v = this.vehicle, above = (foot, tall) => Math.max(0, foot - y, y - foot - tall);
+    const near = v ? Math.hypot(footprintDistance(v, x, z), above(v.y, HULL_HEIGHT)) : Math.hypot(p.x - x, p.z - z, above(p.y, PLAYER_HEIGHT));
+    const own = blastPower(near, R);
+    if (own > 0) this.hurt(own, { x, z });
+    for (const parked of [...this.vehicles]) {
+      if (parked === v) continue;
+      const power = blastPower(Math.hypot(footprintDistance(parked, x, z), above(parked.y, HULL_HEIGHT)), R);
+      if (power > 0) this.damageVehicle(power, { x, z }, parked);
+    }
+    this.record('shellburst');
+    this.emit('shellburst', { x, y, z, radius: R });
+  }
+
   // ---- per-frame simulation ----
   // A marker has done its job once you walk up to it. One set down at your own feet waits until
   // you have been away from it, so it is not cleared the moment it is placed.
@@ -3407,6 +3708,7 @@ export class Game {
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
     this.updateArrows(dt);
+    this.updateShells(dt);
     this.updateDefences(dt);
     // breath: runs down with your head under water, comes back quickly at the surface
     const pl = this.player, under = this.submerged;
@@ -3462,6 +3764,7 @@ export class Game {
 
   faint() {
     const p = this.player, ridden = this.vehicle;
+    if (ridden) this.settle(ridden); // one still falling comes to rest where it would have landed
     // a plane does not stay up without its pilot: it comes down where it was, to be fetched later
     if (ridden?.air) {
       ridden.y = Math.max(WATER_Y, this.topAt(ridden.x, ridden.z));

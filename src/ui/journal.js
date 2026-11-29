@@ -41,7 +41,7 @@ const ANIMALS = {
   wild_horse: 'Runs in small herds on open ground and keeps its distance. Offer it a carrot, and once it is tame a saddle makes a mount of it.',
   wild_camel: 'Unhurried, and not much bothered by you or by anything. It likes wheat. Saddled, it is slow but walks up ledges a horse cannot.',
   wild_unicorn: 'White, shy and seldom seen, among the blossom trees. It will come to a flower held out. There is nothing faster to ride.',
-  black_war_horse: 'Twice the size of any other horse, coal black, and in no hurry to be caught. A carrot wins it over in the end. Nothing on four legs is faster to ride but the unicorn, or harder to bring down.',
+  black_war_horse: 'Half as big again as any other horse, coal black, and in no hurry to be caught. A carrot wins it over in the end. Nothing on four legs is faster to ride but the unicorn, or harder to bring down.',
   white_war_horse: 'The white kind, seen on the snow and in the blossom woods. As big, as fast and as strong as the black, and just as rare.',
   wild_pegasus: 'A winged horse of the high rock and the snow. It can be won over with an apple. Saddled, it flies.',
   salamander: 'A little lizard with coals down its back. It lives where nothing else can, and carries emberglass.',
@@ -50,7 +50,7 @@ const ANIMALS = {
 const NOTES = [
   ['Day and night', 'The night creatures come out after dark from the second night on, and daylight burns them away. Mountain, frozen and volcanic creatures keep no such hours.'],
   ['Fire and floors', 'Creatures will not step into the light of a campfire you have built, or onto a floor you have laid. Walls stop them, but they will walk round the end of one.'],
-  ['Castles', 'Nothing hostile can enter a castle\'s walls, save a great creature come in a disaster, and its towers shoot whatever comes near. The guards inside trade for what creatures drop.'],
+  ['Castles', 'Nothing hostile can enter a castle\'s walls, save a great creature come in a disaster. Ballistas on its towers and cannons over its gate turn on whatever comes near, and archers on the wall-walks shoot from the battlements. Climb any wall tower to walk the walls. The guards trade for what creatures drop.'],
   ['Villages', 'Villagers buy and sell for glade coins. At night creatures raid villages: the people run, the militia fight, and anyone hurt stays indoors until morning.'],
   ['Tiers', 'Every creature has a tier: Common, Rare, Unique, Legendary, Mythical or Absolute. Each tier up is twice as hard to bring down as the one below. A creature\'s page shows its tier.'],
   ['Mythical creatures', 'Each kind of country has three of them, three times the size of anything else there and with ten times the health. They do not roam: each keeps a territory of its own.'],
