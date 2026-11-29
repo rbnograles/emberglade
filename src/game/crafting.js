@@ -128,6 +128,9 @@ export const RECIPES = [
   { out: 'roasted_apple', n: 1, shapeless: ['apple'], station: 'campfire' },
   { out: 'cooked_meat', n: 1, shapeless: ['raw_meat'], station: 'campfire' },
   { out: 'bread', n: 1, shapeless: ['wheat', 'wheat', 'wheat'], station: 'campfire' },
+  { out: 'roasted_corn', n: 1, shapeless: ['corn'], station: 'campfire' },
+  { out: 'baked_potato', n: 1, shapeless: ['potato'], station: 'campfire' },
+  { out: 'vegetable_stew', n: 1, shapeless: ['carrot', 'potato', 'tomato'], station: 'campfire' },
 ];
 
 // Pattern as rows of item ids (null = empty).

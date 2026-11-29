@@ -77,6 +77,34 @@ describe('models', () => {
 });
 
 describe('farm', () => {
+  it('has a kitchen garden of seven crops, each with its seed and something to cook', () => {
+    expect(Object.keys(CROPS)).toEqual(expect.arrayContaining(['wheat', 'turnip', 'pumpkin', 'carrot', 'potato', 'corn', 'tomato']));
+    for (const [id, crop] of Object.entries(CROPS)) {
+      expect(ITEMS[crop.seed].plant, id).toBe(id);
+      expect(ITEMS[id], id).toBeTruthy();
+      expect(OBJECTS.tallgrass.drops.some(([drop]) => drop === crop.seed), id).toBe(true); // found in the wild
+      if (id !== 'wheat') expect(ITEMS[id].food, id).toBeGreaterThan(0);
+    }
+    for (const [dish, from] of [['roasted_corn', 'corn'], ['baked_potato', 'potato'], ['vegetable_stew', 'tomato']]) {
+      expect(recipeFor(dish).shapeless).toContain(from);
+      expect(recipeFor(dish).station).toBe('campfire');
+      expect(ITEMS[dish].food).toBeGreaterThan(ITEMS[from].food);
+    }
+    // planted, watered and harvested like any other
+    const g = newGame();
+    const [x, z] = clearing(g, 3);
+    standAt(g, x + 1, z + 1);
+    g.world.set(x, z, { t: 'soil', placed: true, wet: true, crop: -1 });
+    hold(g, 'corn_seeds', 2);
+    g.secondary(x, z, true);
+    expect(g.world.get(x, z).species).toBe('corn');
+    g.world.set(x, z, { ...g.world.get(x, z), crop: CROPS.corn.days });
+    hold(g, 'hoe');
+    g.primary(x, z, true);
+    expect(g.inv.count('corn')).toBeGreaterThanOrEqual(1);
+    expect(g.inv.count('corn_seeds')).toBeGreaterThanOrEqual(1);
+  });
+
   it('grows each crop at its own pace, and a cistern waters its neighbours', () => {
     const g = newGame();
     const [x, z] = clearing(g, 3);
@@ -541,6 +569,65 @@ describe('map markers', () => {
   });
 });
 
+describe('solid things stay solid', () => {
+  it('cannot be jumped through: a wall, a tree or a chest stops a walker in the air as on the ground', () => {
+    for (const thing of ['wood_wall', 'tree_oak', 'chest', 'stone_wall']) {
+      const g = newGame();
+      g.spawnTimer = Infinity;
+      const [x, z] = clearing(g, 5);
+      g.world.set(x + 2, z + 2, { t: thing, placed: true });
+      // walk at it without jumping: stopped
+      standAt(g, x, z + 2);
+      for (let i = 0; i < 80; i++) { g.move(0.05, 0); g.physics(0.016, false); }
+      const stoppedAt = g.player.x;
+      expect(stoppedAt, thing).toBeLessThan(x + 2.3);
+      // and again from further back, jumping all the way: stopped in the same place, never beyond it
+      standAt(g, x, z + 2);
+      let highest = 0;
+      for (let i = 0; i < 240; i++) {
+        g.move(0.05, 0);
+        g.physics(0.016, true);
+        highest = Math.max(highest, g.player.y - g.ground(g.player.x, g.player.z));
+        expect(g.player.x, thing + ' at step ' + i).toBeLessThan(x + 2.3);
+      }
+      expect(highest, thing).toBeGreaterThan(0.8); // they really were off the ground
+    }
+  });
+
+  it('still lets someone on the floor above walk over what stands below, and under what stands above', () => {
+    const g = newGame();
+    g.spawnTimer = Infinity;
+    const [x, z] = clearing(g, 5);
+    const h = g.gen.tile(x, z).h;
+    // a chest on the ground under a floor: walked over from upstairs
+    g.world.set(x + 2, z + 2, { t: 'chest', placed: true });
+    for (let dx = 0; dx <= 4; dx++) g.world.setFloor(x + dx, z + 2, 'wood_floor', 1);
+    Object.assign(g.player, { x: x + 0.5, z: z + 2.5, y: h + STOREY, vy: 0 });
+    for (let i = 0; i < 80; i++) { g.move(0.05, 0); g.physics(0.016, false); }
+    expect(g.player.x).toBeGreaterThan(x + 3.5);
+    expect(g.player.y).toBeCloseTo(h + STOREY);
+    // a chest on the floor above: walked under on the ground
+    g.world.set(x + 2, z + 2, { t: 'empty' });
+    g.world.setAt(x + 2, z + 2, 1, { t: 'chest', placed: true });
+    standAt(g, x, z + 2);
+    for (let i = 0; i < 80; i++) { g.move(0.05, 0); g.physics(0.016, false); }
+    expect(g.player.x).toBeGreaterThan(x + 3.5);
+  });
+
+  it('stops a vehicle at a tree however high its seat is', () => {
+    for (const kind of ['trail_cart', 'motorbike', 'tractor']) {
+      const g = newGame();
+      g.spawnTimer = Infinity;
+      const [x, z] = clearing(g, 5);
+      g.world.set(x + 3, z + 2, { t: 'tree_oak' });
+      g.vehicles.push({ id: 5, kind, x: x + 0.5, z: z + 2.5, y: g.ground(x + 0.5, z + 2.5), dir: 0 });
+      Object.assign(g.player, { x: x + 0.5, z: z + 2.5, riding: 5 });
+      for (let i = 0; i < 120; i++) { g.move(0.05, 0); g.physics(0.016, false); }
+      expect(g.player.x, kind).toBeLessThan(x + 3.3);
+    }
+  });
+});
+
 describe('treasure chests', () => {
   it('lie in the wild and on the seabed, pay out once and stay behind empty', () => {
     const world = buildModels();
@@ -708,8 +795,11 @@ describe('multi-storey building', () => {
     g.shiftBuildLevel(-1);
     hold(g, 'wood_wall');
     g.secondary(C[0], C[1], true, EAST); // a ground-storey wall under the upper floor
-    expect(g.blocked(C[0] + 0.5, C[1] + 0.5, 0.28, false, 0)).toBe(true);
-    expect(g.blocked(C[0] + 0.5, C[1] + 0.5, 0.28, false, 1)).toBe(false);
+    // in the way of someone on the ground, and underfoot for someone on the floor above
+    g.player.y = ground;
+    expect(g.blocked(C[0] + 0.5, C[1] + 0.5)).toBe(true);
+    g.player.y = ground + STOREY;
+    expect(g.blocked(C[0] + 0.5, C[1] + 0.5)).toBe(false);
 
     // the side and the high end of the stairs are solid; only the low end lets you on
     Object.assign(g.player, { x: S[0] + 0.5, z: S[1] - 0.4, y: ground, vy: 0 });
