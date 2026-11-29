@@ -45,7 +45,7 @@ export function renderTipHtml(tip) {
   const badge = tip.badge ? `<span class="tip-badge" style="color:${escape(tip.badge.color)};border-color:${escape(tip.badge.color)}">${escape(tip.badge.text)}</span>` : '';
   let out = '';
   if (tip.icon) {
-    out += `<div class="tip-head"><img class="tip-icon" src="${escape(tip.icon)}" alt=""><div><div class="tip-title">${title}${badge}</div>${kind}</div></div>`;
+    out += `<div class="tip-head"><img class="tip-icon${tip.pixel ? ' pixel' : ''}" src="${escape(tip.icon)}" alt=""><div><div class="tip-title">${title}${badge}</div>${kind}</div></div>`;
   } else if (badge) {
     out += `<div class="tip-title">${title}${badge}</div>${kind}`;
   } else {
