@@ -1,7 +1,7 @@
 import { ITEMS, ARMOR_SLOTS, MAX_DEFENSE } from '../game/items.js';
 import { RECIPES, ingredients } from '../game/crafting.js';
 import { Inventory } from '../game/inventory.js';
-import { HOTBAR } from '../game/game.js';
+import { HOTBAR, VEHICLES } from '../game/game.js';
 import { renderSlot, tipFor } from './hud.js';
 import { refreshTip } from './tooltip.js';
 import { iconURL } from './icons.js';
@@ -31,7 +31,9 @@ const withTip = (e, id) => {
 };
 
 // Which tab a recipe sits under.
-const VEHICLE_PARTS = ['wheel', 'axle', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder', 'oar', 'ballast_tank', 'viewport', 'propeller'];
+const VEHICLE_PARTS = ['wheel', 'axle', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder', 'oar', 'ballast_tank', 'viewport', 'propeller',
+  'handlebars', 'car_body', 'big_wheel', 'tracks', 'armor_plate', 'turret', 'cannon'];
+const recipeFor = (id) => RECIPES.find((r) => r.out === id);
 const categoryOf = (r) => {
   const def = ITEMS[r.out];
   if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out)) return 'vehicles';
@@ -54,6 +56,7 @@ export class Panels {
     this.hover = null; // inventory slot index under the mouse
     this.tab = 'all';
     this.onlyReady = false; // "only show what I can make"
+    this.openGroups = new Set(); // vehicles whose parts are unfolded on the Vehicles tab
     const follow = (e) => {
       this.cursorEl.style.left = e.clientX + 'px';
       this.cursorEl.style.top = e.clientY + 'px';
@@ -184,14 +187,20 @@ export class Panels {
   }
 
   // ---- right card: crafting list ----
-  recipeRow(r, stations) {
+  // need: how many of this the vehicle it is listed under takes (0 = not listed under one)
+  recipeRow(r, stations, need = 0) {
     const game = this.game;
     const can = game.canMake(r, stations);
     const row = el('div', 'recipe' + (can ? '' : ' dim'));
     row.append(withTip(icon(r.out, 'big'), r.out));
 
     const body = el('div', 'body');
-    body.append(el('b', '', ITEMS[r.out].name + (r.n > 1 ? ` ×${r.n}` : '')));
+    const title = el('b', '', ITEMS[r.out].name + (r.n > 1 ? ` ×${r.n}` : ''));
+    if (need) {
+      const have = game.inv.count(r.out);
+      title.append(el('i', 'have' + (have >= need ? ' met' : ''), `${Math.min(have, 99)}/${need}`));
+    }
+    body.append(title);
     const needs = el('div', 'needs');
     for (const [id, n] of Object.entries(ingredients(r))) {
       const have = game.inv.count(id);
@@ -208,6 +217,57 @@ export class Panels {
     craft.addEventListener('click', (e) => game.quickCraft(r, e.shiftKey ? 10 : 1));
     row.append(body, craft);
     return row;
+  }
+
+  // The Vehicles tab: one heading to a vehicle, with its frame and every part it takes listed
+  // beneath in the order they are fitted. A part made from other parts brings those along.
+  vehicleGroups(list, stations) {
+    const game = this.game, grouped = new Set();
+    for (const [kind, spec] of Object.entries(VEHICLES)) {
+      if (!spec.parts) continue;
+      const steps = [[spec.frame, 1], ...spec.parts], rows = [];
+      for (const [id, n] of steps) {
+        const r = recipeFor(id);
+        if (!r) continue;
+        for (const [sub, m] of Object.entries(ingredients(r))) if (VEHICLE_PARTS.includes(sub) && recipeFor(sub)) rows.push([recipeFor(sub), m * n]);
+        rows.push([r, n]);
+      }
+      rows.forEach(([r]) => grouped.add(r));
+      const open = this.openGroups.has(kind);
+      const head = el('div', 'group' + (open ? ' open' : ''));
+      head.setAttribute('role', 'button');
+      head.tabIndex = 0;
+      head.append(withTip(icon(kind, 'big'), kind));
+      const body = el('div', 'body');
+      body.append(el('b', '', ITEMS[kind].name));
+      const strip = el('div', 'needs');
+      for (const [id, n] of steps) {
+        const have = game.inv.count(id);
+        const chip = el('span', have >= n ? '' : 'missing');
+        withTip(chip, id);
+        chip.append(icon(id), `${Math.min(have, 99)}/${n}`);
+        strip.append(chip);
+      }
+      body.append(strip);
+      head.append(body, el('i', 'chev', open ? '▾' : '▸'));
+      const toggle = () => {
+        if (open) this.openGroups.delete(kind);
+        else this.openGroups.add(kind);
+        this.render();
+      };
+      head.addEventListener('click', toggle);
+      head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') toggle(); });
+      list.append(head);
+      if (!open) continue;
+      const inner = el('div', 'group-rows');
+      for (const [r, n] of rows) if (!this.onlyReady || game.canMake(r, stations)) inner.append(this.recipeRow(r, stations, n));
+      if (!inner.children.length) inner.append(el('p', 'note', 'Nothing here you can make yet.'));
+      list.append(inner);
+    }
+    // whatever else gets you about
+    const rest = RECIPES.filter((r) => categoryOf(r) === 'vehicles' && !grouped.has(r) && game.knowsRecipe(r) && (!this.onlyReady || game.canMake(r, stations)));
+    if (rest.length) list.append(el('h3', 'group-title', 'Other'));
+    for (const r of rest) list.append(this.recipeRow(r, stations));
   }
 
   renderCrafting() {
@@ -280,6 +340,13 @@ export class Panels {
         list.append(row);
       }
       card.append(list);
+      return [card, list];
+    }
+    if (this.tab === 'vehicles') {
+      const list = el('div', 'list');
+      this.vehicleGroups(list, stations);
+      card.append(list);
+      card.append(el('p', 'note', 'Open a vehicle to see its frame and parts. Set the frame down, then fit each part with F.'));
       return [card, list];
     }
     const ready = new Map(RECIPES.map((r) => [r, game.canMake(r, stations)]));

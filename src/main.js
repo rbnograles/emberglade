@@ -1072,7 +1072,7 @@ function step(dt) {
   game.physics(dt, !panels.open && (keys.has(K.jump) || controllers.state.jump), !panels.open && (keys.has(K.sprint) || controllers.state.sprint));
   const submerged = game.underwater; // diving, or below the surface in a submarine
   // on a boat you stand on deck facing the way it sails; inside a submarine you are out of sight
-  playerModel.group.visible = !(riding && riding.kind === 'submarine');
+  playerModel.group.visible = !(riding && VEHICLES[riding.kind].enclosed);
   $('underwater').style.opacity = submerged ? Math.min(0.38, 0.16 + (WATER_Y - p.y) * 0.03) : 0;
   // from below, the surface thins out so the diver and the seabed stay clear
   const waterOpacity = chunks.waterMat.opacity;

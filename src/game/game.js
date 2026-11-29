@@ -45,7 +45,13 @@ const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under
 export const VEHICLES = {
   trail_cart: { speed: 8, land: true, seat: 0.64, frame: 'chassis', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
   boat: { speed: 6.2, dive: false, float: -0.2, seat: 0.32, frame: 'hull', parts: [['sail', 1], ['rudder', 1], ['oar', 2], ['seat', 1]] },
-  submarine: { speed: 5, dive: true, float: -0.75, seat: 0, frame: 'pressure_hull', parts: [['ballast_tank', 2], ['engine', 1], ['propeller', 1], ['rudder', 1], ['viewport', 1]] },
+  submarine: { speed: 5, dive: true, float: -0.75, seat: 0, enclosed: true, frame: 'pressure_hull', parts: [['ballast_tank', 2], ['engine', 1], ['propeller', 1], ['rudder', 1], ['viewport', 1]] },
+  // climb: the step of ground it can drive up (0.55, one ledge, unless given). armor: the share of
+  // every blow it takes for its rider. enclosed: the rider is inside, out of sight.
+  motorbike: { speed: 10, land: true, seat: 0.8, frame: 'bike_frame', parts: [['wheel', 2], ['engine', 1], ['handlebars', 1], ['seat', 1]] },
+  car: { speed: 9, land: true, seat: 0.64, frame: 'car_frame', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 2], ['car_body', 1], ['lantern', 2]] },
+  tractor: { speed: 5.5, land: true, climb: 1.05, seat: 0.96, frame: 'tractor_frame', parts: [['axle', 1], ['big_wheel', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
+  tank: { speed: 4.5, land: true, climb: 1.05, armor: 0.75, seat: 0.64, enclosed: true, frame: 'tank_hull', parts: [['tracks', 2], ['engine', 2], ['armor_plate', 4], ['turret', 1], ['cannon', 1]] },
   // for developers only (see devPlane): flies over everything, fast, at whatever height it is left
   plane: { speed: 40, fly: true, seat: 0.3 },
 };
@@ -694,7 +700,7 @@ export class Game {
       // a boat goes anywhere there is water; a submarine needs room to dive
       const ok = (x, z) => {
         const tile = this.gen.tile(Math.floor(x), Math.floor(z));
-        if (VEHICLES[v.kind].land) return !tile.water && !tile.lava && !this.blocked(x, z) && tile.h <= v.y + 0.55;
+        if (VEHICLES[v.kind].land) return !tile.water && !tile.lava && !this.blocked(x, z) && tile.h <= v.y + (VEHICLES[v.kind].climb ?? 0.55);
         return VEHICLES[v.kind].dive ? this.deepAt(x, z) : tile.water;
       };
       if (ok(p.x + dx, p.z)) p.x += dx;
@@ -2259,6 +2265,7 @@ export class Game {
   hurt(amount, from = null) {
     if (this.flying) return;
     const p = this.player;
+    amount *= 1 - (VEHICLES[this.vehicle?.kind]?.armor ?? 0); // a tank takes most of the blow
     p.health = Math.max(0, p.health - amount * (1 - Math.min(0.6, this.defense * 0.1)));
     if (from) {
       const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;

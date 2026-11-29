@@ -967,3 +967,60 @@ canvas#game { touch-action: none; }
 }
 /* Run latched on by a tap: it stays lit until it is tapped again */
 #touch-controls .touch-pad .run.on { color: #2b2420; background: var(--accent); border-color: var(--accent); }
+
+/* ---- a tighter inventory and a wider, shorter crafting card (mouse layouts; phones keep their own) ---- */
+@media (pointer: fine) {
+  #panel { gap: 16px; }
+  #panel .card { padding: 12px 14px 10px; }
+  #panel .card header { margin-bottom: 8px; }
+  #panel h2 { font-size: 18px; letter-spacing: 1.5px; }
+  #panel .grid { grid-template-columns: repeat(9, 46px); gap: 4px; margin-bottom: 6px; }
+  #panel .grid .slot, #panel .worn .slot { width: 46px; height: 46px; border-radius: 8px; }
+  #panel .grid .slot img, #panel .worn .slot img { width: 36px; height: 36px; }
+  #panel .grid.hotbar-row { margin-top: 2px; padding-top: 8px; }
+  #panel .grid.storage { max-height: 248px; }
+  #panel .worn { margin-bottom: 8px; }
+  #panel .inventory .note { max-width: 446px; font-size: 12px; margin-top: 4px; }
+  #panel .crafting { width: 520px; }
+  #panel .crafting .list { max-height: min(48vh, 420px); }
+  #panel .crafting .note { font-size: 12px; margin-top: 6px; }
+  #panel .tabs { gap: 5px; margin-bottom: 6px; }
+  #panel .tabs .chip { font-size: 13px; padding: 3px 10px; }
+  #panel .recipe { padding: 6px 9px; gap: 10px; }
+  #panel .recipe img.big { width: 40px; height: 40px; }
+  #panel .recipe .body b { font-size: 15px; margin-bottom: 2px; }
+  #panel .recipe .needs { font-size: 13px; }
+  .craft-btn { font-size: 14px; padding: 7px 14px; }
+}
+/* the "only what I can make" box, drawn to match the chips beside it instead of the browser's own */
+#panel .only { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; line-height: 1; opacity: 0.9; cursor: pointer; user-select: none; }
+#panel .only input { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-content: center; width: 18px; height: 18px; margin: 0;
+  background: rgba(255, 246, 227, 0.1); border: 2px solid rgba(255, 246, 227, 0.3); border-radius: 5px; cursor: pointer; }
+#panel .only input:hover { border-color: rgba(255, 246, 227, 0.55); }
+#panel .only input:checked { background: var(--accent); border-color: var(--accent); }
+#panel .only input:checked::after { content: ''; width: 9px; height: 5px; margin-top: -2px; border-left: 2.5px solid #2b2420; border-bottom: 2.5px solid #2b2420; transform: rotate(-45deg); }
+
+/* ---- the Vehicles tab: one heading to a vehicle, its frame and parts folded beneath ---- */
+#panel .group { display: flex; align-items: center; gap: 10px; padding: 6px 9px; background: rgba(242, 201, 76, 0.09); border: 2px solid rgba(242, 201, 76, 0.28); border-radius: 11px; cursor: pointer; }
+#panel .group:hover, #panel .group.open { border-color: var(--accent); }
+#panel .group img.big { width: 44px; height: 44px; flex: none; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); }
+#panel .group .body { flex: 1; min-width: 0; }
+#panel .group .body b { display: block; font-size: 15px; color: var(--accent); margin-bottom: 2px; }
+#panel .group .needs { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; }
+#panel .group .needs span { display: inline-flex; align-items: center; gap: 2px; color: #b9e89a; }
+#panel .group .needs span.missing { color: rgba(255, 246, 227, 0.6); }
+#panel .group .needs img { width: 20px; height: 20px; }
+#panel .group .chev { flex: none; width: 18px; font-style: normal; font-size: 16px; text-align: center; color: var(--accent); }
+#panel .group-rows { display: flex; flex-direction: column; gap: 5px; margin: 0 0 4px 14px; padding-left: 10px; border-left: 2px solid rgba(242, 201, 76, 0.28); }
+#panel .group-title { margin: 6px 0 0; }
+#panel .recipe .body b .have { margin-left: 8px; padding: 1px 7px; font-style: normal; font-size: 11px; font-weight: 700; color: rgba(255, 246, 227, 0.75); background: rgba(255, 246, 227, 0.12); border-radius: 7px; vertical-align: 1px; }
+#panel .recipe .body b .have.met { color: #2b2420; background: #b9e89a; }
+
+/* ---- empty wear slots show what goes there, in the same blocky hand as everything else ---- */
+#panel .worn .slot:empty::before, #gear .slot:empty::before { content: ''; position: absolute; inset: 0; margin: auto; width: 26px; height: 26px; background: var(--cream); opacity: 0.2;
+  -webkit-mask: var(--shape) center / contain no-repeat; mask: var(--shape) center / contain no-repeat; }
+#panel .worn .slot[data-label=head], #gear .slot[data-label=head] { --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M3 1h6v1h-6zM2 2h8v6h-8zM1 8h10v1h-10zM2 9h2v2h-2zM8 9h2v2h-2z'/%3E%3C/svg%3E"); }
+#panel .worn .slot[data-label=body], #gear .slot[data-label=body] { --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M3 1h2v1h2v-1h2v10h-6zM0 2h3v4h-3zM9 2h3v4h-3z'/%3E%3C/svg%3E"); }
+#panel .worn .slot[data-label=feet], #gear .slot[data-label=feet] { --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M1 2h3v6h-3zM1 8h5v2h-5zM7 2h3v6h-3zM7 8h5v2h-5z'/%3E%3C/svg%3E"); }
+#panel .worn .slot[data-label=back], #gear .slot[data-label=back] { --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M4 1h4v1h-4zM3 2h1v2h-1zM8 2h1v2h-1zM2 4h8v7h-8zM1 6h1v3h-1zM10 6h1v3h-1z'/%3E%3C/svg%3E"); }
+#panel .worn .slot:empty::after { bottom: 1px; font-size: 9px; }

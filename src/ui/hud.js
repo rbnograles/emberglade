@@ -57,7 +57,7 @@ export function secondaryVerb(def) {
   if (def.food) return 'Eat';
   if (def.armor) return 'Wear';
   if (def.flask) return 'Drink';
-  if (def.vehicle) return def.vehicle === 'trail_cart' ? 'Park' : 'Launch';
+  if (def.vehicle) return def.vehicle === 'boat' || def.vehicle === 'submarine' ? 'Launch' : def.frame ? 'Set down' : 'Park';
   if (def.roof) return 'Roof over';
   if (def.floor) return 'Lay floor';
   if (def.place) return 'Place';
@@ -280,6 +280,11 @@ export class Hud {
       dive: 'Under water: watch your air. Space swims up',
       boat: 'Sailing. F to get off',
       submarine: 'Submarine: Shift dives, Space rises, F to get out',
+      trail_cart: 'Driving the buggy. F to get off',
+      motorbike: 'Riding the motorbike. F to get off',
+      car: 'Driving. F to get out',
+      tractor: 'On the tractor: it climbs ledges. F to get off',
+      tank: 'In the tank: its armor takes most of a blow. F to get out',
     };
     const status = $('status');
     const ride = g.vehicle;
