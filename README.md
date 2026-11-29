@@ -8,6 +8,19 @@ A cozy top-down voxel survival game that runs in the browser, built with [three.
 
 Gather, craft, farm and build by day. When night falls it gets cold and gloomlings come out, so light a campfire, put on some armor, or get behind your own walls.
 
+## Screenshots
+
+| | |
+| --- | --- |
+| ![A village square with a hearth, villagers, slate-roofed houses and a fenced field](docs/screenshots/village.png) | ![A cliffside castle with a brick keep, slate towers and an outer ward](docs/screenshots/castle.png) |
+| **Villages** with a hearth, a field and villagers to trade with | **Castles** with an outer ward, a six-storey keep and a hoard |
+| ![Pink and purple trees of the Blossom Grove beside the Autumn Woods](docs/screenshots/blossom-grove.png) | ![A sandy shore with kelp growing in the shallows](docs/screenshots/coast.png) |
+| **Biomes** that run into one another: Blossom Grove and Autumn Woods | **The coast**, with kelp in the shallows and open ocean beyond |
+| ![The inventory beside the crafting list, with recipes in tabs](docs/screenshots/crafting.png) | ![The character sheet with five stats and a three-branch skill tree](docs/screenshots/character-sheet.png) |
+| **Inventory and crafting** (`Tab`) | **Stats and skills** (`K`) |
+| ![The world map showing a continent, its settlements and unexplored land](docs/screenshots/world-map.png) | ![The game on a phone held sideways, with a stick and action buttons](docs/screenshots/phone.png) |
+| **World map** (`M`) with settlements marked | **Touch controls** on a phone |
+
 ## Features
 
 - **Infinite seeded world** of whole continents and open oceans thousands of tiles across, with deep trenches and broad inland mountain ranges that climb to snowy peaks, one Frozen Wastes region and one Volcanic Lands region per world, and five lowland biomes (Green Meadow, Autumn Woods, Blossom Grove, Pine Forest, Sandy Flats). Everything is generated as you walk and nature regrows over time.
@@ -113,7 +126,7 @@ Each browser then signs in as an anonymous guest and can only reach its own rows
 - `src/render` – voxel model builder, models, chunk meshes, sky, characters and effects
 - `src/ui` – HUD, inventory and crafting panels, icons
 - `tests` – Vitest unit tests
-- `docs` – design notes and the screenshot above
+- `docs` – design notes and the screenshots above (`docs/screenshots`)
 
 ## Credits
 
