@@ -103,7 +103,9 @@ export class FarLand {
         g.setAttribute('position', new THREE.BufferAttribute(w.pos, 3));
         g.setAttribute('color', new THREE.BufferAttribute(w.col, 3));
         g.setAttribute('normal', new THREE.BufferAttribute(farNormals(w.pos, n), 3));
-        g.setIndex(new THREE.BufferAttribute(new Uint32Array(0), 1));
+        // one index buffer, as big as a full cut-less grid, refilled in place when chunks come and go
+        g.setIndex(new THREE.BufferAttribute(new Uint32Array((n - 1) * (n - 1) * 6), 1).setUsage(THREE.DynamicDrawUsage));
+        g.setDrawRange(0, 0);
         this.mesh.geometry.dispose();
         this.mesh.geometry = g;
         this.cx = w.sx;
@@ -118,7 +120,10 @@ export class FarLand {
     if (this.cx !== null && version !== this.version) {
       this.version = version;
       const idx = farIndex(this.n, this.x0, this.z0, FAR_STEP, this.built);
-      this.mesh.geometry.setIndex(new THREE.BufferAttribute(idx, 1));
+      const index = this.mesh.geometry.index;
+      index.array.set(idx);
+      index.needsUpdate = true;
+      this.mesh.geometry.setDrawRange(0, idx.length);
       this.mesh.geometry.computeBoundingSphere();
     }
   }

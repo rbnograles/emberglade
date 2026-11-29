@@ -39,8 +39,21 @@ describe('landmarks', () => {
     }
   });
 
-  it('have all four kinds', () => {
-    for (const kind of ['ruin', 'cottage', 'lighthouse', 'pier']) expect(find(kind).lm.kind).toBe(kind);
+  it('have all five kinds', () => {
+    for (const kind of ['ruin', 'cottage', 'lighthouse', 'pier', 'wreck']) expect(find(kind).lm.kind).toBe(kind);
+  });
+
+  it('put a wreck on the beach, with a chest in its hold, and name every landmark for the map', () => {
+    const { g, lm } = find('wreck');
+    expect(lm.name).toBe('Shipwreck');
+    expect(g.floorAt(lm.x, lm.z)).toBe('wood_floor');
+    expect(g.object(lm.x - 1, lm.z)?.t).toBe('chest');
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) expect(g.tile(lm.x + dx, lm.z + dz).water).toBe(false);
+    const near = g.landmarksNear(lm.x, lm.z, 5);
+    expect(near).toContain(lm);
+    expect(near.every((l) => l.name)).toBe(true);
+    g.noLandmarks = true;
+    expect(g.landmarksNear(lm.x, lm.z, 500)).toEqual([]);
   });
 
   it('stand on level, dry ground, and are not on any settlement list', () => {

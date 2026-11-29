@@ -750,6 +750,11 @@ export class BigMap {
         if (Math.abs(st.x - this.cx) > reachX || Math.abs(st.z - this.cz) > reachZ) continue;
         this.marker(st.x, st.z, st.kind === 'village' ? '#f2c94c' : '#c9c9d6', st.name);
       }
+      // lighthouses, ruined towers and piers, in teal
+      for (const lm of g.gen.landmarksNear(this.cx, this.cz, Math.min(800, Math.hypot(reachX, reachZ)))) { // planned once each: not a whole continent at a time
+        if (Math.abs(lm.x - this.cx) > reachX || Math.abs(lm.z - this.cz) > reachZ) continue;
+        this.marker(lm.x, lm.z, '#5fd0c4', lm.name);
+      }
     }
     if (this.survey) this.marker(this.survey.x, this.survey.z, '#ffd24a', this.survey.name);
     g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, 'Marker ' + (i + 1), true));
