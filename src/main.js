@@ -27,7 +27,7 @@ import { OBJECTS } from './world/objects.js';
 import { WATER_Y } from './world/worldgen.js';
 import { STOREY } from './world/worldstate.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
-import { roofed, gloomAt, cameraReach } from './world/caveview.js';
+import { roofed, sunk, gloomAt, cameraReach } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
 import { buildModels, buildItemModels } from './render/models.js';
@@ -102,7 +102,7 @@ let camFloor = -Infinity; // smoothed lowest height the camera may sit at
 const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5, maxPitch: 1.2, head: 1.3 };
 let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
-const closeHead = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3();
+const closeHead = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
 // Tilting and zooming go to whichever view is showing.
 const tiltView = (by) => {
   if (under > 0.5) closePitchGoal = Math.max(CLOSE.minPitch, Math.min(CLOSE.maxPitch, closePitchGoal + by));
@@ -1192,7 +1192,7 @@ function step(dt) {
   camTarget.z += (p.z - camTarget.z) * follow;
   camTarget.y += (playerY + 0.8 - camTarget.y) * ease(4, dt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
-  const wantUnder = !riding && roofed(game.gen.tile(tileX, tileZ), p.y);
+  const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;
@@ -1227,15 +1227,20 @@ function step(dt) {
       closePos.copy(closeHead).addScaledVector(closeDir, closeReach);
       const k = under * under * (3 - 2 * under);
       camera.position.lerp(closePos, k);
-      lookAt.lerp(closeHead, k);
+      // Look on past the head so the view stays steady when there is no room to stand back.
+      closeLook.copy(closePos).addScaledVector(closeDir, -Math.max(closeReach, 1));
+      lookAt.lerp(closeLook, k);
       // pressed right up against the character, they would fill the view
       if (k > 0.5 && closeReach < 0.9) playerModel.group.visible = false;
     } else closeReach = closeDist;
     // From far above a narrow view is right; from three tiles behind, it would show little but the
     // back of a head. Underground the view widens.
-    const wide = 35 + 37 * (under > 0.002 ? under * under * (3 - 2 * under) : 0);
-    if (Math.abs(camera.fov - wide) > 0.01) {
+    // The close view also needs a nearer clip plane so a wall a hand's breadth away stays intact.
+    const closeK = under > 0.002 ? under * under * (3 - 2 * under) : 0;
+    const wide = 35 + 37 * closeK, near = 0.5 - 0.4 * closeK;
+    if (Math.abs(camera.fov - wide) > 0.01 || Math.abs(camera.near - near) > 0.001) {
       camera.fov = wide;
+      camera.near = near;
       camera.updateProjectionMatrix();
     }
   }
