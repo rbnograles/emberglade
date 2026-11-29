@@ -756,16 +756,26 @@ export class Game {
       return;
     }
     const g = this.standY(p.x, p.z);
-    if (p.y <= g + 1e-4 && p.vy <= 0) {
-      // a long drop hurts: two storeys is safe, more costs a heart or so, and a cliff can cost four
+    // a long drop hurts: two storeys is safe, more costs a heart or so, and a cliff can cost four
+    const land = () => {
       if (p.vy < -FALL_SAFE && !this.inWater) this.hurt(Math.min(4, (-p.vy - FALL_SAFE) * 0.5));
       p.y = g;
-      p.vy = jump && !this.swimming ? JUMP_SPEED : 0;
+      p.vy = 0;
+    };
+    // Ground that falls away by less than a step is walked down, not fallen down: the feet stay on
+    // the slope of a staircase all the way, and no speed builds up to hurt at the bottom.
+    if (p.y <= g + STEP_LIP && p.vy <= 0) {
+      const standing = p.y <= g + 1e-4 || p.vy === 0; // a jump starts from the ground or a slope, not from the end of a fall
+      land();
+      if (jump && standing && !this.swimming) p.vy = JUMP_SPEED;
     } else {
       p.vy -= GRAVITY * dt;
       // a glider held in the hand turns a fall into a long, slow descent
       this.gliding = jump && p.vy < 0 && !!(this.held && ITEMS[this.held.id].glide);
       if (this.gliding) p.vy = Math.max(p.vy, -GLIDE_FALL);
+      // coming down onto the ground within this step is the landing: the fall ends here, so it
+      // cannot carry on into the next step when the ground drops again
+      if (p.vy < 0 && p.y + p.vy * dt <= g) land();
     }
     if (p.y <= g + 1e-4) this.gliding = false;
     p.y = Math.max(g, p.y + p.vy * dt);
