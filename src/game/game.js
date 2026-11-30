@@ -1360,13 +1360,18 @@ export class Game {
   // those standing within a storey of it, so a fire on the ground above does not warm a tunnel.
   objectsAt(x, z, y = null) {
     const t = this.gen.tile(x, z), out = [], near = (base) => y === null || Math.abs(base - y) < 1.9;
+    // the height is checked before the storey is looked up: creatures ask this of hundreds of tiles a frame
     for (let l = 0; l <= TOP_LEVEL; l++) {
+      const base = t.h + l * STOREY;
+      if (y !== null && base - y >= 1.9) break; // this storey and all above it are out of reach
+      if (!near(base)) continue;
       const o = this.world.getAt(x, z, l);
-      if (o && near(t.h + l * STOREY)) out.push(o);
+      if (o) out.push(o);
     }
     for (const s of this.world.seatsAt(x, z)) {
+      if (!near(seatY(s))) continue;
       const o = this.world.getAt(x, z, s);
-      if (o && near(seatY(s))) out.push(o);
+      if (o) out.push(o);
     }
     return out;
   }
@@ -3211,7 +3216,7 @@ export class Game {
     const cx = Math.floor(x), cz = Math.floor(z), r = Math.ceil(radius);
     for (let tz = cz - r; tz <= cz + r; tz++) {
       for (let tx = cx - r; tx <= cx + r; tx++) {
-        if (!this.anyStorey(tx, tz, (o) => o?.t === 'campfire', y) || Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius) continue;
+        if (Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius || !this.anyStorey(tx, tz, (o) => o?.t === 'campfire', y)) continue;
         if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz)?.kind !== 'village') return true;
       }
     }
