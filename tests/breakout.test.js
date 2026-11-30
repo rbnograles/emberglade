@@ -6,9 +6,11 @@ import { OBJECTS } from '../src/world/objects.js';
 import { TERRITORY_RADIUS, RETURN_DAYS } from '../src/game/territories.js';
 import { isGiant, smashable } from '../src/game/giants.js';
 import {
-  FIRST_DISASTER, BREAKOUT_EVERY, WARN_DAYS, BREAKOUT_FROM, CASTLE_REACH, MARCH_TIME,
-  VILLAGE_STAY, CASTLE_STAY, VILLAGE_BREAKS, OFFSCREEN_BREAKS, REBUILD_DAYS,
+  FIRST_DISASTER, BREAKOUT_EVERY, WARN_DAYS, BREAKOUT_FROM, CASTLE_REACH,
+  VILLAGE_BREAKS, OFFSCREEN_BREAKS, REBUILD_DAYS, RAID_DAYS, raidDays,
 } from '../src/game/disasters.js';
+import { DAY_SECONDS } from '../src/game/game.js';
+import { MAX_RAID_BREAKS } from '../src/game/raids.js';
 
 const newGame = () => {
   const g = new Game({ seed: 1 });
@@ -217,15 +219,16 @@ describe('the monthly breakout', () => {
     expect(d.stops).toEqual(stops);
     expect(d.quota).toBe((stops.length - 1) * VILLAGE_BREAKS + OFFSCREEN_BREAKS);
     let seconds = 0;
-    while (d.stage === 'march' && seconds < MARCH_TIME + 5) {
+    while (d.stage === 'march' && seconds < d.length) {
       g.disasters.tick(1);
       seconds++;
     }
+    expect(d.razed).toBeGreaterThan(0); // it trampled what lay on its road
     expect(d.stage).toBe('wreck');
     expect(d.stop).toBe(0);
     expect(g.enemies.some((e) => e.disaster)).toBe(false); // nobody there: it marched unseen
     expect(g.disasters.hudLine().what).toContain(`wrecking ${stops[0].name}`);
-    for (let i = 0; i < VILLAGE_STAY; i++) g.disasters.tick(1);
+    for (let i = 0, stay = d.full; i < stay; i++) g.disasters.tick(1);
     expect(d.stop).toBe(1);
     expect(g.disasters.ruins.length).toBe(VILLAGE_BREAKS);
     for (const r of g.disasters.ruins) expect(Math.hypot(r.x - stops[0].x, r.z - stops[0].z)).toBeLessThan(stops[0].radius * 1.5);
@@ -233,8 +236,12 @@ describe('the monthly breakout', () => {
     const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
     expect(copy.disasters.current).toEqual(d);
     // on to the end of its way, and home
-    for (let i = 0; i < 2 * MARCH_TIME + stops.length * CASTLE_STAY && g.disasters.current; i++) g.disasters.tick(1);
+    for (let i = 0; i < 2 * d.length && g.disasters.current; i++) g.disasters.tick(1);
     expect(g.disasters.current).toBe(null);
+    // its raid lasted its days, from leaving its field to its last blow on the castle
+    expect(d.elapsed).toBeGreaterThanOrEqual(d.length - 2);
+    expect(d.elapsed).toBeLessThanOrEqual(d.length * 1.05);
+    expect(g.raids.breaks).toBe(1); // nobody stopped it: one raid not prevented
     expect(g.disasters.ruins.length).toBe(d.quota);
     expect(g.disasters.ruins.filter((r) => Math.hypot(r.x - castle.x, r.z - castle.z) < castle.radius * 1.5).length).toBe(OFFSCREEN_BREAKS);
   });
@@ -273,23 +280,61 @@ describe('the monthly breakout', () => {
     expect(g.disasters.ruins).toEqual([]);
   });
 
-  it('goes on past dawn, and is over once slept through, and rebuilds all but what the player has built over', () => {
+  it('goes on past dawn and through the nights slept, ends when its days are up, and rebuilds all but what the player has built over', () => {
     const g = veteran(newGame()), { t, castle } = withVillage(g);
     goTo(g, t.x + 5000, t.z);
     warnOf(g, t, castle);
     g.time = 0.6;
     g.disasters.tick(1);
     const d = g.disasters.current;
+    expect(d.days).toBe(raidDays(t.kind));
     g.startDay(); // the natural dawn
     expect(g.disasters.current).toBe(d);
-    g.startDay('sleep');
+    let nights = 0;
+    while (g.disasters.current && nights < 20) {
+      g.startDay('sleep');
+      nights++;
+    }
+    expect(nights).toBeGreaterThanOrEqual(d.days - 1); // a night's sleep no longer ends it
+    expect(nights).toBeLessThanOrEqual(d.days + 1);
     expect(g.disasters.current).toBe(null);
-    expect(g.disasters.ruins.length).toBe(d.quota);
+    expect(d.broken).toBe(d.quota); // a village it wrecked early on may already be rebuilt by the end of its days
+    expect(g.disasters.ruins.length).toBeGreaterThan(0);
     const [mine, ...rest] = g.disasters.ruins;
     g.world.set(mine.x, mine.z, { t: 'wood_wall', placed: true });
     for (let i = 0; i < REBUILD_DAYS; i++) g.startDay('sleep');
     expect(g.world.get(mine.x, mine.z).t).toBe('wood_wall');
     for (const r of rest) expect(g.world.get(r.x, r.z)?.t).toBe(g.gen.settledCell(r.x, r.z).obj.t);
+  });
+
+  it('lasts three days, and a day more for each great tier', () => {
+    const kinds = Object.keys(ENEMY_KINDS).filter(isGiant);
+    for (const k of kinds) expect(raidDays(k)).toBe(RAID_DAYS + ['legendary', 'mythical', 'absolute'].indexOf(ENEMY_KINDS[k].tier) + 1);
+    const g = veteran(newGame()), { t, castle } = withVillage(g);
+    goTo(g, t.x + 5000, t.z);
+    warnOf(g, t, castle);
+    g.time = 0.6;
+    const d = g.disasters.start();
+    expect(d.length).toBe(raidDays(t.kind) * DAY_SECONDS * g.rules.dayLength);
+  });
+
+  it('is told of by villagers, with where it is, where it goes and what lies in its path', () => {
+    const g = veteran(newGame()), { t, castle, stops } = withVillage(g);
+    const v = { home: { x: stops[0].x, z: stops[0].z }, village: stops[0].name, place: stops[0].key };
+    expect(g.disasters.rumour(v)).toBe(null);
+    warnOf(g, t, castle);
+    g.disasters.coming.stops = stops;
+    let heard = g.disasters.rumour(v);
+    expect(heard).toContain(castle.name);
+    expect(heard).toMatch(/tiles to the (north|south|east|west)/);
+    expect(heard).toContain('We are in its path');
+    expect(g.disasters.hudLine().what).toContain(`${MAX_RAID_BREAKS} unprevented`);
+    g.time = 0.6;
+    g.disasters.start();
+    heard = g.disasters.rumour(v);
+    expect(heard).toContain(`making for ${stops[0].name}`);
+    expect(heard).toMatch(/rampage \d+ more day/);
+    expect(g.disasters.hudLine().state).toMatch(/\d+d left/);
   });
 
   it('lets an older save\'s disaster go, and keeps its day', () => {

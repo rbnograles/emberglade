@@ -856,7 +856,10 @@ export class BigMap {
     for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
     // a great creature on the march (or about to break loose), and the castle it is making for
     const dis = g.disasters.current, coming = g.disasters.coming;
-    if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Raid: ${dis.name}`, true);
+    if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Raid: ${dis.name} (${Math.ceil(g.disasters.daysLeft())}d left)`, true);
+    // the villages still on its road
+    const road = dis ? dis.stops.slice(dis.stop, -1) : coming?.stops?.slice(0, -1) ?? [];
+    for (const s of road) this.marker(s.x, s.z, '#ff9a5a', `In its path: ${s.name}`, true);
     if (coming) this.marker(coming.from.x, coming.from.z, '#ff2a2a', `Breaking loose: ${coming.name}`, true);
     const target = dis ?? coming;
     if (target) {
