@@ -18,7 +18,7 @@ export const CANNON = {
 
 // A galleon's guns: lighter than the tank's, slower to reload, and shorter in reach. `power` is the share of
 // the tank's blast a shell does.
-export const SHIP_CANNON = { ...CANNON, speed: 26, reload: 3, range: 110, muzzle: 3.2, height: 2.4, power: 0.8, fuel: 0 };
+export const SHIP_CANNON = { ...CANNON, speed: 26, reload: 3, range: 75, muzzle: 3.2, height: 2.4, power: 0.8, fuel: 0 };
 
 // The blade: rock is cut away this far above the new ground, so the hull fits under an overhang.
 export const CLEARANCE = 3.2;

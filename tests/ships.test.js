@@ -216,3 +216,44 @@ describe('big cargo runs', { timeout: 120000 }, () => {
     }
   });
 });
+
+describe('what a ship\'s shell and a dismantled ship leave', () => {
+  it('takes a slot for each part that does not stack, and loses none of them', () => {
+    const g = sea();
+    const v = normalizeVehicle({ id: g.nextVehicleId++, kind: 'cutter', x: 3.5, z: 0.5, y: -0.6, dir: 0, stage: 1 }); // the frame and both sails
+    g.vehicles.push(v);
+    for (let i = 0; i < g.capacity; i++) g.inv.slots[i] = { id: 'stone', n: 1 };
+    g.inv.slots[0] = g.inv.slots[1] = null; // two free: the hull and two sails need three
+    expect(g.pickupVehicle(v)).toBe(false);
+    expect(g.vehicles).toContain(v);
+    g.inv.slots[2] = null;
+    expect(g.pickupVehicle(v)).toBe(true);
+    expect(g.inv.count('sail')).toBe(2);
+    expect(g.inv.count('cutter_hull')).toBe(1);
+  });
+
+  it('does not hurt the ship that fired it, nor its crew, nor the plants of the bed, when it bursts close by', () => {
+    const g = sea();
+    const v = ride(g, 'galleon');
+    g.world.set(6, 0, { t: 'kelp' }); // growing on the bed, a few tiles abeam
+    g.world.set(7, 1, { t: 'clam' });
+    const kelp = g.world.get(6, 0), hp = g.player.health;
+    expect(kelp?.t).toBe('kelp');
+    g.fireCannon({ x: 6.5, y: WATER_Y, z: 0.5 }); // a click on the water close beside the hull
+    for (let i = 0; i < 400 && g.shells.length; i++) g.updateShells(1 / 60);
+    expect(v.hp).toBe(VEHICLES.galleon.maxHp);
+    expect(g.player.health).toBe(hp);
+    expect(g.world.get(6, 0)?.t).toBe('kelp');
+    expect(g.world.get(7, 1)?.t).toBe('clam');
+  });
+
+  it('does not pay a harbourmaster\'s job with a free hull or gun', () => {
+    const g = new Game({ seed: 1, landmarks: 1 });
+    const port = g.gen.portsNear(0, 0, 1500)[0] ?? g.gen.portsNear(g.gen.portsNear(0, 0, 3000)[0].x, g.gen.portsNear(0, 0, 3000)[0].z, 900)[0];
+    const keeper = villagersOf(port, g.seed)[0];
+    for (let round = 0; round < 30; round++) {
+      g.quests.done[keeper.id] = round;
+      expect(g.quests.offer(keeper).bonus, 'round ' + round).toBeUndefined();
+    }
+  });
+});

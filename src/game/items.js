@@ -79,7 +79,7 @@ export const ITEMS = {
   tracks: { name: 'Caterpillar track', stack: 1, hint: 'A tank runs on two' },
   armor_plate: { name: 'Armor plate', hint: 'A tank is clad in four' },
   turret: { name: 'Turret', stack: 1, hint: 'Sits on top of a tank' },
-  cannon: { name: 'Cannon', stack: 1, hint: 'The gun of a tank' },
+  cannon: { name: 'Cannon', stack: 1, hint: 'The gun of a tank, or a galleon' },
   saddle: { name: 'Saddle', stack: 1, hint: 'Use it on a tame horse, camel, unicorn or pegasus to make a mount of it' },
   horse_armor: { name: 'Horse armor', stack: 1, hint: 'Hold it beside a saddled horse or war horse and press F: it takes more of every blow for its rider' },
   treasure_map: { name: 'Treasure map', map: true, stack: 8, color: 0xd9c27a, hint: 'RMB: read it, and mark where the treasure lies' },

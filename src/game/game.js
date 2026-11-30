@@ -1055,8 +1055,10 @@ export class Game {
     // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
     const spec = VEHICLES[v.kind];
     const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
+    // a part that does not stack (a sail, a cannon) takes a slot of its own for each one
+    const needed = pieces.reduce((sum, [id, n]) => sum + Math.ceil(n / stackSize(id)), 0);
     const free = this.inv.slots.slice(0, this.capacity).filter((s) => !s).length;
-    if (free < pieces.length) {
+    if (free < needed) {
       this.toast('Inventory full');
       return false;
     }
@@ -4167,8 +4169,8 @@ export class Game {
       if (hit === 'lost') {
         this.emit('shellsplash', { x: s.x, y: s.y, z: s.z, lava: tile.lava });
         // a ship's shell bursts as it goes under, where the sea's creatures are (the water spares the ground)
-        if (s.ship && tile.water && !tile.lava) this.blast(s.x, s.y, s.z, s.power);
-      } else if (hit) this.blast(s.x, s.y, s.z, s.power ?? 1);
+        if (s.ship && tile.water && !tile.lava) this.blast(s.x, s.y, s.z, s.power, true);
+      } else if (hit) this.blast(s.x, s.y, s.z, s.power ?? 1, !!s.ship);
     }
   }
 
@@ -4178,13 +4180,16 @@ export class Game {
   // any blow does, the hull taking most of it and the crew the rest, judged from the nearest side
   // of the hull. A vehicle standing empty nearby takes the whole blow, there being nobody inside
   // to share it (a saddled mount too). Built things, settlements and water are spared.
-  blast(x, y, z, scale = 1) {
+  // `scale`: the share of the full blast. `ship`: a ship's shell, which spares the ship that fired it and
+  // its crew (a click on the sea close beside the hull is easy to make), and the plants of the sea bed.
+  blast(x, y, z, scale = 1, ship = false) {
     const R = CANNON.radius;
     for (let tz = Math.floor(z - R); tz <= Math.floor(z + R); tz++) {
       for (let tx = Math.floor(x - R); tx <= Math.floor(x + R); tx++) {
         const reach = craterReach(Math.hypot(tx + 0.5 - x, tz + 0.5 - z), R);
         if (reach <= 0) continue;
-        const base = this.gen.tile(tx, tz).h;
+        const here = this.gen.tile(tx, tz), base = here.h;
+        if (ship && here.water) continue; // the water spares the ground, and what grows on the bed
         if (base < y + reach && base + 3 > y - reach) this.crush(tx, tz); // growth at the height of the blast
         if (this.sparedGround(tx, tz)) continue;
         const lo = Math.round((y - reach) / BLOCK) * BLOCK, hi = Math.round((y + reach) / BLOCK) * BLOCK;
@@ -4204,7 +4209,7 @@ export class Game {
     const p = this.player, v = this.vehicle, above = (foot, tall) => Math.max(0, foot - y, y - foot - tall);
     const near = v ? Math.hypot(footprintDistance(v, x, z), above(v.y, HULL_HEIGHT)) : Math.hypot(p.x - x, p.z - z, above(p.y, PLAYER_HEIGHT));
     const own = blastPower(near, R) * scale;
-    if (own > 0) this.hurt(own, { x, z });
+    if (own > 0 && !ship) this.hurt(own, { x, z });
     for (const parked of [...this.vehicles]) {
       if (parked === v) continue;
       const power = blastPower(Math.hypot(footprintDistance(parked, x, z), above(parked.y, HULL_HEIGHT)), R) * scale;
