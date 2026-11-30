@@ -36,6 +36,16 @@ describe('the deep ores', () => {
     for (const ore of ['coal', 'copper', 'iron', 'crystal']) expect(at30[ore], ore).toBeGreaterThan(0);
   });
 
+  it('keep coal and copper as common near the top as the ores that are not yet deep enough would leave room for', () => {
+    // between 4 and 8 down only coal and copper can turn up: every block of ore there is one of them,
+    // and ore is as common there as anywhere at that depth
+    const shallow = found(4, 8), ores = (shallow.coal ?? 0) + (shallow.copper ?? 0);
+    const blocks = Object.values(shallow).reduce((a, b) => a + b, 0);
+    expect(Object.keys(shallow).sort()).toEqual(['coal', 'copper', 'earth', 'stone'].filter((m) => shallow[m]).sort());
+    expect(ores / blocks).toBeGreaterThan(0.04); // the chance of any ore here is about 0.025 + depth * 0.004
+    expect(shallow.coal).toBeGreaterThan(shallow.copper);
+  });
+
   it('give real items and take more blows the deeper they lie', () => {
     for (const ore of TIERS) expect(ITEMS[MATERIALS[ore].item], ore).toBeTruthy();
     expect(MATERIALS.silver.hits).toBeLessThan(MATERIALS.gold.hits);

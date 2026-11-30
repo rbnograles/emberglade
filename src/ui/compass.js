@@ -99,6 +99,8 @@ export class Compass {
       if (g.encounters.discovered.has(id) && !g.encounters.restored.has(id) && KEEPER_BY_ID[id]) pip(site.x, site.z, '#ff6a8a', false);
     }
     for (const m of g.markers) pip(m.x, m.z, m.color, true);
+    const guide = g.guide?.mark; // the job being followed
+    if (guide) pip(guide.x, guide.z, guide.color, true);
     for (let i = n; i < this.pips.length; i++) this.pips[i].style.display = 'none';
   }
 }

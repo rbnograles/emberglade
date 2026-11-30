@@ -299,6 +299,10 @@ describe('Hesper at her camp', () => {
     expect(g.villagers.preyNear({ x: h.x + 1, z: h.z, y: h.y }, 20)).toBe(null);
     g.villagers.hurt(h, 999);
     expect(g.villagers.list).toContain(h);
+    // nor does the player's blow draw her into a fight
+    expect(g.woundSoldier(h, 50)).toBe(0);
+    expect(h.angry).toBeUndefined();
+    expect(g.villagers.list).toContain(h);
   });
 });
 

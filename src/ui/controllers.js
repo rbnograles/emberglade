@@ -1,4 +1,4 @@
-import { createTouchLook, createRunLatch } from './touch-look.js';
+import { createTouchLook, createRunLatch, swallowGhostClicks } from './touch-look.js';
 
 const clamp = value => Math.max(-1, Math.min(1, value));
 const axis = value => Math.abs(value ?? 0) > 0.18 ? value : 0;
@@ -43,7 +43,7 @@ export function installControllers(canvas, actions) {
   const held = new Set();
   const run = createRunLatch();
   let walkX = 0, walkY = 0, stickId = null, previous = [], previousPad = null;
-  const state = { x: 0, y: 0, jump: false, sprint: false, strike: false, place: false, turn: 0, zoom: 0 };
+  const state = { x: 0, y: 0, jump: false, sprint: false, dive: false, strike: false, place: false, turn: 0, zoom: 0 };
   const resetStick = () => {
     stickId = null;
     walkX = walkY = 0;
@@ -56,7 +56,8 @@ export function installControllers(canvas, actions) {
     const y = (e.clientY - b.top - b.height / 2) / (b.height * 0.35);
     const len = Math.max(1, Math.hypot(x, y));
     walkX = axis(x / len); walkY = axis(y / len);
-    stick.style.setProperty('--sx', walkX * 22 + 'px'); stick.style.setProperty('--sy', walkY * 22 + 'px');
+    const travel = b.width * 0.19; // the knob's throw, as big as the ring is drawn
+    stick.style.setProperty('--sx', walkX * travel + 'px'); stick.style.setProperty('--sy', walkY * travel + 'px');
   };
   stick.addEventListener('pointerdown', e => {
     if (stickId !== null) return;
@@ -93,6 +94,7 @@ export function installControllers(canvas, actions) {
         const b = button.getBoundingClientRect();
         if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return; // slid off: changed their mind
         touched = performance.now();
+        swallowGhostClicks(); // what this opens must not be closed again by the click that follows
         actions.command(name);
       });
       button.addEventListener('click', () => { if (performance.now() - touched > 600) actions.command(name); }); // not twice for the one touch
@@ -135,6 +137,8 @@ export function installControllers(canvas, actions) {
       state.y = panel ? 0 : clamp(walkY + axis(pad?.axes[1]));
       state.jump = !panel && (held.has('jump') || pressed[0]);
       state.sprint = !panel && (run.on || pressed[6]);
+      // diving takes a thumb held on the button: Run left on from the bank must not pull you under
+      state.dive = !panel && (run.held || pressed[6]);
       state.strike = !panel && (held.has('strike') || pressed[7]);
       state.place = !panel && held.has('secondary');
       // held camera buttons: turn the view and zoom while a finger stays down

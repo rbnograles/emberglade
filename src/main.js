@@ -1,6 +1,12 @@
 import { roofTurn } from './world/castle-roofs.js';
 import * as THREE from 'three';
 import { installControllers } from './ui/controllers.js';
+import { onPress } from './ui/touch-look.js';
+import { ChestGlow } from './render/chestglow.js';
+import { SkillAim, skillShape } from './render/skillaim.js';
+import { seesTreasure } from './game/classes.js';
+import { NODE, BRANCHES } from './game/skilltree.js';
+import { isTreasure, chestName } from './world/chests.js';
 import { ask } from './ui/dialog.js';
 import { startCloud, syncWorld, logEvent } from './cloud.js';
 import { eventFor } from './game/summary.js';
@@ -19,6 +25,8 @@ import { KeeperView } from './render/keeper-view.js';
 import { Waypoints } from './render/waypoints.js';
 import { RESTORATION } from './game/encounters.js';
 import { BigMap } from './ui/bigmap.js';
+import { whereTo } from './game/guide.js';
+import { openJobs, toggleJobs } from './ui/jobs.js';
 import { buildMenu } from './ui/menu.js';
 import { FrontDoor } from './ui/frontdoor.js';
 import { Creator } from './ui/creator.js';
@@ -28,7 +36,7 @@ import { WATER_Y } from './world/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
-import { roofed, sunk, walledIn, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
+import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS } from './game/items.js';
 import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
@@ -38,7 +46,7 @@ import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { FarLand } from './render/farland.js';
-import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
+import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
@@ -56,12 +64,12 @@ import { SkillBar, SKILL_KEYS } from './ui/skillbar.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
-import { Hud, drawFace, objectToolVerb } from './ui/hud.js';
+import { Hud, drawFace, objectToolVerb, secondaryVerb } from './ui/hud.js';
 import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
 import { creatureTip } from './ui/creature-tip.js';
 import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
 startTooltips();
-import { needAction, NEED_LABEL } from './ui/touch-actions.js';
+import { needAction, NEED_LABEL, canAim } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode } from './ui/view-mode.js';
@@ -109,19 +117,15 @@ let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
 let fpYaw = camYaw, fpPitch = 0;
 let camFloor = -Infinity; // smoothed lowest height the camera may sit at
-// Under a close roof the camera comes down into the tunnel and follows close behind the character,
-// and the same between the walls of a canyon, where from on high it would only see the rim.
-// under: how far the view has changed over (0 above ground, 1 underground). It has its own tilt
-// and distance, so the view above ground is as it was left on coming back out.
-// The tilt starts nearly level: a tunnel is only two tiles high, and a camera raised behind the
-// character would meet the roof at once and be left pressed up under it.
-const CLOSE = { dist: 3.2, minDist: 1.6, maxDist: 5, pitch: 0.1, minPitch: -0.5, maxPitch: 1.2, head: 1.3 };
-let under = 0, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
+// On foot the camera follows close behind the character, Minecraft-style, wherever they are: out in
+// the open, down a tunnel or between the walls of a canyon alike, so it never pulls away on its own.
+// Rock in the way only brings it in nearer for as long as it is in the way. The far view from on high
+// is kept for riding, where a vehicle needs the room.
+// under: how far the view has changed over (0 the far view, 1 the close one). Each has its own tilt
+// and distance, so either is as it was left on coming back to it.
+const CLOSE = { dist: 4.6, minDist: 1.6, maxDist: 14, pitch: 0.34, minPitch: -0.5, maxPitch: 1.3, head: 1.3 };
+let under = 1, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
-// seconds the close view is kept after the canyon walls fall away, so crossing a gap in them or a
-// basin where two canyons meet (about ten tiles at a walk) does not throw it up and back down
-const WALLED_HOLD = 2.5;
-let walledHold = 0;
 const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
 // Up in an aircraft the view opens out: the world is built much further round it, the haze draws
 // back (further the higher it flies), and the camera may pull a long way out.
@@ -135,7 +139,7 @@ const tiltView = (by) => {
   else pitchGoal = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitchGoal + by));
 };
 const zoomView = (by) => {
-  if (under > 0.5) closeDistGoal = Math.max(CLOSE.minDist, Math.min(CLOSE.maxDist, closeDistGoal + by * 0.2));
+  if (under > 0.5) closeDistGoal = Math.max(CLOSE.minDist, Math.min(CLOSE.maxDist, closeDistGoal + by * 0.35));
   else distGoal = Math.max(12, Math.min(airView > 0.5 ? AIR_VIEW.zoom : ZOOM_MAX, distGoal + by));
 };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -192,6 +196,7 @@ const view = createViewMode({
   canvas,
   button: $('btn-view'),
   crosshair: $('crosshair'),
+  canLock: () => !touchMode,
   onChange: (active) => {
     if (active) {
       fpYaw = camYaw;
@@ -223,9 +228,9 @@ scene.add(creatureMarker);
 
 const hud = new Hud(game);
 // the six actives chosen in the sheet, on their keys and tappable
-const skillBar = new SkillBar(game, $('skillbar'), (slot) => castSkill(slot));
+const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e));
 // on touch the same six sit on a pad that swaps places with the action buttons; an empty one opens the sheet
-new SkillBar(game, $('touch-skills'), (slot) => (game.progress.bar[slot] ? castSkill(slot) : openSkillSheet()));
+new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()));
 const touchControls = $('touch-controls'), skillToggle = touchControls.querySelector('.mode-toggle');
 function showSkillPad(on) {
   touchControls.classList.toggle('skills-mode', on);
@@ -251,7 +256,10 @@ $('minimap').addEventListener('mousedown', (e) => {
 $('minimap').addEventListener('contextmenu', (e) => e.preventDefault());
 const waypoints = new Waypoints(scene, game, $('waypoints'));
 const toolButton = document.querySelector('.touch-pad .tool');
+const placeButton = document.querySelector('.touch-pad .place');
 const useButton = document.querySelector('.touch-pad .use');
+const jumpButton = document.querySelector('.touch-pad .jump');
+const runButton = document.querySelector('.touch-pad .run');
 const layerButtons = [...document.querySelectorAll('#touch-controls .layer')];
 const compass = new Compass(game);
 const sheet = new Sheet(game);
@@ -264,8 +272,8 @@ for (const [button, model] of [['btn-journal', 'icon_journal'], ['touch-journal'
   const img = Object.assign(new Image(), { src: picture(model), alt: '', draggable: false });
   $(button).replaceChildren(img);
 }
-$('btn-journal').addEventListener('mousedown', (e) => {
-  e.stopPropagation();
+onPress($('btn-journal'), () => {
+  if (paused) return;
   journal.toggle();
   sfx('ui');
 });
@@ -282,6 +290,10 @@ $('portrait').addEventListener('mousedown', (e) => {
 });
 const torch = new THREE.PointLight(0xffb060, 0, 17, 1.4);
 scene.add(torch);
+// treasure chests nearby wear a sheen; for an eye for treasure (a Hunter or Forager, or any rank in
+// the Hunter branch) it glows in the chest's tier colour from much further
+const chestGlow = new ChestGlow(scene, models);
+const keenEye = () => seesTreasure(game.character) || [...game.progress.ranks.keys()].some((id) => NODE[id]?.branch === 'hunter');
 
 const panels = new Panels(game);
 
@@ -290,6 +302,44 @@ let hitColor = 0xffffff;
 const tileHeight = (x, z) => game.gen.tile(Math.floor(x), Math.floor(z)).h;
 let playerY = p.y;
 
+// Watering and filling: where the can is pouring onto ({ x, z, y } of the soil's middle), and the
+// water a can or flask is dipped into ({ x, z } of its tile, y its surface). See waterWork().
+let pourOnto = null, fillFrom = null, wasDipping = false, waterTick = 0;
+const spoutAt = new THREE.Vector3(), canAt = new THREE.Vector3();
+// The water itself while the can or flask is at work: drops thrown from the spout to land on the
+// soil, with a little splash there; a splash ring and rising bubbles where it is dipped; drips as it
+// comes back out. The pose says which of these is happening (PlayerModel.waterFx).
+function waterWork(dt) {
+  const fx = playerModel.waterFx;
+  if (!fx) return void (wasDipping = false);
+  playerModel.waterPoints(spoutAt, canAt);
+  const r = () => Math.random() - 0.5;
+  // the bubbles rise from the water, not from the bank beside it
+  const onWater = (v, edge) => (fillFrom ? Math.max(edge + 0.12, Math.min(edge + 0.88, v)) : v);
+  const wx = onWater(canAt.x, fillFrom?.x), wz = onWater(canAt.z, fillFrom?.z), surface = fillFrom?.y ?? canAt.y;
+  if (fx.dip && !wasDipping) {
+    sfx('splash');
+    sfx('fill');
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2;
+      sparks.one('square', wx, surface + 0.04, wz, 0xd8f2ff, { vx: Math.cos(a) * 1.1, vy: 0.9 + Math.random() * 0.6, vz: Math.sin(a) * 1.1, life: 0.35, size: 0.08, gravity: 7 });
+    }
+  }
+  wasDipping = fx.dip;
+  waterTick -= dt;
+  if (waterTick > 0) return;
+  waterTick = 0.035;
+  if (fx.pour && pourOnto) {
+    const drop = Math.max(0.3, spoutAt.y - pourOnto.y), fall = Math.sqrt((2 * drop) / 10);
+    sparks.one('square', spoutAt.x, spoutAt.y, spoutAt.z, 0x7cc8ff, {
+      vx: ((pourOnto.x - spoutAt.x) / fall) * 0.8 + r() * 0.3, vy: -0.4, vz: ((pourOnto.z - spoutAt.z) / fall) * 0.8 + r() * 0.3,
+      life: fall, size: 0.09 + Math.random() * 0.05, gravity: 10,
+    });
+    if (Math.random() < 0.45) sparks.one('square', pourOnto.x + r() * 0.5, pourOnto.y + 0.05, pourOnto.z + r() * 0.5, 0xcfeeff, { vx: r() * 0.9, vy: 1 + Math.random() * 0.7, vz: r() * 0.9, life: 0.28, size: 0.06, gravity: 9 });
+  }
+  if (fx.dip) sparks.one('swirl', wx + r() * 0.3, surface + 0.02, wz + r() * 0.3, 0xeaf8ff, { vy: 0.45 + Math.random() * 0.45, life: 0.35 + Math.random() * 0.25, size: 0.07 + Math.random() * 0.07, spin: 3 });
+  if (fx.drip) sparks.one('square', canAt.x + r() * 0.15, canAt.y - 0.05, canAt.z + r() * 0.15, 0x7cc8ff, { vy: -0.3, life: 0.45, size: 0.07, gravity: 10 });
+}
 game.on((type, data) => {
   if (type === 'toast') hud.toast(data.text);
   if (type === 'guild') openGuild(game, data.place); // a guild board, used
@@ -320,6 +370,7 @@ game.on((type, data) => {
   if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw' }[data.kind] ?? 'craft');
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'hit') sfx(hitSound);
+  else if (type === 'drink' && data.filled) setTimeout(() => sfx('drink'), 1050); // after the flask is filled
   else if (type === 'eat' || type === 'drink' || type === 'hurt' || type === 'break') sfx(type);
   else if (type === 'enemygone') sfx('gone');
   else if (type === 'spit') sfx('pick');
@@ -383,22 +434,26 @@ game.on((type, data) => {
       }, delay);
     }
   }
-  if (type === 'drink') {
+  if (type === 'water') {
+    // watering: turn to the soil and tip the can over it; the frame loop lets the water run
+    playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
+    playerModel.startPour();
+    firstPersonItem.startWaterWork('pour', POUR_TIME);
+    pourOnto = { x: data.x + 0.5, z: data.z + 0.5, y: game.baseAt(data.x, data.z) };
+    sfx('pour');
+  }
+  if (type === 'fill' || (type === 'drink' && data.filled)) {
+    // filling the can or the flask: kneel at the water and dip it in; the frame loop does the bubbles
+    const item = type === 'fill' ? data.item : 'flask';
+    if (data.x !== undefined) playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
+    playerModel.startFill(item);
+    if (game.held?.id === item) firstPersonItem.startWaterWork('fill', item === 'flask' ? FLASK_FILL_TIME : FILL_TIME);
+    fillFrom = data.x !== undefined ? { x: data.x, z: data.z, y: game.gen.tile(data.x, data.z).h } : null;
+  }
+  if (type === 'drink' && !data.filled) {
     playerModel.startDrink(data.source);
-    if (data.source === 'pond') {
-      // turn to face the nearest water before kneeling
-      let best = Infinity;
-      const px = Math.floor(p.x), pz = Math.floor(p.z);
-      for (let z = pz - 1; z <= pz + 1; z++) {
-        for (let x = px - 1; x <= px + 1; x++) {
-          const d = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z);
-          if (game.gen.tile(x, z).water && d < best) {
-            best = d;
-            playerModel.facing = Math.atan2(x + 0.5 - p.x, z + 0.5 - p.z);
-          }
-        }
-      }
-    }
+    // turn to face the water before kneeling
+    if (data.source === 'pond' && data.x !== undefined) playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
     // water drops: at the mouth for a flask, splashing up from the pond otherwise
     for (const delay of [250, 480, 710, 940]) {
       setTimeout(() => {
@@ -466,6 +521,17 @@ game.on((type, data) => {
     }));
   }
   if (type === 'survey') bigmap.show(data);
+  // a job clicked in the list or in a window: the world map opens on where it sends the player, and a
+  // job in hand is followed there, with a beam in the world and a pip on the compass
+  if (type === 'showguide') {
+    const q = data.quest, follow = data.follow && game.quests.active.has(q.id);
+    bigmap.show(follow ? game.guide.follow(q) : whereTo(game, q));
+  }
+  if (type === 'guide') hud.refresh();
+  if (type === 'openjobs') {
+    openJobs(game); // All jobs, over the job list
+    sfx('ui');
+  }
   if (type === 'restored') {
     game.toast(RESTORATION);
     bigmap.show();
@@ -566,8 +632,7 @@ const front = new FrontDoor({
   },
   onSettings: () => showSettings(true),
 });
-$('btn-pack').addEventListener('mousedown', (e) => {
-  e.stopPropagation();
+onPress($('btn-pack'), () => {
   if (!paused) panels.toggle();
   sfx('ui');
 });
@@ -645,8 +710,11 @@ addEventListener('keydown', (e) => {
   } else if (e.code === K.journal) {
     journal.toggle();
     sfx('ui');
+  } else if (e.code === K.jobs) {
+    toggleJobs(game);
+    sfx('ui');
   } else if (SKILL_KEYS.some((k) => K[k] === e.code)) {
-    castSkill(SKILL_KEYS.findIndex((k) => K[k] === e.code));
+    beginAim(SKILL_KEYS.findIndex((k) => K[k] === e.code), null, e.code);
   }
   else if (e.code.startsWith('Digit') && e.code !== 'Digit0') {
     const slot = Number(e.code.slice(5)) - 1;
@@ -665,10 +733,14 @@ addEventListener('keydown', (e) => {
     else interact();
   }
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (aiming && aiming.code === e.code) releaseAim();
+});
 addEventListener('blur', () => {
   keys.clear();
   lmb = false;
+  aiming = null;
 });
 
 // Right or middle button held and dragged turns the camera; a right click without dragging is the item action.
@@ -680,6 +752,15 @@ addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas) {
       fpYaw -= e.movementX * 0.0025;
       fpPitch = Math.max(-1.48, Math.min(1.48, fpPitch + e.movementY * 0.0025));
+    } else if (drag) {
+      // the browser would not capture the pointer: a held drag looks about instead
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      fpYaw -= dx * 0.005;
+      fpPitch = Math.max(-1.48, Math.min(1.48, fpPitch + dy * 0.005));
     }
     return;
   }
@@ -721,6 +802,15 @@ function overNote() {
   placeNote = 1.5;
   game.toast(why);
 }
+// Is the tile just tapped one the watering can works on: water, or soil whose crop is not ripe?
+function canTapTarget() {
+  camera.updateMatrixWorld();
+  const t = pickTarget();
+  if (!t) return false;
+  if (game.gen.tile(t.x, t.z).water) return true;
+  const obj = t.reach ? aimedObj(t) : null;
+  return obj?.t === 'soil' && obj.crop < cropFor(obj).days;
+}
 function secondaryAction() {
   camera.updateMatrixWorld();
   target = currentTarget();
@@ -759,10 +849,13 @@ function interact() {
   // garrison while that castle wants you takes your fine instead.
   const villager = game.villagers.near();
   if (villager && game.law.heat(villager.castle)) return void (game.law.surrender(villager) && hud.refresh());
+  // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades.
+  // Whoever it is stops what they are doing for as long as the window is open (see frame()).
+  if (villager?.angry > 0) return void game.toast(`${villager.name} is in no mood to talk after what you did`);
+  if (villager) game.villagers.talking = villager;
   // speaking to anyone counts toward Hesper's story; Hesper herself answers in her own window
   const said = villager ? game.story.talkedTo(villager) : null;
   if (villager?.role === 'wanderer') return void (openHesper(game, villager, said), hud.refresh());
-  // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades
   if (villager?.role === 'guildmaster') return void openGuild(game, game.guildPlace(villager.id), villager);
   if (villager?.role === 'elder') return void openElder(game, villager);
   if (villager) return void openTrade(game, villager);
@@ -790,6 +883,14 @@ function nearestUsable() {
     }
   }
   return best;
+}
+
+// What the Place button would do right now, for its label on touch screens: Refill or Water with
+// the watering can, otherwise what the right mouse button does with the thing in hand.
+function placeVerb() {
+  const def = ITEMS[game.held?.id];
+  if (def?.tool === 'can') return target && game.gen.tile(target.x, target.z).water ? 'Refill' : 'Water';
+  return secondaryVerb(def) || 'Place';
 }
 
 // What the Use button would do right now, for its label on touch screens.
@@ -820,7 +921,7 @@ let tapHold = 0; // seconds a tapped tile stays the target before aiming goes ba
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touchMode = true; }, true);
 addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') touchMode = false; }, true);
 
-const USABLE = ['chart_table', 'guild_board', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'ruin_hearth', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to
@@ -836,9 +937,29 @@ function autoTarget() {
     const t = at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)), h = game.baseAt(t.x, t.z);
     return { ...t, block: { x: t.x, z: t.z, y: h - BLOCK, face: 'top', ox: t.x, oz: t.z, oy: h } };
   };
-  const wantsSoil = def?.plant || game.held?.id === 'watering_can';
+  const wantsSoil = def?.plant;
+  if (def?.tool === 'can') {
+    // the driest crop in reach, or the water to fill the can from (reached from the bank, however deep)
+    const aim = canAim(game, playerModel.facing);
+    return aim && { ...at(aim.x, aim.z), ...(aim.water ? { reach: true } : null) };
+  }
   if (def?.lay) return groundAhead();
-  if (def?.place || def?.floor || def?.roof || def?.vehicle) {
+  if (def?.vehicle) {
+    // a vehicle is big: it goes on the spot in reach, ahead first, where the whole of it fits
+    const spots = [];
+    const px = Math.floor(p.x), pz = Math.floor(p.z);
+    for (let z = pz - 4; z <= pz + 4; z++) {
+      for (let x = px - 4; x <= px + 4; x++) {
+        const ox = x + 0.5 - p.x, oz = z + 0.5 - p.z, d = Math.hypot(ox, oz) || 0.001;
+        if (d > 4.5) continue;
+        spots.push({ x, z, score: d + (1 - (ox * fx + oz * fz) / d) * 2 });
+      }
+    }
+    spots.sort((a, b) => a.score - b.score);
+    for (const s of spots) if (game.canPlace(s.x, s.z)) return at(s.x, s.z);
+    return at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3));
+  }
+  if (def?.place || def?.floor || def?.roof) {
     // the first tile ahead the thing could go on, out to arm's length
     for (const d of [1.3, 2.1, 2.9]) {
       const tile = at(Math.floor(p.x + fx * d), Math.floor(p.z + fz * d));
@@ -1063,15 +1184,23 @@ function pickTarget() {
 }
 
 // The creature a swing would hit: the one under the cursor if it is close enough, else one right next to the player.
+// With a weapon in hand, or on a touch screen where there is no cursor to point with, a swing snaps to
+// the nearest foe within reach, the one most nearly ahead first, instead of digging the ground at your
+// feet; a weapon also snaps to an untamed animal close in front.
 function pickFoe() {
-  const foe = meleeFoe(game, target);
+  const weapon = !!ITEMS[game.held?.id]?.weapon, assist = touchMode || weapon;
+  const foe = meleeFoe(game, target, assist ? playerModel.facing : null);
   if (foe) return foe;
   // fish: any one within arm's reach of a diver
   for (const f of fish.list) {
     if (Math.hypot(f.x - p.x, f.y - p.y - 0.6, f.z - p.z) < 1.9) return { fish: f, x: f.x, z: f.z };
   }
   // no creature in range: an animal under the cursor can be hunted
-  const animal = target && game.wildlife.near(target.px, target.pz, 1.3);
+  let animal = target && game.wildlife.near(target.px, target.pz, 1.3);
+  if (!animal && weapon) {
+    const ahead = game.wildlife.near(p.x + Math.sin(playerModel.facing) * 1.2, p.z + Math.cos(playerModel.facing) * 1.2, 1.5);
+    if (ahead && !ahead.tame) animal = ahead;
+  }
   return animal ? { animal, x: animal.x, z: animal.z } : null;
 }
 
@@ -1099,33 +1228,103 @@ function rangedAim() {
   return { x: o.x + d.x * 60, y: o.y + d.y * 60, z: o.z + d.z * 60 };
 }
 
-// Where an active skill goes: the creature under the cursor, or else the ground there, no further
-// than 30 tiles; on a touch screen the nearest creature ahead. dx, dz: the way the character faces.
-const SKILL_REACH = 30;
-function skillAim() {
+// Where an active skill goes: the creature under the cursor (or the crosshair), or else the ground
+// there, no further than the skill reaches. On a touch screen in third person it is the nearest
+// creature ahead, unless the finger on the skill button has been dragged: then the drag steers it,
+// the way the stick steers walking, and further out the further it is dragged.
+// dx, dz: the way the character faces. a: the skill being aimed (see beginAim), if any.
+const SKILL_REACH = 30, AIM_DRAG = 90; // pixels of drag for the full reach
+const pickRank = (id) => (v) => (Array.isArray(v) ? v[Math.max(0, Math.min(v.length, game.actives.rank(id)) - 1)] : v);
+function skillReach(id) {
+  const a = NODE[id]?.active;
+  if (!a) return SKILL_REACH;
+  const pick = pickRank(id);
+  return Math.min(SKILL_REACH, pick(a.range) ?? (a.kind === 'dash' ? pick(a.dist) : null) ?? SKILL_REACH);
+}
+function skillAim(a = null) {
   const dx = Math.sin(playerModel.facing), dz = Math.cos(playerModel.facing);
-  if (touchMode) {
-    const body = assistTarget(p, playerModel.facing, game.arrowTargets());
-    return body ? { x: body.x, z: body.z, dx, dz } : { dx, dz };
+  const reach = a ? skillReach(a.id) : SKILL_REACH, bodies = game.arrowTargets();
+  const clampTo = (x, z) => {
+    const far = Math.hypot(x - p.x, z - p.z);
+    return far > reach ? [p.x + ((x - p.x) * reach) / far, p.z + ((z - p.z) * reach) / far] : [x, z];
+  };
+  if (touchMode && a?.touch && Math.hypot(a.dx, a.dy) > 14) {
+    const yaw = view.active ? fpYaw : camYaw, c = Math.cos(yaw), sn = Math.sin(yaw), len = Math.hypot(a.dx, a.dy);
+    const ux = (a.dx * c + a.dy * sn) / len, uz = (-a.dx * sn + a.dy * c) / len, dist = reach * Math.min(1, len / AIM_DRAG);
+    let x = p.x + ux * dist, z = p.z + uz * dist;
+    // a creature close to the spot dragged to is the one meant
+    let best = null, bestD = 2.2;
+    for (const b of bodies) {
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (d < bestD) [best, bestD] = [b, d];
+    }
+    if (best) [x, z] = clampTo(best.x, best.z);
+    return { x, z, dx: ux, dz: uz };
+  }
+  if (touchMode && !view.active) {
+    const body = assistTarget(p, playerModel.facing, bodies, reach);
+    if (body) return { x: body.x, z: body.z, dx, dz };
+    const ahead = Math.min(6, reach);
+    return { x: p.x + dx * ahead, z: p.z + dz * ahead, dx, dz };
   }
   raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
-  const body = bodyOnRay(o, d, game.arrowTargets());
+  const body = bodyOnRay(o, d, bodies);
   let x, z;
   if (body) [x, z] = [body.x, body.z];
   else if (d.y < -0.01) {
     const t = (p.y - o.y) / d.y;
     [x, z] = [o.x + d.x * t, o.z + d.z * t];
-  } else [x, z] = [o.x + d.x * SKILL_REACH, o.z + d.z * SKILL_REACH];
-  const far = Math.hypot(x - p.x, z - p.z);
-  if (far > SKILL_REACH) [x, z] = [p.x + ((x - p.x) * SKILL_REACH) / far, p.z + ((z - p.z) * SKILL_REACH) / far];
+  } else [x, z] = [o.x + d.x * reach, o.z + d.z * reach];
+  [x, z] = clampTo(x, z);
   return { x, z, dx, dz };
 }
 
-// Cast the active on a key of the skill bar, and turn to face where it went.
-function castSkill(slot) {
+// A skill held ready: { slot, id, code (the key held), pointerId, touch, sx, sy, dx, dy (drag) }.
+let aiming = null;
+function beginAim(slot, e = null, code = null) {
   if (paused || panels.open || sheet.open || bigmap.open || journal.open) return;
-  const aim = skillAim();
+  const id = game.progress.bar[slot];
+  if (!id) return;
+  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0 };
+}
+function releaseAim() {
+  const a = aiming;
+  aiming = null;
+  if (a) castSkill(a.slot, skillAim(a));
+}
+addEventListener('pointermove', (e) => {
+  if (!aiming || e.pointerId !== aiming.pointerId) return;
+  aiming.dx = e.clientX - aiming.sx;
+  aiming.dy = e.clientY - aiming.sy;
+}, true);
+addEventListener('pointerup', (e) => { if (aiming && aiming.pointerId !== null && e.pointerId === aiming.pointerId) releaseAim(); }, true);
+addEventListener('pointercancel', (e) => { if (aiming && e.pointerId === aiming.pointerId) aiming = null; }, true);
+
+// The guide drawn while a skill is held ready: where it lands and, in third person, how it gets there.
+const skillGuide = new SkillAim(scene);
+function updateSkillGuide() {
+  const id = aiming?.id;
+  const active = id && NODE[id]?.active;
+  if (!active || paused || panels.open || sheet.open || bigmap.open || journal.open) return void skillGuide.hide();
+  const aim = skillAim(aiming), shape = skillShape(active, pickRank(id));
+  const len = Math.hypot(aim.dx, aim.dz) || 1;
+  let ax = aim.dx / len, az = aim.dz / len;
+  if (Number.isFinite(aim.x) && Math.hypot(aim.x - p.x, aim.z - p.z) > 0.5) {
+    const d = Math.hypot(aim.x - p.x, aim.z - p.z);
+    [ax, az] = [(aim.x - p.x) / d, (aim.z - p.z) / d];
+  }
+  let tx = Number.isFinite(aim.x) ? aim.x : p.x + ax * 6, tz = Number.isFinite(aim.z) ? aim.z : p.z + az * 6;
+  if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
+  skillGuide.show({
+    from: { x: p.x, y: playerY, z: p.z }, to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
+    shape, colour: new THREE.Color(BRANCHES[NODE[id].branch]?.colour ?? '#f2c94c').getHex(), firstPerson: view.active, clock,
+  });
+}
+
+// Cast the active on a key of the skill bar, and turn to face where it went.
+function castSkill(slot, aim = skillAim()) {
+  if (paused || panels.open || sheet.open || bigmap.open || journal.open) return;
   if (!game.castSkill(slot, aim)) return;
   const id = game.progress.bar[slot];
   if (Number.isFinite(aim.x) && !['dash', 'wind_walk'].includes(id)) playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
@@ -1136,7 +1335,7 @@ function targetLabel() {
   if (!target?.reach) return '';
   const obj = objAt(target.x, target.z);
   if (!obj) return '';
-  if (obj.t !== 'soil') return OBJECTS[obj.t].name;
+  if (obj.t !== 'soil') return isTreasure(obj.t) ? chestName(obj, OBJECTS[obj.t].name) : OBJECTS[obj.t].name;
   if (obj.crop < 0) return obj.wet ? 'Soil (watered)' : 'Soil';
   const crop = cropFor(obj);
   if (obj.crop >= crop.days) return crop.name + ' (ripe, click to harvest)';
@@ -1229,17 +1428,37 @@ function updateGhost() {
   }
 }
 
+// ---------- touch: a tap on a creature shows its card, kept up while it lasts ----------
+const INSPECT_MS = 4500;
+let inspected = null; // { hit, until }
+const inspectAnchor = new THREE.Vector3();
+function inspectAt(x, y) {
+  camera.updateMatrixWorld();
+  const ndc = new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  const hit = pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize });
+  if (!hit || !creatureTip(hit, game)) return null;
+  inspected = { hit, until: performance.now() + INSPECT_MS };
+  sfx('ui');
+  return hit;
+}
+
 const controllers = installControllers(canvas, {
-  // a tap on the world acts on that spot at once, as a click would
+  // a tap on the world acts on that spot at once, as a click would; on a creature it shows what it
+  // is, and strikes it only if it is a foe
   tap: (x, y) => {
     if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
+    const seen = inspectAt(x, y);
     mouse.set(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight);
+    if (seen && seen.kind !== 'enemy' && seen.kind !== 'keeper') return;
     // with something to build or launch in hand, a tap puts it right there
     if (holdingBuildable() || ITEMS[game.held?.id]?.vehicle) {
       tapHold = 4; // and that tile stays the aim for a while, for the Place button
       return void secondaryAction();
     }
     tapHold = 1.6;
+    // with the watering can, a tap on soil waters it and a tap on water fills the can; a ripe crop
+    // is still harvested, and a foe still struck
+    if (ITEMS[game.held?.id]?.tool === 'can' && !seen && canTapTarget()) return void secondaryAction();
     clicked = true;
   },
   nudgeAim: (x, y) => mouse.set(Math.max(-1, Math.min(1, mouse.x + x)), Math.max(-1, Math.min(1, mouse.y - y))),
@@ -1299,6 +1518,22 @@ const lookAt = new THREE.Vector3();
 const peekPoint = new THREE.Vector3(), peekSize = new THREE.Vector2();
 const hoverNdc = new THREE.Vector2();
 const worldPortrait = (id) => (models.has(id) ? picture(id) : null);
+// A villager's face for their hover card: the same 16 x 16 pixel art as the player's own portrait,
+// blown up without smoothing and kept, since a village's people never change their looks.
+const faces = new Map();
+const faceCanvas = Object.assign(document.createElement('canvas'), { width: 16, height: 16 });
+const villagerFace = (v) => {
+  if (!v.look) return null;
+  if (!faces.has(v.id)) {
+    drawFace(v.look, faceCanvas);
+    const big = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
+    const c = big.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.drawImage(faceCanvas, 0, 0, 64, 64);
+    faces.set(v.id, big.toDataURL('image/png'));
+  }
+  return faces.get(v.id);
+};
 
 /**
  * Resolves the live creature, animal, keeper, fish, or mount under the mouse cursor (or screen
@@ -1324,8 +1559,24 @@ setWorldHover(({ x, y, hasPointer }) => {
     updateHoverMarker(creatureMarker, null);
     return null;
   };
-  if (paused || touchMode || drag) return hide();
+  if (paused || drag) return hide();
   if (front.open || bigmap.open || panels.open || sheet.open || journal.open) return hide();
+  if (touchMode) {
+    // no cursor to hover with: the creature last tapped, its card above it while it lasts
+    const hit = inspected?.hit;
+    if (!hit || performance.now() > inspected.until || !hit.root?.parent || !hit.root.visible) {
+      inspected = null;
+      return hide();
+    }
+    const tip = creatureTip(hit, game, { portrait: worldPortrait });
+    if (!tip) return hide();
+    updateHoverMarker(creatureMarker, hit.root);
+    hit.root.getWorldPosition(inspectAnchor);
+    inspectAnchor.y += 1.8;
+    inspectAnchor.project(camera);
+    if (inspectAnchor.z > 1) return hide(); // behind the camera
+    return { tip, x: (inspectAnchor.x * 0.5 + 0.5) * innerWidth, y: (-inspectAnchor.y * 0.5 + 0.5) * innerHeight };
+  }
   if (document.querySelector('dialog[open]')) return hide();
   const locked = view.active && document.pointerLockElement === canvas;
   if (!locked && (!hasPointer || document.elementFromPoint(x, y) !== canvas)) return hide();
@@ -1335,7 +1586,7 @@ setWorldHover(({ x, y, hasPointer }) => {
   const hit = pickHoverTarget({
     raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize,
   });
-  const tip = creatureTip(hit, game, { portrait: worldPortrait });
+  const tip = creatureTip(hit, game, { portrait: worldPortrait, face: villagerFace });
   if (!tip) return hide();
   updateHoverMarker(creatureMarker, hit.root);
   return view.active ? { tip, x: innerWidth / 2, y: innerHeight / 2 } : { tip, x, y };
@@ -1362,6 +1613,8 @@ function frame(now) {
   controllers.poll(dt, activePanel);
   view.updateBlocked(!!activePanel);
   firstPersonItem.group.visible = view.active && !activePanel;
+  // a conversation is over once its window (trade, guild or Elder: all dialog.trade) is gone
+  if (game.villagers.talking && !document.querySelector('dialog.trade')) game.villagers.talking = null;
   if (!paused) step(dt);
   refreshWorldTip();
   if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show
@@ -1416,7 +1669,11 @@ function step(dt) {
     if (controllers.state.zoom && !view.active) zoomView(controllers.state.zoom * 22 * dt);
     if (keys.has(K.camReset)) {
       if (view.active) fpPitch = 0;
-      else {
+      else if (under > 0.5) {
+        yawGoal = Math.round(camYaw / (2 * Math.PI)) * 2 * Math.PI;
+        closePitchGoal = CLOSE.pitch;
+        closeDistGoal = CLOSE.dist;
+      } else {
         // unwind to the nearest full turn so the reset takes the short way round
         yawGoal = Math.round(camYaw / (2 * Math.PI)) * 2 * Math.PI;
         pitchGoal = DEFAULT_PITCH;
@@ -1436,7 +1693,7 @@ function step(dt) {
   else if (riding && VEHICLES[riding.kind]?.mount) playerModel.facing = (riding.dir ?? 0) + Math.PI / 2;
   const wasGrounded = p.vy === 0;
   // in deep water the jump key swims up and the sprint key dives
-  game.physics(dt, !panels.open && (keys.has(K.jump) || controllers.state.jump), !panels.open && (keys.has(K.sprint) || controllers.state.sprint));
+  game.physics(dt, !panels.open && (keys.has(K.jump) || controllers.state.jump), !panels.open && (keys.has(K.sprint) || controllers.state.dive));
   const submerged = game.underwater; // diving, or below the surface in a submarine
   // In first person the world body is always hidden; enclosed vehicles also hide it in third person.
   const presentation = firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null);
@@ -1501,8 +1758,9 @@ function step(dt) {
   camTarget.z += (p.z - camTarget.z) * follow;
   camTarget.y += (playerY + 0.8 - camTarget.y) * ease(4, dt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
-  walledHold = !riding && walledIn(game.gen, tileX, tileZ, p.y) ? WALLED_HOLD : Math.max(0, walledHold - dt);
-  const wantUnder = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y) || walledHold > 0);
+  // under rock, or down a pit, the see-through circle stays off: it would thin the roof over the camera
+  const caveHere = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
+  const wantUnder = !riding;
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;
@@ -1577,8 +1835,10 @@ function step(dt) {
   peekPoint.project(camera);
   const buffer = renderer.getDrawingBufferSize(peekSize);
   chunks.peekFeet.value = playerY;
-  chunks.peek.value.set((peekPoint.x * 0.5 + 0.5) * buffer.x, (peekPoint.y * 0.5 + 0.5) * buffer.y, (buffer.y * 2.6) / camDist, playerDepth);
-  if (view.active || under > 0.5) chunks.peek.value.z = 0; // first person and tunnels do not use the see-through circle
+  // the circle is about the size the character stands on screen, however near the camera is
+  const peekSize3 = (buffer.y * 0.82) / (Math.max(1, playerDepth) * Math.tan((camera.fov * Math.PI) / 360));
+  chunks.peek.value.set((peekPoint.x * 0.5 + 0.5) * buffer.x, (peekPoint.y * 0.5 + 0.5) * buffer.y, peekSize3, playerDepth);
+  if (view.active || (under > 0.5 && caveHere)) chunks.peek.value.z = 0; // first person and tunnels do not use the see-through circle
 
   tapHold -= dt;
   target = panels.open ? null : currentTarget();
@@ -1758,9 +2018,12 @@ function step(dt) {
   const lamp = riding && riding.kind === 'submarine';
   torch.intensity = lamp ? 12 : lit ? (game.isNight || gloom > 0.3 ? 9 : 2) * (1 + Math.sin(clock * 12) * 0.06) : 0;
   setNight(game.isNight);
+  waterWork(dt);
   particles.update(dt);
   sparks.update(dt);
   skillFx.update(dt, clock);
+  updateSkillGuide();
+  chestGlow.update(dt, clock, () => chunks.chests(), p.x, p.z, keenEye());
   // Avatar: the character stands taller while it lasts
   const grow = game.mod('grow') ? 1.3 : 1;
   if (grow !== 1 || playerModel.grown) {
@@ -1827,6 +2090,13 @@ function step(dt) {
     if (toolButton.textContent !== verb) toolButton.textContent = verb;
     const use = useVerb();
     if (useButton.textContent !== use) useButton.textContent = use;
+    const place = placeVerb();
+    if (placeButton.textContent !== place) placeButton.textContent = place;
+    // in deep water Jump swims up (and leaps out at the surface) and Run, held, dives
+    const spec = riding ? VEHICLES[riding.kind] : null;
+    const [up, down] = spec?.fly ? ['Climb', 'Sink'] : spec?.dive ? ['Rise', 'Dive'] : game.swimming ? [game.submerged ? 'Up' : 'Jump', 'Dive'] : ['Jump', 'Run'];
+    if (jumpButton.textContent !== up) jumpButton.textContent = up;
+    if (runButton.textContent !== down) runButton.textContent = down;
   }
   saveTimer += dt;
   if (saveTimer > 30) {

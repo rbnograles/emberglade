@@ -213,6 +213,19 @@ describe('dark caves', () => {
     }
   });
 
+  it('do not, in a pocket of rock sealed off from the player', () => {
+    const tiles = {};
+    for (let x = 1; x <= 12; x++) for (let z = -6; z <= 6; z++) tiles[x + ',' + z] = { h: 6, hollows: [[0, 2]] }; // the hall
+    for (let x = 13; x <= 14; x++) for (let z = -40; z <= 40; z++) tiles[x + ',' + z] = { h: 6 }; // solid rock right across, further than a creature looks for a way round
+    for (let x = 15; x <= 30; x++) for (let z = -6; z <= 6; z++) tiles[x + ',' + z] = { h: 6, hollows: [[0, 2]] }; // a hollow behind
+    const g = madeWorld(tiles);
+    g.time = 0.2;
+    stand(g, 1, 0, 0);
+    const made = spawned(g, 600);
+    expect(made.length).toBeGreaterThan(0); // the hall still breeds them
+    for (const e of made) expect(e.x, 'in the hall').toBeLessThan(13);
+  });
+
   it('do not, where a light is within six tiles', () => {
     const g = madeWorld(hall());
     stand(g, 1, 0, 0);

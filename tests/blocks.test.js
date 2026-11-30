@@ -447,14 +447,39 @@ describe('mining the ground', () => {
     put(g, 0, 0, 0);
     expect(g.mineProblem(top(0, 1, 2))).toBe(null); // a settlement's ground is mined like any other
     expect(g.mineProblem({ x: 0, z: -1, y: 3, face: 'side', ox: 0, oz: 0, oy: 3 })).toBe('Nothing to mine there');
-    expect(g.mineProblem(top(-1, 0, -0.9))).toBe('Water would pour in'); // the bed of a pond
-    // below the waterline, beside the sea
+    expect(g.mineProblem(top(-1, 0, -0.9))).toBe(null); // the bed of a pond can be dug deeper
+    // below the waterline, beside the sea: it can be dug, and the sea comes in (see below)
     put(g, 1, 1, -1);
-    expect(g.mineProblem(top(1, 1, -1))).toBe('Water would pour in');
+    expect(g.mineProblem(top(1, 1, -1))).toBe(null);
     // far above
     const cliff = madeWorld({ '1,0': { h: 30 } });
     expect(cliff.mineProblem(side(1, 0, 20, 0))).toBe('Too far away: step closer');
     expect(cliff.mineProblem(side(1, 0, 0, 0))).toBe(null);
+  });
+
+  it('lets the water beside it pour into ground dug below its surface', () => {
+    const g = madeWorld({ '1,0': { h: -0.1 }, '2,0': { h: -0.3, water: true, salt: true, bed: -4 }, '1,1': { h: 3 } });
+    holdItem(g, 'stone_pickaxe');
+    put(g, 0, 0, 0);
+    let n = 0;
+    while (!g.mineBlock(top(1, 0, -0.1)) && n < 20) n++;
+    const edit = g.gen.ground.get('1,0');
+    expect(edit.wet).toBe(true);
+    expect(edit.flood).toBe(-0.3); // up to the sea's surface beside it
+    expect(edit.salt).toBe(true);
+    // a hollow dug under the ground stays dry: the ground over it holds the water back
+    expect(g.floodLevel(1, 1, g.gen.tile(1, 1), { h: 3, hollows: [[-1, 0]] })).toBe(null);
+    // the real world reads the edit as water, its bed where the digging stopped
+    const real = new Game({ seed: 1 });
+    let dry = null;
+    for (let x = 0; x < 200 && !dry; x++) if (!real.gen.tile(x, 40).water && !real.gen.tile(x, 40).slabs) dry = x;
+    const was = real.gen.tile(dry, 40).h;
+    real.gen.setGround(dry, 40, { h: was - 2, wet: true, flood: was - 0.5 });
+    const t = real.gen.tile(dry, 40);
+    expect(t.water).toBe(true);
+    expect(t.flooded).toBe(true);
+    expect(t.h).toBe(was - 0.5);
+    expect(t.bed).toBe(was - 2);
   });
 
   it('brings down what stood on a block that is mined away', () => {

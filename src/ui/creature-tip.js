@@ -316,49 +316,105 @@ export function mountTip(mount, portrait = null) {
 }
 
 const RANK_COLORS = { militia: '#b9c4a8', soldier: '#9fb3c8', elite: '#7fb8e0', knight: '#c58bff', king: '#f2c94c' };
+const TALKER_COLOR = '#ffd24a'; // the Elder and the guild master: the gold of the mark over their heads
 const listed = (offers) => offers.slice(0, 3).map(([id]) => ITEMS[id]?.name ?? id).join(', ') + (offers.length > 3 ? ` +${offers.length - 3}` : '');
+
+// The work a trading villager or guard has for the player: a parcel carried for their village, the
+// job already taken from them, or whether they have one today.
+function jobLine(v, qs, day) {
+  if (qs.list.some((q) => q.type === 'deliver' && q.to === v.place)) return 'Parcel for here (F)';
+  const q = qs.active.get(v.id);
+  if (q) {
+    if (q.type === 'deliver') return `Yours · to ${q.toName}`;
+    if (qs.ready(q)) return 'Done · hand in (F)';
+    const [done, of] = qs.progress(q);
+    return of > 1 ? `Yours · ${done} / ${of}` : 'Yours · under way';
+  }
+  return qs.rested?.[v.id] === day ? 'None till tomorrow' : 'Has work for you';
+}
+
+// Where the player stands with an Elder's chain of stories.
+function storyLine(v, qs) {
+  const q = qs.active.get('chain:' + v.id);
+  if (!q) return 'Has a story for you';
+  if (q.type === 'fetch' && qs.ready(q)) return 'Step done · hand in (F)';
+  return `Step ${q.chain.at + 1} of ${q.chain.steps.length}`;
+}
+
+// Where the player stands with the Adventurers' Guild, as its master sees it.
+function guildLine(guild, qs) {
+  const trial = guild.trial;
+  if (trial) return qs.ready(trial) ? 'Trial done · report (F)' : `Trial for rank ${trial.rank}`;
+  if (qs.list.some((q) => q.guild && !q.trial && qs.ready(q))) return 'Job done · hand in (F)';
+  if (!guild.next) return 'Highest rank';
+  return guild.trialBlocker() ? `Working toward ${guild.next}` : `Trial for ${guild.next} open`;
+}
 
 /**
  * Builds the hover card payload for a villager, militia or castle garrison member in
  * `game.villagers.list`: their trade or rank and level, health, the blow they strike, what they
- * are doing now, and how the player stands with their castle.
+ * are doing now, the work they have for the player, and how the player stands with their castle.
  *
  * @param {Object} v - Live villager record.
- * @param {Object} game - Game state (`law`, `isNight`).
+ * @param {Object} game - Game state (`law`, `quests`, `guild`, `day`).
+ * @param {Function|null} [face=null] - Optional `(villager) => string|null` portrait of their face.
  * @returns {Object|null} Tooltip descriptor for `tooltip.js`.
  */
-export function villagerTip(v, game) {
+export function villagerTip(v, game, face = null) {
   if (!v) return null;
   const rank = v.rank ? RANKS[v.rank] : null, role = ROLES[v.role];
+  const talker = v.role === 'elder' || v.role === 'guildmaster';
   const title = v.archer ? 'Archer' : rank?.title ?? role?.title ?? 'Villager';
   const hostile = !!game?.law?.hostile(v), heat = game?.law?.heat(v.castle) ?? 0;
   const maxHp = v.maxHp ?? VILLAGER_HP, hp = Math.max(0, Math.min(maxHp, v.hp ?? maxHp));
+  const qs = game?.quests;
   const stats = [['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`]];
   if (rank) {
     stats.push(['Level', String(v.lv ?? 1)], ['Strikes', formatHealth(v.archer ? v.hit * 0.4 : v.hit)]);
-    stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
+    stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.patrol ? 'Street patrol' : v.gate ? 'Village gate' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
   }
-  const doing = hostile ? (v.chase || v.archer ? 'Hunting you' : 'After you') : v.stun > 0 ? 'Reeling' : v.moving ? (v.guard ? 'On patrol' : 'Walking') : v.guard ? 'On watch' : 'Idle';
+  const still = v.role === 'guildmaster' ? 'At the guild board' : v.role === 'elder' ? 'Waiting by the square' : 'Idle';
+  const doing = hostile ? (v.chase || v.archer ? 'Hunting you' : 'After you') : v.stun > 0 ? 'Reeling' : v.doing ?? (v.moving ? (v.guard ? 'On patrol' : 'Walking') : v.guard ? 'On watch' : still);
   stats.push(['Doing', doing]);
+  if (qs && !hostile) {
+    if (v.role === 'elder') {
+      stats.push(['Story', storyLine(v, qs)]);
+      if (qs.chains?.[v.id]) stats.push(['Told', String(qs.chains[v.id])]);
+    } else if (v.role === 'guildmaster' && game.guild) {
+      stats.push(['Your rank', game.guild.rank], ['Guild', guildLine(game.guild, qs)]);
+    } else {
+      stats.push(['Job', jobLine(v, qs, game.day)]);
+      if (qs.done?.[v.id]) stats.push(['Jobs done', String(qs.done[v.id])]);
+    }
+  }
 
   const traits = [];
-  if (role && !v.guard) {
+  if (role && !v.guard && role.sells.length) {
     traits.push({ label: 'Sells', text: listed(role.sells), tone: 'gold' });
     traits.push({ label: 'Buys', text: listed(role.buys), tone: 'good' });
   } else if (v.guard && ROLES.guard) traits.push({ label: 'Quartermaster', text: listed(ROLES.guard.sells), tone: 'gold' });
+  const story = v.role === 'elder' ? qs?.active.get('chain:' + v.id) : null;
+  if (story) traits.push({ label: 'Telling', text: story.title, tone: 'gold' });
   if (heat) traits.push({ label: 'Wanted', text: `${'★'.repeat(heat)} by ${v.village}`, tone: 'warn' });
 
-  const color = hostile ? '#ff6a4a' : RANK_COLORS[v.rank] ?? '#b9e89a';
+  const color = hostile ? '#ff6a4a' : talker ? TALKER_COLOR : RANK_COLORS[v.rank] ?? '#b9e89a';
   let note = 'Press F to trade.';
-  if (heat) note = `Press F beside one of ${v.village}'s soldiers to pay the ${game.law.fine(v.castle)}-coin fine.`;
+  if (v.angry > 0) note = 'Angry with you for the blow. Leave them be and they will calm down.';
+  else if (heat) note = `Press F beside one of ${v.village}'s soldiers to pay the ${game.law.fine(v.castle)}-coin fine.`;
+  else if (v.role === 'guildmaster') note = 'Press F to talk: guild jobs and rank trials.';
+  else if (v.role === 'elder') note = 'Press F to talk: an Elder has long stories that need doing.';
   else if (v.castle) note = 'Breaking any of this castle will make you wanted. Press F to trade.';
   else if (v.rank === 'militia') note = 'Guards the village against raids. Press F to trade.';
+  const badge = hostile ? { text: 'Hostile', color: '#ff5a3a' }
+    : talker ? { text: role.title, color: TALKER_COLOR }
+      : { text: rank ? rank.title : 'Villager', color: RANK_COLORS[v.rank] ?? '#8be06a' };
   return {
     name: v.name,
     kind: `${title} of ${v.village}${rank ? ` · Lv ${v.lv}` : ''}`,
     color,
-    icon: null,
-    badge: hostile ? { text: 'Hostile', color: '#ff5a3a' } : { text: rank ? rank.title : 'Villager', color: RANK_COLORS[v.rank] ?? '#8be06a' },
+    icon: face?.(v) ?? null,
+    pixel: true,
+    badge,
     stats,
     wear: maxHp > 0 ? hp / maxHp : undefined,
     traits,
@@ -387,7 +443,7 @@ export function creatureTip(target, game, options = {}) {
     case 'keeper': return keeperTip(target.entity, portrait);
     case 'fish': return fishTip(portrait);
     case 'mount': return mountTip(target.entity, portrait);
-    case 'villager': return villagerTip(target.entity, game);
+    case 'villager': return villagerTip(target.entity, game, options.face ?? null);
     default: return null;
   }
 }

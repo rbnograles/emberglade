@@ -11,17 +11,20 @@ import { suitsSite, attackWarnings, inWarning, rewardFor } from '../src/game/enc
 import { Progress, STATS, MAX_LEVEL, xpToNext } from '../src/game/progress.js';
 import { TREE_COST } from '../src/game/skilltree.js';
 import { tickSurvival, tickStamina } from '../src/game/survival.js';
-import { STOREY } from '../src/world/worldstate.js';
+import { STOREY, TOP_LEVEL } from '../src/world/worldstate.js';
 import { ENHANCEMENTS, LOOT, fits } from '../src/game/enhance.js';
 import { MYTHICS_OF, LORE } from '../src/game/mythics.js';
 import { BIOMES, SEABED } from '../src/world/biomes.js';
 import { ENEMY_RIGS } from '../src/render/creatures.js';
 import { ROLES, villagersOf } from '../src/game/villagers.js';
 import { garrisonPosts } from '../src/game/garrison.js';
+import { meleeFoe } from '../src/game/melee.js';
 import { Worldgen } from '../src/world/worldgen.js';
+import { castleLookout } from '../src/world/structures.js';
 import { summarise, eventFor } from '../src/game/summary.js';
 import { cloud, syncWorld, fetchWorld } from '../src/cloud.js';
 import { buildModels, buildItemModels } from '../src/render/models.js';
+import { CHEST_TIERS, chestTier, chestLoot } from '../src/world/chests.js';
 
 const newGame = () => new Game({ seed: 1 });
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
@@ -330,13 +333,13 @@ describe('vehicles', () => {
 
   it('has a sculpture for every stage of every build, and they are the size of real vehicles', () => {
     const world = buildModels();
-    // a vehicle is its body and its moving parts (wheels, propellers, oars), each built where it sits
-    const whole = (model) => [model, ...(model.rig ?? []).map((p) => p.model)];
     const span = (model, axis) => {
       let lo = Infinity, hi = -Infinity;
-      for (const m of whole(model)) for (let i = axis; i < m.pos.length; i += 3) { lo = Math.min(lo, m.pos[i]); hi = Math.max(hi, m.pos[i]); }
+      for (let i = axis; i < model.pos.length; i += 3) { lo = Math.min(lo, model.pos[i]); hi = Math.max(hi, model.pos[i]); }
       return hi - lo;
     };
+    // a vehicle is its body and its moving parts (wheels, propellers, oars), each built where it sits
+    const whole = (model) => [model, ...(model.rig ?? []).map((p) => p.model)];
     const size = (model) => whole(model).reduce((n, m) => n + m.pos.length, 0);
     for (const [kind, spec] of Object.entries(VEHICLES)) {
       if (!spec.parts) continue;
@@ -973,7 +976,7 @@ describe('multi-storey building', () => {
     expect(legacy.world.getFloor(B[0], B[1])).toBe('wood_floor');
     expect(legacy.world.get(S[0], S[1]).t).toBe('stairs');
     const odd = JSON.parse(JSON.stringify(g.serialize()));
-    Object.assign(odd.upper, { 'a,b,c': { floor: 'wood_floor' }, '1,2,9': { floor: 'wood_floor' }, '3,4,1': null });
+    Object.assign(odd.upper, { 'a,b,c': { floor: 'wood_floor' }, '1,2,99': { floor: 'wood_floor' }, '3,4,1': null });
     expect(new Game(odd).world.upper.size).toBe(g.world.upper.size);
 
     // fainting wakes you beside the bed, on its own storey when there is floor there
@@ -1141,7 +1144,10 @@ describe('settlements', () => {
     const people = villagersOf(village, g.seed), traders = people.filter((v) => !v.guard);
     expect(traders.length).toBeGreaterThanOrEqual(2);
     expect(new Set(traders.map((v) => v.role)).size).toBe(traders.length); // each has their own trade
-    expect(people.length - traders.length).toBe(2); // and two militia stand watch
+    // and eight militia: two stand watch on the square, two walk the streets, four keep its gates
+    expect(people.length - traders.length).toBe(8);
+    expect(people.filter((v) => v.patrol)).toHaveLength(2);
+    expect(people.filter((v) => v.gate)).toHaveLength(4);
     expect(villagersOf(village, g.seed).map((v) => [v.name, v.role])).toEqual(people.map((v) => [v.name, v.role]));
     standAt(g, village.x + 1, village.z + 2);
     g.villagers.tick(0.1);
@@ -1162,6 +1168,42 @@ describe('settlements', () => {
     g.villagers.scan = 0;
     g.villagers.tick(0.1);
     expect(g.villagers.list.length).toBe(0);
+  });
+
+  it('goes about the village by the clock: off to work by day, home to bed at night, never through a wall', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 30, village.z + 30); // near enough to keep them in mind, too far to stop them for a word
+    g.time = 0.1; // mid-morning
+    g.villagers.tick(0.1);
+    const folk = g.villagers.list.filter((v) => v.place === village.key && v.day);
+    expect(folk.length).toBeGreaterThan(1);
+    const start = folk.map((v) => [v.x, v.z]);
+    const watch = g.villagers.list.filter((v) => v.place === village.key && v.patrol), beats = watch.map(() => new Set());
+    for (let i = 0; i < 300; i++) {
+      g.villagers.tick(0.1);
+      watch.forEach((v, k) => beats[k].add(Math.floor(v.x) + ',' + Math.floor(v.z)));
+    }
+    expect(folk.some((v, k) => Math.hypot(v.x - start[k][0], v.z - start[k][1]) > 3)).toBe(true); // they left the square
+    for (const tiles of beats) expect(tiles.size).toBeGreaterThan(10); // the watch walk their rounds
+    expect(folk.every((v) => !g.blocked(v.x, v.z, 0.2, true, v.y))).toBe(true);
+    // night: each walks home and goes to bed
+    g.time = 0.6;
+    for (let i = 0; i < 900; i++) g.villagers.tick(0.1);
+    const abed = folk.filter((v) => v.day.bed);
+    expect(abed.length).toBe(folk.length);
+    for (const v of abed) {
+      expect(Math.hypot(v.x - v.day.bed.x - 0.5, v.z - v.day.bed.z - 0.5)).toBeLessThan(1.6);
+      expect(v.asleep).toBe(true);
+      expect(g.villagers.storeyOf(v)).toBe(v.day.bed.level ?? 0); // up the stairs to it, where it is upstairs
+    }
+    expect(abed.some((v) => g.villagers.storeyOf(v) > 0)).toBe(true);
+    // and they shut the doors behind them
+    for (const [key, cell] of village.cells) {
+      if (cell.obj?.t !== 'door') continue;
+      const [dx, dz] = key.split(',').map(Number);
+      expect(g.world.get(village.x + dx, village.z + dz)?.open).not.toBe(true);
+    }
   });
 });
 
@@ -1377,18 +1419,110 @@ describe('mythical creatures and the journal', () => {
     expect(g.player.health).toBeLessThan(10);
   });
 
-  it('posts two militia in a village, who run down and kill what raids it', () => {
+  it('posts militia in a village, two on watch and two on patrol, who run down and kill what raids it', () => {
     const g = newGame();
     const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
     standAt(g, village.x + 1, village.z + 2);
     g.villagers.tick(0.1);
-    const militia = g.villagers.list.filter((v) => v.guard);
-    expect(militia.length).toBe(2);
-    expect(g.villagers.preyNear({ x: militia[0].x, z: militia[0].z }, 0.5)).toBe(null); // creatures leave the armed ones be
+    const militia = g.villagers.list.filter((v) => v.guard && v.place === village.key);
+    expect(militia.length).toBe(8);
+    expect(militia.filter((v) => v.gate)).toHaveLength(4);
+    expect(militia.filter((v) => v.patrol)).toHaveLength(2);
+    expect(g.villagers.preyNear({ x: militia[0].x, z: militia[0].z }, 0.5)).toBe(militia[0]); // the armed are fair game too
     const foe = g.spawnEnemy(militia[0].x + 5, militia[0].z + 1, 'brute'), xp = g.progress.xp;
     for (let i = 0; i < 600 && g.enemies.includes(foe); i++) g.villagers.tick(0.1);
     expect(g.enemies.includes(foe)).toBe(false);
     expect(g.progress.xp).toBe(xp); // their kill, not the player's
+  });
+
+  it('walks on past the player, stops only to talk, and comes to help when a creature strikes the player there', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 1, village.z + 2);
+    g.time = 0.1;
+    g.villagers.tick(0.1);
+    let v = null;
+    for (let i = 0; i < 200 && !v; i++) {
+      g.villagers.tick(0.1);
+      v = g.villagers.list.find((u) => u.place === village.key && u.day && u.path?.length >= 4);
+    }
+    // the player right beside them: they carry on
+    Object.assign(g.player, { x: v.x + 0.8, z: v.z });
+    const at = [v.x, v.z];
+    for (let i = 0; i < 10; i++) g.villagers.tick(0.1);
+    expect(Math.hypot(v.x - at[0], v.z - at[1])).toBeGreaterThan(0.5);
+    // in a conversation, they stand and face the player
+    g.villagers.talking = v;
+    const still = [v.x, v.z];
+    for (let i = 0; i < 20; i++) g.villagers.tick(0.1);
+    expect([v.x, v.z]).toEqual(still);
+    g.villagers.talking = null;
+    // a creature strikes the player in the village: the watch, and those with a weapon to hand, come
+    standAt(g, village.x + 1, village.z + 2);
+    g.time = 0.7;
+    g.spawnTimer = Infinity;
+    const foe = g.spawnEnemy(g.player.x + 1.5, g.player.z, 'brute'), xp = g.progress.xp;
+    g.hurt(1, foe);
+    const helpers = g.villagers.list.filter((u) => u.rally === foe);
+    expect(helpers.some((u) => u.guard)).toBe(true);
+    expect(helpers.every((u) => u.guard || ['hunter', 'smith', 'carpenter', 'farmer', 'mechanic'].includes(u.role))).toBe(true);
+    expect(g.villagers.list.some((u) => u.place === village.key && ['cook', 'tailor', 'trader'].includes(u.role) && u.rally)).toBe(false);
+    for (let i = 0; i < 30 * 30 && g.enemies.includes(foe); i++) g.villagers.tick(1 / 30);
+    expect(g.enemies.includes(foe)).toBe(false);
+    expect(g.progress.xp).toBe(xp); // their kill, not the player's
+  });
+
+  it('fights back when the player strikes one of them, with the guards who see it, and calms down after', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 1, village.z + 2);
+    g.time = 0.1;
+    g.spawnTimer = Infinity;
+    g.villagers.tick(0.1);
+    const v = g.villagers.list.find((u) => u.place === village.key && u.day && u.role !== 'hunter');
+    standAt(g, v.x + 1, v.z);
+    expect(meleeFoe(g, { px: v.x, pz: v.z })?.soldier).toBe(v); // picked out under the cursor
+    expect(meleeFoe(g, null, 0)).toBe(null); // but never swung at by chance
+    const health = g.player.health;
+    g.strikeSoldier(v);
+    expect(v.angry).toBeGreaterThan(0);
+    expect(g.villagers.list.some((u) => u.guard && u.place === village.key && u.angry > 0)).toBe(true);
+    expect(g.law.hostile(v)).toBe(true);
+    for (let i = 0; i < 30 * 5 && g.player.health >= health; i++) g.villagers.tick(1 / 30);
+    expect(g.player.health).toBeLessThan(health); // they hit back
+    // well away from them, they let it go
+    g.player.x += 60;
+    g.villagers.tick(0.1);
+    expect(g.villagers.list.filter((u) => u.place === village.key).every((u) => !(u.angry > 0))).toBe(true);
+  });
+
+  it('sets creatures on soldiers as well as villagers: the watch take wounds and fall back, those abed are safe', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 1, village.z + 2);
+    g.villagers.tick(0.1);
+    const guard = g.villagers.list.find((v) => v.guard && v.place === village.key);
+    const sleeper = g.villagers.list.find((v) => v.day && v.place === village.key);
+    g.player.x = village.x + 30.5; // well off: the creature has only the village to go for
+    g.spawnTimer = Infinity;
+    g.time = 0.7;
+    const foe = g.spawnEnemy(guard.x + 1.5, guard.z, 'brute');
+    Object.assign(sleeper, { x: foe.x, z: foe.z + 0.5, asleep: true });
+    expect(g.villagers.preyNear(foe, 30)).not.toBe(sleeper); // tucked up indoors, out of its reach
+    // a creature's spit lands on a soldier as on anyone
+    const hp = guard.hp;
+    g.projectiles.push({ x: guard.x, z: guard.z, y: guard.y + 0.7, vx: 0, vz: 0, vy: 0, life: 1, damage: 1, shot: 'spit', src: 'gloomling', big: 1 });
+    g.updateProjectiles(0.01);
+    expect(guard.hp).toBe(hp - 1);
+    // the two fight it out; a creature too tough for them wounds the guard, who falls back till morning
+    g.villagers.list = [guard];
+    for (let i = 0; i < 30 * 90 && !g.villagers.down.has(guard.id); i++) {
+      g.villagers.tick(1 / 30);
+      g.updateEnemies(1 / 30);
+      foe.hp = 999;
+    }
+    expect(g.villagers.down.get(guard.id)).toBe(g.day + 1);
+    expect(g.villagers.list.includes(guard)).toBe(false);
   });
 });
 
@@ -1549,21 +1683,35 @@ describe('castle starts, guards and digging', () => {
 describe('a castle worth the name', () => {
   const castleOf = (g) => g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find((st) => st.kind === 'castle');
 
-  it('has towers, a wall-walk and a keep on the storeys above the ground', { timeout: 30000 }, () => {
-    const g = new Game(null), c = castleOf(g), w = g.world;
-    // a corner tower stands three storeys under a spire
-    expect(w.getAt(c.x + 13, c.z + 13, 1)).toBeTruthy();
-    expect(w.getAt(c.x + 13, c.z + 13, 2)).toBeTruthy();
-    expect(w.getRoof(c.x + 13, c.z + 13, 2)).toMatch(/^spire/);
-    // the curtain wall is two storeys with teeth on top and a walk behind them
-    expect(w.getAt(c.x + 6, c.z - 13, 1)).toBeTruthy();
-    expect(w.getAt(c.x + 6, c.z - 13, 2).t).toBe('battlement');
-    expect(w.getFloor(c.x + 6, c.z - 12, 2)).toBe('stone_floor');
-    // the keep has floors upstairs and a pitched roof over the top one
-    expect(w.getFloor(c.x, c.z - 7, 1)).toBe('wood_floor');
-    expect(w.getFloor(c.x, c.z - 7, 2)).toBe('wood_floor');
-    expect(w.getRoof(c.x, c.z - 7, 5)).toBe('spire');
-    expect(w.getRoof(c.x + 2, c.z - 7, 5)).toBe('pitch_ridge');
+  it('stands tall: a gatehouse fifteen tiles high, round towers, wall-walks and a keep', { timeout: 30000 }, () => {
+    const g = newGame(), w = g.world, c = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'castle');
+    const cx = c.x + c.court.dx, cz = c.z + c.court.dz;
+    // the outer gatehouse: a passage three storeys high to the spring of its arch, the crest under the
+    // teeth, and the teeth on storey 10, fifteen tiles up
+    for (let l = 0; l <= 2; l++) expect(w.getAt(cx, cz + 45, l)).toBeNull();
+    expect(w.getAt(cx, cz + 45, 3).t).toBe('great_arch');
+    expect(w.getAt(cx, cz + 44, 3).t).toBe('portcullis');
+    expect(w.getAt(cx, cz + 45, 9).t).toBe('crest_wall');
+    expect(w.getAt(cx - 2, cz + 45, 10).t).toBe('battlement');
+    expect(10 * STOREY).toBe(15);
+    // a corner tower of the outer ward stands eleven storeys, open on top to fight from
+    expect(w.getAt(cx + 46, cz + 43, 10).t).toBe('battlement');
+    expect(w.getAt(cx + 43, cz + 43, 10).t).toBe('ballista_mount');
+    // the outer wall: six storeys, teeth on the seventh and a walk behind them
+    expect(w.getAt(cx + 20, cz - 45, 5)).toBeTruthy();
+    expect(w.getAt(cx + 20, cz - 45, 6).t).toBe('battlement');
+    expect(w.getFloor(cx + 20, cz - 44, 6)).toBe('stone_floor');
+    // the citadel: towers under spires at its corners, its own walk on storey 7
+    expect(w.getRoof(c.x + 12, c.z + 12, 11)).toMatch(/^spire.*_2$/);
+    expect(w.getAt(c.x + 6, c.z - 13, 7).t).toBe('battlement');
+    expect(w.getFloor(c.x + 6, c.z - 12, 7)).toBe('stone_floor');
+    // the keep, of whichever design, has floors upstairs, and a lookout high up under a roof
+    expect(w.getFloor(c.x + 4, c.z - 6, 1)).toBe('wood_floor');
+    const [lx, lz, ll] = castleLookout(c);
+    expect(ll).toBeGreaterThanOrEqual(14);
+    expect(ll).toBeLessThanOrEqual(TOP_LEVEL);
+    expect(w.getAt(c.x + lx, c.z + lz, ll).t).toBe('chart_table');
+    expect(w.getRoof(c.x + lx, c.z + lz, ll)).toBeTruthy();
   });
 
   it('lifts an older save with its keep floor and preserves edits after a second load', () => {
@@ -1606,7 +1754,7 @@ describe('a castle worth the name', () => {
     expect(g.player.y).toBeCloseTo(c.h);
   });
 
-  it('can be climbed: the keep stairs lead up two floors, and the yard stairs to the wall-walk', () => {
+  it('can be climbed: the great tower stairs zigzag up, and a corner tower reaches the wall-walk', () => {
     const g = new Game(null), c = castleOf(g), p = g.player, h = c.h;
     const walk = (x0, z0, x1, z1) => {
       p.x = x0; p.z = z0;
@@ -1616,30 +1764,38 @@ describe('a castle worth the name', () => {
         g.physics(0.016, false);
       }
     };
-    // keep: up the east stair to the first floor
+    // up a storey at a time inside a round tower whose middle is (tx, tz): each flight climbs toward
+    // -z, and the next starts on the other side of the middle
+    const climb = (tx, tz, flights) => {
+      const at = (dx, dz) => [tx + dx + 0.5, tz + dz + 0.5];
+      walk(...at(1, 1), ...at(1, -1));
+      for (let l = 1; l < flights; l++) {
+        const s = l % 2 ? -1 : 1;
+        walk(p.x, p.z, ...at(0, -1));
+        walk(p.x, p.z, ...at(0, 1));
+        walk(p.x, p.z, ...at(s, 1));
+        walk(p.x, p.z, ...at(s, -1));
+      }
+    };
     p.y = h;
-    walk(c.x + 3.5, c.z - 4.5, c.x + 3.5, c.z - 6.5);
-    expect(g.playerLevel).toBe(1);
-    // across the first floor and up the west stair to the second
-    walk(p.x, p.z, c.x - 1.5, c.z - 6.5);
-    walk(p.x, p.z, c.x - 1.5, c.z - 4.5);
-    walk(p.x, p.z, c.x - 2.5, c.z - 4.5);
-    walk(p.x, p.z, c.x - 2.5, c.z - 6.5);
+    const [lx, lz] = castleLookout(c);
+    climb(c.x + lx, c.z + lz, 2); // the tower that holds the lookout
     expect(g.playerLevel).toBe(2);
-    // yard: two flights inside the west wall reach the wall-walk
+    // a corner tower of the citadel climbs to its wall-walk, with a door out onto it
     p.y = h;
-    walk(c.x - 11.5, c.z + 8.5, c.x - 11.5, c.z + 3.5);
-    expect(g.playerLevel).toBe(2);
-    expect(g.world.getFloor(Math.floor(p.x), Math.floor(p.z), 2)).toBe('stone_floor');
+    climb(c.x - 12, c.z + 12, 7);
+    expect(g.playerLevel).toBe(7);
+    expect(g.world.getAt(c.x - 12, c.z + 10, 7).t).toBe('door');
+    expect(g.world.getFloor(c.x - 12, c.z + 9, 7)).toBe('stone_floor');
   });
 
   it('keeps what the player changes upstairs, and leaves the rest of the castle standing', () => {
     const g = new Game(null), c = castleOf(g), x = c.x + 6, z = c.z - 13;
-    g.world.setAt(x, z, 2, null); // knock a tooth off the wall
-    expect(g.world.getAt(x, z, 2)).toBeNull();
+    g.world.setAt(x, z, 7, null); // knock a tooth off the wall
+    expect(g.world.getAt(x, z, 7)).toBeNull();
     const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
-    expect(copy.world.getAt(x, z, 2)).toBeNull();
-    expect(copy.world.getAt(x + 1, z, 2).t).toBe('battlement');
+    expect(copy.world.getAt(x, z, 7)).toBeNull();
+    expect(copy.world.getAt(x + 1, z, 7).t).toBe('battlement');
     expect(Object.keys(copy.serialize().upper).length).toBe(1);
   });
 });
@@ -1720,7 +1876,7 @@ describe('the castle workshop', () => {
     }
     const id = 'castle_corner_1';
     hold(g, id, 2);
-    expect(g.shiftBuildLevel(1)).toBe(5);
+    expect(g.buildLevel).toBe(5); // a roof goes on the storey of the wall it caps
     const before = g.roofForPlacement(id, 0);
     g.turnPlacing(0);
     g.secondary(x, z, true);
@@ -1741,11 +1897,12 @@ describe('the castle workshop', () => {
     const g = new Game(null);
     const castle = g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find(s => s.kind === 'castle');
     const { x, z, h } = castle;
-    standAt(g, x + 1, z - 7);
-    g.player.y = h + 2 * STOREY;
+    const [lx, lz, ll] = castleLookout(castle);
+    standAt(g, x + lx + 1, z + lz);
+    g.player.y = h + ll * STOREY; // the lookout at the top of the keep's tallest tower
     let route;
     g.on((type, data) => { if (type === 'survey') route = data; });
-    expect(g.interact(x, z - 7)).toBe(true);
+    expect(g.interact(x + lx, z + lz)).toBe(true);
     expect(route.distance).toBeGreaterThan(castle.radius);
     expect(route.name).toBeTruthy();
     standAt(g, x - 7, z + 7);
@@ -1775,5 +1932,29 @@ describe('MagicaVoxel files', () => {
     const view = new DataView(bytes.buffer);
     expect([view.getInt32(32, true), view.getInt32(36, true), view.getInt32(40, true)]).toEqual([2, 2, 3]);
     expect(() => parseVox(new Uint8Array(40))).toThrow(/not a MagicaVoxel/);
+  });
+});
+
+describe('treasure chest tiers', () => {
+  it('come in seven tiers, Common and up: the better, the rarer and the richer', () => {
+    expect(CHEST_TIERS.map((t) => t.id)).toEqual(['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'celestial']);
+    for (let i = 1; i < CHEST_TIERS.length; i++) expect(CHEST_TIERS[i].weight).toBeLessThan(CHEST_TIERS[i - 1].weight);
+    const counts = CHEST_TIERS.map(() => 0);
+    for (let i = 0; i < 20000; i++) counts[chestTier(1, i, 7)]++;
+    expect(counts[0]).toBeGreaterThan(counts[2]);
+    expect(counts[2]).toBeGreaterThan(counts[6]);
+    const coins = (loot) => loot.find(([id]) => id === 'coin');
+    expect(coins(chestLoot(OBJECTS.treasure_chest.hoard, 5))[1]).toBeGreaterThan(coins(OBJECTS.treasure_chest.hoard)[1]);
+    // a chest the world grew carries its tier, and opening it pays that tier
+    const g = newGame();
+    let grown = null;
+    for (let tz = -300; tz < 300 && !grown; tz++) for (let tx = -300; tx < 300 && !grown; tx++) if (g.gen.object(tx, tz)?.t === 'treasure_chest') grown = g.gen.object(tx, tz);
+    expect(Number.isInteger(grown.tier)).toBe(true);
+    const [x, z] = clearing(g, 2);
+    standAt(g, x + 1, z + 1);
+    g.world.set(x, z, { t: 'treasure_chest', tier: 6 });
+    expect(g.interact(x, z)).toBe(true);
+    expect(g.inv.count('starmetal_bar')).toBeGreaterThanOrEqual(1);
+    expect(g.inv.count('coin')).toBeGreaterThanOrEqual(30);
   });
 });

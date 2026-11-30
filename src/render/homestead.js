@@ -1,4 +1,4 @@
-import { ROOF_COURSES } from '../world/castle-roofs.js';
+import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 import { Vox } from './voxel.js';
 
 const oak = 0xa16a42, edge = 0x624332, honey = 0xd8a467, iron = 0x6b7481, brass = 0xd08a50;
@@ -35,19 +35,26 @@ export function homesteadModels(m) {
 // ---- castle pieces ----
   const stone = (x, y, z) => [0x9a9fa6, 0xa8adb4, 0x8b9098][Math.abs(x * 3 + y * 5 + z * 7) % 3];
   // battlement: a low parapet with one tooth, so a row of them reads as crenellations from any side
-  add('battlement', new Vox().box(0, 0, 0, 7, 3, 7, stone).box(1, 4, 1, 6, 8, 6, stone).box(0, 3, 0, 7, 3, 7, 0xb8bdc4));
+  // Cut on the same grid as a wall, so the faces it presses against its neighbours can be left out.
+  m.set('battlement', new Vox().box(0, 0, 0, 3, 1, 3, stone).box(1, 2, 1, 2, 3, 2, stone).box(0, 1, 0, 3, 1, 3, 0xb8bdc4).build(0.25, { ysize: 0.28 }));
   // the mount a tower's weapon turns on: a squat stone drum with an iron ring (WEAPON_RISE in game.js)
   const mount = new Vox().box(0, 0, 0, 7, 1, 7, stone).box(1, 2, 1, 6, 2, 6, 0x5a626c);
   add('ballista_mount', mount);
   add('cannon_mount', mount);
-  // spire: a tall cone that caps a three by three tower, with a pennant at its tip
-  for (const [id, tiles, flag] of [['spire', [0x4f5f78, 0x5f7090, 0x44526a], 0xd9432f], ['spire_red', [0xb85436, 0xc9603f, 0xa54a30], 0x3d7fbd]]) {
-    const v = new Vox(), H = 22;
+  // spire: a tall cone that caps a round tower (radius 1 is three tiles across, 3 is seven), with a
+  // pennant at its tip. The wider ones have an oak band round the eave.
+  const SPIRE_LOOK = {
+    '': [[0x4f5f78, 0x5f7090, 0x44526a], 0xd9432f],
+    _red: [[0xb85436, 0xc9603f, 0xa54a30], 0x3d7fbd],
+    _teal: [[0x3f9a8a, 0x52b09e, 0x347f72], 0xe0b040],
+  };
+  for (const { id, colour, radius } of SPIRES) {
+    const [tiles, flag] = SPIRE_LOOK[colour], v = new Vox(), R = 4 * radius + 3, H = [22, 30, 40][radius - 1];
     for (let y = 0; y < H; y++) {
-      const r = 7 * (1 - y / H) + 0.7;
-      for (let z = -8; z <= 7; z++) for (let x = -8; x <= 7; x++) {
+      const r = R * (1 - y / H) + 0.7;
+      for (let z = -R - 1; z <= R; z++) for (let x = -R - 1; x <= R; x++) {
         const d = Math.hypot(x + 0.5, z + 0.5);
-        if (d <= r && (d > r - 2.2 || y === 0)) v.set(x, y, z, y === 0 ? 0x3a4456 : tiles[(y + ((x + z) >> 1) + 60) % 3]);
+        if (d <= r) v.set(x, y, z, y === 0 ? 0x3a4456 : radius > 1 && y < 3 ? oak : tiles[(y + ((x + z) >> 1) + 60) % 3]);
       }
     }
     v.box(-1, H, -1, 0, H + 1, 0, 0x6b7481).box(0, H + 2, 0, 0, H + 6, 0, 0x6b7481).box(1, H + 4, 0, 3, H + 6, 0, flag).set(4, H + 5, 0, flag);
@@ -55,25 +62,34 @@ export function homesteadModels(m) {
   }
   // a tall pitched roof, one tile deep per course: n rises toward +z, s falls away, the ridge joins them
   const slate = (x, y, z) => [0x4f5f78, 0x5f7090, 0x44526a][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3];
-  // Each tile spans eight voxels. Successive courses meet eight voxels higher.
-  for (const { id, shape, tier } of ROOF_COURSES) {
-    const v = new Vox();
-    for (let z = 0; z < 8; z++) for (let x = 0; x < 8; x++) {
-      const ridge = Math.min(z, 7 - z);
+  // The fill shows only where a roof ends in a gable: dark under slate, brick under clay, and boards
+  // under shingles, so a cottage's gable reads as timber.
+  const ROOF_LOOK = {
+    castle: [slate, () => 0x403c39],
+    clay: [(x, y, z) => [0xc9603f, 0xd9744e, 0xb85436][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], () => 0x8a4a33],
+    shingle: [(x, y, z) => [0x8f5f38, 0xa06c40, 0x7f5330][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], (x, y) => (y % 2 ? 0xc8a06a : 0xb88f5c)],
+  };
+  // Four steps to the tile, like a stair of blocks: a whole castle of roofs stays light to draw.
+  for (const { id, shape, tier, material } of ROOF_COURSES) {
+    const v = new Vox(), [tile, fill] = ROOF_LOOK[material];
+    for (let z = 0; z < 4; z++) for (let x = 0; x < 4; x++) {
+      const ridge = Math.min(z, 3 - z);
       const rise = shape === 'slope' ? z : shape === 'corner' ? Math.min(x, z)
-        : shape === 'ridge' ? ridge : Math.min(x, 7 - x, ridge);
-      const top = tier * 8 + rise;
-      v.box(x, 0, z, x, top, z, 0x403c39).box(x, top, z, x, top + 1, z, slate);
+        : shape === 'ridge' ? ridge : Math.min(x, 3 - x, ridge);
+      const top = tier * 4 + rise;
+      v.box(x, 0, z, x, top, z, fill).set(x, top, z, tile);
     }
-    add(id, v);
+    add(id, v, 0.25);
   }
   add('stone_arch', new Vox().box(0, 0, 2, 0, 9, 5, stone).box(7, 0, 2, 7, 9, 5, stone)
     .box(0, 9, 2, 1, 10, 5, stone).box(6, 9, 2, 7, 10, 5, stone)
     .box(1, 10, 2, 6, 11, 5, stone).box(3, 10, 1, 4, 11, 6, 0xc2bdac));
   add('stone_pier', new Vox().box(0, 0, 0, 5, 1, 5, stone).box(1, 2, 1, 4, 9, 4, stone)
     .box(0, 10, 0, 5, 11, 5, stone));
-  add('slit_window', new Vox().box(0, 0, 0, 7, 2, 5, stone).box(0, 3, 0, 2, 8, 5, stone)
-    .box(5, 3, 0, 7, 8, 5, stone).box(0, 9, 0, 7, 11, 5, stone));
+  // a block of stone with a narrow opening through it, on a wall's grid so it sits flush in one
+  const loop = new Vox().box(0, 0, 0, 3, 5, 3, stone);
+  for (let y = 2; y <= 4; y++) for (let z = 0; z <= 3; z++) for (const x of [1, 2]) loop.m.delete(`${x},${y},${z}`);
+  m.set('slit_window', loop.build(0.25, { jitter: 0.07 }));
   greatGateModels(m, stone);
   add('chart_table', legs(new Vox(), 6, 5, 3).box(0, 4, 0, 6, 4, 5, oak)
     .box(1, 5, 1, 5, 5, 4, 0xe9d19b).box(2, 5, 2, 4, 5, 2, 0x739aa0).set(4, 6, 3, brass));
@@ -97,6 +113,10 @@ export function homesteadModels(m) {
     add('pitch_ridge', v.box(0, 3 * RISE + 2, 3, 7, 3 * RISE + 3, 4, 0x2f3846));
   }
   add('brick_wall', new Vox().box(0, 0, 0, 3, 5, 3, brick), 0.25);
+  // timber framing: oak posts at the corners and beams at the foot, the middle and the top, with
+  // plaster between, so a row of them reads as one half-timbered front
+  add('timber_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => ((x === 0 || x === 3) && (z === 0 || z === 3)) || y === 0 || y === 3 || y === 5
+    ? [0x5b3a24, 0x66432a][(x + y + z) % 2] : [0xeadfc6, 0xe0d3b6][(x * 3 + y + z) % 2]), 0.25);
   add('brick_floor', new Vox().box(0, 0, 0, 7, 0, 7, brick));
   add('window', new Vox().box(0, 0, 0, 7, 3, 2, oak).box(0, 4, 1, 0, 11, 1, edge)
     .box(7, 4, 1, 7, 11, 1, edge).box(0, 11, 0, 7, 11, 2, honey)
@@ -223,6 +243,9 @@ export function homesteadModels(m) {
     .box(7, 6, 0, 8, 7, 0, 0xa8b0b8).set(1, 2, 0, 0xf2c94c).set(4, 2, 0, 0xf2c94c), 0.1);
   add('parcel', new Vox().box(0, 0, 0, 5, 3, 4, (x, y, z) => ((x + z) % 3 ? 0xc9a56a : 0xb9955a))
     .box(0, 0, 2, 5, 3, 2, 0x8a5a34).box(2, 0, 0, 3, 3, 4, 0x8a5a34).box(2, 4, 2, 3, 4, 2, 0xb8433a), 0.1);
+  // a rolled map: a scroll of old paper tied with red cord, and a cross inked on it
+  add('treasure_map', new Vox().box(0, 0, 0, 7, 2, 2, (x, y, z) => ((x + y) % 3 ? 0xdcc690 : 0xcdb67d))
+    .box(0, 0, 0, 0, 2, 2, 0x8a5a34).box(7, 0, 0, 7, 2, 2, 0x8a5a34).box(3, 0, 0, 3, 2, 2, 0xb8433a).set(5, 3, 1, 0xb8433a), 0.1);
   const hull = () => new Vox().box(-5, 1, -2, 5, 1, 2, oak).box(-5, 2, -2, 5, 3, -2, honey)
     .box(-5, 2, 2, 5, 3, 2, honey).box(-5, 2, -1, -5, 3, 1, oak);
   add('hull', hull());

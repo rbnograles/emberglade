@@ -265,4 +265,31 @@ describe('hover cards for villagers', () => {
     expect(card.traits.map((t) => t.label)).toEqual(['Sells', 'Buys']);
     expect(card.badge.text).toBe('Villager');
   });
+
+  it('tells what the guild master, the Elder and each trader have for the player', () => {
+    const g = newGame(), st = castleOf(g);
+    inYard(g, st);
+    const master = villagerTip(g.villagers.list.find((v) => v.role === 'guildmaster'), g);
+    expect(master.badge.text).toBe('Guild master');
+    expect(master.traits.map((t) => t.label)).not.toContain('Sells');
+    expect(master.stats).toContainEqual(['Your rank', g.guild.rank]);
+    expect(master.note).toMatch(/Press F to talk/);
+
+    const village = g.gen.settlementsNear(0, 0, 4000).find((s) => s.kind === 'village');
+    const folk = villagersOf(village, g.seed);
+    const elder = folk.find((v) => v.role === 'elder');
+    const told = villagerTip(elder, g, (v) => 'face:' + v.id);
+    expect(told.badge.text).toBe('Elder');
+    expect(told.icon).toBe('face:' + elder.id);
+    expect(told.stats).toContainEqual(['Story', 'Has a story for you']);
+    expect(told.traits).toEqual([]);
+
+    const trader = folk.find((v) => !v.guard && v.role !== 'elder');
+    expect(villagerTip(trader, g).stats).toContainEqual(['Job', 'Has work for you']);
+    expect(g.quests.accept(trader)).toBe(true);
+    expect(villagerTip(trader, g).stats.find(([k]) => k === 'Job')[1]).toMatch(/^(Yours|Done)/);
+    g.quests.abandon(trader.id);
+    g.quests.rested[trader.id] = g.day;
+    expect(villagerTip(trader, g).stats).toContainEqual(['Job', 'None till tomorrow']);
+  });
 });

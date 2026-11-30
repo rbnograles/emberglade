@@ -200,6 +200,7 @@ export class FirstPersonItem {
     this.swingKind = 'attack';
     this.draw = 0; // how far the bow is drawn, 0 to 1
     this.kick = 0; // the jolt of a shot, fading
+    this.workLeft = 0; // seconds left of watering or filling (see startWaterWork)
     this.clock = 0;
     this.lookKey = null;
     // the arrow on the string while a bow is drawn, one shape per kind of arrow
@@ -314,6 +315,32 @@ export class FirstPersonItem {
     this.nock.visible = false;
   }
 
+  // Watering and filling with the thing in hand. 'pour': brought in and tipped forward, spout down.
+  // 'fill': lowered out of sight into the water, held there, and lifted back.
+  startWaterWork(kind, duration) {
+    if (!this.mesh.visible || this.isBow) return;
+    this.work = kind;
+    this.workSpan = this.workLeft = duration;
+  }
+
+  poseWaterWork(dt) {
+    this.workLeft = Math.max(0, this.workLeft - dt);
+    const t = 1 - this.workLeft / this.workSpan;
+    const lift = Math.min(1, t / 0.18) * Math.min(1, (1 - t) / 0.14);
+    if (this.work === 'pour') {
+      const tip = Math.max(0, Math.min(1, (t - 0.12) / 0.18)) * (1 - Math.max(0, Math.min(1, (t - 0.8) / 0.14)));
+      this.mesh.position.x -= 0.1 * lift;
+      this.mesh.position.y += 0.04 * lift;
+      this.mesh.rotation.z -= 1.0 * tip;
+    } else {
+      const under = Math.max(0, Math.min(1, (t - 0.12) / 0.2)) * (1 - Math.max(0, Math.min(1, (t - 0.66) / 0.2)));
+      this.mesh.position.y -= 0.42 * under;
+      this.mesh.position.z += 0.06 * under;
+      this.mesh.rotation.z -= 0.9 * under;
+      this.mesh.position.x += Math.sin(t * 40) * 0.006 * under; // a slosh while it fills
+    }
+  }
+
   /**
    * Synchronizes the first-person viewmodel with the currently equipped hotbar item.
    *
@@ -407,6 +434,10 @@ export class FirstPersonItem {
     this.swing = Math.max(0, this.swing - step);
     this.kick = Math.max(0, this.kick - dt * 5);
     this.rest();
+    if (this.workLeft > 0) {
+      if (this.mesh.visible) return void this.poseWaterWork(dt);
+      this.workLeft = 0; // the can was put away part-way through
+    }
     if (this.swing > 0 && !this.isBow) {
       const t = 1 - this.swing;
       const strike = Math.sin(Math.pow(t, 0.72) * Math.PI);

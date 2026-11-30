@@ -1,4 +1,6 @@
-export function createViewMode({ canvas, button, crosshair, documentRef = document, onChange = () => {} }) {
+// canLock: whether the pointer may be captured now. Not on a touch screen: a captured pointer stops
+// reporting where a finger is, and the drag that turns a first-person view would go dead.
+export function createViewMode({ canvas, button, crosshair, documentRef = document, onChange = () => {}, canLock = () => true }) {
   let active = false;
   let blocked = false;
 
@@ -13,7 +15,7 @@ export function createViewMode({ canvas, button, crosshair, documentRef = docume
   };
 
   const requestPointerLock = () => {
-    if (!active || blocked || !canvas.requestPointerLock) return;
+    if (!active || blocked || !canvas.requestPointerLock || !canLock()) return;
     try {
       Promise.resolve(canvas.requestPointerLock()).catch(() => {});
     } catch { /* pointer lock is optional and may be denied by the browser */ }

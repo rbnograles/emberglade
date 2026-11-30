@@ -85,12 +85,15 @@ describe('water at its own height', () => {
     expect(v.y).toBeCloseTo(1.2 + VEHICLES.boat.float);
   });
 
-  it('mines beside water only below the water\'s surface, not below sea level', () => {
+  it('mines beside water at any height: below its surface the water pours in', () => {
     const g = madeWorld((x) => (x === 3 ? STREAM(2.2) : x === 2 ? { h: 4 } : {}));
     stand(g, 2.5, 1.5, 2.6);
     const block = (y) => ({ x: 2, z: 0, y, face: 'side', ox: 2, oz: 1, oy: y });
-    expect(g.mineProblem(block(1.5))).toBe('Water would pour in'); // under the stream's 2.2
-    expect(g.mineProblem(block(3))).not.toBe('Water would pour in');
+    expect(g.mineProblem(block(1.5))).toBe(null); // under the stream's 2.2
+    expect(g.mineProblem(block(3))).toBe(null);
+    // ground dug down below the stream fills from it; a hole dug no lower stays dry
+    expect(g.floodLevel(2, 0, g.gen.tile(2, 0), { h: 1.5 })).toEqual({ h: 2.2, salt: false });
+    expect(g.floodLevel(2, 0, g.gen.tile(2, 0), { h: 2.5 })).toBe(null);
   });
 
   it('refuses to lay blocks, till or build on river water', () => {
@@ -251,12 +254,27 @@ describe('canyon rivers', () => {
 });
 
 describe('waterfalls', () => {
-  it('cannot be climbed from the pool, but can be swum down into it', () => {
+  it('can be swum up from the pool, and swum down into it', () => {
     const g = madeWorld(FALLS);
     stand(g, 1.5, 0.5, 1.2 - 0.95); // afloat in the pool
-    expect(g.canEnter(0.5, 0.5)).toBe(false); // into the stream above
+    expect(g.canEnter(0.5, 0.5)).toBe(true); // up into the stream above
     stand(g, 0.5, 0.5, 2.2 - STREAM_DEPTH); // wading in the stream
     expect(g.canEnter(1.5, 0.5)).toBe(true); // down into the pool
+    // a fall higher than a leap out of the water reaches is still a wall
+    const high = madeWorld((x, z) => (Math.abs(z) > 3 ? { h: 6 } : x < 1 ? STREAM(4.2) : POOL(1.2)));
+    stand(high, 1.5, 0.5, 1.2 - 0.95);
+    expect(high.canEnter(0.5, 0.5)).toBe(false);
+  });
+
+  it('pulls toward the drop more slowly than a swimmer goes against it', () => {
+    const g = madeWorld(FALLS);
+    stand(g, 0.8, 0.5, 2.2 - STREAM_DEPTH);
+    for (let i = 0; i < 30; i++) {
+      g.move(-3.2 / 30, 0); // wading upstream at full pace
+      g.carryOverFalls(1 / 30);
+      g.physics(1 / 30, false);
+    }
+    expect(g.player.x).toBeLessThan(0.6); // made headway against the pull
   });
 
   it('carries someone at the lip over into the pool, unhurt', () => {

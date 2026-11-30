@@ -5,6 +5,7 @@ import { LORE, WANDERER_OF, TIERS, TIER_NAMES, isGreat, withinReach } from './my
 import { ENEMY_KINDS, bodyOf } from './game.js';
 import { ENHANCEMENTS } from './enhance.js';
 import { makeChain } from './chains.js';
+import { VEHICLES } from './vehicle-rules.js';
 
 // Quests: every villager has one job they would like done. It is worked out from who they are and
 // how many jobs they have already had done, so the same villager always asks the same things in the
@@ -20,7 +21,9 @@ import { makeChain } from './chains.js';
 //             with first. A job in a chain looks like any other job while it is the one in hand
 //             (its type, text and place are those of the step); `chain` keeps the rest.
 // A villager whose job was done today has nothing more until tomorrow.
-export const MAX_QUESTS = 3; // jobs that can be carried at once
+// jobs that can be carried at once, of every kind together: villagers', Elders' stories and guild
+// quests (a promotion trial apart)
+export const MAX_QUESTS = 20;
 
 // What each trade asks to be brought: [item, how many, coins paid].
 const WANTS = {
@@ -47,6 +50,9 @@ const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is t
 export const BOUNTY = { common: [20, 30], rare: [40, 60], unique: [80, 300], legendary: [150, 2000], mythical: [300, 6000], absolute: [600, 30000] };
 const DELIVER = 0.22; // and how often anyone has a parcel for the next settlement
 const DELIVER_RANGE = 700; // tiles: no further than this
+const CARGO_NEAR = 120, CARGO_FAR = 900; // tiles: how far another port may lie for a cargo run (every square of the landmark grid in reach is planned once)
+export const DOCK = 8; // tiles: a boat is alongside a harbourmaster within this
+const GOODS = ['grain', 'salt fish', 'timber', 'glass', 'ore'];
 const BEARINGS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
 const number = (text) => {
@@ -82,6 +88,7 @@ export class Quests {
     const quest = { id: v.id, giver: v.name, role: v.role, village: v.village, round, xp: 25 };
     const bonus = round % 3 === 2 ? ROLES[v.role].sells[(round / 3 | 0) % ROLES[v.role].sells.length] : null;
     if (bonus) quest.bonus = [bonus[0], bonus[1]]; // every third job earns something from their own stock
+    if (v.role === 'harbourmaster') return this.cargoRun(v, quest, roll) ?? { ...quest, type: 'fetch', item: 'raw_fish', n: 6, coins: 10, text: 'Bring me 6 raw fish' };
     if (roll(5) < (HUNT[v.role] ?? HUNT_ANY)) {
       const hunt = this.lair(v, round, roll);
       if (hunt) return { ...quest, ...hunt };
@@ -106,6 +113,22 @@ export class Quests {
     const wants = WANTS[v.role] ?? WANTS.trader;
     const [item, n, coins] = wants[(roll(4) * wants.length) | 0];
     return { ...quest, type: 'fetch', item, n, coins, text: `Bring me ${n} ${ITEMS[item].name.toLowerCase()}` };
+  }
+
+  // A cargo run for a harbourmaster: crates to carry in a boat to another port, 120 to 900 tiles away
+  // (one of the three nearest), paid by the distance and the crates. null when there is no other port.
+  cargoRun(v, quest, roll) {
+    const g = this.game, here = v.id.slice(0, v.id.lastIndexOf(':'));
+    const others = g.gen.portsNear(v.home.x, v.home.z, CARGO_FAR).filter((p) => p.key !== here && Math.hypot(p.x - v.home.x, p.z - v.home.z) >= CARGO_NEAR)
+      .sort((a, b) => Math.hypot(a.x - v.home.x, a.z - v.home.z) - Math.hypot(b.x - v.home.x, b.z - v.home.z));
+    const to = others[(roll(3) * Math.min(3, others.length)) | 0];
+    if (!to) return null;
+    const far = Math.round(Math.hypot(to.x - v.home.x, to.z - v.home.z)), crates = 2 + ((roll(10) * 5) | 0), goods = GOODS[(roll(11) * GOODS.length) | 0];
+    return {
+      ...quest, type: 'cargo', n: crates, goods, to: to.key, toName: to.name, x: to.x, z: to.z, far,
+      xp: 40 + crates * 8, coins: Math.round(12 + far / 6 + crates * 5),
+      text: `Carry ${crates} crates of ${goods} by boat to ${to.name}, ${far} tiles to the ${bearing(v.home.x, v.home.z, to.x, to.z)}. Bring a boat alongside to load`,
+    };
   }
 
   // A creature to hunt and where to find it. The first hunts a villager knows of are for the lesser
@@ -220,9 +243,18 @@ export class Quests {
     this.advance(q);
   }
 
-  // The jobs carried for villagers and Elders, and the guild quests (the trial apart): each has its own limit.
+  // The jobs carried for villagers and Elders, the guild quests, and all of them together (the trial
+  // apart), which is what MAX_QUESTS limits.
   get jobCount() { return this.list.filter((q) => !q.guild).length; }
   get guildCount() { return this.list.filter((q) => q.guild && !q.trial).length; }
+  get count() { return this.list.filter((q) => !q.trial).length; }
+
+  // Is every place taken? Says so when it is.
+  full() {
+    if (this.count < MAX_QUESTS) return false;
+    this.game.toast(`You are already on ${MAX_QUESTS} jobs. Finish one or give one up first`);
+    return true;
+  }
 
   // Where a job that is done goes to be handed in, in words.
   backTo(q) { return q.guild ? 'hand it in at any guild board' : `go back to ${q.giver} in ${q.village}`; }
@@ -295,13 +327,19 @@ export class Quests {
   accept(v) {
     const g = this.game, q = this.offer(v);
     if (!q || this.active.has(v.id)) return false;
-    if (this.jobCount >= MAX_QUESTS) {
-      g.toast(`You are already on ${MAX_QUESTS} jobs. Finish one or give one up first`);
-      return false;
-    }
+    if (this.full()) return false;
     if (q.type === 'deliver' && g.inv.add('parcel', 1) > 0) {
       g.toast('No room to carry the parcel');
       return false;
+    }
+    if (q.type === 'cargo') {
+      // the crates go into the hold of an empty boat alongside
+      const boat = g.vehicles.find((b) => VEHICLES[b.kind].hold >= q.n && !b.hold && b.hp > 0 && b.stage === undefined && Math.hypot(b.x - v.x, b.z - v.z) <= DOCK);
+      if (!boat) {
+        g.toast(`Bring an empty boat alongside the harbourmaster, with room for ${q.n} crates, to load the cargo`);
+        return false;
+      }
+      boat.hold = { n: q.n, goods: q.goods, job: q.id };
     }
     this.active.set(v.id, q);
     g.toast(`Job taken for ${v.name}: ${q.text}`);
@@ -317,10 +355,7 @@ export class Quests {
   acceptChain(v) {
     const g = this.game, q = this.chainOffer(v);
     if (this.active.has(q.id)) return false;
-    if (this.jobCount >= MAX_QUESTS) {
-      g.toast(`You are already on ${MAX_QUESTS} jobs. Finish one or give one up first`);
-      return false;
-    }
+    if (this.full()) return false;
     if (q.type === 'deliver' && g.inv.add('parcel', 1) > 0) {
       g.toast('No room to carry the parcel');
       return false;
@@ -379,10 +414,32 @@ export class Quests {
     return true;
   }
 
-  // Speaking to someone: if they live where a parcel is bound for, it is handed over.
+  // The hold of a boat that has been wrecked goes down with it, and the job with the hold.
+  cargoLost(boat) {
+    if (!boat.hold) return;
+    const q = this.active.get(boat.hold.job);
+    boat.hold = undefined;
+    if (!q) return;
+    this.active.delete(q.id);
+    this.game.toast(`The cargo for ${q.toName} is lost with the boat. The job is over`);
+    this.game.emit('quest', { quest: q, state: 'dropped' });
+  }
+
+  // Speaking to someone: if they live where a parcel is bound for, it is handed over. A cargo run is
+  // finished by a harbourmaster, with the boat that carries it alongside.
   deliver(v) {
     const g = this.game, home = v.id.slice(0, v.id.lastIndexOf(':'));
     for (const q of [...this.active.values()]) {
+      if (q.type === 'cargo' && q.to === home) {
+        const boat = g.vehicles.find((b) => b.hold?.job === q.id);
+        if (!boat || Math.hypot(boat.x - v.x, boat.z - v.z) > DOCK) {
+          g.toast(`${v.name} is expecting ${q.n} crates: bring the boat that carries them alongside`);
+          return null;
+        }
+        boat.hold = undefined;
+        this.reward(q);
+        return q;
+      }
       if (q.type !== 'deliver' || q.to !== home) continue;
       if (!g.inv.remove('parcel', 1)) {
         g.toast(`${v.name} was expecting a parcel, but you no longer have it`);
@@ -400,6 +457,7 @@ export class Quests {
     if (!q) return false;
     this.active.delete(id);
     if (q.type === 'deliver') this.game.inv.remove('parcel', 1);
+    if (q.type === 'cargo') for (const b of this.game.vehicles) if (b.hold?.job === q.id) b.hold = undefined; // the crates are put ashore
     this.game.toast(q.guild ? `Gave up the guild quest` : `Gave up the job for ${q.giver}`);
     this.game.emit('inv');
     this.game.emit('quest', { quest: q, state: 'dropped' });

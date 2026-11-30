@@ -9,6 +9,7 @@ const REACH = 2.8; // tiles: how near a creature must be to the player to be swu
 const DEPTH = 2.2; // tiles: how far above or below the player it may be
 const CURSOR_REACH = 1.5; // tiles: how near the cursor must be to pick a creature out
 const BODY_REACH = 1.5; // tiles: how near the player must be to hit one with no cursor on it
+const PICK_PERSON = 0.7; // tiles: how near the cursor must be to a peaceful villager to strike them
 
 /**
  * The hostile creature, keeper, or soldier a melee swing would hit, or `null`.
@@ -19,23 +20,35 @@ const BODY_REACH = 1.5; // tiles: how near the player must be to hit one with no
  *
  * @param {Object} game - Live `Game` state (`player`, `enemies`, `encounters`, `villagers`, `law`).
  * @param {{ px: number, pz: number }|null} target - The ground point under the cursor, or `null`.
+ * @param {number|null} [facing=null] - Assisted aim (touch, or a weapon in hand): the way the player
+ *   faces, in radians. Any foe within reach then counts, the nearest and most nearly ahead first.
  * @returns {Object|null} The foe to strike, or `null` when nothing is in reach.
  */
-export function meleeFoe(game, target) {
+export function meleeFoe(game, target, facing = null) {
   const p = game.player;
   let best = null, bestD = Infinity;
   const keeper = game.encounters.active;
-  // the garrison of a castle that wants you can be fought back, like any creature
-  const soldiers = game.law.wanted.size
-    ? game.villagers.list.filter((v) => game.law.hostile(v)).map((v) => ({ soldier: v, x: v.x, y: v.y ?? game.ground(v.x, v.z), z: v.z }))
-    : [];
-  for (const e of [...(keeper ? [keeper] : []), ...game.enemies, ...soldiers]) {
+  // The garrison of a castle that wants you, and anyone who has turned on you, can be fought like any
+  // creature. Anyone else only when picked out right under the cursor, and never by assisted aim, so
+  // no fight starts by accident: a blow on them is a choice (they fight back: Villagers.provoked).
+  const people = game.villagers.list.map((v) => ({ soldier: v, calm: !game.law.hostile(v), x: v.x, y: v.y ?? game.ground(v.x, v.z), z: v.z }));
+  for (const e of [...(keeper ? [keeper] : []), ...game.enemies, ...people]) {
     const bulk = reachOf(e.kind) - 0.95; // a big creature can be hit from further off, anywhere on its body
     const fromPlayer = Math.hypot(e.x - p.x, e.z - p.z);
     if (fromPlayer > REACH + bulk || Math.abs(e.y - p.y) > DEPTH + bulk) continue; // must be near in depth as well
     const fromCursor = target ? Math.hypot(e.x - target.px, e.z - target.pz) : Infinity;
-    if (fromCursor > CURSOR_REACH + bulk && fromPlayer > BODY_REACH + bulk) continue;
-    const d = Math.min(fromCursor, fromPlayer);
+    let d;
+    if (e.calm) {
+      if (fromCursor > PICK_PERSON) continue;
+      d = fromCursor + 0.3; // a creature by them is struck first
+    } else if (facing !== null) {
+      // one off to the side or behind counts for a little further away than it is
+      const ahead = fromPlayer > 0.01 ? ((e.x - p.x) * Math.sin(facing) + (e.z - p.z) * Math.cos(facing)) / fromPlayer : 1;
+      d = Math.min(fromCursor, fromPlayer + (1 - ahead) * 0.9);
+    } else {
+      if (fromCursor > CURSOR_REACH + bulk && fromPlayer > BODY_REACH + bulk) continue;
+      d = Math.min(fromCursor, fromPlayer);
+    }
     if (d < bestD) {
       best = e;
       bestD = d;

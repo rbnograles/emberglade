@@ -44,11 +44,13 @@ describe('melee target picking', () => {
     expect(foe?.soldier).toBe(soldier);
   });
 
-  it('leaves the king alone while the castle is at peace', () => {
+  it('strikes the king at peace only when picked out under the cursor, never by an assisted swing', () => {
     const { g } = roused(0); // no stars: nobody is hostile
     const king = g.villagers.list.find((v) => v.rank === 'king');
     standBy(g, king);
-    expect(meleeFoe(g, { px: king.x, pz: king.z })).toBe(null);
+    expect(meleeFoe(g, { px: king.x, pz: king.z })?.soldier).toBe(king); // a deliberate blow
+    expect(meleeFoe(g, null)).toBe(null); // nothing under the cursor
+    expect(meleeFoe(g, { px: king.x + 5, pz: king.z }, 0)).toBe(null); // an assisted swing passes him by
   });
 
   it('leaves the king alone out of melee reach, even when hostile', () => {
@@ -64,5 +66,20 @@ describe('melee target picking', () => {
     standBy(g, soldier);
     const foe = meleeFoe(g, null); // cursor on the sky: the one right next to the player still counts
     expect(foe?.soldier).toBe(soldier);
+  });
+
+  it('snaps an assisted swing to a foe in reach that the cursor is nowhere near', () => {
+    const g = newGame();
+    const p = g.player;
+    const e = g.spawnEnemy(p.x + 2.3, p.z, 'gloomling');
+    e.y = p.y;
+    // 2.3 tiles off, with the cursor (or a phone's aim) elsewhere: the plain rules leave it
+    expect(meleeFoe(g, { px: p.x - 3, pz: p.z })).toBe(null);
+    // assisted, facing it: it is the one struck, not the ground underfoot
+    expect(meleeFoe(g, { px: p.x - 3, pz: p.z }, Math.PI / 2)).toBe(e);
+    // of two in reach, the one ahead wins over one as near behind
+    const behind = g.spawnEnemy(p.x - 2.2, p.z, 'gloomling');
+    behind.y = p.y;
+    expect(meleeFoe(g, null, Math.PI / 2)).toBe(e);
   });
 });

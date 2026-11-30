@@ -112,6 +112,9 @@ const SFX = {
   goal: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.22, 0, i * 0.09)),
   ui: () => tone(880, 0.035, 'square', 0.07),
   splash: () => { noise(0.3, 0.4, 900, 'bandpass'); tone(180, 0.25, 'sine', 0.15, -90); },
+  // water running out of a can onto the soil, and the glugs of a can or flask filling (rising as it fills)
+  pour: () => { noise(0.62, 0.13, 2300, 'bandpass', 0.14); noise(0.5, 0.07, 800, 'bandpass', 0.2); },
+  fill: () => [0, 0.13, 0.25, 0.36, 0.46, 0.55].forEach((d, i) => tone(210 + i * 48, 0.08, 'sine', 0.13, 150, d)),
   winded: () => noise(0.4, 0.2, 500, 'bandpass'),
   morning: () => [392, 494, 587].forEach((f, i) => tone(f, 0.5, 'sine', 0.18, 0, i * 0.18)),
 };

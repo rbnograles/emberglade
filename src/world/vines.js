@@ -15,7 +15,7 @@ export function vineAt(gen, x, z, dir) {
   // rock country only, and none where it has been cut: a tile the player has changed, or beside one
   if (!t.land || t.water || t.slabs || t.hollows || t.put || t.h0 !== undefined || t.settled || t.path) return null;
   const [dx, dz] = SIDES[dir], n = gen.tile(x + dx, z + dz);
-  if (n.slabs || n.hollows || n.put || n.h0 !== undefined || n.path) return null;
+  if (n.water || n.slabs || n.hollows || n.put || n.h0 !== undefined || n.path) return null;
   const drop = t.h - n.h;
   if (drop < VINE_MIN || drop > VINE_MAX) return null;
   if (hash2(x, z, (gen.seed ?? 0) + 510 + dir) >= VINE_CHANCE) return null;

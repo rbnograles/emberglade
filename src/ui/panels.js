@@ -2,7 +2,7 @@ import { ITEMS, ARMOR_SLOTS, armourBlock } from '../game/items.js';
 import { RECIPES, ingredients } from '../game/crafting.js';
 import { Inventory } from '../game/inventory.js';
 import { HOTBAR, VEHICLES } from '../game/game.js';
-import { renderSlot, tipFor } from './hud.js';
+import { renderSlot, tipFor, waterGauge } from './hud.js';
 import { refreshTip } from './tooltip.js';
 import { iconURL } from './icons.js';
 import { ENHANCEMENTS, fits } from '../game/enhance.js';
@@ -108,7 +108,8 @@ export class Panels {
     const grid = el('div', 'grid ' + cls);
     for (const i of order) {
       const slot = el('div', 'slot');
-      renderSlot(slot, inv.slots[i]);
+      // the can's and the flask's water is the player's, so only their own pack shows it
+      renderSlot(slot, inv.slots[i], inv === this.game.inv ? waterGauge(inv.slots[i], this.game.player) : null);
       if (inv === this.game.inv) {
         if (i < HOTBAR) slot.dataset.key = i + 1;
         if (i === this.game.selected) slot.classList.add('selected');
@@ -301,7 +302,17 @@ export class Panels {
         strip.append(chip);
       }
       body.append(strip);
-      head.append(body, el('i', 'chev', open ? '▾' : '▸'));
+      // with the frame and every part in the pack, the whole vehicle is put together in one go
+      const ready = game.canAssemble(kind);
+      const build = el('button', 'craft-btn assemble', 'Assemble');
+      build.disabled = !ready;
+      build.dataset.tip = ready ? `Put the ${ITEMS[kind].name.toLowerCase()} together from its frame and parts` : 'Needs the frame and every part in your pack';
+      build.addEventListener('click', (e) => {
+        e.stopPropagation();
+        game.assembleVehicle(kind);
+      });
+      build.addEventListener('keydown', (e) => e.stopPropagation());
+      head.append(body, build, el('i', 'chev', open ? '▾' : '▸'));
       const toggle = () => {
         if (open) this.openGroups.delete(kind);
         else this.openGroups.add(kind);
@@ -428,7 +439,7 @@ export class Panels {
       const list = el('div', 'list');
       this.vehicleGroups(list, stations);
       card.append(list);
-      card.append(el('p', 'note', 'Open a vehicle to see its frame and parts. Set the frame down, then fit each part with F.'));
+      card.append(el('p', 'note keep', 'With the frame and every part in your pack, Assemble builds the vehicle. Or set the frame down and fit each part with Use (F).'));
       return [card, list];
     }
     const ready = new Map(RECIPES.map((r) => [r, game.canMake(r, stations)]));

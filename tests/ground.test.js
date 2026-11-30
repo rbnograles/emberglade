@@ -4,7 +4,9 @@ import { Landforms, LAYERS, settle } from '../src/world/landforms.js';
 import { Worldgen, WATER_Y } from '../src/world/worldgen.js';
 import { BIOMES, LAND_NAMES, ROCK_COLORS, placeName, roofColour } from '../src/world/biomes.js';
 import { WORLD_TYPES } from '../src/world/worldtypes.js';
-import { Game, needsRelocation, VEHICLES, HOTBAR } from '../src/game/game.js';
+import { Game, needsRelocation, VEHICLES, HOTBAR, CAN_CAPACITY } from '../src/game/game.js';
+import { FLASK_DRINKS } from '../src/game/items.js';
+import { canAim } from '../src/ui/touch-actions.js';
 import { STOREY } from '../src/world/worldstate.js';
 import { Encounters, suitsSite } from '../src/game/encounters.js';
 import { KEEPER_BY_ID } from '../src/game/keepers.js';
@@ -866,5 +868,89 @@ describe("the developers' plane", () => {
     g.player.riding = 99;
     expect(g.devPlane()).toBe(false);
     expect(g.vehicle.kind).toBe('trail_cart');
+  });
+});
+
+describe('the watering can and the flask at the water', () => {
+  // a pond to the east of flat ground at height 0, as deep as a real pool: its bed is out of reach
+  const POND = { h: -0.2, water: true, salt: false, bed: -1.8 };
+  const atPond = () => {
+    const g = rockWorld({ '1,0': POND, '1,1': POND, '1,-1': POND });
+    stand(g, 0, 0, 0);
+    return g;
+  };
+  const events = (g, kind) => {
+    const seen = [];
+    g.on((type, data) => type === kind && seen.push(data));
+    return seen;
+  };
+
+  it('fills the can from the bank of a pond whose bed is out of reach', () => {
+    const g = atPond();
+    hold(g, 'watering_can');
+    g.player.water = 0;
+    const fills = events(g, 'fill');
+    expect(g.inReach(1, 0)).toBe(false);
+    g.secondary(1, 0, g.inReach(1, 0));
+    expect(g.player.water).toBe(CAN_CAPACITY);
+    expect(fills).toEqual([{ item: 'watering_can', x: 1, z: 0 }]);
+  });
+
+  it('fills from water beside you with nothing aimed at, once, and not away from water', () => {
+    const g = atPond();
+    hold(g, 'watering_can');
+    g.player.water = 3;
+    const fills = events(g, 'fill');
+    g.secondary(0, 0, false); // a touch screen with no soil in reach
+    expect(g.player.water).toBe(CAN_CAPACITY);
+    g.secondary(0, 0, false); // already full: nothing to show
+    expect(fills.length).toBe(1);
+    stand(g, -4, 0, 0);
+    g.player.water = 0;
+    g.secondary(-4, 0, false);
+    expect(g.player.water).toBe(0);
+  });
+
+  it('pours on dry soil, and only there', () => {
+    const g = atPond();
+    hold(g, 'watering_can');
+    g.world.setAt(-1, 0, 0, { t: 'soil', wet: false, crop: 0, species: 'wheat' });
+    const pours = events(g, 'water');
+    g.secondary(-1, 0, true);
+    expect(g.world.getAt(-1, 0, 0).wet).toBe(true);
+    expect(g.player.water).toBe(CAN_CAPACITY - 1);
+    g.secondary(-1, 0, true); // already watered
+    expect(pours).toEqual([{ x: -1, z: 0 }]);
+  });
+
+  it('says whether a drink at the pond filled the flask', () => {
+    const g = atPond();
+    g.inv.add('flask', 1);
+    const drinks = events(g, 'drink');
+    g.drinkWater();
+    g.drinkWater();
+    expect(drinks.map((d) => d.filled)).toEqual([true, false]);
+    expect(g.player.flask).toBe(FLASK_DRINKS);
+  });
+
+  it('aims the can on a touch screen at dry crops first, and at the water when it wants filling', () => {
+    const g = atPond();
+    hold(g, 'watering_can');
+    g.world.setAt(-1, 0, 0, { t: 'soil', wet: true, crop: 0, species: 'wheat' });
+    g.world.setAt(-2, 0, 0, { t: 'soil', wet: false, crop: 0, species: 'wheat' });
+    const west = -Math.PI / 2;
+    g.player.water = 5;
+    expect(canAim(g, west)).toEqual({ x: -2, z: 0 }); // the dry crop, past the wet one
+    g.player.water = 0;
+    expect(canAim(g, west)).toEqual({ x: 1, z: 0, water: true }); // empty: to the water behind
+    g.world.setAt(-2, 0, 0, { t: 'soil', wet: true, crop: 0, species: 'wheat' });
+    g.player.water = 5;
+    expect(canAim(g, west)).toEqual({ x: 1, z: 0, water: true }); // nothing dry: top it up
+    g.player.water = CAN_CAPACITY;
+    expect(canAim(g, west)).toEqual({ x: -1, z: 0 }); // full: the soil, which says it is watered
+    stand(g, -3, 0, 0);
+    g.world.removeAt(-1, 0, 0);
+    g.world.removeAt(-2, 0, 0);
+    expect(canAim(g, west)).toBe(null);
   });
 });

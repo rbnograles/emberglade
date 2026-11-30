@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hash2 } from '../core/noise.js';
 import { buildTerrain, CHUNK } from './terrain.js';
 import { mergeModels, rgb } from './voxel.js';
+import { isTreasure } from '../world/chests.js';
 import { ROCK_COLORS } from '../world/biomes.js';
 import { OBJECTS } from '../world/objects.js';
 import { STOREY, TOP_LEVEL, seatY } from '../world/worldstate.js';
@@ -20,6 +21,14 @@ const VINE_TURN = [1, 3, 0, 2];
 export const turnOf = (obj) => (obj.rotation === undefined ? 0 : (OBJECTS[obj.t].stairs ? STAIR_TURN : FRONT_TURN)[obj.rotation]);
 
 export { CHUNK };
+// Built pieces that press flat against their neighbours, so the faces between them can be left out
+// (see mergeModels), and those that fill the whole tile under them, hiding the top of what they stand on.
+const FILLS_TILE = new Set(['wood_wall', 'stone_wall', 'brick_wall', 'timber_wall', 'coral_wall', 'battlement']);
+const flush = (t) => !!OBJECTS[t]?.block;
+// How far up the side of its tile a piece hides the face of the next one: a wall the whole storey,
+// a parapet its base, a floor its own thickness.
+const coverOf = (obj) => (!obj || !FILLS_TILE.has(obj.t) ? 0 : obj.t === 'battlement' ? 0.56 : STOREY);
+const FLOOR_COVER = 0.07;
 // How living things move in the wind: sway is how freely, stem the height (above its foot) that stays put.
 const WIND_IN = { tree: { sway: 1, stem: 1.2 }, tallgrass: { sway: 1.8, stem: 0.08 }, flower: { sway: 1.5, stem: 0.08 }, bush: { sway: 0.45, stem: 0.25 }, bush_bare: { sway: 0.45, stem: 0.25 }, kelp: { sway: 1.6, stem: 0.1 } };
 const RADIUS = 3;
@@ -305,10 +314,40 @@ export class Chunks {
     const upper = Array.from({ length: TOP_LEVEL + 1 }, () => []);
     const upperRoofs = upper.map(() => []);
     c.fires = [];
+    c.chests = [];
     const M = this.models;
+    // What stands on a storey of a tile, and how far it covers the sides of the tiles beside it.
+    const objAt = (x, z, level) => (level ? this.world.cell(x, z, level)?.obj : this.world.get(x, z));
+    const floorAt = (x, z, level) => (level ? this.world.cell(x, z, level)?.floor : this.world.getFloor(x, z));
+    const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    // A neighbour standing on higher ground hides nothing; one on lower ground hides less.
+    const sidesOf = (x, z, level, floor = false) => {
+      let any = false;
+      const h = this.gen.tile(x, z).h;
+      const sides = SIDES.map(([dx, dz]) => {
+        const c = Math.max(coverOf(objAt(x + dx, z + dz, level)), floor && floorAt(x + dx, z + dz, level) ? FLOOR_COVER : 0);
+        const there = c && this.gen.tile(x + dx, z + dz);
+        if (!c || there.water) return 0; // in the water things stand on the bed, not at its surface
+        const drop = there.h - h;
+        if (drop > 1e-6 || c + drop <= 0) return 0;
+        any = true;
+        return c + drop;
+      });
+      return any ? sides : undefined;
+    };
+    // The height over a piece on this storey where what stands on the storey above begins, or 0.
+    const lidded = (x, z, level) => {
+      if (level >= TOP_LEVEL) return 0;
+      const above = this.world.cell(x, z, level + 1);
+      return above && (above.floor || FILLS_TILE.has(above.obj?.t)) ? STOREY : 0;
+    };
     // One built piece on an upper storey. Doors and stairs are turned the way they were placed.
-    const piece = (obj, x, z, y, out) => {
+    const piece = (obj, x, z, y, out, level = null) => {
       const px = x + 0.5, pz = z + 0.5;
+      if (level !== null && flush(obj.t) && M.has(obj.t)) {
+        out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: turnOf(obj), sides: sidesOf(x, z, level), coverTop: lidded(x, z, level) });
+        return;
+      }
       if (obj.t === 'gate') out.push({ m: M.get(obj.open ? 'gate_open' : 'gate'), x: px, y, z: pz });
       else if (obj.t === 'door') {
         const model = M.get(obj.open === true ? 'door_open' : 'door_closed');
@@ -327,13 +366,16 @@ export class Chunks {
       const small = obj.t === 'flower' || obj.t === 'tallgrass' || obj.t === 'stick' || obj.t === 'pebble' || obj.t === 'clam' || obj.t === 'glowcap';
       const j = small ? 0.25 : 0;
       const tall = obj.t.startsWith('tree_');
-      const alt = obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
-      list.push({
+      const alt = obj.tier ? obj.t + '@' + obj.tier : obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
+      const placed = {
         m: M.get(obj.t === 'flower' ? 'flower' + (obj.v ?? 0) : M.has(alt) ? alt : obj.t),
         x: px + (hash2(x, z, 93) - 0.5) * j, y, z: pz + (hash2(x, z, 94) - 0.5) * j,
         rot: (hash2(x, z, 91) * 4) | 0, scale: tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3,
         ...WIND_IN[obj.t.startsWith('tree_') && obj.t !== 'tree_dead' ? 'tree' : obj.t],
-      });
+      };
+      list.push(placed);
+      // treasure is picked out with a sheen (render/chestglow.js), so it is listed with how it stands
+      if (isTreasure(obj.t)) c.chests.push({ x: placed.x, y, z: placed.z, rot: placed.rot, scale: placed.scale, model: M.has(alt) ? alt : obj.t, tier: obj.tier ?? 0 });
       if (obj.t === 'glowcap') c.fires.push({ x: px, y, z: pz, lantern: true });
     };
     for (let z = c.cz * CHUNK; z < (c.cz + 1) * CHUNK; z++) {
@@ -350,14 +392,15 @@ export class Chunks {
         const obj = this.world.get(x, z);
         const floor = this.world.getFloor(x, z);
         const roof = this.world.getRoof(x, z);
-        if (roof) roofs.push({ m: M.get(roofItem(roof)), rot: roofTurn(roof), x: x + 0.5, y: this.gen.tile(x, z).h + 1.55, z: z + 0.5 });
+        const roofPiece = (id, y) => ({ m: M.get(roofItem(id)), rot: roofTurn(id), x: x + 0.5, y, z: z + 0.5, cull: !id.startsWith('spire') });
+        if (roof) roofs.push(roofPiece(roof, this.gen.tile(x, z).h + 1.55));
         for (let l = 1; l <= TOP_LEVEL; l++) {
           const cell = this.world.cell(x, z, l);
           if (!cell) continue;
           const base = this.gen.tile(x, z).h + l * STOREY;
-          if (cell.floor && M.has(cell.floor)) upper[l].push({ m: M.get(cell.floor), x: x + 0.5, y: base, z: z + 0.5 });
-          if (cell.obj) piece(cell.obj, x, z, base, upper[l]);
-          if (cell.roof && M.has(roofItem(cell.roof))) upperRoofs[l].push({ m: M.get(roofItem(cell.roof)), rot: roofTurn(cell.roof), x: x + 0.5, y: base + 1.55, z: z + 0.5 });
+          if (cell.floor && M.has(cell.floor)) upper[l].push({ m: M.get(cell.floor), x: x + 0.5, y: base, z: z + 0.5, sides: sidesOf(x, z, l, true) });
+          if (cell.obj) piece(cell.obj, x, z, base, upper[l], l);
+          if (cell.roof && M.has(roofItem(cell.roof))) upperRoofs[l].push(roofPiece(cell.roof, base + 1.55));
         }
         // what is built on a floor of rock in this tile (a hollow's floor, a ledge), at its height
         for (const s of this.world.seatsAt(x, z)) {
@@ -376,7 +419,7 @@ export class Chunks {
         const tile = this.gen.tile(x, z);
         const y = tile.water ? tile.bed : tile.h, px = x + 0.5, pz = z + 0.5;
         const add = (key, extra = {}) => list.push({ m: M.get(key), x: px, y, z: pz, ...extra });
-        if (floor) add(floor);
+        if (floor) add(floor, tile.water ? {} : { sides: sidesOf(x, z, 0, true) });
         if (!obj) continue;
         if (obj.t === 'soil') {
           add(obj.wet ? 'soil_wet' : 'soil');
@@ -396,7 +439,8 @@ export class Chunks {
           if (rotation === 1) list.push({ m: model, x: x + 1, y, z, rot: 3 });
           else list.push({ m: model, x, y, z });
         } else if (obj.placed && obj.t !== 'flower') {
-          add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
+          const built = flush(obj.t) && !tile.water ? { sides: sidesOf(x, z, 0), coverTop: lidded(x, z, 0) } : {};
+          add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });
           if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
           if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
         } else natural(obj, x, z, y);
@@ -452,6 +496,13 @@ export class Chunks {
   fires() {
     const out = [];
     for (const c of this.map.values()) out.push(...c.fires);
+    return out;
+  }
+
+  // Unopened treasure chests in the chunks built, as { x, y, z, rot, scale, model, tier }.
+  chests() {
+    const out = [];
+    for (const c of this.map.values()) if (c.chests) out.push(...c.chests);
     return out;
   }
 }

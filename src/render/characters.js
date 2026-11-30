@@ -6,6 +6,7 @@ import { ENEMY_KINDS } from '../game/game.js';
 import { ANIMAL_RIGS } from './animals.js';
 import { ENEMY_RIGS } from './creatures.js';
 import { WATER_Y } from '../world/worldgen.js';
+import { fishRange } from '../world/fish.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 import { SETS } from '../game/sets.js';
@@ -19,6 +20,9 @@ const mix = (a, b, k) => {
 };
 const AURA_MOTES = 12;
 const EAT_TIME = 1.1, EAT_BITES = 4;
+// seconds: tipping the can over the soil, filling it at the water, and filling the flask then drinking
+export const POUR_TIME = 1.0, FILL_TIME = 1.6, FLASK_FILL_TIME = 2.0;
+const between = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
 const HURT_RED = new THREE.Color(0xff2a2a), HURT_GLOW = new THREE.Color(0x8a0f0f);
 
 const STARTER_VISUALS = {
@@ -396,7 +400,7 @@ export class PlayerModel {
     this.setHeld(id, false);
     this.heldId = null; // so the real held item is restored afterwards
     this.consume = 'eat';
-    this.eating = EAT_TIME;
+    this.eating = this.eatSpan = EAT_TIME;
   }
 
   // Drink animation. 'flask': tip the flask up at the mouth. 'pond': kneel and scoop water with both hands.
@@ -405,7 +409,74 @@ export class PlayerModel {
     this.setHeld(source === 'flask' ? 'flask' : null, false);
     this.heldId = undefined; // force the real held item back afterwards
     this.consume = source;
-    this.eating = EAT_TIME;
+    this.eating = this.eatSpan = EAT_TIME;
+  }
+
+  // Watering: the can held out over the soil and tipped, spout down, while the water runs.
+  startPour() { this.startWaterWork('pour', 'watering_can', POUR_TIME); }
+
+  // Filling at the water's edge: kneel, push the can in on its side until it is full and lift it out
+  // dripping. The flask is dipped the same way, then drunk from. item: 'watering_can' or 'flask'.
+  startFill(item) {
+    if (item === 'flask') this.startWaterWork('fill-flask', 'flask', FLASK_FILL_TIME);
+    else this.startWaterWork('fill-can', 'watering_can', FILL_TIME);
+  }
+
+  startWaterWork(kind, item, span) {
+    this.eating = 0;
+    this.heldId = undefined; // the can is held by its handle as a tool; here it is carried upright
+    this.setHeld(item, false);
+    this.heldId = undefined; // force the real held item back afterwards
+    this.consume = kind;
+    this.eating = this.eatSpan = span;
+  }
+
+  // The pose for startPour and startFill at t (0 -> 1). Leaves this.waterFx saying what the water is
+  // doing, for the effects: { pour, dip, drip }.
+  poseWaterWork(t, lift) {
+    const flask = this.consume === 'fill-flask';
+    let lean, arm, tilt, sip = 0;
+    if (this.consume === 'pour') {
+      // held out over the row, then tipped spout down while it pours, then righted
+      const tip = between(t, 0.12, 0.3) * (1 - between(t, 0.8, 0.94));
+      lean = 0.12 * lift;
+      arm = -1.1 * lift;
+      tilt = 1.0 * tip;
+      this.waterFx = { pour: tip > 0.6, dip: false, drip: false };
+    } else {
+      // kneel at the edge, reach out over the water, and push it under, on its side, to fill
+      const out = flask ? 0.56 : 0.74;
+      const dip = between(t, 0.2, 0.36) * (1 - between(t, out, out + 0.12));
+      sip = flask ? between(t, 0.66, 0.78) * (1 - between(t, 0.93, 1)) : 0;
+      const kneel = lift * (1 - sip);
+      lean = 0.7 * kneel - 0.18 * sip;
+      arm = -(1.25 - 0.4 * dip) * kneel - 1.95 * sip;
+      tilt = (flask ? 1.9 : 1.2) * dip;
+      this.group.position.y -= 0.24 * kneel;
+      this.legL.rotation.x = this.legR.rotation.x = -0.6 * kneel;
+      this.armL.rotation.x = -0.8 * kneel; // the other hand braced on the bank
+      this.armL.rotation.z = 0.3 * kneel;
+      this.waterFx = { pour: false, dip: dip > 0.8, drip: t > out + 0.08 && t < out + 0.3 && sip < 0.3 };
+    }
+    this.group.rotation.x = lean;
+    this.armR.rotation.x = arm;
+    this.armR.rotation.z = -0.55 * sip;
+    this.held.scale.setScalar(flask ? 0.7 : 1.15);
+    this.held.position.set(0.02 * sip, -0.52 + 0.02 * sip, 0.08 + 0.02 * sip);
+    // turned against the arm and the lean, so it stays upright until it is tipped on purpose
+    this.held.rotation.set((tilt - lean - arm) * (1 - sip), flask ? -Math.PI / 4 : -Math.PI / 2, 1.9 * sip);
+  }
+
+  // World positions of the held can's spout (or the flask's neck) and of its middle, into `spout`
+  // and `body`. The spout is its far end along +x, high up, where the voxel can's spout is.
+  waterPoints(spout, body) {
+    const box = this.held.geometry.boundingBox;
+    this.held.updateWorldMatrix(true, false);
+    if (!box) return void spout.copy(body.setFromMatrixPosition(this.held.matrixWorld));
+    const midX = (box.min.x + box.max.x) / 2, midZ = (box.min.z + box.max.z) / 2, h = box.max.y - box.min.y;
+    this.held.localToWorld(body.set(midX, box.min.y + h * 0.4, midZ));
+    if (this.consume === 'fill-flask') this.held.localToWorld(spout.set(midX, box.max.y, midZ));
+    else this.held.localToWorld(spout.set(box.max.x, box.min.y + h * 0.8, midZ));
   }
 
   // Took damage: flash red and flinch.
@@ -527,12 +598,14 @@ export class PlayerModel {
       this.armL.rotation.z = 0; // let the draw arm fall back to the walk pose
       if (!this.heldIsBow) this.held.rotation.y = -Math.PI / 4;
     }
+    this.waterFx = null;
     if (this.eating > 0) {
       this.eating = Math.max(0, this.eating - dt);
-      const t = 1 - this.eating / EAT_TIME; // 0 -> 1 over the animation
+      const t = 1 - this.eating / (this.eatSpan ?? EAT_TIME); // 0 -> 1 over the animation
       const lift = Math.min(1, t / 0.18) * Math.min(1, (1 - t) / 0.12); // raise, hold, lower
       const bite = Math.sin(t * Math.PI * 2 * EAT_BITES); // chomps / gulps while held up
-      if (this.consume === 'pond') {
+      if (this.consume === 'pour' || this.consume === 'fill-can' || this.consume === 'fill-flask') this.poseWaterWork(t, lift);
+      else if (this.consume === 'pond') {
         // kneel forward over the water and scoop it up with both hands
         this.group.rotation.x = 0.75 * lift;
         this.group.position.y -= 0.22 * lift;
@@ -660,6 +733,11 @@ export class VillagerFigures {
       model.group.position.set(v.x, v.y ?? g.ground(v.x, v.z), v.z);
       model.facing = v.dir;
       if (v.archer) model.setDraw(v.draw);
+      // a villager at their trade carries its tool: a hoe, an axe, a hammer, a bow
+      if (!v.guard && this.itemModels) {
+        const tool = v.tool && this.itemModels.get(v.tool) ? v.tool : null;
+        model.setHeld(tool, tool === 'hunting_bow' ? 'bow' : true);
+      }
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
       if (v.role === 'elder' || v.role === 'guildmaster' || v.role === 'wanderer') this.mark(model, questMark(g, v));
@@ -934,11 +1012,10 @@ export class Fish {
     this.list = [];
   }
 
-  // a spot in open sea near (x, z), or null
+  // a spot in open sea, or deep enough river or lake water, near (x, z), or null
   seaSpot(x, z) {
-    const t = this.game.gen.tile(Math.floor(x), Math.floor(z));
-    if (!t.salt || WATER_Y - t.bed < 1.2) return null;
-    return { x, z, y: t.bed + 0.4 + Math.random() * (WATER_Y - t.bed - 0.9) };
+    const range = fishRange(this.game.gen.tile(Math.floor(x), Math.floor(z)));
+    return range ? { x, z, y: range[0] + Math.random() * (range[1] - range[0]) } : null;
   }
 
   hit(f) {

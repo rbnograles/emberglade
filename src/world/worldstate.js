@@ -1,7 +1,7 @@
 import { cropFor } from './crops.js';
 import { ceilingAbove, surfaces } from './columns.js';
 
-export const TOP_LEVEL = 5; // ground plus five upper storeys
+export const TOP_LEVEL = 18; // ground plus eighteen upper storeys: enough for a castle's tallest tower
 const TORCH_CHUNK = 16; // the size of the chunks the land is drawn in
 export const STOREY = 1.5; // height of one storey, the same as a wall
 
@@ -42,7 +42,7 @@ export class WorldState {
     }
     this.roofs = new Map(Object.entries(savedRoofs ?? {}));
     this.seats = new Map(); // "x,z" -> the seats built on in that tile, for finding them quickly
-    // Storeys above the ground: "x,z,level" -> { obj, floor, roof }, for level 1 and 2. The ground
+    // Storeys above the ground: "x,z,level" -> { obj, floor, roof }, for level 1 up to TOP_LEVEL. The ground
     // storey stays in the maps it always used, so worlds saved before upper storeys load unchanged.
     this.upper = new Map();
     for (const [key, cell] of Object.entries(savedUpper ?? {})) {
