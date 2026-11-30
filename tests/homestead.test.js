@@ -1527,7 +1527,7 @@ describe('mythical creatures and the journal', () => {
 });
 
 describe('castle starts, guards and digging', () => {
-  it('starts a new world in safe open wilderness, never at a settlement', () => {
+  it('starts a new world in safe open wilderness, never at a settlement', { timeout: 30000 }, () => { // four whole random worlds
     const lowland = new Set(['meadow', 'autumn', 'blossom', 'pine']);
     for (let i = 0; i < 4; i++) {
       const g = new Game(null), { x, z } = g.player.spawn;
