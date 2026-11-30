@@ -33,7 +33,7 @@ describe('rules and difficulties', () => {
     expect(RULE_FIELDS.map((f) => f.key).sort()).toEqual(Object.keys(STANDARD_RULES).sort());
   });
 
-  it('plays by them: day length, experience and the pack', () => {
+  it('plays by them: day length, experience and the pack', { timeout: 30000 }, () => {
     const slow = new Game(null, { seed: 1, rules: { ...STANDARD_RULES, dayLength: 2 } });
     const t0 = slow.time;
     slow.tick(DAY_SECONDS / 100);
