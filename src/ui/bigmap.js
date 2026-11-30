@@ -854,6 +854,7 @@ export class BigMap {
       else this.marker(site.x, site.z, '#9a92a6', '? ' + k.habitat);
     }
     for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
+    for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color, m.label); // the seals of the Twelve
     // a great creature on the march (or about to break loose), and the castle it is making for
     const dis = g.disasters.current, coming = g.disasters.coming;
     if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Raid: ${dis.name}`, true);

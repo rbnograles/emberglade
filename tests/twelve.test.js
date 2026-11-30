@@ -472,3 +472,51 @@ describe('the guild on the new ladder', () => {
 });
 
 const ENEMY_LEVEL = (kind) => levelOf(kind, MYTHICS[kind]?.tier ?? DENIZENS[kind]?.tier ?? WANDERERS[kind]?.tier);
+
+describe('showing the Twelve', () => {
+  it('marks each site by what is known of it', { timeout: 60000 }, async () => {
+    const g = await afterPrologue();
+    g.twelve.revealed.add('kitsune');
+    takeAll(g, ['griffin']);
+    const byId = Object.fromEntries(g.twelve.marks().map((m) => [m.id, m]));
+    expect(Object.keys(byId).length).toBe(12);
+    expect(byId.griffin.label).toBe('Seal of Sight ✓');
+    expect(byId.kitsune.label).toBe('Kitsune · Seal of Guile');
+    expect(byId.leshy.label).toBe('? Autumn Woods');
+    expect(g.twelve.compassMark()).toMatchObject({ x: g.gen.twelve.get('kitsune').x + 0.5, z: g.gen.twelve.get('kitsune').z + 0.5 });
+  });
+
+  it('shows a site found before Hesper told of them, and no others', { timeout: 60000 }, async () => {
+    const g = await game();
+    g.twelve.revealed.add('troll');
+    expect(g.twelve.marks().map((m) => m.id)).toEqual(['troll']);
+    expect(g.twelve.compassMark()).toBe(null);
+    expect(g.twelve.journalRows().map((r) => r.id)).toEqual(['troll']);
+  });
+
+  it("fills the journal's Seals tab", { timeout: 60000 }, async () => {
+    const g = await afterPrologue();
+    g.twelve.revealed.add('kitsune');
+    takeAll(g, ['griffin']);
+    const rows = g.twelve.journalRows();
+    expect(rows.length).toBe(12);
+    expect(rows.map((r) => r.state).slice(0, 3)).toEqual(['taken', 'revealed', 'unknown']);
+    expect(rows[0].lines).toContain(TWELVE.griffin.text);
+    expect(rows[1].lines).toEqual(['Not yet taken']);
+    expect(rows[2].title).toBe('Somewhere in the Autumn Woods');
+  });
+
+  it("names a Twelve's seal where the journal says where it is", async () => {
+    const { creatureWhere } = await import('../src/ui/journal-facts.js');
+    expect(creatureWhere(MYTHICS.sphinx, LORE.sphinx, true, 'sphinx')).toBe('Guards the Seal of Silence in the Sandy Flats');
+    expect(creatureWhere(MYTHICS.sphinx, LORE.sphinx, false, 'sphinx')).toBe('Something great guards a seal in the Sandy Flats.');
+    expect(creatureWhere(MYTHICS.roc, LORE.roc, true, 'roc')).toBe('Keeps a territory in the Mountains');
+  });
+
+  it('notes on the hover card that a guardian is one of the Twelve', async () => {
+    const { creatureTip } = await import('../src/ui/creature-tip.js');
+    const tip = creatureTip({ kind: 'enemy', entity: { id: 1, kind: 'minotaur', home: 'twelve:minotaur' } }, { day: 5 });
+    expect(tip.kind).toContain('Mythical III creature · Lv 700');
+    expect(tip.note).toBe('One of the Twelve: it guards the Seal of Ways');
+  });
+});

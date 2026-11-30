@@ -5,7 +5,7 @@ import { OBJECTS } from '../world/objects.js';
 import { BIOMES, SEABED } from '../world/biomes.js';
 import { WILDLIFE } from '../game/wildlife.js';
 import { MATERIALS } from '../world/blocks.js';
-import { TIERS, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
+import { TIERS, TIER_NAMES, TWELVE, isGreat, levelOf } from '../game/mythics.js';
 
 // What the journal has to say that can be worked out from the game's own tables, so its pages never
 // fall behind what is really in the game: every vehicle that can be built, how every craftable
@@ -99,9 +99,11 @@ export function creatureSections(kinds) {
   }).filter((s) => s.kinds.length);
 }
 
-// The line under a creature's name: where it is to be met. A great creature keeps a territory.
-export function creatureWhere(spec, lore, known) {
+// The line under a creature's name: where it is to be met. A great creature keeps a territory, and
+// one of the Twelve guards its seal. kind: which creature, for the Twelve.
+export function creatureWhere(spec, lore, known, kind = null) {
   const great = isGreat(spec.tier), land = spec.biome ? `the ${BIOMES[spec.biome].name}` : null;
+  if (spec.twelve && TWELVE[kind]) return known ? `Guards the ${TWELVE[kind].seal} in ${land}` : `Something great guards a seal in ${land}.`;
   if (!known) return great ? `Something great keeps a territory in ${land ?? 'some country'}.` : spec.wanderer ? 'It keeps to no country. Not yet met.' : 'Not yet met.';
   if (great) return `Keeps a territory in ${land ?? 'any country'}`;
   return lore.where ?? `${BIOMES[spec.biome].name}, day and night`;

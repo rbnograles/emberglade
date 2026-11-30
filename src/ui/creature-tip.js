@@ -22,7 +22,7 @@
  */
 import { WILDLIFE } from '../game/wildlife.js';
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, TIER_NAMES, VOLLEYS, isGreat, levelOf, tierName } from '../game/mythics.js';
+import { LORE, TIER_NAMES, TWELVE, VOLLEYS, isGreat, levelOf, tierName } from '../game/mythics.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { VEHICLES } from '../game/vehicle-rules.js';
@@ -240,7 +240,7 @@ export function enemyTip(enemy, portrait = null, game = null) {
     stats,
     wear: maxHp > 0 ? hp / maxHp : undefined,
     traits,
-    note: lore.strong ?? (isGreat(tier) ? 'Great creature.' : ''),
+    note: TWELVE[enemy.kind] ? `One of the Twelve: it guards the ${TWELVE[enemy.kind].seal}` : lore.strong ?? (isGreat(tier) ? 'Great creature.' : ''),
   };
 }
 

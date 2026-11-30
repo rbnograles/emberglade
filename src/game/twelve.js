@@ -13,6 +13,8 @@ export const TWELVE_WAKE = 32; // tiles: a guardian is at its site once the play
 export const TWELVE_REVEAL = 60; // tiles: a site is found on coming this close
 export const CHAPTER_COINS = 120; // what bringing Hesper all twelve seals pays
 const HOME = 'twelve:';
+// map colours: a site not yet found, found, and its seal taken
+const COLOURS = { unknown: '#9a92a6', revealed: '#a070ff', taken: '#ffd24a' };
 const CLOSE = "Twelve seals, and all of them in your keeping. Then it's time I told you where the Titan sleeps.";
 // A guardian's country as the maps name it, and as Hesper says it.
 export const countryName = (id) => BIOMES[MYTHICS[id].biome].name;
@@ -200,6 +202,37 @@ export class Twelve {
     if (this.done) return '';
     if (this.taken.length === TWELVE_ORDER.length) return '?';
     return this.taken.some((id) => !this.heard.includes(id)) ? '!' : '';
+  }
+
+  // ---- what the maps, the compass and the journal show ----
+  // Every site once Hesper has told of them, and any found before that.
+  marks() {
+    const out = [];
+    for (const id of TWELVE_ORDER) {
+      const s = this.sites?.get(id);
+      if (!s || (!this.told && !this.revealed.has(id))) continue;
+      const m = { id, x: s.x + 0.5, z: s.z + 0.5 };
+      if (this.taken.includes(id)) out.push({ ...m, color: COLOURS.taken, label: `${TWELVE[id].seal} ✓` });
+      else if (this.revealed.has(id)) out.push({ ...m, color: COLOURS.revealed, label: `${LORE[id].name} · ${TWELVE[id].seal}` });
+      else out.push({ ...m, color: COLOURS.unknown, label: `? ${countryName(id)}` });
+    }
+    return out;
+  }
+
+  // The compass shows only the next seal, once told.
+  compassMark() {
+    const id = this.told && !this.done ? this.next : null, s = id && this.sites?.get(id);
+    return s ? { x: s.x + 0.5, z: s.z + 0.5, color: this.revealed.has(id) ? COLOURS.revealed : COLOURS.unknown } : null;
+  }
+
+  // The journal's Seals tab: one row to each, in the order of levels, hidden until told or found.
+  journalRows() {
+    return TWELVE_ORDER.filter((id) => this.told || this.revealed.has(id)).map((id) => {
+      const t = TWELVE[id], name = LORE[id].name;
+      if (this.taken.includes(id)) return { id, state: 'taken', title: `${t.seal}: ${name}`, lines: [t.text] };
+      if (this.revealed.has(id)) return { id, state: 'revealed', title: `${t.seal}: ${name}`, lines: ['Not yet taken'] };
+      return { id, state: 'unknown', title: `Somewhere in the ${countryName(id)}`, lines: [] };
+    });
   }
 
   toJSON() {
