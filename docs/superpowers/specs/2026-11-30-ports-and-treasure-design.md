@@ -35,6 +35,10 @@ Landmarks (lighthouse, ruined tower, cottage, pier, shipwreck) are pretty but gi
 - Not in `settlementFor`. Villagers and the map gain a small `portsNear` lookup alongside `landmarksNear`, so quests, disasters and the chart table stay unchanged.
 - The harbourmaster is a villager figure with role `harbourmaster`. He buys raw fish, kelp and pearls, sells rope, planks and boat parts, and holds the cargo board.
 
+### As built
+
+Differences from the plan below: a port's deck is five wide and thirteen long, with a small shed, not forty tiles of coast; the harbourmaster's contracts come through the ordinary job offer in his trade window (one job at a time, like any villager's), not a board of three; the destination is within 900 tiles (every square of the landmark grid in reach is planned once, and 1,800 tiles would stall the first offer); a boat's hold is six (the sailboat is the same boat); and a cargo run pays coins and experience but no guild merit.
+
 ### Cargo contracts
 
 - A board of 3 contracts per port, redrawn each morning, like the guild's: "Carry 3 crates of {goods} to {port}": goods are grain, salt fish, timber, glass or ore; crates are 2 to 6; the destination is another port 120 to 1800 tiles away, with a bearing.

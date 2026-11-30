@@ -9,7 +9,7 @@ import { settings } from '../settings.js';
 import { rankBadge, payLine, stateOf, windowed } from './guild.js';
 import { whereButton } from './where-button.js';
 
-const KINDS = { fetch: 'Gather', slay: 'Slay', deliver: 'Deliver', hunt: 'Hunt', track: 'Trail' };
+const KINDS = { fetch: 'Gather', slay: 'Slay', deliver: 'Deliver', cargo: 'Cargo', hunt: 'Hunt', track: 'Trail' };
 const FROM = { villager: 'Villagers', elder: 'Elders', guild: 'Guild' };
 const SORTS = { high: 'Highest rank', low: 'Lowest rank', near: 'Nearest', ready: 'Ready first' };
 // what was picked, kept while the game runs so the menu opens as it was left

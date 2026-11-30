@@ -64,7 +64,7 @@ export function waysOf(item) {
     ore: Object.values(MATERIALS).find((m) => m.item === item && m.minDepth !== undefined) ?? null,
     recipe: RECIPES.find((r) => r.out === item) ?? null,
     seed: CROPS[item]?.seed ?? null,
-    sellers: Object.keys(ROLES).filter((r) => ROLES[r].sells.some(([id]) => id === item)),
+    sellers: Object.keys(ROLES).filter((r) => r !== 'harbourmaster' && ROLES[r].sells.some(([id]) => id === item)), // (a harbourmaster is at a port, not a village)
   };
   WAYS.set(item, ways);
   return ways;
@@ -239,6 +239,7 @@ function slayGuide(game, q, from) {
 export function whereTo(game, q) {
   const p = game.player, from = { x: p.x, z: p.z };
   if (game.quests.active.has(q.id) && game.quests.ready(q)) return handIn(game, q, from);
+  if (q.type === 'cargo') return spot(from, { x: q.x, z: q.z, name: q.toName, note: `Sail the ${q.n} crates to ${q.toName}`, arrive: 'speak to the harbourmaster with your boat alongside' });
   if (q.type === 'deliver') return spot(from, { x: q.x, z: q.z, name: q.toName, settle: q.to, note: `Give the ${q.guild ? 'letter' : 'parcel'} to anyone in ${q.toName}`, arrive: `give the ${q.guild ? 'letter' : 'parcel'} to anyone here` });
   if (q.type === 'track') return spot(from, { x: q.x, z: q.z, name: 'Trail', note: 'Walk up to the mark to find the trail' });
   if (q.type === 'hunt') {
