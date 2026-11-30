@@ -438,6 +438,9 @@ export class Chunks {
           const model = M.get(obj.open === true ? 'door_open' : 'door_closed');
           if (rotation === 1) list.push({ m: model, x: x + 1, y, z, rot: 3 });
           else list.push({ m: model, x, y, z });
+        } else if (obj.t === 'lostbag') {
+          // the dropped pack is the bag that was worn, standing where it fell
+          add(M.has('lostbag@' + obj.bag) ? 'lostbag@' + obj.bag : 'lostbag', { rot: (hash2(x, z, 91) * 4) | 0 });
         } else if (obj.placed && obj.t !== 'flower') {
           const built = flush(obj.t) && !tile.water ? { sides: sidesOf(x, z, 0), coverTop: lidded(x, z, 0) } : {};
           add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });
