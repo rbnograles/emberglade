@@ -31,7 +31,7 @@ import { buildMenu } from './ui/menu.js';
 import { FrontDoor } from './ui/frontdoor.js';
 import { Creator } from './ui/creator.js';
 import { cropFor } from './world/crops.js';
-import { OBJECTS } from './world/objects.js';
+import { OBJECTS, keepsLeftovers } from './world/objects.js';
 import { WATER_Y } from './world/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
@@ -946,7 +946,7 @@ function useChoice() {
 function usableAt(x, z) {
   const level = game.levelAt(x, z, false);
   const obj = level === null ? null : game.world.getAt(x, z, level);
-  return obj && usable(obj.t) ? { x, z, obj } : null;
+  return obj && (usable(obj.t) || (keepsLeftovers(obj) && obj.items.some(Boolean))) ? { x, z, obj } : null;
 }
 const objectUse = ({ x, z, obj }) => ({ x: x + 0.5, z: z + 0.5, gap: tileGap(x, z, p.x, p.z), label: objectUseVerb(obj), run: () => game.interact(x, z) });
 
@@ -956,7 +956,7 @@ function objectUseVerb(obj) {
   if (obj.t === 'guild_board') return 'Read the board';
   if (obj.t === 'bed') return 'Sleep';
   if (obj.t === 'campfire' || obj.t === 'workbench') return 'Craft';
-  if (obj.t === 'lostbag') return 'Take';
+  if (obj.t === 'lostbag' || keepsLeftovers(obj)) return 'Take';
   if (OBJECTS[obj.t].cache || OBJECTS[obj.t].hoard) return 'Search';
   return 'Open';
 }

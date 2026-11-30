@@ -35,7 +35,7 @@ import { cropFor } from '../world/crops.js';
 import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
 import { FALL_MIN } from '../world/landforms.js';
 import { vineAt } from '../world/vines.js';
-import { OBJECTS } from '../world/objects.js';
+import { OBJECTS, keepsLeftovers } from '../world/objects.js';
 import { isTreasure, chestLoot, chestName } from '../world/chests.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { rangedOf, magicOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
@@ -1674,8 +1674,9 @@ export class Game {
   }
 
   // ---- items ----
-  give(id, n) {
-    if (n <= 0) return;
+  // quiet: no "Inventory full" toast, for a caller that says where the rest went.
+  give(id, n, quiet = false) {
+    if (n <= 0) return 0;
     const left = this.inv.add(id, n);
     const got = n - left;
     if (got > 0) {
@@ -1686,7 +1687,7 @@ export class Game {
       }
       this.record('collect:' + id, got);
     }
-    if (left > 0) this.toast('Inventory full');
+    if (left > 0 && !quiet) this.toast('Inventory full');
     this.emit('inv');
     return got;
   }
@@ -1709,11 +1710,17 @@ export class Game {
   }
 
   giveDrops(drops) {
-    // [item, min, max] or [item, min, max, chance]
+    for (const [id, n] of this.rollDrops(drops)) this.give(id, n);
+  }
+
+  // What drops come to this time, as [[item, n], ...]. drops: [item, min, max] or [item, min, max, chance].
+  rollDrops(drops) {
     const bonus = Math.random() < this.mod('gather') ? 1 : 0; // Bountiful: one extra of the first thing
+    const out = [];
     drops.forEach(([id, min, max, chance = 1], i) => {
-      if (Math.random() < chance) this.give(id, rand(min, max) + (i === 0 ? bonus : 0));
+      if (Math.random() < chance) out.push([id, rand(min, max) + (i === 0 ? bonus : 0)]);
     });
+    return out;
   }
 
   // What worn gear adds, and the stats everything else is worked out from: permanent points plus gear.
@@ -2060,7 +2067,8 @@ export class Game {
   }
 
   // Move everything from an open chest or dropped pack into the inventory; what does not fit stays.
-  // at: {x, z} of the container. An emptied dropped pack is cleared away, as it has no further use.
+  // at: {x, z, l} of the container. An emptied dropped pack is cleared away, as it has no further use,
+  // and an emptied hoard is spent.
   takeAll(from, at = null) {
     const before = from.slots.filter(Boolean).length;
     for (let i = 0; i < from.slots.length; i++) from.moveTo(i, this.inv);
@@ -2072,9 +2080,29 @@ export class Game {
     if (!left && at && lost && lost.x === at.x && lost.z === at.z && this.world.get(at.x, at.z)?.t === 'lostbag') {
       this.world.remove(at.x, at.z, this.day);
       this.player.lost = null;
-    }
+    } else if (!left && at && keepsLeftovers(this.world.getAt(at.x, at.z, at.l ?? 0))) this.spendLeftovers(at.x, at.z, at.l ?? 0);
     this.emit('inv');
     return !left;
+  }
+
+  // What a hoard left behind when the inventory was full (see interact): what fits now comes out,
+  // and when not everything does, it opens on the rest.
+  takeLeftovers(tx, tz, level = 0) {
+    const obj = this.world.getAt(tx, tz, level);
+    if (!keepsLeftovers(obj)) return false;
+    if (!obj.items.some(Boolean)) {
+      this.spendLeftovers(tx, tz, level);
+      this.toast('Nothing left in it');
+    } else if (!this.takeAll(new Inventory(0, obj.items), { x: tx, z: tz, l: level })) {
+      this.emit('open', { what: 'chest', x: tx, z: tz, l: level });
+    }
+    return true;
+  }
+
+  // An emptied hoard is spent, as it would have been had it all fit: an opened chest, or nothing.
+  spendLeftovers(tx, tz, level = 0) {
+    const obj = this.world.getAt(tx, tz, level), def = OBJECTS[obj.t];
+    this.world.setAt(tx, tz, level, { t: def.hoard ? def.opens ?? 'empty' : obj.t });
   }
 
   // Your dropped pack, taken back: what fits comes into the inventory and an emptied pack is gone.
@@ -2874,6 +2902,7 @@ export class Game {
       this.wearTool();
     }
     if (obj.t === 'lostbag' && obj.items?.some(Boolean)) return void this.takePack(tx, tz, level); // its button reads Take
+    if (keepsLeftovers(obj) && obj.items.some(Boolean)) return void this.takeLeftovers(tx, tz, level); // so is a chest's
     if ((obj.t === 'chest' || obj.t === 'cabinet') && obj.items?.some(Boolean)) {
       this.toast(obj.t === 'chest' ? 'Empty the chest first' : 'Open it with F and take your things first');
       return;
@@ -3348,12 +3377,21 @@ export class Game {
       return true;
     }
     if (obj.t === 'ruin_hearth') return this.restoreRuin(tx, tz);
+    if (keepsLeftovers(obj)) return this.takeLeftovers(tx, tz, level);
     if (OBJECTS[obj.t].hoard) {
-      // a one-time treasure: it is gone for good once opened. A chest pays out by its tier.
-      this.world.setAt(tx, tz, level, { t: OBJECTS[obj.t].opens ?? 'empty' });
-      this.toast(chestName(obj, OBJECTS[obj.t].name) + ' opened!');
-      this.giveDrops(isTreasure(obj.t) ? chestLoot(OBJECTS[obj.t].hoard, obj.tier ?? 0) : OBJECTS[obj.t].hoard);
+      // a one-time treasure: it is spent once opened. A chest pays out by its tier, and what the
+      // inventory has no room for stays in it, which then opens on what is left.
+      const def = OBJECTS[obj.t], left = new Inventory(CHEST_SLOTS);
+      this.world.setAt(tx, tz, level, { t: def.opens ?? 'empty' });
+      this.toast(chestName(obj, def.name) + ' opened!');
+      for (const [id, n] of this.rollDrops(isTreasure(obj.t) ? chestLoot(def.hoard, obj.tier ?? 0) : def.hoard)) left.add(id, n - this.give(id, n, true));
       this.record('hoard');
+      const kept = left.slots.filter(Boolean).length;
+      if (kept) {
+        this.world.setAt(tx, tz, level, def.opens ? { t: def.opens, items: left.slots } : { ...obj, items: left.slots });
+        this.toast(`Your inventory is full: ${kept} stack${kept > 1 ? 's' : ''} left in the ${def.opens ? 'chest' : 'hoard'}`);
+        this.emit('open', { what: 'chest', x: tx, z: tz, l: level });
+      }
       return true;
     }
     if (OBJECTS[obj.t].cache) {

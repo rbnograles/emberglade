@@ -113,4 +113,9 @@ export const OBJECTS = {
   soil: { name: 'Soil' },
 };
 
+// A hoard opened with no room in the inventory keeps what did not fit: the opened chest it became,
+// or the hoard itself when it has no opened form. It opens like a chest until emptied.
+const OPENED = new Set(Object.values(OBJECTS).map((d) => d.opens).filter(Boolean));
+export const keepsLeftovers = (obj) => !!obj?.items && (!!OBJECTS[obj.t]?.hoard || OPENED.has(obj.t));
+
 export const CROP_RIPE = 3;
