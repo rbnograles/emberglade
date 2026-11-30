@@ -411,11 +411,21 @@ game.on((type, data) => {
     // Ground tremor from a walking giant, a giant's landscape-breaking attack, or the world crumbling.
     const intensity = Math.max(0.1, Math.min(1, data.intensity ?? 0.5));
     shake = Math.max(shake, Math.min(0.65, 0.14 + intensity * 0.42));
-    if (data.source === 'giant') {
+    if (data.source === 'giant' && data.wet) {
+      // a stride through a river or the shallows: water thrown up round its legs
+      particles.burst(data.x, data.surface + 0.1, data.z, 0xcfeaff, 12);
+      sparks.rise(data.x, data.surface + 0.1, data.z, 0xe8f6ff, 6, 0.5, 1.2);
+      sfx('splash');
+    } else if (data.source === 'giant') {
       const gy = (data.y ?? game.ground(data.x, data.z)) + 0.15;
       particles.burst(data.x, gy, data.z, 0x8f633f, 6);
       sparks.rise(data.x, gy, data.z, 0xc9beae, 4, 0.4, 1.0);
       sfx('stomp');
+    } else if (data.source === 'giant_rampage') {
+      // a bank or hillside broken down in front of a giant on the rampage
+      particles.burst(data.x, data.y + 0.3, data.z, 0x7a5c40, 12);
+      sparks.rise(data.x, data.y + 0.3, data.z, 0xb8b2a8, 6, 0.7, 1.5);
+      sfx('break');
     } else if (data.source === 'giant_attack') {
       const gy = (data.y ?? game.ground(data.x, data.z)) + 0.2;
       particles.burst(data.x, gy, data.z, 0x7a5c40, 14);
