@@ -38,15 +38,17 @@ export class Waypoints {
 
   update(camera, clock) {
     const g = this.game, p = g.player;
+    // the player's own markers, and the spot of the job being followed (see game/guide.js)
+    const marks = g.guide?.mark ? [...g.markers, g.guide.mark] : g.markers;
     for (const [marker, e] of this.shown) {
-      if (g.markers.includes(marker)) continue;
+      if (marks.includes(marker)) continue;
       this.scene.remove(e.group);
       e.group.children[0].material.dispose();
       e.gemMesh.material.dispose();
       e.tag.remove();
       this.shown.delete(marker);
     }
-    for (const marker of g.markers) {
+    for (const marker of marks) {
       const e = this.shown.get(marker) ?? this.add(marker);
       const y = g.ground(marker.x, marker.z);
       e.group.position.set(marker.x, y, marker.z);

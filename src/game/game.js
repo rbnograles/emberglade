@@ -5,6 +5,7 @@ import { Progress, xpFor, killXp, limitMod } from './progress.js';
 import { Actives } from './actives.js';
 import { Guild } from './guild.js';
 import { Quests } from './quests.js';
+import { Guide } from './guide.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
@@ -255,6 +256,7 @@ export class Game {
     this.cursor = null; // stack being carried by the mouse in the inventory panel
     this.goals = new Goals(save?.goals);
     this.quests = new Quests(this, save?.quests); // the jobs villagers have asked for
+    this.guide = new Guide(this); // the job the player has asked to be shown the way on (not saved)
     this.encounters = new Encounters(save?.encounters);
     this.territories = new Territories(this, save?.territories); // where the great creatures keep, and what has befallen them
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
@@ -4199,6 +4201,7 @@ export class Game {
     this.villagers.tick(dt);
     this.law.tick(dt);
     this.quests.tick(dt);
+    this.guide.tick(dt);
     this.territories.tick(dt);
     this.disasters.tick(dt);
     this.encounters.step(this, dt);

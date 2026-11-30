@@ -25,6 +25,7 @@ import { KeeperView } from './render/keeper-view.js';
 import { Waypoints } from './render/waypoints.js';
 import { RESTORATION } from './game/encounters.js';
 import { BigMap } from './ui/bigmap.js';
+import { whereTo } from './game/guide.js';
 import { buildMenu } from './ui/menu.js';
 import { FrontDoor } from './ui/frontdoor.js';
 import { Creator } from './ui/creator.js';
@@ -472,6 +473,13 @@ game.on((type, data) => {
     }));
   }
   if (type === 'survey') bigmap.show(data);
+  // a job clicked in the list or in a window: the world map opens on where it sends the player, and a
+  // job in hand is followed there, with a beam in the world and a pip on the compass
+  if (type === 'showguide') {
+    const q = data.quest, follow = data.follow && game.quests.active.has(q.id);
+    bigmap.show(follow ? game.guide.follow(q) : whereTo(game, q));
+  }
+  if (type === 'guide') hud.refresh();
   if (type === 'restored') {
     game.toast(RESTORATION);
     bigmap.show();
