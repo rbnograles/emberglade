@@ -1,7 +1,7 @@
 import { roofTurn } from './world/castle-roofs.js';
 import * as THREE from 'three';
 import { installControllers } from './ui/controllers.js';
-import { onPress } from './ui/touch-look.js';
+import { onPress, DOUBLE_TAP_MS } from './ui/touch-look.js';
 import { ChestGlow } from './render/chestglow.js';
 import { SkillAim, skillShape } from './render/skillaim.js';
 import { seesTreasure } from './game/classes.js';
@@ -40,7 +40,7 @@ import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { RANK_SETS, RANK_SET } from './game/armour.js';
-import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
+import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf, ASSIST_RANGE } from './game/archery.js';
 import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
@@ -1080,26 +1080,39 @@ const currentTarget = () => (autoAiming() ? autoTarget() : pickTarget());
 // What the Tool button will do right now, for its label on touch screens.
 // On touch, with nothing in reach to hit or pick up, the big button eats or drinks instead.
 // Returns 'eat', 'drink' or null. A hoe keeps its job of tilling the ground ahead, and a shovel or
-// a pickaxe its job of digging it.
+// a pickaxe its job of digging it, and a weapon its job of fighting while a foe is close (foeNear).
+const FOE_NEAR = 10; // tiles: a foe this close keeps a sword the button's; a bow or a staff reaches ASSIST_RANGE
 function touchNeed() {
   if (!touchMode || pickFoe()) return null;
   // what is in the hand decides first: food is for eating, a flask for drinking
   const held = ITEMS[game.held?.id];
   if (held?.food) return 'eat';
   if (held?.flask) return 'drink';
+  if (armed() && foeNear(held.ranged || held.magic ? ASSIST_RANGE : FOE_NEAR)) return null;
   if (target?.reach && objAt(target.x, target.z)) return null;
   if (['hoe', 'shovel', 'pickaxe'].includes(ITEMS[game.held?.id]?.tool)) return null;
   return needAction(game);
+}
+
+// A creature, the keeper or a villager out for the player within `range` tiles, whichever way.
+function foeNear(range) {
+  const near = (e) => Math.hypot(e.x - p.x, e.z - p.z) <= range;
+  const keeper = game.encounters.active;
+  return (!!keeper && near(keeper)) || game.enemies.some(near) || game.villagers.list.some((v) => game.law.hostile(v) && near(v));
 }
 
 function toolVerb() {
   if (pickFoe()) return 'Attack';
   const need = touchNeed();
   if (need) return NEED_LABEL[need];
+  // a bow or a staff only ever shoots, whatever it is pointed at
+  if (rangedOf(game.held) || magicOf(game.held)) return 'Attack';
   if (game.torchUnder(target?.block)) return 'Take torch';
   if (game.minesGround(target?.block) && !game.mineProblem(target.block)) return mineVerb(target.block);
   const obj = target?.reach ? aimedObj(target) : null;
-  return objectToolVerb(ITEMS[game.held?.id]?.tool, obj);
+  const verb = objectToolVerb(ITEMS[game.held?.id]?.tool, obj);
+  // on touch a sword with nothing to work is a swing at the air: name it for what it is for
+  return verb === 'Tool' && touchMode && ITEMS[game.held?.id]?.weapon ? 'Attack' : verb;
 }
 
 // 'Mine' and the hardest thing in the piece a swing would take: 'Mine stone', 'Mine iron ore'.
@@ -1310,11 +1323,18 @@ function cannonAim() {
 
 // A villager aimed at counts as a body here, so the arrow goes for them (and may strike them:
 // aim.person, see Game.shoot).
+// On touch, with no tile just tapped, the shot goes for the foe ahead, else the nearest foe about
+// (one at your back included), else a wild animal ahead: the button fights without a tap to aim it.
 function rangedAim() {
-  const person = aimedPerson();
+  const bodies = game.arrowTargets(aimedPerson());
+  if (autoAiming()) {
+    const fighters = bodies.filter((b) => !b.animal), facing = playerModel.facing;
+    const body = assistTarget(p, facing, fighters) ?? assistTarget(p, facing, fighters, ASSIST_RANGE, Math.PI) ?? assistTarget(p, facing, bodies);
+    if (body) return { ...chestOf(body), person: body.soldier ?? null };
+  }
   raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
-  const body = bodyOnRay(o, d, game.arrowTargets(person));
+  const body = bodyOnRay(o, d, bodies);
   if (body) return { ...chestOf(body), person: body.soldier ?? null };
   return { x: o.x + d.x * 60, y: o.y + d.y * 60, z: o.z + d.z * 60 };
 }
@@ -1521,18 +1541,35 @@ function updateGhost() {
   }
 }
 
-// ---------- touch: a tap on a creature shows its card, kept up while it lasts ----------
+// ---------- touch: a double tap on a creature shows its card, kept up while it lasts ----------
+// A single tap only acts, so firing at a foe does not cover the fight in cards. The card waits out
+// the double-tap time first: a third tap by then is someone hammering at a foe, not asking.
 const INSPECT_MS = 4500;
-let inspected = null; // { hit, until }
+let inspected = null; // { hit, from, until, shown }
 const inspectAnchor = new THREE.Vector3();
-function inspectAt(x, y) {
+// The creature, animal or villager under a screen point that has a card, or null.
+function creatureAt(x, y) {
   camera.updateMatrixWorld();
   const ndc = new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
   const hit = pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize });
-  if (!hit || !creatureTip(hit, game)) return null;
-  inspected = { hit, until: performance.now() + INSPECT_MS };
-  sfx('ui');
-  return hit;
+  return hit && creatureTip(hit, game) ? hit : null;
+}
+function inspectedHit() {
+  if (!inspected) return null;
+  const now = performance.now();
+  if (now > inspected.until) return (inspected = null);
+  return now >= inspected.from ? inspected.hit : null;
+}
+function armed() {
+  const def = ITEMS[game.held?.id];
+  return !!(def?.weapon || def?.ranged || def?.magic);
+}
+// Is a tap on this creature a blow at it? A creature, the keeper or a villager out for the player
+// always; a wild animal only with a weapon in hand. Anything else is left alone.
+function tapStrikes(hit) {
+  if (hit.kind === 'enemy' || hit.kind === 'keeper') return true;
+  if (hit.kind === 'villager') return game.fairGame(hit.entity);
+  return hit.kind === 'animal' && !hit.entity.tame && armed();
 }
 
 // What the cursor (or the crosshair, in first person) is on: the creature, animal or villager whose
@@ -1551,20 +1588,22 @@ function aimHit() {
 }
 // The villager aimed at: soldier, king or townsman. A blow, an arrow or a skill aimed at them is a
 // choice to fight them (meleeFoe, Villagers.aimedAt). On a touch screen, with no cursor to point
-// with, it is the one whose card was just tapped up.
+// with, it is the one whose card was just double-tapped up.
 function aimedPerson() {
-  const hit = touchMode ? (inspected && performance.now() <= inspected.until ? inspected.hit : null) : aimHit();
+  const hit = touchMode ? inspectedHit() : aimHit();
   return hit?.kind === 'villager' && game.villagers.list.includes(hit.entity) ? hit.entity : null;
 }
 
 const controllers = installControllers(canvas, {
-  // a tap on the world acts on that spot at once, as a click would; on a creature it shows what it
-  // is, and strikes it only if it is a foe
-  tap: (x, y) => {
+  // a tap on the world acts on that spot at once, as a click would; on a creature it strikes it only
+  // if it is a foe (tapStrikes), and a double tap shows what it is
+  tap: (x, y, taps = 1) => {
     if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
-    const seen = inspectAt(x, y);
+    const seen = creatureAt(x, y), now = performance.now();
+    if (taps > 2 && inspected && now < inspected.from) inspected = null;
+    else if (taps === 2 && seen) inspected = { hit: seen, from: now + DOUBLE_TAP_MS, until: now + DOUBLE_TAP_MS + INSPECT_MS, shown: false };
     mouse.set(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight);
-    if (seen && seen.kind !== 'enemy' && seen.kind !== 'keeper') return;
+    if (seen && !tapStrikes(seen)) return;
     // with something to build or launch in hand, a tap puts it right there
     if (holdingBuildable() || ITEMS[game.held?.id]?.vehicle) {
       tapHold = 4; // and that tile stays the aim for a while, for the Place button
@@ -1677,11 +1716,16 @@ setWorldHover(({ x, y, hasPointer }) => {
   if (paused || drag) return hide();
   if (front.open || bigmap.open || panels.open || sheet.open || journal.open) return hide();
   if (touchMode) {
-    // no cursor to hover with: the creature last tapped, its card above it while it lasts
-    const hit = inspected?.hit;
-    if (!hit || performance.now() > inspected.until || !hit.root?.parent || !hit.root.visible) {
+    // no cursor to hover with: the creature last double-tapped, its card above it while it lasts
+    const hit = inspectedHit();
+    if (!hit) return hide();
+    if (!hit.root?.parent || !hit.root.visible) {
       inspected = null;
       return hide();
+    }
+    if (!inspected.shown) {
+      inspected.shown = true;
+      sfx('ui');
     }
     const tip = creatureTip(hit, game, { portrait: worldPortrait });
     if (!tip) return hide();
