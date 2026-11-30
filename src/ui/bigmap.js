@@ -753,11 +753,11 @@ export class BigMap {
       // lighthouses, ruined towers and piers, in teal
       for (const lm of g.gen.landmarksNear(this.cx, this.cz, Math.min(800, Math.hypot(reachX, reachZ)))) { // planned once each: not a whole continent at a time
         if (Math.abs(lm.x - this.cx) > reachX || Math.abs(lm.z - this.cz) > reachZ) continue;
-        this.marker(lm.x, lm.z, '#5fd0c4', lm.name);
+        this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? 'Restored Tower' : lm.name);
       }
     }
     if (this.survey) this.marker(this.survey.x, this.survey.z, '#ffd24a', this.survey.name);
-    g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, 'Marker ' + (i + 1), true));
+    g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true));
     this.marker(p.x, p.z, '#ffffff', 'You');
   }
 }

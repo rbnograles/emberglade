@@ -4,7 +4,8 @@ import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor, killXp, limitMod } from './progress.js';
 import { Actives } from './actives.js';
 import { Guild } from './guild.js';
-import { Quests } from './quests.js';
+import { Quests, bearing } from './quests.js';
+import { ruinWhole } from '../world/landmarks.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
@@ -150,6 +151,7 @@ export const heightOfKind = (kind) => Math.min(6, 1.5 * (ENEMY_KINDS[kind]?.size
 // The step a walker takes: the ledge it clambers up, the drop it makes, and the room over its head.
 const stepOf = (kind) => ({ up: CLIMB, down: DROP, height: heightOfKind(kind) });
 const STEP_OFF = { up: 1.5, down: 1.5, height: 1.5 }; // the floor beside a mount that someone steps off onto
+const RUIN_STONE = 30, RUIN_WOOD = 15, RUIN_XP = 60; // what it takes to restore a ruined tower, and what it pays
 const CLIMB_SPEED = 1.6; // tiles a second up a vine
 const CLIMB_SECONDS = 20; // seconds of climbing on full stamina
 const HUNT_HEIGHT = 6; // a creature does not hunt someone this much higher or lower than itself
@@ -185,6 +187,7 @@ export class Game {
     this.gen = new Worldgen(this.seed, made?.worldType);
     // a world saved before landmarks may have been built on where one would stand: it has none
     if (save && !save.landmarks) this.gen.noLandmarks = true;
+    for (const key of save?.restored ?? []) this.gen.restored.add(key);
     if (save && !save.roads) this.gen.noRoads = true; // a world saved before the highways may be built across them
     // who the player is in this world: null for a world from before characters were made
     this.character = normalizeCharacter(made?.character);
@@ -474,7 +477,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),
@@ -2875,6 +2878,7 @@ export class Game {
     if (def?.food) return void this.eatHeld();
     if (def?.armor) return void this.wear(this.selected);
     if (def?.flask) return void this.drinkWater();
+    if (def?.map) return void this.readMap();
     if (def?.vehicle) return void this.launch(tx, tz);
     // a block overhead or in a cliff face is not the tile `hasTarget` speaks for
     if (held?.id === 'torch' && block) return void this.placeTorch(block);
@@ -2961,6 +2965,56 @@ export class Game {
     this.interact(tx, tz);
   }
 
+  // Read a treasure map: mark the nearest cache that has not been opened yet, within 400 tiles. The map
+  // is used up only when there is one to find.
+  readMap() {
+    const p = this.player;
+    let best = null;
+    for (const lm of this.gen.landmarksNear(p.x, p.z, 400)) {
+      const c = this.gen.cacheFor(lm);
+      if (!c || this.world.get(c.x, c.z)?.t !== 'treasure_chest') continue; // none, or already opened
+      if (this.markers.some((m) => m.treasure && m.x === c.x + 0.5 && m.z === c.z + 0.5)) continue; // already marked
+      const d = Math.hypot(c.x + 0.5 - p.x, c.z + 0.5 - p.z);
+      if (!best || d < best.d) best = { c, d };
+    }
+    if (!best) {
+      this.toast('The map shows nothing you have not found already');
+      return;
+    }
+    this.inv.removeAt(this.selected, 1);
+    if (this.markers.length >= MARKER_COLORS.length) this.markers.shift();
+    this.markers.push({ x: best.c.x + 0.5, z: best.c.z + 0.5, color: '#ffd24a', treasure: true });
+    this.toast(`Buried treasure ${Math.round(best.d)} tiles to the ${bearing(p.x, p.z, best.c.x, best.c.z)}: it is marked on the map`);
+    this.emit('inv');
+  }
+
+  // The cold hearth of a ruined tower: with stone, wood and a light, the tower is built again, as
+  // pieces the player could have laid, so that it stands, saves and breaks like anything built.
+  restoreRuin(tx, tz) {
+    const lm = this.gen.landmarkAt(tx, tz);
+    if (lm?.kind !== 'ruin' || this.gen.restored.has(lm.key)) return false;
+    const lit = this.held && (this.held.id === 'torch' || this.held.id === 'lantern');
+    if (this.inv.count('stone') < RUIN_STONE || this.inv.count('wood') < RUIN_WOOD || !lit) {
+      this.toast(`To restore the tower: ${RUIN_STONE} stone and ${RUIN_WOOD} wood in your pack, and a torch or lantern in your hand`);
+      return true;
+    }
+    this.inv.remove('stone', RUIN_STONE);
+    this.inv.remove('wood', RUIN_WOOD);
+    for (const [key, cell] of ruinWhole()) {
+      const [dx, dz] = key.split(',').map(Number), x = lm.x + dx, z = lm.z + dz;
+      for (const [level, c] of [[0, cell], ...Object.entries(cell.up ?? {}).map(([l, u]) => [+l, u])]) {
+        if (c.floor) this.world.setFloor(x, z, c.floor, level);
+        if (c.obj && !(level === 1 && dx === 0 && dz === 0)) this.world.setAt(x, z, level, { ...c.obj }); // the chest on the beam stays as it is
+        if (c.roof) this.world.setRoof(x, z, c.roof, level);
+      }
+    }
+    this.gen.restored.add(lm.key);
+    this.gainXp(RUIN_XP);
+    this.toast('The tower stands again. Its hearth is lit, and the night keeps its distance');
+    this.emit('inv');
+    return true;
+  }
+
   // ---- E: use a placed object ----
   interact(tx, tz) {
     const level = this.levelAt(tx, tz, false); // the floor of that tile the player could step to
@@ -2982,9 +3036,10 @@ export class Game {
       else this.toast('No other settlement charted within 2,000 tiles');
       return true;
     }
+    if (obj.t === 'ruin_hearth') return this.restoreRuin(tx, tz);
     if (OBJECTS[obj.t].hoard) {
       // a one-time treasure: it is gone for good once opened. A chest pays out by its tier.
-      this.world.set(tx, tz, { t: OBJECTS[obj.t].opens ?? 'empty' });
+      this.world.setAt(tx, tz, level, { t: OBJECTS[obj.t].opens ?? 'empty' });
       this.toast(chestName(obj, OBJECTS[obj.t].name) + ' opened!');
       this.giveDrops(isTreasure(obj.t) ? chestLoot(OBJECTS[obj.t].hoard, obj.tier ?? 0) : OBJECTS[obj.t].hoard);
       this.record('hoard');
@@ -3059,6 +3114,7 @@ export class Game {
   enemyCanStand(x, z, r = 0.3, y = null) {
     const tx = Math.floor(x), tz = Math.floor(z), t = this.gen.tile(tx, tz);
     if (t.lava) return false; // nothing walks into lava
+    if (this.gen.litNear(tx, tz)) return false; // nor into the light of a lighthouse or a restored tower
     const st = this.gen.settlementAt(tx, tz);
     if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
     // a built floor keeps them off: on the surface, or on the floor of rock it was laid on
@@ -3344,6 +3400,8 @@ export class Game {
       const strikeAt = reachOf(e.kind);
       // daylight burns the night creatures away, unless there is rock over them
       if (!night && !sea && !roams && !this.world.coveredAt(Math.floor(e.x), Math.floor(e.z), e.y)) e.hp -= dt * 3;
+      // and so does the light of a lighthouse, or of a tower restored, on one that was inside it already
+      if (!sea && !e.disaster && !e.home && this.gen.litNear(Math.floor(e.x), Math.floor(e.z))) e.hp -= dt * 3;
       if (e.poison > 0) {
         // venom or fire from an enhanced weapon: a point of damage a second, and the kill still counts
         e.poison -= dt;
