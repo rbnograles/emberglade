@@ -235,7 +235,7 @@ const creatureMarker = createHoverMarker();
 scene.add(creatureMarker);
 
 const hud = new Hud(game);
-// the six actives chosen in the sheet, on their keys and tappable
+// the nine actives chosen in the sheet, on their keys and tappable
 const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e));
 // on touch the same six sit on a pad that swaps places with the action buttons; an empty one opens the sheet
 const touchSkillBar = new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()));

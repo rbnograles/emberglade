@@ -33,7 +33,7 @@ export function outfitSummary(slot) {
 }
 
 // The character sheet: level and experience, then two pages: the stats to spend points on, and the
-// skill tree with its eight branches and the six keys of the skill bar.
+// skill tree with its eight branches and the nine keys of the skill bar.
 export class Sheet {
   constructor(game) {
     this.game = game;
@@ -206,7 +206,7 @@ export class Sheet {
     info.append(reset);
     top.append(info);
 
-    // the six keys of the skill bar
+    // the nine keys of the skill bar
     const bar = el('div', 'loadout');
     for (let i = 0; i < SKILL_SLOTS; i++) {
       const id = pr.bar[i];

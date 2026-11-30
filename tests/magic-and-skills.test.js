@@ -5,7 +5,10 @@ import { magicOf, inBody } from '../src/game/archery.js';
 import { RECIPES, matchRecipe, layout } from '../src/game/crafting.js';
 import { fits } from '../src/game/enhance.js';
 import { categoryOf } from '../src/ui/panels.js';
-import { INVOCATIONS, RANK_ARTS, NODE, MOD_LIMITS, describe as describeNode } from '../src/game/skilltree.js';
+import { INVOCATIONS, RANK_ARTS, NODE, MOD_LIMITS, SKILL_SLOTS, describe as describeNode } from '../src/game/skilltree.js';
+import { Progress } from '../src/game/progress.js';
+import { SKILL_KEYS } from '../src/ui/skillbar.js';
+import { DEFAULT_KEYS } from '../src/settings.js';
 import { hitRadiusOf, bodyOf, ENEMY_KINDS } from '../src/game/game.js';
 import { WEAK_TAKES } from '../src/game/actives.js';
 import { levelOf } from '../src/game/mythics.js';
@@ -482,6 +485,18 @@ describe('area skills, and how they are aimed', () => {
         if (key in MOD_LIMITS) expect(Math.max(...[v].flat()), `${node.id}.${key}`).toBeLessThanOrEqual(MOD_LIMITS[key]);
       }
     }
+  });
+
+  it('has nine skill keys, none bound twice, and a six-key save loads onto the first six', () => {
+    expect(SKILL_SLOTS).toBe(9);
+    expect(SKILL_KEYS.map((k) => DEFAULT_KEYS[k])).toEqual(['KeyZ', 'KeyG', 'KeyH', 'KeyB', 'KeyN', 'KeyY', 'KeyU', 'KeyI', 'KeyO']);
+    const bound = Object.values(DEFAULT_KEYS);
+    expect(new Set(bound).size).toBe(bound.length);
+    const pr = new Progress({ level: 50, skills: { fireball: 1, dash: 1 }, bar: ['fireball', null, null, null, null, 'dash'] });
+    expect(pr.bar).toEqual(['fireball', null, null, null, null, 'dash', null, null, null]);
+    expect(pr.assign(8, 'fireball')).toBe(true);
+    expect(pr.bar[8]).toBe('fireball');
+    expect(pr.bar[0]).toBe(null);
   });
 
   it('draws each area skill\'s real shape at the rank held', () => {

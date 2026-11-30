@@ -63,7 +63,7 @@ export class Progress {
     // stat points a class starts with, on top of the one earned at every level
     this.bonus = Math.max(0, Math.min(10, Math.floor(saved.bonus ?? 0)));
     this.stats = Object.fromEntries(Object.keys(STATS).map((id) => [id, Math.max(0, Math.min(this.cap(id), Math.floor(saved.stats?.[id] ?? 0)))]));
-    // the skill bar: the actives on its six keys
+    // the skill bar: the actives on its nine keys (a save from before has six, and the rest start empty)
     this.bar = Array.from({ length: SKILL_SLOTS }, (_, i) => {
       const id = saved.bar?.[i];
       return NODE[id]?.active && (this.ranks.has(id) || NODE[id].granted) ? id : null;

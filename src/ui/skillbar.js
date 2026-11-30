@@ -1,4 +1,4 @@
-// The skill bar: the six actives chosen in the character sheet, on their keys, with their cooldowns
+// The skill bar: the nine actives chosen in the character sheet, on their keys, with their cooldowns
 // sweeping down and the ones there is not mana for dimmed. Pressing a slot readies it to aim.
 import { NODE, SKILL_SLOTS, branchOf } from '../game/skilltree.js';
 import { settings, keyName } from '../settings.js';

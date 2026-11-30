@@ -4,8 +4,8 @@ const KEY = 'emberglade-settings';
 export const DEFAULT_KEYS = {
   up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', jump: 'Space',
   inventory: 'Tab', eat: 'KeyC', drink: 'KeyX', use: 'KeyF', camLeft: 'KeyQ', camRight: 'KeyE', camReset: 'KeyR', map: 'KeyM', sheet: 'KeyK', journal: 'KeyJ', jobs: 'KeyL', rotate: 'KeyT',
-  // the six keys of the skill bar
-  skill1: 'KeyZ', skill2: 'KeyG', skill3: 'KeyH', skill4: 'KeyB', skill5: 'KeyN', skill6: 'KeyY',
+  // the nine keys of the skill bar
+  skill1: 'KeyZ', skill2: 'KeyG', skill3: 'KeyH', skill4: 'KeyB', skill5: 'KeyN', skill6: 'KeyY', skill7: 'KeyU', skill8: 'KeyI', skill9: 'KeyO',
 };
 
 import { DEFAULT_LOOK, normalizeLook } from './game/looks.js';
@@ -15,7 +15,7 @@ export const KEY_LABELS = {
   up: 'Move up', down: 'Move down', left: 'Move left', right: 'Move right', sprint: 'Sprint', jump: 'Jump',
   inventory: 'Inventory / craft', eat: 'Eat', drink: 'Drink', use: 'Use (bed, chest...)',
   camLeft: 'Turn view left', camRight: 'Turn view right', camReset: 'Reset view', map: 'World map', sheet: 'Character sheet', journal: 'Journal', jobs: 'Jobs', rotate: 'Turn what you are placing',
-  skill1: 'Skill 1', skill2: 'Skill 2', skill3: 'Skill 3', skill4: 'Skill 4', skill5: 'Skill 5', skill6: 'Skill 6',
+  skill1: 'Skill 1', skill2: 'Skill 2', skill3: 'Skill 3', skill4: 'Skill 4', skill5: 'Skill 5', skill6: 'Skill 6', skill7: 'Skill 7', skill8: 'Skill 8', skill9: 'Skill 9',
 };
 
 function load() {

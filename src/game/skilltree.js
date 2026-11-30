@@ -237,7 +237,7 @@ export const NODE = Object.fromEntries([...NODES, ...EX_ARTS, ...RANK_ARTS, ...I
 export const ACTIVES = [...NODES, ...INVOCATIONS].filter((n) => n.active);
 // The branch a node belongs to: one of the tree's, Invocations, Rank arts, or the EX arts.
 export const branchOf = (node) => BRANCHES[node?.branch] ?? (node?.branch === 'invocations' ? INVOCATIONS_BRANCH : node?.branch === 'rank_arts' ? RANK_BRANCH : EX_BRANCH);
-export const SKILL_SLOTS = 6;
+export const SKILL_SLOTS = 9;
 
 // A value of an active at a rank: arrays are per rank (1 to 3), anything else the same at every rank.
 export const atRank = (v, rank) => (Array.isArray(v) ? v[Math.max(0, Math.min(v.length, rank) - 1)] : v);
