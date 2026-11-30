@@ -39,6 +39,7 @@ import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { FarLand } from './render/farland.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
+import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
@@ -177,6 +178,7 @@ const sparks = new Sparks(scene);
 const fires = new Fires(scene);
 const animals = new Animals(scene, game, models);
 const folk = new VillagerFigures(scene, game, itemModels);
+const campSmoke = new CampSmoke(scene, game);
 const enemies = new Enemies(scene, game, models);
 const defences = new Defences(scene, game); // castle tower weapons, and the arrows and cannon balls they loose
 const fish = new Fish(scene, game, models.get('fish'));
@@ -1775,6 +1777,7 @@ function step(dt) {
   }
   animals.update(dt, clock);
   folk.update(dt);
+  campSmoke.update(dt);
   enemies.update(dt, clock);
   defences.update(dt, clock);
   keeperView.update(clock);
