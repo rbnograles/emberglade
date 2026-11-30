@@ -1079,6 +1079,42 @@ describe('game rules', () => {
     expect(opened).toEqual([]); // all of it fitted, so nothing to choose from
   });
 
+  it('leaves one worn armour piece in the pack when you faint, never the bag', () => {
+    const g = newGame();
+    const p = g.player;
+    const HEAD = ARMOR_SLOTS.indexOf('head'), BODY = ARMOR_SLOTS.indexOf('body'), FEET = ARMOR_SLOTS.indexOf('feet');
+    const BACK = ARMOR_SLOTS.indexOf('back');
+    g.armor.slots[HEAD] = { id: 'iron_helmet', n: 1, d: 40 };
+    g.armor.slots[BODY] = { id: 'iron_chestplate', n: 1 };
+    g.armor.slots[FEET] = { id: 'iron_boots', n: 1 };
+    g.armor.slots[BACK] = { id: 'trail_pack', n: 1 };
+    g.updateCapacity();
+    Object.assign(p, { x: 6.5, z: 6.5 });
+    const seen = [];
+    g.on((type, e) => type === 'toast' && seen.push(e));
+    g.hurt(999); // nothing in the pack: the armour alone is reason enough to leave one
+    const left = [HEAD, BODY, FEET].filter((i) => !g.armor.slots[i]);
+    expect(left).toHaveLength(1);
+    expect(g.armor.slots[BACK].id).toBe('trail_pack');
+    const bag = g.world.get(p.lost.x, p.lost.z);
+    const shed = bag.items.filter(Boolean);
+    expect(shed).toHaveLength(1);
+    expect(shed[0].id).toMatch(/^iron_/);
+    if (shed[0].id === 'iron_helmet') expect(shed[0].d).toBe(40); // it keeps its wear
+    expect(seen.some((t) => t.text.includes(`your ${ITEMS[shed[0].id].name.toLowerCase()}`))).toBe(true);
+  });
+
+  it('keeps every armour piece on when the rules keep the pack', () => {
+    const g = newGame();
+    g.rules.keepPack = true;
+    const HEAD = ARMOR_SLOTS.indexOf('head');
+    g.armor.slots[HEAD] = { id: 'iron_helmet', n: 1 };
+    Object.assign(g.player, { x: 6.5, z: 6.5 });
+    g.hurt(999);
+    expect(g.armor.slots[HEAD].id).toBe('iron_helmet');
+    expect(g.player.lost).toBeFalsy();
+  });
+
   it('takes what fits from a dropped pack and opens it on the rest', () => {
     const g = newGame();
     const items = Array(27).fill(null);

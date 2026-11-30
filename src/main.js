@@ -545,7 +545,7 @@ game.on((type, data) => {
     // fainting moves you, so it is spelled out in a notice that has to be dismissed
     setTimeout(() => ask({
       title: 'You fainted',
-      text: `You were hurt too badly to go on, and woke the next morning at ${data.wake}.` + (data.dropped ? ' Your pack is where you fell: the red dot on the map.' : '') + ' Hunger and thirst alone never do this.',
+      text: `You were hurt too badly to go on, and woke the next morning at ${data.wake}.` + (data.dropped ? ` Your pack${data.piece ? `, with your ${data.piece} in it,` : ''} is where you fell: the red dot on the map.` : '') + ' Hunger and thirst alone never do this.',
       yes: 'Get up',
     }), 900);
   }

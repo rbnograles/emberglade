@@ -4419,12 +4419,15 @@ export class Game {
     if (!this.invulnerable && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: 1 + this.mod('regen'), heart: this.heart })) this.faint();
   }
 
-  // Everything outside the hotbar is left in a pack where you fell (hotbar and worn items stay with you).
-  // The pack looks like the bag on your back, so it remembers which bag that was.
+  // Everything outside the hotbar is left in a pack where you fell (the hotbar stays with you), and
+  // with it one piece of the armour you wear (head, body or feet, at random), first in the pack. The
+  // bag on your back stays on: the pack looks like it, so it remembers which bag that was.
   dropPack() {
     const p = this.player, px = Math.floor(p.x), pz = Math.floor(p.z);
     const carried = this.inv.slots.slice(HOTBAR).filter(Boolean);
-    if (!carried.length) return false;
+    const armour = ARMOR_SLOTS.flatMap((k, i) => (k !== 'back' && this.armor.slots[i] ? [i] : []));
+    const shed = armour.length ? armour[Math.floor(Math.random() * armour.length)] : -1;
+    if (!carried.length && shed < 0) return false;
     const worn = this.armor.slots[ARMOR_SLOTS.indexOf('back')];
     for (let r = 0; r <= 3; r++) {
       for (let z = pz - r; z <= pz + r; z++) {
@@ -4432,6 +4435,10 @@ export class Game {
           const t = this.gen.tile(x, z);
           if (this.world.get(x, z) || t.water || this.aboveBank(t, p.y)) continue;
           const items = Array(27).fill(null);
+          if (shed >= 0) {
+            carried.unshift(this.armor.slots[shed]);
+            this.armor.slots[shed] = null;
+          }
           carried.forEach((s, i) => (items[i] = s));
           for (let i = HOTBAR; i < this.inv.slots.length; i++) this.inv.slots[i] = null;
           this.world.set(x, z, { t: 'lostbag', placed: true, items, ...(worn && { bag: worn.id }) });
@@ -4459,7 +4466,10 @@ export class Game {
       delete ridden.landing;
     }
     p.riding = null;
+    const wornBefore = [...this.armor.slots];
     const dropped = this.rules.keepPack ? false : this.dropPack();
+    const shed = wornBefore.find((s, i) => s && !this.armor.slots[i]);
+    const piece = shed ? ITEMS[shed.id].name.toLowerCase() : null;
     const destination = this.wakeCheckpoint();
     const wake = { camp: 'your campsite', morning: 'your morning camp', sleep: 'your bed', start: 'your original start' }[destination.kind];
     p.health = 6 * this.heart;
@@ -4480,8 +4490,8 @@ export class Game {
     this.story.faint(); // before the dawn it wakes to, so that night does not count
     this.startDay('faint');
     this.toast(dropped
-      ? `You fainted and woke at ${wake}. Your pack is where you fell (red dot on the map)`
+      ? `You fainted and woke at ${wake}. Your pack${piece ? ` and your ${piece}` : ''} ${piece ? 'are' : 'is'} where you fell (red dot on the map)`
       : `You fainted and woke at ${wake} the next morning`);
-    this.emit('faint', { wake, dropped });
+    this.emit('faint', { wake, dropped, piece });
   }
 }
