@@ -35,7 +35,8 @@ function lighthouse() {
   plan.at(0, 0).obj = placed('table');
   plan.up(0, 0, TOP).obj = placed('lantern');
   for (const [x, z] of [[1, 1], [-1, -1]]) plan.up(x, z, TOP).obj = placed('lamp');
-  plan.up(1, -1, TOP - 1).obj = placed('chest');
+  plan.up(-1, -1, TOP - 1).obj = placed('treasure_chest', { tier: 2 }); // off the tile where the stair below comes out
+  plan.up(-1, 1, TOP - 1).obj = placed('bed'); // the keeper's bed: sleeping here is safe
   return plan.cells;
 }
 
@@ -55,9 +56,23 @@ function ruin(rand) {
   // a stair to the one beam left, and the chest on it
   plan.at(1, 0).obj = placed('stone_stairs', { rotation: 3 });
   for (const [x, z] of [[1, -1], [0, -1], [0, 0], [-1, 0]]) plan.up(x, z, 1).floor = 'wood_floor';
-  plan.up(0, 0, 1).obj = placed('chest');
-  plan.at(0, 1).obj = placed('campfire');
+  plan.up(0, 0, 1).obj = placed('treasure_chest', { tier: 1 });
+  plan.at(0, 1).obj = placed('ruin_hearth'); // a cold hearth: lit again with stone and wood, it restores the tower
   plan.at(-1, 1).obj = placed('planter');
+  return plan.cells;
+}
+
+// The ruined tower as it was before it fell, with a hearth lit, a bed, a chest and lanterns: what the
+// player lays down in its place when they restore it (see Game.restoreRuin). Cells keyed "dx,dz" as in a plan.
+export function ruinWhole() {
+  const plan = new Plan(), TOP = 3;
+  roundTower(plan, 0, 0, 2, TOP, { wall: 'stone_wall', spire: 'spire_2', doors: [[0, 2, 0]] });
+  plan.at(-1, 1).obj = placed('campfire'); // beside the door's way in, not in it, and off the stairs and their feet
+  plan.up(0, 1, 1).obj = placed('bed'); // and the bed off the way from the first stair to the second
+  plan.up(1, 1, 1).obj = placed('chest');
+  plan.up(-1, 1, 1).obj = placed('lantern');
+  plan.up(1, 1, 2).obj = placed('lantern');
+  plan.up(-1, -1, TOP).obj = placed('lantern');
   return plan.cells;
 }
 
@@ -89,7 +104,7 @@ function wreck(rand) {
       if (edge && rand() > 0.3) c.obj = placed('wood_wall');
     }
   }
-  plan.at(-1, 0).obj = placed('chest');
+  plan.at(-1, 0).obj = placed('treasure_chest', { tier: 2 });
   plan.at(1, 0).obj = placed('fence');
   return plan.cells;
 }
