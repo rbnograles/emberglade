@@ -1,5 +1,5 @@
 // Levels, stat points and the skill tree. Pure rules: the Game asks this what the player's bonuses are.
-import { NODE, NODES, MOD_LIMITS, SKILL_SLOTS } from './skilltree.js';
+import { NODE, NODES, EX_ARTS, MOD_LIMITS, EX_LIMITS, SKILL_SLOTS } from './skilltree.js';
 import { DENIZEN_XP } from './mythics.js';
 export { BRANCHES, NODES as SKILLS, SKILL_SLOTS } from './skilltree.js';
 
@@ -37,10 +37,16 @@ export const xpToNext = (level) => (level < 100 ? 20 + level * 10 : 1020 + (leve
 
 // The modifiers the tree's ranks (and an active's buffs) add up: every key starts at nothing.
 export const emptyMods = () => ({});
-export const limitMod = (key, value) => (key in MOD_LIMITS ? Math.min(MOD_LIMITS[key], value) : value);
+// lifted: Limitless (an EX art) is held, and the higher EX_LIMITS apply instead.
+export const limitMod = (key, value, lifted = false) => {
+  const limits = lifted ? EX_LIMITS : MOD_LIMITS;
+  return key in limits ? Math.min(limits[key], value) : value;
+};
 
 export class Progress {
-  constructor(saved = {}) {
+  // arts: the EX arts are held from the start (a save at guild rank EX), so that the stat caps Limitless
+  // raises are in force before the saved stats are held to them.
+  constructor(saved = {}, { arts = false } = {}) {
     this.level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(saved.level ?? 1) || 1));
     this.xp = Math.max(0, saved.xp ?? 0);
     // ranks held: a save from before ranks lists the ids it has, each at rank one
@@ -51,33 +57,43 @@ export class Progress {
       for (const [id, r] of Object.entries(skills)) if (NODE[id] && r >= 1) this.ranks.set(id, Math.min(NODE[id].ranks, Math.floor(r)));
     }
     this._mods = null;
+    this.arts = !!arts; // the EX arts are held: the guild rank is EX (see grant)
     // stat points a class starts with, on top of the one earned at every level
     this.bonus = Math.max(0, Math.min(10, Math.floor(saved.bonus ?? 0)));
     this.stats = Object.fromEntries(Object.keys(STATS).map((id) => [id, Math.max(0, Math.min(this.cap(id), Math.floor(saved.stats?.[id] ?? 0)))]));
     // the skill bar: the actives on its six keys
     this.bar = Array.from({ length: SKILL_SLOTS }, (_, i) => {
       const id = saved.bar?.[i];
-      return NODE[id]?.active && this.ranks.has(id) ? id : null;
+      return NODE[id]?.active && (this.ranks.has(id) || NODE[id].granted) ? id : null;
     });
   }
 
   toJSON() { return { level: this.level, xp: this.xp, stats: this.stats, skills: Object.fromEntries(this.ranks), bonus: this.bonus, bar: this.bar }; }
 
   // ---- the tree ----
-  rank(id) { return this.ranks.get(id) ?? 0; }
+  rank(id) { return NODE[id]?.granted ? (this.arts ? NODE[id].ranks : 0) : this.ranks.get(id) ?? 0; }
   has(id) { return this.rank(id) > 0; }
+
+  // The EX arts come with the guild's highest rank. The Guild says when; they are never saved here.
+  grant(on) {
+    if (this.arts === !!on) return;
+    this.arts = !!on;
+    this._mods = null;
+  }
 
   // Everything the ranks held add up to, by modifier, before limits (see mod).
   get mods() {
     if (!this._mods) {
       const total = {};
       for (const [id, r] of this.ranks) for (const [k, v] of Object.entries(NODE[id].mods)) total[k] = (total[k] ?? 0) + v * r;
+      if (this.arts) for (const art of EX_ARTS) for (const [k, v] of Object.entries(art.mods)) total[k] = (total[k] ?? 0) + v;
       this._mods = total;
     }
     return this._mods;
   }
 
-  mod(key) { return limitMod(key, this.mods[key] ?? 0); }
+  get lifted() { return !!this.mods.limitless; }
+  mod(key) { return limitMod(key, this.mods[key] ?? 0, this.lifted); }
 
   get spentSkill() { let sum = 0; for (const [id, r] of this.ranks) sum += NODE[id].cost * r; return sum; }
   get skillPoints() { return this.level - this.spentSkill; }
@@ -92,6 +108,7 @@ export class Progress {
   blocker(id) {
     const node = NODE[id];
     if (!node) return 'Unknown';
+    if (node.granted) return this.arts ? 'Granted' : 'Granted at guild rank EX';
     if (this.rank(id) >= node.ranks) return 'Mastered';
     if (this.level < node.level) return `Opens at level ${node.level}`;
     if (!this.opened(id)) return 'Learn a skill in the tier below';
@@ -106,12 +123,15 @@ export class Progress {
     const first = !this.has(id);
     this.ranks.set(id, this.rank(id) + 1);
     this._mods = null;
-    // a new active goes on the first free key of the skill bar
-    if (first && NODE[id].active && !this.bar.includes(id)) {
-      const free = this.bar.indexOf(null);
-      if (free >= 0) this.bar[free] = id;
-    }
+    if (first) this.toBar(id);
     return true;
+  }
+
+  // A new active goes on the first free key of the skill bar, if there is one.
+  toBar(id) {
+    if (!NODE[id]?.active || this.bar.includes(id)) return;
+    const free = this.bar.indexOf(null);
+    if (free >= 0) this.bar[free] = id;
   }
 
   // Put a learned active on a key of the skill bar (moving it if it is on another), or clear the key.
@@ -128,12 +148,12 @@ export class Progress {
     return true;
   }
 
-  // Forget every skill and take back the points; the skill bar empties. Stats above the caps the tree
-  // gave come back as stat points.
+  // Forget every skill and take back the points; the skill bar keeps only the EX arts on it. Stats above
+  // the caps the tree gave come back as stat points.
   reset() {
     this.ranks.clear();
     this._mods = null;
-    this.bar.fill(null);
+    this.bar.forEach((id, i) => { if (!NODE[id]?.granted) this.bar[i] = null; });
     for (const id of Object.keys(this.stats)) this.stats[id] = Math.min(this.stats[id], this.cap(id));
     // the points Transcend gave go too: take them back from the fullest stats
     while (this.statPoints < 0) {

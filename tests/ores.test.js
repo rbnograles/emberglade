@@ -102,18 +102,24 @@ describe('armour', () => {
   });
 
   it('makes a blow land softer in a diamond suit than in a copper one', () => {
-    const hitIn = (tier) => {
+    // head, body and feet; with `whole`, the gauntlets and greaves as well (slots 4 and 5)
+    const hitIn = (tier, whole = true) => {
       const g = new Game({ seed: 1 });
-      ['helmet', 'chestplate', 'boots'].forEach((piece, i) => { g.armor.slots[i] = { id: tier + '_' + piece, n: 1 }; });
+      ['helmet', 'chestplate', 'boots', null, 'gauntlets', 'greaves'].forEach((piece, i) => {
+        if (piece && (whole || i < 3)) g.armor.slots[i] = { id: tier + '_' + piece, n: 1 };
+      });
       const before = g.player.health;
       g.hurt(4);
       return before - g.player.health;
     };
-    expect(hitIn('copper')).toBeCloseTo(1.6);
-    // a full iron, diamond or starmetal suit also brings its set's armor: +1, +2 and +1
-    expect(hitIn('iron')).toBeCloseTo(4 * (1 - armourBlock(9 + 1)));
+    expect(hitIn('copper', false)).toBeCloseTo(1.6);
+    expect(hitIn('copper')).toBeLessThan(1.6);
+    // a full iron, diamond or starmetal suit also brings its set's armor: +1, +2 and +1; and the
+    // greaves' Fortitude (their tier in points, 0.2% each) turns a little more aside
+    const fortitude = (tier) => 1 - ITEMS[tier + '_greaves'].tier * 0.002;
+    expect(hitIn('iron')).toBeCloseTo(4 * (1 - armourBlock(14 + 1)) * fortitude('iron'));
     expect(hitIn('diamond')).toBeLessThan(hitIn('gold'));
-    expect(hitIn('starmetal')).toBeCloseTo(4 * (1 - armourBlock(18 + 1)));
+    expect(hitIn('starmetal')).toBeCloseTo(4 * (1 - armourBlock(29 + 1)) * fortitude('starmetal'));
   });
 });
 

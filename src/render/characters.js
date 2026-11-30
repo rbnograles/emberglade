@@ -11,6 +11,9 @@ import { fishRange } from '../world/fish.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 import { SETS } from '../game/sets.js';
+import { RANK_SETS } from '../game/armour.js';
+
+const HALO_GOLD = 0xffcf4a, EX_TRIM = 0xfff3c4; // as on the EX set's icons (render/armour-models.js)
 import { RANK_ARMOR } from '../game/villagers.js';
 import { RANKS } from '../game/garrison.js';
 
@@ -242,16 +245,21 @@ export class PlayerModel {
       brooch: [brooch], heart_crystal: [crystal], soft_glow: [crystal], crown_trim: [crown, ...spikes], ember_glow: [crystal],
     };
     this.outfitMeshes = [...new Set(Object.values(this.outfitPieces).flat())];
-    // Armor pieces sit just outside the body parts and are shown when worn.
+    // Armor pieces sit just outside the body parts and are shown when worn: one entry per armor slot
+    // (head, body, feet, back, arms, legs; see ARMOR_SLOTS).
     this.armorParts = [
       [part(0.52, 0.24, 0.48, 0xffffff, 0, 1.44, 0)],
       [part(0.56, 0.54, 0.36, 0xffffff, 0, 0.75, 0)],
       [part(0.26, 0.22, 0.3, 0xffffff, 0, -0.39, 0), part(0.26, 0.22, 0.3, 0xffffff, 0, -0.39, 0)],
       [part(0.4, 0.44, 0.2, 0xffffff, 0, 0.78, -0.27)], // bag on the back
+      [part(0.23, 0.26, 0.29, 0xffffff, 0, -0.33, 0), part(0.23, 0.26, 0.29, 0xffffff, 0, -0.33, 0)], // vambraces on the forearms
+      [part(0.26, 0.26, 0.3, 0xffffff, 0, -0.17, 0), part(0.26, 0.26, 0.3, 0xffffff, 0, -0.17, 0)], // greaves from thigh to knee
     ];
     g.add(this.armorParts[0][0], this.armorParts[1][0], this.armorParts[3][0]);
-    this.legL.add(this.armorParts[2][0]);
-    this.legR.add(this.armorParts[2][1]);
+    this.legL.add(this.armorParts[2][0], this.armorParts[5][0]);
+    this.legR.add(this.armorParts[2][1], this.armorParts[5][1]);
+    this.armL.add(this.armorParts[4][0]);
+    this.armR.add(this.armorParts[4][1]);
     // the player's own bag is its inventory model, straps against the back (see setBag)
     this.bag = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
     this.bag.castShadow = true;
@@ -274,7 +282,49 @@ export class PlayerModel {
     this.wing = part(2.2, 0.06, 0.9, 0xf2efe6, 0, 1.95, 0.05);
     this.wing.visible = false;
     g.add(this.wing);
-    this.setArmor([null, null, null, null]);
+    // wings of light that spread from the shoulders while soaring in a rank set (setWings gives them a colour)
+    this.wings = new THREE.Group();
+    this.wings.position.set(0, 1.05, -0.22);
+    for (const side of [-1, 1]) {
+      const hinge = new THREE.Group();
+      const vane = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 0.04), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.35 }));
+      vane.position.set(side * 0.5, 0.12, 0);
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.04), vane.material);
+      tip.position.set(side * 1.1, 0.3, 0);
+      hinge.add(vane, tip);
+      hinge.userData.side = side;
+      this.wings.add(hinge);
+    }
+    this.wings.visible = false;
+    g.add(this.wings);
+    // A rank set's own touches over the plain plate (see setRankArmor): trim bands on every piece, a lit
+    // gem on helm and chest, a collar from D, pauldrons and a crest from B, small wings on the helm at S
+    // and SS, horns at SSS and a halo at EX. from and to: the rank sets (0 = E ... 8 = EX) that show it.
+    this.rankBits = [];
+    const bit = (slot, parent, mesh, role, from = 0, to = 8) => {
+      mesh.visible = false;
+      parent.add(mesh);
+      this.rankBits.push({ slot, mesh, role, from, to });
+    };
+    bit('head', g, part(0.54, 0.05, 0.5, 0xffffff, 0, 1.33, 0), 'trim');
+    bit('head', g, part(0.09, 0.09, 0.03, 0xffffff, 0, 1.43, 0.25), 'glow', 2);
+    bit('head', g, part(0.06, 0.15, 0.38, 0xffffff, 0, 1.63, -0.02), 'trim', 3, 4);
+    for (const side of [-1, 1]) {
+      bit('head', g, part(0.04, 0.18, 0.22, 0xffffff, side * 0.28, 1.52, -0.04), 'glow', 5, 6);
+      bit('head', g, part(0.07, 0.22, 0.07, 0xffffff, side * 0.19, 1.66, 0.04), 'trim', 7, 7);
+      bit('head', g, part(0.04, 0.04, 0.5, 0xffffff, side * 0.25, 1.86, 0), 'halo', 8);
+      bit('head', g, part(0.5, 0.04, 0.04, 0xffffff, 0, 1.86, side * 0.25), 'halo', 8);
+      bit('body', g, part(0.2, 0.12, 0.32, 0xffffff, side * 0.37, 1.01, 0), 'trim', 3);
+    }
+    bit('body', g, part(0.58, 0.06, 0.38, 0xffffff, 0, 0.52, 0), 'trim');
+    bit('body', g, part(0.58, 0.05, 0.38, 0xffffff, 0, 1.0, 0), 'trim', 1);
+    bit('body', g, part(0.1, 0.1, 0.03, 0xffffff, 0, 0.82, 0.19), 'glow', 2);
+    for (const arm of [this.armL, this.armR]) bit('arms', arm, part(0.25, 0.05, 0.31, 0xffffff, 0, -0.45, 0), 'trim');
+    for (const leg of [this.legL, this.legR]) {
+      bit('legs', leg, part(0.28, 0.05, 0.32, 0xffffff, 0, -0.28, 0), 'trim');
+      bit('feet', leg, part(0.28, 0.04, 0.32, 0xffffff, 0, -0.31, 0.005), 'trim');
+    }
+    this.setArmor([null, null, null, null, null, null]);
     // Remember every part's own colour so a damage flash can tint it red and fade back.
     this.hurt = 0;
     this.tinted = [];
@@ -491,7 +541,35 @@ export class PlayerModel {
   // Took damage: flash red and flinch.
   flash() { this.hurt = 1; }
 
-  // colors: [head, body, feet], each a hex colour or null when nothing is worn there
+  // Show the touches of the rank sets worn. bySlot: armor slot name -> the rank set (armour.js) whose
+  // piece is worn there, or null.
+  setRankArmor(bySlot) {
+    for (const b of this.rankBits) {
+      const set = bySlot[b.slot], r = set ? RANK_SETS.indexOf(set) : -1;
+      b.mesh.visible = r >= b.from && r <= b.to;
+      if (!b.mesh.visible) continue;
+      const colour = b.role === 'halo' ? HALO_GOLD : b.role === 'glow' ? set.glow : set.rank === 'EX' ? EX_TRIM : set.trim;
+      b.mesh.material.color.setHex(colour);
+      b.mesh.userData.base?.setHex(colour);
+      if (b.role !== 'trim') {
+        b.mesh.material.emissive.setHex(colour);
+        b.mesh.material.emissiveIntensity = 0.6;
+      }
+    }
+  }
+
+  // The colour of the wings shown while soaring (the worn rank set's glow).
+  setWings(colour) {
+    this.wings.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material.color.setHex(colour);
+      o.material.emissive.setHex(colour);
+      o.userData.base?.setHex(colour); // so a damage flash fades back to it
+    });
+  }
+
+  // colors: one per armor slot (head, body, feet, back, arms, legs), each a hex colour or null when
+  // nothing is worn there
   setArmor(colors) {
     colors.forEach((color, i) => {
       for (const mesh of this.armorParts[i]) {
@@ -588,6 +666,12 @@ export class PlayerModel {
     this.legL.rotation.x = s;
     this.legR.rotation.x = -s;
     this.armL.rotation.x = -s;
+    // soaring: the wings spread and beat slowly, faster on the move
+    this.wings.visible = !!this.soaring;
+    if (this.soaring) {
+      this.wingBeat = (this.wingBeat ?? 0) + dt * (moving ? 7 : 3.5);
+      for (const hinge of this.wings.children) hinge.rotation.y = hinge.userData.side * (0.35 + Math.sin(this.wingBeat) * 0.35);
+    }
     // gliding: arms up holding the wing
     this.wing.visible = !!this.gliding;
     if (this.gliding) this.armL.rotation.x = -3;

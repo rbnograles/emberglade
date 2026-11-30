@@ -1,10 +1,10 @@
-import { ITEMS, FLASK_DRINKS, ARMOR_SLOTS } from '../game/items.js';
+import { ITEMS, FLASK_DRINKS, ARMOR_SLOTS, ARMOR_SHOWN } from '../game/items.js';
 import { GOALS } from '../game/goals.js';
 import { xpToNext, MAX_LEVEL, STATS } from '../game/progress.js';
 import { gearBonus, gearRank } from '../game/gear.js';
 import { RARITIES } from '../game/outfits.js';
 import { setTip, hexOf } from './set-view.js';
-import { setOf, SETS } from '../game/sets.js';
+import { setOf, SETS, PART_PIECES } from '../game/sets.js';
 import { vehicleMeters } from './vehicle-view.js';
 import { placeName } from '../world/biomes.js';
 import { HOTBAR, CAN_CAPACITY } from '../game/game.js';
@@ -265,11 +265,11 @@ export class Hud {
     this.air = segments($('air'));
     this.fuel = segments($('fuel'));
     this.condition = segments($('condition'));
-    // the worn gear beside the portrait: head, body, feet and back
-    this.gear = ARMOR_SLOTS.map((name) => {
+    // the worn gear beside the portrait, head to toe and then the bag (in ARMOR_SHOWN order)
+    this.gear = ARMOR_SHOWN.map((i) => {
       const slot = document.createElement('div');
       slot.className = 'slot';
-      slot.dataset.label = name;
+      slot.dataset.label = ARMOR_SLOTS[i];
       $('gear').append(slot);
       return slot;
     });
@@ -455,15 +455,15 @@ export class Hud {
     $('thirst').classList.toggle('low', p.thirst < 4);
     this.refreshVehicle();
     const pr = g.progress, need = xpToNext(pr.level), points = pr.statPoints + pr.skillPoints;
-    this.gear.forEach((slot, i) => {
-      const worn = g.armor.slots[i];
+    this.gear.forEach((slot, k) => {
+      const i = ARMOR_SHOWN[k], worn = g.armor.slots[i];
       if (slot.dataset.id !== (worn?.id ?? '')) {
         slot.dataset.id = worn?.id ?? '';
         renderSlot(slot, worn);
       }
       if (!worn) slot.dataset.tip = 'Nothing worn on your ' + ARMOR_SLOTS[i];
-      // a piece of a set with two or more pieces on glows in the set's colour
-      const made = worn && setOf(worn.id) && g.setProgress.find((s) => s.id === setOf(worn.id).id && s.count >= 2);
+      // a piece of a set with its first bonus in force glows in the set's colour
+      const made = worn && setOf(worn.id) && g.setProgress.find((s) => s.id === setOf(worn.id).id && s.count >= PART_PIECES);
       slot.classList.toggle('set-piece', !!made);
       if (made) slot.style.setProperty('--set', hexOf(SETS[made.id].colour));
       else slot.style.removeProperty('--set');

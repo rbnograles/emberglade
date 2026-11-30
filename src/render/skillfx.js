@@ -2,18 +2,18 @@
 // where a zone will strike, meteors and stars falling, lightning, and an aura while a buff or ward
 // lasts. Everything here only reads the game (game.actives) and its events.
 import * as THREE from 'three';
-import { NODE, BRANCHES } from '../game/skilltree.js';
+import { NODE, branchOf } from '../game/skilltree.js';
 import { Sparks } from './effects.js';
 
 const LOOKS = {
   fire: 0xff6a1a, meteor: 0xff5a1a, frost: 0x9fe0ff, still: 0xd8d0ff, arrows: 0xf0dca8, arrow: 0xfff0c0,
-  stars: 0xfff2a8, phoenix: 0xffa040, lightning: 0xbfe4ff,
+  stars: 0xfff2a8, phoenix: 0xffa040, lightning: 0xbfe4ff, decree: 0xf6c8ff,
 };
 const AURAS = {
   iron_skin: 0xb8c4d0, wind_walk: 0x8fe8ff, unbreakable: 0xffffff, expose_weakness: 0xc890ff, slayers_oath: 0xff5a3a,
-  avatar: 0xffd24a, rally: 0x8be06a, bulwark: 0x7fb8ff, phoenix_heart: 0xff9a3a,
+  avatar: 0xffd24a, rally: 0x8be06a, bulwark: 0x7fb8ff, phoenix_heart: 0xff9a3a, ex_form: 0xf4d8ff,
 };
-const colourOf = (look, id) => LOOKS[look] ?? LOOKS[id] ?? (NODE[id] ? Number('0x' + BRANCHES[NODE[id].branch].colour.slice(1)) : 0xffffff);
+const colourOf = (look, id) => LOOKS[look] ?? LOOKS[id] ?? (NODE[id] ? Number('0x' + branchOf(NODE[id]).colour.slice(1)) : 0xffffff);
 
 const ringGeometry = new THREE.RingGeometry(0.86, 1, 48);
 ringGeometry.rotateX(-Math.PI / 2);

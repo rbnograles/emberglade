@@ -29,6 +29,8 @@ export const tierCost = (branch, tier) => (branch === 'ascendant' ? ASC_COSTS : 
 
 // The most any modifier can add up to, from ranks and buffs together.
 export const MOD_LIMITS = { guard: 0.6, greatGuard: 0.6, dodge: 0.35, crit: 0.75, cooldown: 0.5, manaCost: 0.6, weather: 0.8, swim: 0.8, sprintCost: 0.8, fall: 0.9, knock: 1, manaShield: 0.5, needs: 0.6 };
+// The limits instead, for a character with Limitless (an EX art, below).
+export const EX_LIMITS = { guard: 0.85, greatGuard: 0.85, dodge: 0.6, crit: 1, cooldown: 0.75, manaCost: 0.9, weather: 1, swim: 1, sprintCost: 1, fall: 1, knock: 1, manaShield: 0.8, needs: 0.9 };
 
 const P = (id, name, ranks, mods, text) => ({ id, name, ranks, mods, text });
 const A = (id, name, active, text) => ({ id, name, ranks: 3, mods: {}, active, text });
@@ -187,8 +189,27 @@ for (const [branch, tiers] of Object.entries(TREE)) {
     for (const node of nodes) NODES.push(Object.freeze({ ...node, branch, tier, cost: tierCost(branch, tier), level: tierLevel(branch, tier) }));
   });
 }
-export const NODE = Object.fromEntries(NODES.map((n) => [n.id, n]));
+// The EX arts: what the Adventurers' Guild's highest rank grants (see guild.js). They are not part of
+// the tree and are never learned with points: Progress holds each at its one rank while the guild rank
+// is EX. Unbroken is reckoned in actives.js, Limitless in limitMod (progress.js) and the guard pool.
+export const EX_BRANCH = { name: 'EX arts', colour: '#f4d8ff', text: 'Granted by the Adventurers\' Guild at rank EX, never learned' };
+// An EX art's mana is within what an EX character holds with no Spirit at all (40, with Sovereign).
+const X = (node) => ({ ...node, ranks: 1 });
+export const EX_ARTS = [
+  P('ex_sovereign', 'Sovereign', 1, { damage: 1, health: 1, mana: 1, skill: 0.5 }, '+{damage} damage, +{health} max health and max mana, and +{skill} skill power'),
+  P('ex_limitless', 'Limitless', 1, { limitless: 1, statCap: 100, guard: 0.25, dodge: 0.25 }, 'Skills are no longer held to their usual limits, every stat holds {statCap:n} more points, you take {guard} less damage and dodge {dodge} of blows'),
+  P('ex_unbroken', 'Unbroken', 1, { unbroken: 1 }, 'Once a minute, a blow that would make you faint leaves you at full health instead'),
+  P('ex_boundless', 'Boundless', 1, { freeSprint: 1, needs: 0.5, manaRegen: 2, breath: 2 }, 'Sprinting costs nothing, hunger and thirst come {needs} slower, mana returns {manaRegen} faster and your breath lasts {breath} longer'),
+  P('ex_fortune', 'Fortune', 1, { xp: 1, loot: 1, gather: 1 }, '+{xp} experience, a second share of loot from every creature, and one more of anything you gather'),
+  X(A('ex_decree', 'Decree of ending', { kind: 'burst', mana: 35, cd: 45, radius: 24, power: 60, stun: 3, knock: 6, look: 'decree' }, 'Every creature within {radius:n} tiles is struck for {power} of your skill power and held for {stun:n} s')),
+  X(A('ex_stillworld', 'The world stands still', { kind: 'burst', mana: 30, cd: 60, radius: 48, power: 0, stun: 10, knock: 0, look: 'still' }, 'Every creature within {radius:n} tiles is frozen for {stun:n} s, a great one for half of that')),
+  X(A('ex_form', 'Sovereign form', { kind: 'buff', mana: 40, cd: 90, time: 15, buff: { immune: 1, damage: 2, speed: 0.6, grow: 1 } }, 'For {time:n} s no blow can hurt you, you deal +{damage} damage and you move {speed} faster')),
+].map((n) => Object.freeze({ ...n, branch: 'ex', tier: 0, cost: 0, granted: true }));
+
+export const NODE = Object.fromEntries([...NODES, ...EX_ARTS].map((n) => [n.id, n]));
 export const ACTIVES = NODES.filter((n) => n.active);
+// The branch a node belongs to: one of the tree's, or the EX arts.
+export const branchOf = (node) => BRANCHES[node?.branch] ?? EX_BRANCH;
 export const SKILL_SLOTS = 6;
 
 // A value of an active at a rank: arrays are per rank (1 to 3), anything else the same at every rank.

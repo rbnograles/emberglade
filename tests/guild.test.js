@@ -1,10 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { Game, ENEMY_KINDS } from '../src/game/game.js';
 import { RANKS, RANK, BOARD_SIZE, XP_PER_RANK, SHARE, rankTop, jobRank } from '../src/game/guild.js';
+import { EX_ARTS, MOD_LIMITS, describe as describeNode } from '../src/game/skilltree.js';
+import { rankSetPieces } from '../src/game/armour.js';
+import { STATS } from '../src/game/progress.js';
 import { MAX_QUESTS } from '../src/game/quests.js';
 import { GEAR, STORIES } from '../src/game/chains.js';
 import { xpToNext } from '../src/game/progress.js';
 import { villagersOf } from '../src/game/villagers.js';
+import { ARMOR_SLOTS } from '../src/game/items.js';
 import { GUILD_BOARD } from '../src/world/structures.js';
 import { questMark } from '../src/render/characters.js';
 
@@ -27,8 +31,8 @@ const takeKind = (g, place, type) => {
 };
 
 describe('guild ranks', () => {
-  it('climb from F to SSS, each asking more level, more quests and a bigger fee', () => {
-    expect(RANKS).toEqual(['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS']);
+  it('climb from F to SSS and then EX, each asking more level, more quests and a bigger fee', () => {
+    expect(RANKS).toEqual(['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX']);
     for (let i = 1; i < RANKS.length; i++) {
       const [was, now] = [RANK[RANKS[i - 1]], RANK[RANKS[i]]];
       expect(now.level).toBeGreaterThan(was.level);
@@ -36,7 +40,8 @@ describe('guild ranks', () => {
       expect(now.purse).toBeGreaterThan(was.purse);
       expect(now.merit).toBeGreaterThanOrEqual(was.merit);
     }
-    expect(rankTop('SSS')).toBe(1000);
+    expect(rankTop('SSS')).toBe(999);
+    expect(rankTop('EX')).toBe(1000);
     expect(rankTop('F')).toBe(9);
   });
 });
@@ -91,7 +96,7 @@ describe('guild boards', () => {
   it('gives every job a rank: the guild\'s and an Elder\'s their own, a villager\'s by the creature it faces', () => {
     expect(jobRank({ type: 'slay', rank: 'C' })).toBe('C');
     expect(jobRank({ type: 'fetch', item: 'wood' })).toBe('F');
-    const byTier = { common: 'F', rare: 'E', unique: 'C', legendary: 'B', mythical: 'S', absolute: 'SSS' };
+    const byTier = { common: 'F', rare: 'E', unique: 'C', legendary: 'B', mythical: 'S', absolute: 'EX' };
     for (const [tier, rank] of Object.entries(byTier)) expect(jobRank({ type: 'hunt', tier }), tier).toBe(rank);
   });
 });
@@ -176,7 +181,15 @@ describe('promotion', () => {
     expect(g.guild.promote()).toBe(false); // the fee is owed
     expect(toasts.at(-1)).toMatch(/30 coins/);
     g.inv.add('coin', 30);
+    // the rank's armour set comes with the promotion, so there must be room for it
+    const filler = g.inv.slots.map((s, i) => (s ? null : i)).filter((i) => i !== null && i < g.inv.limit);
+    for (const i of filler) g.inv.slots[i] = { id: 'stone', n: 99 };
+    expect(g.guild.promote()).toBe(false);
+    expect(toasts.at(-1)).toMatch(/Make room/);
+    expect(g.inv.count('coin')).toBe(30); // the fee is given back
+    for (const i of filler) g.inv.slots[i] = null;
     expect(g.guild.promote()).toBe(true);
+    for (const id of rankSetPieces('E')) expect(g.inv.count(id), id).toBe(1);
     expect(g.guild.rank).toBe('E');
     expect(g.guild.merit).toBe(0);
     expect(g.inv.count('coin')).toBe(0);
@@ -198,6 +211,82 @@ describe('promotion', () => {
       if (next === 'B') expect(['hunt', 'slay']).toContain(t.type);
       else expect(t).toMatchObject({ type: 'slay', least: 'mythical', n: next === 'SS' ? 3 : 5 });
     }
+  });
+});
+
+describe('rank EX', () => {
+  it('is reached from SSS by a trial against the Absolute tier, and has nothing above it', () => {
+    const g = newGame(1000);
+    g.guild.rank = 'SSS';
+    g.guild.merit = RANK.EX.merit - 1;
+    expect(g.guild.trialBlocker()).toMatch(/1 more SSS-rank quest/);
+    g.guild.merit = RANK.EX.merit;
+    expect(g.guild.trialBlocker()).toBe('');
+    const t = g.guild.startTrial(castle(g));
+    expect(t.rank).toBe('EX');
+    expect(t.tier ?? t.least).toBe('absolute');
+    kill(g, t.type === 'hunt' ? t.kind : 'titan');
+    expect(g.quests.ready(t)).toBe(true);
+    g.armor.slots[ARMOR_SLOTS.indexOf('back')] = { id: 'infinite_bag', n: 1 }; // the fee is more than any other bag holds
+    g.updateCapacity();
+    expect(g.inv.add('coin', RANK.EX.fee)).toBe(0);
+    expect(g.guild.promote()).toBe(true);
+    expect(g.guild.rank).toBe('EX');
+    expect(g.guild.next).toBe(null);
+    expect(g.guild.trialBlocker()).toMatch(/no rank above EX/);
+    expect(g.guild.meritFor('EX')).toBe(0);
+    for (const id of rankSetPieces('EX')) expect(g.inv.count(id), id).toBe(1);
+    // the arts it casts go on the skill bar, and the player stands at their new, doubled, full health
+    for (const art of EX_ARTS.filter((a) => a.active)) expect(g.progress.bar).toContain(art.id);
+    expect(g.player.health).toBe(g.maxHealth);
+    const board = g.guild.board(castle(g)).map((s) => s.quest.rank);
+    expect(board.every((r) => ['SS', 'SSS', 'EX'].includes(r))).toBe(true);
+    expect(board).toContain('EX');
+  });
+
+  it('grants the EX arts while it is held, never learned with points, and kept over a save', () => {
+    const g = newGame(1000), health = g.maxHealth, damage = g.damageScale;
+    expect(EX_ARTS.length).toBeGreaterThanOrEqual(6);
+    for (const art of EX_ARTS) expect(describeNode(art), art.id).not.toMatch(/undefined|NaN|\{|\}/);
+    expect(g.progress.rank('ex_decree')).toBe(0);
+    expect(g.learnSkill('ex_sovereign')).toBe(false);
+    expect(g.actives.blocker('ex_decree')).toMatch(/rank EX/);
+    g.guild.rank = 'EX';
+    expect(g.progress.skillPoints).toBe(1000); // they cost nothing
+    expect(g.maxHealth).toBeCloseTo(health * 2);
+    expect(g.damageScale).toBeCloseTo(damage * 2);
+    expect(g.mod('loot')).toBe(1);
+    // Limitless: the caps on modifiers and stats are raised
+    g.actives.addBuff('test', 10, { dodge: 0.5, crit: 0.9 });
+    expect(g.mod('dodge')).toBeGreaterThan(MOD_LIMITS.dodge);
+    expect(g.critChance).toBeGreaterThan(MOD_LIMITS.crit);
+    expect(g.progress.cap('vitality')).toBe(STATS.vitality.cap + 100);
+    for (let i = 0; i < 350; i++) g.raiseStat('vitality');
+    expect(g.progress.stats.vitality).toBe(350);
+    g.assignSkill(0, 'ex_decree');
+    const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(again.guild.rank).toBe('EX');
+    expect(again.progress.stats.vitality).toBe(350); // not cut back to the usual cap on loading
+    expect(again.progress.bar[0]).toBe('ex_decree');
+    expect(again.progress.toJSON().skills).toEqual({}); // granted, not saved as learned
+  });
+
+  it('casts the EX arts, and Unbroken turns a fatal blow into full health once a minute', () => {
+    const g = newGame(1000);
+    g.guild.rank = 'EX';
+    g.player.mana = g.maxMana;
+    for (const art of EX_ARTS.filter((a) => a.active)) expect(g.actives.manaCost(art.id), art.id).toBeLessThanOrEqual(g.maxMana); // even with no Spirit
+    const near = [0, 1, 2].map((i) => g.spawnEnemy(g.player.x + 6 + i, g.player.z, 'gloomling'));
+    expect(g.actives.cast('ex_decree', { dx: 1, dz: 0 })).toBe(true);
+    for (const e of near) expect(g.enemies).not.toContain(e); // nothing common survives it
+    g.player.mana = g.maxMana;
+    expect(g.actives.cast('ex_form', { dx: 1, dz: 0 })).toBe(true);
+    expect(g.actives.immune).toBe(true);
+    g.actives.buffs = [];
+    g.player.health = 1;
+    g.hurt(g.maxHealth * 10, null, false);
+    expect(g.player.health).toBe(g.maxHealth);
+    expect(g.actives.unbroken).toBeGreaterThan(0);
   });
 });
 
@@ -251,7 +340,7 @@ describe('Elders and their chains', () => {
 describe('Elders\' stories, told many times', () => {
   it('never ask for the same thing twice in one story, and grow with the player\'s rank', () => {
     const g = newGame(1000), elders = places(g, 'village').slice(0, 6).map((st) => villagersOf(st, g.seed).find((v) => v.role === 'elder'));
-    for (const rank of ['F', 'C', 'S', 'SSS']) {
+    for (const rank of ['F', 'C', 'S', 'SSS', 'EX']) {
       g.guild.rank = rank;
       for (const elder of elders) {
         for (let round = 0; round < 4; round++) {

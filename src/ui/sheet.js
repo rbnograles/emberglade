@@ -3,7 +3,7 @@ import { OUTFITS, RARITIES } from '../game/outfits.js';
 import { setView } from './set-view.js';
 import { badgeURL } from './set-badges.js';
 import { STATS, MAX_LEVEL, xpToNext } from '../game/progress.js';
-import { BRANCHES, NODES, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
+import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS } from './skillbar.js';
 import { settings, keyName } from '../settings.js';
@@ -161,7 +161,7 @@ export class Sheet {
     // armor sets being worn, with the bonuses in force ticked
     const sets = setView(g.setProgress);
     const setBox = el('div', 'set-sheet');
-    if (!sets.length) setBox.append(el('p', 'outfit-line', 'Armor set: none worn. Wear the head, body and feet of one family together.'));
+    if (!sets.length) setBox.append(el('p', 'outfit-line', 'Armor set: none worn. Wear three or all five pieces of one family together.'));
     for (const s of sets) {
       const entry = el('div', 'set-entry' + (s.complete ? ' full' : ''));
       entry.style.setProperty('--set', s.colour);
@@ -198,7 +198,7 @@ export class Sheet {
       const slot = el('button', 'loadout-slot' + (this.pick === i ? ' pick' : '') + (id ? '' : ' empty'));
       slot.innerHTML = id ? skillIcon(id) : '';
       slot.append(el('em', 'key', keyName(settings.keys[SKILL_KEYS[i]] ?? '')));
-      slot.dataset.tip = id ? `${describe(NODES.find((n) => n.id === id), pr.rank(id))}. Click to choose this key, then a skill` : 'Click, then choose an active skill below to put on this key';
+      slot.dataset.tip = id ? `${describe(NODE[id], pr.rank(id))}. Click to choose this key, then a skill` : 'Click, then choose an active skill below to put on this key';
       slot.addEventListener('click', () => {
         this.pick = i;
         this.render();
@@ -232,7 +232,30 @@ export class Sheet {
       });
       branches.append(tab);
     }
+    // the EX arts: not learned, but granted with the guild's highest rank
+    const exTab = el('button', 'branch-tab ex' + (this.branch === 'ex' ? ' on' : ''));
+    exTab.style.setProperty('--branch', EX_BRANCH.colour);
+    exTab.append(el('b', '', EX_BRANCH.name), el('small', '', pr.arts ? 'Granted' : 'Guild rank EX'));
+    exTab.dataset.tip = EX_BRANCH.text;
+    exTab.addEventListener('click', () => {
+      this.branch = 'ex';
+      this.render();
+    });
+    branches.append(exTab);
     body.append(branches);
+
+    if (this.branch === 'ex') {
+      const arts = el('section', 'ladder ex-arts');
+      arts.style.setProperty('--branch', EX_BRANCH.colour);
+      const row = el('div', 'tier' + (pr.arts ? '' : ' shut'));
+      const label = el('div', 'tier-label');
+      label.append(el('b', '', 'EX'), el('small', '', 'Rank'), el('small', '', 'Free'));
+      row.append(label);
+      for (const node of EX_ARTS) row.append(this.nodeCard(node));
+      arts.append(row);
+      body.append(arts);
+      return;
+    }
 
     const ladder = el('section', 'ladder');
     ladder.style.setProperty('--branch', BRANCHES[this.branch].colour);
@@ -268,7 +291,7 @@ export class Sheet {
     if (rank && rank < node.ranks) card.append(el('p', 'next', 'Next rank: ' + describe(node, rank + 1)));
     if (node.active) card.append(el('small', 'cost', activeCost(node, Math.max(1, rank))));
     const foot = el('div', 'skill-foot');
-    const learn = el('button', 'learn', rank >= node.ranks ? 'Mastered' : why || `${rank ? 'Raise' : 'Learn'} · ${node.cost} pt${node.cost === 1 ? '' : 's'}`);
+    const learn = el('button', 'learn', node.granted ? (rank ? 'Granted by rank EX' : 'Rise to guild rank EX') : rank >= node.ranks ? 'Mastered' : why || `${rank ? 'Raise' : 'Learn'} · ${node.cost} pt${node.cost === 1 ? '' : 's'}`);
     learn.disabled = !!why;
     learn.addEventListener('click', () => g.learnSkill(node.id));
     foot.append(learn);

@@ -842,11 +842,14 @@ describe('outfit crafting and equipment presentation', () => {
 
   it('gives the physical Outfit its own slot outside the armor slots', async () => {
     const { wornView } = await import('../src/ui/gear-view.js');
-    const { ARMOR_SLOTS } = await import('../src/game/items.js');
+    const { ARMOR_SLOTS, ARMOR_SHOWN } = await import('../src/game/items.js');
     expect(ARMOR_SLOTS).not.toContain('outfit');
     expect(ARMOR_SLOTS).not.toContain('Outfit');
     const view = wornView({ armor: [null, { id: 'copper_chestplate', n: 1 }, null, null], outfit: { id: 'foragers_wrap', n: 1 } });
-    expect(view.armor.map((s) => s.label)).toEqual(ARMOR_SLOTS);
+    expect(view.armor.map((s) => s.label)).toEqual(['head', 'body', 'arms', 'legs', 'feet', 'back']);
+    expect(view.armor.map((s) => s.index)).toEqual(ARMOR_SHOWN);
+    expect(view.armor[1].slot).toEqual({ id: 'copper_chestplate', n: 1 });
+    expect([...ARMOR_SHOWN].sort()).toEqual(ARMOR_SLOTS.map((_, i) => i));
     expect(view.outfit).toEqual({ label: 'Outfit', slot: { id: 'foragers_wrap', n: 1 }, empty: 'Nothing worn as an outfit. Its perk is active while worn; change its look in Character.' });
     expect(wornView({ armor: [], outfit: null }).outfit.slot).toBe(null);
   });

@@ -49,6 +49,7 @@ export const DAY_SECONDS = 480;
 const GEN_VERSION = 6; // bump when world generation changes shape, so old saves are moved to safe ground
 export const REACH = 3.5;
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
+export const EX_GUARD_POOL = 0.85; // the same, with Limitless (an EX art)
 const SHELTER_REACH = 3.5; // rock this close over the feet shelters, like a built roof
 const BUILD_TOP = 64; // no block of ground can be laid with its top higher than this
 export const CAN_CAPACITY = 10;
@@ -66,6 +67,8 @@ const JUMP_SPEED = 6.2; // about 0.95 units high: clears a 0.5 step comfortably
 const GRAVITY = 20;
 const FALL_SAFE = 11.5; // landing speed (about a two-storey drop) below which a fall does no harm
 const GLIDE_FALL = 1.2; // units per second a glider sinks
+export const SOAR_RISE = 6; // units per second a flier climbs or sinks on their own wings (a full rank set of S or above)
+export const SOAR_HEIGHT = 64; // the highest they go above the ground or water beneath
 const FLOAT_SINK = 0.95; // how far below the surface a swimmer's feet hang
 const BANK_LIP = 1.45; // bank height you can climb out of the water onto
 const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under water
@@ -223,7 +226,8 @@ export class Game {
     if (save && !save.rivers) this.gen.keepDry = (x, z) => this.world.touched(x, z);
     this.lastLevel = 0;
     this.buildShift = 0; // storeys above (+) or below (-) the player's own that building is aimed at
-    this.armor = new Inventory(ARMOR_SLOTS.length, save?.armor); // worn items: head, body, feet
+    // worn items, one per ARMOR_SLOTS entry; a save from before the arm and leg slots has fewer
+    this.armor = new Inventory(ARMOR_SLOTS.length, Array.isArray(save?.armor) ? ARMOR_SLOTS.map((_, i) => save.armor[i] ?? null) : null);
     this.status = 'ok'; // 'ok' | 'cold' | 'warm' | 'sheltered'
     this.statusTimer = 0;
     this.enemies = []; // night creatures, not saved
@@ -255,6 +259,7 @@ export class Game {
     this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
     this.journalScan = 0;
     this.knock = null;
+    this.soaring = false; // flying on the wings of a full rank set of S or above (see physics); not saved
     // every vehicle in the world: {id, kind, x, z, y, dir, hp, fuel?, stage?}. Ones saved before
     // fuel and condition existed get a full tank and full condition here, once.
     this.vehicles = (Array.isArray(save?.vehicles) ? save.vehicles : []).filter((v) => v && VEHICLES[v.kind]).map(normalizeVehicle);
@@ -273,9 +278,9 @@ export class Game {
       ? campAtSpot(this.gen, spot.x, spot.z)
       : campFor(this.gen, (x, z) => this.clearOfGreatCreatures(x, z)));
     this.story = new Story(this, made?.mode, save?.story);
-    this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
+    this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX' });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
-    this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to SSS, and its boards
+    this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to EX, and its boards
     // places the player has pinned on the map: [{x, z, color}], also shown as beacons in the world
     this.markers = (save?.markers ?? []).map((m) => ({ ...m }));
     this.day = save?.day ?? 1;
@@ -1382,11 +1387,14 @@ export class Game {
   // riding a vehicle keeps you out of the water, and so does standing on rock that spans it
   get inWater() {
     const t = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
-    return !this.player.riding && t.water && !this.aloft(t);
+    return !this.player.riding && !this.soaring && t.water && !this.aloft(t);
   }
   get swimming() {
-    return !this.player.riding && this.deepAt(this.player.x, this.player.z) && !this.aloft(this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z)));
+    return !this.player.riding && !this.soaring && this.deepAt(this.player.x, this.player.z) && !this.aloft(this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z)));
   }
+  // A full rank set of S or above is worn (see sets.js), and the player is on their own feet. Flying
+  // that way is `soaring` (set in physics); `flying` is riding an aircraft.
+  get canSoar() { return !!this.setPassive.fly && !this.vehicle; }
   // head under the surface
   get submerged() { return this.swimming && this.player.y < this.waterAt(this.player.x, this.player.z) - FLOAT_SINK - 0.35; }
 
@@ -1491,6 +1499,8 @@ export class Game {
   physics(dt, jump, dive = false) {
     const p = this.player;
     const v = this.vehicle;
+    const pressed = jump && !this.jumpHeld; // jump has just gone down, not been held from before
+    this.jumpHeld = jump;
     if (v) {
       // a boat rides the surface; a submarine holds whatever depth you leave it at
       const spec = VEHICLES[v.kind];
@@ -1530,6 +1540,27 @@ export class Game {
       v.z = p.z;
       p.y = v.y + spec.seat;
       p.vy = 0;
+      return;
+    }
+    // Soaring: with a full rank set of S or above, pressing jump again in the air takes off. Jump then
+    // climbs and the sprint key sinks; coming down onto ground or water, or losing the set, ends it.
+    if (this.soaring && !this.canSoar) this.soaring = false;
+    else if (!this.soaring && pressed && this.canSoar && !this.swimming && p.y > this.standY(p.x, p.z) + STEP_LIP) {
+      this.soaring = true;
+      this.record('soar');
+    }
+    if (this.soaring) {
+      const under = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+      const floor = Math.max(this.standY(p.x, p.z), under.water && !this.aloft(under) ? this.waterAt(p.x, p.z) : -Infinity);
+      p.vy = 0;
+      p.y = Math.min(floor + SOAR_HEIGHT, p.y + (jump ? SOAR_RISE : dive ? -SOAR_RISE : 0) * dt);
+      // rock overhead stops a climb, as it stops a jump
+      const roof = ceilingAbove(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), p.y + STEP_LIP + 0.02) - PLAYER_HEIGHT;
+      if (p.y > roof) p.y = Math.max(floor, roof);
+      if (p.y <= floor) {
+        p.y = floor;
+        this.soaring = false;
+      }
       return;
     }
     if (this.swimming) {
@@ -1694,7 +1725,7 @@ export class Game {
     return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id] + outfit[id] + set[id]]));
   }
   // A modifier from the skill tree and the actives in force (see skilltree.js), within its limit.
-  mod(key) { return limitMod(key, (this.progress.mods[key] ?? 0) + (this.actives?.buffMod(key) ?? 0)); }
+  mod(key) { return limitMod(key, (this.progress.mods[key] ?? 0) + (this.actives?.buffMod(key) ?? 0), this.progress.lifted); }
   get maxHealth() { return (10 + this.effectiveStats.vitality) * (1 + this.mod('health')); }
   get maxStamina() { return (10 + this.effectiveStats.endurance) * (1 + this.mod('energy')); }
   get maxMana() { return (20 + this.effectiveStats.spirit * 2) * (1 + this.mod('mana')); }
@@ -1707,7 +1738,7 @@ export class Game {
     return (1 + this.effectiveStats.strength * 0.04) * (1 + this.mod('damage') + fury) * (1 + (this.setPassive.damage ?? 0));
   }
   get speedScale() { return 1 + this.effectiveStats.agility * 0.01 + this.mod('speed'); }
-  get critChance() { return limitMod('crit', this.effectiveStats.precision * 0.0025 + this.mod('crit')); }
+  get critChance() { return limitMod('crit', this.effectiveStats.precision * 0.0025 + this.mod('crit'), this.progress.lifted); }
   // What an active's percentages are of: the weapon in hand (at least a good blade's worth), with
   // everything that strengthens a blow, and Spirit and skill power on top.
   get skillPower() {
@@ -3891,7 +3922,7 @@ export class Game {
     // Fortitude and every "take less damage" of the tree, together and no more than GUARD_POOL; then
     // what an active (Iron skin, Avatar) adds on top; then the ward and the mana shield.
     const low = p.health < this.maxHealth * 0.3 ? this.progress.mod('lowGuard') : 0;
-    const pool = Math.min(GUARD_POOL, Math.min(0.4, this.effectiveStats.fortitude * 0.002) + this.progress.mod('guard') + low + (great ? this.progress.mod('greatGuard') : 0));
+    const pool = Math.min(this.progress.lifted ? EX_GUARD_POOL : GUARD_POOL, Math.min(0.4, this.effectiveStats.fortitude * 0.002) + this.progress.mod('guard') + low + (great ? this.progress.mod('greatGuard') : 0));
     amount *= (1 - armourBlock(this.defense) * (great ? 0.5 : 1)) * (1 - pool) * (1 - Math.min(0.75, this.actives.buffMod('guard')));
     amount = this.actives.soak(amount);
     const shield = this.mod('manaShield');
@@ -4473,7 +4504,7 @@ export class Game {
   }
 
   // Everything outside the hotbar is left in a pack where you fell (the hotbar stays with you), and
-  // with it one piece of the armour you wear (head, body or feet, at random), first in the pack. The
+  // with it one piece of the armour you wear (any worn piece but the bag, at random), first in the pack. The
   // bag on your back stays on: the pack looks like it, so it remembers which bag that was.
   dropPack() {
     const p = this.player, px = Math.floor(p.x), pz = Math.floor(p.z);

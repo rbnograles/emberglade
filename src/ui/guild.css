@@ -1,12 +1,18 @@
 /* ---------- the Adventurers' Guild and the Elders ---------- */
 .rank-badge { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 5px; font-size: 13px; font-weight: 900; letter-spacing: -0.5px; color: #1e1a17; background: var(--rank); border-radius: 7px; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25); flex: none; }
 .rank-badge.big { min-width: 58px; height: 58px; font-size: 26px; border-radius: 14px; }
+/* EX, above SSS: an iridescent sheen instead of one colour */
+.rank-badge.ex { color: #2a1838; background: linear-gradient(115deg, #ffd1ec, #d9c6ff 30%, #b9ecff 55%, #fff0b3 80%, #ffd1ec); background-size: 250% 100%;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2), 0 0 10px rgba(244, 216, 255, 0.55); animation: ex-sheen 5s linear infinite; }
+@keyframes ex-sheen { to { background-position: 250% 0; } }
+@media (prefers-reduced-motion: reduce) { .rank-badge.ex { animation: none; } }
 
 .guild-window { width: min(760px, 95vw); }
 .guild-window:focus { outline: none; } /* the window itself holds the keys between redraws */
 .guild-window .rank-card { display: flex; align-items: center; gap: 14px; margin: 10px 0 14px; padding: 12px; background: rgba(255, 246, 227, 0.06); border: 2px solid rgba(255, 246, 227, 0.12); border-radius: 14px; flex-wrap: wrap; }
 .guild-window .rank-info { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 5px; }
 .guild-window .rank-info small, .guild-window .rank-act small { font-size: 12px; opacity: 0.75; }
+.guild-window .rank-info small.gift { color: #f2d27a; opacity: 0.9; }
 .guild-window .merit-bar { height: 8px; background: rgba(0, 0, 0, 0.35); border-radius: 4px; overflow: hidden; }
 .guild-window .merit-bar span { display: block; height: 100%; background: linear-gradient(90deg, #8be06a, #f2c94c); }
 .guild-window .rank-act { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 260px; }
@@ -41,6 +47,16 @@
 .guild-window .chain-story .note { display: block; margin-top: 6px; font-size: 11px; opacity: 0.65; }
 .guild-window .quest-buttons { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .guild-window .rest, .guild-window .thanks { font-size: 13px; opacity: 0.8; }
+.guild-window .ex-arts { margin: 0 0 14px; padding: 10px 12px; border: 2px solid rgba(244, 216, 255, 0.35); border-radius: 14px; background: linear-gradient(135deg, rgba(244, 216, 255, 0.09), rgba(185, 236, 255, 0.05)); }
+.guild-window .ex-arts h2 { margin: 0 0 8px; }
+.guild-window .ex-art-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }
+.guild-window .ex-art { padding: 7px 9px; border-radius: 10px; background: rgba(255, 246, 227, 0.06); }
+.guild-window .ex-arts:not(.held) .ex-art { opacity: 0.75; }
+.guild-window .ex-art .name { display: flex; align-items: baseline; gap: 6px; }
+.guild-window .ex-art b { font-size: 13px; color: #f4d8ff; }
+.guild-window .ex-art .kind { font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.65; }
+.guild-window .ex-art p { margin: 3px 0 0; font-size: 12px; line-height: 1.35; opacity: 0.85; }
+.guild-window .ex-arts .note { display: block; margin-top: 7px; font-size: 11px; opacity: 0.7; }
 
 /* ---------- the job menu: every job carried, filtered and sorted by rank ---------- */
 .jobs-window { max-width: min(640px, 96vw); }
