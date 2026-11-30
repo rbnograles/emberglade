@@ -382,6 +382,18 @@ describe('the balance of the great fights', () => {
     expect(fight('titan', 1000, false).won).toBe(false);
   }, 120000);
 
+  it('makes each of the Twelve a fight for actives at its own level, and not one for the sword alone', () => {
+    const gentlest = fight('griffin', 500, true);
+    expect(gentlest.won).toBe(true);
+    expect(gentlest.t).toBeGreaterThan(10);
+    expect(fight('griffin', 500, false).won).toBe(false);
+    expect(fight('jotun', 850, true).won).toBe(true); // the nearest to too hard
+    const greatest = fight('dragon', 940, true);
+    expect(greatest.won).toBe(true);
+    expect(greatest.t).toBeGreaterThan(60); // a long fight, short of the Titan's
+    expect(fight('dragon', 940, false).won).toBe(false);
+  }, 180000);
+
   it('a character at the level of a Legendary III creature brings it down with their actives, and not with the sword alone', () => {
     const fair = fight('wyvern', 250, true);
     expect(fair.won).toBe(true);
