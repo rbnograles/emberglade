@@ -4055,22 +4055,31 @@ export class Game {
     return (!v || !!VEHICLES[v.kind].mount) && !this.submerged;
   }
 
+  // Can an arrow, a shell or a skill strike this villager? The garrison of a castle that is out to
+  // get the player, anyone who has turned on them, and anyone the player has just aimed one at
+  // (Villagers.aimedAt), soldier or king. Nobody else: a stray arrow would start a fight by accident.
+  fairGame(v) {
+    return !v.calm && (this.law.hostile(v) || v.aimed > 0);
+  }
+
   // Everything an arrow can strike, as bodies (see inBody): creatures, the keeper being fought, wild
-  // animals, the garrison of a castle that is out to get the player, and anyone who has turned on
-  // them. Other villagers (an arrow would start a fight by accident), tame animals and whatever is
-  // being ridden are never struck.
-  arrowTargets() {
+  // animals, and the villagers who are fair game (fairGame). Tame animals and whatever is being
+  // ridden are never struck. aimed: a villager picked out under the cursor, counted while aiming.
+  arrowTargets(aimed = null) {
     const out = [];
     for (const e of this.enemies) out.push({ x: e.x, y: e.y, z: e.z, r: bodyOf(e.kind) + 0.15, h: 0.9 * (ENEMY_KINDS[e.kind].size ?? 1), enemy: e });
     const keeper = this.encounters.active;
     if (keeper) out.push({ x: keeper.x, y: keeper.y ?? this.ground(keeper.x, keeper.z), z: keeper.z, r: 0.9, h: 2.4, keeper });
     for (const a of this.wildlife.list) if (!a.tame) out.push({ x: a.x, y: a.y ?? this.ground(a.x, a.z), z: a.z, r: 0.4, h: 1, animal: a });
-    for (const v of this.villagers.list) if (this.law.hostile(v)) out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
+    for (const v of this.villagers.list) {
+      if (this.fairGame(v) || (v === aimed && !v.calm)) out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
+    }
     return out;
   }
 
   // Loose an arrow from the bow or crossbow in hand. aim: the point {x, y, z} to land it on, or
-  // {dir: {x, y, z}} to send it that way when nothing is aimed at. draw: the share of a full draw.
+  // {dir: {x, y, z}} to send it that way when nothing is aimed at; aim.person, a villager it is
+  // aimed at, whom it may then strike (Villagers.aimedAt). draw: the share of a full draw.
   // Uses up the first arrows in the inventory. Returns the arrow, or null (saying why) when none flew.
   shoot(aim, draw = 1) {
     const ranged = rangedOf(this.held);
@@ -4080,6 +4089,7 @@ export class Game {
       this.toast('No arrows. Make four from stone, a stick and a feather');
       return null;
     }
+    if (aim.person) this.villagers.aimedAt(aim.person);
     const p = this.player, id = this.inv.slots[slot].id;
     const from = { x: p.x, y: p.y + (this.vehicle ? 0.75 : 1.3), z: p.z };
     const { damage, speed } = shotPower(ranged, draw);
@@ -4156,7 +4166,7 @@ export class Game {
 
   // Is what this body stands for still about? An arrow flies on past one that has just fallen.
   stillThere(b) {
-    if (b.soldier) return this.villagers.list.includes(b.soldier) && this.law.hostile(b.soldier);
+    if (b.soldier) return this.villagers.list.includes(b.soldier) && this.fairGame(b.soldier);
     return b.enemy ? this.enemies.includes(b.enemy) : b.animal ? this.wildlife.list.includes(b.animal) : b.keeper === this.encounters.active;
   }
 

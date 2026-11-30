@@ -11,6 +11,10 @@ export const MANA_REFILL = 30; // seconds for an empty mana bar to fill
 export const DEATHLESS_EVERY = 300; // seconds between two saves by Deathless
 const DASH_TIME = 0.2; // seconds a dash takes
 const BURN_SHARE = 0.15; // a skill's fire burns for this share of its hit, every second
+// the kinds of active that strike what they reach (the rest heal, guard, or move the player)
+export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst']);
+// who a body from Game.arrowTargets stands for, so one bolt or one leap strikes each only once
+const bodyOwner = (b) => b.enemy ?? b.keeper ?? b.animal ?? b.soldier;
 
 export class Actives {
   constructor(game, saved = {}) {
@@ -62,7 +66,8 @@ export class Actives {
     return this.cast(id, aim);
   }
 
-  // Cast an active toward aim: { x, z } on the ground, and { dx, dz } the way the character faces.
+  // Cast an active toward aim: { x, z } on the ground, and { dx, dz } the way the character faces;
+  // aim.person, a villager it is aimed at, whom a skill that strikes may then hit (Villagers.aimedAt).
   // Returns true when it went off.
   cast(id, aim = {}) {
     const g = this.game, why = this.blocker(id);
@@ -72,6 +77,10 @@ export class Actives {
     }
     const p = g.player, node = NODE[id], a = node.active, r = this.rank(id);
     const v = (key) => atRank(a[key], r);
+    // a skill that strikes, aimed at one of a place's people, is a choice to fight them; one that
+    // does not go off takes the choice back
+    const person = STRIKING.has(a.kind) ? aim.person : null, wasAimed = person?.aimed;
+    if (person) g.villagers.aimedAt(person);
     // the way the character faces, and the point aimed at (in front, when nothing is under the cursor)
     let dx = aim.dx ?? 0, dz = aim.dz ?? 0;
     if (!(dx || dz) && Number.isFinite(aim.x)) [dx, dz] = [aim.x - p.x, aim.z - p.z];
@@ -82,7 +91,10 @@ export class Actives {
     const at = Number.isFinite(aim.x) ? { x: aim.x, z: aim.z } : { x: p.x + dx * 6, z: p.z + dz * 6 };
     const power = g.skillPower * (a.ranged ? 1 + g.mod('ranged') : 1);
     const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r });
-    if (ok === false) return false;
+    if (ok === false) {
+      if (person) person.aimed = wasAimed ?? 0;
+      return false;
+    }
     p.mana = Math.max(0, (p.mana ?? 0) - this.manaCost(id));
     this.cool[id] = this.cooldownOf(id);
     g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, z: p.z, tx: at.x, tz: at.z, r: v('radius') ?? 0 });
@@ -182,15 +194,15 @@ export class Actives {
       this.game.toast('Nothing for the lightning to strike');
       return false;
     }
-    const struck = new Set([first.enemy ?? first.keeper ?? first.animal]), path = [{ x: p.x, z: p.z }];
+    const struck = new Set([bodyOwner(first)]), path = [{ x: p.x, z: p.z }];
     let b = first;
     for (let i = 0; b && i <= v('leaps'); i++) {
       path.push({ x: b.x, z: b.z });
       this.hit(b, power * v('power'), { kx: 0, kz: 0, shove: 0, stun: 0.4 });
       const from = b;
-      b = this.within(from.x, from.z, a.leap).filter((o) => !struck.has(o.enemy ?? o.keeper ?? o.animal))
+      b = this.within(from.x, from.z, a.leap).filter((o) => !struck.has(bodyOwner(o)))
         .sort((m, n) => Math.hypot(m.x - from.x, m.z - from.z) - Math.hypot(n.x - from.x, n.z - from.z))[0];
-      if (b) struck.add(b.enemy ?? b.keeper ?? b.animal);
+      if (b) struck.add(bodyOwner(b));
     }
     this.game.emit('lightning', { path });
     return true;
@@ -239,6 +251,7 @@ export class Actives {
       if (burn && g.enemies.includes(e)) e.burn = { t: burn, dps: amount * BURN_SHARE };
     } else if (b.keeper && amount > 0) g.encounters.shot(g, b.keeper, amount);
     else if (b.animal && amount > 0) g.wildlife.hit(b.animal, amount, false);
+    else if (b.soldier && amount > 0) g.woundSoldier(b.soldier, amount, kx, kz, { skill: true });
   }
 
   // A blow is about to make the character faint: Phoenix heart, or else Deathless, may save them.
@@ -320,7 +333,7 @@ export class Actives {
       const ground = g.arrowStop({ x: s.x, y: s.y, z: s.z });
       if (ground) done = true;
       for (const b of this.within(s.x, s.z, 0.6)) {
-        const who = b.enemy ?? b.keeper ?? b.animal;
+        const who = bodyOwner(b);
         if (s.struck.has(who) || Math.abs(s.y - b.y - b.h * 0.5) > b.h * 0.5 + 1.2) continue;
         s.struck.add(who);
         if (!s.radius) this.hit(b, s.power, { kx: s.vx / (step / dt || 1), kz: s.vz / (step / dt || 1), shove: 4, stun: 0.3, burn: s.burn });
@@ -352,7 +365,7 @@ export class Actives {
       zn.t -= dt;
       if (zn.wait <= 0) {
         if (zn.single) {
-          const all = this.within(zn.x, zn.z, zn.r).filter((b) => b.enemy || b.keeper);
+          const all = this.within(zn.x, zn.z, zn.r).filter((b) => b.enemy || b.keeper || b.soldier);
           const b = all[(Math.random() * all.length) | 0];
           if (b) {
             this.hit(b, zn.power, { stun: 0.2, burn: zn.burn });
