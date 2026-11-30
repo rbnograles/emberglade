@@ -6,6 +6,7 @@ import { Actives } from './actives.js';
 import { Guild } from './guild.js';
 import { Quests, bearing } from './quests.js';
 import { ruinWhole } from '../world/landmarks.js';
+import { Guide } from './guide.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
@@ -258,6 +259,7 @@ export class Game {
     this.cursor = null; // stack being carried by the mouse in the inventory panel
     this.goals = new Goals(save?.goals);
     this.quests = new Quests(this, save?.quests); // the jobs villagers have asked for
+    this.guide = new Guide(this); // the job the player has asked to be shown the way on (not saved)
     this.encounters = new Encounters(save?.encounters);
     this.territories = new Territories(this, save?.territories); // where the great creatures keep, and what has befallen them
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined));
@@ -2143,15 +2145,30 @@ export class Game {
 
   // ---- water ----
   // fresh: only ponds count (sea water is salty)
-  waterNear(fresh = false) {
+  waterNear(fresh = false) { return !!this.nearestWater(fresh); }
+
+  // The water tile right beside the player, the nearest first: { x, z }, or null.
+  nearestWater(fresh = false) {
     const px = Math.floor(this.player.x), pz = Math.floor(this.player.z);
+    let best = null, bestD = Infinity;
     for (let z = pz - 1; z <= pz + 1; z++) {
       for (let x = px - 1; x <= px + 1; x++) {
-        const t = this.gen.tile(x, z);
-        if (t.water && !(fresh && t.salt)) return true;
+        const t = this.gen.tile(x, z), d = Math.hypot(x + 0.5 - this.player.x, z + 0.5 - this.player.z);
+        if (t.water && !(fresh && t.salt) && d < bestD) {
+          best = { x, z };
+          bestD = d;
+        }
       }
     }
-    return false;
+    return best;
+  }
+
+  // Is this a water tile the can or the flask could be dipped into: at arm's length, and its
+  // surface not far above or below. Unlike inReach, its bed need not be reachable.
+  waterInReach(tx, tz) {
+    const t = this.gen.tile(tx, tz);
+    if (!t.water || Math.hypot(tx + 0.5 - this.player.x, tz + 0.5 - this.player.z) > REACH) return false;
+    return Math.abs(t.h - this.player.y) <= 2;
   }
 
   hasFlask() { return this.inv.has('flask'); }
@@ -2165,10 +2182,12 @@ export class Game {
   // Drink from a pond next to you (which also fills the flask), otherwise from the flask.
   drinkWater() {
     const p = this.player, source = this.drinkSource();
+    let filled = false;
     if (source === 'pond') {
       drink(p, MAX_THIRST);
-      if (this.hasFlask()) p.flask = FLASK_DRINKS;
-      this.toast(this.hasFlask() ? 'You drink from the pond and fill your flask' : 'You drink from the pond');
+      filled = this.hasFlask() && p.flask < FLASK_DRINKS;
+      if (filled) p.flask = FLASK_DRINKS;
+      this.toast(filled ? 'You drink from the pond and fill your flask' : 'You drink from the pond');
     } else if (source === 'flask') {
       p.flask--;
       drink(p, 5);
@@ -2178,7 +2197,7 @@ export class Game {
       else this.toast(this.hasFlask() ? 'Your flask is empty. Stand next to a pond to drink' : 'Stand next to a pond to drink');
       return false;
     }
-    this.emit('drink', { source });
+    this.emit('drink', { source, filled, ...(source === 'pond' ? this.nearestWater(true) : null) });
     this.record('drink');
     this.emit('inv');
     return true;
@@ -2870,7 +2889,6 @@ export class Game {
   secondary(tx, tz, hasTarget, facing = 0, block = null) {
     const held = this.held;
     const def = held ? ITEMS[held.id] : null;
-    const p = this.player;
 
     // something an animal wants, or a saddle for one, goes to the animal aimed at before anything else
     const beast = hasTarget && held ? this.wildlife.near(tx + 0.5, tz + 0.5) : null;
@@ -2883,6 +2901,7 @@ export class Game {
     // a block overhead or in a cliff face is not the tile `hasTarget` speaks for
     if (held?.id === 'torch' && block) return void this.placeTorch(block);
     if (PLACEABLE[held?.id]) return void (block && this.placeBlock(block));
+    if (def?.tool === 'can') return void this.useCan(tx, tz, hasTarget);
     if (!hasTarget) return;
     const level = this.levelAt(tx, tz) ?? 0;
     if (typeof level === 'number' && level > 0) {
@@ -2905,25 +2924,6 @@ export class Game {
       return;
     }
     const obj = this.world.getAt(tx, tz, level);
-    const tile = this.gen.tile(tx, tz);
-
-    if (def?.tool === 'can') {
-      if (tile.water) {
-        p.water = CAN_CAPACITY;
-        this.toast('Watering can filled');
-      } else if (obj?.t === 'soil') {
-        if (p.water <= 0) this.toast('Empty. Refill at a pond');
-        else if (obj.wet) this.toast('Already watered');
-        else {
-          p.water--;
-          this.world.setAt(tx, tz, level, { ...obj, wet: true });
-          this.emit('swing', { x: tx, z: tz });
-          if (obj.crop >= 0) this.record('water');
-        }
-      }
-      this.emit('inv');
-      return;
-    }
 
     if (def?.plant && obj?.t === 'soil') {
       if (obj.crop >= 0) return;
@@ -3019,6 +3019,38 @@ export class Game {
     this.toast('The tower stands again. Its hearth is lit, and the night keeps its distance');
     this.emit('inv');
     return true;
+  }
+
+  // The watering can: water the soil aimed at, or fill the can from the water aimed at or from any
+  // right beside you. A pond is filled from its bank, so its bed need not be in reach.
+  useCan(tx, tz, hasTarget) {
+    const p = this.player, water = this.gen.tile(tx, tz).water;
+    const level = this.levelAt(tx, tz) ?? 0;
+    const obj = hasTarget && !water ? this.world.getAt(tx, tz, level) : null;
+    if (obj?.t === 'soil') {
+      if (p.water <= 0) this.toast('Empty. Refill at a pond');
+      else if (obj.wet) this.toast('Already watered');
+      else {
+        p.water--;
+        this.world.setAt(tx, tz, level, { ...obj, wet: true });
+        this.emit('water', { x: tx, z: tz });
+        if (obj.crop >= 0) this.record('water');
+      }
+    } else if (hasTarget && !water && typeof level === 'number' && level > 0) return void this.interact(tx, tz); // upstairs, as ever: doors and chests
+    else if (this.waterInReach(tx, tz)) this.fillCan({ x: tx, z: tz });
+    else if (this.waterNear()) this.fillCan(this.nearestWater());
+    else if (water) this.toast('Too far away: step closer');
+    else if (!hasTarget || p.water <= 0) this.toast(p.water <= 0 ? 'Empty. Refill at a pond' : 'Nothing in reach to water');
+    this.emit('inv');
+  }
+
+  // spot: the water tile it is dipped into, { x, z }
+  fillCan(spot) {
+    const p = this.player;
+    if (p.water >= CAN_CAPACITY) return void this.toast('The watering can is already full');
+    p.water = CAN_CAPACITY;
+    this.toast('Watering can filled');
+    this.emit('fill', { item: 'watering_can', ...spot });
   }
 
   // ---- E: use a placed object ----
@@ -4263,6 +4295,7 @@ export class Game {
     this.villagers.tick(dt);
     this.law.tick(dt);
     this.quests.tick(dt);
+    this.guide.tick(dt);
     this.territories.tick(dt);
     this.disasters.tick(dt);
     this.encounters.step(this, dt);

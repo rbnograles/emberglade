@@ -1,6 +1,7 @@
 import { ITEMS } from '../game/items.js';
 import { ROLES } from '../game/villagers.js';
 import { iconURL } from './icons.js';
+import { whereButton } from './where-button.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -61,6 +62,7 @@ function questBox(game, villager, delivered, draw) {
     drop.addEventListener('click', () => { if (game.quests.abandon(villager.id)) draw(); });
     buttons.append(drop);
   }
+  buttons.append(whereButton(game, q));
   box.append(row, buttons);
   return box;
 }

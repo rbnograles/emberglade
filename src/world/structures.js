@@ -827,7 +827,12 @@ export function planSettlement(seed, cellX, cellZ, natural) {
   const rand = () => hash2(cellX * 7 + n, cellZ * 13 - n++, seed + 310);
   const names = kind === 'village' ? VILLAGE_NAMES : CASTLE_NAMES;
   const st = { kind, x, z, h: here.h, name: names[(hash2(cellX, cellZ, seed + 304) * names.length) | 0], key: cellX + ',' + cellZ };
-  if (kind === 'village') return { ...st, ...village(rand) };
+  // A village's plan is drawn on first visit too: the map and the highways need only where it is.
+  if (kind === 'village') {
+    let plan;
+    const drawn = () => (plan ??= village(rand));
+    return { ...st, radius: VILLAGE_R, get cells() { return drawn().cells; }, get spots() { return drawn().spots; } };
+  }
   const court = { dx: courtOffset(x, cellX), dz: courtOffset(z, cellZ) };
   court.innerFlights = Math.min(6, Math.max(0, WALL - Math.max(Math.abs(court.dx), Math.abs(court.dz)) - 20));
   const foot = { x: x + court.dx + FLIGHTS + 1, z: z + court.dz + WALL + 4 };

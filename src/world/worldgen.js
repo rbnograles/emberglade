@@ -170,8 +170,9 @@ export class Worldgen {
       } else Object.assign(t, { h: lm.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined });
       t.settled = true;
     }
-    // a highway between villages: a cobbled road kept clear, on the land as it lies
-    if (!st && !lm && !this.noRoads && !t.water && !t.lava && this.roads.at(x, z) !== undefined) t.road = true;
+    // a highway between villages: a cobbled road kept clear, on the land as it lies (never on water,
+    // under rock or up a landform)
+    if (!st && !lm && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;

@@ -15,6 +15,7 @@ import { ENHANCEMENTS } from '../game/enhance.js';
 import { MAX_HEAT } from '../game/law.js';
 import { touchDrag } from './dragswap.js';
 import { MOUSE_LEFT, MOUSE_RIGHT, keyed } from './tooltip.js';
+import { onPress } from './touch-look.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,8 +87,18 @@ export function secondaryVerb(def) {
 // thing, so hovering and transitions are not interrupted by the HUD's regular refresh.
 export const slotSignature = (slot) => (slot ? `${slot.id}|${slot.n}|${slot.d}|${slot.e}|${slot.u}` : '');
 
-export function renderSlot(el, slot) {
-  const sig = slotSignature(slot);
+// How much water is in a watering can or a flask, for the gauge on its slot: { n, max }, or null.
+// The water belongs to the player, not to one can, so it is read from them.
+export function waterGauge(slot, player) {
+  const def = slot && ITEMS[slot.id];
+  if (def?.tool === 'can') return { n: player.water ?? 0, max: CAN_CAPACITY };
+  if (def?.flask) return { n: player.flask ?? 0, max: FLASK_DRINKS };
+  return null;
+}
+
+// gauge: { n, max } from waterGauge, drawn as a blue bar along the slot's foot and "n/max"
+export function renderSlot(el, slot, gauge = null) {
+  const sig = slotSignature(slot) + (gauge ? `|${gauge.n}/${gauge.max}` : '');
   const old = el.dataset.sig;
   if (old === sig) return;
   // a new item, or a stack that grew, gives a little bounce
@@ -129,6 +140,15 @@ export function renderSlot(el, slot) {
     const n = document.createElement('span');
     n.textContent = slot.n;
     el.append(n);
+  }
+  if (gauge) {
+    const level = document.createElement('i'), fill = document.createElement('b'), count = document.createElement('span');
+    level.className = 'water-level';
+    fill.style.width = Math.round((Math.max(0, gauge.n) / gauge.max) * 100) + '%';
+    level.append(fill);
+    count.className = 'water-count' + (gauge.n <= 0 ? ' empty' : '');
+    count.textContent = `${gauge.n}/${gauge.max}`;
+    el.append(level, count);
   }
 }
 
@@ -250,6 +270,11 @@ export class Hud {
       $('gear').append(slot);
       return slot;
     });
+    // a job in the list, clicked or tapped: the world map opens on where it sends you, and you are guided there
+    onPress($('quests'), (e) => {
+      const id = e.target.closest?.('[data-id]')?.dataset.id, q = id && game.quests.active.get(id);
+      if (q) game.emit('showguide', { quest: q, follow: true });
+    });
     // Hotbar: click a slot to select it, or drag it onto another slot to swap the two.
     this.dragFrom = null;
     addEventListener('mouseup', () => (this.dragFrom = null));
@@ -322,18 +347,25 @@ export class Hud {
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
       // a guild quest names its rank; an Elder's chain, its story
       const who = q.guild ? `${q.trial ? 'Guild trial' : 'Guild'} · rank ${q.rank}` : q.elder ? `${q.title} · rank ${q.rank}` : `${q.giver}, ${q.village}`;
-      return `${who}${step}|${q.text}|${state}`;
-    })].join('\n');
+      return `${who}${step}|${q.text}|${state}|${q.id}`;
+    })].join('\n') + `\n${g.guide.id ?? ''}`;
     if (quests.dataset.lines !== lines) {
       quests.dataset.lines = lines;
-      quests.hidden = !lines;
-      quests.replaceChildren(...lines.split('\n').filter(Boolean).map((line) => {
-        const [who, what, state] = line.split('|'), row = document.createElement('div');
+      const rows = lines.split('\n'), followed = rows.pop();
+      quests.hidden = !rows.some(Boolean);
+      quests.replaceChildren(...rows.filter(Boolean).map((line) => {
+        const [who, what, state, id] = line.split('|'), row = document.createElement('div');
         const from = document.createElement('small'), text = document.createElement('span'), at = document.createElement('b');
         from.textContent = who;
         text.textContent = what;
         at.textContent = state;
         row.className = state === 'defend' || state === 'hunted' || state === 'lying low' ? 'danger' : state.startsWith('done') ? 'ready' : '';
+        if (id) {
+          // a job: click it to see where to go
+          row.dataset.id = id;
+          row.dataset.tip = 'Show where to go';
+          row.classList.toggle('followed', id === followed);
+        }
         row.append(from, text, at);
         return row;
       }));
@@ -421,7 +453,7 @@ export class Hud {
     $('air').classList.toggle('hidden', p.breath >= 10 && !g.submerged); // only shown while diving or catching breath
     $('stamina').classList.toggle('winded', !!p.winded);
     this.slots.forEach((el, i) => {
-      renderSlot(el, g.inv.slots[i]);
+      renderSlot(el, g.inv.slots[i], waterGauge(g.inv.slots[i], p));
       el.classList.toggle('selected', i === g.selected);
     });
   }

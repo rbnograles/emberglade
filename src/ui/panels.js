@@ -2,7 +2,7 @@ import { ITEMS, ARMOR_SLOTS, armourBlock } from '../game/items.js';
 import { RECIPES, ingredients } from '../game/crafting.js';
 import { Inventory } from '../game/inventory.js';
 import { HOTBAR, VEHICLES } from '../game/game.js';
-import { renderSlot, tipFor } from './hud.js';
+import { renderSlot, tipFor, waterGauge } from './hud.js';
 import { refreshTip } from './tooltip.js';
 import { iconURL } from './icons.js';
 import { ENHANCEMENTS, fits } from '../game/enhance.js';
@@ -108,7 +108,8 @@ export class Panels {
     const grid = el('div', 'grid ' + cls);
     for (const i of order) {
       const slot = el('div', 'slot');
-      renderSlot(slot, inv.slots[i]);
+      // the can's and the flask's water is the player's, so only their own pack shows it
+      renderSlot(slot, inv.slots[i], inv === this.game.inv ? waterGauge(inv.slots[i], this.game.player) : null);
       if (inv === this.game.inv) {
         if (i < HOTBAR) slot.dataset.key = i + 1;
         if (i === this.game.selected) slot.classList.add('selected');
