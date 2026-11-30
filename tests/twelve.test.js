@@ -520,3 +520,15 @@ describe('showing the Twelve', () => {
     expect(tip.note).toBe('One of the Twelve: it guards the Seal of Ways');
   });
 });
+
+describe('the seal stones are drawn', () => {
+  it('in three looks for each of the Twelve, with standing stones', async () => {
+    const { buildModels } = await import('../src/render/models.js');
+    const { sealModel } = await import('../src/render/homestead.js');
+    const M = buildModels();
+    for (const id of TWELVE_ORDER) for (const look of ['lit', 'open', 'dark']) expect(M.get(`seal_stone:${id}:${look}`), `${id} ${look}`).toBeTruthy();
+    expect(M.get('standing_stone')).toBeTruthy();
+    expect(sealModel({ t: 'seal_stone', guardian: 'sphinx' })).toBe('seal_stone:sphinx:lit');
+    expect(sealModel({ t: 'seal_stone', guardian: 'sphinx', look: 'dark' })).toBe('seal_stone:sphinx:dark');
+  });
+});

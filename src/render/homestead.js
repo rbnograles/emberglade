@@ -1,8 +1,18 @@
 import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 import { Vox } from './voxel.js';
+import { TWELVE_ORDER, MYTHICS } from '../game/mythics.js';
 
 const oak = 0xa16a42, edge = 0x624332, honey = 0xd8a467, iron = 0x6b7481, brass = 0xd08a50;
 const brick = (x, y, z) => [0xa75a44, 0xb86e50, 0xc17a5a][Math.abs(x + (y >> 1) + z) % 3];
+
+// The model of a seal stone, by its guardian and its look (see game/twelve.js).
+export const sealModel = (obj) => (obj.guardian ? `seal_stone:${obj.guardian}:${obj.look ?? 'lit'}` : 'seal_stone');
+
+// A colour mixed toward white by k (0 to 1).
+const lighter = (c, k) => {
+  const ch = (s) => Math.min(255, Math.round(((c >> s) & 255) + (255 - ((c >> s) & 255)) * k));
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
 
 function legs(v, width, depth, height) {
   for (const x of [0, width]) for (const z of [0, depth]) v.box(x, 0, z, x, height, z, edge);
@@ -148,6 +158,28 @@ export function homesteadModels(m) {
   }
   tent.box(6, 7, -1, 7, 7, 10, 0x6b4a2e).box(6, 0, 10, 6, 6, 10, 0x6b4a2e);
   add('camp_tent', tent.box(4, 0, 2, 9, 0, 7, 0x8a3a3a).box(4, 1, 2, 9, 1, 2, 0xe8e0d0));
+  // A seal of the Twelve: a carved monolith on a round dais, with a sigil in its guardian's colour on
+  // both broad faces. Lit while the guardian lives, flared bright once it has fallen, dark once taken.
+  const granite = (x, y, z) => ((x * 3 + y + z * 5) % 4 ? 0x7c7a80 : 0x6c6a71);
+  const sigil = [[5, 9], [4, 10], [6, 10], [5, 11], [5, 12], [3, 13], [4, 13], [6, 13], [7, 13], [5, 14], [5, 15]];
+  const sealStone = (tint, look) => {
+    const v = new Vox();
+    for (let x = 0; x <= 10; x++) {
+      for (let z = 0; z <= 10; z++) {
+        const r = Math.hypot(x - 5, z - 5);
+        if (r <= 5.4) v.set(x, 0, z, 0x5d5b62);
+        if (r <= 4.4) v.set(x, 1, z, granite);
+      }
+    }
+    v.box(3, 2, 4, 7, 16, 6, granite).box(4, 17, 4, 6, 17, 6, granite);
+    const glow = look === 'dark' ? 0x4a484e : look === 'open' ? lighter(tint, 0.55) : tint;
+    for (const [x, y] of sigil) v.set(x, y, 7, glow).set(x, y, 3, glow);
+    if (look === 'open') v.box(4, 18, 4, 6, 18, 6, lighter(tint, 0.8)); // the seal shows at its crown
+    return v;
+  };
+  for (const id of TWELVE_ORDER) for (const look of ['lit', 'open', 'dark']) add(`seal_stone:${id}:${look}`, sealStone(MYTHICS[id].tint, look));
+  add('seal_stone', sealStone(0xd8d0c0, 'lit')); // a stone that names no guardian
+  add('standing_stone', new Vox().box(0, 0, 0, 2, 5, 2, granite).box(1, 6, 1, 1, 6, 1, granite));
   add('lamp', new Vox().box(0, 0, 0, 2, 0, 2, edge).box(1, 1, 1, 1, 5, 1, brass)
     .box(0, 6, 0, 2, 8, 2, 0xffcd77).box(0, 9, 0, 2, 9, 2, edge));
   const planter = new Vox().box(0, 0, 0, 7, 2, 2, oak);
