@@ -51,6 +51,7 @@ export function createRunLatch(now = () => performance.now()) {
   let held = false, latched = false, since = 0;
   return {
     get on() { return held || latched; },
+    get held() { return held; },
     get latched() { return latched; },
     press() {
       held = true;
@@ -63,4 +64,51 @@ export function createRunLatch(now = () => performance.now()) {
     },
     clear() { held = latched = false; },
   };
+}
+
+// A finger lifting off a button that has just opened something (the journal, the pack) is followed
+// by the browser's own pretend mouse events and click, aimed at whatever now lies under it: often
+// the backdrop that closes it again, or a button inside it. This swallows them for a moment.
+let swallowUntil = 0;
+export function swallowGhostClicks(ms = 500, now = () => performance.now()) {
+  swallowUntil = now() + ms;
+}
+if (typeof addEventListener === 'function') {
+  for (const type of ['mousedown', 'mouseup', 'click']) {
+    addEventListener(type, (e) => {
+      if (performance.now() < swallowUntil) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
+  }
+}
+
+// A button that acts once per press, for both a mouse and a finger. A mouse acts on its press; a
+// finger acts when it lifts on the button (a browser only clicks for the first finger on the screen,
+// so a thumb already on the stick would otherwise make it do nothing), then the pretend mouse events
+// that follow are swallowed.
+export function onPress(el, act) {
+  let finger = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      act(e);
+      return;
+    }
+    e.preventDefault(); // no pretend mousedown for this touch
+    e.stopPropagation();
+    finger = e.pointerId;
+  });
+  el.addEventListener('pointercancel', () => { finger = null; });
+  el.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== finger) return;
+    finger = null;
+    const b = el.getBoundingClientRect();
+    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return; // slid off
+    swallowGhostClicks();
+    act(e);
+  });
+  el.addEventListener('mousedown', (e) => e.stopPropagation());
 }

@@ -206,78 +206,82 @@ canvas#game { touch-action: none; }
 .touch-close { display: none !important; } /* the panel has its own close button */
 
 @media (pointer: coarse) {
+  /* one unit every touch size is drawn in: a pixel on a phone, growing with the screen on a tablet,
+     so buttons stay a thumb's width instead of shrinking to specks on a big screen */
+  :root { --u: clamp(1px, calc(100vmin / 470), 1.55px); }
   body:has(#menu.hidden):has(#panel.hidden):has(#bigmap.hidden) #touch-controls { display: block; position: fixed; inset: 0; z-index: 4; pointer-events: none; }
   body:has(#menu.hidden):has(#panel.hidden):has(#bigmap.hidden):has(#sheet:not(.hidden)) #touch-controls { display: none; }
 
   /* --- the plate at the top left, small, without the gear --- */
-  #charbox { left: var(--safe-l); top: 6px; bottom: auto; flex-direction: row; gap: 8px; padding: 4px 10px 4px 4px; border-radius: 16px; }
-  #portrait { width: 48px; height: 48px; }
+  #charbox { left: var(--safe-l); top: 6px; bottom: auto; flex-direction: row; gap: calc(8 * var(--u)); padding: calc(4 * var(--u)) calc(10 * var(--u)) calc(4 * var(--u)) calc(4 * var(--u)); border-radius: calc(16 * var(--u)); }
+  #portrait { width: calc(48 * var(--u)); height: calc(48 * var(--u)); }
   #face { inset: 7px; width: calc(100% - 14px); height: calc(100% - 14px); }
   #portrait circle { stroke-width: 9; }
   #level { bottom: -6px; font-size: 10px; padding: 0 5px; border-width: 1.5px; border-radius: 7px; }
   #level-points { right: -7px; top: -5px; min-width: 18px; padding: 0 4px; font-size: 10px; border-width: 1.5px; }
   #gear { display: none; }
-  #vitals { width: clamp(96px, 17vw, 158px); gap: 4px; }
+  #vitals { width: clamp(96px, 17vw, calc(158 * var(--u))); gap: calc(4 * var(--u)); }
   #bars { gap: 4px; }
   #bars .needs { gap: 5px; }
-  .bar i { height: 7px; }
-  #bars .needs .bar i { height: 5px; }
-  #vitals .bar::before { width: 11px; height: 11px; margin-right: 4px; }
-  #bars .needs .bar::before { width: 10px; height: 10px; margin-right: 3px; }
+  .bar i { height: calc(7 * var(--u)); }
+  #bars .needs .bar i { height: calc(5 * var(--u)); }
+  #vitals .bar::before { width: calc(11 * var(--u)); height: calc(11 * var(--u)); margin-right: calc(4 * var(--u)); }
+  #bars .needs .bar::before { width: calc(10 * var(--u)); height: calc(10 * var(--u)); margin-right: calc(3 * var(--u)); }
 
   /* --- where you are and the goal, under the plate --- */
-  #topleft { top: 70px; left: var(--safe-l); gap: 4px; max-width: min(30vw, 220px); }
-  #biome { max-width: 100%; padding: 3px 9px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #goal { max-width: 100%; padding: 4px 9px; font-size: 11px; }
-  #goal-title { font-size: 9px; }
+  #topleft { top: calc(70 * var(--u)); left: var(--safe-l); gap: calc(4 * var(--u)); max-width: min(30vw, calc(220 * var(--u))); }
+  #biome { max-width: 100%; padding: calc(3 * var(--u)) calc(9 * var(--u)); font-size: calc(12 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #goal { max-width: 100%; padding: calc(4 * var(--u)) calc(9 * var(--u)); font-size: calc(11 * var(--u)); }
+  #goal-title { font-size: calc(9 * var(--u)); }
   #goal-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #keeper-hud { font-size: 11px; padding: 3px 8px; }
-  #quests { max-width: 100%; padding: 3px 7px; font-size: 10px; }
+  #keeper-hud { font-size: calc(11 * var(--u)); padding: calc(3 * var(--u)) calc(8 * var(--u)); }
+  #quests { max-width: 100%; padding: calc(3 * var(--u)) calc(7 * var(--u)); font-size: calc(10 * var(--u)); }
   #quests span { display: none; }
   #quests > div { grid-template-columns: auto auto; }
   #quests small { grid-column: auto; }
 
   /* --- the middle of the top edge: compass, then the note and the messages --- */
-  #compass { top: 6px; width: clamp(140px, 26vw, 280px); height: 32px; }
-  #topright { top: 6px; right: var(--safe-r); gap: 4px; }
-  .daybar { gap: 4px; }
-  #day { padding: 5px 10px; font-size: 12px; }
-  #btn-view, #btn-full, #btn-pause { width: 32px; height: 32px; }
-  #status { position: fixed; top: 44px; left: 50%; transform: translateX(-50%); max-width: min(44vw, 330px); padding: 3px 10px; font-size: 11px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #toasts { top: 72px; bottom: auto; left: 50%; transform: translateX(-50%); align-items: center; max-width: 44vw; gap: 3px; }
-  #toasts > div { padding: 2px 10px; font-size: 11px; text-align: center; }
+  #compass { top: 6px; width: clamp(140px, 26vw, calc(280 * var(--u))); height: calc(32 * var(--u)); }
+  #topright { top: 6px; right: var(--safe-r); gap: calc(4 * var(--u)); }
+  .daybar { gap: calc(4 * var(--u)); }
+  #day { padding: calc(5 * var(--u)) calc(10 * var(--u)); font-size: calc(12 * var(--u)); }
+  #btn-view, #btn-full, #btn-pause { width: calc(32 * var(--u)); height: calc(32 * var(--u)); font-size: calc(16 * var(--u)); }
+  #btn-view svg, #btn-full svg { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+  #status { position: fixed; top: calc(44 * var(--u)); left: 50%; transform: translateX(-50%); max-width: min(44vw, calc(330 * var(--u))); padding: calc(3 * var(--u)) calc(10 * var(--u)); font-size: calc(11 * var(--u)); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #toasts { top: calc(72 * var(--u)); bottom: auto; left: 50%; transform: translateX(-50%); align-items: center; max-width: 44vw; gap: calc(3 * var(--u)); }
+  #toasts > div { padding: calc(2 * var(--u)) calc(10 * var(--u)); font-size: calc(11 * var(--u)); text-align: center; }
   #toasts > div:nth-last-child(n+3) { display: none; } /* two at most, so they never reach the hotbar */
-  body:has(#touch-controls .layer:not([hidden])) #status { top: 82px; }
-  body:has(#touch-controls .layer:not([hidden])) #toasts { top: 108px; }
+  body:has(#touch-controls .layer:not([hidden])) #status { top: calc(82 * var(--u)); }
+  body:has(#touch-controls .layer:not([hidden])) #toasts { top: calc(108 * var(--u)); }
   body:has(#touch-controls .layer:not([hidden])) #goal { display: none; } /* the build buttons are busy enough */
   .waypoint { font-size: 11px; }
   .waypoint.far { display: none; } /* the compass already points the way; edge tags would land on the controls */
 
-  /* --- the minimap under the clock, with the journal beside it --- */
-  #bottomright { top: 44px; bottom: auto; right: var(--safe-r); flex-direction: column-reverse; gap: 3px; }
-  #minimap { width: 78px; height: 78px; border-width: 2px; border-radius: 12px; }
-  #home-label { max-width: 130px; padding: 1px 6px; font-size: 10px; }
+  /* --- the minimap under the clock --- */
+  #bottomright { top: calc(44 * var(--u)); bottom: auto; right: var(--safe-r); flex-direction: column-reverse; gap: calc(3 * var(--u)); }
+  #minimap { width: calc(78 * var(--u)); height: calc(78 * var(--u)); border-width: 2px; border-radius: calc(12 * var(--u)); }
+  #home-label { max-width: calc(130 * var(--u)); padding: 1px calc(6 * var(--u)); font-size: calc(10 * var(--u)); }
 
   /* --- the bottom strip fills the gap between the stick and the action pad --- */
-  #bottom { left: calc(var(--safe-l) + 140px); right: calc(var(--safe-r) + 222px); bottom: var(--safe-b); transform: none; gap: 4px; }
+  #bottom { left: calc(var(--safe-l) + calc(140 * var(--u))); right: calc(var(--safe-r) + calc(222 * var(--u))); bottom: var(--safe-b); transform: none; gap: calc(4 * var(--u)); }
   #skillbar { display: none !important; } /* touch has its own skill pad, swapped in for the action buttons */
-  #hotbar-row { width: 100%; max-width: 470px; gap: 4px; }
-  #hotbar { flex: 1; min-width: 0; gap: 2px; padding: 3px; border-radius: 12px; justify-content: center; }
-  #hotbar .slot { flex: 1 1 0; width: auto; min-width: 0; max-width: 44px; height: auto; aspect-ratio: 1; }
+  #hotbar-row { width: 100%; max-width: calc(520 * var(--u)); gap: calc(4 * var(--u)); }
+  #hotbar { flex: 1; min-width: 0; gap: 2px; padding: calc(3 * var(--u)); border-radius: calc(12 * var(--u)); justify-content: center; }
+  #hotbar .slot { flex: 1 1 0; width: auto; min-width: 0; max-width: calc(44 * var(--u)); height: auto; aspect-ratio: 1; }
   #hotbar .slot img { width: 76%; height: 76%; }
   #hotbar .slot.selected { transform: translateY(-3px); }
-  #btn-journal { display: none; } /* the journal sits by the minimap */
-  #btn-pack { width: clamp(34px, 5.6vw, 46px); height: clamp(34px, 5.6vw, 46px); border-radius: 11px; }
-  #btn-pack img { width: 88%; height: 88%; }
-  #hint { min-height: 0; max-width: 100%; gap: 8px; padding: 2px 8px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
-  #hungry { max-width: 100%; padding: 4px 10px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #vehicle-status { grid-template-columns: 1fr 1fr; width: 100%; max-width: 420px; gap: 2px 6px; }
+  /* the journal and the pack, side by side at the end of the hotbar */
+  #btn-journal, #btn-pack { width: clamp(34px, 5.6vw, calc(46 * var(--u))); height: clamp(34px, 5.6vw, calc(46 * var(--u))); border-radius: calc(11 * var(--u)); touch-action: none; }
+  #btn-journal img, #btn-pack img { width: 88%; height: 88%; }
+  #hint { min-height: 0; max-width: 100%; gap: calc(8 * var(--u)); padding: 2px calc(8 * var(--u)); font-size: calc(11 * var(--u)); overflow: hidden; text-overflow: ellipsis; }
+  #hungry { max-width: 100%; padding: calc(4 * var(--u)) calc(10 * var(--u)); font-size: calc(12 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #vehicle-status { grid-template-columns: 1fr 1fr; width: 100%; max-width: calc(420 * var(--u)); gap: 2px calc(6 * var(--u)); }
   #vehicle-status .bar { padding: 2px 6px; }
   #vehicle-status .bar i { flex: 1; width: auto; height: 7px; }
   #vehicle-status .bar::before { min-width: 0; margin-right: 4px; font-size: 9px; }
   #vehicle-status .bar::after { min-width: 24px; font-size: 9px; }
-  #held-name b { font-size: 15px; }
-  #held-name span { font-size: 11px; }
+  #held-name b { font-size: calc(15 * var(--u)); }
+  #held-name span { font-size: calc(11 * var(--u)); }
 
   /* --- the controls themselves --- */
   #touch-controls button { min-width: 0; min-height: 0; padding: 0; font: inherit; font-weight: 800; color: var(--cream); background: rgba(54, 43, 35, 0.88);
@@ -285,50 +289,48 @@ canvas#game { touch-action: none; }
   #touch-controls button:active { background: #796344; transform: scale(0.94); }
   #touch-controls button[hidden] { display: none; }
 
-  #walk-stick { position: absolute; left: calc(var(--safe-l) + 4px); bottom: calc(var(--safe-b) + 6px); width: 118px; height: 118px; display: grid; place-items: center;
+  #walk-stick { position: absolute; left: calc(var(--safe-l) + 4px); bottom: calc(var(--safe-b) + 6px); width: calc(118 * var(--u)); height: calc(118 * var(--u)); display: grid; place-items: center;
     pointer-events: auto; touch-action: none; border: 2px solid #987f62; border-radius: 50%; background: rgba(42, 34, 29, 0.6);
     box-shadow: 0 0 0 14px transparent; } /* the ring around the stick swallows near misses */
-  #walk-stick i { display: block; width: 52px; height: 52px; border: 2px solid #a28c6d; border-radius: 50%; background: #68533e; transform: translate(var(--sx, 0), var(--sy, 0)); }
+  #walk-stick i { display: block; width: calc(52 * var(--u)); height: calc(52 * var(--u)); border: 2px solid #a28c6d; border-radius: 50%; background: #68533e; transform: translate(var(--sx, 0), var(--sy, 0)); }
 
   /* the build buttons: only while holding something to build */
-  .touch-bar { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; pointer-events: none; }
-  #touch-controls .touch-bar button { min-height: 32px; padding: 3px 12px; font-size: 12px; border-radius: 10px; }
+  .touch-bar { position: absolute; top: calc(44 * var(--u)); left: 50%; transform: translateX(-50%); display: flex; gap: calc(5 * var(--u)); pointer-events: none; }
+  #touch-controls .touch-bar button { min-height: calc(32 * var(--u)); padding: calc(3 * var(--u)) calc(12 * var(--u)); font-size: calc(12 * var(--u)); border-radius: calc(10 * var(--u)); }
 
-  #touch-controls .touch-journal { position: absolute; top: 44px; right: calc(var(--safe-r) + 86px); width: 40px; height: 40px; display: grid; place-items: center;
-    color: var(--accent); background: var(--plate); border-color: rgba(242, 201, 76, 0.55); border-radius: 12px; }
-  .touch-journal svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .touch-journal img { width: 34px; height: 34px; pointer-events: none; }
+  /* the journal lives beside the pack in the hotbar now */
+  #touch-controls .touch-journal { display: none; }
 
   /* the action pad: the big button hits, picks, eats and drinks; the gaps between buttons swallow near misses */
-  .touch-pad { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); width: 210px; height: 156px; pointer-events: auto; touch-action: none; }
-  #touch-controls .touch-pad button { position: absolute; width: 58px; height: 58px; font-size: 13px; border-radius: 50%; }
-  #touch-controls .touch-pad .tool { right: 0; bottom: 0; width: 84px; height: 84px; font-size: 14px; line-height: 1.05; color: var(--accent); border-color: var(--accent); }
-  #touch-controls .touch-pad .place { right: 96px; bottom: 2px; }
-  #touch-controls .touch-pad .use { right: 88px; bottom: 70px; }
-  #touch-controls .touch-pad .jump { right: 14px; bottom: 94px; }
-  #touch-controls .touch-pad .run { right: 150px; bottom: 58px; }
+  .touch-pad { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); width: calc(210 * var(--u)); height: calc(156 * var(--u)); pointer-events: auto; touch-action: none; }
+  #touch-controls .touch-pad button { position: absolute; width: calc(58 * var(--u)); height: calc(58 * var(--u)); font-size: calc(13 * var(--u)); border-radius: 50%; }
+  #touch-controls .touch-pad .tool { right: 0; bottom: 0; width: calc(84 * var(--u)); height: calc(84 * var(--u)); font-size: calc(14 * var(--u)); line-height: 1.05; color: var(--accent); border-color: var(--accent); }
+  #touch-controls .touch-pad .place { right: calc(96 * var(--u)); bottom: calc(2 * var(--u)); }
+  #touch-controls .touch-pad .use { right: calc(88 * var(--u)); bottom: calc(70 * var(--u)); }
+  #touch-controls .touch-pad .jump { right: calc(14 * var(--u)); bottom: calc(94 * var(--u)); }
+  #touch-controls .touch-pad .run { right: calc(150 * var(--u)); bottom: calc(58 * var(--u)); }
   #touch-controls .touch-pad .run.on { color: #2b2420; background: var(--accent); border-color: var(--accent); } /* latched on by a tap */
 
   /* the skill pad: the six actives from the character sheet, in the action pad's place */
-  .touch-skills { --sk: 58px; --skg: 8px; position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); display: grid; grid-template-columns: repeat(3, var(--sk)); gap: var(--skg);
+  .touch-skills { --sk: calc(58 * var(--u)); --skg: calc(8 * var(--u)); position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); display: grid; grid-template-columns: repeat(3, var(--sk)); gap: var(--skg);
     pointer-events: auto; touch-action: none; }
   #touch-controls:not(.skills-mode) .touch-skills, #touch-controls.skills-mode .touch-pad { display: none; }
   .touch-pad, .touch-skills { animation: hud-pop 0.16s ease-out; }
-  #touch-controls .touch-skills .skill-slot { width: var(--sk); height: var(--sk); border-radius: 16px; background: rgba(24, 32, 52, 0.86); border: 2px solid rgba(90, 168, 255, 0.5); }
-  #touch-controls .touch-skills .skill-slot .icon { inset: 11px; }
+  #touch-controls .touch-skills .skill-slot { width: var(--sk); height: var(--sk); border-radius: calc(16 * var(--u)); background: rgba(24, 32, 52, 0.86); border: 2px solid rgba(90, 168, 255, 0.5); }
+  #touch-controls .touch-skills .skill-slot .icon { inset: calc(11 * var(--u)); }
   #touch-controls .touch-skills .skill-slot .key { display: none; }
-  #touch-controls .touch-skills .skill-slot .secs { font-size: 19px; }
+  #touch-controls .touch-skills .skill-slot .secs { font-size: calc(19 * var(--u)); }
   #touch-controls .touch-skills .skill-slot.empty { opacity: 1; background: rgba(30, 24, 21, 0.5); border: 2px dashed rgba(255, 246, 227, 0.22); }
   #touch-controls .touch-skills .skill-slot.low { border-color: rgba(90, 168, 255, 0.25); }
   #touch-controls .touch-skills .skill-slot.on { border-color: var(--accent); box-shadow: 0 0 10px rgba(242, 201, 76, 0.7); }
   #touch-controls .touch-skills .skill-slot:active { transform: scale(0.94); }
 
   /* Skills / Actions: the one button that swaps the two pads, in the same place for both */
-  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + 150px); bottom: calc(var(--safe-b) + 132px); width: 50px; height: 50px; border-radius: 50%;
+  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + calc(150 * var(--u))); bottom: calc(var(--safe-b) + calc(132 * var(--u))); width: calc(50 * var(--u)); height: calc(50 * var(--u)); border-radius: 50%;
     display: grid; place-items: center; color: #b8d8ff; border-color: var(--mana); background: rgba(24, 32, 52, 0.9); }
   .mode-toggle > span { display: flex; flex-direction: column; align-items: center; gap: 1px; }
-  .mode-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  .mode-toggle b { font-size: 9px; font-weight: 800; letter-spacing: 0.3px; line-height: 1; }
+  .mode-toggle svg { width: calc(20 * var(--u)); height: calc(20 * var(--u)); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .mode-toggle b { font-size: calc(9 * var(--u)); font-weight: 800; letter-spacing: 0.3px; line-height: 1; }
   #touch-controls .mode-toggle .to-actions, #touch-controls.skills-mode .mode-toggle .to-skills { display: none; }
   #touch-controls.skills-mode .mode-toggle .to-actions { display: flex; }
   #touch-controls.skills-mode .mode-toggle { color: #10203a; background: var(--mana); border-color: #b8d8ff; }
