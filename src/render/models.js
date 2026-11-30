@@ -9,6 +9,7 @@ import { keeperModel } from './keeper-models.js';
 import { Vox } from './voxel.js';
 import { hash2 } from '../core/noise.js';
 import { OUTFIT_LIST, RARITIES } from '../game/outfits.js';
+import { ITEMS } from '../game/items.js';
 
 const TRUNK = 0x7a4b2c;
 const WOOD = 0xa8743c, WOOD_DARK = 0x8a5a2c, WOOD_LIGHT = 0xd9a066;
@@ -214,7 +215,9 @@ export function buildModels() {
   m.set('door', doorClosed); // inventory icon and old callers
   m.set('wood_floor', new Vox().box(0, 0, 0, 3, 0, 3, (x) => (x % 2 ? 0xc9955a : 0xb9834a)).build(0.25, { ysize: 0.06, jitter: 0.04 }));
   m.set('stone_floor', new Vox().box(0, 0, 0, 3, 0, 3, (x, y, z) => GRAYS[(x + z) % 3]).build(0.25, { ysize: 0.06, jitter: 0.04 }));
-  m.set('lostbag', new Vox().blob(0, 1.6, 0, 2.2, 2.0, 2.0, mix([0xc9a56a, 0xb9955a, 0xd9b57a], 31), 0.2, 31).box(-1, 3, -1, 0, 4, 0, 0x8a5a34).build(0.16));
+  // a pack dropped with no bag worn (or before packs took the look of the bag): a plain canvas one.
+  // With a bag on, the pack is that bag's own model ('lostbag@<bag>', see addDroppedPacks).
+  m.set('lostbag', scaled(bag(0xc9a56a, 0), PACK_SCALE));
   m.set('soil', soil(0x7a5233, 0x6b4529));
   m.set('soil_wet', soil(0x4f3320, 0x432a19));
   for (let s = 0; s < 4; s++) m.set('crop' + s, crop(s));
@@ -403,6 +406,17 @@ const bag = (c, tier = 0) => {
   if (tier >= 4) v.box(2, 3, 4, 3, 4, 4, 0xfff27a).set(2, 5, 4, 0xffffff).set(3, 2, 4, 0xffffff).box(0, 5, 0, 5, 5, 3, 0xd9c2ff);
   return v.build(0.1);
 };
+// How big a bag is on the character's back, and as a pack dropped on the ground, against its inventory model.
+export const PACK_SCALE = 0.7;
+const scaled = (model, k) => ({
+  pos: model.pos.map((v) => v * k), norm: model.norm, col: model.col, idx: model.idx, nv: model.nv,
+  ...(model.src && { src: { ...model.src, size: model.src.size * k } }), // for the export script
+});
+// A pack left where you fainted is the bag you were wearing (see Game.dropPack): every bag's own
+// model, the one the inventory shows (a sculpted one included), becomes 'lostbag@<bag>' in the world.
+export function addDroppedPacks(world, items) {
+  for (const [id, def] of Object.entries(ITEMS)) if (def.bag && items.has(id)) world.set('lostbag@' + id, scaled(items.get(id), PACK_SCALE));
+}
 const lump = (palette, seed, accent = null) => new Vox().blob(0, 1.5, 0, 2.6, 1.9, 2.3, mix(palette, seed, accent, 0.3), 0.35, seed).build(0.1);
 const ingot = (c, light) => new Vox().box(0, 0, 0, 5, 0, 2, c).box(0, 1, 0, 5, 1, 2, c).box(1, 2, 0, 4, 2, 2, light).build(0.1);
 const fishy = (palette) => new Vox().box(0, 0, 0, 5, 2, 1, mix(palette, 72)).box(-2, 0, 0, -1, 2, 1, palette[0]).set(5, 2, 1, 0x2b2b33).box(1, 3, 0, 3, 3, 1, palette[0]).build(0.1);

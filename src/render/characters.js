@@ -2,6 +2,7 @@ import { VEHICLES } from '../game/vehicle-rules.js';
 import { mountLook } from './mounts.js';
 import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
+import { PACK_SCALE } from './models.js';
 import { ENEMY_KINDS } from '../game/game.js';
 import { ANIMAL_RIGS } from './animals.js';
 import { ENEMY_RIGS } from './creatures.js';
@@ -251,6 +252,14 @@ export class PlayerModel {
     g.add(this.armorParts[0][0], this.armorParts[1][0], this.armorParts[3][0]);
     this.legL.add(this.armorParts[2][0]);
     this.legR.add(this.armorParts[2][1]);
+    // the player's own bag is its inventory model, straps against the back (see setBag)
+    this.bag = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.bag.castShadow = true;
+    this.bag.position.set(0, 0.56, -0.15);
+    this.bag.visible = false;
+    this.bagId = null;
+    this.bagCache = new Map();
+    g.add(this.bag);
     // motes that circle, rise or fall around the character while a full armor set is worn
     this.aura = new THREE.Group();
     this.aura.visible = false;
@@ -496,6 +505,26 @@ export class PlayerModel {
     if (this.hairPieces) this.showHair();
   }
 
+  // Wear bag `id` (or none) as its own model: the very one a pack dropped on fainting is made from,
+  // at the same size (PACK_SCALE), so the pack on the ground is recognisably the bag from your back.
+  setBag(id) {
+    if (id === this.bagId) return;
+    this.bagId = id;
+    const model = id && this.itemModels?.get(id);
+    this.bag.visible = !!model;
+    if (!model) return;
+    if (!this.bagCache.has(id)) {
+      const geometry = toGeometry(model).clone();
+      geometry.rotateY(Math.PI); // the straps (the model's back, -z) toward the body
+      geometry.computeBoundingBox();
+      const { min, max } = geometry.boundingBox;
+      geometry.translate(-(min.x + max.x) / 2, -min.y, -max.z);
+      geometry.scale(PACK_SCALE, PACK_SCALE, PACK_SCALE);
+      this.bagCache.set(id, geometry);
+    }
+    this.bag.geometry = this.bagCache.get(id);
+  }
+
   // Show item `id` (or nothing) in the hand. Tools are held full size, a bow stands upright in a
   // larger grip, and other items are carried smaller.
   setHeld(id, isTool = false) {
@@ -656,6 +685,7 @@ export class PlayerModel {
 // The mark over an Elder or a guild master: '!' when they have something to give (a story not yet
 // taken; the guild's work), '?' when something is ready for them, '' while a story is under way.
 export function questMark(game, v) {
+  if (v.role === 'wanderer') return game.story.mark();
   const qs = game.quests;
   if (v.role === 'elder') {
     const q = qs.active.get('chain:' + v.id);
@@ -739,7 +769,7 @@ export class VillagerFigures {
       }
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
-      if (v.role === 'elder' || v.role === 'guildmaster') this.mark(model, questMark(g, v));
+      if (v.role === 'elder' || v.role === 'guildmaster' || v.role === 'wanderer') this.mark(model, questMark(g, v));
     }
     for (const [id, model] of this.shown) {
       if (alive.has(id)) continue;

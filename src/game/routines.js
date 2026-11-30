@@ -59,12 +59,12 @@ export function villageSites(st) {
   const ends = { n: null, s: null, e: null, w: null };
   for (const [key, cell] of st.cells) {
     const [dx, dz] = key.split(',').map(Number), x = st.x + dx, z = st.z + dz;
-    // a bed upstairs: its sleeper beds down on the floor below it (nobody here climbs stairs)
-    if (Object.values(cell.up ?? {}).some((u) => u?.obj?.t === 'bed')) sites.bed.push({ x, z, upstairs: true });
+    // beds on the storeys above, reached by the stairs (level: which storey)
+    for (const [level, u] of Object.entries(cell.up ?? {})) if (u?.obj?.t === 'bed') sites.bed.push({ x, z, level: Number(level) });
     const t = cell.obj?.t;
     if (t) {
       const kind = KINDS.find(([, fits]) => fits(t, cell))?.[0];
-      if (kind) sites[kind].push({ x, z });
+      if (kind) sites[kind].push({ x, z, level: 0 });
     } else if (cell.floor && (dx === 0 || dz === 0) && (dx || dz)) {
       // the far end of each street
       const side = dx === 0 ? (dz < 0 ? 'n' : 's') : dx < 0 ? 'w' : 'e', far = Math.abs(dx + dz);
@@ -87,7 +87,7 @@ export function routineFor(v, sites, i) {
     out.bed = sites.bed[i % sites.bed.length];
     // more people than beds: the one who shares a house beds down by its chair or table instead
     if (i >= sites.bed.length) {
-      const by = [...sites.seat, ...sites.furniture].find((s) => Math.hypot(s.x - out.bed.x, s.z - out.bed.z) < 2.5);
+      const by = [...sites.seat, ...sites.furniture].find((s) => Math.hypot(s.x - out.bed.x, s.z - out.bed.z) < 2.5 && !out.bed.level);
       if (by) out.bed = by;
     }
   }
@@ -159,56 +159,46 @@ class Heap {
   }
 }
 
-const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+export const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-// The way, tile by tile, from tile (fx, fz) standing at height fy to the nearest of `goals` (tiles), or
-// null when there is none within `limit` tiles searched. floorAt(x, z, fromY) gives the height a
-// walker stands at on that tile coming from height fromY, or null where they cannot go. A diagonal
-// step is only taken when both tiles beside it are open, so nobody squeezes between two posts.
-// Returns the tiles to walk through, the start left out, each { x, z, y }.
-export function findPath(fx, fz, fy, goals, floorAt, limit = 2500) {
-  const want = new Set(goals.map((g) => g.x + ',' + g.z));
+// The way from `start` ({ x, z, l, y }: a tile, the storey it is on, and the height stood at) to the
+// nearest of `goals` (tiles, each with its storey l), or null when there is none within `limit`
+// tiles searched. next(node) gives the tiles a walker can go to from that one, each
+// { x, z, l, y, cost }: along a storey, or up and down the stairs between them. Returns the tiles to
+// walk through, the start left out.
+export function findPath(start, goals, next, limit = 3000) {
+  const id = (n) => n.x + ',' + n.z + ',' + (n.l ?? 0);
+  const want = new Set(goals.map(id));
   if (!want.size) return null;
-  if (want.has(fx + ',' + fz)) return [];
-  const h = (x, z) => {
+  const first = id(start);
+  if (want.has(first)) return [];
+  const h = (n) => {
     let best = Infinity;
     for (const g of goals) {
-      const dx = Math.abs(g.x - x), dz = Math.abs(g.z - z);
-      best = Math.min(best, Math.max(dx, dz) + 0.41 * Math.min(dx, dz));
+      const dx = Math.abs(g.x - n.x), dz = Math.abs(g.z - n.z);
+      best = Math.min(best, Math.max(dx, dz) + 0.41 * Math.min(dx, dz) + 1.5 * Math.abs((g.l ?? 0) - (n.l ?? 0)));
     }
     return best;
   };
-  // each tile is judged once (a village is flat enough that the height stepped from rarely matters)
-  const judged = new Map(), floor = (x, z, y) => {
-    const k = x + ',' + z + ',' + Math.round(y * 10);
-    if (!judged.has(k)) judged.set(k, floorAt(x, z, y));
-    return judged.get(k);
-  };
-  const start = fx + ',' + fz, cost = new Map([[start, 0]]), from = new Map(), at = new Map([[start, { x: fx, z: fz, y: fy }]]);
+  const cost = new Map([[first, 0]]), from = new Map(), at = new Map([[first, start]]);
   const open = new Heap();
-  open.push(h(fx, fz), start);
+  open.push(h(start), first);
   let searched = 0;
   while (open.size && searched++ < limit) {
     const key = open.pop(), node = at.get(key);
     if (want.has(key)) {
       const path = [];
-      for (let k = key; k !== start; k = from.get(k)) path.push(at.get(k));
+      for (let k = key; k !== first; k = from.get(k)) path.push(at.get(k));
       return path.reverse();
     }
     const here = cost.get(key);
-    const open4 = {};
-    for (const [dx, dz] of STEPS) {
-      const x = node.x + dx, z = node.z + dz, nk = x + ',' + z;
-      if (dx && dz && (!open4[dx + ',0'] || !open4['0,' + dz])) continue;
-      const y = floor(x, z, node.y);
-      if (y === null) continue;
-      if (!dx || !dz) open4[dx + ',' + dz] = true;
-      const c = here + (dx && dz ? 1.41 : 1);
+    for (const n of next(node)) {
+      const nk = id(n), c = here + n.cost;
       if (c >= (cost.get(nk) ?? Infinity)) continue;
       cost.set(nk, c);
       from.set(nk, key);
-      at.set(nk, { x, z, y });
-      open.push(c + h(x, z), nk);
+      at.set(nk, n);
+      open.push(c + h(n), nk);
     }
   }
   return null;

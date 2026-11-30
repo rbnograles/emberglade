@@ -18,6 +18,7 @@ import { BIOMES, SEABED } from '../src/world/biomes.js';
 import { ENEMY_RIGS } from '../src/render/creatures.js';
 import { ROLES, villagersOf } from '../src/game/villagers.js';
 import { garrisonPosts } from '../src/game/garrison.js';
+import { meleeFoe } from '../src/game/melee.js';
 import { Worldgen } from '../src/world/worldgen.js';
 import { castleLookout } from '../src/world/structures.js';
 import { summarise, eventFor } from '../src/game/summary.js';
@@ -1143,8 +1144,10 @@ describe('settlements', () => {
     const people = villagersOf(village, g.seed), traders = people.filter((v) => !v.guard);
     expect(traders.length).toBeGreaterThanOrEqual(2);
     expect(new Set(traders.map((v) => v.role)).size).toBe(traders.length); // each has their own trade
-    expect(people.length - traders.length).toBe(4); // and four militia: two stand watch, two walk the streets
+    // and eight militia: two stand watch on the square, two walk the streets, four keep its gates
+    expect(people.length - traders.length).toBe(8);
     expect(people.filter((v) => v.patrol)).toHaveLength(2);
+    expect(people.filter((v) => v.gate)).toHaveLength(4);
     expect(villagersOf(village, g.seed).map((v) => [v.name, v.role])).toEqual(people.map((v) => [v.name, v.role]));
     standAt(g, village.x + 1, village.z + 2);
     g.villagers.tick(0.1);
@@ -1192,7 +1195,9 @@ describe('settlements', () => {
     for (const v of abed) {
       expect(Math.hypot(v.x - v.day.bed.x - 0.5, v.z - v.day.bed.z - 0.5)).toBeLessThan(1.6);
       expect(v.asleep).toBe(true);
+      expect(g.villagers.storeyOf(v)).toBe(v.day.bed.level ?? 0); // up the stairs to it, where it is upstairs
     }
+    expect(abed.some((v) => g.villagers.storeyOf(v) > 0)).toBe(true);
     // and they shut the doors behind them
     for (const [key, cell] of village.cells) {
       if (cell.obj?.t !== 'door') continue;
@@ -1420,13 +1425,75 @@ describe('mythical creatures and the journal', () => {
     standAt(g, village.x + 1, village.z + 2);
     g.villagers.tick(0.1);
     const militia = g.villagers.list.filter((v) => v.guard && v.place === village.key);
-    expect(militia.length).toBe(4);
+    expect(militia.length).toBe(8);
+    expect(militia.filter((v) => v.gate)).toHaveLength(4);
     expect(militia.filter((v) => v.patrol)).toHaveLength(2);
     expect(g.villagers.preyNear({ x: militia[0].x, z: militia[0].z }, 0.5)).toBe(militia[0]); // the armed are fair game too
     const foe = g.spawnEnemy(militia[0].x + 5, militia[0].z + 1, 'brute'), xp = g.progress.xp;
     for (let i = 0; i < 600 && g.enemies.includes(foe); i++) g.villagers.tick(0.1);
     expect(g.enemies.includes(foe)).toBe(false);
     expect(g.progress.xp).toBe(xp); // their kill, not the player's
+  });
+
+  it('walks on past the player, stops only to talk, and comes to help when a creature strikes the player there', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 1, village.z + 2);
+    g.time = 0.1;
+    g.villagers.tick(0.1);
+    let v = null;
+    for (let i = 0; i < 200 && !v; i++) {
+      g.villagers.tick(0.1);
+      v = g.villagers.list.find((u) => u.place === village.key && u.day && u.path?.length >= 4);
+    }
+    // the player right beside them: they carry on
+    Object.assign(g.player, { x: v.x + 0.8, z: v.z });
+    const at = [v.x, v.z];
+    for (let i = 0; i < 10; i++) g.villagers.tick(0.1);
+    expect(Math.hypot(v.x - at[0], v.z - at[1])).toBeGreaterThan(0.5);
+    // in a conversation, they stand and face the player
+    g.villagers.talking = v;
+    const still = [v.x, v.z];
+    for (let i = 0; i < 20; i++) g.villagers.tick(0.1);
+    expect([v.x, v.z]).toEqual(still);
+    g.villagers.talking = null;
+    // a creature strikes the player in the village: the watch, and those with a weapon to hand, come
+    standAt(g, village.x + 1, village.z + 2);
+    g.time = 0.7;
+    g.spawnTimer = Infinity;
+    const foe = g.spawnEnemy(g.player.x + 1.5, g.player.z, 'brute'), xp = g.progress.xp;
+    g.hurt(1, foe);
+    const helpers = g.villagers.list.filter((u) => u.rally === foe);
+    expect(helpers.some((u) => u.guard)).toBe(true);
+    expect(helpers.every((u) => u.guard || ['hunter', 'smith', 'carpenter', 'farmer', 'mechanic'].includes(u.role))).toBe(true);
+    expect(g.villagers.list.some((u) => u.place === village.key && ['cook', 'tailor', 'trader'].includes(u.role) && u.rally)).toBe(false);
+    for (let i = 0; i < 30 * 30 && g.enemies.includes(foe); i++) g.villagers.tick(1 / 30);
+    expect(g.enemies.includes(foe)).toBe(false);
+    expect(g.progress.xp).toBe(xp); // their kill, not the player's
+  });
+
+  it('fights back when the player strikes one of them, with the guards who see it, and calms down after', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 1, village.z + 2);
+    g.time = 0.1;
+    g.spawnTimer = Infinity;
+    g.villagers.tick(0.1);
+    const v = g.villagers.list.find((u) => u.place === village.key && u.day && u.role !== 'hunter');
+    standAt(g, v.x + 1, v.z);
+    expect(meleeFoe(g, { px: v.x, pz: v.z })?.soldier).toBe(v); // picked out under the cursor
+    expect(meleeFoe(g, null, 0)).toBe(null); // but never swung at by chance
+    const health = g.player.health;
+    g.strikeSoldier(v);
+    expect(v.angry).toBeGreaterThan(0);
+    expect(g.villagers.list.some((u) => u.guard && u.place === village.key && u.angry > 0)).toBe(true);
+    expect(g.law.hostile(v)).toBe(true);
+    for (let i = 0; i < 30 * 5 && g.player.health >= health; i++) g.villagers.tick(1 / 30);
+    expect(g.player.health).toBeLessThan(health); // they hit back
+    // well away from them, they let it go
+    g.player.x += 60;
+    g.villagers.tick(0.1);
+    expect(g.villagers.list.filter((u) => u.place === village.key).every((u) => !(u.angry > 0))).toBe(true);
   });
 
   it('sets creatures on soldiers as well as villagers: the watch take wounds and fall back, those abed are safe', () => {
