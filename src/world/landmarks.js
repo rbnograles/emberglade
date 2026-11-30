@@ -126,6 +126,7 @@ function pier(d) {
 }
 
 export const PORT_LENGTH = 12;
+const PORT_CHANCE = 0.16; // of the squares that hold no other landmark
 export const PORT_NAMES = ['Saltmere Quay', 'Gullhaven', 'Tidewick', 'Lanternport', 'Brinewharf', 'Driftmouth', 'Kelpmoor Landing', 'Anchorage Reach', 'Skerrymouth', 'Cormorant Quay'];
 
 // A port: a broad deck five wide out over the water, lanterns along its edge, a lantern at its end, a
@@ -166,8 +167,14 @@ function level(natural, x, z, r, tolerance = 1) {
 // The landmark planned for one square of the landmark grid, or null.
 // `natural(x, z)`: the untouched terrain. `clear(x, z)`: no settlement near enough to crowd it.
 export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
-  if (hash2(cellX, cellZ, seed + 601) >= CHANCE) return null;
-  const roll = hash2(cellX, cellZ, seed + 602), kind = roll < 0.2 ? 'ruin' : roll < 0.36 ? 'cottage' : roll < 0.58 ? 'lighthouse' : roll < 0.7 ? 'pier' : roll < 0.88 ? 'port' : 'wreck';
+  // The squares that have always held a landmark keep their kind and place. A port is only ever put in
+  // a square that had none, so that a world saved before ports is not moved about.
+  let kind;
+  if (hash2(cellX, cellZ, seed + 601) < CHANCE) {
+    const roll = hash2(cellX, cellZ, seed + 602);
+    kind = roll < 0.22 ? 'ruin' : roll < 0.4 ? 'cottage' : roll < 0.65 ? 'lighthouse' : roll < 0.83 ? 'pier' : 'wreck';
+  } else if (hash2(cellX, cellZ, seed + 607) < PORT_CHANCE) kind = 'port';
+  else return null;
   const x0 = cellX * LCELL + LMARGIN, span = LCELL - LMARGIN * 2;
   const pick = (n) => [x0 + Math.floor(hash2(cellX, cellZ, seed + 610 + n * 2) * span), cellZ * LCELL + LMARGIN + Math.floor(hash2(cellX, cellZ, seed + 611 + n * 2) * span)];
   const names = { ruin: 'Ruined Tower', cottage: 'Cottage', lighthouse: 'Lighthouse', pier: 'Pier', port: 'Port', wreck: 'Shipwreck' };

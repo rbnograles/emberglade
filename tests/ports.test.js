@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { hash2 } from '../src/core/noise.js';
 import { Game } from '../src/game/game.js';
 import { villagersOf, ROLES } from '../src/game/villagers.js';
 import { normalizeVehicle, VEHICLES } from '../src/game/vehicle-rules.js';
@@ -64,6 +65,19 @@ describe('ports and cargo runs', { timeout: 120000 }, () => {
     g.villagers.scan = 0;
     g.villagers.tick(0.1);
     expect(g.villagers.list.some((v) => v.role === 'harbourmaster' && v.place === a.key)).toBe(true);
+  });
+
+  it('are put only in squares that held no landmark before, so a saved world is not moved about', () => {
+    const { g } = world();
+    let ports = 0;
+    for (let cz = -10; cz < 10; cz++) for (let cx = -10; cx < 10; cx++) {
+      const lm = g.gen.landmarkFor(cx, cz);
+      if (lm?.kind === 'port') {
+        ports++;
+        expect(hash2(cx, cz, g.seed + 601)).toBeGreaterThanOrEqual(0.4); // not a square that had one
+      } else if (lm) expect(hash2(cx, cz, g.seed + 601)).toBeLessThan(0.4);
+    }
+    expect(ports).toBeGreaterThan(0);
   });
 
   it('are left out of a world saved before landmarks', () => {

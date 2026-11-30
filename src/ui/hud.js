@@ -343,7 +343,7 @@ export class Hud {
     const wanted = g.law.list.map((w) => `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} is hunting you. Lie low, or pay ${g.law.fine(w.key)} coins to a soldier (F)|${g.law.seen(w.key) ? 'hunted' : 'lying low'}`);
     const lines = [...(dis ? [`Disaster|The ${dis.name} is attacking ${dis.placeName}. Defend it for a reward|defend`] : []), ...wanted, ...jobs.map((q) => {
       const [done, of] = g.quests.progress(q);
-      const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
+      const state = q.type === 'deliver' || q.type === 'cargo' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
       // a guild quest names its rank; an Elder's chain, its story
       const who = q.guild ? `${q.trial ? 'Guild trial' : 'Guild'} · rank ${q.rank}` : q.elder ? `${q.title} · rank ${q.rank}` : `${q.giver}, ${q.village}`;

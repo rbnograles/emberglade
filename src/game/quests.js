@@ -113,7 +113,7 @@ export class Quests {
     return { ...quest, type: 'fetch', item, n, coins, text: `Bring me ${n} ${ITEMS[item].name.toLowerCase()}` };
   }
 
-  // A cargo run for a harbourmaster: crates to carry in a boat to another port, 120 to 1800 tiles away
+  // A cargo run for a harbourmaster: crates to carry in a boat to another port, 120 to 900 tiles away
   // (one of the three nearest), paid by the distance and the crates. null when there is no other port.
   cargoRun(v, quest, roll) {
     const g = this.game, here = v.id.slice(0, v.id.lastIndexOf(':'));
