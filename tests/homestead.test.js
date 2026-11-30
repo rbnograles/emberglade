@@ -18,6 +18,7 @@ import { BIOMES, SEABED } from '../src/world/biomes.js';
 import { ENEMY_RIGS } from '../src/render/creatures.js';
 import { ROLES, villagersOf } from '../src/game/villagers.js';
 import { garrisonPosts } from '../src/game/garrison.js';
+import { meleeFoe } from '../src/game/melee.js';
 import { Worldgen } from '../src/world/worldgen.js';
 import { castleLookout } from '../src/world/structures.js';
 import { summarise, eventFor } from '../src/game/summary.js';
@@ -1469,6 +1470,30 @@ describe('mythical creatures and the journal', () => {
     for (let i = 0; i < 30 * 30 && g.enemies.includes(foe); i++) g.villagers.tick(1 / 30);
     expect(g.enemies.includes(foe)).toBe(false);
     expect(g.progress.xp).toBe(xp); // their kill, not the player's
+  });
+
+  it('fights back when the player strikes one of them, with the guards who see it, and calms down after', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 1, village.z + 2);
+    g.time = 0.1;
+    g.spawnTimer = Infinity;
+    g.villagers.tick(0.1);
+    const v = g.villagers.list.find((u) => u.place === village.key && u.day && u.role !== 'hunter');
+    standAt(g, v.x + 1, v.z);
+    expect(meleeFoe(g, { px: v.x, pz: v.z })?.soldier).toBe(v); // picked out under the cursor
+    expect(meleeFoe(g, null, 0)).toBe(null); // but never swung at by chance
+    const health = g.player.health;
+    g.strikeSoldier(v);
+    expect(v.angry).toBeGreaterThan(0);
+    expect(g.villagers.list.some((u) => u.guard && u.place === village.key && u.angry > 0)).toBe(true);
+    expect(g.law.hostile(v)).toBe(true);
+    for (let i = 0; i < 30 * 5 && g.player.health >= health; i++) g.villagers.tick(1 / 30);
+    expect(g.player.health).toBeLessThan(health); // they hit back
+    // well away from them, they let it go
+    g.player.x += 60;
+    g.villagers.tick(0.1);
+    expect(g.villagers.list.filter((u) => u.place === village.key).every((u) => !(u.angry > 0))).toBe(true);
   });
 
   it('sets creatures on soldiers as well as villagers: the watch take wounds and fall back, those abed are safe', () => {

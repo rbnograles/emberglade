@@ -81,6 +81,10 @@ const PATROLS = 2; // and more of the watch walk the streets, day and night
 // RALLY_REACH tiles, and the villagers whose trade puts a weapon in their hands (with that tool),
 // for up to RALLY_TIME seconds. A villager's blow, or a hunter's arrow, does this much.
 const RALLY_REACH = 40, RALLY_TIME = 20, HELPER_HIT = 1.5, HELPER_ARROW = 2;
+// Struck by the player, a villager turns on them, and so does every guard of the place who sees it,
+// for ANGER seconds after the last blow (or until the player is ANGER_GONE tiles away). One without a
+// tool to hand fights with their fists. Out of a fight they mend at REGEN of their health a second.
+const ANGER = 30, ANGER_GONE = 48, FIST_HIT = 1, REGEN = 1 / 20;
 const HELPERS = { hunter: 'hunting_bow', smith: 'iron_pickaxe', carpenter: 'iron_axe', farmer: 'hoe', mechanic: 'shovel' };
 const SITES = new WeakMap(); // settlement -> villageSites(st), read once from its plan
 const GUARD_HIT = 4; // damage of one blow
@@ -249,6 +253,45 @@ export class Villagers {
       v.rally = foe;
       v.rallyFor = RALLY_TIME;
     }
+  }
+
+  // The player has struck one of a place's people: they turn on the player, and so does every guard of
+  // the place close enough to see it. Whatever they were about is dropped.
+  provoked(v) {
+    const anger = (u) => Object.assign(u, { angry: ANGER, path: null, task: null, asleep: false, rally: null });
+    anger(v);
+    for (const u of this.list) {
+      if (u !== v && u.guard && u.place === v.place && Math.hypot(u.x - v.x, u.z - v.z) < (u.sight || MILITIA_SIGHT)) anger(u);
+    }
+  }
+
+  // A villager (not a guard: they have defend) who has turned on the player goes for them: with the tool
+  // of their trade, a hunter with arrows from a few steps off, anyone else with their fists. Returns
+  // false once they have calmed down.
+  fightBack(v, dt) {
+    const g = this.game, p = g.player;
+    if (!(v.angry > 0)) return false;
+    if (v.stun > 0) {
+      v.stun -= dt; // reeling from the blow
+      return true;
+    }
+    const tool = HELPERS[v.role] ?? null, bow = tool === 'hunting_bow';
+    Object.assign(v, { tool, task: null, asleep: false });
+    v.cool = Math.max(0, (v.cool ?? 0) - dt);
+    const dx = p.x - v.x, dz = p.z - v.z, d = Math.hypot(dx, dz) || 0.001, vy = v.y ?? g.ground(v.x, v.z);
+    v.dir = Math.atan2(dx, dz);
+    const keep = bow ? 6 : SOLDIER_REACH - 0.2;
+    if (d > keep) this.stepToward(v, p.x, p.z, Math.min(d - keep + 0.2, dt * 2.4), true);
+    if (v.cool > 0 || Math.abs(p.y - vy) > 2 || !g.canSee(v.x, vy + 1, v.z, p.x, p.y + 1, p.z)) return true;
+    if (bow && d < 14) {
+      v.cool = 2;
+      g.looseAtPlayer({ x: v.x + Math.sin(v.dir) * 0.4, y: vy + 1.35, z: v.z + Math.cos(v.dir) * 0.4 }, 'arrow', HELPER_ARROW);
+    } else if (!bow && d <= SOLDIER_REACH) {
+      v.cool = SOLDIER_SWING;
+      v.swing = 0.3;
+      g.hurt((tool ? HELPER_HIT : FIST_HIT) * g.rules.enemyDamage, { x: v.x, z: v.z, soldier: v });
+    }
+    return true;
   }
 
   // The creature a villager was called out against, while it lives and the call holds, or null.
@@ -864,6 +907,8 @@ export class Villagers {
         : floorFor(here, v.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, v.y ?? here.h);
       v.moving = false;
       v.swing = Math.max(0, v.swing - dt);
+      // anger cools with time since the last blow, or once the player has gone well away
+      if (v.angry > 0 && ((v.angry -= dt) <= 0 || Math.hypot(p.x - v.x, p.z - v.z) > ANGER_GONE)) Object.assign(v, { angry: 0, chase: false, tool: null, doing: null });
       if (v.archer) {
         if (!g.isNight && !g.law.hostile(v)) v.hp = v.maxHp ?? VILLAGER_HP;
         this.keepWatch(v, dt);
@@ -873,7 +918,13 @@ export class Villagers {
         v.path = null; // a fight or a fright leaves them somewhere else: the way is found afresh
         continue;
       }
-      if (!g.isNight) v.hp = v.maxHp ?? VILLAGER_HP; // a day's rest mends them
+      // by day, and out of a fight, they mend a little at a time (not all at once, or nobody could ever
+      // be beaten in daylight)
+      if (!g.isNight && !(v.angry > 0)) v.hp = Math.min(v.maxHp ?? VILLAGER_HP, v.hp + (v.maxHp ?? VILLAGER_HP) * REGEN * dt);
+      if (!v.guard && this.fightBack(v, dt)) {
+        v.path = null;
+        continue;
+      }
       if (v.guard && !v.patrol && this.returning(v, dt)) continue;
       if (!v.guard && v.rally && this.help(v, dt)) {
         v.path = null;

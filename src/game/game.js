@@ -18,7 +18,7 @@ import { normalizeCharacter } from './looks.js';
 import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
 import { setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
-import { Villagers } from './villagers.js';
+import { Villagers, ROLES } from './villagers.js';
 import { Law, TOWERS_AT } from './law.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
@@ -3921,10 +3921,11 @@ export class Game {
     const leech = how.melee || how.ranged ? this.mod('leech') : 0;
     if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
     this.emit('hit', { x: Math.floor(v.x), z: Math.floor(v.z), crit, amount, object: 'soldier', at: { x: v.x, y: y + 1.1, z: v.z }, ...(v.archer ? { level: v.level } : {}) });
+    this.villagers.provoked(v); // they turn on the player, and so do the guards who see it
     if (!this.villagers.struck(v, amount, kx, kz)) return amount;
-    const title = v.archer ? 'Archer' : RANKS[v.rank]?.title ?? 'Soldier';
-    this.gainXp(soldierXp(v.rank, v.lv ?? 1));
-    this.toast(`You have beaten ${v.name}, ${title} of ${v.village} (Lv ${v.lv}). They will be back in the morning`);
+    const title = v.archer ? 'Archer' : RANKS[v.rank]?.title ?? ROLES[v.role]?.title ?? 'Villager';
+    if (v.rank) this.gainXp(soldierXp(v.rank, v.lv ?? 1)); // a soldier's beating is worth experience; a townsman's is not
+    this.toast(`You have beaten ${v.name}, ${title} of ${v.village}${v.lv ? ` (Lv ${v.lv})` : ''}. They will be back in the morning`);
     const st = v.castle && this.gen.settlementFor(...v.castle.split(',').map(Number));
     if (st) this.law.offend(st, 1, 'beaten');
     return amount;
@@ -3947,17 +3948,16 @@ export class Game {
   }
 
   // Everything an arrow can strike, as bodies (see inBody): creatures, the keeper being fought, wild
-  // animals, and the garrison of a castle that is out to get the player. Other villagers, tame
-  // animals and whatever is being ridden are never struck.
+  // animals, the garrison of a castle that is out to get the player, and anyone who has turned on
+  // them. Other villagers (an arrow would start a fight by accident), tame animals and whatever is
+  // being ridden are never struck.
   arrowTargets() {
     const out = [];
     for (const e of this.enemies) out.push({ x: e.x, y: e.y, z: e.z, r: bodyOf(e.kind) + 0.15, h: 0.9 * (ENEMY_KINDS[e.kind].size ?? 1), enemy: e });
     const keeper = this.encounters.active;
     if (keeper) out.push({ x: keeper.x, y: keeper.y ?? this.ground(keeper.x, keeper.z), z: keeper.z, r: 0.9, h: 2.4, keeper });
     for (const a of this.wildlife.list) if (!a.tame) out.push({ x: a.x, y: a.y ?? this.ground(a.x, a.z), z: a.z, r: 0.4, h: 1, animal: a });
-    if (this.law.wanted.size) {
-      for (const v of this.villagers.list) if (this.law.hostile(v)) out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
-    }
+    for (const v of this.villagers.list) if (this.law.hostile(v)) out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
     return out;
   }
 

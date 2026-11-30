@@ -848,6 +848,7 @@ function interact() {
   if (villager && game.law.heat(villager.castle)) return void (game.law.surrender(villager) && hud.refresh());
   // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades.
   // Whoever it is stops what they are doing for as long as the window is open (see frame()).
+  if (villager?.angry > 0) return void game.toast(`${villager.name} is in no mood to talk after what you did`);
   if (villager) game.villagers.talking = villager;
   if (villager?.role === 'guildmaster') return void openGuild(game, game.guildPlace(villager.id), villager);
   if (villager?.role === 'elder') return void openElder(game, villager);
