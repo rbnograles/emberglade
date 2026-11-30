@@ -26,6 +26,7 @@ import { Waypoints } from './render/waypoints.js';
 import { RESTORATION } from './game/encounters.js';
 import { BigMap } from './ui/bigmap.js';
 import { whereTo } from './game/guide.js';
+import { openJobs, toggleJobs } from './ui/jobs.js';
 import { buildMenu } from './ui/menu.js';
 import { FrontDoor } from './ui/frontdoor.js';
 import { Creator } from './ui/creator.js';
@@ -524,6 +525,10 @@ game.on((type, data) => {
     bigmap.show(follow ? game.guide.follow(q) : whereTo(game, q));
   }
   if (type === 'guide') hud.refresh();
+  if (type === 'openjobs') {
+    openJobs(game); // All jobs, over the job list
+    sfx('ui');
+  }
   if (type === 'restored') {
     game.toast(RESTORATION);
     bigmap.show();
@@ -701,6 +706,9 @@ addEventListener('keydown', (e) => {
     sfx('ui');
   } else if (e.code === K.journal) {
     journal.toggle();
+    sfx('ui');
+  } else if (e.code === K.jobs) {
+    toggleJobs(game);
     sfx('ui');
   } else if (SKILL_KEYS.some((k) => K[k] === e.code)) {
     beginAim(SKILL_KEYS.findIndex((k) => K[k] === e.code), null, e.code);

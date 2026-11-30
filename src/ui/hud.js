@@ -16,6 +16,9 @@ import { MAX_HEAT } from '../game/law.js';
 import { touchDrag } from './dragswap.js';
 import { MOUSE_LEFT, MOUSE_RIGHT, keyed } from './tooltip.js';
 import { onPress } from './touch-look.js';
+import { MAX_QUESTS } from '../game/quests.js';
+import { jobRank } from '../game/guild.js';
+import { settings, keyName } from '../settings.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -270,10 +273,17 @@ export class Hud {
       $('gear').append(slot);
       return slot;
     });
-    // a job in the list, clicked or tapped: the world map opens on where it sends you, and you are guided there
+    // a job in the list, clicked or tapped: the world map opens on where it sends you, and you are guided
+    // there. The button over the list opens the job menu. A long list scrolls under the wheel or a finger,
+    // and the wheel then turns the list instead of zooming the view.
     onPress($('quests'), (e) => {
+      if (e.target.closest?.('[data-jobs]')) return void game.emit('openjobs');
       const id = e.target.closest?.('[data-id]')?.dataset.id, q = id && game.quests.active.get(id);
       if (q) game.emit('showguide', { quest: q, follow: true });
+    });
+    $('quests').addEventListener('wheel', (e) => {
+      const list = e.currentTarget;
+      if (list.scrollHeight > list.clientHeight + 1) e.stopPropagation();
     });
     // Hotbar: click a slot to select it, or drag it onto another slot to swap the two.
     this.dragFrom = null;
@@ -345,15 +355,27 @@ export class Hud {
       const [done, of] = g.quests.progress(q);
       const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
-      // a guild quest names its rank; an Elder's chain, its story
-      const who = q.guild ? `${q.trial ? 'Guild trial' : 'Guild'} · rank ${q.rank}` : q.elder ? `${q.title} · rank ${q.rank}` : `${q.giver}, ${q.village}`;
+      // every job leads with its rank; a guild quest says so, and an Elder's chain names its story
+      const who = `${jobRank(q)} · ${q.guild ? (q.trial ? 'Guild trial' : 'Guild') : q.elder ? q.title : `${q.giver}, ${q.village}`}`;
       return `${who}${step}|${q.text}|${state}|${q.id}`;
-    })].join('\n') + `\n${g.guide.id ?? ''}`;
+    })].join('\n') + `\n${jobs.length ? `Jobs ${g.quests.count}/${MAX_QUESTS}` : ''}\n${g.guide.id ?? ''}`;
     if (quests.dataset.lines !== lines) {
       quests.dataset.lines = lines;
-      const rows = lines.split('\n'), followed = rows.pop();
+      const rows = lines.split('\n'), followed = rows.pop(), count = rows.pop();
       quests.hidden = !rows.some(Boolean);
-      quests.replaceChildren(...rows.filter(Boolean).map((line) => {
+      // over the jobs: how many of the places are taken, and the way into the job menu
+      const head = [];
+      if (count) {
+        const top = document.createElement('div'), title = document.createElement('small'), open = document.createElement('button');
+        top.className = 'quests-head';
+        title.textContent = count;
+        open.textContent = 'All jobs';
+        open.dataset.jobs = '';
+        open.dataset.tip = `Sort and filter your jobs (${keyName(settings.keys.jobs)})`;
+        top.append(title, open);
+        head.push(top);
+      }
+      quests.replaceChildren(...head, ...rows.filter(Boolean).map((line) => {
         const [who, what, state, id] = line.split('|'), row = document.createElement('div');
         const from = document.createElement('small'), text = document.createElement('span'), at = document.createElement('b');
         from.textContent = who;

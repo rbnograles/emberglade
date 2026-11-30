@@ -115,9 +115,10 @@ describe('quests', () => {
     expect(g.quests.list.length).toBe(0);
   });
 
-  it('carries three jobs at most, lets one be given up, and remembers them all in a save', () => {
+  it('carries twenty jobs at most, lets one be given up, and remembers them all in a save', () => {
     const g = newGame();
-    const people = everyone(g).filter((who) => g.quests.offer(who)?.type !== 'deliver').slice(0, MAX_QUESTS + 1);
+    expect(MAX_QUESTS).toBe(20);
+    const people = everyone(g).filter((who) => { const q = g.quests.offer(who); return q && q.type !== 'deliver'; }).slice(0, MAX_QUESTS + 1);
     for (const who of people.slice(0, MAX_QUESTS)) expect(g.quests.accept(who)).toBe(true);
     expect(g.quests.accept(people[MAX_QUESTS])).toBe(false);
     expect(g.quests.list.length).toBe(MAX_QUESTS);

@@ -4,7 +4,7 @@ import { ITEMS } from '../src/game/items.js';
 import { BIOMES } from '../src/world/biomes.js';
 import { villagersOf } from '../src/game/villagers.js';
 import { ASKS } from '../src/game/guild.js';
-import { whereTo, howToGet, GUIDE_COLOR } from '../src/game/guide.js';
+import { whereTo, howToGet, placeOf, GUIDE_COLOR } from '../src/game/guide.js';
 
 const newGame = () => new Game({ seed: 1 });
 const everyone = (g) => g.gen.settlementsNear(0, 0, 6000).flatMap((st) => villagersOf(st, g.seed));
@@ -84,6 +84,13 @@ describe('where a job sends the player', () => {
     const trial = { ...board, id: 'guild:trial', trial: true };
     g.quests.active.set(trial.id, trial);
     expect(g.gen.settlementAt(whereTo(g, trial).x, whereTo(g, trial).z)?.kind).toBe('castle');
+  });
+
+  it('knows a job\'s own place without searching, for sorting jobs by distance', () => {
+    const g = newGame();
+    const parcel = g.quests.offer(withJob(g, (q) => q.type === 'deliver'));
+    expect(placeOf(g, parcel)).toMatchObject({ x: parcel.x, z: parcel.z });
+    expect(placeOf(g, { id: 'probe', type: 'fetch', item: 'copper_ore', n: 4 })).toBe(null);
   });
 
   it('sends someone seeing off great creatures to the nearest territory of that tier', () => {
