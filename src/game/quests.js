@@ -21,7 +21,9 @@ import { VEHICLES } from './vehicle-rules.js';
 //             with first. A job in a chain looks like any other job while it is the one in hand
 //             (its type, text and place are those of the step); `chain` keeps the rest.
 // A villager whose job was done today has nothing more until tomorrow.
-export const MAX_QUESTS = 3; // jobs that can be carried at once
+// jobs that can be carried at once, of every kind together: villagers', Elders' stories and guild
+// quests (a promotion trial apart)
+export const MAX_QUESTS = 20;
 
 // What each trade asks to be brought: [item, how many, coins paid].
 const WANTS = {
@@ -241,9 +243,18 @@ export class Quests {
     this.advance(q);
   }
 
-  // The jobs carried for villagers and Elders, and the guild quests (the trial apart): each has its own limit.
+  // The jobs carried for villagers and Elders, the guild quests, and all of them together (the trial
+  // apart), which is what MAX_QUESTS limits.
   get jobCount() { return this.list.filter((q) => !q.guild).length; }
   get guildCount() { return this.list.filter((q) => q.guild && !q.trial).length; }
+  get count() { return this.list.filter((q) => !q.trial).length; }
+
+  // Is every place taken? Says so when it is.
+  full() {
+    if (this.count < MAX_QUESTS) return false;
+    this.game.toast(`You are already on ${MAX_QUESTS} jobs. Finish one or give one up first`);
+    return true;
+  }
 
   // Where a job that is done goes to be handed in, in words.
   backTo(q) { return q.guild ? 'hand it in at any guild board' : `go back to ${q.giver} in ${q.village}`; }
@@ -316,10 +327,7 @@ export class Quests {
   accept(v) {
     const g = this.game, q = this.offer(v);
     if (!q || this.active.has(v.id)) return false;
-    if (this.jobCount >= MAX_QUESTS) {
-      g.toast(`You are already on ${MAX_QUESTS} jobs. Finish one or give one up first`);
-      return false;
-    }
+    if (this.full()) return false;
     if (q.type === 'deliver' && g.inv.add('parcel', 1) > 0) {
       g.toast('No room to carry the parcel');
       return false;
@@ -347,10 +355,7 @@ export class Quests {
   acceptChain(v) {
     const g = this.game, q = this.chainOffer(v);
     if (this.active.has(q.id)) return false;
-    if (this.jobCount >= MAX_QUESTS) {
-      g.toast(`You are already on ${MAX_QUESTS} jobs. Finish one or give one up first`);
-      return false;
-    }
+    if (this.full()) return false;
     if (q.type === 'deliver' && g.inv.add('parcel', 1) > 0) {
       g.toast('No room to carry the parcel');
       return false;

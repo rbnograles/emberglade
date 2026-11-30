@@ -251,6 +251,14 @@ export function whereTo(game, q) {
   return { name: q.text, note: q.text };
 }
 
+// A job's own place without searching the land, for sorting jobs by how far off they are: its lair,
+// trail or village, or where a finished job is handed in. Null for a job whose place is only found by
+// looking (something to gather, creatures to see off).
+export function placeOf(game, q) {
+  const s = (game.quests.active.has(q.id) && game.quests.ready(q)) || q.x !== undefined ? whereTo(game, q) : null;
+  return s?.x !== undefined ? s : null;
+}
+
 // What a job asks of the player at the moment: when it changes, the guide looks again.
 const stage = (game, q) => [q.id, q.type, q.chain?.at ?? '', game.quests.ready(q) ? 1 : 0, q.item ?? '', q.x ?? '', q.z ?? '',
   q.type === 'slay' && (q.least ?? 'common') === 'common' ? game.isNight : ''].join('|');
