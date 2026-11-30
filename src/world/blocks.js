@@ -48,9 +48,11 @@ export function materialAt(seed, tile, x, y, z) {
   // the harsh regions keep their own ore, deep down
   if (tile.frost > 0 && depth >= MATERIALS.rime.minDepth && roll < chance * 0.35) return 'rime';
   if (tile.heat > 0 && depth >= MATERIALS.ember.minDepth && roll < chance * 0.35) return 'ember';
-  let pick = hash2(x - step * 31, z + step * 17, seed + 701);
-  for (const [ore, share] of ORE_SHARE) {
-    if (depth < MATERIALS[ore].minDepth) continue;
+  // the ores that are deep enough share the block between them: the share of one that is still too
+  // deep goes to those that are not, so coal and copper stay as common near the top as they always were
+  const open = ORE_SHARE.filter(([ore]) => depth >= MATERIALS[ore].minDepth);
+  let pick = hash2(x - step * 31, z + step * 17, seed + 701) * open.reduce((sum, [, share]) => sum + share, 0);
+  for (const [ore, share] of open) {
     if (pick < share) return ore;
     pick -= share;
   }

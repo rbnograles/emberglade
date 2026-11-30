@@ -195,7 +195,7 @@ describe('first-person held item', () => {
     expect(bounds.maxY).toBeLessThan(-0.1);
     expect(item.mesh.material.depthTest).toBe(false);
     expect(item.mesh.renderOrder).toBe(100);
-  });
+  }, 30000); // imports every model: slow when the whole suite runs at once
 
   it('animates a swing and returns exactly to the resting pose', async () => {
     const { item } = await setup();

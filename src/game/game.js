@@ -3135,15 +3135,7 @@ export class Game {
     const sx = Math.floor(e.x), sz = Math.floor(e.z), tx = Math.floor(gx), tz = Math.floor(gz), goal = tx + ',' + tz;
     if (sx === tx && sz === tz) return [dx / d, dz / d];
     if (!e.path || e.repath <= 0 || e.pathGoal !== goal) {
-      const r = bodyOf(e.kind), step = stepOf(e.kind), levels = new Map([[sx + ',' + sz, e.y]]);
-      // the path follows floors: each tile is reached on the floor the step from the last one lands on
-      e.path = findPath(sx, sz, tx, tz, () => true, (ax, az, bx, bz) => {
-        const from = levels.get(ax + ',' + az) ?? this.ground(ax, az);
-        const to = floorFor(this.gen.tile(bx, bz), from, step);
-        if (to === null || !this.standTile(bx, bz, r, to)) return false;
-        if (!levels.has(bx + ',' + bz)) levels.set(bx + ',' + bz, to);
-        return true;
-      });
+      e.path = this.routeTo(sx, sz, e.y, tx, tz, e.kind);
       e.pathGoal = goal;
       e.repath = 0.6 + Math.random() * 0.4; // the quarry moves, and so may the walls
     }
@@ -3151,6 +3143,20 @@ export class Game {
     if (!e.path.length) return [0, 0];
     const wx = e.path[0][0] + 0.5 - e.x, wz = e.path[0][1] + 0.5 - e.z, wd = Math.hypot(wx, wz);
     return [wx / wd, wz / wd];
+  }
+
+  // The tiles a creature of this kind whose feet are at height y on tile (sx, sz) walks through to get to
+  // (tx, tz), or as near as it can get. The path follows floors: each tile is reached on the floor the
+  // step from the last one lands on.
+  routeTo(sx, sz, y, tx, tz, kind) {
+    const r = bodyOf(kind), step = stepOf(kind), levels = new Map([[sx + ',' + sz, y]]);
+    return findPath(sx, sz, tx, tz, () => true, (ax, az, bx, bz) => {
+      const from = levels.get(ax + ',' + az) ?? this.ground(ax, az);
+      const to = floorFor(this.gen.tile(bx, bz), from, step);
+      if (to === null || !this.standTile(bx, bz, r, to)) return false;
+      if (!levels.has(bx + ',' + bz)) levels.set(bx + ',' + bz, to);
+      return true;
+    });
   }
 
   // y: the floor to appear on; left out, the surface
@@ -3216,6 +3222,10 @@ export class Game {
     const y = floors[(Math.random() * floors.length) | 0];
     if (!this.enemyCanStand(x + 0.5, z + 0.5, bodyOf(kind), y)) return null;
     if (this.world.lights().some((l) => Math.hypot(l.x - x, l.z - z) <= 6 && Math.abs(l.y - y) <= 3) || this.world.glowNear(x, z, y, 6)) return null;
+    // not in a pocket of rock that is sealed off from the player: from there it could never come
+    const route = this.routeTo(x, z, y, Math.floor(p.x), Math.floor(p.z), kind);
+    const end = route.length ? route[route.length - 1] : [x, z];
+    if (Math.hypot(end[0] - Math.floor(p.x), end[1] - Math.floor(p.z)) > 1.5) return null;
     const e = this.spawnEnemy(x + 0.5, z + 0.5, kind, y);
     e.cave = true;
     return e;

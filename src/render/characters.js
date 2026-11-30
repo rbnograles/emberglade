@@ -6,6 +6,7 @@ import { ENEMY_KINDS } from '../game/game.js';
 import { ANIMAL_RIGS } from './animals.js';
 import { ENEMY_RIGS } from './creatures.js';
 import { WATER_Y } from '../world/worldgen.js';
+import { fishRange } from '../world/fish.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 import { SETS } from '../game/sets.js';
@@ -938,11 +939,10 @@ export class Fish {
     this.list = [];
   }
 
-  // a spot in open sea near (x, z), or null
+  // a spot in open sea, or deep enough river or lake water, near (x, z), or null
   seaSpot(x, z) {
-    const t = this.game.gen.tile(Math.floor(x), Math.floor(z));
-    if (!t.salt || WATER_Y - t.bed < 1.2) return null;
-    return { x, z, y: t.bed + 0.4 + Math.random() * (WATER_Y - t.bed - 0.9) };
+    const range = fishRange(this.game.gen.tile(Math.floor(x), Math.floor(z)));
+    return range ? { x, z, y: range[0] + Math.random() * (range[1] - range[0]) } : null;
   }
 
   hit(f) {
