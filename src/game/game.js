@@ -11,7 +11,7 @@ import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
-import { CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
+import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
@@ -24,7 +24,7 @@ import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
-import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
+import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
@@ -84,7 +84,7 @@ export const UPGRADES = {
   horse_armor: { plate: 0.25 }, // barding for a horse or war horse (see armorMount)
 };
 const BARDED = ['horse', 'war_horse']; // the mounts horse armor fits
-const STEP_ON = ['boat', 'jetski']; // got on, not into
+const STEP_ON = ['boat', 'cutter', 'galleon', 'jetski']; // got on, not into
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground
@@ -190,6 +190,7 @@ export class Game {
     this.gen = new Worldgen(this.seed, made?.worldType);
     // a world saved before landmarks may have been built on where one would stand: it has none
     if (save && !save.landmarks) this.gen.noLandmarks = true;
+    if (save && !save.caves) this.gen.noChambers = true; // and the chambers of the caves: its rock may be built in
     for (const key of save?.restored ?? []) this.gen.restored.add(key);
     if (save && !save.roads) this.gen.noRoads = true; // a world saved before the highways may be built across them
     // who the player is in this world: null for a world from before characters were made
@@ -241,6 +242,8 @@ export class Game {
     this.shells = []; // a tank's shells in flight
     this.fall = null; // { id, vy, from }: the ridden vehicle, falling from height `from`
     this.cannonReload = 0; // seconds until the tank's gun can fire again
+    this.hearts = new Map(Object.entries(save?.hearts ?? {})); // the caves' keepers brought down: "x,z" of the heart -> 'down'
+    this.heartTimer = 0;
     this.defences = new Map(); // "x,z" of a tower -> its weapon (see refreshDefences)
     this.towerScan = 0;
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
@@ -523,7 +526,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),
@@ -1099,8 +1102,10 @@ export class Game {
     // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
     const spec = VEHICLES[v.kind];
     const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
+    // a part that does not stack (a sail, a cannon) takes a slot of its own for each one
+    const needed = pieces.reduce((sum, [id, n]) => sum + Math.ceil(n / stackSize(id)), 0);
     const free = this.inv.slots.slice(0, this.capacity).filter((s) => !s).length;
-    if (free < pieces.length) {
+    if (free < needed) {
       this.toast('Inventory full');
       return false;
     }
@@ -3409,9 +3414,38 @@ export class Game {
     return e;
   }
 
+  // The keeper of a cave's heart stirs when the player comes within KEEPER_WAKE of it, if its hoard is still
+  // there and it has not been brought down: a golem of triple strength, standing among the spires.
+  updateHearts(dt) {
+    if ((this.heartTimer -= dt) > 0) return;
+    this.heartTimer = 0.5;
+    if (!this.rules.enemies) return; // a world with no hostile creatures has no keepers either
+    const p = this.player;
+    for (const h of this.gen.heartsNear(p.x, p.z, KEEPER_WAKE)) {
+      const key = h.x + ',' + h.z;
+      if (this.hearts.get(key) === 'down' || this.world.get(h.x, h.z)?.t !== 'treasure_chest') continue; // brought down, or the hoard already taken
+      if (this.enemies.some((e) => e.keeper === key)) continue;
+      const y = this.gen.tile(h.x, h.z).h;
+      for (let k = 0; k < 40; k++) {
+        const a = (k / 8) * Math.PI * 2, r = 1.5 + (k % 5); // rings of eight, from near the chest outward
+        const x = h.x + 0.5 + Math.cos(a) * r, z = h.z + 0.5 + Math.sin(a) * r;
+        // on the cave's own floor, at the heart's height with room to stand: never in the rock round it
+        const t = this.gen.tile(Math.floor(x), Math.floor(z));
+        if (!t.cave || t.water || Math.abs(t.h - y) > 1 || floorFor(t, y, stepOf('golem')) === null || ceilingAbove(t, y + 0.01) - y < heightOfKind('golem')) continue;
+        if (!this.enemyCanStand(x, z, bodyOf('golem'), y)) continue;
+        const e = this.spawnEnemy(x, z, 'golem', y);
+        e.hp *= 3;
+        e.keeper = key;
+        e.cave = true;
+        return;
+      }
+    }
+  }
+
   removeEnemy(e) {
     const i = this.enemies.indexOf(e);
     if (i < 0) return;
+    if (e.keeper && e.hp <= 0) this.hearts.set(e.keeper, 'down'); // the keeper of a heart is down for good
     this.enemies.splice(i, 1);
     // a great creature gone: slain (back after its days), or gone home with its wounds
     if (e.home) this.territories.gone(e);
@@ -4224,11 +4258,12 @@ export class Game {
     const state = this.vehicleStatus(v);
     if (state.disabled || state.empty) return null;
     this.aimCannon(at);
-    const from = { x: v.x + Math.cos(v.aim) * CANNON.muzzle, y: v.y + CANNON.height, z: v.z - Math.sin(v.aim) * CANNON.muzzle };
-    const shell = { ...from, ...launchVelocity(from, at, CANNON.speed), life: CANNON.life };
+    const gun = VEHICLES[v.kind].ship ? SHIP_CANNON : CANNON; // a galleon's guns are lighter than the tank's
+    const from = { x: v.x + Math.cos(v.aim) * gun.muzzle, y: v.y + gun.height, z: v.z - Math.sin(v.aim) * gun.muzzle };
+    const shell = { ...from, ...launchVelocity(from, at, gun.speed), life: gun.life, range: gun.range, power: gun.power ?? 1, ship: !!VEHICLES[v.kind].ship };
     this.shells.push(shell);
-    this.cannonReload = CANNON.reload;
-    this.burnFuel(v, CANNON.fuel / VEHICLES[v.kind].fuelPerMetre);
+    this.cannonReload = gun.reload;
+    if (VEHICLES[v.kind].fuelPerMetre) this.burnFuel(v, gun.fuel / VEHICLES[v.kind].fuelPerMetre);
     this.record('tankfire');
     this.emit('tankfire', { x: from.x, y: from.y, z: from.z, aim: v.aim });
     return shell;
@@ -4242,10 +4277,14 @@ export class Game {
     const p = this.player, bodies = this.arrowTargets();
     for (const s of [...this.shells]) {
       const hit = fly(s, dt, (pt) => bodies.find((b) => inBody(pt, b) && this.stillThere(b)) ?? this.arrowStop(pt));
-      if (!hit && s.life > 0 && Math.hypot(s.x - p.x, s.z - p.z) < CANNON.range) continue;
+      if (!hit && s.life > 0 && Math.hypot(s.x - p.x, s.z - p.z) < (s.range ?? CANNON.range)) continue;
       this.shells.splice(this.shells.indexOf(s), 1);
-      if (hit === 'lost') this.emit('shellsplash', { x: s.x, y: s.y, z: s.z, lava: this.gen.tile(Math.floor(s.x), Math.floor(s.z)).lava });
-      else if (hit) this.blast(s.x, s.y, s.z);
+      const tile = this.gen.tile(Math.floor(s.x), Math.floor(s.z));
+      if (hit === 'lost') {
+        this.emit('shellsplash', { x: s.x, y: s.y, z: s.z, lava: tile.lava });
+        // a ship's shell bursts as it goes under, where the sea's creatures are (the water spares the ground)
+        if (s.ship && tile.water && !tile.lava) this.blast(s.x, s.y, s.z, s.power, true);
+      } else if (hit) this.blast(s.x, s.y, s.z, s.power ?? 1, !!s.ship);
     }
   }
 
@@ -4255,13 +4294,16 @@ export class Game {
   // any blow does, the hull taking most of it and the crew the rest, judged from the nearest side
   // of the hull. A vehicle standing empty nearby takes the whole blow, there being nobody inside
   // to share it (a saddled mount too). Built things, settlements and water are spared.
-  blast(x, y, z) {
+  // `scale`: the share of the full blast. `ship`: a ship's shell, which spares the ship that fired it and
+  // its crew (a click on the sea close beside the hull is easy to make), and the plants of the sea bed.
+  blast(x, y, z, scale = 1, ship = false) {
     const R = CANNON.radius;
     for (let tz = Math.floor(z - R); tz <= Math.floor(z + R); tz++) {
       for (let tx = Math.floor(x - R); tx <= Math.floor(x + R); tx++) {
         const reach = craterReach(Math.hypot(tx + 0.5 - x, tz + 0.5 - z), R);
         if (reach <= 0) continue;
-        const base = this.gen.tile(tx, tz).h;
+        const here = this.gen.tile(tx, tz), base = here.h;
+        if (ship && here.water) continue; // the water spares the ground, and what grows on the bed
         if (base < y + reach && base + 3 > y - reach) this.crush(tx, tz); // growth at the height of the blast
         if (this.sparedGround(tx, tz)) continue;
         const lo = Math.round((y - reach) / BLOCK) * BLOCK, hi = Math.round((y + reach) / BLOCK) * BLOCK;
@@ -4270,7 +4312,7 @@ export class Game {
     }
     for (const b of this.arrowTargets()) {
       const d = Math.hypot(b.x - x, b.z - z, Math.max(0, b.y - y, y - b.y - b.h));
-      const power = blastPower(d, R) * this.damageScale;
+      const power = blastPower(d, R) * this.damageScale * scale;
       if (power <= 0) continue;
       const flat = Math.hypot(b.x - x, b.z - z) || 1, kx = (b.x - x) / flat, kz = (b.z - z) / flat;
       if (b.enemy) this.woundEnemy(b.enemy, power, null, kx, kz, 0.6, 8);
@@ -4280,11 +4322,11 @@ export class Game {
     }
     const p = this.player, v = this.vehicle, above = (foot, tall) => Math.max(0, foot - y, y - foot - tall);
     const near = v ? Math.hypot(footprintDistance(v, x, z), above(v.y, HULL_HEIGHT)) : Math.hypot(p.x - x, p.z - z, above(p.y, PLAYER_HEIGHT));
-    const own = blastPower(near, R);
-    if (own > 0) this.hurt(own, { x, z });
+    const own = blastPower(near, R) * scale;
+    if (own > 0 && !ship) this.hurt(own, { x, z });
     for (const parked of [...this.vehicles]) {
       if (parked === v) continue;
-      const power = blastPower(Math.hypot(footprintDistance(parked, x, z), above(parked.y, HULL_HEIGHT)), R);
+      const power = blastPower(Math.hypot(footprintDistance(parked, x, z), above(parked.y, HULL_HEIGHT)), R) * scale;
       if (power > 0) this.damageVehicle(power, { x, z }, parked);
     }
     this.record('shellburst');
@@ -4392,6 +4434,7 @@ export class Game {
     this.updateArrows(dt);
     this.updateShells(dt);
     this.updateDefences(dt);
+    this.updateHearts(dt);
     this.actives.tick(dt);
     // breath: runs down with your head under water, comes back quickly at the surface
     const pl = this.player, under = this.submerged;

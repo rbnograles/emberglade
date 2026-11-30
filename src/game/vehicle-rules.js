@@ -15,6 +15,11 @@
 export const VEHICLES = {
   trail_cart: { speed: 8, land: true, seat: 0.8, modelSize: 0.2, halfLength: 1.6, halfWidth: 0.9, maxHp: 45, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.022, frame: 'chassis', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 1]] },
   boat: { hold: 6, speed: 6.2, dive: false, float: -0.27, seat: 0.43, modelSize: 0.217, halfLength: 2.5, halfWidth: 1.1, maxHp: 40, protect: 0.25, frame: 'hull', parts: [['sail', 1], ['rudder', 1], ['oar', 2], ['seat', 1]] },
+  // the ships of the sea trade: sail only, no fuel. A cutter is quick and holds twelve crates; a galleon is
+  // slow and tough, holds twenty-four, and carries two cannons (ship: its gun is the lighter SHIP_CANNON, and
+  // a shell that falls in the sea bursts under it, where the creatures are)
+  cutter: { hold: 12, speed: 9, dive: false, float: -0.3, seat: 0.5, modelSize: 0.2, halfLength: 3.6, halfWidth: 0.9, maxHp: 80, protect: 0.3, frame: 'cutter_hull', parts: [['sail', 2], ['rudder', 1], ['oar', 2], ['seat', 1]] },
+  galleon: { hold: 24, speed: 5, dive: false, float: -0.5, seat: 1.1, cannon: true, ship: true, modelSize: 0.25, halfLength: 5.3, halfWidth: 1.75, maxHp: 240, protect: 0.55, frame: 'galleon_hull', parts: [['sail', 3], ['rudder', 1], ['cannon', 2], ['seat', 1]] },
   submarine: { speed: 5, dive: true, float: -1.39, seat: 0, enclosed: true, modelSize: 0.296, halfLength: 4, halfWidth: 1.3, maxHp: 100, protect: 0.5, fuelCapacity: 100, fuelPerMetre: 0.035, frame: 'pressure_hull', parts: [['ballast_tank', 2], ['engine', 1], ['propeller', 1], ['rudder', 1], ['viewport', 1]] },
   motorbike: { speed: 10, land: true, seat: 0.85, modelSize: 0.169, halfLength: 1.1, halfWidth: 0.4, maxHp: 30, protect: 0.25, fuelCapacity: 100, fuelPerMetre: 0.017, frame: 'bike_frame', parts: [['wheel', 2], ['engine', 1], ['handlebars', 1], ['seat', 1]] },
   car: { speed: 9, land: true, seat: 0.82, modelSize: 0.205, halfLength: 2.25, halfWidth: 1, maxHp: 60, protect: 0.4, fuelCapacity: 100, fuelPerMetre: 0.02, frame: 'car_frame', parts: [['axle', 2], ['engine', 1], ['steering_wheel', 1], ['seat', 2], ['car_body', 1], ['lantern', 2]] },

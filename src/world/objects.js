@@ -93,6 +93,8 @@ export const OBJECTS = {
   clam: { name: 'Clam', pick: true, drops: [['clam', 1, 1], ['pearl', 1, 1, 0.3]], regrow: 5 },
   coral: { name: 'Coral', pick: true, drops: [['coral', 1, 1]], regrow: 6, pickR: 0.55 },
   rock_iron: { ...rock('Iron rock', [['iron_ore', 2, 3], ['stone', 1, 1]]), minPower: 2 },
+  // a spire of rock rising from the floor of a cave's chamber: it blocks the way, and breaks into stone
+  cave_spire: { name: 'Rock spire', solid: 0.42, hp: 5, tool: 'pickaxe', drops: [['stone', 2, 3]], pickR: 0.6 },
   campfire: { ...placed('Campfire'), item: 'campfire' },
   // the cold hearth of a ruined tower: stone and wood, and a light, bring the tower back (see Game.restoreRuin)
   ruin_hearth: { name: 'Cold hearth', solid: 0.42, pickR: 0.55 },
