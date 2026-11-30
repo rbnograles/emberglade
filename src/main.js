@@ -58,6 +58,7 @@ import { footprintDistance } from './game/vehicle-rules.js';
 import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
 import { inFront, tileGap } from './ui/use-target.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
+import { Resolution } from './render/resolution.js';
 import { SkillFx } from './render/skillfx.js';
 import { SkillBar, SKILL_KEYS } from './ui/skillbar.js';
 import '@fontsource/nunito/latin-500.css';
@@ -97,10 +98,11 @@ if (import.meta.env.DEV) window.__game = game; // a handle for poking at the gam
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true });
 const canvas = renderer.domElement;
+const resolution = new Resolution(); // drawn smaller for as long as the frame rate cannot keep up
 function applyGraphics() {
   const low = settings.graphics === 'low';
   const density = settings.graphics === 'high' ? 2 : 1;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, density) * (low ? 0.75 : 1));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, density) * (low ? 0.75 : 1) * resolution.scale);
   renderer.shadowMap.enabled = !low;
 }
 applyGraphics();
@@ -620,7 +622,10 @@ addEventListener('keydown', unlockAudio, true);
 const menuTabs = buildMenu(game, {
   beforeLeave,
   save: keep,
-  onGraphics: applyGraphics,
+  onGraphics: () => {
+    resolution.restart(); // a quality just chosen is tried at its full resolution first
+    applyGraphics();
+  },
   onFullscreen: toggleFullscreen,
 });
 const front = new FrontDoor({
@@ -1620,6 +1625,7 @@ chunks.update(p.x, p.z, 9);
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
+  if (resolution.frame(now - last)) applyGraphics();
   last = now;
   const activePanel = front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : sheet.open ? sheet.root : journal.open ? journal.root : null;
   controllers.poll(dt, activePanel);
@@ -1757,8 +1763,9 @@ function step(dt) {
   airView += ((aloft ? 1 : 0) - airView) * ease(aloft ? 0.9 : 2.5, dt);
   if (!aloft && distGoal > ZOOM_MAX) distGoal = ZOOM_MAX;
   // the ground has to keep up with a plane
-  // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling)
-  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? FLY_RADIUS : undefined, game.flying ? 5 : Infinity);
+  // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling;
+  // on foot as well, where two new chunks in one frame were a visible hitch on a phone)
+  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? FLY_RADIUS : undefined, game.flying ? 5 : 4);
   farLand.update(p.x, p.z, chunks.version);
 
   // camera
