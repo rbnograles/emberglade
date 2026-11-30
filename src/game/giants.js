@@ -1,5 +1,5 @@
 import { isGreat } from './mythics.js';
-import { ENEMY_KINDS, bodyOf } from './game.js';
+import { ENEMY_KINDS, bodyOf, heightOfKind } from './game.js';
 import { OBJECTS } from '../world/objects.js';
 import { BLOCK } from '../world/columns.js';
 import { floorFor, floorBelow } from '../world/floors.js';
@@ -8,13 +8,27 @@ import { craterReach } from './tank.js';
 // The great creatures on land (Legendary, Mythical and Absolute) are giants. They do not pick their way
 // round the country: they walk straight over it, and what stands in their way they knock down. A tree,
 // a rock or a bush goes at one blow and grows back on its own days; a wall, a house or anything built
-// takes SMASH_HITS. Only water and lava stop them, and those they step round. A ledge of three they
-// climb, and a drop of six they take.
+// takes SMASH_HITS. What they cannot break (a full chest, a hoard, a tent) they step over. They wade
+// rivers and shallows with their feet on the bed; only lava and water deeper than WADE_SHARE of their
+// height (the open sea) stop them, and those they step round. A ledge of three they climb, and a drop
+// of six they take.
 export const GIANT_STEP = { up: 3, down: 6, height: 0 };
+export const WADE_SHARE = 0.65;
+export const wadeOf = (kind) => heightOfKind(kind) * WADE_SHARE;
+export const GIANT_REACH_HEIGHT = 3; // a giant's blow reaches three up or down: from a river bed onto the bank
 export const SMASH_HITS = 3; // blows to bring down one built piece
 const SMASH_EVERY = 1.3, STUCK = 0.4; // seconds between blows on a built piece, and held up this long before the first
 const TRAMPLE_EVERY = 0.35; // seconds between blows on the trees and rocks in its way
 const SIDESTEPS = [0.8, -0.8, 1.6, -1.6]; // radians: the ways it tries round what it cannot break
+// On the rampage (hunting someone, unleashed, or broken loose) it flattens the country in front of it
+// this often, across its body and this much either side, and breaks down ground rising over its knees.
+const RAMPAGE_EVERY = 0.25, SWATH = 0.75;
+export const KNEE = 1;
+// Shares of its blow that whoever is near takes from what else a giant does: trodden on as it strides
+// (within a tile of its body), caught by the rock it brings down (DEBRIS_REACH of it, at most every
+// DEBRIS_EVERY seconds), or thrown by the crater of a blow that struck something else.
+export const STOMP_SHARE = 0.4, DEBRIS_SHARE = 0.25, SPLASH_SHARE = 0.3;
+const DEBRIS_REACH = 1.6, DEBRIS_EVERY = 1;
 
 /**
  * Interval in seconds between ground tremors emitted while a giant creature is walking.
@@ -28,7 +42,7 @@ export const TREMOR_STEP_INTERVAL = 0.65;
  */
 export const TREMOR_RANGE = 42;
 
-const TIER_WEIGHT = { legendary: 0.75, mythical: 0.9, absolute: 1.0 };
+const TIER_WEIGHT = { legendary: 0.75, mythical: 0.9, abomination: 0.95, absolute: 1.0 };
 
 export const isGiant = (kind) => {
   const spec = ENEMY_KINDS[kind];
@@ -81,6 +95,7 @@ export function tickGiantTremor(g, e, moved, dt) {
   const dist = Math.hypot((p?.x ?? 0) - e.x, (p?.z ?? 0) - e.z);
   const intensity = giantTremorIntensity(e, dist);
   if (intensity <= 0) return false;
+  const tile = g.gen.tile(Math.floor(e.x), Math.floor(e.z));
   g.emit('tremor', {
     source: 'giant',
     kind: e.kind,
@@ -89,6 +104,8 @@ export function tickGiantTremor(g, e, moved, dt) {
     z: e.z,
     distance: dist,
     intensity,
+    wet: !!tile.water, // a stride through water: a splash at its surface, not dust
+    surface: tile.water ? tile.h : null,
   });
   return true;
 }
@@ -110,12 +127,13 @@ export function tickGiantTremor(g, e, moved, dt) {
  * @param {number} y - Impact world Y coordinate.
  * @param {number} z - Impact world Z coordinate.
  * @param {number} [radiusScale=1] - Optional multiplier for impact radius (e.g. smaller for ranged projectiles).
+ * @param {boolean} [splash=false] - The blow struck someone or something other than the player, who is thrown if in the crater.
  * @returns {boolean} True if any ground block or wild growth was broken.
  */
-export function giantAttackBreakLandscape(g, e, x, y, z, radiusScale = 1) {
+export function giantAttackBreakLandscape(g, e, x, y, z, radiusScale = 1, splash = false) {
   const spec = ENEMY_KINDS[e?.kind];
   const size = spec?.size ?? 1.5;
-  const R = Math.min(2.8, Math.max(1.2, 0.85 * size)) * radiusScale;
+  const R = Math.min(2.8, Math.max(1.2, 0.85 * size)) * radiusScale, body = e?.kind ? bodyOf(e.kind) : 0;
   let broken = false;
   for (let tz = Math.floor(z - R); tz <= Math.floor(z + R); tz++) {
     for (let tx = Math.floor(x - R); tx <= Math.floor(x + R); tx++) {
@@ -126,12 +144,15 @@ export function giantAttackBreakLandscape(g, e, x, y, z, radiusScale = 1) {
       if (base < y + reach && base + 3 > y - reach) {
         if (g.crush(tx, tz)) broken = true;
       }
+      // never the ground under its own feet: a giant does not dig itself in, blow after blow
+      if (e && Math.hypot(tx + 0.5 - e.x, tz + 0.5 - e.z) < body) continue;
       if (g.sparedGround(tx, tz)) continue;
       const lo = Math.round((y - reach * 0.65) / BLOCK) * BLOCK;
       const hi = Math.round((y + reach) / BLOCK) * BLOCK;
-      if (g.cutGround(tx, tz, lo, hi)) broken = true;
+      if (g.cutGround(tx, tz, lo, hi, true)) broken = true; // a shore it breaks lets the water in
     }
   }
+  if (splash && e?.kind) shake(g, e, x, y, z, R + 0.5, SPLASH_SHARE);
   const p = g.player;
   const dist = Math.hypot((p?.x ?? 0) - x, (p?.z ?? 0) - z);
   if (dist <= TREMOR_RANGE) {
@@ -161,8 +182,88 @@ export function smashable(o) {
 // A piece that grew there: neither put there by the player nor part of a village or castle.
 export const natural = (g, x, z, o) => !o.placed && !g.gen.settledCell(x, z)?.obj;
 
-// Can a giant stand here? Only water, lava and what it has not yet knocked down stop it.
-export const giantClear = (g, x, z, body) => !g.blocked(x, z, body, true) && !g.gen.tile(Math.floor(x), Math.floor(z)).lava;
+// How far (px, pz) is from the nearest point of tile (tx, tz).
+const toTile = (px, pz, tx, tz) => Math.hypot(px - Math.max(tx, Math.min(px, tx + 1)), pz - Math.max(tz, Math.min(pz, tz + 1)));
+
+// Can a giant stand here? Lava stops it, and water deeper than its kind can wade (any water at all when
+// no kind is given), and whatever it can bring down but has not yet. from {x, z}: where it stands now.
+// What its body already touches holds it only when the step takes it further in, so nothing brushing
+// its side can pin it where it is.
+export function giantClear(g, x, z, body, kind = null, from = null) {
+  if (g.gen.tile(Math.floor(x), Math.floor(z)).lava) return false;
+  const wade = kind ? wadeOf(kind) : -Infinity, cx = Math.floor(x), cz = Math.floor(z), span = Math.ceil(body + 0.5);
+  for (let tz = cz - span; tz <= cz + span; tz++) {
+    for (let tx = cx - span; tx <= cx + span; tx++) {
+      const t = g.gen.tile(tx, tz);
+      let into; // how far the body at (px, pz) reaches into it: over 0 when they touch
+      if (t.water) {
+        if (t.h - t.bed <= wade) continue;
+        into = (px, pz) => body - toTile(px, pz, tx, tz);
+      } else {
+        const o = g.world.get(tx, tz), od = o && OBJECTS[o.t];
+        if (!smashable(o)) continue;
+        if (od.block || (o.t === 'gate' && !o.open) || (od.door && o.open !== true) || o.t === 'fence') into = (px, pz) => body - toTile(px, pz, tx, tz);
+        else if (od.solid) into = (px, pz) => body + od.solid - Math.hypot(px - tx - 0.5, pz - tz - 0.5);
+        else continue;
+      }
+      const now = into(x, z);
+      if (now > 0 && (!from || now > into(from.x, from.z) + 1e-9)) return false;
+    }
+  }
+  return true;
+}
+
+// The height a giant's feet come to where it stands: the floor it steps to, which in water is the bed,
+// but never deeper under the surface than it can wade.
+export function giantFloor(g, e) {
+  const tile = g.gen.tile(Math.floor(e.x), Math.floor(e.z));
+  const y = floorFor(tile, e.y, GIANT_STEP) ?? floorBelow(tile, e.y, 3);
+  return tile.water ? Math.max(y, tile.h - wadeOf(e.kind)) : y;
+}
+
+// Whoever is within `reach` of (x, z), and near enough that height, is thrown by what a giant breaks
+// there: `share` of its blow, more the nearer they are. Returns the damage dealt.
+export function shake(g, e, x, y, z, reach, share) {
+  const p = g.player, spec = ENEMY_KINDS[e.kind];
+  const d = Math.hypot((p?.x ?? Infinity) - x, (p?.z ?? Infinity) - z);
+  if (!spec || d > reach || Math.abs(p.y - y) > GIANT_REACH_HEIGHT) return 0;
+  const amount = spec.damage * share * (1 - (0.5 * d) / reach) * (g.rules?.enemyDamage ?? 1);
+  if (amount > 0) g.hurt(amount, e);
+  return Math.max(0, amount);
+}
+
+// A giant on the rampage flattens the country in front of it: every tree, rock and bush that grew there,
+// across its body and SWATH either side, falls (to grow back on its days), and ground rising more than
+// KNEE over its feet, a bank, a hillside or a cliff however tall, is smashed down to its knees, so that
+// it tears its way through rather than climbing. A shore it breaks below the waterline lets the water
+// in. Settlements and anything built are spared (sparedGround). Its hands come down on what it breaks,
+// and the rock it brings down hurts whoever stands by it, at most once every DEBRIS_EVERY. (ux, uz): the
+// way it is going. Returns whether anything broke.
+export function rampage(g, e, ux, uz) {
+  const r = bodyOf(e.kind) + SWATH, tall = heightOfKind(e.kind), knee = Math.ceil((e.y + KNEE) / BLOCK - 1e-9) * BLOCK;
+  let broken = false, cut = null;
+  for (let tz = Math.floor(e.z - r); tz <= Math.floor(e.z + r); tz++) {
+    for (let tx = Math.floor(e.x - r); tx <= Math.floor(e.x + r); tx++) {
+      const dx = tx + 0.5 - e.x, dz = tz + 0.5 - e.z, ahead = dx * ux + dz * uz;
+      if (Math.hypot(dx, dz) > r || ahead < -0.25) continue; // behind it, the way is flat already
+      const t = g.gen.tile(tx, tz), o = g.world.get(tx, tz);
+      const smash = ahead >= 0.2 && t.h > knee && !g.sparedGround(tx, tz);
+      // what grows within its reach, or on the ground it is about to bring down
+      if (o && (smash || (t.h + 3 > e.y && t.h < e.y + tall)) && natural(g, tx, tz, o) && g.crush(tx, tz)) broken = true;
+      if (smash && g.cutGround(tx, tz, knee, Math.ceil(t.h / BLOCK) * BLOCK, true)) {
+        const p = g.player, near = Math.hypot((p?.x ?? Infinity) - tx - 0.5, (p?.z ?? Infinity) - tz - 0.5);
+        if (!cut || near < cut.near) cut = { x: tx + 0.5, z: tz + 0.5, top: t.h, near };
+      }
+    }
+  }
+  if (broken || cut) e.strike = Math.max(e.strike ?? 0, 0.35);
+  if (cut) {
+    if (!(e.debris > 0) && shake(g, e, cut.x, Math.min(g.player?.y ?? knee, cut.top), cut.z, DEBRIS_REACH, DEBRIS_SHARE) > 0) e.debris = DEBRIS_EVERY;
+    const p = g.player, dist = Math.hypot((p?.x ?? 0) - cut.x, (p?.z ?? 0) - cut.z), intensity = giantTremorIntensity(e, dist) * 0.8;
+    if (intensity > 0) g.emit('tremor', { source: 'giant_rampage', kind: e.kind, x: cut.x, y: knee, z: cut.z, distance: dist, intensity, broken: true });
+  }
+  return broken || !!cut;
+}
 
 // The piece it can bring down nearest in front of it, within its reach, as { x, z, natural }; or null.
 export function inTheWay(g, e, ux, uz, body) {
@@ -185,11 +286,17 @@ export function inTheWay(g, e, ux, uz, body) {
 }
 
 // One step of a giant, `step` tiles along (ux, uz), a direction of length one. It walks on where the way
-// is clear, knocks down what blocks it, and otherwise steps round (water, a chest). keep(x, z): may it
-// stand there at all (a creature at home keeps to its territory, and never steps out of it to go
-// round something). Sets its height on the ground it comes to. Returns whether it moved.
-export function giantStep(g, e, ux, uz, step, dt, keep = () => true) {
-  const body = bodyOf(e.kind), open = (x, z) => keep(x, z) && giantClear(g, x, z, body);
+// is clear, wading through water, knocks down what blocks it, and otherwise steps round (the open sea,
+// lava). keep(x, z): may it stand there at all (a creature at home keeps to its territory, and never
+// steps out of it to go round something). wild: it is on the rampage, and flattens the country before
+// it as it goes. Sets its height on the ground it comes to. Returns whether it moved.
+export function giantStep(g, e, ux, uz, step, dt, keep = () => true, wild = false) {
+  const body = bodyOf(e.kind), open = (x, z) => keep(x, z) && giantClear(g, x, z, body, e.kind, e);
+  e.debris = Math.max(0, (e.debris ?? 0) - dt);
+  if (wild && (e.rampage = (e.rampage ?? 0) - dt) <= 0) {
+    e.rampage = RAMPAGE_EVERY;
+    rampage(g, e, ux, uz);
+  }
   const nx = e.x + ux * step, nz = e.z + uz * step;
   let moved = false;
   e.smash = (e.smash ?? 0) - dt;
@@ -219,8 +326,8 @@ export function giantStep(g, e, ux, uz, step, dt, keep = () => true) {
       }
     }
   }
-  const tile = g.gen.tile(Math.floor(e.x), Math.floor(e.z));
-  e.y = floorFor(tile, e.y, GIANT_STEP) ?? floorBelow(tile, e.y, 3);
-  tickGiantTremor(g, e, moved, dt);
+  e.y = giantFloor(g, e);
+  // each stride lands on whoever is under its feet
+  if (tickGiantTremor(g, e, moved, dt)) shake(g, e, e.x, e.y, e.z, body + 1, STOMP_SHARE);
   return moved;
 }

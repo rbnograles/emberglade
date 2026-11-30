@@ -1,15 +1,14 @@
 import { hash2 } from '../core/noise.js';
-import { LORE, withinReach, GREAT_TIERS } from './mythics.js';
+import { LORE, withinReach } from './mythics.js';
 import { ENEMY_KINDS, bodyOf, reachOf, DAY_SECONDS } from './game.js';
 import { BOUNTY, bearing } from './quests.js';
 import { crushable } from './tank.js';
 import { MAX_RAID_BREAKS } from './raids.js';
 import { OBJECTS } from '../world/objects.js';
 import { TOP_LEVEL } from '../world/worldstate.js';
-import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, SMASH_HITS } from './giants.js';
+import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, SMASH_HITS, GIANT_REACH_HEIGHT } from './giants.js';
 
 export { SMASH_HITS };
-const GIANT_REACH_HEIGHT = 3; // a blow reaches three up or down
 
 // The monthly breakout. The great creatures keep to their territories, held there by a field that
 // weakens once a month. Three days before it gives way the world is warned: which creature will break
@@ -27,7 +26,7 @@ export const BREAKOUT_FROM = 600; // tiles: the creature keeps a territory this 
 export const CASTLE_REACH = 2400; // tiles: it marches on the nearest castle to its territory within this
 export const PATH_WIDTH = 10; // tiles: a village whose edge is this close to its line of march is in its path
 // The raid runs from the moment it leaves its field to its last blow on the castle: RAID_DAYS, and a day
-// more for each great tier (Legendary 4 days, Mythical 5, Absolute 6). Most of that it is on the road,
+// more for each step up the great tiers (Legendary 4 days, Mythical and Abomination 5, Absolute 6). Most of that it is on the road,
 // trampling what it walks over; what is left it spends battering the castle.
 export const RAID_DAYS = 3;
 export const RAID_DAY_PER_TIER = 1;
@@ -53,12 +52,13 @@ const DUSK = 0.56;
 // saved forgives the player whatever they have done to it (law.js).
 export const FAIR_SHARE = 0.1; // of the damage the creature took
 export const STOOD_GUARD = 30; // seconds near the creature while it is out
-export const KING_GOLD = { common: 1, rare: 1, unique: 2, legendary: 3, mythical: 4, absolute: 6 }; // gold bars
+export const KING_GOLD = { common: 1, rare: 1, unique: 2, legendary: 3, mythical: 4, abomination: 5, absolute: 6 }; // gold bars
 
 const STAGES = ['march', 'wreck'];
 const stayOf = (s) => (s.kind === 'castle' ? CASTLE_STAY : VILLAGE_STAY);
 // days a raid by a creature of this kind lasts
-export const raidDays = (kind) => RAID_DAYS + RAID_DAY_PER_TIER * (GREAT_TIERS.indexOf(ENEMY_KINDS[kind]?.tier) + 1);
+const RAID_STEPS = { legendary: 1, mythical: 2, abomination: 2, absolute: 3 };
+export const raidDays = (kind) => RAID_DAYS + RAID_DAY_PER_TIER * (RAID_STEPS[ENEMY_KINDS[kind]?.tier] ?? 0);
 const quotaOf = (s) => (s.kind === 'castle' ? OFFSCREEN_BREAKS : VILLAGE_BREAKS);
 // a place on its way, as the raid remembers it
 const stopOf = (st) => ({ key: st.key, name: st.name, kind: st.kind, x: st.x + 0.5, z: st.z + 0.5, radius: st.radius ?? 20 });
@@ -304,7 +304,7 @@ export class Disasters {
       const n = Math.max(1, ring * 6);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2, x = d.x + Math.cos(a) * ring, z = d.z + Math.sin(a) * ring;
-        if (!giantClear(g, x, z, body)) continue;
+        if (!giantClear(g, x, z, body, d.kind)) continue;
         const e = g.spawnEnemy(x, z, d.kind);
         Object.assign(e, { home: d.territory, disaster: true, hp: d.hp });
         return e;
@@ -458,7 +458,7 @@ export class Disasters {
       const ax = foe.x, az = foe.z;
       if (foe === p) g.hurt(spec.damage * g.rules.enemyDamage, e);
       else g.villagers.hurt(foe, spec.damage);
-      giantAttackBreakLandscape(g, e, ax, fy, az);
+      giantAttackBreakLandscape(g, e, ax, Math.max(fy, e.y), az, 1, foe !== p); // from its own feet, when its foe is in the last crater
     }
     e.moving = false;
     let goal = best < 10 ? foe : null;
@@ -486,7 +486,7 @@ export class Disasters {
     // on the road it keeps its raid's pace, seen or not; after a foe or a piece it goes at full speed
     const speed = goal === d.stops[d.stop] && d.stage === 'march' ? Math.min(spec.speed, d.pace) : spec.speed;
     const x0 = e.x, z0 = e.z;
-    e.moving = giantStep(g, e, ux, uz, speed * (e.slow > 0 ? 0.5 : 1) * dt, dt);
+    e.moving = giantStep(g, e, ux, uz, speed * (e.slow > 0 ? 0.5 : 1) * dt, dt, undefined, true); // broken loose: on the rampage
     if (e.moving) this.trample(x0, z0, e.x, e.z, true);
   }
 

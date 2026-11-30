@@ -578,6 +578,10 @@ export function buildItemModels(world) {
   const bladeVox = (hilt, guard, blade, tip) => new Vox().box(1, 0, 1, 1, 3, 1, hilt).box(-1, 4, 1, 3, 4, 1, guard).box(1, 5, 1, 1, 15, 1, blade).set(1, 16, 1, tip).build(0.1);
   m.set('ember_staff', staffVox(0x4a2a1a, 0x8a5a34, 0xff6a1a, 0xffd24a));
   m.set('void_staff', staffVox(0x2a1e3d, 0x9a6fe0, 0x46336b, 0xe4c6ff));
+  // giant-slaying weapons: an iron-shod staff with a gold lance-head, and a rod caging a molten rock
+  m.set('giantbane_staff', new Vox().box(1, 0, 1, 1, 14, 1, 0x3a3f46).box(0, 14, 0, 2, 14, 2, IRON).box(0, 15, 0, 2, 16, 2, 0xffc24a).box(1, 17, 1, 1, 19, 1, 0xffe08a).set(1, 20, 1, 0xff5a3a).build(0.1));
+  m.set('meteor_rod', new Vox().box(1, 0, 1, 1, 12, 1, 0x4a2a1a).box(0, 12, 0, 2, 12, 2, 0x3a3f46).box(0, 13, 0, 2, 15, 2, 0x5a3a2a)
+    .set(0, 14, 1, 0xff7a2a).set(2, 13, 1, 0xffd24a).set(1, 15, 0, 0xff7a2a).set(1, 13, 2, 0xff5a1a).set(1, 16, 1, 0xffd24a).build(0.1));
   m.set('b_greatsword', bladeVox(0x5c3a20, 0xb8c0c8, 0x9a6fe0, 0xdfe6ee));
   m.set('a_runeblade', bladeVox(0x5c3a20, 0xf2c94c, 0xe0a040, 0xfff0a0));
   m.set('a_aether_staff', staffVox(0x5c3a20, 0xe0a040, 0x9a6fe0, 0xf4d8ff));
@@ -590,7 +594,7 @@ export function buildItemModels(world) {
   m.set('ex_blade', bladeVox(0xf2c94c, 0xf4d8ff, 0xf4d8ff, 0xffffff));
   m.set('ex_staff', staffVox(0xf2c94c, 0xf4d8ff, 0xc890ff, 0xffffff));
   m.set('rime_pickaxe', pickaxe(0x90d7e8));
-  m.set('coin', new Vox().blob(0, 0.9, 0, 2.4, 0.9, 2.4, mix([0xf2c94c, 0xe0b53a, 0xffdf82], 93), 0.05, 93).set(0, 1, 0, 0xffefb0).build(0.1));
+  m.set('coin', gladeCoin());
   // animal goods and what creatures drop
   m.set('feather', new Vox().box(0, 0, 0, 0, 2, 0, 0xd9c9a8).box(-1, 3, 0, 1, 8, 0, 0xfff6e3).box(0, 9, 0, 0, 10, 0, 0xfff6e3).set(-2, 5, 0, 0xe9dcc4).set(2, 6, 0, 0xe9dcc4).build(0.1));
   m.set('bone', new Vox().box(0, 1, 0, 6, 1, 0, 0xf3e6cc).box(-1, 0, 0, -1, 2, 0, 0xf3e6cc).box(7, 0, 0, 7, 2, 0, 0xf3e6cc).set(-2, 0, 0, 0xe4d4b4).set(-2, 2, 0, 0xe4d4b4).set(8, 0, 0, 0xe4d4b4).set(8, 2, 0, 0xe4d4b4).build(0.1));
@@ -606,4 +610,23 @@ export function buildItemModels(world) {
   m.set('ember_axe', axe(0xff9845));
   m.set('diving_mask', new Vox().box(0, 0, 0, 6, 3, 0, 0x2b2b33).box(1, 1, 0, 2, 2, 0, 0x6fc3e8).box(4, 1, 0, 5, 2, 0, 0x6fc3e8).box(-1, 1, 1, -1, 2, 3, 0x2b2b33).box(7, 1, 1, 7, 2, 3, 0x2b2b33).build(0.1));
   return m;
+}
+
+// The Glade coin: an upright gold disc, thin enough that icons show it face on, with a rim that
+// catches the light at the top left and a raised four-pointed star struck on its face.
+function gladeCoin() {
+  const v = new Vox(), R = 6.6, cy = 6.5;
+  for (let y = 0; y <= 13; y++) {
+    for (let x = -7; x <= 6; x++) {
+      const dx = x + 0.5, dy = y - cy, d = Math.hypot(dx, dy);
+      if (d > R) continue;
+      const light = dy - dx; // > 0 toward the top left
+      const rim = d > R - 1.4;
+      const face = rim ? (light > 2 ? 0xffe7a0 : light < -2 ? 0xb07f22 : 0xdcab3c) : d > R - 2.2 ? 0xb8862a : 0xf0c445;
+      v.set(x, y, 0, rim ? face : 0xd6a334).set(x, y, 1, face);
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      if (ax + ay <= 2.5 || (ax < 1 && ay <= 3.6) || (ay < 1 && ax <= 3.6)) v.set(x, y, 2, light > 0 ? 0xfff2c0 : 0xffd866);
+    }
+  }
+  return v.build(0.045, { jitter: 0 });
 }

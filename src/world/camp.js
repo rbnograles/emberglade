@@ -62,7 +62,7 @@ function level(gen, x, z, r = CAMP_RADIUS + 1) {
 }
 
 // Is any landmark's ground within `r` tiles of (x, z)?
-function landmarkNear(gen, x, z, r) {
+export function landmarkNear(gen, x, z, r) {
   const span = r + 12; // a landmark's ground reaches at most a pier's length from its anchor
   for (let cz = Math.floor((z - span) / LCELL); cz <= Math.floor((z + span) / LCELL); cz++) {
     for (let cx = Math.floor((x - span) / LCELL); cx <= Math.floor((x + span) / LCELL); cx++) {

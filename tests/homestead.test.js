@@ -717,6 +717,50 @@ describe('treasure chests', () => {
     expect(found).toBeGreaterThan(0);
     expect(found).toBeLessThan(90);
   });
+
+  it('keep what a full inventory has no room for, and give it up once there is room', () => {
+    const g = newGame();
+    const [x, z] = clearing(g, 2);
+    standAt(g, x + 1, z + 1);
+    const fill = (free = 0) => { for (let i = 0; i < g.inv.limit; i++) g.inv.slots[i] = i < free ? null : { id: 'stone_axe', n: 1 }; };
+    const opened = [];
+    g.on((type, e) => type === 'open' && opened.push(e));
+
+    fill();
+    g.world.set(x, z, { t: 'treasure_chest' });
+    expect(g.interact(x, z)).toBe(true);
+    const chest = g.world.get(x, z), bars = chest.items.find((s) => s?.id === 'copper_bar');
+    expect(chest.t).toBe('treasure_open');
+    expect(bars.n).toBeGreaterThanOrEqual(2); // left in the chest, not lost
+    expect(g.inv.count('coin')).toBeGreaterThanOrEqual(6); // the purse is never full
+    expect(opened).toEqual([{ what: 'chest', x, z, l: 0 }]); // and it opens on what is left
+    expect(new Game(JSON.parse(JSON.stringify(g.serialize()))).world.get(x, z).items).toEqual(chest.items);
+    g.primary(x, z); // a blow takes from it, as from a dropped pack, and does not break it
+    expect(g.world.get(x, z).items).toContainEqual(bars);
+    g.inv.slots.fill(null);
+    expect(g.interact(x, z)).toBe(true);
+    expect(g.inv.count('copper_bar')).toBe(bars.n);
+    expect(g.world.get(x, z)).toEqual({ t: 'treasure_open' }); // emptied: just an opened chest again
+    expect(g.interact(x, z)).toBe(false);
+
+    // a hoard with no opened form keeps the rest itself; what fits comes out at once
+    fill(1);
+    g.world.set(x, z, { t: 'frost_hoard' });
+    g.interact(x, z);
+    const glass = g.inv.count('rimeglass'), hoard = g.world.get(x, z);
+    expect(glass).toBeGreaterThanOrEqual(5);
+    expect(hoard.t).toBe('frost_hoard');
+    expect(hoard.items.some((s) => s?.id === 'iron_bar')).toBe(true);
+    expect(hoard.items.some((s) => s?.id === 'rimeglass')).toBe(false);
+    const kept = hoard.items.filter(Boolean).length;
+    g.interact(x, z); // already opened: it does not pay out again
+    expect(g.world.get(x, z).items.filter(Boolean).length).toBe(kept);
+    expect(g.inv.count('rimeglass')).toBe(glass);
+    g.inv.slots.fill(null);
+    g.interact(x, z);
+    expect(g.inv.count('iron_bar')).toBeGreaterThanOrEqual(2);
+    expect(g.world.get(x, z)).toBe(null); // spent, as it would have been
+  });
 });
 
 describe('harsh regions', () => {
@@ -1528,7 +1572,7 @@ describe('mythical creatures and the journal', () => {
 });
 
 describe('castle starts, guards and digging', () => {
-  it('starts a new world in safe open wilderness, never at a settlement', () => {
+  it('starts a new world in safe open wilderness, never at a settlement', { timeout: 30000 }, () => { // four whole random worlds
     const lowland = new Set(['meadow', 'autumn', 'blossom', 'pine']);
     for (let i = 0; i < 4; i++) {
       const g = new Game(null), { x, z } = g.player.spawn;

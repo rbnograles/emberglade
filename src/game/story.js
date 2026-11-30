@@ -54,13 +54,13 @@ export const PROLOGUE = [
   },
 ];
 
-// What she tells at the end of the prologue, and repeats after.
+// What she tells at the end of the prologue. {country}: where the gentlest seal not yet taken lies.
 export const ENDING = [
   "They told you the evenings are longer. They don't know why. I do.",
   'Before the hearths, before the keepers, something was made and never finished: the Unmade Titan. Those who made it could not end it, so they bound it with twelve seals.',
   'Each seal was given to a great creature to guard, the greatest of their kind: the Twelve. As long as the seals hold, the Titan sleeps.',
   'The seals are failing. That is the dusk you feel. And there are people, a choir of fools who call themselves the Unbound, who would break the last of them to see what wakes.',
-  "Someone has to reach the seals first. I'm too old to walk that far. You are not. When I know where the first of the Twelve keeps its seal, you'll hear it from me.",
+  "Someone has to reach the seals first. I'm too old to walk that far. You are not. I've marked on your map where the Twelve keep their seals, as near as I can tell. Start with the gentlest: somewhere in {country}.",
 ];
 
 export class Story {
@@ -96,6 +96,12 @@ export class Story {
     const v = this.village, c = this.camp;
     if (!text || !v || !c) return text;
     return text.replaceAll('{village}', v.name).replaceAll('{far}', String(Math.round(Math.hypot(v.x - c.x, v.z - c.z)))).replaceAll('{way}', bearing(c.x, c.z, v.x, v.z));
+  }
+
+  // Her tale at the end of the prologue, with the country of the gentlest seal not yet taken.
+  ending() {
+    const country = this.game.twelve?.nextCountry() ?? 'the places I marked';
+    return ENDING.map((line) => line.replaceAll('{country}', country));
   }
 
   rounded(d) { return Math.max(RUMOUR_ROUND, Math.round(d / RUMOUR_ROUND) * RUMOUR_ROUND); }
@@ -193,26 +199,28 @@ export class Story {
     if (v && this.current?.need.reach && Math.hypot(v.x - p.x, v.z - p.z) <= REACH_VILLAGE) this.note('reach');
   }
 
-  // Someone has been spoken to. Hesper answers with her words; anyone else, null.
+  // Someone has been spoken to. Hesper answers with her words, and after her prologue with those of
+  // chapter 1, the Twelve (see twelve.js); anyone else, null.
   talkedTo(v) {
     if (v?.role !== 'wanderer') {
       if (this.village && v?.place === this.village.key) this.note('talk:village');
       return null;
     }
+    if (this.done) return this.game.twelve?.talk() ?? this.ending();
     const first = !this.met;
     const fresh = this.fresh;
     this.met = true;
     this.seen = true;
     this.fresh = false;
     this.note('talk:hesper');
-    return this.words(first, fresh);
+    return this.done ? this.ending() : this.words(first, fresh);
   }
 
   // What she says now: the end once it is told; otherwise her first words if this is the first
   // meeting, then the words for the step in hand, or for the day just done. The first word with her
   // after a day has opened (fresh) closes the day before, then gives the step.
   words(first = false, fresh = false) {
-    if (this.done) return ENDING;
+    if (this.done) return this.game.twelve?.words() ?? this.ending();
     const out = first ? [MEET[this.mode]] : [];
     if (fresh && !first && this.day > 0 && this.opens === null) out.push(PROLOGUE[this.day - 1].close);
     if (this.opens !== null) out.push(PROLOGUE[this.day - 1].close);
@@ -231,7 +239,7 @@ export class Story {
 
   // The row the HUD shows over the jobs: { who, what, state }, or null for none.
   hudLine() {
-    if (this.done) return null;
+    if (this.done) return this.game.twelve?.hudLine() ?? null;
     const p = this.game.player, c = this.camp;
     if (!this.met) {
       if (!c) return null;
@@ -250,7 +258,7 @@ export class Story {
 
   // The mark over Hesper: '!' when she has something new to say, '?' when the step is to go back to her.
   mark() {
-    if (this.done) return '';
+    if (this.done) return this.game.twelve?.mark() ?? '';
     if (!this.met) return '!';
     if (this.current?.need['talk:hesper']) return '?';
     return this.fresh ? '!' : '';
@@ -260,6 +268,12 @@ export class Story {
   campMark() {
     const c = this.camp;
     return this.seen && c ? { x: c.x + 0.5, z: c.z + 0.5 } : null;
+  }
+
+  // Where the big map shows her camp at all: as a question mark until it has been seen.
+  campPlace() {
+    const c = this.camp;
+    return c ? { x: c.x + 0.5, z: c.z + 0.5, seen: this.seen } : null;
   }
 
   toJSON() {

@@ -54,6 +54,9 @@ export const OBJECTS = {
   // the Adventurers' Guild's notice board (see game/guild.js): laid by the world and never broken
   guild_board: { ...placed('Guild board', 0.35), hp: Infinity, guild: true },
   camp_tent: { name: "Hesper's tent", solid: 0.6, hp: Infinity, tool: null, pickR: 0.8 },
+  // a seal of the Twelve (see world/twelve.js) and the stones that mark its ground: never broken
+  seal_stone: { name: 'Seal stone', solid: 0.6, hp: Infinity, tool: null, pickR: 0.7 },
+  standing_stone: { name: 'Standing stone', solid: 0.45, hp: Infinity, tool: null, pickR: 0.5 },
   table: { ...placed('Kitchen table', 0.35), item: 'table' },
   chair: { ...placed('Oak chair', 0.35), item: 'chair' },
   shelf: { ...placed('Bookcase', 0.35), item: 'shelf' },
@@ -112,5 +115,10 @@ export const OBJECTS = {
   lostbag: { name: 'Your dropped pack', hp: 1, tool: null, pickR: 0.55 },
   soil: { name: 'Soil' },
 };
+
+// A hoard opened with no room in the inventory keeps what did not fit: the opened chest it became,
+// or the hoard itself when it has no opened form. It opens like a chest until emptied.
+const OPENED = new Set(Object.values(OBJECTS).map((d) => d.opens).filter(Boolean));
+export const keepsLeftovers = (obj) => !!obj?.items && (!!OBJECTS[obj.t]?.hoard || OPENED.has(obj.t));
 
 export const CROP_RIPE = 3;

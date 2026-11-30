@@ -17,6 +17,7 @@ const el = (tag, cls, text) => {
 };
 const pct = (x) => Math.round(x * 100) + '%';
 const big = (n) => Math.round(n).toLocaleString('en-GB');
+const LOCK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
 // A stat's heading: the permanent points, with what worn gear, outfits, sets, and titles add kept apart.
 export const statLine = (name, base, gear, outfit = 0, set = 0, title = 0) => `${name} ${base}` + (gear ? ` (+${gear} gear)` : '') + (outfit ? ` (+${outfit} outfit)` : '') + (set ? ` (+${set} set)` : '') + (title ? ` (+${title} title)` : '');
@@ -32,7 +33,7 @@ export function outfitSummary(slot) {
 }
 
 // The character sheet: level and experience, then two pages: the stats to spend points on, and the
-// skill tree with its eight branches and the six keys of the skill bar.
+// skill tree with its eight branches and the nine keys of the skill bar.
 export class Sheet {
   constructor(game) {
     this.game = game;
@@ -211,7 +212,7 @@ export class Sheet {
     info.append(reset);
     top.append(info);
 
-    // the six keys of the skill bar
+    // the nine keys of the skill bar
     const bar = el('div', 'loadout');
     for (let i = 0; i < SKILL_SLOTS; i++) {
       const id = pr.bar[i];
@@ -252,79 +253,50 @@ export class Sheet {
       });
       branches.append(tab);
     }
-    // Invocations: standalone mastery arts (Haki, Meteor Call, Thunder Call, Gravity Crush)
+    // the arts: never on a branch's ladder, each a page of its own on a row under the eight branches.
+    // Invocations are learned with points; the Rank and EX arts come with the guild's ranks.
     const invSpent = INVOCATIONS.reduce((s, n) => s + pr.rank(n.id) * n.cost, 0);
-    const invTab = el('button', 'branch-tab' + (this.branch === 'invocations' ? ' on' : ''));
-    invTab.style.setProperty('--branch', INVOCATIONS_BRANCH.colour);
-    invTab.append(el('b', '', INVOCATIONS_BRANCH.name), el('small', '', invSpent ? `${invSpent} pts` : 'Mastery arts'));
-    invTab.dataset.tip = INVOCATIONS_BRANCH.text;
-    invTab.addEventListener('click', () => {
-      this.branch = 'invocations';
-      this.render();
-    });
-    branches.append(invTab);
-    // Rank arts: granted at Adventurers' Guild ranks S, SS, and SSS
-    const rankTab = el('button', 'branch-tab' + (this.branch === 'rank_arts' ? ' on' : ''));
-    rankTab.style.setProperty('--branch', RANK_BRANCH.colour);
-    rankTab.append(el('b', '', RANK_BRANCH.name), el('small', '', pr.hasGuildRank('S') ? `Rank ${pr.guildRank}` : 'Ranks S · SS · SSS'));
-    rankTab.dataset.tip = RANK_BRANCH.text;
-    rankTab.addEventListener('click', () => {
-      this.branch = 'rank_arts';
-      this.render();
-    });
-    branches.append(rankTab);
-    // the EX arts: not learned, but granted with the guild's highest rank
-    const exTab = el('button', 'branch-tab ex' + (this.branch === 'ex' ? ' on' : ''));
-    exTab.style.setProperty('--branch', EX_BRANCH.colour);
-    exTab.append(el('b', '', EX_BRANCH.name), el('small', '', pr.arts ? 'Granted' : 'Guild rank EX'));
-    exTab.dataset.tip = EX_BRANCH.text;
-    exTab.addEventListener('click', () => {
-      this.branch = 'ex';
-      this.render();
-    });
-    branches.append(exTab);
-    body.append(branches);
-
-    if (this.branch === 'rank_arts') {
-      const arts = el('section', 'ladder ex-arts');
-      arts.style.setProperty('--branch', RANK_BRANCH.colour);
-      for (const [rankName, lv] of [['S', 300], ['SS', 500], ['SSS', 800]]) {
-        const open = pr.hasGuildRank(rankName);
-        const row = el('div', 'tier' + (open ? '' : ' shut'));
-        const label = el('div', 'tier-label');
-        label.append(el('b', '', rankName), el('small', '', `Lv ${lv}`), el('small', '', 'Free'));
-        row.append(label);
-        for (const node of RANK_ARTS.filter((n) => n.grantedRank === rankName)) row.append(this.nodeCard(node));
-        arts.append(row);
-      }
-      body.append(arts);
-      return;
+    const invCan = INVOCATIONS.some((n) => pr.canLearn(n.id));
+    const artTabs = el('nav', 'art-tabs');
+    for (const [id, b, sub, can] of [
+      ['invocations', INVOCATIONS_BRANCH, invSpent ? `${invSpent} pts spent` : 'Learned with points', invCan],
+      ['rank_arts', RANK_BRANCH, pr.hasGuildRank('S') ? `Guild rank ${pr.guildRank}` : 'Ranks S · SS · SSS', false],
+      ['ex', EX_BRANCH, pr.arts ? 'Granted' : 'Guild rank EX', false],
+    ]) {
+      const tab = el('button', `art-tab ${id}` + (this.branch === id ? ' on' : '') + (can ? ' can' : ''));
+      tab.style.setProperty('--branch', b.colour);
+      tab.append(el('b', '', b.name), el('small', '', sub));
+      tab.dataset.tip = b.text;
+      tab.addEventListener('click', () => {
+        this.branch = id;
+        this.render();
+      });
+      artTabs.append(tab);
     }
+    body.append(branches, artTabs);
 
     if (this.branch === 'invocations') {
-      const arts = el('section', 'ladder');
-      arts.style.setProperty('--branch', INVOCATIONS_BRANCH.colour);
-      const row = el('div', 'tier');
-      const label = el('div', 'tier-label');
-      label.append(el('b', '', 'Arts'), el('small', '', 'Lv 10+'), el('small', '', '2-3 pts'));
-      row.append(label);
-      for (const node of INVOCATIONS) row.append(this.nodeCard(node));
-      arts.append(row);
-      body.append(arts);
-      return;
+      // in pairs by the level each opens at, as the tiers of a branch are
+      const sorted = [...INVOCATIONS].sort((a, b) => a.level - b.level), groups = [];
+      for (let i = 0; i < sorted.length; i += 2) {
+        const pair = sorted.slice(i, i + 2);
+        const levels = [...new Set(pair.map((n) => n.level))], costs = [...new Set(pair.map((n) => n.cost))];
+        groups.push({
+          title: TIER_NAMES[i / 2] ?? String(i / 2 + 1), sub: `Lv ${levels.join('-')} · ${costs.join('-')} pt${costs.length === 1 && costs[0] === 1 ? '' : 's'}`,
+          open: pr.level >= pair[0].level, lock: `Opens at level ${pair[0].level}`, nodes: pair,
+        });
+      }
+      return void this.artsPage(body, INVOCATIONS_BRANCH, `${invSpent} point${invSpent === 1 ? '' : 's'} spent here`, groups);
     }
-
+    if (this.branch === 'rank_arts') {
+      const groups = [['S', 300], ['SS', 500], ['SSS', 800]].map(([rank, lv]) => ({
+        title: `Rank ${rank}`, sub: `Lv ${lv} · free`, open: pr.hasGuildRank(rank), lock: `Rise to guild rank ${rank}`, nodes: RANK_ARTS.filter((n) => n.grantedRank === rank),
+      }));
+      return void this.artsPage(body, RANK_BRANCH, `Your guild rank: ${pr.guildRank}`, groups, this.rankLadder());
+    }
     if (this.branch === 'ex') {
-      const arts = el('section', 'ladder ex-arts');
-      arts.style.setProperty('--branch', EX_BRANCH.colour);
-      const row = el('div', 'tier' + (pr.arts ? '' : ' shut'));
-      const label = el('div', 'tier-label');
-      label.append(el('b', '', 'EX'), el('small', '', 'Rank'), el('small', '', 'Free'));
-      row.append(label);
-      for (const node of EX_ARTS) row.append(this.nodeCard(node));
-      arts.append(row);
-      body.append(arts);
-      return;
+      const groups = [{ title: 'Rank EX', sub: 'Free · granted, never learned', open: pr.arts, lock: 'Rise to guild rank EX', nodes: EX_ARTS }];
+      return void this.artsPage(body, EX_BRANCH, pr.arts ? 'Yours for good' : `Your guild rank: ${pr.guildRank}`, groups, this.rankLadder());
     }
 
     const ladder = el('section', 'ladder');
@@ -339,6 +311,43 @@ export class Sheet {
       ladder.append(row);
     }
     body.append(ladder);
+  }
+
+  // A page of arts (Invocations, Rank arts, EX arts): a banner saying what they are and where the
+  // character stands, then each group of cards under its own heading, in a grid as wide as there is room.
+  // groups: [{ title, sub, open, lock (why it is shut), nodes }]. extra: more for the banner.
+  artsPage(body, branch, status, groups, extra = null) {
+    const page = el('section', 'arts-page');
+    page.style.setProperty('--branch', branch.colour);
+    const banner = el('header', 'arts-banner');
+    const words = el('div', 'arts-words');
+    words.append(el('h4', '', branch.name), el('p', '', branch.text));
+    banner.append(words, el('span', 'arts-status', status));
+    if (extra) banner.append(extra);
+    page.append(banner);
+    for (const grp of groups) {
+      const group = el('div', 'arts-group' + (grp.open ? '' : ' shut'));
+      const head = el('div', 'arts-head');
+      head.append(el('b', '', grp.title), el('small', '', grp.sub));
+      if (!grp.open) {
+        const lock = el('span', 'arts-lock');
+        lock.innerHTML = LOCK_ICON;
+        lock.append(grp.lock);
+        head.append(lock);
+      }
+      const grid = el('div', 'arts-grid');
+      for (const node of grp.nodes) grid.append(this.nodeCard(node));
+      group.append(head, grid);
+      page.append(group);
+    }
+    body.append(page);
+  }
+
+  // The guild ranks that grant arts, the ones reached lit.
+  rankLadder() {
+    const row = el('div', 'rank-ladder');
+    for (const rank of ['S', 'SS', 'SSS', 'EX']) row.append(el('i', this.game.progress.hasGuildRank(rank) ? 'on' : '', rank));
+    return row;
   }
 
   nodeCard(node) {

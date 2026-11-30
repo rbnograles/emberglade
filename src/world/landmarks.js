@@ -1,4 +1,5 @@
 import { hash2 } from '../core/noise.js';
+import { placeNameFor } from './placenames.js';
 import { Plan, roundTower, timberHouse } from './structures.js';
 
 // Landmarks: a lighthouse on the coast, a ruined tower or a lone cottage inland, and a pier running out
@@ -127,7 +128,6 @@ function pier(d) {
 
 export const PORT_LENGTH = 12;
 const PORT_CHANCE = 0.16; // of the squares that hold no other landmark
-export const PORT_NAMES = ['Saltmere Quay', 'Gullhaven', 'Tidewick', 'Lanternport', 'Brinewharf', 'Driftmouth', 'Kelpmoor Landing', 'Anchorage Reach', 'Skerrymouth', 'Cormorant Quay'];
 
 // A port: a broad deck five wide out over the water, lanterns along its edge, a lantern at its end, a
 // boarded shed with crates in it, and a harbourmaster standing by the way down to the boats. `d` points
@@ -177,10 +177,11 @@ export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
   else return null;
   const x0 = cellX * LCELL + LMARGIN, span = LCELL - LMARGIN * 2;
   const pick = (n) => [x0 + Math.floor(hash2(cellX, cellZ, seed + 610 + n * 2) * span), cellZ * LCELL + LMARGIN + Math.floor(hash2(cellX, cellZ, seed + 611 + n * 2) * span)];
-  const names = { ruin: 'Ruined Tower', cottage: 'Cottage', lighthouse: 'Lighthouse', pier: 'Pier', port: 'Port', wreck: 'Shipwreck' };
+  const names = { ruin: 'Ruin', cottage: 'Cottage', lighthouse: 'Lighthouse', pier: 'Pier', port: 'Port', wreck: 'Wreck' };
+  const place = placeNameFor('landmark', seed, cellX, cellZ);
   let n = 0;
   const rand = () => hash2(cellX * 5 + n, cellZ * 11 - n++, seed + 620);
-  const make = (x, z, h, extra) => ({ kind, name: names[kind], x, z, h, key: cellX + ',' + cellZ, ...extra });
+  const make = (x, z, h, extra) => ({ kind, name: `${place} ${names[kind]}`, x, z, h, key: cellX + ',' + cellZ, ...extra });
 
   if (kind === 'ruin' || kind === 'cottage') {
     const r = kind === 'ruin' ? 3 : 6;
@@ -216,7 +217,7 @@ export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
       }
       if (kind === 'port') {
         const { cells, spot } = port(d), tiles = new Set(cells.keys());
-        return make(x, z, 0, { radius: PORT_LENGTH + 1, tiles, cells, dir: d, deck: true, spot, name: PORT_NAMES[(hash2(x, z, seed + 605) * PORT_NAMES.length) | 0] });
+        return make(x, z, 0, { radius: PORT_LENGTH + 1, tiles, cells, dir: d, deck: true, spot });
       }
       if (kind === 'wreck') {
         // lying on the beach, three tiles in from the water's edge

@@ -1,5 +1,6 @@
 import { turnedRoof, spireId, ROOF_TOP } from './castle-roofs.js';
 import { hash2 } from '../core/noise.js';
+import { placeNameFor } from './placenames.js';
 
 // Settlements that the world generator scatters over the land: villages and castles.
 // Each is planned on a flat square around its anchor tile and described as cells of
@@ -8,8 +9,6 @@ import { hash2 } from '../core/noise.js';
 export const CELL = 192; // one possible settlement per square of this many tiles
 const MARGIN = 20; // anchors keep this far inside their square, so a settlement never crosses into the next
 const LOWLAND = new Set(['meadow', 'autumn', 'blossom', 'pine', 'sand']);
-const VILLAGE_NAMES = ['Alderwick', 'Bramblecote', 'Cinderford', 'Dapplemere', 'Elmhollow', 'Fernbridge', 'Gorsefield', 'Hazelbank', 'Ivystead', 'Juniper Rest', 'Kestrel Green', 'Larkmoor'];
-const CASTLE_NAMES = ['Ashen Keep', 'Brackenhold', 'Coldwatch', 'Dunmere Keep', 'Emberwatch', 'Fallowgard', 'Greyharrow', 'Hollowmere'];
 
 // A village fills the square this many tiles out from its middle: no further, or it would cross
 // into the next square of the grid (see MARGIN).
@@ -825,8 +824,7 @@ export function planSettlement(seed, cellX, cellZ, natural) {
   }
   let n = 0;
   const rand = () => hash2(cellX * 7 + n, cellZ * 13 - n++, seed + 310);
-  const names = kind === 'village' ? VILLAGE_NAMES : CASTLE_NAMES;
-  const st = { kind, x, z, h: here.h, name: names[(hash2(cellX, cellZ, seed + 304) * names.length) | 0], key: cellX + ',' + cellZ };
+  const st = { kind, x, z, h: here.h, name: placeNameFor(kind, seed, cellX, cellZ), key: cellX + ',' + cellZ };
   // A village's plan is drawn on first visit too: the map and the highways need only where it is.
   if (kind === 'village') {
     let plan;

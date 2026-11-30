@@ -88,8 +88,9 @@ export function fly(a, dt, stop) {
   return null;
 }
 
-// A body an arrow can strike: { x, z } its middle, y its feet, r how far out it reaches, h how tall.
-export const inBody = (p, b) => Math.hypot(p.x - b.x, p.z - b.z) < b.r && p.y >= b.y && p.y <= b.y + b.h;
+// A body an arrow can strike: { x, z } its middle, y its feet, r how far out it reaches (hit, when
+// given, for what flies at it: a great creature's whole flank), h how tall.
+export const inBody = (p, b) => Math.hypot(p.x - b.x, p.z - b.z) < (b.hit ?? b.r) && p.y >= b.y && p.y <= b.y + b.h;
 // Where to aim at a body: its chest.
 export const chestOf = (b) => ({ x: b.x, y: b.y + b.h * 0.55, z: b.z });
 
@@ -101,7 +102,7 @@ export function bodyOnRay(origin, dir, bodies, far = 80) {
     const c = chestOf(b), t = (c.x - origin.x) * ux + (c.y - origin.y) * uy + (c.z - origin.z) * uz;
     if (t <= 0 || t >= bestT) continue;
     const miss = Math.hypot(origin.x + ux * t - c.x, origin.y + uy * t - c.y, origin.z + uz * t - c.z);
-    if (miss > Math.max(b.r, b.h / 2) + 0.3) continue;
+    if (miss > Math.max(b.hit ?? b.r, b.h / 2) + 0.3) continue;
     best = b;
     bestT = t;
   }
@@ -110,15 +111,15 @@ export function bodyOnRay(origin, dir, bodies, far = 80) {
 
 // For touch and the gamepad, which have no cursor: the nearest body in a cone ahead of the way the
 // character faces (facing as the player model has it: the direction sin, cos). A creature that
-// fights is chosen before a wild animal.
-export function assistTarget(from, facing, bodies, range = ASSIST_RANGE) {
+// fights is chosen before a wild animal. cone: radians either side, Math.PI for all the way round.
+export function assistTarget(from, facing, bodies, range = ASSIST_RANGE, cone = ASSIST_CONE) {
   let best = null, bestScore = Infinity;
   for (const b of bodies) {
     const dx = b.x - from.x, dz = b.z - from.z, d = Math.hypot(dx, dz);
     if (d > range || d < 0.2) continue;
     let off = Math.atan2(dx, dz) - facing;
     off -= Math.round(off / (Math.PI * 2)) * Math.PI * 2;
-    if (Math.abs(off) > ASSIST_CONE) continue;
+    if (Math.abs(off) > cone) continue;
     const score = d + (b.animal ? 1000 : 0);
     if (score < bestScore) {
       best = b;

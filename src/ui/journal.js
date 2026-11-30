@@ -1,5 +1,5 @@
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, MYTHICS_OF, DENIZENS_OF, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
+import { LORE, MYTHICS_OF, DENIZENS_OF, isGreat, levelOf, tierName } from '../game/mythics.js';
 import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder, creatureSections, creatureWhere } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
@@ -55,7 +55,11 @@ const NOTES = [
   ['Villages', 'Villagers buy and sell for glade coins. At night creatures raid villages: the people run, the militia fight, and anyone hurt stays indoors until morning.'],
   ['Tiers', 'Every creature has a tier: Common, Rare, Unique, Legendary, Mythical or Absolute, and a level at which it is a fair fight: Unique 60, Legendary 150, Mythical 300 (the Behemoth 500) and the Absolute 1000. A creature\'s page shows both. The great ones hit far harder than anything else, and only a strong character with their skills can stand up to them.'],
   ['Mythical creatures', 'Each kind of country has three of them, three times the size of anything else there and with hundreds of times its health. They do not roam: each keeps a territory of its own.'],
-  ['Skills', 'Every level brings a stat point and a skill point. Spend them in the character sheet (K): eight branches of passive skills, always in force, and active skills cast with mana from the six keys of the skill bar.'],
+  ['Skills', 'Every level brings a stat point and a skill point. Spend them in the character sheet (K): eight branches of passive skills, always in force, and active skills cast with mana from the nine keys of the skill bar.'],
+  ['Aiming skills', 'Hold a skill\'s key to aim it: its area is drawn on the ground, a ring, a band for a line or a wedge for a cone, with a faint circle for how far it can be thrown. Let go to cast it. The right mouse button or Escape puts it away instead; on a phone, drag back onto the skill\'s button before letting go.'],
+  ['Area skills', 'A skill that strikes an area catches everything in it: creatures, wild animals, and any villager of a lower level than you. Those of your level or above are left alone unless they are already fighting you. A village does not forgive its people being caught.'],
+  ['Conqueror\'s Haki', 'Everything in its aura answers by its level against your will, which is your level and more with every rank. The far weaker fall where they stand; the weaker freeze in fear, or flee; those nearly your match are weakened, taking more and hitting softer. Anything as strong as you or stronger is not cowed at all: it is angered, hits harder, and comes for you. A great creature never simply falls.'],
+  ['Giant-slaying weapons', 'The Siege arbalest, the Giantbane staff and the Meteor rod are made for the great creatures: their shots hit a Legendary, Mythical or Absolute creature two, two and a half and one and a half times as hard. The Invocations Earthsplitter and Meteor Fall do the same. Make them at a workbench.'],
   ['Wanderers', 'Three creatures keep to no country: the Mosshound, the Stormcrow and the Glasswalker cross your path anywhere. The greater three, the Hydra, the Behemoth and the Unmade Titan, keep territories like the mythical creatures.'],
   ['Territories', 'A Legendary, Mythical or Absolute creature keeps to its own ground and fights only those who come into it. Once you have seen a territory it is marked on your maps. One that is slain comes back after 5, 10 or 20 days, by its tier.'],
   ['Disasters', 'The great creatures keep to their territories, circles fifty tiles across, and knock down any tree or rock in their way. Once a month the field that holds them weakens, and one near you breaks loose at dusk to march on the castle nearest its home, wrecking every village in its path. You are warned three days ahead. Kill it for a bounty, or it batters the castle a while and goes home. What it broke is rebuilt three days later.'],
@@ -75,6 +79,7 @@ const NOTES = [
   ['Vehicle upgrades', 'Running gear of silver, gold or starmetal makes a finished vehicle faster, and diamond plating makes it shield you better. Hold the part beside it and press F.'],
   ['Vehicles', 'Nothing to ride comes ready-made. A frame is set down where it will stand and its parts are fitted one by one. The Vehicles chapter lists every one and what it takes.'],
   ['Weaknesses', 'Every creature is weak to one weapon enhancement and shrugs off another. A weak spot takes half as much damage again; a resisted edge does half.'],
+  ['Combat mode', 'Point at a creature, an animal or a villager (double tap it on a phone) to see its card. Trade blows with a creature, a soldier or an animal you are hunting and combat mode starts by itself: the card stays hidden so it never covers the fight. It ends a few seconds after the last blow.'],
 ];
 
 const bulk = (size) => (size < 1 ? 'Small' : size < 2 ? 'Large' : size < 4 ? 'Huge' : size < 7 ? 'Colossal' : 'Titanic');
@@ -140,6 +145,7 @@ export class Journal {
       ['vehicles', 'Vehicles', count(BUILDABLE, built)],
       ['items', 'Things', count(items, (i) => this.held(i))],
       ['world', 'The world', count(places, (b) => this.walked(b))],
+      ['seals', 'Seals', `${this.game.twelve.taken.length} / 12`],
     ]) {
       const b = el('button', 'tab' + (this.tab === id ? ' on' : ''), label);
       b.append(el('small', '', tally));
@@ -159,6 +165,7 @@ export class Journal {
     if (this.tab === 'creatures') this.creatures(body, j);
     else if (this.tab === 'vehicles') this.vehicles(body, built);
     else if (this.tab === 'items') this.items(body);
+    else if (this.tab === 'seals') this.seals(body);
     else this.world(body);
     card.append(body);
     card.append(el('p', 'note', this.all
@@ -173,7 +180,7 @@ export class Journal {
   creatures(body, j) {
     const page = (kind) => {
       const spec = ENEMY_KINDS[kind], lore = LORE[kind], known = this.met(kind);
-      const where = creatureWhere(spec, lore, known);
+      const where = creatureWhere(spec, lore, known, kind);
       const p = el('article', 'creature' + (known ? '' : ' blank') + (isGreat(spec.tier) ? ' mythic' : ''));
       const img = el('img');
       img.src = this.portrait(kind);
@@ -181,7 +188,7 @@ export class Journal {
       const text = el('div', 'text');
       const title = el('h4', '', known ? lore.name : '???');
       // the tier is known even of a creature not yet met: it is what the stories all agree on
-      if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, `${TIER_NAMES[spec.tier]} · Lv ${levelOf(kind, spec.tier)}`));
+      if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, `${tierName(kind, spec.tier)} · Lv ${levelOf(kind, spec.tier)}`));
       text.append(title);
       if (!known) {
         text.append(el('p', 'where', where));
@@ -377,6 +384,23 @@ export class Journal {
     }
   }
 
+  // ---- the seals of the Twelve: a tally, then one row to each, in the order of their guardians' levels ----
+  seals(body) {
+    const t = this.game.twelve, rows = t.journalRows();
+    body.append(el('h3', '', `Seals taken: ${t.taken.length} of 12`));
+    if (!rows.length) return void body.append(el('p', 'note', 'Hesper has not yet told you of the seals.'));
+    const grid = el('div', 'grid');
+    for (const r of rows) {
+      const p = el('article', 'place' + (r.state === 'unknown' ? ' blank' : ''));
+      const text = el('div', 'text');
+      text.append(el('h4', '', r.title));
+      for (const line of r.lines) text.append(el('p', r.state === 'taken' ? 'lore' : 'where', line));
+      p.append(text);
+      grid.append(p);
+    }
+    body.append(grid);
+  }
+
   // ---- the world ----
   world(body) {
     body.append(el('h3', '', 'How the world works'));
@@ -404,7 +428,7 @@ export class Journal {
         const rock = rockUnder(biome);
         if (biome !== 'ocean') t.append(el('p', 'made', 'In the rock: ' + rock.ores.map((o) => o.name).join(', ') + (rock.rich ? ' (rich: nearly twice the ore)' : '')));
         const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
-        t.append(el('p', 'drops', 'Mythical creatures: ' + rare.join(', ')));
+        t.append(el('p', 'drops', 'Great creatures: ' + rare.join(', ')));
         const own = (DENIZENS_OF[biome] ?? []).map((k) => (this.met(k) ? LORE[k].name : '???'));
         if (own.length) t.append(el('p', 'drops', 'Denizens: ' + own.join(', ')));
       } else t.append(el('p', 'where', 'Not yet walked.'));

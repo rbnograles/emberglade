@@ -1,7 +1,7 @@
 // Levels, stat points and the skill tree. Pure rules: the Game asks this what the player's bonuses are.
 import { NODE, NODES, EX_ARTS, RANK_ARTS, MOD_LIMITS, EX_LIMITS, SKILL_SLOTS } from './skilltree.js';
 const GUILD_RANK_ORDER = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX'];
-import { DENIZEN_XP } from './mythics.js';
+import { LEVEL_XP } from './mythics.js';
 export { BRANCHES, NODES as SKILLS, SKILL_SLOTS } from './skilltree.js';
 
 export const MAX_LEVEL = 1000;
@@ -31,11 +31,10 @@ const XP = [
 ];
 export const xpFor = (key) => XP.find(([start]) => key.startsWith(start))?.[1] ?? 0;
 
-// What bringing down a creature is worth, by its tier. The Behemoth is a Mythical worth more than most,
-// and each denizen of the countries is worth what its own level is (see mightAt in mythics.js).
-export const KILL_XP = { common: 8, rare: 30, unique: 400, legendary: 4000, mythical: 12000, absolute: 60000 };
-const KILL_XP_OF = { behemoth: 25000, ...DENIZEN_XP };
-export const killXp = (kind, tier) => KILL_XP_OF[kind] ?? KILL_XP[tier] ?? KILL_XP.common;
+// What bringing down a creature is worth, by its tier. A creature with a level of its own (the country
+// creatures, the denizens and the Behemoth) is worth what its level is (see mightAt in mythics.js).
+export const KILL_XP = { common: 8, rare: 30, unique: 400, legendary: 4000, mythical: 25000, abomination: 40000, absolute: 60000 };
+export const killXp = (kind, tier) => LEVEL_XP[kind] ?? KILL_XP[tier] ?? KILL_XP.common;
 
 // Experience needed to go from `level` to the next one: as it always was up to 100, then a slow climb.
 export const xpToNext = (level) => (level < 100 ? 20 + level * 10 : 1020 + (level - 100) * 3);
@@ -67,7 +66,7 @@ export class Progress {
     // stat points a class starts with, on top of the one earned at every level
     this.bonus = Math.max(0, Math.min(10, Math.floor(saved.bonus ?? 0)));
     this.stats = Object.fromEntries(Object.keys(STATS).map((id) => [id, Math.max(0, Math.min(this.cap(id), Math.floor(saved.stats?.[id] ?? 0)))]));
-    // the skill bar: the actives on its six keys
+    // the skill bar: the actives on its nine keys (a save from before has six, and the rest start empty)
     this.bar = Array.from({ length: SKILL_SLOTS }, (_, i) => {
       const id = saved.bar?.[i];
       return NODE[id]?.active && (this.ranks.has(id) || NODE[id].granted) ? id : null;

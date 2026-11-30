@@ -6,6 +6,7 @@ import { mergeModels, rgb } from './voxel.js';
 import { isTreasure } from '../world/chests.js';
 import { ROCK_COLORS } from '../world/biomes.js';
 import { OBJECTS } from '../world/objects.js';
+import { sealModel } from './homestead.js';
 import { STOREY, TOP_LEVEL, seatY } from '../world/worldstate.js';
 import { vineAt, SIDES } from '../world/vines.js';
 
@@ -453,6 +454,10 @@ export class Chunks {
         } else if (obj.t === 'lostbag') {
           // the dropped pack is the bag that was worn, standing where it fell
           add(M.has('lostbag@' + obj.bag) ? 'lostbag@' + obj.bag : 'lostbag', { rot: (hash2(x, z, 91) * 4) | 0 });
+        } else if (obj.t === 'seal_stone') {
+          // a seal of the Twelve, by its look; it glows while its seal is there to be taken
+          add(sealModel(obj));
+          if ((obj.look ?? 'lit') !== 'dark') c.fires.push({ x: px, y: y + 1.2, z: pz, lantern: obj.look !== 'open' });
         } else if (obj.placed && obj.t !== 'flower') {
           const built = flush(obj.t) && !tile.water ? { sides: sidesOf(x, z, 0), coverTop: lidded(x, z, 0) } : {};
           add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });

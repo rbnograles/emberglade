@@ -816,6 +816,37 @@ export class BigMap {
     c.fillText(label, cx + (left ? -9 : 9), cy + 4);
   }
 
+  // A place not found yet: a grey disc with a question mark in it, and its name beside it.
+  unknown(wx, wz, label, color = '#6f6880') {
+    const [x, y] = this.toScreen(wx, wz), c = this.ctx;
+    const cx = Math.max(10, Math.min(this.width - 10, x)), cy = Math.max(10, Math.min(this.height - 10, y));
+    c.fillStyle = color;
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(cx, cy, 9, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.font = '900 13px Nunito, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffffff';
+    c.fillText('?', cx, cy + 1);
+    c.textBaseline = 'alphabetic';
+    c.font = '800 12px Nunito, sans-serif';
+    c.lineWidth = 3;
+    c.strokeStyle = BG;
+    const w = c.measureText(label).width, left = cx + 12 + w > this.width;
+    c.fillStyle = BG;
+    c.beginPath();
+    c.roundRect(left ? cx - 16 - w : cx + 8, cy - 9, w + 8, 18, 6);
+    c.fill();
+    c.textAlign = left ? 'right' : 'left';
+    c.strokeText(label, cx + (left ? -12 : 12), cy + 4);
+    c.fillStyle = '#ffffff';
+    c.fillText(label, cx + (left ? -12 : 12), cy + 4);
+  }
+
   // A soft ring round a spot that stands for a whole country: "somewhere about here".
   ring(wx, wz, color) {
     const [x, y] = this.toScreen(wx, wz), c = this.ctx, r = Math.max(22, 48 * this.scale);
@@ -841,8 +872,8 @@ export class BigMap {
     const guided = [this.survey, g.guide?.mark].filter((s) => s?.x !== undefined);
     for (const q of g.quests.list) if (q.x !== undefined && !guided.some((s) => s.x === q.x && s.z === q.z)) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', q.type === 'hunt' ? `Lair: ${q.name}` : q.type === 'track' ? 'Trail' : `Parcel for ${q.toName}`, true);
     this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
-    const camp = g.story.campMark();
-    if (camp) this.marker(camp.x, camp.z, '#e8a24a', "Hesper's camp");
+    const camp = g.story.campPlace();
+    if (camp?.seen) this.marker(camp.x, camp.z, '#e8a24a', "Hesper's camp");
     const home = g.wakeCheckpoint();
     if (home.kind !== 'start') this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind]);
     this.marker(g.gen.frostCentre.x, g.gen.frostCentre.z, '#bfe6f5', 'Frozen Wastes');
@@ -851,9 +882,10 @@ export class BigMap {
       const k = KEEPER_BY_ID[id];
       if (g.encounters.restored.has(id)) this.marker(site.x, site.z, '#ffd24a', k.site + ' ✓');
       else if (g.encounters.discovered.has(id)) this.marker(site.x, site.z, '#ff6a8a', k.name);
-      else this.marker(site.x, site.z, '#9a92a6', '? ' + k.habitat);
+      else this.unknown(site.x, site.z, k.site);
     }
     for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
+    for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color, m.label); // the seals of the Twelve
     // a great creature on the march (or about to break loose), and the castle it is making for
     const dis = g.disasters.current, coming = g.disasters.coming;
     if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Raid: ${dis.name} (${Math.ceil(g.disasters.daysLeft())}d left)`, true);
@@ -878,7 +910,7 @@ export class BigMap {
       const rx = Math.min(reachX, LABEL_REACH), rz = Math.min(reachZ, LABEL_REACH);
       const marks = g.gen.landmarksIn(this.cx - rx, this.cz - rz, this.cx + rx, this.cz + rz, performance.now() + LABEL_MS);
       if (marks.more) this.dirty = true; // more next frame
-      for (const lm of marks) this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? 'Restored Tower' : lm.name);
+      for (const lm of marks) this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? lm.name.replace(/ Ruin$/, ' Tower') : lm.name);
     }
     // the job being followed, and the place a job was looked up for: a whole country gets a ring
     const s = this.survey, mark = g.guide?.mark;
@@ -891,6 +923,8 @@ export class BigMap {
       if (s?.x === m.x && s.z === m.z) return; // the place being looked at, named already
       this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true);
     });
+    // the first place to find in Exploration, drawn over every other name so it is never hidden
+    if (camp && !camp.seen) this.unknown(camp.x, camp.z, "Hesper's camp", '#c9771f');
     this.marker(p.x, p.z, '#ffffff', 'You');
   }
 }

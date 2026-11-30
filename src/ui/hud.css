@@ -402,8 +402,9 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #touch-controls .touch-skills .skill-slot.on { border-color: var(--accent); box-shadow: 0 0 10px rgba(242, 201, 76, 0.7); }
   #touch-controls .touch-skills .skill-slot:active { transform: scale(0.94); }
 
-  /* Skills / Actions: the one button that swaps the two pads, in the same place for both */
-  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + calc(150 * var(--u))); bottom: calc(var(--safe-b) + calc(132 * var(--u))); width: calc(50 * var(--u)); height: calc(50 * var(--u)); border-radius: 50%;
+  /* Skills / Actions: the one button that swaps the two pads, in the same place for both: just above
+     the skill pad's three rows of three */
+  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + calc(150 * var(--u))); bottom: calc(var(--safe-b) + calc(200 * var(--u))); width: calc(50 * var(--u)); height: calc(50 * var(--u)); border-radius: 50%;
     display: grid; place-items: center; color: #b8d8ff; border-color: var(--mana); background: rgba(24, 32, 52, 0.9); }
   .mode-toggle > span { display: flex; flex-direction: column; align-items: center; gap: 1px; }
   .mode-toggle svg { width: calc(20 * var(--u)); height: calc(20 * var(--u)); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -426,7 +427,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   .touch-skills { --sk: 46px; --skg: 5px; }
   #touch-controls .touch-skills .skill-slot { border-radius: 13px; }
   #touch-controls .touch-skills .skill-slot .icon { inset: 9px; }
-  #touch-controls .mode-toggle { right: calc(var(--safe-r) + 120px); bottom: calc(var(--safe-b) + 124px); width: 46px; height: 46px; }
+  #touch-controls .mode-toggle { right: calc(var(--safe-r) + 120px); bottom: calc(var(--safe-b) + 158px); width: 46px; height: 46px; }
   #bottom { right: calc(var(--safe-r) + 156px); }
   #walk-stick { width: 108px; height: 108px; }
   #bottom { left: calc(var(--safe-l) + 128px); }

@@ -230,7 +230,7 @@ describe("Hesper's prologue", () => {
     expect(g.progress.level * 1e6 + g.progress.xp).toBeGreaterThan(before);
     s.talkedTo(hesper);
     expect(g.inv.count('coin')).toBe(coins + 30);
-    expect(s.hudLine()).toBe(null);
+    expect(s.hudLine().who).toBe('The Twelve · 0/12'); // chapter 1 takes the story line over
     expect(s.mark()).toBe('');
   });
 

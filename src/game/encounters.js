@@ -177,6 +177,7 @@ export class Encounters {
   wound(game, b, power, stagger = 0) {
     const k = b.spec;
     b.engaged = true;
+    game.engage?.();
     b.hp -= power * (1 + (game.mod?.('keeper') ?? 0));
     b.hit = 0.25;
     b.stagger = Math.max(b.stagger ?? 0, stagger); // a fresh blow keeps it reeling

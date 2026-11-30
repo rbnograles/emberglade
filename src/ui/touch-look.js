@@ -5,9 +5,14 @@ const SLOP = 10; // pixels a finger may wander before it is a drag and no longer
 const TAP_MS = 400;
 const YAW = 0.006, PITCH = 0.005; // radians per pixel, the same as dragging with the mouse
 const PINCH = 0.035;
+// A tap this soon after the one before, close to it, counts on from it: two make a double tap.
+export const DOUBLE_TAP_MS = 350;
+const DOUBLE_SLOP = 40;
 
+// tap(x, y, taps): taps is how many quick taps in a row this one makes, 1 for a tap on its own.
 export function createTouchLook({ orbit, zoom, tap, now = () => performance.now() }) {
   const fingers = new Map(); // id -> {x, y, sx, sy, at, dragging}
+  let last = null; // the last tap: {x, y, at, taps}
   return {
     get count() { return fingers.size; },
     down(id, x, y) {
@@ -36,10 +41,13 @@ export function createTouchLook({ orbit, zoom, tap, now = () => performance.now(
       const f = fingers.get(id);
       if (!f) return;
       fingers.delete(id);
-      if (!f.dragging && now() - f.at < TAP_MS && Math.hypot(x - f.sx, y - f.sy) < SLOP) tap(x, y);
+      if (f.dragging || now() - f.at >= TAP_MS || Math.hypot(x - f.sx, y - f.sy) >= SLOP) return;
+      const at = now(), follows = last && at - last.at <= DOUBLE_TAP_MS && Math.hypot(x - last.x, y - last.y) < DOUBLE_SLOP;
+      last = { x, y, at, taps: follows ? last.taps + 1 : 1 };
+      tap(x, y, last.taps);
     },
     cancel(id) { fingers.delete(id); },
-    clear() { fingers.clear(); },
+    clear() { fingers.clear(); last = null; },
   };
 }
 
