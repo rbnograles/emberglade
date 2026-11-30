@@ -42,7 +42,7 @@ function stateOf(game, q) {
 }
 
 // A modal window built afresh by draw() after every click.
-function windowed(cls, draw) {
+export function windowed(cls, draw) {
   document.querySelector('dialog.guild-window')?.remove();
   const dialog = el('dialog', 'relocation trade guild-window ' + cls);
   dialog.addEventListener('keydown', (e) => e.stopPropagation());

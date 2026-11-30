@@ -4,6 +4,8 @@ import { planCamp, friendlyGround, CAMP_RADIUS, CAMP_CLEAR_OF_SETTLEMENTS, CAMP_
 import { LCELL } from '../src/world/landmarks.js';
 import { Game } from '../src/game/game.js';
 import { BLOCK } from '../src/world/columns.js';
+import { HESPER_ID } from '../src/game/villagers.js';
+import { questMark } from '../src/render/characters.js';
 
 const withCamp = (seed) => {
   const gen = new Worldgen(seed, 'continents');
@@ -227,5 +229,28 @@ describe("Hesper's prologue", () => {
     const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
     expect(copy.story.toJSON()).toEqual(s.toJSON());
     expect(copy.story.current.night).toBe(true);
+  });
+});
+
+describe('Hesper at her camp', () => {
+  it('stands by her fire while the player is near, and is gone when they are far', () => {
+    const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
+    g.villagers.tick(0.1);
+    const h = g.villagers.list.find((v) => v.id === HESPER_ID);
+    expect(h).toMatchObject({ name: 'Hesper', role: 'wanderer', place: 'camp', still: true });
+    expect(Math.hypot(h.x - c.x - 0.5, h.z - c.z - 0.5)).toBeLessThan(2);
+    expect(questMark(g, h)).toBe('!');
+    Object.assign(g.player, { x: c.x + 500, z: c.z });
+    g.villagers.tick(1.1);
+    expect(g.villagers.list.some((v) => v.id === HESPER_ID)).toBe(false);
+  });
+
+  it('is never prey and never hurt', () => {
+    const g = new Game(null, { seed: 1, mode: 'story' });
+    g.villagers.tick(0.1);
+    const h = g.villagers.list.find((v) => v.id === HESPER_ID);
+    expect(g.villagers.preyNear({ x: h.x + 1, z: h.z, y: h.y }, 20)).toBe(null);
+    g.villagers.hurt(h, 999);
+    expect(g.villagers.list).toContain(h);
   });
 });

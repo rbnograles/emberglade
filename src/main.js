@@ -44,6 +44,7 @@ import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
 import { openGuild, openElder } from './ui/guild.js';
+import { openHesper } from './ui/story.js';
 import { VEHICLES, ENEMY_KINDS } from './game/game.js';
 import { meleeFoe } from './game/melee.js';
 import { footprintDistance } from './game/vehicle-rules.js';
@@ -756,6 +757,9 @@ function interact() {
   // garrison while that castle wants you takes your fine instead.
   const villager = game.villagers.near();
   if (villager && game.law.heat(villager.castle)) return void (game.law.surrender(villager) && hud.refresh());
+  // speaking to anyone counts toward Hesper's story; Hesper herself answers in her own window
+  const said = villager ? game.story.talkedTo(villager) : null;
+  if (villager?.role === 'wanderer') return void (openHesper(game, villager, said), hud.refresh());
   // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades
   if (villager?.role === 'guildmaster') return void openGuild(game, game.guildPlace(villager.id), villager);
   if (villager?.role === 'elder') return void openElder(game, villager);
@@ -793,7 +797,7 @@ function useVerb() {
   const aimed = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
   if (aimed?.t === 'guild_board') return 'Read the board';
   const someone = game.villagers.near();
-  if (someone) return game.law.heat(someone.castle) ? `Pay fine (${game.law.fine(someone.castle)})` : someone.role === 'elder' || someone.role === 'guildmaster' ? 'Talk' : 'Trade';
+  if (someone) return game.law.heat(someone.castle) ? `Pay fine (${game.law.fine(someone.castle)})` : ['elder', 'guildmaster', 'wanderer'].includes(someone.role) ? 'Talk' : 'Trade';
   const obj = aimed && usable(aimed.t) ? aimed : nearestUsable()?.obj;
   if (!obj) return game.wildlife.near(p.x, p.z, 1.6) ? 'Tend' : 'Use';
   if (obj.t === 'door' || obj.t === 'gate') return obj.open ? 'Close' : 'Open';

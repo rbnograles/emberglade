@@ -583,6 +583,7 @@ export class PlayerModel {
 // The mark over an Elder or a guild master: '!' when they have something to give (a story not yet
 // taken; the guild's work), '?' when something is ready for them, '' while a story is under way.
 export function questMark(game, v) {
+  if (v.role === 'wanderer') return game.story.mark();
   const qs = game.quests;
   if (v.role === 'elder') {
     const q = qs.active.get('chain:' + v.id);
@@ -661,7 +662,7 @@ export class VillagerFigures {
       if (v.archer) model.setDraw(v.draw);
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
-      if (v.role === 'elder' || v.role === 'guildmaster') this.mark(model, questMark(g, v));
+      if (v.role === 'elder' || v.role === 'guildmaster' || v.role === 'wanderer') this.mark(model, questMark(g, v));
     }
     for (const [id, model] of this.shown) {
       if (alive.has(id)) continue;

@@ -70,6 +70,18 @@ ROLES.guard = GUARD;
 // and sets its trials, and a village's Elder, who has long stories that need doing (chain quests).
 ROLES.guildmaster = { title: 'Guild master', buys: [], sells: [] };
 ROLES.elder = { title: 'Elder', buys: [], sells: [] };
+// Hesper, who keeps the lone camp where the story begins (see story.js). She trades nothing, keeps to
+// her fire, and nothing out there troubles her.
+ROLES.wanderer = { title: 'Seal-watcher', buys: [], sells: [] };
+export const HESPER_ID = 'camp:hesper';
+export function hesperOf(camp) {
+  const home = { x: camp.hesper.x, z: camp.hesper.z };
+  return {
+    id: HESPER_ID, name: 'Hesper', role: 'wanderer', guard: false, still: true, calm: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP,
+    village: "Hesper's camp", place: 'camp', home, x: home.x, z: home.z, dir: 0, moving: false, wait: 0,
+    look: { skin: 0xd9a47a, hair: 0xf2efe6, shirt: 0x2f3d6a, pants: 0x3a3040, style: 'long', accent: 0xe0b04a, extra: ['hood', 'mantle'] },
+  };
+}
 export const GUILD_HALL = [7, 6]; // where the guild master stands in a castle: in the barracks, by the board
 const ELDER_SPOT = [0, 3]; // and the Elder, on the village street south of the square
 const GUARD_SIGHT = 9; // tiles: a guard goes for any creature this close to their post
@@ -184,7 +196,7 @@ export class Villagers {
   preyNear(e, away) {
     let best = null, reach = Math.min(away, PREY_SIGHT);
     for (const v of this.list) {
-      const d = v.guard || Math.abs((v.y ?? e.y) - e.y) >= 3 ? Infinity : Math.hypot(v.x - e.x, v.z - e.z);
+      const d = v.guard || v.calm || Math.abs((v.y ?? e.y) - e.y) >= 3 ? Infinity : Math.hypot(v.x - e.x, v.z - e.z);
       if (d < reach) {
         best = v;
         reach = d;
@@ -195,6 +207,7 @@ export class Villagers {
 
   // A creature's blow lands on a villager. One who has taken too much goes indoors until morning.
   hurt(v, amount) {
+    if (v.calm) return;
     const g = this.game;
     v.hp -= amount;
     g.emit('hit', { x: Math.floor(v.x), z: Math.floor(v.z), object: 'villager', destroyed: false });
@@ -463,6 +476,15 @@ export class Villagers {
         const ids = new Set(this.list.map((v) => v.id)); // someone still out on a chase is already here
         this.list.push(...villagersOf(st, g.seed, p.spawn).filter((v) => !this.down.has(v.id) && !ids.has(v.id)));
       }
+      // Hesper, while the player is within reach of her camp
+      const camp = g.gen.camp, nearCamp = !!camp && Math.hypot(camp.x + 0.5 - p.x, camp.z + 0.5 - p.z) <= RANGE;
+      if (nearCamp) {
+        keys.add('camp');
+        if (!this.known.has('camp')) {
+          this.known.add('camp');
+          if (!this.list.some((v) => v.id === HESPER_ID)) this.list.push(hesperOf(camp));
+        }
+      }
       // the hurt come back out once their morning has come
       for (const [id, day] of this.down) {
         if (g.day < day || g.isNight) continue;
@@ -494,7 +516,7 @@ export class Villagers {
       if (v.guard && this.defend(v, dt)) continue;
       if (!g.isNight) v.hp = v.maxHp ?? VILLAGER_HP; // a day's rest mends them
       if (v.guard && this.returning(v, dt)) continue;
-      if (!v.guard && this.flee(v, dt)) continue;
+      if (!v.guard && !v.calm && this.flee(v, dt)) continue;
       if (toPlayer < 3) {
         // someone is here: stop and face them
         v.dir = Math.atan2(p.x - v.x, p.z - v.z);

@@ -17,8 +17,8 @@ const withJob = (g, type) => {
 
 describe('more people in the villages', () => {
   it('has eight trades, and a village of three to six of them', () => {
-    // the guild master and the Elder trade nothing: they have the guild and their stories instead
-    const trades = Object.keys(ROLES).filter((id) => !['guard', 'guildmaster', 'elder'].includes(id));
+    // the guild master, the Elder and Hesper trade nothing: they have the guild, their stories and their fire instead
+    const trades = Object.keys(ROLES).filter((id) => !['guard', 'guildmaster', 'elder', 'wanderer'].includes(id));
     expect(trades).toEqual(expect.arrayContaining(['farmer', 'hunter', 'smith', 'trader', 'cook', 'carpenter', 'mechanic', 'tailor']));
     for (const role of [...trades, 'guard'].map((id) => ROLES[id])) {
       expect(role.buys.length).toBeGreaterThan(2);
