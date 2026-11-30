@@ -82,7 +82,7 @@ export const ITEMS = {
   cannon: { name: 'Cannon', stack: 1, hint: 'The gun of a tank, or a galleon' },
   saddle: { name: 'Saddle', stack: 1, hint: 'Use it on a tame horse, camel, unicorn or pegasus to make a mount of it' },
   horse_armor: { name: 'Horse armor', stack: 1, hint: 'Hold it beside a saddled horse or war horse and press F: it takes more of every blow for its rider' },
-  treasure_map: { name: 'Treasure map', map: true, stack: 8, color: 0xd9c27a, hint: 'RMB: read it, and mark where the treasure lies' },
+  treasure_map: { name: 'Treasure map', map: true, stack: 8, color: 0xd9c27a, hint: 'RMB: read it, and the map opens on where the treasure lies' },
   parcel: { name: 'Sealed parcel', stack: 1, hint: 'A villager\'s parcel for another settlement. Speak to anyone who lives there' },
   wheel: { name: 'Spoked wheel', hint: 'Two on an iron bar make a wheeled axle' },
   axle: { name: 'Wheeled axle', hint: 'A buggy runs on two' },

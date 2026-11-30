@@ -97,6 +97,22 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
       expect(g.markers.length).toBeGreaterThanOrEqual(before);
     });
 
+    it('opens the world map on the treasure it marks, to glide there from the player', () => {
+      const { g, lm } = find('cottage');
+      standBy(g, lm.x, lm.z + 8);
+      hold(g, 'treasure_map');
+      const opened = [];
+      g.on((type, data) => type === 'survey' && opened.push(data));
+      g.secondary(lm.x, lm.z + 9, false);
+      const mark = g.markers.find((m) => m.treasure);
+      expect(opened).toHaveLength(1);
+      const [s] = opened;
+      expect(s).toMatchObject({ x: mark.x, z: mark.z, name: 'Buried treasure', color: mark.color, fly: true });
+      expect(s.distance).toBe(Math.round(Math.hypot(mark.x - g.player.x, mark.z - g.player.z)));
+      expect(s.way).toMatch(/^(north|south|east|west)/);
+      expect(s.note).toMatch(/chest/i); // what to do there, on the map's card
+    });
+
     it('is not marked when every cache nearby is opened, and then the map is kept', () => {
       const { g, lm } = find('cottage');
       for (const near of g.gen.landmarksNear(lm.x, lm.z, 400)) {
@@ -105,9 +121,12 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
       }
       standBy(g, lm.x, lm.z + 8);
       hold(g, 'treasure_map');
+      const opened = [];
+      g.on((type, data) => type === 'survey' && opened.push(data));
       g.secondary(lm.x, lm.z + 9, false);
       expect(g.markers.some((m) => m.treasure)).toBe(false);
       expect(g.inv.count('treasure_map')).toBe(1);
+      expect(opened).toHaveLength(0); // nothing to show: the map stays shut
     });
 
     it('is left out of a world saved before landmarks', () => {

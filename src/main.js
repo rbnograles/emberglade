@@ -573,7 +573,12 @@ function setPaused(v) {
     $('menu-sub').textContent = `Paused on day ${game.day}. Your world is saved.`;
     creator.mount($('creator-host'), { character: game.character, wardrobe: game.wardrobe, applyOutfit: (id) => game.applyOutfit(id), onChange: applyLook });
     keep();
-  } else creator.close(); // a design tried on but not applied is taken off again
+  } else {
+    creator.close(); // a design tried on but not applied is taken off again
+    // the world map is made ready a few seconds into play, once the land round the player is built,
+    // so it opens finished the first time
+    setTimeout(() => bigmap.warm(), 4000);
+  }
 }
 // The settings can also be opened from the title screen, where there is no game to resume:
 // the same menu, with only its Settings and Controls tabs.
@@ -2154,5 +2159,5 @@ if (import.meta.env.DEV) {
     game.devPlane();
     showTag();
   });
-  window.__emberglade = { game, chunks, camera, scene, view, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
+  window.__emberglade = { game, chunks, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 }
