@@ -3414,15 +3414,19 @@ export class Game {
   updateHearts(dt) {
     if ((this.heartTimer -= dt) > 0) return;
     this.heartTimer = 0.5;
+    if (!this.rules.enemies) return; // a world with no hostile creatures has no keepers either
     const p = this.player;
     for (const h of this.gen.heartsNear(p.x, p.z, KEEPER_WAKE)) {
       const key = h.x + ',' + h.z;
       if (this.hearts.get(key) === 'down' || this.world.get(h.x, h.z)?.t !== 'treasure_chest') continue; // brought down, or the hoard already taken
       if (this.enemies.some((e) => e.keeper === key)) continue;
       const y = this.gen.tile(h.x, h.z).h;
-      for (let k = 0; k < 12; k++) {
-        const a = (k / 12) * Math.PI * 2, r = 2.5 + (k % 3);
+      for (let k = 0; k < 40; k++) {
+        const a = (k / 8) * Math.PI * 2, r = 1.5 + (k % 5); // rings of eight, from near the chest outward
         const x = h.x + 0.5 + Math.cos(a) * r, z = h.z + 0.5 + Math.sin(a) * r;
+        // on the cave's own floor, at the heart's height with room to stand: never in the rock round it
+        const t = this.gen.tile(Math.floor(x), Math.floor(z));
+        if (!t.cave || t.water || Math.abs(t.h - y) > 1 || floorFor(t, y, stepOf('golem')) === null || ceilingAbove(t, y + 0.01) - y < heightOfKind('golem')) continue;
         if (!this.enemyCanStand(x, z, bodyOf('golem'), y)) continue;
         const e = this.spawnEnemy(x, z, 'golem', y);
         e.hp *= 3;

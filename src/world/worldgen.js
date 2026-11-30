@@ -46,9 +46,9 @@ export class Worldgen {
     this.settlements = new Map(); // settlement grid square -> village, castle or null
     this.landmarks = new Map(); // landmark grid square -> lighthouse, ruin, pier or null
     this.restored = new Set(); // keys of the ruined towers the player has restored
-    this.noLandmarks = false;
+    this.noLandmarks = false; // set for a world saved before landmarks: its ground may already be built on
     this.noChambers = false; // set for a world saved before chambers
-    this.hearts = new Map(); // heart grid square -> the heart of its cave, or null // set for a world saved before landmarks: its ground may already be built on
+    this.hearts = new Map(); // heart grid square -> the heart of its cave, or null
     this.camp = null; // Hesper's camp (see camp.js), once the game has planned it
     // the highways between villages (none in a world saved before them, for the same reason)
     this.roads = new Roads((cx, cz) => {
@@ -533,6 +533,13 @@ export class Worldgen {
           if (d >= best || d > HEART_REACH) continue;
           const t = this.tile(mx + dx, mz + dz);
           if (t.cave === 'chamber' && !t.water && !t.lava && !t.settled) {
+            // in the body of a chamber, not on a thin edge of one: most of the ground round it is chamber too
+            let room = 0;
+            for (let oz = -2; oz <= 2; oz++) for (let ox = -2; ox <= 2; ox++) {
+              const n = this.tile(mx + dx + ox, mz + dz + oz);
+              if (n.cave === 'chamber' && !n.water && Math.abs(n.h - t.h) <= 1) room++;
+            }
+            if (room < 15) continue;
             best = d;
             heart = { x: mx + dx, z: mz + dz };
           }

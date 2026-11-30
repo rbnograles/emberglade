@@ -123,6 +123,41 @@ describe('caves with chambers', { timeout: 120000 }, () => {
       expect(g.enemies.filter((e) => e.keeper)).toHaveLength(1); // not a second
     });
 
+    it('stands on the cave floor at the heart, never up in the rock round it, at every heart', () => {
+      let tried = 0;
+      for (let seed = 1; seed < 6 && tried < 8; seed++) {
+        const probe = new Worldgen(seed, 'continents'), hearts = [];
+        for (let cz = -12; cz < 12; cz++) for (let cx = -12; cx < 12; cx++) {
+          const h = probe.heartFor(cx, cz);
+          if (h && Math.hypot(h.x, h.z) > 60) hearts.push(h);
+        }
+        for (const h of hearts.slice(0, 3)) {
+          const g = new Game({ seed, landmarks: 1, caves: 1 }), y = g.gen.tile(h.x, h.z).h;
+          g.spawnTimer = g.golemTimer = Infinity;
+          Object.assign(g.player, { x: h.x + 0.5 + 6, z: h.z + 0.5, y, vy: 0 });
+          g.heartTimer = 0;
+          g.updateHearts(0.1);
+          g.updateEnemies(0.05);
+          const keeper = g.enemies.find((e) => e.keeper);
+          expect(keeper, `keeper at ${h.x},${h.z} seed ${seed}`).toBeTruthy();
+          expect(Math.abs(keeper.y - y), `height at ${h.x},${h.z} seed ${seed}`).toBeLessThanOrEqual(1.01);
+          expect(g.gen.tile(Math.floor(keeper.x), Math.floor(keeper.z)).cave).toBeTruthy();
+          tried++;
+        }
+      }
+      expect(tried).toBeGreaterThan(5);
+    });
+
+    it('does not wake in a world with no hostile creatures', () => {
+      const { seed, h } = find();
+      const g = new Game({ seed, landmarks: 1, caves: 1 });
+      g.rules.enemies = 0;
+      Object.assign(g.player, { x: h.x + 0.5 + 6, z: h.z + 0.5, y: g.gen.tile(h.x, h.z).h, vy: 0 });
+      g.heartTimer = 0;
+      g.updateHearts(0.1);
+      expect(g.enemies.some((e) => e.keeper)).toBe(false);
+    });
+
     it('stays down once brought down, even in a saved world; and is not woken when the hoard is gone', () => {
       const { seed, h } = find();
       const g = new Game({ seed, landmarks: 1, caves: 1 });

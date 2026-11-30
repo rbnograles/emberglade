@@ -385,7 +385,7 @@ describe('the new country in a world', () => {
             expect(obj).toBe(null);
           } else if (t.slabs && !t.water && obj) {
             under++;
-            expect(['pebble', 'stick', 'boulder', 'glowcap', 'cave_spire'].includes(obj.t) || obj.t.startsWith('rock_')).toBe(true);
+            expect(['pebble', 'stick', 'boulder', 'glowcap', 'cave_spire', 'treasure_chest'].includes(obj.t) || obj.t.startsWith('rock_')).toBe(true);
           }
         }
       }
