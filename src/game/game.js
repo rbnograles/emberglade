@@ -1735,6 +1735,7 @@ export class Game {
   }
 
   record(key, n = 1) {
+    this.story.note(key, n);
     this.quests.note(key, n);
     this.gainXp(xpFor(key));
     const previous = this.goals.index;
@@ -2993,6 +2994,7 @@ export class Game {
     this.world.spreadGlow(this.player.x, this.player.z);
     this.territories.newDay();
     this.disasters.newDay(); // after the territories: a creature going home from a disaster keeps its wounds a day
+    this.story.dawn();
     if (reason === 'natural') this.recordCheckpoint('morning');
     this.emit('newday', { skipped: reason !== 'natural' });
   }
@@ -4148,6 +4150,7 @@ export class Game {
     this.villagers.tick(dt);
     this.law.tick(dt);
     this.quests.tick(dt);
+    this.story.tick(dt);
     this.territories.tick(dt);
     this.disasters.tick(dt);
     this.encounters.step(this, dt);
@@ -4249,6 +4252,7 @@ export class Game {
     p.y = isSeat(wakeLevel) ? seatY(wakeLevel) : this.ground(p.x, p.z) + (upstairs ? wakeLevel * STOREY : 0);
     p.vy = 0;
     for (const e of [...this.enemies]) this.removeEnemy(e);
+    this.story.faint(); // before the dawn it wakes to, so that night does not count
     this.startDay('faint');
     this.toast(dropped
       ? `You fainted and woke at ${wake}. Your pack is where you fell (red dot on the map)`

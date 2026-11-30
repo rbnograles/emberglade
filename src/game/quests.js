@@ -55,7 +55,7 @@ const number = (text) => {
   return h;
 };
 // which way (x, z) lies from (fx, fz), as on the compass: north is -z
-const bearing = (fx, fz, x, z) => BEARINGS[Math.round(Math.atan2(x - fx, -(z - fz)) / (Math.PI / 4) + 8) % 8];
+export const bearing = (fx, fz, x, z) => BEARINGS[Math.round(Math.atan2(x - fx, -(z - fz)) / (Math.PI / 4) + 8) % 8];
 
 export class Quests {
   constructor(game, saved) {

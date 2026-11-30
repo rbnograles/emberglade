@@ -113,3 +113,119 @@ describe('where a Story or Exploration world begins', () => {
     expect(g.world.get(c.x, c.z)?.t).toBe('campfire');
   });
 });
+
+const hesper = { role: 'wanderer' };
+const storyGame = () => new Game(null, { seed: 1, mode: 'story' });
+
+describe("Hesper's prologue", () => {
+  it('starts on meeting her, and counts only what is done once a step is in hand', () => {
+    const g = storyGame(), s = g.story;
+    expect(s.current.need).toEqual({ 'talk:hesper': 1 });
+    expect(s.mark()).toBe('!');
+    g.record('place:campfire'); // before meeting her: it does not count
+    const said = s.talkedTo(hesper);
+    expect(s.met).toBe(true);
+    expect(said[0]).toMatch(/slept by my fire/);
+    expect(s.step).toBe(1);
+    expect(s.progress).toEqual({});
+    expect(s.hudLine()).toMatchObject({ who: 'Story · day 1 · 2/3' });
+    g.record('place:campfire');
+    expect(s.step).toBe(2);
+    expect(s.current.night).toBe(true);
+    expect(s.mark()).toBe('');
+  });
+
+  it('counts the night only when it is lived through without fainting, and opens day 2 at that dawn', () => {
+    const g = storyGame(), s = g.story;
+    s.talkedTo(hesper);
+    g.record('place:campfire');
+    g.faint();
+    expect([s.day, s.step]).toEqual([0, 2]);
+    g.startDay();
+    expect([s.day, s.step]).toEqual([1, 0]);
+    expect(s.opens).toBe(null);
+    expect(s.current.need).toEqual({ 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 });
+    expect(s.mark()).toBe('!');
+  });
+
+  it("opens a finished day's next day at the next dawn, not before", () => {
+    const g = storyGame(), s = g.story;
+    Object.assign(s, { met: true, day: 1, step: 2 });
+    s.complete();
+    expect(s.current).toBe(null);
+    expect(s.opens).toBe(g.day + 1);
+    expect(s.hudLine().state).toBe('rest');
+    g.startDay();
+    expect(s.current.need).toEqual({ reach: 1 });
+    expect(s.fresh).toBe(true);
+  });
+
+  it('goes through day 2, and opens day 3 on waking from the bed', () => {
+    const g = storyGame(), s = g.story;
+    Object.assign(s, { met: true, day: 1, step: 0 });
+    for (const key of ['craft:stone_axe', 'craft:stone_pickaxe', 'place:wall', 'place:wall', 'place:wall', 'place:wall', 'place:door', 'place:floor']) g.record(key);
+    expect(s.step).toBe(2);
+    g.time = 0.6;
+    expect(g.sleep()).toBe(true);
+    expect(s.day).toBe(2);
+    expect(s.current.need).toEqual({ reach: 1 });
+    expect(s.village).not.toBe(null);
+  });
+
+  it('sends the player to the nearest village and back, and pays once at the end', () => {
+    const g = storyGame(), s = g.story, c = g.gen.camp;
+    Object.assign(s, { met: true, day: 1, step: 2 });
+    g.time = 0.6;
+    g.sleep();
+    const v = s.village;
+    const villages = g.gen.settlementsNear(c.x, c.z, 3000).filter((st) => st.kind === 'village');
+    expect(Math.hypot(v.x - c.x, v.z - c.z)).toBe(Math.min(...villages.map((st) => Math.hypot(st.x - c.x, st.z - c.z))));
+    expect(s.hudLine().what).toContain(v.name);
+    Object.assign(g.player, { x: v.x + 10, z: v.z });
+    s.tick(1);
+    expect(s.step).toBe(1);
+    s.talkedTo({ role: 'farmer', place: 'somewhere else' });
+    expect(s.step).toBe(1);
+    s.talkedTo({ role: 'farmer', place: v.key });
+    expect(s.step).toBe(2);
+    expect(s.mark()).toBe('?');
+    const coins = g.inv.count('coin'), before = g.progress.level * 1e6 + g.progress.xp;
+    const said = s.talkedTo(hesper);
+    expect(s.done).toBe(true);
+    expect(said.join(' ')).toMatch(/twelve seals/);
+    expect(g.inv.count('coin')).toBe(coins + 30);
+    expect(g.progress.level * 1e6 + g.progress.xp).toBeGreaterThan(before);
+    s.talkedTo(hesper);
+    expect(g.inv.count('coin')).toBe(coins + 30);
+    expect(s.hudLine()).toBe(null);
+    expect(s.mark()).toBe('');
+  });
+
+  it('in Exploration, tells of the camp until Hesper is met, and begins on meeting her', () => {
+    const g = new Game(null, { seed: 1, mode: 'exploration' }), s = g.story, c = g.gen.camp;
+    expect(s.hudLine()).toBe(null);
+    expect(s.campMark()).toBe(null);
+    const smith = { role: 'smith', home: { x: c.x + 0.5 - 300, z: c.z + 0.5 } };
+    expect(s.rumour(smith)).toBe("There's an old watcher, Hesper, who keeps a fire about 300 tiles to the east of here.");
+    expect(s.rumoured).toBe(true);
+    expect(s.hudLine().who).toBe('Rumour');
+    Object.assign(g.player, { x: c.x + 0.5, z: c.z + 150.5 });
+    s.tick(1);
+    expect(s.seen).toBe(true);
+    expect(s.campMark()).toEqual({ x: c.x + 0.5, z: c.z + 0.5 });
+    expect(s.hudLine().what).toBe('Speak to Hesper at her camp');
+    const said = s.talkedTo(hesper);
+    expect(said[0]).toMatch(/found my smoke/);
+    expect(s.current.need).toEqual({ 'place:campfire': 1 });
+    expect(s.rumour(smith)).toBe(null);
+  });
+
+  it('loads a saved story back as it was', () => {
+    const g = storyGame(), s = g.story;
+    s.talkedTo(hesper);
+    g.record('place:campfire');
+    const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(copy.story.toJSON()).toEqual(s.toJSON());
+    expect(copy.story.current.night).toBe(true);
+  });
+});
