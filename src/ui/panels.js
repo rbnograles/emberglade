@@ -11,6 +11,7 @@ import { equipSetView, gearRepairView, gearUpgradeView, outfitRecipeView, sortCl
 import { setView } from './set-view.js';
 import { setOf, PART_PIECES } from '../game/sets.js';
 import { badgeURL } from './set-badges.js';
+import { OBJECTS, keepsLeftovers } from '../world/objects.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -93,8 +94,10 @@ export class Panels {
 
   show(chestPos = null) {
     const obj = chestPos && this.game.world.getAt(chestPos.x, chestPos.z, chestPos.l ?? 0);
-    this.chest = obj?.t === 'chest' || obj?.t === 'cabinet' || obj?.t === 'lostbag' ? new Inventory(0, obj.items) : null;
+    const leftovers = keepsLeftovers(obj); // a hoard that did not all fit
+    this.chest = obj?.t === 'chest' || obj?.t === 'cabinet' || obj?.t === 'lostbag' || leftovers ? new Inventory(0, obj.items) : null;
     this.chestPos = this.chest ? chestPos : null;
+    this.chestTitle = leftovers ? OBJECTS[obj.t].name : this.chest?.slots.length > 18 ? 'Your dropped pack' : 'Chest';
     this.root.classList.remove('hidden');
     this.render();
   }
@@ -161,12 +164,12 @@ export class Panels {
     const card = el('div', 'card inventory');
     if (this.chest) {
       const head = el('header');
-      head.append(el('h2', '', this.chest.slots.length > 18 ? 'Your dropped pack' : 'Chest'));
+      head.append(el('h2', '', this.chestTitle));
       const all = el('button', 'chip take-all', 'Take all');
       all.disabled = !this.chest.slots.some(Boolean);
       all.addEventListener('click', () => {
-        // an emptied dropped pack is gone from the world, so its view closes too
-        if (game.takeAll(this.chest, this.chestPos) && !game.world.getAt(this.chestPos.x, this.chestPos.z, this.chestPos.l ?? 0)) {
+        // an emptied dropped pack is gone from the world and an emptied hoard is spent, so its view closes too
+        if (game.takeAll(this.chest, this.chestPos) && !game.world.getAt(this.chestPos.x, this.chestPos.z, this.chestPos.l ?? 0)?.items) {
           this.chest = null;
           this.render();
         }
