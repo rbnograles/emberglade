@@ -223,6 +223,14 @@ const TWELVE_ROWS = [
 export const TWELVE = Object.fromEntries(TWELVE_ROWS.map(([id, seal, holds, heard, text]) => [id, { id, level: LEVELS[id], seal, holds, heard, text }]));
 export const TWELVE_ORDER = TWELVE_ROWS.map((r) => r[0]);
 export const isTwelve = (kind) => !!TWELVE[kind];
+// The Twelve are bosses, not merely creatures of their level: twice the health and half again the
+// blow, so that at its own level each is a fight for a character's actives, and not one won with the
+// sword alone (bar the Kitsune, which keeps its distance and can be worn down with patience).
+export const GUARDIAN_MIGHT = { hp: 2, hit: 1.5 };
+for (const id of TWELVE_ORDER) {
+  const m = KIND_MIGHT[id];
+  KIND_MIGHT[id] = { ...m, hp: m.hp * GUARDIAN_MIGHT.hp, hit: Math.round(m.hit * GUARDIAN_MIGHT.hit * 10) / 10 };
+}
 
 // id -> the entry it adds to ENEMY_KINDS (see game.js)
 export const MYTHICS = Object.fromEntries(ROWS.map(([id, name, biome, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {

@@ -44,13 +44,16 @@ describe('the tier ladder', () => {
     expect(MYTHICS.megalodon.hp).toBeLessThan(ROW_HP.megalodon * 10 * old.hp);
   });
 
-  it('gives the Twelve health and blow by their level', () => {
-    expect(MYTHICS.griffin.hp).toBe(59800);
-    expect(MYTHICS.griffin.might * 3).toBe(240);
-    expect(MYTHICS.dragon.hp).toBeGreaterThan(1.95e6);
-    expect(MYTHICS.dragon.hp).toBeLessThan(2.05e6);
-    expect(Math.round(MYTHICS.dragon.might * 5)).toBeGreaterThan(1080);
-    expect(Math.round(MYTHICS.dragon.might * 5)).toBeLessThan(1100);
+  it('gives the Twelve the health and blow of their level, and the might of a guardian on top', () => {
+    expect(MYTHICS.griffin.hp).toBe(59800 * 2);
+    expect(MYTHICS.griffin.might * 3).toBe(360);
+    expect(MYTHICS.dragon.hp).toBeGreaterThan(3.9e6);
+    expect(MYTHICS.dragon.hp).toBeLessThan(4.1e6);
+    expect(Math.round(MYTHICS.dragon.might * 5)).toBeGreaterThan(1600);
+    expect(Math.round(MYTHICS.dragon.might * 5)).toBeLessThan(1680);
+    // still below the Titan
+    expect(MYTHICS.dragon.hp).toBeLessThan(WANDERERS.titan.hp);
+    expect(MYTHICS.dragon.might * 5).toBeLessThan(WANDERERS.titan.might * 7);
   });
 
   it('makes the Behemoth and the three strongest denizens Abominations, below the Titan', () => {
