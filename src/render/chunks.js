@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hash2 } from '../core/noise.js';
 import { buildTerrain, CHUNK } from './terrain.js';
 import { mergeModels, rgb } from './voxel.js';
+import { isTreasure } from '../world/chests.js';
 import { ROCK_COLORS } from '../world/biomes.js';
 import { OBJECTS } from '../world/objects.js';
 import { STOREY, TOP_LEVEL, seatY } from '../world/worldstate.js';
@@ -313,6 +314,7 @@ export class Chunks {
     const upper = Array.from({ length: TOP_LEVEL + 1 }, () => []);
     const upperRoofs = upper.map(() => []);
     c.fires = [];
+    c.chests = [];
     const M = this.models;
     // What stands on a storey of a tile, and how far it covers the sides of the tiles beside it.
     const objAt = (x, z, level) => (level ? this.world.cell(x, z, level)?.obj : this.world.get(x, z));
@@ -364,13 +366,16 @@ export class Chunks {
       const small = obj.t === 'flower' || obj.t === 'tallgrass' || obj.t === 'stick' || obj.t === 'pebble' || obj.t === 'clam' || obj.t === 'glowcap';
       const j = small ? 0.25 : 0;
       const tall = obj.t.startsWith('tree_');
-      const alt = obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
-      list.push({
+      const alt = obj.tier ? obj.t + '@' + obj.tier : obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
+      const placed = {
         m: M.get(obj.t === 'flower' ? 'flower' + (obj.v ?? 0) : M.has(alt) ? alt : obj.t),
         x: px + (hash2(x, z, 93) - 0.5) * j, y, z: pz + (hash2(x, z, 94) - 0.5) * j,
         rot: (hash2(x, z, 91) * 4) | 0, scale: tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3,
         ...WIND_IN[obj.t.startsWith('tree_') && obj.t !== 'tree_dead' ? 'tree' : obj.t],
-      });
+      };
+      list.push(placed);
+      // treasure is picked out with a sheen (render/chestglow.js), so it is listed with how it stands
+      if (isTreasure(obj.t)) c.chests.push({ x: placed.x, y, z: placed.z, rot: placed.rot, scale: placed.scale, model: M.has(alt) ? alt : obj.t, tier: obj.tier ?? 0 });
       if (obj.t === 'glowcap') c.fires.push({ x: px, y, z: pz, lantern: true });
     };
     for (let z = c.cz * CHUNK; z < (c.cz + 1) * CHUNK; z++) {
@@ -491,6 +496,13 @@ export class Chunks {
   fires() {
     const out = [];
     for (const c of this.map.values()) out.push(...c.fires);
+    return out;
+  }
+
+  // Unopened treasure chests in the chunks built, as { x, y, z, rot, scale, model, tier }.
+  chests() {
+    const out = [];
+    for (const c of this.map.values()) if (c.chests) out.push(...c.chests);
     return out;
   }
 }

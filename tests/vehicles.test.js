@@ -425,3 +425,19 @@ describe('an aircraft that was built', () => {
     expect(g.dismount()).toBe(true);
   });
 });
+
+describe('putting a vehicle together', () => {
+  it('assembles a whole vehicle from its frame and parts in the pack', () => {
+    const g = flatWorld();
+    const kit = g.vehicleKit('motorbike');
+    expect(kit[0]).toEqual([VEHICLES.motorbike.frame, 1]);
+    expect(g.canAssemble('motorbike')).toBe(false);
+    expect(g.assembleVehicle('motorbike')).toBe(false); // says what is still needed instead
+    for (const [id, n] of kit) g.give(id, n);
+    expect(g.canAssemble('motorbike')).toBe(true);
+    expect(g.assembleVehicle('motorbike')).toBe(true);
+    expect(g.inv.count('motorbike')).toBe(1);
+    for (const [id] of kit) expect(g.inv.count(id)).toBe(0);
+    expect(g.vehicleKit('horse')).toBe(null); // nothing to put together
+  });
+});

@@ -1,5 +1,5 @@
 // The skill bar: the six actives chosen in the character sheet, on their keys, with their cooldowns
-// sweeping down and the ones there is not mana for dimmed. Tapping or clicking a slot casts it.
+// sweeping down and the ones there is not mana for dimmed. Pressing a slot readies it to aim.
 import { NODE, BRANCHES, SKILL_SLOTS } from '../game/skilltree.js';
 import { settings, keyName } from '../settings.js';
 
@@ -30,7 +30,7 @@ export function skillIcon(id) {
 export const SKILL_KEYS = Array.from({ length: SKILL_SLOTS }, (_, i) => 'skill' + (i + 1));
 
 export class SkillBar {
-  // cast(slot): what pressing a slot does (main.js aims it and casts)
+  // cast(slot, pointerEvent): what pressing a slot does (main.js aims it, and casts on release)
   constructor(game, root, cast) {
     this.game = game;
     this.root = root;
@@ -38,11 +38,15 @@ export class SkillBar {
       const b = document.createElement('button');
       b.className = 'skill-slot empty';
       b.innerHTML = '<span class="icon"></span><span class="cool"></span><em class="key"></em><b class="secs"></b>';
-      for (const type of ['mousedown', 'touchstart']) b.addEventListener(type, (e) => {
+      // pressed, the skill is held ready and aimed (main.js); it goes off when the press ends
+      b.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.stopPropagation();
         e.preventDefault();
-        cast(i);
-      }, { passive: false });
+        cast(i, e);
+      });
+      b.addEventListener('mousedown', (e) => e.stopPropagation());
+      b.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
       root.append(b);
       return { b, id: undefined, icon: b.querySelector('.icon'), cool: b.querySelector('.cool'), key: b.querySelector('.key'), secs: b.querySelector('.secs') };
     });

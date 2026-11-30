@@ -23,6 +23,7 @@ import { castleLookout } from '../src/world/structures.js';
 import { summarise, eventFor } from '../src/game/summary.js';
 import { cloud, syncWorld, fetchWorld } from '../src/cloud.js';
 import { buildModels, buildItemModels } from '../src/render/models.js';
+import { CHEST_TIERS, chestTier, chestLoot } from '../src/world/chests.js';
 
 const newGame = () => new Game({ seed: 1 });
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
@@ -331,13 +332,13 @@ describe('vehicles', () => {
 
   it('has a sculpture for every stage of every build, and they are the size of real vehicles', () => {
     const world = buildModels();
-    // a vehicle is its body and its moving parts (wheels, propellers, oars), each built where it sits
-    const whole = (model) => [model, ...(model.rig ?? []).map((p) => p.model)];
     const span = (model, axis) => {
       let lo = Infinity, hi = -Infinity;
-      for (const m of whole(model)) for (let i = axis; i < m.pos.length; i += 3) { lo = Math.min(lo, m.pos[i]); hi = Math.max(hi, m.pos[i]); }
+      for (let i = axis; i < model.pos.length; i += 3) { lo = Math.min(lo, model.pos[i]); hi = Math.max(hi, model.pos[i]); }
       return hi - lo;
     };
+    // a vehicle is its body and its moving parts (wheels, propellers, oars), each built where it sits
+    const whole = (model) => [model, ...(model.rig ?? []).map((p) => p.model)];
     const size = (model) => whole(model).reduce((n, m) => n + m.pos.length, 0);
     for (const [kind, spec] of Object.entries(VEHICLES)) {
       if (!spec.parts) continue;
@@ -1142,7 +1143,8 @@ describe('settlements', () => {
     const people = villagersOf(village, g.seed), traders = people.filter((v) => !v.guard);
     expect(traders.length).toBeGreaterThanOrEqual(2);
     expect(new Set(traders.map((v) => v.role)).size).toBe(traders.length); // each has their own trade
-    expect(people.length - traders.length).toBe(2); // and two militia stand watch
+    expect(people.length - traders.length).toBe(4); // and four militia: two stand watch, two walk the streets
+    expect(people.filter((v) => v.patrol)).toHaveLength(2);
     expect(villagersOf(village, g.seed).map((v) => [v.name, v.role])).toEqual(people.map((v) => [v.name, v.role]));
     standAt(g, village.x + 1, village.z + 2);
     g.villagers.tick(0.1);
@@ -1163,6 +1165,40 @@ describe('settlements', () => {
     g.villagers.scan = 0;
     g.villagers.tick(0.1);
     expect(g.villagers.list.length).toBe(0);
+  });
+
+  it('goes about the village by the clock: off to work by day, home to bed at night, never through a wall', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 30, village.z + 30); // near enough to keep them in mind, too far to stop them for a word
+    g.time = 0.1; // mid-morning
+    g.villagers.tick(0.1);
+    const folk = g.villagers.list.filter((v) => v.place === village.key && v.day);
+    expect(folk.length).toBeGreaterThan(1);
+    const start = folk.map((v) => [v.x, v.z]);
+    const watch = g.villagers.list.filter((v) => v.place === village.key && v.patrol), beats = watch.map(() => new Set());
+    for (let i = 0; i < 300; i++) {
+      g.villagers.tick(0.1);
+      watch.forEach((v, k) => beats[k].add(Math.floor(v.x) + ',' + Math.floor(v.z)));
+    }
+    expect(folk.some((v, k) => Math.hypot(v.x - start[k][0], v.z - start[k][1]) > 3)).toBe(true); // they left the square
+    for (const tiles of beats) expect(tiles.size).toBeGreaterThan(10); // the watch walk their rounds
+    expect(folk.every((v) => !g.blocked(v.x, v.z, 0.2, true, v.y))).toBe(true);
+    // night: each walks home and goes to bed
+    g.time = 0.6;
+    for (let i = 0; i < 900; i++) g.villagers.tick(0.1);
+    const abed = folk.filter((v) => v.day.bed);
+    expect(abed.length).toBe(folk.length);
+    for (const v of abed) {
+      expect(Math.hypot(v.x - v.day.bed.x - 0.5, v.z - v.day.bed.z - 0.5)).toBeLessThan(1.6);
+      expect(v.asleep).toBe(true);
+    }
+    // and they shut the doors behind them
+    for (const [key, cell] of village.cells) {
+      if (cell.obj?.t !== 'door') continue;
+      const [dx, dz] = key.split(',').map(Number);
+      expect(g.world.get(village.x + dx, village.z + dz)?.open).not.toBe(true);
+    }
   });
 });
 
@@ -1378,13 +1414,14 @@ describe('mythical creatures and the journal', () => {
     expect(g.player.health).toBeLessThan(10);
   });
 
-  it('posts two militia in a village, who run down and kill what raids it', () => {
+  it('posts militia in a village, two on watch and two on patrol, who run down and kill what raids it', () => {
     const g = newGame();
     const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
     standAt(g, village.x + 1, village.z + 2);
     g.villagers.tick(0.1);
-    const militia = g.villagers.list.filter((v) => v.guard);
-    expect(militia.length).toBe(2);
+    const militia = g.villagers.list.filter((v) => v.guard && v.place === village.key);
+    expect(militia.length).toBe(4);
+    expect(militia.filter((v) => v.patrol)).toHaveLength(2);
     expect(g.villagers.preyNear({ x: militia[0].x, z: militia[0].z }, 0.5)).toBe(null); // creatures leave the armed ones be
     const foe = g.spawnEnemy(militia[0].x + 5, militia[0].z + 1, 'brute'), xp = g.progress.xp;
     for (let i = 0; i < 600 && g.enemies.includes(foe); i++) g.villagers.tick(0.1);
@@ -1799,5 +1836,29 @@ describe('MagicaVoxel files', () => {
     const view = new DataView(bytes.buffer);
     expect([view.getInt32(32, true), view.getInt32(36, true), view.getInt32(40, true)]).toEqual([2, 2, 3]);
     expect(() => parseVox(new Uint8Array(40))).toThrow(/not a MagicaVoxel/);
+  });
+});
+
+describe('treasure chest tiers', () => {
+  it('come in seven tiers, Common and up: the better, the rarer and the richer', () => {
+    expect(CHEST_TIERS.map((t) => t.id)).toEqual(['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'celestial']);
+    for (let i = 1; i < CHEST_TIERS.length; i++) expect(CHEST_TIERS[i].weight).toBeLessThan(CHEST_TIERS[i - 1].weight);
+    const counts = CHEST_TIERS.map(() => 0);
+    for (let i = 0; i < 20000; i++) counts[chestTier(1, i, 7)]++;
+    expect(counts[0]).toBeGreaterThan(counts[2]);
+    expect(counts[2]).toBeGreaterThan(counts[6]);
+    const coins = (loot) => loot.find(([id]) => id === 'coin');
+    expect(coins(chestLoot(OBJECTS.treasure_chest.hoard, 5))[1]).toBeGreaterThan(coins(OBJECTS.treasure_chest.hoard)[1]);
+    // a chest the world grew carries its tier, and opening it pays that tier
+    const g = newGame();
+    let grown = null;
+    for (let tz = -300; tz < 300 && !grown; tz++) for (let tx = -300; tx < 300 && !grown; tx++) if (g.gen.object(tx, tz)?.t === 'treasure_chest') grown = g.gen.object(tx, tz);
+    expect(Number.isInteger(grown.tier)).toBe(true);
+    const [x, z] = clearing(g, 2);
+    standAt(g, x + 1, z + 1);
+    g.world.set(x, z, { t: 'treasure_chest', tier: 6 });
+    expect(g.interact(x, z)).toBe(true);
+    expect(g.inv.count('starmetal_bar')).toBeGreaterThanOrEqual(1);
+    expect(g.inv.count('coin')).toBeGreaterThanOrEqual(30);
   });
 });

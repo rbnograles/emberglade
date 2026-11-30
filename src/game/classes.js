@@ -33,6 +33,12 @@ export const CLASSES = {
     stats: { endurance: 2, hardiness: 1 },
     kit: [['hoe', 1], ['watering_can', 1], ['seeds', 8], ['turnip_seeds', 4], ['corn_seeds', 3], ['carrot_seeds', 3]],
   },
+  hunter: {
+    name: 'Hunter', motto: 'Every track tells a story.',
+    text: 'A sharp eye for game and for treasure: starts with a bow, and sees treasure chests glow from afar.',
+    stats: { agility: 2, strength: 1 },
+    kit: [['hunting_bow', 1], ['arrow', 16], ['cooked_meat', 2]],
+  },
   mariner: {
     name: 'Mariner', motto: 'The sea is only another road.',
     text: 'A strong swimmer with a diving mask and a catch to start on.',
@@ -42,3 +48,7 @@ export const CLASSES = {
 };
 
 export const classOf = (id) => (Object.hasOwn(CLASSES, id) ? CLASSES[id] : null);
+
+// Classes with an eye for game and hidden things: treasure chests glow for them from further off.
+export const TREASURE_SIGHT = ['hunter', 'forager'];
+export const seesTreasure = (character) => TREASURE_SIGHT.includes(character?.cls);

@@ -711,6 +711,8 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #panel .group .needs span.missing { color: rgba(255, 246, 227, 0.6); }
 #panel .group .needs img { width: 20px; height: 20px; }
 #panel .group .chev { flex: none; width: 18px; font-style: normal; font-size: 16px; text-align: center; color: var(--accent); }
+#panel .group .assemble { flex: none; padding: 6px 10px; font-size: 13px; }
+@media (pointer: coarse) { #panel .note.keep { display: block; font-size: 11px; opacity: 0.75; } }
 #panel .group-rows { display: flex; flex-direction: column; gap: 5px; margin: 0 0 4px 14px; padding-left: 10px; border-left: 2px solid rgba(242, 201, 76, 0.28); }
 #panel .group-title { margin: 6px 0 0; }
 #panel .recipe .body b .have { margin-left: 8px; padding: 1px 7px; font-style: normal; font-size: 11px; font-weight: 700; color: rgba(255, 246, 227, 0.75); background: rgba(255, 246, 227, 0.12); border-radius: 7px; vertical-align: 1px; }

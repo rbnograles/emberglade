@@ -207,8 +207,9 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
   }
   if (furnish) {
     const put = (u, v, l, t) => { if (l <= top) cell(u, v, l).obj = placed(t, { rotation: facing(...left) }); };
-    put(w - 2, 1, 0, 'cabinet');
-    put(w - 2, 2, 0, 'shelf');
+    put(w - 2, 1, 0, 'bed'); // a bed downstairs too: villagers going home at night keep to the ground floor
+    put(w - 2, 2, 0, 'cabinet');
+    put(1, d - 3, 0, 'shelf');
     put(w - 3, d - 4, 0, 'table');
     put(w - 2, d - 4, 0, 'chair');
     put(1, d - 2, 0, 'lamp');

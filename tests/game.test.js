@@ -525,12 +525,21 @@ describe('game rules', () => {
     expect(g.drinkSource()).toBe(null);
 
     g.spawnTimer = g.seaTimer = Infinity; // no creatures in this test
-    // swimming: afloat, no sprinting or jumping, energy drains, then drowning
+    // swimming: afloat, no sprinting, energy drains, then drowning. A jump at the surface leaps
+    // clear of the water and comes back down into it
     expect(g.swimming).toBe(true);
     expect(p.y).toBeCloseTo(-1.25);
     expect(g.canSprint).toBe(false);
     g.physics(0.1, true);
+    expect(p.vy).toBeGreaterThan(0);
+    expect(p.y).toBeGreaterThan(-1.25);
+    for (let i = 0; i < 40; i++) g.physics(0.05, false);
     expect(p.vy).toBe(0);
+    expect(p.y).toBeLessThanOrEqual(-1.25 + 1e-6);
+    // diving and swimming up held together: up wins, so Jump always brings a swimmer up
+    p.y = -3;
+    g.physics(0.1, true, true);
+    expect(p.y).toBeGreaterThan(-3);
     g.move(0.3, 0); // water does not block the player...
     expect(p.x).toBeCloseTo(sx + 0.8);
     expect(g.blocked(p.x, p.z, 0.3, true)).toBe(true); // ...but it does block animals
