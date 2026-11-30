@@ -94,29 +94,78 @@ const ROWS = [
     'Long, fast and armoured in scales', 'The sea serpent of the old charts, where the mapmakers simply wrote: here.'],
 ];
 
-// Every creature has a tier. Each tier up is twice as hard to bring down as the one below it.
-export const TIERS = ['common', 'rare', 'unique', 'legendary', 'mythical', 'absolute'];
-export const TIER_NAMES = { common: 'Common', rare: 'Rare', unique: 'Unique', legendary: 'Legendary', mythical: 'Mythical', absolute: 'Absolute' };
-export const tierHealth = (tier) => 2 ** TIERS.indexOf(tier);
+// Every creature has a tier. Above Unique a creature's tier follows from its level (see tierOfLevel),
+// and Legendary and Mythical are split into grades by level too (see GRADES).
+export const TIERS = ['common', 'rare', 'unique', 'legendary', 'mythical', 'abomination', 'absolute'];
+export const TIER_NAMES = { common: 'Common', rare: 'Rare', unique: 'Unique', legendary: 'Legendary', mythical: 'Mythical', abomination: 'Abomination', absolute: 'Absolute' };
+// The wanderers' base health doubles from one to the next. There is no Mythical wanderer: that tier
+// belongs to the Twelve.
+const WANDER_TIERS = TIERS.filter((t) => t !== 'mythical');
+export const tierHealth = (tier) => 2 ** WANDER_TIERS.indexOf(tier);
 // The great tiers: creatures that keep territories of their own and come out only for hunts and disasters.
-export const GREAT_TIERS = ['legendary', 'mythical', 'absolute'];
+export const GREAT_TIERS = ['legendary', 'mythical', 'abomination', 'absolute'];
 export const isGreat = (tier) => GREAT_TIERS.includes(tier);
+// The levels each grade starts at: Legendary I to III, Mythical I to V.
+export const GRADES = { legendary: [150, 200, 250], mythical: [500, 600, 700, 800, 900] };
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+// A creature's grade within its tier (1 up), or 0 for a tier without grades.
+export function gradeOf(tier, level) {
+  const starts = GRADES[tier];
+  if (!starts) return 0;
+  let g = 1;
+  while (g < starts.length && level >= starts[g]) g++;
+  return g;
+}
+export const floorName = (tier, grade = 0) => (grade ? `${TIER_NAMES[tier]} ${ROMAN[grade - 1]}` : TIER_NAMES[tier]);
 // The creatures of every night and of the high places, for the record: their health is their own.
 export const COMMON_TIERS = { gloomling: 'common', spitter: 'common', snapper: 'common', brute: 'rare', golem: 'rare', frostprowler: 'rare', kilncrab: 'rare' };
 
-// The mythical creatures are true monsters: ten times the health in the table above, and three
-// times the size it gives. All of them are of the Mythical tier.
+// How much tougher (hp), harder-hitting (hit) and better paid (xp) a creature of a level is, read
+// off marks: the Glasswalker at 60, the Hydra at 150, the old mythical creatures at 300, the Griffin
+// at 500 and the Titan at 1000. Between two marks each grows by the same factor every level, so a
+// level-220 creature sits between the two; below 60 the first step carries on down. hp is on the
+// scale of the country rows (row hp x MYTHIC_HEALTH); hit and xp are as TIER_MIGHT and KILL_XP
+// (progress.js) give them.
+const MARKS = [[60, 1.5, 5, 400], [150, 9, 14, 4000], [300, 35, 30, 12000], [500, 130, 80, 25000], [1000, 2600, 250, 60000]];
+export function mightAt(level) {
+  let i = 0;
+  while (i < MARKS.length - 2 && level > MARKS[i + 1][0]) i++;
+  const [l0, ...a] = MARKS[i], [l1, ...b] = MARKS[i + 1], t = (level - l0) / (l1 - l0);
+  const [hp, hit, xp] = a.map((v, k) => v * (b[k] / v) ** t);
+  return { hp, hit, xp };
+}
+
+// The country creatures are true monsters: drawn three times the size their row gives, with ten
+// times the row's health, times the might of their level.
 export const MYTHIC_HEALTH = 10, MYTHIC_SIZE = 3;
 
 // What each tier asks of whoever fights it: the level at which it is a fair fight, and how much
 // tougher (hp) and harder-hitting (hit) it is than the rows say. A great creature's might is how many
-// times its blow lands on the player (never on villagers or walls). The Behemoth is a Mythical of its own.
-export const TIER_LEVEL = { common: 1, rare: 10, unique: 60, legendary: 150, mythical: 300, absolute: 1000 };
-export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, rare: { hp: 1, hit: 1 }, unique: { hp: 5, hit: 5 }, legendary: { hp: 16, hit: 14 }, mythical: { hp: 35, hit: 30 }, absolute: { hp: 2600, hit: 250 } };
-const KIND_MIGHT = { behemoth: { level: 500, hp: 220, hit: 80 } };
+// times its blow lands on the player (never on villagers or walls). A creature with a level of its
+// own has the might of that level instead (KIND_MIGHT).
+export const TIER_LEVEL = { common: 1, rare: 10, unique: 60, legendary: 150, mythical: 500, abomination: 950, absolute: 1000 };
+const at = (level) => {
+  const m = mightAt(level);
+  return { hp: m.hp, hit: Math.round(m.hit * 10) / 10 };
+};
+export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, rare: { hp: 1, hit: 1 }, unique: { hp: 5, hit: 5 }, legendary: { hp: 16, hit: 14 }, mythical: at(500), abomination: at(950), absolute: { hp: 2600, hit: 250 } };
+// kind -> { level, hp, hit }: the country creatures, the denizens and the Behemoth
+const KIND_MIGHT = {};
+const setLevel = (kind, level) => { KIND_MIGHT[kind] = { level, ...at(level) }; };
+setLevel('behemoth', 980);
 export const mightOf = (kind, tier) => KIND_MIGHT[kind] ?? TIER_MIGHT[tier] ?? TIER_MIGHT.common;
 // The level a creature is a fair fight at, as the hover tip and the journal show it.
 export const levelOf = (kind, tier) => KIND_MIGHT[kind]?.level ?? TIER_LEVEL[tier] ?? 1;
+// A creature's tier with its grade, as the hover tip and the journal show it: "Mythical III".
+export const tierName = (kind, tier) => floorName(tier, gradeOf(tier, levelOf(kind, tier)));
+// Is this creature at or above a floor: a tier, and within it a grade?
+export function atOrAbove(kind, tier, least, grade = 0) {
+  const a = TIERS.indexOf(tier), b = TIERS.indexOf(least);
+  if (a !== b) return a > b;
+  return !grade || gradeOf(tier, levelOf(kind, tier)) >= grade;
+}
+// A creature's tier, from its level.
+export const tierOfLevel = (level) => (level < 150 ? 'unique' : level < 500 ? 'legendary' : level < 950 ? 'mythical' : level < 1000 ? 'abomination' : 'absolute');
 export const REACH_ABOVE = 50; // hunts and disasters bring nothing more than this many levels above you, if they can help it
 
 // Of these territories ({ kind, tier }), the ones a character of this level can hope to face: those at
@@ -130,9 +179,53 @@ export function withinReach(list, level) {
 // The Glasswalker, and anything else that roams by chance, keeps away from those far below it.
 export const ROAM_FROM = { unique: 30 };
 
+// Each country creature's level. One to each country is of the Twelve, the greatest of their kind,
+// each a step above the last; the other 24 are Legendary, in eights by the health in their row.
+const LEVELS = {
+  griffin: 500, kitsune: 530, leshy: 560, troll: 600, sphinx: 650, minotaur: 700, cyclops: 750, kraken: 800, jotun: 850, mammoth: 900, cerberus: 920, dragon: 940,
+  cockatrice: 150, icewraith: 150, barghest: 150, banshee: 150, peryton: 150, werewolf: 150, manticore: 150, dunescorpion: 150,
+  phoenix: 200, bloomwyrm: 200, wendigo: 200, amarok: 200, basilisk: 200, thunderbird: 200, roc: 200, icedrake: 200,
+  wyvern: 250, direbear: 250, chimera: 250, yeti: 250, ifrit: 250, sandworm: 250, leviathan: 250, megalodon: 250,
+};
+for (const [id] of ROWS) setLevel(id, LEVELS[id]);
+
+// The Twelve, by level: each guards one of the seals that bind the Unmade Titan, and each seal holds
+// back one part of what the Titan was meant to be. A row is [id, seal, what it holds back, what
+// Hesper says when told it is taken, what the journal says of it].
+const TWELVE_ROWS = [
+  ['griffin', 'Seal of Sight', 'its eyes', 'The Seal of Sight. The Titan was made to see everything at once. While that seal holds, it sleeps blind.',
+    'Holds back the Titan\'s eyes. The Griffin nested over it so that nothing could look down on the Titan, and the Titan could look at nothing.'],
+  ['kitsune', 'Seal of Guile', 'its cunning', 'Guile. The Titan was meant to be cleverer than its makers. The fox kept that cleverness, and it shows.',
+    'Holds back the Titan\'s cunning. The Kitsune kept the cleverness meant for it, which explains a good deal about the Kitsune.'],
+  ['leshy', 'Seal of Roots', 'its walking', 'Roots. While that seal held, the Titan could not take a single step. Keep it close.',
+    'Holds the Titan where it lies. The Leshy grew around this seal, and the roots go down a long way.'],
+  ['troll', 'Seal of Hunger', 'its appetite', 'Hunger. The Titan was made hungry, and the Troll has been paying that hunger off one traveller at a time. Now you know why it charged rent.',
+    'Holds back the Titan\'s appetite. The Troll took the hunger as its own and fed it on travellers, as rent.'],
+  ['sphinx', 'Seal of Silence', 'its voice', 'Silence. The Titan was given a voice to command with. The Sphinx stopped asking riddles the day it took that seal: the only answer it ever heard was the Titan\'s.',
+    'Holds back the Titan\'s voice. This is why the Sphinx stopped asking riddles: every question it asked, the Titan answered.'],
+  ['minotaur', 'Seal of Ways', 'its way out', 'Ways. The Titan sleeps in a maze it cannot find the end of. The Minotaur knew every turn of it.',
+    'Holds the Titan lost. While it holds there is no way out of where the Titan lies, and the Minotaur saw to it.'],
+  ['cyclops', 'Seal of Strength', 'its might', 'Strength. Most of the Titan\'s might is in that seal. The Cyclops carried it for an age and never once used it.',
+    'Holds back the Titan\'s might. The Cyclops was strong before it took this seal, and stronger after.'],
+  ['kraken', 'Seal of the Depths', 'where it was sunk', 'The Depths. The Titan was sunk before it was bound, and that seal remembers how far down. Hold on to it.',
+    'Holds the Titan under. It was sunk before it was sealed, and the Kraken kept the weight.'],
+  ['jotun', 'Seal of Stillness', 'its stillness', 'Stillness. The first winter froze the Titan where it lay. The Jotun is what is left of that winter.',
+    'Holds the Titan still. The ice of the first winter is in this seal, and the Jotun was born of the same ice.'],
+  ['mammoth', 'Seal of Memory', 'its memory', 'Memory. The Titan does not remember what it was meant to be. The old mammoth remembered for it, and grieved.',
+    'Holds back the Titan\'s memory. The Elder mammoth remembers what the Titan was meant to be, so that the Titan cannot.'],
+  ['cerberus', 'Seal of the Gate', 'the way back up', 'The Gate. The way up from where the Titan lies. The hound guarded it from below; now it is shut from above, by you.',
+    'Holds the way back up. Cerberus guarded the gate the Titan would have to climb through.'],
+  ['dragon', 'Seal of the Heart', 'its burning heart', 'The Heart. The fire the Titan was lit with. Every other creature fears the dragon because the dragon kept this.',
+    'Holds the Titan\'s burning heart. The dragon has slept on it since the beginning, which is why it is never cold.'],
+];
+export const TWELVE = Object.fromEntries(TWELVE_ROWS.map(([id, seal, holds, heard, text]) => [id, { id, level: LEVELS[id], seal, holds, heard, text }]));
+export const TWELVE_ORDER = TWELVE_ROWS.map((r) => r[0]);
+export const isTwelve = (kind) => !!TWELVE[kind];
+
 // id -> the entry it adds to ENEMY_KINDS (see game.js)
 export const MYTHICS = Object.fromEntries(ROWS.map(([id, name, biome, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: hp * MYTHIC_HEALTH * mightOf(id, 'mythical').hp, might: mightOf(id, 'mythical').hit, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true, tier: 'mythical', biome, ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
+  hp: Math.round(hp * MYTHIC_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true, tier: tierOfLevel(LEVELS[id]), biome,
+  ...(TWELVE[id] ? { twelve: true } : {}), ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const MYTHIC_LOOT = Object.fromEntries(ROWS.map((r) => [r[0], r[11]]));
 // biome -> the three that live there
@@ -141,7 +234,8 @@ for (const [id, , biome] of ROWS) (MYTHICS_OF[biome] ??= []).push(id);
 
 // ---- wanderers: one creature to each tier, at home in no one country ----
 // They cross the whole map, by day and by night, the lesser ones often and the greatest almost never.
-// Health is WANDERER_HEALTH doubled for every tier above Common. A row is:
+// There is none of the Mythical tier: that belongs to the Twelve. Health is WANDERER_HEALTH doubled
+// for every step along the wanderers' ladder (see tierHealth), times the might of its level. A row is:
 //   [id, name, tier, speed, damage, size, weak, resist, tint, flags, loot, strength, lore]
 export const WANDERER_HEALTH = 40;
 const WANDER_ROWS = [
@@ -153,13 +247,13 @@ const WANDER_ROWS = [
     'Long claws, and blows glance off it', 'A tall thing of living crystal that walks without a sound. There is only ever said to be the one.'],
   ['hydra', 'Hydra', 'legendary', 2.2, 4.5, 4, 'ember', 'venom', 0x3f7a5a, 'ranged', [['venom_sac', 4, 6], ['hide', 3, 5], ['pearl', 1, 2], ['coin', 25, 35]],
     'Three heads, and every one of them spits', 'Cut at one head and the other two are already looking at you. Fire is the old answer.'],
-  ['behemoth', 'Behemoth', 'mythical', 1.9, 5.5, 5.5, 'venom', 'heavy', 0x5a4a6a, '', [['hide', 5, 8], ['brute_tusk', 3, 4], ['iron_bar', 3, 5], ['coin', 50, 70]],
+  ['behemoth', 'Behemoth', 'abomination', 1.9, 5.5, 5.5, 'venom', 'heavy', 0x5a4a6a, '', [['hide', 5, 8], ['brute_tusk', 3, 4], ['iron_bar', 3, 5], ['coin', 50, 70]],
     'A hill that walks, with tusks', 'The ground gives warning before it does: a slow tremor, then the trees begin to lean.'],
   ['titan', 'The Unmade Titan', 'absolute', 1.6, 7, 8, 'keen', 'ember', 0x2a2630, '', [['golem_core', 2, 3], ['crystal', 6, 9], ['emberglass', 4, 6], ['rimeglass', 4, 6], ['coin', 120, 160]],
     'Nothing else in the world is its equal', 'Older than the hearths and the keepers both. It was never finished, and it has not forgiven that.'],
 ];
 export const WANDERERS = Object.fromEntries(WANDER_ROWS.map(([id, , tier, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp, might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
+  hp: Math.round(WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp), might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const WANDERER_LOOT = Object.fromEntries(WANDER_ROWS.map((r) => [r[0], r[10]]));
 // tier -> the wanderer of that tier
@@ -168,8 +262,8 @@ export const WANDERER_OF = Object.fromEntries(WANDER_ROWS.map((r) => [r[2], r[0]
 // three keep territories and never come by chance.
 export const WANDER_ODDS = { common: 42, rare: 26, unique: 15 };
 
-// ---- denizens: twenty creatures of the countries, from level 50 to level 500 ----
-// They fill the long climb between the Glasswalker and the Behemoth, one or two to every country.
+// ---- denizens: twenty creatures of the countries, from level 50 to level 970 ----
+// They fill the long climb between the Glasswalker and the Titan, one or two to every country.
 // Each has a level of its own, and its tier follows from it (see tierOfLevel). The Unique ones roam
 // their country by day and by night; the greater ones keep territories in it, as the mythical
 // creatures do. A row is:
@@ -205,7 +299,7 @@ const DENIZEN_ROWS = [
     'All mouth, and the light is the bait', 'A fish as big as a boat that hangs in the deep with a lamp on a rod over its head. Sailors steer clear of lights on the water at night.'],
   ['webmother', 'Webmother', 'pine', 275, 72, 2.7, 4.5, 3.3, 'ember', 'venom', 0x2e2a36, 'ranged', [['fiber', 10, 16], ['venom_sac', 4, 6], ['diamond', 1, 1, 0.6], ['coin', 38, 52]],
     'Eight legs, and it spits venom from the branches', 'A spider the size of a cottage that has strung the oldest pines together. What it keeps in the silk is better not asked.'],
-  // ---- Mythical: they keep territories ----
+  // ---- Legendary III: they keep territories ----
   ['sunscarab', 'Sun scarab', 'sand', 320, 100, 2.2, 5, 4.4, 'frost', 'ember', 0xd9a53a, '', [['crystal', 4, 6], ['gold_bar', 2, 3], ['diamond', 1, 2], ['coin', 50, 70]],
     'A shell of gold that turns most blades', 'A beetle as big as a house. The old songs say it rolls the sun across the flats each morning. It does not like the songs.'],
   ['rimewyrm', 'Rime wyrm', 'winter', 350, 96, 2.5, 5, 5, 'ember', 'frost', 0x9fc8e0, 'ranged', [['rimeglass', 6, 9], ['diamond', 1, 2], ['crystal', 3, 4], ['coin', 55, 75]],
@@ -214,39 +308,19 @@ const DENIZEN_ROWS = [
     'Bare bones, and it spits a green rot', 'A dragon that died in the ash long ago and has not let that stop it. Its breath smells of the grave.'],
   ['mesacolossus', 'Mesa colossus', 'canyon', 410, 120, 1.6, 6, 6, 'heavy', 'keen', 0xb8643a, '', [['stone', 12, 20], ['iron_bar', 4, 6], ['starmetal_ore', 1, 2], ['coin', 65, 90]],
     'A walking cliff: its blows are rockfalls', 'A giant of red sandstone that stands so still among the mesas that travellers camp in its shadow. Few of them break camp.'],
-  ['cinderwyrm', 'Cinder wyrm', 'volcano', 440, 104, 2.6, 5.5, 5.6, 'frost', 'ember', 0x3a2422, 'ranged', [['emberglass', 6, 9], ['starmetal_ore', 1, 3], ['diamond', 1, 2], ['coin', 70, 95]],
+  // ---- Abomination: they keep territories, but take one only now and then ----
+  ['cinderwyrm', 'Cinder wyrm', 'volcano', 950, 104, 2.6, 5.5, 5.6, 'frost', 'ember', 0x3a2422, 'ranged', [['emberglass', 6, 9], ['starmetal_ore', 1, 3], ['diamond', 1, 2], ['coin', 70, 95]],
     'Swims through the lava, and spits it', 'A serpent of cooled crust, cracked through with fire, that coils in the vents of the burning mountain.'],
-  ['stormgiant', 'Storm giant', 'mountain', 470, 115, 2, 6, 6.4, 'venom', 'swift', 0x3a3f6a, 'ranged', [['crystal', 6, 9], ['starmetal_ore', 2, 3], ['gold_bar', 2, 4], ['coin', 80, 110]],
+  ['stormgiant', 'Storm giant', 'mountain', 960, 115, 2, 6, 6.4, 'venom', 'swift', 0x3a3f6a, 'ranged', [['crystal', 6, 9], ['starmetal_ore', 2, 3], ['gold_bar', 2, 4], ['coin', 80, 110]],
     'Throws lightning, and the mountain shakes when it walks', 'The tallest thing on the peaks. It keeps the thunder in a bag at its belt, and it is not a big bag.'],
-  ['archon', 'Ashen archon', 'ash', 500, 125, 2.1, 6.5, 7, 'frost', 'ember', 0x2e2a33, 'ranged', [['emberglass', 8, 12], ['starmetal_bar', 1, 2], ['diamond', 2, 3], ['golem_core', 1, 2], ['coin', 100, 140]],
+  ['archon', 'Ashen archon', 'ash', 970, 125, 2.1, 6.5, 7, 'frost', 'ember', 0x2e2a33, 'ranged', [['emberglass', 8, 12], ['starmetal_bar', 1, 2], ['diamond', 2, 3], ['golem_core', 1, 2], ['coin', 100, 140]],
     'Wings of soot and a fan of fire', 'The lord of the Ashlands, horned and crowned in embers, for whom the banshees mourn. It burned the country grey and has stayed to watch.'],
 ];
-
-// A creature's tier, from its level: Unique below 150, Legendary below 300, and Mythical from there.
-export const tierOfLevel = (level) => (level < 150 ? 'unique' : level < 300 ? 'legendary' : 'mythical');
-
-// How much tougher (hp), harder-hitting (hit) and better paid (xp) a creature of a level is, read
-// off the marks the game already set: the Glasswalker at 60, the Hydra at 150, the mythical ones at
-// 300 and the Behemoth at 500. Between two marks each grows by the same factor every level, so a
-// level-220 creature sits between a Legendary and a Mythical; below 60 the first step carries on down.
-// hp is on the scale of the mythical rows (row hp x DENIZEN_HEALTH); hit and xp are as TIER_MIGHT
-// and KILL_XP (progress.js) give them.
-const MARKS = [[60, 1.5, 5, 400], [150, 9, 14, 4000], [300, 35, 30, 12000], [500, 130, 80, 25000]];
-export function mightAt(level) {
-  let i = 0;
-  while (i < MARKS.length - 2 && level > MARKS[i + 1][0]) i++;
-  const [l0, ...a] = MARKS[i], [l1, ...b] = MARKS[i + 1], t = (level - l0) / (l1 - l0);
-  const [hp, hit, xp] = a.map((v, k) => v * (b[k] / v) ** t);
-  return { hp, hit, xp };
-}
 
 export const DENIZEN_HEALTH = 10;
 // A denizen that roams keeps away from anyone more than this many levels below it, as the Glasswalker does.
 export const ROAM_BELOW = 30;
-for (const [id, , , level] of DENIZEN_ROWS) {
-  const m = mightAt(level);
-  KIND_MIGHT[id] = { level, hp: m.hp, hit: Math.round(m.hit * 10) / 10 };
-}
+for (const [id, , , level] of DENIZEN_ROWS) setLevel(id, level);
 export const DENIZENS = Object.fromEntries(DENIZEN_ROWS.map(([id, , biome, level, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
   hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist, denizen: true, tier: tierOfLevel(level), biome,
   ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
@@ -254,6 +328,8 @@ export const DENIZENS = Object.fromEntries(DENIZEN_ROWS.map(([id, , biome, level
 export const DENIZEN_LOOT = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], r[12]]));
 // what bringing each one down is worth (see killXp in progress.js)
 export const DENIZEN_XP = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], Math.round(mightAt(r[3]).xp / 10) * 10]));
+// and any creature with a level of its own: the country creatures, the denizens and the Behemoth
+export const LEVEL_XP = Object.fromEntries(Object.entries(KIND_MIGHT).map(([k, m]) => [k, Math.round(mightAt(m.level).xp / 10) * 10]));
 // biome -> its denizens, lowest level first
 export const DENIZENS_OF = {};
 for (const [id, , biome] of DENIZEN_ROWS) (DENIZENS_OF[biome] ??= []).push(id);

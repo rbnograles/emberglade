@@ -96,7 +96,7 @@ describe('guild boards', () => {
   it('gives every job a rank: the guild\'s and an Elder\'s their own, a villager\'s by the creature it faces', () => {
     expect(jobRank({ type: 'slay', rank: 'C' })).toBe('C');
     expect(jobRank({ type: 'fetch', item: 'wood' })).toBe('F');
-    const byTier = { common: 'F', rare: 'E', unique: 'C', legendary: 'B', mythical: 'S', absolute: 'EX' };
+    const byTier = { common: 'F', rare: 'E', unique: 'C', legendary: 'B', mythical: 'SS', abomination: 'SSS', absolute: 'EX' };
     for (const [tier, rank] of Object.entries(byTier)) expect(jobRank({ type: 'hunt', tier }), tier).toBe(rank);
   });
 });

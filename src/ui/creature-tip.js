@@ -22,7 +22,7 @@
  */
 import { WILDLIFE } from '../game/wildlife.js';
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, TIER_NAMES, VOLLEYS, isGreat, levelOf } from '../game/mythics.js';
+import { LORE, TIER_NAMES, VOLLEYS, isGreat, levelOf, tierName } from '../game/mythics.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { VEHICLES } from '../game/vehicle-rules.js';
@@ -37,6 +37,7 @@ const TIER_COLORS = {
   unique: '#b9e89a',
   legendary: '#f2c94c',
   mythical: '#e07ad0',
+  abomination: '#9b3ad8',
   absolute: '#ff5a3a',
 };
 
@@ -80,7 +81,8 @@ export function formatHealth(value) {
 export function blowText(kind, rules = null) {
   const spec = ENEMY_KINDS[kind];
   const volley = spec.ranged ? VOLLEYS[kind] ?? 1 : 1;
-  const blow = (spec.damage / (volley > 1 ? 2 : 1)) * (spec.might ?? 1) * (rules?.enemyDamage ?? 1);
+  const raw = (spec.damage / (volley > 1 ? 2 : 1)) * (spec.might ?? 1) * (rules?.enemyDamage ?? 1);
+  const blow = raw >= 10 ? Math.round(raw) : raw; // a great creature's blow, to the whole point
   return volley > 1 ? `${formatHealth(blow)} × ${volley}` : formatHealth(blow);
 }
 
@@ -231,7 +233,7 @@ export function enemyTip(enemy, portrait = null, game = null) {
 
   return {
     name: lore.name,
-    kind: `${TIER_NAMES[tier] ?? 'Hostile'} creature · Lv ${levelOf(enemy.kind, tier)}${flags.length ? ' · ' + flags.join(' · ') : ''}`,
+    kind: `${TIER_NAMES[tier] ? tierName(enemy.kind, tier) : 'Hostile'} creature · Lv ${levelOf(enemy.kind, tier)}${flags.length ? ' · ' + flags.join(' · ') : ''}`,
     color: tierColor,
     icon: portrait?.(enemy.kind) ?? null,
     badge: { text: TIER_NAMES[tier] ?? 'Hostile', color: tierColor },

@@ -32,7 +32,7 @@ export const nextRank = (r) => RANKS[rankIndex(r) + 1] ?? null;
 export const rankTop = (r) => (nextRank(r) ? RANK[nextRank(r)].level - 1 : MAX_LEVEL);
 // The rank a job stands at, so that every job can be sorted together: a guild quest's or an Elder's
 // story's own, or for a villager's job, the highest rank open by the level at which its creature is a
-// fair fight (a Rare one is E, a Mythical one S). An errand with no creature to face is F.
+// fair fight (a Rare one is E, a Mythical one SS). An errand with no creature to face is F.
 export function jobRank(q) {
   if (RANK[q.rank]) return q.rank;
   const level = TIER_LEVEL[q.tier] ?? 1;

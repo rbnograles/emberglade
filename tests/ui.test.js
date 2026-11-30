@@ -971,7 +971,7 @@ describe('the journal sorts creatures by tier', () => {
   it('has one section to each tier, Common to Absolute, with every creature in its own', async () => {
     const { creatureSections, creatureWhere } = await import('../src/ui/journal-facts.js');
     const { ENEMY_KINDS } = await import('../src/game/game.js');
-    const { TIERS, MYTHICS_OF, LORE, levelOf } = await import('../src/game/mythics.js');
+    const { TIERS, LORE, levelOf } = await import('../src/game/mythics.js');
     const { BIOMES } = await import('../src/world/biomes.js');
     const sections = creatureSections(ENEMY_KINDS);
     expect(sections.map((s) => s.tier)).toEqual(TIERS);
@@ -980,12 +980,13 @@ describe('the journal sorts creatures by tier', () => {
       expect(s.title).toContain(String(s.kinds.length));
     }
     expect(sections.flatMap((s) => s.kinds).sort()).toEqual(Object.keys(ENEMY_KINDS).sort());
-    const mythical = sections.find((s) => s.tier === 'mythical').kinds;
-    expect(mythical.slice(0, 36)).toEqual(Object.values(MYTHICS_OF).flat());
-    expect(mythical.at(-1)).toBe('behemoth');
-    // within a tier, by level: the Hydra (150) and then the legendary denizens of the countries
+    // Mythical holds only the Twelve, by level, and the Behemoth is the highest of the Abominations
+    expect(sections.find((s) => s.tier === 'mythical').kinds).toEqual(['griffin', 'kitsune', 'leshy', 'troll', 'sphinx', 'minotaur', 'cyclops', 'kraken', 'jotun', 'mammoth', 'cerberus', 'dragon']);
+    expect(sections.find((s) => s.tier === 'abomination').kinds).toEqual(['cinderwyrm', 'stormgiant', 'archon', 'behemoth']);
+    // within a tier, by level: the Legendary I creatures (150, the Hydra among them) first
     const legendary = sections.find((s) => s.tier === 'legendary').kinds, levels = legendary.map((k) => levelOf(k, 'legendary'));
-    expect(legendary[0]).toBe('hydra');
+    expect(levelOf(legendary[0], 'legendary')).toBe(150);
+    expect(legendary).toContain('hydra');
     expect(legendary.length).toBeGreaterThan(1);
     expect(levels).toEqual([...levels].sort((a, b) => a - b));
     expect(sections.find((s) => s.tier === 'absolute').kinds).toEqual(['titan']);

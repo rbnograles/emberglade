@@ -12,7 +12,7 @@ import { bodyOf } from './game.js';
 export const TERRITORY_CELL = 256; // one possible territory to each square of this many tiles
 export const TERRITORY_RADIUS = 25; // tiles: the ground it keeps to
 export const TERRITORY_WAKE = 32; // tiles: it is there once the player is this close
-export const RETURN_DAYS = { legendary: 5, mythical: 10, absolute: 20 }; // a slain one comes back after this long
+export const RETURN_DAYS = { legendary: 5, mythical: 10, abomination: 15, absolute: 20 }; // a slain one comes back after this long
 const CHANCE = 0.6, EDGE = 24, TRIES = 12, CLEAR_OF_SETTLEMENTS = 60, CLEAR_OF_ORIGIN = 150;
 const GREAT = { ...MYTHICS, ...WANDERERS, ...DENIZENS };
 // the creatures of a country that keep territories in it: its mythical three and its great denizens

@@ -41,7 +41,7 @@ const DUSK = 0.56;
 // saved forgives the player whatever they have done to it (law.js).
 export const FAIR_SHARE = 0.1; // of the damage the creature took
 export const STOOD_GUARD = 30; // seconds near the creature while it is out
-export const KING_GOLD = { common: 1, rare: 1, unique: 2, legendary: 3, mythical: 4, absolute: 6 }; // gold bars
+export const KING_GOLD = { common: 1, rare: 1, unique: 2, legendary: 3, mythical: 4, abomination: 5, absolute: 6 }; // gold bars
 
 const STAGES = ['march', 'wreck'];
 const stayOf = (s) => (s.kind === 'castle' ? CASTLE_STAY : VILLAGE_STAY);

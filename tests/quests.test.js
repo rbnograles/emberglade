@@ -159,21 +159,23 @@ describe('quests', () => {
 });
 
 describe('tiers of creature', () => {
-  it('has six tiers, each twice as hard as the last, and one wanderer to each', async () => {
+  it('has seven tiers, a wanderer to each but Mythical, each twice as hard as the last', async () => {
     const { TIERS, tierHealth, WANDERER_OF, WANDERER_HEALTH, WANDERERS, LORE, MYTHICS, MYTHIC_HEALTH, MYTHIC_SIZE, mightOf } = await import('../src/game/mythics.js');
     const { ENEMY_KINDS } = await import('../src/game/game.js');
     const { ENEMY_RIGS } = await import('../src/render/creatures.js');
-    expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'absolute']);
-    expect(TIERS.map(tierHealth)).toEqual([1, 2, 4, 8, 16, 32]);
+    expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'abomination', 'absolute']);
+    const ladder = TIERS.filter((t) => t !== 'mythical'); // Mythical belongs to the Twelve
+    expect(ladder.map(tierHealth)).toEqual([1, 2, 4, 8, 16, 32]);
+    expect(WANDERER_OF.mythical).toBeUndefined();
     let last = 0;
-    for (const tier of TIERS) {
+    for (const tier of ladder) {
       const kind = WANDERER_OF[tier], spec = ENEMY_KINDS[kind];
       expect(spec, tier).toBeTruthy();
       expect(spec.tier).toBe(tier);
-      // twice the tier below, and then the great tiers' might on top (see TIER_MIGHT)
+      // twice the one below, and then the might of its tier or level on top
       const might = mightOf(kind, tier).hp;
-      expect(spec.hp).toBe(WANDERER_HEALTH * tierHealth(tier) * might);
-      if (last) expect(spec.hp / might).toBe(last * 2);
+      expect(spec.hp).toBe(Math.round(WANDERER_HEALTH * tierHealth(tier) * might));
+      if (last) expect(spec.hp / might).toBeCloseTo(last * 2, 2);
       last = spec.hp / might;
       expect(spec.wanderer).toBe(true);
       expect(spec.weak && spec.resist && spec.weak !== spec.resist).toBeTruthy();
@@ -181,22 +183,20 @@ describe('tiers of creature', () => {
       expect(ENEMY_RIGS[kind].parts.length).toBeGreaterThan(1); // a sculpture with moving parts
     }
     expect(Object.keys(WANDERERS).length).toBe(6);
-    // bigger with every tier too
-    const sizes = TIERS.map((tier) => ENEMY_KINDS[WANDERER_OF[tier]].size);
+    // bigger with every step too
+    const sizes = ladder.map((tier) => ENEMY_KINDS[WANDERER_OF[tier]].size);
     expect([...sizes].sort((a, b) => a - b)).toEqual(sizes);
     // every creature in the game has a tier
     for (const [kind, spec] of Object.entries(ENEMY_KINDS)) expect(TIERS.includes(spec.tier), kind).toBe(true);
-    // the mythical beasts: ten times the health and three times the size they were made with, and
-    // then the Mythical tier's might on top (see TIER_MIGHT)
+    // the country creatures: ten times the health and three times the size they were made with, and
+    // then the might of their level on top
     expect(MYTHIC_HEALTH).toBe(10);
     expect(MYTHIC_SIZE).toBe(3);
-    const mythic = mightOf('griffin', 'mythical');
-    expect(mythic.hp).toBeGreaterThan(1);
-    expect(ENEMY_KINDS.griffin.hp).toBe(460 * mythic.hp);
+    expect(ENEMY_KINDS.griffin.hp).toBe(Math.round(460 * mightOf('griffin', 'mythical').hp));
     expect(ENEMY_KINDS.griffin.size).toBeCloseTo(4.8);
-    expect(ENEMY_KINDS.dragon.hp).toBe(1100 * mythic.hp);
-    expect(ENEMY_KINDS.dragon.might).toBe(mythic.hit);
-    for (const spec of Object.values(MYTHICS)) expect(spec.tier).toBe('mythical');
+    expect(ENEMY_KINDS.dragon.hp).toBe(Math.round(1100 * mightOf('dragon', 'mythical').hp));
+    expect(ENEMY_KINDS.dragon.might).toBe(mightOf('dragon', 'mythical').hit);
+    expect(Object.values(MYTHICS).filter((s) => s.tier === 'mythical').length).toBe(12);
   });
 
   it('sends the wanderers out, the lesser ones far more often, and never two at once', async () => {
@@ -216,11 +216,11 @@ describe('tiers of creature', () => {
     }
     expect(seen.common).toBeGreaterThan(seen.unique ?? 0);
     expect(seen.legendary ?? 0).toBe(0); // the greater three keep territories and never come by chance
-    expect(seen.mythical ?? 0).toBe(0);
+    expect(seen.abomination ?? 0).toBe(0);
     expect(seen.absolute ?? 0).toBe(0);
     const asked = g.trySpawnWanderer('absolute') ?? g.trySpawnWanderer('absolute') ?? g.trySpawnWanderer('absolute');
     if (asked) expect(ENEMY_KINDS[asked.kind].tier).toBe('absolute');
-    expect(TIERS.length).toBe(6);
+    expect(TIERS.length).toBe(7);
     // one abroad: no second comes while it lives
     for (const e of [...g.enemies]) g.removeEnemy(e);
     g.day = 5;

@@ -1,5 +1,5 @@
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, MYTHICS_OF, DENIZENS_OF, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
+import { LORE, MYTHICS_OF, DENIZENS_OF, isGreat, levelOf, tierName } from '../game/mythics.js';
 import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder, creatureSections, creatureWhere } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
@@ -181,7 +181,7 @@ export class Journal {
       const text = el('div', 'text');
       const title = el('h4', '', known ? lore.name : '???');
       // the tier is known even of a creature not yet met: it is what the stories all agree on
-      if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, `${TIER_NAMES[spec.tier]} · Lv ${levelOf(kind, spec.tier)}`));
+      if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, `${tierName(kind, spec.tier)} · Lv ${levelOf(kind, spec.tier)}`));
       text.append(title);
       if (!known) {
         text.append(el('p', 'where', where));
