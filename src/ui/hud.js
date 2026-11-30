@@ -15,6 +15,7 @@ import { ENHANCEMENTS } from '../game/enhance.js';
 import { MAX_HEAT } from '../game/law.js';
 import { touchDrag } from './dragswap.js';
 import { MOUSE_LEFT, MOUSE_RIGHT, keyed } from './tooltip.js';
+import { onPress } from './touch-look.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -250,6 +251,11 @@ export class Hud {
       $('gear').append(slot);
       return slot;
     });
+    // a job in the list, clicked or tapped: the world map opens on where it sends you, and you are guided there
+    onPress($('quests'), (e) => {
+      const id = e.target.closest?.('[data-id]')?.dataset.id, q = id && game.quests.active.get(id);
+      if (q) game.emit('showguide', { quest: q, follow: true });
+    });
     // Hotbar: click a slot to select it, or drag it onto another slot to swap the two.
     this.dragFrom = null;
     addEventListener('mouseup', () => (this.dragFrom = null));
@@ -322,18 +328,25 @@ export class Hud {
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
       // a guild quest names its rank; an Elder's chain, its story
       const who = q.guild ? `${q.trial ? 'Guild trial' : 'Guild'} · rank ${q.rank}` : q.elder ? `${q.title} · rank ${q.rank}` : `${q.giver}, ${q.village}`;
-      return `${who}${step}|${q.text}|${state}`;
-    })].join('\n');
+      return `${who}${step}|${q.text}|${state}|${q.id}`;
+    })].join('\n') + `\n${g.guide.id ?? ''}`;
     if (quests.dataset.lines !== lines) {
       quests.dataset.lines = lines;
-      quests.hidden = !lines;
-      quests.replaceChildren(...lines.split('\n').filter(Boolean).map((line) => {
-        const [who, what, state] = line.split('|'), row = document.createElement('div');
+      const rows = lines.split('\n'), followed = rows.pop();
+      quests.hidden = !rows.some(Boolean);
+      quests.replaceChildren(...rows.filter(Boolean).map((line) => {
+        const [who, what, state, id] = line.split('|'), row = document.createElement('div');
         const from = document.createElement('small'), text = document.createElement('span'), at = document.createElement('b');
         from.textContent = who;
         text.textContent = what;
         at.textContent = state;
         row.className = state === 'defend' || state === 'hunted' || state === 'lying low' ? 'danger' : state.startsWith('done') ? 'ready' : '';
+        if (id) {
+          // a job: click it to see where to go
+          row.dataset.id = id;
+          row.dataset.tip = 'Show where to go';
+          row.classList.toggle('followed', id === followed);
+        }
         row.append(from, text, at);
         return row;
       }));

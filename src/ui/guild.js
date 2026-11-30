@@ -4,6 +4,7 @@
 import { ITEMS } from '../game/items.js';
 import { RANK, RANKS, MAX_GUILD_QUESTS, rankIndex } from '../game/guild.js';
 import { iconURL } from './icons.js';
+import { whereButton } from './where-button.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -141,7 +142,9 @@ export function openGuild(game, place, master = null) {
       const take = el('button', can ? 'main' : '', can ? 'Take' : `Rank ${RANKS[rankIndex(quest.rank) - 1]} needed`);
       take.disabled = !can;
       take.addEventListener('click', () => { if (gd.take(place, slot)) redraw(); });
-      c.append(take);
+      const buttons = el('div', 'card-buttons');
+      buttons.append(take, whereButton(game, quest));
+      c.append(buttons);
       grid.append(c);
     }
     board.append(grid);
@@ -165,7 +168,7 @@ function questRow(game, q, redraw, guild) {
   }
   const drop = el('button', '', 'Give up');
   drop.addEventListener('click', () => { if (game.quests.abandon(q.id)) redraw(); });
-  buttons.append(drop);
+  buttons.append(drop, whereButton(game, q));
   row.append(foot);
   return row;
 }
@@ -208,6 +211,7 @@ export function openElder(game, elder) {
       drop.addEventListener('click', () => { if (game.quests.abandon(q.id)) redraw(); });
       buttons.append(drop);
     }
+    buttons.append(whereButton(game, q)); // the step in hand, or the first one
     story.append(buttons);
     out.push(story);
     return out;

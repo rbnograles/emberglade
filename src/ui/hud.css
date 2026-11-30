@@ -35,6 +35,11 @@ canvas#game { touch-action: none; }
 #quests b { align-self: end; color: rgba(255, 246, 227, 0.75); white-space: nowrap; }
 #quests .ready b { color: #b9e89a; }
 #quests .danger small, #quests .danger b { color: #ff7a6a; }
+/* a job: click or tap it to see where to go; the one being followed wears a diamond */
+#quests > div[data-id] { pointer-events: auto; cursor: pointer; margin: 0 -6px; padding: 3px 6px; border-radius: 6px; }
+#quests > div[data-id]:hover { background: rgba(255, 246, 227, 0.08); }
+#quests > div.followed { background: rgba(127, 216, 255, 0.1); }
+#quests .followed small::before { content: '◆ '; color: #7fd8ff; }
 
 /* ---------- top right: clock and buttons, then the weather and shelter note ---------- */
 #topright { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
