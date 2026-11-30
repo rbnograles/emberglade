@@ -188,6 +188,13 @@ kbd { background: #eadcc0; border-radius: 5px; padding: 2px 6px; font: inherit; 
 /* ---------- minimap, wear bars, settings ---------- */
 .slot u { position: absolute; left: 5px; bottom: 4px; height: 4px; max-width: calc(100% - 10px); border-radius: 2px; }
 .slot:has(u)::after { content: ''; position: absolute; left: 5px; right: 5px; bottom: 4px; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, 0.45); z-index: -1; }
+/* the water in a watering can or a flask: a blue bar along the foot of the slot and the count, 7/10 */
+.slot .water-level { position: absolute; left: 5px; right: 5px; bottom: 4px; height: 4px; border-radius: 2px; background: rgba(0, 0, 0, 0.5); overflow: hidden; }
+.slot .water-level b { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #2f8fd8, #8fd6ff); }
+.slot span.water-count { right: 4px; bottom: 8px; font-size: 10px; font-weight: 800; line-height: 1; color: #bfe6ff; }
+.slot span.water-count.empty { color: #ff9a8a; }
+/* touch hotbar slots can be under 30px: a smaller count, sat down on its bar, keeps the can in view */
+@media (pointer: coarse) { #hotbar .slot span.water-count { right: 2px; bottom: 5px; font-size: 9px; letter-spacing: -0.3px; } #hotbar .slot .water-level { left: 3px; right: 3px; bottom: 2px; height: 3px; } }
 
 #menu .card { max-height: 94vh; overflow-y: auto; }
 #settings { text-align: left; margin: 10px auto 0; max-width: 420px; font-size: 13px; }
