@@ -22,15 +22,19 @@ const PICK_PERSON = 0.7; // tiles: how near the cursor must be to a peaceful vil
  * @param {{ px: number, pz: number }|null} target - The ground point under the cursor, or `null`.
  * @param {number|null} [facing=null] - Assisted aim (touch, or a weapon in hand): the way the player
  *   faces, in radians. Any foe within reach then counts, the nearest and most nearly ahead first.
+ * @param {Object|null} [aimed=null] - The villager the cursor or crosshair is on (their figure, not
+ *   the ground behind them), if nothing nearer is in the way. Within reach they are the one struck,
+ *   soldier, king or townsman, at peace or not.
  * @returns {Object|null} The foe to strike, or `null` when nothing is in reach.
  */
-export function meleeFoe(game, target, facing = null) {
+export function meleeFoe(game, target, facing = null, aimed = null) {
   const p = game.player;
   let best = null, bestD = Infinity;
   const keeper = game.encounters.active;
   // The garrison of a castle that wants you, and anyone who has turned on you, can be fought like any
-  // creature. Anyone else only when picked out right under the cursor, and never by assisted aim, so
-  // no fight starts by accident: a blow on them is a choice (they fight back: Villagers.provoked).
+  // creature. Anyone else only when picked out right under the cursor or the crosshair, and never by
+  // assisted aim, so no fight starts by accident: a blow on them is a choice (they fight back:
+  // Villagers.provoked).
   const people = game.villagers.list.map((v) => ({ soldier: v, calm: !game.law.hostile(v), x: v.x, y: v.y ?? game.ground(v.x, v.z), z: v.z }));
   for (const e of [...(keeper ? [keeper] : []), ...game.enemies, ...people]) {
     const bulk = reachOf(e.kind) - 0.95; // a big creature can be hit from further off, anywhere on its body
@@ -38,7 +42,9 @@ export function meleeFoe(game, target, facing = null) {
     if (fromPlayer > REACH + bulk || Math.abs(e.y - p.y) > DEPTH + bulk) continue; // must be near in depth as well
     const fromCursor = target ? Math.hypot(e.x - target.px, e.z - target.pz) : Infinity;
     let d;
-    if (e.calm) {
+    if (aimed && e.soldier === aimed) {
+      d = 0; // pointed at: the ray stopped on them, so nothing stands in front
+    } else if (e.calm) {
       if (fromCursor > PICK_PERSON) continue;
       d = fromCursor + 0.3; // a creature by them is struck first
     } else if (facing !== null) {
