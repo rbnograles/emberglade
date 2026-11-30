@@ -3,7 +3,7 @@ import { OUTFITS, RARITIES } from '../game/outfits.js';
 import { setView } from './set-view.js';
 import { badgeURL } from './set-badges.js';
 import { STATS, MAX_LEVEL, xpToNext } from '../game/progress.js';
-import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
+import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS } from './skillbar.js';
 import { settings, keyName } from '../settings.js';
@@ -257,6 +257,16 @@ export class Sheet {
       this.render();
     });
     branches.append(invTab);
+    // Rank arts: granted at Adventurers' Guild ranks S, SS, and SSS
+    const rankTab = el('button', 'branch-tab' + (this.branch === 'rank_arts' ? ' on' : ''));
+    rankTab.style.setProperty('--branch', RANK_BRANCH.colour);
+    rankTab.append(el('b', '', RANK_BRANCH.name), el('small', '', pr.hasGuildRank('S') ? `Rank ${pr.guildRank}` : 'Ranks S · SS · SSS'));
+    rankTab.dataset.tip = RANK_BRANCH.text;
+    rankTab.addEventListener('click', () => {
+      this.branch = 'rank_arts';
+      this.render();
+    });
+    branches.append(rankTab);
     // the EX arts: not learned, but granted with the guild's highest rank
     const exTab = el('button', 'branch-tab ex' + (this.branch === 'ex' ? ' on' : ''));
     exTab.style.setProperty('--branch', EX_BRANCH.colour);
@@ -268,6 +278,22 @@ export class Sheet {
     });
     branches.append(exTab);
     body.append(branches);
+
+    if (this.branch === 'rank_arts') {
+      const arts = el('section', 'ladder ex-arts');
+      arts.style.setProperty('--branch', RANK_BRANCH.colour);
+      for (const [rankName, lv] of [['S', 300], ['SS', 500], ['SSS', 800]]) {
+        const open = pr.hasGuildRank(rankName);
+        const row = el('div', 'tier' + (open ? '' : ' shut'));
+        const label = el('div', 'tier-label');
+        label.append(el('b', '', rankName), el('small', '', `Lv ${lv}`), el('small', '', 'Free'));
+        row.append(label);
+        for (const node of RANK_ARTS.filter((n) => n.grantedRank === rankName)) row.append(this.nodeCard(node));
+        arts.append(row);
+      }
+      body.append(arts);
+      return;
+    }
 
     if (this.branch === 'invocations') {
       const arts = el('section', 'ladder');
@@ -329,7 +355,8 @@ export class Sheet {
     if (rank && rank < node.ranks) card.append(el('p', 'next', 'Next rank: ' + describe(node, rank + 1)));
     if (node.active) card.append(el('small', 'cost', activeCost(node, Math.max(1, rank))));
     const foot = el('div', 'skill-foot');
-    const learn = el('button', 'learn', node.granted ? (rank ? 'Granted by rank EX' : 'Rise to guild rank EX') : rank >= node.ranks ? 'Mastered' : why || `${rank ? 'Raise' : 'Learn'} · ${node.cost} pt${node.cost === 1 ? '' : 's'}`);
+    const needRank = node.grantedRank ?? 'EX';
+    const learn = el('button', 'learn', node.granted ? (rank ? `Granted by rank ${needRank}` : `Rise to guild rank ${needRank}`) : rank >= node.ranks ? 'Mastered' : why || `${rank ? 'Raise' : 'Learn'} · ${node.cost} pt${node.cost === 1 ? '' : 's'}`);
     learn.disabled = !!why;
     learn.addEventListener('click', () => g.learnSkill(node.id));
     foot.append(learn);

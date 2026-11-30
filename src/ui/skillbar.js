@@ -23,6 +23,9 @@ const GLYPHS = {
   thunder_call: '<path d="M13 2L7 12h4l-2 10 8-12h-4l2-8z"/>',
   meteor_call: '<circle cx="15" cy="15" r="4"/><path d="M4 4l8 8M7 2l7 7M2 7l7 7"/>',
   gravity_crush: '<circle cx="12" cy="12" r="3"/><path d="M5 5l4 4M19 5l-4 4M5 19l4-4M19 19l-4-4"/>',
+  s_heaven_slash: '<path d="M4 20L20 4M14 4h6v6M8 14l-4 4"/>',
+  ss_cataclysm: '<circle cx="12" cy="12" r="5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/>',
+  sss_star_judgment: '<path d="M12 2l2.4 6.6L21 9l-5 4.2L17.5 20 12 16.2 6.5 20 8 13.2 3 9l6.6-.4z"/>',
 };
 
 export function skillIcon(id) {

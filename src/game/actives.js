@@ -214,9 +214,9 @@ export class Actives {
   cast_zone(id, a, v, { p, at, power }) {
     const self = !!a.self, x = self ? p.x : at.x, z = self ? p.z : at.z;
     this.zones.push({
-      id, x, z, r: a.radius, subRadius: a.subRadius ?? 0, t: a.time ?? 0, every: a.every ?? 0,
+      id, x, z, r: v('radius') ?? a.radius, subRadius: a.subRadius ?? 0, t: a.time ?? 0, every: a.every ?? 0,
       wait: a.delay ?? 0, power: power * v('power'), single: !!a.single, self, burn: a.burn ?? 0,
-      stun: v('stun') ?? 0, slow: v('slow') ?? 0, pull: !!a.pull, look: a.look ?? id, fired: false,
+      stun: v('stun') ?? 0, slow: v('slow') ?? 0, fear: v('fear') ?? 0, pull: !!a.pull, look: a.look ?? id, fired: false,
     });
     return true;
   }
@@ -248,13 +248,14 @@ export class Actives {
       .sort((m, n) => Math.hypot(m.x - at.x, m.z - at.z) - Math.hypot(n.x - at.x, n.z - at.z))[0] ?? null;
   }
 
-  hit(b, amount, { kx = 0, kz = 0, shove = 0, stun = 0, slow = 0, burn = 0, edge = null } = {}) {
+  hit(b, amount, { kx = 0, kz = 0, shove = 0, stun = 0, slow = 0, fear = 0, burn = 0, edge = null } = {}) {
     const g = this.game;
     if (b.enemy) {
       const e = b.enemy, great = isGreat(ENEMY_KINDS[e.kind].tier);
       if (amount > 0) g.woundEnemy(e, amount, edge, kx, kz, Math.max(e.stun ?? 0, (stun ?? 0) * (great ? 0.5 : 1), 0.15), shove * (great ? 0.3 : 1), { skill: true });
       else e.stun = Math.max(e.stun ?? 0, (stun ?? 0) * (great ? 0.5 : 1));
       if (slow) e.slow = Math.max(e.slow ?? 0, slow);
+      if (fear) e.fear = Math.max(e.fear ?? 0, fear * (great ? 0.5 : 1));
       if (burn && g.enemies.includes(e)) e.burn = { t: burn, dps: amount * BURN_SHARE };
     } else if (b.keeper && amount > 0) g.encounters.shot(g, b.keeper, amount);
     else if (b.animal && amount > 0) g.wildlife.hit(b.animal, amount, false);
@@ -396,12 +397,12 @@ export class Actives {
     if (path.length > 1) this.game.emit('lightning', { path });
   }
 
-  explode(x, z, r, power, burn, look, { stun = 0.3, slow = 0, pull = false } = {}) {
+  explode(x, z, r, power, burn, look, { stun = 0.3, slow = 0, fear = 0, pull = false } = {}) {
     for (const b of this.within(x, z, r)) {
       const d = Math.hypot(b.x - x, b.z - z) || 1;
       const kx = pull ? (x - b.x) / d : (b.x - x) / d;
       const kz = pull ? (z - b.z) / d : (b.z - z) / d;
-      this.hit(b, power, { kx, kz, shove: pull ? 7 : 4, stun, slow, burn, edge: look === 'frost' ? 'frost' : null });
+      this.hit(b, power, { kx, kz, shove: pull ? 7 : 4, stun, slow, fear, burn, edge: look === 'frost' ? 'frost' : null });
     }
     this.game.emit('skillburst', { x, z, r, look });
   }
@@ -432,7 +433,7 @@ export class Actives {
           const mx = zn.x + Math.cos(ang) * dist, mz = zn.z + Math.sin(ang) * dist;
           this.explode(mx, mz, zn.subRadius, zn.power, zn.burn, 'meteor', { stun: zn.stun || 0.4, slow: zn.slow });
         } else {
-          this.explode(zn.x, zn.z, zn.r, zn.power, zn.burn, zn.look, { stun: zn.stun, slow: zn.slow, pull: zn.pull });
+          this.explode(zn.x, zn.z, zn.r, zn.power, zn.burn, zn.look, { stun: zn.stun, slow: zn.slow, fear: zn.fear, pull: zn.pull });
         }
         zn.wait = zn.every || Infinity;
         zn.fired = true;

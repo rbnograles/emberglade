@@ -37,6 +37,8 @@ export const RECIPES = [
   { out: 'arcane_staff', n: 1, pattern: ['X', '|', 'I'], station: 'workbench' },
   { out: 'frost_scepter', n: 1, shapeless: ['rimeglass', 'rimeglass', 'silver_bar', 'stick'], station: 'workbench' },
   { out: 'storm_staff', n: 1, shapeless: ['crystal', 'pearl', 'gold_bar', 'stick'], station: 'workbench' },
+  { out: 'ember_staff', n: 1, shapeless: ['emberglass', 'emberglass', 'crystal', 'stick'], station: 'workbench' },
+  { out: 'void_staff', n: 1, shapeless: ['gloom_shard', 'gloom_shard', 'crystal', 'silver_bar', 'stick'], station: 'workbench' },
   { out: 'arrow', n: 4, shapeless: ['stone', 'stick', 'feather'], station: null },
   { out: 'fire_arrow', n: 4, shapeless: ['arrow', 'arrow', 'arrow', 'arrow', 'emberglass'], station: 'workbench' },
   { out: 'frost_arrow', n: 4, shapeless: ['arrow', 'arrow', 'arrow', 'arrow', 'rimeglass'], station: 'workbench' },

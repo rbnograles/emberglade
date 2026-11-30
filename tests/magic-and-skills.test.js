@@ -5,7 +5,8 @@ import { magicOf } from '../src/game/archery.js';
 import { RECIPES, matchRecipe, layout } from '../src/game/crafting.js';
 import { fits } from '../src/game/enhance.js';
 import { categoryOf } from '../src/ui/panels.js';
-import { INVOCATIONS, NODE, describe as describeNode } from '../src/game/skilltree.js';
+import { INVOCATIONS, RANK_ARTS, NODE, describe as describeNode } from '../src/game/skilltree.js';
+import { RANK_WEAPONS, rankWeapons } from '../src/game/guild.js';
 
 const newGame = (level = 100) => {
   const g = new Game({ seed: 1 });
@@ -24,8 +25,8 @@ const run = (g, seconds, dt = 0.05) => {
 };
 
 describe('long-range magic weapons', () => {
-  it('defines arcane_staff, frost_scepter, and storm_staff with recipes, categories, and enhancements', () => {
-    for (const id of ['arcane_staff', 'frost_scepter', 'storm_staff']) {
+  it('defines arcane_staff, frost_scepter, storm_staff, ember_staff, and void_staff with recipes, categories, and enhancements', () => {
+    for (const id of ['arcane_staff', 'frost_scepter', 'storm_staff', 'ember_staff', 'void_staff']) {
       expect(ITEMS[id]?.magic, id).toBeTruthy();
       expect(ITEMS[id].magic.range).toBeGreaterThanOrEqual(36);
       expect(magicOf({ id })).toEqual(ITEMS[id].magic);
@@ -110,21 +111,27 @@ describe('invocation skills: Haki, Thunder Call, Meteor Call, Gravity Crush', ()
     }
   });
 
-  it('activates Armament Haki buff and Conqueror\'s Haki AoE stun', () => {
+  it('activates Armament Haki buff and Conqueror\'s Haki 20-200 tile fear + damage aura', () => {
     const g = newGame(30);
     expect(g.learnSkill('armament_haki')).toBe(true);
-    expect(g.learnSkill('conquerors_haki')).toBe(true);
+    for (let r = 0; r < 6; r++) expect(g.learnSkill('conquerors_haki')).toBe(true);
+    expect(NODE.conquerors_haki.active.radius).toEqual([20, 30, 50, 70, 100, 200]);
 
     const baseDamage = g.damageScale;
     expect(g.actives.cast('armament_haki')).toBe(true);
     expect(g.damageScale).toBeGreaterThan(baseDamage);
     expect(g.mod('guard')).toBeGreaterThan(0);
 
-    const foe = g.spawnEnemy(g.player.x + 5, g.player.z, 'brute');
+    const foe = g.spawnEnemy(g.player.x + 2, g.player.z, 'brute');
+    foe.hp = 10000;
     const hpBefore = foe.hp;
+    const distBefore = Math.hypot(foe.x - g.player.x, foe.z - g.player.z);
     expect(g.actives.cast('conquerors_haki')).toBe(true);
+    run(g, 1.0);
     expect(foe.hp).toBeLessThan(hpBefore);
-    expect(foe.stun).toBeGreaterThanOrEqual(2);
+    expect(foe.fear).toBeGreaterThan(0);
+    const distAfter = Math.hypot(foe.x - g.player.x, foe.z - g.player.z);
+    expect(distAfter).toBeGreaterThan(distBefore);
   });
 
   it('casts Thunder Call, Meteor Call, and Gravity Crush zones', () => {
@@ -157,5 +164,64 @@ describe('invocation skills: Haki, Thunder Call, Meteor Call, Gravity Crush', ()
     run(g, 0.5);
     expect(farFoe.hp).toBeLessThan(hp3);
     expect(farFoe.slow).toBeGreaterThan(0);
+  });
+});
+
+describe('S, SS, and SSS guild rank skills', () => {
+  it('unlocks S, SS, and SSS rank arts progressively as Adventurers\' Guild rank rises', () => {
+    const g = newGame(800);
+    for (const art of RANK_ARTS) {
+      expect(describeNode(art), art.id).not.toMatch(/undefined|NaN|\{|\}/);
+      expect(g.progress.has(art.id)).toBe(false);
+      expect(g.progress.blocker(art.id)).toBe(`Granted at guild rank ${art.grantedRank}`);
+    }
+
+    g.guild.rank = 'S';
+    expect(g.progress.has('s_vanguard')).toBe(true);
+    expect(g.progress.has('s_heaven_slash')).toBe(true);
+    expect(g.progress.has('ss_cataclysm')).toBe(false);
+    expect(g.progress.has('sss_star_judgment')).toBe(false);
+
+    const foe = g.spawnEnemy(g.player.x + 3, g.player.z, 'brute');
+    const hpBefore = foe.hp;
+    expect(g.actives.cast('s_heaven_slash', { x: foe.x, z: foe.z, dx: 1, dz: 0 })).toBe(true);
+    expect(foe.hp).toBeLessThan(hpBefore);
+
+    g.guild.rank = 'SS';
+    expect(g.progress.has('ss_immortal_spirit')).toBe(true);
+    expect(g.progress.has('ss_cataclysm')).toBe(true);
+    expect(g.progress.has('sss_apex')).toBe(false);
+    const ssFoe = g.spawnEnemy(g.player.x + 8, g.player.z, 'brute');
+    const ssHp = ssFoe.hp;
+    expect(g.actives.cast('ss_cataclysm')).toBe(true);
+    expect(ssFoe.hp).toBeLessThan(ssHp);
+
+    g.guild.rank = 'SSS';
+    g.player.mana = g.maxMana;
+    expect(g.progress.has('sss_apex')).toBe(true);
+    expect(g.progress.has('sss_star_judgment')).toBe(true);
+    const sssFoe = g.spawnEnemy(g.player.x + 6, g.player.z, 'golem');
+    const sssHp = sssFoe.hp;
+    expect(g.actives.cast('sss_star_judgment', { x: sssFoe.x, z: sssFoe.z })).toBe(true);
+    run(g, 1.0);
+    expect(sssFoe.hp).toBeLessThan(sssHp);
+
+    // Save and reload preserves S/SS/SSS rank arts
+    const reloaded = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(reloaded.progress.has('s_vanguard')).toBe(true);
+    expect(reloaded.progress.has('ss_cataclysm')).toBe(true);
+    expect(reloaded.progress.has('sss_star_judgment')).toBe(true);
+    expect(reloaded.progress.has('ex_sovereign')).toBe(false);
+  });
+
+  it('defines exclusive Guild rank weapons and staves for B through EX', () => {
+    for (const [rank, ids] of Object.entries(RANK_WEAPONS)) {
+      expect(rankWeapons(rank)).toEqual(ids);
+      for (const id of ids) {
+        expect(ITEMS[id], id).toBeTruthy();
+        expect(ITEMS[id].weapon || ITEMS[id].magic, id).toBeTruthy();
+        expect(RECIPES.some((r) => r.out === id), `${id} should be exclusive`).toBe(false);
+      }
+    }
   });
 });

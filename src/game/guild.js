@@ -39,6 +39,15 @@ export function jobRank(q) {
   return RANKS.findLast((r) => RANK[r].level <= level) ?? 'F';
 }
 export const XP_PER_RANK = 0.05; // every rank above F: this much more experience from everything
+export const RANK_WEAPONS = {
+  B: ['b_greatsword'],
+  A: ['a_runeblade', 'a_aether_staff'],
+  S: ['s_halberd', 's_solar_staff'],
+  SS: ['ss_glaive', 'ss_astral_staff'],
+  SSS: ['sss_greatsword', 'sss_celestial_staff'],
+  EX: ['ex_blade', 'ex_staff'],
+};
+export const rankWeapons = (rank) => RANK_WEAPONS[rank] ?? [];
 export const BOARD_SIZE = { castle: 8, village: 5 };
 const SLOT_RANKS = [0, 0, -1, 1, 0, -2, 0, 1]; // each slot of a board: its rank against the player's
 
@@ -160,7 +169,10 @@ export class Guild {
       g.toast(`The fee for rank ${next} is ${fee} coins`);
       return false;
     }
-    const gift = rankSetPieces(next).map((id) => [id, 1]);
+    const gift = [
+      ...rankSetPieces(next).map((id) => [id, 1]),
+      ...rankWeapons(next).map((id) => [id, 1]),
+    ];
     g.inv.remove('coin', fee);
     if (!g.fitsInPack(gift)) {
       g.inv.add('coin', fee);
@@ -184,6 +196,8 @@ export class Guild {
       if (unlocked.length) g.toast(`Rank ${next} guild arts unlocked! See them in the character sheet (K)`);
     }
     if (RANK_SET[next]) g.toast(`The guild gives you the ${RANK_SET[next].name} armour set. Wear all five pieces: ${RANK_SET[next].passiveText.toLowerCase()}`);
+    const weapons = rankWeapons(next);
+    if (weapons.length) g.toast(`Exclusive rank ${next} weapons awarded: ${weapons.map((id) => ITEMS[id].name).join(' & ')}`);
     g.emit('inv');
     g.emit('quest', { quest: q, state: 'done' });
     g.emit('guildrank', { rank: next });

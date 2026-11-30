@@ -281,7 +281,7 @@ export class Game {
       ? campAtSpot(this.gen, spot.x, spot.z)
       : campFor(this.gen, (x, z) => this.clearOfGreatCreatures(x, z)));
     this.story = new Story(this, made?.mode, save?.story);
-    this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX' });
+    this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX', guildRank: save?.guild?.rank });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
     this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to EX, and its boards
     this.titles = new Titles(this, save?.titles); // equippable character titles that grant stat bonuses
@@ -3798,6 +3798,12 @@ export class Game {
         e.stun -= dt;
         mx = e.kx * dt;
         mz = e.kz * dt;
+      } else if (e.fear > 0) {
+        // terrified by Haki: flee away from the player
+        e.fear -= dt;
+        const fx = e.x - p.x, fz = e.z - p.z, fd = Math.hypot(fx, fz) || 1;
+        mx = (fx / fd) * spec.speed * 1.25 * pace * dt;
+        mz = (fz / fd) * spec.speed * 1.25 * pace * dt;
       } else if (spec.ranged && hunting && d < 16) {
         // keep about six tiles away: close in when far, back off when near, and spit when in range
         const dir = d > 7 ? 1 : d < 4.5 ? -1 : 0;
@@ -3872,7 +3878,7 @@ export class Game {
       e.moving = moved;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
       // a creature cannot reach someone on another floor, or with rock between them
-      if (hunting && !spec.ranged && reach < strikeAt && e.cool <= 0 && e.stun <= 0 &&
+      if (hunting && !spec.ranged && reach < strikeAt && e.cool <= 0 && e.stun <= 0 && (e.fear ?? 0) <= 0 &&
         (sea || (Math.abs(qy - e.y) <= 1.1 && this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z)))) {
         e.cool = 1.3;
         e.strike = 0.35;

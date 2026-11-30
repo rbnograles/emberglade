@@ -573,6 +573,22 @@ export function buildItemModels(world) {
   m.set('arcane_staff', new Vox().box(1, 0, 1, 1, 13, 1, HANDLE).box(0, 14, 0, 2, 16, 2, 0x9a6fe0).set(1, 17, 1, 0xe4c6ff).box(0, 13, 0, 2, 13, 2, IRON).build(0.1));
   m.set('frost_scepter', new Vox().box(1, 0, 1, 1, 12, 1, 0xdfe6ee).box(0, 13, 0, 2, 15, 2, 0x7fe9f5).set(1, 16, 1, 0xeafcff).box(0, 12, 0, 2, 12, 2, 0x90d4e8).build(0.1));
   m.set('storm_staff', new Vox().box(1, 0, 1, 1, 14, 1, 0x5c3a20).box(0, 14, 0, 2, 14, 2, 0xf2c94c).box(0, 15, 0, 2, 17, 2, 0x6ecbff).set(1, 18, 1, 0xffffff).build(0.1));
+  // Additional craftable & Guild-exclusive staves and weapons
+  const staffVox = (shaft, guard, orb, tip) => new Vox().box(1, 0, 1, 1, 14, 1, shaft).box(0, 14, 0, 2, 14, 2, guard).box(0, 15, 0, 2, 17, 2, orb).set(1, 18, 1, tip).build(0.1);
+  const bladeVox = (hilt, guard, blade, tip) => new Vox().box(1, 0, 1, 1, 3, 1, hilt).box(-1, 4, 1, 3, 4, 1, guard).box(1, 5, 1, 1, 15, 1, blade).set(1, 16, 1, tip).build(0.1);
+  m.set('ember_staff', staffVox(0x4a2a1a, 0x8a5a34, 0xff6a1a, 0xffd24a));
+  m.set('void_staff', staffVox(0x2a1e3d, 0x9a6fe0, 0x46336b, 0xe4c6ff));
+  m.set('b_greatsword', bladeVox(0x5c3a20, 0xb8c0c8, 0x9a6fe0, 0xdfe6ee));
+  m.set('a_runeblade', bladeVox(0x5c3a20, 0xf2c94c, 0xe0a040, 0xfff0a0));
+  m.set('a_aether_staff', staffVox(0x5c3a20, 0xe0a040, 0x9a6fe0, 0xf4d8ff));
+  m.set('s_halberd', bladeVox(0x5c3a20, 0xf2c94c, 0xf2c94c, 0xffffff));
+  m.set('s_solar_staff', staffVox(0x6b3f22, 0xf2c94c, 0xff7a3a, 0xfff2a8));
+  m.set('ss_glaive', bladeVox(0x3a3f46, 0xff7a3a, 0x6ecbff, 0xffffff));
+  m.set('ss_astral_staff', staffVox(0x3a3f46, 0xff7a3a, 0x6ecbff, 0xeafcff));
+  m.set('sss_greatsword', bladeVox(0x2a0814, 0xff3a6a, 0xd92b4b, 0xffd24a));
+  m.set('sss_celestial_staff', staffVox(0x2a0814, 0xff3a6a, 0xfff2a8, 0xffffff));
+  m.set('ex_blade', bladeVox(0xf2c94c, 0xf4d8ff, 0xf4d8ff, 0xffffff));
+  m.set('ex_staff', staffVox(0xf2c94c, 0xf4d8ff, 0xc890ff, 0xffffff));
   m.set('rime_pickaxe', pickaxe(0x90d7e8));
   m.set('coin', new Vox().blob(0, 0.9, 0, 2.4, 0.9, 2.4, mix([0xf2c94c, 0xe0b53a, 0xffdf82], 93), 0.05, 93).set(0, 1, 0, 0xffefb0).build(0.1));
   // animal goods and what creatures drop

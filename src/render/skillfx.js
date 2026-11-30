@@ -9,6 +9,7 @@ const LOOKS = {
   fire: 0xff6a1a, meteor: 0xff5a1a, meteor_call: 0xff5a1a, frost: 0x9fe0ff, still: 0xd8d0ff, arrows: 0xf0dca8, arrow: 0xfff0c0,
   stars: 0xfff2a8, phoenix: 0xffa040, lightning: 0xbfe4ff, thunder: 0x6ecbff, decree: 0xf6c8ff,
   arcane: 0xb37aff, haki: 0xd92b4b, crush: 0x7c4dff,
+  s_slash: 0xf2c94c, ss_nova: 0xff7a3a, sss_judgment: 0xff3a6a,
 };
 const AURAS = {
   iron_skin: 0xb8c4d0, wind_walk: 0x8fe8ff, unbreakable: 0xffffff, expose_weakness: 0xc890ff, slayers_oath: 0xff5a3a,
@@ -74,8 +75,8 @@ export class SkillFx {
       else if (d.kind === 'mark') s.burst(d.tx, this.y(d.tx, d.tz) + 1.5, d.tz, 0xff5a3a, 12, 1.8);
       else if (d.kind === 'strike') {
         const tx = p.x + (d.tx - p.x) * 0.25, tz = p.z + (d.tz - p.z) * 0.25;
-        s.burst(tx, y + 1, tz, 0xffe08a, 26, 5);
-        this.ring(tx, tz, 2.2, 0xffe08a, 0.35, y);
+        s.burst(tx, y + 1, tz, hex ?? 0xffe08a, 26, 5);
+        this.ring(tx, tz, 2.2, hex ?? 0xffe08a, 0.35, y);
       }
     } else if (type === 'skillburst') {
       const hex = colourOf(d.look), y = this.y(d.x, d.z);
@@ -172,7 +173,8 @@ export class SkillFx {
       }
       const y = zone.self ? (p.y ?? this.y(p.x, p.z)) : this.y(zone.x, zone.z);
       m.ring.position.set(zone.x, y + 0.12, zone.z);
-      m.ring.scale.setScalar(zone.r * (0.94 + Math.sin(clock * 6) * 0.06));
+      const visR = zone.look === 'haki' ? Math.min(zone.r, 18) : zone.r;
+      m.ring.scale.setScalar(visR * (0.94 + Math.sin(clock * 6) * 0.06));
       m.ring.material.opacity = 0.35 + Math.sin(clock * 8) * 0.15;
       if (m.rock) {
         const h = Math.max(0, zone.wait) * 22;
@@ -194,6 +196,14 @@ export class SkillFx {
       if (zone.look === 'thunder' && Math.random() < 0.5) {
         const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
         this.sparks.one('square', zone.x + Math.cos(a) * r, y + 0.4, zone.z + Math.sin(a) * r, 0x6ecbff, { vy: 2.5, life: 0.25, size: 0.2 });
+      }
+      if (zone.look === 'haki' && Math.random() < 0.75) {
+        const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 4;
+        this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 0.6, zone.z + Math.sin(a) * r, Math.random() < 0.3 ? 0xffd24a : 0xd92b4b, { vx: Math.cos(a) * 6, vy: 1.5, vz: Math.sin(a) * 6, life: 0.4, size: 0.35, spin: 8 });
+      }
+      if (zone.look === 'sss_judgment' && Math.random() < 0.65) {
+        const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
+        this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 12, zone.z + Math.sin(a) * r, 0xff3a6a, { vy: -24, life: 0.4, size: 0.5, spin: 10 });
       }
     }
     // an aura round the character while a buff or ward lasts
