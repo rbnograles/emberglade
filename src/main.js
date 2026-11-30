@@ -235,10 +235,10 @@ const creatureMarker = createHoverMarker();
 scene.add(creatureMarker);
 
 const hud = new Hud(game);
-// the six actives chosen in the sheet, on their keys and tappable
+// the nine actives chosen in the sheet, on their keys and tappable
 const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e));
 // on touch the same six sit on a pad that swaps places with the action buttons; an empty one opens the sheet
-new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()));
+const touchSkillBar = new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()));
 const touchControls = $('touch-controls'), skillToggle = touchControls.querySelector('.mode-toggle');
 function showSkillPad(on) {
   touchControls.classList.toggle('skills-mode', on);
@@ -381,8 +381,9 @@ game.on((type, data) => {
     sparks.burst(data.x + 0.5, y + 0.2, data.z + 0.5, data.destroyed ? effect.color : 0xfff6e3, effect.sparks, data.destroyed ? 3.6 : 2.2);
   }
   // sounds
-  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw' }[data.kind] ?? 'craft');
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot' }[data.kind] ?? 'craft');
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
+  else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
   else if (type === 'hit') sfx(hitSound);
   else if (type === 'drink' && data.filled) setTimeout(() => sfx('drink'), 1050); // after the flask is filled
   else if (type === 'eat' || type === 'drink' || type === 'hurt' || type === 'break') sfx(type);
@@ -762,6 +763,7 @@ addEventListener('keydown', (e) => {
   if (!paused && (e.code === 'Tab' || e.code === K.inventory || e.code === K.jump)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Escape') {
+    if (cancelAim()) return;
     if (bigmap.open) bigmap.hide();
     else if (journal.open) journal.hide();
     else if (sheet.open) sheet.hide();
@@ -858,6 +860,12 @@ addEventListener('mousemove', (e) => {
 });
 canvas.addEventListener('mousedown', (e) => {
   if (paused || panels.open) return;
+  // the right button while a skill is held ready puts it away, and does nothing else
+  if (e.button === 2 && aiming) {
+    e.preventDefault();
+    cancelAim();
+    return;
+  }
   if (view.active) view.requestPointerLock();
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (e.button === 0) lmb = clicked = true;
@@ -1365,9 +1373,10 @@ function skillReach(id) {
   const pick = pickRank(id);
   return Math.min(SKILL_REACH, pick(a.range) ?? (a.kind === 'dash' ? pick(a.dist) : null) ?? SKILL_REACH);
 }
-function skillAim(a = null) {
+// reach: how far out it may land, when no skill is held (the meteor rod's range).
+function skillAim(a = null, reachOver = null) {
   const dx = Math.sin(playerModel.facing), dz = Math.cos(playerModel.facing);
-  const reach = a ? skillReach(a.id) : SKILL_REACH, bodies = game.arrowTargets(aimedPerson());
+  const reach = reachOver ?? (a ? skillReach(a.id) : SKILL_REACH), bodies = game.arrowTargets(aimedPerson());
   const clampTo = (x, z) => {
     const far = Math.hypot(x - p.x, z - p.z);
     return far > reach ? [p.x + ((x - p.x) * reach) / far, p.z + ((z - p.z) * reach) / far] : [x, z];
@@ -1404,23 +1413,36 @@ function skillAim(a = null) {
   return { x, z, dx, dz, person: body?.soldier ?? null };
 }
 
-// A skill held ready: { slot, id, code (the key held), pointerId, touch, sx, sy, dx, dy (drag) }.
+// A skill held ready: { slot, id, code (the key held), pointerId, touch, sx, sy, dx, dy (drag), far
+// (the furthest the drag has gone) }. Letting go casts it; the right button or Escape, or on a touch
+// screen sliding the finger back onto its button, puts it away instead.
 let aiming = null;
+const CANCEL_DRAG = 40, CANCEL_BACK = 22; // pixels: dragged out at least this far, then back within this
 function beginAim(slot, e = null, code = null) {
   if (paused || panels.open || sheet.open || bigmap.open || journal.open) return;
   const id = game.progress.bar[slot];
   if (!id) return;
-  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0 };
+  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0, far: 0 };
 }
 function releaseAim() {
   const a = aiming;
   aiming = null;
-  if (a) castSkill(a.slot, skillAim(a));
+  if (!a) return;
+  if (a.touch && a.far > CANCEL_DRAG && Math.hypot(a.dx, a.dy) < CANCEL_BACK) return void game.toast(`${NODE[a.id].name} put away`);
+  castSkill(a.slot, skillAim(a));
+}
+function cancelAim() {
+  if (!aiming) return false;
+  game.toast(`${NODE[aiming.id].name} put away`);
+  aiming = null;
+  skillGuide.hide();
+  return true;
 }
 addEventListener('pointermove', (e) => {
   if (!aiming || e.pointerId !== aiming.pointerId) return;
   aiming.dx = e.clientX - aiming.sx;
   aiming.dy = e.clientY - aiming.sy;
+  aiming.far = Math.max(aiming.far, Math.hypot(aiming.dx, aiming.dy));
 }, true);
 addEventListener('pointerup', (e) => { if (aiming && aiming.pointerId !== null && e.pointerId === aiming.pointerId) releaseAim(); }, true);
 addEventListener('pointercancel', (e) => { if (aiming && e.pointerId === aiming.pointerId) aiming = null; }, true);
@@ -1430,6 +1452,7 @@ const skillGuide = new SkillAim(scene);
 function updateSkillGuide() {
   const id = aiming?.id;
   const active = id && NODE[id]?.active;
+  skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
   if (!active || paused || panels.open || sheet.open || bigmap.open || journal.open) return void skillGuide.hide();
   const aim = skillAim(aiming), shape = skillShape(active, pickRank(id));
   const len = Math.hypot(aim.dx, aim.dz) || 1;
@@ -1442,8 +1465,16 @@ function updateSkillGuide() {
   if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
   skillGuide.show({
     from: { x: p.x, y: playerY, z: p.z }, to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
-    shape, colour: new THREE.Color(branchOf(NODE[id]).colour).getHex(), firstPerson: view.active, clock,
+    shape, colour: new THREE.Color(branchOf(NODE[id]).colour).getHex(), firstPerson: view.active, clock, reach: skillReach(id),
   });
+}
+
+// The world held still (the EX art, or Stillness): the view drains of colour for a moment.
+let stillTimer = 0;
+function holdStill(seconds) {
+  canvas.classList.add('time-stopped');
+  clearTimeout(stillTimer);
+  stillTimer = setTimeout(() => canvas.classList.remove('time-stopped'), seconds * 1000);
 }
 
 // Cast the active on a key of the skill bar, and turn to face where it went.
@@ -2112,7 +2143,8 @@ function step(dt) {
   // A magic staff or scepter in hand: click or hold LMB to cast long-range magic bolts.
   const magic = magicOf(game.held);
   if (magic && wantUse && swingCooldown <= 0 && !riding && game.canShoot) {
-    const aim = rangedAim();
+    // a rod that calls its blow down aims at the ground under the cursor, as a skill does
+    const aim = magic.fall ? skillAim(null, magic.range) : rangedAim();
     if (game.castWeapon(aim)) {
       firstPersonItem.startSwing('attack', 0.22);
       playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);

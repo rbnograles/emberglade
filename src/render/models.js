@@ -578,6 +578,10 @@ export function buildItemModels(world) {
   const bladeVox = (hilt, guard, blade, tip) => new Vox().box(1, 0, 1, 1, 3, 1, hilt).box(-1, 4, 1, 3, 4, 1, guard).box(1, 5, 1, 1, 15, 1, blade).set(1, 16, 1, tip).build(0.1);
   m.set('ember_staff', staffVox(0x4a2a1a, 0x8a5a34, 0xff6a1a, 0xffd24a));
   m.set('void_staff', staffVox(0x2a1e3d, 0x9a6fe0, 0x46336b, 0xe4c6ff));
+  // giant-slaying weapons: an iron-shod staff with a gold lance-head, and a rod caging a molten rock
+  m.set('giantbane_staff', new Vox().box(1, 0, 1, 1, 14, 1, 0x3a3f46).box(0, 14, 0, 2, 14, 2, IRON).box(0, 15, 0, 2, 16, 2, 0xffc24a).box(1, 17, 1, 1, 19, 1, 0xffe08a).set(1, 20, 1, 0xff5a3a).build(0.1));
+  m.set('meteor_rod', new Vox().box(1, 0, 1, 1, 12, 1, 0x4a2a1a).box(0, 12, 0, 2, 12, 2, 0x3a3f46).box(0, 13, 0, 2, 15, 2, 0x5a3a2a)
+    .set(0, 14, 1, 0xff7a2a).set(2, 13, 1, 0xffd24a).set(1, 15, 0, 0xff7a2a).set(1, 13, 2, 0xff5a1a).set(1, 16, 1, 0xffd24a).build(0.1));
   m.set('b_greatsword', bladeVox(0x5c3a20, 0xb8c0c8, 0x9a6fe0, 0xdfe6ee));
   m.set('a_runeblade', bladeVox(0x5c3a20, 0xf2c94c, 0xe0a040, 0xfff0a0));
   m.set('a_aether_staff', staffVox(0x5c3a20, 0xe0a040, 0x9a6fe0, 0xf4d8ff));

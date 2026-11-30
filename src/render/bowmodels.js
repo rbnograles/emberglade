@@ -62,6 +62,23 @@ function crossbow() {
   return v.build(0.1);
 }
 
+// The siege arbalest: a crossbow built for giants. A longer stock, a broad bow of dark steel in an iron
+// stirrup, a winch at the shoulder to crank it back, and a heavy bolt on the rail.
+function arbalest() {
+  const v = new Vox();
+  v.box(-9, 3, 0, 6, 3, 0, WOOD_DARK).box(-9, 4, 0, 6, 4, 0, WOOD);
+  v.box(-11, 1, 0, -9, 4, 0, WOOD_DARK).box(-12, 3, -1, -12, 3, 1, DARK_METAL).set(-12, 4, 0, IRON); // shoulder and winch
+  v.box(-4, 0, 0, -4, 2, 0, WOOD_DARK).set(-2, 2, 0, DARK_METAL);
+  const prod = [6, 6, 6, 6, 5, 5, 4, 3, 2];
+  for (let z = -8; z <= 8; z++) v.set(prod[Math.abs(z)], 5, z, Math.abs(z) <= 1 ? IRON : Math.abs(z) === 8 ? HORN : DARK_METAL);
+  const drawn = [null, -2, -1, -1, 0, 0, 1, 1];
+  for (let z = 1; z <= 7; z++) for (const s of [-1, 1]) v.set(drawn[z], 5, z * s, STRING);
+  v.box(-1, 5, 0, 5, 5, 0, WOOD_LIGHT).set(-2, 5, 0, DARK_METAL);
+  v.box(7, 2, 0, 8, 5, 0, IRON);
+  v.box(-2, 6, 0, 6, 6, 0, WOOD_LIGHT).box(7, 6, 0, 8, 6, 0, IRON).set(9, 6, 0, 0xffffff);
+  return v.build(0.1);
+}
+
 // What each kind of arrow looks like: its head and the bright tip of it, its fletching, and the band
 // painted round the shaft between the feathers.
 export const ARROW_LOOKS = {
@@ -91,6 +108,7 @@ export function addBowModels(m) {
   m.set('hunting_bow', huntingBow());
   m.set('longbow', longbow());
   m.set('crossbow', crossbow());
+  m.set('arbalest', arbalest());
   // arrows in the pack are a small bundle of three, so the icon reads at a glance
   for (const [id, look] of Object.entries(ARROW_LOOKS)) {
     m.set(id, addArrow(addArrow(addArrow(new Vox(), look, -4, 0), look, 4, 0), look, 0, 2).build(0.1));

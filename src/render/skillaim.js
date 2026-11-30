@@ -5,15 +5,20 @@ import * as THREE from 'three';
 // from the hand to the reticle. Let go and it is cast there.
 
 // How a kind of active is aimed, for the guide: 'self' (round the caster), 'line' (straight out
-// along the ground), 'bolt' (a straight flight at chest height), 'target' (lobbed onto a spot).
+// along the ground), 'bolt' (a straight flight at chest height), 'target' (lobbed onto a spot),
+// 'strip' (a band of ground from the caster, `width` across) and 'cone' (a wedge `arc` degrees wide).
+// pick: the value of a per-rank number at the rank held (an array otherwise).
 export function skillShape(active, pick = (v) => v) {
   if (!active) return { mode: 'self', radius: 1 };
+  const radius = pick(active.radius);
   switch (active.kind) {
-    case 'burst': return { mode: 'self', radius: active.radius ?? 2 };
-    case 'zone': return active.self ? { mode: 'self', radius: active.radius ?? 2 } : { mode: 'target', radius: active.radius ?? 1.5 };
+    case 'burst': return { mode: 'self', radius: radius ?? 2 };
+    case 'zone': return active.self ? { mode: 'self', radius: radius ?? 2 } : { mode: 'target', radius: radius ?? 1.5 };
     case 'dash': return { mode: 'line', length: pick(active.dist) ?? 6 };
-    case 'strike': return { mode: 'line', length: active.range ?? 4 };
-    case 'bolt': return { mode: 'bolt', length: active.range ?? 20, radius: active.radius ?? 0 };
+    case 'strike': return { mode: 'line', length: pick(active.range) ?? 4 };
+    case 'bolt': return { mode: 'bolt', length: pick(active.range) ?? 20, radius: radius ?? 0 };
+    case 'line': return { mode: 'strip', length: pick(active.length) ?? 10, width: pick(active.width) ?? 2 };
+    case 'cone': return { mode: 'cone', length: pick(active.range) ?? 8, arc: active.arc ?? 60 };
     case 'volley': return { mode: 'target', radius: 0 };
     case 'blink': return { mode: 'target', radius: 0, straight: true };
     case 'chain': case 'mark': return { mode: 'target', radius: 0 };
@@ -52,7 +57,24 @@ export class SkillAim {
     // the flight path: small cubes strung along it, drifting from the hand toward the mark
     this.dots = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), this.material, DOTS);
     this.dots.frustumCulled = false;
-    for (const o of [this.reticle, this.area, this.dots]) {
+    // a band of ground (a line skill): a faint fill with bright edges, laid along +x from the caster
+    const unitBar = () => flat(new THREE.PlaneGeometry(1, 1)).translate(0.5, 0, 0);
+    this.strip = new THREE.Group();
+    this.stripFill = new THREE.Mesh(unitBar(), this.soft);
+    this.stripEdges = [0, 1, 2].map(() => new THREE.Mesh(unitBar(), this.material));
+    this.strip.add(this.stripFill, ...this.stripEdges);
+    // a wedge (a cone skill): its fill, its rim and its two sides, rebuilt when its width changes
+    this.cone = new THREE.Group();
+    this.coneArc = null;
+    this.coneFill = new THREE.Mesh(new THREE.BufferGeometry(), this.soft);
+    this.coneRim = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
+    this.coneSides = [0, 1].map(() => new THREE.Mesh(unitBar(), this.material));
+    this.cone.add(this.coneFill, this.coneRim, ...this.coneSides);
+    // how far a targeted skill can be thrown: a faint circle round the caster
+    this.faint = mat();
+    this.faint.opacity = 0.35;
+    this.range = new THREE.Mesh(flat(new THREE.RingGeometry(0.985, 1, 96)), this.faint);
+    for (const o of [this.reticle, this.area, this.dots, this.strip, this.cone, this.range]) {
       o.renderOrder = 12;
       o.traverse((c) => (c.renderOrder = 12));
       this.group.add(o);
@@ -62,12 +84,66 @@ export class SkillAim {
 
   hide() { this.group.visible = false; }
 
+  // The wedge's geometry, for an arc of this many degrees (it changes only with the skill).
+  shapeCone(arc) {
+    if (this.coneArc === arc) return;
+    this.coneArc = arc;
+    const half = (arc * Math.PI) / 360;
+    this.coneFill.geometry.dispose();
+    this.coneRim.geometry.dispose();
+    this.coneFill.geometry = flat(new THREE.CircleGeometry(1, 32, -half, half * 2));
+    this.coneRim.geometry = flat(new THREE.RingGeometry(0.96, 1, 32, 1, -half, half * 2));
+    // rotation.y turns +x toward (cos, -sin): a side at angle a in the circle is a turn of a
+    this.coneSides[0].rotation.y = half;
+    this.coneSides[1].rotation.y = -half;
+  }
+
   // from: the caster { x, y, z } (feet). to: { x, y, z } on the ground where it lands. ahead: { x, z }
   // unit vector the way it goes. shape: skillShape(). colour: hex. firstPerson: no path is drawn.
-  show({ from, to, ahead, shape, colour, firstPerson, clock }) {
+  // reach: how far a targeted skill can be thrown, drawn as a circle round the caster.
+  show({ from, to, ahead, shape, colour, firstPerson, clock, reach = 0 }) {
     this.group.visible = true;
     this.material.color.setHex(colour);
     this.soft.color.setHex(colour);
+    this.faint.color.setHex(colour);
+    this.range.visible = shape.mode === 'target' && reach > 1;
+    if (this.range.visible) {
+      this.range.position.set(from.x, from.y + 0.05, from.z);
+      this.range.scale.setScalar(reach);
+    }
+    // a band or a wedge lies along the ground from the caster's feet toward the aim
+    const turn = Math.atan2(-ahead.z, ahead.x);
+    this.strip.visible = shape.mode === 'strip';
+    this.cone.visible = shape.mode === 'cone';
+    if (this.strip.visible || this.cone.visible) {
+      this.reticle.visible = this.area.visible = this.dots.visible = false;
+      const o = this.strip.visible ? this.strip : this.cone;
+      o.position.set(from.x, from.y + 0.08, from.z);
+      o.rotation.y = turn;
+      const len = shape.length, edge = 0.09;
+      if (this.strip.visible) {
+        const w = shape.width;
+        this.stripFill.scale.set(len, 1, w);
+        this.stripFill.position.set(0, 0, 0);
+        const [left, right, end] = this.stripEdges;
+        left.scale.set(len, 1, edge);
+        left.position.set(0, 0, -w / 2);
+        right.scale.set(len, 1, edge);
+        right.position.set(0, 0, w / 2);
+        end.scale.set(edge, 1, w);
+        end.position.set(len - edge, 0, 0);
+        end.rotation.y = 0;
+      } else {
+        this.shapeCone(shape.arc);
+        this.coneFill.scale.setScalar(len);
+        this.coneRim.scale.setScalar(len);
+        for (const s of this.coneSides) s.scale.set(len, 1, edge);
+      }
+      // the soft fill breathes a little, so it reads as live
+      this.soft.opacity = 0.12 + Math.sin(clock * 5) * 0.04;
+      return;
+    }
+    this.soft.opacity = 0.1;
     const self = shape.mode === 'self';
     // the reticle sits where it lands; round the caster for one that goes off where they stand
     const mark = self ? { x: from.x, y: from.y + 0.06, z: from.z }

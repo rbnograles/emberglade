@@ -39,6 +39,10 @@ export const RECIPES = [
   { out: 'storm_staff', n: 1, shapeless: ['crystal', 'pearl', 'gold_bar', 'stick'], station: 'workbench' },
   { out: 'ember_staff', n: 1, shapeless: ['emberglass', 'emberglass', 'crystal', 'stick'], station: 'workbench' },
   { out: 'void_staff', n: 1, shapeless: ['gloom_shard', 'gloom_shard', 'crystal', 'silver_bar', 'stick'], station: 'workbench' },
+  // weapons for the great creatures
+  { out: 'giantbane_staff', n: 1, shapeless: ['golem_core', 'silver_bar', 'crystal', 'crystal', 'stick'], station: 'workbench' },
+  { out: 'meteor_rod', n: 1, shapeless: ['emberglass', 'emberglass', 'gold_bar', 'crystal', 'stick'], station: 'workbench' },
+  { out: 'arbalest', n: 1, shapeless: ['crossbow', 'iron_bar', 'iron_bar', 'brute_tusk'], station: 'workbench' },
   { out: 'arrow', n: 4, shapeless: ['stone', 'stick', 'feather'], station: null },
   { out: 'fire_arrow', n: 4, shapeless: ['arrow', 'arrow', 'arrow', 'arrow', 'emberglass'], station: 'workbench' },
   { out: 'frost_arrow', n: 4, shapeless: ['arrow', 'arrow', 'arrow', 'arrow', 'rimeglass'], station: 'workbench' },
