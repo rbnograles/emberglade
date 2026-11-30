@@ -4,6 +4,7 @@ import { DIFFICULTIES, RULE_FIELDS, presetOf, difficultyName } from '../game/rul
 import { CLASSES } from '../game/classes.js';
 import { normalizeLook, randomName, cleanName } from '../game/looks.js';
 import { WORLD_TYPES, seedFrom } from '../world/worldtypes.js';
+import { MODE_NAMES, MODE_TEXT } from '../game/story.js';
 import { previewPixels } from '../world/preview.js';
 import { settings, saveSettings } from '../settings.js';
 import { drawFace } from './hud.js';
@@ -47,7 +48,7 @@ const entry = {
   },
 };
 
-const STEPS = ['Character', 'Difficulty', 'World', 'Rules', 'Begin'];
+const STEPS = ['Mode', 'Character', 'Difficulty', 'World', 'Rules', 'Begin'];
 const PREVIEW = 56; // pixels across a world thumbnail
 
 // What a set of rules means, in a few short lines.
@@ -287,7 +288,7 @@ export class FrontDoor {
       const text = el('div', 'fd-slot-text');
       text.append(el('b', '', `World ${n}`));
       if (info) {
-        text.append(el('span', '', describeSlot(info)), el('i', '', `${WORLD_TYPES[info.worldType]?.name ?? 'Classic Continents'} · ${difficultyName(info.difficulty)}`));
+        text.append(el('span', '', describeSlot(info)), el('i', '', `${WORLD_TYPES[info.worldType]?.name ?? 'Classic Continents'} · ${MODE_NAMES[info.mode]} · ${difficultyName(info.difficulty)}`));
       } else text.append(el('span', '', 'Empty'));
       row.append(text);
       if (info) {
@@ -327,6 +328,7 @@ export class FrontDoor {
       worldType: 'continents',
       seed: seedFrom(''),
       seedText: '',
+      mode: 'story',
     };
     this.step = 0;
     this.show('wizard');
@@ -357,7 +359,7 @@ export class FrontDoor {
     this.backButton.textContent = n === 0 ? 'Cancel' : 'Back';
     this.nextButton.textContent = n === STEPS.length - 1 ? 'Begin adventure' : 'Next';
     this.stepBody.dataset.step = STEPS[n].toLowerCase();
-    this.stepBody.replaceChildren(...[() => this.characterStep(), () => this.difficultyStep(), () => this.worldStep(), () => this.rulesStep(), () => this.summaryStep()][n]());
+    this.stepBody.replaceChildren(...[() => this.modeStep(), () => this.characterStep(), () => this.difficultyStep(), () => this.worldStep(), () => this.rulesStep(), () => this.summaryStep()][n]());
     this.stepBody.scrollTop = 0;
   }
 
@@ -365,6 +367,19 @@ export class FrontDoor {
     const head = el('div', 'fd-head');
     head.append(el('h2', '', title), el('p', 'fd-note', lead));
     return head;
+  }
+
+  modeStep() {
+    const d = this.draft, grid = el('div', 'fd-cards');
+    for (const id of ['story', 'exploration']) {
+      const card = button('fd-card' + (d.mode === id ? ' active' : ''), '', () => {
+        d.mode = id;
+        for (const other of grid.children) other.classList.toggle('active', other === card);
+      });
+      card.append(el('b', '', MODE_NAMES[id]), el('span', '', MODE_TEXT[id]));
+      grid.append(card);
+    }
+    return [this.heading('How do you want to begin?', "Either way, Hesper's story is out there to find."), grid];
   }
 
   characterStep() {
@@ -530,7 +545,12 @@ export class FrontDoor {
       grid.append(box);
       return box;
     };
-    const who = card('Character', 0), face = el('canvas', 'fd-face');
+    const start = card('Start', 0), startText = el('div'), startRow = el('div', 'fd-sum-row');
+    startText.append(el('b', '', MODE_NAMES[d.mode]), el('span', '', MODE_TEXT[d.mode]));
+    startRow.append(startText);
+    start.append(startRow);
+
+    const who = card('Character', 1), face = el('canvas', 'fd-face');
     face.width = face.height = 16;
     drawFace(c.look, face);
     const whoText = el('div');
@@ -539,7 +559,7 @@ export class FrontDoor {
     whoRow.append(face, whoText);
     who.append(whoRow);
 
-    const world = card('World', 2), map = el('canvas', 'fd-map');
+    const world = card('World', 3), map = el('canvas', 'fd-map');
     map.width = map.height = PREVIEW;
     this.drawPreviews([[d.worldType, map]], d.seed);
     const worldText = el('div');
@@ -548,7 +568,7 @@ export class FrontDoor {
     worldRow.append(map, worldText);
     world.append(worldRow);
 
-    const id = presetOf(d.rules), rules = card('Rules · ' + difficultyName(id), id === 'custom' ? 3 : 1), lines = el('ul');
+    const id = presetOf(d.rules), rules = card('Rules · ' + difficultyName(id), id === 'custom' ? 4 : 2), lines = el('ul');
     for (const line of ruleLines(d.rules)) lines.append(el('li', '', line));
     rules.append(lines);
 
@@ -578,7 +598,7 @@ export class FrontDoor {
     const d = this.draft, taken = slotInfo(d.slot);
     if (taken && !await ask({ title: `Replace World ${d.slot}?`, text: `${describeSlot(taken)} will be deleted, and this new world takes its place. This cannot be undone.`, yes: 'Replace it', no: 'Keep it', danger: true })) return;
     d.character.name = cleanName(d.character.name);
-    const setup = { slot: d.slot, seed: d.seed, worldType: d.worldType, difficulty: presetOf(d.rules), rules: d.rules, character: d.character };
+    const setup = { slot: d.slot, seed: d.seed, worldType: d.worldType, mode: d.mode, difficulty: presetOf(d.rules), rules: d.rules, character: d.character };
     if (!stashNewGame(setup)) return void ask({ title: 'Could not start', text: 'This browser is not letting the game store anything, so a new world cannot be made.' });
     // the look just made is where the next new character starts from
     settings.look = { ...d.character.look, outfit: null };

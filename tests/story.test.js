@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Worldgen } from '../src/world/worldgen.js';
 import { planCamp, friendlyGround, CAMP_RADIUS, CAMP_CLEAR_OF_SETTLEMENTS, CAMP_CLEAR_OF_LANDMARKS } from '../src/world/camp.js';
 import { LCELL } from '../src/world/landmarks.js';
@@ -6,6 +6,7 @@ import { Game } from '../src/game/game.js';
 import { BLOCK } from '../src/world/columns.js';
 import { HESPER_ID } from '../src/game/villagers.js';
 import { questMark } from '../src/render/characters.js';
+import { slotInfo } from '../src/game/save.js';
 
 const withCamp = (seed) => {
   const gen = new Worldgen(seed, 'continents');
@@ -252,5 +253,18 @@ describe('Hesper at her camp', () => {
     expect(g.villagers.preyNear({ x: h.x + 1, z: h.z, y: h.y }, 20)).toBe(null);
     g.villagers.hurt(h, 999);
     expect(g.villagers.list).toContain(h);
+  });
+});
+
+describe('save slots', () => {
+  it("name each world's mode, and call a world from before modes Exploration", () => {
+    const store = new Map([['emberglade-save-v1', JSON.stringify({ day: 2, mode: 'story' })], ['emberglade-save-v1-slot2', JSON.stringify({ day: 5 })]]);
+    vi.stubGlobal('localStorage', { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) });
+    try {
+      expect(slotInfo(1).mode).toBe('story');
+      expect(slotInfo(2).mode).toBe('exploration');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
