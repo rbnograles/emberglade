@@ -232,6 +232,9 @@ export function homesteadModels(m) {
     .box(7, 6, 0, 8, 7, 0, 0xa8b0b8).set(1, 2, 0, 0xf2c94c).set(4, 2, 0, 0xf2c94c), 0.1);
   add('parcel', new Vox().box(0, 0, 0, 5, 3, 4, (x, y, z) => ((x + z) % 3 ? 0xc9a56a : 0xb9955a))
     .box(0, 0, 2, 5, 3, 2, 0x8a5a34).box(2, 0, 0, 3, 3, 4, 0x8a5a34).box(2, 4, 2, 3, 4, 2, 0xb8433a), 0.1);
+  // a rolled map: a scroll of old paper tied with red cord, and a cross inked on it
+  add('treasure_map', new Vox().box(0, 0, 0, 7, 2, 2, (x, y, z) => ((x + y) % 3 ? 0xdcc690 : 0xcdb67d))
+    .box(0, 0, 0, 0, 2, 2, 0x8a5a34).box(7, 0, 0, 7, 2, 2, 0x8a5a34).box(3, 0, 0, 3, 2, 2, 0xb8433a).set(5, 3, 1, 0xb8433a), 0.1);
   const hull = () => new Vox().box(-5, 1, -2, 5, 1, 2, oak).box(-5, 2, -2, 5, 3, -2, honey)
     .box(-5, 2, 2, 5, 3, 2, honey).box(-5, 2, -1, -5, 3, 1, oak);
   add('hull', hull());

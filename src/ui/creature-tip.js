@@ -371,7 +371,7 @@ export function villagerTip(v, game, face = null) {
   const stats = [['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`]];
   if (rank) {
     stats.push(['Level', String(v.lv ?? 1)], ['Strikes', formatHealth(v.archer ? v.hit * 0.4 : v.hit)]);
-    stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.patrol ? 'Street patrol' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
+    stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.patrol ? 'Street patrol' : v.gate ? 'Village gate' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
   }
   const still = v.role === 'guildmaster' ? 'At the guild board' : v.role === 'elder' ? 'Waiting by the square' : 'Idle';
   const doing = hostile ? (v.chase || v.archer ? 'Hunting you' : 'After you') : v.stun > 0 ? 'Reeling' : v.doing ?? (v.moving ? (v.guard ? 'On patrol' : 'Walking') : v.guard ? 'On watch' : still);
@@ -399,7 +399,8 @@ export function villagerTip(v, game, face = null) {
 
   const color = hostile ? '#ff6a4a' : talker ? TALKER_COLOR : RANK_COLORS[v.rank] ?? '#b9e89a';
   let note = 'Press F to trade.';
-  if (heat) note = `Press F beside one of ${v.village}'s soldiers to pay the ${game.law.fine(v.castle)}-coin fine.`;
+  if (v.angry > 0) note = 'Angry with you for the blow. Leave them be and they will calm down.';
+  else if (heat) note = `Press F beside one of ${v.village}'s soldiers to pay the ${game.law.fine(v.castle)}-coin fine.`;
   else if (v.role === 'guildmaster') note = 'Press F to talk: guild jobs and rank trials.';
   else if (v.role === 'elder') note = 'Press F to talk: an Elder has long stories that need doing.';
   else if (v.castle) note = 'Breaking any of this castle will make you wanted. Press F to trade.';

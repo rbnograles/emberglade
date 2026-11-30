@@ -26,6 +26,7 @@ import { Waypoints } from './render/waypoints.js';
 import { RESTORATION } from './game/encounters.js';
 import { BigMap } from './ui/bigmap.js';
 import { whereTo } from './game/guide.js';
+import { openJobs, toggleJobs } from './ui/jobs.js';
 import { buildMenu } from './ui/menu.js';
 import { FrontDoor } from './ui/frontdoor.js';
 import { Creator } from './ui/creator.js';
@@ -526,6 +527,10 @@ game.on((type, data) => {
     bigmap.show(follow ? game.guide.follow(q) : whereTo(game, q));
   }
   if (type === 'guide') hud.refresh();
+  if (type === 'openjobs') {
+    openJobs(game); // All jobs, over the job list
+    sfx('ui');
+  }
   if (type === 'restored') {
     game.toast(RESTORATION);
     bigmap.show();
@@ -704,6 +709,9 @@ addEventListener('keydown', (e) => {
   } else if (e.code === K.journal) {
     journal.toggle();
     sfx('ui');
+  } else if (e.code === K.jobs) {
+    toggleJobs(game);
+    sfx('ui');
   } else if (SKILL_KEYS.some((k) => K[k] === e.code)) {
     beginAim(SKILL_KEYS.findIndex((k) => K[k] === e.code), null, e.code);
   }
@@ -871,12 +879,19 @@ function objectUseVerb(obj) {
 }
 
 // One of a castle's garrison while that castle wants you takes your fine; the guild master keeps
-// the Adventurers' Guild; an Elder has a story to tell; anyone else trades.
+// the Adventurers' Guild; an Elder has a story to tell; anyone else trades. One you struck will not
+// talk yet, and whoever does stops what they are doing while the window is open (see frame()).
 function villagerUse(v) {
   if (game.law.heat(v.castle)) return { label: `Pay fine (${game.law.fine(v.castle)})`, run: () => game.law.surrender(v) && hud.refresh() };
-  if (v.role === 'guildmaster') return { label: 'Talk', run: () => openGuild(game, game.guildPlace(v.id), v) };
-  if (v.role === 'elder') return { label: 'Talk', run: () => openElder(game, v) };
-  return { label: 'Trade', run: () => openTrade(game, v) };
+  const open = v.role === 'guildmaster' ? () => openGuild(game, game.guildPlace(v.id), v) : v.role === 'elder' ? () => openElder(game, v) : () => openTrade(game, v);
+  return {
+    label: v.role === 'guildmaster' || v.role === 'elder' ? 'Talk' : 'Trade',
+    run: () => {
+      if (v.angry > 0) return void game.toast(`${v.name} is in no mood to talk after what you did`);
+      game.villagers.talking = v;
+      open();
+    },
+  };
 }
 
 // Running gear or plating in hand goes onto a finished vehicle, and armor onto a saddled horse;
@@ -916,7 +931,7 @@ let tapHold = 0; // seconds a tapped tile stays the target before aiming goes ba
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touchMode = true; }, true);
 addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') touchMode = false; }, true);
 
-const USABLE = ['chart_table', 'guild_board', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'ruin_hearth', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to
@@ -1610,6 +1625,8 @@ function frame(now) {
   controllers.poll(dt, activePanel);
   view.updateBlocked(!!activePanel);
   firstPersonItem.group.visible = view.active && !activePanel;
+  // a conversation is over once its window (trade, guild or Elder: all dialog.trade) is gone
+  if (game.villagers.talking && !document.querySelector('dialog.trade')) game.villagers.talking = null;
   if (!paused) step(dt);
   refreshWorldTip();
   if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show

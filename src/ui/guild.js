@@ -2,7 +2,8 @@
 // and an Elder's window, with the chain they have to tell. The rules are in game/guild.js and
 // game/chains.js; this only shows them and passes on what is clicked.
 import { ITEMS } from '../game/items.js';
-import { RANK, RANKS, MAX_GUILD_QUESTS, rankIndex } from '../game/guild.js';
+import { RANK, RANKS, rankIndex } from '../game/guild.js';
+import { MAX_QUESTS } from '../game/quests.js';
 import { iconURL } from './icons.js';
 import { whereButton } from './where-button.js';
 
@@ -22,7 +23,7 @@ export function rankBadge(rank, cls = '') {
 }
 
 // What a quest pays: coins, experience, and merit toward the next rank.
-function payLine(game, q) {
+export function payLine(game, q) {
   const line = el('span', 'pay');
   const coin = el('img');
   coin.src = iconURL('coin');
@@ -37,13 +38,14 @@ function payLine(game, q) {
   return line;
 }
 
-function stateOf(game, q) {
+// How far along a job is, in a word or two.
+export function stateOf(game, q) {
   const [done, of] = game.quests.progress(q);
   return q.type === 'deliver' ? `Carry it to ${q.toName}` : q.type === 'track' ? 'Follow the map' : game.quests.ready(q) ? 'Done' : `${done}/${of}`;
 }
 
-// A modal window built afresh by draw() after every click.
-function windowed(cls, draw) {
+// A modal window built afresh by draw() after every click (the guild's, an Elder's, and the job menu).
+export function windowed(cls, draw) {
   document.querySelector('dialog.guild-window')?.remove();
   const dialog = el('dialog', 'relocation trade guild-window ' + cls);
   dialog.addEventListener('keydown', (e) => e.stopPropagation());
@@ -54,12 +56,15 @@ function windowed(cls, draw) {
     dialog.close();
     dialog.remove();
   };
+  dialog.tabIndex = -1;
   const redraw = () => {
     const foot = el('div', 'row-buttons');
     const shut = el('button', '', 'Close');
     shut.addEventListener('click', close);
     foot.append(shut);
     dialog.replaceChildren(...draw(redraw), foot);
+    // the button clicked is gone with the old contents: keep the keys in the window, not the world behind it
+    if (dialog.open && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
   };
   redraw();
   dialog.showModal();
@@ -118,7 +123,7 @@ export function openGuild(game, place, master = null) {
     // the guild quests carried: any board takes them in
     const mine = game.quests.list.filter((q) => q.guild && !q.trial);
     const carried = el('section', 'carried');
-    carried.append(el('h2', '', `Your guild quests · ${mine.length}/${MAX_GUILD_QUESTS}`));
+    carried.append(el('h2', '', `Your guild quests · ${mine.length} (all jobs ${game.quests.count}/${MAX_QUESTS})`));
     if (!mine.length) carried.append(el('p', 'rest', 'None yet. Take one from the board below.'));
     for (const q of mine) carried.append(questRow(game, q, redraw, true));
     if (gd.trial) carried.append(questRow(game, gd.trial, redraw, true));

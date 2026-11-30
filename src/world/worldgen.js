@@ -1,13 +1,13 @@
 import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
 import { CELL, planSettlement, castleGround } from './structures.js';
-import { LCELL, planLandmark, landmarkCovers } from './landmarks.js';
+import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
 import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
 import { surfaces, ceilingAbove } from './columns.js';
 import { seatLevel } from './worldstate.js';
-import { isTreasure, chestTier } from './chests.js';
+import { isTreasure, chestTier, CHEST_TIERS } from './chests.js';
 
 export const WATER_Y = -0.3;
 export const SWIM_DEPTH = 0.8; // water deeper than this (surface to bed) is swum, shallower is waded
@@ -21,6 +21,8 @@ const UNDER_ROCK = new Set(['pebble', 'stick', 'boulder']);
 // glowcap mushrooms, with crystal to find, and a little ore. [objectId, chance per tile]
 const CAVE = [['glowcap', 0.07], ['rock_crystal', 0.025], ['pebble', 0.03], ['stick', 0.01], ['boulder', 0.02], ['rock_coal', 0.015], ['rock_iron', 0.008]];
 const CAVE_ROOF = 4;
+export const LIGHT_RADIUS = 28; // how far a lighthouse's light keeps the night's creatures off
+export const RUIN_RADIUS = 12; // and a restored tower's
 const SIDES4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // The rock over open space as the world made it, before the player mined or laid anything.
 const naturalSlabs = (t) => (t.h0 !== undefined ? t.slabs0 : t.slabs);
@@ -38,6 +40,7 @@ export class Worldgen {
     this.ground = new Map();
     this.settlements = new Map(); // settlement grid square -> village, castle or null
     this.landmarks = new Map(); // landmark grid square -> lighthouse, ruin, pier or null
+    this.restored = new Set(); // keys of the ruined towers the player has restored
     this.noLandmarks = false; // set for a world saved before landmarks: its ground may already be built on
     // the highways between villages (none in a world saved before them, for the same reason)
     this.roads = new Roads((cx, cz) => {
@@ -230,6 +233,46 @@ export class Worldgen {
     return lm && landmarkCovers(lm, x, z) ? lm : null;
   }
 
+  // The ports within `radius` tiles, as places the people of a village are: { kind: 'port', key, name, x, z, radius, spots }.
+  portsNear(x, z, radius) {
+    return this.landmarksNear(x, z, radius).filter((lm) => lm.kind === 'port').map((lm) => lm.place ??= {
+      kind: 'port', key: 'port:' + lm.key, name: lm.name, x: lm.x, z: lm.z, radius: PORT_LENGTH, h: 0, spots: [lm.spot], cells: new Map(), landmark: lm,
+    });
+  }
+
+  // The buried treasure of a landmark: where its cache lies, { x, z }, or null. One a landmark, 10 to 24
+  // tiles from it in a hashed direction, on dry open ground. A pure function of the seed.
+  cacheFor(lm) {
+    if (lm.cache !== undefined) return lm.cache;
+    lm.cache = null;
+    for (let k = 0; k < 8 && !lm.cache; k++) {
+      const a = (hash2(lm.x, lm.z, this.seed + 640) + k / 8) * Math.PI * 2, r = 10 + hash2(lm.x, lm.z, this.seed + 641 + k) * 14;
+      const x = Math.round(lm.x + Math.cos(a) * r), z = Math.round(lm.z + Math.sin(a) * r), t = this.tile(x, z);
+      if (t.water || t.lava || t.ice || t.boiling || t.shore || t.land || t.settled || t.path || t.road || t.slabs) continue;
+      lm.cache = { x, z };
+    }
+    return lm.cache;
+  }
+
+  // The chest of a landmark's cache if it lies on this tile, as a world-grown object, or null.
+  cacheAt(x, z) {
+    for (const lm of this.landmarksNear(x, z, 26)) {
+      const c = this.cacheFor(lm);
+      if (c && c.x === x && c.z === z) return { t: 'treasure_chest', v: 0, tier: Math.min(CHEST_TIERS.length - 1, chestTier(this.seed, x, z) + 1) };
+    }
+    return null;
+  }
+
+  // Is this spot lit by a lighthouse, whose light keeps the night's creatures off the coast round it?
+  // A restored ruin (this.restored holds the keys of those the player has brought back) keeps a smaller circle.
+  litNear(x, z) {
+    for (const lm of this.landmarksNear(x, z, LIGHT_RADIUS)) {
+      const reach = lm.lit ? LIGHT_RADIUS : this.restored.has(lm.key) ? RUIN_RADIUS : 0;
+      if (reach && Math.hypot(lm.x - x, lm.z - z) <= reach) return true;
+    }
+    return false;
+  }
+
   // Every landmark whose anchor is within `radius` tiles (none in a world saved before landmarks).
   landmarksNear(x, z, radius) {
     const out = [];
@@ -417,6 +460,9 @@ export class Worldgen {
       t.obj = null;
       return null;
     }
+    // a landmark's buried treasure
+    const buried = this.noLandmarks ? null : this.cacheAt(x, z);
+    if (buried) return (t.obj = buried);
     let obj = null;
     if ((t.salt || !t.water) && !t.lava && !t.ice && !t.boiling && Math.hypot(x, z) > 2) {
       // the seabed has its own life, changing with depth

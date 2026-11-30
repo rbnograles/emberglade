@@ -805,7 +805,7 @@ export class BigMap {
       // lighthouses, ruined towers and piers, in teal
       for (const lm of g.gen.landmarksNear(this.cx, this.cz, Math.min(800, Math.hypot(reachX, reachZ)))) { // planned once each: not a whole continent at a time
         if (Math.abs(lm.x - this.cx) > reachX || Math.abs(lm.z - this.cz) > reachZ) continue;
-        this.marker(lm.x, lm.z, '#5fd0c4', lm.name);
+        this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? 'Restored Tower' : lm.name);
       }
     }
     // the job being followed, and the place a job was looked up for: a whole country gets a ring
@@ -815,7 +815,7 @@ export class BigMap {
       if (s.area) this.ring(s.x, s.z, s.color ?? '#ffd24a');
       this.marker(s.x, s.z, s.color ?? '#ffd24a', s.name, !!s.note);
     }
-    g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, 'Marker ' + (i + 1), true));
+    g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true));
     this.marker(p.x, p.z, '#ffffff', 'You');
   }
 }
