@@ -75,7 +75,7 @@ export function secondaryVerb(def) {
   if (def.food) return 'Eat';
   if (def.armor || def.outfit) return 'Wear';
   if (def.flask) return 'Drink';
-  if (def.vehicle) return def.vehicle === 'boat' || def.vehicle === 'submarine' ? 'Launch' : def.frame ? 'Set down' : 'Park';
+  if (def.vehicle) return ['boat', 'cutter', 'galleon', 'submarine'].includes(def.vehicle) ? 'Launch' : def.frame ? 'Set down' : 'Park';
   if (def.roof) return 'Roof over';
   if (def.floor) return 'Lay floor';
   if (def.place) return 'Place';
@@ -403,6 +403,8 @@ export class Hud {
       swim: 'Swimming: your energy drains. Hold Shift to dive',
       dive: 'Under water: watch your air. Space swims up',
       boat: 'Sailing. F to get off',
+      cutter: 'Sailing the cutter. F to get off',
+      galleon: 'Sailing the galleon: click to fire its guns. F to get off',
       submarine: 'Submarine: Shift dives, Space rises, F to get out',
       trail_cart: 'Driving the buggy. F to get off',
       motorbike: 'Riding the motorbike. F to get off',

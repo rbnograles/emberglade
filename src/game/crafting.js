@@ -137,6 +137,8 @@ export const RECIPES = [
   // set down in the world and the parts are fitted to it one after another (VEHICLES in game.js).
   { out: 'chassis', n: 1, pattern: ['I.I', 'WWW', 'I.I'], station: 'workbench' },
   { out: 'hull', n: 1, pattern: ['W.W', 'W.W', 'WWW'], station: 'workbench' },
+  { out: 'cutter_hull', n: 1, pattern: ['IWI', 'WIW', 'WWW'], station: 'workbench' },
+  { out: 'galleon_hull', n: 1, pattern: ['GIG', 'IWI', 'WWW'], station: 'workbench' },
   { out: 'pressure_hull', n: 1, pattern: ['III', 'IPI', 'III'], station: 'workbench' },
   { out: 'bike_frame', n: 1, pattern: ['I.I', 'III'], station: 'workbench' },
   { out: 'car_frame', n: 1, pattern: ['III', 'W.W', 'III'], station: 'workbench' },

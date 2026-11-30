@@ -12,11 +12,11 @@ Cargo runs give the sea a point, but the only ship is the little boat. Caves exi
 | Hold (crates) | 6 | 12 | 24 |
 | Hull points | 40 | 80 | 240 |
 | Weapons | none | none | two cannons |
-| Built from | hull, mast and sail, rudder, 2 oars, seat | cutter hull, 2 masts and sails, rudder, seat | galleon hull, 3 masts and sails, rudder, 2 cannons, seat |
+| Built from | hull, mast and sail, rudder, 2 oars, seat | cutter hull, 2 masts and sails, rudder, 2 oars, seat | galleon hull, 3 masts and sails, rudder, 2 cannons, seat |
 
 - Both are vehicles in `vehicle-rules.js` built from a frame and parts like the boat and the tank, with the same Vehicles-tab flow: set the frame down in the water, fit the parts one at a time. They need no fuel.
 - New items: `cutter_hull` (iron and wood) and `galleon_hull` (iron, wood and gold bars), crafted at a workbench. A port's harbourmaster also sells the frames, at a high price, and the cannons.
-- The galleon's cannons are the tank's gun (`tank.js`, `Game.fireCannon`): a click fires a shell on an arc from the ship's side nearest the aim, with the galleon's own numbers (reload 3 s, range 110). A shell that lands in water raises no crater; it hurts sea creatures in its blast, which is what the guns are for. The galleon is the only ship that can face a great sea creature.
+- The galleon's cannons are the tank's gun (`tank.js`, `Game.fireCannon`): a click fires a shell on an arc from the hull's edge toward the aim (the guns are drawn as a row along each side), with the galleon's own numbers (reload 3 s, range 110). A shell that lands in the sea bursts as it goes under, with no crater, and hurts sea creatures in its blast (it goes under water before it can touch a submerged one, so a shell is made to burst there), which is what the guns are for. The galleon is the only ship that can face a great sea creature.
 - A wreck's hold is lost as today: `damageVehicle` calls `cargoLost`.
 - Sculptures for both in `vehiclemodels.js`, drawn from parts so a half-built ship shows what is fitted.
 

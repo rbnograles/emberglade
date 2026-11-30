@@ -11,7 +11,7 @@ import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
-import { CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
+import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
@@ -82,7 +82,7 @@ export const UPGRADES = {
   horse_armor: { plate: 0.25 }, // barding for a horse or war horse (see armorMount)
 };
 const BARDED = ['horse', 'war_horse']; // the mounts horse armor fits
-const STEP_ON = ['boat', 'jetski']; // got on, not into
+const STEP_ON = ['boat', 'cutter', 'galleon', 'jetski']; // got on, not into
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground
@@ -4142,11 +4142,12 @@ export class Game {
     const state = this.vehicleStatus(v);
     if (state.disabled || state.empty) return null;
     this.aimCannon(at);
-    const from = { x: v.x + Math.cos(v.aim) * CANNON.muzzle, y: v.y + CANNON.height, z: v.z - Math.sin(v.aim) * CANNON.muzzle };
-    const shell = { ...from, ...launchVelocity(from, at, CANNON.speed), life: CANNON.life };
+    const gun = VEHICLES[v.kind].ship ? SHIP_CANNON : CANNON; // a galleon's guns are lighter than the tank's
+    const from = { x: v.x + Math.cos(v.aim) * gun.muzzle, y: v.y + gun.height, z: v.z - Math.sin(v.aim) * gun.muzzle };
+    const shell = { ...from, ...launchVelocity(from, at, gun.speed), life: gun.life, range: gun.range, power: gun.power ?? 1, ship: !!VEHICLES[v.kind].ship };
     this.shells.push(shell);
-    this.cannonReload = CANNON.reload;
-    this.burnFuel(v, CANNON.fuel / VEHICLES[v.kind].fuelPerMetre);
+    this.cannonReload = gun.reload;
+    if (VEHICLES[v.kind].fuelPerMetre) this.burnFuel(v, gun.fuel / VEHICLES[v.kind].fuelPerMetre);
     this.record('tankfire');
     this.emit('tankfire', { x: from.x, y: from.y, z: from.z, aim: v.aim });
     return shell;
@@ -4160,10 +4161,14 @@ export class Game {
     const p = this.player, bodies = this.arrowTargets();
     for (const s of [...this.shells]) {
       const hit = fly(s, dt, (pt) => bodies.find((b) => inBody(pt, b) && this.stillThere(b)) ?? this.arrowStop(pt));
-      if (!hit && s.life > 0 && Math.hypot(s.x - p.x, s.z - p.z) < CANNON.range) continue;
+      if (!hit && s.life > 0 && Math.hypot(s.x - p.x, s.z - p.z) < (s.range ?? CANNON.range)) continue;
       this.shells.splice(this.shells.indexOf(s), 1);
-      if (hit === 'lost') this.emit('shellsplash', { x: s.x, y: s.y, z: s.z, lava: this.gen.tile(Math.floor(s.x), Math.floor(s.z)).lava });
-      else if (hit) this.blast(s.x, s.y, s.z);
+      const tile = this.gen.tile(Math.floor(s.x), Math.floor(s.z));
+      if (hit === 'lost') {
+        this.emit('shellsplash', { x: s.x, y: s.y, z: s.z, lava: tile.lava });
+        // a ship's shell bursts as it goes under, where the sea's creatures are (the water spares the ground)
+        if (s.ship && tile.water && !tile.lava) this.blast(s.x, s.y, s.z, s.power);
+      } else if (hit) this.blast(s.x, s.y, s.z, s.power ?? 1);
     }
   }
 
@@ -4173,7 +4178,7 @@ export class Game {
   // any blow does, the hull taking most of it and the crew the rest, judged from the nearest side
   // of the hull. A vehicle standing empty nearby takes the whole blow, there being nobody inside
   // to share it (a saddled mount too). Built things, settlements and water are spared.
-  blast(x, y, z) {
+  blast(x, y, z, scale = 1) {
     const R = CANNON.radius;
     for (let tz = Math.floor(z - R); tz <= Math.floor(z + R); tz++) {
       for (let tx = Math.floor(x - R); tx <= Math.floor(x + R); tx++) {
@@ -4188,7 +4193,7 @@ export class Game {
     }
     for (const b of this.arrowTargets()) {
       const d = Math.hypot(b.x - x, b.z - z, Math.max(0, b.y - y, y - b.y - b.h));
-      const power = blastPower(d, R) * this.damageScale;
+      const power = blastPower(d, R) * this.damageScale * scale;
       if (power <= 0) continue;
       const flat = Math.hypot(b.x - x, b.z - z) || 1, kx = (b.x - x) / flat, kz = (b.z - z) / flat;
       if (b.enemy) this.woundEnemy(b.enemy, power, null, kx, kz, 0.6, 8);
@@ -4198,11 +4203,11 @@ export class Game {
     }
     const p = this.player, v = this.vehicle, above = (foot, tall) => Math.max(0, foot - y, y - foot - tall);
     const near = v ? Math.hypot(footprintDistance(v, x, z), above(v.y, HULL_HEIGHT)) : Math.hypot(p.x - x, p.z - z, above(p.y, PLAYER_HEIGHT));
-    const own = blastPower(near, R);
+    const own = blastPower(near, R) * scale;
     if (own > 0) this.hurt(own, { x, z });
     for (const parked of [...this.vehicles]) {
       if (parked === v) continue;
-      const power = blastPower(Math.hypot(footprintDistance(parked, x, z), above(parked.y, HULL_HEIGHT)), R);
+      const power = blastPower(Math.hypot(footprintDistance(parked, x, z), above(parked.y, HULL_HEIGHT)), R) * scale;
       if (power > 0) this.damageVehicle(power, { x, z }, parked);
     }
     this.record('shellburst');

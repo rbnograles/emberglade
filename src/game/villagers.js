@@ -76,7 +76,7 @@ ROLES.elder = { title: 'Elder', buys: [], sells: [] };
 ROLES.harbourmaster = {
   title: 'Harbourmaster',
   buys: [['raw_fish', 3, 2], ['kelp', 4, 1], ['pearl', 1, 6], ['coral', 2, 3]],
-  sells: [['cooked_fish', 1, 3], ['flask', 1, 6], ['torch', 4, 2], ['oar', 1, 6], ['sail', 1, 14]],
+  sells: [['cooked_fish', 1, 3], ['flask', 1, 6], ['torch', 4, 2], ['oar', 1, 6], ['sail', 1, 14], ['cutter_hull', 1, 90], ['galleon_hull', 1, 320], ['cannon', 1, 120]],
 };
 export const GUILD_HALL = [7, 6]; // where the guild master stands in a castle: in the barracks, by the board
 const ELDER_SPOT = [0, 3]; // and the Elder, on the village street south of the square
