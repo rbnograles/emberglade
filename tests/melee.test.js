@@ -44,11 +44,13 @@ describe('melee target picking', () => {
     expect(foe?.soldier).toBe(soldier);
   });
 
-  it('leaves the king alone while the castle is at peace', () => {
+  it('strikes the king at peace only when picked out under the cursor, never by an assisted swing', () => {
     const { g } = roused(0); // no stars: nobody is hostile
     const king = g.villagers.list.find((v) => v.rank === 'king');
     standBy(g, king);
-    expect(meleeFoe(g, { px: king.x, pz: king.z })).toBe(null);
+    expect(meleeFoe(g, { px: king.x, pz: king.z })?.soldier).toBe(king); // a deliberate blow
+    expect(meleeFoe(g, null)).toBe(null); // nothing under the cursor
+    expect(meleeFoe(g, { px: king.x + 5, pz: king.z }, 0)).toBe(null); // an assisted swing passes him by
   });
 
   it('leaves the king alone out of melee reach, even when hostile', () => {

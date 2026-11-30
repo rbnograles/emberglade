@@ -846,7 +846,10 @@ function interact() {
   // garrison while that castle wants you takes your fine instead.
   const villager = game.villagers.near();
   if (villager && game.law.heat(villager.castle)) return void (game.law.surrender(villager) && hud.refresh());
-  // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades
+  // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades.
+  // Whoever it is stops what they are doing for as long as the window is open (see frame()).
+  if (villager?.angry > 0) return void game.toast(`${villager.name} is in no mood to talk after what you did`);
+  if (villager) game.villagers.talking = villager;
   if (villager?.role === 'guildmaster') return void openGuild(game, game.guildPlace(villager.id), villager);
   if (villager?.role === 'elder') return void openElder(game, villager);
   if (villager) return void openTrade(game, villager);
@@ -1604,6 +1607,8 @@ function frame(now) {
   controllers.poll(dt, activePanel);
   view.updateBlocked(!!activePanel);
   firstPersonItem.group.visible = view.active && !activePanel;
+  // a conversation is over once its window (trade, guild or Elder: all dialog.trade) is gone
+  if (game.villagers.talking && !document.querySelector('dialog.trade')) game.villagers.talking = null;
   if (!paused) step(dt);
   refreshWorldTip();
   if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show

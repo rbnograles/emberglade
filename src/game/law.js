@@ -31,8 +31,10 @@ export class Law {
 
   fine(key) { return FINE_PER_STAR * this.heat(key); }
 
-  // Is this one of a castle's garrison, out to get the player?
+  // Is this one of a castle's garrison out to get the player, or anyone the player has struck and who
+  // has turned on them (Villagers.provoked)?
   hostile(v) {
+    if (v?.angry > 0) return true;
     const h = this.heat(v?.castle);
     return h > 0 && (!!v.archer || h >= (RANKS[v.rank]?.joins ?? Infinity));
   }
