@@ -1,4 +1,4 @@
-import { ITEMS, ARMOR_SLOTS } from '../game/items.js';
+import { ITEMS, ARMOR_SLOTS, ARMOR_SHOWN } from '../game/items.js';
 import { OUTFITS, RARITIES } from '../game/outfits.js';
 import { STATS } from '../game/progress.js';
 import { gearBonus, gearRank, nextGearUpgrade } from '../game/gear.js';
@@ -43,10 +43,11 @@ export function sortClothing(recipes, ready = new Map()) {
   return [...armor, ...outfits];
 }
 
-// The worn area of the inventory: the four protective slots, then the separate Outfit slot.
+// The worn area of the inventory: the protective slots head to toe and the bag (index: the armor slot
+// each one is), then the separate Outfit slot.
 export function wornView({ armor, outfit }) {
   return {
-    armor: ARMOR_SLOTS.map((label, i) => ({ label, slot: armor[i] ?? null })),
+    armor: ARMOR_SHOWN.map((index) => ({ label: ARMOR_SLOTS[index], slot: armor[index] ?? null, index })),
     outfit: { label: 'Outfit', slot: outfit ?? null, empty: 'Nothing worn as an outfit. Its perk is active while worn; change its look in Character.' },
   };
 }

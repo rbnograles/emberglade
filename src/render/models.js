@@ -4,6 +4,7 @@ import { addFieldModels, addFieldItemModels } from './fieldmodels.js';
 import { addBowModels } from './bowmodels.js';
 import { addVehicleModels } from './vehiclemodels.js';
 import { addMountModels } from './mounts.js';
+import { addArmourModels } from './armour-models.js';
 import { KEEPERS, carvingId } from '../game/keepers.js';
 import { keeperModel } from './keeper-models.js';
 import { Vox } from './voxel.js';
@@ -502,6 +503,7 @@ export function buildItemModels(world) {
   m.set('heat_hood', hat(CRYSTAL, 'hood'));
   m.set('heat_suit', tunic(CRYSTAL, 'crystal'));
   m.set('heat_boots', boots(CRYSTAL, 'crystal'));
+  addArmourModels(m);
   m.set('woven_bag', bag(STRAW, 0));
   m.set('trail_pack', bag(0x8a5a34, 1));
   m.set('large_bag', bag(0x5f7a4a, 2));

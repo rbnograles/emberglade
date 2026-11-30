@@ -9,6 +9,7 @@ import { ITEMS } from './items.js';
 
 export const MANA_REFILL = 30; // seconds for an empty mana bar to fill
 export const DEATHLESS_EVERY = 300; // seconds between two saves by Deathless
+export const UNBROKEN_EVERY = 60; // seconds between two saves by Unbroken (an EX art)
 const DASH_TIME = 0.2; // seconds a dash takes
 const BURN_SHARE = 0.15; // a skill's fire burns for this share of its hit, every second
 
@@ -17,6 +18,7 @@ export class Actives {
     this.game = game;
     this.cool = Object.fromEntries(Object.entries(saved?.cool ?? {}).filter(([id, t]) => NODE[id]?.active && Number.isFinite(t) && t > 0));
     this.deathless = Number.isFinite(saved?.deathless) ? Math.max(0, saved.deathless) : 0;
+    this.unbroken = Number.isFinite(saved?.unbroken) ? Math.max(0, saved.unbroken) : 0;
     this.buffs = []; // { id, t, time, mods, heal }: heal is health a second, for a heal over time
     this.ward = null; // { left, t }
     this.phoenix = null; // { t, rise }
@@ -25,7 +27,7 @@ export class Actives {
     this.zones = []; // ground being struck: { id, x, z, r, t, every, wait, power, single, self, burn, ranged, look }
   }
 
-  toJSON() { return { cool: { ...this.cool }, deathless: this.deathless }; }
+  toJSON() { return { cool: { ...this.cool }, deathless: this.deathless, unbroken: this.unbroken }; }
 
   // ---- what is in force ----
   buffMod(key) { return this.buffs.reduce((sum, b) => sum + (b.mods[key] ?? 0), 0); }
@@ -41,7 +43,7 @@ export class Actives {
   // Why this active cannot be cast now, or '' when it can.
   blocker(id) {
     const g = this.game, node = NODE[id], a = node?.active;
-    if (!a || !this.rank(id)) return 'Not learned';
+    if (!a || !this.rank(id)) return node?.granted ? 'Granted at guild rank EX' : 'Not learned';
     if (this.left(id) > 0) return `${node.name} is ready in ${Math.ceil(this.left(id))} s`;
     if ((g.player.mana ?? 0) < this.manaCost(id)) return `Not enough mana for ${node.name}`;
     if (!g.canShoot) return g.vehicle ? 'Not from a vehicle' : 'Not under water';
@@ -241,7 +243,8 @@ export class Actives {
     else if (b.animal && amount > 0) g.wildlife.hit(b.animal, amount, false);
   }
 
-  // A blow is about to make the character faint: Phoenix heart, or else Deathless, may save them.
+  // A blow is about to make the character faint: Phoenix heart, or else Unbroken, or else Deathless,
+  // may save them.
   // Returns true when it was turned aside.
   saveFromFainting() {
     const g = this.game, p = g.player;
@@ -250,6 +253,13 @@ export class Actives {
       this.phoenix = null;
       g.toast('Phoenix heart! You rise again');
       g.emit('skill', { id: 'phoenix_rise', kind: 'phoenix', look: 'phoenix', x: p.x, z: p.z, r: 3 });
+      return true;
+    }
+    if (g.mod('unbroken') && this.unbroken <= 0) {
+      p.health = g.maxHealth;
+      this.unbroken = UNBROKEN_EVERY;
+      g.toast('Unbroken! A rank EX adventurer does not fall');
+      g.emit('skill', { id: 'ex_unbroken', kind: 'phoenix', look: 'phoenix', x: p.x, z: p.z, r: 4 });
       return true;
     }
     if (g.mod('deathless') && this.deathless <= 0) {
@@ -281,6 +291,7 @@ export class Actives {
     const g = this.game, p = g.player;
     for (const id of Object.keys(this.cool)) if ((this.cool[id] -= dt) <= 0) delete this.cool[id];
     if (this.deathless > 0) this.deathless = Math.max(0, this.deathless - dt);
+    if (this.unbroken > 0) this.unbroken = Math.max(0, this.unbroken - dt);
     p.mana = Math.min(g.maxMana, (p.mana ?? g.maxMana) + (dt * g.maxMana * (1 + g.mod('manaRegen'))) / MANA_REFILL);
     // healing over time: from buffs, and Evergreen whatever the stomach says
     const regen = this.buffs.reduce((s, b) => s + b.heal, 0) + g.mod('evergreen') * g.maxHealth;

@@ -1,13 +1,14 @@
-import { SETS } from '../game/sets.js';
+import { SETS, PART_PIECES } from '../game/sets.js';
 import { STATS } from '../game/progress.js';
 
 export const hexOf = (n) => '#' + n.toString(16).padStart(6, '0');
 
-// The two bonus lines of a set; `tier` (0, 2 or 3) says which are in force.
+// The two bonus lines of a set; `tier` (pieces in force: 0, PART_PIECES or all of them) says which apply.
 export function setLines(set, tier = 0) {
+  const all = set.pieces.length;
   return [
-    { text: `2 pieces: +${set.two.value} ${STATS[set.two.stat].name}`, active: tier >= 2 },
-    { text: `3 pieces: +${set.full.value} ${STATS[set.full.stat].name} · ${set.full.passiveText}`, active: tier >= 3 },
+    { text: `${PART_PIECES} pieces: +${set.part.value} ${STATS[set.part.stat].name}`, active: tier >= PART_PIECES },
+    { text: `${all} pieces: +${set.full.value} ${STATS[set.full.stat].name} · ${set.full.passiveText}`, active: tier >= all },
   ];
 }
 
@@ -17,7 +18,7 @@ export function setView(progress) {
   return progress.map((p) => {
     const set = SETS[p.id];
     return {
-      id: p.id, name: set.name, count: p.count, total: p.total, tier: p.tier, complete: p.tier === 3,
+      id: p.id, name: set.name, count: p.count, total: p.total, tier: p.tier, complete: p.complete,
       colour: hexOf(set.colour), status: `${p.count}/${p.total}`, text: set.text, lines: setLines(set, p.tier),
     };
   });

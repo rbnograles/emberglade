@@ -71,8 +71,9 @@ describe('worn gear on the character', () => {
     wearOn(g, HEAD, 'copper_helmet', 2); // +5 strength
     wearOn(g, BODY, 'copper_chestplate'); // +3 vitality
     wearOn(g, FEET, 'leather_boots'); // +2 agility
-    expect(g.gearStats).toEqual({ vitality: 3, endurance: 0, hardiness: 0, strength: 5, agility: 2, fortitude: 0, spirit: 0, precision: 0 });
-    // the two copper pieces also make half a copper set: +1 strength, kept apart from gear
+    wearOn(g, ARMOR_SLOTS.indexOf('arms'), 'copper_gauntlets'); // +3 precision
+    expect(g.gearStats).toEqual({ vitality: 3, endurance: 0, hardiness: 0, strength: 5, agility: 2, fortitude: 0, spirit: 0, precision: 3 });
+    // the three copper pieces also make the first part of a copper set: +1 strength, kept apart from gear
     expect(g.setStats.strength).toBe(1);
     expect(g.effectiveStats.strength).toBe(base.strength + 5 + 1);
     expect(g.progress.stats).toEqual(base);

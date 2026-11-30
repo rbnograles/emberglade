@@ -1,13 +1,17 @@
-// The Adventurers' Guild: ranks from F to SSS, the boards of quests in every castle hall and village
-// square, promotion trials, and what guild work pays. The quests themselves live with every other job
-// in game.quests (ids 'guild:…'); this keeps the rank, the merit toward the next one, and which board
-// quests are gone for the day.
+// The Adventurers' Guild: ranks from F to SSS and EX above them all, the boards of quests in every
+// castle hall and village square, promotion trials, and what guild work pays. Rank EX also grants
+// the EX arts (skilltree.js), held by Progress for as long as the rank is. The quests themselves
+// live with every other job in game.quests (ids 'guild:…'); this keeps the rank, the merit toward
+// the next one, and which board quests are gone for the day.
 import { hash2 } from '../core/noise.js';
 import { ITEMS } from './items.js';
 import { xpToNext, MAX_LEVEL } from './progress.js';
 import { TIER_NAMES, TIER_LEVEL, WANDERER_OF } from './mythics.js';
+import { EX_ARTS } from './skilltree.js';
+import { RANK_SET, rankSetPieces } from './armour.js';
 
-export const RANKS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
+export const RANKS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX'];
+export const TOP_RANK = 'EX';
 // level: needed to be promoted to it. merit: quests of the rank below it to finish first. fee: coins
 // paid on promotion. purse: what one of its quests pays, before the kind of quest is reckoned in.
 export const RANK = {
@@ -20,6 +24,7 @@ export const RANK = {
   S: { level: 300, merit: 15, fee: 4000, purse: 600, colour: '#f2c94c' },
   SS: { level: 500, merit: 18, fee: 10000, purse: 1200, colour: '#ff7a3a' },
   SSS: { level: 800, merit: 20, fee: 25000, purse: 2500, colour: '#ff3a6a' },
+  EX: { level: 1000, merit: 25, fee: 100000, purse: 5000, colour: '#f4d8ff' },
 };
 export const rankIndex = (r) => RANKS.indexOf(r);
 export const nextRank = (r) => RANKS[rankIndex(r) + 1] ?? null;
@@ -56,6 +61,7 @@ export const ASKS = {
   S: { slay: ['mythical', 1], fetch: [['diamond', 2], ['pearl', 4], ['emberglass', 8], ['rimeglass', 8]], hunt: { territory: 'mythical' } },
   SS: { slay: ['mythical', 2], fetch: [['starmetal_ore', 6], ['diamond', 4], ['golem_core', 4]], hunt: { territory: 'mythical', any: true } },
   SSS: { slay: ['mythical', 3], fetch: [['starmetal_bar', 6], ['diamond', 8], ['golem_core', 6]], hunt: { territory: 'absolute', any: true } },
+  EX: { slay: ['mythical', 5], fetch: [['starmetal_bar', 10], ['diamond', 12], ['golem_core', 8], ['pearl', 12]], hunt: { territory: 'absolute', any: true } },
 };
 
 // The trial for promotion to each rank: a slay of a tier, or a hunt (falling back to a slay of its
@@ -69,6 +75,7 @@ export const TRIALS = {
   S: { hunt: { territory: 'mythical' }, slay: ['mythical', 1] },
   SS: { slay: ['mythical', 3] },
   SSS: { slay: ['mythical', 5] },
+  EX: { hunt: { territory: 'absolute' }, slay: ['absolute', 1] }, // the Unmade Titan, near the hall or anywhere
 };
 
 const number = (text) => {
@@ -76,12 +83,14 @@ const number = (text) => {
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
   return h;
 };
+// A creature's name after a verb: 'the Hydra', but 'The Unmade Titan' keeps its own article.
+const theName = (name) => (/^The /.test(name) ? name : 'the ' + name);
 const tierWords = (tier, n) => (tier === 'common' ? `${n} creature${n === 1 ? '' : 's'}` : `${n} creature${n === 1 ? '' : 's'} of the ${TIER_NAMES[tier]} tier or above`);
 
 export class Guild {
   constructor(game, saved) {
     this.game = game;
-    this.rank = RANKS.includes(saved?.rank) ? saved.rank : 'F';
+    this.rank = RANKS.includes(saved?.rank) ? saved.rank : 'F'; // grants the EX arts, at EX
     this.merit = Math.max(0, Math.floor(saved?.merit ?? 0));
     this.done = Math.max(0, Math.floor(saved?.done ?? 0)); // guild quests finished, all told
     // board key -> { day, gone: [slots taken or finished that day] }
@@ -90,6 +99,13 @@ export class Guild {
 
   toJSON() { return { rank: this.rank, merit: this.merit, done: this.done, boards: this.boards }; }
 
+  // The rank held. The EX arts come and go with the top rank, however it is set.
+  get rank() { return this._rank; }
+  set rank(r) {
+    this._rank = r;
+    this.game.progress?.grant(r === TOP_RANK);
+  }
+
   get index() { return rankIndex(this.rank); }
   get xpBonus() { return this.index * XP_PER_RANK; }
   get next() { return nextRank(this.rank); }
@@ -97,13 +113,14 @@ export class Guild {
   // Can a quest of this rank be taken? At most one rank above the player's own.
   canTake(rank) { return rankIndex(rank) <= this.index + 1; }
 
-  // What a quest of this rank, done, adds toward the next rank: one at the player's rank, two above it.
-  meritFor(rank) { return rankIndex(rank) > this.index ? 2 : rankIndex(rank) === this.index ? 1 : 0; }
+  // What a quest of this rank, done, adds toward the next rank: one at the player's rank, two above it,
+  // and nothing once there is no rank left to rise to.
+  meritFor(rank) { return !this.next ? 0 : rankIndex(rank) > this.index ? 2 : rankIndex(rank) === this.index ? 1 : 0; }
 
   // What stands between the player and the trial for the next rank, or '' when it is open to them.
   trialBlocker() {
     const next = this.next;
-    if (!next) return 'There is no rank above SSS';
+    if (!next) return `There is no rank above ${this.rank}`;
     const need = RANK[next];
     if (this.merit < need.merit) return `Finish ${need.merit - this.merit} more ${this.rank}-rank quest${need.merit - this.merit === 1 ? '' : 's'} first`;
     if (this.game.progress.level < need.level) return `Reach level ${need.level} first`;
@@ -133,7 +150,8 @@ export class Guild {
     return q;
   }
 
-  // Hand in a finished trial and pay the fee: the player goes up a rank. Returns true when promoted.
+  // Hand in a finished trial and pay the fee: the player goes up a rank and is given that rank's armour
+  // set (armour.js), which must fit in the pack. Returns true when promoted.
   promote() {
     const g = this.game, q = this.trial, next = this.next;
     if (!q || !next || !g.quests.ready(q)) return false;
@@ -142,12 +160,25 @@ export class Guild {
       g.toast(`The fee for rank ${next} is ${fee} coins`);
       return false;
     }
+    const gift = rankSetPieces(next).map((id) => [id, 1]);
     g.inv.remove('coin', fee);
+    if (!g.fitsInPack(gift)) {
+      g.inv.add('coin', fee);
+      g.toast(`Make room in your pack for the rank ${next} armour: ${gift.length} free places`);
+      return false;
+    }
+    for (const [id, n] of gift) g.inv.add(id, n);
     g.quests.active.delete(q.id);
     this.rank = next;
     this.merit = 0;
     g.gainXp(q.xp);
-    g.toast(`You are now a rank ${next} adventurer! Every rank brings ${Math.round(XP_PER_RANK * 100)}% more experience`);
+    if (next === TOP_RANK) {
+      for (const art of EX_ARTS) g.progress.toBar(art.id); // the EX arts that are cast go on free keys
+      g.player.health = g.maxHealth; // Sovereign has just doubled both
+      g.player.mana = g.maxMana;
+      g.toast('You are rank EX, the highest there is! The EX arts are yours: see them in the character sheet (K)');
+    } else g.toast(`You are now a rank ${next} adventurer! Every rank brings ${Math.round(XP_PER_RANK * 100)}% more experience`);
+    if (RANK_SET[next]) g.toast(`The guild gives you the ${RANK_SET[next].name} armour set. Wear all five pieces: ${RANK_SET[next].passiveText.toLowerCase()}`);
     g.emit('inv');
     g.emit('quest', { quest: q, state: 'done' });
     g.emit('guildrank', { rank: next });
@@ -206,12 +237,12 @@ export class Guild {
     const qs = this.game.quests, from = { id: place.key, home: { x: place.x, z: place.z }, name: place.name, village: place.name };
     if (hunt.territory) {
       const t = qs.territoryHunt(from, roll, hunt.territory, !hunt.any, true);
-      if (t) return { ...t, text: `Hunt the ${t.name} (${TIER_NAMES[t.tier]}) in its territory, marked on your map` };
+      if (t) return { ...t, text: `Hunt ${theName(t.name)} (${TIER_NAMES[t.tier]}) in its territory, marked on your map` };
       if (!hunt.or) return null;
     }
     const kind = WANDERER_OF[hunt.lair ?? hunt.or];
     const lair = qs.lairFor(from.home, kind, roll);
-    return lair && { ...lair, text: `Hunt the ${lair.name} (${TIER_NAMES[lair.tier]}) at its lair, ${lair.far} tiles to the ${lair.way}` };
+    return lair && { ...lair, text: `Hunt ${theName(lair.name)} (${TIER_NAMES[lair.tier]}) at its lair, ${lair.far} tiles to the ${lair.way}` };
   }
 
   deliverFor(place, roll) {

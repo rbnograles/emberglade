@@ -12,7 +12,7 @@ export const STEP_SHARE = 0.15; // each step: this much of a level
 export const END_SHARE = 2; // the end of the chain: two levels
 export const END_PURSE = 5; // and the rank's purse five times over
 // the gear the end of a chain gives, by the rank it was told at
-export const GEAR = { F: 'copper_sword', E: 'iron_sword', D: 'iron_chestplate', C: 'silver_sword', B: 'gold_sword', A: 'diamond_sword', S: 'diamond_chestplate', SS: 'starmetal_sword', SSS: 'starmetal_chestplate' };
+export const GEAR = { F: 'copper_sword', E: 'iron_sword', D: 'iron_chestplate', C: 'silver_sword', B: 'gold_sword', A: 'diamond_sword', S: 'diamond_chestplate', SS: 'starmetal_sword', SSS: 'starmetal_chestplate', EX: 'starmetal_helmet' };
 
 // The stories. Each step names a kind of step and the words that go with it; {place} is the Elder's village.
 export const STORIES = [

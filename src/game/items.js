@@ -2,8 +2,10 @@ import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 // tool/power: what it harvests. food: hunger restored. place: object id it becomes. stack: max per slot.
 import { KEEPERS, carvingId, carvingName } from './keepers.js';
 import { OUTFIT_LIST } from './outfits.js';
+import { ARMOUR_ITEMS } from './armour.js';
 
 export const ITEMS = {
+  ...ARMOUR_ITEMS, // arm and leg pieces for every family, and the guild's rank sets
   ...Object.fromEntries(KEEPERS.map(k => [carvingId(k), { name: carvingName(k), place: carvingId(k), hint: 'RMB: place your keeper carving' }])),
   ...Object.fromEntries(OUTFIT_LIST.map((outfit) => [outfit.id, {
     name: outfit.name, outfit: outfit.id, stat: outfit.stat, outfitValue: outfit.value,
@@ -268,7 +270,10 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   starmetal_boots: { name: 'Starmetal boots', armor: 'feet', stat: 'strength', tier: 7, def: 6, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
 };
 
-export const ARMOR_SLOTS = ['head', 'body', 'feet', 'back'];
+// arms and legs came later: they go after the bag so that slots saved before them keep their places
+export const ARMOR_SLOTS = ['head', 'body', 'feet', 'back', 'arms', 'legs'];
+// The order the slots are shown in, head to toe and the bag last: indices into ARMOR_SLOTS.
+export const ARMOR_SHOWN = ['head', 'body', 'arms', 'legs', 'feet', 'back'].map((s) => ARMOR_SLOTS.indexOf(s));
 export const BASE_STORAGE = 9; // storage slots without a bag (the hotbar is extra)
 export const FLASK_DRINKS = 3;
 export const MAX_DEFENSE = 6;

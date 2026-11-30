@@ -2,7 +2,9 @@
 // and an Elder's window, with the chain they have to tell. The rules are in game/guild.js and
 // game/chains.js; this only shows them and passes on what is clicked.
 import { ITEMS } from '../game/items.js';
-import { RANK, RANKS, rankIndex } from '../game/guild.js';
+import { RANK, RANKS, TOP_RANK, rankIndex } from '../game/guild.js';
+import { EX_ARTS, describe } from '../game/skilltree.js';
+import { RANK_SET } from '../game/armour.js';
 import { MAX_QUESTS } from '../game/quests.js';
 import { iconURL } from './icons.js';
 import { whereButton } from './where-button.js';
@@ -15,9 +17,9 @@ const el = (tag, cls, text) => {
 };
 const big = (n) => Math.round(n).toLocaleString('en-GB');
 
-// A rank's letter in its colour.
+// A rank's letter in its colour (EX's shimmers).
 export function rankBadge(rank, cls = '') {
-  const b = el('span', 'rank-badge ' + cls, rank);
+  const b = el('span', 'rank-badge ' + (rank === TOP_RANK ? 'ex ' : '') + cls, rank);
   b.style.setProperty('--rank', RANK[rank].colour);
   return b;
 }
@@ -95,6 +97,8 @@ export function openGuild(game, place, master = null) {
       fill.style.width = Math.min(100, (gd.merit / need.merit) * 100) + '%';
       bar.append(fill);
       info.append(bar, el('small', '', `Toward rank ${next}: ${Math.min(gd.merit, need.merit)}/${need.merit} ${gd.rank}-rank quests · level ${need.level} · fee ${big(need.fee)} coins`));
+      const set = RANK_SET[next];
+      if (set) info.append(el('small', 'gift', `Promotion gift: the ${set.name} armour set (five pieces). All five worn: ${set.passiveText.toLowerCase()}`));
     } else info.append(el('small', '', 'The highest rank there is.'));
     card.append(info);
     // the trial and the promotion are the guild master's to give
@@ -119,6 +123,8 @@ export function openGuild(game, place, master = null) {
       card.append(act);
     }
     out.push(card);
+    // what the top rank grants: shown from the rank below it on
+    if (gd.rank === TOP_RANK || next === TOP_RANK) out.push(exArts(gd.rank === TOP_RANK));
 
     // the guild quests carried: any board takes them in
     const mine = game.quests.list.filter((q) => q.guild && !q.trial);
@@ -156,6 +162,23 @@ export function openGuild(game, place, master = null) {
     out.push(board);
     return out;
   });
+}
+
+// The EX arts, held or still to come.
+function exArts(held) {
+  const box = el('section', 'ex-arts' + (held ? ' held' : ''));
+  const title = el('h2');
+  title.append(rankBadge(TOP_RANK), held ? 'Your EX arts' : 'What rank EX grants');
+  const list = el('div', 'ex-art-list');
+  for (const art of EX_ARTS) {
+    const row = el('div', 'ex-art');
+    const name = el('div', 'name');
+    name.append(el('b', '', art.name), el('small', 'kind', art.active ? 'Active' : 'Passive'));
+    row.append(name, el('p', '', describe(art)));
+    list.append(row);
+  }
+  box.append(title, list, el('small', 'note', held ? 'Passive arts are always in force. Put the active ones on your skill bar from the character sheet (K).' : 'Every one of them, for good, the moment you rise to rank EX.'));
+  return box;
 }
 
 // One quest carried: what it asks, how far along it is, and hand in or give up.

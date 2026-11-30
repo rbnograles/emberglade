@@ -9,7 +9,7 @@ import { ENHANCEMENTS, fits } from '../game/enhance.js';
 import { touchDrag } from './dragswap.js';
 import { gearUpgradeView, outfitRecipeView, sortClothing, wornView } from './gear-view.js';
 import { setView } from './set-view.js';
-import { setOf } from '../game/sets.js';
+import { setOf, PART_PIECES } from '../game/sets.js';
 import { badgeURL } from './set-badges.js';
 
 const $ = (id) => document.getElementById(id);
@@ -169,17 +169,17 @@ export class Panels {
     const worn = el('div', 'worn');
     const wornSlots = wornView({ armor: game.armor.slots, outfit: game.outfit });
     const sets = setView(game.setProgress);
-    wornSlots.armor.forEach(({ label, slot: piece }, i) => {
+    wornSlots.armor.forEach(({ label, slot: piece, index }) => {
       const slot = el('div', 'slot');
       slot.dataset.label = label;
       renderSlot(slot, piece);
       // a piece of a set being built is marked in the set's colour
-      const made = piece && setOf(piece.id) && sets.find((s) => s.id === setOf(piece.id).id && s.count >= 2);
+      const made = piece && setOf(piece.id) && sets.find((s) => s.id === setOf(piece.id).id && s.count >= PART_PIECES);
       if (made) {
         slot.classList.add('set-piece');
         slot.style.setProperty('--set', made.colour);
       }
-      slot.addEventListener('mousedown', () => game.clickArmor(i));
+      slot.addEventListener('mousedown', () => game.clickArmor(index));
       worn.append(slot);
     });
     // the physical outfit sits apart from protective armor: its perk is separate from armor and enhancements

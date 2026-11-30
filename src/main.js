@@ -5,7 +5,7 @@ import { onPress } from './ui/touch-look.js';
 import { ChestGlow } from './render/chestglow.js';
 import { SkillAim, skillShape } from './render/skillaim.js';
 import { seesTreasure } from './game/classes.js';
-import { NODE, BRANCHES } from './game/skilltree.js';
+import { NODE, branchOf } from './game/skilltree.js';
 import { isTreasure, chestName } from './world/chests.js';
 import { ask } from './ui/dialog.js';
 import { startCloud, syncWorld, logEvent } from './cloud.js';
@@ -38,7 +38,8 @@ import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
-import { ITEMS } from './game/items.js';
+import { ITEMS, ARMOR_SLOTS } from './game/items.js';
+import { RANK_SETS, RANK_SET } from './game/armour.js';
 import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
 import { buildModels, buildItemModels } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
@@ -71,6 +72,8 @@ import { needAction, NEED_LABEL, canAim } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode } from './ui/view-mode.js';
+
+const RANK_SET_OF = Object.fromEntries(RANK_SETS.map((s) => [s.id, s])); // a set id -> its rank set, for the wings' colour
 
 const $ = (id) => document.getElementById(id);
 const save = loadSave();
@@ -1309,7 +1312,7 @@ function updateSkillGuide() {
   if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
   skillGuide.show({
     from: { x: p.x, y: playerY, z: p.z }, to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
-    shape, colour: new THREE.Color(BRANCHES[NODE[id].branch]?.colour ?? '#f2c94c').getHex(), firstPerson: view.active, clock,
+    shape, colour: new THREE.Color(branchOf(NODE[id]).colour).getHex(), firstPerson: view.active, clock,
   });
 }
 
@@ -1645,12 +1648,13 @@ function step(dt) {
   dx += controllers.state.x;
   dz += controllers.state.y;
   const moving = dx !== 0 || dz !== 0;
-  const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint;
+  const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring; // aloft, the sprint key sinks
   const swimming = game.swimming;
   const riding = game.vehicle;
   playerModel.gliding = game.gliding;
+  playerModel.soaring = game.soaring;
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
-  const speed = riding ? game.vehicleSpeed(riding) : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
+  const speed = riding ? game.vehicleSpeed(riding) : game.soaring ? 9 * game.speedScale * game.gearSpeed : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
   if (!panels.open) {
     const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
     if (view.active) fpYaw += turn;
@@ -1701,10 +1705,10 @@ function step(dt) {
     const back = VEHICLES.jetski.halfLength + 0.2, dir = riding.dir ?? 0;
     particles.burst(riding.x - Math.cos(dir) * back, game.waterAt(riding.x, riding.z) + 0.15, riding.z + Math.sin(dir) * back, 0xe8f6ff, 3);
   }
-  if (wasGrounded && p.vy > 0) sfx('jump');
+  if (wasGrounded && p.vy > 0 && !game.soaring) sfx('jump');
   // footsteps, quicker when sprinting
   stepTimer -= dt;
-  if (moving && p.vy === 0 && !game.swimming && !riding && stepTimer <= 0) {
+  if (moving && p.vy === 0 && !game.swimming && !game.soaring && !riding && stepTimer <= 0) {
     stepTimer = sprinting ? 0.24 : 0.34;
     sfx('step');
   }
@@ -1723,7 +1727,10 @@ function step(dt) {
   if (worn !== wornKey) {
     wornKey = worn;
     playerModel.setArmor(game.armor.slots.map((s) => (s ? ITEMS[s.id].color : null)));
-    playerModel.setAura(game.setProgress.find((s) => s.tier === 3)?.id ?? null);
+    playerModel.setRankArmor(Object.fromEntries(ARMOR_SLOTS.map((slot, i) => [slot, RANK_SET[ITEMS[game.armor.slots[i]?.id]?.rankSet] ?? null])));
+    const full = game.setProgress.find((s) => s.complete)?.id ?? null;
+    playerModel.setAura(full);
+    if (RANK_SET_OF[full]) playerModel.setWings(RANK_SET_OF[full].glow);
   }
 
   game.tick(dt, sprinting);
@@ -2082,7 +2089,7 @@ function step(dt) {
     if (placeButton.textContent !== place) placeButton.textContent = place;
     // in deep water Jump swims up (and leaps out at the surface) and Run, held, dives
     const spec = riding ? VEHICLES[riding.kind] : null;
-    const [up, down] = spec?.fly ? ['Climb', 'Sink'] : spec?.dive ? ['Rise', 'Dive'] : game.swimming ? [game.submerged ? 'Up' : 'Jump', 'Dive'] : ['Jump', 'Run'];
+    const [up, down] = spec?.fly || game.soaring ? ['Climb', 'Sink'] : spec?.dive ? ['Rise', 'Dive'] : game.swimming ? [game.submerged ? 'Up' : 'Jump', 'Dive'] : ['Jump', 'Run'];
     if (jumpButton.textContent !== up) jumpButton.textContent = up;
     if (runButton.textContent !== down) runButton.textContent = down;
   }

@@ -1,6 +1,6 @@
 // The skill bar: the six actives chosen in the character sheet, on their keys, with their cooldowns
 // sweeping down and the ones there is not mana for dimmed. Pressing a slot readies it to aim.
-import { NODE, BRANCHES, SKILL_SLOTS } from '../game/skilltree.js';
+import { NODE, SKILL_SLOTS, branchOf } from '../game/skilltree.js';
 import { settings, keyName } from '../settings.js';
 
 // A small line drawing for each kind of active, drawn in the colour of its branch.
@@ -23,7 +23,7 @@ const GLYPHS = {
 export function skillIcon(id) {
   const node = NODE[id];
   if (!node?.active) return '';
-  const colour = BRANCHES[node.branch].colour;
+  const colour = branchOf(node).colour;
   return `<svg viewBox="0 0 24 24" aria-hidden="true" style="--glyph:${colour}">${GLYPHS[node.active.kind] ?? GLYPHS.burst}</svg>`;
 }
 

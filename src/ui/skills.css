@@ -48,6 +48,11 @@
 .branch-tab.on { background: color-mix(in srgb, var(--branch) 24%, transparent); border-color: var(--branch); }
 .branch-tab.can b::after { content: ' •'; color: #8be06a; }
 @media (max-width: 760px) { .branch-tabs { grid-template-columns: repeat(4, 1fr); } }
+/* the EX arts: a band of their own under the eight branches */
+.branch-tab.ex { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 8px; background: linear-gradient(90deg, rgba(255, 209, 236, 0.08), rgba(185, 236, 255, 0.08)); }
+.branch-tab.ex.on { background: linear-gradient(90deg, rgba(255, 209, 236, 0.22), rgba(217, 198, 255, 0.22), rgba(185, 236, 255, 0.22)); }
+.ladder.ex-arts .tier-label { grid-row: span 4; }
+@media (max-width: 760px) { .ladder.ex-arts .tier-label { grid-row: span 8; } }
 
 .ladder { display: flex; flex-direction: column; gap: 8px; }
 .tier { display: grid; grid-template-columns: 54px 1fr 1fr; gap: 8px; align-items: stretch; }
