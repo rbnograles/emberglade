@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { VITALITY_HEALTH } from '../src/game/progress.js';
 import { Game } from '../src/game/game.js';
 import { ITEMS, ARMOR_SLOTS } from '../src/game/items.js';
 import { GEAR_UPGRADE_COSTS, gearBonus, sumGearStats, nextGearUpgrade, repairCost } from '../src/game/gear.js';
@@ -78,7 +79,7 @@ describe('worn gear on the character', () => {
     expect(g.effectiveStats.strength).toBe(base.strength + 5 + 1);
     expect(g.progress.stats).toEqual(base);
     expect(g.progress.statPoints).toBe(points);
-    expect(g.maxHealth).toBe(10 + base.vitality + 3 + (g.titles.titleStats().vitality ?? 0));
+    expect(g.maxHealth).toBe(10 + g.progress.pointHealth + (3 + (g.titles.titleStats().vitality ?? 0)) * VITALITY_HEALTH);
     expect(g.attackPower).toBeCloseTo(swing * (1 + (base.strength + 6) * 0.04) / (1 + base.strength * 0.04));
     expect(g.damageScale).toBeCloseTo(1 + (base.strength + 6) * 0.04);
     expect(g.speedScale).toBeCloseTo(1 + (base.agility + 2) * 0.01);
@@ -95,7 +96,7 @@ describe('worn gear on the character', () => {
     const health = p.health, stamina = p.stamina;
     wearOn(g, BODY, 'copper_chestplate', 3); // +6 vitality: 6 more health
     wearOn(g, HEAD, 'heat_hood', 1); // +4 endurance: 4 more energy
-    expect(g.maxHealth).toBe(health + 6);
+    expect(g.maxHealth).toBe(health + 6 * VITALITY_HEALTH);
     expect(g.maxStamina).toBe(stamina + 4);
     expect(p.health).toBe(health);
     expect(p.stamina).toBe(stamina);

@@ -74,6 +74,31 @@ canvas#game { touch-action: none; }
 #compass i { position: absolute; left: 0; top: 3px; width: 10px; height: 10px; border: 1.5px solid #1e1815; border-radius: 50%; will-change: transform; }
 #compass i.diamond { border-radius: 2px; width: 9px; height: 9px; }
 
+/* ---------- the raid boss: its health bar under the compass, and the damage the player does ---------- */
+#bossbar { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); width: min(480px, 44vw); padding: 6px 12px 7px;
+  background: var(--plate); border-radius: 10px; border: 2px solid rgba(232, 80, 91, 0.45); box-shadow: var(--plate-shadow); }
+#bossbar[hidden] { display: none; }
+#bossbar .bb-head { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+#bossbar .bb-name { font-weight: 800; letter-spacing: 0.3px; color: #ffd9d2; }
+#bossbar .bb-tier { font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #ff9a5a; }
+#bossbar .bb-tier[data-tier='mythical'] { color: #c58bff; }
+#bossbar .bb-tier[data-tier='absolute'] { color: #ffd24a; }
+#bossbar .bb-days { margin-left: auto; font-size: 11px; opacity: 0.75; }
+#bossbar .bb-track { position: relative; height: 12px; margin: 5px 0 4px; border-radius: 6px; overflow: hidden; background: rgba(0, 0, 0, 0.45); }
+#bossbar .bb-lag, #bossbar .bb-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; }
+#bossbar .bb-lag { background: #ffe9b0; }
+#bossbar .bb-fill { background: linear-gradient(180deg, #ff6a5a, #c8283a); transition: width 0.12s linear; }
+#bossbar .bb-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; font-variant-numeric: tabular-nums; }
+#bossbar .bb-dealt { color: #ffd24a; font-weight: 700; }
+.damage-numbers { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.damage-numbers .dmg { position: absolute; left: 0; top: 0; font-weight: 900; font-size: 15px; color: #fff6e3; white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), 0 0 3px rgba(0, 0, 0, 0.6); will-change: transform, opacity; }
+.damage-numbers .dmg.boss { font-size: 19px; color: #ffe08a; }
+.damage-numbers .dmg.crit { font-size: 22px; color: #ff8a3a; }
+.damage-numbers .dmg.crit::after { content: '!'; }
+@media (pointer: coarse) { #bossbar { top: 50px; width: min(420px, 70vw); } }
+@media (prefers-reduced-motion: reduce) { #bossbar .bb-fill { transition: none; } }
+
 /* ---------- markers in the world ---------- */
 #waypoints { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .waypoint { position: absolute; transform: translate(-50%, -130%); display: flex; align-items: center; gap: 5px; padding: 2px 8px;

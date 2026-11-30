@@ -1108,6 +1108,10 @@ const SHOT_LOOKS = {
   wail: { color: 0xe6dcf8, tail: 0xb8a8c8, size: [0.7, 0.45, 0.07], trail: 2, gap: 0.5, grow: 1.4 },
 };
 
+// A struck creature flashes red over its whole body, giants as much as the smallest, fading in a quarter second.
+const STRUCK_RED = new THREE.Color(0xff2a14);
+const STRUCK_FADE = 4; // per second: 1 / the flash's length
+
 // Creatures: one jointed figure per entry in game.enemies. Legs step, arms swing and are thrown
 // forward to strike, heads lunge, jaws drop open to bite and tails lash. Each kind keeps its own
 // pace, sways while idle, lunges as it strikes and squashes when hit.
@@ -1135,7 +1139,7 @@ export class Enemies {
 
   add(e) {
     const kind = this.kinds[e.kind], group = new THREE.Group();
-    const entry = { group, parts: [], step: 0 };
+    const entry = { group, parts: [], step: 0, struck: e.struck ?? 0, flash: 0, hurtMat: null };
     const mesh = (geometry) => {
       const m = new THREE.Mesh(geometry, kind.material);
       m.castShadow = true;
@@ -1151,6 +1155,30 @@ export class Enemies {
     this.scene.add(group);
     this.shown.set(e.id, entry);
     return entry;
+  }
+
+  // Red over the whole creature while a blow, an arrow, a spell or a guard's strike lands (e.struck
+  // counts them). The kind's material is shared, so a struck one wears its own red copy until it fades.
+  flashStruck(e, v, dt) {
+    if ((e.struck ?? 0) !== v.struck) {
+      v.struck = e.struck ?? 0;
+      v.flash = 1;
+    }
+    if (v.flash <= 0) return;
+    const shared = this.kinds[e.kind].material;
+    if (!v.hurtMat) {
+      v.hurtMat = shared.clone();
+      v.group.traverse((o) => { if (o.material === shared) o.material = v.hurtMat; });
+    }
+    v.flash = Math.max(0, v.flash - dt * STRUCK_FADE);
+    const k = v.flash;
+    v.hurtMat.color.setRGB(1, 1 - 0.6 * k, 1 - 0.6 * k);
+    v.hurtMat.emissive.copy(shared.emissive).lerp(STRUCK_RED, k);
+    v.hurtMat.emissiveIntensity = 1 + 0.5 * k;
+    if (k > 0) return;
+    v.group.traverse((o) => { if (o.material === v.hurtMat) o.material = shared; });
+    v.hurtMat.dispose();
+    v.hurtMat = null;
   }
 
   update(dt, clock) {
@@ -1182,9 +1210,11 @@ export class Enemies {
       // squash when hit, shrink as daylight burns it away
       const s = kind.size * Math.min(1, Math.max(0.3, e.hp / (kind.hp / 2))) * (e.stun > 0 ? 1.25 : 1);
       v.group.scale.set(s, e.stun > 0 ? s * 0.7 : s, s);
+      this.flashStruck(e, v, dt);
     }
     for (const [id, v] of this.shown) {
       if (!alive.has(id)) {
+        v.hurtMat?.dispose();
         this.scene.remove(v.group);
         this.shown.delete(id);
       }

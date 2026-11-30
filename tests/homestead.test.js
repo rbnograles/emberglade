@@ -8,7 +8,7 @@ import { CROPS } from '../src/world/crops.js';
 import { WILDLIFE } from '../src/game/wildlife.js';
 import { KEEPERS, carvingId } from '../src/game/keepers.js';
 import { suitsSite, attackWarnings, inWarning, rewardFor } from '../src/game/encounters.js';
-import { Progress, STATS, MAX_LEVEL, xpToNext } from '../src/game/progress.js';
+import { Progress, STATS, MAX_LEVEL, xpToNext, VITALITY_HEALTH } from '../src/game/progress.js';
 import { TREE_COST } from '../src/game/skilltree.js';
 import { tickSurvival, tickStamina } from '../src/game/survival.js';
 import { STOREY, TOP_LEVEL } from '../src/world/worldstate.js';
@@ -496,7 +496,7 @@ describe('levels, stats and skills', () => {
     // each stat stops at its own cap
     for (let i = 0; i < 400; i++) pr.raise('vitality');
     expect(pr.stats.vitality).toBe(STATS.vitality.cap);
-    expect(pr.maxHealth).toBe(10 + 300);
+    expect(pr.maxHealth).toBe(10 + 300 * VITALITY_HEALTH);
     for (let i = 0; i < 50; i++) pr.raise('hardiness');
     expect(pr.stats.hardiness).toBe(30);
     // the whole tree is more than a lifetime of points: a build has to choose
@@ -562,13 +562,13 @@ describe('levels, stats and skills', () => {
     g.gainXp(1e9);
     expect(g.raiseStat('nonsense')).toBe(false);
 
-    // vitality: more health to fill, a whole point of it for every point
+    // vitality: more health to fill, VITALITY_HEALTH of it for every point
     for (let i = 0; i < 10; i++) g.raiseStat('vitality');
-    expect(g.maxHealth).toBe(20);
+    expect(g.maxHealth).toBe(10 + 10 * VITALITY_HEALTH);
     g.player.health = 10;
     g.player.hunger = g.player.thirst = 10;
     for (let i = 0; i < 400; i++) tickSurvival(g.player, 0.5, false, 1, 0, { maxHealth: g.maxHealth, heart: g.heart });
-    expect(g.player.health).toBe(20);
+    expect(g.player.health).toBe(g.maxHealth);
 
     // endurance: a bigger pool lasts longer at a sprint
     const plain = { stamina: 10, hunger: 10 }, fit = { stamina: 15, hunger: 10 };
@@ -604,7 +604,8 @@ describe('levels, stats and skills', () => {
     // it all comes back from a save
     const again = new Game(JSON.parse(JSON.stringify(g.serialize())));
     expect(again.progress.level).toBe(MAX_LEVEL);
-    expect(again.maxHealth).toBe(20);
+    expect(again.maxHealth).toBe(g.maxHealth); // Vitality's own, and a point of health for each point in the others
+    expect(again.maxHealth).toBe(10 + 10 * VITALITY_HEALTH + 25);
     expect(again.defense).toBe(1);
   });
 });

@@ -2,7 +2,7 @@ import { ITEMS } from '../game/items.js';
 import { OUTFITS, RARITIES } from '../game/outfits.js';
 import { setView } from './set-view.js';
 import { badgeURL } from './set-badges.js';
-import { STATS, MAX_LEVEL, xpToNext } from '../game/progress.js';
+import { STATS, MAX_LEVEL, xpToNext, HEALTH_PER_POINT } from '../game/progress.js';
 import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS } from './skillbar.js';
@@ -116,7 +116,7 @@ export class Sheet {
   renderStats(body) {
     const g = this.game, pr = g.progress;
     const stats = el('section', 'stats');
-    stats.append(el('h3', '', 'Stats'), el('p', 'points' + (pr.statPoints ? ' have' : ''), `${pr.statPoints} point${pr.statPoints === 1 ? '' : 's'} to spend · one per level · Shift-click for 10`));
+    stats.append(el('h3', '', 'Stats'), el('p', 'points' + (pr.statPoints ? ' have' : ''), `${pr.statPoints} point${pr.statPoints === 1 ? '' : 's'} to spend · one per level · +10, +100 or Max to spend many at once`));
     const gear = g.gearStats, outfit = g.outfitStats, set = g.setStats, title = g.titles?.titleStats() ?? {}, eff = g.effectiveStats;
     const now = {
       vitality: `${big(g.maxHealth)} health`, endurance: `${big(g.maxStamina)} energy`,
@@ -138,14 +138,20 @@ export class Sheet {
       const bar = el('span');
       bar.style.width = (pr.stats[id] / cap) * 100 + '%';
       pips.append(bar);
-      text.append(name, pips, el('small', '', `${stat.text} · now ${now[id]}`));
-      const plus = el('button', 'plus', '+');
-      plus.disabled = pr.statPoints < 1 || pr.stats[id] >= cap;
-      plus.dataset.tip = 'Spend one point on ' + stat.name + ' (Shift: ten)';
-      plus.addEventListener('click', (e) => {
-        for (let i = 0; i < (e.shiftKey ? 10 : 1); i++) if (!g.raiseStat(id)) break;
-      });
-      row.append(text, plus);
+      const health = id === 'vitality' ? '' : ` · +${HEALTH_PER_POINT} max health`;
+      text.append(name, pips, el('small', '', `${stat.text}${health} · now ${now[id]}`));
+      // one at a time is slow with hundreds to spend: ten, a hundred, or all it can take at once
+      const room = Math.min(pr.statPoints, cap - pr.stats[id]);
+      const spend = el('div', 'spend');
+      for (const [label, n, tip] of [['+', 1, 'one point (Shift: ten)'], ['+10', 10, 'ten points'], ['+100', 100, 'a hundred points'], ['Max', Infinity, 'every point it can take']]) {
+        const b = el('button', n === 1 ? 'plus' : 'plus many', label);
+        b.disabled = room < 1;
+        b.dataset.tip = `Spend ${tip} on ${stat.name}`;
+        b.setAttribute('aria-label', `Spend ${n === Infinity ? 'all available' : n} point${n === 1 ? '' : 's'} on ${stat.name}`);
+        b.addEventListener('click', (e) => g.raiseStats(id, n === 1 && e.shiftKey ? 10 : n));
+        spend.append(b);
+      }
+      row.append(text, spend);
       stats.append(row);
     }
     body.append(stats);

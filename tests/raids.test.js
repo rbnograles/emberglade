@@ -73,6 +73,20 @@ describe('creature raids and world crumble', () => {
     expect(g.raids.breaks).toBe(0);
   });
 
+  it('brings a wave\'s raiders back after a reload instead of calling it repelled', () => {
+    const g = newGame();
+    g.raids.start();
+    const raiders = g.enemies.filter((e) => e.raid);
+    g.removeEnemy(raiders[0]); // one down before the save
+    const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    copy.spawnTimer = copy.golemTimer = copy.wanderTimer = copy.denizenTimer = Infinity;
+    const coins = copy.inv.count('coin');
+    copy.raids.tick(0.1);
+    expect(copy.raids.current).toBeTruthy();
+    expect(copy.enemies.filter((e) => e.raid).length).toBe(raiders.length - 1);
+    expect(copy.inv.count('coin')).toBe(coins);
+  });
+
   it('counts only great creature raids that run out their days unstopped', () => {
     const g = newGame();
     g.raids.recordBreak(1, 'disaster');

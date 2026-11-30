@@ -1,7 +1,7 @@
 import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
-import { Progress, xpFor, killXp, limitMod } from './progress.js';
+import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH } from './progress.js';
 import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS } from './actives.js';
 import { Guild } from './guild.js';
 import { Quests, bearing } from './quests.js';
@@ -170,6 +170,13 @@ const CLIMB_SPEED = 1.6; // tiles a second up a vine
 const CLIMB_SECONDS = 20; // seconds of climbing on full stamina
 const HUNT_HEIGHT = 6; // a creature does not hunt someone this much higher or lower than itself
 export const reachOf = (kind) => 0.95 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.9;
+// The body a blow, an arrow or a spell can land on, as { r, h }: a radius about its middle and a
+// height from its feet. A great creature is drawn about three times its size across and two to three
+// times tall, so legs, wings, head and tail all count, not only a post at its middle.
+export const hitBodyOf = (kind) => {
+  const spec = ENEMY_KINDS[kind], size = spec?.size ?? 1, r = bodyOf(kind) + 0.15, h = 0.9 * size;
+  return spec && isGreat(spec.tier) ? { r: Math.max(r, 1.1 * size), h: Math.max(h, 2 * size) } : { r, h };
+};
 // How far out an arrow or a bolt flying at a creature strikes it from its middle. bodyOf is the room it
 // keeps clear to walk, and stops at 1.4; a dragon drawn eight tiles long is struck on its flanks too.
 // (Area blasts keep to bodyOf: the great fights are balanced on that.)
@@ -1761,7 +1768,11 @@ export class Game {
   }
   // A modifier from the skill tree and the actives in force (see skilltree.js), within its limit.
   mod(key) { return limitMod(key, (this.progress.mods[key] ?? 0) + (this.actives?.buffMod(key) ?? 0), this.progress.lifted); }
-  get maxHealth() { return (10 + this.effectiveStats.vitality) * (1 + this.mod('health')); }
+  // points spent (see Progress.pointHealth), and Vitality from gear, outfits, sets and titles at Vitality's rate
+  get maxHealth() {
+    const extra = this.effectiveStats.vitality - this.progress.stats.vitality;
+    return (10 + this.progress.pointHealth + extra * VITALITY_HEALTH) * (1 + this.mod('health'));
+  }
   get maxStamina() { return (10 + this.effectiveStats.endurance) * (1 + this.mod('energy')); }
   get maxMana() { return (20 + this.effectiveStats.spirit * 2) * (1 + this.mod('mana')); }
   // A tenth of max health: the HUD's health bar is ten of these, and falls, drowning, the weather,
@@ -1858,10 +1869,14 @@ export class Game {
   }
 
   // Spend a stat point or learn a skill. Returns true when it was spent.
-  raiseStat(stat) {
-    if (!this.progress.raise(stat)) return false;
-    this.emit('progress');
-    return true;
+  raiseStat(stat) { return this.raiseStats(stat, 1) === 1; }
+
+  // Spend up to n points on a stat at once (Infinity: as many as it can take). Returns how many went in.
+  raiseStats(stat, n) {
+    let spent = 0;
+    while (spent < n && this.progress.raise(stat)) spent++;
+    if (spent) this.emit('progress');
+    return spent;
   }
 
   learnSkill(id) {
@@ -4158,6 +4173,7 @@ export class Game {
   // A shot from a tower or an archer lands. A great creature shrugs off most of it.
   defenderHit(e, amount, ux, uz) {
     e.hp -= amount * (isGreat(ENEMY_KINDS[e.kind].tier) ? DEFENDER_SHARE : 1);
+    e.struck = (e.struck ?? 0) + 1; // the renderer flashes it red
     e.stun = Math.max(e.stun ?? 0, 0.3);
     e.kx = ux * 4;
     e.kz = uz * 4;
@@ -4317,6 +4333,7 @@ export class Game {
     if (crit) amount *= 2 + this.mod('critDamage');
     if (e.disaster) this.disasters.credit(Math.min(amount, Math.max(0, e.hp)));
     e.hp -= amount;
+    e.struck = (e.struck ?? 0) + 1; // the renderer flashes it red
     if (edge === 'venom') e.poison = 4;
     else if (edge === 'ember') e.poison = Math.max(e.poison ?? 0, 2);
     else if (edge === 'frost') e.slow = Math.max(e.slow ?? 0, 3);
@@ -4329,7 +4346,10 @@ export class Game {
     // Bloodthirst and the like: every blow or arrow that lands gives back a share of max health
     const leech = how.melee || how.ranged ? this.mod('leech') : 0;
     if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
-    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), crit, amount, at: { x: e.x, y: e.y + 0.9 * (spec.size ?? 1), z: e.z } });
+    // where it was struck: the side of its body facing the player, about the player's chest height
+    const p = this.player, hb = hitBodyOf(e.kind), away = Math.hypot(p.x - e.x, p.z - e.z) || 1, side = Math.min(hb.r * 0.8, away);
+    const at = { x: e.x + ((p.x - e.x) / away) * side, y: Math.max(e.y + 0.6, Math.min(e.y + hb.h * 0.75, p.y + 1.4)), z: e.z + ((p.z - e.z) / away) * side };
+    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), crit, amount, foe: e, boss: !!e.disaster, at });
     if (e.hp <= 0) this.killEnemy(e);
     return amount;
   }
@@ -4394,8 +4414,12 @@ export class Game {
   // ridden are never struck. aimed: a villager picked out under the cursor, counted while aiming.
   arrowTargets(aimed = null) {
     const out = [];
-    // r: the body an area blast reaches; hit: the wider one an arrow or bolt flying at it strikes
-    for (const e of this.enemies) out.push({ x: e.x, y: e.y, z: e.z, r: bodyOf(e.kind) + 0.15, hit: hitRadiusOf(e.kind), h: 0.9 * (ENEMY_KINDS[e.kind].size ?? 1), enemy: e });
+    // r: the body an area blast reaches; hit: the one an arrow or bolt flying at it strikes. For a great
+    // creature both are its whole drawn body (hitBodyOf): legs, wings, head and tail count, not only its middle
+    for (const e of this.enemies) {
+      const body = hitBodyOf(e.kind);
+      out.push({ x: e.x, y: e.y, z: e.z, r: body.r, hit: Math.max(body.r, hitRadiusOf(e.kind)), h: body.h, enemy: e });
+    }
     const keeper = this.encounters.active;
     if (keeper) out.push({ x: keeper.x, y: keeper.y ?? this.ground(keeper.x, keeper.z), z: keeper.z, r: 0.9, h: 2.4, keeper });
     for (const a of this.wildlife.list) if (!a.tame) out.push({ x: a.x, y: a.y ?? this.ground(a.x, a.z), z: a.z, r: 0.4, h: 1, animal: a });

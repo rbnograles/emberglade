@@ -317,7 +317,7 @@ describe('weapons for the great creatures', () => {
     const g = newGame(50);
     const dragon = g.spawnEnemy(g.player.x + 20, g.player.z, 'dragon');
     const body = g.arrowTargets().find((b) => b.enemy === dragon);
-    expect(body.hit).toBe(hitRadiusOf('dragon'));
+    expect(body.hit).toBeGreaterThanOrEqual(hitRadiusOf('dragon')); // its whole drawn body counts (hitBodyOf)
     // an arrow three tiles off its middle, at chest height, is in it
     expect(inBody({ x: body.x + 2.8, y: body.y + 1, z: body.z }, body)).toBe(true);
   });

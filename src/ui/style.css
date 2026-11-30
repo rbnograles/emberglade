@@ -498,6 +498,9 @@ kbd { color: #2b2420; background: #e6d7b8; }
 .sheet-card .pips span { display: block; height: 100%; background: var(--accent); }
 .sheet-card small { display: block; font-size: 11px; opacity: 0.75; line-height: 1.35; }
 .sheet-card .plus { width: 34px; height: 34px; font: inherit; font-size: 20px; font-weight: bold; color: #2b2420; background: var(--accent); border: 0; border-radius: 9px; box-shadow: 0 3px 0 #b8922c; cursor: pointer; }
+.sheet-card .spend { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; flex-shrink: 0; }
+.sheet-card .plus.many { width: auto; min-width: 44px; padding: 0 8px; font-size: 13px; }
+@media (min-width: 720px) { .sheet-card .spend { grid-template-columns: repeat(4, auto); } }
 .sheet-card .plus:disabled { color: rgba(255, 246, 227, 0.3); background: rgba(255, 246, 227, 0.08); box-shadow: none; cursor: default; }
 .sheet-card .branches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .sheet-card h4 { margin: 0 0 8px; font-size: 14px; text-align: center; letter-spacing: 1px; }

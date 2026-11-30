@@ -129,8 +129,12 @@ export class Raids {
           spawned: cur.spawned ?? cur.total,
           timer: cur.timer,
           duration: cur.duration,
+          kinds: Array.isArray(cur.kinds) && cur.kinds.length ? [...cur.kinds] : ['gloomling'],
         }
       : null;
+    // raiders are not saved with the world: those still standing when it was saved come back on the
+    // first tick, so a reloaded wave is neither lost nor won for free
+    this.respawn = this.current ? (Number.isInteger(cur.alive) && cur.alive >= 0 ? cur.alive : this.current.total) : 0;
 
     this.crumbled = !!saved?.crumbled || this.breaks >= MAX_RAID_BREAKS;
     this.crumbleDay = Number.isFinite(saved?.crumbleDay) ? saved.crumbleDay : (this.crumbled ? game.day : null);
@@ -153,7 +157,9 @@ export class Raids {
       breaks: this.breaks,
       next: this.next,
       coming: this.coming ? { ...this.coming, kinds: [...this.coming.kinds] } : null,
-      current: this.current ? { ...this.current } : null,
+      current: this.current
+        ? { ...this.current, kinds: [...(this.current.kinds ?? [])], alive: this.respawn || this.game.enemies.filter((e) => e.raid && e.hp > 0).length }
+        : null,
       crumbled: this.crumbled,
       crumbleDay: this.crumbleDay,
       gameOverDay: this.gameOverDay,
@@ -296,7 +302,9 @@ export class Raids {
       spawned,
       timer: RAID_DURATION,
       duration: RAID_DURATION,
+      kinds: [...plan.kinds],
     };
+    this.respawn = 0;
 
     g.herald(`A creature raid has begun at ${plan.targetName}! Repel ${spawned} raiders before they break through!`);
     g.emit('raid', { state: 'start', raid: this.current, breaks: this.breaks, max: MAX_RAID_BREAKS });
@@ -351,6 +359,10 @@ export class Raids {
   tickActiveRaid(dt) {
     const g = this.game, cur = this.current;
     if (!cur) return;
+    if (this.respawn > 0) {
+      this.spawnWave(cur.x, cur.z, this.respawn, cur.kinds ?? ['gloomling']);
+      this.respawn = 0;
+    }
 
     const living = g.enemies.filter((e) => e.raid && e.hp > 0);
     if (living.length === 0) {
