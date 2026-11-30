@@ -1,7 +1,7 @@
 import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
 import { CELL, planSettlement, castleGround } from './structures.js';
-import { LCELL, planLandmark, landmarkCovers } from './landmarks.js';
+import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
 import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
@@ -231,6 +231,13 @@ export class Worldgen {
   landmarkAt(x, z) {
     const lm = this.landmarkFor(Math.floor(x / LCELL), Math.floor(z / LCELL));
     return lm && landmarkCovers(lm, x, z) ? lm : null;
+  }
+
+  // The ports within `radius` tiles, as places the people of a village are: { kind: 'port', key, name, x, z, radius, spots }.
+  portsNear(x, z, radius) {
+    return this.landmarksNear(x, z, radius).filter((lm) => lm.kind === 'port').map((lm) => lm.place ??= {
+      kind: 'port', key: 'port:' + lm.key, name: lm.name, x: lm.x, z: lm.z, radius: PORT_LENGTH, h: 0, spots: [lm.spot], cells: new Map(), landmark: lm,
+    });
   }
 
   // The buried treasure of a landmark: where its cache lies, { x, z }, or null. One a landmark, 10 to 24

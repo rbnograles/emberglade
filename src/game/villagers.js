@@ -71,6 +71,13 @@ ROLES.guard = GUARD;
 // and sets its trials, and a village's Elder, who has long stories that need doing (chain quests).
 ROLES.guildmaster = { title: 'Guild master', buys: [], sells: [] };
 ROLES.elder = { title: 'Elder', buys: [], sells: [] };
+// The harbourmaster of a port: the one soul who lives there. He sets cargo runs to other ports (quests.js)
+// and trades in what the sea gives and the boats need.
+ROLES.harbourmaster = {
+  title: 'Harbourmaster',
+  buys: [['raw_fish', 3, 2], ['kelp', 4, 1], ['pearl', 1, 6], ['coral', 2, 3]],
+  sells: [['cooked_fish', 1, 3], ['flask', 1, 6], ['torch', 4, 2], ['oar', 1, 6], ['sail', 1, 14]],
+};
 export const GUILD_HALL = [7, 6]; // where the guild master stands in a castle: in the barracks, by the board
 const ELDER_SPOT = [0, 3]; // and the Elder, on the village street south of the square
 const GUARD_SIGHT = 9; // tiles: a guard goes for any creature this close to their post
@@ -108,7 +115,7 @@ export const RANK_ARMOR = {
 const SKIN = [0xf9dcc4, 0xf2c7a0, 0xd9a47a, 0xb9794f, 0x8a5a3c, 0x5c3a26];
 const HAIR = [0x2b2b33, 0x6b3f24, 0xa8743c, 0xe9c545, 0xd9432f, 0xf2efe6];
 const SHIRT = { farmer: 0x6a9a4e, hunter: 0x8a5a34, smith: 0x5a6b7a, trader: 0xb0558a, guard: 0x7a2f3a,
-  cook: 0xf2efe6, carpenter: 0xc98f3a, mechanic: 0x3f6f96, tailor: 0x8a5ad9, guildmaster: 0x2f4f8f, elder: 0x7a6a9a };
+  cook: 0xf2efe6, carpenter: 0xc98f3a, mechanic: 0x3f6f96, tailor: 0x8a5ad9, guildmaster: 0x2f4f8f, elder: 0x7a6a9a, harbourmaster: 0x2f6f8a };
 const STYLES = ['short', 'long', 'tuft', 'bald'];
 const RANGE = 70; // villagers are only kept in mind this close to the player
 export const VILLAGER_HP = 6; // what a villager can take before going indoors until morning
@@ -128,6 +135,15 @@ function armed(rank, might, jitter) {
 // elite, two knights and the king; and archers along its wall-walks (castleWallPosts). from: where
 // the player first woke; the further a place is from it, the stronger its people (castleMight).
 export function villagersOf(st, seed, from = null) {
+  if (st.kind === 'port') {
+    // a port has one inhabitant: its harbourmaster, who stays on the deck by the way down to the boats
+    const h = hash2(st.x, st.z, seed + 650), home = { x: st.x + st.spots[0][0] + 0.5, z: st.z + st.spots[0][1] + 0.5 };
+    return [{
+      id: st.key + ':0', name: NAMES[(h * NAMES.length) | 0], role: 'harbourmaster', guard: false, still: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP,
+      village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
+      look: { skin: SKIN[(h * 7 * SKIN.length) % SKIN.length | 0], hair: HAIR[(h * 11 * HAIR.length) % HAIR.length | 0], shirt: SHIRT.harbourmaster, pants: 0x3a3040, style: STYLES[(h * 13 * STYLES.length) % STYLES.length | 0] },
+    }];
+  }
   const castle = st.kind === 'castle', might = castleMight(st, seed, from);
   const spots = castle ? garrisonPosts(st) : [...st.spots, ...MILITIA_POSTS];
   const watch = castle ? castleWallPosts(st) : [];
@@ -672,7 +688,7 @@ export class Villagers {
     if (this.scan <= 0) {
       // every second or so: welcome the people of villages coming into range, forget those left behind
       this.scan = 1;
-      const here = g.gen.settlementsNear(p.x, p.z, RANGE); // villages and castles alike
+      const here = [...g.gen.settlementsNear(p.x, p.z, RANGE), ...g.gen.portsNear(p.x, p.z, RANGE)]; // villages, castles and ports alike
       const keys = new Set(here.map((st) => st.key));
       for (const st of here) {
         if (this.known.has(st.key)) continue;

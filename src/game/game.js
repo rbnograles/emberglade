@@ -659,6 +659,7 @@ export class Game {
     v.hp = v.hp - taken < 1e-9 ? 0 : v.hp - taken;
     this.emit('vehiclehit', { kind: v.kind, hp: v.hp, maxHp: VEHICLES[v.kind].maxHp, from });
     if (v.hp <= 0) {
+      this.quests.cargoLost(v); // whatever it carried is lost with it
       this.toast(`Your ${this.vehicleName(v).toLowerCase()} is wrecked. Hold a repair kit beside it and press F`);
       if (v === this.vehicle) this.eject(v);
     }
@@ -1057,6 +1058,10 @@ export class Game {
     const free = this.inv.slots.slice(0, this.capacity).filter((s) => !s).length;
     if (free < pieces.length) {
       this.toast('Inventory full');
+      return false;
+    }
+    if (v.hold?.n) {
+      this.toast('Unload the cargo first: it is for the harbourmaster, or give up the job');
       return false;
     }
     if (v.stage === undefined) {
