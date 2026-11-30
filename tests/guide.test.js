@@ -98,7 +98,7 @@ describe('where a job sends the player', () => {
     const s = whereTo(g, { id: 'probe', type: 'slay', least: 'mythical', n: 1, count: 0 });
     expect(s.name).toMatch(/^Territory of the /);
     const t = g.territories.near(s.x, s.z, 1).find((x) => x.x === s.x && x.z === s.z);
-    expect(['mythical', 'absolute']).toContain(t.tier);
+    expect(['abomination', 'absolute']).toContain(t.tier); // the Twelve keep no territories
     // the common sort come by night, anywhere
     g.time = 0.7;
     expect(whereTo(g, { id: 'probe', type: 'slay', n: 3, count: 0 }).note).toMatch(/after dark|out now/);

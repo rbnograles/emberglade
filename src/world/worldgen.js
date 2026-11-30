@@ -50,6 +50,7 @@ export class Worldgen {
     this.noChambers = false; // set for a world saved before chambers
     this.hearts = new Map(); // heart grid square -> the heart of its cave, or null
     this.camp = null; // Hesper's camp (see camp.js), once the game has planned it
+    this.twelve = null; // the Twelve's sites (see twelve.js): id -> site, once the game has planned them
     // the highways between villages (none in a world saved before them, for the same reason)
     this.roads = new Roads((cx, cz) => {
       const st = this.settlementFor(cx, cz);
@@ -190,8 +191,14 @@ export class Worldgen {
     // Hesper's camp: level, dry ground around her fire
     const camp = st ? null : this.campAt(x, z);
     if (camp) Object.assign(t, { h: camp.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
+    // a seal of the Twelve: level ground round its stone, or at sea a ring of old stone over the water
+    const seal = st || camp ? null : this.twelveAt(x, z);
+    if (seal?.sea) {
+      if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
+      t.settled = true;
+    } else if (seal) Object.assign(t, { h: seal.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a landmark: a lighthouse or ruin on level ground, or a pier whose deck stands over the water
-    const lm = st || camp || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
+    const lm = st || camp || seal || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
     if (lm) {
       if (lm.deck) {
         if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
@@ -200,7 +207,7 @@ export class Worldgen {
     }
     // a highway between villages: a cobbled road kept clear, on the land as it lies (never on water,
     // under rock or up a landform)
-    if (!st && !lm && !camp && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
+    if (!st && !lm && !camp && !seal && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;
@@ -240,6 +247,19 @@ export class Worldgen {
   campAt(x, z) {
     const c = this.camp;
     return c && Math.abs(x - c.x) <= c.radius && Math.abs(z - c.z) <= c.radius ? c : null;
+  }
+
+  // Put the Twelve's sites in the world. Tiles already worked out did not know they were there.
+  setTwelve(sites) {
+    this.twelve = sites;
+    this.cache.clear();
+  }
+
+  // The site of the Twelve whose ground this tile is part of, or null.
+  twelveAt(x, z) {
+    if (!this.twelve) return null;
+    for (const s of this.twelve.values()) if (Math.abs(x - s.x) <= s.radius && Math.abs(z - s.z) <= s.radius) return s;
+    return null;
   }
 
   // The settlement planned for one square of the settlement grid, or null. Worked out once.
@@ -357,6 +377,8 @@ export class Worldgen {
     if (st) return st.cells.get((x - st.x) + ',' + (z - st.z)) ?? null;
     const camp = this.campAt(x, z);
     if (camp) return camp.cells.get((x - camp.x) + ',' + (z - camp.z)) ?? null;
+    const seal = this.twelveAt(x, z);
+    if (seal) return seal.cells.get((x - seal.x) + ',' + (z - seal.z)) ?? null;
     const lm = this.noLandmarks ? null : this.landmarkAt(x, z);
     return lm ? lm.cells.get((x - lm.x) + ',' + (z - lm.z)) ?? null : null;
   }

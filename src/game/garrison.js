@@ -1,5 +1,4 @@
 import { hash2 } from '../core/noise.js';
-import { TIERS, TIER_LEVEL, TIER_MIGHT } from './mythics.js';
 
 // Who holds a castle, at what rank, and how strong each one is. Everything comes from the world seed,
 // so a castle always has the same garrison. Pure rules: villagers.js posts them, law.js sets them on you.
@@ -18,8 +17,9 @@ export const RANKS = {
 export const SOLDIER_MAX = 100, GARRISON_MAX = 300;
 const BASE_HP = 20, BASE_HIT = 2.5; // a soldier of level 10 or under: about a brute
 
-// A level is worth what a creature's tier at that level is worth (TIER_LEVEL, TIER_MIGHT), between the tiers in a line.
-const CURVE = TIERS.map((t) => [TIER_LEVEL[t], TIER_MIGHT[t].hp, TIER_MIGHT[t].hit]);
+// A level is worth what a creature of that level was worth when soldiers were first matched to the
+// creatures, between these marks in a line: [level, hp, hit].
+const CURVE = [[1, 1, 1], [10, 1, 1], [60, 5, 5], [150, 16, 14], [300, 35, 30], [1000, 2600, 250]];
 export function mightAt(level) {
   let lo = CURVE[0];
   for (const hi of CURVE) {

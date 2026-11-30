@@ -42,7 +42,7 @@ export const TREMOR_STEP_INTERVAL = 0.65;
  */
 export const TREMOR_RANGE = 42;
 
-const TIER_WEIGHT = { legendary: 0.75, mythical: 0.9, absolute: 1.0 };
+const TIER_WEIGHT = { legendary: 0.75, mythical: 0.9, abomination: 0.95, absolute: 1.0 };
 
 export const isGiant = (kind) => {
   const spec = ENEMY_KINDS[kind];

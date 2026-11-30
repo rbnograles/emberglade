@@ -64,7 +64,7 @@ const TREE = {
       P('pathfinder', 'Pathfinder', 1, { sprintCost: 0.3 }, 'Sprinting costs {sprintCost} less energy')],
     [A('wind_walk', 'Wind walk', { kind: 'buff', mana: 25, cd: 30, time: [8, 10, 12], buff: { speed: 0.5, freeSprint: 1 } }, '+50% speed and free sprinting for {time:n} s'),
       P('long_stride', 'Long stride', 5, { energy: 0.08 }, '+{energy} max energy')],
-    [P('light_landing', 'Light landing', 5, { fall: 0.2 }, 'Falls hurt {fall} less'),
+    [P('light_landing', 'Light landing', 5, { fall: 0.18 }, 'Falls hurt {fall} less'),
       P('evasion', 'Evasion', 5, { dodge: 0.02 }, '{dodge} chance to dodge a blow')],
     [A('blink', 'Blink', { kind: 'blink', mana: 35, cd: 15, range: [10, 13, 16] }, 'Step to the cursor, up to {range:n} tiles away'),
       P('wanderers_luck', 'Wanderer\'s luck', 5, { loot: 0.08 }, '{loot} chance of extra loot from creatures')],
@@ -216,20 +216,28 @@ export const RANK_ARTS = [
   { ...X(A('sss_star_judgment', 'Celestial judgment', { kind: 'zone', mana: 75, cd: 40, radius: 9, time: 4, every: 0.4, power: 12, single: true, stun: 0.8, look: 'sss_judgment' }, 'Call celestial strikes across {radius:n} tiles for {time:n} s, hitting foes every 0.4 s for {power} power and {stun:n} s stun')), grantedRank: 'SSS' },
 ].map((n) => Object.freeze({ ...n, branch: 'rank_arts', tier: 0, cost: 0, granted: true }));
 
-export const INVOCATIONS_BRANCH = { name: 'Invocations', colour: '#ff6b4a', text: 'Mastery arts: Haki, Meteor Call, Thunder Call, and Gravity Crush' };
+export const INVOCATIONS_BRANCH = { name: 'Invocations', colour: '#ff6b4a', text: 'Mastery arts: Haki, and the storms, quakes, fire and meteors that strike a whole area' };
+// Armament Haki's guard tops out at the 60% that MOD_LIMITS allows (85% with Limitless).
 export const INVOCATIONS = [
-  { ...A('armament_haki', 'Armament Haki', { kind: 'buff', mana: 30, cd: 30, time: [10, 12, 15, 18, 21, 25], buff: { damage: [0.35, 0.5, 0.65, 0.85, 1.1, 1.4], guard: [0.25, 0.35, 0.45, 0.55, 0.65, 0.75], knock: 0.4 } }, 'Harden body and weapon for {time:n} s: +{damage} damage, {guard} less harm taken, and {knock} knockback resistance'), ranks: 6, level: 1, cost: 1 },
-  { ...A('conquerors_haki', 'Conqueror\'s Haki', { kind: 'zone', mana: 40, cd: [24, 22, 20, 18, 16, 14], radius: [20, 30, 50, 70, 100, 200], time: 8, every: 1, self: true, power: [2.5, 3.5, 4.5, 6.0, 8.0, 11.0], fear: [4, 5, 6, 7, 8, 10], look: 'haki' }, 'Project an aura of willpower {radius:n} tiles around you for {time:n} s: enemies take {power} power every second and flee in fear for {fear:n} s'), ranks: 6, level: 1, cost: 1 },
+  { ...A('armament_haki', 'Armament Haki', { kind: 'buff', mana: 30, cd: 30, time: [10, 12, 15, 18, 21, 25], buff: { damage: [0.35, 0.5, 0.65, 0.85, 1.1, 1.4], guard: [0.2, 0.28, 0.36, 0.44, 0.52, 0.6], knock: 0.4 } }, 'Harden body and weapon for {time:n} s: +{damage} damage, {guard} less harm taken, and {knock} knockback resistance'), ranks: 6, level: 1, cost: 1 },
+  // haki: every pulse weighs each one in the aura by its level against the caster's will (actives.js AWE)
+  { ...A('conquerors_haki', 'Conqueror\'s Haki', { kind: 'zone', mana: 40, cd: [24, 22, 20, 18, 16, 14], radius: [20, 30, 50, 70, 100, 200], time: 8, every: 1, self: true, power: [2.5, 3.5, 4.5, 6.0, 8.0, 11.0], fear: [4, 5, 6, 7, 8, 10], haki: true, look: 'haki' }, 'An aura of willpower {radius:n} tiles around you for {time:n} s, felt by creatures, animals and people alike, by their level against yours. The far weaker fall; the weaker freeze in fear or flee for {fear:n} s; the nearly as strong are weakened; all of these take {power} power every second. The stronger are only angered, and come for you'), ranks: 6, level: 1, cost: 1 },
   { ...A('thunder_call', 'Thunder Call', { kind: 'zone', mana: 45, cd: [22, 19, 16], radius: 6, time: [3.5, 4.5, 5.5], every: 0.45, power: [3.0, 3.8, 4.6], single: true, stun: 0.6, look: 'thunder' }, 'Call a storm over the cursor for {time:n} s: sky lightning strikes every 0.45 s for {power} power and {stun:n} s stun'), level: 25, cost: 2 },
   { ...A('meteor_call', 'Meteor Call', { kind: 'zone', mana: 65, cd: [32, 28, 24], radius: 6, time: [2.0, 2.5, 3.0], every: 0.65, subRadius: 3.2, power: [6, 8, 10], burn: 4, look: 'meteor_call' }, 'Rain meteors around the cursor for {time:n} s, each blasting {subRadius:n} tiles for {power} power and setting alight'), level: 40, cost: 3 },
   { ...A('gravity_crush', 'Gravity Crush', { kind: 'zone', mana: 50, cd: [24, 21, 18], radius: 6, delay: 0.35, power: [4.5, 5.8, 7.2], pull: true, slow: 4, look: 'crush' }, 'Pull foes within {radius:n} tiles of the cursor inward, dealing {power} power and slowing them for {slow:n} s'), level: 60, cost: 3 },
+  // the area arts: a line, a cone, a lingering storm and one great meteor. `great` multiplies what they
+  // do to a Legendary, Mythical or Absolute creature.
+  { ...A('earthsplitter', 'Earthsplitter', { kind: 'line', mana: 35, cd: [12, 10.5, 9], length: [12, 14, 16], width: 2.4, power: [3.2, 4, 4.8], stun: [1, 1.2, 1.5], great: 1.5, look: 'quake' }, 'Split the ground in a line {length:n} tiles toward the cursor: everything on it takes {power} power and is stunned {stun:n} s'), level: 30, cost: 2 },
+  { ...A('dragon_breath', 'Dragon\'s Breath', { kind: 'cone', mana: 40, cd: [14, 12, 10], range: [8, 9, 10], arc: 70, power: [3.5, 4.4, 5.2], burn: 4, look: 'fire' }, 'Breathe fire in a {arc:n}° cone {range:n} tiles toward the cursor: {power} power, and all it catches burns'), level: 50, cost: 2 },
+  { ...A('blizzard', 'Blizzard', { kind: 'zone', mana: 55, cd: [26, 23, 20], radius: [6, 7, 8], time: 5, every: 0.5, power: [1.2, 1.5, 1.8], slow: 2, look: 'blizzard' }, 'A blizzard howls over the cursor for {time:n} s, {radius:n} tiles out: {power} power every half second, and all in it are slowed'), level: 70, cost: 3 },
+  { ...A('meteor_fall', 'Meteor Fall', { kind: 'zone', mana: 80, cd: [45, 40, 35], radius: [6, 7, 8], delay: 1.6, power: [22, 28, 34], burn: 5, stun: 1.5, great: 2, look: 'meteor' }, 'One colossal meteor falls on the cursor after 1.6 s: {power} power within {radius:n} tiles, doubled against great creatures, and sets the ground alight'), level: 100, cost: 4 },
 ].map((n) => Object.freeze({ ...n, branch: 'invocations', tier: 0 }));
 
 export const NODE = Object.fromEntries([...NODES, ...EX_ARTS, ...RANK_ARTS, ...INVOCATIONS].map((n) => [n.id, n]));
 export const ACTIVES = [...NODES, ...INVOCATIONS].filter((n) => n.active);
 // The branch a node belongs to: one of the tree's, Invocations, Rank arts, or the EX arts.
 export const branchOf = (node) => BRANCHES[node?.branch] ?? (node?.branch === 'invocations' ? INVOCATIONS_BRANCH : node?.branch === 'rank_arts' ? RANK_BRANCH : EX_BRANCH);
-export const SKILL_SLOTS = 6;
+export const SKILL_SLOTS = 9;
 
 // A value of an active at a rank: arrays are per rank (1 to 3), anything else the same at every rank.
 export const atRank = (v, rank) => (Array.isArray(v) ? v[Math.max(0, Math.min(v.length, rank) - 1)] : v);

@@ -1,5 +1,5 @@
 import { hash2 } from '../core/noise.js';
-import { LORE, withinReach, GREAT_TIERS } from './mythics.js';
+import { LORE, withinReach } from './mythics.js';
 import { ENEMY_KINDS, bodyOf, reachOf, DAY_SECONDS } from './game.js';
 import { BOUNTY, bearing } from './quests.js';
 import { crushable } from './tank.js';
@@ -26,7 +26,7 @@ export const BREAKOUT_FROM = 600; // tiles: the creature keeps a territory this 
 export const CASTLE_REACH = 2400; // tiles: it marches on the nearest castle to its territory within this
 export const PATH_WIDTH = 10; // tiles: a village whose edge is this close to its line of march is in its path
 // The raid runs from the moment it leaves its field to its last blow on the castle: RAID_DAYS, and a day
-// more for each great tier (Legendary 4 days, Mythical 5, Absolute 6). Most of that it is on the road,
+// more for each step up the great tiers (Legendary 4 days, Mythical and Abomination 5, Absolute 6). Most of that it is on the road,
 // trampling what it walks over; what is left it spends battering the castle.
 export const RAID_DAYS = 3;
 export const RAID_DAY_PER_TIER = 1;
@@ -52,12 +52,13 @@ const DUSK = 0.56;
 // saved forgives the player whatever they have done to it (law.js).
 export const FAIR_SHARE = 0.1; // of the damage the creature took
 export const STOOD_GUARD = 30; // seconds near the creature while it is out
-export const KING_GOLD = { common: 1, rare: 1, unique: 2, legendary: 3, mythical: 4, absolute: 6 }; // gold bars
+export const KING_GOLD = { common: 1, rare: 1, unique: 2, legendary: 3, mythical: 4, abomination: 5, absolute: 6 }; // gold bars
 
 const STAGES = ['march', 'wreck'];
 const stayOf = (s) => (s.kind === 'castle' ? CASTLE_STAY : VILLAGE_STAY);
 // days a raid by a creature of this kind lasts
-export const raidDays = (kind) => RAID_DAYS + RAID_DAY_PER_TIER * (GREAT_TIERS.indexOf(ENEMY_KINDS[kind]?.tier) + 1);
+const RAID_STEPS = { legendary: 1, mythical: 2, abomination: 2, absolute: 3 };
+export const raidDays = (kind) => RAID_DAYS + RAID_DAY_PER_TIER * (RAID_STEPS[ENEMY_KINDS[kind]?.tier] ?? 0);
 const quotaOf = (s) => (s.kind === 'castle' ? OFFSCREEN_BREAKS : VILLAGE_BREAKS);
 // a place on its way, as the raid remembers it
 const stopOf = (st) => ({ key: st.key, name: st.name, kind: st.kind, x: st.x + 0.5, z: st.z + 0.5, radius: st.radius ?? 20 });

@@ -13,7 +13,7 @@ import { MATERIALS } from '../world/blocks.js';
 import { RECIPES, ingredients } from './crafting.js';
 import { ROLES, villagersOf } from './villagers.js';
 import { CROPS } from '../world/crops.js';
-import { LORE, TIERS, TIER_NAMES, COMMON_TIERS, DENIZENS, DENIZENS_OF, ROAM_BELOW, levelOf } from './mythics.js';
+import { LORE, TIERS, COMMON_TIERS, DENIZENS, DENIZENS_OF, ROAM_BELOW, levelOf, atOrAbove, floorName, tierName } from './mythics.js';
 
 export const GUIDE_COLOR = '#7fd8ff';
 const ARRIVE = 8; // tiles: a spot is reached this close
@@ -206,14 +206,14 @@ function fetchGuide(game, q, from) {
 }
 
 function slayGuide(game, q, from) {
-  const least = q.least ?? 'common', at = TIERS.indexOf(least), tier = TIER_NAMES[least];
+  const least = q.least ?? 'common', at = TIERS.indexOf(least), tier = floorName(least, q.grade ?? 0);
   if (at >= TIERS.indexOf('legendary')) {
     const ter = game.territories;
-    const t = ter.near(from.x, from.z, LAIRS).filter((x) => !x.sea && ter.alive(x) && TIERS.indexOf(x.tier) >= at)
+    const t = ter.near(from.x, from.z, LAIRS).filter((x) => !x.sea && ter.alive(x) && atOrAbove(x.kind, x.tier, least, q.grade ?? 0))
       .sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z))[0];
-    const note = `Creatures of the ${tier} tier and above keep territories of their own, and the Mythical ones roam their own country`;
+    const note = `Creatures of ${tier} and above keep territories of their own, and the Twelve guard their seals`;
     if (!t) return { name: `${tier} creatures`, note };
-    return spot(from, { x: t.x, z: t.z, name: `Territory of the ${LORE[t.kind].name}`, note: `${note}. The nearest is the ${LORE[t.kind].name} (${TIER_NAMES[t.tier]})` });
+    return spot(from, { x: t.x, z: t.z, name: `Territory of the ${LORE[t.kind].name}`, note: `${note}. The nearest is the ${LORE[t.kind].name} (${tierName(t.kind, t.tier)})` });
   }
   if (least === 'unique') {
     // the countries whose Unique creatures will show themselves to someone of the player's level, or any

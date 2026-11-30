@@ -54,6 +54,9 @@ export const OBJECTS = {
   // the Adventurers' Guild's notice board (see game/guild.js): laid by the world and never broken
   guild_board: { ...placed('Guild board', 0.35), hp: Infinity, guild: true },
   camp_tent: { name: "Hesper's tent", solid: 0.6, hp: Infinity, tool: null, pickR: 0.8 },
+  // a seal of the Twelve (see world/twelve.js) and the stones that mark its ground: never broken
+  seal_stone: { name: 'Seal stone', solid: 0.6, hp: Infinity, tool: null, pickR: 0.7 },
+  standing_stone: { name: 'Standing stone', solid: 0.45, hp: Infinity, tool: null, pickR: 0.5 },
   table: { ...placed('Kitchen table', 0.35), item: 'table' },
   chair: { ...placed('Oak chair', 0.35), item: 'chair' },
   shelf: { ...placed('Bookcase', 0.35), item: 'shelf' },
