@@ -1036,10 +1036,22 @@ function touchNeed() {
   return needAction(game);
 }
 
+/**
+ * Resolves the primary action verb displayed on the desktop LMB hint and touch Tool button.
+ *
+ * How: Prioritizes attacking aimed foes, urgent survival needs on touch, reading a held map,
+ * taking torches, mining blocks, and finally the targeted object's tool verb.
+ * Why: Ensures non-combat readable items like treasure maps advertise `Read` instead of `Tool`
+ * or an irrelevant block/object verb when held.
+ * Benefits: Keeps primary click hints aligned with the actual click behavior.
+ *
+ * @returns {string} Imperative verb for the primary action.
+ */
 function toolVerb() {
   if (pickFoe()) return 'Attack';
   const need = touchNeed();
   if (need) return NEED_LABEL[need];
+  if (ITEMS[game.held?.id]?.map) return 'Read';
   if (game.torchUnder(target?.block)) return 'Take torch';
   if (game.minesGround(target?.block) && !game.mineProblem(target.block)) return mineVerb(target.block);
   const obj = target?.reach ? aimedObj(target) : null;
@@ -1509,8 +1521,8 @@ const controllers = installControllers(canvas, {
     const seen = inspectAt(x, y);
     mouse.set(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight);
     if (seen && seen.kind !== 'enemy' && seen.kind !== 'keeper') return;
-    // with something to build or launch in hand, a tap puts it right there
-    if (holdingBuildable() || ITEMS[game.held?.id]?.vehicle) {
+    // with something to build, launch, or read in hand, a tap acts with it right there
+    if (holdingBuildable() || ITEMS[game.held?.id]?.vehicle || ITEMS[game.held?.id]?.map) {
       tapHold = 4; // and that tile stays the aim for a while, for the Place button
       return void secondaryAction();
     }
@@ -1956,7 +1968,9 @@ function step(dt) {
     placeRepeat = 0.22;
     if (target && game.canPlace(target.x, target.z)) secondaryAction();
   }
-  const wantUse = (lmb || clicked || controllers.state.strike) && !panels.open && !bigmap.open && !sheet.open && !journal.open && !front.open;
+  const activeUi = panels.open || bigmap.open || sheet.open || journal.open || front.open;
+  const freshClick = clicked && !activeUi;
+  const wantUse = (lmb || clicked || controllers.state.strike) && !activeUi;
   if (swingCooldown <= 0) clicked = false;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
@@ -2049,6 +2063,9 @@ function step(dt) {
       firstPersonItem.startSwing('attack', game.swingTime);
     }
     pendingSwingKind = null;
+  } else if (freshClick && !ranged && swingCooldown <= 0 && !riding && ITEMS[game.held?.id]?.map) {
+    swingCooldown = 0.25;
+    secondaryAction();
   } else if (wantUse && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
     swingCooldown = game.swingTime;
     const obj = target.level ? game.world.getAt(target.x, target.z, target.level) : game.world.get(target.x, target.z);

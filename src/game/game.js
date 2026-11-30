@@ -3074,9 +3074,24 @@ export class Game {
     this.interact(tx, tz);
   }
 
-  // Read a treasure map: mark the nearest cache that has not been opened yet, within 400 tiles, and open
-  // the world map to glide from the player to it. The map is used up only when there is one to find.
-  readMap() {
+  /**
+   * Reads a treasure map from the given inventory slot, marking the nearest unopened and
+   * unmarked landmark cache within 400 tiles and opening the world map on it.
+   *
+   * How: Scans nearby landmarks via `landmarksNear`, skips opened or already-marked caches,
+   * consumes one map from `slot` only when a target is found, pushes a gold treasure marker,
+   * and emits `inv` plus a `survey` event with `fly: true` so `BigMap` glides to the chest.
+   * Why: Accepts an optional `slot` index so both in-hand use (`this.selected`) and direct
+   * hotbar slot clicks share one guarded consumption path without wasting maps when none exist.
+   * Benefits: Prevents accidental map loss when all nearby caches are opened and keeps HUD,
+   * compass, minimap, and world map markers synchronized.
+   *
+   * @param {number} [slot=this.selected] - Inventory slot index holding the map item.
+   * @returns {boolean} True if a map was consumed and a treasure marked; false otherwise.
+   */
+  readMap(slot = this.selected) {
+    const item = this.inv.slots[slot];
+    if (!item || !ITEMS[item.id]?.map) return false;
     const p = this.player;
     let best = null;
     for (const lm of this.gen.landmarksNear(p.x, p.z, 400)) {
@@ -3088,9 +3103,9 @@ export class Game {
     }
     if (!best) {
       this.toast('The map shows nothing you have not found already');
-      return;
+      return false;
     }
-    this.inv.removeAt(this.selected, 1);
+    this.inv.removeAt(slot, 1);
     if (this.markers.length >= MARKER_COLORS.length) this.markers.shift();
     const mark = { x: best.c.x + 0.5, z: best.c.z + 0.5, color: '#ffd24a', treasure: true };
     this.markers.push(mark);
@@ -3101,6 +3116,7 @@ export class Game {
       x: mark.x, z: mark.z, name: 'Buried treasure', color: mark.color, distance, way, fly: true,
       note: 'A chest lies hidden here. Follow the gold beam to it, and open it',
     });
+    return true;
   }
 
   // The cold hearth of a ruined tower: with stone, wood and a light, the tower is built again, as

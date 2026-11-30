@@ -129,6 +129,18 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
       expect(opened).toHaveLength(0); // nothing to show: the map stays shut
     });
 
+    it('can be read directly from an explicit inventory slot and ignores non-map slots', () => {
+      const { g, lm } = find('cottage');
+      standBy(g, lm.x, lm.z + 8);
+      g.inv.slots[4] = { id: 'treasure_map', n: 2 };
+      g.selected = 0;
+      expect(g.readMap(0)).toBe(false);
+      expect(g.inv.count('treasure_map')).toBe(2);
+      expect(g.readMap(4)).toBe(true);
+      expect(g.inv.count('treasure_map')).toBe(1);
+      expect(g.markers.some((m) => m.treasure)).toBe(true);
+    });
+
     it('is left out of a world saved before landmarks', () => {
       const { g, lm } = find('cottage');
       const c = g.gen.cacheFor(lm);

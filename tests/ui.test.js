@@ -932,3 +932,18 @@ describe('outfit voxel silhouettes', () => {
     }
   });
 });
+
+describe('treasure map HUD and hotbar interaction', () => {
+  it('labels treasure maps as Map with Read verb and triggers only on RMB or re-clicking selected slot', async () => {
+    const { tipFor, secondaryVerb, shouldReadHotbarMap } = await import('../src/ui/hud.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    const slot = { id: 'treasure_map', n: 3 };
+    expect(tipFor(slot).kind).toBe('Map');
+    expect(secondaryVerb(ITEMS.treasure_map)).toBe('Read');
+    expect(shouldReadHotbarMap(slot, 0, false)).toBe(false); // first click just selects it
+    expect(shouldReadHotbarMap(slot, 0, true)).toBe(true);   // clicking again while selected reads it
+    expect(shouldReadHotbarMap(slot, 2, false)).toBe(true);  // right-clicking reads it directly
+    expect(shouldReadHotbarMap({ id: 'stone', n: 5 }, 0, true)).toBe(false);
+    expect(shouldReadHotbarMap(null, 2, true)).toBe(false);
+  });
+});

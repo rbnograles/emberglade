@@ -36,7 +36,7 @@ export function objectToolVerb(tool, obj) {
   return obj.placed ? 'Take' : 'Tool';
 }
 
-const KINDS = [['weapon', 'Weapon'], ['tool', 'Tool'], ['food', 'Food'], ['flask', 'Drink'], ['armor', 'Worn'], ['vehicle', 'Vehicle'], ['plant', 'Seeds'],
+const KINDS = [['weapon', 'Weapon'], ['tool', 'Tool'], ['food', 'Food'], ['flask', 'Drink'], ['map', 'Map'], ['armor', 'Worn'], ['vehicle', 'Vehicle'], ['plant', 'Seeds'],
   ['roof', 'Building'], ['floor', 'Building'], ['place', 'Building']];
 const hexColor = (n) => '#' + n.toString(16).padStart(6, '0');
 
@@ -69,12 +69,25 @@ export function tipFor(slot) {
   };
 }
 
-// What the right mouse button does with this item in hand.
+/**
+ * Returns the action verb shown for right-clicking (or tapping the secondary button with) the
+ * held item definition.
+ *
+ * How: Maps item flags (`food`, `armor`/`outfit`, `flask`, `map`, `vehicle`, `roof`, `floor`,
+ * `place`, `lay`, `light`, `plant`, `tool === 'can'`) to concise imperative verbs.
+ * Why: Drives both the desktop bottom hint bar (`RMB`) and the touch secondary button label, so
+ * readable items like treasure maps advertise `Read` instead of showing no hint or `Place`.
+ * Benefits: Keeps action labels consistent across tooltips, desktop hints, and touch controls.
+ *
+ * @param {Object|null|undefined} def - Item definition from `ITEMS`.
+ * @returns {string} Imperative action verb, or `''` when the item has no secondary action.
+ */
 export function secondaryVerb(def) {
   if (!def) return '';
   if (def.food) return 'Eat';
   if (def.armor || def.outfit) return 'Wear';
   if (def.flask) return 'Drink';
+  if (def.map) return 'Read';
   if (def.vehicle) return ['boat', 'cutter', 'galleon', 'submarine'].includes(def.vehicle) ? 'Launch' : def.frame ? 'Set down' : 'Park';
   if (def.roof) return 'Roof over';
   if (def.floor) return 'Lay floor';
@@ -84,6 +97,28 @@ export function secondaryVerb(def) {
   if (def.plant) return 'Plant';
   if (def.tool === 'can') return 'Water';
   return '';
+}
+
+/**
+ * Determines whether releasing a pointer on a hotbar slot should read a held map item.
+ *
+ * How: Checks that the slot holds an item with `ITEMS[slot.id]?.map` and that the user either
+ * right-clicked the slot (`button === 2`) or left-clicked (`button === 0`) a slot that was
+ * already selected before the press.
+ * Why: Prevents first-time selection clicks on an unselected hotbar slot from unexpectedly
+ * consuming a map while allowing players who click the active slot or right-click any map slot
+ * on the hotbar to read it immediately.
+ * Benefits: Matches natural player expectations on both mouse clicks and hotbar interactions
+ * without interfering with drag-to-swap slot reordering.
+ *
+ * @param {Object|null|undefined} slot - Inventory slot entry `{ id, n }`.
+ * @param {number} button - Mouse button index from the pointer/mouse event.
+ * @param {boolean} wasSelected - Whether this hotbar slot was already active before `mousedown`.
+ * @returns {boolean} True when the click should trigger `readMap`.
+ */
+export function shouldReadHotbarMap(slot, button, wasSelected) {
+  if (!slot || !ITEMS[slot.id]?.map) return false;
+  return button === 2 || (button === 0 && wasSelected);
 }
 
 // Fills a slot element with an item icon and count. Nothing is rebuilt while the slot holds the same
@@ -285,9 +320,16 @@ export class Hud {
       const list = e.currentTarget;
       if (list.scrollHeight > list.clientHeight + 1) e.stopPropagation();
     });
-    // Hotbar: click a slot to select it, or drag it onto another slot to swap the two.
+    // Hotbar: click a slot to select it, drag with LMB onto another slot to swap, or click an
+    // already-selected map / right-click a map slot to read it.
     this.dragFrom = null;
-    addEventListener('mouseup', () => (this.dragFrom = null));
+    this.dragButton = null;
+    this.wasSelected = false;
+    addEventListener('mouseup', () => {
+      this.dragFrom = null;
+      this.dragButton = null;
+      this.wasSelected = false;
+    });
     this.slots = Array.from({ length: HOTBAR }, (_, i) => {
       const el = document.createElement('div');
       el.className = 'slot';
@@ -296,14 +338,24 @@ export class Hud {
         e.stopPropagation();
         e.preventDefault();
         this.dragFrom = i;
+        this.dragButton = e.button;
+        this.wasSelected = game.selected === i;
         game.selected = i;
         this.refresh();
       });
-      el.addEventListener('mouseup', () => {
-        if (this.dragFrom === null || this.dragFrom === i) return;
-        game.inv.swap(this.dragFrom, i);
-        game.selected = i;
-        game.emit('inv');
+      el.addEventListener('mouseup', (e) => {
+        if (this.dragFrom === null) return;
+        if (this.dragFrom !== i) {
+          if (this.dragButton === 0) {
+            game.inv.swap(this.dragFrom, i);
+            game.selected = i;
+            game.emit('inv');
+          }
+          return;
+        }
+        if (shouldReadHotbarMap(game.inv.slots[i], e.button, this.wasSelected) && game.readMap(i)) {
+          this.refresh();
+        }
       });
       touchDrag(el, (target) => {
         const j = this.slots.indexOf(target);
