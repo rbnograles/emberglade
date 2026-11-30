@@ -24,7 +24,7 @@ import { Villagers, ROLES } from './villagers.js';
 import { Law, TOWERS_AT } from './law.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf, tierName } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
@@ -4215,7 +4215,7 @@ export class Game {
     this.gainXp(killXp(e.kind, fallen.tier ?? 'common') - xpFor('kill'));
     this.noteCreature(e.kind);
     this.journal.slain[e.kind] = (this.journal.slain[e.kind] ?? 0) + 1;
-    if (fallen.mythic || fallen.wanderer || fallen.denizen) this.toast(`You have slain the ${LORE[e.kind].name} (${TIER_NAMES[fallen.tier]})`);
+    if (fallen.mythic || fallen.wanderer || fallen.denizen) this.toast(`You have slain the ${LORE[e.kind].name} (${tierName(e.kind, fallen.tier)})`);
     this.quests.slain(e);
     this.giveDrops(LOOT[e.kind] ?? []);
     if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like

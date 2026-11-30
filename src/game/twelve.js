@@ -13,8 +13,9 @@ export const TWELVE_WAKE = 32; // tiles: a guardian is at its site once the play
 export const TWELVE_REVEAL = 60; // tiles: a site is found on coming this close
 export const CHAPTER_COINS = 120; // what bringing Hesper all twelve seals pays
 const HOME = 'twelve:';
-// map colours: a site not yet found, found, and its seal taken
-const COLOURS = { unknown: '#9a92a6', revealed: '#a070ff', taken: '#ffd24a' };
+// map colours: a site not yet found (a muted violet, apart from the keepers' grey "?" hearths),
+// found, and its seal taken
+const COLOURS = { unknown: '#8a6fc4', revealed: '#a070ff', taken: '#ffd24a' };
 const CLOSE = "Twelve seals, and all of them in your keeping. Then it's time I told you where the Titan sleeps.";
 // A guardian's country as the maps name it, and as Hesper says it.
 export const countryName = (id) => BIOMES[MYTHICS[id].biome].name;
@@ -231,7 +232,7 @@ export class Twelve {
       const t = TWELVE[id], name = LORE[id].name;
       if (this.taken.includes(id)) return { id, state: 'taken', title: `${t.seal}: ${name}`, lines: [t.text] };
       if (this.revealed.has(id)) return { id, state: 'revealed', title: `${t.seal}: ${name}`, lines: ['Not yet taken'] };
-      return { id, state: 'unknown', title: `Somewhere in the ${countryName(id)}`, lines: [] };
+      return { id, state: 'unknown', title: `Somewhere in ${countryWords(id)}`, lines: [] };
     });
   }
 

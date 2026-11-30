@@ -206,7 +206,7 @@ export function enemyTip(enemy, portrait = null, game = null) {
   if (spec.sea) flags.push('Sea');
   if (spec.ranged) flags.push('Ranged');
   if (enemy.disaster) flags.push('Raid');
-  else if (enemy.home) flags.push('Territory');
+  else if (enemy.home) flags.push(enemy.home.startsWith('twelve:') ? 'Guards a seal' : 'Territory');
   else if (spec.wanderer) flags.push('Wanderer');
 
   const stats = [

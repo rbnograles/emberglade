@@ -33,7 +33,7 @@ export function objectToolVerb(tool, obj) {
   if (def.pick && !(obj.t === 'bush' && tool === 'axe')) return obj.t === 'bush' ? 'Gather berries' : 'Pick up';
   if (def.tool === 'axe') return 'Chop';
   if (def.tool === 'pickaxe') return 'Mine';
-  if (def.guild) return 'Tool'; // the guild's board stays where it is
+  if (def.guild || obj.fixed) return 'Tool'; // the guild's board, Hesper's camp and the seal stones stay where they are
   return obj.placed ? 'Take' : 'Tool';
 }
 
