@@ -429,3 +429,46 @@ describe("Hesper's chapter 1", () => {
     expect(g.story.hudLine()).toMatchObject({ who: 'The Twelve · 1/12', what: expect.stringMatching(/^Next: \? Blossom Grove/) });
   });
 });
+
+describe('the guild on the new ladder', () => {
+  it('asks the S to EX ranks for creatures that come back', async () => {
+    const { ASKS, TRIALS, slayWords } = await import('../src/game/guild.js');
+    expect(ASKS.S.slay).toEqual(['legendary', 1, 3]);
+    expect(ASKS.SS.slay).toEqual(['legendary', 2, 3]);
+    expect(ASKS.SSS.slay).toEqual(['mythical', 1]);
+    expect(ASKS.EX.slay).toEqual(['abomination', 1]);
+    expect(ASKS.S.hunt).toEqual({ territory: 'legendary', grade: 3, any: true });
+    expect(ASKS.SS.hunt).toEqual({ territory: 'abomination', any: true });
+    expect(TRIALS.S).toEqual({ hunt: { territory: 'legendary', grade: 3 }, slay: ['legendary', 1, 3] });
+    expect(TRIALS.SS).toEqual({ slay: ['legendary', 3, 3] });
+    expect(TRIALS.SSS).toEqual({ slay: ['mythical', 2] });
+    expect(slayWords(2, 'legendary', 3)).toBe('2 creatures of Legendary III or above');
+    expect(slayWords(1, 'rare')).toBe('1 creature of the Rare tier or above');
+    expect(slayWords(4, 'common')).toBe('4 creatures');
+  });
+
+  it('counts a slay of a grade floor only for creatures at or above it', { timeout: 60000 }, async () => {
+    const g = await game();
+    const q = { id: 'test:slay', type: 'slay', least: 'legendary', grade: 3, n: 2, count: 0, text: 'x' };
+    g.quests.active.set(q.id, q);
+    g.quests.slain({ kind: 'roc' });
+    expect(q.count).toBe(0);
+    g.quests.slain({ kind: 'megalodon' });
+    g.quests.slain({ kind: 'griffin' });
+    expect(q.count).toBe(2);
+  });
+
+  it('sets an S trial against Legendary III or above', { timeout: 60000 }, async () => {
+    const g = await game();
+    const castle = g.gen.settlementsNear(0, 0, 4000).find((st) => st.kind === 'castle');
+    g.guild.rank = 'A';
+    g.guild.merit = 99;
+    g.progress.level = 300;
+    const t = g.guild.startTrial(g.guildPlace(castle));
+    expect(t).toBeTruthy();
+    if (t.type === 'slay') expect(t).toMatchObject({ least: 'legendary', grade: 3 });
+    else expect(t.tier === 'legendary' ? ENEMY_LEVEL(t.kind) : 300).toBeGreaterThanOrEqual(250);
+  });
+});
+
+const ENEMY_LEVEL = (kind) => levelOf(kind, MYTHICS[kind]?.tier ?? DENIZENS[kind]?.tier ?? WANDERERS[kind]?.tier);

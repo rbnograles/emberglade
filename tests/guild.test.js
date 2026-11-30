@@ -209,7 +209,7 @@ describe('promotion', () => {
       const t = g.guild.startTrial(castle(g));
       expect(t.rank, next).toBe(next);
       if (next === 'B') expect(['hunt', 'slay']).toContain(t.type);
-      else expect(t).toMatchObject({ type: 'slay', least: 'mythical', n: next === 'SS' ? 3 : 5 });
+      else expect(t).toMatchObject(next === 'SS' ? { type: 'slay', least: 'legendary', grade: 3, n: 3 } : { type: 'slay', least: 'mythical', n: 2 });
     }
   });
 });

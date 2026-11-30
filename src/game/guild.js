@@ -6,7 +6,7 @@
 import { hash2 } from '../core/noise.js';
 import { ITEMS } from './items.js';
 import { xpToNext, MAX_LEVEL } from './progress.js';
-import { TIER_NAMES, TIER_LEVEL, WANDERER_OF } from './mythics.js';
+import { TIER_NAMES, TIER_LEVEL, WANDERER_OF, floorName, tierName } from './mythics.js';
 import { EX_ARTS, RANK_ARTS } from './skilltree.js';
 import { RANK_SET, rankSetPieces } from './armour.js';
 
@@ -58,8 +58,9 @@ const COINS = { slay: 1, fetch: 0.8, deliver: 1, hunt: 1.5 };
 // Experience for a share of a level, at the player's level but no higher than the top of the rank's band.
 export const levelShare = (game, rank, share) => Math.round(xpToNext(Math.max(1, Math.min(game.progress.level, rankTop(rank)))) * share);
 
-// What a guild quest of each rank asks. slay: [the least tier counted, how many]. fetch: [item, n].
-// hunt: a wanderer at a lair, or a great tier in its territory.
+// What a guild quest of each rank asks. slay: [the least tier counted, how many, and the least grade
+// within that tier]. fetch: [item, n]. hunt: a wanderer at a lair, or a great tier (and grade) in its
+// territory. The Twelve never come back, so from S up the asks are for creatures that do.
 export const ASKS = {
   F: { slay: ['common', 4], fetch: [['wood', 16], ['stone', 16], ['fiber', 12], ['berries', 10]] },
   E: { slay: ['common', 8], fetch: [['copper_ore', 8], ['coal', 10], ['hide', 4], ['feather', 6]] },
@@ -67,10 +68,10 @@ export const ASKS = {
   C: { slay: ['rare', 8], fetch: [['iron_bar', 6], ['crystal', 3], ['gloom_shard', 4], ['silver_ore', 6]], hunt: { lair: 'rare' } },
   B: { slay: ['rare', 12], fetch: [['silver_bar', 4], ['gold_ore', 6], ['venom_sac', 4], ['brute_tusk', 3]], hunt: { lair: 'unique' } },
   A: { slay: ['rare', 15], fetch: [['gold_bar', 4], ['golem_core', 2], ['rimeglass', 4], ['emberglass', 4]], hunt: { territory: 'legendary', or: 'unique' } },
-  S: { slay: ['mythical', 1], fetch: [['diamond', 2], ['pearl', 4], ['emberglass', 8], ['rimeglass', 8]], hunt: { territory: 'mythical' } },
-  SS: { slay: ['mythical', 2], fetch: [['starmetal_ore', 6], ['diamond', 4], ['golem_core', 4]], hunt: { territory: 'mythical', any: true } },
-  SSS: { slay: ['mythical', 3], fetch: [['starmetal_bar', 6], ['diamond', 8], ['golem_core', 6]], hunt: { territory: 'absolute', any: true } },
-  EX: { slay: ['mythical', 5], fetch: [['starmetal_bar', 10], ['diamond', 12], ['golem_core', 8], ['pearl', 12]], hunt: { territory: 'absolute', any: true } },
+  S: { slay: ['legendary', 1, 3], fetch: [['diamond', 2], ['pearl', 4], ['emberglass', 8], ['rimeglass', 8]], hunt: { territory: 'legendary', grade: 3, any: true } },
+  SS: { slay: ['legendary', 2, 3], fetch: [['starmetal_ore', 6], ['diamond', 4], ['golem_core', 4]], hunt: { territory: 'abomination', any: true } },
+  SSS: { slay: ['mythical', 1], fetch: [['starmetal_bar', 6], ['diamond', 8], ['golem_core', 6]], hunt: { territory: 'absolute', any: true } },
+  EX: { slay: ['abomination', 1], fetch: [['starmetal_bar', 10], ['diamond', 12], ['golem_core', 8], ['pearl', 12]], hunt: { territory: 'absolute', any: true } },
 };
 
 // The trial for promotion to each rank: a slay of a tier, or a hunt (falling back to a slay of its
@@ -81,9 +82,9 @@ export const TRIALS = {
   C: { hunt: { lair: 'rare' }, slay: ['rare', 4] },
   B: { hunt: { lair: 'unique' }, slay: ['rare', 10] },
   A: { hunt: { territory: 'legendary' }, slay: ['legendary', 1] },
-  S: { hunt: { territory: 'mythical' }, slay: ['mythical', 1] },
-  SS: { slay: ['mythical', 3] },
-  SSS: { slay: ['mythical', 5] },
+  S: { hunt: { territory: 'legendary', grade: 3 }, slay: ['legendary', 1, 3] },
+  SS: { slay: ['legendary', 3, 3] },
+  SSS: { slay: ['mythical', 2] },
   EX: { hunt: { territory: 'absolute' }, slay: ['absolute', 1] }, // the Unmade Titan, near the hall or anywhere
 };
 
@@ -94,7 +95,12 @@ const number = (text) => {
 };
 // A creature's name after a verb: 'the Hydra', but 'The Unmade Titan' keeps its own article.
 const theName = (name) => (/^The /.test(name) ? name : 'the ' + name);
-const tierWords = (tier, n) => (tier === 'common' ? `${n} creature${n === 1 ? '' : 's'}` : `${n} creature${n === 1 ? '' : 's'} of the ${TIER_NAMES[tier]} tier or above`);
+// "2 creatures of Legendary III or above"; "4 creatures" for any at all.
+export function slayWords(n, least, grade = 0) {
+  const some = `${n} creature${n === 1 ? '' : 's'}`;
+  if (least === 'common') return some;
+  return grade ? `${some} of ${floorName(least, grade)} or above` : `${some} of the ${TIER_NAMES[least]} tier or above`;
+}
 
 export class Guild {
   constructor(game, saved) {
@@ -148,8 +154,8 @@ export class Guild {
     const t = TRIALS[next], roll = (salt) => hash2(number(place.key), this.done * 17 + salt, g.seed + 720);
     let step = t.hunt ? this.huntFor(place, t.hunt, roll) : null;
     if (!step) {
-      const [tier, n] = t.slay;
-      step = { type: 'slay', least: tier, n, count: 0, text: `Slay ${tierWords(tier, n)}` };
+      const [tier, n, grade = 0] = t.slay;
+      step = { type: 'slay', least: tier, grade, n, count: 0, text: `Slay ${slayWords(n, tier, grade)}` };
     }
     const q = { ...step, id: 'guild:trial', guild: true, trial: true, rank: next, giver: 'the guild master', village: place.name, coins: 0, xp: levelShare(g, this.rank, 0.5),
       text: `Promotion trial for rank ${next}: ${step.text[0].toLowerCase()}${step.text.slice(1)}` };
@@ -239,8 +245,8 @@ export class Guild {
     let q = null;
     if (ask.hunt && kind < 0.25) q = this.huntFor(place, ask.hunt, roll);
     if (!q && kind < 0.55) {
-      const [tier, n] = ask.slay;
-      q = { type: 'slay', least: tier, n, count: 0, text: `Slay ${tierWords(tier, n)}` };
+      const [tier, n, grade = 0] = ask.slay;
+      q = { type: 'slay', least: tier, grade, n, count: 0, text: `Slay ${slayWords(n, tier, grade)}` };
     }
     if (!q && kind < 0.72) q = this.deliverFor(place, roll);
     if (!q) {
@@ -255,8 +261,8 @@ export class Guild {
   huntFor(place, hunt, roll) {
     const qs = this.game.quests, from = { id: place.key, home: { x: place.x, z: place.z }, name: place.name, village: place.name };
     if (hunt.territory) {
-      const t = qs.territoryHunt(from, roll, hunt.territory, !hunt.any, true);
-      if (t) return { ...t, text: `Hunt ${theName(t.name)} (${TIER_NAMES[t.tier]}) in its territory, marked on your map` };
+      const t = qs.territoryHunt(from, roll, hunt.territory, { exact: !hunt.any, plain: true, grade: hunt.grade ?? 0 });
+      if (t) return { ...t, text: `Hunt ${theName(t.name)} (${tierName(t.kind, t.tier)}) in its territory, marked on your map` };
       if (!hunt.or) return null;
     }
     const kind = WANDERER_OF[hunt.lair ?? hunt.or];

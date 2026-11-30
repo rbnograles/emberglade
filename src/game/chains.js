@@ -5,8 +5,8 @@
 // which are handed in to the Elder. Every step pays a little; the end pays well, with a piece of gear.
 import { hash2 } from '../core/noise.js';
 import { ITEMS } from './items.js';
-import { TIER_NAMES } from './mythics.js';
-import { ASKS, RANK, levelShare } from './guild.js';
+import { tierName } from './mythics.js';
+import { ASKS, RANK, levelShare, slayWords } from './guild.js';
 
 export const STEP_SHARE = 0.15; // each step: this much of a level
 export const END_SHARE = 2; // the end of the chain: two levels
@@ -68,8 +68,8 @@ export function makeChain(game, v, round) {
       const [x, z] = game.quests.groundNear(place.x + Math.cos(a) * far, place.z + Math.sin(a) * far);
       step = { type: 'track', n: 1, count: 0, x, z, text: say };
     } else if (kind === 'slay') {
-      const [least, n] = ask.slay;
-      step = { type: 'slay', least, n, count: 0, text: `${say}: slay ${n} creature${n === 1 ? '' : 's'}${least === 'common' ? '' : ` of the ${TIER_NAMES[least]} tier or above`}` };
+      const [least, n, grade = 0] = ask.slay;
+      step = { type: 'slay', least, grade, n, count: 0, text: `${say}: slay ${slayWords(n, least, grade)}` };
     } else if (kind === 'fetch') {
       const from = (r(3) * ask.fetch.length) | 0;
       let k = 0;
@@ -82,10 +82,10 @@ export function makeChain(game, v, round) {
       if (d) step = { ...d, text: `${say} ${d.toName}, and give it to anyone there` };
     } else if (kind === 'hunt') {
       const h = game.guild.huntFor(place, ask.hunt ?? { lair: 'common' }, r);
-      if (h) step = { ...h, text: `${say} the ${h.name} (${TIER_NAMES[h.tier]}). ${h.territory ? 'Its territory' : 'Its lair'} is marked on your map` };
+      if (h) step = { ...h, text: `${say} the ${h.name} (${tierName(h.kind, h.tier)}). ${h.territory ? 'Its territory' : 'Its lair'} is marked on your map` };
       else {
-        const [least, n] = ask.slay;
-        step = { type: 'slay', least, n, count: 0, text: `${say}: slay ${n} creature${n === 1 ? '' : 's'}${least === 'common' ? '' : ` of the ${TIER_NAMES[least]} tier or above`}` };
+        const [least, n, grade = 0] = ask.slay;
+        step = { type: 'slay', least, grade, n, count: 0, text: `${say}: slay ${slayWords(n, least, grade)}` };
       }
     }
     if (step) steps.push(step);

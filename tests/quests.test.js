@@ -293,7 +293,7 @@ describe('hunts', () => {
     }
     const pay = {};
     for (const q of hunts) pay[q.tier] = q.coins;
-    const tiers = ['common', 'rare', 'unique', 'legendary', 'mythical', 'absolute'].filter((tier) => pay[tier]);
+    const tiers = ['common', 'rare', 'unique', 'legendary', 'abomination', 'absolute'].filter((tier) => pay[tier]);
     expect(tiers.length).toBeGreaterThanOrEqual(5);
     for (let i = 1; i < tiers.length; i++) expect(pay[tiers[i]]).toBeGreaterThan(pay[tiers[i - 1]]);
     // nobody is sent after the greatest of them on a first job
@@ -346,9 +346,11 @@ describe('great hunts', () => {
     expect(great).toBeGreaterThan(5);
   });
 
-  it('makes every hunt of the Mythical tier and above a chain: a trail, a weakness, then the lair', async () => {
+  it('makes every hunt of Legendary III and above a chain: a trail, a weakness, then the lair', async () => {
     const { ENEMY_KINDS } = await import('../src/game/game.js');
     const { ENHANCEMENTS } = await import('../src/game/enhance.js');
+    const { atOrAbove } = await import('../src/game/mythics.js');
+    const { BOUNTY } = await import('../src/game/quests.js');
     const g = newGame();
     g.spawnTimer = g.golemTimer = g.mythicTimer = g.wanderTimer = Infinity;
     // no single-step hunt is ever for a creature that great
@@ -356,19 +358,19 @@ describe('great hunts', () => {
       for (let round = 0; round < 10; round++) {
         g.quests.done[who.id] = round;
         const q = g.quests.make(who);
-        if (q.type === 'hunt' && !q.chain) expect(['common', 'rare', 'unique', 'legendary']).toContain(q.tier);
-        if (q.chain) expect(['mythical', 'absolute']).toContain(q.tier);
+        if (q.type === 'hunt' && !q.chain) expect(atOrAbove(q.kind, q.tier, 'legendary', 3), q.kind).toBe(false);
+        if (q.chain) expect(atOrAbove(q.target, q.tier, 'legendary', 3), q.target).toBe(true);
       }
       delete g.quests.done[who.id];
     }
 
-    const v = greatHunt(g, 'mythical');
+    const v = greatHunt(g, 'legendary');
     expect(g.quests.accept(v)).toBe(true);
     const q = g.quests.list[0];
     expect(q.chain.steps.map((s) => s.type)).toEqual(['track', 'fetch', 'hunt']);
     expect(q.title).toContain('great hunt');
     const target = ENEMY_KINDS[q.target];
-    expect(target.tier).toBe('mythical');
+    expect(target.tier).toBe('legendary');
 
     // step 1: the trail is found by going to its mark, and not before
     expect(q.type).toBe('track');
@@ -407,7 +409,7 @@ describe('great hunts', () => {
     const cores = g.inv.count('golem_core'), purse = g.inv.count('coin'); // (the creature left coins of its own)
     expect(g.quests.turnIn(v)).toBe(true);
     expect(g.inv.count('coin') - purse).toBe(q.coins);
-    expect(q.coins).toBeGreaterThan(300); // more than a plain hunt of the tier would pay
+    expect(q.coins).toBeGreaterThan(BOUNTY[target.tier][0]); // more than a plain hunt of the tier would pay
     expect(g.inv.count('golem_core')).toBeGreaterThan(cores);
     expect(g.quests.list.length).toBe(0);
   });

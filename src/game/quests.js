@@ -1,7 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { ITEMS } from './items.js';
 import { ROLES } from './villagers.js';
-import { LORE, WANDERER_OF, TIERS, TIER_NAMES, isGreat, withinReach } from './mythics.js';
+import { LORE, WANDERER_OF, TIERS, TIER_NAMES, isGreat, withinReach, atOrAbove, tierName } from './mythics.js';
 import { ENEMY_KINDS, bodyOf } from './game.js';
 import { ENHANCEMENTS } from './enhance.js';
 import { makeChain } from './chains.js';
@@ -44,7 +44,10 @@ const HUNT = { guard: 0.35, hunter: 0.32 }, HUNT_ANY = 0.14;
 const LAIR_NEAR = 70, LAIR_FAR = 170; // tiles from the village to the lair
 const TERRITORY_FAR = 400; // tiles: a great hunt may send you to a territory this far from the village
 const TRAIL_FOUND = 10; // tiles: a trail is found on coming this close to its mark
-const CHAIN_FROM = 4; // the tier (Mythical) from which a hunt is a chain of jobs
+const CHAIN_FROM = ['legendary', 3]; // a hunt is a great hunt (a chain of jobs) from Legendary III up
+// the tiers a villager trusts a hunter with, one step for every two jobs done: not Mythical, whose
+// creatures are the Twelve and keep no territories
+const TRUST = TIERS.filter((t) => t !== 'mythical');
 const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is this close
 // what a hunt pays, by the tier of the creature: [coins, experience]
 export const BOUNTY = { common: [20, 30], rare: [40, 60], unique: [80, 300], legendary: [150, 2000], mythical: [300, 6000], abomination: [450, 15000], absolute: [600, 30000] };
@@ -140,12 +143,13 @@ export class Quests {
   // wanderers, at a lair somewhere on dry, open land a good walk from the village; the more jobs done
   // for them, the greater the creature they will trust you with. A great creature (Legendary and up)
   // is hunted in its own territory: one of the right tier near the village, or failing that a lesser
-  // one; or, half the time, any Mythical creature keeping a territory near by.
+  // one; or, half the time, any creature from Legendary III to Abomination keeping a territory near by
+  // (the Titan is only for a hunter they have come to trust).
   lair(v, round, roll) {
-    const trust = TIERS[Math.min(TIERS.length - 1, (round >> 1) + (roll(9) < 0.3 ? 1 : 0))];
+    const trust = TRUST[Math.min(TRUST.length - 1, (round >> 1) + (roll(9) < 0.3 ? 1 : 0))];
     const wanderer = roll(8) < 0.5;
     if (!wanderer || isGreat(trust)) {
-      const great = wanderer ? this.territoryHunt(v, roll, trust, false) : this.territoryHunt(v, roll, 'mythical', true);
+      const great = wanderer ? this.territoryHunt(v, roll, trust) : this.territoryHunt(v, roll, 'legendary', { exact: true, grade: 3, above: 'abomination' });
       if (great) return great;
     }
     const kind = WANDERER_OF[isGreat(trust) || !wanderer ? 'unique' : trust];
@@ -168,14 +172,15 @@ export class Quests {
     return null;
   }
 
-  // A hunt for the creature of a territory near the village, alive and on land. want: the tier asked
-  // for; exact: only that tier, or else (when none of it is near) any lesser great tier. Null if none.
-  // plain: the bare hunt, never turned into a great hunt's chain of jobs (as the guild sets them).
-  territoryHunt(v, roll, want, exact, plain = false) {
+  // A hunt for the creature of a territory near the village, alive and on land. want and grade: the
+  // floor asked for. above: anything from it up to that tier; otherwise that tier, at that grade or better.
+  // exact: only those; otherwise, when none is near, any lesser great one. plain: the bare hunt,
+  // never turned into a great hunt's chain of jobs (as the guild sets them). Null if none.
+  territoryHunt(v, roll, want, { exact = false, plain = false, grade = 0, above = false } = {}) {
     const ter = this.game.territories;
     const near = ter.near(v.home.x, v.home.z, TERRITORY_FAR)
       .filter((t) => !t.sea && ter.alive(t) && Math.hypot(t.x - v.home.x, t.z - v.home.z) >= LAIR_NEAR);
-    const same = near.filter((t) => t.tier === want);
+    const same = near.filter((t) => (above ? TIERS.indexOf(t.tier) <= TIERS.indexOf(above) : t.tier === want) && atOrAbove(t.kind, t.tier, want, grade));
     // and none far above the hunter, when there is one nearer their level (see withinReach)
     const list = withinReach(same.length || exact ? same : near.filter((t) => TIERS.indexOf(t.tier) <= TIERS.indexOf(want)), this.game.progress.level);
     if (!list.length) return null;
@@ -183,12 +188,12 @@ export class Quests {
     const [coins, xp] = BOUNTY[t.tier], name = LORE[t.kind].name;
     const hunt = {
       type: 'hunt', kind: t.kind, name, tier: t.tier, n: 1, count: 0, x: t.x, z: t.z, territory: t.key, coins, xp,
-      text: `Hunt the ${name} (${TIER_NAMES[t.tier]}). It keeps a territory ${Math.round(far)} tiles to the ${bearing(v.home.x, v.home.z, t.x, t.z)}, marked on your map`,
+      text: `Hunt the ${name} (${tierName(t.kind, t.tier)}). It keeps a territory ${Math.round(far)} tiles to the ${bearing(v.home.x, v.home.z, t.x, t.z)}, marked on your map`,
     };
-    return TIERS.indexOf(t.tier) >= CHAIN_FROM && !plain ? this.chain(v, hunt, roll) : hunt;
+    return atOrAbove(t.kind, t.tier, ...CHAIN_FROM) && !plain ? this.chain(v, hunt, roll) : hunt;
   }
 
-  // A great hunt: the steps that lead up to facing a creature of the Mythical tier or above.
+  // A great hunt: the steps that lead up to facing a creature of Legendary III or above.
   // hunt: the last step, as lair() made it. Returns the whole job, standing at its first step.
   chain(v, hunt, roll) {
     const g = this.game, spec = ENEMY_KINDS[hunt.kind], top = hunt.tier === 'absolute';
@@ -221,7 +226,7 @@ export class Quests {
       const [ax, az] = along(0.9, 0);
       steps.push({ type: 'track', n: 1, count: 0, x: ax, z: az, text: `The way is open. Follow the ${hunt.name}'s trail to the last mark before its lair` });
     }
-    steps.push({ type: 'hunt', kind: hunt.kind, name: hunt.name, n: 1, count: 0, x: hunt.x, z: hunt.z, territory: hunt.territory, text: `Now face the ${hunt.name} (${TIER_NAMES[hunt.tier]}) in its territory, marked on your map` });
+    steps.push({ type: 'hunt', kind: hunt.kind, name: hunt.name, n: 1, count: 0, x: hunt.x, z: hunt.z, territory: hunt.territory, text: `Now face the ${hunt.name} (${tierName(hunt.kind, hunt.tier)}) in its territory, marked on your map` });
     const reward = top ? ['infinite_bag', 1] : ['golem_core', 1];
     return {
       ...steps[0], title: `The great hunt for the ${hunt.name}`, tier: hunt.tier, target: hunt.kind,
@@ -232,7 +237,7 @@ export class Quests {
   // A step of a chain is done: the job becomes its next step. A parcel to carry is handed over now.
   advance(q) {
     const next = q.chain.steps[++q.chain.at];
-    for (const key of ['item', 'kind', 'name', 'x', 'z', 'count', 'territory', 'least', 'to', 'toName', 'far', 'way']) delete q[key];
+    for (const key of ['item', 'kind', 'name', 'x', 'z', 'count', 'territory', 'least', 'grade', 'to', 'toName', 'far', 'way']) delete q[key];
     Object.assign(q, next);
     if (q.type === 'deliver' && this.game.inv.add('parcel', 1) > 0) this.game.toast('No room for the parcel: make some, then speak to the one who gave you the job');
     this.game.toast(`${q.title}, step ${q.chain.at + 1} of ${q.chain.steps.length}: ${q.text}`);
@@ -316,9 +321,9 @@ export class Quests {
 
   // A creature has fallen: was it one that somebody wanted hunted, or of a tier somebody wanted seen off?
   slain(e) {
-    const tier = TIERS.indexOf(ENEMY_KINDS[e.kind]?.tier ?? 'common');
+    const tier = ENEMY_KINDS[e.kind]?.tier ?? 'common';
     for (const q of this.active.values()) {
-      if (q.type === 'slay' && q.least && q.count < q.n && tier >= TIERS.indexOf(q.least)) {
+      if (q.type === 'slay' && q.least && q.count < q.n && atOrAbove(e.kind, tier, q.least, q.grade ?? 0)) {
         q.count++;
         if (q.count >= q.n && !q.elder) this.game.toast(`${q.guild ? 'Guild quest' : 'Job'} done: ${this.backTo(q)}`);
         continue;
