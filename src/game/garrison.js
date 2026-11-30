@@ -52,16 +52,17 @@ export function rankLevel(rank, might, jitter = 0.5) {
 }
 
 // Where a castle's garrison stands, besides the archers on the walls: [dx, dz] from the castle's
-// middle, and the rank. Two knights hold the citadel gate; the king keeps the hall of the keep with
-// two of the elite at its door; soldiers watch the yard, and the gate and wards of the outer castle.
+// middle, and the rank. Two knights hold the citadel gate from inside it; the king keeps the hall of
+// the keep, before the door of its great tower, with two of the elite at the keep's door; soldiers
+// watch the yard, the inner side of the outer gate, and the wards of the outer castle.
 // A post with something built on it is left out.
 export function garrisonPosts(st) {
   const { dx: cx, dz: cz } = st.court;
   const posts = [
-    [-2, 11, 'knight'], [2, 11, 'knight'], [0, 0, 'elite'], // where the guards have always stood
-    [0, -6, 'king'], [-2, -5, 'elite'], [2, -5, 'elite'],
+    [-2, 9, 'knight'], [2, 9, 'knight'], [0, 0, 'elite'], // where the guards have always stood
+    [0, -4, 'king'], [-2, -3, 'elite'], [2, -3, 'elite'],
     [-7, 0, 'soldier'], [7, 0, 'soldier'], [-7, 10, 'soldier'], [7, 10, 'soldier'],
-    [cx - 2, cz + 41, 'soldier'], [cx + 2, cz + 41, 'soldier'],
+    [cx - 2, cz + 39, 'soldier'], [cx + 2, cz + 39, 'soldier'],
     [cx - 22, cz + 22, 'soldier'], [cx + 22, cz + 22, 'soldier'], [cx - 22, cz - 22, 'soldier'], [cx + 22, cz - 22, 'soldier'],
   ];
   return posts.filter(([dx, dz]) => {

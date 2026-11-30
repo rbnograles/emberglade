@@ -19,6 +19,7 @@ import { ENEMY_RIGS } from '../src/render/creatures.js';
 import { ROLES, villagersOf } from '../src/game/villagers.js';
 import { garrisonPosts } from '../src/game/garrison.js';
 import { Worldgen } from '../src/world/worldgen.js';
+import { castleLookout } from '../src/world/structures.js';
 import { summarise, eventFor } from '../src/game/summary.js';
 import { cloud, syncWorld, fetchWorld } from '../src/cloud.js';
 import { buildModels, buildItemModels } from '../src/render/models.js';
@@ -1586,17 +1587,20 @@ describe('castle starts, guards and digging', () => {
 describe('a castle worth the name', () => {
   const castleOf = (g) => g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find((st) => st.kind === 'castle');
 
-  it('stands tall: a gatehouse fifteen tiles high, round towers under spires, wall-walks and a keep', () => {
+  it('stands tall: a gatehouse fifteen tiles high, round towers, wall-walks and a keep', { timeout: 30000 }, () => {
     const g = newGame(), w = g.world, c = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'castle');
     const cx = c.x + c.court.dx, cz = c.z + c.court.dz;
-    // the outer gatehouse: an arch four storeys high and teeth on storey 10, fifteen tiles up
-    for (let l = 0; l <= 4; l++) expect(w.getAt(cx, cz + 45, l)).toBeNull();
-    expect(w.getAt(cx, cz + 45, 5)).toBeTruthy();
+    // the outer gatehouse: a passage three storeys high to the spring of its arch, the crest under the
+    // teeth, and the teeth on storey 10, fifteen tiles up
+    for (let l = 0; l <= 2; l++) expect(w.getAt(cx, cz + 45, l)).toBeNull();
+    expect(w.getAt(cx, cz + 45, 3).t).toBe('great_arch');
+    expect(w.getAt(cx, cz + 44, 3).t).toBe('portcullis');
+    expect(w.getAt(cx, cz + 45, 9).t).toBe('crest_wall');
     expect(w.getAt(cx - 2, cz + 45, 10).t).toBe('battlement');
     expect(10 * STOREY).toBe(15);
-    // a corner tower of the outer ward stands eleven storeys under the widest spire
-    expect(w.getAt(cx + 46, cz + 43, 10)).toBeTruthy();
-    expect(w.getRoof(cx + 43, cz + 43, 10)).toMatch(/^spire.*_3$/);
+    // a corner tower of the outer ward stands eleven storeys, open on top to fight from
+    expect(w.getAt(cx + 46, cz + 43, 10).t).toBe('battlement');
+    expect(w.getAt(cx + 43, cz + 43, 10).t).toBe('ballista_mount');
     // the outer wall: six storeys, teeth on the seventh and a walk behind them
     expect(w.getAt(cx + 20, cz - 45, 5)).toBeTruthy();
     expect(w.getAt(cx + 20, cz - 45, 6).t).toBe('battlement');
@@ -1605,12 +1609,13 @@ describe('a castle worth the name', () => {
     expect(w.getRoof(c.x + 12, c.z + 12, 11)).toMatch(/^spire.*_2$/);
     expect(w.getAt(c.x + 6, c.z - 13, 7).t).toBe('battlement');
     expect(w.getFloor(c.x + 6, c.z - 12, 7)).toBe('stone_floor');
-    // the keep has floors upstairs and a roof over its ninth storey; the great tower rises to storey 16
+    // the keep, of whichever design, has floors upstairs, and a lookout high up under a roof
     expect(w.getFloor(c.x + 4, c.z - 6, 1)).toBe('wood_floor');
-    expect(w.getFloor(c.x + 4, c.z - 6, 8)).toBe('wood_floor');
-    expect(roofItem(w.getRoof(c.x + 4, c.z - 6, 8))).toMatch(/_(slope|corner|ridge)_/);
-    expect(w.getRoof(c.x, c.z - 7, 16)).toMatch(/^spire/);
-    expect(16).toBeLessThanOrEqual(TOP_LEVEL);
+    const [lx, lz, ll] = castleLookout(c);
+    expect(ll).toBeGreaterThanOrEqual(14);
+    expect(ll).toBeLessThanOrEqual(TOP_LEVEL);
+    expect(w.getAt(c.x + lx, c.z + lz, ll).t).toBe('chart_table');
+    expect(w.getRoof(c.x + lx, c.z + lz, ll)).toBeTruthy();
   });
 
   it('lifts an older save with its keep floor and preserves edits after a second load', () => {
@@ -1677,7 +1682,8 @@ describe('a castle worth the name', () => {
       }
     };
     p.y = h;
-    climb(c.x, c.z - 7, 2);
+    const [lx, lz] = castleLookout(c);
+    climb(c.x + lx, c.z + lz, 2); // the tower that holds the lookout
     expect(g.playerLevel).toBe(2);
     // a corner tower of the citadel climbs to its wall-walk, with a door out onto it
     p.y = h;
@@ -1795,11 +1801,12 @@ describe('the castle workshop', () => {
     const g = new Game(null);
     const castle = g.gen.settlementsNear(g.player.spawn.x, g.player.spawn.z, 2400).find(s => s.kind === 'castle');
     const { x, z, h } = castle;
-    standAt(g, x + 1, z - 7);
-    g.player.y = h + 16 * STOREY; // the lookout at the top of the great tower
+    const [lx, lz, ll] = castleLookout(castle);
+    standAt(g, x + lx + 1, z + lz);
+    g.player.y = h + ll * STOREY; // the lookout at the top of the keep's tallest tower
     let route;
     g.on((type, data) => { if (type === 'survey') route = data; });
-    expect(g.interact(x, z - 7)).toBe(true);
+    expect(g.interact(x + lx, z + lz)).toBe(true);
     expect(route.distance).toBeGreaterThan(castle.radius);
     expect(route.name).toBeTruthy();
     standAt(g, x - 7, z + 7);

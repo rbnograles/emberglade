@@ -27,12 +27,13 @@ describe('more people in the villages', () => {
     const g = newGame();
     const sizes = new Set();
     for (const st of g.gen.settlementsNear(0, 0, 6000).filter((s) => s.kind === 'village')) {
-      const traders = villagersOf(st, g.seed).filter((v) => !v.guard && v.role !== 'elder');
+      const traders = villagersOf(st, g.seed).filter((v) => !v.guard && v.role !== 'elder' && v.role !== 'guildmaster');
       expect(traders.length).toBeGreaterThanOrEqual(3);
       expect(traders.length).toBeLessThanOrEqual(6);
       expect(new Set(traders.map((v) => v.role)).size).toBe(traders.length); // no two of a trade
       const all = villagersOf(st, g.seed);
       expect(all.filter((v) => v.role === 'elder')).toHaveLength(1); // and one Elder, with stories to tell
+      expect(all.filter((v) => v.role === 'guildmaster')).toHaveLength(1); // and the guild master in the guild hall
       expect(new Set(all.map((v) => v.name)).size, st.name).toBe(all.length); // and no two of a name
       // nobody is given a place to stand that something else is built on
       for (const v of all.filter((x) => !x.guard)) expect(g.gen.object(Math.floor(v.home.x), Math.floor(v.home.z)), v.id).toBeFalsy();
