@@ -75,9 +75,13 @@ function hide() {
   if (box) box.classList.remove('on');
 }
 
-function place(finger = false, px = x, py = y) {
+// A card for something in the world rides this share of its height above the cursor or crosshair,
+// beside what it describes rather than hanging below it toward the hotbar.
+export const WORLD_LIFT = 0.45;
+
+function place(finger = false, px = x, py = y, world = false) {
   const w = box.offsetWidth, h = box.offsetHeight;
-  let left = px + 16, top = py + 18;
+  let left = px + 16, top = world ? py - h * WORLD_LIFT : py + 18;
   if (finger) {
     // above the finger, so the hand does not cover it
     left = Math.min(innerWidth - w - 8, px - w / 2);
@@ -88,7 +92,7 @@ function place(finger = false, px = x, py = y) {
     return;
   }
   if (left + w > innerWidth - 8) left = px - w - 12; // flip to the other side of the cursor at an edge
-  if (top + h > innerHeight - 8) top = py - h - 12;
+  if (top + h > innerHeight - 8) top = world ? innerHeight - 8 - h : py - h - 12;
   const next = `translate(${Math.max(8, left)}px, ${Math.max(8, top)}px)`;
   if (next !== lastTransform) box.style.transform = lastTransform = next;
 }
@@ -100,7 +104,7 @@ function showCard(tip, px, py, finger = false, isWorld = false) {
   box.classList.toggle('tip-creature', rich);
   worldActive = isWorld;
   box.classList.add('on');
-  place(finger, px, py);
+  place(finger, px, py, isWorld);
 }
 
 /**

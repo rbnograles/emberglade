@@ -1211,10 +1211,11 @@ function pickTarget() {
 // The creature a swing would hit: the one under the cursor if it is close enough, else one right next to the player.
 // With a weapon in hand, or on a touch screen where there is no cursor to point with, a swing snaps to
 // the nearest foe within reach, the one most nearly ahead first, instead of digging the ground at your
-// feet; a weapon also snaps to an untamed animal close in front.
+// feet; a weapon also snaps to an untamed animal close in front. A villager the cursor or crosshair is
+// on, in reach, is the one struck, with a weapon, a tool or bare hands (aimedPerson).
 function pickFoe() {
   const weapon = !!ITEMS[game.held?.id]?.weapon, assist = touchMode || weapon;
-  const foe = meleeFoe(game, target, assist ? playerModel.facing : null);
+  const foe = meleeFoe(game, target, assist ? playerModel.facing : null, aimedPerson());
   if (foe) return foe;
   // fish: any one within arm's reach of a diver
   for (const f of fish.list) {
@@ -1245,11 +1246,14 @@ function cannonAim() {
   return { x: o.x + d.x * 200, y: o.y + d.y * 200, z: o.z + d.z * 200 };
 }
 
+// A villager aimed at counts as a body here, so the arrow goes for them (and may strike them:
+// aim.person, see Game.shoot).
 function rangedAim() {
+  const person = aimedPerson();
   raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
-  const body = bodyOnRay(o, d, game.arrowTargets());
-  if (body) return chestOf(body);
+  const body = bodyOnRay(o, d, game.arrowTargets(person));
+  if (body) return { ...chestOf(body), person: body.soldier ?? null };
   return { x: o.x + d.x * 60, y: o.y + d.y * 60, z: o.z + d.z * 60 };
 }
 
@@ -1257,6 +1261,8 @@ function rangedAim() {
 // there, no further than the skill reaches. On a touch screen in third person it is the nearest
 // creature ahead, unless the finger on the skill button has been dragged: then the drag steers it,
 // the way the stick steers walking, and further out the further it is dragged.
+// A villager aimed at (aimedPerson) counts as a creature here: the skill goes for them, and one that
+// strikes may hit them (person, see Actives.cast).
 // dx, dz: the way the character faces. a: the skill being aimed (see beginAim), if any.
 const SKILL_REACH = 30, AIM_DRAG = 90; // pixels of drag for the full reach
 const pickRank = (id) => (v) => (Array.isArray(v) ? v[Math.max(0, Math.min(v.length, game.actives.rank(id)) - 1)] : v);
@@ -1268,7 +1274,7 @@ function skillReach(id) {
 }
 function skillAim(a = null) {
   const dx = Math.sin(playerModel.facing), dz = Math.cos(playerModel.facing);
-  const reach = a ? skillReach(a.id) : SKILL_REACH, bodies = game.arrowTargets();
+  const reach = a ? skillReach(a.id) : SKILL_REACH, bodies = game.arrowTargets(aimedPerson());
   const clampTo = (x, z) => {
     const far = Math.hypot(x - p.x, z - p.z);
     return far > reach ? [p.x + ((x - p.x) * reach) / far, p.z + ((z - p.z) * reach) / far] : [x, z];
@@ -1284,11 +1290,11 @@ function skillAim(a = null) {
       if (d < bestD) [best, bestD] = [b, d];
     }
     if (best) [x, z] = clampTo(best.x, best.z);
-    return { x, z, dx: ux, dz: uz };
+    return { x, z, dx: ux, dz: uz, person: best?.soldier ?? null };
   }
   if (touchMode && !view.active) {
     const body = assistTarget(p, playerModel.facing, bodies, reach);
-    if (body) return { x: body.x, z: body.z, dx, dz };
+    if (body) return { x: body.x, z: body.z, dx, dz, person: body.soldier ?? null };
     const ahead = Math.min(6, reach);
     return { x: p.x + dx * ahead, z: p.z + dz * ahead, dx, dz };
   }
@@ -1302,7 +1308,7 @@ function skillAim(a = null) {
     [x, z] = [o.x + d.x * t, o.z + d.z * t];
   } else [x, z] = [o.x + d.x * reach, o.z + d.z * reach];
   [x, z] = clampTo(x, z);
-  return { x, z, dx, dz };
+  return { x, z, dx, dz, person: body?.soldier ?? null };
 }
 
 // A skill held ready: { slot, id, code (the key held), pointerId, touch, sx, sy, dx, dy (drag) }.
@@ -1467,6 +1473,28 @@ function inspectAt(x, y) {
   return hit;
 }
 
+// What the cursor (or the crosshair, in first person) is on: the creature, animal or villager whose
+// figure the aim ray meets first, if no rock or wall stands in front (pickHoverTarget, the same look
+// the hover card takes). Looked up at most once a frame for a given aim, and shared with the card.
+const aimHitNdc = new THREE.Vector2();
+let frameNo = 0, aimHitFrame = -1, aimHitNow = null;
+function aimHit() {
+  const ndc = aimNdc(view.active, mouse);
+  if (aimHitFrame !== frameNo || !aimHitNdc.equals(ndc)) {
+    aimHitFrame = frameNo;
+    aimHitNdc.copy(ndc);
+    aimHitNow = pickHoverTarget({ raycaster, camera, ndc: aimHitNdc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize });
+  }
+  return aimHitNow;
+}
+// The villager aimed at: soldier, king or townsman. A blow, an arrow or a skill aimed at them is a
+// choice to fight them (meleeFoe, Villagers.aimedAt). On a touch screen, with no cursor to point
+// with, it is the one whose card was just tapped up.
+function aimedPerson() {
+  const hit = touchMode ? (inspected && performance.now() <= inspected.until ? inspected.hit : null) : aimHit();
+  return hit?.kind === 'villager' && game.villagers.list.includes(hit.entity) ? hit.entity : null;
+}
+
 const controllers = installControllers(canvas, {
   // a tap on the world acts on that spot at once, as a click would; on a creature it shows what it
   // is, and strikes it only if it is a foe
@@ -1608,7 +1636,8 @@ setWorldHover(({ x, y, hasPointer }) => {
   const ndc = locked || view.active
     ? aimNdc(true, hoverNdc)
     : hoverNdc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
-  const hit = pickHoverTarget({
+  // the same aim as a swing's (aimHit): looked up once this frame, not twice
+  const hit = ndc.equals(aimNdc(view.active, mouse)) ? aimHit() : pickHoverTarget({
     raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize,
   });
   const tip = creatureTip(hit, game, { portrait: worldPortrait, face: villagerFace });
@@ -1632,6 +1661,7 @@ chunks.update(p.x, p.z, 9);
 
 function frame(now) {
   requestAnimationFrame(frame);
+  frameNo++;
   const dt = Math.min(0.05, (now - last) / 1000);
   if (resolution.frame(now - last)) applyGraphics();
   last = now;

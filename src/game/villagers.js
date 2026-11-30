@@ -104,6 +104,9 @@ const RALLY_REACH = 40, RALLY_TIME = 20, HELPER_HIT = 1.5, HELPER_ARROW = 2;
 // for ANGER seconds after the last blow (or until the player is ANGER_GONE tiles away). One without a
 // tool to hand fights with their fists. Out of a fight they mend at REGEN of their health a second.
 const ANGER = 30, ANGER_GONE = 48, FIST_HIT = 1, REGEN = 1 / 20;
+// seconds an arrow or a skill aimed at someone at peace can still strike them (Villagers.aimedAt):
+// as long as an arrow stays in the air (ARROW_LIFE), and a little over
+export const AIM_HOLD = 5;
 const HELPERS = { hunter: 'hunting_bow', smith: 'iron_pickaxe', carpenter: 'iron_axe', farmer: 'hoe', mechanic: 'shovel' };
 const SITES = new WeakMap(); // settlement -> villageSites(st), read once from its plan
 const GUARD_HIT = 4; // damage of one blow
@@ -291,6 +294,13 @@ export class Villagers {
     for (const u of this.list) {
       if (u !== v && u.guard && u.place === v.place && Math.hypot(u.x - v.x, u.z - v.z) < (u.sight || MILITIA_SIGHT)) anger(u);
     }
+  }
+
+  // The player has loosed an arrow or cast a skill at this one, picked out under the cursor or the
+  // crosshair: for a little while what flies their way strikes them as it would a foe (Game.fairGame),
+  // and the first blow that lands sets them on the player (provoked). Nothing draws Hesper in.
+  aimedAt(v) {
+    if (v && !v.calm && this.list.includes(v)) v.aimed = AIM_HOLD;
   }
 
   // A villager (not a guard: they have defend) who has turned on the player goes for them: with the tool
@@ -951,6 +961,7 @@ export class Villagers {
         : floorFor(here, v.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, v.y ?? here.h);
       v.moving = false;
       v.swing = Math.max(0, v.swing - dt);
+      if (v.aimed > 0) v.aimed = Math.max(0, v.aimed - dt);
       // anger cools with time since the last blow, or once the player has gone well away
       if (v.angry > 0 && ((v.angry -= dt) <= 0 || Math.hypot(p.x - v.x, p.z - v.z) > ANGER_GONE)) Object.assign(v, { angry: 0, chase: false, tool: null, doing: null });
       if (v.archer) {
