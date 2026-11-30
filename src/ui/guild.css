@@ -3,6 +3,7 @@
 .rank-badge.big { min-width: 58px; height: 58px; font-size: 26px; border-radius: 14px; }
 
 .guild-window { width: min(760px, 95vw); }
+.guild-window:focus { outline: none; } /* the window itself holds the keys between redraws */
 .guild-window .rank-card { display: flex; align-items: center; gap: 14px; margin: 10px 0 14px; padding: 12px; background: rgba(255, 246, 227, 0.06); border: 2px solid rgba(255, 246, 227, 0.12); border-radius: 14px; flex-wrap: wrap; }
 .guild-window .rank-info { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 5px; }
 .guild-window .rank-info small, .guild-window .rank-act small { font-size: 12px; opacity: 0.75; }
@@ -40,3 +41,40 @@
 .guild-window .chain-story .note { display: block; margin-top: 6px; font-size: 11px; opacity: 0.65; }
 .guild-window .quest-buttons { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .guild-window .rest, .guild-window .thanks { font-size: 13px; opacity: 0.8; }
+
+/* ---------- the job menu: every job carried, filtered and sorted by rank ---------- */
+.jobs-window { max-width: min(640px, 96vw); }
+.jobs-window .job-filters { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; padding: 10px; background: rgba(255, 246, 227, 0.05); border-radius: 12px; }
+.jobs-window .job-filter { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.jobs-window .more summary { width: max-content; padding: 3px 0; font-size: 12px; font-weight: 700; opacity: 0.75; cursor: pointer; }
+.jobs-window .more[open] summary { margin-bottom: 6px; }
+.jobs-window .more .job-filter + .job-filter { margin-top: 6px; }
+.jobs-window .job-filter .label { flex: none; width: 40px; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.65; }
+.jobs-window .chips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.jobs-window .chip { padding: 4px 10px; min-height: 30px; font-size: 12px; font-weight: 700; border-radius: 999px; border-width: 2px;
+  border-color: color-mix(in srgb, var(--rank, #79634b) 70%, transparent); }
+.jobs-window .chip.on { color: #1e1a17; background: var(--rank, var(--accent)); border-color: var(--rank, var(--accent)); }
+.jobs-window .job-list h2 { margin: 0 0 8px; font-size: 15px; }
+.jobs-window .job-card { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px; margin-bottom: 7px; background: rgba(255, 246, 227, 0.07);
+  border: 2px solid transparent; border-left: 5px solid var(--rank); border-radius: 12px; }
+.jobs-window .job-card.ready { border-color: rgba(139, 224, 106, 0.6); border-left-color: var(--rank); }
+.jobs-window .job-card.followed { background: rgba(127, 216, 255, 0.1); }
+.jobs-window .job-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.jobs-window .job-top .kind { flex: none; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.7; }
+.jobs-window .job-top .from { flex: 1; min-width: 0; font-size: 12px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jobs-window .job-top .state { flex: none; font-size: 12px; color: #b9ef95; white-space: nowrap; }
+.jobs-window .job-card .text { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.3; }
+.jobs-window .job-foot { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.jobs-window .job-foot .far, .jobs-window .job-foot .following { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.jobs-window .job-foot .far { color: var(--accent); }
+.jobs-window .job-foot .following { color: #7fd8ff; }
+.jobs-window .job-foot .buttons { display: flex; gap: 6px; margin-left: auto; }
+.jobs-window .job-foot .buttons button { padding: 5px 11px; font-size: 13px; }
+/* phones: the choices slide sideways in one line each, and every button is a fair size for a thumb */
+@media (pointer: coarse), (max-width: 600px) {
+  .jobs-window { width: 98vw; max-width: 98vw; padding: 14px 12px; }
+  .jobs-window .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+  .jobs-window .chip { flex: none; min-height: 34px; }
+  .jobs-window .job-foot .buttons button { min-height: 36px; }
+  .jobs-window .job-card .text { font-size: 13px; }
+}
