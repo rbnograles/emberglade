@@ -23,7 +23,7 @@ Emberglade has no one who tells the player what the world is about. This adds a 
 
 ## 2. Hesper's camp
 
-- **One camp per world**, planned from the seed (the same seed always puts it in the same place), never saved. It is worked out once, when the world is made or loaded.
+- **One camp per world**, planned from the seed when the world is made (or first loaded, for a world from before this), so the same seed always plans the same camp for a new world; then kept in the save, so it never moves. It is worked out once, and a saved camp is rebuilt at its spot with no search.
 - **Where:** friendly ground, by the same standard as a new start: one of the lowland biomes (Green Meadow, Autumn Woods, Blossom Grove, Pine Forest), not shore and not in the rugged country, level for 4 tiles around, at least 3 trees within 10 tiles, fresh water within 24, the sea within 700. It is kept well clear of both harsh regions (as a start is), at least 60 tiles from any settlement, at least 150 from any great creature's territory, and at least 30 from any landmark. If no spot passes all of these after a long seeded search, the conditions are eased in order (sea, then water, then trees) until one does.
 - **What is there**, laid out like a landmark's plan around the camp's anchor (the campfire):
   - a small canvas **tent** three tiles north of the fire, open to the south, with Hesper's bedroll drawn inside it (a new voxel model, `camp_tent`);
@@ -88,8 +88,8 @@ The prologue is three story days. Each day is a list of steps done one at a time
 
 ## 8. Saving
 
-- Saves gain `mode` and `story`: `{ met, day, step, progress, opens, fainted, village, rumoured, seen, fresh, done }` (`fresh`: a day has opened that Hesper has not yet been spoken to about, for her **!**). `progress` is event key to count for the step in hand, as the goals keep theirs.
-- A save without these loads as an Exploration world whose story has not begun.
+- Saves gain `mode`, `camp` (`{ x, z }`, the camp's anchor) and `story`: `{ met, day, step, progress, opens, fainted, village, rumoured, seen, fresh, done }` (`fresh`: a day has opened that Hesper has not yet been spoken to about, for her **!**). `progress` is event key to count for the step in hand, as the goals keep theirs.
+- A save without these loads as an Exploration world whose story has not begun, with its camp planned from the seed and saved from then on.
 - Cloud sync carries them as part of the save, with nothing more to do.
 
 ## 9. Code layout

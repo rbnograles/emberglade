@@ -5,6 +5,7 @@ import { LCELL } from '../src/world/landmarks.js';
 import { Game } from '../src/game/game.js';
 import { BLOCK } from '../src/world/columns.js';
 import { HESPER_ID } from '../src/game/villagers.js';
+import { PROLOGUE } from '../src/game/story.js';
 import { questMark } from '../src/render/characters.js';
 import { slotInfo } from '../src/game/save.js';
 
@@ -104,6 +105,35 @@ describe('where a Story or Exploration world begins', () => {
     const copy = new Game(saved);
     expect(copy.story.mode).toBe('story');
     expect(copy.story.toJSON()).toEqual(g.story.toJSON());
+  });
+
+  it('keeps the camp where the save put it, without searching, and plans one for a save without', () => {
+    const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    expect(saved.camp).toEqual({ x: c.x, z: c.z });
+    const moved = new Game({ ...saved, camp: { x: c.x + 40, z: c.z - 30 } });
+    expect([moved.gen.camp.x, moved.gen.camp.z]).toEqual([c.x + 40, c.z - 30]);
+    expect(moved.serialize().camp).toEqual({ x: c.x + 40, z: c.z - 30 });
+    const bad = new Game({ ...saved, camp: { x: 'x', z: 1.5 } });
+    expect([bad.gen.camp.x, bad.gen.camp.z]).toEqual([c.x, c.z]);
+    const { camp, ...old } = saved;
+    const planned = new Game(old);
+    expect([planned.gen.camp.x, planned.gen.camp.z]).toEqual([c.x, c.z]);
+    expect(planned.serialize().camp).toEqual({ x: c.x, z: c.z });
+  });
+
+  it('never starts a player on the fire, and the camp is on dry ground, in an ocean world with no friendly land', { timeout: 60000 }, () => {
+    for (const seed of [1, 14]) {
+      const story = new Game(null, { seed, worldType: 'ocean', mode: 'story' }), c = story.gen.camp;
+      expect(story.gen.natural(c.x, c.z).water).toBe(false);
+      for (const mode of ['exploration', null]) {
+        const g = mode === 'exploration' ? new Game(null, { seed, worldType: 'ocean', mode }) : story;
+        const s = mode ? g.player.spawn : g.wildSpawn(), t = g.gen.tile(s.x, s.z);
+        expect(t.water || t.lava || t.ice).toBeFalsy();
+        expect(g.gen.campAt(s.x, s.z) && s.x === c.x && s.z === c.z).toBeFalsy(); // not the fire tile
+        expect(g.gen.object(s.x, s.z)).toBe(null);
+      }
+    }
   });
 
   it("will not let the camp's ground be dug or its pieces broken", () => {
@@ -223,6 +253,22 @@ describe("Hesper's prologue", () => {
     expect(s.rumour(smith)).toBe(null);
   });
 
+  it("opens each new day with the day before's closing words, once", () => {
+    const g = storyGame(), s = g.story;
+    s.talkedTo(hesper);
+    g.record('place:campfire');
+    g.startDay();
+    expect(s.day).toBe(1);
+    expect(s.talkedTo(hesper)).toEqual([PROLOGUE[0].close, PROLOGUE[1].steps[0].say]);
+    expect(s.talkedTo(hesper)).toEqual([PROLOGUE[1].steps[0].say]);
+    Object.assign(s, { day: 1, step: 2 });
+    g.time = 0.6;
+    g.sleep();
+    expect(s.day).toBe(2);
+    expect(s.talkedTo(hesper)).toEqual([PROLOGUE[1].close, s.fill(PROLOGUE[2].steps[0].say)]);
+    expect(s.talkedTo(hesper)).toEqual([s.fill(PROLOGUE[2].steps[0].say)]);
+  });
+
   it('loads a saved story back as it was', () => {
     const g = storyGame(), s = g.story;
     s.talkedTo(hesper);
@@ -253,6 +299,18 @@ describe('Hesper at her camp', () => {
     expect(g.villagers.preyNear({ x: h.x + 1, z: h.z, y: h.y }, 20)).toBe(null);
     g.villagers.hurt(h, 999);
     expect(g.villagers.list).toContain(h);
+  });
+});
+
+describe("protecting Hesper's camp", () => {
+  it("spares its ground from tanks, and refuses blocks laid on it", () => {
+    const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
+    expect(g.sparedGround(c.x + 1, c.z + 1)).toBe(true);
+    expect(g.sparedGround(c.x - CAMP_RADIUS, c.z + CAMP_RADIUS)).toBe(true);
+    g.inv.slots[0] = { id: 'dirt', n: 5 };
+    g.selected = 0;
+    const h = g.gen.tile(c.x + 1, c.z + 1).h;
+    expect(g.placeBlockProblem({ x: c.x + 1, z: c.z + 1, y: h - 0.5, face: 'top', ox: c.x + 1, oz: c.z + 1, oy: h })).toMatch(/Hesper/);
   });
 });
 

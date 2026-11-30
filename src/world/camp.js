@@ -2,8 +2,9 @@ import { hash2 } from '../core/noise.js';
 import { LCELL } from './landmarks.js';
 
 // Hesper's camp: one to a world, a lone tent and fire out in the wild where the story begins. Planned
-// from the seed like a landmark (cells of { obj, floor, roof, up } keyed "dx,dz" from the campfire),
-// never saved. The game plans it once, so that it can also keep clear of the great creatures.
+// from the seed when the world is made (or first loaded, for a world from before this) like a landmark
+// (cells of { obj, floor, roof, up } keyed "dx,dz" from the campfire), then kept in the save so it never
+// moves. The game plans it once, so that it can also keep clear of the great creatures.
 export const LOWLAND = new Set(['meadow', 'autumn', 'blossom', 'pine']);
 export const CAMP_RADIUS = 3; // its ground: seven by seven tiles around the fire
 export const CAMP_CLEAR_OF_SETTLEMENTS = 60;
@@ -11,16 +12,18 @@ export const CAMP_CLEAR_OF_LANDMARKS = 30;
 export const CAMP_CLEAR_OF_TERRITORY = 150;
 export const HESPER_SPOT = [1, 1]; // where Hesper stands, from the fire
 const SPREAD = 9000; // it lies anywhere in this square around the middle of the world, as a start does
-const TRIES = 1500;
+const TRIES = 300; // per ease level
 
 const fixed = (t, extra = {}) => ({ t, placed: true, fixed: true, ...extra });
 
 // Friendly ground to wake on: gentle lowland with trees close by, fresh water not far off and the sea
 // within a walk, well clear of the two harsh regions. ease lets the hardest asks go, in turn: 1 the
-// sea, 2 the water too, 3 the trees too. clear(x, z): anything else the caller wants kept away.
-export function friendlyGround(gen, x, z, ease = 0, clear = () => true) {
+// sea, 2 the water too, 3 the trees too. clear(x, z): anything else the caller wants kept away, checked
+// last. near(x, z): a cheap local check run before the far scans.
+export function friendlyGround(gen, x, z, ease = 0, clear = () => true, near = () => true) {
   const t = gen.tile(x, z);
   if (t.water || t.shore || t.land || t.settled || !LOWLAND.has(t.biome) || gen.object(x, z) || gen.settlementAt(x, z)) return false;
+  if (!near(x, z)) return false;
   // the harsh regions are places to travel to, not to wake up beside
   const far = (c, r) => Math.hypot(x - c.x, z - c.z) > r;
   if (!far(gen.frostCentre, gen.type.frost + 800) || !far(gen.heatCentre, gen.type.heat + 800)) return false;
@@ -34,14 +37,15 @@ export function friendlyGround(gen, x, z, ease = 0, clear = () => true) {
   }
   if (ease < 3) {
     let trees = 0, pond = false;
-    for (let dz = -24; dz <= 24; dz += 2) {
-      for (let dx = -24; dx <= 24; dx += 2) {
+    const enough = () => trees >= 3 && (ease >= 2 || pond);
+    for (let dz = -24; dz <= 24 && !enough(); dz += 2) {
+      for (let dx = -24; dx <= 24 && !enough(); dx += 2) {
         const n = gen.tile(x + dx, z + dz);
         if (n.water && !n.salt) pond = true;
         if (Math.abs(dx) <= 10 && Math.abs(dz) <= 10 && gen.object(x + dx, z + dz)?.t.startsWith('tree_')) trees++;
       }
     }
-    if (trees < 3 || (ease < 2 && !pond)) return false;
+    if (!enough()) return false;
   }
   return clear(x, z);
 }
@@ -85,17 +89,32 @@ function makeCamp(gen, x, z) {
   };
 }
 
+// The camp at a spot already chosen, as a saved world keeps it: no search.
+export function campAtSpot(gen, x, z) {
+  return makeCamp(gen, x, z);
+}
+
 // Where the camp is, searched from the seed. Friendly ground first; then level, clear of landmarks
-// and settlements, and whatever else `clear` asks. The asks are eased in turn if nothing passes.
+// and settlements, and whatever else `clear` asks. The asks are eased in turn if nothing passes, and
+// the last resort is any dry, level, unsettled ground in any biome, before the origin.
 export function planCamp(gen, clear = () => true) {
-  const fits = (x, z) => level(gen, x, z) !== null && !landmarkNear(gen, x, z, CAMP_CLEAR_OF_LANDMARKS)
+  const levelHere = (x, z) => level(gen, x, z) !== null;
+  const fits = (x, z) => !landmarkNear(gen, x, z, CAMP_CLEAR_OF_LANDMARKS)
     && !gen.settlementsNear(x, z, CAMP_CLEAR_OF_SETTLEMENTS).length && clear(x, z);
+  const spot = (i, ease) => [
+    Math.round((hash2(i, ease * 2 + 1, gen.seed + 950) - 0.5) * SPREAD),
+    Math.round((hash2(i, ease * 2 + 2, gen.seed + 950) - 0.5) * SPREAD),
+  ];
   for (let ease = 0; ease <= 3; ease++) {
     for (let i = 0; i < TRIES; i++) {
-      const x = Math.round((hash2(i, ease * 2 + 1, gen.seed + 950) - 0.5) * SPREAD);
-      const z = Math.round((hash2(i, ease * 2 + 2, gen.seed + 950) - 0.5) * SPREAD);
-      if (friendlyGround(gen, x, z, ease, fits)) return makeCamp(gen, x, z);
+      const [x, z] = spot(i, ease);
+      if (friendlyGround(gen, x, z, ease, fits, levelHere)) return makeCamp(gen, x, z);
     }
+  }
+  for (let i = 0; i < TRIES; i++) {
+    const [x, z] = spot(i, 4);
+    const t = gen.tile(x, z);
+    if (!t.water && !t.settled && levelHere(x, z) && !gen.settlementsNear(x, z, CAMP_CLEAR_OF_SETTLEMENTS).length) return makeCamp(gen, x, z);
   }
   return makeCamp(gen, 0, 0);
 }

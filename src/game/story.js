@@ -200,18 +200,21 @@ export class Story {
       return null;
     }
     const first = !this.met;
+    const fresh = this.fresh;
     this.met = true;
     this.seen = true;
     this.fresh = false;
     this.note('talk:hesper');
-    return this.words(first);
+    return this.words(first, fresh);
   }
 
   // What she says now: the end once it is told; otherwise her first words if this is the first
-  // meeting, then the words for the step in hand, or for the day just done.
-  words(first = false) {
+  // meeting, then the words for the step in hand, or for the day just done. The first word with her
+  // after a day has opened (fresh) closes the day before, then gives the step.
+  words(first = false, fresh = false) {
     if (this.done) return ENDING;
     const out = first ? [MEET[this.mode]] : [];
+    if (fresh && !first && this.day > 0 && this.opens === null) out.push(PROLOGUE[this.day - 1].close);
     if (this.opens !== null) out.push(PROLOGUE[this.day - 1].close);
     else if (this.current) out.push(this.fill(this.current.say));
     return out;

@@ -146,6 +146,7 @@ export class Disasters {
     }
     let foe = p, best = Math.hypot(p.x - e.x, p.z - e.z);
     for (const v of g.villagers.list) {
+      if (v.calm) continue; // Hesper is no one's prey
       const dv = Math.hypot(v.x - e.x, v.z - e.z);
       if (dv < best) {
         foe = v;
