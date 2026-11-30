@@ -38,9 +38,9 @@ import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
-import { ITEMS } from './game/items.js';
+import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
-import { buildModels, buildItemModels } from './render/models.js';
+import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
@@ -56,6 +56,7 @@ import { VEHICLES, ENEMY_KINDS } from './game/game.js';
 import { meleeFoe } from './game/melee.js';
 import { footprintDistance } from './game/vehicle-rules.js';
 import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
+import { inFront, tileGap } from './ui/use-target.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
 import { SkillFx } from './render/skillfx.js';
 import { SkillBar, SKILL_KEYS } from './ui/skillbar.js';
@@ -161,6 +162,7 @@ for (const [id, model] of custom) {
   if (itemModels.has(id)) itemModels.set(id, model);
   else if (!models.has(id)) console.warn(`Custom model "${id}" does not match any model in the game, so it is not used`);
 }
+addDroppedPacks(models, itemModels);
 setRenderedIcons(renderItemIcons(itemModels));
 // Icons are photographed the first time each is needed. Doing them a few at a time while the game is
 // idle means opening the inventory for the first time never stalls on a hundred of them at once.
@@ -825,58 +827,88 @@ addEventListener('wheel', (e) => {
   if (!paused && !panels.open && !view.active) zoomView(Math.sign(e.deltaY) * 2);
 });
 
-// E: use what the cursor is on, otherwise the nearest usable thing.
+// E: do what Use does right now (see useChoice).
 function interact() {
-  // vehicles first: out of the one you are riding, or see to the one at hand
-  const near = game.vehicle ? null : game.vehicleNear(), stage = near?.stage;
-  // running gear or plating in hand goes onto a finished one
-  if (near && stage === undefined && game.held && ITEMS[game.held.id].upgrade) return void (game.upgradeVehicle(near) && sfx('ui'));
-  // armor in hand turns a saddled horse into a war horse
-  if (near && game.vehicleAction(near)?.action === 'armor') return void (game.armorMount(near) && sfx('ui'));
-  // otherwise it is mended with a held repair kit, fuelled from a held canister, given its next part, or boarded
-  if (useVehicle(game)) {
-    if (near && near.stage !== stage) sfx('ui'); // a part went on
-    hud.refresh();
-    return;
-  }
-  // a guild board aimed at is read even with people about the square
-  const aimedAt = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
-  if (aimedAt?.t === 'guild_board' && game.interact(target.x, target.z)) return;
-  // a villager at hand comes before the things around them: see what they trade. One of a castle's
-  // garrison while that castle wants you takes your fine instead.
-  const villager = game.villagers.near();
-  if (villager && game.law.heat(villager.castle)) return void (game.law.surrender(villager) && hud.refresh());
-  // the guild master keeps the Adventurers' Guild; an Elder has a story to tell; anyone else trades.
-  // Whoever it is stops what they are doing for as long as the window is open (see frame()).
-  if (villager?.angry > 0) return void game.toast(`${villager.name} is in no mood to talk after what you did`);
-  if (villager) game.villagers.talking = villager;
-  if (villager?.role === 'guildmaster') return void openGuild(game, game.guildPlace(villager.id), villager);
-  if (villager?.role === 'elder') return void openElder(game, villager);
-  if (villager) return void openTrade(game, villager);
-  if (target?.reach && game.interact(target.x, target.z)) return;
-  // an animal beside you: feed it, or gather eggs or fleece from a tame one
-  if (game.wildlife.handle(game.wildlife.near(p.x, p.z, 1.6))) return;
-  const best = nearestUsable();
-  if (best) game.interact(best.x, best.z);
+  useChoice().run?.();
 }
 
-// The closest thing on the player's own storey that Use works on, or null. Nothing under the rock
-// the player stands on counts.
-function nearestUsable() {
+const BODY = 0.3; // about how far a villager's or an animal's side is from its middle
+
+// What Use does right now, as { label, run }: decided in one place, so the word on the Use button
+// and in the hint always matches what the key does. Riding, it is about the vehicle. Otherwise a
+// usable thing the cursor points at in reach comes first; failing that, of the vehicle, villagers,
+// usable things and animals at hand, the one in front of the character (see ui/use-target.js).
+function useChoice() {
+  if (game.vehicle) return { label: vehicleUseLabel(game), run: () => useVehicle(game) && hud.refresh() };
+  const aimed = !autoAiming() && target?.reach ? usableAt(target.x, target.z) : null;
+  if (aimed) return objectUse(aimed);
+  const options = [];
+  const vehicle = game.vehicleNear();
+  if (vehicle) options.push({ x: vehicle.x, z: vehicle.z, gap: footprintDistance(vehicle, p.x, p.z), ...vehicleUse(vehicle) });
+  const gapTo = (o) => Math.max(0, Math.hypot(o.x - p.x, o.z - p.z) - BODY);
+  for (const v of game.villagers.around()) options.push({ x: v.x, z: v.z, gap: gapTo(v), ...villagerUse(v) });
   const px = Math.floor(p.x), pz = Math.floor(p.z);
-  let best = null, bestD = 2.6;
   for (let z = pz - 3; z <= pz + 3; z++) {
     for (let x = px - 3; x <= px + 3; x++) {
-      const level = game.levelAt(x, z, false);
-      const obj = level === null ? null : game.world.getAt(x, z, level);
-      const d = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z);
-      if (obj && usable(obj.t) && d < bestD) {
-        best = { x, z, obj };
-        bestD = d;
-      }
+      const thing = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z) < 2.6 && usableAt(x, z);
+      if (thing) options.push(objectUse(thing));
     }
   }
-  return best;
+  for (const a of game.wildlife.around(1.6)) options.push({ x: a.x, z: a.z, gap: gapTo(a), label: 'Tend', run: () => game.wildlife.handle(a) });
+  return inFront(options, p.x, p.z, playerModel.facing) ?? { label: 'Use' };
+}
+
+// The usable thing on a tile, on the player's own storey, as { x, z, obj }. Nothing under the rock
+// the player stands on counts.
+function usableAt(x, z) {
+  const level = game.levelAt(x, z, false);
+  const obj = level === null ? null : game.world.getAt(x, z, level);
+  return obj && usable(obj.t) ? { x, z, obj } : null;
+}
+const objectUse = ({ x, z, obj }) => ({ x: x + 0.5, z: z + 0.5, gap: tileGap(x, z, p.x, p.z), label: objectUseVerb(obj), run: () => game.interact(x, z) });
+
+function objectUseVerb(obj) {
+  if (obj.t === 'door' || obj.t === 'gate') return obj.open ? 'Close' : 'Open';
+  if (obj.t === 'chart_table') return 'Survey';
+  if (obj.t === 'guild_board') return 'Read the board';
+  if (obj.t === 'bed') return 'Sleep';
+  if (obj.t === 'campfire' || obj.t === 'workbench') return 'Craft';
+  if (obj.t === 'lostbag') return 'Take';
+  if (OBJECTS[obj.t].cache || OBJECTS[obj.t].hoard) return 'Search';
+  return 'Open';
+}
+
+// One of a castle's garrison while that castle wants you takes your fine; the guild master keeps
+// the Adventurers' Guild; an Elder has a story to tell; anyone else trades. One you struck will not
+// talk yet, and whoever does stops what they are doing while the window is open (see frame()).
+function villagerUse(v) {
+  if (game.law.heat(v.castle)) return { label: `Pay fine (${game.law.fine(v.castle)})`, run: () => game.law.surrender(v) && hud.refresh() };
+  const open = v.role === 'guildmaster' ? () => openGuild(game, game.guildPlace(v.id), v) : v.role === 'elder' ? () => openElder(game, v) : () => openTrade(game, v);
+  return {
+    label: v.role === 'guildmaster' || v.role === 'elder' ? 'Talk' : 'Trade',
+    run: () => {
+      if (v.angry > 0) return void game.toast(`${v.name} is in no mood to talk after what you did`);
+      game.villagers.talking = v;
+      open();
+    },
+  };
+}
+
+// Running gear or plating in hand goes onto a finished vehicle, and armor onto a saddled horse;
+// otherwise it is mended with a held repair kit, fuelled from a held canister, given its next part, or boarded.
+function vehicleUse(near) {
+  if (near.stage === undefined && ITEMS[game.held?.id]?.upgrade) return { label: 'Upgrade', run: () => game.upgradeVehicle(near) && sfx('ui') };
+  const { action, label } = game.vehicleAction(near);
+  if (action === 'armor') return { label, run: () => game.armorMount(near) && sfx('ui') };
+  return {
+    label,
+    run: () => {
+      const stage = near.stage;
+      if (!useVehicle(game)) return;
+      if (near.stage !== stage) sfx('ui'); // a part went on
+      hud.refresh();
+    },
+  };
 }
 
 // What the Place button would do right now, for its label on touch screens: Refill or Water with
@@ -887,24 +919,8 @@ function placeVerb() {
   return secondaryVerb(def) || 'Place';
 }
 
-// What the Use button would do right now, for its label on touch screens.
-function useVerb() {
-  const vehicleUse = vehicleUseLabel(game); // Get off, Land, Repair, Refuel, Fit part, Board, or what stops it
-  if (vehicleUse) return vehicleUse;
-  const aimed = target?.reach ? game.world.getAt(target.x, target.z, game.levelAt(target.x, target.z, false) ?? 0) : null;
-  if (aimed?.t === 'guild_board') return 'Read the board';
-  const someone = game.villagers.near();
-  if (someone) return game.law.heat(someone.castle) ? `Pay fine (${game.law.fine(someone.castle)})` : someone.role === 'elder' || someone.role === 'guildmaster' ? 'Talk' : 'Trade';
-  const obj = aimed && usable(aimed.t) ? aimed : nearestUsable()?.obj;
-  if (!obj) return game.wildlife.near(p.x, p.z, 1.6) ? 'Tend' : 'Use';
-  if (obj.t === 'door' || obj.t === 'gate') return obj.open ? 'Close' : 'Open';
-  if (obj.t === 'chart_table') return 'Survey';
-  if (obj.t === 'guild_board') return 'Read the board';
-  if (obj.t === 'bed') return 'Sleep';
-  if (obj.t === 'campfire' || obj.t === 'workbench') return 'Craft';
-  if (OBJECTS[obj.t].cache || OBJECTS[obj.t].hoard) return 'Search';
-  return 'Open';
-}
+// What the Use button would do right now, for its label on touch screens and the hint.
+const useVerb = () => useChoice().label;
 
 // ---------- cursor targeting ----------
 const raycaster = new THREE.Raycaster();
@@ -982,7 +998,9 @@ function autoTarget() {
   if (def?.tool === 'shovel' || def?.tool === 'pickaxe') return groundAhead();
   return def?.tool === 'hoe' ? at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)) : null;
 }
-const currentTarget = () => (touchMode && !view.active && tapHold <= 0 ? autoTarget() : pickTarget());
+// On touch, with no cursor, the game aims for you unless a tile was just tapped.
+const autoAiming = () => touchMode && !view.active && tapHold <= 0;
+const currentTarget = () => (autoAiming() ? autoTarget() : pickTarget());
 
 // What the Tool button will do right now, for its label on touch screens.
 // On touch, with nothing in reach to hit or pick up, the big button eats or drinks instead.
@@ -1727,7 +1745,9 @@ function step(dt) {
   const worn = game.armor.slots.map((s) => s?.id ?? '').join();
   if (worn !== wornKey) {
     wornKey = worn;
-    playerModel.setArmor(game.armor.slots.map((s) => (s ? ITEMS[s.id].color : null)));
+    const back = ARMOR_SLOTS.indexOf('back');
+    playerModel.setArmor(game.armor.slots.map((s, i) => (s && i !== back ? ITEMS[s.id].color : null)));
+    playerModel.setBag(game.armor.slots[back]?.id ?? null);
     playerModel.setAura(game.setProgress.find((s) => s.tier === 3)?.id ?? null);
   }
 

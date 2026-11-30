@@ -447,6 +447,12 @@ export class Villagers {
   // The height a villager stands at: the ground, or the storey of a wall-walk.
   heightOf(v) { return this.game.ground(v.x, v.z) + (v.level ?? 0) * STOREY; }
 
+  // Every villager close enough to talk to.
+  around(range = 2.2) {
+    const p = this.game.player;
+    return this.list.filter((v) => Math.hypot(v.x - p.x, v.z - p.z) <= range && Math.abs((v.y ?? this.game.ground(v.x, v.z)) - p.y) < 1.2);
+  }
+
   // The villager close enough to talk to, or null.
   near(range = 2.2) {
     const p = this.game.player;

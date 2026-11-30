@@ -1948,6 +1948,17 @@ export class Game {
     return !left;
   }
 
+  // Your dropped pack, taken back: what fits comes into the inventory and an emptied pack is gone.
+  // When not everything fits, the pack opens on what is left.
+  takePack(tx, tz, level = 0) {
+    const obj = this.world.getAt(tx, tz, level);
+    if (obj?.t !== 'lostbag') return false;
+    if (!obj.items?.some(Boolean) || !this.takeAll(new Inventory(0, obj.items), { x: tx, z: tz })) {
+      this.emit('open', { what: 'chest', x: tx, z: tz, l: level });
+    }
+    return true;
+  }
+
   // Throw away whatever is on the cursor.
   trashCursor() {
     if (!this.cursor) return;
@@ -2643,7 +2654,8 @@ export class Game {
       power = def.power;
       this.wearTool();
     }
-    if ((obj.t === 'chest' || obj.t === 'cabinet' || obj.t === 'lostbag') && obj.items?.some(Boolean)) {
+    if (obj.t === 'lostbag' && obj.items?.some(Boolean)) return void this.takePack(tx, tz, level); // its button reads Take
+    if ((obj.t === 'chest' || obj.t === 'cabinet') && obj.items?.some(Boolean)) {
       this.toast(obj.t === 'chest' ? 'Empty the chest first' : 'Open it with F and take your things first');
       return;
     }
@@ -3099,7 +3111,9 @@ export class Game {
     } else if (obj.t === 'bed') {
       this.player.bed = level ? { x: tx, z: tz, l: level } : { x: tx, z: tz };
       this.sleep();
-    } else if (obj.t === 'chest' || obj.t === 'cabinet' || obj.t === 'lostbag') {
+    } else if (obj.t === 'lostbag') {
+      this.takePack(tx, tz, level);
+    } else if (obj.t === 'chest' || obj.t === 'cabinet') {
       if (!obj.items) this.world.setAt(tx, tz, level, { ...obj, items: Array(CHEST_SLOTS).fill(null) });
       this.emit('open', { what: 'chest', x: tx, z: tz, l: level });
     } else if (obj.t === 'campfire' || obj.t === 'workbench') {
@@ -4350,10 +4364,12 @@ export class Game {
   }
 
   // Everything outside the hotbar is left in a pack where you fell (hotbar and worn items stay with you).
+  // The pack looks like the bag on your back, so it remembers which bag that was.
   dropPack() {
     const p = this.player, px = Math.floor(p.x), pz = Math.floor(p.z);
     const carried = this.inv.slots.slice(HOTBAR).filter(Boolean);
     if (!carried.length) return false;
+    const worn = this.armor.slots[ARMOR_SLOTS.indexOf('back')];
     for (let r = 0; r <= 3; r++) {
       for (let z = pz - r; z <= pz + r; z++) {
         for (let x = px - r; x <= px + r; x++) {
@@ -4362,7 +4378,7 @@ export class Game {
           const items = Array(27).fill(null);
           carried.forEach((s, i) => (items[i] = s));
           for (let i = HOTBAR; i < this.inv.slots.length; i++) this.inv.slots[i] = null;
-          this.world.set(x, z, { t: 'lostbag', placed: true, items });
+          this.world.set(x, z, { t: 'lostbag', placed: true, items, ...(worn && { bag: worn.id }) });
           p.lost = { x, z };
           return true;
         }
