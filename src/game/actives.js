@@ -158,7 +158,8 @@ export class Actives {
   }
 
   cast_burst(id, a, v, { p, power }) {
-    for (const b of this.within(p.x, p.z, a.radius)) {
+    const radius = v('radius') ?? a.radius;
+    for (const b of this.within(p.x, p.z, radius)) {
       const d = Math.hypot(b.x - p.x, b.z - p.z) || 1;
       this.hit(b, power * (v('power') ?? 0), { kx: (b.x - p.x) / d, kz: (b.z - p.z) / d, shove: a.knock ?? 2, stun: v('stun'), slow: v('slow'), edge: a.look === 'frost' ? 'frost' : null });
     }
@@ -212,7 +213,11 @@ export class Actives {
 
   cast_zone(id, a, v, { p, at, power }) {
     const self = !!a.self, x = self ? p.x : at.x, z = self ? p.z : at.z;
-    this.zones.push({ id, x, z, r: a.radius, t: a.time ?? 0, every: a.every ?? 0, wait: a.delay ?? 0, power: power * v('power'), single: !!a.single, self, burn: a.burn ?? 0, look: a.look ?? id, fired: false });
+    this.zones.push({
+      id, x, z, r: a.radius, subRadius: a.subRadius ?? 0, t: a.time ?? 0, every: a.every ?? 0,
+      wait: a.delay ?? 0, power: power * v('power'), single: !!a.single, self, burn: a.burn ?? 0,
+      stun: v('stun') ?? 0, slow: v('slow') ?? 0, pull: !!a.pull, look: a.look ?? id, fired: false,
+    });
     return true;
   }
 
@@ -336,8 +341,9 @@ export class Actives {
   tickShots(dt) {
     const g = this.game;
     for (const s of [...this.shots]) {
-      const step = Math.hypot(s.vx, s.vz) * dt;
+      const step = Math.hypot(s.vx, s.vy ?? 0, s.vz) * dt;
       s.x += s.vx * dt;
+      s.y += (s.vy ?? 0) * dt;
       s.z += s.vz * dt;
       s.left -= step;
       let done = s.left <= 0;
@@ -347,29 +353,61 @@ export class Actives {
         const who = bodyOwner(b);
         if (s.struck.has(who) || Math.abs(s.y - b.y - b.h * 0.5) > b.h * 0.5 + 1.2) continue;
         s.struck.add(who);
-        if (!s.radius) this.hit(b, s.power, { kx: s.vx / (step / dt || 1), kz: s.vz / (step / dt || 1), shove: 4, stun: 0.3, burn: s.burn });
+        if (!s.radius) {
+          const speed = Math.hypot(s.vx, s.vz) || 1;
+          this.hit(b, s.power, {
+            kx: s.vx / speed, kz: s.vz / speed, shove: 4, stun: 0.3, burn: s.burn,
+            slow: s.slow ?? 0, edge: s.look === 'frost' ? 'frost' : null,
+          });
+          if (s.chain > 0) this.chainFrom(b, s.power * 0.7, s.chain, s.leap ?? 5, s.struck);
+        }
         if (!s.pierce) {
           done = true;
           break;
         }
       }
       if (done) {
-        if (s.radius) this.explode(s.x, s.z, s.radius, s.power, s.burn, s.look);
+        if (s.radius) this.explode(s.x, s.z, s.radius, s.power, s.burn, s.look, { slow: s.slow ?? 0, stun: s.stun ?? 0.3 });
         this.shots.splice(this.shots.indexOf(s), 1);
       }
     }
   }
 
-  explode(x, z, r, power, burn, look) {
+  /**
+   * Arcs lightning from an initial projectile hit to nearby targets.
+   *
+   * How: Walks up to `leaps` unhit targets within `leap` tiles, dealing reduced shock damage and
+   * emitting a `lightning` event for the renderer.
+   * Why: Enables long-range storm magic weapons to chain electricity across clustered enemies.
+   * Benefits: Reuses existing `within`, `hit`, and `lightning` FX pipelines with zero duplication.
+   */
+  chainFrom(first, power, leaps, leap, struck) {
+    const path = [{ x: first.x, z: first.z }];
+    let cur = first;
+    for (let i = 0; cur && i < leaps; i++) {
+      const from = cur;
+      cur = this.within(from.x, from.z, leap).filter((o) => !struck.has(bodyOwner(o)))
+        .sort((m, n) => Math.hypot(m.x - from.x, m.z - from.z) - Math.hypot(n.x - from.x, n.z - from.z))[0];
+      if (!cur) break;
+      struck.add(bodyOwner(cur));
+      path.push({ x: cur.x, z: cur.z });
+      this.hit(cur, power, { shove: 0, stun: 0.35 });
+    }
+    if (path.length > 1) this.game.emit('lightning', { path });
+  }
+
+  explode(x, z, r, power, burn, look, { stun = 0.3, slow = 0, pull = false } = {}) {
     for (const b of this.within(x, z, r)) {
       const d = Math.hypot(b.x - x, b.z - z) || 1;
-      this.hit(b, power, { kx: (b.x - x) / d, kz: (b.z - z) / d, shove: 4, stun: 0.3, burn });
+      const kx = pull ? (x - b.x) / d : (b.x - x) / d;
+      const kz = pull ? (z - b.z) / d : (b.z - z) / d;
+      this.hit(b, power, { kx, kz, shove: pull ? 7 : 4, stun, slow, burn, edge: look === 'frost' ? 'frost' : null });
     }
     this.game.emit('skillburst', { x, z, r, look });
   }
 
   tickZones(dt) {
-    const p = this.game.player;
+    const g = this.game, p = g.player;
     for (const zn of [...this.zones]) {
       if (zn.self) [zn.x, zn.z] = [p.x, p.z];
       zn.wait -= dt;
@@ -378,11 +416,24 @@ export class Actives {
         if (zn.single) {
           const all = this.within(zn.x, zn.z, zn.r).filter((b) => b.enemy || b.keeper || b.soldier);
           const b = all[(Math.random() * all.length) | 0];
-          if (b) {
-            this.hit(b, zn.power, { stun: 0.2, burn: zn.burn });
-            this.game.emit('skillburst', { x: b.x, z: b.z, r: 1, look: zn.look });
+          if (zn.look === 'thunder') {
+            const ang = Math.random() * Math.PI * 2, dist = Math.random() * zn.r * 0.7;
+            const tx = b ? b.x : zn.x + Math.cos(ang) * dist, tz = b ? b.z : zn.z + Math.sin(ang) * dist;
+            const gy = g.ground(tx, tz);
+            g.emit('lightning', { path: [{ x: tx, y: gy + 18, z: tz }, { x: tx, y: gy + 0.5, z: tz }] });
+            if (b) this.hit(b, zn.power, { stun: zn.stun || 0.6, burn: zn.burn });
+            g.emit('skillburst', { x: tx, z: tz, r: 1.4, look: 'thunder' });
+          } else if (b) {
+            this.hit(b, zn.power, { stun: zn.stun || 0.2, burn: zn.burn });
+            g.emit('skillburst', { x: b.x, z: b.z, r: 1, look: zn.look });
           }
-        } else this.explode(zn.x, zn.z, zn.r, zn.power, zn.burn, zn.look);
+        } else if (zn.subRadius > 0) {
+          const ang = Math.random() * Math.PI * 2, dist = Math.random() * zn.r * 0.7;
+          const mx = zn.x + Math.cos(ang) * dist, mz = zn.z + Math.sin(ang) * dist;
+          this.explode(mx, mz, zn.subRadius, zn.power, zn.burn, 'meteor', { stun: zn.stun || 0.4, slow: zn.slow });
+        } else {
+          this.explode(zn.x, zn.z, zn.r, zn.power, zn.burn, zn.look, { stun: zn.stun, slow: zn.slow, pull: zn.pull });
+        }
         zn.wait = zn.every || Infinity;
         zn.fired = true;
       }

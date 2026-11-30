@@ -569,6 +569,10 @@ export function buildItemModels(world) {
   m.set('infinite_bag', bag(0x8a5ad9, 4));
   addFieldItemModels(m);
   addBowModels(m);
+  // Magic staves and scepters: tall shaft with glowing crystal/orb head
+  m.set('arcane_staff', new Vox().box(1, 0, 1, 1, 13, 1, HANDLE).box(0, 14, 0, 2, 16, 2, 0x9a6fe0).set(1, 17, 1, 0xe4c6ff).box(0, 13, 0, 2, 13, 2, IRON).build(0.1));
+  m.set('frost_scepter', new Vox().box(1, 0, 1, 1, 12, 1, 0xdfe6ee).box(0, 13, 0, 2, 15, 2, 0x7fe9f5).set(1, 16, 1, 0xeafcff).box(0, 12, 0, 2, 12, 2, 0x90d4e8).build(0.1));
+  m.set('storm_staff', new Vox().box(1, 0, 1, 1, 14, 1, 0x5c3a20).box(0, 14, 0, 2, 14, 2, 0xf2c94c).box(0, 15, 0, 2, 17, 2, 0x6ecbff).set(1, 18, 1, 0xffffff).build(0.1));
   m.set('rime_pickaxe', pickaxe(0x90d7e8));
   m.set('coin', new Vox().blob(0, 0.9, 0, 2.4, 0.9, 2.4, mix([0xf2c94c, 0xe0b53a, 0xffdf82], 93), 0.05, 93).set(0, 1, 0, 0xffefb0).build(0.1));
   // animal goods and what creatures drop

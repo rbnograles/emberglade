@@ -31,6 +31,7 @@ export const keyed = (text) => escape(text).replace(/\bLMB\b/g, MOUSE_LEFT).repl
 
 let box = null, anchor = null, shown = '', x = 0, y = 0, down = false, hold = 0;
 let hasPointer = false, worldHover = null, worldActive = false, lastTransform = '';
+let touchPinned = null;
 
 /**
  * Renders a tooltip descriptor or plain string into sanitized HTML for `#tip`.
@@ -71,6 +72,7 @@ export function renderTipHtml(tip) {
 
 function hide() {
   anchor = null;
+  touchPinned = null;
   worldActive = false;
   if (box) box.classList.remove('on');
 }
@@ -156,6 +158,19 @@ export function refreshTip() {
   hide();
 }
 
+/**
+ * Initializes global pointer listeners for desktop hover, touch long-press, and mobile hotbar tap-to-inspect.
+ *
+ * How: Attaches capture-phase pointer, keyboard, wheel, and blur listeners to manage the single `#tip`
+ * overlay. On touch devices, tapping a slot inside `#hotbar` (or `[data-tap-tip]`) without dragging
+ * (>= 10px) pins the item's detail card above the slot on `pointerup`, while tapping the same slot
+ * again or tapping elsewhere dismisses it. Dragging cancels the tooltip so slot-swapping stays unobstructed.
+ * Why: Mobile users have no mouse hover, so tapping an inventory bar item is the primary way to inspect
+ * its stats, durability, traits, and set bonuses while keeping drag-to-swap intact.
+ * Benefits:
+ * - Instant item detail inspection on mobile hotbar tap without interfering with slot dragging.
+ * - Clean toggle-off on re-tap of the same slot or tap outside, and preserves long-press elsewhere.
+ */
 export function startTooltips() {
   if (box || typeof document === 'undefined') return;
   box = document.createElement('div');
@@ -178,23 +193,56 @@ export function startTooltips() {
     } else {
       hasPointer = false;
     }
-    if (!worldActive || e.pointerType !== 'mouse' || e.button !== 0 || e.target?.closest?.('.slot, [data-tip], .has-tip')) hide();
+    const el = e.target?.closest?.('.slot, [data-tip], .has-tip');
+    const wasPinned = e.pointerType === 'touch' && !!el && touchPinned === el && box.classList.contains('on');
+    if (!worldActive || e.pointerType !== 'mouse' || e.button !== 0 || el) hide();
     clearTimeout(hold);
     if (e.pointerType !== 'touch') return;
-    // a finger resting on something with a tip: show it after a moment, unless the finger moves off (a drag)
-    const el = e.target.closest?.('.slot, [data-tip], .has-tip'), tip = el && (el.tip ?? el.dataset.tip);
+    // a finger resting on something with a tip: show it after a moment, unless the finger moves off (a drag);
+    // tapping a hotbar slot without dragging pins its details card until tapped again or dismissed elsewhere
+    const tip = el && (el.tip ?? el.dataset?.tip);
     if (!tip) return;
+    const isHotbarTap = !!(el.closest?.('#hotbar') || el.dataset?.tapTip !== undefined);
     const sx = e.clientX, sy = e.clientY;
-    const moved = (m) => { if (Math.hypot(m.clientX - sx, m.clientY - sy) > 10) cancel(); };
-    const cancel = () => {
+    let dragMoved = false;
+    const moved = (m) => {
+      if (m.pointerId !== e.pointerId) return;
+      if (Math.hypot(m.clientX - sx, m.clientY - sy) > 10) {
+        dragMoved = true;
+        cancel();
+      }
+    };
+    const cleanup = () => {
       clearTimeout(hold);
-      hide();
       removeEventListener('pointermove', moved, true);
+      removeEventListener('pointerup', up, true);
+      removeEventListener('pointercancel', cancel, true);
+    };
+    const cancel = () => {
+      cleanup();
+      hide();
+    };
+    const up = (u) => {
+      if (u.pointerId !== e.pointerId) return;
+      cleanup();
+      if (!dragMoved && isHotbarTap && !wasPinned) {
+        const rect = el.getBoundingClientRect?.();
+        const px = rect && rect.width ? rect.left + rect.width / 2 : sx;
+        const py = rect && rect.height ? rect.top : sy;
+        anchor = el;
+        touchPinned = el;
+        x = px;
+        y = py;
+        showCard(tip, px, py, true, false);
+        return;
+      }
+      if (touchPinned !== el) hide();
     };
     addEventListener('pointermove', moved, true);
-    addEventListener('pointerup', cancel, { capture: true, once: true });
-    addEventListener('pointercancel', cancel, { capture: true, once: true });
+    addEventListener('pointerup', up, true);
+    addEventListener('pointercancel', cancel, true);
     hold = setTimeout(() => {
+      if (dragMoved) return;
       x = sx;
       y = sy;
       showCard(tip, sx, sy, true, false);
@@ -207,7 +255,7 @@ export function startTooltips() {
       x = e.clientX;
       y = e.clientY;
       refreshTip();
-    } else hide();
+    } else if (!touchPinned) hide();
   }, true);
   addEventListener('pointercancel', () => { down = false; hide(); }, true);
   addEventListener('keydown', () => { if (!worldActive) hide(); }, true);

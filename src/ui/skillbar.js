@@ -18,13 +18,18 @@ const GLYPHS = {
   chain: '<path d="M13 2L6 13h5l-2 9 8-12h-5z"/>',
   zone: '<circle cx="12" cy="14" r="7"/><path d="M12 2v8M9 7l3 3 3-3"/>',
   volley: '<path d="M4 20L20 4M4 20l12-14M4 20l14-12M16 4h4v4"/>',
+  armament_haki: '<path d="M12 2l7 4v6c0 5-3 8-7 10-4-2-7-5-7-10V6l7-4z"/><path d="M9 12l2 2 4-4"/>',
+  conquerors_haki: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" stroke-dasharray="3 2"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/>',
+  thunder_call: '<path d="M13 2L7 12h4l-2 10 8-12h-4l2-8z"/>',
+  meteor_call: '<circle cx="15" cy="15" r="4"/><path d="M4 4l8 8M7 2l7 7M2 7l7 7"/>',
+  gravity_crush: '<circle cx="12" cy="12" r="3"/><path d="M5 5l4 4M19 5l-4 4M5 19l4-4M19 19l-4-4"/>',
 };
 
 export function skillIcon(id) {
   const node = NODE[id];
   if (!node?.active) return '';
   const colour = branchOf(node).colour;
-  return `<svg viewBox="0 0 24 24" aria-hidden="true" style="--glyph:${colour}">${GLYPHS[node.active.kind] ?? GLYPHS.burst}</svg>`;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" style="--glyph:${colour}">${GLYPHS[id] ?? GLYPHS[node.active.kind] ?? GLYPHS.burst}</svg>`;
 }
 
 export const SKILL_KEYS = Array.from({ length: SKILL_SLOTS }, (_, i) => 'skill' + (i + 1));

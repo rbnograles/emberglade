@@ -40,7 +40,7 @@ import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { RANK_SETS, RANK_SET } from './game/armour.js';
-import { rangedOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
+import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf } from './game/archery.js';
 import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
@@ -407,6 +407,24 @@ game.on((type, data) => {
     sparks.burst(data.x, data.y + 0.5, data.z, 0xff9a3a, 12, 4);
     sparks.rise(data.x, data.y + 0.3, data.z, 0xb8b2a8, 8, 0.8, 1.6);
     if (Math.hypot(data.x - p.x, data.z - p.z) < 50) sfx('break');
+  } else if (type === 'tremor') {
+    // Ground tremor from a walking giant, a giant's landscape-breaking attack, or the world crumbling.
+    const intensity = Math.max(0.1, Math.min(1, data.intensity ?? 0.5));
+    shake = Math.max(shake, Math.min(0.65, 0.14 + intensity * 0.42));
+    if (data.source === 'giant') {
+      const gy = (data.y ?? game.ground(data.x, data.z)) + 0.15;
+      particles.burst(data.x, gy, data.z, 0x8f633f, 6);
+      sparks.rise(data.x, gy, data.z, 0xc9beae, 4, 0.4, 1.0);
+      sfx('stomp');
+    } else if (data.source === 'giant_attack') {
+      const gy = (data.y ?? game.ground(data.x, data.z)) + 0.2;
+      particles.burst(data.x, gy, data.z, 0x7a5c40, 14);
+      sparks.burst(data.x, gy + 0.2, data.z, 0x9a9fa6, 8, 3.2);
+      sparks.rise(data.x, gy + 0.2, data.z, 0xb8b2a8, 6, 0.7, 1.5);
+      sfx('giant_slam');
+    } else {
+      sfx('rumble');
+    }
   } else if (type === 'dive' || type === 'surface') {
     sfx('splash');
     particles.burst(p.x, game.waterAt(p.x, p.z) + 0.1, p.z, 0xcfeaff, 10);
@@ -2036,6 +2054,20 @@ function step(dt) {
     bowWasAiming = false;
     firstPersonItem.setDraw(0);
   }
+  // A magic staff or scepter in hand: click or hold LMB to cast long-range magic bolts.
+  const magic = magicOf(game.held);
+  if (magic && wantUse && swingCooldown <= 0 && !riding && game.canShoot) {
+    const aim = rangedAim();
+    if (game.castWeapon(aim)) {
+      firstPersonItem.startSwing('attack', 0.22);
+      playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
+      playerModel.startSwing('attack');
+      sfx('magic');
+      swingCooldown = magic.cd * (game.held.e === 'swift' ? 2 / 3 : 1);
+    } else {
+      swingCooldown = 0.25;
+    }
+  }
   // in a tank the gun follows the cursor, and a click fires it (once it has reloaded)
   if (riding && VEHICLES[riding.kind].cannon && !panels.open) {
     const aim = cannonAim();
@@ -2043,7 +2075,7 @@ function step(dt) {
     if (wantUse) game.fireCannon(aim);
   }
   // a vehicle under the cursor is picked back up with a click (not while riding it)
-  if (wantUse && !ranged && swingCooldown <= 0 && !riding && target) {
+  if (wantUse && !ranged && !magic && swingCooldown <= 0 && !riding && target) {
     // the cursor has to be on it and the player beside it, wherever along its length that is
     const v = game.vehicles.find((x) => (VEHICLES[x.kind].fly ? Math.hypot(x.x - target.px, x.z - target.pz) < 2 : footprintDistance(x, target.px, target.pz) < 0.4) && footprintDistance(x, p.x, p.z) < 2);
     if (v) {
@@ -2052,7 +2084,7 @@ function step(dt) {
       hud.refresh(); // the cooldown just set keeps this click from also swinging at something
     }
   }
-  const foe = wantUse && !ranged && swingCooldown <= 0 && !riding ? pickFoe() : null;
+  const foe = wantUse && !ranged && !magic && swingCooldown <= 0 && !riding ? pickFoe() : null;
   if (foe) {
     swingCooldown = game.swingTime;
     hitColor = 0x6b4f9a;

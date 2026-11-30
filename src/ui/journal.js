@@ -81,7 +81,7 @@ const bulk = (size) => (size < 1 ? 'Small' : size < 2 ? 'Large' : size < 4 ? 'Hu
 const THROWS = { spit: 'spit', pollen: 'stinging pollen', venom: 'venom', fire: 'fire', foxfire: 'fox-fire', ice: 'shards of ice', barb: 'barbs', bolt: 'lightning', wail: 'a wail' };
 const pace = (speed) => (speed < 2 ? 'Slow' : speed < 2.8 ? 'Steady' : speed < 3.2 ? 'Fast' : 'Very fast');
 const GROUPS = ['Weapons', 'Tools', 'Gear', 'Food and drink', 'Farming', 'Building', 'Vehicles', 'Vehicle parts', 'Materials'];
-const groupOf = (def, id) => (VEHICLE_PIECES.has(id) ? 'Vehicle parts' : def.weapon ? 'Weapons' : def.tool ? 'Tools' : def.armor ? 'Gear' : def.food || def.water || def.flask ? 'Food and drink'
+const groupOf = (def, id) => (VEHICLE_PIECES.has(id) ? 'Vehicle parts' : def.weapon || def.ranged || def.magic ? 'Weapons' : def.tool ? 'Tools' : def.armor ? 'Gear' : def.food || def.water || def.flask ? 'Food and drink'
   : def.plant ? 'Farming' : def.place || def.floor || def.roof || def.fill ? 'Building' : def.vehicle ? 'Vehicles' : 'Materials');
 
 // The journal: a book of everything the traveller has learned. Three chapters: the creature logbook
@@ -335,6 +335,7 @@ export class Journal {
     const facts = (def) => {
       const out = [];
       if (def.weapon) out.push(`Weapon: ${def.weapon} damage a blow`);
+      if (def.magic) out.push(`Magic weapon: ${def.magic.damage} base power · ${def.magic.mana} mana · ${def.magic.range} tile range`);
       if (def.tool) out.push(`Tool: ${def.tool}`);
       if (def.uses) out.push(`Lasts ${def.uses} uses`);
       if (def.armor) out.push(`Worn on the ${def.armor}` + (def.def ? `: ${def.def} armour` : '') + (def.warm ? ', warm' : '') + (def.cool ? ', cool' : ''));

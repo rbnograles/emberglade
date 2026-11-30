@@ -17,6 +17,20 @@ const FIRE_BONUS = 2; // a fire arrow hits as an ember edge does
 // The ranged weapon in a stack: { damage, speed, draw } for a bow, { damage, speed, reload } for
 // the crossbow. null for anything else.
 export const rangedOf = (stack) => (stack ? ITEMS[stack.id]?.ranged ?? null : null);
+
+/**
+ * Returns the magic weapon definition of an item stack, or null if it isn't one.
+ *
+ * How: Looks up `ITEMS[stack.id].magic` and returns the full magic descriptor.
+ * Why: Magic staves follow a parallel path to ranged bows but consume mana instead of arrows,
+ * enabling long-range casting attacks with cooldowns and special effects.
+ * Benefits: Reuses the existing item-lookup pattern so magic staves fit cleanly into the
+ * weapon pipeline without special-casing in multiple call sites.
+ *
+ * @param {Object|null} stack - An inventory stack with `.id`.
+ * @returns {Object|null} The magic weapon descriptor or null.
+ */
+export const magicOf = (stack) => (stack ? ITEMS[stack.id]?.magic ?? null : null);
 export const isArrow = (id) => !!ITEMS[id]?.arrow;
 
 // Seconds to a full draw of a bow, or for the crossbow to reload.

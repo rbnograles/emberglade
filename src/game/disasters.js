@@ -4,7 +4,7 @@ import { ENEMY_KINDS, bodyOf, reachOf } from './game.js';
 import { BOUNTY } from './quests.js';
 import { OBJECTS } from '../world/objects.js';
 import { TOP_LEVEL } from '../world/worldstate.js';
-import { giantStep, giantClear, smashable, natural, SMASH_HITS } from './giants.js';
+import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, SMASH_HITS } from './giants.js';
 
 export { SMASH_HITS };
 const GIANT_REACH_HEIGHT = 3; // a blow reaches three up or down
@@ -339,8 +339,10 @@ export class Disasters {
     if (best < reach + 0.3 && e.cool <= 0 && Math.abs(fy - e.y) <= GIANT_REACH_HEIGHT && g.canSee(e.x, e.y + 1, e.z, foe.x, fy + 1, foe.z)) {
       e.cool = 1.3;
       e.strike = 0.35;
+      const ax = foe.x, az = foe.z;
       if (foe === p) g.hurt(spec.damage * g.rules.enemyDamage, e);
       else g.villagers.hurt(foe, spec.damage);
+      giantAttackBreakLandscape(g, e, ax, fy, az);
     }
     e.moving = false;
     let goal = best < 10 ? foe : null;

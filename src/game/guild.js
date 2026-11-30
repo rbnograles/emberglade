@@ -7,7 +7,7 @@ import { hash2 } from '../core/noise.js';
 import { ITEMS } from './items.js';
 import { xpToNext, MAX_LEVEL } from './progress.js';
 import { TIER_NAMES, TIER_LEVEL, WANDERER_OF } from './mythics.js';
-import { EX_ARTS } from './skilltree.js';
+import { EX_ARTS, RANK_ARTS } from './skilltree.js';
 import { RANK_SET, rankSetPieces } from './armour.js';
 
 export const RANKS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX'];
@@ -99,11 +99,11 @@ export class Guild {
 
   toJSON() { return { rank: this.rank, merit: this.merit, done: this.done, boards: this.boards }; }
 
-  // The rank held. The EX arts come and go with the top rank, however it is set.
+  // The rank held. The S, SS, SSS, and EX arts come and go with the rank held, however it is set.
   get rank() { return this._rank; }
   set rank(r) {
     this._rank = r;
-    this.game.progress?.grant(r === TOP_RANK);
+    this.game.progress?.grant(r);
   }
 
   get index() { return rankIndex(this.rank); }
@@ -177,7 +177,12 @@ export class Guild {
       g.player.health = g.maxHealth; // Sovereign has just doubled both
       g.player.mana = g.maxMana;
       g.toast('You are rank EX, the highest there is! The EX arts are yours: see them in the character sheet (K)');
-    } else g.toast(`You are now a rank ${next} adventurer! Every rank brings ${Math.round(XP_PER_RANK * 100)}% more experience`);
+    } else {
+      const unlocked = RANK_ARTS.filter((art) => art.grantedRank === next);
+      for (const art of unlocked) g.progress.toBar(art.id);
+      g.toast(`You are now a rank ${next} adventurer! Every rank brings ${Math.round(XP_PER_RANK * 100)}% more experience`);
+      if (unlocked.length) g.toast(`Rank ${next} guild arts unlocked! See them in the character sheet (K)`);
+    }
     if (RANK_SET[next]) g.toast(`The guild gives you the ${RANK_SET[next].name} armour set. Wear all five pieces: ${RANK_SET[next].passiveText.toLowerCase()}`);
     g.emit('inv');
     g.emit('quest', { quest: q, state: 'done' });

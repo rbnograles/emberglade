@@ -10,7 +10,7 @@ import { Guide } from './guide.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { Raids } from './raids.js';
-import { isGiant, giantStep, giantClear, GIANT_STEP } from './giants.js';
+import { isGiant, giantStep, giantClear, giantAttackBreakLandscape, GIANT_STEP } from './giants.js';
 import { sumGearStats, nextGearUpgrade, gearBonus, repairCost, planSetEquip } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
 import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
@@ -38,7 +38,7 @@ import { vineAt } from '../world/vines.js';
 import { OBJECTS } from '../world/objects.js';
 import { isTreasure, chestLoot, chestName } from '../world/chests.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
-import { rangedOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
+import { rangedOf, magicOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
 import { rockAt } from '../world/caveview.js';
 import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
@@ -1756,7 +1756,7 @@ export class Game {
   // everything that strengthens a blow, and Spirit and skill power on top.
   get skillPower() {
     const def = this.held ? ITEMS[this.held.id] : null, edge = this.held?.e;
-    const base = Math.max(8, (def?.weapon ?? 0) + (edge === 'ember' ? 2 : edge === 'heavy' ? 1 : 0));
+    const base = Math.max(8, (def?.weapon ?? def?.magic?.damage ?? 0) + (edge === 'ember' ? 2 : edge === 'heavy' ? 1 : 0));
     return base * this.damageScale * (1 + this.effectiveStats.spirit * 0.01 + this.mod('skill'));
   }
 
@@ -3876,8 +3876,10 @@ export class Game {
         (sea || (Math.abs(qy - e.y) <= 1.1 && this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z)))) {
         e.cool = 1.3;
         e.strike = 0.35;
+        const ax = quarry.x, az = quarry.z;
         if (prey) this.villagers.hurt(prey, spec.damage);
         else this.hurt(spec.damage * this.rules.enemyDamage, e);
+        if (giant) giantAttackBreakLandscape(this, e, ax, qy, az);
       }
     }
   }
@@ -3910,6 +3912,7 @@ export class Game {
       const struck = hit || wall ? null : this.villagers.list.find((v) => Math.hypot(s.x - v.x, s.z - v.z) < 0.5 && Math.abs(s.y - (v.y ?? this.ground(v.x, v.z)) - 0.7) < 1.2);
       if (hit) this.hurt(s.damage * this.rules.enemyDamage, s);
       if (struck) this.villagers.hurt(struck, s.damage);
+      if ((hit || struck || wall) && s.by && isGiant(s.src)) giantAttackBreakLandscape(this, s.by, s.x, s.y, s.z, 0.85);
       if (hit || struck || wall || s.life <= 0) this.projectiles.splice(this.projectiles.indexOf(s), 1);
     }
   }
@@ -4342,6 +4345,69 @@ export class Game {
     this.emit('shoot', { dx: v.vx, dz: v.vz, crossbow: !!ranged.reload });
     this.emit('inv');
     return arrow;
+  }
+
+  /**
+   * Casts a long-range magic projectile from the equipped staff or scepter.
+   *
+   * How: Validates `magicOf(this.held)` and mana, deducts mana cost (with `manaCost` reduction),
+   * computes a 3D velocity vector toward `aim` (or `aim.dir`), and spawns a bolt in `actives.shots`.
+   * Why: Gives players dedicated long-range magic weapons separate from the Fireball skill,
+   * supporting arcane piercing bolts, chilling frost lances, and chaining storm lances.
+   * Benefits: Reuses `Actives.tickShots` and `SkillFx` for 3D projectile flight, collision, and FX.
+   *
+   * @param {Object} [aim={}] - Target world point `{ x, y, z }` or `{ dir: { x, y, z } }`, plus optional `person`.
+   * @returns {Object|null} The spawned shot object, or null if blocked or out of mana.
+   */
+  castWeapon(aim = {}) {
+    const magic = magicOf(this.held);
+    if (!magic || !this.canShoot) return null;
+    const p = this.player;
+    const cost = Math.max(1, Math.round(magic.mana * (1 - this.mod('manaCost'))));
+    if ((p.mana ?? 0) < cost) {
+      this.toast('Not enough mana');
+      return null;
+    }
+    if (aim.person) this.villagers.aimedAt(aim.person);
+    const from = { x: p.x, y: p.y + (this.vehicle ? 0.75 : 1.3), z: p.z };
+    let ux, uy, uz;
+    if (aim.dir) {
+      const len = Math.hypot(aim.dir.x, aim.dir.y, aim.dir.z) || 1;
+      [ux, uy, uz] = [aim.dir.x / len, aim.dir.y / len, aim.dir.z / len];
+    } else {
+      const tx = (aim.x ?? p.x) - from.x;
+      const ty = (aim.y ?? (this.ground(aim.x ?? p.x, aim.z ?? p.z) + 0.8)) - from.y;
+      const tz = (aim.z ?? p.z + 6) - from.z;
+      const len = Math.hypot(tx, ty, tz) || 1;
+      [ux, uy, uz] = [tx / len, ty / len, tz / len];
+    }
+    p.mana = Math.max(0, (p.mana ?? 0) - cost);
+    const power = magic.damage * this.damageScale * (1 + this.effectiveStats.spirit * 0.01 + this.mod('skill'));
+    const shot = {
+      id: this.held.id,
+      x: from.x + ux * 0.6,
+      y: from.y + uy * 0.4,
+      z: from.z + uz * 0.6,
+      vx: ux * magic.speed,
+      vy: uy * magic.speed,
+      vz: uz * magic.speed,
+      left: magic.range,
+      power,
+      radius: magic.radius ?? 0,
+      pierce: !!magic.pierce,
+      burn: magic.burn ?? 0,
+      slow: magic.slow ?? 0,
+      chain: magic.chain ?? 0,
+      leap: magic.leap ?? 0,
+      struck: new Set(),
+      look: magic.look ?? this.held.id,
+    };
+    this.actives.shots.push(shot);
+    this.wearTool();
+    this.emit('magic', { id: this.held.id, look: shot.look, dx: ux, dz: uz });
+    this.emit('progress');
+    this.emit('inv');
+    return shot;
   }
 
   // Arrows in flight fall as they go and strike the first body or solid thing in their way. One

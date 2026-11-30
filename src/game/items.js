@@ -154,6 +154,10 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   hunting_bow: { name: 'Hunting bow', ranged: { damage: 4, speed: 20, draw: 0.8 }, uses: 150, stack: 1, hint: 'Hold LMB to draw, let go to shoot. Needs arrows' },
   longbow: { name: 'Longbow', ranged: { damage: 7, speed: 28, draw: 1.1 }, uses: 400, stack: 1, hint: 'Hold LMB to draw, let go to shoot. Slower to draw, hits harder and further' },
   crossbow: { name: 'Crossbow', ranged: { damage: 11, speed: 34, reload: 1.3 }, uses: 800, stack: 1, hint: 'LMB: shoot. It reloads itself between shots. Needs arrows' },
+  // Long-range magic weapons (cast with LMB using mana; scale with Spirit and skill power).
+  arcane_staff: { name: 'Arcane staff', magic: { damage: 9, mana: 4, cd: 0.45, speed: 32, range: 36, pierce: true, look: 'arcane' }, uses: 400, stack: 1, hint: 'LMB: cast a piercing arcane bolt at long range (4 mana)' },
+  frost_scepter: { name: 'Frost scepter', magic: { damage: 11, mana: 6, cd: 0.5, speed: 32, range: 36, radius: 2.2, slow: 3, look: 'frost' }, uses: 650, stack: 1, hint: 'LMB: launch a glacial lance that chills enemies in an area (6 mana)' },
+  storm_staff: { name: 'Stormcaller staff', magic: { damage: 14, mana: 7, cd: 0.55, speed: 42, range: 42, chain: 2, leap: 5, look: 'lightning' }, uses: 900, stack: 1, hint: 'LMB: hurl a long-range thunder lance that chains to nearby foes (7 mana)' },
   // arrow: shot from a bow or the crossbow. edge: the weapon enhancement whose mark it leaves.
   arrow: { name: 'Arrow', arrow: true, hint: 'Shot from a bow or crossbow. One that misses can be picked up again' },
   fire_arrow: { name: 'Fire arrow', arrow: true, edge: 'ember', hint: '+2 damage, and the wound burns for 2 seconds more' },

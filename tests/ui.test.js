@@ -1034,3 +1034,193 @@ describe('outfit voxel silhouettes', () => {
     }
   });
 });
+
+describe('mobile inventory bar tap details and drag swap', () => {
+  const createTouchDom = () => {
+    const winListeners = new Map();
+    const docListeners = new Map();
+    const created = [];
+    const makeEl = (tag = 'div', { inHotbar = false, slot = false } = {}) => {
+      const classes = new Set(slot ? ['slot'] : []);
+      const listeners = new Map();
+      const children = [];
+      const el = {
+        tagName: tag.toUpperCase(),
+        style: {},
+        dataset: {},
+        children,
+        set className(v) { classes.clear(); for (const c of String(v).split(/\s+/).filter(Boolean)) classes.add(c); },
+        get className() { return [...classes].join(' '); },
+        get firstChild() { return children[0] ?? null; },
+        innerHTML: '',
+        offsetWidth: 160,
+        offsetHeight: 80,
+        classList: {
+          add: (...v) => v.forEach((c) => classes.add(c)),
+          remove: (...v) => v.forEach((c) => classes.delete(c)),
+          toggle: (c, on) => (on === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (on ? classes.add(c) : classes.delete(c))),
+          contains: (c) => classes.has(c),
+        },
+        append: (...nodes) => children.push(...nodes),
+        replaceChildren: (...nodes) => { children.length = 0; children.push(...nodes); },
+        cloneNode: () => ({ ...el, children: [...children], dataset: { ...el.dataset } }),
+        getBoundingClientRect: () => ({ left: 100, top: 500, width: 44, height: 44 }),
+        closest: (sel) => {
+          if (sel === '#hotbar') return inHotbar ? { id: 'hotbar' } : null;
+          if (sel.includes('.slot') && classes.has('slot')) return el;
+          return null;
+        },
+        addEventListener: (type, fn) => {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        dispatch: (type, ev) => {
+          for (const fn of listeners.get(type) ?? []) fn(ev);
+        },
+      };
+      return el;
+    };
+
+    let pointTarget = null;
+    const prev = {
+      document: globalThis.document,
+      addEventListener: globalThis.addEventListener,
+      removeEventListener: globalThis.removeEventListener,
+      innerWidth: globalThis.innerWidth,
+      innerHeight: globalThis.innerHeight,
+    };
+
+    const addL = (map) => (type, fn) => {
+      if (!map.has(type)) map.set(type, []);
+      map.get(type).push(fn);
+    };
+    const remL = (map) => (type, fn) => {
+      const list = map.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    };
+    const emitWin = (type, ev) => {
+      for (const fn of [...(winListeners.get(type) ?? [])]) fn(ev);
+    };
+
+    globalThis.innerWidth = 800;
+    globalThis.innerHeight = 600;
+    globalThis.addEventListener = addL(winListeners);
+    globalThis.removeEventListener = remL(winListeners);
+    globalThis.document = {
+      body: { append: (el) => created.push(el) },
+      createElement: (tag) => makeEl(tag),
+      addEventListener: addL(docListeners),
+      elementFromPoint: () => pointTarget,
+    };
+
+    return {
+      makeSlot: (opts) => makeEl('div', { slot: true, ...opts }),
+      created,
+      setPointTarget: (el) => { pointTarget = el; },
+      touchTap: (target, x = 120, y = 520, id = 1) => {
+        const downEv = { pointerType: 'touch', pointerId: id, clientX: x, clientY: y, target };
+        target.dispatch?.('pointerdown', downEv);
+        emitWin('pointerdown', downEv);
+        const upEv = { type: 'pointerup', pointerType: 'touch', pointerId: id, clientX: x, clientY: y, target };
+        emitWin('pointerup', upEv);
+      },
+      touchDragTo: (from, to, { sx = 120, sy = 520, ex = 180, ey = 520, id = 2 } = {}) => {
+        pointTarget = to;
+        const downEv = { pointerType: 'touch', pointerId: id, clientX: sx, clientY: sy, target: from };
+        from.dispatch?.('pointerdown', downEv);
+        emitWin('pointerdown', downEv);
+        emitWin('pointermove', { pointerType: 'touch', pointerId: id, clientX: ex, clientY: ey, target: from });
+        emitWin('pointerup', { type: 'pointerup', pointerType: 'touch', pointerId: id, clientX: ex, clientY: ey, target: to });
+      },
+      restore: () => {
+        globalThis.document = prev.document;
+        globalThis.addEventListener = prev.addEventListener;
+        globalThis.removeEventListener = prev.removeEventListener;
+        globalThis.innerWidth = prev.innerWidth;
+        globalThis.innerHeight = prev.innerHeight;
+      },
+    };
+  };
+
+  it('shows item details on mobile hotbar tap, toggles off on re-tap, and dismisses on outside tap or drag', async () => {
+    const dom = createTouchDom();
+    try {
+      const { startTooltips } = await import('../src/ui/tooltip.js');
+      startTooltips();
+      const tipBox = dom.created.find((el) => el.id === 'tip');
+      expect(tipBox).toBeTruthy();
+
+      const slotA = dom.makeSlot({ inHotbar: true });
+      slotA.tip = { name: 'Iron Sword', kind: 'Weapon', stats: [['Damage', '12']], note: 'Sharp blade' };
+      const slotB = dom.makeSlot({ inHotbar: true });
+      slotB.tip = { name: 'Stone Axe', kind: 'Tool', note: 'Chops wood' };
+      const emptySlot = dom.makeSlot({ inHotbar: true });
+      const worldCanvas = dom.makeSlot({ inHotbar: false });
+      worldCanvas.classList.remove('slot');
+
+      // Tapping an item in the inventory bar shows its details card and keeps it visible after pointerup
+      dom.touchTap(slotA);
+      expect(tipBox.classList.contains('on')).toBe(true);
+      expect(tipBox.innerHTML).toContain('Iron Sword');
+      expect(tipBox.innerHTML).toContain('Sharp blade');
+
+      // Tapping the same slot again toggles the details card closed
+      dom.touchTap(slotA);
+      expect(tipBox.classList.contains('on')).toBe(false);
+
+      // Tapping a slot, then another slot switches the card to the new item
+      dom.touchTap(slotA);
+      expect(tipBox.classList.contains('on')).toBe(true);
+      dom.touchTap(slotB);
+      expect(tipBox.classList.contains('on')).toBe(true);
+      expect(tipBox.innerHTML).toContain('Stone Axe');
+
+      // Tapping an empty slot dismisses the card
+      dom.touchTap(emptySlot);
+      expect(tipBox.classList.contains('on')).toBe(false);
+
+      // Dragging an item in the inventory bar does not show the details card
+      dom.touchDragTo(slotA, slotB);
+      expect(tipBox.classList.contains('on')).toBe(false);
+
+      // Tapping outside the inventory bar dismisses an open details card
+      dom.touchTap(slotA);
+      expect(tipBox.classList.contains('on')).toBe(true);
+      dom.touchTap(worldCanvas, 400, 300);
+      expect(tipBox.classList.contains('on')).toBe(false);
+    } finally {
+      dom.restore();
+    }
+  });
+
+  it('moves items between slots on drag without triggering on a plain tap', async () => {
+    const dom = createTouchDom();
+    try {
+      const { touchDrag } = await import('../src/ui/dragswap.js');
+      const slot1 = dom.makeSlot({ inHotbar: true });
+      const img = document.createElement('img');
+      img.src = 'sword.png';
+      slot1.append(img);
+      const slot2 = dom.makeSlot({ inHotbar: true });
+
+      const drops = [];
+      touchDrag(slot1, (target) => drops.push(target));
+
+      // Plain tap (< 10px) leaves the item in place
+      dom.touchTap(slot1, 120, 520);
+      expect(drops).toEqual([]);
+
+      // Dragging >= 10px onto slot2 triggers onDrop(slot2) and clears ghost state
+      dom.touchDragTo(slot1, slot2, { sx: 120, sy: 520, ex: 180, ey: 520 });
+      expect(drops).toEqual([slot2]);
+      expect(slot1.classList.contains('dragging')).toBe(false);
+      const ghost = dom.created.find((el) => el.classList.contains('drag-ghost'));
+      expect(ghost.style.display).toBe('none');
+      expect(ghost.dataset.from).toBe('');
+    } finally {
+      dom.restore();
+    }
+  });
+});

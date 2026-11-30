@@ -204,12 +204,31 @@ export const EX_ARTS = [
   X(A('ex_decree', 'Decree of ending', { kind: 'burst', mana: 35, cd: 45, radius: 24, power: 60, stun: 3, knock: 6, look: 'decree' }, 'Every creature within {radius:n} tiles is struck for {power} of your skill power and held for {stun:n} s')),
   X(A('ex_stillworld', 'The world stands still', { kind: 'burst', mana: 30, cd: 60, radius: 48, power: 0, stun: 10, knock: 0, look: 'still' }, 'Every creature within {radius:n} tiles is frozen for {stun:n} s, a great one for half of that')),
   X(A('ex_form', 'Sovereign form', { kind: 'buff', mana: 40, cd: 90, time: 15, buff: { immune: 1, damage: 2, speed: 0.6, grow: 1 } }, 'For {time:n} s no blow can hurt you, you deal +{damage} damage and you move {speed} faster')),
-].map((n) => Object.freeze({ ...n, branch: 'ex', tier: 0, cost: 0, granted: true }));
+].map((n) => Object.freeze({ ...n, branch: 'ex', tier: 0, cost: 0, granted: true, grantedRank: 'EX' }));
 
-export const NODE = Object.fromEntries([...NODES, ...EX_ARTS].map((n) => [n.id, n]));
-export const ACTIVES = NODES.filter((n) => n.active);
-// The branch a node belongs to: one of the tree's, or the EX arts.
-export const branchOf = (node) => BRANCHES[node?.branch] ?? EX_BRANCH;
+export const RANK_BRANCH = { name: 'Rank arts', colour: '#ff7a3a', text: 'Granted by the Adventurers\' Guild at ranks S, SS, and SSS, never learned' };
+export const RANK_ARTS = [
+  { ...P('s_vanguard', 'Vanguard\'s crest', 1, { damage: 0.25, health: 0.2, manaRegen: 0.35 }, '+{damage} damage, +{health} max health, and mana returns {manaRegen} faster'), grantedRank: 'S' },
+  { ...X(A('s_heaven_slash', 'Heaven cleave', { kind: 'strike', mana: 35, cd: 16, range: 6, power: 16, great: 2, look: 's_slash' }, 'Cleave the creature in front for {power} skill power, doubled against great creatures')), grantedRank: 'S' },
+  { ...P('ss_immortal_spirit', 'Titan\'s spirit', 1, { skill: 0.35, mana: 0.35, guard: 0.1 }, '+{skill} skill power, +{mana} max mana, and take {guard} less damage'), grantedRank: 'SS' },
+  { ...X(A('ss_cataclysm', 'Cataclysmic nova', { kind: 'burst', mana: 55, cd: 28, radius: 14, power: 18, stun: 2.5, knock: 8, look: 'ss_nova' }, 'Erupt in a {radius:n}-tile shockwave for {power} skill power, knocking foes back and stunning for {stun:n} s')), grantedRank: 'SS' },
+  { ...P('sss_apex', 'Apex mastery', 1, { damage: 0.5, health: 0.4, crit: 0.1, cooldown: 0.15 }, '+{damage} damage, +{health} max health, +{crit} critical chance, and {cooldown} shorter cooldowns'), grantedRank: 'SSS' },
+  { ...X(A('sss_star_judgment', 'Celestial judgment', { kind: 'zone', mana: 75, cd: 40, radius: 9, time: 4, every: 0.4, power: 12, single: true, stun: 0.8, look: 'sss_judgment' }, 'Call celestial strikes across {radius:n} tiles for {time:n} s, hitting foes every 0.4 s for {power} power and {stun:n} s stun')), grantedRank: 'SSS' },
+].map((n) => Object.freeze({ ...n, branch: 'rank_arts', tier: 0, cost: 0, granted: true }));
+
+export const INVOCATIONS_BRANCH = { name: 'Invocations', colour: '#ff6b4a', text: 'Mastery arts: Haki, Meteor Call, Thunder Call, and Gravity Crush' };
+export const INVOCATIONS = [
+  { ...A('armament_haki', 'Armament Haki', { kind: 'buff', mana: 30, cd: 30, time: [10, 12, 15], buff: { damage: [0.35, 0.5, 0.65], guard: [0.25, 0.35, 0.45], knock: 0.4 } }, 'Harden body and weapon for {time:n} s: +{damage} damage, {guard} less harm taken, and {knock} knockback resistance'), level: 10, cost: 2 },
+  { ...A('conquerors_haki', 'Conqueror\'s Haki', { kind: 'burst', mana: 35, cd: [22, 19, 16], radius: [8, 10, 12], power: [2.5, 3.2, 4.0], stun: [3, 4, 5], knock: 10, look: 'haki' }, 'Unleash a wave of willpower {radius:n} tiles wide for {power} power, hurling foes back and stunning them for {stun:n} s'), level: 15, cost: 2 },
+  { ...A('thunder_call', 'Thunder Call', { kind: 'zone', mana: 45, cd: [22, 19, 16], radius: 6, time: [3.5, 4.5, 5.5], every: 0.45, power: [3.0, 3.8, 4.6], single: true, stun: 0.6, look: 'thunder' }, 'Call a storm over the cursor for {time:n} s: sky lightning strikes every 0.45 s for {power} power and {stun:n} s stun'), level: 25, cost: 2 },
+  { ...A('meteor_call', 'Meteor Call', { kind: 'zone', mana: 65, cd: [32, 28, 24], radius: 6, time: [2.0, 2.5, 3.0], every: 0.65, subRadius: 3.2, power: [6, 8, 10], burn: 4, look: 'meteor_call' }, 'Rain meteors around the cursor for {time:n} s, each blasting {subRadius:n} tiles for {power} power and setting alight'), level: 40, cost: 3 },
+  { ...A('gravity_crush', 'Gravity Crush', { kind: 'zone', mana: 50, cd: [24, 21, 18], radius: 6, delay: 0.35, power: [4.5, 5.8, 7.2], pull: true, slow: 4, look: 'crush' }, 'Pull foes within {radius:n} tiles of the cursor inward, dealing {power} power and slowing them for {slow:n} s'), level: 60, cost: 3 },
+].map((n) => Object.freeze({ ...n, branch: 'invocations', tier: 0 }));
+
+export const NODE = Object.fromEntries([...NODES, ...EX_ARTS, ...RANK_ARTS, ...INVOCATIONS].map((n) => [n.id, n]));
+export const ACTIVES = [...NODES, ...INVOCATIONS].filter((n) => n.active);
+// The branch a node belongs to: one of the tree's, Invocations, Rank arts, or the EX arts.
+export const branchOf = (node) => BRANCHES[node?.branch] ?? (node?.branch === 'invocations' ? INVOCATIONS_BRANCH : node?.branch === 'rank_arts' ? RANK_BRANCH : EX_BRANCH);
 export const SKILL_SLOTS = 6;
 
 // A value of an active at a rank: arrays are per rank (1 to 3), anything else the same at every rank.

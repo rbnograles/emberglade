@@ -3,7 +3,7 @@ import { OUTFITS, RARITIES } from '../game/outfits.js';
 import { setView } from './set-view.js';
 import { badgeURL } from './set-badges.js';
 import { STATS, MAX_LEVEL, xpToNext } from '../game/progress.js';
-import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
+import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS } from './skillbar.js';
 import { settings, keyName } from '../settings.js';
@@ -246,6 +246,17 @@ export class Sheet {
       });
       branches.append(tab);
     }
+    // Invocations: standalone mastery arts (Haki, Meteor Call, Thunder Call, Gravity Crush)
+    const invSpent = INVOCATIONS.reduce((s, n) => s + pr.rank(n.id) * n.cost, 0);
+    const invTab = el('button', 'branch-tab' + (this.branch === 'invocations' ? ' on' : ''));
+    invTab.style.setProperty('--branch', INVOCATIONS_BRANCH.colour);
+    invTab.append(el('b', '', INVOCATIONS_BRANCH.name), el('small', '', invSpent ? `${invSpent} pts` : 'Mastery arts'));
+    invTab.dataset.tip = INVOCATIONS_BRANCH.text;
+    invTab.addEventListener('click', () => {
+      this.branch = 'invocations';
+      this.render();
+    });
+    branches.append(invTab);
     // the EX arts: not learned, but granted with the guild's highest rank
     const exTab = el('button', 'branch-tab ex' + (this.branch === 'ex' ? ' on' : ''));
     exTab.style.setProperty('--branch', EX_BRANCH.colour);
@@ -257,6 +268,19 @@ export class Sheet {
     });
     branches.append(exTab);
     body.append(branches);
+
+    if (this.branch === 'invocations') {
+      const arts = el('section', 'ladder');
+      arts.style.setProperty('--branch', INVOCATIONS_BRANCH.colour);
+      const row = el('div', 'tier');
+      const label = el('div', 'tier-label');
+      label.append(el('b', '', 'Arts'), el('small', '', 'Lv 10+'), el('small', '', '2-3 pts'));
+      row.append(label);
+      for (const node of INVOCATIONS) row.append(this.nodeCard(node));
+      arts.append(row);
+      body.append(arts);
+      return;
+    }
 
     if (this.branch === 'ex') {
       const arts = el('section', 'ladder ex-arts');

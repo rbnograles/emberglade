@@ -1,5 +1,6 @@
 // Levels, stat points and the skill tree. Pure rules: the Game asks this what the player's bonuses are.
-import { NODE, NODES, EX_ARTS, MOD_LIMITS, EX_LIMITS, SKILL_SLOTS } from './skilltree.js';
+import { NODE, NODES, EX_ARTS, RANK_ARTS, MOD_LIMITS, EX_LIMITS, SKILL_SLOTS } from './skilltree.js';
+const GUILD_RANK_ORDER = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX'];
 import { DENIZEN_XP } from './mythics.js';
 export { BRANCHES, NODES as SKILLS, SKILL_SLOTS } from './skilltree.js';
 
@@ -46,7 +47,7 @@ export const limitMod = (key, value, lifted = false) => {
 export class Progress {
   // arts: the EX arts are held from the start (a save at guild rank EX), so that the stat caps Limitless
   // raises are in force before the saved stats are held to them.
-  constructor(saved = {}, { arts = false } = {}) {
+  constructor(saved = {}, { arts = false, guildRank = null } = {}) {
     this.level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(saved.level ?? 1) || 1));
     this.xp = Math.max(0, saved.xp ?? 0);
     // ranks held: a save from before ranks lists the ids it has, each at rank one
@@ -57,7 +58,8 @@ export class Progress {
       for (const [id, r] of Object.entries(skills)) if (NODE[id] && r >= 1) this.ranks.set(id, Math.min(NODE[id].ranks, Math.floor(r)));
     }
     this._mods = null;
-    this.arts = !!arts; // the EX arts are held: the guild rank is EX (see grant)
+    this.guildRank = GUILD_RANK_ORDER.includes(guildRank) ? guildRank : (arts ? 'EX' : 'F');
+    this.arts = !!arts || this.guildRank === 'EX'; // the EX arts are held: the guild rank is EX (see grant)
     // stat points a class starts with, on top of the one earned at every level
     this.bonus = Math.max(0, Math.min(10, Math.floor(saved.bonus ?? 0)));
     this.stats = Object.fromEntries(Object.keys(STATS).map((id) => [id, Math.max(0, Math.min(this.cap(id), Math.floor(saved.stats?.[id] ?? 0)))]));
@@ -71,13 +73,23 @@ export class Progress {
   toJSON() { return { level: this.level, xp: this.xp, stats: this.stats, skills: Object.fromEntries(this.ranks), bonus: this.bonus, bar: this.bar }; }
 
   // ---- the tree ----
-  rank(id) { return NODE[id]?.granted ? (this.arts ? NODE[id].ranks : 0) : this.ranks.get(id) ?? 0; }
+  hasGuildRank(needRank = 'EX') {
+    return GUILD_RANK_ORDER.indexOf(this.guildRank) >= GUILD_RANK_ORDER.indexOf(needRank);
+  }
+
+  rank(id) {
+    if (NODE[id]?.granted) return this.hasGuildRank(NODE[id].grantedRank ?? 'EX') ? NODE[id].ranks : 0;
+    return this.ranks.get(id) ?? 0;
+  }
   has(id) { return this.rank(id) > 0; }
 
-  // The EX arts come with the guild's highest rank. The Guild says when; they are never saved here.
-  grant(on) {
-    if (this.arts === !!on) return;
-    this.arts = !!on;
+  // The S, SS, SSS, and EX arts come with the guild's higher ranks. The Guild says when; they are never saved here.
+  grant(rankOrOn) {
+    const nextRank = typeof rankOrOn === 'string' && GUILD_RANK_ORDER.includes(rankOrOn) ? rankOrOn : (rankOrOn ? 'EX' : 'F');
+    const nextArts = nextRank === 'EX';
+    if (this.guildRank === nextRank && this.arts === nextArts) return;
+    this.guildRank = nextRank;
+    this.arts = nextArts;
     this._mods = null;
   }
 
@@ -86,7 +98,11 @@ export class Progress {
     if (!this._mods) {
       const total = {};
       for (const [id, r] of this.ranks) for (const [k, v] of Object.entries(NODE[id].mods)) total[k] = (total[k] ?? 0) + v * r;
-      if (this.arts) for (const art of EX_ARTS) for (const [k, v] of Object.entries(art.mods)) total[k] = (total[k] ?? 0) + v;
+      for (const art of [...EX_ARTS, ...RANK_ARTS]) {
+        if (this.hasGuildRank(art.grantedRank ?? 'EX')) {
+          for (const [k, v] of Object.entries(art.mods)) total[k] = (total[k] ?? 0) + v;
+        }
+      }
       this._mods = total;
     }
     return this._mods;
@@ -108,7 +124,10 @@ export class Progress {
   blocker(id) {
     const node = NODE[id];
     if (!node) return 'Unknown';
-    if (node.granted) return this.arts ? 'Granted' : 'Granted at guild rank EX';
+    if (node.granted) {
+      const need = node.grantedRank ?? 'EX';
+      return this.hasGuildRank(need) ? 'Granted' : `Granted at guild rank ${need}`;
+    }
     if (this.rank(id) >= node.ranks) return 'Mastered';
     if (this.level < node.level) return `Opens at level ${node.level}`;
     if (!this.opened(id)) return 'Learn a skill in the tier below';

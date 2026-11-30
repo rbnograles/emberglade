@@ -50,6 +50,7 @@ export function tipFor(slot) {
   if (def.food) stats.push(['Food', '+' + def.food]);
   if (def.water) stats.push(['Water', '+' + def.water]);
   if (def.weapon) stats.push(['Damage', def.weapon]);
+  if (def.magic) stats.push(['Magic', def.magic.damage], ['Mana', def.magic.mana], ['Range', `${def.magic.range}m`]);
   if (def.power) stats.push(['Strength', def.power]);
   const armour = (def.def ?? 0) + (def.armor ? ENHANCEMENTS[slot.e]?.def ?? 0 : 0);
   if (armour) stats.push(['Armor', armour]);

@@ -6,12 +6,14 @@ import { NODE, branchOf } from '../game/skilltree.js';
 import { Sparks } from './effects.js';
 
 const LOOKS = {
-  fire: 0xff6a1a, meteor: 0xff5a1a, frost: 0x9fe0ff, still: 0xd8d0ff, arrows: 0xf0dca8, arrow: 0xfff0c0,
-  stars: 0xfff2a8, phoenix: 0xffa040, lightning: 0xbfe4ff, decree: 0xf6c8ff,
+  fire: 0xff6a1a, meteor: 0xff5a1a, meteor_call: 0xff5a1a, frost: 0x9fe0ff, still: 0xd8d0ff, arrows: 0xf0dca8, arrow: 0xfff0c0,
+  stars: 0xfff2a8, phoenix: 0xffa040, lightning: 0xbfe4ff, thunder: 0x6ecbff, decree: 0xf6c8ff,
+  arcane: 0xb37aff, haki: 0xd92b4b, crush: 0x7c4dff,
 };
 const AURAS = {
   iron_skin: 0xb8c4d0, wind_walk: 0x8fe8ff, unbreakable: 0xffffff, expose_weakness: 0xc890ff, slayers_oath: 0xff5a3a,
   avatar: 0xffd24a, rally: 0x8be06a, bulwark: 0x7fb8ff, phoenix_heart: 0xff9a3a, ex_form: 0xf4d8ff,
+  armament_haki: 0x9b2c5e,
 };
 const colourOf = (look, id) => LOOKS[look] ?? LOOKS[id] ?? (NODE[id] ? Number('0x' + branchOf(NODE[id]).colour.slice(1)) : 0xffffff);
 
@@ -56,6 +58,10 @@ export class SkillFx {
       const hex = colourOf(d.look, d.id), y = (p.y ?? this.y(p.x, p.z));
       if (d.kind === 'burst') {
         this.ring(p.x, p.z, d.r, hex, 0.5, y);
+        if (d.look === 'haki') {
+          this.ring(p.x, p.z, d.r * 0.65, 0x2a0814, 0.4, y);
+          this.ring(p.x, p.z, d.r * 1.1, 0xffd24a, 0.35, y);
+        }
         for (let i = 0; i < 26; i++) {
           const a = (i / 26) * Math.PI * 2;
           s.one(i % 2 ? 'swirl' : 'square', p.x + Math.cos(a) * 0.6, y + 0.5, p.z + Math.sin(a) * 0.6, hex, { vx: Math.cos(a) * d.r * 2.4, vy: 1.2, vz: Math.sin(a) * d.r * 2.4, life: 0.45, size: 0.3, spin: 6 });
@@ -77,7 +83,7 @@ export class SkillFx {
       s.burst(d.x, y + 0.5, d.z, hex, Math.min(28, 8 + d.r * 4), 2 + d.r);
       if (d.look === 'meteor') for (let i = 0; i < 10; i++) s.one('swirl', d.x + (Math.random() - 0.5) * d.r, y + 0.3, d.z + (Math.random() - 0.5) * d.r, 0x5a4a44, { vy: 1 + Math.random() * 2, life: 1.4, size: 0.8, spin: 1 });
     } else if (type === 'lightning') {
-      const pts = d.path.map((q, i) => new THREE.Vector3(q.x, this.y(q.x, q.z) + (i ? 1 : 1.4), q.z));
+      const pts = d.path.map((q, i) => new THREE.Vector3(q.x, Number.isFinite(q.y) ? q.y : this.y(q.x, q.z) + (i ? 1 : 1.4), q.z));
       // a jagged line between each pair of points
       const jag = [];
       for (let i = 0; i < pts.length - 1; i++) {
@@ -180,6 +186,14 @@ export class SkillFx {
       if (zone.look === 'stars' && Math.random() < 0.6) {
         const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
         this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 9, zone.z + Math.sin(a) * r, hex, { vy: -22, life: 0.4, size: 0.45, spin: 8 });
+      }
+      if (zone.look === 'meteor_call' && Math.random() < 0.65) {
+        const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r * 0.75;
+        this.sparks.one('swirl', zone.x + Math.cos(a) * r + 2.5, y + 11, zone.z + Math.sin(a) * r, 0xff7a2a, { vx: -4.5, vy: -20, life: 0.55, size: 0.65, spin: 6 });
+      }
+      if (zone.look === 'thunder' && Math.random() < 0.5) {
+        const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
+        this.sparks.one('square', zone.x + Math.cos(a) * r, y + 0.4, zone.z + Math.sin(a) * r, 0x6ecbff, { vy: 2.5, life: 0.25, size: 0.2 });
       }
     }
     // an aura round the character while a buff or ward lasts

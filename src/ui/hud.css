@@ -184,6 +184,7 @@ canvas#game { touch-action: none; }
 /* the name of what is in the hand, popping up over the hotbar when it changes */
 #held-name { position: absolute; left: 50%; bottom: calc(100% + 8px); display: flex; flex-direction: column; align-items: center; gap: 1px; width: max-content; max-width: 90vw; pointer-events: none; text-align: center; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), 0 0 10px rgba(0, 0, 0, 0.6); opacity: 0; transform: translate(-50%, 6px); transition: opacity 0.45s ease, transform 0.45s ease; }
 #held-name.on { opacity: 1; transform: translate(-50%, 0); transition-duration: 0.14s; }
+body:has(#tip.on) #held-name { opacity: 0; }
 #held-name b { font-size: 19px; font-weight: 800; letter-spacing: 0.3px; }
 #held-name span { font-size: 13px; opacity: 0.9; }
 #held-name span:empty { display: none; }

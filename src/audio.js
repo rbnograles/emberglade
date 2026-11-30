@@ -96,6 +96,7 @@ const SFX = {
   // a bow: the creak of the stave bending, the twang of the string, the thunk of a miss going home
   draw: () => { tone(110, 0.45, 'sawtooth', 0.04, 70); noise(0.4, 0.06, 700, 'bandpass'); },
   shoot: () => { tone(260, 0.16, 'triangle', 0.22, -140); noise(0.05, 0.25, 2600, 'highpass'); },
+  magic: () => { tone(680, 0.14, 'sine', 0.18, 320); tone(920, 0.18, 'triangle', 0.12, -240, 0.04); },
   // the tank's gun, and its shell bursting
   cannon: () => { noise(0.35, 0.6, 600); tone(70, 0.3, 'sawtooth', 0.3, -40); noise(0.08, 0.35, 3000, 'highpass'); },
   boom: () => { noise(0.9, 0.7, 380); tone(55, 0.7, 'sine', 0.45, -30); noise(0.25, 0.3, 1600, 'bandpass', 0.05); },
@@ -134,6 +135,28 @@ const SFX = {
     tone(48, 2.1, 'sine', 0.55, -20);
     tone(56, 1.9, 'sawtooth', 0.22, -24, 0.05);
     noise(2.2, 0.7, 190, 'lowpass');
+  },
+  /**
+   * Heavy footstep thud for walking giant creatures.
+   * How: Combines a short sub-bass sine drop with low-passed earth noise.
+   * Why: Gives giant footsteps tactile weight without overpowering continuous movement.
+   * Benefits: Signals nearby giant threats aurally even before they enter the camera frustum.
+   */
+  stomp: () => {
+    tone(68, 0.24, 'sine', 0.36, -34);
+    noise(0.22, 0.35, 220, 'lowpass');
+  },
+  /**
+   * Impactful ground-breaking slam for giant creature attacks.
+   * How: Layers a deep sub-bass drop with a crunchy rock-fracture noise burst.
+   * Why: Distinguishes landscape-breaking attacks from ordinary footsteps and standard melee hits.
+   * Benefits: Reinforces the destructive force of giant attacks on terrain and foliage.
+   */
+  giant_slam: () => {
+    tone(58, 0.38, 'sine', 0.48, -32);
+    tone(110, 0.2, 'triangle', 0.22, -65);
+    noise(0.36, 0.55, 360, 'lowpass');
+    noise(0.16, 0.35, 1600, 'bandpass', 0.03);
   },
   collapse: () => {
     [0, 0.28, 0.62, 1.05, 1.48].forEach((d, i) => {
