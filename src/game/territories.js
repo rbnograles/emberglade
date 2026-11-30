@@ -127,6 +127,7 @@ export class Territories {
       if (!spot) continue;
       const e = g.spawnEnemy(spot[0], spot[1], t.kind);
       e.home = t.key;
+      if (g.raids?.crumbled) e.unleashed = true;
       if (t.sea) e.y = g.gen.tile(Math.floor(t.x), Math.floor(t.z)).bed + 1;
       if (this.wounds[t.key]) e.hp = Math.min(e.hp, this.wounds[t.key]);
       // the one a hunt was taken for

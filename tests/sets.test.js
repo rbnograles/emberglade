@@ -13,15 +13,15 @@ const wear = (g, slot, id) => {
 };
 
 describe('armor set catalogue', () => {
-  it('defines ten family sets and nine rank sets of five real pieces, head, body, arms, legs and feet', async () => {
+  it('defines ten family sets and nine rank sets of six real pieces, head, shoulders, body, arms, legs and feet', async () => {
     const { SET_LIST, SETS } = await import('../src/game/sets.js');
     expect(SET_LIST).toHaveLength(19);
     expect(SET_LIST.filter((s) => s.rank).map((s) => s.rank)).toEqual(['E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX']);
     const seen = new Set();
     for (const set of SET_LIST) {
       expect(SETS[set.id]).toBe(set);
-      expect(set.pieces).toHaveLength(5);
-      expect(set.pieces.map((id) => ITEMS[id].armor)).toEqual(['head', 'body', 'arms', 'legs', 'feet']);
+      expect(set.pieces).toHaveLength(6);
+      expect(set.pieces.map((id) => ITEMS[id].armor)).toEqual(['head', 'shoulders', 'body', 'arms', 'legs', 'feet']);
       for (const id of set.pieces) {
         expect(seen.has(id), id).toBe(false);
         seen.add(id);
@@ -53,7 +53,7 @@ describe('armor set catalogue', () => {
     expect(sum(part.stats)).toBe(1);
     expect(part.passive).toEqual({});
     expect(setProgress([slot('iron_helmet'), slot('iron_chestplate'), slot('iron_boots'), null, slot('iron_gauntlets')])[0]).toMatchObject({ count: 4, tier: 3, complete: false });
-    const full = setBonus([slot('iron_helmet'), slot('iron_chestplate'), slot('iron_boots'), null, slot('iron_gauntlets'), slot('iron_greaves')]);
+    const full = setBonus([slot('iron_helmet'), slot('iron_shoulders'), slot('iron_chestplate'), null, slot('iron_gauntlets'), slot('iron_greaves'), slot('iron_boots')]);
     expect(sum(full.stats)).toBeGreaterThan(1);
     expect(Object.keys(full.passive).length).toBeGreaterThan(0);
   });
@@ -77,8 +77,10 @@ describe('armor sets in the game', () => {
     expect(sum(g.setStats)).toBe(1); // three pieces: the first bonus
     wear(g, ARMS, 'iron_gauntlets');
     wear(g, LEGS, 'iron_greaves');
+    wear(g, ARMOR_SLOTS.indexOf('shoulders'), 'iron_shoulders');
     expect(sum(g.setStats)).toBeGreaterThan(1);
-    for (const id of Object.keys(base)) expect(g.effectiveStats[id]).toBe(base[id] + g.gearStats[id] + g.outfitStats[id] + g.setStats[id]);
+    const title = g.titles.titleStats();
+    for (const id of Object.keys(base)) expect(g.effectiveStats[id]).toBe(base[id] + g.gearStats[id] + g.outfitStats[id] + g.setStats[id] + (title[id] ?? 0));
     expect(g.gearStats).not.toEqual(gearOnly); // gear itself is unchanged by the set
     expect(g.progress.stats).toEqual(base);
   });
@@ -90,12 +92,13 @@ describe('armor sets in the game', () => {
     wear(g, FEET, 'iron_boots');
     wear(g, ARMS, 'iron_gauntlets');
     wear(g, LEGS, 'iron_greaves');
+    wear(g, ARMOR_SLOTS.indexOf('shoulders'), 'iron_shoulders');
     const full = g.defense;
-    expect(g.setProgress.find((s) => s.id === 'iron')).toMatchObject({ count: 5, tier: 5, complete: true });
+    expect(g.setProgress.find((s) => s.id === 'iron')).toMatchObject({ count: 6, tier: 6, complete: true });
     g.clickArmor(FEET); // lift the boots to the cursor
     // the boots' own 3 armor and the set's +1 are both gone
     expect(g.defense).toBe(full - 4);
-    expect(g.setProgress.find((s) => s.id === 'iron')).toMatchObject({ count: 4, tier: 3, complete: false });
+    expect(g.setProgress.find((s) => s.id === 'iron')).toMatchObject({ count: 5, tier: 3, complete: false });
   });
 
   it('never lets a set apply with mixed families, a lone piece, or a back slot bag', () => {
@@ -125,9 +128,9 @@ describe('full-set passives', () => {
     full(damage, 'gold');
     expect(damage.damageScale).toBeGreaterThan(damageBase * 1.05 - 1e-9);
     full(cold, 'fur');
-    expect(cold.gear('warm')).toBe(6); // five fur pieces and the set
+    expect(cold.gear('warm')).toBe(7); // six fur pieces and the set
     full(heat, 'heat');
-    expect(heat.gear('cool')).toBe(6);
+    expect(heat.gear('cool')).toBe(7);
   });
 });
 
@@ -158,11 +161,11 @@ describe('set presentation', () => {
     const { setView, setTip, setLines } = await import('../src/ui/set-view.js');
     const { SETS, setProgress } = await import('../src/game/sets.js');
     expect(setLines(SETS.iron, 3).map((l) => l.active)).toEqual([true, false]);
-    expect(setLines(SETS.iron, 5).map((l) => l.active)).toEqual([true, true]);
+    expect(setLines(SETS.iron, 6).map((l) => l.active)).toEqual([true, true]);
     const view = setView(setProgress([{ id: 'gold_helmet', n: 1 }, { id: 'gold_chestplate', n: 1 }, { id: 'gold_boots', n: 1 }, null]));
-    expect(view).toEqual([expect.objectContaining({ id: 'gold', name: 'Sunsworn', status: '3/5', complete: false, colour: '#f2c94c' })]);
+    expect(view).toEqual([expect.objectContaining({ id: 'gold', name: 'Sunsworn', status: '3/6', complete: false, colour: '#f2c94c' })]);
     expect(view[0].lines[0]).toEqual({ text: '3 pieces: +1 Vitality', active: true });
-    expect(view[0].lines[1]).toEqual({ text: '5 pieces: +1 Strength · Deal 5% more damage', active: false });
+    expect(view[0].lines[1]).toEqual({ text: '6 pieces: +1 Strength · Deal 5% more damage', active: false });
     expect(setTip('starmetal_boots')).toMatchObject({ id: 'starmetal', name: 'Skyforged set' });
     expect(setTip('woven_bag')).toBe(null);
   });
@@ -176,13 +179,13 @@ describe('set presentation', () => {
     const { statLine, statParts } = await import('../src/ui/sheet.js');
     expect(statLine('Strength', 6, 2, 1, 1)).toBe('Strength 6 (+2 gear) (+1 outfit) (+1 set)');
     expect(statLine('Agility', 4, 0, 0, 2)).toBe('Agility 4 (+2 set)');
-    expect(statParts(6, 2, 1, 1)).toEqual({ base: 6, gear: 2, outfit: 1, set: 1, total: 10 });
-    expect(statParts(6, 2, 1)).toEqual({ base: 6, gear: 2, outfit: 1, set: 0, total: 9 });
+    expect(statParts(6, 2, 1, 1)).toEqual({ base: 6, gear: 2, outfit: 1, set: 1, title: 0, total: 10 });
+    expect(statParts(6, 2, 1)).toEqual({ base: 6, gear: 2, outfit: 1, set: 0, title: 0, total: 9 });
   });
 });
 
 describe('rank sets', () => {
-  it('give one set of five for every promotion from E to EX, never crafted, each above the last', async () => {
+  it('give one set of six for every promotion from E to EX, never crafted, each above the last', async () => {
     const { RANK_SETS, rankSetPieces } = await import('../src/game/armour.js');
     const { RANKS } = await import('../src/game/guild.js');
     const { RECIPES } = await import('../src/game/crafting.js');
@@ -192,7 +195,7 @@ describe('rank sets', () => {
     const crafted = new Set(RECIPES.map((r) => r.out));
     RANK_SETS.forEach((s, i) => {
       const pieces = rankSetPieces(s.rank);
-      expect(pieces).toHaveLength(5);
+      expect(pieces).toHaveLength(6);
       for (const id of pieces) {
         expect(ITEMS[id].rankSet).toBe(s.rank);
         expect(crafted.has(id), id).toBe(false);
@@ -205,8 +208,8 @@ describe('rank sets', () => {
         expect(s.full.value).toBeGreaterThanOrEqual(RANK_SETS[i - 1].full.value);
       }
     });
-    // every family has its arm and leg pieces too, and they are crafted
-    for (const id of Object.keys(ITEMS).filter((k) => ['arms', 'legs'].includes(ITEMS[k].armor) && !ITEMS[k].rankSet)) expect(crafted.has(id), id).toBe(true);
+    // every family has its arm, leg and shoulder pieces too, and they are crafted
+    for (const id of Object.keys(ITEMS).filter((k) => ['arms', 'legs', 'shoulders'].includes(ITEMS[k].armor) && !ITEMS[k].rankSet)) expect(crafted.has(id), id).toBe(true);
   });
 
   it('let the wearer of a full S-or-above set fly: jump again in the air, climb, hover, sink and land', async () => {
@@ -215,9 +218,9 @@ describe('rank sets', () => {
     p.y = g.standY(p.x, p.z);
     p.vy = 0;
     const pieces = rankSetPieces('S');
-    for (const id of pieces.slice(0, 4)) wear(g, ARMOR_SLOTS.indexOf(ITEMS[id].armor), id);
-    expect(g.canSoar).toBe(false); // four pieces are not enough
-    wear(g, ARMOR_SLOTS.indexOf(ITEMS[pieces[4]].armor), pieces[4]);
+    for (const id of pieces.slice(0, 5)) wear(g, ARMOR_SLOTS.indexOf(ITEMS[id].armor), id);
+    expect(g.canSoar).toBe(false); // five pieces are not enough
+    wear(g, ARMOR_SLOTS.indexOf(ITEMS[pieces[5]].armor), pieces[5]);
     expect(g.canSoar).toBe(true);
     step(true); // the jump
     step(false, false, 2);
@@ -266,6 +269,7 @@ describe('saves from before arm and leg slots', () => {
     expect(again.armor.slots[HEAD].id).toBe('iron_helmet');
     expect(again.armor.slots[ARMOR_SLOTS.indexOf('back')].id).toBe('woven_bag');
     expect(again.armor.slots[ARMS]).toBe(null);
+    expect(again.armor.slots[ARMOR_SLOTS.indexOf('shoulders')]).toBe(null);
   });
 });
 

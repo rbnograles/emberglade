@@ -789,17 +789,49 @@ describe('creator choice labels', () => {
 });
 
 describe('outfit crafting and equipment presentation', () => {
-  it('routes every outfit recipe to Clothing', async () => {
+  it('routes every outfit recipe to Clothing and armor recipes to Armor', async () => {
     const { categoryOf } = await import('../src/ui/panels.js');
     const { RECIPES } = await import('../src/game/crafting.js');
     const { OUTFIT_LIST } = await import('../src/game/outfits.js');
+    const { ITEMS } = await import('../src/game/items.js');
     for (const outfit of OUTFIT_LIST) {
       const recipe = RECIPES.find((r) => r.out === outfit.id);
       expect(recipe, outfit.id).toBeTruthy();
-      expect(categoryOf(recipe), outfit.id).toBe('wear');
+      expect(categoryOf(recipe), outfit.id).toBe('clothing');
     }
-    // existing routing is unchanged
-    expect(categoryOf(RECIPES.find((r) => r.out === 'copper_helmet'))).toBe('wear');
+    for (const recipe of RECIPES.filter((r) => ITEMS[r.out]?.armor)) {
+      expect(categoryOf(recipe), recipe.out).toBe('armor');
+    }
+  });
+
+  it('groups every craftable armor set into six head-to-feet pieces and keeps bags and diving gear separate', async () => {
+    const { categoryOf } = await import('../src/ui/panels.js');
+    const { armorSetGroups } = await import('../src/ui/gear-view.js');
+    const { RECIPES } = await import('../src/game/crafting.js');
+    const { SET_LIST } = await import('../src/game/sets.js');
+    const { ITEMS } = await import('../src/game/items.js');
+
+    const armorRecipes = RECIPES.filter((r) => categoryOf(r) === 'armor');
+    const craftableSets = SET_LIST.filter((s) => !s.rank);
+    const { sets, other } = armorSetGroups(armorRecipes);
+
+    expect(sets.map((s) => s.id)).toEqual(craftableSets.map((s) => s.id));
+    for (const group of sets) {
+      expect(group.pieces).toHaveLength(6);
+      expect(group.pieces.map((r) => ITEMS[r.out].armor)).toEqual(['head', 'shoulders', 'body', 'arms', 'legs', 'feet']);
+      expect(group.visiblePieces).toEqual(group.pieces);
+      expect(group.total).toBe(6);
+    }
+    expect(other.map((r) => r.out).sort()).toEqual([
+      'diving_mask', 'huge_bag', 'infinite_bag', 'large_bag', 'rime_pack', 'trail_pack', 'woven_bag',
+    ]);
+
+    const ready = new Map(armorRecipes.map((r) => [r, r.out === 'copper_gauntlets' || r.out === 'woven_bag']));
+    const filtered = armorSetGroups(armorRecipes, ready, { onlyReady: true });
+    expect(filtered.sets.map((s) => s.id)).toEqual(['copper']);
+    expect(filtered.sets[0].craftableCount).toBe(1);
+    expect(filtered.sets[0].visiblePieces.map((r) => r.out)).toEqual(['copper_gauntlets']);
+    expect(filtered.other.map((r) => r.out)).toEqual(['woven_bag']);
   });
 
   it('sorts Clothing Normal to Mythic then by name, keeping armor ahead and ready-first', async () => {
@@ -846,12 +878,78 @@ describe('outfit crafting and equipment presentation', () => {
     expect(ARMOR_SLOTS).not.toContain('outfit');
     expect(ARMOR_SLOTS).not.toContain('Outfit');
     const view = wornView({ armor: [null, { id: 'copper_chestplate', n: 1 }, null, null], outfit: { id: 'foragers_wrap', n: 1 } });
-    expect(view.armor.map((s) => s.label)).toEqual(['head', 'body', 'arms', 'legs', 'feet', 'back']);
+    expect(view.armor.map((s) => s.label)).toEqual(['head', 'shoulders', 'body', 'arms', 'legs', 'feet', 'back']);
     expect(view.armor.map((s) => s.index)).toEqual(ARMOR_SHOWN);
-    expect(view.armor[1].slot).toEqual({ id: 'copper_chestplate', n: 1 });
+    expect(view.armor[2].slot).toEqual({ id: 'copper_chestplate', n: 1 });
     expect([...ARMOR_SHOWN].sort()).toEqual(ARMOR_SLOTS.map((_, i) => i));
     expect(view.outfit).toEqual({ label: 'Outfit', slot: { id: 'foragers_wrap', n: 1 }, empty: 'Nothing worn as an outfit. Its perk is active while worn; change its look in Character.' });
     expect(wornView({ armor: [], outfit: null }).outfit.slot).toBe(null);
+  });
+
+  it('builds a repair view model for damaged armor and shows durability on armor tooltips', async () => {
+    const { gearRepairView } = await import('../src/ui/gear-view.js');
+    const { tipFor } = await import('../src/ui/hud.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    const count = (have) => (id) => have[id] ?? 0;
+    expect(gearRepairView({ id: 'copper_shoulders', n: 1 }, count({}))).toBe(null);
+    expect(gearRepairView({ id: 'copper_shoulders', n: 1, d: 120 }, count({ repair_kit: 1 }))).toEqual({
+      left: 120, max: ITEMS.copper_shoulders.uses, can: true, cost: [['repair_kit', 1, 1]],
+    });
+    expect(gearRepairView({ id: 'woven_shoulders', n: 1, d: 50 }, count({ fiber: 1 }))).toEqual({
+      left: 50, max: ITEMS.woven_shoulders.uses, can: false, cost: [['fiber', 2, 1]],
+    });
+    const tip = tipFor({ id: 'copper_shoulders', n: 1, d: 180 });
+    expect(tip.kind).toBe('Worn on the shoulders');
+    expect(tip.stats).toContainEqual(['Uses left', `180 / ${ITEMS.copper_shoulders.uses}`]);
+    expect(tip.wear).toBeCloseTo(180 / ITEMS.copper_shoulders.uses);
+  });
+
+  it('computes quick-equip button state for armor sets', async () => {
+    const { equipSetView } = await import('../src/ui/gear-view.js');
+    const { SETS } = await import('../src/game/sets.js');
+    const { ARMOR_SLOTS } = await import('../src/game/items.js');
+    const emptyArmor = Array(ARMOR_SLOTS.length).fill(null);
+
+    expect(equipSetView(SETS.copper, [], emptyArmor)).toMatchObject({ can: false, label: 'Equip', count: 0 });
+    expect(equipSetView(SETS.copper, [{ id: 'copper_helmet', n: 1 }, { id: 'copper_shoulders', n: 1 }], emptyArmor))
+      .toMatchObject({ can: true, label: 'Equip', count: 2 });
+
+    const partialWorn = [...emptyArmor];
+    partialWorn[ARMOR_SLOTS.indexOf('head')] = { id: 'copper_helmet', n: 1 };
+    expect(equipSetView(SETS.copper, [], partialWorn)).toMatchObject({ can: false, label: 'Equipped', count: 0 });
+
+    const fullWorn = [...emptyArmor];
+    for (const id of SETS.copper.pieces) {
+      const slot = ARMOR_SLOTS.indexOf(id.endsWith('helmet') ? 'head' : id.endsWith('shoulders') ? 'shoulders' : id.endsWith('chestplate') ? 'body' : id.endsWith('gauntlets') ? 'arms' : id.endsWith('greaves') ? 'legs' : 'feet');
+      fullWorn[slot] = { id, n: 1 };
+    }
+    expect(equipSetView(SETS.copper, [], fullWorn)).toMatchObject({ can: false, label: 'Equipped', count: 0, tip: 'Wearing the full Emberforged set' });
+  });
+
+  it('draws a tool-style durability life bar on durable armor slots even before taking hits', async () => {
+    const { renderSlot } = await import('../src/ui/hud.js');
+    const { setRenderedIcons } = await import('../src/ui/icons.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    const makeEl = (tag) => ({ tag, children: [], dataset: {}, style: {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = [...nodes]; } });
+    const prevDoc = globalThis.document;
+    globalThis.document = { createElement: makeEl };
+    setRenderedIcons((id) => `data:${id}`);
+    try {
+      const fresh = makeEl('div');
+      renderSlot(fresh, { id: 'copper_helmet', n: 1 });
+      const bar = fresh.children.find((c) => c.tag === 'u');
+      expect(bar).toBeTruthy();
+      expect(bar.style.width).toBe('100%');
+      expect(bar.style.background).toBe('#7ad04f');
+
+      const low = makeEl('div');
+      renderSlot(low, { id: 'copper_helmet', n: 1, d: Math.round(ITEMS.copper_helmet.uses * 0.15) });
+      const lowBar = low.children.find((c) => c.tag === 'u');
+      expect(lowBar.style.width).toBe('15%');
+      expect(lowBar.style.background).toBe('#e8505b');
+    } finally {
+      globalThis.document = prevDoc;
+    }
   });
 
   it('writes outfit apart from armor gear on the character sheet', async () => {

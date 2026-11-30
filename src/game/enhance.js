@@ -19,14 +19,30 @@ export const ENHANCEMENTS = {
   fleet: { name: 'Feather padding', on: 'armor', color: 0xfff6e3, cost: { feather: 4, leather: 1 }, speed: 0.05, text: 'A twentieth faster on foot for each piece padded' },
 };
 
-// Can this enhancement go on this item? `def` is the item's entry in ITEMS.
+/**
+ * Checks whether an enhancement can be applied to a given item definition.
+ *
+ * How: Evaluates enhancement slot constraints against `ITEMS[id]` properties: `'armor'` enhancements
+ * require wearable protective armor (excluding bags), `'lasting'` fits any item with durability (`uses`),
+ * `'any'` fits tools/weapons/ranged items, and weapon-only enhancements require `def.weapon`.
+ * Why: Allows `lasting` (Golem core) to slow durability wear on armor sets as well as tools and weapons,
+ * while preventing attack speed/edge enhancements from applying to armor.
+ * Benefits:
+ * - Uniform durability protection across tools, weapons, and armor sets.
+ * - Preserves strict enhancement validation tested across weapons, tools, and gear.
+ *
+ * @param {string} id - Enhancement id from `ENHANCEMENTS`.
+ * @param {Object|null} def - Item definition from `ITEMS`.
+ * @returns {boolean} True when the enhancement is valid for the item.
+ */
 export function fits(id, def) {
   const e = ENHANCEMENTS[id];
   if (!e || !def) return false;
-  // a piece worn on the head, body or feet; a bag is not armour
+  // a piece worn on the head, shoulders, body, arms, legs, or feet; a bag is not armour
   if (e.on === 'armor') return !!def.armor && def.armor !== 'back';
   if (!def.uses) return false;
-  // a bow or the crossbow takes the balance and the core, but not an edge: its arrows carry that
+  if (id === 'lasting') return !!(def.weapon || def.tool || def.ranged || (def.armor && def.armor !== 'back'));
+  // a bow or the crossbow takes the balance, but not an edge: its arrows carry that
   return e.on === 'any' ? !!(def.weapon || def.tool || def.ranged) : !!def.weapon;
 }
 

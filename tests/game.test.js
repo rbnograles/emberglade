@@ -1100,7 +1100,7 @@ describe('game rules', () => {
     const shed = bag.items.filter(Boolean);
     expect(shed).toHaveLength(1);
     expect(shed[0].id).toMatch(/^iron_/);
-    if (shed[0].id === 'iron_helmet') expect(shed[0].d).toBe(40); // it keeps its wear
+    if (shed[0].id === 'iron_helmet') expect(shed[0].d).toBe(39); // it keeps its remaining wear after taking the fatal blow
     expect(seen.some((t) => t.text.includes(`your ${ITEMS[shed[0].id].name.toLowerCase()}`))).toBe(true);
   });
 

@@ -143,6 +143,45 @@ const trousers = (c, kind) => {
   return v.build(0.1);
 };
 
+/**
+ * Builds a voxel model of a pair of shoulder plates / guards for a craftable armor family.
+ *
+ * How: Mirrors a layered shoulder cap across left (`ox=0`) and right (`ox=7`) frames, adding
+ * family-specific trim (woven ribbon, leather strap & buckle, shaggy fleece, crystal core, or
+ * riveted plate flange).
+ * Why: Gives every craftable shoulder piece a distinct silhouette in inventory icons and tooltips.
+ * Benefits:
+ * - Visually distinguishes cloth, leather, fur, crystal, and metal shoulder armor at a glance.
+ *
+ * @param {number} c - Primary base hex color (`0xRRGGBB`).
+ * @param {string} kind - Material style (`'cloth' | 'leather' | 'fur' | 'crystal' | 'plate'`).
+ * @returns {Object} Built voxel model from `Vox.build(0.1)`.
+ */
+const shoulders = (c, kind) => {
+  const d = tone(c, 0.72), l = tone(c, 1.22), v = new Vox();
+  const body = kind === 'fur' ? fleece(c) : c;
+  for (const [ox, flip] of [[0, false], [7, true]]) {
+    const s = frame(v, ox, flip, 4);
+    // arched cap over the shoulder joint, stepping outward at the deltoid
+    s.box(0, 2, 0, 3, 4, 3, body).box(0, 4, 0, 3, 4, 3, l).box(0, 2, 0, 3, 2, 3, d);
+    s.box(-1, 0, 0, 0, 3, 3, body).box(-1, 0, 0, 0, 0, 3, d).box(-1, 3, 0, 0, 3, 3, l);
+    if (kind === 'cloth') {
+      s.box(0, 3, 0, 3, 3, 3, RIBBON).paint(-1, 1, 0, 0, 1, 3, l);
+    } else if (kind === 'leather') {
+      s.box(-1, 1, 0, 3, 1, 3, WRAP).set(1, 1, 3, GOLD).box(1, 4, 1, 2, 4, 2, d);
+    } else if (kind === 'fur') {
+      s.box(-1, 3, -1, 3, 5, 4, fleece(l)).set(-1, 5, 4, l).set(2, 5, 4, l).set(0, 5, -1, l);
+    } else if (kind === 'crystal') {
+      s.box(1, 3, 3, 2, 4, 3, WHITE).box(-1, 2, 1, -1, 3, 2, WHITE).paint(-1, 0, 0, 0, 0, 3, l);
+    } else {
+      // layered plate lames with an outer flange and rivets
+      s.box(-2, 0, 0, -2, 2, 3, c).box(-2, 0, 0, -2, 0, 3, d).box(-2, 2, 0, -2, 2, 3, l);
+      s.paint(0, 3, 3, 0, 3, 3, l).paint(2, 3, 3, 2, 3, 3, l).paint(-1, 1, 3, -1, 1, 3, l);
+    }
+  }
+  return v.build(0.1);
+};
+
 // ---------- the rank sets ----------
 // r: the rank's place, 0 for E up to 8 for EX. Every builder reads the same palette: P the plate
 // (D in shadow, L in the light), T the trim, G the glow of gems and lit cores.
@@ -464,13 +503,48 @@ const rankSabatons = (set, r) => {
   return v.build(0.1);
 };
 
-const RANK_BUILDERS = { helm: rankHelm, cuirass: rankCuirass, vambraces: rankVambraces, greaves: rankGreaves, sabatons: rankSabatons };
+/**
+ * Builds a voxel model of paired Guild rank pauldrons, scaling ornamentation from rank E to EX.
+ *
+ * How: Constructs layered outer-stepping shoulder plates in mirrored frames and adds rank-tiered
+ * rivets, trim, gems, flames, horns, wings, and EX halo rings matching `rankCuirass` and `rankVambraces`.
+ * Why: Keeps Guild rank promotion sets visually cohesive across all six armor slots.
+ * Benefits:
+ * - Distinct progression silhouettes across all 9 Guild rank tiers.
+ *
+ * @param {Object} set - Rank set entry from `RANK_SETS`.
+ * @param {number} r - Zero-based rank index (`0` = E through `8` = EX).
+ * @returns {Object} Built voxel model from `Vox.build(0.1)`.
+ */
+const rankPauldrons = (set, r) => {
+  const p = paletteOf(set, r), v = new Vox();
+  for (const [ox, flip] of [[0, false], [8, true]]) {
+    const s = frame(v, ox, flip, 4);
+    s.box(0, 3, 0, 3, 5, 3, p.P).box(0, 5, 0, 3, 5, 3, p.L).box(0, 3, 0, 3, 3, 3, p.T);
+    s.box(-1, 1, 0, 0, 4, 3, p.P).box(-1, 1, 0, 0, 1, 3, p.T).box(-1, 4, 0, 0, 4, 3, p.L);
+    if (r >= 3) s.box(-2, 0, 0, -2, 3, 3, p.P).box(-2, 0, 0, -2, 0, 3, p.T).box(-2, 3, 0, -2, 3, 3, p.L);
+    if (r >= 1) s.paint(0, 4, 3, 0, 4, 3, p.TL).paint(-1, 2, 3, -1, 2, 3, p.TL);
+    gem(s, 0, 4, 3, p, r >= 4);
+    if (r === 6) {
+      flame(s, -1, 5, 1, 4, p, 0.4);
+      flame(s, 1, 6, 2, 3, p, 0.2);
+    }
+    if (r === 7) horn(s, -2, 4, 2, p, 'small');
+    if (r >= 5) wing(s, -1, 5, 1, r === 8 ? 'medium' : 'small', p, true);
+    if (r === 8) ring(v, ox + 2, 8, 2, 3.2, WHITE, HALO);
+  }
+  if (r >= 7) star(frame(v, 0, false, 12), 6, 9, 2, p);
+  return v.build(0.1);
+};
+
+const RANK_BUILDERS = { helm: rankHelm, pauldrons: rankPauldrons, cuirass: rankCuirass, vambraces: rankVambraces, greaves: rankGreaves, sabatons: rankSabatons };
 
 export function addArmourModels(m) {
-  for (const [family, { arms, legs }] of Object.entries(LIMB_PIECES)) {
+  for (const [family, { arms, legs, shoulders: sh }] of Object.entries(LIMB_PIECES)) {
     const kind = KINDS[family] ?? 'plate';
     m.set(arms, gloves(ARMOUR_ITEMS[arms].color, kind));
     m.set(legs, trousers(ARMOUR_ITEMS[legs].color, kind));
+    m.set(sh, shoulders(ARMOUR_ITEMS[sh].color, kind));
   }
   RANK_SETS.forEach((set, r) => {
     for (const [, end] of RANK_PIECES) m.set(rankPieceId(set, end), RANK_BUILDERS[end](set, r));

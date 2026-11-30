@@ -7,7 +7,7 @@ import { refreshTip } from './tooltip.js';
 import { iconURL } from './icons.js';
 import { ENHANCEMENTS, fits } from '../game/enhance.js';
 import { touchDrag } from './dragswap.js';
-import { gearUpgradeView, outfitRecipeView, sortClothing, wornView } from './gear-view.js';
+import { equipSetView, gearRepairView, gearUpgradeView, outfitRecipeView, sortClothing, wornView, armorSetGroups } from './gear-view.js';
 import { setView } from './set-view.js';
 import { setOf, PART_PIECES } from '../game/sets.js';
 import { badgeURL } from './set-badges.js';
@@ -40,17 +40,33 @@ const VEHICLE_PARTS = ['wheel', 'axle', 'engine', 'steering_wheel', 'seat', 'sai
   'rotor', 'landing_skids'];
 const VEHICLE_SUPPLIES = ['empty_canister', 'fuel_canister', 'repair_kit']; // listed under Vehicles, after the builds
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
+/**
+ * Resolves the crafting menu tab identifier for a given recipe.
+ *
+ * How: Inspects the recipe output item definition (`ITEMS[r.out]`) in priority order so
+ * vehicle items/parts go to `vehicles`, protective armor and bags go to `armor`, cosmetic
+ * outfits go to `clothing`, and remaining items route to `build`, `weapons`, `tools`, `food`, or `materials`.
+ * Why: Separating `armor` from `clothing` keeps functional protective gear and 5-piece sets
+ * distinct from cosmetic/perk outfits in the crafting panel.
+ * Benefits:
+ * - Players can browse armor sets without scrolling past 20 outfit recipes.
+ * - Keeps `categoryOf` pure and testable outside the browser DOM.
+ *
+ * @param {Object} r - Recipe object from `RECIPES`.
+ * @returns {string} Crafting tab id (`'vehicles' | 'armor' | 'clothing' | 'build' | 'weapons' | 'tools' | 'food' | 'materials'`).
+ */
 export const categoryOf = (r) => {
   const def = ITEMS[r.out];
   if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out) || VEHICLE_SUPPLIES.includes(r.out)) return 'vehicles';
-  if (def.armor || def.outfit) return 'wear';
+  if (def.armor) return 'armor';
+  if (def.outfit) return 'clothing';
   if (def.place || def.floor || def.roof) return 'build';
   if (def.weapon || def.ranged || def.arrow) return 'weapons';
   if (def.tool || def.flask || def.vehicle || def.glide || def.light) return 'tools';
   if (def.food) return 'food';
   return 'materials';
 };
-const TABS = [['all', 'All'], ['tools', 'Tools'], ['weapons', 'Weapons'], ['materials', 'Materials'], ['build', 'Building'], ['vehicles', 'Vehicles'], ['wear', 'Clothing'], ['food', 'Cooking'], ['enhance', 'Enhance']];
+const TABS = [['all', 'All'], ['tools', 'Tools'], ['weapons', 'Weapons'], ['materials', 'Materials'], ['build', 'Building'], ['vehicles', 'Vehicles'], ['armor', 'Armor'], ['clothing', 'Clothing'], ['food', 'Cooking'], ['enhance', 'Enhance']];
 
 // Two cards side by side: the inventory on the left, crafting on the right.
 // Items are moved by picking a stack up onto the cursor and putting it down.
@@ -333,6 +349,109 @@ export class Panels {
     for (const r of rest) list.append(this.recipeRow(r, stations));
   }
 
+  /**
+   * Renders the Armor crafting tab with collapsible dropdowns per armor set and a trailing section for bags & utility gear.
+   *
+   * How: Computes known armor recipes and readiness, groups them via `armorSetGroups()`, and renders
+   * a `.group.armor-set` header for each craftable set showing its emblem badge, name, ready/owned piece summary,
+   * and 5-piece icon strip; expanding a header reveals `.group-rows` with all five pieces (`head`, `body`, `arms`, `legs`, `feet`).
+   * Why: Prevents arm/leg set pieces from appearing isolated from their head/body/feet counterparts and lets
+   * players quickly check set bonuses and craft missing parts of any set.
+   * Benefits:
+   * - Groups every 5-piece craftable set together cleanly so no piece appears missing.
+   * - Preserves open/collapsed state across crafts and inventory updates via `this.openGroups`.
+   * - Supports keyboard toggling (`Enter` / `Space`) and rich set-bonus tooltips.
+   *
+   * @param {HTMLElement} list - Scrollable `.list` container inside the crafting card.
+   * @param {Set<string>} stations - Crafting stations near the player (`'workbench'`, `'campfire'`).
+   */
+  armorGroups(list, stations) {
+    const game = this.game;
+    const known = RECIPES.filter((r) => categoryOf(r) === 'armor' && game.knowsRecipe(r));
+    const ready = new Map(known.map((r) => [r, game.canMake(r, stations)]));
+    const { sets, other } = armorSetGroups(known, ready, { onlyReady: this.onlyReady });
+
+    for (const group of sets) {
+      const key = 'armor:' + group.id;
+      const open = this.openGroups.has(key);
+      const head = el('div', 'group armor-set' + (open ? ' open' : ''));
+      head.style.setProperty('--set', group.colour);
+      head.setAttribute('role', 'button');
+      head.setAttribute('aria-expanded', String(open));
+      head.tabIndex = 0;
+      head.tip = {
+        name: group.name + ' set',
+        count: 1,
+        kind: `Armor set · ${group.total} pieces`,
+        stats: [],
+        color: group.colour,
+        note: group.text,
+        set: { id: group.id, name: 'Bonuses', colour: group.colour, lines: group.lines.map((l) => l.text) },
+      };
+      head.classList.add('has-tip');
+      head.append(icon(group.iconId, 'big'));
+
+      const body = el('div', 'body');
+      const title = el('div', 'set-head');
+      const badge = el('img', 'set-badge');
+      badge.src = badgeURL(group.id);
+      badge.alt = '';
+      title.append(badge, el('b', '', group.name));
+      const pillText = group.craftableCount > 0 ? `${group.craftableCount}/${group.total} ready` : `${group.total} pieces`;
+      title.append(el('i', 'have' + (group.craftableCount > 0 ? ' met' : ''), pillText));
+      body.append(title);
+
+      const strip = el('div', 'needs piece-strip');
+      for (const r of group.pieces) {
+        const owned = game.inv.count(r.out) > 0 || game.armor.slots.some((s) => s?.id === r.out);
+        const can = !!ready.get(r);
+        const chip = el('span', owned ? 'owned' : can ? '' : 'missing');
+        withTip(chip, r.out);
+        chip.append(icon(r.out));
+        if (owned) chip.append('✓');
+        strip.append(chip);
+      }
+      body.append(strip);
+
+      const equipState = equipSetView({ id: group.id, name: group.name, pieces: group.pieceIds }, game.inv.slots, game.armor.slots);
+      const equip = el('button', 'craft-btn assemble', equipState.label);
+      equip.disabled = !equipState.can;
+      equip.dataset.tip = equipState.tip;
+      equip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        game.equipSet(group.id);
+      });
+      equip.addEventListener('keydown', (e) => e.stopPropagation());
+
+      head.append(body, equip, el('i', 'chev', open ? '▾' : '▸'));
+      const toggle = () => {
+        if (open) this.openGroups.delete(key);
+        else this.openGroups.add(key);
+        this.render();
+      };
+      head.addEventListener('click', toggle);
+      head.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggle();
+        }
+      });
+      list.append(head);
+      if (!open) continue;
+      const inner = el('div', 'group-rows');
+      for (const r of group.visiblePieces) inner.append(this.recipeRow(r, stations));
+      list.append(inner);
+    }
+
+    if (other.length) {
+      list.append(el('h3', 'group-title', 'Bags & Gear'));
+      for (const r of other) list.append(this.recipeRow(r, stations));
+    }
+    if (!sets.length && !other.length) {
+      list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet. Gather more, or stand near a workbench or campfire.' : 'Nothing in this group.'));
+    }
+  }
+
   renderCrafting() {
     const game = this.game;
     const stations = game.stationsNear();
@@ -387,13 +506,16 @@ export class Panels {
         const view = gearUpgradeView(piece, (id) => game.inv.count(id));
         if (!view) return;
         wornGear++;
-        const row = el('div', 'recipe gear-upgrade' + (view.can ? '' : ' dim'));
+        const repair = gearRepairView(piece, (id) => game.inv.count(id));
+        const row = el('div', 'recipe gear-upgrade' + (view.can || repair?.can ? '' : ' dim'));
         const pic = icon(piece.id, 'big');
         pic.tip = tipFor(piece);
         pic.classList.add('has-tip');
         const body = el('div', 'body');
+        const uses = ITEMS[piece.id].uses;
+        const durText = uses ? ` · ${piece.d ?? uses}/${uses} durability` : '';
         body.append(el('b', '', view.name + (view.rank ? ` +${view.rank}` : '')),
-          el('small', '', view.maxed ? `${view.stat} +${view.now} · rank ${view.rank} of 3` : `${view.stat} +${view.now} → +${view.next} · rank ${view.rank} of 3`));
+          el('small', '', (view.maxed ? `${view.stat} +${view.now} · rank ${view.rank} of 3` : `${view.stat} +${view.now} → +${view.next} · rank ${view.rank} of 3`) + durText));
         const needs = el('div', 'needs');
         for (const [item, n, have] of view.cost) {
           const chip = el('span', have >= n ? '' : 'missing');
@@ -401,14 +523,30 @@ export class Panels {
           chip.append(icon(item), `${Math.min(have, 999)}/${n}`);
           needs.append(chip);
         }
+        if (repair) {
+          for (const [item, n, have] of repair.cost) {
+            const chip = el('span', have >= n ? '' : 'missing');
+            withTip(chip, item);
+            chip.append(icon(item), `${Math.min(have, 999)}/${n} (mend)`);
+            needs.append(chip);
+          }
+        }
         body.append(needs);
+        const actions = el('div', 'gear-actions');
+        if (repair) {
+          const mend = el('button', 'craft-btn mend-btn', 'Repair');
+          mend.disabled = !repair.can;
+          mend.addEventListener('click', () => game.repairGear(i));
+          actions.append(mend);
+        }
         const apply = el('button', 'craft-btn', view.label);
         apply.disabled = !view.can;
         apply.addEventListener('click', () => game.upgradeGear(i));
-        row.append(pic, body, apply);
+        actions.append(apply);
+        row.append(pic, body, actions);
         list.append(row);
       });
-      if (!wornGear) list.append(el('p', 'note', 'Wear a hat, tunic or boots to upgrade them here. Bags take no upgrade.'));
+      if (!wornGear) list.append(el('p', 'note', 'Wear armour to upgrade or repair it here. Bags take no upgrade.'));
       list.append(el('h3', 'group-title', 'Tool or weapon in hand'));
       for (const [id, e] of Object.entries(ENHANCEMENTS)) {
         const can = fits(id, def) && held.e !== id && Object.entries(e.cost).every(([item, n]) => game.inv.has(item, n));
@@ -416,7 +554,7 @@ export class Panels {
         const gem = el('i', 'gem big');
         gem.style.background = '#' + e.color.toString(16).padStart(6, '0');
         const body = el('div', 'body');
-        body.append(el('b', '', e.name), el('small', '', e.text + (e.on === 'weapon' ? ' · weapons only' : e.on === 'armor' ? ' · armour and clothing' : '')));
+        body.append(el('b', '', e.name), el('small', '', e.text + (e.on === 'weapon' ? ' · weapons only' : e.on === 'armor' ? ' · armour and clothing' : id === 'lasting' ? ' · tools, weapons and armour' : '')));
         const needs = el('div', 'needs');
         for (const [item, n] of Object.entries(e.cost)) {
           const have = game.inv.count(item);
@@ -442,11 +580,18 @@ export class Panels {
       card.append(el('p', 'note keep', 'With the frame and every part in your pack, Assemble builds the vehicle. Or set the frame down and fit each part with Use (F).'));
       return [card, list];
     }
+    if (this.tab === 'armor') {
+      const list = el('div', 'list');
+      this.armorGroups(list, stations);
+      card.append(list);
+      card.append(el('p', 'note', 'Open a set to craft its six pieces. Pick a recipe and press Craft.'));
+      return [card, list];
+    }
     const ready = new Map(RECIPES.map((r) => [r, game.canMake(r, stations)]));
     const shown = RECIPES.filter((r) => game.knowsRecipe(r) && (this.tab === 'all' || categoryOf(r) === this.tab) && (!this.onlyReady || ready.get(r)));
     shown.sort((a, b) => ready.get(b) - ready.get(a)); // what you can make comes first
-    // Clothing lists armor, then the outfits from Normal to Mythic
-    const ordered = this.tab === 'wear' ? sortClothing(shown, ready) : shown;
+    // Clothing lists outfits from Normal to Mythic
+    const ordered = this.tab === 'clothing' ? sortClothing(shown, ready) : shown;
     const list = el('div', 'list');
     if (ordered.length) for (const r of ordered) list.append(this.recipeRow(r, stations));
     else list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet. Gather more, or stand near a workbench or campfire.' : 'Nothing in this group.'));

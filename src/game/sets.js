@@ -16,8 +16,21 @@ const row = (id, name, pieces, colour, part, full, passive, passiveText, text, e
   id, name, pieces: Object.freeze(pieces), colour, part: Object.freeze(part),
   full: Object.freeze({ ...full, passive: Object.freeze(passive), passiveText }), text, emblem, motion, rank,
 });
-// a family's five pieces, head to feet: its own head, body and feet with its arm and leg pieces between
-const suit = (family, head, body, feet) => [head, body, LIMB_PIECES[family].arms, LIMB_PIECES[family].legs, feet];
+/**
+ * Assembles the six canonical armor piece IDs for a craftable family in head-to-toe order.
+ *
+ * How: Places the family's `shoulders` piece directly after `head` and before `body`, `arms`, `legs`, and `feet`.
+ * Why: Keeps every gear set's piece list consistent with `ARMOR_SHOWN` and `RANK_PIECES`.
+ * Benefits:
+ * - Uniform 6-piece structure across all craftable and Guild rank armor sets.
+ *
+ * @param {string} family - Family key in `LIMB_PIECES`.
+ * @param {string} head - Head piece item id.
+ * @param {string} body - Body piece item id.
+ * @param {string} feet - Feet piece item id.
+ * @returns {string[]} Ordered six-piece item id array.
+ */
+const suit = (family, head, body, feet) => [head, LIMB_PIECES[family].shoulders, body, LIMB_PIECES[family].arms, LIMB_PIECES[family].legs, feet];
 const RANK_EMBLEMS = { E: 'chevron', D: 'compass', C: 'blade', B: 'tower', A: 'laurel', S: 'wing', SS: 'flame', SSS: 'horns', EX: 'halo' };
 
 export const SET_LIST = Object.freeze([

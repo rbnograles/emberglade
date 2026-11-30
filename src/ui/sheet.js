@@ -7,6 +7,7 @@ import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, TIER_NAMES, SKILL_SLOTS, tie
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS } from './skillbar.js';
 import { settings, keyName } from '../settings.js';
+import { TITLES, TITLE_RARITY, MAX_EQUIPPED_TITLES } from '../game/titles.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -17,11 +18,11 @@ const el = (tag, cls, text) => {
 const pct = (x) => Math.round(x * 100) + '%';
 const big = (n) => Math.round(n).toLocaleString('en-GB');
 
-// A stat's heading: the permanent points, with what worn gear adds kept apart.
-export const statLine = (name, base, gear, outfit = 0, set = 0) => `${name} ${base}` + (gear ? ` (+${gear} gear)` : '') + (outfit ? ` (+${outfit} outfit)` : '') + (set ? ` (+${set} set)` : '');
+// A stat's heading: the permanent points, with what worn gear, outfits, sets, and titles add kept apart.
+export const statLine = (name, base, gear, outfit = 0, set = 0, title = 0) => `${name} ${base}` + (gear ? ` (+${gear} gear)` : '') + (outfit ? ` (+${outfit} outfit)` : '') + (set ? ` (+${set} set)` : '') + (title ? ` (+${title} title)` : '');
 
-// The three parts of a stat and their sum, which is what Game.effectiveStats reports.
-export const statParts = (base, gear, outfit, set = 0) => ({ base, gear, outfit, set, total: base + gear + outfit + set });
+// The four parts of a stat and their sum, which is what Game.effectiveStats reports.
+export const statParts = (base, gear, outfit, set = 0, title = 0) => ({ base, gear, outfit, set, title, total: base + gear + outfit + set + title });
 
 // The one line the sheet gives the physical outfit.
 export function outfitSummary(slot) {
@@ -39,6 +40,9 @@ export class Sheet {
     this.tab = 'stats';
     this.branch = 'survivor';
     this.pick = 0; // the key of the skill bar the next active chosen goes on
+    this.titleFilter = 'all';
+    this.titleSearch = '';
+    this.titleLimit = 60;
     // clicks inside the sheet never reach the world behind it
     for (const type of ['mousedown', 'mouseup', 'wheel', 'contextmenu']) this.root.addEventListener(type, (e) => e.stopPropagation());
     this.root.addEventListener('mousedown', (e) => {
@@ -53,7 +57,8 @@ export class Sheet {
     else this.show();
   }
 
-  show() {
+  show(tab = null) {
+    if (tab) this.tab = tab;
     this.root.classList.remove('hidden');
     this.render();
   }
@@ -79,7 +84,11 @@ export class Sheet {
     card.append(head);
 
     const tabs = el('nav', 'sheet-tabs');
-    for (const [id, label, points] of [['stats', 'Stats', pr.statPoints], ['skills', 'Skill tree', pr.skillPoints]]) {
+    for (const [id, label, points] of [
+      ['stats', 'Stats', pr.statPoints],
+      ['skills', 'Skill tree', pr.skillPoints],
+      ['titles', 'Titles', g.titles?.unlocked.size ?? 0],
+    ]) {
       const b = el('button', 'sheet-tab' + (this.tab === id ? ' on' : ''), label);
       if (points > 0) b.append(el('em', '', String(points)));
       b.addEventListener('click', () => {
@@ -90,9 +99,11 @@ export class Sheet {
     }
     card.append(tabs);
 
-    const body = el('div', 'sheet-body ' + (this.tab === 'stats' ? 'stats-page' : 'skills-page'));
+    const pageClass = this.tab === 'stats' ? 'stats-page' : this.tab === 'skills' ? 'skills-page' : 'titles-page';
+    const body = el('div', 'sheet-body ' + pageClass);
     if (this.tab === 'stats') this.renderStats(body);
-    else this.renderSkills(body);
+    else if (this.tab === 'skills') this.renderSkills(body);
+    else this.renderTitles(body);
     card.append(body);
     card.append(el('p', 'note', 'Experience comes from gathering, crafting, building, farming, hunting, sleeping, goals and keepers, and above all from bringing down great creatures. The highest level is ' + MAX_LEVEL + '.'));
     const scroll = this.root.querySelector('.sheet-body')?.scrollTop ?? 0;
@@ -105,7 +116,7 @@ export class Sheet {
     const g = this.game, pr = g.progress;
     const stats = el('section', 'stats');
     stats.append(el('h3', '', 'Stats'), el('p', 'points' + (pr.statPoints ? ' have' : ''), `${pr.statPoints} point${pr.statPoints === 1 ? '' : 's'} to spend · one per level · Shift-click for 10`));
-    const gear = g.gearStats, outfit = g.outfitStats, set = g.setStats, eff = g.effectiveStats;
+    const gear = g.gearStats, outfit = g.outfitStats, set = g.setStats, title = g.titles?.titleStats() ?? {}, eff = g.effectiveStats;
     const now = {
       vitality: `${big(g.maxHealth)} health`, endurance: `${big(g.maxStamina)} energy`,
       hardiness: `${Math.round((1 - g.needsScale) * 100)}% slower`, strength: `+${Math.round(eff.strength * 4)}% damage`,
@@ -121,6 +132,7 @@ export class Sheet {
       if (gear[id]) name.append(el('i', 'gear-bonus', ` (+${gear[id]} gear)`));
       if (outfit[id]) name.append(el('i', 'outfit-bonus', ` (+${outfit[id]} outfit)`));
       if (set[id]) name.append(el('i', 'set-bonus', ` (+${set[id]} set)`));
+      if (title[id]) name.append(el('i', 'title-bonus', ` (+${title[id]} title)`));
       const pips = el('div', 'pips');
       const bar = el('span');
       bar.style.width = (pr.stats[id] / cap) * 100 + '%';
@@ -140,6 +152,7 @@ export class Sheet {
     // what it all comes to
     const sum = el('section', 'stat-sum');
     sum.append(el('h3', '', 'In a fight'));
+    const strongestTitle = g.titles?.strongest();
     const lines = [
       ['Health', `${big(g.player.health)} / ${big(g.maxHealth)}`],
       ['Mana', `${big(g.player.mana ?? 0)} / ${big(g.maxMana)}`],
@@ -150,6 +163,7 @@ export class Sheet {
       ['Take less damage', pct(g.mod('guard'))],
       ['Dodge', pct(g.mod('dodge'))],
       ['Guild rank', `${g.guild.rank} · +${Math.round(g.guild.xpBonus * 100)}% experience`],
+      ['Title', strongestTitle ? `${strongestTitle.name} (${g.titles.equipped.size} equipped)` : 'None equipped'],
       ['Against great creatures', `+${pct(g.mod('great'))} damage, ${pct(g.mod('greatGuard'))} less taken`],
     ];
     for (const [k, v] of lines) {
@@ -308,5 +322,233 @@ export class Sheet {
     }
     card.append(foot);
     return card;
+  }
+
+  /**
+   * Render the Titles management tab in the character sheet.
+   *
+   * @param {HTMLElement} body - The container element for the tab's content.
+   *
+   * ## How
+   * - Shows a header displaying the currently active/strongest title and the combined stat bonuses
+   *   of all equipped titles.
+   * - Lists all unlocked titles sorted by power/rarity with their stat bonuses, lore, and equip status.
+   * - Enables toggling equip/unequip on each unlocked title.
+   *
+   * ## Why
+   * Gives players full agency to browse, equip, and unequip any combination of titles,
+   * clearly showing that while multiple titles can be equipped for their stacked stats,
+   * only the single strongest title's badge and aura represent the character on the HUD.
+   *
+   * ## Benefits
+   * - Clear visual indication of which title is currently the strongest ("★ STRONGEST (DISPLAYED)").
+   * - Instant feedback when equipping/unequipping titles (HUD badge and stats update immediately).
+   * - Full transparency into stacked stat bonuses.
+   */
+  renderTitles(body) {
+    const g = this.game, tm = g.titles;
+    if (!tm) return;
+
+    // Header section: overview & strongest title indicator
+    const header = el('section', 'titles-header');
+    const info = el('div', 'titles-header-info');
+    info.append(
+      el('h3', '', 'Character Titles'),
+      el('p', '', `Equip up to ${MAX_EQUIPPED_TITLES} titles to combine their stats. Only your strongest title appears on the HUD badge.`)
+    );
+
+    const strongest = tm.strongest();
+    const strongestBox = el('div', 'titles-strongest-badge');
+    if (strongest) {
+      const rarity = TITLE_RARITY[strongest.rarity] ?? TITLE_RARITY.common;
+      strongestBox.style.setProperty('--t-color', rarity.color);
+      strongestBox.style.setProperty('--t-glow', rarity.glow);
+      strongestBox.append(
+        el('span', 's-label', 'Active HUD Title:'),
+        el('b', 's-name', strongest.name)
+      );
+    } else {
+      strongestBox.append(el('span', 's-label', 'No Title Equipped'));
+    }
+    header.append(info, strongestBox);
+    body.append(header);
+
+    // Summary of stacked stat bonuses from all equipped titles & bulk action buttons
+    const statsSummary = el('div', 'titles-stats-summary');
+    const activeStats = tm.titleStats();
+    const statEntries = Object.entries(activeStats).filter(([, v]) => v > 0);
+    const bonusText = el('div', 'titles-stats-text');
+    bonusText.append(
+      el('span', 'titles-count-label', `Equipped (${tm.equipped.size}/${MAX_EQUIPPED_TITLES}): `)
+    );
+    if (statEntries.length > 0) {
+      for (const [stat, val] of statEntries) {
+        const statName = STATS[stat]?.name ?? stat;
+        bonusText.append(el('b', '', `+${val} ${statName}`));
+      }
+    } else {
+      bonusText.append(el('span', 'note', 'No titles equipped. Equip titles below to gain stat bonuses!'));
+    }
+
+    const actions = el('div', 'titles-actions');
+    const equipAllBtn = el('button', 'titles-action-btn equip-all', `⚡ Equip All (Top ${MAX_EQUIPPED_TITLES})`);
+    equipAllBtn.title = `Equip up to ${MAX_EQUIPPED_TITLES} of your strongest unlocked titles automatically`;
+    equipAllBtn.disabled = tm.unlocked.size === 0 || (tm.equipped.size >= MAX_EQUIPPED_TITLES && tm.equipped.size === tm.unlocked.size);
+    equipAllBtn.addEventListener('click', () => {
+      const added = tm.equipAll(MAX_EQUIPPED_TITLES);
+      g.toast?.(`Equipped top titles (${tm.equipped.size}/${MAX_EQUIPPED_TITLES})`);
+      g.emit('progress');
+      this.render();
+    });
+
+    const unequipAllBtn = el('button', 'titles-action-btn unequip-all', 'Unequip All');
+    unequipAllBtn.title = 'Unequip all currently equipped titles';
+    unequipAllBtn.disabled = tm.equipped.size === 0;
+    unequipAllBtn.addEventListener('click', () => {
+      tm.unequipAll();
+      g.toast?.('Unequipped all titles');
+      g.emit('progress');
+      this.render();
+    });
+
+    actions.append(equipAllBtn, unequipAllBtn);
+    statsSummary.append(bonusText, actions);
+    body.append(statsSummary);
+
+    // List of unlocked + locked titles with filters and search
+    const allCatalogue = tm.catalogueList();
+    const totalCount = allCatalogue.length;
+    const unlockedCount = tm.unlocked.size;
+
+    const controls = el('div', 'titles-controls');
+    const filters = el('div', 'titles-filters');
+    const FILTER_OPTIONS = [
+      ['all', `All (${totalCount})`],
+      ['unlocked', `Unlocked (${unlockedCount})`],
+      ['equipped', `Equipped (${tm.equipped.size}/${MAX_EQUIPPED_TITLES})`],
+      ['hunt', 'Slayer & Hunting'],
+      ['quest', 'Quests & Guild'],
+      ['milestone', 'Milestones & Survival'],
+    ];
+
+    for (const [fId, fLabel] of FILTER_OPTIONS) {
+      const fb = el('button', 'titles-filter-btn' + (this.titleFilter === fId ? ' on' : ''), fLabel);
+      fb.addEventListener('click', () => {
+        this.titleFilter = fId;
+        this.titleLimit = 60;
+        this.render();
+      });
+      filters.append(fb);
+    }
+
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'titles-search';
+    search.placeholder = 'Search titles or how to unlock...';
+    search.value = this.titleSearch;
+    search.addEventListener('input', (e) => {
+      this.titleSearch = e.target.value;
+      this.titleLimit = 60;
+      this.render();
+      // Keep focus on the search input after re-render
+      const nextSearch = this.root.querySelector('.titles-search');
+      if (nextSearch) {
+        nextSearch.focus();
+        nextSearch.setSelectionRange(nextSearch.value.length, nextSearch.value.length);
+      }
+    });
+    // Prevent game hotkeys while typing in the search bar
+    for (const kEvt of ['keydown', 'keyup', 'keypress']) {
+      search.addEventListener(kEvt, (e) => e.stopPropagation());
+    }
+
+    controls.append(filters, search);
+    body.append(controls);
+
+    const query = this.titleSearch.trim().toLowerCase();
+    const filtered = allCatalogue.filter((t) => {
+      if (this.titleFilter === 'unlocked' && !t.unlocked) return false;
+      if (this.titleFilter === 'equipped' && !t.equipped) return false;
+      if (this.titleFilter === 'hunt' && t.source !== 'hunt') return false;
+      if (this.titleFilter === 'quest' && t.source !== 'quest' && t.source !== 'guild') return false;
+      if (this.titleFilter === 'milestone' && !['explore', 'survive', 'milestone', 'collection'].includes(t.source)) return false;
+      if (query && !t.name.toLowerCase().includes(query) && !t.text.toLowerCase().includes(query)) return false;
+      return true;
+    });
+
+    const grid = el('div', 'titles-grid');
+    const slice = filtered.slice(0, this.titleLimit);
+
+    if (slice.length === 0) {
+      grid.append(el('p', 'note', 'No titles match the current filter.'));
+    } else {
+      for (const t of slice) {
+        const isUnlocked = t.unlocked;
+        const isEquipped = t.equipped;
+        const isStrongest = strongest?.id === t.id;
+        const rarity = TITLE_RARITY[t.rarity] ?? TITLE_RARITY.common;
+
+        const card = el('div', 'title-card' + (isEquipped ? ' equipped' : '') + (isStrongest ? ' strongest' : '') + (!isUnlocked ? ' locked' : ''));
+        card.style.setProperty('--t-color', rarity.color);
+        card.style.setProperty('--t-glow', rarity.glow);
+
+        if (isStrongest) {
+          card.append(el('span', 'title-card-strong-tag', '★ STRONGEST (DISPLAYED)'));
+        }
+
+        const top = el('div', 'title-card-top');
+        top.append(
+          el('b', 'title-card-name', t.name),
+          el('span', 'title-card-rarity', rarity.name)
+        );
+        card.append(top);
+
+        const power = el('span', 'title-card-power', `Power rating: ${t.power}`);
+        card.append(power);
+
+        const statText = Object.entries(t.stats).map(([k, v]) => `+${v} ${STATS[k]?.name ?? k}`).join(', ');
+        card.append(el('div', 'title-card-stats', statText || 'No stat bonus'));
+        card.append(el('p', 'title-card-text', t.text));
+
+        if (isUnlocked) {
+          const atLimit = !isEquipped && tm.equipped.size >= MAX_EQUIPPED_TITLES;
+          const btn = el(
+            'button',
+            'title-card-btn ' + (isEquipped ? 'unequip' : (atLimit ? 'at-limit' : 'equip')),
+            isEquipped ? 'Unequip' : (atLimit ? `Equip (Max ${MAX_EQUIPPED_TITLES})` : 'Equip')
+          );
+          if (atLimit) {
+            btn.title = `Maximum of ${MAX_EQUIPPED_TITLES} titles already equipped. Unequip a title first or use Equip All.`;
+          }
+          btn.addEventListener('click', () => {
+            if (isEquipped) {
+              tm.unequip(t.id);
+            } else {
+              tm.equip(t.id);
+            }
+            g.emit('progress');
+            this.render();
+          });
+          card.append(btn);
+        } else {
+          const btn = el('button', 'title-card-btn locked', 'Locked');
+          btn.disabled = true;
+          card.append(btn);
+        }
+
+        grid.append(card);
+      }
+    }
+
+    body.append(grid);
+
+    if (filtered.length > this.titleLimit) {
+      const more = el('button', 'titles-more-btn', `Show more (${filtered.length - this.titleLimit} remaining)`);
+      more.addEventListener('click', () => {
+        this.titleLimit += 60;
+        this.render();
+      });
+      body.append(more);
+    }
   }
 }

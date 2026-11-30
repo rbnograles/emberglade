@@ -267,6 +267,7 @@ export class Disasters {
     else if (d.hp < ENEMY_KINDS[d.kind].hp) g.territories.wounds[d.territory] = d.hp;
     g.toast(`The ${d.name} has gone back to its territory. ${d.placeName} will rebuild${r ? `. For holding the line:${Disasters.thanks(r)}` : ''}`);
     this.finish();
+    g.raids?.recordBreak(1, 'disaster');
   }
 
   // The player slept or fainted through it: the rest of its march is done, unseen.

@@ -9,15 +9,16 @@ import { ruinWhole } from '../world/landmarks.js';
 import { Guide } from './guide.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
+import { Raids } from './raids.js';
 import { isGiant, giantStep, giantClear, GIANT_STEP } from './giants.js';
-import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
+import { sumGearStats, nextGearUpgrade, gearBonus, repairCost, planSetEquip } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
 import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
 import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
-import { setProgress, setBonus } from './sets.js';
+import { SETS, setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers, ROLES } from './villagers.js';
 import { Law, TOWERS_AT } from './law.js';
@@ -45,6 +46,7 @@ import { Goals } from './goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
 import { campFor, campAtSpot, friendlyGround, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
+import { Titles, checkTitleUnlocks } from './titles.js';
 
 export const DAY_SECONDS = 480;
 const GEN_VERSION = 6; // bump when world generation changes shape, so old saves are moved to safe ground
@@ -282,11 +284,14 @@ export class Game {
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX' });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
     this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to EX, and its boards
+    this.titles = new Titles(this, save?.titles); // equippable character titles that grant stat bonuses
     // places the player has pinned on the map: [{x, z, color}], also shown as beacons in the world
     this.markers = (save?.markers ?? []).map((m) => ({ ...m }));
     this.day = save?.day ?? 1;
     this.time = save?.time ?? 0.08; // 0 = 6:00, 0.25 = noon, 0.5 = 18:00
     this.disasters = new Disasters(this, save?.disasters); // a great creature attacking a castle or village
+    this.raids = new Raids(this, save?.raids); // creature raids, 20-break world crumble, and 3-day game over countdown
+    this.gameOver = !!(save?.gameOver || this.raids.gameOver);
     this.law = new Law(this, save?.law); // the castles that want the player for breaking them
     this.selected = save?.selected ?? 0;
     this.player = save?.player ?? { x: 0.5, z: 0.5, health: MAX_HEALTH, hunger: 10, water: CAN_CAPACITY, bed: null };
@@ -353,6 +358,8 @@ export class Game {
     this.listeners = [];
     this.wildlife = new Wildlife(this, this.relocated ? [] : save?.livestock);
     this.villagers = new Villagers(this);
+    // retroactively unlock titles the player already qualifies for (old saves, or fresh start)
+    checkTitleUnlocks(this);
   }
 
   // Where a new world begins: beside Hesper's camp in Story, a long walk from it in Exploration, and
@@ -484,6 +491,9 @@ export class Game {
   on(fn) { this.listeners.push(fn); }
   emit(type, data = {}) {
     if (type === 'inv') this.noteItems();
+    if (type === 'guildrank' || type === 'goal' || type === 'journal' || (type === 'quest' && data?.state === 'done')) {
+      checkTitleUnlocks(this);
+    }
     for (const fn of this.listeners) fn(type, data);
   }
 
@@ -535,9 +545,9 @@ export class Game {
   serialize() {
     return {
       seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
-      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
+      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
-      territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),
+      territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
@@ -1724,8 +1734,8 @@ export class Game {
   }
   get setPassive() { return setBonus(this.armor.slots).passive; }
   get effectiveStats() {
-    const gear = this.gearStats, outfit = this.outfitStats, set = this.setStats;
-    return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id] + outfit[id] + set[id]]));
+    const gear = this.gearStats, outfit = this.outfitStats, set = this.setStats, title = this.titles.titleStats();
+    return Object.fromEntries(Object.entries(this.progress.stats).map(([id, n]) => [id, n + gear[id] + outfit[id] + set[id] + (title[id] ?? 0)]));
   }
   // A modifier from the skill tree and the actives in force (see skilltree.js), within its limit.
   mod(key) { return limitMod(key, (this.progress.mods[key] ?? 0) + (this.actives?.buffMod(key) ?? 0), this.progress.lifted); }
@@ -1780,6 +1790,35 @@ export class Game {
     this.emit('progress');
     return true;
   }
+
+  /**
+   * Restores a damaged worn armor piece to full durability for its repair cost.
+   *
+   * How: Looks up the worn slot's repair material cost via `repairCost(piece)`, verifies inventory
+   * availability, consumes the materials, sets `piece.d` back to `ITEMS[piece.id].uses`, and notifies UI.
+   * Why: Enables players to maintain craftable armor and non-craftable Guild rank sets before pieces break.
+   * Benefits:
+   * - Prevents permanent loss of unique rank-promotion armor sets.
+   * - Gives `repair_kit` and early-game fiber a clear maintenance role for armor durability.
+   *
+   * @param {number} armorSlot - Index into `this.armor.slots` (`ARMOR_SLOTS`).
+   * @returns {boolean} True if the piece was repaired.
+   */
+  repairGear(armorSlot) {
+    const piece = this.armor.slots[armorSlot];
+    const cost = repairCost(piece);
+    if (!piece || !cost) return false;
+    if (!Object.entries(cost).every(([item, n]) => this.inv.has(item, n))) {
+      this.toast('You do not have what it takes yet');
+      return false;
+    }
+    for (const [item, n] of Object.entries(cost)) this.inv.remove(item, n);
+    piece.d = ITEMS[piece.id].uses;
+    this.toast(`${ITEMS[piece.id].name} repaired`);
+    this.record('repair');
+    this.emit('inv');
+    return true;
+  }
   get mealScale() { return 1 + this.mod('meals'); }
 
   // Experience toward the next level; each level brings a stat point and a skill point.
@@ -1793,6 +1832,7 @@ export class Game {
     this.player.mana = this.maxMana;
     this.toast('Level ' + this.progress.level + '! Press K to spend your points.');
     this.emit('levelup', { level: this.progress.level });
+    checkTitleUnlocks(this);
   }
 
   // Spend a stat point or learn a skill. Returns true when it was spent.
@@ -2174,6 +2214,34 @@ export class Game {
     this.clampVitals();
     this.toast(`Wearing ${ITEMS[s.id].name}`);
     this.record(ITEMS[s.id].bag ? 'wear:back' : 'wear:armor');
+    this.emit('inv');
+    return true;
+  }
+
+  /**
+   * Quick-equips all available pieces of an armor set from the inventory into their armor slots.
+   *
+   * How: Resolves `SETS[setId]`, computes 1-for-1 slot swaps via `planSetEquip()`, swaps each
+   * inventory piece with its target armor slot (leaving bags untouched), clamps vitals, and emits `'inv'`.
+   * Why: Lets players switch between complete armor sets (e.g., Frostborn, Sunwalker, Emberforged)
+   * in a single click from the Armor tab without dragging six separate pieces.
+   * Benefits:
+   * - Works safely even with a full inventory because every equipped piece frees its own pack slot.
+   * - Preserves higher-rank or healthier already-worn pieces when duplicates exist in the pack.
+   *
+   * @param {string} setId - Set id key in `SETS`.
+   * @returns {boolean} True if at least one piece was equipped.
+   */
+  equipSet(setId) {
+    const set = SETS[setId];
+    const { swaps } = planSetEquip(set, this.inv.slots, this.armor.slots);
+    if (!swaps.length) return false;
+    for (const { armorIndex, invIndex } of swaps) {
+      [this.armor.slots[armorIndex], this.inv.slots[invIndex]] = [this.inv.slots[invIndex], this.armor.slots[armorIndex]];
+    }
+    this.clampVitals();
+    this.toast(swaps.length === 1 ? `Wearing ${ITEMS[swaps[0].pieceId].name}` : `Equipped ${set.name} (${swaps.length} pieces)`);
+    this.record('wear:armor');
     this.emit('inv');
     return true;
   }
@@ -2827,6 +2895,37 @@ export class Game {
     return st;
   }
 
+  /**
+   * Reduces remaining durability on every worn durable armor piece when taking a hit.
+   *
+   * How: Iterates over `this.armor.slots`, skipping empty slots and non-durable items (such as bags),
+   * skips wear 50% of the time when enhanced with `lasting` (Golem core), decrements `s.d` by 1,
+   * and breaks pieces whose durability reaches 0 while clamping vitals if max health/energy dropped.
+   * Why: Mirrors `wearTool()` so protective armor sets experience wear in combat and reward maintenance.
+   * Benefits:
+   * - Consistent durability lifecycle (`uses`, `d`, `lasting`, break toast) across tools and armor.
+   * - Safely clamps vitals whenever a vitality/endurance armor piece breaks.
+   */
+  wearArmor() {
+    let broke = false;
+    for (let i = 0; i < this.armor.slots.length; i++) {
+      const s = this.armor.slots[i];
+      const uses = s && ITEMS[s.id]?.uses;
+      if (!uses) continue;
+      if (s.e === 'lasting' && Math.random() < 0.5) continue;
+      s.d = (s.d ?? uses) - 1;
+      if (s.d > 0) continue;
+      this.armor.slots[i] = null;
+      this.toast(`Your ${ITEMS[s.id].name} broke`);
+      broke = true;
+    }
+    if (broke) {
+      this.clampVitals();
+      this.emit('break');
+      this.emit('inv');
+    }
+  }
+
   // Using a tool or weapon wears it down; at zero it breaks.
   wearTool() {
     const s = this.held, uses = s && ITEMS[s.id].uses;
@@ -3235,6 +3334,15 @@ export class Game {
     return true;
   }
 
+  /**
+   * Returns whether the game has ended (for example, 3 days after the world crumbled).
+   *
+   * @returns {boolean} True when the game is over.
+   */
+  isGameOver() {
+    return !!(this.gameOver || this.raids?.gameOver);
+  }
+
   // reason: natural clock rollover, sleep, or fainting. Only natural dawn records where you stood.
   startDay(reason = 'natural') {
     this.time = 0;
@@ -3243,9 +3351,11 @@ export class Game {
     this.world.spreadGlow(this.player.x, this.player.z);
     this.territories.newDay();
     this.disasters.newDay(reason); // after the territories: a creature going home from a disaster keeps its wounds a day
+    this.raids.newDay(reason);
     this.story.dawn();
     if (reason === 'natural') this.recordCheckpoint('morning');
     this.emit('newday', { skipped: reason !== 'natural' });
+    checkTitleUnlocks(this);
   }
 
   // ---- night creatures ----
@@ -3566,11 +3676,11 @@ export class Game {
       const away = Math.hypot(p.x - e.x, p.z - e.z); // from the player, whoever it is after
       const sea = !!ENEMY_KINDS[e.kind].sea;
       const spec = ENEMY_KINDS[e.kind];
-      // a great creature at home keeps to its territory: it hunts only someone inside it
-      const home = e.home && !e.disaster ? this.territories.byKey(e.home) : null;
+      // a great creature at home keeps to its territory: it hunts only someone inside it (unless unleashed)
+      const home = e.home && !e.disaster && !e.unleashed ? this.territories.byKey(e.home) : null;
       const inside = !home || Math.hypot(p.x - home.x, p.z - home.z) <= TERRITORY_RADIUS + 2;
-      // land creatures hunt at night; sea creatures hunt whoever is in deep water
-      const roams = spec.mountain || spec.mythic || spec.wanderer || spec.denizen || e.cave; // abroad at any hour
+      // land creatures hunt at night; sea creatures hunt whoever is in deep water; raids & unleashed creatures hunt anytime
+      const roams = spec.mountain || spec.mythic || spec.wanderer || spec.denizen || e.cave || e.raid || e.unleashed || this.raids?.crumbled; // abroad at any hour
       const wants = (sea ? this.swimming : roams ? true : night) && inside;
       // someone far above or below it, on another floor, is out of its hunting
       const high = !sea && Math.abs(p.y - e.y) >= HUNT_HEIGHT;
@@ -3614,7 +3724,7 @@ export class Game {
       }
       // gone from sight: for one at home, once the player is that far from its territory, so that it
       // may roam to the far side of it without vanishing
-      if (e.hp <= 0 || (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > 48) {
+      if (e.hp <= 0 || (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.unleashed ? 96 : 48)) {
         this.removeEnemy(e);
         continue;
       }
@@ -3960,7 +4070,9 @@ export class Game {
     // what an active (Iron skin, Avatar) adds on top; then the ward and the mana shield.
     const low = p.health < this.maxHealth * 0.3 ? this.progress.mod('lowGuard') : 0;
     const pool = Math.min(this.progress.lifted ? EX_GUARD_POOL : GUARD_POOL, Math.min(0.4, this.effectiveStats.fortitude * 0.002) + this.progress.mod('guard') + low + (great ? this.progress.mod('greatGuard') : 0));
+    const hitArmor = amount > 0;
     amount *= (1 - armourBlock(this.defense) * (great ? 0.5 : 1)) * (1 - pool) * (1 - Math.min(0.75, this.actives.buffMod('guard')));
+    if (hitArmor) this.wearArmor();
     amount = this.actives.soak(amount);
     const shield = this.mod('manaShield');
     if (shield && amount > 0) {
@@ -4028,6 +4140,7 @@ export class Game {
     this.quests.slain(e);
     this.giveDrops(LOOT[e.kind] ?? []);
     if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
+    checkTitleUnlocks(this);
   }
 
   attack(e) {
@@ -4435,6 +4548,7 @@ export class Game {
   }
 
   tick(dt, sprinting = false) {
+    if (this.gameOver) return;
     this.reachMarkers();
     this.time += dt / (DAY_SECONDS * this.rules.dayLength);
     if (this.time >= 1) {
@@ -4496,6 +4610,7 @@ export class Game {
     this.guide.tick(dt);
     this.territories.tick(dt);
     this.disasters.tick(dt);
+    this.raids.tick(dt);
     this.encounters.step(this, dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);

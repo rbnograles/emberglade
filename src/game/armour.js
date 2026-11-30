@@ -1,39 +1,66 @@
-// Armour past the first head, body and feet: an arm piece and a leg piece for every family, and the
-// Adventurers' Guild's rank sets, given whole on each promotion from E to EX and never crafted.
-// items.js spreads ARMOUR_ITEMS into ITEMS, sets.js makes sets of them, and render/armour-models.js
-// draws them. Data only: nothing here imports the rest of the game.
+/**
+ * Armour extensions beyond head, body, and feet: arm, leg, and shoulder pieces for every craftable
+ * family, plus the Adventurers' Guild's six-piece rank sets (awarded on promotion and never crafted).
+ *
+ * How: Declares `LIMBS` (per-family arm, leg, and shoulder definitions with tier-scaled `uses` durability)
+ * and `RANK_SETS` (E through EX promotion sets with `uses`), exporting `LIMB_PIECES`, `RANK_PIECES`,
+ * `rankSetPieces()`, and `ARMOUR_ITEMS` for `items.js`, `sets.js`, and `render/armour-models.js`.
+ * Why: Centralizes limb/shoulder gear and durability metadata in a pure data module with zero circular imports.
+ * Benefits:
+ * - Every craftable and rank gear set shares one source of truth for shoulder plates, stats, defense, and durability.
+ * - Guarantees old save slot indices stay stable while expanding sets from 5 to 6 pieces.
+ */
 
-// [family, arm id, arm name, leg id, leg name, arm stat, leg stat, tier, arm def, leg def, colour, extra]
+// [family, armId, armName, legId, legName, shoulderId, shoulderName, armStat, legStat, shoulderStat, tier, armDef, legDef, shoulderDef, colour, extra]
 const LIMBS = [
-  ['woven', 'woven_gloves', 'Woven gloves', 'woven_trousers', 'Woven trousers', 'agility', 'agility', 1, 1, 1, 0xd9c27a],
-  ['leather', 'leather_gloves', 'Leather gloves', 'leather_trousers', 'Leather trousers', 'precision', 'agility', 2, 1, 2, 0x8a5a34],
-  ['fur', 'fur_mittens', 'Fur mittens', 'fur_leggings', 'Fur leggings', 'hardiness', 'hardiness', 2, 1, 1, 0xb08a5a, { warm: 1 }],
-  ['heat', 'heat_gloves', 'Crystal gloves', 'heat_leggings', 'Crystal leggings', 'endurance', 'endurance', 3, 1, 1, 0x9fdcf5, { cool: 1 }],
-  ['copper', 'copper_gauntlets', 'Copper gauntlets', 'copper_greaves', 'Copper greaves', 'precision', 'fortitude', 3, 1, 2, 0xd9803a],
-  ['iron', 'iron_gauntlets', 'Iron gauntlets', 'iron_greaves', 'Iron greaves', 'precision', 'fortitude', 4, 2, 3, 0xb8c0c8],
-  ['silver', 'silver_gauntlets', 'Silver gauntlets', 'silver_greaves', 'Silver greaves', 'precision', 'fortitude', 4, 2, 3, 0xdfe6ee],
-  ['gold', 'gold_gauntlets', 'Gold gauntlets', 'gold_greaves', 'Gold greaves', 'precision', 'fortitude', 5, 3, 4, 0xf2c94c],
-  ['diamond', 'diamond_gauntlets', 'Diamond gauntlets', 'diamond_greaves', 'Diamond greaves', 'precision', 'fortitude', 6, 4, 5, 0x7fe9f5],
-  ['starmetal', 'starmetal_gauntlets', 'Starmetal gauntlets', 'starmetal_greaves', 'Starmetal greaves', 'precision', 'fortitude', 7, 5, 6, 0x9a7cf0],
+  ['woven', 'woven_gloves', 'Woven gloves', 'woven_trousers', 'Woven trousers', 'woven_shoulders', 'Woven shoulder pads', 'agility', 'agility', 'endurance', 1, 1, 1, 1, 0xd9c27a],
+  ['leather', 'leather_gloves', 'Leather gloves', 'leather_trousers', 'Leather trousers', 'leather_shoulders', 'Leather shoulder guards', 'precision', 'agility', 'fortitude', 2, 1, 2, 1, 0x8a5a34],
+  ['fur', 'fur_mittens', 'Fur mittens', 'fur_leggings', 'Fur leggings', 'fur_shoulders', 'Fur shoulder guards', 'hardiness', 'hardiness', 'hardiness', 2, 1, 1, 1, 0xb08a5a, { warm: 1 }],
+  ['heat', 'heat_gloves', 'Crystal gloves', 'heat_leggings', 'Crystal leggings', 'heat_shoulders', 'Crystal shoulder plates', 'endurance', 'endurance', 'endurance', 3, 1, 1, 1, 0x9fdcf5, { cool: 1 }],
+  ['copper', 'copper_gauntlets', 'Copper gauntlets', 'copper_greaves', 'Copper greaves', 'copper_shoulders', 'Copper shoulder plates', 'precision', 'fortitude', 'strength', 3, 1, 2, 2, 0xd9803a],
+  ['iron', 'iron_gauntlets', 'Iron gauntlets', 'iron_greaves', 'Iron greaves', 'iron_shoulders', 'Iron shoulder plates', 'precision', 'fortitude', 'fortitude', 4, 2, 3, 2, 0xb8c0c8],
+  ['silver', 'silver_gauntlets', 'Silver gauntlets', 'silver_greaves', 'Silver greaves', 'silver_shoulders', 'Silver shoulder plates', 'precision', 'fortitude', 'agility', 4, 2, 3, 2, 0xdfe6ee],
+  ['gold', 'gold_gauntlets', 'Gold gauntlets', 'gold_greaves', 'Gold greaves', 'gold_shoulders', 'Gold shoulder plates', 'precision', 'fortitude', 'vitality', 5, 3, 4, 3, 0xf2c94c],
+  ['diamond', 'diamond_gauntlets', 'Diamond gauntlets', 'diamond_greaves', 'Diamond greaves', 'diamond_shoulders', 'Diamond shoulder plates', 'precision', 'fortitude', 'fortitude', 6, 4, 5, 4, 0x7fe9f5],
+  ['starmetal', 'starmetal_gauntlets', 'Starmetal gauntlets', 'starmetal_greaves', 'Starmetal greaves', 'starmetal_shoulders', 'Starmetal shoulder plates', 'precision', 'fortitude', 'strength', 7, 5, 6, 5, 0x9a7cf0],
 ];
+
+/**
+ * Maximum hit durability (`uses`) for each craftable armor family, scaled by material tier.
+ */
+export const FAMILY_USES = Object.freeze({
+  woven: 120, leather: 240, fur: 240, heat: 360, copper: 360,
+  iron: 600, silver: 800, gold: 700, diamond: 1800, starmetal: 3200,
+});
+
 const CLIMATE_HINT = { warm: ' (keeps out the freezing cold)', cool: ' (keeps out the scorching heat)' };
 
-// family -> { arms, legs }: the new pieces' ids, for sets.js
-export const LIMB_PIECES = Object.freeze(Object.fromEntries(LIMBS.map(([family, arms, , legs]) => [family, Object.freeze({ arms, legs })])));
+// family -> { arms, legs, shoulders }: the piece ids for sets.js and armour-models.js
+export const LIMB_PIECES = Object.freeze(Object.fromEntries(LIMBS.map(([family, arms, , legs, , shoulders]) => [family, Object.freeze({ arms, legs, shoulders })])));
 
-const limbItems = Object.fromEntries(LIMBS.flatMap(([, armId, armName, legId, legName, armStat, legStat, tier, armDef, legDef, color, extra = {}]) => {
+const limbItems = Object.fromEntries(LIMBS.flatMap(([family, armId, armName, legId, legName, shId, shName, armStat, legStat, shStat, tier, armDef, legDef, shDef, color, extra = {}]) => {
   const hint = 'RMB: wear' + (CLIMATE_HINT[Object.keys(extra)[0]] ?? '');
+  const uses = FAMILY_USES[family];
   return [
-    [armId, { name: armName, armor: 'arms', stat: armStat, tier, def: armDef, ...extra, color, stack: 1, hint }],
-    [legId, { name: legName, armor: 'legs', stat: legStat, tier, def: legDef, ...extra, color, stack: 1, hint }],
+    [armId, { name: armName, armor: 'arms', stat: armStat, tier, def: armDef, uses, ...extra, color, stack: 1, hint }],
+    [legId, { name: legName, armor: 'legs', stat: legStat, tier, def: legDef, uses, ...extra, color, stack: 1, hint }],
+    [shId, { name: shName, armor: 'shoulders', stat: shStat, tier, def: shDef, uses, ...extra, color, stack: 1, hint }],
   ];
 }));
 
 // ---- the rank sets ----
-// The five pieces of a rank set: [armour slot, the id's ending, the piece's name], and the stat each
+// The six pieces of a rank set: [armour slot, the id's ending, the piece's name], and the stat each
 // piece of every rank set gives.
-export const RANK_PIECES = Object.freeze([['head', 'helm', 'helm'], ['body', 'cuirass', 'cuirass'], ['arms', 'vambraces', 'vambraces'], ['legs', 'greaves', 'greaves'], ['feet', 'sabatons', 'sabatons']]);
-const RANK_STATS = { head: 'spirit', body: 'vitality', arms: 'strength', legs: 'fortitude', feet: 'agility' };
+export const RANK_PIECES = Object.freeze([
+  ['head', 'helm', 'helm'],
+  ['shoulders', 'pauldrons', 'pauldrons'],
+  ['body', 'cuirass', 'cuirass'],
+  ['arms', 'vambraces', 'vambraces'],
+  ['legs', 'greaves', 'greaves'],
+  ['feet', 'sabatons', 'sabatons'],
+]);
+const RANK_STATS = { head: 'spirit', shoulders: 'endurance', body: 'vitality', arms: 'strength', legs: 'fortitude', feet: 'agility' };
+const RANK_USES = { E: 350, D: 500, C: 750, B: 1000, A: 1400, S: 2000, SS: 2600, SSS: 3500, EX: 5000 };
 
 // One set for every rank a promotion reaches. tier and def: every piece's stat and armour. colour,
 // trim and glow: the plate, its edging and the light in its gems (render/armour-models.js). part: the
@@ -68,7 +95,7 @@ export const rankPieceId = (s, end) => `rank_${s.rank.toLowerCase()}_${end}`;
 export const rankSetPieces = (rank) => (RANK_SET[rank] ? RANK_PIECES.map(([, end]) => rankPieceId(RANK_SET[rank], end)) : []);
 
 const rankItems = Object.fromEntries(RANK_SETS.flatMap((s) => RANK_PIECES.map(([slot, end, word]) => [rankPieceId(s, end), {
-  name: `${s.name} ${word}`, armor: slot, stat: RANK_STATS[slot], tier: s.tier, def: s.def, color: s.colour, stack: 1, rankSet: s.rank,
+  name: `${s.name} ${word}`, armor: slot, stat: RANK_STATS[slot], tier: s.tier, def: s.def, uses: RANK_USES[s.rank], color: s.colour, stack: 1, rankSet: s.rank,
   hint: `RMB: wear. Given by the Adventurers' Guild on promotion to rank ${s.rank}`,
 }])));
 

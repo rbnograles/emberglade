@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
 import { ITEMS, ARMOR_SLOTS } from '../src/game/items.js';
-import { GEAR_UPGRADE_COSTS, gearBonus, sumGearStats, nextGearUpgrade } from '../src/game/gear.js';
+import { GEAR_UPGRADE_COSTS, gearBonus, sumGearStats, nextGearUpgrade, repairCost } from '../src/game/gear.js';
 
 const newGame = () => new Game({ seed: 1 });
 const HEAD = ARMOR_SLOTS.indexOf('head'), BODY = ARMOR_SLOTS.indexOf('body'), FEET = ARMOR_SLOTS.indexOf('feet'), BACK = ARMOR_SLOTS.indexOf('back');
@@ -78,7 +78,7 @@ describe('worn gear on the character', () => {
     expect(g.effectiveStats.strength).toBe(base.strength + 5 + 1);
     expect(g.progress.stats).toEqual(base);
     expect(g.progress.statPoints).toBe(points);
-    expect(g.maxHealth).toBe(10 + base.vitality + 3);
+    expect(g.maxHealth).toBe(10 + base.vitality + 3 + (g.titles.titleStats().vitality ?? 0));
     expect(g.attackPower).toBeCloseTo(swing * (1 + (base.strength + 6) * 0.04) / (1 + base.strength * 0.04));
     expect(g.damageScale).toBeCloseTo(1 + (base.strength + 6) * 0.04);
     expect(g.speedScale).toBeCloseTo(1 + (base.agility + 2) * 0.01);
@@ -222,10 +222,10 @@ describe('character sheet stat parts', () => {
     const g = newGame();
     wearOn(g, HEAD, 'copper_helmet'); // +3 strength
     g.outfit = { id: 'skyfire_sovereign', n: 1 }; // +6 strength
-    const eff = g.effectiveStats;
+    const eff = g.effectiveStats, title = g.titles.titleStats();
     for (const id of Object.keys(g.progress.stats)) {
       const parts = statParts(g.progress.stats[id], g.gearStats[id], g.outfitStats[id], g.setStats[id]);
-      expect(parts.total, id).toBe(eff[id]);
+      expect(parts.total + (title[id] ?? 0), id).toBe(eff[id]);
     }
     expect(statParts(g.progress.stats.strength, g.gearStats.strength, g.outfitStats.strength)).toMatchObject({ gear: 3, outfit: 6 });
   });
@@ -246,5 +246,89 @@ describe('crafting an outfit with a full inventory', () => {
     expect(JSON.stringify(g.inv.slots)).toBe(before);
     expect(g.wardrobe.has('foragers_wrap')).toBe(false);
     expect(g.craftGrid.slots.some(Boolean)).toBe(false);
+  });
+});
+
+describe('armor durability and repair', () => {
+  it('gives every piece in all 19 gear sets health durability, and leaves bags without uses', async () => {
+    const { SET_LIST } = await import('../src/game/sets.js');
+    for (const set of SET_LIST) {
+      for (const id of set.pieces) {
+        expect(ITEMS[id].uses, id).toBeGreaterThan(0);
+      }
+    }
+    for (const [id, def] of Object.entries(ITEMS)) {
+      if (def.bag) expect(def.uses, id).toBeUndefined();
+    }
+  });
+
+  it('wears down worn armor on hits, breaks pieces at zero durability, and spares bags', () => {
+    const g = newGame();
+    let breaks = 0;
+    g.on((type) => { if (type === 'break') breaks++; });
+    const SHOULDERS = ARMOR_SLOTS.indexOf('shoulders');
+    wearOn(g, HEAD, 'copper_helmet');
+    wearOn(g, SHOULDERS, 'copper_shoulders');
+    wearOn(g, BACK, 'woven_bag');
+    g.armor.slots[HEAD].d = 2;
+    g.hurt(2);
+    expect(g.armor.slots[HEAD].d).toBe(1);
+    expect(g.armor.slots[SHOULDERS].d).toBe(ITEMS.copper_shoulders.uses - 1);
+    expect(g.armor.slots[BACK].d).toBeUndefined();
+
+    // next hit breaks the helmet while keeping the shoulders and bag intact
+    g.hurt(2);
+    expect(g.armor.slots[HEAD]).toBe(null);
+    expect(g.armor.slots[SHOULDERS].d).toBe(ITEMS.copper_shoulders.uses - 2);
+    expect(g.armor.slots[BACK]).toEqual({ id: 'woven_bag', n: 1 });
+    expect(breaks).toBe(1);
+  });
+
+  it('repairs damaged armor for fiber on low tiers and a repair kit on higher tiers', () => {
+    const g = newGame();
+    wearOn(g, HEAD, 'woven_hat');
+    wearOn(g, BODY, 'copper_chestplate');
+    expect(repairCost(g.armor.slots[HEAD])).toBe(null);
+    expect(g.repairGear(HEAD)).toBe(false);
+
+    g.armor.slots[HEAD].d = 40;
+    g.armor.slots[BODY].d = 100;
+    expect(repairCost(g.armor.slots[HEAD])).toEqual({ fiber: 2 });
+    expect(repairCost(g.armor.slots[BODY])).toEqual({ repair_kit: 1 });
+
+    expect(g.repairGear(HEAD)).toBe(false); // missing fiber
+    g.inv.add('fiber', 2);
+    expect(g.repairGear(HEAD)).toBe(true);
+    expect(g.armor.slots[HEAD].d).toBe(ITEMS.woven_hat.uses);
+    expect(g.inv.count('fiber')).toBe(0);
+
+    expect(g.repairGear(BODY)).toBe(false); // missing repair_kit
+    g.inv.add('repair_kit', 1);
+    expect(g.repairGear(BODY)).toBe(true);
+    expect(g.armor.slots[BODY].d).toBe(ITEMS.copper_chestplate.uses);
+    expect(g.inv.count('repair_kit')).toBe(0);
+  });
+
+  it('quick-equips an armor set from the pack, swapping worn pieces and preferring higher rank', async () => {
+    const { SETS } = await import('../src/game/sets.js');
+    const g = newGame();
+    const SHOULDERS = ARMOR_SLOTS.indexOf('shoulders');
+    wearOn(g, HEAD, 'woven_hat', 1);
+    wearOn(g, BODY, 'copper_chestplate', 2);
+    wearOn(g, BACK, 'woven_bag');
+
+    g.inv.slots.fill(null);
+    // Put all 6 copper pieces in the pack (plus an un-upgraded copper_chestplate duplicate that shouldn't downgrade +2)
+    SETS.copper.pieces.forEach((id, idx) => { g.inv.slots[idx] = { id, n: 1 }; });
+    g.inv.slots[6] = { id: 'copper_helmet', n: 1, u: 1 }; // higher rank than plain copper_helmet at slot 0
+
+    expect(g.equipSet('copper')).toBe(true);
+    expect(g.armor.slots[HEAD]).toEqual({ id: 'copper_helmet', n: 1, u: 1 });
+    expect(g.armor.slots[BODY]).toEqual({ id: 'copper_chestplate', n: 1, u: 2 }); // kept the +2 worn chestplate
+    expect(g.armor.slots[SHOULDERS].id).toBe('copper_shoulders');
+    expect(g.armor.slots[BACK]).toEqual({ id: 'woven_bag', n: 1 });
+    expect(g.inv.slots[6]).toEqual({ id: 'woven_hat', n: 1, u: 1 });
+    expect(g.setProgress.find((s) => s.id === 'copper')).toMatchObject({ count: 6, complete: true });
+    expect(g.equipSet('copper')).toBe(false); // nothing better left in the pack
   });
 });

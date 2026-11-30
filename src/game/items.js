@@ -133,9 +133,9 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   feather: { name: 'Feather', hint: 'From hens and grouse. Balances a tool so it swings faster' },
   bone: { name: 'Bone', hint: 'From larger animals. Used in enhancements' },
   leather: { name: 'Leather', hint: 'Hide cured at a campfire. For armor and grips' },
-  leather_cap: { name: 'Leather cap', armor: 'head', stat: 'agility', tier: 2, def: 1, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
-  leather_tunic: { name: 'Leather tunic', armor: 'body', stat: 'vitality', tier: 2, def: 2, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
-  leather_boots: { name: 'Leather boots', armor: 'feet', stat: 'agility', tier: 2, def: 1, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
+  leather_cap: { name: 'Leather cap', armor: 'head', stat: 'agility', tier: 2, def: 1, uses: 240, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
+  leather_tunic: { name: 'Leather tunic', armor: 'body', stat: 'vitality', tier: 2, def: 2, uses: 240, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
+  leather_boots: { name: 'Leather boots', armor: 'feet', stat: 'agility', tier: 2, def: 1, uses: 240, color: 0x8a5a34, stack: 1, hint: 'RMB: wear' },
   // what creatures leave behind, for enhancing tools and weapons
   gloom_shard: { name: 'Gloom shard', hint: 'From gloomlings. Three make a blade that heals its wielder' },
   brute_tusk: { name: 'Brute tusk', hint: 'From brutes. Adds weight to a weapon' },
@@ -217,21 +217,21 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   glider: { name: 'Glider', glide: true, stack: 1, hint: 'Hold it, jump from a height and hold Space to glide' },
   boat: { name: 'Boat', vehicle: 'boat', stack: 1, hint: 'RMB on water: launch. F next to it: get on' },
   submarine: { name: 'Submarine', vehicle: 'submarine', stack: 1, hint: 'RMB on deep water: launch. F next to it: get in' },
-  // armor: which body slot it goes on, its armor points and the colour shown on the character.
+  // armor: which body slot it goes on, its armor points, durability (`uses`), and the colour shown on the character.
   // stat/tier: the one stat the piece adds to while worn, and how much (see gear.js). Bags have none.
-  woven_hat: { name: 'Woven hat', armor: 'head', stat: 'agility', tier: 1, def: 1, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
-  woven_tunic: { name: 'Woven tunic', armor: 'body', stat: 'agility', tier: 1, def: 1, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
-  woven_boots: { name: 'Woven boots', armor: 'feet', stat: 'agility', tier: 1, def: 1, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
+  woven_hat: { name: 'Woven hat', armor: 'head', stat: 'agility', tier: 1, def: 1, uses: 120, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
+  woven_tunic: { name: 'Woven tunic', armor: 'body', stat: 'agility', tier: 1, def: 1, uses: 120, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
+  woven_boots: { name: 'Woven boots', armor: 'feet', stat: 'agility', tier: 1, def: 1, uses: 120, color: 0xd9c27a, stack: 1, hint: 'RMB: wear' },
   // gear for the harsh regions: warm pieces for the frozen wastes, cool pieces for the volcanic lands
-  fur_hat: { name: 'Fur hat', armor: 'head', stat: 'hardiness', tier: 2, def: 1, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
-  fur_coat: { name: 'Fur coat', armor: 'body', stat: 'hardiness', tier: 2, def: 1, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
-  fur_boots: { name: 'Fur boots', armor: 'feet', stat: 'hardiness', tier: 2, def: 1, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
-  heat_hood: { name: 'Crystal hood', armor: 'head', stat: 'endurance', tier: 3, def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
-  heat_suit: { name: 'Crystal suit', armor: 'body', stat: 'endurance', tier: 3, def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
-  heat_boots: { name: 'Crystal boots', armor: 'feet', stat: 'endurance', tier: 3, def: 1, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
-  copper_helmet: { name: 'Copper helmet', armor: 'head', stat: 'strength', tier: 3, def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
-  copper_chestplate: { name: 'Copper chestplate', armor: 'body', stat: 'vitality', tier: 3, def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
-  copper_boots: { name: 'Copper boots', armor: 'feet', stat: 'strength', tier: 3, def: 2, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
+  fur_hat: { name: 'Fur hat', armor: 'head', stat: 'hardiness', tier: 2, def: 1, uses: 240, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
+  fur_coat: { name: 'Fur coat', armor: 'body', stat: 'hardiness', tier: 2, def: 1, uses: 240, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
+  fur_boots: { name: 'Fur boots', armor: 'feet', stat: 'hardiness', tier: 2, def: 1, uses: 240, warm: 1, color: 0xb08a5a, stack: 1, hint: 'RMB: wear (keeps out the freezing cold)' },
+  heat_hood: { name: 'Crystal hood', armor: 'head', stat: 'endurance', tier: 3, def: 1, uses: 360, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
+  heat_suit: { name: 'Crystal suit', armor: 'body', stat: 'endurance', tier: 3, def: 1, uses: 360, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
+  heat_boots: { name: 'Crystal boots', armor: 'feet', stat: 'endurance', tier: 3, def: 1, uses: 360, cool: 1, color: 0x9fdcf5, stack: 1, hint: 'RMB: wear (keeps out the scorching heat)' },
+  copper_helmet: { name: 'Copper helmet', armor: 'head', stat: 'strength', tier: 3, def: 2, uses: 360, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
+  copper_chestplate: { name: 'Copper chestplate', armor: 'body', stat: 'vitality', tier: 3, def: 2, uses: 360, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
+  copper_boots: { name: 'Copper boots', armor: 'feet', stat: 'strength', tier: 3, def: 2, uses: 360, color: 0xd9803a, stack: 1, hint: 'RMB: wear' },
   // Fitted to a finished vehicle: hold one and press the Use key beside it.
   silver_drive: { name: 'Silver running gear', upgrade: true, stack: 1, hint: 'Hold it and press F by a finished vehicle: 15% faster' },
   gold_drive: { name: 'Gold running gear', upgrade: true, stack: 1, hint: 'Hold it and press F by a finished vehicle: 30% faster' },
@@ -258,27 +258,35 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   starmetal_axe: { name: 'Starmetal axe', tool: 'axe', power: 6, uses: 3500, stack: 1, hint: 'LMB: chop trees' },
   starmetal_pickaxe: { name: 'Starmetal pickaxe', tool: 'pickaxe', power: 6, uses: 3500, stack: 1, hint: 'LMB: mine rocks' },
   starmetal_sword: { name: 'Starmetal sword', weapon: 13, uses: 3500, stack: 1, hint: 'LMB: attack' },
-  iron_helmet: { name: 'Iron helmet', armor: 'head', stat: 'strength', tier: 4, def: 3, color: 0xb8c0c8, stack: 1, hint: 'RMB: wear' },
-  iron_chestplate: { name: 'Iron chestplate', armor: 'body', stat: 'vitality', tier: 4, def: 3, color: 0xb8c0c8, stack: 1, hint: 'RMB: wear' },
-  iron_boots: { name: 'Iron boots', armor: 'feet', stat: 'strength', tier: 4, def: 3, color: 0xb8c0c8, stack: 1, hint: 'RMB: wear' },
-  silver_helmet: { name: 'Silver helmet', armor: 'head', stat: 'strength', tier: 4, def: 3, color: 0xdfe6ee, stack: 1, hint: 'RMB: wear' },
-  silver_chestplate: { name: 'Silver chestplate', armor: 'body', stat: 'vitality', tier: 4, def: 3, color: 0xdfe6ee, stack: 1, hint: 'RMB: wear' },
-  silver_boots: { name: 'Silver boots', armor: 'feet', stat: 'strength', tier: 4, def: 3, color: 0xdfe6ee, stack: 1, hint: 'RMB: wear' },
-  gold_helmet: { name: 'Gold helmet', armor: 'head', stat: 'strength', tier: 5, def: 4, color: 0xf2c94c, stack: 1, hint: 'RMB: wear' },
-  gold_chestplate: { name: 'Gold chestplate', armor: 'body', stat: 'vitality', tier: 5, def: 4, color: 0xf2c94c, stack: 1, hint: 'RMB: wear' },
-  gold_boots: { name: 'Gold boots', armor: 'feet', stat: 'strength', tier: 5, def: 4, color: 0xf2c94c, stack: 1, hint: 'RMB: wear' },
-  diamond_helmet: { name: 'Diamond helmet', armor: 'head', stat: 'strength', tier: 6, def: 5, color: 0x7fe9f5, stack: 1, hint: 'RMB: wear' },
-  diamond_chestplate: { name: 'Diamond chestplate', armor: 'body', stat: 'vitality', tier: 6, def: 5, color: 0x7fe9f5, stack: 1, hint: 'RMB: wear' },
-  diamond_boots: { name: 'Diamond boots', armor: 'feet', stat: 'strength', tier: 6, def: 5, color: 0x7fe9f5, stack: 1, hint: 'RMB: wear' },
-  starmetal_helmet: { name: 'Starmetal helmet', armor: 'head', stat: 'strength', tier: 7, def: 6, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
-  starmetal_chestplate: { name: 'Starmetal chestplate', armor: 'body', stat: 'vitality', tier: 7, def: 6, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
-  starmetal_boots: { name: 'Starmetal boots', armor: 'feet', stat: 'strength', tier: 7, def: 6, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
+  iron_helmet: { name: 'Iron helmet', armor: 'head', stat: 'strength', tier: 4, def: 3, uses: 600, color: 0xb8c0c8, stack: 1, hint: 'RMB: wear' },
+  iron_chestplate: { name: 'Iron chestplate', armor: 'body', stat: 'vitality', tier: 4, def: 3, uses: 600, color: 0xb8c0c8, stack: 1, hint: 'RMB: wear' },
+  iron_boots: { name: 'Iron boots', armor: 'feet', stat: 'strength', tier: 4, def: 3, uses: 600, color: 0xb8c0c8, stack: 1, hint: 'RMB: wear' },
+  silver_helmet: { name: 'Silver helmet', armor: 'head', stat: 'strength', tier: 4, def: 3, uses: 800, color: 0xdfe6ee, stack: 1, hint: 'RMB: wear' },
+  silver_chestplate: { name: 'Silver chestplate', armor: 'body', stat: 'vitality', tier: 4, def: 3, uses: 800, color: 0xdfe6ee, stack: 1, hint: 'RMB: wear' },
+  silver_boots: { name: 'Silver boots', armor: 'feet', stat: 'strength', tier: 4, def: 3, uses: 800, color: 0xdfe6ee, stack: 1, hint: 'RMB: wear' },
+  gold_helmet: { name: 'Gold helmet', armor: 'head', stat: 'strength', tier: 5, def: 4, uses: 700, color: 0xf2c94c, stack: 1, hint: 'RMB: wear' },
+  gold_chestplate: { name: 'Gold chestplate', armor: 'body', stat: 'vitality', tier: 5, def: 4, uses: 700, color: 0xf2c94c, stack: 1, hint: 'RMB: wear' },
+  gold_boots: { name: 'Gold boots', armor: 'feet', stat: 'strength', tier: 5, def: 4, uses: 700, color: 0xf2c94c, stack: 1, hint: 'RMB: wear' },
+  diamond_helmet: { name: 'Diamond helmet', armor: 'head', stat: 'strength', tier: 6, def: 5, uses: 1800, color: 0x7fe9f5, stack: 1, hint: 'RMB: wear' },
+  diamond_chestplate: { name: 'Diamond chestplate', armor: 'body', stat: 'vitality', tier: 6, def: 5, uses: 1800, color: 0x7fe9f5, stack: 1, hint: 'RMB: wear' },
+  diamond_boots: { name: 'Diamond boots', armor: 'feet', stat: 'strength', tier: 6, def: 5, uses: 1800, color: 0x7fe9f5, stack: 1, hint: 'RMB: wear' },
+  starmetal_helmet: { name: 'Starmetal helmet', armor: 'head', stat: 'strength', tier: 7, def: 6, uses: 3200, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
+  starmetal_chestplate: { name: 'Starmetal chestplate', armor: 'body', stat: 'vitality', tier: 7, def: 6, uses: 3200, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
+  starmetal_boots: { name: 'Starmetal boots', armor: 'feet', stat: 'strength', tier: 7, def: 6, uses: 3200, color: 0x9a7cf0, stack: 1, hint: 'RMB: wear' },
 };
 
-// arms and legs came later: they go after the bag so that slots saved before them keep their places
-export const ARMOR_SLOTS = ['head', 'body', 'feet', 'back', 'arms', 'legs'];
+/**
+ * Ordered internal slot keys for worn gear (`this.armor.slots`).
+ *
+ * How: New slots (`arms`, `legs`, `shoulders`) are appended after `back` so saves from earlier
+ * versions preserve exact array indices for previously equipped items.
+ * Why: Prevents save corruption or misplaced gear when loading saves created before shoulders existed.
+ * Benefits:
+ * - Backward-compatible save deserialization across versions.
+ */
+export const ARMOR_SLOTS = ['head', 'body', 'feet', 'back', 'arms', 'legs', 'shoulders'];
 // The order the slots are shown in, head to toe and the bag last: indices into ARMOR_SLOTS.
-export const ARMOR_SHOWN = ['head', 'body', 'arms', 'legs', 'feet', 'back'].map((s) => ARMOR_SLOTS.indexOf(s));
+export const ARMOR_SHOWN = ['head', 'shoulders', 'body', 'arms', 'legs', 'feet', 'back'].map((s) => ARMOR_SLOTS.indexOf(s));
 export const BASE_STORAGE = 9; // storage slots without a bag (the hotbar is extra)
 export const FLASK_DRINKS = 3;
 export const MAX_DEFENSE = 6;

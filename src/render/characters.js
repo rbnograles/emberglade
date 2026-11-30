@@ -246,7 +246,7 @@ export class PlayerModel {
     };
     this.outfitMeshes = [...new Set(Object.values(this.outfitPieces).flat())];
     // Armor pieces sit just outside the body parts and are shown when worn: one entry per armor slot
-    // (head, body, feet, back, arms, legs; see ARMOR_SLOTS).
+    // (head, body, feet, back, arms, legs, shoulders; see ARMOR_SLOTS).
     this.armorParts = [
       [part(0.52, 0.24, 0.48, 0xffffff, 0, 1.44, 0)],
       [part(0.56, 0.54, 0.36, 0xffffff, 0, 0.75, 0)],
@@ -254,12 +254,13 @@ export class PlayerModel {
       [part(0.4, 0.44, 0.2, 0xffffff, 0, 0.78, -0.27)], // bag on the back
       [part(0.23, 0.26, 0.29, 0xffffff, 0, -0.33, 0), part(0.23, 0.26, 0.29, 0xffffff, 0, -0.33, 0)], // vambraces on the forearms
       [part(0.26, 0.26, 0.3, 0xffffff, 0, -0.17, 0), part(0.26, 0.26, 0.3, 0xffffff, 0, -0.17, 0)], // greaves from thigh to knee
+      [part(0.26, 0.16, 0.32, 0xffffff, -0.02, -0.02, 0), part(0.26, 0.16, 0.32, 0xffffff, 0.02, -0.02, 0)], // shoulder plates atop each arm
     ];
     g.add(this.armorParts[0][0], this.armorParts[1][0], this.armorParts[3][0]);
     this.legL.add(this.armorParts[2][0], this.armorParts[5][0]);
     this.legR.add(this.armorParts[2][1], this.armorParts[5][1]);
-    this.armL.add(this.armorParts[4][0]);
-    this.armR.add(this.armorParts[4][1]);
+    this.armL.add(this.armorParts[4][0], this.armorParts[6][0]);
+    this.armR.add(this.armorParts[4][1], this.armorParts[6][1]);
     // the player's own bag is its inventory model, straps against the back (see setBag)
     this.bag = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
     this.bag.castShadow = true;
@@ -314,7 +315,7 @@ export class PlayerModel {
       bit('head', g, part(0.07, 0.22, 0.07, 0xffffff, side * 0.19, 1.66, 0.04), 'trim', 7, 7);
       bit('head', g, part(0.04, 0.04, 0.5, 0xffffff, side * 0.25, 1.86, 0), 'halo', 8);
       bit('head', g, part(0.5, 0.04, 0.04, 0xffffff, 0, 1.86, side * 0.25), 'halo', 8);
-      bit('body', g, part(0.2, 0.12, 0.32, 0xffffff, side * 0.37, 1.01, 0), 'trim', 3);
+      bit('shoulders', side < 0 ? this.armL : this.armR, part(0.28, 0.05, 0.34, 0xffffff, side * 0.02, -0.08, 0), 'trim', 1);
     }
     bit('body', g, part(0.58, 0.06, 0.38, 0xffffff, 0, 0.52, 0), 'trim');
     bit('body', g, part(0.58, 0.05, 0.38, 0xffffff, 0, 1.0, 0), 'trim', 1);
@@ -324,7 +325,7 @@ export class PlayerModel {
       bit('legs', leg, part(0.28, 0.05, 0.32, 0xffffff, 0, -0.28, 0), 'trim');
       bit('feet', leg, part(0.28, 0.04, 0.32, 0xffffff, 0, -0.31, 0.005), 'trim');
     }
-    this.setArmor([null, null, null, null, null, null]);
+    this.setArmor([null, null, null, null, null, null, null]);
     // Remember every part's own colour so a damage flash can tint it red and fade back.
     this.hurt = 0;
     this.tinted = [];
@@ -568,10 +569,21 @@ export class PlayerModel {
     });
   }
 
-  // colors: one per armor slot (head, body, feet, back, arms, legs), each a hex colour or null when
-  // nothing is worn there
+  /**
+   * Updates visible worn armor meshes on the character model by slot color.
+   *
+   * How: Iterates across all `this.armorParts` slots (`head`, `body`, `feet`, `back`, `arms`, `legs`, `shoulders`),
+   * defaulting omitted trailing entries to `null`, toggling mesh visibility and syncing both `material.color`
+   * and `userData.base` (so damage-flash tinting restores the equipped color).
+   * Why: Supports both 7-slot player armor and legacy/shorter `RANK_ARMOR` arrays for village guards.
+   * Benefits:
+   * - Renders newly added shoulder plates on `armL`/`armR` without breaking guard rigs or existing tests.
+   *
+   * @param {Array<number|null>} colors - Hex colors (`0xRRGGBB`) or `null` per slot index.
+   */
   setArmor(colors) {
-    colors.forEach((color, i) => {
+    for (let i = 0; i < this.armorParts.length; i++) {
+      const color = colors[i] ?? null;
       for (const mesh of this.armorParts[i]) {
         mesh.visible = color !== null;
         if (color !== null) {
@@ -579,7 +591,7 @@ export class PlayerModel {
           mesh.userData.base?.setHex(color);
         }
       }
-    });
+    }
     if (this.hairPieces) this.showHair();
   }
 

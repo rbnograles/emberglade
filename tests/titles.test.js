@@ -1,0 +1,251 @@
+/**
+ * @fileoverview Unit and integration tests for the Title Effect System.
+ *
+ * ## How
+ * - Tests the `Titles` manager class: unlock, equip, unequip, stacking stat calculations,
+ *   and visual priority resolution via `strongest()`.
+ * - Tests integration with `Game`: verifying that equipped titles contribute directly
+ *   to `effectiveStats` and player vital maximums (`maxHealth`, `maxStamina`, `maxMana`),
+ *   and survive save/load roundtrips via `game.serialize()`.
+ *
+ * ## Why
+ * Validates the core requirements requested by the user:
+ * 1. Multiple titles can be equipped simultaneously.
+ * 2. All equipped title stat bonuses stack additively.
+ * 3. Only the single strongest title is selected as the active HUD representation (`strongest()`).
+ *
+ * ## Benefits
+ * - Prevents regressions in stat calculations and save/load state.
+ * - Guarantees deterministic title priority sorting across different rarity and power combinations.
+ *
+ * @module tests/titles.test
+ */
+
+import { describe, it, expect } from 'vitest';
+import { Game } from '../src/game/game.js';
+import { TITLES, TITLE_RARITY, Titles, checkTitleUnlocks, MAX_EQUIPPED_TITLES } from '../src/game/titles.js';
+
+describe('Title Effect System', () => {
+  it('defines valid catalogue with correct power, rarities, and stats', () => {
+    for (const [id, def] of Object.entries(TITLES)) {
+      expect(def.name).toBeTruthy();
+      expect(def.text).toBeTruthy();
+      expect(TITLE_RARITY[def.rarity]).toBeDefined();
+      expect(typeof def.power).toBe('number');
+      expect(def.power).toBeGreaterThan(0);
+      expect(typeof def.stats).toBe('object');
+      for (const [stat, val] of Object.entries(def.stats)) {
+        expect(['vitality', 'endurance', 'hardiness', 'strength', 'agility', 'fortitude', 'spirit', 'precision']).toContain(stat);
+        expect(val).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('correctly manages unlock, equip, and unequip workflows', () => {
+    const fakeGame = { toast: () => {}, emit: () => {} };
+    const tm = new Titles(fakeGame, null);
+
+    expect(tm.unlocked.size).toBe(0);
+    expect(tm.equipped.size).toBe(0);
+    expect(tm.strongest()).toBe(null);
+
+    // Unlock Greenhorn (power 10)
+    tm.unlock('guild_f');
+    expect(tm.has('guild_f')).toBe(true);
+    expect(tm.isEquipped('guild_f')).toBe(false);
+
+    // Equip Greenhorn
+    tm.equip('guild_f');
+    expect(tm.isEquipped('guild_f')).toBe(true);
+    expect(tm.strongest().name).toBe('Greenhorn');
+
+    // Unlock Dawnbreaker (power 70) and equip it -> becomes the strongest
+    tm.unlock('guild_b');
+    expect(tm.has('guild_b')).toBe(true);
+    tm.equip('guild_b');
+    expect(tm.isEquipped('guild_b')).toBe(true);
+    expect(tm.strongest().name).toBe('Dawnbreaker');
+
+    // Unequip Dawnbreaker -> Greenhorn becomes strongest again
+    tm.unequip('guild_b');
+    expect(tm.isEquipped('guild_b')).toBe(false);
+    expect(tm.strongest().name).toBe('Greenhorn');
+
+    // Re-equip Dawnbreaker
+    tm.equip('guild_b');
+    expect(tm.strongest().name).toBe('Dawnbreaker');
+  });
+
+  it('stacks all equipped titles stat bonuses additively', () => {
+    const fakeGame = { toast: () => {}, emit: () => {} };
+    const tm = new Titles(fakeGame, null);
+
+    // guild_f stats: { vitality: 1 }
+    tm.unlock('guild_f');
+    tm.equip('guild_f');
+    // guild_b stats: { strength: 2, endurance: 1 }
+    tm.unlock('guild_b');
+    tm.equip('guild_b');
+    // guild_s stats: { strength: 3, spirit: 2 }
+    tm.unlock('guild_s');
+    tm.equip('guild_s');
+
+    const stats = tm.titleStats();
+    expect(stats.vitality).toBe(1);
+    expect(stats.endurance).toBe(1);
+    expect(stats.strength).toBe(5); // 2 + 3
+    expect(stats.spirit).toBe(2);
+    expect(stats.agility).toBe(0);
+  });
+
+  it('identifies the strongest title as the sole HUD display title', () => {
+    const fakeGame = { toast: () => {}, emit: () => {} };
+    const tm = new Titles(fakeGame, null);
+
+    tm.unlock('guild_f'); tm.equip('guild_f'); // power: 10
+    tm.unlock('guild_d'); tm.equip('guild_d'); // power: 35
+    tm.unlock('guild_s'); tm.equip('guild_s'); // power: 120
+    tm.unlock('guild_ex'); tm.equip('guild_ex'); // power: 300
+
+    // Only the strongest (guild_ex: Sovereign) is returned
+    expect(tm.strongest().id).toBe('guild_ex');
+    expect(tm.strongest().name).toBe('Sovereign');
+
+    // If Sovereign is unequipped, Stormwarden (power 120) takes the display spot
+    tm.unequip('guild_ex');
+    expect(tm.strongest().id).toBe('guild_s');
+    expect(tm.strongest().name).toBe('Stormwarden');
+  });
+
+  it('integrates with Game effectiveStats and serialization', () => {
+    const game = new Game({ seed: 42 });
+
+    // Initial title stats should be from any initial unlocked titles
+    const baseVitality = game.progress.stats.vitality;
+    const initialEffective = game.effectiveStats.vitality;
+
+    // Unlock and equip Sovereign ({ strength: 5, vitality: 5, spirit: 3 })
+    game.titles.unlock('guild_ex');
+    game.titles.equip('guild_ex');
+
+    expect(game.effectiveStats.vitality).toBe(initialEffective + 5);
+    expect(game.effectiveStats.strength).toBe(game.progress.stats.strength + game.gearStats.strength + 5);
+
+    // Test save serialization
+    const save = game.serialize();
+    expect(save.titles).toBeDefined();
+    expect(save.titles.unlocked).toContain('guild_ex');
+    expect(save.titles.equipped).toContain('guild_ex');
+
+    // Test restoring from save
+    const loadedGame = new Game(save);
+    expect(loadedGame.titles.has('guild_ex')).toBe(true);
+    expect(loadedGame.titles.isEquipped('guild_ex')).toBe(true);
+    expect(loadedGame.titles.strongest().name).toBe('Sovereign');
+    expect(loadedGame.effectiveStats.vitality).toBe(game.effectiveStats.vitality);
+  });
+
+  it('contains at least 500 unique titles and evaluates creature, mass-kill, and quest unlocks', () => {
+    expect(Object.keys(TITLES).length).toBeGreaterThanOrEqual(500);
+
+    const game = new Game({ seed: 77 });
+    expect(game.titles.catalogueList().length).toBe(Object.keys(TITLES).length);
+
+    // Simulate slaying 10 dragons and 90 gloomlings (100 total kills)
+    game.journal.slain.dragon = 10;
+    game.journal.slain.gloomling = 90;
+    // Simulate completing 25 guild quests
+    game.guild.done = 25;
+
+    checkTitleUnlocks(game);
+
+    // Creature-specific titles
+    expect(game.titles.has('slay_dragon_1')).toBe(true);
+    expect(game.titles.has('slay_dragon_10')).toBe(true);
+    expect(game.titles.has('dragon_lord')).toBe(true);
+    expect(game.titles.has('slay_gloomling_50')).toBe(true);
+
+    // Mass-kill titles
+    expect(game.titles.has('totalkills_10')).toBe(true);
+    expect(game.titles.has('totalkills_100')).toBe(true);
+    expect(game.titles.has('totalkills_200')).toBe(false);
+
+    // Quest completion titles
+    expect(game.titles.has('quests_1')).toBe(true);
+    expect(game.titles.has('quests_25')).toBe(true);
+    expect(game.titles.has('quests_30')).toBe(false);
+  });
+
+  /**
+   * Tests enforcement of the 100-title equip capacity limit, as well as bulk
+   * operations: `equipAll` (prioritizing strongest titles) and `unequipAll`.
+   *
+   * ## How
+   * - Unlocks 120 titles on a Titles instance.
+   * - Attempts to individually equip past 100 to verify rejection.
+   * - Uses `equipAll` to verify it caps at exactly 100 and prioritizes the highest power titles.
+   * - Uses `unequipAll` to verify full clearance.
+   *
+   * ## Why
+   * - Verifies that player loadouts cannot exceed 100 equipped titles, and that the
+   *   "Equip All" quality-of-life feature correctly optimizes selection.
+   *
+   * ## Benefits
+   * - Ensures robust stat boundary protection and regression-free bulk equipment.
+   */
+  it('enforces 100 title equip limit and supports equipAll and unequipAll', () => {
+    let lastToast = null;
+    const fakeGame = {
+      toast: (msg) => { lastToast = msg; },
+      emit: () => {},
+    };
+    const tm = new Titles(fakeGame, null);
+
+    // Unlock 120 titles from the catalogue
+    const catalogueKeys = Object.keys(TITLES).slice(0, 120);
+    for (const key of catalogueKeys) {
+      tm.unlock(key);
+    }
+    expect(tm.unlocked.size).toBe(120);
+
+    // Manually equip 100 titles
+    for (let i = 0; i < MAX_EQUIPPED_TITLES; i++) {
+      const ok = tm.equip(catalogueKeys[i]);
+      expect(ok).toBe(true);
+    }
+    expect(tm.equipped.size).toBe(100);
+
+    // Attempting to equip the 101st title fails due to limit
+    const ok101 = tm.equip(catalogueKeys[100]);
+    expect(ok101).toBe(false);
+    expect(tm.equipped.size).toBe(100);
+    expect(lastToast).toContain('Equip limit reached');
+
+    // Unequip all
+    const unequippedCount = tm.unequipAll();
+    expect(unequippedCount).toBe(100);
+    expect(tm.equipped.size).toBe(0);
+    expect(tm.titleStats().vitality).toBe(0);
+
+    // Now test equipAll()
+    const newlyEquipped = tm.equipAll(MAX_EQUIPPED_TITLES);
+    expect(newlyEquipped).toBe(100);
+    expect(tm.equipped.size).toBe(100);
+
+    // All equipped titles must be within the top 100 of the 120 unlocked titles by power
+    const sortedUnlocked = [...tm.unlocked]
+      .map((id) => ({ id, ...TITLES[id] }))
+      .sort((a, b) => b.power - a.power);
+    const top100Ids = new Set(sortedUnlocked.slice(0, 100).map((t) => t.id));
+
+    for (const id of tm.equipped) {
+      expect(top100Ids.has(id)).toBe(true);
+    }
+
+    // Save serialization & deserialization respects the 100 limit
+    const json = tm.toJSON();
+    expect(json.equipped.length).toBe(100);
+    const reloaded = new Titles(fakeGame, { unlocked: json.unlocked, equipped: [...json.equipped, catalogueKeys[105]] });
+    expect(reloaded.equipped.size).toBe(100);
+  });
+});

@@ -103,7 +103,7 @@ canvas#game { touch-action: none; }
   color: #fff; background: #5aa84f; border: 2px solid #1e1815; border-radius: 11px; animation: glow 0.8s ease-in-out infinite alternate; }
 #level-points:empty { display: none; }
 
-#vitals { display: flex; flex-direction: column; gap: 8px; width: 190px; }
+#vitals { display: flex; flex-direction: column; gap: 8px; width: 248px; }
 #bars { display: flex; flex-direction: column; gap: 5px; }
 #bars .needs { display: flex; gap: 8px; }
 #bars .needs .bar { flex: 1; min-width: 0; }
@@ -134,8 +134,27 @@ canvas#game { touch-action: none; }
 #gear { pointer-events: auto; display: flex; gap: 4px; cursor: pointer; }
 #gear .slot { width: 30px; height: 30px; border-radius: 7px; }
 #gear .slot img { width: 22px; height: 22px; }
+#gear .slot u { left: 4px; bottom: 3px; height: 3px; max-width: calc(100% - 8px); }
+#gear .slot:has(u)::after { left: 4px; right: 4px; bottom: 3px; height: 3px; }
 #gear .slot:empty::before { width: 16px; height: 16px; }
 #gear .slot span.rank { font-size: 9px; left: 2px; }
+
+/* the strongest equipped title, shown as a compact badge under the gear */
+#title-badge { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 5px;
+  padding: 2px 10px 2px 6px; border-radius: 8px; background: rgba(0, 0, 0, 0.35);
+  border: 1.5px solid var(--title-color, #a8a29a); max-width: 248px; overflow: hidden;
+  transition: border-color 0.3s, box-shadow 0.3s; }
+#title-badge:hover { filter: brightness(1.15); }
+#title-badge[hidden] { display: none; }
+#title-badge .title-icon { flex: none; width: 12px; height: 12px; border-radius: 3px;
+  background: var(--title-color, #a8a29a); box-shadow: 0 0 5px var(--title-glow, transparent); }
+#title-badge .title-name { font-size: 11px; font-weight: 800; letter-spacing: 0.3px;
+  color: var(--title-color, #a8a29a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title-badge .title-rarity { font-size: 9px; font-weight: 700; letter-spacing: 0.5px;
+  color: var(--title-color, #a8a29a); opacity: 0.7; white-space: nowrap; text-transform: uppercase; }
+/* a mythical or legendary title glows softly */
+#title-badge.glow { box-shadow: 0 0 8px var(--title-glow, transparent); animation: title-pulse 2s ease-in-out infinite alternate; }
+@keyframes title-pulse { to { box-shadow: 0 0 14px var(--title-glow, transparent); } }
 
 #toasts { position: absolute; left: 12px; bottom: 132px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
 #toasts > div { padding: 6px 12px; font-size: 14px; transition: opacity 0.5s; }
@@ -244,6 +263,10 @@ canvas#game { touch-action: none; }
   #level { bottom: -6px; font-size: 10px; padding: 0 5px; border-width: 1.5px; border-radius: 7px; }
   #level-points { right: -7px; top: -5px; min-width: 18px; padding: 0 4px; font-size: 10px; border-width: 1.5px; }
   #gear { display: none; }
+  #title-badge { max-width: clamp(80px, 14vw, calc(130 * var(--u))); padding: 1px 7px 1px 5px; border-radius: 6px; }
+  #title-badge .title-icon { width: calc(9 * var(--u)); height: calc(9 * var(--u)); }
+  #title-badge .title-name { font-size: calc(10 * var(--u)); }
+  #title-badge .title-rarity { display: none; }
   #vitals { width: clamp(96px, 17vw, calc(158 * var(--u))); gap: calc(4 * var(--u)); }
   #bars { gap: 4px; }
   #bars .needs { gap: 5px; }

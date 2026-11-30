@@ -13,6 +13,7 @@ import { cropFor } from '../world/crops.js';
 import { iconURL } from './icons.js';
 import { ENHANCEMENTS } from '../game/enhance.js';
 import { MAX_HEAT } from '../game/law.js';
+import { TITLE_RARITY } from '../game/titles.js';
 import { touchDrag } from './dragswap.js';
 import { MOUSE_LEFT, MOUSE_RIGHT, keyed } from './tooltip.js';
 import { onPress } from './touch-look.js';
@@ -99,7 +100,21 @@ export function waterGauge(slot, player) {
   return null;
 }
 
-// gauge: { n, max } from waterGauge, drawn as a blue bar along the slot's foot and "n/max"
+/**
+ * Renders an item slot's icon, durability/wear bar, enhancement gem, upgrade rank, stack count, and water gauge.
+ *
+ * How: Short-circuits via `slotSignature(slot)` when nothing visual changed, otherwise rebuilds the slot's
+ * child nodes and attaches tooltip metadata. Durable armor items always render their life bar (defaulting
+ * missing `slot.d` to full `uses`), while tools/weapons render it once `slot.d` is present.
+ * Why: Gives every armor piece a clear tool-style durability life bar across inventory, worn slots, and HUD.
+ * Benefits:
+ * - Players can see armor health at a glance in both Inventory and HUD gear slots without opening tooltips.
+ * - Preserves DOM-caching performance so hover cards and animations are never disrupted on steady ticks.
+ *
+ * @param {HTMLElement} el - Target `.slot` container element.
+ * @param {Object|null} slot - Item stack `{ id, n, d?, e?, u? }` or `null`.
+ * @param {{ n: number, max: number }|null} [gauge=null] - Optional water gauge for cans/flasks.
+ */
 export function renderSlot(el, slot, gauge = null) {
   const sig = slotSignature(slot) + (gauge ? `|${gauge.n}/${gauge.max}` : '');
   const old = el.dataset.sig;
@@ -116,11 +131,11 @@ export function renderSlot(el, slot, gauge = null) {
 
   img.draggable = false;
   el.append(img);
-  const uses = ITEMS[slot.id].uses;
-  if (uses && slot.d !== undefined) {
-    // wear bar: green when fresh, red when nearly broken
+  const def = ITEMS[slot.id], uses = def.uses;
+  if (uses && (slot.d !== undefined || def.armor)) {
+    // wear bar: green when fresh, yellow when worn, red when nearly broken
     const bar = document.createElement('u');
-    const left = Math.max(0, slot.d / uses);
+    const left = Math.max(0, (slot.d ?? uses) / uses);
     bar.style.width = Math.round(left * 100) + '%';
     bar.style.background = left > 0.5 ? '#7ad04f' : left > 0.2 ? '#f2c94c' : '#e8505b';
     el.append(bar);
@@ -334,6 +349,45 @@ export class Hud {
     show($('condition'), this.condition, meters.condition);
   }
 
+  /**
+   * Render the strongest equipped title as a compact badge under the gear slots.
+   * Only redraws when the displayed title has changed, so hovering and animations
+   * are not interrupted by the HUD's regular refresh.
+   *
+   * @returns {void}
+   */
+  refreshTitle() {
+    const badge = $('title-badge');
+    if (!badge) return;
+    const title = this.game.titles?.strongest();
+    const key = title ? title.id : '';
+    if (this.titleKey === key) return;
+    this.titleKey = key;
+    if (!title) {
+      badge.hidden = true;
+      return;
+    }
+    const rarity = TITLE_RARITY[title.rarity] ?? TITLE_RARITY.common;
+    badge.hidden = false;
+    badge.style.setProperty('--title-color', rarity.color);
+    badge.style.setProperty('--title-glow', rarity.glow);
+    badge.className = 'title-badge' + (title.rarity === 'legendary' || title.rarity === 'mythical' ? ' glow' : '');
+    // the equipped list for the tooltip: "Equipped titles: Name1, Name2, ..."
+    const equipped = this.game.titles.equippedList();
+    const tipLines = equipped.map((t) => `${t.name} (${TITLE_RARITY[t.rarity]?.name ?? t.rarity})`).join(', ');
+    badge.dataset.tip = `Strongest title: ${title.name}\nAll equipped: ${tipLines}\nClick for title management`;
+    badge.replaceChildren();
+    const icon = document.createElement('span');
+    icon.className = 'title-icon';
+    const name = document.createElement('span');
+    name.className = 'title-name';
+    name.textContent = title.name;
+    const rarityLabel = document.createElement('span');
+    rarityLabel.className = 'title-rarity';
+    rarityLabel.textContent = rarity.name;
+    badge.append(icon, name, rarityLabel);
+  }
+
   refresh() {
     const g = this.game, p = g.player;
     const tile = g.gen.tile(Math.floor(p.x), Math.floor(p.z));
@@ -349,10 +403,10 @@ export class Hud {
     }
     // the jobs taken for villagers, under the goal, and above them a disaster while one lasts and
     // every castle that wants the player, with its stars
-    const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.hudLine();
+    const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.hudLine(), raid = g.raids?.hudLine();
     const wanted = g.law.list.map((w) => `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} is hunting you. Lie low, or pay ${g.law.fine(w.key)} coins to a soldier (F)|${g.law.seen(w.key) ? 'hunted' : 'lying low'}`);
     const tale = g.story.hudLine(); // Hesper's story, above everything else under the goal
-    const lines = [...(tale ? [`${tale.who}|${tale.what}|${tale.state}`] : []), ...(dis ? [`Raid|${dis.what}|${dis.state}`] : []), ...wanted, ...jobs.map((q) => {
+    const lines = [...(tale ? [`${tale.who}|${tale.what}|${tale.state}`] : []), ...(raid ? [`${raid.who}|${raid.what}|${raid.state}`] : []), ...(dis ? [`Raid|${dis.what}|${dis.state}`] : []), ...wanted, ...jobs.map((q) => {
       const [done, of] = g.quests.progress(q);
       const state = q.type === 'deliver' || q.type === 'cargo' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
@@ -382,7 +436,7 @@ export class Hud {
         from.textContent = who;
         text.textContent = what;
         at.textContent = state;
-        row.className = who === 'Raid' || state === 'hunted' || state === 'lying low' ? 'danger' : state.startsWith('done') ? 'ready' : '';
+        row.className = who === 'Raid' || who === 'Creature Raid' || who === 'Raid Warning' || who === 'Raid Threat' || who === 'WORLD CRUMBLING' || who === 'WORLD ENDED' || state === 'hunted' || state === 'lying low' ? 'danger' : state.startsWith('done') ? 'ready' : '';
         if (id) {
           // a job: click it to see where to go
           row.dataset.id = id;
@@ -457,17 +511,17 @@ export class Hud {
     const pr = g.progress, need = xpToNext(pr.level), points = pr.statPoints + pr.skillPoints;
     this.gear.forEach((slot, k) => {
       const i = ARMOR_SHOWN[k], worn = g.armor.slots[i];
-      if (slot.dataset.id !== (worn?.id ?? '')) {
-        slot.dataset.id = worn?.id ?? '';
-        renderSlot(slot, worn);
-      }
+      renderSlot(slot, worn);
       if (!worn) slot.dataset.tip = 'Nothing worn on your ' + ARMOR_SLOTS[i];
+      else delete slot.dataset.tip;
       // a piece of a set with its first bonus in force glows in the set's colour
       const made = worn && setOf(worn.id) && g.setProgress.find((s) => s.id === setOf(worn.id).id && s.count >= PART_PIECES);
       slot.classList.toggle('set-piece', !!made);
       if (made) slot.style.setProperty('--set', hexOf(SETS[made.id].colour));
       else slot.style.removeProperty('--set');
     });
+    // the strongest equipped title badge, shown under the gear
+    this.refreshTitle();
     // the portrait: the ring fills with experience toward the next level
     const full = pr.level >= MAX_LEVEL ? 1 : pr.xp / need;
     $('xp-ring').style.strokeDashoffset = RING * (1 - full);

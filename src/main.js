@@ -295,6 +295,11 @@ $('portrait').addEventListener('mousedown', (e) => {
   e.stopPropagation();
   sheet.toggle();
 });
+$('title-badge')?.addEventListener('mousedown', (e) => {
+  e.stopPropagation();
+  sheet.show('titles');
+  sfx('ui');
+});
 const torch = new THREE.PointLight(0xffb060, 0, 17, 1.4);
 scene.add(torch);
 // treasure chests nearby wear a sheen; for an eye for treasure (a Hunter or Forager, or any rank in
@@ -499,6 +504,7 @@ game.on((type, data) => {
   }
   if (type === 'vehicle' || type === 'vehiclehit') hud.refresh(); // its meters move at once
   if (type === 'wanted') hud.refresh(); // a castle's stars rise or fall
+  if (type === 'title') hud.refresh(); // a title unlocked or equipped
   if (type === 'hurt') {
     const flash = $('hurt');
     flash.style.transition = 'none';
@@ -552,6 +558,22 @@ game.on((type, data) => {
       text: `You were hurt too badly to go on, and woke the next morning at ${data.wake}.` + (data.dropped ? ` Your pack${data.piece ? `, with your ${data.piece} in it,` : ''} is where you fell: the red dot on the map.` : '') + ' Hunger and thirst alone never do this.',
       yes: 'Get up',
     }), 900);
+  }
+  if (type === 'raid' || type === 'worldcrumble') hud.refresh();
+  if (type === 'tremor') {
+    const shake = 0.25 + (data.intensity ?? 0) * 0.45;
+    camTarget.x += (Math.random() - 0.5) * shake;
+    camTarget.z += (Math.random() - 0.5) * shake;
+    camTarget.y += (Math.random() - 0.5) * shake * 0.5;
+  }
+  if (type === 'gameover') {
+    hud.refresh();
+    setPaused(true);
+    ask({
+      title: 'Game Over — The World Crumbled',
+      text: `You failed to prevent ${data.breaks ?? 20} creature raid breaks. After 3 days of chaos with all creatures broken loose, the world crumbled on Day ${data.day ?? game.day}.`,
+      yes: 'Return to Menu',
+    });
   }
   if (type === 'faint') logEvent('fainted', { day: game.day, level: game.progress.level }, currentSlot());
   if (type === 'inv' || type === 'goal' || type === 'newday' || type === 'faint') {
