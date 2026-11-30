@@ -51,6 +51,7 @@ export const BOUNTY = { common: [20, 30], rare: [40, 60], unique: [80, 300], leg
 const DELIVER = 0.22; // and how often anyone has a parcel for the next settlement
 const DELIVER_RANGE = 700; // tiles: no further than this
 const CARGO_NEAR = 120, CARGO_FAR = 900; // tiles: how far another port may lie for a cargo run (every square of the landmark grid in reach is planned once)
+const BIG_RUN = 8; // crates: a run this big needs a ship (a cutter or a galleon)
 export const DOCK = 8; // tiles: a boat is alongside a harbourmaster within this
 const GOODS = ['grain', 'salt fish', 'timber', 'glass', 'ore'];
 const BEARINGS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -86,7 +87,7 @@ export class Quests {
     const g = this.game, round = this.done[v.id] ?? 0, key = number(v.id);
     const roll = (salt) => hash2(key, round * 13 + salt, g.seed + 400);
     const quest = { id: v.id, giver: v.name, role: v.role, village: v.village, round, xp: 25 };
-    const bonus = round % 3 === 2 ? ROLES[v.role].sells[(round / 3 | 0) % ROLES[v.role].sells.length] : null;
+    const bonus = round % 3 === 2 && v.role !== 'harbourmaster' ? ROLES[v.role].sells[(round / 3 | 0) % ROLES[v.role].sells.length] : null;
     if (bonus) quest.bonus = [bonus[0], bonus[1]]; // every third job earns something from their own stock
     if (v.role === 'harbourmaster') return this.cargoRun(v, quest, roll) ?? { ...quest, type: 'fetch', item: 'raw_fish', n: 6, coins: 10, text: 'Bring me 6 raw fish' };
     if (roll(5) < (HUNT[v.role] ?? HUNT_ANY)) {
@@ -123,11 +124,15 @@ export class Quests {
       .sort((a, b) => Math.hypot(a.x - v.home.x, a.z - v.home.z) - Math.hypot(b.x - v.home.x, b.z - v.home.z));
     const to = others[(roll(3) * Math.min(3, others.length)) | 0];
     if (!to) return null;
-    const far = Math.round(Math.hypot(to.x - v.home.x, to.z - v.home.z)), crates = 2 + ((roll(10) * 5) | 0), goods = GOODS[(roll(11) * GOODS.length) | 0];
+    // one time in three, with a ship of a hold of 8 or more alongside, a big run: 8 crates up to what its hold takes
+    const biggest = Math.max(0, ...g.vehicles.filter((b) => b.hp > 0 && b.stage === undefined && !b.hold && Math.hypot(b.x - v.x, b.z - v.z) <= DOCK).map((b) => VEHICLES[b.kind].hold ?? 0));
+    const big = biggest >= BIG_RUN && roll(12) < 1 / 3;
+    const far = Math.round(Math.hypot(to.x - v.home.x, to.z - v.home.z)), goods = GOODS[(roll(11) * GOODS.length) | 0];
+    const crates = big ? BIG_RUN + ((roll(13) * (biggest - BIG_RUN + 1)) | 0) : 2 + ((roll(10) * 5) | 0);
     return {
       ...quest, type: 'cargo', n: crates, goods, to: to.key, toName: to.name, x: to.x, z: to.z, far,
       xp: 40 + crates * 8, coins: Math.round(12 + far / 6 + crates * 5),
-      text: `Carry ${crates} crates of ${goods} by boat to ${to.name}, ${far} tiles to the ${bearing(v.home.x, v.home.z, to.x, to.z)}. Bring a boat alongside to load`,
+      text: `Carry ${crates} crates of ${goods} by ${big ? 'ship' : 'boat'} to ${to.name}, ${far} tiles to the ${bearing(v.home.x, v.home.z, to.x, to.z)}. Bring ${big ? 'a ship with room for them' : 'a boat'} alongside to load`,
     };
   }
 
@@ -334,12 +339,15 @@ export class Quests {
     }
     if (q.type === 'cargo') {
       // the crates go into the hold of an empty boat alongside
-      const boat = g.vehicles.find((b) => VEHICLES[b.kind].hold >= q.n && !b.hold && b.hp > 0 && b.stage === undefined && Math.hypot(b.x - v.x, b.z - v.z) <= DOCK);
+      // the nearest ship alongside with room for it
+      const boat = g.vehicles.filter((b) => VEHICLES[b.kind].hold >= q.n && !b.hold && b.hp > 0 && b.stage === undefined && Math.hypot(b.x - v.x, b.z - v.z) <= DOCK)
+        .sort((a, b) => Math.hypot(a.x - v.x, a.z - v.z) - Math.hypot(b.x - v.x, b.z - v.z))[0];
       if (!boat) {
-        g.toast(`Bring an empty boat alongside the harbourmaster, with room for ${q.n} crates, to load the cargo`);
+        g.toast(`Bring an empty ${q.n > VEHICLES.boat.hold ? 'ship' : 'boat'} alongside the harbourmaster, with room for ${q.n} crates, to load the cargo`);
         return false;
       }
       boat.hold = { n: q.n, goods: q.goods, job: q.id };
+      g.toast(`${q.n} crates loaded into the ${g.vehicleName(boat).toLowerCase()}`);
     }
     this.active.set(v.id, q);
     g.toast(`Job taken for ${v.name}: ${q.text}`);

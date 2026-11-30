@@ -105,6 +105,21 @@ function campfire() {
   return v.build(0.125);
 }
 
+// A spire of rock from the floor of a cave: a stalagmite in rings of grey, thinning to a point, with a
+// paler tip, and a couple of small ones about its foot. (Two heights, picked by the tile.)
+function caveSpire(tall) {
+  const v = new Vox();
+  const stone = (y) => mix([0x6b6f76, 0x5d6168, 0x777b82], y * 5 + 3);
+  const height = tall ? 12 : 7;
+  for (let y = 0; y < height; y++) {
+    const r = Math.max(0, Math.round(((height - y) / height) * (tall ? 3 : 2.4)));
+    v.box(-r, y, -r, r, y, r, stone(y));
+  }
+  v.set(0, height, 0, 0x9a9ea5);
+  v.box(3, 0, 1, 3, 2, 1, stone(1)).box(-3, 0, -2, -3, 1, -2, stone(2));
+  return v.build(0.125);
+}
+
 // The ring of stones and the burnt logs of a fire gone cold: ash and no ember.
 function coldHearth() {
   const v = new Vox();
@@ -194,6 +209,8 @@ export function buildModels() {
   m.set('rock_copper', rock(0xe0803a));
   m.set('campfire', campfire());
   m.set('ruin_hearth', coldHearth());
+  m.set('cave_spire', caveSpire(true));
+  m.set('cave_spire#1', caveSpire(false));
   m.set('workbench', workbench());
   m.set('fence_post', new Vox().box(0, 0, 0, 1, 5, 1, 0x9a6a3c).build(0.125));
   m.set('fence_arm', new Vox().box(1, 2, -1, 3, 2, 0, WOOD).box(1, 4, -1, 3, 4, 0, WOOD).build(0.125, { center: false }));
@@ -433,7 +450,7 @@ export function buildItemModels(world) {
   for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'timber_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
     'lantern', 'kelp', 'clam', 'coral']) use(id);
   // a vehicle in the hand is a small copy of the one in the world
-  for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter']) use(id, id + '#item');
+  for (const id of ['boat', 'cutter', 'galleon', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter']) use(id, id + '#item');
   for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'pitch_ridge',
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
@@ -442,7 +459,7 @@ export function buildItemModels(world) {
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
     'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
     'armor_plate', 'turret', 'cannon', 'airframe', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank',
-    'jetski_hull', 'heli_frame', 'rotor', 'landing_skids']) use(id);
+    'cutter_hull', 'galleon_hull', 'jetski_hull', 'heli_frame', 'rotor', 'landing_skids']) use(id);
   use('fence', 'fence_post');
   use('flower', 'flower0');
   use('fiber', 'tallgrass');
