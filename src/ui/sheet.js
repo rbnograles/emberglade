@@ -354,19 +354,30 @@ export class Sheet {
     const info = el('div', 'titles-header-info');
     info.append(
       el('h3', '', 'Character Titles'),
-      el('p', '', `Equip up to ${MAX_EQUIPPED_TITLES} titles to combine their stats. Only your strongest title appears on the HUD badge.`)
+      el('p', '', `Equip up to ${MAX_EQUIPPED_TITLES} titles to combine stats. Choose any equipped title to show above your head and on the HUD.`)
     );
 
-    const strongest = tm.strongest();
+    const display = tm.displayTitle ? tm.displayTitle() : tm.strongest();
     const strongestBox = el('div', 'titles-strongest-badge');
-    if (strongest) {
-      const rarity = TITLE_RARITY[strongest.rarity] ?? TITLE_RARITY.common;
+    if (display) {
+      const rarity = TITLE_RARITY[display.rarity] ?? TITLE_RARITY.common;
       strongestBox.style.setProperty('--t-color', rarity.color);
       strongestBox.style.setProperty('--t-glow', rarity.glow);
       strongestBox.append(
-        el('span', 's-label', 'Active HUD Title:'),
-        el('b', 's-name', strongest.name)
+        el('span', 's-label', display.isCustom ? 'Overhead Title (Custom):' : 'Overhead Title (Strongest):'),
+        el('b', 's-name', display.name)
       );
+      if (display.isCustom) {
+        const resetBtn = el('button', 'titles-reset-strong-btn', '↺ Auto Strongest');
+        resetBtn.title = 'Revert to auto-displaying your highest-power equipped title';
+        resetBtn.addEventListener('click', () => {
+          tm.selectDisplayTitle(null);
+          g.toast?.('Displaying strongest title');
+          g.emit('progress');
+          this.render();
+        });
+        strongestBox.append(resetBtn);
+      }
     } else {
       strongestBox.append(el('span', 's-label', 'No Title Equipped'));
     }
@@ -485,15 +496,16 @@ export class Sheet {
       for (const t of slice) {
         const isUnlocked = t.unlocked;
         const isEquipped = t.equipped;
-        const isStrongest = strongest?.id === t.id;
+        const isDisplayed = display?.id === t.id;
+        const isSelected = tm.selectedTitleId === t.id;
         const rarity = TITLE_RARITY[t.rarity] ?? TITLE_RARITY.common;
 
-        const card = el('div', 'title-card' + (isEquipped ? ' equipped' : '') + (isStrongest ? ' strongest' : '') + (!isUnlocked ? ' locked' : ''));
+        const card = el('div', 'title-card' + (isEquipped ? ' equipped' : '') + (isDisplayed ? ' strongest' : '') + (!isUnlocked ? ' locked' : ''));
         card.style.setProperty('--t-color', rarity.color);
         card.style.setProperty('--t-glow', rarity.glow);
 
-        if (isStrongest) {
-          card.append(el('span', 'title-card-strong-tag', '★ STRONGEST (DISPLAYED)'));
+        if (isDisplayed) {
+          card.append(el('span', 'title-card-strong-tag', isSelected ? '👑 DISPLAYED (CUSTOM)' : '★ STRONGEST (OVERHEAD)'));
         }
 
         const top = el('div', 'title-card-top');
@@ -510,6 +522,7 @@ export class Sheet {
         card.append(el('div', 'title-card-stats', statText || 'No stat bonus'));
         card.append(el('p', 'title-card-text', t.text));
 
+        const foot = el('div', 'title-card-foot');
         if (isUnlocked) {
           const atLimit = !isEquipped && tm.equipped.size >= MAX_EQUIPPED_TITLES;
           const btn = el(
@@ -529,12 +542,31 @@ export class Sheet {
             g.emit('progress');
             this.render();
           });
-          card.append(btn);
+          foot.append(btn);
+
+          if (isEquipped) {
+            const showBtn = el(
+              'button',
+              'title-card-show-btn' + (isDisplayed ? ' on' : ''),
+              isDisplayed ? '👑 On Head' : 'Show on Head'
+            );
+            showBtn.title = isDisplayed
+              ? 'This title is currently displayed above your character\'s head and on the HUD badge'
+              : 'Choose this title to show above your character\'s head and on the HUD';
+            showBtn.addEventListener('click', () => {
+              tm.selectDisplayTitle(t.id);
+              g.toast?.(`Showing "${t.name}" above head & HUD`);
+              g.emit('progress');
+              this.render();
+            });
+            foot.append(showBtn);
+          }
         } else {
           const btn = el('button', 'title-card-btn locked', 'Locked');
           btn.disabled = true;
-          card.append(btn);
+          foot.append(btn);
         }
+        card.append(foot);
 
         grid.append(card);
       }

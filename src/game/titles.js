@@ -139,17 +139,20 @@ export class Titles {
     /** @type {Set<string>} Title ids the player has chosen to equip. Capped at MAX_EQUIPPED_TITLES. */
     const savedEquipped = (saved?.equipped ?? []).filter((id) => this.unlocked.has(id));
     this.equipped = new Set(savedEquipped.slice(0, MAX_EQUIPPED_TITLES));
+    /** @type {string|null} Specific equipped title chosen by the player to display above head & HUD. If null, defaults to strongest. */
+    this.selectedTitleId = saved?.selected && this.equipped.has(saved.selected) ? saved.selected : null;
   }
 
   /**
    * Serialise for the save file.
    *
-   * @returns {{ unlocked: string[], equipped: string[] }}
+   * @returns {{ unlocked: string[], equipped: string[], selected: string|null }}
    */
   toJSON() {
     return {
       unlocked: [...this.unlocked],
       equipped: [...this.equipped],
+      selected: this.selectedTitleId,
     };
   }
 
@@ -216,12 +219,16 @@ export class Titles {
 
   /**
    * Unequip a title (keep it unlocked, just remove its bonuses).
+   * If this title was the designated overhead display title, unselects it.
    *
    * @param {string} id - Title id to unequip.
    * @returns {boolean} True if it was equipped and is now removed.
    */
   unequip(id) {
     const had = this.equipped.delete(id);
+    if (this.selectedTitleId === id) {
+      this.selectedTitleId = null;
+    }
     if (had) this.game.emit('title', { id });
     return had;
   }
@@ -285,11 +292,67 @@ export class Titles {
    */
   unequipAll() {
     const count = this.equipped.size;
+    this.selectedTitleId = null;
     if (count > 0) {
       this.equipped.clear();
       this.game.emit('title', {});
     }
     return count;
+  }
+
+  /**
+   * Select a specific equipped title to display above the character's head and on the HUD badge.
+   * Passing null or 'auto' reverts display to auto-selecting the strongest equipped title.
+   *
+   * ## How
+   * - Verifies that the requested title is currently equipped.
+   * - Stores the selected id into `this.selectedTitleId`.
+   * - Emits a `'title'` event so the HUD badge and 3D player overhead banner update immediately.
+   *
+   * ## Why
+   * - Allows players to showcase their favorite aesthetic title (e.g. "Dragon Lord" or "Sovereign")
+   *   over their character's head regardless of which title has the highest raw numeric power.
+   *
+   * ## Benefits
+   * - Personal player expression in third-person view and HUD without sacrificing stacked stat bonuses.
+   *
+   * @param {string|null} id - Title id to display, or null/'auto' to auto-select strongest.
+   * @returns {boolean} True if successfully selected or cleared, false if not equipped.
+   */
+  selectDisplayTitle(id) {
+    if (!id || id === 'auto') {
+      this.selectedTitleId = null;
+      this.game.emit('title', {});
+      return true;
+    }
+    if (!this.equipped.has(id)) return false;
+    this.selectedTitleId = id;
+    this.game.emit('title', { id });
+    return true;
+  }
+
+  /**
+   * Returns the title currently chosen to display above the character's head and on the HUD badge.
+   *
+   * ## How
+   * - If the player explicitly selected a title that remains equipped, returns that title with `isCustom: true`.
+   * - Otherwise, falls back to the highest-power title via `strongest()` with `isCustom: false`.
+   *
+   * ## Why
+   * - Single source of truth for all visual representations of the player's active title.
+   *
+   * ## Benefits
+   * - Seamless fallback if a custom title is unequipped or invalidated.
+   *
+   * @returns {{ id: string, isCustom: boolean, ...TitleDef }|null}
+   */
+  displayTitle() {
+    if (this.selectedTitleId && this.equipped.has(this.selectedTitleId)) {
+      const def = TITLES[this.selectedTitleId];
+      if (def) return { id: this.selectedTitleId, isCustom: true, ...def };
+    }
+    const best = this.strongest();
+    return best ? { ...best, isCustom: false } : null;
   }
 
   /**

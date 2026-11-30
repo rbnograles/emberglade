@@ -193,6 +193,7 @@ kbd { background: #eadcc0; border-radius: 5px; padding: 2px 6px; font: inherit; 
 .slot .water-level b { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #2f8fd8, #8fd6ff); }
 .slot span.water-count { right: 4px; bottom: 8px; font-size: 10px; font-weight: 800; line-height: 1; color: #bfe6ff; }
 .slot span.water-count.empty { color: #ff9a8a; }
+.slot span.water-count.infinite { color: #d5c4ff; }
 /* touch hotbar slots can be under 30px: a smaller count, sat down on its bar, keeps the can in view */
 @media (pointer: coarse) { #hotbar .slot span.water-count { right: 2px; bottom: 5px; font-size: 9px; letter-spacing: -0.3px; } #hotbar .slot .water-level { left: 3px; right: 3px; bottom: 2px; height: 3px; } }
 

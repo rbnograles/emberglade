@@ -2344,33 +2344,92 @@ export class Game {
     return Math.abs(t.h - this.player.y) <= 2;
   }
 
-  hasFlask() { return this.inv.has('flask'); }
+  /**
+   * Finds the highest-capacity water flask or cask currently in the player's inventory.
+   *
+   * How: Scans all inventory slots for items with `def.flask` and picks the one with the largest
+   * `drinks` capacity (falling back to `FLASK_DRINKS`), returning both its item ID and capacity.
+   * Why: Supports 5 progressive flask tiers—including the magical infinite water cask—while keeping
+   * the player's stored `player.flask` count unified across upgrades.
+   * Benefits:
+   * - Automatically uses the best flask the player carries without requiring manual equipping.
+   * - Preserves backward compatibility with saves that only have `flask` or `player.flask`.
+   *
+   * @returns {{ id: string, drinks: number }|null} Best flask entry or `null` if none is carried.
+   */
+  bestFlask() {
+    let best = null;
+    for (const slot of this.inv.slots) {
+      const def = slot && ITEMS[slot.id];
+      if (!def?.flask) continue;
+      const drinks = def.drinks ?? FLASK_DRINKS;
+      if (!best || drinks > best.drinks) best = { id: slot.id, drinks };
+    }
+    return best;
+  }
+
+  /**
+   * Returns the maximum drink capacity of the best flask in the player's inventory, or `0`.
+   *
+   * How: Delegates to `bestFlask()` and extracts its `drinks` capacity (`Infinity` for the cask).
+   * Why: Centralizes capacity lookups for pond refilling, drinking, and HUD checks.
+   * Benefits:
+   * - Eliminates hardcoded `FLASK_DRINKS` assumptions across gameplay logic.
+   *
+   * @returns {number} Drink capacity (`0` if no flask is carried, `Infinity` for the infinite cask).
+   */
+  flaskCapacity() { return this.bestFlask()?.drinks ?? 0; }
+
+  hasFlask() { return this.flaskCapacity() > 0; }
 
   // What the drink key would do right now: 'pond', 'flask' or null.
   drinkSource() {
     if (this.waterNear(true)) return 'pond';
-    return this.hasFlask() && this.player.flask > 0 ? 'flask' : null;
+    const cap = this.flaskCapacity();
+    if (cap <= 0) return null;
+    return cap === Infinity || this.player.flask > 0 ? 'flask' : null;
   }
 
-  // Drink from a pond next to you (which also fills the flask), otherwise from the flask.
+  /**
+   * Drinks water from a nearby pond or from the player's carried flask/infinite cask.
+   *
+   * How: Prefers an adjacent fresh-water pond (restoring full thirst and refilling finite flasks
+   * up to `flaskCapacity()`). Away from water, drinks from the best carried flask: the Tier 5
+   * infinite cask restores full thirst without consuming charges, while finite tiers decrement
+   * `player.flask` and restore 5 thirst.
+   * Why: Scales hydration convenience across all 5 flask tiers while rewarding the endgame magical
+   * cask with bottomless, full-thirst replenishment.
+   * Benefits:
+   * - Emits `flaskItem` in the `drink` event so 3D and first-person animations render the active tier.
+   * - Guards against stale `player.flask` values exceeding the current flask's capacity.
+   *
+   * @returns {boolean} `true` if a drink occurred, `false` otherwise.
+   */
   drinkWater() {
     const p = this.player, source = this.drinkSource();
+    const best = this.bestFlask();
+    const cap = best?.drinks ?? 0;
     let filled = false;
     if (source === 'pond') {
       drink(p, MAX_THIRST);
-      filled = this.hasFlask() && p.flask < FLASK_DRINKS;
-      if (filled) p.flask = FLASK_DRINKS;
+      filled = cap > 0 && cap !== Infinity && p.flask < cap;
+      if (filled) p.flask = cap;
       this.toast(filled ? 'You drink from the pond and fill your flask' : 'You drink from the pond');
     } else if (source === 'flask') {
-      p.flask--;
-      drink(p, 5);
-      this.toast(`You drink from your flask (${p.flask} left)`);
+      if (cap === Infinity) {
+        drink(p, MAX_THIRST);
+        this.toast('You drink from your infinite water cask (∞)');
+      } else {
+        p.flask = Math.max(0, Math.min(cap, p.flask) - 1);
+        drink(p, 5);
+        this.toast(`You drink from your flask (${p.flask} left)`);
+      }
     } else {
       if (this.waterNear()) this.toast('Sea water is too salty to drink. Find a pond');
       else this.toast(this.hasFlask() ? 'Your flask is empty. Stand next to a pond to drink' : 'Stand next to a pond to drink');
       return false;
     }
-    this.emit('drink', { source, filled, ...(source === 'pond' ? this.nearestWater(true) : null) });
+    this.emit('drink', { source, filled, flaskItem: best?.id ?? 'flask', ...(source === 'pond' ? this.nearestWater(true) : null) });
     this.record('drink');
     this.emit('inv');
     return true;

@@ -510,6 +510,38 @@ describe('game rules', () => {
     expect(p.health).toBeLessThan(4.2);
   });
 
+  it('supports 5 tiers of water flasks ending in a magical infinite water cask', () => {
+    const g = newGame();
+    const p = g.player;
+    const pond = (t) => t.water && !t.salt;
+    const [wx, wz] = findTile(g, (o, t, x, z) => !t.water && pond(g.gen.tile(x + 1, z))
+      && [-1, 0, 1].every((dz) => [-1, 0, 1].every((dx) => !g.gen.tile(x + dx, z + dz).salt)));
+
+    // Finite tiers: leather_flask (6), copper_flask (10), iron_flask (16)
+    for (const [id, cap] of [['leather_flask', 6], ['copper_flask', 10], ['iron_flask', 16]]) {
+      g.inv.add(id, 1);
+      expect(g.flaskCapacity()).toBe(cap);
+      Object.assign(p, { x: wx + 0.5, z: wz + 0.5 });
+      expect(g.drinkWater()).toBe(true);
+      expect(p.flask).toBe(cap);
+      Object.assign(p, { x: 0.5, z: 0.5, thirst: 2 });
+      expect(g.drinkSource()).toBe('flask');
+      expect(g.drinkWater()).toBe(true);
+      expect(p.thirst).toBe(7);
+      expect(p.flask).toBe(cap - 1);
+    }
+
+    // Tier 5: magical infinite water cask never runs dry and restores full thirst
+    g.inv.add('infinite_cask', 1);
+    expect(g.flaskCapacity()).toBe(Infinity);
+    p.flask = 0;
+    Object.assign(p, { x: 0.5, z: 0.5, thirst: 1 });
+    expect(g.drinkSource()).toBe('flask');
+    expect(g.drinkWater()).toBe(true);
+    expect(p.thirst).toBe(10);
+    expect(p.flask).toBe(0); // infinite cask does not consume charges
+  });
+
   it('has oceans to swim in and mountains to climb', () => {
     const g = newGame();
     const p = g.player;

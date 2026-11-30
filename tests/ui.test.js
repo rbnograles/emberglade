@@ -364,6 +364,10 @@ describe('the touch button looks after hunger and thirst', () => {
     expect(waterGauge({ id: 'watering_can', n: 1 }, player)).toEqual({ n: 4, max: 10 });
     expect(waterGauge({ id: 'flask', n: 1 }, player)).toEqual({ n: 1, max: 3 });
     expect(waterGauge({ id: 'flask', n: 1 }, {})).toEqual({ n: 0, max: 3 }); // an old save with no flask yet
+    expect(waterGauge({ id: 'leather_flask', n: 1 }, { flask: 5 })).toEqual({ n: 5, max: 6 });
+    expect(waterGauge({ id: 'copper_flask', n: 1 }, { flask: 9 })).toEqual({ n: 9, max: 10 });
+    expect(waterGauge({ id: 'iron_flask', n: 1 }, { flask: 14 })).toEqual({ n: 14, max: 16 });
+    expect(waterGauge({ id: 'infinite_cask', n: 1 }, { flask: 0 })).toEqual({ n: Infinity, max: Infinity });
     expect(waterGauge({ id: 'stick', n: 4 }, player)).toBe(null);
     expect(waterGauge(null, player)).toBe(null);
   });

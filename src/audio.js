@@ -117,6 +117,31 @@ const SFX = {
   fill: () => [0, 0.13, 0.25, 0.36, 0.46, 0.55].forEach((d, i) => tone(210 + i * 48, 0.08, 'sine', 0.13, 150, d)),
   winded: () => noise(0.4, 0.2, 500, 'bandpass'),
   morning: () => [392, 494, 587].forEach((f, i) => tone(f, 0.5, 'sine', 0.18, 0, i * 0.18)),
+  // Apocalyptic world-crumble SFX: seal shattering, monster roars, deep earthquake rumble, and map collapse
+  seal_break: () => {
+    tone(140, 1.1, 'sawtooth', 0.45, -105);
+    tone(980, 0.35, 'triangle', 0.28, -620, 0.04);
+    noise(0.55, 0.65, 2200, 'highpass', 0.02);
+    noise(1.2, 0.75, 260, 'lowpass', 0.08);
+  },
+  roar: () => {
+    tone(95, 1.35, 'sawtooth', 0.42, -55);
+    tone(62, 1.4, 'square', 0.26, -28, 0.06);
+    noise(1.25, 0.6, 520, 'bandpass', 0.04);
+    noise(0.9, 0.45, 950, 'bandpass', 0.25);
+  },
+  rumble: () => {
+    tone(48, 2.1, 'sine', 0.55, -20);
+    tone(56, 1.9, 'sawtooth', 0.22, -24, 0.05);
+    noise(2.2, 0.7, 190, 'lowpass');
+  },
+  collapse: () => {
+    [0, 0.28, 0.62, 1.05, 1.48].forEach((d, i) => {
+      noise(0.85, 0.75 - i * 0.08, 340 - i * 35, 'lowpass', d);
+      noise(0.4, 0.45, 1800 - i * 180, 'bandpass', d + 0.04);
+      tone(72 - i * 8, 0.75, 'sawtooth', 0.35, -36, d);
+    });
+  },
 };
 
 export function sfx(name) {

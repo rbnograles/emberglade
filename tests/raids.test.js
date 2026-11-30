@@ -5,6 +5,7 @@ import {
   CRUMBLE_DAYS,
   RAID_DUSK,
 } from '../src/game/raids.js';
+import { CrumbleCutscene, CRUMBLE_ACTS, CUTSCENE_DURATION } from '../src/ui/crumble-cutscene.js';
 
 /**
  * Helper to create a deterministic Game instance with random enemy timers silenced
@@ -145,5 +146,31 @@ describe('creature raids and world crumble', () => {
     expect(restored.raids.gameOverDay).toBe(g.raids.gameOverDay);
     expect(restored.raids.daysLeft()).toBe(2);
     expect(restored.isGameOver()).toBe(false);
+  });
+
+  it('plays through all three screenplay acts with drastic audio and camera callbacks', () => {
+    const sounds = [];
+    const shakes = [];
+    let ended = false;
+    const cs = new CrumbleCutscene({
+      playSfx: (name) => sounds.push(name),
+      onCamera: (shake) => shakes.push(shake),
+      onEnd: () => { ended = true; },
+    });
+    cs.active = true;
+    cs.seedEffects();
+
+    // Step across Act I, II, and III
+    for (let t = 0; t < CUTSCENE_DURATION + 0.5; t += 0.5) {
+      cs.update(0.5);
+    }
+
+    expect(CRUMBLE_ACTS.map((a) => a.sfx)).toEqual(['seal_break', 'roar', 'collapse']);
+    expect(sounds).toContain('seal_break');
+    expect(sounds).toContain('roar');
+    expect(sounds).toContain('collapse');
+    expect(shakes.length).toBeGreaterThan(10);
+    expect(ended).toBe(true);
+    expect(cs.active).toBe(false);
   });
 });

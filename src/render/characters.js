@@ -12,6 +12,8 @@ import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 import { SETS } from '../game/sets.js';
 import { RANK_SETS } from '../game/armour.js';
+import { TITLE_RARITY } from '../game/titles.js';
+import { ITEMS } from '../game/items.js';
 
 const HALO_GOLD = 0xffcf4a, EX_TRIM = 0xfff3c4; // as on the EX set's icons (render/armour-models.js)
 import { RANK_ARMOR } from '../game/villagers.js';
@@ -346,6 +348,8 @@ export class PlayerModel {
     this.swing = 0;
     this.draw = 0; // how far a held bow is drawn, 0 to 1 (third-person aiming pose)
     this.facing = 0;
+    this.titleSprite = null;
+    this.titleKey = null;
     this.applyLook(look ?? DEFAULT_LOOK);
   }
 
@@ -463,10 +467,10 @@ export class PlayerModel {
     this.eating = this.eatSpan = EAT_TIME;
   }
 
-  // Drink animation. 'flask': tip the flask up at the mouth. 'pond': kneel and scoop water with both hands.
-  startDrink(source) {
+  // Drink animation. 'flask': tip the held flask/cask tier up at the mouth. 'pond': kneel and scoop water with both hands.
+  startDrink(source, item = 'flask') {
     this.eating = 0;
-    this.setHeld(source === 'flask' ? 'flask' : null, false);
+    this.setHeld(source === 'flask' ? item : null, false);
     this.heldId = undefined; // force the real held item back afterwards
     this.consume = source;
     this.eating = this.eatSpan = EAT_TIME;
@@ -475,10 +479,10 @@ export class PlayerModel {
   // Watering: the can held out over the soil and tipped, spout down, while the water runs.
   startPour() { this.startWaterWork('pour', 'watering_can', POUR_TIME); }
 
-  // Filling at the water's edge: kneel, push the can in on its side until it is full and lift it out
-  // dripping. The flask is dipped the same way, then drunk from. item: 'watering_can' or 'flask'.
+  // Filling at the water's edge: kneel, push the can or flask in on its side until it is full and lift it out
+  // dripping. The flask is dipped the same way, then drunk from. item: 'watering_can' or any flask tier ID.
   startFill(item) {
-    if (item === 'flask') this.startWaterWork('fill-flask', 'flask', FLASK_FILL_TIME);
+    if (ITEMS[item]?.flask) this.startWaterWork('fill-flask', item, FLASK_FILL_TIME);
     else this.startWaterWork('fill-can', 'watering_can', FILL_TIME);
   }
 
@@ -567,6 +571,113 @@ export class PlayerModel {
       o.material.emissive.setHex(colour);
       o.userData.base?.setHex(colour); // so a damage flash fades back to it
     });
+  }
+
+  /**
+   * Displays or updates the floating title banner rendered above the character's head.
+   *
+   * ## How
+   * - Checks whether the requested title matches the current `this.titleKey`.
+   * - If title is null or cleared, hides `this.titleSprite`.
+   * - In a browser environment, renders a 2D canvas texture with a rounded pill background,
+   *   rarity border glow, and crisp contrasting text.
+   * - Attaches a camera-facing `THREE.Sprite` to `this.frame` at `y = 2.05`.
+   *
+   * ## Why
+   * - Fulfills the player request to showcase their chosen/top title above the character's head
+   *   in the 3D game world.
+   *
+   * ## Benefits
+   * - Provides immediate visual prestige on the player's 3D avatar.
+   * - Automatic camera-facing billboard behaviour in third-person view.
+   * - Gracefully no-ops in headless test environments without canvas support.
+   * - O(1) cached redraw avoidance prevents per-frame texture rebuilding.
+   *
+   * @param {Object|null} title - Title object with `name`, `rarity`, etc., or null.
+   */
+  setTitle(title) {
+    if (!title || !title.name) {
+      if (this.titleSprite) this.titleSprite.visible = false;
+      this.titleKey = null;
+      return;
+    }
+    const key = `${title.name}:${title.rarity}`;
+    if (this.titleKey === key && this.titleSprite) {
+      this.titleSprite.visible = true;
+      return;
+    }
+    this.titleKey = key;
+
+    const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (!canvas || !canvas.getContext) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    canvas.width = 512;
+    canvas.height = 128;
+
+    const rarity = TITLE_RARITY[title.rarity] ?? TITLE_RARITY.common;
+    const text = `« ${title.name} »`;
+    ctx.font = 'bold 36px Nunito, sans-serif';
+    const textWidth = ctx.measureText ? ctx.measureText(text).width : 220;
+    const pillWidth = Math.min(480, Math.max(220, textWidth + 48));
+    const pillHeight = 56;
+    const pillX = (canvas.width - pillWidth) / 2;
+    const pillY = (canvas.height - pillHeight) / 2;
+    const radius = 16;
+
+    // Translucent dark background pill
+    ctx.save();
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(pillX, pillY, pillWidth, pillHeight, radius);
+    } else {
+      ctx.rect(pillX, pillY, pillWidth, pillHeight);
+    }
+    ctx.fillStyle = 'rgba(18, 14, 12, 0.82)';
+    ctx.fill();
+
+    // Rarity border and glow
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = rarity.color;
+    ctx.shadowColor = rarity.glow;
+    ctx.shadowBlur = 10;
+    ctx.stroke();
+
+    // Text with dark outline and vibrant rarity color fill
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#120f0e';
+    ctx.strokeText(text, canvas.width / 2, canvas.height / 2);
+
+    ctx.fillStyle = rarity.color;
+    ctx.shadowColor = rarity.glow;
+    ctx.shadowBlur = 8;
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+    ctx.restore();
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+
+    if (!this.titleSprite) {
+      const mat = new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+      });
+      this.titleSprite = new THREE.Sprite(mat);
+      this.titleSprite.renderOrder = 8;
+      this.titleSprite.scale.set(1.7, 0.42, 1);
+      this.titleSprite.position.set(0, 2.05, 0);
+      this.frame.add(this.titleSprite);
+    } else {
+      if (this.titleSprite.material.map) this.titleSprite.material.map.dispose();
+      this.titleSprite.material.map = texture;
+      this.titleSprite.material.needsUpdate = true;
+      this.titleSprite.visible = true;
+    }
   }
 
   /**

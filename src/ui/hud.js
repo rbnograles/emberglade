@@ -91,12 +91,29 @@ export function secondaryVerb(def) {
 // thing, so hovering and transitions are not interrupted by the HUD's regular refresh.
 export const slotSignature = (slot) => (slot ? `${slot.id}|${slot.n}|${slot.d}|${slot.e}|${slot.u}` : '');
 
-// How much water is in a watering can or a flask, for the gauge on its slot: { n, max }, or null.
-// The water belongs to the player, not to one can, so it is read from them.
+/**
+ * Computes the water gauge `{ n, max }` for a watering can or any tier of water flask/cask.
+ *
+ * How: Reads `player.water` for watering cans (`CAN_CAPACITY`) and `player.flask` for flasks,
+ * clamping finite capacities to the slot item's `drinks` limit and returning `{ n: Infinity, max: Infinity }`
+ * for the magical infinite water cask.
+ * Why: Supports 5 progressive flask tiers in both the hotbar and inventory panels.
+ * Benefits:
+ * - Displays accurate per-tier fill levels even if the player carries multiple flasks.
+ * - Clearly distinguishes the infinite water cask from finite flasks.
+ *
+ * @param {Object|null} slot - Item stack `{ id, n }`.
+ * @param {Object} player - Player state containing `water` and `flask` counts.
+ * @returns {{ n: number, max: number }|null} Water gauge data or `null` for non-water items.
+ */
 export function waterGauge(slot, player) {
   const def = slot && ITEMS[slot.id];
   if (def?.tool === 'can') return { n: player.water ?? 0, max: CAN_CAPACITY };
-  if (def?.flask) return { n: player.flask ?? 0, max: FLASK_DRINKS };
+  if (def?.flask) {
+    const max = def.drinks ?? FLASK_DRINKS;
+    if (max === Infinity) return { n: Infinity, max: Infinity };
+    return { n: Math.min(max, player.flask ?? 0), max };
+  }
   return null;
 }
 
@@ -162,10 +179,11 @@ export function renderSlot(el, slot, gauge = null) {
   if (gauge) {
     const level = document.createElement('i'), fill = document.createElement('b'), count = document.createElement('span');
     level.className = 'water-level';
-    fill.style.width = Math.round((Math.max(0, gauge.n) / gauge.max) * 100) + '%';
+    const inf = gauge.max === Infinity;
+    fill.style.width = (inf ? 100 : Math.round((Math.max(0, gauge.n) / gauge.max) * 100)) + '%';
     level.append(fill);
-    count.className = 'water-count' + (gauge.n <= 0 ? ' empty' : '');
-    count.textContent = `${gauge.n}/${gauge.max}`;
+    count.className = 'water-count' + (!inf && gauge.n <= 0 ? ' empty' : '') + (inf ? ' infinite' : '');
+    count.textContent = inf ? '∞' : `${gauge.n}/${gauge.max}`;
     el.append(level, count);
   }
 }
@@ -359,8 +377,8 @@ export class Hud {
   refreshTitle() {
     const badge = $('title-badge');
     if (!badge) return;
-    const title = this.game.titles?.strongest();
-    const key = title ? title.id : '';
+    const title = this.game.titles?.displayTitle ? this.game.titles.displayTitle() : this.game.titles?.strongest();
+    const key = title ? `${title.id}:${title.isCustom ? 'custom' : 'auto'}` : '';
     if (this.titleKey === key) return;
     this.titleKey = key;
     if (!title) {
@@ -552,7 +570,10 @@ export class Hud {
       if (rotate) parts.push(`<span class="act"><kbd>${rotate}</kbd>Turn</span>`);
     }
     if (def?.tool === 'can') parts.push(`<span class="more">Water ${g.player.water}/${CAN_CAPACITY}</span>`);
-    if (def?.flask) parts.push(`<span class="more">Flask ${g.player.flask}/${FLASK_DRINKS}</span>`);
+    if (def?.flask) {
+      const max = def.drinks ?? FLASK_DRINKS;
+      parts.push(`<span class="more">${max === Infinity ? 'Cask ∞' : `Flask ${Math.min(max, g.player.flask ?? 0)}/${max}`}</span>`);
+    }
     if (extra) parts.push(`<span class="more">${extra}</span>`);
     const full = parts.join('');
     const el = $('hint');

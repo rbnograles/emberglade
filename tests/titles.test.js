@@ -24,6 +24,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
 import { TITLES, TITLE_RARITY, Titles, checkTitleUnlocks, MAX_EQUIPPED_TITLES } from '../src/game/titles.js';
+import { PlayerModel } from '../src/render/characters.js';
 
 describe('Title Effect System', () => {
   it('defines valid catalogue with correct power, rarities, and stats', () => {
@@ -247,5 +248,82 @@ describe('Title Effect System', () => {
     expect(json.equipped.length).toBe(100);
     const reloaded = new Titles(fakeGame, { unlocked: json.unlocked, equipped: [...json.equipped, catalogueKeys[105]] });
     expect(reloaded.equipped.size).toBe(100);
+  });
+
+  /**
+   * Tests custom selection of displayed titles (overhead & HUD) and PlayerModel banner updates.
+   *
+   * ## How
+   * - Unlocks multiple titles with distinct power tiers (e.g. guild_f, guild_b, guild_ex).
+   * - Verifies that default display defaults to strongest (`guild_ex`).
+   * - Calls `selectDisplayTitle('guild_f')` to manually showcase Greenhorn over the character's head.
+   * - Verifies that `displayTitle()` reports `isCustom: true` and the selected id.
+   * - Tests unequip and clear operations to verify graceful fallback to strongest.
+   * - Tests `PlayerModel.setTitle()` to ensure overhead title sprite updates safely.
+   *
+   * ## Why
+   * - Guarantees players can customize their visible character title independently of stat stacking.
+   *
+   * ## Benefits
+   * - Full confidence in overhead sprite management, persistence, and state transitions.
+   */
+  it('allows selecting a custom title to display overhead and updates PlayerModel', () => {
+    let lastEmitted = null;
+    const fakeGame = {
+      toast: () => {},
+      emit: (evt, data) => { lastEmitted = { evt, data }; },
+    };
+    const tm = new Titles(fakeGame, null);
+
+    tm.unlock('guild_f'); // power 10
+    tm.unlock('guild_b'); // power 70
+    tm.unlock('guild_ex'); // power 300
+    tm.equip('guild_f');
+    tm.equip('guild_b');
+    tm.equip('guild_ex');
+
+    // Default display is the strongest (guild_ex: Sovereign)
+    expect(tm.displayTitle().id).toBe('guild_ex');
+    expect(tm.displayTitle().isCustom).toBe(false);
+
+    // Player chooses to show 'guild_f' (Greenhorn) over their head
+    const selectedOk = tm.selectDisplayTitle('guild_f');
+    expect(selectedOk).toBe(true);
+    expect(tm.selectedTitleId).toBe('guild_f');
+    expect(tm.displayTitle().id).toBe('guild_f');
+    expect(tm.displayTitle().isCustom).toBe(true);
+    expect(lastEmitted.evt).toBe('title');
+
+    // Cannot select an unequipped title
+    expect(tm.selectDisplayTitle('totalkills_100')).toBe(false);
+
+    // Save serialization persists custom selected title
+    const saveState = tm.toJSON();
+    expect(saveState.selected).toBe('guild_f');
+    const restoredTm = new Titles(fakeGame, saveState);
+    expect(restoredTm.selectedTitleId).toBe('guild_f');
+    expect(restoredTm.displayTitle().id).toBe('guild_f');
+
+    // Revert to auto strongest
+    tm.selectDisplayTitle(null);
+    expect(tm.selectedTitleId).toBe(null);
+    expect(tm.displayTitle().id).toBe('guild_ex');
+    expect(tm.displayTitle().isCustom).toBe(false);
+
+    // If player selects 'guild_b' and then unequips it, fallback to strongest
+    tm.selectDisplayTitle('guild_b');
+    expect(tm.displayTitle().id).toBe('guild_b');
+    tm.unequip('guild_b');
+    expect(tm.selectedTitleId).toBe(null);
+    expect(tm.displayTitle().id).toBe('guild_ex');
+
+    // Verify PlayerModel.setTitle integration
+    const model = new PlayerModel(null, null);
+    expect(() => model.setTitle(tm.displayTitle())).not.toThrow();
+    expect(model.titleKey).toBe(`${tm.displayTitle().name}:${tm.displayTitle().rarity}`);
+
+    // Clearing title hides or clears the key
+    model.setTitle(null);
+    expect(model.titleKey).toBe(null);
   });
 });

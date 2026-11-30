@@ -204,7 +204,12 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   door: { name: 'Door', place: 'door', hint: 'RMB: place. Use to open or close' },
   wood_floor: { name: 'Wood floor', floor: true, hint: 'RMB: lay floor (shelter from the cold)' },
   stone_floor: { name: 'Stone floor', floor: true, hint: 'RMB: lay floor (shelter from the cold)' },
-  flask: { name: 'Water flask', flask: true, stack: 1, hint: 'X: drink. Refills when you drink at a pond' },
+  // 5 tiers of water flasks, from a simple hand-crafted flask up to the magical infinite water cask.
+  flask: { name: 'Water flask', flask: true, drinks: 3, stack: 1, hint: 'X: drink. Refills when you drink at a pond (3 drinks)' },
+  leather_flask: { name: 'Leather flask', flask: true, drinks: 6, stack: 1, hint: 'X: drink. Refills when you drink at a pond (6 drinks)' },
+  copper_flask: { name: 'Copper flask', flask: true, drinks: 10, stack: 1, hint: 'X: drink. Refills when you drink at a pond (10 drinks)' },
+  iron_flask: { name: 'Iron flask', flask: true, drinks: 16, stack: 1, hint: 'X: drink. Refills when you drink at a pond (16 drinks)' },
+  infinite_cask: { name: 'Infinite water cask', flask: true, drinks: Infinity, stack: 1, hint: 'X: drink. A magical cask that never runs dry' },
   // bags are worn on the back and add inventory slots. Each is made from the one before it.
   woven_bag: { name: 'Small bag', armor: 'back', bag: 9, color: 0xd9c27a, stack: 1, hint: 'RMB: wear (+9 slots)' },
   trail_pack: { name: 'Medium bag', armor: 'back', bag: 18, color: 0x8a5a34, stack: 1, hint: 'RMB: wear (+18 slots)' },

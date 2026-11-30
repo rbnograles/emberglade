@@ -32,3 +32,15 @@ describe('dropped packs', () => {
     expect(world.get('lostbag').nv).toBeGreaterThan(0); // a pack dropped with no bag on
   }, 30000);
 });
+
+describe('water flask tiers', () => {
+  it('builds a voxel item model for all 5 water flask tiers', async () => {
+    const { ITEMS } = await import('../src/game/items.js');
+    const items = buildItemModels(buildModels());
+    const flasks = Object.keys(ITEMS).filter((id) => ITEMS[id].flask);
+    expect(flasks).toEqual(['flask', 'leather_flask', 'copper_flask', 'iron_flask', 'infinite_cask']);
+    for (const id of flasks) {
+      expect(items.get(id)?.nv, id).toBeGreaterThan(0);
+    }
+  }, 30000);
+});

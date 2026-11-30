@@ -510,7 +510,21 @@ export function buildItemModels(world) {
   m.set('fuel_canister', canister(0xc8443a, 0xf2c94c));
   m.set('repair_kit', new Vox().box(0, 0, 0, 5, 3, 3, 0x8a5a34).box(0, 3, 0, 5, 3, 3, tone(0x8a5a34, 1.2)).box(2, 4, 1, 3, 4, 2, 0x5c3a20)
     .box(0, 1, 0, 5, 1, 0, 0x5c3a20).set(2, 2, 0, 0xf2c94c).box(1, 4, 1, 1, 6, 1, 0xdfe6ee).box(4, 4, 2, 4, 5, 2, 0xb8c0c8).set(4, 6, 2, 0xd9803a).build(0.1));
+  // 5 tiers of water flasks: simple glass/water flask -> stitched leather -> copper canteen -> iron & pearl -> magical infinite cask
   m.set('flask', new Vox().box(0, 0, 0, 3, 4, 2, 0x6fc3e8).box(0, 3, 0, 3, 4, 2, 0xa9dcf5).box(1, 5, 0, 2, 6, 2, 0x6fc3e8).box(1, 7, 1, 2, 7, 1, 0x8a5a34).build(0.1));
+  m.set('leather_flask', new Vox().box(0, 0, 0, 4, 4, 2, 0x8a5a34).box(0, 2, 0, 4, 2, 2, 0x5ab8f0).box(1, 5, 0, 3, 6, 2, 0x6b4226).box(1, 7, 1, 3, 7, 1, 0xd9c27a).build(0.1));
+  m.set('copper_flask', new Vox().box(0, 0, 0, 4, 5, 3, COPPER).box(0, 1, 0, 4, 1, 3, 0x8a5a34).box(0, 3, 0, 4, 3, 3, 0x6fc3e8).box(1, 6, 1, 3, 7, 2, tone(COPPER, 1.2)).box(1, 8, 1, 3, 8, 2, 0xf2c94c).build(0.1));
+  m.set('iron_flask', new Vox().box(0, 0, 0, 4, 5, 3, IRON).box(0, 2, 0, 4, 3, 3, 0x7fe9f5).box(0, 0, 0, 4, 0, 3, 0x7c8690).box(1, 6, 1, 3, 7, 2, 0xdfe6ee).box(1, 8, 1, 3, 8, 2, 0x7fe9f5).build(0.1));
+  m.set('infinite_cask', new Vox()
+    .box(0, 0, 0, 5, 6, 4, 0x5c3a8a)
+    .box(0, 1, 0, 5, 1, 4, 0xf2c94c)
+    .box(0, 5, 0, 5, 5, 4, 0xf2c94c)
+    .box(1, 2, 0, 4, 4, 4, 0x7fe9f5)
+    .box(2, 7, 1, 3, 8, 2, 0x8a5ad9)
+    .box(2, 9, 1, 3, 9, 2, 0xc8b4ff)
+    .set(6, 2, 2, 0xf2c94c)
+    .set(7, 2, 2, 0x7fe9f5)
+    .build(0.1));
   m.set('watering_can', new Vox().box(0, 0, 0, 4, 4, 3, mix([COPPER, 0xc9722f], 85)).box(5, 2, 1, 7, 2, 2, COPPER).box(8, 3, 1, 8, 4, 2, COPPER).box(-2, 1, 1, -1, 1, 2, 0x8a5a34)
     .box(-2, 2, 1, -2, 4, 2, 0x8a5a34).box(-1, 4, 1, -1, 4, 2, 0x8a5a34).build(0.1));
   m.set('glider', new Vox().box(-6, 4, 0, 6, 4, 3, mix([0xf2efe6, 0xe6e0d0], 86)).box(-2, 0, 1, -2, 3, 1, HANDLE).box(2, 0, 1, 2, 3, 1, HANDLE).box(-2, 0, 1, 2, 0, 1, HANDLE).build(0.1));

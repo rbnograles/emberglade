@@ -55,6 +55,7 @@ import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind,
 import { openTrade } from './ui/trade.js';
 import { openGuild, openElder } from './ui/guild.js';
 import { openHesper } from './ui/story.js';
+import { CrumbleCutscene } from './ui/crumble-cutscene.js';
 import { VEHICLES, ENEMY_KINDS } from './game/game.js';
 import { meleeFoe } from './game/melee.js';
 import { footprintDistance } from './game/vehicle-rules.js';
@@ -457,14 +458,14 @@ game.on((type, data) => {
   }
   if (type === 'fill' || (type === 'drink' && data.filled)) {
     // filling the can or the flask: kneel at the water and dip it in; the frame loop does the bubbles
-    const item = type === 'fill' ? data.item : 'flask';
+    const item = type === 'fill' ? data.item : (data.flaskItem || 'flask');
     if (data.x !== undefined) playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
     playerModel.startFill(item);
-    if (game.held?.id === item) firstPersonItem.startWaterWork('fill', item === 'flask' ? FLASK_FILL_TIME : FILL_TIME);
+    if (game.held?.id === item) firstPersonItem.startWaterWork('fill', ITEMS[item]?.flask ? FLASK_FILL_TIME : FILL_TIME);
     fillFrom = data.x !== undefined ? { x: data.x, z: data.z, y: game.gen.tile(data.x, data.z).h } : null;
   }
   if (type === 'drink' && !data.filled) {
-    playerModel.startDrink(data.source);
+    playerModel.startDrink(data.source, data.flaskItem);
     // turn to face the water before kneeling
     if (data.source === 'pond' && data.x !== undefined) playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
     // water drops: at the mouth for a flask, splashing up from the pond otherwise
@@ -559,14 +560,29 @@ game.on((type, data) => {
       yes: 'Get up',
     }), 900);
   }
+const crumbleCutscene = new CrumbleCutscene({
+  playSfx: (name) => sfx(name),
+  onCamera: (shake, yawDelta) => {
+    yawGoal += yawDelta;
+    camTarget.x += (Math.random() - 0.5) * shake;
+    camTarget.z += (Math.random() - 0.5) * shake;
+    camTarget.y += (Math.random() - 0.5) * shake * 0.4;
+  },
+});
+if (typeof window !== 'undefined') window.playCrumbleScreenplay = () => crumbleCutscene.play();
+
   if (type === 'raid' || type === 'worldcrumble') hud.refresh();
+  if (type === 'worldcrumble' && data.daysLeft === 3) crumbleCutscene.play();
   if (type === 'tremor') {
+    sfx('rumble');
     const shake = 0.25 + (data.intensity ?? 0) * 0.45;
     camTarget.x += (Math.random() - 0.5) * shake;
     camTarget.z += (Math.random() - 0.5) * shake;
     camTarget.y += (Math.random() - 0.5) * shake * 0.5;
   }
   if (type === 'gameover') {
+    sfx('collapse');
+    crumbleCutscene.stop();
     hud.refresh();
     setPaused(true);
     ask({
@@ -1826,6 +1842,7 @@ function step(dt) {
     playerModel.setAura(full);
     if (RANK_SET_OF[full]) playerModel.setWings(RANK_SET_OF[full].glow);
   }
+  playerModel.setTitle(game.titles?.displayTitle ? game.titles.displayTitle() : game.titles?.strongest());
 
   game.tick(dt, sprinting);
   // in the air the view reaches much further; back on the ground it closes in again
