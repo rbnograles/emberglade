@@ -371,7 +371,7 @@ export function villagerTip(v, game, face = null) {
   const stats = [['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`]];
   if (rank) {
     stats.push(['Level', String(v.lv ?? 1)], ['Strikes', formatHealth(v.archer ? v.hit * 0.4 : v.hit)]);
-    stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.patrol ? 'Street patrol' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
+    stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.patrol ? 'Street patrol' : v.gate ? 'Village gate' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
   }
   const still = v.role === 'guildmaster' ? 'At the guild board' : v.role === 'elder' ? 'Waiting by the square' : 'Idle';
   const doing = hostile ? (v.chase || v.archer ? 'Hunting you' : 'After you') : v.stun > 0 ? 'Reeling' : v.doing ?? (v.moving ? (v.guard ? 'On patrol' : 'Walking') : v.guard ? 'On watch' : still);

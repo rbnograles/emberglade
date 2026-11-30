@@ -6,7 +6,7 @@ import { STOREY } from '../world/worldstate.js';
 import { floorFor, floorBelow } from '../world/floors.js';
 import { OBJECTS } from '../world/objects.js';
 import { RANKS, castleMight, garrisonPosts, rankLevel, soldierHealth, soldierHit } from './garrison.js';
-import { dayPart, errandsFor, findPath, patrolRoute, routineFor, tradeTool, villageSites } from './routines.js';
+import { STEPS, dayPart, errandsFor, findPath, patrolRoute, routineFor, tradeTool, villageSites } from './routines.js';
 
 // A villager steps up a little, down a little more, and needs a person's height of room.
 const STEP = { up: 0.55, down: 1.05, height: 1.5 };
@@ -77,6 +77,11 @@ const GUARD_SIGHT = 9; // tiles: a guard goes for any creature this close to the
 const MILITIA_SIGHT = 15; // a village's militia answer for the whole village
 const MILITIA_POSTS = [[-4, 3], [4, -3]]; // where they stand watch, either side of the square
 const PATROLS = 2; // and more of the watch walk the streets, day and night
+// When a creature strikes the player inside a settlement, its people come to help: every guard within
+// RALLY_REACH tiles, and the villagers whose trade puts a weapon in their hands (with that tool),
+// for up to RALLY_TIME seconds. A villager's blow, or a hunter's arrow, does this much.
+const RALLY_REACH = 40, RALLY_TIME = 20, HELPER_HIT = 1.5, HELPER_ARROW = 2;
+const HELPERS = { hunter: 'hunting_bow', smith: 'iron_pickaxe', carpenter: 'iron_axe', farmer: 'hoe', mechanic: 'shovel' };
 const SITES = new WeakMap(); // settlement -> villageSites(st), read once from its plan
 const GUARD_HIT = 4; // damage of one blow
 const NAMES = ['Ada', 'Bram', 'Cora', 'Dov', 'Esme', 'Finn', 'Greta', 'Hale', 'Ines', 'Joss', 'Kit', 'Lune', 'Mira', 'Nell', 'Odo', 'Pia', 'Quill', 'Rosa', 'Sten', 'Tess'];
@@ -188,6 +193,16 @@ export function villagersOf(st, seed, from = null) {
       ...armed('militia', might, jitter(i)),
     });
   }
+  // and a guard at each way into the village: the watch holds the square within and the roads without
+  sites.edge.forEach((end, k) => {
+    const i = people.length, home = { x: end.x + 0.5, z: end.z + 0.5 };
+    people.push({
+      id: st.key + ':' + i, name: nameFor(i, names), role: 'guard', guard: true, gate: true, town, sight: MILITIA_SIGHT, cool: 0, swing: 0, village: st.name, place: st.key,
+      home, x: home.x, z: home.z, dir: Math.atan2(end.x - st.x, end.z - st.z), moving: false, wait: k,
+      look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT.guard, pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
+      ...armed('militia', might, jitter(i)),
+    });
+  });
   return people;
 }
 
@@ -198,6 +213,64 @@ export class Villagers {
     this.known = new Set(); // villages whose people are in the list
     this.down = new Map(); // villager id -> the day they come back out, for those a creature has hurt
     this.scan = 0;
+    this.talking = null; // the villager the player is in a conversation with (main.js sets and clears it)
+  }
+
+  // A creature has struck the player inside a village or castle: its people come to their aid. The
+  // watch and the garrison go for it wherever it is in the place; those whose trade puts a weapon in
+  // their hands (HELPERS) join in; the rest keep out of its way. Nobody comes from a castle that
+  // wants the player, nor anyone abed.
+  rally(foe) {
+    const g = this.game, p = g.player, st = g.gen.settlementAt(p.x, p.z);
+    if (!st || !g.enemies.includes(foe)) return;
+    for (const v of this.list) {
+      if (v.place !== st.key || v.archer || v.asleep || v.still || g.law.hostile(v)) continue;
+      if (!v.guard && !HELPERS[v.role]) continue;
+      if (Math.hypot(v.x - p.x, v.z - p.z) > RALLY_REACH) continue;
+      v.rally = foe;
+      v.rallyFor = RALLY_TIME;
+    }
+  }
+
+  // The creature a villager was called out against, while it lives and the call holds, or null.
+  called(v, dt) {
+    if (!v.rally) return null;
+    v.rallyFor -= dt;
+    if (v.rallyFor <= 0 || v.rally.hp <= 0 || !this.game.enemies.includes(v.rally)) return (v.rally = null);
+    return v.rally;
+  }
+
+  // A villager come to the player's aid: up to the creature and at it with what they work with, or for
+  // a hunter, arrows from a few steps off. Returns false once it is over. What they kill is theirs.
+  help(v, dt) {
+    const g = this.game, foe = this.called(v, dt);
+    if (!foe) {
+      v.tool = null;
+      v.doing = null;
+      return false;
+    }
+    const tool = HELPERS[v.role], bow = tool === 'hunting_bow';
+    Object.assign(v, { tool, doing: 'Helping you fight', task: null, asleep: false });
+    v.cool = Math.max(0, (v.cool ?? 0) - dt);
+    const dx = foe.x - v.x, dz = foe.z - v.z, d = Math.hypot(dx, dz) || 0.001;
+    v.dir = Math.atan2(dx, dz);
+    const keep = bow ? 6 : 1.2 + Math.max(0, ENEMY_SIZE(foe.kind) - 1) * 0.9;
+    if (d > keep) this.stepToward(v, foe.x, foe.z, Math.min(d - keep + 0.2, dt * 2.2));
+    const vy = v.y ?? g.ground(v.x, v.z);
+    if (v.cool > 0 || !g.canSee(v.x, vy + 1, v.z, foe.x, foe.y + 1, foe.z)) return true;
+    if (bow && d < 12) {
+      v.cool = 1.8;
+      g.looseArrow({ x: v.x + Math.sin(v.dir) * 0.4, y: vy + 1.35, z: v.z + Math.cos(v.dir) * 0.4 }, foe, HELPER_ARROW);
+    } else if (!bow && d <= keep + 0.3) {
+      v.cool = 1.1;
+      v.swing = 0.3;
+      const great = isGreat((MYTHICS[foe.kind] ?? WANDERERS[foe.kind])?.tier);
+      foe.hp -= HELPER_HIT * (great ? 0.2 : 1);
+      foe.stun = Math.max(foe.stun ?? 0, 0.2);
+      g.emit('hit', { x: Math.floor(foe.x), z: Math.floor(foe.z), object: 'guard', destroyed: foe.hp <= 0 });
+      if (foe.hp <= 0) g.removeEnemy(foe);
+    }
+    return true;
   }
 
   // The villager a hunting creature goes for instead of the player: the nearest one in its sight who is
@@ -383,6 +456,8 @@ export class Villagers {
         best = d;
       }
     }
+    // called out against a creature that struck the player: that one, wherever it is in the place
+    foe = this.called(v, dt) ?? foe;
     const quarry = this.quarry(v);
     if (quarry && (!foe || Math.hypot(p.x - v.x, p.z - v.z) < Math.hypot(foe.x - v.x, foe.z - v.z))) foe = quarry;
     v.chase = !!quarry;
@@ -457,8 +532,8 @@ export class Villagers {
       return;
     }
     v.draw = Math.max(0, (v.draw ?? 0) - dt * 3);
-    // someone has come up to them: stop and face them
-    if (Math.hypot(p.x - v.x, p.z - v.z) < 3 && Math.abs(p.y - this.heightOf(v)) < 1.2) {
+    // in a conversation with the player: stop and face them
+    if (v === this.talking) {
       v.dir = Math.atan2(p.x - v.x, p.z - v.z);
       return;
     }
@@ -483,13 +558,46 @@ export class Villagers {
 
   // ---- a village's day (routines.js) ----
 
-  // The height a villager stands at on tile (x, z) stepping from height fromY, or null where they cannot
-  // go: water, a cliff, or anything in the way. A shut door or gate is no bar: they open it.
-  walkable(v, x, z, fromY) {
+  // The storey a villager is on (0 the ground), from their height over the ground of their tile. One
+  // part way up a staircase counts as below it until they are near its head.
+  storeyOf(v) {
+    const h = this.game.gen.tile(Math.floor(v.x), Math.floor(v.z)).h;
+    return Math.max(0, Math.floor(((v.y ?? h) - h + 0.3) / STOREY));
+  }
+
+  // Which way the staircase on this tile and storey rises ([dx, dz]), or null when there is none.
+  // Only a full flight counts: half-height castle steps are not climbed from one storey to the next.
+  rise(x, z, l) {
+    const o = this.game.world.getAt(x, z, l), od = o && OBJECTS[o.t];
+    if (!od?.stairs || (od.rise ?? STOREY) < STOREY - 0.01) return null;
+    return [[1, 0], [0, 1], [-1, 0], [0, -1]][o.rotation ?? 0];
+  }
+
+  // The height a villager going about the village stands at: on a staircase (which may start a storey
+  // below the one they count as on, near its head), its slope where they are; upstairs, that storey's
+  // floor; else the ground under them. Worked out from where they are, not stepped up to, so a long
+  // frame cannot leave them at the foot of the stairs.
+  footing(v) {
+    const g = this.game, tx = Math.floor(v.x), tz = Math.floor(v.z), s = this.storeyOf(v);
+    for (const l of [s, s - 1]) if (l >= 0 && this.rise(tx, tz, l)) return g.stairHeight(v.x, v.z, l);
+    if (s > 0 && g.world.getFloor(tx, tz, s)) return g.gen.tile(tx, tz).h + s * STOREY;
+    return g.standY(v.x, v.z, v.y ?? g.ground(v.x, v.z));
+  }
+
+  // The height a villager stands at on tile (x, z) of storey l, stepping from height fromY, or null
+  // where they cannot go: water, a cliff, a storey with no floor, or anything in the way. A shut door
+  // or gate is no bar: they open it.
+  walkable(v, x, z, l, fromY) {
     const g = this.game, t = v.town;
     if (t && Math.max(Math.abs(x - t.x), Math.abs(z - t.z)) > t.r + 4) return null; // they keep to their village
     const here = g.gen.tile(x, z);
     if (here.water) return null;
+    if (l > 0) {
+      if (!g.world.getFloor(x, z, l)) return null;
+      const o = g.world.getAt(x, z, l), od = o && OBJECTS[o.t];
+      if (od && !od.door && (od.block || od.solid)) return null;
+      return here.h + l * STOREY;
+    }
     const y = floorFor(here, fromY, STEP);
     if (y === null) return null;
     const o = g.world.get(x, z);
@@ -497,19 +605,66 @@ export class Villagers {
     return g.blocked(x + 0.5, z + 0.5, 0.3, true, y) ? null : y;
   }
 
-  // Set off for the nearest open tile on or beside (tx, tz). Returns false when there is no way there.
+  // Where a villager can go from one tile of the way: about the storey it is on, onto a staircase from
+  // below or beside it, off its head onto the storey above, or back down it. Its low steps can be
+  // crossed sideways, as a landing with the next flight starting from it needs (the timber houses'
+  // third storey). A diagonal step is only taken when both tiles beside it are open, so nobody
+  // squeezes between two posts.
+  stepsFrom(v, n, judge) {
+    const out = [], up = this.rise(n.x, n.z, n.l);
+    if (up) {
+      const [dx, dz] = up, low = judge(n.x - dx, n.z - dz, n.l, n.y), high = judge(n.x + dx, n.z + dz, n.l + 1, n.y + STOREY);
+      if (low !== null) out.push({ x: n.x - dx, z: n.z - dz, l: n.l, y: low, cost: 1 });
+      if (high !== null) out.push({ x: n.x + dx, z: n.z + dz, l: n.l + 1, y: high, cost: 1.5 });
+      for (const s of [-1, 1]) {
+        const x = n.x + dz * s, z = n.z + dx * s, side = this.rise(x, z, n.l) ? null : judge(x, z, n.l, n.y);
+        if (side !== null) out.push({ x, z, l: n.l, y: side, cost: 1.3 });
+      }
+      return out;
+    }
+    const open4 = {};
+    for (const [dx, dz] of STEPS) {
+      const x = n.x + dx, z = n.z + dz, foot = this.rise(x, z, n.l), head = n.l > 0 ? this.rise(x, z, n.l - 1) : null;
+      if (dx && dz) {
+        if (!open4[dx + ',0'] || !open4['0,' + dz] || foot || head) continue;
+      } else if (foot) {
+        // onto it from below or from either side, never over its high end
+        if (foot[0] !== -dx || foot[1] !== -dz) out.push({ x, z, l: n.l, y: n.y, cost: foot[0] === dx && foot[1] === dz ? 1 : 1.3 });
+        continue;
+      } else if (head) {
+        if (head[0] === -dx && head[1] === -dz) out.push({ x, z, l: n.l - 1, y: n.y - STOREY, cost: 1.5 });
+        continue;
+      }
+      const y = judge(x, z, n.l, n.y);
+      if (y === null) continue;
+      if (!dx || !dz) open4[dx + ',' + dz] = true;
+      out.push({ x, z, l: n.l, y, cost: dx && dz ? 1.41 : 1 });
+    }
+    return out;
+  }
+
+  // Set off for the nearest open tile on or beside (tx, tz) on storey task.level. Returns false when
+  // there is no way there.
   setOff(v, tx, tz, task) {
+    const g = this.game, l = task.level ?? 0;
     // nobody makes for a tile someone else stands on or is bound for, while there is another
     const taken = new Set();
     for (const u of this.list) {
       if (u === v) continue;
-      taken.add(Math.floor(u.x) + ',' + Math.floor(u.z));
+      taken.add(Math.floor(u.x) + ',' + Math.floor(u.z) + ',' + this.storeyOf(u));
       const end = u.path?.[u.path.length - 1];
-      if (end) taken.add(end.x + ',' + end.z);
+      if (end) taken.add(end.x + ',' + end.z + ',' + (end.l ?? 0));
     }
-    const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: tx + dx, z: tz + dz }));
-    const free = near.filter((s) => !taken.has(s.x + ',' + s.z)), goals = free.length ? free : near;
-    const path = findPath(Math.floor(v.x), Math.floor(v.z), v.y ?? this.game.ground(v.x, v.z), goals, (x, z, y) => this.walkable(v, x, z, y));
+    const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => ({ x: tx + dx, z: tz + dz, l }));
+    const free = near.filter((s) => !taken.has(s.x + ',' + s.z + ',' + l)), goals = free.length ? free : near;
+    // each tile is judged once a search (a village is flat enough that the height stepped from rarely matters)
+    const judged = new Map(), judge = (x, z, lv, y) => {
+      const k = x + ',' + z + ',' + lv + ',' + Math.round(y * 10);
+      if (!judged.has(k)) judged.set(k, this.walkable(v, x, z, lv, y));
+      return judged.get(k);
+    };
+    const start = { x: Math.floor(v.x), z: Math.floor(v.z), l: this.storeyOf(v), y: v.y ?? g.ground(v.x, v.z) };
+    const path = findPath(start, goals, (n) => this.stepsFrom(v, n, judge));
     if (!path) return false;
     v.path = path;
     v.task = { ...task, x: tx, z: tz };
@@ -542,7 +697,7 @@ export class Villagers {
     }
     if (part === 'night') {
       if (!day.bed) return null;
-      return [day.bed.x, day.bed.z, { doing: 'Asleep', going: 'Heading home', sleep: true, stay: 60 }];
+      return [day.bed.x, day.bed.z, { doing: 'Asleep', going: 'Heading home', sleep: true, level: day.bed.level ?? 0, face: day.bed, stay: 60 }];
     }
     if (part === 'morning') return errandsFor(sites).length ? errand() : round('Warming at the hearth');
     if (part === 'evening') {
@@ -561,18 +716,21 @@ export class Villagers {
   }
 
   // One step along the way. A shut door or gate ahead is opened, and shut again once they are through.
+  // Their height follows the floor under them (standY in tick): the ground, a staircase, a storey.
   walk(v, dt) {
-    const g = this.game, wp = v.path[0], tx = wp.x + 0.5, tz = wp.z + 0.5;
-    const o = g.world.get(wp.x, wp.z), near = Math.hypot(tx - v.x, tz - v.z);
+    const g = this.game, wp = v.path[0], tx = wp.x + 0.5, tz = wp.z + 0.5, ground = !(wp.l > 0);
+    const o = ground ? g.world.get(wp.x, wp.z) : null, near = Math.hypot(tx - v.x, tz - v.z);
     // the last one through a door shuts it, whoever opened it
     if (o && (OBJECTS[o.t]?.door || o.t === 'gate') && (near < 0.8 || (near < 1.6 && this.openWay(tx, tz)))) v.shut = { x: wp.x, z: wp.z };
     const last = v.path.length === 1, dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
     const step = Math.min(d, dt * (v.patrol ? 1.5 : 1.15));
     if (d > 0.001) {
       const nx = v.x + (dx / d) * step, nz = v.z + (dz / d) * step;
-      // something new in the way (what the player built): look again in a moment. One already caught
-      // in something (built round them, or shoved there) may always walk out of it.
-      if (g.blocked(nx, nz, 0.25, true, v.y) && !g.blocked(v.x, v.z, 0.25, true, v.y)) {
+      // something new in the way on the ground (what the player built): look again in a moment. One
+      // already caught in something (built round them, or shoved there) may always walk out of it.
+      // Upstairs and on the stairs the way was judged tile by tile, and holds.
+      const onGround = ground && !this.storeyOf(v) && !this.rise(wp.x, wp.z, 0) && !this.rise(Math.floor(v.x), Math.floor(v.z), 0);
+      if (onGround && g.blocked(nx, nz, 0.25, true, v.y) && !g.blocked(v.x, v.z, 0.25, true, v.y)) {
         v.path = null;
         v.wait = 0.5 + Math.random();
         return;
@@ -681,8 +839,10 @@ export class Villagers {
       // the floor they stand on, kept every frame: the ground under them may have been dug away or built
       // up. An archer stands on the wall-walk, a built storey the rock beneath knows nothing of.
       const here = g.gen.tile(Math.floor(v.x), Math.floor(v.z));
-      v.y = v.archer ? this.heightOf(v) : floorFor(here, v.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, v.y ?? here.h);
-      const toPlayer = Math.hypot(p.x - v.x, p.z - v.z);
+      // A villager going about the village also climbs its stairs: their feet rest on whatever floor is
+      // under them (the ground, a staircase, a storey), as the player's do.
+      v.y = v.archer ? this.heightOf(v) : v.day ? this.footing(v)
+        : floorFor(here, v.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, v.y ?? here.h);
       v.moving = false;
       v.swing = Math.max(0, v.swing - dt);
       if (v.archer) {
@@ -696,12 +856,18 @@ export class Villagers {
       }
       if (!g.isNight) v.hp = v.maxHp ?? VILLAGER_HP; // a day's rest mends them
       if (v.guard && !v.patrol && this.returning(v, dt)) continue;
-      if (!v.guard && this.flee(v, dt)) {
+      if (!v.guard && v.rally && this.help(v, dt)) {
         v.path = null;
         continue;
       }
-      if (toPlayer < 3) {
-        // someone is here: stop and face them
+      // one upstairs is out of a creature's way, and has no need to run
+      if (!v.guard && !this.storeyOf(v) && this.flee(v, dt)) {
+        v.path = null;
+        continue;
+      }
+      if (v === this.talking) {
+        // in a conversation with the player (a trade, the guild, a story): they stand and face them
+        // until it is over. Otherwise they go on with what they were doing, the player or no.
         v.dir = Math.atan2(p.x - v.x, p.z - v.z);
         continue;
       }
