@@ -77,6 +77,16 @@ describe('creature and animal hover card formatting', () => {
     expect(dragon.traits).toContainEqual({ label: 'Weak to', text: 'Frost edge (+50%)', tone: 'good' });
     expect(dragon.traits).toContainEqual({ label: 'Resists', text: 'Ember edge (-50%)', tone: 'warn' });
     expect(dragon.traits.some((t) => t.label === 'Drops' && t.text.includes('Emberglass'))).toBe(true);
+    // the blow as it lands: a fan of three shots, each half of 5, with the mythical might of 30
+    expect(dragon.stats).toContainEqual(['Damage', '75 × 3']);
+
+    // a great creature's blow is its might times the row's damage, scaled by the game's creature damage
+    const leshy = { kind: 'enemy', entity: { id: 10, kind: 'leshy' } };
+    expect(creatureTip(leshy, { day: 5 }).stats).toContainEqual(['Damage', '120']);
+    expect(creatureTip(leshy, { day: 5, rules: { enemyDamage: 0.5 } }).stats).toContainEqual(['Damage', '60']);
+    // a common creature hits for its own damage
+    const brute = creatureTip({ kind: 'enemy', entity: { id: 11, kind: 'brute' } }, game);
+    expect(brute.stats).toContainEqual(['Damage', String(ENEMY_KINDS.brute.damage)]);
 
     expect(formatHealth(0.02)).toBe('0.1');
     expect(formatHealth(0)).toBe('0');
