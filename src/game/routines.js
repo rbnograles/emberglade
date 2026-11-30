@@ -16,7 +16,8 @@ export function dayPart(time) {
 const KINDS = [
   ['hearth', (t) => t === 'campfire'],
   ['well', (t) => t === 'irrigator' || /well/.test(t)],
-  ['stall', (t) => /stall|market/.test(t)],
+  // a market stall: a table under a roof of its own, out in the open with no storey over it
+  ['stall', (t, c) => /stall|market/.test(t) || (t === 'table' && !!c.roof && !c.up)],
   ['bench', (t) => t === 'workbench' || /anvil|forge|furnace/.test(t)],
   ['seat', (t) => t === 'chair' || /bench|stool/.test(t)],
   ['furniture', (t) => t === 'table' || t === 'shelf' || t === 'cabinet' || t === 'chest'],
@@ -58,9 +59,11 @@ export function villageSites(st) {
   const ends = { n: null, s: null, e: null, w: null };
   for (const [key, cell] of st.cells) {
     const [dx, dz] = key.split(',').map(Number), x = st.x + dx, z = st.z + dz;
+    // a bed upstairs: its sleeper beds down on the floor below it (nobody here climbs stairs)
+    if (Object.values(cell.up ?? {}).some((u) => u?.obj?.t === 'bed')) sites.bed.push({ x, z, upstairs: true });
     const t = cell.obj?.t;
     if (t) {
-      const kind = KINDS.find(([, fits]) => fits(t))?.[0];
+      const kind = KINDS.find(([, fits]) => fits(t, cell))?.[0];
       if (kind) sites[kind].push({ x, z });
     } else if (cell.floor && (dx === 0 || dz === 0) && (dx || dz)) {
       // the far end of each street

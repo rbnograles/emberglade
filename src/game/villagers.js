@@ -200,17 +200,26 @@ export class Villagers {
     this.scan = 0;
   }
 
-  // The villager a hunting creature goes for instead of the player: the nearest one in its sight
-  // who is closer to it than the player is (`away` tiles off). Guards are left to their own fight.
+  // The villager a hunting creature goes for instead of the player: the nearest one in its sight who is
+  // closer to it than the player is (`away` tiles off), the armed included, who fight back. Those abed
+  // indoors are out of its reach. Once it has someone it keeps after them while they are still in
+  // sight and nearer than the player, so it does not turn back and forth between two villagers.
   preyNear(e, away) {
+    const can = (v) => !v.asleep && !(Math.abs((v.y ?? e.y) - e.y) >= 3);
+    const kept = e.prey && this.list.find((v) => v.id === e.prey);
+    if (kept && can(kept)) {
+      const d = Math.hypot(kept.x - e.x, kept.z - e.z);
+      if (d < PREY_SIGHT + 2 && d < away) return kept;
+    }
     let best = null, reach = Math.min(away, PREY_SIGHT);
     for (const v of this.list) {
-      const d = v.guard || Math.abs((v.y ?? e.y) - e.y) >= 3 ? Infinity : Math.hypot(v.x - e.x, v.z - e.z);
+      const d = can(v) ? Math.hypot(v.x - e.x, v.z - e.z) : Infinity;
       if (d < reach) {
         best = v;
         reach = d;
       }
     }
+    e.prey = best?.id ?? null;
     return best;
   }
 
@@ -218,11 +227,12 @@ export class Villagers {
   hurt(v, amount) {
     const g = this.game;
     v.hp -= amount;
+    if (v.guard && !v.archer) v.stun = Math.max(v.stun ?? 0, 0.2); // a blow makes even a soldier reel (defend counts it down)
     g.emit('hit', { x: Math.floor(v.x), z: Math.floor(v.z), object: 'villager', destroyed: false });
     if (v.hp > 0) return;
     this.list.splice(this.list.indexOf(v), 1);
     this.down.set(v.id, g.day + 1);
-    g.toast(`${v.name} of ${v.village} is hurt and has gone indoors until morning`);
+    g.toast(v.guard ? `${v.name} of ${v.village} is wounded and has fallen back until morning` : `${v.name} of ${v.village} is hurt and has gone indoors until morning`);
   }
 
   // The player's blow or arrow lands on one of the garrison who is after them: they reel and are
