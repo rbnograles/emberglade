@@ -69,6 +69,7 @@ import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
 import { Hud, drawFace, objectToolVerb, secondaryVerb } from './ui/hud.js';
+import { BossBar } from './ui/bossbar.js';
 import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
 import { creatureTip } from './ui/creature-tip.js';
 import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
@@ -235,6 +236,7 @@ const creatureMarker = createHoverMarker();
 scene.add(creatureMarker);
 
 const hud = new Hud(game);
+const bossBar = new BossBar(); // the raid boss's health, and the damage the player does
 // the six actives chosen in the sheet, on their keys and tappable
 const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e));
 // on touch the same six sit on a pad that swaps places with the action buttons; an empty one opens the sheet
@@ -374,6 +376,7 @@ game.on((type, data) => {
   }
   // Every blow throws chips in the colour of what was struck, and a bigger burst when it breaks.
   // This is its own check, not part of the chain below: there a hit is already taken by its sound.
+  if (type === 'hit' && data.foe) bossBar.hit(data);
   if (type === 'hit') {
     const y = (isSeat(data.level) ? seatY(data.level) : game.gen.tile(data.x, data.z).h + (data.level ?? 0) * STOREY) + 0.4;
     const effect = data.object ? hitEffect(data.object, data.destroyed) : { color: hitColor, cubes: 6, sparks: 4 };
@@ -1738,6 +1741,7 @@ function frame(now) {
   if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show
   renderer.render(scene, camera);
   renderHeldItem();
+  bossBar.update(game, camera, dt, renderer.domElement);
 }
 
 // The held item is drawn in a second pass over a cleared depth buffer, so nothing in the world,

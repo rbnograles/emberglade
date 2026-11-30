@@ -90,7 +90,11 @@ export class Disasters {
     this.pieces = new Map(); // a settlement's key -> its pieces a giant can bring down, as [x, z]
   }
 
-  toJSON() { return { next: this.next, coming: this.coming, current: this.current, ruins: this.ruins }; }
+  toJSON() {
+    const e = this.current && this.creature();
+    if (e && e.hp > 0) Object.assign(this.current, { hp: e.hp, x: e.x, z: e.z });
+    return { next: this.next, coming: this.coming, current: this.current, ruins: this.ruins };
+  }
 
   settlement(key) {
     const [cx, cz] = key.split(',').map(Number);
@@ -118,6 +122,7 @@ export class Disasters {
     if (e) {
       d.x = e.x;
       d.z = e.z;
+      if (e.hp > 0) d.hp = e.hp; // kept as it goes, so a save made mid-fight keeps its wounds
     }
     const near = Math.hypot(p.x - d.x, p.z - d.z) <= DISASTER_NEAR;
     if (near && !e) e = this.arrive();
@@ -130,6 +135,19 @@ export class Disasters {
     if (e) d.stood = (d.stood ?? 0) + dt;
     else this.march(dt);
     this.advance(dt, !e);
+  }
+
+  // The boss's bar, while it is on the march: { name, tier, hp, max, dealt, share, near, daysLeft },
+  // where max is its full health, dealt the damage the player has done it this raid and share that
+  // as a part of its full health; near: it is here, in sight. Or null when there is no raid.
+  bossBar() {
+    const d = this.current;
+    if (!d) return null;
+    const e = this.creature(), spec = ENEMY_KINDS[d.kind], max = spec.hp, hp = Math.max(0, e?.hp ?? d.hp);
+    return {
+      name: d.name, tier: spec.tier, hp, max, dealt: d.dealt ?? 0, share: Math.min(1, (d.dealt ?? 0) / max),
+      near: !!e, daysLeft: this.daysLeft(),
+    };
   }
 
   // Days of its raid still to run.

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Game, ENEMY_KINDS, reachOf } from '../src/game/game.js';
 import { NODES, NODE, ACTIVES, BRANCHES, TREE_COST, describe as describeNode, tierLevel } from '../src/game/skilltree.js';
-import { killXp, STATS } from '../src/game/progress.js';
+import { killXp, STATS, VITALITY_HEALTH, HEALTH_PER_POINT } from '../src/game/progress.js';
 import { levelOf, withinReach } from '../src/game/mythics.js';
 import { armourBlock } from '../src/game/items.js';
 
@@ -57,13 +57,29 @@ describe('the skill tree', () => {
 });
 
 describe('stats and the tenths of health', () => {
+  it('spends many points at once, up to what is left and what the stat can hold, in one update', () => {
+    const g = newGame(500), events = [];
+    g.on((type) => events.push(type));
+    const points = g.progress.statPoints;
+    expect(g.raiseStats('vitality', 100)).toBe(100);
+    expect(g.progress.stats.vitality).toBe(100);
+    expect(events.filter((t) => t === 'progress').length).toBe(1);
+    // Max: as many as the stat can hold, never more than is left
+    expect(g.raiseStats('vitality', Infinity)).toBe(Math.min(points - 100, g.progress.cap('vitality') - 100));
+    expect(g.raiseStats('vitality', Infinity)).toBe(0);
+    const left = g.progress.statPoints;
+    expect(g.raiseStats('strength', Infinity)).toBe(Math.min(left, g.progress.cap('strength')));
+    expect(g.progress.statPoints).toBe(left - Math.min(left, g.progress.cap('strength')));
+  });
+
   it('turns points into health, mana, critical hits and fortitude', () => {
     const g = newGame(1000);
     for (let i = 0; i < 100; i++) g.raiseStat('vitality');
     for (let i = 0; i < 50; i++) g.raiseStat('spirit');
     for (let i = 0; i < 100; i++) g.raiseStat('precision');
-    expect(g.maxHealth).toBe(110);
-    expect(g.heart).toBe(11);
+    // Vitality's own health, and some for every point spent on the other stats too
+    expect(g.maxHealth).toBe(10 + 100 * VITALITY_HEALTH + 150 * HEALTH_PER_POINT);
+    expect(g.heart).toBe(g.maxHealth / 10);
     expect(g.maxMana).toBe(120);
     expect(g.critChance).toBeCloseTo(0.25);
     expect(Object.keys(STATS)).toEqual(['vitality', 'endurance', 'hardiness', 'strength', 'agility', 'fortitude', 'spirit', 'precision']);
@@ -82,13 +98,13 @@ describe('stats and the tenths of health', () => {
   it('counts falls, lava, starving and healing in tenths of max health', () => {
     const small = newGame(1), big = newGame(1000);
     for (let i = 0; i < 290; i++) big.raiseStat('vitality');
-    expect(big.maxHealth).toBe(300);
+    expect(big.maxHealth).toBe(10 + 290 * VITALITY_HEALTH);
     for (const g of [small, big]) {
       g.player.health = g.maxHealth;
       g.hurt(2 * g.heart); // what the lava does
     }
     expect(small.maxHealth - small.player.health).toBeCloseTo(2);
-    expect(big.maxHealth - big.player.health).toBeCloseTo(60);
+    expect(big.maxHealth - big.player.health).toBeCloseTo(big.maxHealth / 5);
   });
 });
 
@@ -373,19 +389,26 @@ function fightOnce(kind, level, actives) {
 }
 
 describe('the balance of the great fights', () => {
-  it('a level-1000 character beats the Unmade Titan with their actives, slowly, and falls without them', () => {
+  // Every stat point adds health (HEALTH_PER_POINT, and VITALITY_HEALTH for Vitality), so a strong build
+  // can now outlast a great creature with the sword alone; its actives still make it the quicker fight.
+  it('a level-1000 character beats the Unmade Titan, faster with their actives than with the sword alone', () => {
     const hard = fight('titan', 1000, true);
     expect(hard.won).toBe(true);
-    expect(hard.t).toBeGreaterThan(50);
+    // its actives land anywhere on its body (hitBodyOf), legs as much as its middle, so it is quicker than it was
+    expect(hard.t).toBeGreaterThan(15);
     expect(hard.t).toBeLessThan(160);
-    expect(fight('titan', 1000, false).won).toBe(false);
+    const plain = fight('titan', 1000, false);
+    expect(plain.won).toBe(true);
+    expect(plain.t).toBeGreaterThan(hard.t);
   }, 120000);
 
-  it('a level-300 character can bring down a Mythical with their actives, and not with the sword alone', () => {
+  it('a level-300 character can bring down a Mythical, faster with their actives than with the sword alone', () => {
     const fair = fight('cyclops', 300, true);
     expect(fair.won).toBe(true);
     expect(fair.t).toBeGreaterThan(12);
-    expect(fight('cyclops', 300, false).won).toBe(false);
+    const plain = fight('cyclops', 300, false);
+    expect(plain.won).toBe(true);
+    expect(plain.t).toBeGreaterThan(fair.t);
     // by level 500 it is a comfortable fight, even without them
     expect(fight('cyclops', 500, false).won).toBe(true);
   }, 120000);

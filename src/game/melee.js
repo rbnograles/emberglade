@@ -1,7 +1,7 @@
 // Which hostile creature a melee swing would hit: the one under the cursor if it is close enough,
 // else one right next to the player. These are the rules only — the game keeps the swing, the damage
 // and the figures (see Game.strikeSoldier / Game.attack, and pickFoe in main.js for fish and game).
-import { reachOf } from './game.js';
+import { reachOf, hitBodyOf } from './game.js';
 
 // The reach a swing has: a small creature must be within arm's length, a big one can be struck
 // anywhere on its body from further off (reachOf). A soldier is a person, so bulk is 0.
@@ -37,9 +37,12 @@ export function meleeFoe(game, target, facing = null, aimed = null) {
   // Villagers.provoked).
   const people = game.villagers.list.map((v) => ({ soldier: v, calm: !game.law.hostile(v), x: v.x, y: v.y ?? game.ground(v.x, v.z), z: v.z }));
   for (const e of [...(keeper ? [keeper] : []), ...game.enemies, ...people]) {
-    const bulk = reachOf(e.kind) - 0.95; // a big creature can be hit from further off, anywhere on its body
+    // a big creature can be hit from further off, anywhere on its body: a great one on its legs, wings,
+    // head or tail as much as its middle, and from below its belly up to its back
+    const body = e.kind && !e.soldier ? hitBodyOf(e.kind) : null;
+    const bulk = Math.max(reachOf(e.kind) - 0.95, body ? body.r - 1 : 0), top = body?.h ?? 0;
     const fromPlayer = Math.hypot(e.x - p.x, e.z - p.z);
-    if (fromPlayer > REACH + bulk || Math.abs(e.y - p.y) > DEPTH + bulk) continue; // must be near in depth as well
+    if (fromPlayer > REACH + bulk || p.y - e.y < -(DEPTH + bulk) || p.y - e.y > DEPTH + Math.max(bulk, top)) continue;
     const fromCursor = target ? Math.hypot(e.x - target.px, e.z - target.pz) : Infinity;
     let d;
     if (aimed && e.soldier === aimed) {

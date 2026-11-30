@@ -8,8 +8,12 @@ export const MAX_LEVEL = 1000;
 
 // The eight stats, what a point is worth and how many points each can hold. A stat point comes with
 // every level; the caps add up to far more than a character ever has, so a build has to choose.
+// Every point spent, on whichever stat, also adds HEALTH_PER_POINT max health; a point in Vitality adds
+// VITALITY_HEALTH in all.
+export const HEALTH_PER_POINT = 1;
+export const VITALITY_HEALTH = 5;
 export const STATS = {
-  vitality: { name: 'Vitality', text: '+1 max health per point', cap: 300 },
+  vitality: { name: 'Vitality', text: `+${VITALITY_HEALTH} max health per point`, cap: 300 },
   endurance: { name: 'Endurance', text: '+1 max energy per point', cap: 200 },
   hardiness: { name: 'Hardiness', text: 'Hunger and thirst come 2% slower per point', cap: 30 },
   strength: { name: 'Strength', text: '+4% damage per point', cap: 300 },
@@ -206,7 +210,13 @@ export class Progress {
   }
 
   // ---- what the points are worth, before gear (the Game adds gear, outfits and sets) ----
-  get maxHealth() { return 10 + this.stats.vitality; }
+  // health from the points spent: Vitality's own, and HEALTH_PER_POINT for every point in the other stats
+  get pointHealth() {
+    let h = 0;
+    for (const [id, n] of Object.entries(this.stats)) h += n * (id === 'vitality' ? VITALITY_HEALTH : HEALTH_PER_POINT);
+    return h;
+  }
+  get maxHealth() { return 10 + this.pointHealth; }
   get maxStamina() { return 10 + this.stats.endurance; }
   get maxMana() { return 20 + this.stats.spirit * 2; }
   get needsScale() { return 1 - this.stats.hardiness * 0.02; }

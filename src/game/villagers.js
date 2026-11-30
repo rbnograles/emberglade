@@ -366,6 +366,7 @@ export class Villagers {
       v.swing = 0.3;
       const great = isGreat((MYTHICS[foe.kind] ?? WANDERERS[foe.kind])?.tier);
       foe.hp -= HELPER_HIT * (great ? 0.2 : 1);
+      foe.struck = (foe.struck ?? 0) + 1;
       foe.stun = Math.max(foe.stun ?? 0, 0.2);
       g.emit('hit', { x: Math.floor(foe.x), z: Math.floor(foe.z), object: 'guard', destroyed: foe.hp <= 0 });
       if (foe.hp <= 0) g.removeEnemy(foe);
@@ -597,6 +598,7 @@ export class Villagers {
       v.swing = 0.3;
       const great = isGreat((MYTHICS[foe.kind] ?? WANDERERS[foe.kind])?.tier);
       foe.hp -= GUARD_HIT * (great ? 0.2 : 1); // a great creature shrugs off most of it (DEFENDER_SHARE in disasters.js)
+      foe.struck = (foe.struck ?? 0) + 1;
       foe.stun = Math.max(foe.stun ?? 0, 0.25);
       g.emit('hit', { x: Math.floor(foe.x), z: Math.floor(foe.z), object: 'guard', destroyed: foe.hp <= 0 });
       if (foe.hp <= 0) g.removeEnemy(foe);

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { Game, ENEMY_KINDS } from '../src/game/game.js';
+import { Game, ENEMY_KINDS, hitBodyOf } from '../src/game/game.js';
+import { meleeFoe } from '../src/game/melee.js';
 import { LORE, isGreat, withinReach } from '../src/game/mythics.js';
 import { BOUNTY } from '../src/game/quests.js';
 import { OBJECTS } from '../src/world/objects.js';
@@ -335,6 +336,54 @@ describe('the monthly breakout', () => {
     expect(heard).toContain(`making for ${stops[0].name}`);
     expect(heard).toMatch(/rampage \d+ more day/);
     expect(g.disasters.hudLine().state).toMatch(/\d+d left/);
+  });
+
+  it('keeps the wounds the player gave its boss, and where it stood, through a save made mid-fight', () => {
+    const g = veteran(newGame()), { t, castle } = withVillage(g);
+    warnOf(g, t, castle);
+    g.time = 0.6;
+    const d = g.disasters.start();
+    goTo(g, d.x + 20, d.z);
+    g.disasters.tick(0.1);
+    const e = g.enemies.find((x) => x.disaster);
+    g.woundEnemy(e, e.hp * 0.3, null, 0, 0, 0, 0);
+    const hp = e.hp, dealt = d.dealt;
+    expect(dealt).toBeGreaterThan(0);
+    const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    const again = copy.disasters.current;
+    expect(again.hp).toBeCloseTo(hp);
+    expect(again.dealt).toBeCloseTo(dealt);
+    expect(Math.hypot(again.x - e.x, again.z - e.z)).toBeLessThan(0.01);
+    // back in sight, it is as wounded as it was
+    copy.disasters.tick(0.1);
+    expect(copy.enemies.find((x) => x.disaster).hp).toBeCloseTo(hp);
+    const bar = copy.disasters.bossBar();
+    expect(bar).toMatchObject({ name: d.name, near: true, max: ENEMY_KINDS[d.kind].hp });
+    expect(bar.hp).toBeCloseTo(hp);
+    expect(bar.share).toBeCloseTo(dealt / ENEMY_KINDS[d.kind].hp);
+  });
+
+  it('can be struck anywhere on its body: legs, wings, head and tail, not only its middle', () => {
+    const g = veteran(newGame()), t = flatTerritory(g);
+    const e = g.spawnEnemy(t.x, t.z, t.kind);
+    const body = hitBodyOf(t.kind), size = ENEMY_KINDS[t.kind].size;
+    expect(body.r).toBeGreaterThanOrEqual(1.1 * size);
+    expect(body.h).toBeGreaterThanOrEqual(2 * size);
+    // an arrow or a spell that meets the edge of its body, high up, lands
+    const b = g.arrowTargets().find((x) => x.enemy === e);
+    expect(b.r).toBe(body.r);
+    // a blow from beside its outstretched side, well away from its middle
+    goTo(g, e.x + body.r + 1.5, e.z);
+    g.player.y = e.y;
+    expect(meleeFoe(g, null, Math.PI * 1.5)).toBe(e);
+    // standing up on its back
+    goTo(g, e.x + 1, e.z);
+    g.player.y = e.y + body.h - 0.5;
+    expect(meleeFoe(g, null, 0)).toBe(e);
+    // but not from far off
+    goTo(g, e.x + body.r + 6, e.z);
+    g.player.y = e.y;
+    expect(meleeFoe(g, null, Math.PI * 1.5)).toBe(null);
   });
 
   it('lets an older save\'s disaster go, and keeps its day', () => {
