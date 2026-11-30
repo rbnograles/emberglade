@@ -96,7 +96,7 @@ describe('guild boards', () => {
   it('gives every job a rank: the guild\'s and an Elder\'s their own, a villager\'s by the creature it faces', () => {
     expect(jobRank({ type: 'slay', rank: 'C' })).toBe('C');
     expect(jobRank({ type: 'fetch', item: 'wood' })).toBe('F');
-    const byTier = { common: 'F', rare: 'E', unique: 'C', legendary: 'B', mythical: 'S', absolute: 'EX' };
+    const byTier = { common: 'F', rare: 'E', unique: 'C', legendary: 'B', mythical: 'SS', abomination: 'SSS', absolute: 'EX' };
     for (const [tier, rank] of Object.entries(byTier)) expect(jobRank({ type: 'hunt', tier }), tier).toBe(rank);
   });
 });
@@ -209,7 +209,7 @@ describe('promotion', () => {
       const t = g.guild.startTrial(castle(g));
       expect(t.rank, next).toBe(next);
       if (next === 'B') expect(['hunt', 'slay']).toContain(t.type);
-      else expect(t).toMatchObject({ type: 'slay', least: 'mythical', n: next === 'SS' ? 3 : 5 });
+      else expect(t).toMatchObject(next === 'SS' ? { type: 'slay', least: 'legendary', grade: 3, n: 3 } : { type: 'slay', least: 'mythical', n: 2 });
     }
   });
 });

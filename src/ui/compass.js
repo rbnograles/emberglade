@@ -95,6 +95,8 @@ export class Compass {
     if (p.lost) pip(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', false);
     const camp = g.story.campMark();
     if (camp && Math.hypot(camp.x - p.x, camp.z - p.z) > 3) pip(camp.x, camp.z, '#e8a24a', false);
+    const seal = g.twelve.compassMark(); // the next of the Twelve's seals
+    if (seal && Math.hypot(seal.x - p.x, seal.z - p.z) > 3) pip(seal.x, seal.z, seal.color, false);
     for (const [id, site] of g.encounters.sites) {
       if (g.encounters.discovered.has(id) && !g.encounters.restored.has(id) && KEEPER_BY_ID[id]) pip(site.x, site.z, '#ff6a8a', false);
     }

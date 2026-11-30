@@ -1,5 +1,5 @@
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, MYTHICS_OF, DENIZENS_OF, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
+import { LORE, MYTHICS_OF, DENIZENS_OF, isGreat, levelOf, tierName } from '../game/mythics.js';
 import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder, creatureSections, creatureWhere } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
@@ -140,6 +140,7 @@ export class Journal {
       ['vehicles', 'Vehicles', count(BUILDABLE, built)],
       ['items', 'Things', count(items, (i) => this.held(i))],
       ['world', 'The world', count(places, (b) => this.walked(b))],
+      ['seals', 'Seals', `${this.game.twelve.taken.length} / 12`],
     ]) {
       const b = el('button', 'tab' + (this.tab === id ? ' on' : ''), label);
       b.append(el('small', '', tally));
@@ -159,6 +160,7 @@ export class Journal {
     if (this.tab === 'creatures') this.creatures(body, j);
     else if (this.tab === 'vehicles') this.vehicles(body, built);
     else if (this.tab === 'items') this.items(body);
+    else if (this.tab === 'seals') this.seals(body);
     else this.world(body);
     card.append(body);
     card.append(el('p', 'note', this.all
@@ -173,7 +175,7 @@ export class Journal {
   creatures(body, j) {
     const page = (kind) => {
       const spec = ENEMY_KINDS[kind], lore = LORE[kind], known = this.met(kind);
-      const where = creatureWhere(spec, lore, known);
+      const where = creatureWhere(spec, lore, known, kind);
       const p = el('article', 'creature' + (known ? '' : ' blank') + (isGreat(spec.tier) ? ' mythic' : ''));
       const img = el('img');
       img.src = this.portrait(kind);
@@ -181,7 +183,7 @@ export class Journal {
       const text = el('div', 'text');
       const title = el('h4', '', known ? lore.name : '???');
       // the tier is known even of a creature not yet met: it is what the stories all agree on
-      if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, `${TIER_NAMES[spec.tier]} · Lv ${levelOf(kind, spec.tier)}`));
+      if (spec.tier) title.append(el('i', 'tier tier-' + spec.tier, `${tierName(kind, spec.tier)} · Lv ${levelOf(kind, spec.tier)}`));
       text.append(title);
       if (!known) {
         text.append(el('p', 'where', where));
@@ -377,6 +379,23 @@ export class Journal {
     }
   }
 
+  // ---- the seals of the Twelve: a tally, then one row to each, in the order of their guardians' levels ----
+  seals(body) {
+    const t = this.game.twelve, rows = t.journalRows();
+    body.append(el('h3', '', `Seals taken: ${t.taken.length} of 12`));
+    if (!rows.length) return void body.append(el('p', 'note', 'Hesper has not yet told you of the seals.'));
+    const grid = el('div', 'grid');
+    for (const r of rows) {
+      const p = el('article', 'place' + (r.state === 'unknown' ? ' blank' : ''));
+      const text = el('div', 'text');
+      text.append(el('h4', '', r.title));
+      for (const line of r.lines) text.append(el('p', r.state === 'taken' ? 'lore' : 'where', line));
+      p.append(text);
+      grid.append(p);
+    }
+    body.append(grid);
+  }
+
   // ---- the world ----
   world(body) {
     body.append(el('h3', '', 'How the world works'));
@@ -404,7 +423,7 @@ export class Journal {
         const rock = rockUnder(biome);
         if (biome !== 'ocean') t.append(el('p', 'made', 'In the rock: ' + rock.ores.map((o) => o.name).join(', ') + (rock.rich ? ' (rich: nearly twice the ore)' : '')));
         const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
-        t.append(el('p', 'drops', 'Mythical creatures: ' + rare.join(', ')));
+        t.append(el('p', 'drops', 'Great creatures: ' + rare.join(', ')));
         const own = (DENIZENS_OF[biome] ?? []).map((k) => (this.met(k) ? LORE[k].name : '???'));
         if (own.length) t.append(el('p', 'drops', 'Denizens: ' + own.join(', ')));
       } else t.append(el('p', 'where', 'Not yet walked.'));

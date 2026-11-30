@@ -953,6 +953,7 @@ const objectUse = ({ x, z, obj }) => ({ x: x + 0.5, z: z + 0.5, gap: tileGap(x, 
 function objectUseVerb(obj) {
   if (obj.t === 'door' || obj.t === 'gate') return obj.open ? 'Close' : 'Open';
   if (obj.t === 'chart_table') return 'Survey';
+  if (obj.t === 'seal_stone') return game.twelve.useWord(obj.guardian);
   if (obj.t === 'guild_board') return 'Read the board';
   if (obj.t === 'bed') return 'Sleep';
   if (obj.t === 'campfire' || obj.t === 'workbench') return 'Craft';
@@ -1016,7 +1017,7 @@ let tapHold = 0; // seconds a tapped tile stays the target before aiming goes ba
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touchMode = true; }, true);
 addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') touchMode = false; }, true);
 
-const USABLE = ['chart_table', 'guild_board', 'ruin_hearth', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to

@@ -159,21 +159,23 @@ describe('quests', () => {
 });
 
 describe('tiers of creature', () => {
-  it('has six tiers, each twice as hard as the last, and one wanderer to each', async () => {
+  it('has seven tiers, a wanderer to each but Mythical, each twice as hard as the last', async () => {
     const { TIERS, tierHealth, WANDERER_OF, WANDERER_HEALTH, WANDERERS, LORE, MYTHICS, MYTHIC_HEALTH, MYTHIC_SIZE, mightOf } = await import('../src/game/mythics.js');
     const { ENEMY_KINDS } = await import('../src/game/game.js');
     const { ENEMY_RIGS } = await import('../src/render/creatures.js');
-    expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'absolute']);
-    expect(TIERS.map(tierHealth)).toEqual([1, 2, 4, 8, 16, 32]);
+    expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'abomination', 'absolute']);
+    const ladder = TIERS.filter((t) => t !== 'mythical'); // Mythical belongs to the Twelve
+    expect(ladder.map(tierHealth)).toEqual([1, 2, 4, 8, 16, 32]);
+    expect(WANDERER_OF.mythical).toBeUndefined();
     let last = 0;
-    for (const tier of TIERS) {
+    for (const tier of ladder) {
       const kind = WANDERER_OF[tier], spec = ENEMY_KINDS[kind];
       expect(spec, tier).toBeTruthy();
       expect(spec.tier).toBe(tier);
-      // twice the tier below, and then the great tiers' might on top (see TIER_MIGHT)
+      // twice the one below, and then the might of its tier or level on top
       const might = mightOf(kind, tier).hp;
-      expect(spec.hp).toBe(WANDERER_HEALTH * tierHealth(tier) * might);
-      if (last) expect(spec.hp / might).toBe(last * 2);
+      expect(spec.hp).toBe(Math.round(WANDERER_HEALTH * tierHealth(tier) * might));
+      if (last) expect(spec.hp / might).toBeCloseTo(last * 2, 2);
       last = spec.hp / might;
       expect(spec.wanderer).toBe(true);
       expect(spec.weak && spec.resist && spec.weak !== spec.resist).toBeTruthy();
@@ -181,22 +183,20 @@ describe('tiers of creature', () => {
       expect(ENEMY_RIGS[kind].parts.length).toBeGreaterThan(1); // a sculpture with moving parts
     }
     expect(Object.keys(WANDERERS).length).toBe(6);
-    // bigger with every tier too
-    const sizes = TIERS.map((tier) => ENEMY_KINDS[WANDERER_OF[tier]].size);
+    // bigger with every step too
+    const sizes = ladder.map((tier) => ENEMY_KINDS[WANDERER_OF[tier]].size);
     expect([...sizes].sort((a, b) => a - b)).toEqual(sizes);
     // every creature in the game has a tier
     for (const [kind, spec] of Object.entries(ENEMY_KINDS)) expect(TIERS.includes(spec.tier), kind).toBe(true);
-    // the mythical beasts: ten times the health and three times the size they were made with, and
-    // then the Mythical tier's might on top (see TIER_MIGHT)
+    // the country creatures: ten times the health and three times the size they were made with, and
+    // then the might of their level on top
     expect(MYTHIC_HEALTH).toBe(10);
     expect(MYTHIC_SIZE).toBe(3);
-    const mythic = mightOf('griffin', 'mythical');
-    expect(mythic.hp).toBeGreaterThan(1);
-    expect(ENEMY_KINDS.griffin.hp).toBe(460 * mythic.hp);
+    expect(ENEMY_KINDS.griffin.hp).toBe(Math.round(460 * mightOf('griffin', 'mythical').hp));
     expect(ENEMY_KINDS.griffin.size).toBeCloseTo(4.8);
-    expect(ENEMY_KINDS.dragon.hp).toBe(1100 * mythic.hp);
-    expect(ENEMY_KINDS.dragon.might).toBe(mythic.hit);
-    for (const spec of Object.values(MYTHICS)) expect(spec.tier).toBe('mythical');
+    expect(ENEMY_KINDS.dragon.hp).toBe(Math.round(1100 * mightOf('dragon', 'mythical').hp));
+    expect(ENEMY_KINDS.dragon.might).toBe(mightOf('dragon', 'mythical').hit);
+    expect(Object.values(MYTHICS).filter((s) => s.tier === 'mythical').length).toBe(12);
   });
 
   it('sends the wanderers out, the lesser ones far more often, and never two at once', async () => {
@@ -216,11 +216,11 @@ describe('tiers of creature', () => {
     }
     expect(seen.common).toBeGreaterThan(seen.unique ?? 0);
     expect(seen.legendary ?? 0).toBe(0); // the greater three keep territories and never come by chance
-    expect(seen.mythical ?? 0).toBe(0);
+    expect(seen.abomination ?? 0).toBe(0);
     expect(seen.absolute ?? 0).toBe(0);
     const asked = g.trySpawnWanderer('absolute') ?? g.trySpawnWanderer('absolute') ?? g.trySpawnWanderer('absolute');
     if (asked) expect(ENEMY_KINDS[asked.kind].tier).toBe('absolute');
-    expect(TIERS.length).toBe(6);
+    expect(TIERS.length).toBe(7);
     // one abroad: no second comes while it lives
     for (const e of [...g.enemies]) g.removeEnemy(e);
     g.day = 5;
@@ -293,7 +293,7 @@ describe('hunts', () => {
     }
     const pay = {};
     for (const q of hunts) pay[q.tier] = q.coins;
-    const tiers = ['common', 'rare', 'unique', 'legendary', 'mythical', 'absolute'].filter((tier) => pay[tier]);
+    const tiers = ['common', 'rare', 'unique', 'legendary', 'abomination', 'absolute'].filter((tier) => pay[tier]);
     expect(tiers.length).toBeGreaterThanOrEqual(5);
     for (let i = 1; i < tiers.length; i++) expect(pay[tiers[i]]).toBeGreaterThan(pay[tiers[i - 1]]);
     // nobody is sent after the greatest of them on a first job
@@ -346,9 +346,11 @@ describe('great hunts', () => {
     expect(great).toBeGreaterThan(5);
   });
 
-  it('makes every hunt of the Mythical tier and above a chain: a trail, a weakness, then the lair', async () => {
+  it('makes every hunt of Legendary III and above a chain: a trail, a weakness, then the lair', async () => {
     const { ENEMY_KINDS } = await import('../src/game/game.js');
     const { ENHANCEMENTS } = await import('../src/game/enhance.js');
+    const { atOrAbove } = await import('../src/game/mythics.js');
+    const { BOUNTY } = await import('../src/game/quests.js');
     const g = newGame();
     g.spawnTimer = g.golemTimer = g.mythicTimer = g.wanderTimer = Infinity;
     // no single-step hunt is ever for a creature that great
@@ -356,19 +358,19 @@ describe('great hunts', () => {
       for (let round = 0; round < 10; round++) {
         g.quests.done[who.id] = round;
         const q = g.quests.make(who);
-        if (q.type === 'hunt' && !q.chain) expect(['common', 'rare', 'unique', 'legendary']).toContain(q.tier);
-        if (q.chain) expect(['mythical', 'absolute']).toContain(q.tier);
+        if (q.type === 'hunt' && !q.chain) expect(atOrAbove(q.kind, q.tier, 'legendary', 3), q.kind).toBe(false);
+        if (q.chain) expect(atOrAbove(q.target, q.tier, 'legendary', 3), q.target).toBe(true);
       }
       delete g.quests.done[who.id];
     }
 
-    const v = greatHunt(g, 'mythical');
+    const v = greatHunt(g, 'legendary');
     expect(g.quests.accept(v)).toBe(true);
     const q = g.quests.list[0];
     expect(q.chain.steps.map((s) => s.type)).toEqual(['track', 'fetch', 'hunt']);
     expect(q.title).toContain('great hunt');
     const target = ENEMY_KINDS[q.target];
-    expect(target.tier).toBe('mythical');
+    expect(target.tier).toBe('legendary');
 
     // step 1: the trail is found by going to its mark, and not before
     expect(q.type).toBe('track');
@@ -407,7 +409,7 @@ describe('great hunts', () => {
     const cores = g.inv.count('golem_core'), purse = g.inv.count('coin'); // (the creature left coins of its own)
     expect(g.quests.turnIn(v)).toBe(true);
     expect(g.inv.count('coin') - purse).toBe(q.coins);
-    expect(q.coins).toBeGreaterThan(300); // more than a plain hunt of the tier would pay
+    expect(q.coins).toBeGreaterThan(BOUNTY[target.tier][0]); // more than a plain hunt of the tier would pay
     expect(g.inv.count('golem_core')).toBeGreaterThan(cores);
     expect(g.quests.list.length).toBe(0);
   });

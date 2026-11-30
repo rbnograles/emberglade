@@ -309,7 +309,7 @@ describe('the monthly breakout', () => {
 
   it('lasts three days, and a day more for each great tier', () => {
     const kinds = Object.keys(ENEMY_KINDS).filter(isGiant);
-    for (const k of kinds) expect(raidDays(k)).toBe(RAID_DAYS + ['legendary', 'mythical', 'absolute'].indexOf(ENEMY_KINDS[k].tier) + 1);
+    for (const k of kinds) expect(raidDays(k)).toBe(RAID_DAYS + { legendary: 1, mythical: 2, abomination: 2, absolute: 3 }[ENEMY_KINDS[k].tier]);
     const g = veteran(newGame()), { t, castle } = withVillage(g);
     goTo(g, t.x + 5000, t.z);
     warnOf(g, t, castle);

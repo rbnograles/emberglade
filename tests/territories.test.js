@@ -124,10 +124,10 @@ describe('great creatures keep territories', () => {
 describe('the denizens of the countries', () => {
   const kinds = Object.keys(DENIZENS), level = (k) => levelOf(k, DENIZENS[k].tier);
 
-  it('are twenty, from level 50 to level 500, with some in every country', () => {
+  it('are twenty, from level 50 to level 970, with some in every country', () => {
     expect(kinds.length).toBe(20);
     expect(Math.min(...kinds.map(level))).toBe(50);
-    expect(Math.max(...kinds.map(level))).toBe(500);
+    expect(Math.max(...kinds.map(level))).toBe(970);
     for (const biome of Object.keys(BIOMES)) expect(DENIZENS_OF[biome]?.length, biome).toBeGreaterThan(0);
     for (const k of kinds) {
       const spec = ENEMY_KINDS[k];
@@ -153,9 +153,10 @@ describe('the denizens of the countries', () => {
     }
     expect(mightAt(60).hit).toBeCloseTo(TIER_MIGHT.unique.hit);
     expect(mightAt(150).hit).toBeCloseTo(TIER_MIGHT.legendary.hit);
-    expect(mightAt(300).hp).toBeCloseTo(TIER_MIGHT.mythical.hp);
-    expect(mightAt(500).xp).toBeCloseTo(killXp('behemoth', 'mythical'));
-    expect(killXp('archon', 'mythical')).toBe(25000);
+    expect(mightAt(500).hp).toBeCloseTo(TIER_MIGHT.mythical.hp);
+    expect(mightAt(1000).hp).toBeCloseTo(TIER_MIGHT.absolute.hp);
+    expect(mightAt(980).xp).toBeCloseTo(killXp('behemoth', 'abomination'), -1);
+    expect(killXp('archon', 'abomination')).toBe(Math.round(mightAt(970).xp / 10) * 10);
     expect(ENEMY_KINDS.archon.hp).toBeGreaterThan(ENEMY_KINDS.behemoth.hp * 0.9);
     expect(ENEMY_KINDS.thornback.hp).toBeLessThan(ENEMY_KINDS.glasswalker.hp);
   });

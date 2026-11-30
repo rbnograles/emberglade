@@ -94,7 +94,7 @@ describe('stats and the tenths of health', () => {
 
 describe('experience', () => {
   it('pays for a kill by the tier of what fell', () => {
-    for (const [kind, want] of [['brute', 30], ['glasswalker', 400], ['hydra', 4000], ['dragon', 12000], ['behemoth', 25000], ['titan', 60000]]) {
+    for (const [kind, want] of [['brute', 30], ['glasswalker', 400], ['hydra', 4000], ['cockatrice', 4000], ['griffin', 25000], ['titan', 60000]]) {
       const g = newGame(1), got = [], gain = g.gainXp.bind(g);
       g.gainXp = (n) => {
         got.push(n);
@@ -110,8 +110,8 @@ describe('experience', () => {
 describe('the great creatures', () => {
   it('have a level, and land their blows on the player with their might', () => {
     expect(levelOf('titan', 'absolute')).toBe(1000);
-    expect(levelOf('behemoth', 'mythical')).toBe(500);
-    expect(levelOf('griffin', 'mythical')).toBe(300);
+    expect(levelOf('behemoth', 'abomination')).toBe(980);
+    expect(levelOf('griffin', 'mythical')).toBe(500);
     expect(levelOf('gloomling', 'common')).toBe(1);
     const g = newGame(1), titan = spawnNear(g, 'titan', 6), spec = ENEMY_KINDS.titan;
     expect(spec.might).toBeGreaterThan(100);
@@ -136,7 +136,8 @@ describe('the great creatures', () => {
   it('keep hunts and disasters to what the player can reach', () => {
     const list = [{ kind: 'titan', tier: 'absolute' }, { kind: 'griffin', tier: 'mythical' }, { kind: 'hydra', tier: 'legendary' }];
     expect(withinReach(list, 1).map((t) => t.kind)).toEqual(['hydra']); // the least of them, when none is in reach
-    expect(withinReach(list, 260).map((t) => t.kind)).toEqual(['griffin', 'hydra']);
+    expect(withinReach(list, 260).map((t) => t.kind)).toEqual(['hydra']);
+    expect(withinReach(list, 460).map((t) => t.kind)).toEqual(['griffin', 'hydra']);
     expect(withinReach(list, 1000)).toHaveLength(3);
   });
 });
@@ -381,12 +382,12 @@ describe('the balance of the great fights', () => {
     expect(fight('titan', 1000, false).won).toBe(false);
   }, 120000);
 
-  it('a level-300 character can bring down a Mythical with their actives, and not with the sword alone', () => {
-    const fair = fight('cyclops', 300, true);
+  it('a character at the level of a Legendary III creature brings it down with their actives, and not with the sword alone', () => {
+    const fair = fight('wyvern', 250, true);
     expect(fair.won).toBe(true);
     expect(fair.t).toBeGreaterThan(12);
-    expect(fight('cyclops', 300, false).won).toBe(false);
-    // by level 500 it is a comfortable fight, even without them
-    expect(fight('cyclops', 500, false).won).toBe(true);
+    expect(fight('wyvern', 250, false).won).toBe(false);
+    // fifty levels on it is a comfortable fight, even without them
+    expect(fight('wyvern', 300, false).won).toBe(true);
   }, 120000);
 });
