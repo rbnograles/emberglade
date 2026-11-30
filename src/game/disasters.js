@@ -2,63 +2,84 @@ import { hash2 } from '../core/noise.js';
 import { LORE, withinReach } from './mythics.js';
 import { ENEMY_KINDS, bodyOf, reachOf } from './game.js';
 import { BOUNTY } from './quests.js';
-import { roomNear } from './territories.js';
 import { OBJECTS } from '../world/objects.js';
 import { TOP_LEVEL } from '../world/worldstate.js';
-import { floorFor, floorBelow } from '../world/floors.js';
+import { giantStep, giantClear, smashable, natural, SMASH_HITS } from './giants.js';
 
-// A giant steps up a cliff of three and down one of six; and a blow reaches three up or down.
-const GIANT_STEP = { up: 3, down: 6, height: 0 };
-const GIANT_REACH_HEIGHT = 3;
+export { SMASH_HITS };
+const GIANT_REACH_HEIGHT = 3; // a blow reaches three up or down
 
-// Disasters: every few days a great creature leaves its territory at dusk and attacks the castle or
-// village nearest the player. It smashes what stands in its way and strikes whoever is near; towers
-// and guards do little to it. Killed, it pays a bounty; at dawn it goes home either way. Whatever of
-// the place it broke is rebuilt three days later.
-export const FIRST_DISASTER = 7; // the day of the first
-export const DISASTER_REACH = 250; // tiles: the place is the nearest castle or village this close to the player
-const DISASTER_FROM = 600; // tiles: the attacker keeps a territory this close to the place
-export const DISASTER_NEAR = 60; // tiles: the creature is at the place while the player is this close to it
-export const SMASH_HITS = 3; // blows to bring down one piece
-const SMASH_EVERY = 1.3, STUCK = 0.4; // seconds between blows, and held up this long before it starts
-export const OFFSCREEN_BREAKS = 20; // pieces down by dawn when nobody came
+// The monthly breakout. The great creatures keep to their territories, held there by a field that
+// weakens once a month. Three days before it gives way the world is warned: which creature will break
+// loose, and the castle nearest its territory that it will march on. At dusk on the day it breaks out
+// and walks straight for that castle, wrecking every village in its path on the way. It smashes what
+// stands in its way and strikes whoever is near; towers and guards do little to it. The march goes on
+// whether anyone is there to see it or not. Killed, it pays a bounty; otherwise, once it has battered
+// the castle a while, it goes home. Whatever of a place it broke is rebuilt three days later.
+export const BREAKOUT_EVERY = 30; // days: a month
+export const FIRST_DISASTER = 30; // the day of the first
+export const WARN_DAYS = 3; // the world is warned this many days before
+export const BREAKOUT_FROM = 600; // tiles: the creature keeps a territory this close to the player
+export const CASTLE_REACH = 2400; // tiles: it marches on the nearest castle to its territory within this
+export const PATH_WIDTH = 10; // tiles: a village whose edge is this close to its line of march is in its path
+export const MARCH_TIME = 240; // seconds: unseen, its whole march takes no longer than this
+export const VILLAGE_STAY = 60; // seconds it spends wrecking each village on its way
+export const CASTLE_STAY = 120; // seconds it batters the castle before it goes home
+export const VILLAGE_BREAKS = 10; // pieces a village loses when nobody is there to see
+export const OFFSCREEN_BREAKS = 20; // pieces the castle loses when nobody is there to see
+export const DISASTER_NEAR = 60; // tiles: the creature is there to be seen while the player is this close to it
 export const REBUILD_DAYS = 3;
 export const DEFENDER_SHARE = 0.2; // towers and guards do a fifth of their damage to a great creature
+// seconds between blows on a piece it stands and batters: a piece every six seconds, the same as it
+// breaks with nobody there to see, so that watching it costs a place no more than leaving it alone
+const BATTER_EVERY = 2;
 const DUSK = 0.56;
 // Defending a place is rewarded. Whoever brings its creature down is paid the bounty; whoever did a
 // fair share of the damage is paid that share of it; and whoever was there (dealt a fair share, or
-// stood guard by the place long enough) is thanked besides, with half the bounty's coins and a
-// quarter of its experience for every piece still standing, and gold from a castle's king. A castle
-// saved forgives the player whatever they have done to it (law.js). And a place watched over through
-// the night loses that much less by dawn than one nobody came to.
+// stood guard near the creature long enough) is thanked besides, with half the bounty's coins and a
+// quarter of its experience for every piece still standing, and gold from the castle's king. The castle
+// saved forgives the player whatever they have done to it (law.js).
 export const FAIR_SHARE = 0.1; // of the damage the creature took
-export const STOOD_GUARD = 30; // seconds near the place while its creature is there
-export const NIGHT_WATCH = 120; // seconds of standing guard that spare the place everything nobody stopped
+export const STOOD_GUARD = 30; // seconds near the creature while it is out
 export const KING_GOLD = { common: 1, rare: 1, unique: 2, legendary: 3, mythical: 4, absolute: 6 }; // gold bars
 
-// What a great creature can bring down: anything solid on the ground, but never a chest with things in it.
-const smashable = (o) => !!o && !o.items?.some(Boolean) && o.t !== 'lostbag' &&
-  !!(OBJECTS[o.t]?.block || OBJECTS[o.t]?.door || OBJECTS[o.t]?.solid || o.t === 'gate');
+const STAGES = ['march', 'wreck'];
+const stayOf = (s) => (s.kind === 'castle' ? CASTLE_STAY : VILLAGE_STAY);
+const quotaOf = (s) => (s.kind === 'castle' ? OFFSCREEN_BREAKS : VILLAGE_BREAKS);
+// a place on its way, as the raid remembers it
+const stopOf = (st) => ({ key: st.key, name: st.name, kind: st.kind, x: st.x + 0.5, z: st.z + 0.5, radius: st.radius ?? 20 });
+const finite = (...v) => v.every(Number.isFinite);
+const validStop = (s) => !!s && typeof s.key === 'string' && typeof s.name === 'string' && (s.kind === 'village' || s.kind === 'castle') && finite(s.x, s.z, s.radius);
+const great = (c) => !!c && typeof c.kind === 'string' && !!ENEMY_KINDS[c.kind] && typeof c.territory === 'string' && typeof c.place === 'string' && finite(c.from?.x, c.from?.z);
 
 export class Disasters {
   constructor(game, saved) {
     this.game = game;
     this.next = Number.isFinite(saved?.next) ? saved.next : Math.max(FIRST_DISASTER, game.day + 1);
-    const c = saved?.current;
-    this.current = c && typeof c.kind === 'string' && ENEMY_KINDS[c.kind] && typeof c.place === 'string' && typeof c.territory === 'string' &&
-      [c.x, c.z, c.hp, c.broken, c.from?.x, c.from?.z].every(Number.isFinite) ? { ...c, from: { ...c.from } } : null;
+    // the one the world has been warned of
+    const c = saved?.coming;
+    this.coming = great(c) && finite(c.day, c.x, c.z) ? { ...c, from: { ...c.from } } : null;
+    // the one on the march; an older save's disaster (with no route) is let go
+    const d = saved?.current;
+    this.current = great(d) && Array.isArray(d.stops) && d.stops.length && d.stops.every(validStop) && Number.isInteger(d.stop) &&
+      d.stop >= 0 && d.stop < d.stops.length && STAGES.includes(d.stage) &&
+      finite(d.x, d.z, d.hp, d.max, d.pace, d.stay, d.unseen, d.here, d.broken, d.quota)
+      ? { ...d, from: { ...d.from }, stops: d.stops.map((s) => ({ ...s })) } : null;
     this.ruins = (Array.isArray(saved?.ruins) ? saved.ruins : [])
       .filter((r) => Number.isInteger(r?.x) && Number.isInteger(r?.z) && Number.isFinite(r?.day)).map((r) => ({ x: r.x, z: r.z, day: r.day }));
     this.hits = new Map(); // "x,z" -> blows a piece can still take
+    this.pieces = new Map(); // a settlement's key -> its pieces a giant can bring down, as [x, z]
   }
 
-  toJSON() { return { next: this.next, current: this.current, ruins: this.ruins }; }
+  toJSON() { return { next: this.next, coming: this.coming, current: this.current, ruins: this.ruins }; }
 
-  // The settlement the current disaster is at.
-  place() {
-    const [cx, cz] = this.current.place.split(',').map(Number);
+  settlement(key) {
+    const [cx, cz] = key.split(',').map(Number);
     return this.game.gen.settlementFor(cx, cz);
   }
+
+  // The castle the current breakout marches on.
+  place() { return this.settlement(this.current.place); }
 
   creature() { return this.game.enemies.find((e) => e.disaster) ?? null; }
 
@@ -67,75 +88,234 @@ export class Disasters {
 
   tick(dt = 0) {
     const g = this.game;
-    if (!this.current && g.day >= this.next && g.time >= DUSK && g.rules.enemies > 0) this.start();
+    if (!this.current && g.rules.enemies > 0) {
+      if (!this.coming && g.day >= this.next - WARN_DAYS) this.warn();
+      if (this.coming && g.day >= this.coming.day && g.time >= DUSK) this.start();
+    }
     const d = this.current;
     if (!d) return;
-    const p = g.player, e = this.creature(), near = Math.hypot(p.x - d.x, p.z - d.z) <= DISASTER_NEAR;
-    if (near && e) d.stood = (d.stood ?? 0) + dt;
-    if (near && !e) this.arrive();
-    else if (!near && e) g.removeEnemy(e); // its health is kept in `current` by gone()
+    const p = g.player;
+    let e = this.creature();
+    if (e) {
+      d.x = e.x;
+      d.z = e.z;
+    }
+    const near = Math.hypot(p.x - d.x, p.z - d.z) <= DISASTER_NEAR;
+    if (near && !e) e = this.arrive();
+    else if (!near && e) {
+      g.removeEnemy(e); // its health is kept in `current` by gone()
+      e = null;
+    }
+    if (e) d.stood = (d.stood ?? 0) + dt;
+    else this.march(dt);
+    this.advance(dt, !e);
   }
 
-  // Begin one now: the nearest place to the player, and the nearest great creature on land to it.
-  start() {
+  // The creature that is to break loose, and the castle it will march on, are chosen, and the world is
+  // told. When there is none to come, it looks again tomorrow.
+  warn() {
+    const g = this.game, c = this.pick();
+    if (!c) {
+      this.next = g.day + 1 + WARN_DAYS;
+      return null;
+    }
+    this.coming = { ...c, day: Math.max(this.next, g.day + WARN_DAYS) };
+    this.announce();
+    g.emit('disaster', { state: 'warn', disaster: this.coming });
+    return this.coming;
+  }
+
+  // The warning, given when the creature is chosen and again each morning until its night.
+  announce() {
+    const g = this.game, c = this.coming;
+    g.herald(`The field round the ${c.name}'s territory is weakening! It will break loose ${Disasters.when(c.day - g.day)} and march on ${c.placeName}`);
+  }
+
+  static when(days) { return days <= 0 ? 'tonight' : days === 1 ? 'tomorrow night' : `in ${days} days`; }
+
+  // One at random of the great creatures on land within BREAKOUT_FROM of the player that are alive, have
+  // a castle within reach and that the player can face (see withinReach), as what `coming` holds bar its
+  // day; or null when there is none.
+  pick() {
     const g = this.game, p = g.player;
-    this.next = g.day + 1; // if nothing comes of it, try again tomorrow
-    const dist = (a, x, z) => Math.hypot(a.x - x, a.z - z);
-    const place = g.gen.settlementsNear(p.x, p.z, DISASTER_REACH).sort((a, b) => dist(a, p.x, p.z) - dist(b, p.x, p.z))[0];
-    if (!place) return null;
-    const out = new Set(g.enemies.filter((e) => e.home).map((e) => e.home));
-    // the nearest of those within the player's reach (see withinReach)
-    const t = withinReach(g.territories.near(place.x, place.z, DISASTER_FROM).filter((x) => !x.sea && g.territories.alive(x) && !out.has(x.key)), g.progress.level)
-      .sort((a, b) => dist(a, place.x, place.z) - dist(b, place.x, place.z))[0];
-    if (!t) return null;
-    const max = ENEMY_KINDS[t.kind].hp, name = LORE[t.kind].name;
-    this.current = {
-      place: place.key, placeName: place.name, name, kind: t.kind, territory: t.key, x: place.x + 0.5, z: place.z + 0.5,
-      from: { x: t.x, z: t.z }, hp: Math.min(max, g.territories.wounds[t.key] ?? max), broken: 0, dealt: 0, stood: 0,
+    const sites = g.territories.near(p.x, p.z, BREAKOUT_FROM).filter((t) => !t.sea && g.territories.alive(t))
+      .map((t) => ({ ...t, castle: this.castleFor(t) })).filter((t) => t.castle);
+    const list = withinReach(sites, g.progress.level);
+    if (!list.length) return null;
+    const t = list[Math.min(list.length - 1, Math.floor(hash2(g.day, 29, g.seed) * list.length))];
+    return {
+      kind: t.kind, name: LORE[t.kind].name, territory: t.key, from: { x: t.x, z: t.z },
+      place: t.castle.key, placeName: t.castle.name, x: t.castle.x + 0.5, z: t.castle.z + 0.5,
     };
-    this.current.max = this.current.hp; // what it came with, against which the player's share is reckoned
-    g.toast(`The ${name} has left its territory and is marching on ${place.name}! Defend it before dawn`);
-    g.emit('disaster', { state: 'start', disaster: this.current });
-    return this.current;
   }
 
-  // The player is near: it comes up out of the country on the side its home lies.
+  // The castle nearest a territory, within CASTLE_REACH; or null.
+  castleFor(t) {
+    const away = (s) => Math.hypot(s.x - t.x, s.z - t.z);
+    return this.game.gen.settlementsNear(t.x, t.z, CASTLE_REACH).filter((s) => s.kind === 'castle').sort((a, b) => away(a) - away(b))[0] ?? null;
+  }
+
+  // The places on its way from `from` to the castle: every village whose edge is within PATH_WIDTH of its
+  // line of march, in the order it comes to them, and last the castle.
+  route(from, castle) {
+    const bx = castle.x + 0.5, bz = castle.z + 0.5, len = Math.hypot(bx - from.x, bz - from.z) || 1;
+    const ux = (bx - from.x) / len, uz = (bz - from.z) / len;
+    const on = this.game.gen.settlementsNear((from.x + bx) / 2, (from.z + bz) / 2, len / 2 + PATH_WIDTH + 40)
+      .filter((s) => s.kind === 'village').map((s) => {
+        const sx = s.x + 0.5 - from.x, sz = s.z + 0.5 - from.z;
+        return { s, along: sx * ux + sz * uz, off: Math.abs(sx * uz - sz * ux) };
+      })
+      .filter((v) => v.along > 0 && v.along < len && v.off <= (v.s.radius ?? 20) + PATH_WIDTH)
+      .sort((a, b) => a.along - b.along);
+    return [...on.map((v) => stopOf(v.s)), stopOf(castle)];
+  }
+
+  // The field gives way: the creature the world was warned of breaks loose and sets off (or one chosen
+  // now, when none was). Returns the breakout, or null when none comes: none to come, or the creature
+  // was slain before its night.
+  start() {
+    const g = this.game, c = this.coming ?? this.pick();
+    this.coming = null;
+    this.next = g.day + BREAKOUT_EVERY;
+    if (!c) return null;
+    const t = g.territories.byKey(c.territory), castle = this.settlement(c.place);
+    if (!t || !castle) return null;
+    if (!g.territories.alive(t)) {
+      g.herald(`With the ${c.name} slain, the field round its territory holds. ${c.placeName} is safe this month`);
+      return null;
+    }
+    const stops = this.route(t, castle), max = ENEMY_KINDS[t.kind].hp, hp = Math.min(max, g.territories.wounds[t.key] ?? max);
+    let length = 0, at = t;
+    for (const s of stops) {
+      length += Math.hypot(s.x - at.x, s.z - at.z);
+      at = s;
+    }
+    const d = (this.current = {
+      kind: t.kind, name: c.name, territory: t.key, from: { x: t.x, z: t.z }, place: castle.key, placeName: castle.name,
+      stops, stop: 0, stage: 'march', stay: 0, unseen: 0, here: 0, x: t.x, z: t.z,
+      pace: Math.max(ENEMY_KINDS[t.kind].speed, length / MARCH_TIME), hp, max: hp, // max: what it came with, against which the player's share is reckoned
+      broken: 0, dealt: 0, stood: 0, quota: stops.reduce((n, s) => n + quotaOf(s), 0),
+    });
+    // out in its territory already, with the player there to see: it goes just as it is
+    const e = g.territories.out(t);
+    if (e) {
+      e.disaster = true;
+      Object.assign(d, { x: e.x, z: e.z, hp: e.hp, max: e.hp });
+    }
+    const via = stops.length > 1 ? `, through ${stops.slice(0, -1).map((s) => s.name).join(', ')}` : '';
+    g.herald(`The ${c.name} has broken loose and is marching on ${castle.name}${via}! Defend it`);
+    g.emit('disaster', { state: 'start', disaster: d });
+    return d;
+  }
+
+  // The player has come near: there it is, wherever its march has brought it.
   arrive() {
-    const g = this.game, d = this.current, st = this.place();
-    const len = Math.hypot(d.from.x - d.x, d.from.z - d.z) || 1, out = (st?.radius ?? 20) + 8;
-    const spot = roomNear(g, d.x + ((d.from.x - d.x) / len) * out, d.z + ((d.from.z - d.z) / len) * out, d.kind, 0);
-    if (!spot) return null;
-    const e = g.spawnEnemy(spot[0], spot[1], d.kind);
-    Object.assign(e, { home: d.territory, disaster: true, hp: d.hp });
-    return e;
-  }
-
-  // Can it stand here? Only water and lava stop it; ledges and cliffs do not.
-  clear(x, z, body) { return !this.game.blocked(x, z, body, true) && !this.game.gen.tile(Math.floor(x), Math.floor(z)).lava; }
-
-  // The piece nearest in front of it, within its reach, that it can bring down; or null.
-  inTheWay(e, ux, uz, body) {
-    const g = this.game, r = Math.ceil(body + 1.6);
-    let best = null, score = 0.2;
-    for (let tz = Math.floor(e.z) - r; tz <= Math.floor(e.z) + r; tz++) {
-      for (let tx = Math.floor(e.x) - r; tx <= Math.floor(e.x) + r; tx++) {
-        if (!smashable(g.world.get(tx, tz))) continue;
-        const ox = tx + 0.5 - e.x, oz = tz + 0.5 - e.z, od = Math.hypot(ox, oz) || 0.01;
-        if (od > body + 1.6) continue;
-        const s = (ox * ux + oz * uz) / od - od * 0.05;
-        if (s > score) {
-          best = { x: tx, z: tz };
-          score = s;
-        }
+    const g = this.game, d = this.current, body = bodyOf(d.kind);
+    for (let ring = 0; ring <= 8; ring++) {
+      const n = Math.max(1, ring * 6);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2, x = d.x + Math.cos(a) * ring, z = d.z + Math.sin(a) * ring;
+        if (!giantClear(g, x, z, body)) continue;
+        const e = g.spawnEnemy(x, z, d.kind);
+        Object.assign(e, { home: d.territory, disaster: true, hp: d.hp });
+        return e;
       }
     }
-    return best;
+    return null;
   }
 
-  // Each frame, for the creature of the disaster: strike whoever is in reach, and make for the
-  // middle of the place (or for whoever is close), smashing through what is in the way.
+  // Unseen, it goes on toward the next place on its way, over everything, at its pace.
+  march(dt) {
+    const d = this.current;
+    if (d.stage !== 'march') return;
+    const s = d.stops[d.stop], dx = s.x - d.x, dz = s.z - d.z, dist = Math.hypot(dx, dz);
+    if (dist < 0.01) return;
+    const step = Math.min(dist, d.pace * dt);
+    d.x += (dx / dist) * step;
+    d.z += (dz / dist) * step;
+  }
+
+  // It comes to the place it is making for, and leaves once its time there is up. unseen: nobody is
+  // there to see it, this moment.
+  advance(dt, unseen) {
+    const d = this.current, s = d.stops[d.stop];
+    if (d.stage === 'march') {
+      if (Math.hypot(s.x - d.x, s.z - d.z) > s.radius) return;
+      Object.assign(d, { stage: 'wreck', stay: stayOf(s), unseen: 0, here: 0 });
+      this.game.emit('disaster', { state: 'arrive', disaster: d });
+      return;
+    }
+    d.stay -= dt;
+    if (unseen) d.unseen += dt;
+    if (d.stay <= 0) this.leave();
+  }
+
+  // Its time at a place is up. What nobody saw it break there is down by now, in proportion to the time
+  // nobody watched; and it goes on to the next place, or home from the castle.
+  leave() {
+    const d = this.current, s = d.stops[d.stop];
+    this.breakAway(s, Math.round((quotaOf(s) - d.here) * Math.min(1, d.unseen / stayOf(s))));
+    d.stop++;
+    d.stage = 'march';
+    if (d.stop >= d.stops.length) this.goHome();
+  }
+
+  // Done with the castle: it goes back to its territory, with whatever wounds it has.
+  goHome() {
+    const g = this.game, d = this.current, e = this.creature(), r = this.reward(false, e?.hp ?? d.hp);
+    if (e) g.removeEnemy(e); // home, with its wounds (see Territories.gone)
+    else if (d.hp < ENEMY_KINDS[d.kind].hp) g.territories.wounds[d.territory] = d.hp;
+    g.toast(`The ${d.name} has gone back to its territory. ${d.placeName} will rebuild${r ? `. For holding the line:${Disasters.thanks(r)}` : ''}`);
+    this.finish();
+  }
+
+  // The player slept or fainted through it: the rest of its march is done, unseen.
+  resolve() {
+    const d = this.current;
+    while (this.current) {
+      const s = d.stops[d.stop];
+      if (d.stage === 'march') Object.assign(d, { x: s.x, z: s.z, stage: 'wreck', stay: stayOf(s), unseen: 0, here: 0 });
+      d.unseen += Math.max(0, d.stay);
+      d.stay = 0;
+      this.leave();
+    }
+  }
+
+  // A sentence for the HUD's list, { what, state }, while one is coming or on the march; or null.
+  hudLine() {
+    const g = this.game, c = this.coming, d = this.current;
+    if (d) {
+      const s = d.stops[d.stop], at = d.stage === 'wreck';
+      const what = at && s.kind === 'village' ? `The ${d.name} is wrecking ${s.name} on its way to ${d.placeName}`
+        : at ? `The ${d.name} is attacking ${d.placeName}` : `The ${d.name} is marching on ${d.placeName}${s.kind === 'village' ? `. ${s.name} lies in its path` : ''}`;
+      return { what: `${what}. Defend it for a reward`, state: 'defend' };
+    }
+    if (c) return { what: `The ${c.name} will break loose ${Disasters.when(c.day - g.day)} and march on ${c.placeName}`, state: c.day - g.day > 0 ? `in ${c.day - g.day}d` : 'tonight' };
+    return null;
+  }
+
+  // The standing piece of the place it is wrecking nearest to it, looked for afresh once a second.
+  pieceNear(e, dt) {
+    const g = this.game, d = this.current;
+    if ((e.look = (e.look ?? 0) - dt) > 0 && e.piece && smashable(g.world.get(e.piece[0], e.piece[1]))) return e.piece;
+    e.look = 1;
+    const st = this.settlement(d.stops[d.stop].key);
+    let best = null, far = Infinity;
+    for (const pc of st ? this.piecesOf(st) : []) {
+      const pd = Math.hypot(pc[0] + 0.5 - e.x, pc[1] + 0.5 - e.z);
+      if (pd < far && smashable(g.world.get(pc[0], pc[1]))) {
+        best = pc;
+        far = pd;
+      }
+    }
+    return (e.piece = best);
+  }
+
+  // Each frame, for the creature of the breakout: strike whoever is in reach, and make for the next
+  // place on its way (or for whoever is close), smashing through what is in the way. At a place, it
+  // batters the piece of it nearest to it.
   move(e, dt) {
-    const g = this.game, d = this.current, spec = ENEMY_KINDS[e.kind], body = bodyOf(e.kind), reach = reachOf(e.kind), p = g.player;
+    const g = this.game, d = this.current, spec = ENEMY_KINDS[e.kind], reach = reachOf(e.kind), p = g.player;
     if (!d) return;
     e.cool -= dt;
     e.strike = Math.max(0, (e.strike ?? 0) - dt);
@@ -161,46 +341,35 @@ export class Disasters {
       if (foe === p) g.hurt(spec.damage * g.rules.enemyDamage, e);
       else g.villagers.hurt(foe, spec.damage);
     }
-    const goal = best < 10 ? foe : d, dx = goal.x - e.x, dz = goal.z - e.z, dist = Math.hypot(dx, dz);
     e.moving = false;
-    if (dist < reach * 0.7) return;
-    const ux = dx / dist, uz = dz / dist, step = spec.speed * (e.slow > 0 ? 0.5 : 1) * dt;
-    e.dir = Math.atan2(-uz, ux);
-    if (this.clear(e.x + ux * step, e.z + uz * step, body)) {
-      e.x += ux * step;
-      e.z += uz * step;
-      e.moving = true;
-      e.held = 0;
-    } else {
-      const target = this.inTheWay(e, ux, uz, body);
-      if (target) {
-        e.held = (e.held ?? 0) + dt;
-        if (e.held >= STUCK && (e.smash = (e.smash ?? 0) - dt) <= 0) {
-          e.smash = SMASH_EVERY;
+    let goal = best < 10 ? foe : null;
+    if (!goal && d.stage === 'wreck') {
+      const piece = this.pieceNear(e, dt);
+      if (piece && Math.hypot(piece[0] + 0.5 - e.x, piece[1] + 0.5 - e.z) <= reach + 0.5) {
+        // within its reach: it stands and batters it
+        e.dir = Math.atan2(-(piece[1] + 0.5 - e.z), piece[0] + 0.5 - e.x);
+        if ((e.smash = (e.smash ?? 0) - dt) <= 0) {
+          e.smash = BATTER_EVERY;
           e.strike = 0.35;
-          this.smash(target.x, target.z);
+          this.smash(piece[0], piece[1]);
         }
-      } else {
-        // nothing to break: step round whatever it is (water, the edge of a lake)
-        for (const turn of [0.8, -0.8, 1.6, -1.6]) {
-          const a = Math.atan2(uz, ux) + turn, sx = e.x + Math.cos(a) * step, sz = e.z + Math.sin(a) * step;
-          if (!this.clear(sx, sz, body)) continue;
-          e.x = sx;
-          e.z = sz;
-          e.moving = true;
-          break;
-        }
+        return;
       }
+      if (piece) goal = { x: piece[0] + 0.5, z: piece[1] + 0.5 };
     }
-    const tile = g.gen.tile(Math.floor(e.x), Math.floor(e.z));
-    e.y = floorFor(tile, e.y, GIANT_STEP) ?? floorBelow(tile, e.y, 3);
+    goal ??= d.stops[d.stop];
+    const dx = goal.x - e.x, dz = goal.z - e.z, dist = Math.hypot(dx, dz);
+    if (dist < reach * 0.7) return;
+    const ux = dx / dist, uz = dz / dist;
+    e.dir = Math.atan2(-uz, ux);
+    e.moving = giantStep(g, e, ux, uz, spec.speed * (e.slow > 0 ? 0.5 : 1) * dt, dt);
   }
 
-  // One blow on the piece at (x, z); the last brings it down.
+  // One blow on the piece at (x, z); the last brings it down. A tree or a rock goes at the first.
   smash(x, z) {
     const g = this.game, key = x + ',' + z, o = g.world.get(x, z);
-    if (!o) return;
-    const left = (this.hits.get(key) ?? SMASH_HITS) - 1;
+    if (!smashable(o)) return;
+    const left = natural(g, x, z, o) ? 0 : (this.hits.get(key) ?? SMASH_HITS) - 1;
     g.emit('hit', { x, z, object: o.t, destroyed: left <= 0 });
     if (left > 0) return void this.hits.set(key, left);
     this.hits.delete(key);
@@ -208,7 +377,7 @@ export class Disasters {
   }
 
   // Bring down the piece on the ground here and everything built above it: walls, windows and roofs
-  // on every storey (floors stay). A piece of the settlement's own is remembered, to be rebuilt.
+  // on every storey (floors stay). A piece of a settlement's own is remembered, to be rebuilt.
   breakColumn(x, z) {
     const g = this.game, w = g.world, o = w.get(x, z), planned = !!g.gen.settledCell(x, z)?.obj;
     w.remove(x, z, g.day, planned ? 0 : OBJECTS[o?.t]?.regrow ?? 0);
@@ -219,30 +388,42 @@ export class Disasters {
     }
     if (w.getRoof(x, z)) w.setRoof(x, z, null);
     this.ruins.push({ x, z, day: g.day });
-    if (this.current) this.current.broken++;
+    if (this.current) {
+      this.current.broken++;
+      this.current.here++;
+    }
   }
 
-  // Nobody came: by dawn this many of the place's pieces are down, the same ones for the same night.
-  breakAway(n) {
-    const g = this.game, st = this.place();
-    if (!st || n <= 0) return;
-    const pieces = [];
-    for (const [k, cell] of st.cells) {
-      if (!smashable(cell.obj)) continue;
-      const [dx, dz] = k.split(',').map(Number), x = st.x + dx, z = st.z + dz;
-      if (smashable(g.world.get(x, z))) pieces.push([x, z]);
+  // A settlement's pieces that a giant can bring down, as [x, z], worked out once.
+  piecesOf(st) {
+    if (!this.pieces.has(st.key)) {
+      const list = [];
+      for (const [k, cell] of st.cells) {
+        if (!smashable(cell.obj)) continue;
+        const [dx, dz] = k.split(',').map(Number);
+        list.push([st.x + dx, st.z + dz]);
+      }
+      this.pieces.set(st.key, list);
     }
+    return this.pieces.get(st.key);
+  }
+
+  // Nobody saw: this many of the place's pieces are down, the same ones for the same day.
+  breakAway(s, n) {
+    const g = this.game, st = this.settlement(s.key);
+    if (!st || n <= 0) return;
+    const pieces = this.piecesOf(st).filter(([x, z]) => smashable(g.world.get(x, z)));
     const order = (a) => hash2(a[0], a[1], g.seed + g.day);
     pieces.sort((a, b) => order(a) - order(b));
     for (const [x, z] of pieces.slice(0, n)) this.breakColumn(x, z);
   }
 
-  // Damage the player has done to the creature of the disaster.
+  // Damage the player has done to the creature of the breakout.
   credit(amount) {
     if (this.current && amount > 0) this.current.dealt = (this.current.dealt ?? 0) + amount;
   }
 
-  // The place thanks its defender (see FAIR_SHARE). killed: the player brought its creature down;
+  // The castle thanks its defender (see FAIR_SHARE). killed: the player brought its creature down;
   // left: the health it still has. Pays it out and returns { coins, xp, gold, pardoned }, or null
   // when the player did nothing to earn it.
   reward(killed, left = 0) {
@@ -250,12 +431,14 @@ export class Disasters {
     const taken = Math.max(1, (d.max ?? d.hp) - Math.max(0, left));
     const share = killed ? 1 : Math.min(1, (d.dealt ?? 0) / taken), fair = share >= FAIR_SHARE;
     if (!fair && (d.stood ?? 0) < STOOD_GUARD) return null;
-    const saved = Math.max(0, 1 - d.broken / OFFSCREEN_BREAKS);
+    const saved = Math.max(0, 1 - d.broken / (d.quota || OFFSCREEN_BREAKS));
     const paid = fair ? share : 0, st = this.place(), castle = st?.kind === 'castle';
     const r = {
       coins: Math.round(coins * (paid + 0.5 * saved)), xp: Math.round(xp * (paid + 0.25 * saved)),
-      gold: castle && fair ? KING_GOLD[tier] ?? 1 : 0, pardoned: castle && g.law.pardon(d.place, 'saved'),
+      gold: castle && fair ? KING_GOLD[tier] ?? 1 : 0, pardoned: false,
     };
+    if (!r.coins && !r.xp && !r.gold) return null; // stood by while it was all wrecked: nothing to thank them for
+    r.pardoned = castle && g.law.pardon(d.place, 'saved');
     if (r.coins) g.give('coin', r.coins);
     if (r.gold) g.give('gold_bar', r.gold);
     if (r.xp) g.gainXp(r.xp);
@@ -288,22 +471,15 @@ export class Disasters {
     g.emit('disaster', { state: 'end', disaster: this.current });
     this.current = null;
     this.hits.clear();
-    this.next = g.day + 5 + ((hash2(g.day, 17, g.seed) * 3) | 0);
   }
 
-  // Dawn: a disaster still going ends (what nobody stopped is done by now), and what fell three or
-  // more days ago is rebuilt, unless the player has built something of their own there since.
-  newDay() {
-    const g = this.game, w = g.world, d = this.current;
-    if (d) {
-      const e = this.creature(), left = e?.hp ?? d.hp;
-      const r = this.reward(false, left); // before the dawn's damage: what stood while the player was there
-      this.breakAway(Math.round((OFFSCREEN_BREAKS - d.broken) * (1 - Math.min(1, (d.stood ?? 0) / NIGHT_WATCH))));
-      if (e) g.removeEnemy(e); // home, with its wounds (see Territories.gone)
-      else if (d.hp < ENEMY_KINDS[d.kind].hp) g.territories.wounds[d.territory] = d.hp;
-      g.toast(`The ${d.name} has gone back to its territory. ${d.placeName} will rebuild${r ? `. For holding the line:${Disasters.thanks(r)}` : ''}`);
-      this.finish();
-    }
+  // Dawn. A breakout the player slept or fainted through is over (the natural dawn does not stop one);
+  // the warning of one to come is given again; and what fell three or more days ago is rebuilt, unless
+  // the player has built something of their own there since.
+  newDay(reason = 'natural') {
+    const g = this.game, w = g.world;
+    if (this.current && reason !== 'natural') this.resolve();
+    if (this.coming && !this.current) this.announce();
     this.ruins = this.ruins.filter((r) => {
       if (g.day - r.day < REBUILD_DAYS) return true;
       const key = r.x + ',' + r.z;

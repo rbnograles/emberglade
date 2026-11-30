@@ -349,6 +349,7 @@ function waterWork(dt) {
 }
 game.on((type, data) => {
   if (type === 'toast') hud.toast(data.text);
+  if (type === 'herald') hud.herald(data.text);
   if (type === 'guild') openGuild(game, data.place); // a guild board, used
   if (type === 'guildrank') {
     sfx('goal');

@@ -349,10 +349,10 @@ export class Hud {
     }
     // the jobs taken for villagers, under the goal, and above them a disaster while one lasts and
     // every castle that wants the player, with its stars
-    const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.current;
+    const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.hudLine();
     const wanted = g.law.list.map((w) => `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} is hunting you. Lie low, or pay ${g.law.fine(w.key)} coins to a soldier (F)|${g.law.seen(w.key) ? 'hunted' : 'lying low'}`);
     const tale = g.story.hudLine(); // Hesper's story, above everything else under the goal
-    const lines = [...(tale ? [`${tale.who}|${tale.what}|${tale.state}`] : []), ...(dis ? [`Disaster|The ${dis.name} is attacking ${dis.placeName}. Defend it for a reward|defend`] : []), ...wanted, ...jobs.map((q) => {
+    const lines = [...(tale ? [`${tale.who}|${tale.what}|${tale.state}`] : []), ...(dis ? [`Raid|${dis.what}|${dis.state}`] : []), ...wanted, ...jobs.map((q) => {
       const [done, of] = g.quests.progress(q);
       const state = q.type === 'deliver' || q.type === 'cargo' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
@@ -382,7 +382,7 @@ export class Hud {
         from.textContent = who;
         text.textContent = what;
         at.textContent = state;
-        row.className = state === 'defend' || state === 'hunted' || state === 'lying low' ? 'danger' : state.startsWith('done') ? 'ready' : '';
+        row.className = who === 'Raid' || state === 'hunted' || state === 'lying low' ? 'danger' : state.startsWith('done') ? 'ready' : '';
         if (id) {
           // a job: click it to see where to go
           row.dataset.id = id;
@@ -538,5 +538,18 @@ export class Hud {
     while (box.children.length > 6) box.firstChild.remove();
     setTimeout(() => el.classList.add('out'), 2200);
     setTimeout(() => el.remove(), 2700);
+  }
+
+  // News for the whole world, large across the top of the screen for several seconds; a newer one
+  // takes the place of the last.
+  herald(text) {
+    const el = $('herald');
+    if (!el) return;
+    el.textContent = touchWords(text);
+    el.classList.remove('on');
+    void el.offsetWidth; // start the fade in again even if one was showing
+    el.classList.add('on');
+    clearTimeout(this.heraldTimer);
+    this.heraldTimer = setTimeout(() => el.classList.remove('on'), 7000);
   }
 }
