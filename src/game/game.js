@@ -45,6 +45,8 @@ import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals } from './goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
 import { campFor, campAtSpot, friendlyGround, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
+import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
+import { Twelve } from './twelve.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
 import { Titles, checkTitleUnlocks } from './titles.js';
 
@@ -281,6 +283,9 @@ export class Game {
       ? campAtSpot(this.gen, spot.x, spot.z)
       : campFor(this.gen, (x, z) => this.clearOfGreatCreatures(x, z)));
     this.story = new Story(this, made?.mode, save?.story);
+    // the Twelve's sites: where the save kept them, else planned from the seed (clear of the great creatures)
+    this.gen.setTwelve(sitesFor(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, TWELVE_CLEAR.territories).length, save?.twelve?.sites));
+    this.twelve = new Twelve(this, save?.twelve); // the guardians of the seals, and the seals taken
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX', guildRank: save?.guild?.rank });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
     this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to EX, and its boards
@@ -370,9 +375,11 @@ export class Game {
     return this.wildSpawn();
   }
 
-  // Far enough from every great creature's ground to start or camp there.
+  // Far enough from every great creature's ground (a territory, or a site of the Twelve) to start or camp there.
   clearOfGreatCreatures(x, z) {
-    return !this.territories.near(x, z, CAMP_CLEAR_OF_TERRITORY).length;
+    if (this.territories.near(x, z, CAMP_CLEAR_OF_TERRITORY).length) return false;
+    for (const s of this.gen.twelve?.values() ?? []) if (Math.hypot(s.x - x, s.z - z) < CAMP_CLEAR_OF_TERRITORY) return false;
+    return true;
   }
 
   // A friendly place in the wild: gentle lowland with trees close by and fresh water not far off.
@@ -547,7 +554,7 @@ export class Game {
       seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
-      territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(),
+      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
@@ -2513,6 +2520,7 @@ export class Game {
   // Why the aimed piece cannot be mined, in words for the player; null when it can.
   mineProblem(block) {
     if (this.gen.campAt(block.x, block.z)) return "Leave Hesper's camp be: the ground is hers";
+    if (this.gen.twelveAt(block.x, block.z)) return 'This is the ground of a seal: it will not be dug';
     const { x, z } = block, [y0, y1] = this.pieceAt(block), t = this.gen.tile(x, z);
     if (!this.blockInReach(x, z, y0, y1)) return 'Too far away: step closer';
     if (y1 <= BEDROCK) return 'This rock will not break';
@@ -2745,6 +2753,7 @@ export class Game {
     if (!PLACEABLE[this.held?.id]) return null;
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z), p = this.player, w = this.world;
     if (this.gen.campAt(x, z)) return "Leave Hesper's camp be: the ground is hers";
+    if (this.gen.twelveAt(x, z)) return 'This is the ground of a seal: nothing is built on it';
     if (!this.blockInReach(x, z, y, y + BLOCK)) return 'Too far away: step closer';
     if (y + BLOCK > BUILD_TOP) return 'That is as high as the ground can be built';
     if ((t.water && !t.flooded) || t.lava || t.ice) return 'It cannot stand on water';
@@ -2802,7 +2811,7 @@ export class Game {
     const w = this.world;
     const def = this.held ? ITEMS[this.held.id] : null;
     const obj = w.getAt(tx, tz, level);
-    if (obj?.fixed) return void this.toast("That is Hesper's. Leave it be");
+    if (obj?.fixed) return void this.toast(obj.t === 'seal_stone' || obj.t === 'standing_stone' ? 'The stone will not move' : "That is Hesper's. Leave it be");
     const tile = this.gen.tile(tx, tz);
     this.emit('swing', { x: tx, z: tz });
 
@@ -3348,6 +3357,7 @@ export class Game {
       return true;
     }
     if (obj.t === 'ruin_hearth') return this.restoreRuin(tx, tz);
+    if (obj.t === 'seal_stone') return this.twelve.useStone(obj.guardian);
     if (OBJECTS[obj.t].hoard) {
       // a one-time treasure: it is gone for good once opened. A chest pays out by its tier.
       this.world.setAt(tx, tz, level, { t: OBJECTS[obj.t].opens ?? 'empty' });
@@ -3409,6 +3419,7 @@ export class Game {
     this.world.newDay(this.day);
     this.world.spreadGlow(this.player.x, this.player.z);
     this.territories.newDay();
+    this.twelve.newDay();
     this.disasters.newDay(reason); // after the territories: a creature going home from a disaster keeps its wounds a day
     this.raids.newDay(reason);
     this.story.dawn();
@@ -4490,11 +4501,11 @@ export class Game {
 
   // ---- the tank: its blade and its gun (the numbers are in tank.js) ----
   // Ground that neither the blade nor a shell touches: water, lava and ice; the ground of a
-  // settlement or of Hesper's camp; and any tile with something built on it, on any storey or in the rock, or with
+  // settlement, of Hesper's camp or of a seal; and any tile with something built on it, on any storey or in the rock, or with
   // something set down there that is not wild growth.
   sparedGround(x, z) {
     const t = this.gen.tile(x, z), w = this.world;
-    if (t.water || t.lava || t.ice || this.gen.settlementAt(x, z) || this.gen.campAt(x, z)) return true;
+    if (t.water || t.lava || t.ice || this.gen.settlementAt(x, z) || this.gen.campAt(x, z) || this.gen.twelveAt(x, z)) return true;
     const obj = w.get(x, z);
     if (obj && !crushable(obj)) return true;
     if (w.getFloor(x, z) || w.getRoof(x, z) || w.seatsAt(x, z).length) return true;
@@ -4738,6 +4749,7 @@ export class Game {
     this.law.tick(dt);
     this.quests.tick(dt);
     this.story.tick(dt);
+    this.twelve.tick(dt);
     this.guide.tick(dt);
     this.territories.tick(dt);
     this.disasters.tick(dt);

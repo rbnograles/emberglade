@@ -222,3 +222,145 @@ describe("the Twelve's sites", () => {
     for (const id of TWELVE_ORDER) expect([again.get(id).x, again.get(id).z]).toEqual([sites.get(id).x + 1, sites.get(id).z]);
   });
 });
+
+const game = async (extra = {}) => {
+  const { Game } = await import('../src/game/game.js');
+  return new Game(null, { seed: 1, mode: 'story', ...extra });
+};
+const stand = (g, site, off = 0) => Object.assign(g.player, { x: site.x + 0.5 + off, z: site.z + 0.5 });
+const guardian = (g, id) => g.enemies.find((e) => e.home === 'twelve:' + id);
+
+describe('the guardians', () => {
+  it('wake within 32 tiles of their site and not beyond', { timeout: 60000 }, async () => {
+    const { TWELVE_WAKE } = await import('../src/game/twelve.js');
+    const g = await game(), s = g.gen.twelve.get('griffin');
+    stand(g, s, TWELVE_WAKE + 6);
+    g.twelve.tick(1);
+    expect(guardian(g, 'griffin')).toBeUndefined();
+    stand(g, s, TWELVE_WAKE - 4);
+    g.twelve.wait = 0;
+    g.twelve.tick(1);
+    expect(guardian(g, 'griffin')).toBeTruthy();
+    g.twelve.wait = 0;
+    g.twelve.tick(1);
+    expect(g.enemies.filter((e) => e.home === 'twelve:griffin').length).toBe(1);
+    // it keeps to its site as a territory's creature does
+    expect(g.territories.byKey('twelve:griffin')).toMatchObject({ x: s.x + 0.5, z: s.z + 0.5, kind: 'griffin', tier: 'mythical' });
+  });
+
+  it('never come back once slain, and leave their stone open', { timeout: 60000 }, async () => {
+    const g = await game(), s = g.gen.twelve.get('griffin');
+    stand(g, s, 20);
+    g.twelve.tick(1);
+    const e = guardian(g, 'griffin');
+    e.hp = 0;
+    g.removeEnemy(e);
+    expect(g.twelve.slain.has('griffin')).toBe(true);
+    expect(g.twelve.open('griffin')).toBe(true);
+    expect(g.world.get(s.x, s.z)).toMatchObject({ t: 'seal_stone', look: 'open' });
+    for (let d = 0; d < 30; d++) g.startDay('sleep');
+    g.twelve.wait = 0;
+    g.twelve.tick(1);
+    expect(guardian(g, 'griffin')).toBeUndefined();
+  });
+
+  it('keep their wounds until dawn', { timeout: 60000 }, async () => {
+    const g = await game(), s = g.gen.twelve.get('griffin');
+    stand(g, s, 20);
+    g.twelve.tick(1);
+    const e = guardian(g, 'griffin');
+    e.hp = 1000;
+    g.removeEnemy(e);
+    expect(g.twelve.wounds.griffin).toBe(1000);
+    g.twelve.wait = 0;
+    g.twelve.tick(1);
+    expect(guardian(g, 'griffin').hp).toBe(1000);
+    g.startDay('sleep');
+    expect(g.twelve.wounds).toEqual({});
+  });
+});
+
+describe('the seals', () => {
+  it('can be taken once, and only after the guardian has fallen', { timeout: 60000 }, async () => {
+    const g = await game(), s = g.gen.twelve.get('sphinx'), toasts = [];
+    g.toast = (t) => toasts.push(t);
+    g.twelve.useStone('sphinx');
+    expect(toasts.at(-1)).toBe('The Sphinx will not let you near the Seal of Silence');
+    expect(g.twelve.useWord('sphinx')).not.toBe('Take the seal');
+    g.twelve.slain.add('sphinx');
+    expect(g.twelve.useWord('sphinx')).toBe('Take the seal');
+    g.twelve.useStone('sphinx');
+    expect(toasts.at(-1)).toBe('You have taken the Seal of Silence (1/12)');
+    expect(g.twelve.taken).toEqual(['sphinx']);
+    expect(g.world.get(s.x, s.z)).toMatchObject({ look: 'dark' });
+    g.twelve.useStone('sphinx');
+    expect(toasts.at(-1)).toBe('The stone is dark. Its seal is in your keeping.');
+    expect(g.twelve.taken).toEqual(['sphinx']);
+  });
+
+  it('are all open in a world with no hostile creatures, and no guardian wakes', { timeout: 60000 }, async () => {
+    const g = await game();
+    g.rules.enemies = false;
+    const s = g.gen.twelve.get('griffin');
+    stand(g, s, 10);
+    g.twelve.tick(1);
+    expect(guardian(g, 'griffin')).toBeUndefined();
+    for (const id of TWELVE_ORDER) expect(g.twelve.open(id)).toBe(true);
+  });
+
+  it('are taken by Use on the stone', { timeout: 60000 }, async () => {
+    const g = await game(), s = g.gen.twelve.get('griffin');
+    g.twelve.slain.add('griffin');
+    stand(g, s, 1.5);
+    expect(g.interact(s.x, s.z)).toBe(true);
+    expect(g.twelve.taken).toEqual(['griffin']);
+  });
+
+  it('lie on ground that cannot be dug, built on or broken', { timeout: 60000 }, async () => {
+    const g = await game(), s = g.gen.twelve.get('griffin');
+    expect(g.mineProblem({ x: s.x + 2, z: s.z, y: s.h - 0.5 })).toMatch(/seal/i);
+    expect(g.sparedGround(s.x + 3, s.z)).toBe(true);
+    expect(g.clearOfGreatCreatures(s.x + 20, s.z)).toBe(false);
+  });
+});
+
+describe('the sites are revealed', () => {
+  it('on coming within 60 tiles', { timeout: 60000 }, async () => {
+    const { TWELVE_REVEAL } = await import('../src/game/twelve.js');
+    const g = await game(), s = g.gen.twelve.get('leshy');
+    stand(g, s, TWELVE_REVEAL + 10);
+    g.twelve.tick(1);
+    expect(g.twelve.revealed.has('leshy')).toBe(false);
+    stand(g, s, TWELVE_REVEAL - 5);
+    g.twelve.wait = 0;
+    g.twelve.tick(1);
+    expect(g.twelve.revealed.has('leshy')).toBe(true);
+  });
+});
+
+describe('saving the Twelve', () => {
+  it('loads a saved twelve back as it was', { timeout: 60000 }, async () => {
+    const { Game } = await import('../src/game/game.js');
+    const g = await game();
+    g.twelve.revealed.add('griffin');
+    g.twelve.slain.add('griffin');
+    g.twelve.take('griffin');
+    g.twelve.wounds.kitsune = 500;
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    expect(Object.keys(saved.twelve.sites)).toEqual(TWELVE_ORDER);
+    const copy = new Game(saved);
+    expect(copy.twelve.toJSON()).toEqual(g.twelve.toJSON());
+    expect([...copy.gen.twelve.values()].map((s) => [s.x, s.z])).toEqual([...g.gen.twelve.values()].map((s) => [s.x, s.z]));
+    const s = copy.gen.twelve.get('griffin');
+    expect(copy.world.get(s.x, s.z)).toMatchObject({ look: 'dark' });
+  });
+
+  it('upgrades a save from before the Twelve: the sites are planned on load', { timeout: 60000 }, async () => {
+    const { Game } = await import('../src/game/game.js');
+    const g = await game(), sites = [...g.gen.twelve.values()].map((s) => [s.x, s.z]);
+    const { twelve, ...old } = JSON.parse(JSON.stringify(g.serialize()));
+    const copy = new Game(old);
+    expect([...copy.gen.twelve.values()].map((s) => [s.x, s.z])).toEqual(sites);
+    expect(copy.twelve.taken).toEqual([]);
+  });
+});
