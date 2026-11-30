@@ -129,6 +129,7 @@ export class Wildlife {
   // bow has already worn for the shot).
   hit(a, power = this.game.attackPower, melee = true) {
     const g = this.game;
+    g.engage(); // hunting is a fight too
     a.hp -= power;
     a.flee = 3;
     a.hit = 0.32; // a short red flash over the coat, shown by the view

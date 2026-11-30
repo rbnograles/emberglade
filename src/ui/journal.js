@@ -75,6 +75,7 @@ const NOTES = [
   ['Vehicle upgrades', 'Running gear of silver, gold or starmetal makes a finished vehicle faster, and diamond plating makes it shield you better. Hold the part beside it and press F.'],
   ['Vehicles', 'Nothing to ride comes ready-made. A frame is set down where it will stand and its parts are fitted one by one. The Vehicles chapter lists every one and what it takes.'],
   ['Weaknesses', 'Every creature is weak to one weapon enhancement and shrugs off another. A weak spot takes half as much damage again; a resisted edge does half.'],
+  ['Combat mode', 'Point at a creature, an animal or a villager (double tap it on a phone) to see its card. Trade blows with a creature, a soldier or an animal you are hunting and combat mode starts by itself: the card stays hidden so it never covers the fight. It ends a few seconds after the last blow.'],
 ];
 
 const bulk = (size) => (size < 1 ? 'Small' : size < 2 ? 'Large' : size < 4 ? 'Huge' : size < 7 ? 'Colossal' : 'Titanic');

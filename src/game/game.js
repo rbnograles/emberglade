@@ -103,6 +103,9 @@ const LANDING_RISE = 0.5, LANDING_DIP = 1; // how far the ground under it may st
 const LANDING_SINK = 25; // tiles a second it comes down on the way in
 const LANDING_TIME = 0.8; // the quickest way in, in seconds
 export const MAX_BREATH = 10;
+// combat mode: on by itself with every blow traded with a creature, a soldier or a hunted animal,
+// and off this many seconds after the last one
+export const COMBAT_HOLD = 6;
 const BREATH_SECONDS = 26; // seconds of air on a full breath
 const SUFFOCATE_SECONDS = 1.2; // seconds per heart lost once the air is gone
 const SWIM_SECONDS = 30; // seconds of swimming on full energy before you start to drown
@@ -262,6 +265,7 @@ export class Game {
     this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
     this.journalScan = 0;
     this.knock = null;
+    this.combatTimer = 0; // seconds of combat mode left (see engage); not saved
     this.soaring = false; // flying on the wings of a full rank set of S or above (see physics); not saved
     // every vehicle in the world: {id, kind, x, z, y, dir, hp, fuel?, stage?}. Ones saved before
     // fuel and condition existed get a full tank and full condition here, once.
@@ -4110,6 +4114,7 @@ export class Game {
   // shielded: the vehicle being ridden takes its share of the blow first (false when that has
   // already been reckoned, as for a hard landing).
   hurt(amount, from = null, shielded = true) {
+    if (from) this.engage(); // something struck at the player: a fall, lava or the weather has no `from`
     // struck by a creature (or its spit) inside a village or castle: its people come to help
     const attacker = this.enemies.includes(from) ? from : from?.by;
     if (attacker) this.villagers.rally(attacker);
@@ -4157,6 +4162,15 @@ export class Game {
     }
     this.emit('hurt');
     if (p.health <= 0) this.faint();
+  }
+
+  get inCombat() { return this.combatTimer > 0; }
+
+  // A blow traded in a fight: combat mode starts, or carries on for another COMBAT_HOLD seconds.
+  engage() {
+    const was = this.inCombat;
+    this.combatTimer = COMBAT_HOLD;
+    if (!was) this.emit('combat', { on: true });
   }
 
   // Strength of a swing with the held item.
@@ -4231,6 +4245,7 @@ export class Game {
   // shove: how hard. how: { melee, skill, thorns } for what struck it; thorns never strike critically.
   // Returns the damage done.
   woundEnemy(e, power, edge, kx, kz, stun, shove, how = {}) {
+    this.engage();
     const spec = ENEMY_KINDS[e.kind], great = isGreat(spec.tier);
     // Expose weakness: every blow is the one it fears most
     const strikes = this.mod('exposeAll') && spec.weak ? spec.weak : edge;
@@ -4273,6 +4288,7 @@ export class Game {
   // as a creature of that level would be. how: as for woundEnemy. Returns the damage done.
   woundSoldier(v, power, kx = 0, kz = 0, how = {}) {
     if (v.calm) return 0; // Hesper: nothing the player does draws her into a fight
+    this.engage();
     let amount = power * (1 + this.mod('execute') * (v.hp < (v.maxHp ?? 1) * 0.3 ? 1 : 0));
     const crit = !how.thorns && Math.random() < this.critChance;
     if (crit) amount *= 2 + this.mod('critDamage');
@@ -4695,6 +4711,10 @@ export class Game {
     if (this.statusTimer <= 0) {
       this.statusTimer = 0.5;
       this.updateStatus();
+    }
+    if (this.combatTimer > 0 && (this.combatTimer -= dt) <= 0) {
+      this.combatTimer = 0;
+      this.emit('combat', { on: false });
     }
     if (this.knock) {
       // brief shove from the last hit; walls and ledges still stop it
