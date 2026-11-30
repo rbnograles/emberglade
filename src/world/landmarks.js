@@ -1,7 +1,8 @@
 import { hash2 } from '../core/noise.js';
-import { turnedRoof } from './castle-roofs.js';
+import { Plan, roundTower, timberHouse } from './structures.js';
 
-// Landmarks: a lighthouse on the coast, a ruined tower inland and a pier running out into the sea.
+// Landmarks: a lighthouse on the coast, a ruined tower or a lone cottage inland, and a pier running out
+// into the sea.
 // Planned like a settlement (cells of { obj, floor, roof, up } keyed "dx,dz" from an anchor, all from the
 // seed, nothing saved) but on a grid of their own, so that nothing that asks about settlements (quests,
 // villagers, disasters, the chart table, maps) ever sees them.
@@ -14,68 +15,65 @@ export const PIER_LENGTH = 9;
 
 const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 
-class Plan {
-  constructor() { this.cells = new Map(); }
-  at(x, z) {
-    const k = x + ',' + z;
-    let c = this.cells.get(k);
-    if (!c) this.cells.set(k, (c = { obj: null, floor: null, roof: null, up: null }));
-    return c;
-  }
-  up(x, z, level) {
-    const c = this.at(x, z);
-    c.up ??= {};
-    return (c.up[level] ??= { obj: null, floor: null, roof: null });
-  }
-}
+const ROUND = (dx, dz) => Math.hypot(dx, dz);
 
-// the square roof of a tower of radius 2, laid from the same pieces the castle towers use
-function roofOf(dx, dz) {
-  const ring = Math.max(Math.abs(dx), Math.abs(dz));
-  if (!ring) return 'castle_peak_2';
-  const tier = 2 - ring;
-  if (Math.abs(dx) === Math.abs(dz)) return turnedRoof('castle_corner_' + tier, dz < 0 ? (dx < 0 ? 0 : 3) : (dx < 0 ? 1 : 2));
-  return turnedRoof('castle_slope_' + tier, Math.abs(dx) > Math.abs(dz) ? (dx < 0 ? 1 : 3) : (dz < 0 ? 0 : 2));
-}
-
-// A tower five by five, three storeys when whole: a stair up the west side of its hall, the door to the
-// south. `ruin` takes bites out of the walls, leaves no roof and no top storey, and leaves a chest above.
-function tower(rand, ruin) {
-  const plan = new Plan(), storeys = ruin ? 2 : 3;
-  for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) {
-    const edge = Math.abs(x) === 2 || Math.abs(z) === 2, corner = Math.abs(x) === 2 && Math.abs(z) === 2;
-    const bay = edge && !corner && (x + z) % 2 === 0, door = x === 0 && z === 2;
-    plan.at(x, z).floor = 'stone_floor';
-    if (edge && !(ruin && !door && rand() < 0.25)) plan.at(x, z).obj = door ? placed('door', { open: false, rotation: 0 }) : placed(bay ? 'window' : 'stone_wall');
-    for (let l = 1; l < storeys; l++) {
-      const c = plan.up(x, z, l);
-      c.floor = edge ? null : 'wood_floor';
-      if (edge && !(ruin && rand() < 0.45)) c.obj = placed(bay && l === 1 ? 'window' : 'stone_wall');
-      if (ruin && !edge && rand() < 0.3) c.floor = null; // the floor has rotted through
+// A lighthouse: a round tower nine storeys high in bands of white stone and red brick, a stair winding
+// up inside, and at the top a lamp room glazed all round with its lamps lit, under a red cone.
+function lighthouse() {
+  const plan = new Plan(), TOP = 8;
+  roundTower(plan, 0, 0, 2, TOP, { wall: 'stone_wall', spire: 'spire_red_2', doors: [[0, 2, 0]] });
+  for (const [key, c] of plan.cells) {
+    const [dx, dz] = key.split(',').map(Number);
+    if (ROUND(dx, dz) <= 1.5) continue; // inside
+    for (let l = 1; l <= TOP; l++) {
+      const u = c.up?.[l];
+      if (!u?.obj) continue;
+      if (l === TOP) u.obj = placed('window', { rotation: Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 0 : 2) : dz > 0 ? 1 : 3 });
+      else if (u.obj.t === 'stone_wall' && l % 3 === 1) u.obj = placed('brick_wall');
     }
-    if (!ruin) plan.up(x, z, storeys - 1).roof = roofOf(x, z);
   }
-  // The stairs climb north (a stair arrives one level up, a tile north of itself) and their feet are
-  // in the open hall. First flight on the west side, to a landing at the north; walk round the east
-  // side to the foot of the second flight in the middle.
-  plan.at(-1, 0).obj = placed('stone_stairs', { rotation: 3 });
-  plan.up(-1, 0, 1).floor = null;
-  plan.up(-1, -1, 1).floor = 'wood_floor'; // the landing
-  if (!ruin) {
-    plan.up(0, 0, 1).obj = placed('stone_stairs', { rotation: 3 });
-    plan.up(0, 0, 2).floor = null;
-    plan.up(0, -1, 2).floor = 'wood_floor';
-    plan.up(1, 0, 2).obj = placed('lantern');
-    plan.up(1, -1, 2).obj = placed('chart_table');
-  } else {
-    plan.up(0, 0, 1).obj = placed('chest');
-    plan.up(0, 0, 1).floor = 'wood_floor'; // the chest never hangs over a hole
-    plan.at(1, -1).obj = placed('planter');
+  plan.at(0, 0).obj = placed('table');
+  plan.up(0, 0, TOP).obj = placed('lantern');
+  for (const [x, z] of [[1, 1], [-1, -1]]) plan.up(x, z, TOP).obj = placed('lamp');
+  plan.up(1, -1, TOP - 1).obj = placed('chest');
+  return plan.cells;
+}
+
+// A ruined tower: what is left of a round tower four storeys high. Its walls crumble away the higher
+// they go, its floors have fallen in but for a beam where a chest still sits, and stones from it lie
+// in the grass round about. Someone camps at its foot.
+function ruin(rand) {
+  const plan = new Plan();
+  for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+    const d = ROUND(dx, dz), ring = d > 1.5 && d <= 2.5, door = dx === 0 && dz === 2;
+    if (d <= 2.5) plan.at(dx, dz).floor = 'stone_floor';
+    if (ring && !door && rand() > 0.15) plan.at(dx, dz).obj = placed('stone_wall');
+    if (door) plan.at(dx, dz).obj = placed('door', { open: true, rotation: 0 });
+    for (let l = 1; l <= 3 && ring; l++) if (rand() > 0.25 + l * 0.2) plan.up(dx, dz, l).obj = placed(rand() < 0.2 ? 'slit_window' : 'stone_wall', { rotation: Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 0 : 2) : dz > 0 ? 1 : 3 });
+    if (d > 2.5 && rand() < 0.22) plan.at(dx, dz).obj = { t: rand() < 0.5 ? 'boulder' : 'pebble' };
   }
-  if (ruin) plan.at(0, 0).obj = placed('campfire');
-  else plan.at(1, 1).obj = placed('table');
-  // the landing and the foot of the stairs are never lost to rot
-  if (ruin) for (const [x, z] of [[-1, -1], [0, 0]]) plan.up(x, z, 1).floor = 'wood_floor';
+  // a stair to the one beam left, and the chest on it
+  plan.at(1, 0).obj = placed('stone_stairs', { rotation: 3 });
+  for (const [x, z] of [[1, -1], [0, -1], [0, 0], [-1, 0]]) plan.up(x, z, 1).floor = 'wood_floor';
+  plan.up(0, 0, 1).obj = placed('chest');
+  plan.at(0, 1).obj = placed('campfire');
+  plan.at(-1, 1).obj = placed('planter');
+  return plan.cells;
+}
+
+// A cottage: a two-storey timber house with a stone chimney and a porch, in a fenced plot with a
+// vegetable patch, a cistern and an apple tree, its gate on the path to the door.
+function cottage(rand) {
+  const plan = new Plan(), R = 6;
+  const style = { base: 'stone_wall', upper: rand() < 0.5 ? 'timber_wall' : 'wood_wall', roof: rand() < 0.5 ? 'shingle' : 'clay', floor: 'wood_floor' };
+  timberHouse(plan, { x0: -3, x1: 3, z0: -3, z1: 3, front: 's', storeys: 2, style, chimney: true, porch: true });
+  for (let i = -R; i <= R; i++) for (const [x, z] of [[i, -R], [i, R], [-R, i], [R, i]]) plan.at(x, z).obj = placed(x === 0 && z === R ? 'gate' : 'fence');
+  for (let z = 4; z < R; z++) plan.at(0, z).floor = 'stone_floor';
+  const crop = rand() < 0.5 ? ['carrot', 3] : ['potato', 3];
+  for (let z = -3; z <= 3; z++) for (const x of [4, 5]) plan.at(x, z).obj = { t: 'soil', placed: true, wet: false, crop: crop[1], species: crop[0] };
+  plan.at(-5, 4).obj = placed('irrigator');
+  plan.at(-5, -5).obj = { t: 'tree_oak' };
+  plan.at(2, 5).obj = placed('lantern');
   return plan.cells;
 }
 
@@ -129,22 +127,23 @@ function level(natural, x, z, r, tolerance = 1) {
 // `natural(x, z)`: the untouched terrain. `clear(x, z)`: no settlement near enough to crowd it.
 export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
   if (hash2(cellX, cellZ, seed + 601) >= CHANCE) return null;
-  const roll = hash2(cellX, cellZ, seed + 602), kind = roll < 0.35 ? 'ruin' : roll < 0.6 ? 'lighthouse' : roll < 0.8 ? 'pier' : 'wreck';
+  const roll = hash2(cellX, cellZ, seed + 602), kind = roll < 0.22 ? 'ruin' : roll < 0.4 ? 'cottage' : roll < 0.65 ? 'lighthouse' : roll < 0.83 ? 'pier' : 'wreck';
   const x0 = cellX * LCELL + LMARGIN, span = LCELL - LMARGIN * 2;
   const pick = (n) => [x0 + Math.floor(hash2(cellX, cellZ, seed + 610 + n * 2) * span), cellZ * LCELL + LMARGIN + Math.floor(hash2(cellX, cellZ, seed + 611 + n * 2) * span)];
-  const names = { ruin: 'Ruined Tower', lighthouse: 'Lighthouse', pier: 'Pier', wreck: 'Shipwreck' };
+  const names = { ruin: 'Ruined Tower', cottage: 'Cottage', lighthouse: 'Lighthouse', pier: 'Pier', wreck: 'Shipwreck' };
   let n = 0;
   const rand = () => hash2(cellX * 5 + n, cellZ * 11 - n++, seed + 620);
   const make = (x, z, h, extra) => ({ kind, name: names[kind], x, z, h, key: cellX + ',' + cellZ, ...extra });
 
-  if (kind === 'ruin') {
+  if (kind === 'ruin' || kind === 'cottage') {
+    const r = kind === 'ruin' ? 3 : 6;
     for (let k = 0; k < 8; k++) {
       const [x, z] = pick(k);
       if (Math.hypot(x, z) < NEAR_ORIGIN || !clear(x, z)) continue;
       const t = natural(x, z);
       if (!LOWLAND.has(t.biome) || t.shore) continue;
-      const h = level(natural, x, z, 4);
-      if (h !== null) return make(x, z, h, { radius: 3, cells: tower(rand, true) });
+      const h = level(natural, x, z, r + 1);
+      if (h !== null) return make(x, z, h, { radius: r, cells: kind === 'ruin' ? ruin(rand) : cottage(rand) });
     }
     return null;
   }
@@ -175,7 +174,7 @@ export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
         continue;
       }
       const cx = x - dx * 4, cz = z - dz * 4, h = level(natural, cx, cz, 3, 1.5);
-      if (h !== null && LOWLAND.has(natural(cx, cz).biome)) return make(cx, cz, h, { radius: 3, cells: tower(rand, false), lit: true });
+      if (h !== null && LOWLAND.has(natural(cx, cz).biome)) return make(cx, cz, h, { radius: 3, cells: lighthouse(), lit: true });
     }
   }
   return null;

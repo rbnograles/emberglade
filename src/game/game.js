@@ -133,7 +133,13 @@ const WEAPONS = {
 const ON_AIM = 0.2; // radians: a weapon fires once it is this near on target
 const WEAPON_RISE = 0.375; // the height of a weapon's mount: where it turns, above the tower top
 const ARROW_SPEED = 26; // an archer's arrow
-const PARAPET_CLEAR = 2.6; // tiles a shot loosed at the player flies before a wall can stop it: the battlements it was loosed over
+const PARAPET_CLEAR = 3.6; // tiles out across the ground a shot loosed at the player flies before a wall can stop it: the widest tower it was loosed from
+// How far along its line such a shot flies before that: from a tall tower it falls steeply, and must
+// clear the tower's own wall below the parapet. Never more than half the way.
+const parapetClear = (dx, dy, dz) => {
+  const d = Math.hypot(dx, dy, dz) || 1, across = Math.hypot(dx, dz) || 1e-6;
+  return Math.min(d * 0.5, (PARAPET_CLEAR * d) / across);
+};
 const turnToward = (a, b, most) => a + Math.max(-most, Math.min(most, Math.atan2(Math.sin(b - a), Math.cos(b - a))));
 // How wide a creature is, as the half-width it keeps clear of trees, rocks, walls and water: a common
 // one slips through a one-tile gap, a troll needs more room, and a dragon needs a clearing.
@@ -179,6 +185,7 @@ export class Game {
     this.gen = new Worldgen(this.seed, made?.worldType);
     // a world saved before landmarks may have been built on where one would stand: it has none
     if (save && !save.landmarks) this.gen.noLandmarks = true;
+    if (save && !save.roads) this.gen.noRoads = true; // a world saved before the highways may be built across them
     // who the player is in this world: null for a world from before characters were made
     this.character = normalizeCharacter(made?.character);
     this.wardrobe = unlockedOutfits(save?.wardrobe);
@@ -467,7 +474,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),
@@ -1218,7 +1225,7 @@ export class Game {
     return Math.max(t.h, slabTopBelow(t, p.y + STEP_LIP + 0.02));
   }
 
-  // Which level the player's feet are on: 0 on the ground, 1 to 5 on the floors built above it, or
+  // Which level the player's feet are on: 0 on the ground, 1 to TOP_LEVEL on the floors built above it, or
   // a seat ('@12.5') when they stand on a floor of rock that is not the tile's surface: the floor of
   // a hollow dug under it, or the top of rock over open space.
   get playerLevel() {
@@ -3538,7 +3545,7 @@ export class Game {
         if (!t.kind) continue; // a tower under a spire carries no weapon mount
         let w = this.defences.get(key);
         if (!w) {
-          w = { key, kind: t.kind, tx: t.x, tz: t.z, x: t.x + 0.5, z: t.z + 0.5, y: this.gen.tile(t.x, t.z).h + STOREY * ((t.top ?? 3) + 0.6),
+          w = { key, kind: t.kind, tx: t.x, tz: t.z, x: t.x + 0.5, z: t.z + 0.5, y: this.gen.tile(t.x, t.z).h + t.top * STOREY + WEAPON_RISE,
             rest: t.rest, yaw: t.rest, pitch: 0, cool: 0, shot: Infinity, target: null, ruined: false, castle: st.key, might: castleMight(st, this.seed, p.spawn) };
           this.defences.set(key, w);
         }
@@ -3590,7 +3597,7 @@ export class Game {
     const p = this.player, speed = spec?.speed ?? ARROW_SPEED;
     const dx = p.x - from.x, dy = p.y + 1 - from.y, dz = p.z - from.z, d = Math.hypot(dx, dy, dz) || 1;
     this.bolts.push({ kind, free: true, x: from.x, y: from.y, z: from.z, vx: dx / d, vy: dy / d, vz: dz / d, speed, hit,
-      blast: spec?.blast ?? 0, life: d / speed + 0.6, lift: 0, flown: 0, clear: Math.min(d * 0.5, PARAPET_CLEAR) });
+      blast: spec?.blast ?? 0, life: d / speed + 0.6, lift: 0, flown: 0, clear: parapetClear(dx, dy, dz) });
     if (kind === 'arrow') this.emit('arrow', { x: from.x, z: from.z });
   }
 
@@ -3598,7 +3605,7 @@ export class Game {
   clearShot(from) {
     const p = this.player, dx = p.x - from.x, dy = p.y + 1 - from.y, dz = p.z - from.z, d = Math.hypot(dx, dy, dz) || 1;
     const pt = { x: 0, y: 0, z: 0 };
-    for (let t = Math.min(d * 0.5, PARAPET_CLEAR); t < d - 0.5; t += 0.25) {
+    for (let t = parapetClear(dx, dy, dz); t < d - 0.5; t += 0.25) {
       Object.assign(pt, { x: from.x + (dx / d) * t, y: from.y + (dy / d) * t, z: from.z + (dz / d) * t });
       if (this.arrowStop(pt)) return false;
     }

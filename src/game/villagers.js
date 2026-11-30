@@ -1,7 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { MYTHICS, WANDERERS, isGreat } from './mythics.js';
 import { ENEMY_KINDS } from './game.js';
-import { castleWallPosts } from '../world/structures.js';
+import { castleWallPosts, VILLAGE_GUILD_MASTER } from '../world/structures.js';
 import { STOREY } from '../world/worldstate.js';
 import { floorFor, floorBelow } from '../world/floors.js';
 import { OBJECTS } from '../world/objects.js';
@@ -67,7 +67,7 @@ export const GUARD = {
 };
 const ROLE_IDS = Object.keys(ROLES);
 ROLES.guard = GUARD;
-// Two who trade nothing: a castle's guild master, who keeps the Adventurers' Guild in the old barracks
+// Two who trade nothing: a guild master, who keeps the Adventurers' Guild in a castle or a village's hall
 // and sets its trials, and a village's Elder, who has long stories that need doing (chain quests).
 ROLES.guildmaster = { title: 'Guild master', buys: [], sells: [] };
 ROLES.elder = { title: 'Elder', buys: [], sells: [] };
@@ -80,9 +80,12 @@ const PATROLS = 2; // and more of the watch walk the streets, day and night
 const SITES = new WeakMap(); // settlement -> villageSites(st), read once from its plan
 const GUARD_HIT = 4; // damage of one blow
 const NAMES = ['Ada', 'Bram', 'Cora', 'Dov', 'Esme', 'Finn', 'Greta', 'Hale', 'Ines', 'Joss', 'Kit', 'Lune', 'Mira', 'Nell', 'Odo', 'Pia', 'Quill', 'Rosa', 'Sten', 'Tess'];
-// more names for a castle's archers: a garrison is bigger than a village
+// more names for a castle's archers and townsfolk: a castle is bigger than a village
 const MORE_NAMES = ['Aldo', 'Bryn', 'Cael', 'Dara', 'Edda', 'Fen', 'Gil', 'Hana', 'Ivo', 'Jory', 'Kara', 'Lio', 'Maud', 'Noor', 'Orin', 'Penn', 'Rhea', 'Sol', 'Tam', 'Una',
-  'Vale', 'Wren', 'Yara', 'Zed', 'Alba', 'Bors', 'Cleo', 'Drew', 'Elric', 'Faye', 'Gwen', 'Hugo'];
+  'Vale', 'Wren', 'Yara', 'Zed', 'Alba', 'Bors', 'Cleo', 'Drew', 'Elric', 'Faye', 'Gwen', 'Hugo',
+  // and for the townsfolk of a castle's ward: a castle has more people than names otherwise
+  'Ivy', 'Jude', 'Kai', 'Lena', 'Milo', 'Nia', 'Otto', 'Petra', 'Quin', 'Rafe', 'Sage', 'Teo',
+  'Ula', 'Vera', 'Wynn', 'Xan', 'Yves', 'Zora', 'Arlo', 'Bea', 'Cass', 'Dax', 'Elin', 'Fitz'];
 // Archers keep watch on a castle's wall-walks and shoot whatever comes within sight of them. An
 // arrow loosed at the player strikes for this share of the archer's blow, and flies straight: keep moving.
 const ARCHER_SIGHT = 18, ARCHER_RELOAD = 1.8, ARCHER_HIT = 2, ARCHER_PACE = 0.8, ARCHER_AT_PLAYER = 0.4;
@@ -163,12 +166,26 @@ export function villagersOf(st, seed, from = null) {
     });
   });
   // last of all (so nobody else's id moves): the castle's guild master, or the village's Elder. They
-  // keep to their place, to be found again.
-  const role = st.kind === 'castle' ? 'guildmaster' : 'elder', [dx, dz] = role === 'guildmaster' ? GUILD_HALL : ELDER_SPOT, i = people.length;
-  const home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
-  people.push({
-    id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, still: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
-    look: { skin: pick(i, SKIN, 322), hair: role === 'elder' ? 0xf2efe6 : pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x3a3040, style: role === 'elder' ? 'long' : pick(i, STYLES, 324) },
+  // keep to their place, to be found again. (A village's guild master comes after its watch, below.)
+  const keeper = (role, [dx, dz]) => {
+    const i = people.length, home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
+    people.push({
+      id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, still: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key, home, x: home.x, z: home.z, dir: Math.PI, moving: false, wait: 0,
+      look: { skin: pick(i, SKIN, 322), hair: role === 'elder' ? 0xf2efe6 : pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x3a3040, style: role === 'elder' ? 'long' : pick(i, STYLES, 324) },
+    });
+  };
+  if (castle) keeper('guildmaster', GUILD_HALL);
+  else keeper('elder', ELDER_SPOT);
+  // a castle's townsfolk, who live and trade in its outer ward, no two of a trade (after everyone
+  // else, so nobody's id moves). They are not of the garrison: the castle's quarrels are not theirs.
+  if (castle) (st.town ?? []).forEach(([dx, dz], k) => {
+    const i = people.length, role = ROLE_IDS[(k + ((hash2(st.x, st.z, seed + 330) * ROLE_IDS.length) | 0)) % ROLE_IDS.length];
+    const home = { x: st.x + dx + 0.5, z: st.z + dz + 0.5 };
+    people.push({
+      id: st.key + ':' + i, name: nameFor(i, names), role, guard: false, sight: MILITIA_SIGHT, cool: 0, swing: 0, hp: VILLAGER_HP, village: st.name, place: st.key,
+      home, x: home.x, z: home.z, dir: 0, moving: false, wait: k,
+      look: { skin: pick(i, SKIN, 322), hair: pick(i, HAIR, 323), shirt: SHIRT[role], pants: 0x4a3a2c, style: pick(i, STYLES, 324) },
+    });
   });
   if (castle) return people;
   // A village's people go about its work through the day (routines.js); and after everyone else (so
@@ -188,6 +205,7 @@ export function villagersOf(st, seed, from = null) {
       ...armed('militia', might, jitter(i)),
     });
   }
+  keeper('guildmaster', VILLAGE_GUILD_MASTER); // at the desk of the village's guild hall
   return people;
 }
 

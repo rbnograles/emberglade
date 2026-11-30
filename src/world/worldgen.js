@@ -2,6 +2,7 @@ import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
 import { CELL, planSettlement, castleGround } from './structures.js';
 import { LCELL, planLandmark, landmarkCovers } from './landmarks.js';
+import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
 import { surfaces, ceilingAbove } from './columns.js';
@@ -38,6 +39,12 @@ export class Worldgen {
     this.settlements = new Map(); // settlement grid square -> village, castle or null
     this.landmarks = new Map(); // landmark grid square -> lighthouse, ruin, pier or null
     this.noLandmarks = false; // set for a world saved before landmarks: its ground may already be built on
+    // the highways between villages (none in a world saved before them, for the same reason)
+    this.roads = new Roads((cx, cz) => {
+      const st = this.settlementFor(cx, cz);
+      return st?.kind === 'village' ? st : null;
+    }, CELL, (x, z) => this.natural(x, z));
+    this.noRoads = false;
     this.volcanoes = new Map(); // grid cell -> volcano or null
     // stacks, islands, plateaus and canyon mesas: the rugged country between the gentle lowlands
     this.forms = new Landforms({
@@ -160,6 +167,8 @@ export class Worldgen {
       } else Object.assign(t, { h: lm.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined });
       t.settled = true;
     }
+    // a highway between villages: a cobbled road kept clear, on the land as it lies
+    if (!st && !lm && !this.noRoads && !t.water && !t.lava && this.roads.at(x, z) !== undefined) t.road = true;
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;
@@ -241,7 +250,7 @@ export class Worldgen {
     return lm ? lm.cells.get((x - lm.x) + ',' + (z - lm.z)) ?? null : null;
   }
 
-  floorAt(x, z) { return this.settledCell(x, z)?.floor ?? null; }
+  floorAt(x, z) { return this.settledCell(x, z)?.floor ?? (this.tile(x, z).road ? 'stone_floor' : null); }
   // What a settlement built on a storey above the ground here ({ obj, floor, roof }), or null.
   upperAt(x, z, level) { return this.settledCell(x, z)?.up?.[level] ?? null; }
   roofAt(x, z) { return this.settledCell(x, z)?.roof ?? null; }
@@ -394,6 +403,12 @@ export class Worldgen {
       // inside a settlement only what was planned stands; nothing grows wild
       const planned = this.settledCell(x, z)?.obj;
       t.obj = planned ? { ...planned } : null;
+      return t.obj;
+    }
+    // a highway is kept clear but for the lanterns along it
+    if (t.road) {
+      const here = this.roads.at(x, z);
+      t.obj = here ? { ...here } : null;
       return t.obj;
     }
     // a route up is kept clear from end to end
