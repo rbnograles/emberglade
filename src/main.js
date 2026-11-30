@@ -45,7 +45,7 @@ import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { FarLand } from './render/farland.js';
-import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures } from './render/characters.js';
+import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
@@ -61,12 +61,12 @@ import { SkillBar, SKILL_KEYS } from './ui/skillbar.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
-import { Hud, drawFace, objectToolVerb } from './ui/hud.js';
+import { Hud, drawFace, objectToolVerb, secondaryVerb } from './ui/hud.js';
 import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
 import { creatureTip } from './ui/creature-tip.js';
 import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
 startTooltips();
-import { needAction, NEED_LABEL } from './ui/touch-actions.js';
+import { needAction, NEED_LABEL, canAim } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode } from './ui/view-mode.js';
@@ -252,6 +252,7 @@ $('minimap').addEventListener('mousedown', (e) => {
 $('minimap').addEventListener('contextmenu', (e) => e.preventDefault());
 const waypoints = new Waypoints(scene, game, $('waypoints'));
 const toolButton = document.querySelector('.touch-pad .tool');
+const placeButton = document.querySelector('.touch-pad .place');
 const useButton = document.querySelector('.touch-pad .use');
 const jumpButton = document.querySelector('.touch-pad .jump');
 const runButton = document.querySelector('.touch-pad .run');
@@ -297,6 +298,44 @@ let hitColor = 0xffffff;
 const tileHeight = (x, z) => game.gen.tile(Math.floor(x), Math.floor(z)).h;
 let playerY = p.y;
 
+// Watering and filling: where the can is pouring onto ({ x, z, y } of the soil's middle), and the
+// water a can or flask is dipped into ({ x, z } of its tile, y its surface). See waterWork().
+let pourOnto = null, fillFrom = null, wasDipping = false, waterTick = 0;
+const spoutAt = new THREE.Vector3(), canAt = new THREE.Vector3();
+// The water itself while the can or flask is at work: drops thrown from the spout to land on the
+// soil, with a little splash there; a splash ring and rising bubbles where it is dipped; drips as it
+// comes back out. The pose says which of these is happening (PlayerModel.waterFx).
+function waterWork(dt) {
+  const fx = playerModel.waterFx;
+  if (!fx) return void (wasDipping = false);
+  playerModel.waterPoints(spoutAt, canAt);
+  const r = () => Math.random() - 0.5;
+  // the bubbles rise from the water, not from the bank beside it
+  const onWater = (v, edge) => (fillFrom ? Math.max(edge + 0.12, Math.min(edge + 0.88, v)) : v);
+  const wx = onWater(canAt.x, fillFrom?.x), wz = onWater(canAt.z, fillFrom?.z), surface = fillFrom?.y ?? canAt.y;
+  if (fx.dip && !wasDipping) {
+    sfx('splash');
+    sfx('fill');
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2;
+      sparks.one('square', wx, surface + 0.04, wz, 0xd8f2ff, { vx: Math.cos(a) * 1.1, vy: 0.9 + Math.random() * 0.6, vz: Math.sin(a) * 1.1, life: 0.35, size: 0.08, gravity: 7 });
+    }
+  }
+  wasDipping = fx.dip;
+  waterTick -= dt;
+  if (waterTick > 0) return;
+  waterTick = 0.035;
+  if (fx.pour && pourOnto) {
+    const drop = Math.max(0.3, spoutAt.y - pourOnto.y), fall = Math.sqrt((2 * drop) / 10);
+    sparks.one('square', spoutAt.x, spoutAt.y, spoutAt.z, 0x7cc8ff, {
+      vx: ((pourOnto.x - spoutAt.x) / fall) * 0.8 + r() * 0.3, vy: -0.4, vz: ((pourOnto.z - spoutAt.z) / fall) * 0.8 + r() * 0.3,
+      life: fall, size: 0.09 + Math.random() * 0.05, gravity: 10,
+    });
+    if (Math.random() < 0.45) sparks.one('square', pourOnto.x + r() * 0.5, pourOnto.y + 0.05, pourOnto.z + r() * 0.5, 0xcfeeff, { vx: r() * 0.9, vy: 1 + Math.random() * 0.7, vz: r() * 0.9, life: 0.28, size: 0.06, gravity: 9 });
+  }
+  if (fx.dip) sparks.one('swirl', wx + r() * 0.3, surface + 0.02, wz + r() * 0.3, 0xeaf8ff, { vy: 0.45 + Math.random() * 0.45, life: 0.35 + Math.random() * 0.25, size: 0.07 + Math.random() * 0.07, spin: 3 });
+  if (fx.drip) sparks.one('square', canAt.x + r() * 0.15, canAt.y - 0.05, canAt.z + r() * 0.15, 0x7cc8ff, { vy: -0.3, life: 0.45, size: 0.07, gravity: 10 });
+}
 game.on((type, data) => {
   if (type === 'toast') hud.toast(data.text);
   if (type === 'guild') openGuild(game, data.place); // a guild board, used
@@ -327,6 +366,7 @@ game.on((type, data) => {
   if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw' }[data.kind] ?? 'craft');
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'hit') sfx(hitSound);
+  else if (type === 'drink' && data.filled) setTimeout(() => sfx('drink'), 1050); // after the flask is filled
   else if (type === 'eat' || type === 'drink' || type === 'hurt' || type === 'break') sfx(type);
   else if (type === 'enemygone') sfx('gone');
   else if (type === 'spit') sfx('pick');
@@ -390,22 +430,26 @@ game.on((type, data) => {
       }, delay);
     }
   }
-  if (type === 'drink') {
+  if (type === 'water') {
+    // watering: turn to the soil and tip the can over it; the frame loop lets the water run
+    playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
+    playerModel.startPour();
+    firstPersonItem.startWaterWork('pour', POUR_TIME);
+    pourOnto = { x: data.x + 0.5, z: data.z + 0.5, y: game.baseAt(data.x, data.z) };
+    sfx('pour');
+  }
+  if (type === 'fill' || (type === 'drink' && data.filled)) {
+    // filling the can or the flask: kneel at the water and dip it in; the frame loop does the bubbles
+    const item = type === 'fill' ? data.item : 'flask';
+    if (data.x !== undefined) playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
+    playerModel.startFill(item);
+    if (game.held?.id === item) firstPersonItem.startWaterWork('fill', item === 'flask' ? FLASK_FILL_TIME : FILL_TIME);
+    fillFrom = data.x !== undefined ? { x: data.x, z: data.z, y: game.gen.tile(data.x, data.z).h } : null;
+  }
+  if (type === 'drink' && !data.filled) {
     playerModel.startDrink(data.source);
-    if (data.source === 'pond') {
-      // turn to face the nearest water before kneeling
-      let best = Infinity;
-      const px = Math.floor(p.x), pz = Math.floor(p.z);
-      for (let z = pz - 1; z <= pz + 1; z++) {
-        for (let x = px - 1; x <= px + 1; x++) {
-          const d = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z);
-          if (game.gen.tile(x, z).water && d < best) {
-            best = d;
-            playerModel.facing = Math.atan2(x + 0.5 - p.x, z + 0.5 - p.z);
-          }
-        }
-      }
-    }
+    // turn to face the water before kneeling
+    if (data.source === 'pond' && data.x !== undefined) playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
     // water drops: at the mouth for a flask, splashing up from the pond otherwise
     for (const delay of [250, 480, 710, 940]) {
       setTimeout(() => {
@@ -747,6 +791,15 @@ function overNote() {
   placeNote = 1.5;
   game.toast(why);
 }
+// Is the tile just tapped one the watering can works on: water, or soil whose crop is not ripe?
+function canTapTarget() {
+  camera.updateMatrixWorld();
+  const t = pickTarget();
+  if (!t) return false;
+  if (game.gen.tile(t.x, t.z).water) return true;
+  const obj = t.reach ? aimedObj(t) : null;
+  return obj?.t === 'soil' && obj.crop < cropFor(obj).days;
+}
 function secondaryAction() {
   camera.updateMatrixWorld();
   target = currentTarget();
@@ -815,6 +868,14 @@ function nearestUsable() {
   return best;
 }
 
+// What the Place button would do right now, for its label on touch screens: Refill or Water with
+// the watering can, otherwise what the right mouse button does with the thing in hand.
+function placeVerb() {
+  const def = ITEMS[game.held?.id];
+  if (def?.tool === 'can') return target && game.gen.tile(target.x, target.z).water ? 'Refill' : 'Water';
+  return secondaryVerb(def) || 'Place';
+}
+
 // What the Use button would do right now, for its label on touch screens.
 function useVerb() {
   const vehicleUse = vehicleUseLabel(game); // Get off, Land, Repair, Refuel, Fit part, Board, or what stops it
@@ -859,7 +920,12 @@ function autoTarget() {
     const t = at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3)), h = game.baseAt(t.x, t.z);
     return { ...t, block: { x: t.x, z: t.z, y: h - BLOCK, face: 'top', ox: t.x, oz: t.z, oy: h } };
   };
-  const wantsSoil = def?.plant || game.held?.id === 'watering_can';
+  const wantsSoil = def?.plant;
+  if (def?.tool === 'can') {
+    // the driest crop in reach, or the water to fill the can from (reached from the bank, however deep)
+    const aim = canAim(game, playerModel.facing);
+    return aim && { ...at(aim.x, aim.z), ...(aim.water ? { reach: true } : null) };
+  }
   if (def?.lay) return groundAhead();
   if (def?.vehicle) {
     // a vehicle is big: it goes on the spot in reach, ahead first, where the whole of it fits
@@ -1373,6 +1439,9 @@ const controllers = installControllers(canvas, {
       return void secondaryAction();
     }
     tapHold = 1.6;
+    // with the watering can, a tap on soil waters it and a tap on water fills the can; a ripe crop
+    // is still harvested, and a foe still struck
+    if (ITEMS[game.held?.id]?.tool === 'can' && !seen && canTapTarget()) return void secondaryAction();
     clicked = true;
   },
   nudgeAim: (x, y) => mouse.set(Math.max(-1, Math.min(1, mouse.x + x)), Math.max(-1, Math.min(1, mouse.y - y))),
@@ -1930,6 +1999,7 @@ function step(dt) {
   const lamp = riding && riding.kind === 'submarine';
   torch.intensity = lamp ? 12 : lit ? (game.isNight || gloom > 0.3 ? 9 : 2) * (1 + Math.sin(clock * 12) * 0.06) : 0;
   setNight(game.isNight);
+  waterWork(dt);
   particles.update(dt);
   sparks.update(dt);
   skillFx.update(dt, clock);
@@ -2000,6 +2070,8 @@ function step(dt) {
     if (toolButton.textContent !== verb) toolButton.textContent = verb;
     const use = useVerb();
     if (useButton.textContent !== use) useButton.textContent = use;
+    const place = placeVerb();
+    if (placeButton.textContent !== place) placeButton.textContent = place;
     // in deep water Jump swims up (and leaps out at the surface) and Run, held, dives
     const spec = riding ? VEHICLES[riding.kind] : null;
     const [up, down] = spec?.fly ? ['Climb', 'Sink'] : spec?.dive ? ['Rise', 'Dive'] : game.swimming ? [game.submerged ? 'Up' : 'Jump', 'Dive'] : ['Jump', 'Run'];

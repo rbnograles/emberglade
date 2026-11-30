@@ -87,8 +87,18 @@ export function secondaryVerb(def) {
 // thing, so hovering and transitions are not interrupted by the HUD's regular refresh.
 export const slotSignature = (slot) => (slot ? `${slot.id}|${slot.n}|${slot.d}|${slot.e}|${slot.u}` : '');
 
-export function renderSlot(el, slot) {
-  const sig = slotSignature(slot);
+// How much water is in a watering can or a flask, for the gauge on its slot: { n, max }, or null.
+// The water belongs to the player, not to one can, so it is read from them.
+export function waterGauge(slot, player) {
+  const def = slot && ITEMS[slot.id];
+  if (def?.tool === 'can') return { n: player.water ?? 0, max: CAN_CAPACITY };
+  if (def?.flask) return { n: player.flask ?? 0, max: FLASK_DRINKS };
+  return null;
+}
+
+// gauge: { n, max } from waterGauge, drawn as a blue bar along the slot's foot and "n/max"
+export function renderSlot(el, slot, gauge = null) {
+  const sig = slotSignature(slot) + (gauge ? `|${gauge.n}/${gauge.max}` : '');
   const old = el.dataset.sig;
   if (old === sig) return;
   // a new item, or a stack that grew, gives a little bounce
@@ -130,6 +140,15 @@ export function renderSlot(el, slot) {
     const n = document.createElement('span');
     n.textContent = slot.n;
     el.append(n);
+  }
+  if (gauge) {
+    const level = document.createElement('i'), fill = document.createElement('b'), count = document.createElement('span');
+    level.className = 'water-level';
+    fill.style.width = Math.round((Math.max(0, gauge.n) / gauge.max) * 100) + '%';
+    level.append(fill);
+    count.className = 'water-count' + (gauge.n <= 0 ? ' empty' : '');
+    count.textContent = `${gauge.n}/${gauge.max}`;
+    el.append(level, count);
   }
 }
 
@@ -434,7 +453,7 @@ export class Hud {
     $('air').classList.toggle('hidden', p.breath >= 10 && !g.submerged); // only shown while diving or catching breath
     $('stamina').classList.toggle('winded', !!p.winded);
     this.slots.forEach((el, i) => {
-      renderSlot(el, g.inv.slots[i]);
+      renderSlot(el, g.inv.slots[i], waterGauge(g.inv.slots[i], p));
       el.classList.toggle('selected', i === g.selected);
     });
   }
