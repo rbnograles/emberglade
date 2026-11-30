@@ -10,7 +10,7 @@ import { Guide } from './guide.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { Raids } from './raids.js';
-import { isGiant, giantStep, giantClear, giantAttackBreakLandscape, GIANT_STEP } from './giants.js';
+import { isGiant, giantStep, giantClear, giantFloor, giantAttackBreakLandscape, GIANT_REACH_HEIGHT } from './giants.js';
 import { sumGearStats, nextGearUpgrade, gearBonus, repairCost, planSetEquip } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
 import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
@@ -3791,7 +3791,8 @@ export class Game {
       const pace = e.slow > 0 ? 0.5 : 1; // chilled creatures move at half speed
       e.cool -= dt;
       e.strike = Math.max(0, (e.strike ?? 0) - dt);
-      let mx = 0, mz = 0, knocked = false;
+      // wild: it is charging at what it hunts, or has been unleashed (a giant on the rampage flattens the country)
+      let mx = 0, mz = 0, knocked = false, wild = !!e.unleashed;
       if (e.stun > 0) {
         // knocked back by a hit
         knocked = true;
@@ -3807,6 +3808,7 @@ export class Game {
       } else if (spec.ranged && hunting && d < 16) {
         // keep about six tiles away: close in when far, back off when near, and spit when in range
         const dir = d > 7 ? 1 : d < 4.5 ? -1 : 0;
+        if (dir > 0) wild = true;
         const [ux, uz] = dir > 0 ? toward(quarry.x, quarry.z) : [(dx / d) * dir, (dz / d) * dir];
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
@@ -3829,6 +3831,7 @@ export class Game {
         const [ux, uz] = sea ? [dx / d, dz / d] : toward(quarry.x, quarry.z);
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
+        wild = true;
       } else if ((high && !hunting) || d >= 16 || (home && !inside)) {
         // idle wander: one that keeps a territory roams the whole of it, and never beyond
         if ((e.wait -= dt) <= 0) {
@@ -3853,12 +3856,12 @@ export class Game {
         const len = Math.hypot(mx, mz);
         if (knocked) {
           // thrown back by a blow: only onto open ground, and it breaks nothing
-          moved = !!len && keep(e.x + mx, e.z + mz) && giantClear(this, e.x + mx, e.z + mz, body);
+          moved = !!len && keep(e.x + mx, e.z + mz) && giantClear(this, e.x + mx, e.z + mz, body, e.kind, e);
           if (moved) {
             e.x += mx;
             e.z += mz;
           }
-        } else if (len) moved = giantStep(this, e, mx / len, mz / len, len, dt, keep);
+        } else if (len) moved = giantStep(this, e, mx / len, mz / len, len, dt, keep, wild);
       } else {
         if (mx && canStand(e.x + mx, e.z)) e.x += mx;
         if (mz && canStand(e.x, e.z + mz)) e.z += mz;
@@ -3871,21 +3874,20 @@ export class Game {
         const goal = Math.max(bed + 0.3, Math.min(WATER_Y - 0.8, want));
         e.y += Math.max(-2 * dt, Math.min(2 * dt, goal - e.y));
         reach = Math.hypot(d, p.y + 0.4 - e.y);
-      } else if (giant) {
-        const tile = this.gen.tile(Math.floor(e.x), Math.floor(e.z));
-        e.y = floorFor(tile, e.y, GIANT_STEP) ?? floorBelow(tile, e.y, 3);
-      } else e.y = this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y);
+      } else if (giant) e.y = giantFloor(this, e);
+      else e.y = this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y);
       e.moving = moved;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
       // a creature cannot reach someone on another floor, or with rock between them
       if (hunting && !spec.ranged && reach < strikeAt && e.cool <= 0 && e.stun <= 0 && (e.fear ?? 0) <= 0 &&
-        (sea || (Math.abs(qy - e.y) <= 1.1 && this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z)))) {
+        (sea || (Math.abs(qy - e.y) <= (giant ? GIANT_REACH_HEIGHT : 1.1) && this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z)))) {
         e.cool = 1.3;
         e.strike = 0.35;
         const ax = quarry.x, az = quarry.z;
         if (prey) this.villagers.hurt(prey, spec.damage);
         else this.hurt(spec.damage * this.rules.enemyDamage, e);
-        if (giant) giantAttackBreakLandscape(this, e, ax, qy, az);
+        // its crater is reckoned from its own feet when what it hit is down below them (in the last one)
+        if (giant) giantAttackBreakLandscape(this, e, ax, Math.max(qy, e.y), az, 1, !!prey);
       }
     }
   }
@@ -3918,7 +3920,7 @@ export class Game {
       const struck = hit || wall ? null : this.villagers.list.find((v) => Math.hypot(s.x - v.x, s.z - v.z) < 0.5 && Math.abs(s.y - (v.y ?? this.ground(v.x, v.z)) - 0.7) < 1.2);
       if (hit) this.hurt(s.damage * this.rules.enemyDamage, s);
       if (struck) this.villagers.hurt(struck, s.damage);
-      if ((hit || struck || wall) && s.by && isGiant(s.src)) giantAttackBreakLandscape(this, s.by, s.x, s.y, s.z, 0.85);
+      if ((hit || struck || wall) && s.by && isGiant(s.src)) giantAttackBreakLandscape(this, s.by, s.x, s.y, s.z, 0.85, !hit);
       if (hit || struck || wall || s.life <= 0) this.projectiles.splice(this.projectiles.indexOf(s), 1);
     }
   }
@@ -4513,18 +4515,22 @@ export class Game {
   }
 
   // The rock between two heights of a tile taken away all at once, as a pick would but with nothing
-  // kept. Never below the waterline beside water, nor into bedrock. Returns whether any went.
-  cutGround(x, z, y0, y1) {
+  // kept. Never into bedrock, and never below the waterline beside water, unless `flood`: then the
+  // shore goes and the water beside it pours in, as when the player digs there (a giant's work).
+  // Returns whether any went.
+  cutGround(x, z, y0, y1, flood = false) {
     const t = this.gen.tile(x, z);
     // (the waterline is that of the water beside it: the sea's, or a river's)
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const [dx, dz] of flood ? [] : [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const n = this.gen.tile(x + dx, z + dz);
       if (n.water && y0 < n.h) y0 = Math.ceil(n.h / BLOCK) * BLOCK;
     }
     y0 = Math.max(y0, BEDROCK);
     const col = columnOf(t);
     if (y1 - y0 < BLOCK - 1e-9 || rockBetween(col, y0, y1) <= 0) return false;
-    this.gen.setGround(x, z, { ...mine(col, y0, y1), put: cutPut(t.put, y0, y1) });
+    const next = mine(col, y0, y1), edit = { ...next, put: cutPut(t.put, y0, y1) }, water = flood ? this.floodLevel(x, z, t, next) : null;
+    if (water) Object.assign(edit, { wet: true, flood: water.h, salt: water.salt || undefined });
+    this.gen.setGround(x, z, edit);
     this.dropTorches(x, z, y0, y1);
     this.world.changed(x, z, true);
     return true;

@@ -4,10 +4,9 @@ import { ENEMY_KINDS, bodyOf, reachOf } from './game.js';
 import { BOUNTY } from './quests.js';
 import { OBJECTS } from '../world/objects.js';
 import { TOP_LEVEL } from '../world/worldstate.js';
-import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, SMASH_HITS } from './giants.js';
+import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, SMASH_HITS, GIANT_REACH_HEIGHT } from './giants.js';
 
 export { SMASH_HITS };
-const GIANT_REACH_HEIGHT = 3; // a blow reaches three up or down
 
 // The monthly breakout. The great creatures keep to their territories, held there by a field that
 // weakens once a month. Three days before it gives way the world is warned: which creature will break
@@ -215,7 +214,7 @@ export class Disasters {
       const n = Math.max(1, ring * 6);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2, x = d.x + Math.cos(a) * ring, z = d.z + Math.sin(a) * ring;
-        if (!giantClear(g, x, z, body)) continue;
+        if (!giantClear(g, x, z, body, d.kind)) continue;
         const e = g.spawnEnemy(x, z, d.kind);
         Object.assign(e, { home: d.territory, disaster: true, hp: d.hp });
         return e;
@@ -342,7 +341,7 @@ export class Disasters {
       const ax = foe.x, az = foe.z;
       if (foe === p) g.hurt(spec.damage * g.rules.enemyDamage, e);
       else g.villagers.hurt(foe, spec.damage);
-      giantAttackBreakLandscape(g, e, ax, fy, az);
+      giantAttackBreakLandscape(g, e, ax, Math.max(fy, e.y), az, 1, foe !== p); // from its own feet, when its foe is in the last crater
     }
     e.moving = false;
     let goal = best < 10 ? foe : null;
@@ -365,7 +364,7 @@ export class Disasters {
     if (dist < reach * 0.7) return;
     const ux = dx / dist, uz = dz / dist;
     e.dir = Math.atan2(-uz, ux);
-    e.moving = giantStep(g, e, ux, uz, spec.speed * (e.slow > 0 ? 0.5 : 1) * dt, dt);
+    e.moving = giantStep(g, e, ux, uz, spec.speed * (e.slow > 0 ? 0.5 : 1) * dt, dt, undefined, true); // broken loose: on the rampage
   }
 
   // One blow on the piece at (x, z); the last brings it down. A tree or a rock goes at the first.
