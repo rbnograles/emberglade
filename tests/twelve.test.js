@@ -154,3 +154,71 @@ describe('territories after the Twelve', () => {
     expect(abom / all).toBeLessThan(0.05);
   });
 });
+
+describe("the Twelve's sites", () => {
+  const sitesOf = async (seed) => {
+    const { Worldgen } = await import('../src/world/worldgen.js');
+    const { planCamp } = await import('../src/world/camp.js');
+    const { planSites } = await import('../src/world/twelve.js');
+    const gen = new Worldgen(seed, 'continents'), camp = planCamp(gen);
+    gen.setCamp(camp);
+    return { gen, camp, sites: planSites(gen, camp) };
+  };
+
+  it('are planned the same for the same seed', { timeout: 120000 }, async () => {
+    const a = (await sitesOf(1)).sites, b = (await sitesOf(1)).sites;
+    expect([...a.values()].map((s) => [s.x, s.z])).toEqual([...b.values()].map((s) => [s.x, s.z]));
+    expect([...a.keys()]).toEqual(TWELVE_ORDER);
+  });
+
+  it('stand in their own countries, apart, and clear of the camp and settlements', { timeout: 120000 }, async () => {
+    const { TWELVE_CLEAR, FIRST_FAR } = await import('../src/world/twelve.js');
+    for (const seed of [1, 2]) {
+      const { gen, camp, sites } = await sitesOf(seed);
+      const list = [...sites.values()];
+      for (const s of list) {
+        const t = gen.natural(s.x, s.z);
+        if (s.sea) expect(t.water && t.salt && t.bed <= -6, s.id).toBe(true);
+        else expect(t.biome, `${seed} ${s.id}`).toBe(MYTHICS[s.id].biome);
+        expect(Math.hypot(s.x - camp.x, s.z - camp.z), s.id).toBeGreaterThanOrEqual(TWELVE_CLEAR.camp);
+        expect(gen.settlementsNear(s.x, s.z, TWELVE_CLEAR.settlements), s.id).toEqual([]);
+        for (const o of list) if (o !== s) expect(Math.hypot(s.x - o.x, s.z - o.z)).toBeGreaterThanOrEqual(TWELVE_CLEAR.sites);
+      }
+      const griffin = sites.get('griffin');
+      expect(Math.hypot(griffin.x - camp.x, griffin.z - camp.z)).toBeGreaterThanOrEqual(FIRST_FAR);
+    }
+  });
+
+  it('lay out a seal stone on level, settled ground with a standing stone at each corner', { timeout: 120000 }, async () => {
+    const { SITE_RADIUS, SEA_RADIUS } = await import('../src/world/twelve.js');
+    const { gen, sites } = await sitesOf(1);
+    gen.setTwelve(sites);
+    const s = sites.get('griffin'), r = SITE_RADIUS;
+    expect(gen.object(s.x, s.z)).toMatchObject({ t: 'seal_stone', fixed: true, guardian: 'griffin' });
+    for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r]]) expect(gen.object(s.x + dx, s.z + dz)).toMatchObject({ t: 'standing_stone', fixed: true });
+    expect(gen.object(s.x + 1, s.z + 2)).toBe(null); // nothing wild grows on it
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const t = gen.tile(s.x + dx, s.z + dz);
+        expect(t.settled).toBe(true);
+        expect(t.h).toBe(s.h);
+        expect(gen.twelveAt(s.x + dx, s.z + dz)).toBe(s);
+      }
+    }
+    expect(gen.twelveAt(s.x + r + 1, s.z)).toBe(null);
+    const k = sites.get('kraken');
+    expect(k.sea).toBe(true);
+    expect(k.radius).toBe(SEA_RADIUS);
+    expect(gen.tile(k.x, k.z).water).toBe(false);
+    expect(gen.tile(k.x + SEA_RADIUS, k.z).water).toBe(false);
+    expect(gen.object(k.x, k.z)).toMatchObject({ t: 'seal_stone', guardian: 'kraken' });
+  });
+
+  it('are rebuilt where a save put them, with no search', { timeout: 120000 }, async () => {
+    const { sitesFor } = await import('../src/world/twelve.js');
+    const { gen, camp, sites } = await sitesOf(1);
+    const saved = Object.fromEntries([...sites].map(([id, s]) => [id, { x: s.x + 1, z: s.z }]));
+    const again = sitesFor(gen, camp, () => true, saved);
+    for (const id of TWELVE_ORDER) expect([again.get(id).x, again.get(id).z]).toEqual([sites.get(id).x + 1, sites.get(id).z]);
+  });
+});
