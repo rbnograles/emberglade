@@ -35,6 +35,30 @@ export function zoomAbout(view, scale, sx, sy) {
   return { cx: wx - ox / scale, cz: wz - oy / scale };
 }
 
+/**
+ * The scale at which a place in the middle of the screen keeps a second point, (dx, dz) tiles from it,
+ * in sight `pad` pixels in from the edge, held between `lo` and `hi` pixels per tile.
+ */
+export function fitScale(dx, dz, width, height, lo, hi, pad = 56) {
+  const fit = Math.min((width / 2 - pad) / Math.abs(dx), (height / 2 - pad) / Math.abs(dz));
+  return Math.max(lo, Math.min(hi, fit));
+}
+
+/**
+ * The view part way (k from 0 to 1) through a glide from one { cx, cz, scale } to another: eased in and
+ * out, with the scale changing evenly in steps of zoom so going in or out feels steady.
+ */
+export function glide(from, to, k) {
+  if (k <= 0) return { ...from };
+  if (k >= 1) return { ...to };
+  const e = k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2;
+  return {
+    cx: from.cx + (to.cx - from.cx) * e,
+    cz: from.cz + (to.cz - from.cz) * e,
+    scale: Math.exp(Math.log(from.scale) + (Math.log(to.scale) - Math.log(from.scale)) * e),
+  };
+}
+
 /** The chunks of `level` that cover the view (plus `margin` chunks around it), nearest the middle first. */
 export function visibleChunks(view, level, margin = 0) {
   const span = chunkTiles(level);
@@ -94,12 +118,15 @@ export function sampleChunk(gen, level, cx, cz) {
   for (let i = -1; i < n; i++) xs[i + 1] = Math.floor(x0 + (i + 0.5) * step);
   let above = new Float32Array(n + 1), row = new Float32Array(n + 1);
   const zAt = (j) => Math.floor(z0 + (j + 0.5) * step);
-  for (let i = 0; i <= n; i++) above[i] = gen.tile(xs[i], zAt(-1)).h;
+  // below a pixel a tile a landmark is a speck, and planning the thousands of landmark squares a far
+  // chunk spans would take seconds: the land there is drawn without them
+  const tile = level < 0 ? (x, z) => gen.overview(x, z) : (x, z) => gen.tile(x, z);
+  for (let i = 0; i <= n; i++) above[i] = tile(xs[i], zAt(-1)).h;
   for (let j = 0; j < n; j++) {
     const tz = zAt(j);
-    row[0] = gen.tile(xs[0], tz).h;
+    row[0] = tile(xs[0], tz).h;
     for (let i = 0; i < n; i++) {
-      const tx = xs[i + 1], t = gen.tile(tx, tz);
+      const tx = xs[i + 1], t = tile(tx, tz);
       row[i + 1] = t.h;
       let c = tileColour(t, tx, tz, detailed);
       if (!t.water && !t.lava && !t.ice && !t.boiling) {

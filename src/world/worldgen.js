@@ -161,7 +161,22 @@ export class Worldgen {
     const k = (x + 33554432) * 67108864 + (z + 33554432);
     let t = this.cache.get(k);
     if (t) return t;
-    t = this.natural(x, z);
+    t = this.build(x, z, true);
+    if (this.cache.size > 200000) this.cache.clear();
+    this.cache.set(k, t);
+    return t;
+  }
+
+  // The tile as the world map draws it from far out, below a pixel a tile, where a landmark (a few tiles
+  // across) would be a speck: like tile(), but without planning the squares of the landmark grid, the
+  // slowest part of working out land never visited. Not kept, so it never stands in for the real tile.
+  overview(x, z) {
+    return this.cache.get((x + 33554432) * 67108864 + (z + 33554432)) ?? this.build(x, z, false);
+  }
+
+  // Works out a tile: the land as nature made it, levelled where people built, and as the player left it.
+  build(x, z, landmarks) {
+    const t = this.natural(x, z);
     // a village or castle stands on level, dry ground at the height of its middle
     const st = this.settlementAt(x, z);
     if (st) {
@@ -176,7 +191,7 @@ export class Worldgen {
     const camp = st ? null : this.campAt(x, z);
     if (camp) Object.assign(t, { h: camp.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a landmark: a lighthouse or ruin on level ground, or a pier whose deck stands over the water
-    const lm = st || camp || this.noLandmarks ? null : this.landmarkAt(x, z);
+    const lm = st || camp || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
     if (lm) {
       if (lm.deck) {
         if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
@@ -204,8 +219,6 @@ export class Worldgen {
         t.hollows = changed.hollows;
       }
     }
-    if (this.cache.size > 200000) this.cache.clear();
-    this.cache.set(k, t);
     return t;
   }
 
@@ -308,6 +321,33 @@ export class Worldgen {
         if (lm && Math.hypot(lm.x - x, lm.z - z) <= radius) out.push(lm);
       }
     }
+    return out;
+  }
+
+  // The landmarks whose anchors lie in a box of tiles, for naming on the world map. Planning a square of
+  // the grid can take a few milliseconds, so the squares not planned yet are planned nearest the middle
+  // of the box first, and only until `until` (a performance.now() time) has passed, though always at
+  // least one: the list then leaves out those still to plan, and `more` is set on it.
+  landmarksIn(x0, z0, x1, z1, until = Infinity) {
+    const out = [];
+    if (this.noLandmarks) return out;
+    const gx0 = Math.floor(x0 / LCELL), gx1 = Math.floor(x1 / LCELL), gz0 = Math.floor(z0 / LCELL), gz1 = Math.floor(z1 / LCELL);
+    const mx = (x0 + x1) / 2 / LCELL - 0.5, mz = (z0 + z1) / 2 / LCELL - 0.5, todo = [];
+    const take = (lm) => lm && lm.x >= x0 && lm.x <= x1 && lm.z >= z0 && lm.z <= z1 && out.push(lm);
+    for (let cz = gz0; cz <= gz1; cz++) {
+      for (let cx = gx0; cx <= gx1; cx++) {
+        const lm = this.landmarks.get(cx + ',' + cz);
+        if (lm === undefined) todo.push({ cx, cz, d: (cx - mx) ** 2 + (cz - mz) ** 2 });
+        else take(lm);
+      }
+    }
+    todo.sort((a, b) => a.d - b.d);
+    let k = 0;
+    while (k < todo.length && (k === 0 || performance.now() < until)) {
+      const { cx, cz } = todo[k++];
+      take(this.landmarkFor(cx, cz));
+    }
+    if (k < todo.length) out.more = true;
     return out;
   }
 

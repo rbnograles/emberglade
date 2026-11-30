@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Worldgen } from '../src/world/worldgen.js';
 import {
   CHUNK_PX, MIN_LEVEL, MAX_LEVEL, MIN_SCALE, MAX_SCALE, DETAIL_LEVEL,
-  chunkTiles, chunkSamples, levelFor, clampScale, zoomAbout, visibleChunks, sampleChunk, tileColour,
+  chunkTiles, chunkSamples, levelFor, clampScale, zoomAbout, visibleChunks, sampleChunk, tileColour, fitScale, glide,
 } from '../src/ui/map-tiles.js';
 
 describe('world map chunk grid', () => {
@@ -86,6 +86,36 @@ describe('world map terrain sampling', () => {
     expect(objects).toBeGreaterThan(0);
   });
 
+  it('below a pixel a tile, plans no landmark squares: a landmark there would be a speck', () => {
+    // planning a landmark square walks it for a beach, and a coarse chunk spans thousands of them
+    const far = new Worldgen(7);
+    sampleChunk(far, -2, 0, 0);
+    expect(far.landmarks.size).toBe(0);
+    // from a pixel a tile up, landmarks (a pier's deck over the water, a tower's level ground) are drawn
+    const near = new Worldgen(7);
+    sampleChunk(near, 0, 0, 0);
+    expect(near.landmarks.size).toBeGreaterThan(0);
+  });
+
+  it('sees the same land from far out as up close, but for landmarks, and keeps none of it', () => {
+    const gen = new Worldgen(7), ref = new Worldgen(7);
+    let compared = 0;
+    for (let x = -300; x < 300; x += 7) {
+      for (let z = -300; z < 300; z += 11) {
+        const seen = gen.overview(x, z);
+        if (ref.landmarkAt(x, z)) continue;
+        expect(seen, `${x},${z}`).toEqual(ref.tile(x, z));
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(1000);
+    expect(gen.cache.size).toBe(0);
+    expect(gen.landmarks.size).toBe(0);
+    // a tile already worked out in full is used as it is
+    const t = gen.tile(5, 5);
+    expect(gen.overview(5, 5)).toBe(t);
+  });
+
   it('colours water, land and mountain ground the way the overview always has', () => {
     const gen = new Worldgen(7);
     let water = null, land = null;
@@ -98,5 +128,76 @@ describe('world map terrain sampling', () => {
     expect(land).not.toBeNull();
     // the checker of two ground shades only shows up close
     expect(tileColour(land, 0, 0, false)).toBe(tileColour(land, 1, 0, false));
+  });
+});
+
+describe('world map place names', () => {
+  // landmarks on screen, by key, from a box of tiles
+  const keys = (list) => list.map((lm) => lm.key).sort();
+
+  it('names every landmark in a box of tiles when given the time', () => {
+    const gen = new Worldgen(7), ref = new Worldgen(7);
+    const box = [-700, -400, 900, 500];
+    const got = gen.landmarksIn(...box);
+    const want = ref.landmarksNear(100, 50, 1200).filter((lm) => lm.x >= box[0] && lm.x <= box[2] && lm.z >= box[1] && lm.z <= box[3]);
+    expect(want.length).toBeGreaterThan(2);
+    expect(keys(got)).toEqual(keys(want));
+    expect(got.more).toBeFalsy();
+  });
+
+  it('out of time, plans one more square, nearest the middle, and says there are more', () => {
+    const gen = new Worldgen(7), box = [-700, -400, 900, 500];
+    const first = gen.landmarksIn(...box, 0);
+    expect(first.more).toBe(true);
+    expect(gen.landmarks.size).toBe(1);
+    // the square planned is the one the middle of the box lies in
+    const [key] = gen.landmarks.keys();
+    const planned = gen.landmarkFor(...key.split(',').map(Number));
+    expect(key).toBe([Math.floor(100 / 96), Math.floor(50 / 96)].join(','));
+    expect(planned === null || keys(first).includes(planned.key)).toBe(true);
+    // asked again and again, it gets through them all, and then has no more
+    let list = first, calls = 1;
+    while (list.more && calls < 1000) {
+      list = gen.landmarksIn(...box, 0);
+      calls++;
+    }
+    expect(list.more).toBeFalsy();
+    expect(keys(list)).toEqual(keys(new Worldgen(7).landmarksIn(...box)));
+  });
+
+  it('has none to name in a world saved before landmarks', () => {
+    const gen = new Worldgen(7);
+    gen.noLandmarks = true;
+    const list = gen.landmarksIn(-700, -400, 900, 500, 0);
+    expect(list).toEqual([]);
+    expect(list.more).toBeFalsy();
+  });
+});
+
+describe('world map glide to a place', () => {
+  it('frames a place with a second point still on screen, between the closest and farthest it goes', () => {
+    // 300 tiles east and 200 south of the place, on a 1280 × 720 map: the height is what limits it
+    expect(fitScale(300, 200, 1280, 720, 0.5, 4)).toBeCloseTo((360 - 56) / 200, 9);
+    expect(fitScale(-300, -200, 1280, 720, 0.5, 4)).toBeCloseTo((360 - 56) / 200, 9);
+    expect(fitScale(0, 0, 1280, 720, 0.5, 4)).toBe(4); // right there: as close as it goes
+    expect(fitScale(5000, 0, 1280, 720, 0.5, 4)).toBe(0.5); // too far to keep in sight
+  });
+
+  it('eases from one view to the other, the scale changing evenly in steps of zoom', () => {
+    const from = { cx: 10, cz: -20, scale: 0.5 }, to = { cx: 310, cz: 180, scale: 2 };
+    expect(glide(from, to, 0)).toEqual(from);
+    expect(glide(from, to, 1)).toEqual(to);
+    const mid = glide(from, to, 0.5);
+    expect(mid.cx).toBeCloseTo(160, 9);
+    expect(mid.cz).toBeCloseTo(80, 9);
+    expect(mid.scale).toBeCloseTo(1, 9); // halfway between ×0.5 and ×2 in zoom steps
+    // slow at either end, and never back on itself
+    expect(glide(from, to, 0.1).cx - from.cx).toBeLessThan((to.cx - from.cx) * 0.1);
+    let last = -Infinity;
+    for (let k = 0; k <= 1; k += 0.05) {
+      const v = glide(from, to, k);
+      expect(v.cx).toBeGreaterThanOrEqual(last);
+      last = v.cx;
+    }
   });
 });

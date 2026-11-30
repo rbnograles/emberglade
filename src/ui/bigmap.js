@@ -3,7 +3,7 @@ import { ITEMS } from '../game/items.js';
 import { placeName } from '../world/biomes.js';
 import {
   CHUNK_PX, MIN_LEVEL, MAX_LEVEL, DETAIL_LEVEL, chunkTiles, chunkKey, levelFor, clampScale,
-  zoomAbout, visibleChunks, sampleChunk, roofTint, floorTint,
+  zoomAbout, visibleChunks, sampleChunk, roofTint, floorTint, fitScale, glide,
 } from './map-tiles.js';
 
 const DEFAULT_SCALE = 0.5; // pixels per tile the first time the map opens: two tiles to the pixel
@@ -15,6 +15,12 @@ const FLING_FRICTION = 4.5; // how quickly a flung map slows down, per second
 const MAX_FLING = 3000; // fastest a flung map travels, in screen pixels per second
 const PIXEL_BUDGET = 9e6; // cached chunk pixels kept before the least recently seen are let go
 const COMPOSE_MS = 6; // time per frame spent drawing objects onto newly arrived close-up chunks
+const LABEL_REACH = 800; // landmarks are named this many tiles each way from the middle, not a whole continent
+const LABEL_MS = 3; // time per frame spent planning landmark squares not yet planned, to name them
+const FLY_HOLD = 300; // a glide to a place (a treasure map's) waits this long on the player, so it is seen to start there
+const FLY_MS = 1100; // and then takes this long
+const FLY_FAR = DEFAULT_SCALE; // it ends no farther out than this, and no closer in than
+const FLY_NEAR = 4; // this, where each tile's chest and tree are drawn
 const BG = '#1c2542';
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 
@@ -125,6 +131,7 @@ export class BigMap {
     this.groundVersion = -1;
     this.zoomGoal = null; // { scale, sx, sy }: where the wheel is easing the view, about screen point sx, sy
     this.fling = null; // { vx, vy } in screen pixels per second, after a drag is let go
+    this.flight = null; // { from, to, t0, ms }: a glide from one { cx, cz, scale } to another (see map-tiles glide)
     this.pointers = new Map(); // pointerId -> { x, y } while pressed
     this.gesture = null;
     this.cursor = null; // [x, y] of the mouse over the map, for naming the place under it
@@ -152,7 +159,8 @@ export class BigMap {
 
   // Opens the map on the player, or on a place being surveyed ({ name, distance, x, z }). A job's place
   // (see game/guide.js) also has a note on what to do there, and may be a whole country (`area`) or
-  // have no one place at all (no x).
+  // have no one place at all (no x). A place to `fly` to (a read treasure map's) is glided to from the
+  // player, so the way there is seen.
   show(survey = null) {
     this.survey = survey;
     this.showCard(survey?.note ? survey : null);
@@ -162,15 +170,46 @@ export class BigMap {
     this.syncGround();
     // what stands on the land may have changed since the map was last open: draw it again as it is now
     for (const rec of this.chunks.values()) if (rec.level >= DETAIL_LEVEL && rec.state === 'ready') rec.stale = true;
-    const at = survey?.x !== undefined ? survey : this.game.player;
+    const at = survey?.x !== undefined && !survey.fly ? survey : this.game.player;
     this.cx = at.x;
     this.cz = at.z;
     this.zoomGoal = null;
     this.fling = null;
+    this.flight = survey?.fly && survey.x !== undefined ? this.flightTo(survey.x, survey.z) : null;
     this.last = performance.now();
     this.dirty = true;
     this.game.encounters.visit(this.game, 'travel:map');
     this.update();
+  }
+
+  // A glide from the view as it is to (x, z), ending close enough in to make out the ground there, with
+  // the player still on screen when they are near enough. Straight there when motion is turned down.
+  flightTo(x, z) {
+    const p = this.game.player, scale = fitScale(p.x - x, p.z - z, this.width, this.height, FLY_FAR, FLY_NEAR);
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return { from: { cx: this.cx, cz: this.cz, scale: this.scale }, to: { cx: x, cz: z, scale }, t0: performance.now() + (still ? 0 : FLY_HOLD), ms: still ? 0 : FLY_MS };
+  }
+
+  // Readies the map before it is first opened: the workers started and given the world, and the land
+  // round the player worked out at the scale the map opens at. The landmarks there are planned for
+  // naming in the game's idle moments. The first press of M then shows a finished map at once.
+  warm() {
+    if (this.open || this.workers) return;
+    this.startWorkers();
+    this.syncGround();
+    const { x, z } = this.game.player;
+    this.plan({ cx: x, cz: z, scale: this.scale, width: innerWidth || 800, height: innerHeight || 600 });
+    this.pump();
+    const idle = globalThis.requestIdleCallback ?? ((fn) => setTimeout(() => fn({ timeRemaining: () => 12 }), 50));
+    const name = (deadline) => {
+      if (this.open) return; // the map names them itself now
+      // a square can take several milliseconds to plan: only start one with time to spare in the frame
+      const left = deadline.timeRemaining();
+      if (left < 10) return void idle(name);
+      const r = LABEL_REACH, list = this.game.gen.landmarksIn(x - r, z - r, x + r, z + r, performance.now() + left - 8);
+      if (list.more) idle(name);
+    };
+    idle(name);
   }
 
   // The card naming where a job sends the player: the place, how far and which way, what to do there,
@@ -201,6 +240,7 @@ export class BigMap {
     this.pointers.clear();
     this.gesture = null;
     this.fling = null;
+    this.flight = null;
     this.zoomGoal = null;
     this.canvas.classList.remove('dragging');
     this.root.classList.add('hidden');
@@ -211,6 +251,15 @@ export class BigMap {
     if (!this.open) return;
     const now = performance.now(), dt = Math.min(0.05, Math.max(0, now - this.last) / 1000);
     this.last = now;
+    const f = this.flight;
+    if (f) {
+      const k = f.ms ? (now - f.t0) / f.ms : 1, v = glide(f.from, f.to, k);
+      this.cx = v.cx;
+      this.cz = v.cz;
+      this.scale = v.scale;
+      if (k >= 1) this.flight = null;
+      this.dirty = true;
+    }
     const goal = this.zoomGoal;
     if (goal) {
       const a = Math.log(this.scale), b = Math.log(goal.scale);
@@ -262,6 +311,7 @@ export class BigMap {
       this.cx = p.x;
       this.cz = p.z;
       this.fling = null;
+      this.flight = null;
       this.dirty = true;
     });
     addEventListener('keydown', (e) => {
@@ -277,6 +327,7 @@ export class BigMap {
       const [x, y] = this.point(e);
       this.pointers.set(e.pointerId, { x, y });
       this.fling = null;
+      this.flight = null; // a hand on the map takes over from a glide
       this.beginGesture(this.pointers.size > 1);
     });
     c.addEventListener('pointermove', (e) => {
@@ -362,6 +413,7 @@ export class BigMap {
     const scale = clampScale((this.zoomGoal?.scale ?? this.scale) * factor);
     this.zoomGoal = { scale, sx, sy };
     this.fling = null;
+    this.flight = null;
   }
 
   setScale(scale, sx, sy) {
@@ -392,6 +444,14 @@ export class BigMap {
 
   view() { return { cx: this.cx, cz: this.cz, scale: this.scale, width: this.width, height: this.height }; }
 
+  // The view a glide or the wheel is easing towards, or the view as it is.
+  heading() {
+    const f = this.flight, goal = this.zoomGoal, size = { width: this.width, height: this.height };
+    if (f) return { ...f.to, ...size };
+    if (goal) return { ...zoomAbout(this.view(), goal.scale, goal.sx, goal.sy), scale: goal.scale, ...size };
+    return this.view();
+  }
+
   toWorld(x, y) { return [this.cx + (x - this.width / 2) / this.scale, this.cz + (y - this.height / 2) / this.scale]; }
 
   toScreen(wx, wz) { return [this.width / 2 + (wx - this.cx) * this.scale, this.height / 2 + (wz - this.cz) * this.scale]; }
@@ -418,7 +478,8 @@ export class BigMap {
     let here = '';
     if (this.cursor) {
       const [wx, wz] = this.toWorld(...this.cursor), x = Math.floor(wx), z = Math.floor(wz);
-      const t = g.gen.tile(x, z), st = g.gen.settlementAt?.(x, z);
+      // (the overview: a mouse swept over far land must not plan a landmark square at every move)
+      const t = g.gen.overview(x, z), st = g.gen.settlementAt?.(x, z);
       here = `${st?.name ?? (t.salt ? 'Sea' : t.water ? 'Water' : placeName(t))} (${x}, ${z}) · `;
     }
     const span = `${Math.round(this.width / s).toLocaleString()} × ${Math.round(this.height / s).toLocaleString()} tiles`;
@@ -668,11 +729,9 @@ export class BigMap {
     this.drawScaleBar();
   }
 
-  // Decides which chunks to work out next: for where a zoom is heading, not the frames on the way.
-  // A coarse chunk under ground with nothing to show yet comes first, so the whole screen fills fast.
-  plan() {
-    const goal = this.zoomGoal;
-    const view = goal ? { ...zoomAbout(this.view(), goal.scale, goal.sx, goal.sy), scale: goal.scale, width: this.width, height: this.height } : this.view();
+  // Decides which chunks to work out next: for where a zoom or a glide is heading, not the frames on the
+  // way. A coarse chunk under ground with nothing to show yet comes first, so the whole screen fills fast.
+  plan(view = this.heading()) {
     const level = levelFor(view.scale), coarse = Math.max(MIN_LEVEL, level - 3);
     const missing = ({ cx, cz }, l = level) => !this.chunks.has(chunkKey(l, cx, cz));
     const first = [], next = [], seen = new Set();
@@ -804,11 +863,12 @@ export class BigMap {
         if (Math.abs(st.x - this.cx) > reachX || Math.abs(st.z - this.cz) > reachZ) continue;
         this.marker(st.x, st.z, st.kind === 'village' ? '#f2c94c' : '#c9c9d6', st.name);
       }
-      // lighthouses, ruined towers and piers, in teal
-      for (const lm of g.gen.landmarksNear(this.cx, this.cz, Math.min(800, Math.hypot(reachX, reachZ)))) { // planned once each: not a whole continent at a time
-        if (Math.abs(lm.x - this.cx) > reachX || Math.abs(lm.z - this.cz) > reachZ) continue;
-        this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? 'Restored Tower' : lm.name);
-      }
+      // lighthouses, ruined towers and piers, in teal. Those never planned are planned a few a frame,
+      // nearest the middle first, so opening the map or panning it over new land never stalls.
+      const rx = Math.min(reachX, LABEL_REACH), rz = Math.min(reachZ, LABEL_REACH);
+      const marks = g.gen.landmarksIn(this.cx - rx, this.cz - rz, this.cx + rx, this.cz + rz, performance.now() + LABEL_MS);
+      if (marks.more) this.dirty = true; // more next frame
+      for (const lm of marks) this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? 'Restored Tower' : lm.name);
     }
     // the job being followed, and the place a job was looked up for: a whole country gets a ring
     const s = this.survey, mark = g.guide?.mark;
@@ -817,7 +877,10 @@ export class BigMap {
       if (s.area) this.ring(s.x, s.z, s.color ?? '#ffd24a');
       this.marker(s.x, s.z, s.color ?? '#ffd24a', s.name, !!s.note);
     }
-    g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true));
+    g.markers.forEach((m, i) => {
+      if (s?.x === m.x && s.z === m.z) return; // the place being looked at, named already
+      this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true);
+    });
     this.marker(p.x, p.z, '#ffffff', 'You');
   }
 }

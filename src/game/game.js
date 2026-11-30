@@ -3071,8 +3071,8 @@ export class Game {
     this.interact(tx, tz);
   }
 
-  // Read a treasure map: mark the nearest cache that has not been opened yet, within 400 tiles. The map
-  // is used up only when there is one to find.
+  // Read a treasure map: mark the nearest cache that has not been opened yet, within 400 tiles, and open
+  // the world map to glide from the player to it. The map is used up only when there is one to find.
   readMap() {
     const p = this.player;
     let best = null;
@@ -3089,9 +3089,15 @@ export class Game {
     }
     this.inv.removeAt(this.selected, 1);
     if (this.markers.length >= MARKER_COLORS.length) this.markers.shift();
-    this.markers.push({ x: best.c.x + 0.5, z: best.c.z + 0.5, color: '#ffd24a', treasure: true });
-    this.toast(`Buried treasure ${Math.round(best.d)} tiles to the ${bearing(p.x, p.z, best.c.x, best.c.z)}: it is marked on the map`);
+    const mark = { x: best.c.x + 0.5, z: best.c.z + 0.5, color: '#ffd24a', treasure: true };
+    this.markers.push(mark);
+    const way = bearing(p.x, p.z, best.c.x, best.c.z), distance = Math.round(best.d);
+    this.toast(`Buried treasure ${distance} tiles to the ${way}: it is marked on the map`);
     this.emit('inv');
+    this.emit('survey', {
+      x: mark.x, z: mark.z, name: 'Buried treasure', color: mark.color, distance, way, fly: true,
+      note: 'A chest lies hidden here. Follow the gold beam to it, and open it',
+    });
   }
 
   // The cold hearth of a ruined tower: with stone, wood and a light, the tower is built again, as
