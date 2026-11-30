@@ -1,0 +1,164 @@
+import { describe, it, expect } from 'vitest';
+import { Game } from '../src/game/game.js';
+import { Worldgen, KEEPER_WAKE } from '../src/world/worldgen.js';
+import { floorFor } from '../src/world/floors.js';
+import { OBJECTS } from '../src/world/objects.js';
+import { CHEST_TIERS } from '../src/world/chests.js';
+
+// every test samples a lot of the rugged country
+describe('caves with chambers', { timeout: 120000 }, () => {
+  // the tiles of every cave in the rugged country near the middle of a world: Map "x,z" -> tile
+  const samples = new Map();
+  const cavesOf = (seed) => {
+    if (samples.has(seed)) return samples.get(seed);
+    const g = new Worldgen(seed, 'continents'), caves = new Map(), forms = new Set();
+    for (let r = 0; r < 1200; r += 80) for (let a = 0; a < 24; a++) for (const f of g.landformsNear(Math.cos((a / 24) * 6.283) * r, Math.sin((a / 24) * 6.283) * r, 120)) forms.add(f);
+    for (const f of forms) {
+      const R = Math.ceil(f.reach ?? f.r ?? 40);
+      for (let z = Math.floor(f.z - R); z <= f.z + R; z++) for (let x = Math.floor(f.x - R); x <= f.x + R; x++) {
+        const t = g.tile(x, z);
+        if (t.cave) caves.set(x + ',' + z, { x, z, t });
+      }
+    }
+    const out = { g, caves };
+    samples.set(seed, out);
+    return out;
+  };
+  const roomOf = (t) => Math.max(...t.slabs.map(([lo]) => lo)) - t.h; // the headroom under the lowest... of the roof
+
+  it('open the passages into chambers, roofed higher, in the same seed every time', () => {
+    const { caves } = cavesOf(1);
+    const rooms = [...caves.values()].filter((c) => c.t.cave === 'chamber'), passes = [...caves.values()].filter((c) => c.t.cave === 'passage');
+    expect(rooms.length).toBeGreaterThan(100);
+    expect(passes.length).toBeGreaterThan(100);
+    const high = (list) => Math.max(...list.map((c) => Math.min(...c.t.slabs.map(([lo]) => lo)) - c.t.h));
+    expect(high(passes)).toBeLessThanOrEqual(5.6); // a passage is at most 3 + 2 high (and a half step for the ground)
+    expect(high(rooms)).toBeGreaterThan(6.5);
+    expect(high(rooms)).toBeLessThanOrEqual(8.6);
+    // the same again from a second generator of the same seed
+    const again = new Worldgen(1, 'continents');
+    for (const c of rooms.slice(0, 50)) expect(again.tile(c.x, c.z).cave).toBe('chamber');
+  });
+
+  it('keep a floor that can be walked: the way from one cave tile to the next is a step a person climbs', () => {
+    const { caves } = cavesOf(2);
+    let pairs = 0, walkable = 0;
+    for (const { x, z, t } of caves.values()) {
+      for (const [dx, dz] of [[1, 0], [0, 1]]) {
+        const n = caves.get(x + dx + ',' + (z + dz));
+        if (!n) continue;
+        pairs++;
+        if (floorFor(n.t, t.h, { up: 1, down: 3, height: 1.5 }) !== null && floorFor(t, n.t.h, { up: 1, down: 3, height: 1.5 }) !== null) walkable++;
+      }
+    }
+    expect(pairs).toBeGreaterThan(500);
+    expect(walkable / pairs).toBeGreaterThan(0.95);
+  });
+
+  it('grow spires, glowcaps, crystal and ore on a chamber floor, and spires only there', () => {
+    const count = (kind) => {
+      const seen = {};
+      for (const seed of [1, 2, 3]) {
+        const { g, caves } = cavesOf(seed);
+        for (const { x, z, t } of caves.values()) if (t.cave === kind) {
+          const o = g.object(x, z);
+          if (o) seen[o.t] = (seen[o.t] ?? 0) + 1;
+        }
+      }
+      return seen;
+    };
+    const room = count('chamber'), pass = count('passage');
+    expect(room.cave_spire).toBeGreaterThan(5);
+    expect(pass.cave_spire).toBeUndefined();
+    for (const id of ['glowcap', 'rock_crystal', 'rock_coal']) expect(room[id], id).toBeGreaterThan(0);
+    expect(OBJECTS.cave_spire.drops[0][0]).toBe('stone');
+  });
+
+  describe('the heart of a cave', () => {
+    const find = () => {
+      for (let seed = 1; seed < 20; seed++) {
+        const g = new Worldgen(seed, 'continents');
+        for (let cz = -12; cz < 12; cz++) for (let cx = -12; cx < 12; cx++) {
+          const h = g.heartFor(cx, cz);
+          if (h && Math.hypot(h.x, h.z) > 60) return { seed, h };
+        }
+      }
+      throw new Error('no heart');
+    };
+
+    it('lies on a chamber floor, with a rich chest, the same every time, and not in a world saved before chambers', () => {
+      const { seed, h } = find();
+      const g = new Worldgen(seed, 'continents');
+      expect(g.tile(h.x, h.z).cave).toBe('chamber');
+      const chest = g.object(h.x, h.z);
+      expect(chest.t).toBe('treasure_chest');
+      expect(chest.tier).toBeGreaterThanOrEqual(3);
+      expect(chest.tier).toBeLessThan(CHEST_TIERS.length);
+      expect(new Worldgen(seed, 'continents').heartFor(Math.floor(h.x / 64), Math.floor(h.z / 64))).toEqual(h);
+      expect(g.heartsNear(h.x, h.z, 5)).toContainEqual(h);
+      g.noChambers = true;
+      g.cache.clear();
+      expect(g.heartsNear(h.x, h.z, 5)).toEqual([]);
+      expect(g.tile(h.x, h.z).cave).toBeUndefined();
+    });
+
+    it('is kept by a golem of three times the strength, that wakes only when someone is near, once', () => {
+      const { seed, h } = find();
+      const g = new Game({ seed, landmarks: 1, caves: 1 });
+      g.spawnTimer = g.golemTimer = Infinity;
+      const here = (d) => Object.assign(g.player, { x: h.x + 0.5 + d, z: h.z + 0.5, y: g.gen.tile(h.x, h.z).h, vy: 0 });
+      here(KEEPER_WAKE + 6);
+      g.heartTimer = 0;
+      g.updateHearts(0.1);
+      expect(g.enemies.filter((e) => e.keeper)).toHaveLength(0); // too far
+      here(6);
+      g.heartTimer = 0;
+      g.updateHearts(0.1);
+      const keepers = g.enemies.filter((e) => e.keeper);
+      expect(keepers).toHaveLength(1);
+      expect(keepers[0]).toMatchObject({ kind: 'golem', keeper: h.x + ',' + h.z });
+      expect(keepers[0].hp).toBeGreaterThanOrEqual(60);
+      g.heartTimer = 0;
+      g.updateHearts(0.1);
+      expect(g.enemies.filter((e) => e.keeper)).toHaveLength(1); // not a second
+    });
+
+    it('stays down once brought down, even in a saved world; and is not woken when the hoard is gone', () => {
+      const { seed, h } = find();
+      const g = new Game({ seed, landmarks: 1, caves: 1 });
+      g.spawnTimer = g.golemTimer = Infinity;
+      Object.assign(g.player, { x: h.x + 0.5 + 6, z: h.z + 0.5, y: g.gen.tile(h.x, h.z).h, vy: 0 });
+      g.heartTimer = 0;
+      g.updateHearts(0.1);
+      const keeper = g.enemies.find((e) => e.keeper);
+      keeper.hp = 0;
+      g.removeEnemy(keeper);
+      expect(g.hearts.get(h.x + ',' + h.z)).toBe('down');
+      g.heartTimer = 0;
+      g.updateHearts(0.1);
+      expect(g.enemies.some((e) => e.keeper)).toBe(false);
+      const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
+      expect(copy.hearts.get(h.x + ',' + h.z)).toBe('down');
+      Object.assign(copy.player, { x: h.x + 0.5 + 6, z: h.z + 0.5, y: copy.gen.tile(h.x, h.z).h, vy: 0 });
+      copy.heartTimer = 0;
+      copy.updateHearts(0.1);
+      expect(copy.enemies.some((e) => e.keeper)).toBe(false);
+      // and a keeper that was never met is not woken once the chest is open
+      const fresh = new Game({ seed, landmarks: 1, caves: 1 });
+      fresh.spawnTimer = fresh.golemTimer = Infinity;
+      fresh.world.set(h.x, h.z, { t: 'treasure_open' });
+      Object.assign(fresh.player, { x: h.x + 0.5 + 6, z: h.z + 0.5, y: fresh.gen.tile(h.x, h.z).h, vy: 0 });
+      fresh.heartTimer = 0;
+      fresh.updateHearts(0.1);
+      expect(fresh.enemies.some((e) => e.keeper)).toBe(false);
+    });
+  });
+
+  it('are left out of a world saved before them: no chambers, no hearts, and the marker saved on a new world', () => {
+    const old = new Game({ seed: 1 }); // a save with no `caves`
+    expect(old.gen.noChambers).toBe(true);
+    expect(new Game(JSON.parse(JSON.stringify(old.serialize()))).gen.noChambers).toBe(true);
+    expect(new Game(null).serialize().caves).toBe(1);
+    expect(new Game({ seed: 1, caves: 1 }).gen.noChambers).toBe(false);
+  });
+});

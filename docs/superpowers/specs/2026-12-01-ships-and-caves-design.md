@@ -48,3 +48,9 @@ Old saves keep their passages (the passage rule is unchanged); chambers and mout
 
 - Ships: both exist in the vehicle table and the Vehicles tab with parts, hulls craftable, frames and cannons sold by harbourmasters; hold sizes; the galleon's cannons fire from the nearer side and hurt a sea creature, with no crater in water; big runs offered only with a big enough ship, loaded into the nearest ship with room, lost with a wreck; saved and loaded.
 - Caves: chambers are deterministic, within the sizes above, and reachable from the mouth by the player and by a creature of each body size; spires block, lights and glowcaps are placed; a mouth is named once seen; the keeper wakes only within 12 tiles, is unique per system, and its hoard pays once; old saves without the marker carve no chambers; every earlier cave test still passes.
+
+## As built: caves
+
+Built: chambers (the passage noise taken wider where a slower noise passes a zone line, roofed up to five half-tiles higher, marked `cave: 'chamber'` on the tile), their darker floors and the rock spire object, the richer chamber floors, and the heart of a cave: one per square of a 64-tile grid half the time, on the chamber tile nearest the square's middle, with a tier-three-or-better chest and a golem keeper of triple strength that wakes at 12 tiles, once per world, remembered in the save (`hearts`). The save marker is `caves: 1`: a world without it has no chambers and no hearts.
+
+Not built, left for another time: named cave mouths and their marks on the big map, and the still pools and lava pools in chambers. The heart, found by walking, stands in for the mouth as the thing to look for. Whether every chamber can be reached from open ground is not guaranteed: a chamber may be a sealed pocket; the tests check only that a cave's floor can be walked from tile to tile.

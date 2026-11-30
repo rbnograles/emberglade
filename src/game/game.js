@@ -24,7 +24,7 @@ import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
-import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
+import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
@@ -190,6 +190,7 @@ export class Game {
     this.gen = new Worldgen(this.seed, made?.worldType);
     // a world saved before landmarks may have been built on where one would stand: it has none
     if (save && !save.landmarks) this.gen.noLandmarks = true;
+    if (save && !save.caves) this.gen.noChambers = true; // and the chambers of the caves: its rock may be built in
     for (const key of save?.restored ?? []) this.gen.restored.add(key);
     if (save && !save.roads) this.gen.noRoads = true; // a world saved before the highways may be built across them
     // who the player is in this world: null for a world from before characters were made
@@ -241,6 +242,8 @@ export class Game {
     this.shells = []; // a tank's shells in flight
     this.fall = null; // { id, vy, from }: the ridden vehicle, falling from height `from`
     this.cannonReload = 0; // seconds until the tank's gun can fire again
+    this.hearts = new Map(Object.entries(save?.hearts ?? {})); // the caves' keepers brought down: "x,z" of the heart -> 'down'
+    this.heartTimer = 0;
     this.defences = new Map(); // "x,z" of a tower -> its weapon (see refreshDefences)
     this.towerScan = 0;
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
@@ -523,7 +526,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),
@@ -3406,9 +3409,34 @@ export class Game {
     return e;
   }
 
+  // The keeper of a cave's heart stirs when the player comes within KEEPER_WAKE of it, if its hoard is still
+  // there and it has not been brought down: a golem of triple strength, standing among the spires.
+  updateHearts(dt) {
+    if ((this.heartTimer -= dt) > 0) return;
+    this.heartTimer = 0.5;
+    const p = this.player;
+    for (const h of this.gen.heartsNear(p.x, p.z, KEEPER_WAKE)) {
+      const key = h.x + ',' + h.z;
+      if (this.hearts.get(key) === 'down' || this.world.get(h.x, h.z)?.t !== 'treasure_chest') continue; // brought down, or the hoard already taken
+      if (this.enemies.some((e) => e.keeper === key)) continue;
+      const y = this.gen.tile(h.x, h.z).h;
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2, r = 2.5 + (k % 3);
+        const x = h.x + 0.5 + Math.cos(a) * r, z = h.z + 0.5 + Math.sin(a) * r;
+        if (!this.enemyCanStand(x, z, bodyOf('golem'), y)) continue;
+        const e = this.spawnEnemy(x, z, 'golem', y);
+        e.hp *= 3;
+        e.keeper = key;
+        e.cave = true;
+        return;
+      }
+    }
+  }
+
   removeEnemy(e) {
     const i = this.enemies.indexOf(e);
     if (i < 0) return;
+    if (e.keeper && e.hp <= 0) this.hearts.set(e.keeper, 'down'); // the keeper of a heart is down for good
     this.enemies.splice(i, 1);
     // a great creature gone: slain (back after its days), or gone home with its wounds
     if (e.home) this.territories.gone(e);
@@ -4387,6 +4415,7 @@ export class Game {
     this.updateArrows(dt);
     this.updateShells(dt);
     this.updateDefences(dt);
+    this.updateHearts(dt);
     this.actives.tick(dt);
     // breath: runs down with your head under water, comes back quickly at the surface
     const pl = this.player, under = this.submerged;
