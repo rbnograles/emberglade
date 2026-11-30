@@ -134,3 +134,23 @@ describe('the tables keyed by tier', () => {
     expect(mightAt(1000)).toEqual({ hp: 2600, hit: 250 });
   });
 });
+
+describe('territories after the Twelve', () => {
+  it('never hold one of the Twelve, and hold an Abomination denizen only rarely', { timeout: 60000 }, async () => {
+    const { Worldgen } = await import('../src/world/worldgen.js');
+    const { territoryIn } = await import('../src/game/territories.js');
+    const gen = new Worldgen(7, 'continents');
+    let all = 0, abom = 0;
+    for (let cz = -14; cz <= 14; cz++) {
+      for (let cx = -14; cx <= 14; cx++) {
+        const t = territoryIn(gen, cx, cz);
+        if (!t) continue;
+        all++;
+        expect(TWELVE[t.kind], t.kind).toBeUndefined();
+        if (['cinderwyrm', 'stormgiant', 'archon'].includes(t.kind)) abom++;
+      }
+    }
+    expect(all).toBeGreaterThan(200);
+    expect(abom / all).toBeLessThan(0.05);
+  });
+});
