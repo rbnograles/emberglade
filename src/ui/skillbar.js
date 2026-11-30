@@ -23,6 +23,10 @@ const GLYPHS = {
   thunder_call: '<path d="M13 2L7 12h4l-2 10 8-12h-4l2-8z"/>',
   meteor_call: '<circle cx="15" cy="15" r="4"/><path d="M4 4l8 8M7 2l7 7M2 7l7 7"/>',
   gravity_crush: '<circle cx="12" cy="12" r="3"/><path d="M5 5l4 4M19 5l-4 4M5 19l4-4M19 19l-4-4"/>',
+  earthsplitter: '<path d="M3 20h18M12 20l-2-4 3-3-2-4 2-5"/><path d="M6 20l1-3M18 20l-1-3"/>',
+  dragon_breath: '<path d="M4 12h3M4 12l15-7M4 12l15 7"/><path d="M12 10c2 0 3 1 3 2s-1 2-3 2"/>',
+  blizzard: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M10 5l2 2 2-2M10 19l2-2 2 2"/>',
+  meteor_fall: '<circle cx="14" cy="14" r="5"/><path d="M3 3l7 7M8 2l5 5M2 8l5 5"/><path d="M12 13l2 2"/>',
   s_heaven_slash: '<path d="M4 20L20 4M14 4h6v6M8 14l-4 4"/>',
   ss_cataclysm: '<circle cx="12" cy="12" r="5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/>',
   sss_star_judgment: '<path d="M12 2l2.4 6.6L21 9l-5 4.2L17.5 20 12 16.2 6.5 20 8 13.2 3 9l6.6-.4z"/>',
@@ -42,6 +46,7 @@ export class SkillBar {
   constructor(game, root, cast) {
     this.game = game;
     this.root = root;
+    this.aimed = -1; // the slot held ready to aim (main.js sets it), lit until it is cast or put away
     this.slots = Array.from({ length: SKILL_SLOTS }, (_, i) => {
       const b = document.createElement('button');
       b.className = 'skill-slot empty';
@@ -86,6 +91,7 @@ export class SkillBar {
       const secs = left > 0 ? String(Math.ceil(left)) : '';
       if (s.secs.textContent !== secs) s.secs.textContent = secs;
       s.b.classList.toggle('low', mana < act.manaCost(id));
+      s.b.classList.toggle('aiming', this.aimed === i);
       s.b.classList.toggle('on', !!act.buffOf(id) || (id === 'phoenix_heart' && !!act.phoenix) || (id === 'bulwark' && !!act.ward));
     });
   }

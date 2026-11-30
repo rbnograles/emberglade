@@ -12,6 +12,8 @@
 .skill-slot .secs { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 800; text-shadow: 0 1px 2px #000; }
 .skill-slot.low .icon { opacity: 0.35; }
 .skill-slot.low { border-color: #5aa8ff55; }
+/* held ready to aim: lit and raised until it is cast or put away */
+.skill-slot.aiming { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(242, 201, 76, 0.35), 0 0 12px rgba(242, 201, 76, 0.6); transform: translateY(-3px); }
 .skill-slot.on { border-color: var(--accent); box-shadow: 0 0 10px rgba(242, 201, 76, 0.7); }
 .skill-slot:not(.empty):hover { border-color: var(--accent); }
 @media (pointer: coarse) { .skill-slot { width: 40px; height: 40px; } }
@@ -41,34 +43,88 @@
 .loadout-slot .key { position: absolute; left: 3px; bottom: 0; font-size: 10px; font-style: normal; font-weight: 800; color: var(--cream); }
 .loadout-slot .clear { position: absolute; top: -2px; right: 2px; font-size: 14px; color: #ff8a93; cursor: pointer; }
 
-.branch-tabs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
-.branch-tab { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px; font: inherit; color: var(--cream); background: rgba(255, 246, 227, 0.05); border: 2px solid transparent; border-bottom: 3px solid var(--branch); border-radius: 9px; cursor: pointer; }
+/* the eight branches of the tree, and under them the three pages of arts */
+.branch-tabs { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+.branch-tab { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; padding: 6px 2px; font: inherit; color: var(--cream); background: rgba(255, 246, 227, 0.05); border: 2px solid transparent; border-bottom: 3px solid var(--branch); border-radius: 9px; cursor: pointer; transition: background-color 0.15s, border-color 0.15s; }
+.branch-tab b, .art-tab b, .branch-tab small, .art-tab small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .branch-tab b { font-size: 12px; }
 .branch-tab small { min-height: 13px; font-size: 10px; opacity: 0.7; }
+.branch-tab:hover { background: color-mix(in srgb, var(--branch) 12%, transparent); }
 .branch-tab.on { background: color-mix(in srgb, var(--branch) 24%, transparent); border-color: var(--branch); }
-.branch-tab.can b::after { content: ' •'; color: #8be06a; }
-@media (max-width: 760px) { .branch-tabs { grid-template-columns: repeat(4, 1fr); } }
-/* the EX arts: a band of their own under the eight branches */
-.branch-tab.ex { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 8px; background: linear-gradient(90deg, rgba(255, 209, 236, 0.08), rgba(185, 236, 255, 0.08)); }
-.branch-tab.ex.on { background: linear-gradient(90deg, rgba(255, 209, 236, 0.22), rgba(217, 198, 255, 0.22), rgba(185, 236, 255, 0.22)); }
-.ladder.ex-arts .tier-label { grid-row: span 4; }
-@media (max-width: 760px) { .ladder.ex-arts .tier-label { grid-row: span 8; } }
+.branch-tab.can b::after, .art-tab.can b::after { content: ' •'; color: #8be06a; }
+.art-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.art-tab { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 7px 10px 7px 15px; overflow: hidden; font: inherit; text-align: left; color: var(--cream);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--branch) 14%, transparent), rgba(255, 246, 227, 0.03));
+  border: 2px solid color-mix(in srgb, var(--branch) 30%, transparent); border-radius: 10px; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
+.art-tab::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--branch); }
+.art-tab b { font-size: 13px; color: color-mix(in srgb, var(--branch) 65%, #fff); }
+.art-tab small { font-size: 10px; opacity: 0.75; }
+.art-tab:hover { border-color: color-mix(in srgb, var(--branch) 65%, transparent); }
+.art-tab.on { background: linear-gradient(100deg, color-mix(in srgb, var(--branch) 34%, transparent), color-mix(in srgb, var(--branch) 10%, transparent)); border-color: var(--branch); box-shadow: 0 0 12px color-mix(in srgb, var(--branch) 35%, transparent); }
+/* the EX arts carry the guild's highest rank: a pearl sheen rather than one colour */
+.art-tab.ex { background: linear-gradient(100deg, rgba(255, 209, 236, 0.13), rgba(217, 198, 255, 0.1), rgba(185, 236, 255, 0.13)); }
+.art-tab.ex.on { background: linear-gradient(100deg, rgba(255, 209, 236, 0.32), rgba(217, 198, 255, 0.26), rgba(185, 236, 255, 0.32)); }
+.art-tab.ex::before { background: linear-gradient(180deg, #ffd1ec, #d9c6ff, #b9ecff); }
+/* a phone on its side is short: the branches stay on one row, and everything above the cards tightens */
+@media (max-width: 760px) {
+  .branch-tab { padding: 5px 1px; }
+  .branch-tab b { font-size: 11px; }
+  .art-tab { padding: 5px 6px 5px 12px; }
+  .art-tab b { font-size: 12px; }
+}
+@media (max-width: 540px) { .branch-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-height: 480px) {
+  .sheet-card header { margin-bottom: 6px; }
+  .sheet-card h2 { font-size: 19px; }
+  .sheet-tabs { margin: -2px 0 6px; }
+  .sheet-tab { padding: 4px 12px; font-size: 13px; }
+  .tree-info .points { display: none; }
+  .loadout-slot { width: 40px; height: 40px; padding: 5px; }
+  .branch-tab small { min-height: 0; }
+  .branch-tab small:empty { display: none; }
+  .arts-banner { padding: 8px 12px; }
+  .arts-words p { display: none; }
+}
+
+/* a page of arts: a banner, then each group under a heading, its cards in a grid as wide as there is room */
+.arts-page { display: flex; flex-direction: column; gap: 14px; }
+.arts-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 14px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--branch) 22%, transparent), rgba(0, 0, 0, 0.2) 75%);
+  border: 1.5px solid color-mix(in srgb, var(--branch) 45%, transparent); border-radius: 12px; }
+.arts-words { flex: 1 1 260px; min-width: 0; }
+.sheet-card .arts-words h4 { margin: 0; font-size: 16px; text-align: left; letter-spacing: 0.5px; color: color-mix(in srgb, var(--branch) 70%, #fff); }
+.arts-words p { margin: 3px 0 0; font-size: 12px; line-height: 1.35; opacity: 0.8; }
+.arts-status { padding: 4px 11px; font-size: 11px; font-weight: 800; color: #2b2420; background: var(--branch); border-radius: 999px; white-space: nowrap; }
+.rank-ladder { display: flex; gap: 4px; }
+.rank-ladder i { padding: 2px 7px; font-size: 11px; font-style: normal; font-weight: 800; color: rgba(255, 246, 227, 0.45); background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 246, 227, 0.12); border-radius: 6px; }
+.rank-ladder i.on { color: #2b2420; background: var(--branch); border-color: var(--branch); }
+.arts-group { display: flex; flex-direction: column; gap: 7px; }
+.arts-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 0 2px 5px; border-bottom: 1px solid color-mix(in srgb, var(--branch) 35%, transparent); }
+.arts-head b { font-size: 14px; color: color-mix(in srgb, var(--branch) 75%, #fff); }
+.sheet-card .arts-head small { display: inline; font-size: 11px; opacity: 0.7; }
+.arts-lock { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 11px; font-weight: 700; color: rgba(255, 246, 227, 0.7); }
+.arts-lock svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.arts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 8px; }
+/* shut: still readable, so what is to come can be planned for */
+.arts-group.shut .skill, .tier.shut .skill { filter: saturate(0.35); opacity: 0.7; }
+.tier.shut .tier-label { opacity: 0.55; }
 
 .ladder { display: flex; flex-direction: column; gap: 8px; }
-.tier { display: grid; grid-template-columns: 54px 1fr 1fr; gap: 8px; align-items: stretch; }
-.tier.shut { opacity: 0.45; }
+.tier { display: grid; grid-template-columns: 54px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
 .tier-label { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px; border-left: 3px solid var(--branch); background: rgba(0, 0, 0, 0.18); border-radius: 8px; }
 .tier-label b { font-size: 15px; color: var(--branch); }
 .tier-label small { font-size: 10px; opacity: 0.8; }
-.skill { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; background: rgba(255, 246, 227, 0.05); border: 2px solid rgba(255, 246, 227, 0.12); border-radius: 10px; }
+.skill { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px; overflow-wrap: anywhere; background: rgba(255, 246, 227, 0.05); border: 2px solid rgba(255, 246, 227, 0.12); border-radius: 10px; transition: border-color 0.15s, transform 0.15s; }
 .skill.can { border-color: var(--accent); }
+@media (hover: hover) { .skill.can:hover, .skill.have:hover { transform: translateY(-1px); } }
+@media (prefers-reduced-motion: reduce) { .skill, .branch-tab, .art-tab { transition: none; } .skill:hover { transform: none !important; } }
 .skill.have { background: color-mix(in srgb, var(--branch) 16%, transparent); border-color: color-mix(in srgb, var(--branch) 70%, transparent); }
 .skill.max { border-color: var(--branch); }
 .skill.active { box-shadow: inset 0 0 0 1px rgba(90, 168, 255, 0.25); }
 .skill-head { display: flex; align-items: center; gap: 6px; }
-.skill-head b { flex: 1; font-size: 13px; }
+.skill-head b { flex: 1; min-width: 0; font-size: 13px; }
 .skill-icon { width: 22px; height: 22px; flex: none; }
-.skill .ranks { display: flex; gap: 2px; }
+.skill .ranks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; max-width: 64px; }
 .skill .ranks i { width: 8px; height: 8px; border-radius: 2px; background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 246, 227, 0.25); }
 .skill .ranks i.on { background: var(--branch); border-color: var(--branch); }
 .skill .kind { font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.6; }
@@ -76,11 +132,11 @@
 .skill .what, .skill .next { margin: 0; font-size: 12px; line-height: 1.35; }
 .skill .next { opacity: 0.65; }
 .skill .cost { color: #9fcbff; }
-.skill-foot { display: flex; gap: 6px; margin-top: auto; padding-top: 4px; }
+.skill-foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
 .skill-foot button { flex: 1; padding: 4px 6px; font: inherit; font-size: 11px; font-weight: 800; color: #2b2420; background: var(--accent); border: 0; border-radius: 7px; box-shadow: 0 2px 0 #b8922c; cursor: pointer; }
 .skill-foot button:disabled { color: rgba(255, 246, 227, 0.55); background: rgba(255, 246, 227, 0.08); box-shadow: none; cursor: default; }
 .skill-foot .equip { flex: 0 0 auto; color: var(--cream); background: #2f5f8f; box-shadow: 0 2px 0 #1d3d5e; }
-@media (max-width: 760px) { .tier { grid-template-columns: 40px 1fr; } .tier .skill:nth-child(3) { grid-column: 2; } }
+@media (max-width: 760px) { .tier { grid-template-columns: 40px minmax(0, 1fr); } .tier .skill:nth-child(3) { grid-column: 2; } }
 
 /* ---------- titles page on character sheet ---------- */
 .sheet-body.titles-page { display: flex; flex-direction: column; gap: 12px; }

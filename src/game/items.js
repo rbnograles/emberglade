@@ -154,12 +154,18 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   hunting_bow: { name: 'Hunting bow', ranged: { damage: 4, speed: 20, draw: 0.8 }, uses: 150, stack: 1, hint: 'Hold LMB to draw, let go to shoot. Needs arrows' },
   longbow: { name: 'Longbow', ranged: { damage: 7, speed: 28, draw: 1.1 }, uses: 400, stack: 1, hint: 'Hold LMB to draw, let go to shoot. Slower to draw, hits harder and further' },
   crossbow: { name: 'Crossbow', ranged: { damage: 11, speed: 34, reload: 1.3 }, uses: 800, stack: 1, hint: 'LMB: shoot. It reloads itself between shots. Needs arrows' },
+  // great: what a shot is multiplied by against a Legendary, Mythical or Absolute creature
+  arbalest: { name: 'Siege arbalest', ranged: { damage: 18, speed: 40, reload: 2.2, great: 2 }, uses: 1000, stack: 1, hint: 'LMB: a heavy bolt that hits great creatures twice as hard. Slow to reload. Needs arrows' },
   // Long-range magic weapons (cast with LMB using mana; scale with Spirit and skill power).
   arcane_staff: { name: 'Arcane staff', magic: { damage: 9, mana: 4, cd: 0.45, speed: 32, range: 36, pierce: true, look: 'arcane' }, uses: 400, stack: 1, hint: 'LMB: cast a piercing arcane bolt at long range (4 mana)' },
   frost_scepter: { name: 'Frost scepter', magic: { damage: 11, mana: 6, cd: 0.5, speed: 32, range: 36, radius: 2.2, slow: 3, look: 'frost' }, uses: 650, stack: 1, hint: 'LMB: launch a glacial lance that chills enemies in an area (6 mana)' },
   storm_staff: { name: 'Stormcaller staff', magic: { damage: 14, mana: 7, cd: 0.55, speed: 42, range: 42, chain: 2, leap: 5, look: 'lightning' }, uses: 900, stack: 1, hint: 'LMB: hurl a long-range thunder lance that chains to nearby foes (7 mana)' },
   ember_staff: { name: 'Emberglass staff', magic: { damage: 13, mana: 6, cd: 0.5, speed: 28, range: 38, radius: 2.8, burn: 4, look: 'fire' }, uses: 700, stack: 1, hint: 'LMB: launch a blazing ember orb that explodes and burns foes (6 mana)' },
   void_staff: { name: 'Void staff', magic: { damage: 16, mana: 7, cd: 0.45, speed: 36, range: 44, pierce: true, look: 'arcane' }, uses: 950, stack: 1, hint: 'LMB: fire a piercing void lance at extreme range (7 mana)' },
+  // Made for the great creatures. great: as for the arbalest; fall: the blow comes down from the sky
+  // on the spot aimed at, `delay` seconds later, instead of flying there.
+  giantbane_staff: { name: 'Giantbane staff', magic: { damage: 15, mana: 8, cd: 0.6, speed: 40, range: 56, pierce: true, great: 2.5, stun: 0.5, look: 'giantbane' }, uses: 1100, stack: 1, hint: 'LMB: a piercing lance that hits great creatures 2.5 times as hard, from very far off (8 mana)' },
+  meteor_rod: { name: 'Meteor rod', magic: { damage: 22, mana: 14, cd: 1.4, range: 48, radius: 3.5, burn: 4, great: 1.5, fall: true, delay: 0.7, look: 'meteor' }, uses: 800, stack: 1, hint: 'LMB: call a meteor down on the cursor. It bursts 3.5 tiles across and burns (14 mana)' },
   // Exclusive Adventurers' Guild rank reward weapons & staves (non-craftable)
   b_greatsword: { name: 'Knight\'s claymore', weapon: 10, uses: 1100, stack: 1, hint: 'Exclusive Rank B Guild reward' },
   a_runeblade: { name: 'Runeblade', weapon: 12, uses: 1500, stack: 1, hint: 'Exclusive Rank A Guild reward' },

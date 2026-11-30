@@ -450,9 +450,15 @@ export class Villagers {
       }
     }
     if (!foe) return false;
+    this.runFrom(v, foe.x, foe.z, dt);
+    return true;
+  }
+
+  // A step at a run away from (x, z): straight away, or failing that off to one side.
+  runFrom(v, x, z, dt) {
+    const g = this.game;
     v.goal = null;
-    const away = Math.atan2(v.z - foe.z, v.x - foe.x);
-    // straight away from it, or failing that off to one side
+    const away = Math.atan2(v.z - z, v.x - x);
     for (const turn of [0, 0.9, -0.9, 1.6, -1.6]) {
       const nx = v.x + Math.cos(away + turn) * dt * 2.3, nz = v.z + Math.sin(away + turn) * dt * 2.3;
       const floor = this.floorAt(v, nx, nz);
@@ -964,6 +970,13 @@ export class Villagers {
       if (v.aimed > 0) v.aimed = Math.max(0, v.aimed - dt);
       // anger cools with time since the last blow, or once the player has gone well away
       if (v.angry > 0 && ((v.angry -= dt) <= 0 || Math.hypot(p.x - v.x, p.z - v.z) > ANGER_GONE)) Object.assign(v, { angry: 0, chase: false, tool: null, doing: null });
+      // cowed by Conqueror's Haki: frozen where they stand, or running from the player, until it passes
+      if (v.awed > 0) {
+        v.awed -= dt;
+        if (v.awedRun) this.runFrom(v, p.x, p.z, dt);
+        v.path = null;
+        continue;
+      }
       if (v.archer) {
         if (!g.isNight && !g.law.hostile(v)) v.hp = v.maxHp ?? VILLAGER_HP;
         this.keepWatch(v, dt);

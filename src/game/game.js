@@ -2,7 +2,7 @@ import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor, killXp, limitMod } from './progress.js';
-import { Actives } from './actives.js';
+import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS } from './actives.js';
 import { Guild } from './guild.js';
 import { Quests, bearing } from './quests.js';
 import { ruinWhole } from '../world/landmarks.js';
@@ -165,6 +165,10 @@ const CLIMB_SPEED = 1.6; // tiles a second up a vine
 const CLIMB_SECONDS = 20; // seconds of climbing on full stamina
 const HUNT_HEIGHT = 6; // a creature does not hunt someone this much higher or lower than itself
 export const reachOf = (kind) => 0.95 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.9;
+// How far out an arrow or a bolt flying at a creature strikes it from its middle. bodyOf is the room it
+// keeps clear to walk, and stops at 1.4; a dragon drawn eight tiles long is struck on its flanks too.
+// (Area blasts keep to bodyOf: the great fights are balanced on that.)
+export const hitRadiusOf = (kind) => Math.max(bodyOf(kind) + 0.15, 0.35 * (ENEMY_KINDS[kind]?.size ?? 1));
 const EXPOSURE_SECONDS = 3; // seconds per heart lost for each missing piece of gear in a harsh region
 const COLD_HUNGER = 1; // extra hunger drain when cold with no armor (x2 in total)
 
@@ -3737,15 +3741,18 @@ export class Game {
       const spec = ENEMY_KINDS[e.kind];
       // a great creature at home keeps to its territory: it hunts only someone inside it (unless unleashed)
       const home = e.home && !e.disaster && !e.unleashed ? this.territories.byKey(e.home) : null;
-      const inside = !home || Math.hypot(p.x - home.x, p.z - home.z) <= TERRITORY_RADIUS + 2;
+      // one angered by Conqueror's Haki comes for the player at any hour, wherever they stand (though one
+      // at home still keeps to its own ground)
+      const enraged = e.rage > 0;
+      const inside = !home || enraged || Math.hypot(p.x - home.x, p.z - home.z) <= TERRITORY_RADIUS + 2;
       // land creatures hunt at night; sea creatures hunt whoever is in deep water; raids & unleashed creatures hunt anytime
       const roams = spec.mountain || spec.mythic || spec.wanderer || spec.denizen || e.cave || e.raid || e.unleashed || this.raids?.crumbled; // abroad at any hour
-      const wants = (sea ? this.swimming : roams ? true : night) && inside;
+      const wants = (enraged && !sea) || ((sea ? this.swimming : roams ? true : night) && inside);
       // someone far above or below it, on another floor, is out of its hunting
       const high = !sea && Math.abs(p.y - e.y) >= HUNT_HEIGHT;
       if (away < NOTICE) this.noteCreature(e.kind);
       // what it is after: you, or a villager or soldier nearer to it than you are (never, for one at home)
-      const prey = wants && !sea && !home && !e.disaster ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
+      const prey = wants && !sea && !home && !e.disaster && !enraged ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
       const hunting = wants && (!high || !!prey);
       const qy = prey ? prey.y ?? this.ground(prey.x, prey.z) : p.y; // the height of whatever it is after
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
@@ -4121,6 +4128,9 @@ export class Game {
         return;
       }
       amount *= spec.might ?? 1;
+      // Conqueror's Haki: a weakened creature hits softer, an angered one harder
+      if (attacker?.weak > 0) amount *= WEAK_DEALS;
+      if (attacker?.rage > 0) amount *= RAGE_DEALS;
     } else if (from?.soldier && Math.random() < this.mod('dodge')) {
       this.emit('dodge');
       return;
@@ -4236,6 +4246,7 @@ export class Game {
     if (great) amount *= 1 + this.mod('great');
     if (e.hp < (spec.hp ?? Infinity) * 0.3) amount *= 1 + this.mod('execute');
     if (e.mark?.t > 0) amount *= 1 + e.mark.bonus;
+    if (e.weak > 0) amount *= WEAK_TAKES; // weakened by Conqueror's Haki
     const crit = !how.thorns && Math.random() < this.critChance;
     if (crit) amount *= 2 + this.mod('critDamage');
     if (e.disaster) this.disasters.credit(Math.min(amount, Math.max(0, e.hp)));
@@ -4316,12 +4327,24 @@ export class Game {
   // ridden are never struck. aimed: a villager picked out under the cursor, counted while aiming.
   arrowTargets(aimed = null) {
     const out = [];
-    for (const e of this.enemies) out.push({ x: e.x, y: e.y, z: e.z, r: bodyOf(e.kind) + 0.15, h: 0.9 * (ENEMY_KINDS[e.kind].size ?? 1), enemy: e });
+    // r: the body an area blast reaches; hit: the wider one an arrow or bolt flying at it strikes
+    for (const e of this.enemies) out.push({ x: e.x, y: e.y, z: e.z, r: bodyOf(e.kind) + 0.15, hit: hitRadiusOf(e.kind), h: 0.9 * (ENEMY_KINDS[e.kind].size ?? 1), enemy: e });
     const keeper = this.encounters.active;
     if (keeper) out.push({ x: keeper.x, y: keeper.y ?? this.ground(keeper.x, keeper.z), z: keeper.z, r: 0.9, h: 2.4, keeper });
     for (const a of this.wildlife.list) if (!a.tame) out.push({ x: a.x, y: a.y ?? this.ground(a.x, a.z), z: a.z, r: 0.4, h: 1, animal: a });
     for (const v of this.villagers.list) {
       if (this.fairGame(v) || (v === aimed && !v.calm)) out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
+    }
+    return out;
+  }
+
+  // What an area blast (a burst, a zone, a line, a cone) strikes: everything an arrow can, and besides
+  // them every villager of a lower level than the player (a townsman counts as level 1). Hesper never.
+  areaTargets() {
+    const out = this.arrowTargets(), lv = this.progress.level;
+    for (const v of this.villagers.list) {
+      if (v.calm || this.fairGame(v) || (v.lv ?? 1) >= lv) continue;
+      out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
     }
     return out;
   }
@@ -4344,7 +4367,7 @@ export class Game {
     const { damage, speed } = shotPower(ranged, draw);
     const v = aim.dir ? velocityAlong(aim.dir, speed) : launchVelocity(from, aim, speed);
     this.useArrow(slot);
-    const arrow = { ...from, ...v, life: ARROW_LIFE, id, damage: this.arrowDamage(damage, id), edge: ITEMS[id].edge ?? null, heavy: !!ranged.reload };
+    const arrow = { ...from, ...v, life: ARROW_LIFE, id, damage: this.arrowDamage(damage, id), edge: ITEMS[id].edge ?? null, heavy: !!ranged.reload, ...(ranged.great ? { great: ranged.great } : {}) };
     this.arrows.push(arrow);
     this.wearTool();
     this.record('shoot');
@@ -4389,6 +4412,27 @@ export class Game {
     }
     p.mana = Math.max(0, (p.mana ?? 0) - cost);
     const power = magic.damage * this.damageScale * (1 + this.effectiveStats.spirit * 0.01 + this.mod('skill'));
+    // a rod that calls its blow down from the sky: it lands on the spot aimed at, as far as its range
+    if (magic.fall) {
+      let tx = aim.x, tz = aim.z;
+      if (aim.dir || !Number.isFinite(tx) || !Number.isFinite(tz)) {
+        const flat = Math.hypot(ux, uz) || 1;
+        [tx, tz] = [p.x + (ux / flat) * 8, p.z + (uz / flat) * 8];
+      }
+      const far = Math.hypot(tx - p.x, tz - p.z);
+      if (far > magic.range) [tx, tz] = [p.x + ((tx - p.x) * magic.range) / far, p.z + ((tz - p.z) * magic.range) / far];
+      const zone = {
+        id: this.held.id, x: tx, z: tz, r: magic.radius ?? 3, subRadius: 0, t: 0, every: 0, wait: magic.delay ?? 0.7,
+        power, single: false, self: false, burn: magic.burn ?? 0, stun: magic.stun ?? 0.6, slow: magic.slow ?? 0, fear: 0,
+        pull: false, great: magic.great ?? 1, look: magic.look ?? 'meteor', fired: false,
+      };
+      this.actives.zones.push(zone);
+      this.wearTool();
+      this.emit('magic', { id: this.held.id, look: zone.look, dx: ux, dz: uz });
+      this.emit('progress');
+      this.emit('inv');
+      return zone;
+    }
     const shot = {
       id: this.held.id,
       x: from.x + ux * 0.6,
@@ -4405,6 +4449,8 @@ export class Game {
       slow: magic.slow ?? 0,
       chain: magic.chain ?? 0,
       leap: magic.leap ?? 0,
+      great: magic.great ?? 1,
+      ...(magic.stun ? { stun: magic.stun } : {}),
       struck: new Set(),
       look: magic.look ?? this.held.id,
     };
@@ -4469,7 +4515,9 @@ export class Game {
   // struck as by a blow (if the arrow is strong enough to wake it), a wild animal is hunted.
   arrowHit(b, a) {
     const flat = Math.hypot(a.vx, a.vz) || 1;
-    if (b.enemy) this.woundEnemy(b.enemy, a.damage, a.edge, a.vx / flat, a.vz / flat, a.heavy ? 0.4 : 0.2, a.heavy ? 5 : 3, { ranged: true });
+    // a weapon made for giants (the siege arbalest) hits a great creature this many times as hard
+    const giant = a.great && b.enemy && isGreat(ENEMY_KINDS[b.enemy.kind].tier) ? a.great : 1;
+    if (b.enemy) this.woundEnemy(b.enemy, a.damage * giant, a.edge, a.vx / flat, a.vz / flat, a.heavy ? 0.4 : 0.2, a.heavy ? 5 : 3, { ranged: true });
     else if (b.keeper) this.encounters.shot(this, b.keeper, a.damage);
     else if (b.animal) this.wildlife.hit(b.animal, a.damage, false);
     else if (b.soldier) this.woundSoldier(b.soldier, a.damage, a.vx / flat, a.vz / flat, { ranged: true });
