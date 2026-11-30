@@ -57,7 +57,7 @@ describe('the tier ladder', () => {
     expect([levelOf('cinderwyrm', 'abomination'), levelOf('stormgiant', 'abomination'), levelOf('archon', 'abomination'), levelOf('behemoth', 'abomination')]).toEqual([950, 960, 970, 980]);
     for (const k of ['cinderwyrm', 'stormgiant', 'archon']) expect(DENIZENS[k].tier).toBe('abomination');
     expect(WANDERERS.behemoth.tier).toBe('abomination');
-    expect(WANDERERS.titan.hp).toBe(3328000);
+    expect(WANDERERS.titan.hp).toBe(6400000); // tougher than its tier since giants cannot be pinned (#59)
     expect(WANDERERS.titan.might * 7).toBe(1750);
     expect(WANDERERS.behemoth.hp).toBeLessThan(WANDERERS.titan.hp);
     expect(WANDERERS.behemoth.might * 5.5).toBeLessThan(1750);

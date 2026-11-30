@@ -149,8 +149,10 @@ const at = (level) => {
   return { hp: m.hp, hit: Math.round(m.hit * 10) / 10 };
 };
 export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, rare: { hp: 1, hit: 1 }, unique: { hp: 5, hit: 5 }, legendary: { hp: 16, hit: 14 }, mythical: at(500), abomination: at(950), absolute: { hp: 2600, hit: 250 } };
-// kind -> { level, hp, hit }: the country creatures, the denizens and the Behemoth
-const KIND_MIGHT = {};
+// kind -> { level, hp, hit }: the country creatures, the denizens and the Behemoth, and the Titan,
+// which is tougher than its tier: it closes right in now that nothing pins a giant in place, so a
+// level-1000 character's actives all land, and its fight is meant to be a long one (about 70 s).
+const KIND_MIGHT = { titan: { level: 1000, hp: 5000, hit: 250 } };
 const setLevel = (kind, level) => { KIND_MIGHT[kind] = { level, ...at(level) }; };
 setLevel('behemoth', 980);
 export const mightOf = (kind, tier) => KIND_MIGHT[kind] ?? TIER_MIGHT[tier] ?? TIER_MIGHT.common;
