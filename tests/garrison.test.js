@@ -248,7 +248,7 @@ describe('defending a castle from a breakout', () => {
     alone.removeEnemy(b.e);
     alone.player.x += 400;
     const before = alone.inv.count('coin');
-    alone.startDay('sleep');
+    for (let n = 0; n < 10 && alone.disasters.current; n++) alone.startDay('sleep'); // it goes on until its days are up
     expect(alone.inv.count('coin')).toBe(before);
     expect(alone.disasters.ruins.length).toBe(OFFSCREEN_BREAKS);
   });
@@ -258,7 +258,7 @@ describe('defending a castle from a breakout', () => {
     // it has stood at the castle half its time with the player there, and broken nothing
     g.removeEnemy(e);
     goTo(g, st.x + 400, st.z);
-    Object.assign(d, { stage: 'wreck', stay: 0.5, unseen: CASTLE_STAY / 2 - 0.5, here: 0 });
+    Object.assign(d, { stage: 'wreck', stay: 0.5, full: CASTLE_STAY, unseen: CASTLE_STAY / 2 - 0.5, here: 0 });
     g.disasters.tick(1);
     expect(g.disasters.current).toBe(null); // the castle was the end of its way: it has gone home
     expect(g.disasters.ruins.length).toBe(OFFSCREEN_BREAKS / 2);

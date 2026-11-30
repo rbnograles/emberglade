@@ -50,8 +50,10 @@ describe('creature raids and world crumble', () => {
     expect(events.some((e) => e.type === 'raid' && e.data.state === 'defended')).toBe(true);
   });
 
-  it('records a raid break when the player fails to prevent a raid before the timer expires', () => {
+  it('ends a wave the player fails to repel without counting it toward the world\'s end', () => {
     const g = newGame();
+    const events = [];
+    g.on((type, data) => events.push({ type, data }));
     g.raids.start();
     expect(g.raids.current).toBeTruthy();
 
@@ -59,6 +61,21 @@ describe('creature raids and world crumble', () => {
     g.raids.tick(g.raids.current.duration + 1);
 
     expect(g.raids.current).toBeNull();
+    expect(g.enemies.some((e) => e.raid)).toBe(false);
+    expect(g.raids.breaks).toBe(0);
+    expect(events.some((e) => e.type === 'raid' && e.data.state === 'breached')).toBe(true);
+
+    // slept through: the same
+    g.raids.start();
+    g.time = 0.6;
+    g.sleep();
+    expect(g.raids.current).toBeNull();
+    expect(g.raids.breaks).toBe(0);
+  });
+
+  it('counts only great creature raids that run out their days unstopped', () => {
+    const g = newGame();
+    g.raids.recordBreak(1, 'disaster');
     expect(g.raids.breaks).toBe(1);
     expect(g.raids.breaksLeft()).toBe(MAX_RAID_BREAKS - 1);
     expect(g.raids.crumbled).toBe(false);
