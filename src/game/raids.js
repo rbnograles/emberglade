@@ -84,7 +84,8 @@ const finite = (...vals) => vals.every(Number.isFinite);
  * - Periodically schedules creature raids near settlements or the player's camp.
  * - Spawns waves of hostile creatures (`e.raid = true`). Defeating all raiders before the timer
  *   expires repels the raid and grants coin/XP rewards.
- * - Failing to repel a raid (or failing to stop a monthly Disaster breakout) records a raid break.
+ * - Failing to repel a wave only costs the settlement; it is not a raid break. Only a great creature's
+ *   breakout (disasters.js) that runs out its days unstopped records one.
  * - Reaching 20 raid breaks triggers `triggerCrumble()`: all creatures break loose (territory
  *   bounds are lifted and unleashed spawns intensify day and night) and a 3-day countdown starts.
  * - Surviving 3 days past `crumbleDay` triggers `triggerGameOver()`, ending the game.
@@ -269,7 +270,7 @@ export class Raids {
     const day = Math.max(this.next, g.day + RAID_WARN_DAYS);
     this.coming = { day, ...plan };
     const when = day <= g.day ? 'tonight' : day - g.day === 1 ? 'tomorrow night' : `in ${day - g.day} days`;
-    g.herald(`Creature raid warning! Hostiles are gathering near ${plan.targetName} and will attack ${when}. (${this.breaks}/${MAX_RAID_BREAKS} raid breaks)`);
+    g.herald(`Creature raid warning! Hostiles are gathering near ${plan.targetName} and will attack ${when}.`);
     g.emit('raid', { state: 'warn', raid: this.coming, breaks: this.breaks, max: MAX_RAID_BREAKS });
     return this.coming;
   }
@@ -364,11 +365,22 @@ export class Raids {
     }
 
     cur.timer -= dt;
-    if (cur.timer <= 0) {
-      for (const e of living) g.removeEnemy(e);
-      this.current = null;
-      this.recordBreak(1, 'raid_breach');
-    }
+    if (cur.timer <= 0) this.breach('raid_breach');
+  }
+
+  /**
+   * The raiders of the current wave got through: they leave, and the wave is over. A wave is not one
+   * of the great creature raids, so it does not count toward the world's end.
+   *
+   * @param {string} reason - `'raid_breach'` (timer ran out) or `'raid_unattended'` (slept through).
+   */
+  breach(reason) {
+    const g = this.game, cur = this.current;
+    if (!cur) return;
+    for (const e of g.enemies.filter((x) => x.raid)) g.removeEnemy(e);
+    this.current = null;
+    g.toast(`The raiders broke through at ${cur.targetName}.`);
+    g.emit('raid', { state: 'breached', raid: cur, reason, breaks: this.breaks, max: MAX_RAID_BREAKS });
   }
 
   /**
@@ -512,11 +524,7 @@ export class Raids {
     if (this.gameOver) return;
 
     // If a raid was active when the player slept or fainted, the raiders break through unopposed.
-    if (this.current && reason !== 'natural') {
-      for (const e of g.enemies.filter((x) => x.raid)) g.removeEnemy(e);
-      this.current = null;
-      this.recordBreak(1, 'raid_unattended');
-    }
+    if (this.current && reason !== 'natural') this.breach('raid_unattended');
 
     if (this.crumbled) {
       const left = this.daysLeft();
@@ -530,7 +538,7 @@ export class Raids {
     }
 
     if (this.coming && !this.current && this.coming.day === g.day) {
-      g.herald(`Creatures will raid ${this.coming.targetName} tonight! (${this.breaks}/${MAX_RAID_BREAKS} raid breaks)`);
+      g.herald(`Creatures will raid ${this.coming.targetName} tonight!`);
     }
   }
 
@@ -556,7 +564,7 @@ export class Raids {
     if (this.current) {
       return {
         who: 'Creature Raid',
-        what: `Repel raiders at ${this.current.targetName} (${this.breaks}/${MAX_RAID_BREAKS} breaks)`,
+        what: `Repel raiders at ${this.current.targetName}`,
         state: `${Math.max(1, Math.ceil(this.current.timer))}s`,
       };
     }
@@ -564,14 +572,14 @@ export class Raids {
       const days = this.coming.day - g.day;
       return {
         who: 'Raid Warning',
-        what: `Creatures gathering near ${this.coming.targetName} (${this.breaks}/${MAX_RAID_BREAKS} breaks)`,
+        what: `Creatures gathering near ${this.coming.targetName}`,
         state: days <= 0 ? 'tonight' : `in ${days}d`,
       };
     }
     if (this.breaks > 0) {
       return {
         who: 'Raid Threat',
-        what: `Prevent creature raids before ${MAX_RAID_BREAKS} breaks occur`,
+        what: `Stop the great creatures' raids: ${MAX_RAID_BREAKS} unprevented end the world`,
         state: `${this.breaks}/${MAX_RAID_BREAKS}`,
       };
     }

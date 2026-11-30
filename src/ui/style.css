@@ -336,6 +336,8 @@ kbd { background: #eadcc0; border-radius: 5px; padding: 2px 6px; font: inherit; 
 #panel .card header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 #panel h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--accent); }
 #panel header .count { font-size: 13px; opacity: 0.6; }
+#panel header .purse { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--accent); }
+#panel header .purse img { width: 18px; height: 18px; }
 #panel header .chip, #panel header .badges { margin-left: auto; }
 #panel .note { margin: 8px 0 0; font-size: 13px; opacity: 0.65; max-width: none; }
 

@@ -46,7 +46,7 @@ describe('landmarks', { timeout: 30000 }, () => {
 
   it('put a wreck on the beach, with a chest in its hold, and name every landmark for the map', () => {
     const { g, lm } = find('wreck');
-    expect(lm.name).toBe('Shipwreck');
+    expect(lm.name).toMatch(/^[A-Z][a-z-]+ Wreck$/);
     expect(g.floorAt(lm.x, lm.z)).toBe('wood_floor');
     expect(g.object(lm.x - 1, lm.z)?.t).toBe('treasure_chest');
     for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) expect(g.tile(lm.x + dx, lm.z + dz).water).toBe(false);

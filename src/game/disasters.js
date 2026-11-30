@@ -1,7 +1,9 @@
 import { hash2 } from '../core/noise.js';
 import { LORE, withinReach } from './mythics.js';
-import { ENEMY_KINDS, bodyOf, reachOf } from './game.js';
-import { BOUNTY } from './quests.js';
+import { ENEMY_KINDS, bodyOf, reachOf, DAY_SECONDS } from './game.js';
+import { BOUNTY, bearing } from './quests.js';
+import { crushable } from './tank.js';
+import { MAX_RAID_BREAKS } from './raids.js';
 import { OBJECTS } from '../world/objects.js';
 import { TOP_LEVEL } from '../world/worldstate.js';
 import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, SMASH_HITS } from './giants.js';
@@ -14,17 +16,27 @@ const GIANT_REACH_HEIGHT = 3; // a blow reaches three up or down
 // loose, and the castle nearest its territory that it will march on. At dusk on the day it breaks out
 // and walks straight for that castle, wrecking every village in its path on the way. It smashes what
 // stands in its way and strikes whoever is near; towers and guards do little to it. The march goes on
-// whether anyone is there to see it or not. Killed, it pays a bounty; otherwise, once it has battered
-// the castle a while, it goes home. Whatever of a place it broke is rebuilt three days later.
+// whether anyone is there to see it or not, and tramples what lies on its road. The raid lasts from the
+// moment it leaves its field until its days are up (see RAID_DAYS). Killed, it pays a bounty; otherwise,
+// once its days at the castle are done, it goes home, and the raid counts as one not prevented (twenty
+// of those end the world; see raids.js). Whatever of a place it broke is rebuilt three days later.
 export const BREAKOUT_EVERY = 30; // days: a month
 export const FIRST_DISASTER = 30; // the day of the first
 export const WARN_DAYS = 3; // the world is warned this many days before
 export const BREAKOUT_FROM = 600; // tiles: the creature keeps a territory this close to the player
 export const CASTLE_REACH = 2400; // tiles: it marches on the nearest castle to its territory within this
 export const PATH_WIDTH = 10; // tiles: a village whose edge is this close to its line of march is in its path
-export const MARCH_TIME = 240; // seconds: unseen, its whole march takes no longer than this
-export const VILLAGE_STAY = 60; // seconds it spends wrecking each village on its way
-export const CASTLE_STAY = 120; // seconds it batters the castle before it goes home
+// The raid runs from the moment it leaves its field to its last blow on the castle: RAID_DAYS, and a day
+// more for each step up the great tiers (Legendary 4 days, Mythical and Abomination 5, Absolute 6). Most of that it is on the road,
+// trampling what it walks over; what is left it spends battering the castle.
+export const RAID_DAYS = 3;
+export const RAID_DAY_PER_TIER = 1;
+export const MARCH_SHARE = 0.75; // of its raid spent on the road (and in the villages on it)
+export const VILLAGE_SHARE = 0.04; // of its raid spent wrecking each village on its way
+export const MIN_PACE = 0.6; // tiles a second: however short its road, it never crawls slower than this
+export const VILLAGE_STAY = 60; // seconds, at least, it spends wrecking each village on its way
+export const CASTLE_STAY = 120; // seconds, at least, it batters the castle before it goes home
+const CATCH_UP_STEP = 5; // seconds: time slept through is walked in steps this long
 export const VILLAGE_BREAKS = 10; // pieces a village loses when nobody is there to see
 export const OFFSCREEN_BREAKS = 20; // pieces the castle loses when nobody is there to see
 export const DISASTER_NEAR = 60; // tiles: the creature is there to be seen while the player is this close to it
@@ -45,6 +57,9 @@ export const KING_GOLD = { common: 1, rare: 1, unique: 2, legendary: 3, mythical
 
 const STAGES = ['march', 'wreck'];
 const stayOf = (s) => (s.kind === 'castle' ? CASTLE_STAY : VILLAGE_STAY);
+// days a raid by a creature of this kind lasts
+const RAID_STEPS = { legendary: 1, mythical: 2, abomination: 2, absolute: 3 };
+export const raidDays = (kind) => RAID_DAYS + RAID_DAY_PER_TIER * (RAID_STEPS[ENEMY_KINDS[kind]?.tier] ?? 0);
 const quotaOf = (s) => (s.kind === 'castle' ? OFFSCREEN_BREAKS : VILLAGE_BREAKS);
 // a place on its way, as the raid remembers it
 const stopOf = (st) => ({ key: st.key, name: st.name, kind: st.kind, x: st.x + 0.5, z: st.z + 0.5, radius: st.radius ?? 20 });
@@ -65,6 +80,11 @@ export class Disasters {
       d.stop >= 0 && d.stop < d.stops.length && STAGES.includes(d.stage) &&
       finite(d.x, d.z, d.hp, d.max, d.pace, d.stay, d.unseen, d.here, d.broken, d.quota)
       ? { ...d, from: { ...d.from }, stops: d.stops.map((s) => ({ ...s })) } : null;
+    // a raid saved before raids lasted days: it starts its days over from where it stands
+    if (this.current && !finite(this.current.length, this.current.elapsed)) {
+      Object.assign(this.current, { days: raidDays(this.current.kind), length: raidDays(this.current.kind) * DAY_SECONDS * (game.rules?.dayLength ?? 1), elapsed: 0 });
+    }
+    if (this.coming && !(Array.isArray(this.coming.stops) && this.coming.stops.every(validStop))) delete this.coming.stops;
     this.ruins = (Array.isArray(saved?.ruins) ? saved.ruins : [])
       .filter((r) => Number.isInteger(r?.x) && Number.isInteger(r?.z) && Number.isFinite(r?.day)).map((r) => ({ x: r.x, z: r.z, day: r.day }));
     this.hits = new Map(); // "x,z" -> blows a piece can still take
@@ -106,9 +126,55 @@ export class Disasters {
       g.removeEnemy(e); // its health is kept in `current` by gone()
       e = null;
     }
+    d.elapsed += dt;
+    d.clock = g.day + g.time;
     if (e) d.stood = (d.stood ?? 0) + dt;
     else this.march(dt);
     this.advance(dt, !e);
+  }
+
+  // Days of its raid still to run.
+  daysLeft() {
+    const d = this.current;
+    return d ? Math.max(0, (d.length - d.elapsed) / (DAY_SECONDS * (this.game.rules.dayLength ?? 1))) : 0;
+  }
+
+  // Time the player slept or fainted through: it walks on, unseen, as far as that time takes it.
+  catchUp(seconds) {
+    const g = this.game, e = this.creature();
+    if (e) g.removeEnemy(e);
+    while (this.current && seconds > 0) {
+      const step = Math.min(CATCH_UP_STEP, seconds);
+      seconds -= step;
+      this.current.elapsed += step;
+      this.march(step);
+      if (this.current) this.advance(step, true);
+    }
+    if (this.current) this.current.clock = g.day + g.time;
+  }
+
+  // "about 300 tiles to the north-east", from (fx, fz) to (x, z), rounded as rumours are.
+  static where(g, fx, fz, x, z) {
+    return `about ${g.story.rounded(Math.hypot(x - fx, z - fz))} tiles to the ${bearing(fx, fz, x, z)}`;
+  }
+
+  // What a villager has heard of the raid, told from where they live; or null when none is coming or out.
+  rumour(v) {
+    const g = this.game, c = this.coming, d = this.current, home = v?.home;
+    if (!home || (!c && !d)) return null;
+    const here = (x, z) => `${Disasters.where(g, home.x, home.z, x, z)} of here`;
+    const stops = d ? d.stops.slice(d.stop) : c.stops ?? [];
+    const villages = stops.filter((s) => s.kind === 'village');
+    const target = d ? d.place : c.place;
+    const ours = v.place === target ? ' It is coming for us!' : villages.some((s) => s.key === v.place) ? ' We are in its path!' : '';
+    const via = villages.length ? `, right through ${villages.map((s) => s.name).join(', ')}` : '';
+    if (c && !d) {
+      return `They say the field round the ${c.name}'s territory, ${here(c.from.x, c.from.z)}, is giving way. It breaks loose ${Disasters.when(c.day - g.day)} and will march on ${c.placeName}, ${here(c.x, c.z)}${via}.${ours}`;
+    }
+    const s = d.stops[d.stop], left = Math.ceil(this.daysLeft());
+    const doing = d.stage === 'wreck' ? `tearing ${s.name} apart` : `making for ${s.name}`;
+    const onward = s.kind === 'castle' ? '' : ` It marches on ${d.placeName}, ${here(d.stops.at(-1).x, d.stops.at(-1).z)}${via},`;
+    return `The ${d.name} is out, ${here(d.x, d.z)}, ${doing}.${onward} It will rampage ${left} more day${left === 1 ? '' : 's'}.${ours}`;
   }
 
   // The creature that is to break loose, and the castle it will march on, are chosen, and the world is
@@ -127,8 +193,8 @@ export class Disasters {
 
   // The warning, given when the creature is chosen and again each morning until its night.
   announce() {
-    const g = this.game, c = this.coming;
-    g.herald(`The field round the ${c.name}'s territory is weakening! It will break loose ${Disasters.when(c.day - g.day)} and march on ${c.placeName}`);
+    const g = this.game, c = this.coming, p = g.player;
+    g.herald(`The field round the ${c.name}'s territory (${Disasters.where(g, p.x, p.z, c.from.x, c.from.z)} of you) is weakening! It will break loose ${Disasters.when(c.day - g.day)} and march on ${c.placeName} for ${raidDays(c.kind)} days`);
   }
 
   static when(days) { return days <= 0 ? 'tonight' : days === 1 ? 'tomorrow night' : `in ${days} days`; }
@@ -146,6 +212,7 @@ export class Disasters {
     return {
       kind: t.kind, name: LORE[t.kind].name, territory: t.key, from: { x: t.x, z: t.z },
       place: t.castle.key, placeName: t.castle.name, x: t.castle.x + 0.5, z: t.castle.z + 0.5,
+      stops: this.route(t, t.castle),
     };
   }
 
@@ -190,10 +257,15 @@ export class Disasters {
       length += Math.hypot(s.x - at.x, s.z - at.z);
       at = s;
     }
+    // its days on the road, less its time in the villages, set its pace
+    const days = raidDays(t.kind), total = days * DAY_SECONDS * (g.rules.dayLength ?? 1);
+    const villageStay = Math.max(VILLAGE_STAY, total * VILLAGE_SHARE), villages = stops.length - 1;
+    const road = Math.max(60, total * MARCH_SHARE - villages * villageStay);
     const d = (this.current = {
       kind: t.kind, name: c.name, territory: t.key, from: { x: t.x, z: t.z }, place: castle.key, placeName: castle.name,
       stops, stop: 0, stage: 'march', stay: 0, unseen: 0, here: 0, x: t.x, z: t.z,
-      pace: Math.max(ENEMY_KINDS[t.kind].speed, length / MARCH_TIME), hp, max: hp, // max: what it came with, against which the player's share is reckoned
+      pace: Math.max(MIN_PACE, length / road), hp, max: hp, // max: what it came with, against which the player's share is reckoned
+      days, length: total, elapsed: 0, clock: g.day + g.time, razed: 0,
       broken: 0, dealt: 0, stood: 0, quota: stops.reduce((n, s) => n + quotaOf(s), 0),
     });
     // out in its territory already, with the player there to see: it goes just as it is
@@ -203,7 +275,7 @@ export class Disasters {
       Object.assign(d, { x: e.x, z: e.z, hp: e.hp, max: e.hp });
     }
     const via = stops.length > 1 ? `, through ${stops.slice(0, -1).map((s) => s.name).join(', ')}` : '';
-    g.herald(`The ${c.name} has broken loose and is marching on ${castle.name}${via}! Defend it`);
+    g.herald(`The ${c.name} has broken loose from its field and is marching on ${castle.name}${via}, wrecking all in its way for ${days} days! Stop it (${g.raids?.breaks ?? 0}/${MAX_RAID_BREAKS} raids unprevented)`);
     g.emit('disaster', { state: 'start', disaster: d });
     return d;
   }
@@ -230,9 +302,41 @@ export class Disasters {
     if (d.stage !== 'march') return;
     const s = d.stops[d.stop], dx = s.x - d.x, dz = s.z - d.z, dist = Math.hypot(dx, dz);
     if (dist < 0.01) return;
-    const step = Math.min(dist, d.pace * dt);
+    const step = Math.min(dist, d.pace * dt), x0 = d.x, z0 = d.z;
     d.x += (dx / dist) * step;
     d.z += (dz / dist) * step;
+    this.trample(x0, z0, d.x, d.z, false);
+  }
+
+  // What lies in its road from (x0, z0) to (x1, z1), as wide as its body: wild growth is flattened, and,
+  // unseen, trees, rocks and whatever the player built there are knocked down too (seen, its own steps
+  // knock those down; see giantStep). The places on its way are left to their own reckoning.
+  trample(x0, z0, x1, z1, seen) {
+    const g = this.game, w = g.world, d = this.current, r = Math.max(1, bodyOf(d.kind));
+    const lx = x1 - x0, lz = z1 - z0, len2 = lx * lx + lz * lz;
+    for (let z = Math.floor(Math.min(z0, z1) - r); z <= Math.floor(Math.max(z0, z1) + r); z++) {
+      for (let x = Math.floor(Math.min(x0, x1) - r); x <= Math.floor(Math.max(x0, x1) + r); x++) {
+        const px = x + 0.5 - x0, pz = z + 0.5 - z0, t = len2 ? Math.max(0, Math.min(1, (px * lx + pz * lz) / len2)) : 0;
+        if (Math.hypot(px - lx * t, pz - lz * t) > r) continue;
+        const o = w.get(x, z);
+        if (!o || g.gen.settlementAt(x, z)) continue;
+        if (crushable(o)) {
+          if (seen) g.crush(x, z);
+          else w.remove(x, z, g.day, o.regrow ?? OBJECTS[o.t]?.regrow ?? 0);
+        } else if (!seen && smashable(o)) this.breakColumn(x, z);
+        else continue;
+        g.damage?.delete(x + ',' + z);
+        d.razed = (d.razed ?? 0) + 1;
+      }
+    }
+  }
+
+  // How long it stays at a place on its way: a share of its raid at a village; at the castle, the rest of
+  // its days.
+  stayFor(s) {
+    const d = this.current;
+    if (!finite(d.length, d.elapsed)) return stayOf(s);
+    return s.kind === 'castle' ? Math.max(CASTLE_STAY, d.length - d.elapsed) : Math.max(VILLAGE_STAY, d.length * VILLAGE_SHARE);
   }
 
   // It comes to the place it is making for, and leaves once its time there is up. unseen: nobody is
@@ -241,7 +345,8 @@ export class Disasters {
     const d = this.current, s = d.stops[d.stop];
     if (d.stage === 'march') {
       if (Math.hypot(s.x - d.x, s.z - d.z) > s.radius) return;
-      Object.assign(d, { stage: 'wreck', stay: stayOf(s), unseen: 0, here: 0 });
+      const stay = this.stayFor(s);
+      Object.assign(d, { stage: 'wreck', stay, full: stay, unseen: 0, here: 0 });
       this.game.emit('disaster', { state: 'arrive', disaster: d });
       return;
     }
@@ -254,7 +359,8 @@ export class Disasters {
   // nobody watched; and it goes on to the next place, or home from the castle.
   leave() {
     const d = this.current, s = d.stops[d.stop];
-    this.breakAway(s, Math.round((quotaOf(s) - d.here) * Math.min(1, d.unseen / stayOf(s))));
+    this.breakAway(s, Math.round((quotaOf(s) - d.here) * Math.min(1, d.unseen / (d.full || stayOf(s)))));
+    delete d.full;
     d.stop++;
     d.stage = 'march';
     if (d.stop >= d.stops.length) this.goHome();
@@ -270,28 +376,21 @@ export class Disasters {
     g.raids?.recordBreak(1, 'disaster');
   }
 
-  // The player slept or fainted through it: the rest of its march is done, unseen.
-  resolve() {
-    const d = this.current;
-    while (this.current) {
-      const s = d.stops[d.stop];
-      if (d.stage === 'march') Object.assign(d, { x: s.x, z: s.z, stage: 'wreck', stay: stayOf(s), unseen: 0, here: 0 });
-      d.unseen += Math.max(0, d.stay);
-      d.stay = 0;
-      this.leave();
-    }
-  }
-
-  // A sentence for the HUD's list, { what, state }, while one is coming or on the march; or null.
+  // A sentence for the HUD's list, { what, state }, while one is coming or on the march; or null. Where
+  // it is is told from the player: how far, and which way.
   hudLine() {
-    const g = this.game, c = this.coming, d = this.current;
+    const g = this.game, c = this.coming, d = this.current, p = g.player;
+    const away = (x, z) => `${Math.round(Math.hypot(x - p.x, z - p.z))} m ${bearing(p.x, p.z, x, z)}`;
+    const count = ` (${g.raids?.breaks ?? 0}/${MAX_RAID_BREAKS} unprevented)`;
     if (d) {
-      const s = d.stops[d.stop], at = d.stage === 'wreck';
+      const s = d.stops[d.stop], at = d.stage === 'wreck', castle = d.stops.at(-1);
       const what = at && s.kind === 'village' ? `The ${d.name} is wrecking ${s.name} on its way to ${d.placeName}`
         : at ? `The ${d.name} is attacking ${d.placeName}` : `The ${d.name} is marching on ${d.placeName}${s.kind === 'village' ? `. ${s.name} lies in its path` : ''}`;
-      return { what: `${what}. Defend it for a reward`, state: 'defend' };
+      const where = ` It is ${away(d.x, d.z)}${at && s.kind === 'castle' ? '' : `; ${d.placeName} is ${away(castle.x, castle.z)}`}.`;
+      const left = this.daysLeft();
+      return { what: `${what}.${where} Stop it for a reward${count}`, state: left >= 1 ? `${Math.ceil(left)}d left` : 'last hours' };
     }
-    if (c) return { what: `The ${c.name} will break loose ${Disasters.when(c.day - g.day)} and march on ${c.placeName}`, state: c.day - g.day > 0 ? `in ${c.day - g.day}d` : 'tonight' };
+    if (c) return { what: `The ${c.name} will break loose ${Disasters.when(c.day - g.day)}, ${away(c.from.x, c.from.z)}, and march on ${c.placeName} (${away(c.x, c.z)}) for ${raidDays(c.kind)} days${count}`, state: c.day - g.day > 0 ? `in ${c.day - g.day}d` : 'tonight' };
     return null;
   }
 
@@ -352,7 +451,9 @@ export class Disasters {
         // within its reach: it stands and batters it
         e.dir = Math.atan2(-(piece[1] + 0.5 - e.z), piece[0] + 0.5 - e.x);
         if ((e.smash = (e.smash ?? 0) - dt) <= 0) {
-          e.smash = BATTER_EVERY;
+          // over a long siege it batters no faster than it would break the place unseen
+          const s = d.stops[d.stop];
+          e.smash = Math.max(BATTER_EVERY, (d.full ?? stayOf(s)) / (quotaOf(s) * SMASH_HITS));
           e.strike = 0.35;
           this.smash(piece[0], piece[1]);
         }
@@ -365,7 +466,11 @@ export class Disasters {
     if (dist < reach * 0.7) return;
     const ux = dx / dist, uz = dz / dist;
     e.dir = Math.atan2(-uz, ux);
-    e.moving = giantStep(g, e, ux, uz, spec.speed * (e.slow > 0 ? 0.5 : 1) * dt, dt);
+    // on the road it keeps its raid's pace, seen or not; after a foe or a piece it goes at full speed
+    const speed = goal === d.stops[d.stop] && d.stage === 'march' ? Math.min(spec.speed, d.pace) : spec.speed;
+    const x0 = e.x, z0 = e.z;
+    e.moving = giantStep(g, e, ux, uz, speed * (e.slow > 0 ? 0.5 : 1) * dt, dt);
+    if (e.moving) this.trample(x0, z0, e.x, e.z, true);
   }
 
   // One blow on the piece at (x, z); the last brings it down. A tree or a rock goes at the first.
@@ -476,12 +581,15 @@ export class Disasters {
     this.hits.clear();
   }
 
-  // Dawn. A breakout the player slept or fainted through is over (the natural dawn does not stop one);
-  // the warning of one to come is given again; and what fell three or more days ago is rebuilt, unless
-  // the player has built something of their own there since.
+  // Dawn. A breakout goes on through the night the player slept or fainted through, unseen, as far as
+  // those hours take it; the warning of one to come is given again; and what fell three or more days ago
+  // is rebuilt, unless the player has built something of their own there since.
   newDay(reason = 'natural') {
-    const g = this.game, w = g.world;
-    if (this.current && reason !== 'natural') this.resolve();
+    const g = this.game, w = g.world, d = this.current;
+    if (d && reason !== 'natural') {
+      const slept = Math.max(0, g.day + g.time - (d.clock ?? g.day));
+      this.catchUp(slept * DAY_SECONDS * (g.rules.dayLength ?? 1));
+    }
     if (this.coming && !this.current) this.announce();
     this.ruins = this.ruins.filter((r) => {
       if (g.day - r.day < REBUILD_DAYS) return true;

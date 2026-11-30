@@ -381,7 +381,7 @@ describe('one finger on the world turns the camera', () => {
     const look = createTouchLook({
       orbit: (yaw, pitch) => calls.orbit.push([yaw, pitch]),
       zoom: (d) => calls.zoom.push(d),
-      tap: (x, y) => calls.tap.push([x, y]),
+      tap: (x, y, taps) => calls.tap.push(taps === 1 ? [x, y] : [x, y, taps]),
       now: () => t,
     });
     return { look, calls, wait: (ms) => (t += ms) };
@@ -416,6 +416,22 @@ describe('one finger on the world turns the camera', () => {
     wait(900); // resting a finger is not a tap
     look.up(2, 50, 50);
     expect(calls.tap.length).toBe(1);
+  });
+
+  it('counts quick taps in a row on one spot, so two make a double tap', async () => {
+    const { look, calls, wait } = await setup();
+    const tapAt = (id, x, y) => { look.down(id, x, y); wait(80); look.up(id, x, y); };
+    tapAt(1, 100, 100);
+    wait(150);
+    tapAt(2, 110, 104); // a second finger-fall near the first: a double tap
+    wait(150);
+    tapAt(3, 104, 98); // and a third: hammering at something
+    expect(calls.tap).toEqual([[100, 100], [110, 104, 2], [104, 98, 3]]);
+    wait(600);
+    tapAt(4, 104, 98); // after a pause it starts again
+    wait(150);
+    tapAt(5, 300, 100); // too far from the last to follow on
+    expect(calls.tap.slice(3)).toEqual([[104, 98], [300, 100]]);
   });
 
   it('pinches to zoom with two fingers and goes back to turning with the one that stays', async () => {
