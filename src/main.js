@@ -1758,6 +1758,7 @@ setWorldHover(({ x, y, hasPointer }) => {
   if (paused || drag) return hide();
   if (front.open || bigmap.open || panels.open || sheet.open || journal.open) return hide();
   if (touchMode) {
+    if (game.inCombat) inspected = null; // combat mode: no details card over the fight
     // no cursor to hover with: the creature last double-tapped, its card above it while it lasts
     const hit = inspectedHit();
     if (!hit) return hide();
@@ -1791,6 +1792,7 @@ setWorldHover(({ x, y, hasPointer }) => {
   const tip = creatureTip(hit, game, { portrait: worldPortrait, face: villagerFace });
   if (!tip) return hide();
   updateHoverMarker(creatureMarker, hit.root);
+  if (game.inCombat) return null; // combat mode: the foe stays outlined, but no details card covers the fight
   return view.active ? { tip, x: innerWidth / 2, y: innerHeight / 2 } : { tip, x, y };
 });
 
