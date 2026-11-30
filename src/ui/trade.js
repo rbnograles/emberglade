@@ -75,6 +75,8 @@ export function openTrade(game, villager) {
   const role = ROLES[villager.role];
   // a parcel bound for this place is handed over on the way in
   const delivered = game.quests.deliver(villager);
+  // in Exploration, before Hesper is met, anyone who trades knows which way her camp lies
+  const rumour = game.story.rumour(villager);
   const draw = () => {
     const coins = game.inv.count('coin');
     const head = el('header');
@@ -112,7 +114,7 @@ export function openTrade(game, villager) {
     });
     const foot = el('div', 'row-buttons');
     foot.append(close);
-    dialog.replaceChildren(head, purse, questBox(game, villager, delivered, draw), lists, foot);
+    dialog.replaceChildren(head, ...(rumour ? [el('p', 'thanks', `"${rumour}"`)] : []), purse, questBox(game, villager, delivered, draw), lists, foot);
   };
   // typing and Esc stay in the window
   dialog.addEventListener('keydown', (e) => e.stopPropagation());

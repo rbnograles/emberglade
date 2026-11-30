@@ -54,13 +54,14 @@ export function slotSummary(slot) {
   return save ? `Day ${save.day ?? 1}` : null;
 }
 
-// What the menus show about a slot: { day, level, name, cls, worldType, difficulty }, or null when it is empty.
+// What the menus show about a slot: { day, level, name, cls, worldType, mode, difficulty }, or null when it is empty.
 export function slotInfo(slot) {
   const save = loadSave(slot);
   if (!save) return null;
   return {
     day: save.day ?? 1, level: save.progress?.level ?? 1, name: save.character?.name ?? null, cls: save.character?.cls ?? null,
-    worldType: save.worldType ?? 'continents', difficulty: save.rules ? save.difficulty ?? 'custom' : save.difficulty ?? 'standard',
+    worldType: save.worldType ?? 'continents', mode: save.mode === 'story' ? 'story' : 'exploration',
+    difficulty: save.rules ? save.difficulty ?? 'custom' : save.difficulty ?? 'standard',
   };
 }
 
@@ -69,7 +70,7 @@ export function slotInfo(slot) {
 // waits here across that reload, and is taken exactly once.
 const NEW_KEY = 'emberglade-newgame';
 
-// setup: { slot, seed, worldType, difficulty, rules, character }
+// setup: { slot, seed, worldType, mode, difficulty, rules, character }
 export function stashNewGame(setup) {
   try {
     localStorage.setItem(NEW_KEY, JSON.stringify(setup));

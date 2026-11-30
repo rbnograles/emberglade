@@ -47,11 +47,13 @@ import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { FarLand } from './render/farland.js';
 import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
+import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
 import { openGuild, openElder } from './ui/guild.js';
+import { openHesper } from './ui/story.js';
 import { VEHICLES, ENEMY_KINDS } from './game/game.js';
 import { meleeFoe } from './game/melee.js';
 import { footprintDistance } from './game/vehicle-rules.js';
@@ -182,6 +184,7 @@ const sparks = new Sparks(scene);
 const fires = new Fires(scene);
 const animals = new Animals(scene, game, models);
 const folk = new VillagerFigures(scene, game, itemModels);
+const campSmoke = new CampSmoke(scene, game);
 const enemies = new Enemies(scene, game, models);
 const defences = new Defences(scene, game); // castle tower weapons, and the arrows and cannon balls they loose
 const fish = new Fish(scene, game, models.get('fish'));
@@ -879,17 +882,19 @@ function objectUseVerb(obj) {
 }
 
 // One of a castle's garrison while that castle wants you takes your fine; the guild master keeps
-// the Adventurers' Guild; an Elder has a story to tell; anyone else trades. One you struck will not
-// talk yet, and whoever does stops what they are doing while the window is open (see frame()).
+// the Adventurers' Guild; an Elder has a story to tell; Hesper has hers; anyone else trades. One you
+// struck will not talk yet, and whoever does stops what they are doing while the window is open (see frame()).
 function villagerUse(v) {
   if (game.law.heat(v.castle)) return { label: `Pay fine (${game.law.fine(v.castle)})`, run: () => game.law.surrender(v) && hud.refresh() };
-  const open = v.role === 'guildmaster' ? () => openGuild(game, game.guildPlace(v.id), v) : v.role === 'elder' ? () => openElder(game, v) : () => openTrade(game, v);
+  const open = v.role === 'wanderer' ? (said) => openHesper(game, v, said) : v.role === 'guildmaster' ? () => openGuild(game, game.guildPlace(v.id), v) : v.role === 'elder' ? () => openElder(game, v) : () => openTrade(game, v);
   return {
-    label: v.role === 'guildmaster' || v.role === 'elder' ? 'Talk' : 'Trade',
+    label: ['guildmaster', 'elder', 'wanderer'].includes(v.role) ? 'Talk' : 'Trade',
     run: () => {
       if (v.angry > 0) return void game.toast(`${v.name} is in no mood to talk after what you did`);
       game.villagers.talking = v;
-      open();
+      // speaking to anyone counts toward Hesper's story; Hesper herself answers with her words
+      open(game.story.talkedTo(v));
+      hud.refresh();
     },
   };
 }
@@ -2054,6 +2059,7 @@ function step(dt) {
   }
   animals.update(dt, clock);
   folk.update(dt);
+  campSmoke.update(dt);
   enemies.update(dt, clock);
   defences.update(dt, clock);
   keeperView.update(clock);

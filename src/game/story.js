@@ -1,0 +1,269 @@
+import { xpToNext } from './progress.js';
+import { bearing } from './quests.js';
+
+// Story and Exploration: how a world begins, and Hesper's story. In Story the player wakes beside her
+// camp; in Exploration somewhere a long walk from it, and the story starts when they find her.
+// Her prologue is three story days. Each day is a list of steps done one at a time; a step is done by
+// events (as the guided goals are) noted after it became the step in hand. When a day is done the
+// next opens at the next dawn, or at once if that day ended with a dawn or a night's sleep.
+export const MODES = ['story', 'exploration'];
+export const MODE_NAMES = { story: 'Story', exploration: 'Exploration' };
+export const MODE_TEXT = {
+  story: "Wake beside Hesper's camp, with a task for your first day.",
+  exploration: "Wake somewhere in the wild. Hesper's camp is out there; find it to begin the story.",
+};
+export const STORY_START = 10; // tiles south of the fire a Story player wakes, give or take two
+export const EXPLORE_NEAR = 300; // and an Exploration player, between these two distances from it
+export const EXPLORE_FAR = 700;
+export const SEEN_RANGE = 200; // tiles: the camp's smoke is seen from this far
+export const REACH_VILLAGE = 30; // tiles: the village of day 3 is found on coming this close
+export const RUMOUR_ROUND = 50; // a rumour's distance, to the nearest this many tiles
+export const END_COINS = 30; // what the end of the prologue pays
+export const END_SHARE = 0.5; // and this much of a level
+
+// The first thing she says, by how the world began.
+export const MEET = {
+  story: "There you are. You slept by my fire half a day, and the gloomlings would have had you otherwise. I'm Hesper. I watch for things most people would rather not see coming.",
+  exploration: "You found my smoke, then. Good. Not many walk this far without a reason. I'm Hesper, and I watch for things most people would rather not see coming.",
+};
+
+// {village}, {far} and {way} are filled in from the village chosen when day 3 opens.
+export const PROLOGUE = [
+  {
+    steps: [
+      { text: 'Speak to Hesper at her camp', need: { 'talk:hesper': 1 }, say: 'Sit, if you like. The fire is warm.' },
+      { text: 'Make a campfire and place it before dark', need: { 'place:campfire': 1 }, say: 'The dusk comes earlier every year. Before it comes tonight, make a fire of your own: wood, stone and a little patience. Mine is for me.' },
+      { text: 'Live through the night', need: { dawn: 1 }, night: true, say: 'Stay near your fire tonight. Light keeps the gloomlings back. Come dawn, we will see what you are made of.' },
+    ],
+    close: "You're still here. That's more than most manage on their first night. Rest. I'll have more for you at dawn.",
+  },
+  {
+    steps: [
+      { text: 'Craft a stone axe and a stone pickaxe', need: { 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 }, say: 'Hands are good. Tools are better. An axe and a pickaxe; stone will do for now.' },
+      { text: 'Build a shelter: 4 walls, a door and a floor', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, say: 'A fire keeps the dark off your face. Walls keep it off your back. Four walls, a door and a floor, and you can call it home.' },
+      { text: 'Sleep in a bed', need: { sleep: 1 }, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
+    ],
+    close: 'A fire, a roof and a bed. Tomorrow I want you to meet the people of this country.',
+  },
+  {
+    steps: [
+      { text: 'Find {village}, {far} tiles to the {way}', need: { reach: 1 }, say: "{village} lies {far} tiles to the {way}. Go and see it. They'll know my name, though they may not say it kindly." },
+      { text: 'Speak to anyone in {village}', need: { 'talk:village': 1 }, say: 'Speak to someone there. Anyone. Ask how long the evenings have been drawing in.' },
+      { text: 'Go back to Hesper', need: { 'talk:hesper': 1 }, say: 'Well? Come back and tell me what they said.' },
+    ],
+  },
+];
+
+// What she tells at the end of the prologue, and repeats after.
+export const ENDING = [
+  "They told you the evenings are longer. They don't know why. I do.",
+  'Before the hearths, before the keepers, something was made and never finished: the Unmade Titan. Those who made it could not end it, so they bound it with twelve seals.',
+  'Each seal was given to a great creature to guard, the greatest of their kind: the Twelve. As long as the seals hold, the Titan sleeps.',
+  'The seals are failing. That is the dusk you feel. And there are people, a choir of fools who call themselves the Unbound, who would break the last of them to see what wakes.',
+  "Someone has to reach the seals first. I'm too old to walk that far. You are not. When I know where the first of the Twelve keeps its seal, you'll hear it from me.",
+];
+
+export class Story {
+  constructor(game, mode, saved) {
+    this.game = game;
+    this.mode = MODES.includes(mode) ? mode : 'exploration';
+    const s = saved && typeof saved === 'object' ? saved : {};
+    this.met = !!s.met;
+    this.day = Number.isInteger(s.day) && s.day >= 0 && s.day < PROLOGUE.length ? s.day : 0;
+    this.step = Number.isInteger(s.step) && s.step >= 0 && s.step < PROLOGUE[this.day].steps.length ? s.step : 0;
+    this.progress = Object.fromEntries(Object.entries(s.progress && typeof s.progress === 'object' ? s.progress : {}).filter(([, n]) => Number.isFinite(n)));
+    this.opens = Number.isFinite(s.opens) ? s.opens : null; // the game day the day in `day` opens on; null once open
+    this.fainted = !!s.fainted; // fainted since the night step began
+    const v = s.village;
+    this.village = v && typeof v.key === 'string' && Number.isFinite(v.x) && Number.isFinite(v.z) ? { key: v.key, name: String(v.name ?? 'the village'), x: v.x, z: v.z } : null;
+    this.rumoured = !!s.rumoured;
+    this.seen = this.mode === 'story' || !!s.seen;
+    this.fresh = !!s.fresh; // a day has opened that she has not been spoken to about
+    this.done = !!s.done;
+    this.wait = 0;
+  }
+
+  get camp() { return this.game.gen.camp; }
+
+  // The step in hand, or null while waiting for a dawn or once the prologue is done.
+  get current() {
+    if (this.done || this.opens !== null) return null;
+    return PROLOGUE[this.day]?.steps[this.step] ?? null;
+  }
+
+  // {village}, {far} and {way}, from the camp to the village of day 3.
+  fill(text) {
+    const v = this.village, c = this.camp;
+    if (!text || !v || !c) return text;
+    return text.replaceAll('{village}', v.name).replaceAll('{far}', String(Math.round(Math.hypot(v.x - c.x, v.z - c.z)))).replaceAll('{way}', bearing(c.x, c.z, v.x, v.z));
+  }
+
+  rounded(d) { return Math.max(RUMOUR_ROUND, Math.round(d / RUMOUR_ROUND) * RUMOUR_ROUND); }
+
+  // Something happened that a step may ask for.
+  note(key, n = 1) {
+    const step = this.current;
+    if (!step || !(key in step.need)) return;
+    this.progress[key] = Math.min(step.need[key], (this.progress[key] ?? 0) + n);
+    if (Object.entries(step.need).every(([k, want]) => (this.progress[k] ?? 0) >= want)) this.complete(key === 'dawn' || key === 'sleep');
+    else this.game.emit('story', { state: 'progress' });
+  }
+
+  // The step in hand is done. byDawn: it was done by a dawn (a night lived through, or slept through),
+  // so a day it finishes opens the next at once instead of at the next dawn.
+  complete(byDawn = false) {
+    const g = this.game, steps = PROLOGUE[this.day].steps;
+    g.toast(`Story: ${this.fill(steps[this.step].text)}, done`);
+    this.progress = {};
+    this.step++;
+    if (this.step < steps.length) {
+      if (steps[this.step].night) this.fainted = false;
+      g.emit('story', { state: 'step' });
+      return;
+    }
+    if (this.day === PROLOGUE.length - 1) return void this.finish();
+    this.day++;
+    this.step = 0;
+    this.opens = byDawn ? g.day : g.day + 1;
+    if (byDawn) this.openDay();
+    else g.emit('story', { state: 'rest' });
+  }
+
+  // A new day of the story opens. Day 3 picks its village: the nearest to the camp.
+  openDay() {
+    this.opens = null;
+    this.fresh = true;
+    this.progress = {};
+    if (this.day === 2) {
+      this.village = this.nearestVillage();
+      if (!this.village) this.step = PROLOGUE[2].steps.length - 1; // none anywhere near: straight back to her
+    }
+    this.game.toast(`Story, day ${this.day + 1}: ${this.fill(this.current.text)}`);
+    this.game.emit('story', { state: 'day' });
+  }
+
+  nearestVillage() {
+    const c = this.camp;
+    if (!c) return null;
+    for (const r of [600, 1500, 3000]) {
+      const near = this.game.gen.settlementsNear(c.x, c.z, r).filter((st) => st.kind === 'village');
+      if (!near.length) continue;
+      near.sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z));
+      return { key: near[0].key, name: near[0].name, x: near[0].x, z: near[0].z };
+    }
+    return null;
+  }
+
+  finish() {
+    const g = this.game;
+    this.done = true;
+    this.progress = {};
+    g.give('coin', END_COINS);
+    g.gainXp(Math.round(xpToNext(g.progress.level) * END_SHARE));
+    g.toast(`Hesper's prologue is done: ${END_COINS} coins`);
+    g.emit('inv');
+    g.emit('story', { state: 'done' });
+  }
+
+  // Dawn has come (naturally, by sleeping or by fainting). A night lived through without fainting
+  // counts; and a day waiting on this dawn opens.
+  dawn() {
+    if (this.current?.night) {
+      if (this.fainted) {
+        this.fainted = false;
+        this.game.toast('Story: you fainted in the night. Live through the next one');
+      } else this.note('dawn');
+    }
+    if (this.opens !== null && this.game.day >= this.opens) this.openDay();
+  }
+
+  faint() { this.fainted = true; }
+
+  // Once a second: the camp is seen from afar, and the village of day 3 is found.
+  tick(dt) {
+    if ((this.wait -= dt) > 0) return;
+    this.wait = 1;
+    const p = this.game.player, c = this.camp;
+    if (!this.seen && c && Math.hypot(c.x + 0.5 - p.x, c.z + 0.5 - p.z) <= SEEN_RANGE) {
+      this.seen = true;
+      this.game.toast(`A thin line of smoke rises to the ${bearing(p.x, p.z, c.x + 0.5, c.z + 0.5)}`);
+      this.game.emit('story', { state: 'seen' });
+    }
+    const v = this.village;
+    if (v && this.current?.need.reach && Math.hypot(v.x - p.x, v.z - p.z) <= REACH_VILLAGE) this.note('reach');
+  }
+
+  // Someone has been spoken to. Hesper answers with her words; anyone else, null.
+  talkedTo(v) {
+    if (v?.role !== 'wanderer') {
+      if (this.village && v?.place === this.village.key) this.note('talk:village');
+      return null;
+    }
+    const first = !this.met;
+    const fresh = this.fresh;
+    this.met = true;
+    this.seen = true;
+    this.fresh = false;
+    this.note('talk:hesper');
+    return this.words(first, fresh);
+  }
+
+  // What she says now: the end once it is told; otherwise her first words if this is the first
+  // meeting, then the words for the step in hand, or for the day just done. The first word with her
+  // after a day has opened (fresh) closes the day before, then gives the step.
+  words(first = false, fresh = false) {
+    if (this.done) return ENDING;
+    const out = first ? [MEET[this.mode]] : [];
+    if (fresh && !first && this.day > 0 && this.opens === null) out.push(PROLOGUE[this.day - 1].close);
+    if (this.opens !== null) out.push(PROLOGUE[this.day - 1].close);
+    else if (this.current) out.push(this.fill(this.current.say));
+    return out;
+  }
+
+  // What a villager says of her in Exploration, before she is met; null otherwise.
+  rumour(v) {
+    const c = this.camp;
+    if (this.mode !== 'exploration' || this.met || !c || !v?.home) return null;
+    this.rumoured = true;
+    const far = this.rounded(Math.hypot(c.x + 0.5 - v.home.x, c.z + 0.5 - v.home.z));
+    return `There's an old watcher, Hesper, who keeps a fire about ${far} tiles to the ${bearing(v.home.x, v.home.z, c.x + 0.5, c.z + 0.5)} of here.`;
+  }
+
+  // The row the HUD shows over the jobs: { who, what, state }, or null for none.
+  hudLine() {
+    if (this.done) return null;
+    const p = this.game.player, c = this.camp;
+    if (!this.met) {
+      if (!c) return null;
+      const d = Math.hypot(c.x + 0.5 - p.x, c.z + 0.5 - p.z);
+      if (this.seen) return { who: 'Story', what: PROLOGUE[0].steps[0].text, state: `${Math.round(d)} m` };
+      if (this.rumoured) return { who: 'Rumour', what: `Hesper keeps a camp about ${this.rounded(d)} tiles to the ${bearing(p.x, p.z, c.x + 0.5, c.z + 0.5)}`, state: '' };
+      return null;
+    }
+    if (this.opens !== null) return { who: `Story · day ${this.day} done`, what: 'Rest now. Hesper has more for you at dawn', state: 'rest' };
+    const step = this.current, steps = PROLOGUE[this.day].steps;
+    const want = Object.values(step.need).reduce((a, b) => a + b, 0);
+    const have = Object.entries(step.need).reduce((a, [k, n]) => a + Math.min(n, this.progress[k] ?? 0), 0);
+    const state = step.need['talk:hesper'] ? 'see Hesper' : step.night ? 'until dawn' : want > 1 ? `${have}/${want}` : '';
+    return { who: `Story · day ${this.day + 1} · ${this.step + 1}/${steps.length}`, what: this.fill(step.text), state };
+  }
+
+  // The mark over Hesper: '!' when she has something new to say, '?' when the step is to go back to her.
+  mark() {
+    if (this.done) return '';
+    if (!this.met) return '!';
+    if (this.current?.need['talk:hesper']) return '?';
+    return this.fresh ? '!' : '';
+  }
+
+  // Where the maps and the compass show her camp, once it has been seen.
+  campMark() {
+    const c = this.camp;
+    return this.seen && c ? { x: c.x + 0.5, z: c.z + 0.5 } : null;
+  }
+
+  toJSON() {
+    const { met, day, step, progress, opens, fainted, village, rumoured, seen, fresh, done } = this;
+    return { met, day, step, progress: { ...progress }, opens, fainted, village, rumoured, seen, fresh, done };
+  }
+}
