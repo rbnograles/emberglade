@@ -117,6 +117,13 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
       g.gen.cache.clear();
       expect(g.gen.object(c.x, c.z)?.t).not.toBe('treasure_chest');
     });
+
+    it('stays left out of that world when it is saved again, and a new world is marked as having them', () => {
+      const old = new Game({ seed: 3 }); // a save with no `landmarks`: a world from before them
+      expect(old.gen.noLandmarks).toBe(true);
+      expect(new Game(JSON.parse(JSON.stringify(old.serialize()))).gen.noLandmarks).toBe(true);
+      expect(new Game(null).serialize().landmarks).toBe(1);
+    });
   });
 
   describe('the lit lighthouse', () => {
@@ -189,7 +196,8 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
       expect(g.inv.count('wood')).toBe(0);
       expect(g.progress.xp).toBeGreaterThan(xp);
       expect(g.gen.restored.has(lm.key)).toBe(true);
-      expect(g.world.getAt(h.x, h.z, 0).t).toBe('campfire');
+      expect(g.world.get(h.x, h.z)).toBe(null); // the cold hearth is gone from the doorway
+      expect(g.world.get(lm.x - 1, lm.z + 1).t).toBe('campfire'); // and the fire is lit beside it
       // every wall of the ring stands on the ground storey, but for the door; the chest on the beam is kept
       const ring = [[-2, 0], [2, 0], [0, -2], [-1, -2], [1, 2], [-2, 1]];
       for (const [dx, dz] of ring) expect(g.world.getAt(lm.x + dx, lm.z + dz, 0)?.t, `${dx},${dz}`).toMatch(/wall|window/);
@@ -197,7 +205,7 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
       expect(g.world.getAt(lm.x, lm.z, 1).t).toBe('treasure_chest');
       expect(g.world.getRoof(lm.x, lm.z, 3)).toMatch(/^spire/);
       // a bed to sleep in, a chest and lanterns upstairs
-      expect(g.world.getAt(lm.x, lm.z - 1, 1).t).toBe('bed');
+      expect(g.world.getAt(lm.x, lm.z + 1, 1).t).toBe('bed');
       expect(g.world.getAt(lm.x + 1, lm.z + 1, 1).t).toBe('chest');
       expect(g.world.getAt(lm.x - 1, lm.z + 1, 1).t).toBe('lantern');
       // the hearth is a lit fire now: using it again restores nothing and costs nothing
@@ -206,6 +214,46 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
       g.interact(h.x, h.z);
       expect(g.inv.count('stone')).toBe(35);
       expect(g.inv.count('wood')).toBe(15);
+    });
+
+    it('can be walked into by its door, and its stairs come out where there is room to walk on', () => {
+      const { g, lm } = find('ruin');
+      const h = hearthOf(g, lm);
+      standBy(g, h.x, h.z + 1);
+      g.inv.add('stone', 30);
+      g.inv.add('wood', 15);
+      hold(g, 'torch');
+      g.interact(h.x, h.z);
+      g.world.setAt(lm.x, lm.z + 2, 0, { ...g.world.getAt(lm.x, lm.z + 2, 0), open: true }); // the door, opened
+      // flood the free ground from outside the door: the hall is reached
+      const y = g.gen.tile(lm.x, lm.z).h, step = 0.25, seen = new Set(), queue = [[lm.x + 0.5, lm.z + 4.5]];
+      const key = (x, z) => Math.round(x / step) + ',' + Math.round(z / step);
+      let reachedHall = false;
+      while (queue.length && !reachedHall) {
+        const [x, z] = queue.pop();
+        if (Math.abs(x - lm.x) > 6 || Math.abs(z - lm.z) > 6 || seen.has(key(x, z)) || g.blocked(x, z, 0.28, false, y)) continue;
+        seen.add(key(x, z));
+        if (Math.abs(x - (lm.x + 0.5)) < 0.3 && Math.abs(z - (lm.z + 0.5)) < 0.3) reachedHall = true;
+        for (const [dx, dz] of [[step, 0], [-step, 0], [0, step], [0, -step]]) queue.push([x + dx, z + dz]);
+      }
+      expect(reachedHall, 'the hall can be reached through the door').toBe(true);
+      // upstairs, the tile where the first stair comes out, and the two beyond it on the way to the second, are clear
+      for (const [dx, dz] of [[1, -1], [0, -1], [-1, -1]]) expect(g.world.getAt(lm.x + dx, lm.z + dz, 1), `${dx},${dz}`).toBe(null);
+    });
+
+    it('lays no piece over what the player built there, and clears a floor from the headroom of a stair', () => {
+      const { g, lm } = find('ruin');
+      const h = hearthOf(g, lm);
+      // the player built a wall of their own, and a floor where a stair needs room
+      g.world.setAt(lm.x - 1, lm.z + 1, 1, { t: 'chest', placed: true });
+      g.world.setFloor(lm.x + 1, lm.z, 1, 'wood_floor'); // over the first stair's foot
+      standBy(g, h.x, h.z + 1);
+      g.inv.add('stone', 30);
+      g.inv.add('wood', 15);
+      hold(g, 'torch');
+      g.interact(h.x, h.z);
+      expect(g.world.getAt(lm.x - 1, lm.z + 1, 1).t).toBe('chest'); // theirs, not the lantern
+      expect(g.world.getFloor(lm.x + 1, lm.z, 1)).toBe(null); // the headroom of the stair at (1,0)
     });
 
     it('keeps a warded circle, remembered in the save, and the map names it', () => {
@@ -224,7 +272,7 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
       const again = new Game(saved);
       expect(again.gen.restored.has(lm.key)).toBe(true);
       expect(again.gen.litNear(lm.x, lm.z)).toBe(true);
-      expect(again.world.getAt(lm.x, lm.z + 1, 0).t).toBe('campfire'); // the built pieces came back with it
+      expect(again.world.getAt(lm.x - 1, lm.z + 1, 0).t).toBe('campfire'); // the built pieces came back with it
     });
   });
 });

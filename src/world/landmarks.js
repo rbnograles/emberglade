@@ -35,7 +35,7 @@ function lighthouse() {
   plan.at(0, 0).obj = placed('table');
   plan.up(0, 0, TOP).obj = placed('lantern');
   for (const [x, z] of [[1, 1], [-1, -1]]) plan.up(x, z, TOP).obj = placed('lamp');
-  plan.up(1, -1, TOP - 1).obj = placed('treasure_chest', { tier: 2 });
+  plan.up(-1, -1, TOP - 1).obj = placed('treasure_chest', { tier: 2 }); // off the tile where the stair below comes out
   plan.up(-1, 1, TOP - 1).obj = placed('bed'); // the keeper's bed: sleeping here is safe
   return plan.cells;
 }
@@ -67,8 +67,8 @@ function ruin(rand) {
 export function ruinWhole() {
   const plan = new Plan(), TOP = 3;
   roundTower(plan, 0, 0, 2, TOP, { wall: 'stone_wall', spire: 'spire_2', doors: [[0, 2, 0]] });
-  plan.at(0, 1).obj = placed('campfire');
-  plan.up(0, -1, 1).obj = placed('bed');
+  plan.at(-1, 1).obj = placed('campfire'); // beside the door's way in, not in it, and off the stairs and their feet
+  plan.up(0, 1, 1).obj = placed('bed'); // and the bed off the way from the first stair to the second
   plan.up(1, 1, 1).obj = placed('chest');
   plan.up(-1, 1, 1).obj = placed('lantern');
   plan.up(1, 1, 2).obj = placed('lantern');

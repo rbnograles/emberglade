@@ -477,7 +477,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),
@@ -3000,11 +3000,17 @@ export class Game {
     }
     this.inv.remove('stone', RUIN_STONE);
     this.inv.remove('wood', RUIN_WOOD);
+    this.world.set(tx, tz, { t: 'empty' }); // the cold hearth: its lit fire is laid beside the door, not behind it
     for (const [key, cell] of ruinWhole()) {
       const [dx, dz] = key.split(',').map(Number), x = lm.x + dx, z = lm.z + dz;
       for (const [level, c] of [[0, cell], ...Object.entries(cell.up ?? {}).map(([l, u]) => [+l, u])]) {
+        // what the ruin had here, which is what a piece may be laid over: anything else was put there by the player
+        const planned = level ? this.gen.upperAt(x, z, level)?.obj : this.gen.settledCell(x, z)?.obj;
+        const now = this.world.getAt(x, z, level);
+        const theirs = now && now.t !== planned?.t && now.t !== 'empty';
         if (c.floor) this.world.setFloor(x, z, c.floor, level);
-        if (c.obj && !(level === 1 && dx === 0 && dz === 0)) this.world.setAt(x, z, level, { ...c.obj }); // the chest on the beam stays as it is
+        else if (level && Math.hypot(dx, dz) <= 1.5 && this.world.getFloor(x, z, level)) this.world.setFloor(x, z, null, level); // inside, with no floor planned: the headroom of a stair
+        if (c.obj && !theirs && !(level === 1 && dx === 0 && dz === 0)) this.world.setAt(x, z, level, { ...c.obj }); // the chest on the beam stays as it is
         if (c.roof) this.world.setRoof(x, z, c.roof, level);
       }
     }
