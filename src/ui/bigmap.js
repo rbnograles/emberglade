@@ -854,8 +854,15 @@ export class BigMap {
       else this.marker(site.x, site.z, '#9a92a6', '? ' + k.habitat);
     }
     for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
-    const dis = g.disasters.current;
-    if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Disaster: ${dis.name}`, true);
+    // a great creature on the march (or about to break loose), and the castle it is making for
+    const dis = g.disasters.current, coming = g.disasters.coming;
+    if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Raid: ${dis.name}`, true);
+    if (coming) this.marker(coming.from.x, coming.from.z, '#ff2a2a', `Breaking loose: ${coming.name}`, true);
+    const target = dis ?? coming;
+    if (target) {
+      const castle = dis ? dis.stops.at(-1) : coming;
+      this.marker(castle.x, castle.z, '#ff7a3a', `${target.name} marches on ${target.placeName}`, true);
+    }
     // villages and castles are named once the map is close enough for them not to crowd each other
     if (this.scale >= 0.25) {
       const reachX = this.width / (2 * this.scale), reachZ = this.height / (2 * this.scale);

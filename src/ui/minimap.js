@@ -106,6 +106,7 @@ export class Minimap {
     if (g.guide?.mark) this.marker(g.guide.mark.x, g.guide.mark.z, g.guide.mark.color); // the job being followed: on the map or at its rim
     for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b');
     if (g.disasters.current) this.marker(g.disasters.current.x, g.disasters.current.z, '#ff2a2a', true); // shown at the rim when far off
+    else if (g.disasters.coming) this.marker(g.disasters.coming.x, g.disasters.coming.z, '#ff7a3a', true); // the castle it will march on
     for (const e of g.enemies) this.marker(e.x, e.z, '#7a4fd0');
     for (const v of g.vehicles) if (v.id !== p.riding) this.marker(v.x, v.z, '#ff9a3a'); // where you left your boat
     // the nearest village and castle, as squares: gold for a village, grey for a castle

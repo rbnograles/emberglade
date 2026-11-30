@@ -3,7 +3,8 @@ import { Game } from '../src/game/game.js';
 import { villagersOf } from '../src/game/villagers.js';
 import { RANKS, SOLDIER_MAX, GARRISON_MAX, rankLevel, soldierHealth, soldierHit } from '../src/game/garrison.js';
 import { CALM_PER_STAR, FINE_PER_STAR, TOWERS_AT, MAX_HEAT } from '../src/game/law.js';
-import { FIRST_DISASTER, OFFSCREEN_BREAKS, NIGHT_WATCH, KING_GOLD } from '../src/game/disasters.js';
+import { OFFSCREEN_BREAKS, CASTLE_STAY, STOOD_GUARD, KING_GOLD } from '../src/game/disasters.js';
+import { LORE } from '../src/game/mythics.js';
 import { ENEMY_KINDS } from '../src/game/game.js';
 import { BOUNTY } from '../src/game/quests.js';
 import { villagerTip, creatureTip } from '../src/ui/creature-tip.js';
@@ -196,16 +197,23 @@ describe('breaking a castle', () => {
   });
 });
 
-describe('defending a place from a disaster', () => {
+describe('defending a castle from a breakout', () => {
   const veteran = (g) => {
     g.progress.level = 1000;
     return g;
   };
+  // the creature of a territory near the castle has broken loose and marched there: it is in the
+  // castle, and the player is in the citadel yard
   const begin = (g, st) => {
     goTo(g, st.x - 2 + 0.5, st.z + 11 + 0.5);
-    g.day = FIRST_DISASTER;
+    const t = g.territories.near(st.x, st.z, 600).find((x) => !x.sea);
+    g.disasters.coming = {
+      kind: t.kind, name: LORE[t.kind].name, territory: t.key, from: { x: t.x, z: t.z },
+      place: st.key, placeName: st.name, x: st.x + 0.5, z: st.z + 0.5, day: g.day,
+    };
     g.time = 0.6;
     const d = g.disasters.start();
+    Object.assign(d, { stop: d.stops.length - 1, x: st.x + 0.5 - 2, z: st.z + 0.5 + 19 });
     g.disasters.tick(0.1);
     return { d, e: g.enemies.find((x) => x.disaster) };
   };
@@ -226,14 +234,16 @@ describe('defending a place from a disaster', () => {
     expect(g.law.heat(st.key)).toBe(0);
   });
 
-  it('thanks whoever stood guard through the night, and spares the place what they watched over', () => {
+  it('thanks whoever stood guard, and nobody who stayed away', () => {
     const watched = veteran(newGame()), alone = veteran(newGame()), st = castleOf(watched);
+    // the player stood guard until its time at the castle was up, and it went home
     const a = begin(watched, st);
-    a.d.stood = NIGHT_WATCH;
+    Object.assign(a.d, { stood: STOOD_GUARD, stay: 0.05 });
     const coins = watched.inv.count('coin');
-    watched.startDay('sleep');
+    watched.disasters.tick(0.1);
+    expect(watched.disasters.current).toBe(null);
     expect(watched.inv.count('coin')).toBeGreaterThan(coins);
-    // nobody came: the place is wrecked by dawn, and nobody is paid
+    // nobody came: the castle loses its share, and nobody is paid
     const b = begin(alone, st);
     alone.removeEnemy(b.e);
     alone.player.x += 400;
@@ -241,7 +251,17 @@ describe('defending a place from a disaster', () => {
     alone.startDay('sleep');
     expect(alone.inv.count('coin')).toBe(before);
     expect(alone.disasters.ruins.length).toBe(OFFSCREEN_BREAKS);
-    expect(watched.disasters.ruins.length).toBeLessThan(OFFSCREEN_BREAKS);
+  });
+
+  it('costs the castle only what nobody saw it break', () => {
+    const g = veteran(newGame()), st = castleOf(g), { d, e } = begin(g, st);
+    // it has stood at the castle half its time with the player there, and broken nothing
+    g.removeEnemy(e);
+    goTo(g, st.x + 400, st.z);
+    Object.assign(d, { stage: 'wreck', stay: 0.5, unseen: CASTLE_STAY / 2 - 0.5, here: 0 });
+    g.disasters.tick(1);
+    expect(g.disasters.current).toBe(null); // the castle was the end of its way: it has gone home
+    expect(g.disasters.ruins.length).toBe(OFFSCREEN_BREAKS / 2);
   });
 });
 

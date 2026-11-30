@@ -9,6 +9,7 @@ import { ruinWhole } from '../world/landmarks.js';
 import { Guide } from './guide.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
+import { isGiant, giantStep, giantClear, GIANT_STEP } from './giants.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
 import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
@@ -518,6 +519,8 @@ export class Game {
     this.emit('journal', { kind });
   }
   toast(text) { this.emit('toast', { text }); }
+  // news for the whole world (a great creature about to break loose): large, across the screen
+  herald(text) { this.emit('herald', { text }); }
 
   get held() { return this.inv.slots[this.selected]; }
   // rain: every third day or so, for the middle part of the day; it waters the fields
@@ -3239,7 +3242,7 @@ export class Game {
     this.world.newDay(this.day);
     this.world.spreadGlow(this.player.x, this.player.z);
     this.territories.newDay();
-    this.disasters.newDay(); // after the territories: a creature going home from a disaster keeps its wounds a day
+    this.disasters.newDay(reason); // after the territories: a creature going home from a disaster keeps its wounds a day
     this.story.dawn();
     if (reason === 'natural') this.recordCheckpoint('morning');
     this.emit('newday', { skipped: reason !== 'natural' });
@@ -3578,7 +3581,17 @@ export class Game {
       const qy = prey ? prey.y ?? this.ground(prey.x, prey.z) : p.y; // the height of whatever it is after
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
       const body = bodyOf(e.kind);
-      const canStand = (x, z) => (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body, e.kind));
+      // one at home never sets foot outside its territory, chasing or wandering
+      const keep = home ? (x, z) => Math.hypot(x - home.x, z - home.z) <= TERRITORY_RADIUS : () => true;
+      const canStand = (x, z) => keep(x, z) && (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body, e.kind));
+      // a great creature on land is a giant: it goes straight at what it wants, over trees and rocks,
+      // and knocks down whatever blocks it (giants.js); the rest find their way round
+      const giant = isGiant(e.kind);
+      const toward = (gx, gz) => {
+        if (!giant) return this.chase(e, gx, gz, dt);
+        const gd = Math.hypot(gx - e.x, gz - e.z) || 1;
+        return [(gx - e.x) / gd, (gz - e.z) / gd];
+      };
       const strikeAt = reachOf(e.kind);
       // daylight burns the night creatures away, unless there is rock over them
       if (!night && !sea && !roams && !this.world.coveredAt(Math.floor(e.x), Math.floor(e.z), e.y)) e.hp -= dt * 3;
@@ -3599,7 +3612,9 @@ export class Game {
         else this.disasters.move(e, dt);
         continue;
       }
-      if (e.hp <= 0 || away > 48) {
+      // gone from sight: for one at home, once the player is that far from its territory, so that it
+      // may roam to the far side of it without vanishing
+      if (e.hp <= 0 || (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > 48) {
         this.removeEnemy(e);
         continue;
       }
@@ -3607,16 +3622,17 @@ export class Game {
       const pace = e.slow > 0 ? 0.5 : 1; // chilled creatures move at half speed
       e.cool -= dt;
       e.strike = Math.max(0, (e.strike ?? 0) - dt);
-      let mx = 0, mz = 0;
+      let mx = 0, mz = 0, knocked = false;
       if (e.stun > 0) {
         // knocked back by a hit
+        knocked = true;
         e.stun -= dt;
         mx = e.kx * dt;
         mz = e.kz * dt;
       } else if (spec.ranged && hunting && d < 16) {
         // keep about six tiles away: close in when far, back off when near, and spit when in range
         const dir = d > 7 ? 1 : d < 4.5 ? -1 : 0;
-        const [ux, uz] = dir > 0 ? this.chase(e, quarry.x, quarry.z, dt) : [(dx / d) * dir, (dz / d) * dir];
+        const [ux, uz] = dir > 0 ? toward(quarry.x, quarry.z) : [(dx / d) * dir, (dz / d) * dir];
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
         if (d < 9 && e.cool <= 0 && this.canSee(e.x, e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, e.z, quarry.x, qy + 0.7, quarry.z)) {
@@ -3635,22 +3651,21 @@ export class Game {
         }
       } else if (hunting && d < (sea ? 11 : spec.mythic || spec.wanderer || spec.denizen ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
         // creatures on foot find their way round walls, trees, water and cliffs
-        const [ux, uz] = sea ? [dx / d, dz / d] : this.chase(e, quarry.x, quarry.z, dt);
-        mx = ux * spec.speed * pace * dt;
-        mz = uz * spec.speed * pace * dt;
-      } else if (home && !inside && Math.hypot(home.x - e.x, home.z - e.z) > 3) {
-        // the player has left its territory: back to the middle of it
-        const hx = home.x - e.x, hz = home.z - e.z, hd = Math.hypot(hx, hz);
-        const [ux, uz] = sea ? [hx / hd, hz / hd] : this.chase(e, home.x, home.z, dt);
+        const [ux, uz] = sea ? [dx / d, dz / d] : toward(quarry.x, quarry.z);
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
       } else if ((high && !hunting) || d >= 16 || (home && !inside)) {
-        // idle wander, and never far from home for one that keeps a territory
+        // idle wander: one that keeps a territory roams the whole of it, and never beyond
         if ((e.wait -= dt) <= 0) {
-          const base = home ?? e;
           e.wait = 2 + Math.random() * 3;
-          e.tx = base.x + (Math.random() - 0.5) * 8;
-          e.tz = base.z + (Math.random() - 0.5) * 8;
+          if (home) {
+            const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * TERRITORY_RADIUS * 0.8;
+            e.tx = home.x + Math.cos(a) * r;
+            e.tz = home.z + Math.sin(a) * r;
+          } else {
+            e.tx = e.x + (Math.random() - 0.5) * 8;
+            e.tz = e.z + (Math.random() - 0.5) * 8;
+          }
         }
         const wx = e.tx - e.x, wz = e.tz - e.z, wd = Math.hypot(wx, wz);
         if (wd > 0.2) {
@@ -3658,8 +3673,21 @@ export class Game {
           mz = (wz / wd) * dt;
         }
       }
-      if (mx && canStand(e.x + mx, e.z)) e.x += mx;
-      if (mz && canStand(e.x, e.z + mz)) e.z += mz;
+      let moved = mx !== 0 || mz !== 0;
+      if (giant) {
+        const len = Math.hypot(mx, mz);
+        if (knocked) {
+          // thrown back by a blow: only onto open ground, and it breaks nothing
+          moved = !!len && keep(e.x + mx, e.z + mz) && giantClear(this, e.x + mx, e.z + mz, body);
+          if (moved) {
+            e.x += mx;
+            e.z += mz;
+          }
+        } else if (len) moved = giantStep(this, e, mx / len, mz / len, len, dt, keep);
+      } else {
+        if (mx && canStand(e.x + mx, e.z)) e.x += mx;
+        if (mz && canStand(e.x, e.z + mz)) e.z += mz;
+      }
       let reach = d;
       if (sea) {
         // rise or sink toward the swimmer, staying between the bed and the surface
@@ -3668,8 +3696,11 @@ export class Game {
         const goal = Math.max(bed + 0.3, Math.min(WATER_Y - 0.8, want));
         e.y += Math.max(-2 * dt, Math.min(2 * dt, goal - e.y));
         reach = Math.hypot(d, p.y + 0.4 - e.y);
+      } else if (giant) {
+        const tile = this.gen.tile(Math.floor(e.x), Math.floor(e.z));
+        e.y = floorFor(tile, e.y, GIANT_STEP) ?? floorBelow(tile, e.y, 3);
       } else e.y = this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y);
-      e.moving = mx !== 0 || mz !== 0;
+      e.moving = moved;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
       // a creature cannot reach someone on another floor, or with rock between them
       if (hunting && !spec.ranged && reach < strikeAt && e.cool <= 0 && e.stun <= 0 &&
