@@ -1,5 +1,8 @@
 import { TWELVE, TWELVE_ORDER, MYTHICS, LORE } from './mythics.js';
 import { roomNear } from './territories.js';
+import { bearing } from './quests.js';
+import { xpToNext } from './progress.js';
+import { BIOMES } from '../world/biomes.js';
 
 // The Twelve: the guardians of the seals that bind the Unmade Titan, one at each of the sites in
 // world/twelve.js. A guardian waits at its site and fights whoever comes near, as a territory's
@@ -8,7 +11,12 @@ import { roomNear } from './territories.js';
 // end of her prologue; until then a site shows on the maps only once the player has found it.
 export const TWELVE_WAKE = 32; // tiles: a guardian is at its site once the player is this close
 export const TWELVE_REVEAL = 60; // tiles: a site is found on coming this close
+export const CHAPTER_COINS = 120; // what bringing Hesper all twelve seals pays
 const HOME = 'twelve:';
+const CLOSE = "Twelve seals, and all of them in your keeping. Then it's time I told you where the Titan sleeps.";
+// A guardian's country as the maps name it, and as Hesper says it.
+export const countryName = (id) => BIOMES[MYTHICS[id].biome].name;
+export const countryWords = (id) => (MYTHICS[id].biome === 'volcano' ? 'the volcanoes' : `the ${countryName(id)}`);
 const ids = (list) => (Array.isArray(list) ? [...new Set(list.filter((id) => TWELVE[id]))] : []);
 
 export class Twelve {
@@ -130,6 +138,68 @@ export class Twelve {
     g.record('seal');
     this.syncStones();
     g.emit('story', { state: 'seal' });
+  }
+
+  // ---- Hesper, chapter 1 ----
+  // The country of the next seal, as Hesper says it, or null with all twelve taken.
+  nextCountry() { return this.next ? countryWords(this.next) : null; }
+
+  // Her line pointing the way to the next seal, from her camp.
+  pointer() {
+    const id = this.next, s = id && this.sites?.get(id), c = this.game.gen.camp;
+    if (!s) return CLOSE;
+    const from = c ? { x: c.x + 0.5, z: c.z + 0.5 } : this.game.player;
+    return `The next is somewhere in ${countryWords(id)}, to the ${bearing(from.x, from.z, s.x + 0.5, s.z + 0.5)} of here.`;
+  }
+
+  // Spoken to after her prologue: a line for each seal taken since she last heard, in the order
+  // taken; at twelve of twelve, the chapter's close (paid once); otherwise the way to the next.
+  talk() {
+    const out = [];
+    for (const id of this.taken) {
+      if (this.heard.includes(id)) continue;
+      out.push(TWELVE[id].heard);
+      this.heard.push(id);
+    }
+    if (this.taken.length === TWELVE_ORDER.length) {
+      out.push(CLOSE);
+      if (!this.done) this.finish();
+    } else if (!out.length) out.push(this.pointer());
+    this.game.emit('story', { state: 'heard' });
+    return out;
+  }
+
+  // What she would say now, without being told anything.
+  words() { return [this.done || this.taken.length === TWELVE_ORDER.length ? CLOSE : this.pointer()]; }
+
+  finish() {
+    const g = this.game;
+    this.done = true;
+    g.give('coin', CHAPTER_COINS);
+    g.gainXp(xpToNext(g.progress.level));
+    g.toast(`The Twelve: all twelve seals are in your keeping. ${CHAPTER_COINS} coins`);
+    g.emit('inv');
+    g.emit('story', { state: 'twelve' });
+  }
+
+  // The row the HUD shows over the jobs once the prologue is done, or null once the chapter is closed.
+  hudLine() {
+    if (this.done) return null;
+    const n = this.taken.length, who = `The Twelve · ${n}/${TWELVE_ORDER.length}`;
+    if (n === TWELVE_ORDER.length) return { who, what: 'Go back to Hesper', state: 'see Hesper' };
+    const id = this.next, s = this.sites?.get(id), p = this.game.player;
+    if (!s) return null;
+    const x = s.x + 0.5, z = s.z + 0.5, state = `${Math.round(Math.hypot(x - p.x, z - p.z))} m`;
+    if (this.open(id)) return { who, what: `Take the ${TWELVE[id].seal}`, state };
+    if (this.revealed.has(id)) return { who, what: `Next: the ${LORE[id].name}'s ${TWELVE[id].seal}`, state };
+    return { who, what: `Next: ? ${countryName(id)}, to the ${bearing(p.x, p.z, x, z)}`, state };
+  }
+
+  // The mark over Hesper: '?' at twelve of twelve until she is told, '!' while she has seals to hear of.
+  mark() {
+    if (this.done) return '';
+    if (this.taken.length === TWELVE_ORDER.length) return '?';
+    return this.taken.some((id) => !this.heard.includes(id)) ? '!' : '';
   }
 
   toJSON() {

@@ -364,3 +364,68 @@ describe('saving the Twelve', () => {
     expect(copy.twelve.taken).toEqual([]);
   });
 });
+
+const hesper = { role: 'wanderer' };
+const afterPrologue = async () => {
+  const g = await game();
+  Object.assign(g.story, { met: true, done: true });
+  return g;
+};
+const takeAll = (g, list) => {
+  for (const id of list) {
+    g.twelve.slain.add(id);
+    g.twelve.take(id);
+  }
+};
+
+describe("Hesper's chapter 1", () => {
+  it('ends the prologue by naming the country of the gentlest seal', { timeout: 60000 }, async () => {
+    const { ENDING } = await import('../src/game/story.js');
+    const g = await game();
+    Object.assign(g.story, { met: true, day: 2, step: 2 });
+    const said = g.story.talkedTo(hesper);
+    expect(g.story.done).toBe(true);
+    expect(said.at(-1)).toContain('Start with the gentlest: somewhere in the Green Meadow.');
+    expect(said.join(' ')).toMatch(/twelve seals/);
+    expect(ENDING.at(-1)).toContain('{country}');
+  });
+
+  it('has a line for each seal taken since she last heard, in the order taken', { timeout: 60000 }, async () => {
+    const g = await afterPrologue();
+    expect(g.story.talkedTo(hesper)).toEqual([expect.stringMatching(/^The next is somewhere in the Green Meadow, to the [a-z-]+ of here\.$/)]);
+    takeAll(g, ['kitsune', 'griffin']);
+    expect(g.story.mark()).toBe('!');
+    expect(g.story.talkedTo(hesper)).toEqual([TWELVE.kitsune.heard, TWELVE.griffin.heard]);
+    expect(g.story.mark()).toBe('');
+    expect(g.story.talkedTo(hesper)[0]).toMatch(/^The next is somewhere in the Autumn Woods/);
+  });
+
+  it('closes the chapter at twelve of twelve, paying once', { timeout: 60000 }, async () => {
+    const g = await afterPrologue();
+    takeAll(g, TWELVE_ORDER);
+    expect(g.story.mark()).toBe('?');
+    expect(g.story.hudLine()).toMatchObject({ who: 'The Twelve · 12/12', what: 'Go back to Hesper' });
+    const coins = g.inv.count('coin'), level = g.progress.level;
+    const said = g.story.talkedTo(hesper);
+    expect(said.length).toBe(13);
+    expect(said.at(-1)).toBe("Twelve seals, and all of them in your keeping. Then it's time I told you where the Titan sleeps.");
+    expect(g.twelve.done).toBe(true);
+    expect(g.inv.count('coin')).toBe(coins + 120);
+    expect(g.progress.level).toBeGreaterThan(level);
+    expect(g.story.talkedTo(hesper)).toEqual([said.at(-1)]);
+    expect(g.inv.count('coin')).toBe(coins + 120);
+    expect(g.story.hudLine()).toBe(null);
+    expect(g.story.mark()).toBe('');
+  });
+
+  it('names the next seal on the HUD as it is found, opened and taken', { timeout: 60000 }, async () => {
+    const g = await afterPrologue();
+    expect(g.story.hudLine()).toMatchObject({ who: 'The Twelve · 0/12', what: expect.stringMatching(/^Next: \? Green Meadow, to the /) });
+    g.twelve.revealed.add('griffin');
+    expect(g.story.hudLine().what).toBe("Next: the Griffin's Seal of Sight");
+    g.twelve.slain.add('griffin');
+    expect(g.story.hudLine().what).toBe('Take the Seal of Sight');
+    g.twelve.take('griffin');
+    expect(g.story.hudLine()).toMatchObject({ who: 'The Twelve · 1/12', what: expect.stringMatching(/^Next: \? Blossom Grove/) });
+  });
+});
