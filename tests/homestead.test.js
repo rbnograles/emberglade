@@ -1422,11 +1422,40 @@ describe('mythical creatures and the journal', () => {
     const militia = g.villagers.list.filter((v) => v.guard && v.place === village.key);
     expect(militia.length).toBe(4);
     expect(militia.filter((v) => v.patrol)).toHaveLength(2);
-    expect(g.villagers.preyNear({ x: militia[0].x, z: militia[0].z }, 0.5)).toBe(null); // creatures leave the armed ones be
+    expect(g.villagers.preyNear({ x: militia[0].x, z: militia[0].z }, 0.5)).toBe(militia[0]); // the armed are fair game too
     const foe = g.spawnEnemy(militia[0].x + 5, militia[0].z + 1, 'brute'), xp = g.progress.xp;
     for (let i = 0; i < 600 && g.enemies.includes(foe); i++) g.villagers.tick(0.1);
     expect(g.enemies.includes(foe)).toBe(false);
     expect(g.progress.xp).toBe(xp); // their kill, not the player's
+  });
+
+  it('sets creatures on soldiers as well as villagers: the watch take wounds and fall back, those abed are safe', () => {
+    const g = newGame();
+    const village = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'village');
+    standAt(g, village.x + 1, village.z + 2);
+    g.villagers.tick(0.1);
+    const guard = g.villagers.list.find((v) => v.guard && v.place === village.key);
+    const sleeper = g.villagers.list.find((v) => v.day && v.place === village.key);
+    g.player.x = village.x + 30.5; // well off: the creature has only the village to go for
+    g.spawnTimer = Infinity;
+    g.time = 0.7;
+    const foe = g.spawnEnemy(guard.x + 1.5, guard.z, 'brute');
+    Object.assign(sleeper, { x: foe.x, z: foe.z + 0.5, asleep: true });
+    expect(g.villagers.preyNear(foe, 30)).not.toBe(sleeper); // tucked up indoors, out of its reach
+    // a creature's spit lands on a soldier as on anyone
+    const hp = guard.hp;
+    g.projectiles.push({ x: guard.x, z: guard.z, y: guard.y + 0.7, vx: 0, vz: 0, vy: 0, life: 1, damage: 1, shot: 'spit', src: 'gloomling', big: 1 });
+    g.updateProjectiles(0.01);
+    expect(guard.hp).toBe(hp - 1);
+    // the two fight it out; a creature too tough for them wounds the guard, who falls back till morning
+    g.villagers.list = [guard];
+    for (let i = 0; i < 30 * 90 && !g.villagers.down.has(guard.id); i++) {
+      g.villagers.tick(1 / 30);
+      g.updateEnemies(1 / 30);
+      foe.hp = 999;
+    }
+    expect(g.villagers.down.get(guard.id)).toBe(g.day + 1);
+    expect(g.villagers.list.includes(guard)).toBe(false);
   });
 });
 

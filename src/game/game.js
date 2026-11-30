@@ -3324,7 +3324,7 @@ export class Game {
       // someone far above or below it, on another floor, is out of its hunting
       const high = !sea && Math.abs(p.y - e.y) >= HUNT_HEIGHT;
       if (away < NOTICE) this.noteCreature(e.kind);
-      // what it is after: you, or a villager who is nearer to it than you are (never, for one at home)
+      // what it is after: you, or a villager or soldier nearer to it than you are (never, for one at home)
       const prey = wants && !sea && !home && !e.disaster ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
       const hunting = wants && (!high || !!prey);
       const qy = prey ? prey.y ?? this.ground(prey.x, prey.z) : p.y; // the height of whatever it is after
@@ -3457,7 +3457,7 @@ export class Game {
       s.life -= dt;
       const hit = Math.hypot(s.x - p.x, s.z - p.z) < 0.55 && Math.abs(s.y - p.y - 0.7) < 1.2;
       const wall = this.shotBlocked(s);
-      const struck = hit || wall ? null : this.villagers.list.find((v) => !v.guard && Math.hypot(s.x - v.x, s.z - v.z) < 0.5 && Math.abs(s.y - (v.y ?? this.ground(v.x, v.z)) - 0.7) < 1.2);
+      const struck = hit || wall ? null : this.villagers.list.find((v) => Math.hypot(s.x - v.x, s.z - v.z) < 0.5 && Math.abs(s.y - (v.y ?? this.ground(v.x, v.z)) - 0.7) < 1.2);
       if (hit) this.hurt(s.damage * this.rules.enemyDamage, s);
       if (struck) this.villagers.hurt(struck, s.damage);
       if (hit || struck || wall || s.life <= 0) this.projectiles.splice(this.projectiles.indexOf(s), 1);
