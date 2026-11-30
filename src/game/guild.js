@@ -5,7 +5,7 @@
 import { hash2 } from '../core/noise.js';
 import { ITEMS } from './items.js';
 import { xpToNext, MAX_LEVEL } from './progress.js';
-import { TIER_NAMES, WANDERER_OF } from './mythics.js';
+import { TIER_NAMES, TIER_LEVEL, WANDERER_OF } from './mythics.js';
 
 export const RANKS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
 // level: needed to be promoted to it. merit: quests of the rank below it to finish first. fee: coins
@@ -25,8 +25,15 @@ export const rankIndex = (r) => RANKS.indexOf(r);
 export const nextRank = (r) => RANKS[rankIndex(r) + 1] ?? null;
 // The highest level whose quests a rank is meant for: the level before the next rank opens.
 export const rankTop = (r) => (nextRank(r) ? RANK[nextRank(r)].level - 1 : MAX_LEVEL);
+// The rank a job stands at, so that every job can be sorted together: a guild quest's or an Elder's
+// story's own, or for a villager's job, the highest rank open by the level at which its creature is a
+// fair fight (a Rare one is E, a Mythical one S). An errand with no creature to face is F.
+export function jobRank(q) {
+  if (RANK[q.rank]) return q.rank;
+  const level = TIER_LEVEL[q.tier] ?? 1;
+  return RANKS.findLast((r) => RANK[r].level <= level) ?? 'F';
+}
 export const XP_PER_RANK = 0.05; // every rank above F: this much more experience from everything
-export const MAX_GUILD_QUESTS = 3; // guild quests carried at once, besides villager jobs
 export const BOARD_SIZE = { castle: 8, village: 5 };
 const SLOT_RANKS = [0, 0, -1, 1, 0, -2, 0, 1]; // each slot of a board: its rank against the player's
 
@@ -225,10 +232,7 @@ export class Guild {
       g.toast(`A rank ${this.rank} adventurer can take quests up to rank ${RANKS[this.index + 1] ?? this.rank}`);
       return false;
     }
-    if (g.quests.guildCount >= MAX_GUILD_QUESTS) {
-      g.toast(`You are already on ${MAX_GUILD_QUESTS} guild quests. Finish one or give one up first`);
-      return false;
-    }
+    if (g.quests.full()) return false; // guild quests share the places with every other job
     if (q.type === 'deliver' && g.inv.add('parcel', 1) > 0) {
       g.toast('No room to carry the letter');
       return false;

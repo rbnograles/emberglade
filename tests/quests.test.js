@@ -27,12 +27,13 @@ describe('more people in the villages', () => {
     const g = newGame();
     const sizes = new Set();
     for (const st of g.gen.settlementsNear(0, 0, 6000).filter((s) => s.kind === 'village')) {
-      const traders = villagersOf(st, g.seed).filter((v) => !v.guard && v.role !== 'elder');
+      const traders = villagersOf(st, g.seed).filter((v) => !v.guard && v.role !== 'elder' && v.role !== 'guildmaster');
       expect(traders.length).toBeGreaterThanOrEqual(3);
       expect(traders.length).toBeLessThanOrEqual(6);
       expect(new Set(traders.map((v) => v.role)).size).toBe(traders.length); // no two of a trade
       const all = villagersOf(st, g.seed);
       expect(all.filter((v) => v.role === 'elder')).toHaveLength(1); // and one Elder, with stories to tell
+      expect(all.filter((v) => v.role === 'guildmaster')).toHaveLength(1); // and the guild master in the guild hall
       expect(new Set(all.map((v) => v.name)).size, st.name).toBe(all.length); // and no two of a name
       // nobody is given a place to stand that something else is built on
       for (const v of all.filter((x) => !x.guard)) expect(g.gen.object(Math.floor(v.home.x), Math.floor(v.home.z)), v.id).toBeFalsy();
@@ -114,9 +115,10 @@ describe('quests', () => {
     expect(g.quests.list.length).toBe(0);
   });
 
-  it('carries three jobs at most, lets one be given up, and remembers them all in a save', () => {
+  it('carries twenty jobs at most, lets one be given up, and remembers them all in a save', () => {
     const g = newGame();
-    const people = everyone(g).filter((who) => g.quests.offer(who)?.type !== 'deliver').slice(0, MAX_QUESTS + 1);
+    expect(MAX_QUESTS).toBe(20);
+    const people = everyone(g).filter((who) => { const q = g.quests.offer(who); return q && q.type !== 'deliver'; }).slice(0, MAX_QUESTS + 1);
     for (const who of people.slice(0, MAX_QUESTS)) expect(g.quests.accept(who)).toBe(true);
     expect(g.quests.accept(people[MAX_QUESTS])).toBe(false);
     expect(g.quests.list.length).toBe(MAX_QUESTS);

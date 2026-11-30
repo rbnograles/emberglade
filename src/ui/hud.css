@@ -35,6 +35,20 @@ canvas#game { touch-action: none; }
 #quests b { align-self: end; color: rgba(255, 246, 227, 0.75); white-space: nowrap; }
 #quests .ready b { color: #b9e89a; }
 #quests .danger small, #quests .danger b { color: #ff7a6a; }
+/* a job: click or tap it to see where to go; the one being followed wears a diamond */
+#quests > div[data-id] { pointer-events: auto; cursor: pointer; margin: 0 -6px; padding: 3px 6px; border-radius: 6px; }
+#quests > div[data-id]:hover { background: rgba(255, 246, 227, 0.08); }
+#quests > div.followed { background: rgba(127, 216, 255, 0.1); }
+#quests .followed small::before { content: '◆ '; color: #7fd8ff; }
+/* up to twenty jobs: the list scrolls rather than running down the screen, under a header that stays put */
+#quests { max-height: min(46vh, 380px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 246, 227, 0.3) transparent; }
+#quests > .quests-head { position: sticky; top: -5px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: -5px -10px 0; padding: 5px 10px 4px; background: rgba(45, 36, 32, 0.96); border-radius: 10px 10px 0 0; }
+#quests > .quests-head small { grid-column: auto; }
+#quests > .quests-head button { pointer-events: auto; padding: 2px 9px; font: inherit; font-size: 11px; font-weight: 800; color: var(--cream);
+  background: #41352e; border: 1.5px solid #79634b; border-radius: 7px; cursor: pointer; }
+#quests > .quests-head button:hover { border-color: var(--accent); }
 
 /* ---------- top right: clock and buttons, then the weather and shelter note ---------- */
 #topright { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
@@ -239,6 +253,10 @@ canvas#game { touch-action: none; }
   #quests span { display: none; }
   #quests > div { grid-template-columns: auto auto; }
   #quests small { grid-column: auto; }
+  #quests { max-height: 26dvh; } /* clear of the stick below it */
+  #quests > .quests-head { top: calc(-3 * var(--u)); margin: calc(-3 * var(--u)) calc(-7 * var(--u)) 0; padding: calc(3 * var(--u)) calc(7 * var(--u)); }
+  #quests > .quests-head button { min-height: 26px; padding: 2px 8px; font-size: calc(10 * var(--u)); }
+  #quests > div[data-id] { min-height: 24px; align-items: center; }
 
   /* --- the middle of the top edge: compass, then the note and the messages --- */
   #compass { top: 6px; width: clamp(140px, 26vw, calc(280 * var(--u))); height: calc(32 * var(--u)); }

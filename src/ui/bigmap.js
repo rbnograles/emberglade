@@ -134,6 +134,12 @@ export class BigMap {
     this.dirty = true;
     this.infoText = '';
     this.coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    // where a job sends the player and what to do there, over the top of the map
+    this.card = document.createElement('div');
+    this.card.className = 'guide-card';
+    this.card.hidden = true;
+    this.card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    (this.root.querySelector('.frame') ?? this.root).append(this.card);
     this.bind();
   }
 
@@ -144,16 +150,19 @@ export class BigMap {
     else this.show();
   }
 
-  // Opens the map on the player, or on a place being surveyed ({ name, distance, x, z }).
+  // Opens the map on the player, or on a place being surveyed ({ name, distance, x, z }). A job's place
+  // (see game/guide.js) also has a note on what to do there, and may be a whole country (`area`) or
+  // have no one place at all (no x).
   show(survey = null) {
     this.survey = survey;
+    this.showCard(survey?.note ? survey : null);
     this.root.classList.remove('hidden');
     this.resize();
     this.startWorkers();
     this.syncGround();
     // what stands on the land may have changed since the map was last open: draw it again as it is now
     for (const rec of this.chunks.values()) if (rec.level >= DETAIL_LEVEL && rec.state === 'ready') rec.stale = true;
-    const at = survey ?? this.game.player;
+    const at = survey?.x !== undefined ? survey : this.game.player;
     this.cx = at.x;
     this.cz = at.z;
     this.zoomGoal = null;
@@ -162,6 +171,30 @@ export class BigMap {
     this.dirty = true;
     this.game.encounters.visit(this.game, 'travel:map');
     this.update();
+  }
+
+  // The card naming where a job sends the player: the place, how far and which way, what to do there,
+  // and, for the job being followed, a way to stop.
+  showCard(s) {
+    const card = this.card, el = (tag, text) => {
+      const e = document.createElement(tag);
+      e.textContent = text;
+      return e;
+    };
+    card.hidden = !s;
+    if (!s) return card.replaceChildren();
+    const where = s.x === undefined ? '' : s.arrived || s.distance < 8 ? 'You are here' : `${s.distance.toLocaleString()} tiles to the ${s.way}`;
+    card.replaceChildren(el('b', s.name), ...(where ? [el('span', where)] : []), el('p', s.note));
+    if (s.followed) {
+      const stop = el('button', 'Stop guiding');
+      stop.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.game.guide.stop();
+        stop.remove();
+        this.dirty = true;
+      });
+      card.append(stop);
+    }
   }
 
   hide() {
@@ -381,7 +414,7 @@ export class BigMap {
   // The place under the cursor, how much of the world is on screen, and how to work the map.
   updateInfo() {
     const g = this.game, s = this.scale;
-    const route = this.survey ? `${this.survey.name} · ${this.survey.distance} tiles away · ` : '';
+    const route = this.survey && !this.survey.note ? `${this.survey.name} · ${this.survey.distance} tiles away · ` : '';
     let here = '';
     if (this.cursor) {
       const [wx, wz] = this.toWorld(...this.cursor), x = Math.floor(wx), z = Math.floor(wz);
@@ -724,11 +757,30 @@ export class BigMap {
     c.fillText(label, cx + (left ? -9 : 9), cy + 4);
   }
 
+  // A soft ring round a spot that stands for a whole country: "somewhere about here".
+  ring(wx, wz, color) {
+    const [x, y] = this.toScreen(wx, wz), c = this.ctx, r = Math.max(22, 48 * this.scale);
+    c.save();
+    c.globalAlpha = 0.18;
+    c.fillStyle = color;
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+    c.globalAlpha = 0.85;
+    c.setLineDash([6, 5]);
+    c.lineWidth = 2;
+    c.strokeStyle = color;
+    c.stroke();
+    c.restore();
+  }
+
   drawMarkers() {
     const g = this.game, p = g.player;
     for (const v of g.vehicles) this.marker(v.x, v.z, '#ff9a3a', ITEMS[v.kind]?.name ?? 'Vehicle');
     if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack');
-    for (const q of g.quests.list) if (q.x !== undefined) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', q.type === 'hunt' ? `Lair: ${q.name}` : q.type === 'track' ? 'Trail' : `Parcel for ${q.toName}`, true);
+    // (a job's own mark gives way to the guide's, where the guide is showing the same place)
+    const guided = [this.survey, g.guide?.mark].filter((s) => s?.x !== undefined);
+    for (const q of g.quests.list) if (q.x !== undefined && !guided.some((s) => s.x === q.x && s.z === q.z)) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', q.type === 'hunt' ? `Lair: ${q.name}` : q.type === 'track' ? 'Trail' : `Parcel for ${q.toName}`, true);
     this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
     const home = g.wakeCheckpoint();
     if (home.kind !== 'start') this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind]);
@@ -753,11 +805,17 @@ export class BigMap {
       // lighthouses, ruined towers and piers, in teal
       for (const lm of g.gen.landmarksNear(this.cx, this.cz, Math.min(800, Math.hypot(reachX, reachZ)))) { // planned once each: not a whole continent at a time
         if (Math.abs(lm.x - this.cx) > reachX || Math.abs(lm.z - this.cz) > reachZ) continue;
-        this.marker(lm.x, lm.z, '#5fd0c4', lm.name);
+        this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? 'Restored Tower' : lm.name);
       }
     }
-    if (this.survey) this.marker(this.survey.x, this.survey.z, '#ffd24a', this.survey.name);
-    g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, 'Marker ' + (i + 1), true));
+    // the job being followed, and the place a job was looked up for: a whole country gets a ring
+    const s = this.survey, mark = g.guide?.mark;
+    if (mark && mark !== s) this.marker(mark.x, mark.z, mark.color, mark.name, true);
+    if (s?.x !== undefined) {
+      if (s.area) this.ring(s.x, s.z, s.color ?? '#ffd24a');
+      this.marker(s.x, s.z, s.color ?? '#ffd24a', s.name, !!s.note);
+    }
+    g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true));
     this.marker(p.x, p.z, '#ffffff', 'You');
   }
 }

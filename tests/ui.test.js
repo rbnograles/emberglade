@@ -195,7 +195,7 @@ describe('first-person held item', () => {
     expect(bounds.maxY).toBeLessThan(-0.1);
     expect(item.mesh.material.depthTest).toBe(false);
     expect(item.mesh.renderOrder).toBe(100);
-  });
+  }, 30000); // imports every model: slow when the whole suite runs at once
 
   it('animates a swing and returns exactly to the resting pose', async () => {
     const { item } = await setup();
@@ -356,6 +356,16 @@ describe('the touch button looks after hunger and thirst', () => {
   it('puts thirst first when both are pressing', async () => {
     const { needAction } = await import('../src/ui/touch-actions.js');
     expect(needAction(game({ hunger: 2, thirst: 2, foodSlot: 3, source: 'flask' }))).toBe('drink');
+  });
+
+  it('gauges the water left in a watering can and a flask, for their slots', async () => {
+    const { waterGauge } = await import('../src/ui/hud.js');
+    const player = { water: 4, flask: 1 };
+    expect(waterGauge({ id: 'watering_can', n: 1 }, player)).toEqual({ n: 4, max: 10 });
+    expect(waterGauge({ id: 'flask', n: 1 }, player)).toEqual({ n: 1, max: 3 });
+    expect(waterGauge({ id: 'flask', n: 1 }, {})).toEqual({ n: 0, max: 3 }); // an old save with no flask yet
+    expect(waterGauge({ id: 'stick', n: 4 }, player)).toBe(null);
+    expect(waterGauge(null, player)).toBe(null);
   });
 });
 

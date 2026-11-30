@@ -104,6 +104,18 @@ function campfire() {
   return v.build(0.125);
 }
 
+// The ring of stones and the burnt logs of a fire gone cold: ash and no ember.
+function coldHearth() {
+  const v = new Vox();
+  const stone = mix(GRAYS, 2);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    v.set(Math.round(Math.cos(a) * 3.2 - 0.5), 0, Math.round(Math.sin(a) * 3.2 - 0.5), stone);
+  }
+  v.box(-2, 0, -1, 1, 0, -1, 0x3b3733).box(-2, 0, 0, 1, 0, 0, 0x2b2825).box(-1, 1, -2, -1, 1, 1, 0x2b2825);
+  return v.build(0.125);
+}
+
 function workbench() {
   const v = new Vox();
   for (const [x, z] of [[0, 0], [3, 0], [0, 3], [3, 3]]) v.box(x, 0, z, x, 2, z, WOOD_DARK);
@@ -180,6 +192,7 @@ export function buildModels() {
   m.set('rock_coal', rock(0x2b2b33));
   m.set('rock_copper', rock(0xe0803a));
   m.set('campfire', campfire());
+  m.set('ruin_hearth', coldHearth());
   m.set('workbench', workbench());
   m.set('fence_post', new Vox().box(0, 0, 0, 1, 5, 1, 0x9a6a3c).build(0.125));
   m.set('fence_arm', new Vox().box(1, 2, -1, 3, 2, 0, WOOD).box(1, 4, -1, 3, 4, 0, WOOD).build(0.125, { center: false }));
@@ -187,8 +200,6 @@ export function buildModels() {
   m.set('chest', chest());
   m.set('wood_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y) => (y % 2 ? 0xb9834a : 0xa8743c)).build(0.25, { jitter: 0.07 }));
   m.set('stone_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => GRAYS[(x + y * 2 + z) % 3]).build(0.25, { jitter: 0.07 }));
-  // timber-framed wall: plaster panels between oak beams, for the upper storeys of a house
-  m.set('timber_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y) => (x === 0 || x === 2 || y === 0 || y === 4 ? 0x6b4a2f : 0xe9dcc4)).build(0.25, { jitter: 0.05 }));
   // door: two posts and a lintel across the tile (along x), with closed and swung-open panels
   const doorClosed = new Vox()
     .box(0, 0, 3, 0, 11, 4, WOOD_DARK).box(7, 0, 3, 7, 11, 4, WOOD_DARK).box(1, 11, 3, 6, 11, 4, WOOD_DARK)
@@ -409,11 +420,11 @@ export function buildItemModels(world) {
     'lantern', 'kelp', 'clam', 'coral']) use(id);
   // a vehicle in the hand is a small copy of the one in the world
   for (const id of ['boat', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter']) use(id, id + '#item');
-  for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'spire', 'spire_red', 'pitch_ridge',
+  for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'pitch_ridge',
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
     'lamp', 'planter', 'gate', 'irrigator', 'turnip', 'pumpkin', 'turnip_seeds', 'pumpkin_seeds',
-    'parcel', 'saddle', 'horse_armor', 'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
+    'parcel', 'treasure_map', 'saddle', 'horse_armor', 'carrot', 'potato', 'corn', 'tomato', 'carrot_seeds', 'potato_seeds', 'corn_seeds', 'tomato_seeds', 'roasted_corn', 'baked_potato', 'vegetable_stew',
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
     'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
     'armor_plate', 'turret', 'cannon', 'airframe', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank',

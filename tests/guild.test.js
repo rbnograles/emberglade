@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game, ENEMY_KINDS } from '../src/game/game.js';
-import { RANKS, RANK, BOARD_SIZE, MAX_GUILD_QUESTS, XP_PER_RANK, SHARE, rankTop } from '../src/game/guild.js';
+import { RANKS, RANK, BOARD_SIZE, XP_PER_RANK, SHARE, rankTop, jobRank } from '../src/game/guild.js';
+import { MAX_QUESTS } from '../src/game/quests.js';
 import { GEAR, STORIES } from '../src/game/chains.js';
 import { xpToNext } from '../src/game/progress.js';
 import { villagersOf } from '../src/game/villagers.js';
@@ -41,13 +42,14 @@ describe('guild ranks', () => {
 });
 
 describe('guild boards', () => {
-  it('stand in every castle hall and village square, with their guild master or Elder', () => {
+  it('stand in every castle hall and village guild hall, with their guild master', () => {
     const g = newGame();
     for (const kind of ['castle', 'village']) {
       const st = places(g, kind)[0], [dx, dz] = GUILD_BOARD[kind];
       expect(g.gen.settledCell(st.x + dx, st.z + dz)?.obj?.t, kind).toBe('guild_board');
       const people = villagersOf(st, g.seed);
-      expect(people.filter((v) => v.role === (kind === 'castle' ? 'guildmaster' : 'elder')), kind).toHaveLength(1);
+      expect(people.filter((v) => v.role === 'guildmaster'), kind).toHaveLength(1); // the castle's, or the village guild hall's
+      if (kind === 'village') expect(people.filter((v) => v.role === 'elder')).toHaveLength(1);
     }
     // using a board opens the guild for that place
     const st = places(g, 'village')[0], [dx, dz] = GUILD_BOARD.village;
@@ -72,14 +74,25 @@ describe('guild boards', () => {
     expect(g.guild.board(place).map((s) => s.quest.text)).not.toEqual(today);
   });
 
-  it('let three be carried besides villager jobs, and a taken one is gone from the board', () => {
+  it('share the twenty places with every other job, and a taken one is gone from the board', () => {
     const g = newGame(30);
     const place = castle(g);
-    for (let slot = 0; slot < MAX_GUILD_QUESTS; slot++) expect(g.guild.take(place, slot)).toBe(true);
+    const people = places(g, 'village').flatMap((st) => villagersOf(st, g.seed)).filter((who) => { const q = g.quests.offer(who); return q && q.type !== 'deliver'; });
+    for (const who of people.slice(0, MAX_QUESTS - 3)) expect(g.quests.accept(who)).toBe(true);
+    for (let slot = 0; slot < 3; slot++) expect(g.guild.take(place, slot)).toBe(true);
     expect(g.quests.guildCount).toBe(3);
-    expect(g.guild.take(place, 3)).toBe(false);
+    expect(g.quests.count).toBe(MAX_QUESTS);
+    expect(g.guild.take(place, 3)).toBe(false); // every place is taken
     expect(g.guild.board(place)[0].quest).toBe(null);
-    expect(g.quests.jobCount).toBe(0); // villager jobs still have all their room
+    g.quests.abandon(people[0].id);
+    expect(g.guild.take(place, 3)).toBe(true);
+  });
+
+  it('gives every job a rank: the guild\'s and an Elder\'s their own, a villager\'s by the creature it faces', () => {
+    expect(jobRank({ type: 'slay', rank: 'C' })).toBe('C');
+    expect(jobRank({ type: 'fetch', item: 'wood' })).toBe('F');
+    const byTier = { common: 'F', rare: 'E', unique: 'C', legendary: 'B', mythical: 'S', absolute: 'SSS' };
+    for (const [tier, rank] of Object.entries(byTier)) expect(jobRank({ type: 'hunt', tier }), tier).toBe(rank);
   });
 });
 
@@ -157,7 +170,7 @@ describe('promotion', () => {
     expect(g.guild.trialBlocker()).toBe('');
     const trial = g.guild.startTrial(hall);
     expect(trial).toMatchObject({ trial: true, rank: 'E', type: 'slay', least: 'common', n: 6 });
-    expect(g.quests.guildCount).toBe(0); // a trial does not take one of the three places
+    expect(g.quests.guildCount).toBe(0); // a trial does not take one of the places
     for (let i = 0; i < 6; i++) kill(g, 'gloomling');
     expect(g.quests.ready(trial)).toBe(true);
     expect(g.guild.promote()).toBe(false); // the fee is owed
