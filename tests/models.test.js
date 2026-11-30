@@ -14,3 +14,21 @@ describe('outfit item models', () => {
     }
   }, 30000);
 });
+
+describe('dropped packs', () => {
+  it('give every bag a pack in the world that is its own inventory model, at the size worn', async () => {
+    const { addDroppedPacks, PACK_SCALE } = await import('../src/render/models.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    const world = buildModels(), items = buildItemModels(world);
+    addDroppedPacks(world, items);
+    const bags = Object.keys(ITEMS).filter((id) => ITEMS[id].bag);
+    expect(bags).toEqual(expect.arrayContaining(['woven_bag', 'trail_pack', 'large_bag', 'huge_bag', 'infinite_bag', 'rime_pack']));
+    for (const id of bags) {
+      const pack = world.get('lostbag@' + id), item = items.get(id);
+      expect(pack?.nv, id).toBe(item.nv);
+      expect(pack.col, id).toBe(item.col); // the same colours, voxel for voxel
+      expect(pack.pos[3], id).toBeCloseTo(item.pos[3] * PACK_SCALE);
+    }
+    expect(world.get('lostbag').nv).toBeGreaterThan(0); // a pack dropped with no bag on
+  }, 30000);
+});
