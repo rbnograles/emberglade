@@ -621,6 +621,37 @@ describe('vehicle status and the Use button', () => {
   });
 });
 
+describe('Use acts on what is in front of the character', () => {
+  // the character at (10.5, 10.5) facing +z; a tile is its corner, a body its middle
+  const tile = (x, z, label) => ({ x: x + 0.5, z: z + 0.5, label, gap: null });
+  const pick = async (things, facing = 0) => {
+    const { inFront, tileGap } = await import('../src/ui/use-target.js');
+    return inFront(things.map((t) => ({ ...t, gap: t.gap ?? tileGap(t.x - 0.5, t.z - 0.5, 10.5, 10.5) })), 10.5, 10.5, facing)?.label ?? null;
+  };
+
+  it('takes the pack the character stands on, even with a trader just ahead', async () => {
+    const trader = { x: 10.5, z: 11.8, gap: 1, label: 'Trade' };
+    expect(await pick([trader, tile(10, 10, 'Take')])).toBe('Take');
+    expect(await pick([trader, tile(10, 10, 'Take')], Math.PI)).toBe('Take'); // whichever way they face
+  });
+
+  it('prefers what is ahead over something as near behind or beside', async () => {
+    const trader = { x: 10.5, z: 11.8, gap: 1, label: 'Trade' };
+    expect(await pick([trader, tile(10, 9, 'Take')])).toBe('Trade'); // the pack is behind
+    expect(await pick([trader, tile(11, 10, 'Open')])).toBe('Trade'); // the chest is beside
+    expect(await pick([trader, tile(10, 11, 'Take')])).toBe('Take'); // the pack is ahead and nearer
+    expect(await pick([trader, tile(10, 9, 'Take')], Math.PI)).toBe('Take'); // turned round, the pack is ahead
+  });
+
+  it('measures a tile from its edge, and has nothing when nothing is at hand', async () => {
+    const { tileGap } = await import('../src/ui/use-target.js');
+    expect(tileGap(10, 10, 10.5, 10.5)).toBe(0);
+    expect(tileGap(10, 11, 10.5, 10.5)).toBeCloseTo(0.5);
+    expect(tileGap(11, 11, 10.5, 10.5)).toBeCloseTo(Math.SQRT1_2);
+    expect(await pick([])).toBe(null);
+  });
+});
+
 describe('the journal knows what lies underground', () => {
   it('lists every ore in the rock, shallowest first, and which only lie under the harsh regions', async () => {
     const { underground, rockUnder } = await import('../src/ui/journal-facts.js');

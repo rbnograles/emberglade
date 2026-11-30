@@ -28,7 +28,7 @@ function rewardLine(q) {
 function questBox(game, villager, delivered, draw) {
   const box = el('section', 'quest');
   box.append(el('h2', '', 'A job'));
-  if (delivered) box.append(el('p', 'thanks', `"A parcel from ${delivered.giver} in ${delivered.village}! Thank you for carrying it all this way."`));
+  if (delivered) box.append(el('p', 'thanks', delivered.type === 'cargo' ? `"${delivered.n} crates of ${delivered.goods} from ${delivered.giver} at ${delivered.village}! Well sailed."` : `"A parcel from ${delivered.giver} in ${delivered.village}! Thank you for carrying it all this way."`));
   const q = game.quests.offer(villager);
   if (!q) {
     box.append(el('p', 'rest', '"That was a great help. Come back tomorrow and I may have something else."'));
@@ -44,7 +44,7 @@ function questBox(game, villager, delivered, draw) {
   const [done, of] = game.quests.progress(q);
   if (q.chain) box.append(el('p', 'chain', `${q.title} · step ${q.chain.at + 1} of ${q.chain.steps.length}`));
   const text = el('b', '', q.text);
-  const state = el('span', '', !taken ? '' : q.type === 'deliver' ? 'On its way' : q.type === 'track' ? 'Follow the map' : `${done}/${of}`);
+  const state = el('span', '', !taken ? '' : q.type === 'deliver' || q.type === 'cargo' ? 'On its way' : q.type === 'track' ? 'Follow the map' : `${done}/${of}`);
   row.append(text, state, rewardLine(q));
   const buttons = el('div', 'quest-buttons');
   if (!taken) {
@@ -52,7 +52,7 @@ function questBox(game, villager, delivered, draw) {
     take.addEventListener('click', () => { if (game.quests.accept(villager)) draw(); });
     buttons.append(take);
   } else {
-    if (q.type !== 'deliver' && q.type !== 'track') {
+    if (q.type !== 'deliver' && q.type !== 'cargo' && q.type !== 'track') {
       const hand = el('button', game.quests.ready(q) ? 'main' : '', game.quests.last(q) ? 'Hand in' : 'Report back');
       hand.disabled = !game.quests.ready(q);
       hand.addEventListener('click', () => { if (game.quests.turnIn(villager)) draw(); });
@@ -75,6 +75,8 @@ export function openTrade(game, villager) {
   const role = ROLES[villager.role];
   // a parcel bound for this place is handed over on the way in
   const delivered = game.quests.deliver(villager);
+  // in Exploration, before Hesper is met, anyone who trades knows which way her camp lies
+  const rumour = game.story.rumour(villager);
   const draw = () => {
     const coins = game.inv.count('coin');
     const head = el('header');
@@ -112,7 +114,7 @@ export function openTrade(game, villager) {
     });
     const foot = el('div', 'row-buttons');
     foot.append(close);
-    dialog.replaceChildren(head, purse, questBox(game, villager, delivered, draw), lists, foot);
+    dialog.replaceChildren(head, ...(rumour ? [el('p', 'thanks', `"${rumour}"`)] : []), purse, questBox(game, villager, delivered, draw), lists, foot);
   };
   // typing and Esc stay in the window
   dialog.addEventListener('keydown', (e) => e.stopPropagation());

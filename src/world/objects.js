@@ -24,9 +24,9 @@ export const OBJECTS = {
   ember_hoard: { name: 'Ember hoard', solid: 0.45, pickR: 0.7, hoard: [['emberglass', 5, 7], ['iron_bar', 2, 4], ['crystal', 2, 3], ['coal', 3, 6]] },
   // treasure anyone might stumble on: rare, opened once (F), and the empty chest stays where it lay
   treasure_chest: { name: 'Treasure chest', solid: 0.45, pickR: 0.7, opens: 'treasure_open',
-    hoard: [['coin', 6, 12], ['copper_bar', 2, 4], ['iron_bar', 1, 2, 0.5], ['crystal', 1, 1, 0.4], ['pearl', 1, 1, 0.2], ['woven_bag', 1, 1, 0.15]] },
+    hoard: [['coin', 6, 12], ['copper_bar', 2, 4], ['iron_bar', 1, 2, 0.5], ['crystal', 1, 1, 0.4], ['pearl', 1, 1, 0.2], ['woven_bag', 1, 1, 0.15], ['treasure_map', 1, 1, 0.5]] },
   sunken_chest: { name: 'Sunken chest', solid: 0.45, pickR: 0.7, opens: 'treasure_open',
-    hoard: [['coin', 8, 14], ['pearl', 2, 3], ['iron_bar', 2, 4], ['coral', 2, 4], ['crystal', 1, 2, 0.5], ['trail_pack', 1, 1, 0.1]] },
+    hoard: [['coin', 8, 14], ['pearl', 2, 3], ['iron_bar', 2, 4], ['coral', 2, 4], ['crystal', 1, 2, 0.5], ['trail_pack', 1, 1, 0.1], ['treasure_map', 1, 1, 0.5]] },
   treasure_open: { name: 'Opened treasure chest', solid: 0.45, hp: 2, tool: null, drops: [['wood', 1, 2]], pickR: 0.7 },
   // stairs: climbed, not walked round. They rise one whole storey across their tile.
   stairs: { ...placed('Timber stairs', 0), item: 'stairs', stairs: true },
@@ -53,6 +53,7 @@ export const OBJECTS = {
   chart_table: { ...placed('Chart table', 0.35), item: 'chart_table' },
   // the Adventurers' Guild's notice board (see game/guild.js): laid by the world and never broken
   guild_board: { ...placed('Guild board', 0.35), hp: Infinity, guild: true },
+  camp_tent: { name: "Hesper's tent", solid: 0.6, hp: Infinity, tool: null, pickR: 0.8 },
   table: { ...placed('Kitchen table', 0.35), item: 'table' },
   chair: { ...placed('Oak chair', 0.35), item: 'chair' },
   shelf: { ...placed('Bookcase', 0.35), item: 'shelf' },
@@ -92,7 +93,11 @@ export const OBJECTS = {
   clam: { name: 'Clam', pick: true, drops: [['clam', 1, 1], ['pearl', 1, 1, 0.3]], regrow: 5 },
   coral: { name: 'Coral', pick: true, drops: [['coral', 1, 1]], regrow: 6, pickR: 0.55 },
   rock_iron: { ...rock('Iron rock', [['iron_ore', 2, 3], ['stone', 1, 1]]), minPower: 2 },
+  // a spire of rock rising from the floor of a cave's chamber: it blocks the way, and breaks into stone
+  cave_spire: { name: 'Rock spire', solid: 0.42, hp: 5, tool: 'pickaxe', drops: [['stone', 2, 3]], pickR: 0.6 },
   campfire: { ...placed('Campfire'), item: 'campfire' },
+  // the cold hearth of a ruined tower: stone and wood, and a light, bring the tower back (see Game.restoreRuin)
+  ruin_hearth: { name: 'Cold hearth', solid: 0.42, pickR: 0.55 },
   workbench: { ...placed('Workbench', 0.45), item: 'workbench' },
   fence: { ...placed('Fence', 0.45), hp: 1, item: 'fence' },
   bed: { ...placed('Bed', 0.45), item: 'bed' },

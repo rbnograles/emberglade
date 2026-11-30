@@ -4,7 +4,7 @@
 //   enemyDamage  how hard hostile creatures hit
 //   enemies      how many hostile creatures there are (0 = none at all)
 //   dayLength    how long a day lasts, against the standard eight minutes
-//   keepPack     true: fainting never leaves your pack behind
+//   keepPack     true: fainting never leaves your pack, or a piece of your armour, behind
 //   xp           how fast experience is earned
 export const STANDARD_RULES = { drain: 1, enemyDamage: 1, enemies: 1, dayLength: 1, keepPack: false, xp: 1 };
 
@@ -40,7 +40,7 @@ export const RULE_FIELDS = [
   { key: 'enemies', name: 'Hostile creatures', choices: [[0, 'None'], [0.5, 'Few'], [1, 'Normal'], [1.5, 'Many'], [2, 'Swarming']], text: 'How many come for you at night, at sea and in the mountains.' },
   { key: 'dayLength', name: 'Day length', choices: [[0.5, 'Short · 4 min'], [0.75, 'Brisk · 6 min'], [1, 'Normal · 8 min'], [1.5, 'Long · 12 min'], [2, 'Very long · 16 min']], text: 'How long one day and night last.' },
   { key: 'xp', name: 'Experience', min: 0.5, max: 3, step: 0.25, unit: '×', text: 'How fast you level up.' },
-  { key: 'keepPack', name: 'Keep your pack when you faint', toggle: true, text: 'Off: everything outside your hotbar is left where you fell.' },
+  { key: 'keepPack', name: 'Keep your pack when you faint', toggle: true, text: 'Off: everything outside your hotbar, and one piece of the armour you wear, is left where you fell.' },
 ];
 
 const clamp = (v, lo, hi, fallback) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback);

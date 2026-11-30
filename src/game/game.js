@@ -4,26 +4,27 @@ import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor, killXp, limitMod } from './progress.js';
 import { Actives } from './actives.js';
 import { Guild } from './guild.js';
-import { Quests } from './quests.js';
+import { Quests, bearing } from './quests.js';
+import { ruinWhole } from '../world/landmarks.js';
 import { Guide } from './guide.js';
 import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { sumGearStats, nextGearUpgrade, gearBonus } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
-import { CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
+import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
 import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
 import { setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
-import { Villagers } from './villagers.js';
+import { Villagers, ROLES } from './villagers.js';
 import { Law, TOWERS_AT } from './law.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
-import { Worldgen, WATER_Y, SWIM_DEPTH } from '../world/worldgen.js';
+import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
@@ -40,6 +41,8 @@ import { rockAt } from '../world/caveview.js';
 import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals } from './goals.js';
+import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
+import { campFor, campAtSpot, friendlyGround, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
 
 export const DAY_SECONDS = 480;
@@ -84,7 +87,7 @@ export const UPGRADES = {
   horse_armor: { plate: 0.25 }, // barding for a horse or war horse (see armorMount)
 };
 const BARDED = ['horse', 'war_horse']; // the mounts horse armor fits
-const STEP_ON = ['boat', 'jetski']; // got on, not into
+const STEP_ON = ['boat', 'cutter', 'galleon', 'jetski']; // got on, not into
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground
@@ -154,6 +157,7 @@ export const heightOfKind = (kind) => Math.min(6, 1.5 * (ENEMY_KINDS[kind]?.size
 // The step a walker takes: the ledge it clambers up, the drop it makes, and the room over its head.
 const stepOf = (kind) => ({ up: CLIMB, down: DROP, height: heightOfKind(kind) });
 const STEP_OFF = { up: 1.5, down: 1.5, height: 1.5 }; // the floor beside a mount that someone steps off onto
+const RUIN_STONE = 30, RUIN_WOOD = 15, RUIN_XP = 60; // what it takes to restore a ruined tower, and what it pays
 const CLIMB_SPEED = 1.6; // tiles a second up a vine
 const CLIMB_SECONDS = 20; // seconds of climbing on full stamina
 const HUNT_HEIGHT = 6; // a creature does not hunt someone this much higher or lower than itself
@@ -189,6 +193,8 @@ export class Game {
     this.gen = new Worldgen(this.seed, made?.worldType);
     // a world saved before landmarks may have been built on where one would stand: it has none
     if (save && !save.landmarks) this.gen.noLandmarks = true;
+    if (save && !save.caves) this.gen.noChambers = true; // and the chambers of the caves: its rock may be built in
+    for (const key of save?.restored ?? []) this.gen.restored.add(key);
     if (save && !save.roads) this.gen.noRoads = true; // a world saved before the highways may be built across them
     // who the player is in this world: null for a world from before characters were made
     this.character = normalizeCharacter(made?.character);
@@ -240,6 +246,8 @@ export class Game {
     this.shells = []; // a tank's shells in flight
     this.fall = null; // { id, vy, from }: the ridden vehicle, falling from height `from`
     this.cannonReload = 0; // seconds until the tank's gun can fire again
+    this.hearts = new Map(Object.entries(save?.hearts ?? {})); // the caves' keepers brought down: "x,z" of the heart -> 'down'
+    this.heartTimer = 0;
     this.defences = new Map(); // "x,z" of a tower -> its weapon (see refreshDefences)
     this.towerScan = 0;
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
@@ -264,6 +272,12 @@ export class Game {
     this.guide = new Guide(this); // the job the player has asked to be shown the way on (not saved)
     this.encounters = new Encounters(save?.encounters);
     this.territories = new Territories(this, save?.territories); // where the great creatures keep, and what has befallen them
+    // Hesper's camp: where the save kept it, else planned from the seed (clear of the great creatures)
+    const spot = save?.camp;
+    this.gen.setCamp(Number.isInteger(spot?.x) && Number.isInteger(spot?.z)
+      ? campAtSpot(this.gen, spot.x, spot.z)
+      : campFor(this.gen, (x, z) => this.clearOfGreatCreatures(x, z)));
+    this.story = new Story(this, made?.mode, save?.story);
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX' });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
     this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to EX, and its boards
@@ -276,7 +290,7 @@ export class Game {
     this.selected = save?.selected ?? 0;
     this.player = save?.player ?? { x: 0.5, z: 0.5, health: MAX_HEALTH, hunger: 10, water: CAN_CAPACITY, bed: null };
     // A brand new world starts somewhere random; worlds from before this keep the old start at the origin.
-    this.player.spawn ??= save ? { x: 0, z: 0 } : this.pickSpawn();
+    this.player.spawn ??= save ? { x: 0, z: 0 } : this.pickSpawn(setup?.mode);
     if (!save) {
       this.player.x = this.player.spawn.x + 0.5;
       this.player.z = this.player.spawn.z + 0.5;
@@ -340,39 +354,75 @@ export class Game {
     this.villagers = new Villagers(this);
   }
 
-  // Where a new world begins: genuinely random safe wilderness, not a settlement chosen afterward.
-  pickSpawn() { return this.wildSpawn(); }
+  // Where a new world begins: beside Hesper's camp in Story, a long walk from it in Exploration, and
+  // genuinely random safe wilderness for a world made without a mode.
+  pickSpawn(mode = null) {
+    if (mode === 'story') return this.storySpawn();
+    if (mode === 'exploration') return this.exploreSpawn();
+    return this.wildSpawn();
+  }
+
+  // Far enough from every great creature's ground to start or camp there.
+  clearOfGreatCreatures(x, z) {
+    return !this.territories.near(x, z, CAMP_CLEAR_OF_TERRITORY).length;
+  }
 
   // A friendly place in the wild: gentle lowland with trees close by and fresh water not far off.
   wildSpawn() {
-    const lowland = new Set(['meadow', 'autumn', 'blossom', 'pine']);
+    const clear = (x, z) => this.clearOfGreatCreatures(x, z);
     for (let attempt = 0; attempt < 1500; attempt++) {
       const x = Math.round((Math.random() - 0.5) * 9000), z = Math.round((Math.random() - 0.5) * 9000);
-      const t = this.gen.tile(x, z);
-      if (t.water || t.shore || t.land || !lowland.has(t.biome) || this.gen.object(x, z) || this.gen.settlementAt(x, z)) continue;
-      // well clear of the two harsh regions: they are places to travel to, not to wake up beside
-      const far = (c, r) => Math.hypot(x - c.x, z - c.z) > r;
-      if (!far(this.gen.frostCentre, this.gen.type.frost + 800) || !far(this.gen.heatCentre, this.gen.type.heat + 800)) continue;
-      // and within a few minutes' walk of the sea, so both the land and the ocean are there to explore
-      let sea = false;
-      for (let k = 0; k < 16 && !sea; k++) {
-        const b = (k / 8) * Math.PI * 2, r = k < 8 ? 350 : 700;
-        sea = this.gen.tile(Math.round(x + Math.cos(b) * r), Math.round(z + Math.sin(b) * r)).salt;
-      }
-      if (!sea) continue;
-      let trees = 0, pond = false;
-      for (let dz = -24; dz <= 24; dz += 2) {
-        for (let dx = -24; dx <= 24; dx += 2) {
-          const n = this.gen.tile(x + dx, z + dz);
-          if (n.water && !n.salt) pond = true;
-          if (Math.abs(dx) <= 10 && Math.abs(dz) <= 10 && this.gen.object(x + dx, z + dz)?.t.startsWith('tree_')) trees++;
-        }
-      }
-      if (trees < 3 || !pond) continue;
-      if (this.territories.near(x, z, 150).length) continue; // never beside a great creature
-      return { x, z };
+      if (friendlyGround(this.gen, x, z, 0, clear)) return { x, z };
     }
-    return { x: 0, z: 0 };
+    // never the camp's fire: that tile is not a start
+    return this.gen.campAt(0, 0) ? this.storySpawn() : { x: 0, z: 0 };
+  }
+
+  // Story: open ground about STORY_START tiles south of Hesper's fire, on the first free tile of rings
+  // around that point that is 8 to 12 tiles from the fire.
+  storySpawn() {
+    const camp = this.gen.camp;
+    if (!camp) return this.wildSpawn();
+    const fx = camp.x + 0.5, fz = camp.z + 0.5;
+    for (let ring = 0; ring <= 6; ring++) {
+      const n = Math.max(1, ring * 8);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const x = Math.floor(fx + Math.cos(a) * ring), z = Math.floor(fz + STORY_START + Math.sin(a) * ring);
+        const d = Math.hypot(x + 0.5 - fx, z + 0.5 - fz), t = this.gen.tile(x, z);
+        if (d < 8 || d > 12 || t.water || t.lava || t.ice || t.land || t.settled || this.gen.object(x, z)) continue;
+        return { x, z };
+      }
+    }
+    return { x: camp.x + 1, z: camp.z + 2 }; // an empty tile inside the camp
+  }
+
+  // Exploration: a friendly start EXPLORE_NEAR to EXPLORE_FAR tiles from Hesper's fire. The asks are
+  // eased in turn (sea, water, trees) when nothing passes; the last resort is any dry lowland there.
+  exploreSpawn() {
+    const camp = this.gen.camp;
+    if (!camp) return this.wildSpawn();
+    const clear = (x, z) => this.clearOfGreatCreatures(x, z);
+    const ring = () => {
+      const a = Math.random() * Math.PI * 2, r = EXPLORE_NEAR + 1 + Math.random() * (EXPLORE_FAR - EXPLORE_NEAR - 2);
+      return [Math.round(camp.x + Math.cos(a) * r), Math.round(camp.z + Math.sin(a) * r)];
+    };
+    for (let ease = 0; ease <= 3; ease++) {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        const [x, z] = ring();
+        if (friendlyGround(this.gen, x, z, ease, clear)) return { x, z };
+      }
+    }
+    for (let attempt = 0; attempt < 2000; attempt++) {
+      const [x, z] = ring(), t = this.gen.tile(x, z);
+      if (!t.water && !t.lava && !t.ice && !t.settled && LOWLAND.has(t.biome)) return { x, z };
+    }
+    // any dry tile of the ring, in any biome, before giving up on the distance
+    for (let attempt = 0; attempt < 2000; attempt++) {
+      const [x, z] = ring(), t = this.gen.tile(x, z);
+      if (!t.water && !t.lava && !t.ice && !t.settled) return { x, z };
+    }
+    return this.storySpawn();
   }
 
   recordCheckpoint(kind, spot = null) {
@@ -481,7 +531,7 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: 1, roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), disasters: this.disasters.toJSON(), law: this.law.toJSON(),
@@ -661,6 +711,7 @@ export class Game {
     v.hp = v.hp - taken < 1e-9 ? 0 : v.hp - taken;
     this.emit('vehiclehit', { kind: v.kind, hp: v.hp, maxHp: VEHICLES[v.kind].maxHp, from });
     if (v.hp <= 0) {
+      this.quests.cargoLost(v); // whatever it carried is lost with it
       this.toast(`Your ${this.vehicleName(v).toLowerCase()} is wrecked. Hold a repair kit beside it and press F`);
       if (v === this.vehicle) this.eject(v);
     }
@@ -1056,9 +1107,15 @@ export class Game {
     // a finished one is carried whole; a half-built one comes apart into its frame and fitted parts
     const spec = VEHICLES[v.kind];
     const pieces = v.stage === undefined ? [[v.kind, 1]] : [[spec.frame, 1], ...spec.parts.slice(0, v.stage)];
+    // a part that does not stack (a sail, a cannon) takes a slot of its own for each one
+    const needed = pieces.reduce((sum, [id, n]) => sum + Math.ceil(n / stackSize(id)), 0);
     const free = this.inv.slots.slice(0, this.capacity).filter((s) => !s).length;
-    if (free < pieces.length) {
+    if (free < needed) {
       this.toast('Inventory full');
+      return false;
+    }
+    if (v.hold?.n) {
+      this.toast('Unload the cargo first: it is for the harbourmaster, or give up the job');
       return false;
     }
     if (v.stage === undefined) {
@@ -1308,13 +1365,18 @@ export class Game {
   // those standing within a storey of it, so a fire on the ground above does not warm a tunnel.
   objectsAt(x, z, y = null) {
     const t = this.gen.tile(x, z), out = [], near = (base) => y === null || Math.abs(base - y) < 1.9;
+    // the height is checked before the storey is looked up: creatures ask this of hundreds of tiles a frame
     for (let l = 0; l <= TOP_LEVEL; l++) {
+      const base = t.h + l * STOREY;
+      if (y !== null && base - y >= 1.9) break; // this storey and all above it are out of reach
+      if (!near(base)) continue;
       const o = this.world.getAt(x, z, l);
-      if (o && near(t.h + l * STOREY)) out.push(o);
+      if (o) out.push(o);
     }
     for (const s of this.world.seatsAt(x, z)) {
+      if (!near(seatY(s))) continue;
       const o = this.world.getAt(x, z, s);
-      if (o && near(seatY(s))) out.push(o);
+      if (o) out.push(o);
     }
     return out;
   }
@@ -1790,6 +1852,7 @@ export class Game {
   }
 
   record(key, n = 1) {
+    this.story.note(key, n);
     this.quests.note(key, n);
     this.gainXp(xpFor(key));
     const previous = this.goals.index;
@@ -1969,6 +2032,17 @@ export class Game {
     }
     this.emit('inv');
     return !left;
+  }
+
+  // Your dropped pack, taken back: what fits comes into the inventory and an emptied pack is gone.
+  // When not everything fits, the pack opens on what is left.
+  takePack(tx, tz, level = 0) {
+    const obj = this.world.getAt(tx, tz, level);
+    if (obj?.t !== 'lostbag') return false;
+    if (!obj.items?.some(Boolean) || !this.takeAll(new Inventory(0, obj.items), { x: tx, z: tz })) {
+      this.emit('open', { what: 'chest', x: tx, z: tz, l: level });
+    }
+    return true;
   }
 
   // Throw away whatever is on the cursor.
@@ -2308,6 +2382,7 @@ export class Game {
 
   // Why the aimed piece cannot be mined, in words for the player; null when it can.
   mineProblem(block) {
+    if (this.gen.campAt(block.x, block.z)) return "Leave Hesper's camp be: the ground is hers";
     const { x, z } = block, [y0, y1] = this.pieceAt(block), t = this.gen.tile(x, z);
     if (!this.blockInReach(x, z, y0, y1)) return 'Too far away: step closer';
     if (y1 <= BEDROCK) return 'This rock will not break';
@@ -2539,6 +2614,7 @@ export class Game {
   placeBlockProblem(block) {
     if (!PLACEABLE[this.held?.id]) return null;
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z), p = this.player, w = this.world;
+    if (this.gen.campAt(x, z)) return "Leave Hesper's camp be: the ground is hers";
     if (!this.blockInReach(x, z, y, y + BLOCK)) return 'Too far away: step closer';
     if (y + BLOCK > BUILD_TOP) return 'That is as high as the ground can be built';
     if ((t.water && !t.flooded) || t.lava || t.ice) return 'It cannot stand on water';
@@ -2596,6 +2672,7 @@ export class Game {
     const w = this.world;
     const def = this.held ? ITEMS[this.held.id] : null;
     const obj = w.getAt(tx, tz, level);
+    if (obj?.fixed) return void this.toast("That is Hesper's. Leave it be");
     const tile = this.gen.tile(tx, tz);
     this.emit('swing', { x: tx, z: tz });
 
@@ -2666,7 +2743,8 @@ export class Game {
       power = def.power;
       this.wearTool();
     }
-    if ((obj.t === 'chest' || obj.t === 'cabinet' || obj.t === 'lostbag') && obj.items?.some(Boolean)) {
+    if (obj.t === 'lostbag' && obj.items?.some(Boolean)) return void this.takePack(tx, tz, level); // its button reads Take
+    if ((obj.t === 'chest' || obj.t === 'cabinet') && obj.items?.some(Boolean)) {
       this.toast(obj.t === 'chest' ? 'Empty the chest first' : 'Open it with F and take your things first');
       return;
     }
@@ -2924,6 +3002,7 @@ export class Game {
     if (def?.food) return void this.eatHeld();
     if (def?.armor) return void this.wear(this.selected);
     if (def?.flask) return void this.drinkWater();
+    if (def?.map) return void this.readMap();
     if (def?.vehicle) return void this.launch(tx, tz);
     // a block overhead or in a cliff face is not the tile `hasTarget` speaks for
     if (held?.id === 'torch' && block) return void this.placeTorch(block);
@@ -2992,6 +3071,62 @@ export class Game {
     this.interact(tx, tz);
   }
 
+  // Read a treasure map: mark the nearest cache that has not been opened yet, within 400 tiles. The map
+  // is used up only when there is one to find.
+  readMap() {
+    const p = this.player;
+    let best = null;
+    for (const lm of this.gen.landmarksNear(p.x, p.z, 400)) {
+      const c = this.gen.cacheFor(lm);
+      if (!c || this.world.get(c.x, c.z)?.t !== 'treasure_chest') continue; // none, or already opened
+      if (this.markers.some((m) => m.treasure && m.x === c.x + 0.5 && m.z === c.z + 0.5)) continue; // already marked
+      const d = Math.hypot(c.x + 0.5 - p.x, c.z + 0.5 - p.z);
+      if (!best || d < best.d) best = { c, d };
+    }
+    if (!best) {
+      this.toast('The map shows nothing you have not found already');
+      return;
+    }
+    this.inv.removeAt(this.selected, 1);
+    if (this.markers.length >= MARKER_COLORS.length) this.markers.shift();
+    this.markers.push({ x: best.c.x + 0.5, z: best.c.z + 0.5, color: '#ffd24a', treasure: true });
+    this.toast(`Buried treasure ${Math.round(best.d)} tiles to the ${bearing(p.x, p.z, best.c.x, best.c.z)}: it is marked on the map`);
+    this.emit('inv');
+  }
+
+  // The cold hearth of a ruined tower: with stone, wood and a light, the tower is built again, as
+  // pieces the player could have laid, so that it stands, saves and breaks like anything built.
+  restoreRuin(tx, tz) {
+    const lm = this.gen.landmarkAt(tx, tz);
+    if (lm?.kind !== 'ruin' || this.gen.restored.has(lm.key)) return false;
+    const lit = this.held && (this.held.id === 'torch' || this.held.id === 'lantern');
+    if (this.inv.count('stone') < RUIN_STONE || this.inv.count('wood') < RUIN_WOOD || !lit) {
+      this.toast(`To restore the tower: ${RUIN_STONE} stone and ${RUIN_WOOD} wood in your pack, and a torch or lantern in your hand`);
+      return true;
+    }
+    this.inv.remove('stone', RUIN_STONE);
+    this.inv.remove('wood', RUIN_WOOD);
+    this.world.set(tx, tz, { t: 'empty' }); // the cold hearth: its lit fire is laid beside the door, not behind it
+    for (const [key, cell] of ruinWhole()) {
+      const [dx, dz] = key.split(',').map(Number), x = lm.x + dx, z = lm.z + dz;
+      for (const [level, c] of [[0, cell], ...Object.entries(cell.up ?? {}).map(([l, u]) => [+l, u])]) {
+        // what the ruin had here, which is what a piece may be laid over: anything else was put there by the player
+        const planned = level ? this.gen.upperAt(x, z, level)?.obj : this.gen.settledCell(x, z)?.obj;
+        const now = this.world.getAt(x, z, level);
+        const theirs = now && now.t !== planned?.t && now.t !== 'empty';
+        if (c.floor) this.world.setFloor(x, z, c.floor, level);
+        else if (level && Math.hypot(dx, dz) <= 1.5 && this.world.getFloor(x, z, level)) this.world.setFloor(x, z, null, level); // inside, with no floor planned: the headroom of a stair
+        if (c.obj && !theirs && !(level === 1 && dx === 0 && dz === 0)) this.world.setAt(x, z, level, { ...c.obj }); // the chest on the beam stays as it is
+        if (c.roof) this.world.setRoof(x, z, c.roof, level);
+      }
+    }
+    this.gen.restored.add(lm.key);
+    this.gainXp(RUIN_XP);
+    this.toast('The tower stands again. Its hearth is lit, and the night keeps its distance');
+    this.emit('inv');
+    return true;
+  }
+
   // The watering can: water the soil aimed at, or fill the can from the water aimed at or from any
   // right beside you. A pond is filled from its bank, so its bed need not be in reach.
   useCan(tx, tz, hasTarget) {
@@ -3045,9 +3180,10 @@ export class Game {
       else this.toast('No other settlement charted within 2,000 tiles');
       return true;
     }
+    if (obj.t === 'ruin_hearth') return this.restoreRuin(tx, tz);
     if (OBJECTS[obj.t].hoard) {
       // a one-time treasure: it is gone for good once opened. A chest pays out by its tier.
-      this.world.set(tx, tz, { t: OBJECTS[obj.t].opens ?? 'empty' });
+      this.world.setAt(tx, tz, level, { t: OBJECTS[obj.t].opens ?? 'empty' });
       this.toast(chestName(obj, OBJECTS[obj.t].name) + ' opened!');
       this.giveDrops(isTreasure(obj.t) ? chestLoot(OBJECTS[obj.t].hoard, obj.tier ?? 0) : OBJECTS[obj.t].hoard);
       this.record('hoard');
@@ -3064,7 +3200,9 @@ export class Game {
     } else if (obj.t === 'bed') {
       this.player.bed = level ? { x: tx, z: tz, l: level } : { x: tx, z: tz };
       this.sleep();
-    } else if (obj.t === 'chest' || obj.t === 'cabinet' || obj.t === 'lostbag') {
+    } else if (obj.t === 'lostbag') {
+      this.takePack(tx, tz, level);
+    } else if (obj.t === 'chest' || obj.t === 'cabinet') {
       if (!obj.items) this.world.setAt(tx, tz, level, { ...obj, items: Array(CHEST_SLOTS).fill(null) });
       this.emit('open', { what: 'chest', x: tx, z: tz, l: level });
     } else if (obj.t === 'campfire' || obj.t === 'workbench') {
@@ -3096,6 +3234,7 @@ export class Game {
     this.world.spreadGlow(this.player.x, this.player.z);
     this.territories.newDay();
     this.disasters.newDay(); // after the territories: a creature going home from a disaster keeps its wounds a day
+    this.story.dawn();
     if (reason === 'natural') this.recordCheckpoint('morning');
     this.emit('newday', { skipped: reason !== 'natural' });
   }
@@ -3108,7 +3247,7 @@ export class Game {
     const cx = Math.floor(x), cz = Math.floor(z), r = Math.ceil(radius);
     for (let tz = cz - r; tz <= cz + r; tz++) {
       for (let tx = cx - r; tx <= cx + r; tx++) {
-        if (!this.anyStorey(tx, tz, (o) => o?.t === 'campfire', y) || Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius) continue;
+        if (Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius || !this.anyStorey(tx, tz, (o) => o?.t === 'campfire', y)) continue;
         if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz)?.kind !== 'village') return true;
       }
     }
@@ -3122,6 +3261,7 @@ export class Game {
   enemyCanStand(x, z, r = 0.3, y = null) {
     const tx = Math.floor(x), tz = Math.floor(z), t = this.gen.tile(tx, tz);
     if (t.lava) return false; // nothing walks into lava
+    if (this.gen.litNear(tx, tz)) return false; // nor into the light of a lighthouse or a restored tower
     const st = this.gen.settlementAt(tx, tz);
     if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
     // a built floor keeps them off: on the surface, or on the floor of rock it was laid on
@@ -3305,9 +3445,38 @@ export class Game {
     return e;
   }
 
+  // The keeper of a cave's heart stirs when the player comes within KEEPER_WAKE of it, if its hoard is still
+  // there and it has not been brought down: a golem of triple strength, standing among the spires.
+  updateHearts(dt) {
+    if ((this.heartTimer -= dt) > 0) return;
+    this.heartTimer = 0.5;
+    if (!this.rules.enemies) return; // a world with no hostile creatures has no keepers either
+    const p = this.player;
+    for (const h of this.gen.heartsNear(p.x, p.z, KEEPER_WAKE)) {
+      const key = h.x + ',' + h.z;
+      if (this.hearts.get(key) === 'down' || this.world.get(h.x, h.z)?.t !== 'treasure_chest') continue; // brought down, or the hoard already taken
+      if (this.enemies.some((e) => e.keeper === key)) continue;
+      const y = this.gen.tile(h.x, h.z).h;
+      for (let k = 0; k < 40; k++) {
+        const a = (k / 8) * Math.PI * 2, r = 1.5 + (k % 5); // rings of eight, from near the chest outward
+        const x = h.x + 0.5 + Math.cos(a) * r, z = h.z + 0.5 + Math.sin(a) * r;
+        // on the cave's own floor, at the heart's height with room to stand: never in the rock round it
+        const t = this.gen.tile(Math.floor(x), Math.floor(z));
+        if (!t.cave || t.water || Math.abs(t.h - y) > 1 || floorFor(t, y, stepOf('golem')) === null || ceilingAbove(t, y + 0.01) - y < heightOfKind('golem')) continue;
+        if (!this.enemyCanStand(x, z, bodyOf('golem'), y)) continue;
+        const e = this.spawnEnemy(x, z, 'golem', y);
+        e.hp *= 3;
+        e.keeper = key;
+        e.cave = true;
+        return;
+      }
+    }
+  }
+
   removeEnemy(e) {
     const i = this.enemies.indexOf(e);
     if (i < 0) return;
+    if (e.keeper && e.hp <= 0) this.hearts.set(e.keeper, 'down'); // the keeper of a heart is down for good
     this.enemies.splice(i, 1);
     // a great creature gone: slain (back after its days), or gone home with its wounds
     if (e.home) this.territories.gone(e);
@@ -3407,6 +3576,8 @@ export class Game {
       const strikeAt = reachOf(e.kind);
       // daylight burns the night creatures away, unless there is rock over them
       if (!night && !sea && !roams && !this.world.coveredAt(Math.floor(e.x), Math.floor(e.z), e.y)) e.hp -= dt * 3;
+      // and so does the light of a lighthouse, or of a tower restored, on one that was inside it already
+      if (!sea && !e.disaster && !e.home && this.gen.litNear(Math.floor(e.x), Math.floor(e.z))) e.hp -= dt * 3;
       if (e.poison > 0) {
         // venom or fire from an enhanced weapon: a point of damage a second, and the kill still counts
         e.poison -= dt;
@@ -3452,7 +3623,7 @@ export class Game {
           for (let i = 0; i < volley; i++) {
             const turn = (i - (volley - 1) / 2) * 0.2, cos = Math.cos(turn), sin = Math.sin(turn);
             const ux = (dx / d) * cos - (dz / d) * sin, uz = (dx / d) * sin + (dz / d) * cos;
-            this.projectiles.push({ x: e.x, z: e.z, y: from, vx: ux * fast, vz: uz * fast, vy: ((aim - from) / d) * fast, life: Math.max(1.2, 13 / fast), damage: spec.damage / (volley > 1 ? 2 : 1), shot, src: e.kind, big: 1 + Math.max(0, spec.size - 1) * 0.6 });
+            this.projectiles.push({ x: e.x, z: e.z, y: from, vx: ux * fast, vz: uz * fast, vy: ((aim - from) / d) * fast, life: Math.max(1.2, 13 / fast), damage: spec.damage / (volley > 1 ? 2 : 1), shot, src: e.kind, by: e, big: 1 + Math.max(0, spec.size - 1) * 0.6 });
           }
           this.emit('spit', { x: e.x, z: e.z, shot });
         }
@@ -3722,6 +3893,9 @@ export class Game {
   // shielded: the vehicle being ridden takes its share of the blow first (false when that has
   // already been reckoned, as for a hard landing).
   hurt(amount, from = null, shielded = true) {
+    // struck by a creature (or its spit) inside a village or castle: its people come to help
+    const attacker = this.enemies.includes(from) ? from : from?.by;
+    if (attacker) this.villagers.rally(attacker);
     if (this.invulnerable || this.actives.immune) return;
     const p = this.player, v = this.vehicle;
     // a great creature's blows land with its might (see mythics.js); a creature's own, or its spit's
@@ -3878,6 +4052,7 @@ export class Game {
   // indoors until morning; the castle wants the player the more for it, and it is worth experience
   // as a creature of that level would be. how: as for woundEnemy. Returns the damage done.
   woundSoldier(v, power, kx = 0, kz = 0, how = {}) {
+    if (v.calm) return 0; // Hesper: nothing the player does draws her into a fight
     let amount = power * (1 + this.mod('execute') * (v.hp < (v.maxHp ?? 1) * 0.3 ? 1 : 0));
     const crit = !how.thorns && Math.random() < this.critChance;
     if (crit) amount *= 2 + this.mod('critDamage');
@@ -3885,10 +4060,11 @@ export class Game {
     const leech = how.melee || how.ranged ? this.mod('leech') : 0;
     if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
     this.emit('hit', { x: Math.floor(v.x), z: Math.floor(v.z), crit, amount, object: 'soldier', at: { x: v.x, y: y + 1.1, z: v.z }, ...(v.archer ? { level: v.level } : {}) });
+    this.villagers.provoked(v); // they turn on the player, and so do the guards who see it
     if (!this.villagers.struck(v, amount, kx, kz)) return amount;
-    const title = v.archer ? 'Archer' : RANKS[v.rank]?.title ?? 'Soldier';
-    this.gainXp(soldierXp(v.rank, v.lv ?? 1));
-    this.toast(`You have beaten ${v.name}, ${title} of ${v.village} (Lv ${v.lv}). They will be back in the morning`);
+    const title = v.archer ? 'Archer' : RANKS[v.rank]?.title ?? ROLES[v.role]?.title ?? 'Villager';
+    if (v.rank) this.gainXp(soldierXp(v.rank, v.lv ?? 1)); // a soldier's beating is worth experience; a townsman's is not
+    this.toast(`You have beaten ${v.name}, ${title} of ${v.village}${v.lv ? ` (Lv ${v.lv})` : ''}. They will be back in the morning`);
     const st = v.castle && this.gen.settlementFor(...v.castle.split(',').map(Number));
     if (st) this.law.offend(st, 1, 'beaten');
     return amount;
@@ -3911,17 +4087,16 @@ export class Game {
   }
 
   // Everything an arrow can strike, as bodies (see inBody): creatures, the keeper being fought, wild
-  // animals, and the garrison of a castle that is out to get the player. Other villagers, tame
-  // animals and whatever is being ridden are never struck.
+  // animals, the garrison of a castle that is out to get the player, and anyone who has turned on
+  // them. Other villagers (an arrow would start a fight by accident), tame animals and whatever is
+  // being ridden are never struck.
   arrowTargets() {
     const out = [];
     for (const e of this.enemies) out.push({ x: e.x, y: e.y, z: e.z, r: bodyOf(e.kind) + 0.15, h: 0.9 * (ENEMY_KINDS[e.kind].size ?? 1), enemy: e });
     const keeper = this.encounters.active;
     if (keeper) out.push({ x: keeper.x, y: keeper.y ?? this.ground(keeper.x, keeper.z), z: keeper.z, r: 0.9, h: 2.4, keeper });
     for (const a of this.wildlife.list) if (!a.tame) out.push({ x: a.x, y: a.y ?? this.ground(a.x, a.z), z: a.z, r: 0.4, h: 1, animal: a });
-    if (this.law.wanted.size) {
-      for (const v of this.villagers.list) if (this.law.hostile(v)) out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
-    }
+    for (const v of this.villagers.list) if (this.law.hostile(v)) out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
     return out;
   }
 
@@ -4024,11 +4199,11 @@ export class Game {
 
   // ---- the tank: its blade and its gun (the numbers are in tank.js) ----
   // Ground that neither the blade nor a shell touches: water, lava and ice; the ground of a
-  // settlement; and any tile with something built on it, on any storey or in the rock, or with
+  // settlement or of Hesper's camp; and any tile with something built on it, on any storey or in the rock, or with
   // something set down there that is not wild growth.
   sparedGround(x, z) {
     const t = this.gen.tile(x, z), w = this.world;
-    if (t.water || t.lava || t.ice || this.gen.settlementAt(x, z)) return true;
+    if (t.water || t.lava || t.ice || this.gen.settlementAt(x, z) || this.gen.campAt(x, z)) return true;
     const obj = w.get(x, z);
     if (obj && !crushable(obj)) return true;
     if (w.getFloor(x, z) || w.getRoof(x, z) || w.seatsAt(x, z).length) return true;
@@ -4104,11 +4279,12 @@ export class Game {
     const state = this.vehicleStatus(v);
     if (state.disabled || state.empty) return null;
     this.aimCannon(at);
-    const from = { x: v.x + Math.cos(v.aim) * CANNON.muzzle, y: v.y + CANNON.height, z: v.z - Math.sin(v.aim) * CANNON.muzzle };
-    const shell = { ...from, ...launchVelocity(from, at, CANNON.speed), life: CANNON.life };
+    const gun = VEHICLES[v.kind].ship ? SHIP_CANNON : CANNON; // a galleon's guns are lighter than the tank's
+    const from = { x: v.x + Math.cos(v.aim) * gun.muzzle, y: v.y + gun.height, z: v.z - Math.sin(v.aim) * gun.muzzle };
+    const shell = { ...from, ...launchVelocity(from, at, gun.speed), life: gun.life, range: gun.range, power: gun.power ?? 1, ship: !!VEHICLES[v.kind].ship };
     this.shells.push(shell);
-    this.cannonReload = CANNON.reload;
-    this.burnFuel(v, CANNON.fuel / VEHICLES[v.kind].fuelPerMetre);
+    this.cannonReload = gun.reload;
+    if (VEHICLES[v.kind].fuelPerMetre) this.burnFuel(v, gun.fuel / VEHICLES[v.kind].fuelPerMetre);
     this.record('tankfire');
     this.emit('tankfire', { x: from.x, y: from.y, z: from.z, aim: v.aim });
     return shell;
@@ -4122,10 +4298,14 @@ export class Game {
     const p = this.player, bodies = this.arrowTargets();
     for (const s of [...this.shells]) {
       const hit = fly(s, dt, (pt) => bodies.find((b) => inBody(pt, b) && this.stillThere(b)) ?? this.arrowStop(pt));
-      if (!hit && s.life > 0 && Math.hypot(s.x - p.x, s.z - p.z) < CANNON.range) continue;
+      if (!hit && s.life > 0 && Math.hypot(s.x - p.x, s.z - p.z) < (s.range ?? CANNON.range)) continue;
       this.shells.splice(this.shells.indexOf(s), 1);
-      if (hit === 'lost') this.emit('shellsplash', { x: s.x, y: s.y, z: s.z, lava: this.gen.tile(Math.floor(s.x), Math.floor(s.z)).lava });
-      else if (hit) this.blast(s.x, s.y, s.z);
+      const tile = this.gen.tile(Math.floor(s.x), Math.floor(s.z));
+      if (hit === 'lost') {
+        this.emit('shellsplash', { x: s.x, y: s.y, z: s.z, lava: tile.lava });
+        // a ship's shell bursts as it goes under, where the sea's creatures are (the water spares the ground)
+        if (s.ship && tile.water && !tile.lava) this.blast(s.x, s.y, s.z, s.power, true);
+      } else if (hit) this.blast(s.x, s.y, s.z, s.power ?? 1, !!s.ship);
     }
   }
 
@@ -4135,13 +4315,16 @@ export class Game {
   // any blow does, the hull taking most of it and the crew the rest, judged from the nearest side
   // of the hull. A vehicle standing empty nearby takes the whole blow, there being nobody inside
   // to share it (a saddled mount too). Built things, settlements and water are spared.
-  blast(x, y, z) {
+  // `scale`: the share of the full blast. `ship`: a ship's shell, which spares the ship that fired it and
+  // its crew (a click on the sea close beside the hull is easy to make), and the plants of the sea bed.
+  blast(x, y, z, scale = 1, ship = false) {
     const R = CANNON.radius;
     for (let tz = Math.floor(z - R); tz <= Math.floor(z + R); tz++) {
       for (let tx = Math.floor(x - R); tx <= Math.floor(x + R); tx++) {
         const reach = craterReach(Math.hypot(tx + 0.5 - x, tz + 0.5 - z), R);
         if (reach <= 0) continue;
-        const base = this.gen.tile(tx, tz).h;
+        const here = this.gen.tile(tx, tz), base = here.h;
+        if (ship && here.water) continue; // the water spares the ground, and what grows on the bed
         if (base < y + reach && base + 3 > y - reach) this.crush(tx, tz); // growth at the height of the blast
         if (this.sparedGround(tx, tz)) continue;
         const lo = Math.round((y - reach) / BLOCK) * BLOCK, hi = Math.round((y + reach) / BLOCK) * BLOCK;
@@ -4150,7 +4333,7 @@ export class Game {
     }
     for (const b of this.arrowTargets()) {
       const d = Math.hypot(b.x - x, b.z - z, Math.max(0, b.y - y, y - b.y - b.h));
-      const power = blastPower(d, R) * this.damageScale;
+      const power = blastPower(d, R) * this.damageScale * scale;
       if (power <= 0) continue;
       const flat = Math.hypot(b.x - x, b.z - z) || 1, kx = (b.x - x) / flat, kz = (b.z - z) / flat;
       if (b.enemy) this.woundEnemy(b.enemy, power, null, kx, kz, 0.6, 8);
@@ -4160,11 +4343,11 @@ export class Game {
     }
     const p = this.player, v = this.vehicle, above = (foot, tall) => Math.max(0, foot - y, y - foot - tall);
     const near = v ? Math.hypot(footprintDistance(v, x, z), above(v.y, HULL_HEIGHT)) : Math.hypot(p.x - x, p.z - z, above(p.y, PLAYER_HEIGHT));
-    const own = blastPower(near, R);
-    if (own > 0) this.hurt(own, { x, z });
+    const own = blastPower(near, R) * scale;
+    if (own > 0 && !ship) this.hurt(own, { x, z });
     for (const parked of [...this.vehicles]) {
       if (parked === v) continue;
-      const power = blastPower(Math.hypot(footprintDistance(parked, x, z), above(parked.y, HULL_HEIGHT)), R);
+      const power = blastPower(Math.hypot(footprintDistance(parked, x, z), above(parked.y, HULL_HEIGHT)), R) * scale;
       if (power > 0) this.damageVehicle(power, { x, z }, parked);
     }
     this.record('shellburst');
@@ -4262,6 +4445,7 @@ export class Game {
     this.villagers.tick(dt);
     this.law.tick(dt);
     this.quests.tick(dt);
+    this.story.tick(dt);
     this.guide.tick(dt);
     this.territories.tick(dt);
     this.disasters.tick(dt);
@@ -4271,6 +4455,7 @@ export class Game {
     this.updateArrows(dt);
     this.updateShells(dt);
     this.updateDefences(dt);
+    this.updateHearts(dt);
     this.actives.tick(dt);
     // breath: runs down with your head under water, comes back quickly at the surface
     const pl = this.player, under = this.submerged;
@@ -4308,20 +4493,29 @@ export class Game {
     if (!this.invulnerable && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: 1 + this.mod('regen'), heart: this.heart })) this.faint();
   }
 
-  // Everything outside the hotbar is left in a pack where you fell (hotbar and worn items stay with you).
+  // Everything outside the hotbar is left in a pack where you fell (the hotbar stays with you), and
+  // with it one piece of the armour you wear (any worn piece but the bag, at random), first in the pack. The
+  // bag on your back stays on: the pack looks like it, so it remembers which bag that was.
   dropPack() {
     const p = this.player, px = Math.floor(p.x), pz = Math.floor(p.z);
     const carried = this.inv.slots.slice(HOTBAR).filter(Boolean);
-    if (!carried.length) return false;
+    const armour = ARMOR_SLOTS.flatMap((k, i) => (k !== 'back' && this.armor.slots[i] ? [i] : []));
+    const shed = armour.length ? armour[Math.floor(Math.random() * armour.length)] : -1;
+    if (!carried.length && shed < 0) return false;
+    const worn = this.armor.slots[ARMOR_SLOTS.indexOf('back')];
     for (let r = 0; r <= 3; r++) {
       for (let z = pz - r; z <= pz + r; z++) {
         for (let x = px - r; x <= px + r; x++) {
           const t = this.gen.tile(x, z);
           if (this.world.get(x, z) || t.water || this.aboveBank(t, p.y)) continue;
           const items = Array(27).fill(null);
+          if (shed >= 0) {
+            carried.unshift(this.armor.slots[shed]);
+            this.armor.slots[shed] = null;
+          }
           carried.forEach((s, i) => (items[i] = s));
           for (let i = HOTBAR; i < this.inv.slots.length; i++) this.inv.slots[i] = null;
-          this.world.set(x, z, { t: 'lostbag', placed: true, items });
+          this.world.set(x, z, { t: 'lostbag', placed: true, items, ...(worn && { bag: worn.id }) });
           p.lost = { x, z };
           return true;
         }
@@ -4346,7 +4540,10 @@ export class Game {
       delete ridden.landing;
     }
     p.riding = null;
+    const wornBefore = [...this.armor.slots];
     const dropped = this.rules.keepPack ? false : this.dropPack();
+    const shed = wornBefore.find((s, i) => s && !this.armor.slots[i]);
+    const piece = shed ? ITEMS[shed.id].name.toLowerCase() : null;
     const destination = this.wakeCheckpoint();
     const wake = { camp: 'your campsite', morning: 'your morning camp', sleep: 'your bed', start: 'your original start' }[destination.kind];
     p.health = 6 * this.heart;
@@ -4364,10 +4561,11 @@ export class Game {
     p.y = isSeat(wakeLevel) ? seatY(wakeLevel) : this.ground(p.x, p.z) + (upstairs ? wakeLevel * STOREY : 0);
     p.vy = 0;
     for (const e of [...this.enemies]) this.removeEnemy(e);
+    this.story.faint(); // before the dawn it wakes to, so that night does not count
     this.startDay('faint');
     this.toast(dropped
-      ? `You fainted and woke at ${wake}. Your pack is where you fell (red dot on the map)`
+      ? `You fainted and woke at ${wake}. Your pack${piece ? ` and your ${piece}` : ''} ${piece ? 'are' : 'is'} where you fell (red dot on the map)`
       : `You fainted and woke at ${wake} the next morning`);
-    this.emit('faint', { wake, dropped });
+    this.emit('faint', { wake, dropped, piece });
   }
 }

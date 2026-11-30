@@ -22,7 +22,7 @@
  */
 import { WILDLIFE } from '../game/wildlife.js';
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, TIER_NAMES, isGreat, levelOf } from '../game/mythics.js';
+import { LORE, TIER_NAMES, VOLLEYS, isGreat, levelOf } from '../game/mythics.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { VEHICLES } from '../game/vehicle-rules.js';
@@ -65,6 +65,23 @@ export function formatHealth(value) {
   if (!Number.isFinite(value) || value <= 0) return '0';
   const rounded = Math.round(value * 10) / 10;
   return String(rounded > 0 ? rounded : 0.1);
+}
+
+/**
+ * One blow of a hostile creature as it reaches the player, before armour: the row's damage times the
+ * creature's might (a great creature's blow lands many times over, see mythics.js) and the game's
+ * creature damage rule. A creature that fans its shots throws several at half strength each, shown
+ * as `per shot × shots`.
+ *
+ * @param {string} kind - Key into `ENEMY_KINDS`.
+ * @param {Object|null} [rules=null] - The game's rules, for `enemyDamage`.
+ * @returns {string} The blow as the hover card and the journal show it.
+ */
+export function blowText(kind, rules = null) {
+  const spec = ENEMY_KINDS[kind];
+  const volley = spec.ranged ? VOLLEYS[kind] ?? 1 : 1;
+  const blow = (spec.damage / (volley > 1 ? 2 : 1)) * (spec.might ?? 1) * (rules?.enemyDamage ?? 1);
+  return volley > 1 ? `${formatHealth(blow)} × ${volley}` : formatHealth(blow);
 }
 
 /**
@@ -168,11 +185,14 @@ export function animalTip(animal, game, portrait = null) {
  * Merges static tier, attack, weakness, resistance, and loot info from `ENEMY_KINDS`, `LORE`,
  * `ENHANCEMENTS`, and `LOOT` with live health, status effects (`poison`, `slow`), and origin tags.
  *
+ * Damage is one blow as it reaches the player before armour (see blowText).
+ *
  * @param {Object} enemy - Live enemy entity from `game.enemies`.
  * @param {Function|null} [portrait=null] - Optional callback `(modelId) => string|null` for thumbnails.
+ * @param {Object|null} [game=null] - Game state, for its `rules.enemyDamage`.
  * @returns {Object|null} Tooltip descriptor for `tooltip.js`, or `null` if unknown kind.
  */
-export function enemyTip(enemy, portrait = null) {
+export function enemyTip(enemy, portrait = null, game = null) {
   const spec = ENEMY_KINDS[enemy?.kind];
   if (!spec) return null;
   const lore = LORE[enemy.kind] ?? { name: enemy.kind };
@@ -189,7 +209,7 @@ export function enemyTip(enemy, portrait = null) {
 
   const stats = [
     ['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`],
-    ['Damage', formatHealth(spec.damage)],
+    ['Damage', blowText(enemy.kind, game?.rules)],
     ['Pace', spec.speed >= 3.2 ? 'Very fast' : paceLabel(spec.speed, 2, 2.8)],
     ['Attack', spec.ranged ? THROWS[spec.shot] ?? 'Ranged' : 'Melee'],
   ];
@@ -371,7 +391,7 @@ export function villagerTip(v, game, face = null) {
   const stats = [['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`]];
   if (rank) {
     stats.push(['Level', String(v.lv ?? 1)], ['Strikes', formatHealth(v.archer ? v.hit * 0.4 : v.hit)]);
-    stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.patrol ? 'Street patrol' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
+    stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.patrol ? 'Street patrol' : v.gate ? 'Village gate' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
   }
   const still = v.role === 'guildmaster' ? 'At the guild board' : v.role === 'elder' ? 'Waiting by the square' : 'Idle';
   const doing = hostile ? (v.chase || v.archer ? 'Hunting you' : 'After you') : v.stun > 0 ? 'Reeling' : v.doing ?? (v.moving ? (v.guard ? 'On patrol' : 'Walking') : v.guard ? 'On watch' : still);
@@ -399,7 +419,8 @@ export function villagerTip(v, game, face = null) {
 
   const color = hostile ? '#ff6a4a' : talker ? TALKER_COLOR : RANK_COLORS[v.rank] ?? '#b9e89a';
   let note = 'Press F to trade.';
-  if (heat) note = `Press F beside one of ${v.village}'s soldiers to pay the ${game.law.fine(v.castle)}-coin fine.`;
+  if (v.angry > 0) note = 'Angry with you for the blow. Leave them be and they will calm down.';
+  else if (heat) note = `Press F beside one of ${v.village}'s soldiers to pay the ${game.law.fine(v.castle)}-coin fine.`;
   else if (v.role === 'guildmaster') note = 'Press F to talk: guild jobs and rank trials.';
   else if (v.role === 'elder') note = 'Press F to talk: an Elder has long stories that need doing.';
   else if (v.castle) note = 'Breaking any of this castle will make you wanted. Press F to trade.';
@@ -438,7 +459,7 @@ export function creatureTip(target, game, options = {}) {
   const portrait = options.portrait ?? null;
   switch (target.kind) {
     case 'animal': return animalTip(target.entity, game, portrait);
-    case 'enemy': return enemyTip(target.entity, portrait);
+    case 'enemy': return enemyTip(target.entity, portrait, game);
     case 'keeper': return keeperTip(target.entity, portrait);
     case 'fish': return fishTip(portrait);
     case 'mount': return mountTip(target.entity, portrait);

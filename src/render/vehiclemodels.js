@@ -147,6 +147,89 @@ function boat(done, rig) {
   return v;
 }
 
+// ---- cutter: a long, narrow planked hull, two masts with their sails, a rudder, a seat and a blue strake ----
+function cutter(done, rig) {
+  const v = new Vox();
+  const half = (x) => (x >= 15 ? 1 : x >= 12 ? 2 : x >= 8 ? 3 : 4); // the bow draws in a long way
+  for (let x = -17; x <= 17; x++) {
+    const h = half(x);
+    if (h > 1) v.box(x, 0, -h + 1, x, 0, h - 2, P.oakD);
+    v.box(x, 1, -h, x, 1, h - 1, x % 3 ? P.honey : P.oakL);
+    const sides = half(x + 1) < h ? [-h, -h + 1, h - 2, h - 1] : [-h, h - 1];
+    for (const z of sides) v.box(x, 2, z, x, 3, z, x & 1 ? P.oak : P.oakL).set(x, 4, z, P.honey);
+  }
+  v.box(-17, 2, -3, -17, 4, 2, P.oak).box(17, 2, -1, 17, 5, 0, P.oakD);
+  if (done >= 1) {
+    // two masts, each with its sail drawn forward, the foremost the smaller
+    for (const [mx, top] of [[-5, 19], [6, 16]]) {
+      v.box(mx, 2, 0, mx, top, 0, P.oakD);
+      for (let y = 5; y < top; y++) {
+        const len = Math.round((top - y) * 0.55);
+        if (len > 0) v.box(mx + 1, y, 0, mx + len, y, 0, y % 6 === 0 ? P.blue : y & 1 ? P.canvas : P.canvasD);
+      }
+      v.set(mx, top + 1, 0, P.brassL);
+    }
+  }
+  if (done >= 2) v.box(-19, 0, 0, -18, 3, 0, P.oakD).set(-18, 4, 0, P.brass).box(-18, 5, 0, -15, 5, 0, P.oakL);
+  if (done >= 3) {
+    // a pair of sweeps for a calm, swinging from their rowlocks as she goes
+    for (const z of [-4, 3]) {
+      v.set(-6, 4, z, P.brass);
+      part(v, rig, 'row', 'y', [-5.5, 5.5, z + 0.5], { side: z < 0 ? 1 : -1 }).box(-10, 5, z, -3, 5, z, P.honey).box(-12, 5, z, -11, 6, z, P.oakL).set(-6, 5, z, P.brass);
+    }
+  }
+  if (done >= 4) {
+    v.box(-12, 2, -3, -11, 2, 2, P.leather);
+    for (let x = -15; x <= 9; x++) v.set(x, 3, -4, P.blue).set(x, 3, 3, P.blue);
+    v.set(17, 6, 0, P.brass).set(17, 7, 0, P.lamp);
+  }
+  return v;
+}
+
+// ---- galleon: a broad, high-sterned hull, three masts of square sails, a rudder, two cannons, the helm ----
+function galleon(done, rig) {
+  const v = new Vox();
+  const half = (x) => (x >= 18 ? 3 : x >= 14 ? 5 : x >= 10 ? 6 : 7);
+  for (let x = -21; x <= 21; x++) {
+    const h = half(x);
+    v.box(x, 0, -h + 1, x, 0, h - 2, P.oakD);
+    v.box(x, 1, -h, x, 1, h - 1, x % 3 ? P.honey : P.oakL);
+    const sides = half(x + 1) < h ? [-h, -h + 1, h - 2, h - 1] : [-h, h - 1];
+    const top = x <= -12 ? 7 : x >= 15 ? 5 : 4; // the high stern and the forecastle
+    for (const z of sides) v.box(x, 2, z, x, top - 1, z, x & 1 ? P.oak : P.oakL).set(x, top, z, P.honey);
+    if (x <= -12) v.box(x, 5, -h + 1, x, 5, h - 2, x % 3 ? P.honey : P.oakL); // the sterncastle's deck
+  }
+  v.box(-21, 2, -6, -21, 8, 5, P.oak).box(21, 2, -2, 21, 6, 1, P.oakD).box(22, 4, -1, 24, 5, 0, P.oakD); // transom, stem and bowsprit
+  for (let z = -7; z <= 6; z++) v.set(-22, 3 + (z & 1), z, P.brass); // the stern windows' gilt
+  if (done >= 1) {
+    // three masts: a square sail low and one above it on each, the mainmast tallest
+    for (const [mx, top] of [[-9, 24], [1, 30], [12, 22]]) {
+      v.box(mx, 2, 0, mx, top, 0, P.oakD);
+      for (const [y0, y1, w] of [[8, 15, 6], [17, top - 2, 4]]) {
+        for (let y = y0; y <= y1; y++) v.box(mx + 1, y, -w, mx + 1, y, w - 1, y === y0 || y === y1 ? P.red : y & 1 ? P.canvas : P.canvasD);
+        v.box(mx, y0 - 1, -w - 1, mx, y0 - 1, w, P.oakD);
+      }
+      v.set(mx, top + 1, 0, P.redL);
+    }
+  }
+  if (done >= 2) v.box(-24, 0, -1, -22, 4, 0, P.oakD).box(-24, 5, -1, -20, 5, 0, P.oakL).set(-22, 5, 0, P.brass);
+  if (done >= 3) {
+    // a row of black guns along each side of the main deck, muzzles through the ports
+    for (const x of [-4, 3, 10]) for (const z of [-1, 1]) {
+      const s = z < 0 ? -1 : 1, wall = s * 6;
+      v.box(x, 2, wall, x, 3, wall, P.ironD);
+      v.box(x, 3, s * 7, x, 3, s * 9, P.iron).set(x, 3, s * 10, P.ironL);
+    }
+  }
+  if (done >= 4) {
+    // the helm on the sterncastle, a lantern at the stern and a flag at the mainmast head
+    v.box(-17, 6, -1, -16, 6, 0, P.leather).box(-17, 7, -1, -17, 8, 0, P.oakD).set(-17, 9, 0, P.brass);
+    v.set(-22, 8, -4, P.brass).set(-22, 9, -4, P.lamp).set(-22, 8, 3, P.brass).set(-22, 9, 3, P.lamp);
+    v.box(2, 31, 0, 6, 32, 0, P.redD);
+  }
+  return v;
+}
+
 // ---- submarine: pressure hull, two ballast tanks, engine, propeller, rudder and fins, viewport ----
 function submarine(done, rig) {
   const v = new Vox();
@@ -517,7 +600,7 @@ function helicopter(done, rig) {
   return v;
 }
 
-const SHAPES = { trail_cart: buggy, boat, submarine, motorbike, car, tractor, tank, plane: aircraft, jetski, helicopter };
+const SHAPES = { trail_cart: buggy, boat, cutter, galleon, submarine, motorbike, car, tractor, tank, plane: aircraft, jetski, helicopter };
 
 // ---- the parts as you carry them ----
 function parts(m) {

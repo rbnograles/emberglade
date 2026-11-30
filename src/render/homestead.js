@@ -137,6 +137,17 @@ export function homesteadModels(m) {
     board.box(x, y, 3, x + w - 1, y + h - 1, 3, c);
   }
   add('guild_board', board.set(3, 10, 3, 0xc0392b).set(4, 10, 3, 0xc0392b));
+  // Hesper's tent: a canvas A-frame, its ridge running front to back, open to the south (+z), with a
+  // bedroll inside and the ridge pole showing at both ends
+  const canvas = (x, y, z) => ((x + y + z) % 2 ? 0xd9c8a0 : 0xc9b68a);
+  const tent = new Vox();
+  for (let y = 0; y <= 6; y++) {
+    tent.box(y, y, 0, y, y, 9, canvas).box(13 - y, y, 0, 13 - y, y, 9, canvas);
+    if (y + 1 <= 12 - y) tent.box(y + 1, y, 0, 12 - y, y, 0, canvas); // the closed back
+    for (let x = y + 1; x <= 12 - y; x++) if (y > 3 || x < 5 || x > 8) tent.set(x, y, 9, canvas); // the front, round its door
+  }
+  tent.box(6, 7, -1, 7, 7, 10, 0x6b4a2e).box(6, 0, 10, 6, 6, 10, 0x6b4a2e);
+  add('camp_tent', tent.box(4, 0, 2, 9, 0, 7, 0x8a3a3a).box(4, 1, 2, 9, 1, 2, 0xe8e0d0));
   add('lamp', new Vox().box(0, 0, 0, 2, 0, 2, edge).box(1, 1, 1, 1, 5, 1, brass)
     .box(0, 6, 0, 2, 8, 2, 0xffcd77).box(0, 9, 0, 2, 9, 2, edge));
   const planter = new Vox().box(0, 0, 0, 7, 2, 2, oak);
@@ -232,6 +243,9 @@ export function homesteadModels(m) {
     .box(7, 6, 0, 8, 7, 0, 0xa8b0b8).set(1, 2, 0, 0xf2c94c).set(4, 2, 0, 0xf2c94c), 0.1);
   add('parcel', new Vox().box(0, 0, 0, 5, 3, 4, (x, y, z) => ((x + z) % 3 ? 0xc9a56a : 0xb9955a))
     .box(0, 0, 2, 5, 3, 2, 0x8a5a34).box(2, 0, 0, 3, 3, 4, 0x8a5a34).box(2, 4, 2, 3, 4, 2, 0xb8433a), 0.1);
+  // a rolled map: a scroll of old paper tied with red cord, and a cross inked on it
+  add('treasure_map', new Vox().box(0, 0, 0, 7, 2, 2, (x, y, z) => ((x + y) % 3 ? 0xdcc690 : 0xcdb67d))
+    .box(0, 0, 0, 0, 2, 2, 0x8a5a34).box(7, 0, 0, 7, 2, 2, 0x8a5a34).box(3, 0, 0, 3, 2, 2, 0xb8433a).set(5, 3, 1, 0xb8433a), 0.1);
   const hull = () => new Vox().box(-5, 1, -2, 5, 1, 2, oak).box(-5, 2, -2, 5, 3, -2, honey)
     .box(-5, 2, 2, 5, 3, 2, honey).box(-5, 2, -1, -5, 3, 1, oak);
   add('hull', hull());

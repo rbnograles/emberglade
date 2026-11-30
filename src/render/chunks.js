@@ -265,21 +265,33 @@ export class Chunks {
       }
     }
     // dug or filled ground: the land itself is drawn again
-    for (const key of this.groundDirty) {
-      const c = this.map.get(key);
-      if (!c) continue;
+    this.redraw(this.groundDirty, ccx, ccz, start, ms, (c) => {
       const built = this.buildTerrain(c.cx, c.cz);
       for (const part of ['terrain', 'water', 'lava']) c[part].geometry.dispose();
       c.terrain.geometry = built.land;
       c.water.geometry = built.water;
       c.lava.geometry = built.lava;
-    }
-    this.groundDirty.clear();
-    for (const key of this.dirty) {
+    });
+    this.redraw(this.dirty, ccx, ccz, start, ms, (c) => this.buildObjects(c));
+  }
+
+  // Draw again the chunks named in `keys`, taking each out of it once done. Those round the player go
+  // at once, so an edit shows the moment it is made; the rest nearest first, only while the frame
+  // still has time (ms after start), so a change across the whole land (a morning's crops, rain on
+  // every plot) is spread over a few frames instead of stalling one.
+  redraw(keys, ccx, ccz, start, ms, build) {
+    const todo = [];
+    for (const key of keys) {
       const c = this.map.get(key);
-      if (c) this.buildObjects(c);
+      if (c) todo.push([Math.max(Math.abs(c.cx - ccx), Math.abs(c.cz - ccz)), key, c]);
+      else keys.delete(key); // let go since: nothing to draw
     }
-    this.dirty.clear();
+    todo.sort((a, b) => a[0] - b[0]);
+    for (const [ring, key, c] of todo) {
+      if (ring > 1 && performance.now() - start >= ms) break;
+      build(c);
+      keys.delete(key);
+    }
   }
 
   create(cx, cz) {
@@ -438,6 +450,9 @@ export class Chunks {
           const model = M.get(obj.open === true ? 'door_open' : 'door_closed');
           if (rotation === 1) list.push({ m: model, x: x + 1, y, z, rot: 3 });
           else list.push({ m: model, x, y, z });
+        } else if (obj.t === 'lostbag') {
+          // the dropped pack is the bag that was worn, standing where it fell
+          add(M.has('lostbag@' + obj.bag) ? 'lostbag@' + obj.bag : 'lostbag', { rot: (hash2(x, z, 91) * 4) | 0 });
         } else if (obj.placed && obj.t !== 'flower') {
           const built = flush(obj.t) && !tile.water ? { sides: sidesOf(x, z, 0), coverTop: lidded(x, z, 0) } : {};
           add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });

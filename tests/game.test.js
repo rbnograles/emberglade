@@ -6,7 +6,7 @@ import { OBJECTS } from '../src/world/objects.js';
 import { BIOMES, SHORE } from '../src/world/biomes.js';
 import { Inventory } from '../src/game/inventory.js';
 import { RECIPES, matchRecipe, ingredients, layout } from '../src/game/crafting.js';
-import { ITEMS } from '../src/game/items.js';
+import { ITEMS, ARMOR_SLOTS } from '../src/game/items.js';
 import { Goals, GOALS } from '../src/game/goals.js';
 import { tickSurvival, eat } from '../src/game/survival.js';
 import { Game } from '../src/game/game.js';
@@ -1046,8 +1046,7 @@ describe('game rules', () => {
     const { x, z } = p.lost;
     const bag = g.world.get(x, z);
     expect(bag.t).toBe('lostbag');
-    g.primary(x, z); // cannot be broken while full
-    expect(g.world.get(x, z)).toBe(bag);
+    expect(bag.bag).toBe(undefined); // no bag was worn: a plain pack
     const view = new Inventory(0, bag.items);
     view.moveTo(0, g.inv);
     view.moveTo(1, g.inv);
@@ -1056,6 +1055,78 @@ describe('game rules', () => {
     g.primary(x, z);
     expect(g.world.get(x, z)).toBe(null);
     expect(p.lost).toBe(null);
+  });
+
+  it('drops a pack that looks like the worn bag, and Take takes all of it back', () => {
+    const g = newGame();
+    const p = g.player;
+    g.armor.slots[ARMOR_SLOTS.indexOf('back')] = { id: 'trail_pack', n: 1 };
+    g.updateCapacity();
+    g.inv.slots[10] = { id: 'wood', n: 12 };
+    g.inv.slots[25] = { id: 'coal', n: 3 }; // a slot only the bag gives
+    Object.assign(p, { x: 6.5, z: 6.5 });
+    g.hurt(99);
+    const { x, z } = p.lost;
+    expect(g.world.get(x, z)).toMatchObject({ t: 'lostbag', bag: 'trail_pack' });
+    expect(g.armor.slots[ARMOR_SLOTS.indexOf('back')].id).toBe('trail_pack'); // the bag itself stays on your back
+    const opened = [];
+    g.on((type, e) => type === 'open' && opened.push(e));
+    g.interact(x, z); // Use: Take
+    expect(g.inv.count('wood')).toBe(12);
+    expect(g.inv.count('coal')).toBe(3);
+    expect(g.world.get(x, z)).toBe(null);
+    expect(p.lost).toBe(null);
+    expect(opened).toEqual([]); // all of it fitted, so nothing to choose from
+  });
+
+  it('leaves one worn armour piece in the pack when you faint, never the bag', () => {
+    const g = newGame();
+    const p = g.player;
+    const HEAD = ARMOR_SLOTS.indexOf('head'), BODY = ARMOR_SLOTS.indexOf('body'), FEET = ARMOR_SLOTS.indexOf('feet');
+    const BACK = ARMOR_SLOTS.indexOf('back');
+    g.armor.slots[HEAD] = { id: 'iron_helmet', n: 1, d: 40 };
+    g.armor.slots[BODY] = { id: 'iron_chestplate', n: 1 };
+    g.armor.slots[FEET] = { id: 'iron_boots', n: 1 };
+    g.armor.slots[BACK] = { id: 'trail_pack', n: 1 };
+    g.updateCapacity();
+    Object.assign(p, { x: 6.5, z: 6.5 });
+    const seen = [];
+    g.on((type, e) => type === 'toast' && seen.push(e));
+    g.hurt(999); // nothing in the pack: the armour alone is reason enough to leave one
+    const left = [HEAD, BODY, FEET].filter((i) => !g.armor.slots[i]);
+    expect(left).toHaveLength(1);
+    expect(g.armor.slots[BACK].id).toBe('trail_pack');
+    const bag = g.world.get(p.lost.x, p.lost.z);
+    const shed = bag.items.filter(Boolean);
+    expect(shed).toHaveLength(1);
+    expect(shed[0].id).toMatch(/^iron_/);
+    if (shed[0].id === 'iron_helmet') expect(shed[0].d).toBe(40); // it keeps its wear
+    expect(seen.some((t) => t.text.includes(`your ${ITEMS[shed[0].id].name.toLowerCase()}`))).toBe(true);
+  });
+
+  it('keeps every armour piece on when the rules keep the pack', () => {
+    const g = newGame();
+    g.rules.keepPack = true;
+    const HEAD = ARMOR_SLOTS.indexOf('head');
+    g.armor.slots[HEAD] = { id: 'iron_helmet', n: 1 };
+    Object.assign(g.player, { x: 6.5, z: 6.5 });
+    g.hurt(999);
+    expect(g.armor.slots[HEAD].id).toBe('iron_helmet');
+    expect(g.player.lost).toBeFalsy();
+  });
+
+  it('takes what fits from a dropped pack and opens it on the rest', () => {
+    const g = newGame();
+    const items = Array(27).fill(null);
+    items[0] = { id: 'wood', n: 5 };
+    g.world.set(3, 3, { t: 'lostbag', placed: true, items });
+    g.player.lost = { x: 3, z: 3 };
+    for (let i = 0; i < g.inv.limit; i++) g.inv.slots[i] = { id: 'stone_axe', n: 1 }; // nowhere to put it
+    const opened = [];
+    g.on((type, e) => type === 'open' && opened.push(e));
+    g.primary(3, 3); // Tool: Take
+    expect(g.world.get(3, 3).items[0]).toEqual({ id: 'wood', n: 5 });
+    expect(opened).toEqual([{ what: 'chest', x: 3, z: 3, l: 0 }]);
   });
 
   it('tracks the later goals', () => {

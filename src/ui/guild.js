@@ -46,7 +46,7 @@ export function stateOf(game, q) {
   return q.type === 'deliver' ? `Carry it to ${q.toName}` : q.type === 'track' ? 'Follow the map' : game.quests.ready(q) ? 'Done' : `${done}/${of}`;
 }
 
-// A modal window built afresh by draw() after every click (the guild's, an Elder's, and the job menu).
+// A modal window built afresh by draw() after every click (the guild's, an Elder's, the job menu and Hesper's).
 export function windowed(cls, draw) {
   document.querySelector('dialog.guild-window')?.remove();
   const dialog = el('dialog', 'relocation trade guild-window ' + cls);

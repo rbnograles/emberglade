@@ -100,6 +100,8 @@ export class Minimap {
     const home = g.wakeCheckpoint();
     this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a');
     if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a');
+    const camp = g.story.campMark();
+    if (camp) this.marker(camp.x, camp.z, '#e8a24a'); // on the map, or pinned at the rim when far off
     for (const q of g.quests.list) if (q.x !== undefined) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', true); // shown at the rim when far off
     if (g.guide?.mark) this.marker(g.guide.mark.x, g.guide.mark.z, g.guide.mark.color); // the job being followed: on the map or at its rim
     for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b');

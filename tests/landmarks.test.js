@@ -48,7 +48,7 @@ describe('landmarks', { timeout: 30000 }, () => {
     const { g, lm } = find('wreck');
     expect(lm.name).toBe('Shipwreck');
     expect(g.floorAt(lm.x, lm.z)).toBe('wood_floor');
-    expect(g.object(lm.x - 1, lm.z)?.t).toBe('chest');
+    expect(g.object(lm.x - 1, lm.z)?.t).toBe('treasure_chest');
     for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) expect(g.tile(lm.x + dx, lm.z + dz).water).toBe(false);
     const near = g.landmarksNear(lm.x, lm.z, 5);
     expect(near).toContain(lm);
@@ -96,7 +96,7 @@ describe('landmarks', { timeout: 30000 }, () => {
     expect(at(-4, 0, 4).obj.t).toBe('stone_wall');
     expect(at(0, 4).roof).toMatch(/_peak_0$/); // the porch
     const ruin = find('ruin');
-    expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 1).obj.t).toBe('chest');
+    expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 1).obj.t).toBe('treasure_chest');
     expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 2)).toBe(null);
   });
 

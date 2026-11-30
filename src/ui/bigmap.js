@@ -782,6 +782,8 @@ export class BigMap {
     const guided = [this.survey, g.guide?.mark].filter((s) => s?.x !== undefined);
     for (const q of g.quests.list) if (q.x !== undefined && !guided.some((s) => s.x === q.x && s.z === q.z)) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', q.type === 'hunt' ? `Lair: ${q.name}` : q.type === 'track' ? 'Trail' : `Parcel for ${q.toName}`, true);
     this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
+    const camp = g.story.campMark();
+    if (camp) this.marker(camp.x, camp.z, '#e8a24a', "Hesper's camp");
     const home = g.wakeCheckpoint();
     if (home.kind !== 'start') this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind]);
     this.marker(g.gen.frostCentre.x, g.gen.frostCentre.z, '#bfe6f5', 'Frozen Wastes');
@@ -805,7 +807,7 @@ export class BigMap {
       // lighthouses, ruined towers and piers, in teal
       for (const lm of g.gen.landmarksNear(this.cx, this.cz, Math.min(800, Math.hypot(reachX, reachZ)))) { // planned once each: not a whole continent at a time
         if (Math.abs(lm.x - this.cx) > reachX || Math.abs(lm.z - this.cz) > reachZ) continue;
-        this.marker(lm.x, lm.z, '#5fd0c4', lm.name);
+        this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? 'Restored Tower' : lm.name);
       }
     }
     // the job being followed, and the place a job was looked up for: a whole country gets a ring
@@ -815,7 +817,7 @@ export class BigMap {
       if (s.area) this.ring(s.x, s.z, s.color ?? '#ffd24a');
       this.marker(s.x, s.z, s.color ?? '#ffd24a', s.name, !!s.note);
     }
-    g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, 'Marker ' + (i + 1), true));
+    g.markers.forEach((m, i) => this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true));
     this.marker(p.x, p.z, '#ffffff', 'You');
   }
 }

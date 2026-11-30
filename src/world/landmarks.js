@@ -35,7 +35,8 @@ function lighthouse() {
   plan.at(0, 0).obj = placed('table');
   plan.up(0, 0, TOP).obj = placed('lantern');
   for (const [x, z] of [[1, 1], [-1, -1]]) plan.up(x, z, TOP).obj = placed('lamp');
-  plan.up(1, -1, TOP - 1).obj = placed('chest');
+  plan.up(-1, -1, TOP - 1).obj = placed('treasure_chest', { tier: 2 }); // off the tile where the stair below comes out
+  plan.up(-1, 1, TOP - 1).obj = placed('bed'); // the keeper's bed: sleeping here is safe
   return plan.cells;
 }
 
@@ -55,9 +56,23 @@ function ruin(rand) {
   // a stair to the one beam left, and the chest on it
   plan.at(1, 0).obj = placed('stone_stairs', { rotation: 3 });
   for (const [x, z] of [[1, -1], [0, -1], [0, 0], [-1, 0]]) plan.up(x, z, 1).floor = 'wood_floor';
-  plan.up(0, 0, 1).obj = placed('chest');
-  plan.at(0, 1).obj = placed('campfire');
+  plan.up(0, 0, 1).obj = placed('treasure_chest', { tier: 1 });
+  plan.at(0, 1).obj = placed('ruin_hearth'); // a cold hearth: lit again with stone and wood, it restores the tower
   plan.at(-1, 1).obj = placed('planter');
+  return plan.cells;
+}
+
+// The ruined tower as it was before it fell, with a hearth lit, a bed, a chest and lanterns: what the
+// player lays down in its place when they restore it (see Game.restoreRuin). Cells keyed "dx,dz" as in a plan.
+export function ruinWhole() {
+  const plan = new Plan(), TOP = 3;
+  roundTower(plan, 0, 0, 2, TOP, { wall: 'stone_wall', spire: 'spire_2', doors: [[0, 2, 0]] });
+  plan.at(-1, 1).obj = placed('campfire'); // beside the door's way in, not in it, and off the stairs and their feet
+  plan.up(0, 1, 1).obj = placed('bed'); // and the bed off the way from the first stair to the second
+  plan.up(1, 1, 1).obj = placed('chest');
+  plan.up(-1, 1, 1).obj = placed('lantern');
+  plan.up(1, 1, 2).obj = placed('lantern');
+  plan.up(-1, -1, TOP).obj = placed('lantern');
   return plan.cells;
 }
 
@@ -89,7 +104,7 @@ function wreck(rand) {
       if (edge && rand() > 0.3) c.obj = placed('wood_wall');
     }
   }
-  plan.at(-1, 0).obj = placed('chest');
+  plan.at(-1, 0).obj = placed('treasure_chest', { tier: 2 });
   plan.at(1, 0).obj = placed('fence');
   return plan.cells;
 }
@@ -110,6 +125,32 @@ function pier(d) {
   return plan.cells;
 }
 
+export const PORT_LENGTH = 12;
+const PORT_CHANCE = 0.16; // of the squares that hold no other landmark
+export const PORT_NAMES = ['Saltmere Quay', 'Gullhaven', 'Tidewick', 'Lanternport', 'Brinewharf', 'Driftmouth', 'Kelpmoor Landing', 'Anchorage Reach', 'Skerrymouth', 'Cormorant Quay'];
+
+// A port: a broad deck five wide out over the water, lanterns along its edge, a lantern at its end, a
+// boarded shed with crates in it, and a harbourmaster standing by the way down to the boats. `d` points
+// to sea. Returns the cells and where the harbourmaster stands ([dx, dz] from the anchor).
+function port(d) {
+  const plan = new Plan(), [dx, dz] = d, px = -dz, pz = dx;
+  const at = (i, w) => plan.at(dx * i + px * w, dz * i + pz * w);
+  for (let i = 0; i <= PORT_LENGTH; i++) for (let w = -2; w <= 2; w++) {
+    at(i, w).floor = 'wood_floor';
+    if (Math.abs(w) === 2 && i > 0 && i < PORT_LENGTH && i % 2 === 0) at(i, w).obj = placed('fence');
+  }
+  for (const [i, w] of [[2, 2], [2, -2], [PORT_LENGTH - 1, 2], [PORT_LENGTH - 1, -2]]) at(i, w).obj = placed('lantern');
+  at(PORT_LENGTH, 0).obj = placed('lantern');
+  // the shed, on the left of the deck: walls round three tiles, a gate onto the deck, crates inside
+  for (let i = 5; i <= 9; i++) for (let w = -2; w <= 0; w++) {
+    if (i > 5 && i < 9 && w === -1) continue; // inside
+    at(i, w).obj = placed(i === 7 && w === 0 ? 'gate' : 'wood_wall');
+  }
+  at(6, -1).obj = placed('chest');
+  at(8, -1).obj = placed('chest');
+  return { cells: plan.cells, spot: [dx * 3 + px, dz * 3 + pz] };
+}
+
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 // Is the ground within `r` of (x, z) land that is dry and close to level with the middle? -> its height or null
@@ -126,11 +167,17 @@ function level(natural, x, z, r, tolerance = 1) {
 // The landmark planned for one square of the landmark grid, or null.
 // `natural(x, z)`: the untouched terrain. `clear(x, z)`: no settlement near enough to crowd it.
 export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
-  if (hash2(cellX, cellZ, seed + 601) >= CHANCE) return null;
-  const roll = hash2(cellX, cellZ, seed + 602), kind = roll < 0.22 ? 'ruin' : roll < 0.4 ? 'cottage' : roll < 0.65 ? 'lighthouse' : roll < 0.83 ? 'pier' : 'wreck';
+  // The squares that have always held a landmark keep their kind and place. A port is only ever put in
+  // a square that had none, so that a world saved before ports is not moved about.
+  let kind;
+  if (hash2(cellX, cellZ, seed + 601) < CHANCE) {
+    const roll = hash2(cellX, cellZ, seed + 602);
+    kind = roll < 0.22 ? 'ruin' : roll < 0.4 ? 'cottage' : roll < 0.65 ? 'lighthouse' : roll < 0.83 ? 'pier' : 'wreck';
+  } else if (hash2(cellX, cellZ, seed + 607) < PORT_CHANCE) kind = 'port';
+  else return null;
   const x0 = cellX * LCELL + LMARGIN, span = LCELL - LMARGIN * 2;
   const pick = (n) => [x0 + Math.floor(hash2(cellX, cellZ, seed + 610 + n * 2) * span), cellZ * LCELL + LMARGIN + Math.floor(hash2(cellX, cellZ, seed + 611 + n * 2) * span)];
-  const names = { ruin: 'Ruined Tower', cottage: 'Cottage', lighthouse: 'Lighthouse', pier: 'Pier', wreck: 'Shipwreck' };
+  const names = { ruin: 'Ruined Tower', cottage: 'Cottage', lighthouse: 'Lighthouse', pier: 'Pier', port: 'Port', wreck: 'Shipwreck' };
   let n = 0;
   const rand = () => hash2(cellX * 5 + n, cellZ * 11 - n++, seed + 620);
   const make = (x, z, h, extra) => ({ kind, name: names[kind], x, z, h, key: cellX + ',' + cellZ, ...extra });
@@ -157,7 +204,7 @@ export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
     for (let q = 0; q < 4; q++) {
       const d = DIRS[(q + ((hash2(x, z, seed + 604) * 4) | 0)) % 4], [dx, dz] = d;
       let sea = true;
-      for (let i = 1; i <= (kind === 'pier' ? PIER_LENGTH + 1 : 3) && sea; i++) {
+      for (let i = 1; i <= (kind === 'pier' ? PIER_LENGTH + 1 : kind === 'port' ? PORT_LENGTH + 1 : 3) && sea; i++) {
         const t = natural(x + dx * i, z + dz * i);
         sea = t.water && t.salt;
       }
@@ -166,6 +213,10 @@ export function planLandmark(seed, cellX, cellZ, natural, clear = () => true) {
         // the deck runs out from the beach, three wide: the beach beside it must not be a wall of rock
         const cells = pier(d), tiles = new Set(cells.keys());
         return make(x, z, 0, { radius: PIER_LENGTH + 1, tiles, cells, dir: d, deck: true });
+      }
+      if (kind === 'port') {
+        const { cells, spot } = port(d), tiles = new Set(cells.keys());
+        return make(x, z, 0, { radius: PORT_LENGTH + 1, tiles, cells, dir: d, deck: true, spot, name: PORT_NAMES[(hash2(x, z, seed + 605) * PORT_NAMES.length) | 0] });
       }
       if (kind === 'wreck') {
         // lying on the beach, three tiles in from the water's edge

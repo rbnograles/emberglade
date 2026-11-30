@@ -56,6 +56,12 @@ export class Wildlife {
     return animal;
   }
 
+  // Every animal within `range` of the player, close enough to tend.
+  around(range = 1.2) {
+    const p = this.game.player;
+    return this.list.filter((a) => Math.hypot(a.x - p.x, a.z - p.z) <= range && Math.abs((a.y ?? this.game.ground(a.x, a.z)) - p.y) <= 2.2);
+  }
+
   near(x, z, range = 1.2) {
     const p = this.game.player;
     let best = null;

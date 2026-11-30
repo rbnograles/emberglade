@@ -75,7 +75,7 @@ export function secondaryVerb(def) {
   if (def.food) return 'Eat';
   if (def.armor || def.outfit) return 'Wear';
   if (def.flask) return 'Drink';
-  if (def.vehicle) return def.vehicle === 'boat' || def.vehicle === 'submarine' ? 'Launch' : def.frame ? 'Set down' : 'Park';
+  if (def.vehicle) return ['boat', 'cutter', 'galleon', 'submarine'].includes(def.vehicle) ? 'Launch' : def.frame ? 'Set down' : 'Park';
   if (def.roof) return 'Roof over';
   if (def.floor) return 'Lay floor';
   if (def.place) return 'Place';
@@ -351,9 +351,10 @@ export class Hud {
     // every castle that wants the player, with its stars
     const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.current;
     const wanted = g.law.list.map((w) => `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} is hunting you. Lie low, or pay ${g.law.fine(w.key)} coins to a soldier (F)|${g.law.seen(w.key) ? 'hunted' : 'lying low'}`);
-    const lines = [...(dis ? [`Disaster|The ${dis.name} is attacking ${dis.placeName}. Defend it for a reward|defend`] : []), ...wanted, ...jobs.map((q) => {
+    const tale = g.story.hudLine(); // Hesper's story, above everything else under the goal
+    const lines = [...(tale ? [`${tale.who}|${tale.what}|${tale.state}`] : []), ...(dis ? [`Disaster|The ${dis.name} is attacking ${dis.placeName}. Defend it for a reward|defend`] : []), ...wanted, ...jobs.map((q) => {
       const [done, of] = g.quests.progress(q);
-      const state = q.type === 'deliver' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
+      const state = q.type === 'deliver' || q.type === 'cargo' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
       const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
       // every job leads with its rank; a guild quest says so, and an Elder's chain names its story
       const who = `${jobRank(q)} · ${q.guild ? (q.trial ? 'Guild trial' : 'Guild') : q.elder ? q.title : `${q.giver}, ${q.village}`}`;
@@ -403,6 +404,8 @@ export class Hud {
       swim: 'Swimming: your energy drains. Hold Shift to dive',
       dive: 'Under water: watch your air. Space swims up',
       boat: 'Sailing. F to get off',
+      cutter: 'Sailing the cutter. F to get off',
+      galleon: 'Sailing the galleon: click to fire its guns. F to get off',
       submarine: 'Submarine: Shift dives, Space rises, F to get out',
       trail_cart: 'Driving the buggy. F to get off',
       motorbike: 'Riding the motorbike. F to get off',

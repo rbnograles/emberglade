@@ -6,6 +6,7 @@ import { ITEMS } from '../game/items.js';
 import { BIOMES } from '../world/biomes.js';
 import { WILDLIFE } from '../game/wildlife.js';
 import { iconURL } from './icons.js';
+import { blowText } from './creature-tip.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -189,7 +190,7 @@ export class Journal {
       }
       text.append(el('p', 'where', where));
       const stats = el('div', 'stats');
-      for (const [label, value] of [['Health', spec.hp], ['Blow', spec.damage], ['Pace', pace(spec.speed)], ['Size', spec.mythic || spec.wanderer || spec.denizen ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
+      for (const [label, value] of [['Health', spec.hp], ['Blow', blowText(kind, this.game.rules)], ['Pace', pace(spec.speed)], ['Size', spec.mythic || spec.wanderer || spec.denizen ? bulk(spec.size) : spec.size > 1.1 ? 'Large' : 'Small'], ['Slain', j.slain[kind] ?? 0]]) {
         const s = el('span');
         s.append(el('b', '', String(value)), el('small', '', label));
         stats.append(s);

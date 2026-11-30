@@ -9,6 +9,7 @@ const TRAIL = 3; // width of a route, in tiles
 const LANDING = 5; // level tiles at the top of a route
 const RIM = 10; // how far in from a route the rock is left whole
 const SKIRT = 6; // tiles around a landform that still count as its country
+const CHAMBER_VEIN = 0.075, CHAMBER_ZONE = 0.3, CHAMBER_RISE = 5; // a chamber: the passage noise taken this wide where a slower noise passes the zone line, and roofed up to this many half-tiles higher
 
 // One possible landform per square of `cell` tiles, so two of a kind never overlap.
 //   r, h       smallest and largest radius and height
@@ -369,9 +370,14 @@ export class Landforms {
       // caves: winding passages at ground level through any rock tall enough to hold them
       const s = this.world.seed;
       const vein = Math.abs(fbm(x / 45, z / 45, s + 85, 2));
-      if (vein < 0.03 && fbm(x / 260, z / 260, s + 86, 2) > 0) {
-        const roof = ground + 3 + half(2 * (1 - vein / 0.03));
-        if (rock >= roof + 2) return { land, biome, ...settle(base.h, [...slabs, [roof, rock]], base.water) };
+      if (vein < CHAMBER_VEIN && fbm(x / 260, z / 260, s + 86, 2) > 0) {
+        // where a slower noise is high the passage opens into a chamber: wider, and roofed higher
+        const room = this.world.chambers?.() !== false && fbm(x / 80, z / 80, s + 87, 2) > CHAMBER_ZONE;
+        const limit = room ? CHAMBER_VEIN : 0.03;
+        if (vein < limit) {
+          const roof = ground + 3 + half((room ? CHAMBER_RISE : 2) * (1 - vein / limit));
+          if (rock >= roof + 2) return { land, biome, cave: room ? 'chamber' : 'passage', ...settle(base.h, [...slabs, [roof, rock]], base.water) };
+        }
       }
       return { land, biome, dry: true, ...settle(rock, slabs, false) };
     }

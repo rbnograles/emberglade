@@ -169,6 +169,8 @@ export function buildTerrain(gen, cx, cz) {
           const m = materialAt(seed, t, x, t.h - BLOCK, z);
           if (m !== 'turf') c = blockColour(m).map((v) => v * shade);
         }
+        // a cave floor is bare, darker stone, bluer in a chamber
+        if (t.cave && !changed(t)) c = c.map((v, i) => v * (t.cave === 'chamber' ? [0.42, 0.46, 0.55][i] : 0.55));
         // lava glows: it gets its own unlit layer just above the rock
         if (t.lava) {
           const g = [0, 1, 2].map((i) => LAVA[0][i] + (LAVA[1][i] - LAVA[0][i]) * k);
