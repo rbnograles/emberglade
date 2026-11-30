@@ -15,28 +15,29 @@ const RING = 40, RINGS = 60, REGION_TRIES = 1500;
 
 const fixed = (t, extra = {}) => ({ t, placed: true, fixed: true, ...extra });
 
-// Dry ground roughly level for `r` tiles round (x, z): its height to half a block, or null.
+// Dry ground roughly level for `r` tiles round (x, z): its height to half a block, or null. The frozen
+// sea counts as ground when the middle stands on it too.
 function flat(gen, x, z, r = SITE_RADIUS) {
   const here = gen.natural(x, z);
   for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, -r], [0, r], [-r, 0], [r, 0]]) {
     const t = gen.natural(x + dx, z + dz);
-    if (t.water || t.lava || t.ice || Math.abs(t.h - here.h) > 1) return null;
+    if (t.water || t.lava || (t.ice && !here.ice) || Math.abs(t.h - here.h) > 1) return null;
   }
   return Math.max(0, Math.round(here.h * 2) / 2);
 }
 
-// Land a guardian can keep: its own country (or, `anywhere`, any plain dry land), open to the sky.
-// Canyon country is all landform ground, so only there may a site stand on it.
-function landFits(gen, biome, x, z, anywhere) {
-  const t = gen.natural(x, z);
-  if (t.water || t.lava || t.ice || t.shore || t.slabs || t.path || t.cave) return false;
+// Ground a guardian can keep (t: the natural tile there): its own country (or, `anywhere`, any plain
+// dry land), open to the sky. Canyon country is all landform ground, so only there may a site stand
+// on it; and the Frozen Wastes take in the frozen sea.
+function landFits(t, biome, anywhere) {
+  const frozen = t.ice && biome === 'winter' && !anywhere;
+  if (t.water || t.lava || (t.ice && !frozen) || t.shore || t.slabs || t.path || t.cave) return false;
   if (anywhere) return !t.land;
   return t.biome === biome && (!t.land || biome === 'canyon');
 }
 
-// Deep salt water, not boiling, with no land within twelve tiles.
-function seaFits(gen, x, z) {
-  const t = gen.natural(x, z);
+// Deep salt water (t: the natural tile at x, z), not boiling, with no land within twelve tiles.
+function seaFits(gen, t, x, z) {
   if (!t.water || !t.salt || t.boiling || t.bed > -6) return false;
   for (let dz = -12; dz <= 12; dz += 3) for (let dx = -12; dx <= 12; dx += 3) if (!gen.natural(x + dx, z + dz).water) return false;
   return true;
@@ -53,21 +54,21 @@ function makeSite(gen, id, x, z) {
   return { id, kind: 'twelve', name: TWELVE[id].seal, x, z, h, sea, radius: r, cells };
 }
 
-// The spots tried for one guardian, in order: inside its harsh region, or in widening rings round
-// `from` starting at its graded distance (from the camp itself once that distance is eased).
-function* spots(gen, id, place, ease, from) {
-  const harsh = HARSH[MYTHICS[id].biome], seed = gen.seed + 960 + place * 7 + ease * 131;
-  if (harsh && ease < 3) {
-    const c = harsh === 'frost' ? gen.frostCentre : gen.heatCentre, reach = gen.type[harsh] * 0.9;
-    for (let i = 0; i < REGION_TRIES; i++) {
-      const a = hash2(i, 1, seed) * Math.PI * 2, r = reach * Math.sqrt(hash2(i, 2, seed));
-      yield [Math.round(c.x + Math.cos(a) * r), Math.round(c.z + Math.sin(a) * r)];
-    }
-    return;
+// The spots tried, in order: seeded points inside a harsh region, or points on widening rings round
+// `from`, beginning `start` tiles out. Every guardian is offered the same points (only where each
+// begins differs), so the ground at each need be looked up only once for all twelve.
+function* regionSpots(gen, harsh) {
+  const c = harsh === 'frost' ? gen.frostCentre : gen.heatCentre, reach = gen.type[harsh] * 0.9;
+  const seed = gen.seed + (harsh === 'frost' ? 961 : 962);
+  for (let i = 0; i < REGION_TRIES; i++) {
+    const a = hash2(i, 1, seed) * Math.PI * 2, r = reach * Math.sqrt(hash2(i, 2, seed));
+    yield [Math.round(c.x + Math.cos(a) * r), Math.round(c.z + Math.sin(a) * r)];
   }
-  const start = ease >= 3 ? 0 : FIRST_FAR + STEP_FAR * place, turn = hash2(place, ease, seed) * Math.PI * 2;
-  for (let k = 0; k < RINGS; k++) {
-    const r = start + k * RING, n = Math.max(8, Math.round((2 * Math.PI * r) / RING));
+}
+function* ringSpots(gen, from, start) {
+  const turn = hash2(1, 2, gen.seed + 960) * Math.PI * 2, k0 = Math.ceil(start / RING);
+  for (let k = k0; k < k0 + RINGS; k++) {
+    const r = k * RING, n = Math.max(8, Math.round((2 * Math.PI * r) / RING));
     for (let i = 0; i < n; i++) {
       const a = turn + (i / n) * Math.PI * 2, x = Math.round(from.x + Math.cos(a) * r), z = Math.round(from.z + Math.sin(a) * r);
       if (Math.hypot(x - from.x, z - from.z) >= start) yield [x, z]; // never nearer than its grade allows
@@ -81,15 +82,24 @@ function* spots(gen, id, place, ease, from) {
 // from the camp), and a country missing from the world gives way to any dry land (or deep sea).
 export function planSites(gen, camp, clear = () => true) {
   const from = camp ?? { x: 0, z: 0 }, sites = new Map(), placed = [];
+  const seen = new Map(); // "x,z" -> the natural tile at a point tried: the twelve searches share them
+  const look = (x, z) => {
+    const k = x + ',' + z;
+    let t = seen.get(k);
+    if (!t) seen.set(k, (t = gen.natural(x, z)));
+    return t;
+  };
   TWELVE_ORDER.forEach((id, place) => {
-    const sea = !!MYTHICS[id].sea, biome = MYTHICS[id].biome;
+    const sea = !!MYTHICS[id].sea, biome = MYTHICS[id].biome, harsh = HARSH[biome];
     const apart = (x, z) => (!camp || Math.hypot(x - camp.x, z - camp.z) >= TWELVE_CLEAR.camp)
       && placed.every((s) => Math.hypot(x - s.x, z - s.z) >= TWELVE_CLEAR.sites);
     let spot = null;
     for (let ease = 0; ease <= 4 && !spot; ease++) {
       let found = false; // was any ground of its country met at all?
-      for (const [x, z] of spots(gen, id, place, ease, from)) {
-        if (sea ? !seaFits(gen, x, z) : !landFits(gen, biome, x, z, ease >= 4)) continue;
+      const tries = harsh && ease < 3 ? regionSpots(gen, harsh) : ringSpots(gen, from, ease >= 3 ? 0 : FIRST_FAR + STEP_FAR * place);
+      for (const [x, z] of tries) {
+        const t = look(x, z);
+        if (sea ? !seaFits(gen, t, x, z) : !landFits(t, biome, ease >= 4)) continue;
         found = true;
         if (!apart(x, z) || (!sea && ease < 1 && flat(gen, x, z) === null)) continue;
         if (gen.settlementAt(x, z) || gen.settlementsNear(x, z, TWELVE_CLEAR.settlements).length) continue;
