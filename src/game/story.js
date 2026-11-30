@@ -262,6 +262,12 @@ export class Story {
     return this.seen && c ? { x: c.x + 0.5, z: c.z + 0.5 } : null;
   }
 
+  // Where the big map shows her camp at all: as a question mark until it has been seen.
+  campPlace() {
+    const c = this.camp;
+    return c ? { x: c.x + 0.5, z: c.z + 0.5, seen: this.seen } : null;
+  }
+
   toJSON() {
     const { met, day, step, progress, opens, fainted, village, rumoured, seen, fresh, done } = this;
     return { met, day, step, progress: { ...progress }, opens, fainted, village, rumoured, seen, fresh, done };

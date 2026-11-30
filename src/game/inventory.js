@@ -1,14 +1,32 @@
 import { stackSize } from './items.js';
 
+export const CURRENCY = 'coin';
+
 // Fixed number of slots, each null or {id, n}. `slots` may be a shared array (chests).
+// `coins`, when a number, is a purse: coins added go there and take no slot (the player's own pack).
 export class Inventory {
-  constructor(size = 36, slots = null) {
+  constructor(size = 36, slots = null, coins = null) {
     this.slots = slots ?? Array(size).fill(null);
     this.limit = this.slots.length; // add() only fills slots below this (bags raise it; Infinity grows the list as needed)
+    this.coins = coins;
+    if (coins !== null) this.pocketCoins();
+  }
+
+  // Coins lying in slots (saves from before the purse) go into the purse.
+  pocketCoins() {
+    this.slots.forEach((s, i) => {
+      if (s?.id !== CURRENCY) return;
+      this.coins += s.n;
+      this.slots[i] = null;
+    });
   }
 
   // Adds up to n items; returns how many did not fit.
   add(id, n = 1) {
+    if (id === CURRENCY && this.coins !== null) {
+      this.coins += Math.max(0, n);
+      return 0;
+    }
     const max = stackSize(id);
     for (const s of this.slots.slice(0, this.limit)) {
       if (n <= 0) break;
@@ -31,6 +49,7 @@ export class Inventory {
   count(id) {
     let c = 0;
     for (const s of this.slots) if (s && s.id === id) c += s.n;
+    if (id === CURRENCY && this.coins !== null) c += this.coins;
     return c;
   }
 
@@ -38,6 +57,11 @@ export class Inventory {
 
   remove(id, n = 1) {
     if (!this.has(id, n)) return false;
+    if (id === CURRENCY && this.coins !== null) {
+      const take = Math.min(n, this.coins);
+      this.coins -= take;
+      n -= take;
+    }
     for (let i = this.slots.length - 1; i >= 0 && n > 0; i--) {
       const s = this.slots[i];
       if (s && s.id === id) {

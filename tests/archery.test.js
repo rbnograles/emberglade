@@ -151,6 +151,7 @@ describe('bows, the crossbow and arrows', () => {
     expect(assistTarget({ x: 0, z: 0 }, Math.PI / 2, [far, near, animal])).toBe(near); // a creature before an animal
     expect(assistTarget({ x: 0, z: 0 }, Math.PI / 2, [animal])).toBe(animal);
     expect(assistTarget({ x: 0, z: 0 }, -Math.PI / 2, [near, far])).toBeNull(); // behind
+    expect(assistTarget({ x: 0, z: 0 }, -Math.PI / 2, [far, near], 24, Math.PI)).toBe(near); // all the way round
     expect(inBody({ x: 5.2, y: 0.5, z: 0 }, near)).toBe(true);
     expect(inBody({ x: 5.2, y: 1.5, z: 0 }, near)).toBe(false);
   });
