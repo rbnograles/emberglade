@@ -176,7 +176,12 @@ export class Panels {
     }
 
     const head = el('header');
-    head.append(el('h2', '', 'Inventory'), el('span', 'count', `${inv.slots.filter(Boolean).length}/${game.capacity}`));
+    const purse = el('span', 'purse');
+    const coin = el('img');
+    coin.src = iconURL('coin');
+    purse.title = 'Glade coins: kept in your purse, they take no bag space';
+    purse.append(coin, String(inv.coins ?? 0));
+    head.append(el('h2', '', 'Inventory'), el('span', 'count', `${inv.slots.filter(Boolean).length}/${game.capacity}`), purse);
     const sort = el('button', 'chip', 'Sort');
     sort.addEventListener('click', () => game.sortInventory());
     head.append(sort);

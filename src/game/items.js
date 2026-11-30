@@ -129,7 +129,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   egg: { name: 'Farm egg', food: 2, hint: 'Cook at a campfire for a filling meal' },
   omelet: { name: 'Skillet omelet', food: 7 },
   fleece: { name: 'Wool', hint: 'From rams. Spin into fiber by hand, or use in warm gear' },
-  coin: { name: 'Glade coin', stack: 99, hint: 'Villagers buy and sell for these' },
+  coin: { name: 'Glade coin', stack: 99, hint: 'Currency. Kept in your purse, it takes no bag space' },
   feather: { name: 'Feather', hint: 'From hens and grouse. Balances a tool so it swings faster' },
   bone: { name: 'Bone', hint: 'From larger animals. Used in enhancements' },
   leather: { name: 'Leather', hint: 'Hide cured at a campfire. For armor and grips' },
