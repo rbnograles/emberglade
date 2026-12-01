@@ -2,6 +2,7 @@ import { ITEMS } from '../game/items.js';
 import { ROLES } from '../game/villagers.js';
 import { iconURL } from './icons.js';
 import { whereButton } from './where-button.js';
+import { createNpcBanner } from './npc-dialogue.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -67,8 +68,19 @@ function questBox(game, villager, delivered, draw) {
   return box;
 }
 
-// The trading window: the job a villager has for you, what they sell, what they will buy, and
-// your coins. It stays open across trades and redraws after each one.
+/**
+ * Opens an NPC villager or harbourmaster's RPG conversation, job, and trading modal.
+ *
+ * How: Renders a compact RPG portrait banner matching the villager's role alongside
+ * speech bubbles for story rumours (such as Hesper's camp direction or raid warnings),
+ * the villager's active job offer, and their buy/sell inventories.
+ * Why: Brings every village craftsperson, guard, and harbourmaster to life with
+ * illustrated RPG portraits while preserving instant redraws across trades.
+ * Benefits: Unified visual language between story conversations and everyday village life.
+ *
+ * @param {object} game - Active game instance.
+ * @param {object} villager - Villager entity (`id`, `name`, `role`, `village`).
+ */
 export function openTrade(game, villager) {
   document.querySelector('dialog.trade')?.remove();
   const dialog = el('dialog', 'relocation trade');
@@ -80,8 +92,15 @@ export function openTrade(game, villager) {
   const rumours = [game.story.rumour(villager), game.disasters.rumour(villager)].filter(Boolean);
   const draw = () => {
     const coins = game.inv.count('coin');
-    const head = el('header');
-    head.append(el('h1', '', `${villager.name} the ${role.title}`), el('span', 'where', villager.village));
+    const head = createNpcBanner({
+      name: villager.name,
+      role: villager.role,
+      title: role.title,
+      where: villager.village,
+      scene: 'village',
+      compact: true,
+      inline: true,
+    });
     const purse = el('p', 'purse');
     const coin = el('img');
     coin.src = iconURL('coin');
@@ -115,7 +134,7 @@ export function openTrade(game, villager) {
     });
     const foot = el('div', 'row-buttons');
     foot.append(close);
-    dialog.replaceChildren(head, ...rumours.map((r) => el('p', 'thanks', `"${r}"`)), purse, questBox(game, villager, delivered, draw), lists, foot);
+    dialog.replaceChildren(head, ...rumours.map((r) => el('p', 'rpg-quote-bubble thanks', `"${r}"`)), purse, questBox(game, villager, delivered, draw), lists, foot);
   };
   // typing and Esc stay in the window
   dialog.addEventListener('keydown', (e) => e.stopPropagation());
