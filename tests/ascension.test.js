@@ -408,7 +408,13 @@ function fightOnce(kind, level, actives) {
     g.tick(dt);
     t += dt;
     let d = Math.hypot(e.x - p.x, e.z - p.z);
-    if (d > reach * 0.8) {
+    // a slam or roar marked under the player (bossfight.js): out of the ring before it lands, as a player would
+    const ring = g.quakes.find((q) => Math.hypot(p.x - q.x, p.z - q.z) < q.r + 0.6);
+    if (ring) {
+      const rd = Math.hypot(p.x - ring.x, p.z - ring.z) || 1;
+      g.move(((p.x - ring.x) / rd) * 4.2 * dt, ((p.z - ring.z) / rd) * 4.2 * dt);
+      d = Math.hypot(e.x - p.x, e.z - p.z);
+    } else if (d > reach * 0.8) {
       g.move(((e.x - p.x) / d) * 4.2 * dt, ((e.z - p.z) / d) * 4.2 * dt);
       d = Math.hypot(e.x - p.x, e.z - p.z);
     }

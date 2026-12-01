@@ -44,8 +44,10 @@ describe('the tier ladder', () => {
   });
 
   it('gives the Twelve the health and blow of their region cap level, and the might of a guardian on top', () => {
-    expect(MYTHICS.griffin.hp).toBeGreaterThan(800);
-    expect(MYTHICS.griffin.hp).toBeLessThan(1500);
+    // about a thousand from its level and its guardian's might, then raised as a boss of the low
+    // levels is (the square root of greatToughness for the Twelve: about 2.1 at level 50)
+    expect(MYTHICS.griffin.hp).toBeGreaterThan(1800);
+    expect(MYTHICS.griffin.hp).toBeLessThan(3000);
     expect(MYTHICS.griffin.might * 3).toBeGreaterThan(15);
     expect(MYTHICS.dragon.hp).toBeGreaterThan(3.9e6);
     expect(MYTHICS.dragon.hp).toBeLessThan(4.1e6);

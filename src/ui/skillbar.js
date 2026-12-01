@@ -1,7 +1,7 @@
 // The skill bar: the nine actives chosen in the character sheet, on their keys, with their cooldowns
 // sweeping down and the ones there is not mana for dimmed. Pressing a slot readies it to aim.
 import { NODE, SKILL_SLOTS, branchOf } from '../game/skilltree.js';
-import { settings, keyName } from '../settings.js';
+import { settings, keyName, saveSettings } from '../settings.js';
 
 // A small line drawing for each kind of active, drawn in the colour of its branch.
 const GLYPHS = {
@@ -48,6 +48,19 @@ export function skillIcon(id) {
 
 export const SKILL_KEYS = Array.from({ length: SKILL_SLOTS }, (_, i) => 'skill' + (i + 1));
 
+// Which skill-bar slot a key casts, or -1. A slot's own key always casts it. With skills on the number
+// keys (settings.skillDigits, the toggle at the end of the desktop skill bar) 1 to 9 cast them too,
+// unless `hotbar` is set: Alt is held, or the inventory is open, and then a number picks the hotbar.
+export function skillSlotFor(code, { keys = settings.keys, digits = settings.skillDigits, hotbar = false } = {}) {
+  const own = SKILL_KEYS.findIndex((k) => keys[k] === code);
+  if (own >= 0) return own;
+  return digits && !hotbar && /^Digit[1-9]$/.test(code) ? Number(code.slice(5)) - 1 : -1;
+}
+
+// The key shown on a skill slot, and on a hotbar slot, for the way the keys are set now.
+export const skillKeyLabel = (i, { keys = settings.keys, digits = settings.skillDigits } = {}) => (digits ? String(i + 1) : keyName(keys[SKILL_KEYS[i]] ?? ''));
+export const hotbarKeyLabel = (i, { digits = settings.skillDigits } = {}) => (digits ? `Alt ${i + 1}` : String(i + 1));
+
 /**
  * Formats an active skill's full display name into a concise label that fits cleanly on mobile skill tiles.
  *
@@ -89,9 +102,10 @@ export class SkillBar {
    * @param {Object} game - Live game instance containing `progress`, `actives`, and `player`.
    * @param {HTMLElement} root - Container element to populate with skill slots.
    * @param {Function} cast - Callback `(slotIndex, pointerEvent)` invoked on `pointerdown`.
-   * @param {{ manaEl?: HTMLElement|null }} [options] - Optional element to display live mobile mana readout.
+   * @param {{ manaEl?: HTMLElement|null, onKeys?: Function|null }} [options] - Optional element to display live
+   * mobile mana readout; onKeys(digits), when given, adds the toggle that puts the skills on the number keys.
    */
-  constructor(game, root, cast, { manaEl = null } = {}) {
+  constructor(game, root, cast, { manaEl = null, onKeys = null } = {}) {
     this.game = game;
     this.root = root;
     this.manaEl = manaEl;
@@ -123,6 +137,24 @@ export class SkillBar {
         secs: b.querySelector('.secs'),
       };
     });
+    // the toggle at the end of the bar: cast the skills with 1 to 9, or with their own letter keys
+    this.digits = undefined;
+    if (onKeys) {
+      const t = document.createElement('button');
+      t.className = 'skill-keys-toggle';
+      t.innerHTML = '<b>1–9</b><small>keys</small>';
+      t.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.stopPropagation();
+        e.preventDefault();
+        settings.skillDigits = !settings.skillDigits;
+        saveSettings();
+        onKeys(settings.skillDigits);
+      });
+      t.addEventListener('mousedown', (e) => e.stopPropagation());
+      root.append(t);
+      this.toggle = t;
+    }
     const loop = () => {
       this.update();
       requestAnimationFrame(loop);
@@ -143,8 +175,22 @@ export class SkillBar {
         this.manaEl.textContent = manaText;
       }
     }
+    const digits = !!settings.skillDigits;
+    if (this.digits !== digits) {
+      // the keys changed: every slot's tip is written again, and the toggle shows the way they are now
+      this.digits = digits;
+      for (const s of this.slots) s.id = undefined;
+      if (this.toggle) {
+        this.toggle.classList.toggle('on', digits);
+        this.toggle.setAttribute('aria-pressed', String(digits));
+        this.toggle.setAttribute('aria-label', 'Cast skills with the number keys');
+        this.toggle.dataset.tip = digits
+          ? 'Skills are on 1–9, and Alt + 1–9 picks the hotbar. Click to put them back on their letter keys'
+          : 'Skills are on their letter keys. Click to cast them with 1–9 instead (the hotbar moves to Alt + 1–9)';
+      }
+    }
     this.slots.forEach((s, i) => {
-      const id = bar[i], keyText = keyName(settings.keys[SKILL_KEYS[i]] ?? '');
+      const id = bar[i], keyText = skillKeyLabel(i, { digits });
       if (s.key.textContent !== keyText) s.key.textContent = keyText;
       if (s.id !== id) {
         s.id = id;

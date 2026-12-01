@@ -443,6 +443,8 @@ export class Titles {
    * @returns {Array<{ id: string, unlocked: boolean, equipped: boolean, ...TitleDef }>}
    */
   catalogueList() {
+    // the equipped ones come first, in the player's own order (see move); the rest strongest first
+    const place = new Map([...this.equipped].map((id, i) => [id, i]));
     return Object.entries(TITLES)
       .map(([id, def]) => ({
         id,
@@ -452,9 +454,29 @@ export class Titles {
       }))
       .sort((a, b) => {
         if (a.equipped !== b.equipped) return a.equipped ? -1 : 1;
+        if (a.equipped) return place.get(a.id) - place.get(b.id);
         if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
         return b.power - a.power || compareRarity(b.rarity, a.rarity);
       });
+  }
+
+  /**
+   * Moves an equipped title `by` places in the player's own order of equipped titles (negative: earlier).
+   * The order is the order of `equipped`, which the save keeps as it is; a title newly equipped goes last.
+   *
+   * @param {string} id - An equipped title.
+   * @param {number} by - Places to move it.
+   * @returns {boolean} True if it moved.
+   */
+  move(id, by) {
+    const list = [...this.equipped], from = list.indexOf(id);
+    if (from < 0) return false;
+    const to = Math.max(0, Math.min(list.length - 1, from + Math.trunc(by)));
+    if (to === from) return false;
+    list.splice(to, 0, ...list.splice(from, 1));
+    this.equipped = new Set(list);
+    this.game.emit('title', { id });
+    return true;
   }
 }
 

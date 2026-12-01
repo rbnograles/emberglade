@@ -157,6 +157,20 @@ export function mightAt(level) {
 // times the row's health, times the might of their level.
 export const MYTHIC_HEALTH = 10, MYTHIC_SIZE = 3;
 
+// The great creatures fight as bosses (see bossfight.js), and below level 550 their health is raised
+// to keep them one. A character's blow climbs fast early on (Strength, a better blade, Armament Haki
+// from level 1) while mightAt climbs slowly, so a Legendary at the character's own level went down in
+// three to ten blows; with this it takes about thirty. [level, times], eased between, and none at all
+// from level 550, where the late-game fights were already balanced.
+const TOUGHNESS = [[1, 6], [100, 3.5], [200, 1.8], [400, 1.3], [550, 1]];
+export function greatToughness(level) {
+  if (level >= TOUGHNESS[TOUGHNESS.length - 1][0]) return 1;
+  let i = 0;
+  while (i < TOUGHNESS.length - 2 && level > TOUGHNESS[i + 1][0]) i++;
+  const [l0, a] = TOUGHNESS[i], [l1, b] = TOUGHNESS[i + 1], t = Math.max(0, (level - l0) / (l1 - l0));
+  return a * (b / a) ** t;
+}
+
 // What each tier asks of whoever fights it: the level at which it is a fair fight, and how much
 // tougher (hp) and harder-hitting (hit) it is than the rows say. A great creature's might is how many
 // times its blow lands on the player (never on villagers or walls). A creature with a level of its
@@ -267,7 +281,8 @@ for (const id of TWELVE_ORDER) {
 // The Twelve keep the 'mythical' tier across all 12 region caps (Lv 50–940); the other 24 country
 // bosses hold the 'legendary' tier (graded I–III by level) so every region has great-creature territories.
 export const MYTHICS = Object.fromEntries(ROWS.map(([id, name, biome, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: Math.round(hp * MYTHIC_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true,
+  // the Twelve have a guardian's might already (GUARDIAN_MIGHT), so only the square root of the toughness
+  hp: Math.round(hp * MYTHIC_HEALTH * KIND_MIGHT[id].hp * greatToughness(LEVELS[id]) ** (TWELVE[id] ? 0.5 : 1)), might: KIND_MIGHT[id].hit, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true,
   tier: TWELVE[id] ? 'mythical' : 'legendary', biome,
   ...(TWELVE[id] ? { twelve: true } : {}), ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
@@ -297,7 +312,7 @@ const WANDER_ROWS = [
     'Nothing else in the world is its equal', 'Older than the hearths and the keepers both. It was never finished, and it has not forgiven that.'],
 ];
 export const WANDERERS = Object.fromEntries(WANDER_ROWS.map(([id, , tier, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: Math.round(WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp), might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
+  hp: Math.round(WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp * (isGreat(tier) ? greatToughness(levelOf(id, tier)) : 1)), might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const WANDERER_LOOT = Object.fromEntries(WANDER_ROWS.map((r) => [r[0], r[10]]));
 // tier -> the wanderer of that tier
@@ -367,7 +382,7 @@ export const DENIZEN_HEALTH = 10;
 export const ROAM_BELOW = 30;
 for (const [id, , , level] of DENIZEN_ROWS) setLevel(id, level);
 export const DENIZENS = Object.fromEntries(DENIZEN_ROWS.map(([id, , biome, level, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist, denizen: true,
+  hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp * (ROAMING_DENIZENS.has(id) ? 1 : greatToughness(level))), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist, denizen: true,
   tier: ROAMING_DENIZENS.has(id) ? 'unique' : ABOMINATION_DENIZENS.has(id) ? 'abomination' : 'legendary', biome,
   ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));

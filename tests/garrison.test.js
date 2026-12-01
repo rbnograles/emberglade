@@ -223,7 +223,8 @@ describe('defending a castle from a breakout', () => {
     g.law.offend(st, 2);
     const { d, e } = begin(g, st);
     expect(d.place).toBe(st.key);
-    g.woundEnemy(e, e.hp * 0.4, null, 0, 0, 0, 0);
+    // two fifths of it, a blow at a time: no one blow takes more than its ceiling (bossfight.js)
+    for (let i = 0; i < 40 && d.dealt < ENEMY_KINDS[e.kind].hp * 0.4; i++) g.woundEnemy(e, e.hp * 0.4, null, 0, 0, 0, 0);
     expect(d.dealt).toBeGreaterThan(0);
     const coins = g.inv.count('coin'), [bounty] = BOUNTY[ENEMY_KINDS[e.kind].tier];
     e.hp = 0;

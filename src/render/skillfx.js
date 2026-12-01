@@ -18,6 +18,9 @@ const AURAS = {
   avatar: 0xffd24a, rally: 0x8be06a, bulwark: 0x7fb8ff, phoenix_heart: 0xff9a3a, ex_form: 0xf4d8ff,
   armament_haki: 0x9b2c5e,
 };
+// a great creature's blows to come (see bossfight.js): a slam round itself, a barrage where the player
+// stands, a roar's shockwave
+const QUAKE_LOOKS = { slam: 0xff4a2a, barrage: 0xff9a2a, roar: 0xd92b4b };
 const colourOf = (look, id) => LOOKS[look] ?? LOOKS[id] ?? (NODE[id] ? Number('0x' + branchOf(NODE[id]).colour.slice(1)) : 0xffffff);
 
 const ringGeometry = new THREE.RingGeometry(0.86, 1, 48);
@@ -49,6 +52,7 @@ export class SkillFx {
     this.rings = []; // spreading rings: { mesh, life, span, size }
     this.bolts = new Map(); // skill shot -> its mesh
     this.marks = new Map(); // zone -> its ring on the ground (and a falling meteor)
+    this.quakeMarks = new Map(); // a great creature's slam or roar to come -> { ring, fill } on the ground
     this.flashes = []; // lightning: { line, life }
     this.aura = new THREE.Mesh(ringGeometry, glow(0xffffff, 0.6));
     this.aura.visible = false;
@@ -352,6 +356,25 @@ export class SkillFx {
 
   event(type, d) {
     const g = this.game, p = g.player, s = this.sparks;
+    if (type === 'quake') {
+      // a great creature's slam, barrage or roar lands: the ground bursts across the ring
+      const hex = QUAKE_LOOKS[d.look] ?? QUAKE_LOOKS.slam;
+      this.ring(d.x, d.z, d.r, hex, 0.5, d.y);
+      this.ring(d.x, d.z, d.r * 1.25, 0x5a4636, 0.75, d.y);
+      s.burst(d.x, d.y + 0.5, d.z, hex, Math.min(40, 12 + d.r * 2), 3 + d.r * 0.6);
+      for (let i = 0; i < 10; i++) {
+        const a = Math.random() * Math.PI * 2, r = Math.random() * d.r;
+        s.one('swirl', d.x + Math.cos(a) * r, d.y + 0.3, d.z + Math.sin(a) * r, 0x6a5a4c, { vy: 1.5 + Math.random() * 2, life: 1.2, size: 0.8 + Math.random() * 0.6, spin: 1 });
+      }
+      return;
+    }
+    if (type === 'bossrally') {
+      // it reaches a gate: a red flare round it, and embers thrown up as it gathers itself
+      const y = d.y ?? this.y(d.x, d.z);
+      this.ring(d.x, d.z, 3, QUAKE_LOOKS.roar, 0.6, y);
+      s.burst(d.x, y + 1.5, d.z, d.last ? 0xffd24a : QUAKE_LOOKS.roar, 30, 4.5);
+      return;
+    }
     if (type === 'skill') {
       const hex = colourOf(d.look, d.id), y = (p.y ?? this.y(p.x, p.z));
       if (d.kind === 'burst') {
@@ -553,6 +576,30 @@ export class SkillFx {
         const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
         this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 12, zone.z + Math.sin(a) * r, 0xff3a6a, { vy: -24, life: 0.4, size: 0.5, spin: 10 });
       }
+    }
+    // A great creature's slam, barrage or roar to come: a ring where it will land, always seen even
+    // through a hillside, and a disc filling it as the blow comes down. Out of the ring before it is full.
+    const quakes = g.quakes ?? [];
+    for (const [q, m] of this.quakeMarks) if (!quakes.includes(q)) {
+      this.drop([m.ring, m.fill], [m.ring.material, m.fill.material]);
+      this.quakeMarks.delete(q);
+    }
+    for (const q of quakes) {
+      let m = this.quakeMarks.get(q);
+      if (!m) {
+        const hex = QUAKE_LOOKS[q.look] ?? QUAKE_LOOKS.slam;
+        m = { ring: this.mesh(ringGeometry, glow(hex, 0.9)), fill: this.mesh(discGeometry, glow(hex, 0.2)) };
+        m.ring.material.depthTest = false;
+        m.ring.renderOrder = 7;
+        this.quakeMarks.set(q, m);
+      }
+      const k = 1 - Math.max(0, q.wait) / (q.span || 1);
+      m.ring.position.set(q.x, q.y + 0.16, q.z);
+      m.ring.scale.setScalar(q.r);
+      m.ring.material.opacity = 0.55 + 0.4 * Math.abs(Math.sin(clock * (7 + k * 16)));
+      m.fill.position.set(q.x, q.y + 0.12, q.z);
+      m.fill.scale.setScalar(Math.max(0.05, q.r * k));
+      m.fill.material.opacity = 0.16 + 0.3 * k;
     }
     // an aura round the character while a buff or ward lasts
     const buff = act.buffs[act.buffs.length - 1], py = p.y ?? this.y(p.x, p.z);

@@ -11,6 +11,7 @@ import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { Raids } from './raids.js';
 import { isGiant, giantStep, giantClear, giantFloor, giantAttackBreakLandscape, GIANT_REACH_HEIGHT } from './giants.js';
+import { guardBlow, furyPace, furySpeed, ceilingOf, GATES, RALLY_TIME, ROAR_WINDUP, ROAR_BLOW, ROAR_REACH, SLAM_EVERY, SLAM_WINDUP, SLAM_BLOW, SLAM_REACH } from './bossfight.js';
 import { sumGearStats, nextGearUpgrade, gearBonus, repairCost, planSetEquip } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
 import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
@@ -112,6 +113,8 @@ export const MAX_BREATH = 10;
 // combat mode: on by itself with every blow traded with a creature, a soldier or a hunted animal,
 // and off this many seconds after the last one
 export const COMBAT_HOLD = 6;
+// a great creature stays on the boss bar this many seconds after the last blow traded with it
+export const ENGAGED = 10;
 const BREATH_SECONDS = 26; // seconds of air on a full breath
 const SUFFOCATE_SECONDS = 1.2; // seconds per heart lost once the air is gone
 const SWIM_SECONDS = 30; // seconds of swimming on full energy before you start to drown
@@ -259,6 +262,8 @@ export class Game {
     this.seaTimer = 6;
     this.golemTimer = 8;
     this.projectiles = []; // whatever creatures throw, in flight: {x, z, y, vx, vy, vz, life, damage, shot, big}
+    // a great creature's slams and roars, marked on the ground until they land: {x, z, y, r, wait, span, by, blow, look}
+    this.quakes = [];
     // shots from castle towers and wall archers in flight: {kind: 'bolt' | 'ball' | 'arrow', x, y, z, vx, vy, vz,
     // target, life, hit, speed, splash, blast, arc, span, lift} (see updateDefences)
     this.bolts = [];
@@ -1933,9 +1938,17 @@ export class Game {
   // hunger and healing all count in them, so they matter as much at level 900 as at level 1.
   get heart() { return this.maxHealth / 10; }
   get needsScale() { return Math.max(0.2, 1 - this.effectiveStats.hardiness * 0.02 - (this.setPassive.needs ?? 0) - this.mod('needs')); }
-  get damageScale() {
+  get damageScale() { return this.strengthScale * (1 + this.damageBonus()); }
+  // Strength's part in a blow: four in a hundred more for every point.
+  get strengthScale() { return 1 + this.effectiveStats.strength * 0.04; }
+  // Every "+X% damage" a character has goes into one pool, added together rather than multiplied on
+  // one another: the tree's and the buffs' damage, Berserker's fury, a worn set's, and the melee or
+  // ranged bonus for a blow of that kind. Strength, the weapon, a creature's weakness, what counts
+  // against great creatures and critical hits still multiply. kind: 'melee', 'ranged' or null.
+  damageBonus(kind = null) {
     const fury = this.mod('fury') ? Math.max(0, 1 - this.player.health / this.maxHealth) * 0.5 : 0; // Berserker
-    return (1 + this.effectiveStats.strength * 0.04) * (1 + this.mod('damage') + fury) * (1 + (this.setPassive.damage ?? 0));
+    const own = kind === 'melee' ? this.mod('melee') : kind === 'ranged' ? this.mod('ranged') : 0;
+    return this.mod('damage') + fury + (this.setPassive.damage ?? 0) + own;
   }
   get speedScale() { return 1 + this.effectiveStats.agility * 0.01 + this.mod('speed'); }
   get critChance() { return limitMod('crit', this.effectiveStats.precision * 0.0025 + this.mod('crit'), this.progress.lifted); }
@@ -4212,7 +4225,7 @@ export class Game {
       if (e.poison > 0) {
         // venom or fire from an enhanced weapon: a point of damage a second, and the kill still counts
         e.poison -= dt;
-        e.hp -= dt;
+        this.harmEnemy(e, dt);
         if (e.hp <= 0) {
           this.killEnemy(e);
           continue;
@@ -4231,12 +4244,24 @@ export class Game {
         continue;
       }
       if (e.slow > 0) e.slow -= dt;
-      const pace = e.slow > 0 ? 0.5 : 1; // chilled creatures move at half speed
+      // a great creature fights as a boss (bossfight.js): each gate it has passed makes it faster on its
+      // feet and quicker to strike again, and it stands its ground while it winds up a slam or a roar
+      const great = isGreat(spec.tier), winding = e.windup > 0;
+      if (great) {
+        if (e.rally > 0) e.rally = Math.max(0, e.rally - dt);
+        if (e.engaged > 0) e.engaged = Math.max(0, e.engaged - dt);
+        if (winding) e.windup = Math.max(0, e.windup - dt);
+      }
+      const pace = (e.slow > 0 ? 0.5 : 1) * (great ? furySpeed(e) : 1); // chilled creatures move at half speed
+      const recover = great ? furyPace(e) : 1;
       e.cool -= dt;
       e.strike = Math.max(0, (e.strike ?? 0) - dt);
       // wild: it is charging at what it hunts, or has been unleashed (a giant on the rampage flattens the country)
       let mx = 0, mz = 0, knocked = false, wild = !!e.unleashed;
-      if (e.stun > 0) {
+      if (winding) {
+        // rearing up to slam or roar: it does not move, and nothing knocks it aside
+        e.stun = 0;
+      } else if (e.stun > 0) {
         // knocked back by a hit
         knocked = true;
         e.stun -= dt;
@@ -4256,7 +4281,7 @@ export class Game {
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
         if (d < 9 && e.cool <= 0 && this.canSee(e.x, e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, e.z, quarry.x, qy + 0.7, quarry.z)) {
-          e.cool = 2.6;
+          e.cool = 2.6 * recover;
           e.strike = 0.35;
           // Thrown from the creature's head, which on a big one is high up, and aimed down at the
           // quarry's chest. Each kind of shot has its own speed; the dragon breathes a fan of three.
@@ -4321,10 +4346,21 @@ export class Game {
       else e.y = this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y);
       e.moving = moved;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
+      // A giant after the player slams the ground every so often (see bossfight.js): round itself when it
+      // fights up close, under the player's feet when it spits. The ring shows where; step out of it.
+      if (giant && !e.disaster && hunting && !prey && d < 14 && !winding && e.stun <= 0 && !(e.fear > 0) && Math.abs(qy - e.y) <= GIANT_REACH_HEIGHT + 1) {
+        e.engaged = Math.max(e.engaged ?? 0, 1);
+        e.slamIn = (e.slamIn ?? SLAM_EVERY * (0.5 + Math.random() * 0.5)) - dt;
+        if (e.slamIn <= 0) {
+          e.slamIn = SLAM_EVERY * recover * (0.85 + Math.random() * 0.3);
+          if (spec.ranged) this.windUp(e, p.x, p.z, SLAM_REACH + 0.5, SLAM_WINDUP, SLAM_BLOW, 'barrage');
+          else this.windUp(e, e.x, e.z, hitBodyOf(e.kind).r + SLAM_REACH, SLAM_WINDUP, SLAM_BLOW, 'slam');
+        }
+      }
       // a creature cannot reach someone on another floor, or with rock between them
-      if (hunting && !spec.ranged && reach < strikeAt && e.cool <= 0 && e.stun <= 0 && (e.fear ?? 0) <= 0 &&
+      if (hunting && !spec.ranged && !winding && reach < strikeAt && e.cool <= 0 && e.stun <= 0 && (e.fear ?? 0) <= 0 &&
         (sea || (Math.abs(qy - e.y) <= (giant ? GIANT_REACH_HEIGHT : 1.1) && this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z)))) {
-        e.cool = 1.3;
+        e.cool = 1.3 * recover;
         e.strike = 0.35;
         const ax = quarry.x, az = quarry.z;
         if (prey) this.villagers.hurt(prey, spec.damage);
@@ -4540,7 +4576,7 @@ export class Game {
 
   // A shot from a tower or an archer lands. A great creature shrugs off most of it.
   defenderHit(e, amount, ux, uz) {
-    e.hp -= amount * (isGreat(ENEMY_KINDS[e.kind].tier) ? DEFENDER_SHARE : 1);
+    this.harmEnemy(e, amount * (isGreat(ENEMY_KINDS[e.kind].tier) ? DEFENDER_SHARE : 1));
     e.struck = (e.struck ?? 0) + 1; // the renderer flashes it red
     e.stun = Math.max(e.stun ?? 0, 0.3);
     e.kx = ux * 4;
@@ -4558,6 +4594,7 @@ export class Game {
     // struck by a creature (or its spit) inside a village or castle: its people come to help
     const attacker = this.enemies.includes(from) ? from : from?.by;
     if (attacker) this.villagers.rally(attacker);
+    if (attacker && isGreat(ENEMY_KINDS[attacker.kind]?.tier)) attacker.engaged = ENGAGED; // on the boss bar
     if (this.invulnerable || this.actives.immune) return;
     const p = this.player, v = this.vehicle;
     // a great creature's blows land with its might (see mythics.js); a creature's own, or its spit's
@@ -4622,7 +4659,7 @@ export class Game {
     const base = def?.weapon ?? (def?.tool === 'axe' || def?.tool === 'pickaxe' ? 2 : 1);
     const edge = this.held?.e;
     const bonus = edge === 'ember' ? 2 : edge === 'heavy' ? 1 : 0;
-    return (base + bonus) * (edge === 'keen' ? 1.25 : 1) * this.damageScale * (1 + this.mod('melee'));
+    return (base + bonus) * (edge === 'keen' ? 1.25 : 1) * this.strengthScale * (1 + this.damageBonus('melee'));
   }
 
   // Seconds between swings: a feather-balanced tool is quicker, and so are quick hands.
@@ -4739,6 +4776,12 @@ export class Game {
     if (e.weak > 0) amount *= WEAK_TAKES; // weakened by Conqueror's Haki
     const crit = !how.thorns && Math.random() < this.critChance;
     if (crit) amount *= 2 + this.mod('critDamage');
+    // a great creature is a boss: no one blow takes too much of it, and it rallies at its gates (bossfight.js)
+    const guard = great ? guardBlow(e, spec, amount) : null;
+    if (guard) {
+      amount = guard.taken;
+      e.engaged = ENGAGED;
+    }
     if (e.disaster) this.disasters.credit(Math.min(amount, Math.max(0, e.hp)));
     e.hp -= amount;
     e.struck = (e.struck ?? 0) + 1; // the renderer flashes it red
@@ -4757,9 +4800,78 @@ export class Game {
     // where it was struck: the side of its body facing the player, about the player's chest height
     const p = this.player, hb = hitBodyOf(e.kind), away = Math.hypot(p.x - e.x, p.z - e.z) || 1, side = Math.min(hb.r * 0.8, away);
     const at = { x: e.x + ((p.x - e.x) / away) * side, y: Math.max(e.y + 0.6, Math.min(e.y + hb.h * 0.75, p.y + 1.4)), z: e.z + ((p.z - e.z) / away) * side };
-    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), crit, amount, foe: e, boss: !!e.disaster, at });
+    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), crit, amount, foe: e, boss: !!e.disaster, at, ...(guard?.guarded ? { guarded: true } : {}) });
+    if (guard?.rally) this.rallyGreat(e);
     if (e.hp <= 0) this.killEnemy(e);
     return amount;
+  }
+
+  // Health a creature loses to something other than a blow: fire, venom, a tower's shot. A great one
+  // keeps its ceiling and its gates against these too (see bossfight.js). Returns what it lost.
+  harmEnemy(e, amount) {
+    const { taken, rally } = guardBlow(e, ENEMY_KINDS[e.kind], amount);
+    e.hp -= taken;
+    if (rally) this.rallyGreat(e);
+    return taken;
+  }
+
+  // A great creature reaches one of its gates: for a while it takes little from any blow, it roars,
+  // and a shockwave follows; from now on it comes on angrier (see bossfight.js).
+  rallyGreat(e) {
+    e.rally = RALLY_TIME;
+    e.stun = 0;
+    e.engaged = ENGAGED;
+    const last = (e.gate ?? 0) >= GATES.length;
+    this.emit('bossrally', { x: e.x, y: e.y, z: e.z, kind: e.kind, gate: e.gate, last });
+    this.toast(last ? `The ${LORE[e.kind]?.name ?? 'creature'} rallies in a last fury!` : `The ${LORE[e.kind]?.name ?? 'creature'} rallies!`);
+    if (isGiant(e.kind)) this.windUp(e, e.x, e.z, hitBodyOf(e.kind).r + ROAR_REACH, ROAR_WINDUP, ROAR_BLOW, 'roar');
+  }
+
+  // A great creature rears up to slam the ground (or roar) at (x, z): the ring is marked now and lands
+  // `wait` seconds later, for `blow` of its blows on whoever is still inside. It stands its ground meanwhile.
+  windUp(e, x, z, r, wait, blow, look) {
+    e.windup = Math.max(e.windup ?? 0, wait);
+    const q = { x, z, y: this.ground(x, z), r, wait, span: wait, by: e, kind: e.kind, blow, look };
+    this.quakes.push(q);
+    this.emit('windup', { x, z, r, look, kind: e.kind, wait });
+    return q;
+  }
+
+  // The slams and roars land: whoever is still inside the ring, and on about the same level, takes the
+  // blow. One whose creature has fallen or gone comes to nothing.
+  updateQuakes(dt) {
+    const p = this.player;
+    for (const q of [...this.quakes]) {
+      if (!this.enemies.includes(q.by)) {
+        this.quakes.splice(this.quakes.indexOf(q), 1);
+        continue;
+      }
+      if ((q.wait -= dt) > 0) continue;
+      this.quakes.splice(this.quakes.indexOf(q), 1);
+      const away = Math.hypot(p.x - q.x, p.z - q.z), inside = away <= q.r && Math.abs(p.y - q.y) <= GIANT_REACH_HEIGHT + 1;
+      if (inside) this.hurt(ENEMY_KINDS[q.kind].damage * q.blow * this.rules.enemyDamage, q.by);
+      this.emit('quake', { x: q.x, y: q.y, z: q.z, r: q.r, look: q.look, kind: q.kind, struck: inside });
+      if (away < q.r + 16) this.emit('tremor', { source: 'slam', x: q.x, y: q.y, z: q.z, intensity: inside ? 1 : 0.5 });
+    }
+  }
+
+  // The great creature the player is fighting, for the boss bar: the nearest that has traded blows with
+  // them lately or is close and after them. A raid's creature has its own bar (see disasters.js).
+  greatFoe() {
+    const p = this.player;
+    let best = null, near = Infinity;
+    for (const e of this.enemies) {
+      const spec = ENEMY_KINDS[e.kind];
+      if (!isGreat(spec.tier) || e.disaster || !(e.engaged > 0) || e.hp <= 0) continue;
+      const d = Math.hypot(e.x - p.x, e.z - p.z);
+      if (d < near && d < 60) [best, near] = [e, d];
+    }
+    if (!best) return null;
+    const spec = ENEMY_KINDS[best.kind];
+    return {
+      name: LORE[best.kind]?.name ?? best.kind, tier: spec.tier, rank: tierName(best.kind, spec.tier), level: levelOf(best.kind, spec.tier),
+      hp: Math.max(0, best.hp), max: spec.hp, gates: GATES, gate: best.gate ?? 0, rally: best.rally > 0, ceiling: ceilingOf(spec),
+    };
   }
 
   // A swing at one of the garrison of a castle that is out to get the player.
@@ -4795,7 +4907,7 @@ export class Game {
   }
 
   // What an arrow loosed with this much bow damage strikes for, with the arrow's own bonus.
-  arrowDamage(damage, id) { return damage * this.damageScale * (1 + this.mod('ranged')) + arrowBonus(id); }
+  arrowDamage(damage, id) { return damage * this.strengthScale * (1 + this.damageBonus('ranged')) + arrowBonus(id); }
 
   // An arrow leaves the quiver, unless the Fletcher keeps it or the quiver is endless.
   useArrow(slot) {
@@ -5301,6 +5413,7 @@ export class Game {
     this.encounters.step(this, dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
+    this.updateQuakes(dt);
     this.updateArrows(dt);
     this.updateShells(dt);
     this.updateDefences(dt);

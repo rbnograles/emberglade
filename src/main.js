@@ -64,7 +64,7 @@ import { inFront, tileGap } from './ui/use-target.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
 import { Resolution } from './render/resolution.js';
 import { SkillFx } from './render/skillfx.js';
-import { SkillBar, SKILL_KEYS } from './ui/skillbar.js';
+import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skillbar.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
@@ -237,8 +237,19 @@ scene.add(creatureMarker);
 
 const hud = new Hud(game);
 const bossBar = new BossBar(); // the raid boss's health, and the damage the player does
-// the nine actives chosen in the sheet, on their keys and tappable
-const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e));
+// The hotbar's slots show the key that picks them: 1 to 9, or Alt + 1 to 9 while the skills have the numbers.
+function labelHotbar() {
+  hud.slots.forEach((el, i) => (el.dataset.key = hotbarKeyLabel(i)));
+}
+labelHotbar();
+// the nine actives chosen in the sheet, on their keys and tappable; the toggle at its end puts them on 1 to 9
+const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e), {
+  onKeys: (digits) => {
+    labelHotbar();
+    sfx('ui');
+    game.toast(digits ? 'Skills on 1–9. Alt + 1–9 picks the hotbar' : 'Skills back on their letter keys. 1–9 picks the hotbar');
+  },
+});
 // on touch the same nine sit on a redesigned skill panel that swaps places with the action buttons; an empty slot opens the sheet
 const touchSkillBar = new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()), { manaEl: $('touch-mana') });
 const touchControls = $('touch-controls'), skillToggle = touchControls.querySelector('.mode-toggle');
@@ -391,6 +402,8 @@ game.on((type, data) => {
   else if (type === 'drink' && data.filled) setTimeout(() => sfx('drink'), 1050); // after the flask is filled
   else if (type === 'eat' || type === 'drink' || type === 'hurt' || type === 'break') sfx(type);
   else if (type === 'enemygone') sfx('gone');
+  else if (type === 'bossrally') sfx('roar'); // a great creature reaches a gate of its health
+  else if (type === 'windup' && data.look !== 'roar' && Math.hypot(data.x - p.x, data.z - p.z) < 40) sfx('draw'); // it rears up to slam
   else if (type === 'spit') sfx('pick');
   else if (type === 'bolt' && Math.hypot(data.x - p.x, data.z - p.z) < 45) sfx('pick'); // a tower looses
   else if (type === 'arrow' && Math.hypot(data.x - p.x, data.z - p.z) < 14) sfx('pick'); // an archer on the wall
@@ -537,7 +550,11 @@ game.on((type, data) => {
   }
   if (type === 'vehicle' || type === 'vehiclehit') hud.refresh(); // its meters move at once
   if (type === 'wanted') hud.refresh(); // a castle's stars rise or fall
-  if (type === 'title') hud.refresh(); // a title unlocked or equipped
+  if (type === 'title') {
+    // a title unlocked, equipped, shown or moved: saved at once, so a reload straight after keeps it
+    hud.refresh();
+    keep();
+  }
   if (type === 'hurt') {
     const flash = $('hurt');
     flash.style.transition = 'none';
@@ -809,10 +826,12 @@ addEventListener('keydown', (e) => {
   } else if (e.code === K.jobs) {
     toggleJobs(game);
     sfx('ui');
-  } else if (SKILL_KEYS.some((k) => K[k] === e.code)) {
-    beginAim(SKILL_KEYS.findIndex((k) => K[k] === e.code), null, e.code);
+  } else if (skillSlotFor(e.code, { hotbar: e.altKey || panels.open }) >= 0) {
+    // a skill's own key, or 1 to 9 with skills on the number keys (unless Alt is held or the pack is open)
+    beginAim(skillSlotFor(e.code, { hotbar: e.altKey || panels.open }), null, e.code);
   }
   else if (e.code.startsWith('Digit') && e.code !== 'Digit0') {
+    if (e.altKey) e.preventDefault(); // Alt + a number picks the hotbar while skills are on the numbers
     const slot = Number(e.code.slice(5)) - 1;
     // Over an inventory slot in the panel: put that item in this hotbar slot and equip it.
     if (panels.open && panels.hover !== null) game.equip(panels.hover, slot);

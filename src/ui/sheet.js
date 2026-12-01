@@ -6,7 +6,7 @@ import { STATS, MAX_LEVEL, xpToNext, HEALTH_PER_POINT } from '../game/progress.j
 import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, QUEST_ARTS, QUEST_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS } from './skillbar.js';
-import { settings, keyName } from '../settings.js';
+import { settings, keyName, saveSettings } from '../settings.js';
 import { TITLES, TITLE_RARITY, MAX_EQUIPPED_TITLES } from '../game/titles.js';
 
 const el = (tag, cls, text) => {
@@ -41,8 +41,9 @@ export class Sheet {
     this.tab = 'stats';
     this.branch = 'survivor';
     this.pick = 0; // the key of the skill bar the next active chosen goes on
-    this.titleFilter = 'all';
-    this.titleSearch = '';
+    // the Titles tab opens as it was last left, on this device (settings.titleView)
+    this.titleFilter = settings.titleView?.filter ?? 'all';
+    this.titleSearch = settings.titleView?.search ?? '';
     this.titleLimit = 60;
     // clicks inside the sheet never reach the world behind it
     for (const type of ['mousedown', 'mouseup', 'wheel', 'contextmenu']) this.root.addEventListener(type, (e) => e.stopPropagation());
@@ -425,6 +426,12 @@ export class Sheet {
    * - Instant feedback when equipping/unequipping titles (HUD badge and stats update immediately).
    * - Full transparency into stacked stat bonuses.
    */
+  // The Titles tab's filter and search, kept for the next time it opens (and the next page load).
+  keepTitleView() {
+    settings.titleView = { filter: this.titleFilter, search: this.titleSearch };
+    saveSettings();
+  }
+
   renderTitles(body) {
     const g = this.game, tm = g.titles;
     if (!tm) return;
@@ -527,6 +534,7 @@ export class Sheet {
       fb.addEventListener('click', () => {
         this.titleFilter = fId;
         this.titleLimit = 60;
+        this.keepTitleView();
         this.render();
       });
       filters.append(fb);
@@ -540,6 +548,7 @@ export class Sheet {
     search.addEventListener('input', (e) => {
       this.titleSearch = e.target.value;
       this.titleLimit = 60;
+      this.keepTitleView();
       this.render();
       // Keep focus on the search input after re-render
       const nextSearch = this.root.querySelector('.titles-search');
@@ -569,6 +578,7 @@ export class Sheet {
 
     const grid = el('div', 'titles-grid');
     const slice = filtered.slice(0, this.titleLimit);
+    const order = [...tm.equipped]; // the player's own order of what is equipped (tm.move)
 
     if (slice.length === 0) {
       grid.append(el('p', 'note', 'No titles match the current filter.'));
@@ -640,6 +650,18 @@ export class Sheet {
               this.render();
             });
             foot.append(showBtn);
+            // the player's own order of equipped titles: moved a place earlier or later, and saved
+            const at = order.indexOf(t.id);
+            for (const [by, label, tip] of [[-1, '◀', 'Move earlier'], [1, '▶', 'Move later']]) {
+              const mv = el('button', 'title-card-move', label);
+              mv.title = tip;
+              mv.setAttribute('aria-label', `${tip}: ${t.name}`);
+              mv.disabled = by < 0 ? at <= 0 : at >= order.length - 1;
+              mv.addEventListener('click', () => {
+                if (tm.move(t.id, by)) this.render();
+              });
+              foot.append(mv);
+            }
           }
         } else {
           const btn = el('button', 'title-card-btn locked', 'Locked');

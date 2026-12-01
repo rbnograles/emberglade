@@ -4,6 +4,7 @@
 import { NODE, atRank } from './skilltree.js';
 import { ENEMY_KINDS } from './game.js';
 import { isGreat, levelOf } from './mythics.js';
+import { ceilingOf, BURN_CEILING } from './bossfight.js';
 import { rangedOf, nextArrowSlot, shotPower, velocityAlong, ARROW_LIFE } from './archery.js';
 import { ITEMS } from './items.js';
 
@@ -105,7 +106,8 @@ export class Actives {
     dz /= len;
     if (!(dx || dz)) dz = 1;
     const at = Number.isFinite(aim.x) ? { x: aim.x, z: aim.z } : { x: p.x + dx * 6, z: p.z + dz * 6 };
-    const power = g.skillPower * (a.ranged ? 1 + g.mod('ranged') : 1);
+    // a bow skill's ranged bonus joins the damage pool (see damageBonus in game.js), not multiplies it
+    const power = g.skillPower * (a.ranged ? (1 + g.damageBonus('ranged')) / (1 + g.damageBonus()) : 1);
     const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r });
     if (ok === false) {
       if (person) person.aimed = wasAimed ?? 0;
@@ -390,7 +392,8 @@ export class Actives {
       else e.stun = Math.max(e.stun ?? 0, (stun ?? 0) * (great ? 0.5 : 1));
       if (slow) e.slow = Math.max(e.slow ?? 0, slow);
       if (fear) e.fear = Math.max(e.fear ?? 0, fear * (great ? 0.5 : 1));
-      if (burn && g.enemies.includes(e)) e.burn = { t: burn, dps: amount * BURN_SHARE };
+      // fire on a great creature burns no hotter than a share of the most one blow can take from it
+      if (burn && g.enemies.includes(e)) e.burn = { t: burn, dps: Math.min(amount * BURN_SHARE, ceilingOf(ENEMY_KINDS[e.kind]) * BURN_CEILING) };
     } else if (b.keeper && amount > 0) g.encounters.shot(g, b.keeper, amount);
     else if (b.animal && amount > 0) g.wildlife.hit(b.animal, amount, false);
     else if (b.soldier && amount > 0) g.woundSoldier(b.soldier, amount, kx, kz, { skill: true });
@@ -469,7 +472,7 @@ export class Actives {
       if (e.weak > 0) e.weak = Math.max(0, e.weak - dt);
       if (e.rage > 0) e.rage = Math.max(0, e.rage - dt);
       if (e.burn) {
-        e.hp -= e.burn.dps * dt;
+        g.harmEnemy(e, e.burn.dps * dt); // a great creature's gates hold against fire too
         if ((e.burn.t -= dt) <= 0) e.burn = null;
         if (e.hp <= 0) g.killEnemy(e);
       }

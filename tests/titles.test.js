@@ -384,3 +384,38 @@ describe('Title Effect System', () => {
     expect(fakeGame.titles.has('slay_sunscarab_1')).toBe(true);
   });
 });
+
+describe('the player\'s own order of equipped titles', () => {
+  it('keeps the order titles were equipped in, lets them be moved, and saves it', () => {
+    const game = new Game({ seed: 5 });
+    const tm = game.titles, ids = Object.keys(TITLES).slice(0, 6);
+    for (const id of ids) tm.unlock(id);
+    for (const id of [ids[4], ids[1], ids[3]]) tm.equip(id);
+    const equippedFirst = () => tm.catalogueList().filter((t) => t.equipped).map((t) => t.id);
+    expect(equippedFirst()).toEqual([ids[4], ids[1], ids[3]]);
+    // moved, and held at the ends
+    expect(tm.move(ids[3], -2)).toBe(true);
+    expect(equippedFirst()).toEqual([ids[3], ids[4], ids[1]]);
+    expect(tm.move(ids[3], -1)).toBe(false);
+    expect(tm.move(ids[1], 5)).toBe(false);
+    expect(tm.move(ids[0], 1)).toBe(false); // not equipped
+    tm.selectDisplayTitle(ids[4]);
+    // through a save, as the page reload does it
+    const again = new Game(JSON.parse(JSON.stringify(game.serialize())));
+    expect([...again.titles.equipped]).toEqual([ids[3], ids[4], ids[1]]);
+    expect(again.titles.catalogueList().filter((t) => t.equipped).map((t) => t.id)).toEqual([ids[3], ids[4], ids[1]]);
+    expect(again.titles.selectedTitleId).toBe(ids[4]);
+  });
+
+  it('tells the game at once, so the world is saved straight away', () => {
+    const game = new Game({ seed: 6 });
+    const ids = Object.keys(TITLES).slice(0, 3), heard = [];
+    for (const id of ids) game.titles.unlock(id);
+    game.on((type) => { if (type === 'title') heard.push(type); });
+    game.titles.equip(ids[0]);
+    game.titles.equip(ids[1]);
+    game.titles.move(ids[1], -1);
+    game.titles.selectDisplayTitle(ids[0]);
+    expect(heard.length).toBe(4);
+  });
+});

@@ -32,6 +32,10 @@ export const settings = {
   music: saved.music ?? 0.3,
   graphics: ['low', 'balanced', 'high'].includes(saved.graphics) ? saved.graphics : 'high',
   keys: { ...DEFAULT_KEYS, ...(saved.keys ?? {}) },
+  // the skills cast with 1 to 9 (and the hotbar picked with Alt + 1 to 9): the toggle on the skill bar
+  skillDigits: saved.skillDigits === true,
+  // how the Titles tab of the character sheet was last left: its filter and its search
+  titleView: { filter: typeof saved.titleView?.filter === 'string' ? saved.titleView.filter : 'all', search: typeof saved.titleView?.search === 'string' ? saved.titleView.search : '' },
   look: normalizeLook(saved.look), // the look a new character starts from: the last one made on this device
 };
 

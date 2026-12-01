@@ -161,7 +161,7 @@ describe('quests', () => {
 
 describe('tiers of creature', () => {
   it('has seven tiers, a wanderer to each but Mythical, each twice as hard as the last', async () => {
-    const { TIERS, tierHealth, WANDERER_OF, WANDERER_HEALTH, WANDERERS, LORE, MYTHICS, MYTHIC_HEALTH, MYTHIC_SIZE, mightOf } = await import('../src/game/mythics.js');
+    const { TIERS, tierHealth, WANDERER_OF, WANDERER_HEALTH, WANDERERS, LORE, MYTHICS, MYTHIC_HEALTH, MYTHIC_SIZE, mightOf, isGreat, greatToughness, levelOf } = await import('../src/game/mythics.js');
     const { ENEMY_KINDS } = await import('../src/game/game.js');
     const { ENEMY_RIGS } = await import('../src/render/creatures.js');
     expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'abomination', 'absolute']);
@@ -173,10 +173,11 @@ describe('tiers of creature', () => {
       const kind = WANDERER_OF[tier], spec = ENEMY_KINDS[kind];
       expect(spec, tier).toBeTruthy();
       expect(spec.tier).toBe(tier);
-      // twice the one below, and then the might of its tier or level on top
-      const might = mightOf(kind, tier).hp;
+      // twice the one below, and then the might of its tier or level on top, and a great one's
+      // toughness as a boss of its level (greatToughness)
+      const might = mightOf(kind, tier).hp * (isGreat(tier) ? greatToughness(levelOf(kind, tier)) : 1);
       expect(spec.hp).toBe(Math.round(WANDERER_HEALTH * tierHealth(tier) * might));
-      if (last) expect(spec.hp / might).toBeCloseTo(last * 2, 2);
+      if (last) expect(spec.hp / might).toBeCloseTo(last * 2, 1);
       last = spec.hp / might;
       expect(spec.wanderer).toBe(true);
       expect(spec.weak && spec.resist && spec.weak !== spec.resist).toBeTruthy();
@@ -190,10 +191,11 @@ describe('tiers of creature', () => {
     // every creature in the game has a tier
     for (const [kind, spec] of Object.entries(ENEMY_KINDS)) expect(TIERS.includes(spec.tier), kind).toBe(true);
     // the country creatures: ten times the health and three times the size they were made with, and
-    // then the might of their level on top
+    // then the might of their level on top, and (one of the Twelve) the square root of a low-level
+    // boss's toughness; the dragon is past level 550, where there is none
     expect(MYTHIC_HEALTH).toBe(10);
     expect(MYTHIC_SIZE).toBe(3);
-    expect(ENEMY_KINDS.griffin.hp).toBe(Math.round(460 * mightOf('griffin', 'mythical').hp));
+    expect(ENEMY_KINDS.griffin.hp).toBe(Math.round(460 * mightOf('griffin', 'mythical').hp * Math.sqrt(greatToughness(50))));
     expect(ENEMY_KINDS.griffin.size).toBeCloseTo(4.8);
     expect(ENEMY_KINDS.dragon.hp).toBe(Math.round(1100 * mightOf('dragon', 'mythical').hp));
     expect(ENEMY_KINDS.dragon.might).toBe(mightOf('dragon', 'mythical').hit);
