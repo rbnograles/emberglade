@@ -15,7 +15,7 @@ import { REGIONS, REGION_ORDER, regionBandText } from '../world/regions.js';
  * - Single source of truth for tier colors across the map canvas overlay, dividing borders, and legend.
  */
 
-export const TIER_FILL_ALPHA = 68; // ~27% opacity so terrain detail remains crisp underneath
+export const TIER_FILL_ALPHA = 54; // subtle translucent fill so terrain and coastlines stay crisp
 export const TIER_BORDER_ALPHA = 245; // high-contrast dividing lines between adjacent level tiers
 
 /**
@@ -123,4 +123,70 @@ export function tierLegendEntries() {
       color: tierHexColor(id),
     };
   });
+}
+
+/**
+ * Generates an `n x n` RGBA highlight overlay isolating a single hovered or selected region.
+ *
+ * How: Walks `regGrid` (`n * n` region indices) checking 4-connected neighbors (plus 2-step edge
+ * thickness) for pixels belonging to `activeIdx`. Boundary pixels get a bright gold/tier outline,
+ * interior pixels get a luminous highlight tint, and other regions optionally dim when `dimOthers` is set.
+ * Why: Produces an Assassin's Creed-style glowing country border and focus highlight when hovering
+ * or clicking a region on the world map.
+ * Benefits:
+ * - Computed purely from cached `regGrid` bytes without re-running world generation.
+ *
+ * @param {Uint8Array} regGrid - Flat `n * n` array of region indices (`0..11`).
+ * @param {number} n - Chunk sample resolution per side.
+ * @param {number} activeIdx - Target `REGION_ORDER` index to highlight.
+ * @param {boolean} [dimOthers=false] - Whether to softly dim non-selected regions.
+ * @returns {Uint8ClampedArray} `n * n * 4` RGBA pixel buffer.
+ */
+export function buildRegionHighlightPixels(regGrid, n, activeIdx, dimOthers = false) {
+  const out = new Uint8ClampedArray(n * n * 4);
+  const [r, g, b] = TIER_COLORS_BY_INDEX[activeIdx] ?? TIER_PALETTE.meadow;
+  for (let j = 0; j < n; j++) {
+    const row = j * n;
+    for (let i = 0; i < n; i++) {
+      const idx = row + i;
+      const p = idx * 4;
+      if (regGrid[idx] !== activeIdx) {
+        if (dimOthers) {
+          out[p] = 10;
+          out[p + 1] = 15;
+          out[p + 2] = 30;
+          out[p + 3] = 85;
+        }
+        continue;
+      }
+      const edge =
+        (i > 0 && regGrid[idx - 1] !== activeIdx) ||
+        (i + 1 < n && regGrid[idx + 1] !== activeIdx) ||
+        (j > 0 && regGrid[idx - n] !== activeIdx) ||
+        (j + 1 < n && regGrid[idx + n] !== activeIdx);
+      const thickEdge = !edge && (
+        (i > 1 && regGrid[idx - 2] !== activeIdx) ||
+        (i + 2 < n && regGrid[idx + 2] !== activeIdx) ||
+        (j > 1 && regGrid[idx - n * 2] !== activeIdx) ||
+        (j + 2 < n && regGrid[idx + n * 2] !== activeIdx)
+      );
+      if (edge) {
+        out[p] = 255;
+        out[p + 1] = 224;
+        out[p + 2] = 102;
+        out[p + 3] = 250;
+      } else if (thickEdge) {
+        out[p] = Math.min(255, Math.round((r + 255) * 0.5));
+        out[p + 1] = Math.min(255, Math.round((g + 224) * 0.5));
+        out[p + 2] = Math.min(255, Math.round((b + 102) * 0.5));
+        out[p + 3] = 200;
+      } else {
+        out[p] = r;
+        out[p + 1] = g;
+        out[p + 2] = b;
+        out[p + 3] = 76;
+      }
+    }
+  }
+  return out;
 }

@@ -2434,7 +2434,7 @@ function step(dt) {
   fish.update(dt, p.x, p.y, p.z);
   vehicles.update(clock);
   shellView.update();
-  bigmap.update();
+  bigmap.update(playerModel.facing);
   // weather: rain streaks over the view, and the water surface rises and falls a little
   // rain falls as real streaks with splashes; the tallest water is what a drop lands on
   rain.update(dt, game.raining, p.x, playerY, p.z, (x, z) => game.rainTop(x, z));

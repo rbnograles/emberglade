@@ -6,9 +6,10 @@ import {
 } from '../src/ui/map-tiles.js';
 import {
   TIER_BORDER_ALPHA, TIER_FILL_ALPHA, TIER_PALETTE,
-  tierHexColor, tierLegendEntries, tileRegionId, tileRegionIndex,
+  buildRegionHighlightPixels, tierHexColor, tierLegendEntries, tileRegionId, tileRegionIndex,
 } from '../src/ui/map-tiers.js';
 import { REGION_ORDER } from '../src/world/regions.js';
+import { EXPLORE_CELL, Game } from '../src/game/game.js';
 
 describe('world map chunk grid', () => {
   it('spans the same screen size at every level, sampling each tile once from 2 px per tile up', () => {
@@ -249,5 +250,45 @@ describe('world map level-tier overlay', () => {
     expect(fills).toBeGreaterThan(0);
     expect(borders).toBeGreaterThan(0);
     expect(fills + borders).toBe(a.n * a.n);
+    expect(a.regGrid).toBeInstanceOf(Uint8Array);
+    expect(a.regGrid.length).toBe(a.n * a.n);
+  });
+
+  it('builds per-country border highlights and optional dimming for unselected regions', () => {
+    const regGrid = new Uint8Array([
+      0, 0, 0, 1,
+      0, 0, 0, 1,
+      0, 0, 0, 1,
+      1, 1, 1, 1,
+    ]);
+    const hl = buildRegionHighlightPixels(regGrid, 4, 0, true);
+    expect(hl.length).toBe(4 * 4 * 4);
+    // (0, 0) is deep interior to region 0 -> fill alpha 76
+    expect(hl[3]).toBe(76);
+    // (1, 0) is 2 steps from region 1 at (3, 0) -> thick border alpha 200
+    expect(hl[(0 * 4 + 1) * 4 + 3]).toBe(200);
+    // (2, 0) borders region 1 at (3, 0) -> glowing gold border alpha 250
+    const edgeP = (0 * 4 + 2) * 4;
+    expect(hl[edgeP]).toBe(255);
+    expect(hl[edgeP + 1]).toBe(224);
+    expect(hl[edgeP + 3]).toBe(250);
+    // (3, 3) belongs to region 1 -> dimmed with alpha 85 when dimOthers is true
+    const dimP = (3 * 4 + 3) * 4;
+    expect(hl[dimP + 3]).toBe(85);
+  });
+
+  it('tracks explored fog-of-war cells around spawn, reveals on travel, and persists in saves', () => {
+    const g = new Game(null, { seed: 9, mode: 'story' });
+    expect(g.isExploredAt(g.player.x, g.player.z)).toBe(true);
+    const farX = g.player.x + EXPLORE_CELL * 12;
+    const farZ = g.player.z + EXPLORE_CELL * 12;
+    expect(g.isExploredAt(farX, farZ)).toBe(false);
+    expect(g.revealAround(farX, farZ, 1)).toBeGreaterThan(0);
+    expect(g.isExploredAt(farX, farZ)).toBe(true);
+
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    expect(Array.isArray(saved.explored)).toBe(true);
+    const loaded = new Game(saved);
+    expect(loaded.isExploredAt(farX, farZ)).toBe(true);
   });
 });

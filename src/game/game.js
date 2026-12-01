@@ -54,6 +54,7 @@ import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIR
 import { Titles, checkTitleUnlocks } from './titles.js';
 
 export const DAY_SECONDS = 480;
+export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
 const GEN_VERSION = 6; // bump when world generation changes shape, so old saves are moved to safe ground
 export const REACH = 3.5;
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
@@ -280,6 +281,8 @@ export class Game {
     const j = save?.journal ?? {};
     this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
     this.journalScan = 0;
+    // explored 128x128 sectors ("sx,sz") for the world-map fog-of-war overlay
+    this.explored = new Set(Array.isArray(save?.explored) ? save.explored : []);
     this.knock = null;
     this.combatTimer = 0; // seconds of combat mode left (see engage); not saved
     this.soaring = false; // flying on the wings of a full rank set of S or above (see physics); not saved
@@ -341,6 +344,8 @@ export class Game {
       this.player.x = this.player.spawn.x + 0.5;
       this.player.z = this.player.spawn.z + 0.5;
     }
+    this.revealAround(this.player.x, this.player.z, 2);
+    if (this.gen.camp) this.revealAround(this.gen.camp.x, this.gen.camp.z, 1);
     // A world saved under an older shape of the land may now have its player out at sea or inside a
     // mountain. Wake them at a fresh start instead; their inventory and progress come along.
     this.relocated = needsRelocation(save);
@@ -627,8 +632,73 @@ export class Game {
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
+      explored: [...this.explored],
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
+  }
+
+  /**
+   * Marks `EXPLORE_CELL` sectors within `radiusCells` of `(x, z)` as explored on the world map.
+   *
+   * How: Converts `(x, z)` to sector coordinates `(cx, cz)` divided by `EXPLORE_CELL` and adds all
+   * circularly within `radiusCells` into `this.explored`.
+   * Why: Powers the Assassin's Creed-style world-map fog-of-war so unexplored regions remain shrouded
+   * until the player travels there or restores a lookout tower.
+   * Benefits:
+   * - Lightweight integer-grid storage keeps save files compact even across huge journeys.
+   *
+   * @param {number} x - World X coordinate.
+   * @param {number} z - World Z coordinate.
+   * @param {number} [radiusCells=2] - Radius in `EXPLORE_CELL` sectors to reveal.
+   * @returns {number} Number of newly revealed sectors.
+   */
+  revealAround(x, z, radiusCells = 2) {
+    const cx = Math.floor(x / EXPLORE_CELL), cz = Math.floor(z / EXPLORE_CELL);
+    const r2 = radiusCells * radiusCells + 0.5;
+    let added = 0;
+    for (let dz = -radiusCells; dz <= radiusCells; dz++) {
+      for (let dx = -radiusCells; dx <= radiusCells; dx++) {
+        if (dx * dx + dz * dz > r2) continue;
+        const key = `${cx + dx},${cz + dz}`;
+        if (!this.explored.has(key)) {
+          this.explored.add(key);
+          added++;
+        }
+      }
+    }
+    return added;
+  }
+
+  /**
+   * Checks whether an `EXPLORE_CELL` sector `(sx, sz)` has been explored.
+   *
+   * How: Queries `this.explored.has(`${sx},${sz}`)`.
+   * Why: Fast O(1) lookup used by `BigMap.drawFog()` when rendering visible fog sectors.
+   * Benefits:
+   * - Zero string parsing or allocation per tile.
+   *
+   * @param {number} sx - Sector X index.
+   * @param {number} sz - Sector Z index.
+   * @returns {boolean} True if explored.
+   */
+  isExploredCell(sx, sz) {
+    return this.explored.has(`${sx},${sz}`);
+  }
+
+  /**
+   * Checks whether world coordinate `(x, z)` lies inside an explored sector.
+   *
+   * How: Floors `(x, z)` by `EXPLORE_CELL` and delegates to `isExploredCell()`.
+   * Why: Used by region labels, region cards, and markers to determine whether a spot is hidden by fog.
+   * Benefits:
+   * - Consistent fog boundary across terrain, labels, and markers.
+   *
+   * @param {number} x - World X coordinate.
+   * @param {number} z - World Z coordinate.
+   * @returns {boolean} True if explored.
+   */
+  isExploredAt(x, z) {
+    return this.isExploredCell(Math.floor(x / EXPLORE_CELL), Math.floor(z / EXPLORE_CELL));
   }
 
   // ---- vehicles ----
@@ -3596,6 +3666,7 @@ export class Game {
       }
     }
     this.gen.restored.add(lm.key);
+    this.revealAround(lm.x, lm.z, 5);
     this.gainXp(RUIN_XP);
     this.toast('The tower stands again. Its hearth is lit, and the night keeps its distance');
     this.emit('inv');
@@ -4030,6 +4101,8 @@ export class Game {
     // where the player has been goes in the journal too
     if ((this.journalScan -= dt) <= 0) {
       this.journalScan = 2;
+      const sight = this.vehicle && (VEHICLES[this.vehicle.kind]?.fly || !VEHICLES[this.vehicle.kind]?.land) ? 3 : 2;
+      this.revealAround(p.x, p.z, sight);
       const t = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
       const place = t.water && t.salt ? 'ocean' : t.biome;
       if (!this.journal.places.has(place)) {

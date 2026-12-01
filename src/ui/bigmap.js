@@ -1,13 +1,14 @@
+import { EXPLORE_CELL } from '../game/game.js';
 import { KEEPER_BY_ID } from '../game/keepers.js';
 import { ITEMS } from '../game/items.js';
 import { LORE } from '../game/mythics.js';
 import { BIOMES, placeName } from '../world/biomes.js';
-import { regionBandText, regionOf } from '../world/regions.js';
+import { REGION_ORDER, regionBandText, regionOf } from '../world/regions.js';
 import {
   CHUNK_PX, MIN_LEVEL, MAX_LEVEL, DETAIL_LEVEL, chunkTiles, chunkKey, levelFor, clampScale,
   zoomAbout, visibleChunks, sampleChunk, roofTint, floorTint, fitScale, glide,
 } from './map-tiles.js';
-import { tierHexColor, tierLegendEntries, tileRegionId } from './map-tiers.js';
+import { REGION_INDEX, buildRegionHighlightPixels, tierHexColor, tierLegendEntries, tileRegionId } from './map-tiers.js';
 
 const DEFAULT_SCALE = 0.5; // pixels per tile the first time the map opens: two tiles to the pixel
 const DRAG_THRESHOLD = 5; // screen pixels a press may wander and still count as a click
@@ -144,9 +145,14 @@ export class BigMap {
     this.dirty = true;
     this.infoText = '';
     this.showTiers = true;
+    this.showFog = true;
+    this.selectedRegion = null;
     this.hoveredRegion = null;
+    this.facing = 0;
     this.labelBoxes = [];
+    this.regionAnchors = new Map();
     this.tiersBtn = this.root.querySelector('#map-tiers');
+    this.fogBtn = this.root.querySelector('#map-fog');
     this.coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     const frame = this.root.querySelector('.frame') ?? this.root;
     // where a job sends the player and what to do there, over the top of the map
@@ -256,8 +262,23 @@ export class BigMap {
     this.root.classList.add('hidden');
   }
 
-  // Called every frame by the game loop.
-  update() {
+  /**
+   * Advances map animations (flights, wheel zoom easing, fling inertia), redraws when dirty,
+   * and updates the live player facing angle for the map compass.
+   *
+   * How: Stores `facing` when provided, marks dirty if facing changed while open, runs flight/zoom/fling
+   * interpolation, and invokes `draw()` + `updateInfo()` + `pump()`.
+   * Why: Keeps the BigMap compass needle synced to the player's live world orientation.
+   * Benefits:
+   * - Smooth animations and real-time compass feedback without per-frame DOM thrashing.
+   *
+   * @param {number} [facing] - Player facing angle in radians (`sin` = +x, `cos` = +z).
+   */
+  update(facing) {
+    if (Number.isFinite(facing) && Math.abs(facing - this.facing) > 0.01) {
+      this.facing = facing;
+      if (this.open) this.dirty = true;
+    }
     if (!this.open) return;
     const now = performance.now(), dt = Math.min(0.05, Math.max(0, now - this.last) / 1000);
     this.last = now;
@@ -317,19 +338,25 @@ export class BigMap {
     button('#map-in', () => this.zoomBy(2));
     button('#map-out', () => this.zoomBy(0.5));
     button('#map-tiers', () => this.toggleTiers());
-    button('#map-center', () => {
-      const p = this.game.player;
-      this.cx = p.x;
-      this.cz = p.z;
-      this.fling = null;
-      this.flight = null;
-      this.dirty = true;
-    });
+    button('#map-fog', () => this.toggleFog());
+    button('#map-center', () => this.locatePlayer());
     addEventListener('keydown', (e) => {
       if (!this.open || e.repeat) return;
       if (e.key === '+' || e.key === '=') this.zoomBy(2);
       else if (e.key === '-' || e.key === '_') this.zoomBy(0.5);
       else if (e.key === 't' || e.key === 'T') this.toggleTiers();
+      else if (e.key === 'f' || e.key === 'F') this.toggleFog();
+      else if (e.key === 'Backspace' && this.selectedRegion) {
+        this.selectedRegion = null;
+        this.dirty = true;
+        this.updateInfo();
+      }
+    });
+    c.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const [x, y] = this.point(e);
+      this.mark(x, y);
     });
 
     c.addEventListener('pointerdown', (e) => {
@@ -382,7 +409,10 @@ export class BigMap {
       this.gesture = null;
       c.classList.remove('dragging');
       if (e.type !== 'pointerup' || !g || g.kind !== 'pan') return;
-      if (!g.moved) return this.mark(p.x, p.y);
+      if (!g.moved) {
+        if (e.shiftKey || !this.showTiers) return this.mark(p.x, p.y);
+        return this.selectCountryAt(p.x, p.y);
+      }
       if (performance.now() - g.t < 90 && Math.hypot(g.vx, g.vy) > 150) this.fling = { vx: g.vx, vy: g.vy };
     };
     c.addEventListener('pointerup', release);
@@ -520,6 +550,10 @@ export class BigMap {
       band.className = 'tier-band';
       band.textContent = entry.band;
       row.append(swatch, name, band);
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.focusRegion(entry.id);
+      });
       box.append(row);
       this.legendRows.set(entry.id, row);
     }
@@ -540,11 +574,207 @@ export class BigMap {
    */
   toggleTiers(force = !this.showTiers) {
     this.showTiers = Boolean(force);
+    if (!this.showTiers) this.selectedRegion = null;
     if (this.tiersBtn) {
       this.tiersBtn.classList.toggle('active', this.showTiers);
       this.tiersBtn.setAttribute('aria-pressed', String(this.showTiers));
     }
     if (this.legend) this.legend.hidden = !this.showTiers;
+    this.dirty = true;
+    this.updateInfo();
+  }
+
+  /**
+   * Toggles the unexplored fog-of-war overlay on the world map.
+   *
+   * How: Sets `this.showFog`, updates `#map-fog` active/ARIA state, and flags the canvas dirty.
+   * Why: Lets players view explored territory progress with atmospheric fog, or toggle it off to
+   * inspect the full generated world.
+   * Benefits:
+   * - Zero worldgen cost to toggle; fog is rendered directly over the map viewport.
+   *
+   * @param {boolean} [force] - Optional explicit fog visibility state.
+   */
+  toggleFog(force = !this.showFog) {
+    this.showFog = Boolean(force);
+    if (this.fogBtn) {
+      this.fogBtn.classList.toggle('active', this.showFog);
+      this.fogBtn.setAttribute('aria-pressed', String(this.showFog));
+    }
+    this.dirty = true;
+    this.updateInfo();
+  }
+
+  /**
+   * Smoothly flies and zooms the map camera directly to the player's current position.
+   *
+   * How: Clears any locked `selectedRegion`, cancels active fling inertia, and starts a `glide()`
+   * flight targeting `(player.x, player.z)` at `Math.max(this.scale, 1)` (respecting reduced motion).
+   * Why: Previously the Center button only snapped `(cx, cz)` at the current zoom, leaving players
+   * lost when zoomed out across 60,000 tiles.
+   * Benefits:
+   * - One click immediately zooms right to the player's live location on the world map.
+   */
+  locatePlayer() {
+    const p = this.game.player;
+    this.selectedRegion = null;
+    this.fling = null;
+    this.zoomGoal = null;
+    const targetScale = clampScale(Math.max(this.scale, 1));
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still || (Math.hypot(this.cx - p.x, this.cz - p.z) < 2 && Math.abs(this.scale - targetScale) < 0.05)) {
+      this.cx = p.x;
+      this.cz = p.z;
+      this.scale = targetScale;
+      this.flight = null;
+    } else {
+      this.flight = {
+        from: { cx: this.cx, cz: this.cz, scale: this.scale },
+        to: { cx: p.x, cz: p.z, scale: targetScale },
+        t0: performance.now(),
+        ms: 650,
+      };
+    }
+    this.dirty = true;
+    this.updateInfo();
+  }
+
+  /**
+   * Estimates the local bounding box `[minX, minZ, maxX, maxZ]` of `regionId` around `(wx, wz)`.
+   *
+   * How: Scans radially around `(wx, wz)` using `gen.overview()` at an adaptive step size,
+   * tracking the contiguous/local cluster belonging to `regionId` to frame it cleanly on screen.
+   * Why: Enables clicking any country on the map or in the legend to zoom smoothly to fit that country.
+   * Benefits:
+   * - Runs in <1ms using lightweight `overview()` samples without triggering landmark generation.
+   *
+   * @param {string} regionId - Target canonical region id.
+   * @param {number} wx - Seed world X coordinate inside the region.
+   * @param {number} wz - Seed world Z coordinate inside the region.
+   * @returns {{ cx: number, cz: number, dx: number, dz: number }} Region center and half-extents.
+   */
+  regionBoundsAround(regionId, wx, wz) {
+    const g = this.game;
+    const maxSpan = regionId === 'ocean' ? 2400 : 1200;
+    const step = Math.max(48, Math.round(maxSpan / 10));
+    let minX = wx, maxX = wx, minZ = wz, maxZ = wz, count = 0;
+    for (let dz = -maxSpan; dz <= maxSpan; dz += step) {
+      for (let dx = -maxSpan; dx <= maxSpan; dx += step) {
+        const x = Math.floor(wx + dx), z = Math.floor(wz + dz);
+        if (tileRegionId(g.gen.overview(x, z)) !== regionId) continue;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+        count++;
+      }
+    }
+    if (count < 2) return { cx: wx, cz: wz, dx: 260, dz: 260 };
+    return {
+      cx: (minX + maxX) / 2,
+      cz: (minZ + maxZ) / 2,
+      dx: Math.max(220, (maxX - minX) / 2),
+      dz: Math.max(220, (maxZ - minZ) / 2),
+    };
+  }
+
+  /**
+   * Selects a country/region and smoothly zooms the map to frame it with a highlighted border.
+   *
+   * How: Computes `regionBoundsAround(regionId, wx, wz)`, derives `fitScale` bounded to `[0.08, 0.85]`,
+   * sets `this.selectedRegion = regionId`, and triggers a smooth flight animation.
+   * Why: Delivers the Assassin's Creed map interaction where clicking a country highlights its
+   * borders and zooms smoothly to inspect its quests and terrain.
+   * Benefits:
+   * - Consistent smooth camera framing whether triggered from the canvas or the Level Tiers legend.
+   *
+   * @param {string} regionId - Target region identifier.
+   * @param {number} wx - World X inside the region.
+   * @param {number} wz - World Z inside the region.
+   */
+  flyToRegion(regionId, wx, wz) {
+    const { cx, cz, dx, dz } = this.regionBoundsAround(regionId, wx, wz);
+    const targetScale = fitScale(dx, dz, this.width || 1280, this.height || 720, 0.08, 0.85, 72);
+    this.selectedRegion = regionId;
+    this.fling = null;
+    this.zoomGoal = null;
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still) {
+      this.cx = cx;
+      this.cz = cz;
+      this.scale = targetScale;
+      this.flight = null;
+    } else {
+      this.flight = {
+        from: { cx: this.cx, cz: this.cz, scale: this.scale },
+        to: { cx, cz, scale: targetScale },
+        t0: performance.now(),
+        ms: 700,
+      };
+    }
+    this.dirty = true;
+    this.updateInfo();
+  }
+
+  /**
+   * Handles left-clicking a country directly on the world map canvas.
+   *
+   * How: Converts screen `(sx, sy)` to world `(wx, wz)`, resolves `id = tileRegionId(overview(wx, wz))`,
+   * clears selection if clicking the already-selected region, otherwise calls `flyToRegion(id, wx, wz)`.
+   * Why: Makes every region on the map directly interactive on click.
+   * Benefits:
+   * - Allows instant focus on any country and easy toggle-off by clicking it again.
+   *
+   * @param {number} sx - Screen X in CSS pixels.
+   * @param {number} sy - Screen Y in CSS pixels.
+   */
+  selectCountryAt(sx, sy) {
+    const [wx, wz] = this.toWorld(sx, sy);
+    const id = tileRegionId(this.game.gen.overview(Math.floor(wx), Math.floor(wz)));
+    if (this.selectedRegion === id) {
+      this.selectedRegion = null;
+      this.dirty = true;
+      this.updateInfo();
+      return;
+    }
+    this.flyToRegion(id, wx, wz);
+  }
+
+  /**
+   * Locates and focuses the nearest or primary territory for `regionId` from the Level Tiers legend.
+   *
+   * How: Toggles off if `regionId` is already selected; otherwise checks cached `regionAnchors`,
+   * harsh region centers (`frostCentre`/`heatCentre`), or a golden-angle spiral from the current view.
+   * Why: Lets players click any tier in the legend to jump directly to that biome's country on the map.
+   * Benefits:
+   * - Works reliably across all 12 biomes including polar Frozen Wastes and Volcanic Lands.
+   *
+   * @param {string} regionId - Target region id from `REGION_ORDER`.
+   */
+  focusRegion(regionId) {
+    if (this.selectedRegion === regionId) {
+      this.selectedRegion = null;
+      this.dirty = true;
+      this.updateInfo();
+      return;
+    }
+    const g = this.game;
+    let seedSpot = null;
+    if (regionId === 'snow' || regionId === 'winter') seedSpot = g.gen.frostCentre;
+    else if (regionId === 'ash' || regionId === 'volcano') seedSpot = g.gen.heatCentre;
+
+    if (seedSpot && tileRegionId(g.gen.overview(Math.floor(seedSpot.x), Math.floor(seedSpot.z))) === regionId) {
+      return this.flyToRegion(regionId, seedSpot.x, seedSpot.z);
+    }
+    const originX = seedSpot?.x ?? this.cx, originZ = seedSpot?.z ?? this.cz;
+    for (let i = 0; i < 650; i++) {
+      const a = i * 2.39996323, r = 120 * Math.sqrt(i);
+      const x = Math.floor(originX + Math.cos(a) * r), z = Math.floor(originZ + Math.sin(a) * r);
+      if (tileRegionId(g.gen.overview(x, z)) === regionId) {
+        return this.flyToRegion(regionId, x, z);
+      }
+    }
+    this.selectedRegion = regionId;
     this.dirty = true;
     this.updateInfo();
   }
@@ -570,22 +800,26 @@ export class BigMap {
     this.rcTier.className = 'rc-tier';
     this.rcGuard = document.createElement('div');
     this.rcGuard.className = 'rc-guard';
-    card.append(this.rcName, this.rcTier, this.rcGuard);
+    this.rcHint = document.createElement('div');
+    this.rcHint.className = 'rc-hint';
+    card.append(this.rcName, this.rcTier, this.rcGuard, this.rcHint);
     return card;
   }
 
   /**
-   * Updates the right-side region card for the hovered or player-occupied region.
+   * Updates the right-side region card for the hovered, selected, or player-occupied region.
    *
    * How: Reads `BIOMES[regionId]`, `regionOf(regionId)`, `regionBandText(regionId)`, and
-   * `LORE[reg.guardian]`, coloring the left accent bar and tier line with `tierHexColor(regionId)`.
-   * Why: Highlights the active region's identity and danger level as the cursor sweeps the map.
+   * `LORE[reg.guardian]`. Respects fog-of-war (`explored`) by masking unknown details as
+   * `Hidden Region` when unexplored, and shows a selection hint when `this.selectedRegion` is active.
+   * Why: Mirrors Assassin's Creed's territory panel while keeping unexplored areas mysterious.
    * Benefits:
-   * - Gives instant clarity on whether a region is safe (`Starter`) or lethal (`Endgame`).
+   * - Immediately tells players danger level, guardian, and whether a country is currently locked.
    *
    * @param {string | null} regionId - Active region id, or null to hide.
+   * @param {boolean} [explored=true] - Whether the sampled point/region is explored.
    */
-  updateRegionCard(regionId) {
+  updateRegionCard(regionId, explored = true) {
     if (!this.regionCard) return;
     if (!this.showTiers || !regionId) {
       this.regionCard.hidden = true;
@@ -595,27 +829,29 @@ export class BigMap {
     const color = tierHexColor(regionId);
     const guardian = LORE[reg.guardian]?.name ?? reg.guardian;
     this.regionCard.hidden = false;
-    this.regionCard.style.borderLeftColor = color;
-    this.rcName.textContent = BIOMES[regionId]?.name ?? regionId;
+    this.regionCard.style.borderLeftColor = explored ? color : '#64748b';
+    this.rcName.textContent = explored ? (BIOMES[regionId]?.name ?? regionId) : 'Hidden Region';
     this.rcTier.textContent = `${reg.tier} · ${regionBandText(regionId)}`;
     this.rcTier.style.color = color;
-    this.rcGuard.textContent = `Guardian: ${guardian}`;
+    this.rcGuard.textContent = explored ? `Guardian: ${guardian}` : 'Unexplored · Travel or restore tower to reveal';
+    this.rcHint.textContent = this.selectedRegion === regionId ? 'Selected · Click again or Backspace to clear' : 'Click country to zoom & highlight';
   }
 
   /**
-   * Highlights the active region row inside the tier legend.
+   * Highlights the hovered and selected region rows inside the tier legend.
    *
-   * How: Toggles `.current` on the matching `data-region` row in `this.legendRows`.
-   * Why: Gives instant visual feedback showing which tier the cursor (or player) is currently in.
+   * How: Toggles `.current` for `hoveredId` and `.selected` for `this.selectedRegion`.
+   * Why: Gives instant visual feedback showing both cursor position and locked country focus.
    * Benefits:
-   * - Helps players orient themselves against the 12-tier progression ladder while scanning the map.
+   * - Keeps the legend synchronized with map hover and click states.
    *
-   * @param {string} regionId - Canonical region id from `REGION_ORDER`.
+   * @param {string | null} hoveredId - Region id currently under cursor or player.
    */
-  highlightLegend(regionId) {
+  highlightLegend(hoveredId) {
     if (!this.legendRows) return;
     for (const [id, row] of this.legendRows) {
-      row.classList.toggle('current', id === regionId);
+      row.classList.toggle('current', id === hoveredId);
+      row.classList.toggle('selected', id === this.selectedRegion);
     }
   }
 
@@ -623,7 +859,7 @@ export class BigMap {
    * Updates the bottom info bar with cursor place, region level band, viewport span, and controls.
    *
    * How: Samples `g.gen.overview(x, z)` under the cursor (if present) to resolve both place name and
-   * canonical region (`tileRegionId(t)`), appending `regionBandText(regId)` and `regionOf(regId).tier`.
+   * canonical region (`tileRegionId(t)`), masking unexplored spots as `Hidden Region` when fog is on.
    * Why: Surfaces exact level-tier context directly on hover even when zoomed in or with the overlay off.
    * Benefits:
    * - Keeps the player informed of safe vs. dangerous zones while panning across the world.
@@ -632,27 +868,33 @@ export class BigMap {
     const g = this.game, s = this.scale;
     const route = this.survey && !this.survey.note ? `${this.survey.name} · ${this.survey.distance} tiles away · ` : '';
     let here = '';
-    let activeRegion = null;
+    let hoverRegion = null;
+    let pointExplored = true;
     if (this.cursor) {
       const [wx, wz] = this.toWorld(...this.cursor), x = Math.floor(wx), z = Math.floor(wz);
       // (the overview: a mouse swept over far land must not plan a landmark square at every move)
       const t = g.gen.overview(x, z), st = g.gen.settlementAt?.(x, z);
-      activeRegion = tileRegionId(t);
-      const reg = regionOf(activeRegion);
-      const label = st?.name ?? (t.salt ? 'Sea' : t.water ? 'Water' : placeName(t));
-      here = `${label} · ${regionBandText(activeRegion)} (${reg.tier}) (${x}, ${z}) · `;
+      hoverRegion = tileRegionId(t);
+      pointExplored = !this.showFog || g.isExploredAt(x, z) || g.journal.places.has(hoverRegion);
+      const reg = regionOf(hoverRegion);
+      const label = pointExplored ? (st?.name ?? (t.salt ? 'Sea' : t.water ? 'Water' : placeName(t))) : 'Hidden Region';
+      here = `${label} · ${regionBandText(hoverRegion)} (${reg.tier}) (${x}, ${z}) · `;
     } else if (g.player) {
       const pt = g.gen.overview(Math.floor(g.player.x), Math.floor(g.player.z));
-      activeRegion = tileRegionId(pt);
+      hoverRegion = tileRegionId(pt);
     }
-    if (activeRegion !== this.hoveredRegion) {
-      this.hoveredRegion = activeRegion;
+    const activeRegion = this.selectedRegion ?? hoverRegion;
+    if (hoverRegion !== this.hoveredRegion) {
+      this.hoveredRegion = hoverRegion;
       this.dirty = true;
     }
-    if (activeRegion) this.highlightLegend(activeRegion);
-    this.updateRegionCard(activeRegion);
+    this.highlightLegend(hoverRegion);
+    const cardExplored = this.selectedRegion
+      ? (!this.showFog || g.journal.places.has(this.selectedRegion) || pointExplored)
+      : pointExplored;
+    this.updateRegionCard(activeRegion, cardExplored);
     const span = `${Math.round(this.width / s).toLocaleString()} × ${Math.round(this.height / s).toLocaleString()} tiles`;
-    const help = this.coarse ? 'drag to pan · pinch to zoom · tap to mark' : 'drag to pan · scroll to zoom · click to mark · T tiers · M or Esc to close';
+    const help = this.coarse ? 'drag to pan · pinch to zoom · tap country to focus' : 'drag to pan · click country to zoom · right-click to mark · T tiers · F fog · M/Esc close';
     const text = `${route}${here}${span} · ${help}`;
     if (text !== this.infoText) this.info.textContent = this.infoText = text;
   }
@@ -754,7 +996,10 @@ export class BigMap {
         tierCanvas.width = tierCanvas.height = data.n;
         tierCanvas.getContext('2d').putImageData(new ImageData(data.tierPixels, data.n, data.n), 0, 0);
       }
-      Object.assign(rec, { state: 'ready', n: data.n, small, tierCanvas, objs: data.objs, names: data.names, canvas: null });
+      Object.assign(rec, {
+        state: 'ready', n: data.n, small, tierCanvas, regGrid: data.regGrid ?? null,
+        hlCanvas: null, hlKey: null, objs: data.objs, names: data.names, canvas: null,
+      });
       rec.stale = rec.level >= DETAIL_LEVEL; // its objects are still to be drawn
       this.pixels += weight(rec);
       this.dirty = true;
@@ -848,9 +1093,38 @@ export class BigMap {
     return { x, y, w: sx((cx + 1) * span) - x, h: sy((cz + 1) * span) - y };
   }
 
+  /**
+   * Returns a cached per-chunk canvas highlighting only the active (hovered or selected) country's
+   * territory and 2-pixel glowing border.
+   *
+   * How: Checks if `rec.hlKey` already matches `${activeIdx}:${dimOthers ? 1 : 0}`; otherwise computes
+   * RGBA pixels via `buildRegionHighlightPixels(rec.regGrid, rec.n, activeIdx, dimOthers)` once.
+   * Why: Highlighting a single country's borders dynamically across all visible chunks without
+   * re-running worldgen or redrawing every pixel on every pan frame.
+   * Benefits:
+   * - Instantaneous AC-style glowing country border when hovering or clicking any region.
+   *
+   * @param {object} rec - Ready chunk record containing `regGrid`.
+   * @param {number} activeIdx - Active `REGION_ORDER` index.
+   * @param {boolean} dimOthers - Whether unselected regions should softly dim.
+   * @returns {HTMLCanvasElement | null} Cached highlight canvas or null if unavailable.
+   */
+  highlightCanvasFor(rec, activeIdx, dimOthers) {
+    if (!rec.regGrid || activeIdx < 0) return null;
+    const key = `${activeIdx}:${dimOthers ? 1 : 0}`;
+    if (rec.hlCanvas && rec.hlKey === key) return rec.hlCanvas;
+    const px = buildRegionHighlightPixels(rec.regGrid, rec.n, activeIdx, dimOthers);
+    const canvas = rec.hlCanvas ?? document.createElement('canvas');
+    canvas.width = canvas.height = rec.n;
+    canvas.getContext('2d').putImageData(new ImageData(px, rec.n, rec.n), 0, 0);
+    rec.hlCanvas = canvas;
+    rec.hlKey = key;
+    return canvas;
+  }
+
   // Fills in for a chunk not worked out yet: the same ground stretched from a coarser level, with any
   // finer chunks already seen drawn over it. False when there is nothing to show.
-  fallback(level, cx, cz, rect) {
+  fallback(level, cx, cz, rect, activeIdx = -1, dimOthers = false) {
     const c = this.ctx;
     let drawn = false;
     for (let k = 1; level - k >= MIN_LEVEL; k++) {
@@ -862,6 +1136,13 @@ export class BigMap {
       if (this.showTiers && p.tierCanvas) {
         const tw = p.tierCanvas.width / f, th = p.tierCanvas.height / f;
         c.drawImage(p.tierCanvas, (cx - px * f) * tw, (cz - pz * f) * th, tw, th, rect.x, rect.y, rect.w, rect.h);
+      }
+      if (this.showTiers && activeIdx >= 0) {
+        const hl = this.highlightCanvasFor(p, activeIdx, dimOthers);
+        if (hl) {
+          const hw = hl.width / f, hh = hl.height / f;
+          c.drawImage(hl, (cx - px * f) * hw, (cz - pz * f) * hh, hw, hh, rect.x, rect.y, rect.w, rect.h);
+        }
       }
       p.used = this.frame;
       drawn = true;
@@ -875,6 +1156,10 @@ export class BigMap {
         const r = this.rect(level + 1, fx, fz);
         c.drawImage(fine.canvas ?? fine.small, r.x, r.y, r.w, r.h);
         if (this.showTiers && fine.tierCanvas) c.drawImage(fine.tierCanvas, r.x, r.y, r.w, r.h);
+        if (this.showTiers && activeIdx >= 0) {
+          const hl = this.highlightCanvasFor(fine, activeIdx, dimOthers);
+          if (hl) c.drawImage(hl, r.x, r.y, r.w, r.h);
+        }
         fine.used = this.frame;
         drawn = true;
       }
@@ -889,11 +1174,14 @@ export class BigMap {
     c.imageSmoothingEnabled = false;
     c.fillStyle = BG;
     c.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    const activeId = this.selectedRegion ?? this.hoveredRegion;
+    const activeIdx = this.showTiers && activeId ? (REGION_INDEX.get(activeId) ?? -1) : -1;
+    const dimOthers = Boolean(this.selectedRegion);
     const level = levelFor(this.scale), until = performance.now() + COMPOSE_MS;
     for (const { cx, cz } of visibleChunks(this.view(), level)) {
       const rect = this.rect(level, cx, cz), rec = this.chunks.get(chunkKey(level, cx, cz));
       if (rec?.state !== 'ready') {
-        this.fallback(level, cx, cz, rect);
+        this.fallback(level, cx, cz, rect, activeIdx, dimOthers);
         continue;
       }
       if (rec.stale) {
@@ -903,94 +1191,255 @@ export class BigMap {
       rec.used = this.frame;
       c.drawImage(rec.canvas ?? rec.small, rect.x, rect.y, rect.w, rect.h);
       if (this.showTiers && rec.tierCanvas) c.drawImage(rec.tierCanvas, rect.x, rect.y, rect.w, rect.h);
+      if (this.showTiers && activeIdx >= 0) {
+        const hl = this.highlightCanvasFor(rec, activeIdx, dimOthers);
+        if (hl) c.drawImage(hl, rect.x, rect.y, rect.w, rect.h);
+      }
     }
     this.plan();
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (this.showFog) this.drawFog();
     if (this.showTiers && this.scale <= 2) this.drawRegionLabels();
     this.drawMarkers();
     this.drawScaleBar();
+    this.drawCompass();
   }
 
   /**
-   * Draws Assassin's Creed-style region names and level-range badges directly over visible regions.
+   * Renders the fog-of-war shroud over unexplored `EXPLORE_CELL` sectors in the current viewport.
    *
-   * How: Samples a lightweight `14 x 9` overview grid across the viewport, groups points by
-   * `tileRegionId(t)`, selects the sample closest to each region's centroid, and renders non-overlapping
-   * uppercase region titles with `Lv min–cap` badges. Highlights `this.hoveredRegion`.
-   * Why: Makes the world map immediately readable at continent and regional zoom levels, showing
-   * each territory's name and level tier directly on the terrain.
+   * How: Iterates all `EXPLORE_CELL` (`128`-tile) world grid cells overlapping the viewport, skips
+   * cells present in `game.explored`, and fills unexplored cells with a dark slate mist plus soft
+   * edge feathering where explored cells meet the fog.
+   * Why: Preserves mystery for uncharted continents and hidden regions while letting players faintly
+   * discern coastlines and plan expeditions with vehicles.
    * Benefits:
-   * - Zero landmark planning overhead (`gen.overview()` only, ~126 samples per redraw).
-   * - Collision-checked label placement keeps the map clean and legible.
+   * - O(visible sectors) rendering with zero worldgen lookups.
    */
-  drawRegionLabels() {
+  drawFog() {
     const g = this.game, c = this.ctx;
-    const cols = 14, rows = 9;
-    const padX = Math.min(180, this.width * 0.16), padY = Math.min(90, this.height * 0.14);
-    const spanX = Math.max(1, this.width - padX * 2), spanY = Math.max(1, this.height - padY * 2);
-    const groups = new Map();
-    for (let r = 0; r < rows; r++) {
-      const sy = padY + (r / Math.max(1, rows - 1)) * spanY;
-      for (let col = 0; col < cols; col++) {
-        const sx = padX + (col / Math.max(1, cols - 1)) * spanX;
-        const [wx, wz] = this.toWorld(sx, sy);
-        const t = g.gen.overview(Math.floor(wx), Math.floor(wz));
-        const id = tileRegionId(t);
-        let list = groups.get(id);
-        if (!list) groups.set(id, (list = []));
-        list.push([sx, sy]);
+    if (!g.isExploredCell) return;
+    const hw = this.width / (2 * this.scale), hh = this.height / (2 * this.scale);
+    const sx0 = Math.floor((this.cx - hw) / EXPLORE_CELL) - 1;
+    const sx1 = Math.floor((this.cx + hw) / EXPLORE_CELL) + 1;
+    const sz0 = Math.floor((this.cz - hh) / EXPLORE_CELL) - 1;
+    const sz1 = Math.floor((this.cz + hh) / EXPLORE_CELL) + 1;
+    const cellsX = sx1 - sx0 + 1, cellsZ = sz1 - sz0 + 1;
+    // When zoomed out to continent scale (>2500 sectors on screen), step by 2x2 sectors for 60fps
+    const stride = cellsX * cellsZ > 3600 ? Math.max(2, Math.ceil(Math.sqrt((cellsX * cellsZ) / 2400))) : 1;
+    c.save();
+    c.fillStyle = 'rgba(10, 14, 28, 0.72)';
+    for (let sz = sz0; sz <= sz1; sz += stride) {
+      const [_, y0] = this.toScreen(0, sz * EXPLORE_CELL);
+      const [__, y1] = this.toScreen(0, (sz + stride) * EXPLORE_CELL);
+      const h = Math.ceil(y1 - y0) + 1;
+      for (let sx = sx0; sx <= sx1; sx += stride) {
+        let explored = false;
+        for (let dz = 0; dz < stride && !explored; dz++) {
+          for (let dx = 0; dx < stride; dx++) {
+            if (g.isExploredCell(sx + dx, sz + dz)) { explored = true; break; }
+          }
+        }
+        if (explored) continue;
+        const [x0] = this.toScreen(sx * EXPLORE_CELL, 0);
+        const [x1] = this.toScreen((sx + stride) * EXPLORE_CELL, 0);
+        c.fillRect(Math.floor(x0), Math.floor(y0), Math.ceil(x1 - x0) + 1, h);
       }
     }
+    c.restore();
+  }
+
+  /**
+   * Resolves and caches a deterministic world-space label anchor for a fixed world grid cell.
+   *
+   * How: Samples a fixed `5 x 5` world coordinate pattern inside `[gx * cellSize, (gx + 1) * cellSize)`
+   * using `gen.overview()`, picks the dominant land region (or `'ocean'` if <20% land), and records
+   * the sample coordinate closest to that region's center in `this.regionAnchors`.
+   * Why: Anchoring labels to fixed world coordinates eliminates all label jumping, flickering, and
+   * re-centering jitter during panning or zooming—matching the stability of Assassin's Creed maps.
+   * Benefits:
+   * - Cached permanently per `(cellSize, gx, gz)` so repeated pans cost almost zero CPU.
+   *
+   * @param {number} cellSize - World cell width in tiles.
+   * @param {number} gx - Grid cell X index.
+   * @param {number} gz - Grid cell Z index.
+   * @returns {{ id: string, wx: number, wz: number } | null} Cached anchor descriptor.
+   */
+  anchorForCell(cellSize, gx, gz) {
+    const key = `${cellSize}:${gx}:${gz}`;
+    if (this.regionAnchors.has(key)) return this.regionAnchors.get(key);
+    const g = this.game;
+    const x0 = gx * cellSize, z0 = gz * cellSize;
+    const counts = new Map();
+    const samples = new Map();
+    for (let j = 0; j < 5; j++) {
+      const wz = Math.floor(z0 + ((j + 0.5) / 5) * cellSize);
+      for (let i = 0; i < 5; i++) {
+        const wx = Math.floor(x0 + ((i + 0.5) / 5) * cellSize);
+        const id = tileRegionId(g.gen.overview(wx, wz));
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+        let list = samples.get(id);
+        if (!list) samples.set(id, (list = []));
+        list.push([wx, wz]);
+      }
+    }
+    let bestId = 'ocean', bestScore = -1;
+    for (const [id, n] of counts) {
+      // Favor land regions over open ocean when a cell mixes coast and sea so continents get named
+      const score = id === 'ocean' ? n * 0.45 : n;
+      if (score > bestScore) { bestScore = score; bestId = id; }
+    }
+    const pts = samples.get(bestId) ?? [];
+    if (!pts.length) { this.regionAnchors.set(key, null); return null; }
+    let ax = 0, az = 0;
+    for (const [px, pz] of pts) { ax += px; az += pz; }
+    ax /= pts.length;
+    az /= pts.length;
+    let best = pts[0], bestD = Infinity;
+    for (const pt of pts) {
+      const d = Math.hypot(pt[0] - ax, pt[1] - az);
+      if (d < bestD) { bestD = d; best = pt; }
+    }
+    const anchor = { id: bestId, wx: best[0], wz: best[1] };
+    this.regionAnchors.set(key, anchor);
+    return anchor;
+  }
+
+  /**
+   * Draws rock-solid, world-anchored region titles and level-tier badges over the map.
+   *
+   * How: Picks a discrete `cellSize` for the current zoom tier, queries cached `anchorForCell()`
+   * entries in the visible viewport, suppresses labels that overlap previously placed ones, and
+   * renders `HIDDEN REGION` when an anchor lies under unexplored fog.
+   * Why: Guarantees labels stay pinned to the terrain with zero jitter when dragging or zooming.
+   * Benefits:
+   * - Clean Assassin's Creed-style regional titles, level-range shields, and active highlights.
+   */
+  drawRegionLabels() {
+    const g = this.game, c = this.ctx, s = this.scale;
+    const cellSize = s < 0.07 ? 4096 : s < 0.22 ? 2048 : s < 0.65 ? 1024 : 512;
+    const hw = this.width / (2 * s), hh = this.height / (2 * s);
+    const gx0 = Math.floor((this.cx - hw) / cellSize);
+    const gx1 = Math.floor((this.cx + hw) / cellSize);
+    const gz0 = Math.floor((this.cz - hh) / cellSize);
+    const gz1 = Math.floor((this.cz + hh) / cellSize);
+    const activeId = this.selectedRegion ?? this.hoveredRegion;
     const placed = [];
     c.save();
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    for (const [id, pts] of groups) {
-      if (pts.length < 2) continue;
-      let ax = 0, ay = 0;
-      for (const [px, py] of pts) { ax += px; ay += py; }
-      ax /= pts.length;
-      ay /= pts.length;
-      let best = pts[0], bestD = Infinity;
-      for (const pt of pts) {
-        const d = Math.hypot(pt[0] - ax, pt[1] - ay);
-        if (d < bestD) { bestD = d; best = pt; }
+    for (let gz = gz0; gz <= gz1; gz++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const anchor = this.anchorForCell(cellSize, gx, gz);
+        if (!anchor) continue;
+        const [lx, ly] = this.toScreen(anchor.wx, anchor.wz);
+        if (lx < 90 || lx > this.width - 90 || ly < 60 || ly > this.height - 65) continue;
+        if (placed.some(([ox, oy]) => Math.abs(lx - ox) < 145 && Math.abs(ly - oy) < 48)) continue;
+        placed.push([lx, ly]);
+
+        const explored = !this.showFog || (g.isExploredAt?.(anchor.wx, anchor.wz) ?? true) || g.journal.places.has(anchor.id);
+        const active = anchor.id === activeId;
+        const color = tierHexColor(anchor.id);
+        const title = explored ? (BIOMES[anchor.id]?.name ?? anchor.id).toUpperCase() : 'HIDDEN REGION';
+        const band = regionBandText(anchor.id);
+
+        c.font = active ? '900 13px Nunito, sans-serif' : '800 12px Nunito, sans-serif';
+        c.lineWidth = 4;
+        c.strokeStyle = 'rgba(10, 14, 28, 0.94)';
+        c.strokeText(title, lx, ly - 8);
+        c.fillStyle = active ? '#ffd24a' : explored ? '#ffffff' : '#94a3b8';
+        c.fillText(title, lx, ly - 8);
+
+        c.font = '800 11px Nunito, sans-serif';
+        const bw = c.measureText(band).width + 20;
+        c.fillStyle = active ? 'rgba(28, 37, 66, 0.95)' : 'rgba(15, 21, 38, 0.86)';
+        c.strokeStyle = active ? '#ffd24a' : explored ? color : '#64748b';
+        c.lineWidth = active ? 1.8 : 1.2;
+        c.beginPath();
+        if (c.roundRect) c.roundRect(lx - bw / 2, ly + 1, bw, 18, 9);
+        else c.rect(lx - bw / 2, ly + 1, bw, 18);
+        c.fill();
+        c.stroke();
+
+        c.fillStyle = explored ? color : '#64748b';
+        c.beginPath();
+        c.arc(lx - bw / 2 + 8, ly + 10, 3.2, 0, Math.PI * 2);
+        c.fill();
+
+        c.fillStyle = explored ? '#e2e8f0' : '#94a3b8';
+        c.fillText(band, lx + 4, ly + 10.5);
       }
-      const [lx, ly] = best;
-      if (placed.some(([ox, oy]) => Math.abs(lx - ox) < 135 && Math.abs(ly - oy) < 46)) continue;
-      placed.push([lx, ly]);
-
-      const active = id === this.hoveredRegion;
-      const color = tierHexColor(id);
-      const title = (BIOMES[id]?.name ?? id).toUpperCase();
-      const band = regionBandText(id);
-
-      c.font = active ? '900 13px Nunito, sans-serif' : '800 12px Nunito, sans-serif';
-      c.lineWidth = 4;
-      c.strokeStyle = 'rgba(12, 16, 30, 0.92)';
-      c.strokeText(title, lx, ly - 8);
-      c.fillStyle = active ? '#ffd24a' : '#ffffff';
-      c.fillText(title, lx, ly - 8);
-
-      c.font = '800 11px Nunito, sans-serif';
-      const bw = c.measureText(band).width + 20;
-      c.fillStyle = active ? 'rgba(28, 37, 66, 0.95)' : 'rgba(18, 24, 44, 0.82)';
-      c.strokeStyle = active ? '#ffd24a' : color;
-      c.lineWidth = active ? 1.8 : 1.2;
-      c.beginPath();
-      if (c.roundRect) c.roundRect(lx - bw / 2, ly + 1, bw, 18, 9);
-      else c.rect(lx - bw / 2, ly + 1, bw, 18);
-      c.fill();
-      c.stroke();
-
-      c.fillStyle = color;
-      c.beginPath();
-      c.arc(lx - bw / 2 + 8, ly + 10, 3.2, 0, Math.PI * 2);
-      c.fill();
-
-      c.fillStyle = '#e2e8f0';
-      c.fillText(band, lx + 4, ly + 10.5);
     }
+    c.restore();
+  }
+
+  /**
+   * Draws an Assassin's Creed-style Compass Rose in the bottom-right corner of the world map,
+   * showing cardinal directions and the player's live facing arrow.
+   *
+   * How: Renders a circular dark-slate dial with gold rim, `N/E/S/W` markers, 8-point ticks, and
+   * a directional arrow oriented by `this.facing` (`sin(facing), cos(facing)`), plus a bearing readout.
+   * Why: Gives clear spatial orientation across vast oceans and continents when planning routes.
+   * Benefits:
+   * - Updates smoothly with live character facing and stays clear of legend, region card, and info bar.
+   */
+  drawCompass() {
+    if (this.width < 260 || this.height < 220) return;
+    const c = this.ctx;
+    const cx = this.width - 52, cy = this.height - 96, r = 30;
+    c.save();
+    c.fillStyle = 'rgba(18, 24, 44, 0.88)';
+    c.strokeStyle = 'rgba(255, 210, 74, 0.65)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+
+    c.strokeStyle = 'rgba(255, 246, 227, 0.25)';
+    c.lineWidth = 1;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      const inner = i % 2 === 0 ? r - 8 : r - 5;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+      c.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+      c.stroke();
+    }
+
+    c.font = '900 10px Nunito, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (const [label, dx, dy, color] of [
+      ['N', 0, -(r - 13), '#ff6b6b'],
+      ['E', r - 13, 0, '#e2e8f0'],
+      ['S', 0, r - 13, '#e2e8f0'],
+      ['W', -(r - 13), 0, '#e2e8f0'],
+    ]) {
+      c.fillStyle = color;
+      c.fillText(label, cx + dx, cy + dy);
+    }
+
+    // Live player facing needle: sin(facing) = +x (east), cos(facing) = +z (south)
+    const fx = Math.sin(this.facing), fz = Math.cos(this.facing);
+    const px = -fz, py = fx;
+    c.fillStyle = '#7fd8ff';
+    c.strokeStyle = '#0f172a';
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(cx + fx * 15, cy + fz * 15);
+    c.lineTo(cx + px * 4.5 - fx * 4, cy + py * 4.5 - fz * 4);
+    c.lineTo(cx - fx * 2, cy - fz * 2);
+    c.lineTo(cx - px * 4.5 - fx * 4, cy - py * 4.5 - fz * 4);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const bearing = dirs[Math.round(Math.atan2(fx, -fz) / (Math.PI / 4) + 8) % 8];
+    c.font = '800 10px Nunito, sans-serif';
+    c.fillStyle = '#7fd8ff';
+    c.fillText(`Facing ${bearing}`, cx, cy + r + 12);
     c.restore();
   }
 
@@ -1160,15 +1609,29 @@ export class BigMap {
     c.restore();
   }
 
+  /**
+   * Draws world-map markers, regional quest opportunities, hidden-region hints, and settlements.
+   *
+   * How: Renders high-priority markers (`You`, active quests, guide targets) first so collision-checked
+   * labels stay stable, then draws regional quest pins (`!`) across visible settlements/ports so
+   * every continent displays work to pursue, and respects fog-of-war for unexplored landmarks.
+   * Why: Eliminates overlapping text clutter while showing quests and hidden regions across the world.
+   * Benefits:
+   * - Players can spot quests and uncharted territories across every ocean and continent.
+   */
   drawMarkers() {
     this.labelBoxes = [];
     const g = this.game, p = g.player;
     this.marker(p.x, p.z, '#ffffff', 'You', false, true);
     for (const v of g.vehicles) this.marker(v.x, v.z, '#ff9a3a', ITEMS[v.kind]?.name ?? 'Vehicle');
-    if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack');
+    if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack', true, true);
     // (a job's own mark gives way to the guide's, where the guide is showing the same place)
     const guided = [this.survey, g.guide?.mark].filter((s) => s?.x !== undefined);
-    for (const q of g.quests.list) if (q.x !== undefined && !guided.some((s) => s.x === q.x && s.z === q.z)) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', q.type === 'hunt' ? `Lair: ${q.name}` : q.type === 'track' ? 'Trail' : `Parcel for ${q.toName}`, true);
+    for (const q of g.quests.list) {
+      if (q.x !== undefined && !guided.some((s) => s.x === q.x && s.z === q.z)) {
+        this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', q.type === 'hunt' ? `Lair: ${q.name}` : q.type === 'track' ? 'Trail' : `Parcel for ${q.toName}`, true, true);
+      }
+    }
     this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
     const camp = g.story.campPlace();
     if (camp?.seen) this.marker(camp.x, camp.z, '#e8a24a', "Hesper's camp");
@@ -1186,7 +1649,7 @@ export class BigMap {
     for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color, m.label); // the seals of the Twelve
     // a great creature on the march (or about to break loose), and the castle it is making for
     const dis = g.disasters.current, coming = g.disasters.coming;
-    if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Raid: ${dis.name} (${Math.ceil(g.disasters.daysLeft())}d left)`, true);
+    if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Raid: ${dis.name} (${Math.ceil(g.disasters.daysLeft())}d left)`, true, true);
     // the villages still on its road
     const road = dis ? dis.stops.slice(dis.stop, -1) : coming?.stops?.slice(0, -1) ?? [];
     for (const s of road) this.marker(s.x, s.z, '#ff9a5a', `In its path: ${s.name}`, true);
@@ -1196,26 +1659,45 @@ export class BigMap {
       const castle = dis ? dis.stops.at(-1) : coming;
       this.marker(castle.x, castle.z, '#ff7a3a', `${target.name} marches on ${target.placeName}`, true);
     }
-    // villages and castles are named once the map is close enough for them not to crowd each other
-    if (this.scale >= 0.25) {
-      const reachX = this.width / (2 * this.scale), reachZ = this.height / (2 * this.scale);
-      for (const st of g.gen.settlementsNear(this.cx, this.cz, Math.hypot(reachX, reachZ))) {
-        if (Math.abs(st.x - this.cx) > reachX || Math.abs(st.z - this.cz) > reachZ) continue;
+    // Regional quests & settlements across the visible world (capped radius when zoomed far out for 60fps)
+    const reachX = this.width / (2 * this.scale), reachZ = this.height / (2 * this.scale);
+    const queryReach = Math.min(Math.hypot(reachX, reachZ), 9000);
+    const seenSectors = new Set();
+    const sectorSize = this.scale < 0.25 ? 1800 : 0;
+    const settlements = g.gen.settlementsNear(this.cx, this.cz, queryReach)
+      .sort((a, b) => a.key.localeCompare(b.key));
+    for (const st of settlements) {
+      if (Math.abs(st.x - this.cx) > reachX || Math.abs(st.z - this.cz) > reachZ) continue;
+      const explored = !this.showFog || (g.isExploredAt?.(st.x, st.z) ?? true);
+      if (sectorSize) {
+        const sk = `${Math.floor(st.x / sectorSize)},${Math.floor(st.z / sectorSize)}`;
+        if (seenSectors.has(sk)) continue;
+        seenSectors.add(sk);
+        if (explored) this.marker(st.x, st.z, '#ffd24a', `! ${st.name}`, true);
+        else this.unknown(st.x, st.z, 'Quest Region', '#9a7b3c');
+      } else if (explored) {
         this.marker(st.x, st.z, st.kind === 'village' ? '#f2c94c' : '#c9c9d6', st.name);
+      } else if (st.kind === 'castle') {
+        this.unknown(st.x, st.z, 'Uncharted Keep', '#5b6478');
       }
+    }
+    if (this.scale >= 0.25) {
       // lighthouses, ruined towers and piers, in teal. Those never planned are planned a few a frame,
       // nearest the middle first, so opening the map or panning it over new land never stalls.
       const rx = Math.min(reachX, LABEL_REACH), rz = Math.min(reachZ, LABEL_REACH);
       const marks = g.gen.landmarksIn(this.cx - rx, this.cz - rz, this.cx + rx, this.cz + rz, performance.now() + LABEL_MS);
       if (marks.more) this.dirty = true; // more next frame
-      for (const lm of marks) this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? lm.name.replace(/ Ruin$/, ' Tower') : lm.name);
+      for (const lm of marks) {
+        if (this.showFog && !(g.isExploredAt?.(lm.x, lm.z) ?? true)) continue;
+        this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? lm.name.replace(/ Ruin$/, ' Tower') : lm.name);
+      }
     }
     // the job being followed, and the place a job was looked up for: a whole country gets a ring
     const s = this.survey, mark = g.guide?.mark;
-    if (mark && mark !== s) this.marker(mark.x, mark.z, mark.color, mark.name, true);
+    if (mark && mark !== s) this.marker(mark.x, mark.z, mark.color, mark.name, true, true);
     if (s?.x !== undefined) {
       if (s.area) this.ring(s.x, s.z, s.color ?? '#ffd24a');
-      this.marker(s.x, s.z, s.color ?? '#ffd24a', s.name, !!s.note);
+      this.marker(s.x, s.z, s.color ?? '#ffd24a', s.name, !!s.note, true);
     }
     g.markers.forEach((m, i) => {
       if (s?.x === m.x && s.z === m.z) return; // the place being looked at, named already

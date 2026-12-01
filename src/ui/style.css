@@ -489,10 +489,19 @@ kbd { color: #2b2420; background: #e6d7b8; }
   padding: 2px 5px;
   border-radius: 6px;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+#bigmap .tier-legend .tier-row:hover {
+  background: rgba(255, 255, 255, 0.1);
 }
 #bigmap .tier-legend .tier-row.current {
   background: rgba(127, 216, 255, 0.18);
   outline: 1px solid rgba(127, 216, 255, 0.55);
+}
+#bigmap .tier-legend .tier-row.selected {
+  background: rgba(255, 210, 74, 0.22);
+  outline: 1px solid rgba(255, 210, 74, 0.85);
 }
 #bigmap .tier-legend .tier-swatch {
   width: 10px;
@@ -537,6 +546,12 @@ kbd { color: #2b2420; background: #e6d7b8; }
   margin-top: 4px;
   font-size: 11px;
   color: #cbd5e1;
+}
+#bigmap .region-card .rc-hint {
+  margin-top: 5px;
+  font-size: 10px;
+  color: #ffd24a;
+  opacity: 0.9;
 }
 @media (pointer: coarse) {
   #panel { width: min(510px, 98vw); max-height: 82dvh; }

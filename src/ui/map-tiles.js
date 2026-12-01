@@ -127,6 +127,7 @@ export function sampleChunk(gen, level, cx, cz) {
   const relief = 0.08 / Math.sqrt(step);
   const pixels = new Uint8ClampedArray(n * n * 4);
   const tierPixels = new Uint8ClampedArray(n * n * 4);
+  const regGrid = new Uint8Array(n * n);
   const objs = detailed ? new Uint16Array(n * n) : null;
   const names = [], ids = new Map();
   const xs = new Int32Array(n + 1);
@@ -168,12 +169,13 @@ export function sampleChunk(gen, level, cx, cz) {
       pixels[p + 1] = (c >> 8) & 255;
       pixels[p + 2] = c & 255;
       pixels[p + 3] = 255;
+      regGrid[j * n + i] = reg;
 
       const [tr, tg, tb] = TIER_COLORS_BY_INDEX[reg];
       const isBorder = reg !== rowReg[i] || reg !== aboveReg[i + 1];
-      tierPixels[p] = tr;
-      tierPixels[p + 1] = tg;
-      tierPixels[p + 2] = tb;
+      tierPixels[p] = isBorder ? Math.min(255, tr + 35) : tr;
+      tierPixels[p + 1] = isBorder ? Math.min(255, tg + 35) : tg;
+      tierPixels[p + 2] = isBorder ? Math.min(255, tb + 35) : tb;
       tierPixels[p + 3] = isBorder ? TIER_BORDER_ALPHA : TIER_FILL_ALPHA;
 
       if (objs) {
@@ -191,5 +193,5 @@ export function sampleChunk(gen, level, cx, cz) {
     [above, row] = [row, above];
     [aboveReg, rowReg] = [rowReg, aboveReg];
   }
-  return { n, pixels, tierPixels, objs, names };
+  return { n, pixels, tierPixels, regGrid, objs, names };
 }
