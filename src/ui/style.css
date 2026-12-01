@@ -514,20 +514,20 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #bigmap .tier-legend .tier-band { margin-left: auto; padding-left: 8px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
 #bigmap .region-card {
   position: absolute;
-  top: calc(max(12px, env(safe-area-inset-top)) + 52px);
+  top: calc(max(12px, env(safe-area-inset-top)) + 56px);
   right: max(12px, env(safe-area-inset-right));
   z-index: 2;
-  min-width: 170px;
-  max-width: 240px;
-  padding: 10px 14px;
+  min-width: 210px;
+  max-width: 280px;
+  padding: 11px 14px;
   border-radius: 12px;
-  background: rgba(20, 26, 46, 0.9);
+  background: rgba(18, 24, 44, 0.92);
   border: 1px solid rgba(255, 246, 227, 0.22);
   border-left: 4px solid #7fd8ff;
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
   color: var(--cream);
   pointer-events: none;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 #bigmap .region-card[hidden] { display: none; }
 #bigmap .region-card .rc-name {
@@ -537,8 +537,14 @@ kbd { color: #2b2420; background: #e6d7b8; }
   text-transform: uppercase;
   color: #ffffff;
 }
+#bigmap .region-card .rc-sub {
+  margin-top: 1px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+}
 #bigmap .region-card .rc-tier {
-  margin-top: 2px;
+  margin-top: 4px;
   font-size: 12px;
   font-weight: 800;
 }
@@ -547,11 +553,48 @@ kbd { color: #2b2420; background: #e6d7b8; }
   font-size: 11px;
   color: #cbd5e1;
 }
+#bigmap .region-card .rc-quest {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #bae6fd;
+}
 #bigmap .region-card .rc-hint {
   margin-top: 5px;
   font-size: 10px;
   color: #ffd24a;
   opacity: 0.9;
+}
+#bigmap .map-locate {
+  position: absolute;
+  right: max(30px, env(safe-area-inset-right));
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 148px);
+  z-index: 3;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(20, 27, 48, 0.94);
+  border: 2px solid rgba(127, 216, 255, 0.65);
+  color: #7fd8ff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+#bigmap .map-locate svg {
+  width: 22px;
+  height: 22px;
+}
+#bigmap .map-locate:hover {
+  background: #24345c;
+  border-color: #ffffff;
+  color: #ffffff;
+  transform: scale(1.06);
+}
+#bigmap .map-locate:active {
+  transform: scale(0.95);
 }
 @media (pointer: coarse) {
   #panel { width: min(510px, 98vw); max-height: 82dvh; }

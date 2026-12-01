@@ -1,3 +1,4 @@
+import { hash2 } from '../core/noise.js';
 import { BIOMES } from '../world/biomes.js';
 import { REGIONS, REGION_ORDER, regionBandText } from '../world/regions.js';
 
@@ -123,6 +124,123 @@ export function tierLegendEntries() {
       color: tierHexColor(id),
     };
   });
+}
+
+/**
+ * Canonical main-quest lore, province names, and sub-region naming tables for all 12 progression regions.
+ */
+export const REGION_LORE = Object.freeze({
+  meadow: Object.freeze({
+    title: "Hesper's Glade",
+    questTie: 'Prologue & First Seal: Unseal the Griffin (Seal of Sight)',
+    prefixes: ['Dawnwatch', 'Clover', 'Sunspire', 'Hearth', 'Briar', 'Alder'],
+    suffixes: ['Vale', 'Shire', 'Glade', 'Meadows', 'Downs', 'Green'],
+  }),
+  blossom: Object.freeze({
+    title: 'Petalwind Reach',
+    questTie: 'Second Seal: Track the Kitsune & ward off the Unbound',
+    prefixes: ['Petalwind', 'Orchid', 'Foxfire', 'Lantern', 'Silk', 'Bloom'],
+    suffixes: ['Reach', 'Grove', 'Bower', 'Terrace', 'Hollow', 'Haven'],
+  }),
+  autumn: Object.freeze({
+    title: 'Amberbough March',
+    questTie: 'Third Seal: Calm the Leshy beneath the ancient oak roots',
+    prefixes: ['Amberbough', 'Russet', 'Gilded', 'Hollow', 'Acorn', 'Duskwood'],
+    suffixes: ['March', 'Weald', 'Woods', 'Thicket', 'Rise', 'Fold'],
+  }),
+  pine: Object.freeze({
+    title: 'Deeppine Marches',
+    questTie: 'Fourth Seal: Best the Elder Troll in the timber heartland',
+    prefixes: ['Deeppine', 'Needle', 'Timber', 'Mossguard', 'Ironbark', 'Shadow'],
+    suffixes: ['Marches', 'Reach', 'Forest', 'Wilds', 'Glen', 'Ridge'],
+  }),
+  sand: Object.freeze({
+    title: 'Sunveil Wastes',
+    questTie: 'Fifth Seal: Answer the Sphinx across the sunken dunes',
+    prefixes: ['Sunveil', 'Ochre', 'Gilded', 'Mirage', 'Duneward', 'Sandspire'],
+    suffixes: ['Wastes', 'Dunes', 'Basin', 'Flats', 'Expanse', 'Sands'],
+  }),
+  canyon: Object.freeze({
+    title: 'Redrock Chasms',
+    questTie: 'Sixth Seal: Brave the Minotaur in the Titan-forged gorges',
+    prefixes: ['Redrock', 'Stormscar', 'Shattered', 'Coppervein', 'Highrim', 'Echo'],
+    suffixes: ['Chasms', 'Gorge', 'Mesa', 'Canyons', 'Rift', 'Crags'],
+  }),
+  mountain: Object.freeze({
+    title: 'Skycrown Spine',
+    questTie: 'Seventh Seal: Challenge the Cyclops upon the high passes',
+    prefixes: ['Skycrown', 'Bellstone', 'Cloudbreak', 'Granite', 'Eagle', 'Stonewatch'],
+    suffixes: ['Spine', 'Peaks', 'Summits', 'Highlands', 'Bastion', 'Crest'],
+  }),
+  ocean: Object.freeze({
+    title: 'Shattered Deep',
+    questTie: 'Eighth Seal: Sail the deep sea to break the Kraken’s tide',
+    prefixes: ['Shattered', 'Abyssal', 'Tempest', 'Starwake', 'Tidebreaker', 'Pearl'],
+    suffixes: ['Deep', 'Sea', 'Sound', 'Straits', 'Trench', 'Reach'],
+  }),
+  snow: Object.freeze({
+    title: 'Frostveil Heights',
+    questTie: 'Ninth Seal: Ascend against the Jotun of the first winter',
+    prefixes: ['Frostveil', 'Whitespire', 'Glacier', 'Icewind', 'Pale', 'Winterwatch'],
+    suffixes: ['Heights', 'Crests', 'Peaks', 'Drift', 'Crown', 'Shelf'],
+  }),
+  winter: Object.freeze({
+    title: 'Rimeheart Tundra',
+    questTie: 'Tenth Seal: Reclaim the permafrost seal from the Elder Mammoth',
+    prefixes: ['Rimeheart', 'Snowlantern', 'Permafrost', 'Coldharbour', 'Boreal', 'Northward'],
+    suffixes: ['Tundra', 'Wastes', 'Expanse', 'Barrens', 'Steppe', 'Fjord'],
+  }),
+  ash: Object.freeze({
+    title: 'Cinderward Ashlands',
+    questTie: 'Eleventh Seal: Breach the Cerberus-guarded outer prison',
+    prefixes: ['Cinderward', 'Ashen', 'Sootfall', 'Emberwake', 'Scorch', 'Brimstone'],
+    suffixes: ['Ashlands', 'Mire', 'Frontier', 'Plains', 'Scars', 'March'],
+  }),
+  volcano: Object.freeze({
+    title: 'Caldera of the Unmade',
+    questTie: 'Final Seal: Confront the Fire Dragon & the Unmade Titan',
+    prefixes: ['Unmade', 'Obsidian', 'Dragonfire', 'Basalt', 'Cinder', 'Titanfall'],
+    suffixes: ['Caldera', 'Crucible', 'Furnace', 'Crater', 'Throne', 'Peak'],
+  }),
+});
+
+/**
+ * Returns the main-quest lore descriptor for a canonical region id.
+ *
+ * How: Looks up `regionId` in `REGION_LORE`, falling back to `REGION_LORE.meadow`.
+ * Why: Links every map region and province directly to Emberglade's main story (`The Twelve Seals`
+ * and `The Unmade Titan`).
+ * Benefits:
+ * - Gives players clear narrative purpose for exploring each tier of the world.
+ *
+ * @param {string} regionId - Canonical region identifier.
+ * @returns {{ title: string, questTie: string, prefixes: string[], suffixes: string[] }} Lore record.
+ */
+export const regionLoreOf = (regionId) => REGION_LORE[regionId] ?? REGION_LORE.meadow;
+
+/**
+ * Generates a deterministic, lore-themed province name for a world label cell.
+ *
+ * How: Hashes `(gx, gz, seed)` via `hash2` to pick a thematic prefix and suffix from
+ * `regionLoreOf(regionId)`, returning the canonical `title` near the origin `(gx === 0 && gz === 0)`
+ * and unique poetic sub-names across outer continents.
+ * Why: Prevents dozens of continents from all displaying identical generic biome names like
+ * `GREEN MEADOW` or `SNOWY PEAKS`.
+ * Benefits:
+ * - Gives every province across the 60,000-tile world a memorable, stable fantasy name.
+ *
+ * @param {string} regionId - Canonical region id.
+ * @param {number} seed - World seed.
+ * @param {number} gx - Grid cell X index.
+ * @param {number} gz - Grid cell Z index.
+ * @returns {string} Province place name.
+ */
+export function regionPlaceName(regionId, seed, gx, gz) {
+  const lore = regionLoreOf(regionId);
+  if (gx === 0 && gz === 0) return lore.title;
+  const h1 = Math.floor(hash2(gx, gz, seed + 811) * lore.prefixes.length);
+  const h2 = Math.floor(hash2(gx + 17, gz - 23, seed + 827) * lore.suffixes.length);
+  return `${lore.prefixes[h1]} ${lore.suffixes[h2]}`;
 }
 
 /**

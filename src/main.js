@@ -1854,7 +1854,18 @@ const controllers = installControllers(canvas, {
   },
 });
 $('close-pack').addEventListener('click', () => panels.hide());
-$('map-close').addEventListener('click', () => bigmap.hide()); // its zoom and centre buttons are the map's own
+$('map-close').addEventListener('click', () => bigmap.hide()); // its filters and locate button are the map's own
+$('biome').addEventListener('click', () => {
+  if (paused || panels.open || sheet.open || journal.open) return;
+  if (!bigmap.open) bigmap.show();
+  bigmap.toggleTiers(true);
+});
+$('biome').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    $('biome').click();
+  }
+});
 
 // ---------- main loop ----------
 const camTarget = new THREE.Vector3(p.x, playerY, p.z);

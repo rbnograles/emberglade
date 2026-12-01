@@ -23,7 +23,8 @@ canvas#game { touch-action: none; }
 
 /* ---------- top left ---------- */
 #topleft { position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 300px; }
-#biome { padding: 5px 12px; font-weight: 800; letter-spacing: 0.5px; }
+#biome { padding: 5px 12px; font-weight: 800; letter-spacing: 0.5px; pointer-events: auto; cursor: pointer; border: 1.5px solid rgba(255, 246, 227, 0.16); transition: border-color 0.15s, background 0.15s; }
+#biome:hover, #biome:focus-visible { border-color: #7fd8ff; background: rgba(45, 36, 32, 0.94); outline: none; }
 #goal { padding: 6px 12px; font-size: 14px; }
 #goal-title { color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 1px; }
 /* how to do the goal, then what it pays: a little gift line in green */

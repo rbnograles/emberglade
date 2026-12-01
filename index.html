@@ -22,7 +22,7 @@
 
     <div id="hud">
       <div id="topleft">
-        <div id="biome"></div>
+        <div id="biome" role="button" tabindex="0" title="Click to open world map & level tiers"></div>
         <div id="keeper-hud" hidden></div>
         <div id="goal">
           <div id="goal-title"></div>
@@ -115,7 +115,7 @@
     <div id="sheet" class="hidden"></div>
     <div id="journal" class="hidden"></div>
     <div id="cursor" class="slot hidden"></div>
-    <div id="bigmap" class="hidden"><div class="frame"><canvas></canvas><div class="map-actions"><button id="map-in" aria-label="Zoom in">+</button><button id="map-out" aria-label="Zoom out">−</button><button id="map-tiers" class="active" aria-pressed="true" title="Toggle level tier overlay (T)">Tiers</button><button id="map-fog" class="active" aria-pressed="true" title="Toggle unexplored fog overlay (F)">Fog</button><button id="map-center" aria-label="Go to player location">Locate Me</button><button id="map-close">Close map</button></div><div class="info"></div></div></div>
+    <div id="bigmap" class="hidden"><div class="frame"><canvas></canvas><div class="map-actions"><button id="map-tiers" class="active" aria-pressed="true" title="Toggle level tier overlay (T)">Tiers</button><button id="map-fog" class="active" aria-pressed="true" title="Toggle unexplored fog overlay (F)">Fog</button><button id="map-filter-quests" class="active" aria-pressed="true" title="Show/hide quests (Q)">Quests</button><button id="map-filter-sites" class="active" aria-pressed="true" title="Show/hide Keepers &amp; Twelve Seals (S)">Sites</button><button id="map-filter-towns" class="active" aria-pressed="true" title="Show/hide towns &amp; landmarks (V)">Towns</button><button id="map-close" title="Close map (M / Esc)">Close</button></div><button id="map-center" class="map-locate" aria-label="Locate me on map" title="Go to my location (L)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5" fill="currentColor"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><div class="info"></div></div></div>
     <div id="fade"></div>
     <div id="hurt"></div>
     <div id="underwater"></div>

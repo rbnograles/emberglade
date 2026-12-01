@@ -6,7 +6,7 @@ import {
 } from '../src/ui/map-tiles.js';
 import {
   TIER_BORDER_ALPHA, TIER_FILL_ALPHA, TIER_PALETTE,
-  buildRegionHighlightPixels, tierHexColor, tierLegendEntries, tileRegionId, tileRegionIndex,
+  buildRegionHighlightPixels, regionLoreOf, regionPlaceName, tierHexColor, tierLegendEntries, tileRegionId, tileRegionIndex,
 } from '../src/ui/map-tiers.js';
 import { REGION_ORDER } from '../src/world/regions.js';
 import { EXPLORE_CELL, Game } from '../src/game/game.js';
@@ -290,5 +290,17 @@ describe('world map level-tier overlay', () => {
     expect(Array.isArray(saved.explored)).toBe(true);
     const loaded = new Game(saved);
     expect(loaded.isExploredAt(farX, farZ)).toBe(true);
+  });
+
+  it('assigns lore-tied province names and main-quest ties to all 12 progression regions', () => {
+    for (const id of REGION_ORDER) {
+      const lore = regionLoreOf(id);
+      expect(lore.title.length).toBeGreaterThan(3);
+      expect(lore.questTie).toContain('Seal');
+      expect(regionPlaceName(id, 7, 0, 0)).toBe(lore.title);
+      const outer = regionPlaceName(id, 7, 3, -2);
+      expect(outer.length).toBeGreaterThan(4);
+      expect(outer).toBe(regionPlaceName(id, 7, 3, -2));
+    }
   });
 });
