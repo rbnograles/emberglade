@@ -43,7 +43,11 @@ export function installControllers(canvas, actions) {
   const held = new Set();
   const run = createRunLatch();
   let walkX = 0, walkY = 0, stickId = null, previous = [], previousPad = null;
-  const state = { x: 0, y: 0, jump: false, sprint: false, dive: false, strike: false, place: false, turn: 0, zoom: 0 };
+  let strikeDrag = null; // { id, sx, sy, dx, dy } while a finger holds/drags the Attack button
+  const state = {
+    x: 0, y: 0, jump: false, sprint: false, dive: false, strike: false, place: false, turn: 0, zoom: 0,
+    strikeAim: { active: false, dragging: false, dx: 0, dy: 0 },
+  };
   const resetStick = () => {
     stickId = null;
     walkX = walkY = 0;
@@ -71,9 +75,25 @@ export function installControllers(canvas, actions) {
       button.addEventListener('pointerdown', e => {
         try { button.setPointerCapture(e.pointerId); } catch { /* the finger is already gone: the release below still fires */ }
         held.add(name);
+        if (name === 'strike') {
+          strikeDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0 };
+        }
         if (name === 'strike' || name === 'secondary') actions.command(name); // act at once, then keep going while held
       });
-      for (const end of ['lostpointercapture', 'pointerup', 'pointercancel']) button.addEventListener(end, () => held.delete(name));
+      if (name === 'strike') {
+        // Track thumb drag on the Attack button so mobile 3rd-person staves can steer manual aim smoothly.
+        button.addEventListener('pointermove', e => {
+          if (!strikeDrag || e.pointerId !== strikeDrag.id) return;
+          strikeDrag.dx = e.clientX - strikeDrag.sx;
+          strikeDrag.dy = e.clientY - strikeDrag.sy;
+        });
+      }
+      for (const end of ['lostpointercapture', 'pointerup', 'pointercancel']) {
+        button.addEventListener(end, e => {
+          held.delete(name);
+          if (name === 'strike' && strikeDrag && e.pointerId === strikeDrag.id) strikeDrag = null;
+        });
+      }
     } else if (name === 'sprint') {
       // held it runs; tapped it stays on, so no third finger is needed to run and look about
       const show = () => button.classList.toggle('on', run.latched);
@@ -113,7 +133,7 @@ export function installControllers(canvas, actions) {
   canvas.addEventListener('pointerup', e => look.up(e.pointerId, e.clientX, e.clientY));
   canvas.addEventListener('pointercancel', e => look.cancel(e.pointerId));
   canvas.addEventListener('lostpointercapture', e => look.cancel(e.pointerId));
-  addEventListener('blur', () => { resetStick(); held.clear(); look.clear(); run.clear(); controls.querySelector('[data-action=sprint]')?.classList.remove('on'); });
+  addEventListener('blur', () => { resetStick(); held.clear(); strikeDrag = null; look.clear(); run.clear(); controls.querySelector('[data-action=sprint]')?.classList.remove('on'); });
   return {
     state,
     poll(dt, panel) {
@@ -140,6 +160,11 @@ export function installControllers(canvas, actions) {
       // diving takes a thumb held on the button: Run left on from the bank must not pull you under
       state.dive = !panel && (run.held || pressed[6]);
       state.strike = !panel && (held.has('strike') || pressed[7]);
+      const dragActive = !panel && !!strikeDrag && held.has('strike');
+      state.strikeAim.active = dragActive;
+      state.strikeAim.dx = dragActive ? strikeDrag.dx : 0;
+      state.strikeAim.dy = dragActive ? strikeDrag.dy : 0;
+      state.strikeAim.dragging = dragActive && Math.hypot(state.strikeAim.dx, state.strikeAim.dy) > 14;
       state.place = !panel && held.has('secondary');
       // held camera buttons: turn the view and zoom while a finger stays down
       state.turn = panel ? 0 : Number(held.has('camLeft')) - Number(held.has('camRight'));

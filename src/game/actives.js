@@ -144,8 +144,28 @@ export class Actives {
     return true;
   }
 
-  cast_dash(id, a, v, { dx, dz }) {
-    this.dash = { dx: (dx * v('dist')) / DASH_TIME, dz: (dz * v('dist')) / DASH_TIME, t: DASH_TIME };
+  /**
+   * Executes a dash skill along the aimed pointer direction while granting brief immunity.
+   *
+   * How: Resolves the unit dash vector via `this.toward(p, at, dx, dz)` (aiming toward the
+   * cursor/pointer when it is more than 0.5 tiles away, or falling back to facing `(dx, dz)`
+   * when omitted or underfoot) and stores per-second velocity over `DASH_TIME`.
+   * Why: Previously `cast_dash` only read `{ dx, dz }` (character facing), ignoring `{ x, z }`
+   * from the aiming pointer so the player always dashed straight ahead regardless of where the
+   * reticle pointed.
+   * Benefits: Matches the on-screen `SkillAim` pointer/reticle, aligns dash behavior with other
+   * directional skills (`cast_line`, `cast_cone`), and preserves backwards compatibility for
+   * callers that only supply `{ dx, dz }`.
+   *
+   * @param {string} id - Skill identifier.
+   * @param {object} a - Active skill definition from `skilltree.js`.
+   * @param {function(string): number} v - Rank-resolved attribute getter.
+   * @param {{ p: { x: number, z: number }, dx: number, dz: number, at: { x: number, z: number } }} ctx - Cast context.
+   * @returns {boolean} True when the dash begins.
+   */
+  cast_dash(id, a, v, { p, dx, dz, at }) {
+    const [ux, uz] = this.toward(p, at, dx, dz);
+    this.dash = { dx: (ux * v('dist')) / DASH_TIME, dz: (uz * v('dist')) / DASH_TIME, t: DASH_TIME };
     return true;
   }
 
@@ -436,9 +456,12 @@ export class Actives {
     if (this.ward && (this.ward.t -= dt) <= 0) this.ward = null;
     if (this.phoenix && (this.phoenix.t -= dt) <= 0) this.phoenix = null;
     if (this.dash) {
+      // Clamp the final frame's delta to remaining dash time so irregular frame rates do not
+      // overshoot the aimed landing reticle distance, and clear floating-point residue.
+      const stepDt = Math.min(dt, this.dash.t);
       const steps = 4;
-      for (let i = 0; i < steps; i++) g.move((this.dash.dx * dt) / steps, (this.dash.dz * dt) / steps);
-      if ((this.dash.t -= dt) <= 0) this.dash = null;
+      for (let i = 0; i < steps; i++) g.move((this.dash.dx * stepDt) / steps, (this.dash.dz * stepDt) / steps);
+      if ((this.dash.t -= dt) <= 1e-9) this.dash = null;
     }
     // what burns, and the marks that fade
     for (const e of [...g.enemies]) {

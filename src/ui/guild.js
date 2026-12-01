@@ -8,6 +8,7 @@ import { RANK_SET } from '../game/armour.js';
 import { MAX_QUESTS } from '../game/quests.js';
 import { iconURL } from './icons.js';
 import { whereButton } from './where-button.js';
+import { createNpcBanner } from './npc-dialogue.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -74,16 +75,43 @@ export function windowed(cls, draw) {
   return dialog;
 }
 
-// The guild: place is { key, kind, name, x, z }; master, the guild master spoken to (a castle hall).
+/**
+ * Opens the Adventurers' Guild modal for a guild board or a Guild Master NPC.
+ *
+ * How: Renders an illustrated Guild Hall banner with the Guild Master's portrait
+ * when speaking to a Guild Master, or a classic notice-board header for a village
+ * board, followed by rank progress, carried quests, and today's contracts.
+ * Why: Gives Guild Master conversations authentic RPG character presence while
+ * keeping board interactions crisp and functional.
+ * Benefits: Reuses `createNpcBanner` for consistent RPG framing across all halls.
+ *
+ * @param {object} game - Active game instance.
+ * @param {object} place - Settlement descriptor `{ key, kind, name, x, z }`.
+ * @param {object|null} [master=null] - Guild Master villager entity when talking in person.
+ * @returns {HTMLDialogElement} The opened `<dialog>` element.
+ */
 export function openGuild(game, place, master = null) {
   const hall = place.kind === 'castle';
   // a letter for this place is handed over on the way in
   if (master) game.quests.deliver(master);
   return windowed('guild', (redraw) => {
     const gd = game.guild, out = [];
-    const head = el('header');
-    head.append(el('h1', '', hall ? 'Adventurers\' Guild' : 'Guild board'), el('span', 'where', hall && master ? `${place.name} · ${master.name} the Guild master` : place.name));
-    out.push(head);
+    if (master) {
+      out.push(createNpcBanner({
+        name: master.name,
+        role: master.role || 'guildmaster',
+        title: 'Guild master',
+        where: `${place.name} · ${hall ? "Adventurers' Guild" : 'Guild hall'}`,
+        chapter: `Rank ${gd.rank} Adventurer`,
+        scene: 'guild',
+        compact: true,
+        inline: true,
+      }));
+    } else {
+      const head = el('header');
+      head.append(el('h1', '', hall ? 'Adventurers\' Guild' : 'Guild board'), el('span', 'where', place.name));
+      out.push(head);
+    }
 
     // the player's rank, and the way to the next
     const card = el('section', 'rank-card');
@@ -203,19 +231,39 @@ function questRow(game, q, redraw, guild) {
   return row;
 }
 
-// An Elder and the chain they have to tell.
+/**
+ * Opens a Village Elder's RPG story chain conversation modal.
+ *
+ * How: Displays the golden-hour village square banner and Elder portrait frame,
+ * wraps the Elder's spoken lines in RPG speech bubbles, and renders the multi-step
+ * story chain progress list and actions.
+ * Why: Elders deliver Emberglade's multi-step village story chains; giving them
+ * illustrated portrait headers and dialogue bubbles makes their quests feel like
+ * genuine RPG side-story arcs.
+ * Benefits: Clear visual distinction between Elder story chains and standard trades.
+ *
+ * @param {object} game - Active game instance.
+ * @param {object} elder - Elder villager entity (`name`, `village`, `role`).
+ * @returns {HTMLDialogElement} The opened `<dialog>` element.
+ */
 export function openElder(game, elder) {
   const delivered = game.quests.deliver(elder);
   return windowed('elder', (redraw) => {
     const out = [], q = game.quests.chainOffer(elder), taken = game.quests.active.has(q.id);
-    const head = el('header');
-    head.append(el('h1', '', `${elder.name} the Elder`), el('span', 'where', elder.village));
-    out.push(head);
-    if (delivered) out.push(el('p', 'thanks', `"A parcel from ${delivered.giver}! You have come a long way."`));
+    out.push(createNpcBanner({
+      name: elder.name,
+      role: elder.role || 'elder',
+      title: 'Village Elder',
+      where: elder.village,
+      chapter: `Story Chain · Rank ${q.rank}`,
+      scene: 'village',
+      inline: true,
+    }));
+    if (delivered) out.push(el('p', 'rpg-quote-bubble thanks', `"A parcel from ${delivered.giver}! You have come a long way."`));
     const story = el('section', 'quest chain-story');
     const title = el('div', 'card-top');
     title.append(rankBadge(q.rank), el('h2', '', q.title));
-    story.append(title, el('p', 'rest', taken ? '"You remember the way of it. Here is where we are:"' : '"Sit a while. There is a story here that needs finishing, and you may be the one to finish it."'));
+    story.append(title, el('p', 'rpg-quote-bubble', taken ? '"You remember the way of it. Here is where we are:"' : '"Sit a while. There is a story here that needs finishing, and you may be the one to finish it."'));
     const list = el('ol', 'steps');
     q.chain.steps.forEach((s, i) => {
       const at = taken ? q.chain.at : -1;

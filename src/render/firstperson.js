@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { Vox } from './voxel.js';
+import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 
@@ -111,9 +112,11 @@ export function placeFirstPersonCamera(camera, player, yaw, pitch) {
   }
 }
 
-// Resting transforms inside `group` (at [0.38, -0.32, -0.7]) so tools, items, and the bare hand
-// sit comfortably in the lower-right corner without encroaching on the centered crosshair.
+// Resting transforms inside `group` (at [0.38, -0.32, -0.7]) so tools, staves, arrows, items, and
+// the bare hand sit comfortably in the lower-right corner without encroaching on the crosshair.
 const REST_TOOL = { pos: [0.21, -0.14, -0.16], rot: [0.1, 1.85, -0.25], order: 'YXZ' };
+const REST_STAFF = { pos: [0.22, -0.18, -0.18], rot: [0.16, 0.25, 0.08], order: 'YXZ' };
+const REST_ARROW = { pos: [0.2, -0.12, -0.18], rot: [-0.85, 0.2, 0.15], order: 'YXZ' };
 const REST_ITEM = { pos: [0.16, -0.05, -0.14], rot: [-0.1, -0.45, 0], order: 'XYZ' };
 const REST_HAND = { pos: [0.22, -0.17, -0.14], rot: [-0.95, 0.3, 0.15], order: 'YXZ' };
 
@@ -121,6 +124,8 @@ const REST_HAND = { pos: [0.22, -0.17, -0.14], rot: [-0.95, 0.3, 0.15], order: '
 const SWING_PROFILES = {
   attack: {
     tool: { pos: [-0.22, -0.03, -0.22], rot: [0.18, 0.52, -1.08], windY: 0.01, windZ: 0.08 },
+    staff: { pos: [-0.08, 0.05, -0.24], rot: [-0.42, 0.1, -0.12], windY: 0.025, windZ: 0.05 },
+    arrow: { pos: [-0.14, 0.02, -0.2], rot: [-0.35, 0.22, 0.12], windY: 0.01, windZ: -0.04 },
     item: { pos: [-0.18, -0.04, -0.2], rot: [-0.85, 0.45, 0.35], windY: 0.01, windZ: -0.05 },
     hand: { pos: [-0.2, 0.06, -0.26], rot: [-0.55, 0.38, 0.25], windY: 0.01, windZ: -0.06 },
   },
@@ -195,6 +200,8 @@ export class FirstPersonItem {
     this.heldKey = null;
     this.isTool = false;
     this.isBow = false;
+    this.isStaff = false;
+    this.isArrow = false;
     this.swing = 0;
     this.swingDuration = 0.28;
     this.swingKind = 'attack';
@@ -275,7 +282,7 @@ export class FirstPersonItem {
     this.hand.rotation.order = REST_HAND.order;
     this.hand.rotation.set(...REST_HAND.rot);
     if (this.isBow) return this.aimBow();
-    const pose = this.isTool ? REST_TOOL : REST_ITEM;
+    const pose = this.isStaff ? REST_STAFF : this.isArrow ? REST_ARROW : this.isTool ? REST_TOOL : REST_ITEM;
     this.mesh.position.set(...pose.pos);
     this.mesh.rotation.order = pose.order;
     this.mesh.rotation.set(...pose.rot);
@@ -345,15 +352,16 @@ export class FirstPersonItem {
    * Synchronizes the first-person viewmodel with the currently equipped hotbar item.
    *
    * How: Hides `mesh` and shows `hand` when `id` is null; otherwise caches a normalized geometry
-   * (pivoted near the lower grip for melee tools/weapons so swings pivot naturally around the wrist)
-   * and displays `mesh` while hiding `hand`.
+   * keyed by `(id, kindTag)` supporting `'bow'`, `'staff'`, `'arrow'`, `'tool'`, and `'item'`.
+   * Staves pivot at 36% shaft height so the crystal head rises cleanly in view, and arrows render
+   * as a single crisp arrow via `singleArrow()` pivoted along the shaft instead of a 3-arrow icon.
    * Why: Switching hotbar slots happens constantly during gameplay, so geometries must be cached
-   * and reused without recreating buffers or disturbing bow poses.
-   * Benefits: Zero allocation after first equip, proper grip-pivoted swings, and seamless fallback
-   * to the player's bare hand when empty-handed.
+   * and reused without recreating buffers or mis-orienting staves and arrows.
+   * Benefits: Zero allocation after first equip, natural grip pivots for staves/arrows/tools, and
+   * seamless fallback to the player's bare hand when empty-handed.
    *
    * @param {string|null} id - Item identifier from `ITEMS`, or null for bare hands.
-   * @param {boolean|'bow'} [isTool=false] - Tool/weapon classification (`'bow'`, `true`, or `false`).
+   * @param {'bow'|'staff'|'arrow'|boolean} [isTool=false] - Grip profile from `heldGripKind()`.
    * @returns {void}
    */
   setHeld(id, isTool = false) {
@@ -361,27 +369,35 @@ export class FirstPersonItem {
       this.heldKey = null;
       this.isTool = false;
       this.isBow = false;
+      this.isStaff = false;
+      this.isArrow = false;
       this.mesh.visible = false;
       this.nock.visible = false;
       this.hand.visible = true;
       if (this.swing <= 0) this.rest();
       return;
     }
-    const kindTag = isTool === 'bow' ? 'bow' : isTool ? 'tool' : 'item';
+    const kindTag = isTool === 'bow' ? 'bow' : isTool === 'staff' ? 'staff' : isTool === 'arrow' ? 'arrow' : isTool ? 'tool' : 'item';
     const key = `${id}:${kindTag}`;
-    this.isBow = isTool === 'bow';
+    this.isBow = kindTag === 'bow';
+    this.isStaff = kindTag === 'staff';
+    this.isArrow = kindTag === 'arrow';
     this.isTool = !!isTool;
     if (!this.cache.has(key)) {
-      const geometry = toGeometry(this.itemModels.get(id)).clone();
+      const source = this.isArrow && ARROW_LOOKS[id] ? singleArrow(id, 0.1) : this.itemModels.get(id);
+      const geometry = toGeometry(source).clone();
       geometry.computeBoundingBox();
       const bounds = geometry.boundingBox;
       const size = bounds.getSize(new THREE.Vector3());
       const centre = bounds.getCenter(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const targetSize = this.isBow ? 0.62 : this.isTool ? 0.44 : 0.30;
+      const targetSize = this.isBow ? 0.62 : this.isStaff ? 0.62 : this.isArrow ? 0.48 : this.isTool ? 0.44 : 0.30;
       const scale = targetSize / maxDim;
-      // Tools and weapons pivot near the lower grip so swings arc from the wrist rather than the head.
-      const pivotY = kindTag === 'tool' ? bounds.min.y + size.y * 0.2 : centre.y;
+      // Tools, staves, and arrows pivot along their shaft/grip so swings and casts arc from the hand.
+      const pivotY = kindTag === 'staff' ? bounds.min.y + size.y * 0.36
+        : kindTag === 'arrow' ? bounds.min.y + size.y * 0.35
+          : kindTag === 'tool' ? bounds.min.y + size.y * 0.2
+            : centre.y;
       geometry.translate(-centre.x, -pivotY, -centre.z);
       geometry.scale(scale, scale, scale);
       this.cache.set(key, geometry);
@@ -444,7 +460,9 @@ export class FirstPersonItem {
       const wind = t < 0.22 ? Math.sin((t / 0.22) * Math.PI) : 0;
       const profile = SWING_PROFILES[this.swingKind] ?? SWING_PROFILES.attack;
       if (this.mesh.visible) {
-        const cfg = this.isTool ? profile.tool : profile.item;
+        const cfg = this.isStaff ? (profile.staff ?? profile.tool)
+          : this.isArrow ? (profile.arrow ?? profile.item)
+            : this.isTool ? profile.tool : profile.item;
         this.mesh.position.x += cfg.pos[0] * strike;
         this.mesh.position.y += cfg.pos[1] * strike + cfg.windY * wind;
         this.mesh.position.z += cfg.pos[2] * strike;

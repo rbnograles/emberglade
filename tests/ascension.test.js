@@ -274,8 +274,46 @@ describe('active skills', () => {
     expect(g.actives.immune).toBe(false);
     expect(Math.abs(p.x - x)).toBeGreaterThan(1);
     const from = { x: p.x, z: p.z };
-    expect(g.actives.cast('blink', { x: p.x, z: p.z + 8, dx: 0, dz: 1 })).toBe(true);
+    expect(g.actives.cast('blink', { x, z: p.z, dx: -1, dz: 0 })).toBe(true);
     expect(Math.hypot(p.x - from.x, p.z - from.z)).toBeGreaterThan(0.5);
+  });
+
+  /**
+   * Verifies that Dash follows the aimed pointer coordinates, falls back to facing when
+   * underfoot, and clamps its final tick to prevent framerate-induced distance overshoot.
+   *
+   * How: Casts `dash` with an off-axis pointer `{ x, z }` while facing `{ dx: 1, dz: 0 }`,
+   * then casts with an underfoot pointer, and finally ticks with an oversized `dt` while
+   * stubbing `g.move` to measure exact unobstructed travel distance.
+   * Why: Prevents regressions where `cast_dash` ignores `{ x, z }` or overshoots on lag spikes.
+   * Benefits: Guarantees deterministic alignment between the aiming pointer and dash movement.
+   */
+  it('dash follows the aimed pointer, falls back to facing when underfoot, and does not overshoot', () => {
+    const g = fill(newGame(600)), p = g.player;
+    teach(g, 'dash');
+    // Stub unobstructed movement to measure exact dash vector and distance independently of terrain
+    g.move = (mx, mz) => { p.x += mx; p.z += mz; };
+    const start = { x: p.x, z: p.z };
+    // Facing +x, but pointer aimed +z (90 degrees off-axis): dash must go toward +z
+    expect(g.actives.cast('dash', { x: p.x, z: p.z + 5, dx: 1, dz: 0 })).toBe(true);
+    expect(g.actives.dash.dx).toBeCloseTo(0, 5);
+    expect(g.actives.dash.dz).toBeGreaterThan(0);
+    // Tick with an oversized dt (0.15 + 0.15 > 0.20): total travel must clamp to rank-1 dist (6)
+    g.actives.tick(0.15);
+    g.actives.tick(0.15);
+    expect(g.actives.dash).toBeNull();
+    expect(p.x - start.x).toBeCloseTo(0, 4);
+    expect(p.z - start.z).toBeCloseTo(6, 4);
+
+    // Reset cooldown and test underfoot pointer (within 0.5 tiles): must fall back to facing (+x)
+    delete g.actives.cool.dash;
+    const before = { x: p.x, z: p.z };
+    expect(g.actives.cast('dash', { x: p.x, z: p.z + 0.2, dx: 1, dz: 0 })).toBe(true);
+    expect(g.actives.dash.dx).toBeGreaterThan(0);
+    expect(g.actives.dash.dz).toBeCloseTo(0, 5);
+    g.actives.tick(0.5);
+    expect(p.x - before.x).toBeCloseTo(6, 4);
+    expect(p.z - before.z).toBeCloseTo(0, 4);
   });
 
   it('a mark and an exposed weakness make every blow count for more', () => {

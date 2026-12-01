@@ -1,0 +1,449 @@
+/* ==========================================================================
+   RPG NPC Conversation & Story Quest Visuals
+   Cohesive warm lantern-lit fantasy RPG presentation for Hesper's story,
+   Elder quest chains, Adventurers' Guild halls, and Village/Port NPCs.
+   ========================================================================== */
+
+/* ---------- Story Dialogue Modal (Hesper & Narrative Conversations) ---------- */
+.guild-window.hesper {
+  width: min(760px, 95vw);
+  padding: 0;
+  overflow: hidden;
+  border: 3px solid #8a6d43;
+  border-radius: 18px;
+  background: #221b17;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 246, 227, 0.14);
+}
+
+.rpg-scene {
+  position: relative;
+  min-height: 210px;
+  display: flex;
+  align-items: flex-end;
+  padding: 20px 24px 18px;
+  background: #1a1512 center / cover no-repeat;
+  overflow: hidden;
+}
+
+.rpg-scene::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(18, 14, 12, 0.22) 0%, rgba(24, 18, 15, 0.52) 52%, #221b17 100%),
+    radial-gradient(ellipse at 22% 85%, rgba(242, 165, 76, 0.22), transparent 58%);
+  pointer-events: none;
+}
+
+.rpg-scene-compact {
+  min-height: 132px;
+  padding: 16px 20px 14px;
+}
+
+.rpg-scene-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  width: 100%;
+}
+
+/* ---------- Ornate RPG Portrait Frame ---------- */
+.rpg-portrait-frame {
+  position: relative;
+  flex: none;
+  width: 124px;
+  height: 124px;
+  border-radius: 16px;
+  padding: 4px;
+  background: linear-gradient(145deg, #f2c94c 0%, #9b7335 45%, #5a4020 100%);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.6),
+    0 0 24px rgba(242, 185, 76, 0.24);
+}
+
+.rpg-portrait-frame.compact {
+  width: 84px;
+  height: 84px;
+  border-radius: 13px;
+  padding: 3px;
+}
+
+.rpg-portrait-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #2c221d;
+  position: relative;
+}
+
+.rpg-portrait-frame.compact .rpg-portrait-inner {
+  border-radius: 10px;
+}
+
+.rpg-portrait-inner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+.rpg-portrait-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 36px;
+  font-weight: 900;
+  color: var(--accent);
+  background: radial-gradient(circle at 35% 30%, #4d3b2f, #241b16);
+}
+
+.rpg-portrait-frame.compact .rpg-portrait-fallback {
+  font-size: 26px;
+}
+
+/* ---------- Speaker Nameplate & Badges ---------- */
+.rpg-speaker-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+
+.rpg-chapter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: #1f1712;
+  background: linear-gradient(90deg, #f2c94c, #f6dc84);
+  box-shadow: 0 2px 10px rgba(242, 201, 76, 0.32);
+}
+
+.rpg-speaker-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.rpg-speaker-name {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: var(--cream);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+}
+
+.rpg-scene-compact .rpg-speaker-name {
+  font-size: 21px;
+}
+
+.rpg-speaker-role {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.4px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75);
+}
+
+.rpg-speaker-where {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 246, 227, 0.78);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+}
+
+/* ---------- Story Dialogue Box & Typewriter Beats ---------- */
+.rpg-dialogue-body {
+  padding: 18px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rpg-speech-box {
+  position: relative;
+  padding: 18px 20px 16px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 246, 227, 0.08) 0%, rgba(255, 246, 227, 0.04) 100%);
+  border: 2px solid rgba(242, 201, 76, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 246, 227, 0.08);
+  cursor: pointer;
+}
+
+.rpg-speech-box::before {
+  content: '“';
+  position: absolute;
+  top: 6px;
+  left: 12px;
+  font-size: 38px;
+  line-height: 1;
+  font-family: Georgia, serif;
+  color: rgba(242, 201, 76, 0.24);
+  pointer-events: none;
+}
+
+.rpg-speech-text {
+  margin: 0;
+  padding-left: 16px;
+  min-height: 68px;
+  font-size: 16px;
+  line-height: 1.6;
+  font-weight: 600;
+  color: var(--cream);
+}
+
+.rpg-speech-caret {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 14px;
+  animation: rpg-caret-bob 1s ease-in-out infinite;
+}
+
+@keyframes rpg-caret-bob {
+  0%, 100% { transform: translateY(0); opacity: 0.95; }
+  50% { transform: translateY(3px); opacity: 0.45; }
+}
+
+.rpg-speech-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 246, 227, 0.1);
+}
+
+.rpg-beat-pips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rpg-beat-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 246, 227, 0.22);
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.rpg-beat-pip.seen {
+  background: rgba(242, 201, 76, 0.55);
+}
+
+.rpg-beat-pip.now {
+  width: 20px;
+  background: var(--accent);
+}
+
+.rpg-beat-count {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(255, 246, 227, 0.65);
+}
+
+.rpg-beat-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.rpg-beat-actions button {
+  padding: 6px 13px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+/* ---------- RPG Quest Objective Plaque ---------- */
+.rpg-quest-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 15px;
+  border-radius: 13px;
+  background: linear-gradient(90deg, rgba(242, 201, 76, 0.14) 0%, rgba(242, 201, 76, 0.05) 100%);
+  border: 2px solid rgba(242, 201, 76, 0.38);
+}
+
+.rpg-quest-sigil {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 900;
+  color: #1f1712;
+  background: linear-gradient(145deg, #f6dc84, #d9a32b);
+  box-shadow: 0 3px 10px rgba(242, 201, 76, 0.28);
+}
+
+.rpg-quest-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rpg-quest-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.rpg-quest-what {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cream);
+  line-height: 1.35;
+}
+
+.rpg-quest-state {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #b9ef95;
+  background: rgba(185, 239, 149, 0.12);
+  border: 1px solid rgba(185, 239, 149, 0.35);
+  white-space: nowrap;
+}
+
+/* ---------- Twelve Seals Progress Strip ---------- */
+.rpg-seals-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 11px;
+  background: rgba(138, 111, 196, 0.12);
+  border: 1px solid rgba(160, 112, 255, 0.32);
+}
+
+.rpg-seals-strip span {
+  font-size: 12px;
+  font-weight: 800;
+  color: #d7c4ff;
+  white-space: nowrap;
+}
+
+.rpg-seals-dots {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.rpg-seal-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgba(255, 246, 227, 0.16);
+  border: 1px solid rgba(160, 112, 255, 0.45);
+}
+
+.rpg-seal-dot.taken {
+  background: radial-gradient(circle at 35% 35%, #fff0a6, #f2c94c);
+  border-color: #ffd24a;
+  box-shadow: 0 0 8px rgba(255, 210, 74, 0.55);
+}
+
+/* ---------- Footer inside Hesper's framed dialog ---------- */
+.guild-window.hesper > .row-buttons {
+  margin: 0;
+  padding: 0 24px 18px;
+}
+
+/* ---------- Elder, Guild & Trade NPC Visual Headers ---------- */
+.rpg-inline-banner {
+  margin: -22px -22px 14px;
+  border-bottom: 2px solid rgba(242, 201, 76, 0.24);
+}
+
+.rpg-quote-bubble {
+  position: relative;
+  margin: 0 0 12px;
+  padding: 11px 14px 11px 16px;
+  border-radius: 12px;
+  background: rgba(255, 246, 227, 0.07);
+  border-left: 4px solid var(--accent);
+  font-size: 14px;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--cream);
+}
+
+.rpg-quote-bubble.thanks {
+  border-left-color: #8be06a;
+  color: #d9f7c6;
+}
+
+/* ---------- Reduced Motion & Responsive ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .rpg-speech-caret { animation: none; }
+}
+
+@media (max-width: 600px) {
+  .rpg-scene {
+    min-height: 165px;
+    padding: 14px 14px 12px;
+  }
+  .rpg-scene-compact {
+    min-height: 112px;
+    padding: 12px 14px 10px;
+  }
+  .rpg-scene-content {
+    gap: 12px;
+    align-items: center;
+  }
+  .rpg-portrait-frame {
+    width: 84px;
+    height: 84px;
+    border-radius: 12px;
+  }
+  .rpg-portrait-frame.compact {
+    width: 66px;
+    height: 66px;
+  }
+  .rpg-speaker-name {
+    font-size: 20px;
+  }
+  .rpg-dialogue-body {
+    padding: 14px;
+  }
+  .guild-window.hesper > .row-buttons {
+    padding: 0 14px 14px;
+  }
+  .rpg-speech-text {
+    font-size: 15px;
+    min-height: 54px;
+  }
+  .rpg-inline-banner {
+    margin: -14px -12px 12px;
+  }
+}

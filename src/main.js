@@ -40,14 +40,14 @@ import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { RANK_SETS, RANK_SET } from './game/armour.js';
-import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf, ASSIST_RANGE } from './game/archery.js';
+import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf, leadAimPoint, staffTarget, ASSIST_RANGE } from './game/archery.js';
 import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { FarLand } from './render/farland.js';
-import { PlayerModel, Animals, Enemies, Fish, Vehicles, VillagerFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
+import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
@@ -1119,7 +1119,8 @@ function touchNeed() {
   const held = ITEMS[game.held?.id];
   if (held?.food) return 'eat';
   if (held?.flask) return 'drink';
-  if (armed() && foeNear(held.ranged || held.magic ? ASSIST_RANGE : FOE_NEAR)) return null;
+  const staffReach = held?.magic ? Math.max(ASSIST_RANGE, held.magic.range ?? ASSIST_RANGE) : ASSIST_RANGE;
+  if (armed() && foeNear(held.magic ? staffReach : held.ranged ? ASSIST_RANGE : FOE_NEAR)) return null;
   if (target?.reach && objAt(target.x, target.z)) return null;
   if (['hoe', 'shovel', 'pickaxe'].includes(ITEMS[game.held?.id]?.tool)) return null;
   return needAction(game);
@@ -1370,6 +1371,77 @@ function rangedAim() {
   return { x: o.x + d.x * 60, y: o.y + d.y * 60, z: o.z + d.z * 60 };
 }
 
+// Sticky target locked by tapping a foe in mobile third-person staff combat, plus element reticle tints.
+let staffLock = null, staffLockTimer = 0;
+const STAFF_LOOK_COLOUR = {
+  arcane: 0xb37aff, frost: 0x9fe0ff, lightning: 0x6ecbff, fire: 0xff6a1a,
+  meteor: 0xff5a1a, giantbane: 0xffc24a, stars: 0xfff2a8, decree: 0xf6c8ff,
+};
+
+/**
+ * Resolves the world aim point for a magic staff or rod across mobile third-person, desktop
+ * third-person, and first-person views.
+ *
+ * How:
+ * - In mobile third person (`touchMode && !view.active`): uses direct tap raycasting when a fresh
+ *   world tap just occurred (snapping ground taps to chest height above terrain so bolts never bury
+ *   underground), and otherwise delegates to `staffTarget()` with sticky lock-on, thumb-drag manual
+ *   aiming on the Attack button, full `magic.range` auto-lock, and clean forward fallback.
+ * - In desktop/first-person: delegates `magic.fall` rods to `skillAim()`, otherwise checks
+ *   `bodyOnRay()` first and marches along the ray to terrain height + chest offset in third person.
+ * Why: Previously `rangedAim()` capped mobile assist at 24 tiles, fell back to stale cursor coords
+ * when no foe was nearby, and aimed 60 tiles underground on third-person ground clicks.
+ * Benefits: Crisp, accurate staff firing in every view mode with live visual lock-on and drag-aim
+ * precision on mobile third person.
+ *
+ * @param {object} magic - Magic weapon descriptor from `magicOf(game.held)`.
+ * @param {boolean} [preview=false] - When true, skips transient tap-hold override so the live
+ *   mobile reticle reflects ongoing lock-on or thumb-drag aim.
+ * @returns {{ x: number, y: number, z: number, body?: object|null, person?: object|null, mode?: string }} Aim point.
+ */
+function staffAim(magic, preview = false) {
+  const from = { x: p.x, y: p.y + (game.vehicle ? 0.75 : 1.3), z: p.z };
+  const range = magic.range ?? ASSIST_RANGE;
+  const bodies = game.arrowTargets(aimedPerson());
+  const leadSpeed = magic.fall ? 0 : (magic.speed ?? 0);
+  const rayGroundPoint = (o, d, maxDist) => {
+    for (let t = 1; t < Math.min(120, maxDist + 30); t += 0.5) {
+      const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, top = game.topAt(x, z);
+      if (y <= top) {
+        const far = Math.hypot(x - from.x, z - from.z);
+        const cx = far > maxDist ? from.x + ((x - from.x) * maxDist) / far : x;
+        const cz = far > maxDist ? from.z + ((z - from.z) * maxDist) / far : z;
+        return { x: cx, y: game.topAt(cx, cz) + 0.85, z: cz, body: null, person: null, mode: 'ray' };
+      }
+    }
+    return { x: o.x + d.x * maxDist, y: o.y + d.y * maxDist, z: o.z + d.z * maxDist, body: null, person: null, mode: 'ray' };
+  };
+  if (touchMode && !view.active) {
+    const dragging = controllers.state.strikeAim.dragging;
+    if (!preview && tapHold > 0 && !dragging) {
+      raycaster.setFromCamera(mouse, camera);
+      const o = raycaster.ray.origin, d = raycaster.ray.direction;
+      const body = bodyOnRay(o, d, bodies, range + 35);
+      if (body) return { ...leadAimPoint(from, body, leadSpeed), body, person: body.soldier ?? null, mode: 'tap' };
+      return rayGroundPoint(o, d, range);
+    }
+    return staffTarget(from, playerModel.facing, bodies, range, {
+      locked: staffLockTimer > 0 ? staffLock : null,
+      drag: dragging ? controllers.state.strikeAim : null,
+      yaw: camYaw,
+      speed: leadSpeed,
+      groundAt: (x, z) => game.topAt(x, z),
+    });
+  }
+  if (magic.fall) return skillAim(null, range);
+  raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  const body = bodyOnRay(o, d, bodies, range + 40);
+  if (body) return { ...chestOf(body), body, person: body.soldier ?? null, mode: 'ray' };
+  if (!view.active) return rayGroundPoint(o, d, range);
+  return { x: o.x + d.x * range, y: o.y + d.y * range, z: o.z + d.z * range, body: null, person: null, mode: 'ray' };
+}
+
 // Where an active skill goes: the creature under the cursor (or the crosshair), or else the ground
 // there, no further than the skill reaches. On a touch screen in third person it is the nearest
 // creature ahead, unless the finger on the skill button has been dragged: then the drag steers it,
@@ -1461,11 +1533,52 @@ addEventListener('pointercancel', (e) => { if (aiming && e.pointerId === aiming.
 
 // The guide drawn while a skill is held ready: where it lands and, in third person, how it gets there.
 const skillGuide = new SkillAim(scene);
+/**
+ * Updates the world-space aiming guide while an active skill is held ready.
+ *
+ * How: Resolves the aim vector `(ax, az)` toward the cursor (falling back to facing when
+ * underfoot), computes the landing point `(tx, tz)`—projecting to `shape.length` along
+ * `(ax, az)` for `line` skills like Dash—and passes the terrain height at that exact landing
+ * point to `skillGuide.show`.
+ * Why: Previously `to.y` was sampled at the raw cursor coordinates even though `SkillAim`
+ * places `line` reticles at `from + ahead * shape.length`, causing the dash reticle to float
+ * or sink on sloped terrain when the cursor was closer than the dash distance.
+ * Benefits: Keeps the dash pointer reticle grounded accurately on uneven terrain and matches
+ * the exact landing destination of `Actives.cast_dash`.
+ *
+ * @returns {void}
+ */
 function updateSkillGuide() {
   const id = aiming?.id;
   const active = id && NODE[id]?.active;
   skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
-  if (!active || paused || panels.open || sheet.open || bigmap.open || journal.open) return void skillGuide.hide();
+  if (paused || panels.open || sheet.open || bigmap.open || journal.open) return void skillGuide.hide();
+  if (!active) {
+    // In mobile third person with a magic staff equipped, show a live reticle & flight path
+    // whenever dragging the Attack button or locked onto an enemy in range.
+    const magic = touchMode && !view.active && !game.vehicle ? magicOf(game.held) : null;
+    if (!magic) return void skillGuide.hide();
+    const aim = staffAim(magic, true);
+    const dragging = controllers.state.strikeAim.dragging;
+    if (!dragging && !aim.body) return void skillGuide.hide();
+    if (dragging) playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
+    const d = Math.hypot(aim.x - p.x, aim.z - p.z) || 1;
+    const ax = (aim.x - p.x) / d, az = (aim.z - p.z) / d;
+    const shape = magic.fall
+      ? { mode: 'target', radius: magic.radius ?? 3 }
+      : { mode: 'bolt', length: magic.range ?? ASSIST_RANGE, radius: magic.radius ?? 0 };
+    skillGuide.show({
+      from: { x: p.x, y: playerY, z: p.z },
+      to: { x: aim.x, y: game.topAt(aim.x, aim.z) + 0.06, z: aim.z },
+      ahead: { x: ax, z: az },
+      shape,
+      colour: STAFF_LOOK_COLOUR[magic.look] ?? 0xb37aff,
+      firstPerson: false,
+      clock,
+      reach: magic.range ?? ASSIST_RANGE,
+    });
+    return;
+  }
   const aim = skillAim(aiming), shape = skillShape(active, pickRank(id));
   const len = Math.hypot(aim.dx, aim.dz) || 1;
   let ax = aim.dx / len, az = aim.dz / len;
@@ -1474,7 +1587,8 @@ function updateSkillGuide() {
     [ax, az] = [(aim.x - p.x) / d, (aim.z - p.z) / d];
   }
   let tx = Number.isFinite(aim.x) ? aim.x : p.x + ax * 6, tz = Number.isFinite(aim.z) ? aim.z : p.z + az * 6;
-  if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
+  if (shape.mode === 'line') [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
+  else if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
   skillGuide.show({
     from: { x: p.x, y: playerY, z: p.z }, to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
     shape, colour: new THREE.Color(branchOf(NODE[id]).colour).getHex(), firstPerson: view.active, clock, reach: skillReach(id),
@@ -1489,12 +1603,27 @@ function holdStill(seconds) {
   stillTimer = setTimeout(() => canvas.classList.remove('time-stopped'), seconds * 1000);
 }
 
-// Cast the active on a key of the skill bar, and turn to face where it went.
+/**
+ * Casts the active skill bound to a skill bar slot and rotates the character model toward the cast direction.
+ *
+ * How: Delegates execution to `game.castSkill(slot, aim)` and then aligns `playerModel.facing`
+ * with the active dash velocity vector (for `dash`) or with the aim point `(aim.x, aim.z)` for
+ * other directional skills.
+ * Why: Previously `dash` was skipped when updating `playerModel.facing`, so dashing toward an
+ * off-axis pointer would slide the character sideways or backwards instead of facing the dash.
+ * Benefits: Produces responsive, natural visual alignment between the pointer, dash trajectory,
+ * and character orientation while still keeping self-buffs like `wind_walk` from spinning the player.
+ *
+ * @param {number} slot - Zero-based skill bar slot index.
+ * @param {object} [aim=skillAim()] - Aim payload containing ground coordinates and facing vector.
+ * @returns {void}
+ */
 function castSkill(slot, aim = skillAim()) {
   if (paused || panels.open || sheet.open || bigmap.open || journal.open) return;
   if (!game.castSkill(slot, aim)) return;
   const id = game.progress.bar[slot];
-  if (Number.isFinite(aim.x) && !['dash', 'wind_walk'].includes(id)) playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
+  if (id === 'dash' && game.actives.dash) playerModel.facing = Math.atan2(game.actives.dash.dx, game.actives.dash.dz);
+  else if (Number.isFinite(aim.x) && id !== 'wind_walk') playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
   hud.refresh();
 }
 
@@ -1658,6 +1787,10 @@ const controllers = installControllers(canvas, {
     else if (taps === 2 && seen) inspected = { hit: seen, from: now + DOUBLE_TAP_MS, until: now + DOUBLE_TAP_MS + INSPECT_MS, shown: false };
     mouse.set(2 * x / innerWidth - 1, 1 - 2 * y / innerHeight);
     if (seen && !tapStrikes(seen)) return;
+    if (seen && tapStrikes(seen)) {
+      staffLock = seen.entity;
+      staffLockTimer = 4.0;
+    }
     // with something to build or launch in hand, a tap puts it right there
     if (holdingBuildable() || ITEMS[game.held?.id]?.vehicle) {
       tapHold = 4; // and that tile stays the aim for a while, for the Place button
@@ -1706,6 +1839,8 @@ const controllers = installControllers(canvas, {
     if (action === 'strike') {
       const need = touchNeed();
       if (need) return void tendNeed(need);
+      // Pressing the Attack button with a staff uses live lock-on / drag-aim instead of a stale ground tap.
+      if (magicOf(game.held)) tapHold = 0;
       clicked = true;
     }
     else if (action === 'secondary') secondaryAction();
@@ -1943,11 +2078,17 @@ function step(dt) {
   if (p.winded && !wasWinded) sfx('winded');
   wasWinded = !!p.winded;
   playerY = p.y;
+  if (staffLockTimer > 0) {
+    staffLockTimer = Math.max(0, staffLockTimer - dt);
+    if (staffLockTimer === 0) staffLock = null;
+  }
+  const drawSlot = firstPersonItem.draw > 0 ? nextArrowSlot(game.inv.slots) : -1;
+  const drawArrowId = drawSlot >= 0 ? game.inv.slots[drawSlot].id : null;
   playerModel.group.position.set(p.x, playerY, p.z);
-  playerModel.setDraw(firstPersonItem.draw); // third-person bow pose follows the first-person draw
+  playerModel.setDraw(firstPersonItem.draw, drawArrowId); // third-person bow pose and nocked arrow follow first-person draw
   playerModel.update(dt, moving && !riding, speed, swimming, clock, game.submerged);
   const heldDef = game.held ? ITEMS[game.held.id] : null;
-  const heldKind = heldDef?.ranged ? 'bow' : heldDef && (heldDef.tool || heldDef.weapon) ? true : false;
+  const heldKind = heldGripKind(heldDef);
   playerModel.setHeld(game.held?.id ?? null, heldKind);
   firstPersonItem.setHeld(game.held?.id ?? null, heldKind);
   firstPersonItem.update(dt);
@@ -2156,12 +2297,15 @@ function step(dt) {
     bowWasAiming = false;
     firstPersonItem.setDraw(0);
   }
-  // A magic staff or scepter in hand: click or hold LMB to cast long-range magic bolts.
+  // A magic staff or scepter in hand: click or hold LMB (or touch Attack / drag-aim) to cast long-range magic.
   const magic = magicOf(game.held);
   if (magic && wantUse && swingCooldown <= 0 && !riding && game.canShoot) {
-    // a rod that calls its blow down aims at the ground under the cursor, as a skill does
-    const aim = magic.fall ? skillAim(null, magic.range) : rangedAim();
+    const aim = staffAim(magic);
     if (game.castWeapon(aim)) {
+      if (aim.body) {
+        staffLock = aim.body.enemy ?? aim.body.keeper ?? aim.body.soldier ?? aim.body.animal ?? staffLock;
+        staffLockTimer = 4.0;
+      }
       firstPersonItem.startSwing('attack', 0.22);
       playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
       playerModel.startSwing('attack');
