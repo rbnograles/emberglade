@@ -6160,7 +6160,143 @@ export const TITLES_DATA = {
     },
     "source": "hunt"
   },
-  ...LEGENDARY_SLAY_TITLES
+  ...LEGENDARY_SLAY_TITLES,
+  /**
+   * Player-earnable Mercenary & Guild Enforcer titles unlocked by defeating hunters across the
+   * 100-NPC Bounty Ladder (Common -> Mythical).
+   *
+   * How: Defines six progressive milestone titles tied to `mercenary_kills` and `guild_hunter_kills`
+   * rules evaluated by `checkTitleUnlocks(game)`.
+   * Why: Rewards outlaw players who stand and fight the Hundred with prestigious equippable titles.
+   * Benefits:
+   * - Integrates the 100-NPC Mercenary Ladder directly into Emberglade's stacking Title system.
+   */
+  /**
+   * 14 Player-Earnable Mercenary & Guild-Defiance Titles (10 progressive defeat-count milestones
+   * plus the 4 supreme high-tier Apex Titles: Mercenary Lord, Mercenary King, Mercenary Overlord,
+   * and Primordial Mercenary).
+   *
+   * How: Combines kill-count milestones (`1, 3, 5, 10, 15, 25, 35`), Guild Enforcer defiance (`5`),
+   * and unique 100-Hunter Ladder conquests (`50, 60, 70, 80, 90, 100`) evaluated by
+   * `checkTitleUnlocks(game)` inside `src/game/titles.js`.
+   * Why: Gives players a rich, rewarding Mercenary Title ladder culminating in 4 legendary/mythical
+   * high-tier titles as they conquer The Hundred.
+   * Benefits:
+   * - Stacks stat bonuses cleanly inside Emberglade's existing Title Effect System.
+   * - Preserves backward-compatible IDs (`merc_slayer_1..100`, `guild_defier_5`).
+   */
+  merc_slayer_1: {
+    name: 'Bounty Breaker',
+    text: 'Defeat your first Mercenary or Adventurers\' Guild Enforcer.',
+    rarity: 'common',
+    power: 25,
+    stats: { strength: 1, agility: 1 },
+    source: 'hunt',
+  },
+  merc_slayer_3: {
+    name: 'Bloodhound Bane',
+    text: 'Defeat 3 Mercenaries or Guild Enforcers hunting your bounty.',
+    rarity: 'common',
+    power: 40,
+    stats: { strength: 1, precision: 2 },
+    source: 'hunt',
+  },
+  merc_slayer_5: {
+    name: 'Sellsword Slayer',
+    text: 'Defeat 5 Mercenaries or Guild Enforcers hunting your bounty.',
+    rarity: 'uncommon',
+    power: 58,
+    stats: { strength: 2, precision: 2 },
+    source: 'hunt',
+  },
+  merc_slayer_10: {
+    name: 'Iron-Blooded Duelist',
+    text: 'Defeat 10 Mercenaries or Guild Enforcers in combat.',
+    rarity: 'uncommon',
+    power: 82,
+    stats: { strength: 2, vitality: 2, agility: 1 },
+    source: 'hunt',
+  },
+  merc_slayer_15: {
+    name: 'Scourge of the Free Companies',
+    text: 'Defeat 15 Mercenaries or Guild Enforcers across the realm.',
+    rarity: 'rare',
+    power: 112,
+    stats: { strength: 3, vitality: 2, agility: 2 },
+    source: 'hunt',
+  },
+  merc_slayer_25: {
+    name: 'Hunter of Hunters',
+    text: 'Defeat 25 Mercenaries or Guild Enforcers sent after your head.',
+    rarity: 'rare',
+    power: 148,
+    stats: { strength: 4, agility: 3, precision: 3 },
+    source: 'hunt',
+  },
+  guild_defier_5: {
+    name: 'Defier of the Guild',
+    text: 'Defeat 5 Adventurers\' Guild Enforcers sent after your head.',
+    rarity: 'epic',
+    power: 172,
+    stats: { strength: 4, spirit: 3, fortitude: 3 },
+    source: 'guild',
+  },
+  merc_slayer_35: {
+    name: 'Crimson Executioner',
+    text: 'Defeat 35 Mercenaries or Guild Enforcers across the realm.',
+    rarity: 'epic',
+    power: 210,
+    stats: { strength: 5, vitality: 4, precision: 4 },
+    source: 'hunt',
+  },
+  merc_slayer_50: {
+    name: 'Bane of the Hundred',
+    text: 'Defeat 50 unique Mercenaries and Guild Enforcers from the Ladder.',
+    rarity: 'legendary',
+    power: 280,
+    stats: { strength: 6, vitality: 5, precision: 5 },
+    source: 'hunt',
+  },
+  merc_slayer_60: {
+    name: 'Sovereign of the Blade',
+    text: 'Defeat 60 unique Mercenaries and Guild Enforcers from the Ladder.',
+    rarity: 'legendary',
+    power: 340,
+    stats: { strength: 7, vitality: 6, agility: 6, precision: 6 },
+    source: 'hunt',
+  },
+  merc_lord: {
+    name: 'Mercenary Lord',
+    text: 'High-Tier Mercenary Title: defeat 70 unique Mercenaries and Guild Enforcers.',
+    rarity: 'legendary',
+    power: 410,
+    stats: { strength: 9, vitality: 7, agility: 7, precision: 7, fortitude: 5 },
+    source: 'hunt',
+  },
+  merc_king: {
+    name: 'Mercenary King',
+    text: 'High-Tier Mercenary Title: defeat 80 unique Mercenaries and Guild Enforcers.',
+    rarity: 'mythical',
+    power: 480,
+    stats: { strength: 11, vitality: 9, agility: 9, precision: 9, fortitude: 7 },
+    source: 'hunt',
+  },
+  merc_overlord: {
+    name: 'Mercenary Overlord',
+    text: 'High-Tier Mercenary Title: defeat 90 unique Mercenaries and Guild Enforcers.',
+    rarity: 'mythical',
+    power: 550,
+    stats: { strength: 14, vitality: 11, agility: 11, precision: 11, fortitude: 9, spirit: 8 },
+    source: 'hunt',
+  },
+  merc_slayer_100: {
+    name: 'Primordial Mercenary',
+    text: 'Supreme High-Tier Title: defeat all 100 unique Mercenaries and Guild Enforcers in the realm.',
+    rarity: 'mythical',
+    power: 650,
+    stats: { strength: 18, vitality: 15, agility: 15, precision: 15, fortitude: 12, spirit: 12 },
+    source: 'hunt',
+  },
 };
 
 export const TITLE_RULES = [
@@ -9335,5 +9471,19 @@ export const TITLE_RULES = [
     "kind": "titan",
     "count": 100
   },
-  ...LEGENDARY_SLAY_RULES
+  ...LEGENDARY_SLAY_RULES,
+  { id: 'merc_slayer_1', type: 'mercenary_kills', count: 1 },
+  { id: 'merc_slayer_3', type: 'mercenary_kills', count: 3 },
+  { id: 'merc_slayer_5', type: 'mercenary_kills', count: 5 },
+  { id: 'merc_slayer_10', type: 'mercenary_kills', count: 10 },
+  { id: 'merc_slayer_15', type: 'mercenary_kills', count: 15 },
+  { id: 'merc_slayer_25', type: 'mercenary_kills', count: 25 },
+  { id: 'guild_defier_5', type: 'guild_hunter_kills', count: 5 },
+  { id: 'merc_slayer_35', type: 'mercenary_kills', count: 35 },
+  { id: 'merc_slayer_50', type: 'mercenary_unique', count: 50 },
+  { id: 'merc_slayer_60', type: 'mercenary_unique', count: 60 },
+  { id: 'merc_lord', type: 'mercenary_unique', count: 70 },
+  { id: 'merc_king', type: 'mercenary_unique', count: 80 },
+  { id: 'merc_overlord', type: 'mercenary_unique', count: 90 },
+  { id: 'merc_slayer_100', type: 'mercenary_unique', count: 100 },
 ];

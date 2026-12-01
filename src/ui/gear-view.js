@@ -82,32 +82,59 @@ export function sortClothing(recipes, ready = new Map()) {
 }
 
 /**
- * Groups known armor recipes into ordered 6-piece armor set dropdowns (both craftable families
- * and unlocked Adventurers' Guild rank sets) plus ungrouped specialty armor.
+ * Groups known armor recipes into ordered 6-piece armor set dropdowns (craftable families,
+ * unlocked Adventurers' Guild rank sets, and discovered/owned drop-only creature-tier sets)
+ * plus ungrouped specialty armor.
  *
- * How: Indexes known armor recipes by output item id, iterates over every entry in `SET_LIST`
- * (including Guild rank sets once registered via `Game.knowsRecipe()`), collects each set's six
- * pieces in canonical head-to-feet order (`head`, `shoulders`, `body`, `arms`, `legs`, `feet`),
- * counts craftable pieces, and puts non-set armor (such as the diving mask) into `other`
- * (bags live on their own `bags` crafting tab).
- * When `onlyReady` is enabled, filters each set's visible pieces to craftable ones and omits empty sets.
- * Why: Grouping by set brings all six pieces of every craftable and unlocked Guild rank set together
- * under one collapsible header with a 1-click `Equip` button and recrafting rows.
+ * How: Indexes known armor recipes by output item id, iterates over every entry in `SET_LIST`:
+ * - Craftable and unlocked Guild rank sets collect their six recipes in canonical head-to-feet order.
+ * - Drop-only creature-tier sets (`set.creatureTier`) have no crafting recipes (`craftable: false`,
+ *   `pieces: []`) and are included whenever `ownedIds` contains at least one piece of the set
+ *   (unless `onlyReady` is enabled, since drop-only armor cannot be crafted).
+ * Non-set armor (such as the diving mask) goes into `other`.
+ * Why: Lets players auto-equip dropped creature-tier armor sets with one click directly from the
+ * Crafting -> Armor menu alongside craftable and Guild rank sets, while keeping them strictly
+ * non-craftable drop-only gear.
  * Benefits:
- * - Unlocked Guild rank sets automatically appear alongside craftable sets without separate lookup tables.
- * - Locked Guild rank sets remain hidden because their recipes are absent from `recipes`.
+ * - Uniform 1-click quick-equip UX across every armor set in the game without adding crafting recipes.
+ * - Backward-compatible when `ownedIds` is omitted (`null`), keeping existing recipe-only callers clean.
  * - Pure data transformation decoupled from DOM, enabling fast Vitest verification.
  *
  * @param {Array<Object>} recipes - Known armor recipes (`categoryOf(r) === 'armor' && game.knowsRecipe(r)`).
  * @param {Map<Object, boolean>} [ready=new Map()] - Map of recipe to craftability boolean.
- * @param {Object} [options] - Filtering options.
- * @param {boolean} [options.onlyReady=false] - When true, keep only craftable pieces and non-empty sets.
+ * @param {Object} [options] - Filtering and discovery options.
+ * @param {boolean} [options.onlyReady=false] - When true, keep only craftable pieces and non-empty craftable sets.
+ * @param {Iterable<string>|null} [options.ownedIds=null] - Owned/worn/discovered item IDs used to surface drop-only creature-tier sets.
  * @returns {{ sets: Array<Object>, other: Array<Object> }} Grouped armor sets and ungrouped armor recipes.
  */
-export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false } = {}) {
+export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false, ownedIds = null } = {}) {
   const byOut = new Map(recipes.map((r) => [r.out, r]));
+  const owned = ownedIds ? new Set(ownedIds) : null;
   const sets = [];
   for (const set of SET_LIST) {
+    if (set.creatureTier) {
+      if (onlyReady || !owned) continue;
+      const ownedCount = set.pieces.filter((id) => owned.has(id)).length;
+      if (!ownedCount) continue;
+      sets.push({
+        id: set.id,
+        name: set.name,
+        rank: null,
+        creatureTier: set.creatureTier,
+        craftable: false,
+        colour: hexOf(set.colour),
+        text: set.text,
+        iconId: set.pieces.find((id) => ITEMS[id]?.armor === 'body') ?? set.pieces[0],
+        lines: setLines(set, 0),
+        pieces: [],
+        pieceIds: set.pieces,
+        visiblePieces: [],
+        craftableCount: 0,
+        ownedCount,
+        total: set.pieces.length,
+      });
+      continue;
+    }
     const pieces = set.pieces.map((id) => byOut.get(id)).filter(Boolean);
     if (!pieces.length) continue;
     const craftableCount = pieces.filter((r) => !!ready.get(r)).length;
@@ -117,6 +144,8 @@ export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false }
       id: set.id,
       name: set.name,
       rank: set.rank ?? null,
+      creatureTier: null,
+      craftable: true,
       colour: hexOf(set.colour),
       text: set.text,
       iconId: set.pieces.find((id) => ITEMS[id]?.armor === 'body') ?? set.pieces[0],
@@ -138,13 +167,13 @@ export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false }
  * Builds the quick-equip button state for an armor set dropdown header.
  *
  * How: Evaluates `planSetEquip(set, invSlots, armorSlots)` and derives `can`, `label`, `count`,
- * and descriptive tooltip text covering pack swaps vs already-worn status.
+ * and descriptive tooltip text covering pack swaps, already-worn status, and drop-only vs craftable hints.
  * Why: Centralizes button labels (`Equip` vs `Equipped`) and tooltips outside DOM construction.
  * Benefits:
  * - Deterministic UI state testable without a browser DOM.
- * - Gives players clear feedback on whether pieces are ready in the pack or already worn.
+ * - Gives players accurate feedback for both craftable sets and drop-only creature-tier sets.
  *
- * @param {Object} set - Set descriptor `{ id, name, pieces }`.
+ * @param {Object} set - Set descriptor `{ id, name, pieces, creatureTier? }`.
  * @param {Array<Object|null>} invSlots - Player inventory slots.
  * @param {Array<Object|null>} armorSlots - Player worn armor slots.
  * @returns {{ can: boolean, label: string, count: number, tip: string }} Quick-equip button state.
@@ -165,6 +194,9 @@ export function equipSetView(set, invSlots, armorSlots) {
   }
   if (wornCount > 0) {
     return { can: false, label: 'Equipped', count: 0, tip: `All owned ${set.name} pieces are already worn` };
+  }
+  if (set.creatureTier) {
+    return { can: false, label: 'Equip', count: 0, tip: `Drop-only armor: carry ${set.name} pieces in your pack to equip them here` };
   }
   return { can: false, label: 'Equip', count: 0, tip: `Craft or carry ${set.name} pieces in your pack to equip them here` };
 }

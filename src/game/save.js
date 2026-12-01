@@ -32,12 +32,30 @@ export function loadSave(slot = currentSlot()) {
   }
 }
 
-export function writeSave(game) {
+/**
+ * Serializes and writes the active world to `localStorage` with a millisecond `savedAt` stamp.
+ *
+ * How: Calls `game.serialize()` (keeping `serialize()` deterministic and pure) and stores a
+ * shallow copy with `savedAt` attached into the slot's localStorage key.
+ * Why: Cross-device auto-sync needs an accurate client-side timestamp to tell whether the local
+ * save or the database copy is newer for the same world seed.
+ * Benefits:
+ * - Zero breaking changes to `game.serialize()` or existing save tests.
+ * - Enables exact freshness comparison against Supabase `public.saves.updated_at` / `data.savedAt`.
+ *
+ * @param {Object} game - Live `Game` instance.
+ * @param {number} [slot=currentSlot()] - Target save slot (1–3).
+ * @param {number} [savedAt=Date.now()] - Epoch milliseconds timestamp to stamp onto the save.
+ * @returns {number} The `savedAt` timestamp written.
+ */
+export function writeSave(game, slot = currentSlot(), savedAt = Date.now()) {
   try {
-    localStorage.setItem(keyFor(currentSlot()), JSON.stringify(game.serialize()));
+    const payload = { ...game.serialize(), savedAt };
+    localStorage.setItem(keyFor(slot), JSON.stringify(payload));
   } catch {
     // storage unavailable or full: the game keeps running without saving
   }
+  return savedAt;
 }
 
 export function clearSave(slot = currentSlot()) {
@@ -125,11 +143,28 @@ export function exportSaveData(save) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// Replace the current slot with a world fetched from elsewhere (the cloud). Returns true when it looked valid.
-export function writeRaw(data) {
+/**
+ * Replaces a local save slot with a world fetched from the cloud database, stamping `savedAt`
+ * so subsequent startup sync checks recognize this device as already up to date.
+ *
+ * How: Validates core world structure (`seed`, `player`, `inv`), merges `savedAt` (preferring an
+ * explicit `syncedAt`, then `data.savedAt`, then `Date.now()`), and writes into `keyFor(slot)`.
+ * Why: Supports syncing all 3 world slots across devices and prevents infinite reload loops when
+ * pulling older cloud rows that predate `data.savedAt`.
+ * Benefits:
+ * - Works for both active and background slots (`1..3`).
+ * - Keeps local and remote timestamps aligned to the millisecond after a pull.
+ *
+ * @param {Object} data - Deserialized world payload from the cloud.
+ * @param {number} [slot=currentSlot()] - Target save slot (1–3).
+ * @param {number|null} [syncedAt=null] - Canonical cloud timestamp in epoch ms.
+ * @returns {boolean} True when the payload looked valid and was stored.
+ */
+export function writeRaw(data, slot = currentSlot(), syncedAt = null) {
   try {
     if (typeof data?.seed !== 'number' || !data.player || !Array.isArray(data.inv)) return false;
-    localStorage.setItem(keyFor(currentSlot()), JSON.stringify(data));
+    const stamped = Math.max(Number(syncedAt) || 0, Number(data.savedAt) || 0) || Date.now();
+    localStorage.setItem(keyFor(slot), JSON.stringify({ ...data, savedAt: stamped }));
     return true;
   } catch {
     return false;

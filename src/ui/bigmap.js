@@ -32,7 +32,7 @@ const TREES = {
   tree_oak: '#3e8034', tree_pine: '#265c34', tree_snowpine: '#b8d7e3', tree_orange: '#d97228', tree_red: '#b83b2c',
   tree_yellow: '#d9b534', tree_pink: '#e88fb0', tree_purple: '#9d6bbf', tree_dead: '#6b625c',
 };
-const ORES = { rock_coal: '#242428', rock_copper: '#d4743b', rock_iron: '#b56d4c', rock_crystal: '#69e2f5', rock_rime: '#9ee8ff', rock_ember: '#ff6a1a' };
+const ORES = { rock_coal: '#242428', rock_copper: '#d4743b', rock_iron: '#b56d4c', rock_silver: '#dfe6ee', rock_gold: '#f2c94c', rock_crystal: '#69e2f5', rock_rime: '#9ee8ff', rock_ember: '#ff6a1a' };
 
 // One object seen from above, filling a tile of P pixels whose top left corner is (x, y).
 function drawObject(c, id, x, y, P, obj) {
@@ -1680,6 +1680,11 @@ export class BigMap {
     this.labelBoxes = [];
     const g = this.game, p = g.player;
     this.marker(p.x, p.z, '#ffffff', 'You', false, true);
+    for (const h of g.mercenaries?.active ?? []) {
+      const color = h.faction === 'guild' ? '#ffb833' : '#ff2e3b';
+      const tag = h.faction === 'guild' ? `Guild ${h.guildRank}` : `Merc T${h.tier}`;
+      this.marker(h.x, h.z, color, `⚔ ${h.name} (${tag} · Lv ${h.lv})`, true, true);
+    }
     for (const v of g.vehicles) this.marker(v.x, v.z, '#ff9a3a', ITEMS[v.kind]?.name ?? 'Vehicle');
     if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack', true, true);
     // (a job's own mark gives way to the guide's, where the guide is showing the same place)
@@ -1694,6 +1699,8 @@ export class BigMap {
     this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
     const camp = g.story.campPlace();
     if (camp?.seen) this.marker(camp.x, camp.z, '#e8a24a', "Hesper's camp");
+    const exile = g.gen?.exileCity;
+    if (exile) this.marker(exile.x, exile.z, '#5ce1e6', '⚖ Great Exile Pardon City of Velaris', true, true);
     const home = g.wakeCheckpoint();
     if (home.kind !== 'start') this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind]);
     if (this.filters.sites) {
@@ -1707,6 +1714,12 @@ export class BigMap {
       }
       for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
       for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color, m.label); // the seals of the Twelve
+      if (g.dungeons) {
+        const dReach = Math.min(Math.hypot(this.width / (2 * this.scale), this.height / (2 * this.scale)), 2200);
+        for (const m of g.dungeons.marks(this.cx, this.cz, dReach)) {
+          this.marker(m.x, m.z, m.color, m.label, m.unreported, m.unreported);
+        }
+      }
     }
     // a great creature on the march (or about to break loose), and the castle it is making for
     const dis = g.disasters.current, coming = g.disasters.coming;

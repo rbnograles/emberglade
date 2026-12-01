@@ -96,6 +96,8 @@ export class Compass {
     if (p.lost) pip(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', false);
     const camp = g.story.campMark();
     if (camp && Math.hypot(camp.x - p.x, camp.z - p.z) > 3) pip(camp.x, camp.z, '#e8a24a', false);
+    const exile = g.gen?.exileCity;
+    if (exile && g.law?.bountyLevel > 0 && Math.hypot(exile.x - p.x, exile.z - p.z) > 6) pip(exile.x, exile.z, '#5ce1e6', true);
     const seal = g.twelve.compassMark(); // the next of the Twelve's seals
     if (seal && Math.hypot(seal.x - p.x, seal.z - p.z) > 3) pip(seal.x, seal.z, seal.color, false);
     const dis = g.disasters?.current ? { x: g.disasters.current.x, z: g.disasters.current.z, color: '#ff2a2a' }
@@ -105,6 +107,7 @@ export class Compass {
       if (g.encounters.discovered.has(id) && !g.encounters.restored.has(id) && KEEPER_BY_ID[id]) pip(site.x, site.z, '#ff6a8a', false);
     }
     for (const m of g.markers) pip(m.x, m.z, m.color, true);
+    for (const h of g.mercenaries?.active ?? []) pip(h.x, h.z, h.faction === 'guild' ? '#ffb833' : '#ff2e3b', true);
     const guide = g.guide?.mark; // the job being followed
     if (guide) pip(guide.x, guide.z, guide.color, true);
     for (let i = n; i < this.pips.length; i++) this.pips[i].style.display = 'none';

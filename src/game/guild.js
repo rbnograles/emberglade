@@ -371,6 +371,10 @@ export class Guild {
   // Take a quest from a board. Returns true when it was taken.
   take(place, slot) {
     const g = this.game, q = this.quest(place, slot);
+    if (g.law?.guildLocked) {
+      g.toast(`Guild Lockdown (Bounty Lv ${g.law.bountyLevel}): contracts are frozen! Pay your Exile Ransom at the Great Exile Pardon City of Velaris`);
+      return false;
+    }
     if (this.gone(place.key).includes(slot) || g.quests.active.has(q.id)) return false;
     if (!this.canTake(q.rank)) {
       g.toast(`A rank ${this.rank} adventurer can take quests up to rank ${RANKS[this.index + 1] ?? this.rank}`);

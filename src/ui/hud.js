@@ -13,14 +13,17 @@ import { OBJECTS } from '../world/objects.js';
 import { cropFor } from '../world/crops.js';
 import { iconURL } from './icons.js';
 import { ENHANCEMENTS } from '../game/enhance.js';
-import { MAX_HEAT } from '../game/law.js';
+import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT } from '../game/law.js';
+import { resolveMusicMood } from '../game/mercenaries.js';
+import { inExileSanctuary } from '../world/exile-city.js';
+import { helmetIcon } from './bounty.js';
 import { TITLE_RARITY } from '../game/titles.js';
 import { touchDrag } from './dragswap.js';
 import { MOUSE_LEFT, MOUSE_RIGHT, keyed } from './tooltip.js';
 import { onPress } from './touch-look.js';
 import { MAX_QUESTS } from '../game/quests.js';
 import { BREAKOUT_GUIDE_ID } from '../game/guide.js';
-import { jobRank } from '../game/guild.js';
+import { jobRank, RANK } from '../game/guild.js';
 import { settings, keyName } from '../settings.js';
 
 const $ = (id) => document.getElementById(id);
@@ -419,6 +422,39 @@ export class Hud {
   }
 
   /**
+   * Renders the player's Adventurer Guild rank emblem (`#guild-rank`) directly beneath the
+   * character level pill inside `#char-left`.
+   *
+   * How: Reads `game.guild.rank`, `game.guild.xpBonus`, and `game.guild.done`, skips redundant DOM
+   * updates via a cached signature (`this.guildRankKey`), and paints a shield crest, subtle `RANK`
+   * label, and bold rank tier (`F`–`EX`) styled in `RANK[rank].colour` with metallic glow for
+   * high tiers (`S`, `SS`, `SSS`, `EX`).
+   * Why: Placing the Adventurer Rank directly below `Lv N` creates a crisp, prestigious RPG
+   * hierarchy on the character plate without crowding the circular portrait or overlapping `+points`.
+   * Benefits:
+   * - Clean visual balance matching the height of `#vitals` on the right side of `#charbox`.
+   * - Consistent color coding with the Guild board and Character Sheet rank ladder.
+   * - Hover tooltip shows live guild XP bonus and completed guild quest count; click opens sheet.
+   *
+   * @returns {void}
+   */
+  refreshGuildRank() {
+    const el = $('guild-rank');
+    if (!el || !this.game.guild) return;
+    const rank = this.game.guild.rank ?? 'F';
+    const xpPct = Math.round((this.game.guild.xpBonus ?? 0) * 100);
+    const done = this.game.guild.done ?? 0;
+    const key = `${rank}|${xpPct}|${done}`;
+    if (this.guildRankKey === key) return;
+    this.guildRankKey = key;
+    const colour = RANK[rank]?.colour ?? '#a8a29a';
+    el.style.setProperty('--rank-color', colour);
+    el.className = (['S', 'SS', 'SSS', 'EX'].includes(rank) ? 'high' : '') + (rank === 'EX' ? ' ex' : '');
+    el.dataset.tip = `Adventurer Rank ${rank}${xpPct > 0 ? ` · +${xpPct}% experience` : ''} (${done} guild quest${done === 1 ? '' : 's'} completed)\nClick to open character sheet`;
+    el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3.5V11c0 5.2-3.4 9.5-8 11-4.6-1.5-8-5.8-8-11V5.5L12 2z"/><path class="crest-star" d="M12 6.8l1.2 3.1 3.3.3-2.5 2.1.8 3.2L12 13.7l-2.8 1.8.8-3.2-2.5-2.1 3.3-.3z"/></svg><small class="rank-lbl">RANK</small><b class="rank-val">${rank}</b>`;
+  }
+
+  /**
    * Render the strongest equipped title as a compact badge under the gear slots.
    * Only redraws when the displayed title has changed, so hovering and animations
    * are not interrupted by the HUD's regular refresh.
@@ -480,7 +516,40 @@ export class Hud {
     // the jobs taken for villagers, under the goal, and above them a disaster while one lasts and
     // every castle that wants the player, with its stars
     const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.hudLine(), raid = g.raids?.hudLine();
-    const wanted = g.law.list.map((w) => `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} is hunting you. Lie low, or pay ${g.law.fine(w.key)} coins to a soldier (F)|${g.law.seen(w.key) ? 'hunted' : 'lying low'}`);
+    const wanted = g.law.list.map((w) => {
+      const who = w.kind === 'castle' ? 'a soldier' : 'a guard or the Bounty HUD';
+      return `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} has placed a bounty on you. Lie low, or pay ${g.law.fine(w.key)} coins (${who})|${g.law.seen(w.key) ? 'hunted' : 'lying low'}`;
+    });
+    const bountyEl = $('bounty-hud');
+    if (bountyEl && g.mercenaries) {
+      const bounty = g.law.bountyLevel;
+      const activeHunters = g.mercenaries.active?.length ?? 0;
+      const totalFine = g.law.isExtreme ? g.law.exileRansom : g.law.totalFine;
+      const kills = g.mercenaries.kills ?? 0;
+      const hunted = bounty > 0 || activeHunters > 0;
+      const extreme = g.law.isExtreme;
+      const inSanctuary = inExileSanctuary(g.gen?.exileCity, g.player.x, g.player.z);
+      const mood = resolveMusicMood(g);
+      const moodTag = inSanctuary ? '⚖ Velaris Sanctuary' : extreme ? g.law.tierMeta.label : mood === 'combat' ? '⚔ Combat' : mood === 'chased' ? 'Chased' : mood === 'hunted' ? 'Hunted' : '';
+      const helmSlots = extreme ? MAX_BOUNTY : MAX_HEAT;
+      const key = `${bounty}|${activeHunters}|${totalFine}|${kills}|${hunted}|${extreme}|${inSanctuary}|${mood}`;
+      bountyEl.classList.remove('hidden');
+      bountyEl.classList.toggle('hunted', hunted && !inSanctuary);
+      bountyEl.classList.toggle('extreme', extreme);
+      if (bountyEl.dataset.key !== key) {
+        bountyEl.dataset.key = key;
+        bountyEl.replaceChildren();
+        const helms = document.createElement('span');
+        helms.className = 'bounty-hud-helms';
+        for (let i = 1; i <= helmSlots; i++) helms.append(helmetIcon(i <= bounty, i >= EXTREME_AT));
+        const label = document.createElement('span');
+        label.className = 'bounty-hud-label';
+        label.textContent = hunted
+          ? `${moodTag ? `${moodTag} · ` : ''}${activeHunters ? `${activeHunters} hunting` : 'Bounty active'} · ${totalFine}c`
+          : inSanctuary ? '⚖ City of Velaris · Clean' : kills > 0 ? `Mercenaries (${kills} beaten)` : 'Mercenaries & Bounties';
+        bountyEl.append(helms, label);
+      }
+    }
     const tale = g.story.hudLine(); // Hesper's story, above everything else under the goal
     const path = g.questlines?.hudLine(); // Active Progression Path milestone tracked alongside Hesper's story
     const readyJobs = jobs.filter((q) => g.quests.ready(q)).length;
@@ -648,8 +717,9 @@ export class Hud {
       if (made) slot.style.setProperty('--set', hexOf(SETS[made.id].colour));
       else slot.style.removeProperty('--set');
     });
-    // the strongest equipped title badge, shown under the gear
+    // the strongest equipped title badge, shown under the gear, and the Adventurer Guild rank crest on the portrait
     this.refreshTitle();
+    this.refreshGuildRank();
     // the portrait: the ring fills with experience toward the next level
     const full = pr.level >= MAX_LEVEL ? 1 : pr.xp / need;
     $('xp-ring').style.strokeDashoffset = RING * (1 - full);

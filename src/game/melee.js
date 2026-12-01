@@ -36,10 +36,11 @@ export function meleeFoe(game, target, facing = null, aimed = null) {
   // assisted aim, so no fight starts by accident: a blow on them is a choice (they fight back:
   // Villagers.provoked).
   const people = game.villagers.list.map((v) => ({ soldier: v, calm: !game.law.hostile(v), x: v.x, y: v.y ?? game.ground(v.x, v.z), z: v.z }));
-  for (const e of [...(keeper ? [keeper] : []), ...game.enemies, ...people]) {
+  const hunters = (game.mercenaries?.active ?? []).map((h) => ({ mercenary: h, calm: false, x: h.x, y: h.y ?? game.ground(h.x, h.z), z: h.z }));
+  for (const e of [...(keeper ? [keeper] : []), ...game.enemies, ...hunters, ...people]) {
     // a big creature can be hit from further off, anywhere on its body: a great one on its legs, wings,
     // head or tail as much as its middle, and from below its belly up to its back
-    const body = e.kind && !e.soldier ? hitBodyOf(e.kind) : null;
+    const body = e.kind && !e.soldier && !e.mercenary ? hitBodyOf(e.kind) : null;
     const bulk = Math.max(reachOf(e.kind) - 0.95, body ? body.r - 1 : 0), top = body?.h ?? 0;
     const fromPlayer = Math.hypot(e.x - p.x, e.z - p.z);
     if (fromPlayer > REACH + bulk || p.y - e.y < -(DEPTH + bulk) || p.y - e.y > DEPTH + Math.max(bulk, top)) continue;

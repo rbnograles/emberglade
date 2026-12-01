@@ -3,11 +3,12 @@ import { OUTFITS, RARITIES } from '../game/outfits.js';
 import { setView } from './set-view.js';
 import { badgeURL } from './set-badges.js';
 import { STATS, MAX_LEVEL, xpToNext, HEALTH_PER_POINT } from '../game/progress.js';
-import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, QUEST_ARTS, QUEST_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
+import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, QUEST_ARTS, QUEST_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost, branchOf } from '../game/skilltree.js';
 import { armourBlock } from '../game/items.js';
-import { skillIcon, SKILL_KEYS } from './skillbar.js';
+import { skillIcon, SKILL_KEYS, skillKeyLabel, shortSkillName } from './skillbar.js';
 import { settings, keyName, saveSettings } from '../settings.js';
 import { TITLES, TITLE_RARITY, MAX_EQUIPPED_TITLES } from '../game/titles.js';
+import { cloud } from '../cloud.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -40,7 +41,11 @@ export class Sheet {
     this.root = document.getElementById('sheet');
     this.tab = 'stats';
     this.branch = 'survivor';
-    this.pick = 0; // the key of the skill bar the next active chosen goes on
+    this.pick = 0; // the key of the skill bar currently selected for quick assignment
+    this.pickerOpen = false; // whether the unified Quick Skill Picker drawer is expanded
+    this.pickerFilter = 'all'; // 'all' | 'unassigned'
+    this.pickerSearch = '';
+    this.dragFrom = null; // slot index currently being dragged on the loadout bar
     // the Titles tab opens as it was last left, on this device (settings.titleView)
     this.titleFilter = settings.titleView?.filter ?? 'all';
     this.titleSearch = settings.titleView?.search ?? '';
@@ -200,34 +205,174 @@ export class Sheet {
     body.append(sum);
   }
 
-  // ---- the skill tree page ----
+  /**
+   * Builds a compact cloud sync indicator pill shown on the Skill Tree and Titles tabs when
+   * cloud storage is enabled.
+   *
+   * How: Reads `cloud.enabled`, `cloud.account`, and `cloud.status` to render a non-intrusive
+   * status chip summarizing whether arrangements auto-sync across devices.
+   * Why: Gives players immediate confidence that their skill bar and title arrangements are saved
+   * to the database and synced across devices.
+   * Benefits:
+   * - Clear, honest feedback distinguishing account-synced sessions from local-only play.
+   *
+   * @returns {HTMLElement|null} Sync badge element, or null when cloud is not configured.
+   */
+  cloudSyncBadge() {
+    if (!cloud.enabled) return null;
+    const isSyncing = /saving|syncing|connecting/i.test(cloud.status ?? '');
+    const label = cloud.account
+      ? (isSyncing ? '☁ Syncing…' : `☁ Auto-sync · ${cloud.account}`)
+      : (isSyncing ? '☁ Saving…' : '☁ Cloud ready');
+    const badge = el('span', 'sync-pill' + (cloud.account ? ' synced' : '') + (isSyncing ? ' busy' : ''), label);
+    badge.dataset.tip = cloud.account
+      ? `Skill bar & title arrangements automatically save to the database and sync across devices logged into ${cloud.account}. (${cloud.status})`
+      : `Log in to an account from the main menu to auto-sync your skill bar & title arrangements across devices. (${cloud.status})`;
+    return badge;
+  }
+
+  /**
+   * Renders the Skill Tree tab with an enhanced 9-slot Skill Bar Loadout Editor, drag-and-drop
+   * reordering, an expandable unified Quick Skill Picker drawer across all branches/arts, and
+   * branch/art ladders underneath.
+   *
+   * How: Builds a dedicated `.loadout-panel` above the branch tabs containing labeled, branch-tinted
+   * draggable slot buttons, one-click `Auto-fill` and `Clear Bar` helpers, and an inline picker
+   * listing all learned active skills (`progress.learnedActives()`).
+   * Why: Previously players had to click a tiny unlabeled icon slot and hunt across 12 separate
+   * branch/art tabs to assign skills, with no drag-and-drop or bulk fill controls.
+   * Benefits:
+   * - Assign any learned active to any slot in 1–2 clicks without leaving the top bar.
+   * - Reorder slots effortlessly via drag-and-drop or ◀ / ▶ buttons on both desktop and touch.
+   * - Displays accurate keycaps (`1–9` or letter keys) and readable short skill names on every slot.
+   *
+   * @param {HTMLElement} body - The `.sheet-body` container element.
+   */
   renderSkills(body) {
     const g = this.game, pr = g.progress;
+    const learned = pr.learnedActives();
+    const equippedCount = pr.bar.filter(Boolean).length;
+    const hasEmptySlot = equippedCount < SKILL_SLOTS;
+    const unassignedCount = learned.filter((n) => !pr.bar.includes(n.id)).length;
+
     const top = el('section', 'tree-top');
     const info = el('div', 'tree-info');
-    info.append(el('h3', '', 'Skill tree'), el('p', 'points' + (pr.skillPoints ? ' have' : ''), `${pr.skillPoints} skill point${pr.skillPoints === 1 ? '' : 's'} · one every level`));
+    const infoHead = el('div', 'tree-info-head');
+    infoHead.append(el('h3', '', 'Skill tree'));
+    const syncPill = this.cloudSyncBadge();
+    if (syncPill) infoHead.append(syncPill);
+    info.append(infoHead, el('p', 'points' + (pr.skillPoints ? ' have' : ''), `${pr.skillPoints} skill point${pr.skillPoints === 1 ? '' : 's'} · one every level`));
     const reset = el('button', 'chip reset', `Reset skills · ${g.resetCost} coins`);
     reset.disabled = !pr.ranks.size;
     reset.dataset.tip = 'Forget every skill and get all your skill points back';
     reset.addEventListener('click', () => g.resetSkills());
     info.append(reset);
     top.append(info);
+    body.append(top);
 
-    // the nine keys of the skill bar
+    // Enhanced 9-slot Skill Bar Loadout Editor
+    const panel = el('section', 'loadout-panel');
+    const lHead = el('div', 'loadout-head');
+    const lTitle = el('div', 'loadout-title');
+    lTitle.append(
+      el('b', '', 'Skill Bar Loadout'),
+      el('span', 'loadout-count', `${equippedCount}/${SKILL_SLOTS}`),
+      el('small', 'loadout-hint', 'Click a slot to assign · Drag slots to swap')
+    );
+    const lActions = el('div', 'loadout-actions');
+    const pickBtn = el('button', 'loadout-btn' + (this.pickerOpen ? ' on' : ''), this.pickerOpen ? 'Hide Picker' : 'Assign Skills');
+    pickBtn.type = 'button';
+    pickBtn.dataset.tip = 'Open the unified picker of all learned active skills across every branch and art';
+    pickBtn.addEventListener('click', () => {
+      this.pickerOpen = !this.pickerOpen;
+      this.render();
+    });
+    const autoBtn = el('button', 'loadout-btn', 'Auto-fill');
+    autoBtn.type = 'button';
+    autoBtn.disabled = !hasEmptySlot || unassignedCount === 0;
+    autoBtn.dataset.tip = 'Fill empty skill bar slots with your unassigned learned active skills';
+    autoBtn.addEventListener('click', () => {
+      const filled = g.autoFillSkillBar();
+      if (filled > 0) g.toast?.(`Filled ${filled} skill slot${filled === 1 ? '' : 's'}`);
+    });
+    const clearAllBtn = el('button', 'loadout-btn danger', 'Clear Bar');
+    clearAllBtn.type = 'button';
+    clearAllBtn.disabled = equippedCount === 0;
+    clearAllBtn.dataset.tip = 'Remove all skills from the 9-slot bar';
+    clearAllBtn.addEventListener('click', () => {
+      const cleared = g.clearSkillBar();
+      if (cleared > 0) g.toast?.('Cleared skill bar');
+    });
+    lActions.append(pickBtn, autoBtn, clearAllBtn);
+    lHead.append(lTitle, lActions);
+    panel.append(lHead);
+
+    // The nine interactive, draggable slots of the skill bar
     const bar = el('div', 'loadout');
     for (let i = 0; i < SKILL_SLOTS; i++) {
       const id = pr.bar[i];
+      const node = id ? NODE[id] : null;
+      const keyLabel = skillKeyLabel(i);
       const slot = el('button', 'loadout-slot' + (this.pick === i ? ' pick' : '') + (id ? '' : ' empty'));
-      slot.innerHTML = id ? skillIcon(id) : '';
-      slot.append(el('em', 'key', keyName(settings.keys[SKILL_KEYS[i]] ?? '')));
-      slot.dataset.tip = id ? `${describe(NODE[id], pr.rank(id))}. Click to choose this key, then a skill` : 'Click, then choose an active skill below to put on this key';
+      slot.type = 'button';
+      slot.draggable = !!id;
+      slot.dataset.slot = String(i);
+      if (node) slot.style.setProperty('--branch', branchOf(node).colour);
+
+      const iconWrap = el('span', 'loadout-icon');
+      iconWrap.innerHTML = id ? skillIcon(id) : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>';
+      const nameEl = el('span', 'loadout-name', node ? shortSkillName(node.name) : 'Empty');
+      slot.append(iconWrap, nameEl, el('em', 'key', keyLabel));
+      slot.setAttribute('aria-label', node ? `Slot ${i + 1} (${keyLabel}): ${node.name}` : `Slot ${i + 1} (${keyLabel}): Empty`);
+      slot.dataset.tip = node
+        ? `${node.name} (Slot ${i + 1} · ${keyLabel}) — ${describe(node, pr.rank(id))}. Click to change, or drag onto another slot to swap.`
+        : `Slot ${i + 1} (${keyLabel}) is empty. Click to assign a learned active skill here.`;
+
       slot.addEventListener('click', () => {
-        this.pick = i;
+        if (this.pick === i && this.pickerOpen) {
+          this.pickerOpen = false;
+        } else {
+          this.pick = i;
+          this.pickerOpen = true;
+        }
         this.render();
       });
+
+      // Desktop drag-and-drop swap across all 9 slots (works onto filled OR empty slots)
+      slot.addEventListener('dragstart', (e) => {
+        if (!id) {
+          e.preventDefault();
+          return;
+        }
+        this.dragFrom = i;
+        slot.classList.add('dragging');
+        e.dataTransfer?.setData('text/plain', String(i));
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+      });
+      slot.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (this.dragFrom !== null && this.dragFrom !== i) slot.classList.add('drag-over');
+      });
+      slot.addEventListener('dragleave', () => slot.classList.remove('drag-over'));
+      slot.addEventListener('drop', (e) => {
+        e.preventDefault();
+        slot.classList.remove('drag-over');
+        const from = this.dragFrom ?? Number(e.dataTransfer?.getData('text/plain'));
+        this.dragFrom = null;
+        if (Number.isInteger(from) && from !== i) {
+          this.pick = i;
+          g.swapSkillSlots(from, i);
+        }
+      });
+      slot.addEventListener('dragend', () => {
+        this.dragFrom = null;
+        slot.classList.remove('dragging');
+        for (const s of bar.querySelectorAll('.drag-over')) s.classList.remove('drag-over');
+      });
+
       if (id) {
         const clear = el('b', 'clear', '×');
-        clear.dataset.tip = 'Take it off the bar';
+        clear.dataset.tip = 'Remove from this slot';
         clear.addEventListener('click', (e) => {
           e.stopPropagation();
           g.assignSkill(i, null);
@@ -236,8 +381,12 @@ export class Sheet {
       }
       bar.append(slot);
     }
-    top.append(bar);
-    body.append(top);
+    panel.append(bar);
+
+    if (this.pickerOpen) {
+      panel.append(this.renderSkillPicker(learned));
+    }
+    body.append(panel);
 
     // the branches, and the one being looked at
     const branches = el('nav', 'branch-tabs');
@@ -353,6 +502,170 @@ export class Sheet {
     body.append(page);
   }
 
+  /**
+   * Renders the inline Quick Skill Picker drawer directly below the 9 loadout slots.
+   *
+   * How: Displays the currently targeted slot with ◀/▶ swap arrows and a Clear button, an
+   * All/Unassigned filter and live search input, and a branch-tinted grid of every learned active
+   * skill across all branches and arts. Clicking any skill assigns it into `this.pick` and smartly
+   * advances to the next empty slot if one exists.
+   * Why: Eliminates tedious tab-hopping across 12 skill tree pages when setting up or adjusting
+   * combat skill loadouts, and provides touch-friendly ◀/▶ reordering alongside drag-and-drop.
+   * Benefits:
+   * - Single-screen overview of every active skill the player owns.
+   * - Shows current slot badges so players immediately see which skills are already equipped.
+   * - Smart auto-advance only jumps to empty slots, preventing accidental overwrites.
+   *
+   * @param {Array<Object>} learned - All unlocked active skill nodes from `progress.learnedActives()`.
+   * @returns {HTMLElement} The `.skill-picker` drawer element.
+   */
+  renderSkillPicker(learned) {
+    const g = this.game, pr = g.progress;
+    const slotIdx = this.pick;
+    const keyLabel = skillKeyLabel(slotIdx);
+    const currentId = pr.bar[slotIdx];
+    const currentNode = currentId ? NODE[currentId] : null;
+
+    const drawer = el('div', 'skill-picker');
+    const head = el('div', 'skill-picker-head');
+    const editing = el('div', 'skill-picker-editing');
+    editing.append(
+      el('span', 'slot-pill', `Slot ${slotIdx + 1} · ${keyLabel}`),
+      el('b', '', currentNode ? currentNode.name : 'Empty — choose a skill below')
+    );
+
+    const ctrls = el('div', 'skill-picker-ctrls');
+    const moveLeft = el('button', 'loadout-btn', '◀');
+    moveLeft.type = 'button';
+    moveLeft.disabled = slotIdx <= 0;
+    moveLeft.dataset.tip = 'Swap this slot one place left';
+    moveLeft.setAttribute('aria-label', 'Move slot left');
+    moveLeft.addEventListener('click', () => {
+      if (slotIdx <= 0) return;
+      const target = slotIdx - 1;
+      this.pick = target;
+      if (!g.swapSkillSlots(slotIdx, target)) this.render();
+    });
+    const moveRight = el('button', 'loadout-btn', '▶');
+    moveRight.type = 'button';
+    moveRight.disabled = slotIdx >= SKILL_SLOTS - 1;
+    moveRight.dataset.tip = 'Swap this slot one place right';
+    moveRight.setAttribute('aria-label', 'Move slot right');
+    moveRight.addEventListener('click', () => {
+      if (slotIdx >= SKILL_SLOTS - 1) return;
+      const target = slotIdx + 1;
+      this.pick = target;
+      if (!g.swapSkillSlots(slotIdx, target)) this.render();
+    });
+    const clearSlot = el('button', 'loadout-btn danger', 'Clear');
+    clearSlot.type = 'button';
+    clearSlot.disabled = !currentId;
+    clearSlot.dataset.tip = 'Clear this slot';
+    clearSlot.addEventListener('click', () => g.assignSkill(slotIdx, null));
+    const doneBtn = el('button', 'loadout-btn on', 'Done');
+    doneBtn.type = 'button';
+    doneBtn.addEventListener('click', () => {
+      this.pickerOpen = false;
+      this.render();
+    });
+    ctrls.append(moveLeft, moveRight, clearSlot, doneBtn);
+    head.append(editing, ctrls);
+    drawer.append(head);
+
+    if (learned.length === 0) {
+      drawer.append(el('p', 'skill-picker-empty', 'You have not learned any active skills yet. Learn any card marked ACTIVE below (or unlock Guild/Relic arts) to assign it here.'));
+      return drawer;
+    }
+
+    const unassigned = learned.filter((n) => !pr.bar.includes(n.id));
+    const bar = el('div', 'skill-picker-bar');
+    const filters = el('div', 'skill-picker-filters');
+    for (const [fid, label] of [['all', `All (${learned.length})`], ['unassigned', `Unassigned (${unassigned.length})`]]) {
+      const fb = el('button', 'titles-filter-btn' + (this.pickerFilter === fid ? ' on' : ''), label);
+      fb.type = 'button';
+      fb.addEventListener('click', () => {
+        this.pickerFilter = fid;
+        this.render();
+      });
+      filters.append(fb);
+    }
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'skill-picker-search';
+    search.placeholder = 'Search learned skills...';
+    search.value = this.pickerSearch;
+    search.addEventListener('input', (e) => {
+      this.pickerSearch = e.target.value;
+      this.render();
+      const next = this.root.querySelector('.skill-picker-search');
+      if (next) {
+        next.focus();
+        next.setSelectionRange(next.value.length, next.value.length);
+      }
+    });
+    for (const kEvt of ['keydown', 'keyup', 'keypress']) {
+      search.addEventListener(kEvt, (e) => e.stopPropagation());
+    }
+    bar.append(filters, search);
+    drawer.append(bar);
+
+    const q = this.pickerSearch.trim().toLowerCase();
+    const list = learned.filter((n) => {
+      if (this.pickerFilter === 'unassigned' && pr.bar.includes(n.id)) return false;
+      if (q) {
+        const bName = branchOf(n).name.toLowerCase();
+        if (!n.name.toLowerCase().includes(q) && !bName.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const grid = el('div', 'skill-picker-grid');
+    if (list.length === 0) {
+      grid.append(el('p', 'skill-picker-empty', 'No learned skills match that filter.'));
+    } else {
+      for (const node of list) {
+        const b = branchOf(node);
+        const onSlot = pr.bar.indexOf(node.id);
+        const isHere = onSlot === slotIdx;
+        const chip = el('button', 'skill-pick-chip' + (isHere ? ' here' : onSlot >= 0 ? ' assigned' : ''));
+        chip.type = 'button';
+        chip.style.setProperty('--branch', b.colour);
+
+        const icon = el('span', 'skill-pick-icon');
+        icon.innerHTML = skillIcon(node.id);
+        const meta = el('div', 'skill-pick-meta');
+        meta.append(
+          el('b', '', node.name),
+          el('small', '', `${b.name} · ${activeCost(node, pr.rank(node.id))}`)
+        );
+        chip.append(icon, meta);
+        if (onSlot >= 0) {
+          chip.append(el('em', 'skill-pick-tag', isHere ? `Here (${keyLabel})` : `Slot ${onSlot + 1} (${skillKeyLabel(onSlot)})`));
+        }
+        chip.dataset.tip = isHere
+          ? `${node.name} is on Slot ${slotIdx + 1}. Click to remove it from this slot.`
+          : `${describe(node, pr.rank(node.id))}. Click to put on Slot ${slotIdx + 1} (${keyLabel}).`;
+        chip.addEventListener('click', () => {
+          if (isHere) {
+            g.assignSkill(slotIdx, null);
+            return;
+          }
+          g.assignSkill(slotIdx, node.id);
+          // Smartly step to the next empty slot (if any) so filling multiple slots is effortless
+          const nextEmpty = pr.bar.findIndex((s, idx) => idx > slotIdx && s === null);
+          const anyEmpty = nextEmpty >= 0 ? nextEmpty : pr.bar.indexOf(null);
+          if (anyEmpty >= 0) {
+            this.pick = anyEmpty;
+            this.render();
+          }
+        });
+        grid.append(chip);
+      }
+    }
+    drawer.append(grid);
+    return drawer;
+  }
+
   // The guild ranks that grant arts, the ones reached lit.
   rankLadder() {
     const row = el('div', 'rank-ladder');
@@ -392,14 +705,31 @@ export class Sheet {
     foot.append(learn);
     if (node.active && rank) {
       const on = pr.bar.indexOf(node.id);
-      const equip = el('button', 'equip', on >= 0 ? `On ${keyName(settings.keys[SKILL_KEYS[on]] ?? '')}` : `Put on ${keyName(settings.keys[SKILL_KEYS[this.pick]] ?? '')}`);
-      equip.dataset.tip = `Put it on the chosen key of the skill bar (${keyName(settings.keys[SKILL_KEYS[this.pick]] ?? '')})`;
-      equip.addEventListener('click', () => {
-        g.assignSkill(this.pick, node.id);
-        this.pick = (this.pick + 1) % SKILL_SLOTS;
-        this.render();
+      const select = document.createElement('select');
+      select.className = 'slot-select' + (on >= 0 ? ' assigned' : '');
+      select.setAttribute('aria-label', `Assign ${node.name} to a skill bar slot`);
+      select.dataset.tip = on >= 0
+        ? `Currently on Slot ${on + 1} (${skillKeyLabel(on)}). Pick any slot to move it, or remove it from the bar.`
+        : `Choose which skill bar slot (1–${SKILL_SLOTS}) to assign ${node.name} to.`;
+      const noneOpt = new Option(on >= 0 ? '✕ Remove from bar' : 'Assign to slot…', '');
+      select.add(noneOpt);
+      for (let i = 0; i < SKILL_SLOTS; i++) {
+        const occ = pr.bar[i];
+        const occText = occ === node.id ? ' ✓' : occ ? ` · ${shortSkillName(NODE[occ].name)}` : ' · Empty';
+        select.add(new Option(`Slot ${i + 1} (${skillKeyLabel(i)})${occText}`, String(i)));
+      }
+      select.value = on >= 0 ? String(on) : '';
+      for (const evt of ['mousedown', 'click', 'keydown']) select.addEventListener(evt, (e) => e.stopPropagation());
+      select.addEventListener('change', () => {
+        if (select.value === '') {
+          if (on >= 0) g.assignSkill(on, null);
+        } else {
+          const target = Number(select.value);
+          this.pick = target;
+          g.assignSkill(target, node.id);
+        }
       });
-      foot.append(equip);
+      foot.append(select);
     }
     card.append(foot);
     return card;
@@ -439,8 +769,12 @@ export class Sheet {
     // Header section: overview & strongest title indicator
     const header = el('section', 'titles-header');
     const info = el('div', 'titles-header-info');
+    const titleHead = el('div', 'tree-info-head');
+    titleHead.append(el('h3', '', 'Character Titles'));
+    const syncPill = this.cloudSyncBadge();
+    if (syncPill) titleHead.append(syncPill);
     info.append(
-      el('h3', '', 'Character Titles'),
+      titleHead,
       el('p', '', `Equip up to ${MAX_EQUIPPED_TITLES} titles to combine stats. Choose any equipped title to show above your head and on the HUD.`)
     );
 
@@ -490,11 +824,11 @@ export class Sheet {
 
     const actions = el('div', 'titles-actions');
     const equipAllBtn = el('button', 'titles-action-btn equip-all', `⚡ Equip All (Top ${MAX_EQUIPPED_TITLES})`);
-    equipAllBtn.title = `Equip up to ${MAX_EQUIPPED_TITLES} of your strongest unlocked titles automatically`;
-    equipAllBtn.disabled = tm.unlocked.size === 0 || (tm.equipped.size >= MAX_EQUIPPED_TITLES && tm.equipped.size === tm.unlocked.size);
+    equipAllBtn.title = `Equip up to ${MAX_EQUIPPED_TITLES} of your strongest unlocked titles, ordered from strongest down to lowest`;
+    equipAllBtn.disabled = tm.unlocked.size === 0;
     equipAllBtn.addEventListener('click', () => {
-      const added = tm.equipAll(MAX_EQUIPPED_TITLES);
-      g.toast?.(`Equipped top titles (${tm.equipped.size}/${MAX_EQUIPPED_TITLES})`);
+      tm.equipAll(MAX_EQUIPPED_TITLES);
+      g.toast?.(`Equipped top titles strongest → lowest (${tm.equipped.size}/${MAX_EQUIPPED_TITLES})`);
       g.emit('progress');
       this.render();
     });

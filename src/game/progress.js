@@ -208,18 +208,127 @@ export class Progress {
     if (free >= 0) this.bar[free] = id;
   }
 
-  // Put a learned active on a key of the skill bar (moving it if it is on another), or clear the key.
+  /**
+   * Assigns a learned active skill to a skill bar slot (swapping with its prior slot if already
+   * equipped elsewhere), or clears the slot when `id` is `null`.
+   *
+   * How: Validates slot bounds, clears directly on `null`, or confirms the skill is an unlocked
+   * active before placing it in `this.bar[slot]` and moving any displaced skill into the old slot.
+   * Why: Provides an atomic, duplicate-free primitive for binding skills to the 9 action keys.
+   * Benefits:
+   * - Guarantees a skill can never occupy two slots simultaneously.
+   * - Supports direct slot selection, picker assignment, and drag-and-drop workflows cleanly.
+   *
+   * @param {number} slot - Zero-based skill bar index (`0` to `SKILL_SLOTS - 1`).
+   * @param {string|null} id - Learned active skill id, or `null` to clear the slot.
+   * @returns {boolean} True when the slot assignment was accepted.
+   */
   assign(slot, id) {
     if (!(slot >= 0 && slot < SKILL_SLOTS)) return false;
     if (id === null) {
+      if (this.bar[slot] === null) return false;
       this.bar[slot] = null;
       return true;
     }
     if (!NODE[id]?.active || !this.has(id)) return false;
     const was = this.bar.indexOf(id);
+    if (was === slot) return false;
     if (was >= 0) this.bar[was] = this.bar[slot];
     this.bar[slot] = id;
     return true;
+  }
+
+  /**
+   * Swaps the contents of two skill bar slots (including moving a skill into an empty slot).
+   *
+   * How: Validates both zero-based indices, exits early on identical slots or two empty slots,
+   * and exchanges `this.bar[fromSlot]` with `this.bar[toSlot]`.
+   * Why: Enables effortless drag-and-drop reordering and ◀/▶ slot nudging without losing skills
+   * when the destination slot is empty.
+   * Benefits:
+   * - Allows rearranging the 9-key bar in a single gesture or click.
+   * - Avoids no-op state updates and unnecessary cloud saves when nothing changed.
+   *
+   * @param {number} fromSlot - Source zero-based slot index.
+   * @param {number} toSlot - Target zero-based slot index.
+   * @returns {boolean} True if the bar arrangement changed.
+   */
+  swapSlots(fromSlot, toSlot) {
+    if (!(fromSlot >= 0 && fromSlot < SKILL_SLOTS) || !(toSlot >= 0 && toSlot < SKILL_SLOTS)) return false;
+    if (fromSlot === toSlot) return false;
+    if (this.bar[fromSlot] === null && this.bar[toSlot] === null) return false;
+    const tmp = this.bar[fromSlot];
+    this.bar[fromSlot] = this.bar[toSlot];
+    this.bar[toSlot] = tmp;
+    return true;
+  }
+
+  /**
+   * Returns all currently learned or unlocked active skill nodes across every tree branch and art
+   * category (regular branches, Invocations, Relic Arts, Rank Arts, and EX Arts).
+   *
+   * How: Filters `Object.values(NODE)` to entries with `.active` where `this.has(node.id)` is true,
+   * then sorts alphabetically by skill name within branch order for predictable browsing.
+   * Why: Previously players had to hunt through 12 separate tabs just to find their learned actives
+   * to put on the skill bar.
+   * Benefits:
+   * - Powers the unified Quick Skill Picker so any learned skill can be assigned in 1–2 clicks.
+   * - Automatically includes new arts (EX, Rank, Relic, Invocations) with zero manual maintenance.
+   *
+   * @returns {Array<Object>} List of unlocked active skill node definitions.
+   */
+  learnedActives() {
+    return Object.values(NODE)
+      .filter((n) => n?.active && this.has(n.id))
+      .sort((a, b) => a.branch.localeCompare(b.branch) || a.name.localeCompare(b.name));
+  }
+
+  /**
+   * Automatically fills empty skill bar slots with currently unassigned learned active skills.
+   *
+   * How: Finds all learned actives not already present in `this.bar`, then inserts them into empty
+   * (`null`) slots in order without disturbing already-assigned slots.
+   * Why: Lets players populate a fresh or partially empty bar in one click instead of assigning
+   * skills one-by-one across multiple branches.
+   * Benefits:
+   * - Non-destructive: preserves existing manual slot placements.
+   * - Returns the exact count of newly filled slots for clear UI feedback and sync triggering.
+   *
+   * @returns {number} Number of empty slots that were filled.
+   */
+  autoFillBar() {
+    const equipped = new Set(this.bar.filter(Boolean));
+    const available = this.learnedActives().filter((n) => !equipped.has(n.id));
+    let filled = 0;
+    for (let i = 0; i < SKILL_SLOTS && available.length > 0; i++) {
+      if (this.bar[i] !== null) continue;
+      this.bar[i] = available.shift().id;
+      filled++;
+    }
+    return filled;
+  }
+
+  /**
+   * Clears all occupied slots on the 9-key skill bar.
+   *
+   * How: Checks if any slot is occupied, replaces all entries in `this.bar` with `null`, and
+   * returns the count of cleared slots.
+   * Why: Gives players a quick clean slate when rebuilding their combat rotation.
+   * Benefits:
+   * - Eliminates clicking `×` up to nine separate times.
+   * - Emits zero redundant updates when the bar is already empty.
+   *
+   * @returns {number} Number of skills removed from the bar.
+   */
+  clearBar() {
+    let cleared = 0;
+    for (let i = 0; i < SKILL_SLOTS; i++) {
+      if (this.bar[i] !== null) {
+        this.bar[i] = null;
+        cleared++;
+      }
+    }
+    return cleared;
   }
 
   // Forget every skill and take back the points; the skill bar keeps only the EX arts on it. Stats above

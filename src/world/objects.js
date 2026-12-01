@@ -53,6 +53,17 @@ export const OBJECTS = {
   chart_table: { ...placed('Chart table', 0.35), item: 'chart_table' },
   // the Adventurers' Guild's notice board (see game/guild.js): laid by the world and never broken
   guild_board: { ...placed('Guild board', 0.35), hp: Infinity, guild: true },
+  /**
+   * Ancient dungeon portal monolith marking the entrance to a multi-floor (10–100F) dungeon.
+   *
+   * How: Indestructible interactive object (`hp: Infinity`, `dungeon: true`) placed at the center
+   * of each planned dungeon plaza in `world/dungeons.js`.
+   * Why: Gives players a clear, unmistakable world landmark to discover and interact with (`F`)
+   * to enter multi-floor delves or report uncharted dungeons to the Adventurers' Guild.
+   * Benefits:
+   * - Cannot be accidentally broken while fighting monsters near a dungeon entrance.
+   */
+  dungeon_gate: { name: 'Dungeon gate', solid: 0.55, hp: Infinity, tool: null, pickR: 0.85, dungeon: true },
   camp_tent: { name: "Hesper's tent", solid: 0.6, hp: Infinity, tool: null, pickR: 0.8 },
   // a seal of the Twelve (see world/twelve.js) and the stones that mark its ground: never broken
   seal_stone: { name: 'Seal stone', solid: 0.6, hp: Infinity, tool: null, pickR: 0.7 },
@@ -96,6 +107,19 @@ export const OBJECTS = {
   clam: { name: 'Clam', pick: true, drops: [['clam', 1, 1], ['pearl', 1, 1, 0.3]], regrow: 5 },
   coral: { name: 'Coral', pick: true, drops: [['coral', 1, 1]], regrow: 6, pickR: 0.55 },
   rock_iron: { ...rock('Iron rock', [['iron_ore', 2, 3], ['stone', 1, 1]]), minPower: 2 },
+  /**
+   * Cave- and dungeon-exclusive Silver and Gold ore rock formations.
+   *
+   * How: Standard pickaxe-mined ore nodes (`rock_silver` requires copper+ pickaxe, `rock_gold`
+   * requires iron/silver+ pickaxe) that drop raw `silver_ore` / `gold_ore` and a little stone.
+   * Why: Keeps precious silver and gold ore veins exclusive to caves (`CAVE`/`CHAMBER`) and
+   * dungeon delves rather than cluttering overworld surface biomes.
+   * Benefits:
+   * - Gives caving and dungeon crawling a dedicated, high-value mining loop.
+   * - Integrates seamlessly with existing pickaxe `minPower` and smelting recipes.
+   */
+  rock_silver: { ...rock('Silver ore rock', [['silver_ore', 2, 3], ['stone', 1, 1]]), minPower: 2 },
+  rock_gold: { ...rock('Gold ore rock', [['gold_ore', 2, 3], ['stone', 1, 1]]), minPower: 3 },
   // a spire of rock rising from the floor of a cave's chamber: it blocks the way, and breaks into stone
   cave_spire: { name: 'Rock spire', solid: 0.42, hp: 5, tool: 'pickaxe', drops: [['stone', 2, 3]], pickR: 0.6 },
   campfire: { ...placed('Campfire'), item: 'campfire' },

@@ -156,9 +156,10 @@ export class Wildlife {
       if (this.list.filter(a => !a.tame).length < 8) {
         const angle = Math.random() * Math.PI * 2, radius = 6 + Math.random() * 16;
         const x = p.x + Math.cos(angle)*radius, z = p.z + Math.sin(angle)*radius;
-        const tile = g.gen.tile(Math.floor(x), Math.floor(z));
+        const tx = Math.floor(x), tz = Math.floor(z);
+        const tile = g.gen.tile(tx, tz);
         const kinds = Object.keys(WILDLIFE).filter(k => WILDLIFE[k].biomes.includes(tile.biome));
-        if (kinds.length && !tile.water && !tile.lava && !g.blocked(x,z,0.3,true)) {
+        if (kinds.length && !tile.water && !tile.lava && !g.gen.arenaAt?.(tx, tz) && !g.blocked(x,z,0.3,true)) {
           const kind = kinds[Math.floor(Math.random()*kinds.length)];
           if (Math.random() < (WILDLIFE[kind].rare ?? 1)) this.spawn(kind, x, z); // the rare ones mostly stay away
         }
@@ -178,7 +179,12 @@ export class Wildlife {
       a.hit = Math.max(0, (a.hit ?? 0) - dt);
       let speed = spec.speed;
       const bait = spec.feed && g.held?.id === spec.feed && d < 8;
-      if (a.flee || (!a.tame && !bait && d < spec.shy)) {
+      const inArena = !a.tame ? g.gen.arenaAt?.(Math.floor(a.x), Math.floor(a.z)) : null;
+      if (inArena) {
+        // Wild animals steer cleanly out of boss arenas so boss fields stay free of wildlife
+        a.dir = Math.atan2(-(a.z - inArena.z), a.x - inArena.x);
+        speed *= 2.2;
+      } else if (a.flee || (!a.tame && !bait && d < spec.shy)) {
         a.dir = Math.atan2(dz,-dx);
         speed *= 2.8;
       } else if (bait) {
@@ -196,8 +202,10 @@ export class Wildlife {
       }
       const distance = speed * Math.min(dt,0.12);
       const x = a.x + Math.cos(a.dir)*distance, z = a.z - Math.sin(a.dir)*distance;
-      const tile = g.gen.tile(Math.floor(x), Math.floor(z)), floor = floorFor(tile, a.y, STEP);
-      if (floor !== null && !g.blocked(x,z,0.29,true,a.y) && !tile.lava) {
+      const nx = Math.floor(x), nz = Math.floor(z);
+      const tile = g.gen.tile(nx, nz), floor = floorFor(tile, a.y, STEP);
+      const enteringArena = !a.tame && !inArena && !!g.gen.arenaAt?.(nx, nz);
+      if (floor !== null && !enteringArena && !g.blocked(x,z,0.29,true,a.y) && !tile.lava) {
         a.x = x; a.z = z; a.y = floor; a.moving = true;
       } else { a.roam = 0; a.rest = 0.4; }
     }

@@ -9,6 +9,7 @@ import { MAX_QUESTS } from '../game/quests.js';
 import { iconURL } from './icons.js';
 import { whereButton } from './where-button.js';
 import { createNpcBanner } from './npc-dialogue.js';
+import { openBounty } from './bounty.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -48,30 +49,78 @@ export function stateOf(game, q) {
   return q.type === 'deliver' ? `Carry it to ${q.toName}` : q.type === 'track' ? 'Follow the map' : game.quests.ready(q) ? 'Done' : `${done}/${of}`;
 }
 
-// A modal window built afresh by draw() after every click (the guild's, an Elder's, the job menu and Hesper's).
+/**
+ * Opens a live-redrawing modal dialog window (`dialog.guild-window`) with bulletproof `Escape`
+ * closing and input isolation from the 3D world behind it.
+ *
+ * How: Creates a `<dialog>`, registers a capture-phase `window` `Escape` interceptor (removed
+ * automatically on close) so `ESC` always closes the active window cleanly — including full-screen
+ * overlays like the AC Odyssey Mercenaries Menu — without triggering the background Pause Menu.
+ * Why: Prevents `Escape` from leaking through to `main.js` when focus shifts during redraws or
+ * full-screen viewports, and ensures clean DOM cleanup on every close path.
+ * Benefits:
+ * - One-press `ESC` dismissal works reliably in both windowed and full-screen dialogs.
+ * - Zero leaked event listeners once the dialog closes.
+ *
+ * @param {string} cls - Extra CSS class names for the dialog.
+ * @param {function(Function, Function): Array<Node>} draw - Renderer receiving `(redraw, close)`.
+ * @returns {HTMLDialogElement} The mounted `<dialog>` element.
+ */
 export function windowed(cls, draw) {
   document.querySelector('dialog.guild-window')?.remove();
   const dialog = el('dialog', 'relocation trade guild-window ' + cls);
-  dialog.addEventListener('keydown', (e) => e.stopPropagation());
-  dialog.addEventListener('cancel', () => dialog.remove());
-  for (const type of ['mousedown', 'mouseup', 'wheel']) dialog.addEventListener(type, (e) => e.stopPropagation());
-  document.body.append(dialog);
+  let closed = false;
+  const onWindowEsc = (e) => {
+    if (e.key !== 'Escape' && e.code !== 'Escape') return;
+    if (!dialog.isConnected) {
+      window.removeEventListener('keydown', onWindowEsc, true);
+      return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    close();
+  };
   const close = () => {
-    dialog.close();
+    if (closed) return;
+    closed = true;
+    window.removeEventListener('keydown', onWindowEsc, true);
+    if (dialog.open) dialog.close();
     dialog.remove();
   };
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.code === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      return;
+    }
+    e.stopPropagation();
+  });
+  dialog.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    close();
+  });
+  dialog.addEventListener('close', () => {
+    window.removeEventListener('keydown', onWindowEsc, true);
+    dialog.remove();
+  });
+  for (const type of ['mousedown', 'mouseup', 'wheel']) dialog.addEventListener(type, (e) => e.stopPropagation());
+  document.body.append(dialog);
+  window.addEventListener('keydown', onWindowEsc, true);
   dialog.tabIndex = -1;
+  dialog._closeWindow = close;
   const redraw = () => {
     const foot = el('div', 'row-buttons');
     const shut = el('button', '', 'Close');
     shut.addEventListener('click', close);
     foot.append(shut);
-    dialog.replaceChildren(...draw(redraw), foot);
+    dialog.replaceChildren(...draw(redraw, close), foot);
     // the button clicked is gone with the old contents: keep the keys in the window, not the world behind it
     if (dialog.open && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
   };
   redraw();
   dialog.showModal();
+  dialog.focus({ preventScroll: true });
   return dialog;
 }
 
@@ -119,6 +168,15 @@ export function openGuild(game, place, master = null) {
     const info = el('div', 'rank-info');
     const next = gd.next;
     info.append(el('b', '', `Rank ${gd.rank} adventurer · +${Math.round(gd.xpBonus * 100)}% experience`));
+    if (game.law && game.mercenaries) {
+      const bountyRow = el('div', 'guild-bounty-bar');
+      const bl = game.law.bountyLevel;
+      const btn = el('button', bl > 0 ? 'bounty-link danger' : 'bounty-link',
+        bl > 0 ? `Bounty Level ${bl} · ${game.mercenaries.active.length} Hunter${game.mercenaries.active.length === 1 ? '' : 's'} — View / Pay` : `Mercenaries & Guild Bounties (${game.mercenaries.kills} defeated)`);
+      btn.addEventListener('click', () => openBounty(game));
+      bountyRow.append(btn);
+      info.append(bountyRow);
+    }
     if (next) {
       const need = RANK[next];
       const bar = el('div', 'merit-bar');
@@ -190,8 +248,92 @@ export function openGuild(game, place, master = null) {
     }
     board.append(grid);
     out.push(board);
+
+    // ---- Dungeon Registry & Uncharted Discovery Reports ----
+    if (game.dungeons) {
+      out.push(dungeonRegistrySection(game, place, redraw));
+    }
     return out;
   });
+}
+
+/**
+ * Builds the Adventurers' Guild Dungeon Registry & Uncharted Discovery Report section inside the
+ * Guild window.
+ *
+ * How: Lists any newly discovered uncharted dungeons at the top with a prominent "Report to Guild"
+ * button showing exact coins, XP, merit, and ore bonuses; below that, lists regional and discovered
+ * Guild-Managed dungeons with Tier badges, floor depth (10–100F), clear progress, and map jump buttons.
+ * Why: Makes the Guild the central hub for managing charted dungeons and rewarding explorers who
+ * discover and report brand-new uncharted dungeons.
+ * Benefits:
+ * - Zero extra modal clutter; players turn in guild quests and report newly discovered dungeons
+ *   at the same Guild Hall or Notice Board.
+ *
+ * @param {Object} game - Live `Game` instance.
+ * @param {Object} place - Current Guild settlement `{ x, z, name, kind }`.
+ * @param {() => void} redraw - Modal redraw callback.
+ * @returns {HTMLElement} Rendered `<section class="guild-dungeons">`.
+ */
+function dungeonRegistrySection(game, place, redraw) {
+  const dg = game.dungeons;
+  const sec = el('section', 'guild-dungeons');
+  const unreported = dg.unreportedDungeons();
+  const managed = dg.guildRegistry(place.x, place.z, 900).slice(0, 6);
+
+  sec.append(el('h2', '', `Dungeon Registry · ${unreported.length ? `${unreported.length} Uncharted to Report!` : `${managed.length} Guild-Managed Nearby`}`));
+
+  if (unreported.length) {
+    const list = el('div', 'dg-report-list');
+    for (const d of unreported) {
+      const bonus = dg.reportBonus(d);
+      const row = el('div', 'carried-row ready dg-report-row');
+      row.append(
+        rankBadge(d.rank),
+        el('p', 'text', `Uncharted: ${d.name} (Tier ${d.tier} · ${d.totalFloors} Floors)`),
+        el('span', 'state', `+${big(bonus.coins)}c · +${bonus.merit} merit`),
+      );
+      const foot = el('div', 'foot');
+      foot.append(
+        el('small', '', `Discovery bonus: +${big(bonus.coins)} coins, +${big(bonus.xp)} xp, +${bonus.merit} merit, +${bonus.bonusOre[1]} ${ITEMS[bonus.bonusOre[0]].name.toLowerCase()}`),
+      );
+      const btns = el('div', 'buttons');
+      const reportBtn = el('button', 'main', 'Report to Guild');
+      reportBtn.addEventListener('click', () => {
+        if (dg.reportDungeon(d.key).ok) redraw();
+      });
+      btns.append(reportBtn, whereButton(game, { x: d.x, z: d.z, name: d.name }));
+      foot.append(btns);
+      row.append(foot);
+      list.append(row);
+    }
+    sec.append(list);
+  }
+
+  if (managed.length) {
+    const grid = el('div', 'board-grid dg-registry-grid');
+    for (const d of managed) {
+      const best = dg.bestFloor[d.key] ?? 0;
+      const clears = dg.clears[d.key] ?? 0;
+      const card = el('div', 'quest-card dg-reg-card');
+      card.style.setProperty('--rank', d.color);
+      const top = el('div', 'card-top');
+      top.append(rankBadge(d.rank), el('small', 'kind', `Tier ${d.tier} · ${d.totalFloors}F`));
+      card.append(
+        top,
+        el('p', 'what', d.name),
+        el('small', 'dg-reg-meta', clears > 0 ? `✓ Cleared (${clears}x) · Guild-Managed` : best > 0 ? `Best Floor ${best}/${d.totalFloors} · Guild-Managed` : `Guild-Managed · ${d.tierName}`),
+      );
+      const btns = el('div', 'card-buttons');
+      btns.append(whereButton(game, { x: d.x, z: d.z, name: d.name }));
+      card.append(btns);
+      grid.append(card);
+    }
+    sec.append(grid);
+  } else if (!unreported.length) {
+    sec.append(el('p', 'rest', 'Explore further afield to find dungeons. Report newly discovered uncharted dungeons here for a Guild bonus!'));
+  }
+  return sec;
 }
 
 // The EX arts, held or still to come.

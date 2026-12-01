@@ -25,6 +25,14 @@ const DEEP = 0.62; // a bank is darker at its foot than at its lip
 const WHITE = [1, 1, 1];
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const EARTH = rgb(0x8f633f), ROCKFACE = rgb(0x8d8f93); // the colours of bare earth and bare stone
+// Visual styling for cleared boss arenas: worn interior blend and tier-tinted boundary ring
+const ARENA_FLOOR = rgb(0x9a896e);
+const ARENA_RING = {
+  legendary: rgb(0xc48b3b),
+  mythical: rgb(0x9b6be0),
+  abomination: rgb(0xc84338),
+  absolute: rgb(0xd93060),
+};
 
 // The colour of a block of the ground, by what it is made of. Turf is the caller's business: it
 // takes the colour of the tile's own ground.
@@ -171,6 +179,19 @@ export function buildTerrain(gen, cx, cz) {
         }
         // a cave floor is bare, darker stone, bluer in a chamber
         if (t.cave && !changed(t)) c = c.map((v, i) => v * (t.cave === 'chamber' ? [0.42, 0.46, 0.55][i] : 0.55));
+        // a boss arena: subtly cleared packed-earth floor with a visible perimeter ring at the aggro border
+        if (!t.settled && !t.cave && !t.lava && !changed(t)) {
+          const arena = gen.arenaAt?.(x, z);
+          if (arena) {
+            const edge = arena.radius - arena.dist;
+            if (edge <= 1.35) {
+              const rim = ARENA_RING[arena.tier] ?? ARENA_RING.legendary;
+              c = c.map((v, i) => (v * 0.35 + rim[i] * 0.65) * shade);
+            } else {
+              c = c.map((v, i) => (v * 0.72 + ARENA_FLOOR[i] * 0.28) * shade);
+            }
+          }
+        }
         // lava glows: it gets its own unlit layer just above the rock
         if (t.lava) {
           const g = [0, 1, 2].map((i) => LAVA[0][i] + (LAVA[1][i] - LAVA[0][i]) * k);

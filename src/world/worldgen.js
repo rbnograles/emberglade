@@ -2,6 +2,7 @@ import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
 import { CELL, planSettlement, castleGround } from './structures.js';
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
+import { DCELL, planDungeon, dungeonCovers } from './dungeons.js';
 import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
@@ -17,13 +18,26 @@ const VOLCANO_CELL = 560; // one possible volcano per square of this many tiles,
 const REGION_DISTANCE = 4300; // how far from the centre of the world the two harsh regions lie
 // What still grows or lies on dry ground with rock overhead: no trees, bushes, grass or flowers.
 const UNDER_ROCK = new Set(['pebble', 'stick', 'boulder']);
-// What lies on the floor of a natural cave: a floor with rock no more than CAVE_ROOF over it. Mostly
-// glowcap mushrooms, with crystal to find, and a little ore. [objectId, chance per tile]
-const CAVE = [['glowcap', 0.07], ['rock_crystal', 0.025], ['pebble', 0.03], ['stick', 0.01], ['boulder', 0.02], ['rock_coal', 0.015], ['rock_iron', 0.008]];
+/**
+ * Cave passage & chamber natural floor spawn tables.
+ *
+ * How: Adds `rock_silver` and `rock_gold` exclusively inside natural cave passages (`CAVE`) and
+ * wider cave chambers (`CHAMBER`), while trimming cave loose stones/sticks/boulders slightly for
+ * cleaner navigation. Surface biomes in `biomes.js` never spawn `rock_silver` or `rock_gold`.
+ * Why: Keeps Silver and Gold ore veins exclusive to caves and multi-floor dungeons, rewarding
+ * players who explore underground chambers.
+ * Benefits:
+ * - Immediate visual and gameplay payoff for exploring caves as well as dungeons.
+ */
+const CAVE = [
+  ['glowcap', 0.07], ['rock_crystal', 0.025], ['rock_silver', 0.022], ['rock_gold', 0.011],
+  ['rock_coal', 0.015], ['rock_iron', 0.01], ['pebble', 0.015], ['stick', 0.005], ['boulder', 0.01],
+];
 const CAVE_ROOF = 4;
-// What lies on the floor of a chamber, where the caves open out: spires of rock, thick glowcaps, crystal
-// and ore. [objectId, chance per tile]
-const CHAMBER = [['cave_spire', 0.07], ['glowcap', 0.11], ['rock_crystal', 0.05], ['rock_iron', 0.02], ['rock_copper', 0.02], ['rock_coal', 0.03], ['boulder', 0.02], ['pebble', 0.03]];
+const CHAMBER = [
+  ['cave_spire', 0.07], ['glowcap', 0.11], ['rock_crystal', 0.05], ['rock_silver', 0.04], ['rock_gold', 0.022],
+  ['rock_iron', 0.02], ['rock_copper', 0.02], ['rock_coal', 0.025], ['boulder', 0.01], ['pebble', 0.015],
+];
 const HEART_CELL = 64, HEART_CHANCE = 0.5, HEART_REACH = 14; // a chamber's heart: where one lies, in a square of this many tiles
 export const KEEPER_WAKE = 12; // tiles: a heart's keeper stirs when someone comes this close
 export const LIGHT_RADIUS = 28; // how far a lighthouse's light keeps the night's creatures off
@@ -45,12 +59,15 @@ export class Worldgen {
     this.ground = new Map();
     this.settlements = new Map(); // settlement grid square -> village, castle or null
     this.landmarks = new Map(); // landmark grid square -> lighthouse, ruin, pier or null
+    this.dungeons = new Map(); // dungeon grid square -> multi-floor dungeon entrance or null
     this.restored = new Set(); // keys of the ruined towers the player has restored
     this.noLandmarks = false; // set for a world saved before landmarks: its ground may already be built on
     this.noChambers = false; // set for a world saved before chambers
     this.hearts = new Map(); // heart grid square -> the heart of its cave, or null
     this.camp = null; // Hesper's camp (see camp.js), once the game has planned it
+    this.exileCity = null; // Great Exile Pardon City of Velaris (see exile-city.js)
     this.twelve = null; // the Twelve's sites (see twelve.js): id -> site, once the game has planned them
+    this.arenaLookup = null; // optional (x, z) => arena descriptor callback registered once territories & Twelve exist
     // the highways between villages (none in a world saved before them, for the same reason)
     this.roads = new Roads((cx, cz) => {
       const st = this.settlementFor(cx, cz);
@@ -191,8 +208,11 @@ export class Worldgen {
     // Hesper's camp: level, dry ground around her fire
     const camp = st ? null : this.campAt(x, z);
     if (camp) Object.assign(t, { h: camp.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
+    // Great Exile Pardon City of Velaris: flat sanctuary plaza
+    const exile = st || camp ? null : this.exileCityAt(x, z);
+    if (exile) Object.assign(t, { h: exile.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a seal of the Twelve: level ground round its stone, or at sea a ring of old stone over the water
-    const seal = st || camp ? null : this.twelveAt(x, z);
+    const seal = st || camp || exile ? null : this.twelveAt(x, z);
     if (seal?.sea) {
       if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
       t.settled = true;
@@ -205,9 +225,14 @@ export class Worldgen {
       } else Object.assign(t, { h: lm.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined });
       t.settled = true;
     }
+    // a dungeon entrance plaza: leveled dry ground with stone plaza and central dungeon_gate
+    const dg = st || camp || exile || seal || lm || !landmarks ? null : this.dungeonAt(x, z);
+    if (dg) {
+      Object.assign(t, { h: dg.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
+    }
     // a highway between villages: a cobbled road kept clear, on the land as it lies (never on water,
     // under rock or up a landform)
-    if (!st && !lm && !camp && !seal && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
+    if (!st && !lm && !dg && !camp && !exile && !seal && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;
@@ -249,6 +274,33 @@ export class Worldgen {
     return c && Math.abs(x - c.x) <= c.radius && Math.abs(z - c.z) <= c.radius ? c : null;
   }
 
+  /**
+   * Registers the Great Exile Pardon City of Velaris in the world and invalidates cached tiles.
+   *
+   * How: Stores `city` on `this.exileCity` and clears `this.cache` (mirroring `setCamp`).
+   * Why: Tiles queried before the city was planned need to pick up its flat stone plaza and walls.
+   * Benefits:
+   * - Clean dynamic placement without touching terrain seed determinism.
+   *
+   * @param {Object|null} city - Velaris structure descriptor from `exile-city.js`.
+   */
+  setExileCity(city) {
+    this.exileCity = city;
+    this.cache.clear();
+  }
+
+  /**
+   * Returns the Great Exile Pardon City of Velaris if `(x, z)` lies within its sanctuary plaza.
+   *
+   * @param {number} x - Tile X.
+   * @param {number} z - Tile Z.
+   * @returns {Object|null} Velaris descriptor or `null`.
+   */
+  exileCityAt(x, z) {
+    const c = this.exileCity;
+    return c && Math.abs(x - c.x) <= c.radius && Math.abs(z - c.z) <= c.radius ? c : null;
+  }
+
   // Put the Twelve's sites in the world. Tiles already worked out did not know they were there.
   setTwelve(sites) {
     this.twelve = sites;
@@ -260,6 +312,43 @@ export class Worldgen {
     if (!this.twelve) return null;
     for (const s of this.twelve.values()) if (Math.abs(x - s.x) <= s.radius && Math.abs(z - s.z) <= s.radius) return s;
     return null;
+  }
+
+  /**
+   * Registers the boss-arena spatial lookup callback and clears cached tile objects so previously
+   * queried tiles re-evaluate without natural clutter inside boss arenas.
+   *
+   * How: Stores `fn(x, z)` on `this.arenaLookup` and clears `this.cache` (mirroring `setCamp` and
+   * `setTwelve`), without mutating `tile.settled` or creating circular imports between `world/` and `game/`.
+   * Why: Grid territories and Twelve guardian sites are owned by `game/territories.js` and `world/twelve.js`,
+   * yet `Worldgen.object()`, `Worldgen.seatNatural()`, and `render/terrain.js` need to clear trees, boulders,
+   * rocks, and bushes across each boss's full arena radius and render a clear arena boundary.
+   * Benefits:
+   * - Zero circular dependencies and zero recursion during `territoryIn()` tile inspection.
+   * - Guarantees every boss field is a clean, unobstructed circular arena with a readable border.
+   *
+   * @param {((x: number, z: number) => ({ x: number, z: number, radius: number, dist: number, tier: string, kind: string, sea: boolean }|null))|null} fn
+   */
+  setArenaLookup(fn) {
+    this.arenaLookup = typeof fn === 'function' ? fn : null;
+    this.cache.clear();
+  }
+
+  /**
+   * Returns the land boss arena covering tile `(x, z)`, or `null` when outside every land boss arena.
+   *
+   * How: Delegates to `this.arenaLookup(x, z)` when registered, returning `{ x, z, radius, dist, tier, kind, sea }`.
+   * Why: Provides a single O(1)-cached spatial query for clearing wild objects (`object`, `seatNatural`)
+   * and styling the arena floor and perimeter ring (`render/terrain.js`).
+   * Benefits:
+   * - Consistent circular arena geometry across worldgen, terrain rendering, and boss aggro logic.
+   *
+   * @param {number} x - Integer tile X coordinate.
+   * @param {number} z - Integer tile Z coordinate.
+   * @returns {{ x: number, z: number, radius: number, dist: number, tier: string, kind: string, sea: boolean }|null}
+   */
+  arenaAt(x, z) {
+    return this.arenaLookup ? this.arenaLookup(x, z) : null;
   }
 
   // The settlement planned for one square of the settlement grid, or null. Worked out once.
@@ -289,6 +378,72 @@ export class Worldgen {
   landmarkAt(x, z) {
     const lm = this.landmarkFor(Math.floor(x / LCELL), Math.floor(z / LCELL));
     return lm && landmarkCovers(lm, x, z) ? lm : null;
+  }
+
+  /**
+   * Returns the deterministic multi-floor dungeon planned for grid cell `(cellX, cellZ)`, or `null`.
+   *
+   * How: Caches `planDungeon()` results in `this.dungeons`, ensuring clearances against settlements,
+   * landmarks, Hesper's camp, Velaris, and Twelve seal sites.
+   * Why: Lazy per-cell caching avoids upfront world-scan cost while guaranteeing identical dungeon
+   * placements, tiers, floor counts (10–100F), and Guild-management flags across sessions.
+   * Benefits:
+   * - O(1) repeated lookups for terrain generation, proximity discovery, and map overlays.
+   *
+   * @param {number} cellX - Dungeon grid X index.
+   * @param {number} cellZ - Dungeon grid Z index.
+   * @returns {Object|null} Dungeon descriptor or `null`.
+   */
+  dungeonFor(cellX, cellZ) {
+    const key = cellX + ',' + cellZ;
+    if (!this.dungeons.has(key)) {
+      this.dungeons.set(
+        key,
+        planDungeon(
+          this.seed,
+          cellX,
+          cellZ,
+          (x, z) => this.natural(x, z),
+          (x, z) => !this.settlementsNear(x, z, 55).length
+            && !this.landmarksNear(x, z, 28).length
+            && !this.campAt(x, z)
+            && !this.exileCityAt(x, z)
+            && !this.twelveAt(x, z),
+        ),
+      );
+    }
+    return this.dungeons.get(key);
+  }
+
+  /**
+   * Returns the dungeon whose entrance plaza covers tile `(x, z)`, or `null`.
+   *
+   * @param {number} x - Tile X.
+   * @param {number} z - Tile Z.
+   * @returns {Object|null} Dungeon descriptor or `null`.
+   */
+  dungeonAt(x, z) {
+    const dg = this.dungeonFor(Math.floor(x / DCELL), Math.floor(z / DCELL));
+    return dg && dungeonCovers(dg, x, z) ? dg : null;
+  }
+
+  /**
+   * Collects every dungeon entrance within `radius` tiles of `(x, z)`.
+   *
+   * @param {number} x - Center X.
+   * @param {number} z - Center Z.
+   * @param {number} radius - Search radius in tiles.
+   * @returns {Object[]} Array of dungeon descriptors within range.
+   */
+  dungeonsNear(x, z, radius) {
+    const out = [];
+    for (let cz = Math.floor((z - radius) / DCELL); cz <= Math.floor((z + radius) / DCELL); cz++) {
+      for (let cx = Math.floor((x - radius) / DCELL); cx <= Math.floor((x + radius) / DCELL); cx++) {
+        const dg = this.dungeonFor(cx, cz);
+        if (dg && Math.hypot(dg.x - x, dg.z - z) <= radius) out.push(dg);
+      }
+    }
+    return out;
   }
 
   // The ports within `radius` tiles, as places the people of a village are: { kind: 'port', key, name, x, z, radius, spots }.
@@ -377,10 +532,14 @@ export class Worldgen {
     if (st) return st.cells.get((x - st.x) + ',' + (z - st.z)) ?? null;
     const camp = this.campAt(x, z);
     if (camp) return camp.cells.get((x - camp.x) + ',' + (z - camp.z)) ?? null;
+    const exile = this.exileCityAt(x, z);
+    if (exile) return exile.cells.get((x - exile.x) + ',' + (z - exile.z)) ?? null;
     const seal = this.twelveAt(x, z);
     if (seal) return seal.cells.get((x - seal.x) + ',' + (z - seal.z)) ?? null;
     const lm = this.noLandmarks ? null : this.landmarkAt(x, z);
-    return lm ? lm.cells.get((x - lm.x) + ',' + (z - lm.z)) ?? null : null;
+    if (lm) return lm.cells.get((x - lm.x) + ',' + (z - lm.z)) ?? null;
+    const dg = this.dungeonAt(x, z);
+    return dg ? dg.cells.get((x - dg.x) + ',' + (z - dg.z)) ?? null : null;
   }
 
   floorAt(x, z) { return this.settledCell(x, z)?.floor ?? (this.tile(x, z).road ? 'stone_floor' : null); }
@@ -549,6 +708,11 @@ export class Worldgen {
       t.obj = null;
       return null;
     }
+    // a boss field's arena is kept clear of trees, boulders, rocks, bushes and clutter
+    if (!t.water && this.arenaAt(x, z)) {
+      t.obj = null;
+      return null;
+    }
     // a landmark's buried treasure, and the hoard at the heart of a cave
     const buried = this.noLandmarks ? null : this.cacheAt(x, z);
     if (buried) return (t.obj = buried);
@@ -646,6 +810,10 @@ export class Worldgen {
   seatNatural(x, z) {
     const t = this.tile(x, z);
     if (t.seatObjs !== undefined) return t.seatObjs;
+    if (this.arenaAt?.(x, z)) {
+      t.seatObjs = null;
+      return null;
+    }
     let out = null;
     const nat = naturalSlabs(t);
     if (nat && !t.settled && !t.path && !t.water && !t.lava && !t.ice && !t.boiling && BIOMES[t.biome]) {

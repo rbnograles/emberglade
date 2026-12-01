@@ -3,7 +3,10 @@ import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH } from './progress.js';
 import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS } from './actives.js';
+// Passive Fear Aura: lower-level monsters stop spawning near a levelled player and flee; proud Uniques may defy it (fear.js)
+import { FearAura } from './fear.js';
 import { Guild, RANKS as GUILD_RANKS, rankIndex as guildRankIndex } from './guild.js';
+import { Dungeons } from './dungeons.js';
 import { Quests, bearing } from './quests.js';
 import { ruinWhole } from '../world/landmarks.js';
 import { Guide } from './guide.js';
@@ -11,7 +14,7 @@ import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { Raids } from './raids.js';
 import { isGiant, giantStep, giantClear, giantFloor, giantAttackBreakLandscape, GIANT_REACH_HEIGHT } from './giants.js';
-import { guardBlow, furyPace, furySpeed, ceilingOf, GATES, RALLY_TIME, ROAR_WINDUP, ROAR_BLOW, ROAR_REACH, SLAM_EVERY, SLAM_WINDUP, SLAM_BLOW, SLAM_REACH } from './bossfight.js';
+import { guardBlow, furyPace, furySpeed, ceilingOf, bossSkillsOf, nextBossSkill, GATES, RALLY_TIME, ROAR_WINDUP, ROAR_BLOW, ROAR_REACH, SLAM_EVERY, SLAM_WINDUP, SLAM_BLOW, SLAM_REACH } from './bossfight.js';
 import { sumGearStats, nextGearUpgrade, gearBonus, repairCost, planSetEquip } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
 import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
@@ -19,11 +22,12 @@ import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
 import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
-import { RANK_SET, unlockedRankArmor } from './armour.js';
+import { RANK_SET, TIER_SET, unlockedRankArmor, rollTierArmorDrop } from './armour.js';
 import { SETS, setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers, ROLES } from './villagers.js';
 import { Law, TOWERS_AT } from './law.js';
+import { Mercenaries, damageMultiplier } from './mercenaries.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf, tierName } from './mythics.js';
@@ -47,12 +51,14 @@ import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals, GOALS, rewardText } from './goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
 import { campFor, campAtSpot, friendlyGround, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
+import { planExileCity, exileCityAtSpot, inExileSanctuary } from '../world/exile-city.js';
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
 import { Twelve } from './twelve.js';
 import { Questlines } from './questlines.js';
 import { regionXpScale } from '../world/regions.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
 import { Titles, checkTitleUnlocks } from './titles.js';
+import { ZoneTracker, buildCreatureDefeatAnnouncement } from './announcements.js';
 
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
@@ -184,6 +190,37 @@ export const hitBodyOf = (kind) => {
   const spec = ENEMY_KINDS[kind], size = spec?.size ?? 1, r = bodyOf(kind) + 0.15, h = 0.9 * size;
   return spec && isGreat(spec.tier) ? { r: Math.max(r, 1.1 * size), h: Math.max(h, 2 * size) } : { r, h };
 };
+
+/**
+ * Computes the submerged vertical base coordinate `y` for a sea creature so giant sea bosses
+ * (`anglerking`, `megalodon`, `kraken`, `leviathan`) stay fully submerged beneath the water surface.
+ *
+ * How: For great sea creatures (`spec.sea && isGreat(spec.tier)`), offsets downward by the boss's
+ * full vertical body height (`hitBodyOf(kind).h`) plus a `0.4`-tile surface margin below `WATER_Y`,
+ * allowing only slight vertical bobbing when hunting. Regular small sea creatures (`snapper`) keep
+ * their standard `[bed + 0.3, WATER_Y - 0.8]` range.
+ * Why: Sea bosses are scaled up to 7–23 tiles tall; placing their base at `bed + 1` or `WATER_Y - 0.8`
+ * caused their bodies to protrude high into the open air above the ocean.
+ * Benefits:
+ * - Sea bosses spawn and glide fully submerged underwater instead of floating above the waves.
+ * - Keeps combat hitboxes (`[e.y, e.y + hitBodyOf(kind).h]`) aligned right up to the ocean surface.
+ *
+ * @param {string} kind - Creature identifier in `ENEMY_KINDS`.
+ * @param {number} [bed=-6] - Seabed height at the creature's tile.
+ * @param {number|null} [want=null] - Desired target depth when chasing a swimmer/boat.
+ * @returns {number} Clamped submerged Y coordinate.
+ */
+export function seaSubmergeY(kind, bed = -6, want = null) {
+  const spec = ENEMY_KINDS[kind];
+  if (spec?.sea && isGreat(spec.tier)) {
+    const ceiling = WATER_Y - hitBodyOf(kind).h - 0.4;
+    const floor = Math.min(ceiling - 1.5, bed - hitBodyOf(kind).h * 0.5);
+    if (want === null) return ceiling - 0.6;
+    return Math.max(floor, Math.min(ceiling, want - hitBodyOf(kind).h * 0.95));
+  }
+  const target = want ?? bed + 1;
+  return Math.max(bed + 0.3, Math.min(WATER_Y - 0.8, target));
+}
 // How far out an arrow or a bolt flying at a creature strikes it from its middle. bodyOf is the room it
 // keeps clear to walk, and stops at 1.4; a dragon drawn eight tiles long is struck on its flanks too.
 // (Area blasts keep to bodyOf: the great fights are balanced on that.)
@@ -282,6 +319,13 @@ export class Game {
     this.standAge = 0;
     this.wanderTimer = 90;
     this.denizenTimer = DENIZEN_EVERY;
+    /**
+     * The player's passive Fear Aura (see fear.js). How: gates every chance spawn via `allowSpawn` and
+     * pulses over `this.enemies` each tick. Why: a levelled player should no longer be pestered by far
+     * weaker monsters. Benefit: scripted spawns (raids, quests, territories) are untouched.
+     * @type {FearAura}
+     */
+    this.fear = new FearAura(this);
     // what the journal has to say so far: creatures met and slain, things held, places walked
     const j = save?.journal ?? {};
     this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
@@ -311,10 +355,13 @@ export class Game {
     this.story = new Story(this, made?.mode, save?.story);
     // the Twelve's sites: where the save kept them, else planned from the seed (clear of the great creatures)
     this.gen.setTwelve(sitesFor(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, TWELVE_CLEAR.territories).length, save?.twelve?.sites));
+    // keep every land boss field (grid territories and Twelve sites) clear of trees, stones, and wild clutter
+    this.gen.setArenaLookup((x, z) => this.territories.arenaAt(x, z));
     this.twelve = new Twelve(this, save?.twelve); // the guardians of the seals, and the seals taken
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX', guildRank: save?.guild?.rank });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
     this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to EX, and its boards
+    this.dungeons = new Dungeons(this, save?.dungeons); // multi-floor (10–100F) dungeons, Guild reports, & exclusive clear weapons
     // Guild rank armor sets registered for crafting & quick-equip once received.
     this.unlockedRankArmor = unlockedRankArmor(save?.unlockedRankArmor);
     for (const slot of [...this.inv.slots, ...this.armor.slots]) {
@@ -340,7 +387,7 @@ export class Game {
     this.disasters = new Disasters(this, save?.disasters); // a great creature attacking a castle or village
     this.raids = new Raids(this, save?.raids); // creature raids, 20-break world crumble, and 3-day game over countdown
     this.gameOver = !!(save?.gameOver || this.raids.gameOver);
-    this.law = new Law(this, save?.law); // the castles that want the player for breaking them
+    this.law = new Law(this, save?.law); // wanted settlements (castles, villages, ports) & bounty tiers
     this.selected = save?.selected ?? 0;
     this.player = save?.player ?? { x: 0.5, z: 0.5, health: MAX_HEALTH, hunger: 10, water: CAN_CAPACITY, bed: null };
     // A brand new world starts somewhere random; worlds from before this keep the old start at the origin.
@@ -349,6 +396,12 @@ export class Game {
       this.player.x = this.player.spawn.x + 0.5;
       this.player.z = this.player.spawn.z + 0.5;
     }
+    // Great Exile Pardon City of Velaris: restored from save, else planned once clear of spawn & settlements
+    const exileSpot = save?.exileCity;
+    this.gen.setExileCity(Number.isInteger(exileSpot?.x) && Number.isInteger(exileSpot?.z)
+      ? exileCityAtSpot(this.gen, exileSpot.x, exileSpot.z)
+      : planExileCity(this.gen, this.player.spawn));
+    this.mercenaries = new Mercenaries(this, save?.mercenaries); // roaming mercenaries & Guild Enforcers hunting outlaws
     this.revealAround(this.player.x, this.player.z, 2);
     if (this.gen.camp) this.revealAround(this.gen.camp.x, this.gen.camp.z, 1);
     // A world saved under an older shape of the land may now have its player out at sea or inside a
@@ -408,6 +461,7 @@ export class Game {
     this.listeners = [];
     this.wildlife = new Wildlife(this, this.relocated ? [] : save?.livestock);
     this.villagers = new Villagers(this);
+    this.zones = new ZoneTracker(this);
     // retroactively unlock titles the player already qualifies for (old saves, or fresh start)
     checkTitleUnlocks(this);
   }
@@ -620,6 +674,26 @@ export class Game {
   // news for the whole world (a great creature about to break loose): large, across the screen
   herald(text) { this.emit('herald', { text }); }
 
+  /**
+   * Dispatches a structured Assassin's Creed Odyssey-style UI console announcement event.
+   *
+   * How: Records the payload in `this.zones` history (when initialized) and emits `'announce'`
+   * for the HUD console banner renderer and synthesized audio stings.
+   * Why: Gives combat victories (Legendary+ creatures, Mercenaries, Guild Enforcers, Keepers) and
+   * world zone entries (Regions, Restricted Fortresses, Boss Territories, Velaris Sanctuary) a
+   * single, clean event channel decoupled from routine bottom-left toasts.
+   * Benefits:
+   * - Consistent announcement history and priority queueing across every game subsystem.
+   * - Zero coupling to DOM or audio APIs so all triggers remain unit-testable.
+   *
+   * @param {Object|null} payload - Normalized announcement payload from `game/announcements.js`.
+   */
+  announce(payload) {
+    if (!payload) return;
+    this.zones?.record(payload);
+    this.emit('announce', payload);
+  }
+
   get held() { return this.inv.slots[this.selected]; }
   // rain: every third day or so, for the middle part of the day; it waters the fields
   get raining() {
@@ -632,10 +706,10 @@ export class Game {
 
   serialize() {
     return {
-      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
-      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), titles: this.titles.toJSON(),
+      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
-      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(),
+      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(), mercenaries: this.mercenaries.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       explored: [...this.explored],
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
@@ -2026,12 +2100,14 @@ export class Game {
     // the tree's Bounty and the guild rank add to every point of it
     const scaled = n * this.rules.xp * (1 + this.mod('xp') + (this.guild?.xpBonus ?? 0)) + this.xpCarry, whole = Math.floor(scaled);
     this.xpCarry = scaled - whole;
+    const levelBefore = this.progress.level; // for the Fear Aura's awakening herald
     const gained = this.progress.addXp(whole);
     if (!gained) return;
     this.player.health = this.maxHealth; // a new level restores you
     this.player.mana = this.maxMana;
     this.toast('Level ' + this.progress.level + '! Press K to spend your points.');
     this.emit('levelup', { level: this.progress.level });
+    this.fear?.levelled(this.progress.level, levelBefore);
     checkTitleUnlocks(this);
     this.questlines?.check();
   }
@@ -2055,11 +2131,82 @@ export class Game {
     return true;
   }
 
-  // Put a learned active on a key of the skill bar (or clear the key with null).
+  /**
+   * Assigns a learned active skill to a skill bar slot (or clears it with `null`) and emits
+   * both `'progress'` and `'skillbar'` events so UI, local save, and cloud DB stay in sync.
+   *
+   * How: Delegates validation and duplicate-safe placement to `this.progress.assign(slot, id)`,
+   * then emits `'progress'` (for HUD/sheet refresh) and `'skillbar'` (for immediate persistence).
+   * Why: Skill bar edits previously emitted only `'progress'` without triggering local/cloud saves.
+   * Benefits:
+   * - Guarantees every slot change is persisted locally and queued for database sync immediately.
+   *
+   * @param {number} slot - Zero-based skill bar index.
+   * @param {string|null} id - Learned active skill id or `null` to clear.
+   * @returns {boolean} True if the skill bar changed.
+   */
   assignSkill(slot, id) {
     if (!this.progress.assign(slot, id)) return false;
     this.emit('progress');
+    this.emit('skillbar', { action: 'assign', slot, id });
     return true;
+  }
+
+  /**
+   * Swaps two skill bar slots and persists the updated arrangement.
+   *
+   * How: Calls `this.progress.swapSlots(fromSlot, toSlot)` and emits `'progress'` and `'skillbar'`.
+   * Why: Supports drag-and-drop and left/right arrow reordering across both filled and empty slots.
+   * Benefits:
+   * - Seamless single-step reordering with immediate local + cloud persistence.
+   *
+   * @param {number} fromSlot - Source slot index.
+   * @param {number} toSlot - Target slot index.
+   * @returns {boolean} True if the slots changed.
+   */
+  swapSkillSlots(fromSlot, toSlot) {
+    if (!this.progress.swapSlots(fromSlot, toSlot)) return false;
+    this.emit('progress');
+    this.emit('skillbar', { action: 'swap', fromSlot, toSlot });
+    return true;
+  }
+
+  /**
+   * Auto-fills empty skill bar slots with unassigned learned active skills.
+   *
+   * How: Delegates to `this.progress.autoFillBar()` and emits `'progress'` + `'skillbar'` if any
+   * slots were populated.
+   * Why: Gives players a one-click way to populate open slots after unlocking new skills.
+   * Benefits:
+   * - Preserves existing assignments while saving time and syncing immediately to DB.
+   *
+   * @returns {number} Count of slots filled.
+   */
+  autoFillSkillBar() {
+    const filled = this.progress.autoFillBar();
+    if (!filled) return 0;
+    this.emit('progress');
+    this.emit('skillbar', { action: 'autofill', filled });
+    return filled;
+  }
+
+  /**
+   * Clears all 9 slots on the skill bar and persists the change.
+   *
+   * How: Delegates to `this.progress.clearBar()` and emits `'progress'` + `'skillbar'` when
+   * at least one slot was cleared.
+   * Why: Provides a quick reset for players rebuilding their skill rotation from scratch.
+   * Benefits:
+   * - Clean one-click clear with immediate local + cloud DB persistence.
+   *
+   * @returns {number} Count of slots cleared.
+   */
+  clearSkillBar() {
+    const cleared = this.progress.clearBar();
+    if (!cleared) return 0;
+    this.emit('progress');
+    this.emit('skillbar', { action: 'clear', cleared });
+    return cleared;
   }
 
   // A settlement as the guild sees it ({ key, kind, name, x, z }), or null. Given a settlement, or the
@@ -3137,7 +3284,7 @@ export class Game {
     const w = this.world;
     const def = this.held ? ITEMS[this.held.id] : null;
     const obj = w.getAt(tx, tz, level);
-    if (obj?.fixed) return void this.toast(obj.t === 'seal_stone' || obj.t === 'standing_stone' ? 'The stone will not move' : "That is Hesper's. Leave it be");
+    if (obj?.fixed) return void this.toast(obj.t === 'dungeon_gate' ? 'The ancient dungeon gate cannot be broken' : obj.t === 'seal_stone' || obj.t === 'standing_stone' ? 'The stone will not move' : "That is Hesper's. Leave it be");
     const tile = this.gen.tile(tx, tz);
     this.emit('swing', { x: tx, z: tz });
 
@@ -3205,7 +3352,8 @@ export class Game {
         return;
       }
       if (od.minPower && def.power < od.minPower) {
-        this.toast('This needs a copper pickaxe or better');
+        const need = od.minPower >= 4 ? 'a gold or rimeglass pickaxe' : od.minPower === 3 ? 'an iron or silver pickaxe' : 'a copper pickaxe';
+        this.toast(`This needs ${need} or better`);
         return;
       }
       power = def.power;
@@ -3355,20 +3503,51 @@ export class Game {
     }
   }
 
-  // A blow on a piece of a castle's own (part: 'obj', 'roof' or 'floor'; piece: what stands there),
-  // on the ground or a storey (level), anywhere within its outer walls. One that brings it down
-  // puts the player on the castle's wanted list (law.js); one that does not yet earns a warning.
-  // Growing things, what is gathered by hand and anything the player built there do not count.
-  // Returns the castle, or null.
+  /**
+   * Evaluates whether a blow on a world piece (`obj`, `roof`, or `floor`) vandalized planned
+   * architecture in a castle, village, or port, warning on damage and escalating wanted bounty on
+   * destruction.
+   *
+   * How: Checks `settlementAt(tx, tz)` for castles (within curtain walls) and villages, or
+   * `landmarkAt(tx, tz)` for ports, compares against the settlement's planned blueprint cells so
+   * player-built structures and regrowing crops remain legal to break, warns via `law.warn(st)`,
+   * and registers `law.offend(st, stars, why)` on destruction (adding `+2` and `'guild_crime'` if
+   * a `guild_board` is destroyed).
+   * Why: Extends Emberglade's law system beyond castles so vandalizing villages, guild halls, and
+   * ports places real AC Odyssey-style bounties on the player and summons Mercenaries & Guild Enforcers.
+   * Benefits:
+   * - Keeps the `castleStruck` method name so all existing callers continue working unchanged.
+   * - Distinguishes player-placed blocks from native settlement structures across all settlement kinds.
+   *
+   * @param {number} tx - World tile X.
+   * @param {number} tz - World tile Z.
+   * @param {number} level - Building storey (`0` for ground).
+   * @param {'obj'|'roof'|'floor'} part - Struck component type.
+   * @param {string} piece - Object/floor/roof ID at the tile.
+   * @param {boolean} destroyed - True when the blow broke the piece.
+   * @returns {Object|null} Offended settlement descriptor, or `null`.
+   */
   castleStruck(tx, tz, level, part, piece, destroyed) {
-    const st = this.gen.settlementAt(tx, tz);
-    if (st?.kind !== 'castle' || !withinWalls(st, tx, tz)) return null;
-    const cell = st.cells.get((tx - st.x) + ',' + (tz - st.z)), planned = level ? cell?.up?.[level] : cell;
+    let st = this.gen.settlementAt(tx, tz);
+    if (st) {
+      if (st.kind === 'castle' && !withinWalls(st, tx, tz)) return null;
+      const cell = st.cells.get((tx - st.x) + ',' + (tz - st.z)), planned = level ? cell?.up?.[level] : cell;
+      const own = part === 'obj' ? planned?.obj?.t === piece && !OBJECTS[piece]?.regrow && !OBJECTS[piece]?.pick : !!planned?.[part];
+      if (!own) return null;
+      const isGuild = piece === 'guild_board';
+      if (destroyed) this.law.offend(st, isGuild ? 2 : 1, isGuild ? 'guild_crime' : 'damage');
+      else this.law.warn(st);
+      return st;
+    }
+    const lm = !this.gen.noLandmarks ? this.gen.landmarkAt(tx, tz) : null;
+    if (lm?.kind !== 'port') return null;
+    const cell = lm.cells.get((tx - lm.x) + ',' + (tz - lm.z)), planned = level ? cell?.up?.[level] : cell;
     const own = part === 'obj' ? planned?.obj?.t === piece && !OBJECTS[piece]?.regrow && !OBJECTS[piece]?.pick : !!planned?.[part];
     if (!own) return null;
-    if (destroyed) this.law.offend(st, 1, 'damage');
-    else this.law.warn(st);
-    return st;
+    const portPlace = { key: 'port:' + lm.key, kind: 'port', name: lm.name, x: lm.x, z: lm.z };
+    if (destroyed) this.law.offend(portPlace, 1, 'damage');
+    else this.law.warn(portPlace);
+    return portPlace;
   }
 
   /**
@@ -3756,6 +3935,13 @@ export class Game {
       if (place) this.emit('guild', { place });
       return !!place;
     }
+    if (obj.t === 'dungeon_gate') {
+      const dungeon = (obj.dungeonKey ? this.dungeons.byKey(obj.dungeonKey) : null) ?? this.gen.dungeonAt(tx, tz);
+      if (!dungeon) return false;
+      this.dungeons.discover(dungeon);
+      this.emit('dungeon', { dungeon });
+      return true;
+    }
     if (obj.t === 'chart_table') {
       const distance = s => Math.hypot(s.x - tx, s.z - tz);
       const next = this.gen.settlementsNear(tx, tz, 2000)
@@ -3988,11 +4174,33 @@ export class Game {
     });
   }
 
-  // y: the floor to appear on; left out, the surface
+  // y: the floor to appear on; left out, the surface (or submerged depth for sea bosses)
   spawnEnemy(x, z, kind = 'gloomling', y = null) {
-    const e = { id: this.nextEnemyId++, kind, x, z, y: y ?? this.ground(x, z), hp: ENEMY_KINDS[kind].hp, cool: 0.6, stun: 0, kx: 0, kz: 0, tx: x, tz: z, wait: 0 };
+    const spec = ENEMY_KINDS[kind];
+    const startY = y ?? (spec?.sea && isGreat(spec.tier) ? seaSubmergeY(kind, this.gen.tile(Math.floor(x), Math.floor(z)).bed ?? -6) : this.ground(x, z));
+    const e = { id: this.nextEnemyId++, kind, x, z, y: startY, hp: spec.hp, cool: 0.6, stun: 0, kx: 0, kz: 0, tx: x, tz: z, wait: 0 };
     this.enemies.push(e);
     return e;
+  }
+
+  /**
+   * Spawns a creature *by chance* (night, wanderer, denizen, cave, sea, golem), subject to the Fear Aura.
+   *
+   * How: asks `this.fear.allowSpawn` first. A lower-level kind inside the aura is refused (null), unless it
+   * is a Unique that rolls to defy, in which case it comes anyway, hunting the player.
+   * Why: one chokepoint for every ambient spawner, so none of them can slip past the aura.
+   * Benefit: scripted spawns keep calling `spawnEnemy` directly and are never affected.
+   *
+   * @param {number} x - World x.
+   * @param {number} z - World z.
+   * @param {string} kind - An `ENEMY_KINDS` key.
+   * @param {number|null} [y=null] - The floor to appear on (see spawnEnemy).
+   * @returns {Object|null} The new creature, or null when the aura keeps it away.
+   */
+  spawnWild(x, z, kind, y = null) {
+    const gate = this.fear.allowSpawn(kind, x, z);
+    if (!gate.ok) return null;
+    return this.fear.mark(this.spawnEnemy(x, z, kind, y), gate);
   }
 
   trySpawnEnemy() {
@@ -4005,7 +4213,7 @@ export class Game {
     if (!this.enemyCanStand(x, z) || this.nearCampfire(x, z, 8, true, this.ground(x, z))) return null;
     const roll = Math.random();
     const kind = this.day >= 4 && roll < 0.22 ? 'brute' : this.day >= 3 && roll > 0.78 ? 'spitter' : 'gloomling';
-    return this.spawnEnemy(x, z, kind);
+    return this.spawnWild(x, z, kind);
   }
 
   // One of the wanderers, out at the edge of sight on dry land. The lesser tiers come far more often,
@@ -4023,7 +4231,7 @@ export class Game {
     }
     const kind = WANDERER_OF[tier];
     if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
-    return this.spawnEnemy(x, z, kind);
+    return this.spawnWild(x, z, kind);
   }
 
   // One of the roaming denizens (the Unique ones), out at the edge of sight in its own country, and
@@ -4036,7 +4244,7 @@ export class Game {
     if (!list.length) return null;
     const kind = list[(Math.random() * list.length) | 0];
     if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
-    return this.spawnEnemy(x, z, kind);
+    return this.spawnWild(x, z, kind);
   }
 
   // A floor in the dark under rock, 10 to 20 tiles from someone underground: something stirs there.
@@ -4055,7 +4263,8 @@ export class Game {
     const route = this.routeTo(x, z, y, Math.floor(p.x), Math.floor(p.z), kind);
     const end = route.length ? route[route.length - 1] : [x, z];
     if (Math.hypot(end[0] - Math.floor(p.x), end[1] - Math.floor(p.z)) > 1.5) return null;
-    const e = this.spawnEnemy(x + 0.5, z + 0.5, kind, y);
+    const e = this.spawnWild(x + 0.5, z + 0.5, kind, y);
+    if (!e) return null; // kept away by the Fear Aura
     e.cave = true;
     return e;
   }
@@ -4066,7 +4275,8 @@ export class Game {
     const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
     const t = this.gen.tile(Math.floor(x), Math.floor(z));
     if (!t.salt || t.boiling || t.bed > -2.5) return null; // nothing lives in the boiling sea
-    const e = this.spawnEnemy(x, z, 'snapper');
+    const e = this.spawnWild(x, z, 'snapper');
+    if (!e) return null; // kept away by the Fear Aura
     e.y = t.bed + 1;
     return e;
   }
@@ -4160,7 +4370,7 @@ export class Game {
         const tile = this.gen.tile(Math.floor(x), Math.floor(z));
         const kind = tile.frost > 0 ? 'frostprowler' : tile.heat > 0 ? 'kilncrab' :
           ['mountain', 'snow'].includes(tile.biome) ? 'golem' : null;
-        if (kind && !tile.lava && this.enemyCanStand(x, z)) this.spawnEnemy(x, z, kind);
+        if (kind && !tile.lava && this.enemyCanStand(x, z)) this.spawnWild(x, z, kind);
       }
     }
     // dark caves breed their own, at any hour, for someone who is underground
@@ -4188,12 +4398,14 @@ export class Game {
       const away = Math.hypot(p.x - e.x, p.z - e.z); // from the player, whoever it is after
       const sea = !!ENEMY_KINDS[e.kind].sea;
       const spec = ENEMY_KINDS[e.kind];
-      // a great creature at home keeps to its territory: it hunts only someone inside it (unless unleashed)
+      // a great creature at home keeps to its cleared arena: once the player steps inside, it locks on immediately
       const home = e.home && !e.disaster && !e.unleashed ? this.territories.byKey(e.home) : null;
       // one angered by Conqueror's Haki comes for the player at any hour, wherever they stand (though one
       // at home still keeps to its own ground)
       const enraged = e.rage > 0;
-      const inside = !home || enraged || Math.hypot(p.x - home.x, p.z - home.z) <= TERRITORY_RADIUS + 2;
+      if (e.provoked > 0) e.provoked = Math.max(0, e.provoked - dt);
+      const inArena = home ? Math.hypot(p.x - home.x, p.z - home.z) <= TERRITORY_RADIUS : false;
+      const inside = !home || enraged || inArena;
       // land creatures hunt at night; sea creatures hunt whoever is in deep water; raids & unleashed creatures hunt anytime
       const roams = spec.mountain || spec.mythic || spec.wanderer || spec.denizen || e.cave || e.raid || e.unleashed || this.raids?.crumbled; // abroad at any hour
       const wants = (enraged && !sea) || ((sea ? this.swimming : roams ? true : night) && inside);
@@ -4203,6 +4415,11 @@ export class Game {
       // what it is after: you, or a villager or soldier nearer to it than you are (never, for one at home)
       const prey = wants && !sea && !home && !e.disaster && !enraged ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
       const hunting = wants && (!high || !!prey);
+      // Stepping inside a boss arena triggers full-arena aggro; outside, bosses disengage cleanly.
+      const sightRange = home
+        ? TERRITORY_RADIUS * 2.5
+        : (e.provoked > 0 || enraged ? 28 : (sea ? 14 : spec.mythic || spec.wanderer || spec.denizen ? 18 : spec.mountain ? 14 : 16));
+      const rangedFireRange = home ? 18 : 11;
       const qy = prey ? prey.y ?? this.ground(prey.x, prey.z) : p.y; // the height of whatever it is after
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
       const body = bodyOf(e.kind);
@@ -4237,6 +4454,9 @@ export class Game {
         else this.disasters.move(e, dt);
         continue;
       }
+      // Stepping outside a boss's circular arena immediately restores its health, gates, and skills.
+      const great = isGreat(spec.tier);
+      if (home && !inside && great && e.hp > 0) this.resetArenaBoss(e, spec);
       // gone from sight: for one at home, once the player is that far from its territory, so that it
       // may roam to the far side of it without vanishing
       if (e.hp <= 0 || (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.unleashed ? 96 : 48)) {
@@ -4246,10 +4466,11 @@ export class Game {
       if (e.slow > 0) e.slow -= dt;
       // a great creature fights as a boss (bossfight.js): each gate it has passed makes it faster on its
       // feet and quicker to strike again, and it stands its ground while it winds up a slam or a roar
-      const great = isGreat(spec.tier), winding = e.windup > 0;
+      const winding = e.windup > 0;
       if (great) {
         if (e.rally > 0) e.rally = Math.max(0, e.rally - dt);
         if (e.engaged > 0) e.engaged = Math.max(0, e.engaged - dt);
+        if (e.skillShow > 0) e.skillShow = Math.max(0, e.skillShow - dt);
         if (winding) e.windup = Math.max(0, e.windup - dt);
       }
       const pace = (e.slow > 0 ? 0.5 : 1) * (great ? furySpeed(e) : 1); // chilled creatures move at half speed
@@ -4273,14 +4494,15 @@ export class Game {
         const fx = e.x - p.x, fz = e.z - p.z, fd = Math.hypot(fx, fz) || 1;
         mx = (fx / fd) * spec.speed * 1.25 * pace * dt;
         mz = (fz / fd) * spec.speed * 1.25 * pace * dt;
-      } else if (spec.ranged && hunting && d < 16) {
-        // keep about six tiles away: close in when far, back off when near, and spit when in range
-        const dir = d > 7 ? 1 : d < 4.5 ? -1 : 0;
+      } else if (spec.ranged && hunting && d < sightRange) {
+        // keep preferred firing distance: close in across the arena when far, back off when near, and fire in range
+        if (home && great && !prey) e.engaged = Math.max(e.engaged ?? 0, 2);
+        const dir = d > 8 ? 1 : d < 4.5 ? -1 : 0;
         if (dir > 0) wild = true;
         const [ux, uz] = dir > 0 ? toward(quarry.x, quarry.z) : [(dx / d) * dir, (dz / d) * dir];
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
-        if (d < 9 && e.cool <= 0 && this.canSee(e.x, e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, e.z, quarry.x, qy + 0.7, quarry.z)) {
+        if (d < rangedFireRange && e.cool <= 0 && this.canSee(e.x, e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, e.z, quarry.x, qy + 0.7, quarry.z)) {
           e.cool = 2.6 * recover;
           e.strike = 0.35;
           // Thrown from the creature's head, which on a big one is high up, and aimed down at the
@@ -4290,33 +4512,42 @@ export class Game {
           for (let i = 0; i < volley; i++) {
             const turn = (i - (volley - 1) / 2) * 0.2, cos = Math.cos(turn), sin = Math.sin(turn);
             const ux = (dx / d) * cos - (dz / d) * sin, uz = (dx / d) * sin + (dz / d) * cos;
-            this.projectiles.push({ x: e.x, z: e.z, y: from, vx: ux * fast, vz: uz * fast, vy: ((aim - from) / d) * fast, life: Math.max(1.2, 13 / fast), damage: spec.damage / (volley > 1 ? 2 : 1), shot, src: e.kind, by: e, big: 1 + Math.max(0, spec.size - 1) * 0.6 });
+            this.projectiles.push({ x: e.x, z: e.z, y: from, vx: ux * fast, vz: uz * fast, vy: ((aim - from) / d) * fast, life: Math.max(1.2, 20 / fast), damage: spec.damage / (volley > 1 ? 2 : 1), shot, src: e.kind, by: e, big: 1 + Math.max(0, spec.size - 1) * 0.6 });
           }
           this.emit('spit', { x: e.x, z: e.z, shot });
         }
-      } else if (hunting && d < (sea ? 11 : spec.mythic || spec.wanderer || spec.denizen ? 14 : spec.mountain ? 10 : 16) && d > strikeAt * 0.63) {
+      } else if (hunting && d < sightRange && d > strikeAt * 0.63) {
+        if (home && great && !prey) e.engaged = Math.max(e.engaged ?? 0, 2);
         // creatures on foot find their way round walls, trees, water and cliffs
         const [ux, uz] = sea ? [dx / d, dz / d] : toward(quarry.x, quarry.z);
         mx = ux * spec.speed * pace * dt;
         mz = uz * spec.speed * pace * dt;
         wild = true;
-      } else if ((high && !hunting) || d >= 16 || (home && !inside)) {
-        // idle wander: one that keeps a territory roams the whole of it, and never beyond
-        if ((e.wait -= dt) <= 0) {
-          e.wait = 2 + Math.random() * 3;
-          if (home) {
-            const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * TERRITORY_RADIUS * 0.8;
-            e.tx = home.x + Math.cos(a) * r;
-            e.tz = home.z + Math.sin(a) * r;
-          } else {
-            e.tx = e.x + (Math.random() - 0.5) * 8;
-            e.tz = e.z + (Math.random() - 0.5) * 8;
+      } else if ((high && !hunting) || d >= sightRange || (home && !inside)) {
+        // idle wander: when disengaging from combat outside its arena, retreat toward arena centre;
+        // otherwise patrol freely across the cleared arena without ever stepping beyond it.
+        const distHome = home ? Math.hypot(e.x - home.x, e.z - home.z) : 0;
+        if (home && !inside && ((e.engaged > 0 && distHome > 6) || distHome > TERRITORY_RADIUS - 1.5)) {
+          const [ux, uz] = sea ? [(home.x - e.x) / (distHome || 1), (home.z - e.z) / (distHome || 1)] : toward(home.x, home.z);
+          mx = ux * spec.speed * 0.75 * pace * dt;
+          mz = uz * spec.speed * 0.75 * pace * dt;
+        } else {
+          if ((e.wait -= dt) <= 0) {
+            e.wait = 2 + Math.random() * 3;
+            if (home) {
+              const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * TERRITORY_RADIUS * 0.8;
+              e.tx = home.x + Math.cos(a) * r;
+              e.tz = home.z + Math.sin(a) * r;
+            } else {
+              e.tx = e.x + (Math.random() - 0.5) * 8;
+              e.tz = e.z + (Math.random() - 0.5) * 8;
+            }
           }
-        }
-        const wx = e.tx - e.x, wz = e.tz - e.z, wd = Math.hypot(wx, wz);
-        if (wd > 0.2) {
-          mx = (wx / wd) * dt;
-          mz = (wz / wd) * dt;
+          const wx = e.tx - e.x, wz = e.tz - e.z, wd = Math.hypot(wx, wz);
+          if (wd > 0.2) {
+            mx = (wx / wd) * dt;
+            mz = (wz / wd) * dt;
+          }
         }
       }
       let moved = mx !== 0 || mz !== 0;
@@ -4336,25 +4567,28 @@ export class Game {
       }
       let reach = d;
       if (sea) {
-        // rise or sink toward the swimmer, staying between the bed and the surface
+        // rise or sink toward the swimmer while keeping sea bosses fully submerged beneath WATER_Y
         const bed = this.gen.tile(Math.floor(e.x), Math.floor(e.z)).bed ?? -1;
-        const want = hunting && d < 11 ? p.y + 0.4 : bed + 1;
-        const goal = Math.max(bed + 0.3, Math.min(WATER_Y - 0.8, want));
+        const want = hunting && d < (great ? TERRITORY_RADIUS * 2 : 11) ? p.y + 0.4 : null;
+        const goal = seaSubmergeY(e.kind, bed, want);
         e.y += Math.max(-2 * dt, Math.min(2 * dt, goal - e.y));
-        reach = Math.hypot(d, p.y + 0.4 - e.y);
+        const top = e.y + (great ? hitBodyOf(e.kind).h : 0.6);
+        const py = p.y + 0.4;
+        const dy = py > top ? py - top : py < e.y ? e.y - py : 0;
+        reach = Math.hypot(d, dy);
       } else if (giant) e.y = giantFloor(this, e);
       else e.y = this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y);
       e.moving = moved;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
-      // A giant after the player slams the ground every so often (see bossfight.js): round itself when it
-      // fights up close, under the player's feet when it spits. The ring shows where; step out of it.
-      if (giant && !e.disaster && hunting && !prey && d < 14 && !winding && e.stun <= 0 && !(e.fear > 0) && Math.abs(qy - e.y) <= GIANT_REACH_HEIGHT + 1) {
-        e.engaged = Math.max(e.engaged ?? 0, 1);
+      // Every boss (land and sea great creatures) cycles through its 4 distinct telegraphed skills
+      // while fighting the player (see bossfight.js): Impact, Charge/Line, Donut Nova, and Cataclysm.
+      const skillRange = home ? TERRITORY_RADIUS * 2 : 18;
+      if (great && !e.disaster && hunting && !prey && d < skillRange && !winding && e.stun <= 0 && !(e.fear > 0) && (sea || Math.abs(qy - e.y) <= GIANT_REACH_HEIGHT + 1)) {
+        e.engaged = Math.max(e.engaged ?? 0, 2);
         e.slamIn = (e.slamIn ?? SLAM_EVERY * (0.5 + Math.random() * 0.5)) - dt;
         if (e.slamIn <= 0) {
           e.slamIn = SLAM_EVERY * recover * (0.85 + Math.random() * 0.3);
-          if (spec.ranged) this.windUp(e, p.x, p.z, SLAM_REACH + 0.5, SLAM_WINDUP, SLAM_BLOW, 'barrage');
-          else this.windUp(e, e.x, e.z, hitBodyOf(e.kind).r + SLAM_REACH, SLAM_WINDUP, SLAM_BLOW, 'slam');
+          this.castBossSkill(e, spec, p, home);
         }
       }
       // a creature cannot reach someone on another floor, or with rock between them
@@ -4530,14 +4764,43 @@ export class Game {
     this.emit('arrow', { x: from.x, z: from.z });
   }
 
-  // A shot loosed at the player from a castle (kind: 'arrow', 'bolt' or 'ball'): it flies straight at
-  // where they stand now, so one who keeps moving can step out of its way. spec: the weapon's speed,
-  // and a cannon ball's blast. It clears the parapet it was loosed over before anything can stop it.
+  /**
+   * Looses a free-flying projectile (`'arrow'`, `'bolt'`, or `'ball'`) at the player, with optional
+   * velocity lead-aiming for anti-air spears, arrows, and arcane wand bolts intercepting flying
+   * players or air vehicles.
+   *
+   * How: Computes target position `(tx, ty, tz)` — adding bounded velocity lead when `spec?.lead`
+   * is true and the player or their air vehicle is moving — normalizes the 3D direction vector,
+   * pushes into `this.bolts`, and emits `'arrow'` for arrow/spear shots.
+   * Why: Enables Mercenaries and Guild Enforcers to engage airborne players on gliders,
+   * helicopters, planes, or S+ rank flight rather than letting air vehicles trivialize hunts.
+   * Benefits:
+   * - Preserves straight-line castle archer shots when `spec?.lead` is omitted.
+   * - Accurate anti-air interception with generous flight lifetime (`d / speed + 1.1`).
+   *
+   * @param {{ x: number, y: number, z: number }} from - Launch origin.
+   * @param {'arrow'|'bolt'|'ball'} kind - Projectile kind.
+   * @param {number} hit - Damage before player/vehicle armor.
+   * @param {{ speed?: number, blast?: number, lead?: boolean, antiAir?: boolean }|null} [spec=null]
+   */
   looseAtPlayer(from, kind, hit, spec = null) {
     const p = this.player, speed = spec?.speed ?? ARROW_SPEED;
-    const dx = p.x - from.x, dy = p.y + 1 - from.y, dz = p.z - from.z, d = Math.hypot(dx, dy, dz) || 1;
-    this.bolts.push({ kind, free: true, x: from.x, y: from.y, z: from.z, vx: dx / d, vy: dy / d, vz: dz / d, speed, hit,
-      blast: spec?.blast ?? 0, life: d / speed + 0.6, lift: 0, flown: 0, clear: parapetClear(dx, dy, dz) });
+    let tx = p.x, ty = p.y + 1, tz = p.z;
+    if (spec?.lead) {
+      const dist0 = Math.hypot(tx - from.x, ty - from.y, tz - from.z) || 1;
+      const tLead = Math.min(0.65, dist0 / speed);
+      const v = this.vehicle;
+      const vx = v?.vx ?? p.vx ?? 0, vy = v?.vy ?? p.vy ?? 0, vz = v?.vz ?? p.vz ?? 0;
+      tx += vx * tLead;
+      ty += vy * tLead * 0.6;
+      tz += vz * tLead;
+    }
+    const dx = tx - from.x, dy = ty - from.y, dz = tz - from.z, d = Math.hypot(dx, dy, dz) || 1;
+    this.bolts.push({
+      kind, free: true, antiAir: !!spec?.antiAir,
+      x: from.x, y: from.y, z: from.z, vx: dx / d, vy: dy / d, vz: dz / d, speed, hit,
+      blast: spec?.blast ?? 0, life: d / speed + (spec?.antiAir ? 1.1 : 0.6), lift: 0, flown: 0, clear: parapetClear(dx, dy, dz),
+    });
     if (kind === 'arrow') this.emit('arrow', { x: from.x, z: from.z });
   }
 
@@ -4557,12 +4820,16 @@ export class Game {
   flyFree(b, dt) {
     const p = this.player, steps = Math.max(1, Math.ceil((b.speed * dt) / 0.25)), h = (b.speed * dt) / steps;
     let end = null;
+    const isAir = !!(this.vehicle?.air || this.flying);
+    const hitR = isAir ? 1.55 : 0.5;
+    const hitLo = isAir ? -0.55 : -0.1;
+    const hitHi = isAir ? PLAYER_HEIGHT + 1.25 : PLAYER_HEIGHT;
     for (let i = 0; i < steps && !end; i++) {
       b.x += b.vx * h;
       b.y += b.vy * h;
       b.z += b.vz * h;
       b.flown = (b.flown ?? 0) + h;
-      if (Math.hypot(b.x - p.x, b.z - p.z) < 0.5 && b.y > p.y - 0.1 && b.y < p.y + PLAYER_HEIGHT) end = 'player';
+      if (Math.hypot(b.x - p.x, b.z - p.z) < hitR && b.y > p.y + hitLo && b.y < p.y + hitHi) end = 'player';
       else if (b.flown > (b.clear ?? 0) && this.arrowStop(b)) end = 'stop';
     }
     if (!end && (b.life -= dt) > 0) return;
@@ -4585,11 +4852,46 @@ export class Game {
     if (e.hp <= 0) this.removeEnemy(e);
   }
 
+  /**
+   * Checks whether the player is standing inside a strict **Neutral Sanctuary Zone** (currently
+   * the Great Exile Pardon City of Velaris) where all combat, strikes, arrows, magic, and hostile
+   * attacks are forbidden.
+   *
+   * How: Evaluates `inExileSanctuary(this.gen?.exileCity, this.player.x, this.player.z)`.
+   * Why: Guarantees Velaris acts as a true safe haven where outlawed players can restock, review
+   * the Mercenary Ladder, and pay their Exile Ransom without any combat disruption.
+   * Benefits:
+   * - Single clean predicate shared by melee, archery, magic weapons, active skills, and incoming damage.
+   *
+   * @returns {boolean} True when the player is inside the Velaris Neutral Zone.
+   */
+  get inNeutralZone() {
+    return inExileSanctuary(this.gen?.exileCity, this.player.x, this.player.z);
+  }
+
+  /**
+   * Enforces the Neutral Zone weapon-peace law whenever the player attempts a combat action.
+   *
+   * How: Returns `true` and notifies the player with a Neutral Zone toast when `this.inNeutralZone`
+   * is active; otherwise returns `false`.
+   * Why: Prevents accidental or intentional violence inside the Great Exile Pardon City of Velaris.
+   * Benefits:
+   * - Consistent feedback across swords, bows, staves, and combat actions.
+   *
+   * @returns {boolean} True if combat was blocked by the Neutral Zone ward.
+   */
+  neutralZoneBlocked() {
+    if (!this.inNeutralZone) return false;
+    this.toast('Neutral Zone: no fighting is allowed inside the Great Exile Pardon City of Velaris');
+    return true;
+  }
+
   // Damage to the player, reduced by armor (see armourBlock) and by a vehicle that shields its rider.
   // from: {x, z} of whatever hit the player, used to shove them away from it.
   // shielded: the vehicle being ridden takes its share of the blow first (false when that has
   // already been reckoned, as for a hard landing).
   hurt(amount, from = null, shielded = true) {
+    if (from && this.inNeutralZone) return; // Neutral Sanctuary Peace Ward blocks all combat damage
     if (from) this.engage(); // something struck at the player: a fall, lava or the weather has no `from`
     // struck by a creature (or its spit) inside a village or castle: its people come to help
     const attacker = this.enemies.includes(from) ? from : from?.by;
@@ -4608,7 +4910,7 @@ export class Game {
       // Conqueror's Haki: a weakened creature hits softer, an angered one harder
       if (attacker?.weak > 0) amount *= WEAK_DEALS;
       if (attacker?.rage > 0) amount *= RAGE_DEALS;
-    } else if (from?.soldier && Math.random() < this.mod('dodge')) {
+    } else if ((from?.soldier || from?.mercenary) && Math.random() < this.mod('dodge')) {
       this.emit('dodge');
       return;
     }
@@ -4708,6 +5010,7 @@ export class Game {
     e.byPlayer = true;
     this.removeEnemy(e);
     this.record('kill');
+    this.mercenaries?.revealByStory('boss', e.kind);
     const fallen = ENEMY_KINDS[e.kind];
     const tier = fallen.tier ?? 'common';
     const baseXp = killXp(e.kind, tier);
@@ -4724,7 +5027,51 @@ export class Game {
     this.questlines?.slain(e, tier);
     this.giveDrops(LOOT[e.kind] ?? []);
     if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
+    const dropIds = this.awardTierArmorDrop(tier, e);
+    if (isGreat(tier)) {
+      const totalXp = Math.round(baseXp * taper);
+      const dropNames = dropIds.map((id) => ITEMS[id]?.name ?? id);
+      this.announce(buildCreatureDefeatAnnouncement({
+        kind: e.kind,
+        tier,
+        xp: totalXp,
+        slainCount: this.journal.slain[e.kind] ?? 1,
+        dropNames,
+      }));
+    }
     checkTitleUnlocks(this);
+  }
+
+  /**
+   * Rolls and awards special creature-tier armor set piece(s) when a creature of `tier` is slain.
+   *
+   * How: Collects all armor piece IDs currently held in inventory, worn in armor slots, or logged in
+   * `this.journal.items`, delegates selection to `rollTierArmorDrop(tier, owned, rng)`, grants each
+   * rolled piece via `this.give(id, 1)`, announces it with a celebratory toast, and emits `'tierdrop'`.
+   * Why: Rewards defeating creatures of every tier (Common through Absolute) with collectible set
+   * armor while smartly prioritizing unowned pieces so players can complete each 6-piece set cleanly.
+   * Benefits:
+   * - Separates creature-tier armor drop logic from base material loot for clean testing and balancing.
+   * - Automatically tracks pieces in inventory, journal, tooltips, and 6-piece set bonuses.
+   *
+   * @param {string} tier - Defeated creature tier (`'common'` .. `'absolute'`).
+   * @param {Object|null} [enemy=null] - Defeated enemy entity for event context.
+   * @param {() => number} [rng=Math.random] - Optional RNG override for deterministic testing.
+   * @returns {string[]} Dropped armor piece item IDs awarded to the player.
+   */
+  awardTierArmorDrop(tier, enemy = null, rng = Math.random) {
+    const owned = new Set(this.journal.items);
+    for (const s of this.inv.slots) if (s?.id) owned.add(s.id);
+    for (const s of this.armor.slots) if (s?.id) owned.add(s.id);
+    const pieces = rollTierArmorDrop(tier, owned, rng);
+    if (!pieces.length) return [];
+    const set = TIER_SET[tier];
+    for (const id of pieces) {
+      this.give(id, 1);
+      this.toast(`Special drop: ${ITEMS[id]?.name ?? id} (${set?.name ?? tier} set)!`);
+    }
+    this.emit('tierdrop', { tier, setId: set?.id ?? null, pieces, kind: enemy?.kind ?? null });
+    return pieces;
   }
 
   /**
@@ -4741,6 +5088,7 @@ export class Game {
    * @param {Object} e - Target enemy entity.
    */
   attack(e) {
+    if (this.neutralZoneBlocked()) return;
     const p = this.player, d = Math.hypot(e.x - p.x, e.z - p.z) || 1;
     this.emit('swing', { x: e.x - 0.5, z: e.z - 0.5 });
     const def = this.held ? ITEMS[this.held.id] : null;
@@ -4785,6 +5133,7 @@ export class Game {
     if (e.disaster) this.disasters.credit(Math.min(amount, Math.max(0, e.hp)));
     e.hp -= amount;
     e.struck = (e.struck ?? 0) + 1; // the renderer flashes it red
+    e.provoked = Math.max(e.provoked ?? 0, 8); // attacking from range immediately draws the creature's attention
     if (edge === 'venom') e.poison = 4;
     else if (edge === 'ember') e.poison = Math.max(e.poison ?? 0, 2);
     else if (edge === 'frost') e.slow = Math.max(e.slow ?? 0, 3);
@@ -4815,6 +5164,56 @@ export class Game {
     return taken;
   }
 
+  /**
+   * Resets a territorial or Twelve guardian boss back to full health and fresh combat state when
+   * the player steps outside its circular arena.
+   *
+   * How: Restores `e.hp = spec.hp`, clears health gates (`gate = 0`), rally/windup/status timers,
+   * resets the 4-skill cycle (`skillIndex = 0`), removes any pending telegraphed `quakes` owned by
+   * `e`, clears stored `wounds` for `e.home`, and notifies the player with a toast if the boss had
+   * taken damage. Disaster raid bosses (`e.disaster`) are unaffected because they have no `home`.
+   * Why: Prevents stepping in and out of an arena boundary to cheese a boss over multiple passes,
+   * making every boss encounter a committed arena fight.
+   * Benefits:
+   * - Instant HP, gate, and skill reset the moment the player leaves the arena border.
+   * - Keeps monthly disaster raid progress intact since raid bosses do not use a `home` arena.
+   *
+   * @param {Object} e - Boss enemy entity with an active `home` arena.
+   * @param {Object} spec - Creature specification from `ENEMY_KINDS`.
+   * @returns {boolean} True when the boss was reset from an active or wounded state.
+   */
+  resetArenaBoss(e, spec) {
+    const wasHurt = e.hp < spec.hp - 1e-6;
+    const wasActive = wasHurt || (e.gate ?? 0) > 0 || (e.rally ?? 0) > 0 || (e.windup ?? 0) > 0 || (e.engaged ?? 0) > 0 || (e.skillIndex ?? 0) > 0;
+    if (!wasActive) return false;
+    e.hp = spec.hp;
+    e.gate = 0;
+    e.rally = 0;
+    e.windup = 0;
+    e.engaged = 0;
+    e.skillIndex = 0;
+    e.activeSkill = null;
+    e.skillShow = 0;
+    e.poison = 0;
+    e.slow = 0;
+    e.burn = null;
+    e.weak = 0;
+    e.mark = null;
+    e.provoked = 0;
+    for (let i = this.quakes.length - 1; i >= 0; i--) {
+      if (this.quakes[i].by === e) this.quakes.splice(i, 1);
+    }
+    if (e.home) {
+      if (e.home.startsWith('twelve:')) delete this.twelve?.wounds[e.home.slice(7)];
+      else delete this.territories?.wounds[e.home];
+    }
+    if (wasHurt) {
+      this.toast(`You left the arena. The ${LORE[e.kind]?.name ?? 'boss'} recovered to full health`);
+      this.emit('bossreset', { x: e.x, z: e.z, kind: e.kind });
+    }
+    return true;
+  }
+
   // A great creature reaches one of its gates: for a while it takes little from any blow, it roars,
   // and a shockwave follows; from now on it comes on angrier (see bossfight.js).
   rallyGreat(e) {
@@ -4827,18 +5226,111 @@ export class Game {
     if (isGiant(e.kind)) this.windUp(e, e.x, e.z, hitBodyOf(e.kind).r + ROAR_REACH, ROAR_WINDUP, ROAR_BLOW, 'roar');
   }
 
-  // A great creature rears up to slam the ground (or roar) at (x, z): the ring is marked now and lands
-  // `wait` seconds later, for `blow` of its blows on whoever is still inside. It stands its ground meanwhile.
-  windUp(e, x, z, r, wait, blow, look) {
+  /**
+   * Selects and casts the next skill from boss `e`'s 4-skill combat kit (Impact, Line/Charge,
+   * Donut Nova, or Staggered Cataclysm).
+   *
+   * How: Advances `e.skillIndex` via `nextBossSkill(e, spec)` (or uses an explicit `forcedSkill`),
+   * records `e.activeSkill` / `e.skillShow` for the BossBar callout, emits `'bossskill'`, and queues
+   * the corresponding telegraphed `quakes` (single impact, stepped line/charge with optional rush
+   * lunge, donut ring with inner safe zone + radial bolts, or staggered multi-circle cataclysm),
+   * clamping target spots within the boss's arena (`home`) when active.
+   * Why: Gives every great creature 4 readable, distinct combat skills with clear counterplay
+   * instead of repeating a single slam/barrage.
+   * Benefits:
+   * - Cleanly integrates with existing `windUp` / `updateQuakes` telegraph rendering and damage pipeline.
+   * - Guarantees first skill is always Slot 1 (`slam` / `barrage`) while rotating through all 4 skills.
+   *
+   * @param {Object} e - Boss enemy entity.
+   * @param {Object} spec - Creature specification from `ENEMY_KINDS`.
+   * @param {{ x: number, y: number, z: number }} target - Target position (usually `this.player`).
+   * @param {{ x: number, z: number }|null} [home=null] - Boss arena center used to clamp dash/telegraphs.
+   * @param {Object|null} [forcedSkill=null] - Optional explicit skill descriptor (useful for tests).
+   * @returns {Object} The skill descriptor that was cast.
+   */
+  castBossSkill(e, spec, target, home = null, forcedSkill = null) {
+    const skill = forcedSkill ?? nextBossSkill(e, spec);
+    const bodyR = hitBodyOf(e.kind).r;
+    const clampArena = (x, z) => {
+      if (!home) return [x, z];
+      const dx = x - home.x, dz = z - home.z, d = Math.hypot(dx, dz), maxR = TERRITORY_RADIUS - 1.5;
+      if (d <= maxR || d < 1e-6) return [x, z];
+      return [home.x + (dx / d) * maxR, home.z + (dz / d) * maxR];
+    };
+    e.activeSkill = { slot: skill.slot, id: skill.id, name: skill.name, look: skill.look, color: skill.color };
+    e.skillShow = skill.windup + (skill.type === 'cataclysm' ? skill.stagger * skill.count : 0) + 0.9;
+    this.emit('bossskill', { x: e.x, z: e.z, kind: e.kind, skill });
+
+    if (skill.type === 'impact') {
+      if (skill.ranged) {
+        this.windUp(e, target.x, target.z, skill.reach + 0.5, skill.windup, skill.blow, 'barrage', { color: skill.color, skill: skill.name });
+      } else {
+        this.windUp(e, e.x, e.z, bodyR + skill.reach, skill.windup, skill.blow, 'slam', { color: skill.color, skill: skill.name });
+      }
+      return skill;
+    }
+
+    if (skill.type === 'line') {
+      const dx = target.x - e.x, dz = target.z - e.z, d = Math.hypot(dx, dz) || 1;
+      const ux = dx / d, uz = dz / d;
+      let endX = e.x, endZ = e.z;
+      for (let i = 1; i <= skill.steps; i++) {
+        const dist = bodyR * 0.5 + i * skill.stepDist;
+        const [sx, sz] = clampArena(e.x + ux * dist, e.z + uz * dist);
+        endX = sx;
+        endZ = sz;
+        const extra = { color: skill.color, skill: skill.name };
+        if (i === 1 && skill.ranged) extra.fireLine = { ux, uz, shot: skill.shot };
+        if (i === skill.steps && !skill.ranged) extra.rushTo = { x: endX, z: endZ, home };
+        this.windUp(e, sx, sz, skill.radius, skill.windup + (i - 1) * 0.14, skill.blow, skill.look, extra);
+      }
+      return skill;
+    }
+
+    if (skill.type === 'nova') {
+      const innerR = bodyR + skill.inner;
+      const outerR = bodyR + skill.outer;
+      this.windUp(e, e.x, e.z, outerR, skill.windup, skill.blow, 'nova', {
+        innerR,
+        color: skill.color,
+        skill: skill.name,
+        radialVolley: skill.volley,
+        shot: skill.shot,
+      });
+      return skill;
+    }
+
+    // Skill 4: Staggered Multi-Strike Cataclysm around the target
+    const count = skill.count;
+    const baseAngle = Math.atan2(target.z - e.z, target.x - e.x);
+    for (let i = 0; i < count; i++) {
+      let sx = target.x, sz = target.z;
+      if (i > 0) {
+        const a = baseAngle + ((i - 1) / Math.max(1, count - 1)) * Math.PI * 2 + 0.5;
+        const spread = 3.6 + (i % 2) * 1.8;
+        [sx, sz] = clampArena(target.x + Math.cos(a) * spread, target.z + Math.sin(a) * spread);
+      }
+      this.windUp(e, sx, sz, skill.radius, skill.windup + i * skill.stagger, skill.blow, 'cataclysm', {
+        color: skill.color,
+        skill: skill.name,
+        status: skill.status,
+      });
+    }
+    return skill;
+  }
+
+  // A great creature rears up to slam the ground (or cast a telegraphed skill) at (x, z): the ring is
+  // marked now and lands `wait` seconds later, for `blow` of its blows on whoever is still inside.
+  windUp(e, x, z, r, wait, blow, look, extra = {}) {
     e.windup = Math.max(e.windup ?? 0, wait);
-    const q = { x, z, y: this.ground(x, z), r, wait, span: wait, by: e, kind: e.kind, blow, look };
+    const q = { x, z, y: this.ground(x, z), r, innerR: extra.innerR ?? 0, wait, span: wait, by: e, kind: e.kind, blow, look, ...extra };
     this.quakes.push(q);
-    this.emit('windup', { x, z, r, look, kind: e.kind, wait });
+    this.emit('windup', { x, z, r, innerR: q.innerR, look, kind: e.kind, wait, color: q.color, skill: q.skill });
     return q;
   }
 
-  // The slams and roars land: whoever is still inside the ring, and on about the same level, takes the
-  // blow. One whose creature has fallen or gone comes to nothing.
+  // The slams, skills and roars land: whoever is still inside the danger zone, and on about the same
+  // level, takes the blow. One whose creature has fallen or gone comes to nothing.
   updateQuakes(dt) {
     const p = this.player;
     for (const q of [...this.quakes]) {
@@ -4848,9 +5340,54 @@ export class Game {
       }
       if ((q.wait -= dt) > 0) continue;
       this.quakes.splice(this.quakes.indexOf(q), 1);
-      const away = Math.hypot(p.x - q.x, p.z - q.z), inside = away <= q.r && Math.abs(p.y - q.y) <= GIANT_REACH_HEIGHT + 1;
-      if (inside) this.hurt(ENEMY_KINDS[q.kind].damage * q.blow * this.rules.enemyDamage, q.by);
-      this.emit('quake', { x: q.x, y: q.y, z: q.z, r: q.r, look: q.look, kind: q.kind, struck: inside });
+      const spec = ENEMY_KINDS[q.kind], e = q.by;
+      // Melee / sea charge lunge: move the boss cleanly to the destination inside its arena
+      if (q.rushTo) {
+        const { x: rx, z: rz, home } = q.rushTo;
+        const okArena = !home || Math.hypot(rx - home.x, rz - home.z) <= TERRITORY_RADIUS;
+        const okGround = spec.sea ? this.deepAt(rx, rz) : (isGiant(q.kind) ? giantClear(this, rx, rz, bodyOf(q.kind), q.kind, e) : this.enemyCanStand(rx, rz, bodyOf(q.kind)));
+        if (okArena && okGround) {
+          e.x = rx;
+          e.z = rz;
+          if (!spec.sea && isGiant(q.kind)) e.y = giantFloor(this, e);
+        }
+      }
+      // Ranged line assault: fire a rapid elemental volley down the telegraphed line
+      if (q.fireLine) {
+        const { ux, uz, shot } = q.fireLine;
+        const fast = (SHOT_SPEED[shot] ?? 9) * 1.15;
+        const from = e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2;
+        for (const spread of [-0.12, 0, 0.12]) {
+          const cos = Math.cos(spread), sin = Math.sin(spread);
+          const vx = ux * cos - uz * sin, vz = ux * sin + uz * cos;
+          this.projectiles.push({ x: e.x, z: e.z, y: from, vx: vx * fast, vz: vz * fast, vy: ((p.y + 0.7 - from) / Math.max(4, Math.hypot(p.x - e.x, p.z - e.z))) * fast, life: Math.max(1.4, 22 / fast), damage: spec.damage * 0.7, shot, src: q.kind, by: e, big: 1 + Math.max(0, spec.size - 1) * 0.55 });
+        }
+        this.emit('spit', { x: e.x, z: e.z, shot });
+      }
+      // Radial nova burst: fire elemental bolts outward in a 360-degree ring
+      if (q.radialVolley > 0) {
+        const shot = q.shot ?? spec.shot ?? 'fire', fast = (SHOT_SPEED[shot] ?? 8) * 0.9;
+        const from = e.y + 0.8 + Math.max(0, spec.size - 1) * 1.6;
+        for (let i = 0; i < q.radialVolley; i++) {
+          const a = (i / q.radialVolley) * Math.PI * 2;
+          this.projectiles.push({ x: e.x, z: e.z, y: from, vx: Math.cos(a) * fast, vz: Math.sin(a) * fast, vy: ((p.y + 0.7 - from) / 10) * fast, life: Math.max(1.3, 18 / fast), damage: spec.damage * 0.65, shot, src: q.kind, by: e, big: 1 + Math.max(0, spec.size - 1) * 0.45 });
+        }
+        this.emit('spit', { x: e.x, z: e.z, shot });
+      }
+      const away = Math.hypot(p.x - q.x, p.z - q.z);
+      const inside = away <= q.r && away >= (q.innerR ?? 0) && (spec.sea || Math.abs(p.y - q.y) <= GIANT_REACH_HEIGHT + 1);
+      if (inside) {
+        this.hurt(spec.damage * q.blow * this.rules.enemyDamage, q.by);
+        // Optional cataclysm pushback when hit by heavy earth/titan strikes
+        if (q.status === 'shove' && away > 0.05) {
+          const nx = p.x + ((p.x - q.x) / away) * 1.4, nz = p.z + ((p.z - q.z) / away) * 1.4;
+          if (this.canStand(nx, nz)) {
+            p.x = nx;
+            p.z = nz;
+          }
+        }
+      }
+      this.emit('quake', { x: q.x, y: q.y, z: q.z, r: q.r, innerR: q.innerR ?? 0, look: q.look, kind: q.kind, color: q.color, skill: q.skill, struck: inside });
       if (away < q.r + 16) this.emit('tremor', { source: 'slam', x: q.x, y: q.y, z: q.z, intensity: inside ? 1 : 0.5 });
     }
   }
@@ -4871,11 +5408,15 @@ export class Game {
     return {
       name: LORE[best.kind]?.name ?? best.kind, tier: spec.tier, rank: tierName(best.kind, spec.tier), level: levelOf(best.kind, spec.tier),
       hp: Math.max(0, best.hp), max: spec.hp, gates: GATES, gate: best.gate ?? 0, rally: best.rally > 0, ceiling: ceilingOf(spec),
+      skill: best.skillShow > 0 ? best.activeSkill?.name ?? null : null,
+      skillSlot: best.skillShow > 0 ? best.activeSkill?.slot ?? null : null,
+      skills: bossSkillsOf(best.kind, spec).map((s) => s.name),
     };
   }
 
   // A swing at one of the garrison of a castle that is out to get the player.
   strikeSoldier(v) {
+    if (this.neutralZoneBlocked()) return 0;
     const p = this.player, d = Math.hypot(v.x - p.x, v.z - p.z) || 1;
     this.emit('swing', { x: v.x - 0.5, z: v.z - 0.5 });
     if (this.held?.e === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25 * this.heart);
@@ -4901,8 +5442,78 @@ export class Game {
     const title = v.archer ? 'Archer' : RANKS[v.rank]?.title ?? ROLES[v.role]?.title ?? 'Villager';
     if (v.rank) this.gainXp(soldierXp(v.rank, v.lv ?? 1)); // a soldier's beating is worth experience; a townsman's is not
     this.toast(`You have beaten ${v.name}, ${title} of ${v.village}${v.lv ? ` (Lv ${v.lv})` : ''}. They will be back in the morning`);
-    const st = v.castle && this.gen.settlementFor(...v.castle.split(',').map(Number));
-    if (st) this.law.offend(st, 1, 'beaten');
+    const placeKey = v.castle ?? v.place;
+    if (placeKey && placeKey !== 'camp') {
+      let st = null;
+      if (placeKey.startsWith('port:')) {
+        st = { key: placeKey, kind: 'port', name: v.village, x: v.home?.x ?? v.x, z: v.home?.z ?? v.z };
+      } else {
+        st = this.gen.settlementFor(...placeKey.split(',').map(Number));
+      }
+      if (st) {
+        const isGuild = v.role === 'guildmaster';
+        const stars = isGuild || v.role === 'elder' ? 2 : 1;
+        this.law.offend(st, stars, isGuild ? 'guild_crime' : 'beaten');
+      }
+    }
+    return amount;
+  }
+
+  /**
+   * Executes a player melee swing against an active Mercenary or Adventurers' Guild Enforcer.
+   *
+   * How: Emits swing SFX, applies gloom-blade lifesteal if equipped, wears the held tool, and
+   * delegates damage + trait calculations to `woundMercenary()`.
+   * Why: Mirrors `strikeSoldier()` so melee combat with bounty hunters feels identical and uses all
+   * player weapon enchantments and stats.
+   * Benefits:
+   * - Clean melee entry point callable from `main.js` and unit tests alike.
+   *
+   * @param {Object} h - Target active hunter in `this.mercenaries.active`.
+   * @returns {number} Final damage dealt.
+   */
+  strikeMercenary(h) {
+    if (this.neutralZoneBlocked()) return 0;
+    const p = this.player, d = Math.hypot(h.x - p.x, h.z - p.z) || 1;
+    this.emit('swing', { x: h.x - 0.5, z: h.z - 0.5 });
+    if (this.held?.e === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25 * this.heart);
+    this.wearTool();
+    return this.woundMercenary(h, this.attackPower, (h.x - p.x) / d, (h.z - p.z) / d, { melee: true });
+  }
+
+  /**
+   * Applies player melee, ranged, magic, skill, or cannon damage to an active Mercenary or Guild Enforcer.
+   *
+   * How: Computes execute bonuses, critical hits, and AC Odyssey strength/weakness modifiers via
+   * `damageMultiplier(h, how)`, applies player leech, emits `'hit'` for floating damage numbers and
+   * SFX, and delegates knockback/defeat rewards to `this.mercenaries.struck()`.
+   * Why: Makes inspecting each hunter's strengths and weaknesses tactically meaningful across all
+   * combat styles.
+   * Benefits:
+   * - Single unified damage pipeline for melee, bows, staves, active skills, and vehicle cannons.
+   *
+   * @param {Object} h - Target active hunter.
+   * @param {number} power - Base incoming damage.
+   * @param {number} [kx=0] - Normalized knockback X.
+   * @param {number} [kz=0] - Normalized knockback Z.
+   * @param {Object} [how={}] - Attack delivery channel flags (`melee`, `ranged`, `skill`, `thorns`).
+   * @returns {number} Final damage applied.
+   */
+  woundMercenary(h, power, kx = 0, kz = 0, how = {}) {
+    if (!h || !this.mercenaries.active.includes(h)) return 0;
+    this.engage();
+    const { mul, resisted, weak } = damageMultiplier(h, how);
+    let amount = power * mul * (1 + this.mod('execute') * (h.hp < (h.maxHp ?? 1) * 0.3 ? 1 : 0));
+    const crit = !how.thorns && Math.random() < this.critChance;
+    if (crit) amount *= 2 + this.mod('critDamage');
+    const y = h.y ?? this.ground(h.x, h.z);
+    const leech = how.melee || how.ranged ? this.mod('leech') : 0;
+    if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
+    this.emit('hit', {
+      x: Math.floor(h.x), z: Math.floor(h.z), crit, amount, object: 'mercenary',
+      at: { x: h.x, y: y + 1.15, z: h.z }, resisted, weak,
+    });
+    this.mercenaries.struck(h, amount, kx, kz);
     return amount;
   }
 
@@ -4946,6 +5557,9 @@ export class Game {
     for (const v of this.villagers.list) {
       if (this.fairGame(v) || (v === aimed && !v.calm)) out.push({ x: v.x, y: v.y ?? this.ground(v.x, v.z), z: v.z, r: 0.4, h: 1.8, soldier: v });
     }
+    for (const h of this.mercenaries.active) {
+      out.push({ x: h.x, y: h.y ?? this.ground(h.x, h.z), z: h.z, r: 0.45, h: 1.85, mercenary: h });
+    }
     return out;
   }
 
@@ -4967,6 +5581,7 @@ export class Game {
   shoot(aim, draw = 1) {
     const ranged = rangedOf(this.held);
     if (!ranged || !this.canShoot) return null;
+    if (this.neutralZoneBlocked()) return null;
     const slot = nextArrowSlot(this.inv.slots);
     if (slot < 0) {
       this.toast('No arrows. Make four from stone, a stick and a feather');
@@ -5002,6 +5617,7 @@ export class Game {
   castWeapon(aim = {}) {
     const magic = magicOf(this.held);
     if (!magic || !this.canShoot) return null;
+    if (this.neutralZoneBlocked()) return null;
     const p = this.player;
     const cost = Math.max(1, Math.round(magic.mana * (1 - this.mod('manaCost'))));
     if ((p.mana ?? 0) < cost) {
@@ -5132,12 +5748,14 @@ export class Game {
     else if (b.keeper) this.encounters.shot(this, b.keeper, a.damage);
     else if (b.animal) this.wildlife.hit(b.animal, a.damage, false);
     else if (b.soldier) this.woundSoldier(b.soldier, a.damage, a.vx / flat, a.vz / flat, { ranged: true });
+    else if (b.mercenary) this.woundMercenary(b.mercenary, a.damage, a.vx / flat, a.vz / flat, { ranged: true });
     this.emit('arrowhit', { x: a.x, y: a.y, z: a.z, id: a.id });
   }
 
   // Is what this body stands for still about? An arrow flies on past one that has just fallen.
   stillThere(b) {
     if (b.soldier) return this.villagers.list.includes(b.soldier) && this.fairGame(b.soldier);
+    if (b.mercenary) return this.mercenaries.active.includes(b.mercenary);
     return b.enemy ? this.enemies.includes(b.enemy) : b.animal ? this.wildlife.list.includes(b.animal) : b.keeper === this.encounters.active;
   }
 
@@ -5153,7 +5771,7 @@ export class Game {
   // something set down there that is not wild growth.
   sparedGround(x, z) {
     const t = this.gen.tile(x, z), w = this.world;
-    if (t.water || t.lava || t.ice || this.gen.settlementAt(x, z) || this.gen.campAt(x, z) || this.gen.twelveAt(x, z)) return true;
+    if (t.water || t.lava || t.ice || this.gen.settlementAt(x, z) || this.gen.campAt(x, z) || this.gen.exileCityAt(x, z) || this.gen.twelveAt(x, z)) return true;
     const obj = w.get(x, z);
     if (obj && !crushable(obj)) return true;
     if (w.getFloor(x, z) || w.getRoof(x, z) || w.seatsAt(x, z).length) return true;
@@ -5294,6 +5912,7 @@ export class Game {
       else if (b.keeper) this.encounters.shot(this, b.keeper, power);
       else if (b.animal) this.wildlife.hit(b.animal, power, false);
       else if (b.soldier) this.woundSoldier(b.soldier, power, kx, kz, { skill: true });
+      else if (b.mercenary) this.woundMercenary(b.mercenary, power, kx, kz, { skill: true });
     }
     const p = this.player, v = this.vehicle, above = (foot, tall) => Math.max(0, foot - y, y - foot - tall);
     const near = v ? Math.hypot(footprintDistance(v, x, z), above(v.y, HULL_HEIGHT)) : Math.hypot(p.x - x, p.z - z, above(p.y, PLAYER_HEIGHT));
@@ -5403,14 +6022,18 @@ export class Game {
     this.wildlife.tick(dt);
     this.villagers.tick(dt);
     this.law.tick(dt);
+    this.mercenaries.tick(dt);
     this.quests.tick(dt);
     this.story.tick(dt);
     this.twelve.tick(dt);
+    this.dungeons.tick(dt);
     this.guide.tick(dt);
     this.territories.tick(dt);
+    this.zones.tick(dt);
     this.disasters.tick(dt);
     this.raids.tick(dt);
     this.encounters.step(this, dt);
+    this.fear.tick(dt); // the Fear Aura scares off (or rouses) creatures before they move this frame
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
     this.updateQuakes(dt);

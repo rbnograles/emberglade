@@ -150,7 +150,7 @@ export function assistTarget(from, facing, bodies, range = ASSIST_RANGE, cone = 
 export function leadAimPoint(from, body, speed = 0, maxLead = 0.55) {
   const chest = chestOf(body);
   if (!(speed > 0)) return chest;
-  const entity = body.enemy ?? body.keeper ?? body.soldier ?? body.animal ?? body;
+  const entity = body.enemy ?? body.keeper ?? body.soldier ?? body.mercenary ?? body.animal ?? body;
   const vx = Number.isFinite(body.vx) ? body.vx : Number.isFinite(entity?.vx) ? entity.vx : 0;
   const vz = Number.isFinite(body.vz) ? body.vz : Number.isFinite(entity?.vz) ? entity.vz : 0;
   if (vx === 0 && vz === 0) return chest;

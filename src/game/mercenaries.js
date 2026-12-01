@@ -1,0 +1,1228 @@
+/**
+ * AC Odyssey-inspired 100-NPC Mercenaries & Adventurers' Guild Enforcers bounty hunting system.
+ *
+ * How: Uses `buildHundredHunters(seed, ARCHETYPES)` from `mercenaries-data.js` to instantiate a
+ * deterministic world roster of 100 unique named hunters (70 Free-Company Mercenaries across
+ * Tiers 9..1 and 30 Adventurers' Guild Enforcers across Ranks E..EX), each with a unique displayed
+ * Title, lore bio, custom 7-piece armor theme, voxel weapon, 1–2 executable signature combat
+ * skills (`HUNTER_SKILLS`), and non-conflicting strengths/weaknesses. Whenever crimes occur across
+ * castles, villages, or ports (`game.law`), hunters dynamically scale, spawn on nearby dry ground,
+ * track the player across the open world, cast their signature skills in combat, and unlock
+ * player-earnable Mercenary Titles (`checkTitleUnlocks`) upon defeat.
+ * Why: Upgrades Emberglade's outlaw hunt from a small squad into a deep, AC Odyssey-scale 100-NPC
+ * hierarchy where every rival looks, dresses, fights, and reads like a distinct character.
+ * Benefits:
+ * - Pure rules module (zero Three.js or DOM imports) — 100% unit-testable under Vitest.
+ * - Real executable hunter skills (Bull Rush, Fire Volley, Shadow Step, Battle Elixir, Guild Judgment, etc.).
+ * - Full serialization of active pursuers, defeated roster, discovered hunters, and Guild kill count.
+ *
+ * @module game/mercenaries
+ */
+import { mightAt } from './garrison.js';
+import { floorFor, floorBelow } from '../world/floors.js';
+import { OBJECTS } from '../world/objects.js';
+import { ITEMS } from './items.js';
+import { SEEN, MAX_BOUNTY } from './law.js';
+import { checkTitleUnlocks } from './titles.js';
+import { buildMercenaryDefeatAnnouncement } from './announcements.js';
+import { inExileSanctuary } from '../world/exile-city.js';
+import {
+  HUNTER_SKILLS,
+  ARMOR_THEMES,
+  STRENGTHS,
+  WEAKNESSES,
+  STORY_LINKS,
+  hunterRarity,
+  buildHundredHunters,
+} from './mercenaries-data.js';
+
+export { HUNTER_SKILLS, ARMOR_THEMES, STRENGTHS, WEAKNESSES, STORY_LINKS, hunterRarity };
+
+const STEP = { up: 0.55, down: 1.05, height: 1.5 };
+
+export const DISPATCH_DELAY = 3.5; // seconds after a crime before the first hunter arrives
+export const REINFORCE_COOLDOWN = 22; // seconds breathing window after defeating a hunter
+export const RETRACK_DIST = 115; // tiles: hunters further behind relocate along the player's new region
+export const RETRACK_DELAY = 8; // seconds out of range before relocating
+export const MELEE_REACH = 1.65;
+export const HUNTER_SWING = 0.95;
+
+/**
+ * Archetype combat profiles defining movement speed, HP/damage multipliers, engagement range,
+ * weapon defaults, and attack style (`melee`, `bow`, or `magic`).
+ */
+export const ARCHETYPES = {
+  vanguard: {
+    label: 'Vanguard',
+    style: 'melee',
+    hpMul: 1.55,
+    hitMul: 1.15,
+    speed: 2.95,
+    range: MELEE_REACH,
+    weapon: 'silver_sword',
+    lookExtra: ['broad_shoulders', 'half_cape'],
+    build: 'broad',
+    height: 'tall',
+  },
+  stalker: {
+    label: 'Shadow Stalker',
+    style: 'melee',
+    hpMul: 1.1,
+    hitMul: 1.1,
+    speed: 3.65,
+    range: MELEE_REACH,
+    dashCool: 6,
+    weapon: 'iron_sword',
+    lookExtra: ['hood'],
+    build: 'slim',
+  },
+  marksman: {
+    label: 'Deadeye Marksman',
+    style: 'bow',
+    hpMul: 1.15,
+    hitMul: 0.95,
+    speed: 3.1,
+    range: 14,
+    keep: 9.5,
+    reload: 1.75,
+    weapon: 'longbow',
+    lookExtra: ['hood', 'half_cape'],
+  },
+  pyromancer: {
+    label: 'Battle Pyromancer',
+    style: 'magic',
+    hpMul: 1.2,
+    hitMul: 1.15,
+    speed: 2.85,
+    range: 15,
+    keep: 10.5,
+    reload: 2.0,
+    weapon: 'ember_staff',
+    lookExtra: ['mantle', 'hood'],
+  },
+  brute: {
+    label: 'Iron Juggernaut',
+    style: 'melee',
+    hpMul: 2.05,
+    hitMul: 1.38,
+    speed: 2.55,
+    range: 1.85,
+    weapon: 'ember_axe',
+    lookExtra: ['broad_shoulders', 'fur_mantle'],
+    build: 'broad',
+    height: 'tall',
+  },
+  guild_scout: {
+    label: 'Guild Tracker',
+    style: 'bow',
+    hpMul: 1.25,
+    hitMul: 1.05,
+    speed: 3.35,
+    range: 15,
+    keep: 10,
+    reload: 1.65,
+    weapon: 'crossbow',
+    lookExtra: ['hood', 'half_cape'],
+  },
+  guild_warden: {
+    label: 'Guild Warden',
+    style: 'melee',
+    hpMul: 1.85,
+    hitMul: 1.28,
+    speed: 3.15,
+    range: 1.8,
+    weapon: 'a_runeblade',
+    lookExtra: ['broad_shoulders', 'half_cape', 'brooch'],
+    build: 'broad',
+    height: 'tall',
+  },
+  guild_inquisitor: {
+    label: 'Guild Inquisitor',
+    style: 'magic',
+    hpMul: 1.65,
+    hitMul: 1.32,
+    speed: 3.05,
+    range: 16,
+    keep: 11,
+    reload: 1.85,
+    weapon: 's_solar_staff',
+    lookExtra: ['mantle', 'brooch'],
+    height: 'tall',
+  },
+  guild_arbiter: {
+    label: 'Guild Arbiter',
+    style: 'melee',
+    hpMul: 2.45,
+    hitMul: 1.5,
+    speed: 3.35,
+    range: 1.95,
+    dashCool: 7,
+    weapon: 'sss_greatsword',
+    lookExtra: ['crown_trim', 'fur_mantle', 'broad_shoulders', 'brooch'],
+    build: 'broad',
+    height: 'tall',
+  },
+};
+
+/**
+ * Authentic Emberglade level bands for Mercenary Tiers (`9..1`) and Guild Enforcer Ranks (`E..EX`),
+ * anchored directly to `guild.js` `RANK` milestones (`E=10`, `D=25`, `C=50`, `B=100`, `A=175`,
+ * `S=300`, `SS=500`, `SSS=800`, `EX=1000`).
+ */
+export const TIER_LEVEL_BANDS = Object.freeze({
+  9: [10, 24],
+  8: [25, 49],
+  7: [50, 95],
+  6: [100, 168],
+  5: [175, 285],
+  4: [300, 480],
+  3: [500, 760],
+  2: [800, 945],
+  1: [950, 1000],
+});
+
+export const GUILD_RANK_LEVEL_BANDS = Object.freeze({
+  E: [10, 24],
+  D: [25, 49],
+  C: [50, 95],
+  B: [100, 168],
+  A: [175, 285],
+  S: [300, 480],
+  SS: [500, 760],
+  SSS: [800, 955],
+  EX: [980, 1000],
+});
+
+// Guaranteed primary crafting / relic loot drops scaled across Tiers 9 (entry) down to 1 (apex).
+const TIER_LOOT = {
+  9: [['iron_bar', 2], ['copper_bar', 3], ['leather', 2]],
+  8: [['iron_bar', 3], ['silver_bar', 1], ['crystal', 1]],
+  7: [['silver_bar', 2], ['crystal', 2], ['gloom_shard', 2]],
+  6: [['silver_bar', 3], ['gold_bar', 2], ['gloom_shard', 3]],
+  5: [['gold_bar', 3], ['emberglass', 2], ['golem_core', 1]],
+  4: [['gold_bar', 4], ['rimeglass', 3], ['emberglass', 3]],
+  3: [['diamond', 2], ['rimeglass', 4], ['golem_core', 2]],
+  2: [['starmetal_bar', 2], ['diamond', 4], ['mythic_relic', 1]],
+  1: [['starmetal_bar', 4], ['diamond', 6], ['mythic_relic', 2]],
+};
+
+// Guaranteed secondary provisions / ammo / treasure drops accompanying every hunter defeat.
+const TIER_SUPPLIES = {
+  9: [['cooked_meat', 2], ['arrow', 12], ['bread', 2]],
+  8: [['cooked_meat', 3], ['arrow', 16], ['torch', 4]],
+  7: [['vegetable_stew', 2], ['arrow', 20], ['pearl', 1]],
+  6: [['vegetable_stew', 3], ['arrow', 24], ['pearl', 2]],
+  5: [['cooked_meat', 4], ['crystal', 2], ['pearl', 2]],
+  4: [['vegetable_stew', 3], ['crystal', 3], ['emberglass', 2]],
+  3: [['crystal', 4], ['pearl', 3], ['diamond', 1]],
+  2: [['diamond', 2], ['golem_core', 2], ['pearl', 4]],
+  1: [['starmetal_bar', 2], ['mythic_relic', 1], ['diamond', 3]],
+};
+
+const BASE_HP = 24;
+const BASE_HIT = 2.8;
+
+/**
+ * Rolls the guaranteed multi-item loot bundle dropped when defeating a Mercenary or Guild Enforcer.
+ *
+ * How: Awards (1) a guaranteed tier-scaled primary material/relic from `TIER_LOOT`, (2) a guaranteed
+ * supply/treasure drop from `TIER_SUPPLIES`, and (3) on a hunter's first-time defeat (or any Tier
+ * 1–4 elite defeat), drops their actual signature weapon (`ITEMS[h.weapon]`) so every single hunt
+ * yields exciting, tangible equipment and materials.
+ * Why: Ensures defeating Mercenaries & Guild Enforcers always feels richly rewarding and guarantees
+ * something valuable drops every time.
+ * Benefits:
+ * - Every item ID is verified against `ITEMS` before awarding.
+ * - Deterministic pure helper easily previewed in the UI and verified by unit tests.
+ *
+ * @param {Object} hunter - Defeated hunter record.
+ * @param {number} [killIndex=1] - Running defeat counter used for deterministic variety.
+ * @param {boolean} [firstKill=true] - True on the first defeat of this unique hunter.
+ * @returns {Array<{ id: string, name: string, count: number }>} Guaranteed loot items dropped.
+ */
+export function rollHunterLoot(hunter, killIndex = 1, firstKill = true) {
+  const tier = Math.max(1, Math.min(9, hunter?.tier ?? 9));
+  const primaryPool = TIER_LOOT[tier] ?? TIER_LOOT[9];
+  const supplyPool = TIER_SUPPLIES[tier] ?? TIER_SUPPLIES[9];
+  const drops = [];
+  const add = (id, count) => {
+    if (!id || !ITEMS[id] || !(count > 0)) return;
+    const existing = drops.find((d) => d.id === id);
+    if (existing) existing.count += count;
+    else drops.push({ id, name: ITEMS[id].name, count });
+  };
+
+  const [pId, pCount] = primaryPool[Math.abs(killIndex + (hunter?.ladderIndex ?? 0)) % primaryPool.length];
+  add(pId, pCount);
+  const [sId, sCount] = supplyPool[Math.abs(killIndex * 3 + (hunter?.ladderIndex ?? 0)) % supplyPool.length];
+  add(sId, sCount);
+
+  // Drop the hunter's actual signature weapon on first unique defeat (or Tier 1–4 elite kills)
+  if ((firstKill || tier <= 4) && hunter?.weapon && ITEMS[hunter.weapon]) {
+    add(hunter.weapon, 1);
+  }
+  return drops;
+}
+
+/**
+ * Builds the deterministic roster of 100 unique Mercenaries (70) and Adventurers' Guild Enforcers (30)
+ * for a given world seed.
+ *
+ * How: Delegates to `buildHundredHunters(seed, ARCHETYPES)` in `mercenaries-data.js`.
+ * Why: Preserves the public `buildHunterRoster(seed)` API while scaling up from 20 to 100 distinct NPCs.
+ * Benefits:
+ * - Guaranteed 100 unique names, 100 unique Titles, 20 distinct armor sets, and 12 executable skills.
+ *
+ * @param {number} seed - World seed.
+ * @returns {Array<Object>} Deterministic array of 100 unique hunter templates.
+ */
+export function buildHunterRoster(seed) {
+  return buildHundredHunters(seed, ARCHETYPES);
+}
+
+/**
+ * Computes the combat damage multiplier when the player strikes a Mercenary or Guild Enforcer
+ * using a given attack method (`melee`, `ranged`, or `skill`).
+ *
+ * How: Checks the hunter's `strength` and `weakness` descriptors against the incoming attack channel
+ * (`how.ranged`, `how.skill`, or `how.melee`), including `allMul` (`glass_guard` on melee/ranged).
+ * Why: Turns AC Odyssey-style hunter traits into real tactical combat mechanics rather than flavor text.
+ * Benefits:
+ * - Rewards inspecting a hunter's hover card or Roster entry and adapting weapon/skill choices.
+ * - Pure deterministic function trivially covered by unit tests.
+ *
+ * @param {Object} hunter - Active hunter instance or template (`strength`, `weakness`).
+ * @param {{ melee?: boolean, ranged?: boolean, skill?: boolean }} [how={}] - Attack delivery channel.
+ * @returns {{ mul: number, resisted: boolean, weak: boolean }} Effective damage multiplier and feedback flags.
+ */
+export function damageMultiplier(hunter, how = {}) {
+  const kind = how.ranged ? 'ranged' : how.skill ? 'skill' : 'melee';
+  const str = STRENGTHS[hunter?.strength];
+  const wk = WEAKNESSES[hunter?.weakness];
+  let mul = 1;
+  let resisted = false;
+  let weak = false;
+  if (str?.kind === kind && Number.isFinite(str.mul)) {
+    mul *= str.mul;
+    resisted = true;
+  }
+  if (wk?.kind === kind && Number.isFinite(wk.mul)) {
+    mul *= wk.mul;
+    weak = true;
+  } else if (wk?.allMul && (kind === 'melee' || kind === 'ranged')) {
+    mul *= wk.allMul;
+    weak = true;
+  }
+  return { mul, resisted, weak };
+}
+
+/**
+ * Computes tier- and Guild-Rank-anchored level, health, strike damage, movement speed, coin bounty
+ * reward, and XP reward for a Mercenary or Guild Enforcer.
+ *
+ * How: Anchors each hunter's level strictly inside their authentic Emberglade Tier/Guild-Rank band
+ * (`GUILD_RANK_LEVEL_BANDS` for Guild Enforcers `E..EX`, `TIER_LEVEL_BANDS` for Mercenaries `9..1`),
+ * placing them smoothly within `[minLv, maxLv]` using their ladder rank plus gentle player/bounty
+ * scaling so an `EX` Enforcer is ALWAYS Lv `980–1000`, `SSS` is `800–955`, `SS` is `500–760`,
+ * `S` is `300–480`, `A` is `175–285`, `B` is `100–168`, `C` is `50–95`, `D` is `25–49`, and
+ * `E` is `10–24`. Feeds `lv` into `mightAt(lv)` with archetype and trait modifiers.
+ * Why: Prevents immersion-breaking mismatches like an EX-rank Enforcer appearing at Level 73 when
+ * Emberglade's EX rank requires Level 1000.
+ * Benefits:
+ * - Every Tier 9..1 Mercenary and Rank E..EX Enforcer reflects true progression prestige.
+ * - Proportional high-tier coins and XP scale naturally all the way to Lv 1000.
+ *
+ * @param {Object} template - Hunter template from `buildHunterRoster`.
+ * @param {number} playerLevel - Current player level.
+ * @param {number} [bountyLevel=1] - Current global bounty level (`1..8`).
+ * @returns {{ lv: number, maxHp: number, hit: number, speed: number, coins: number, xp: number }}
+ */
+export function scaleHunterStats(template, playerLevel, bountyLevel = 1) {
+  const arch = ARCHETYPES[template.archetype] ?? ARCHETYPES.vanguard;
+  const str = STRENGTHS[template.strength];
+  const wk = WEAKNESSES[template.weakness];
+  const tier = Math.max(1, Math.min(9, template.tier ?? 5));
+  const tierRank = 9 - tier; // 0 (Tier 9) .. 8 (Tier 1)
+  const [minLv, maxLv] = (template.faction === 'guild' && template.guildRank && GUILD_RANK_LEVEL_BANDS[template.guildRank])
+    || TIER_LEVEL_BANDS[tier]
+    || [10, 24];
+  const span = Math.max(1, maxLv - minLv);
+  // Deterministic progression inside the tier band + gentle adaptive nudge from player level & bounty
+  const ladderSeed = ((template.ladderIndex ?? 1) * 7) % 11;
+  const baseFrac = (ladderSeed / 10) * 0.55;
+  const playerFrac = Math.max(0, Math.min(1, (Math.max(1, playerLevel) - minLv) / Math.max(40, span * 2))) * 0.25;
+  const bountyFrac = (Math.max(0, Math.min(MAX_BOUNTY - 1, bountyLevel - 1)) / (MAX_BOUNTY - 1)) * 0.2;
+  const lv = Math.max(minLv, Math.min(maxLv, Math.round(minLv + span * Math.min(1, baseFrac + playerFrac + bountyFrac))));
+  const might = mightAt(lv);
+  const tierHp = 1 + tierRank * 0.1;
+  const tierHit = 1 + tierRank * 0.06;
+  const maxHp = Math.max(25, Math.round(BASE_HP * might.hp * arch.hpMul * tierHp * (str?.hpMul ?? 1)));
+  const hit = Math.round(BASE_HIT * might.hit * arch.hitMul * tierHit * (str?.hitMul ?? 1) * 10) / 10;
+  const speed = Math.round(arch.speed * (str?.speedMul ?? 1) * (wk?.speedMul ?? 1) * 100) / 100;
+  const coins = Math.round((45 + tierRank * 28 + lv * 2.2) * (template.faction === 'guild' ? 1.3 : 1));
+  const xp = Math.round((25 + lv * lv * 0.18) * (template.faction === 'guild' ? 1.35 : 1));
+  return { lv, maxHp, hit, speed, coins, xp };
+}
+
+/**
+ * Manages the 100-NPC roster of Mercenaries and Adventurers' Guild Enforcers hunting the player.
+ *
+ * How: Builds the 100-hunter deterministic roster, tracks `active` hunters, `defeated`, `discovered`,
+ * `kills`, and `guildKills`, dispatches hunters proportionally to `game.law.bountyLevel`, runs
+ * world-spanning pursuit, re-tracking, archetype combat, and signature skill execution (`useSkill`),
+ * unlocks Mercenary Titles on defeat, and serializes full state for saves.
+ * Why: Decouples roaming bounty hunters from settlement residents (`Villagers`) so hunters can
+ * pursue across biomes and cast distinct skills without breaking garrison or villager rules.
+ * Benefits:
+ * - Zero interference with existing `game.villagers.list` or castle garrison tests.
+ * - Clean event interface (`'bounty'`, `'hunter'`, `'hunter_skill'`) for audio, FX, HUD, and maps.
+ */
+export class Mercenaries {
+  /**
+   * Creates the Mercenaries manager for a game instance, restoring any saved state.
+   *
+   * How: Builds the deterministic 100-hunter roster from `game.seed`, restores `defeated`,
+   * `discovered`, `kills`, `guildKills`, and any previously active hunting instances.
+   * Why: Ensures reloading a mid-hunt save preserves active pursuers and defeated ladder progress.
+   * Benefits:
+   * - Backward compatible with saves created before the 100-NPC expansion.
+   *
+   * @param {Object} game - Live `Game` instance.
+   * @param {Object} [saved] - Serialized `mercenaries` payload from save data.
+   */
+  constructor(game, saved) {
+    this.game = game;
+    this.roster = buildHunterRoster(game.seed ?? 1);
+    this.byId = new Map(this.roster.map((h) => [h.id, h]));
+    this.defeated = new Set(Array.isArray(saved?.defeated) ? saved.defeated.filter((id) => this.byId.has(id)) : []);
+    this.discovered = new Set(Array.isArray(saved?.discovered) ? saved.discovered.filter((id) => this.byId.has(id)) : []);
+    this.kills = Math.max(0, Math.floor(saved?.kills ?? this.defeated.size));
+    const derivedGuildKills = [...this.defeated].filter((id) => this.byId.get(id)?.faction === 'guild').length;
+    this.guildKills = Math.max(derivedGuildKills, Math.floor(saved?.guildKills ?? 0));
+    this.dispatchTimer = 0;
+    this.lastCrime = saved?.lastCrime ?? null;
+    this.active = [];
+    for (const a of Array.isArray(saved?.active) ? saved.active : []) {
+      const tpl = this.byId.get(a?.id);
+      if (!tpl || !Number.isFinite(a.x) || !Number.isFinite(a.z)) continue;
+      const stats = scaleHunterStats(tpl, game.progress?.level ?? 1, game.law?.bountyLevel || 1);
+      const maxHp = Number.isFinite(a.maxHp) && a.maxHp > 0 ? a.maxHp : stats.maxHp;
+      this.active.push({
+        ...tpl,
+        lv: Number.isFinite(a.lv) ? a.lv : stats.lv,
+        maxHp,
+        hp: Math.max(1, Math.min(maxHp, Number.isFinite(a.hp) ? a.hp : maxHp)),
+        hit: Number.isFinite(a.hit) ? a.hit : stats.hit,
+        speed: Number.isFinite(a.speed) ? a.speed : stats.speed,
+        coins: Number.isFinite(a.coins) ? a.coins : stats.coins,
+        xp: Number.isFinite(a.xp) ? a.xp : stats.xp,
+        x: a.x,
+        z: a.z,
+        y: Number.isFinite(a.y) ? a.y : game.ground(a.x, a.z),
+        dir: Number.isFinite(a.dir) ? a.dir : 0,
+        sponsor: typeof a.sponsor === 'string' ? a.sponsor : 'the realm',
+        moving: false,
+        cool: 0.6,
+        swing: 0,
+        draw: 0,
+        stun: 0,
+        enraged: 0,
+        skillCool: Object.fromEntries((tpl.skills ?? []).map((sid) => [sid, 2.5])),
+        dashCool: ARCHETYPES[tpl.archetype]?.dashCool ?? 0,
+        retrack: 0,
+        struck: 0,
+        taunted: true,
+      });
+    }
+  }
+
+  /**
+   * Serializes mercenary roster progress and active hunters for saving.
+   *
+   * How: Persists `defeated`, `discovered`, `kills`, `guildKills`, `lastCrime`, and minimal live
+   * fields for each active hunter so templates don't bloat save JSON.
+   * Why: Keeps save files lean even with 100 unique NPCs in the world catalogue.
+   * Benefits:
+   * - Fast JSON serialization with full fidelity on reload.
+   *
+   * @returns {Object} Save-safe plain object.
+   */
+  toJSON() {
+    return {
+      defeated: [...this.defeated],
+      discovered: [...this.discovered],
+      kills: this.kills,
+      guildKills: this.guildKills,
+      lastCrime: this.lastCrime,
+      active: this.active.map((h) => ({
+        id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir,
+        lv: h.lv, hp: h.hp, maxHp: h.maxHp, hit: h.hit, speed: h.speed, coins: h.coins, xp: h.xp, sponsor: h.sponsor,
+      })),
+    };
+  }
+
+  /** @returns {number} Desired simultaneous active hunter count (`0..8`, scaling up to 8 at Extreme Lv 8). */
+  get desiredCount() {
+    if (this.game.rules?.hostile === false) return 0;
+    return Math.min(MAX_BOUNTY, this.game.law?.bountyLevel ?? 0);
+  }
+
+  /**
+   * Computes the player's own Mercenary Ladder Tier (`9` starting rank down to `1` Apex Legend),
+   * climbing whenever the player defeats higher-ranked Mercenaries or Guild Enforcers (just like
+   * Kassandra climbing from Tier 9 -> Tier 1 in Assassin's Creed Odyssey).
+   *
+   * How: Finds the strongest (lowest-numbered) tier among defeated hunters and steps the player up
+   * into that tier (or accelerates with total unique defeats `Math.max(1, 9 - Math.floor(unique / 8))`).
+   * Why: Places the player's own avatar directly onto the AC Odyssey Mercenaries Menu stage!
+   * Benefits:
+   * - Gives players a tangible Mercenary Rank climbing alongside the 100 unique rivals.
+   *
+   * @returns {number} Player's current Mercenary Tier (`9..1`).
+   */
+  get playerTier() {
+    let best = 9;
+    for (const id of this.defeated) {
+      const h = this.byId.get(id);
+      if (h && h.tier < best) best = h.tier;
+    }
+    const byCount = Math.max(1, 9 - Math.floor(this.defeated.size / 8));
+    return Math.min(best, byCount);
+  }
+
+  /**
+   * Checks whether a hunter's Fog of War has been lifted (discovered, defeated, or actively hunting).
+   *
+   * @param {string} id - Hunter ID.
+   * @returns {boolean} True when the hunter is revealed in the Mercenaries Menu.
+   */
+  isDiscovered(id) {
+    return this.discovered.has(id) || this.defeated.has(id) || this.active.some((h) => h.id === id);
+  }
+
+  /**
+   * Lifts the Fog of War on any High-Tier Mercenaries or Guild Enforcers whose `storyLink` matches
+   * a boss kill, Keeper restoration, or NPC story conversation (`hesper`, `elder`, `guildmaster`,
+   * `exile_broker`).
+   *
+   * How: Scans `this.roster` for undiscovered hunters whose `storyLink.kind === kind` and
+   * `storyLink.targetId === targetId`, adds them to `this.discovered`, toasts an intel discovery
+   * notice, and emits `'hunter'` (`state: 'discovered'`).
+   * Why: Connects Emberglade's bosses, Keepers, and NPC stories directly to the 100-Mercenary
+   * Ladder so players lift the fog through adventure as well as bounties!
+   * Benefits:
+   * - Rewards exploring Boss & NPC stories with lore-rich reveals on the Mercenaries Menu.
+   *
+   * @param {'boss'|'keeper'|'twelve'|'npc'} kind - Story link trigger category.
+   * @param {string} targetId - Boss kind, Keeper ID, or NPC role (`'hesper'`, `'elder'`, `'guildmaster'`, `'exile_broker'`).
+   * @returns {Array<Object>} Newly revealed hunter templates.
+   */
+  revealByStory(kind, targetId) {
+    if (!kind || !targetId) return [];
+    const revealed = [];
+    for (const h of this.roster) {
+      if (this.discovered.has(h.id)) continue;
+      if (h.storyLink?.kind === kind && h.storyLink?.targetId === targetId) {
+        this.discovered.add(h.id);
+        revealed.push(h);
+        this.game.toast(`Mercenary Intel Uncovered: ${h.shortName}, « ${h.title} » (${h.storyLink.chapter}) revealed in Mercenaries Menu!`);
+        this.game.emit('hunter', { state: 'discovered', hunter: h, via: kind });
+      }
+    }
+    return revealed;
+  }
+
+  /**
+   * Notifies the bounty system that a new crime occurred at a castle, village, or port.
+   *
+   * How: Records `lastCrime`, primes `dispatchTimer` to `DISPATCH_DELAY`, and emits `'bounty'` when
+   * the global bounty helmet tier increased.
+   * Why: Promptly dispatches Mercenaries and Guild Enforcers without blocking synchronous swings.
+   * Benefits:
+   * - Triggers war-horn audio and herald banners when new bounty helmets light up.
+   *
+   * @param {Object} entry - Wanted settlement record `{ key, name, kind, x, z, heat }`.
+   * @param {number} stars - Stars added.
+   * @param {string} why - Crime type (`'damage'`, `'beaten'`, `'guild_crime'`, `'theft'`).
+   * @param {boolean} bountyRose - True when global `bountyLevel` increased.
+   */
+  onCrime(entry, stars, why, bountyRose) {
+    this.lastCrime = { key: entry.key, name: entry.name, kind: entry.kind, x: entry.x, z: entry.z, why };
+    if (this.active.length < this.desiredCount) {
+      this.dispatchTimer = this.dispatchTimer > 0 ? Math.min(this.dispatchTimer, DISPATCH_DELAY) : DISPATCH_DELAY;
+    }
+    if (bountyRose) {
+      const level = this.game.law.bountyLevel;
+      const who = why === 'guild_crime' ? 'The Adventurers\' Guild has marked you!'
+        : level >= 2 ? 'Mercenaries and Guild Enforcers are taking your bounty!'
+          : 'A bounty has been placed on your head!';
+      this.game.toast(`${who} (Bounty Tier ${level}/${MAX_BOUNTY})`);
+      this.game.emit('bounty', { level, place: entry.name, kind: entry.kind, why });
+    }
+  }
+
+  /**
+   * Aligns active hunter count with `desiredCount` when bounty heat drops or rises.
+   *
+   * How: Dismisses the furthest excess hunters if `this.active.length > this.desiredCount` and
+   * queues dispatch when more hunters are needed.
+   * Why: Keeps pursuit proportional when a settlement fine is paid or a star decays.
+   * Benefits:
+   * - Clean, responsive de-escalation.
+   */
+  syncHunt() {
+    const need = this.desiredCount;
+    const p = this.game.player;
+    while (this.active.length > need) {
+      let farIdx = 0, farDist = -1;
+      for (let i = 0; i < this.active.length; i++) {
+        const d = Math.hypot(this.active[i].x - p.x, this.active[i].z - p.z);
+        if (d > farDist) {
+          farDist = d;
+          farIdx = i;
+        }
+      }
+      const [left] = this.active.splice(farIdx, 1);
+      this.game.emit('hunter', { state: 'departed', hunter: left });
+    }
+    if (this.active.length < need && this.dispatchTimer <= 0) {
+      this.dispatchTimer = DISPATCH_DELAY;
+    }
+  }
+
+  /**
+   * Calls off all active Mercenaries and Guild Enforcers (e.g., bounty paid, arrested, or cooled down).
+   *
+   * How: Clears `this.active`, resets `this.dispatchTimer`, and emits `'hunter'` cleared events.
+   * Why: Guarantees immediate peace once the player settles their bounty.
+   * Benefits:
+   * - Instant cleanup of 3D figures, map pins, and combat audio.
+   *
+   * @param {string} [why='cleared'] - Reason hunters stood down.
+   */
+  callOff(why = 'cleared') {
+    if (!this.active.length && this.dispatchTimer <= 0) return;
+    const prev = this.active;
+    this.active = [];
+    this.dispatchTimer = 0;
+    for (const h of prev) this.game.emit('hunter', { state: 'called_off', why, hunter: h });
+  }
+
+  /**
+   * Returns the closest active hunter currently within `SEEN` tiles of the player, or `null`.
+   *
+   * How: Scans `this.active` for horizontal distance `< SEEN` and height delta `< 8`.
+   * Why: Prevents wanted heat decay while a mercenary has eyes on you and resolves faint arrests.
+   * Benefits:
+   * - Accurate AC Odyssey line-of-sight cooldown rule.
+   *
+   * @returns {Object|null} Nearest active hunter seeing the player, or `null`.
+   */
+  seeingPlayer() {
+    const p = this.game.player;
+    let best = null, bestD = SEEN;
+    for (const h of this.active) {
+      const d = Math.hypot(h.x - p.x, h.z - p.z);
+      if (d < bestD && Math.abs((h.y ?? p.y) - p.y) < 8) {
+        best = h;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Selects the next eligible Mercenary or Adventurers' Guild Enforcer from the 100-NPC roster.
+   *
+   * How: Excludes currently active hunters, prefers undefeated rivals, balances Mercenary vs Guild
+   * Enforcer mix (dispatching Guild Enforcers immediately on `'guild_crime'`), and matches the
+   * 9-tier ladder cleanly to the player's bounty level (`Bounty 1 -> Tier 9–8`, `Bounty 5 -> Tier 1`).
+   * Why: Guarantees fresh faces, varied armor sets, and escalating skill kits across every hunt.
+   * Benefits:
+   * - Smooth progression across all 100 unique NPCs without repeating defeated hunters prematurely.
+   *
+   * @param {string|null} [preferredFaction=null] - Optional forced faction (`'mercenary'` or `'guild'`).
+   * @returns {Object|null} Selected hunter template, or `null`.
+   */
+  pickNextTemplate(preferredFaction = null) {
+    const bounty = Math.max(1, this.game.law?.bountyLevel ?? 1);
+    const activeIds = new Set(this.active.map((h) => h.id));
+    const hasMerc = this.active.some((h) => h.faction === 'mercenary');
+    const hasGuild = this.active.some((h) => h.faction === 'guild');
+
+    let wantFaction = preferredFaction;
+    if (!wantFaction) {
+      if (this.lastCrime?.why === 'guild_crime' && !hasGuild) wantFaction = 'guild';
+      else if (bounty >= 2 && hasMerc && !hasGuild) wantFaction = 'guild';
+      else if (bounty >= 2 && hasGuild && !hasMerc) wantFaction = 'mercenary';
+      else if (bounty >= 4 && this.active.filter((h) => h.faction === 'guild').length < 2) wantFaction = 'guild';
+      else wantFaction = this.active.length % 2 === 0 ? 'mercenary' : 'guild';
+    }
+
+    const available = this.roster.filter((h) => !activeIds.has(h.id));
+    if (!available.length) return null;
+
+    // Match ideal tier to the player's current power band pushed upward by Bounty Level (1..8)
+    const pLv = this.game.progress?.level ?? 1;
+    let levelTier = 9;
+    for (let t = 1; t <= 9; t++) {
+      const [lo, hi] = TIER_LEVEL_BANDS[t];
+      if (pLv >= lo && pLv <= hi) { levelTier = t; break; }
+      if (pLv > hi && t === 1) { levelTier = 1; break; }
+    }
+    const bountyPush = bounty >= 8 ? 3 : bounty >= 7 ? 2.5 : bounty >= 6 ? 2 : Math.floor((bounty - 1) * 0.6);
+    const idealTier = Math.max(1, Math.min(9, levelTier - bountyPush));
+    const score = (h) => {
+      let s = 0;
+      if (!this.defeated.has(h.id)) s += 100;
+      if (h.faction === wantFaction) s += 45;
+      if (h.minBounty <= bounty) s += 25;
+      s -= Math.abs(h.tier - idealTier) * 14;
+      return s;
+    };
+
+    available.sort((a, b) => score(b) - score(a));
+    return available[0];
+  }
+
+  /**
+   * Finds a walkable, dry, non-lava spawn position on an annular ring around the player.
+   *
+   * How: Samples bearings around the last crime settlement direction across radii `34..52` tiles,
+   * checking dry ground and collision clearance.
+   * Why: Prevents hunters from spawning inside oceans, lava, or solid walls.
+   * Benefits:
+   * - Dramatic approach from nearby roads where compass and minimap pins warn you early.
+   *
+   * @param {number} [minR=34] - Minimum spawn distance in tiles.
+   * @param {number} [maxR=52] - Maximum spawn distance in tiles.
+   * @returns {{ x: number, y: number, z: number }|null} Walkable spawn coordinates, or `null`.
+   */
+  findSpawnSpot(minR = 34, maxR = 52) {
+    const g = this.game, p = g.player;
+    const baseAngle = this.lastCrime
+      ? Math.atan2(this.lastCrime.z - p.z, this.lastCrime.x - p.x)
+      : (this.active.length * 1.9 + 0.4);
+    for (const radius of [minR + 6, maxR, minR, 24]) {
+      for (let k = 0; k < 16; k++) {
+        const offset = (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8);
+        const angle = baseAngle + offset;
+        const x = Math.floor(p.x + Math.cos(angle) * radius) + 0.5;
+        const z = Math.floor(p.z + Math.sin(angle) * radius) + 0.5;
+        const tile = g.gen.tile(Math.floor(x), Math.floor(z));
+        if (tile.water || tile.lava) continue;
+        const y = tile.h;
+        if (g.blocked(x, z, 0.3, true, y)) continue;
+        return { x, y, z };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Dispatches a Mercenary or Adventurers' Guild Enforcer onto the player's trail.
+   *
+   * How: Picks the next eligible hunter via `pickNextTemplate()`, scales stats, initializes per-skill
+   * cooldowns (`skillCool`), spawns on walkable land, registers them in `this.active` & `discovered`,
+   * emits `'hunter'` (`dispatched`), and toasts their Name & Title.
+   * Why: Shared single dispatch path for real-time timers, `?bounty` demo, and unit tests.
+   * Benefits:
+   * - Announces the hunter's full Name, Title, Tier/Rank, and Level dramatically on arrival.
+   *
+   * @param {string|null} [preferredFaction=null] - Optional forced faction (`'mercenary'` or `'guild'`).
+   * @returns {Object|null} Spawned hunter instance, or `null`.
+   */
+  dispatchHunter(preferredFaction = null) {
+    const g = this.game, p = g.player;
+    const tpl = this.pickNextTemplate(preferredFaction);
+    if (!tpl) return null;
+    const spot = this.findSpawnSpot();
+    if (!spot) return null;
+    const bounty = Math.max(1, g.law?.bountyLevel ?? 1);
+    const stats = scaleHunterStats(tpl, g.progress?.level ?? 1, bounty);
+    const sponsor = this.lastCrime?.name ?? g.law?.list?.[0]?.name ?? 'the realm';
+    const hunter = {
+      ...tpl,
+      ...stats,
+      hp: stats.maxHp,
+      x: spot.x,
+      y: spot.y,
+      z: spot.z,
+      dir: Math.atan2(p.x - spot.x, p.z - spot.z),
+      sponsor,
+      moving: false,
+      cool: 0.7,
+      swing: 0,
+      draw: 0,
+      stun: 0,
+      enraged: 0,
+      skillCool: Object.fromEntries((tpl.skills ?? []).map((sid, i) => [sid, 2.2 + i * 2.5])),
+      dashCool: ARCHETYPES[tpl.archetype]?.dashCool ?? 0,
+      retrack: 0,
+      struck: 0,
+      taunted: false,
+    };
+    this.active.push(hunter);
+    this.discovered.add(hunter.id);
+    const tag = hunter.faction === 'guild' ? `Rank ${hunter.guildRank} Guild Enforcer` : `Tier ${hunter.tier} Mercenary`;
+    g.toast(`${tag} on your trail: ${hunter.name} (Lv ${hunter.lv})`);
+    g.emit('hunter', { state: 'dispatched', hunter });
+    return hunter;
+  }
+
+  /**
+   * Executes one ready signature combat skill for hunter `h` if range/HP conditions are met.
+   *
+   * How: Iterates `h.skills`, checks cooldown (`h.skillCool[sid] <= 0`), range (`minRange..maxRange`),
+   * optional low-HP trigger (`battle_mend` below 48% HP), and line-of-sight, then performs the
+   * skill's tactical effect (dash/charge, AoE cleave/nova/judgment, spread arrow volley, twin fire
+   * bolts, frost lance, shadow blink, war cry buff, or elixir heal) and emits `'hunter_skill'` for
+   * 3D particles & SFX.
+   * Why: Makes each of the 100 unique NPCs fight differently in live combat, just like AC Odyssey
+   * mercenaries who drink potions, charge with shields, or unleash fire arrows and shockwaves.
+   * Benefits:
+   * - Real gameplay depth backed by deterministic cooldowns and clean visual/audio cues.
+   *
+   * @param {Object} h - Active hunter.
+   * @param {number} d - Current distance to player.
+   * @param {number} dx - Delta X (`player.x - h.x`).
+   * @param {number} dz - Delta Z (`player.z - h.z`).
+   * @returns {boolean} True if a signature skill was executed this tick.
+   */
+  /**
+   * Executes one ready signature combat skill for hunter `h` against either grounded OR airborne
+   * players (including players riding air vehicles like gliders, helicopters, or planes!).
+   *
+   * How: Checks cooldown (scaled by `quick_draw` AND Extreme Bounty `tierMeta.cdMul`), verifies
+   * range (expanding sky reach up to 44 tiles when `airborne` is true), and adapts melee/AoE skills
+   * into anti-air Throwing Spear / Sky Judgment / Arcane Sky-Lance salvos when the player is flying,
+   * while ranged/magic skills launch high-velocity lead-aimed sky volleys (`lead: true, antiAir: true`).
+   * Why: Prevents flying vehicles or Rank S+ flight from trivializing Mercenary & Guild hunts —
+   * hunters unleash spears, arrows, wands, and signature skills straight into the sky!
+   * Benefits:
+   * - Every one of the 12 hunter skills stays dangerous whether the player fights on land or aloft.
+   *
+   * @param {Object} h - Active hunter.
+   * @param {number} d - Horizontal distance to player.
+   * @param {number} dx - Delta X (`player.x - h.x`).
+   * @param {number} dz - Delta Z (`player.z - h.z`).
+   * @param {boolean} [airborne=false] - True when player is in an air vehicle or elevated aloft.
+   * @returns {boolean} True if a signature skill was executed this tick.
+   */
+  useSkill(h, d, dx, dz, airborne = false) {
+    const g = this.game, p = g.player;
+    const tierMeta = g.law?.tierMeta;
+    const cdMul = (STRENGTHS[h.strength]?.cdMul ?? 1) * (tierMeta?.cdMul ?? 1);
+    const dmgScale = (h.enraged > 0 ? 1.35 : 1) * (tierMeta?.dmgMul ?? 1) * (g.rules?.enemyDamage ?? 1);
+    const from = { x: h.x + Math.sin(h.dir) * 0.45, y: h.y + 1.35, z: h.z + Math.cos(h.dir) * 0.45 };
+    const d3 = Math.hypot(dx, (p.y + 1) - from.y, dz);
+
+    for (const sid of h.skills ?? []) {
+      const sk = HUNTER_SKILLS[sid];
+      if (!sk || (h.skillCool?.[sid] ?? 0) > 0) continue;
+      if (sk.hpBelow && h.hp / Math.max(1, h.maxHp) > sk.hpBelow) continue;
+      const effMin = airborne ? 0 : sk.minRange;
+      const effMax = airborne ? Math.max(sk.maxRange, 44) : sk.maxRange;
+      if (d < effMin || d > effMax || (airborne && d3 > 62)) continue;
+      if (sid !== 'battle_mend' && sid !== 'war_cry' && !g.canSee(from.x, from.y, from.z, p.x, p.y + 1, p.z)) continue;
+
+      h.skillCool[sid] = sk.cd * cdMul;
+      h.cool = Math.max(h.cool, 0.75);
+      h.swing = 0.38;
+
+      if (sid === 'battle_mend') {
+        const heal = Math.round(h.maxHp * 0.22);
+        h.hp = Math.min(h.maxHp, h.hp + heal);
+        g.toast(`${h.shortName} drinks a Battle Elixir (+${heal} HP)!`);
+      } else if (sid === 'war_cry') {
+        h.enraged = 6;
+        g.toast(`${h.shortName} lets out a Spartan War Cry!`);
+      } else if (airborne) {
+        // Anti-air skill adaptation: spears, sky volleys, wand blasts, frost lances & guild judgment bolts
+        if (sid === 'fire_volley') {
+          for (const spread of [-0.22, 0, 0.22]) {
+            const sx = from.x + Math.cos(h.dir) * spread * 2.5;
+            const sz = from.z - Math.sin(h.dir) * spread * 2.5;
+            g.looseAtPlayer({ x: sx, y: from.y, z: sz }, 'arrow', h.hit * 0.65 * dmgScale, { speed: 38, lead: true, antiAir: true });
+          }
+        } else if (sid === 'poison_dart') {
+          g.looseAtPlayer(from, 'arrow', h.hit * 1.15 * dmgScale, { speed: 40, lead: true, antiAir: true });
+        } else if (sid === 'flame_barrage' || sid === 'arcane_nova') {
+          g.looseAtPlayer(from, 'bolt', h.hit * 0.9 * dmgScale, { speed: 36, lead: true, antiAir: true });
+          g.looseAtPlayer({ x: from.x + 0.4, y: from.y + 0.2, z: from.z - 0.4 }, 'bolt', h.hit * 0.85 * dmgScale, { speed: 38, lead: true, antiAir: true });
+        } else if (sid === 'frost_lance' || sid === 'judgment_slam') {
+          g.looseAtPlayer(from, 'bolt', h.hit * 1.35 * dmgScale, { speed: 42, lead: true, antiAir: true });
+        } else {
+          // Melee skills (bull_rush, whirlwind_cleave, shield_bash, shadow_step) -> Anti-Air Spear Barrage!
+          g.looseAtPlayer(from, 'arrow', h.hit * 1.15 * dmgScale, { speed: 36, lead: true, antiAir: true });
+          g.looseAtPlayer({ x: from.x - 0.35, y: from.y + 0.2, z: from.z + 0.35 }, 'arrow', h.hit * 0.85 * dmgScale, { speed: 38, lead: true, antiAir: true });
+        }
+      } else if (sid === 'bull_rush') {
+        this.stepToward(h, p.x, p.z, Math.min(Math.max(0, d - 1.2), 5.5));
+        if (Math.hypot(p.x - h.x, p.z - h.z) <= 2.4 && Math.abs(p.y - h.y) < 2.2) {
+          g.hurt(h.hit * 1.28 * dmgScale, { x: h.x, z: h.z, mercenary: h });
+        }
+      } else if (sid === 'whirlwind_cleave' || sid === 'shield_bash' || sid === 'arcane_nova' || sid === 'judgment_slam') {
+        const mul = sid === 'judgment_slam' ? 1.45 : sid === 'whirlwind_cleave' ? 1.22 : 1.18;
+        if (d <= sk.maxRange && Math.abs(p.y - h.y) < 2.6) {
+          g.hurt(h.hit * mul * dmgScale, { x: h.x, z: h.z, mercenary: h });
+        }
+      } else if (sid === 'shadow_step') {
+        const angle = Math.atan2(dz, dx) + Math.PI * 0.65;
+        const sx = p.x + Math.cos(angle) * 2.1, sz = p.z + Math.sin(angle) * 2.1;
+        const tile = g.gen.tile(Math.floor(sx), Math.floor(sz));
+        const fl = !tile.water && !tile.lava ? this.floorAt(h, sx, sz) : null;
+        if (fl !== null && !g.blocked(sx, sz, 0.25, true, fl)) {
+          h.x = sx;
+          h.z = sz;
+          h.y = fl;
+          h.dir = Math.atan2(p.x - h.x, p.z - h.z);
+        }
+        if (Math.hypot(p.x - h.x, p.z - h.z) <= 2.6) {
+          g.hurt(h.hit * 1.15 * dmgScale, { x: h.x, z: h.z, mercenary: h });
+        }
+      } else if (sid === 'fire_volley') {
+        for (const spread of [-0.18, 0, 0.18]) {
+          const sx = from.x + Math.cos(h.dir) * spread * 2.5;
+          const sz = from.z - Math.sin(h.dir) * spread * 2.5;
+          g.looseAtPlayer({ x: sx, y: from.y, z: sz }, 'arrow', h.hit * 0.58 * dmgScale);
+        }
+      } else if (sid === 'poison_dart') {
+        g.looseAtPlayer(from, 'arrow', h.hit * 1.1 * dmgScale, { speed: 28 });
+      } else if (sid === 'flame_barrage') {
+        g.looseAtPlayer(from, 'bolt', h.hit * 0.78 * dmgScale, { speed: 24 });
+        g.looseAtPlayer({ x: from.x + 0.35, y: from.y + 0.15, z: from.z - 0.35 }, 'bolt', h.hit * 0.78 * dmgScale, { speed: 26 });
+      } else if (sid === 'frost_lance') {
+        g.looseAtPlayer(from, 'bolt', h.hit * 1.2 * dmgScale, { speed: 32 });
+      }
+
+      g.emit('hunter_skill', { hunter: h, skill: sk, x: h.x, y: h.y, z: h.z, r: Math.min(5, sk.maxRange || 3), antiAir: airborne });
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Computes valid walkable floor height for a hunter moving to `(x, z)`.
+   *
+   * @param {Object} h - Active hunter.
+   * @param {number} x - Target world X.
+   * @param {number} z - Target world Z.
+   * @returns {number|null} Walkable Y height, or `null` if impassable.
+   */
+  floorAt(h, x, z) {
+    return floorFor(this.game.gen.tile(Math.floor(x), Math.floor(z)), h.y ?? this.game.ground(h.x, h.z), STEP);
+  }
+
+  /**
+   * Steps a hunter toward `(gx, gz)`, opening doors/gates along the way and steering around obstacles.
+   *
+   * @param {Object} h - Active hunter.
+   * @param {number} gx - Goal X.
+   * @param {number} gz - Goal Z.
+   * @param {number} step - Distance to move this frame.
+   * @returns {boolean} True if the hunter moved.
+   */
+  stepToward(h, gx, gz, step) {
+    const g = this.game;
+    const a = Math.atan2(gz - h.z, gx - h.x);
+    for (const turn of [0, 0.65, -0.65, 1.3, -1.3, 1.9, -1.9]) {
+      const ux = Math.cos(a + turn), uz = Math.sin(a + turn);
+      const nx = h.x + ux * step, nz = h.z + uz * step;
+      if (!turn) this.openWay(h.x + ux * 0.65, h.z + uz * 0.65);
+      const tile = g.gen.tile(Math.floor(nx), Math.floor(nz));
+      if (tile.water || tile.lava) continue;
+      const floor = this.floorAt(h, nx, nz);
+      if (floor === null || g.blocked(nx, nz, 0.25, true, h.y)) continue;
+      h.dir = Math.atan2(ux, uz);
+      h.x = nx;
+      h.z = nz;
+      h.y = floor;
+      h.moving = true;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Swings open a closed door or gate blocking a pursuing hunter.
+   *
+   * @param {number} x - World X ahead of hunter.
+   * @param {number} z - World Z ahead of hunter.
+   * @returns {boolean} True when a door or gate was opened.
+   */
+  openWay(x, z) {
+    const w = this.game.world, tx = Math.floor(x), tz = Math.floor(z), o = w.get(tx, tz);
+    if (!o || o.open === true || !(OBJECTS[o.t]?.door || o.t === 'gate')) return false;
+    w.setAt(tx, tz, 0, { ...o, open: true });
+    return true;
+  }
+
+  /**
+   * Applies damage, knockback, stun, and defeat rewards when the player strikes an active hunter.
+   *
+   * How: Reduces `h.hp`, applies poise-scaled stun (`unyielding` halves stagger), shoves back if
+   * walkable, and on defeat removes from `active`, marks defeated, increments `kills` & `guildKills`,
+   * awards coins/XP/loot, triggers `checkTitleUnlocks(g)` for Mercenary Titles, and emits `'hunter'`.
+   * Why: Centralizes combat resolution and progression rewards across all 100 unique rivals.
+   * Benefits:
+   * - Seamless integration with Emberglade's Title system, loot economy, and Bounty Roster.
+   *
+   * @param {Object} h - Struck active hunter.
+   * @param {number} amount - Final damage after strengths/weaknesses & crits.
+   * @param {number} [kx=0] - Normalized knockback X.
+   * @param {number} [kz=0] - Normalized knockback Z.
+   * @returns {boolean} True if the hunter was defeated.
+   */
+  struck(h, amount, kx = 0, kz = 0) {
+    const g = this.game;
+    const idx = this.active.indexOf(h);
+    if (idx < 0) return false;
+    const stunMul = STRENGTHS[h.strength]?.stunMul ?? 1;
+    h.hp -= amount;
+    h.struck = (h.struck ?? 0) + 1;
+    h.stun = Math.max(h.stun ?? 0, 0.22 * stunMul);
+    const nx = h.x + kx * 0.35, nz = h.z + kz * 0.35;
+    const tile = g.gen.tile(Math.floor(nx), Math.floor(nz));
+    const floor = tile.water || tile.lava ? null : this.floorAt(h, nx, nz);
+    if (floor !== null && !g.blocked(nx, nz, 0.25, true, h.y)) {
+      h.x = nx;
+      h.z = nz;
+      h.y = floor;
+    }
+    if (h.hp > 0) return false;
+
+    const firstKill = !this.defeated.has(h.id);
+    this.active.splice(idx, 1);
+    this.defeated.add(h.id);
+    this.discovered.add(h.id);
+    this.kills += 1;
+    if (h.faction === 'guild') this.guildKills += 1;
+    this.dispatchTimer = Math.max(this.dispatchTimer, REINFORCE_COOLDOWN);
+
+    // Rewards: coins, XP, guaranteed multi-item tier & signature weapon drops, and Mercenary Titles
+    g.give('coin', h.coins);
+    g.gainXp(h.xp);
+    const drops = rollHunterLoot(h, this.kills, firstKill);
+    for (const d of drops) g.give(d.id, d.count);
+    const lootName = drops.map((d) => `${d.count} ${d.name}`).join(', ');
+    const lootText = lootName ? ` · Drops: ${lootName}` : '';
+    const title = h.faction === 'guild' ? `Rank ${h.guildRank} Guild Enforcer` : `Tier ${h.tier} Mercenary`;
+    g.toast(`Defeated ${h.name} (${title} · Lv ${h.lv})! +${h.coins} coins, +${h.xp} XP${lootText}`);
+    g.announce?.(buildMercenaryDefeatAnnouncement({
+      hunter: h,
+      coins: h.coins,
+      xp: h.xp,
+      lootName,
+      kills: this.kills,
+    }));
+    checkTitleUnlocks(g);
+    g.emit('inv');
+    const primary = drops[0] ? [drops[0].id, drops[0].count] : null;
+    g.emit('hunter', { state: 'defeated', hunter: h, coins: h.coins, xp: h.xp, loot: primary, drops });
+    return true;
+  }
+
+  /**
+   * Advances bounty dispatch timers, world-spanning pursuit, re-tracking, signature combat skills,
+   * and archetype AI every frame.
+   *
+   * How: Dispatches missing hunters up to `desiredCount`, updates cooldowns (`skillCool`, `enraged`,
+   * `stun`), handles cross-region re-tracking beyond `RETRACK_DIST`, triggers signature skills via
+   * `useSkill()`, and runs ranged/magic kiting or melee pursuit.
+   * Why: Makes every one of the 100 unique NPCs feel tactical, responsive, and relentless.
+   * Benefits:
+   * - O(active <= 5) per-frame cost with rich multi-skill combat variety.
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   */
+  tick(dt) {
+    const g = this.game, p = g.player;
+    const need = this.desiredCount;
+
+    if (need <= 0) {
+      if (this.active.length) this.callOff('calm');
+      this.dispatchTimer = 0;
+      return;
+    }
+
+    if (this.active.length < need) {
+      this.dispatchTimer -= dt;
+      if (this.dispatchTimer <= 0) {
+        const spawned = this.dispatchHunter();
+        this.dispatchTimer = spawned ? 10 : 5;
+      }
+    }
+
+    for (const h of [...this.active]) {
+      const arch = ARCHETYPES[h.archetype] ?? ARCHETYPES.vanguard;
+      const here = g.gen.tile(Math.floor(h.x), Math.floor(h.z));
+      h.y = floorFor(here, h.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, h.y ?? here.h);
+      h.moving = false;
+      h.swing = Math.max(0, (h.swing ?? 0) - dt);
+      h.cool = Math.max(0, (h.cool ?? 0) - dt);
+      if (h.enraged > 0) h.enraged = Math.max(0, h.enraged - dt);
+      if (h.dashCool > 0) h.dashCool = Math.max(0, h.dashCool - dt);
+      if (h.skillCool) {
+        for (const sid of Object.keys(h.skillCool)) {
+          if (h.skillCool[sid] > 0) h.skillCool[sid] = Math.max(0, h.skillCool[sid] - dt);
+        }
+      }
+
+      if (h.stun > 0) {
+        h.stun -= dt;
+        h.draw = Math.max(0, (h.draw ?? 0) - dt * 3);
+        continue;
+      }
+
+      const dx = p.x - h.x, dz = p.z - h.z, d = Math.hypot(dx, dz) || 0.001;
+      h.dir = Math.atan2(dx, dz);
+
+      const tierMeta = g.law?.tierMeta;
+      const speedMul = tierMeta?.speedMul ?? 1;
+      const retrackDelay = tierMeta?.retrackDelay ?? RETRACK_DELAY;
+      const exileCity = g.gen?.exileCity;
+
+      // Sanctuary Peace Ward: inside the Great Exile Pardon City of Velaris, hunters halt outside the gates
+      if (inExileSanctuary(exileCity, p.x, p.z)) {
+        if (inExileSanctuary(exileCity, h.x, h.z)) {
+          // Step back outside the Sanctuary Ward perimeter
+          const outAng = Math.atan2(h.z - exileCity.z, h.x - exileCity.x);
+          this.stepToward(h, exileCity.x + Math.cos(outAng) * 16, exileCity.z + Math.sin(outAng) * 16, dt * h.speed);
+        }
+        continue;
+      }
+
+      if (!h.taunted && d < 22) {
+        h.taunted = true;
+        g.toast(`${h.shortName}, ${h.title}: "${h.cry}"`);
+        g.emit('hunter', { state: 'spotted', hunter: h });
+      }
+
+      if (d > RETRACK_DIST) {
+        h.retrack = (h.retrack ?? 0) + dt;
+        if (h.retrack >= retrackDelay) {
+          const spot = this.findSpawnSpot(38, 56);
+          if (spot && !inExileSanctuary(exileCity, spot.x, spot.z)) {
+            h.x = spot.x;
+            h.y = spot.y;
+            h.z = spot.z;
+            h.retrack = 0;
+            g.toast(`${h.name} has tracked you across the realm!`);
+            g.emit('hunter', { state: 'retracked', hunter: h });
+          }
+        }
+        continue;
+      }
+      h.retrack = 0;
+
+      const airborne = !!(g.vehicle?.air || g.flying) || (p.y - h.y) > 2.5;
+
+      // Attempt signature combat skill (works on both grounded AND airborne/air-vehicle players!)
+      if (this.useSkill(h, d, dx, dz, airborne)) continue;
+
+      const dmgScale = (h.enraged > 0 ? 1.35 : 1) * (tierMeta?.dmgMul ?? 1) * (g.rules?.enemyDamage ?? 1);
+      const effSpeed = h.speed * speedMul;
+
+      // Anti-air engagement: ALL hunters (melee throwing spears, archers, wand/staff casters) attack airborne players!
+      if (airborne) {
+        const skyRange = arch.style === 'bow' || arch.style === 'magic' ? 44 : 38;
+        if (d > skyRange * 0.72) {
+          this.stepToward(h, p.x, p.z, dt * effSpeed);
+        }
+        if (d <= skyRange) {
+          const reload = arch.reload ?? 1.65;
+          h.draw = arch.style === 'bow' ? Math.max(0, Math.min(1, 1 - h.cool / reload)) : 0;
+          const from = { x: h.x + Math.sin(h.dir) * 0.45, y: h.y + 1.45, z: h.z + Math.cos(h.dir) * 0.45 };
+          if (h.cool <= 0 && g.canSee(from.x, from.y, from.z, p.x, p.y + 1, p.z)) {
+            h.cool = reload;
+            h.draw = 0;
+            h.swing = arch.style === 'bow' ? 0 : 0.36;
+            const projKind = arch.style === 'magic' ? 'bolt' : 'arrow';
+            const shotSpeed = arch.style === 'magic' ? 35 : 36;
+            const shotDmg = h.hit * (arch.style === 'magic' ? 0.92 : arch.style === 'bow' ? 0.82 : 0.88) * dmgScale;
+            g.looseAtPlayer(from, projKind, shotDmg, { speed: shotSpeed, lead: true, antiAir: true });
+          }
+        }
+        continue;
+      }
+
+      if (arch.style === 'bow' || arch.style === 'magic') {
+        const keep = arch.keep ?? 10;
+        const reload = arch.reload ?? 1.8;
+        if (d > arch.range - 1) {
+          this.stepToward(h, p.x, p.z, Math.min(d - keep, dt * effSpeed));
+          h.draw = Math.max(0, (h.draw ?? 0) - dt * 3);
+        } else if (d < keep * 0.55) {
+          const bx = h.x - (dx / d) * 6, bz = h.z - (dz / d) * 6;
+          this.stepToward(h, bx, bz, dt * effSpeed * 0.85);
+          h.dir = Math.atan2(dx, dz);
+        }
+        if (d <= arch.range) {
+          h.draw = arch.style === 'bow' ? Math.max(0, Math.min(1, 1 - h.cool / reload)) : 0;
+          const from = { x: h.x + Math.sin(h.dir) * 0.45, y: h.y + 1.35, z: h.z + Math.cos(h.dir) * 0.45 };
+          if (h.cool <= 0 && g.canSee(from.x, from.y, from.z, p.x, p.y + 1, p.z)) {
+            h.cool = reload;
+            h.draw = 0;
+            h.swing = arch.style === 'magic' ? 0.35 : 0;
+            const projKind = arch.style === 'magic' ? 'bolt' : 'arrow';
+            const shotDmg = h.hit * (arch.style === 'magic' ? 0.85 : 0.72) * dmgScale;
+            g.looseAtPlayer(from, projKind, shotDmg, arch.style === 'magic' ? { speed: 24 } : null);
+          }
+        }
+        continue;
+      }
+
+      let moveSpeed = effSpeed;
+      if (arch.dashCool && h.dashCool <= 0 && d > 4 && d < 14) {
+        moveSpeed *= 2.1;
+        h.dashCool = arch.dashCool;
+      }
+      const reach = arch.range ?? MELEE_REACH;
+      if (d > reach - 0.15) {
+        this.stepToward(h, p.x, p.z, Math.min(d - reach + 0.25, dt * moveSpeed));
+      }
+      if (d <= reach && h.cool <= 0 && Math.abs(p.y - h.y) < 2.2 && g.canSee(h.x, h.y + 1, h.z, p.x, p.y + 1, p.z)) {
+        h.cool = HUNTER_SWING;
+        h.swing = 0.32;
+        g.hurt(h.hit * dmgScale, { x: h.x, z: h.z, mercenary: h });
+      }
+    }
+  }
+}
+
+/**
+ * Resolves the active dynamic music mood (`'explore'`, `'hunted'`, `'chased'`, or `'combat'`) from
+ * live game state so the Web Audio soundtrack adapts seamlessly to fights and bounty pursuits.
+ *
+ * How: Prioritizes close-quarters combat (`'combat'`), then active pursuit (`'chased'`), then
+ * lingering outlaw tension (`'hunted'`), falling back to peaceful `'explore'`.
+ * Why: Pure rules function testable without an `AudioContext`.
+ * Benefits:
+ * - Instant, reliable soundtrack transitions across all gameplay states.
+ *
+ * @param {Object} game - Live `Game` instance.
+ * @returns {'explore'|'hunted'|'chased'|'combat'} Current soundtrack mood.
+ */
+export function resolveMusicMood(game) {
+  if (!game?.player) return 'explore';
+  const p = game.player;
+  const hunters = game.mercenaries?.active ?? [];
+  const nearDist = (e) => Math.hypot(e.x - p.x, e.z - p.z);
+
+  const hunterClose = hunters.some((h) => nearDist(h) <= 13);
+  const guardClose = (game.villagers?.list ?? []).some((v) => game.law?.hostile(v) && nearDist(v) <= 12);
+  const enemyClose = (game.enemies ?? []).some((e) => nearDist(e) <= 12);
+  const keeperActive = !!game.encounters?.active && nearDist(game.encounters.active) <= 32;
+  if (hunterClose || guardClose || keeperActive || (game.inCombat && (enemyClose || hunters.some((h) => nearDist(h) <= 28)))) {
+    return 'combat';
+  }
+
+  const hunterChasing = hunters.some((h) => nearDist(h) <= 46);
+  const guardChasing = (game.villagers?.list ?? []).some((v) => v.chase && nearDist(v) <= 42);
+  if (hunterChasing || guardChasing) return 'chased';
+
+  if ((game.law?.bountyLevel ?? 0) > 0 || hunters.length > 0) return 'hunted';
+
+  return 'explore';
+}

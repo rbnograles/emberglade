@@ -7,6 +7,7 @@ import { floorFor, floorBelow } from '../world/floors.js';
 import { OBJECTS } from '../world/objects.js';
 import { RANKS, castleMight, garrisonPosts, rankLevel, soldierHealth, soldierHit } from './garrison.js';
 import { STEPS, dayPart, errandsFor, findPath, patrolRoute, routineFor, tradeTool, villageSites } from './routines.js';
+import { exileCityFolk } from '../world/exile-city.js';
 
 // A villager steps up a little, down a little more, and needs a person's height of room.
 const STEP = { up: 0.55, down: 1.05, height: 1.5 };
@@ -74,6 +75,13 @@ ROLES.elder = { title: 'Elder', buys: [], sells: [] };
 // Hesper, who keeps the lone camp where the story begins (see story.js). She trades nothing, keeps to
 // her fire, and nothing out there troubles her.
 ROLES.wanderer = { title: 'Seal-watcher', buys: [], sells: [] };
+ROLES.exile_broker = { title: 'Exile Pardon Broker', buys: [], sells: [] };
+ROLES.exile_merchant = {
+  title: 'Neutral Quartermaster',
+  buys: [['iron_ore', 3, 4], ['copper_ore', 4, 3], ['bone', 3, 2], ['pearl', 1, 6], ['crystal', 1, 5]],
+  sells: [['bread', 1, 2], ['cooked_meat', 1, 2], ['arrow', 12, 4], ['flask', 1, 6], ['lantern', 1, 12], ['torch', 4, 2], ['iron_sword', 1, 28], ['longbow', 1, 32]],
+};
+ROLES.exile_warden = { title: 'Sanctuary Warden', buys: [], sells: [] };
 export const HESPER_ID = 'camp:hesper';
 export function hesperOf(camp) {
   const home = { x: camp.hesper.x, z: camp.hesper.z };
@@ -497,9 +505,28 @@ export class Villagers {
     return best;
   }
 
-  // One exchange with a villager. kind: 'sell' (you buy what they sell) or 'buy' (they buy from you).
+  /**
+   * Executes a single buy/sell trade with a villager or neutral Velaris Quartermaster.
+   *
+   * How: Blocks regular settlement merchants during an Extreme Bounty Trade Embargo (Levels 6–8),
+   * while exempting Velaris's `exile_merchant` (Quartermaster Cassia) so outlaws still have a
+   * neutral sanctuary market to restock supplies or raise coins for their Exile Ransom.
+   * Why: Makes the Great Exile Pardon City of Velaris a living, genuinely useful neutral haven.
+   * Benefits:
+   * - Preserves Trade Embargo bite across normal castles/villages while rewarding travel to Velaris.
+   *
+   * @param {Object} v - Villager entity.
+   * @param {'sell'|'buy'} kind - `'sell'` when buying from the NPC; `'buy'` when selling to them.
+   * @param {number} index - Offer index in `ROLES[v.role]`.
+   * @returns {boolean} True when the trade succeeded.
+   */
   trade(v, kind, index) {
-    const g = this.game, offer = ROLES[v.role][kind === 'sell' ? 'sells' : 'buys'][index];
+    const g = this.game;
+    if (g.law?.embargoed && v.role !== 'exile_merchant') {
+      g.toast(`Trade Embargo (Bounty Lv ${g.law.bountyLevel}): merchants refuse to deal with you! Visit the Great Exile Pardon City of Velaris`);
+      return false;
+    }
+    const offer = ROLES[v.role][kind === 'sell' ? 'sells' : 'buys'][index];
     if (!offer) return false;
     const [item, n, coins] = offer;
     const pay = kind === 'sell' ? ['coin', coins] : [item, n], gain = kind === 'sell' ? [item, n] : ['coin', coins];
@@ -942,6 +969,18 @@ export class Villagers {
         if (!this.known.has('camp')) {
           this.known.add('camp');
           if (!this.list.some((v) => v.id === HESPER_ID)) this.list.push(hesperOf(camp));
+        }
+      }
+      // Neutral Sanctuary citizens of the Great Exile Pardon City of Velaris (Morvain, Cassia & 4 Gate Wardens)
+      const exile = g.gen.exileCity, nearExile = !!exile && Math.hypot(exile.x + 0.5 - p.x, exile.z + 0.5 - p.z) <= RANGE;
+      if (nearExile) {
+        keys.add('exile:velaris');
+        if (!this.known.has('exile:velaris')) {
+          this.known.add('exile:velaris');
+          const ids = new Set(this.list.map((v) => v.id));
+          for (const npc of exileCityFolk(exile)) {
+            if (!ids.has(npc.id)) this.list.push(npc);
+          }
         }
       }
       // the hurt come back out once their morning has come

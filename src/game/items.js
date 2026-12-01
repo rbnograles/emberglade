@@ -188,6 +188,29 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   sss_celestial_staff: { name: 'Celestial staff', magic: { damage: 29, mana: 10, cd: 0.35, speed: 48, range: 60, radius: 3.5, chain: 3, leap: 8, look: 'stars' }, uses: 5500, stack: 1, hint: 'Exclusive Rank SSS Guild reward. LMB: celestial burst & chain (10 mana)' },
   ex_blade: { name: 'Sovereign\'s blade', weapon: 32, uses: 9000, stack: 1, hint: 'Exclusive Rank EX Guild reward' },
   ex_staff: { name: 'Sovereign\'s staff', magic: { damage: 38, mana: 10, cd: 0.3, speed: 54, range: 70, radius: 4, pierce: true, chain: 4, leap: 10, look: 'decree' }, uses: 9000, stack: 1, hint: 'Exclusive Rank EX Guild reward. LMB: sovereign decree blast (10 mana)' },
+  /**
+   * Dungeon-exclusive weapons awarded only for clearing multi-floor dungeons (Tiers I–VI, 10–100 floors).
+   *
+   * How: Non-craftable melee, ranged, and magic weapons tagged with `dungeonExclusive: true` and
+   * `dungeonTier: 1..6`, scaling smoothly from Tier I (10–25F Iron Delve) up to Tier VI (80–100F Sovereign Spire).
+   * Why: Gives players high-impact, unique chase weapons that cannot be crafted on a workbench and
+   * reward conquering deeper, higher-tier dungeons.
+   * Benefits:
+   * - Supports all three combat styles (melee with cleave/stun/great, ranged bows/crossbows, and magic staves).
+   * - Integrates natively with `melee.js`, `archery.js`, `game.js` magic casting, and voxel icon rendering.
+   */
+  delver_fang: { name: 'Delver\'s fang', weapon: 9, uses: 900, stack: 1, dungeonExclusive: true, dungeonTier: 1, hint: 'Dungeon-exclusive Tier I weapon. Forged in the depths of an Iron Delve' },
+  crypt_wand: { name: 'Cryptfire wand', magic: { damage: 11, mana: 4, cd: 0.4, speed: 34, range: 36, burn: 3, look: 'fire' }, uses: 750, stack: 1, dungeonExclusive: true, dungeonTier: 1, hint: 'Dungeon-exclusive Tier I weapon. LMB: searing cryptfire bolt (4 mana)' },
+  silver_reaver: { name: 'Silvermane reaver', weapon: 13, cleave: 0.35, uses: 1400, stack: 1, dungeonExclusive: true, dungeonTier: 2, hint: 'Dungeon-exclusive Tier II weapon. Cleaves nearby foes in a silver arc' },
+  moonvault_bow: { name: 'Moonvault recurve', ranged: { damage: 14, speed: 34, draw: 0.7 }, uses: 1200, stack: 1, dungeonExclusive: true, dungeonTier: 2, hint: 'Dungeon-exclusive Tier II bow. Fast-draw silvered recurve from a Silver Crypt' },
+  gilded_executioner: { name: 'Gilded executioner', weapon: 17, cleave: 0.4, great: 1.25, uses: 2200, stack: 1, dungeonExclusive: true, dungeonTier: 3, hint: 'Dungeon-exclusive Tier III weapon. Cleaves foes and deals 1.25x to great creatures' },
+  aurelia_scepter: { name: 'Scepter of Aurelia', magic: { damage: 19, mana: 6, cd: 0.42, speed: 40, range: 46, chain: 2, leap: 6, look: 'lightning' }, uses: 2000, stack: 1, dungeonExclusive: true, dungeonTier: 3, hint: 'Dungeon-exclusive Tier III weapon. LMB: gilded arc lightning (6 mana)' },
+  obsidian_cleaver: { name: 'Obsidian cleaver', weapon: 22, cleave: 0.45, stun: 0.6, great: 1.4, uses: 3600, stack: 1, dungeonExclusive: true, dungeonTier: 4, hint: 'Dungeon-exclusive Tier IV weapon. Stuns foes for 0.6s, cleaves, and deals 1.4x to great creatures' },
+  dreadvault_crossbow: { name: 'Dreadvault arbalest', ranged: { damage: 24, speed: 42, reload: 1.4, great: 1.8 }, uses: 3200, stack: 1, dungeonExclusive: true, dungeonTier: 4, hint: 'Dungeon-exclusive Tier IV crossbow. Heavy vault-bolts dealing 1.8x to great creatures' },
+  abyss_reaper: { name: 'Abyssal reaper', weapon: 30, cleave: 0.55, great: 1.75, uses: 6000, stack: 1, dungeonExclusive: true, dungeonTier: 5, hint: 'Dungeon-exclusive Tier V weapon. Wide abyssal cleave dealing 1.75x to great creatures' },
+  voidheart_grimoire: { name: 'Voidheart conduit', magic: { damage: 33, mana: 8, cd: 0.34, speed: 48, range: 58, radius: 3.4, pierce: true, slow: 3, great: 1.6, look: 'arcane' }, uses: 6000, stack: 1, dungeonExclusive: true, dungeonTier: 5, hint: 'Dungeon-exclusive Tier V weapon. LMB: piercing chilling void blast (8 mana)' },
+  cataclysm_greatsword: { name: 'Cataclysm worldbreaker', weapon: 44, cleave: 0.6, stun: 1.4, great: 2.4, uses: 11000, stack: 1, dungeonExclusive: true, dungeonTier: 6, hint: 'Dungeon-exclusive Tier VI apex weapon (80–100F). Stuns, cleaves, and deals 2.4x to great creatures' },
+  chronicle_staff: { name: 'Sovereign\'s abyssal staff', magic: { damage: 42, mana: 9, cd: 0.28, speed: 56, range: 72, radius: 4.2, pierce: true, chain: 5, leap: 10, great: 2.2, look: 'decree' }, uses: 11000, stack: 1, dungeonExclusive: true, dungeonTier: 6, hint: 'Dungeon-exclusive Tier VI apex weapon (80–100F). LMB: piercing chaining sovereign nova (9 mana)' },
   // arrow: shot from a bow or the crossbow. edge: the weapon enhancement whose mark it leaves.
   arrow: { name: 'Arrow', arrow: true, hint: 'Shot from a bow or crossbow. One that misses can be picked up again' },
   fire_arrow: { name: 'Fire arrow', arrow: true, edge: 'ember', hint: '+2 damage, and the wound burns for 2 seconds more' },

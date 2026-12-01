@@ -61,7 +61,7 @@ describe('great creatures keep territories', () => {
     }
   });
 
-  it('wakes one when the player comes near, keeps it in its territory, and remembers its wounds until dawn', () => {
+  it('wakes one when the player comes near, keeps it in its territory, and resets its health when the player leaves its arena', () => {
     const g = newGame(), t = landTerritory(g);
     g.time = 0.2;
     goTo(g, t.x + 45, t.z);
@@ -82,18 +82,22 @@ describe('great creatures keep territories', () => {
     for (let i = 0; i < 30 * 10; i++) g.updateEnemies(1 / 30);
     expect(g.player.health).toBe(health);
     expect(Math.hypot(e.x - t.x, e.z - t.z)).toBeLessThan(TERRITORY_RADIUS);
-    // wounded and left behind: it keeps its wounds until dawn
-    e.hp -= 50;
-    const left = e.hp;
+    // wounded inside the arena, then player leaves the arena: boss immediately recovers to full health
+    const fullHp = ENEMY_KINDS[t.kind].hp;
+    goTo(g, t.x + 10, t.z);
+    e.hp = fullHp - 50;
+    goTo(g, t.x + TERRITORY_RADIUS + 3, t.z);
+    g.updateEnemies(1 / 30);
+    expect(e.hp).toBe(fullHp);
     goTo(g, t.x + 120, t.z);
     g.updateEnemies(1 / 30);
     expect(g.enemies.includes(e)).toBe(false);
-    expect(g.territories.wounds[t.key]).toBe(left);
+    expect(g.territories.wounds[t.key]).toBeUndefined();
     goTo(g, t.x + 20, t.z);
     g.territories.wait = 0;
     g.territories.tick(1);
     const again = g.enemies.find((x) => x.home === t.key);
-    expect(again.hp).toBe(left);
+    expect(again.hp).toBe(fullHp);
     g.removeEnemy(again);
     g.startDay();
     expect(g.territories.wounds).toEqual({});

@@ -13,10 +13,11 @@ const wear = (g, slot, id) => {
 };
 
 describe('armor set catalogue', () => {
-  it('defines ten family sets and nine rank sets of six real pieces, head, shoulders, body, arms, legs and feet', async () => {
+  it('defines ten family sets, nine rank sets, and seven creature-tier drop sets of six real pieces, head, shoulders, body, arms, legs and feet', async () => {
     const { SET_LIST, SETS } = await import('../src/game/sets.js');
-    expect(SET_LIST).toHaveLength(19);
+    expect(SET_LIST).toHaveLength(26);
     expect(SET_LIST.filter((s) => s.rank).map((s) => s.rank)).toEqual(['E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX']);
+    expect(SET_LIST.filter((s) => s.creatureTier).map((s) => s.creatureTier)).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'abomination', 'absolute']);
     const seen = new Set();
     for (const set of SET_LIST) {
       expect(SETS[set.id]).toBe(set);
@@ -213,7 +214,7 @@ describe('rank sets', () => {
       }
     });
     // every family has its arm, leg and shoulder pieces too, and they are crafted and known from the start
-    for (const id of Object.keys(ITEMS).filter((k) => ['arms', 'legs', 'shoulders'].includes(ITEMS[k].armor) && !ITEMS[k].rankSet)) {
+    for (const id of Object.keys(ITEMS).filter((k) => ['arms', 'legs', 'shoulders'].includes(ITEMS[k].armor) && !ITEMS[k].rankSet && !ITEMS[k].tierSet)) {
       const recipe = byOut.get(id);
       expect(recipe, id).toBeTruthy();
       expect(fresh.knowsRecipe(recipe), id).toBe(true);

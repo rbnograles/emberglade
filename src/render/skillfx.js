@@ -20,7 +20,15 @@ const AURAS = {
 };
 // a great creature's blows to come (see bossfight.js): a slam round itself, a barrage where the player
 // stands, a roar's shockwave
-const QUAKE_LOOKS = { slam: 0xff4a2a, barrage: 0xff9a2a, roar: 0xd92b4b };
+const QUAKE_LOOKS = {
+  slam: 0xff4a2a,
+  barrage: 0xff9a2a,
+  roar: 0xd92b4b,
+  charge: 0xff7733,
+  line: 0x62d8ff,
+  nova: 0xc266ff,
+  cataclysm: 0xff2e63,
+};
 const colourOf = (look, id) => LOOKS[look] ?? LOOKS[id] ?? (NODE[id] ? Number('0x' + branchOf(NODE[id]).colour.slice(1)) : 0xffffff);
 
 const ringGeometry = new THREE.RingGeometry(0.86, 1, 48);
@@ -357,13 +365,14 @@ export class SkillFx {
   event(type, d) {
     const g = this.game, p = g.player, s = this.sparks;
     if (type === 'quake') {
-      // a great creature's slam, barrage or roar lands: the ground bursts across the ring
-      const hex = QUAKE_LOOKS[d.look] ?? QUAKE_LOOKS.slam;
+      // a great creature's slam, charge, nova, cataclysm, barrage or roar lands: the ground bursts across the ring
+      const hex = d.color ?? QUAKE_LOOKS[d.look] ?? QUAKE_LOOKS.slam;
       this.ring(d.x, d.z, d.r, hex, 0.5, d.y);
+      if (d.innerR > 0) this.ring(d.x, d.z, d.innerR, 0x9ef0ff, 0.45, d.y);
       this.ring(d.x, d.z, d.r * 1.25, 0x5a4636, 0.75, d.y);
       s.burst(d.x, d.y + 0.5, d.z, hex, Math.min(40, 12 + d.r * 2), 3 + d.r * 0.6);
       for (let i = 0; i < 10; i++) {
-        const a = Math.random() * Math.PI * 2, r = Math.random() * d.r;
+        const a = Math.random() * Math.PI * 2, r = (d.innerR ?? 0) + Math.random() * Math.max(0.5, d.r - (d.innerR ?? 0));
         s.one('swirl', d.x + Math.cos(a) * r, d.y + 0.3, d.z + Math.sin(a) * r, 0x6a5a4c, { vy: 1.5 + Math.random() * 2, life: 1.2, size: 0.8 + Math.random() * 0.6, spin: 1 });
       }
       return;
@@ -577,20 +586,27 @@ export class SkillFx {
         this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 12, zone.z + Math.sin(a) * r, 0xff3a6a, { vy: -24, life: 0.4, size: 0.5, spin: 10 });
       }
     }
-    // A great creature's slam, barrage or roar to come: a ring where it will land, always seen even
-    // through a hillside, and a disc filling it as the blow comes down. Out of the ring before it is full.
+    // A great creature's telegraphed boss skills (slam, charge/line, donut nova, cataclysm, roar):
+    // draws an outer danger ring (plus an inner safe-zone ring when `q.innerR > 0`) and a filling disc.
     const quakes = g.quakes ?? [];
     for (const [q, m] of this.quakeMarks) if (!quakes.includes(q)) {
-      this.drop([m.ring, m.fill], [m.ring.material, m.fill.material]);
+      const meshes = m.inner ? [m.ring, m.fill, m.inner] : [m.ring, m.fill];
+      const mats = meshes.map((o) => o.material);
+      this.drop(meshes, mats);
       this.quakeMarks.delete(q);
     }
     for (const q of quakes) {
       let m = this.quakeMarks.get(q);
       if (!m) {
-        const hex = QUAKE_LOOKS[q.look] ?? QUAKE_LOOKS.slam;
-        m = { ring: this.mesh(ringGeometry, glow(hex, 0.9)), fill: this.mesh(discGeometry, glow(hex, 0.2)) };
+        const hex = q.color ?? QUAKE_LOOKS[q.look] ?? QUAKE_LOOKS.slam;
+        m = { ring: this.mesh(ringGeometry, glow(hex, 0.9)), fill: this.mesh(discGeometry, glow(hex, 0.2)), inner: null };
         m.ring.material.depthTest = false;
         m.ring.renderOrder = 7;
+        if (q.innerR > 0) {
+          m.inner = this.mesh(ringGeometry, glow(0x9ef0ff, 0.85));
+          m.inner.material.depthTest = false;
+          m.inner.renderOrder = 8;
+        }
         this.quakeMarks.set(q, m);
       }
       const k = 1 - Math.max(0, q.wait) / (q.span || 1);
@@ -598,8 +614,14 @@ export class SkillFx {
       m.ring.scale.setScalar(q.r);
       m.ring.material.opacity = 0.55 + 0.4 * Math.abs(Math.sin(clock * (7 + k * 16)));
       m.fill.position.set(q.x, q.y + 0.12, q.z);
-      m.fill.scale.setScalar(Math.max(0.05, q.r * k));
+      const innerR = q.innerR ?? 0;
+      m.fill.scale.setScalar(Math.max(0.05, innerR + (q.r - innerR) * k));
       m.fill.material.opacity = 0.16 + 0.3 * k;
+      if (m.inner) {
+        m.inner.position.set(q.x, q.y + 0.18, q.z);
+        m.inner.scale.setScalar(innerR);
+        m.inner.material.opacity = 0.65 + 0.25 * Math.abs(Math.sin(clock * 6));
+      }
     }
     // an aura round the character while a buff or ward lasts
     const buff = act.buffs[act.buffs.length - 1], py = p.y ?? this.y(p.x, p.z);

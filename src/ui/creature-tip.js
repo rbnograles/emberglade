@@ -22,6 +22,7 @@
  */
 import { WILDLIFE } from '../game/wildlife.js';
 import { ENEMY_KINDS } from '../game/game.js';
+import { ARCHETYPES, STRENGTHS, WEAKNESSES, HUNTER_SKILLS } from '../game/mercenaries.js';
 import { LORE, TIER_NAMES, TWELVE, VOLLEYS, isGreat, levelOf, tierName } from '../game/mythics.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
@@ -385,9 +386,10 @@ function guildLine(guild, qs) {
 export function villagerTip(v, game, face = null) {
   if (!v) return null;
   const rank = v.rank ? RANKS[v.rank] : null, role = ROLES[v.role];
-  const talker = v.role === 'elder' || v.role === 'guildmaster';
+  const talker = v.role === 'elder' || v.role === 'guildmaster' || v.role === 'exile_broker' || v.role === 'exile_warden';
   const title = v.archer ? 'Archer' : rank?.title ?? role?.title ?? 'Villager';
-  const hostile = !!game?.law?.hostile(v), heat = game?.law?.heat(v.castle) ?? 0;
+  const placeKey = v.castle ?? v.place;
+  const hostile = !!game?.law?.hostile(v), heat = game?.law?.heat(placeKey) ?? 0;
   const maxHp = v.maxHp ?? VILLAGER_HP, hp = Math.max(0, Math.min(maxHp, v.hp ?? maxHp));
   const qs = game?.quests;
   const stats = [['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`]];
@@ -395,7 +397,12 @@ export function villagerTip(v, game, face = null) {
     stats.push(['Level', String(v.lv ?? 1)], ['Strikes', formatHealth(v.archer ? v.hit * 0.4 : v.hit)]);
     stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.patrol ? 'Street patrol' : v.gate ? 'Village gate' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
   }
-  const still = v.role === 'guildmaster' ? 'At the guild board' : v.role === 'elder' ? 'Waiting by the square' : 'Idle';
+  const still = v.role === 'guildmaster' ? 'At the guild board'
+    : v.role === 'elder' ? 'Waiting by the square'
+      : v.role === 'exile_broker' ? 'Presiding over the Pardon Dais'
+        : v.role === 'exile_merchant' ? 'Tending the Neutral Sanctuary Stall'
+          : v.role === 'exile_warden' ? 'Upholding the Neutral Peace Ward'
+            : 'Idle';
   const doing = hostile ? (v.chase || v.archer ? 'Hunting you' : 'After you') : v.stun > 0 ? 'Reeling' : v.doing ?? (v.moving ? (v.guard ? 'On patrol' : 'Walking') : v.guard ? 'On watch' : still);
   stats.push(['Doing', doing]);
   if (qs && !hostile) {
@@ -422,7 +429,15 @@ export function villagerTip(v, game, face = null) {
   const color = hostile ? '#ff6a4a' : talker ? TALKER_COLOR : RANK_COLORS[v.rank] ?? '#b9e89a';
   let note = 'Press F to trade.';
   if (v.angry > 0) note = 'Angry with you for the blow. Leave them be and they will calm down.';
-  else if (heat) note = `Press F beside one of ${v.village}'s soldiers to pay the ${game.law.fine(v.castle)}-coin fine.`;
+  else if (heat) note = `Press F beside one of ${v.village}'s guards to pay the ${game.law.fine(placeKey)}-coin fine.`;
+  else if (v.role === 'exile_broker') {
+    const ransom = game?.law?.exileRansom ?? 0;
+    note = ransom > 0
+      ? `Press F to pay your ${ransom}-coin Exile Ransom and auto-clear ALL bounties (Levels 1–8).`
+      : 'High Arbiter of Velaris. Press F to view the Pardon Decree & 100-Hunter Ladder.';
+  }
+  else if (v.role === 'exile_merchant') note = 'Neutral Sanctuary Quartermaster — trades freely even during Extreme Bounty Trade Embargoes. Press F to trade.';
+  else if (v.role === 'exile_warden') note = 'Neutral Zone Guardian of Velaris. No fighting is permitted within these castle walls. Press F to speak.';
   else if (v.role === 'guildmaster') note = 'Press F to talk: guild jobs and rank trials.';
   else if (v.role === 'elder') note = 'Press F to talk: an Elder has long stories that need doing.';
   else if (v.castle) note = 'Breaking any of this castle will make you wanted. Press F to trade.';
@@ -441,6 +456,67 @@ export function villagerTip(v, game, face = null) {
     wear: maxHp > 0 ? hp / maxHp : undefined,
     traits,
     note,
+  };
+}
+
+/**
+ * Builds an AC Odyssey-style inspection hover card for an active Mercenary or Adventurers' Guild
+ * Enforcer hunting the player.
+ *
+ * How: Extracts archetype, faction, tier/rank, scaled level, live health, strike damage, bounty
+ * sponsor, coin reward, and tactical Strength/Weakness traits into a `tooltip.js` payload.
+ * Why: Lets players scout a bounty hunter's strengths and vulnerabilities right on the battlefield
+ * (just like Ikaros scouting mercenaries in AC Odyssey) so they can switch weapons or skills smartly.
+ * Benefits:
+ * - Pure formatter testable without DOM or Three.js.
+ * - Immediately distinguishes Free-Company Mercenaries (crimson) from Guild Enforcers (gold-crimson).
+ *
+ * @param {Object} h - Active hunter record from `game.mercenaries.active`.
+ * @param {Object} game - Live `Game` instance.
+ * @param {Function|null} [face=null] - Optional `(hunter) => string|null` face portrait generator.
+ * @returns {Object|null} Tooltip descriptor ready for `tooltip.js`.
+ */
+export function mercenaryTip(h, game, face = null) {
+  if (!h) return null;
+  const arch = ARCHETYPES[h.archetype] ?? ARCHETYPES.vanguard;
+  const str = STRENGTHS[h.strength];
+  const wk = WEAKNESSES[h.weakness];
+  const isGuild = h.faction === 'guild';
+  const tierLabel = isGuild ? `Rank ${h.guildRank} Guild Enforcer` : `Tier ${h.tier} Mercenary`;
+  const maxHp = h.maxHp ?? 40, hp = Math.max(0, Math.min(maxHp, h.hp ?? maxHp));
+  const status = h.stun > 0 ? 'Staggered' : h.enraged > 0 ? 'War Cry (+35% ATK)' : (h.draw ?? 0) > 0.2 ? 'Drawing bow' : 'Hunting you';
+  const skillNames = (h.skills ?? []).map((id) => HUNTER_SKILLS[id] ? `${HUNTER_SKILLS[id].icon} ${HUNTER_SKILLS[id].name}` : id);
+  const stats = [
+    ['Title', `« ${h.title ?? h.epithet ?? tierLabel} »`],
+    ['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`],
+    ['Level', String(h.lv ?? 1)],
+    ['Strikes', formatHealth(h.hit ?? 3)],
+    ['Armor', h.armorName ?? 'Mercenary Plate'],
+    ['Style', arch.label],
+    ['Status', status],
+    ['Sponsor', h.sponsor || 'The Realm'],
+    ['Reward', `${h.coins ?? 50} coins`],
+  ];
+  const traits = [];
+  if (skillNames.length) traits.push({ label: 'Signature Skills', text: skillNames.join(' · '), tone: 'gold' });
+  if (str) traits.push({ label: `Strength · ${str.label}`, text: str.text, tone: 'warn' });
+  if (wk) traits.push({ label: `Weakness · ${wk.label}`, text: wk.text, tone: 'good' });
+  const totalFine = game?.law?.totalFine ?? 0;
+  return {
+    name: h.shortName ? `${h.shortName} — « ${h.title} »` : h.name,
+    kind: `${tierLabel} · ${arch.label} · Lv ${h.lv ?? 1}`,
+    color: h.rarityColor ?? (isGuild ? '#f2c94c' : '#ff5a4a'),
+    icon: face?.(h) ?? null,
+    pixel: true,
+    badge: { text: isGuild ? `Guild ${h.guildRank}` : `Mercenary T${h.tier}`, color: h.rarityColor ?? (isGuild ? '#e0a040' : '#e83838') },
+    stats,
+    wear: maxHp > 0 ? hp / maxHp : undefined,
+    traits,
+    note: h.bio
+      ? `${h.bio}${totalFine > 0 ? ` Pay ${totalFine}c in the Bounty HUD to call them off.` : ''}`
+      : totalFine > 0
+        ? `Defeat for coins & loot, or clear your ${totalFine}-coin bounty from the Bounty HUD.`
+        : 'Relentless bounty hunter.',
   };
 }
 
@@ -466,6 +542,7 @@ export function creatureTip(target, game, options = {}) {
     case 'fish': return fishTip(portrait);
     case 'mount': return mountTip(target.entity, portrait);
     case 'villager': return villagerTip(target.entity, game, options.face ?? null);
+    case 'mercenary': return mercenaryTip(target.entity, game, options.face ?? null);
     default: return null;
   }
 }

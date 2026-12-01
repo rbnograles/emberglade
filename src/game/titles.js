@@ -110,6 +110,24 @@ export const titleOf = (id) => TITLES[id] ?? null;
  */
 export const compareRarity = (a, b) => RARITY_ORDER.indexOf(a) - RARITY_ORDER.indexOf(b);
 
+/**
+ * Deterministic comparator ordering titles from strongest down to lowest.
+ *
+ * How: Orders by `power` descending, then rarity tier descending via `compareRarity`, preserving
+ * catalogue stability on equal power & rarity ties.
+ * Why: Ensures `equipAll()`, `equippedList()`, `unlockedList()`, and `catalogueList()` always
+ * agree on the exact same strongest-to-lowest ranking.
+ * Benefits:
+ * - Eliminates ordering drift between the strongest badge, Equip All, and the catalogue grid.
+ * - Produces a deterministic order that survives JSON serialization and cross-device sync.
+ *
+ * @param {{ power: number, rarity: string }} a - First title entry.
+ * @param {{ power: number, rarity: string }} b - Second title entry.
+ * @returns {number} Negative if `a` is stronger than `b`, positive if weaker, 0 if tied.
+ */
+export const compareTitleStrength = (a, b) =>
+  b.power - a.power || compareRarity(b.rarity, a.rarity);
+
 // ─── Titles manager ─────────────────────────────────────────────────────────────
 
 /**
@@ -234,45 +252,54 @@ export class Titles {
   }
 
   /**
-   * Bulk-equips the best unlocked titles up to the specified limit (default: 100).
+   * Bulk-equips the strongest unlocked titles up to the specified limit (default: 100) and orders
+   * the equipped list strictly from strongest down to lowest.
    *
    * ## How
-   * - Sorts all unlocked titles by power descending, then rarity descending.
-   * - Takes the top `limit` titles (capped at MAX_EQUIPPED_TITLES).
-   * - Replaces or expands the `equipped` set with these titles.
-   * - Emits a single `'title'` event to update HUD and effectiveStats.
+   * - Sorts all unlocked titles strongest-first using `compareTitleStrength` (power desc, rarity
+   *   desc, name asc).
+   * - Slices the top `targetCap = Math.min(limit, MAX_EQUIPPED_TITLES)` entries.
+   * - Replaces `this.equipped` with a fresh `Set` in that exact strongest-to-lowest order so
+   *   weaker previously-equipped titles never stay pinned at the top or push the set past 100.
+   * - Resets `selectedTitleId` if a previously displayed custom title fell outside the top cap.
+   * - Emits `'title'` whenever either the equipped membership OR the display order changed.
    *
    * ## Why
-   * - Allows players to quickly optimize their loadout with a single click without
-   *   having to manually inspect and click through up to 100 title cards.
+   * - Previously `equipAll` appended newly added titles onto the existing `Set`, leaving weaker
+   *   earlier-equipped titles at the top of the list and failing to re-sort already-equipped sets.
    *
    * ## Benefits
-   * - Huge quality-of-life improvement for inventory and character sheet management.
-   * - Guarantees the player always equips their objectively highest-value titles.
+   * - Clicking "Equip All" always renders the equipped list from strongest down to lowest.
+   * - Enforces `MAX_EQUIPPED_TITLES` strictly even when weaker titles were equipped beforehand.
+   * - Immediately triggers local save and cloud DB sync via the `'title'` event.
    *
    * @param {number} [limit=MAX_EQUIPPED_TITLES] - Target number of titles to equip.
-   * @returns {number} The count of titles newly equipped.
+   * @returns {number} The count of titles newly equipped (not previously equipped).
    */
   equipAll(limit = MAX_EQUIPPED_TITLES) {
     const targetCap = Math.min(limit, MAX_EQUIPPED_TITLES);
-    // Sort all unlocked titles by power descending, then rarity
     const sorted = [...this.unlocked]
       .map((id) => ({ id, ...TITLES[id] }))
       .filter((t) => t && t.name)
-      .sort((a, b) => b.power - a.power || compareRarity(b.rarity, a.rarity));
+      .sort(compareTitleStrength);
 
-    const toEquip = sorted.slice(0, targetCap);
-    let count = 0;
-    for (const t of toEquip) {
-      if (!this.equipped.has(t.id)) {
-        this.equipped.add(t.id);
-        count++;
-      }
+    const nextIds = sorted.slice(0, targetCap).map((t) => t.id);
+    const prevList = [...this.equipped];
+    const prevSet = this.equipped;
+    let newlyEquipped = 0;
+    for (const id of nextIds) {
+      if (!prevSet.has(id)) newlyEquipped++;
     }
-    if (count > 0) {
+    const changed = prevList.length !== nextIds.length || prevList.some((id, idx) => id !== nextIds[idx]);
+
+    this.equipped = new Set(nextIds);
+    if (this.selectedTitleId && !this.equipped.has(this.selectedTitleId)) {
+      this.selectedTitleId = null;
+    }
+    if (changed) {
       this.game.emit('title', {});
     }
-    return count;
+    return newlyEquipped;
   }
 
   /**
@@ -421,7 +448,7 @@ export class Titles {
     return [...this.equipped]
       .map((id) => ({ id, ...TITLES[id] }))
       .filter((t) => t.name)
-      .sort((a, b) => b.power - a.power || compareRarity(b.rarity, a.rarity));
+      .sort(compareTitleStrength);
   }
 
   /**
@@ -433,17 +460,18 @@ export class Titles {
     return [...this.unlocked]
       .map((id) => ({ id, equipped: this.equipped.has(id), ...TITLES[id] }))
       .filter((t) => t.name)
-      .sort((a, b) => b.power - a.power || compareRarity(b.rarity, a.rarity));
+      .sort(compareTitleStrength);
   }
 
   /**
    * Complete catalogue of all 500+ titles with unlocked and equipped state,
-   * sorted with unlocked/equipped first, then by power descending.
+   * sorted with equipped first (in the player's saved order — strongest-to-lowest after `equipAll`),
+   * then unlocked strongest-first, then locked strongest-first.
    *
    * @returns {Array<{ id: string, unlocked: boolean, equipped: boolean, ...TitleDef }>}
    */
   catalogueList() {
-    // the equipped ones come first, in the player's own order (see move); the rest strongest first
+    // the equipped ones come first, in the player's own order (see move / equipAll); the rest strongest first
     const place = new Map([...this.equipped].map((id, i) => [id, i]));
     return Object.entries(TITLES)
       .map(([id, def]) => ({
@@ -456,7 +484,7 @@ export class Titles {
         if (a.equipped !== b.equipped) return a.equipped ? -1 : 1;
         if (a.equipped) return place.get(a.id) - place.get(b.id);
         if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
-        return b.power - a.power || compareRarity(b.rarity, a.rarity);
+        return compareTitleStrength(a, b);
       });
   }
 
@@ -539,6 +567,9 @@ export function checkTitleUnlocks(game) {
   const day = game.day ?? 1;
   const level = game.progress?.level ?? 1;
   const goalsDone = !game.goals?.current;
+  const mercKills = game.mercenaries?.kills ?? 0;
+  const mercUnique = game.mercenaries?.defeated?.size ?? 0;
+  const guildHunterKills = game.mercenaries?.guildKills ?? 0;
 
   for (const rule of TITLE_RULES) {
     if (t.has(rule.id)) continue;
@@ -574,6 +605,15 @@ export function checkTitleUnlocks(game) {
         break;
       case 'goals':
         met = goalsDone;
+        break;
+      case 'mercenary_kills':
+        met = mercKills >= rule.count;
+        break;
+      case 'mercenary_unique':
+        met = mercUnique >= rule.count;
+        break;
+      case 'guild_hunter_kills':
+        met = guildHunterKills >= rule.count;
         break;
     }
 

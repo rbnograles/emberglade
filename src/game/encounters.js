@@ -1,5 +1,6 @@
 import { hash2 } from '../core/noise.js';
 import { KEEPERS, KEEPER_BY_ID, carvingName } from './keepers.js';
+import { buildKeeperAnnouncement } from './announcements.js';
 
 const POWER = { stone: 3, copper: 5, iron: 7 };
 const DISCOVERY = 20;
@@ -152,6 +153,7 @@ export class Encounters {
         if (!this.discovered.has(id)) {
           this.discovered.add(id);
           game.toast(spec.site + ' discovered. Marked on your world map.');
+          game.announce?.(buildKeeperAnnouncement('discovered', spec));
           game.record('keeper:found');
         }
         if (!this.active && !this.restored.has(id)) {
@@ -219,7 +221,9 @@ export class Encounters {
       b.hp = 0;
       this.active = null;
       game.record('keeper:restore');
+      game.mercenaries?.revealByStory('keeper', k.id);
       game.toast(k.site + ' restored. Workbench recipe learned: ' + carvingName(k) + '.');
+      game.announce?.(buildKeeperAnnouncement('restored', k, carvingName(k)));
       game.giveDrops(rewardFor(k));
       if (this.complete) game.emit('restored');
     }

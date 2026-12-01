@@ -6,7 +6,7 @@
 // that shimmers through every colour under a halo.
 import { Vox } from './voxel.js';
 import { hash2 } from '../core/noise.js';
-import { ARMOUR_ITEMS, LIMB_PIECES, RANK_SETS, RANK_PIECES, rankPieceId } from '../game/armour.js';
+import { ARMOUR_ITEMS, LIMB_PIECES, RANK_SETS, RANK_PIECES, rankPieceId, TIER_SETS, tierPieceId } from '../game/armour.js';
 
 const WRAP = 0x5c3a20, GOLD = 0xf2c94c, RIBBON = 0xb8433a, SOOT = 0x2b2b33, WHITE = 0xffffff;
 
@@ -196,7 +196,7 @@ const HALO = 0xffcf4a; // the gold of a halo, a crown and the edge of a celestia
 const exShadow = (x, y, z) => blend(iris(x, y, z), 0x6a5acd, 0.42);
 const exLight = (x, y, z) => blend(iris(x, y, z), WHITE, 0.3);
 const paletteOf = (set, r) => {
-  const ex = r === 8, plate = ex ? iris : set.colour;
+  const ex = r === 8 && set.rank === 'EX', plate = ex ? iris : set.colour;
   return {
     r, ex, P: plate, D: ex ? exShadow : tone(plate, 0.72), L: ex ? exLight : tone(plate, 1.22),
     T: ex ? 0xfff3c4 : set.trim, TD: ex ? 0xb9a6e8 : tone(set.trim, 0.74), TL: ex ? 0xfff0b3 : tone(set.trim, 1.15),
@@ -539,6 +539,20 @@ const rankPauldrons = (set, r) => {
 
 const RANK_BUILDERS = { helm: rankHelm, pauldrons: rankPauldrons, cuirass: rankCuirass, vambraces: rankVambraces, greaves: rankGreaves, sabatons: rankSabatons };
 
+/**
+ * Registers voxel item models for craftable limb/shoulder pieces, Guild rank sets, and all seven
+ * creature-tier drop armor sets into model map `m`.
+ *
+ * How: Builds material-styled limb/shoulder models for every family in `LIMB_PIECES`, rank-scaled
+ * plate models for `RANK_SETS`, and creature-tier plate/regalia models for `TIER_SETS` using each
+ * tier set's `visualRank` ornament level and custom palette.
+ * Why: Ensures every dropped creature-tier armor piece renders as a rich 3D voxel icon in inventory,
+ * tooltips, and dropped item meshes without missing-model fallbacks.
+ * Benefits:
+ * - Zero duplicate voxel geometry code while giving each tier set a distinct progression silhouette.
+ *
+ * @param {Map<string, Object>} m - Target item model registry map.
+ */
 export function addArmourModels(m) {
   for (const [family, { arms, legs, shoulders: sh }] of Object.entries(LIMB_PIECES)) {
     const kind = KINDS[family] ?? 'plate';
@@ -549,4 +563,7 @@ export function addArmourModels(m) {
   RANK_SETS.forEach((set, r) => {
     for (const [, end] of RANK_PIECES) m.set(rankPieceId(set, end), RANK_BUILDERS[end](set, r));
   });
+  for (const set of TIER_SETS) {
+    for (const [, end] of RANK_PIECES) m.set(tierPieceId(set, end), RANK_BUILDERS[end](set, set.visualRank));
+  }
 }

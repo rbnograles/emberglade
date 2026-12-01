@@ -15,15 +15,16 @@ const ENDINGS = {
   castle: ['keep', 'hold', 'watch', 'gard', 'fast', 'crag', 'spire', 'mont', 'helm', 'ward', 'guard', 'tor'],
   landmark: ['point', 'ness', 'strand', 'hope', 'rock', 'fell', 'shaw', 'cliff', 'reach', 'sound', 'holt', 'moor',
     'shore', 'bay', 'wold', 'scar', 'tarn', 'burn', 'gill', 'neck', 'lea', 'firth', 'skerry', 'cove'],
+  dungeon: ['crypt', 'vault', 'abyss', 'delve', 'barrow', 'hollow', 'rift', 'sanctum', 'depths', 'maw', 'gate', 'tomb'],
 };
-const SALT = { village: 351, castle: 361, landmark: 371 };
+const SALT = { village: 351, castle: 361, landmark: 371, dungeon: 381 };
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const mod = (a, n) => ((a % n) + n) % n;
 
-// The name of square (cellX, cellZ) of a `kind` grid ('village', 'castle' or 'landmark').
+// The name of square (cellX, cellZ) of a `kind` grid ('village', 'castle', 'landmark' or 'dungeon').
 export function placeNameFor(kind, seed, cellX, cellZ) {
-  const ends = ENDINGS[kind], salt = SALT[kind];
+  const ends = ENDINGS[kind] ?? ENDINGS.landmark, salt = SALT[kind] ?? 381;
   const side = Math.floor(Math.sqrt(ROOTS.length * ends.length)), n = side * side;
   const ox = Math.floor(hash2(1, 2, seed + salt) * side), oz = Math.floor(hash2(3, 4, seed + salt) * side);
   // a stride with no factor in common with n shuffles the names over the squares and never repeats one

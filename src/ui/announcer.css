@@ -1,0 +1,457 @@
+/* =================== AC Odyssey-Style Console Announcement & Zone Strip ===================
+   Cinematic upper-center console banners for Legendary+ creature defeats, Mercenary & Guild
+   Enforcer victories, Region discoveries, Restricted Fortresses, Boss Territories, Sanctuaries,
+   and Landmarks, paired with a slim persistent Area Status Strip beneath the compass. */
+
+/* ---------- Persistent AC Odyssey Area Status Strip (beneath compass) ---------- */
+#zone-strip {
+  --zs-accent: #e88c4a;
+  --zs-bg: rgba(34, 18, 16, 0.86);
+  --zs-glow: rgba(232, 140, 74, 0.35);
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translate(-50%, -6px);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 4px 14px 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(16, 12, 12, 0.88), var(--zs-bg) 50%, rgba(16, 12, 12, 0.88));
+  border: 1.5px solid color-mix(in srgb, var(--zs-accent) 72%, transparent);
+  box-shadow: 0 0 16px var(--zs-glow), 0 3px 10px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.32s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), top 0.25s ease;
+}
+#zone-strip.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+#zone-strip[hidden] {
+  display: none;
+}
+body:has(#bossbar:not([hidden])) #zone-strip {
+  top: 124px;
+}
+#zone-strip .zs-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--zs-accent);
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 0 5px var(--zs-glow));
+}
+#zone-strip .zs-icon svg {
+  width: 100%;
+  height: 100%;
+}
+#zone-strip .zs-label {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--zs-accent);
+  white-space: nowrap;
+}
+#zone-strip .zs-sep {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  transform: rotate(45deg);
+  background: color-mix(in srgb, var(--zs-accent) 75%, #fff);
+  opacity: 0.7;
+}
+#zone-strip .zs-detail {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff6e3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.92;
+}
+
+/* Zone strip theme variants */
+#zone-strip[data-tone='hostile'] {
+  --zs-accent: #ff4a4a;
+  --zs-bg: rgba(74, 12, 16, 0.9);
+  --zs-glow: rgba(255, 58, 58, 0.55);
+  animation: zs-pulse 1.9s ease-in-out infinite alternate;
+}
+#zone-strip[data-tone='fortress'] {
+  --zs-accent: #f0944d;
+  --zs-bg: rgba(54, 24, 14, 0.88);
+  --zs-glow: rgba(240, 148, 77, 0.4);
+}
+#zone-strip[data-tone='territory'] {
+  --zs-accent: #f2c94c;
+  --zs-bg: rgba(46, 30, 12, 0.88);
+  --zs-glow: rgba(242, 201, 76, 0.42);
+}
+#zone-strip[data-tone='mythical'] {
+  --zs-accent: #cb94ff;
+  --zs-bg: rgba(38, 18, 58, 0.9);
+  --zs-glow: rgba(197, 139, 255, 0.48);
+}
+#zone-strip[data-tone='sanctuary'] {
+  --zs-accent: #ffe07d;
+  --zs-bg: rgba(34, 28, 16, 0.88);
+  --zs-glow: rgba(255, 224, 125, 0.42);
+}
+@keyframes zs-pulse {
+  from { box-shadow: 0 0 10px rgba(255, 58, 58, 0.3), 0 3px 10px rgba(0, 0, 0, 0.45); }
+  to { box-shadow: 0 0 22px rgba(255, 58, 58, 0.72), 0 3px 10px rgba(0, 0, 0, 0.5); }
+}
+
+/* ---------- Hero AC Odyssey Console Announcement Banner ---------- */
+#console-announce {
+  --ca-accent: #f2c94c;
+  --ca-accent-2: #ffe8a3;
+  --ca-glow: rgba(242, 201, 76, 0.42);
+  --ca-veil: rgba(18, 14, 12, 0.82);
+  position: absolute;
+  top: clamp(92px, 14vh, 152px);
+  left: 50%;
+  transform: translate(-50%, -10px) scale(0.97);
+  z-index: 8;
+  width: min(680px, calc(100vw - 40px));
+  padding: 18px 34px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), top 0.25s ease;
+}
+body:has(#bossbar:not([hidden])) #console-announce {
+  top: clamp(148px, 19vh, 204px);
+}
+#console-announce.on {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+#console-announce.out {
+  opacity: 0;
+  transform: translate(-50%, -8px) scale(0.985);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+#console-announce[hidden] {
+  display: none;
+}
+
+/* Soft feathered atmospheric vignette behind the banner (no clunky hard box) */
+#console-announce::before {
+  content: '';
+  position: absolute;
+  inset: -6px -24px;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 68% 72% at 50% 50%, var(--ca-veil) 0%, rgba(14, 11, 10, 0.54) 55%, transparent 100%),
+    linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--ca-accent) 9%, transparent) 50%, transparent 100%);
+  pointer-events: none;
+}
+
+/* Subtle diagonal metallic shimmer sweep for victory / discovery banners */
+#console-announce .ca-shimmer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+}
+#console-announce.shimmer.on .ca-shimmer {
+  opacity: 1;
+}
+#console-announce.shimmer.on .ca-shimmer::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  left: -35%;
+  width: 36%;
+  height: 140%;
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 250, 224, 0.22) 50%, transparent 100%);
+  transform: skewX(-18deg);
+  animation: ca-sweep 1.35s cubic-bezier(0.16, 1, 0.3, 1) 0.18s 1 both;
+}
+@keyframes ca-sweep {
+  from { left: -40%; opacity: 0; }
+  20% { opacity: 1; }
+  to { left: 120%; opacity: 0; }
+}
+
+/* Top ornamental bar: symmetrical filigree lines + diamond finials flanking the central crest */
+.ca-ornament {
+  width: min(460px, 86%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.ca-rule {
+  position: relative;
+  flex: 1;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--ca-accent));
+  transform: scaleX(0);
+  transform-origin: right center;
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
+}
+.ca-rule.right {
+  background: linear-gradient(90deg, var(--ca-accent), transparent);
+  transform-origin: left center;
+}
+#console-announce.on .ca-rule {
+  transform: scaleX(1);
+}
+.ca-rule::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  transform: translateY(-50%) rotate(45deg);
+  background: var(--ca-accent-2);
+  box-shadow: 0 0 8px var(--ca-glow);
+}
+.ca-rule.right::after {
+  right: auto;
+  left: -2px;
+}
+
+/* Central crest medallion */
+.ca-emblem {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ca-accent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--ca-accent) 20%, rgba(16, 13, 11, 0.92)), rgba(16, 13, 11, 0.65) 72%, transparent 100%);
+  border: 1.5px solid color-mix(in srgb, var(--ca-accent) 68%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 18px var(--ca-glow), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transform: scale(0.72);
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#console-announce.on .ca-emblem {
+  transform: scale(1);
+}
+.ca-emblem svg {
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.75));
+}
+
+/* Tracked uppercase category eyebrow */
+.ca-eyebrow {
+  font-size: clamp(10.5px, 1.3vw, 12.5px);
+  font-weight: 900;
+  letter-spacing: 3.2px;
+  text-transform: uppercase;
+  color: var(--ca-accent);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9), 0 0 14px var(--ca-glow);
+  margin-bottom: 2px;
+}
+
+/* Sculpted AC Odyssey-style hero title with gentle breathing letter-spacing bloom */
+.ca-title {
+  margin: 0;
+  font-size: clamp(22px, 3.2vw, 36px);
+  font-weight: 900;
+  line-height: 1.12;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #fffaf0;
+  background: linear-gradient(180deg, #ffffff 18%, var(--ca-accent-2) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.92)) drop-shadow(0 0 18px var(--ca-glow));
+  transition: letter-spacing 0.85s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#console-announce.on .ca-title {
+  letter-spacing: 0.085em;
+}
+
+/* Bottom filigree hairline */
+.ca-foot-rule {
+  width: min(320px, 68%);
+  height: 1px;
+  margin: 7px 0 6px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ca-accent) 80%, transparent) 50%, transparent);
+  transform: scaleX(0);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.14s;
+}
+#console-announce.on .ca-foot-rule {
+  transform: scaleX(1);
+}
+
+/* Subtitle metadata line */
+.ca-subtitle {
+  font-size: clamp(12.5px, 1.5vw, 15px);
+  font-weight: 700;
+  letter-spacing: 0.45px;
+  color: rgba(255, 246, 227, 0.94);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+  max-width: 560px;
+}
+.ca-subtitle:empty {
+  display: none;
+}
+
+/* Structured reward / threat pills beneath the subtitle */
+.ca-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ca-chips:empty {
+  display: none;
+}
+.ca-chip {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.45px;
+  color: var(--ca-accent-2);
+  background: color-mix(in srgb, var(--ca-accent) 16%, rgba(16, 12, 10, 0.82));
+  border: 1px solid color-mix(in srgb, var(--ca-accent) 48%, transparent);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+/* ---------- Theme Palettes (Legendary, Mythical, Abomination, Absolute, Mercenary, Guild, Restricted, Region, Sanctuary) ---------- */
+#console-announce[data-theme='legendary'] {
+  --ca-accent: #f2c94c;
+  --ca-accent-2: #fff0b8;
+  --ca-glow: rgba(242, 201, 76, 0.56);
+  --ca-veil: rgba(34, 22, 10, 0.86);
+}
+#console-announce[data-theme='mythical'] {
+  --ca-accent: #c58bff;
+  --ca-accent-2: #f1dcff;
+  --ca-glow: rgba(197, 139, 255, 0.6);
+  --ca-veil: rgba(28, 12, 42, 0.88);
+}
+#console-announce[data-theme='abomination'] {
+  --ca-accent: #ff4572;
+  --ca-accent-2: #ffd0dc;
+  --ca-glow: rgba(255, 69, 114, 0.62);
+  --ca-veil: rgba(44, 8, 22, 0.9);
+}
+#console-announce[data-theme='absolute'] {
+  --ca-accent: #ffd966;
+  --ca-accent-2: #ffffff;
+  --ca-glow: rgba(255, 220, 110, 0.78);
+  --ca-veil: rgba(34, 24, 14, 0.92);
+}
+#console-announce[data-theme='mercenary'] {
+  --ca-accent: #f26444;
+  --ca-accent-2: #ffdfb8;
+  --ca-glow: rgba(242, 100, 68, 0.58);
+  --ca-veil: rgba(42, 14, 12, 0.88);
+}
+#console-announce[data-theme='guild'] {
+  --ca-accent: #68b4ff;
+  --ca-accent-2: #e2f1ff;
+  --ca-glow: rgba(104, 180, 255, 0.55);
+  --ca-veil: rgba(12, 22, 42, 0.88);
+}
+#console-announce[data-theme='restricted'] {
+  --ca-accent: #ff4242;
+  --ca-accent-2: #ffd6d6;
+  --ca-glow: rgba(255, 66, 66, 0.6);
+  --ca-veil: rgba(48, 10, 12, 0.88);
+}
+#console-announce[data-theme='fortress'] {
+  --ca-accent: #f0944d;
+  --ca-accent-2: #ffe5cc;
+  --ca-glow: rgba(240, 148, 77, 0.48);
+  --ca-veil: rgba(36, 18, 12, 0.86);
+}
+#console-announce[data-theme='territory'] {
+  --ca-accent: #ff9c42;
+  --ca-accent-2: #ffe8c8;
+  --ca-glow: rgba(255, 156, 66, 0.52);
+  --ca-veil: rgba(38, 18, 10, 0.86);
+}
+#console-announce[data-theme='discover'] {
+  --ca-accent: #f4d06f;
+  --ca-accent-2: #fff4d4;
+  --ca-glow: rgba(244, 208, 111, 0.48);
+  --ca-veil: rgba(24, 20, 14, 0.84);
+}
+#console-announce[data-theme='region'] {
+  --ca-accent: #d9c298;
+  --ca-accent-2: #fff6e3;
+  --ca-glow: rgba(217, 194, 152, 0.34);
+  --ca-veil: rgba(22, 18, 15, 0.78);
+}
+#console-announce[data-theme='settlement'] {
+  --ca-accent: #9be07a;
+  --ca-accent-2: #e5fad9;
+  --ca-glow: rgba(155, 224, 122, 0.4);
+  --ca-veil: rgba(16, 28, 18, 0.82);
+}
+#console-announce[data-theme='sanctuary'] {
+  --ca-accent: #ffe07d;
+  --ca-accent-2: #fff8de;
+  --ca-glow: rgba(255, 224, 125, 0.52);
+  --ca-veil: rgba(28, 22, 14, 0.86);
+}
+#console-announce[data-theme='landmark'] {
+  --ca-accent: #8ad6e8;
+  --ca-accent-2: #e2f7fc;
+  --ca-glow: rgba(138, 214, 232, 0.42);
+  --ca-veil: rgba(14, 24, 30, 0.82);
+}
+
+/* ---------- Touch / Mobile Compact Layout ---------- */
+@media (pointer: coarse) {
+  #zone-strip {
+    top: calc(40 * var(--u));
+    padding: 2px 10px 2px 7px;
+    gap: 5px;
+    max-width: min(360px, 56vw);
+  }
+  body:has(#bossbar:not([hidden])) #zone-strip {
+    top: calc(108 * var(--u));
+  }
+  #zone-strip .zs-icon { width: 13px; height: 13px; }
+  #zone-strip .zs-label { font-size: 9px; letter-spacing: 0.9px; }
+  #zone-strip .zs-detail { font-size: 10px; }
+
+  #console-announce {
+    top: calc(74 * var(--u));
+    width: min(440px, 74vw);
+    padding: 10px 18px 10px;
+  }
+  body:has(#bossbar:not([hidden])) #console-announce {
+    top: calc(128 * var(--u));
+  }
+  .ca-emblem { width: 30px; height: 30px; }
+  .ca-emblem svg { width: 18px; height: 18px; }
+  .ca-eyebrow { font-size: 9.5px; letter-spacing: 2px; }
+  .ca-title { font-size: clamp(16px, 3.2vw, 22px); }
+  .ca-subtitle { font-size: 11px; }
+  .ca-chip { font-size: 9.5px; padding: 1px 7px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #zone-strip, #console-announce, .ca-rule, .ca-emblem, .ca-title, .ca-foot-rule {
+    transition: none;
+    animation: none;
+  }
+  #console-announce.shimmer.on .ca-shimmer::after {
+    animation: none;
+  }
+}

@@ -593,6 +593,28 @@ export function buildItemModels(world) {
   m.set('sss_celestial_staff', staffVox(0x2a0814, 0xff3a6a, 0xfff2a8, 0xffffff));
   m.set('ex_blade', bladeVox(0xf2c94c, 0xf4d8ff, 0xf4d8ff, 0xffffff));
   m.set('ex_staff', staffVox(0xf2c94c, 0xf4d8ff, 0xc890ff, 0xffffff));
+  /**
+   * 3D voxel models for all 12 Dungeon-Exclusive Weapons (Tiers I–VI).
+   *
+   * How: Constructs distinct blade, wand/scepter/staff, recurve bow, and heavy arbalest silhouettes
+   * in tier-matched palettes (iron/ember, silver/moonlight, gilded gold, obsidian crimson, abyssal
+   * violet, and cataclysmic starlight-gold).
+   * Why: Every item in `ITEMS` needs a voxel model for 3D held rendering and automatic HUD/inventory icons.
+   * Benefits:
+   * - Visually distinguishes dungeon clear trophies from standard craftable or guild-rank gear.
+   */
+  m.set('delver_fang', new Vox().box(1, 0, 1, 1, 3, 1, 0x4a3220).box(0, 4, 1, 2, 4, 1, 0x9aa1a8).box(1, 5, 1, 1, 12, 1, 0xcfd7e0).set(1, 13, 1, 0x7fe9f5).build(0.1));
+  m.set('crypt_wand', new Vox().box(1, 0, 1, 1, 10, 1, 0x3b2c2a).box(0, 11, 0, 2, 12, 2, 0xd9642c).set(1, 13, 1, 0xffe27a).build(0.1));
+  m.set('silver_reaver', bladeVox(0x2f343d, 0xdfe6ee, 0xc6d8ea, 0xffffff));
+  m.set('moonvault_bow', new Vox().box(0, 2, 0, 0, 11, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x7a8ca8).box(2, 3, 0, 3, 9, 0, 0xb8d4f0).box(1, 10, 0, 2, 12, 0, 0x7a8ca8).set(3, 6, 1, 0xffffff).build(0.1));
+  m.set('gilded_executioner', new Vox().box(1, 0, 1, 1, 3, 1, 0x4a2a1a).box(-2, 4, 1, 4, 4, 1, 0xf2c94c).box(0, 5, 1, 2, 14, 1, 0xe8b83a).box(1, 6, 1, 1, 15, 1, 0xfff2a8).set(1, 16, 1, 0xffffff).build(0.1));
+  m.set('aurelia_scepter', staffVox(0x5c3a20, 0xf2c94c, 0xffe27a, 0xffffff));
+  m.set('obsidian_cleaver', new Vox().box(1, 0, 1, 1, 4, 1, 0x2b2430).box(-1, 4, 1, 3, 5, 1, 0xd93a4a).box(0, 6, 1, 2, 15, 1, 0x26202e).box(2, 8, 1, 3, 14, 1, 0xff5a3a).set(1, 16, 1, 0xffb02e).build(0.1));
+  m.set('dreadvault_crossbow', new Vox().box(1, 0, 1, 1, 11, 1, 0x2a2430).box(-3, 9, 1, 5, 10, 1, 0x5c5068).box(-4, 8, 1, -3, 9, 1, 0xd93a4a).box(5, 8, 1, 6, 9, 1, 0xd93a4a).box(1, 6, 2, 1, 12, 2, 0xff8a3a).build(0.1));
+  m.set('abyss_reaper', new Vox().box(1, 0, 1, 1, 13, 1, 0x221633).box(1, 13, 1, 6, 14, 1, 0x6a3fd9).box(5, 10, 1, 7, 13, 1, 0x9a6fe0).set(7, 9, 1, 0xf4d8ff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).build(0.1));
+  m.set('voidheart_grimoire', staffVox(0x1f1430, 0x9a6fe0, 0x5a28b8, 0xe4c6ff));
+  m.set('cataclysm_greatsword', new Vox().box(1, 0, 1, 1, 4, 1, 0x2a1428).box(-3, 4, 1, 5, 5, 1, 0xf2c94c).box(0, 6, 1, 2, 16, 1, 0xff3a6a).box(1, 7, 1, 1, 17, 1, 0xfff2a8).set(1, 18, 1, 0xffffff).build(0.1));
+  m.set('chronicle_staff', staffVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff));
   // Craftable OP Relic Tools & Mythic Apex Weapons
   m.set('vein_breaker', new Vox().box(1, 0, 1, 1, 11, 1, 0x4a2a1a).box(-3, 11, 1, 5, 12, 1, 0x7fe9f5).box(-4, 10, 1, -3, 11, 1, 0xff8a3a).box(5, 10, 1, 6, 11, 1, 0xff8a3a).box(0, 11, 0, 2, 13, 2, 0xf2c94c).set(1, 14, 1, 0xffffff).build(0.1));
   m.set('world_feller', new Vox().box(1, 0, 1, 1, 12, 1, 0x4a2a1a).box(2, 9, 1, 5, 13, 1, 0xff7a2a).box(5, 8, 1, 6, 14, 1, 0xffd24a).box(-2, 10, 1, 0, 12, 1, 0xf2c94c).box(0, 10, 0, 2, 12, 2, 0x3a3f46).build(0.1));

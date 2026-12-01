@@ -36,6 +36,27 @@ export function addFieldModels(m) {
     .box(1,2,1,3,3,2,0xb06342).set(0,5,1,0x78a496).build(0.19));
   m.set('rock_iron',oreBase().box(-3,2,-2,2,3,-1,0x785750).box(-2,4,-2,1,4,-1,0xbab3a9)
     .box(-1,2,0,3,2,2,0x875c50).box(0,3,0,2,3,2,0xb2acaa).build(0.21));
+  /**
+   * Cave- and dungeon-exclusive Silver & Gold ore outcrop voxel models, plus the ancient Dungeon Gate monolith.
+   *
+   * How: Builds gleaming silver (`0xdfe6ee`/`0xffffff`) and gold (`0xf2c94c`/`0xffe27a`) ore chunks on
+   * `oreBase()`, and a carved dark-stone portal arch (`dungeon_gate`) with glowing arcane portal energy.
+   * Why: Makes cave-exclusive precious ores visually distinct from iron/copper and gives every world
+   * dungeon an iconic, readable entrance silhouette.
+   * Benefits:
+   * - Reuses the existing voxel builder (`Vox`) so chunks and icons render automatically with zero extra shaders.
+   */
+  m.set('rock_silver',oreBase().box(-3,2,-1,-1,4,1,0xc6d0dc).box(-1,3,-2,1,5,0,0xdfe6ee)
+    .box(1,2,1,3,3,2,0xb8c4d4).set(0,5,0,0xffffff).set(-2,4,0,0xffffff).build(0.2));
+  m.set('rock_gold',oreBase().box(-3,2,-2,-1,3,0,0xd9a82a).box(-1,3,-1,1,5,1,0xf2c94c)
+    .box(1,2,1,3,4,2,0xe6b83a).set(0,5,0,0xfff2a8).set(2,4,1,0xffe27a).build(0.2));
+  m.set('dungeon_gate',new Vox()
+    .box(-5,0,-3,5,1,3,0x3a3d47)
+    .box(-5,2,-2,-3,13,2,0x4c505e).box(3,2,-2,5,13,2,0x4c505e)
+    .box(-5,13,-2,5,15,2,0x3a3d47).box(-3,15,-1,3,16,1,0x5a5f70)
+    .box(-2,2,0,2,12,0,0x5c34a6).box(-1,3,0,1,11,0,0x9a6fe0).box(0,5,0,0,9,0,0xe4c6ff)
+    .set(-4,11,2,0xf2c94c).set(4,11,2,0xf2c94c).set(0,15,2,0x7fe9f5)
+    .build(0.22));
   m.set('rock_rime',oreBase().box(-2,1,-1,-1,6,0,0x94d6e8).box(-1,7,0,-1,8,0,0xd1f8ff)
     .box(1,1,1,2,3,2,0x70b4d3).set(2,4,1,0xbbe8f3).build(0.19));
   m.set('rock_ember',oreBase().box(-3,2,-2,-1,4,0,shale).box(0,2,-1,1,6,0,0x7c4343)

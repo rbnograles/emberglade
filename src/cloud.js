@@ -1,4 +1,7 @@
 import { summarise } from './game/summary.js';
+import { writeSave } from './game/save.js';
+import { extractPreferences } from './game/cloud-sync.js';
+import { settings } from './settings.js';
 
 // Optional cloud storage in the owner's Supabase project. It does nothing at all unless the two
 // settings below are present when the game is built; the game then plays exactly as before, from
@@ -146,25 +149,132 @@ export async function signOut() {
   await connect();
 }
 
-// Store the latest copy of this world and its progress row.
-// auto: one of the game's own periodic saves, which wait while a choice between worlds is pending.
+let pendingSyncTimer = null;
+let pendingSyncArgs = null;
+
+/**
+ * Stores the latest copy of this world (including skill bar slots, ordered equipped titles, and
+ * UI arrangement preferences) and its progress row in Supabase.
+ *
+ * How: Serializes the game, attaches `savedAt` and `preferences` (`skillDigits`, `titleView`),
+ * upserts `public.saves` and `public.players` for `(cloud.userId, slot)`, and stamps the same
+ * `savedAt` locally so cross-device timestamp checks recognize both copies as synchronized.
+ * Why: Persists skill bar and title arrangements directly into the database alongside world state
+ * so switching devices automatically picks up the latest configuration.
+ * Benefits:
+ * - Zero schema changes required (stored in existing `public.saves.data` JSONB).
+ * - Prevents false conflict/pull loops by matching local and remote timestamps to the millisecond.
+ *
+ * @param {Object} game - Live `Game` instance.
+ * @param {number} slot - World slot (1–3).
+ * @param {boolean} [auto=false] - When true, skips while `cloud.hold` is awaiting conflict choice.
+ * @returns {Promise<boolean>} True if saved to Supabase successfully.
+ */
 export async function syncWorld(game, slot, auto = false) {
   if (!cloud.enabled || (auto && cloud.hold)) return false;
-  const save = game.serialize(), stats = summarise(game), updated_at = new Date().toISOString();
+  if (pendingSyncTimer) {
+    clearTimeout(pendingSyncTimer);
+    pendingSyncTimer = null;
+    pendingSyncArgs = null;
+  }
+  const savedAt = Date.now();
+  const updated_at = new Date(savedAt).toISOString();
+  const save = { ...game.serialize(), savedAt, preferences: extractPreferences(settings) };
+  const stats = summarise(game);
+  say('Saving to the cloud…');
   const saved = await attempt('Saving to the cloud', (c) =>
     c.from('saves').upsert({ user_id: cloud.userId, slot, data: save, day: stats.day, level: stats.level, updated_at }, { onConflict: 'user_id,slot' }));
   if (!saved) return false;
+  writeSave(game, slot, savedAt);
   await attempt('Recording progress', (c) =>
     c.from('players').upsert({ user_id: cloud.userId, slot, ...stats, updated_at }, { onConflict: 'user_id,slot' }));
-  cloud.lastSync = new Date();
+  cloud.lastSync = new Date(savedAt);
   say('Saved to the cloud at ' + cloud.lastSync.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
   return true;
 }
 
-// The stored copy of a world slot, or null when there is none (or no cloud).
+/**
+ * Schedules a debounced cloud database sync after rapid arrangement edits (skill bar slots,
+ * title equips/reorders, Equip All, or preference toggles).
+ *
+ * How: Resets an internal timer (`delayMs`, default 800 ms) so rapid multi-click edits coalesce
+ * into a single Supabase upsert while keeping the local save instantaneous.
+ * Why: Avoids waiting up to 3 minutes for the periodic autosave while also preventing rate-limit
+ * bursts when dragging multiple skill slots or clicking title arrows.
+ * Benefits:
+ * - Near-instant DB persistence (~0.8 s after last edit) so switching devices always sees changes.
+ * - Minimal database write volume even during heavy loadout tinkering.
+ *
+ * @param {Object} game - Live `Game` instance.
+ * @param {number} slot - World slot (1–3).
+ * @param {number} [delayMs=800] - Debounce window in milliseconds.
+ */
+export function scheduleCloudSync(game, slot, delayMs = 800) {
+  if (!cloud.enabled || cloud.hold) return;
+  pendingSyncArgs = { game, slot };
+  if (pendingSyncTimer) clearTimeout(pendingSyncTimer);
+  pendingSyncTimer = setTimeout(() => {
+    const args = pendingSyncArgs;
+    pendingSyncTimer = null;
+    pendingSyncArgs = null;
+    if (args) syncWorld(args.game, args.slot, true);
+  }, delayMs);
+}
+
+/**
+ * Immediately flushes any queued debounced cloud sync (e.g. on pause, tab hide, or page exit).
+ *
+ * How: Clears the pending timer and invokes `syncWorld` synchronously if an edit was queued.
+ * Why: Ensures that rearranging skill slots or titles and immediately closing the browser tab
+ * still persists the new arrangement to Supabase before the session ends.
+ * Benefits:
+ * - Eliminates the race window between clicking "Equip All" / assigning a skill and switching devices.
+ *
+ * @returns {Promise<boolean>} Resolves true if a pending sync was flushed and succeeded.
+ */
+export function flushCloudSync() {
+  if (!pendingSyncArgs) return Promise.resolve(false);
+  const args = pendingSyncArgs;
+  if (pendingSyncTimer) {
+    clearTimeout(pendingSyncTimer);
+    pendingSyncTimer = null;
+  }
+  pendingSyncArgs = null;
+  return syncWorld(args.game, args.slot, true);
+}
+
+/**
+ * Fetches the stored copy of a single world slot from Supabase for the active account/guest.
+ *
+ * How: Queries `public.saves` filtered by `user_id` and `slot` with `.maybeSingle()`.
+ * Why: Used by manual cloud download and conflict checks.
+ * Benefits:
+ * - Explicitly targets the `(user_id, slot)` primary key for fast lookups.
+ *
+ * @param {number} slot - World slot (1–3).
+ * @returns {Promise<{ data: Object, day: number, level: number, updated_at: string }|null>}
+ */
 export async function fetchWorld(slot) {
-  const row = await attempt('Loading from the cloud', (c) => c.from('saves').select('data, day, level, updated_at').eq('slot', slot).maybeSingle());
+  const row = await attempt('Loading from the cloud', (c) =>
+    c.from('saves').select('data, day, level, updated_at').eq('user_id', cloud.userId).eq('slot', slot).maybeSingle());
   return row && row !== true ? row : null;
+}
+
+/**
+ * Fetches all saved world slots (1–3) for the signed-in account/guest from Supabase.
+ *
+ * How: Queries `public.saves` for `user_id = cloud.userId` ordered by `slot` ascending.
+ * Why: Enables cross-device login and startup auto-sync to synchronize all three world slots at
+ * once rather than only inspecting slot 1.
+ * Benefits:
+ * - Logging in on a phone or second PC immediately populates all worlds, skill bars, and titles.
+ *
+ * @returns {Promise<Array<{ slot: number, data: Object, day: number, level: number, updated_at: string }>>}
+ */
+export async function fetchAllWorlds() {
+  const rows = await attempt('Loading worlds from the cloud', (c) =>
+    c.from('saves').select('slot, data, day, level, updated_at').eq('user_id', cloud.userId).order('slot', { ascending: true }));
+  return Array.isArray(rows) ? rows : [];
 }
 
 // Add a line to the milestone log.
@@ -173,7 +283,18 @@ export function logEvent(type, detail = {}, slot = 1) {
   attempt('Logging', (c) => c.from('events').insert({ user_id: cloud.userId, slot, type, detail }));
 }
 
-// Sign in early, so the status line is right by the time the menu is looked at.
+/**
+ * Initiates the Supabase connection early and returns a promise resolving to the connected client
+ * (or `null` when cloud is disabled or unreachable).
+ *
+ * How: Calls `connect()` immediately when `cloud.enabled` is true.
+ * Why: Allows `main.js` to await initial session adoption and trigger cross-device auto-sync as
+ * soon as an already-signed-in account connects.
+ * Benefits:
+ * - Returning sessions on secondary devices auto-sync seamlessly without needing to log out and back in.
+ *
+ * @returns {Promise<Object|null>}
+ */
 export function startCloud() {
-  if (cloud.enabled) connect();
+  return cloud.enabled ? connect() : Promise.resolve(null);
 }

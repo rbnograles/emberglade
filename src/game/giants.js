@@ -111,15 +111,19 @@ export function tickGiantTremor(g, e, moved, dt) {
 }
 
 /**
- * Breaks the landscape around a giant creature's attack impact point, flattening wild growth and carving craters.
+ * Applies the impact feedback of a giant creature's attack (flattening wild growth, splash shockwave,
+ * and camera/audio tremor) WITHOUT carving craters or altering terrain height/shape.
  *
- * How: Computes an impact radius from the giant's `size`, iterates over tiles within the radius using `craterReach`,
- * crushes wild growth (`g.crush`) in the impact zone, cuts terrain blocks (`g.cutGround`) on non-spared tiles
- * (`!g.sparedGround`), and emits a `'tremor'` event with `source: 'giant_attack'` when within `TREMOR_RANGE`.
- * Why: Giant melee slams and ranged blasts carry immense force and should visibly scar natural terrain while
- * respecting settlements, water, lava, and player-built structures via `sparedGround`.
- * Benefits: Reuses the engine's existing `crush`, `sparedGround`, and `cutGround` primitives for safe, persistent
- * voxel terrain deformation and unified camera/audio/particle feedback.
+ * How: Computes an impact radius from the giant's `size`, crushes wild growth (`g.crush`) in the
+ * impact zone, applies splash shockwave damage (`shake`) when `splash` is true, and emits a `'tremor'`
+ * event with `source: 'giant_attack'` when within `TREMOR_RANGE`. Terrain blocks (`cutGround`) are
+ * intentionally untouched so boss fights never gouge deep pits or deform the ground.
+ * Why: Deeply altered boss craters made arena footing awkward and ruined surrounding terrain shapes;
+ * keeping tremors, splash, and foliage crushing preserves visceral boss weight while keeping the
+ * landscape playable and intact.
+ * Benefits:
+ * - Zero permanent terrain gouging or deep pits during long boss fights.
+ * - Retains full camera shake, audio rumble, particle burst, and foliage impact feedback.
  *
  * @param {import('./game.js').Game} g - Active game instance.
  * @param {{ kind: string, x: number, y: number, z: number }} e - Attacking giant creature.
@@ -127,13 +131,13 @@ export function tickGiantTremor(g, e, moved, dt) {
  * @param {number} y - Impact world Y coordinate.
  * @param {number} z - Impact world Z coordinate.
  * @param {number} [radiusScale=1] - Optional multiplier for impact radius (e.g. smaller for ranged projectiles).
- * @param {boolean} [splash=false] - The blow struck someone or something other than the player, who is thrown if in the crater.
- * @returns {boolean} True if any ground block or wild growth was broken.
+ * @param {boolean} [splash=false] - The blow struck someone or something other than the player, who is thrown if in the blast.
+ * @returns {boolean} True if any wild growth was flattened.
  */
 export function giantAttackBreakLandscape(g, e, x, y, z, radiusScale = 1, splash = false) {
   const spec = ENEMY_KINDS[e?.kind];
   const size = spec?.size ?? 1.5;
-  const R = Math.min(2.8, Math.max(1.2, 0.85 * size)) * radiusScale, body = e?.kind ? bodyOf(e.kind) : 0;
+  const R = Math.min(2.8, Math.max(1.2, 0.85 * size)) * radiusScale;
   let broken = false;
   for (let tz = Math.floor(z - R); tz <= Math.floor(z + R); tz++) {
     for (let tx = Math.floor(x - R); tx <= Math.floor(x + R); tx++) {
@@ -144,12 +148,6 @@ export function giantAttackBreakLandscape(g, e, x, y, z, radiusScale = 1, splash
       if (base < y + reach && base + 3 > y - reach) {
         if (g.crush(tx, tz)) broken = true;
       }
-      // never the ground under its own feet: a giant does not dig itself in, blow after blow
-      if (e && Math.hypot(tx + 0.5 - e.x, tz + 0.5 - e.z) < body) continue;
-      if (g.sparedGround(tx, tz)) continue;
-      const lo = Math.round((y - reach * 0.65) / BLOCK) * BLOCK;
-      const hi = Math.round((y + reach) / BLOCK) * BLOCK;
-      if (g.cutGround(tx, tz, lo, hi, true)) broken = true; // a shore it breaks lets the water in
     }
   }
   if (splash && e?.kind) shake(g, e, x, y, z, R + 0.5, SPLASH_SHARE);
@@ -232,37 +230,37 @@ export function shake(g, e, x, y, z, reach, share) {
   return Math.max(0, amount);
 }
 
-// A giant on the rampage flattens the country in front of it: every tree, rock and bush that grew there,
-// across its body and SWATH either side, falls (to grow back on its days), and ground rising more than
-// KNEE over its feet, a bank, a hillside or a cliff however tall, is smashed down to its knees, so that
-// it tears its way through rather than climbing. A shore it breaks below the waterline lets the water
-// in. Settlements and anything built are spared (sparedGround). Its hands come down on what it breaks,
-// and the rock it brings down hurts whoever stands by it, at most once every DEBRIS_EVERY. (ux, uz): the
-// way it is going. Returns whether anything broke.
+/**
+ * Flattens wild trees, rocks, and bushes in front of a rampaging giant WITHOUT altering terrain height or shape.
+ *
+ * How: Scans tiles ahead of the giant within `bodyOf(e.kind) + SWATH` along heading `(ux, uz)` and
+ * crushes natural obstacles (`natural(g, tx, tz, o) && g.crush(tx, tz)`). Ground elevation blocks
+ * (`cutGround`) are never cut, preventing bosses from slicing cliffs, digging channels, or flooding shores.
+ * Why: Keeps rampaging bosses able to smash cleanly through forest obstacles without leaving deep
+ * excavated scars or impassable terrain pits behind.
+ * Benefits:
+ * - Preserves natural hills, shores, and boss arena terrain geometry permanently.
+ * - Still knocks down trees/rocks in a charging giant's swath (which regrow normally).
+ *
+ * @param {import('./game.js').Game} g - Active game instance.
+ * @param {Object} e - Rampaging giant entity.
+ * @param {number} ux - Unit movement X direction.
+ * @param {number} uz - Unit movement Z direction.
+ * @returns {boolean} True if any natural obstacle was crushed.
+ */
 export function rampage(g, e, ux, uz) {
-  const r = bodyOf(e.kind) + SWATH, tall = heightOfKind(e.kind), knee = Math.ceil((e.y + KNEE) / BLOCK - 1e-9) * BLOCK;
-  let broken = false, cut = null;
+  const r = bodyOf(e.kind) + SWATH, tall = heightOfKind(e.kind);
+  let broken = false;
   for (let tz = Math.floor(e.z - r); tz <= Math.floor(e.z + r); tz++) {
     for (let tx = Math.floor(e.x - r); tx <= Math.floor(e.x + r); tx++) {
       const dx = tx + 0.5 - e.x, dz = tz + 0.5 - e.z, ahead = dx * ux + dz * uz;
-      if (Math.hypot(dx, dz) > r || ahead < -0.25) continue; // behind it, the way is flat already
+      if (Math.hypot(dx, dz) > r || ahead < -0.25) continue;
       const t = g.gen.tile(tx, tz), o = g.world.get(tx, tz);
-      const smash = ahead >= 0.2 && t.h > knee && !g.sparedGround(tx, tz);
-      // what grows within its reach, or on the ground it is about to bring down
-      if (o && (smash || (t.h + 3 > e.y && t.h < e.y + tall)) && natural(g, tx, tz, o) && g.crush(tx, tz)) broken = true;
-      if (smash && g.cutGround(tx, tz, knee, Math.ceil(t.h / BLOCK) * BLOCK, true)) {
-        const p = g.player, near = Math.hypot((p?.x ?? Infinity) - tx - 0.5, (p?.z ?? Infinity) - tz - 0.5);
-        if (!cut || near < cut.near) cut = { x: tx + 0.5, z: tz + 0.5, top: t.h, near };
-      }
+      if (o && t.h + 3 > e.y && t.h < e.y + tall && natural(g, tx, tz, o) && g.crush(tx, tz)) broken = true;
     }
   }
-  if (broken || cut) e.strike = Math.max(e.strike ?? 0, 0.35);
-  if (cut) {
-    if (!(e.debris > 0) && shake(g, e, cut.x, Math.min(g.player?.y ?? knee, cut.top), cut.z, DEBRIS_REACH, DEBRIS_SHARE) > 0) e.debris = DEBRIS_EVERY;
-    const p = g.player, dist = Math.hypot((p?.x ?? 0) - cut.x, (p?.z ?? 0) - cut.z), intensity = giantTremorIntensity(e, dist) * 0.8;
-    if (intensity > 0) g.emit('tremor', { source: 'giant_rampage', kind: e.kind, x: cut.x, y: knee, z: cut.z, distance: dist, intensity, broken: true });
-  }
-  return broken || !!cut;
+  if (broken) e.strike = Math.max(e.strike ?? 0, 0.35);
+  return broken;
 }
 
 // The piece it can bring down nearest in front of it, within its reach, as { x, z, natural }; or null.

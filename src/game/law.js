@@ -1,73 +1,391 @@
+/**
+ * Realm-wide law, wanted heat, 8-tier Bounty escalation (Levels 1–5 + 3 Extreme Decree Tiers 6–8),
+ * Trade Embargo, Guild Lockdown, and Exile Pardon Ransom resolution.
+ *
+ * How: Preserves per-settlement wanted stars (`1..5` via `MAX_HEAT`) in `this.wanted` while adding
+ * realm-wide `infamy` so combined outlaw notoriety climbs to `MAX_BOUNTY = 8`:
+ * - Levels 1–5: Standard Outlaw Bounty (1–5 hunters, normal coin fine, remote payoff allowed).
+ * - Level 6 (Blood Oath): 6 hunters, +25% DMG, +12% SPD, 2.0× ransom, Trade Embargo, Velaris-only payoff.
+ * - Level 7 (Crimson Purge): 7 hunters, +45% DMG, +20% SPD, -25% skill CD, 3.0× ransom, Trade Embargo,
+ *   Guild Board Lockdown, zero passive heat decay, Velaris-only payoff.
+ * - Level 8 (Apex Anathema): 8 apex hunters, +70% DMG, +28% SPD, -35% skill CD, 5.0× ransom,
+ *   Trade Embargo, Guild Lockdown, zero passive decay, 4s re-tracking, severe arrest penalty,
+ *   Velaris-only payoff.
+ * Why: Escalating beyond 5 helmets into 3 extreme Blood Decree tiers creates dramatic high-stakes
+ * consequences and gives the Great Exile Pardon City of Velaris a vital gameplay role.
+ * Benefits:
+ * - Preserves 100% of existing castle garrison escalation, `MAX_HEAT = 5`, and `garrison.test.js`.
+ * - Single source of truth (`BOUNTY_TIERS`) shared across `Mercenaries`, `Villagers`, `Guild`, HUD,
+ *   and the Velaris Pardon dialog.
+ *
+ * @module game/law
+ */
 import { RANKS } from './garrison.js';
+import { inExileSanctuary } from '../world/exile-city.js';
 
-// Breaking a castle puts you on its wanted list. Every piece brought down adds a star, and the more
-// stars, the more of the garrison comes after you (RANKS[rank].joins): soldiers and archers at one,
-// the elite at two, the knights at three (when the towers turn on you too), the king himself at four.
-// Out of their sight the stars fall away one at a time; or pay the fine to any of its soldiers (F
-// beside one). Saving the castle from a disaster wipes the slate clean (disasters.js).
-export const MAX_HEAT = 5;
-export const CALM_PER_STAR = 45; // seconds out of sight of its soldiers to lose one star
-export const FINE_PER_STAR = 40; // coins
-export const SEEN = 24; // tiles: a soldier after you this close keeps you wanted (an archer, within its own sight)
-export const TOWERS_AT = 3; // stars at which the weapons on the towers turn on you too
+export const MAX_HEAT = 5; // per-settlement wanted star cap
+export const MAX_BOUNTY = 8; // 5 standard crimson helmets + 3 extreme decree tiers (6, 7, 8)
+export const EXTREME_AT = 6; // bounty level where Extreme Penalties & severe ransom surcharges begin
+export const CALM_PER_STAR = 45; // seconds out of sight of soldiers & hunters to lose one star
+export const FINE_PER_STAR = 40; // base coins per wanted star / infamy point
+export const SEEN = 24; // tiles: a soldier or hunting mercenary this close keeps you wanted
+export const TOWERS_AT = 3; // stars at which a castle's tower weapons turn on you too
 const WARN_EVERY = 20; // seconds between warnings for blows that have not brought anything down yet
 
+/**
+ * Escalation table for Bounty Levels `0..8`, defining hunter multipliers, ransom surcharges,
+ * and extreme penalties (Trade Embargo, Guild Board Lockdown, Zero Decay, and Velaris-only pardon).
+ */
+export const BOUNTY_TIERS = Object.freeze({
+  0: { level: 0, label: 'Clean Slate', extreme: false, dmgMul: 1, speedMul: 1, cdMul: 1, ransomMul: 1, embargo: false, guildLock: false, noDecay: false, remotePay: false, retrackDelay: 8 },
+  1: { level: 1, label: 'Petty Outlaw', extreme: false, dmgMul: 1, speedMul: 1, cdMul: 1, ransomMul: 1, embargo: false, guildLock: false, noDecay: false, remotePay: false, retrackDelay: 8 },
+  2: { level: 2, label: 'Marked Fugitive', extreme: false, dmgMul: 1, speedMul: 1, cdMul: 1, ransomMul: 1, embargo: false, guildLock: false, noDecay: false, remotePay: false, retrackDelay: 8 },
+  3: { level: 3, label: 'Notorious Raider', extreme: false, dmgMul: 1, speedMul: 1, cdMul: 1, ransomMul: 1, embargo: false, guildLock: false, noDecay: false, remotePay: false, retrackDelay: 8 },
+  4: { level: 4, label: 'High Bounty', extreme: false, dmgMul: 1, speedMul: 1, cdMul: 1, ransomMul: 1, embargo: false, guildLock: false, noDecay: false, remotePay: false, retrackDelay: 8 },
+  5: { level: 5, label: 'Realm Most Wanted', extreme: false, dmgMul: 1, speedMul: 1, cdMul: 1, ransomMul: 1, embargo: false, guildLock: false, noDecay: false, remotePay: false, retrackDelay: 8 },
+  6: {
+    level: 6, label: 'BLOOD OATH', extreme: true,
+    dmgMul: 1.25, speedMul: 1.12, cdMul: 0.9, ransomMul: 2.0,
+    embargo: true, guildLock: false, noDecay: false, remotePay: false, retrackDelay: 6,
+    penaltyText: '6 hunters (+25% DMG, +12% SPD) · Trade Embargo · 2× Ransom · Must travel to City of Velaris',
+  },
+  7: {
+    level: 7, label: 'CRIMSON PURGE', extreme: true,
+    dmgMul: 1.45, speedMul: 1.2, cdMul: 0.75, ransomMul: 3.0,
+    embargo: true, guildLock: true, noDecay: true, remotePay: false, retrackDelay: 5,
+    penaltyText: '7 elite hunters (+45% DMG, +20% SPD, -25% CD) · Trade & Guild Lockdown · No Heat Decay · 3× Ransom at Velaris',
+  },
+  8: {
+    level: 8, label: 'APEX ANATHEMA', extreme: true,
+    dmgMul: 1.7, speedMul: 1.28, cdMul: 0.65, ransomMul: 5.0,
+    embargo: true, guildLock: true, noDecay: true, remotePay: false, retrackDelay: 4,
+    penaltyText: '8 apex legends (+70% DMG, +28% SPD, -35% CD) · Total Realm Lockout · No Decay · 5× Extreme Ransom at Velaris',
+  },
+});
+
 export class Law {
+  /**
+   * Initializes the Law manager, restoring any saved wanted entries and realm infamy.
+   *
+   * How: Supports both legacy array saves (`Array.isArray(saved)`) and extended `{ wanted, infamy }`
+   * payloads so older saves upgrade seamlessly with zero migration breakage.
+   * Why: Keeps `save.law` backward compatible while persisting Extreme Bounty `infamy` across reloads.
+   * Benefits:
+   * - Smooth upgrade path for existing saves and unit tests.
+   *
+   * @param {Object} game - Live `Game` instance.
+   * @param {Array<Object>|{ wanted?: Array<Object>, infamy?: number }} [saved] - Serialized law data.
+   */
   constructor(game, saved) {
     this.game = game;
-    this.wanted = new Map(); // castle key -> { key, name, heat, calm }
-    for (const w of Array.isArray(saved) ? saved : []) {
+    this.wanted = new Map();
+    const list = Array.isArray(saved) ? saved : Array.isArray(saved?.wanted) ? saved.wanted : [];
+    for (const w of list) {
       if (typeof w?.key !== 'string' || typeof w.name !== 'string' || !Number.isInteger(w.heat) || w.heat <= 0) continue;
-      this.wanted.set(w.key, { key: w.key, name: w.name, heat: Math.min(MAX_HEAT, w.heat), calm: Number.isFinite(w.calm) ? w.calm : 0 });
+      this.wanted.set(w.key, {
+        key: w.key,
+        name: w.name,
+        kind: typeof w.kind === 'string' ? w.kind : 'castle',
+        x: Number.isFinite(w.x) ? w.x : 0,
+        z: Number.isFinite(w.z) ? w.z : 0,
+        heat: Math.min(MAX_HEAT, w.heat),
+        calm: Number.isFinite(w.calm) ? w.calm : 0,
+        crime: typeof w.crime === 'string' ? w.crime : 'damage',
+      });
     }
+    this.infamy = Math.max(0, Math.min(MAX_BOUNTY, Math.floor(saved?.infamy ?? 0)));
     this.warned = 0;
   }
 
-  toJSON() { return [...this.wanted.values()].map(({ key, name, heat, calm }) => ({ key, name, heat, calm })); }
-
-  get list() { return [...this.wanted.values()]; }
-
-  heat(key) { return (key && this.wanted.get(key)?.heat) || 0; }
-
-  fine(key) { return FINE_PER_STAR * this.heat(key); }
-
-  // Is this one of a castle's garrison out to get the player, or anyone the player has struck and who
-  // has turned on them (Villagers.provoked)?
-  hostile(v) {
-    if (v?.angry > 0) return true;
-    const h = this.heat(v?.castle);
-    return h > 0 && (!!v.archer || h >= (RANKS[v.rank]?.joins ?? Infinity));
+  /**
+   * Serializes wanted entries and excess realm infamy for game saves.
+   *
+   * How: Returns a plain array when `this.infamy === 0` (preserving exact legacy format) or
+   * `{ wanted, infamy }` when extreme infamy is present.
+   * Why: Preserves compatibility with any code inspecting `save.law` as an array while persisting
+   * Extreme Bounty Levels 6–8 accurately.
+   * Benefits:
+   * - Compact save payloads with full Extreme Bounty persistence.
+   *
+   * @returns {Array<Object>|{ wanted: Array<Object>, infamy: number }}
+   */
+  toJSON() {
+    const wanted = [...this.wanted.values()].map(({ key, name, kind, x, z, heat, calm, crime }) => ({ key, name, kind, x, z, heat, calm, crime }));
+    return this.infamy > 0 ? { wanted, infamy: this.infamy } : wanted;
   }
 
-  // The player has wronged this castle: `stars` more, up to MAX_HEAT. Returns the stars now.
+  /** @returns {Array<Object>} Active wanted settlement entries. */
+  get list() { return [...this.wanted.values()]; }
+
+  /**
+   * Computes the player's global Bounty Level (`0..8`: 5 standard helmets + 3 Extreme Decrees).
+   *
+   * How: Sums active settlement heats plus excess realm `this.infamy` and clamps to `MAX_BOUNTY` (`8`).
+   * Why: Enables committing crimes across multiple towns or rampaging past 5 stars to escalate into
+   * Extreme Bounty Levels 6 (Blood Oath), 7 (Crimson Purge), and 8 (Apex Anathema).
+   * Benefits:
+   * - Unified global threat level driving hunter counts (`1..8`), audio mood, HUD helmets, and penalties.
+   *
+   * @returns {number} Integer bounty level between `0` and `MAX_BOUNTY`.
+   */
+  get bountyLevel() {
+    let total = this.infamy;
+    for (const w of this.wanted.values()) total += w.heat;
+    return Math.min(MAX_BOUNTY, total);
+  }
+
+  /** @returns {Object} Active penalty & multiplier descriptor from `BOUNTY_TIERS`. */
+  get tierMeta() { return BOUNTY_TIERS[this.bountyLevel] ?? BOUNTY_TIERS[0]; }
+
+  /** @returns {boolean} True when under an Extreme Bounty Decree (Level 6, 7, or 8). */
+  get isExtreme() { return this.bountyLevel >= EXTREME_AT; }
+
+  /** @returns {boolean} True when merchants refuse trade due to Blood Oath (Level 6+). */
+  get embargoed() { return !!this.tierMeta.embargo; }
+
+  /** @returns {boolean} True when Adventurers' Guild boards freeze contracts (Level 7+). */
+  get guildLocked() { return !!this.tierMeta.guildLock; }
+
+  /** @returns {boolean} True when passive heat decay is disabled (Level 7+). */
+  get decayLocked() { return !!this.tierMeta.noDecay; }
+
+  /** @returns {boolean} True when remote payoff is permitted (always false: player must travel to Velaris). */
+  get canPayRemotely() { return false; }
+
+  /**
+   * Checks whether the player is currently physically inside the Great Exile Pardon City of Velaris.
+   *
+   * How: Evaluates `inExileSanctuary(this.game.gen?.exileCity, player.x, player.z)`.
+   * Why: Full realm-wide bounty payoff & Exile Ransom payment are only valid once the player travels
+   * to the actual neutral fantasy castle-city of Velaris.
+   * Benefits:
+   * - Single source of truth shared between `payBounty()`, `payExileRansom()`, and the UI.
+   *
+   * @returns {boolean} True when the player is inside Velaris's Neutral Sanctuary perimeter.
+   */
+  get inVelarisSanctuary() {
+    const p = this.game.player;
+    return inExileSanctuary(this.game.gen?.exileCity, p.x, p.z);
+  }
+
+  /**
+   * Computes base coin fine across all wanted settlements plus infamy.
+   *
+   * @returns {number} Base fine before extreme ransom multipliers.
+   */
+  get totalFine() {
+    let sum = this.infamy * FINE_PER_STAR;
+    for (const w of this.wanted.values()) sum += this.fine(w.key);
+    return sum;
+  }
+
+  /**
+   * Computes the Exile Ransom required at the Great Exile Pardon City of Velaris to auto-clear
+   * EVERY bounty level (`1..8`), all wanted settlements, and all extreme decrees.
+   *
+   * How: For standard bounties (`1..5`), grants a 15% Sanctuary discount (`0.85×`) as a reward for
+   * visiting Velaris in person; for Extreme Bounty Levels `6`, `7`, and `8`, applies the severe
+   * `2.0×`, `3.0×`, and `5.0×` ransom surcharge defined in `BOUNTY_TIERS`.
+   * Why: Makes Extreme Bounty Levels financially punishing while keeping Velaris valuable even at
+   * lower bounty tiers.
+   * Benefits:
+   * - Single authoritative ransom price displayed at High Arbiter Morvain and in the Bounty Roster.
+   *
+   * @returns {number} Ransom cost in coins (`0` when no bounty is active).
+   */
+  get exileRansom() {
+    const base = this.totalFine;
+    if (base <= 0) return 0;
+    const mul = this.isExtreme ? this.tierMeta.ransomMul : 0.85;
+    return Math.max(10, Math.round(base * mul));
+  }
+
+  /** @param {string|null|undefined} key @returns {number} Wanted heat (`0..5`) for `key`. */
+  heat(key) { return (key && this.wanted.get(key)?.heat) || 0; }
+
+  /** @param {string} key @returns {number} Local settlement fine in coins. */
+  fine(key) { return FINE_PER_STAR * this.heat(key); }
+
+  /**
+   * Determines whether a villager, village militia, or castle garrison member is hostile.
+   *
+   * @param {Object|null} v - Villager or guard entity.
+   * @returns {boolean} True when `v` should attack the player.
+   */
+  hostile(v) {
+    if (v?.calm) return false;
+    if (v?.angry > 0) return true;
+    if (v?.castle) {
+      const h = this.heat(v.castle);
+      return h > 0 && (!!v.archer || h >= (RANKS[v.rank]?.joins ?? Infinity));
+    }
+    if (v?.guard && v?.place) return this.heat(v.place) > 0;
+    return false;
+  }
+
+  /**
+   * Registers a crime committed against a castle, village, or port, escalating wanted stars and
+   * realm-wide Extreme Bounty Levels (`6`, `7`, `8`).
+   *
+   * How: Increments settlement heat up to `MAX_HEAT` (`5`). If the settlement was ALREADY at
+   * `MAX_HEAT` (`5`), additional crimes spill into `this.infamy` so persistent outlaws escalate
+   * into Level 6 (Blood Oath), Level 7 (Crimson Purge), and Level 8 (Apex Anathema). Also triggers
+   * `game.mercenaries.onCrime(...)` and emits `'wanted'`.
+   * Why: Allows reaching Extreme Levels 6–8 either by terrorizing multiple towns OR by continuing
+   * a rampage at an already 5-star city/village, while keeping single-call `offend(st, MAX_HEAT+2)`
+   * strictly backwards compatible with `garrison.test.js`.
+   * Benefits:
+   * - Clean progression all the way to Level 8 without breaking existing castle tests.
+   *
+   * @param {Object} st - Settlement descriptor `{ key, name, kind, x, z }`.
+   * @param {number} [stars=1] - Wanted stars to add.
+   * @param {string} [why='damage'] - Crime reason.
+   * @returns {number} Updated settlement wanted heat (`1..5`).
+   */
   offend(st, stars = 1, why = 'damage') {
-    const g = this.game, was = this.wanted.get(st.key), heat = Math.min(MAX_HEAT, (was?.heat ?? 0) + stars);
-    this.wanted.set(st.key, { key: st.key, name: st.name, heat, calm: 0 });
-    if (!was) g.toast(`You are wanted by ${st.name}! Its soldiers will hunt you down`);
-    else if (heat > was.heat) g.toast(`${st.name} wants you more: ${'★'.repeat(heat)}`);
-    g.emit('wanted', { key: st.key, name: st.name, heat, why });
+    if (!st?.key) return 0;
+    const g = this.game;
+    const was = this.wanted.get(st.key);
+    const prevBounty = this.bountyLevel;
+    const prevHeat = was?.heat ?? 0;
+    const heat = Math.min(MAX_HEAT, prevHeat + stars);
+    // Repeat crimes against an already 5-star settlement spill over into realm-wide Extreme Infamy
+    if (prevHeat >= MAX_HEAT && stars > 0) {
+      this.infamy = Math.min(MAX_BOUNTY - MAX_HEAT, this.infamy + stars);
+    }
+    const kind = st.kind ?? was?.kind ?? 'castle';
+    const x = Number.isFinite(st.x) ? st.x : (was?.x ?? g.player.x);
+    const z = Number.isFinite(st.z) ? st.z : (was?.z ?? g.player.z);
+    const entry = { key: st.key, name: st.name ?? was?.name ?? 'Settlement', kind, x, z, heat, calm: 0, crime: why };
+    this.wanted.set(st.key, entry);
+    const defenders = kind === 'castle' ? 'Its soldiers' : kind === 'village' ? 'The village watch and bounty hunters' : 'Bounty hunters';
+    if (!was) g.toast(`You are wanted by ${entry.name}! ${defenders} will hunt you down`);
+    else if (heat > prevHeat) g.toast(`${entry.name} wants you more: ${'★'.repeat(heat)}`);
+    const bounty = this.bountyLevel;
+    if (bounty >= EXTREME_AT && bounty > prevBounty) {
+      const meta = this.tierMeta;
+      g.toast(`EXTREME BOUNTY LV ${bounty} — ${meta.label}! ${meta.penaltyText}`);
+    }
+    g.mercenaries?.onCrime(entry, stars, why, bounty > prevBounty);
+    g.emit('wanted', { key: st.key, name: entry.name, kind, heat, bounty, why });
     return heat;
   }
 
-  // A blow on a piece of the castle that has not brought it down yet.
+  /**
+   * Issues a throttled warning when damaging a settlement structure without breaking it yet.
+   *
+   * @param {Object} st - Settlement descriptor `{ key, name, kind }`.
+   */
   warn(st) {
-    if (this.heat(st.key) || this.warned > 0) return;
+    if (!st?.key || this.heat(st.key) || this.warned > 0) return;
     this.warned = WARN_EVERY;
-    this.game.toast(`The soldiers of ${st.name} are watching. Break any of the castle and you will be wanted`);
+    if (st.kind === 'castle') {
+      this.game.toast(`The soldiers of ${st.name} are watching. Break any of the castle and you will be wanted`);
+    } else if (st.kind === 'port') {
+      this.game.toast(`The harbourmaster of ${st.name} is watching. Wreck the port and a bounty will be placed on you`);
+    } else {
+      this.game.toast(`The watch of ${st.name} is watching. Break any of the village and a bounty will be placed on you`);
+    }
   }
 
-  // The slate is wiped clean. Returns true when there was something on it.
+  /**
+   * Clears a single settlement's wanted status and updates active bounty hunters.
+   *
+   * @param {string} key - Settlement key to pardon.
+   * @param {string} [why='pardon'] - Pardon reason.
+   * @returns {boolean} True when the settlement was previously wanted.
+   */
   pardon(key, why = 'pardon') {
     const w = this.wanted.get(key);
     if (!w) return false;
     this.wanted.delete(key);
-    this.game.emit('wanted', { key, name: w.name, heat: 0, why });
+    if (this.wanted.size === 0) this.infamy = 0;
+    if (this.bountyLevel === 0) this.game.mercenaries?.callOff(why);
+    else this.game.mercenaries?.syncHunt();
+    this.game.emit('wanted', { key, name: w.name, kind: w.kind, heat: 0, bounty: this.bountyLevel, why });
     return true;
   }
 
-  // F beside one of the garrison while wanted: pay the fine and be left in peace.
+  /**
+   * Clears the player's realm-wide bounty ONLY when the player has physically travelled to the
+   * **Great Exile Pardon City of Velaris** (no remote HUD payoff!).
+   *
+   * How: Verifies `this.inVelarisSanctuary`. Outside Velaris, displays a directive toast with the
+   * required Exile Ransom and rejects the payment; inside Velaris, delegates to `payExileRansom()`
+   * so all Bounty Levels (`1..8`), wanted entries, and extreme decrees are auto-cleared cleanly.
+   * Why: Makes travelling to the actual fantasy castle-city of Velaris a core survival-escape
+   * journey instead of an instant menu button click from anywhere on the map.
+   * Benefits:
+   * - Unified physical-sanctuary payoff flow across all Bounty Levels 1–8.
+   * - Preserves backward-compatible `law.payBounty()` entry point for callers and tests.
+   *
+   * @returns {boolean} True when paid inside Velaris and all bounties cleared.
+   */
+  payBounty() {
+    const g = this.game;
+    if (this.totalFine <= 0) return false;
+    if (!this.inVelarisSanctuary) {
+      g.toast(`You cannot pay off your bounty remotely! Travel to the Great Exile Pardon City of Velaris (cyan pin on Map & Compass) to pay the ${this.exileRansom}-coin ransom`);
+      return false;
+    }
+    return this.payExileRansom();
+  }
+
+  /**
+   * Pays the Exile Ransom physically inside the **Great Exile Pardon City of Velaris** to
+   * **auto-clear EVERY bounty level (1 through 8)**, wipe all wanted settlements and infamy, lift
+   * Trade Embargo & Guild Lockdown, and dismiss all active Mercenaries & Guild Enforcers.
+   *
+   * How: Requires `this.inVelarisSanctuary`, verifies coins >= `this.exileRansom`, deducts them,
+   * clears `this.wanted` and `this.infamy`, calls off all hunters with `'exile_ransom'`, emits
+   * `'inv'`, `'wanted'`, and `'pardon_city'`, and announces the sealed pardon decree.
+   * Why: Enforces physical arrival at Velaris's Neutral Sanctuary while rewarding the escape with
+   * an atomic, realm-wide pardon even at Level 8 Apex Anathema.
+   * Benefits:
+   * - Auto-clears standard (15% Sanctuary discount) AND extreme (Levels 6–8) bounties in one step.
+   *
+   * @returns {boolean} True when the Exile Ransom was paid inside Velaris and all bounties cleared.
+   */
+  payExileRansom() {
+    const g = this.game;
+    const ransom = this.exileRansom;
+    if (ransom <= 0) {
+      g.toast('Your name is clean — no Exile Ransom is owed at the City of Velaris');
+      return false;
+    }
+    if (!this.inVelarisSanctuary) {
+      g.toast(`You must physically enter the Great Exile Pardon City of Velaris to pay the ${ransom}-coin Exile Ransom`);
+      return false;
+    }
+    if (!g.inv.has('coin', ransom)) {
+      g.toast(`The Exile Ransom at Velaris is ${ransom} coins, and you only carry ${g.inv.count('coin')}`);
+      return false;
+    }
+    const prevLevel = this.bountyLevel;
+    g.inv.remove('coin', ransom);
+    const cleared = [...this.wanted.values()];
+    this.wanted.clear();
+    this.infamy = 0;
+    g.mercenaries?.callOff('exile_ransom');
+    g.emit('inv');
+    for (const w of cleared) {
+      g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, why: 'exile_ransom' });
+    }
+    g.emit('pardon_city', { ransom, prevLevel, place: 'Great Exile Pardon City of Velaris' });
+    g.toast(`Exile Ransom paid (${ransom} coins)! High Arbiter Morvain seals your pardon — all Bounty Level ${prevLevel} decrees are wiped clean`);
+    return true;
+  }
+
+  /**
+   * Pays the local fine to a guard or garrison soldier (`F` interaction) for their settlement.
+   *
+   * @param {Object} v - Guard or garrison villager entity.
+   * @returns {boolean} True when the fine was paid.
+   */
   surrender(v) {
-    const g = this.game, w = this.wanted.get(v?.castle);
+    const g = this.game;
+    const key = v?.castle ?? v?.place;
+    const w = this.wanted.get(key);
     if (!w) return false;
     const fine = this.fine(w.key);
     if (!g.inv.has('coin', fine)) {
@@ -81,28 +399,63 @@ export class Law {
     return true;
   }
 
-  // The player is knocked out where a castle's soldiers can see them: they take what they can of the
-  // fine and call it square, so nobody wakes in the middle of them only to be knocked down again.
+  /**
+   * Resolves bounty collection when the player faints in sight of guards or hunters.
+   * At Extreme Levels 7–8, hunters confiscate ALL carried coins up to the full Exile Ransom!
+   *
+   * @returns {void}
+   */
   arrest() {
     const g = this.game;
+    const caughtByHunter = g.mercenaries?.seeingPlayer();
     for (const w of this.list) {
-      if (!this.seen(w.key)) continue;
+      if (!this.seenBySettlement(w.key)) continue;
       const paid = Math.min(this.fine(w.key), g.inv.count('coin'));
       if (paid) g.inv.remove('coin', paid);
       this.pardon(w.key, 'arrest');
-      g.toast(`The soldiers of ${w.name} took ${paid} coins from you while you were out. The matter rests`);
+      const who = w.kind === 'castle' ? `The soldiers of ${w.name}` : `The watch of ${w.name}`;
+      g.toast(`${who} took ${paid} coins from you while you were out. The matter rests`);
+    }
+    if (caughtByHunter && (this.wanted.size > 0 || this.infamy > 0)) {
+      const owed = this.isExtreme ? this.exileRansom : this.totalFine;
+      const paid = Math.min(owed, g.inv.count('coin'));
+      if (paid) g.inv.remove('coin', paid);
+      const cleared = [...this.wanted.values()];
+      this.wanted.clear();
+      this.infamy = 0;
+      g.mercenaries?.callOff('arrest');
+      for (const w of cleared) {
+        g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, why: 'arrest' });
+      }
+      g.toast(`${caughtByHunter.name} claimed ${paid} coins from your bounty while you were out. The hunt ends`);
     }
   }
 
-  // Is anyone of this castle after the player, and close enough to see them?
-  seen(key) {
+  /** @param {string} key @returns {boolean} True when a hostile defender of `key` sees the player. */
+  seenBySettlement(key) {
     const p = this.game.player;
-    return this.game.villagers.list.some((v) => v.castle === key && this.hostile(v) && Math.hypot(v.x - p.x, v.z - p.z) < (v.archer ? v.sight : SEEN));
+    return this.game.villagers.list.some((v) =>
+      (v.castle === key || v.place === key) &&
+      this.hostile(v) &&
+      Math.hypot(v.x - p.x, v.z - p.z) < (v.archer ? v.sight : SEEN)
+    );
   }
 
+  /** @param {string} key @returns {boolean} True when spotted by guards of `key` or an active hunter. */
+  seen(key) {
+    return this.seenBySettlement(key) || !!this.game.mercenaries?.seeingPlayer();
+  }
+
+  /**
+   * Advances warning timers and decays wanted stars when unseen (disabled at Extreme Levels 7–8
+   * where only the Exile Ransom at the Great Exile Pardon City of Velaris lifts the Blood Decree).
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   */
   tick(dt) {
     const g = this.game;
     this.warned = Math.max(0, this.warned - dt);
+    if (this.decayLocked) return; // Levels 7 & 8: Crimson Purge & Apex Anathema never decay passively
     for (const w of [...this.wanted.values()]) {
       if (this.seen(w.key)) {
         w.calm = 0;
@@ -110,13 +463,22 @@ export class Law {
       }
       if ((w.calm += dt) < CALM_PER_STAR) continue;
       w.calm = 0;
+      if (this.infamy > 0) {
+        this.infamy -= 1;
+        g.mercenaries?.syncHunt();
+        g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: w.heat, bounty: this.bountyLevel, why: 'calm' });
+        continue;
+      }
       if (--w.heat > 0) {
-        g.emit('wanted', { key: w.key, name: w.name, heat: w.heat, why: 'calm' });
+        g.mercenaries?.syncHunt();
+        g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: w.heat, bounty: this.bountyLevel, why: 'calm' });
         continue;
       }
       this.wanted.delete(w.key);
+      if (this.bountyLevel === 0) g.mercenaries?.callOff('calm');
+      else g.mercenaries?.syncHunt();
       g.toast(`${w.name} has stopped looking for you`);
-      g.emit('wanted', { key: w.key, name: w.name, heat: 0, why: 'calm' });
+      g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: this.bountyLevel, why: 'calm' });
     }
   }
 }

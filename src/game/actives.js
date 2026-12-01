@@ -30,7 +30,7 @@ const aweReport = (tally) => {
   return parts.length ? `Conqueror's Haki: ${parts.join(', ')}` : 'Conqueror\'s Haki: nothing within reach';
 };
 // who a body from Game.arrowTargets stands for, so one bolt or one leap strikes each only once
-const bodyOwner = (b) => b.enemy ?? b.keeper ?? b.animal ?? b.soldier;
+const bodyOwner = (b) => b.enemy ?? b.keeper ?? b.animal ?? b.soldier ?? b.mercenary;
 
 export class Actives {
   constructor(game, saved = {}) {
@@ -59,10 +59,24 @@ export class Actives {
   cooldownOf(id) { return atRank(NODE[id].active.cd, this.rank(id)) * (1 - this.game.mod('cooldown')); }
   left(id) { return this.cool[id] ?? 0; }
 
-  // Why this active cannot be cast now, or '' when it can.
+  /**
+   * Returns the reason an active skill cannot currently be cast, or `''` when ready.
+   *
+   * How: Checks unlock rank, cooldown, mana, `canShoot`, bow/arrow requirements, and enforces
+   * Velaris's Neutral Zone peace ward for any `STRIKING` skill (`strike`, `bolt`, `chain`, `zone`,
+   * `volley`, `burst`, `line`, `cone`).
+   * Why: Blocks offensive skill casts inside the Great Exile Pardon City of Velaris while still
+   * permitting peaceful heals, buffs, wards, and movement skills inside the sanctuary.
+   * Benefits:
+   * - Single clean gate for both manual skill-bar casts and automated skill tests.
+   *
+   * @param {string} id - Skill node ID.
+   * @returns {string} Blocker message, or empty string if castable.
+   */
   blocker(id) {
     const g = this.game, node = NODE[id], a = node?.active;
     if (!a || !this.rank(id)) return node?.questArt ? `Unlock via ${node.questPath ?? 'Progression Paths'}` : node?.granted ? `Granted at guild rank ${node.grantedRank ?? 'EX'}` : 'Not learned';
+    if (STRIKING.has(a.kind) && g.inNeutralZone) return 'Neutral Zone: no fighting inside the Great Exile Pardon City of Velaris';
     if (this.left(id) > 0) return `${node.name} is ready in ${Math.ceil(this.left(id))} s`;
     if ((g.player.mana ?? 0) < this.manaCost(id)) return `Not enough mana for ${node.name}`;
     if (!g.canShoot) return g.vehicle ? 'Not from a vehicle' : 'Not under water';
@@ -269,6 +283,7 @@ export class Actives {
   levelOfBody(b) {
     if (b.enemy) return levelOf(b.enemy.kind, ENEMY_KINDS[b.enemy.kind].tier);
     if (b.soldier) return b.soldier.lv ?? 1;
+    if (b.mercenary) return b.mercenary.lv ?? 1;
     return b.keeper ? Infinity : 1;
   }
 
@@ -301,6 +316,12 @@ export class Actives {
       if (how === 'enraged') return void g.villagers.provoked(v);
       if (how === 'froze' || how === 'fled') Object.assign(v, { awed: t, awedRun: how === 'fled' && !v.archer });
       g.woundSoldier(v, how === 'fell' ? (v.hp ?? 10) + 1 : zn.power, 0, 0, { skill: true });
+      return;
+    }
+    if (b.mercenary) {
+      const h = b.mercenary;
+      if (how === 'froze') h.stun = Math.max(h.stun ?? 0, t);
+      g.woundMercenary(h, how === 'fell' ? (h.hp ?? 10) + 1 : zn.power, 0, 0, { skill: true });
       return;
     }
     const e = b.enemy;
@@ -397,6 +418,7 @@ export class Actives {
     } else if (b.keeper && amount > 0) g.encounters.shot(g, b.keeper, amount);
     else if (b.animal && amount > 0) g.wildlife.hit(b.animal, amount, false);
     else if (b.soldier && amount > 0) g.woundSoldier(b.soldier, amount, kx, kz, { skill: true });
+    else if (b.mercenary && amount > 0) g.woundMercenary(b.mercenary, amount, kx, kz, { skill: true });
   }
 
   // A blow is about to make the character faint: Phoenix heart, or else Unbroken, or else Deathless,
@@ -560,7 +582,7 @@ export class Actives {
           const tally = this.overawe(zn);
           if (!zn.fired) g.toast(aweReport(tally));
         } else if (zn.single) {
-          const all = this.within(zn.x, zn.z, zn.r, true).filter((b) => b.enemy || b.keeper || b.soldier);
+          const all = this.within(zn.x, zn.z, zn.r, true).filter((b) => b.enemy || b.keeper || b.soldier || b.mercenary);
           const b = all[(Math.random() * all.length) | 0];
           if (zn.look === 'thunder') {
             const ang = Math.random() * Math.PI * 2, dist = Math.random() * zn.r * 0.7;
@@ -575,7 +597,7 @@ export class Actives {
           }
         } else if (zn.subRadius > 0) {
           // most meteors come down on a creature inside the circle; the rest anywhere in it
-          const foes = this.within(zn.x, zn.z, zn.r, true).filter((b) => b.enemy || b.keeper || b.soldier);
+          const foes = this.within(zn.x, zn.z, zn.r, true).filter((b) => b.enemy || b.keeper || b.soldier || b.mercenary);
           const ang = Math.random() * Math.PI * 2, dist = Math.random() * zn.r * 0.7;
           const foe = foes.length && Math.random() < STRIKE_SPOT ? foes[(Math.random() * foes.length) | 0] : null;
           const mx = foe ? foe.x : zn.x + Math.cos(ang) * dist, mz = foe ? foe.z : zn.z + Math.sin(ang) * dist;

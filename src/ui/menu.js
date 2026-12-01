@@ -3,6 +3,7 @@ import { applyVolume, sfx, unlockAudio } from '../audio.js';
 import { DIFFICULTIES, RULE_FIELDS } from '../game/rules.js';
 import { writeRaw, SLOTS, currentSlot, setSlot, slotSummary, exportSave, importSave } from '../game/save.js';
 import { cloud, syncWorld, fetchWorld, signOut } from '../cloud.js';
+import { cloudTimestamp, applyPreferences } from '../game/cloud-sync.js';
 import { ask } from './dialog.js';
 
 const $ = (id) => document.getElementById(id);
@@ -106,7 +107,8 @@ export function buildMenu(game, hooks) {
     if (!row) return void ask({ title: 'Nothing in the cloud', text: 'No copy of this world slot has been saved to the cloud yet.' });
     const when = new Date(row.updated_at).toLocaleString();
     if (!await ask({ title: 'Load the cloud copy?', text: `It is from day ${row.day}, level ${row.level}, saved ${when}. It will replace the world in this slot on this device.`, yes: 'Replace', no: 'Cancel', danger: true })) return;
-    if (writeRaw(row.data)) {
+    if (writeRaw(row.data, currentSlot(), cloudTimestamp(row))) {
+      applyPreferences(row.data, settings, saveSettings);
       hooks.beforeLeave(true);
       location.reload();
     } else ask({ title: 'Could not load', text: 'The cloud copy could not be read.' });

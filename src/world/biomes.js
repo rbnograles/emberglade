@@ -1,63 +1,77 @@
-// ground: two top colours blended per tile. spawn: [objectId, chance per tile]
+/**
+ * Surface biome definitions and balanced overworld resource spawn tables.
+ *
+ * How: Defines ground color palettes and per-tile natural spawn chances `[objectId, probability]`
+ * for every overworld biome. Surface rocks (`boulder`, `rock_*`), loose stones (`pebble`), and
+ * `stick` densities are intentionally reduced (~45–55% lower than early prototypes) so open
+ * terrain feels cleaner and gathering/mining progression feels meaningful. Precious ore veins
+ * (`rock_silver`, `rock_gold`) are deliberately omitted from all surface biomes and spawn ONLY
+ * inside natural caves (`worldgen.js`) and dungeons (`game/dungeons.js`).
+ * Why: Prevents overworld clutter from excessive loose rocks/sticks and rewards players for
+ * venturing into caves and multi-floor dungeons for high-value metals.
+ * Benefits:
+ * - Cleaner overworld landscapes with less visual and collision clutter.
+ * - Balanced early-game gathering and strong incentive to explore caves and dungeons.
+ */
 export const BIOMES = {
   meadow: {
     name: 'Green Meadow', ground: [0x9bd66f, 0x8dcb62],
-    spawn: [['tree_oak', 0.03], ['bush', 0.025], ['flower', 0.05], ['tallgrass', 0.06], ['stick', 0.02], ['pebble', 0.018], ['boulder', 0.006]],
+    spawn: [['tree_oak', 0.03], ['bush', 0.025], ['flower', 0.05], ['tallgrass', 0.06], ['stick', 0.01], ['pebble', 0.009], ['boulder', 0.003]],
   },
   autumn: {
     name: 'Autumn Woods', ground: [0xd6cf6e, 0xc9c05e],
-    spawn: [['tree_orange', 0.03], ['tree_red', 0.025], ['tree_yellow', 0.03], ['bush', 0.03], ['stick', 0.03], ['tallgrass', 0.04], ['pebble', 0.012], ['flower', 0.02]],
+    spawn: [['tree_orange', 0.03], ['tree_red', 0.025], ['tree_yellow', 0.03], ['bush', 0.03], ['stick', 0.015], ['tallgrass', 0.04], ['pebble', 0.006], ['flower', 0.02]],
   },
   blossom: {
     name: 'Blossom Grove', ground: [0xa9e092, 0x9bd583],
-    spawn: [['tree_pink', 0.035], ['tree_purple', 0.035], ['flower', 0.09], ['bush', 0.02], ['tallgrass', 0.03], ['stick', 0.015], ['pebble', 0.01]],
+    spawn: [['tree_pink', 0.035], ['tree_purple', 0.035], ['flower', 0.09], ['bush', 0.02], ['tallgrass', 0.03], ['stick', 0.008], ['pebble', 0.005]],
   },
   pine: {
     name: 'Pine Forest', ground: [0x7fc06e, 0x73b463],
-    spawn: [['tree_pine', 0.09], ['tree_oak', 0.015], ['bush', 0.02], ['stick', 0.03], ['boulder', 0.01], ['pebble', 0.015], ['tallgrass', 0.03], ['rock_coal', 0.004]],
+    spawn: [['tree_pine', 0.09], ['tree_oak', 0.015], ['bush', 0.02], ['stick', 0.015], ['boulder', 0.005], ['pebble', 0.008], ['tallgrass', 0.03], ['rock_coal', 0.002]],
   },
   sand: {
     name: 'Sandy Flats', ground: [0xf2e4b8, 0xead9a8],
-    spawn: [['boulder', 0.02], ['rock_coal', 0.022], ['rock_copper', 0.02], ['pebble', 0.03], ['stick', 0.008]],
+    spawn: [['boulder', 0.01], ['rock_coal', 0.012], ['rock_copper', 0.011], ['pebble', 0.015], ['stick', 0.004]],
   },
 };
 
 BIOMES.mountain = {
   name: 'Mountains', ground: [0x9aa1a3, 0x8d9496],
-  spawn: [['boulder', 0.05], ['rock_coal', 0.03], ['rock_copper', 0.025], ['rock_crystal', 0.008], ['tree_pine', 0.03], ['pebble', 0.03], ['stick', 0.01]],
+  spawn: [['boulder', 0.024], ['rock_coal', 0.016], ['rock_copper', 0.014], ['rock_crystal', 0.005], ['tree_pine', 0.03], ['pebble', 0.014], ['stick', 0.005]],
 };
 BIOMES.snow = {
   name: 'Snowy Peaks', ground: [0xf4f8fb, 0xe4edf3],
-  spawn: [['boulder', 0.025], ['rock_crystal', 0.03], ['tree_pine', 0.012], ['rock_coal', 0.012]],
+  spawn: [['boulder', 0.012], ['rock_crystal', 0.018], ['tree_pine', 0.012], ['rock_coal', 0.007]],
 };
 BIOMES.volcano = {
   name: 'Volcano', ground: [0x4d4549, 0x443c40],
-  spawn: [['rock_coal', 0.025], ['boulder', 0.02], ['rock_iron', 0.012], ['rock_crystal', 0.005], ['pebble', 0.012]],
+  spawn: [['rock_coal', 0.014], ['boulder', 0.01], ['rock_iron', 0.007], ['rock_crystal', 0.004], ['pebble', 0.006]],
 };
 BIOMES.ash = {
   name: 'Ashlands', ground: [0x5a5054, 0x4f464a],
-  spawn: [['tree_dead', 0.03], ['boulder', 0.02], ['rock_coal', 0.02], ['rock_iron', 0.008], ['pebble', 0.015], ['stick', 0.01]],
+  spawn: [['tree_dead', 0.03], ['boulder', 0.01], ['rock_coal', 0.011], ['rock_iron', 0.005], ['pebble', 0.007], ['stick', 0.005]],
 };
 BIOMES.winter = {
   name: 'Frozen Wastes', ground: [0xeef4f8, 0xdfe9f0],
-  spawn: [['tree_snowpine', 0.05], ['boulder', 0.012], ['stick', 0.02], ['pebble', 0.015], ['rock_coal', 0.006]],
+  spawn: [['tree_snowpine', 0.05], ['boulder', 0.006], ['stick', 0.01], ['pebble', 0.008], ['rock_coal', 0.004]],
 };
-BIOMES.winter.spawn.push(['rock_rime', 0.016], ['weather_cairn', 0.0009], ['frost_hoard', 0.0007]);
-BIOMES.ash.spawn.push(['rock_ember', 0.016], ['kiln_ruin', 0.0009], ['ember_hoard', 0.0007]);
-BIOMES.volcano.spawn.push(['rock_ember', 0.016], ['kiln_ruin', 0.0009], ['ember_hoard', 0.0007]);
+BIOMES.winter.spawn.push(['rock_rime', 0.012], ['weather_cairn', 0.0009], ['frost_hoard', 0.0007]);
+BIOMES.ash.spawn.push(['rock_ember', 0.012], ['kiln_ruin', 0.0009], ['ember_hoard', 0.0007]);
+BIOMES.volcano.spawn.push(['rock_ember', 0.012], ['kiln_ruin', 0.0009], ['ember_hoard', 0.0007]);
 BIOMES.canyon = {
   name: 'Canyon Lands', ground: [0xd9a066, 0xcf9459],
-  spawn: [['tree_dead', 0.012], ['boulder', 0.03], ['pebble', 0.03], ['rock_copper', 0.02], ['rock_coal', 0.015], ['stick', 0.01]],
+  spawn: [['tree_dead', 0.012], ['boulder', 0.015], ['pebble', 0.014], ['rock_copper', 0.012], ['rock_coal', 0.009], ['stick', 0.005]],
 };
 // sea tiles; ground is only used by the minimap
 BIOMES.ocean = { name: 'Open Ocean', ground: [0x4f9fd6, 0x4a98cf], spawn: [] };
 
-export const SHORE = { ground: BIOMES.sand.ground, spawn: [['pebble', 0.05], ['stick', 0.02]] };
+export const SHORE = { ground: BIOMES.sand.ground, spawn: [['pebble', 0.022], ['stick', 0.01]] };
 // what grows and lies on the sea floor, by depth
 export const SEABED = {
-  shallow: [['kelp', 0.05], ['clam', 0.035], ['pebble', 0.02]],
-  mid: [['kelp', 0.045], ['coral', 0.04], ['clam', 0.025], ['rock_iron', 0.008]],
-  deep: [['rock_iron', 0.035], ['coral', 0.025], ['boulder', 0.02], ['clam', 0.01]],
+  shallow: [['kelp', 0.05], ['clam', 0.035], ['pebble', 0.01]],
+  mid: [['kelp', 0.045], ['coral', 0.04], ['clam', 0.025], ['rock_iron', 0.006]],
+  deep: [['rock_iron', 0.025], ['coral', 0.025], ['boulder', 0.01], ['clam', 0.01]],
 };
 // treasure: rare on ordinary land, a little less so on the seabed where fewer people look
 // treasure is a find, not furniture: about one chest to every 8,000 tiles of land

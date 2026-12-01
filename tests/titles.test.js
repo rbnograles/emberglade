@@ -418,4 +418,75 @@ describe('the player\'s own order of equipped titles', () => {
     game.titles.selectDisplayTitle(ids[0]);
     expect(heard.length).toBe(4);
   });
+
+  it('orders equipped titles strictly from strongest down to lowest when Equip All is clicked', () => {
+    const game = new Game({ seed: 7 });
+    const tm = game.titles;
+    const emitted = [];
+    game.on((type) => { if (type === 'title') emitted.push(type); });
+
+    // Unlock a mix of weak, mid, and mythical titles and equip weak ones first
+    const pool = ['guild_f', 'guild_d', 'guild_b', 'guild_s', 'guild_ex'];
+    for (const id of pool) tm.unlock(id);
+    tm.equip('guild_f'); // power 10 (weakest)
+    tm.equip('guild_d'); // power 35
+    expect([...tm.equipped]).toEqual(['guild_f', 'guild_d']);
+
+    emitted.length = 0;
+    const newlyAdded = tm.equipAll(MAX_EQUIPPED_TITLES);
+    expect(newlyAdded).toBe(tm.unlocked.size - 2);
+    expect(emitted.length).toBe(1);
+
+    // Catalogue equipped entries must be strictly strongest down to lowest (including Day 1 survivor_1 at the bottom)
+    const equippedCatalogue = tm.catalogueList().filter((t) => t.equipped);
+    expect(equippedCatalogue.slice(0, 5).map((t) => t.id)).toEqual(['guild_ex', 'guild_s', 'guild_b', 'guild_d', 'guild_f']);
+    for (let i = 1; i < equippedCatalogue.length; i++) {
+      expect(equippedCatalogue[i - 1].power).toBeGreaterThanOrEqual(equippedCatalogue[i].power);
+    }
+
+    // Even if the player manually moves the weakest title to the front and clicks Equip All again,
+    // Equip All re-sorts strongest -> lowest and emits 'title' so DB sync runs
+    const expectedOrder = [...tm.equipped];
+    const weakestId = expectedOrder[expectedOrder.length - 1];
+    tm.move(weakestId, -(expectedOrder.length - 1));
+    expect([...tm.equipped][0]).toBe(weakestId);
+    emitted.length = 0;
+    expect(tm.equipAll(MAX_EQUIPPED_TITLES)).toBe(0);
+    expect([...tm.equipped]).toEqual(expectedOrder);
+    expect(emitted.length).toBe(1);
+
+    // Survives save/reload roundtrip in exact strongest-to-lowest order
+    const reloaded = new Game(JSON.parse(JSON.stringify(game.serialize())));
+    expect([...reloaded.titles.equipped]).toEqual(expectedOrder);
+  });
+
+  it('replaces previously equipped weak titles when Equip All caps at 100 out of 120+ unlocked', () => {
+    const fakeGame = { toast: () => {}, emit: () => {} };
+    const tm = new Titles(fakeGame, null);
+    const stronger = Object.entries(TITLES)
+      .filter(([, def]) => def.power >= 25)
+      .slice(0, 115)
+      .map(([id]) => id);
+    const weaker = Object.entries(TITLES)
+      .filter(([, def]) => def.power <= 15)
+      .slice(0, 5)
+      .map(([id]) => id);
+    for (const k of [...weaker, ...stronger]) tm.unlock(k);
+
+    // Pre-equip the 5 strictly weakest unlocked titles and select the weakest for display
+    for (const id of weaker) tm.equip(id);
+    tm.selectDisplayTitle(weaker[0]);
+
+    tm.equipAll(MAX_EQUIPPED_TITLES);
+    expect(tm.equipped.size).toBe(MAX_EQUIPPED_TITLES);
+
+    const list = tm.catalogueList().filter((t) => t.equipped);
+    expect(list.length).toBe(MAX_EQUIPPED_TITLES);
+    for (let i = 1; i < list.length; i++) {
+      expect(list[i - 1].power).toBeGreaterThanOrEqual(list[i].power);
+    }
+    // Strictly weaker pre-equipped titles fell outside the top 100 and custom display selection cleared
+    for (const id of weaker) expect(tm.equipped.has(id)).toBe(false);
+    expect(tm.selectedTitleId).toBe(null);
+  });
 });

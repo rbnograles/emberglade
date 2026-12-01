@@ -76,7 +76,7 @@ function findRoot(obj, byRoot) {
  * @param {Object} [world.folk] - `VillagerFigures` renderer (`shown` map of villager id -> figure).
  * @returns {{ roots: THREE.Object3D[], byRoot: Map<THREE.Object3D, { kind: string, entity: Object }> }}
  */
-export function collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles, folk }) {
+export function collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries }) {
   const roots = [];
   const byRoot = new Map();
   const track = (root, kind, entity) => {
@@ -106,6 +106,9 @@ export function collectHoverRoots({ game, animals, enemies, keeperView, fish, ve
   for (const v of game.villagers?.list ?? []) {
     if (!p || Math.hypot(v.x - p.x, v.z - p.z) < FOLK_REACH) track(folk?.shown?.get(v.id)?.group, 'villager', v);
   }
+  for (const h of game.mercenaries?.active ?? []) {
+    if (!p || Math.hypot(h.x - p.x, h.z - p.z) < FOLK_REACH) track(mercenaries?.shown?.get(h.id)?.model?.group, 'mercenary', h);
+  }
   return { roots, byRoot };
 }
 
@@ -127,8 +130,8 @@ export function collectHoverRoots({ game, animals, enemies, keeperView, fish, ve
  * @param {THREE.Vector2} [params.peekSize] - Render buffer pixel size `{ x, y }` for `peek` checks.
  * @returns {{ kind: string, entity: Object, root: THREE.Object3D, distance: number }|null} Closest visible target or `null`.
  */
-export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize }) {
-  const { roots, byRoot } = collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles, folk });
+export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks, peekSize }) {
+  const { roots, byRoot } = collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries });
   if (!roots.length) return null;
 
   raycaster.setFromCamera(ndc, camera);

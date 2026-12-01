@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { PACK_SCALE } from './models.js';
 import { ENEMY_KINDS } from '../game/game.js';
+import { isGreat } from '../game/mythics.js';
 import { ANIMAL_RIGS } from './animals.js';
 import { ENEMY_RIGS } from './creatures.js';
 import { WATER_Y } from '../world/worldgen.js';
@@ -41,6 +42,7 @@ export const heldGripKind = (def) => (
 const HALO_GOLD = 0xffcf4a, EX_TRIM = 0xfff3c4; // as on the EX set's icons (render/armour-models.js)
 import { RANK_ARMOR } from '../game/villagers.js';
 import { RANKS } from '../game/garrison.js';
+import { ARCHETYPES } from '../game/mercenaries.js';
 
 // Two 0xRRGGBB colours blended: k = 0 gives a, 1 gives b.
 const mix = (a, b, k) => {
@@ -603,11 +605,24 @@ export class PlayerModel {
   // Took damage: flash red and flinch.
   flash() { this.hurt = 1; }
 
-  // Show the touches of the rank sets worn. bySlot: armor slot name -> the rank set (armour.js) whose
-  // piece is worn there, or null.
+  /**
+   * Updates 3D ornamental armor accents (trim, gems, horns, wings, halo) worn on the player avatar
+   * for both Adventurers' Guild rank sets and Creature Tier drop armor sets.
+   *
+   * How: Resolves each slot's ornament tier `r` from `set.visualRank` (creature-tier drop sets) or
+   * `RANK_SETS.indexOf(set)` (Guild rank sets), toggles visibility against each bit's `[from, to]`
+   * range, and tints its mesh using the set's `trim` and `glow` colors.
+   * Why: Allows special dropped armor sets (Common Prowler through Absolute Unmade) to display rich
+   * 3D progression silhouettes on the character model matching Guild rank armor.
+   * Benefits:
+   * - Single unified ornament system with zero extra draw calls or duplicate meshes.
+   *
+   * @param {Record<string, Object|null>} bySlot - Map from armor slot name to set metadata or null.
+   */
   setRankArmor(bySlot) {
     for (const b of this.rankBits) {
-      const set = bySlot[b.slot], r = set ? RANK_SETS.indexOf(set) : -1;
+      const set = bySlot[b.slot];
+      const r = set ? (typeof set.visualRank === 'number' ? set.visualRank : RANK_SETS.indexOf(set)) : -1;
       b.mesh.visible = r >= b.from && r <= b.to;
       if (!b.mesh.visible) continue;
       const colour = b.role === 'halo' ? HALO_GOLD : b.role === 'glow' ? set.glow : set.rank === 'EX' ? EX_TRIM : set.trim;
@@ -658,7 +673,7 @@ export class PlayerModel {
       this.titleKey = null;
       return;
     }
-    const key = `${title.name}:${title.rarity}`;
+    const key = title.subtitle ? `${title.name}:${title.rarity}:${title.subtitle}` : `${title.name}:${title.rarity}`;
     if (this.titleKey === key && this.titleSprite) {
       this.titleSprite.visible = true;
       return;
@@ -670,15 +685,21 @@ export class PlayerModel {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const hasSub = !!title.subtitle;
     canvas.width = 512;
-    canvas.height = 128;
+    canvas.height = hasSub ? 156 : 128;
 
     const rarity = TITLE_RARITY[title.rarity] ?? TITLE_RARITY.common;
     const text = `« ${title.name} »`;
-    ctx.font = 'bold 36px Nunito, sans-serif';
-    const textWidth = ctx.measureText ? ctx.measureText(text).width : 220;
-    const pillWidth = Math.min(480, Math.max(220, textWidth + 48));
-    const pillHeight = 56;
+    ctx.font = hasSub ? 'bold 30px Nunito, sans-serif' : 'bold 36px Nunito, sans-serif';
+    const mainW = ctx.measureText ? ctx.measureText(text).width : 220;
+    let subW = 0;
+    if (hasSub) {
+      ctx.font = 'bold 22px Nunito, sans-serif';
+      subW = ctx.measureText ? ctx.measureText(title.subtitle).width : 180;
+    }
+    const pillWidth = Math.min(492, Math.max(220, Math.max(mainW, subW) + 48));
+    const pillHeight = hasSub ? 88 : 56;
     const pillX = (canvas.width - pillWidth) / 2;
     const pillY = (canvas.height - pillHeight) / 2;
     const radius = 16;
@@ -691,7 +712,7 @@ export class PlayerModel {
     } else {
       ctx.rect(pillX, pillY, pillWidth, pillHeight);
     }
-    ctx.fillStyle = 'rgba(18, 14, 12, 0.82)';
+    ctx.fillStyle = 'rgba(18, 14, 12, 0.86)';
     ctx.fill();
 
     // Rarity border and glow
@@ -701,17 +722,30 @@ export class PlayerModel {
     ctx.shadowBlur = 10;
     ctx.stroke();
 
-    // Text with dark outline and vibrant rarity color fill
+    // Main title line in rarity color
+    ctx.font = hasSub ? 'bold 30px Nunito, sans-serif' : 'bold 36px Nunito, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 6;
     ctx.strokeStyle = '#120f0e';
-    ctx.strokeText(text, canvas.width / 2, canvas.height / 2);
+    const mainY = hasSub ? canvas.height / 2 - 16 : canvas.height / 2;
+    ctx.strokeText(text, canvas.width / 2, mainY);
 
     ctx.fillStyle = rarity.color;
     ctx.shadowColor = rarity.glow;
     ctx.shadowBlur = 8;
-    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+    ctx.fillText(text, canvas.width / 2, mainY);
+
+    // Optional subtitle line (Mercenary / Guild Enforcer name, tier/rank & level)
+    if (hasSub) {
+      ctx.font = 'bold 22px Nunito, sans-serif';
+      ctx.lineWidth = 5;
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#120f0e';
+      ctx.strokeText(title.subtitle, canvas.width / 2, canvas.height / 2 + 20);
+      ctx.fillStyle = '#fff3df';
+      ctx.fillText(title.subtitle, canvas.width / 2, canvas.height / 2 + 20);
+    }
     ctx.restore();
 
     const texture = new THREE.CanvasTexture(canvas);
@@ -726,13 +760,15 @@ export class PlayerModel {
       });
       this.titleSprite = new THREE.Sprite(mat);
       this.titleSprite.renderOrder = 8;
-      this.titleSprite.scale.set(1.7, 0.42, 1);
-      this.titleSprite.position.set(0, 2.05, 0);
+      this.titleSprite.scale.set(hasSub ? 2.15 : 1.7, hasSub ? 0.65 : 0.42, 1);
+      this.titleSprite.position.set(0, hasSub ? 2.18 : 2.05, 0);
       this.frame.add(this.titleSprite);
     } else {
       if (this.titleSprite.material.map) this.titleSprite.material.map.dispose();
       this.titleSprite.material.map = texture;
       this.titleSprite.material.needsUpdate = true;
+      this.titleSprite.scale.set(hasSub ? 2.15 : 1.7, hasSub ? 0.65 : 0.42, 1);
+      this.titleSprite.position.set(0, hasSub ? 2.18 : 2.05, 0);
       this.titleSprite.visible = true;
     }
   }
@@ -1019,9 +1055,9 @@ function markMaterial(text) {
   x.textAlign = 'center';
   x.textBaseline = 'middle';
   x.lineWidth = 8;
-  x.strokeStyle = '#3b2a12';
+  x.strokeStyle = text === '⚔' ? '#2c080a' : text === '⚖' ? '#0b2b33' : '#3b2a12';
   x.strokeText(text, 32, 34);
-  x.fillStyle = text === '?' ? '#8be06a' : '#f2c94c';
+  x.fillStyle = text === '?' ? '#8be06a' : text === '⚔' ? '#ff3b3b' : text === '⚖' ? '#5ce1e6' : '#f2c94c';
   x.fillText(text, 32, 34);
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -1064,6 +1100,13 @@ export class VillagerFigures {
           // a guard wears armour of their rank and carries its sword; an archer on the walls, a longbow
           model.setArmor(RANK_ARMOR[v.rank] ?? RANK_ARMOR.soldier);
           if (this.itemModels) model.setHeld(v.archer ? 'longbow' : RANKS[v.rank]?.weapon ?? 'iron_sword', v.archer ? 'bow' : true);
+        } else if (v.role === 'exile_warden') {
+          // Gilded teal-and-gold Sanctuary Gate Wardens of the Great Exile Pardon City of Velaris
+          model.setArmor([0x2b6e7f, 0x26586c, 0x1b3746, 0x1b3f52, 0x2d687b, 0x1f3f4f, 0xf2c94c]);
+          if (this.itemModels) {
+            const polearm = this.itemModels.get('s_halberd') ? 's_halberd' : 'iron_sword';
+            model.setHeld(polearm, true);
+          }
         }
         model.group.rotation.y = v.dir;
         this.scene.add(model.group);
@@ -1075,18 +1118,100 @@ export class VillagerFigures {
       model.group.position.set(v.x, v.y ?? g.ground(v.x, v.z), v.z);
       model.facing = v.dir;
       if (v.archer) model.setDraw(v.draw);
-      // a villager at their trade carries its tool: a hoe, an axe, a hammer, a bow
-      if (!v.guard && this.itemModels) {
+      // a villager at their trade carries its tool: a hoe, an axe, a hammer, a bow (Wardens keep their ceremonial halberd)
+      if (!v.guard && v.role !== 'exile_warden' && this.itemModels) {
         const tool = v.tool && this.itemModels.get(v.tool) ? v.tool : null;
         model.setHeld(tool, tool === 'hunting_bow' ? 'bow' : true);
       }
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
       if (v.role === 'elder' || v.role === 'guildmaster' || v.role === 'wanderer') this.mark(model, questMark(g, v));
+      else if (v.role === 'exile_broker') this.mark(model, '⚖');
     }
     for (const [id, model] of this.shown) {
       if (alive.has(id)) continue;
       this.scene.remove(model.group);
+      this.shown.delete(id);
+    }
+  }
+}
+
+/**
+ * Renders active Mercenaries and Adventurers' Guild Enforcers hunting the player in the 3D scene.
+ *
+ * How: Instantiates one `PlayerModel` per active hunter in `game.mercenaries.active`, outfits them
+ * with their 7-piece faction/tier armor palette and archetype voxel weapon (sword, axe, halberd,
+ * bow, or staff), attaches a floating crimson bounty badge (`⚔`) and nameplate (`setTitle`), and
+ * animates walking, bow draw, weapon swings, and red damage flashes each frame.
+ * Why: Keeps roaming bounty hunters visually distinct from peaceful villagers and local guards,
+ * allowing players to recognize Mercenaries and Guild Enforcers immediately on approach.
+ * Benefits:
+ * - Full silhouette compatibility with `hover-target.js` raycasting and outlines.
+ * - Automatic cleanup when hunters are defeated, called off, or paid off.
+ */
+export class MercenaryFigures {
+  constructor(scene, game, itemModels = null) {
+    this.scene = scene;
+    this.game = game;
+    this.itemModels = itemModels;
+    this.shown = new Map(); // hunter id -> { model, struck }
+  }
+
+  /**
+   * Synchronizes 3D hunter figures with `game.mercenaries.active` every animation frame.
+   *
+   * How: Spawns missing `PlayerModel` instances, updates transforms/animations/hurt flashes for
+   * active hunters within `FIGURE_REACH`, and removes figures for hunters no longer active.
+   * Why: Keeps rendering purely reactive to `game.mercenaries` state with zero gameplay logic.
+   * Benefits:
+   * - Smooth animations and immediate visual feedback on every hit, draw, and swing.
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   */
+  update(dt) {
+    const g = this.game, p = g.player, alive = new Set();
+    for (const h of g.mercenaries?.active ?? []) {
+      alive.add(h.id);
+      let entry = this.shown.get(h.id);
+      if (!entry) {
+        const model = new PlayerModel(h.look, this.itemModels);
+        model.setArmor(h.armor);
+        const arch = ARCHETYPES[h.archetype];
+        const grip = arch?.style === 'bow' ? 'bow' : arch?.style === 'magic' ? 'staff' : true;
+        if (this.itemModels && h.weapon) model.setHeld(h.weapon, grip);
+        const tag = h.faction === 'guild' ? `Guild ${h.guildRank}` : `Tier ${h.tier}`;
+        model.setTitle({
+          name: h.title ?? h.epithet ?? tag,
+          rarity: h.rarity ?? (h.faction === 'guild' ? 'legendary' : 'epic'),
+          subtitle: `${h.shortName} · ${tag} · Lv ${h.lv}`,
+        });
+        const mark = new THREE.Sprite(markMaterial('⚔'));
+        mark.scale.set(0.75, 0.75, 1);
+        mark.renderOrder = 9;
+        model.group.add(mark);
+        model.bountySprite = mark;
+        model.group.rotation.y = h.dir;
+        this.scene.add(model.group);
+        entry = { model, struck: h.struck ?? 0 };
+        this.shown.set(h.id, entry);
+      }
+      const { model } = entry;
+      model.group.visible = Math.hypot(h.x - p.x, h.z - p.z) < FIGURE_REACH;
+      if (!model.group.visible) continue;
+      model.group.position.set(h.x, h.y ?? g.ground(h.x, h.z), h.z);
+      model.facing = h.dir;
+      if (ARCHETYPES[h.archetype]?.style === 'bow') model.setDraw(h.draw ?? 0);
+      if ((h.struck ?? 0) !== entry.struck) {
+        entry.struck = h.struck ?? 0;
+        model.hurt = 0.6;
+      }
+      if ((h.swing ?? 0) > 0.25 && model.swing <= 0) model.startSwing();
+      if (model.bountySprite) model.bountySprite.position.y = 2.82 + Math.sin(performance.now() / 260) * 0.08;
+      model.update(dt, h.moving, h.moving ? 3.5 : 2);
+    }
+    for (const [id, entry] of this.shown) {
+      if (alive.has(id)) continue;
+      this.scene.remove(entry.model.group);
       this.shown.delete(id);
     }
   }
@@ -1225,10 +1350,22 @@ export class Enemies {
   constructor(scene, game) {
     this.scene = scene;
     this.game = game;
-    // per kind: its own faint glow, the body geometry, and each part's geometry moved so its pivot is the origin
+    // per kind: its own faint glow, exact unscaled topY (for sea boss submersion), body geometry, and parts
+    const rigTopY = (rig) => {
+      let maxY = 0;
+      const scan = (mesh) => {
+        const pos = mesh?.pos;
+        if (!pos) return;
+        for (let i = 1; i < pos.length; i += 3) if (pos[i] > maxY) maxY = pos[i];
+      };
+      scan(rig.body);
+      for (const p of rig.parts) scan(p.model);
+      return maxY;
+    };
     this.kinds = Object.fromEntries(Object.entries(ENEMY_RIGS).map(([kind, rig]) => [kind, {
       material: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: rig.glow }),
       gait: rig.gait,
+      topY: rigTopY(rig),
       body: toGeometry(rig.body),
       parts: rig.parts.map((p) => ({ ...p, geometry: toGeometry(p.model).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]) })),
     }]));
@@ -1311,10 +1448,13 @@ export class Enemies {
       }
       const lunge = strike * 0.45, dir = e.dir ?? 0;
       const lift = kind.sea ? Math.sin(t * 5) * 0.05 : Math.abs(stride) * gait.hop + (1 - v.step) * idle * 0.03;
-      v.group.position.set(e.x + Math.cos(dir) * lunge, e.y + lift, e.z - Math.sin(dir) * lunge);
-      v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);
       // squash when hit, shrink as daylight burns it away
       const s = kind.size * Math.min(1, Math.max(0.3, e.hp / (kind.hp / 2))) * (e.stun > 0 ? 1.25 : 1);
+      // Sea bosses remain submerged beneath the ocean surface (WATER_Y) rather than protruding into open air.
+      const seaCap = kind.sea && isGreat(kind.tier) ? WATER_Y - 0.35 - (this.kinds[e.kind]?.topY ?? 2) * s : Infinity;
+      const drawY = Math.min(e.y + lift, seaCap);
+      v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
+      v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);
       v.group.scale.set(s, e.stun > 0 ? s * 0.7 : s, s);
       this.flashStruck(e, v, dt);
     }

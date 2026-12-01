@@ -130,8 +130,9 @@ canvas#game { touch-action: none; }
 #crosshair::after { width: 2px; height: 22px; clip-path: polygon(0 0, 100% 0, 100% 7px, 0 7px, 0 0, 0 15px, 100% 15px, 100% 100%, 0 100%, 0 15px); }
 
 /* ---------- the character plate ---------- */
-#charbox { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px;
+#charbox { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 10px;
   background: var(--plate); border: 2px solid var(--plate-edge); border-radius: 22px; box-shadow: var(--plate-shadow); }
+#char-left { display: flex; flex-direction: column; align-items: center; flex: none; }
 #portrait { pointer-events: auto; position: relative; flex: none; width: 84px; height: 84px; padding: 0; font: inherit; color: var(--cream);
   background: rgba(20, 16, 14, 0.9); border: 0; border-radius: 50%; cursor: pointer; }
 #portrait svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
@@ -145,6 +146,27 @@ canvas#game { touch-action: none; }
 #level-points { position: absolute; right: -4px; top: -4px; min-width: 22px; padding: 0 5px; font-style: normal; font-size: 12px; font-weight: 800;
   color: #fff; background: #5aa84f; border: 2px solid #1e1815; border-radius: 11px; animation: glow 0.8s ease-in-out infinite alternate; }
 #level-points:empty { display: none; }
+/* Adventurer Guild Rank emblem plaque directly beneath the character level pill */
+#guild-rank { pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  margin-top: 12px; min-width: 78px; padding: 2px 9px 2px 7px; font: inherit; line-height: 1.15; white-space: nowrap;
+  color: var(--rank-color, #a8a29a);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rank-color, #a8a29a) 18%, rgba(26, 21, 18, 0.96)), rgba(18, 14, 12, 0.98));
+  border: 1.5px solid color-mix(in srgb, var(--rank-color, #a8a29a) 72%, rgba(255, 246, 227, 0.15));
+  border-radius: 9px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 5px rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s, filter 0.15s, border-color 0.2s, box-shadow 0.2s; }
+#guild-rank:hover { filter: brightness(1.16); transform: translateY(-1px); }
+#guild-rank svg { width: 13px; height: 13px; flex: none; fill: color-mix(in srgb, var(--rank-color, #a8a29a) 30%, transparent);
+  stroke: var(--rank-color, #a8a29a); stroke-width: 2; stroke-linejoin: round; }
+#guild-rank svg .crest-star { fill: var(--rank-color, #a8a29a); stroke: none; }
+#guild-rank .rank-lbl { font-size: 8.5px; font-weight: 800; letter-spacing: 0.9px; opacity: 0.78; color: var(--cream); }
+#guild-rank .rank-val { font-size: 13px; font-weight: 900; letter-spacing: 0.5px; color: var(--rank-color, #a8a29a);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
+#guild-rank.high { border-color: var(--rank-color, #f2c94c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 0 10px color-mix(in srgb, var(--rank-color, #f2c94c) 45%, transparent), 0 2px 5px rgba(0, 0, 0, 0.45); }
+#guild-rank.ex { background: linear-gradient(120deg, rgba(255, 209, 236, 0.24), rgba(217, 198, 255, 0.22), rgba(185, 236, 255, 0.24));
+  border-color: #f4d8ff; color: #f4d8ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 12px rgba(244, 216, 255, 0.5), 0 2px 5px rgba(0, 0, 0, 0.45); }
+#guild-rank:empty { display: none; }
 
 #vitals { display: flex; flex-direction: column; gap: 8px; width: 248px; }
 #bars { display: flex; flex-direction: column; gap: 5px; }
@@ -247,8 +269,12 @@ body:has(#tip.on) #held-name { opacity: 0; }
 
 /* the skill bar shows only the actives chosen; empty keys are set up in the character sheet */
 #skillbar .skill-slot.empty { display: none; }
+#skillbar-row { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+#skillbar-row.hidden { display: none; }
 
-#hotbar-row { display: flex; align-items: center; gap: 8px; }
+#hotbar-row { display: flex; align-items: flex-end; gap: 8px; }
+#hotbar-stack { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#hotbar-actions { display: flex; align-items: center; gap: 8px; }
 #hotbar { display: flex; gap: 4px; padding: 5px; pointer-events: auto; background: var(--plate); border: 2px solid var(--plate-edge); border-radius: 14px; box-shadow: var(--plate-shadow); }
 #hotbar .slot { width: 54px; height: 54px; cursor: grab; }
 #hotbar .slot.selected { transform: translateY(-5px); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.3), 0 0 0 2px rgba(242, 201, 76, 0.25); }
@@ -283,7 +309,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #hotbar .slot, #btn-journal, #btn-pack { width: 42px; height: 42px; }
   #btn-journal img, #btn-pack img { width: 34px; height: 34px; }
   #hotbar { gap: 3px; padding: 4px; }
-  #hotbar-row { gap: 5px; }
+  #hotbar-row, #hotbar-actions { gap: 5px; }
   #minimap { width: 120px; height: 120px; }
   #compass { top: 52px; width: min(420px, 60vw); }
 }
@@ -306,6 +332,10 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #portrait circle { stroke-width: 9; }
   #level { bottom: -6px; font-size: 10px; padding: 0 5px; border-width: 1.5px; border-radius: 7px; }
   #level-points { right: -7px; top: -5px; min-width: 18px; padding: 0 4px; font-size: 10px; border-width: 1.5px; }
+  #guild-rank { margin-top: 8px; min-width: 0; padding: 1px 6px 1px 4px; gap: 3px; border-width: 1.5px; border-radius: 7px; }
+  #guild-rank svg { width: 10px; height: 10px; }
+  #guild-rank .rank-lbl { display: none; }
+  #guild-rank .rank-val { font-size: 10px; }
   #gear { display: none; }
   #title-badge { max-width: clamp(80px, 14vw, calc(130 * var(--u))); padding: 1px 7px 1px 5px; border-radius: 6px; }
   #title-badge .title-icon { width: calc(9 * var(--u)); height: calc(9 * var(--u)); }
@@ -320,8 +350,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #bars .needs .bar::before { width: calc(10 * var(--u)); height: calc(10 * var(--u)); margin-right: calc(3 * var(--u)); }
 
   /* --- where you are and the goal, under the plate --- */
-  #topleft { top: calc(70 * var(--u)); left: var(--safe-l); gap: calc(4 * var(--u)); max-width: min(32vw, calc(230 * var(--u))); }
-  body:has(#title-badge:not([hidden])) #topleft { top: calc(82 * var(--u)); }
+  #topleft { top: calc(84 * var(--u)); left: var(--safe-l); gap: calc(4 * var(--u)); max-width: min(32vw, calc(230 * var(--u))); }
+  body:has(#title-badge:not([hidden])) #topleft { top: calc(88 * var(--u)); }
   #biome { max-width: 100%; padding: calc(3 * var(--u)) calc(9 * var(--u)); font-size: calc(12 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #goal { max-width: 100%; padding: calc(4 * var(--u)) calc(9 * var(--u)); font-size: calc(11 * var(--u)); }
   #goal-title { font-size: calc(9 * var(--u)); }
@@ -367,9 +397,11 @@ body:has(#tip.on) #held-name { opacity: 0; }
 
   /* --- the bottom strip fills the gap between the stick and the action pad --- */
   #bottom { left: calc(var(--safe-l) + calc(140 * var(--u))); right: calc(var(--safe-r) + calc(222 * var(--u))); bottom: var(--safe-b); transform: none; gap: calc(4 * var(--u)); }
-  #skillbar { display: none !important; } /* touch has its own skill pad, swapped in for the action buttons */
-  #hotbar-row { width: 100%; max-width: calc(520 * var(--u)); gap: calc(4 * var(--u)); }
-  #hotbar { flex: 1; min-width: 0; gap: 2px; padding: calc(3 * var(--u)); border-radius: calc(12 * var(--u)); justify-content: center; }
+  #skillbar, #skillbar-row { display: none !important; } /* touch has its own skill pad, swapped in for the action buttons */
+  #hotbar-row { width: 100%; max-width: calc(520 * var(--u)); align-items: center; gap: calc(4 * var(--u)); }
+  #hotbar-stack { flex: 1; min-width: 0; }
+  #hotbar-actions { gap: calc(4 * var(--u)); }
+  #hotbar { width: 100%; min-width: 0; gap: 2px; padding: calc(3 * var(--u)); border-radius: calc(12 * var(--u)); justify-content: center; }
   #hotbar .slot { flex: 1 1 0; width: auto; min-width: 0; max-width: calc(44 * var(--u)); height: auto; aspect-ratio: 1; }
   #hotbar .slot img { width: 76%; height: 76%; }
   #hotbar .slot.selected { transform: translateY(-3px); }
@@ -515,6 +547,24 @@ body:has(#tip.on) #held-name { opacity: 0; }
 @keyframes turn-phone { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .touch-pad, .touch-skills-panel, #vitals .bar.low::before { animation: none; }
+  .touch-pad, .touch-skills-panel, #vitals .bar.low::before, #bounty-hud.hunted { animation: none; }
   #touch-controls .mode-toggle { transition: none; }
 }
+
+/* ---------- AC Odyssey-style Bounty Meter above the minimap ---------- */
+#bounty-hud { pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; padding: 6px 10px;
+  font: inherit; color: var(--cream); background: rgba(34, 18, 18, 0.88); border: 2px solid rgba(255, 100, 90, 0.45);
+  border-radius: 10px; cursor: pointer; box-shadow: var(--plate-shadow); transition: border-color 0.15s, transform 0.12s; }
+#bounty-hud:hover { border-color: #ff6a5a; transform: translateY(-1px); }
+#bounty-hud.hunted { border-color: rgba(255, 62, 62, 0.85); animation: bounty-pulse 1.8s ease-in-out infinite alternate; }
+@keyframes bounty-pulse { from { box-shadow: 0 0 0 rgba(255, 50, 50, 0.15), var(--plate-shadow); } to { box-shadow: 0 0 14px rgba(255, 56, 56, 0.55), var(--plate-shadow); } }
+.bounty-hud-helms { display: flex; align-items: center; gap: 3px; }
+.bounty-helm { width: 18px; height: 18px; fill: rgba(255, 246, 227, 0.18); transition: fill 0.2s, filter 0.2s; }
+.bounty-helm.on { fill: #ff3b3b; filter: drop-shadow(0 0 5px rgba(255, 50, 50, 0.7)); }
+.bounty-helm.extreme { fill: rgba(255, 196, 80, 0.2); }
+.bounty-helm.extreme.on { fill: #ff2b78; filter: drop-shadow(0 0 7px rgba(255, 58, 122, 0.95)); }
+#bounty-hud.extreme { background: linear-gradient(120deg, rgba(64, 10, 32, 0.94), rgba(28, 10, 22, 0.92)); border-color: #ff3a7a; }
+#bounty-hud.extreme .bounty-hud-label { color: #ffd47a; }
+.bounty-hud-label { font-size: 11px; font-weight: 800; letter-spacing: 0.3px; color: #ffb8b0; white-space: nowrap; }
+#bounty-hud:not(.hunted) { background: var(--plate); border-color: rgba(255, 246, 227, 0.2); }
+#bounty-hud:not(.hunted) .bounty-hud-label { color: rgba(255, 246, 227, 0.78); }

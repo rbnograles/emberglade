@@ -92,23 +92,27 @@ export class SkillBar {
    *
    * How: Builds `SKILL_SLOTS` interactive `<button class="skill-slot">` elements containing icon, mana-cost badge,
    * short name label, cooldown sweep curtain, desktop keycap, and countdown seconds, then refreshes state on
-   * every animation frame.
-   * Why: Shares one consistent reactive controller across desktop and touch while letting CSS tailor each layout
-   * (compact icon strip on desktop vs. labeled, branch-tinted glassmorphic tiles with live mana readout on mobile).
+   * every animation frame. When `onKeys` is provided, also builds a compact Skill Mode icon toggle button
+   * mounted inside `toggleHost` (or `root` as fallback) whose arcane outer ring rotates while 1–9 skill mode
+   * is active.
+   * Why: Shares one consistent reactive controller across desktop and touch while keeping the 9 desktop skill
+   * slots mathematically centered above the 9 hotbar item slots (by hosting the toggle icon outside `#skillbar`).
    * Benefits:
-   * - Displays branch color accents, mana costs, short names, and clear empty-slot prompts on mobile.
+   * - Clean icon-first Skill Mode toggle with an unmistakable rotating ring when active.
+   * - Pixel-centered skill bar alignment directly above the hotbar item slots.
    * - Keeps zero-allocation DOM diffing so touch interactions and CSS transitions stay smooth.
    *
    * @param {Object} game - Live game instance containing `progress`, `actives`, and `player`.
    * @param {HTMLElement} root - Container element to populate with skill slots.
    * @param {Function} cast - Callback `(slotIndex, pointerEvent)` invoked on `pointerdown`.
-   * @param {{ manaEl?: HTMLElement|null, onKeys?: Function|null }} [options] - Optional element to display live
-   * mobile mana readout; onKeys(digits), when given, adds the toggle that puts the skills on the number keys.
+   * @param {{ manaEl?: HTMLElement|null, onKeys?: Function|null, toggleHost?: HTMLElement|null }} [options] - Optional
+   * mobile mana readout, skill-key toggle callback, and host element for the Skill Mode icon button.
    */
-  constructor(game, root, cast, { manaEl = null, onKeys = null } = {}) {
+  constructor(game, root, cast, { manaEl = null, onKeys = null, toggleHost = null } = {}) {
     this.game = game;
     this.root = root;
     this.manaEl = manaEl;
+    this.toggleHost = toggleHost;
     this.lastManaText = '';
     this.aimed = -1; // the slot held ready to aim (main.js sets it), lit until it is cast or put away
     this.slots = Array.from({ length: SKILL_SLOTS }, (_, i) => {
@@ -137,12 +141,20 @@ export class SkillBar {
         secs: b.querySelector('.secs'),
       };
     });
-    // the toggle at the end of the bar: cast the skills with 1 to 9, or with their own letter keys
+    // Icon-only Skill Mode toggle: casts skills with 1–9 when active (outer arcane ring rotates smoothly),
+    // or reverts skills to their letter keys when off. Mounted in `toggleHost` so `#skillbar` stays dead-center.
     this.digits = undefined;
     if (onKeys) {
       const t = document.createElement('button');
+      t.type = 'button';
       t.className = 'skill-keys-toggle';
-      t.innerHTML = '<b>1–9</b><small>keys</small>';
+      t.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">'
+        + '<g class="skill-mode-ring">'
+        + '<circle cx="12" cy="12" r="8.5" stroke-dasharray="4 3"/>'
+        + '<path d="M12 1.8v2.2M12 20v2.2M1.8 12h2.2M20 12h2.2"/>'
+        + '</g>'
+        + '<path class="skill-mode-core" d="M12 6.8l1.35 3.85L17.2 12l-3.85 1.35L12 17.2l-1.35-3.85L6.8 12l3.85-1.35z"/>'
+        + '</svg>';
       t.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.stopPropagation();
@@ -152,7 +164,7 @@ export class SkillBar {
         onKeys(settings.skillDigits);
       });
       t.addEventListener('mousedown', (e) => e.stopPropagation());
-      root.append(t);
+      (toggleHost ?? root).append(t);
       this.toggle = t;
     }
     const loop = () => {
@@ -164,9 +176,10 @@ export class SkillBar {
 
   update() {
     const g = this.game, bar = g.progress.bar, act = g.actives, mana = g.player.mana ?? 0;
-    // the bar stays out of the way until there is an active to put on it
+    // the bar (and its Skill Mode toggle wrapper) stays out of the way until there is an active to put on it
     const any = bar.some(Boolean);
     this.root.classList.toggle('hidden', !any);
+    if (this.toggleHost) this.toggleHost.classList.toggle('hidden', !any);
     if (!any) return;
     if (this.manaEl) {
       const manaText = `${Math.floor(mana)}/${Math.round(g.maxMana ?? 0)} MP`;

@@ -917,7 +917,7 @@ describe('outfit crafting and equipment presentation', () => {
     const { Game } = await import('../src/game/game.js');
 
     const g = new Game({ seed: 1 });
-    const craftableSets = SET_LIST.filter((s) => !s.rank);
+    const craftableSets = SET_LIST.filter((s) => !s.rank && !s.creatureTier);
     const freshKnown = RECIPES.filter((r) => categoryOf(r) === 'armor' && g.knowsRecipe(r));
     const { sets: freshSets, other } = armorSetGroups(freshKnown);
 
@@ -939,9 +939,9 @@ describe('outfit crafting and equipment presentation', () => {
     expect(fledgling).toMatchObject({ id: 'fledgling', name: 'Fledgling', rank: 'E', total: 6, iconId: 'rank_e_cuirass' });
     expect(fledgling.pieces.map((r) => ITEMS[r.out].armor)).toEqual(['head', 'shoulders', 'body', 'arms', 'legs', 'feet']);
 
-    // Passing all armor recipes groups all 19 sets (10 craftable + 9 Guild rank)
+    // Passing all armor recipes groups all 19 craftable & Guild rank sets (creature-tier sets are drop-only)
     const allArmorRecipes = RECIPES.filter((r) => categoryOf(r) === 'armor');
-    expect(armorSetGroups(allArmorRecipes).sets.map((s) => s.id)).toEqual(SET_LIST.map((s) => s.id));
+    expect(armorSetGroups(allArmorRecipes).sets.map((s) => s.id)).toEqual(SET_LIST.filter((s) => !s.creatureTier).map((s) => s.id));
 
     const ready = new Map(freshKnown.map((r) => [r, r.out === 'copper_gauntlets' || r.out === 'diving_mask']));
     const filtered = armorSetGroups(freshKnown, ready, { onlyReady: true });
@@ -1507,5 +1507,42 @@ describe('mobile skill menu labels', () => {
     expect(actionIconSvg('Run')).not.toBe(actionIconSvg('Jump'));
     expect(actionIconSvg('Drink')).not.toBe(actionIconSvg('Use'));
     expect(actionIconSvg('Chop')).not.toBe(actionIconSvg('Attack'));
+  });
+});
+
+describe('centered skill bar, rotating skill-mode icon, and Adventurer Rank HUD badge', () => {
+  it('centers #skillbar directly above #hotbar inside #hotbar-stack and puts #guild-rank on #portrait', () => {
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const hudCss = readFileSync(new URL('../src/ui/hud.css', import.meta.url), 'utf8');
+    const skillsCss = readFileSync(new URL('../src/ui/skills.css', import.meta.url), 'utf8');
+    const skillbarSrc = readFileSync(new URL('../src/ui/skillbar.js', import.meta.url), 'utf8');
+    const hudSrc = readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
+
+    // #skillbar sits inside #hotbar-stack right above #hotbar, separate from #hotbar-actions (Journal & Pack)
+    const stackMatch = html.match(/<div id="hotbar-stack">([\s\S]*?)<\/div>\s*<div id="hotbar-actions">/);
+    expect(stackMatch).toBeTruthy();
+    expect(stackMatch[1]).toContain('id="skillbar-row"');
+    expect(stackMatch[1]).toContain('id="skillbar"');
+    expect(stackMatch[1]).toContain('id="hotbar"');
+    expect(hudCss).toContain('#hotbar-stack { display: flex; flex-direction: column; align-items: center;');
+
+    // Skill-mode toggle is an icon button with an outer ring that rotates only when active (.on)
+    expect(skillbarSrc).toContain('class="skill-mode-ring"');
+    expect(skillbarSrc).toContain('class="skill-mode-core"');
+    expect(skillbarSrc).not.toContain('<b>1–9</b><small>keys</small>');
+    expect(skillsCss).toContain('.skill-keys-toggle.on .skill-mode-ring { animation: skill-mode-spin');
+    expect(skillsCss).toContain('@keyframes skill-mode-spin');
+
+    // Adventurer Rank emblem lives directly below #portrait / #level inside #char-left and is updated via refreshGuildRank()
+    const charLeftMatch = html.match(/<div id="char-left">([\s\S]*?)<\/div>/);
+    expect(charLeftMatch).toBeTruthy();
+    expect(charLeftMatch[1]).toContain('id="portrait"');
+    expect(charLeftMatch[1]).toContain('id="level"');
+    expect(charLeftMatch[1]).toContain('id="guild-rank"');
+    expect(charLeftMatch[1].indexOf('id="guild-rank"')).toBeGreaterThan(charLeftMatch[1].indexOf('id="level"'));
+    expect(hudCss).toContain('#char-left { display: flex; flex-direction: column; align-items: center;');
+    expect(hudCss).toContain('#guild-rank {');
+    expect(hudSrc).toContain('refreshGuildRank()');
+    expect(hudSrc).toContain('Adventurer Rank ${rank}');
   });
 });

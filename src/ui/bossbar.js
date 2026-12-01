@@ -110,7 +110,7 @@ export class BossBar {
     this.fill.style.width = `${(part * 100).toFixed(2)}%`;
     this.lag.style.width = `${(this.shownLag * 100).toFixed(2)}%`;
     const fight = !raid?.near;
-    const key = fight ? `${b.name}|${Math.ceil(b.hp)}|${b.gate}|${b.rally}` : `${b.name}|${Math.ceil(b.hp)}|${Math.round(b.dealt)}|${Math.ceil(b.daysLeft)}`;
+    const key = fight ? `${b.name}|${Math.ceil(b.hp)}|${b.gate}|${b.rally}|${b.skill ?? ''}` : `${b.name}|${Math.ceil(b.hp)}|${Math.round(b.dealt)}|${Math.ceil(b.daysLeft)}`;
     if (key === this.last) return;
     this.last = key;
     this.name.textContent = b.name;
@@ -122,10 +122,12 @@ export class BossBar {
     });
     this.bar.classList.toggle('rallying', fight && b.rally);
     if (fight) {
-      // a great creature met in the wild: its rank and level, and how far into the fight it is
+      // a great creature met in the wild: its rank, level, active boss skill callout, and rage phase
       this.tier.textContent = b.rank ?? TIER_NAMES[b.tier] ?? '';
       this.days.textContent = `Lv ${b.level}`;
-      this.dealt.textContent = b.rally ? 'Rallying: it shrugs off blows' : b.gate >= b.gates.length ? 'In a last fury' : b.gate ? 'Enraged' : '';
+      const phase = b.rally ? 'Rallying: it shrugs off blows' : b.gate >= b.gates.length ? 'In a last fury' : b.gate ? 'Enraged' : '';
+      const cast = b.skill ? `Skill ${b.skillSlot ?? ''}/4: ${b.skill}` : '';
+      this.dealt.textContent = cast && phase ? `${cast} · ${phase}` : cast || phase;
       this.track.setAttribute('aria-valuemax', String(Math.round(b.max)));
       this.track.setAttribute('aria-valuenow', String(Math.round(b.hp)));
       this.track.setAttribute('aria-label', `${b.name} health`);

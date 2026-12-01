@@ -100,7 +100,7 @@ describe('giant walking tremors and landscape-breaking attacks', () => {
     expect(nearJotun).toBeGreaterThanOrEqual(nearCyclops);
   });
 
-  it('breaks natural landscape and wild growth when a giant attacks via melee', () => {
+  it('flattens wild growth and emits attack tremors on melee without carving terrain height', () => {
     const g = newGame();
     const spot = findOpenLand(g);
     const tx = Math.floor(spot.x), tz = Math.floor(spot.z);
@@ -113,7 +113,7 @@ describe('giant walking tremors and landscape-breaking attacks', () => {
     g.player.x = spot.x;
     g.player.z = spot.z;
     g.player.y = beforeH;
-    g.player.hp = g.player.maxHp = 1000;
+    g.rules.enemyDamage = 0;
 
     const tremors = [];
     g.on((type, data) => {
@@ -128,23 +128,23 @@ describe('giant walking tremors and landscape-breaking attacks', () => {
     g.updateEnemies(0.05);
 
     const afterH = g.gen.tile(tx, tz).h;
-    expect(afterH).toBeLessThan(beforeH);
+    expect(afterH).toBe(beforeH);
     expect(g.world.get(tx + 1, tz)).toBeFalsy();
     expect(tremors.some((t) => t.source === 'giant_attack')).toBe(true);
   });
 
-  it('spares settlements and placed structures when breaking landscape', () => {
+  it('spares settlements and placed structures when attacking', () => {
     const g = newGame();
     const spot = findOpenLand(g);
     const tx = Math.floor(spot.x), tz = Math.floor(spot.z);
     const beforeH = g.gen.tile(tx, tz).h;
 
-    // Place a player-owned chest on the tile; sparedGround should protect it from cratering.
+    // Place a player-owned chest on the tile; it remains intact.
     g.world.set(tx, tz, { t: 'chest', placed: true, items: [] });
     g.player.x = spot.x;
     g.player.z = spot.z;
     g.player.y = beforeH;
-    g.player.hp = g.player.maxHp = 1000;
+    g.rules.enemyDamage = 0;
 
     const giant = { kind: 'jotun', x: spot.x - 1, y: beforeH, z: spot.z };
     giantAttackBreakLandscape(g, giant, spot.x, beforeH, spot.z);
@@ -153,7 +153,7 @@ describe('giant walking tremors and landscape-breaking attacks', () => {
     expect(g.world.get(tx, tz)?.t).toBe('chest');
   });
 
-  it('breaks landscape when a ranged giant projectile impacts', () => {
+  it('emits attack tremors without carving terrain when a ranged giant projectile impacts', () => {
     const g = newGame();
     const spot = findOpenLand(g);
     const tx = Math.floor(spot.x), tz = Math.floor(spot.z);
@@ -162,7 +162,12 @@ describe('giant walking tremors and landscape-breaking attacks', () => {
     g.player.x = spot.x;
     g.player.z = spot.z;
     g.player.y = beforeH;
-    g.player.hp = g.player.maxHp = 1000;
+    g.rules.enemyDamage = 0;
+
+    const tremors = [];
+    g.on((type, data) => {
+      if (type === 'tremor') tremors.push(data);
+    });
 
     const dragon = g.spawnEnemy(spot.x - 6, spot.z, 'dragon');
     g.projectiles.push({
@@ -181,7 +186,8 @@ describe('giant walking tremors and landscape-breaking attacks', () => {
 
     g.updateProjectiles(0.05);
 
-    expect(g.gen.tile(tx, tz).h).toBeLessThan(beforeH);
+    expect(g.gen.tile(tx, tz).h).toBe(beforeH);
+    expect(tremors.some((t) => t.source === 'giant_attack')).toBe(true);
   });
 
   it('does not break landscape when a non-giant enemy attacks', () => {
@@ -193,7 +199,7 @@ describe('giant walking tremors and landscape-breaking attacks', () => {
     g.player.x = spot.x;
     g.player.z = spot.z;
     g.player.y = beforeH;
-    g.player.hp = g.player.maxHp = 1000;
+    g.rules.enemyDamage = 0;
 
     const tremors = [];
     g.on((type, data) => {

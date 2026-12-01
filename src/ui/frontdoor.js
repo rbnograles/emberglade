@@ -1,5 +1,6 @@
-import { cloud, createAccount, signIn, signOut, fetchWorld, syncWorld, NAME_RULE } from '../cloud.js';
-import { SLOTS, currentSlot, setSlot, slotInfo, clearSave, writeRaw, stashNewGame, playAfterReload } from '../game/save.js';
+import { cloud, createAccount, signIn, signOut, fetchAllWorlds, syncWorld, NAME_RULE } from '../cloud.js';
+import { SLOTS, currentSlot, setSlot, slotInfo, loadSave, clearSave, writeRaw, stashNewGame, playAfterReload } from '../game/save.js';
+import { planSlotSync, cloudTimestamp, applyPreferences } from '../game/cloud-sync.js';
 import { DIFFICULTIES, RULE_FIELDS, presetOf, difficultyName } from '../game/rules.js';
 import { CLASSES } from '../game/classes.js';
 import { normalizeLook, randomName, cleanName } from '../game/looks.js';
@@ -217,33 +218,88 @@ export class FrontDoor {
     return box;
   }
 
-  // After signing in, this device and the account may each hold a different world in this slot.
-  // Nothing is uploaded on its own until the player has said which one to keep.
+  /**
+   * Reconciles all three world slots between this device and the signed-in account right after
+   * login or signup, automatically pulling empty or newer same-seed worlds from the database.
+   *
+   * How: Fetches all rows from `public.saves` (`fetchAllWorlds()`), evaluates every slot `1..3`
+   * via `planSlotSync()`, silently pulls non-active slots that are missing or newer in DB, and
+   * auto-syncs the active slot whenever it is empty locally or older than the DB copy for the
+   * same world seed (switching to the newest cloud slot if the active slot is empty on both sides).
+   * Prompts ONLY when both device and account hold different world seeds in the active slot.
+   * Why: Previously logging in on a second device silently overwrote newer cloud skill/title
+   * arrangements whenever seeds matched, and forced a manual prompt even on a blank device.
+   * Benefits:
+   * - True zero-friction cross-device auto-sync for skill slots, titles, preferences, and worlds.
+   * - Still protects players with a confirmation prompt on genuine different-world conflicts.
+   */
   async reconcile() {
-    const { game, hasWorld } = this.hooks, slot = currentSlot();
+    const { game, hasWorld } = this.hooks, activeSlot = currentSlot();
     cloud.hold = true;
-    const row = await fetchWorld(slot);
-    const keepLocal = () => {
-      cloud.hold = false;
-      if (hasWorld) syncWorld(game, slot);
-    };
-    if (!row || (hasWorld && row.data?.seed === game.seed)) return void keepLocal();
-    const when = new Date(row.updated_at).toLocaleString();
-    const load = await ask(hasWorld ? {
-      title: 'Which world do you want here?',
-      text: `Your account has World ${slot} from day ${row.day}, level ${row.level}, saved ${when}. Load it onto this device? Choosing "Keep this one" will replace the account's copy with the world on this device.`,
-      yes: 'Load my account\'s world', no: 'Keep this one',
-    } : {
-      title: 'Your account has a world',
-      text: `World ${slot} on your account is on day ${row.day}, level ${row.level}, saved ${when}. Load it onto this device?`,
-      yes: 'Load it', no: 'Not now',
-    });
-    if (load && writeRaw(row.data)) {
-      this.hooks.beforeLeave(true);
-      location.reload();
-      return;
+    const rows = await fetchAllWorlds();
+    const bySlot = new Map(rows.map((r) => [r.slot, r]));
+
+    // 1. Sync background (non-active) slots silently whenever remote is missing locally or newer for same seed
+    for (let s = 1; s <= SLOTS; s++) {
+      if (s === activeSlot) continue;
+      const cloudRow = bySlot.get(s) ?? null;
+      const plan = planSlotSync({ localSave: loadSave(s), cloudRow });
+      if (plan.action === 'pull' && cloudRow?.data) {
+        writeRaw(cloudRow.data, s, cloudTimestamp(cloudRow));
+      }
     }
-    keepLocal();
+
+    // 2. Reconcile the active slot
+    const activeCloud = bySlot.get(activeSlot) ?? null;
+    const activeLocal = hasWorld ? loadSave(activeSlot) : null;
+    const activePlan = planSlotSync({ localSave: activeLocal, cloudRow: activeCloud });
+
+    const finishLocal = (shouldPush) => {
+      cloud.hold = false;
+      if (shouldPush && hasWorld) syncWorld(game, activeSlot);
+    };
+
+    if (activePlan.action === 'pull' && activeCloud?.data) {
+      if (writeRaw(activeCloud.data, activeSlot, cloudTimestamp(activeCloud))) {
+        applyPreferences(activeCloud.data, settings, saveSettings);
+        cloud.hold = false;
+        this.hooks.beforeLeave(true);
+        location.reload();
+        return;
+      }
+    }
+
+    // If active slot is empty on both sides, switch automatically to the newest cloud world slot
+    if (!hasWorld && !activeCloud && rows.length > 0) {
+      const newest = [...rows].sort((a, b) => cloudTimestamp(b) - cloudTimestamp(a))[0];
+      if (newest?.data && writeRaw(newest.data, newest.slot, cloudTimestamp(newest))) {
+        applyPreferences(newest.data, settings, saveSettings);
+        setSlot(newest.slot);
+        cloud.hold = false;
+        this.hooks.beforeLeave(true);
+        location.reload();
+        return;
+      }
+    }
+
+    if (activePlan.action === 'conflict' && activeCloud?.data) {
+      const when = new Date(activeCloud.updated_at).toLocaleString();
+      const load = await ask({
+        title: 'Which world do you want here?',
+        text: `Your account has World ${activeSlot} from day ${activeCloud.day}, level ${activeCloud.level}, saved ${when}. Load it onto this device? Choosing "Keep this one" will replace the account's copy with the world on this device.`,
+        yes: 'Load my account\'s world', no: 'Keep this one',
+      });
+      if (load && writeRaw(activeCloud.data, activeSlot, cloudTimestamp(activeCloud))) {
+        applyPreferences(activeCloud.data, settings, saveSettings);
+        cloud.hold = false;
+        this.hooks.beforeLeave(true);
+        location.reload();
+        return;
+      }
+      return void finishLocal(true);
+    }
+
+    finishLocal(activePlan.action === 'push');
   }
 
   // ---------- title ----------

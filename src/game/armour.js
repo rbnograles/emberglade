@@ -204,4 +204,163 @@ export function unlockedRankArmor(saved) {
   return out;
 }
 
-export const ARMOUR_ITEMS = Object.freeze({ ...limbItems, ...rankItems });
+// ---- creature tier special drop sets ----
+const TIER_STATS = { head: 'spirit', shoulders: 'endurance', body: 'vitality', arms: 'strength', legs: 'fortitude', feet: 'agility' };
+const TIER_LABEL = {
+  common: 'Common',
+  rare: 'Rare',
+  unique: 'Unique',
+  legendary: 'Legendary',
+  mythical: 'Mythical',
+  abomination: 'Abomination',
+  absolute: 'Absolute',
+};
+
+const tierSet = (creatureTier, id, name, tier, def, uses, dropChance, dropCount, visualRank, colour, trim, glow, emblem, part, full, passive, passiveText, text, motion) =>
+  Object.freeze({
+    creatureTier, id, name, tier, def, uses, dropChance, dropCount, visualRank,
+    colour, trim, glow, emblem, part, full, passive, passiveText, text, motion,
+  });
+
+/**
+ * Special 6-piece drop armor sets, one for each of the seven creature tiers (Common through Absolute).
+ *
+ * How: Declares progressive stats, defense, hit durability (`uses`), drop probability (`dropChance`),
+ * drop count (`dropCount`), visual ornament tier (`visualRank`), palette (`colour`, `trim`, `glow`),
+ * 10x10 emblem id (`emblem`), and 3-piece / 6-piece set bonuses matching `RANK_SETS` and `sets.js`.
+ * Why: Gives players an exciting combat loot chase across every tier of creature—from early dusk
+ * prowlers to the Twelve guardians, Abominations, and the Unmade Titan—where dropped pieces form
+ * complete 6-piece sets with escalating passives and auras.
+ * Benefits:
+ * - Reuses the game's canonical 6-slot armor set architecture (`sets.js`, `gear.js`, `armour-models.js`).
+ * - Scales cleanly alongside craftable ore sets and Adventurers' Guild rank sets without invalidating either.
+ */
+export const TIER_SETS = Object.freeze([
+  tierSet(
+    'common', 'tier_common', 'Prowler', 2, 1, 280, 0.08, 1, 0,
+    0x4d5a46, 0x9eb88a, 0x8be06a, 'fang',
+    { stat: 'agility', value: 2 }, { stat: 'endurance', value: 2 },
+    { speed: 0.04, def: 1 }, 'Move 4% faster and +1 armor',
+    'Patchwork hunter plate scavenged from dusk prowlers and wild packs.', 'drift',
+  ),
+  tierSet(
+    'rare', 'tier_rare', 'Wildblood', 3, 2, 480, 0.14, 1, 2,
+    0x8c4a32, 0xd9a86c, 0xff9a4a, 'claw',
+    { stat: 'strength', value: 3 }, { stat: 'fortitude', value: 3 },
+    { damage: 0.06, def: 1 }, 'Deal 6% more damage and +1 armor',
+    'Hardened horn-and-hide armor prized from Rare beasts and mountain golems.', 'drift',
+  ),
+  tierSet(
+    'unique', 'tier_unique', 'Riftwalker', 5, 3, 850, 0.28, 1, 3,
+    0x4a7ea8, 0xb8e6ff, 0x7fe9f5, 'prism',
+    { stat: 'precision', value: 4 }, { stat: 'agility', value: 4 },
+    { damage: 0.09, speed: 0.05, def: 2 }, 'Deal 9% more damage, move 5% faster, and +2 armor',
+    'Crystalline plates left behind by Unique wanderers and regional apex prowlers.', 'orbit',
+  ),
+  tierSet(
+    'legendary', 'tier_legendary', 'Sovereign', 7, 4, 1500, 0.45, 1, 4,
+    0xc47d2b, 0xffe08a, 0xffb84d, 'crest',
+    { stat: 'strength', value: 6 }, { stat: 'vitality', value: 6 },
+    { damage: 0.14, def: 3, warm: 1, cool: 1 }, 'Deal 14% more damage, +3 armor, and keeps out a step of cold and of heat',
+    'Gilded warplate claimed from Legendary territory bosses.', 'rise',
+  ),
+  tierSet(
+    'mythical', 'tier_mythical', 'Sealbound', 9, 6, 2400, 1.0, 1, 5,
+    0x6b3fa0, 0xf2c94c, 0xc084fc, 'sigil',
+    { stat: 'spirit', value: 9 }, { stat: 'strength', value: 9 },
+    { fly: 1, damage: 0.22, def: 4, warm: 2, cool: 2 }, 'Flight, 22% more damage, +4 armor, and keeps out two steps of cold and of heat',
+    'Runed violet plate infused with the seals of the Twelve.', 'orbit',
+  ),
+  tierSet(
+    'abomination', 'tier_abomination', 'Dreadforged', 11, 7, 3400, 0.75, 1, 7,
+    0x7a1c2e, 0xff7a3d, 0xff4433, 'skull',
+    { stat: 'vitality', value: 12 }, { stat: 'strength', value: 12 },
+    { fly: 1, damage: 0.3, speed: 0.06, def: 5, warm: 2, cool: 2 }, 'Flight, 30% more damage, move 6% faster, +5 armor, and keeps out two steps of cold and of heat',
+    'Charred crimson armor quenched in the wrath of Abomination titans.', 'rise',
+  ),
+  tierSet(
+    'absolute', 'tier_absolute', 'Unmade', 14, 10, 5500, 1.0, 2, 8,
+    0x221b30, 0xffd24a, 0xe0b0ff, 'eclipse',
+    { stat: 'strength', value: 18 }, { stat: 'vitality', value: 22 },
+    { fly: 1, damage: 0.45, speed: 0.1, def: 7, warm: 3, cool: 3, needs: 0.2 }, 'Flight, 45% more damage, move 10% faster, +7 armor, keeps out the worst of cold and heat, and hunger and thirst come 20% slower',
+    'Eclipse-forged regalia torn from the Unmade Titan itself.', 'orbit',
+  ),
+]);
+
+/** Map from creature tier (`'common'` .. `'absolute'`) to its special drop armor set definition. */
+export const TIER_SET = Object.freeze(Object.fromEntries(TIER_SETS.map((s) => [s.creatureTier, s])));
+
+/** Returns the canonical item ID for a creature-tier drop armor piece (e.g. `tier_legendary_cuirass`). */
+export const tierPieceId = (s, end) => `tier_${s.creatureTier}_${end}`;
+
+/**
+ * Returns all six item IDs (head through feet) for a given creature tier's special drop armor set.
+ *
+ * How: Looks up `TIER_SET[tier]` and maps `RANK_PIECES` suffixes through `tierPieceId`.
+ * Why: Mirrors `rankSetPieces()` so `sets.js`, `armour-models.js`, loot tables, and tests share one helper.
+ * Benefits:
+ * - Uniform 6-piece head-to-feet ordering across all creature tier drop sets.
+ *
+ * @param {string} tier - Creature tier (`'common' | 'rare' | 'unique' | 'legendary' | 'mythical' | 'abomination' | 'absolute'`).
+ * @returns {string[]} Ordered array of six piece IDs, or empty array for unknown tiers.
+ */
+export const tierSetPieces = (tier) => (TIER_SET[tier] ? RANK_PIECES.map(([, end]) => tierPieceId(TIER_SET[tier], end)) : []);
+
+/**
+ * Rolls special creature-tier armor drops when a creature of `tier` is defeated.
+ *
+ * How: Checks `TIER_SET[tier].dropChance` against `rng()`. When triggered, rolls `dropCount` pieces
+ * (1 for most tiers, 2 for Absolute), preferring pieces not yet in `ownedIds` (guaranteed unowned
+ * priority for Mythical/Absolute limited bosses, 75% unowned bias for repeatable tiers) so players
+ * reliably complete 6-piece sets without punishing duplicate streaks.
+ * Why: Makes every creature tier worth hunting for its signature armor set while guaranteeing that
+ * finite bosses like The Twelve always advance the player's Sealbound set collection.
+ * Benefits:
+ * - Pure, injectable-RNG function directly testable in Vitest.
+ * - Eliminates frustrating RNG lockouts when farming 6-piece sets.
+ *
+ * @param {string} tier - Defeated creature's tier.
+ * @param {Set<string>|Iterable<string>|null} [ownedIds=null] - Piece IDs the player already holds, wears, or discovered.
+ * @param {() => number} [rng=Math.random] - Uniform random generator in `[0, 1)`.
+ * @returns {string[]} Array of dropped armor piece item IDs (empty when no armor dropped).
+ */
+export function rollTierArmorDrop(tier, ownedIds = null, rng = Math.random) {
+  const def = TIER_SET[tier];
+  if (!def) return [];
+  if (def.dropChance < 1 && rng() >= def.dropChance) return [];
+  const all = tierSetPieces(tier);
+  const owned = new Set(ownedIds ?? []);
+  const dropped = [];
+  const strictUnowned = tier === 'mythical' || tier === 'absolute';
+  for (let i = 0; i < def.dropCount; i++) {
+    const missing = all.filter((id) => !owned.has(id) && !dropped.includes(id));
+    let pool = all.filter((id) => !dropped.includes(id));
+    if (missing.length && (strictUnowned || rng() < 0.75)) pool = missing;
+    if (!pool.length) pool = all;
+    const pick = pool[Math.floor(rng() * pool.length) % pool.length];
+    dropped.push(pick);
+  }
+  return dropped;
+}
+
+const tierItems = Object.fromEntries(
+  TIER_SETS.flatMap((s) =>
+    RANK_PIECES.map(([slot, end, word]) => [
+      tierPieceId(s, end),
+      {
+        name: `${s.name} ${word}`,
+        armor: slot,
+        stat: TIER_STATS[slot],
+        tier: s.tier,
+        def: s.def,
+        uses: s.uses,
+        color: s.colour,
+        stack: 1,
+        tierSet: s.creatureTier,
+        hint: `RMB: wear. Special drop from ${TIER_LABEL[s.creatureTier]} creatures (${s.name} set)`,
+      },
+    ]),
+  ),
+);
+
+export const ARMOUR_ITEMS = Object.freeze({ ...limbItems, ...rankItems, ...tierItems });

@@ -102,13 +102,17 @@ export class Minimap {
     if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a');
     const camp = g.story.campMark();
     if (camp) this.marker(camp.x, camp.z, '#e8a24a'); // on the map, or pinned at the rim when far off
+    const exile = g.gen?.exileCity;
+    if (exile && (g.law?.bountyLevel > 0 || Math.hypot(exile.x - p.x, exile.z - p.z) < 120)) this.pin(exile.x, exile.z, '#5ce1e6');
     for (const q of g.quests.list) if (q.x !== undefined) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', true); // shown at the rim when far off
     if (g.guide?.mark) this.marker(g.guide.mark.x, g.guide.mark.z, g.guide.mark.color); // the job being followed: on the map or at its rim
     for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b');
     for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color);
+    if (g.dungeons) for (const m of g.dungeons.marks(p.x, p.z, 260)) this.pin(m.x, m.z, m.color);
     if (g.disasters.current) this.marker(g.disasters.current.x, g.disasters.current.z, '#ff2a2a', true); // shown at the rim when far off
     else if (g.disasters.coming) this.marker(g.disasters.coming.x, g.disasters.coming.z, '#ff7a3a', true); // the castle it will march on
     for (const e of g.enemies) this.marker(e.x, e.z, '#7a4fd0');
+    for (const h of g.mercenaries?.active ?? []) this.pin(h.x, h.z, h.faction === 'guild' ? '#ffb833' : '#ff2e3b');
     for (const v of g.vehicles) if (v.id !== p.riding) this.marker(v.x, v.z, '#ff9a3a'); // where you left your boat
     // the nearest village and castle, as squares: gold for a village, grey for a castle
     for (const kind of ['village', 'castle']) {

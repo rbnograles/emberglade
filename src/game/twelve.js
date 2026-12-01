@@ -1,4 +1,5 @@
 import { TWELVE, TWELVE_ORDER, MYTHICS, LORE } from './mythics.js';
+import { seaSubmergeY } from './game.js';
 import { roomNear } from './territories.js';
 import { bearing } from './quests.js';
 import { xpToNext } from './progress.js';
@@ -99,7 +100,7 @@ export class Twelve {
       if (!spot) continue;
       const e = g.spawnEnemy(spot[0], spot[1], id);
       e.home = HOME + id;
-      if (s.sea) e.y = g.gen.tile(Math.floor(spot[0]), Math.floor(spot[1])).bed + 1;
+      if (s.sea) e.y = seaSubmergeY(id, g.gen.tile(Math.floor(spot[0]), Math.floor(spot[1])).bed ?? -6);
       if (this.wounds[id]) e.hp = Math.min(e.hp, this.wounds[id]);
     }
   }

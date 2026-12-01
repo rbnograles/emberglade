@@ -8,17 +8,19 @@ import { seesTreasure } from './game/classes.js';
 import { NODE, branchOf } from './game/skilltree.js';
 import { isTreasure, chestName } from './world/chests.js';
 import { ask } from './ui/dialog.js';
-import { startCloud, syncWorld, logEvent } from './cloud.js';
+import { cloud, startCloud, syncWorld, scheduleCloudSync, flushCloudSync, fetchAllWorlds, logEvent } from './cloud.js';
+import { planSlotSync, cloudTimestamp, applyPreferences, applySyncedArrangements } from './game/cloud-sync.js';
 import { eventFor } from './game/summary.js';
 import { Sheet } from './ui/sheet.js';
 import { Journal } from './ui/journal.js';
 import { Compass } from './ui/compass.js';
 import { confirmRelocation } from './ui/relocation.js';
 import { Game, needsRelocation } from './game/game.js';
-import { loadSave, writeSave, clearSave, currentSlot, takeNewGame, takeAutoplay } from './game/save.js';
+import { SLOTS, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
 import { normalizeLook } from './game/looks.js';
-import { sfx, unlockAudio, setNight, setRain } from './audio.js';
+import { sfx, unlockAudio, setNight, setRain, setMusicMood } from './audio.js';
+import { resolveMusicMood } from './game/mercenaries.js';
 import { Rain, Flurry } from './render/weather.js';
 import { Minimap } from './ui/minimap.js';
 import { KeeperView } from './render/keeper-view.js';
@@ -39,7 +41,7 @@ import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
-import { RANK_SETS, RANK_SET } from './game/armour.js';
+import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET } from './game/armour.js';
 import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf, leadAimPoint, staffTarget, ASSIST_RANGE } from './game/archery.js';
 import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
@@ -47,13 +49,15 @@ import { renderItemIcons } from './render/itemicons.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { FarLand } from './render/farland.js';
-import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
+import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
 import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind, placeFirstPersonCamera } from './render/firstperson.js';
 import { openTrade } from './ui/trade.js';
 import { openGuild, openElder } from './ui/guild.js';
+import { openDungeon } from './ui/dungeon.js';
+import { openBounty, openExilePardon } from './ui/bounty.js';
 import { openHesper } from './ui/story.js';
 import { CrumbleCutscene } from './ui/crumble-cutscene.js';
 import { VEHICLES, ENEMY_KINDS } from './game/game.js';
@@ -69,6 +73,8 @@ import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
 import { Hud, drawFace, objectToolVerb, secondaryVerb } from './ui/hud.js';
+import { ConsoleAnnouncer } from './ui/announcer.js';
+import { buildBountyAnnouncement, buildHunterArrivalAnnouncement } from './game/announcements.js';
 import { BossBar } from './ui/bossbar.js';
 import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
 import { creatureTip } from './ui/creature-tip.js';
@@ -79,7 +85,7 @@ import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode } from './ui/view-mode.js';
 
-const RANK_SET_OF = Object.fromEntries(RANK_SETS.map((s) => [s.id, s])); // a set id -> its rank set, for the wings' colour
+const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS].map((s) => [s.id, s])); // a set id -> its rank or creature-tier set, for the wings' colour
 
 const $ = (id) => document.getElementById(id);
 const save = loadSave();
@@ -88,13 +94,91 @@ if (needsRelocation(save)) await confirmRelocation(save);
 const stashed = takeNewGame();
 const setup = save ? null : stashed;
 const game = new Game(save, setup, { dev: import.meta.env.DEV }); // on the dev server, vehicles never run out of fuel
-// ?play in the address skips the title screen and plays whatever is here (handy for screenshots and quick testing).
-const quickPlay = new URLSearchParams(location.search).has('play');
+// ?play skips the title screen; ?bounty launches a live Outlaw Bounty playthrough (never overwrites saved worlds).
+const params = new URLSearchParams(location.search);
+const bossShowcase = import.meta.env.DEV ? params.get('boss') : null;
+const quickPlay = params.has('play') || params.has('bounty') || !!bossShowcase;
+const bountyDemo = params.has('bounty');
 // With no save and no new game, this world is only a backdrop for the title screen: it is never stored.
 const hasWorld = !!(save || setup || quickPlay);
 const keep = () => {
-  if (hasWorld) writeSave(game);
+  if (hasWorld && !bountyDemo && !bossShowcase) writeSave(game);
 };
+
+/**
+ * Sets up a live, playable AC Odyssey-style Outlaw Bounty playthrough when `?bounty` is present
+ * in the URL, placing the player outside a real village with gear, coins, an active 3-helmet
+ * bounty across a village and castle, and both a Guild Enforcer and a Mercenary closing in.
+ *
+ * How: Finds the nearest village and castle around spawn, positions the player on clear ground at
+ * the village edge with combat gear (silver sword, longbow, arrows, arcane staff, food, and 400
+ * coins), registers a Guild crime + castle crime (`bountyLevel = 3`), and dispatches one Guild
+ * Enforcer and one Mercenary within visual sight so the HUD, 3D chase, and adaptive music engage
+ * immediately.
+ * Why: Lets players and verifiers jump straight into a full bounty chase & combat playthrough
+ * without overwriting their saved world slot.
+ * Benefits:
+ * - Zero impact on normal gameplay when `?bounty` is absent.
+ * - Immediately showcases 3D hunters, strengths/weaknesses, minimap/compass pins, Roster payoff,
+ *   and dynamic chased/combat audio.
+ *
+ * @param {Object} g - Live `Game` instance.
+ */
+function setupBountyPlaythrough(g) {
+  const extremeMode = params.get('bounty') === 'extreme';
+  g.law.wanted.clear();
+  g.law.infamy = 0;
+  g.mercenaries.active.length = 0;
+  g.progress.level = Math.max(g.progress.level, extremeMode ? 45 : 18);
+  g.player.health = g.maxHealth;
+  g.player.mana = g.maxMana;
+  g.time = 0.22; // bright midday for crisp visibility
+  const settlements = g.gen.settlementsNear(g.player.x, g.player.z, 3500);
+  const village = settlements.find((s) => s.kind === 'village')
+    ?? { key: '0,0', kind: 'village', name: 'Oakhaven', x: Math.floor(g.player.x) + 12, z: Math.floor(g.player.z) + 12 };
+  const castle = settlements.find((s) => s.kind === 'castle')
+    ?? { key: '1,0', kind: 'castle', name: 'Ironspire', x: Math.floor(g.player.x) + 80, z: Math.floor(g.player.z) + 40 };
+
+  if (extremeMode && g.gen.exileCity) {
+    // Extreme Bounty Lv 7 (CRIMSON PURGE) just outside the South Gate of the fantasy castle-city of Velaris!
+    const city = g.gen.exileCity;
+    const px = city.x + 0.5, pz = city.z + 25.5; // outside SANCTUARY_WARD_RADIUS (21), facing Velaris South Gate
+    Object.assign(g.player, { x: px, z: pz, y: g.ground(px, pz), vy: 0 });
+    g.revealAround(px, pz, 4);
+    for (const [id, n] of [['diamond_sword', 1], ['longbow', 1], ['ember_staff', 1], ['glider', 1], ['arrow', 60], ['cooked_meat', 10], ['coin', 3000]]) {
+      g.inv.add(id, n);
+    }
+    g.selected = 0;
+    g.law.offend(village, 5, 'guild_crime');
+    g.law.offend(castle, 2, 'damage'); // Bounty Lv 7 — CRIMSON PURGE!
+    const h1 = g.mercenaries.dispatchHunter('guild');
+    const h2 = g.mercenaries.dispatchHunter('mercenary');
+    if (h1) Object.assign(h1, { x: px - 8, z: pz + 9, y: g.ground(px - 8, pz + 9), taunted: false });
+    if (h2) Object.assign(h2, { x: px + 9, z: pz + 8, y: g.ground(px + 9, pz + 8), taunted: false });
+    return;
+  }
+
+  // Standard Outlaw Bounty playthrough outside a real village
+  const px = village.x + 0.5, pz = village.z + 15.5;
+  Object.assign(g.player, { x: px, z: pz, y: g.ground(px, pz), vy: 0 });
+  g.revealAround(px, pz, 3);
+  const kit = [['silver_sword', 1], ['longbow', 1], ['arcane_staff', 1], ['arrow', 40], ['cooked_meat', 8], ['coin', 400]];
+  for (const [id, n] of kit) g.inv.add(id, n);
+  g.selected = 0;
+  g.law.offend(village, 2, 'guild_crime');
+  if (castle) g.law.offend(castle, 1, 'damage');
+  const guildHunter = g.mercenaries.dispatchHunter('guild');
+  const mercHunter = g.mercenaries.dispatchHunter('mercenary');
+  if (guildHunter) {
+    const gx = px - 9, gz = pz - 11;
+    Object.assign(guildHunter, { x: gx, z: gz, y: g.ground(gx, gz), taunted: false });
+  }
+  if (mercHunter) {
+    const mx = px + 10, mz = pz - 12;
+    Object.assign(mercHunter, { x: mx, z: mz, y: g.ground(mx, mz), taunted: false });
+  }
+}
+if (bountyDemo) setupBountyPlaythrough(game);
 // Worlds from before characters were made play as the look kept on this device.
 game.character ??= { name: 'Wanderer', cls: null, look: { ...normalizeLook(settings.look), outfit: null } };
 const look = game.character.look;
@@ -191,6 +275,7 @@ const sparks = new Sparks(scene);
 const fires = new Fires(scene);
 const animals = new Animals(scene, game, models);
 const folk = new VillagerFigures(scene, game, itemModels);
+const mercenaries = new MercenaryFigures(scene, game, itemModels);
 const campSmoke = new CampSmoke(scene, game);
 const enemies = new Enemies(scene, game, models);
 const defences = new Defences(scene, game); // castle tower weapons, and the arrows and cannon balls they loose
@@ -236,18 +321,27 @@ const creatureMarker = createHoverMarker();
 scene.add(creatureMarker);
 
 const hud = new Hud(game);
+const consoleAnnouncer = new ConsoleAnnouncer({ playSfx: (name) => sfx(name) });
+consoleAnnouncer.setZone(game.zones?.zoneState ?? null);
+if (import.meta.env.DEV) {
+  window.__announcer = consoleAnnouncer;
+  window.__announce = (payload) => consoleAnnouncer.push(payload);
+}
 const bossBar = new BossBar(); // the raid boss's health, and the damage the player does
 // The hotbar's slots show the key that picks them: 1 to 9, or Alt + 1 to 9 while the skills have the numbers.
 function labelHotbar() {
   hud.slots.forEach((el, i) => (el.dataset.key = hotbarKeyLabel(i)));
 }
 labelHotbar();
-// the nine actives chosen in the sheet, on their keys and tappable; the toggle at its end puts them on 1 to 9
+// the nine actives chosen in the sheet, centered over the hotbar; the icon button beside it toggles 1–9 skill mode
 const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e), {
+  toggleHost: $('skillbar-row'),
   onKeys: (digits) => {
     labelHotbar();
     sfx('ui');
-    game.toast(digits ? 'Skills on 1–9. Alt + 1–9 picks the hotbar' : 'Skills back on their letter keys. 1–9 picks the hotbar');
+    if (sheet.open) sheet.render();
+    if (hasWorld) scheduleCloudSync(game, currentSlot());
+    game.toast(digits ? 'Skill mode ON: 1–9 casts skills · Alt + 1–9 picks items' : 'Skill mode OFF: letter keys cast skills · 1–9 picks items');
   },
 });
 // on touch the same nine sit on a redesigned skill panel that swaps places with the action buttons; an empty slot opens the sheet
@@ -262,7 +356,7 @@ function openSkillSheet() {
   sheet.tab = 'skills';
   sheet.show();
 }
-startCloud();
+const cloudReady = startCloud();
 if (game.relocated) setTimeout(() => hud.toast('The world has been reshaped, so you wake at a new start. Your items came with you.'), 1200);
 const minimap = new Minimap(game);
 const keeperView = new KeeperView(scene, game, $('keeper-hud'));
@@ -308,6 +402,11 @@ $('gear').addEventListener('mousedown', (e) => {
 $('portrait').addEventListener('mousedown', (e) => {
   e.stopPropagation();
   sheet.toggle();
+});
+$('guild-rank')?.addEventListener('mousedown', (e) => {
+  e.stopPropagation();
+  sheet.show('stats');
+  sfx('ui');
 });
 $('title-badge')?.addEventListener('mousedown', (e) => {
   e.stopPropagation();
@@ -369,10 +468,14 @@ function waterWork(dt) {
 game.on((type, data) => {
   if (type === 'toast') hud.toast(data.text);
   if (type === 'herald') hud.herald(data.text);
+  if (type === 'announce') consoleAnnouncer.push(data);
+  if (type === 'zone') consoleAnnouncer.setZone(data.zone ?? null);
   if (type === 'guild') openGuild(game, data.place); // a guild board, used
+  if (type === 'dungeon') openDungeon(game, data.dungeon); // a dungeon gate, entered
   if (type === 'guildrank') {
     sfx('goal');
     sparks.rise(p.x, p.y + 0.1, p.z, 0xf2c94c, 26, 0.9, 3.2);
+    hud.refresh();
   }
   if (type === 'levelup' || type === 'progress') {
     if (type === 'levelup') {
@@ -398,7 +501,11 @@ game.on((type, data) => {
   if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot' }[data.kind] ?? 'craft');
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
-  else if (type === 'hit') sfx(hitSound);
+  else if (type === 'hit') {
+    if (data.object === 'mercenary') sfx(data.weak ? 'weak_hit' : data.resisted ? 'resist_hit' : 'clash');
+    else if (data.object === 'soldier') sfx('clash');
+    else sfx(hitSound);
+  }
   else if (type === 'drink' && data.filled) setTimeout(() => sfx('drink'), 1050); // after the flask is filled
   else if (type === 'eat' || type === 'drink' || type === 'hurt' || type === 'break') sfx(type);
   else if (type === 'enemygone') sfx('gone');
@@ -549,11 +656,54 @@ game.on((type, data) => {
     if (data.hard) shake = Math.max(shake, Math.min(0.5, data.drop * 0.02));
   }
   if (type === 'vehicle' || type === 'vehiclehit') hud.refresh(); // its meters move at once
-  if (type === 'wanted') hud.refresh(); // a castle's stars rise or fall
+  if (type === 'wanted') {
+    if (data.heat === 0 && data.bounty === 0 && (data.why === 'paid' || data.why === 'fine' || data.why === 'calm')) sfx('bounty_clear');
+    hud.refresh(); // a settlement's wanted stars rise or fall
+  }
+  if (type === 'bounty') {
+    consoleAnnouncer.push(buildBountyAnnouncement({
+      level: data.level,
+      tierMeta: game.law?.tierMeta,
+      place: data.place,
+      why: data.why,
+    }));
+    hud.refresh();
+  }
+  if (type === 'hunter') {
+    if (data.state === 'dispatched') {
+      consoleAnnouncer.push(buildHunterArrivalAnnouncement(data.hunter));
+    } else if (data.state === 'spotted') {
+      sfx('spotted');
+    } else if (data.state === 'retracked') {
+      sfx('chase_beat');
+    } else if (data.state === 'called_off') {
+      sfx('bounty_clear');
+    }
+    hud.refresh();
+  }
+  if (type === 'hunter_skill') {
+    const sk = data.skill;
+    if (sk?.sfx) sfx(sk.sfx);
+    sparks.burst(data.x, (data.y ?? p.y) + 1.0, data.z, sk?.color ?? 0xff7a3a, 16, 3.6);
+    sparks.rise(data.x, (data.y ?? p.y) + 0.4, data.z, sk?.color ?? 0xf2c94c, 10, 0.8, 2.2);
+  }
+  if (type === 'skillbar') {
+    // a skill bar slot assigned, swapped, auto-filled or cleared: saved locally right away and synced to DB
+    keep();
+    if (hasWorld) scheduleCloudSync(game, currentSlot());
+  }
+  if (type === 'pardon_city') {
+    sfx('bounty_clear');
+    sparks.rise(p.x, p.y + 0.2, p.z, 0x5ce1e6, 26, 0.9, 3.0);
+    sparks.rise(p.x, p.y + 0.4, p.z, 0xf2c94c, 18, 0.8, 2.6);
+    hud.herald('Exile Pardon Sealed — City of Velaris');
+    hud.refresh();
+  }
   if (type === 'title') {
-    // a title unlocked, equipped, shown or moved: saved at once, so a reload straight after keeps it
+    // a title unlocked, equipped, shown, sorted or moved: saved locally at once and synced to DB
     hud.refresh();
     keep();
+    if (hasWorld) scheduleCloudSync(game, currentSlot());
   }
   if (type === 'hurt') {
     const flash = $('hurt');
@@ -673,6 +823,7 @@ function setPaused(v) {
     $('menu-sub').textContent = `Paused on day ${game.day}. Your world is saved.`;
     creator.mount($('creator-host'), { character: game.character, wardrobe: game.wardrobe, applyOutfit: (id) => game.applyOutfit(id), onChange: applyLook });
     keep();
+    flushCloudSync();
   } else {
     creator.close(); // a design tried on but not applied is taken off again
     // the world map is made ready a few seconds into play, once the land round the player is built,
@@ -714,12 +865,16 @@ function applyLook() {
   keep();
 }
 const beforeLeave = (discard) => {
-  if (!discard) keep();
+  if (!discard) {
+    keep();
+    flushCloudSync();
+  }
   discardOnExit = true;
 };
 $('btn-play').addEventListener('click', () => (fromTitle ? showSettings(false) : setPaused(false)));
 $('btn-title').addEventListener('click', () => {
   keep();
+  flushCloudSync();
   creator.close();
   menu.classList.add('hidden');
   view.reset();
@@ -769,6 +924,89 @@ $('btn-pause').addEventListener('mousedown', (e) => {
 // A world just made or just chosen starts playing at once; otherwise the game opens on its front door.
 if (hasWorld && (setup || quickPlay || takeAutoplay())) setPaused(false);
 else front.start();
+
+// Keep the Character Sheet's sync pill up to date whenever cloud status changes (without interrupting typing).
+{
+  const prevCloudChange = cloud.onChange;
+  cloud.onChange = () => {
+    prevCloudChange();
+    if (sheet.open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '')) sheet.render();
+  };
+}
+
+/**
+ * Automatically synchronizes all world slots, skill bar layouts, and title arrangements from
+ * Supabase when an already-logged-in account opens the game on another device.
+ *
+ * How: Awaits initial `startCloud()` session adoption, fetches all `public.saves` rows for the
+ * signed-in account, silently updates any missing or newer background slots, and reconciles the
+ * active slot via `planSlotSync()`. When still on the FrontDoor, reloads cleanly into newer DB
+ * state; when already playing on the same world, applies skill bar & title arrangements live.
+ * Why: Logging in on Device B already reconciles via `FrontDoor.reconcile()`, but returning
+ * sessions that stayed logged in previously never pulled newer changes made on Device A.
+ * Benefits:
+ * - Seamless cross-device auto-sync both on fresh login AND on returning signed-in visits.
+ * - Never triggers a reload loop (local `savedAt` is stamped to match `cloudTimestamp`).
+ */
+cloudReady.then(async () => {
+  if (!cloud.enabled || !cloud.account || cloud.hold) return;
+  const rows = await fetchAllWorlds();
+  if (!rows.length) return;
+  const activeSlot = currentSlot();
+  const bySlot = new Map(rows.map((r) => [r.slot, r]));
+
+  for (let s = 1; s <= SLOTS; s++) {
+    if (s === activeSlot) continue;
+    const cloudRow = bySlot.get(s) ?? null;
+    const plan = planSlotSync({ localSave: loadSave(s), cloudRow });
+    if (plan.action === 'pull' && cloudRow?.data) {
+      writeRaw(cloudRow.data, s, cloudTimestamp(cloudRow));
+    }
+  }
+
+  const activeCloud = bySlot.get(activeSlot) ?? null;
+  const activeLocal = hasWorld ? loadSave(activeSlot) : null;
+  const activePlan = planSlotSync({ localSave: activeLocal, cloudRow: activeCloud });
+
+  if (activePlan.action === 'pull' && activeCloud?.data) {
+    const remoteTs = cloudTimestamp(activeCloud);
+    if (front.open) {
+      if (writeRaw(activeCloud.data, activeSlot, remoteTs)) {
+        applyPreferences(activeCloud.data, settings, saveSettings);
+        beforeLeave(true);
+        location.reload();
+      }
+      return;
+    }
+    // Already playing on the same world: apply skill bar, title arrangements & preferences live
+    const prefsChanged = applyPreferences(activeCloud.data, settings, saveSettings);
+    const { changed } = applySyncedArrangements(game, activeCloud.data);
+    if (changed || prefsChanged) {
+      if (prefsChanged) labelHotbar();
+      if (hasWorld) writeSave(game, activeSlot, remoteTs);
+      hud.refresh();
+      if (sheet.open) sheet.render();
+      game.toast('Synced skill slots & titles from cloud');
+    }
+    return;
+  }
+
+  if (!hasWorld && !activeCloud && front.open) {
+    const newest = [...rows].sort((a, b) => cloudTimestamp(b) - cloudTimestamp(a))[0];
+    if (newest?.data && writeRaw(newest.data, newest.slot, cloudTimestamp(newest))) {
+      applyPreferences(newest.data, settings, saveSettings);
+      setSlot(newest.slot);
+      beforeLeave(true);
+      location.reload();
+    }
+    return;
+  }
+
+  if (activePlan.action === 'push' && hasWorld) {
+    syncWorld(game, activeSlot, true);
+  }
+});
+
 $('btn-new').addEventListener('click', async () => {
   if (!await ask({ title: 'Start this world over?', text: 'Everything in this world will be deleted: your base, items and progress. This cannot be undone.', yes: 'Delete and restart', no: 'Keep my world', danger: true })) return;
   clearSave();
@@ -777,7 +1015,22 @@ $('btn-new').addEventListener('click', async () => {
 });
 let discardOnExit = false;
 addEventListener('beforeunload', () => {
-  if (!discardOnExit) keep();
+  if (!discardOnExit) {
+    keep();
+    flushCloudSync();
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && !discardOnExit) {
+    keep();
+    flushCloudSync();
+  }
+});
+addEventListener('pagehide', () => {
+  if (!discardOnExit) {
+    keep();
+    flushCloudSync();
+  }
 });
 
 // ---------- input ----------
@@ -792,6 +1045,16 @@ addEventListener('keydown', (e) => {
   if (!paused && (e.code === 'Tab' || e.code === K.inventory || e.code === K.jump)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Escape') {
+    const openDlg = document.querySelector('dialog.guild-window[open]');
+    if (openDlg) {
+      e.preventDefault();
+      if (typeof openDlg._closeWindow === 'function') openDlg._closeWindow();
+      else {
+        openDlg.close();
+        openDlg.remove();
+      }
+      return;
+    }
     if (cancelAim()) return;
     if (bigmap.open) bigmap.hide();
     else if (journal.open) journal.hide();
@@ -994,6 +1257,7 @@ function objectUseVerb(obj) {
   if (obj.t === 'chart_table') return 'Survey';
   if (obj.t === 'seal_stone') return game.twelve.useWord(obj.guardian);
   if (obj.t === 'guild_board') return 'Read the board';
+  if (obj.t === 'dungeon_gate') return 'Enter dungeon';
   if (obj.t === 'bed') return 'Sleep';
   if (obj.t === 'campfire' || obj.t === 'workbench') return 'Craft';
   if (obj.t === 'lostbag' || keepsLeftovers(obj)) return 'Take';
@@ -1005,13 +1269,36 @@ function objectUseVerb(obj) {
 // the Adventurers' Guild; an Elder has a story to tell; Hesper has hers; anyone else trades. One you
 // struck will not talk yet, and whoever does stops what they are doing while the window is open (see frame()).
 function villagerUse(v) {
-  if (game.law.heat(v.castle)) return { label: `Pay fine (${game.law.fine(v.castle)})`, run: () => game.law.surrender(v) && hud.refresh() };
+  if (v.role === 'exile_broker') {
+    return {
+      label: game.law.bountyLevel > 0 ? `Exile Pardon (${game.law.exileRansom}c)` : 'Exile Broker',
+      run: () => {
+        game.villagers.talking = v;
+        game.mercenaries?.revealByStory('npc', 'exile_broker');
+        openExilePardon(game, v, () => hud.refresh());
+        hud.refresh();
+      },
+    };
+  }
+  if (v.role === 'exile_warden') {
+    return {
+      label: 'Talk',
+      run: () => {
+        game.toast(`${v.name}: Welcome to the Great Exile Pardon City of Velaris. Weapons stay sheathed inside this Neutral Zone — seek High Arbiter Morvain in the Grand Pardon Keep.`);
+      },
+    };
+  }
+  const placeKey = v.castle ?? (v.guard ? v.place : null);
+  if (placeKey && game.law.heat(placeKey)) return { label: `Pay fine (${game.law.fine(placeKey)})`, run: () => game.law.surrender(v) && hud.refresh() };
   const open = v.role === 'wanderer' ? (said) => openHesper(game, v, said) : v.role === 'guildmaster' ? () => openGuild(game, game.guildPlace(v.id), v) : v.role === 'elder' ? () => openElder(game, v) : () => openTrade(game, v);
   return {
     label: ['guildmaster', 'elder', 'wanderer'].includes(v.role) ? 'Talk' : 'Trade',
     run: () => {
       if (v.angry > 0) return void game.toast(`${v.name} is in no mood to talk after what you did`);
       game.villagers.talking = v;
+      if (v.role === 'wanderer' || v.role === 'elder' || v.role === 'guildmaster') {
+        game.mercenaries?.revealByStory('npc', v.role === 'wanderer' ? 'hesper' : v.role);
+      }
       // speaking to anyone counts toward Hesper's story; Hesper herself answers with her words
       open(game.story.talkedTo(v));
       hud.refresh();
@@ -1056,7 +1343,7 @@ let tapHold = 0; // seconds a tapped tile stays the target before aiming goes ba
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touchMode = true; }, true);
 addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') touchMode = false; }, true);
 
-const USABLE = ['chart_table', 'guild_board', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to
@@ -1149,7 +1436,7 @@ function touchNeed() {
 function foeNear(range) {
   const near = (e) => Math.hypot(e.x - p.x, e.z - p.z) <= range;
   const keeper = game.encounters.active;
-  return (!!keeper && near(keeper)) || game.enemies.some(near) || game.villagers.list.some((v) => game.law.hostile(v) && near(v));
+  return (!!keeper && near(keeper)) || game.enemies.some(near) || game.villagers.list.some((v) => game.law.hostile(v) && near(v)) || (game.mercenaries?.active ?? []).some(near);
 }
 
 function toolVerb() {
@@ -1753,7 +2040,7 @@ const inspectAnchor = new THREE.Vector3();
 function creatureAt(x, y) {
   camera.updateMatrixWorld();
   const ndc = new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
-  const hit = pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize });
+  const hit = pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks, peekSize });
   return hit && creatureTip(hit, game) ? hit : null;
 }
 function inspectedHit() {
@@ -1769,7 +2056,7 @@ function armed() {
 // Is a tap on this creature a blow at it? A creature, the keeper or a villager out for the player
 // always; a wild animal only with a weapon in hand. Anything else is left alone.
 function tapStrikes(hit) {
-  if (hit.kind === 'enemy' || hit.kind === 'keeper') return true;
+  if (hit.kind === 'enemy' || hit.kind === 'keeper' || hit.kind === 'mercenary') return true;
   if (hit.kind === 'villager') return game.fairGame(hit.entity);
   return hit.kind === 'animal' && !hit.entity.tame && armed();
 }
@@ -1784,7 +2071,7 @@ function aimHit() {
   if (aimHitFrame !== frameNo || !aimHitNdc.equals(ndc)) {
     aimHitFrame = frameNo;
     aimHitNdc.copy(ndc);
-    aimHitNow = pickHoverTarget({ raycaster, camera, ndc: aimHitNdc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize });
+    aimHitNow = pickHoverTarget({ raycaster, camera, ndc: aimHitNdc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks, peekSize });
   }
   return aimHitNow;
 }
@@ -1885,6 +2172,10 @@ $('biome').addEventListener('keydown', (e) => {
     $('biome').click();
   }
 });
+$('bounty-hud')?.addEventListener('click', () => {
+  if (paused || panels.open || sheet.open || journal.open) return;
+  openBounty(game, () => hud.refresh());
+});
 
 // ---------- main loop ----------
 const camTarget = new THREE.Vector3(p.x, playerY, p.z);
@@ -1965,7 +2256,7 @@ setWorldHover(({ x, y, hasPointer }) => {
     : hoverNdc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
   // the same aim as a swing's (aimHit): looked up once this frame, not twice
   const hit = ndc.equals(aimNdc(view.active, mouse)) ? aimHit() : pickHoverTarget({
-    raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, chunks, peekSize,
+    raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks, peekSize,
   });
   const tip = creatureTip(hit, game, { portrait: worldPortrait, face: villagerFace });
   if (!tip) return hide();
@@ -2128,7 +2419,10 @@ function step(dt) {
     const back = ARMOR_SLOTS.indexOf('back');
     playerModel.setArmor(game.armor.slots.map((s, i) => (s && i !== back ? ITEMS[s.id].color : null)));
     playerModel.setBag(game.armor.slots[back]?.id ?? null);
-    playerModel.setRankArmor(Object.fromEntries(ARMOR_SLOTS.map((slot, i) => [slot, RANK_SET[ITEMS[game.armor.slots[i]?.id]?.rankSet] ?? null])));
+    playerModel.setRankArmor(Object.fromEntries(ARMOR_SLOTS.map((slot, i) => {
+      const def = ITEMS[game.armor.slots[i]?.id];
+      return [slot, RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? null];
+    })));
     const full = game.setProgress.find((s) => s.complete)?.id ?? null;
     playerModel.setAura(full);
     if (RANK_SET_OF[full]) playerModel.setWings(RANK_SET_OF[full].glow);
@@ -2159,7 +2453,7 @@ function step(dt) {
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
   // under rock, or down a pit, the see-through circle stays off: it would thin the roof over the camera
   const caveHere = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
-  const wantUnder = !riding;
+  const wantUnder = !riding && !bossShowcase;
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;
@@ -2385,6 +2679,9 @@ function step(dt) {
         sparks.burst(foe.x, foe.y + 1.2, foe.z, 0xff4a3a, 10, 3.2);
         shake = Math.max(shake, 0.18);
       }
+    } else if (foe.mercenary) {
+      game.strikeMercenary(foe.mercenary);
+      sparks.burst(foe.x, foe.y + 1, foe.z, 0xff3b3b, 10, 2.8);
     } else if (foe.soldier) {
       game.strikeSoldier(foe.soldier);
       sparks.burst(foe.x, foe.y + 1, foe.z, 0xff5a4a, 8, 2.6);
@@ -2435,6 +2732,7 @@ function step(dt) {
   const lamp = riding && riding.kind === 'submarine';
   torch.intensity = lamp ? 12 : lit ? (game.isNight || gloom > 0.3 ? 9 : 2) * (1 + Math.sin(clock * 12) * 0.06) : 0;
   setNight(game.isNight);
+  setMusicMood(resolveMusicMood(game));
   waterWork(dt);
   particles.update(dt);
   sparks.update(dt);
@@ -2457,6 +2755,7 @@ function step(dt) {
   }
   animals.update(dt, clock);
   folk.update(dt);
+  mercenaries.update(dt);
   campSmoke.update(dt);
   enemies.update(dt, clock);
   defences.update(dt, clock);
@@ -2543,4 +2842,104 @@ if (import.meta.env.DEV) {
     showTag();
   });
   window.__emberglade = { game, chunks, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
+
+  /**
+   * DEV-only URL showcase mode (`?boss=<preset>`) that positions the camera over a real boss arena,
+   * wakes the boss, and optionally demonstrates one of its 4 skills with live ground telegraphs
+   * without touching any saved game progress.
+   *
+   * How: Maps preset keys (`legendary`, `griffin`, `dragon_line`, `cyclops_nova`, `jotun_cataclysm`,
+   * `titan_slam`) to real world territories or Twelve sites, preloads surrounding chunks, sets an
+   * elevated overview orbit angle, and keeps the requested boss skill telegraph active for crisp capture.
+   * Why: Enables deterministic visual verification and live screenshots of cleared boss arenas,
+   * perimeter rings, and all 4 skill telegraphs in sandboxed browser environments without `page.evaluate`.
+   * Benefits:
+   * - Zero production bundle overhead (`import.meta.env.DEV` dead-code-eliminated in `vite build`).
+   * - Never mutates or overwrites the player's local save (`hasWorld` disabled when `bossShowcase` is set).
+   */
+  if (bossShowcase) {
+    const setupShowcase = () => {
+      game.time = 0.25;
+      game.rules.enemyDamage = 0;
+      game.player.health = game.maxHealth;
+      game.player.hunger = 10;
+      game.player.thirst = 10;
+
+      const presets = {
+        legendary: { mode: 'territory', tier: 'legendary', skill: null, dist: 34, pitch: 0.92, offset: [11, 11] },
+        griffin: { mode: 'twelve', id: 'griffin', skill: null, dist: 34, pitch: 0.92, offset: [11, 11] },
+        dragon_line: { mode: 'twelve', id: 'dragon', skill: 1, dist: 28, pitch: 0.78, offset: [10, 8] },
+        cyclops_nova: { mode: 'twelve', id: 'cyclops', skill: 2, dist: 30, pitch: 0.85, offset: [10, 10] },
+        jotun_cataclysm: { mode: 'twelve', id: 'jotun', skill: 3, dist: 28, pitch: 0.82, offset: [10, 10] },
+        titan_slam: { mode: 'titan', skill: 0, dist: 34, pitch: 0.82, offset: [12, 12] },
+      };
+      const cfg = presets[bossShowcase] ?? presets.legendary;
+      let cx = 0, cz = 0, boss = null, home = null;
+
+      if (cfg.mode === 'twelve') {
+        const s = game.gen.twelve.get(cfg.id);
+        if (s) {
+          cx = s.x + 0.5; cz = s.z + 0.5;
+          home = { x: cx, z: cz };
+          p.x = cx + cfg.offset[0]; p.z = cz + cfg.offset[1]; p.y = game.ground(p.x, p.z); p.vy = 0;
+          game.twelve.wait = 0;
+          game.twelve.tick(1);
+          boss = game.enemies.find((e) => e.kind === cfg.id) ?? game.spawnEnemy(cx, cz, cfg.id);
+        }
+      } else if (cfg.mode === 'titan') {
+        const t = game.territories.near(game.gen.heatCentre.x, game.gen.heatCentre.z, 4000).find((x) => !x.sea && (x.tier === 'absolute' || x.tier === 'abomination'))
+          ?? game.territories.near(0, 0, 4000).find((x) => !x.sea);
+        if (t) {
+          cx = t.x; cz = t.z;
+          home = { x: cx, z: cz };
+          p.x = cx + cfg.offset[0]; p.z = cz + cfg.offset[1]; p.y = game.ground(p.x, p.z); p.vy = 0;
+          boss = game.spawnEnemy(cx, cz, 'titan');
+          boss.home = t.key;
+        }
+      } else {
+        const t = game.territories.near(0, 0, 3500).find((x) => !x.sea && x.tier === 'legendary');
+        if (t) {
+          cx = t.x; cz = t.z;
+          home = { x: cx, z: cz };
+          p.x = cx + cfg.offset[0]; p.z = cz + cfg.offset[1]; p.y = game.ground(p.x, p.z); p.vy = 0;
+          game.territories.wait = 0;
+          game.territories.tick(1);
+          boss = game.enemies.find((e) => e.home === t.key) ?? game.spawnEnemy(cx, cz, t.kind);
+        }
+      }
+
+      if (boss) {
+        boss.x = cx; boss.z = cz; boss.y = game.ground(cx, cz);
+        boss.engaged = 999;
+        boss.cool = 999;
+        boss.slamIn = 999;
+      }
+
+      // Preload chunks around the arena and frame the camera from an elevated overview angle
+      for (let i = 0; i < 48; i++) chunks.update(cx, cz, 8, 5, 5);
+      under = 0;
+      camDist = distGoal = cfg.dist;
+      camPitch = pitchGoal = cfg.pitch;
+      camYaw = yawGoal = 2.35;
+
+      if (boss && cfg.skill !== null) {
+        const fireSkill = () => {
+          if (!game.enemies.includes(boss)) return;
+          boss.x = cx; boss.z = cz; boss.y = game.ground(cx, cz);
+          boss.engaged = 999;
+          boss.cool = 999;
+          boss.slamIn = 999;
+          boss.windup = 0;
+          game.quakes.length = 0;
+          boss.skillIndex = cfg.skill;
+          game.castBossSkill(boss, ENEMY_KINDS[boss.kind], p, home);
+          // Freeze windup progress partway through so telegraphs glow vividly in screenshots
+          for (const q of game.quakes) q.wait = q.span * 0.45;
+        };
+        fireSkill();
+        setInterval(fireSkill, 1400);
+      }
+    };
+    setTimeout(setupShowcase, 300);
+  }
 }

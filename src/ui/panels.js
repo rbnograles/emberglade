@@ -485,20 +485,19 @@ export class Panels {
   }
 
   /**
-   * Renders the Armor crafting tab with collapsible dropdowns per armor set (prioritizing unlocked
-   * Guild rank armor sets at the top) and a trailing section for standalone specialty armor.
+   * Renders the Crafting -> Armor tab as collapsible 6-piece armor set dropdowns across three
+   * sections—Creature Drop Armor (auto-equip only, non-craftable once obtained), Guild Rank Armor,
+   * and Craftable Armor—plus standalone non-set armor under `Other Armor`.
    *
-   * How: Computes known armor recipes and readiness, groups them via `armorSetGroups()`, splits
-   * unlocked Guild rank sets (`group.rank`) from base craftable sets so registered Guild sets
-   * appear first with a `Rank X` pill, 1-click `Equip` button, 6-piece owned strip, and expandable
-   * recrafting rows (`head`, `shoulders`, `body`, `arms`, `legs`, `feet`). Bags are handled on
-   * their own `Bags` tab, leaving `other` for non-set specialty armor such as the diving mask.
-   * Why: Gives players immediate access to auto-equip and recraft received Guild rank armor sets
-   * without scrolling past all ten standard material sets or unrelated bag recipes.
+   * How: Collects all known armor recipes and owned/discovered item IDs (pack, worn armor, journal),
+   * passes them into `armorSetGroups()`, and renders each set header with a 1-click `Equip` button,
+   * 6-piece status strip, and collapsible detail rows (crafting recipe rows for craftable/rank sets,
+   * or read-only `Drop only` piece cards for creature-tier drop sets).
+   * Why: Lets players auto-equip dropped creature-tier armor sets straight from the Crafting -> Armor
+   * menu alongside Guild rank and craftable sets while keeping creature drops strictly non-craftable.
    * Benefits:
-   * - Groups every 6-piece craftable and unlocked Guild rank set cleanly with uniform quick-equip UX.
-   * - Preserves open/collapsed state across crafts and inventory updates via `this.openGroups`.
-   * - Supports keyboard toggling (`Enter` / `Space`) and rich set-bonus tooltips.
+   * - Unified 1-click set swapping across every armor set in the game.
+   * - Preserves open/collapsed state across updates via `this.openGroups` and keeps drop-only pieces clearly labeled.
    *
    * @param {HTMLElement} list - Scrollable `.list` container inside the crafting card.
    * @param {Set<string>} stations - Crafting stations near the player (`'workbench'`, `'campfire'`).
@@ -507,12 +506,35 @@ export class Panels {
     const game = this.game;
     const known = RECIPES.filter((r) => categoryOf(r) === 'armor' && game.knowsRecipe(r));
     const ready = new Map(known.map((r) => [r, game.canMake(r, stations)]));
-    const { sets, other } = armorSetGroups(known, ready, { onlyReady: this.onlyReady });
+    const ownedIds = new Set(game.journal?.items ?? []);
+    for (const s of game.inv.slots) if (s?.id) ownedIds.add(s.id);
+    for (const s of game.armor.slots) if (s?.id) ownedIds.add(s.id);
+    const { sets, other } = armorSetGroups(known, ready, { onlyReady: this.onlyReady, ownedIds });
+    const tierLabel = (t) => (t ? t[0].toUpperCase() + t.slice(1) : '');
+
+    const renderDropRow = (id) => {
+      const def = ITEMS[id];
+      const worn = game.armor.slots.some((s) => s?.id === id);
+      const inPack = game.inv.count(id) > 0;
+      const row = el('div', 'recipe drop-piece' + (worn || inPack ? ' ready' : ''));
+      withTip(row, id);
+      row.append(icon(id, 'big'));
+      const b = el('div', 'body');
+      const title = el('b', '', def?.name ?? id);
+      const statusText = worn ? 'Equipped' : inPack ? 'In pack' : 'Not found';
+      title.append(el('i', 'have' + (worn || inPack ? ' met' : ''), statusText));
+      b.append(title);
+      const statInfo = def ? `${def.armor} · +${def.def} armor · +${def.tier} ${def.stat}` : '';
+      b.append(el('div', 'needs', statInfo));
+      row.append(b, el('span', 'drop-only-tag', 'Drop only'));
+      return row;
+    };
 
     const renderGroup = (group) => {
       const key = 'armor:' + group.id;
       const open = this.openGroups.has(key);
-      const head = el('div', 'group armor-set' + (group.rank ? ' rank-set' : '') + (open ? ' open' : ''));
+      const isDrop = !!group.creatureTier;
+      const head = el('div', 'group armor-set' + (group.rank ? ' rank-set' : isDrop ? ' drop-set' : '') + (open ? ' open' : ''));
       head.style.setProperty('--set', group.colour);
       head.setAttribute('role', 'button');
       head.setAttribute('aria-expanded', String(open));
@@ -520,7 +542,11 @@ export class Panels {
       head.tip = {
         name: group.name + ' set',
         count: 1,
-        kind: group.rank ? `Guild rank ${group.rank} armor · ${group.total} pieces` : `Armor set · ${group.total} pieces`,
+        kind: group.rank
+          ? `Guild rank ${group.rank} armor · ${group.total} pieces`
+          : isDrop
+            ? `${tierLabel(group.creatureTier)} creature drop · ${group.total} pieces (not craftable)`
+            : `Armor set · ${group.total} pieces`,
         stats: [],
         color: group.colour,
         note: group.text,
@@ -536,23 +562,41 @@ export class Panels {
       badge.alt = '';
       title.append(badge, el('b', '', group.name));
       if (group.rank) title.append(el('span', 'rank-pill', `Rank ${group.rank}`));
-      const pillText = group.craftableCount > 0 ? `${group.craftableCount}/${group.total} ready` : `${group.total} pieces`;
-      title.append(el('i', 'have' + (group.craftableCount > 0 ? ' met' : ''), pillText));
+      else if (isDrop) title.append(el('span', 'rank-pill', `${tierLabel(group.creatureTier)} Drop`));
+
+      if (isDrop) {
+        const ownedNow = group.pieceIds.filter((id) => game.inv.count(id) > 0 || game.armor.slots.some((s) => s?.id === id)).length;
+        title.append(el('i', 'have' + (ownedNow > 0 ? ' met' : ''), `${ownedNow}/${group.total} owned`));
+      } else {
+        const pillText = group.craftableCount > 0 ? `${group.craftableCount}/${group.total} ready` : `${group.total} pieces`;
+        title.append(el('i', 'have' + (group.craftableCount > 0 ? ' met' : ''), pillText));
+      }
       body.append(title);
 
       const strip = el('div', 'needs piece-strip');
-      for (const r of group.pieces) {
-        const owned = game.inv.count(r.out) > 0 || game.armor.slots.some((s) => s?.id === r.out);
-        const can = !!ready.get(r);
-        const chip = el('span', owned ? 'owned' : can ? '' : 'missing');
-        withTip(chip, r.out);
-        chip.append(icon(r.out));
-        if (owned) chip.append('✓');
-        strip.append(chip);
+      if (isDrop) {
+        for (const id of group.pieceIds) {
+          const owned = game.inv.count(id) > 0 || game.armor.slots.some((s) => s?.id === id);
+          const chip = el('span', owned ? 'owned' : 'missing');
+          withTip(chip, id);
+          chip.append(icon(id));
+          if (owned) chip.append('✓');
+          strip.append(chip);
+        }
+      } else {
+        for (const r of group.pieces) {
+          const owned = game.inv.count(r.out) > 0 || game.armor.slots.some((s) => s?.id === r.out);
+          const can = !!ready.get(r);
+          const chip = el('span', owned ? 'owned' : can ? '' : 'missing');
+          withTip(chip, r.out);
+          chip.append(icon(r.out));
+          if (owned) chip.append('✓');
+          strip.append(chip);
+        }
       }
       body.append(strip);
 
-      const equipState = equipSetView({ id: group.id, name: group.name, pieces: group.pieceIds }, game.inv.slots, game.armor.slots);
+      const equipState = equipSetView({ id: group.id, name: group.name, pieces: group.pieceIds, creatureTier: group.creatureTier }, game.inv.slots, game.armor.slots);
       const equip = el('button', 'craft-btn assemble', equipState.label);
       equip.disabled = !equipState.can;
       equip.dataset.tip = equipState.tip;
@@ -578,16 +622,27 @@ export class Panels {
       list.append(head);
       if (!open) return;
       const inner = el('div', 'group-rows');
-      for (const r of group.visiblePieces) inner.append(this.recipeRow(r, stations));
+      if (isDrop) {
+        for (const id of group.pieceIds) inner.append(renderDropRow(id));
+      } else {
+        for (const r of group.visiblePieces) inner.append(this.recipeRow(r, stations));
+      }
       list.append(inner);
     };
 
+    const dropSets = sets.filter((g) => g.creatureTier);
     const rankSets = sets.filter((g) => g.rank);
-    const baseSets = sets.filter((g) => !g.rank);
+    const baseSets = sets.filter((g) => !g.rank && !g.creatureTier);
+    if (dropSets.length) {
+      list.append(el('h3', 'group-title', 'Creature Drop Armor'));
+      for (const group of dropSets) renderGroup(group);
+    }
     if (rankSets.length) {
       list.append(el('h3', 'group-title', 'Guild Rank Armor'));
       for (const group of rankSets) renderGroup(group);
-      if (baseSets.length) list.append(el('h3', 'group-title', 'Craftable Armor'));
+    }
+    if ((dropSets.length || rankSets.length) && baseSets.length) {
+      list.append(el('h3', 'group-title', 'Craftable Armor'));
     }
     for (const group of baseSets) renderGroup(group);
 

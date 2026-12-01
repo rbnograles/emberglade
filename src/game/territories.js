@@ -1,7 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE, DENIZENS, DENIZENS_OF, isGreat, isTwelve, levelOf } from './mythics.js';
 import { allowsTerritoryLevel, regionOf } from '../world/regions.js';
-import { bodyOf } from './game.js';
+import { bodyOf, seaSubmergeY } from './game.js';
 
 // The great creatures (Legendary and above) do not roam: each keeps a territory, a
 // circle of ground fifty tiles across that it wanders and never leaves, and fights whoever comes into
@@ -132,6 +132,45 @@ export class Territories {
     return out;
   }
 
+  /**
+   * Resolves whether tile `(x, z)` lies inside any land boss arena (grid territory or Twelve seal site).
+   *
+   * How: Checks the 256-tile grid cell(s) overlapping `(x + 0.5, z + 0.5)` within `TERRITORY_RADIUS`,
+   * plus all land Twelve guardian sites registered on `gen.twelve`. Returns the matching arena record
+   * augmented with exact `dist` and `radius`, or `null` outside every land boss arena.
+   * Why: Gives `Worldgen.object()`, `Worldgen.seatNatural()`, and `render/terrain.js` a fast, cached
+   * lookup to keep every boss field completely free of trees, stones, boulders, and foliage and draw
+   * a clear circular arena boundary aligned with boss aggro.
+   * Benefits:
+   * - O(1) cell lookup after initial territory grid caching.
+   * - Covers both grid territory bosses and all Twelve guardian sites with one unified rule.
+   *
+   * @param {number} x - Integer tile X coordinate.
+   * @param {number} z - Integer tile Z coordinate.
+   * @returns {{ key: string, x: number, z: number, kind: string, tier: string, sea: boolean, radius: number, dist: number }|null}
+   */
+  arenaAt(x, z) {
+    const px = x + 0.5, pz = z + 0.5, R = TERRITORY_RADIUS, C = TERRITORY_CELL;
+    for (let cz = Math.floor((pz - R) / C); cz <= Math.floor((pz + R) / C); cz++) {
+      for (let cx = Math.floor((px - R) / C); cx <= Math.floor((px + R) / C); cx++) {
+        const t = this.at(cx, cz);
+        if (!t || t.sea) continue;
+        const dist = Math.hypot(t.x - px, t.z - pz);
+        if (dist <= R) return { ...t, radius: R, dist };
+      }
+    }
+    const sites = this.game.gen?.twelve;
+    if (sites) {
+      for (const [id, s] of sites) {
+        if (s.sea) continue;
+        const sx = s.x + 0.5, sz = s.z + 0.5;
+        const dist = Math.hypot(sx - px, sz - pz);
+        if (dist <= R) return { key: 'twelve:' + id, x: sx, z: sz, kind: id, tier: GREAT[id]?.tier ?? 'mythical', sea: false, radius: R, dist };
+      }
+    }
+    return null;
+  }
+
   alive(t) { return !(t.key in this.slain) || this.game.day >= this.slain[t.key]; }
 
   // Its creature, if it is out (at home, or at a disaster).
@@ -162,7 +201,7 @@ export class Territories {
       const e = g.spawnEnemy(spot[0], spot[1], t.kind);
       e.home = t.key;
       if (g.raids?.crumbled) e.unleashed = true;
-      if (t.sea) e.y = g.gen.tile(Math.floor(t.x), Math.floor(t.z)).bed + 1;
+      if (t.sea) e.y = seaSubmergeY(t.kind, g.gen.tile(Math.floor(t.x), Math.floor(t.z)).bed ?? -6);
       if (this.wounds[t.key]) e.hp = Math.min(e.hp, this.wounds[t.key]);
       // the one a hunt was taken for
       const hunt = g.quests.list.find((q) => q.type === 'hunt' && q.territory === t.key && q.count < q.n);
