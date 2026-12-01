@@ -344,11 +344,25 @@ export class Guild {
     return lair && { ...lair, text: `Hunt ${theName(lair.name)} (${TIER_NAMES[lair.tier]}) at its lair, ${lair.far} tiles to the ${lair.way}` };
   }
 
+  /**
+   * Generates a guild parcel delivery quest to another settlement across the region or continent.
+   *
+   * How: Queries settlements within 2,600 tiles of `place`, sorts by distance, and selects among
+   * the 6 nearest candidates using the seeded `roll`.
+   * Why: Extending the guild delivery radius from 700 to 2,600 tiles sends players across wider
+   * regions where mounts and vehicles become practical.
+   * Benefits:
+   * - Spreads guild board delivery jobs across the world instead of only adjacent villages.
+   *
+   * @param {{ key: string, x: number, z: number }} place - Origin settlement/hall.
+   * @param {(salt: number) => number} roll - Deterministic quest RNG helper.
+   * @returns {object | null} Delivery quest descriptor or null if no other settlement is in range.
+   */
   deliverFor(place, roll) {
     const g = this.game;
-    const others = g.gen.settlementsNear(place.x, place.z, 700).filter((st) => st.key !== place.key)
+    const others = g.gen.settlementsNear(place.x, place.z, 2600).filter((st) => st.key !== place.key)
       .sort((a, b) => Math.hypot(a.x - place.x, a.z - place.z) - Math.hypot(b.x - place.x, b.z - place.z));
-    const to = others[(roll(3) * Math.min(3, others.length)) | 0];
+    const to = others[(roll(3) * Math.min(6, others.length)) | 0];
     if (!to) return null;
     const far = Math.round(Math.hypot(to.x - place.x, to.z - place.z));
     return { type: 'deliver', n: 1, to: to.key, toName: to.name, x: to.x, z: to.z, text: `Carry a guild letter to ${to.name}, ${far} tiles away, and give it to anyone there` };

@@ -23,14 +23,47 @@ export function suitsSite(k, tile) {
   return !tile.frost && !tile.heat && tile.biome === k.biome;
 }
 
-// Search a widening spiral around a seeded anchor. Each frame takes only a few samples.
+/**
+ * Computes the next candidate `(x, z)` coordinate for locating a Keeper's site.
+ *
+ * How: Anchors frost/heat Keepers around `gen.frostCentre`/`gen.heatCentre` with per-keeper radial
+ * offsets, and scatters non-polar Keepers outward by tier (`stone` ~500–1,200, `copper` ~1,600–2,700,
+ * `deep` sea ~2,200–3,400 tiles from origin) using a golden-angle spiral.
+ * Why: Previously all non-polar Keepers spawned within 250–2,010 tiles of `(0, 0)`, clustering
+ * almost every site onto the starting continent and leaving oceans and outer continents unused.
+ * Benefits:
+ * - Spreads Keeper sites across multiple continents and deep seas so mounts, boats, and ships
+ *   have meaningful long-distance exploration targets.
+ * - Keeps early `stone`-tier Keepers accessible near spawn while pushing `copper`/`iron`/`deep`
+ *   Keepers out into the wider world.
+ *
+ * @param {import('../world/worldgen.js').Worldgen} gen - World generator instance.
+ * @param {object} k - Keeper descriptor from `KEEPERS`.
+ * @param {number} index - Keeper index in `KEEPERS`.
+ * @param {number} n - Search iteration counter for this Keeper.
+ * @returns {[number, number]} Candidate world `(x, z)` coordinates.
+ */
 function candidate(gen, k, index, n) {
   const polar = k.biome === 'frost' ? gen.frostCentre : k.biome === 'heat' ? gen.heatCentre : null;
   const angle = hash2(index, 31, gen.seed) * Math.PI * 2;
-  const distance = polar ? 600 : 250 + 160 * index;
+  let distance;
+  let step;
+  if (polar) {
+    distance = 450 + 350 * (index % 2);
+    step = 0;
+  } else if (k.biome === 'deep') {
+    distance = 2200 + 1200 * (index - 6);
+    step = 110;
+  } else if (k.tier === 'copper') {
+    distance = 1600 + 550 * (index - 3);
+    step = 75;
+  } else {
+    distance = 500 + 350 * index;
+    step = 45;
+  }
   const a = angle + n * 2.39996323;
   // Harsh regions have finite bounds. Continue sampling their interiors.
-  const radius = polar ? 1850 * Math.sqrt(hash2(index, n, gen.seed + 73)) : 30 * Math.sqrt(n);
+  const radius = polar ? 1850 * Math.sqrt(hash2(index, n, gen.seed + 73)) : step * Math.sqrt(n);
   return [Math.floor((polar?.x ?? 0) + Math.cos(angle) * distance + Math.cos(a) * radius),
     Math.floor((polar?.z ?? 0) + Math.sin(angle) * distance + Math.sin(a) * radius)];
 }

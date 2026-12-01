@@ -41,8 +41,19 @@ const WANTS = {
 const SLAY = { guard: 0.6, hunter: 0.35 };
 // How often each trade knows of a great creature that needs hunting. Anyone might.
 const HUNT = { guard: 0.35, hunter: 0.32 }, HUNT_ANY = 0.14;
-const LAIR_NEAR = 70, LAIR_FAR = 170; // tiles from the village to the lair
-const TERRITORY_FAR = 400; // tiles: a great hunt may send you to a territory this far from the village
+/**
+ * World-scale quest search radii (in tiles) for lairs, territories, parcel deliveries, and sea cargo runs.
+ *
+ * How: Extends `LAIR_NEAR`/`LAIR_FAR` (120–420), `TERRITORY_FAR` (2,200), `DELIVER_RANGE` (2,600),
+ * and `CARGO_NEAR`/`CARGO_FAR` (250–4,500) so quests span neighboring continents and open oceans.
+ * Why: Previously short 170–900 tile caps kept every quest near the starting village, leaving
+ * mounts, boats, cutters, and galleons underutilized.
+ * Benefits:
+ * - Encourages players to build and sail boats/ships for long-haul port cargo runs and sea hunts.
+ * - Makes mounts and air/land vehicles valuable for cross-region parcel deliveries and great hunts.
+ */
+const LAIR_NEAR = 120, LAIR_FAR = 420; // tiles from the village to the lair
+const TERRITORY_FAR = 2200; // tiles: a great hunt may send you to a territory across the region or sea
 const APEX_REGION_RADIUS = 1600; // tiles around heatCentre: covers the volcanic/ashlands region where Abomination/Absolute territories live
 const TRAIL_FOUND = 10; // tiles: a trail is found on coming this close to its mark
 const CHAIN_FROM = ['legendary', 3]; // a hunt is a great hunt (a chain of jobs) from Legendary III up
@@ -53,8 +64,8 @@ const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is t
 // what a hunt pays, by the tier of the creature: [coins, experience]
 export const BOUNTY = { common: [20, 30], rare: [40, 60], unique: [80, 300], legendary: [150, 2000], mythical: [300, 6000], abomination: [450, 15000], absolute: [600, 30000] };
 const DELIVER = 0.22; // and how often anyone has a parcel for the next settlement
-const DELIVER_RANGE = 700; // tiles: no further than this
-const CARGO_NEAR = 120, CARGO_FAR = 900; // tiles: how far another port may lie for a cargo run (every square of the landmark grid in reach is planned once)
+const DELIVER_RANGE = 2600; // tiles: across continents and outer settlements
+const CARGO_NEAR = 250, CARGO_FAR = 4500; // tiles: how far another port may lie for a sea cargo run
 const BIG_RUN = 8; // crates: a run this big needs a ship (a cutter or a galleon)
 export const DOCK = 8; // tiles: a boat is alongside a harbourmaster within this
 const GOODS = ['grain', 'salt fish', 'timber', 'glass', 'ore'];
@@ -106,11 +117,12 @@ export class Quests {
       const home = v.id.slice(0, v.id.lastIndexOf(':'));
       const others = g.gen.settlementsNear(v.home.x, v.home.z, DELIVER_RANGE).filter((st) => st.key !== home)
         .sort((a, b) => Math.hypot(a.x - v.home.x, a.z - v.home.z) - Math.hypot(b.x - v.home.x, b.z - v.home.z));
-      const to = others[(roll(3) * Math.min(2, others.length)) | 0];
+      const to = others[(roll(3) * Math.min(6, others.length)) | 0];
       if (to) {
         const far = Math.round(Math.hypot(to.x - v.home.x, to.z - v.home.z));
         return {
-          ...quest, type: 'deliver', n: 1, to: to.key, toName: to.name, x: to.x, z: to.z, xp: 35, coins: Math.min(40, 8 + Math.round(far / 18)),
+          ...quest, type: 'deliver', n: 1, to: to.key, toName: to.name, x: to.x, z: to.z,
+          xp: 35 + Math.round(far / 30), coins: Math.min(120, 12 + Math.round(far / 20)),
           text: `Carry this parcel to ${to.name}, ${far} tiles to the ${bearing(v.home.x, v.home.z, to.x, to.z)}, and give it to anyone there`,
         };
       }
@@ -120,13 +132,13 @@ export class Quests {
     return { ...quest, type: 'fetch', item, n, coins, text: `Bring me ${n} ${ITEMS[item].name.toLowerCase()}` };
   }
 
-  // A cargo run for a harbourmaster: crates to carry in a boat to another port, 120 to 900 tiles away
-  // (one of the three nearest), paid by the distance and the crates. null when there is no other port.
+  // A cargo run for a harbourmaster: crates to carry in a boat or ship to another port, 250 to 4,500 tiles away
+  // (one of the eight nearest), paid by the distance and the crates. null when there is no other port.
   cargoRun(v, quest, roll) {
     const g = this.game, here = v.id.slice(0, v.id.lastIndexOf(':'));
     const others = g.gen.portsNear(v.home.x, v.home.z, CARGO_FAR).filter((p) => p.key !== here && Math.hypot(p.x - v.home.x, p.z - v.home.z) >= CARGO_NEAR)
       .sort((a, b) => Math.hypot(a.x - v.home.x, a.z - v.home.z) - Math.hypot(b.x - v.home.x, b.z - v.home.z));
-    const to = others[(roll(3) * Math.min(3, others.length)) | 0];
+    const to = others[(roll(3) * Math.min(8, others.length)) | 0];
     if (!to) return null;
     // one time in three, with a ship of a hold of 8 or more alongside, a big run: 8 crates up to what its hold takes
     const biggest = Math.max(0, ...g.vehicles.filter((b) => b.hp > 0 && b.stage === undefined && !b.hold && Math.hypot(b.x - v.x, b.z - v.z) <= DOCK).map((b) => VEHICLES[b.kind].hold ?? 0));
@@ -180,7 +192,7 @@ export class Quests {
   territoryHunt(v, roll, want, { exact = false, plain = false, grade = 0, above = false } = {}) {
     const ter = this.game.territories;
     const near = ter.near(v.home.x, v.home.z, TERRITORY_FAR)
-      .filter((t) => !t.sea && ter.alive(t) && Math.hypot(t.x - v.home.x, t.z - v.home.z) >= LAIR_NEAR);
+      .filter((t) => ter.alive(t) && Math.hypot(t.x - v.home.x, t.z - v.home.z) >= LAIR_NEAR);
     const matchWant = (pool) => pool.filter((t) => (above ? TIERS.indexOf(t.tier) <= TIERS.indexOf(above) : t.tier === want) && atOrAbove(t.kind, t.tier, want, grade));
     let same = matchWant(near);
     // Abomination & Absolute territories are capped to endgame Ashlands/Volcano regions; look inside the volcanic region for veteran hunters

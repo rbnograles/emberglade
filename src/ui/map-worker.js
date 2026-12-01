@@ -14,7 +14,7 @@ self.onmessage = ({ data: m }) => {
   } else if (m.type === 'chunk') {
     const out = sampleChunk(gen, m.level, m.cx, m.cz);
     gen.cache.clear(); // samples are rarely needed twice, so keep this copy of the world small
-    const transfer = [out.pixels.buffer];
+    const transfer = [out.pixels.buffer, out.tierPixels.buffer];
     if (out.objs) transfer.push(out.objs.buffer);
     self.postMessage({ key: m.key, req: m.req, ...out }, transfer);
   }

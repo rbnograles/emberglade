@@ -4,6 +4,11 @@ import {
   CHUNK_PX, MIN_LEVEL, MAX_LEVEL, MIN_SCALE, MAX_SCALE, DETAIL_LEVEL,
   chunkTiles, chunkSamples, levelFor, clampScale, zoomAbout, visibleChunks, sampleChunk, tileColour, fitScale, glide,
 } from '../src/ui/map-tiles.js';
+import {
+  TIER_BORDER_ALPHA, TIER_FILL_ALPHA, TIER_PALETTE,
+  tierHexColor, tierLegendEntries, tileRegionId, tileRegionIndex,
+} from '../src/ui/map-tiers.js';
+import { REGION_ORDER } from '../src/world/regions.js';
 
 describe('world map chunk grid', () => {
   it('spans the same screen size at every level, sampling each tile once from 2 px per tile up', () => {
@@ -199,5 +204,50 @@ describe('world map glide to a place', () => {
       expect(v.cx).toBeGreaterThanOrEqual(last);
       last = v.cx;
     }
+  });
+});
+
+describe('world map level-tier overlay', () => {
+  it('maps every progression region to a distinct palette color and legend entry', () => {
+    const entries = tierLegendEntries();
+    expect(entries.length).toBe(REGION_ORDER.length);
+    const colors = new Set();
+    for (let i = 0; i < REGION_ORDER.length; i++) {
+      const id = REGION_ORDER[i];
+      expect(TIER_PALETTE[id]).toBeDefined();
+      expect(entries[i].id).toBe(id);
+      expect(entries[i].color).toBe(tierHexColor(id));
+      expect(entries[i].band).toMatch(/^Lv \d+–\d+$/);
+      colors.add(entries[i].color);
+    }
+    expect(colors.size).toBe(REGION_ORDER.length);
+  });
+
+  it('classifies saltwater sea tiles as ocean and freshwater/land tiles by their biome', () => {
+    expect(tileRegionId({ biome: 'meadow', water: true, salt: true })).toBe('ocean');
+    expect(tileRegionId({ biome: 'pine', water: true, salt: false })).toBe('pine');
+    expect(tileRegionId({ biome: 'volcano', water: false, salt: false })).toBe('volcano');
+    expect(tileRegionId({ biome: 'unknown_biome' })).toBe('meadow');
+    expect(tileRegionIndex({ biome: 'meadow' })).toBe(0);
+    expect(tileRegionIndex({ biome: 'volcano' })).toBe(REGION_ORDER.length - 1);
+  });
+
+  it('samples tier overlay pixels with translucent interiors and high-contrast dividing borders', () => {
+    const a = sampleChunk(new Worldgen(7), -3, 0, 0);
+    const b = sampleChunk(new Worldgen(7), -3, 0, 0);
+    expect(a.tierPixels).toBeInstanceOf(Uint8ClampedArray);
+    expect(a.tierPixels.length).toBe(a.n * a.n * 4);
+    expect(Array.from(a.tierPixels)).toEqual(Array.from(b.tierPixels));
+
+    let fills = 0;
+    let borders = 0;
+    for (let i = 3; i < a.tierPixels.length; i += 4) {
+      const alpha = a.tierPixels[i];
+      if (alpha === TIER_FILL_ALPHA) fills++;
+      else if (alpha === TIER_BORDER_ALPHA) borders++;
+    }
+    expect(fills).toBeGreaterThan(0);
+    expect(borders).toBeGreaterThan(0);
+    expect(fills + borders).toBe(a.n * a.n);
   });
 });

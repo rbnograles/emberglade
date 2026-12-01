@@ -9,9 +9,21 @@ import { landmarkNear } from './camp.js';
 export const SITE_RADIUS = 4; // on land: nine by nine tiles round the stone, levelled
 export const SEA_RADIUS = 3; // at sea: a ring of old stone seven by seven, just above the waves
 export const TWELVE_CLEAR = { settlements: 80, landmarks: 30, camp: 200, territories: 100, sites: 200 };
-export const FIRST_FAR = 300, STEP_FAR = 150; // the gentlest is searched for from this far from the camp, each next this much further
+/**
+ * Minimum radial distance from camp for the first Twelve seal (`FIRST_FAR`) and the radial step
+ * added per subsequent guardian (`STEP_FAR`).
+ *
+ * How: Starts at 450 tiles for the gentlest guardian and steps outward by 360 tiles per rank
+ * (up to ~4,410+ tiles), with `RING = 80` and `RINGS = 70` searching up to 5,600 tiles beyond `start`.
+ * Why: Previously `FIRST_FAR = 300, STEP_FAR = 150, RINGS = 60` packed all 12 seals into a 2,400-tile
+ * cluster near spawn, leaving outer continents and open seas unused.
+ * Benefits:
+ * - Spreads the Twelve seals across continents and deep oceans so players travel by mount, boat,
+ *   and ship to reach higher-tier guardians.
+ */
+export const FIRST_FAR = 450, STEP_FAR = 360;
 const HARSH = { snow: 'frost', winter: 'frost', volcano: 'heat', ash: 'heat' }; // countries searched inside their region
-const RING = 40, RINGS = 60, REGION_TRIES = 1500;
+const RING = 80, RINGS = 70, REGION_TRIES = 1500;
 
 const fixed = (t, extra = {}) => ({ t, placed: true, fixed: true, ...extra });
 

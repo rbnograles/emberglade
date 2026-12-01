@@ -108,7 +108,8 @@ describe('quests', () => {
     expect(g.inv.count('parcel')).toBe(1);
     expect(g.quests.ready(q)).toBe(false); // not handed back to the sender
     expect(g.quests.deliver(v)).toBe(null); // nor to their neighbours
-    const there = everyone(g).find((who) => who.id.startsWith(q.to + ':'));
+    const dest = g.gen.settlementsNear(q.x, q.z, 50).find((st) => st.key === q.to);
+    const there = villagersOf(dest, g.seed)[0];
     expect(g.quests.deliver(there)).toBeTruthy();
     expect(g.inv.count('parcel')).toBe(0);
     expect(g.inv.count('coin')).toBe(q.coins);
@@ -337,9 +338,8 @@ describe('great hunts', () => {
         expect(t.kind).toBe(last.kind);
         expect([last.x, last.z]).toEqual([t.x, t.z]);
         const far = Math.hypot(t.x - who.home.x, t.z - who.home.z);
-        expect(far).toBeGreaterThanOrEqual(70);
-        if (t.tier !== 'abomination' && t.tier !== 'absolute') expect(far).toBeLessThanOrEqual(400);
-        expect(t.sea).toBe(false);
+        expect(far).toBeGreaterThanOrEqual(120);
+        if (t.tier !== 'abomination' && t.tier !== 'absolute') expect(far).toBeLessThanOrEqual(2200);
       }
       delete g.quests.done[who.id];
     }

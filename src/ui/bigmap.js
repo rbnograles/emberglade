@@ -1,10 +1,12 @@
 import { KEEPER_BY_ID } from '../game/keepers.js';
 import { ITEMS } from '../game/items.js';
 import { placeName } from '../world/biomes.js';
+import { regionBandText, regionOf } from '../world/regions.js';
 import {
   CHUNK_PX, MIN_LEVEL, MAX_LEVEL, DETAIL_LEVEL, chunkTiles, chunkKey, levelFor, clampScale,
   zoomAbout, visibleChunks, sampleChunk, roofTint, floorTint, fitScale, glide,
 } from './map-tiles.js';
+import { tierLegendEntries, tileRegionId } from './map-tiers.js';
 
 const DEFAULT_SCALE = 0.5; // pixels per tile the first time the map opens: two tiles to the pixel
 const DRAG_THRESHOLD = 5; // screen pixels a press may wander and still count as a click
@@ -140,13 +142,17 @@ export class BigMap {
     this.lastDraw = 0;
     this.dirty = true;
     this.infoText = '';
+    this.showTiers = false;
+    this.tiersBtn = this.root.querySelector('#map-tiers');
     this.coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const frame = this.root.querySelector('.frame') ?? this.root;
     // where a job sends the player and what to do there, over the top of the map
     this.card = document.createElement('div');
     this.card.className = 'guide-card';
     this.card.hidden = true;
     this.card.addEventListener('pointerdown', (e) => e.stopPropagation());
-    (this.root.querySelector('.frame') ?? this.root).append(this.card);
+    this.legend = this.buildLegend();
+    frame.append(this.card, this.legend);
     this.bind();
   }
 
@@ -306,6 +312,7 @@ export class BigMap {
     });
     button('#map-in', () => this.zoomBy(2));
     button('#map-out', () => this.zoomBy(0.5));
+    button('#map-tiers', () => this.toggleTiers());
     button('#map-center', () => {
       const p = this.game.player;
       this.cx = p.x;
@@ -318,6 +325,7 @@ export class BigMap {
       if (!this.open || e.repeat) return;
       if (e.key === '+' || e.key === '=') this.zoomBy(2);
       else if (e.key === '-' || e.key === '_') this.zoomBy(0.5);
+      else if (e.key === 't' || e.key === 'T') this.toggleTiers();
     });
 
     c.addEventListener('pointerdown', (e) => {
@@ -471,19 +479,118 @@ export class BigMap {
     return true;
   }
 
-  // The place under the cursor, how much of the world is on screen, and how to work the map.
+  /**
+   * Builds the DOM element for the world-map level-tier legend.
+   *
+   * How: Creates a `.tier-legend` container populated from `tierLegendEntries()`, indexing each row
+   * by `data-region` so active/hovered regions can be highlighted without rebuilding DOM nodes.
+   * Why: Gives players an immediate color key for all 12 region level bands (`Lv 1–50` to `Lv 860–940`).
+   * Benefits:
+   * - Stays hidden until the tier overlay is toggled on and stops pointer propagation so scrolling
+   *   or clicking inside the legend never pans or places markers on the map underneath.
+   *
+   * @returns {HTMLDivElement} Legend container element.
+   */
+  buildLegend() {
+    const box = document.createElement('div');
+    box.className = 'tier-legend';
+    box.hidden = true;
+    box.addEventListener('pointerdown', (e) => e.stopPropagation());
+    box.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    const title = document.createElement('h4');
+    title.textContent = 'Level Tiers';
+    box.append(title);
+    this.legendRows = new Map();
+    for (const entry of tierLegendEntries()) {
+      const row = document.createElement('div');
+      row.className = 'tier-row';
+      row.dataset.region = entry.id;
+      row.title = `${entry.name} · ${entry.tier} (${entry.band})`;
+      const swatch = document.createElement('span');
+      swatch.className = 'tier-swatch';
+      swatch.style.background = entry.color;
+      const name = document.createElement('span');
+      name.className = 'tier-name';
+      name.textContent = entry.name;
+      const band = document.createElement('span');
+      band.className = 'tier-band';
+      band.textContent = entry.band;
+      row.append(swatch, name, band);
+      box.append(row);
+      this.legendRows.set(entry.id, row);
+    }
+    return box;
+  }
+
+  /**
+   * Toggles the world-map level-tier overlay and legend visibility.
+   *
+   * How: Flips `this.showTiers` (or sets it to `force` when provided), syncs `#map-tiers` active/ARIA
+   * state and `this.legend.hidden`, then marks the canvas dirty for immediate redraw.
+   * Why: Lets players switch cleanly between the unobstructed terrain map and the color-coded
+   * level-tier division overlay via button click or the `T` shortcut.
+   * Benefits:
+   * - Instantaneous toggle with zero chunk regeneration since `tierCanvas` is cached per chunk.
+   *
+   * @param {boolean} [force] - Optional explicit visibility state.
+   */
+  toggleTiers(force = !this.showTiers) {
+    this.showTiers = Boolean(force);
+    if (this.tiersBtn) {
+      this.tiersBtn.classList.toggle('active', this.showTiers);
+      this.tiersBtn.setAttribute('aria-pressed', String(this.showTiers));
+    }
+    if (this.legend) this.legend.hidden = !this.showTiers;
+    this.dirty = true;
+    this.updateInfo();
+  }
+
+  /**
+   * Highlights the active region row inside the tier legend.
+   *
+   * How: Toggles `.current` on the matching `data-region` row in `this.legendRows`.
+   * Why: Gives instant visual feedback showing which tier the cursor (or player) is currently in.
+   * Benefits:
+   * - Helps players orient themselves against the 12-tier progression ladder while scanning the map.
+   *
+   * @param {string} regionId - Canonical region id from `REGION_ORDER`.
+   */
+  highlightLegend(regionId) {
+    if (!this.legendRows) return;
+    for (const [id, row] of this.legendRows) {
+      row.classList.toggle('current', id === regionId);
+    }
+  }
+
+  /**
+   * Updates the bottom info bar with cursor place, region level band, viewport span, and controls.
+   *
+   * How: Samples `g.gen.overview(x, z)` under the cursor (if present) to resolve both place name and
+   * canonical region (`tileRegionId(t)`), appending `regionBandText(regId)` and `regionOf(regId).tier`.
+   * Why: Surfaces exact level-tier context directly on hover even when zoomed in or with the overlay off.
+   * Benefits:
+   * - Keeps the player informed of safe vs. dangerous zones while panning across the world.
+   */
   updateInfo() {
     const g = this.game, s = this.scale;
     const route = this.survey && !this.survey.note ? `${this.survey.name} · ${this.survey.distance} tiles away · ` : '';
     let here = '';
+    let activeRegion = null;
     if (this.cursor) {
       const [wx, wz] = this.toWorld(...this.cursor), x = Math.floor(wx), z = Math.floor(wz);
       // (the overview: a mouse swept over far land must not plan a landmark square at every move)
       const t = g.gen.overview(x, z), st = g.gen.settlementAt?.(x, z);
-      here = `${st?.name ?? (t.salt ? 'Sea' : t.water ? 'Water' : placeName(t))} (${x}, ${z}) · `;
+      activeRegion = tileRegionId(t);
+      const reg = regionOf(activeRegion);
+      const label = st?.name ?? (t.salt ? 'Sea' : t.water ? 'Water' : placeName(t));
+      here = `${label} · ${regionBandText(activeRegion)} (${reg.tier}) (${x}, ${z}) · `;
+    } else if (g.player) {
+      const pt = g.gen.overview(Math.floor(g.player.x), Math.floor(g.player.z));
+      activeRegion = tileRegionId(pt);
     }
+    if (activeRegion) this.highlightLegend(activeRegion);
     const span = `${Math.round(this.width / s).toLocaleString()} × ${Math.round(this.height / s).toLocaleString()} tiles`;
-    const help = this.coarse ? 'drag to pan · pinch to zoom · tap to mark' : 'drag to pan · scroll to zoom · click to mark · M or Esc to close';
+    const help = this.coarse ? 'drag to pan · pinch to zoom · tap to mark' : 'drag to pan · scroll to zoom · click to mark · T tiers · M or Esc to close';
     const text = `${route}${here}${span} · ${help}`;
     if (text !== this.infoText) this.info.textContent = this.infoText = text;
   }
@@ -579,7 +686,13 @@ export class BigMap {
       const small = document.createElement('canvas');
       small.width = small.height = data.n;
       small.getContext('2d').putImageData(new ImageData(data.pixels, data.n, data.n), 0, 0);
-      Object.assign(rec, { state: 'ready', n: data.n, small, objs: data.objs, names: data.names, canvas: null });
+      let tierCanvas = null;
+      if (data.tierPixels) {
+        tierCanvas = document.createElement('canvas');
+        tierCanvas.width = tierCanvas.height = data.n;
+        tierCanvas.getContext('2d').putImageData(new ImageData(data.tierPixels, data.n, data.n), 0, 0);
+      }
+      Object.assign(rec, { state: 'ready', n: data.n, small, tierCanvas, objs: data.objs, names: data.names, canvas: null });
       rec.stale = rec.level >= DETAIL_LEVEL; // its objects are still to be drawn
       this.pixels += weight(rec);
       this.dirty = true;
@@ -684,6 +797,10 @@ export class BigMap {
       if (p?.state !== 'ready') continue;
       const img = p.canvas ?? p.small, sw = img.width / f, sh = img.height / f;
       c.drawImage(img, (cx - px * f) * sw, (cz - pz * f) * sh, sw, sh, rect.x, rect.y, rect.w, rect.h);
+      if (this.showTiers && p.tierCanvas) {
+        const tw = p.tierCanvas.width / f, th = p.tierCanvas.height / f;
+        c.drawImage(p.tierCanvas, (cx - px * f) * tw, (cz - pz * f) * th, tw, th, rect.x, rect.y, rect.w, rect.h);
+      }
       p.used = this.frame;
       drawn = true;
       break;
@@ -695,6 +812,7 @@ export class BigMap {
         if (fine?.state !== 'ready') continue;
         const r = this.rect(level + 1, fx, fz);
         c.drawImage(fine.canvas ?? fine.small, r.x, r.y, r.w, r.h);
+        if (this.showTiers && fine.tierCanvas) c.drawImage(fine.tierCanvas, r.x, r.y, r.w, r.h);
         fine.used = this.frame;
         drawn = true;
       }
@@ -722,6 +840,7 @@ export class BigMap {
       }
       rec.used = this.frame;
       c.drawImage(rec.canvas ?? rec.small, rect.x, rect.y, rect.w, rect.h);
+      if (this.showTiers && rec.tierCanvas) c.drawImage(rec.tierCanvas, rect.x, rect.y, rect.w, rect.h);
     }
     this.plan();
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -929,5 +1048,5 @@ export class BigMap {
   }
 }
 
-// Pixels a cached chunk holds: its terrain, and the full-size picture of a close-up chunk.
-const weight = (rec) => rec.n * rec.n + (rec.level >= DETAIL_LEVEL ? CHUNK_PX * CHUNK_PX : 0);
+// Pixels a cached chunk holds: its terrain, optional tier overlay, and the full-size picture of a close-up chunk.
+const weight = (rec) => rec.n * rec.n * (rec.tierCanvas ? 2 : 1) + (rec.level >= DETAIL_LEVEL ? CHUNK_PX * CHUNK_PX : 0);

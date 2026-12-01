@@ -1,4 +1,5 @@
 import { BIOMES, SHORE, WATER_COLORS, roofColour, bandOf, WATER_BAND_COLORS } from '../world/biomes.js';
+import { TIER_BORDER_ALPHA, TIER_COLORS_BY_INDEX, TIER_FILL_ALPHA, tileRegionIndex } from './map-tiers.js';
 
 // The world map is drawn as square chunks, cached per zoom level, the way a web map is. Level L draws
 // 2^L screen pixels per world tile: level -5 takes in a whole continent, level 6 shows each tile as a
@@ -101,10 +102,23 @@ export const roofTint = (id) => (/slate|stone/.test(id) ? 0x565c6b : 0x9c4c38);
 export const floorTint = (id) => (/stone|cobble|brick/.test(id) ? 0x8d8f94 : 0xb5895a);
 
 /**
- * Samples the terrain of one chunk from a Worldgen.
- * Returns { n, pixels } — n×n RGBA bytes, north at the top — and, from DETAIL_LEVEL up, the natural
- * object on each tile as `objs` (0 for none, k for names[k - 1]) so the page can draw them without
- * generating the land again. Hillshade compares each sample with the one up and to the left of it.
+ * Samples the terrain and level-tier overlay of one chunk from a Worldgen.
+ *
+ * How: Samples an `n x n` grid (plus a 1-sample top/left border) using `gen.overview()` at zoom `< 0`
+ * or `gen.tile()` at zoom `>= 0`. Computes hillshaded terrain `pixels`, `tierPixels` (translucent
+ * tier fill with high-contrast boundary pixels where adjacent samples cross region tiers), and
+ * `objs`/`names` when `level >= DETAIL_LEVEL`.
+ * Why: Generating both terrain and tier-boundary pixels in a single pass reuses the exact same
+ * tile lookups and neighbor samples with zero extra worldgen overhead, off the main thread.
+ * Benefits:
+ * - Toggling the level-tier overlay on the world map is instantaneous at all zoom levels.
+ * - Region boundary lines stay crisp across chunk borders because top/left neighbors are sampled.
+ *
+ * @param {import('../world/worldgen.js').Worldgen} gen - World generator instance.
+ * @param {number} level - Chunk zoom level in `[MIN_LEVEL, MAX_LEVEL]`.
+ * @param {number} cx - Chunk X coordinate.
+ * @param {number} cz - Chunk Z coordinate.
+ * @returns {{ n: number, pixels: Uint8ClampedArray, tierPixels: Uint8ClampedArray, objs: Uint16Array | null, names: string[] }} Sampled chunk buffers.
  */
 export function sampleChunk(gen, level, cx, cz) {
   const n = chunkSamples(level), span = chunkTiles(level), step = span / n;
@@ -112,22 +126,32 @@ export function sampleChunk(gen, level, cx, cz) {
   const perTile = step === 1, detailed = level >= DETAIL_LEVEL;
   const relief = 0.08 / Math.sqrt(step);
   const pixels = new Uint8ClampedArray(n * n * 4);
+  const tierPixels = new Uint8ClampedArray(n * n * 4);
   const objs = detailed ? new Uint16Array(n * n) : null;
   const names = [], ids = new Map();
   const xs = new Int32Array(n + 1);
   for (let i = -1; i < n; i++) xs[i + 1] = Math.floor(x0 + (i + 0.5) * step);
   let above = new Float32Array(n + 1), row = new Float32Array(n + 1);
+  let aboveReg = new Uint8Array(n + 1), rowReg = new Uint8Array(n + 1);
   const zAt = (j) => Math.floor(z0 + (j + 0.5) * step);
   // below a pixel a tile a landmark is a speck, and planning the thousands of landmark squares a far
   // chunk spans would take seconds: the land there is drawn without them
   const tile = level < 0 ? (x, z) => gen.overview(x, z) : (x, z) => gen.tile(x, z);
-  for (let i = 0; i <= n; i++) above[i] = tile(xs[i], zAt(-1)).h;
+  for (let i = 0; i <= n; i++) {
+    const topTile = tile(xs[i], zAt(-1));
+    above[i] = topTile.h;
+    aboveReg[i] = tileRegionIndex(topTile);
+  }
   for (let j = 0; j < n; j++) {
     const tz = zAt(j);
-    row[0] = tile(xs[0], tz).h;
+    const leftTile = tile(xs[0], tz);
+    row[0] = leftTile.h;
+    rowReg[0] = tileRegionIndex(leftTile);
     for (let i = 0; i < n; i++) {
       const tx = xs[i + 1], t = tile(tx, tz);
       row[i + 1] = t.h;
+      const reg = tileRegionIndex(t);
+      rowReg[i + 1] = reg;
       let c = tileColour(t, tx, tz, detailed);
       if (!t.water && !t.lava && !t.ice && !t.boiling) {
         const k = Math.max(-0.22, Math.min(0.22, (t.h - above[i]) * relief));
@@ -144,6 +168,14 @@ export function sampleChunk(gen, level, cx, cz) {
       pixels[p + 1] = (c >> 8) & 255;
       pixels[p + 2] = c & 255;
       pixels[p + 3] = 255;
+
+      const [tr, tg, tb] = TIER_COLORS_BY_INDEX[reg];
+      const isBorder = reg !== rowReg[i] || reg !== aboveReg[i + 1];
+      tierPixels[p] = tr;
+      tierPixels[p + 1] = tg;
+      tierPixels[p + 2] = tb;
+      tierPixels[p + 3] = isBorder ? TIER_BORDER_ALPHA : TIER_FILL_ALPHA;
+
       if (objs) {
         const o = gen.object(tx, tz);
         if (o) {
@@ -157,6 +189,7 @@ export function sampleChunk(gen, level, cx, cz) {
       }
     }
     [above, row] = [row, above];
+    [aboveReg, rowReg] = [rowReg, aboveReg];
   }
-  return { n, pixels, objs, names };
+  return { n, pixels, tierPixels, objs, names };
 }
