@@ -128,3 +128,119 @@ export function assistTarget(from, facing, bodies, range = ASSIST_RANGE, cone = 
   }
   return best;
 }
+
+/**
+ * Computes a chest-height aim point for a target body, with optional clamped velocity lead for
+ * fast-moving foes.
+ *
+ * How: Starts from `chestOf(body)` and, when a projectile `speed > 0` and finite horizontal
+ * velocity (`vx`, `vz`) are present on the body or its entity, projects the target forward by
+ * `min(maxLead, distance / speed)` seconds, clamping the lead offset to 3 tiles.
+ * Why: Long-range staff bolts travel in straight lines over 36–70 tiles; leading moving enemies
+ * keeps shots landing cleanly on mobile without requiring pixel-precise cursor tracking.
+ * Benefits: Pure, deterministic, zero-allocation aiming math that works seamlessly for both
+ * stationary and moving targets.
+ *
+ * @param {{ x: number, y: number, z: number }} from - Caster launch origin.
+ * @param {object} body - Target body entry from `Game.arrowTargets()`.
+ * @param {number} [speed=0] - Projectile speed in tiles/sec (`0` disables lead).
+ * @param {number} [maxLead=0.55] - Maximum lead time in seconds.
+ * @returns {{ x: number, y: number, z: number }} Aim point in world coordinates.
+ */
+export function leadAimPoint(from, body, speed = 0, maxLead = 0.55) {
+  const chest = chestOf(body);
+  if (!(speed > 0)) return chest;
+  const entity = body.enemy ?? body.keeper ?? body.soldier ?? body.animal ?? body;
+  const vx = Number.isFinite(body.vx) ? body.vx : Number.isFinite(entity?.vx) ? entity.vx : 0;
+  const vz = Number.isFinite(body.vz) ? body.vz : Number.isFinite(entity?.vz) ? entity.vz : 0;
+  if (vx === 0 && vz === 0) return chest;
+  const dist = Math.hypot(chest.x - from.x, chest.y - from.y, chest.z - from.z);
+  const t = Math.min(maxLead, dist / speed);
+  let lx = vx * t, lz = vz * t;
+  const leadLen = Math.hypot(lx, lz);
+  if (leadLen > 3) {
+    lx = (lx / leadLen) * 3;
+    lz = (lz / leadLen) * 3;
+  }
+  return { x: chest.x + lx, y: chest.y, z: chest.z + lz };
+}
+
+/**
+ * Resolves an accurate magic staff aim target for mobile third-person combat.
+ *
+ * How: Evaluates aiming modes in priority order:
+ * 1. Manual thumb-drag on the Attack button (`drag` magnitude > 14px), rotating the drag vector by
+ *    camera `yaw` into world space and magnetically snapping to nearby foes within `snapRadius`.
+ * 2. Sticky target lock-on (`locked` entity still present in `bodies` and inside `range`).
+ * 3. Smart auto-lock across the staff's full `range`: nearest hostile fighter in the forward cone,
+ *    then nearest hostile fighter in 360 degrees (for kiting), then nearest wild animal ahead.
+ * 4. Clean chest-height forward fallback along `facing` (never falling back to stale mouse coords).
+ * Why: Third-person mobile players have no hover cursor; previously `rangedAim()` capped assist at
+ * 24 tiles and fell back to stale cursor rays, firing bolts into the ground or off-angle.
+ * Benefits: Accurate full-range staff targeting, smooth kiting, manual drag-to-aim precision, and
+ * full unit-testability without Three.js or DOM dependencies.
+ *
+ * @param {{ x: number, y: number, z: number }} from - Caster launch origin (chest height).
+ * @param {number} facing - Character facing angle in radians (`sin` = +x, `cos` = +z).
+ * @param {Array<object>} bodies - Candidate target bodies from `Game.arrowTargets()`.
+ * @param {number} range - Maximum effective range of the equipped staff in tiles.
+ * @param {object} [options={}] - Optional aiming modifiers.
+ * @param {object|null} [options.locked=null] - Sticky locked entity (enemy, keeper, villager, animal).
+ * @param {{ dx: number, dy: number }|null} [options.drag=null] - Attack-button thumb drag vector in px.
+ * @param {number} [options.yaw=0] - Camera yaw in radians used to orient `drag` into world space.
+ * @param {number} [options.snapRadius=2.8] - Magnetic enemy snap radius in tiles during drag-aim.
+ * @param {number} [options.dragMax=90] - Drag distance in px corresponding to full staff range.
+ * @param {number} [options.speed=0] - Bolt speed in tiles/sec for moving-target lead (`0` for AoE fall).
+ * @param {function(number, number): number|null} [options.groundAt=null] - Terrain height sampler.
+ * @returns {{ x: number, y: number, z: number, body: object|null, person: object|null, mode: 'drag'|'lock'|'auto'|'forward' }} Resolved aim.
+ */
+export function staffTarget(from, facing, bodies, range, {
+  locked = null,
+  drag = null,
+  yaw = 0,
+  snapRadius = 2.8,
+  dragMax = 90,
+  speed = 0,
+  groundAt = null,
+} = {}) {
+  const reach = Math.max(4, range || ASSIST_RANGE);
+  if (drag && Math.hypot(drag.dx, drag.dy) > 14) {
+    const c = Math.cos(yaw), sn = Math.sin(yaw), len = Math.hypot(drag.dx, drag.dy);
+    const ux = (drag.dx * c + drag.dy * sn) / len;
+    const uz = (-drag.dx * sn + drag.dy * c) / len;
+    const dist = reach * Math.min(1, len / dragMax);
+    const tx = from.x + ux * dist, tz = from.z + uz * dist;
+    let best = null, bestScore = Infinity;
+    for (const b of bodies) {
+      if (Math.hypot(b.x - from.x, b.z - from.z) > reach) continue;
+      const d = Math.hypot(b.x - tx, b.z - tz);
+      if (d > snapRadius) continue;
+      const score = d + (b.animal ? 10 : 0);
+      if (score < bestScore) {
+        best = b;
+        bestScore = score;
+      }
+    }
+    if (best) return { ...leadAimPoint(from, best, speed), body: best, person: best.soldier ?? null, mode: 'drag' };
+    const y = (groundAt ? groundAt(tx, tz) : from.y - 1.3) + 0.9;
+    return { x: tx, y, z: tz, body: null, person: null, mode: 'drag' };
+  }
+  if (locked) {
+    const match = bodies.find((b) => (b.enemy === locked || b.keeper === locked || b.soldier === locked || b.animal === locked)
+      && Math.hypot(b.x - from.x, b.z - from.z) <= reach);
+    if (match) return { ...leadAimPoint(from, match, speed), body: match, person: match.soldier ?? null, mode: 'lock' };
+  }
+  const fighters = bodies.filter((b) => !b.animal);
+  const auto = assistTarget(from, facing, fighters, reach, 0.95)
+    ?? assistTarget(from, facing, fighters, reach, Math.PI)
+    ?? assistTarget(from, facing, bodies, reach, 0.95);
+  if (auto) return { ...leadAimPoint(from, auto, speed), body: auto, person: auto.soldier ?? null, mode: 'auto' };
+  return {
+    x: from.x + Math.sin(facing) * reach,
+    y: from.y,
+    z: from.z + Math.cos(facing) * reach,
+    body: null,
+    person: null,
+    mode: 'forward',
+  };
+}

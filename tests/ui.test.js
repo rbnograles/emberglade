@@ -305,6 +305,66 @@ describe('first-person held item', () => {
     expect(firstPersonSwingKind({ heldDef: { weapon: 5 } })).toBe('attack');
     expect(firstPersonSwingKind({})).toBe('attack');
   });
+
+  it('classifies grip kinds and holds staves, arrows, and bows properly in 3rd and 1st person', async () => {
+    const { buildItemModels, buildModels } = await import('../src/render/models.js');
+    const { PlayerModel, heldGripKind } = await import('../src/render/characters.js');
+    const { FirstPersonItem } = await import('../src/render/firstperson.js');
+    const { ITEMS } = await import('../src/game/items.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+
+    expect(heldGripKind(ITEMS.arcane_staff)).toBe('staff');
+    expect(heldGripKind(ITEMS.meteor_rod)).toBe('staff');
+    expect(heldGripKind(ITEMS.arrow)).toBe('arrow');
+    expect(heldGripKind(ITEMS.fire_arrow)).toBe('arrow');
+    expect(heldGripKind(ITEMS.longbow)).toBe('bow');
+    expect(heldGripKind(ITEMS.iron_sword)).toBe(true);
+    expect(heldGripKind(ITEMS.berry)).toBe(false);
+
+    const itemModels = buildItemModels(buildModels());
+    const player = new PlayerModel(DEFAULT_LOOK, itemModels);
+
+    // Third-person staff: full-scale upright grip (not tiny palm scale 0.55) and preserves rotation after update().
+    player.setHeld('arcane_staff', 'staff');
+    expect(player.held.visible).toBe(true);
+    expect(player.held.scale.x).toBe(1);
+    expect(player.held.position.y).toBeCloseTo(-0.43);
+    player.held.geometry.computeBoundingBox();
+    const staffBox = player.held.geometry.boundingBox;
+    expect(staffBox.max.y - staffBox.min.y).toBeGreaterThan(1.2);
+    expect(staffBox.max.y).toBeGreaterThan(0.6); // crystal head rises above the fist
+    player.update(0.016, false, 0);
+    expect(player.held.rotation.y).toBeCloseTo(0); // not clobbered to -PI/4
+
+    // Third-person arrow: single arrow gripped in the fist, angled forward along +z.
+    player.setHeld('fire_arrow', 'arrow');
+    expect(player.held.scale.x).toBe(1);
+    expect(player.held.rotation.x).toBeGreaterThan(1.0);
+    player.update(0.016, false, 0);
+    expect(player.held.rotation.y).toBeCloseTo(0);
+
+    // Third-person bow: oriented forward (-PI/2) and displays nocked arrow while drawing.
+    player.setHeld('longbow', 'bow');
+    expect(player.held.rotation.y).toBeCloseTo(-Math.PI / 2);
+    player.setDraw(0.8, 'fire_arrow');
+    expect(player.heldNock.visible).toBe(true);
+    player.update(0.016, false, 0);
+    expect(player.held.rotation.y).toBeCloseTo(-Math.PI / 2);
+    expect(player.held.rotation.x + player.armR.rotation.x).toBeCloseTo(0);
+    player.setDraw(0, null);
+    expect(player.heldNock.visible).toBe(false);
+
+    // First-person staff and arrow grips use their dedicated profiles.
+    const camera = new THREE.PerspectiveCamera();
+    const fp = new FirstPersonItem(camera, itemModels);
+    fp.setHeld('arcane_staff', 'staff');
+    expect(fp.isStaff).toBe(true);
+    expect(fp.mesh.visible).toBe(true);
+    fp.setHeld('arrow', 'arrow');
+    expect(fp.isArrow).toBe(true);
+    expect(fp.mesh.visible).toBe(true);
+    fp.dispose();
+  });
 });
 
 describe('harvest presentation', () => {

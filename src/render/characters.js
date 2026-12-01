@@ -14,6 +14,29 @@ import { SETS } from '../game/sets.js';
 import { RANK_SETS } from '../game/armour.js';
 import { TITLE_RARITY } from '../game/titles.js';
 import { ITEMS } from '../game/items.js';
+import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
+
+/**
+ * Classifies an item definition into its held-item grip profile for both third-person and
+ * first-person rendering.
+ *
+ * How: Inspects `def` flags in priority order (`ranged` -> `'bow'`, `magic` -> `'staff'`,
+ * `arrow` -> `'arrow'`, `tool || weapon` -> `true`, otherwise `false`).
+ * Why: Magic staves and loose arrows previously lacked `tool`/`weapon`/`ranged` flags, causing
+ * both renderers to hold them as tiny palm-carried items instead of properly gripped equipment.
+ * Benefits: Single source of truth shared across `PlayerModel`, `FirstPersonItem`, and `main.js`,
+ * ensuring consistent orientation, scale, and animations across all camera modes.
+ *
+ * @param {object|null|undefined} def - Item definition from `ITEMS`.
+ * @returns {'bow'|'staff'|'arrow'|boolean} Grip profile tag passed to `setHeld()`.
+ */
+export const heldGripKind = (def) => (
+  def?.ranged ? 'bow'
+    : def?.magic ? 'staff'
+      : def?.arrow ? 'arrow'
+        : def && (def.tool || def.weapon) ? true
+          : false
+);
 
 const HALO_GOLD = 0xffcf4a, EX_TRIM = 0xfff3c4; // as on the EX set's icons (render/armour-models.js)
 import { RANK_ARMOR } from '../game/villagers.js';
@@ -342,7 +365,15 @@ export class PlayerModel {
     this.held.rotation.y = -Math.PI / 4; // angled forward and outward so it reads from the front and the side
     this.held.visible = false;
     this.armR.add(this.held);
+    // Third-person nocked arrow riding the bow while drawn, cached by arrow id.
+    this.heldNock = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.heldNock.castShadow = true;
+    this.heldNock.visible = false;
+    this.held.add(this.heldNock);
+    this.heldNockCache = new Map();
     this.heldId = null;
+    this.heldKind = false;
+    this.heldRestRot = [0, -Math.PI / 4, 0];
     this.heldCache = new Map();
     this.phase = 0;
     this.swing = 0;
@@ -454,9 +485,35 @@ export class PlayerModel {
 
   startSwing() { this.swing = 1; }
 
-  // How far the bow in hand is drawn (0 to 1). While it is up, update() holds the aiming pose:
-  // the bow arm level before the chest, the other hand back at the cheek drawing the string.
-  setDraw(share) { this.draw = Math.max(0, Math.min(1, share || 0)); }
+  /**
+   * Updates third-person bow draw progress and displays the nocked arrow along the bow's shooting axis.
+   *
+   * How: Clamps `share` to `[0, 1]` and, when holding a bow with `draw > 0` and an active `arrowId`,
+   * caches a single-arrow geometry oriented along `+x` (matching bowmodels.js) and slides it back
+   * along the bowstring as `draw` increases.
+   * Why: Gives third-person archers visible arrow-nocking feedback matching first-person mode.
+   * Benefits: Zero per-frame geometry allocations and accurate alignment with the drawn bow stave.
+   *
+   * @param {number} share - Bow draw fraction from `0` (rest) to `1` (full draw).
+   * @param {string|null} [arrowId=null] - Equipped arrow item id (e.g. `'arrow'`, `'fire_arrow'`).
+   * @returns {void}
+   */
+  setDraw(share, arrowId = null) {
+    this.draw = Math.max(0, Math.min(1, share || 0));
+    const show = !!(this.heldIsBow && this.draw > 0 && arrowId && ARROW_LOOKS[arrowId]);
+    this.heldNock.visible = show;
+    if (!show) return;
+    if (!this.heldNockCache.has(arrowId)) {
+      const g = toGeometry(singleArrow(arrowId, 0.055)).clone();
+      g.computeBoundingBox();
+      // Point tip along +x (bow shoot axis) with the tip at the origin so sliding along -x draws it back.
+      g.translate(0, -g.boundingBox.max.y, 0);
+      g.rotateZ(-Math.PI / 2);
+      this.heldNockCache.set(arrowId, g);
+    }
+    this.heldNock.geometry = this.heldNockCache.get(arrowId);
+    this.heldNock.position.set(0.32 + (1 - this.draw) * 0.24, 0.04, 0);
+  }
 
   // Eat animation: the food appears in the hand, is lifted to the mouth and bitten down to nothing.
   startEat(id) {
@@ -726,25 +783,55 @@ export class PlayerModel {
     this.bag.geometry = this.bagCache.get(id);
   }
 
-  // Show item `id` (or nothing) in the hand. Tools are held full size, a bow stands upright in a
-  // larger grip, and other items are carried smaller.
+  /**
+   * Equips and positions an item in the character's right hand for third-person rendering.
+   *
+   * How: Classifies the grip (`'bow'`, `'staff'`, `'arrow'`, `true` for melee tools/weapons, or
+   * `false` for palm-carried items), caches a normalized, grip-pivoted geometry per `(id, kind)`,
+   * and applies category-specific scale, hand offset, and resting rotation (`this.heldRestRot`).
+   * Single-arrow models (`singleArrow`) are substituted for arrow stacks so the character grips
+   * one clean arrow shaft instead of a flat three-arrow icon bundle.
+   * Why: Staves and arrows previously fell through to the palm-item branch (tiny, dangling below
+   * the hand), and bows faced sideways (`+x`) instead of forward (`+z`).
+   * Benefits: Heroic upright staff holding, realistic forward-pointed arrow grip, properly oriented
+   * bows/crossbows, and zero per-frame allocations via geometry caching.
+   *
+   * @param {string|null} id - Item identifier from `ITEMS`, or `null` to clear the hand.
+   * @param {'bow'|'staff'|'arrow'|boolean} [isTool=false] - Grip profile from `heldGripKind()`.
+   * @returns {void}
+   */
   setHeld(id, isTool = false) {
     if (this.eating > 0) return; // the hand is busy eating or drinking
-    if (id === this.heldId) return;
+    if (id === this.heldId && isTool === this.heldKind) return;
     this.heldId = id;
+    this.heldKind = isTool;
     this.heldIsBow = isTool === 'bow';
+    this.heldIsStaff = isTool === 'staff';
+    this.heldIsArrow = isTool === 'arrow';
     this.held.visible = !!id;
+    if (!this.heldIsBow) this.heldNock.visible = false;
     if (!id) return;
-    const key = id + (this.heldIsBow ? ':bow' : isTool ? ':grip' : '');
+    const tag = this.heldIsBow ? 'bow' : this.heldIsStaff ? 'staff' : this.heldIsArrow ? 'arrow' : isTool ? 'grip' : 'item';
+    const key = `${id}:${tag}`;
     if (!this.heldCache.has(key)) {
-      const geometry = toGeometry(this.itemModels.get(id)).clone();
+      const source = this.heldIsArrow && ARROW_LOOKS[id] ? singleArrow(id, 0.1) : this.itemModels.get(id);
+      const geometry = toGeometry(source).clone();
       geometry.computeBoundingBox();
       const bounds = geometry.boundingBox;
       const size = bounds.getSize(new THREE.Vector3());
       const centre = bounds.getCenter(new THREE.Vector3());
-      const scale = (this.heldIsBow ? 1.15 : 0.6) / Math.max(size.x, size.y, size.z);
-      if (this.heldIsBow) geometry.translate(-centre.x, -centre.y, -centre.z); // gripped at its middle
-      else if (isTool) {
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const targetSize = this.heldIsStaff ? 1.38 : this.heldIsBow ? 1.15 : this.heldIsArrow ? 0.82 : 0.6;
+      const scale = targetSize / maxDim;
+      if (this.heldIsBow) {
+        geometry.translate(-centre.x, -centre.y, -centre.z); // gripped at its middle
+      } else if (this.heldIsStaff) {
+        // Gripped along the shaft slightly below midpoint so the crystal/orb head rises above the fist.
+        geometry.translate(-centre.x, -(bounds.min.y + size.y * 0.42), -centre.z);
+      } else if (this.heldIsArrow) {
+        // Gripped by the shaft just ahead of the fletching so the arrowhead extends cleanly forward.
+        geometry.translate(-centre.x, -(bounds.min.y + size.y * 0.38), -centre.z);
+      } else if (isTool) {
         // A tool is gripped by its handle: the origin goes on the handle (found as the middle of the
         // model's lowest part), a little way up from its end, so the fist closes around it.
         const pos = geometry.getAttribute('position');
@@ -755,28 +842,41 @@ export class PlayerModel {
           hz += pos.getZ(i);
           n++;
         }
-        geometry.translate(-hx / n, -(bounds.min.y + size.y * 0.16), -hz / n);
-      } else geometry.translate(-centre.x, -bounds.min.y, -centre.z);
+        geometry.translate(-hx / (n || 1), -(bounds.min.y + size.y * 0.16), -hz / (n || 1));
+      } else {
+        geometry.translate(-centre.x, -bounds.min.y, -centre.z);
+      }
       geometry.scale(scale, scale, scale);
       this.heldCache.set(key, geometry);
     }
     this.held.geometry = this.heldCache.get(key);
     if (this.heldIsBow) {
-      // upright in the fist; update() lifts and aims it while a draw is held
+      // Upright in the fist, facing forward (+z); update() lifts and levels it while drawn.
       this.held.scale.setScalar(1);
-      this.held.position.set(0, -0.45, 0.05);
-      this.held.rotation.set(0, 0, 0);
+      this.held.position.set(0.01, -0.44, 0.06);
+      this.heldRestRot = [0, -Math.PI / 2, 0];
+    } else if (this.heldIsStaff) {
+      // Tall wizard staff held upright in the right fist, tilted slightly forward.
+      this.held.scale.setScalar(1);
+      this.held.position.set(0.02, -0.43, 0.06);
+      this.heldRestRot = [0.22, 0, 0];
+    } else if (this.heldIsArrow) {
+      // Gripped in the fist with the arrowhead aimed forward and slightly upward.
+      this.held.scale.setScalar(1);
+      this.held.position.set(0.01, -0.43, 0.05);
+      this.heldRestRot = [1.18, 0, 0];
     } else if (isTool) {
       // in the fist at the end of the arm, blade edge forward, shaft leaning ahead of the body
       this.held.scale.setScalar(1.25);
       this.held.position.set(0, -0.43, 0.03);
-      this.held.rotation.set(1.05, -Math.PI / 2, 0);
+      this.heldRestRot = [1.05, -Math.PI / 2, 0];
     } else {
       // anything else is carried in the palm, just in front of the hand
       this.held.scale.setScalar(0.55);
       this.held.position.set(0, -0.56, 0.2);
-      this.held.rotation.set(0, -Math.PI / 4, 0);
+      this.heldRestRot = [0, -Math.PI / 4, 0];
     }
+    this.held.rotation.set(...this.heldRestRot);
   }
 
   update(dt, moving, speed, swimming = false, clock = 0, submerged = false) {
@@ -799,7 +899,9 @@ export class PlayerModel {
     this.wing.visible = !!this.gliding;
     if (this.gliding) this.armL.rotation.x = -3;
     this.swing = Math.max(0, this.swing - dt * 4);
-    this.armR.rotation.x = this.swing > 0 ? -2.4 * Math.sin(this.swing * Math.PI) : s;
+    const castArc = this.swing > 0 ? Math.sin(this.swing * Math.PI) : 0;
+    // Staves thrust forward to channel spells rather than swinging overhead like a melee axe.
+    this.armR.rotation.x = this.swing > 0 ? (this.heldIsStaff ? -1.45 : -2.4) * castArc : s;
     this.armR.rotation.z = 0;
     if (this.gliding && this.swing <= 0) this.armR.rotation.x = -3;
     if (swimming) {
@@ -829,10 +931,14 @@ export class PlayerModel {
       this.armR.rotation.z = 0.1;
       this.armL.rotation.x = -1.3 - k * 0.55 + tremble; // draw hand up to the cheek
       this.armL.rotation.z = 0.65 * k; // and tucked in toward the face
-      this.held.rotation.set(0, 0, 0); // the bow stands upright in the hand
+      // Cancel armR's forward pitch and rotate +x to +z so the bow stands upright and aims straight ahead.
+      this.held.rotation.set(-this.armR.rotation.x, -Math.PI / 2, 0);
     } else if (!this.eating) {
       this.armL.rotation.z = 0; // let the draw arm fall back to the walk pose
-      if (!this.heldIsBow) this.held.rotation.y = -Math.PI / 4;
+      const [rx, ry, rz] = this.heldRestRot;
+      // While casting with a staff, pitch the crystal tip forward along the cast line.
+      const castTilt = this.heldIsStaff ? castArc * 0.55 : 0;
+      this.held.rotation.set(rx + castTilt, ry, rz);
     }
     this.waterFx = null;
     if (this.eating > 0) {

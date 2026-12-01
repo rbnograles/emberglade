@@ -7,7 +7,7 @@ import { ROLES, GUARD } from '../src/game/villagers.js';
 import { KEEPERS } from '../src/game/keepers.js';
 import {
   shotPower, readyTime, launchVelocity, velocityAlong, fly, nextArrowSlot, arrowCount, arrowBonus,
-  bodyOnRay, assistTarget, inBody, chestOf, STUCK_SECONDS, ARROW_LIFE,
+  bodyOnRay, assistTarget, leadAimPoint, staffTarget, inBody, chestOf, STUCK_SECONDS, ARROW_LIFE,
 } from '../src/game/archery.js';
 
 const newGame = () => new Game({ seed: 1 });
@@ -279,5 +279,42 @@ describe('bows, the crossbow and arrows', () => {
     g.player.riding = 992;
     expect(g.canShoot).toBe(false);
     expect(g.shoot({ x: x + 6.5, y: g.player.y, z: z + 1.5 }, 1)).toBeNull();
+  });
+
+  it('resolves mobile 3rd-person staff targeting with full range, lock-on, drag-aim snap, lead, and forward fallback', () => {
+    const from = { x: 0, y: 1.3, z: 0 };
+    const farEnemy = { id: 'e1' };
+    const closeEnemy = { id: 'e2', vx: 4, vz: 0 };
+    const bodies = [
+      { x: 0, y: 0, z: 34, r: 0.6, h: 1.6, enemy: farEnemy },
+      { x: 10, y: 0, z: 10, r: 0.6, h: 1.6, enemy: closeEnemy },
+    ];
+    // Full staff range (42 tiles) reaches enemies beyond the 24-tile bow assist range.
+    const auto = staffTarget(from, 0, [bodies[0]], 42);
+    expect(auto.mode).toBe('auto');
+    expect(auto.body).toBe(bodies[0]);
+    expect(auto.z).toBeCloseTo(34);
+
+    // Sticky lock-on prioritizes the chosen enemy even when another enemy is closer.
+    const locked = staffTarget(from, 0, bodies, 42, { locked: farEnemy });
+    expect(locked.mode).toBe('lock');
+    expect(locked.body).toBe(bodies[0]);
+
+    // Predictive lead shifts aim ahead of moving targets and clamps extreme speeds.
+    const led = leadAimPoint(from, bodies[1], 28);
+    expect(led.x).toBeGreaterThan(10);
+    expect(led.x).toBeLessThanOrEqual(13);
+
+    // Manual drag-to-aim snaps magnetically onto an enemy near the dragged point.
+    const dragged = staffTarget(from, 0, bodies, 40, { drag: { dx: 0, dy: 76 }, yaw: 0, snapRadius: 3 });
+    expect(dragged.mode).toBe('drag');
+    expect(dragged.body).toBe(bodies[0]);
+
+    // With no foes in range, falls back cleanly along character facing at chest height.
+    const fwd = staffTarget(from, Math.PI / 2, [], 36);
+    expect(fwd.mode).toBe('forward');
+    expect(fwd.x).toBeCloseTo(36);
+    expect(fwd.y).toBeCloseTo(1.3);
+    expect(fwd.z).toBeCloseTo(0);
   });
 });
