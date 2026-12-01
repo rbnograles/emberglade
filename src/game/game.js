@@ -701,6 +701,30 @@ export class Game {
     return this.isExploredCell(Math.floor(x / EXPLORE_CELL), Math.floor(z / EXPLORE_CELL));
   }
 
+  /**
+   * Immediately updates world-map fog exploration for the player's current position or active vehicle.
+   *
+   * How: Reads `(vehicle.x, vehicle.z)` when riding or `(player.x, player.z)` on foot, scales sight
+   * radius by travel mode (`4` sectors flying, `3` sectors in land/sea vehicles, `2` on foot), and
+   * calls `revealAround()` whenever the current sector or sight tier changes.
+   * Why: Relying solely on the 2-second `journalScan` timer caused fast vehicles (boats, planes,
+   * airships, cars) to skip intermediate sectors or lag behind when opening the map mid-trip.
+   * Benefits:
+   * - Continuous, gap-free fog clearing during vehicle and flight travel with negligible CPU cost.
+   *
+   * @returns {number} Number of newly revealed sectors (0 if still in the same cell and sight tier).
+   */
+  revealForPlayer() {
+    const v = this.vehicle;
+    const x = v?.x ?? this.player.x;
+    const z = v?.z ?? this.player.z;
+    const sight = v ? (VEHICLES[v.kind]?.fly ? 4 : 3) : 2;
+    const key = `${Math.floor(x / EXPLORE_CELL)},${Math.floor(z / EXPLORE_CELL)}:${sight}`;
+    if (key === this._exploreCellKey) return 0;
+    this._exploreCellKey = key;
+    return this.revealAround(x, z, sight);
+  }
+
   // ---- vehicles ----
   // The vehicle the player is riding, or null.
   get vehicle() {
@@ -1633,6 +1657,7 @@ export class Game {
       v.z = p.z;
       // only the ground that was actually covered is paid for
       this.burnFuel(v, Math.hypot(p.x - fromX, p.z - fromZ));
+      this.revealForPlayer();
       return;
     }
     const stuck = this.blocked(p.x, p.z); // e.g. something regrew on top of us: let the player walk out
@@ -1640,6 +1665,7 @@ export class Game {
     else this.reachVine(p.x + dx, p.z, dx > 0 ? 1 : 0);
     if (stuck || this.canEnter(p.x, p.z + dz)) p.z += dz;
     else this.reachVine(p.x, p.z + dz, dz > 0 ? 3 : 2);
+    this.revealForPlayer();
   }
 
   // Pressing into a cliff face that has a vine on it, at a height the vine covers, takes hold of it: the
@@ -4099,10 +4125,9 @@ export class Game {
       if (Math.random() < 0.5) this.trySpawnDenizen();
     }
     // where the player has been goes in the journal too
+    this.revealForPlayer();
     if ((this.journalScan -= dt) <= 0) {
       this.journalScan = 2;
-      const sight = this.vehicle && (VEHICLES[this.vehicle.kind]?.fly || !VEHICLES[this.vehicle.kind]?.land) ? 3 : 2;
-      this.revealAround(p.x, p.z, sight);
       const t = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
       const place = t.water && t.salt ? 'ocean' : t.biome;
       if (!this.journal.places.has(place)) {

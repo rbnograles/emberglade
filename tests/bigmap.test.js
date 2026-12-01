@@ -292,6 +292,24 @@ describe('world map level-tier overlay', () => {
     expect(loaded.isExploredAt(farX, farZ)).toBe(true);
   });
 
+  it('reveals fog immediately during vehicle and aircraft travel without waiting for journal scan', () => {
+    const g = new Game(null, { seed: 11, mode: 'story' });
+    const startX = g.player.x, startZ = g.player.z;
+    const v = { id: 99, kind: 'plane', x: startX, z: startZ, y: 20, dir: 0, hp: 100, fuel: 100 };
+    g.vehicles.push(v);
+    g.player.riding = v.id;
+    // Fly across several EXPLORE_CELL sectors using move() directly
+    const steps = 8;
+    for (let i = 0; i < steps; i++) {
+      g.move(EXPLORE_CELL, 0);
+    }
+    // Both intermediate and destination sectors along the flight path should be revealed immediately
+    expect(g.isExploredAt(startX + EXPLORE_CELL * 4, startZ)).toBe(true);
+    expect(g.isExploredAt(v.x, v.z)).toBe(true);
+    // Flying sight radius (4 cells) should reveal wider than on-foot radius (2 cells)
+    expect(g.isExploredAt(v.x, v.z + EXPLORE_CELL * 3)).toBe(true);
+  });
+
   it('assigns lore-tied province names and main-quest ties to all 12 progression regions', () => {
     for (const id of REGION_ORDER) {
       const lore = regionLoreOf(id);

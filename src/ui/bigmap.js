@@ -179,6 +179,7 @@ export class BigMap {
   // have no one place at all (no x). A place to `fly` to (a read treasure map's) is glided to from the
   // player, so the way there is seen.
   show(survey = null) {
+    this.game.revealForPlayer?.();
     this.survey = survey;
     this.showCard(survey?.note ? survey : null);
     this.root.classList.remove('hidden');
