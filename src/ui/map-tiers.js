@@ -15,8 +15,8 @@ import { REGIONS, REGION_ORDER, regionBandText } from '../world/regions.js';
  * - Single source of truth for tier colors across the map canvas overlay, dividing borders, and legend.
  */
 
-export const TIER_FILL_ALPHA = 76; // ~30% opacity so underlying terrain, roads, and water remain readable
-export const TIER_BORDER_ALPHA = 230; // ~90% opacity for crisp dividing lines between adjacent level tiers
+export const TIER_FILL_ALPHA = 68; // ~27% opacity so terrain detail remains crisp underneath
+export const TIER_BORDER_ALPHA = 245; // high-contrast dividing lines between adjacent level tiers
 
 /**
  * RGB color table for each of the 12 progression regions, ordered from safest (green) to deadliest (crimson).

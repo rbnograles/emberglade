@@ -503,6 +503,41 @@ kbd { color: #2b2420; background: #e6d7b8; }
 }
 #bigmap .tier-legend .tier-name { font-weight: 700; color: #ffffff; }
 #bigmap .tier-legend .tier-band { margin-left: auto; padding-left: 8px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+#bigmap .region-card {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 52px);
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 2;
+  min-width: 170px;
+  max-width: 240px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(20, 26, 46, 0.9);
+  border: 1px solid rgba(255, 246, 227, 0.22);
+  border-left: 4px solid #7fd8ff;
+  backdrop-filter: blur(4px);
+  color: var(--cream);
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+#bigmap .region-card[hidden] { display: none; }
+#bigmap .region-card .rc-name {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #ffffff;
+}
+#bigmap .region-card .rc-tier {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 800;
+}
+#bigmap .region-card .rc-guard {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
 @media (pointer: coarse) {
   #panel { width: min(510px, 98vw); max-height: 82dvh; }
   #panel .card { width: 100%; padding: 10px; }

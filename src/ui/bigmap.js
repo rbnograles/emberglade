@@ -1,12 +1,13 @@
 import { KEEPER_BY_ID } from '../game/keepers.js';
 import { ITEMS } from '../game/items.js';
-import { placeName } from '../world/biomes.js';
+import { LORE } from '../game/mythics.js';
+import { BIOMES, placeName } from '../world/biomes.js';
 import { regionBandText, regionOf } from '../world/regions.js';
 import {
   CHUNK_PX, MIN_LEVEL, MAX_LEVEL, DETAIL_LEVEL, chunkTiles, chunkKey, levelFor, clampScale,
   zoomAbout, visibleChunks, sampleChunk, roofTint, floorTint, fitScale, glide,
 } from './map-tiles.js';
-import { tierLegendEntries, tileRegionId } from './map-tiers.js';
+import { tierHexColor, tierLegendEntries, tileRegionId } from './map-tiers.js';
 
 const DEFAULT_SCALE = 0.5; // pixels per tile the first time the map opens: two tiles to the pixel
 const DRAG_THRESHOLD = 5; // screen pixels a press may wander and still count as a click
@@ -142,7 +143,9 @@ export class BigMap {
     this.lastDraw = 0;
     this.dirty = true;
     this.infoText = '';
-    this.showTiers = false;
+    this.showTiers = true;
+    this.hoveredRegion = null;
+    this.labelBoxes = [];
     this.tiersBtn = this.root.querySelector('#map-tiers');
     this.coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     const frame = this.root.querySelector('.frame') ?? this.root;
@@ -152,7 +155,8 @@ export class BigMap {
     this.card.hidden = true;
     this.card.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.legend = this.buildLegend();
-    frame.append(this.card, this.legend);
+    this.regionCard = this.buildRegionCard();
+    frame.append(this.card, this.legend, this.regionCard);
     this.bind();
   }
 
@@ -494,7 +498,7 @@ export class BigMap {
   buildLegend() {
     const box = document.createElement('div');
     box.className = 'tier-legend';
-    box.hidden = true;
+    box.hidden = !this.showTiers;
     box.addEventListener('pointerdown', (e) => e.stopPropagation());
     box.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
     const title = document.createElement('h4');
@@ -546,6 +550,59 @@ export class BigMap {
   }
 
   /**
+   * Builds the Assassin's Creed-style hovered region detail card shown on the right of the map.
+   *
+   * How: Creates a `.region-card` container with name, tier/level-band, and guardian subtitle nodes.
+   * Why: Mirrors the region summary panel in open-world maps so players hovering any territory
+   * immediately see its name, difficulty tier, level range, and Twelve guardian.
+   * Benefits:
+   * - Keeps the map canvas uncluttered while giving rich region context on hover.
+   *
+   * @returns {HTMLDivElement} Region card element.
+   */
+  buildRegionCard() {
+    const card = document.createElement('div');
+    card.className = 'region-card';
+    card.hidden = true;
+    this.rcName = document.createElement('div');
+    this.rcName.className = 'rc-name';
+    this.rcTier = document.createElement('div');
+    this.rcTier.className = 'rc-tier';
+    this.rcGuard = document.createElement('div');
+    this.rcGuard.className = 'rc-guard';
+    card.append(this.rcName, this.rcTier, this.rcGuard);
+    return card;
+  }
+
+  /**
+   * Updates the right-side region card for the hovered or player-occupied region.
+   *
+   * How: Reads `BIOMES[regionId]`, `regionOf(regionId)`, `regionBandText(regionId)`, and
+   * `LORE[reg.guardian]`, coloring the left accent bar and tier line with `tierHexColor(regionId)`.
+   * Why: Highlights the active region's identity and danger level as the cursor sweeps the map.
+   * Benefits:
+   * - Gives instant clarity on whether a region is safe (`Starter`) or lethal (`Endgame`).
+   *
+   * @param {string | null} regionId - Active region id, or null to hide.
+   */
+  updateRegionCard(regionId) {
+    if (!this.regionCard) return;
+    if (!this.showTiers || !regionId) {
+      this.regionCard.hidden = true;
+      return;
+    }
+    const reg = regionOf(regionId);
+    const color = tierHexColor(regionId);
+    const guardian = LORE[reg.guardian]?.name ?? reg.guardian;
+    this.regionCard.hidden = false;
+    this.regionCard.style.borderLeftColor = color;
+    this.rcName.textContent = BIOMES[regionId]?.name ?? regionId;
+    this.rcTier.textContent = `${reg.tier} · ${regionBandText(regionId)}`;
+    this.rcTier.style.color = color;
+    this.rcGuard.textContent = `Guardian: ${guardian}`;
+  }
+
+  /**
    * Highlights the active region row inside the tier legend.
    *
    * How: Toggles `.current` on the matching `data-region` row in `this.legendRows`.
@@ -588,7 +645,12 @@ export class BigMap {
       const pt = g.gen.overview(Math.floor(g.player.x), Math.floor(g.player.z));
       activeRegion = tileRegionId(pt);
     }
+    if (activeRegion !== this.hoveredRegion) {
+      this.hoveredRegion = activeRegion;
+      this.dirty = true;
+    }
     if (activeRegion) this.highlightLegend(activeRegion);
+    this.updateRegionCard(activeRegion);
     const span = `${Math.round(this.width / s).toLocaleString()} × ${Math.round(this.height / s).toLocaleString()} tiles`;
     const help = this.coarse ? 'drag to pan · pinch to zoom · tap to mark' : 'drag to pan · scroll to zoom · click to mark · T tiers · M or Esc to close';
     const text = `${route}${here}${span} · ${help}`;
@@ -844,8 +906,92 @@ export class BigMap {
     }
     this.plan();
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (this.showTiers && this.scale <= 2) this.drawRegionLabels();
     this.drawMarkers();
     this.drawScaleBar();
+  }
+
+  /**
+   * Draws Assassin's Creed-style region names and level-range badges directly over visible regions.
+   *
+   * How: Samples a lightweight `14 x 9` overview grid across the viewport, groups points by
+   * `tileRegionId(t)`, selects the sample closest to each region's centroid, and renders non-overlapping
+   * uppercase region titles with `Lv min–cap` badges. Highlights `this.hoveredRegion`.
+   * Why: Makes the world map immediately readable at continent and regional zoom levels, showing
+   * each territory's name and level tier directly on the terrain.
+   * Benefits:
+   * - Zero landmark planning overhead (`gen.overview()` only, ~126 samples per redraw).
+   * - Collision-checked label placement keeps the map clean and legible.
+   */
+  drawRegionLabels() {
+    const g = this.game, c = this.ctx;
+    const cols = 14, rows = 9;
+    const padX = Math.min(180, this.width * 0.16), padY = Math.min(90, this.height * 0.14);
+    const spanX = Math.max(1, this.width - padX * 2), spanY = Math.max(1, this.height - padY * 2);
+    const groups = new Map();
+    for (let r = 0; r < rows; r++) {
+      const sy = padY + (r / Math.max(1, rows - 1)) * spanY;
+      for (let col = 0; col < cols; col++) {
+        const sx = padX + (col / Math.max(1, cols - 1)) * spanX;
+        const [wx, wz] = this.toWorld(sx, sy);
+        const t = g.gen.overview(Math.floor(wx), Math.floor(wz));
+        const id = tileRegionId(t);
+        let list = groups.get(id);
+        if (!list) groups.set(id, (list = []));
+        list.push([sx, sy]);
+      }
+    }
+    const placed = [];
+    c.save();
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (const [id, pts] of groups) {
+      if (pts.length < 2) continue;
+      let ax = 0, ay = 0;
+      for (const [px, py] of pts) { ax += px; ay += py; }
+      ax /= pts.length;
+      ay /= pts.length;
+      let best = pts[0], bestD = Infinity;
+      for (const pt of pts) {
+        const d = Math.hypot(pt[0] - ax, pt[1] - ay);
+        if (d < bestD) { bestD = d; best = pt; }
+      }
+      const [lx, ly] = best;
+      if (placed.some(([ox, oy]) => Math.abs(lx - ox) < 135 && Math.abs(ly - oy) < 46)) continue;
+      placed.push([lx, ly]);
+
+      const active = id === this.hoveredRegion;
+      const color = tierHexColor(id);
+      const title = (BIOMES[id]?.name ?? id).toUpperCase();
+      const band = regionBandText(id);
+
+      c.font = active ? '900 13px Nunito, sans-serif' : '800 12px Nunito, sans-serif';
+      c.lineWidth = 4;
+      c.strokeStyle = 'rgba(12, 16, 30, 0.92)';
+      c.strokeText(title, lx, ly - 8);
+      c.fillStyle = active ? '#ffd24a' : '#ffffff';
+      c.fillText(title, lx, ly - 8);
+
+      c.font = '800 11px Nunito, sans-serif';
+      const bw = c.measureText(band).width + 20;
+      c.fillStyle = active ? 'rgba(28, 37, 66, 0.95)' : 'rgba(18, 24, 44, 0.82)';
+      c.strokeStyle = active ? '#ffd24a' : color;
+      c.lineWidth = active ? 1.8 : 1.2;
+      c.beginPath();
+      if (c.roundRect) c.roundRect(lx - bw / 2, ly + 1, bw, 18, 9);
+      else c.rect(lx - bw / 2, ly + 1, bw, 18);
+      c.fill();
+      c.stroke();
+
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(lx - bw / 2 + 8, ly + 10, 3.2, 0, Math.PI * 2);
+      c.fill();
+
+      c.fillStyle = '#e2e8f0';
+      c.fillText(band, lx + 4, ly + 10.5);
+    }
+    c.restore();
   }
 
   // Decides which chunks to work out next: for where a zoom or a glide is heading, not the frames on the
@@ -907,9 +1053,35 @@ export class BigMap {
     c.fillText(label, x, y + 16);
   }
 
+  /**
+   * Reserves a screen-space label bounding box if it does not collide with previously placed labels.
+   *
+   * How: Checks AABB intersection against `this.labelBoxes`; when `force` is true, always places
+   * the label and records its box so lower-priority labels yield to it.
+   * Why: Prevents dozens of markers from piling into an unreadable text blob when zoomed out.
+   * Benefits:
+   * - Keeps `You`, active quests, and guided targets readable at every zoom level.
+   *
+   * @param {number} x - Box left in CSS pixels.
+   * @param {number} y - Box top in CSS pixels.
+   * @param {number} w - Box width in CSS pixels.
+   * @param {number} h - Box height in CSS pixels.
+   * @param {boolean} [force=false] - Whether to bypass collision rejection.
+   * @returns {boolean} True when the label should be drawn.
+   */
+  reserveLabel(x, y, w, h, force = false) {
+    if (!force) {
+      for (const b of this.labelBoxes) {
+        if (x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return false;
+      }
+    }
+    this.labelBoxes.push({ x, y, w, h });
+    return true;
+  }
+
   // A dot (or a diamond, for quests, disasters and the player's own markers) with its name beside it,
   // held at the edge of the screen when the place is off it.
-  marker(wx, wz, color, label, diamond = false) {
+  marker(wx, wz, color, label, diamond = false, priority = false) {
     const [x, y] = this.toScreen(wx, wz), c = this.ctx;
     const cx = Math.max(8, Math.min(this.width - 8, x)), cy = Math.max(8, Math.min(this.height - 8, y));
     c.fillStyle = color;
@@ -926,9 +1098,12 @@ export class BigMap {
     c.fill();
     c.stroke();
     c.font = '800 12px Nunito, sans-serif';
+    const w = c.measureText(label).width;
+    const left = cx + 9 + w > this.width;
+    const lx = left ? cx - 9 - w : cx + 9;
+    if (!this.reserveLabel(lx - 2, cy - 8, w + 4, 16, priority)) return;
     c.lineWidth = 3;
     c.strokeStyle = BG;
-    const left = cx + 9 + c.measureText(label).width > this.width;
     c.textAlign = left ? 'right' : 'left';
     c.strokeText(label, cx + (left ? -9 : 9), cy + 4);
     c.fillStyle = '#ffffff';
@@ -936,7 +1111,7 @@ export class BigMap {
   }
 
   // A place not found yet: a grey disc with a question mark in it, and its name beside it.
-  unknown(wx, wz, label, color = '#6f6880') {
+  unknown(wx, wz, label, color = '#6f6880', priority = false) {
     const [x, y] = this.toScreen(wx, wz), c = this.ctx;
     const cx = Math.max(10, Math.min(this.width - 10, x)), cy = Math.max(10, Math.min(this.height - 10, y));
     c.fillStyle = color;
@@ -953,12 +1128,14 @@ export class BigMap {
     c.fillText('?', cx, cy + 1);
     c.textBaseline = 'alphabetic';
     c.font = '800 12px Nunito, sans-serif';
+    const w = c.measureText(label).width, left = cx + 12 + w > this.width;
+    const bx = left ? cx - 16 - w : cx + 8;
+    if (!this.reserveLabel(bx, cy - 9, w + 8, 18, priority)) return;
     c.lineWidth = 3;
     c.strokeStyle = BG;
-    const w = c.measureText(label).width, left = cx + 12 + w > this.width;
     c.fillStyle = BG;
     c.beginPath();
-    c.roundRect(left ? cx - 16 - w : cx + 8, cy - 9, w + 8, 18, 6);
+    c.roundRect(bx, cy - 9, w + 8, 18, 6);
     c.fill();
     c.textAlign = left ? 'right' : 'left';
     c.strokeText(label, cx + (left ? -12 : 12), cy + 4);
@@ -984,7 +1161,9 @@ export class BigMap {
   }
 
   drawMarkers() {
+    this.labelBoxes = [];
     const g = this.game, p = g.player;
+    this.marker(p.x, p.z, '#ffffff', 'You', false, true);
     for (const v of g.vehicles) this.marker(v.x, v.z, '#ff9a3a', ITEMS[v.kind]?.name ?? 'Vehicle');
     if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack');
     // (a job's own mark gives way to the guide's, where the guide is showing the same place)
@@ -1043,8 +1222,7 @@ export class BigMap {
       this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true);
     });
     // the first place to find in Exploration, drawn over every other name so it is never hidden
-    if (camp && !camp.seen) this.unknown(camp.x, camp.z, "Hesper's camp", '#c9771f');
-    this.marker(p.x, p.z, '#ffffff', 'You');
+    if (camp && !camp.seen) this.unknown(camp.x, camp.z, "Hesper's camp", '#c9771f', true);
   }
 }
 
