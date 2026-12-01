@@ -16,6 +16,7 @@ import { CROPS } from '../world/crops.js';
 import { LORE, TIERS, COMMON_TIERS, DENIZENS, DENIZENS_OF, ROAM_BELOW, levelOf, atOrAbove, floorName, tierName } from './mythics.js';
 
 export const GUIDE_COLOR = '#7fd8ff';
+export const BREAKOUT_GUIDE_ID = 'disaster:breakout';
 const ARRIVE = 8; // tiles: a spot is reached this close
 const REACH = 1600; // tiles: how far out the search for the right country goes
 const STEP = 16; // tiles between the points it looks at
@@ -236,7 +237,26 @@ function slayGuide(game, q, from) {
 // Where a job (taken or only offered) sends the player now: { name, note } and, when it has a place,
 // { x, z, distance, way, color } with `area` (a set of biomes, or 'sea') when it is a whole country, and
 // `settle` (a settlement's key) when it is a village or castle.
+/**
+ * Resolves the destination descriptor (`{ name, note, x?, z?, distance?, way?, color?, area?, settle?, arrive? }`)
+ * for any villager/guild job or the virtual Creature Breakout quest.
+ *
+ * How: Dispatches on `q.id === BREAKOUT_GUIDE_ID` to `game.disasters.guideSpot()`, or on `q.type`
+ * (`cargo`, `deliver`, `track`, `hunt`, `fetch`, `slay`) using world/biome lookup tables.
+ * Why: Centralizes map-focus and guide-card resolution so both jobs and monthly breakouts share
+ * one BigMap + Compass + Waypoints pipeline.
+ * Benefits:
+ * - Single entry point keeps HUD click handling and BigMap rendering uniform.
+ * - Breakout guides stay live and accurate without duplicating waypoint logic.
+ *
+ * @param {import('./game.js').Game} game - Active game instance.
+ * @param {object} q - Quest or virtual breakout descriptor (`{ id: BREAKOUT_GUIDE_ID }`).
+ * @returns {object} Destination descriptor for `BigMap.show()` and `Guide`.
+ */
 export function whereTo(game, q) {
+  if (q?.id === BREAKOUT_GUIDE_ID) {
+    return game.disasters?.guideSpot() ?? { name: 'Creature Breakout', note: 'No active creature breakout right now.' };
+  }
   const p = game.player, from = { x: p.x, z: p.z };
   if (game.quests.active.has(q.id) && game.quests.ready(q)) return handIn(game, q, from);
   if (q.type === 'cargo') return spot(from, { x: q.x, z: q.z, name: q.toName, note: `Sail the ${q.n} crates to ${q.toName}`, arrive: 'speak to the harbourmaster with your boat alongside' });
@@ -260,8 +280,14 @@ export function placeOf(game, q) {
 }
 
 // What a job asks of the player at the moment: when it changes, the guide looks again.
-const stage = (game, q) => [q.id, q.type, q.chain?.at ?? '', game.quests.ready(q) ? 1 : 0, q.item ?? '', q.x ?? '', q.z ?? '',
-  q.type === 'slay' && (q.least ?? 'common') === 'common' ? game.isNight : ''].join('|');
+const stage = (game, q) => {
+  if (q.id === BREAKOUT_GUIDE_ID) {
+    const d = game.disasters?.current, c = game.disasters?.coming;
+    return d ? `dis:${d.territory}:${d.stage}:${Math.round(d.x)},${Math.round(d.z)}` : c ? `warn:${c.territory}:${c.day}` : 'none';
+  }
+  return [q.id, q.type, q.chain?.at ?? '', game.quests.ready(q) ? 1 : 0, q.item ?? '', q.x ?? '', q.z ?? '',
+    q.type === 'slay' && (q.least ?? 'common') === 'common' ? game.isNight : ''].join('|');
+};
 
 // The job the player has chosen to follow. Its spot has a beam in the world, a pip on the compass and
 // a mark on the maps until it is reached; the guide follows the job from step to step, and lets go of
@@ -275,7 +301,27 @@ export class Guide {
     this.wait = 0;
   }
 
-  get quest() { return this.id ? this.game.quests.active.get(this.id) ?? null : null; }
+  /**
+   * Returns the currently followed quest object, or a virtual breakout descriptor when following
+   * an active or warned Creature Breakout.
+   *
+   * How: Checks `this.id === BREAKOUT_GUIDE_ID` against `game.disasters.coming || game.disasters.current`,
+   * otherwise looks up `this.id` in `game.quests.active`.
+   * Why: Allows `Guide.tick()` to automatically update or clear breakout tracking using the same
+   * lifecycle as standard quests.
+   * Benefits:
+   * - Stops guiding automatically once the breakout ends or is prevented.
+   * - Requires zero special-case cleanup in `Disasters`.
+   *
+   * @returns {object | null} Active quest or virtual breakout descriptor, or `null`.
+   */
+  get quest() {
+    if (!this.id) return null;
+    if (this.id === BREAKOUT_GUIDE_ID) {
+      return this.game.disasters?.coming || this.game.disasters?.current ? { id: BREAKOUT_GUIDE_ID } : null;
+    }
+    return this.game.quests.active.get(this.id) ?? null;
+  }
 
   // What the world shows: the spot, while it is still to be reached.
   get mark() { return this.spot && !this.spot.arrived && this.spot.x !== undefined ? this.spot : null; }

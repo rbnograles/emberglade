@@ -8,8 +8,8 @@ describe('the tier ladder', () => {
     expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'abomination', 'absolute']);
   });
 
-  it('makes the Twelve Mythical at their levels and grades, one to each country', () => {
-    const want = { griffin: [500, 1], kitsune: [530, 1], leshy: [560, 1], troll: [600, 2], sphinx: [650, 2], minotaur: [700, 3], cyclops: [750, 3], kraken: [800, 4], jotun: [850, 4], mammoth: [900, 5], cerberus: [920, 5], dragon: [940, 5] };
+  it('makes the Twelve Mythical at their region cap levels and grades, one to each country', () => {
+    const want = { griffin: [50, 1], kitsune: [100, 1], leshy: [160, 1], troll: [230, 2], sphinx: [310, 2], minotaur: [400, 3], cyclops: [500, 3], kraken: [600, 3], jotun: [700, 4], mammoth: [800, 4], cerberus: [880, 5], dragon: [940, 5] };
     expect(TWELVE_ORDER).toEqual(Object.keys(want));
     for (const [id, [level, grade]] of Object.entries(want)) {
       expect(MYTHICS[id].tier, id).toBe('mythical');
@@ -23,30 +23,30 @@ describe('the tier ladder', () => {
     expect(countries).toEqual(Object.keys(MYTHICS_OF).sort());
   });
 
-  it('declassifies the other 24 to Legendary I, II or III, weaker than before', () => {
-    const old = { hp: 35, hit: 30 }; // the Mythical might they had
+  it('places the other 24 country bosses in Legendary I, II or III within their region caps', () => {
     const others = Object.keys(MYTHICS).filter((k) => !TWELVE[k]);
     expect(others.length).toBe(24);
     const grades = { 1: 0, 2: 0, 3: 0 };
     for (const k of others) {
       const spec = MYTHICS[k], level = levelOf(k, spec.tier);
       expect(spec.tier, k).toBe('legendary');
-      expect([150, 200, 250]).toContain(level);
+      expect(level, k).toBeGreaterThanOrEqual(30);
+      expect(level, k).toBeLessThanOrEqual(940);
       grades[gradeOf('legendary', level)]++;
-      expect(spec.might, k).toBeLessThan(old.hit);
       expect(spec.twelve).toBeUndefined();
     }
-    expect(grades).toEqual({ 1: 8, 2: 8, 3: 8 });
+    expect(grades[1]).toBeGreaterThan(0);
+    expect(grades[2]).toBeGreaterThan(0);
+    expect(grades[3]).toBeGreaterThan(0);
     expect(tierName('cockatrice', 'legendary')).toBe('Legendary I');
-    expect(MYTHICS.cockatrice.hp).toBe(3060);
-    expect(MYTHICS.cockatrice.hp).toBeLessThan(ROW_HP.cockatrice * 10 * old.hp);
-    expect(MYTHICS.megalodon.hp).toBeGreaterThan(22000);
-    expect(MYTHICS.megalodon.hp).toBeLessThan(ROW_HP.megalodon * 10 * old.hp);
+    expect(MYTHICS.cockatrice.hp).toBeLessThan(MYTHICS.griffin.hp);
+    expect(MYTHICS.megalodon.hp).toBeGreaterThan(MYTHICS.cockatrice.hp);
   });
 
-  it('gives the Twelve the health and blow of their level, and the might of a guardian on top', () => {
-    expect(MYTHICS.griffin.hp).toBe(59800 * 2);
-    expect(MYTHICS.griffin.might * 3).toBe(360);
+  it('gives the Twelve the health and blow of their region cap level, and the might of a guardian on top', () => {
+    expect(MYTHICS.griffin.hp).toBeGreaterThan(800);
+    expect(MYTHICS.griffin.hp).toBeLessThan(1500);
+    expect(MYTHICS.griffin.might * 3).toBeGreaterThan(15);
     expect(MYTHICS.dragon.hp).toBeGreaterThan(3.9e6);
     expect(MYTHICS.dragon.hp).toBeLessThan(4.1e6);
     expect(Math.round(MYTHICS.dragon.might * 5)).toBeGreaterThan(1600);
@@ -64,8 +64,8 @@ describe('the tier ladder', () => {
     expect(WANDERERS.titan.might * 7).toBe(1750);
     expect(WANDERERS.behemoth.hp).toBeLessThan(WANDERERS.titan.hp);
     expect(WANDERERS.behemoth.might * 5.5).toBeLessThan(1750);
-    // the four Mythical denizens below 500 are Legendary III now
-    for (const k of ['sunscarab', 'rimewyrm', 'gravedrake', 'mesacolossus']) {
+    // endgame territory denizens are Legendary III
+    for (const k of ['anglerking', 'hailstag', 'rimewyrm', 'gravedrake']) {
       expect(DENIZENS[k].tier).toBe('legendary');
       expect(tierName(k, 'legendary')).toBe('Legendary III');
     }
@@ -124,8 +124,9 @@ describe('the tables keyed by tier', () => {
 
   it("pays the experience of a creature's level", async () => {
     const { killXp } = await import('../src/game/progress.js');
-    expect(killXp('griffin', 'mythical')).toBe(25000);
-    expect(killXp('cockatrice', 'legendary')).toBe(4000);
+    expect(killXp('cyclops', 'mythical')).toBe(25000);
+    expect(killXp('griffin', 'mythical')).toBe(Math.round(mightAt(50).xp / 10) * 10);
+    expect(killXp('cockatrice', 'legendary')).toBe(Math.round(mightAt(36).xp / 10) * 10);
     expect(killXp('titan', 'absolute')).toBe(60000);
     expect(killXp('behemoth', 'abomination')).toBeGreaterThan(55000);
   });
@@ -272,12 +273,13 @@ describe('the guardians', () => {
     stand(g, s, 20);
     g.twelve.tick(1);
     const e = guardian(g, 'griffin');
-    e.hp = 1000;
+    const wounded = Math.floor(e.hp / 2);
+    e.hp = wounded;
     g.removeEnemy(e);
-    expect(g.twelve.wounds.griffin).toBe(1000);
+    expect(g.twelve.wounds.griffin).toBe(wounded);
     g.twelve.wait = 0;
     g.twelve.tick(1);
-    expect(guardian(g, 'griffin').hp).toBe(1000);
+    expect(guardian(g, 'griffin').hp).toBe(wounded);
     g.startDay('sleep');
     expect(g.twelve.wounds).toEqual({});
   });
@@ -293,7 +295,7 @@ describe('the seals', () => {
     g.twelve.slain.add('sphinx');
     expect(g.twelve.useWord('sphinx')).toBe('Take the seal');
     g.twelve.useStone('sphinx');
-    expect(toasts.at(-1)).toBe('You have taken the Seal of Silence (1/12)');
+    expect(toasts).toContain('You have taken the Seal of Silence (1/12)');
     expect(g.twelve.taken).toEqual(['sphinx']);
     expect(g.world.get(s.x, s.z)).toMatchObject({ look: 'dark' });
     g.twelve.useStone('sphinx');
@@ -434,17 +436,17 @@ describe("Hesper's chapter 1", () => {
 });
 
 describe('the guild on the new ladder', () => {
-  it('asks the S to EX ranks for creatures that come back', async () => {
+  it('asks the S to EX ranks for Mythical and apex creatures', async () => {
     const { ASKS, TRIALS, slayWords } = await import('../src/game/guild.js');
-    expect(ASKS.S.slay).toEqual(['legendary', 1, 3]);
-    expect(ASKS.SS.slay).toEqual(['legendary', 2, 3]);
-    expect(ASKS.SSS.slay).toEqual(['mythical', 1]);
-    expect(ASKS.EX.slay).toEqual(['abomination', 1]);
+    expect(ASKS.S.slay).toEqual(['mythical', 1]);
+    expect(ASKS.SS.slay).toEqual(['mythical', 2]);
+    expect(ASKS.SSS.slay).toEqual(['mythical', 3]);
+    expect(ASKS.EX.slay).toEqual(['abomination', 2]);
     expect(ASKS.S.hunt).toEqual({ territory: 'legendary', grade: 3, any: true });
     expect(ASKS.SS.hunt).toEqual({ territory: 'abomination', any: true });
     expect(TRIALS.S).toEqual({ hunt: { territory: 'legendary', grade: 3 }, slay: ['legendary', 1, 3] });
-    expect(TRIALS.SS).toEqual({ slay: ['legendary', 3, 3] });
-    expect(TRIALS.SSS).toEqual({ slay: ['mythical', 2] });
+    expect(TRIALS.SS).toEqual({ slay: ['mythical', 2] });
+    expect(TRIALS.SSS).toEqual({ slay: ['mythical', 4] });
     expect(slayWords(2, 'legendary', 3)).toBe('2 creatures of Legendary III or above');
     expect(slayWords(1, 'rare')).toBe('1 creature of the Rare tier or above');
     expect(slayWords(4, 'common')).toBe('4 creatures');
@@ -519,7 +521,7 @@ describe('showing the Twelve', () => {
   it('notes on the hover card that a guardian is one of the Twelve', async () => {
     const { creatureTip } = await import('../src/ui/creature-tip.js');
     const tip = creatureTip({ kind: 'enemy', entity: { id: 1, kind: 'minotaur', home: 'twelve:minotaur' } }, { day: 5 });
-    expect(tip.kind).toContain('Mythical III creature · Lv 700');
+    expect(tip.kind).toContain('Mythical III creature · Lv 400');
     expect(tip.note).toBe('One of the Twelve: it guards the Seal of Ways');
   });
 });

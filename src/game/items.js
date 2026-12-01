@@ -144,6 +144,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   snapper_fang: { name: 'Snapper fang', hint: 'From snappers. Sharpens a blade' },
   rimeglass: { name: 'Rimeglass', hint: 'From the Frozen Wastes. Weave into an insulated pack.' },
   emberglass: { name: 'Emberglass', hint: 'From the Volcanic Lands. Forge into an ember pike.' },
+  mythic_relic: { name: 'Mythic relic', hint: 'Dropped by Mythical quests (Guild Mythical contracts and great Mythical hunts). Required to craft the Infinite bag.' },
   rime_pack: { name: 'Rimeglass pack', armor: 'back', bag: 18, warm: 1, color: 0x90d4e8, stack: 1, hint: 'Wear for warmth and 18 storage slots' },
   rime_pickaxe: { name: 'Rimeglass pickaxe', tool: 'pickaxe', power: 4, uses: 1200, stack: 1, hint: 'LMB: mine rocks. The hardest pick there is' },
   ember_axe: { name: 'Emberglass axe', tool: 'axe', power: 4, uses: 1200, stack: 1, hint: 'LMB: chop trees. Fells one in a couple of blows' },
@@ -166,6 +167,15 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   // on the spot aimed at, `delay` seconds later, instead of flying there.
   giantbane_staff: { name: 'Giantbane staff', magic: { damage: 15, mana: 8, cd: 0.6, speed: 40, range: 56, pierce: true, great: 2.5, stun: 0.5, look: 'giantbane' }, uses: 1100, stack: 1, hint: 'LMB: a piercing lance that hits great creatures 2.5 times as hard, from very far off (8 mana)' },
   meteor_rod: { name: 'Meteor rod', magic: { damage: 22, mana: 14, cd: 1.4, range: 48, radius: 3.5, burn: 4, great: 1.5, fall: true, delay: 0.7, look: 'meteor' }, uses: 800, stack: 1, hint: 'LMB: call a meteor down on the cursor. It bursts 3.5 tiles across and burns (14 mana)' },
+  // Craftable OP Relic Tools (multi-tile AoE harvesting/mining/chopping with massive durability)
+  vein_breaker: { name: 'Vein-Breaker pickaxe', tool: 'pickaxe', power: 12, aoe: 2, uses: 8000, relic: true, stack: 1, hint: 'Relic tool. LMB: shatters target rock and nearby ore veins within 2 tiles in a single blow' },
+  world_feller: { name: 'World-Feller axe', tool: 'axe', power: 12, aoe: 2, uses: 8000, relic: true, stack: 1, hint: 'Relic tool. LMB: fells target tree and sweeps surrounding trees and brush within 2 tiles' },
+  harvest_scythe: { name: 'Harvester scythe', tool: 'hoe', weapon: 16, cleave: 0.6, aoe: 1, uses: 6000, relic: true, stack: 1, hint: 'Relic tool & blade. LMB: tills, harvests crops, or gathers plants in a 3x3 sweep, and cleaves foes' },
+  // Craftable Mythic Apex Weapons (forged from deep alloys & boss drops, rivaling Guild S–EX weapons)
+  dawnbreaker_blade: { name: 'Dawnbreaker greatsword', weapon: 28, great: 1.5, cleave: 0.45, uses: 7500, relic: true, stack: 1, hint: 'Mythic weapon. Cleaves nearby foes and deals 1.5x melee damage to great creatures' },
+  astral_weaver_staff: { name: 'Astral Weaver staff', magic: { damage: 34, mana: 7, cd: 0.32, speed: 50, range: 64, radius: 3.5, chain: 4, leap: 8, great: 1.5, look: 'stars' }, uses: 7500, relic: true, stack: 1, hint: 'Mythic staff. LMB: explosive chaining star-lance dealing 1.5x power to great creatures (7 mana)' },
+  starfall_bow: { name: 'Starfall longbow', ranged: { damage: 30, speed: 46, draw: 0.55, great: 2.0 }, uses: 7500, relic: true, stack: 1, hint: 'Mythic bow. Rapid-draw starlight arrows dealing 2x damage to great creatures' },
+  titan_crusher: { name: 'Titan-Crusher warhammer', weapon: 40, great: 2.2, stun: 1.2, cleave: 0.5, uses: 10000, relic: true, stack: 1, hint: 'Apex craftable weapon. Stuns foes for 1.2s, cleaves, and deals 2.2x damage to great creatures' },
   // Exclusive Adventurers' Guild rank reward weapons & staves (non-craftable)
   b_greatsword: { name: 'Knight\'s claymore', weapon: 10, uses: 1100, stack: 1, hint: 'Exclusive Rank B Guild reward' },
   a_runeblade: { name: 'Runeblade', weapon: 12, uses: 1500, stack: 1, hint: 'Exclusive Rank A Guild reward' },

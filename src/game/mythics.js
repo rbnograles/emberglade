@@ -105,8 +105,8 @@ export const tierHealth = (tier) => 2 ** WANDER_TIERS.indexOf(tier);
 // The great tiers: creatures that keep territories of their own and come out only for hunts and disasters.
 export const GREAT_TIERS = ['legendary', 'mythical', 'abomination', 'absolute'];
 export const isGreat = (tier) => GREAT_TIERS.includes(tier);
-// The levels each grade starts at: Legendary I to III, Mythical I to V.
-export const GRADES = { legendary: [150, 200, 250], mythical: [500, 600, 700, 800, 900] };
+// The levels each grade starts at: Legendary I to III (spanning region caps 1–940), Mythical I to V (The Twelve, Lv 50–940).
+export const GRADES = { legendary: [1, 250, 550], mythical: [50, 200, 400, 650, 850] };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 // A creature's grade within its tier (1 up), or 0 for a tier without grades.
 export function gradeOf(tier, level) {
@@ -120,13 +120,31 @@ export const floorName = (tier, grade = 0) => (grade ? `${TIER_NAMES[tier]} ${RO
 // The creatures of every night and of the high places, for the record: their health is their own.
 export const COMMON_TIERS = { gloomling: 'common', spitter: 'common', snapper: 'common', brute: 'rare', golem: 'rare', frostprowler: 'rare', kilncrab: 'rare' };
 
-// How much tougher (hp), harder-hitting (hit) and better paid (xp) a creature of a level is, read
-// off marks: the Glasswalker at 60, the Hydra at 150, the old mythical creatures at 300, the Griffin
-// at 500 and the Titan at 1000. Between two marks each grows by the same factor every level, so a
-// level-220 creature sits between the two; below 60 the first step carries on down. hp is on the
-// scale of the country rows (row hp x MYTHIC_HEALTH); hit and xp are as TIER_MIGHT and KILL_XP
-// (progress.js) give them.
-const MARKS = [[60, 1.5, 5, 400], [150, 9, 14, 4000], [300, 35, 30, 12000], [500, 130, 80, 25000], [1000, 2600, 250, 60000]];
+/**
+ * Computes smoothly interpolated creature power multipliers (`hp`, `hit`, `xp`) for any combat level 1–1000.
+ *
+ * How: Uses piecewise exponential interpolation across anchor `MARKS` from level 1 through 1000.
+ * Anchors at 60, 150, 300, 500, and 1000 remain identical to preserve late-game scaling, while new
+ * early-game anchors at 1 and 30 give low-region bosses (like Lv 32–50 Green Meadow bosses and Lv 50 Griffin)
+ * fair, winnable health and damage curves.
+ * Why: With all 12 regions now graded from Lv 1–50 (Green Meadow) up to Lv 860–940 (Volcano), extrapolating
+ * downward from Lv 60 produced overly punishing early bosses; explicit low-level anchors keep every region balanced.
+ * Benefits:
+ * - Smooth, monotonic power curve from Lv 1 to Lv 1000 with zero discontinuities.
+ * - Keeps Lv 60–1000 scaling intact for existing mid/endgame balance and the Unmade Titan.
+ *
+ * @param {number} level - Combat level (1–1000).
+ * @returns {{ hp: number, hit: number, xp: number }} Multipliers for health, blow might, and kill XP.
+ */
+const MARKS = [
+  [1, 0.08, 0.7, 30],
+  [30, 0.55, 2.5, 160],
+  [60, 1.5, 5, 400],
+  [150, 9, 14, 4000],
+  [300, 35, 30, 12000],
+  [500, 130, 80, 25000],
+  [1000, 2600, 250, 60000],
+];
 export function mightAt(level) {
   let i = 0;
   while (i < MARKS.length - 2 && level > MARKS[i + 1][0]) i++;
@@ -181,13 +199,26 @@ export function withinReach(list, level) {
 // The Glasswalker, and anything else that roams by chance, keeps away from those far below it.
 export const ROAM_FROM = { unique: 30 };
 
-// Each country creature's level. One to each country is of the Twelve, the greatest of their kind,
-// each a step above the last; the other 24 are Legendary, in eights by the health in their row.
+// Each country creature's level, balanced strictly within its biome's region level cap (see world/regions.js).
+// One to each country is of the Twelve, sitting right at its region's cap from Green Meadow (Lv 50)
+// up to Volcano (Lv 940); the other 24 are Legendary bosses within their region's level band.
 const LEVELS = {
-  griffin: 500, kitsune: 530, leshy: 560, troll: 600, sphinx: 650, minotaur: 700, cyclops: 750, kraken: 800, jotun: 850, mammoth: 900, cerberus: 920, dragon: 940,
-  cockatrice: 150, icewraith: 150, barghest: 150, banshee: 150, peryton: 150, werewolf: 150, manticore: 150, dunescorpion: 150,
-  phoenix: 200, bloomwyrm: 200, wendigo: 200, amarok: 200, basilisk: 200, thunderbird: 200, roc: 200, icedrake: 200,
-  wyvern: 250, direbear: 250, chimera: 250, yeti: 250, ifrit: 250, sandworm: 250, leviathan: 250, megalodon: 250,
+  // The Twelve (region cap guardians, Meadow Lv 50 -> Volcano Lv 940)
+  griffin: 50, kitsune: 100, leshy: 160, troll: 230, sphinx: 310, minotaur: 400,
+  cyclops: 500, kraken: 600, jotun: 700, mammoth: 800, cerberus: 880, dragon: 940,
+  // Region Legendary bosses (2 per biome, capped below each region's guardian)
+  cockatrice: 36, manticore: 42,       // Green Meadow (Lv 1–50)
+  peryton: 70, bloomwyrm: 85,          // Blossom Grove (Lv 40–100)
+  barghest: 120, wendigo: 140,         // Autumn Woods (Lv 90–160)
+  werewolf: 185, direbear: 210,        // Pine Forest (Lv 150–230)
+  dunescorpion: 255, sandworm: 285,    // Sandy Flats (Lv 220–310)
+  thunderbird: 345, chimera: 375,      // Canyon Lands (Lv 300–400)
+  roc: 440, wyvern: 475,               // Mountains (Lv 390–500)
+  leviathan: 540, megalodon: 575,      // Open Ocean (Lv 480–600)
+  icedrake: 635, yeti: 675,            // Snowy Peaks (Lv 580–700)
+  icewraith: 720, amarok: 760,         // Frozen Wastes (Lv 680–800)
+  banshee: 810, basilisk: 850,         // Ashlands (Lv 780–880)
+  phoenix: 885, ifrit: 915,            // Volcano (Lv 860–940)
 };
 for (const [id] of ROWS) setLevel(id, LEVELS[id]);
 
@@ -232,9 +263,12 @@ for (const id of TWELVE_ORDER) {
   KIND_MIGHT[id] = { ...m, hp: m.hp * GUARDIAN_MIGHT.hp, hit: Math.round(m.hit * GUARDIAN_MIGHT.hit * 10) / 10 };
 }
 
-// id -> the entry it adds to ENEMY_KINDS (see game.js)
+// id -> the entry it adds to ENEMY_KINDS (see game.js).
+// The Twelve keep the 'mythical' tier across all 12 region caps (Lv 50–940); the other 24 country
+// bosses hold the 'legendary' tier (graded I–III by level) so every region has great-creature territories.
 export const MYTHICS = Object.fromEntries(ROWS.map(([id, name, biome, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: Math.round(hp * MYTHIC_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true, tier: tierOfLevel(LEVELS[id]), biome,
+  hp: Math.round(hp * MYTHIC_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size: size * MYTHIC_SIZE, tint, weak, resist, mythic: true,
+  tier: TWELVE[id] ? 'mythical' : 'legendary', biome,
   ...(TWELVE[id] ? { twelve: true } : {}), ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const MYTHIC_LOOT = Object.fromEntries(ROWS.map((r) => [r[0], r[11]]));
@@ -281,44 +315,43 @@ export const WANDER_ODDS = { common: 42, rare: 26, unique: 15 };
 // hp: before DENIZEN_HEALTH and the might of its level (see mightAt). size: as it is drawn, not
 // multiplied up as the mythical ones are. The rest as in the mythical rows.
 const DENIZEN_ROWS = [
-  // ---- Unique: they roam their country ----
-  ['thornback', 'Thornback boar', 'meadow', 50, 55, 2.9, 3, 1.9, 'ember', 'venom', 0x7a5a3a, '', [['hide', 2, 3], ['raw_meat', 3, 4], ['brute_tusk', 1, 1, 0.5], ['coin', 10, 16]],
+  // ---- Unique: roaming region denizens (scaled to their region's entry/mid band) ----
+  ['thornback', 'Thornback boar', 'meadow', 32, 55, 2.9, 3, 1.9, 'ember', 'venom', 0x7a5a3a, '', [['hide', 2, 3], ['raw_meat', 3, 4], ['brute_tusk', 1, 1, 0.5], ['coin', 10, 16]],
     'Charges, and its back is a hedge of thorns', 'A boar grown as big as a haycart, with brambles rooted in its bristles. The meadow paths bend round its wallows.'],
-  ['moonmoth', 'Moonmoth', 'blossom', 65, 44, 3.2, 3, 2.1, 'ember', 'swift', 0xb89ad8, 'ranged', [['feather', 3, 5], ['flower', 4, 6], ['crystal', 1, 2], ['coin', 12, 18]],
+  ['moonmoth', 'Moonmoth', 'blossom', 55, 44, 3.2, 3, 2.1, 'ember', 'swift', 0xb89ad8, 'ranged', [['feather', 3, 5], ['flower', 4, 6], ['crystal', 1, 2], ['coin', 12, 18]],
     'Flutters out of reach and showers stinging dust', 'A moth with wings like two lanterns, that comes out to the blossom whatever the hour. The dust off its wings burns.'],
-  ['strawwight', 'Strawwight', 'autumn', 80, 60, 2.4, 3.5, 2.2, 'ember', 'venom', 0xd9b46a, '', [['wheat', 4, 8], ['pumpkin', 1, 2], ['fiber', 4, 6], ['coin', 14, 20]],
+  ['strawwight', 'Strawwight', 'autumn', 105, 60, 2.4, 3.5, 2.2, 'ember', 'venom', 0xd9b46a, '', [['wheat', 4, 8], ['pumpkin', 1, 2], ['fiber', 4, 6], ['coin', 14, 20]],
     'Never tires, never bleeds, and swings a pitchfork', 'A scarecrow that grew tired of standing. It walks the edge of the woods looking for a field to guard.'],
-  ['hookbeak', 'Hookbeak bear', 'pine', 95, 70, 2.5, 4, 2.3, 'venom', 'heavy', 0x6a5040, '', [['hide', 3, 4], ['feather', 3, 5], ['raw_meat', 3, 5], ['silver_ore', 1, 2], ['coin', 14, 20]],
+  ['hookbeak', 'Hookbeak bear', 'pine', 165, 70, 2.5, 4, 2.3, 'venom', 'heavy', 0x6a5040, '', [['hide', 3, 4], ['feather', 3, 5], ['raw_meat', 3, 5], ['silver_ore', 1, 2], ['coin', 14, 20]],
     'A bear\'s hug and an owl\'s beak', 'Feathered at the head and furred below. It hunts the pines at night and dozes in them by day, which is no safer.'],
-  ['dunevulture', 'Dune vulture', 'sand', 110, 52, 3.3, 3.5, 2.4, 'keen', 'venom', 0x3a2e2e, '', [['feather', 5, 8], ['bone', 3, 5], ['silver_ore', 1, 3], ['coin', 16, 22]],
+  ['dunevulture', 'Dune vulture', 'sand', 235, 52, 3.3, 3.5, 2.4, 'keen', 'venom', 0x3a2e2e, '', [['feather', 5, 8], ['bone', 3, 5], ['silver_ore', 1, 3], ['coin', 16, 22]],
     'Quick on the wing, and it never gives up a chase', 'A bald-headed bird with wings like sails. It follows anyone who crosses the flats, and waits.'],
-  ['sabrecat', 'Sabrecat', 'canyon', 125, 62, 3.4, 4, 2.5, 'frost', 'swift', 0xd98a4a, '', [['hide', 3, 4], ['snapper_fang', 2, 3], ['silver_ore', 2, 3], ['coin', 18, 24]],
+  ['sabrecat', 'Sabrecat', 'canyon', 315, 62, 3.4, 4, 2.5, 'frost', 'swift', 0xd98a4a, '', [['hide', 3, 4], ['snapper_fang', 2, 3], ['silver_ore', 2, 3], ['coin', 18, 24]],
     'The fastest thing in the canyons, with fangs like daggers', 'A striped cat as long as a wagon, from before the rivers cut the canyons. It hunts from the ledges.'],
-  ['gargoyle', 'Gargoyle', 'mountain', 140, 75, 2.6, 4.5, 2.6, 'heavy', 'venom', 0x7d838a, '', [['stone', 8, 12], ['golem_core', 1, 1, 0.4], ['silver_bar', 1, 2], ['coin', 18, 26]],
+  ['gargoyle', 'Gargoyle', 'mountain', 410, 75, 2.6, 4.5, 2.6, 'heavy', 'venom', 0x7d838a, '', [['stone', 8, 12], ['golem_core', 1, 1, 0.4], ['silver_bar', 1, 2], ['coin', 18, 26]],
     'Stone skin, and claws to match', 'It sat on a ruined tower for so long that it turned to the same stone. Now it has remembered its wings.'],
-  // ---- Legendary: they keep territories ----
-  ['stormmare', 'Stormmare', 'meadow', 160, 62, 3.4, 3.5, 3.2, 'venom', 'swift', 0x4a5a8a, 'ranged', [['feather', 6, 9], ['hide', 3, 4], ['gold_ore', 1, 2], ['crystal', 2, 3], ['coin', 30, 40]],
+  // ---- Legendary: territory denizens (capped below their region's Twelve guardian) ----
+  ['stormmare', 'Stormmare', 'meadow', 46, 62, 3.4, 3.5, 3.2, 'venom', 'swift', 0x4a5a8a, 'ranged', [['feather', 6, 9], ['hide', 3, 4], ['gold_ore', 1, 2], ['crystal', 2, 3], ['coin', 30, 40]],
     'Outruns a horse and throws lightning', 'A winged mare the colour of a thunderhead, with a single horn that crackles. The grass lies flat where she has run.'],
-  ['qilin', 'Qilin', 'blossom', 180, 58, 3, 3.5, 3, 'gloom', 'ember', 0x5fb89a, 'ranged', [['crystal', 3, 4], ['flower', 6, 10], ['gold_ore', 1, 2], ['coin', 30, 40]],
+  ['qilin', 'Qilin', 'blossom', 92, 58, 3, 3.5, 3, 'gloom', 'ember', 0x5fb89a, 'ranged', [['crystal', 3, 4], ['flower', 6, 10], ['gold_ore', 1, 2], ['coin', 30, 40]],
     'Scaled, swift, and it throws spirit-fire', 'A scaled stag with a golden mane that walks without bending the grass. It is said to come only in a good age. It does not seem pleased about it.'],
-  ['harvestwraith', 'Harvest wraith', 'autumn', 200, 55, 2.6, 4, 3.1, 'ember', 'gloom', 0x6a4a2a, 'ranged', [['pumpkin', 2, 4], ['gloom_shard', 3, 5], ['gold_ore', 2, 3], ['coin', 32, 44]],
+  ['harvestwraith', 'Harvest wraith', 'autumn', 150, 55, 2.6, 4, 3.1, 'ember', 'gloom', 0x6a4a2a, 'ranged', [['pumpkin', 2, 4], ['gloom_shard', 3, 5], ['gold_ore', 2, 3], ['coin', 32, 44]],
     'Throws burning seeds from a distance', 'A robed thing with a lantern for a head, that comes when the leaves lie thickest. Whatever it gathers is not wheat.'],
-  ['hailstag', 'Hailstag', 'snow', 225, 66, 3.2, 4, 3.4, 'ember', 'frost', 0xe2eef6, 'ranged', [['rimeglass', 4, 6], ['hide', 3, 4], ['gold_ore', 2, 3], ['coin', 34, 46]],
+  ['hailstag', 'Hailstag', 'snow', 660, 66, 3.2, 4, 3.4, 'ember', 'frost', 0xe2eef6, 'ranged', [['rimeglass', 4, 6], ['hide', 3, 4], ['gold_ore', 2, 3], ['coin', 34, 46]],
     'Its antlers fire splinters of ice', 'A white stag twice the height of a man, crowned with antlers of clear ice. Where it shakes its head, the air fills with hail.'],
-  ['anglerking', 'Angler king', 'ocean', 250, 95, 2.8, 4.5, 3.6, 'keen', 'frost', 0x2a3a4a, 'sea', [['pearl', 3, 5], ['raw_fish', 5, 8], ['diamond', 1, 1, 0.5], ['coin', 36, 50]],
+  ['anglerking', 'Angler king', 'ocean', 560, 95, 2.8, 4.5, 3.6, 'keen', 'frost', 0x2a3a4a, 'sea', [['pearl', 3, 5], ['raw_fish', 5, 8], ['diamond', 1, 1, 0.5], ['coin', 36, 50]],
     'All mouth, and the light is the bait', 'A fish as big as a boat that hangs in the deep with a lamp on a rod over its head. Sailors steer clear of lights on the water at night.'],
-  ['webmother', 'Webmother', 'pine', 275, 72, 2.7, 4.5, 3.3, 'ember', 'venom', 0x2e2a36, 'ranged', [['fiber', 10, 16], ['venom_sac', 4, 6], ['diamond', 1, 1, 0.6], ['coin', 38, 52]],
+  ['webmother', 'Webmother', 'pine', 220, 72, 2.7, 4.5, 3.3, 'ember', 'venom', 0x2e2a36, 'ranged', [['fiber', 10, 16], ['venom_sac', 4, 6], ['diamond', 1, 1, 0.6], ['coin', 38, 52]],
     'Eight legs, and it spits venom from the branches', 'A spider the size of a cottage that has strung the oldest pines together. What it keeps in the silk is better not asked.'],
-  // ---- Legendary III: they keep territories ----
-  ['sunscarab', 'Sun scarab', 'sand', 320, 100, 2.2, 5, 4.4, 'frost', 'ember', 0xd9a53a, '', [['crystal', 4, 6], ['gold_bar', 2, 3], ['diamond', 1, 2], ['coin', 50, 70]],
+  ['sunscarab', 'Sun scarab', 'sand', 298, 100, 2.2, 5, 4.4, 'frost', 'ember', 0xd9a53a, '', [['crystal', 4, 6], ['gold_bar', 2, 3], ['diamond', 1, 2], ['coin', 50, 70]],
     'A shell of gold that turns most blades', 'A beetle as big as a house. The old songs say it rolls the sun across the flats each morning. It does not like the songs.'],
-  ['rimewyrm', 'Rime wyrm', 'winter', 350, 96, 2.5, 5, 5, 'ember', 'frost', 0x9fc8e0, 'ranged', [['rimeglass', 6, 9], ['diamond', 1, 2], ['crystal', 3, 4], ['coin', 55, 75]],
+  ['rimewyrm', 'Rime wyrm', 'winter', 780, 96, 2.5, 5, 5, 'ember', 'frost', 0x9fc8e0, 'ranged', [['rimeglass', 6, 9], ['diamond', 1, 2], ['crystal', 3, 4], ['coin', 55, 75]],
     'Long, winged, and it breathes shards of ice', 'A winged serpent that sleeps under the snowfields. When it wakes, the snow rises with it.'],
-  ['gravedrake', 'Grave drake', 'ash', 380, 92, 2.7, 5, 5.2, 'heavy', 'gloom', 0xd8d0c0, 'ranged', [['bone', 10, 14], ['gloom_shard', 5, 8], ['diamond', 1, 2], ['coin', 60, 80]],
+  ['gravedrake', 'Grave drake', 'ash', 865, 92, 2.7, 5, 5.2, 'heavy', 'gloom', 0xd8d0c0, 'ranged', [['bone', 10, 14], ['gloom_shard', 5, 8], ['diamond', 1, 2], ['coin', 60, 80]],
     'Bare bones, and it spits a green rot', 'A dragon that died in the ash long ago and has not let that stop it. Its breath smells of the grave.'],
-  ['mesacolossus', 'Mesa colossus', 'canyon', 410, 120, 1.6, 6, 6, 'heavy', 'keen', 0xb8643a, '', [['stone', 12, 20], ['iron_bar', 4, 6], ['starmetal_ore', 1, 2], ['coin', 65, 90]],
+  ['mesacolossus', 'Mesa colossus', 'canyon', 388, 120, 1.6, 6, 6, 'heavy', 'keen', 0xb8643a, '', [['stone', 12, 20], ['iron_bar', 4, 6], ['starmetal_ore', 1, 2], ['coin', 65, 90]],
     'A walking cliff: its blows are rockfalls', 'A giant of red sandstone that stands so still among the mesas that travellers camp in its shadow. Few of them break camp.'],
-  // ---- Abomination: they keep territories, but take one only now and then ----
+  // ---- Abomination: endgame apex denizens (Ashlands / Volcano territories) ----
   ['cinderwyrm', 'Cinder wyrm', 'volcano', 950, 104, 2.6, 5.5, 5.6, 'frost', 'ember', 0x3a2422, 'ranged', [['emberglass', 6, 9], ['starmetal_ore', 1, 3], ['diamond', 1, 2], ['coin', 70, 95]],
     'Swims through the lava, and spits it', 'A serpent of cooled crust, cracked through with fire, that coils in the vents of the burning mountain.'],
   ['stormgiant', 'Storm giant', 'mountain', 960, 115, 2, 6, 6.4, 'venom', 'swift', 0x3a3f6a, 'ranged', [['crystal', 6, 9], ['starmetal_ore', 2, 3], ['gold_bar', 2, 4], ['coin', 80, 110]],
@@ -327,12 +360,15 @@ const DENIZEN_ROWS = [
     'Wings of soot and a fan of fire', 'The lord of the Ashlands, horned and crowned in embers, for whom the banshees mourn. It burned the country grey and has stayed to watch.'],
 ];
 
+const ROAMING_DENIZENS = new Set(['thornback', 'moonmoth', 'strawwight', 'hookbeak', 'dunevulture', 'sabrecat', 'gargoyle']);
+const ABOMINATION_DENIZENS = new Set(['cinderwyrm', 'stormgiant', 'archon']);
 export const DENIZEN_HEALTH = 10;
 // A denizen that roams keeps away from anyone more than this many levels below it, as the Glasswalker does.
 export const ROAM_BELOW = 30;
 for (const [id, , , level] of DENIZEN_ROWS) setLevel(id, level);
 export const DENIZENS = Object.fromEntries(DENIZEN_ROWS.map(([id, , biome, level, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist, denizen: true, tier: tierOfLevel(level), biome,
+  hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist, denizen: true,
+  tier: ROAMING_DENIZENS.has(id) ? 'unique' : ABOMINATION_DENIZENS.has(id) ? 'abomination' : 'legendary', biome,
   ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const DENIZEN_LOOT = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], r[12]]));

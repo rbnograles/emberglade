@@ -7,6 +7,7 @@ import { setTip, hexOf } from './set-view.js';
 import { setOf, SETS, PART_PIECES } from '../game/sets.js';
 import { vehicleMeters } from './vehicle-view.js';
 import { placeName } from '../world/biomes.js';
+import { regionBandText } from '../world/regions.js';
 import { HOTBAR, CAN_CAPACITY } from '../game/game.js';
 import { OBJECTS } from '../world/objects.js';
 import { cropFor } from '../world/crops.js';
@@ -18,6 +19,7 @@ import { touchDrag } from './dragswap.js';
 import { MOUSE_LEFT, MOUSE_RIGHT, keyed } from './tooltip.js';
 import { onPress } from './touch-look.js';
 import { MAX_QUESTS } from '../game/quests.js';
+import { BREAKOUT_GUIDE_ID } from '../game/guide.js';
 import { jobRank } from '../game/guild.js';
 import { settings, keyName } from '../settings.js';
 
@@ -307,12 +309,35 @@ export class Hud {
       $('gear').append(slot);
       return slot;
     });
+    // on smaller touch screens the HUD job list starts collapsed to a compact summary so it stays
+    // helpful without crowding the joystick or clipping mid-row; tapping the toggle expands it
+    const compactTouch = TOUCH && typeof matchMedia === 'function' && matchMedia('(max-height: 480px), (max-width: 920px)').matches;
+    this.questsCollapsed = compactTouch;
+
     // a job in the list, clicked or tapped: the world map opens on where it sends you, and you are guided
     // there. The button over the list opens the job menu. A long list scrolls under the wheel or a finger,
     // and the wheel then turns the list instead of zooming the view.
     onPress($('quests'), (e) => {
       if (e.target.closest?.('[data-jobs]')) return void game.emit('openjobs');
-      const id = e.target.closest?.('[data-id]')?.dataset.id, q = id && game.quests.active.get(id);
+      if (e.target.closest?.('[data-quests-toggle]')) {
+        this.toggleQuestsCollapsed();
+        return;
+      }
+      const id = e.target.closest?.('[data-id]')?.dataset.id;
+      if (id?.startsWith('path:')) {
+        const pathId = id.slice(5);
+        if (game.questlines?.ready(pathId)) {
+          game.questlines.claim(pathId);
+          this.refresh();
+        } else {
+          game.emit('openpaths');
+        }
+        return;
+      }
+      if (id === BREAKOUT_GUIDE_ID) {
+        return void game.emit('showguide', { quest: { id: BREAKOUT_GUIDE_ID }, follow: !!(game.disasters?.coming || game.disasters?.current) });
+      }
+      const q = id && game.quests.active.get(id);
       if (q) game.emit('showguide', { quest: q, follow: true });
     });
     $('quests').addEventListener('wheel', (e) => {
@@ -350,6 +375,31 @@ export class Hud {
       return el;
     });
     this.refresh();
+  }
+
+  /**
+   * Toggles the compact collapsed state of the on-screen HUD jobs tracker (`#quests`).
+   *
+   * How: Flips `this.questsCollapsed`, updates the `.collapsed` class on `#quests`, and refreshes
+   * the toggle button's `aria-expanded` attribute and chevron label so the DOM reflects the new state immediately.
+   * Why: On smaller mobile landscape screens, an always-expanded jobs tracker crowds the left viewport,
+   * overlaps near the thumbstick, and clips lower entries mid-line.
+   * Benefits:
+   * - Keeps the player's followed job, ready count, and urgent danger alerts visible in minimal space.
+   * - Allows one-tap expansion whenever the player wants to scan all tracked entries without opening the full dialog.
+   *
+   * @returns {void}
+   */
+  toggleQuestsCollapsed() {
+    this.questsCollapsed = !this.questsCollapsed;
+    const quests = $('quests');
+    if (!quests) return;
+    quests.classList.toggle('collapsed', this.questsCollapsed);
+    const btn = quests.querySelector('[data-quests-toggle]');
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(!this.questsCollapsed));
+      btn.textContent = this.questsCollapsed ? '▸' : '▾';
+    }
   }
 
   // Fuel and Condition for the vehicle being ridden; nothing at all on foot, and no Fuel under sail.
@@ -410,7 +460,8 @@ export class Hud {
   refresh() {
     const g = this.game, p = g.player;
     const tile = g.gen.tile(Math.floor(p.x), Math.floor(p.z));
-    $('biome').textContent = placeName(tile);
+    const biomeId = tile.water && tile.salt ? 'ocean' : tile.biome;
+    $('biome').textContent = `${placeName(tile)} · ${regionBandText(biomeId)}`;
     const goal = g.goals.current;
     if (goal) {
       const { done, total } = g.goals.status;
@@ -425,46 +476,97 @@ export class Hud {
     const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.hudLine(), raid = g.raids?.hudLine();
     const wanted = g.law.list.map((w) => `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} is hunting you. Lie low, or pay ${g.law.fine(w.key)} coins to a soldier (F)|${g.law.seen(w.key) ? 'hunted' : 'lying low'}`);
     const tale = g.story.hudLine(); // Hesper's story, above everything else under the goal
-    const lines = [...(tale ? [`${tale.who}|${tale.what}|${tale.state}`] : []), ...(raid ? [`${raid.who}|${raid.what}|${raid.state}`] : []), ...(dis ? [`Raid|${dis.what}|${dis.state}`] : []), ...wanted, ...jobs.map((q) => {
-      const [done, of] = g.quests.progress(q);
-      const state = q.type === 'deliver' || q.type === 'cargo' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
-      const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
-      // every job leads with its rank; a guild quest says so, and an Elder's chain names its story
-      const who = `${jobRank(q)} · ${q.guild ? (q.trial ? 'Guild trial' : 'Guild') : q.elder ? q.title : `${q.giver}, ${q.village}`}`;
-      return `${who}${step}|${q.text}|${state}|${q.id}`;
-    })].join('\n') + `\n${jobs.length ? `Jobs ${g.quests.count}/${MAX_QUESTS}` : ''}\n${g.guide.id ?? ''}`;
+    const path = g.questlines?.hudLine(); // Active Progression Path milestone tracked alongside Hesper's story
+    const readyJobs = jobs.filter((q) => g.quests.ready(q)).length;
+    const lines = [
+      ...(tale ? [`${tale.who}|${tale.what}|${tale.state}`] : []),
+      ...(path ? [`${path.who}|${path.what}|${path.state}|${path.id}`] : []),
+      ...(raid ? [`${raid.who}|${raid.what}|${raid.state}`] : []),
+      ...(dis ? [`${dis.who ?? 'Creature Breakout'}|${dis.what}|${dis.state}|${BREAKOUT_GUIDE_ID}|${dis.danger ? 'danger' : ''}`] : []),
+      ...wanted,
+      ...jobs.map((q) => {
+        const [done, of] = g.quests.progress(q);
+        const state = q.type === 'deliver' || q.type === 'cargo' ? `to ${q.toName}` : q.type === 'track' ? 'see map' : g.quests.ready(q) ? (q.guild ? 'done: any board' : 'done: go back') : `${done}/${of}`;
+        const step = q.chain ? ` · step ${q.chain.at + 1}/${q.chain.steps.length}` : '';
+        // every job leads with its rank; a guild quest says so, and an Elder's chain names its story
+        const who = `${jobRank(q)} · ${q.guild ? (q.trial ? 'Guild trial' : 'Guild') : q.elder ? q.title : `${q.giver}, ${q.village}`}`;
+        return `${who}${step}|${q.text}|${state}|${q.id}`;
+      }),
+    ].join('\n') + `\n${jobs.length ? `Jobs ${g.quests.count}/${MAX_QUESTS}` : ''}\n${readyJobs}\n${g.guide.id ?? ''}`;
     if (quests.dataset.lines !== lines) {
       quests.dataset.lines = lines;
-      const rows = lines.split('\n'), followed = rows.pop(), count = rows.pop();
-      quests.hidden = !rows.some(Boolean);
-      // over the jobs: how many of the places are taken, and the way into the job menu
+      const rows = lines.split('\n'), followed = rows.pop(), readyCount = Number(rows.pop() || 0), count = rows.pop();
+      const nonEmpty = rows.filter(Boolean);
+      quests.hidden = !nonEmpty.length;
+      quests.classList.toggle('collapsed', !!this.questsCollapsed);
+      // over the jobs: how many of the places are taken, ready count badge, the way into the job menu,
+      // and a compact collapse toggle for touch screens
       const head = [];
-      if (count) {
-        const top = document.createElement('div'), title = document.createElement('small'), open = document.createElement('button');
+      if (count || (TOUCH && nonEmpty.length > 1)) {
+        const top = document.createElement('div'), title = document.createElement('small');
         top.className = 'quests-head';
-        title.textContent = count;
-        open.textContent = 'All jobs';
-        open.dataset.jobs = '';
-        open.dataset.tip = `Sort and filter your jobs (${keyName(settings.keys.jobs)})`;
-        top.append(title, open);
+        title.textContent = count || 'Tasks';
+        top.append(title);
+        if (readyCount > 0) {
+          const badge = document.createElement('em');
+          badge.className = 'quests-ready-pill';
+          badge.textContent = `${readyCount} ready`;
+          top.append(badge);
+        }
+        const actions = document.createElement('div');
+        actions.className = 'quests-head-actions';
+        if (count) {
+          const open = document.createElement('button');
+          open.textContent = 'All jobs';
+          open.dataset.jobs = '';
+          open.dataset.tip = `Sort and filter your jobs (${keyName(settings.keys.jobs)})`;
+          actions.append(open);
+        }
+        if (nonEmpty.length > 0) {
+          const toggle = document.createElement('button');
+          toggle.className = 'quests-toggle';
+          toggle.dataset.questsToggle = '';
+          toggle.setAttribute('aria-label', 'Toggle job list');
+          toggle.setAttribute('aria-expanded', String(!this.questsCollapsed));
+          toggle.textContent = this.questsCollapsed ? '▸' : '▾';
+          actions.append(toggle);
+        }
+        top.append(actions);
         head.push(top);
       }
-      quests.replaceChildren(...head, ...rows.filter(Boolean).map((line) => {
-        const [who, what, state, id] = line.split('|'), row = document.createElement('div');
+      const rowEls = nonEmpty.map((line) => {
+        const [who, what, state, id, tone] = line.split('|'), row = document.createElement('div');
         const from = document.createElement('small'), text = document.createElement('span'), at = document.createElement('b');
         from.textContent = who;
         text.textContent = what;
         at.textContent = state;
-        row.className = who === 'Raid' || who === 'Creature Raid' || who === 'Raid Warning' || who === 'Raid Threat' || who === 'WORLD CRUMBLING' || who === 'WORLD ENDED' || state === 'hunted' || state === 'lying low' ? 'danger' : state.startsWith('done') ? 'ready' : '';
+        const isDanger = tone === 'danger' || who === 'Raid' || who === 'Creature Raid' || who === 'Raid Warning' || who === 'Raid Threat' || who === 'WORLD CRUMBLING' || who === 'WORLD ENDED' || state === 'hunted' || state === 'lying low';
+        const isReady = state.startsWith('done') || state.startsWith('★');
+        row.className = isDanger ? 'danger' : isReady ? 'ready' : '';
         if (id) {
-          // a job: click it to see where to go
+          // a job, Progression Path, or Creature Breakout: click to claim/open paths or show on map
           row.dataset.id = id;
-          row.dataset.tip = 'Show where to go';
+          row.dataset.tip = id.startsWith('path:')
+            ? (isReady ? 'Click to claim reward now!' : 'Click to view all 5 Progression Paths (Journal → Paths)')
+            : id === BREAKOUT_GUIDE_ID && !dis?.trackable ? 'View Creature Breakout details' : 'Show where to go';
           row.classList.toggle('followed', id === followed);
         }
         row.append(from, text, at);
         return row;
-      }));
+      });
+      // Pin danger alerts and the followed entry (or the first ready/active entry) so collapsed mobile view stays useful
+      let hasPinnedPrimary = false;
+      for (const row of rowEls) {
+        if (row.classList.contains('danger') || row.classList.contains('followed')) {
+          row.classList.add('pin');
+          if (row.classList.contains('followed')) hasPinnedPrimary = true;
+        }
+      }
+      if (!hasPinnedPrimary && rowEls.length) {
+        const firstReady = rowEls.find((r) => r.classList.contains('ready')) ?? rowEls[0];
+        firstReady.classList.add('pin');
+      }
+      quests.replaceChildren(...head, ...rowEls);
     }
     const minutes = Math.floor(((6 + g.time * 24) % 24) * 60);
     const clock = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;

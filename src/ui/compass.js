@@ -1,4 +1,5 @@
 import { KEEPER_BY_ID } from '../game/keepers.js';
+import { BREAKOUT_GUIDE_ID } from '../game/guide.js';
 
 const H = 38; // height of the strip in CSS pixels
 const SPAN = Math.PI; // how much of the horizon a full-width strip shows: half a turn
@@ -97,6 +98,9 @@ export class Compass {
     if (camp && Math.hypot(camp.x - p.x, camp.z - p.z) > 3) pip(camp.x, camp.z, '#e8a24a', false);
     const seal = g.twelve.compassMark(); // the next of the Twelve's seals
     if (seal && Math.hypot(seal.x - p.x, seal.z - p.z) > 3) pip(seal.x, seal.z, seal.color, false);
+    const dis = g.disasters?.current ? { x: g.disasters.current.x, z: g.disasters.current.z, color: '#ff2a2a' }
+      : g.disasters?.coming ? { x: g.disasters.coming.from.x, z: g.disasters.coming.from.z, color: '#ff7a3a' } : null;
+    if (dis && g.guide?.id !== BREAKOUT_GUIDE_ID && Math.hypot(dis.x - p.x, dis.z - p.z) > 3) pip(dis.x, dis.z, dis.color, true);
     for (const [id, site] of g.encounters.sites) {
       if (g.encounters.discovered.has(id) && !g.encounters.restored.has(id) && KEEPER_BY_ID[id]) pip(site.x, site.z, '#ff6a8a', false);
     }

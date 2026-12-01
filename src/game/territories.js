@@ -1,5 +1,6 @@
 import { hash2 } from '../core/noise.js';
-import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE, DENIZENS, DENIZENS_OF, isGreat, isTwelve } from './mythics.js';
+import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE, DENIZENS, DENIZENS_OF, isGreat, isTwelve, levelOf } from './mythics.js';
+import { allowsTerritoryLevel, regionOf } from '../world/regions.js';
 import { bodyOf } from './game.js';
 
 // The great creatures (Legendary and above) do not roam: each keeps a territory, a
@@ -23,18 +24,42 @@ const keepers = (biome) => [...(MYTHICS_OF[biome] ?? []), ...(DENIZENS_OF[biome]
 const ordinary = (biome) => keepers(biome).filter((k) => GREAT[k].tier !== 'abomination');
 const abominations = (biome) => keepers(biome).filter((k) => GREAT[k].tier === 'abomination');
 
-// Which creature lives at a site: an ocean one at sea; on land now and then a great wanderer, now and
-// then the country's Abomination, and otherwise one of the others of that country. roll, which and
-// rare: three hashed numbers for the site.
+const ALL_ABOMINATIONS = Object.keys(DENIZENS).filter((k) => DENIZENS[k].tier === 'abomination');
+
+/**
+ * Selects a territory resident strictly respecting the biome's Region Level Cap (`world/regions.js`).
+ *
+ * How: Filters ordinary country keepers to those allowed within `biome`'s level cap. Wandering great
+ * creatures (`hydra` Lv 150, `behemoth` Lv 980, `titan` Lv 1000) and rare Abomination denizens are
+ * only rolled when `allowsTerritoryLevel(biome, level)` permits them (e.g., Hydra in regions with
+ * cap >= 150; Abominations, Behemoth, and the Unmade Titan exclusively in endgame Ashlands/Volcano regions).
+ * Why: Prevents starter and mid-game regions from spawning Lv 980–1000 world-ending bosses right outside
+ * early villages, preserving each region's level cap while keeping endgame zones dangerous and exciting.
+ * Benefits:
+ * - Guarantees every territory in a region stays within that region's level cap.
+ * - Keeps Abomination and Absolute hunts discoverable in endgame biomes without polluting starter zones.
+ *
+ * @param {boolean} sea - Whether the territory site is in deep salt water.
+ * @param {string} biome - Biome identifier of the site.
+ * @param {number} roll - Seeded [0, 1) roll for wanderer tier selection.
+ * @param {number} which - Seeded [0, 1) roll for picking within a candidate list.
+ * @param {number} rare - Seeded [0, 1) roll for rare Abomination placement.
+ * @returns {string|null} Creature id or null when no valid resident exists.
+ */
 function resident(sea, biome, roll, which, rare) {
   const from = (list) => (list.length ? list[(which * list.length) | 0] : null);
   const land = (list) => list.filter((k) => !GREAT[k].sea);
-  if (sea) return from(ordinary('ocean'));
-  if (roll < 0.01) return WANDERER_OF.absolute;
-  if (roll < 0.05) return WANDERER_OF.abomination;
-  if (roll < 0.15) return WANDERER_OF.legendary;
-  if (rare < ABOMINATION_CHANCE && land(abominations(biome)).length) return from(land(abominations(biome)));
-  return from(land(ordinary(biome)));
+  const capped = (list) => list.filter((k) => allowsTerritoryLevel(biome, levelOf(k, GREAT[k].tier)));
+  if (sea) return from(capped(ordinary('ocean')));
+  const region = regionOf(biome);
+  if (region.abomination && roll < 0.08) return WANDERER_OF.absolute;
+  if (region.abomination && roll < 0.22) return WANDERER_OF.abomination;
+  if (allowsTerritoryLevel(biome, levelOf(WANDERER_OF.legendary, 'legendary')) && roll < 0.15) return WANDERER_OF.legendary;
+  if (region.abomination && rare < ABOMINATION_CHANCE) {
+    const localAbom = land(abominations(biome));
+    return from(localAbom.length ? localAbom : land(ALL_ABOMINATIONS));
+  }
+  return from(capped(land(ordinary(biome))));
 }
 
 // The territory of one square of the grid ({ key, x, z, kind, tier, sea }), or null.

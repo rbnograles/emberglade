@@ -42,5 +42,6 @@ describe('water flask tiers', () => {
     for (const id of flasks) {
       expect(items.get(id)?.nv, id).toBeGreaterThan(0);
     }
+    expect(items.get('mythic_relic')?.nv, 'mythic_relic').toBeGreaterThan(0);
   }, 30000);
 });

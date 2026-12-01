@@ -332,4 +332,62 @@ describe('armor durability and repair', () => {
     expect(g.setProgress.find((s) => s.id === 'copper')).toMatchObject({ count: 6, complete: true });
     expect(g.equipSet('copper')).toBe(false); // nothing better left in the pack
   });
+
+  it('registers Guild rank armor for recrafting and quick-equip once received, and persists across saves', async () => {
+    const { RECIPES, ingredients } = await import('../src/game/crafting.js');
+    const { rankSetPieces } = await import('../src/game/armour.js');
+    const g = newGame();
+    const toasts = [];
+    g.on((type, d) => { if (type === 'toast') toasts.push(d.text); });
+
+    // Place a workbench next to the player so station checks succeed
+    const wx = Math.floor(g.player.x) + 1, wz = Math.floor(g.player.z);
+    g.world.setAt(wx, wz, 0, { t: 'workbench', placed: true });
+
+    const helmRecipe = RECIPES.find((r) => r.out === 'rank_e_helm');
+    expect(helmRecipe).toBeTruthy();
+    for (const [id, n] of Object.entries(ingredients(helmRecipe))) g.inv.add(id, n * 2);
+
+    // Locked before receiving any Rank E piece
+    expect(g.knowsRecipe(helmRecipe)).toBe(false);
+    expect(g.canMake(helmRecipe)).toBe(false);
+    expect(g.quickCraft(helmRecipe)).toBe(0);
+
+    // Receiving Rank E armor registers the entire Fledgling set once
+    for (const id of rankSetPieces('E')) g.give(id, 1);
+    expect(g.unlockedRankArmor.has('E')).toBe(true);
+    expect(toasts.filter((t) => t === 'Armor recipe registered: Fledgling set (Rank E)')).toHaveLength(1);
+    expect(g.knowsRecipe(helmRecipe)).toBe(true);
+    expect(g.canMake(helmRecipe)).toBe(true);
+
+    // Quick-equip equips all 6 Fledgling pieces directly from the pack
+    expect(g.equipSet('fledgling')).toBe(true);
+    expect(g.setProgress.find((s) => s.id === 'fledgling')).toMatchObject({ count: 6, complete: true });
+
+    // Simulate losing/breaking the helm and recrafting it at the workbench
+    g.armor.slots[HEAD] = null;
+    expect(g.quickCraft(helmRecipe)).toBe(1);
+    expect(g.inv.count('rank_e_helm')).toBe(1);
+    expect(g.equipSet('fledgling')).toBe(true);
+    expect(g.armor.slots[HEAD].id).toBe('rank_e_helm');
+
+    // Save/load round-trip preserves unlockedRankArmor even if the armor is later lost
+    g.armor.slots.fill(null);
+    g.inv.slots.fill(null);
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    expect(saved.unlockedRankArmor).toEqual(['E']);
+    const reloaded = new Game(saved);
+    expect(reloaded.unlockedRankArmor.has('E')).toBe(true);
+    expect(reloaded.knowsRecipe(helmRecipe)).toBe(true);
+
+    // Legacy saves without unlockedRankArmor retroactively unlock earned guild rank sets
+    const legacy = JSON.parse(JSON.stringify(g.serialize()));
+    delete legacy.unlockedRankArmor;
+    legacy.journal.items = [];
+    legacy.guild.rank = 'C';
+    const migrated = new Game(legacy);
+    expect([...migrated.unlockedRankArmor]).toEqual(['E', 'D', 'C']);
+    expect(migrated.knowsRecipe(RECIPES.find((r) => r.out === 'rank_c_cuirass'))).toBe(true);
+    expect(migrated.knowsRecipe(RECIPES.find((r) => r.out === 'rank_b_cuirass'))).toBe(false);
+  });
 });

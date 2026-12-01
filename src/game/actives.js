@@ -61,7 +61,7 @@ export class Actives {
   // Why this active cannot be cast now, or '' when it can.
   blocker(id) {
     const g = this.game, node = NODE[id], a = node?.active;
-    if (!a || !this.rank(id)) return node?.granted ? 'Granted at guild rank EX' : 'Not learned';
+    if (!a || !this.rank(id)) return node?.questArt ? `Unlock via ${node.questPath ?? 'Progression Paths'}` : node?.granted ? `Granted at guild rank ${node.grantedRank ?? 'EX'}` : 'Not learned';
     if (this.left(id) > 0) return `${node.name} is ready in ${Math.ceil(this.left(id))} s`;
     if ((g.player.mana ?? 0) < this.manaCost(id)) return `Not enough mana for ${node.name}`;
     if (!g.canShoot) return g.vehicle ? 'Not from a vehicle' : 'Not under water';
@@ -134,7 +134,8 @@ export class Actives {
 
   cast_buff(id, a, v, { r }) {
     const mods = Object.fromEntries(Object.entries(a.buff).map(([k, x]) => [k, atRank(x, r)]));
-    this.addBuff(id, v('time'), mods);
+    const heal = a.heal ? v('heal') * this.game.maxHealth * (1 + this.game.mod('healing')) : 0;
+    this.addBuff(id, v('time'), mods, heal);
     return true;
   }
 
@@ -175,8 +176,9 @@ export class Actives {
     const radius = v('radius') ?? a.radius, struck = [];
     for (const b of this.within(p.x, p.z, radius, true)) {
       const d = Math.hypot(b.x - p.x, b.z - p.z) || 1;
+      const great = b.enemy && isGreat(ENEMY_KINDS[b.enemy.kind].tier) ? a.great ?? 1 : 1;
       struck.push({ x: b.x, y: b.y, z: b.z, h: b.h });
-      this.hit(b, power * (v('power') ?? 0), { kx: (b.x - p.x) / d, kz: (b.z - p.z) / d, shove: a.knock ?? 2, stun: v('stun'), slow: v('slow'), edge: a.look === 'frost' ? 'frost' : null });
+      this.hit(b, power * (v('power') ?? 0) * great, { kx: (b.x - p.x) / d, kz: (b.z - p.z) / d, shove: a.knock ?? 2, stun: v('stun'), slow: v('slow'), edge: a.look === 'frost' ? 'frost' : null });
     }
     // where each one stood, for the view (a pillar of light on each, for the Decree)
     this.game.emit('skillstruck', { id, look: a.look ?? id, x: p.x, z: p.z, r: radius, at: struck });

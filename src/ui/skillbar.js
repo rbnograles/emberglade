@@ -30,6 +30,13 @@ const GLYPHS = {
   s_heaven_slash: '<path d="M4 20L20 4M14 4h6v6M8 14l-4 4"/>',
   ss_cataclysm: '<circle cx="12" cy="12" r="5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/>',
   sss_star_judgment: '<path d="M12 2l2.4 6.6L21 9l-5 4.2L17.5 20 12 16.2 6.5 20 8 13.2 3 9l6.6-.4z"/>',
+  quest_hunters_momentum: '<path d="M4 18L18 4M12 4h6v6"/><circle cx="10" cy="14" r="4"/>',
+  quest_hearthfire_aura: '<path d="M12 3c2 4 6 6 6 11a6 6 0 1 1-12 0c0-3 2-5 3-7 0 2 1 3 2 3-1-3 0-5 1-7z"/>',
+  quest_arcane_overdrive: '<polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9 12 2"/>',
+  quest_vanguard_warcry: '<path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/><path d="M12 8v6M9 11h6"/>',
+  quest_world_cleaver: '<path d="M3 20L20 3M13 3h7v7M3 13l8 8"/>',
+  quest_tempest_barrage: '<path d="M13 2L6 13h5l-2 9 9-12h-5l0-8z"/><path d="M4 6l3 2M18 16l3 2"/>',
+  quest_astral_nova: '<circle cx="12" cy="12" r="3"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3.5 3.5M15.5 15.5L19 19M5 19l3.5-3.5M15.5 8.5L19 5"/>',
 };
 
 export function skillIcon(id) {
@@ -41,16 +48,59 @@ export function skillIcon(id) {
 
 export const SKILL_KEYS = Array.from({ length: SKILL_SLOTS }, (_, i) => 'skill' + (i + 1));
 
+/**
+ * Formats an active skill's full display name into a concise label that fits cleanly on mobile skill tiles.
+ *
+ * How: Strips leading articles/possessives if long and returns up to two short words (max ~11 chars)
+ * while preserving recognizable core nouns so players can distinguish skills at a glance.
+ * Why: Mobile touch skill tiles have limited horizontal width and previously showed only icons,
+ * making similarly colored skills difficult to tell apart during combat.
+ * Benefits:
+ * - Instant visual recognition of every equipped skill on small touch screens.
+ * - Prevents multi-line wrapping or awkward clipping inside compact landscape buttons.
+ *
+ * @param {string} name - Full skill display name from `NODE[id].name`.
+ * @returns {string} Concise label suitable for a mobile skill tile.
+ */
+export function shortSkillName(name) {
+  if (!name) return '';
+  if (name.length <= 11) return name;
+  const words = name.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    const first = words[0].replace(/'s$/i, '');
+    if (first.length <= 10) return first;
+  }
+  return name.slice(0, 10) + '…';
+}
+
 export class SkillBar {
-  // cast(slot, pointerEvent): what pressing a slot does (main.js aims it, and casts on release)
-  constructor(game, root, cast) {
+  /**
+   * Creates a live skill bar controller (used for both the desktop `#skillbar` and mobile `#touch-skills`).
+   *
+   * How: Builds `SKILL_SLOTS` interactive `<button class="skill-slot">` elements containing icon, mana-cost badge,
+   * short name label, cooldown sweep curtain, desktop keycap, and countdown seconds, then refreshes state on
+   * every animation frame.
+   * Why: Shares one consistent reactive controller across desktop and touch while letting CSS tailor each layout
+   * (compact icon strip on desktop vs. labeled, branch-tinted glassmorphic tiles with live mana readout on mobile).
+   * Benefits:
+   * - Displays branch color accents, mana costs, short names, and clear empty-slot prompts on mobile.
+   * - Keeps zero-allocation DOM diffing so touch interactions and CSS transitions stay smooth.
+   *
+   * @param {Object} game - Live game instance containing `progress`, `actives`, and `player`.
+   * @param {HTMLElement} root - Container element to populate with skill slots.
+   * @param {Function} cast - Callback `(slotIndex, pointerEvent)` invoked on `pointerdown`.
+   * @param {{ manaEl?: HTMLElement|null }} [options] - Optional element to display live mobile mana readout.
+   */
+  constructor(game, root, cast, { manaEl = null } = {}) {
     this.game = game;
     this.root = root;
+    this.manaEl = manaEl;
+    this.lastManaText = '';
     this.aimed = -1; // the slot held ready to aim (main.js sets it), lit until it is cast or put away
     this.slots = Array.from({ length: SKILL_SLOTS }, (_, i) => {
       const b = document.createElement('button');
       b.className = 'skill-slot empty';
-      b.innerHTML = '<span class="icon"></span><span class="cool"></span><em class="key"></em><b class="secs"></b>';
+      b.innerHTML = '<span class="icon"></span><span class="mana-cost"></span><span class="name"></span><span class="cool"></span><em class="key"></em><b class="secs"></b>';
       // pressed, the skill is held ready and aimed (main.js); it goes off when the press ends
       b.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -61,7 +111,17 @@ export class SkillBar {
       b.addEventListener('mousedown', (e) => e.stopPropagation());
       b.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
       root.append(b);
-      return { b, id: undefined, icon: b.querySelector('.icon'), cool: b.querySelector('.cool'), key: b.querySelector('.key'), secs: b.querySelector('.secs') };
+      return {
+        b,
+        id: undefined,
+        cost: undefined,
+        icon: b.querySelector('.icon'),
+        manaCost: b.querySelector('.mana-cost'),
+        name: b.querySelector('.name'),
+        cool: b.querySelector('.cool'),
+        key: b.querySelector('.key'),
+        secs: b.querySelector('.secs'),
+      };
     });
     const loop = () => {
       this.update();
@@ -76,21 +136,42 @@ export class SkillBar {
     const any = bar.some(Boolean);
     this.root.classList.toggle('hidden', !any);
     if (!any) return;
+    if (this.manaEl) {
+      const manaText = `${Math.floor(mana)}/${Math.round(g.maxMana ?? 0)} MP`;
+      if (this.lastManaText !== manaText) {
+        this.lastManaText = manaText;
+        this.manaEl.textContent = manaText;
+      }
+    }
     this.slots.forEach((s, i) => {
       const id = bar[i], keyText = keyName(settings.keys[SKILL_KEYS[i]] ?? '');
       if (s.key.textContent !== keyText) s.key.textContent = keyText;
       if (s.id !== id) {
         s.id = id;
-        s.icon.innerHTML = id ? skillIcon(id) : '';
+        s.cost = undefined;
+        s.icon.innerHTML = id ? skillIcon(id) : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>';
+        s.name.textContent = id ? shortSkillName(NODE[id].name) : 'Equip';
+        if (id) s.b.style.setProperty('--glyph', branchOf(NODE[id]).colour);
+        else s.b.style.removeProperty('--glyph');
         s.b.classList.toggle('empty', !id);
         s.b.dataset.tip = id ? `${NODE[id].name} (${keyText}) · ${act.manaCost(id)} mana` : `Empty (${keyText}). Put an active skill here from the character sheet (K)`;
       }
-      if (!id) return;
+      if (!id) {
+        if (s.manaCost.textContent !== '') s.manaCost.textContent = '';
+        s.b.classList.remove('low', 'aiming', 'on', 'cooling');
+        return;
+      }
+      const cost = act.manaCost(id);
+      if (s.cost !== cost) {
+        s.cost = cost;
+        s.manaCost.textContent = cost > 0 ? String(cost) : '';
+      }
       const left = act.left(id), full = act.cooldownOf(id) || 1;
       s.cool.style.height = left > 0 ? Math.min(100, (left / full) * 100) + '%' : '0%';
       const secs = left > 0 ? String(Math.ceil(left)) : '';
       if (s.secs.textContent !== secs) s.secs.textContent = secs;
-      s.b.classList.toggle('low', mana < act.manaCost(id));
+      s.b.classList.toggle('cooling', left > 0);
+      s.b.classList.toggle('low', mana < cost);
       s.b.classList.toggle('aiming', this.aimed === i);
       s.b.classList.toggle('on', !!act.buffOf(id) || (id === 'phoenix_heart' && !!act.phoenix) || (id === 'bulwark' && !!act.ward));
     });

@@ -1041,6 +1041,32 @@ describe('game rules', () => {
     expect(g.inv.count('wood')).toBe(99 * 200);
   });
 
+  it('requires a Mythical quest drop (mythic_relic) to craft infinite_bag while preserving existing saves that already own one', () => {
+    const r = RECIPES.find((x) => x.out === 'infinite_bag');
+    expect(r.shapeless).toContain('mythic_relic');
+
+    const g = newGame();
+    const stations = new Set(['workbench']);
+    // All non-mythic ingredients without mythic_relic cannot craft infinite_bag
+    for (const id of r.shapeless) if (id !== 'mythic_relic') g.inv.add(id, 1);
+    expect(g.canMake(r, stations)).toBe(false);
+
+    // Adding the Mythical quest drop unlocks crafting
+    g.inv.add('mythic_relic', 1);
+    expect(g.canMake(r, stations)).toBe(true);
+
+    // Existing players who already own or wear infinite_bag (with 0 mythic_relic) keep it intact on load
+    const legacy = newGame();
+    legacy.armor.slots[3] = { id: 'infinite_bag', n: 1 };
+    legacy.inv.add('infinite_bag', 1);
+    legacy.updateCapacity();
+    const reloaded = new Game(JSON.parse(JSON.stringify(legacy.serialize())));
+    expect(reloaded.armor.slots[3]?.id).toBe('infinite_bag');
+    expect(reloaded.endlessBag).toBe(true);
+    expect(reloaded.inv.count('infinite_bag')).toBe(1);
+    expect(reloaded.inv.count('mythic_relic')).toBe(0);
+  });
+
   it('wears tools out, and the wear travels with the tool', () => {
     const g = newGame();
     g.inv.slots[0] = { id: 'stone_sword', n: 1, d: 2 };

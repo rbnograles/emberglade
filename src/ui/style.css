@@ -362,8 +362,10 @@ kbd { background: #eadcc0; border-radius: 5px; padding: 2px 6px; font: inherit; 
 .chip:hover { border-color: rgba(255, 246, 227, 0.45); }
 .chip.active { border-color: var(--accent); color: var(--accent); background: rgba(242, 201, 76, 0.12); }
 
+#panel .card.inventory { overflow: hidden; }
+#panel .inv-scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
 #panel .grid { display: grid; grid-template-columns: repeat(9, 52px); gap: 5px; margin-bottom: 8px; zoom: 1; }
-#panel .grid.hotbar-row { margin-top: 4px; padding-top: 10px; border-top: 2px dashed rgba(255, 246, 227, 0.14); }
+#panel .grid.hotbar-row { flex: none; margin-top: 4px; margin-bottom: 0; padding-top: 10px; border-top: 2px dashed rgba(255, 246, 227, 0.14); }
 .slot { width: 52px; height: 52px; background: var(--slot); border: 2px solid var(--slot-edge); border-radius: 9px; }
 .slot img { width: 40px; height: 40px; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); }
 .slot span { font-size: 14px; font-weight: 700; }
@@ -523,13 +525,23 @@ kbd { color: #2b2420; background: #e6d7b8; }
   /* --- inventory and crafting side by side, each half the screen --- */
   #panel { width: 98vw; max-width: none; max-height: 96dvh; flex-direction: row; gap: 6px; align-items: stretch; }
   #panel .card, #panel .crafting { width: 50%; max-height: 94dvh; padding: 8px 10px; overflow-y: auto; }
+  #panel .card.inventory { overflow: hidden; }
+  #panel .card.inventory > .grid.hotbar-row { margin-top: 6px; padding-top: 8px; }
   #panel h2 { font-size: 15px; }
   #panel .note { display: none; }
   #panel .recipe { padding: 5px 8px; gap: 8px; }
   #panel .recipe img.big { width: 34px; height: 34px; }
   #panel .recipe .body b { font-size: 14px; }
   #panel .recipe .needs { font-size: 12px; }
-  #panel .worn .slot { width: 40px; height: 40px; }
+  #panel .worn { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; align-items: center; margin-bottom: 6px; }
+  #panel .worn .slot { width: 100%; height: auto; aspect-ratio: 1; margin-left: 0; border-radius: 7px; }
+  #panel .worn .slot img { width: 78%; height: 78%; }
+  #panel .worn .slot span.rank { left: 2px; top: 0; font-size: 9px; }
+  #panel .worn .outfit-slot { margin-left: 0; }
+  #panel .worn .outfit-slot::before { display: none; }
+  #panel .worn .armor-total { grid-column: 1 / -1; order: 1; margin: 2px 0 0; font-size: 12px; line-height: 1.2; }
+  #panel .worn .trash { margin-left: 0; font-size: 15px; }
+  #panel .worn .slot.trash::after, #panel .worn .slot:empty::after { font-size: 8px; bottom: 0; }
   .sheet-card { padding: 10px 14px; max-height: 96dvh; }
   .sheet-body { grid-template-columns: 240px 1fr; gap: 12px; }
   .sheet-card .note { display: none; }
@@ -680,7 +692,10 @@ kbd { color: #2b2420; background: #e6d7b8; }
 .chip.take-all:hover { background: #ffd866; }
 .chip.take-all:disabled { opacity: 0.4; cursor: default; }
 /* a big bag's rows scroll past the fifth; the bar sits in the card's own padding */
-@media (pointer: fine) { #panel .grid.storage { max-height: 280px; overflow: hidden auto; scrollbar-width: thin; scrollbar-gutter: stable; margin-right: -14px; } }
+@media (pointer: fine) {
+  #panel .inv-scroll { margin-right: -12px; padding-right: 12px; scrollbar-width: thin; }
+  #panel .grid.storage { max-height: 248px; overflow: hidden auto; scrollbar-width: thin; scrollbar-gutter: stable; margin-right: -12px; }
+}
 
 /* ---- journal ---- */
 #journal { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: rgba(12, 10, 9, 0.6); backdrop-filter: blur(3px); }
@@ -777,8 +792,9 @@ kbd { color: #2b2420; background: #e6d7b8; }
 /* ---- the Armor tab: collapsible set dropdowns coloured by each set's badge ---- */
 #panel .group.armor-set { border-color: color-mix(in srgb, var(--set, var(--accent)) 45%, transparent); }
 #panel .group.armor-set:hover, #panel .group.armor-set.open { border-color: var(--set, var(--accent)); }
-#panel .group.armor-set .set-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+#panel .group.armor-set .set-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; flex-wrap: wrap; }
 #panel .group.armor-set .set-head b { margin: 0; color: var(--set, var(--accent)); }
+#panel .group.armor-set .set-head .rank-pill { padding: 1px 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.03em; color: var(--set, var(--accent)); border: 1px solid color-mix(in srgb, var(--set, var(--accent)) 60%, transparent); background: color-mix(in srgb, var(--set, var(--accent)) 14%, transparent); border-radius: 6px; }
 #panel .group.armor-set .set-head .have { margin-left: 4px; }
 #panel .group.armor-set .assemble { min-width: 72px; }
 #panel .group.armor-set .set-badge { width: 16px; height: 16px; image-rendering: pixelated; flex: none; }
@@ -817,10 +833,37 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #panel .recipe[data-rarity='mythic'] { --rarity: #ff7b8f; border-left: 8px ridge var(--rarity); }
 #sheet .outfit-line { margin: 6px 0 0; font-size: 13px; opacity: 0.85; }
 #sheet .stat .outfit-bonus { font-style: normal; font-weight: 700; color: #8fd3ff; }
+@media (pointer: coarse) {
+  #panel .worn .outfit-slot { margin-left: 0; }
+  #panel .worn .outfit-slot::before { display: none; }
+  #panel .worn .armor-total { grid-column: 1 / -1; order: 1; margin: 2px 0 0; font-size: 12px; line-height: 1.2; }
+  #panel .worn .slot:empty::after { bottom: 0; font-size: 8px; }
+}
 @media (pointer: coarse) and (max-width: 640px) {
-  #panel .worn .outfit-slot { margin-left: 8px; }
-  #panel .worn .armor-total { flex-basis: 100%; margin-left: 0; }
   #panel .recipe .outfit-meta { font-size: 11px; }
+}
+
+/* ---- discard drag-over highlight and dissolve animation ---- */
+.slot.trash.drag-over { border-color: #ff6b6b; background: rgba(232, 80, 91, 0.28); color: #ffd4d4; transform: scale(1.08); box-shadow: 0 0 12px rgba(232, 80, 91, 0.45); }
+.discard-dissolve { position: fixed; z-index: 95; width: 0; height: 0; pointer-events: none; }
+.discard-dissolve .dissolve-icon { position: absolute; left: 0; top: 0; width: 38px; height: 38px; transform: translate(-50%, -50%); image-rendering: pixelated; animation: discard-item-dissolve 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.discard-dissolve .dissolve-ring { position: absolute; left: 0; top: 0; width: 42px; height: 42px; border: 2px solid #ff8a7a; border-radius: 50%; transform: translate(-50%, -50%) scale(0.4); opacity: 0.9; animation: discard-ring 420ms ease-out forwards; }
+.discard-dissolve .dissolve-spark { position: absolute; left: 0; top: 0; width: 6px; height: 6px; border-radius: 2px; background: radial-gradient(circle, #ffe49e 0%, #ff7b6b 70%, transparent 100%); transform: translate(-50%, -50%); opacity: 0; animation: discard-spark 480ms ease-out var(--delay, 0ms) forwards; }
+@keyframes discard-item-dissolve {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1.08) rotate(0deg); filter: brightness(1.1); }
+  45% { opacity: 0.85; transform: translate(-50%, -58%) scale(0.78) rotate(-14deg); filter: brightness(1.7) sepia(0.6) hue-rotate(-30deg) blur(0.6px); }
+  100% { opacity: 0; transform: translate(-50%, -75%) scale(0.18) rotate(-28deg); filter: brightness(2.2) blur(3px); }
+}
+@keyframes discard-ring {
+  0% { opacity: 0.9; transform: translate(-50%, -50%) scale(0.45); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.55); }
+}
+@keyframes discard-spark {
+  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(1.1); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -20px))) scale(0.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .discard-dissolve .dissolve-icon, .discard-dissolve .dissolve-ring, .discard-dissolve .dissolve-spark { animation-duration: 120ms; }
 }
 
 /* ---- jobs for villagers: in the trading window, and listed under the goal ---- */

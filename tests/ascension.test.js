@@ -110,7 +110,7 @@ describe('stats and the tenths of health', () => {
 
 describe('experience', () => {
   it('pays for a kill by the tier of what fell', () => {
-    for (const [kind, want] of [['brute', 30], ['glasswalker', 400], ['hydra', 4000], ['cockatrice', 4000], ['griffin', 25000], ['titan', 60000]]) {
+    for (const [kind, want] of [['brute', 30], ['glasswalker', 400], ['hydra', 4000], ['cyclops', 25000], ['titan', 60000]]) {
       const g = newGame(1), got = [], gain = g.gainXp.bind(g);
       g.gainXp = (n) => {
         got.push(n);
@@ -127,7 +127,8 @@ describe('the great creatures', () => {
   it('have a level, and land their blows on the player with their might', () => {
     expect(levelOf('titan', 'absolute')).toBe(1000);
     expect(levelOf('behemoth', 'abomination')).toBe(980);
-    expect(levelOf('griffin', 'mythical')).toBe(500);
+    expect(levelOf('griffin', 'mythical')).toBe(50);
+    expect(levelOf('cyclops', 'mythical')).toBe(500);
     expect(levelOf('gloomling', 'common')).toBe(1);
     const g = newGame(1), titan = spawnNear(g, 'titan', 6), spec = ENEMY_KINDS.titan;
     expect(spec.might).toBeGreaterThan(100);
@@ -150,10 +151,10 @@ describe('the great creatures', () => {
   });
 
   it('keep hunts and disasters to what the player can reach', () => {
-    const list = [{ kind: 'titan', tier: 'absolute' }, { kind: 'griffin', tier: 'mythical' }, { kind: 'hydra', tier: 'legendary' }];
+    const list = [{ kind: 'titan', tier: 'absolute' }, { kind: 'cyclops', tier: 'mythical' }, { kind: 'hydra', tier: 'legendary' }];
     expect(withinReach(list, 1).map((t) => t.kind)).toEqual(['hydra']); // the least of them, when none is in reach
     expect(withinReach(list, 260).map((t) => t.kind)).toEqual(['hydra']);
-    expect(withinReach(list, 460).map((t) => t.kind)).toEqual(['griffin', 'hydra']);
+    expect(withinReach(list, 460).map((t) => t.kind)).toEqual(['cyclops', 'hydra']);
     expect(withinReach(list, 1000)).toHaveLength(3);
   });
 });
@@ -402,25 +403,27 @@ describe('the balance of the great fights', () => {
   }, 120000);
 
   it('makes each of the Twelve a fight for actives at its own level, the greatest of them not one for the sword alone', () => {
-    const gentlest = fight('griffin', 500, true);
+    const gentlest = fight('griffin', 50, true);
     expect(gentlest.won).toBe(true);
-    expect(gentlest.t).toBeGreaterThan(10);
-    const plain = fight('griffin', 500, false);
-    expect(plain.t).toBeGreaterThan(gentlest.t * 2); // won or not, far slower without them
-    expect(fight('jotun', 850, true).won).toBe(true); // the nearest to too hard
+    const mid = fight('cyclops', 500, true);
+    expect(mid.won).toBe(true);
+    expect(mid.t).toBeGreaterThan(10);
+    const plain = fight('cyclops', 500, false);
+    expect(plain.t).toBeGreaterThan(mid.t * 2); // won or not, far slower without them
+    expect(fight('jotun', 700, true).won).toBe(true);
     const greatest = fight('dragon', 940, true);
     expect(greatest.won).toBe(true);
     expect(greatest.t).toBeGreaterThan(40); // a long fight, short of the Titan's
     expect(fight('dragon', 940, false).won).toBe(false);
   }, 180000);
 
-  it('a character at the level of a Legendary III creature brings it down, quicker with their actives than with the sword alone', () => {
-    const fair = fight('wyvern', 250, true);
+  it('a character at the level of a Legendary creature brings it down, quicker with their actives than with the sword alone', () => {
+    const fair = fight('wyvern', 475, true);
     expect(fair.won).toBe(true);
-    expect(fair.t).toBeGreaterThan(12);
-    const plain = fight('wyvern', 250, false);
+    expect(fair.t).toBeGreaterThan(10);
+    const plain = fight('wyvern', 475, false);
     expect(plain.t).toBeGreaterThan(fair.t * 1.5);
     // fifty levels on it is a comfortable fight, even without them
-    expect(fight('wyvern', 300, false).won).toBe(true);
+    expect(fight('wyvern', 525, false).won).toBe(true);
   }, 120000);
 });

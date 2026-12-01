@@ -25,7 +25,7 @@ import { KeeperView } from './render/keeper-view.js';
 import { Waypoints } from './render/waypoints.js';
 import { RESTORATION } from './game/encounters.js';
 import { BigMap } from './ui/bigmap.js';
-import { whereTo } from './game/guide.js';
+import { whereTo, BREAKOUT_GUIDE_ID } from './game/guide.js';
 import { openJobs, toggleJobs } from './ui/jobs.js';
 import { buildMenu } from './ui/menu.js';
 import { FrontDoor } from './ui/frontdoor.js';
@@ -74,7 +74,7 @@ import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
 import { creatureTip } from './ui/creature-tip.js';
 import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
 startTooltips();
-import { needAction, NEED_LABEL, canAim } from './ui/touch-actions.js';
+import { needAction, NEED_LABEL, canAim, setTouchActionButton } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode } from './ui/view-mode.js';
@@ -239,8 +239,8 @@ const hud = new Hud(game);
 const bossBar = new BossBar(); // the raid boss's health, and the damage the player does
 // the nine actives chosen in the sheet, on their keys and tappable
 const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e));
-// on touch the same six sit on a pad that swaps places with the action buttons; an empty one opens the sheet
-const touchSkillBar = new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()));
+// on touch the same nine sit on a redesigned skill panel that swaps places with the action buttons; an empty slot opens the sheet
+const touchSkillBar = new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()), { manaEl: $('touch-mana') });
 const touchControls = $('touch-controls'), skillToggle = touchControls.querySelector('.mode-toggle');
 function showSkillPad(on) {
   touchControls.classList.toggle('skills-mode', on);
@@ -571,10 +571,19 @@ game.on((type, data) => {
   // a job clicked in the list or in a window: the world map opens on where it sends the player, and a
   // job in hand is followed there, with a beam in the world and a pip on the compass
   if (type === 'showguide') {
-    const q = data.quest, follow = data.follow && game.quests.active.has(q.id);
+    const q = data.quest;
+    const isBreakout = q?.id === BREAKOUT_GUIDE_ID && !!(game.disasters?.coming || game.disasters?.current);
+    const follow = data.follow && (game.quests.active.has(q?.id) || isBreakout);
     bigmap.show(follow ? game.guide.follow(q) : whereTo(game, q));
   }
-  if (type === 'guide') hud.refresh();
+  if (type === 'guide' || type === 'questlines') {
+    hud.refresh();
+    if (type === 'questlines' && journal.open) journal.render();
+  }
+  if (type === 'openpaths') {
+    journal.show('paths');
+    sfx('ui');
+  }
   if (type === 'openjobs') {
     openJobs(game); // All jobs, over the job list
     sfx('ui');
@@ -603,7 +612,7 @@ const crumbleCutscene = new CrumbleCutscene({
 });
 if (typeof window !== 'undefined') window.playCrumbleScreenplay = () => crumbleCutscene.play();
 
-  if (type === 'raid' || type === 'worldcrumble') hud.refresh();
+  if (type === 'raid' || type === 'disaster' || type === 'worldcrumble') hud.refresh();
   if (type === 'worldcrumble' && data.daysLeft === 3) crumbleCutscene.play();
   if (type === 'tremor') {
     sfx('rumble');
@@ -1690,6 +1699,7 @@ const controllers = installControllers(canvas, {
       return;
     }
     if (action === 'sheet' && !paused) return void sheet.toggle();
+    if (action === 'skillSheet' && !paused) return void openSkillSheet();
     if (action === 'journal' && !paused) return void journal.toggle();
     if (action === 'skills' && !paused) return void showSkillPad(!touchControls.classList.contains('skills-mode'));
     if (paused || panels.open || bigmap.open || sheet.open || journal.open) return;
@@ -2319,17 +2329,14 @@ function step(dt) {
   if (skillToggle.hidden === hasSkills) skillToggle.hidden = !hasSkills;
   if (!hasSkills && touchControls.classList.contains('skills-mode')) showSkillPad(false);
   if (touchMode) {
-    const verb = toolVerb();
-    if (toolButton.textContent !== verb) toolButton.textContent = verb;
-    const use = useVerb();
-    if (useButton.textContent !== use) useButton.textContent = use;
-    const place = placeVerb();
-    if (placeButton.textContent !== place) placeButton.textContent = place;
+    setTouchActionButton(toolButton, toolVerb());
+    setTouchActionButton(useButton, useVerb());
+    setTouchActionButton(placeButton, placeVerb());
     // in deep water Jump swims up (and leaps out at the surface) and Run, held, dives
     const spec = riding ? VEHICLES[riding.kind] : null;
     const [up, down] = spec?.fly || game.soaring ? ['Climb', 'Sink'] : spec?.dive ? ['Rise', 'Dive'] : game.swimming ? [game.submerged ? 'Up' : 'Jump', 'Dive'] : ['Jump', 'Run'];
-    if (jumpButton.textContent !== up) jumpButton.textContent = up;
-    if (runButton.textContent !== down) runButton.textContent = down;
+    setTouchActionButton(jumpButton, up);
+    setTouchActionButton(runButton, down);
   }
   saveTimer += dt;
   if (saveTimer > 30) {

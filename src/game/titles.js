@@ -471,17 +471,43 @@ export const GUILD_TITLE = {
 };
 
 /**
- * Evaluate all 500+ title unlock rules against the current game state.
+ * Evaluate all title unlock rules against the current game state.
  * Optimized to skip already-unlocked titles immediately and compute aggregate
  * counters (such as total kills) once per invocation.
  *
- * @param {Object} game - The Game instance with journal, progress, goals, guild, etc.
+ * ## How
+ * - Aggregates kill counts from `game.journal.slain`.
+ * - Falls back to `game.territories.slain` (resolving each territory key via `byKey`) and
+ *   `game.twelve.slain` so any creature slain before `journal.slain` tracked it still counts
+ *   as at least 1 kill.
+ * - Evaluates every rule in `TITLE_RULES` and calls `t.unlock(rule.id)` for newly met rules.
+ *
+ * ## Why
+ * - Players loading existing saves after an update may have already slain legendary or
+ *   guardian creatures; running this on load and on kill guarantees retroactive unlocking.
+ *
+ * ## Benefits
+ * - Seamless retroactive title granting for existing saves with zero manual migration.
+ * - Single unified evaluation path for both live kills and save-load checks.
+ *
+ * @param {Object} game - The Game instance with journal, progress, goals, guild, territories, etc.
  */
 export function checkTitleUnlocks(game) {
   const t = game.titles;
   if (!t) return;
 
-  const slain = game.journal?.slain ?? {};
+  const slain = { ...(game.journal?.slain ?? {}) };
+  if (game.territories?.slain && typeof game.territories.byKey === 'function') {
+    for (const key of Object.keys(game.territories.slain)) {
+      const ter = game.territories.byKey(key);
+      if (ter?.kind) slain[ter.kind] = Math.max(slain[ter.kind] ?? 0, 1);
+    }
+  }
+  if (game.twelve?.slain) {
+    for (const kind of game.twelve.slain) {
+      slain[kind] = Math.max(slain[kind] ?? 0, 1);
+    }
+  }
   const totalSlain = Object.values(slain).reduce((a, b) => a + (b ?? 0), 0);
   const places = game.journal?.places?.size ?? 0;
   const items = game.journal?.items?.size ?? 0;

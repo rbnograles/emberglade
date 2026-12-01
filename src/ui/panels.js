@@ -35,39 +35,114 @@ const withTip = (e, id) => {
   return e;
 };
 
+const DISSOLVE_SPARKS = [
+  [-20, -24, 0], [18, -26, 30], [-26, -4, 40], [25, -6, 20],
+  [-16, 18, 60], [16, 16, 50], [0, -30, 15], [4, 22, 70],
+];
+
+/**
+ * Plays a floating dissolve animation at the discard slot's screen position when an item is trashed.
+ *
+ * How: Measures `targetEl.getBoundingClientRect()` before the inventory card re-renders, mounts a
+ * `position: fixed` `.discard-dissolve` overlay onto `document.body` containing the item's icon,
+ * a pulsing dissolve ring, and 8 ember/ash spark particles, then removes the overlay after 560ms.
+ * Why: Discarding emits `'inv'` and immediately replaces `.card.inventory`'s DOM; mounting the
+ * effect on `document.body` keeps the dissolve animation smooth and uninterrupted.
+ * Benefits:
+ * - Immediate, unmistakable tactile feedback when dragging or clicking an item into discard.
+ * - Zero DOM leaks via guaranteed timeout cleanup and reduced-motion friendly CSS.
+ *
+ * @param {HTMLElement|null} targetEl - The `.slot.trash` element where the item was discarded.
+ * @param {Object|null} item - Discarded item stack `{ id, n }`.
+ */
+export function playDiscardDissolve(targetEl, item) {
+  if (!targetEl || !item || typeof document === 'undefined' || !document.body) return;
+  const rect = targetEl.getBoundingClientRect?.();
+  if (!rect || (!rect.width && !rect.height)) return;
+  const fx = el('div', 'discard-dissolve');
+  fx.style.left = `${rect.left + rect.width / 2}px`;
+  fx.style.top = `${rect.top + rect.height / 2}px`;
+  fx.append(el('span', 'dissolve-ring'), icon(item.id, 'dissolve-icon'));
+  for (const [dx, dy, delay] of DISSOLVE_SPARKS) {
+    const spark = el('span', 'dissolve-spark');
+    spark.style.setProperty('--dx', `${dx}px`);
+    spark.style.setProperty('--dy', `${dy}px`);
+    spark.style.setProperty('--delay', `${delay}ms`);
+    fx.append(spark);
+  }
+  document.body.append(fx);
+  setTimeout(() => fx.remove?.(), 560);
+}
+
 // Which tab a recipe sits under.
 const VEHICLE_PARTS = ['wheel', 'axle', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder', 'oar', 'ballast_tank', 'viewport', 'propeller',
   'handlebars', 'car_body', 'big_wheel', 'tracks', 'armor_plate', 'turret', 'cannon', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank',
   'rotor', 'landing_skids'];
 const VEHICLE_SUPPLIES = ['empty_canister', 'fuel_canister', 'repair_kit']; // listed under Vehicles, after the builds
+/**
+ * Canonical set of crafting stations, camp utilities, and storage/light fixtures
+ * separated out of the structural `Building` tab into the dedicated `Stations` tab.
+ *
+ * How: Matches recipe output ids for interactive camp/homestead utilities (`workbench`,
+ * `campfire`, `chart_table`, `bed`, `chest`, `cabinet`, `irrigator`, `lantern`, `lamp`)
+ * before structural `place` / `floor` / `roof` checks run in `categoryOf()`.
+ * Why: Keeps core survival stations immediately discoverable without scrolling past dozens
+ * of castle roof courses, walls, floors, and architectural pieces.
+ * Benefits:
+ * - Zero-scroll access to Workbench, Campfire, Bed, Chest, and utility stations.
+ * - Keeps structural building blocks clean and focused under `Building`.
+ */
+const STATIONS = new Set([
+  'workbench', 'campfire', 'chart_table', 'bed', 'chest', 'cabinet',
+  'irrigator', 'lantern', 'lamp',
+]);
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
 /**
  * Resolves the crafting menu tab identifier for a given recipe.
  *
  * How: Inspects the recipe output item definition (`ITEMS[r.out]`) in priority order so
- * vehicle items/parts go to `vehicles`, protective armor and bags go to `armor`, cosmetic
- * outfits go to `clothing`, and remaining items route to `build`, `weapons`, `tools`, `food`, or `materials`.
- * Why: Separating `armor` from `clothing` keeps functional protective gear and 5-piece sets
- * distinct from cosmetic/perk outfits in the crafting panel.
+ * vehicle items/parts go to `vehicles`, wearable bags (`def.bag` / `armor: 'back'`) go to
+ * `bags`, protective armor goes to `armor`, cosmetic outfits go to `clothing`, crafting/camp
+ * stations (`STATIONS`) go to `stations`, and remaining items route to `build`, `weapons`,
+ * `tools`, `food`, or `materials`.
+ * Why: Separating `stations` from `build` and `bags` from `armor` prevents core survival
+ * stations from being buried under architectural blocks and keeps inventory-expanding packs
+ * in their own clean tab apart from 6-piece protective armor sets.
  * Benefits:
- * - Players can browse armor sets without scrolling past 20 outfit recipes.
+ * - Players can craft Workbench, Campfire, Bed, and Chest immediately under `Stations`.
+ * - Players can compare and upgrade bags directly in `Bags` without scrolling past armor sets.
  * - Keeps `categoryOf` pure and testable outside the browser DOM.
  *
  * @param {Object} r - Recipe object from `RECIPES`.
- * @returns {string} Crafting tab id (`'vehicles' | 'armor' | 'clothing' | 'build' | 'weapons' | 'tools' | 'food' | 'materials'`).
+ * @returns {string} Crafting tab id (`'vehicles' | 'bags' | 'armor' | 'clothing' | 'stations' | 'build' | 'weapons' | 'tools' | 'food' | 'materials'`).
  */
 export const categoryOf = (r) => {
   const def = ITEMS[r.out];
   if (def.vehicle || def.glide || VEHICLE_PARTS.includes(r.out) || VEHICLE_SUPPLIES.includes(r.out)) return 'vehicles';
+  if (def.bag || def.armor === 'back') return 'bags';
   if (def.armor) return 'armor';
   if (def.outfit) return 'clothing';
+  if (STATIONS.has(r.out)) return 'stations';
   if (def.place || def.floor || def.roof) return 'build';
   if (def.weapon || def.ranged || def.arrow || def.magic) return 'weapons';
   if (def.tool || def.flask || def.vehicle || def.glide || def.light) return 'tools';
   if (def.food) return 'food';
   return 'materials';
 };
-const TABS = [['all', 'All'], ['tools', 'Tools'], ['weapons', 'Weapons'], ['materials', 'Materials'], ['build', 'Building'], ['vehicles', 'Vehicles'], ['armor', 'Armor'], ['clothing', 'Clothing'], ['food', 'Cooking'], ['enhance', 'Enhance']];
+export const TABS = [
+  ['all', 'All'],
+  ['tools', 'Tools'],
+  ['weapons', 'Weapons'],
+  ['materials', 'Materials'],
+  ['stations', 'Stations'],
+  ['build', 'Building'],
+  ['vehicles', 'Vehicles'],
+  ['armor', 'Armor'],
+  ['bags', 'Bags'],
+  ['clothing', 'Clothing'],
+  ['food', 'Cooking'],
+  ['enhance', 'Enhance'],
+];
 
 // Two cards side by side: the inventory on the left, crafting on the right.
 // Items are moved by picking a stack up onto the cursor and putting it down.
@@ -122,21 +197,42 @@ export class Panels {
     if (c) renderSlot(this.cursorEl, c);
   }
 
-  // A grid of slots over `inv`; shift-click sends a stack to `other`.
-  grid(inv, order, other, cls = '') {
+  /**
+   * Builds a 9-column item slot grid backed by an `Inventory` instance.
+   *
+   * How: Renders each requested slot index with icon/count/water-gauge, binds mouse click/shift-click
+   * handlers for pick-up/split/equip/transfer, and attaches `touchDrag` (passing `scrollable` so
+   * scrollable bag/chest grids allow immediate native vertical touch scrolling while non-scrollable
+   * hotbar rows keep instant drag-to-swap).
+   * Why: Sharing one grid builder keeps chest, storage, and hotbar slots consistent while letting
+   * touch gestures behave naturally inside scrollable vs. pinned regions.
+   * Benefits:
+   * - Fixes touch drag callbacks referencing `this.game` reliably across all grids.
+   * - Enables effortless touch scrolling anywhere over bag/chest slots without losing drag-to-swap.
+   *
+   * @param {Inventory} inv - Backing inventory for the slots.
+   * @param {number[]} order - Ordered list of slot indices to render.
+   * @param {Inventory|null} other - Companion inventory for Shift+click transfers (e.g. open chest).
+   * @param {string} [cls=''] - Extra CSS class names for the grid container.
+   * @param {Object} [options] - Grid gesture options.
+   * @param {boolean} [options.scrollable=false] - True when the grid sits inside a scrollable touch area.
+   * @returns {HTMLElement} Populated `.grid` element.
+   */
+  grid(inv, order, other, cls = '', { scrollable = false } = {}) {
+    const game = this.game;
     const grid = el('div', 'grid ' + cls);
     for (const i of order) {
       const slot = el('div', 'slot');
       // the can's and the flask's water is the player's, so only their own pack shows it
-      renderSlot(slot, inv.slots[i], inv === this.game.inv ? waterGauge(inv.slots[i], this.game.player) : null);
-      if (inv === this.game.inv) {
+      renderSlot(slot, inv.slots[i], inv === game.inv ? waterGauge(inv.slots[i], game.player) : null);
+      if (inv === game.inv) {
         if (i < HOTBAR) slot.dataset.key = i + 1;
-        if (i === this.game.selected) slot.classList.add('selected');
+        if (i === game.selected) slot.classList.add('selected');
         slot.addEventListener('mouseenter', () => (this.hover = i));
         slot.addEventListener('mouseleave', () => (this.hover = null));
       }
       slot.addEventListener('mousedown', (e) => {
-        const game = this.game, s = inv.slots[i];
+        const s = inv.slots[i];
         // Shift + click an inventory item (no chest open): equip or wear it.
         if (e.shiftKey && inv === game.inv && !this.chest && !game.cursor) {
           if (s) game.equip(i);
@@ -144,24 +240,49 @@ export class Panels {
         }
         game.clickSlot(inv, i, e.button === 2 ? 2 : 0, e.shiftKey, other);
       });
-      // on touch, drag a stack onto another slot to move it there or swap the two
+      // on touch, drag a stack onto another slot to move/swap it, or onto discard to dissolve it
       slot.slotRef = { inv, i };
       touchDrag(slot, (target) => {
+        if (game.cursor) return;
+        if (target.classList.contains('trash')) {
+          const item = inv.slots[i];
+          if (!item) return;
+          playDiscardDissolve(target, item);
+          game.trashSlot(inv, i);
+          return;
+        }
         const to = target.slotRef;
-        if (!to || game.cursor) return;
+        if (!to) return;
         game.clickSlot(inv, i, 0, false, other); // pick the stack up
         game.clickSlot(to.inv, to.i, 0, false, other); // put it down there
         if (game.cursor) game.clickSlot(inv, i, 0, false, other); // what it displaced goes where it came from
-      });
+      }, { scrollable });
       grid.append(slot);
     }
     return grid;
   }
 
-  // ---- left card: chest (if open), worn items, inventory, hotbar ----
+  /**
+   * Renders the left Inventory card with a scrollable bag/gear region and a persistently pinned
+   * 9-slot hotbar footer.
+   *
+   * How: Places the optional open chest, Inventory header, worn armor/outfit/discard row, active
+   * armor-set chips, and scrollable bag storage grid inside `.inv-scroll`, then appends the 9-slot
+   * `.hotbar-row` directly to `.card.inventory` outside the scroll region.
+   * Why: Keeps slots 1–9 permanently visible on both touch screens and compact desktop windows so
+   * players can rapidly swap items between any bag row and their hotbar without scrolling back and
+   * forth.
+   * Benefits:
+   * - Persistent 9-slot hotbar stays anchored at the bottom regardless of bag size or open chests.
+   * - Touch users can scroll `.inv-scroll` smoothly from anywhere on the bag grid while still
+   *   tapping or holding-and-dragging items straight into the always-visible hotbar.
+   *
+   * @returns {HTMLElement} The `.card.inventory` element.
+   */
   renderInventory() {
     const game = this.game, inv = game.inv;
     const card = el('div', 'card inventory');
+    const scrollArea = el('div', 'inv-scroll');
     if (this.chest) {
       const head = el('header');
       head.append(el('h2', '', this.chestTitle));
@@ -175,7 +296,7 @@ export class Panels {
         }
       });
       head.append(all);
-      card.append(head, this.grid(this.chest, range(this.chest.slots.length), inv));
+      scrollArea.append(head, this.grid(this.chest, range(this.chest.slots.length), inv, '', { scrollable: true }));
     }
 
     const head = el('header');
@@ -184,11 +305,11 @@ export class Panels {
     coin.src = iconURL('coin');
     purse.title = 'Glade coins: kept in your purse, they take no bag space';
     purse.append(coin, String(inv.coins ?? 0));
-    head.append(el('h2', '', 'Inventory'), el('span', 'count', `${inv.slots.filter(Boolean).length}/${game.capacity}`), purse);
+    head.append(el('h2', '', 'Inventory'), el('span', 'count', `${inv.slots.filter(Boolean).length}/${game.endlessBag ? '∞' : game.capacity}`), purse);
     const sort = el('button', 'chip', 'Sort');
     sort.addEventListener('click', () => game.sortInventory());
     head.append(sort);
-    card.append(head);
+    scrollArea.append(head);
 
     const worn = el('div', 'worn');
     const wornSlots = wornView({ armor: game.armor.slots, outfit: game.outfit });
@@ -219,9 +340,14 @@ export class Panels {
     const trash = el('div', 'slot trash', '✕');
     trash.dataset.label = 'discard';
     trash.dataset.tip ='Pick up a stack and click here to throw it away';
-    trash.addEventListener('mousedown', () => game.trashCursor());
+    trash.addEventListener('mousedown', () => {
+      const item = game.cursor;
+      if (!item) return;
+      playDiscardDissolve(trash, item);
+      game.trashCursor();
+    });
     worn.append(trash);
-    card.append(worn);
+    scrollArea.append(worn);
     // the armor sets being worn: how many pieces, and what that gives
     if (sets.length) {
       const line = el('div', 'set-line');
@@ -236,12 +362,13 @@ export class Panels {
         chip.classList.add('has-tip');
         line.append(chip);
       }
-      card.append(line);
+      scrollArea.append(line);
     }
 
     // Only the slots you can carry are shown: a worn bag adds rows.
-    // More than five rows scroll, so a big bag does not push the hotbar off the card.
-    card.append(this.grid(inv, range(game.capacity - HOTBAR, HOTBAR), this.chest, 'storage'));
+    // Bag storage sits inside `.inv-scroll` while the 9-slot hotbar stays pinned at the bottom.
+    scrollArea.append(this.grid(inv, range(game.capacity - HOTBAR, HOTBAR), this.chest, 'storage', { scrollable: true }));
+    card.append(scrollArea);
     card.append(this.grid(inv, range(HOTBAR), this.chest, 'hotbar-row'));
     card.append(el('p', 'note', this.chest
       ? 'Click to pick up or put down. Right click splits. Shift + click moves to or from the chest.'
@@ -358,15 +485,18 @@ export class Panels {
   }
 
   /**
-   * Renders the Armor crafting tab with collapsible dropdowns per armor set and a trailing section for bags & utility gear.
+   * Renders the Armor crafting tab with collapsible dropdowns per armor set (prioritizing unlocked
+   * Guild rank armor sets at the top) and a trailing section for standalone specialty armor.
    *
-   * How: Computes known armor recipes and readiness, groups them via `armorSetGroups()`, and renders
-   * a `.group.armor-set` header for each craftable set showing its emblem badge, name, ready/owned piece summary,
-   * and 5-piece icon strip; expanding a header reveals `.group-rows` with all five pieces (`head`, `body`, `arms`, `legs`, `feet`).
-   * Why: Prevents arm/leg set pieces from appearing isolated from their head/body/feet counterparts and lets
-   * players quickly check set bonuses and craft missing parts of any set.
+   * How: Computes known armor recipes and readiness, groups them via `armorSetGroups()`, splits
+   * unlocked Guild rank sets (`group.rank`) from base craftable sets so registered Guild sets
+   * appear first with a `Rank X` pill, 1-click `Equip` button, 6-piece owned strip, and expandable
+   * recrafting rows (`head`, `shoulders`, `body`, `arms`, `legs`, `feet`). Bags are handled on
+   * their own `Bags` tab, leaving `other` for non-set specialty armor such as the diving mask.
+   * Why: Gives players immediate access to auto-equip and recraft received Guild rank armor sets
+   * without scrolling past all ten standard material sets or unrelated bag recipes.
    * Benefits:
-   * - Groups every 5-piece craftable set together cleanly so no piece appears missing.
+   * - Groups every 6-piece craftable and unlocked Guild rank set cleanly with uniform quick-equip UX.
    * - Preserves open/collapsed state across crafts and inventory updates via `this.openGroups`.
    * - Supports keyboard toggling (`Enter` / `Space`) and rich set-bonus tooltips.
    *
@@ -379,10 +509,10 @@ export class Panels {
     const ready = new Map(known.map((r) => [r, game.canMake(r, stations)]));
     const { sets, other } = armorSetGroups(known, ready, { onlyReady: this.onlyReady });
 
-    for (const group of sets) {
+    const renderGroup = (group) => {
       const key = 'armor:' + group.id;
       const open = this.openGroups.has(key);
-      const head = el('div', 'group armor-set' + (open ? ' open' : ''));
+      const head = el('div', 'group armor-set' + (group.rank ? ' rank-set' : '') + (open ? ' open' : ''));
       head.style.setProperty('--set', group.colour);
       head.setAttribute('role', 'button');
       head.setAttribute('aria-expanded', String(open));
@@ -390,7 +520,7 @@ export class Panels {
       head.tip = {
         name: group.name + ' set',
         count: 1,
-        kind: `Armor set · ${group.total} pieces`,
+        kind: group.rank ? `Guild rank ${group.rank} armor · ${group.total} pieces` : `Armor set · ${group.total} pieces`,
         stats: [],
         color: group.colour,
         note: group.text,
@@ -405,6 +535,7 @@ export class Panels {
       badge.src = badgeURL(group.id);
       badge.alt = '';
       title.append(badge, el('b', '', group.name));
+      if (group.rank) title.append(el('span', 'rank-pill', `Rank ${group.rank}`));
       const pillText = group.craftableCount > 0 ? `${group.craftableCount}/${group.total} ready` : `${group.total} pieces`;
       title.append(el('i', 'have' + (group.craftableCount > 0 ? ' met' : ''), pillText));
       body.append(title);
@@ -445,14 +576,23 @@ export class Panels {
         }
       });
       list.append(head);
-      if (!open) continue;
+      if (!open) return;
       const inner = el('div', 'group-rows');
       for (const r of group.visiblePieces) inner.append(this.recipeRow(r, stations));
       list.append(inner);
+    };
+
+    const rankSets = sets.filter((g) => g.rank);
+    const baseSets = sets.filter((g) => !g.rank);
+    if (rankSets.length) {
+      list.append(el('h3', 'group-title', 'Guild Rank Armor'));
+      for (const group of rankSets) renderGroup(group);
+      if (baseSets.length) list.append(el('h3', 'group-title', 'Craftable Armor'));
     }
+    for (const group of baseSets) renderGroup(group);
 
     if (other.length) {
-      list.append(el('h3', 'group-title', 'Bags & Gear'));
+      list.append(el('h3', 'group-title', 'Other Armor'));
       for (const r of other) list.append(this.recipeRow(r, stations));
     }
     if (!sets.length && !other.length) {
@@ -592,7 +732,7 @@ export class Panels {
       const list = el('div', 'list');
       this.armorGroups(list, stations);
       card.append(list);
-      card.append(el('p', 'note', 'Open a set to craft its six pieces. Pick a recipe and press Craft.'));
+      card.append(el('p', 'note', 'Open a set to craft its six pieces, or press Equip to wear pieces from your pack.'));
       return [card, list];
     }
     const ready = new Map(RECIPES.map((r) => [r, game.canMake(r, stations)]));
@@ -608,15 +748,29 @@ export class Panels {
     return [card, list];
   }
 
+  /**
+   * Re-renders both inventory and crafting cards while preserving active scroll positions.
+   *
+   * How: Captures `scrollTop` from `.list`, `.inv-scroll`, and `.storage` before replacing DOM
+   * children, then restores all three immediately after re-mounting.
+   * Why: Item swaps, sorts, and crafting trigger full card re-renders; preserving `.inv-scroll`
+   * prevents touch users from losing their place in a large bag after every item swap.
+   * Benefits:
+   * - Seamless item management across large bags without jarring scroll resets.
+   */
   render() {
     this.renderCursor();
     if (!this.open) return;
     const scroll = this.root.querySelector('.list')?.scrollTop ?? 0;
+    const invScroll = this.root.querySelector('.inv-scroll')?.scrollTop ?? 0;
     const stored = this.root.querySelector('.storage')?.scrollTop ?? 0;
     const [crafting, list] = this.renderCrafting();
     this.root.replaceChildren(this.renderInventory(), crafting);
     list.scrollTop = scroll;
-    this.root.querySelector('.storage').scrollTop = stored;
+    const nextInvScroll = this.root.querySelector('.inv-scroll');
+    if (nextInvScroll) nextInvScroll.scrollTop = invScroll;
+    const nextStored = this.root.querySelector('.storage');
+    if (nextStored) nextStored.scrollTop = stored;
     this.fit();
     refreshTip(); // the slot under the mouse was just redrawn
   }

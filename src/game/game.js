@@ -3,7 +3,7 @@ import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
 import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH } from './progress.js';
 import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS } from './actives.js';
-import { Guild } from './guild.js';
+import { Guild, RANKS as GUILD_RANKS, rankIndex as guildRankIndex } from './guild.js';
 import { Quests, bearing } from './quests.js';
 import { ruinWhole } from '../world/landmarks.js';
 import { Guide } from './guide.js';
@@ -18,6 +18,7 @@ import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
 import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
+import { RANK_SET, unlockedRankArmor } from './armour.js';
 import { SETS, setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers, ROLES } from './villagers.js';
@@ -47,6 +48,8 @@ import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
 import { campFor, campAtSpot, friendlyGround, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
 import { Twelve } from './twelve.js';
+import { Questlines } from './questlines.js';
+import { regionXpScale } from '../world/regions.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
 import { Titles, checkTitleUnlocks } from './titles.js';
 
@@ -304,7 +307,24 @@ export class Game {
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX', guildRank: save?.guild?.rank });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
     this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to EX, and its boards
+    // Guild rank armor sets registered for crafting & quick-equip once received.
+    this.unlockedRankArmor = unlockedRankArmor(save?.unlockedRankArmor);
+    for (const slot of [...this.inv.slots, ...this.armor.slots]) {
+      const rank = slot && ITEMS[slot.id]?.rankSet;
+      if (rank && RANK_SET[rank]) this.unlockedRankArmor.add(rank);
+    }
+    for (const id of this.journal.items) {
+      const rank = ITEMS[id]?.rankSet;
+      if (rank && RANK_SET[rank]) this.unlockedRankArmor.add(rank);
+    }
+    // Legacy saves created before rank armor registration unlock every rank set already earned up to the saved guild rank.
+    if (save && save.unlockedRankArmor === undefined && guildRankIndex(this.guild.rank) > 0) {
+      for (const rank of GUILD_RANKS.slice(1, guildRankIndex(this.guild.rank) + 1)) {
+        if (RANK_SET[rank]) this.unlockedRankArmor.add(rank);
+      }
+    }
     this.titles = new Titles(this, save?.titles); // equippable character titles that grant stat bonuses
+    this.questlines = new Questlines(this, save?.questlines); // parallel progression paths granting stats, skills, and Relic Arts
     // places the player has pinned on the map: [{x, z, color}], also shown as beacons in the world
     this.markers = (save?.markers ?? []).map((m) => ({ ...m }));
     this.day = save?.day ?? 1;
@@ -521,11 +541,24 @@ export class Game {
 
   // ---- journal ----
   // Whatever is in the pack or worn has been held, and is written up in the journal from then on.
+  /**
+   * Records all currently carried and worn items into the journal, wardrobe, and Guild rank armor registry.
+   *
+   * How: Iterates over `this.inv.slots`, `this.armor.slots`, and `this.outfit`, adding each item id to
+   * `this.journal.items`, unlocking cosmetic outfits via `unlockOutfit()`, and registering Guild rank
+   * armor sets via `unlockRankArmor()` whenever any piece with `ITEMS[id].rankSet` is received.
+   * Why: Centralizes discovery/registration on the canonical `'inv'` event path so promotions, looting,
+   * trading, and equipping all consistently register Guild rank armor in the crafting menu.
+   * Benefits:
+   * - Single hook guarantees no acquisition path misses recipe registration.
+   * - Emits the registration toast at most once per rank set.
+   */
   noteItems() {
     for (const slot of [...this.inv.slots, ...this.armor.slots, this.outfit]) {
       if (!slot) continue;
       this.journal.items.add(slot.id);
       if (ITEMS[slot.id]?.outfit) this.unlockOutfit(slot.id);
+      if (ITEMS[slot.id]?.rankSet) this.unlockRankArmor(ITEMS[slot.id].rankSet);
     }
   }
 
@@ -534,6 +567,29 @@ export class Game {
     if (!outfit || this.wardrobe.has(id)) return false;
     this.wardrobe.add(id);
     this.toast(`Design unlocked: ${outfit.name}`);
+    return true;
+  }
+
+  /**
+   * Registers an Adventurers' Guild rank armor set in the crafting menu so it can be quick-equipped and recrafted.
+   *
+   * How: Validates `rank` against `RANK_SET`, adds it to `this.unlockedRankArmor` if not yet present,
+   * and emits a one-time toast notification unless `silent` is true.
+   * Why: Guild rank armor pieces wear down and can break or be lost; registering the set once received
+   * unlocks its 6-piece dropdown in the Armor crafting tab for both 1-click equipping and recrafting.
+   * Benefits:
+   * - Idempotent registration prevents duplicate toasts when multiple pieces of a set arrive together.
+   * - Persists across saves via `serialize().unlockedRankArmor`.
+   *
+   * @param {string} rank - Guild rank key (`'E'` through `'EX'`).
+   * @param {{ silent?: boolean }} [options] - Optional flags (`silent: true` suppresses the toast).
+   * @returns {boolean} True when newly registered; false if invalid or already registered.
+   */
+  unlockRankArmor(rank, { silent = false } = {}) {
+    const set = RANK_SET[rank];
+    if (!set || this.unlockedRankArmor.has(rank)) return false;
+    this.unlockedRankArmor.add(rank);
+    if (!silent) this.toast(`Armor recipe registered: ${set.name} set (Rank ${rank})`);
     return true;
   }
 
@@ -568,8 +624,8 @@ export class Game {
     return {
       seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), titles: this.titles.toJSON(),
-      armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
-      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(),
+      armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
+      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
     };
@@ -702,7 +758,7 @@ export class Game {
     }
     // the empty comes back: there has to be somewhere to put it
     const cap = this.capacity, slots = this.inv.slots;
-    const room = held.n === 1 || slots.some((s, i) => i < cap && (!s || (s.id === 'empty_canister' && s.n < stackSize('empty_canister'))));
+    const room = this.endlessBag || held.n === 1 || slots.some((s, i) => i < cap && (!s || (s.id === 'empty_canister' && s.n < stackSize('empty_canister'))));
     if (!room) {
       this.toast('Make room for the empty canister first');
       return false;
@@ -1145,7 +1201,7 @@ export class Game {
     // a part that does not stack (a sail, a cannon) takes a slot of its own for each one
     const needed = pieces.reduce((sum, [id, n]) => sum + Math.ceil(n / stackSize(id)), 0);
     const free = this.inv.slots.slice(0, this.capacity).filter((s) => !s).length;
-    if (free < needed) {
+    if (!this.endlessBag && free < needed) {
       this.toast('Inventory full');
       return false;
     }
@@ -1160,7 +1216,9 @@ export class Game {
       if (v.fuel !== undefined) slot.fuel = v.fuel;
       if (v.drive) slot.drive = v.drive;
       if (v.plate) slot.plate = v.plate;
-      this.inv.slots[this.inv.slots.findIndex((s, i) => !s && i < this.capacity)] = slot;
+      const idx = this.inv.slots.findIndex((s, i) => !s && i < this.inv.limit);
+      if (idx >= 0) this.inv.slots[idx] = slot;
+      else this.inv.slots.push(slot);
     } else for (const [id, n] of pieces) this.inv.add(id, n);
     this.vehicles.splice(this.vehicles.indexOf(v), 1);
     this.toast(v.stage === undefined ? `Picked up the ${this.vehicleName(v).toLowerCase()}` : `Took the ${ITEMS[spec.frame].name.toLowerCase()} apart`);
@@ -1866,6 +1924,7 @@ export class Game {
     this.toast('Level ' + this.progress.level + '! Press K to spend your points.');
     this.emit('levelup', { level: this.progress.level });
     checkTitleUnlocks(this);
+    this.questlines?.check();
   }
 
   // Spend a stat point or learn a skill. Returns true when it was spent.
@@ -1883,6 +1942,7 @@ export class Game {
     if (!this.progress.learn(id)) return false;
     this.clampVitals();
     this.emit('progress');
+    this.questlines?.check();
     return true;
   }
 
@@ -1949,6 +2009,7 @@ export class Game {
       this.gainXp(xpFor('goal') * (this.goals.index - previous));
       this.toast(this.goals.current ? 'Goal complete!' : 'All goals complete. Enjoy your homestead!');
     }
+    this.questlines?.note(key, n);
     this.emit('goal');
     this.emit('record', { key });
   }
@@ -2146,16 +2207,66 @@ export class Game {
     return true;
   }
 
-  // Throw away whatever is on the cursor.
+  /**
+   * Discards the item stack currently held on the cursor.
+   *
+   * How: Emits a toast naming the discarded stack, clears `this.cursor`, and emits `'inv'`.
+   * Why: Gives players a quick way to destroy unwanted items by clicking the discard slot.
+   * Benefits:
+   * - Returns the discarded item descriptor so the UI can trigger a dissolve animation.
+   *
+   * @returns {Object|null} The discarded stack `{ id, n, ... }` or `null` if the cursor was empty.
+   */
   trashCursor() {
-    if (!this.cursor) return;
-    this.toast(`Discarded ${this.cursor.n} ${ITEMS[this.cursor.id].name}`);
+    if (!this.cursor) return null;
+    const item = this.cursor;
+    this.toast(`Discarded ${item.n} ${ITEMS[item.id].name}`);
     this.cursor = null;
     this.emit('inv');
+    return item;
   }
 
-  // Can this recipe be made right now (station nearby and ingredients in the inventory)?
-  knowsRecipe(recipe) { return !recipe.keeper || this.encounters.restored.has(recipe.keeper); }
+  /**
+   * Discards the item stack directly from a specific inventory slot (e.g. via touch drag onto discard).
+   *
+   * How: Reads `inv.slots[i]`, clears the slot to `null`, shows a discard toast, and emits `'inv'`.
+   * Why: Lets touch users drag an item straight from their bag, hotbar, or chest onto the discard
+   * slot without first picking it up onto the mouse cursor.
+   * Benefits:
+   * - Single-gesture mobile discard that never leaves an orphan stack stuck on `this.cursor`.
+   * - Returns the discarded item descriptor so the UI can animate its dissolution.
+   *
+   * @param {Inventory} inv - Inventory owning the slot.
+   * @param {number} i - Slot index to discard.
+   * @returns {Object|null} The discarded stack or `null` if the slot was empty.
+   */
+  trashSlot(inv, i) {
+    const item = inv?.slots?.[i];
+    if (!item) return null;
+    inv.slots[i] = null;
+    this.toast(`Discarded ${item.n} ${ITEMS[item.id].name}`);
+    this.emit('inv');
+    return item;
+  }
+
+  /**
+   * Reports whether the player currently knows a crafting recipe and may see or craft it.
+   *
+   * How: Rejects keeper carving recipes until their keeper is restored (`encounters.restored`)
+   * and rejects Guild rank armor recipes until that rank set has been registered (`unlockedRankArmor`).
+   * Why: Keeps secret keeper carvings and unowned Guild rank armor sets hidden and uncraftable
+   * until earned, while exposing registered rank armor sets for recrafting and quick-equipping.
+   * Benefits:
+   * - Enforces one consistent unlock check across the crafting UI, `canMake()`, `fillRecipe()`, and `craftResult()`.
+   *
+   * @param {Object} recipe - Recipe entry from `RECIPES`.
+   * @returns {boolean} True when the recipe is unlocked for the player.
+   */
+  knowsRecipe(recipe) {
+    if (recipe.keeper && !this.encounters.restored.has(recipe.keeper)) return false;
+    if (recipe.rankSet && !this.unlockedRankArmor.has(recipe.rankSet)) return false;
+    return true;
+  }
 
   canMake(recipe, stations = this.stationsNear()) {
     if (!this.knowsRecipe(recipe)) return false;
@@ -2634,6 +2745,7 @@ export class Game {
 
   // Would all of these go into the pack?
   fitsInPack(items) {
+    if (this.endlessBag) return true;
     const sim = new Inventory(0, this.inv.slots.slice(0, this.inv.limit).map((s) => (s ? { ...s } : null)));
     sim.limit = this.inv.limit;
     return items.every(([id, n]) => sim.add(id, n) === 0);
@@ -2888,6 +3000,7 @@ export class Game {
         else {
           w.setAt(tx, tz, level, { t: 'soil', wet: false, crop: -1, placed: true });
           this.wearTool();
+          if (def.aoe) this.sweepRelicTool(tx, tz, level, def, 'till');
         }
       }
       return;
@@ -2901,6 +3014,7 @@ export class Game {
         this.emit('hit', { x: tx, z: tz, object: 'soil', destroyed: false, ...lv });
         this.give(species, rand(1, 2));
         this.give(cropFor(obj).seed, rand(1, 2));
+        if (def?.tool === 'hoe' && def.aoe) this.sweepRelicTool(tx, tz, level, def, 'harvest');
       } else if (obj.crop >= 0) this.toast('Not ready yet');
       else if (def?.tool === 'hoe') {
         w.removeAt(tx, tz, level);
@@ -2916,6 +3030,7 @@ export class Game {
       else w.removeAt(tx, tz, level, this.day, od.regrow);
       this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: !od.becomes, ...lv });
       this.giveDrops(od.drops);
+      if (def?.tool === 'hoe' && def.aoe) this.sweepRelicTool(tx, tz, level, def, 'harvest');
       return;
     }
 
@@ -2954,6 +3069,84 @@ export class Game {
     if (obj.t === 'lostbag') this.player.lost = null;
     if (od.item) this.give(od.item, 1);
     else if (od.drops) this.giveDrops(od.drops);
+    if (def?.aoe && (def.tool === 'pickaxe' || def.tool === 'axe') && od.tool === def.tool) {
+      this.sweepRelicTool(tx, tz, level, def, def.tool);
+    }
+  }
+
+  /**
+   * Executes the multi-tile AoE burst of a craftable OP Relic Tool (`vein_breaker`, `world_feller`, `harvest_scythe`).
+   *
+   * How: Iterates over neighboring tiles within `def.aoe` around `(tx, tz)` on `level` (skipping the center
+   * tile and any fixed/settled landmarks) and performs the matching bulk action:
+   * - `'till'`: tills valid neighboring grass tiles into farm soil.
+   * - `'harvest'`: harvests mature crops and gathers pickable plants/bushes in the sweep.
+   * - `'pickaxe'` / `'axe'`: shatters matching mineable rocks/ores or chops surrounding trees/bushes in one stroke.
+   * Why: Makes endgame/midgame crafted Relic Tools genuinely exciting and time-saving without bypassing
+   * world protections (`fixed` seal stones, Hesper's camp, or castle structures).
+   * Benefits:
+   * - Turns tedious mining, logging, and harvesting into fast, satisfying AoE sweeps.
+   * - Reuses existing drop tables, hit events, and world regeneration timers cleanly.
+   *
+   * @param {number} tx - Center tile X coordinate.
+   * @param {number} tz - Center tile Z coordinate.
+   * @param {number|string} level - Surface storey or rock seat level.
+   * @param {Object} def - Item definition of the held Relic Tool.
+   * @param {'till'|'harvest'|'pickaxe'|'axe'} mode - Bulk operation mode.
+   * @returns {number} Number of extra neighboring tiles affected.
+   */
+  sweepRelicTool(tx, tz, level, def, mode) {
+    const r = def?.aoe ?? 0;
+    if (r < 1) return 0;
+    const w = this.world, lv = isSeat(level) ? { level } : {};
+    let affected = 0;
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (!dx && !dz) continue;
+        const x = tx + dx, z = tz + dz;
+        const t = this.gen.tile(x, z);
+        const obj = w.getAt(x, z, level);
+        if (obj?.fixed) continue;
+        if (mode === 'till') {
+          if (obj || w.getFloor(x, z, level) || t.water || t.shore || t.biome === 'sand' || t.settled) continue;
+          if (isSeat(level) && materialAt(this.seed, t, x, seatY(level) - BLOCK, z) !== 'earth') continue;
+          w.setAt(x, z, level, { t: 'soil', wet: false, crop: -1, placed: true });
+          affected++;
+          continue;
+        }
+        if (!obj) continue;
+        const od = OBJECTS[obj.t];
+        if (!od) continue;
+        if (mode === 'harvest') {
+          if (obj.t === 'soil' && obj.crop >= cropFor(obj).days) {
+            const species = obj.species ?? 'wheat';
+            w.setAt(x, z, level, { ...obj, crop: -1 });
+            this.emit('hit', { x, z, object: 'soil', destroyed: false, ...lv });
+            this.give(species, rand(1, 2));
+            this.give(cropFor(obj).seed, rand(1, 2));
+            affected++;
+          } else if (od.pick) {
+            if (od.becomes) w.setAt(x, z, level, { t: od.becomes, since: this.day, regrow: od.regrow });
+            else w.removeAt(x, z, level, this.day, od.regrow);
+            this.emit('hit', { x, z, object: obj.t, destroyed: !od.becomes, ...lv });
+            this.giveDrops(od.drops);
+            affected++;
+          }
+          continue;
+        }
+        if ((mode === 'pickaxe' || mode === 'axe') && !obj.placed) {
+          const matchesTool = od.tool === mode || (mode === 'axe' && obj.t === 'bush');
+          if (!matchesTool || (od.minPower && def.power < od.minPower)) continue;
+          this.damage.delete(x + ',' + z + (level ? ',' + level : ''));
+          w.removeAt(x, z, level, this.day, obj.regrow ?? od.regrow);
+          this.emit('hit', { x, z, object: obj.t, destroyed: true, ...lv });
+          if (od.item) this.give(od.item, 1);
+          else if (od.drops) this.giveDrops(od.drops);
+          affected++;
+        }
+      }
+    }
+    return affected;
   }
 
   // Take apart what is on an upper storey: the roof (with a roof in hand or empty hands), then
@@ -3451,10 +3644,29 @@ export class Game {
     return true;
   }
 
+  /**
+   * Lets the player sleep in a bed from evening onward (`time >= 0.5`) to advance to the next morning.
+   *
+   * How: Rejects daytime sleep before `0.5`. Before rolling over to dawn via `startDay('sleep')`,
+   * ensures any creature breakout scheduled for today (`disasters.coming`) starts immediately so
+   * sleeping between `0.50` and dusk (`0.56`) cannot bypass its launch, then records the sleep
+   * checkpoint, restores health, and emits the morning toast.
+   * Why: Players can sleep as soon as evening (`0.50`), whereas breakouts normally trigger at dusk
+   * (`0.56`). Starting due breakouts prior to `startDay('sleep')` guarantees scheduled breakouts
+   * still erupt and fast-forward overnight rather than being postponed indefinitely.
+   * Benefits:
+   * - Prevents accidental or repeated early-sleep skipping of monthly creature breakouts.
+   * - Keeps overnight catch-up simulation accurate via `Disasters.newDay('sleep')`.
+   *
+   * @returns {boolean} True if the player slept until morning, false if it is not yet evening.
+   */
   sleep() {
     if (this.time < 0.5) {
       this.toast('You can only sleep in the evening or at night');
       return false;
+    }
+    if (this.disasters?.coming && !this.disasters.current && this.day >= this.disasters.coming.day && this.rules.enemies > 0) {
+      this.disasters.start();
     }
     this.startDay('sleep');
     if (this.player.bed) this.recordCheckpoint('sleep', this.player.bed);
@@ -3765,7 +3977,11 @@ export class Game {
     if ((this.journalScan -= dt) <= 0) {
       this.journalScan = 2;
       const t = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
-      this.journal.places.add(t.water && t.salt ? 'ocean' : t.biome);
+      const place = t.water && t.salt ? 'ocean' : t.biome;
+      if (!this.journal.places.has(place)) {
+        this.journal.places.add(place);
+        this.questlines?.check();
+      }
       // and so do the animals near enough to make out
       for (const a of this.wildlife.list) if (Math.hypot(a.x - p.x, a.z - p.z) < NOTICE) this.noteCreature(a.kind, WILDLIFE[a.kind].name);
     }
@@ -4284,35 +4500,75 @@ export class Game {
     return true;
   }
 
-  // A creature falls: it is gone, and leaves what its kind carries.
+  /**
+   * Handles creature defeat: awards region-tapered kill XP, updates journal & quests, drops loot,
+   * and advances Progression Questlines & Titles.
+   *
+   * How: Computes base tier/level XP, applies `regionXpScale()` soft tapering only for non-Twelve,
+   * non-Abomination, non-Absolute enemies when the player far exceeds the region's level cap, then
+   * notifies `quests`, `questlines`, and `checkTitleUnlocks`.
+   * Why: Keeps lower-level regions fun to stomp without letting starter-biome farming replace progression
+   * into higher regions, while preserving 100% full XP for all Twelve guardians and endgame apex bosses.
+   * Benefits:
+   * - Clean integration of region soft XP taper and Beast Hunter questline tracking.
+   *
+   * @param {Object} e - Defeated enemy entity.
+   */
   killEnemy(e) {
     e.hp = Math.min(e.hp, 0); // dead, however it came to fall
     e.byPlayer = true;
     this.removeEnemy(e);
     this.record('kill');
     const fallen = ENEMY_KINDS[e.kind];
-    // a kill is worth its tier: the 8 of record('kill') and the rest on top
-    this.gainXp(killXp(e.kind, fallen.tier ?? 'common') - xpFor('kill'));
+    const tier = fallen.tier ?? 'common';
+    const baseXp = killXp(e.kind, tier);
+    const tile = this.gen.tile(Math.floor(e.x), Math.floor(e.z));
+    const biome = fallen.biome ?? (tile.water && tile.salt ? 'ocean' : tile.biome);
+    const taper = fallen.twelve || tier === 'abomination' || tier === 'absolute' ? 1 : regionXpScale(this.progress.level, biome);
+    // a kill is worth its tier (tapered softly when far above the region's cap): the 8 of record('kill') plus the rest
+    const extraXp = Math.max(0, Math.round(baseXp * taper) - xpFor('kill'));
+    if (extraXp > 0) this.gainXp(extraXp);
     this.noteCreature(e.kind);
     this.journal.slain[e.kind] = (this.journal.slain[e.kind] ?? 0) + 1;
     if (fallen.mythic || fallen.wanderer || fallen.denizen) this.toast(`You have slain the ${LORE[e.kind].name} (${tierName(e.kind, fallen.tier)})`);
     this.quests.slain(e);
+    this.questlines?.slain(e, tier);
     this.giveDrops(LOOT[e.kind] ?? []);
     if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
     checkTitleUnlocks(this);
   }
 
+  /**
+   * Executes a player melee strike against enemy `e`, applying weapon perks (`great`, `cleave`, `stun`)
+   * from craftable Mythic Apex weapons alongside skill tree modifiers and weapon enhancements.
+   *
+   * How: Combines held item `great` multiplier (vs great creatures), `cleave` splash ratio, and `stun`
+   * duration with skill modifiers (`this.mod('cleave')`) and edge enhancements before invoking `woundEnemy`.
+   * Why: Allows crafted Mythic weapons (`dawnbreaker_blade`, `titan_crusher`, `harvest_scythe`) to deliver
+   * distinct, high-impact combat mechanics that rival or exceed guild rewards.
+   * Benefits:
+   * - Makes melee crafting feel deeply rewarding for fighting the Twelve and endgame bosses.
+   *
+   * @param {Object} e - Target enemy entity.
+   */
   attack(e) {
     const p = this.player, d = Math.hypot(e.x - p.x, e.z - p.z) || 1;
     this.emit('swing', { x: e.x - 0.5, z: e.z - 0.5 });
-    const edge = this.held?.e, power = this.attackPower;
+    const def = this.held ? ITEMS[this.held.id] : null;
+    const edge = this.held?.e;
+    const greatMul = def?.great && isGreat(ENEMY_KINDS[e.kind]?.tier) ? def.great : 1;
+    const power = this.attackPower * greatMul;
     if (edge === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25 * this.heart);
     this.wearTool();
-    // Cleave: the blow carries on into whatever else is close by the one struck
-    const cleave = this.mod('cleave');
-    const others = cleave ? this.enemies.filter((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 2.5) : [];
-    this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, edge === 'heavy' ? 0.6 : 0.25, 7, { melee: true });
-    for (const o of others) if (this.enemies.includes(o)) this.woundEnemy(o, power * cleave, edge, 0, 0, 0.2, 0, { melee: true });
+    // Cleave: the blow carries on into whatever else is close by the one struck (skill tree or weapon built-in)
+    const cleave = Math.max(this.mod('cleave'), def?.cleave ?? 0);
+    const stun = Math.max(edge === 'heavy' ? 0.6 : 0.25, def?.stun ?? 0);
+    const others = cleave ? this.enemies.filter((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 2.8) : [];
+    this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, stun, 7, { melee: true });
+    for (const o of others) if (this.enemies.includes(o)) {
+      const oGreat = def?.great && isGreat(ENEMY_KINDS[o.kind]?.tier) ? def.great : 1;
+      this.woundEnemy(o, this.attackPower * oGreat * cleave, edge, 0, 0, Math.min(0.6, stun), 0, { melee: true });
+    }
   }
 
   // A blow or an arrow lands on a creature. What the weapon or arrow carries leaves its mark, and

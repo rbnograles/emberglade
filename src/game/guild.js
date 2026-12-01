@@ -12,19 +12,21 @@ import { RANK_SET, rankSetPieces } from './armour.js';
 
 export const RANKS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX'];
 export const TOP_RANK = 'EX';
-// level: needed to be promoted to it. merit: quests of the rank below it to finish first. fee: coins
-// paid on promotion. purse: what one of its quests pays, before the kind of quest is reckoned in.
+// level: needed to be promoted to it. merit: quests of the rank below it to finish first.
+// mythicQuests: Mythical-creature-related guild quests required before taking the promotion trial
+// (introduced from S -> SS onward, escalating for SSS and EX). fee: coins paid on promotion.
+// purse: what one of its quests pays, before the kind of quest is reckoned in.
 export const RANK = {
-  F: { level: 1, merit: 0, fee: 0, purse: 10, colour: '#a8a29a' },
-  E: { level: 10, merit: 5, fee: 30, purse: 20, colour: '#8fbf6a' },
-  D: { level: 25, merit: 6, fee: 100, purse: 40, colour: '#5ab0d9' },
-  C: { level: 50, merit: 8, fee: 250, purse: 80, colour: '#4a7fe0' },
-  B: { level: 100, merit: 10, fee: 600, purse: 150, colour: '#9a6fe0' },
-  A: { level: 175, merit: 12, fee: 1500, purse: 300, colour: '#e0a040' },
-  S: { level: 300, merit: 15, fee: 4000, purse: 600, colour: '#f2c94c' },
-  SS: { level: 500, merit: 18, fee: 10000, purse: 1200, colour: '#ff7a3a' },
-  SSS: { level: 800, merit: 20, fee: 25000, purse: 2500, colour: '#ff3a6a' },
-  EX: { level: 1000, merit: 25, fee: 100000, purse: 5000, colour: '#f4d8ff' },
+  F: { level: 1, merit: 0, mythicQuests: 0, fee: 0, purse: 10, colour: '#a8a29a' },
+  E: { level: 10, merit: 8, mythicQuests: 0, fee: 60, purse: 20, colour: '#8fbf6a' },
+  D: { level: 25, merit: 10, mythicQuests: 0, fee: 200, purse: 40, colour: '#5ab0d9' },
+  C: { level: 50, merit: 14, mythicQuests: 0, fee: 500, purse: 80, colour: '#4a7fe0' },
+  B: { level: 100, merit: 18, mythicQuests: 0, fee: 1200, purse: 150, colour: '#9a6fe0' },
+  A: { level: 175, merit: 22, mythicQuests: 0, fee: 3000, purse: 300, colour: '#e0a040' },
+  S: { level: 300, merit: 28, mythicQuests: 0, fee: 8000, purse: 600, colour: '#f2c94c' },
+  SS: { level: 500, merit: 34, mythicQuests: 3, fee: 20000, purse: 1200, colour: '#ff7a3a' },
+  SSS: { level: 800, merit: 42, mythicQuests: 6, fee: 50000, purse: 2500, colour: '#ff3a6a' },
+  EX: { level: 1000, merit: 50, mythicQuests: 10, fee: 150000, purse: 5000, colour: '#f4d8ff' },
 };
 export const rankIndex = (r) => RANKS.indexOf(r);
 export const nextRank = (r) => RANKS[rankIndex(r) + 1] ?? null;
@@ -60,7 +62,9 @@ export const levelShare = (game, rank, share) => Math.round(xpToNext(Math.max(1,
 
 // What a guild quest of each rank asks. slay: [the least tier counted, how many, and the least grade
 // within that tier]. fetch: [item, n]. hunt: a wanderer at a lair, or a great tier (and grade) in its
-// territory. The Twelve never come back, so from S up the asks are for creatures that do.
+// territory. From Rank S upward, Mythical-tier slays and apex hunts count as Mythical quests toward
+// SS, SSS, and EX promotions (and because Mythical-or-above counts The Twelve, Abominations, and the
+// Titan, boards never soft-lock even after all Twelve seals are claimed).
 export const ASKS = {
   F: { slay: ['common', 4], fetch: [['wood', 16], ['stone', 16], ['fiber', 12], ['berries', 10]] },
   E: { slay: ['common', 8], fetch: [['copper_ore', 8], ['coal', 10], ['hide', 4], ['feather', 6]] },
@@ -68,14 +72,15 @@ export const ASKS = {
   C: { slay: ['rare', 8], fetch: [['iron_bar', 6], ['crystal', 3], ['gloom_shard', 4], ['silver_ore', 6]], hunt: { lair: 'rare' } },
   B: { slay: ['rare', 12], fetch: [['silver_bar', 4], ['gold_ore', 6], ['venom_sac', 4], ['brute_tusk', 3]], hunt: { lair: 'unique' } },
   A: { slay: ['rare', 15], fetch: [['gold_bar', 4], ['golem_core', 2], ['rimeglass', 4], ['emberglass', 4]], hunt: { territory: 'legendary', or: 'unique' } },
-  S: { slay: ['legendary', 1, 3], fetch: [['diamond', 2], ['pearl', 4], ['emberglass', 8], ['rimeglass', 8]], hunt: { territory: 'legendary', grade: 3, any: true } },
-  SS: { slay: ['legendary', 2, 3], fetch: [['starmetal_ore', 6], ['diamond', 4], ['golem_core', 4]], hunt: { territory: 'abomination', any: true } },
-  SSS: { slay: ['mythical', 1], fetch: [['starmetal_bar', 6], ['diamond', 8], ['golem_core', 6]], hunt: { territory: 'absolute', any: true } },
-  EX: { slay: ['abomination', 1], fetch: [['starmetal_bar', 10], ['diamond', 12], ['golem_core', 8], ['pearl', 12]], hunt: { territory: 'absolute', any: true } },
+  S: { slay: ['mythical', 1], fetch: [['diamond', 2], ['pearl', 4], ['emberglass', 8], ['rimeglass', 8]], hunt: { territory: 'legendary', grade: 3, any: true } },
+  SS: { slay: ['mythical', 2], fetch: [['starmetal_ore', 6], ['diamond', 4], ['golem_core', 4]], hunt: { territory: 'abomination', any: true } },
+  SSS: { slay: ['mythical', 3], fetch: [['starmetal_bar', 6], ['diamond', 8], ['golem_core', 6]], hunt: { territory: 'absolute', any: true } },
+  EX: { slay: ['abomination', 2], fetch: [['starmetal_bar', 10], ['diamond', 12], ['golem_core', 8], ['pearl', 12]], hunt: { territory: 'absolute', any: true } },
 };
 
 // The trial for promotion to each rank: a slay of a tier, or a hunt (falling back to a slay of its
 // tier when no lair or territory can be found near the hall).
+// Promotions to SS and SSS explicitly require slaying Mythical-tier (or above) creatures.
 export const TRIALS = {
   E: { slay: ['common', 6] },
   D: { hunt: { lair: 'common' }, slay: ['common', 10] },
@@ -83,10 +88,36 @@ export const TRIALS = {
   B: { hunt: { lair: 'unique' }, slay: ['rare', 10] },
   A: { hunt: { territory: 'legendary' }, slay: ['legendary', 1] },
   S: { hunt: { territory: 'legendary', grade: 3 }, slay: ['legendary', 1, 3] },
-  SS: { slay: ['legendary', 3, 3] },
-  SSS: { slay: ['mythical', 2] },
+  SS: { slay: ['mythical', 2] },
+  SSS: { slay: ['mythical', 4] },
   EX: { hunt: { territory: 'absolute' }, slay: ['absolute', 1] }, // the Unmade Titan, near the hall or anywhere
 };
+
+const MYTHIC_TIERS = new Set(['mythical', 'abomination', 'absolute']);
+const MYTHIC_RANKS = new Set(['S', 'SS', 'SSS', 'EX']);
+
+/**
+ * Determines whether a guild quest involves Mythical (or higher) creatures and therefore counts toward
+ * the Mythical quest promotion requirement for Ranks SS, SSS, and EX.
+ *
+ * How: Checks the explicit `mythicQuest` tag or inspects the quest's `least` slay tier / `tier` hunt target
+ * against `MYTHIC_TIERS` (`'mythical'`, `'abomination'`, `'absolute'`).
+ * Why: Keeps Mythical-quest counting accurate for both freshly generated quests and quests restored from
+ * older saves that lack the `mythicQuest` boolean.
+ * Benefits:
+ * - Zero migration friction for saved active guild quests.
+ * - Single source of truth shared between `Guild.finished()`, `Guild.quest()`, and UI badges.
+ *
+ * @param {Object|null} q - Guild quest descriptor.
+ * @returns {boolean} True when completing `q` counts as a Mythical creature guild quest.
+ */
+export function isMythicGuildQuest(q) {
+  if (!q) return false;
+  if (q.mythicQuest) return true;
+  if (q.type === 'slay' && MYTHIC_TIERS.has(q.least)) return true;
+  if (q.type === 'hunt' && MYTHIC_TIERS.has(q.tier)) return true;
+  return false;
+}
 
 const number = (text) => {
   let h = 7;
@@ -107,12 +138,13 @@ export class Guild {
     this.game = game;
     this.rank = RANKS.includes(saved?.rank) ? saved.rank : 'F'; // grants the EX arts, at EX
     this.merit = Math.max(0, Math.floor(saved?.merit ?? 0));
+    this.mythicMerit = Math.max(0, Math.floor(saved?.mythicMerit ?? 0)); // Mythical-creature guild quests done toward SS/SSS/EX
     this.done = Math.max(0, Math.floor(saved?.done ?? 0)); // guild quests finished, all told
     // board key -> { day, gone: [slots taken or finished that day] }
     this.boards = Object.fromEntries(Object.entries(saved?.boards ?? {}).filter(([, b]) => Number.isFinite(b?.day) && Array.isArray(b.gone)).map(([k, b]) => [k, { day: b.day, gone: b.gone.filter(Number.isInteger) }]));
   }
 
-  toJSON() { return { rank: this.rank, merit: this.merit, done: this.done, boards: this.boards }; }
+  toJSON() { return { rank: this.rank, merit: this.merit, mythicMerit: this.mythicMerit, done: this.done, boards: this.boards }; }
 
   // The rank held. The S, SS, SSS, and EX arts come and go with the rank held, however it is set.
   get rank() { return this._rank; }
@@ -132,12 +164,29 @@ export class Guild {
   // and nothing once there is no rank left to rise to.
   meritFor(rank) { return !this.next ? 0 : rankIndex(rank) > this.index ? 2 : rankIndex(rank) === this.index ? 1 : 0; }
 
-  // What stands between the player and the trial for the next rank, or '' when it is open to them.
+  /**
+   * Returns a human-readable blocker explaining why the player cannot yet take the promotion trial
+   * for the next rank, or `''` when all requirements (rank merit, Mythical quests, and level) are met.
+   *
+   * How: Checks `this.merit >= need.merit`, `this.mythicMerit >= need.mythicQuests` (for SS, SSS, EX),
+   * and `this.game.progress.level >= need.level` in order.
+   * Why: Enforces the heightened Guild progression standards, ensuring S -> SS, SS -> SSS, and SSS -> EX
+   * adventurers prove themselves against Mythical-tier creatures before taking their promotion trials.
+   * Benefits:
+   * - Gives players clear, actionable feedback in the Guild Hall UI and toasts.
+   *
+   * @returns {string} Blocker text, or empty string when eligible.
+   */
   trialBlocker() {
     const next = this.next;
     if (!next) return `There is no rank above ${this.rank}`;
     const need = RANK[next];
     if (this.merit < need.merit) return `Finish ${need.merit - this.merit} more ${this.rank}-rank quest${need.merit - this.merit === 1 ? '' : 's'} first`;
+    const needMythic = need.mythicQuests ?? 0;
+    if (this.mythicMerit < needMythic) {
+      const left = needMythic - this.mythicMerit;
+      return `Finish ${left} more Mythical creature guild quest${left === 1 ? '' : 's'} first`;
+    }
     if (this.game.progress.level < need.level) return `Reach level ${need.level} first`;
     return '';
   }
@@ -189,6 +238,7 @@ export class Guild {
     g.quests.active.delete(q.id);
     this.rank = next;
     this.merit = 0;
+    this.mythicMerit = 0;
     g.gainXp(q.xp);
     if (next === TOP_RANK) {
       for (const art of EX_ARTS) g.progress.toBar(art.id); // the EX arts that are cast go on free keys
@@ -201,13 +251,14 @@ export class Guild {
       g.toast(`You are now a rank ${next} adventurer! Every rank brings ${Math.round(XP_PER_RANK * 100)}% more experience`);
       if (unlocked.length) g.toast(`Rank ${next} guild arts unlocked! See them in the character sheet (K)`);
     }
-    if (RANK_SET[next]) g.toast(`The guild gives you the ${RANK_SET[next].name} armour set. Wear all five pieces: ${RANK_SET[next].passiveText.toLowerCase()}`);
+    if (RANK_SET[next]) g.toast(`The guild gives you the ${RANK_SET[next].name} armour set. Wear all six pieces: ${RANK_SET[next].passiveText.toLowerCase()}`);
     const weapons = rankWeapons(next);
     if (weapons.length) g.toast(`Exclusive rank ${next} weapons awarded: ${weapons.map((id) => ITEMS[id].name).join(' & ')}`);
     g.emit('inv');
     g.emit('quest', { quest: q, state: 'done' });
     g.emit('guildrank', { rank: next });
     g.emit('progress');
+    g.questlines?.check();
     return true;
   }
 
@@ -235,15 +286,36 @@ export class Guild {
     return out;
   }
 
-  // The quest in one slot of a board today, drawn from the seed, the place and the day.
+  /**
+   * Generates the deterministic guild board quest for a given `place`, `slot`, and game day.
+   *
+   * How: Computes the slot's rank relative to the player's rank via `SLOT_RANKS`, rolls quest type
+   * (hunt, slay, deliver, fetch), and guarantees that high-rank boards (`S`, `SS`, `SSS`, `EX`) always
+   * feature Mythical-creature-related quests on dedicated slots (slots 1 and 4) so adventurers working
+   * toward SS, SSS, or EX promotions reliably find Mythical quests every day.
+   * Why: Without guaranteed Mythical slots on S+ boards, RNG fetch/deliver rolls could stall promotion
+   * progress for days even when the player is eager to hunt Mythical creatures.
+   * Benefits:
+   * - Consistent daily access to Mythical creature contracts from Rank S onward.
+   * - Marks Mythical quests with `mythicQuest: true` for clear UI badges and `mythicMerit` tracking.
+   *
+   * @param {Object} place - Settlement `{ key, kind, name, x, z }`.
+   * @param {number} slot - Board slot index (`0..7`).
+   * @returns {Object} Generated guild quest object.
+   */
   quest(place, slot) {
     const g = this.game, day = g.day;
     const roll = (salt) => hash2(number(place.key) + slot * 31, day * 7 + salt, g.seed + 700);
     const rank = RANKS[Math.max(0, Math.min(RANKS.length - 1, this.index + SLOT_RANKS[slot % SLOT_RANKS.length]))];
     const ask = ASKS[rank], kind = roll(1);
     const base = { id: `guild:${place.key}:${day}:${slot}`, guild: true, rank, board: place.key, slot, giver: 'the guild', village: place.name };
+    const forceMythic = MYTHIC_RANKS.has(rank) && (slot === 1 || slot === 4);
     let q = null;
-    if (ask.hunt && kind < 0.25) q = this.huntFor(place, ask.hunt, roll);
+    if (forceMythic) {
+      const [tier, n, grade = 0] = ask.slay;
+      q = { type: 'slay', least: tier, grade, n, count: 0, text: `Slay ${slayWords(n, tier, grade)}` };
+    }
+    if (!q && ask.hunt && kind < 0.25) q = this.huntFor(place, ask.hunt, roll);
     if (!q && kind < 0.55) {
       const [tier, n, grade = 0] = ask.slay;
       q = { type: 'slay', least: tier, grade, n, count: 0, text: `Slay ${slayWords(n, tier, grade)}` };
@@ -253,7 +325,9 @@ export class Guild {
       const [item, n] = ask.fetch[(roll(2) * ask.fetch.length) | 0];
       q = { type: 'fetch', item, n, text: `Bring ${n} ${ITEMS[item].name.toLowerCase()} to any guild board` };
     }
-    return { ...base, ...q, coins: Math.round(RANK[rank].purse * COINS[q.type]), xp: levelShare(g, rank, SHARE[q.type]) };
+    const built = { ...base, ...q, coins: Math.round(RANK[rank].purse * COINS[q.type]), xp: levelShare(g, rank, SHARE[q.type]) };
+    if (isMythicGuildQuest(built)) built.mythicQuest = true;
+    return built;
   }
 
   // A hunt from a place: a wanderer at a lair, or a great creature in its territory (and failing that,
@@ -301,15 +375,38 @@ export class Guild {
     return true;
   }
 
-  // A guild quest is finished: merit, coins and experience.
+  /**
+   * Pays out a completed guild quest, awarding merit, Mythical promotion progress, coins, XP,
+   * and a `mythic_relic` quest drop whenever a Mythical-tier (or above) guild contract is completed.
+   *
+   * How: Increments `this.done`, adds rank merit via `meritFor(q.rank)`, tracks `mythicMerit` when
+   * the next rank requires Mythical quests, grants coins/XP, and calls `g.give('mythic_relic', 1)`
+   * whenever `isMythicGuildQuest(q)` is true (regardless of whether the player is already Rank EX).
+   * Why: Provides a reliable, repeatable Mythical quest drop source required to craft `infinite_bag`
+   * without affecting players who already own or wear an Infinite bag.
+   * Benefits:
+   * - Ties Infinite bag crafting progression directly to Mythical-tier guild quests.
+   * - Continues dropping `mythic_relic` even at Rank EX so late-game players can always craft bags.
+   * - Surfaces the drop clearly in the completion toast.
+   *
+   * @param {Object} q - Completed guild quest descriptor.
+   */
   finished(q) {
     const g = this.game;
     this.done++;
     const merit = this.meritFor(q.rank);
     this.merit += merit;
+    const isMythic = isMythicGuildQuest(q);
+    const mythic = merit > 0 && isMythic && (RANK[this.next]?.mythicQuests ?? 0) > 0;
+    if (mythic) this.mythicMerit++;
     g.give('coin', q.coins);
+    if (isMythic) g.give('mythic_relic', 1);
     g.gainXp(q.xp);
-    g.toast(`Guild quest done (rank ${q.rank}): ${q.coins} coins${merit ? `, +${merit} toward rank ${this.next ?? this.rank}` : ''}`);
+    const notes = [];
+    if (merit) notes.push(`+${merit} toward rank ${this.next ?? this.rank}`);
+    if (mythic) notes.push(`+1 Mythical quest (${this.mythicMerit}/${RANK[this.next].mythicQuests})`);
+    if (isMythic) notes.push(`+1 ${ITEMS.mythic_relic.name}`);
+    g.toast(`Guild quest done (rank ${q.rank}): ${q.coins} coins${notes.length ? ', ' + notes.join(', ') : ''}`);
   }
 }
 

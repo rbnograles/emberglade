@@ -3,7 +3,7 @@ import { OUTFITS, RARITIES } from '../game/outfits.js';
 import { setView } from './set-view.js';
 import { badgeURL } from './set-badges.js';
 import { STATS, MAX_LEVEL, xpToNext, HEALTH_PER_POINT } from '../game/progress.js';
-import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
+import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, QUEST_ARTS, QUEST_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost } from '../game/skilltree.js';
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS } from './skillbar.js';
 import { settings, keyName } from '../settings.js';
@@ -257,9 +257,11 @@ export class Sheet {
     // Invocations are learned with points; the Rank and EX arts come with the guild's ranks.
     const invSpent = INVOCATIONS.reduce((s, n) => s + pr.rank(n.id) * n.cost, 0);
     const invCan = INVOCATIONS.some((n) => pr.canLearn(n.id));
+    const questUnlocked = QUEST_ARTS.filter((n) => pr.has(n.id)).length;
     const artTabs = el('nav', 'art-tabs');
     for (const [id, b, sub, can] of [
       ['invocations', INVOCATIONS_BRANCH, invSpent ? `${invSpent} pts spent` : 'Learned with points', invCan],
+      ['quest_arts', QUEST_BRANCH, `${questUnlocked} / ${QUEST_ARTS.length} unlocked`, false],
       ['rank_arts', RANK_BRANCH, pr.hasGuildRank('S') ? `Guild rank ${pr.guildRank}` : 'Ranks S · SS · SSS', false],
       ['ex', EX_BRANCH, pr.arts ? 'Granted' : 'Guild rank EX', false],
     ]) {
@@ -287,6 +289,13 @@ export class Sheet {
         });
       }
       return void this.artsPage(body, INVOCATIONS_BRANCH, `${invSpent} point${invSpent === 1 ? '' : 's'} spent here`, groups);
+    }
+    if (this.branch === 'quest_arts') {
+      const groups = QUEST_ARTS.map((art) => ({
+        title: art.questPath ?? 'Progression Path', sub: 'Free · permanent unlock',
+        open: pr.has(art.id), lock: `Complete ${art.questPath ?? 'its Progression Path step'}`, nodes: [art],
+      }));
+      return void this.artsPage(body, QUEST_BRANCH, `${questUnlocked} of ${QUEST_ARTS.length} Relic Arts unlocked`, groups);
     }
     if (this.branch === 'rank_arts') {
       const groups = [['S', 300], ['SS', 500], ['SSS', 800]].map(([rank, lv]) => ({
@@ -371,7 +380,12 @@ export class Sheet {
     if (node.active) card.append(el('small', 'cost', activeCost(node, Math.max(1, rank))));
     const foot = el('div', 'skill-foot');
     const needRank = node.grantedRank ?? 'EX';
-    const learn = el('button', 'learn', node.granted ? (rank ? `Granted by rank ${needRank}` : `Rise to guild rank ${needRank}`) : rank >= node.ranks ? 'Mastered' : why || `${rank ? 'Raise' : 'Learn'} · ${node.cost} pt${node.cost === 1 ? '' : 's'}`);
+    const learnLabel = node.questArt
+      ? (rank ? 'Unlocked' : `Complete ${node.questPath ?? 'Path'}`)
+      : node.granted
+        ? (rank ? `Granted by rank ${needRank}` : `Rise to guild rank ${needRank}`)
+        : rank >= node.ranks ? 'Mastered' : why || `${rank ? 'Raise' : 'Learn'} · ${node.cost} pt${node.cost === 1 ? '' : 's'}`;
+    const learn = el('button', 'learn', learnLabel);
     learn.disabled = !!why;
     learn.addEventListener('click', () => g.learnSkill(node.id));
     foot.append(learn);

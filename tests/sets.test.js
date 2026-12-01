@@ -185,20 +185,24 @@ describe('set presentation', () => {
 });
 
 describe('rank sets', () => {
-  it('give one set of six for every promotion from E to EX, never crafted, each above the last', async () => {
+  it('give one set of six for every promotion from E to EX, locked until received, each above the last', async () => {
     const { RANK_SETS, rankSetPieces } = await import('../src/game/armour.js');
     const { RANKS } = await import('../src/game/guild.js');
     const { RECIPES } = await import('../src/game/crafting.js');
     const { SETS } = await import('../src/game/sets.js');
+    const fresh = newGame();
     expect(RANK_SETS.map((s) => s.rank)).toEqual(RANKS.slice(1));
     expect(rankSetPieces('F')).toEqual([]);
-    const crafted = new Set(RECIPES.map((r) => r.out));
+    const byOut = new Map(RECIPES.map((r) => [r.out, r]));
     RANK_SETS.forEach((s, i) => {
       const pieces = rankSetPieces(s.rank);
       expect(pieces).toHaveLength(6);
       for (const id of pieces) {
         expect(ITEMS[id].rankSet).toBe(s.rank);
-        expect(crafted.has(id), id).toBe(false);
+        const recipe = byOut.get(id);
+        expect(recipe, id).toBeTruthy();
+        expect(recipe.rankSet, id).toBe(s.rank);
+        expect(fresh.knowsRecipe(recipe), id).toBe(false);
       }
       // flight from S up, and nowhere below it
       expect(!!SETS[s.id].full.passive.fly, s.rank).toBe(i >= RANKS.indexOf('S') - 1);
@@ -208,8 +212,12 @@ describe('rank sets', () => {
         expect(s.full.value).toBeGreaterThanOrEqual(RANK_SETS[i - 1].full.value);
       }
     });
-    // every family has its arm, leg and shoulder pieces too, and they are crafted
-    for (const id of Object.keys(ITEMS).filter((k) => ['arms', 'legs', 'shoulders'].includes(ITEMS[k].armor) && !ITEMS[k].rankSet)) expect(crafted.has(id), id).toBe(true);
+    // every family has its arm, leg and shoulder pieces too, and they are crafted and known from the start
+    for (const id of Object.keys(ITEMS).filter((k) => ['arms', 'legs', 'shoulders'].includes(ITEMS[k].armor) && !ITEMS[k].rankSet)) {
+      const recipe = byOut.get(id);
+      expect(recipe, id).toBeTruthy();
+      expect(fresh.knowsRecipe(recipe), id).toBe(true);
+    }
   });
 
   it('let the wearer of a full S-or-above set fly: jump again in the air, climb, hover, sink and land', async () => {

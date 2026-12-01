@@ -593,6 +593,14 @@ export function buildItemModels(world) {
   m.set('sss_celestial_staff', staffVox(0x2a0814, 0xff3a6a, 0xfff2a8, 0xffffff));
   m.set('ex_blade', bladeVox(0xf2c94c, 0xf4d8ff, 0xf4d8ff, 0xffffff));
   m.set('ex_staff', staffVox(0xf2c94c, 0xf4d8ff, 0xc890ff, 0xffffff));
+  // Craftable OP Relic Tools & Mythic Apex Weapons
+  m.set('vein_breaker', new Vox().box(1, 0, 1, 1, 11, 1, 0x4a2a1a).box(-3, 11, 1, 5, 12, 1, 0x7fe9f5).box(-4, 10, 1, -3, 11, 1, 0xff8a3a).box(5, 10, 1, 6, 11, 1, 0xff8a3a).box(0, 11, 0, 2, 13, 2, 0xf2c94c).set(1, 14, 1, 0xffffff).build(0.1));
+  m.set('world_feller', new Vox().box(1, 0, 1, 1, 12, 1, 0x4a2a1a).box(2, 9, 1, 5, 13, 1, 0xff7a2a).box(5, 8, 1, 6, 14, 1, 0xffd24a).box(-2, 10, 1, 0, 12, 1, 0xf2c94c).box(0, 10, 0, 2, 12, 2, 0x3a3f46).build(0.1));
+  m.set('harvest_scythe', new Vox().box(1, 0, 1, 1, 13, 1, 0x5c3a20).box(1, 13, 1, 6, 14, 1, 0xdfe6ee).box(5, 11, 1, 7, 13, 1, 0x7fe9f5).set(7, 10, 1, 0xffffff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).build(0.1));
+  m.set('dawnbreaker_blade', new Vox().box(1, 0, 1, 1, 3, 1, 0x4a2a1a).box(-2, 4, 1, 4, 4, 1, 0xf2c94c).box(0, 5, 1, 2, 15, 1, 0xff8a3a).box(1, 6, 1, 1, 16, 1, 0xfff2a8).set(1, 17, 1, 0xffffff).build(0.1));
+  m.set('astral_weaver_staff', staffVox(0x2a1e3d, 0x7fe9f5, 0x9a7cf0, 0xffffff));
+  m.set('starfall_bow', new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x9a7cf0).box(2, 3, 0, 3, 5, 0, 0x7fe9f5).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0x7fe9f5).box(1, 12, 0, 2, 13, 0, 0x9a7cf0).set(3, 7, 1, 0xffffff).build(0.1));
+  m.set('titan_crusher', new Vox().box(1, 0, 1, 1, 11, 1, 0x3a3f46).box(-2, 11, 0, 4, 15, 2, 0x9a7cf0).box(-3, 12, 0, -2, 14, 2, 0xf2c94c).box(4, 12, 0, 5, 14, 2, 0xf2c94c).box(0, 12, -1, 2, 14, 3, 0x7fe9f5).set(1, 16, 1, 0xffffff).build(0.1));
   m.set('rime_pickaxe', pickaxe(0x90d7e8));
   m.set('coin', gladeCoin());
   // animal goods and what creatures drop
@@ -606,6 +614,14 @@ export function buildItemModels(world) {
   m.set('brute_tusk', new Vox().box(0, 0, 0, 1, 1, 1, 0x634857).box(0, 2, 0, 1, 4, 0, 0xf3e6cc).box(1, 5, 0, 1, 7, 0, 0xf3e6cc).set(2, 8, 0, 0xfff6e3).build(0.1));
   m.set('venom_sac', new Vox().blob(0, 2, 0, 2.3, 2.4, 2.1, mix([0x6aa84f, 0x8be06a, 0x5a9440], 91), 0.1, 91).box(0, 4, 0, 0, 5, 0, 0x436a30).set(-1, 1, 2, 0xd8ffb0).build(0.1));
   m.set('golem_core', new Vox().blob(0, 2.2, 0, 2.4, 2.2, 2.4, mix([0x8b9098, 0x9a9fa6], 92), 0.1, 92).box(-1, 2, 2, 0, 3, 2, 0x7ff0ff).set(0, 4, 0, 0x7ff0ff).build(0.1));
+  // Mythic relic: faceted royal-violet crystal bound in gold rings, dropped by Mythical quests
+  m.set('mythic_relic', new Vox()
+    .box(-1, 1, -1, 1, 5, 1, 0x8a5ad9)
+    .box(0, 0, 0, 0, 6, 0, 0xd8b4ff)
+    .box(-2, 2, 0, 2, 4, 0, 0xf2c94c)
+    .box(0, 2, -2, 0, 4, 2, 0xf2c94c)
+    .set(0, 3, 2, 0xfff3c4).set(0, 3, -2, 0xfff3c4).set(2, 3, 0, 0xfff3c4).set(-2, 3, 0, 0xfff3c4)
+    .build(0.1));
   m.set('snapper_fang', new Vox().box(0, 0, 0, 2, 1, 1, 0x2f5f6a).box(0, 2, 0, 1, 4, 0, 0xe6ecef).box(0, 5, 0, 0, 7, 0, 0xffffff).build(0.1));
   m.set('ember_axe', axe(0xff9845));
   m.set('diving_mask', new Vox().box(0, 0, 0, 6, 3, 0, 0x2b2b33).box(1, 1, 0, 2, 2, 0, 0x6fc3e8).box(4, 1, 0, 5, 2, 0, 0x6fc3e8).box(-1, 1, 1, -1, 2, 3, 0x2b2b33).box(7, 1, 1, 7, 2, 3, 0x2b2b33).build(0.1));

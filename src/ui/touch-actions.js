@@ -19,6 +19,83 @@ export function needAction(game) {
 
 export const NEED_LABEL = { eat: 'Eat', drink: 'Drink' };
 
+const ACTION_ICONS = {
+  attack: '<path d="M14.5 4.5l5 5L9 20H4v-5L14.5 4.5zM13 6l5 5"/>',
+  chop: '<path d="M14 4l6 6-4 4-6-6 4-4zM4 20l8-8"/>',
+  mine: '<path d="M4 20L15 9M11 4c3.5 0 6.5 2 8.5 5l-2 2c-1.5-2-3.5-3.5-6.5-3.5V4z"/>',
+  drink: '<path d="M12 3.5C12 3.5 6.5 10 6.5 14a5.5 5.5 0 0 0 11 0c0-4-5.5-10.5-5.5-10.5z"/>',
+  eat: '<path d="M12 7c3.5 0 6 2.4 6 6.2S15.5 20 12 20s-6-2.6-6-6.8S8.5 7 12 7zM12 7c0-2 1.4-3.5 3.5-3.5"/>',
+  pick: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>',
+  place: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
+  wear: '<path d="M8 4l4 2 4-2 4 3-2 4-2-1v10H8V10l-2 1-2-4 4-3z"/>',
+  use: '<path d="M9 11V6a1.5 1.5 0 0 1 3 0v4m0-2a1.5 1.5 0 0 1 3 0v2m0-1a1.5 1.5 0 0 1 3 0v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6v-3a1.5 1.5 0 0 1 3 0"/>',
+  jump: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  run: '<path d="M5 7l5 5-5 5M13 7l5 5-5 5"/>',
+  dive: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l2.8-2.8a4.5 4.5 0 0 1-6.2 6.2L7 20l-3-3 7.3-7.3a4.5 4.5 0 0 1 6.2-6.2l-2.8 2.8z"/>',
+};
+
+/**
+ * Resolves a dynamic touch action button label (e.g. "Drink", "Jump", "Chop", "Use") into a
+ * crisp 24×24 line-art SVG icon string.
+ *
+ * How: Matches the lowercase verb against categorized action keywords (combat, gathering, survival,
+ * placement, movement, and interaction) and returns the corresponding `<svg>` markup.
+ * Why: Text-only round touch buttons take longer to scan mid-combat than icon + label buttons.
+ * Benefits:
+ * - Instant visual recognition for every context-sensitive touch action without cluttering the pad.
+ * - Automatically adapts as buttons change context (e.g. Run → Dive, Tool → Chop / Attack / Drink).
+ *
+ * @param {string} verb - Current button label displayed on the touch pad.
+ * @returns {string} Inline SVG markup for the action icon.
+ */
+export function actionIconSvg(verb) {
+  const v = String(verb || '').toLowerCase();
+  let key = 'tool';
+  if (/attack|strike|shoot|fire|cannon|cast/.test(v)) key = 'attack';
+  else if (/chop/.test(v)) key = 'chop';
+  else if (/mine|dig|till|restore/.test(v)) key = 'mine';
+  else if (/drink|water/.test(v)) key = 'drink';
+  else if (/eat/.test(v)) key = 'eat';
+  else if (/pick|gather|harvest|take/.test(v)) key = 'pick';
+  else if (/place|lay|roof|set|plant|launch|park/.test(v)) key = 'place';
+  else if (/wear/.test(v)) key = 'wear';
+  else if (/jump|up|rise|climb/.test(v)) key = 'jump';
+  else if (/run|sprint/.test(v)) key = 'run';
+  else if (/dive|sink/.test(v)) key = 'dive';
+  else if (/use|open|talk|trade|board|leave|get off|get out|sleep|rest|craft|read/.test(v)) key = 'use';
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${ACTION_ICONS[key]}</svg>`;
+}
+
+/**
+ * Updates a mobile `.touch-pad` action button's icon and label only when its verb actually changes.
+ *
+ * How: Compares `btn.dataset.verb` with `verb` to skip redundant DOM writes on every frame, then
+ * updates the inner `.act-ic` SVG and `.act-lbl` text (creating them if absent).
+ * Why: `main.js` refreshes touch action labels inside the animation loop; naive `textContent` assignment
+ * would wipe out button icons and cause unnecessary layout churn.
+ * Benefits:
+ * - Preserves icon + text layout across dynamic verb changes on every frame.
+ * - Zero DOM thrashing when the current action verb is unchanged.
+ *
+ * @param {HTMLElement|null} btn - Target `.touch-pad` button element.
+ * @param {string} verb - New action label to display.
+ * @returns {void}
+ */
+export function setTouchActionButton(btn, verb) {
+  if (!btn || btn.dataset.verb === verb) return;
+  btn.dataset.verb = verb;
+  let ic = btn.querySelector('.act-ic');
+  let lbl = btn.querySelector('.act-lbl');
+  if (!ic || !lbl) {
+    btn.innerHTML = '<span class="act-ic" aria-hidden="true"></span><b class="act-lbl"></b>';
+    ic = btn.querySelector('.act-ic');
+    lbl = btn.querySelector('.act-lbl');
+  }
+  ic.innerHTML = actionIconSvg(verb);
+  lbl.textContent = verb;
+}
+
 // Where the watering can goes on a touch screen, which has no cursor: { x, z } of soil, or
 // { x, z, water: true } of water to fill it from; null when there is neither. Dry crops come first,
 // then other dry soil, then wet. An empty can goes to the water, and so does one that is not full

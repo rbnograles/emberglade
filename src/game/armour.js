@@ -1,14 +1,18 @@
 /**
  * Armour extensions beyond head, body, and feet: arm, leg, and shoulder pieces for every craftable
- * family, plus the Adventurers' Guild's six-piece rank sets (awarded on promotion and never crafted).
+ * family, plus the Adventurers' Guild's six-piece rank sets (awarded on promotion and registered
+ * in the crafting menu once received so players can auto-equip and recraft them).
  *
- * How: Declares `LIMBS` (per-family arm, leg, and shoulder definitions with tier-scaled `uses` durability)
- * and `RANK_SETS` (E through EX promotion sets with `uses`), exporting `LIMB_PIECES`, `RANK_PIECES`,
- * `rankSetPieces()`, and `ARMOUR_ITEMS` for `items.js`, `sets.js`, and `render/armour-models.js`.
- * Why: Centralizes limb/shoulder gear and durability metadata in a pure data module with zero circular imports.
+ * How: Declares `LIMBS` (per-family arm, leg, and shoulder definitions with tier-scaled `uses` durability),
+ * `RANK_SETS` (E through EX promotion sets with `uses`), `RANK_ARMOR_RECIPES` (shaped 3x3 recrafting
+ * recipes gated by `rankSet`), and `unlockedRankArmor()`, exporting `LIMB_PIECES`, `RANK_PIECES`,
+ * `rankSetPieces()`, and `ARMOUR_ITEMS` for `items.js`, `crafting.js`, `sets.js`, and `render/armour-models.js`.
+ * Why: Centralizes limb/shoulder gear, Guild rank sets, recrafting blueprints, and durability metadata
+ * in a pure data module with zero circular imports.
  * Benefits:
- * - Every craftable and rank gear set shares one source of truth for shoulder plates, stats, defense, and durability.
+ * - Every craftable and rank gear set shares one source of truth for pieces, stats, defense, durability, and recrafting recipes.
  * - Guarantees old save slot indices stay stable while expanding sets from 5 to 6 pieces.
+ * - Lets players recover broken or lost Guild rank armor pieces once earned, without spoiling locked ranks.
  */
 
 // [family, armId, armName, legId, legName, shoulderId, shoulderName, armStat, legStat, shoulderStat, tier, armDef, legDef, shoulderDef, colour, extra]
@@ -96,7 +100,108 @@ export const rankSetPieces = (rank) => (RANK_SET[rank] ? RANK_PIECES.map(([, end
 
 const rankItems = Object.fromEntries(RANK_SETS.flatMap((s) => RANK_PIECES.map(([slot, end, word]) => [rankPieceId(s, end), {
   name: `${s.name} ${word}`, armor: slot, stat: RANK_STATS[slot], tier: s.tier, def: s.def, uses: RANK_USES[s.rank], color: s.colour, stack: 1, rankSet: s.rank,
-  hint: `RMB: wear. Given by the Adventurers' Guild on promotion to rank ${s.rank}`,
+  hint: `RMB: wear. Awarded at Adventurers' Guild rank ${s.rank}; registered for recrafting once received`,
 }])));
+
+/**
+ * Per-rank legend-key triplets `[plate, trim, crest]` used to generate distinct shaped 3x3 recrafting
+ * recipes for each Adventurers' Guild rank armor set (E through EX).
+ *
+ * How: Maps each rank key to three distinct single-character crafting legend codes matching materials
+ * from `crafting.js` (`C` copper, `I` iron, `S` silver, `G` gold, `D` diamond, `M` starmetal,
+ * `L` leather, `P` pearl, `X` crystal, `A` feather, `B` bone, `N` gloom shard, `E` emberglass, `U` golem core).
+ * Why: Giving every rank a unique `(plate, trim, crest)` trio guarantees zero crafting-grid collisions
+ * with standard armor sets or other rank sets while matching each rank's visual lore and material tier.
+ * Benefits:
+ * - Keeps all 54 Guild rank armor recipes deterministic, balanced by rank progression, and 3x3 grid-valid.
+ * - Single lookup table makes balancing material costs straightforward without duplicating 54 pattern literals.
+ */
+const RANK_RECIPE_KEYS = Object.freeze({
+  E: ['C', 'L', 'A'], // Fledgling: copper plate, leather trim, feather crest
+  D: ['I', 'L', 'B'], // Pathfinder: iron plate, leather trim, bone crest
+  C: ['I', 'S', 'X'], // Vanguard: iron plate, silver trim, crystal crest
+  B: ['S', 'G', 'N'], // Nightwarden: silver plate, gold trim, gloom shard crest
+  A: ['G', 'I', 'E'], // Champion: gold plate, iron trim, emberglass crest
+  S: ['G', 'P', 'A'], // Paragon: winged gold plate, pearl trim, feather crest
+  SS: ['D', 'G', 'E'], // Exalted: diamond plate, gold trim, emberglass crest
+  SSS: ['M', 'G', 'U'], // Mythbound: starmetal plate, gold trim, golem core crest
+  EX: ['M', 'D', 'P'], // Transcendent: starmetal plate, diamond trim, pearl crest
+});
+
+/**
+ * Builds the shaped 3x3 crafting pattern for one piece of a Guild rank armor set.
+ *
+ * How: Substitutes the rank's `[plate, trim, crest]` legend codes into six piece-specific armor silhouettes
+ * (`helm`, `pauldrons`, `cuirass`, `vambraces`, `greaves`, `sabatons`) that all fit within the 3x3 workbench grid.
+ * Why: Distinct silhouettes prevent any two pieces of the same rank set from sharing a grid arrangement
+ * and prevent overlap with standard single-metal armor recipes.
+ * Benefits:
+ * - Every generated recipe uniquely round-trips through `matchRecipe(layout(r), stations)`.
+ * - Preserves intuitive armor shapes in the crafting grid.
+ *
+ * @param {string} end - Piece suffix from `RANK_PIECES` (`'helm' | 'pauldrons' | 'cuirass' | 'vambraces' | 'greaves' | 'sabatons'`).
+ * @param {string} p - Plate material legend code.
+ * @param {string} t - Trim material legend code.
+ * @param {string} r - Crest material legend code.
+ * @returns {string[]} Shaped pattern rows for `crafting.js`.
+ */
+function rankPiecePattern(end, p, t, r) {
+  switch (end) {
+    case 'helm': return [`${t}${p}${t}`, `${p}${r}${p}`];
+    case 'pauldrons': return [`${p}${r}${p}`, `${t}.${t}`];
+    case 'cuirass': return [`${p}.${p}`, `${p}${r}${p}`, `${t}${p}${t}`];
+    case 'vambraces': return [`${p}.${p}`, `${t}.${t}`, `.${r}.`];
+    case 'greaves': return [`${p}${r}${p}`, `${p}.${p}`, `${t}.${t}`];
+    case 'sabatons': return [`${t}.${t}`, `${p}${r}${p}`];
+    default: return [`${p}${r}${p}`];
+  }
+}
+
+/**
+ * Complete list of recrafting recipes for all nine Adventurers' Guild rank armor sets (54 pieces).
+ *
+ * How: Maps each entry of `RANK_SETS` and `RANK_PIECES` to a workbench recipe tagged with `rankSet: s.rank`
+ * so `Game.knowsRecipe()` hides it until the player receives armor from that rank.
+ * Why: Allows players to register Guild rank armor into the Crafting -> Armor menu once received,
+ * unlocking both 1-click set auto-equipping and piece recrafting if durability breaks or gear is lost.
+ * Benefits:
+ * - Reuses the existing `knowsRecipe()` gating architecture alongside keeper carvings.
+ * - Automatically stays in sync if rank sets or pieces change in `RANK_SETS`.
+ */
+export const RANK_ARMOR_RECIPES = Object.freeze(
+  RANK_SETS.flatMap((s) => {
+    const [p, t, r] = RANK_RECIPE_KEYS[s.rank];
+    return RANK_PIECES.map(([, end]) => Object.freeze({
+      out: rankPieceId(s, end),
+      n: 1,
+      station: 'workbench',
+      rankSet: s.rank,
+      pattern: Object.freeze(rankPiecePattern(end, p, t, r)),
+    }));
+  }),
+);
+
+/**
+ * Normalizes a saved collection of unlocked Guild rank armor keys into a validated `Set<string>`.
+ *
+ * How: Filters any iterable input down to rank strings that exist in `RANK_SET` (`'E'` through `'EX'`),
+ * safely returning an empty `Set` when missing or malformed.
+ * Why: Mirrors `unlockedOutfits()` in `outfits.js` so save deserialization never throws or retains
+ * invalid rank keys across game updates.
+ * Benefits:
+ * - Resilient backward- and forward-compatible save loading.
+ * - Pure helper directly testable in Vitest.
+ *
+ * @param {Iterable<string>|null|undefined} saved - Raw saved rank keys from `save.unlockedRankArmor`.
+ * @returns {Set<string>} Validated set of unlocked Guild rank keys.
+ */
+export function unlockedRankArmor(saved) {
+  const out = new Set();
+  if (!saved || typeof saved[Symbol.iterator] !== 'function') return out;
+  for (const rank of saved) {
+    if (typeof rank === 'string' && Object.hasOwn(RANK_SET, rank)) out.add(rank);
+  }
+  return out;
+}
 
 export const ARMOUR_ITEMS = Object.freeze({ ...limbItems, ...rankItems });

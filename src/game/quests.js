@@ -43,6 +43,7 @@ const SLAY = { guard: 0.6, hunter: 0.35 };
 const HUNT = { guard: 0.35, hunter: 0.32 }, HUNT_ANY = 0.14;
 const LAIR_NEAR = 70, LAIR_FAR = 170; // tiles from the village to the lair
 const TERRITORY_FAR = 400; // tiles: a great hunt may send you to a territory this far from the village
+const APEX_REGION_RADIUS = 1600; // tiles around heatCentre: covers the volcanic/ashlands region where Abomination/Absolute territories live
 const TRAIL_FOUND = 10; // tiles: a trail is found on coming this close to its mark
 const CHAIN_FROM = ['legendary', 3]; // a hunt is a great hunt (a chain of jobs) from Legendary III up
 // the tiers a villager trusts a hunter with, one step for every two jobs done: not Mythical, whose
@@ -180,7 +181,15 @@ export class Quests {
     const ter = this.game.territories;
     const near = ter.near(v.home.x, v.home.z, TERRITORY_FAR)
       .filter((t) => !t.sea && ter.alive(t) && Math.hypot(t.x - v.home.x, t.z - v.home.z) >= LAIR_NEAR);
-    const same = near.filter((t) => (above ? TIERS.indexOf(t.tier) <= TIERS.indexOf(above) : t.tier === want) && atOrAbove(t.kind, t.tier, want, grade));
+    const matchWant = (pool) => pool.filter((t) => (above ? TIERS.indexOf(t.tier) <= TIERS.indexOf(above) : t.tier === want) && atOrAbove(t.kind, t.tier, want, grade));
+    let same = matchWant(near);
+    // Abomination & Absolute territories are capped to endgame Ashlands/Volcano regions; look inside the volcanic region for veteran hunters
+    if (!same.length && (want === 'abomination' || want === 'absolute') && this.game.gen.heatCentre) {
+      const hc = this.game.gen.heatCentre;
+      const endgame = ter.near(hc.x, hc.z, APEX_REGION_RADIUS)
+        .filter((t) => !t.sea && ter.alive(t) && Math.hypot(t.x - v.home.x, t.z - v.home.z) >= LAIR_NEAR);
+      same = matchWant(endgame);
+    }
     // and none far above the hunter, when there is one nearer their level (see withinReach)
     const list = withinReach(same.length || exact ? same : near.filter((t) => TIERS.indexOf(t.tier) <= TIERS.indexOf(want)), this.game.progress.level);
     if (!list.length) return null;
@@ -209,7 +218,14 @@ export class Quests {
     };
     const along = (k, side) => {
       const dx = hunt.x - v.home.x, dz = hunt.z - v.home.z, len = Math.hypot(dx, dz) || 1;
-      return ground(v.home.x + dx * k - (dz / len) * side, v.home.z + dz * k + (dx / len) * side);
+      for (const frac of [k, 0.85, 0.92, 0.97, 1]) {
+        const px = v.home.x + dx * frac - (dz / len) * (frac === 1 ? 0 : side);
+        const pz = v.home.z + dz * frac + (dx / len) * (frac === 1 ? 0 : side);
+        const pt = ground(px, pz);
+        const t = g.gen.tile(Math.floor(pt[0]), Math.floor(pt[1]));
+        if (!t.water && !t.lava) return pt;
+      }
+      return [hunt.x, hunt.z];
     };
     const [sx, sz] = along(0.55, (roll(10) - 0.5) * 50);
     const [bait, n] = Object.entries(ENHANCEMENTS[spec.weak].cost)[0];
@@ -227,7 +243,22 @@ export class Quests {
       steps.push({ type: 'track', n: 1, count: 0, x: ax, z: az, text: `The way is open. Follow the ${hunt.name}'s trail to the last mark before its lair` });
     }
     steps.push({ type: 'hunt', kind: hunt.kind, name: hunt.name, n: 1, count: 0, x: hunt.x, z: hunt.z, territory: hunt.territory, text: `Now face the ${hunt.name} (${tierName(hunt.kind, hunt.tier)}) in its territory, marked on your map` });
-    const reward = top ? ['infinite_bag', 1] : ['golem_core', 1];
+    /**
+     * Resolves the bonus item drop for a completed Great Hunt chain based on target tier.
+     *
+     * How: Absolute-tier hunts award `infinite_bag`, Mythical/Abomination hunts award
+     * `mythic_relic` (the Mythical quest drop required to craft `infinite_bag`), and
+     * Legendary hunts award `golem_core`.
+     * Why: Ensures both villager Great Mythical Hunts and Guild Mythical quests drop
+     * `mythic_relic` while preserving existing Legendary and Absolute rewards.
+     * Benefits:
+     * - Gives solo explorers and guild hunters alike a clear Mythical quest path to `mythic_relic`.
+     */
+    const reward = top
+      ? ['infinite_bag', 1]
+      : (hunt.tier === 'mythical' || hunt.tier === 'abomination')
+        ? ['mythic_relic', 1]
+        : ['golem_core', 1];
     return {
       ...steps[0], title: `The great hunt for the ${hunt.name}`, tier: hunt.tier, target: hunt.kind,
       coins: Math.round(hunt.coins * 1.5), xp: Math.round(hunt.xp * 1.5), bonus: reward, chain: { at: 0, steps },
@@ -505,6 +536,7 @@ export class Quests {
     }
     g.emit('inv');
     g.emit('quest', { quest: q, state: 'done' });
+    g.questlines?.jobDone();
   }
 
   get total() { return Object.values(this.done).reduce((sum, n) => sum + n, 0); }

@@ -7,8 +7,9 @@ import { MAX_RAID_BREAKS } from './raids.js';
 import { OBJECTS } from '../world/objects.js';
 import { TOP_LEVEL } from '../world/worldstate.js';
 import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, SMASH_HITS, GIANT_REACH_HEIGHT } from './giants.js';
+import { BREAKOUT_GUIDE_ID } from './guide.js';
 
-export { SMASH_HITS };
+export { SMASH_HITS, BREAKOUT_GUIDE_ID };
 
 // The monthly breakout. The great creatures keep to their territories, held there by a field that
 // weakens once a month. Three days before it gives way the world is warned: which creature will break
@@ -70,6 +71,7 @@ export class Disasters {
   constructor(game, saved) {
     this.game = game;
     this.next = Number.isFinite(saved?.next) ? saved.next : Math.max(FIRST_DISASTER, game.day + 1);
+    this.stopped = Number.isInteger(saved?.stopped) && saved.stopped >= 0 ? saved.stopped : 0;
     // the one the world has been warned of
     const c = saved?.coming;
     this.coming = great(c) && finite(c.day, c.x, c.z) ? { ...c, from: { ...c.from } } : null;
@@ -93,7 +95,7 @@ export class Disasters {
   toJSON() {
     const e = this.current && this.creature();
     if (e && e.hp > 0) Object.assign(this.current, { hp: e.hp, x: e.x, z: e.z });
-    return { next: this.next, coming: this.coming, current: this.current, ruins: this.ruins };
+    return { next: this.next, stopped: this.stopped, coming: this.coming, current: this.current, ruins: this.ruins };
   }
 
   settlement(key) {
@@ -265,7 +267,9 @@ export class Disasters {
     const t = g.territories.byKey(c.territory), castle = this.settlement(c.place);
     if (!t || !castle) return null;
     if (!g.territories.alive(t)) {
+      this.stopped++;
       g.herald(`With the ${c.name} slain, the field round its territory holds. ${c.placeName} is safe this month`);
+      g.emit('disaster', { state: 'prevented', disaster: c });
       return null;
     }
     const stops = this.route(t, castle), max = ENEMY_KINDS[t.kind].hp, hp = Math.min(max, g.territories.wounds[t.key] ?? max);
@@ -393,22 +397,101 @@ export class Disasters {
     g.raids?.recordBreak(1, 'disaster');
   }
 
-  // A sentence for the HUD's list, { what, state }, while one is coming or on the march; or null. Where
-  // it is is told from the player: how far, and which way.
+  /**
+   * Builds the persistent HUD "Creature Breakout" big-quest row summarizing active breakouts,
+   * 3-day warnings, or the countdown until the next monthly barrier weakening.
+   *
+   * How: Evaluates `this.current`, `this.coming`, or `this.next` against `game.day`, returning
+   * `{ who, what, state, danger, trackable }`. Returns `null` only when enemies are disabled or
+   * the world has already crumbled (`raids.crumbled` / `raids.gameOver`).
+   * Why: Previously `hudLine()` returned `null` for ~23+ days of every 30-day cycle, leaving
+   * players with no persistent quest visibility, countdown, or progress tracking for Legendary and
+   * higher creature breakouts.
+   * Benefits:
+   * - Surfaces the monthly creature breakout threat as a persistent big quest alongside The Twelve.
+   * - Separates active/imminent danger styling (`danger: true`) from the calm countdown (`danger: false`).
+   * - Exposes `trackable` so the HUD can center the map and attach a compass/waypoint guide.
+   *
+   * @returns {{ who: string, what: string, state: string, danger: boolean, trackable: boolean } | null} HUD row descriptor or `null`.
+   */
   hudLine() {
     const g = this.game, c = this.coming, d = this.current, p = g.player;
+    if (g.rules.enemies <= 0 || g.raids?.crumbled || g.raids?.gameOver) return null;
     const away = (x, z) => `${Math.round(Math.hypot(x - p.x, z - p.z))} m ${bearing(p.x, p.z, x, z)}`;
-    const count = ` (${g.raids?.breaks ?? 0}/${MAX_RAID_BREAKS} unprevented)`;
+    const breaks = g.raids?.breaks ?? 0;
+    const count = ` (${breaks}/${MAX_RAID_BREAKS} unprevented)`;
+    const stoppedTag = this.stopped > 0 ? ` · ${this.stopped} stopped` : '';
+    const who = `Creature Breakout${stoppedTag}`;
     if (d) {
       const s = d.stops[d.stop], at = d.stage === 'wreck', castle = d.stops.at(-1);
       const what = at && s.kind === 'village' ? `The ${d.name} is wrecking ${s.name} on its way to ${d.placeName}`
         : at ? `The ${d.name} is attacking ${d.placeName}` : `The ${d.name} is marching on ${d.placeName}${s.kind === 'village' ? `. ${s.name} lies in its path` : ''}`;
       const where = ` It is ${away(d.x, d.z)}${at && s.kind === 'castle' ? '' : `; ${d.placeName} is ${away(castle.x, castle.z)}`}.`;
       const left = this.daysLeft();
-      return { what: `${what}.${where} Stop it for a reward${count}`, state: left >= 1 ? `${Math.ceil(left)}d left` : 'last hours' };
+      return { who, what: `${what}.${where} Stop it for a reward${count}`, state: left >= 1 ? `${Math.ceil(left)}d left` : 'last hours', danger: true, trackable: true };
     }
-    if (c) return { what: `The ${c.name} will break loose ${Disasters.when(c.day - g.day)}, ${away(c.from.x, c.from.z)}, and march on ${c.placeName} (${away(c.x, c.z)}) for ${raidDays(c.kind)} days${count}`, state: c.day - g.day > 0 ? `in ${c.day - g.day}d` : 'tonight' };
-    return null;
+    if (c) {
+      return {
+        who,
+        what: `The ${c.name} will break loose ${Disasters.when(c.day - g.day)}, ${away(c.from.x, c.from.z)}, and march on ${c.placeName} (${away(c.x, c.z)}) for ${raidDays(c.kind)} days${count}`,
+        state: c.day - g.day > 0 ? `in ${c.day - g.day}d` : 'tonight',
+        danger: true,
+        trackable: true,
+      };
+    }
+    const days = Math.max(0, this.next - g.day);
+    return {
+      who,
+      what: `Great creatures break loose every ${BREAKOUT_EVERY} days. Stop them to protect the realm${count}`,
+      state: days > 0 ? `in ${days}d` : 'soon',
+      danger: false,
+      trackable: false,
+    };
+  }
+
+  /**
+   * Resolves a map/compass guide descriptor for the current breakout state so clicking the
+   * HUD "Creature Breakout" row centers the world map and enables live directional tracking.
+   *
+   * How: Computes distance and bearing from the player to the active rampaging creature (`current`)
+   * or the weakening territory (`coming`). When dormant between cycles, returns a non-positional
+   * summary card explaining the 30-day cycle and `MAX_RAID_BREAKS` stakes.
+   * Why: Gives players one-click map inspection and compass/waypoint guidance to intercept
+   * Legendary+ breakouts instead of searching blindly across the map.
+   * Benefits:
+   * - Reuses `BigMap.show()` and `Guide` seamlessly for both active threats and dormant info cards.
+   * - Updates dynamically as the giant marches when paired with `Guide.tick()`.
+   *
+   * @returns {{ name: string, note: string, x?: number, z?: number, distance?: number, way?: string, color?: string, arrive?: string } | null} Guide target or `null`.
+   */
+  guideSpot() {
+    const g = this.game, p = g.player;
+    if (g.rules.enemies <= 0 || g.raids?.crumbled || g.raids?.gameOver) return null;
+    const spotAt = (x, z, name, note, color, arrive) => ({
+      x,
+      z,
+      name,
+      note,
+      distance: Math.round(Math.hypot(x - p.x, z - p.z)),
+      way: bearing(p.x, p.z, x, z),
+      color,
+      arrive,
+    });
+    const d = this.current;
+    if (d) {
+      const s = d.stops[d.stop];
+      const doing = d.stage === 'wreck' ? `wrecking ${s.name}` : `marching on ${d.placeName}`;
+      return spotAt(d.x, d.z, d.name, `The ${d.name} is ${doing} (${Math.ceil(this.daysLeft())}d left). Slay it before its rampage ends.`, '#ff2a2a', `slay the ${d.name}`);
+    }
+    const c = this.coming;
+    if (c) {
+      return spotAt(c.from.x, c.from.z, `${c.name}'s territory`, `The ${c.name} breaks loose ${Disasters.when(c.day - g.day)} to march on ${c.placeName}. Slay it here before dusk to stop the breakout early.`, '#ff7a3a', `slay the ${c.name} before dusk`);
+    }
+    const days = Math.max(0, this.next - g.day);
+    return {
+      name: 'Creature Breakout',
+      note: `Every ${BREAKOUT_EVERY} days the field holding great creatures weakens and one breaks loose near you (next ${days > 0 ? `in ${days} day${days === 1 ? '' : 's'}` : 'soon'}). Stopping them protects castles and earns bounties; ${MAX_RAID_BREAKS} unprevented breakouts end the world.`,
+    };
   }
 
   // The standing piece of the place it is wrecking nearest to it, looked for afresh once a second.
@@ -586,6 +669,7 @@ export class Disasters {
       return;
     }
     const r = this.reward(!!e.byPlayer);
+    this.stopped++;
     if (e.byPlayer) g.toast(`You have saved ${d.placeName} from the ${d.name}! Its people thank you:${Disasters.thanks(r)}`);
     else g.toast(`The defenders of ${d.placeName} have brought down the ${d.name}${r ? `. For your part:${Disasters.thanks(r)}` : ''}`);
     this.finish();

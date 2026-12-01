@@ -1,0 +1,711 @@
+/**
+ * Parallel Progression Questlines ("Paths") for Emberglade: five distinct multi-step quest flows
+ * running alongside Hesper's main story and The Twelve.
+ *
+ * How: Defines `QUESTLINES` (five themed 6-step paths: Forge, Beast Hunter, Hearths, Arcanist, Vanguard)
+ * and the `Questlines` manager class attached to `Game` as `game.questlines`. Tracks incremental event
+ * counters (`counts`) alongside live game state (levels, regions walked, restored keepers, seals, guild rank,
+ * learned skills, and crafted/held items) so milestones complete smoothly both during live play and when
+ * retro-syncing existing saves.
+ * Why: Previously there was only one short 3-day prologue before throwing players at the 12 Mythical
+ * guardians with no structured way to power up. Multiple parallel paths let every playstyle (crafting,
+ * hunting, exploring, spellcasting, guild work) earn meaningful XP bursts, permanent stat/skill points,
+ * and overpowered Relic Arts along the climb from Lv 1 to Lv 940+.
+ * Benefits:
+ * - Breaks the single-quest bottleneck with 30 curated milestones across 5 parallel tracks.
+ * - Grants permanent stat points, skill points, coins, XP bursts, and quest-unlocked OP Relic Arts.
+ * - Fully persisted in save JSON with clean backwards-compatible upgrades for pre-existing saves.
+ */
+import { xpToNext } from './progress.js';
+import { rankIndex } from './guild.js';
+import { TIERS } from './mythics.js';
+import { NODE } from './skilltree.js';
+import { ITEMS } from './items.js';
+
+const COPPER_GEAR = ['copper_axe', 'copper_pickaxe', 'copper_sword', 'copper_helmet', 'copper_chestplate', 'copper_boots'];
+const IRON_GEAR = ['iron_axe', 'iron_pickaxe', 'iron_sword', 'iron_helmet', 'iron_chestplate', 'iron_boots', 'iron_bar'];
+const MID_GEAR = ['silver_sword', 'silver_pickaxe', 'gold_sword', 'gold_pickaxe', 'ember_pike', 'arcane_staff', 'frost_scepter', 'storm_staff', 'ember_staff', 'crossbow', 'arbalest'];
+const RELIC_TOOLS = ['vein_breaker', 'world_feller', 'harvest_scythe'];
+const HIGH_GEAR = ['diamond_sword', 'diamond_pickaxe', 'diamond_chestplate', 'starmetal_sword', 'starmetal_pickaxe', 'starmetal_chestplate', 'giantbane_staff', 'meteor_rod'];
+const MYTHIC_WEAPONS = ['dawnbreaker_blade', 'astral_weaver_staff', 'starfall_bow', 'titan_crusher'];
+const ARCANE_ITEMS = ['arcane_staff', 'frost_scepter', 'storm_staff', 'ember_staff', 'void_staff', 'giantbane_staff', 'meteor_rod', 'astral_weaver_staff'];
+
+/**
+ * Checks whether the player has ever held, currently carries, or recorded crafting any item in `ids`.
+ *
+ * @param {Object} game - Live `Game` instance.
+ * @param {string[]} ids - Item identifiers to check.
+ * @param {Record<string, number>} counts - Recorded questline counters.
+ * @param {string} counterKey - Optional counter key incremented on craft.
+ * @returns {number} 1 if satisfied, otherwise 0.
+ */
+const hasAnyItem = (game, ids, counts, counterKey = null) => {
+  if (counterKey && (counts[counterKey] ?? 0) > 0) return 1;
+  if (ids.some((id) => game.journal?.items?.has(id) || game.inv?.count(id) > 0 || game.armor?.slots?.some((s) => s?.id === id))) return 1;
+  return 0;
+};
+
+/**
+ * Counts how many distinct items in `ids` the player has ever held or currently owns.
+ *
+ * @param {Object} game - Live `Game` instance.
+ * @param {string[]} ids - Candidate item ids.
+ * @returns {number} Count of matched distinct items.
+ */
+const countOwnedItems = (game, ids) => ids.filter((id) => game.journal?.items?.has(id) || game.inv?.count(id) > 0 || game.armor?.slots?.some((s) => s?.id === id)).length;
+
+/**
+ * The five parallel progression questlines, each with 6 escalating milestones.
+ */
+export const QUESTLINES = Object.freeze([
+  {
+    id: 'forge',
+    name: 'Path of the Forge',
+    colour: '#f29f4b',
+    summary: 'Master smithing, craft overpowered Relic Tools, and forge Mythic Apex weapons.',
+    steps: [
+      {
+        id: 'forge_1',
+        title: 'Copper Foundations',
+        text: 'Craft any 2 copper tools, weapons, or armor pieces',
+        target: 2,
+        measure: (g) => Math.min(2, countOwnedItems(g, COPPER_GEAR)),
+        reward: { xpLevels: 1.5, coins: 40, statPoints: 3 },
+      },
+      {
+        id: 'forge_2',
+        title: 'Iron Resolve',
+        text: 'Smelt iron or craft an iron tool, weapon, or armor piece',
+        target: 1,
+        measure: (g, c) => hasAnyItem(g, IRON_GEAR, c, 'craft:iron'),
+        reward: { xpLevels: 2, coins: 100, skillPoints: 2 },
+      },
+      {
+        id: 'forge_3',
+        title: 'Tempered Edge',
+        text: 'Enhance a weapon/tool at the workbench or forge silver, gold, or arcane gear',
+        target: 1,
+        measure: (g, c) => ((c.enhance ?? 0) > 0 || hasAnyItem(g, MID_GEAR, c) ? 1 : 0),
+        reward: { xpLevels: 2.5, coins: 250, statPoints: 5, art: 'quest_forge_overclock' },
+      },
+      {
+        id: 'forge_4',
+        title: 'Relic Craftsman',
+        text: 'Craft any Relic Tool (Vein-Breaker Pickaxe, World-Feller Axe, or Harvester Scythe)',
+        target: 1,
+        measure: (g, c) => hasAnyItem(g, RELIC_TOOLS, c, 'craft:relic_tool'),
+        reward: { xpLevels: 3, coins: 650, statPoints: 6, skillPoints: 3 },
+      },
+      {
+        id: 'forge_5',
+        title: 'Deep Core Alloys',
+        text: 'Craft diamond, starmetal, or giant-slaying gear',
+        target: 1,
+        measure: (g, c) => hasAnyItem(g, HIGH_GEAR, c, 'craft:high_gear'),
+        reward: { xpLevels: 3.5, coins: 1600, statPoints: 8, skillPoints: 4 },
+      },
+      {
+        id: 'forge_6',
+        title: 'Mythic Forgemaster',
+        text: 'Forge any Mythic Apex weapon (Dawnbreaker, Astral Weaver, Starfall Bow, or Titan-Crusher)',
+        target: 1,
+        measure: (g, c) => hasAnyItem(g, MYTHIC_WEAPONS, c, 'craft:mythic_weapon'),
+        reward: { xpLevels: 5, coins: 5000, statPoints: 15, skillPoints: 6, art: 'quest_masterwork_resonance' },
+      },
+    ],
+  },
+  {
+    id: 'hunter',
+    name: 'Path of the Beast Hunter',
+    colour: '#e05a4f',
+    summary: 'Hunt stronger creatures across each region to grow strong enough for the Twelve.',
+    steps: [
+      {
+        id: 'hunter_1',
+        title: 'First Blood',
+        text: 'Defeat 5 hostile creatures',
+        target: 5,
+        measure: (g, c) => Math.max(c['slay:any'] ?? 0, Object.values(g.journal?.slain ?? {}).reduce((a, b) => a + b, 0)),
+        reward: { xpLevels: 1.5, coins: 35, statPoints: 3 },
+      },
+      {
+        id: 'hunter_2',
+        title: 'Big Game',
+        text: 'Defeat 2 Rare-tier or stronger creatures',
+        target: 2,
+        measure: (g, c) => c['slay:rare'] ?? 0,
+        reward: { xpLevels: 2, coins: 110, skillPoints: 2 },
+      },
+      {
+        id: 'hunter_3',
+        title: 'Region Challenger',
+        text: 'Defeat a Unique-tier or stronger creature (such as a Thornback Boar or Glasswalker)',
+        target: 1,
+        measure: (g, c) => c['slay:unique'] ?? 0,
+        reward: { xpLevels: 2.5, coins: 300, statPoints: 5, art: 'quest_hunters_momentum' },
+      },
+      {
+        id: 'hunter_4',
+        title: 'Legend Slayer',
+        text: 'Defeat 3 Legendary-tier or stronger creatures across the regions',
+        target: 3,
+        measure: (g, c) => c['slay:legendary'] ?? 0,
+        reward: { xpLevels: 3.5, coins: 1000, statPoints: 10, skillPoints: 4 },
+      },
+      {
+        id: 'hunter_5',
+        title: 'Breaker of Seals',
+        text: 'Claim 4 Seals from the Twelve Mythical Guardians',
+        target: 4,
+        measure: (g) => g.twelve?.taken?.length ?? 0,
+        reward: { xpLevels: 4, coins: 3000, statPoints: 12, art: 'quest_world_cleaver' },
+      },
+      {
+        id: 'hunter_6',
+        title: 'Apex Predator',
+        text: 'Claim 8 Seals of the Twelve or slay an Abomination',
+        target: 1,
+        measure: (g, c) => ((g.twelve?.taken?.length ?? 0) >= 8 || (c['slay:abomination'] ?? 0) >= 1 ? 1 : 0),
+        reward: { xpLevels: 6, coins: 8000, statPoints: 20, skillPoints: 8 },
+      },
+    ],
+  },
+  {
+    id: 'hearths',
+    name: 'Path of the Hearths',
+    colour: '#66c978',
+    summary: 'Explore the 12 regions, restore ancient Keeper hearths, and harness elemental storms.',
+    steps: [
+      {
+        id: 'hearths_1',
+        title: 'Chart the Wilds',
+        text: 'Explore 3 distinct regions',
+        target: 3,
+        measure: (g) => g.journal?.places?.size ?? 0,
+        reward: { xpLevels: 1.5, coins: 60, statPoints: 3 },
+      },
+      {
+        id: 'hearths_2',
+        title: 'First Rekindling',
+        text: 'Restore 1 Keeper hearth',
+        target: 1,
+        measure: (g) => Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0),
+        reward: { xpLevels: 2, coins: 150, skillPoints: 2 },
+      },
+      {
+        id: 'hearths_3',
+        title: 'Flame Bearer',
+        text: 'Restore 3 Keeper hearths',
+        target: 3,
+        measure: (g) => Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0),
+        reward: { xpLevels: 3, coins: 400, statPoints: 6, art: 'quest_hearthfire_aura' },
+      },
+      {
+        id: 'hearths_4',
+        title: 'World Walker',
+        text: 'Explore 7 distinct regions',
+        target: 7,
+        measure: (g) => g.journal?.places?.size ?? 0,
+        reward: { xpLevels: 3.5, coins: 1200, statPoints: 8, skillPoints: 4 },
+      },
+      {
+        id: 'hearths_5',
+        title: 'Keeper of the Glade',
+        text: 'Restore 6 Keeper hearths',
+        target: 6,
+        measure: (g) => Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0),
+        reward: { xpLevels: 4, coins: 3000, statPoints: 10, art: 'quest_tempest_barrage' },
+      },
+      {
+        id: 'hearths_6',
+        title: 'Twelve Hearths Lit',
+        text: 'Restore all 12 Keeper hearths',
+        target: 12,
+        measure: (g) => Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0),
+        reward: { xpLevels: 6, coins: 10000, statPoints: 20, skillPoints: 8 },
+      },
+    ],
+  },
+  {
+    id: 'arcanist',
+    name: 'Path of the Arcanist',
+    colour: '#a87dff',
+    summary: 'Develop your skills, master spellcraft, and unlock devastating Arcane Relic Arts.',
+    steps: [
+      {
+        id: 'arcanist_1',
+        title: 'First Spark',
+        text: 'Learn 3 skills in the Character Sheet (K)',
+        target: 3,
+        measure: (g) => g.progress?.ranks?.size ?? 0,
+        reward: { xpLevels: 1.5, coins: 60, skillPoints: 2 },
+      },
+      {
+        id: 'arcanist_2',
+        title: 'Channeler',
+        text: 'Craft any magic staff or reach Level 25',
+        target: 1,
+        measure: (g, c) => ((g.progress?.level ?? 1) >= 25 || hasAnyItem(g, ARCANE_ITEMS, c) ? 1 : 0),
+        reward: { xpLevels: 2, coins: 160, statPoints: 4, skillPoints: 2 },
+      },
+      {
+        id: 'arcanist_3',
+        title: 'Awakened Power',
+        text: 'Reach Level 60 and learn at least 1 active skill',
+        target: 1,
+        measure: (g) => {
+          const hasActive = [...(g.progress?.ranks?.keys() ?? [])].some((id) => NODE[id]?.active);
+          return (g.progress?.level ?? 1) >= 60 && hasActive ? 1 : 0;
+        },
+        reward: { xpLevels: 3, coins: 500, statPoints: 6, art: 'quest_arcane_overdrive' },
+      },
+      {
+        id: 'arcanist_4',
+        title: 'High Magus',
+        text: 'Reach Level 180',
+        target: 180,
+        measure: (g) => g.progress?.level ?? 1,
+        reward: { xpLevels: 3.5, coins: 1500, statPoints: 8, skillPoints: 5 },
+      },
+      {
+        id: 'arcanist_5',
+        title: 'Starcaller',
+        text: 'Reach Level 400',
+        target: 400,
+        measure: (g) => g.progress?.level ?? 1,
+        reward: { xpLevels: 4.5, coins: 4000, statPoints: 12, art: 'quest_astral_nova' },
+      },
+      {
+        id: 'arcanist_6',
+        title: 'Transcendent Mind',
+        text: 'Reach Level 700',
+        target: 700,
+        measure: (g) => g.progress?.level ?? 1,
+        reward: { xpLevels: 6, coins: 10000, statPoints: 18, skillPoints: 10 },
+      },
+    ],
+  },
+  {
+    id: 'vanguard',
+    name: 'Path of the Vanguard',
+    colour: '#56b4e9',
+    summary: 'Aid settlements, complete Elder chains, and climb the Adventurers\' Guild ranks.',
+    steps: [
+      {
+        id: 'vanguard_1',
+        title: 'Helping Hand',
+        text: 'Complete 2 Villager jobs or Guild quests',
+        target: 2,
+        measure: (g, c) => Math.max(c['jobs:done'] ?? 0, (g.quests?.total ?? 0) + (g.guild?.done ?? 0)),
+        reward: { xpLevels: 1.5, coins: 50, statPoints: 3 },
+      },
+      {
+        id: 'vanguard_2',
+        title: 'Guild Initiate',
+        text: 'Earn promotion to Guild Rank E',
+        target: 1,
+        measure: (g) => (rankIndex(g.guild?.rank ?? 'F') >= rankIndex('E') ? 1 : 0),
+        reward: { xpLevels: 2, coins: 150, skillPoints: 2 },
+      },
+      {
+        id: 'vanguard_3',
+        title: 'Seasoned Adventurer',
+        text: 'Complete an Elder story chain or reach Guild Rank D',
+        target: 1,
+        measure: (g) => {
+          const chains = Object.values(g.quests?.chains ?? {}).reduce((a, b) => a + b, 0);
+          return chains >= 1 || rankIndex(g.guild?.rank ?? 'F') >= rankIndex('D') ? 1 : 0;
+        },
+        reward: { xpLevels: 3, coins: 450, statPoints: 6, skillPoints: 2 },
+      },
+      {
+        id: 'vanguard_4',
+        title: 'Vanguard Captain',
+        text: 'Reach Guild Rank B',
+        target: 1,
+        measure: (g) => (rankIndex(g.guild?.rank ?? 'F') >= rankIndex('B') ? 1 : 0),
+        reward: { xpLevels: 3.5, coins: 1500, statPoints: 10, art: 'quest_vanguard_warcry' },
+      },
+      {
+        id: 'vanguard_5',
+        title: 'Paragon of the Realm',
+        text: 'Reach Guild Rank S',
+        target: 1,
+        measure: (g) => (rankIndex(g.guild?.rank ?? 'F') >= rankIndex('S') ? 1 : 0),
+        reward: { xpLevels: 4.5, coins: 5000, statPoints: 14, skillPoints: 5 },
+      },
+      {
+        id: 'vanguard_6',
+        title: 'Exalted Champion',
+        text: 'Reach Guild Rank SS',
+        target: 1,
+        measure: (g) => (rankIndex(g.guild?.rank ?? 'F') >= rankIndex('SS') ? 1 : 0),
+        reward: { xpLevels: 6, coins: 15000, statPoints: 20, skillPoints: 8 },
+      },
+    ],
+  },
+]);
+
+export const QUESTLINE_BY_ID = Object.freeze(Object.fromEntries(QUESTLINES.map((q) => [q.id, q])));
+
+/**
+ * Formats a concise human-readable reward summary for a questline step.
+ *
+ * How: Collects XP, coin, stat point, skill point, and Relic Art unlock strings into a dot-separated line.
+ * Why: Shared by the Journal Paths tab, toast notifications, and unit tests.
+ * Benefits:
+ * - Transparently shows players exactly how much power each milestone grants.
+ *
+ * @param {Object} reward - Step reward descriptor `{ xpLevels?, coins?, statPoints?, skillPoints?, art? }`.
+ * @returns {string} Formatted reward summary.
+ */
+export function rewardSummary(reward) {
+  if (!reward) return '';
+  const parts = [];
+  if (reward.xpLevels) parts.push(`+${reward.xpLevels} lv XP`);
+  if (reward.coins) parts.push(`${reward.coins.toLocaleString()} coins`);
+  if (reward.statPoints) parts.push(`+${reward.statPoints} stat pts`);
+  if (reward.skillPoints) parts.push(`+${reward.skillPoints} skill pts`);
+  if (reward.art && NODE[reward.art]) parts.push(`Skill: ${NODE[reward.art].name}`);
+  return parts.join(' · ');
+}
+
+export class Questlines {
+  /**
+   * Initializes the parallel questlines tracker from saved state (or fresh defaults for new/upgraded saves).
+   *
+   * How: Restores per-path completed step counts (`stage`), event counters (`counts`), unlocked Relic Art
+   * IDs (`arts`), and the currently HUD-pinned path (`pinned`). Immediately syncs unlocked Relic Arts into
+   * `game.progress` without double-paying already-completed milestones.
+   * Why: Keeps save files backwards-compatible and guarantees unlocked Relic Arts are immediately active on load.
+   * Benefits:
+   * - Seamless upgrade path for existing worlds.
+   * - Deterministic serialization via `toJSON()`.
+   *
+   * @param {Object} game - Owning `Game` instance.
+   * @param {Object|null} [saved=null] - Serialized questline state from a save file.
+   */
+  constructor(game, saved = null) {
+    this.game = game;
+    const s = saved && typeof saved === 'object' ? saved : {};
+    this.stage = Object.fromEntries(QUESTLINES.map((q) => [q.id, Math.max(0, Math.min(q.steps.length, Math.floor(s.stage?.[q.id] ?? 0)))]));
+    this.counts = Object.fromEntries(Object.entries(s.counts && typeof s.counts === 'object' ? s.counts : {}).filter(([, n]) => Number.isFinite(n) && n >= 0));
+    this.notified = new Set(Array.isArray(s.notified) ? s.notified.filter((id) => typeof id === 'string') : []);
+    this.arts = new Set(Array.isArray(s.arts) ? s.arts.filter((id) => NODE[id]?.questArt) : []);
+    // Ensure any already-completed steps' arts are present in `arts`
+    for (const q of QUESTLINES) {
+      for (let i = 0; i < this.stage[q.id]; i++) {
+        const art = q.steps[i]?.reward?.art;
+        if (art && NODE[art]) this.arts.add(art);
+      }
+    }
+    this.pinned = QUESTLINE_BY_ID[s.pinned] ? s.pinned : QUESTLINES[0].id;
+    this.game.progress?.setQuestArts(this.arts);
+  }
+
+  /**
+   * Pins a questline so its current milestone shows on the HUD beneath Hesper's story line.
+   *
+   * @param {string} id - Questline id (`'forge'`, `'hunter'`, `'hearths'`, `'arcanist'`, `'vanguard'`).
+   * @returns {boolean} True when pinned successfully.
+   */
+  pin(id) {
+    if (!QUESTLINE_BY_ID[id]) return false;
+    this.pinned = id;
+    this.game.emit('questlines', { state: 'pin', id });
+    return true;
+  }
+
+  /**
+   * Returns the current active step of questline `id`, or `null` if all 6 steps are complete.
+   *
+   * @param {string} id - Questline id.
+   * @returns {Object|null} Active step descriptor or null.
+   */
+  currentStep(id) {
+    const q = QUESTLINE_BY_ID[id];
+    if (!q) return null;
+    return q.steps[this.stage[id]] ?? null;
+  }
+
+  /**
+   * Computes `[done, target]` progress for a questline's current step.
+   *
+   * @param {string} id - Questline id.
+   * @returns {[number, number]} Clamped progress tuple.
+   */
+  progressOf(id) {
+    const step = this.currentStep(id);
+    if (!step) return [1, 1];
+    const done = Math.max(0, Math.min(step.target, Math.floor(step.measure(this.game, this.counts))));
+    return [done, step.target];
+  }
+
+  /**
+   * Total completed milestones across all five parallel questlines.
+   *
+   * @returns {{ done: number, total: number }} Aggregate completion counts.
+   */
+  get summary() {
+    const total = QUESTLINES.reduce((s, q) => s + q.steps.length, 0);
+    const done = QUESTLINES.reduce((s, q) => s + (this.stage[q.id] ?? 0), 0);
+    return { done, total };
+  }
+
+  /**
+   * Records a generic game event (`record(key, n)`) and checks all five paths for newly completed steps.
+   *
+   * How: Increments relevant counters (`enhance`, craft family flags, job completions) and triggers `check()`.
+   * Why: Keeps questline tracking decoupled from individual gameplay handlers via the existing `game.record()` bus.
+   * Benefits:
+   * - Single integration point for crafting, exploring, keeper restoration, seals, and enhancements.
+   *
+   * @param {string} key - Event key (e.g., `'craft:vein_breaker'`, `'enhance'`, `'seal'`).
+   * @param {number} [n=1] - Event increment.
+   */
+  note(key, n = 1) {
+    if (key === 'enhance') this.counts.enhance = (this.counts.enhance ?? 0) + n;
+    if (key.startsWith('craft:')) {
+      const id = key.slice(6);
+      if (IRON_GEAR.includes(id)) this.counts['craft:iron'] = (this.counts['craft:iron'] ?? 0) + n;
+      if (RELIC_TOOLS.includes(id)) this.counts['craft:relic_tool'] = (this.counts['craft:relic_tool'] ?? 0) + n;
+      if (HIGH_GEAR.includes(id)) this.counts['craft:high_gear'] = (this.counts['craft:high_gear'] ?? 0) + n;
+      if (MYTHIC_WEAPONS.includes(id)) this.counts['craft:mythic_weapon'] = (this.counts['craft:mythic_weapon'] ?? 0) + n;
+    }
+    this.check();
+  }
+
+  /**
+   * Records a defeated hostile creature's tier for Path of the Beast Hunter milestones.
+   *
+   * How: Increments `'slay:any'` and every tier threshold at or below the slain creature's tier
+   * (`rare`, `unique`, `legendary`, `abomination`), then evaluates step completions.
+   * Why: Allows higher-tier kills (like a Legendary boss) to count toward earlier hunter tiers too.
+   * Benefits:
+   * - Players are never forced to backtrack to kill weaker mobs if they already defeated stronger ones.
+   *
+   * @param {Object} enemy - Defeated enemy entity with `.kind`.
+   * @param {string} tier - Canonical tier string from `TIERS`.
+   */
+  slain(enemy, tier = 'common') {
+    const idx = TIERS.indexOf(tier);
+    this.counts['slay:any'] = (this.counts['slay:any'] ?? 0) + 1;
+    if (idx >= TIERS.indexOf('rare')) this.counts['slay:rare'] = (this.counts['slay:rare'] ?? 0) + 1;
+    if (idx >= TIERS.indexOf('unique')) this.counts['slay:unique'] = (this.counts['slay:unique'] ?? 0) + 1;
+    if (idx >= TIERS.indexOf('legendary')) this.counts['slay:legendary'] = (this.counts['slay:legendary'] ?? 0) + 1;
+    if (idx >= TIERS.indexOf('abomination')) this.counts['slay:abomination'] = (this.counts['slay:abomination'] ?? 0) + 1;
+    this.check();
+  }
+
+  /**
+   * Records completion of a villager job or guild quest for Path of the Vanguard.
+   */
+  jobDone() {
+    this.counts['jobs:done'] = (this.counts['jobs:done'] ?? 0) + 1;
+    this.check();
+  }
+
+  /**
+   * Returns true when questline `id`'s current active step has reached its target and is ready to claim.
+   *
+   * @param {string} id - Questline id.
+   * @returns {boolean} True when claimable.
+   */
+  ready(id) {
+    const step = this.currentStep(id);
+    if (!step) return false;
+    const [done, target] = this.progressOf(id);
+    return done >= target;
+  }
+
+  /**
+   * Total count of questline paths that currently have a milestone ready to claim.
+   *
+   * @returns {number} Claimable count.
+   */
+  get readyCount() {
+    return QUESTLINES.filter((q) => this.ready(q.id)).length;
+  }
+
+  /**
+   * Evaluates all five questlines and notifies the player once whenever a milestone becomes ready to claim.
+   *
+   * How: Checks each path's active step against its progress target. Newly ready milestones are recorded
+   * in `this.notified` and announced with a toast pointing to Journal → Paths (`J`) so rewards never
+   * interrupt combat or unexpectedly alter inventory/coins until claimed by the player.
+   * Why: Explicit claiming gives players full control over when to receive XP bursts, stat/skill points,
+   * coins, and Relic Arts, and avoids unintended side-effects during automated or in-combat actions.
+   * Benefits:
+   * - Clean RPG claim loop in Journal → Paths (`claim(id)` / `claimAll()`).
+   * - Zero surprise coin/level mutations mid-action.
+   *
+   * @returns {number} Number of newly ready milestones announced during this check.
+   */
+  check() {
+    let newlyReady = 0;
+    for (const q of QUESTLINES) {
+      const step = this.currentStep(q.id);
+      if (!step) continue;
+      if (this.ready(q.id) && !this.notified.has(step.id)) {
+        this.notified.add(step.id);
+        newlyReady++;
+        this.game.toast(`${q.name}: ${step.title} ready! Claim in Journal (J → Paths)`);
+      }
+    }
+    if (newlyReady > 0) this.game.emit('questlines', { state: 'ready', count: newlyReady });
+    return newlyReady;
+  }
+
+  /**
+   * Claims the reward for questline `id`'s currently completed milestone and advances the path.
+   *
+   * How: Verifies `ready(id)`, advances `this.stage[id]`, awards coins, permanent bonus stat/skill points,
+   * Relic Art unlocks (auto-slotted onto free skill bar keys), and scaled XP bursts, then rotates `pinned`
+   * if the claimed path reached 6/6.
+   * Why: Centralizes all milestone reward payouts into one atomic, player-triggered action.
+   * Benefits:
+   * - Safe, idempotent reward payout with instant HUD/Character Sheet refresh.
+   *
+   * @param {string} id - Questline id to claim.
+   * @returns {boolean} True when a reward was claimed.
+   */
+  claim(id) {
+    const path = QUESTLINE_BY_ID[id];
+    const step = this.currentStep(id);
+    if (!path || !step || !this.ready(id)) return false;
+    this.completeStep(path, step);
+    if (!this.currentStep(this.pinned)) {
+      const nextOpen = QUESTLINES.find((q) => this.currentStep(q.id));
+      if (nextOpen) this.pinned = nextOpen.id;
+    }
+    this.check();
+    this.game.emit('questlines', { state: 'claimed', id, step: step.id });
+    return true;
+  }
+
+  /**
+   * Claims every currently ready milestone across all five progression paths (looping if a reward
+   * satisfies a subsequent step).
+   *
+   * @returns {number} Total milestones claimed.
+   */
+  claimAll() {
+    let total = 0;
+    let again = true;
+    while (again) {
+      again = false;
+      for (const q of QUESTLINES) {
+        if (this.claim(q.id)) {
+          total++;
+          again = true;
+        }
+      }
+    }
+    return total;
+  }
+
+  /**
+   * Grants all rewards for a completed questline milestone and announces it to the player.
+   *
+   * @param {Object} path - Questline definition from `QUESTLINES`.
+   * @param {Object} step - Completed step definition.
+   */
+  completeStep(path, step) {
+    const g = this.game, r = step.reward ?? {};
+    this.stage[path.id] = (this.stage[path.id] ?? 0) + 1;
+    if (r.coins) g.give('coin', r.coins);
+    if (r.statPoints) g.progress.addBonusStats(r.statPoints);
+    if (r.skillPoints) g.progress.addBonusSkills(r.skillPoints);
+    if (r.art && NODE[r.art]) {
+      this.arts.add(r.art);
+      g.progress.setQuestArts(this.arts);
+      g.progress.toBar(r.art);
+    }
+    if (r.xpLevels) {
+      const xp = Math.round(xpToNext(g.progress.level) * r.xpLevels);
+      g.gainXp(xp);
+    }
+    const text = `${path.name}: ${step.title} claimed! (${rewardSummary(r)})`;
+    g.toast(text);
+    g.emit('progress');
+    g.emit('inv');
+  }
+
+  /**
+   * Returns the concise HUD tracker row for the currently pinned progression path (or any path with
+   * a ready-to-claim reward), or `null` if all five paths are complete.
+   *
+   * @returns {{ who: string, what: string, state: string, id: string }|null} HUD row data.
+   */
+  hudLine() {
+    const q = (this.ready(this.pinned) ? QUESTLINE_BY_ID[this.pinned] : QUESTLINES.find((p) => this.ready(p.id)))
+      ?? QUESTLINE_BY_ID[this.pinned]
+      ?? QUESTLINES.find((p) => this.currentStep(p.id));
+    if (!q) return null;
+    const step = this.currentStep(q.id);
+    if (!step) return null;
+    const [done, target] = this.progressOf(q.id);
+    const idx = this.stage[q.id] + 1;
+    const isReady = done >= target;
+    return {
+      id: `path:${q.id}`,
+      who: `${q.name} · ${idx}/${q.steps.length}`,
+      what: step.text,
+      state: isReady ? '★ Click to claim' : target > 1 ? `${done}/${target}` : 'in progress',
+      ready: isReady,
+    };
+  }
+
+  /**
+   * Returns rich view data for all five questlines for the Journal "Paths" tab.
+   *
+   * @returns {Array<Object>} Structured questline summaries with step states, claim readiness, and reward descriptions.
+   */
+  journalRows() {
+    return QUESTLINES.map((q) => {
+      const stage = this.stage[q.id] ?? 0;
+      const done = stage >= q.steps.length;
+      const [curDone, curTarget] = this.progressOf(q.id);
+      const canClaim = this.ready(q.id);
+      return {
+        id: q.id,
+        name: q.name,
+        colour: q.colour,
+        summary: q.summary,
+        pinned: this.pinned === q.id,
+        canClaim,
+        stage,
+        total: q.steps.length,
+        done,
+        steps: q.steps.map((s, i) => ({
+          id: s.id,
+          title: s.title,
+          text: s.text,
+          state: i < stage ? 'done' : i === stage ? (canClaim ? 'ready' : 'active') : 'locked',
+          progress: i < stage ? [s.target, s.target] : i === stage ? [curDone, curTarget] : [0, s.target],
+          rewardText: rewardSummary(s.reward),
+        })),
+      };
+    });
+  }
+
+  /**
+   * Serializes questline progress for world saves.
+   *
+   * @returns {{ stage: Record<string, number>, counts: Record<string, number>, notified: string[], arts: string[], pinned: string }}
+   */
+  toJSON() {
+    return {
+      stage: { ...this.stage },
+      counts: { ...this.counts },
+      notified: [...this.notified],
+      arts: [...this.arts],
+      pinned: this.pinned,
+    };
+  }
+}
+
+// Re-export helper lists for tests and UI tooltips
+export const RELIC_TOOL_IDS = Object.freeze([...RELIC_TOOLS]);
+export const MYTHIC_WEAPON_IDS = Object.freeze([...MYTHIC_WEAPONS]);
+export { ITEMS };

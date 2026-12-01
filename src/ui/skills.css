@@ -10,6 +10,7 @@
 .skill-slot .cool { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(10, 8, 7, 0.68); }
 .skill-slot .key { position: absolute; left: 3px; bottom: 1px; font-size: 10px; font-style: normal; font-weight: 800; opacity: 0.85; }
 .skill-slot .secs { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 800; text-shadow: 0 1px 2px #000; }
+#skillbar .skill-slot .name, #skillbar .skill-slot .mana-cost { display: none; }
 .skill-slot.low .icon { opacity: 0.35; }
 .skill-slot.low { border-color: #5aa8ff55; }
 /* held ready to aim: lit and raised until it is cast or put away */

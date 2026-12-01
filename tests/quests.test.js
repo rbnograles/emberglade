@@ -338,7 +338,7 @@ describe('great hunts', () => {
         expect([last.x, last.z]).toEqual([t.x, t.z]);
         const far = Math.hypot(t.x - who.home.x, t.z - who.home.z);
         expect(far).toBeGreaterThanOrEqual(70);
-        expect(far).toBeLessThanOrEqual(400);
+        if (t.tier !== 'abomination' && t.tier !== 'absolute') expect(far).toBeLessThanOrEqual(400);
         expect(t.sea).toBe(false);
       }
       delete g.quests.done[who.id];

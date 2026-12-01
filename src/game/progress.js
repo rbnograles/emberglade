@@ -1,5 +1,5 @@
 // Levels, stat points and the skill tree. Pure rules: the Game asks this what the player's bonuses are.
-import { NODE, NODES, EX_ARTS, RANK_ARTS, MOD_LIMITS, EX_LIMITS, SKILL_SLOTS } from './skilltree.js';
+import { NODE, NODES, EX_ARTS, RANK_ARTS, QUEST_ARTS, MOD_LIMITS, EX_LIMITS, SKILL_SLOTS } from './skilltree.js';
 const GUILD_RANK_ORDER = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX'];
 import { LEVEL_XP } from './mythics.js';
 export { BRANCHES, NODES as SKILLS, SKILL_SLOTS } from './skilltree.js';
@@ -63,8 +63,13 @@ export class Progress {
     this._mods = null;
     this.guildRank = GUILD_RANK_ORDER.includes(guildRank) ? guildRank : (arts ? 'EX' : 'F');
     this.arts = !!arts || this.guildRank === 'EX'; // the EX arts are held: the guild rank is EX (see grant)
+    // Questline-unlocked Relic Arts (synced by Questlines, also accepted from saved state)
+    this.questArts = new Set(Array.isArray(saved.questArts) ? saved.questArts.filter((id) => NODE[id]?.questArt) : []);
     // stat points a class starts with, on top of the one earned at every level
     this.bonus = Math.max(0, Math.min(10, Math.floor(saved.bonus ?? 0)));
+    // permanent bonus stat & skill points earned from Progression Questlines
+    this.questStatPoints = Math.max(0, Math.floor(saved.questStatPoints ?? 0));
+    this.questSkillPoints = Math.max(0, Math.floor(saved.questSkillPoints ?? 0));
     this.stats = Object.fromEntries(Object.keys(STATS).map((id) => [id, Math.max(0, Math.min(this.cap(id), Math.floor(saved.stats?.[id] ?? 0)))]));
     // the skill bar: the actives on its nine keys (a save from before has six, and the rest start empty)
     this.bar = Array.from({ length: SKILL_SLOTS }, (_, i) => {
@@ -73,14 +78,55 @@ export class Progress {
     });
   }
 
-  toJSON() { return { level: this.level, xp: this.xp, stats: this.stats, skills: Object.fromEntries(this.ranks), bonus: this.bonus, bar: this.bar }; }
+  toJSON() {
+    return {
+      level: this.level, xp: this.xp, stats: this.stats, skills: Object.fromEntries(this.ranks),
+      bonus: this.bonus, questStatPoints: this.questStatPoints, questSkillPoints: this.questSkillPoints,
+      questArts: [...this.questArts], bar: this.bar,
+    };
+  }
 
   // ---- the tree ----
   hasGuildRank(needRank = 'EX') {
     return GUILD_RANK_ORDER.indexOf(this.guildRank) >= GUILD_RANK_ORDER.indexOf(needRank);
   }
 
+  /**
+   * Synchronizes the set of Relic Arts unlocked via Progression Questlines.
+   *
+   * How: Replaces `this.questArts` with valid `NODE[id]?.questArt` entries and invalidates cached `_mods`.
+   * Why: Keeps passive Relic Art modifiers and active skill eligibility automatically up-to-date without
+   * mutating skill points or spent ranks.
+   * Benefits:
+   * - Clean one-way sync from `Questlines` into `Progress`.
+   *
+   * @param {Iterable<string>} ids - Unlocked quest art ids.
+   */
+  setQuestArts(ids) {
+    this.questArts = new Set([...(ids ?? [])].filter((id) => NODE[id]?.questArt));
+    this._mods = null;
+  }
+
+  /**
+   * Adds permanent bonus stat points awarded by Progression Questlines.
+   *
+   * @param {number} n - Positive integer stat points to award.
+   */
+  addBonusStats(n) {
+    if (Number.isFinite(n) && n > 0) this.questStatPoints += Math.floor(n);
+  }
+
+  /**
+   * Adds permanent bonus skill points awarded by Progression Questlines.
+   *
+   * @param {number} n - Positive integer skill points to award.
+   */
+  addBonusSkills(n) {
+    if (Number.isFinite(n) && n > 0) this.questSkillPoints += Math.floor(n);
+  }
+
   rank(id) {
+    if (NODE[id]?.questArt) return this.questArts.has(id) ? NODE[id].ranks : 0;
     if (NODE[id]?.granted) return this.hasGuildRank(NODE[id].grantedRank ?? 'EX') ? NODE[id].ranks : 0;
     return this.ranks.get(id) ?? 0;
   }
@@ -106,6 +152,11 @@ export class Progress {
           for (const [k, v] of Object.entries(art.mods)) total[k] = (total[k] ?? 0) + v;
         }
       }
+      for (const art of QUEST_ARTS) {
+        if (this.questArts.has(art.id)) {
+          for (const [k, v] of Object.entries(art.mods)) total[k] = (total[k] ?? 0) + v;
+        }
+      }
       this._mods = total;
     }
     return this._mods;
@@ -115,7 +166,7 @@ export class Progress {
   mod(key) { return limitMod(key, this.mods[key] ?? 0, this.lifted); }
 
   get spentSkill() { let sum = 0; for (const [id, r] of this.ranks) sum += NODE[id].cost * r; return sum; }
-  get skillPoints() { return this.level - this.spentSkill; }
+  get skillPoints() { return this.level + this.questSkillPoints - this.spentSkill; }
 
   // The tier below in the same branch has at least one rank learned (tier I needs nothing).
   opened(id) {
@@ -127,6 +178,7 @@ export class Progress {
   blocker(id) {
     const node = NODE[id];
     if (!node) return 'Unknown';
+    if (node.questArt) return this.questArts.has(id) ? 'Unlocked' : `Unlock via ${node.questPath ?? 'Progression Paths'}`;
     if (node.granted) {
       const need = node.grantedRank ?? 'EX';
       return this.hasGuildRank(need) ? 'Granted' : `Granted at guild rank ${need}`;
@@ -186,7 +238,7 @@ export class Progress {
 
   // ---- stats ----
   cap(id) { return (STATS[id]?.cap ?? 0) + (this.mods.statCap ?? 0); }
-  get statPoints() { return this.level - 1 + this.bonus + (this.mods.statPoints ?? 0) - Object.values(this.stats).reduce((a, b) => a + b, 0); }
+  get statPoints() { return this.level - 1 + this.bonus + this.questStatPoints + (this.mods.statPoints ?? 0) - Object.values(this.stats).reduce((a, b) => a + b, 0); }
 
   raise(stat) {
     if (!(stat in this.stats) || this.statPoints < 1 || this.stats[stat] >= this.cap(stat)) return false;

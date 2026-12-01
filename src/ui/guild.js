@@ -2,7 +2,7 @@
 // and an Elder's window, with the chain they have to tell. The rules are in game/guild.js and
 // game/chains.js; this only shows them and passes on what is clicked.
 import { ITEMS } from '../game/items.js';
-import { RANK, RANKS, TOP_RANK, rankIndex } from '../game/guild.js';
+import { RANK, RANKS, TOP_RANK, rankIndex, isMythicGuildQuest } from '../game/guild.js';
 import { EX_ARTS, describe } from '../game/skilltree.js';
 import { RANK_SET } from '../game/armour.js';
 import { MAX_QUESTS } from '../game/quests.js';
@@ -32,6 +32,7 @@ export function payLine(game, q) {
   line.append(coin, big(q.coins), el('i', 'xp', `${big(q.xp)} xp`));
   const merit = q.guild && !q.trial ? game.guild.meritFor(q.rank) : 0;
   if (merit) line.append(el('i', 'merit', `+${merit} merit`));
+  if (q.guild && !q.trial && isMythicGuildQuest(q)) line.append(el('i', 'merit', '★ Mythical'));
   if (q.bonus) {
     const gift = el('img');
     gift.src = iconURL(q.bonus[0]);
@@ -96,9 +97,10 @@ export function openGuild(game, place, master = null) {
       const fill = el('span');
       fill.style.width = Math.min(100, (gd.merit / need.merit) * 100) + '%';
       bar.append(fill);
-      info.append(bar, el('small', '', `Toward rank ${next}: ${Math.min(gd.merit, need.merit)}/${need.merit} ${gd.rank}-rank quests · level ${need.level} · fee ${big(need.fee)} coins`));
+      const mythicNeed = need.mythicQuests ? ` · ${Math.min(gd.mythicMerit, need.mythicQuests)}/${need.mythicQuests} Mythical quests` : '';
+      info.append(bar, el('small', '', `Toward rank ${next}: ${Math.min(gd.merit, need.merit)}/${need.merit} ${gd.rank}-rank quests${mythicNeed} · level ${need.level} · fee ${big(need.fee)} coins`));
       const set = RANK_SET[next];
-      if (set) info.append(el('small', 'gift', `Promotion gift: the ${set.name} armour set (five pieces). All five worn: ${set.passiveText.toLowerCase()}`));
+      if (set) info.append(el('small', 'gift', `Promotion gift: the ${set.name} armour set (six pieces). All six worn: ${set.passiveText.toLowerCase()}`));
     } else info.append(el('small', '', 'The highest rank there is.'));
     card.append(info);
     // the trial and the promotion are the guild master's to give

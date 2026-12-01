@@ -8,8 +8,9 @@ import { TERRITORY_RADIUS, RETURN_DAYS } from '../src/game/territories.js';
 import { isGiant, smashable } from '../src/game/giants.js';
 import {
   FIRST_DISASTER, BREAKOUT_EVERY, WARN_DAYS, BREAKOUT_FROM, CASTLE_REACH,
-  VILLAGE_BREAKS, OFFSCREEN_BREAKS, REBUILD_DAYS, RAID_DAYS, raidDays,
+  VILLAGE_BREAKS, OFFSCREEN_BREAKS, REBUILD_DAYS, RAID_DAYS, raidDays, BREAKOUT_GUIDE_ID,
 } from '../src/game/disasters.js';
+import { whereTo } from '../src/game/guide.js';
 import { DAY_SECONDS } from '../src/game/game.js';
 import { MAX_RAID_BREAKS } from '../src/game/raids.js';
 
@@ -396,5 +397,84 @@ describe('the monthly breakout', () => {
     expect(old.disasters.current).toBe(null);
     expect(old.disasters.coming).toBe(null);
     expect(old.disasters.next).toBe(12);
+  });
+
+  it('keeps a persistent Creature Breakout big-quest row between months and tracks stopped breakouts across saves', () => {
+    const g = veteran(newGame());
+    // Day 1: dormant countdown before first breakout
+    expect(g.disasters.hudLine()).toMatchObject({
+      who: 'Creature Breakout',
+      state: `in ${FIRST_DISASTER - 1}d`,
+      danger: false,
+      trackable: false,
+    });
+    expect(g.disasters.hudLine().what).toContain(`0/${MAX_RAID_BREAKS} unprevented`);
+    expect(whereTo(g, { id: BREAKOUT_GUIDE_ID }).note).toContain('Every 30 days');
+
+    // Day 51 after a Day 30 breakout: still shows countdown to Day 60
+    g.day = 51;
+    g.disasters.next = 60;
+    expect(g.disasters.hudLine()).toMatchObject({
+      who: 'Creature Breakout',
+      state: 'in 9d',
+      danger: false,
+    });
+
+    // Stopping a breakout increments stopped count and persists through save/load
+    const { t, castle } = withVillage(g);
+    warnOf(g, t, castle);
+    g.time = 0.6;
+    const d = g.disasters.start();
+    goTo(g, d.x + 15, d.z);
+    g.disasters.tick(0.1);
+    g.killEnemy(g.enemies.find((x) => x.disaster));
+    expect(g.disasters.stopped).toBe(1);
+    expect(g.disasters.hudLine().who).toBe('Creature Breakout · 1 stopped');
+
+    const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(copy.disasters.stopped).toBe(1);
+    expect(copy.disasters.hudLine().who).toBe('Creature Breakout · 1 stopped');
+
+    // Peaceful / crumbled worlds hide the breakout row
+    const calm = newGame();
+    calm.rules = { ...calm.rules, enemies: 0 };
+    expect(calm.disasters.hudLine()).toBe(null);
+  });
+
+  it('tracks warned and active breakouts through Guide and clears once the breakout ends', () => {
+    const g = veteran(newGame()), { t, castle } = withVillage(g);
+    goTo(g, t.x + 300, t.z);
+    warnOf(g, t, castle);
+    expect(g.disasters.hudLine()).toMatchObject({ danger: true, trackable: true });
+
+    const spot = g.guide.follow({ id: BREAKOUT_GUIDE_ID });
+    expect(g.guide.id).toBe(BREAKOUT_GUIDE_ID);
+    expect(spot.x).toBe(t.x);
+    expect(spot.z).toBe(t.z);
+
+    // Starts marching: guide updates to the creature's moving position
+    g.time = 0.6;
+    const d = g.disasters.start();
+    d.x += 25;
+    g.guide.tick(1.1);
+    expect(g.guide.spot.x).toBe(d.x);
+
+    // Ends: guide stops automatically
+    g.disasters.finish();
+    g.guide.tick(1.1);
+    expect(g.guide.id).toBe(null);
+    expect(g.guide.spot).toBe(null);
+  });
+
+  it('starts a breakout due tonight when sleeping in early evening before dusk', () => {
+    const g = veteran(newGame()), { t, castle } = withVillage(g);
+    goTo(g, t.x + 5000, t.z);
+    warnOf(g, t, castle);
+    g.time = 0.52; // evening (sleep allowed >= 0.5), before DUSK (0.56)
+    expect(g.sleep()).toBe(true);
+    expect(g.disasters.coming).toBe(null);
+    expect(g.disasters.current).not.toBe(null);
+    expect(g.disasters.current.elapsed).toBeGreaterThan(0);
+    expect(g.disasters.next).toBe(g.day - 1 + BREAKOUT_EVERY);
   });
 });

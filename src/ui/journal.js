@@ -4,6 +4,7 @@ import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFac
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { BIOMES } from '../world/biomes.js';
+import { regionOf, regionBandText } from '../world/regions.js';
 import { WILDLIFE } from '../game/wildlife.js';
 import { iconURL } from './icons.js';
 import { blowText } from './creature-tip.js';
@@ -118,7 +119,19 @@ export class Journal {
     else this.show();
   }
 
-  show() {
+  /**
+   * Opens the Journal modal, optionally switching directly to a specific tab (e.g., `'paths'`).
+   *
+   * How: Updates `this.tab` when `tab` is provided, refreshes held-item records via `noteItems()`,
+   * unhides the modal root, and triggers `render()`.
+   * Why: Allows HUD Progression Path clicks to jump straight to the Paths tab without extra clicks.
+   * Benefits:
+   * - Single-click navigation from HUD tracker into the Paths hub.
+   *
+   * @param {string|null} [tab=null] - Optional tab id to activate.
+   */
+  show(tab = null) {
+    if (tab) this.tab = tab;
     this.game.noteItems();
     this.root.classList.remove('hidden');
     this.render();
@@ -139,12 +152,14 @@ export class Journal {
 
     const head = el('header');
     head.append(el('h2', '', 'Journal'));
+    const pathSum = this.game.questlines?.summary ?? { done: 0, total: 30 };
     const tabs = el('nav');
     for (const [id, label, tally] of [
       ['creatures', 'Creatures', count(kinds, (k) => this.met(k))],
       ['vehicles', 'Vehicles', count(BUILDABLE, built)],
       ['items', 'Things', count(items, (i) => this.held(i))],
       ['world', 'The world', count(places, (b) => this.walked(b))],
+      ['paths', 'Paths', `${pathSum.done} / ${pathSum.total}`],
       ['seals', 'Seals', `${this.game.twelve.taken.length} / 12`],
     ]) {
       const b = el('button', 'tab' + (this.tab === id ? ' on' : ''), label);
@@ -165,6 +180,7 @@ export class Journal {
     if (this.tab === 'creatures') this.creatures(body, j);
     else if (this.tab === 'vehicles') this.vehicles(body, built);
     else if (this.tab === 'items') this.items(body);
+    else if (this.tab === 'paths') this.paths(body);
     else if (this.tab === 'seals') this.seals(body);
     else this.world(body);
     card.append(body);
@@ -384,6 +400,70 @@ export class Journal {
     }
   }
 
+  /**
+   * Renders the Progression Paths tab showing all five parallel questlines, step progress, rewards,
+   * and a HUD tracking toggle for each path.
+   *
+   * How: Reads structured summaries from `this.game.questlines.journalRows()`, renders a card per path
+   * with its color accent, completion ratio, pin-to-HUD button, and step checklist (done, active, locked).
+   * Why: Gives players an at-a-glance hub for all five progression tracks alongside Hesper's main story.
+   * Benefits:
+   * - Players can freely choose which progression path to track on their HUD at any moment.
+   * - Clearly exposes permanent stat/skill point rewards and Relic Art unlocks ahead of time.
+   *
+   * @param {HTMLElement} body - Journal content container.
+   */
+  paths(body) {
+    const ql = this.game.questlines;
+    if (!ql) return;
+    const sum = ql.summary;
+    const readyCount = ql.readyCount;
+    body.append(el('h3', '', `Progression Paths: ${sum.done} of ${sum.total} milestones complete` + (readyCount ? ` · ${readyCount} ready to claim!` : '')));
+    body.append(el('p', 'note', 'Five parallel questlines that grow your power alongside Hesper\'s story and the Twelve. Pin any path to track its active milestone on your HUD, and claim rewards as you finish steps.'));
+    if (readyCount > 1) {
+      const allBtn = el('button', 'chip on', `Claim all ready (${readyCount})`);
+      allBtn.addEventListener('click', () => {
+        ql.claimAll();
+        this.render();
+      });
+      body.append(allBtn);
+    }
+    const grid = el('div', 'grid');
+    for (const row of ql.journalRows()) {
+      const card = el('article', 'place');
+      const swatch = el('i', 'swatch');
+      swatch.style.background = row.colour;
+      const text = el('div', 'text');
+      const title = el('h4', '', `${row.name} (${row.stage}/${row.total})`);
+      text.append(title, el('p', 'lore', row.summary));
+      if (!row.done) {
+        if (row.canClaim) {
+          const claim = el('button', 'chip on', '★ Claim Reward');
+          claim.addEventListener('click', () => {
+            ql.claim(row.id);
+            this.render();
+          });
+          text.append(claim);
+        }
+        const pin = el('button', 'chip' + (row.pinned ? ' on' : ''), row.pinned ? '◆ Tracking on HUD' : 'Track on HUD');
+        pin.addEventListener('click', () => {
+          ql.pin(row.id);
+          this.render();
+        });
+        text.append(pin);
+      }
+      for (const s of row.steps) {
+        const mark = s.state === 'done' ? '✓' : s.state === 'ready' ? '★' : s.state === 'active' ? '◆' : '○';
+        const prog = (s.state === 'active' || s.state === 'ready') && s.progress[1] > 1 ? ` (${s.progress[0]}/${s.progress[1]})` : '';
+        const cls = s.state === 'done' ? 'weak' : s.state === 'ready' || s.state === 'active' ? 'strong' : 'where';
+        text.append(el('p', cls, `${mark} ${s.title}${prog}: ${s.text}` + (s.rewardText ? ` — ${s.rewardText}` : '')));
+      }
+      card.append(swatch, text);
+      grid.append(card);
+    }
+    body.append(grid);
+  }
+
   // ---- the seals of the Twelve: a tally, then one row to each, in the order of their guardians' levels ----
   seals(body) {
     const t = this.game.twelve, rows = t.journalRows();
@@ -419,7 +499,8 @@ export class Journal {
       const swatch = el('i', 'swatch');
       swatch.style.background = '#' + BIOMES[biome].ground[0].toString(16).padStart(6, '0');
       const t = el('div', 'text');
-      t.append(el('h4', '', known ? BIOMES[biome].name : '???'));
+      const reg = regionOf(biome);
+      t.append(el('h4', '', known ? `${BIOMES[biome].name} · ${regionBandText(biome)} (${reg.tier})` : `??? · ${regionBandText(biome)}`));
       if (known) {
         t.append(el('p', 'lore', text));
         const facts = placeFacts(biome);

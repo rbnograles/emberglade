@@ -2,8 +2,9 @@
  * @fileoverview Complete Catalogue of 500+ Character Titles and Evaluation Rules.
  *
  * ## Overview
- * Contains 554 distinct equippable character titles spanning:
+ * Contains 589 distinct equippable character titles spanning:
  * - Specific creature slayers (hostile enemies, mythics, denizens, wanderers, wildlife)
+ * - Dedicated Legendary-rarity titles for each of the 35 Legendary-tier creatures slain
  * - Mass kill milestones up to 50,000 kills
  * - Quest completion milestones up to 1,500 quests
  * - Guild rank trial promotions (F through EX)
@@ -30,6 +31,88 @@
  * @property {Record<string, number>} stats - Stat bonuses granted while equipped.
  * @property {string} source - 'hunt' | 'quest' | 'guild' | 'explore' | 'survive' | 'milestone' | 'collection'.
  */
+
+/**
+ * Compact specification table for the 35 Legendary-tier creature slayer titles.
+ * Each tuple is `[kind, titleName, creatureDisplayName, stats]`.
+ *
+ * ## How
+ * - Maps each Legendary-tier creature `kind` to a unique Legendary-rarity title (`legendary_<kind>`)
+ *   with `power: 180`, `rarity: 'legendary'`, `source: 'hunt'`, and a `count: 1` creature rule.
+ * - Generates both `LEGENDARY_SLAY_TITLES` and `LEGENDARY_SLAY_RULES` from this single table so
+ *   definitions and unlock rules stay in lockstep.
+ *
+ * ## Why
+ * - Existing `slay_<kind>_1` titles are Common-rarity (+1 stat); slaying a Legendary creature
+ *   deserves an immediate Legendary-rarity reward alongside the 10/25/50/100 kill milestones.
+ *
+ * ## Benefits
+ * - Zero boilerplate duplication across 35 creatures.
+ * - Preserves existing `slay_<kind>_1` titles for backward compatibility with older saves.
+ * - Automatically granted retroactively on load via `checkTitleUnlocks(game)`.
+ *
+ * @type {Array<[string, string, string, Record<string, number>]>}
+ */
+const LEGENDARY_SLAY_SPECS = [
+  ['manticore',     'Barbed Sovereign',        'Manticore',      { strength: 3, precision: 2 }],
+  ['cockatrice',    'Gorgon-Beak Breaker',     'Cockatrice',     { agility: 3, precision: 2 }],
+  ['wendigo',       'Winter-Hunger Ender',     'Wendigo',        { strength: 3, endurance: 2 }],
+  ['barghest',      'Shadow-Hound Vanquisher', 'Barghest',       { agility: 3, fortitude: 2 }],
+  ['peryton',       'Antlered Shadow Bane',    'Peryton',        { agility: 3, strength: 2 }],
+  ['bloomwyrm',     'Petal-Venom Purger',      'Bloom wyrm',     { vitality: 3, fortitude: 2 }],
+  ['direbear',      'Pine-Titan Feller',       'Dire bear',      { strength: 3, hardiness: 2 }],
+  ['werewolf',      'Silver-Moon Hunter',      'Werewolf',       { agility: 3, strength: 2 }],
+  ['sandworm',      'Dune-Shaker Slayer',      'Sand wyrm',      { vitality: 3, hardiness: 2 }],
+  ['dunescorpion',  'Stinger of the Sands',    'Dune scorpion',  { precision: 3, fortitude: 2 }],
+  ['roc',           'Sky-King Clipper',        'Roc',            { agility: 3, precision: 2 }],
+  ['wyvern',        'Crag-Wing Cleaver',       'Wyvern',         { strength: 3, agility: 2 }],
+  ['yeti',          'Glacier-Brute Tamer',     'Yeti',           { hardiness: 3, strength: 2 }],
+  ['icedrake',      'Rime-Breath Queller',     'Ice drake',      { fortitude: 3, spirit: 2 }],
+  ['amarok',        'Frost-Wolf Alpha',        'Amarok',         { agility: 3, endurance: 2 }],
+  ['icewraith',     'Frozen-Wraith Banisher',  'Ice wraith',     { spirit: 3, fortitude: 2 }],
+  ['phoenix',       'Ashen-Plume Extinguisher','Phoenix',        { spirit: 3, agility: 2 }],
+  ['ifrit',         'Molten-Fist Shatterer',   'Ifrit',          { strength: 3, fortitude: 2 }],
+  ['basilisk',      'Venom-Gaze Breaker',      'Basilisk',       { fortitude: 3, precision: 2 }],
+  ['banshee',       'Wail-Silencer',           'Banshee',        { spirit: 3, fortitude: 2 }],
+  ['thunderbird',   'Canyon-Storm Tamer',      'Thunderbird',    { spirit: 3, agility: 2 }],
+  ['chimera',       'Tri-Beast Conqueror',     'Chimera',        { strength: 3, vitality: 2 }],
+  ['megalodon',     'Deep-Jaw Reckoner',       'Megalodon',      { strength: 3, vitality: 2 }],
+  ['leviathan',     'Tide-Serpent Subduer',    'Leviathan',      { vitality: 3, fortitude: 2 }],
+  ['stormmare',     'Thunder-Steed Rider',     'Stormmare',      { agility: 3, spirit: 2 }],
+  ['qilin',         'Spirit-Stag Challenger',  'Qilin',          { spirit: 3, precision: 2 }],
+  ['harvestwraith', 'Lantern-Reaper',          'Harvest wraith', { fortitude: 3, spirit: 2 }],
+  ['hailstag',      'Crown-of-Hail Breaker',   'Hailstag',       { endurance: 3, fortitude: 2 }],
+  ['anglerking',    'Abyss-Lamp Snuffer',      'Angler king',    { precision: 3, vitality: 2 }],
+  ['webmother',     'Brood-Silk Severer',      'Webmother',      { precision: 3, agility: 2 }],
+  ['sunscarab',     'Gilded-Carapace Cracker', 'Sun scarab',     { hardiness: 3, strength: 2 }],
+  ['rimewyrm',      'Snowfield-Wyrm Slayer',   'Rime wyrm',      { fortitude: 3, strength: 2 }],
+  ['gravedrake',    'Tomb-Wyrm Quieter',       'Grave drake',    { spirit: 3, hardiness: 2 }],
+  ['mesacolossus',  'Red-Cliff Toppler',       'Mesa colossus',  { hardiness: 3, strength: 2 }],
+  ['hydra',         'Three-Headed Bane',       'Hydra',          { vitality: 3, strength: 2 }],
+];
+
+/** @type {Record<string, TitleDef>} */
+const LEGENDARY_SLAY_TITLES = Object.fromEntries(
+  LEGENDARY_SLAY_SPECS.map(([kind, name, displayName, stats]) => [
+    `legendary_${kind}`,
+    {
+      name,
+      text: `Slay the legendary ${displayName}.`,
+      rarity: 'legendary',
+      power: 180,
+      stats,
+      source: 'hunt',
+    },
+  ])
+);
+
+/** @type {Array<{ id: string, type: 'creature', kind: string, count: number }>} */
+const LEGENDARY_SLAY_RULES = LEGENDARY_SLAY_SPECS.map(([kind]) => ({
+  id: `legendary_${kind}`,
+  type: 'creature',
+  kind,
+  count: 1,
+}));
 
 export const TITLES_DATA = {
   "slay_frostprowler_1": {
@@ -6076,7 +6159,8 @@ export const TITLES_DATA = {
       "strength": 3
     },
     "source": "hunt"
-  }
+  },
+  ...LEGENDARY_SLAY_TITLES
 };
 
 export const TITLE_RULES = [
@@ -9250,5 +9334,6 @@ export const TITLE_RULES = [
     "type": "creature",
     "kind": "titan",
     "count": 100
-  }
+  },
+  ...LEGENDARY_SLAY_RULES
 ];

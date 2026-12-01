@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 
 const fakeElement = (classes = []) => {
@@ -809,49 +810,85 @@ describe('creator choice labels', () => {
 });
 
 describe('outfit crafting and equipment presentation', () => {
-  it('routes every outfit recipe to Clothing and armor recipes to Armor', async () => {
-    const { categoryOf } = await import('../src/ui/panels.js');
+  it('routes outfits to Clothing, bags to Bags, protective armor to Armor, and stations to Stations', async () => {
+    const { categoryOf, TABS } = await import('../src/ui/panels.js');
     const { RECIPES } = await import('../src/game/crafting.js');
     const { OUTFIT_LIST } = await import('../src/game/outfits.js');
     const { ITEMS } = await import('../src/game/items.js');
+
+    expect(TABS).toContainEqual(['stations', 'Stations']);
+    expect(TABS).toContainEqual(['bags', 'Bags']);
+
     for (const outfit of OUTFIT_LIST) {
       const recipe = RECIPES.find((r) => r.out === outfit.id);
       expect(recipe, outfit.id).toBeTruthy();
       expect(categoryOf(recipe), outfit.id).toBe('clothing');
     }
-    for (const recipe of RECIPES.filter((r) => ITEMS[r.out]?.armor)) {
+    const bagRecipes = RECIPES.filter((r) => ITEMS[r.out]?.bag || ITEMS[r.out]?.armor === 'back');
+    expect(bagRecipes.map((r) => r.out).sort()).toEqual([
+      'huge_bag', 'infinite_bag', 'large_bag', 'rime_pack', 'trail_pack', 'woven_bag',
+    ]);
+    for (const recipe of bagRecipes) {
+      expect(categoryOf(recipe), recipe.out).toBe('bags');
+    }
+    for (const recipe of RECIPES.filter((r) => ITEMS[r.out]?.armor && !ITEMS[r.out]?.bag && ITEMS[r.out]?.armor !== 'back')) {
       expect(categoryOf(recipe), recipe.out).toBe('armor');
+    }
+
+    const stationIds = ['workbench', 'campfire', 'chart_table', 'bed', 'chest', 'cabinet', 'irrigator', 'lantern', 'lamp'];
+    for (const id of stationIds) {
+      const recipe = RECIPES.find((r) => r.out === id);
+      expect(recipe, id).toBeTruthy();
+      expect(categoryOf(recipe), id).toBe('stations');
+    }
+    for (const id of ['wood_wall', 'stone_wall', 'wood_floor', 'roof', 'door', 'stairs', 'fence']) {
+      const recipe = RECIPES.find((r) => r.out === id);
+      expect(recipe, id).toBeTruthy();
+      expect(categoryOf(recipe), id).toBe('build');
     }
   });
 
-  it('groups every craftable armor set into six head-to-feet pieces and keeps bags and diving gear separate', async () => {
+  it('groups every known armor set into six head-to-feet pieces, including unlocked Guild rank sets, and keeps standalone armor separate from bags', async () => {
     const { categoryOf } = await import('../src/ui/panels.js');
     const { armorSetGroups } = await import('../src/ui/gear-view.js');
     const { RECIPES } = await import('../src/game/crafting.js');
     const { SET_LIST } = await import('../src/game/sets.js');
     const { ITEMS } = await import('../src/game/items.js');
+    const { Game } = await import('../src/game/game.js');
 
-    const armorRecipes = RECIPES.filter((r) => categoryOf(r) === 'armor');
+    const g = new Game({ seed: 1 });
     const craftableSets = SET_LIST.filter((s) => !s.rank);
-    const { sets, other } = armorSetGroups(armorRecipes);
+    const freshKnown = RECIPES.filter((r) => categoryOf(r) === 'armor' && g.knowsRecipe(r));
+    const { sets: freshSets, other } = armorSetGroups(freshKnown);
 
-    expect(sets.map((s) => s.id)).toEqual(craftableSets.map((s) => s.id));
-    for (const group of sets) {
+    expect(freshSets.map((s) => s.id)).toEqual(craftableSets.map((s) => s.id));
+    for (const group of freshSets) {
       expect(group.pieces).toHaveLength(6);
       expect(group.pieces.map((r) => ITEMS[r.out].armor)).toEqual(['head', 'shoulders', 'body', 'arms', 'legs', 'feet']);
       expect(group.visiblePieces).toEqual(group.pieces);
       expect(group.total).toBe(6);
+      expect(group.rank).toBe(null);
+      expect(ITEMS[group.iconId].armor).toBe('body');
     }
-    expect(other.map((r) => r.out).sort()).toEqual([
-      'diving_mask', 'huge_bag', 'infinite_bag', 'large_bag', 'rime_pack', 'trail_pack', 'woven_bag',
-    ]);
+    expect(other.map((r) => r.out).sort()).toEqual(['diving_mask']);
 
-    const ready = new Map(armorRecipes.map((r) => [r, r.out === 'copper_gauntlets' || r.out === 'woven_bag']));
-    const filtered = armorSetGroups(armorRecipes, ready, { onlyReady: true });
+    // Receiving a Guild rank armor piece registers that rank set in the Armor tab groups
+    g.give('rank_e_helm', 1);
+    const afterRankE = armorSetGroups(RECIPES.filter((r) => categoryOf(r) === 'armor' && g.knowsRecipe(r)));
+    const fledgling = afterRankE.sets.find((s) => s.id === 'fledgling');
+    expect(fledgling).toMatchObject({ id: 'fledgling', name: 'Fledgling', rank: 'E', total: 6, iconId: 'rank_e_cuirass' });
+    expect(fledgling.pieces.map((r) => ITEMS[r.out].armor)).toEqual(['head', 'shoulders', 'body', 'arms', 'legs', 'feet']);
+
+    // Passing all armor recipes groups all 19 sets (10 craftable + 9 Guild rank)
+    const allArmorRecipes = RECIPES.filter((r) => categoryOf(r) === 'armor');
+    expect(armorSetGroups(allArmorRecipes).sets.map((s) => s.id)).toEqual(SET_LIST.map((s) => s.id));
+
+    const ready = new Map(freshKnown.map((r) => [r, r.out === 'copper_gauntlets' || r.out === 'diving_mask']));
+    const filtered = armorSetGroups(freshKnown, ready, { onlyReady: true });
     expect(filtered.sets.map((s) => s.id)).toEqual(['copper']);
     expect(filtered.sets[0].craftableCount).toBe(1);
     expect(filtered.sets[0].visiblePieces.map((r) => r.out)).toEqual(['copper_gauntlets']);
-    expect(filtered.other.map((r) => r.out)).toEqual(['woven_bag']);
+    expect(filtered.other.map((r) => r.out)).toEqual(['diving_mask']);
   });
 
   it('sorts Clothing Normal to Mythic then by name, keeping armor ahead and ready-first', async () => {
@@ -999,9 +1036,9 @@ describe('the journal sorts creatures by tier', () => {
     // Mythical holds only the Twelve, by level, and the Behemoth is the highest of the Abominations
     expect(sections.find((s) => s.tier === 'mythical').kinds).toEqual(['griffin', 'kitsune', 'leshy', 'troll', 'sphinx', 'minotaur', 'cyclops', 'kraken', 'jotun', 'mammoth', 'cerberus', 'dragon']);
     expect(sections.find((s) => s.tier === 'abomination').kinds).toEqual(['cinderwyrm', 'stormgiant', 'archon', 'behemoth']);
-    // within a tier, by level: the Legendary I creatures (150, the Hydra among them) first
+    // within a tier, by level: the lowest-region Legendary I boss (Lv 36 Cockatrice) comes first
     const legendary = sections.find((s) => s.tier === 'legendary').kinds, levels = legendary.map((k) => levelOf(k, 'legendary'));
-    expect(levelOf(legendary[0], 'legendary')).toBe(150);
+    expect(levelOf(legendary[0], 'legendary')).toBe(36);
     expect(legendary).toContain('hydra');
     expect(legendary.length).toBeGreaterThan(1);
     expect(levels).toEqual([...levels].sort((a, b) => a - b));
@@ -1135,6 +1172,7 @@ describe('mobile inventory bar tap details and drag swap', () => {
     return {
       makeSlot: (opts) => makeEl('div', { slot: true, ...opts }),
       created,
+      emitWin,
       setPointTarget: (el) => { pointTarget = el; },
       touchTap: (target, x = 120, y = 520, id = 1) => {
         const downEv = { pointerType: 'touch', pointerId: id, clientX: x, clientY: y, target };
@@ -1239,5 +1277,175 @@ describe('mobile inventory bar tap details and drag swap', () => {
     } finally {
       dom.restore();
     }
+  });
+
+  it('allows immediate touch scrolling on scrollable bag slots and arms drag after short hold', async () => {
+    vi.useFakeTimers();
+    const dom = createTouchDom();
+    try {
+      const { touchDrag } = await import('../src/ui/dragswap.js');
+      const bagSlot = dom.makeSlot({ inHotbar: false });
+      const img = document.createElement('img');
+      img.src = 'wood.png';
+      bagSlot.append(img);
+      const hotbarSlot = dom.makeSlot({ inHotbar: true });
+
+      const drops = [];
+      touchDrag(bagSlot, (target) => drops.push(target), { scrollable: true, holdMs: 200 });
+
+      // Scrollable bag slots allow native vertical panning instead of locking touch-action to none
+      expect(bagSlot.style.touchAction).toBe('pan-y');
+
+      // Immediate vertical swipe (< holdMs, >= 10px) cancels drag so native scrolling takes over
+      dom.touchDragTo(bagSlot, hotbarSlot, { sx: 120, sy: 200, ex: 120, ey: 280, id: 10 });
+      expect(drops).toEqual([]);
+      expect(bagSlot.classList.contains('dragging')).toBe(false);
+
+      // Immediate horizontal drag on a bag slot arms right away without waiting for holdMs
+      dom.touchDragTo(bagSlot, hotbarSlot, { sx: 120, sy: 200, ex: 200, ey: 204, id: 13 });
+      expect(drops).toEqual([hotbarSlot]);
+      drops.length = 0;
+
+      // Holding steady for holdMs arms drag, locks touchmove scroll, and drops onto the persistent hotbar
+      dom.setPointTarget(hotbarSlot);
+      bagSlot.dispatch('pointerdown', { pointerType: 'touch', pointerId: 11, clientX: 120, clientY: 200, target: bagSlot });
+
+      // Before holdMs elapses, touchmove does NOT preventDefault so native scrolling stays unblocked
+      let preventedBefore = false;
+      dom.emitWin('touchmove', { preventDefault: () => { preventedBefore = true; } });
+      expect(preventedBefore).toBe(false);
+
+      vi.advanceTimersByTime(220);
+      expect(bagSlot.classList.contains('dragging')).toBe(true);
+
+      // Once armed, touchmove calls preventDefault so dragging down to the hotbar will not scroll the bag
+      let preventedAfter = false;
+      dom.emitWin('touchmove', { preventDefault: () => { preventedAfter = true; } });
+      expect(preventedAfter).toBe(true);
+
+      dom.emitWin('pointermove', { pointerType: 'touch', pointerId: 11, clientX: 120, clientY: 520, target: bagSlot });
+      dom.emitWin('pointerup', { type: 'pointerup', pointerType: 'touch', pointerId: 11, clientX: 120, clientY: 520, target: hotbarSlot });
+
+      expect(drops).toEqual([hotbarSlot]);
+      expect(bagSlot.classList.contains('dragging')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      dom.restore();
+    }
+  });
+
+  it('pins the 9-slot hotbar outside .inv-scroll and preserves bag scroll on touch', () => {
+    const css = readFileSync(new URL('../src/ui/style.css', import.meta.url), 'utf8');
+    const panelsSrc = readFileSync(new URL('../src/ui/panels.js', import.meta.url), 'utf8');
+
+    // Inventory card keeps overflow hidden so .inv-scroll scrolls independently above the persistent hotbar-row
+    expect(css).toContain('#panel .card.inventory { overflow: hidden; }');
+    expect(css).toContain('#panel .inv-scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto;');
+    expect(css).toContain('touch-action: pan-y;');
+    expect(css).toContain('#panel .grid.hotbar-row { flex: none;');
+
+    // panels.js puts storage inside .inv-scroll with scrollable touchDrag, keeps hotbar-row pinned on card, and restores .inv-scroll scrollTop
+    expect(panelsSrc).toContain("const scrollArea = el('div', 'inv-scroll');");
+    expect(panelsSrc).toContain("scrollArea.append(this.grid(inv, range(game.capacity - HOTBAR, HOTBAR), this.chest, 'storage', { scrollable: true }));");
+    expect(panelsSrc).toContain("card.append(this.grid(inv, range(HOTBAR), this.chest, 'hotbar-row'));");
+    expect(panelsSrc).toContain("this.root.querySelector('.inv-scroll')?.scrollTop ?? 0");
+    // Mobile worn armor HUD uses a compact 9-column proportional grid matching the bag and hotbar below
+    expect(css).toContain('#panel .worn { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr));');
+    expect(css).toContain('@keyframes discard-item-dissolve');
+    expect(panelsSrc).toContain("game.endlessBag ? '∞' : game.capacity");
+    expect(panelsSrc).toContain("target.classList.contains('trash')");
+  });
+
+  it('plays and cleans up the discard dissolve animation and highlights trash on drag-over', async () => {
+    vi.useFakeTimers();
+    const dom = createTouchDom();
+    try {
+      const { touchDrag } = await import('../src/ui/dragswap.js');
+      const { playDiscardDissolve } = await import('../src/ui/panels.js');
+
+      const slot = dom.makeSlot({ inHotbar: true });
+      const img = document.createElement('img');
+      img.src = 'wood.png';
+      slot.append(img);
+
+      const trash = dom.makeSlot({ inHotbar: false });
+      trash.classList.add('trash');
+      trash.getBoundingClientRect = () => ({ left: 300, top: 80, width: 40, height: 40 });
+
+      const drops = [];
+      touchDrag(slot, (target) => drops.push(target));
+
+      // Dragging onto trash toggles .drag-over while hovering and clears it on drop
+      dom.setPointTarget(trash);
+      slot.dispatch('pointerdown', { pointerType: 'touch', pointerId: 21, clientX: 100, clientY: 200, target: slot });
+      dom.emitWin('pointermove', { pointerType: 'touch', pointerId: 21, clientX: 320, clientY: 100, target: slot });
+      expect(trash.classList.contains('drag-over')).toBe(true);
+      dom.emitWin('pointerup', { type: 'pointerup', pointerType: 'touch', pointerId: 21, clientX: 320, clientY: 100, target: trash });
+      expect(trash.classList.contains('drag-over')).toBe(false);
+      expect(drops).toEqual([trash]);
+
+      // Dissolve animation mounts floating icon + ring + 8 sparks and auto-removes after 560ms
+      let removed = false;
+      const origCreate = document.createElement;
+      document.createElement = (tag) => {
+        const node = origCreate(tag);
+        node.style.setProperty = (k, v) => { node.style[k] = v; };
+        node.remove = () => { removed = true; };
+        return node;
+      };
+      playDiscardDissolve(trash, { id: 'wood', n: 5 });
+      const fx = dom.created.find((el) => el.classList.contains('discard-dissolve'));
+      expect(fx).toBeTruthy();
+      expect(fx.children.some((c) => c.classList.contains('dissolve-ring'))).toBe(true);
+      expect(fx.children.some((c) => c.classList.contains('dissolve-icon'))).toBe(true);
+      expect(fx.children.filter((c) => c.classList.contains('dissolve-spark')).length).toBe(8);
+      vi.advanceTimersByTime(600);
+      expect(removed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      dom.restore();
+    }
+  });
+
+  it('keeps the Infinite bag truly unlimited past 72 slots and supports direct trashSlot', async () => {
+    const { Inventory } = await import('../src/game/inventory.js');
+    const { ITEMS, ARMOR_SLOTS } = await import('../src/game/items.js');
+
+    expect(ITEMS.infinite_bag.bag).toBe(Infinity);
+    const inv = new Inventory(36);
+    inv.limit = Infinity;
+
+    // Add 110 non-stacking tools (well beyond the 72-slot initial display floor)
+    for (let k = 0; k < 110; k++) {
+      expect(inv.add('stone_sword', 1)).toBe(0);
+    }
+    expect(inv.slots.filter(Boolean).length).toBe(110);
+    expect(inv.slots.length).toBeGreaterThanOrEqual(110);
+
+    // Mirror Game.capacity formula for an endless bag: always at least 1 empty row past the last used slot
+    const lastUsed = inv.slots.findLastIndex(Boolean);
+    const cap = Math.max(72, Math.ceil((lastUsed + 1) / 9) * 9 + 9);
+    expect(cap).toBeGreaterThan(110);
+    expect(ARMOR_SLOTS.indexOf('back')).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('mobile skill menu labels', () => {
+  it('formats short and long active skill names concisely for touch tiles', async () => {
+    const { shortSkillName } = await import('../src/ui/skillbar.js');
+    expect(shortSkillName('')).toBe('');
+    expect(shortSkillName('Dash')).toBe('Dash');
+    expect(shortSkillName('Meteor Fall')).toBe('Meteor Fall');
+    expect(shortSkillName("Hunter's Momentum")).toBe('Hunter');
+    expect(shortSkillName('Armament Haki')).toBe('Armament');
+    expect(shortSkillName('Supercalifragilistic')).toBe('Supercalif…');
+  });
+
+  it('resolves distinct SVG icons for touch action button verbs', async () => {
+    const { actionIconSvg } = await import('../src/ui/touch-actions.js');
+    expect(actionIconSvg('Jump')).toContain('<svg');
+    expect(actionIconSvg('Run')).not.toBe(actionIconSvg('Jump'));
+    expect(actionIconSvg('Drink')).not.toBe(actionIconSvg('Use'));
+    expect(actionIconSvg('Chop')).not.toBe(actionIconSvg('Attack'));
   });
 });

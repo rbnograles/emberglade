@@ -82,21 +82,23 @@ export function sortClothing(recipes, ready = new Map()) {
 }
 
 /**
- * Groups craftable armor recipes into ordered 5-piece armor set dropdowns and ungrouped gear.
+ * Groups known armor recipes into ordered 6-piece armor set dropdowns (both craftable families
+ * and unlocked Adventurers' Guild rank sets) plus ungrouped specialty armor.
  *
- * How: Indexes known armor recipes by output item id, iterates over non-rank entries in `SET_LIST`
- * to collect each set's pieces in canonical head-to-feet order (`head`, `body`, `arms`, `legs`, `feet`),
- * counts how many pieces are currently craftable, and puts any non-set armor (bags, diving mask) into `other`.
+ * How: Indexes known armor recipes by output item id, iterates over every entry in `SET_LIST`
+ * (including Guild rank sets once registered via `Game.knowsRecipe()`), collects each set's six
+ * pieces in canonical head-to-feet order (`head`, `shoulders`, `body`, `arms`, `legs`, `feet`),
+ * counts craftable pieces, and puts non-set armor (such as the diving mask) into `other`
+ * (bags live on their own `bags` crafting tab).
  * When `onlyReady` is enabled, filters each set's visible pieces to craftable ones and omits empty sets.
- * Why: Arm/leg recipes (gauntlets, greaves, gloves, trousers, mittens, leggings) sit far apart from
- * head/body/feet pieces in `RECIPES`, making sets look incomplete in a flat list. Grouping by set
- * brings all five pieces of every craftable set together under one collapsible header.
+ * Why: Grouping by set brings all six pieces of every craftable and unlocked Guild rank set together
+ * under one collapsible header with a 1-click `Equip` button and recrafting rows.
  * Benefits:
- * - Makes every 5-piece craftable set easy to inspect and craft piece-by-piece.
+ * - Unlocked Guild rank sets automatically appear alongside craftable sets without separate lookup tables.
+ * - Locked Guild rank sets remain hidden because their recipes are absent from `recipes`.
  * - Pure data transformation decoupled from DOM, enabling fast Vitest verification.
- * - Clearly surfaces set bonuses (3-piece and 5-piece effects) right on each dropdown header.
  *
- * @param {Array<Object>} recipes - Known armor recipes (`categoryOf(r) === 'armor'`).
+ * @param {Array<Object>} recipes - Known armor recipes (`categoryOf(r) === 'armor' && game.knowsRecipe(r)`).
  * @param {Map<Object, boolean>} [ready=new Map()] - Map of recipe to craftability boolean.
  * @param {Object} [options] - Filtering options.
  * @param {boolean} [options.onlyReady=false] - When true, keep only craftable pieces and non-empty sets.
@@ -106,7 +108,6 @@ export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false }
   const byOut = new Map(recipes.map((r) => [r.out, r]));
   const sets = [];
   for (const set of SET_LIST) {
-    if (set.rank) continue; // Guild rank sets are promotion rewards and never crafted
     const pieces = set.pieces.map((id) => byOut.get(id)).filter(Boolean);
     if (!pieces.length) continue;
     const craftableCount = pieces.filter((r) => !!ready.get(r)).length;
@@ -115,9 +116,10 @@ export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false }
     sets.push({
       id: set.id,
       name: set.name,
+      rank: set.rank ?? null,
       colour: hexOf(set.colour),
       text: set.text,
-      iconId: set.pieces[1] ?? set.pieces[0],
+      iconId: set.pieces.find((id) => ITEMS[id]?.armor === 'body') ?? set.pieces[0],
       lines: setLines(set, 0),
       pieces,
       pieceIds: set.pieces,

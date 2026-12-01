@@ -179,17 +179,18 @@ describe('promotion', () => {
     for (let i = 0; i < 6; i++) kill(g, 'gloomling');
     expect(g.quests.ready(trial)).toBe(true);
     expect(g.guild.promote()).toBe(false); // the fee is owed
-    expect(toasts.at(-1)).toMatch(/30 coins/);
-    g.inv.add('coin', 30);
+    expect(toasts.at(-1)).toMatch(new RegExp(`${RANK.E.fee} coins`));
+    g.inv.add('coin', RANK.E.fee);
     // the rank's armour set comes with the promotion, so there must be room for it
     const filler = g.inv.slots.map((s, i) => (s ? null : i)).filter((i) => i !== null && i < g.inv.limit);
     for (const i of filler) g.inv.slots[i] = { id: 'stone', n: 99 };
     expect(g.guild.promote()).toBe(false);
     expect(toasts.at(-1)).toMatch(/Make room/);
-    expect(g.inv.count('coin')).toBe(30); // the fee is given back
+    expect(g.inv.count('coin')).toBe(RANK.E.fee); // the fee is given back
     for (const i of filler) g.inv.slots[i] = null;
     expect(g.guild.promote()).toBe(true);
     for (const id of rankSetPieces('E')) expect(g.inv.count(id), id).toBe(1);
+    expect(g.unlockedRankArmor.has('E')).toBe(true);
     expect(g.guild.rank).toBe('E');
     expect(g.guild.merit).toBe(0);
     expect(g.inv.count('coin')).toBe(0);
@@ -200,17 +201,48 @@ describe('promotion', () => {
     expect(g.progress.xp + g.progress.level * 1e6 - before).toBeGreaterThanOrEqual(105 - 1);
   });
 
-  it('sets the higher trials as hunts or as slays of the great tiers', () => {
+  it('sets the higher trials as hunts or as slays of the great tiers, requiring Mythical creatures for SS and SSS', () => {
     const g = newGame(1000);
     for (const [rank, next] of [['C', 'B'], ['S', 'SS'], ['SS', 'SSS']]) {
       g.quests.active.delete('guild:trial');
       g.guild.rank = rank;
       g.guild.merit = RANK[next].merit;
+      g.guild.mythicMerit = RANK[next].mythicQuests;
       const t = g.guild.startTrial(castle(g));
       expect(t.rank, next).toBe(next);
       if (next === 'B') expect(['hunt', 'slay']).toContain(t.type);
-      else expect(t).toMatchObject(next === 'SS' ? { type: 'slay', least: 'legendary', grade: 3, n: 3 } : { type: 'slay', least: 'mythical', n: 2 });
+      else expect(t).toMatchObject(next === 'SS' ? { type: 'slay', least: 'mythical', n: 2 } : { type: 'slay', least: 'mythical', n: 4 });
     }
+  });
+
+  it('requires escalating Mythical creature guild quests from S to SS, SS to SSS, and SSS to EX', () => {
+    const g = newGame(1000), hall = castle(g);
+    expect(RANK.S.mythicQuests).toBe(0);
+    expect(RANK.SS.mythicQuests).toBeGreaterThan(0);
+    expect(RANK.SSS.mythicQuests).toBeGreaterThan(RANK.SS.mythicQuests);
+    expect(RANK.EX.mythicQuests).toBeGreaterThan(RANK.SSS.mythicQuests);
+
+    // At Rank S: meeting merit & level alone is not enough until Mythical guild quests are completed
+    g.guild.rank = 'S';
+    g.guild.merit = RANK.SS.merit;
+    g.guild.mythicMerit = 0;
+    expect(g.guild.trialBlocker()).toMatch(/Mythical creature guild quests/);
+    expect(g.guild.startTrial(hall)).toBe(null);
+
+    // S-rank board always guarantees Mythical creature quests
+    const board = g.guild.board(hall).map((s) => s.quest).filter(Boolean);
+    const mythicQuests = board.filter((q) => q.mythicQuest);
+    expect(mythicQuests.length).toBeGreaterThanOrEqual(2);
+
+    // Completing Mythical guild quests increments mythicMerit and persists over save/load
+    for (let i = 0; i < RANK.SS.mythicQuests; i++) {
+      g.guild.finished({ id: `test:m:${i}`, rank: 'S', type: 'slay', least: 'mythical', mythicQuest: true, coins: 10, xp: 10 });
+    }
+    expect(g.guild.mythicMerit).toBe(RANK.SS.mythicQuests);
+    expect(g.guild.trialBlocker()).toBe('');
+
+    const reloaded = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(reloaded.guild.mythicMerit).toBe(RANK.SS.mythicQuests);
   });
 });
 
@@ -219,8 +251,12 @@ describe('rank EX', () => {
     const g = newGame(1000);
     g.guild.rank = 'SSS';
     g.guild.merit = RANK.EX.merit - 1;
+    g.guild.mythicMerit = RANK.EX.mythicQuests;
     expect(g.guild.trialBlocker()).toMatch(/1 more SSS-rank quest/);
     g.guild.merit = RANK.EX.merit;
+    g.guild.mythicMerit = RANK.EX.mythicQuests - 1;
+    expect(g.guild.trialBlocker()).toMatch(/1 more Mythical creature guild quest/);
+    g.guild.mythicMerit = RANK.EX.mythicQuests;
     expect(g.guild.trialBlocker()).toBe('');
     const t = g.guild.startTrial(castle(g));
     expect(t.rank).toBe('EX');
@@ -373,5 +409,17 @@ describe('saving', () => {
     // a world from before the guild starts at rank F
     expect(new Game({ seed: 1 }).guild.rank).toBe('F');
     expect(ENEMY_KINDS.golem.tier).toBe('rare');
+  });
+
+  it('drops mythic_relic on Mythical guild quests but not on lower-tier guild quests', () => {
+    const g = newGame(500);
+    g.guild.rank = 'S';
+    const normalQuest = { id: 'guild:test:1', guild: true, rank: 'S', type: 'fetch', item: 'diamond', n: 2, coins: 100, xp: 100 };
+    g.guild.finished(normalQuest);
+    expect(g.inv.count('mythic_relic')).toBe(0);
+
+    const mythicQuest = { id: 'guild:test:2', guild: true, rank: 'S', type: 'slay', least: 'mythical', n: 1, count: 1, mythicQuest: true, coins: 200, xp: 200 };
+    g.guild.finished(mythicQuest);
+    expect(g.inv.count('mythic_relic')).toBe(1);
   });
 });

@@ -22,7 +22,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { Game } from '../src/game/game.js';
+import { Game, ENEMY_KINDS } from '../src/game/game.js';
 import { TITLES, TITLE_RARITY, Titles, checkTitleUnlocks, MAX_EQUIPPED_TITLES } from '../src/game/titles.js';
 import { PlayerModel } from '../src/render/characters.js';
 
@@ -325,5 +325,62 @@ describe('Title Effect System', () => {
     // Clearing title hides or clears the key
     model.setTitle(null);
     expect(model.titleKey).toBe(null);
+  });
+
+  it('defines a dedicated Legendary-rarity title for every Legendary-tier creature', () => {
+    const legendaryKinds = Object.entries(ENEMY_KINDS)
+      .filter(([, spec]) => spec.tier === 'legendary')
+      .map(([kind]) => kind);
+
+    expect(legendaryKinds.length).toBe(35);
+
+    const seenNames = new Set();
+    for (const kind of legendaryKinds) {
+      const def = TITLES[`legendary_${kind}`];
+      expect(def, `Missing legendary_${kind}`).toBeDefined();
+      expect(def.rarity).toBe('legendary');
+      expect(def.power).toBe(180);
+      expect(def.source).toBe('hunt');
+      expect(Object.keys(def.stats).length).toBeGreaterThan(0);
+      expect(seenNames.has(def.name)).toBe(false);
+      seenNames.add(def.name);
+      // Existing Common-rarity slay_<kind>_1 title remains intact
+      expect(TITLES[`slay_${kind}_1`]).toBeDefined();
+    }
+  });
+
+  it('retroactively unlocks Legendary creature titles from journal.slain and territories.slain on load', () => {
+    // 1. Save with journal.slain already containing legendary creatures (pre-update save)
+    const g = new Game({
+      seed: 12345,
+      journal: {
+        seen: ['manticore', 'hydra'],
+        slain: { manticore: 1, hydra: 2 },
+        items: [],
+        places: [],
+      },
+    });
+
+    expect(g.titles.has('legendary_manticore')).toBe(true);
+    expect(g.titles.has('slay_manticore_1')).toBe(true);
+    expect(g.titles.has('legendary_hydra')).toBe(true);
+    expect(g.titles.has('slay_hydra_1')).toBe(true);
+    expect(g.titles.has('legendary_leviathan')).toBe(false);
+
+    // 2. Fallback via territories.slain when journal.slain does not have the entry
+    const fakeGame = {
+      toast: () => {},
+      emit: () => {},
+      journal: { slain: {}, places: new Set(), items: new Set(), seen: new Set() },
+      territories: {
+        slain: { '0,0': 10 },
+        byKey: (k) => (k === '0,0' ? { kind: 'sunscarab' } : null),
+      },
+    };
+    fakeGame.titles = new Titles(fakeGame, null);
+    checkTitleUnlocks(fakeGame);
+
+    expect(fakeGame.titles.has('legendary_sunscarab')).toBe(true);
+    expect(fakeGame.titles.has('slay_sunscarab_1')).toBe(true);
   });
 });

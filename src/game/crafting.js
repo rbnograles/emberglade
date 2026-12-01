@@ -4,12 +4,30 @@ import { ROOF_COURSES, ROOF_MATERIALS } from '../world/castle-roofs.js';
 // shapeless: list of items, any arrangement. station: null, 'workbench' or 'campfire' (must be standing near one).
 import { KEEPERS, carvingId } from './keepers.js';
 import { OUTFIT_LIST } from './outfits.js';
+import { RANK_ARMOR_RECIPES } from './armour.js';
 
 export const GRID = 3;
-const LEGEND = { '#': 'stone', '|': 'stick', W: 'wood', C: 'copper_bar', F: 'fiber', K: 'coal', H: 'hide', I: 'iron_bar', P: 'pearl', X: 'crystal', O: 'coral', S: 'silver_bar', G: 'gold_bar', D: 'diamond', M: 'starmetal_bar', L: 'leather' };
+/**
+ * Single-character ingredient legend for shaped 3x3 crafting patterns.
+ *
+ * How: Maps symbolic pattern characters to canonical `ITEMS` ids, including Guild rank armor
+ * crest/trim materials (`A` feather, `B` bone, `N` gloom shard, `E` emberglass, `U` golem core).
+ * Why: Keeps shaped recipe declarations compact and guarantees every Guild rank armor blueprint
+ * resolves through `patternRows()` and `matchRecipe()` identically to standard craftable armor.
+ * Benefits:
+ * - Zero custom matcher branches needed for Guild rank armor recrafting.
+ * - Single source of truth for shaped grid ingredients across UI tooltips, journal facts, and tests.
+ */
+const LEGEND = {
+  '#': 'stone', '|': 'stick', W: 'wood', C: 'copper_bar', F: 'fiber', K: 'coal', H: 'hide',
+  I: 'iron_bar', P: 'pearl', X: 'crystal', O: 'coral', S: 'silver_bar', G: 'gold_bar',
+  D: 'diamond', M: 'starmetal_bar', L: 'leather',
+  A: 'feather', B: 'bone', N: 'gloom_shard', E: 'emberglass', U: 'golem_core',
+};
 
 export const RECIPES = [
   ...OUTFIT_LIST.map((outfit) => ({ out: outfit.id, n: 1, shapeless: [...outfit.ingredients], station: outfit.station })),
+  ...RANK_ARMOR_RECIPES,
   ...ROOF_COURSES.map(({ id, shape, tier, material }) => ({
     out: id, n: 4, station: 'workbench',
     shapeless: [...Array(tier + 1).fill(ROOF_MATERIALS.find((m) => m.key === material).floor), 'fiber',
@@ -43,6 +61,14 @@ export const RECIPES = [
   { out: 'giantbane_staff', n: 1, shapeless: ['golem_core', 'silver_bar', 'crystal', 'crystal', 'stick'], station: 'workbench' },
   { out: 'meteor_rod', n: 1, shapeless: ['emberglass', 'emberglass', 'gold_bar', 'crystal', 'stick'], station: 'workbench' },
   { out: 'arbalest', n: 1, shapeless: ['crossbow', 'iron_bar', 'iron_bar', 'brute_tusk'], station: 'workbench' },
+  // craftable OP Relic Tools & Mythic Apex Weapons
+  { out: 'vein_breaker', n: 1, shapeless: ['diamond_pickaxe', 'golem_core', 'crystal', 'emberglass', 'rimeglass'], station: 'workbench' },
+  { out: 'world_feller', n: 1, shapeless: ['ember_axe', 'golem_core', 'gold_bar', 'crystal', 'emberglass'], station: 'workbench' },
+  { out: 'harvest_scythe', n: 1, shapeless: ['hoe', 'silver_bar', 'gold_bar', 'crystal', 'golem_core'], station: 'workbench' },
+  { out: 'dawnbreaker_blade', n: 1, shapeless: ['starmetal_sword', 'emberglass', 'emberglass', 'diamond', 'golem_core'], station: 'workbench' },
+  { out: 'astral_weaver_staff', n: 1, shapeless: ['giantbane_staff', 'starmetal_bar', 'diamond', 'pearl', 'rimeglass'], station: 'workbench' },
+  { out: 'starfall_bow', n: 1, shapeless: ['arbalest', 'starmetal_bar', 'diamond', 'crystal', 'feather'], station: 'workbench' },
+  { out: 'titan_crusher', n: 1, shapeless: ['dawnbreaker_blade', 'starmetal_bar', 'starmetal_bar', 'golem_core', 'golem_core'], station: 'workbench' },
   { out: 'arrow', n: 4, shapeless: ['stone', 'stick', 'feather'], station: null },
   { out: 'fire_arrow', n: 4, shapeless: ['arrow', 'arrow', 'arrow', 'arrow', 'emberglass'], station: 'workbench' },
   { out: 'frost_arrow', n: 4, shapeless: ['arrow', 'arrow', 'arrow', 'arrow', 'rimeglass'], station: 'workbench' },
@@ -79,7 +105,19 @@ export const RECIPES = [
   { out: 'trail_pack', n: 1, pattern: ['F|F', 'FHF', 'FFF'], station: 'workbench' },
   { out: 'large_bag', n: 1, shapeless: ['trail_pack', 'leather', 'leather', 'fiber', 'copper_bar'], station: 'workbench' },
   { out: 'huge_bag', n: 1, shapeless: ['large_bag', 'leather', 'leather', 'iron_bar', 'iron_bar', 'pearl'], station: 'workbench' },
-  { out: 'infinite_bag', n: 1, shapeless: ['huge_bag', 'crystal', 'crystal', 'pearl', 'rimeglass', 'emberglass', 'golem_core'], station: 'workbench' },
+  /**
+   * Infinite bag crafting recipe gated by a Mythical quest drop (`mythic_relic`).
+   *
+   * How: Requires `huge_bag`, `mythic_relic` (dropped by Mythical Guild quests and Mythical/Abomination
+   * Great Hunts), and endgame biome materials (`crystal`, `pearl`, `rimeglass`, `emberglass`, `golem_core`)
+   * in an 8-slot shapeless workbench recipe.
+   * Why: Elevates the endless-capacity bag into a true Mythical-tier milestone without altering the
+   * `infinite_bag` item id or save schema, so players who already own or wear one keep it untouched.
+   * Benefits:
+   * - Meaningful Mythical quest progression gate for new Infinite bag crafts.
+   * - 100% backwards compatible with existing saves holding or wearing `infinite_bag`.
+   */
+  { out: 'infinite_bag', n: 1, shapeless: ['huge_bag', 'mythic_relic', 'crystal', 'crystal', 'pearl', 'rimeglass', 'emberglass', 'golem_core'], station: 'workbench' },
   { out: 'fur_hat', n: 1, pattern: ['FHF', 'F.F'], station: 'workbench' },
   { out: 'fur_coat', n: 1, pattern: ['H.H', 'FHF', 'FFF'], station: 'workbench' },
   { out: 'fur_boots', n: 1, pattern: ['H.H', 'F.F'], station: 'workbench' },
