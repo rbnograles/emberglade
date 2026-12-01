@@ -1461,6 +1461,21 @@ addEventListener('pointercancel', (e) => { if (aiming && e.pointerId === aiming.
 
 // The guide drawn while a skill is held ready: where it lands and, in third person, how it gets there.
 const skillGuide = new SkillAim(scene);
+/**
+ * Updates the world-space aiming guide while an active skill is held ready.
+ *
+ * How: Resolves the aim vector `(ax, az)` toward the cursor (falling back to facing when
+ * underfoot), computes the landing point `(tx, tz)`—projecting to `shape.length` along
+ * `(ax, az)` for `line` skills like Dash—and passes the terrain height at that exact landing
+ * point to `skillGuide.show`.
+ * Why: Previously `to.y` was sampled at the raw cursor coordinates even though `SkillAim`
+ * places `line` reticles at `from + ahead * shape.length`, causing the dash reticle to float
+ * or sink on sloped terrain when the cursor was closer than the dash distance.
+ * Benefits: Keeps the dash pointer reticle grounded accurately on uneven terrain and matches
+ * the exact landing destination of `Actives.cast_dash`.
+ *
+ * @returns {void}
+ */
 function updateSkillGuide() {
   const id = aiming?.id;
   const active = id && NODE[id]?.active;
@@ -1474,7 +1489,8 @@ function updateSkillGuide() {
     [ax, az] = [(aim.x - p.x) / d, (aim.z - p.z) / d];
   }
   let tx = Number.isFinite(aim.x) ? aim.x : p.x + ax * 6, tz = Number.isFinite(aim.z) ? aim.z : p.z + az * 6;
-  if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
+  if (shape.mode === 'line') [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
+  else if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
   skillGuide.show({
     from: { x: p.x, y: playerY, z: p.z }, to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
     shape, colour: new THREE.Color(branchOf(NODE[id]).colour).getHex(), firstPerson: view.active, clock, reach: skillReach(id),
@@ -1489,12 +1505,27 @@ function holdStill(seconds) {
   stillTimer = setTimeout(() => canvas.classList.remove('time-stopped'), seconds * 1000);
 }
 
-// Cast the active on a key of the skill bar, and turn to face where it went.
+/**
+ * Casts the active skill bound to a skill bar slot and rotates the character model toward the cast direction.
+ *
+ * How: Delegates execution to `game.castSkill(slot, aim)` and then aligns `playerModel.facing`
+ * with the active dash velocity vector (for `dash`) or with the aim point `(aim.x, aim.z)` for
+ * other directional skills.
+ * Why: Previously `dash` was skipped when updating `playerModel.facing`, so dashing toward an
+ * off-axis pointer would slide the character sideways or backwards instead of facing the dash.
+ * Benefits: Produces responsive, natural visual alignment between the pointer, dash trajectory,
+ * and character orientation while still keeping self-buffs like `wind_walk` from spinning the player.
+ *
+ * @param {number} slot - Zero-based skill bar slot index.
+ * @param {object} [aim=skillAim()] - Aim payload containing ground coordinates and facing vector.
+ * @returns {void}
+ */
 function castSkill(slot, aim = skillAim()) {
   if (paused || panels.open || sheet.open || bigmap.open || journal.open) return;
   if (!game.castSkill(slot, aim)) return;
   const id = game.progress.bar[slot];
-  if (Number.isFinite(aim.x) && !['dash', 'wind_walk'].includes(id)) playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
+  if (id === 'dash' && game.actives.dash) playerModel.facing = Math.atan2(game.actives.dash.dx, game.actives.dash.dz);
+  else if (Number.isFinite(aim.x) && id !== 'wind_walk') playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
   hud.refresh();
 }
 
