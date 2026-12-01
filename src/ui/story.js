@@ -1,27 +1,280 @@
-// Hesper's window: what she says, and the step of her story in hand. The rules are in game/story.js;
-// this only shows them.
+/**
+ * @fileoverview Hesper the Seal-watcher's RPG story quest conversation window.
+ *
+ * How it works:
+ * Renders an illustrated RPG story dialogue modal inside `windowed('hesper', ...)`,
+ * combining a twilight campfire scene backdrop, Hesper's ornate portrait frame,
+ * a beat-by-beat typewriter dialogue box (with click/Space/Enter advance and
+ * reduced-motion support), a Twelve Seals progress strip in Chapter I, and an
+ * illustrated quest objective plaque synced with `game.story.hudLine()`.
+ *
+ * Why it exists:
+ * Hesper carries Emberglade's main narrative arc (the three-day Prologue and
+ * Chapter I: The Twelve). Presenting her dialogue with classic RPG framing and
+ * paced beats makes story reveals — especially the Unmade Titan lore — feel
+ * memorable and readable instead of a plain wall of text.
+ *
+ * Benefits:
+ * - Preserves full compatibility with `game/story.js`, `game/twelve.js`, and
+ *   `main.js` conversation lifecycle checks (`dialog.trade`).
+ * - Respects `prefers-reduced-motion` and supports instant reveal/navigation.
+ * - Clearly separates story dialogue from the player's active quest objective.
+ */
+
 import { windowed } from './guild.js';
+import { TWELVE_ORDER } from '../game/mythics.js';
+import { createNpcBanner, createQuestPlaque, el } from './npc-dialogue.js';
 
-const el = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
-};
+const TYPE_DELAY_MS = 15;
 
-// said: her words for this talk, as game.story.talkedTo returned them.
+/**
+ * Determines the current RPG story chapter badge label for Hesper's banner.
+ *
+ * How: Inspects `game.story.done`, `game.story.day`, and `game.twelve?.done` to
+ * format a concise chapter/day indicator.
+ * Why: Gives the player immediate narrative orientation during every conversation.
+ * Benefits: Mirrors the chapter structure in `game/story.js` and `game/twelve.js`
+ * without duplicating story state.
+ *
+ * @param {object} game - The active game instance.
+ * @returns {string} Chapter badge label (e.g., `'Prologue · Day 1'`, `'Chapter I · The Twelve'`).
+ */
+export function storyChapterLabel(game) {
+  if (game.story?.done) {
+    return game.twelve?.done ? 'Chapter I · Complete' : 'Chapter I · The Twelve';
+  }
+  const day = (game.story?.day ?? 0) + 1;
+  return `Prologue · Day ${day}`;
+}
+
+/**
+ * Checks whether the user prefers reduced motion for dialogue typewriter animations.
+ *
+ * How: Queries `window.matchMedia('(prefers-reduced-motion: reduce)')` safely.
+ * Why: Ensures players sensitive to motion receive instant text without flicker,
+ * and avoids errors in non-browser unit test environments.
+ * Benefits: Accessible by default and test-safe.
+ *
+ * @returns {boolean} True when reduced motion is preferred.
+ */
+function prefersReducedMotion() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Builds the interactive RPG beat-by-beat speech box with typewriter reveal.
+ *
+ * How: Stores the current beat index and typing timer in closure state. Clicking
+ * the box either finishes revealing the current line or advances to the next beat.
+ * Multi-beat conversations display progress pips plus Back/Next controls.
+ * Why: Long RPG lore speeches (like Hesper's 5-line Unmade Titan revelation) read
+ * far better as paced dialogue beats than a single dense block of text.
+ * Benefits: Gives players tactile RPG pacing while allowing rapid skipping.
+ *
+ * @param {string[]} lines - Spoken lines for this conversation.
+ * @returns {{ box: HTMLElement, handleKey: (e: KeyboardEvent) => void, cleanup: () => void }}
+ *   The speech box element, a keyboard handler for Space/Enter, and a timer cleanup function.
+ */
+function createSpeechBox(lines) {
+  const beats = lines.length ? lines : ['The fire keeps the dusk at bay.'];
+  const box = el('section', 'rpg-speech-box');
+  box.setAttribute('role', 'region');
+  box.setAttribute('aria-label', 'Dialogue');
+
+  const textEl = el('p', 'rpg-speech-text');
+  const controls = el('div', 'rpg-speech-controls');
+  const pipsWrap = el('div', 'rpg-beat-pips');
+  const actions = el('div', 'rpg-beat-actions');
+  controls.append(pipsWrap, actions);
+  box.append(textEl, controls);
+
+  let index = 0;
+  let timer = null;
+  let typing = false;
+
+  const stopTimer = () => {
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+    typing = false;
+  };
+
+  const renderControls = () => {
+    pipsWrap.replaceChildren();
+    if (beats.length > 1) {
+      beats.forEach((_, i) => {
+        const state = i === index ? ' now' : i < index ? ' seen' : '';
+        pipsWrap.append(el('span', `rpg-beat-pip${state}`));
+      });
+      pipsWrap.append(el('span', 'rpg-beat-count', `${index + 1} / ${beats.length}`));
+    }
+
+    actions.replaceChildren();
+    if (beats.length > 1) {
+      const prev = el('button', '', 'Back');
+      prev.type = 'button';
+      prev.disabled = index === 0;
+      prev.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (index > 0) showBeat(index - 1, true);
+      });
+      actions.append(prev);
+    }
+
+    if (typing) {
+      const skip = el('button', 'main', 'Reveal');
+      skip.type = 'button';
+      skip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        finishLine();
+      });
+      actions.append(skip);
+    } else if (index < beats.length - 1) {
+      const next = el('button', 'main', 'Continue ▸');
+      next.type = 'button';
+      next.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showBeat(index + 1);
+      });
+      actions.append(next);
+    }
+  };
+
+  const finishLine = () => {
+    stopTimer();
+    textEl.textContent = beats[index];
+    if (index < beats.length - 1) {
+      textEl.append(el('span', 'rpg-speech-caret', '▾'));
+    }
+    renderControls();
+  };
+
+  const showBeat = (nextIndex, instant = false) => {
+    stopTimer();
+    index = Math.max(0, Math.min(beats.length - 1, nextIndex));
+    const full = beats[index];
+    if (instant || prefersReducedMotion()) {
+      finishLine();
+      return;
+    }
+    typing = true;
+    let cursor = 0;
+    textEl.textContent = '';
+    renderControls();
+    timer = setInterval(() => {
+      if (!textEl.isConnected) {
+        stopTimer();
+        return;
+      }
+      cursor = Math.min(full.length, cursor + 2);
+      textEl.textContent = full.slice(0, cursor);
+      if (cursor >= full.length) finishLine();
+    }, TYPE_DELAY_MS);
+  };
+
+  const advance = () => {
+    if (typing) finishLine();
+    else if (index < beats.length - 1) showBeat(index + 1);
+  };
+
+  box.addEventListener('click', advance);
+
+  const handleKey = (e) => {
+    if (e.key === ' ' || e.key === 'Enter') {
+      if (typing || index < beats.length - 1) {
+        e.preventDefault();
+        advance();
+      }
+    } else if (e.key === 'ArrowRight' && index < beats.length - 1) {
+      e.preventDefault();
+      showBeat(index + 1);
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
+      showBeat(index - 1, true);
+    }
+  };
+
+  showBeat(0);
+  return { box, handleKey, cleanup: stopTimer };
+}
+
+/**
+ * Builds the Chapter I seals tracker strip showing how many of the Twelve seals
+ * are in the player's keeping.
+ *
+ * How: Renders 12 orb indicators (lit gold for taken seals, muted violet for remaining)
+ * alongside a numeric tally.
+ * Why: Visually anchors the long-term Chapter I story quest inside Hesper's dialogue.
+ * Benefits: Gives players an immediate sense of mythic RPG progression.
+ *
+ * @param {object} twelve - The `game.twelve` state controller.
+ * @returns {HTMLElement} The seals tracker strip element.
+ */
+function createSealsStrip(twelve) {
+  const total = TWELVE_ORDER.length;
+  const takenCount = twelve?.taken?.length ?? 0;
+  const strip = el('div', 'rpg-seals-strip');
+  strip.append(el('span', '', `Twelve Seals · ${takenCount}/${total}`));
+  const dots = el('div', 'rpg-seals-dots');
+  for (let i = 0; i < total; i++) {
+    dots.append(el('span', `rpg-seal-dot${i < takenCount ? ' taken' : ''}`));
+  }
+  strip.append(dots);
+  return strip;
+}
+
+/**
+ * Opens Hesper the Seal-watcher's RPG story quest conversation modal.
+ *
+ * How: Uses `windowed('hesper', ...)` to render the twilight camp scene banner,
+ * Hesper's portrait frame, beat-by-beat speech box, optional Twelve Seals tracker,
+ * and active story quest objective plaque. Attaches keyboard listeners for
+ * Space/Enter/Arrow progression and cleans up timers on close.
+ * Why: Elevates the central story NPC into an atmospheric RPG encounter while
+ * keeping all story progression rules in `src/game/story.js`.
+ * Benefits: Drop-in replacement for the previous plain text modal with identical
+ * function signature `(game, hesper, said)`.
+ *
+ * @param {object} game - Active game instance.
+ * @param {object} hesper - Hesper villager entity (`name`, `village`, `role`).
+ * @param {string[]|null} [said] - Lines returned by `game.story.talkedTo(hesper)`.
+ * @returns {HTMLDialogElement} The opened `<dialog>` element.
+ */
 export function openHesper(game, hesper, said) {
-  return windowed('hesper', () => {
-    const head = el('header');
-    head.append(el('h1', '', `${hesper.name} the Seal-watcher`), el('span', 'where', hesper.village));
-    const words = el('section', 'quest chain-story');
-    for (const line of said ?? game.story.words()) words.append(el('p', 'rest', `"${line}"`));
+  let speech = null;
+  const dialog = windowed('hesper', () => {
+    speech?.cleanup();
+    const banner = createNpcBanner({
+      name: hesper.name,
+      role: hesper.role || 'wanderer',
+      title: 'Seal-watcher',
+      where: hesper.village,
+      chapter: storyChapterLabel(game),
+      scene: 'camp',
+    });
+
+    const body = el('div', 'rpg-dialogue-body');
+    const lines = said ?? game.story.words();
+    speech = createSpeechBox(lines);
+    body.append(speech.box);
+
+    if (game.story?.done && game.twelve) {
+      body.append(createSealsStrip(game.twelve));
+    }
+
     const now = game.story.hudLine();
     if (now) {
-      const task = el('p', 'end');
-      task.append(el('b', '', `${now.who}: `), now.what);
-      words.append(task);
+      const sigil = game.story?.done ? '◈' : '✦';
+      body.append(createQuestPlaque(now, sigil));
     }
-    return [head, words];
+
+    return [banner, body];
   });
+
+  dialog.addEventListener('keydown', (e) => speech?.handleKey(e));
+  dialog.addEventListener('close', () => speech?.cleanup());
+  return dialog;
 }
