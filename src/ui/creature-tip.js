@@ -199,11 +199,12 @@ export function enemyTip(enemy, portrait = null, game = null) {
   const spec = ENEMY_KINDS[enemy?.kind];
   if (!spec) return null;
   const lore = LORE[enemy.kind] ?? { name: enemy.kind };
-  const maxHp = spec.hp;
+  const maxHp = enemy.maxHp ?? spec.hp;
   const hp = Math.max(0, Math.min(maxHp, enemy.hp ?? maxHp));
   const tier = spec.tier ?? 'common';
   const tierColor = TIER_COLORS[tier] ?? '#f2c94c';
   const flags = [];
+  if (enemy.dungeon) flags.push(`Floor ${enemy.dungeon.floor} · Lv ${enemy.dungeon.level}`);
   if (spec.sea) flags.push('Sea');
   if (spec.ranged) flags.push('Ranged');
   if (enemy.disaster) flags.push('Raid');

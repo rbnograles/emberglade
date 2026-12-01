@@ -27,6 +27,7 @@
  */
 
 import { STATS } from './progress.js';
+import { rankIndex } from './guild.js';
 import { TITLES_DATA, TITLE_RULES } from './titles-data.js';
 
 // ─── Rarity tiers ──────────────────────────────────────────────────────────────
@@ -127,6 +128,29 @@ export const compareRarity = (a, b) => RARITY_ORDER.indexOf(a) - RARITY_ORDER.in
  */
 export const compareTitleStrength = (a, b) =>
   b.power - a.power || compareRarity(b.rarity, a.rarity);
+
+/**
+ * Returns a human-readable badge label describing the command authority granted by a title,
+ * or `null` if the title grants stat bonuses only.
+ *
+ * How: Inspects `def.authority` (`'king'`, `'hero'`, `'both'`) and optional capacity fields
+ * (`npcCap`, `allyCap`) to format a concise UI badge string.
+ * Why: Surfaces King (NPC command) and Hero (Mercenary & Adventurer command) powers clearly
+ * in the Character Sheet Titles tab, HUD tooltips, and story quest reward previews.
+ * Benefits:
+ * - Single source of truth for authority badge wording across UI modules.
+ *
+ * @param {TitleDef|string|null} titleOrId - Title definition object or title id.
+ * @returns {string|null} Formatted authority badge text, or `null`.
+ */
+export function authorityLabel(titleOrId) {
+  const def = typeof titleOrId === 'string' ? TITLES[titleOrId] : titleOrId;
+  if (!def?.authority) return null;
+  if (def.authority === 'both') return '👑⚔ Commands NPCs & Warband';
+  if (def.authority === 'king') return '👑 Commands NPCs';
+  if (def.authority === 'hero') return '⚔ Commands Mercenaries & Adventurers';
+  return null;
+}
 
 // ─── Titles manager ─────────────────────────────────────────────────────────────
 
@@ -392,6 +416,111 @@ export class Titles {
     return this.equipped.has(id);
   }
 
+  // ── Command Authority (King / Hero) ────────────────────────────────────────
+
+  /**
+   * Checks whether the player currently has an **equipped** title granting `kind` command authority.
+   *
+   * How: Scans `this.equipped` for any title whose `authority` matches `kind` or `'both'`.
+   * Why: Makes equipping royal (`King`, `High King`, `Emperor`) or heroic (`Hero`, `Grand Hero`,
+   * `Living Legend`, `Savior of Emberglade`) titles an active gameplay choice that unlocks command
+   * powers in the live world.
+   * Benefits:
+   * - Clean O(equipped) check with zero cached drift when equipping/unequipping titles.
+   *
+   * @param {'king'|'hero'} kind - Authority category to check.
+   * @returns {boolean} True if an equipped title grants this authority.
+   */
+  hasAuthority(kind) {
+    for (const id of this.equipped) {
+      const auth = TITLES[id]?.authority;
+      if (auth === kind || auth === 'both') return true;
+    }
+    return false;
+  }
+
+  /**
+   * Checks whether the player has **unlocked** (even if not currently equipped) a title granting
+   * `kind` command authority.
+   *
+   * How: Scans `this.unlocked` for any title with `authority === kind || authority === 'both'`.
+   * Why: Lets the UI show a helpful "Equip your King/Hero title" hint rather than a locked message.
+   * Benefits:
+   * - Eliminates player confusion if they unlocked King/Hero but haven't equipped it yet.
+   *
+   * @param {'king'|'hero'} kind - Authority category to check.
+   * @returns {boolean} True if any unlocked title grants this authority.
+   */
+  hasUnlockedAuthority(kind) {
+    for (const id of this.unlocked) {
+      const auth = TITLES[id]?.authority;
+      if (auth === kind || auth === 'both') return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether the player can currently command settlement NPCs (requires an equipped King-tier title).
+   *
+   * @returns {boolean}
+   */
+  canCommandNpcs() {
+    return this.hasAuthority('king');
+  }
+
+  /**
+   * Whether the player can currently command Mercenaries & Adventurers (requires an equipped Hero-tier title).
+   *
+   * @returns {boolean}
+   */
+  canCommandMercenaries() {
+    return this.hasAuthority('hero');
+  }
+
+  /**
+   * Maximum simultaneous NPCs the player can command under their equipped Royal titles.
+   *
+   * How: Takes the highest `npcCap` (defaulting to `4`) across all equipped `'king'` / `'both'` titles.
+   * Why: Higher royal achievements (`High King`, `Emperor`, `Savior of Emberglade`) reward players
+   * with a larger royal retinue (up to 6 NPCs).
+   * Benefits:
+   * - Scales cleanly as the player ascends from King -> High King -> Emperor.
+   *
+   * @returns {number} Maximum commanded NPC count (`0` when lacking King authority).
+   */
+  npcCommandCap() {
+    let cap = 0;
+    for (const id of this.equipped) {
+      const def = TITLES[id];
+      if (def?.authority === 'king' || def?.authority === 'both') {
+        cap = Math.max(cap, def.npcCap ?? 4);
+      }
+    }
+    return cap;
+  }
+
+  /**
+   * Maximum simultaneous Mercenaries & Adventurers the player can command under equipped Hero titles.
+   *
+   * How: Takes the highest `allyCap` (defaulting to `3`) across all equipped `'hero'` / `'both'` titles.
+   * Why: Higher heroic achievements (`Grand Hero`, `Living Legend`, `Emperor`, `Savior of Emberglade`)
+   * expand the Hero's warband from 3 up to 5 elite fighters.
+   * Benefits:
+   * - Tangible progression payoff for climbing from Hero -> Grand Hero -> Living Legend.
+   *
+   * @returns {number} Maximum commanded Mercenary/Adventurer count (`0` when lacking Hero authority).
+   */
+  allyCommandCap() {
+    let cap = 0;
+    for (const id of this.equipped) {
+      const def = TITLES[id];
+      if (def?.authority === 'hero' || def?.authority === 'both') {
+        cap = Math.max(cap, def.allyCap ?? 3);
+      }
+    }
+    return cap;
+  }
+
   // ── Stats ──────────────────────────────────────────────────────────────────
 
   /**
@@ -570,6 +699,18 @@ export function checkTitleUnlocks(game) {
   const mercKills = game.mercenaries?.kills ?? 0;
   const mercUnique = game.mercenaries?.defeated?.size ?? 0;
   const guildHunterKills = game.mercenaries?.guildKills ?? 0;
+  const guildRankIdx = rankIndex(guildRank);
+  const keepersRestored = Math.max(game.encounters?.restored?.size ?? 0, game.gen?.restored?.size ?? 0);
+  const sealsTaken = game.twelve?.taken?.length ?? 0;
+  const twelveDone = !!game.twelve?.done;
+  const storyDone = !!game.story?.done;
+  const villagerJobs = game.quests?.total ?? 0;
+  const elderChains = Object.values(game.quests?.chains ?? {}).reduce((a, b) => a + b, 0);
+  const totalQuests = questsDone + villagerJobs;
+  const npcCommands = game.command?.stats?.npcCommands ?? 0;
+  const allyCommands = game.command?.stats?.allyCommands ?? 0;
+  const alliesRecruited = game.command?.stats?.alliesRecruited ?? 0;
+  const legendaryKills = game.questlines?.counts?.['slay:legendary'] ?? 0;
 
   for (const rule of TITLE_RULES) {
     if (t.has(rule.id)) continue;
@@ -614,6 +755,54 @@ export function checkTitleUnlocks(game) {
         break;
       case 'guild_hunter_kills':
         met = guildHunterKills >= rule.count;
+        break;
+      case 'story_done':
+        met = storyDone;
+        break;
+      case 'twelve_done':
+        met = twelveDone || sealsTaken >= 12;
+        break;
+      case 'questline_done': {
+        const ql = game.questlines;
+        const stage = ql?.stage?.[rule.questline] ?? 0;
+        met = stage >= 6;
+        break;
+      }
+      case 'adventurer_milestone':
+        met = guildRankIdx >= rankIndex('E') || questsDone >= 5;
+        break;
+      case 'baron_milestone':
+        met = keepersRestored >= 1 && (elderChains >= 1 || villagerJobs >= 5);
+        break;
+      case 'protector_milestone':
+        met = npcCommands >= 1 || villagerJobs >= 10;
+        break;
+      case 'champion_milestone':
+        met = guildRankIdx >= rankIndex('C') && (mercKills >= 3 || legendaryKills >= 1);
+        break;
+      case 'lord_milestone':
+        met = keepersRestored >= 3 && level >= 50;
+        break;
+      case 'commander_milestone':
+        met = alliesRecruited >= 1 || allyCommands >= 1;
+        break;
+      case 'hero_milestone':
+        met = sealsTaken >= 3 || guildRankIdx >= rankIndex('A') || mercKills >= 5;
+        break;
+      case 'king_milestone':
+        met = keepersRestored >= 6 && totalQuests >= 25;
+        break;
+      case 'grand_hero_milestone':
+        met = t.has('title_hero') && (sealsTaken >= 6 || mercKills >= 15);
+        break;
+      case 'high_king_milestone':
+        met = t.has('title_king') && (keepersRestored >= 12 || level >= 250);
+        break;
+      case 'legend_milestone':
+        met = guildRankIdx >= rankIndex('S') && totalSlain >= 500;
+        break;
+      case 'emperor_milestone':
+        met = t.has('title_king') && t.has('title_hero') && (twelveDone || sealsTaken >= 12);
         break;
     }
 

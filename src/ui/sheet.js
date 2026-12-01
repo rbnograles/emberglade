@@ -7,7 +7,7 @@ import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, QUES
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS, skillKeyLabel, shortSkillName } from './skillbar.js';
 import { settings, keyName, saveSettings } from '../settings.js';
-import { TITLES, TITLE_RARITY, MAX_EQUIPPED_TITLES } from '../game/titles.js';
+import { TITLES, TITLE_RARITY, MAX_EQUIPPED_TITLES, authorityLabel } from '../game/titles.js';
 import { cloud } from '../cloud.js';
 
 const el = (tag, cls, text) => {
@@ -858,9 +858,10 @@ export class Sheet {
       ['all', `All (${totalCount})`],
       ['unlocked', `Unlocked (${unlockedCount})`],
       ['equipped', `Equipped (${tm.equipped.size}/${MAX_EQUIPPED_TITLES})`],
+      ['authority', '👑 Royal & Heroic'],
       ['hunt', 'Slayer & Hunting'],
-      ['quest', 'Quests & Guild'],
-      ['milestone', 'Milestones & Survival'],
+      ['quest', 'Quests & Story'],
+      ['milestone', 'Achievements & Survival'],
     ];
 
     for (const [fId, fLabel] of FILTER_OPTIONS) {
@@ -903,9 +904,10 @@ export class Sheet {
     const filtered = allCatalogue.filter((t) => {
       if (this.titleFilter === 'unlocked' && !t.unlocked) return false;
       if (this.titleFilter === 'equipped' && !t.equipped) return false;
+      if (this.titleFilter === 'authority' && !t.authority && t.source !== 'story' && t.source !== 'achievement') return false;
       if (this.titleFilter === 'hunt' && t.source !== 'hunt') return false;
-      if (this.titleFilter === 'quest' && t.source !== 'quest' && t.source !== 'guild') return false;
-      if (this.titleFilter === 'milestone' && !['explore', 'survive', 'milestone', 'collection'].includes(t.source)) return false;
+      if (this.titleFilter === 'quest' && t.source !== 'quest' && t.source !== 'guild' && t.source !== 'story') return false;
+      if (this.titleFilter === 'milestone' && !['explore', 'survive', 'milestone', 'collection', 'achievement'].includes(t.source)) return false;
       if (query && !t.name.toLowerCase().includes(query) && !t.text.toLowerCase().includes(query)) return false;
       return true;
     });
@@ -941,6 +943,11 @@ export class Sheet {
 
         const power = el('span', 'title-card-power', `Power rating: ${t.power}`);
         card.append(power);
+
+        const authBadge = authorityLabel(t);
+        if (authBadge) {
+          card.append(el('span', 'title-card-authority', authBadge));
+        }
 
         const statText = Object.entries(t.stats).map(([k, v]) => `+${v} ${STATS[k]?.name ?? k}`).join(', ');
         card.append(el('div', 'title-card-stats', statText || 'No stat bonus'));

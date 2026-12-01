@@ -5,6 +5,7 @@ import { ROOF_COURSES, ROOF_MATERIALS } from '../world/castle-roofs.js';
 import { KEEPERS, carvingId } from './keepers.js';
 import { OUTFIT_LIST } from './outfits.js';
 import { RANK_ARMOR_RECIPES } from './armour.js';
+import { WEAPON_RECIPES } from './weapons.js';
 
 export const GRID = 3;
 /**
@@ -28,6 +29,7 @@ const LEGEND = {
 export const RECIPES = [
   ...OUTFIT_LIST.map((outfit) => ({ out: outfit.id, n: 1, shapeless: [...outfit.ingredients], station: outfit.station })),
   ...RANK_ARMOR_RECIPES,
+  ...WEAPON_RECIPES,
   ...ROOF_COURSES.map(({ id, shape, tier, material }) => ({
     out: id, n: 4, station: 'workbench',
     shapeless: [...Array(tier + 1).fill(ROOF_MATERIALS.find((m) => m.key === material).floor), 'fiber',

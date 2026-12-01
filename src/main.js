@@ -9,7 +9,7 @@ import { NODE, branchOf } from './game/skilltree.js';
 import { isTreasure, chestName } from './world/chests.js';
 import { ask } from './ui/dialog.js';
 import { cloud, startCloud, syncWorld, scheduleCloudSync, flushCloudSync, fetchAllWorlds, logEvent } from './cloud.js';
-import { planSlotSync, cloudTimestamp, applyPreferences, applySyncedArrangements } from './game/cloud-sync.js';
+import { planSlotSync, cloudTimestamp, applyPreferences, applySyncedArrangements, PROGRESS_SYNC_EVENTS, cloudSyncDelayFor } from './game/cloud-sync.js';
 import { eventFor } from './game/summary.js';
 import { Sheet } from './ui/sheet.js';
 import { Journal } from './ui/journal.js';
@@ -104,6 +104,41 @@ const hasWorld = !!(save || setup || quickPlay);
 const keep = () => {
   if (hasWorld && !bountyDemo && !bossShowcase) writeSave(game);
 };
+
+let pendingLocalSaveTimer = null;
+
+/**
+ * Persists all player progress (building, crafting, slaying monsters, mining, leveling, quests,
+ * guild, dungeons, titles, skills, and world changes) locally and schedules a debounced cloud sync.
+ *
+ * How: Writes immediately to `localStorage` on high-priority milestones (`cloudSyncDelayFor <= 800`)
+ * or coalesces rapid burst writes (e.g. shift-crafting, placing walls, multi-drops) within 250 ms,
+ * and queues a debounced Supabase upsert via `scheduleCloudSync()` (0.8 s–2 s).
+ * Why: Previously only `skillbar` and `title` events triggered near-instant saves while building,
+ * crafting, and monster-slaying waited up to 30 s locally and 3 minutes for cloud sync.
+ * Benefits:
+ * - Every building, crafting, combat, and quest milestone reaches both local storage and the server
+ *   within seconds, with zero rate-limit bursts during rapid play.
+ *
+ * @param {string} eventType - Game event name from `PROGRESS_SYNC_EVENTS`.
+ */
+function scheduleProgressSave(eventType) {
+  if (!hasWorld || !hasPlayed || bountyDemo || bossShowcase) return;
+  const cloudDelay = cloudSyncDelayFor(eventType);
+  if (cloudDelay <= 800) {
+    if (pendingLocalSaveTimer) {
+      clearTimeout(pendingLocalSaveTimer);
+      pendingLocalSaveTimer = null;
+    }
+    keep();
+  } else if (!pendingLocalSaveTimer) {
+    pendingLocalSaveTimer = setTimeout(() => {
+      pendingLocalSaveTimer = null;
+      keep();
+    }, 250);
+  }
+  scheduleCloudSync(game, currentSlot(), cloudDelay);
+}
 
 /**
  * Sets up a live, playable AC Odyssey-style Outlaw Bounty playthrough when `?bounty` is present
@@ -687,11 +722,6 @@ game.on((type, data) => {
     sparks.burst(data.x, (data.y ?? p.y) + 1.0, data.z, sk?.color ?? 0xff7a3a, 16, 3.6);
     sparks.rise(data.x, (data.y ?? p.y) + 0.4, data.z, sk?.color ?? 0xf2c94c, 10, 0.8, 2.2);
   }
-  if (type === 'skillbar') {
-    // a skill bar slot assigned, swapped, auto-filled or cleared: saved locally right away and synced to DB
-    keep();
-    if (hasWorld) scheduleCloudSync(game, currentSlot());
-  }
   if (type === 'pardon_city') {
     sfx('bounty_clear');
     sparks.rise(p.x, p.y + 0.2, p.z, 0x5ce1e6, 26, 0.9, 3.0);
@@ -700,10 +730,10 @@ game.on((type, data) => {
     hud.refresh();
   }
   if (type === 'title') {
-    // a title unlocked, equipped, shown, sorted or moved: saved locally at once and synced to DB
     hud.refresh();
-    keep();
-    if (hasWorld) scheduleCloudSync(game, currentSlot());
+  }
+  if (PROGRESS_SYNC_EVENTS.has(type)) {
+    scheduleProgressSave(type);
   }
   if (type === 'hurt') {
     const flash = $('hurt');
@@ -779,7 +809,7 @@ const crumbleCutscene = new CrumbleCutscene({
 });
 if (typeof window !== 'undefined') window.playCrumbleScreenplay = () => crumbleCutscene.play();
 
-  if (type === 'raid' || type === 'disaster' || type === 'worldcrumble') hud.refresh();
+  if (type === 'raid' || type === 'disaster' || type === 'worldcrumble' || type === 'command') hud.refresh();
   if (type === 'worldcrumble' && data.daysLeft === 3) crumbleCutscene.play();
   if (type === 'tremor') {
     sfx('rumble');
@@ -864,8 +894,24 @@ function applyLook() {
   saveSettings();
   keep();
 }
+let hasPlayed = false;
+let discardOnExit = false;
+
+/**
+ * Prepares the session for reload or world-switch by persisting active gameplay progress only
+ * when the player has actually played (never while sitting unplayed on the FrontDoor).
+ *
+ * How: Checks `!discard && hasPlayed` before calling `keep()` and `flushCloudSync()`, then sets
+ * `discardOnExit = true` so subsequent unload hooks do not double-write.
+ * Why: Prevents a stale local world loaded as the FrontDoor backdrop (e.g. Level 31) from being
+ * stamped with `Date.now()` before cloud sync or login completes.
+ * Benefits:
+ * - Eliminates false "local is newer" timestamps that could overwrite higher-level server saves.
+ *
+ * @param {boolean} discard - When true, skips saving the current world before reload.
+ */
 const beforeLeave = (discard) => {
-  if (!discard) {
+  if (!discard && hasPlayed) {
     keep();
     flushCloudSync();
   }
@@ -873,8 +919,10 @@ const beforeLeave = (discard) => {
 };
 $('btn-play').addEventListener('click', () => (fromTitle ? showSettings(false) : setPaused(false)));
 $('btn-title').addEventListener('click', () => {
-  keep();
-  flushCloudSync();
+  if (hasPlayed) {
+    keep();
+    flushCloudSync();
+  }
   creator.close();
   menu.classList.add('hidden');
   view.reset();
@@ -894,6 +942,7 @@ const menuTabs = buildMenu(game, {
 const front = new FrontDoor({
   game, hasWorld, creator, beforeLeave,
   onContinue: () => {
+    hasPlayed = true;
     front.hide();
     setPaused(false);
   },
@@ -922,8 +971,12 @@ $('btn-pause').addEventListener('mousedown', (e) => {
   setPaused(true);
 });
 // A world just made or just chosen starts playing at once; otherwise the game opens on its front door.
-if (hasWorld && (setup || quickPlay || takeAutoplay())) setPaused(false);
-else front.start();
+if (hasWorld && (setup || quickPlay || takeAutoplay())) {
+  hasPlayed = true;
+  setPaused(false);
+} else {
+  front.start(cloudReady);
+}
 
 // Keep the Character Sheet's sync pill up to date whenever cloud status changes (without interrupting typing).
 {
@@ -949,7 +1002,8 @@ else front.start();
  * - Never triggers a reload loop (local `savedAt` is stamped to match `cloudTimestamp`).
  */
 cloudReady.then(async () => {
-  if (!cloud.enabled || !cloud.account || cloud.hold) return;
+  // When FrontDoor is open, front.start(cloudReady) already runs full startup reconciliation.
+  if (!cloud.enabled || !cloud.account || cloud.hold || front.open) return;
   const rows = await fetchAllWorlds();
   if (!rows.length) return;
   const activeSlot = currentSlot();
@@ -970,14 +1024,6 @@ cloudReady.then(async () => {
 
   if (activePlan.action === 'pull' && activeCloud?.data) {
     const remoteTs = cloudTimestamp(activeCloud);
-    if (front.open) {
-      if (writeRaw(activeCloud.data, activeSlot, remoteTs)) {
-        applyPreferences(activeCloud.data, settings, saveSettings);
-        beforeLeave(true);
-        location.reload();
-      }
-      return;
-    }
     // Already playing on the same world: apply skill bar, title arrangements & preferences live
     const prefsChanged = applyPreferences(activeCloud.data, settings, saveSettings);
     const { changed } = applySyncedArrangements(game, activeCloud.data);
@@ -991,14 +1037,9 @@ cloudReady.then(async () => {
     return;
   }
 
-  if (!hasWorld && !activeCloud && front.open) {
-    const newest = [...rows].sort((a, b) => cloudTimestamp(b) - cloudTimestamp(a))[0];
-    if (newest?.data && writeRaw(newest.data, newest.slot, cloudTimestamp(newest))) {
-      applyPreferences(newest.data, settings, saveSettings);
-      setSlot(newest.slot);
-      beforeLeave(true);
-      location.reload();
-    }
+  if (activePlan.action === 'conflict') {
+    // Protect higher-progress or different-seed cloud saves from silent auto-push during live play
+    cloud.hold = true;
     return;
   }
 
@@ -1013,21 +1054,20 @@ $('btn-new').addEventListener('click', async () => {
   discardOnExit = true;
   location.reload();
 });
-let discardOnExit = false;
 addEventListener('beforeunload', () => {
-  if (!discardOnExit) {
+  if (hasPlayed && !discardOnExit) {
     keep();
     flushCloudSync();
   }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && !discardOnExit) {
+  if (document.visibilityState === 'hidden' && hasPlayed && !discardOnExit) {
     keep();
     flushCloudSync();
   }
 });
 addEventListener('pagehide', () => {
-  if (!discardOnExit) {
+  if (hasPlayed && !discardOnExit) {
     keep();
     flushCloudSync();
   }

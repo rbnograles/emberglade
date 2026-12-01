@@ -127,6 +127,35 @@ export function openTrade(game, villager) {
     };
     const lists = el('div', 'lists');
     lists.append(column('For sale', 'sell', role.sells), column('Wanted', 'buy', role.buys));
+
+    // Royal Command panel for players holding the King title
+    const cmd = game.command;
+    const royalBox = el('section', 'quest royal-command');
+    royalBox.append(el('h2', '', '👑 Royal Command'));
+    if (cmd?.canCommandNpcs) {
+      const btns = el('div', 'quest-buttons');
+      if (villager.commanded) {
+        for (const [ord, lbl] of [['follow', 'Follow Me'], ['guard', 'Guard Here'], ['attack', 'Attack Enemies']]) {
+          const b = el('button', villager.commandOrder === ord ? 'main' : '', lbl);
+          b.addEventListener('click', () => { cmd.orderNpcs(ord); draw(); });
+          btns.append(b);
+        }
+        const dis = el('button', '', 'Dismiss');
+        dis.addEventListener('click', () => { cmd.dismissNpc(villager); draw(); });
+        btns.append(dis);
+      } else {
+        const check = cmd.canRecruitNpc(villager);
+        const rec = el('button', check.ok ? 'main' : '', `Recruit to Royal Retinue (${cmd.commandedNpcs.length}/${cmd.npcCap})`);
+        rec.disabled = !check.ok;
+        if (!check.ok && check.reason) rec.title = check.reason;
+        rec.addEventListener('click', () => { if (cmd.recruitNpc(villager)) draw(); });
+        btns.append(rec);
+      }
+      royalBox.append(btns);
+    } else {
+      royalBox.append(el('p', 'rest', 'Earn and equip the King title (Path of the Sovereign & Hero) to command NPCs.'));
+    }
+
     const close = el('button', '', 'Close');
     close.addEventListener('click', () => {
       dialog.close();
@@ -134,7 +163,7 @@ export function openTrade(game, villager) {
     });
     const foot = el('div', 'row-buttons');
     foot.append(close);
-    dialog.replaceChildren(head, ...rumours.map((r) => el('p', 'rpg-quote-bubble thanks', `"${r}"`)), purse, questBox(game, villager, delivered, draw), lists, foot);
+    dialog.replaceChildren(head, ...rumours.map((r) => el('p', 'rpg-quote-bubble thanks', `"${r}"`)), purse, royalBox, questBox(game, villager, delivered, draw), lists, foot);
   };
   // typing and Esc stay in the window
   dialog.addEventListener('keydown', (e) => e.stopPropagation());

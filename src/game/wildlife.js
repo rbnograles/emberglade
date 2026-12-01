@@ -139,6 +139,7 @@ export class Wildlife {
       // the journal keeps count, and an animal brought down is one seen up close
       g.noteCreature(a.kind, WILDLIFE[a.kind].name);
       g.journal.slain[a.kind] = (g.journal.slain[a.kind] ?? 0) + 1;
+      if (g.stats) g.stats.slain += 1;
       g.record('hunt');
     }
     if (melee) {

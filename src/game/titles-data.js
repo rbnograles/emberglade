@@ -6297,6 +6297,166 @@ export const TITLES_DATA = {
     stats: { strength: 18, vitality: 15, agility: 15, precision: 15, fortitude: 12, spirit: 12 },
     source: 'hunt',
   },
+  /**
+   * Royal, Heroic, and Story Achievement Titles (Hero, King, High King, Grand Hero, Emperor,
+   * Living Legend, Baron, Lord, Champion, Protector, Warband Commander, Savior of Emberglade, etc.).
+   *
+   * How: Adds 16 prestigious titles spanning story milestones, Keeper restoration, Guild mastery,
+   * and leadership achievements. Titles carrying `authority: 'king'` grant Royal Command over NPCs
+   * (villagers, militia, castle guards); titles carrying `authority: 'hero'` grant Warband Command
+   * over Mercenaries and Adventurers' Guild Enforcers; titles with `authority: 'both'` grant both.
+   * Optional `npcCap` and `allyCap` fields scale maximum simultaneous followers/allies.
+   * Why: Turns achievement and story titles from pure stat badges into active RPG leadership roles
+   * woven directly into Hesper's narrative and the Path of the Sovereign & Hero story questline.
+   * Benefits:
+   * - Equipping `King` empowers the player to rally, guard, and command settlement NPCs.
+   * - Equipping `Hero` empowers the player to recruit and command Mercenaries & Adventurers.
+   * - Unlockable both via the story questline AND via organic achievement milestones.
+   */
+  title_adventurer: {
+    name: 'Famed Adventurer',
+    text: 'Story & Guild Achievement: heed the realm\'s call, reach Guild Rank E, or complete 5 Guild quests.',
+    rarity: 'uncommon',
+    power: 55,
+    stats: { agility: 2, endurance: 1 },
+    source: 'story',
+  },
+  title_baron: {
+    name: 'Baron of the Frontier',
+    text: 'Noble Achievement: restore 1 Keeper hearth and complete an Elder story chain or 5 villager jobs.',
+    rarity: 'rare',
+    power: 130,
+    stats: { vitality: 2, hardiness: 2, fortitude: 1 },
+    source: 'achievement',
+  },
+  title_protector: {
+    name: 'Protector of the Weak',
+    text: 'Royal Achievement: command NPCs in defense of Emberglade or complete 10 villager jobs.',
+    rarity: 'rare',
+    power: 145,
+    stats: { vitality: 3, hardiness: 2, fortitude: 2 },
+    source: 'achievement',
+  },
+  title_artisan_master: {
+    name: 'Grandmaster Artisan',
+    text: 'Achievement: complete the Path of the Forge.',
+    rarity: 'epic',
+    power: 165,
+    stats: { strength: 3, hardiness: 3, endurance: 2 },
+    source: 'achievement',
+  },
+  title_peacemaker: {
+    name: 'Voice of the Crown',
+    text: 'Story Achievement: complete Hesper\'s Prologue and hear the truth of the Unmade Titan.',
+    rarity: 'epic',
+    power: 175,
+    stats: { spirit: 3, fortitude: 2, vitality: 2 },
+    source: 'story',
+  },
+  title_champion: {
+    name: 'Champion of the Realm',
+    text: 'Heroic Achievement: reach Guild Rank C and defeat 3 Mercenaries or a Legendary creature.',
+    rarity: 'epic',
+    power: 185,
+    stats: { strength: 3, agility: 3, precision: 2 },
+    source: 'achievement',
+  },
+  title_lord: {
+    name: 'Lord of Emberglade',
+    text: 'Noble Achievement: restore 3 Keeper hearths and reach Level 50.',
+    rarity: 'epic',
+    power: 190,
+    stats: { vitality: 3, strength: 2, fortitude: 3, hardiness: 2 },
+    source: 'achievement',
+  },
+  title_commander: {
+    name: 'Warband Commander',
+    text: 'Heroic Achievement: recruit and command Mercenaries or Adventurers in battle.',
+    rarity: 'epic',
+    power: 205,
+    stats: { strength: 4, agility: 3, precision: 2, spirit: 2 },
+    source: 'achievement',
+  },
+  title_hero: {
+    name: 'Hero',
+    text: 'Story & Heroic Title: earned in the Path of the Sovereign & Hero (or claim 3 Seals / Guild Rank A). Grants authority to command Mercenaries and Adventurers.',
+    rarity: 'legendary',
+    power: 260,
+    stats: { strength: 5, agility: 4, precision: 4, spirit: 3 },
+    source: 'story',
+    authority: 'hero',
+    allyCap: 3,
+  },
+  title_king: {
+    name: 'King',
+    text: 'Story & Royal Title: crowned in the Path of the Sovereign & Hero (or restore 6 Keeper hearths & complete 25 quests). Grants royal authority to command NPCs.',
+    rarity: 'legendary',
+    power: 265,
+    stats: { vitality: 5, hardiness: 4, fortitude: 4, strength: 3 },
+    source: 'story',
+    authority: 'king',
+    npcCap: 4,
+  },
+  title_seal_bearer: {
+    name: 'Seal-Bearer',
+    text: 'Story Achievement: gather all twelve Seals of the Twelve for Hesper.',
+    rarity: 'legendary',
+    power: 280,
+    stats: { spirit: 6, vitality: 5, fortitude: 5, precision: 4 },
+    source: 'story',
+  },
+  title_grand_hero: {
+    name: 'Grand Hero',
+    text: 'Mythic Heroic Title: hold the Hero title and claim 6 Seals of the Twelve (or defeat 15 Mercenaries). Expands Mercenary & Adventurer warband cap to 5.',
+    rarity: 'mythical',
+    power: 340,
+    stats: { strength: 7, agility: 6, precision: 6, spirit: 5, vitality: 4 },
+    source: 'achievement',
+    authority: 'hero',
+    allyCap: 5,
+  },
+  title_high_king: {
+    name: 'High King',
+    text: 'Mythic Royal Title: hold the King title and restore all 12 Keeper hearths (or reach Level 250). Expands NPC royal retinue cap to 6.',
+    rarity: 'mythical',
+    power: 345,
+    stats: { vitality: 7, hardiness: 6, fortitude: 6, strength: 5, endurance: 4 },
+    source: 'achievement',
+    authority: 'king',
+    npcCap: 6,
+  },
+  title_legend: {
+    name: 'Living Legend',
+    text: 'Mythic Heroic Title: reach Guild Rank S with 500 total kills. Commands Mercenaries & Adventurers (cap 5).',
+    rarity: 'mythical',
+    power: 380,
+    stats: { strength: 8, agility: 7, precision: 7, vitality: 6, spirit: 6 },
+    source: 'achievement',
+    authority: 'hero',
+    allyCap: 5,
+  },
+  title_world_saver: {
+    name: 'Savior of Emberglade',
+    text: 'Supreme Story Title: complete the Path of the Sovereign & Hero. Grants supreme command over both NPCs (cap 6) and Mercenaries & Adventurers (cap 5).',
+    rarity: 'mythical',
+    power: 400,
+    stats: { vitality: 8, strength: 8, agility: 7, spirit: 7, fortitude: 7, precision: 7 },
+    source: 'story',
+    authority: 'both',
+    npcCap: 6,
+    allyCap: 5,
+  },
+  title_emperor: {
+    name: 'Emperor of the Glade',
+    text: 'Supreme Achievement Title: hold both King and Hero titles and gather all 12 Seals of the Twelve. Commands both NPCs (cap 6) and Mercenaries & Adventurers (cap 5).',
+    rarity: 'mythical',
+    power: 420,
+    stats: { vitality: 10, strength: 9, hardiness: 8, fortitude: 8, spirit: 8, precision: 7 },
+    source: 'achievement',
+    authority: 'both',
+    npcCap: 6,
+    allyCap: 5,
+  },
 };
 
 export const TITLE_RULES = [
@@ -9486,4 +9646,21 @@ export const TITLE_RULES = [
   { id: 'merc_king', type: 'mercenary_unique', count: 80 },
   { id: 'merc_overlord', type: 'mercenary_unique', count: 90 },
   { id: 'merc_slayer_100', type: 'mercenary_unique', count: 100 },
+  // Royal, Heroic, and Story Achievement unlock rules
+  { id: 'title_adventurer', type: 'adventurer_milestone' },
+  { id: 'title_baron', type: 'baron_milestone' },
+  { id: 'title_protector', type: 'protector_milestone' },
+  { id: 'title_artisan_master', type: 'questline_done', questline: 'forge' },
+  { id: 'title_peacemaker', type: 'story_done' },
+  { id: 'title_champion', type: 'champion_milestone' },
+  { id: 'title_lord', type: 'lord_milestone' },
+  { id: 'title_commander', type: 'commander_milestone' },
+  { id: 'title_hero', type: 'hero_milestone' },
+  { id: 'title_king', type: 'king_milestone' },
+  { id: 'title_seal_bearer', type: 'twelve_done' },
+  { id: 'title_grand_hero', type: 'grand_hero_milestone' },
+  { id: 'title_high_king', type: 'high_king_milestone' },
+  { id: 'title_legend', type: 'legend_milestone' },
+  { id: 'title_world_saver', type: 'questline_done', questline: 'sovereign' },
+  { id: 'title_emperor', type: 'emperor_milestone' },
 ];

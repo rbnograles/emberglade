@@ -54,16 +54,24 @@ export const OBJECTS = {
   // the Adventurers' Guild's notice board (see game/guild.js): laid by the world and never broken
   guild_board: { ...placed('Guild board', 0.35), hp: Infinity, guild: true },
   /**
-   * Ancient dungeon portal monolith marking the entrance to a multi-floor (10–100F) dungeon.
+   * Physical 3D dungeon architecture objects for walkable overworld dungeon halls and underground cave floors.
    *
-   * How: Indestructible interactive object (`hp: Infinity`, `dungeon: true`) placed at the center
-   * of each planned dungeon plaza in `world/dungeons.js`.
-   * Why: Gives players a clear, unmistakable world landmark to discover and interact with (`F`)
-   * to enter multi-floor delves or report uncharted dungeons to the Adventurers' Guild.
+   * How:
+   * - `dungeon_gate`: Sunken stone stairwell inside an overworld 3D dungeon structure (`solid: 0` so
+   *   walking onto it or pressing `F` descends into Floor 1).
+   * - `dungeon_stairs_down`: Underground floor stairwell descending to `Floor + 1` once floor guardians fall.
+   * - `dungeon_stairs_up`: Underground stairwell ascending to `Floor - 1` (or back to the overworld hall from Floor 1).
+   * - `dungeon_exit`: Glowing return brazier returning the player straight to the overworld dungeon hall.
+   * - `dungeon_waystone`: Checkpoint obelisk inside the overworld hall allowing fast descent to unlocked 10-floor checkpoints.
+   * Why: Makes dungeons real, walkable 3D places entered like caves and descended floor-by-floor in real time.
    * Benefits:
-   * - Cannot be accidentally broken while fighting monsters near a dungeon entrance.
+   * - Indestructible (`hp: Infinity`) so AoE weapons and giant slams never break stairs or exits.
    */
-  dungeon_gate: { name: 'Dungeon gate', solid: 0.55, hp: Infinity, tool: null, pickR: 0.85, dungeon: true },
+  dungeon_gate: { name: 'Dungeon descent stairs', solid: 0, hp: Infinity, tool: null, pickR: 0.85, dungeon: true },
+  dungeon_stairs_down: { name: 'Stairs down (deeper floor)', solid: 0, hp: Infinity, tool: null, pickR: 0.85, dungeon: true },
+  dungeon_stairs_up: { name: 'Stairs up (previous floor)', solid: 0.38, hp: Infinity, tool: null, pickR: 0.85, dungeon: true },
+  dungeon_exit: { name: 'Surface return brazier', solid: 0.38, hp: Infinity, tool: null, pickR: 0.8, dungeon: true },
+  dungeon_waystone: { name: 'Dungeon checkpoint waystone', solid: 0.42, hp: Infinity, tool: null, pickR: 0.8, dungeon: true },
   camp_tent: { name: "Hesper's tent", solid: 0.6, hp: Infinity, tool: null, pickR: 0.8 },
   // a seal of the Twelve (see world/twelve.js) and the stones that mark its ground: never broken
   seal_stone: { name: 'Seal stone', solid: 0.6, hp: Infinity, tool: null, pickR: 0.7 },

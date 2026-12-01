@@ -147,28 +147,36 @@ describe('clear boss arenas and arena aggro', () => {
     expect(Math.hypot(stray.x - t.x, stray.z - t.z)).toBeGreaterThan(startDist + 1);
   });
 
-  it('keeps all sea bosses fully submerged beneath WATER_Y in both physics and 3D rendering', async () => {
+  it('keeps all sea creatures fully submerged beneath WATER_Y and fully visible above the seabed', async () => {
     const THREE = await import('three');
     const { Enemies } = await import('../src/render/characters.js');
     const g = newGame();
     const seaSpot = g.gen.twelve.get('kraken');
     expect(seaSpot).toBeTruthy();
 
-    const seaBosses = ['anglerking', 'megalodon', 'kraken', 'leviathan'];
+    const waterX = seaSpot.x + 8, waterZ = seaSpot.z;
+    const basinTile = g.gen.tile(Math.floor(waterX), Math.floor(waterZ));
+    expect(basinTile.water && basinTile.salt, 'kraken basin is saltwater').toBe(true);
+    expect(basinTile.bed, 'kraken basin carved deep enough for giant sea meshes').toBeLessThanOrEqual(-27);
+
+    const seaCreatures = ['snapper', 'anglerking', 'megalodon', 'kraken', 'leviathan'];
     const scene = new THREE.Scene();
     const view = new Enemies(scene, g);
 
-    for (const kind of seaBosses) {
-      const e = g.spawnEnemy(seaSpot.x + 8, seaSpot.z, kind);
+    for (const kind of seaCreatures) {
+      const e = g.spawnEnemy(waterX, waterZ, kind);
       const body = hitBodyOf(kind);
       expect(e.y + body.h, `${kind} spawn submerged`).toBeLessThanOrEqual(WATER_Y);
-      expect(seaSubmergeY(kind, -8, WATER_Y) + body.h, `${kind} hunting submerged`).toBeLessThanOrEqual(WATER_Y);
+      expect(seaSubmergeY(kind, basinTile.bed, WATER_Y) + body.h, `${kind} hunting submerged`).toBeLessThanOrEqual(WATER_Y);
 
       view.update(0.05, 1);
       const shown = view.shown.get(e.id);
       const scale = shown.group.scale.y;
-      const topWorldY = shown.group.position.y + view.kinds[kind].topY * scale;
+      const bottomWorldY = shown.group.position.y;
+      const topWorldY = bottomWorldY + view.kinds[kind].topY * scale;
       expect(topWorldY, `${kind} rendered top under water`).toBeLessThanOrEqual(WATER_Y);
+      expect(bottomWorldY, `${kind} full mesh above seabed (not buried)`).toBeGreaterThan(basinTile.bed);
+      expect(WATER_Y - topWorldY, `${kind} stays near water surface for visibility`).toBeLessThan(1.5);
       g.removeEnemy(e);
     }
   });

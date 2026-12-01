@@ -623,6 +623,68 @@ export function buildItemModels(world) {
   m.set('astral_weaver_staff', staffVox(0x2a1e3d, 0x7fe9f5, 0x9a7cf0, 0xffffff));
   m.set('starfall_bow', new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x9a7cf0).box(2, 3, 0, 3, 5, 0, 0x7fe9f5).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0x7fe9f5).box(1, 12, 0, 2, 13, 0, 0x9a7cf0).set(3, 7, 1, 0xffffff).build(0.1));
   m.set('titan_crusher', new Vox().box(1, 0, 1, 1, 11, 1, 0x3a3f46).box(-2, 11, 0, 4, 15, 2, 0x9a7cf0).box(-3, 12, 0, -2, 14, 2, 0xf2c94c).box(4, 12, 0, 5, 14, 2, 0xf2c94c).box(0, 12, -1, 2, 14, 3, 0x7fe9f5).set(1, 16, 1, 0xffffff).build(0.1));
+  /**
+   * 3D voxel models for all 25 expanded craftable, droppable, and story/quest-unlocked weapons.
+   *
+   * How: Constructs distinct voxel silhouettes for daggers, spears/lances/tridents, warhammers/mauls,
+   * battleaxes/greataxes, rapiers/claymores, recurve/war/storm bows, wands, grimoires, and staves.
+   * Why: Guarantees every new weapon in `WEAPON_ITEMS` renders accurately in-hand, in 3D world
+   * displays, and in auto-rendered HUD/Crafting icons (`models.test.js`).
+   * Benefits:
+   * - Instant silhouette differentiation across weapon archetypes and progression tiers.
+   */
+  const bowVox = (limb, grip, tip, string = 0xdfe6ee) => new Vox()
+    .box(0, 2, 0, 0, 11, 0, string)
+    .box(1, 1, 0, 2, 2, 0, tip)
+    .box(2, 3, 0, 3, 5, 0, limb)
+    .box(3, 6, 0, 3, 7, 0, grip)
+    .box(2, 8, 0, 3, 10, 0, limb)
+    .box(1, 11, 0, 2, 12, 0, tip)
+    .build(0.1);
+  const spearVox = (shaft, collar, blade, tip) => new Vox()
+    .box(1, 0, 1, 1, 12, 1, shaft)
+    .box(0, 12, 1, 2, 12, 1, collar)
+    .box(1, 13, 1, 1, 17, 1, blade)
+    .set(1, 18, 1, tip)
+    .build(0.1);
+  const hammerVox = (shaft, head, trim) => new Vox()
+    .box(1, 0, 1, 1, 11, 1, shaft)
+    .box(-2, 11, 0, 4, 14, 2, head)
+    .box(-2, 11, 0, -2, 14, 2, trim)
+    .box(4, 11, 0, 4, 14, 2, trim)
+    .build(0.1);
+  const axeVox = (shaft, blade, edge) => new Vox()
+    .box(1, 0, 1, 1, 12, 1, shaft)
+    .box(2, 9, 1, 5, 13, 1, blade)
+    .box(5, 8, 1, 6, 14, 1, edge)
+    .box(-1, 10, 1, 0, 12, 1, blade)
+    .build(0.1);
+  m.set('flint_dagger', new Vox().box(1, 0, 1, 1, 3, 1, 0x6b4a2b).box(0, 4, 1, 2, 4, 1, 0x8a7d72).box(1, 5, 1, 1, 9, 1, 0x9aa1a8).set(1, 10, 1, 0xd8dee6).build(0.1));
+  m.set('copper_spear', spearVox(HANDLE, 0x8a5a34, COPPER, 0xffc68a));
+  m.set('iron_warhammer', hammerVox(HANDLE, IRON, 0xdfe6ee));
+  m.set('iron_battleaxe', axeVox(HANDLE, IRON, 0xdfe6ee));
+  m.set('recurve_bow', bowVox(0x8a5a34, 0x4a2a1a, 0xd9a86c));
+  m.set('bone_bow', bowVox(0xe3dcc8, 0x6b4a2b, 0xf2c94c));
+  m.set('silver_rapier', new Vox().box(1, 0, 1, 1, 3, 1, 0x5c3a20).box(0, 3, 0, 2, 4, 2, 0xf2c94c).box(1, 5, 1, 1, 15, 1, 0xdfe6ee).set(1, 16, 1, 0xffffff).build(0.1));
+  m.set('venom_fang_dagger', new Vox().box(1, 0, 1, 1, 3, 1, 0x3b4d2b).box(0, 4, 1, 2, 4, 1, 0x6aa84f).box(1, 5, 1, 1, 10, 1, 0x8be06a).set(2, 8, 1, 0x5a9440).set(1, 11, 1, 0xd8ffb0).build(0.1));
+  m.set('frostbite_halberd', axeVox(0xdfe6ee, 0x7fe9f5, 0xeafcff));
+  m.set('volcanic_greataxe', axeVox(0x3a2420, 0xd93a2a, 0xffa83a));
+  m.set('thunder_javelin_bow', bowVox(0x4b6a8f, 0xf2c94c, 0x7fd8ff, 0xfff2a8));
+  m.set('tidal_trident', new Vox().box(1, 0, 1, 1, 12, 1, 0x2f8f7a).box(-1, 12, 1, 3, 13, 1, 0xdfe6ee).box(-1, 14, 1, -1, 17, 1, 0x7fe9f5).box(1, 14, 1, 1, 18, 1, 0xffffff).box(3, 14, 1, 3, 17, 1, 0x7fe9f5).build(0.1));
+  m.set('sunforged_claymore', bladeVox(0x5c3a20, 0xf2c94c, 0xffe08a, 0xffffff));
+  m.set('glacier_wand', new Vox().box(1, 0, 1, 1, 10, 1, 0xdfe6ee).box(0, 11, 0, 2, 13, 2, 0x7fe9f5).set(1, 14, 1, 0xffffff).build(0.1));
+  m.set('cinder_grimoire', new Vox().box(0, 1, 0, 5, 7, 2, 0x8f2929).box(1, 2, 2, 4, 6, 2, 0xff8a2a).box(0, 1, 0, 0, 7, 2, 0xf2c94c).set(2, 4, 2, 0xfff2a8).build(0.1));
+  m.set('banshee_lute_staff', staffVox(0x3a2c4a, 0xb8a8c8, 0x9a6fe0, 0xf4d8ff));
+  // Story & Quest-Unlocked Weapons
+  m.set('hesper_emberblade', bladeVox(0x4a2a1a, 0xd96b27, 0xff9a3a, 0xfff2a8));
+  m.set('watcher_longbow', bowVox(0x6b3f22, 0xd96b27, 0xffc24a));
+  m.set('sealbreaker_lance', spearVox(0x382c66, 0xf2c94c, 0x9a7cf0, 0xffffff));
+  m.set('hearthkeeper_staff', staffVox(0x5c3a20, 0xf2c94c, 0xff7a2a, 0xfff2a8));
+  m.set('beastbane_cleaver', axeVox(0x5a3d2a, 0xc9a184, 0xff6a4a));
+  m.set('forgemaster_maul', hammerVox(0x4a2a1a, 0xf2c94c, 0xff7a2a));
+  m.set('arcanist_scepter', staffVox(0x2a1e3d, 0x7fe9f5, 0xa87dff, 0xffffff));
+  m.set('vanguard_banner_spear', spearVox(0x3a62b8, 0xf2c94c, 0xdfe6ee, 0x7fe9f5));
+  m.set('titan_eclipse_edge', new Vox().box(1, 0, 1, 1, 4, 1, 0x221b30).box(-3, 4, 1, 5, 5, 1, 0xffd24a).box(0, 6, 1, 2, 16, 1, 0x9a7cf0).box(1, 7, 1, 1, 17, 1, 0xffd24a).set(1, 18, 1, 0xffffff).build(0.1));
   m.set('rime_pickaxe', pickaxe(0x90d7e8));
   m.set('coin', gladeCoin());
   // animal goods and what creatures drop

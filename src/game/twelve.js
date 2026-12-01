@@ -4,6 +4,7 @@ import { roomNear } from './territories.js';
 import { bearing } from './quests.js';
 import { xpToNext } from './progress.js';
 import { BIOMES } from '../world/biomes.js';
+import { checkTitleUnlocks } from './titles.js';
 
 // The Twelve: the guardians of the seals that bind the Unmade Titan, one at each of the sites in
 // world/twelve.js. A guardian waits at its site and fights whoever comes near, as a territory's
@@ -181,6 +182,8 @@ export class Twelve {
     this.done = true;
     g.give('coin', CHAPTER_COINS);
     g.gainXp(xpToNext(g.progress.level));
+    checkTitleUnlocks(g);
+    g.questlines?.check();
     g.toast(`The Twelve: all twelve seals are in your keeping. ${CHAPTER_COINS} coins`);
     g.emit('inv');
     g.emit('story', { state: 'twelve' });

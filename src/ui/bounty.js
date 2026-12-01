@@ -813,6 +813,42 @@ export function openBounty(game, onChanged = null) {
             if (wk) traitRow.append(el('span', 'bh-trait wk', `- ${wk.label}: ${wk.text}`));
             colRight.append(traitRow);
 
+            // Hero Warband Command action: Heroes can recruit Mercenaries & Guild Adventurers directly
+            const cmd = game.command;
+            if (cmd) {
+              const inWarband = cmd.allies.some((a) => a.id === h.id);
+              const heroBox = el('div', 'od-story-box');
+              if (inWarband) {
+                const disBtn = el('button', 'od-ransom-btn', `Dismiss ${h.shortName} from Warband`);
+                disBtn.type = 'button';
+                disBtn.addEventListener('click', () => {
+                  cmd.dismissAlly(h.id);
+                  onChanged?.();
+                  redraw();
+                });
+                heroBox.append(el('b', '', '⚔ In Your Hero Warband'), disBtn);
+              } else if (cmd.canCommandAllies) {
+                const check = cmd.canRecruitAlly(h.id);
+                const recBtn = el('button', 'od-ransom-btn' + (check.ok ? ' ready' : ''), `⚔ Recruit ${h.shortName} (${cmd.allies.length}/${cmd.allyCap})`);
+                recBtn.type = 'button';
+                recBtn.disabled = !check.ok;
+                if (!check.ok && check.reason) recBtn.title = check.reason;
+                recBtn.addEventListener('click', () => {
+                  if (cmd.recruitAlly(h.id)) {
+                    onChanged?.();
+                    redraw();
+                  }
+                });
+                heroBox.append(el('b', '', '⚔ Hero Command Authority'), recBtn);
+              } else {
+                heroBox.append(
+                  el('b', '', '⚔ Hero Command Locked'),
+                  el('p', '', 'Earn and equip the Hero title (Path of the Sovereign & Hero) to recruit and command Mercenaries & Adventurers.')
+                );
+              }
+              colRight.append(heroBox);
+            }
+
             if (h.storyLink) {
               const storyBox = el('div', 'od-story-box');
               storyBox.append(

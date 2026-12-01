@@ -75,10 +75,10 @@ describe('region level caps and soft XP taper', () => {
 });
 
 describe('parallel progression questlines and Relic Arts', () => {
-  it('provides 5 parallel questlines totaling 30 steps and persists progress across saves', { timeout: 60000 }, () => {
-    expect(QUESTLINES.length).toBe(5);
+  it('provides 6 parallel questlines totaling 36 steps and persists progress across saves', { timeout: 60000 }, () => {
+    expect(QUESTLINES.length).toBe(6);
     const g = new Game(null, { seed: 3, mode: 'story' });
-    expect(g.questlines.summary).toEqual({ done: 0, total: 30 });
+    expect(g.questlines.summary).toEqual({ done: 0, total: 36 });
     expect(g.questlines.hudLine()).toBeTruthy();
 
     // Pin Path of the Beast Hunter and defeat creatures to complete milestones

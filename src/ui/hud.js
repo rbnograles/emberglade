@@ -18,6 +18,7 @@ import { resolveMusicMood } from '../game/mercenaries.js';
 import { inExileSanctuary } from '../world/exile-city.js';
 import { helmetIcon } from './bounty.js';
 import { TITLE_RARITY } from '../game/titles.js';
+import { CommandBar } from './command-bar.js';
 import { touchDrag } from './dragswap.js';
 import { MOUSE_LEFT, MOUSE_RIGHT, keyed } from './tooltip.js';
 import { onPress } from './touch-look.js';
@@ -377,6 +378,7 @@ export class Hud {
       $('hotbar').append(el);
       return el;
     });
+    this.commandBar = new CommandBar(game);
     this.refresh();
   }
 
@@ -491,9 +493,11 @@ export class Hud {
     rarityLabel.className = 'title-rarity';
     rarityLabel.textContent = rarity.name;
     badge.append(icon, name, rarityLabel);
+    this.commandBar?.refresh();
   }
 
   refresh() {
+    this.commandBar?.refresh();
     const g = this.game, p = g.player;
     const tile = g.gen.tile(Math.floor(p.x), Math.floor(p.z));
     const biomeId = tile.water && tile.salt ? 'ocean' : tile.biome;

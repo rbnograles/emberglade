@@ -53,11 +53,13 @@ import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
 import { campFor, campAtSpot, friendlyGround, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { planExileCity, exileCityAtSpot, inExileSanctuary } from '../world/exile-city.js';
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
+import { planFixedDungeons } from '../world/dungeons.js';
 import { Twelve } from './twelve.js';
 import { Questlines } from './questlines.js';
 import { regionXpScale } from '../world/regions.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
 import { Titles, checkTitleUnlocks } from './titles.js';
+import { CommandSystem } from './command.js';
 import { ZoneTracker, buildCreatureDefeatAnnouncement } from './announcements.js';
 
 export const DAY_SECONDS = 480;
@@ -192,18 +194,23 @@ export const hitBodyOf = (kind) => {
 };
 
 /**
- * Computes the submerged vertical base coordinate `y` for a sea creature so giant sea bosses
- * (`anglerking`, `megalodon`, `kraken`, `leviathan`) stay fully submerged beneath the water surface.
+ * Computes the submerged vertical base coordinate `y` for any sea creature (`snapper`,
+ * `anglerking`, `megalodon`, `kraken`, `leviathan`) so it stays fully submerged beneath the
+ * ocean surface (`WATER_Y`) at a depth where its entire 3D mesh remains visible above the seabed.
  *
- * How: For great sea creatures (`spec.sea && isGreat(spec.tier)`), offsets downward by the boss's
- * full vertical body height (`hitBodyOf(kind).h`) plus a `0.4`-tile surface margin below `WATER_Y`,
- * allowing only slight vertical bobbing when hunting. Regular small sea creatures (`snapper`) keep
- * their standard `[bed + 0.3, WATER_Y - 0.8]` range.
- * Why: Sea bosses are scaled up to 7–23 tiles tall; placing their base at `bed + 1` or `WATER_Y - 0.8`
- * caused their bodies to protrude high into the open air above the ocean.
+ * How:
+ * - For great sea creatures (`spec.sea && isGreat(spec.tier)`), sets `ceiling = WATER_Y - hitBodyOf(kind).h - 0.2`
+ *   so the boss glides just beneath the waves for maximum silhouette clarity, and clamps `floor` above
+ *   `bed + 0.5` whenever the ocean basin is deep enough (`bed + 0.5 <= ceiling`).
+ * - For regular sea creatures (`snapper`), uses the full rendered vertical height (`>= 1.45` tiles)
+ *   so the creature cruises in the upper water column just beneath `WATER_Y` and strictly above `bed + 0.35`,
+ *   rather than hiding near the seabed or poking out of the water when chasing a swimmer.
+ * Why: Previously, great sea bosses sat an extra 1.0+ tiles deep and allowed `floor` to drop below
+ * `bed`, while snappers spawned at `bed + 1` and rose above `WATER_Y` during chases.
  * Benefits:
- * - Sea bosses spawn and glide fully submerged underwater instead of floating above the waves.
- * - Keeps combat hitboxes (`[e.y, e.y + hitBodyOf(kind).h]`) aligned right up to the ocean surface.
+ * - Sea bosses and snappers stay 100% submerged beneath `WATER_Y` with no open-air clipping.
+ * - Keeps creatures cruising near the surface and above the seabed so their full mesh is clearly visible.
+ * - Preserves combat hitbox reach right up to swimmers and boats at the water surface.
  *
  * @param {string} kind - Creature identifier in `ENEMY_KINDS`.
  * @param {number} [bed=-6] - Seabed height at the creature's tile.
@@ -213,13 +220,17 @@ export const hitBodyOf = (kind) => {
 export function seaSubmergeY(kind, bed = -6, want = null) {
   const spec = ENEMY_KINDS[kind];
   if (spec?.sea && isGreat(spec.tier)) {
-    const ceiling = WATER_Y - hitBodyOf(kind).h - 0.4;
-    const floor = Math.min(ceiling - 1.5, bed - hitBodyOf(kind).h * 0.5);
-    if (want === null) return ceiling - 0.6;
-    return Math.max(floor, Math.min(ceiling, want - hitBodyOf(kind).h * 0.95));
+    const h = hitBodyOf(kind).h;
+    const ceiling = WATER_Y - h - 0.2;
+    const floor = bed + 0.5 <= ceiling ? Math.max(bed + 0.5, ceiling - 2.0) : ceiling;
+    if (want === null) return Math.max(floor, ceiling - 0.15);
+    return Math.max(floor, Math.min(ceiling, want - h * 0.95));
   }
-  const target = want ?? bed + 1;
-  return Math.max(bed + 0.3, Math.min(WATER_Y - 0.8, target));
+  const h = Math.max(hitBodyOf(kind).h, 1.45);
+  const ceiling = WATER_Y - h - 0.15;
+  const floor = Math.min(ceiling, bed + 0.35);
+  if (want === null) return Math.max(floor, ceiling - 0.35);
+  return Math.max(floor, Math.min(ceiling, want - h * 0.8));
 }
 // How far out an arrow or a bolt flying at a creature strikes it from its middle. bodyOf is the room it
 // keeps clear to walk, and stops at 1.4; a dragon drawn eight tiles long is struck on its flanks too.
@@ -329,6 +340,29 @@ export class Game {
     // what the journal has to say so far: creatures met and slain, things held, places walked
     const j = save?.journal ?? {};
     this.journal = { seen: new Set(j.seen), slain: { ...j.slain }, items: new Set(j.items), places: new Set(j.places) };
+    const slainTotal = Object.values(this.journal.slain).reduce((sum, n) => sum + (Number.isFinite(n) && n > 0 ? n : 0), 0);
+    const st = save?.stats ?? {};
+    /**
+     * Cumulative lifetime player progress counters persisted in every local and cloud save.
+     *
+     * How: Tracks `built` (structures, floors, walls, roofs, vehicles), `crafted` (recipes made),
+     * `mined` (terrain/ores/trees gathered), `slain` (monsters, bosses, wildlife defeated), and
+     * `enhanced` (gear upgrades), backfilling `slain` from `journal.slain` on legacy saves.
+     * Why: Ensures every building, crafting, gathering, and monster-slaying milestone is explicitly
+     * preserved across devices and protected during cloud sync reconciliation.
+     * Benefits:
+     * - Deterministic round-trip serialization via `serialize().stats`.
+     * - Prevents a stale device on the same level/day from overwriting newer building/crafting/slaying progress.
+     *
+     * @type {{ built: number, crafted: number, mined: number, slain: number, enhanced: number }}
+     */
+    this.stats = {
+      built: Number.isFinite(st.built) && st.built > 0 ? st.built : 0,
+      crafted: Number.isFinite(st.crafted) && st.crafted > 0 ? st.crafted : 0,
+      mined: Number.isFinite(st.mined) && st.mined > 0 ? st.mined : 0,
+      slain: Math.max(slainTotal, Number.isFinite(st.slain) && st.slain > 0 ? st.slain : 0),
+      enhanced: Number.isFinite(st.enhanced) && st.enhanced > 0 ? st.enhanced : 0,
+    };
     this.journalScan = 0;
     // explored 128x128 sectors ("sx,sz") for the world-map fog-of-war overlay
     this.explored = new Set(Array.isArray(save?.explored) ? save.explored : []);
@@ -355,8 +389,12 @@ export class Game {
     this.story = new Story(this, made?.mode, save?.story);
     // the Twelve's sites: where the save kept them, else planned from the seed (clear of the great creatures)
     this.gen.setTwelve(sitesFor(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, TWELVE_CLEAR.territories).length, save?.twelve?.sites));
+    // the 4 Known Dungeons + 12 Calamity Dungeons (Lv 100+): planned from the seed or restored from save
+    this.gen.setFixedDungeons(planFixedDungeons(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, 80).length, save?.dungeons?.sites));
     // keep every land boss field (grid territories and Twelve sites) clear of trees, stones, and wild clutter
     this.gen.setArenaLookup((x, z) => this.territories.arenaAt(x, z));
+    // carve deep ocean basins beneath sea boss territories and sea Twelve sites so their full meshes fit underwater
+    this.gen.setSeaBasinLookup((x, z) => this.territories.seaBasinAt(x, z));
     this.twelve = new Twelve(this, save?.twelve); // the guardians of the seals, and the seals taken
     this.progress =new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX', guildRank: save?.guild?.rank });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
@@ -402,6 +440,7 @@ export class Game {
       ? exileCityAtSpot(this.gen, exileSpot.x, exileSpot.z)
       : planExileCity(this.gen, this.player.spawn));
     this.mercenaries = new Mercenaries(this, save?.mercenaries); // roaming mercenaries & Guild Enforcers hunting outlaws
+    this.command = new CommandSystem(this, save?.command); // King NPC retinue & Hero Mercenary/Adventurer warband commands
     this.revealAround(this.player.x, this.player.z, 2);
     if (this.gen.camp) this.revealAround(this.gen.camp.x, this.gen.camp.z, 1);
     // A world saved under an older shape of the land may now have its player out at sea or inside a
@@ -709,10 +748,11 @@ export class Game {
       seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
-      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(), mercenaries: this.mercenaries.toJSON(),
+      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(), mercenaries: this.mercenaries.toJSON(), command: this.command.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       explored: [...this.explored],
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
+      stats: { ...this.stats },
     };
   }
 
@@ -2297,6 +2337,11 @@ export class Game {
   }
 
   record(key, n = 1) {
+    const step = Number.isFinite(n) && n > 0 ? n : 1;
+    if (key.startsWith('place:') || key.startsWith('build:')) this.stats.built += step;
+    else if (key.startsWith('craft:')) this.stats.crafted += step;
+    else if (key === 'dig' || key.startsWith('collect:')) this.stats.mined += step;
+    else if (key === 'enhance') this.stats.enhanced += step;
     this.story.note(key, n);
     this.quests.note(key, n);
     this.gainXp(xpFor(key));
@@ -3284,7 +3329,8 @@ export class Game {
     const w = this.world;
     const def = this.held ? ITEMS[this.held.id] : null;
     const obj = w.getAt(tx, tz, level);
-    if (obj?.fixed) return void this.toast(obj.t === 'dungeon_gate' ? 'The ancient dungeon gate cannot be broken' : obj.t === 'seal_stone' || obj.t === 'standing_stone' ? 'The stone will not move' : "That is Hesper's. Leave it be");
+    if (obj?.fixed) return void this.toast(OBJECTS[obj.t]?.dungeon || this.gen.dungeonAt(tx, tz) ? 'The ancient dungeon stone cannot be broken' : obj.t === 'seal_stone' || obj.t === 'standing_stone' ? 'The stone will not move' : "That is Hesper's. Leave it be");
+    if (this.gen.dungeonAt(tx, tz) && !obj) return void this.toast('The ancient dungeon hall cannot be dismantled');
     const tile = this.gen.tile(tx, tz);
     this.emit('swing', { x: tx, z: tz });
 
@@ -3938,6 +3984,21 @@ export class Game {
     if (obj.t === 'dungeon_gate') {
       const dungeon = (obj.dungeonKey ? this.dungeons.byKey(obj.dungeonKey) : null) ?? this.gen.dungeonAt(tx, tz);
       if (!dungeon) return false;
+      this.dungeons.enterFloor(dungeon.key, 1);
+      return true;
+    }
+    if (obj.t === 'dungeon_stairs_down') {
+      return this.dungeons.descendNextFloor().ok || true;
+    }
+    if (obj.t === 'dungeon_stairs_up') {
+      return this.dungeons.ascendFloor();
+    }
+    if (obj.t === 'dungeon_exit') {
+      return this.dungeons.exitDungeon();
+    }
+    if (obj.t === 'dungeon_waystone') {
+      const dungeon = (obj.dungeonKey ? this.dungeons.byKey(obj.dungeonKey) : null) ?? this.gen.dungeonAt(tx, tz);
+      if (!dungeon) return false;
       this.dungeons.discover(dungeon);
       this.emit('dungeon', { dungeon });
       return true;
@@ -4174,10 +4235,10 @@ export class Game {
     });
   }
 
-  // y: the floor to appear on; left out, the surface (or submerged depth for sea bosses)
+  // y: the floor to appear on; left out, the surface (or submerged depth for sea creatures)
   spawnEnemy(x, z, kind = 'gloomling', y = null) {
     const spec = ENEMY_KINDS[kind];
-    const startY = y ?? (spec?.sea && isGreat(spec.tier) ? seaSubmergeY(kind, this.gen.tile(Math.floor(x), Math.floor(z)).bed ?? -6) : this.ground(x, z));
+    const startY = y ?? (spec?.sea ? seaSubmergeY(kind, this.gen.tile(Math.floor(x), Math.floor(z)).bed ?? -6) : this.ground(x, z));
     const e = { id: this.nextEnemyId++, kind, x, z, y: startY, hp: spec.hp, cool: 0.6, stun: 0, kx: 0, kz: 0, tx: x, tz: z, wait: 0 };
     this.enemies.push(e);
     return e;
@@ -4277,7 +4338,7 @@ export class Game {
     if (!t.salt || t.boiling || t.bed > -2.5) return null; // nothing lives in the boiling sea
     const e = this.spawnWild(x, z, 'snapper');
     if (!e) return null; // kept away by the Fear Aura
-    e.y = t.bed + 1;
+    e.y = seaSubmergeY('snapper', t.bed);
     return e;
   }
 
@@ -4322,8 +4383,9 @@ export class Game {
 
   updateEnemies(dt) {
     const p = this.player, night = this.isNight;
+    const inDungeon = !!this.dungeons?.inside;
     const seaCount = this.enemies.filter((e) => ENEMY_KINDS[e.kind].sea).length;
-    const inSea = this.swimming && this.gen.tile(Math.floor(p.x), Math.floor(p.z)).salt;
+    const inSea = !inDungeon && this.swimming && this.gen.tile(Math.floor(p.x), Math.floor(p.z)).salt;
     const crowd = this.rules.enemies; // 0 = a world with no hostile creatures
     if (inSea && crowd > 0 && seaCount < (night ? 2 : 1)) {
       this.seaTimer -= dt;
@@ -4337,23 +4399,23 @@ export class Game {
     const great = this.enemies.filter((e) => isGreat(ENEMY_KINDS[e.kind].tier) && !ENEMY_KINDS[e.kind].sea).length;
     // the wanderers: one abroad at a time as well, not counting any that a hunt has called out
     const wanderers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].wanderer && !e.quest && !e.home).length;
-    if (this.rules.enemies && this.day >= 2 && !wanderers && (this.wanderTimer -= dt) <= 0) {
+    if (!inDungeon && this.rules.enemies && this.day >= 2 && !wanderers && (this.wanderTimer -= dt) <= 0) {
       this.wanderTimer = WANDER_EVERY;
       if (Math.random() < 0.4) this.trySpawnWanderer();
     }
     // and the roaming denizens of the country underfoot: one abroad at a time, by day and by night
     const roamers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].denizen && !e.quest && !e.home && !e.disaster).length;
-    if (this.rules.enemies && this.day >= 2 && !roamers && (this.denizenTimer -= dt) <= 0) {
+    if (!inDungeon && this.rules.enemies && this.day >= 2 && !roamers && (this.denizenTimer -= dt) <= 0) {
       this.denizenTimer = DENIZEN_EVERY;
       if (Math.random() < 0.5) this.trySpawnDenizen();
     }
     // where the player has been goes in the journal too
-    this.revealForPlayer();
+    if (!inDungeon) this.revealForPlayer();
     if ((this.journalScan -= dt) <= 0) {
       this.journalScan = 2;
       const t = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
       const place = t.water && t.salt ? 'ocean' : t.biome;
-      if (!this.journal.places.has(place)) {
+      if (!inDungeon && !this.journal.places.has(place)) {
         this.journal.places.add(place);
         this.questlines?.check();
       }
@@ -4361,7 +4423,7 @@ export class Game {
       for (const a of this.wildlife.list) if (Math.hypot(a.x - p.x, a.z - p.z) < NOTICE) this.noteCreature(a.kind, WILDLIFE[a.kind].name);
     }
     const here = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).biome;
-    if (['mountain', 'snow', 'winter', 'ash', 'volcano'].includes(here) && crowd > 0 && golems < Math.max(1, Math.round(2 * crowd))) {
+    if (!inDungeon && ['mountain', 'snow', 'winter', 'ash', 'volcano'].includes(here) && crowd > 0 && golems < Math.max(1, Math.round(2 * crowd))) {
       this.golemTimer -= dt;
       if (this.golemTimer <= 0) {
         this.golemTimer = 16;
@@ -4373,9 +4435,9 @@ export class Game {
         if (kind && !tile.lava && this.enemyCanStand(x, z)) this.spawnWild(x, z, kind);
       }
     }
-    // dark caves breed their own, at any hour, for someone who is underground
+    // dark caves breed their own, at any hour, for someone who is underground (outside structured dungeons)
     const caves = this.enemies.filter((e) => e.cave).length;
-    if (crowd > 0 && caves < Math.max(1, Math.round(3 * crowd)) && this.world.coveredAt(Math.floor(p.x), Math.floor(p.z), p.y)) {
+    if (!inDungeon && crowd > 0 && caves < Math.max(1, Math.round(3 * crowd)) && this.world.coveredAt(Math.floor(p.x), Math.floor(p.z), p.y)) {
       this.caveTimer = (this.caveTimer ?? 6) - dt;
       if (this.caveTimer <= 0) {
         this.caveTimer = 8;
@@ -4383,7 +4445,7 @@ export class Game {
       }
     }
     // the first night is quiet, to give a new player time to find their feet
-    if (night && this.day >= 2 && this.enemies.length - seaCount - golems - great - caves < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
+    if (!inDungeon && night && this.day >= 2 && this.enemies.length - seaCount - golems - great - caves < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this.spawnTimer = 5;
@@ -4459,7 +4521,7 @@ export class Game {
       if (home && !inside && great && e.hp > 0) this.resetArenaBoss(e, spec);
       // gone from sight: for one at home, once the player is that far from its territory, so that it
       // may roam to the far side of it without vanishing
-      if (e.hp <= 0 || (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.unleashed ? 96 : 48)) {
+      if (e.hp <= 0 || (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.dungeon ? 140 : e.unleashed ? 96 : 48)) {
         this.removeEnemy(e);
         continue;
       }
@@ -4906,7 +4968,7 @@ export class Game {
         this.emit('dodge');
         return;
       }
-      amount *= spec.might ?? 1;
+      amount *= attacker?.might ?? spec.might ?? 1;
       // Conqueror's Haki: a weakened creature hits softer, an angered one harder
       if (attacker?.weak > 0) amount *= WEAK_DEALS;
       if (attacker?.rage > 0) amount *= RAGE_DEALS;
@@ -5022,9 +5084,11 @@ export class Game {
     if (extraXp > 0) this.gainXp(extraXp);
     this.noteCreature(e.kind);
     this.journal.slain[e.kind] = (this.journal.slain[e.kind] ?? 0) + 1;
+    this.stats.slain += 1;
     if (fallen.mythic || fallen.wanderer || fallen.denizen) this.toast(`You have slain the ${LORE[e.kind].name} (${tierName(e.kind, fallen.tier)})`);
     this.quests.slain(e);
     this.questlines?.slain(e, tier);
+    this.dungeons?.onEnemySlain(e);
     this.giveDrops(LOOT[e.kind] ?? []);
     if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
     const dropIds = this.awardTierArmorDrop(tier, e);
@@ -5119,13 +5183,15 @@ export class Game {
     const strikes = this.mod('exposeAll') && spec.weak ? spec.weak : edge;
     let amount = power * (strikes && spec.weak === strikes ? 1.5 + this.mod('weakEdge') : strikes && spec.resist === strikes ? 0.5 : 1);
     if (great) amount *= 1 + this.mod('great');
-    if (e.hp < (spec.hp ?? Infinity) * 0.3) amount *= 1 + this.mod('execute');
+    const executeMax = e.maxHp ?? spec.hp ?? Infinity;
+    if (e.hp < executeMax * 0.3) amount *= 1 + this.mod('execute');
     if (e.mark?.t > 0) amount *= 1 + e.mark.bonus;
     if (e.weak > 0) amount *= WEAK_TAKES; // weakened by Conqueror's Haki
     const crit = !how.thorns && Math.random() < this.critChance;
     if (crit) amount *= 2 + this.mod('critDamage');
     // a great creature is a boss: no one blow takes too much of it, and it rallies at its gates (bossfight.js)
-    const guard = great ? guardBlow(e, spec, amount) : null;
+    const bossSpec = e.maxHp ? { ...spec, hp: e.maxHp } : spec;
+    const guard = great ? guardBlow(e, bossSpec, amount) : null;
     if (guard) {
       amount = guard.taken;
       e.engaged = ENGAGED;
@@ -5399,15 +5465,21 @@ export class Game {
     let best = null, near = Infinity;
     for (const e of this.enemies) {
       const spec = ENEMY_KINDS[e.kind];
-      if (!isGreat(spec.tier) || e.disaster || !(e.engaged > 0) || e.hp <= 0) continue;
+      const isDungeonBoss = !!e.dungeon?.isBoss;
+      if ((!isGreat(spec.tier) && !isDungeonBoss) || e.disaster || (!(e.engaged > 0) && !isDungeonBoss) || e.hp <= 0) continue;
       const d = Math.hypot(e.x - p.x, e.z - p.z);
-      if (d < near && d < 60) [best, near] = [e, d];
+      const maxRange = isDungeonBoss ? 32 : 60;
+      if (d < near && d < maxRange) [best, near] = [e, d];
     }
     if (!best) return null;
     const spec = ENEMY_KINDS[best.kind];
+    const maxHp = best.maxHp ?? spec.hp;
     return {
-      name: LORE[best.kind]?.name ?? best.kind, tier: spec.tier, rank: tierName(best.kind, spec.tier), level: levelOf(best.kind, spec.tier),
-      hp: Math.max(0, best.hp), max: spec.hp, gates: GATES, gate: best.gate ?? 0, rally: best.rally > 0, ceiling: ceilingOf(spec),
+      name: best.dungeon?.name ?? LORE[best.kind]?.name ?? best.kind,
+      tier: spec.tier,
+      rank: best.dungeon?.isFinal ? 'Dungeon Sovereign' : best.dungeon?.isBoss ? 'Floor Boss' : tierName(best.kind, spec.tier),
+      level: best.dungeon?.level ?? levelOf(best.kind, spec.tier),
+      hp: Math.max(0, best.hp), max: maxHp, gates: GATES, gate: best.gate ?? 0, rally: best.rally > 0, ceiling: ceilingOf({ ...spec, hp: maxHp }),
       skill: best.skillShow > 0 ? best.activeSkill?.name ?? null : null,
       skillSlot: best.skillShow > 0 ? best.activeSkill?.slot ?? null : null,
       skills: bossSkillsOf(best.kind, spec).map((s) => s.name),
@@ -6023,6 +6095,7 @@ export class Game {
     this.villagers.tick(dt);
     this.law.tick(dt);
     this.mercenaries.tick(dt);
+    this.command.tick(dt);
     this.quests.tick(dt);
     this.story.tick(dt);
     this.twelve.tick(dt);
@@ -6125,6 +6198,14 @@ export class Game {
       delete ridden.landing;
     }
     p.riding = null;
+    // If fainting inside an underground dungeon floor, relocate to the overworld dungeon arch BEFORE dropping the pack!
+    if (this.dungeons?.inside) {
+      const dg = this.dungeons.byKey(this.dungeons.inside.key);
+      p.x = dg ? dg.x + 0.5 : this.dungeons.inside.returnX;
+      p.z = dg ? dg.z + dg.radius + 1.5 : this.dungeons.inside.returnZ;
+      p.y = this.ground(p.x, p.z);
+      this.dungeons.inside = null;
+    }
     const wornBefore = [...this.armor.slots];
     const dropped = this.rules.keepPack ? false : this.dropPack();
     const shed = wornBefore.find((s, i) => s && !this.armor.slots[i]);

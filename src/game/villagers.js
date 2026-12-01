@@ -995,8 +995,8 @@ export class Villagers {
         if (keys.has(key)) continue;
         this.known.delete(key);
       }
-      // the people of places left behind are forgotten, but not those still running the player down
-      this.list = this.list.filter((v) => !v.place || this.known.has(v.place) || v.chase);
+      // the people of places left behind are forgotten, but not those still running the player down or under Royal Command
+      this.list = this.list.filter((v) => !v.place || this.known.has(v.place) || v.chase || v.commanded);
     }
     for (const v of this.list) {
       // the floor they stand on, kept every frame: the ground under them may have been dug away or built
@@ -1021,6 +1021,11 @@ export class Villagers {
       if (v.archer) {
         if (!g.isNight && !g.law.hostile(v)) v.hp = v.maxHp ?? VILLAGER_HP;
         this.keepWatch(v, dt);
+        continue;
+      }
+      // NPCs under the King's Royal Command follow, guard, and fight for the player across biomes
+      if (v.commanded && g.command) {
+        g.command.tickNpc(v, dt);
         continue;
       }
       if (v.guard && this.defend(v, dt)) {

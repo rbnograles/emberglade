@@ -29,7 +29,7 @@ const ORE_SHARE = [['starmetal', 0.02], ['diamond', 0.04], ['gold', 0.06], ['cry
 // gives (gen.tile): it knows what the player has laid there (put) and where nature left the
 // surface and the rock overhead (h0 and slabs0, kept once the ground has been changed).
 export function materialAt(seed, tile, x, y, z) {
-  if (y < BEDROCK) return 'bedrock';
+  if (y < BEDROCK || tile.dungeonRealm) return 'bedrock';
   if (tile.put) for (const [lo, hi, m] of tile.put) if (lo <= y && y < hi) return m;
   // depth below the top of the rock this block is part of: the top nature gave the slab it is in,
   // or the natural surface

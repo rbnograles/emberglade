@@ -2,7 +2,7 @@ import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
 import { CELL, planSettlement, castleGround } from './structures.js';
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
-import { DCELL, planDungeon, dungeonCovers } from './dungeons.js';
+import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout } from './dungeons.js';
 import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
@@ -60,6 +60,9 @@ export class Worldgen {
     this.settlements = new Map(); // settlement grid square -> village, castle or null
     this.landmarks = new Map(); // landmark grid square -> lighthouse, ruin, pier or null
     this.dungeons = new Map(); // dungeon grid square -> multi-floor dungeon entrance or null
+    this.fixedDungeons = null; // 4 Known Dungeons + 12 Calamity Dungeons (key -> descriptor)
+    this.dungeonSlotMeta = new Map(); // slot (0..511) -> { tier, totalFloors, calamity }
+    this.dungeonFloorCache = new Map(); // "slot,floor" -> compiled 3D cave layout
     this.restored = new Set(); // keys of the ruined towers the player has restored
     this.noLandmarks = false; // set for a world saved before landmarks: its ground may already be built on
     this.noChambers = false; // set for a world saved before chambers
@@ -180,6 +183,7 @@ export class Worldgen {
     let t = this.cache.get(k);
     if (t) return t;
     t = this.build(x, z, true);
+    if (this._inSeaBasin) return t;
     if (this.cache.size > 200000) this.cache.clear();
     this.cache.set(k, t);
     return t;
@@ -233,6 +237,22 @@ export class Worldgen {
     // a highway between villages: a cobbled road kept clear, on the land as it lies (never on water,
     // under rock or up a landform)
     if (!st && !lm && !dg && !camp && !exile && !seal && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
+    // Deep ocean basins around sea boss territories and Twelve sea sites so giant sea creatures
+    // (megalodon, kraken, leviathan, anglerking) can stay fully submerged without clipping the seabed.
+    if (t.water && t.salt && !t.settled && !this._inSeaBasin && this.seaBasinLookup) {
+      this._inSeaBasin = true;
+      let basin = null;
+      try { basin = this.seaBasinLookup(x, z); } finally { this._inSeaBasin = false; }
+      if (basin && Number.isFinite(basin.floorBed) && basin.floorBed < t.bed) {
+        const flatR = basin.radius + 6, rimR = flatR + 8;
+        const blend = basin.dist <= flatR ? 1 : Math.max(0, 1 - (basin.dist - flatR) / (rimR - flatR));
+        if (blend > 0) {
+          const targetBed = t.bed + (basin.floorBed - t.bed) * blend;
+          // Quantise to 0.5-tile ocean steps and stay safely above BEDROCK (-30).
+          t.bed = Math.max(-28, Math.min(t.bed, Math.floor(targetBed * 2) * 0.5));
+        }
+      }
+    }
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;
@@ -351,6 +371,43 @@ export class Worldgen {
     return this.arenaLookup ? this.arenaLookup(x, z) : null;
   }
 
+  /**
+   * Registers the sea-boss ocean-basin spatial lookup callback and clears the tile cache so
+   * saltwater tiles around sea territories and sea Twelve sites re-evaluate with full-depth basins.
+   *
+   * How: Stores `fn(x, z)` on `this.seaBasinLookup` and resets `this.cache`, mirroring `setArenaLookup`
+   * without introducing circular imports between `world/` and `game/`.
+   * Why: Giant sea bosses (`megalodon`, `kraken`, `leviathan`) stand 23.8–24.2 tiles tall, whereas
+   * default ocean seabeds average `-3.7` to `-8.7` (capped at `-22`), burying up to 80% of their
+   * meshes beneath the opaque seabed once submerged under `WATER_Y`.
+   * Benefits:
+   * - Carves smooth, voxel-stepped deep basins (`-27.5` / `-12.5`) strictly beneath saltwater tiles
+   *   so every sea boss's full 3D mesh stays completely visible above the seabed and below `WATER_Y`.
+   * - Zero circular dependencies and re-entrancy guarded during `territoryIn()` tile inspection.
+   *
+   * @param {((x: number, z: number) => ({ x: number, z: number, radius: number, dist: number, floorBed: number, kind: string }|null))|null} fn
+   */
+  setSeaBasinLookup(fn) {
+    this.seaBasinLookup = typeof fn === 'function' ? fn : null;
+    this.cache.clear();
+  }
+
+  /**
+   * Returns the sea-boss deep ocean basin covering tile `(x, z)`, or `null` when outside every basin.
+   *
+   * How: Delegates to `this.seaBasinLookup(x, z)` when registered.
+   * Why: Exposes a clean query for tests and terrain/spawn checks to verify basin coverage.
+   * Benefits:
+   * - Single source of truth shared between `Worldgen.build()` and verification tests.
+   *
+   * @param {number} x - Integer tile X coordinate.
+   * @param {number} z - Integer tile Z coordinate.
+   * @returns {{ x: number, z: number, radius: number, dist: number, floorBed: number, kind: string }|null}
+   */
+  seaBasinAt(x, z) {
+    return this.seaBasinLookup ? this.seaBasinLookup(x, z) : null;
+  }
+
   // The settlement planned for one square of the settlement grid, or null. Worked out once.
   settlementFor(cellX, cellZ) {
     const key = cellX + ',' + cellZ;
@@ -381,14 +438,67 @@ export class Worldgen {
   }
 
   /**
-   * Returns the deterministic multi-floor dungeon planned for grid cell `(cellX, cellZ)`, or `null`.
+   * Registers the 4 Known Dungeons and 12 Calamity Dungeons on `Worldgen` and primes their floor metadata.
    *
-   * How: Caches `planDungeon()` results in `this.dungeons`, ensuring clearances against settlements,
-   * landmarks, Hesper's camp, Velaris, and Twelve seal sites.
-   * Why: Lazy per-cell caching avoids upfront world-scan cost while guaranteeing identical dungeon
-   * placements, tiers, floor counts (10–100F), and Guild-management flags across sessions.
+   * How: Stores the `Map<string, Object>` on `this.fixedDungeons`, registers each dungeon's underground
+   * slot metadata (`tier`, `totalFloors`, `calamity`), and invalidates `this.cache`.
+   * Why: Mirrors `setTwelve()` so fixed world dungeons sit on leveled `11×11` plazas and render their
+   * walkable 3D stone halls cleanly across all chunks and maps.
    * Benefits:
-   * - O(1) repeated lookups for terrain generation, proximity discovery, and map overlays.
+   * - Deterministic, save-stable coordinates for all 16 world-featured dungeons.
+   *
+   * @param {Map<string, Object>|null} sites - Map of fixed dungeon descriptors.
+   */
+  setFixedDungeons(sites) {
+    this.fixedDungeons = sites;
+    if (sites) {
+      for (const d of sites.values()) {
+        this.dungeonSlotMeta.set(d.slot, { tier: d.tier, totalFloors: d.totalFloors, calamity: !!d.calamity });
+      }
+    }
+    this.cache.clear();
+  }
+
+  /**
+   * Registers underground floor generation metadata for a dungeon slot (`0..511`) and clears any
+   * stale cached layout if metadata changed.
+   *
+   * @param {number} slot - Underground slot index.
+   * @param {{ tier: number, totalFloors: number, calamity?: boolean }} meta - Tier and depth config.
+   */
+  registerDungeonSlot(slot, meta) {
+    const prev = this.dungeonSlotMeta.get(slot);
+    if (!prev || prev.tier !== meta.tier || prev.totalFloors !== meta.totalFloors || !!prev.calamity !== !!meta.calamity) {
+      this.dungeonSlotMeta.set(slot, meta);
+      for (const k of [...this.dungeonFloorCache.keys()]) {
+        if (k.startsWith(slot + ',')) this.dungeonFloorCache.delete(k);
+      }
+    }
+  }
+
+  /**
+   * Retrieves (or builds & LRU-caches) the 3D underground cave floor layout for `(slot, floor)`.
+   *
+   * @param {number} slot - Dungeon slot (`0..511`).
+   * @param {number} floor - 1-based floor number (`1..100`).
+   * @returns {Object} Compiled cave layout from `buildCaveFloorLayout`.
+   */
+  caveFloorLayout(slot, floor) {
+    const key = `${slot},${floor}`;
+    let layout = this.dungeonFloorCache.get(key);
+    if (!layout) {
+      if (this.dungeonFloorCache.size >= 24) {
+        const oldest = this.dungeonFloorCache.keys().next().value;
+        this.dungeonFloorCache.delete(oldest);
+      }
+      layout = buildCaveFloorLayout(this.seed, slot, floor, this.dungeonSlotMeta.get(slot));
+      this.dungeonFloorCache.set(key, layout);
+    }
+    return layout;
+  }
+
+  /**
+   * Returns the deterministic regional dungeon planned for grid cell `(cellX, cellZ)`, or `null`.
    *
    * @param {number} cellX - Dungeon grid X index.
    * @param {number} cellZ - Dungeon grid Z index.
@@ -397,38 +507,44 @@ export class Worldgen {
   dungeonFor(cellX, cellZ) {
     const key = cellX + ',' + cellZ;
     if (!this.dungeons.has(key)) {
-      this.dungeons.set(
-        key,
-        planDungeon(
-          this.seed,
-          cellX,
-          cellZ,
-          (x, z) => this.natural(x, z),
-          (x, z) => !this.settlementsNear(x, z, 55).length
-            && !this.landmarksNear(x, z, 28).length
-            && !this.campAt(x, z)
-            && !this.exileCityAt(x, z)
-            && !this.twelveAt(x, z),
-        ),
+      const dg = planDungeon(
+        this.seed,
+        cellX,
+        cellZ,
+        (x, z) => this.natural(x, z),
+        (x, z) => !this.settlementsNear(x, z, 55).length
+          && !this.landmarksNear(x, z, 28).length
+          && !this.campAt(x, z)
+          && !this.exileCityAt(x, z)
+          && !this.twelveAt(x, z)
+          && !(this.fixedDungeons && [...this.fixedDungeons.values()].some((f) => Math.hypot(f.x - x, f.z - z) < 85)),
       );
+      if (dg) this.dungeonSlotMeta.set(dg.slot, { tier: dg.tier, totalFloors: dg.totalFloors, calamity: false });
+      this.dungeons.set(key, dg);
     }
     return this.dungeons.get(key);
   }
 
   /**
-   * Returns the dungeon whose entrance plaza covers tile `(x, z)`, or `null`.
+   * Returns the dungeon (Known, Calamity, or Regional) whose 3D structure covers tile `(x, z)`, or `null`.
    *
    * @param {number} x - Tile X.
    * @param {number} z - Tile Z.
    * @returns {Object|null} Dungeon descriptor or `null`.
    */
   dungeonAt(x, z) {
+    if (isDungeonRealm(x, z)) return null;
+    if (this.fixedDungeons) {
+      for (const d of this.fixedDungeons.values()) {
+        if (dungeonCovers(d, x, z)) return d;
+      }
+    }
     const dg = this.dungeonFor(Math.floor(x / DCELL), Math.floor(z / DCELL));
     return dg && dungeonCovers(dg, x, z) ? dg : null;
   }
 
   /**
-   * Collects every dungeon entrance within `radius` tiles of `(x, z)`.
+   * Collects every dungeon entrance (Known, Calamity, and Regional) within `radius` tiles of `(x, z)`.
    *
    * @param {number} x - Center X.
    * @param {number} z - Center Z.
@@ -436,7 +552,13 @@ export class Worldgen {
    * @returns {Object[]} Array of dungeon descriptors within range.
    */
   dungeonsNear(x, z, radius) {
+    if (isDungeonRealm(x, z)) return [];
     const out = [];
+    if (this.fixedDungeons) {
+      for (const d of this.fixedDungeons.values()) {
+        if (Math.hypot(d.x - x, d.z - z) <= radius) out.push(d);
+      }
+    }
     for (let cz = Math.floor((z - radius) / DCELL); cz <= Math.floor((z + radius) / DCELL); cz++) {
       for (let cx = Math.floor((x - radius) / DCELL); cx <= Math.floor((x + radius) / DCELL); cx++) {
         const dg = this.dungeonFor(cx, cz);
@@ -564,6 +686,27 @@ export class Worldgen {
 
   // The land as it would be with nobody living on it. A fresh object each time; tile() is the cached, final answer.
   natural(x, z) {
+    if (isDungeonRealm(x, z)) {
+      const slot = Math.floor((x - DUNGEON_REALM_X) / FLOOR_CELL);
+      const floor = Math.floor(z / FLOOR_CELL) + 50;
+      if (slot >= 0 && slot < 512 && floor >= 1 && floor <= 100) {
+        const layout = this.caveFloorLayout(slot, floor);
+        if (layout.carved.has(`${x},${z}`)) {
+          return {
+            h: 0, bed: null, water: false, salt: false, biome: 'mountain', shore: false,
+            lava: false, ice: false, boiling: false, frost: 0, heat: 0,
+            slabs: [[7, 16]], land: 'stacks', path: undefined, cave: 'chamber',
+            dungeonRealm: true, obj: undefined,
+          };
+        }
+      }
+      return {
+        h: 16, bed: null, water: false, salt: false, biome: 'mountain', shore: false,
+        lava: false, ice: false, boiling: false, frost: 0, heat: 0,
+        slabs: undefined, land: 'stacks', path: undefined, cave: undefined,
+        dungeonRealm: true, obj: undefined,
+      };
+    }
     const s = this.seed;
     const OCEAN = this.type.sea;
     const d = Math.hypot(x, z);
@@ -575,10 +718,10 @@ export class Worldgen {
     let h, bed = null, water = false, salt = false, shore = false, biome = 'meadow', lava = false, ice = false, boiling = false;
 
     if (cont < OCEAN) {
-      // Sea: the bed drops away in steps, down to deep trenches far from land.
+      // Sea: the bed drops away in steps, down to deep trenches far from land (safely above BEDROCK = -30).
       water = salt = true;
       h = WATER_Y;
-      bed = Math.max(-22, -0.7 - Math.floor((OCEAN - cont) * 330) * 0.5);
+      bed = Math.max(-28, -0.7 - Math.floor((OCEAN - cont) * 330) * 0.5);
       biome = 'ocean';
       // the sea of the volcanic region boils: only a submarine survives it
       boiling = heat > 0.04;
@@ -691,6 +834,15 @@ export class Worldgen {
   object(x, z) {
     const t = this.tile(x, z);
     if (t.obj !== undefined) return t.obj;
+    if (t.dungeonRealm) {
+      if (!t.cave) return (t.obj = null);
+      const slot = Math.floor((x - DUNGEON_REALM_X) / FLOOR_CELL);
+      const floor = Math.floor(z / FLOOR_CELL) + 50;
+      const found = slot >= 0 && slot < 512 && floor >= 1 && floor <= 100
+        ? this.caveFloorLayout(slot, floor).objs.get(`${x},${z}`)
+        : null;
+      return (t.obj = found ? { ...found } : null);
+    }
     if (t.settled) {
       // inside a settlement only what was planned stands; nothing grows wild
       const planned = this.settledCell(x, z)?.obj;

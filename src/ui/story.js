@@ -271,6 +271,29 @@ export function openHesper(game, hesper, said) {
       body.append(createQuestPlaque(now, sigil));
     }
 
+    // Surface the Sovereign & Hero story questline inside Hesper's dialogue so players can claim
+    // their Hero & King titles directly as part of the main story conversation.
+    const sovStep = game.questlines?.currentStep?.('sovereign');
+    if (sovStep) {
+      const [done, target] = game.questlines.progressOf('sovereign');
+      const ready = game.questlines.ready('sovereign');
+      const stage = (game.questlines.stage?.sovereign ?? 0) + 1;
+      const plaque = createQuestPlaque({
+        who: `Story · Sovereign & Hero (${stage}/6) — ${sovStep.title}`,
+        what: sovStep.text,
+        state: ready ? '★ Ready to claim' : target > 1 ? `${done}/${target}` : 'in progress',
+      }, '👑');
+      if (ready) {
+        const claimBtn = el('button', 'main', 'Claim Story Reward');
+        claimBtn.type = 'button';
+        claimBtn.addEventListener('click', () => {
+          if (game.questlines.claim('sovereign')) dialog.redraw?.();
+        });
+        plaque.append(claimBtn);
+      }
+      body.append(plaque);
+    }
+
     return [banner, body];
   });
 

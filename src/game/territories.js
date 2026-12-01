@@ -171,6 +171,59 @@ export class Territories {
     return null;
   }
 
+  /**
+   * Resolves whether saltwater tile `(x, z)` lies within any sea-boss deep ocean basin
+   * (sea grid territories such as Megalodon, Leviathan, Angler King, or sea Twelve sites such as Kraken).
+   *
+   * How: Checks the 256-tile territory grid cells and `gen.twelve` sea sites within `TERRITORY_RADIUS + 14`
+   * (flat basin of `TERRITORY_RADIUS + 6` plus an 8-tile sloped rim). Computes `floorBed` from the
+   * boss's scaled vertical size (`-12.5` for `anglerking`, `-27.5` for giant mythic sea bosses) and
+   * returns the deepest matching basin when multiple overlap.
+   * Why: Giant sea bosses are 8.6–24.2 tiles tall; carving a deep ocean basin beneath their arenas
+   * guarantees they remain 100% submerged beneath `WATER_Y` while keeping 100% of their 3D mesh
+   * above the seabed and visible instead of clipped underground.
+   * Benefits:
+   * - O(1) cell lookup after territory caching, matching `arenaAt`.
+   * - Keeps natural shallow coasts and seal-stone islands untouched while deepening only saltwater tiles.
+   *
+   * @param {number} x - Integer tile X coordinate.
+   * @param {number} z - Integer tile Z coordinate.
+   * @returns {{ key: string, x: number, z: number, kind: string, tier: string, sea: boolean, radius: number, dist: number, floorBed: number }|null}
+   */
+  seaBasinAt(x, z) {
+    const px = x + 0.5, pz = z + 0.5, R = TERRITORY_RADIUS, outer = R + 14, C = TERRITORY_CELL;
+    const floorFor = (kind) => (GREAT[kind]?.size ?? 4) >= 6 ? -27.5 : -12.5;
+    let best = null;
+    for (let cz = Math.floor((pz - outer) / C); cz <= Math.floor((pz + outer) / C); cz++) {
+      for (let cx = Math.floor((px - outer) / C); cx <= Math.floor((px + outer) / C); cx++) {
+        const t = this.at(cx, cz);
+        if (!t || !t.sea) continue;
+        const dist = Math.hypot(t.x - px, t.z - pz);
+        if (dist <= outer) {
+          const floorBed = floorFor(t.kind);
+          if (!best || floorBed < best.floorBed || (floorBed === best.floorBed && dist < best.dist)) {
+            best = { ...t, radius: R, dist, floorBed };
+          }
+        }
+      }
+    }
+    const sites = this.game.gen?.twelve;
+    if (sites) {
+      for (const [id, s] of sites) {
+        if (!s.sea) continue;
+        const sx = s.x + 0.5, sz = s.z + 0.5;
+        const dist = Math.hypot(sx - px, sz - pz);
+        if (dist <= outer) {
+          const floorBed = floorFor(id);
+          if (!best || floorBed < best.floorBed || (floorBed === best.floorBed && dist < best.dist)) {
+            best = { key: 'twelve:' + id, x: sx, z: sz, kind: id, tier: GREAT[id]?.tier ?? 'mythical', sea: true, radius: R, dist, floorBed };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
   alive(t) { return !(t.key in this.slain) || this.game.day >= this.slain[t.key]; }
 
   // Its creature, if it is out (at home, or at a disaster).

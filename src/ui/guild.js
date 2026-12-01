@@ -279,9 +279,17 @@ function dungeonRegistrySection(game, place, redraw) {
   const dg = game.dungeons;
   const sec = el('section', 'guild-dungeons');
   const unreported = dg.unreportedDungeons();
-  const managed = dg.guildRegistry(place.x, place.z, 900).slice(0, 6);
+  const known = dg.knownDungeons?.() ?? [];
+  const calamities = dg.calamityDungeons?.() ?? [];
+  const managed = dg.guildRegistry(place.x, place.z, 900).filter((d) => !d.known).slice(0, 6);
 
-  sec.append(el('h2', '', `Dungeon Registry · ${unreported.length ? `${unreported.length} Uncharted to Report!` : `${managed.length} Guild-Managed Nearby`}`));
+  sec.append(
+    el(
+      'h2',
+      '',
+      `Dungeon Registry · 4 Known · 12 Calamity (Lv 100+)${unreported.length ? ` · ${unreported.length} Uncharted to Report!` : ''}`,
+    ),
+  );
 
   if (unreported.length) {
     const list = el('div', 'dg-report-list');
@@ -310,28 +318,53 @@ function dungeonRegistrySection(game, place, redraw) {
     sec.append(list);
   }
 
+  const renderCard = (d, tagPrefix = '') => {
+    const best = dg.bestFloor[d.key] ?? 0;
+    const clears = dg.clears[d.key] ?? 0;
+    const card = el('div', 'quest-card dg-reg-card');
+    card.style.setProperty('--rank', d.color);
+    const top = el('div', 'card-top');
+    top.append(rankBadge(d.rank), el('small', 'kind', `${tagPrefix}${d.totalFloors}F · Lv ${dg.floorLevel(d, 1)}+`));
+    card.append(
+      top,
+      el('p', 'what', d.name),
+      el(
+        'small',
+        'dg-reg-meta',
+        clears > 0
+          ? `✓ Cleared (${clears}x)`
+          : best > 0
+            ? `Best Floor ${best}/${d.totalFloors}`
+            : d.calamity
+              ? `Entry Lv ${d.minLevel}+ Minimum`
+              : `Tier ${d.tier} · Guild-Managed`,
+      ),
+    );
+    const btns = el('div', 'card-buttons');
+    btns.append(whereButton(game, { x: d.x, z: d.z, name: d.name }));
+    card.append(btns);
+    return card;
+  };
+
+  if (known.length) {
+    sec.append(el('small', 'dg-label', '4 Known World Dungeons (Always on Map):'));
+    const kGrid = el('div', 'board-grid dg-registry-grid');
+    for (const d of known) kGrid.append(renderCard(d, 'Known · '));
+    sec.append(kGrid);
+  }
+
+  if (calamities.length) {
+    sec.append(el('small', 'dg-label', '12 Calamity Dungeons (Entry Lv 100+ Minimum · Increasing Difficulty Going Down):'));
+    const cGrid = el('div', 'board-grid dg-registry-grid');
+    for (const d of calamities) cGrid.append(renderCard(d, '☠ '));
+    sec.append(cGrid);
+  }
+
   if (managed.length) {
+    sec.append(el('small', 'dg-label', 'Regional Guild-Managed Dungeons:'));
     const grid = el('div', 'board-grid dg-registry-grid');
-    for (const d of managed) {
-      const best = dg.bestFloor[d.key] ?? 0;
-      const clears = dg.clears[d.key] ?? 0;
-      const card = el('div', 'quest-card dg-reg-card');
-      card.style.setProperty('--rank', d.color);
-      const top = el('div', 'card-top');
-      top.append(rankBadge(d.rank), el('small', 'kind', `Tier ${d.tier} · ${d.totalFloors}F`));
-      card.append(
-        top,
-        el('p', 'what', d.name),
-        el('small', 'dg-reg-meta', clears > 0 ? `✓ Cleared (${clears}x) · Guild-Managed` : best > 0 ? `Best Floor ${best}/${d.totalFloors} · Guild-Managed` : `Guild-Managed · ${d.tierName}`),
-      );
-      const btns = el('div', 'card-buttons');
-      btns.append(whereButton(game, { x: d.x, z: d.z, name: d.name }));
-      card.append(btns);
-      grid.append(card);
-    }
+    for (const d of managed) grid.append(renderCard(d, `T${d.tier} · `));
     sec.append(grid);
-  } else if (!unreported.length) {
-    sec.append(el('p', 'rest', 'Explore further afield to find dungeons. Report newly discovered uncharted dungeons here for a Guild bonus!'));
   }
   return sec;
 }

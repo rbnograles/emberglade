@@ -27,8 +27,13 @@ import { SKILL_SLOTS } from '../src/game/skilltree.js';
 import { TITLES, MAX_EQUIPPED_TITLES } from '../src/game/titles.js';
 import {
   SYNC_SKEW_MS,
+  PROGRESS_SYNC_EVENTS,
+  cloudSyncDelayFor,
   localTimestamp,
   cloudTimestamp,
+  saveProgress,
+  hasHigherRemoteProgress,
+  initialFrontDoorScreen,
   planSlotSync,
   extractPreferences,
   applyPreferences,
@@ -182,6 +187,82 @@ describe('cross-device cloud sync planner & live arrangement sync', () => {
     });
     expect(plan.action).toBe('conflict');
     expect(plan.reason).toBe('different-seed');
+  });
+
+  it('guards against progress regression when a stale lower-level local save has a newer timestamp than the server save', () => {
+    const base = Date.parse('2026-12-01T05:30:00.000Z');
+    // Device B has Level 31, Day 37 stamped MORE recently than Device A's Level 261, Day 120 on the same seed
+    const plan = planSlotSync({
+      localSave: { seed: 77, day: 37, progress: { level: 31 }, savedAt: base + 60000 },
+      cloudRow: {
+        day: 120,
+        level: 261,
+        data: { seed: 77, day: 120, progress: { level: 261 }, savedAt: base },
+        updated_at: new Date(base).toISOString(),
+      },
+    });
+    expect(plan.action).toBe('conflict');
+    expect(plan.reason).toBe('remote-higher-progress');
+    expect(saveProgress({ day: 37, progress: { level: 31 } })).toMatchObject({ level: 31, day: 37 });
+    expect(saveProgress({ day: 120, progress: { level: 261 } }, { day: 120, level: 261 })).toMatchObject({ level: 261, day: 120 });
+
+    // Legitimate newer local progress with equal or higher level & day still auto-pushes
+    const legitPush = planSlotSync({
+      localSave: { seed: 77, day: 120, progress: { level: 261 }, savedAt: base + 60000 },
+      cloudRow: {
+        day: 120,
+        level: 261,
+        data: { seed: 77, day: 120, progress: { level: 261 }, savedAt: base },
+        updated_at: new Date(base).toISOString(),
+      },
+    });
+    expect(legitPush.action).toBe('push');
+    expect(legitPush.reason).toBe('local-newer');
+  });
+
+  it('tracks and persists building, crafting, mining, enhancing, and monster-slaying progress across saves and protects them during sync', () => {
+    const g = new Game({ seed: 88 });
+    g.record('place:wood_wall', 3);
+    g.record('build:cart', 1);
+    g.record('craft:stone_sword', 2);
+    g.record('dig', 4);
+    g.record('enhance', 1);
+    g.journal.slain.slime = 5;
+    g.stats.slain += 5;
+
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    expect(saved.stats).toEqual({ built: 4, crafted: 2, mined: 4, slain: 5, enhanced: 1 });
+
+    const reloaded = new Game(saved);
+    expect(reloaded.stats).toEqual({ built: 4, crafted: 2, mined: 4, slain: 5, enhanced: 1 });
+    expect(reloaded.serialize()).toEqual(g.serialize());
+
+    // Even at the exact same Level & Day, higher server building/crafting/slaying progress is never overwritten
+    const base = Date.parse('2026-12-01T06:00:00.000Z');
+    const localOlderWork = { seed: 88, day: 10, progress: { level: 20, xp: 50 }, stats: { built: 4, crafted: 2, mined: 4, slain: 5, enhanced: 1 }, savedAt: base + 60000 };
+    const cloudMoreWork = {
+      day: 10,
+      level: 20,
+      data: { seed: 88, day: 10, progress: { level: 20, xp: 50 }, stats: { built: 12, crafted: 6, mined: 4, slain: 18, enhanced: 1 }, savedAt: base },
+      updated_at: new Date(base).toISOString(),
+    };
+    expect(hasHigherRemoteProgress(saveProgress(localOlderWork), saveProgress(cloudMoreWork.data, cloudMoreWork))).toBe(true);
+    expect(planSlotSync({ localSave: localOlderWork, cloudRow: cloudMoreWork }).action).toBe('conflict');
+
+    // Progress sync event set covers building, crafting, slaying, leveling, quests, guild, dungeons, and titles
+    for (const ev of ['built', 'break', 'inv', 'record', 'enemygone', 'journal', 'levelup', 'progress', 'quest', 'guild', 'dungeon_cleared', 'skillbar', 'title']) {
+      expect(PROGRESS_SYNC_EVENTS.has(ev)).toBe(true);
+    }
+    expect(cloudSyncDelayFor('levelup')).toBe(800);
+    expect(cloudSyncDelayFor('built')).toBe(2000);
+    expect(cloudSyncDelayFor('enemygone')).toBe(2000);
+  });
+
+  it('chooses the right startup FrontDoor screen so unauthenticated players are always asked to log in', () => {
+    expect(initialFrontDoorScreen({ cloudEnabled: false, cloudAccount: null, cloudSettled: false })).toBe('title');
+    expect(initialFrontDoorScreen({ cloudEnabled: true, cloudAccount: null, cloudSettled: false })).toBe('syncing');
+    expect(initialFrontDoorScreen({ cloudEnabled: true, cloudAccount: null, cloudSettled: true })).toBe('account');
+    expect(initialFrontDoorScreen({ cloudEnabled: true, cloudAccount: 'Sorrel', cloudSettled: true })).toBe('title');
   });
 
   it('round-trips UI arrangement preferences (skillDigits and titleView)', () => {

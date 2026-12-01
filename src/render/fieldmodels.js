@@ -37,26 +37,42 @@ export function addFieldModels(m) {
   m.set('rock_iron',oreBase().box(-3,2,-2,2,3,-1,0x785750).box(-2,4,-2,1,4,-1,0xbab3a9)
     .box(-1,2,0,3,2,2,0x875c50).box(0,3,0,2,3,2,0xb2acaa).build(0.21));
   /**
-   * Cave- and dungeon-exclusive Silver & Gold ore outcrop voxel models, plus the ancient Dungeon Gate monolith.
+   * Cave- and dungeon-exclusive Silver & Gold ore outcrop voxel models, plus physical 3D dungeon
+   * stairwells (`dungeon_gate`, `dungeon_stairs_down`, `dungeon_stairs_up`), return brazier (`dungeon_exit`),
+   * and checkpoint obelisk (`dungeon_waystone`).
    *
-   * How: Builds gleaming silver (`0xdfe6ee`/`0xffffff`) and gold (`0xf2c94c`/`0xffe27a`) ore chunks on
-   * `oreBase()`, and a carved dark-stone portal arch (`dungeon_gate`) with glowing arcane portal energy.
-   * Why: Makes cave-exclusive precious ores visually distinct from iron/copper and gives every world
-   * dungeon an iconic, readable entrance silhouette.
+   * How: Uses low-profile sunken stairwell rims for walkable descent tiles (`dungeon_gate`,
+   * `dungeon_stairs_down`) and distinct vertical silhouettes for `dungeon_stairs_up`, `dungeon_exit`,
+   * and `dungeon_waystone`.
+   * Why: Players physically walk onto stairwells to descend floor-by-floor like entering a real cave,
+   * while easily spotting upward stairs, surface return braziers, and checkpoint waystones in dark caverns.
    * Benefits:
-   * - Reuses the existing voxel builder (`Vox`) so chunks and icons render automatically with zero extra shaders.
+   * - Clean visual readability in both overworld dungeon halls and underground cave floors.
    */
   m.set('rock_silver',oreBase().box(-3,2,-1,-1,4,1,0xc6d0dc).box(-1,3,-2,1,5,0,0xdfe6ee)
     .box(1,2,1,3,3,2,0xb8c4d4).set(0,5,0,0xffffff).set(-2,4,0,0xffffff).build(0.2));
   m.set('rock_gold',oreBase().box(-3,2,-2,-1,3,0,0xd9a82a).box(-1,3,-1,1,5,1,0xf2c94c)
     .box(1,2,1,3,4,2,0xe6b83a).set(0,5,0,0xfff2a8).set(2,4,1,0xffe27a).build(0.2));
-  m.set('dungeon_gate',new Vox()
-    .box(-5,0,-3,5,1,3,0x3a3d47)
-    .box(-5,2,-2,-3,13,2,0x4c505e).box(3,2,-2,5,13,2,0x4c505e)
-    .box(-5,13,-2,5,15,2,0x3a3d47).box(-3,15,-1,3,16,1,0x5a5f70)
-    .box(-2,2,0,2,12,0,0x5c34a6).box(-1,3,0,1,11,0,0x9a6fe0).box(0,5,0,0,9,0,0xe4c6ff)
-    .set(-4,11,2,0xf2c94c).set(4,11,2,0xf2c94c).set(0,15,2,0x7fe9f5)
-    .build(0.22));
+  // Sunken stone stairwell descending into Floor 1 (walkable rim + descending dark steps + rune glow)
+  const stairwellVox = (glow, rim = 0x585d6b) => new Vox()
+    .box(-4,0,-4,4,2,-3,rim).box(-4,0,3,4,2,4,rim).box(-4,0,-3,-3,2,3,rim)
+    .box(2,0,-2,4,1,2,0x434754).box(0,0,-2,1,1,2,0x323540).box(-2,0,-2,-1,0,2,0x1d1b29)
+    .box(-3,0,-2,-2,0,2,glow).set(-4,3,-4,0xf2c94c).set(-4,3,4,0xf2c94c).set(4,3,-4,glow).set(4,3,4,glow)
+    .build(0.11);
+  m.set('dungeon_gate', stairwellVox(0x9a6fe0, 0x565b69));
+  m.set('dungeon_stairs_down', stairwellVox(0xff4a6a, 0x4b4e5c));
+  m.set('dungeon_stairs_up', new Vox()
+    .box(-3,0,-3,3,2,3,0x585d6b).box(-2,3,-3,3,5,2,0x686e7e).box(-1,6,-2,3,8,1,0x798092)
+    .box(0,9,-1,3,11,0,0x8d95a8).set(2,12,0,0xffe27a).set(-3,3,3,0x7fe9f5)
+    .build(0.11));
+  m.set('dungeon_exit', new Vox()
+    .box(-2,0,-2,2,1,2,0x4a4e5c).box(-1,2,-1,1,5,1,0x686e7e).box(-3,6,-3,3,7,3,0xf2c94c)
+    .box(-2,8,-2,2,10,2,0x5ce1e6).box(-1,11,-1,1,13,1,0xc8f8ff).set(0,14,0,0xffffff)
+    .build(0.11));
+  m.set('dungeon_waystone', new Vox()
+    .box(-3,0,-3,3,1,3,0x434754).box(-2,2,-2,2,10,2,0x5a6070).box(-1,11,-1,1,13,1,0x6d7487)
+    .box(0,4,-2,0,9,2,0x7fe9f5).box(-2,6,0,2,7,0,0xf2c94c).set(0,14,0,0x7fe9f5)
+    .build(0.11));
   m.set('rock_rime',oreBase().box(-2,1,-1,-1,6,0,0x94d6e8).box(-1,7,0,-1,8,0,0xd1f8ff)
     .box(1,1,1,2,3,2,0x70b4d3).set(2,4,1,0xbbe8f3).build(0.19));
   m.set('rock_ember',oreBase().box(-3,2,-2,-1,4,0,shale).box(0,2,-1,1,6,0,0x7c4343)

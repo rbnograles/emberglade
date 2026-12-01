@@ -1,5 +1,6 @@
 import { xpToNext } from './progress.js';
 import { bearing } from './quests.js';
+import { checkTitleUnlocks } from './titles.js';
 
 // Story and Exploration: how a world begins, and Hesper's story. In Story the player wakes beside her
 // camp; in Exploration somewhere a long walk from it, and the story starts when they find her.
@@ -60,6 +61,7 @@ export const ENDING = [
   'Before the hearths, before the keepers, something was made and never finished: the Unmade Titan. Those who made it could not end it, so they bound it with twelve seals.',
   'Each seal was given to a great creature to guard, the greatest of their kind: the Twelve. As long as the seals hold, the Titan sleeps.',
   'The seals are failing. That is the dusk you feel. And there are people, a choir of fools who call themselves the Unbound, who would break the last of them to see what wakes.',
+  'No lone wanderer can hold back what is coming. Walk the Path of the Sovereign & Hero: earn the Hero title to command Mercenaries and Adventurers, and claim the King title to rally and command the people of Emberglade.',
   "Someone has to reach the seals first. I'm too old to walk that far. You are not. I've marked on your map where the Twelve keep their seals, as near as I can tell. Start with the gentlest: somewhere in {country}.",
 ];
 
@@ -166,6 +168,8 @@ export class Story {
     this.progress = {};
     g.give('coin', END_COINS);
     g.gainXp(Math.round(xpToNext(g.progress.level) * END_SHARE));
+    checkTitleUnlocks(g);
+    g.questlines?.check();
     g.toast(`Hesper's prologue is done: ${END_COINS} coins`);
     g.emit('inv');
     g.emit('story', { state: 'done' });
@@ -203,6 +207,7 @@ export class Story {
   // chapter 1, the Twelve (see twelve.js); anyone else, null.
   talkedTo(v) {
     if (v?.role !== 'wanderer') {
+      if (v?.role === 'elder' || v?.role === 'guildmaster') this.game.record?.(`talk:${v.role}`);
       if (this.village && v?.place === this.village.key) this.note('talk:village');
       return null;
     }

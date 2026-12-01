@@ -32,6 +32,55 @@ import { TITLES, MAX_EQUIPPED_TITLES } from './titles.js';
 export const SYNC_SKEW_MS = 1000;
 
 /**
+ * Canonical set of gameplay events representing durable player progress that should trigger
+ * automatic local persistence and debounced cloud synchronization.
+ *
+ * Covers:
+ * - Building & world modification (`built`, `break`, `restored`, `marker`, `open`)
+ * - Crafting, inventory, gear & loot (`inv`, `pickup`, `tierdrop`)
+ * - Slaying monsters & combat progression (`enemygone`, `journal`, `levelup`, `progress`, `skillbar`, `title`)
+ * - Quests, guild, dungeons, story, taming & world milestones (`record`, `goal`, `quest`, `questlines`,
+ *   `guild`, `guildrank`, `dungeon`, `dungeon_discover`, `dungeon_cleared`, `dungeon_reported`,
+ *   `story`, `charm`, `newday`, `faint`, `wanted`, `bounty`, `pardon_city`, `raid`, `disaster`, `worldcrumble`)
+ */
+export const PROGRESS_SYNC_EVENTS = new Set([
+  'built', 'break', 'restored', 'marker', 'open',
+  'inv', 'pickup', 'tierdrop',
+  'enemygone', 'journal', 'levelup', 'progress', 'skillbar', 'title',
+  'record', 'goal', 'quest', 'questlines',
+  'guild', 'guildrank',
+  'dungeon', 'dungeon_discover', 'dungeon_cleared', 'dungeon_reported',
+  'story', 'charm', 'newday', 'faint',
+  'wanted', 'bounty', 'pardon_city',
+  'raid', 'disaster', 'worldcrumble',
+]);
+
+/** High-priority milestone events that should sync to the cloud almost immediately (~800 ms). */
+const MILESTONE_SYNC_EVENTS = new Set([
+  'levelup', 'skillbar', 'title', 'restored', 'guildrank',
+  'dungeon_cleared', 'dungeon_reported', 'newday', 'faint', 'pardon_city', 'worldcrumble',
+]);
+
+/**
+ * Returns the debounce window (in ms) for scheduling a cloud sync after a gameplay progress event.
+ *
+ * How: Returns `800` ms for major milestones (`levelup`, `skillbar`, `title`, `dungeon_cleared`,
+ * `guildrank`, `restored`, `newday`, etc.) and `2000` ms for rapid burst actions (placing walls,
+ * shift-crafting, mining, slaying packs of monsters) so bursts coalesce into a single DB write.
+ * Why: Keeps cloud saves near-real-time for all player progress without hitting Supabase rate limits
+ * during rapid building or combat streaks.
+ * Benefits:
+ * - Building, crafting, and slaying progress reaches the server within ~2 seconds instead of 3 minutes.
+ * - Combined with `flushCloudSync()` on pause/tab-hide/unload, zero progress is lost on exit.
+ *
+ * @param {string} eventType - Event name emitted by `Game`.
+ * @returns {number} Debounce delay in milliseconds.
+ */
+export function cloudSyncDelayFor(eventType) {
+  return MILESTONE_SYNC_EVENTS.has(eventType) ? 800 : 2000;
+}
+
+/**
  * Extracts a canonical UTC epoch millisecond timestamp from a local save object.
  *
  * How: Reads `save.savedAt` when it is a finite positive number, otherwise returns `0`.
@@ -66,6 +115,111 @@ export function cloudTimestamp(row) {
 }
 
 /**
+ * Extracts comprehensive progression markers from a local save or cloud row covering level, day,
+ * XP, monsters slain, structures/blocks built, items crafted/unlocked, and quests/milestones done.
+ *
+ * How: Reads top-level row fields (`level`, `day`) and deep serialized payload fields (`progress`,
+ * `journal.slain`, `stats`, `world`/`floors`/`roofs`/`upper`/`torches`/`ground`, `wardrobe`,
+ * `unlockedRankArmor`, `quests.done`, `goals.index`, `guild`, `dungeons`, `titles.unlocked`).
+ * Why: Allows `planSlotSync` to detect not only level/day regressions (e.g. Level 261 vs Level 31)
+ * but also building, crafting, monster-slaying, and questing progress on the exact same level/day.
+ * Benefits:
+ * - Protects every dimension of player progress from accidental overwrite by a stale device.
+ * - Backwards-compatible with older saves that lack `stats`.
+ *
+ * @param {Object|null|undefined} save - Local save payload or cloud row `data`.
+ * @param {{ level?: number, day?: number }|null} [row=null] - Optional cloud row wrapper.
+ * @returns {{ level: number, day: number, xp: number, slain: number, built: number, crafted: number, questsDone: number }}
+ */
+export function saveProgress(save, row = null) {
+  const level = Number.isFinite(row?.level)
+    ? row.level
+    : Number.isFinite(save?.progress?.level)
+      ? save.progress.level
+      : 1;
+  const day = Number.isFinite(row?.day)
+    ? row.day
+    : Number.isFinite(save?.day)
+      ? save.day
+      : 1;
+  const xp = Number.isFinite(save?.progress?.xp) && save.progress.xp > 0 ? save.progress.xp : 0;
+
+  const journalSlain = Object.values(save?.journal?.slain ?? {})
+    .reduce((sum, n) => sum + (Number.isFinite(n) && n > 0 ? n : 0), 0);
+  const statSlain = Number.isFinite(save?.stats?.slain) && save.stats.slain > 0 ? save.stats.slain : 0;
+  const slain = Math.max(journalSlain, statSlain);
+
+  const countKeys = (obj) => (obj && typeof obj === 'object' ? Object.keys(obj).length : 0);
+  const worldBuilt = countKeys(save?.world) + countKeys(save?.floors) + countKeys(save?.roofs)
+    + countKeys(save?.upper) + countKeys(save?.torches) + countKeys(save?.ground);
+  const statBuilt = Number.isFinite(save?.stats?.built) && save.stats.built > 0 ? save.stats.built : 0;
+  const built = Math.max(worldBuilt, statBuilt);
+
+  const statCrafted = Number.isFinite(save?.stats?.crafted) && save.stats.crafted > 0 ? save.stats.crafted : 0;
+  const unlockedGear = (Array.isArray(save?.wardrobe) ? save.wardrobe.length : 0)
+    + (Array.isArray(save?.unlockedRankArmor) ? save.unlockedRankArmor.length : 0);
+  const crafted = statCrafted + unlockedGear;
+
+  const questsCompleted = Number.isFinite(save?.quests?.done) ? save.quests.done : 0;
+  const goalsDone = Number.isFinite(save?.goals?.index) ? save.goals.index : 0;
+  const dungeonsCleared = countKeys(save?.dungeons?.cleared);
+  const titlesUnlocked = Array.isArray(save?.titles?.unlocked) ? save.titles.unlocked.length : 0;
+  const questsDone = questsCompleted + goalsDone + dungeonsCleared + titlesUnlocked;
+
+  return { level, day, xp, slain, built, crafted, questsDone };
+}
+
+/**
+ * Checks whether the cloud save holds strictly further player progress than the local save
+ * across level, day, XP, monster kills, building, crafting, or quests/milestones.
+ *
+ * How: Compares normalized `saveProgress()` metrics from both saves and returns `true` if the
+ * cloud copy is ahead on level, day, XP (at equal level), slain count, built count, crafted count,
+ * or completed quests/milestones.
+ * Why: Prevents a stale local device with a newer `savedAt` timestamp from silently overwriting
+ * newer building, crafting, slaying, or leveling progress stored on the server.
+ * Benefits:
+ * - Zero silent loss of any player progress category.
+ *
+ * @param {ReturnType<typeof saveProgress>} localProg
+ * @param {ReturnType<typeof saveProgress>} cloudProg
+ * @returns {boolean}
+ */
+export function hasHigherRemoteProgress(localProg, cloudProg) {
+  if (cloudProg.level > localProg.level) return true;
+  if (cloudProg.day > localProg.day) return true;
+  if (cloudProg.level === localProg.level && cloudProg.xp > localProg.xp) return true;
+  if (cloudProg.slain > localProg.slain) return true;
+  if (cloudProg.built > localProg.built) return true;
+  if (cloudProg.crafted > localProg.crafted) return true;
+  if (cloudProg.questsDone > localProg.questsDone) return true;
+  return false;
+}
+
+/**
+ * Determines which FrontDoor screen should be shown when the game opens.
+ *
+ * How:
+ * - When cloud is disabled (local/test build) -> `'title'`.
+ * - When cloud is enabled and initial session check has not settled yet -> `'syncing'`.
+ * - When cloud is enabled, settled, and signed into an account -> `'title'` (after sync completes).
+ * - When cloud is enabled, settled, and NOT signed into an account -> `'account'` (login prompt).
+ * Why: Ensures players are always prompted to log in when opening the game unauthenticated so they
+ * sync their server saves before playing, rather than silently dropping into an old guest save.
+ * Benefits:
+ * - Prevents accidental guest play on secondary devices with stale local worlds.
+ * - Avoids flashing the login screen for players whose cloud session is already active.
+ *
+ * @param {{ cloudEnabled: boolean, cloudAccount: string|null, cloudSettled: boolean }} state
+ * @returns {'title'|'syncing'|'account'}
+ */
+export function initialFrontDoorScreen({ cloudEnabled, cloudAccount, cloudSettled }) {
+  if (!cloudEnabled) return 'title';
+  if (!cloudSettled) return 'syncing';
+  return cloudAccount ? 'title' : 'account';
+}
+
+/**
  * Decides how to reconcile one world slot between this device and the cloud database.
  *
  * How:
@@ -73,14 +227,17 @@ export function cloudTimestamp(row) {
  * - If only cloud has a world -> `'pull'` (`remote-only`, seamless new-device sync).
  * - If only local has a world -> `'push'` (`local-only`, initial upload).
  * - If both have worlds with DIFFERENT seeds -> `'conflict'` (preserve user choice dialog).
- * - If both have the SAME seed -> pulls when cloud is newer by `> SYNC_SKEW_MS`, pushes when
- *   local is newer by `> SYNC_SKEW_MS`, or `'noop'` when already synchronized.
- * Why: Fixes the critical bug where same-seed worlds on a second device silently overwrote newer
- * database state instead of pulling the latest skill slots, titles, and progress.
+ * - If both have the SAME seed -> pulls when cloud is newer by `> SYNC_SKEW_MS`; when local has
+ *   a newer timestamp by `> SYNC_SKEW_MS`, guards against progress regressions by flagging
+ *   `'conflict'` (`remote-higher-progress`) if the server save has a higher level or higher day,
+ *   otherwise pushes (`local-newer`); returns `'noop'` when already synchronized.
+ * Why: Prevents a stale local save (e.g. Level 31) that received a newer `savedAt` timestamp from
+ * silently overwriting a higher-progress server save (e.g. Level 261) on the same world seed.
  * Benefits:
- * - Deterministic, transparent cross-device reconciliation with zero accidental overwrites.
+ * - Deterministic, transparent cross-device reconciliation with zero accidental progress loss.
+ * - Still auto-pushes legitimate offline progress and skill/title rearrangements seamlessly.
  *
- * @param {{ localSave: Object|null, cloudRow: { data?: Object, updated_at?: string }|null }} input
+ * @param {{ localSave: Object|null, cloudRow: { data?: Object, day?: number, level?: number, updated_at?: string }|null }} input
  * @returns {{ action: 'pull'|'push'|'conflict'|'noop', reason: string, localMs: number, cloudMs: number }}
  */
 export function planSlotSync({ localSave, cloudRow }) {
@@ -100,6 +257,11 @@ export function planSlotSync({ localSave, cloudRow }) {
     return { action: 'pull', reason: 'remote-newer', localMs, cloudMs };
   }
   if (localMs > cloudMs + SYNC_SKEW_MS) {
+    const localProg = saveProgress(localSave);
+    const cloudProg = saveProgress(cloudRow.data, cloudRow);
+    if (hasHigherRemoteProgress(localProg, cloudProg)) {
+      return { action: 'conflict', reason: 'remote-higher-progress', localMs, cloudMs };
+    }
     return { action: 'push', reason: 'local-newer', localMs, cloudMs };
   }
   return { action: 'noop', reason: 'in-sync', localMs, cloudMs };

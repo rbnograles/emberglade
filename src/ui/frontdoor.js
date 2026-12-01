@@ -1,6 +1,6 @@
 import { cloud, createAccount, signIn, signOut, fetchAllWorlds, syncWorld, NAME_RULE } from '../cloud.js';
 import { SLOTS, currentSlot, setSlot, slotInfo, loadSave, clearSave, writeRaw, stashNewGame, playAfterReload } from '../game/save.js';
-import { planSlotSync, cloudTimestamp, applyPreferences } from '../game/cloud-sync.js';
+import { planSlotSync, cloudTimestamp, applyPreferences, saveProgress, initialFrontDoorScreen } from '../game/cloud-sync.js';
 import { DIFFICULTIES, RULE_FIELDS, presetOf, difficultyName } from '../game/rules.js';
 import { CLASSES } from '../game/classes.js';
 import { normalizeLook, randomName, cleanName } from '../game/looks.js';
@@ -27,26 +27,6 @@ const button = (cls, text, fn) => {
     fn(b);
   });
   return b;
-};
-
-// Whether this device has already been through the account screen: 'guest', 'account', or nothing yet.
-const ENTRY_KEY = 'emberglade-entry';
-const entry = {
-  get() {
-    try {
-      return localStorage.getItem(ENTRY_KEY);
-    } catch {
-      return null;
-    }
-  },
-  set(value) {
-    try {
-      if (value) localStorage.setItem(ENTRY_KEY, value);
-      else localStorage.removeItem(ENTRY_KEY);
-    } catch {
-      // storage unavailable: the account screen simply shows again next time
-    }
-  },
 };
 
 const STEPS = ['Mode', 'Character', 'Difficulty', 'World', 'Rules', 'Begin'];
@@ -83,6 +63,9 @@ export class FrontDoor {
     this.hooks = hooks;
     this.root = document.getElementById('front');
     this.screen = null;
+    this.syncMessage = 'Checking your account…';
+    this.guestChosen = false; // in-memory only: next time the game opens unauthenticated, ask to log in again
+    this.cloudSettled = !cloud.enabled;
     this.previews = new Map(); // "seed:type" -> pixels, so going back and forth does not redraw them
     this.previewJob = 0;
     // typing and clicking here must never reach the game behind
@@ -95,21 +78,59 @@ export class FrontDoor {
         e.stopPropagation();
       });
     }
-    // the account chip follows the cloud; and a session that turns out to be signed in skips the account screen
+    // Keep the title screen's account chip in sync with cloud status updates.
     const base = cloud.onChange;
     cloud.onChange = () => {
       base();
-      if (cloud.account) entry.set('account');
-      if (this.screen === 'account' && cloud.account && !this.busy) this.show('title');
-      else if (this.screen === 'title') this.paintChip();
+      if (this.screen === 'title') this.paintChip();
     };
   }
 
   get open() { return !this.root.classList.contains('hidden'); }
 
-  // The first screen for whoever has just opened the game.
-  start() {
-    this.show(entry.get() || cloud.account ? 'title' : 'account');
+  /**
+   * Opens the FrontDoor on startup, ensuring cloud accounts are checked and synced BEFORE
+   * showing the title screen, and always prompting unauthenticated players to log in.
+   *
+   * How: Checks `initialFrontDoorScreen()`. When `cloud.enabled` is true, displays the `'syncing'`
+   * screen while awaiting `cloudReady`. If a session is already signed in, runs `reconcile()` to
+   * pull the latest saves from Supabase before showing `'title'`; otherwise shows `'account'` so
+   * the player can log in and sync their server progress right away.
+   * Why: Previously a cached `'guest'` flag skipped the login screen permanently, letting players
+   * accidentally load stale local saves (e.g. Level 31) instead of syncing their server progress.
+   * Benefits:
+   * - Always asks unauthenticated players to log in on open so cross-device saves stay in sync.
+   * - Already-signed-in players auto-sync before `Continue` is clickable, preventing stale loads.
+   *
+   * @param {Promise<Object|null>} [cloudReady] - Promise returned by `startCloud()`.
+   */
+  async start(cloudReady = null) {
+    const first = initialFrontDoorScreen({
+      cloudEnabled: cloud.enabled,
+      cloudAccount: cloud.account,
+      cloudSettled: this.cloudSettled,
+    });
+    if (first === 'syncing') {
+      this.syncMessage = 'Checking your account…';
+      this.show('syncing');
+      try {
+        await cloudReady;
+      } catch {
+        // connection failure falls through to account/guest choice
+      }
+      this.cloudSettled = true;
+      if (!this.open || this.screen !== 'syncing') return;
+      if (cloud.account) {
+        this.syncMessage = 'Syncing your saves from the server…';
+        this.show('syncing');
+        await this.reconcile();
+        if (this.open && this.screen === 'syncing') this.show('title');
+      } else {
+        this.show('account');
+      }
+      return;
+    }
+    this.show(first);
   }
 
   hide() {
@@ -122,16 +143,25 @@ export class FrontDoor {
     this.screen = screen;
     this.root.classList.remove('hidden');
     this.root.dataset.screen = screen;
-    const view = { account: () => this.accountScreen(), login: () => this.formScreen(false), signup: () => this.formScreen(true), title: () => this.titleScreen(), load: () => this.loadScreen(), wizard: () => this.wizardScreen() }[screen]();
+    const view = {
+      syncing: () => this.syncingScreen(),
+      account: () => this.accountScreen(),
+      login: () => this.formScreen(false),
+      signup: () => this.formScreen(true),
+      title: () => this.titleScreen(),
+      load: () => this.loadScreen(),
+      wizard: () => this.wizardScreen(),
+    }[screen]();
     this.root.replaceChildren(view);
     view.querySelector('[data-first]')?.focus();
   }
 
   // Esc, or B on a gamepad: one screen back.
   back() {
+    if (this.screen === 'syncing') return;
     if (this.screen === 'login' || this.screen === 'signup') this.show('account');
     else if (this.screen === 'load') this.show('title');
-    else if (this.screen === 'account' && entry.get()) this.show('title');
+    else if (this.screen === 'account' && (this.guestChosen || cloud.account)) this.show('title');
     else if (this.screen === 'wizard') {
       if (this.step > 0) this.goStep(this.step - 1);
       else this.show('title');
@@ -148,21 +178,64 @@ export class FrontDoor {
     return box;
   }
 
-  // ---------- account ----------
-  accountScreen() {
+  /**
+   * Renders the transient syncing/connecting screen shown while checking the cloud session
+   * or downloading the latest worlds from the server.
+   *
+   * How: Displays the Emberglade brand, a lightweight CSS spinner, the current `syncMessage`,
+   * and a fallback "Continue as guest" link if the connection is slow or offline.
+   * Why: Prevents the player from clicking `Continue` on a stale local world before server sync
+   * has finished checking for newer progress.
+   * Benefits:
+   * - Clear visual feedback during startup and post-login cloud sync.
+   * - Never traps offline players (they can still choose guest mode if the server is unreachable).
+   *
+   * @returns {HTMLDivElement}
+   */
+  syncingScreen() {
     const box = el('div', 'fd-box');
     box.append(this.brand('A cozy voxel survival game'));
+    const wrap = el('div', 'fd-sync');
+    wrap.setAttribute('role', 'status');
+    wrap.append(el('div', 'fd-sync-dot'), el('p', 'fd-sync-msg', this.syncMessage));
+    box.append(wrap);
+    box.append(el('p', 'fd-note', 'Checking for your latest server saves so your progress stays in sync across devices.'));
+    box.append(button('fd-link', 'Play offline as guest instead', () => {
+      this.guestChosen = true;
+      this.show('title');
+    }));
+    return box;
+  }
+
+  // ---------- account ----------
+  /**
+   * Renders the startup login prompt asking the player to sign in to sync their saves from
+   * the server before entering the title screen.
+   *
+   * How: Presents primary "Log in" and secondary "Sign up" actions alongside a session-only
+   * "Continue as guest (this device only)" option that does not suppress future login prompts.
+   * Why: Guarantees players are reminded to sign in whenever they open the game unauthenticated,
+   * avoiding accidental play on outdated local saves.
+   * Benefits:
+   * - One click to log in and pull the latest server save onto any device.
+   * - Still allows offline/guest play for the current session when desired.
+   *
+   * @returns {HTMLDivElement}
+   */
+  accountScreen() {
+    const box = el('div', 'fd-box');
+    box.append(this.brand('Sign in to sync your save'));
     const login = button('fd-btn primary', 'Log in', () => this.show('login'));
     const signup = button('fd-btn', 'Sign up', () => this.show('signup'));
-    const guest = button('fd-btn ghost', 'Continue as guest', () => {
-      entry.set('guest');
+    const guest = button('fd-btn ghost', 'Continue as guest (this device only)', () => {
+      this.guestChosen = true;
       this.show('title');
     });
     login.disabled = signup.disabled = !cloud.enabled;
     (cloud.enabled ? login : guest).dataset.first = '';
     box.append(login, signup, guest);
     box.append(el('p', 'fd-note', cloud.enabled
-      ? 'An account is just a name and a password: no email needed. It lets you play the same worlds on your phone, tablet and computer. Guests keep their worlds in this browser.'
+      ? 'Log in with your name and password to automatically sync your latest worlds from the server across your phone, tablet, and computer. Guest mode only uses saves stored in this browser.'
       : 'Accounts are not set up for this copy of the game. As a guest, your worlds are kept in this browser.'));
     return box;
   }
@@ -208,9 +281,11 @@ export class FrontDoor {
       if (this.screen !== (make ? 'signup' : 'login')) return; // they went back while it was working
       note.textContent = result.message;
       if (!result.ok) return;
-      entry.set('account');
-      this.show('title');
-      this.reconcile();
+      this.guestChosen = false;
+      this.syncMessage = 'Syncing your saves from the server…';
+      this.show('syncing');
+      await this.reconcile();
+      if (this.open && this.screen === 'syncing') this.show('title');
     });
     box.append(form);
     box.append(button('fd-link', make ? 'I already have an account' : 'I need an account', () => this.show(make ? 'login' : 'signup')));
@@ -284,9 +359,12 @@ export class FrontDoor {
 
     if (activePlan.action === 'conflict' && activeCloud?.data) {
       const when = new Date(activeCloud.updated_at).toLocaleString();
+      const cloudProg = saveProgress(activeCloud.data, activeCloud);
+      const localProg = saveProgress(activeLocal);
+      const isHigherRemote = activePlan.reason === 'remote-higher-progress';
       const load = await ask({
-        title: 'Which world do you want here?',
-        text: `Your account has World ${activeSlot} from day ${activeCloud.day}, level ${activeCloud.level}, saved ${when}. Load it onto this device? Choosing "Keep this one" will replace the account's copy with the world on this device.`,
+        title: isHigherRemote ? 'Higher-progress save found on server' : 'Which world do you want here?',
+        text: `Your account has World ${activeSlot} (Day ${cloudProg.day}, Level ${cloudProg.level}, saved ${when}), while this device has Day ${localProg.day}, Level ${localProg.level}. Load your account's world onto this device? Choosing "Keep this one" will replace the account's copy.`,
         yes: 'Load my account\'s world', no: 'Keep this one',
       });
       if (load && writeRaw(activeCloud.data, activeSlot, cloudTimestamp(activeCloud))) {
@@ -327,7 +405,7 @@ export class FrontDoor {
     const act = cloud.account
       ? button('fd-link', 'Sign out', async () => {
         await signOut();
-        entry.set(null);
+        this.guestChosen = false;
         this.show('account');
       })
       : button('fd-link', cloud.enabled ? 'Log in or sign up' : 'About accounts', () => this.show('account'));

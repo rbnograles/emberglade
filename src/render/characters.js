@@ -1170,22 +1170,26 @@ export class MercenaryFigures {
    */
   update(dt) {
     const g = this.game, p = g.player, alive = new Set();
-    for (const h of g.mercenaries?.active ?? []) {
-      alive.add(h.id);
-      let entry = this.shown.get(h.id);
+    const figures = [...(g.mercenaries?.active ?? []), ...(g.command?.allies ?? [])];
+    for (const h of figures) {
+      const figKey = h.ally ? `ally:${h.id}` : h.id;
+      alive.add(figKey);
+      let entry = this.shown.get(figKey);
       if (!entry) {
         const model = new PlayerModel(h.look, this.itemModels);
         model.setArmor(h.armor);
         const arch = ARCHETYPES[h.archetype];
         const grip = arch?.style === 'bow' ? 'bow' : arch?.style === 'magic' ? 'staff' : true;
         if (this.itemModels && h.weapon) model.setHeld(h.weapon, grip);
-        const tag = h.faction === 'guild' ? `Guild ${h.guildRank}` : `Tier ${h.tier}`;
+        const tag = h.ally
+          ? (h.faction === 'guild' ? `Ally Adventurer · ${h.guildRank}` : `Ally Mercenary · T${h.tier}`)
+          : (h.faction === 'guild' ? `Guild ${h.guildRank}` : `Tier ${h.tier}`);
         model.setTitle({
           name: h.title ?? h.epithet ?? tag,
-          rarity: h.rarity ?? (h.faction === 'guild' ? 'legendary' : 'epic'),
+          rarity: h.ally ? 'legendary' : (h.rarity ?? (h.faction === 'guild' ? 'legendary' : 'epic')),
           subtitle: `${h.shortName} · ${tag} · Lv ${h.lv}`,
         });
-        const mark = new THREE.Sprite(markMaterial('⚔'));
+        const mark = new THREE.Sprite(markMaterial(h.ally ? '★' : '⚔'));
         mark.scale.set(0.75, 0.75, 1);
         mark.renderOrder = 9;
         model.group.add(mark);
@@ -1193,7 +1197,7 @@ export class MercenaryFigures {
         model.group.rotation.y = h.dir;
         this.scene.add(model.group);
         entry = { model, struck: h.struck ?? 0 };
-        this.shown.set(h.id, entry);
+        this.shown.set(figKey, entry);
       }
       const { model } = entry;
       model.group.visible = Math.hypot(h.x - p.x, h.z - p.z) < FIGURE_REACH;
@@ -1450,8 +1454,10 @@ export class Enemies {
       const lift = kind.sea ? Math.sin(t * 5) * 0.05 : Math.abs(stride) * gait.hop + (1 - v.step) * idle * 0.03;
       // squash when hit, shrink as daylight burns it away
       const s = kind.size * Math.min(1, Math.max(0.3, e.hp / (kind.hp / 2))) * (e.stun > 0 ? 1.25 : 1);
-      // Sea bosses remain submerged beneath the ocean surface (WATER_Y) rather than protruding into open air.
-      const seaCap = kind.sea && isGreat(kind.tier) ? WATER_Y - 0.35 - (this.kinds[e.kind]?.topY ?? 2) * s : Infinity;
+      // Keep every sea creature (snappers and giant sea bosses) submerged just beneath WATER_Y
+      // so nothing protrudes into open air while keeping their full mesh near the surface and visible.
+      const meshTop = (this.kinds[e.kind]?.topY ?? 2) * s;
+      const seaCap = kind.sea ? WATER_Y - 0.2 - meshTop : Infinity;
       const drawY = Math.min(e.y + lift, seaCap);
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);

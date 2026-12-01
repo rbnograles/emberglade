@@ -21,6 +21,7 @@ import { rankIndex } from './guild.js';
 import { TIERS } from './mythics.js';
 import { NODE } from './skilltree.js';
 import { ITEMS } from './items.js';
+import { TITLES, checkTitleUnlocks } from './titles.js';
 
 const COPPER_GEAR = ['copper_axe', 'copper_pickaxe', 'copper_sword', 'copper_helmet', 'copper_chestplate', 'copper_boots'];
 const IRON_GEAR = ['iron_axe', 'iron_pickaxe', 'iron_sword', 'iron_helmet', 'iron_chestplate', 'iron_boots', 'iron_bar'];
@@ -344,6 +345,93 @@ export const QUESTLINES = Object.freeze([
       },
     ],
   },
+  /**
+   * Story Questline: Path of the Sovereign & Hero.
+   *
+   * How: Guides the player from Hesper's Prologue through earning the **Hero** title (unlocking
+   * Command of Mercenaries & Adventurers) and the **King** title (unlocking Royal Command of NPCs),
+   * practicing both leadership roles in the world, and finally uniting the realm as **Savior of Emberglade**.
+   * Why: Makes the Hero and King titles and their NPC/Mercenary command powers a core playable
+   * narrative arc rather than hidden endgame stats.
+   * Benefits:
+   * - Smoothly introduces players to commanding Mercenaries, Adventurers, and settlement NPCs.
+   * - Auto-equips authority titles upon claim so leadership controls activate immediately.
+   */
+  {
+    id: 'sovereign',
+    name: 'Path of the Sovereign & Hero',
+    colour: '#f2c94c',
+    summary: 'Rise from wanderer to Hero and King — command Mercenaries, Adventurers, and NPCs to save Emberglade.',
+    steps: [
+      {
+        id: 'sovereign_1',
+        title: 'Heeding the Call',
+        text: 'Complete Hesper\'s Prologue or speak with a Village Elder or Guild Master',
+        target: 1,
+        measure: (g, c) => (g.story?.done || (c['talk:elder'] ?? 0) > 0 || (c['talk:guildmaster'] ?? 0) > 0 ? 1 : 0),
+        reward: { xpLevels: 1.5, coins: 80, statPoints: 3, title: 'title_adventurer' },
+      },
+      {
+        id: 'sovereign_2',
+        title: 'Trial of the Hero',
+        text: 'Reach Guild Rank E, defeat 10 hostile creatures, or defeat 1 Mercenary to earn the Hero title',
+        target: 1,
+        measure: (g, c) => {
+          const kills = Math.max(c['slay:any'] ?? 0, Object.values(g.journal?.slain ?? {}).reduce((a, b) => a + b, 0));
+          return rankIndex(g.guild?.rank ?? 'F') >= rankIndex('E') || kills >= 10 || (g.mercenaries?.kills ?? 0) >= 1 ? 1 : 0;
+        },
+        reward: { xpLevels: 2.5, coins: 250, statPoints: 4, skillPoints: 2, title: 'title_hero' },
+      },
+      {
+        id: 'sovereign_3',
+        title: 'Banner of the Warband',
+        text: 'As Hero, recruit a Mercenary or Adventurer and issue a Warband command (Follow, Guard, or Attack)',
+        target: 2,
+        measure: (g, c) => {
+          const recruited = (g.command?.stats?.alliesRecruited ?? 0) > 0 || (c['command:recruit_ally'] ?? 0) > 0 ? 1 : 0;
+          const ordered = (g.command?.stats?.allyCommands ?? 0) > 0 || (c['command:ally_order'] ?? 0) > 0 ? 1 : 0;
+          return recruited + ordered;
+        },
+        reward: { xpLevels: 3, coins: 500, statPoints: 6, title: 'title_commander' },
+      },
+      {
+        id: 'sovereign_4',
+        title: 'Claim to the Crown',
+        text: 'Restore 2 Keeper hearths or complete 5 Villager/Guild quests to earn the King title',
+        target: 1,
+        measure: (g, c) => {
+          const restored = Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0);
+          const jobs = Math.max(c['jobs:done'] ?? 0, (g.quests?.total ?? 0) + (g.guild?.done ?? 0));
+          return restored >= 2 || jobs >= 5 ? 1 : 0;
+        },
+        reward: { xpLevels: 3.5, coins: 1000, statPoints: 8, skillPoints: 3, title: 'title_king' },
+      },
+      {
+        id: 'sovereign_5',
+        title: 'Decree of the King',
+        text: 'As King, recruit or rally an NPC into your Royal Retinue and issue a Royal Decree',
+        target: 2,
+        measure: (g, c) => {
+          const recruited = (g.command?.stats?.npcsRecruited ?? 0) > 0 || (c['command:recruit_npc'] ?? 0) > 0 ? 1 : 0;
+          const ordered = (g.command?.stats?.npcCommands ?? 0) > 0 || (c['command:npc_order'] ?? 0) > 0 ? 1 : 0;
+          return recruited + ordered;
+        },
+        reward: { xpLevels: 4, coins: 2500, statPoints: 10, title: 'title_protector' },
+      },
+      {
+        id: 'sovereign_6',
+        title: 'Unite the Realm',
+        text: 'Claim 4 Seals of the Twelve or reach Guild Rank A while holding both Hero and King titles',
+        target: 1,
+        measure: (g) => {
+          const hasBoth = !!(g.titles?.has?.('title_hero') && g.titles?.has?.('title_king'));
+          const power = (g.twelve?.taken?.length ?? 0) >= 4 || rankIndex(g.guild?.rank ?? 'F') >= rankIndex('A');
+          return hasBoth && power ? 1 : 0;
+        },
+        reward: { xpLevels: 6, coins: 10000, statPoints: 20, skillPoints: 8, title: 'title_world_saver' },
+      },
+    ],
+  },
 ]);
 
 export const QUESTLINE_BY_ID = Object.freeze(Object.fromEntries(QUESTLINES.map((q) => [q.id, q])));
@@ -367,6 +455,7 @@ export function rewardSummary(reward) {
   if (reward.statPoints) parts.push(`+${reward.statPoints} stat pts`);
   if (reward.skillPoints) parts.push(`+${reward.skillPoints} skill pts`);
   if (reward.art && NODE[reward.art]) parts.push(`Skill: ${NODE[reward.art].name}`);
+  if (reward.title && TITLES[reward.title]) parts.push(`Title: ${TITLES[reward.title].name}`);
   return parts.join(' · ');
 }
 
@@ -465,6 +554,16 @@ export class Questlines {
    */
   note(key, n = 1) {
     if (key === 'enhance') this.counts.enhance = (this.counts.enhance ?? 0) + n;
+    if (
+      key === 'talk:elder'
+      || key === 'talk:guildmaster'
+      || key === 'command:recruit_npc'
+      || key === 'command:npc_order'
+      || key === 'command:recruit_ally'
+      || key === 'command:ally_order'
+    ) {
+      this.counts[key] = (this.counts[key] ?? 0) + n;
+    }
     if (key.startsWith('craft:')) {
       const id = key.slice(6);
       if (IRON_GEAR.includes(id)) this.counts['craft:iron'] = (this.counts['craft:iron'] ?? 0) + n;
@@ -621,10 +720,16 @@ export class Questlines {
       g.progress.setQuestArts(this.arts);
       g.progress.toBar(r.art);
     }
+    if (r.title && TITLES[r.title] && g.titles) {
+      g.titles.unlock(r.title);
+      // Auto-equip story authority titles (Hero, King, Savior) if space is available so commands activate immediately
+      if (TITLES[r.title].authority) g.titles.equip(r.title);
+    }
     if (r.xpLevels) {
       const xp = Math.round(xpToNext(g.progress.level) * r.xpLevels);
       g.gainXp(xp);
     }
+    checkTitleUnlocks(g);
     const text = `${path.name}: ${step.title} claimed! (${rewardSummary(r)})`;
     g.toast(text);
     g.emit('progress');
