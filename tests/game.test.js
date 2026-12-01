@@ -150,6 +150,32 @@ describe('goals and survival', () => {
     expect(goals.current).toBe(null);
   });
 
+  it('gives every goal a tip and a reward made of real items', () => {
+    for (const g of GOALS) {
+      expect(g.tip, g.text).toBeTruthy();
+      expect(g.reward, g.text).toBeTruthy();
+      for (const [id, n] of g.reward.items ?? []) {
+        expect(ITEMS[id], `${g.text}: ${id}`).toBeTruthy();
+        expect(n).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('pays a goal reward into the bag without counting it toward the next goal', () => {
+    const g = new Game({ seed: 1 });
+    const coins = g.inv.coins ?? 0;
+    for (let i = 0; i < 3; i++) g.record('collect:stick'); // finishes goal 1: 2 apples and 5 coins
+    expect(g.goals.index).toBe(1);
+    expect(g.inv.count('apple')).toBe(2);
+    expect(g.inv.coins).toBe(coins + 5);
+    expect(g.goals.progress).toEqual({}); // the reward was not recorded as gathered
+    // goal 2's reward is a stick: it must not count as a stone or start goal 3
+    for (let i = 0; i < 3; i++) g.record('collect:stone');
+    expect(g.goals.index).toBe(2);
+    expect(g.inv.count('stick')).toBeGreaterThanOrEqual(1);
+    expect(g.goals.status.done).toBe(0);
+  });
+
   it('starves, regenerates and eats', () => {
     const p = { health: 5, hunger: 10 };
     tickSurvival(p, 6);

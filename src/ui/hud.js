@@ -1,5 +1,5 @@
 import { ITEMS, FLASK_DRINKS, ARMOR_SLOTS, ARMOR_SHOWN } from '../game/items.js';
-import { GOALS } from '../game/goals.js';
+import { GOALS, rewardText } from '../game/goals.js';
 import { xpToNext, MAX_LEVEL, STATS } from '../game/progress.js';
 import { gearBonus, gearRank } from '../game/gear.js';
 import { RARITIES } from '../game/outfits.js';
@@ -467,9 +467,15 @@ export class Hud {
       const { done, total } = g.goals.status;
       $('goal-title').textContent = `GOAL ${g.goals.index + 1}/${GOALS.length}`;
       $('goal-text').textContent = total > 1 ? `${goal.text} (${done}/${total})` : goal.text;
+      // how to do it, and what finishing it pays: the reward is the pull toward the next lesson
+      const tip = touchWords(goal.tip ?? ''), reward = rewardText(goal.reward, (id) => ITEMS[id]?.name ?? id);
+      if ($('goal-tip') && $('goal-tip').textContent !== tip) $('goal-tip').textContent = tip;
+      if ($('goal-reward') && $('goal-reward').textContent !== reward) $('goal-reward').textContent = reward;
     } else {
       $('goal-title').textContent = 'ALL GOALS COMPLETE';
       $('goal-text').textContent = 'The glade is yours. Keep building!';
+      if ($('goal-tip')) $('goal-tip').textContent = '';
+      if ($('goal-reward')) $('goal-reward').textContent = '';
     }
     // the jobs taken for villagers, under the goal, and above them a disaster while one lasts and
     // every castle that wants the player, with its stars
@@ -479,7 +485,7 @@ export class Hud {
     const path = g.questlines?.hudLine(); // Active Progression Path milestone tracked alongside Hesper's story
     const readyJobs = jobs.filter((q) => g.quests.ready(q)).length;
     const lines = [
-      ...(tale ? [`${tale.who}|${tale.what}|${tale.state}`] : []),
+      ...(tale ? [`${tale.who}|${tale.what}|${tale.state}||main`] : []),
       ...(path ? [`${path.who}|${path.what}|${path.state}|${path.id}`] : []),
       ...(raid ? [`${raid.who}|${raid.what}|${raid.state}`] : []),
       ...(dis ? [`${dis.who ?? 'Creature Breakout'}|${dis.what}|${dis.state}|${BREAKOUT_GUIDE_ID}|${dis.danger ? 'danger' : ''}`] : []),
@@ -543,6 +549,7 @@ export class Hud {
         const isDanger = tone === 'danger' || who === 'Raid' || who === 'Creature Raid' || who === 'Raid Warning' || who === 'Raid Threat' || who === 'WORLD CRUMBLING' || who === 'WORLD ENDED' || state === 'hunted' || state === 'lying low';
         const isReady = state.startsWith('done') || state.startsWith('★');
         row.className = isDanger ? 'danger' : isReady ? 'ready' : '';
+        if (tone === 'main') row.classList.add('main', 'pin'); // the main story is always shown, even collapsed
         if (id) {
           // a job, Progression Path, or Creature Breakout: click to claim/open paths or show on map
           row.dataset.id = id;

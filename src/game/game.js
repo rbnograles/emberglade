@@ -43,7 +43,7 @@ import { rangedOf, magicOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity
 import { rockAt } from '../world/caveview.js';
 import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
-import { Goals } from './goals.js';
+import { Goals, GOALS, rewardText } from './goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
 import { campFor, campAtSpot, friendlyGround, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
@@ -1991,6 +1991,55 @@ export class Game {
     return this.actives.castSlot(slot, aim);
   }
 
+  /**
+   * Pays a finished guided goal's reward: items into the bag, coins into the purse, extra experience.
+   *
+   * How: Adds each `[id, n]` with `inv.add` directly (NOT `give`), so the reward is never recorded
+   * as `collect:<id>`; whatever does not fit is kept in `goals.owed` and handed over later by
+   * `payOwedRewards`. Coins go to `inv.coins` and experience through `gainXp`.
+   * Why: Goal rewards feed the next lesson (sticks for the axe, coal for torches, a copper bar for
+   * the watering can). Recording them as gathered would let a reward complete the next goal and
+   * skip the very lesson it was meant to support.
+   * Benefits:
+   * - A full bag never loses a reward; it is kept and delivered once there is room.
+   * - Returns readable text for the "Goal complete!" toast.
+   *
+   * @param {import('./goals.js').Goal|undefined} goal - The goal just finished.
+   * @returns {string} What was paid, e.g. "2 Apple · 5 coins", or '' for none.
+   */
+  payGoalReward(goal) {
+    const reward = goal?.reward;
+    if (!reward) return '';
+    for (const [id, n] of reward.items ?? []) {
+      if (!ITEMS[id]) continue;
+      const left = this.inv.add(id, n);
+      if (left > 0) this.goals.owed.push([id, left]);
+    }
+    if (reward.coins) this.inv.coins = (this.inv.coins ?? 0) + reward.coins;
+    if (reward.xp) this.gainXp(reward.xp);
+    if (this.goals.owed.length) this.toast('Bag full: the rest of the reward waits until there is room');
+    this.emit('inv');
+    return rewardText(reward, (id) => ITEMS[id]?.name ?? id);
+  }
+
+  /**
+   * Hands over goal reward items that did not fit in the bag earlier, as far as there is now room.
+   *
+   * How: Tries `inv.add` for each owed stack and keeps only what still does not fit.
+   * Why: A reward earned with a full bag should not be lost.
+   * Benefits: Runs cheaply from `record` only while something is owed.
+   *
+   * @returns {void}
+   */
+  payOwedRewards() {
+    const before = this.goals.owed.length;
+    this.goals.owed = this.goals.owed.map(([id, n]) => [id, this.inv.add(id, n)]).filter(([, n]) => n > 0);
+    if (this.goals.owed.length !== before) {
+      this.toast('Goal reward delivered to your bag');
+      this.emit('inv');
+    }
+  }
+
   record(key, n = 1) {
     this.story.note(key, n);
     this.quests.note(key, n);
@@ -2007,8 +2056,13 @@ export class Game {
     }
     if (this.goals.index !== previous) {
       this.gainXp(xpFor('goal') * (this.goals.index - previous));
-      this.toast(this.goals.current ? 'Goal complete!' : 'All goals complete. Enjoy your homestead!');
-    }
+      const paid = [];
+      for (let i = previous; i < this.goals.index; i++) {
+        const text = this.payGoalReward(GOALS[i]);
+        if (text) paid.push(text);
+      }
+      this.toast(this.goals.current ? `Goal complete!${paid.length ? ' Reward: ' + paid.join(' · ') : ''}` : 'All goals complete. Enjoy your homestead!');
+    } else if (this.goals.owed.length) this.payOwedRewards();
     this.questlines?.note(key, n);
     this.emit('goal');
     this.emit('record', { key });
