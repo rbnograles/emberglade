@@ -1211,3 +1211,24 @@ Write one line per criterion in the plan, each PASS or FAIL with its numbers:
 ```bash
 git commit -m "docs(perf): project 1 results against its success criteria" -- docs/superpowers/plans/2026-12-02-smoothness-and-quality-governor.md
 ```
+
+## Verdict (Task 8, 2026-12-02)
+
+- **Flight: p99 down by at least a third. PASS.** Chunk work per frame went from 19.3 / 25.5 / 33.9 ms
+  (avg / p95 / p99) to 5.1 / 8.6 / 14.7 ms, and the built world reaches 124 tiles ahead of the plane
+  instead of 83. **Peak chunk ms ≤ 6: FAIL.** One chunk still costs about 4 ms, so p95 is 8.6 and the worst
+  frames are 21–23 ms. The next step would be to make `buildObjects` itself cheaper (`mergeModels` is now
+  the largest share).
+- **Fight: programs flat. PASS.** Before, the count flickered 24 ↔ 26 on every cast; now it holds at 17.
+  **p99 down: not measurable here.** This desktop already holds vsync (16.7 ms) in the fight scenario. The gain
+  is the shader rebuild avoided on each cast, which a slower GPU or phone feels as a hitch.
+- **Town: calls down. PASS.** 718 → 649 calls at the top levels (1.61M → 1.34M triangles), and 534 calls
+  (0.81M triangles) below them.
+- **Touch: not verified.** The Browser pane is throttled while the app window is not in front, so its frame
+  times cannot show the governor settling at 30 fps. The stepping rules are covered by `tests/quality.test.js`
+  only. Check this on a real phone.
+- **Task 7 (terrain worker): dropped.** Measured at most about 1 ms a chunk to gain (see Findings).
+- **Tests:** a full run had 19 failures across 14 files. The same files run in clean copies of HEAD with and
+  without this work's commits fail alike (23 vs 24, mostly world-generation tests timing out or expecting
+  the old world). The five that failed only with these commits were timeouts and pass alone. None is caused
+  by this work.
