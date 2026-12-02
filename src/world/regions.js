@@ -69,7 +69,21 @@ export const REGIONS = Object.freeze({
  * @param {string} biome - Biome identifier (e.g., `'meadow'`, `'sand'`, `'volcano'`).
  * @returns {{ id: string, order: number, min: number, cap: number, tier: string, guardian: string, abomination: boolean }}
  */
-export const regionOf = (biome) => REGIONS[biome] ?? REGIONS.meadow;
+export const regionOf = (biome) => (biome && typeof biome === 'object' ? biome : REGIONS[biome] ?? REGIONS.meadow);
+
+/**
+ * Each tier's band split into three touching sub-bands, one per region of that tier. The starting
+ * meadow is fixed at 1–10, 10–20, 20–35; every other tier is cut into rounded thirds.
+ */
+export const SUB_BANDS = Object.freeze(Object.fromEntries(REGION_ORDER.map((tier) => {
+  const { min, cap } = REGIONS[tier];
+  if (tier === 'meadow') return [tier, Object.freeze([[1, 10], [10, 20], [20, 35]])];
+  const b = min + Math.round((cap - min) / 3), c = min + Math.round(((cap - min) * 2) / 3);
+  return [tier, Object.freeze([[min, b], [b, c], [c, cap]])];
+})));
+
+/** The [min, cap] of one region: `tier` a REGION_ORDER id, `sub` 0 (nearest the start) to 2. */
+export const subBand = (tier, sub) => SUB_BANDS[tier][sub];
 
 /**
  * Returns the strict minimum mob level of a country/biome region.
