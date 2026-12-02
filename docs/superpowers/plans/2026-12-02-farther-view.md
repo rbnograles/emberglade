@@ -42,7 +42,7 @@
 
 | Step | flight 60 fps: ahead median / min, chunk p95 | flight 30 fps: ahead median / min, chunk p95 | walk: reach, distant ms p95 | pane: calls open / city | Kept? |
 |---|---|---|---|---|---|
-| Baseline (Task 1) | | | | | — |
+| Baseline (Task 1) | 117.5 / 109.8, p95 10.4–13.1 | **62.4 / 31.4**, p95 7.1–7.2 | 48.0 (min 31.4), no ring | | — |
 
 ---
 
