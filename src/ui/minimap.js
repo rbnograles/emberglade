@@ -148,21 +148,24 @@ export class Minimap {
     c.closePath();
     c.fill();
 
-    // the player: an arrow pointing the way the character faces
+    // the player: a big gold arrow pointing the way the character faces, as on the world map
     c.save();
     c.translate(mid, mid);
     c.rotate(Math.atan2(Math.cos(facing), Math.sin(facing)) + Math.PI / 2);
-    c.fillStyle = '#ffffff';
-    c.strokeStyle = '#2b2b33';
-    c.lineWidth = 2;
     c.lineJoin = 'round';
     c.beginPath();
-    c.moveTo(0, -9);
-    c.lineTo(6.5, 7);
-    c.lineTo(0, 3.5);
-    c.lineTo(-6.5, 7);
+    c.moveTo(0, -13);
+    c.lineTo(9, 10);
+    c.lineTo(0, 5);
+    c.lineTo(-9, 10);
     c.closePath();
+    c.strokeStyle = 'rgba(12, 16, 30, 0.95)';
+    c.lineWidth = 5;
     c.stroke();
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 2.5;
+    c.stroke();
+    c.fillStyle = '#ffc93c';
     c.fill();
     c.restore();
 
