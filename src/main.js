@@ -307,6 +307,10 @@ const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDi
 const AIR_VIEW = { zoom: 64, far: 95, perMetre: 0.7, maxHeight: 90 };
 const ZOOM_MAX = 36;
 let airView = 0; // 0 on the ground, easing up to 1 while an aircraft is in the air
+// which way, and how fast, the player moved last frame (tiles a second), and that heading while it is
+// fast enough to steer which chunks are built first (see chunks.update and chunks.warm)
+const heading = { x: 0, z: 0 }, lastPos = { x: p.x, z: p.z };
+let travelling = null;
 // Tilting and zooming go to whichever view is showing.
 const tiltView = (by) => {
   if (under > 0.5) closePitchGoal = Math.max(CLOSE.minPitch, Math.min(CLOSE.maxPitch, closePitchGoal + by));
@@ -2568,6 +2572,11 @@ function frame(now) {
   perfOverlay?.tick(now);
   renderHeldItem();
   bossBar.update(game, camera, dt, renderer.domElement);
+  // what is left of this frame's time goes to working out the ground of the chunks to come
+  if (travelling && !paused) {
+    const spare = quality.target - (performance.now() - now) - 3;
+    if (spare > 1) chunks.warm(p.x, p.z, travelling, Math.min(spare, 6));
+  }
 }
 
 // The held item is drawn in a second pass over a cleared depth buffer, so nothing in the world,
@@ -2764,10 +2773,17 @@ function step(dt) {
   if (!aloft && velarisShowcase !== 'overview' && distGoal > ZOOM_MAX) distGoal = ZOOM_MAX;
   // the ground has to keep up with a plane
   // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling;
-  // on foot as well, where two new chunks in one frame were a visible hitch on a phone)
+  // on foot as well, where two new chunks in one frame were a visible hitch on a phone).
+  // Travelling fast, the chunks ahead are built first and their ground is worked out in the time
+  // frames have to spare (see frame()), so in the air one chunk a frame keeps ahead of the plane.
+  heading.x = dt > 0 ? (p.x - lastPos.x) / dt : 0;
+  heading.z = dt > 0 ? (p.z - lastPos.z) / dt : 0;
+  lastPos.x = p.x;
+  lastPos.z = p.z;
+  travelling = Math.hypot(heading.x, heading.z) > 8 ? heading : null; // tiles a second: faster than a run
   const chunkStart = performance.now(), chunkCount = chunks.map.size;
   const lv = quality.level;
-  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? lv.flyRadius : lv.radius, game.flying ? 5 : 4);
+  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? lv.flyRadius : lv.radius, game.flying ? 1 : 4, travelling);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
   farLand.update(p.x, p.z, chunks.version);

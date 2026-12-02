@@ -34,6 +34,10 @@ const FLOOR_COVER = 0.07;
 const WIND_IN = { tree: { sway: 1, stem: 1.2 }, tallgrass: { sway: 1.8, stem: 0.08 }, flower: { sway: 1.5, stem: 0.08 }, bush: { sway: 0.45, stem: 0.25 }, bush_bare: { sway: 0.45, stem: 0.25 }, kelp: { sway: 1.6, stem: 0.1 } };
 const RADIUS = 3;
 export const FLY_RADIUS = 8; // chunks kept built round an aircraft in the air
+// How soon a chunk is wanted by a player travelling along (hx, hz): its squared distance d2 (dx, dz
+// chunks away), shrunk the more nearly it lies straight ahead. One chunk ahead comes before the one
+// beside, two ahead level with one beside, and those behind last; nearer still comes first in each.
+const ahead = (d2, dx, dz, hx, hz) => (d2 ? d2 * (1 - 0.75 * (dx * hx + dz * hz) / Math.sqrt(d2)) : 0);
 
 export function toGeometry({ pos, norm, col, idx, sway, rock, lip }) {
   const g = new THREE.BufferGeometry();
@@ -218,9 +222,10 @@ export class Chunks {
 
   // budget: how many missing chunks to build this frame, and ms: the time they may take between
   // them (one is always built if any is missing). radius: how many chunks out from the player's
-  // own are kept built (more from the air, where the view reaches much further).
+  // own are kept built (more from the air, where the view reaches much further). heading: which way,
+  // and how fast, the player is travelling ({ x, z } a second), or null when not moving fast.
   // Afterwards this.reach is how far out, in tiles, the world round the player is all built.
-  update(px, pz, budget = 2, radius = RADIUS, ms = Infinity) {
+  update(px, pz, budget = 2, radius = RADIUS, ms = Infinity, heading = null) {
     const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
     // Under a roof or the floor of the storey above, hide what is overhead so the room can be seen.
     const tx = Math.floor(px), tz = Math.floor(pz), level = this.game.playerLevel;
@@ -235,7 +240,13 @@ export class Chunks {
         if (!this.map.has(ccx + dx + ',' + (ccz + dz))) missing.push([dx * dx + dz * dz, ccx + dx, ccz + dz]);
       }
     }
-    missing.sort((a, b) => a[0] - b[0]);
+    // Moving fast, the chunks ahead come first: a chunk counts as nearer by how far it lies along the
+    // way the player is going, so a plane flies into built ground and not past the edge of it.
+    if (heading && (heading.x || heading.z)) {
+      const len = Math.hypot(heading.x, heading.z), hx = heading.x / len, hz = heading.z / len;
+      for (const m of missing) m[3] = ahead(m[0], m[1] - ccx, m[2] - ccz, hx, hz);
+      missing.sort((a, b) => a[3] - b[3]);
+    } else missing.sort((a, b) => a[0] - b[0]);
     const start = performance.now();
     let built = 0;
     while (built < Math.min(budget, missing.length) && (built === 0 || performance.now() - start < ms)) {
@@ -274,6 +285,32 @@ export class Chunks {
       c.lava.geometry = built.lava;
     });
     this.redraw(this.dirty, ccx, ccz, start, ms, (c) => this.buildObjects(c));
+  }
+
+  // Work out the ground of the next chunks still to build, ahead first, until `ms` has passed, so that
+  // building them later finds every tile already sampled (about half of a chunk's cost). Nothing is
+  // drawn here: it only fills the generator's tile cache, in time a frame has left over.
+  warm(px, pz, heading, ms) {
+    if (!(ms > 0)) return;
+    const start = performance.now();
+    const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK), r = FLY_RADIUS + 1;
+    const len = heading ? Math.hypot(heading.x, heading.z) : 0;
+    const hx = len ? heading.x / len : 0, hz = len ? heading.z / len : 0;
+    const todo = [];
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const d2 = dx * dx + dz * dz;
+        if (d2 > r * r || this.map.has(ccx + dx + ',' + (ccz + dz))) continue;
+        todo.push([ahead(d2, dx, dz, hx, hz), ccx + dx, ccz + dz]);
+      }
+    }
+    todo.sort((a, b) => a[0] - b[0]);
+    for (const [, cx, cz] of todo) {
+      for (let z = cz * CHUNK; z < (cz + 1) * CHUNK; z++) {
+        for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) this.gen.tile(x, z);
+        if (performance.now() - start >= ms) return;
+      }
+    }
   }
 
   // Draw again the chunks named in `keys`, taking each out of it once done. Those round the player go

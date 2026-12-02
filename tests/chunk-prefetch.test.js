@@ -1,0 +1,51 @@
+import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import { Game } from '../src/game/game.js';
+import { buildModels } from '../src/render/models.js';
+import { Chunks, CHUNK } from '../src/render/chunks.js';
+
+describe('chunks ahead of a moving player', () => {
+  const game = new Game({ seed: 7 });
+  const models = buildModels();
+  const { x, z } = game.player;
+  const ccx = Math.floor(x / CHUNK), ccz = Math.floor(z / CHUNK);
+
+  it('builds the chunks ahead before those behind when heading east', () => {
+    const chunks = new Chunks(new THREE.Scene(), game, models);
+    chunks.update(x, z, 1, 3); // only the player's own chunk
+    const order = [];
+    const create = chunks.create.bind(chunks);
+    chunks.create = (cx, cz) => { order.push([cx - ccx, cz - ccz]); create(cx, cz); };
+    chunks.update(x, z, 6, 3, Infinity, { x: 60, z: 0 });
+    expect(order.length).toBe(6);
+    for (const [dx] of order) expect(dx).toBeGreaterThanOrEqual(0);
+  });
+
+  it("with no heading, keeps today's nearest-first order", () => {
+    const chunks = new Chunks(new THREE.Scene(), game, models);
+    const order = [];
+    const create = chunks.create.bind(chunks);
+    chunks.create = (cx, cz) => { order.push((cx - ccx) ** 2 + (cz - ccz) ** 2); create(cx, cz); };
+    chunks.update(x, z, 9, 3);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('works out the ground of the next chunks ahead without building them', () => {
+    const chunks = new Chunks(new THREE.Scene(), game, models);
+    chunks.update(x, z, 99, 1);
+    const ahead = (ccx + 2) * CHUNK + 3, row = ccz * CHUNK + 3;
+    const key = (tx, tz) => (tx + 33554432) * 67108864 + (tz + 33554432);
+    game.gen.cache.delete(key(ahead, row));
+    chunks.warm(x, z, { x: 60, z: 0 }, 50);
+    expect(game.gen.cache.has(key(ahead, row))).toBe(true);
+    expect(chunks.map.size).toBe(9); // nothing new was built
+  });
+
+  it('warms nothing with no time to spare', () => {
+    const chunks = new Chunks(new THREE.Scene(), game, models);
+    chunks.update(x, z, 99, 1);
+    const before = game.gen.cache.size;
+    chunks.warm(x, z, { x: 60, z: 0 }, 0);
+    expect(game.gen.cache.size).toBe(before);
+  });
+});

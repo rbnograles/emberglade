@@ -45,6 +45,8 @@
 | Baseline (Task 2) | chunk ms/frame 19.3 / 25.5 / 33.9 / 34–72 | 16.7 / 16.8 / 16.8 / 16.9 (vsync-bound on this desktop); programs 12 at load → 14 at the first effect → 15 mid-fight → back to 14 as effects end | | — |
 | Settled-cell memo (found in Task 2) | chunk ms/frame 7.3 / 11.7 / 17.4 / 37–50 | | | yes |
 | Gradual tile-cache eviction | chunk ms/frame 7.9 / 12.3 / 22.8 / 266–383 | | | **no**, reverted |
+| Task 4: ahead-first order + tile warm-up, 5 ms flying budget | 7.7 / 12.4 / 18.9 / 51–60; built reach 132–141 tiles (was 83–88) | | | yes (reach) |
+| Task 4: same, flying budget 1 ms (one chunk a frame) | **5.1 / 8.6 / 14.7 / 21–23**; reach 124 tiles | | | **yes** |
 
 ### How flight is measured (changed in Task 2)
 
