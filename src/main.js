@@ -51,6 +51,7 @@ import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { setFigureItemModels } from './render/figure-preview.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
+import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
 import { FarLand } from './render/farland.js';
 import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
@@ -356,7 +357,10 @@ setFigureItemModels(itemModels);
     if (waiting.length) idle(warm);
   };
   idle(warm);
-}const chunks = new Chunks(scene, game, models);
+}
+const chunks = new Chunks(scene, game, models);
+// the cheap ring past the full chunks, out to about 120 tiles (see render/distant.js)
+const distant = new DistantChunks(scene, game, models, chunks);
 const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz)); // the land beyond the chunks
 const sky = new Sky(scene);
 graphicsHooks.shadowSize = (size) => sky.setShadowSize(size);
@@ -2797,6 +2801,13 @@ function step(dt) {
   chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? lv.flyRadius : lv.radius, buildMs, travelling);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
+  // the distant ring, on foot only (in the air the full chunks already reach as far), after the full
+  // chunks so a stand-in is let go the frame its full chunk is built
+  distant.update(p.x, p.z, {
+    radius: aloft || airView > 0.05 ? 0 : lv.distantRadius, fullRadius: lv.radius, ms: lv.distantMs, heading: travelling,
+    isFull: (cx, cz) => chunks.map.has(cx + ',' + cz),
+  });
+  probe.count('distant', distant.map.size);
   farLand.update(p.x, p.z, chunks.version);
 
   // camera
@@ -3091,7 +3102,7 @@ function step(dt) {
   chunks.time.value = clock;
   const aboveGround = Math.min(AIR_VIEW.maxHeight, Math.max(0, playerY - game.topAt(p.x, p.z)));
   // never clearer than the world is built: the haze draws back as the far chunks fill in
-  const builtOut = Math.hypot(chunks.reach ?? 0, aboveGround) - 34;
+  const builtOut = Math.hypot(Math.max(chunks.reach ?? 0, distant.reach), aboveGround) - 34;
   const clearAir = airView * Math.max(0, Math.min(AIR_VIEW.far + aboveGround * AIR_VIEW.perMetre, builtOut));
   sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, clearAir);
   fires.update(chunks.fires(), p.x, p.z, clock, game.isNight);
@@ -3234,7 +3245,7 @@ if (import.meta.env.DEV) {
     game.devPlane();
     showTag();
   });
-  window.__emberglade = { game, chunks, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
+  window.__emberglade = { game, chunks, distant, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 
   /**
    * DEV-only URL showcase mode (`?boss=<preset>`) that positions the camera over a real boss arena,

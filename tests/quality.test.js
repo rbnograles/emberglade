@@ -89,5 +89,13 @@ describe('quality governor', () => {
     // how far ahead of a plane the world should be built: a chunk short of what is kept built
     for (const l of LEVELS) expect(l.aheadTiles).toBe(l.flyRadius * 16 - 16);
     expect(LEVELS[CEILING.high].aheadTiles).toBe(112);
+    // the distant ring: as far as 7 chunks at the top, none at the bottom, and shrunk before the resolution is cut
+    expect(LEVELS[CEILING.high].distantRadius).toBe(7);
+    expect(LEVELS[CEILING.balanced].distantRadius).toBe(7);
+    expect(LEVELS[0].distantRadius).toBe(0);
+    const firstScaleCut = LEVELS.findIndex((l) => l.scale === 1); // levels below this draw at less than full resolution
+    expect(LEVELS[firstScaleCut].distantRadius).toBeLessThan(7);
+    for (let i = 1; i < LEVELS.length; i++) expect(LEVELS[i].distantRadius).toBeGreaterThanOrEqual(LEVELS[i - 1].distantRadius);
+    for (const l of LEVELS) if (l.distantRadius) expect(l.distantRadius).toBeGreaterThan(l.radius);
   });
 });
