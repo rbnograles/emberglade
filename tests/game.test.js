@@ -807,8 +807,7 @@ describe('game rules', () => {
       expect(['meadow', 'autumn', 'blossom', 'pine']).toContain(t.biome);
       expect(g.player.x).toBe(x + 0.5);
       expect(g.blocked(g.player.x, g.player.z)).toBe(false);
-      expect(Math.hypot(x - g.gen.frostCentre.x, z - g.gen.frostCentre.z)).toBeGreaterThan(3400); // not beside the harsh regions
-      expect(Math.hypot(x - g.gen.heatCentre.x, z - g.gen.heatCentre.z)).toBeGreaterThan(3000);
+      expect(g.gen.regionAt(x, z).rid).toBe(g.gen.regionMap.start); // always the Lv 1–10 region, far from the harsh lands
       g.hurt(99); // fainting with no bed brings you back to your own start
       expect(Math.floor(g.player.x)).toBe(x);
     }
@@ -892,17 +891,20 @@ describe('game rules', () => {
     expect(tiles.reduce((m, [, , t]) => Math.min(m, t.bed ?? 0), 0)).toBeLessThan(-12); // with deep trenches
     expect(tiles.reduce((m, [, , t]) => Math.max(m, t.h), 0)).toBeGreaterThan(35); // very high mountains
 
-    // each harsh region is one place: everything frozen lies around one centre, everything volcanic around another
-    const { frostCentre: fc, heatCentre: hc } = g.gen;
+    // the frozen lands are the winter regions, the volcanic lands the ash and volcano regions, north and south
+    const { frostCentre: fc } = g.gen;
     const frozen = tiles.filter(([, , t]) => t.frost > 0), hot = tiles.filter(([, , t]) => t.heat > 0);
     expect(frozen.length).toBeGreaterThan(100);
     expect(hot.length).toBeGreaterThan(100);
-    expect(frozen.every(([x, z]) => Math.hypot(x - fc.x, z - fc.z) < 3100)).toBe(true);
-    expect(hot.every(([x, z]) => Math.hypot(x - hc.x, z - hc.z) < 2650)).toBe(true);
+    expect(frozen.every(([x, z]) => g.gen.regionAt(x, z).tier === 'winter')).toBe(true);
+    expect(hot.every(([x, z]) => ['ash', 'volcano'].includes(g.gen.regionAt(x, z).tier))).toBe(true);
+    const meanZ = (list) => list.reduce((s, [, z]) => s + z, 0) / list.length;
+    expect(meanZ(frozen)).toBeLessThan(meanZ(hot));
     expect(tiles.filter(([, , t]) => t.biome === 'winter' || t.ice).every(([, , t]) => t.frost > 0)).toBe(true);
     expect(tiles.filter(([, , t]) => t.biome === 'ash' || t.biome === 'volcano' || t.lava).every(([, , t]) => t.heat > 0)).toBe(true);
-    expect(g.gen.tile(fc.x, fc.z).frost).toBeGreaterThan(0.8); // deepest at the heart
-    expect(g.gen.tile(0, 0).frost + g.gen.tile(0, 0).heat).toBe(0);
+    expect(g.gen.climate(fc.x, fc.z).frost).toBeGreaterThan(0); // the farthest winter region is frozen at its heart
+    const home = g.gen.startRegion;
+    expect(g.gen.climate(home.x, home.z)).toEqual({ frost: 0, heat: 0 });
 
     // volcanoes stand only in the volcanic region; their craters hold lava that burns
     const volcanoes = [...g.gen.volcanoes.values()].filter(Boolean);

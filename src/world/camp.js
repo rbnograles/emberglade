@@ -1,5 +1,6 @@
 import { hash2 } from '../core/noise.js';
 import { LCELL } from './landmarks.js';
+import { RCELL } from './region-map.js';
 
 // Hesper's camp: one to a world, a lone tent and fire out in the wild where the story begins. Planned
 // from the seed when the world is made (or first loaded, for a world from before this) like a landmark
@@ -12,7 +13,6 @@ export const CAMP_CLEAR_OF_SETTLEMENTS = 140; // clear of 3× villages & castles
 export const CAMP_CLEAR_OF_LANDMARKS = 30;
 export const CAMP_CLEAR_OF_TERRITORY = 150;
 export const HESPER_SPOT = [1, 1]; // where Hesper stands, from the fire
-const SPREAD = 9000; // it lies anywhere in this square around the middle of the world, as a start does
 const TRIES = 300; // per ease level
 
 const fixed = (t, extra = {}) => ({ t, placed: true, fixed: true, ...extra });
@@ -41,8 +41,7 @@ export function friendlyGround(gen, x, z, ease = 0, clear = () => true, near = (
   // Fast natural pre-filter before full tile/object lookups so non-starter biomes reject in microseconds
   const nat = gen.natural(x, z);
   if (nat.water || nat.shore || nat.land || nat.frost > 0 || nat.heat > 0 || !allowedBiomes.has(nat.biome)) return false;
-  const far = (c, r) => Math.hypot(x - c.x, z - c.z) > r;
-  if (!far(gen.frostCentre, gen.type.frost + 800) || !far(gen.heatCentre, gen.type.heat + 800)) return false;
+  if (gen.regionAt(x, z).rid !== gen.regionMap.start) return false; // a new life always begins in the Lv 1–10 region
   if (!near(x, z)) return false;
   const t = gen.tile(x, z);
   if (t.water || t.shore || t.land || t.settled || t.frost > 0 || t.heat > 0 || !allowedBiomes.has(t.biome) || gen.object(x, z) || gen.settlementAt(x, z)) return false;
@@ -120,10 +119,12 @@ export function planCamp(gen, clear = () => true) {
   const levelHere = (x, z) => level(gen, x, z) !== null;
   const fits = (x, z) => !landmarkNear(gen, x, z, CAMP_CLEAR_OF_LANDMARKS)
     && !gen.settlementsNear(x, z, CAMP_CLEAR_OF_SETTLEMENTS).length && clear(x, z);
-  const spot = (i, ease) => [
-    Math.round((hash2(i, ease * 2 + 1, gen.seed + 950) - 0.5) * SPREAD),
-    Math.round((hash2(i, ease * 2 + 2, gen.seed + 950) - 0.5) * SPREAD),
-  ];
+  const home = gen.startRegion, reach = Math.sqrt(home.cells) * RCELL * 0.6;
+  const spot = (i, ease) => {
+    const a = hash2(i, ease * 2 + 1, gen.seed + 950) * Math.PI * 2, r = reach * Math.sqrt(hash2(i, ease * 2 + 2, gen.seed + 950));
+    return [Math.round(home.x + Math.cos(a) * r), Math.round(home.z + Math.sin(a) * r)];
+  };
+  const inStart = (x, z) => gen.regionAt(x, z).rid === gen.regionMap.start;
   for (let ease = 0; ease <= 4; ease++) {
     for (let i = 0; i < TRIES; i++) {
       const [x, z] = spot(i, ease);
@@ -133,14 +134,14 @@ export function planCamp(gen, clear = () => true) {
   for (let i = 0; i < TRIES * 2; i++) {
     const [x, z] = spot(i, 4);
     const t = gen.tile(x, z);
-    if (!t.water && !t.settled && t.frost === 0 && t.heat === 0 && levelHere(x, z) && !gen.settlementsNear(x, z, CAMP_CLEAR_OF_SETTLEMENTS).length) return makeCamp(gen, x, z);
+    if (inStart(x, z) && !t.water && !t.settled && t.frost === 0 && t.heat === 0 && levelHere(x, z) && !gen.settlementsNear(x, z, CAMP_CLEAR_OF_SETTLEMENTS).length) return makeCamp(gen, x, z);
   }
   for (let i = 0; i < TRIES; i++) {
     const [x, z] = spot(i, 5);
     const t = gen.tile(x, z);
-    if (!t.water && !t.settled && levelHere(x, z) && !gen.settlementsNear(x, z, CAMP_CLEAR_OF_SETTLEMENTS).length) return makeCamp(gen, x, z);
+    if (inStart(x, z) && !t.water && !t.settled && levelHere(x, z) && !gen.settlementsNear(x, z, CAMP_CLEAR_OF_SETTLEMENTS).length) return makeCamp(gen, x, z);
   }
-  return makeCamp(gen, 0, 0);
+  return makeCamp(gen, home.x, home.z);
 }
 
 // The search takes a few tenths of a second, and every game of a world asks for the same answer.

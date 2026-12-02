@@ -26,7 +26,8 @@
  * @module world/beginning-city
  */
 import { hash2 } from '../core/noise.js';
-import { landmarkNear, STARTER_BIOMES, LOWLAND } from './camp.js';
+import { landmarkNear } from './camp.js';
+import { regionCells } from './region-map.js';
 import { Plan, roundTower, roofOver, timberHouse, field } from './structures.js';
 import { spireId } from './castle-roofs.js';
 import { insideShape, shapePerimeter, shapeBastions, shapeAxisRadius } from './settlement-shapes.js';
@@ -321,19 +322,20 @@ export function planBeginningCity(gen, camp = null, clear = () => true) {
     return true;
   };
 
-  for (const [minR, maxR, biomeSet, strict] of [
-    [150, 340, STARTER_BIOMES, true],
-    [220, 560, STARTER_BIOMES, true],
-    [150, 720, LOWLAND, true],
-    [140, 900, null, false],
-  ]) {
-    for (let i = 0; i < 64; i++) {
-      const ang = hash2(i, 3, gen.seed + 919) * Math.PI * 2;
-      const dist = minR + hash2(i, 4, gen.seed + 919) * (maxR - minR);
-      const x = Math.round(ax + Math.cos(ang) * dist);
-      const z = Math.round(az + Math.sin(ang) * dist);
+  // The city stands in the Lv 10–20 region, on its land nearest the camp.
+  const map = gen.regionMap;
+  const cells = regionCells(map, map.second)
+    .map(([x, z]) => [x, z, Math.hypot(x - ax, z - az)])
+    .sort((p, q) => p[2] - q[2]);
+  for (const strict of [true, false]) {
+    for (let i = 0; i < cells.length; i++) {
+      const [cx, cz, d] = cells[i];
+      if (d < 150) continue;
+      const x = Math.round(cx + (hash2(i, 3, gen.seed + 919) - 0.5) * 24);
+      const z = Math.round(cz + (hash2(i, 4, gen.seed + 919) - 0.5) * 24);
+      if (gen.regionAt(x, z).rid !== map.second) continue;
       const t = gen.natural(x, z);
-      if (biomeSet && !biomeSet.has(t.biome)) continue;
+      if (t.water || (strict && t.biome !== 'meadow')) continue; // sunlit meadow first, not a peak
       if (flatGround(gen, x, z, strict ? 38 : 20, strict ? 4.5 : 8) === null) continue;
       if (!clearOfAll(x, z, strict)) continue;
       return makeBeginningCity(gen, x, z);

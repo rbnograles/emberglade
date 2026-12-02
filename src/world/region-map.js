@@ -26,15 +26,22 @@ export function regionCells(map, rid) {
   return out;
 }
 
-// isLand(x, z): is the tile at the middle of a cell dry land? Returns
+// isLand(x, z): is the tile at the middle of a cell dry land? rough(x, z): is it mountain country (the
+// gentle start avoids it)? home: { x, z } on the starter island, whose land then holds both Lv 1–20
+// regions (or null: the start is then the gentlest region near the middle of all the land). Returns
 // { grid, land, border, regions, start, second }: a region id per cell, 1 per land cell, the cells from
 // each cell to the nearest other region, the 36 regions, and the ids of meadow 1–10 and 10–20.
-export function buildRegionMap(seed, isLand) {
+export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
   const G = RGRID, N = G * G;
-  const land = new Uint8Array(N);
+  const land = new Uint8Array(N), steep = new Uint8Array(N);
   let landCount = 0;
   for (let cz = 0; cz < G; cz++) for (let cx = 0; cx < G; cx++) {
-    if (isLand(cellCentre(cx), cellCentre(cz))) { land[cz * G + cx] = 1; landCount++; }
+    const x = cellCentre(cx), z = cellCentre(cz);
+    if (isLand(x, z)) {
+      land[cz * G + cx] = 1;
+      landCount++;
+      if (rough(x, z)) steep[cz * G + cx] = 1;
+    }
   }
   if (landCount < LAND_REGIONS * 4) throw new Error(`region map: only ${landCount} land cells`);
   const id = new Uint8Array(N).fill(NONE);
@@ -135,9 +142,49 @@ export function buildRegionMap(seed, isLand) {
     return s;
   };
   const ids = live();
+  // The starter island: its land as one list of cells (empty without a home).
+  const homeCells = [];
+  const onHome = new Uint8Array(N);
+  if (home) {
+    let h0 = cellOf(home.z) * G + cellOf(home.x);
+    if (!land[h0]) {
+      let best = Infinity;
+      for (let i = 0; i < N; i++) if (land[i]) { const d = (X(i) - X(h0)) ** 2 + (Z(i) - Z(h0)) ** 2; if (d < best) { best = d; h0 = i; } }
+    }
+    homeCells.push(h0);
+    onHome[h0] = 1;
+    for (let q = 0; q < homeCells.length; q++) {
+      const c = homeCells[q];
+      for (const [dx, dz] of N4) {
+        const x = X(c) + dx, z = Z(c) + dz;
+        if (x < 0 || z < 0 || x >= G || z >= G) continue;
+        const j = z * G + x;
+        if (land[j] && !onHome[j]) { onHome[j] = 1; homeCells.push(j); }
+      }
+    }
+    // the island must hold at least two regions of its own: if it has fewer, its land is cut in two afresh
+    if (new Set(homeCells.map((c) => id[c])).size < 2) {
+      const pick = (from) => homeCells.reduce((b, c) => ((X(c) - X(from)) ** 2 + (Z(c) - Z(from)) ** 2 > (X(b) - X(from)) ** 2 + (Z(b) - Z(from)) ** 2 ? c : b), homeCells[0]);
+      const a0 = pick(homeCells[0]), b0 = pick(a0);
+      let A = { x: X(a0), z: Z(a0) }, B = { x: X(b0), z: Z(b0) };
+      const freshIds = [];
+      for (let f = 0; freshIds.length < 2; f++) if (!ids.has(f)) freshIds.push(f);
+      for (let it = 0; it < 5; it++) {
+        const inA = [], inB = [];
+        for (const c of homeCells) ((X(c) - A.x) ** 2 + (Z(c) - A.z) ** 2 <= (X(c) - B.x) ** 2 + (Z(c) - B.z) ** 2 ? inA : inB).push(c);
+        if (inA.length) A = centroid(inA);
+        if (inB.length) B = centroid(inB);
+        if (it === 4) { for (const c of inA) id[c] = freshIds[0]; for (const c of inB) id[c] = freshIds[1]; }
+      }
+      ids.clear();
+      for (const r of live()) ids.add(r);
+    }
+  }
+  const homeIds = () => new Set(homeCells.map((c) => id[c]));
   while (ids.size > LAND_REGIONS) {
     let small = -1, size = Infinity;
-    for (const [rid, n] of sizes()) if (n < size) { size = n; small = rid; }
+    const keep = homeIds().size <= 2 ? homeIds() : new Set(); // never merge the starter island below two regions
+    for (const [rid, n] of sizes()) if (n < size && !keep.has(rid)) { size = n; small = rid; }
     const cells = cellsOf(small), t = touching(cells, small);
     let to;
     if (t.size) to = [...t].sort((a, b) => b[1] - a[1])[0][0];
@@ -153,6 +200,7 @@ export function buildRegionMap(seed, isLand) {
   }
   while (ids.size < LAND_REGIONS) {
     const big = [...sizes()].sort((a, b) => b[1] - a[1])[0][0];
+    // (splitting never takes the starter island below two regions: it only adds one)
     const cells = cellsOf(big);
     const d2 = (c, f) => (X(c) - X(f)) ** 2 + (Z(c) - Z(f)) ** 2;
     const far = (from) => cells.reduce((best, c) => (d2(c, from) > d2(best, from) ? c : best), cells[0]);
@@ -175,11 +223,11 @@ export function buildRegionMap(seed, isLand) {
   for (let i = 0; i < N; i++) if (id[i] !== NONE && !remap.has(id[i])) remap.set(id[i], remap.size);
   for (let i = 0; i < N; i++) if (id[i] !== NONE) id[i] = remap.get(id[i]);
   const L = LAND_REGIONS;
-  const sum = Array.from({ length: L }, () => ({ x: 0, z: 0, n: 0, coastal: false, nb: new Set() }));
+  const sum = Array.from({ length: L }, () => ({ x: 0, z: 0, n: 0, steep: 0, coastal: false, nb: new Set() }));
   for (let i = 0; i < N; i++) {
     if (!land[i]) continue;
     const r = sum[id[i]];
-    r.x += X(i); r.z += Z(i); r.n++;
+    r.x += X(i); r.z += Z(i); r.n++; r.steep += steep[i];
     for (const [dx, dz] of N4) {
       const x = X(i) + dx, z = Z(i) + dz;
       if (x < 0 || z < 0 || x >= G || z >= G) { r.coastal = true; continue; }
@@ -190,43 +238,61 @@ export function buildRegionMap(seed, isLand) {
   }
   const cen = sum.map((r) => ({ x: r.x / r.n, z: r.z / r.n }));
 
-  // 7. The start: the inland region nearest the middle of all the land (any region if none is inland).
+  // 7. The start: gentle, low land. With a home, among the starter island's regions; without, among those
+  // with at least two neighbours and a fair size. The one that weighs least wins: its share of mountain
+  // counts three times its distance from the island's (or all the land's) middle, as a share of the land's breadth.
   let lx = 0, lz = 0;
-  for (let i = 0; i < N; i++) if (land[i]) { lx += X(i); lz += Z(i); }
-  lx /= landCount; lz /= landCount;
+  const middle = homeCells.length ? homeCells : order;
+  for (const i of middle) { lx += X(i); lz += Z(i); }
+  lx /= middle.length; lz /= middle.length;
   const median = [...sum.map((r) => r.n)].sort((a, b) => a - b)[L >> 1];
-  const byMiddle = [...Array(L).keys()].sort((a, b) => Math.hypot(cen[a].x - lx, cen[a].z - lz) - Math.hypot(cen[b].x - lx, cen[b].z - lz));
-  const start = byMiddle.find((r) => !sum[r].coastal && sum[r].n >= median * 0.6 && sum[r].nb.size >= 2)
-    ?? byMiddle.find((r) => sum[r].nb.size >= 1) ?? byMiddle[0];
+  const breadth = Math.sqrt(landCount);
+  const steepShare = (r) => sum[r].steep / sum[r].n;
+  const weight = (r) => steepShare(r) * 3 + Math.hypot(cen[r].x - lx, cen[r].z - lz) / breadth;
+  const byWeight = [...Array(L).keys()].sort((a, b) => weight(a) - weight(b));
+  const islandIds = homeIds();
+  const start = homeCells.length
+    ? byWeight.find((r) => islandIds.has(r) && [...sum[r].nb].some((n) => islandIds.has(n))) ?? byWeight.find((r) => islandIds.has(r))
+    : byWeight.find((r) => sum[r].n >= median * 0.6 && sum[r].nb.size >= 2) ?? byWeight.find((r) => sum[r].nb.size >= 1) ?? byWeight[0];
 
-  // 8. Distance from the start over the neighbour graph; islands count straight-line distance x1.5.
+  // 8. Distance from the start: over land between neighbours, or across the sea (a crossing counts 1.35x).
   const dist = new Array(L).fill(Infinity);
   dist[start] = 0;
   const done = new Set();
   for (let step = 0; step < L; step++) {
     let u = -1;
     for (let r = 0; r < L; r++) if (!done.has(r) && (u < 0 || dist[r] < dist[u])) u = r;
-    if (u < 0 || dist[u] === Infinity) break;
+    if (u < 0) break;
     done.add(u);
-    for (const v of sum[u].nb) {
-      const d = dist[u] + Math.hypot(cen[u].x - cen[v].x, cen[u].z - cen[v].z);
+    for (let v = 0; v < L; v++) {
+      if (done.has(v)) continue;
+      const d = dist[u] + Math.hypot(cen[u].x - cen[v].x, cen[u].z - cen[v].z) * (sum[u].nb.has(v) ? 1 : 1.35);
       if (d < dist[v]) dist[v] = d;
     }
   }
-  for (let r = 0; r < L; r++) if (dist[r] === Infinity) dist[r] = Math.hypot(cen[r].x - cen[start].x, cen[r].z - cen[start].z) * 1.5;
 
   // 9. Tiers: the start and its nearest neighbour take meadow 1–10 and 10–20; the ranking hands out the
   // rest of the near tiers; the far twelve split north (snow, winter) and south (ash, volcano).
   const slot = new Array(L); // rid -> { tier, sub }
   const ranked = [...Array(L).keys()].filter((r) => r !== start).sort((a, b) => dist[a] - dist[b]);
-  const second = [...sum[start].nb].sort((a, b) => dist[a] - dist[b])[0] ?? ranked[0];
+  const nextDoor = [...sum[start].nb].filter((r) => !homeCells.length || islandIds.has(r));
+  const second = nextDoor.sort((a, b) => steepShare(a) * 3 * breadth + dist[a] - (steepShare(b) * 3 * breadth + dist[b]))[0] ?? ranked[0];
   slot[start] = { tier: 'meadow', sub: 0 };
   slot[second] = { tier: 'meadow', sub: 1 };
   const near = LAND_TIERS.filter((t) => !FAR_TIERS.includes(t)).flatMap((tier) => [0, 1, 2].map((sub) => ({ tier, sub }))).slice(2);
   const rest = ranked.filter((r) => r !== second);
   near.forEach((s, k) => { slot[rest[k]] = s; });
-  const farOnes = rest.slice(near.length).sort((a, b) => cen[a].z - cen[b].z);
-  const north = farOnes.slice(0, 6).sort((a, b) => dist[a] - dist[b]), south = farOnes.slice(6).sort((a, b) => dist[a] - dist[b]);
+  // the far twelve fall into two groups of six, as far apart as can be: the more northern is frozen
+  const farOnes = rest.slice(near.length);
+  const gap = (a, b) => Math.hypot(cen[a].x - cen[b].x, cen[a].z - cen[b].z);
+  const poleA = farOnes.reduce((p, r) => (dist[r] > dist[p] ? r : p), farOnes[0]);
+  const poleB = farOnes.reduce((p, r) => (gap(r, poleA) > gap(p, poleA) ? r : p), farOnes[0]);
+  const byA = [...farOnes].sort((a, b) => (gap(a, poleA) - gap(a, poleB)) - (gap(b, poleA) - gap(b, poleB)));
+  let north = byA.slice(0, 6), south = byA.slice(6);
+  const meanZ = (rs) => rs.reduce((s, r) => s + cen[r].z, 0) / rs.length;
+  if (meanZ(north) > meanZ(south)) [north, south] = [south, north];
+  north.sort((a, b) => dist[a] - dist[b]);
+  south.sort((a, b) => dist[a] - dist[b]);
   north.forEach((r, k) => { slot[r] = { tier: k < 3 ? 'snow' : 'winter', sub: k % 3 }; });
   south.forEach((r, k) => { slot[r] = { tier: k < 3 ? 'ash' : 'volcano', sub: k % 3 }; });
 

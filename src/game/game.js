@@ -35,6 +35,7 @@ import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE } from '../world/worldgen.js';
+import { RCELL } from '../world/region-map.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
@@ -574,12 +575,14 @@ export class Game {
   // A friendly place in the wild: gentle lowland with trees close by and fresh water not far off.
   wildSpawn() {
     const clear = (x, z) => this.clearOfGreatCreatures(x, z);
+    const home = this.gen.startRegion, reach = Math.sqrt(home.cells) * RCELL * 0.6;
     for (let attempt = 0; attempt < 1500; attempt++) {
-      const x = Math.round((Math.random() - 0.5) * 9000), z = Math.round((Math.random() - 0.5) * 9000);
-      if (friendlyGround(this.gen, x, z, 0, clear)) return { x, z };
+      const a = Math.random() * Math.PI * 2, r = reach * Math.sqrt(Math.random());
+      const x = Math.round(home.x + Math.cos(a) * r), z = Math.round(home.z + Math.sin(a) * r);
+      if (friendlyGround(this.gen, x, z, attempt < 1000 ? 0 : 4, clear)) return { x, z };
     }
     // never the camp's fire: that tile is not a start
-    return this.gen.campAt(0, 0) ? this.storySpawn() : { x: 0, z: 0 };
+    return this.gen.camp ? this.storySpawn() : { x: home.x, z: home.z };
   }
 
   // Story: open ground about STORY_START tiles south of Hesper's fire, on the first free tile of rings
@@ -596,7 +599,7 @@ export class Game {
           const x = Math.floor(fx + Math.cos(a) * ring), z = Math.floor(fz + STORY_START + Math.sin(a) * ring);
           const d = Math.hypot(x + 0.5 - fx, z + 0.5 - fz), t = this.gen.tile(x, z);
           if (d < 8 || d > 12 || t.water || t.lava || t.ice || t.land || t.settled || this.gen.object(x, z)) continue;
-          if (requireStarter && !STARTER_BIOMES.has(t.biome)) continue;
+          if (requireStarter && (!STARTER_BIOMES.has(t.biome) || this.gen.regionAt(x, z).rid !== this.gen.regionMap.start)) continue;
           return { x, z };
         }
       }
@@ -610,6 +613,7 @@ export class Game {
     const camp = this.gen.camp;
     if (!camp) return this.wildSpawn();
     const clear = (x, z) => this.clearOfGreatCreatures(x, z);
+    const inStart = (x, z) => this.gen.regionAt(x, z).rid === this.gen.regionMap.start;
     const ring = () => {
       const a = Math.random() * Math.PI * 2, r = EXPLORE_NEAR + 1 + Math.random() * (EXPLORE_FAR - EXPLORE_NEAR - 2);
       return [Math.round(camp.x + Math.cos(a) * r), Math.round(camp.z + Math.sin(a) * r)];
@@ -622,16 +626,16 @@ export class Game {
     }
     for (let attempt = 0; attempt < 2000; attempt++) {
       const [x, z] = ring(), t = this.gen.tile(x, z);
-      if (!t.water && !t.lava && !t.ice && !t.settled && STARTER_BIOMES.has(t.biome)) return { x, z };
+      if (inStart(x, z) && !t.water && !t.lava && !t.ice && !t.settled && STARTER_BIOMES.has(t.biome)) return { x, z };
     }
     for (let attempt = 0; attempt < 2000; attempt++) {
       const [x, z] = ring(), t = this.gen.tile(x, z);
-      if (!t.water && !t.lava && !t.ice && !t.settled && LOWLAND.has(t.biome)) return { x, z };
+      if (inStart(x, z) && !t.water && !t.lava && !t.ice && !t.settled && LOWLAND.has(t.biome)) return { x, z };
     }
     // any dry tile of the ring, in any biome, before giving up on the distance
     for (let attempt = 0; attempt < 2000; attempt++) {
       const [x, z] = ring(), t = this.gen.tile(x, z);
-      if (!t.water && !t.lava && !t.ice && !t.settled) return { x, z };
+      if (inStart(x, z) && !t.water && !t.lava && !t.ice && !t.settled) return { x, z };
     }
     return this.storySpawn();
   }

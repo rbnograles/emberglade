@@ -74,3 +74,87 @@ describe('creature levels by region', () => {
     }
   });
 });
+
+import { MYTHICS, TWELVE_ORDER } from '../src/game/mythics.js';
+
+describe('the start of a world', () => {
+  const seeds = [11, 202, 3003, 40404, 77, 9, 1234, 555];
+
+  it('spawns every mode inside the Lv 1–10 region', () => {
+    for (const seed of seeds) {
+      for (const mode of ['story', 'exploration', null]) {
+        const g = new Game(null, { seed, mode, difficulty: 'standard' });
+        const r = g.gen.regionAt(Math.floor(g.player.x), Math.floor(g.player.z));
+        expect([seed, mode, r.tier, r.min, r.cap]).toEqual([seed, mode, 'meadow', 1, 10]);
+      }
+    }
+  }, 300000);
+
+  it("puts Hesper's camp in the start region and the City of Beginning in the 10–20 one", () => {
+    for (const seed of seeds.slice(0, 4)) {
+      const g = new Game(null, { seed, mode: 'story', difficulty: 'standard' });
+      expect(g.gen.regionAt(g.gen.camp.x, g.gen.camp.z).rid).toBe(g.gen.regionMap.start);
+      expect(g.gen.regionAt(g.gen.beginningCity.x, g.gen.beginningCity.z).rid).toBe(g.gen.regionMap.second);
+    }
+  }, 300000);
+
+  it('seats each guardian of the Twelve in a region of its own tier', () => {
+    const g = new Game(null, { seed: 202, mode: 'story', difficulty: 'standard' });
+    let home = 0;
+    for (const id of TWELVE_ORDER) {
+      const s = g.gen.twelve.get(id), r = g.gen.regionAt(s.x, s.z);
+      if (r.tier === MYTHICS[id].biome) home++;
+    }
+    expect(home).toBeGreaterThanOrEqual(10);
+  }, 300000);
+});
+
+import { regionCells } from '../src/world/region-map.js';
+
+describe('a gentle start', () => {
+  it('keeps the two Lv 1–20 regions mostly open meadow, not mountains', () => {
+    for (const seed of [5, 11, 202, 3003]) {
+      const g = new Worldgen(seed), m = g.regionMap;
+      for (const rid of [m.start, m.second]) {
+        let land = 0, meadow = 0;
+        for (const [x, z] of regionCells(m, rid)) {
+          const t = g.natural(x, z);
+          if (t.salt) continue;
+          land++;
+          if (t.biome === 'meadow') meadow++;
+        }
+        expect(meadow / land, `${seed} ${m.regions[rid].name}`).toBeGreaterThan(0.75);
+      }
+    }
+  }, 120000);
+});
+
+describe('the sea world', () => {
+  it('starts on an island of its own, with the City of Beginning on it and Velaris in high country', () => {
+    for (const seed of [11, 202]) {
+      const g = new Game(null, { seed, mode: 'story', difficulty: 'standard' });
+      const m = g.gen.regionMap, home = g.gen.lands.home;
+      expect(g.gen.natural(home.x, home.z).salt).toBe(false);
+      // the start, the 10–20 region, and the city all stand on the starter island: walk the land from home
+      const onIsland = (x, z) => {
+        const seen = new Set(), queue = [[Math.floor(home.x / 64), Math.floor(home.z / 64)]];
+        const goal = `${Math.floor(x / 64)},${Math.floor(z / 64)}`;
+        while (queue.length) {
+          const [cx, cz] = queue.shift(), k = cx + ',' + cz;
+          if (seen.has(k) || seen.size > 4000) continue;
+          seen.add(k);
+          if (k === goal) return true;
+          if (g.gen.continent(cx * 64 + 32, cz * 64 + 32) <= g.gen.type.sea) continue;
+          queue.push([cx + 1, cz], [cx - 1, cz], [cx, cz + 1], [cx, cz - 1]);
+        }
+        return false;
+      };
+      const s = m.regions[m.start], b = m.regions[m.second], city = g.gen.beginningCity;
+      expect(onIsland(Math.floor(g.player.x), Math.floor(g.player.z))).toBe(true);
+      expect(onIsland(city.x, city.z)).toBe(true);
+      expect([s.min, b.min]).toEqual([1, 10]);
+      const v = g.gen.exileCity, vr = g.gen.regionAt(v.x, v.z);
+      expect(vr.min).toBeGreaterThanOrEqual(231);
+    }
+  }, 300000);
+});

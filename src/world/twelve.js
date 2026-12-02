@@ -1,6 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { TWELVE, TWELVE_ORDER, MYTHICS } from '../game/mythics.js';
 import { landmarkNear } from './camp.js';
+import { regionCells } from './region-map.js';
 
 // The Twelve's sites: one to each, where it guards its seal. Planned from the seed when the world is
 // made (or first loaded, for a world from before this), graded outward from Hesper's camp so that the
@@ -22,7 +23,6 @@ export const TWELVE_CLEAR = { settlements: 80, landmarks: 30, camp: 200, territo
  *   and ship to reach higher-tier guardians.
  */
 export const FIRST_FAR = 450, STEP_FAR = 360;
-const HARSH = { snow: 'frost', winter: 'frost', volcano: 'heat', ash: 'heat' }; // countries searched inside their region
 const RING = 80, RINGS = 70, REGION_TRIES = 1500;
 
 const fixed = (t, extra = {}) => ({ t, placed: true, fixed: true, ...extra });
@@ -69,12 +69,15 @@ function makeSite(gen, id, x, z) {
 // The spots tried, in order: seeded points inside a harsh region, or points on widening rings round
 // `from`, beginning `start` tiles out. Every guardian is offered the same points (only where each
 // begins differs), so the ground at each need be looked up only once for all twelve.
-function* regionSpots(gen, harsh) {
-  const c = harsh === 'frost' ? gen.frostCentre : gen.heatCentre, reach = gen.type[harsh] * 0.9;
-  const seed = gen.seed + (harsh === 'frost' ? 961 : 962);
-  for (let i = 0; i < REGION_TRIES; i++) {
-    const a = hash2(i, 1, seed) * Math.PI * 2, r = reach * Math.sqrt(hash2(i, 2, seed));
-    yield [Math.round(c.x + Math.cos(a) * r), Math.round(c.z + Math.sin(a) * r)];
+function* regionSpots(gen, tier) {
+  // the farthest region of the guardian's own tier, its cells shuffled by seed
+  const map = gen.regionMap, r = map.regions.find((q) => q.tier === tier && q.sub === 2);
+  if (!r) return;
+  const cells = regionCells(map, r.rid), seed = gen.seed + 961;
+  const order = cells.map((c, i) => [c, hash2(i, 1, seed)]).sort((a, b) => a[1] - b[1]);
+  for (let i = 0; i < Math.min(REGION_TRIES, order.length * 3); i++) {
+    const [[x, z]] = order[i % order.length];
+    yield [Math.round(x + (hash2(i, 2, seed) - 0.5) * 28), Math.round(z + (hash2(i, 3, seed) - 0.5) * 28)];
   }
 }
 function* ringSpots(gen, from, start) {
@@ -102,13 +105,13 @@ export function planSites(gen, camp, clear = () => true) {
     return t;
   };
   TWELVE_ORDER.forEach((id, place) => {
-    const sea = !!MYTHICS[id].sea, biome = MYTHICS[id].biome, harsh = HARSH[biome];
+    const sea = !!MYTHICS[id].sea, biome = MYTHICS[id].biome;
     const apart = (x, z) => (!camp || Math.hypot(x - camp.x, z - camp.z) >= TWELVE_CLEAR.camp)
       && placed.every((s) => Math.hypot(x - s.x, z - s.z) >= TWELVE_CLEAR.sites);
     let spot = null;
     for (let ease = 0; ease <= 4 && !spot; ease++) {
       let found = false; // was any ground of its country met at all?
-      const tries = harsh && ease < 3 ? regionSpots(gen, harsh) : ringSpots(gen, from, ease >= 3 ? 0 : FIRST_FAR + STEP_FAR * place);
+      const tries = ease < 3 ? regionSpots(gen, biome) : ringSpots(gen, from, ease >= 3 ? 0 : FIRST_FAR + STEP_FAR * place);
       for (const [x, z] of tries) {
         const t = look(x, z);
         if (sea ? !seaFits(gen, t, x, z) : !landFits(t, biome, ease >= 4)) continue;

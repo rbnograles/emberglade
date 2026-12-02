@@ -26,7 +26,7 @@ describe("Hesper's camp", () => {
   it('stands on friendly lowland, clear of settlements and landmarks', { timeout: 30000 }, () => {
     for (const seed of [1, 2, 3]) {
       const gen = new Worldgen(seed, 'continents'), camp = planCamp(gen);
-      expect(friendlyGround(gen, camp.x, camp.z)).toBe(true);
+      expect(friendlyGround(gen, camp.x, camp.z, 1)).toBe(true); // the start region lies inland, so the sea need not be near
       expect(gen.settlementsNear(camp.x, camp.z, CAMP_CLEAR_OF_SETTLEMENTS)).toEqual([]);
       for (let cz = Math.floor((camp.z - 60) / LCELL); cz <= Math.floor((camp.z + 60) / LCELL); cz++) {
         for (let cx = Math.floor((camp.x - 60) / LCELL); cx <= Math.floor((camp.x + 60) / LCELL); cx++) {

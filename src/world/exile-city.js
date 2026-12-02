@@ -34,6 +34,7 @@
  */
 import { hash2 } from '../core/noise.js';
 import { landmarkNear, LOWLAND } from './camp.js';
+import { regionCells } from './region-map.js';
 import { Plan, roundTower, roofOver } from './structures.js';
 import { spireId } from './castle-roofs.js';
 import { mightAt } from '../game/garrison.js';
@@ -676,6 +677,21 @@ export function planExileCity(gen, anchor = { x: 0, z: 0 }) {
     return true;
   };
 
+  // Velaris stands far from the start, in high country: the Lv 401–500 mountain regions first (nearest the
+  // start first), then canyon and sand, on the flattest open ground of each.
+  const map = gen.regionMap;
+  for (const tier of ['mountain', 'canyon', 'sand']) {
+    for (const r of map.regions.filter((q) => q.tier === tier && !q.sea).sort((p, q) => p.dist - q.dist)) {
+      const cells = regionCells(map, r.rid).sort((p, q) => Math.hypot(p[0] - r.x, p[1] - r.z) - Math.hypot(q[0] - r.x, q[1] - r.z));
+      for (let i = 0; i < cells.length; i++) {
+        const x = Math.round(cells[i][0] + (hash2(i, 1, gen.seed + 985) - 0.5) * 24);
+        const z = Math.round(cells[i][1] + (hash2(i, 2, gen.seed + 985) - 0.5) * 24);
+        if (gen.regionAt(x, z).rid !== r.rid || gen.natural(x, z).water) continue;
+        if (flatGround(gen, x, z) === null || !clearOfAll(x, z)) continue;
+        return makeExileCity(gen, x, z);
+      }
+    }
+  }
   for (const [minR, maxR, requireLowland] of [[320, 680, true], [620, 1250, true], [280, 1600, false]]) {
     for (let i = 0; i < 64; i++) {
       const ang = hash2(i, 1, gen.seed + 985) * Math.PI * 2;
