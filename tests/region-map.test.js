@@ -27,3 +27,24 @@ describe('region sub-bands', () => {
     expect(regionOf('nope')).toBe(REGIONS.meadow);
   });
 });
+
+import { REGION_NAMES, pickRegionNames } from '../src/world/region-names.js';
+
+describe('region names', () => {
+  it('has at least three short names for every tier', () => {
+    for (const tier of REGION_ORDER) {
+      expect(REGION_NAMES[tier].length).toBeGreaterThanOrEqual(3);
+      for (const n of REGION_NAMES[tier]) expect(n.split(' ').length).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('names every region, never twice in a world, the same for the same seed', () => {
+    const make = () => REGION_ORDER.flatMap((tier) => [0, 1, 2].map((sub) => ({ tier, sub })));
+    const a = make(), b = make(), c = make();
+    pickRegionNames(1234, a); pickRegionNames(1234, b); pickRegionNames(99, c);
+    expect(new Set(a.map((r) => r.name)).size).toBe(36);
+    expect(a.map((r) => r.name)).toEqual(b.map((r) => r.name));
+    expect(a.map((r) => r.name)).not.toEqual(c.map((r) => r.name));
+    for (const r of a) expect(REGION_NAMES[r.tier]).toContain(r.name);
+  });
+});
