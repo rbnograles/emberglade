@@ -1657,7 +1657,9 @@ export class BigMap {
     this.labelBoxes = [...(this.regionBoxes ?? [])]; // the region names hold their ground: no place's name is laid over one
     this.pending = [];
     const g = this.game, p = g.player, spot = this.playerMapSpot();
-    this.marker(spot.x, spot.z, '#ffffff', spot.label, false, true);
+    // (the player is drawn last, over everything: see drawPlayer)
+    const [psx, psy] = this.toScreen(spot.x, spot.z);
+    this.reserveLabel(psx - 22, psy - 22, 44, 44, true); // room round the arrow: no other name is laid over it
     const activeHunterIds = new Set();
     for (const h of g.mercenaries?.active ?? []) {
       activeHunterIds.add(h.rosterId ?? h.id);
@@ -1780,6 +1782,70 @@ export class BigMap {
     // the first place to find in Exploration, drawn over every other name so it is never hidden
     if (camp && !camp.seen) this.unknown(camp.x, camp.z, "Hesper's camp", '#c9771f', true);
     this.flushMarkers();
+    this.drawPlayer(spot);
+  }
+
+  // The player: a big arrow pointing the way the character faces, with a glow round it and a faint cone
+  // of where they are heading, held at the screen's edge when they are off it.
+  drawPlayer(spot) {
+    const c = this.ctx, [sx, sy] = this.toScreen(spot.x, spot.z);
+    const x = Math.max(18, Math.min(this.width - 18, sx)), y = Math.max(18, Math.min(this.height - 18, sy));
+    const turn = Math.atan2(Math.cos(this.facing), Math.sin(this.facing)) + Math.PI / 2; // as the minimap turns its arrow
+    c.save();
+    c.translate(x, y);
+    // the glow: a soft ring the eye finds at once
+    const glow = c.createRadialGradient(0, 0, 4, 0, 0, 24);
+    glow.addColorStop(0, 'rgba(255, 214, 90, 0.55)');
+    glow.addColorStop(1, 'rgba(255, 214, 90, 0)');
+    c.fillStyle = glow;
+    c.beginPath();
+    c.arc(0, 0, 24, 0, Math.PI * 2);
+    c.fill();
+    c.rotate(turn);
+    // the heading: a faint cone ahead
+    const cone = c.createLinearGradient(0, -4, 0, -46);
+    cone.addColorStop(0, 'rgba(255, 236, 170, 0.45)');
+    cone.addColorStop(1, 'rgba(255, 236, 170, 0)');
+    c.fillStyle = cone;
+    c.beginPath();
+    c.moveTo(0, -4);
+    c.lineTo(15, -46);
+    c.lineTo(-15, -46);
+    c.closePath();
+    c.fill();
+    // the arrow: gold, rimmed in white over a dark outline so it stands out on any ground
+    const arrow = () => {
+      c.beginPath();
+      c.moveTo(0, -17);
+      c.lineTo(11.5, 12);
+      c.lineTo(0, 6);
+      c.lineTo(-11.5, 12);
+      c.closePath();
+    };
+    c.lineJoin = 'round';
+    arrow();
+    c.strokeStyle = 'rgba(12, 16, 30, 0.95)';
+    c.lineWidth = 6;
+    c.stroke();
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 3;
+    c.stroke();
+    c.fillStyle = '#ffc93c';
+    c.fill();
+    c.restore();
+    // the name, beside it
+    c.save();
+    c.font = '900 13px Nunito, sans-serif';
+    c.textBaseline = 'middle';
+    const left = x + 22 + c.measureText(spot.label).width > this.width;
+    c.textAlign = left ? 'right' : 'left';
+    const lx = left ? x - 22 : x + 22;
+    c.lineWidth = 4;
+    c.strokeStyle = BG;
+    c.strokeText(spot.label, lx, y);
+    c.fillStyle = '#ffe9a8';
+    c.fillText(spot.label, lx, y);
+    c.restore();
   }
 }
 
