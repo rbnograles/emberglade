@@ -2790,6 +2790,7 @@ function step(dt) {
   travelling = Math.hypot(heading.x, heading.z) > 8 ? heading : null; // tiles a second: faster than a run
   const chunkStart = performance.now(), chunkCount = chunks.map.size;
   const lv = quality.level;
+  chunks.shadowRing = lv.shadowRing;
   chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? lv.flyRadius : lv.radius, game.flying ? 1 : 4, travelling);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));

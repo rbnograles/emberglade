@@ -83,5 +83,8 @@ describe('quality governor', () => {
     expect(LEVELS[CEILING.low].shadows).toBe(false); // Low has never drawn shadows
     expect(LEVELS[CEILING.balanced]).toMatchObject({ shadows: true, shadowSize: 2048, scale: 1 }); // as before
     expect(LEVELS[CEILING.high]).toMatchObject({ shadows: true, shadowSize: 2048, scale: 1, effects: 1 });
+    // shadows from two chunks out at the top (about all the sun's shadow reached before), one below
+    expect(LEVELS[CEILING.balanced].shadowRing).toBe(2);
+    expect(LEVELS[CEILING.balanced - 1].shadowRing).toBe(1);
   });
 });

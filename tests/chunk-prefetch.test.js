@@ -41,6 +41,22 @@ describe('chunks ahead of a moving player', () => {
     expect(chunks.map.size).toBe(9); // nothing new was built
   });
 
+  it('casts shadows only from chunks within shadowRing of the player', () => {
+    const chunks = new Chunks(new THREE.Scene(), game, models);
+    chunks.shadowRing = 1;
+    chunks.update(x, z, 99, 3);
+    let near = 0, far = 0;
+    for (const c of chunks.map.values()) {
+      const ring = Math.max(Math.abs(c.cx - ccx), Math.abs(c.cz - ccz));
+      expect(c.objects.castShadow).toBe(ring <= 1);
+      expect(c.roof.castShadow).toBe(ring <= 1);
+      for (const m of [...c.upper, ...c.upperRoof]) if (m) expect(m.castShadow).toBe(ring <= 1);
+      if (ring <= 1) near++; else far++;
+    }
+    expect(near).toBe(9);
+    expect(far).toBeGreaterThan(0);
+  });
+
   it('warms nothing with no time to spare', () => {
     const chunks = new Chunks(new THREE.Scene(), game, models);
     chunks.update(x, z, 99, 1);

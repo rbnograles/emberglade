@@ -49,6 +49,14 @@
 | Task 4: same, flying budget 1 ms (one chunk a frame) | **5.1 / 8.6 / 14.7 / 21–23**; reach 124 tiles | | | **yes** |
 | Task 5, first try: `renderer.compile` at load | | programs still flicker 24 ↔ 26 on every cast: compiled before the torch light was added (3 point lights, the game draws with 4) | | no, replaced |
 | Task 5: kept materials drawn once in the first real frame, effects capped by level | | **programs flat at 17** through 14 s of casting (one-time +1 when a new creature first shows) | | **yes** |
+| Town baseline (City of Beginning, top level, shadows on) | | | calls 718, tris 1.61M; shadows off: calls 201–208, tris 0.45–0.49M (shadow pass is 72% of draws) | — |
+| Task 6: chunk shadows within shadowRing 2 (top levels) | | | calls 649, tris 1.34M | yes |
+| Task 6: shadowRing 1 (levels below Balanced's top) | | | calls 534, tris 0.81M | yes |
+
+Task 6 Step 4 (fire lights) is not needed: `Fires` already keeps only 3 lights (`LIGHTS = 3` in effects.js).
+Most of the town's remaining shadow casters are villager and creature rigs (17 to 25 meshes each). Merging
+those into fewer meshes would be the next step for towns. It is left for later, because it is a change to
+how characters are built.
 
 ### How flight is measured (changed in Task 2)
 

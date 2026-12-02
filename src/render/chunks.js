@@ -69,6 +69,7 @@ export class Chunks {
     this.roofGroup = this.roofGroups[0];
     this.scene.add(...this.roofGroups, ...this.storeyGroups.slice(1));
     this.dirty = new Set();
+    this.shadowRing = 2; // chunks further than this from the player's own cast no shadow (see update)
     this.terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.objectMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     // See-through: anything standing between the camera and the player is thinned to a fine dither
@@ -277,6 +278,15 @@ export class Chunks {
       }
     }
     // dug or filled ground: the land itself is drawn again
+    // Only the land near the player throws shadows. Further out they are small and hazy, and drawing
+    // every town's walls, roofs and towers a second time for the sun's shadow map was most of the
+    // cost of standing in a city (about 500 of 700 draws in the City of Beginning).
+    for (const c of this.map.values()) {
+      const near = Math.max(Math.abs(c.cx - ccx), Math.abs(c.cz - ccz)) <= this.shadowRing;
+      if (c.objects.castShadow === near && c.shadowed === near) continue;
+      c.shadowed = c.objects.castShadow = c.roof.castShadow = near;
+      for (let l = 1; l <= TOP_LEVEL; l++) if (c.upper[l]) c.upper[l].castShadow = c.upperRoof[l].castShadow = near;
+    }
     this.redraw(this.groundDirty, ccx, ccz, start, ms, (c) => {
       const built = this.buildTerrain(c.cx, c.cz);
       for (const part of ['terrain', 'water', 'lava']) c[part].geometry.dispose();
@@ -520,7 +530,8 @@ export class Chunks {
         c.upper[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
         c.upper[l].userData.storey = l; // so the cursor knows which storey it points at
         c.upperRoof[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
-        c.upper[l].castShadow = c.upper[l].receiveShadow = c.upperRoof[l].castShadow = true;
+        c.upper[l].receiveShadow = true;
+        c.upper[l].castShadow = c.upperRoof[l].castShadow = c.shadowed ?? true; // as the rest of its chunk (see update)
         this.storeyGroups[l].add(c.upper[l]);
         this.roofGroups[l].add(c.upperRoof[l]);
       }
