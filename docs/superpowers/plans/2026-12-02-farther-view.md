@@ -46,6 +46,7 @@
 | Task 2: flight budget, 1 ms per 8 tiles short, phone cap 10 | 123.9 / 109.8, p95 9.9–10.1 | 88.1 / 82–88, p95 8.5–9.1 | | | no, ramp too gentle |
 | Task 2: 1 ms per 3 tiles short, cap 10 | 123.9 / 109.8, p95 9.8–10.1 | 102.7 / 88–103, p95 8.6–10.5 | | | no |
 | Task 2: 1 ms per 3 tiles short, **phone cap 14** | 123.9 / 109.8, p95 9.8–10.1 | **102.7–109.8** / 88–103, p95 8.1–9.5 | | | **yes**: 30 fps is just short of 110 (detail grows a chunk at a time: 102.7, then 109.8), still +40 to +47 on the baseline |
+| Task 3: distant chunks, cold work staged across frames | | | ring 7: **112.0**, p95 **2.2–2.4**; ring 5: 80.0, p95 2.0 | | **yes** |
 
 ---
 

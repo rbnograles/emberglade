@@ -1,0 +1,181 @@
+// The distant ring: past the chunks drawn in full, a ring of cheap stand-ins out to about 120 tiles,
+// so forests, towns and castles are seen from far off instead of bare coloured hills. Each is the
+// ground, the water surface and the larger things standing on it (trees, rocks, walls, houses and
+// their roofs, the first storey of a tower) merged into three meshes, with no shadows, no small
+// plants, no storeys above the first and nothing the cursor can point at. When the player comes
+// near, the full chunk is built first and the stand-in goes after, so there is never a hole.
+import * as THREE from 'three';
+import { hash2 } from '../core/noise.js';
+import { buildTerrain, CHUNK } from './terrain.js';
+import { toGeometry, turnOf, ahead } from './chunks.js';
+import { mergeModels } from './voxel.js';
+import { roofItem, roofTurn } from '../world/castle-roofs.js';
+import { STOREY } from '../world/worldstate.js';
+
+// too small to see from a hundred tiles, and many: left out
+const SMALL = /^(flower|tallgrass|stick|pebble|clam|glowcap|vine|crop|soil|torch)/;
+
+const addDistantRow = (world, gen, models, cx, z, out) => {
+  const model = (id) => (models.has(id) ? models.get(id) : null);
+  const add = (id, x, y, z, rot = 0, scale = 1) => {
+    const m = model(id);
+    if (m) out.push({ m, x, y, z, rot, scale });
+  };
+  for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) {
+    const tile = gen.tile(x, z), px = x + 0.5, pz = z + 0.5;
+    const roof = world.getRoof(x, z);
+    if (roof) add(roofItem(roof), px, tile.h + 1.55, pz, roofTurn(roof));
+    const first = world.cell(x, z, 1);
+    if (first?.obj && !SMALL.test(first.obj.t)) add(first.obj.t, px, tile.h + STOREY, pz, turnOf(first.obj));
+    const obj = world.get(x, z);
+    if (!obj || obj.t === 'empty' || SMALL.test(obj.t)) continue;
+    const y = tile.water ? tile.bed : tile.h;
+    if (obj.placed) {
+      const id = obj.t === 'door' ? 'door_closed' : obj.t === 'gate' ? 'gate' : obj.t === 'fence' ? 'fence_post' : obj.t;
+      add(id, px, y, pz, turnOf(obj));
+      continue;
+    }
+    // grown things look as they do close up: the same variant, turn and size (see Chunks.buildObjects)
+    const alt = obj.tier ? obj.t + '@' + obj.tier : obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
+    const tall = obj.t.startsWith('tree_');
+    add(models.has(alt) ? alt : obj.t, px, y, pz, (hash2(x, z, 91) * 4) | 0, tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3);
+  }
+};
+
+// What a distant chunk draws: [{ m, x, y, z, rot, scale }], ready for mergeModels.
+export function distantList(world, gen, models, cx, cz) {
+  const out = [];
+  for (let z = cz * CHUNK; z < (cz + 1) * CHUNK; z++) addDistantRow(world, gen, models, cx, z, out);
+  return out;
+}
+
+export class DistantChunks {
+  // chunks: the full chunks, for their materials (the same shaders, so nothing new to compile)
+  constructor(scene, game, models, chunks) {
+    this.scene = scene;
+    this.world = game.world;
+    this.gen = game.gen;
+    this.models = models;
+    this.landMat = chunks.terrainMat;
+    this.objectMat = chunks.objectMat;
+    this.waterMat = new THREE.MeshLambertMaterial({ vertexColors: true }); // still and solid from afar
+    this.map = new Map();
+    this.version = 0; // counts the chunks built and let go, for what is cut out round them
+    this.reach = 0; // how far out, in tiles, everything is built (full or distant)
+    this.dirty = new Set();
+    this.failed = new Set(); // chunks that threw while building: left as far land until changed
+    this.pending = null; // one cold chunk prepared a row at a time before its meshes are published
+    this.world.onChange((x, z) => {
+      const key = Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK);
+      if (this.map.has(key)) this.dirty.add(key);
+      this.failed.delete(key);
+    });
+  }
+
+  // radius / fullRadius: chunks out from the player's own. isFull(cx, cz): is a full chunk built there?
+  // ms: time this frame may spend building. heading: { x, z } while travelling fast, or null.
+  update(px, pz, { radius, fullRadius, ms, heading, isFull }) {
+    const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
+    // let go of those with a full chunk in their place, and those left behind
+    for (const [key, c] of this.map) {
+      const ring = Math.max(Math.abs(c.cx - ccx), Math.abs(c.cz - ccz));
+      if (isFull(c.cx, c.cz) || ring > radius + 1 || radius <= fullRadius) this.drop(key, c);
+    }
+    if (radius <= fullRadius) {
+      this.reach = 0;
+      this.pending = null;
+      return;
+    }
+    const missing = [];
+    const len = heading ? Math.hypot(heading.x, heading.z) : 0, hx = len ? heading.x / len : 0, hz = len ? heading.z / len : 0;
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) <= fullRadius) continue;
+        const cx = ccx + dx, cz = ccz + dz, key = cx + ',' + cz;
+        if (this.map.has(key) || isFull(cx, cz) || this.failed.has(key)) continue;
+        const d2 = dx * dx + dz * dz;
+        missing.push([len ? ahead(d2, dx, dz, hx, hz) : d2, cx, cz, d2]);
+      }
+    }
+    missing.sort((a, b) => a[0] - b[0]);
+    const start = performance.now();
+    let built = 0;
+    if (!Number.isFinite(ms)) {
+      while (built < missing.length) {
+        const [, cx, cz] = missing[built++];
+        this.build(cx, cz);
+      }
+      this.pending = null;
+    } else if (missing.length) {
+      const [, cx, cz] = missing[0], key = cx + ',' + cz;
+      if (!this.pending || this.pending.key !== key) this.pending = { key, cx, cz, row: 0, list: [] };
+      if (this.pending.row < CHUNK) {
+        do {
+          addDistantRow(this.world, this.gen, this.models, cx, cz * CHUNK + this.pending.row, this.pending.list);
+          this.pending.row++;
+        } while (this.pending.row < CHUNK && performance.now() - start < ms);
+      } else {
+        this.build(cx, cz, this.pending.list);
+        this.pending = null;
+        built = 1;
+      }
+    } else {
+      this.pending = null;
+    }
+    const left = missing.slice(built).reduce((m, e) => Math.min(m, e[3]), Infinity);
+    this.reach = (left === Infinity ? radius : Math.max(0, Math.sqrt(left) - 1.2)) * CHUNK;
+    // changed chunks, nearest first, with what time is left
+    if (this.dirty.size) {
+      const todo = [...this.dirty].map((key) => this.map.get(key)).filter(Boolean)
+        .sort((a, b) => Math.hypot(a.cx - ccx, a.cz - ccz) - Math.hypot(b.cx - ccx, b.cz - ccz));
+      for (const c of todo) {
+        if (performance.now() - start >= ms) break;
+        this.dirty.delete(c.cx + ',' + c.cz);
+        this.drop(c.cx + ',' + c.cz, c);
+        this.build(c.cx, c.cz);
+      }
+      for (const key of this.dirty) if (!this.map.has(key)) this.dirty.delete(key);
+    }
+  }
+
+  build(cx, cz, preparedList = null) {
+    const key = cx + ',' + cz;
+    try {
+      const t = buildTerrain(this.gen, cx, cz);
+      const mesh = (geo, mat) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.castShadow = m.receiveShadow = false;
+        m.matrixAutoUpdate = false; // they never move
+        return m;
+      };
+      const land = mesh(toGeometry(t.land), this.landMat);
+      const water = t.water.pos.length ? mesh(toGeometry(t.water), this.waterMat) : null;
+      const list = preparedList ?? distantList(this.world, this.gen, this.models, cx, cz);
+      const objects = list.length ? mesh(toGeometry(mergeModels(list)), this.objectMat) : null;
+      this.scene.add(...[land, water, objects].filter(Boolean));
+      this.map.set(key, { cx, cz, land, water, objects });
+      this.version++;
+    } catch (err) {
+      this.failed.add(key);
+      if (!this.warned) console.warn('A distant chunk could not be built and is left as far land', key, err);
+      this.warned = true;
+    }
+  }
+
+  drop(key, c) {
+    if (this.pending?.key === key) this.pending = null;
+    for (const m of [c.land, c.water, c.objects]) {
+      if (!m) continue;
+      this.scene.remove(m);
+      m.geometry.dispose();
+    }
+    this.map.delete(key);
+    this.dirty.delete(key);
+    this.version++;
+  }
+
+  dispose() {
+    for (const [key, c] of this.map) this.drop(key, c);
+    this.waterMat.dispose();
+  }
+}

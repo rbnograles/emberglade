@@ -37,7 +37,7 @@ export const FLY_RADIUS = 8; // chunks kept built round an aircraft in the air
 // How soon a chunk is wanted by a player travelling along (hx, hz): its squared distance d2 (dx, dz
 // chunks away), shrunk the more nearly it lies straight ahead. One chunk ahead comes before the one
 // beside, two ahead level with one beside, and those behind last; nearer still comes first in each.
-const ahead = (d2, dx, dz, hx, hz) => (d2 ? d2 * (1 - 0.75 * (dx * hx + dz * hz) / Math.sqrt(d2)) : 0);
+export const ahead = (d2, dx, dz, hx, hz) => (d2 ? d2 * (1 - 0.75 * (dx * hx + dz * hz) / Math.sqrt(d2)) : 0);
 
 export function toGeometry({ pos, norm, col, idx, sway, rock, lip }) {
   const g = new THREE.BufferGeometry();
