@@ -15,34 +15,6 @@ export const WORLD_TYPES = {
     name: 'Classic Continents', text: 'Broad lands and open seas in even measure, with every kind of country to find.',
     ...CLASSIC,
   },
-  isles: {
-    name: 'Thousand Isles', text: 'A scatter of islands large and small. A boat is the first thing worth building.',
-    ...CLASSIC, sea: 0.15, scale: 2200, mid: 0.11, fine: 0.045, mountain: 0.2, rugged: 1.5,
-  },
-  ocean: {
-    name: 'Endless Ocean', text: 'Water to every horizon and a few lonely shores. For divers and sailors.',
-    ...CLASSIC, sea: 0.3, scale: 5200, mid: 0.09, fine: 0.05,
-  },
-  mainland: {
-    name: 'Great Mainland', text: 'Almost all land: one vast country to cross on foot, with the sea a rare sight.',
-    ...CLASSIC, sea: -0.42, mid: 0.03, mountain: 0.24,
-  },
-  highlands: {
-    name: 'Highlands', text: 'Mountains crowd the land. Ore and crystal are near; flat ground is not.',
-    ...CLASSIC, sea: -0.14, mountain: -0.06, rugged: 1.5,
-  },
-  frostbound: {
-    name: 'Frostbound', text: 'The frozen wastes have swallowed half the world. Warm clothes are not optional.',
-    ...CLASSIC, frost: 4700, heat: 1300,
-  },
-  emberlands: {
-    name: 'Emberlands', text: 'Ash and fire reach far across the land, and the volcanoes are many.',
-    ...CLASSIC, frost: 1400, heat: 4500,
-  },
-  wildwood: {
-    name: 'Wildwood', text: 'Deep forest nearly everywhere. Wood is endless; open ground has to be cleared.',
-    ...CLASSIC, sea: -0.16, mountain: 0.22, wet: 0.24, trees: 1.7,
-  },
 };
 
 export const DEFAULT_WORLD_TYPE = 'continents';

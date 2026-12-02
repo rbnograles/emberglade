@@ -12,13 +12,28 @@ import { Landforms } from './landforms.js';
 import { surfaces, ceilingAbove } from './columns.js';
 import { seatLevel } from './worldstate.js';
 import { isTreasure, chestTier, CHEST_TIERS } from './chests.js';
+import { buildRegionMap, cellOf, RCELL, RGRID, WORLD_HALF } from './region-map.js';
+import { REGION_ORDER } from './regions.js';
+export { WORLD_HALF };
+const REGION_MAPS = new Map(); // "seed:kind" -> region map, shared by every Worldgen of that world
+const NO_CLIMATE = Object.freeze({ frost: 0, heat: 0 });
+const EDGE_START = 0.7; // past this share of WORLD_HALF the land sinks toward the edge of the world
+// A region's tiles take its tier's biome, with patches of the tier below for variety (never the sea's).
+function landBiome(tier, v) {
+  if (v > 0.35) {
+    const i = REGION_ORDER.indexOf(tier);
+    let p = REGION_ORDER[i - 1];
+    if (p === 'ocean') p = 'mountain';
+    if (p) return p;
+  }
+  return tier === 'ocean' ? 'meadow' : tier;
+}
 
 export const WATER_Y = -0.3;
 export const SWIM_DEPTH = 0.8; // water deeper than this (surface to bed) is swum, shallower is waded
 // Where the sea level, the mountain line and the size of the two harsh regions come from: see worldtypes.js.
 const SNOW_LINE = 18; // mountains this high are snow-capped (much lower inside the frozen region)
 const VOLCANO_CELL = 560; // one possible volcano per square of this many tiles, inside the volcanic region
-const REGION_DISTANCE = 4300; // how far from the centre of the world the two harsh regions lie
 // What still grows or lies on dry ground with rock overhead: no trees, bushes, grass or flowers.
 const UNDER_ROCK = new Set(['pebble', 'stick', 'boulder']);
 /**
@@ -93,26 +108,45 @@ export class Worldgen {
       chambers: () => !this.noChambers,
     });
     this.keepDry = null;
-    // Each world has exactly one frozen region and one volcanic region, on roughly opposite sides.
-    // They are put where there is the most land, so neither is lost at sea.
-    const start = hash2(this.seed, 1, 900) * Math.PI * 2;
-    const spots = [];
-    for (let i = 0; i < 20; i++) {
-      for (const dist of [REGION_DISTANCE - 500, REGION_DISTANCE + 300, REGION_DISTANCE + 1300]) {
-        const a = start + (i / 20) * Math.PI * 2;
-        const x = Math.round(Math.cos(a) * dist), z = Math.round(Math.sin(a) * dist);
-        let land = 0;
-        for (let k = 0; k < 14; k++) {
-          const r = k === 0 ? 0 : k < 7 ? 800 : 1700, b = (k / 7) * Math.PI * 2;
-          if (this.continent(x + Math.cos(b) * r, z + Math.sin(b) * r) > this.type.sea + 0.004) land++;
-        }
-        spots.push({ x, z, land });
+  }
+
+  // The regions of this world (see region-map.js), built on first use and shared per seed.
+  get regionMap() {
+    if (!this._regionMap) {
+      const key = this.seed + ':' + this.kind;
+      let m = REGION_MAPS.get(key);
+      if (!m) {
+        m = buildRegionMap(this.seed, (x, z) => this.continent(x, z) > this.type.sea);
+        if (REGION_MAPS.size >= 8) REGION_MAPS.clear();
+        REGION_MAPS.set(key, m);
       }
+      this._regionMap = m;
     }
-    spots.sort((p, q) => q.land - p.land);
-    this.frostCentre = { x: spots[0].x, z: spots[0].z };
-    const apart = spots.find((p) => Math.hypot(p.x - spots[0].x, p.z - spots[0].z) > 5600) ?? spots[spots.length - 1];
-    this.heatCentre = { x: apart.x, z: apart.z };
+    return this._regionMap;
+  }
+
+  // The region cell a tile falls in, nudged by noise so borders wander at tile scale.
+  regionCell(x, z) {
+    const s = this.seed;
+    const wx = x + fbm(x / 40, z / 40, s + 703, 2) * 16, wz = z + fbm(x / 40, z / 40, s + 704, 2) * 16;
+    return cellOf(wz) * RGRID + cellOf(wx);
+  }
+
+  regionAt(x, z) {
+    const m = this.regionMap;
+    return m.regions[m.grid[this.regionCell(x, z)]];
+  }
+
+  get startRegion() { return this.regionMap.regions[this.regionMap.start]; }
+
+  // the hearts of the frozen and the volcanic lands: the farthest winter and volcano regions
+  get frostCentre() {
+    const r = this.regionMap.regions.find((q) => q.tier === 'winter' && q.sub === 2);
+    return { x: r.x, z: r.z };
+  }
+  get heatCentre() {
+    const r = this.regionMap.regions.find((q) => q.tier === 'volcano' && q.sub === 2);
+    return { x: r.x, z: r.z };
   }
 
   // Land or sea. A very broad shape makes whole continents and whole oceans; a finer one on top only
@@ -122,16 +156,22 @@ export class Worldgen {
     // one smooth, very broad wave for the continents (no inland seas), a little mid-scale shape for
     // bays and headlands, and fine noise for a ragged shoreline with the odd island
     const { scale, mid, fine } = this.type;
+    const ex = x / WORLD_HALF, ez = z / WORLD_HALF, e = Math.pow(ex ** 4 + ez ** 4, 0.25); // a rounded square
+    const edge = e <= EDGE_START ? 0 : Math.min(3, ((e - EDGE_START) / 0.2) ** 2 * 0.6);
     return fbm(x / scale, z / scale, s + 20, 1) + fbm(x / 1400, z / 1400, s + 22, 2) * mid
-      + fbm(x / 170, z / 170, s + 21, 3) * fine + Math.max(0, 1 - Math.hypot(x, z) / 60) * 0.5;
+      + fbm(x / 170, z / 170, s + 21, 3) * fine + Math.max(0, 1 - Math.hypot(x, z) / 60) * 0.5 - edge;
   }
 
   // How deep into each harsh region a spot is: 0 outside, rising to 1 at the heart. The edge is ragged.
+  // The frozen lands are the winter regions, the burning ones the ash and volcano regions; depth grows
+  // from their borders inward.
   climate(x, z) {
+    const m = this.regionMap, c = this.regionCell(x, z), r = m.regions[m.grid[c]];
+    if (r.tier !== 'winter' && r.tier !== 'ash' && r.tier !== 'volcano') return NO_CLIMATE;
     const wobble = fbm(x / 260, z / 260, this.seed + 60, 2) * 0.14;
-    const depth = (c, r) => Math.max(0, Math.min(1, 1 - Math.hypot(x - c.x, z - c.z) / r + wobble));
-    const frost = depth(this.frostCentre, this.type.frost);
-    return { frost, heat: frost > 0 ? 0 : depth(this.heatCentre, this.type.heat) };
+    const depth = Math.max(0.02, Math.min(1, (m.border[c] * RCELL) / 500 + wobble));
+    if (r.tier === 'winter') return { frost: depth, heat: 0 };
+    return { frost: 0, heat: r.tier === 'volcano' ? Math.max(0.5, depth) : depth * 0.6 };
   }
 
   // How far the mountains lift the land at a spot, in tiles: 0 where there are none.
@@ -845,15 +885,7 @@ export class Worldgen {
 
       if (frost > 0) biome = 'winter';
       else if (heat > 0) biome = 'ash';
-      else if (d > 14) {
-        const j = (hash2(x, z, s + 7) - 0.5) * 0.05;
-        const temp = fbm(x / 64 + 300, z / 64, s + 1, 2) + j;
-        const wet = fbm(x / 64, z / 64 + 300, s + 2, 2) + j + this.type.wet;
-        if (temp > 0.2) biome = 'sand';
-        else if (wet > 0.18) biome = 'pine';
-        else if (wet < -0.18) biome = 'blossom';
-        else if (temp < -0.12) biome = 'autumn';
-      }
+      else biome = landBiome(this.regionAt(x, z).tier, fbm(x / 90, z / 90, s + 705, 2));
 
       const inland = Math.min(1, Math.max(0, (cont - OCEAN - 0.002) / 0.05));
       // Mountains: broad ranges that climb very high, fading in away from the old start and the coast.

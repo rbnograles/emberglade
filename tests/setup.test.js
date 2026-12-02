@@ -182,40 +182,12 @@ describe('looks', () => {
 });
 
 describe('world types', () => {
-  const share = (type, test, seed = 77) => {
-    const gen = new Worldgen(seed, type);
-    let hit = 0, n = 0;
-    for (let z = -6000; z <= 6000; z += 300) {
-      for (let x = -6000; x <= 6000; x += 300) {
-        hit += test(gen.natural(x, z)) ? 1 : 0;
-        n++;
-      }
-    }
-    return hit / n;
-  };
-
-  it('leaves the classic world exactly as it was', () => {
-    const a = new Worldgen(42), b = new Worldgen(42, 'continents'), c = new Worldgen(42, 'no such type');
-    expect(worldType('no such type')).toBe('continents');
-    for (const [x, z] of [[0, 0], [300, -120], [-2500, 900], [4100, 4100]]) {
-      expect(b.natural(x, z)).toEqual(a.natural(x, z));
-      expect(c.natural(x, z)).toEqual(a.natural(x, z));
-    }
-  });
-
-  it('shapes the sea: oceans drown most of the world, the mainland almost none of it', () => {
-    const sea = (t) => t.salt;
-    expect(share('ocean', sea)).toBeGreaterThan(0.65);
-    expect(share('isles', sea)).toBeGreaterThan(share('continents', sea));
-    expect(share('mainland', sea)).toBeLessThan(0.15);
-  });
-
-  it('shapes the land: more mountain, frost, fire or forest where the type says so', () => {
-    const high = (t) => t.biome === 'mountain' || t.biome === 'snow';
-    expect(share('highlands', high)).toBeGreaterThan(share('continents', high) * 1.4);
-    expect(share('frostbound', (t) => t.frost > 0)).toBeGreaterThan(share('continents', (t) => t.frost > 0) * 1.8);
-    expect(share('emberlands', (t) => t.heat > 0)).toBeGreaterThan(share('continents', (t) => t.heat > 0) * 1.8);
-    expect(share('wildwood', (t) => t.biome === 'pine')).toBeGreaterThan(share('continents', (t) => t.biome === 'pine') * 2);
+  it('has the one world shape, and maps any old type to it', () => {
+    expect(Object.keys(WORLD_TYPES)).toEqual(['continents']);
+    expect(worldType('isles')).toBe('continents');
+    expect(worldType(undefined)).toBe('continents');
+    const a = new Worldgen(42), b = new Worldgen(42, 'wildwood');
+    for (const [x, z] of [[0, 0], [300, -120], [-2500, 900]]) expect(b.natural(x, z)).toEqual(a.natural(x, z));
   });
 
   it('starts every type of world on dry, friendly land, and remembers the type', () => {
