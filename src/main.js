@@ -43,7 +43,7 @@ import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { ENHANCEMENTS } from './game/enhance.js';
 import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS } from './game/armour.js';
-import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf, leadAimPoint, staffTarget, ASSIST_RANGE } from './game/archery.js';
+import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, rayTerrainPoint, nearestBodyToPoint, assistTarget, chestOf, leadAimPoint, staffTarget, ASSIST_RANGE } from './game/archery.js';
 import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
@@ -85,7 +85,7 @@ startTooltips();
 import { needAction, NEED_LABEL, canAim, setTouchActionButton } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
-import { createViewMode } from './ui/view-mode.js';
+import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
 
 const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s])); // a set id -> its rank, creature-tier, or quest set, for the wings' colour
 
@@ -188,8 +188,7 @@ function setupBountyPlaythrough(g) {
       g.inv.add(id, n);
     }
     g.selected = 0;
-    g.law.offend(village, 5, 'guild_crime');
-    g.law.offend(castle, 2, 'damage'); // Bounty Lv 7 — CRIMSON PURGE!
+    g.law.addBountyTiles(28, village, 'guild_crime'); // Bounty Lv 7 — CRIMSON PURGE!
     const h1 = g.mercenaries.dispatchHunter('guild');
     const h2 = g.mercenaries.dispatchHunter('mercenary');
     if (h1) Object.assign(h1, { x: px - 8, z: pz + 9, y: g.ground(px - 8, pz + 9), taunted: false });
@@ -197,15 +196,14 @@ function setupBountyPlaythrough(g) {
     return;
   }
 
-  // Standard Outlaw Bounty playthrough outside a real village
+  // Standard Outlaw Bounty playthrough outside a real village (3 Red Helmets = 12 tiles -> 3 mercs hunting)
   const px = village.x + 0.5, pz = village.z + 15.5;
   Object.assign(g.player, { x: px, z: pz, y: g.ground(px, pz), vy: 0 });
   g.revealAround(px, pz, 3);
   const kit = [['silver_sword', 1], ['longbow', 1], ['arcane_staff', 1], ['arrow', 40], ['cooked_meat', 8], ['coin', 400]];
   for (const [id, n] of kit) g.inv.add(id, n);
   g.selected = 0;
-  g.law.offend(village, 2, 'guild_crime');
-  if (castle) g.law.offend(castle, 1, 'damage');
+  g.law.addBountyTiles(12, village, 'guild_crime');
   const guildHunter = g.mercenaries.dispatchHunter('guild');
   const mercHunter = g.mercenaries.dispatchHunter('mercenary');
   if (guildHunter) {
@@ -350,10 +348,11 @@ const skillFx = new SkillFx(scene, game); // what active skills look like
 const playerModel = new PlayerModel({ ...look, outfit: look.outfit ?? game.outfit?.id ?? null }, itemModels);
 const firstPersonItem = new FirstPersonItem(camera, itemModels, { ...look, outfit: look.outfit ?? game.outfit?.id ?? null });
 firstPersonItem.group.visible = false;
+const crosshairEl = $('crosshair');
 const view = createViewMode({
   canvas,
   button: $('btn-view'),
-  crosshair: $('crosshair'),
+  crosshair: crosshairEl,
   canLock: () => !touchMode,
   onChange: (active) => {
     if (active) {
@@ -597,8 +596,9 @@ game.on((type, data) => {
     if (Math.hypot(data.x - p.x, data.z - p.z) < 50) sfx('break');
   } else if (type === 'tremor') {
     // Ground tremor from a walking giant, a giant's landscape-breaking attack, or the world crumbling.
+    // Airborne players feel no ground shake, while still hearing stomp/slam/splash sounds and seeing ground particles.
     const intensity = Math.max(0.1, Math.min(1, data.intensity ?? 0.5));
-    shake = Math.max(shake, Math.min(0.65, 0.14 + intensity * 0.42));
+    if (!data.airborne && !game.inAir) shake = Math.max(shake, Math.min(0.65, 0.14 + intensity * 0.42));
     if (data.source === 'giant' && data.wet) {
       // a stride through a river or the shallows: water thrown up round its legs
       particles.burst(data.x, data.surface + 0.1, data.z, 0xcfeaff, 12);
@@ -628,11 +628,18 @@ game.on((type, data) => {
       sparks.burst(data.x, gy + 0.25, data.z, sparkHex, data.phase === 'land' ? 16 : 10, 4.2);
       sparks.rise(data.x, gy + 0.2, data.z, sparkHex, 10, (data.radius ?? 3) * 0.55, 2.0);
       sfx('soar_slam');
+    } else if (data.source === 'sonic_boom') {
+      sfx('sonic_boom');
     } else {
       sfx('rumble');
     }
+  } else if (type === 'sonicboom') {
+    skillFx.event('sonicboom', data);
   } else if (type === 'soarimpact') {
     skillFx.event('soarimpact', data);
+  } else if (type === 'softland') {
+    sparks.burst(data.x, data.y + 0.15, data.z, data.wet ? 0x8be8ff : data.fire ? 0xffc857 : 0xe8e0d0, 8, 2.0);
+    sfx(data.wet ? 'splash' : 'step');
   } else if (type === 'dive' || type === 'surface') {
     sfx('splash');
     particles.burst(p.x, game.waterAt(p.x, p.z) + 0.1, p.z, 0xcfeaff, 10);
@@ -719,7 +726,7 @@ game.on((type, data) => {
     particles.burst(data.x, data.y + 0.3, data.z, 0x6b5a45, 30);
     particles.burst(data.x, data.y + 0.8, data.z, 0x3a3632, 18);
     sparks.burst(data.x, data.y + 0.5, data.z, 0xffa53a, 26, 5);
-    shake = Math.max(shake, 0.45 - away * 0.012);
+    if (!game.inAir) shake = Math.max(shake, 0.45 - away * 0.012);
   } else if (type === 'shellsplash') {
     sfx('splash');
     particles.burst(data.x, game.waterAt(data.x, data.z) + 0.1, data.z, data.lava ? 0xff7a2a : 0xcfeaff, 16);
@@ -859,12 +866,11 @@ if (typeof window !== 'undefined') window.playCrumbleScreenplay = () => crumbleC
 
   if (type === 'raid' || type === 'disaster' || type === 'worldcrumble' || type === 'command') hud.refresh();
   if (type === 'worldcrumble' && data.daysLeft === 3) crumbleCutscene.play();
-  if (type === 'tremor') {
-    sfx('rumble');
-    const shake = 0.25 + (data.intensity ?? 0) * 0.45;
-    camTarget.x += (Math.random() - 0.5) * shake;
-    camTarget.z += (Math.random() - 0.5) * shake;
-    camTarget.y += (Math.random() - 0.5) * shake * 0.5;
+  if (type === 'tremor' && !data.airborne && !game.inAir) {
+    const tremorShake = 0.25 + (data.intensity ?? 0) * 0.45;
+    camTarget.x += (Math.random() - 0.5) * tremorShake;
+    camTarget.z += (Math.random() - 0.5) * tremorShake;
+    camTarget.y += (Math.random() - 0.5) * tremorShake * 0.5;
   }
   if (type === 'gameover') {
     sfx('collapse');
@@ -1131,7 +1137,7 @@ let target = null; // {x, z, reach}
 
 addEventListener('keydown', (e) => {
   const K = settings.keys;
-  if (!paused && (e.code === 'Tab' || e.code === K.inventory || e.code === K.jump)) e.preventDefault();
+  if (!paused && (e.code === 'Tab' || e.code === K.inventory || e.code === K.jump || (game.soaring && e.code === K.descend))) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Escape') {
     const openDlg = document.querySelector('dialog.guild-window[open]');
@@ -1208,13 +1214,18 @@ addEventListener('blur', () => {
   keys.clear();
   lmb = false;
   aiming = null;
+  pointerPos.active = false;
 });
+document.addEventListener('mouseleave', () => { pointerPos.active = false; });
 
 // Right or middle button held and dragged turns the camera; a right click without dragging is the item action.
 let drag = null; // {button, x, y, moved}
 addEventListener('mousemove', (e) => {
   // a finger on a button also sends a pretend mouse move; it must not drag the aim under that button
   if (touchMode) return;
+  pointerPos.x = e.clientX;
+  pointerPos.y = e.clientY;
+  pointerPos.active = true;
   if (view.active) {
     if (document.pointerLockElement === canvas) {
       fpYaw -= e.movementX * 0.0025;
@@ -1462,8 +1473,24 @@ const raycaster = new THREE.Raycaster();
 // ---------- touch: no cursor, so the game aims for you ----------
 let touchMode = false; // true once a finger has been used; a real mouse turns it off again
 let tapHold = 0; // seconds a tapped tile stays the target before aiming goes back to automatic
-addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touchMode = true; }, true);
-addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') touchMode = false; }, true);
+const pointerPos = { x: 0, y: 0, active: false };
+addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') {
+    touchMode = true;
+    pointerPos.active = false;
+  } else if (e.pointerType === 'mouse') {
+    pointerPos.x = e.clientX;
+    pointerPos.y = e.clientY;
+    pointerPos.active = true;
+  }
+}, true);
+addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  touchMode = false;
+  pointerPos.x = e.clientX;
+  pointerPos.y = e.clientY;
+  pointerPos.active = true;
+}, true);
 
 const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'dungeon_stairs_down', 'dungeon_stairs_up', 'dungeon_exit', 'dungeon_waystone', 'fortress_banner', 'watcher_cairn', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
@@ -1804,27 +1831,30 @@ let staffLock = null, staffLockTimer = 0;
 const STAFF_LOOK_COLOUR = {
   arcane: 0xb37aff, frost: 0x9fe0ff, lightning: 0x6ecbff, fire: 0xff6a1a,
   meteor: 0xff5a1a, giantbane: 0xffc24a, stars: 0xfff2a8, decree: 0xf6c8ff,
+  space: 0x8a5cff, blackhole: 0xffae42, quake: 0xc9a06a, nature: 0x66c978,
+  void: 0x9b4dff, wail: 0x6ee7ff, solar: 0xffb833,
 };
 
 /**
  * Resolves the world aim point for a magic staff or rod across mobile third-person, desktop
- * third-person, and first-person views.
+ * third-person, and first-person views, including high-altitude aerial combat.
  *
  * How:
  * - In mobile third person (`touchMode && !view.active`): uses direct tap raycasting when a fresh
- *   world tap just occurred (snapping ground taps to chest height above terrain so bolts never bury
- *   underground), and otherwise delegates to `staffTarget()` with sticky lock-on, thumb-drag manual
- *   aiming on the Attack button, full `magic.range` auto-lock, and clean forward fallback.
- * - In desktop/first-person: delegates `magic.fall` rods to `skillAim()`, otherwise checks
- *   `bodyOnRay()` first and marches along the ray to terrain height + chest offset in third person.
- * Why: Previously `rangedAim()` capped mobile assist at 24 tiles, fell back to stale cursor coords
- * when no foe was nearby, and aimed 60 tiles underground on third-person ground clicks.
- * Benefits: Crisp, accurate staff firing in every view mode with live visual lock-on and drag-aim
- * precision on mobile third person.
+ *   world tap just occurred (checking `bodyOnRay`, then `rayTerrainPoint` + `nearestBodyToPoint`),
+ *   and otherwise delegates to `staffTarget()`.
+ * - In desktop/first-person: delegates `magic.fall` rods (such as Meteor Rod) to terrain-accurate
+ *   `skillAim()`, otherwise tests `bodyOnRay()` first (with generous aerial distance) and falls back
+ *   to `rayTerrainPoint()` + `nearestBodyToPoint()` so clicking a horse or creature from the air
+ *   lands directly on the target instead of mid-air beneath the player.
+ * Why: Previously `skillAim()` intersected at `p.y` (the flying player's sky height), causing Meteor
+ * Rod and ground spells to land underneath the character when clicking ground targets from the air.
+ * Benefits: Pinpoint-accurate aerial and ground targeting for Meteor Rod, Black Hole Staff, and all
+ * magic weapons across desktop and mobile.
  *
  * @param {object} magic - Magic weapon descriptor from `magicOf(game.held)`.
  * @param {boolean} [preview=false] - When true, skips transient tap-hold override so the live
- *   mobile reticle reflects ongoing lock-on or thumb-drag aim.
+ *   reticle reflects ongoing lock-on or drag-aim.
  * @returns {{ x: number, y: number, z: number, body?: object|null, person?: object|null, mode?: string }} Aim point.
  */
 function staffAim(magic, preview = false) {
@@ -1832,24 +1862,19 @@ function staffAim(magic, preview = false) {
   const range = magic.range ?? ASSIST_RANGE;
   const bodies = game.arrowTargets(aimedPerson());
   const leadSpeed = magic.fall ? 0 : (magic.speed ?? 0);
+  const groundAt = (x, z) => game.topAt(x, z);
   const rayGroundPoint = (o, d, maxDist) => {
-    for (let t = 1; t < Math.min(120, maxDist + 30); t += 0.5) {
-      const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, top = game.topAt(x, z);
-      if (y <= top) {
-        const far = Math.hypot(x - from.x, z - from.z);
-        const cx = far > maxDist ? from.x + ((x - from.x) * maxDist) / far : x;
-        const cz = far > maxDist ? from.z + ((z - from.z) * maxDist) / far : z;
-        return { x: cx, y: game.topAt(cx, cz) + 0.85, z: cz, body: null, person: null, mode: 'ray' };
-      }
-    }
-    return { x: o.x + d.x * maxDist, y: o.y + d.y * maxDist, z: o.z + d.z * maxDist, body: null, person: null, mode: 'ray' };
+    const pt = rayTerrainPoint(o, d, from, maxDist, groundAt, { yOffset: 0.85 });
+    const snapped = pt.hitGround ? nearestBodyToPoint(pt, bodies, 1.35, from, maxDist) : null;
+    if (snapped) return { ...chestOf(snapped), body: snapped, person: snapped.soldier ?? null, mode: 'ray', hitGround: true };
+    return { x: pt.x, y: pt.y, z: pt.z, body: null, person: null, mode: 'ray', hitGround: pt.hitGround };
   };
   if (touchMode && !view.active) {
     const dragging = controllers.state.strikeAim.dragging;
     if (!preview && tapHold > 0 && !dragging) {
       raycaster.setFromCamera(mouse, camera);
       const o = raycaster.ray.origin, d = raycaster.ray.direction;
-      const body = bodyOnRay(o, d, bodies, range + 35);
+      const body = bodyOnRay(o, d, bodies, Math.max(140, range + 70));
       if (body) return { ...leadAimPoint(from, body, leadSpeed), body, person: body.soldier ?? null, mode: 'tap' };
       return rayGroundPoint(o, d, range);
     }
@@ -1858,15 +1883,15 @@ function staffAim(magic, preview = false) {
       drag: dragging ? controllers.state.strikeAim : null,
       yaw: camYaw,
       speed: leadSpeed,
-      groundAt: (x, z) => game.topAt(x, z),
+      groundAt,
     });
   }
   if (magic.fall) return skillAim(null, range);
   raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
-  const body = bodyOnRay(o, d, bodies, range + 40);
+  const body = bodyOnRay(o, d, bodies, Math.max(140, range + 70));
   if (body) return { ...chestOf(body), body, person: body.soldier ?? null, mode: 'ray' };
-  if (!view.active) return rayGroundPoint(o, d, range);
+  if (!view.active || magic.blackhole) return rayGroundPoint(o, d, range);
   return { x: o.x + d.x * range, y: o.y + d.y * range, z: o.z + d.z * range, body: null, person: null, mode: 'ray' };
 }
 
@@ -1885,7 +1910,20 @@ function skillReach(id) {
   const pick = pickRank(id);
   return Math.min(SKILL_REACH, pick(a.range) ?? (a.kind === 'dash' ? pick(a.dist) : null) ?? SKILL_REACH);
 }
-// reach: how far out it may land, when no skill is held (the meteor rod's range).
+/**
+ * Resolves a ground/target aim coordinate for active skills and sky-fall rods (like Meteor Rod).
+ *
+ * How: Tests `bodyOnRay` first with extended aerial distance, and when aiming at terrain uses
+ * `rayTerrainPoint()` (which marches down to actual terrain height `game.topAt(x, z)` with binary
+ * search) followed by `nearestBodyToPoint()` snap within 1.35 tiles.
+ * Why: Replacing the old `(p.y - o.y) / d.y` plane math fixes the aerial aiming bug where clicking
+ * a horse or enemy below while flying caused Meteor Rod and skills to land beneath the player.
+ * Benefits: Exact ground and creature targeting from both ground level and high aerial flight.
+ *
+ * @param {object|null} [a=null] - Active skill hold state from `beginAim`, or `null` for rods.
+ * @param {number|null} [reachOver=null] - Optional range override (e.g. `meteor_rod.magic.range`).
+ * @returns {{ x: number, y?: number, z: number, dx: number, dz: number, body?: object|null, person?: object|null }} Aim point.
+ */
 function skillAim(a = null, reachOver = null) {
   const dx = Math.sin(playerModel.facing), dz = Math.cos(playerModel.facing);
   const reach = reachOver ?? (a ? skillReach(a.id) : SKILL_REACH), bodies = game.arrowTargets(aimedPerson());
@@ -1904,25 +1942,32 @@ function skillAim(a = null, reachOver = null) {
       if (d < bestD) [best, bestD] = [b, d];
     }
     if (best) [x, z] = clampTo(best.x, best.z);
-    return { x, z, dx: ux, dz: uz, person: best?.soldier ?? null };
+    return { x, z, dx: ux, dz: uz, body: best, person: best?.soldier ?? null };
   }
   if (touchMode && !view.active) {
     const body = assistTarget(p, playerModel.facing, bodies, reach);
-    if (body) return { x: body.x, z: body.z, dx, dz, person: body.soldier ?? null };
+    if (body) return { x: body.x, z: body.z, dx, dz, body, person: body.soldier ?? null };
     const ahead = Math.min(6, reach);
     return { x: p.x + dx * ahead, z: p.z + dz * ahead, dx, dz };
   }
   raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
-  const body = bodyOnRay(o, d, bodies);
-  let x, z;
-  if (body) [x, z] = [body.x, body.z];
-  else if (d.y < -0.01) {
-    const t = (p.y - o.y) / d.y;
-    [x, z] = [o.x + d.x * t, o.z + d.z * t];
-  } else [x, z] = [o.x + d.x * reach, o.z + d.z * reach];
+  let body = bodyOnRay(o, d, bodies, Math.max(140, reach + 70));
+  let x, y, z;
+  if (body) {
+    [x, y, z] = [body.x, body.y + (body.h ?? 1) * 0.35, body.z];
+  } else {
+    const pt = rayTerrainPoint(o, d, p, reach, (tx, tz) => game.topAt(tx, tz));
+    const snapped = pt.hitGround ? nearestBodyToPoint(pt, bodies, 1.35, p, reach) : null;
+    if (snapped) {
+      body = snapped;
+      [x, y, z] = [snapped.x, snapped.y + (snapped.h ?? 1) * 0.35, snapped.z];
+    } else {
+      [x, y, z] = [pt.x, pt.y, pt.z];
+    }
+  }
   [x, z] = clampTo(x, z);
-  return { x, z, dx, dz, person: body?.soldier ?? null };
+  return { x, y: y ?? game.topAt(x, z), z, dx, dz, body, person: body?.soldier ?? null };
 }
 
 // A skill held ready: { slot, id, code (the key held), pointerId, touch, sx, sy, dx, dy (drag), far
@@ -1981,29 +2026,48 @@ function updateSkillGuide() {
   const active = id && NODE[id]?.active;
   skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
   if (paused || panels.open || sheet.open || bigmap.open || journal.open) return void skillGuide.hide();
+  if (!active && game.actives?.descent && (game.actives.descent.phase === 'hover' || game.actives.descent.phase === 'leap')) {
+    const desc = game.actives.descent;
+    const aim = skillAim(null, desc.range ?? 36);
+    if (desc.phase === 'hover') game.actives.adjustHeroDescent(aim);
+    const tx = desc.tx, tz = desc.tz;
+    const d = Math.hypot(tx - p.x, tz - p.z) || 1;
+    skillGuide.show({
+      from: { x: p.x, y: playerY, z: p.z },
+      to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz },
+      ahead: { x: (tx - p.x) / d, z: (tz - p.z) / d },
+      shape: { mode: 'target', radius: desc.radius ?? 7.5 },
+      colour: 0xffd24a,
+      firstPerson: view.active,
+      clock,
+      reach: desc.range ?? 36,
+    });
+    return;
+  }
   if (!active) {
-    // In mobile third person with a magic staff equipped, show a live reticle & flight path
-    // whenever dragging the Attack button or locked onto an enemy in range.
-    const magic = touchMode && !view.active && !game.vehicle ? magicOf(game.held) : null;
-    if (!magic) return void skillGuide.hide();
-    const aim = staffAim(magic, true);
-    const dragging = controllers.state.strikeAim.dragging;
-    if (!dragging && !aim.body) return void skillGuide.hide();
+    // Show a live ground reticle for sky-fall rods (Meteor Rod) and Black Hole staves in desktop
+    // third person, and for all magic staves on mobile third person when dragging or locked on.
+    const heldMagic = !view.active && !game.vehicle ? magicOf(game.held) : null;
+    if (!heldMagic) return void skillGuide.hide();
+    if (!touchMode && !heldMagic.fall && !heldMagic.blackhole) return void skillGuide.hide();
+    const aim = staffAim(heldMagic, true);
+    const dragging = touchMode && controllers.state.strikeAim.dragging;
+    if (touchMode && !dragging && !aim.body) return void skillGuide.hide();
     if (dragging) playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
     const d = Math.hypot(aim.x - p.x, aim.z - p.z) || 1;
     const ax = (aim.x - p.x) / d, az = (aim.z - p.z) / d;
-    const shape = magic.fall
-      ? { mode: 'target', radius: magic.radius ?? 3 }
-      : { mode: 'bolt', length: magic.range ?? ASSIST_RANGE, radius: magic.radius ?? 0 };
+    const shape = heldMagic.fall || heldMagic.blackhole
+      ? { mode: 'target', radius: heldMagic.radius ?? 3 }
+      : { mode: 'bolt', length: heldMagic.range ?? ASSIST_RANGE, radius: heldMagic.radius ?? 0 };
     skillGuide.show({
       from: { x: p.x, y: playerY, z: p.z },
       to: { x: aim.x, y: game.topAt(aim.x, aim.z) + 0.06, z: aim.z },
       ahead: { x: ax, z: az },
       shape,
-      colour: STAFF_LOOK_COLOUR[magic.look] ?? 0xb37aff,
+      colour: STAFF_LOOK_COLOUR[heldMagic.look] ?? 0xb37aff,
       firstPerson: false,
       clock,
-      reach: magic.range ?? ASSIST_RANGE,
+      reach: heldMagic.range ?? ASSIST_RANGE,
     });
     return;
   }
@@ -2403,6 +2467,53 @@ let enchantVisualKey = null;
 
 chunks.update(p.x, p.z, 9);
 
+/**
+ * Synchronizes the weapon attack cursor (`#crosshair`) and target highlight across 3rd-person and 1st-person views.
+ *
+ * How: Updates `view.setWeaponHeld()` whenever a melee, ranged, or magic weapon is equipped (outside
+ * touch 3rd-person auto-aim), checks `isPointerOverGameField()` in 3rd-person view so `#crosshair`
+ * only displays over the open game canvas (never over HUD elements or outside the viewport),
+ * centers the reticle in 1st person or tracks `mouse` NDC in 3rd person, and toggles `.on-foe` when
+ * `aimHit()` rests on an attackable creature or hostile NPC.
+ * Why: Players holding a weapon in 3rd person need clear combat reticle feedback on the game field,
+ * while hovering HUD widgets (such as the bounty meter, minimap, hotbar, or character bars) must
+ * hide the crosshair and restore the themed UI cursor.
+ * Benefits:
+ * - Shows the attack crosshair strictly on the playable game field in 3rd-person view.
+ * - Restores the themed mouse cursor seamlessly whenever hovering any interactive or passive HUD element.
+ * - Reuses the per-frame cached `aimHit()` raycast for zero extra raycast cost.
+ *
+ * @param {boolean} blocked - True when a menu, panel, map, or dialog blocks gameplay.
+ * @returns {void}
+ */
+function syncAttackCursor(blocked) {
+  const showWeapon = armed() && !(touchMode && !view.active);
+  view.setWeaponHeld(showWeapon);
+  const onField = view.active
+    ? true
+    : isPointerOverGameField({
+        clientX: pointerPos.x,
+        clientY: pointerPos.y,
+        hasPointer: pointerPos.active,
+        canvas,
+        documentRef: document,
+      });
+  view.setPointerOnField(onField);
+  if (blocked || (!view.active && (!showWeapon || !onField))) {
+    crosshairEl.classList.remove('on-foe');
+    return;
+  }
+  if (view.active) {
+    crosshairEl.style.left = '';
+    crosshairEl.style.top = '';
+  } else {
+    crosshairEl.style.left = `${(mouse.x * 0.5 + 0.5) * 100}%`;
+    crosshairEl.style.top = `${(-mouse.y * 0.5 + 0.5) * 100}%`;
+  }
+  const hit = armed() ? aimHit() : null;
+  crosshairEl.classList.toggle('on-foe', !!hit && tapStrikes(hit));
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   frameNo++;
@@ -2410,12 +2521,14 @@ function frame(now) {
   if (resolution.frame(now - last)) applyGraphics();
   last = now;
   const activePanel = front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : sheet.open ? sheet.root : journal.open ? journal.root : null;
+  const modalOpen = !!activePanel || !!document.querySelector('dialog[open]');
   controllers.poll(dt, activePanel);
-  view.updateBlocked(!!activePanel);
+  view.updateBlocked(modalOpen);
   firstPersonItem.group.visible = view.active && !activePanel;
   // a conversation is over once its window (trade, guild or Elder: all dialog.trade) is gone
   if (game.villagers.talking && !document.querySelector('dialog.trade')) game.villagers.talking = null;
   if (!paused) step(dt);
+  syncAttackCursor(modalOpen);
   refreshWorldTip();
   if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show
   renderer.render(scene, camera);
@@ -2457,16 +2570,22 @@ function step(dt) {
   dx += controllers.state.x;
   dz += controllers.state.y;
   const moving = dx !== 0 || dz !== 0;
-  const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring; // aloft, the sprint key sinks
+  const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring;
+  const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
+  const gentleHeld = !panels.open && game.soaring && (keys.has(K.descend) || keys.has('ArrowDown'));
   const swimming = game.swimming;
   const riding = game.vehicle;
   playerModel.gliding = game.gliding;
-  playerModel.soaring = game.soaring;
+  playerModel.soaring = game.soaring || !!game.actives?.descent;
+  playerModel.sonicBoosting = game.sonicBoosting || game.actives?.descent?.phase === 'leap';
+  playerModel.soarDropping = game.soarDropping || game.actives?.descent?.phase === 'plunge';
+  playerModel.gracefulDescending = game.gracefulDescending;
+  playerModel.descending = game.soarDropping || game.actives?.descent?.phase === 'plunge' || (!game.soaring && !swimming && !riding && p.vy < -3 && !game.gliding);
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
     ? game.vehicleSpeed(riding)
     : game.soaring
-      ? 9 * game.speedScale * game.gearSpeed
+      ? 9 * game.speedScale * game.gearSpeed * game.sonicSpeedScale
       : game.gliding
         ? 7.5 * (game.hasEffect('glide') ? game.gearSpeed : 1)
         : (swimming ? 2.4 * game.swimSpeedScale : game.inWater ? 3.2 * game.swimSpeedScale : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
@@ -2500,8 +2619,14 @@ function step(dt) {
   // a rider sits facing where the mount faces (nose along (cos dir, -sin dir)), however it was steered
   else if (riding && VEHICLES[riding.kind]?.mount) playerModel.facing = (riding.dir ?? 0) + Math.PI / 2;
   const wasGrounded = p.vy === 0;
-  // in deep water the jump key swims up and the sprint key dives
-  game.physics(dt, !panels.open && (keys.has(K.jump) || controllers.state.jump), !panels.open && (keys.has(K.sprint) || controllers.state.dive));
+  // In deep water/sub Jump rises & Shift dives; while soaring, Alt/Down gently lands, Shift boosts, double-tap Space drop-slams
+  game.physics(
+    dt,
+    !panels.open && (keys.has(K.jump) || controllers.state.jump),
+    !panels.open && (controllers.state.dive || (!game.soaring && keys.has(K.sprint))),
+    boostHeld,
+    gentleHeld,
+  );
   const submerged = game.underwater; // diving, or below the surface in a submarine
   // In first person the world body is always hidden; enclosed vehicles also hide it in third person.
   const presentation = firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null);
@@ -2535,8 +2660,10 @@ function step(dt) {
       sfx('step');
     }
   }
-  if (moving && !riding && Math.random() < dt * 10) {
-    if (game.hasEffect('chillAura')) sparks.mote(p.x + (Math.random() - 0.5) * 0.6, playerY + 0.8 + Math.random() * 0.7, p.z + (Math.random() - 0.5) * 0.6, 0x9beeff, 0.35);
+  if ((moving || game.soarDropping) && !riding && Math.random() < dt * (game.sonicBoosting || game.soarDropping ? 36 : 10)) {
+    if (game.soarDropping) sparks.one('square', p.x + (Math.random() - 0.5) * 0.9, playerY + 0.4 + Math.random() * 0.8, p.z + (Math.random() - 0.5) * 0.9, game.hasEffect('fireWalk') ? 0xffb347 : 0xc8f6ff, { vy: 6 + Math.random() * 4, life: 0.25, size: 0.14 });
+    else if (game.sonicBoosting) sparks.one('square', p.x + (Math.random() - 0.5) * 0.8, playerY + 0.65 + Math.random() * 0.6, p.z + (Math.random() - 0.5) * 0.8, game.hasEffect('fireWalk') ? 0xffb347 : 0xdff6ff, { vy: 0.2, life: 0.18, size: 0.12 });
+    else if (game.hasEffect('chillAura')) sparks.mote(p.x + (Math.random() - 0.5) * 0.6, playerY + 0.8 + Math.random() * 0.7, p.z + (Math.random() - 0.5) * 0.6, 0x9beeff, 0.35);
     else if (game.hasEffect('light')) sparks.mote(p.x + (Math.random() - 0.5) * 0.5, playerY + 1.3 + Math.random() * 0.5, p.z + (Math.random() - 0.5) * 0.5, 0xffe885, 0.3);
   }
   if (p.winded && !wasWinded) sfx('winded');
@@ -2558,7 +2685,12 @@ function step(dt) {
   firstPersonItem.update(dt);
   const worn = game.armor.slots.map((s) => s?.id ?? '').join();
   const shownOutfitId = look.outfit ?? game.outfit?.id ?? '';
-  const fxKey = JSON.stringify(game.activeEffects);
+  const liveEffects = {
+    ...game.activeEffects,
+    waterWalk: game.elementalAllowed('waterWalk'),
+    fireWalk: game.elementalAllowed('fireWalk'),
+  };
+  const fxKey = JSON.stringify(liveEffects);
   const enhKey = [game.outfit?.e ?? '', ...game.armor.slots.map((s) => s?.e ?? '')].join(',');
   if (shownOutfitId !== outfitVisualKey) {
     outfitVisualKey = shownOutfitId;
@@ -2580,9 +2712,9 @@ function step(dt) {
     })));
     const full = game.setProgress.find((s) => s.complete)?.id ?? null;
     playerModel.setAura(full);
-    const wingColor = RANK_SET_OF[full]?.glow ?? (game.hasEffect('soar') ? 0xffa63a : null);
+    const wingColor = RANK_SET_OF[full]?.glow ?? (game.hasEffect('soar') ? (game.hasEffect('fireWalk') ? 0xffa63a : game.hasEffect('waterWalk') ? 0x52e3ff : 0xc8f4ff) : null);
     playerModel.setWings(wingColor);
-    playerModel.setClothingEffects(game.activeEffects);
+    playerModel.setClothingEffects(liveEffects);
     const glowColor = (game.outfit?.e && ENHANCEMENTS[game.outfit.e]?.color)
       ?? game.armor.slots.map((s) => (s?.e ? ENHANCEMENTS[s.e]?.color : null)).find((c) => c != null)
       ?? null;
@@ -2697,7 +2829,8 @@ function step(dt) {
 
   tapHold -= dt;
   target = panels.open ? null : currentTarget();
-  marker.visible = !!target?.reach;
+  const hideTileBox = armed() || (game.inCombat && !ITEMS[game.held?.id]?.lay);
+  marker.visible = !!target?.reach && !hideTileBox;
   if (marker.visible) {
     const tt = game.gen.tile(target.x, target.z);
     marker.position.set(target.x + 0.5, (tt.water && game.submerged ? tt.bed : game.baseAt(target.x, target.z)) + 0.04, target.z + 0.5);
@@ -2706,7 +2839,7 @@ function step(dt) {
   const aimed = target?.block, laying = !!aimed && !!ITEMS[game.held?.id]?.lay;
   const torching = !!aimed && game.held?.id === 'torch' && game.torchSpot(aimed);
   const digging = !!aimed && !laying && !torching && game.minesGround(aimed);
-  blockMarker.visible = laying || digging || !!torching;
+  blockMarker.visible = !hideTileBox && (laying || digging || !!torching);
   if (torching) {
     // where the torch would stand or hang
     blockMarker.position.set(torching.x + 0.5, torching.y + 0.75, torching.z + 0.5);
@@ -2744,9 +2877,19 @@ function step(dt) {
   }
   const wantUse = (lmb || clicked || controllers.state.strike) && !panels.open && !bigmap.open && !sheet.open && !journal.open && !front.open;
   if (swingCooldown <= 0) clicked = false;
+  // Part 2 of Hero Descent: clicking while paused high above confirms the plunge onto the adjusted target.
+  if (game.actives?.descent?.phase === 'hover' && wantUse && swingCooldown <= 0) {
+    const aim = skillAim(null, game.actives.descent.range ?? 36);
+    if (game.actives.confirmHeroDescent(aim)) {
+      playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
+      swingCooldown = 0.25;
+      clicked = false;
+    }
+  }
+  const descentBusy = !!game.actives?.descent;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
-  const ranged = rangedOf(game.held);
+  const ranged = !descentBusy && rangedOf(game.held);
   if (ranged) {
     const full = ranged.reload ? 1 : readyTime(game.held);
     if (ranged.reload) {
@@ -2784,7 +2927,7 @@ function step(dt) {
     firstPersonItem.setDraw(0);
   }
   // A magic staff or scepter in hand: click or hold LMB (or touch Attack / drag-aim) to cast long-range magic.
-  const magic = magicOf(game.held);
+  const magic = !descentBusy && magicOf(game.held);
   if (magic && wantUse && swingCooldown <= 0 && !riding && game.canShoot) {
     const aim = staffAim(magic);
     if (game.castWeapon(aim)) {
@@ -2817,7 +2960,7 @@ function step(dt) {
       hud.refresh(); // the cooldown just set keeps this click from also swinging at something
     }
   }
-  const foe = wantUse && !ranged && !magic && swingCooldown <= 0 && !riding ? pickFoe() : null;
+  const foe = wantUse && !descentBusy && !ranged && !magic && swingCooldown <= 0 && !riding ? pickFoe() : null;
   if (foe) {
     swingCooldown = game.swingTime;
     hitColor = 0x6b4f9a;
@@ -2856,7 +2999,7 @@ function step(dt) {
       firstPersonItem.startSwing('attack', game.swingTime);
     }
     pendingSwingKind = null;
-  } else if (wantUse && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
+  } else if (wantUse && !descentBusy && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
     swingCooldown = game.swingTime;
     const obj = target.level ? game.world.getAt(target.x, target.z, target.level) : game.world.get(target.x, target.z);
     hitColor = obj ? colorFor(obj.t) : 0xffffff;
@@ -2973,7 +3116,14 @@ function step(dt) {
   // while building, the hint names the storey being built on, and touch gets its layer buttons
   const building = holdingBuildable(), label = targetLabel();
   const quiet = touchMode || panels.open, hintTool = quiet ? '' : toolVerb(), hintUse = quiet ? '' : useVerb();
-  hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(game.buildLevel) : '', rotate: canTurn() ? keyName(K.rotate) : '' });
+  const flightExtra = game.actives?.descent?.phase === 'hover'
+    ? `Hero Descent paused above · Aim target & Click / ${keyName(K.jump)} / Skill to Slam!`
+    : game.soaring
+      ? (game.sonicBoosting
+        ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
+        : `Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Drop Slam · Hold ${keyName(K.sprint)}: Sonic Boost (${game.sonicBoost.time.toFixed(0)}s)`)
+      : '';
+  hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(game.buildLevel) : flightExtra, rotate: canTurn() ? keyName(K.rotate) : '' });
   for (const b of layerButtons) if (b.hidden === building) b.hidden = !building;
   // the Skills button waits for an active on the bar, and the pad swaps back if the last one is taken off
   const hasSkills = game.progress.bar.some(Boolean);

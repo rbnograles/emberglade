@@ -1,17 +1,20 @@
 /**
- * Region progression tiers, level bands, level caps, and soft XP taper rules for the 12 biomes of Emberglade.
+ * Region progression tiers, non-overlapping country level bands, strict level guarding, and soft XP
+ * taper rules for the 12 countries/biomes of Emberglade.
  *
- * How: Defines `REGIONS` (keyed by biome id) and `REGION_ORDER` (ordered from the gentlest starter region
- * Green Meadow Lv 1-50 up to Volcano Lv 860-940), along with pure helper functions `regionOf()`,
- * `regionCap()`, `regionBandText()`, `allowsTerritoryLevel()`, and `regionXpScale()`.
- * Why: Previously all 12 biomes mixed low-level mobs with Lv 150-250 Legendaries, Lv 500-940 Twelve guardians,
- * and random Lv 980-1000 Abomination/Titan territories, creating an unfair progression wall right after the
- * 3-day prologue. Giving every region an explicit level band and cap establishes a clear world progression ladder.
+ * How: Defines `REGIONS` (keyed by biome id) and `REGION_ORDER` ordered from the **Level 1–35
+ * Starter Country** (`meadow`) through **Volcano** (`Lv 881–940`). Provides pure guard helpers:
+ * `regionOf()`, `regionCap()`, `regionMin()`, `clampLevelToRegion()`, `regionBandText()`,
+ * `allowsTerritoryLevel()`, and `regionXpScale()`.
+ * Why: Every player begins in the Lv 1–35 Starter Country (`meadow`), and every country on the
+ * World Map strictly guards its mob levels to `[min, cap]` so Level 1 monsters NEVER spawn inside a
+ * Level 250+ country and high-level monsters NEVER leak into the Level 1–35 starting country.
  * Benefits:
- * - Players can safely explore and progress region by region from Lv 1 all the way to Lv 940+.
- * - Players can still out-level regions and feel overpowered without hard stat nerfs, while soft XP tapering
- *   above `cap + XP_GRACE_LEVELS` gently encourages venturing into higher-tier regions.
- * - Single pure data module shared across creature definitions, territory spawning, XP rewards, HUD, and Journal.
+ * - Zero Lv 1 mobs in Lv 231–310 (`sand`) or higher tagged map countries.
+ * - Clean, non-overlapping progression ladder from Lv 1–35 up to Lv 881–940 (+ Lv 950–1000 endgame apex).
+ * - Single pure data module shared across spawning, territories, raids, BigMap tags, HUD, and Journal.
+ *
+ * @module world/regions
  */
 
 export const REGION_ORDER = Object.freeze([
@@ -38,61 +41,73 @@ export const XP_TAPER_SPAN = 150;
 export const XP_TAPER_FLOOR = 0.25;
 
 /**
- * Canonical progression metadata for every biome region:
- * - `min`: recommended entry level for the region
- * - `cap`: maximum level of regular creatures, territories, and the region's Twelve guardian
+ * Canonical progression metadata for every country/biome region:
+ * - `min`: strict minimum mob level in this country (no lower-level mobs may spawn here)
+ * - `cap`: strict maximum level of regular creatures, territories, and the country's Twelve guardian
  * - `tier`: human-readable difficulty tier label
- * - `guardian`: id of the Twelve guardian anchored to this region
- * - `abomination`: whether endgame Abomination/Absolute wanderer territories may spawn here
+ * - `guardian`: id of the Twelve guardian anchored to this country
+ * - `abomination`: whether endgame Abomination/Absolute apex territories (Lv 950–1000) may spawn here
  */
 export const REGIONS = Object.freeze({
-  meadow: Object.freeze({ id: 'meadow', order: 1, min: 1, cap: 50, tier: 'Starter', guardian: 'griffin', abomination: false }),
-  blossom: Object.freeze({ id: 'blossom', order: 2, min: 40, cap: 100, tier: 'Early', guardian: 'kitsune', abomination: false }),
-  autumn: Object.freeze({ id: 'autumn', order: 3, min: 90, cap: 160, tier: 'Early-Mid', guardian: 'leshy', abomination: false }),
-  pine: Object.freeze({ id: 'pine', order: 4, min: 150, cap: 230, tier: 'Mid', guardian: 'troll', abomination: false }),
-  sand: Object.freeze({ id: 'sand', order: 5, min: 220, cap: 310, tier: 'Mid', guardian: 'sphinx', abomination: false }),
-  canyon: Object.freeze({ id: 'canyon', order: 6, min: 300, cap: 400, tier: 'Mid-High', guardian: 'minotaur', abomination: false }),
-  mountain: Object.freeze({ id: 'mountain', order: 7, min: 390, cap: 500, tier: 'High', guardian: 'cyclops', abomination: false }),
-  ocean: Object.freeze({ id: 'ocean', order: 8, min: 480, cap: 600, tier: 'High', guardian: 'kraken', abomination: false }),
-  snow: Object.freeze({ id: 'snow', order: 9, min: 580, cap: 700, tier: 'Late', guardian: 'jotun', abomination: false }),
-  winter: Object.freeze({ id: 'winter', order: 10, min: 680, cap: 800, tier: 'Late', guardian: 'mammoth', abomination: false }),
-  ash: Object.freeze({ id: 'ash', order: 11, min: 780, cap: 880, tier: 'Endgame', guardian: 'cerberus', abomination: true }),
-  volcano: Object.freeze({ id: 'volcano', order: 12, min: 860, cap: 940, tier: 'Endgame', guardian: 'dragon', abomination: true }),
+  meadow: Object.freeze({ id: 'meadow', order: 1, min: 1, cap: 35, tier: 'Starter', guardian: 'griffin', abomination: false }),
+  blossom: Object.freeze({ id: 'blossom', order: 2, min: 36, cap: 95, tier: 'Early', guardian: 'kitsune', abomination: false }),
+  autumn: Object.freeze({ id: 'autumn', order: 3, min: 96, cap: 160, tier: 'Early-Mid', guardian: 'leshy', abomination: false }),
+  pine: Object.freeze({ id: 'pine', order: 4, min: 161, cap: 230, tier: 'Mid', guardian: 'troll', abomination: false }),
+  sand: Object.freeze({ id: 'sand', order: 5, min: 231, cap: 310, tier: 'Mid', guardian: 'sphinx', abomination: false }),
+  canyon: Object.freeze({ id: 'canyon', order: 6, min: 311, cap: 400, tier: 'Mid-High', guardian: 'minotaur', abomination: false }),
+  mountain: Object.freeze({ id: 'mountain', order: 7, min: 401, cap: 500, tier: 'High', guardian: 'cyclops', abomination: false }),
+  ocean: Object.freeze({ id: 'ocean', order: 8, min: 501, cap: 600, tier: 'High', guardian: 'kraken', abomination: false }),
+  snow: Object.freeze({ id: 'snow', order: 9, min: 601, cap: 700, tier: 'Late', guardian: 'jotun', abomination: false }),
+  winter: Object.freeze({ id: 'winter', order: 10, min: 701, cap: 800, tier: 'Late', guardian: 'mammoth', abomination: false }),
+  ash: Object.freeze({ id: 'ash', order: 11, min: 801, cap: 880, tier: 'Endgame', guardian: 'cerberus', abomination: true }),
+  volcano: Object.freeze({ id: 'volcano', order: 12, min: 881, cap: 940, tier: 'Endgame', guardian: 'dragon', abomination: true }),
 });
 
 /**
- * Returns the region progression record for a biome id, defaulting to Green Meadow if unknown.
+ * Returns the region progression record for a biome id, defaulting to Green Meadow (Lv 1–35).
  *
- * How: Performs a direct lookup in `REGIONS` keyed by `biome`, falling back to `REGIONS.meadow`.
- * Why: Prevents undefined crashes if a modded or fallback biome string is passed by UI or worldgen code.
- * Benefits:
- * - Safe, allocation-free lookup across combat, territories, and HUD formatting.
- *
- * @param {string} biome - Biome identifier (e.g., `'meadow'`, `'volcano'`).
- * @returns {{ id: string, order: number, min: number, cap: number, tier: string, guardian: string, abomination: boolean }} Region descriptor.
+ * @param {string} biome - Biome identifier (e.g., `'meadow'`, `'sand'`, `'volcano'`).
+ * @returns {{ id: string, order: number, min: number, cap: number, tier: string, guardian: string, abomination: boolean }}
  */
 export const regionOf = (biome) => REGIONS[biome] ?? REGIONS.meadow;
 
 /**
- * Returns the level cap of a biome region.
- *
- * How: Reads `regionOf(biome).cap`.
- * Why: Gives callers a concise accessor for region enemy and territory level ceilings.
- * Benefits:
- * - Guarantees uniform cap enforcement across spawning and UI indicators.
+ * Returns the strict minimum mob level of a country/biome region.
  *
  * @param {string} biome - Biome identifier.
- * @returns {number} Region level cap.
+ * @returns {number} Country minimum level.
+ */
+export const regionMin = (biome) => regionOf(biome).min;
+
+/**
+ * Returns the strict level cap of a country/biome region.
+ *
+ * @param {string} biome - Biome identifier.
+ * @returns {number} Country level cap.
  */
 export const regionCap = (biome) => regionOf(biome).cap;
 
 /**
- * Formats a concise display label for a region's level band (e.g., `'Lv 1–50'`).
+ * Strictly guards (clamps) any candidate creature level into the country's `[min, cap]` band.
  *
- * How: Reads `min` and `cap` from `regionOf(biome)` and formats them with an en-dash.
- * Why: Keeps HUD badges, Journal cards, and map hints visually consistent.
+ * How: Clamps `Math.round(level)` between `regionOf(biome).min` and `regionOf(biome).cap`.
+ * Why: Guarantees no Level 1 mob ever slips into a Lv 231–310 or Lv 401–500 area, and no Lv 250
+ * mob leaks into the Lv 1–35 Starter Country.
  * Benefits:
- * - Immediately communicates region danger and progression order to players.
+ * - Single uniform guard shared across ambient, cave, sea, wanderer, and denizen spawners.
+ *
+ * @param {string} biome - Biome identifier where the mob is spawning.
+ * @param {number} level - Candidate level.
+ * @returns {number} Guarded level guaranteed to satisfy `min <= result <= cap`.
+ */
+export function clampLevelToRegion(biome, level) {
+  const r = regionOf(biome);
+  const lv = Number.isFinite(level) ? Math.round(level) : r.min;
+  return Math.max(r.min, Math.min(r.cap, lv));
+}
+
+/**
+ * Formats a concise display label for a region's level band (e.g., `'Lv 1–35'`, `'Lv 231–310'`).
  *
  * @param {string} biome - Biome identifier.
  * @returns {string} Human-readable level range string.
@@ -103,37 +118,28 @@ export const regionBandText = (biome) => {
 };
 
 /**
- * Checks whether a creature of `level` is allowed to spawn as a territory resident inside `biome`.
+ * Checks whether a territory creature of `level` is allowed to reside inside `biome`.
  *
- * How: Compares `level` against `regionOf(biome).cap`, with an explicit allowance for endgame
- * Abomination/Absolute apex threats (`level >= 950`) only in endgame regions where `abomination` is true
- * (or when `allowApex` is true for endgame regions).
- * Why: Stops Lv 150 Hydras, Lv 980 Behemoths, and Lv 1000 Unmade Titans from spawning inside starter
- * regions like Green Meadow or Blossom Grove while keeping them present in endgame Ashlands & Volcanoes.
+ * How: Enforces BOTH the lower and upper country bounds (`level >= r.min && level <= r.cap`), with
+ * an explicit endgame allowance for Abomination/Absolute apex threats (`level >= 950`) strictly in
+ * endgame regions (`ash`, `volcano`) where `r.abomination === true`.
+ * Why: Prevents low-level creatures (e.g. Lv 150 Hydra) from spawning in Lv 881–940 Volcanoes AND
+ * prevents high-level bosses from invading the Lv 1–35 Starter Country.
  * Benefits:
- * - Preserves region level integrity across the entire world map.
- * - Keeps endgame Abomination and Titan territories thrilling and discoverable in high-level biomes.
+ * - 100% level-guarded territory placement matching every country's World Map tag.
  *
  * @param {string} biome - Biome identifier where the territory sits.
  * @param {number} level - Creature's canonical combat level.
- * @returns {boolean} True when the creature fits within the region's level cap rules.
+ * @returns {boolean} True when the creature fits strictly inside the country's level band.
  */
 export function allowsTerritoryLevel(biome, level) {
   const r = regionOf(biome);
-  if (level <= r.cap) return true;
+  if (level >= r.min && level <= r.cap) return true;
   return r.abomination && level >= 950;
 }
 
 /**
  * Computes the soft XP multiplier for defeating a regular creature in `biome` at `playerLevel`.
- *
- * How: Returns `1` while `playerLevel <= regionCap(biome) + XP_GRACE_LEVELS`. Beyond that grace window,
- * linearly reduces the multiplier across `XP_TAPER_SPAN` levels down to `XP_TAPER_FLOOR` (0.25).
- * Why: Lets players out-level regions and enjoy feeling overpowered without ever zeroing out rewards,
- * while gently encouraging exploration into higher-level regions for optimal XP gain.
- * Benefits:
- * - Prevents trivial Lv 1–50 farming from replacing real world exploration.
- * - Never punishes combat stats or quest/boss milestone XP.
  *
  * @param {number} playerLevel - Current player level (1–1000).
  * @param {string} biome - Biome id where the creature was defeated.

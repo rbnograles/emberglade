@@ -577,6 +577,76 @@ export const QUESTLINES = Object.freeze([
       },
     ],
   },
+  /**
+   * Invocation Questline: Path of the Unbound Will.
+   *
+   * How: Six escalating trials of battle, Haki mastery, and sovereign feats that unlock each of the
+   * six Haki & anime Invocation arts (`observation_haki`, `armament_haki`, `conquerors_haki`,
+   * `flash_step`, `dimensional_cleave`, `divine_departure`).
+   * Why: Makes Haki and sovereign anime Invocations earned through an authentic warrior's questline
+   * instead of un-gated point spending, while separating elemental & space area arts into Elemental & Space.
+   * Benefits:
+   * - Claiming each step immediately unlocks that Invocation at Rank 1 and slots it onto the skill bar.
+   */
+  {
+    id: 'invocations',
+    name: 'Path of the Unbound Will',
+    colour: '#ff4d6d',
+    summary: 'Awaken Haki and sovereign anime Invocation arts through combat trials and willpower.',
+    steps: [
+      {
+        id: 'invocations_1',
+        title: 'Sense the Unseen',
+        text: 'Defeat 8 hostile creatures or reach Level 10 to awaken Observation Haki',
+        target: 1,
+        measure: (g, c) => ((c['slay:any'] ?? 0) >= 8 || Object.values(g.journal?.slain ?? {}).reduce((a, b) => a + b, 0) >= 8 || (g.progress?.level ?? 1) >= 10 ? 1 : 0),
+        reward: { xpLevels: 1.5, coins: 120, statPoints: 3, invocation: 'observation_haki' },
+      },
+      {
+        id: 'invocations_2',
+        title: 'Iron Will, Iron Body',
+        text: 'Defeat 3 Rare-tier or stronger creatures or reach Level 25 to awaken Armament Haki',
+        target: 1,
+        measure: (g, c) => ((c['slay:rare'] ?? 0) >= 3 || (g.progress?.level ?? 1) >= 25 ? 1 : 0),
+        reward: { xpLevels: 2, coins: 300, statPoints: 4, skillPoints: 2, invocation: 'armament_haki' },
+      },
+      {
+        id: 'invocations_3',
+        title: 'King\'s Disposition',
+        text: 'Defeat a Unique-tier or stronger creature or reach Level 50 to awaken Conqueror\'s Haki',
+        target: 1,
+        measure: (g, c) => ((c['slay:unique'] ?? 0) >= 1 || (g.progress?.level ?? 1) >= 50 ? 1 : 0),
+        reward: { xpLevels: 2.5, coins: 700, statPoints: 6, skillPoints: 3, invocation: 'conquerors_haki' },
+      },
+      {
+        id: 'invocations_4',
+        title: 'Shunpo: Step Beyond Sight',
+        text: 'Reach Level 75 and defeat 20 creatures, or defeat a Legendary creature to master Flash Step',
+        target: 1,
+        measure: (g, c) => {
+          const kills = Math.max(c['slay:any'] ?? 0, Object.values(g.journal?.slain ?? {}).reduce((a, b) => a + b, 0));
+          return ((g.progress?.level ?? 1) >= 75 && kills >= 20) || (c['slay:legendary'] ?? 0) >= 1 ? 1 : 0;
+        },
+        reward: { xpLevels: 3, coins: 1500, statPoints: 8, skillPoints: 3, invocation: 'flash_step' },
+      },
+      {
+        id: 'invocations_5',
+        title: 'Blade That Parts Space',
+        text: 'Claim 2 Seals of the Twelve or defeat 3 Legendary-tier or stronger creatures for Dimensional Cleave',
+        target: 1,
+        measure: (g, c) => ((g.twelve?.taken?.length ?? 0) >= 2 || (c['slay:legendary'] ?? 0) >= 3 ? 1 : 0),
+        reward: { xpLevels: 4, coins: 3500, statPoints: 10, skillPoints: 4, invocation: 'dimensional_cleave' },
+      },
+      {
+        id: 'invocations_6',
+        title: 'Sovereign\'s Departure',
+        text: 'Claim 5 Seals of the Twelve or defeat a Mythical-tier or stronger creature for Divine Departure',
+        target: 1,
+        measure: (g, c) => ((g.twelve?.taken?.length ?? 0) >= 5 || (c['slay:mythical'] ?? 0) >= 1 ? 1 : 0),
+        reward: { xpLevels: 5.5, coins: 8000, statPoints: 16, skillPoints: 6, invocation: 'divine_departure' },
+      },
+    ],
+  },
 ]);
 
 export const QUESTLINE_BY_ID = Object.freeze(Object.fromEntries(QUESTLINES.map((q) => [q.id, q])));
@@ -600,6 +670,7 @@ export function rewardSummary(reward) {
   if (reward.statPoints) parts.push(`+${reward.statPoints} stat pts`);
   if (reward.skillPoints) parts.push(`+${reward.skillPoints} skill pts`);
   if (reward.art && NODE[reward.art]) parts.push(`Skill: ${NODE[reward.art].name}`);
+  if (reward.invocation && NODE[reward.invocation]) parts.push(`Invocation: ${NODE[reward.invocation].name}`);
   if (reward.title && TITLES[reward.title]) parts.push(`Title: ${TITLES[reward.title].name}`);
   if (reward.items?.length) {
     for (const [id, n] of reward.items) if (ITEMS[id]) parts.push(`+${n} ${ITEMS[id].name}`);
@@ -629,15 +700,19 @@ export class Questlines {
     this.counts = Object.fromEntries(Object.entries(s.counts && typeof s.counts === 'object' ? s.counts : {}).filter(([, n]) => Number.isFinite(n) && n >= 0));
     this.notified = new Set(Array.isArray(s.notified) ? s.notified.filter((id) => typeof id === 'string') : []);
     this.arts = new Set(Array.isArray(s.arts) ? s.arts.filter((id) => NODE[id]?.questArt) : []);
-    // Ensure any already-completed steps' arts are present in `arts`
+    this.invocations = new Set(Array.isArray(s.invocations) ? s.invocations.filter((id) => NODE[id]?.invocationQuest) : []);
+    // Ensure any already-completed steps' arts & invocations are present
     for (const q of QUESTLINES) {
       for (let i = 0; i < this.stage[q.id]; i++) {
         const art = q.steps[i]?.reward?.art;
         if (art && NODE[art]) this.arts.add(art);
+        const inv = q.steps[i]?.reward?.invocation;
+        if (inv && NODE[inv]) this.invocations.add(inv);
       }
     }
     this.pinned = QUESTLINE_BY_ID[s.pinned] ? s.pinned : QUESTLINES[0].id;
     this.game.progress?.setQuestArts(this.arts);
+    this.game.progress?.setUnlockedInvocations(this.invocations);
   }
 
   /**
@@ -793,6 +868,7 @@ export class Questlines {
     if (idx >= TIERS.indexOf('rare')) this.counts['slay:rare'] = (this.counts['slay:rare'] ?? 0) + 1;
     if (idx >= TIERS.indexOf('unique')) this.counts['slay:unique'] = (this.counts['slay:unique'] ?? 0) + 1;
     if (idx >= TIERS.indexOf('legendary')) this.counts['slay:legendary'] = (this.counts['slay:legendary'] ?? 0) + 1;
+    if (idx >= TIERS.indexOf('mythical')) this.counts['slay:mythical'] = (this.counts['slay:mythical'] ?? 0) + 1;
     if (idx >= TIERS.indexOf('abomination')) this.counts['slay:abomination'] = (this.counts['slay:abomination'] ?? 0) + 1;
     this.check();
   }
@@ -923,6 +999,11 @@ export class Questlines {
       g.progress.setQuestArts(this.arts);
       g.progress.toBar(r.art);
     }
+    if (r.invocation && NODE[r.invocation]) {
+      this.invocations.add(r.invocation);
+      g.progress.setUnlockedInvocations(this.invocations);
+      g.progress.toBar(r.invocation);
+    }
     if (r.title && TITLES[r.title] && g.titles) {
       g.titles.unlock(r.title);
       // Auto-equip story authority titles (Hero, King, Savior) if space is available so commands activate immediately
@@ -1052,6 +1133,7 @@ export class Questlines {
       counts: { ...this.counts },
       notified: [...this.notified],
       arts: [...this.arts],
+      invocations: [...this.invocations],
       pinned: this.pinned,
     };
   }

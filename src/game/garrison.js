@@ -57,13 +57,16 @@ export function rankLevel(rank, might, jitter = 0.5) {
 // watch the yard, the inner side of the outer gate, and the wards of the outer castle.
 // A post with something built on it is left out.
 export function garrisonPosts(st) {
-  const { dx: cx, dz: cz } = st.court;
+  const { dx: cx, dz: cz, gateOffsetZ = 45 } = st.court;
+  const gateGuardZ = cz + Math.max(18, gateOffsetZ - 6);
+  const wardRing = Math.min(48, Math.max(22, Math.round(gateOffsetZ * 0.45)));
   const posts = [
     [-2, 9, 'knight'], [2, 9, 'knight'], [0, 0, 'elite'], // where the guards have always stood
     [0, -4, 'king'], [-2, -3, 'elite'], [2, -3, 'elite'],
     [-7, 0, 'soldier'], [7, 0, 'soldier'], [-7, 10, 'soldier'], [7, 10, 'soldier'],
-    [cx - 2, cz + 39, 'soldier'], [cx + 2, cz + 39, 'soldier'],
-    [cx - 22, cz + 22, 'soldier'], [cx + 22, cz + 22, 'soldier'], [cx - 22, cz - 22, 'soldier'], [cx + 22, cz - 22, 'soldier'],
+    [cx - 2, gateGuardZ, 'soldier'], [cx + 2, gateGuardZ, 'soldier'],
+    [cx - wardRing, cz + wardRing, 'soldier'], [cx + wardRing, cz + wardRing, 'soldier'],
+    [cx - wardRing, cz - wardRing, 'soldier'], [cx + wardRing, cz - wardRing, 'soldier'],
   ];
   return posts.filter(([dx, dz]) => {
     const c = st.cells.get(dx + ',' + dz);

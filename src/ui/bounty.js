@@ -24,12 +24,12 @@
  *
  * @module ui/bounty
  */
-import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT } from '../game/law.js';
+import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT, TILES_PER_HELMET } from '../game/law.js';
 import { bearing } from '../game/quests.js';
 import { PARDON_MIN_LEVEL } from '../game/questlines.js';
 import { ITEMS, ARMOR_SLOTS } from '../game/items.js';
 import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET } from '../game/armour.js';
-import { ARCHETYPES, STRENGTHS, WEAKNESSES, HUNTER_SKILLS, scaleHunterStats, rollHunterLoot } from '../game/mercenaries.js';
+import { ARCHETYPES, STRENGTHS, WEAKNESSES, HUNTER_SKILLS, scaleHunterStats, scaleStatsForLevel, rollHunterLoot } from '../game/mercenaries.js';
 import { EXILE_CITY_NAME, inExileSanctuary } from '../world/exile-city.js';
 import { heldGripKind } from '../render/characters.js';
 import { PREVIEW_WIDTH, PREVIEW_HEIGHT, DEFAULT_FIGURE_YAW, renderFigureToCanvas } from '../render/figure-preview.js';
@@ -800,22 +800,37 @@ export function openBounty(game, onChanged = null) {
     out.push(topBar);
 
     // ---- Unified Slim Bounty Meter & Great Exile Pardon City of Velaris Ribbon ----
-    const ribbon = el('section', 'od-status-ribbon' + (law.isExtreme ? ' extreme' : bounty > 0 ? ' active' : '') + (inVelaris ? ' in-velaris' : ''));
+    const tileProg = law.bountyTileProgress ?? { filled: 0, total: TILES_PER_HELMET, tiles: 0 };
+    const activePursuers = mercs.bountyActive?.length ?? mercs.active.length;
+    const ribbon = el('section', 'od-status-ribbon' + (law.isExtreme ? ' extreme' : bounty > 0 ? ' active' : tileProg.tiles > 0 ? ' warming' : '') + (inVelaris ? ' in-velaris' : ''));
+    const meterWrap = el('div', 'od-bounty-meter');
     const helms = el('div', 'bounty-helms');
     for (let i = 1; i <= MAX_BOUNTY; i++) helms.append(helmetIcon(i <= bounty, i >= EXTREME_AT));
+    const tileBar = el('div', 'od-wanted-tiles');
+    tileBar.title = `${tileProg.filled}/${tileProg.total} wanted tiles toward next Red Helmet`;
+    for (let t = 0; t < tileProg.total; t++) {
+      tileBar.append(el('span', 'od-wanted-tile' + (t < tileProg.filled ? ' on' : '') + (law.isExtreme ? ' extreme' : '')));
+    }
+    tileBar.append(el('small', 'od-wanted-count', bounty >= MAX_BOUNTY ? 'MAX' : `${tileProg.filled}/${tileProg.total}`));
+    meterWrap.append(helms, tileBar);
 
     const ribInfo = el('div', 'od-ribbon-info');
     if (bounty > 0) {
       ribInfo.append(
-        el('b', '', `Bounty Lv ${bounty}/${MAX_BOUNTY} — ${meta.label} · ${mercs.active.length} Hunter${mercs.active.length === 1 ? '' : 's'} Pursuing`),
+        el('b', '', `Bounty Lv ${bounty}/${MAX_BOUNTY} — ${meta.label} · ${activePursuers} Hunter${activePursuers === 1 ? '' : 's'} Pursuing from Across the Globe`),
         el('small', '', law.isExtreme
           ? `Extreme Penalties: ${meta.penaltyText}`
-          : 'Hunters pursue across land, sea, and sky (spears, arrows, wands & anti-air skills).')
+          : '4 tiles = 1 Red Helmet · 3 Helmets: 3 hunters · 4: 6 · 5: 12 · 8: ALL regardless of level.')
+      );
+    } else if (tileProg.tiles > 0) {
+      ribInfo.append(
+        el('b', '', `Wanted Bar: ${tileProg.filled}/${tileProg.total} Tiles Toward Helmet 1`),
+        el('small', '', 'Fill 4 tiles to ignite 1 Red Helmet. Mercenaries roam across the globe hunting creatures to level up.')
       );
     } else {
       ribInfo.append(
         el('b', '', 'No Active Bounty — Realm at Peace'),
-        el('small', '', 'Commit crimes to draw hunters, or defeat Bosses & speak to Hesper, Elders, and Morvain to lift the Fog of War.')
+        el('small', '', '4 wanted tiles = 1 Red Helmet · 3 Helmets: 3 hunters · 4: 6 · 5: 12 · 8: ALL Mercenaries hunt regardless of level.')
       );
     }
 
@@ -850,7 +865,7 @@ export function openBounty(game, onChanged = null) {
         ribAct.append(el('span', 'od-ransom-note', `Ransom: ${big(law.exileRansom)}c · Travel to Velaris to Pay`));
       }
     }
-    ribbon.append(helms, ribInfo, ribAct);
+    ribbon.append(meterWrap, ribInfo, ribAct);
     out.push(ribbon);
 
     // ---- Main Full-Screen Body ----
@@ -873,7 +888,7 @@ export function openBounty(game, onChanged = null) {
         const isDefeated = !isPlayer && mercs.defeated.has(slot.id);
         const isHunting = !!live;
         const isSelected = slot.id === selectedId;
-        const stats = !isPlayer ? (live ?? scaleHunterStats(slot, game.progress?.level ?? 1, Math.max(1, bounty))) : null;
+        const stats = !isPlayer ? (live ?? (Number.isFinite(h.lv) ? scaleStatsForLevel(h, h.lv) : scaleHunterStats(slot, game.progress?.level ?? 1, Math.max(1, bounty)))) : null;
 
         const card = el('button', `od-slot${isSelected ? ' selected' : ''}${!revealed ? ' fogged' : ''}${isHunting ? ' hunting' : ''}${isDefeated ? ' defeated' : ''}${isPlayer ? ' player' : ''}`);
         card.type = 'button';
@@ -1076,7 +1091,7 @@ export function openBounty(game, onChanged = null) {
             const arch = ARCHETYPES[h.archetype] ?? ARCHETYPES.vanguard;
             const str = STRENGTHS[h.strength];
             const wk = WEAKNESSES[h.weakness];
-            const stats = live ?? scaleHunterStats(h, game.progress?.level ?? 1, Math.max(1, bounty));
+            const stats = live ?? (Number.isFinite(h.lv) ? scaleStatsForLevel(h, h.lv) : scaleHunterStats(h, game.progress?.level ?? 1, Math.max(1, bounty)));
             const weaponName = ITEMS[h.weapon]?.name ?? h.weapon;
             const headLine = el('div', 'od-insp-head');
             const titleSpan = el('span', 'bh-title', `« ${h.title} »`);
@@ -1086,12 +1101,14 @@ export function openBounty(game, onChanged = null) {
               el('strong', '', `${h.shortName} · Lv ${stats.lv}`),
               titleSpan
             );
+            const dist = Math.round(Math.hypot((h.x ?? 0) - game.player.x, (h.z ?? 0) - game.player.z));
+            const dir = bearingText(game.player.x, game.player.z, h.x ?? 0, h.z ?? 0);
             if (live) {
-              const dist = Math.round(Math.hypot(live.x - game.player.x, live.z - game.player.z));
-              const dir = bearingText(game.player.x, game.player.z, live.x, live.z);
               headLine.append(el('span', 'bh-dist', `⚔ HUNTING · ${dist} m ${dir}`));
             } else if (mercs.defeated.has(h.id)) {
               headLine.append(el('span', 'bh-status', 'DEFEATED ✓'));
+            } else if (Number.isFinite(h.x) && Number.isFinite(h.z)) {
+              headLine.append(el('span', 'bh-status', `${h.activity ?? 'Hunting creatures'} · ${dist} m ${dir}`));
             }
             const dropPreview = rollHunterLoot(h, 1, !mercs.defeated.has(h.id))
               .map((d) => `${d.count} ${d.name}`)
@@ -1099,7 +1116,7 @@ export function openBounty(game, onChanged = null) {
             const hunterStrip = buildDossierVisualStrip(h);
             colLeft.append(
               headLine,
-              el('small', 'bh-gear', `🛡 ${h.armorName} · ⚔ ${weaponName} · ${arch.label} · Reward: ${big(stats.coins)} coins, ${big(stats.xp)} XP`),
+              el('small', 'bh-gear', `🛡 ${h.armorName} · ⚔ ${weaponName} · ${arch.label} · 🐺 ${h.creatureKills ?? 0} beasts · Reward: ${big(stats.coins)} coins, ${big(stats.xp)} XP`),
               ...(hunterStrip ? [hunterStrip] : []),
               el('small', 'bh-drops', `🎁 Guaranteed Drops: ${dropPreview}`),
               el('p', 'bh-cry', `"${h.cry}" — ${h.bio}`)

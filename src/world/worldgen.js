@@ -1,9 +1,11 @@
 import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
-import { CELL, planSettlement, castleGround } from './structures.js';
+import { CELL, planSettlement, settlementCovers, settlementGround } from './structures.js';
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
 import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout } from './dungeons.js';
-import { fortressCovers } from './fortresses.js';
+import { fortressCovers, fortressGround } from './fortresses.js';
+import { exileCityCovers } from './exile-city.js';
+import { beginningCityCovers } from './beginning-city.js';
 import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
@@ -70,6 +72,7 @@ export class Worldgen {
     this.noChambers = false; // set for a world saved before chambers
     this.hearts = new Map(); // heart grid square -> the heart of its cave, or null
     this.camp = null; // Hesper's camp (see camp.js), once the game has planned it
+    this.beginningCity = null; // City of Beginning (see beginning-city.js), Hesper's prologue destination
     this.exileCity = null; // Great Exile Pardon City of Velaris (see exile-city.js)
     this.twelve = null; // the Twelve's sites (see twelve.js): id -> site, once the game has planned them
     this.arenaLookup = null; // optional (x, z) => arena descriptor callback registered once territories & Twelve exist
@@ -201,11 +204,11 @@ export class Worldgen {
   // Works out a tile: the land as nature made it, levelled where people built, and as the player left it.
   build(x, z, landmarks) {
     const t = this.natural(x, z);
-    // a village or castle stands on level, dry ground at the height of its middle
+    // a village or castle stands on level, dry ground (or terraced mountainside for mountain_merge)
     const st = this.settlementAt(x, z);
     if (st) {
-      const h = st.court ? castleGround(st, x, z, t.h) : st.h;
-      if (st.court) {
+      const h = settlementGround(st, x, z, t.h);
+      if (st.court || st.shape === 'mountain_merge') {
         t.cliff = true;
         if (t.water || t.lava || t.ice) t.biome = 'meadow';
       }
@@ -214,17 +217,20 @@ export class Worldgen {
     // Hesper's camp: level, dry ground around her fire
     const camp = st ? null : this.campAt(x, z);
     if (camp) Object.assign(t, { h: camp.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
-    // Great Exile Pardon City of Velaris: flat sanctuary plaza
-    const exile = st || camp ? null : this.exileCityAt(x, z);
+    // City of Beginning: sunlit octagonal starter city visited on Hesper's quest
+    const begin = st || camp ? null : this.beginningCityAt(x, z);
+    if (begin) Object.assign(t, { h: begin.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
+    // Great Exile Pardon City of Velaris: 5× star-shaped Gothic sanctuary metropolis
+    const exile = st || camp || begin ? null : this.exileCityAt(x, z);
     if (exile) Object.assign(t, { h: exile.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a seal of the Twelve: level ground round its stone, or at sea a ring of old stone over the water
-    const seal = st || camp || exile ? null : this.twelveAt(x, z);
+    const seal = st || camp || begin || exile ? null : this.twelveAt(x, z);
     if (seal?.sea) {
       if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
       t.settled = true;
     } else if (seal) Object.assign(t, { h: seal.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a landmark: a lighthouse or ruin on level ground, or a pier whose deck stands over the water
-    const lm = st || camp || seal || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
+    const lm = st || camp || begin || exile || seal || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
     if (lm) {
       if (lm.deck) {
         if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
@@ -232,18 +238,19 @@ export class Worldgen {
       t.settled = true;
     }
     // a dungeon entrance hall: leveled dry ground with 11x11 stone structure and central stairwell
-    const dg = st || camp || exile || seal || lm ? null : this.dungeonAt(x, z);
+    const dg = st || camp || begin || exile || seal || lm ? null : this.dungeonAt(x, z);
     if (dg) {
       Object.assign(t, { h: dg.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
     }
-    // a continental 3D fortress: leveled dry ground with curtain walls, towers, and inner war pavilion
-    const ft = st || camp || exile || seal || lm || dg ? null : this.fortressAt(x, z);
+    // a continental 3D fortress: shaped dry stone plaza (or terraced mountain_merge stronghold)
+    const ft = st || camp || begin || exile || seal || lm || dg ? null : this.fortressAt(x, z);
     if (ft) {
-      Object.assign(t, { h: ft.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
+      const fh = fortressGround(ft, x, z, t.h);
+      Object.assign(t, { h: fh, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
     }
     // a highway between villages: a cobbled road kept clear, on the land as it lies (never on water,
     // under rock or up a landform)
-    if (!st && !lm && !dg && !ft && !camp && !exile && !seal && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
+    if (!st && !lm && !dg && !ft && !camp && !begin && !exile && !seal && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
     // Deep ocean basins around sea boss territories and Twelve sea sites so giant sea creatures
     // (megalodon, kraken, leviathan, anglerking) can stay fully submerged without clipping the seabed.
     if (t.water && t.salt && !t.settled && !this._inSeaBasin && this.seaBasinLookup) {
@@ -302,10 +309,36 @@ export class Worldgen {
   }
 
   /**
+   * Registers the **City of Beginning** in the world and invalidates cached tiles.
+   *
+   * How: Stores `city` on `this.beginningCity` and clears `this.cache` (mirroring `setExileCity`).
+   * Why: Ensures previously sampled tiles reflect the octagonal starter city's plaza, walls, and buildings.
+   * Benefits:
+   * - Clean dynamic placement without breaking terrain seed determinism.
+   *
+   * @param {Object|null} city - City of Beginning descriptor from `beginning-city.js`.
+   */
+  setBeginningCity(city) {
+    this.beginningCity = city;
+    this.cache.clear();
+  }
+
+  /**
+   * Returns the City of Beginning if `(x, z)` lies within its octagonal starter city footprint.
+   *
+   * @param {number} x - Tile X.
+   * @param {number} z - Tile Z.
+   * @returns {Object|null} City of Beginning descriptor or `null`.
+   */
+  beginningCityAt(x, z) {
+    return beginningCityCovers(this.beginningCity, x, z) ? this.beginningCity : null;
+  }
+
+  /**
    * Registers the Great Exile Pardon City of Velaris in the world and invalidates cached tiles.
    *
    * How: Stores `city` on `this.exileCity` and clears `this.cache` (mirroring `setCamp`).
-   * Why: Tiles queried before the city was planned need to pick up its flat stone plaza and walls.
+   * Why: Tiles queried before the city was planned need to pick up its 5× star stone plaza and walls.
    * Benefits:
    * - Clean dynamic placement without touching terrain seed determinism.
    *
@@ -317,15 +350,14 @@ export class Worldgen {
   }
 
   /**
-   * Returns the Great Exile Pardon City of Velaris if `(x, z)` lies within its sanctuary plaza.
+   * Returns the Great Exile Pardon City of Velaris if `(x, z)` lies within its 5-pointed star footprint.
    *
    * @param {number} x - Tile X.
    * @param {number} z - Tile Z.
    * @returns {Object|null} Velaris descriptor or `null`.
    */
   exileCityAt(x, z) {
-    const c = this.exileCity;
-    return c && Math.abs(x - c.x) <= c.radius && Math.abs(z - c.z) <= c.radius ? c : null;
+    return exileCityCovers(this.exileCity, x, z) ? this.exileCity : null;
   }
 
   // Put the Twelve's sites in the world. Tiles already worked out did not know they were there.
@@ -422,11 +454,10 @@ export class Worldgen {
     return this.settlements.get(key);
   }
 
-  // The settlement whose ground this tile is part of, or null.
+  // The settlement whose shaped ground this tile is part of, or null.
   settlementAt(x, z) {
     const st = this.settlementFor(Math.floor(x / CELL), Math.floor(z / CELL));
-    if (st?.court) return Math.max(Math.abs(x - st.x - st.court.dx), Math.abs(z - st.z - st.court.dz)) <= st.radius ? st : null;
-    return st && Math.abs(x - st.x) <= st.radius + 1 && Math.abs(z - st.z) <= st.radius + 1 ? st : null;
+    return settlementCovers(st, x, z) ? st : null;
   }
 
   // The landmark planned for one square of the landmark grid, or null. Worked out once.
@@ -566,8 +597,9 @@ export class Worldgen {
         cellX,
         cellZ,
         (x, z) => this.natural(x, z),
-        (x, z) => !this.settlementsNear(x, z, 55).length
+        (x, z) => !this.settlementsNear(x, z, 165).length
           && !this.campAt(x, z)
+          && !this.beginningCityAt(x, z)
           && !this.exileCityAt(x, z)
           && !this.twelveAt(x, z)
           && !(this.fixedDungeons && [...this.fixedDungeons.values()].some((f) => Math.hypot(f.x - x, f.z - z) < 85)),
@@ -707,6 +739,8 @@ export class Worldgen {
     if (st) return st.cells.get((x - st.x) + ',' + (z - st.z)) ?? null;
     const camp = this.campAt(x, z);
     if (camp) return camp.cells.get((x - camp.x) + ',' + (z - camp.z)) ?? null;
+    const begin = this.beginningCityAt(x, z);
+    if (begin) return begin.cells.get((x - begin.x) + ',' + (z - begin.z)) ?? null;
     const exile = this.exileCityAt(x, z);
     if (exile) return exile.cells.get((x - exile.x) + ',' + (z - exile.z)) ?? null;
     const seal = this.twelveAt(x, z);

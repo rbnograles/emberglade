@@ -145,7 +145,7 @@ describe('AC Odyssey announcement payload builders', () => {
     });
     expect(reg.eyebrow).toBe('NEW REGION DISCOVERED');
     expect(reg.theme).toBe('discover');
-    expect(reg.chips).toEqual(expect.arrayContaining(['Lv 860–940', 'Scorching Climate · Crystal Gear Needed']));
+    expect(reg.chips).toEqual(expect.arrayContaining(['Lv 881–940', 'Scorching Climate · Crystal Gear Needed']));
 
     const fort = buildZoneFeedback(
       { kind: 'fortress', key: 'fortress:1,1', name: 'Ironhold Castle', minLv: 20, maxLv: 190 },

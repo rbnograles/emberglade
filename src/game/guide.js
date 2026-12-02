@@ -211,8 +211,16 @@ function slayGuide(game, q, from) {
   const least = q.least ?? 'common', at = TIERS.indexOf(least), tier = floorName(least, q.grade ?? 0);
   if (at >= TIERS.indexOf('legendary')) {
     const ter = game.territories;
-    const t = ter.near(from.x, from.z, LAIRS).filter((x) => !x.sea && ter.alive(x) && atOrAbove(x.kind, x.tier, least, q.grade ?? 0))
+    const match = (pool) => pool
+      .filter((x) => !x.sea && ter.alive(x) && atOrAbove(x.kind, x.tier, least, q.grade ?? 0))
       .sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z))[0];
+    let t = match(ter.near(from.x, from.z, LAIRS));
+    // Abomination & Absolute territories reside strictly in the high-level volcanic/ashlands region;
+    // when searching for Mythical+ territories from a starter country, fall back to the apex region.
+    if (!t && at >= TIERS.indexOf('mythical') && game.gen.heatCentre) {
+      const hc = game.gen.heatCentre;
+      t = match(ter.near(hc.x, hc.z, 2600));
+    }
     const note = `Creatures of ${tier} and above keep territories of their own, and the Twelve guard their seals`;
     if (!t) return { name: `${tier} creatures`, note };
     return spot(from, { x: t.x, z: t.z, name: `Territory of the ${LORE[t.kind].name}`, note: `${note}. The nearest is the ${LORE[t.kind].name} (${tierName(t.kind, t.tier)})` });

@@ -1,7 +1,8 @@
 import { hash2 } from '../core/noise.js';
 import { LORE } from './mythics.js';
 import { roomNear } from './territories.js';
-import { kindLevel, scaleEnemyToLevel } from './fear.js';
+import { kindLevel, scaleEnemyToLevel, wildSpawnLevel } from './fear.js';
+import { regionOf } from '../world/regions.js';
 
 /**
  * Maximum number of unprevented raid breaks allowed before the world crumbles.
@@ -323,6 +324,8 @@ export class Raids {
    */
   spawnWave(tx, tz, count, kinds = ['gloomling', 'brute', 'spitter']) {
     const g = this.game;
+    const targetTile = g.gen.tile(Math.floor(tx), Math.floor(tz));
+    const targetReg = regionOf(targetTile.water && targetTile.salt ? 'ocean' : targetTile.biome);
     let spawned = 0;
     for (let i = 0; i < count; i++) {
       const kind = kinds[Math.floor(hash2(g.day + i, 17, g.seed) * kinds.length) % kinds.length];
@@ -335,7 +338,10 @@ export class Raids {
         if (!g.enemyCanStand(x, z)) continue;
         const e = g.spawnEnemy(x, z, kind);
         e.raid = true;
-        const lv = Math.max(kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
+        const tile = g.gen.tile(Math.floor(x), Math.floor(z));
+        const reg = regionOf(tile.water && tile.salt ? 'ocean' : tile.biome);
+        const minLv = Math.max(reg.min, targetReg.min);
+        const lv = Math.max(minLv, kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
         scaleEnemyToLevel(e, lv);
         placed = true;
         spawned++;
@@ -347,7 +353,10 @@ export class Raids {
         const z = g.player.z + Math.sin(i) * 8;
         const e = g.spawnEnemy(x, z, kind);
         e.raid = true;
-        const lv = Math.max(kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
+        const tile = g.gen.tile(Math.floor(x), Math.floor(z));
+        const reg = regionOf(tile.water && tile.salt ? 'ocean' : tile.biome);
+        const minLv = Math.max(reg.min, targetReg.min);
+        const lv = Math.max(minLv, kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
         scaleEnemyToLevel(e, lv);
         spawned++;
       }
@@ -499,7 +508,10 @@ export class Raids {
         const x = g.player.x + Math.cos(a) * r, z = g.player.z + Math.sin(a) * r;
         if (g.enemyCanStand(x, z)) {
           const kinds = ['gloomling', 'brute', 'spitter'];
-          const e = g.spawnEnemy(x, z, kinds[Math.floor(Math.random() * kinds.length)]);
+          const kind = kinds[Math.floor(Math.random() * kinds.length)];
+          const e = g.spawnEnemy(x, z, kind);
+          const tile = g.gen.tile(Math.floor(x), Math.floor(z));
+          scaleEnemyToLevel(e, wildSpawnLevel(tile.biome, kind, g.progress?.level ?? 1));
           e.unleashed = true;
         }
       }

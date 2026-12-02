@@ -79,8 +79,14 @@ describe('outfit catalogue', () => {
     expect(outfitBonus({ id: 'worldheart_raiment', n: 0 })).toBe(null);
     expect(outfitBonus({ id: 'bad', n: 1 })).toBe(null);
     expect(outfitBonus(null)).toBe(null);
-    expect(outfitEffects({ id: 'reedwalker_set', n: 1 })).toMatchObject({ waterWalk: true, swimSpeed: 0.25 });
+    expect(outfitEffects({ id: 'reedwalker_set', n: 1 })).toMatchObject({ swimSpeed: 0.35, breath: 0.5 });
+    expect(outfitEffects({ id: 'tidecaller_garb', n: 1 })).toMatchObject({ waterWalk: true, swimSpeed: 0.35 });
     expect(outfitEffects({ id: 'emberweave_robe', n: 1 })).toMatchObject({ fireWalk: true, heatShield: 1, fireResist: 1 });
+    for (const normal of OUTFIT_LIST.filter((o) => o.rarity === 'normal')) {
+      expect(normal.effects.waterWalk, `${normal.id}.waterWalk`).toBeUndefined();
+      expect(normal.effects.fireWalk, `${normal.id}.fireWalk`).toBeUndefined();
+      expect(normal.effects.soar, `${normal.id}.soar`).toBeUndefined();
+    }
     expect(outfitEffects(null)).toEqual({});
   });
 

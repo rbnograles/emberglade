@@ -158,11 +158,15 @@ export function sampleChunk(gen, level, cx, cz) {
         const k = Math.max(-0.22, Math.min(0.22, (t.h - above[i]) * relief));
         if (k) c = shade(c, 1 + k);
       }
-      // between the overview and full detail, villages and castles show as their floors and roofs
-      if (perTile && !detailed && t.settled) {
-        const roof = gen.roofAt?.(tx, tz), floor = roof ? null : gen.floorAt?.(tx, tz);
-        if (roof) c = roofTint(roof);
-        else if (floor) c = floorTint(floor);
+      // Render 5× Star Velaris, City of Beginning, and 3× shaped cities/castles/fortresses with crisp stone/roof silhouettes on the map
+      if (!detailed && t.settled) {
+        if (perTile) {
+          const roof = gen.roofAt?.(tx, tz), floor = roof ? null : gen.floorAt?.(tx, tz);
+          if (roof) c = roofTint(roof);
+          else if (floor) c = floorTint(floor);
+        } else if (level >= -3) {
+          c = 0x9aa0ac;
+        }
       }
       const p = (j * n + i) * 4;
       pixels[p] = c >> 16;

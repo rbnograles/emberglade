@@ -50,7 +50,7 @@ describe('enhanced skill bar loadout management', () => {
   it('lists all learned active skills across regular branches, invocations, rank arts, and EX arts', () => {
     const g = highLevelGame();
     g.learnSkill('dash');
-    g.learnSkill('armament_haki');
+    g.progress.setUnlockedInvocations(['armament_haki']);
     g.progress.grant('EX');
 
     const ids = g.progress.learnedActives().map((n) => n.id);
@@ -67,9 +67,9 @@ describe('enhanced skill bar loadout management', () => {
     g.on((type, data) => { if (type === 'skillbar') events.push(data); });
 
     g.learnSkill('dash'); // auto-placed on slot 0
-    g.learnSkill('armament_haki'); // auto-placed on slot 1
+    g.learnSkill('thunder_call'); // auto-placed on slot 1
     expect(g.progress.bar[0]).toBe('dash');
-    expect(g.progress.bar[1]).toBe('armament_haki');
+    expect(g.progress.bar[1]).toBe('thunder_call');
 
     // Move slot 0 into empty slot 4
     expect(g.swapSkillSlots(0, 4)).toBe(true);
@@ -79,7 +79,7 @@ describe('enhanced skill bar loadout management', () => {
     // Swap two filled slots (1 and 4)
     expect(g.swapSkillSlots(1, 4)).toBe(true);
     expect(g.progress.bar[1]).toBe('dash');
-    expect(g.progress.bar[4]).toBe('armament_haki');
+    expect(g.progress.bar[4]).toBe('thunder_call');
 
     // No-op swaps (same slot or two empty slots) return false and emit nothing
     const before = events.length;
@@ -90,7 +90,7 @@ describe('enhanced skill bar loadout management', () => {
     // Persists through serialize/reload
     const reloaded = new Game(JSON.parse(JSON.stringify(g.serialize())));
     expect(reloaded.progress.bar[1]).toBe('dash');
-    expect(reloaded.progress.bar[4]).toBe('armament_haki');
+    expect(reloaded.progress.bar[4]).toBe('thunder_call');
   });
 
   it('supports one-click Auto-fill (non-destructive) and Clear Bar with skillbar events', () => {
@@ -99,8 +99,8 @@ describe('enhanced skill bar loadout management', () => {
     g.on((type, data) => { if (type === 'skillbar') events.push(data); });
 
     g.learnSkill('dash');
-    g.learnSkill('armament_haki');
-    g.learnSkill('conquerors_haki');
+    g.learnSkill('thunder_call');
+    g.learnSkill('meteor_call');
     g.progress.grant('EX'); // unlocks S/SS/SSS/EX actives too
 
     // Clear the bar and pin dash to slot 8
@@ -285,9 +285,9 @@ describe('cross-device cloud sync planner & live arrangement sync', () => {
     const deviceA = new Game({ seed: 55 });
     deviceA.progress.level = 100;
     deviceA.learnSkill('dash');
-    deviceA.learnSkill('armament_haki');
+    deviceA.learnSkill('thunder_call');
     deviceA.assignSkill(5, 'dash');
-    deviceA.assignSkill(2, 'armament_haki');
+    deviceA.assignSkill(2, 'thunder_call');
     for (const id of ['guild_f', 'guild_b', 'guild_ex']) deviceA.titles.unlock(id);
     deviceA.titles.equipAll(MAX_EQUIPPED_TITLES);
     deviceA.titles.selectDisplayTitle('guild_b');
@@ -298,16 +298,16 @@ describe('cross-device cloud sync planner & live arrangement sync', () => {
     const deviceB = new Game({ seed: 55 });
     deviceB.progress.level = 100;
     deviceB.learnSkill('dash');
-    deviceB.learnSkill('armament_haki');
+    deviceB.learnSkill('thunder_call');
     deviceB.assignSkill(0, 'dash');
-    deviceB.assignSkill(1, 'armament_haki');
+    deviceB.assignSkill(1, 'thunder_call');
     deviceB.titles.unlock('guild_f');
     deviceB.titles.equip('guild_f');
 
     const res = applySyncedArrangements(deviceB, cloudSnapshot);
     expect(res).toEqual({ changed: true, barChanged: true, titlesChanged: true });
     expect(deviceB.progress.bar[5]).toBe('dash');
-    expect(deviceB.progress.bar[2]).toBe('armament_haki');
+    expect(deviceB.progress.bar[2]).toBe('thunder_call');
     expect(deviceB.progress.bar[0]).toBe(null);
     expect([...deviceB.titles.equipped]).toEqual([...deviceA.titles.equipped]);
     expect([...deviceB.titles.equipped].slice(0, 3)).toEqual(['guild_ex', 'guild_b', 'guild_f']);

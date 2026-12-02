@@ -32,21 +32,23 @@ export const ENHANCEMENTS = {
   waterstrider: {
     name: 'Tidewalker rune',
     on: 'wearable',
+    minRarity: 'uncommon',
     color: 0x38d9e8,
     cost: { tide_pearl: 2, rune_vellum: 1, silk_thread: 2 },
     questUnlock: 'harbour_tide',
     effects: { waterWalk: true, swimSpeed: 0.25 },
-    text: 'Walk across water surfaces and swim 25% faster',
+    text: 'Walk across water surfaces and swim 25% faster (Unique+ clothing or armour)',
   },
   emberstride: {
     name: 'Cinderstep rune',
     on: 'wearable',
+    minRarity: 'uncommon',
     color: 0xff6a2a,
     cost: { ember_heart: 2, rune_vellum: 1, emberglass: 2 },
     questUnlock: 'keeper_hearth',
     cool: 1,
     effects: { fireWalk: true, boilingWalk: true, fireResist: 1 },
-    text: 'Walk across lava & boiling seas unharmed, +1 Heat shield',
+    text: 'Walk across lava & boiling seas unharmed, +1 Heat shield (Unique+ clothing or armour)',
   },
   windstep: {
     name: 'Zephyr rune',
@@ -119,7 +121,10 @@ export const ENHANCEMENTS = {
 export function fits(id, def) {
   const e = ENHANCEMENTS[id];
   if (!e || !def) return false;
-  if (e.on === 'wearable') return !!(def.outfit || (def.armor && def.armor !== 'back'));
+  if (e.on === 'wearable') {
+    if (def.outfit) return !(e.minRarity && def.rarity === 'normal');
+    return !!(def.armor && def.armor !== 'back');
+  }
   // a piece worn on the head, shoulders, body, arms, legs, or feet; a bag is not armour
   if (e.on === 'armor') return !!def.armor && def.armor !== 'back';
   if (!def.uses) return false;

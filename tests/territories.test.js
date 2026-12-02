@@ -128,9 +128,9 @@ describe('great creatures keep territories', () => {
 describe('the denizens of the countries', () => {
   const kinds = Object.keys(DENIZENS), level = (k) => levelOf(k, DENIZENS[k].tier);
 
-  it('are twenty, from level 32 to level 970, with some in every country', () => {
+  it('are twenty, from level 20 to level 970, with some in every country', () => {
     expect(kinds.length).toBe(20);
-    expect(Math.min(...kinds.map(level))).toBe(32);
+    expect(Math.min(...kinds.map(level))).toBe(20);
     expect(Math.max(...kinds.map(level))).toBe(970);
     for (const biome of Object.keys(BIOMES)) expect(DENIZENS_OF[biome]?.length, biome).toBeGreaterThan(0);
     for (const k of kinds) {

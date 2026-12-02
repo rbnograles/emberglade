@@ -67,6 +67,11 @@ export const RECIPES = [
   { out: 'storm_staff', n: 1, shapeless: ['crystal', 'pearl', 'gold_bar', 'stick'], station: 'workbench' },
   { out: 'ember_staff', n: 1, shapeless: ['emberglass', 'emberglass', 'crystal', 'stick'], station: 'workbench' },
   { out: 'void_staff', n: 1, shapeless: ['gloom_shard', 'gloom_shard', 'crystal', 'silver_bar', 'stick'], station: 'workbench' },
+  { out: 'earthshaker_staff', n: 1, shapeless: ['stone', 'stone', 'golem_core', 'iron_bar', 'stick'], station: 'workbench' },
+  { out: 'verdant_staff', n: 1, shapeless: ['wood', 'venom_sac', 'venom_sac', 'crystal', 'stick'], station: 'workbench' },
+  { out: 'nebula_staff', n: 1, shapeless: ['void_staff', 'pearl', 'diamond', 'crystal'], station: 'workbench' },
+  { out: 'cosmos_staff', n: 1, shapeless: ['nebula_staff', 'starmetal_bar', 'pearl', 'golem_core', 'crystal'], station: 'workbench' },
+  { out: 'blackhole_staff', n: 1, shapeless: ['void_staff', 'starmetal_bar', 'starmetal_bar', 'gloom_shard', 'golem_core', 'diamond'], station: 'workbench' },
   // weapons for the great creatures
   { out: 'giantbane_staff', n: 1, shapeless: ['golem_core', 'silver_bar', 'crystal', 'crystal', 'stick'], station: 'workbench' },
   { out: 'meteor_rod', n: 1, shapeless: ['emberglass', 'emberglass', 'gold_bar', 'crystal', 'stick'], station: 'workbench' },

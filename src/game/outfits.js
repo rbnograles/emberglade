@@ -25,6 +25,24 @@ export const RARITIES = Object.freeze({
   mythic: Object.freeze({ label: 'Mythic', value: 6 }),
 });
 
+/**
+ * Rarity-scaled restrictions for elemental traversal (`waterWalk`, `fireWalk`) and aerial flight (`soar`),
+ * plus per-tier Sonic Speed Boost duration capping at 17 seconds for Mythic tier.
+ *
+ * - Normal outfits cannot use Water Walking, Fire Walking, or Flight.
+ * - Uncommon / Rare / Epic outfits grant restricted traversal (drains stamina, bounded flight ceiling,
+ *   pauses when winded) and shorter Sonic Boost durations.
+ * - Legendary & Mythic outfits have zero stamina/ceiling restrictions, with Mythic reaching 17s Sonic Boost.
+ */
+export const OUTFIT_TIER_RULES = Object.freeze({
+  normal: Object.freeze({ allowElemental: false, allowFlight: false, unrestricted: false, waterDrain: 0, fireDrain: 0, flyCeiling: 0, flyDrain: 0, sonicSeconds: 0, sonicMult: 1 }),
+  uncommon: Object.freeze({ allowElemental: true, allowFlight: false, unrestricted: false, waterDrain: 4.5, fireDrain: 6.0, flyCeiling: 0, flyDrain: 0, sonicSeconds: 0, sonicMult: 1 }),
+  rare: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: false, waterDrain: 2.5, fireDrain: 3.5, flyCeiling: 18, flyDrain: 5.5, sonicSeconds: 5, sonicMult: 2.0 }),
+  epic: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: false, waterDrain: 1.5, fireDrain: 2.0, flyCeiling: 32, flyDrain: 3.5, sonicSeconds: 8, sonicMult: 2.2 }),
+  legendary: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: true, waterDrain: 0, fireDrain: 0, flyCeiling: 64, flyDrain: 0, sonicSeconds: 12, sonicMult: 2.45 }),
+  mythic: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: true, waterDrain: 0, fireDrain: 0, flyCeiling: 64, flyDrain: 0, sonicSeconds: 17, sonicMult: 2.75 }),
+});
+
 export const STARTER_CUTS = Object.freeze([
   ['trail', 'Trail Shirt'], ['layered', 'Layered Tunic'], ['apron', 'Work Apron'],
   ['coat', 'Long Coat'], ['wrapped', 'Wrapped Top'], ['vest', 'Field Vest'],
@@ -78,9 +96,9 @@ export const OUTFIT_LIST = Object.freeze([
   ),
   row(
     'reedwalker_set', 'Reedwalker Set', 'normal', 'endurance', 0x638b78, 0xc3b77a, 0x375f59,
-    ['reed_collar', 'tied_cuffs'], 'Light layers woven to skim clear across marsh and water.',
+    ['reed_collar', 'tied_cuffs'], 'Light layers woven to skim swiftly through marsh and shallows.',
     'workbench', ['fiber', 'fiber', 'fiber', 'kelp', 'kelp', 'leather', 'silk_thread'],
-    { waterWalk: true, swimSpeed: 0.25 }, 'Water Walking & +25% swim speed',
+    { swimSpeed: 0.35, breath: 0.5 }, '+35% swim speed & +50% underwater breath',
   ),
   row(
     'trailhand_vest', 'Trailhand Vest', 'normal', 'strength', 0x8b5b3d, 0xd7bd8b, 0x4c6f52,
@@ -106,21 +124,21 @@ export const OUTFIT_LIST = Object.freeze([
     'tidecaller_garb', 'Tidecaller Garb', 'uncommon', 'endurance', 0x397d88, 0xb9d9d2, 0xe5d29b,
     ['split_sash', 'wave_shoulders'], 'Sea-coloured layers that move like a breaking wave.',
     'workbench', ['silk_thread', 'silk_thread', 'kelp', 'kelp', 'pearl', 'pearl', 'tide_pearl', 'tide_pearl'],
-    { waterWalk: true, breath: 0.75, swimSpeed: 0.35 }, 'Water Walking, +75% breath & +35% swim speed',
+    { waterWalk: true, breath: 0.75, swimSpeed: 0.35 }, 'Water Walking (stamina-limited), +75% breath & +35% swim speed',
     'harbour_tide',
   ),
   row(
     'emberweave_robe', 'Emberweave Robe', 'uncommon', 'strength', 0x5b3030, 0x252532, 0xe66a35,
     ['mantle', 'ember_trim'], 'Dark cloth edged with the glow of banked embers.',
     'workbench', ['silk_thread', 'silk_thread', 'coal', 'coal', 'emberglass', 'emberglass', 'ember_heart', 'ember_heart'],
-    { fireWalk: true, heatShield: 1, fireResist: 1 }, 'Fire/Lava Walking & +1 Heat shield',
+    { fireWalk: true, heatShield: 1, fireResist: 1 }, 'Fire/Lava Walking (stamina-limited) & +1 Heat shield',
     'keeper_hearth',
   ),
   row(
     'frostwarden_mantle', 'Frostwarden Mantle', 'rare', 'hardiness', 0x6e8795, 0xdcebf0, 0x91d5e8,
     ['high_collar', 'fur_mantle'], 'A high, fur-lined mantle in the colours of winter.',
     'workbench', ['sunweave_cloth', 'fleece', 'fleece', 'hide', 'hide', 'rimeglass', 'rimeglass', 'frost_heart', 'frost_heart'],
-    { waterWalk: true, frostShield: 2, chillAura: true }, 'Frost-step Water Walking, +2 Cold shield & chills attackers',
+    { waterWalk: true, frostShield: 2, chillAura: true }, 'Frost-step Water Walking (drains stamina), +2 Cold shield & chills attackers',
     'frost_trial',
   ),
   row(
@@ -132,9 +150,9 @@ export const OUTFIT_LIST = Object.freeze([
   ),
   row(
     'wildwood_ranger', 'Wildwood Ranger', 'rare', 'agility', 0x355d43, 0x768b4f, 0xb8864d,
-    ['half_cape', 'bracers', 'hood'], 'A hooded half-cape and bracers for moving unseen.',
+    ['half_cape', 'bracers', 'hood'], 'A hooded half-cape and gale bracers for silent skies and canopies.',
     'workbench', ['sunweave_cloth', 'leather', 'leather', 'gloom_shard', 'gloom_shard', 'gale_feather', 'gale_feather', 'rune_vellum'],
-    { dodge: 0.1, speed: 0.1, fall: 0.4 }, '+10% dodge, +10% speed & 40% less fall damage',
+    { dodge: 0.1, speed: 0.1, fall: 0.4, soar: true }, 'Restricted Sky Flight (5s Sonic Boost), +10% dodge, +10% speed & 40% less fall damage',
     'questline_hunter',
   ),
   row(
@@ -148,7 +166,7 @@ export const OUTFIT_LIST = Object.freeze([
     'stormglass_regalia', 'Stormglass Regalia', 'epic', 'endurance', 0x314b72, 0x8fcfe6, 0xd9f5ff,
     ['crystal_trim', 'bright_sash'], 'Jagged crystal trim catches every flash of light.',
     'workbench', ['sunweave_cloth', 'sunweave_cloth', 'crystal', 'crystal', 'rimeglass', 'gale_feather', 'tide_pearl', 'rune_vellum', 'astral_thread'],
-    { waterWalk: true, speed: 0.12, manaRegen: 0.35 }, 'Water Walking, +12% speed & +35% mana refill',
+    { waterWalk: true, soar: true, speed: 0.12, manaRegen: 0.35 }, 'Water Walking & Sky Flight (8s Sonic Boost, stamina-limited), +12% speed & +35% mana refill',
     'dungeon_delver',
   ),
   row(
@@ -162,42 +180,42 @@ export const OUTFIT_LIST = Object.freeze([
     'ashen_vanguard', 'Ashen Vanguard', 'epic', 'vitality', 0x3d3b42, 0x7a4140, 0xe07a3f,
     ['broad_shoulders', 'battle_coat'], 'A split battle coat under one broad shoulder guard.',
     'workbench', ['sunweave_cloth', 'leather', 'leather', 'iron_bar', 'iron_bar', 'emberglass', 'ember_heart', 'ember_heart', 'astral_thread'],
-    { fireWalk: true, heatShield: 2, damage: 0.1, fireResist: 1 }, 'Fire/Lava Walking, +2 Heat shield & +10% damage',
+    { fireWalk: true, soar: true, heatShield: 2, damage: 0.1, fireResist: 1 }, 'Fire/Lava Walking & Sky Flight (8s Sonic Boost, stamina-limited), +2 Heat shield & +10% damage',
     'keeper_3',
   ),
   row(
     'deepcurrent_suit', 'Deepcurrent Suit', 'epic', 'hardiness', 0x24566a, 0x4d9a9a, 0xd9c9a2,
     ['ribbed_panels', 'fin_cuffs'], 'Ribbed sea panels end in small fin-like cuffs.',
     'workbench', ['sunweave_cloth', 'coral', 'coral', 'pearl', 'pearl', 'tide_pearl', 'tide_pearl', 'snapper_fang', 'astral_thread'],
-    { waterWalk: true, boilingWalk: true, breath: 2.0, swimSpeed: 0.5 }, 'Water & Boiling-Sea Walking, 3× breath & +50% swim speed',
+    { waterWalk: true, boilingWalk: true, breath: 2.0, swimSpeed: 0.5 }, 'Water & Boiling-Sea Walking (stamina-limited), 3× breath & +50% swim speed',
     'harbour_tide',
   ),
   row(
     'sunkeeper_vestments', 'Sunkeeper Vestments', 'legendary', 'vitality', 0xb86d32, 0xf1c95b, 0xfff0ae,
     ['sun_collar', 'layered_panels'], 'Layered gold panels spread from a sunburst collar.',
     'workbench', ['sunweave_cloth', 'sunweave_cloth', 'gold_bar', 'gold_bar', 'ember_heart', 'ember_heart', 'crystal', 'rune_vellum', 'astral_thread'],
-    { fireWalk: true, heatShield: 3, light: true, regen: 0.5, fireResist: 1 }, 'Fire/Lava Walking, full Heat shield, radiant light & +50% health regen',
+    { fireWalk: true, soar: true, heatShield: 3, light: true, regen: 0.5, fireResist: 1 }, 'Unrestricted Fire/Lava Walking & Flight (12s Sonic Boost), full Heat shield, light & +50% regen',
     'the_twelve',
   ),
   row(
     'nightbloom_ensemble', 'Nightbloom Ensemble', 'legendary', 'agility', 0x282845, 0x6e4f8b, 0xc47bb0,
     ['star_cape', 'bloom_shoulders'], 'A star-speckled cape flowering over the shoulders.',
     'workbench', ['sunweave_cloth', 'sunweave_cloth', 'silver_bar', 'silver_bar', 'gloom_shard', 'diamond', 'diamond', 'rune_vellum', 'astral_thread'],
-    { waterWalk: true, speed: 0.18, dodge: 0.18, fall: 0.85 }, 'Water Walking, +18% speed, +18% dodge & 85% less fall damage',
+    { waterWalk: true, soar: true, speed: 0.18, dodge: 0.18, fall: 0.85 }, 'Unrestricted Water Walking & Flight (12s Sonic Boost), +18% speed, +18% dodge & 85% less fall damage',
     'guild_a',
   ),
   row(
     'worldheart_raiment', 'Worldheart Raiment', 'mythic', 'hardiness', 0x315b3d, 0x79a85b, 0xe06f78,
     ['vine_trim', 'heart_crystal', 'soft_glow'], 'Living vines cradle a softly pulsing crystal heart.',
     'workbench', ['sunweave_cloth', 'starmetal_bar', 'diamond', 'frost_heart', 'tide_pearl', 'golem_core', 'astral_thread', 'astral_thread', 'mythic_relic'],
-    { waterWalk: true, boilingWalk: true, frostShield: 3, regen: 1.0, needs: 0.25, glide: true }, 'Water & Boiling-Sea Walking, full Cold shield, +100% regen, 25% slower needs & Wind Glide',
+    { waterWalk: true, boilingWalk: true, soar: true, frostShield: 3, regen: 1.0, needs: 0.25, glide: true }, 'Unrestricted Water & Boiling-Sea Walking & Flight (17s Sonic Boost), full Cold shield, +100% regen & 25% slower needs',
     'titan_hunt',
   ),
   row(
     'skyfire_sovereign', 'Skyfire Sovereign', 'mythic', 'strength', 0x49324f, 0xd25b39, 0xffc857,
     ['winged_mantle', 'crown_trim', 'ember_glow'], 'A winged mantle crowned in quiet skyfire.',
     'workbench', ['sunweave_cloth', 'starmetal_bar', 'diamond', 'ember_heart', 'gale_feather', 'golem_core', 'astral_thread', 'astral_thread', 'mythic_relic'],
-    { fireWalk: true, waterWalk: true, boilingWalk: true, heatShield: 3, damage: 0.2, speed: 0.15, fall: 1.0, soar: true, fireResist: 1 }, 'Fire & Water Walking, full Heat shield, +20% damage, +15% speed, fall immunity & Soaring Flight',
+    { fireWalk: true, waterWalk: true, boilingWalk: true, soar: true, heatShield: 3, damage: 0.2, speed: 0.15, fall: 1.0, fireResist: 1 }, 'Unrestricted Fire & Water Walking & Flight (17s Sonic Boost), full Heat shield, +20% damage, +15% speed & fall immunity',
     'sovereign_hero',
   ),
 ]);

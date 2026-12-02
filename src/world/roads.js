@@ -6,7 +6,7 @@ import { hash2 } from '../core/noise.js';
 // often. Everything is worked out from the seed and nothing is saved. A road is drawn once, the first
 // time any tile near it is asked about, into buckets of BUCKET tiles, so asking about a tile is cheap.
 // Where it crosses water, rock or a landform the world leaves it out (see Worldgen.tile).
-export const LINK_REACH = 600;
+export const LINK_REACH = 1100;
 const LINKS = 2;
 const BUCKET = 64;
 const BEND = 0.12; // how far a road may swing aside, as a share of its length
@@ -14,7 +14,7 @@ const MARGIN = 80; // room for that swing in the box round a road
 const SAMPLE = 8; // tiles between the samples that judge whether a way is worth a road
 const WET = 0.12; // a way more watery than this gets no road
 const STEEP = 6; // nor one that climbs more than this between two samples
-const STREET = 20; // a village's streets end this far from its middle
+const STREET = 58; // default 3× village street radius when a village omits `radius`
 const LANTERN_EVERY = 28;
 
 // What stands on one tile of road: nothing (kept clear of trees and rocks), or a lantern at its side.
@@ -87,10 +87,11 @@ export class Roads {
     }
   }
 
-  // Where a village's street leaves it toward (x, z).
+  // Where a village's street leaves it toward (x, z), adapting to its 3× radius.
   static streetEnd(v, x, z) {
     const dx = x - v.x, dz = z - v.z;
-    return Math.abs(dx) >= Math.abs(dz) ? [v.x + Math.sign(dx) * STREET, v.z] : [v.x, v.z + Math.sign(dz) * STREET];
+    const edge = (v.radius ?? STREET - 1) + 1;
+    return Math.abs(dx) >= Math.abs(dz) ? [v.x + Math.sign(dx) * edge, v.z] : [v.x, v.z + Math.sign(dz) * edge];
   }
 
   // Lay the road from one village to the other, if the way between is good land.

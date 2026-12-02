@@ -310,6 +310,11 @@ describe('creature-tier special drop armor sets', () => {
     // defeating 6 distinct Mythical guardians (covering all 6 slots) grants all 6 distinct Sealbound pieces!
     const collected = new Set();
     for (const kind of ['griffin', 'kitsune', 'leshy', 'troll', 'sphinx', 'minotaur']) {
+      // Keep bag space open across all 6 mythical boss kills (each also drops material loot + weapons)
+      for (let i = 0; i < g.inv.slots.length; i++) {
+        const s = g.inv.slots[i];
+        if (s?.id && ITEMS[s.id]?.tierSet !== 'mythical') g.inv.slots[i] = null;
+      }
       const e = g.spawnEnemy(p.x + 3, p.z, kind);
       g.killEnemy(e);
       for (const s of g.inv.slots) if (s?.id && ITEMS[s.id]?.tierSet === 'mythical') collected.add(s.id);

@@ -121,7 +121,7 @@ export class CrumbleCutscene {
     skipBtn.style.cssText = [
       'position:absolute;top:18px;right:24px;z-index:2;padding:8px 14px;border-radius:6px;',
       'background:rgba(255,90,60,0.2);color:#ffd7cc;border:1px solid rgba(255,90,60,0.55);',
-      'cursor:pointer;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;',
+      'cursor:var(--cursor-pointer, pointer);font-size:12px;letter-spacing:0.08em;text-transform:uppercase;',
     ].join('');
     skipBtn.addEventListener('click', () => this.stop());
 

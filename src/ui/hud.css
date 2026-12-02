@@ -23,7 +23,7 @@ canvas#game { touch-action: none; }
 
 /* ---------- top left ---------- */
 #topleft { position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 300px; }
-#biome { padding: 5px 12px; font-weight: 800; letter-spacing: 0.5px; pointer-events: auto; cursor: pointer; border: 1.5px solid rgba(255, 246, 227, 0.16); transition: border-color 0.15s, background 0.15s; }
+#biome { padding: 5px 12px; font-weight: 800; letter-spacing: 0.5px; pointer-events: auto; cursor: var(--cursor-pointer); border: 1.5px solid rgba(255, 246, 227, 0.16); transition: border-color 0.15s, background 0.15s; }
 #biome:hover, #biome:focus-visible { border-color: #7fd8ff; background: rgba(45, 36, 32, 0.94); outline: none; }
 #goal { padding: 6px 12px; font-size: 14px; }
 #goal-title { color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 1px; }
@@ -44,7 +44,7 @@ canvas#game { touch-action: none; }
 #quests .ready b { color: #b9e89a; }
 #quests .danger small, #quests .danger b { color: #ff7a6a; }
 /* a job: click or tap it to see where to go; the one being followed wears a diamond */
-#quests > div[data-id] { pointer-events: auto; cursor: pointer; margin: 0 -6px; padding: 3px 6px; border-radius: 6px; }
+#quests > div[data-id] { pointer-events: auto; cursor: var(--cursor-pointer); margin: 0 -6px; padding: 3px 6px; border-radius: 6px; }
 #quests > div[data-id]:hover { background: rgba(255, 246, 227, 0.08); }
 #quests > div.followed { background: rgba(127, 216, 255, 0.1); }
 #quests .followed small::before { content: '◆ '; color: #7fd8ff; }
@@ -57,7 +57,7 @@ canvas#game { touch-action: none; }
 #quests > .quests-head .quests-ready-pill { font-style: normal; font-size: 10px; font-weight: 800; color: #162612; background: #8be06a; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
 #quests > .quests-head .quests-head-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 #quests > .quests-head button { pointer-events: auto; padding: 2px 9px; font: inherit; font-size: 11px; font-weight: 800; color: var(--cream);
-  background: #41352e; border: 1.5px solid #79634b; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+  background: #41352e; border: 1.5px solid #79634b; border-radius: 7px; cursor: var(--cursor-pointer); white-space: nowrap; }
 #quests > .quests-head button:hover { border-color: var(--accent); }
 #quests > .quests-head .quests-toggle { display: none; min-width: 24px; padding: 2px 6px; text-align: center; }
 
@@ -65,7 +65,7 @@ canvas#game { touch-action: none; }
 #topright { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .daybar { display: flex; align-items: center; gap: 6px; }
 #day { padding: 6px 12px; font-weight: 800; letter-spacing: 0.5px; white-space: nowrap; }
-#btn-view, #btn-full, #btn-pause { pointer-events: auto; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; font: inherit; font-size: 16px; color: var(--cream); background: var(--plate); border: 2px solid rgba(255, 246, 227, 0.22); border-radius: 10px; cursor: pointer; }
+#btn-view, #btn-full, #btn-pause { pointer-events: auto; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; font: inherit; font-size: 16px; color: var(--cream); background: var(--plate); border: 2px solid rgba(255, 246, 227, 0.22); border-radius: 10px; cursor: var(--cursor-pointer); }
 #btn-view:hover, #btn-full:hover, #btn-pause:hover { border-color: var(--accent); }
 #btn-view.active { color: var(--accent); border-color: var(--accent); background: rgba(30, 24, 21, 0.96); }
 #btn-view svg, #btn-full svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -128,13 +128,17 @@ canvas#game { touch-action: none; }
 #crosshair::before, #crosshair::after { content: ''; position: absolute; left: 50%; top: 50%; background: #fff6e3; border-radius: 1px; transform: translate(-50%, -50%); }
 #crosshair::before { width: 22px; height: 2px; clip-path: polygon(0 0, 7px 0, 7px 100%, 0 100%, 0 0, 15px 0, 100% 0, 100% 100%, 15px 100%, 15px 0); }
 #crosshair::after { width: 2px; height: 22px; clip-path: polygon(0 0, 100% 0, 100% 7px, 0 7px, 0 0, 0 15px, 100% 15px, 100% 100%, 0 100%, 0 15px); }
+#crosshair.attack::before, #crosshair.attack::after { background: #ffe08a; }
+#crosshair.attack.on-foe::before, #crosshair.attack.on-foe::after { background: #ff5e4d; }
+#crosshair.attack.on-foe { transform: translate(-50%, -50%) scale(1.15); }
+canvas#game.weapon-cursor { cursor: none; }
 
 /* ---------- the character plate ---------- */
 #charbox { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 10px;
   background: var(--plate); border: 2px solid var(--plate-edge); border-radius: 22px; box-shadow: var(--plate-shadow); }
 #char-left { display: flex; flex-direction: column; align-items: center; flex: none; }
 #portrait { pointer-events: auto; position: relative; flex: none; width: 84px; height: 84px; padding: 0; font: inherit; color: var(--cream);
-  background: rgba(20, 16, 14, 0.9); border: 0; border-radius: 50%; cursor: pointer; }
+  background: rgba(20, 16, 14, 0.9); border: 0; border-radius: 50%; cursor: var(--cursor-pointer); }
 #portrait svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 #portrait circle { fill: none; stroke-width: 8; }
 #portrait .track { stroke: rgba(255, 246, 227, 0.16); }
@@ -147,7 +151,7 @@ canvas#game { touch-action: none; }
   color: #fff; background: #5aa84f; border: 2px solid #1e1815; border-radius: 11px; animation: glow 0.8s ease-in-out infinite alternate; }
 #level-points:empty { display: none; }
 /* Adventurer Guild Rank emblem plaque directly beneath the character level pill */
-#guild-rank { pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+#guild-rank { pointer-events: auto; cursor: var(--cursor-pointer); display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   margin-top: 12px; min-width: 78px; padding: 2px 9px 2px 7px; font: inherit; line-height: 1.15; white-space: nowrap;
   color: var(--rank-color, #a8a29a);
   background: linear-gradient(180deg, color-mix(in srgb, var(--rank-color, #a8a29a) 18%, rgba(26, 21, 18, 0.96)), rgba(18, 14, 12, 0.98));
@@ -196,7 +200,7 @@ canvas#game { touch-action: none; }
 #air { --fill: #d8f2ff; --tone: #d8f2ff; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h4v1h-4zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h1v4h-1zM7 2h1v4h-1zM1 6h1v1h-1zM6 6h1v1h-1zM2 7h4v1h-4zM2 2h1v1h-1z'/%3E%3C/svg%3E"); }
 
 /* worn gear: four small slots under the bars; clicking opens the inventory */
-#gear { pointer-events: auto; display: flex; gap: 4px; cursor: pointer; }
+#gear { pointer-events: auto; display: flex; gap: 4px; cursor: var(--cursor-pointer); }
 #gear .slot { width: 30px; height: 30px; border-radius: 7px; }
 #gear .slot img { width: 22px; height: 22px; }
 #gear .slot u { left: 4px; bottom: 3px; height: 3px; max-width: calc(100% - 8px); }
@@ -205,7 +209,7 @@ canvas#game { touch-action: none; }
 #gear .slot span.rank { font-size: 9px; left: 2px; }
 
 /* the strongest equipped title, shown as a compact badge under the gear */
-#title-badge { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 5px;
+#title-badge { pointer-events: auto; cursor: var(--cursor-pointer); display: flex; align-items: center; gap: 5px;
   padding: 2px 10px 2px 6px; border-radius: 8px; background: rgba(0, 0, 0, 0.35);
   border: 1.5px solid var(--title-color, #a8a29a); max-width: 248px; overflow: hidden;
   transition: border-color 0.3s, box-shadow 0.3s; }
@@ -237,7 +241,7 @@ canvas#game { touch-action: none; }
 
 /* ---------- bottom centre: messages, the skill bar, the hotbar ---------- */
 #bottom { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
-#hungry { pointer-events: auto; cursor: pointer; padding: 5px 14px; font-size: 14px; font-weight: 800; background: rgba(122, 74, 28, 0.94); border: 2px solid var(--accent); border-radius: 10px; }
+#hungry { pointer-events: auto; cursor: var(--cursor-pointer); padding: 5px 14px; font-size: 14px; font-weight: 800; background: rgba(122, 74, 28, 0.94); border: 2px solid var(--accent); border-radius: 10px; }
 /* the hint bar: what is aimed at, then what each button does, drawn as mice and keycaps */
 #hint { display: flex; align-items: center; gap: 12px; min-height: 30px; padding: 5px 12px; font-size: 13px; white-space: nowrap; opacity: 0; transform: translateY(4px); transition: opacity 0.16s ease, transform 0.16s ease; }
 #hint.on { opacity: 1; transform: none; }
@@ -276,11 +280,11 @@ body:has(#tip.on) #held-name { opacity: 0; }
 #hotbar-stack { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #hotbar-actions { display: flex; align-items: center; gap: 8px; }
 #hotbar { display: flex; gap: 4px; padding: 5px; pointer-events: auto; background: var(--plate); border: 2px solid var(--plate-edge); border-radius: 14px; box-shadow: var(--plate-shadow); }
-#hotbar .slot { width: 54px; height: 54px; cursor: grab; }
+#hotbar .slot { width: 54px; height: 54px; cursor: var(--cursor-grab); }
 #hotbar .slot.selected { transform: translateY(-5px); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.3), 0 0 0 2px rgba(242, 201, 76, 0.25); }
 #hotbar .slot:active { transform: translateY(-2px) scale(0.95); }
 #btn-journal, #btn-pack { pointer-events: auto; flex: none; display: grid; place-items: center; width: 54px; height: 54px; padding: 0; color: var(--accent);
-  background: var(--plate); border: 2px solid rgba(242, 201, 76, 0.55); border-radius: 14px; box-shadow: var(--plate-shadow); cursor: pointer; }
+  background: var(--plate); border: 2px solid rgba(242, 201, 76, 0.55); border-radius: 14px; box-shadow: var(--plate-shadow); cursor: var(--cursor-pointer); }
 #btn-journal:hover, #btn-pack:hover { background: rgba(242, 201, 76, 0.18); }
 #btn-journal svg, #btn-pack svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #btn-journal img, #btn-pack img { width: 46px; height: 46px; pointer-events: none; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); }
@@ -288,7 +292,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
 /* ---------- bottom right: where home and the pack are, over the minimap ---------- */
 #bottomright { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 #home-label { max-width: 240px; padding: 3px 10px; font-size: 12px; text-align: right; }
-#minimap { pointer-events: auto; cursor: pointer; width: 156px; height: 156px; border-radius: 14px; border: 3px solid rgba(45, 36, 32, 0.85); image-rendering: pixelated; box-shadow: var(--plate-shadow); }
+#minimap { pointer-events: auto; cursor: var(--cursor-pointer); width: 156px; height: 156px; border-radius: 14px; border: 3px solid rgba(45, 36, 32, 0.85); image-rendering: pixelated; box-shadow: var(--plate-shadow); }
 
 /* ---------- narrower mouse windows: the plate and hotbar shrink so the two never meet ---------- */
 @media (pointer: fine) and (max-width: 1360px) {
@@ -554,11 +558,16 @@ body:has(#tip.on) #held-name { opacity: 0; }
 /* ---------- AC Odyssey-style Bounty Meter above the minimap ---------- */
 #bounty-hud { pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; padding: 6px 10px;
   font: inherit; color: var(--cream); background: rgba(34, 18, 18, 0.88); border: 2px solid rgba(255, 100, 90, 0.45);
-  border-radius: 10px; cursor: pointer; box-shadow: var(--plate-shadow); transition: border-color 0.15s, transform 0.12s; }
+  border-radius: 10px; cursor: var(--cursor-pointer); box-shadow: var(--plate-shadow); transition: border-color 0.15s, transform 0.12s; }
 #bounty-hud:hover { border-color: #ff6a5a; transform: translateY(-1px); }
 #bounty-hud.hunted { border-color: rgba(255, 62, 62, 0.85); animation: bounty-pulse 1.8s ease-in-out infinite alternate; }
 @keyframes bounty-pulse { from { box-shadow: 0 0 0 rgba(255, 50, 50, 0.15), var(--plate-shadow); } to { box-shadow: 0 0 14px rgba(255, 56, 56, 0.55), var(--plate-shadow); } }
+.bounty-hud-top { display: flex; align-items: center; gap: 7px; }
 .bounty-hud-helms { display: flex; align-items: center; gap: 3px; }
+.bounty-wanted-tiles { display: inline-flex; align-items: center; gap: 2.5px; padding: 2px 4px; border-radius: 5px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 246, 227, 0.14); }
+.bounty-tile { display: inline-block; width: 7px; height: 10px; border-radius: 2px; background: rgba(255, 246, 227, 0.16); transition: background 0.15s, box-shadow 0.15s; }
+.bounty-tile.on { background: #ff4747; box-shadow: 0 0 6px rgba(255, 71, 71, 0.85); }
+.bounty-tile.on.extreme { background: #ff2b78; box-shadow: 0 0 7px rgba(255, 43, 120, 0.9); }
 .bounty-helm { width: 18px; height: 18px; fill: rgba(255, 246, 227, 0.18); transition: fill 0.2s, filter 0.2s; }
 .bounty-helm.on { fill: #ff3b3b; filter: drop-shadow(0 0 5px rgba(255, 50, 50, 0.7)); }
 .bounty-helm.extreme { fill: rgba(255, 196, 80, 0.2); }
@@ -611,7 +620,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   color: #f7eedc;
   font-size: 11px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 .cmd-btn:hover { background: rgba(242, 201, 76, 0.24); border-color: rgba(242, 201, 76, 0.6); }
 .cmd-btn.on { background: rgba(242, 201, 76, 0.32); border-color: #f2c94c; color: #fff8dc; }
@@ -642,7 +651,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   color: var(--t-color, #e6dfd2);
   font-size: 11px;
   font-weight: 700;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 .titles-tier-btn:hover {
   background: color-mix(in srgb, var(--t-color, #f2c94c) 18%, transparent);
@@ -687,7 +696,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   color: var(--el-color, #f2ece0);
   font-size: 11px;
   font-weight: 700;
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 .skill-el-btn:hover {
   background: color-mix(in srgb, var(--el-color, #f2c94c) 18%, transparent);

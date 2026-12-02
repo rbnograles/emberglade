@@ -105,8 +105,8 @@ export const tierHealth = (tier) => 2 ** WANDER_TIERS.indexOf(tier);
 // The great tiers: creatures that keep territories of their own and come out only for hunts and disasters.
 export const GREAT_TIERS = ['legendary', 'mythical', 'abomination', 'absolute'];
 export const isGreat = (tier) => GREAT_TIERS.includes(tier);
-// The levels each grade starts at: Legendary I to III (spanning region caps 1–940), Mythical I to V (The Twelve, Lv 50–940).
-export const GRADES = { legendary: [1, 250, 550], mythical: [50, 200, 400, 650, 850] };
+// The levels each grade starts at: Legendary I to III (spanning region caps 1–940), Mythical I to V (The Twelve, Lv 35–940).
+export const GRADES = { legendary: [1, 250, 550], mythical: [35, 200, 400, 650, 850] };
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 // A creature's grade within its tier (1 up), or 0 for a tier without grades.
 export function gradeOf(tier, level) {
@@ -217,22 +217,22 @@ export const ROAM_FROM = { unique: 30 };
 // One to each country is of the Twelve, sitting right at its region's cap from Green Meadow (Lv 50)
 // up to Volcano (Lv 940); the other 24 are Legendary bosses within their region's level band.
 const LEVELS = {
-  // The Twelve (region cap guardians, Meadow Lv 50 -> Volcano Lv 940)
-  griffin: 50, kitsune: 100, leshy: 160, troll: 230, sphinx: 310, minotaur: 400,
+  // The Twelve (region cap guardians, Meadow Lv 35 -> Volcano Lv 940)
+  griffin: 35, kitsune: 95, leshy: 160, troll: 230, sphinx: 310, minotaur: 400,
   cyclops: 500, kraken: 600, jotun: 700, mammoth: 800, cerberus: 880, dragon: 940,
-  // Region Legendary bosses (2 per biome, capped below each region's guardian)
-  cockatrice: 36, manticore: 42,       // Green Meadow (Lv 1–50)
-  peryton: 70, bloomwyrm: 85,          // Blossom Grove (Lv 40–100)
-  barghest: 120, wendigo: 140,         // Autumn Woods (Lv 90–160)
-  werewolf: 185, direbear: 210,        // Pine Forest (Lv 150–230)
-  dunescorpion: 255, sandworm: 285,    // Sandy Flats (Lv 220–310)
-  thunderbird: 345, chimera: 375,      // Canyon Lands (Lv 300–400)
-  roc: 440, wyvern: 475,               // Mountains (Lv 390–500)
-  leviathan: 540, megalodon: 575,      // Open Ocean (Lv 480–600)
-  icedrake: 635, yeti: 675,            // Snowy Peaks (Lv 580–700)
-  icewraith: 720, amarok: 760,         // Frozen Wastes (Lv 680–800)
-  banshee: 810, basilisk: 850,         // Ashlands (Lv 780–880)
-  phoenix: 885, ifrit: 915,            // Volcano (Lv 860–940)
+  // Region Legendary bosses (2 per biome, strictly guarded inside each region's [min, cap] band)
+  cockatrice: 24, manticore: 28,       // Green Meadow (Lv 1–35)
+  peryton: 65, bloomwyrm: 80,          // Blossom Grove (Lv 36–95)
+  barghest: 120, wendigo: 140,         // Autumn Woods (Lv 96–160)
+  werewolf: 185, direbear: 210,        // Pine Forest (Lv 161–230)
+  dunescorpion: 255, sandworm: 285,    // Sandy Flats (Lv 231–310)
+  thunderbird: 345, chimera: 375,      // Canyon Lands (Lv 311–400)
+  roc: 440, wyvern: 475,               // Mountains (Lv 401–500)
+  leviathan: 540, megalodon: 575,      // Open Ocean (Lv 501–600)
+  icedrake: 635, yeti: 675,            // Snowy Peaks (Lv 601–700)
+  icewraith: 720, amarok: 760,         // Frozen Wastes (Lv 701–800)
+  banshee: 810, basilisk: 850,         // Ashlands (Lv 801–880)
+  phoenix: 885, ifrit: 915,            // Volcano (Lv 881–940)
 };
 for (const [id] of ROWS) setLevel(id, LEVELS[id]);
 
@@ -373,9 +373,9 @@ export const WANDER_ODDS = { common: 42, rare: 26, unique: 15 };
 // multiplied up as the mythical ones are. The rest as in the mythical rows.
 const DENIZEN_ROWS = [
   // ---- Unique: roaming region denizens (scaled to their region's entry/mid band) ----
-  ['thornback', 'Thornback boar', 'meadow', 32, 55, 2.9, 3, 1.9, 'ember', 'venom', 0x7a5a3a, '', [['hide', 2, 3], ['raw_meat', 3, 4], ['brute_tusk', 1, 1, 0.5], ['coin', 10, 16]],
+  ['thornback', 'Thornback boar', 'meadow', 20, 55, 2.9, 3, 1.9, 'ember', 'venom', 0x7a5a3a, '', [['hide', 2, 3], ['raw_meat', 3, 4], ['brute_tusk', 1, 1, 0.5], ['coin', 10, 16]],
     'Charges, and its back is a hedge of thorns', 'A boar grown as big as a haycart, with brambles rooted in its bristles. The meadow paths bend round its wallows.'],
-  ['moonmoth', 'Moonmoth', 'blossom', 55, 44, 3.2, 3, 2.1, 'ember', 'swift', 0xb89ad8, 'ranged', [['feather', 3, 5], ['flower', 4, 6], ['crystal', 1, 2], ['coin', 12, 18]],
+  ['moonmoth', 'Moonmoth', 'blossom', 50, 44, 3.2, 3, 2.1, 'ember', 'swift', 0xb89ad8, 'ranged', [['feather', 3, 5], ['flower', 4, 6], ['crystal', 1, 2], ['coin', 12, 18]],
     'Flutters out of reach and showers stinging dust', 'A moth with wings like two lanterns, that comes out to the blossom whatever the hour. The dust off its wings burns.'],
   ['strawwight', 'Strawwight', 'autumn', 105, 60, 2.4, 3.5, 2.2, 'ember', 'venom', 0xd9b46a, '', [['wheat', 4, 8], ['pumpkin', 1, 2], ['fiber', 4, 6], ['coin', 14, 20]],
     'Never tires, never bleeds, and swings a pitchfork', 'A scarecrow that grew tired of standing. It walks the edge of the woods looking for a field to guard.'],
@@ -388,9 +388,9 @@ const DENIZEN_ROWS = [
   ['gargoyle', 'Gargoyle', 'mountain', 410, 75, 2.6, 4.5, 2.6, 'heavy', 'venom', 0x7d838a, '', [['stone', 8, 12], ['golem_core', 1, 1, 0.4], ['silver_bar', 1, 2], ['coin', 18, 26]],
     'Stone skin, and claws to match', 'It sat on a ruined tower for so long that it turned to the same stone. Now it has remembered its wings.'],
   // ---- Legendary: territory denizens (capped below their region's Twelve guardian) ----
-  ['stormmare', 'Stormmare', 'meadow', 46, 62, 3.4, 3.5, 3.2, 'venom', 'swift', 0x4a5a8a, 'ranged', [['feather', 6, 9], ['hide', 3, 4], ['gold_ore', 1, 2], ['crystal', 2, 3], ['coin', 30, 40]],
+  ['stormmare', 'Stormmare', 'meadow', 32, 62, 3.4, 3.5, 3.2, 'venom', 'swift', 0x4a5a8a, 'ranged', [['feather', 6, 9], ['hide', 3, 4], ['gold_ore', 1, 2], ['crystal', 2, 3], ['coin', 30, 40]],
     'Outruns a horse and throws lightning', 'A winged mare the colour of a thunderhead, with a single horn that crackles. The grass lies flat where she has run.'],
-  ['qilin', 'Qilin', 'blossom', 92, 58, 3, 3.5, 3, 'gloom', 'ember', 0x5fb89a, 'ranged', [['crystal', 3, 4], ['flower', 6, 10], ['gold_ore', 1, 2], ['coin', 30, 40]],
+  ['qilin', 'Qilin', 'blossom', 88, 58, 3, 3.5, 3, 'gloom', 'ember', 0x5fb89a, 'ranged', [['crystal', 3, 4], ['flower', 6, 10], ['gold_ore', 1, 2], ['coin', 30, 40]],
     'Scaled, swift, and it throws spirit-fire', 'A scaled stag with a golden mane that walks without bending the grass. It is said to come only in a good age. It does not seem pleased about it.'],
   ['harvestwraith', 'Harvest wraith', 'autumn', 150, 55, 2.6, 4, 3.1, 'ember', 'gloom', 0x6a4a2a, 'ranged', [['pumpkin', 2, 4], ['gloom_shard', 3, 5], ['gold_ore', 2, 3], ['coin', 32, 44]],
     'Throws burning seeds from a distance', 'A robed thing with a lantern for a head, that comes when the leaves lie thickest. Whatever it gathers is not wheat.'],
@@ -421,7 +421,7 @@ const ROAMING_DENIZENS = new Set(['thornback', 'moonmoth', 'strawwight', 'hookbe
 const ABOMINATION_DENIZENS = new Set(['cinderwyrm', 'stormgiant', 'archon']);
 export const DENIZEN_HEALTH = 10;
 // A denizen that roams keeps away from anyone more than this many levels below it, as the Glasswalker does.
-export const ROAM_BELOW = 30;
+export const ROAM_BELOW = 15;
 for (const [id, , , level] of DENIZEN_ROWS) setLevel(id, level);
 export const DENIZENS = Object.fromEntries(DENIZEN_ROWS.map(([id, , biome, level, hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
   hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp * (ROAMING_DENIZENS.has(id) ? 1 : greatToughness(level))), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist, denizen: true,
@@ -460,7 +460,76 @@ export const SHOTS = {
   moonmoth: 'pollen', stormmare: 'bolt', qilin: 'foxfire', harvestwraith: 'fire', hailstag: 'ice', webmother: 'venom',
   rimewyrm: 'ice', gravedrake: 'venom', cinderwyrm: 'fire', stormgiant: 'bolt', archon: 'fire',
 };
-export const SHOT_SPEED = { spit: 6.5, pollen: 6, venom: 7, fire: 8, foxfire: 7.5, wail: 7, ice: 10, barb: 11, bolt: 16 };
+export const SHOT_SPEED = {
+  spit: 6.5, pollen: 6, venom: 7, fire: 8, foxfire: 7.5, wail: 7, ice: 10, barb: 11, bolt: 16,
+  boulder: 11, gale: 14, brine: 13,
+};
+
+/**
+ * Secondary thrown or projected attacks for primarily melee creatures whose physiology or elemental
+ * nature permits hitting targets out of melee reach (airborne players, cliff tops, or across water).
+ *
+ * @type {Record<string, string>}
+ */
+export const THROW_SHOTS = {
+  golem: 'boulder',
+  gargoyle: 'boulder',
+  troll: 'boulder',
+  cyclops: 'boulder',
+  mesacolossus: 'boulder',
+  behemoth: 'boulder',
+  yeti: 'ice',
+  jotun: 'ice',
+  ifrit: 'fire',
+  titan: 'fire',
+  leshy: 'barb',
+  griffin: 'gale',
+  roc: 'gale',
+  peryton: 'gale',
+  sphinx: 'gale',
+  dunevulture: 'gale',
+  kraken: 'brine',
+  leviathan: 'brine',
+  anglerking: 'brine',
+};
+
+/**
+ * Creatures with wings or aerial levitation that can ascend and pursue targets in 3D flight.
+ *
+ * @type {Set<string>}
+ */
+export const FLYING_KINDS = new Set([
+  'griffin', 'roc', 'peryton', 'sphinx', 'dunevulture', 'gargoyle',
+  'manticore', 'wyvern', 'icedrake', 'dragon', 'phoenix', 'thunderbird', 'stormcrow',
+  'moonmoth', 'stormmare', 'rimewyrm', 'gravedrake', 'archon', 'bloomwyrm',
+  'icewraith', 'banshee', 'harvestwraith',
+]);
+
+/**
+ * Returns whether creature `kind` can take flight to pursue elevated or airborne targets.
+ *
+ * @param {string} kind - Creature identifier in `ENEMY_KINDS`.
+ * @returns {boolean} True when the creature has wings or aerial flight capability.
+ */
+export const canFlyKind = (kind) => FLYING_KINDS.has(kind);
+
+/**
+ * Returns the secondary thrown projectile type for a melee creature, or `null` if none.
+ *
+ * @param {string} kind - Creature identifier in `ENEMY_KINDS`.
+ * @returns {string|null} Projectile look/speed key from `SHOT_SPEED`.
+ */
+export const throwShotOf = (kind) => THROW_SHOTS[kind] ?? null;
+
+/**
+ * Determines whether creature `kind` has abilities permitting it to engage airborne targets
+ * (via primary ranged shots, thrown boulders/elements/gales/brine, or winged 3D flight).
+ *
+ * @param {string} kind - Creature identifier in `ENEMY_KINDS`.
+ * @param {object|null} [spec=null] - Optional creature spec from `ENEMY_KINDS`.
+ * @returns {boolean} True when the creature can attack players entering its domain in the air.
+ */
+export const canAttackAir = (kind, spec = null) => !!(spec?.ranged || SHOTS[kind] || THROW_SHOTS[kind] || FLYING_KINDS.has(kind));
 // the dragon does not spit once: it breathes a fan of fire
 export const VOLLEYS = { dragon: 3, hydra: 3, archon: 3 }; // and the hydra spits once from each head; the archon fans fire as the dragon does
 

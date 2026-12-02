@@ -205,15 +205,15 @@ describe("Hesper's prologue", () => {
     expect(s.village).not.toBe(null);
   });
 
-  it('sends the player to the nearest village and back, and pays once at the end', () => {
+  it('sends the player to the City of Beginning and back, and pays once at the end', () => {
     const g = storyGame(), s = g.story, c = g.gen.camp;
     Object.assign(s, { met: true, day: 1, step: 2 });
     g.time = 0.6;
     g.sleep();
     const v = s.village;
-    const villages = g.gen.settlementsNear(c.x, c.z, 3000).filter((st) => st.kind === 'village');
-    expect(Math.hypot(v.x - c.x, v.z - c.z)).toBe(Math.min(...villages.map((st) => Math.hypot(st.x - c.x, st.z - c.z))));
-    expect(s.hudLine().what).toContain(v.name);
+    expect(v.key).toBe(g.gen.beginningCity.key);
+    expect(v.name).toBe('City of Beginning');
+    expect(s.hudLine().what).toContain('City of Beginning');
     Object.assign(g.player, { x: v.x + 10, z: v.z });
     s.tick(1);
     expect(s.step).toBe(1);

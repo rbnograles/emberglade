@@ -897,7 +897,7 @@ describe('settlement ground', () => {
     for (const st of g.gen.settlementsNear(0, 0, 4000)) {
       for (let dx = -st.radius; dx <= st.radius && !found; dx++) for (let dz = -st.radius; dz <= st.radius && !found; dz++) {
         const x = st.x + dx, z = st.z + dz, t = g.gen.tile(x, z), obj = g.world.get(x, z);
-        if (t.settled && obj && OBJECTS[obj.t].item && !obj.items) found = { x, z, t: obj.t, h: t.h, kind: st.kind };
+        if (t.settled && obj && OBJECTS[obj.t].item && !obj.items && !g.world.getAt(x, z, 1)) found = { x, z, t: obj.t, h: t.h, kind: st.kind };
       }
       if (found) break;
     }

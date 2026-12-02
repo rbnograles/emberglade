@@ -490,3 +490,104 @@ describe('review fixes', () => {
     expect(g.player.health).toBe(10);
   });
 });
+
+describe('domain attacks across air, land, and sea', () => {
+  const stepAll = (g, seconds) => {
+    for (let i = 0; i < seconds * 30; i++) {
+      g.updateEnemies(1 / 30);
+      g.updateProjectiles(1 / 30);
+    }
+  };
+
+  it('lets golems throw boulders at airborne or across-water intruders while staying melee up close', () => {
+    const g = madeWorld({});
+    g.time = 0.25; // daytime
+    // Airborne player 10 tiles above the golem's position
+    stand(g, 4, 0, 10);
+    g.soaring = true;
+    const golem = g.spawnEnemy(0.5, 0.5, 'golem', 0);
+    golem.cool = 0;
+
+    stepAll(g, 2.5);
+    expect(g.player.health).toBeLessThan(10);
+  });
+
+  it('keeps pure ground melee beasts from flying or shooting high airborne players', () => {
+    const g = madeWorld({});
+    g.time = 0.7; // night
+    stand(g, 2, 0, 10);
+    g.soaring = true;
+    g.spawnEnemy(0.5, 0.5, 'brute', 0);
+    g.spawnEnemy(1.5, 0.5, 'gloomling', 0);
+
+    stepAll(g, 3);
+    expect(g.projectiles.length).toBe(0);
+    expect(g.player.health).toBe(10);
+  });
+
+  it('lets winged creatures fly up to engage airborne intruders in their domain', () => {
+    const g = madeWorld({});
+    g.time = 0.25;
+    stand(g, 4, 0, 12);
+    g.player.health = 1000;
+    g.soaring = true;
+    const roc = g.spawnEnemy(0.5, 0.5, 'roc', 0);
+    roc.cool = 0;
+
+    stepAll(g, 3);
+    expect(roc.flying).toBe(true);
+    expect(roc.y).toBeGreaterThan(2);
+    expect(g.player.health).toBeLessThan(1000);
+  });
+
+  it('lets ranged creatures shoot 3D projectiles up at airborne players when line of sight is clear', () => {
+    const g = madeWorld({});
+    g.time = 0.25;
+    stand(g, 6, 0, 12);
+    g.soaring = true;
+    const wyvern = g.spawnEnemy(0.5, 0.5, 'wyvern', 0);
+    wyvern.cool = 0;
+
+    stepAll(g, 3);
+    expect(g.player.health).toBeLessThan(10);
+  });
+
+  it('lets sea bosses attack players in boats and fire brine at flyers while snappers stay swimmer-only', () => {
+    const seaTiles = {};
+    for (let x = -15; x <= 15; x++) {
+      for (let z = -15; z <= 15; z++) {
+        seaTiles[x + ',' + z] = { h: 0, bed: -10, water: true, salt: true, biome: 'ocean' };
+      }
+    }
+    // Great sea boss (megalodon) attacks a player sailing a boat on salt water
+    const gBoat = madeWorld(seaTiles);
+    gBoat.time = 0.25;
+    const boat = { id: 55, kind: 'boat', x: 0.5, z: 0.5, y: -0.27, dir: 0, hp: 40 };
+    gBoat.vehicles.push(boat);
+    Object.assign(gBoat.player, { x: 0.5, z: 0.5, y: -0.27 + VEHICLES.boat.seat, riding: boat.id, health: 10 });
+    const mega = gBoat.spawnEnemy(2.5, 0.5, 'megalodon', -3);
+    mega.cool = 0;
+    stepAll(gBoat, 2.5);
+    expect(gBoat.player.health).toBeLessThan(10);
+
+    // Kraken attacks an airborne player flying over its ocean domain with brine jets
+    const gAir = madeWorld(seaTiles);
+    gAir.time = 0.25;
+    stand(gAir, 6, 0, 10);
+    gAir.soaring = true;
+    const kraken = gAir.spawnEnemy(0.5, 0.5, 'kraken', -6);
+    kraken.cool = 0;
+    stepAll(gAir, 3);
+    expect(gAir.player.health).toBeLessThan(10);
+
+    // Snapper has no ranged/air ability so it cannot hit a player flying high above the water
+    const gSnapAir = madeWorld(seaTiles);
+    gSnapAir.time = 0.25;
+    stand(gSnapAir, 2, 0, 10);
+    gSnapAir.soaring = true;
+    const snapAir = gSnapAir.spawnEnemy(0.5, 0.5, 'snapper', -1);
+    snapAir.cool = 0;
+    stepAll(gSnapAir, 2);
+    expect(gSnapAir.player.health).toBe(10);
+  });
+});

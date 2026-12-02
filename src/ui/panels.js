@@ -10,7 +10,7 @@ import { OUTFITS } from '../game/outfits.js';
 import { unlockRuleOf } from '../game/unlocks.js';
 import { touchDrag } from './dragswap.js';
 import { equipSetView, gearRepairView, gearUpgradeView, outfitRecipeView, sortClothing, wornView, armorSetGroups } from './gear-view.js';
-import { weaponCatalogueGroups, weaponSourceBadges, armorSetSourceLine, tierPieceHuntInfo } from './weapon-view.js';
+import { WEAPON_CLASSES, weaponCatalogueGroups, weaponSourceBadges, armorSetSourceLine, tierPieceHuntInfo } from './weapon-view.js';
 import { isWeaponItem } from '../game/weapons.js';
 import { setView } from './set-view.js';
 import { setOf, PART_PIECES } from '../game/sets.js';
@@ -158,6 +158,7 @@ export class Panels {
     this.chest = null; // Inventory view over the open chest's items
     this.hover = null; // inventory slot index under the mouse
     this.tab = 'all';
+    this.weaponClass = 'all';
     this.onlyReady = false; // "only show what I can make"
     this.openGroups = new Set(); // vehicles whose parts are unfolded on the Vehicles tab
     const follow = (e) => {
@@ -708,24 +709,44 @@ export class Panels {
   }
 
   /**
-   * Renders the Crafting -> Weapons tab displaying every registered weapon in the game across
-   * three sections: Story & Quest Weapons (visible only when unlocked), Craftable Weapons & Arrows,
-   * and Guild & Dungeon Weapons (non-craftable drops/rewards with full source badges).
+   * Renders the Crafting -> Weapons tab separated cleanly by weapon class (`Swords`, `Rods, Wands
+   * & Tomes`, `Staves`, `Hammers & Mauls`, `Axes & Cleavers`, `Spears & Polearms`, `Daggers`,
+   * `Bows & Crossbows`, `Arrows`) with a quick class filter chip bar at the top.
    *
-   * How: Queries `weaponCatalogueGroups(this.game, stations, { onlyReady: this.onlyReady })` and
-   * renders craftable items via `this.recipeRow()` (which includes creature/mercenary/NPC/quest
-   * source pills) and non-craftable reward/drop weapons via compact read-only rows showing stats,
-   * ownership status, and hunt/mercenary/dungeon/guild source pills.
-   * Why: Ensures all weapons in Emberglade are discoverable in the Crafting -> Weapons menu with
-   * clear hunting and mercenary intel while keeping story/quest weapons hidden until unlocked.
+   * How: Queries `weaponCatalogueGroups(this.game, stations, { onlyReady: this.onlyReady, weaponClass: this.weaponClass })`,
+   * renders a horizontal filter chip strip (`All`, `Swords`, `Rods`, `Staves`, `Hammers`, etc.)
+   * showing live item counts per class, and displays each class under its own heading with craftable
+   * recipes (`recipeRow`) and non-craftable Guild/Dungeon weapons (`renderExclusiveRow`) together in
+   * their matching class.
+   * Why: Prevents 60+ weapons from mixing into one unstructured list and makes browsing specific
+   * archetypes (such as Staves to find Singularity Blackhole staff, or Rods for Meteor rod) effortless.
    * Benefits:
-   * - Single unified arsenal browser without breaking Dungeon-Exclusive or Guild-Exclusive rules.
+   * - Instant one-click weapon class filtering plus clear section headers when viewing All.
+   * - Preserves quest-unlock gating, Dungeon-Exclusive, and Guild-Exclusive rules.
    *
    * @param {HTMLElement} list - Scrollable `.list` container inside the crafting card.
    * @param {Set<string>} stations - Nearby crafting stations.
    */
   weaponGroups(list, stations) {
-    const { quest, craftable, exclusive } = weaponCatalogueGroups(this.game, stations, { onlyReady: this.onlyReady });
+    const { byClass, counts } = weaponCatalogueGroups(this.game, stations, {
+      onlyReady: this.onlyReady,
+      weaponClass: this.weaponClass,
+    });
+
+    // Weapon class filter chips: All, Swords, Rods, Staves, Hammers, Axes, Spears, Daggers, Bows, Arrows
+    const bar = el('div', 'weapon-class-tabs');
+    const chips = [{ id: 'all', short: 'All' }, ...WEAPON_CLASSES];
+    for (const c of chips) {
+      const n = counts[c.id] ?? 0;
+      if (c.id !== 'all' && n === 0 && this.weaponClass !== c.id) continue;
+      const btn = el('button', 'chip sub' + (this.weaponClass === c.id ? ' active' : ''), `${c.short} (${n})`);
+      btn.addEventListener('click', () => {
+        this.weaponClass = c.id;
+        this.render();
+      });
+      bar.append(btn);
+    }
+    list.append(bar);
 
     const renderExclusiveRow = (entry) => {
       const def = ITEMS[entry.id];
@@ -758,20 +779,14 @@ export class Panels {
       return row;
     };
 
-    if (quest.length) {
-      list.append(el('h3', 'group-title', 'Story & Quest Weapons'));
-      for (const entry of quest) list.append(this.recipeRow(entry.recipe, stations));
+    for (const group of byClass) {
+      list.append(el('h3', 'group-title', `${group.label} (${group.entries.length})`));
+      for (const entry of group.entries) {
+        list.append(entry.craftable ? this.recipeRow(entry.recipe, stations) : renderExclusiveRow(entry));
+      }
     }
-    if (craftable.length) {
-      if (quest.length || exclusive.length) list.append(el('h3', 'group-title', 'Craftable Weapons & Arrows'));
-      for (const entry of craftable) list.append(this.recipeRow(entry.recipe, stations));
-    }
-    if (exclusive.length) {
-      list.append(el('h3', 'group-title', 'Guild, Mercenary & Dungeon Weapons'));
-      for (const entry of exclusive) list.append(renderExclusiveRow(entry));
-    }
-    if (!quest.length && !craftable.length && !exclusive.length) {
-      list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet. Gather more, or stand near a workbench or campfire.' : 'Nothing in this group.'));
+    if (!byClass.length) {
+      list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make in this weapon class yet. Gather more, or stand near a workbench or campfire.' : 'Nothing in this weapon class.'));
     }
   }
 

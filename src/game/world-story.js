@@ -191,8 +191,8 @@ export function buildWorldStoryCatalog(game) {
     const twelveId = TWELVE_ORDER[arcIdx % TWELVE_ORDER.length];
     const twelveSite = gen?.twelve?.get(twelveId);
     const dungeon = gen?.fixedDungeons?.get(arcSpec.dungeonKey);
-    const minLv = Math.max(1, reg.range?.[0] ?? 10);
-    const maxLv = Math.max(minLv + 20, reg.range?.[1] ?? 100);
+    const minLv = Math.max(1, reg.min ?? 10);
+    const maxLv = Math.max(minLv + 20, reg.cap ?? 100);
     const lvAt = (stepIdx) => Math.round(minLv + ((maxLv - minLv) * stepIdx) / 11);
 
     const arc = {

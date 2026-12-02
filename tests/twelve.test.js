@@ -9,7 +9,7 @@ describe('the tier ladder', () => {
   });
 
   it('makes the Twelve Mythical at their region cap levels and grades, one to each country', () => {
-    const want = { griffin: [50, 1], kitsune: [100, 1], leshy: [160, 1], troll: [230, 2], sphinx: [310, 2], minotaur: [400, 3], cyclops: [500, 3], kraken: [600, 3], jotun: [700, 4], mammoth: [800, 4], cerberus: [880, 5], dragon: [940, 5] };
+    const want = { griffin: [35, 1], kitsune: [95, 1], leshy: [160, 1], troll: [230, 2], sphinx: [310, 2], minotaur: [400, 3], cyclops: [500, 3], kraken: [600, 3], jotun: [700, 4], mammoth: [800, 4], cerberus: [880, 5], dragon: [940, 5] };
     expect(TWELVE_ORDER).toEqual(Object.keys(want));
     for (const [id, [level, grade]] of Object.entries(want)) {
       expect(MYTHICS[id].tier, id).toBe('mythical');
@@ -30,7 +30,7 @@ describe('the tier ladder', () => {
     for (const k of others) {
       const spec = MYTHICS[k], level = levelOf(k, spec.tier);
       expect(spec.tier, k).toBe('legendary');
-      expect(level, k).toBeGreaterThanOrEqual(30);
+      expect(level, k).toBeGreaterThanOrEqual(20);
       expect(level, k).toBeLessThanOrEqual(940);
       grades[gradeOf('legendary', level)]++;
       expect(spec.twelve).toBeUndefined();
@@ -46,9 +46,9 @@ describe('the tier ladder', () => {
   it('gives the Twelve the health and blow of their region cap level, and the might of a guardian on top', () => {
     // about a thousand from its level and its guardian's might, then raised as a boss of the low
     // levels is (the square root of greatToughness for the Twelve: about 2.1 at level 50)
-    expect(MYTHICS.griffin.hp).toBeGreaterThan(1800);
+    expect(MYTHICS.griffin.hp).toBeGreaterThan(1200);
     expect(MYTHICS.griffin.hp).toBeLessThan(3000);
-    expect(MYTHICS.griffin.might * 3).toBeGreaterThan(15);
+    expect(MYTHICS.griffin.might * 3).toBeGreaterThan(10);
     expect(MYTHICS.dragon.hp).toBeGreaterThan(3.9e6);
     expect(MYTHICS.dragon.hp).toBeLessThan(4.1e6);
     expect(Math.round(MYTHICS.dragon.might * 5)).toBeGreaterThan(1600);
@@ -127,8 +127,8 @@ describe('the tables keyed by tier', () => {
   it("pays the experience of a creature's level", async () => {
     const { killXp } = await import('../src/game/progress.js');
     expect(killXp('cyclops', 'mythical')).toBe(25000);
-    expect(killXp('griffin', 'mythical')).toBe(Math.round(mightAt(50).xp / 10) * 10);
-    expect(killXp('cockatrice', 'legendary')).toBe(Math.round(mightAt(36).xp / 10) * 10);
+    expect(killXp('griffin', 'mythical')).toBe(Math.round(mightAt(35).xp / 10) * 10);
+    expect(killXp('cockatrice', 'legendary')).toBe(Math.round(mightAt(24).xp / 10) * 10);
     expect(killXp('titan', 'absolute')).toBe(60000);
     expect(killXp('behemoth', 'abomination')).toBeGreaterThan(55000);
   });

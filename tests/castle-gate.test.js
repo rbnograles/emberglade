@@ -7,7 +7,17 @@ import { swingPiece, pieceBox } from '../src/render/piece-outline.js';
 
 const newGame = () => new Game({ seed: 1 });
 const castleOf = (g) => g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'castle');
-const gateOf = (c) => ({ cx: c.x + c.court.dx, gz: c.z + c.court.dz + 45 });
+const gateOf = (c) => ({ cx: c.x + c.court.dx, gz: c.z + c.court.dz + (c.court.gateOffsetZ ?? 132) });
+const wallTileOf = (g, c) => {
+  for (const [k, cell] of c.cells) {
+    if (cell.obj?.t === 'stone_wall' && cell.up?.[1]?.obj?.t === 'stone_wall' && cell.up?.[6]?.obj?.t === 'battlement') {
+      const [dx, dz] = k.split(',').map(Number);
+      const x = c.x + dx, z = c.z + dz;
+      if (g.world.getAt(x, z, 0)?.t === 'stone_wall' && g.world.getAt(x, z, 1)?.t === 'stone_wall') return { x, z };
+    }
+  }
+  return { x: c.x + c.court.dx - 20, z: c.z + c.court.dz + (c.court.gateOffsetZ ?? 132) };
+};
 const models = buildModels();
 
 describe('the great gate', () => {
@@ -71,7 +81,7 @@ describe('the great gate', () => {
 
 describe('what a swing would take, outlined', () => {
   it('outlines a castle wall as its own tile, a storey tall', () => {
-    const g = newGame(), { cx, gz } = gateOf(castleOf(g)), x = cx - 20, z = gz;
+    const g = newGame(), { x, z } = wallTileOf(g, castleOf(g));
     const piece = swingPiece(g, x, z, 0);
     expect(piece).toMatchObject({ kind: 'object', level: 0 });
     const { min, max } = pieceBox(models, g.world, piece, x, z), h = g.gen.tile(x, z).h;
@@ -98,7 +108,7 @@ describe('what a swing would take, outlined', () => {
   });
 
   it('breaks the storey overhead that is aimed at, not the one underfoot', () => {
-    const g = newGame(), w = g.world, { cx, gz } = gateOf(castleOf(g)), x = cx - 20, z = gz;
+    const g = newGame(), w = g.world, { x, z } = wallTileOf(g, castleOf(g));
     const p = g.player;
     Object.assign(p, { x: x + 0.5, z: z - 1.5, vy: 0 });
     p.y = g.ground(p.x, p.z);

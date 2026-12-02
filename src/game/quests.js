@@ -65,7 +65,7 @@ const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is t
 export const BOUNTY = { common: [20, 30], rare: [40, 60], unique: [80, 300], legendary: [150, 2000], mythical: [300, 6000], abomination: [450, 15000], absolute: [600, 30000] };
 const DELIVER = 0.22; // and how often anyone has a parcel for the next settlement
 const DELIVER_RANGE = 2600; // tiles: across continents and outer settlements
-const CARGO_NEAR = 250, CARGO_FAR = 4500; // tiles: how far another port may lie for a sea cargo run
+const CARGO_NEAR = 120, CARGO_FAR = 900, CARGO_LONG_FAR = 1500; // tiles: regional sea runs first, widening for sparse oceans
 const BIG_RUN = 8; // crates: a run this big needs a ship (a cutter or a galleon)
 export const DOCK = 8; // tiles: a boat is alongside a harbourmaster within this
 const GOODS = ['grain', 'salt fish', 'timber', 'glass', 'ore'];
@@ -138,8 +138,11 @@ export class Quests {
   // (one of the eight nearest), paid by the distance and the crates. null when there is no other port.
   cargoRun(v, quest, roll) {
     const g = this.game, here = v.id.slice(0, v.id.lastIndexOf(':'));
-    const others = g.gen.portsNear(v.home.x, v.home.z, CARGO_FAR).filter((p) => p.key !== here && Math.hypot(p.x - v.home.x, p.z - v.home.z) >= CARGO_NEAR)
+    const pickNear = (reach) => g.gen.portsNear(v.home.x, v.home.z, reach)
+      .filter((p) => p.key !== here && Math.hypot(p.x - v.home.x, p.z - v.home.z) >= CARGO_NEAR)
       .sort((a, b) => Math.hypot(a.x - v.home.x, a.z - v.home.z) - Math.hypot(b.x - v.home.x, b.z - v.home.z));
+    let others = pickNear(CARGO_FAR);
+    if (!others.length) others = pickNear(CARGO_LONG_FAR);
     const to = others[(roll(3) * Math.min(8, others.length)) | 0];
     if (!to) return null;
     // one time in three, with a ship of a hold of 8 or more alongside, a big run: 8 crates up to what its hold takes

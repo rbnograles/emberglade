@@ -569,30 +569,126 @@ export function buildItemModels(world) {
   m.set('infinite_bag', bag(0x8a5ad9, 4));
   addFieldItemModels(m);
   addBowModels(m);
-  // Magic staves and scepters: tall shaft with glowing crystal/orb head
-  m.set('arcane_staff', new Vox().box(1, 0, 1, 1, 13, 1, HANDLE).box(0, 14, 0, 2, 16, 2, 0x9a6fe0).set(1, 17, 1, 0xe4c6ff).box(0, 13, 0, 2, 13, 2, IRON).build(0.1));
-  m.set('frost_scepter', new Vox().box(1, 0, 1, 1, 12, 1, 0xdfe6ee).box(0, 13, 0, 2, 15, 2, 0x7fe9f5).set(1, 16, 1, 0xeafcff).box(0, 12, 0, 2, 12, 2, 0x90d4e8).build(0.1));
-  m.set('storm_staff', new Vox().box(1, 0, 1, 1, 14, 1, 0x5c3a20).box(0, 14, 0, 2, 14, 2, 0xf2c94c).box(0, 15, 0, 2, 17, 2, 0x6ecbff).set(1, 18, 1, 0xffffff).build(0.1));
-  // Additional craftable & Guild-exclusive staves and weapons
-  const staffVox = (shaft, guard, orb, tip) => new Vox().box(1, 0, 1, 1, 14, 1, shaft).box(0, 14, 0, 2, 14, 2, guard).box(0, 15, 0, 2, 17, 2, orb).set(1, 18, 1, tip).build(0.1);
-  const bladeVox = (hilt, guard, blade, tip) => new Vox().box(1, 0, 1, 1, 3, 1, hilt).box(-1, 4, 1, 3, 4, 1, guard).box(1, 5, 1, 1, 15, 1, blade).set(1, 16, 1, tip).build(0.1);
-  m.set('ember_staff', staffVox(0x4a2a1a, 0x8a5a34, 0xff6a1a, 0xffd24a));
-  m.set('void_staff', staffVox(0x2a1e3d, 0x9a6fe0, 0x46336b, 0xe4c6ff));
-  // giant-slaying weapons: an iron-shod staff with a gold lance-head, and a rod caging a molten rock
-  m.set('giantbane_staff', new Vox().box(1, 0, 1, 1, 14, 1, 0x3a3f46).box(0, 14, 0, 2, 14, 2, IRON).box(0, 15, 0, 2, 16, 2, 0xffc24a).box(1, 17, 1, 1, 19, 1, 0xffe08a).set(1, 20, 1, 0xff5a3a).build(0.1));
-  m.set('meteor_rod', new Vox().box(1, 0, 1, 1, 12, 1, 0x4a2a1a).box(0, 12, 0, 2, 12, 2, 0x3a3f46).box(0, 13, 0, 2, 15, 2, 0x5a3a2a)
-    .set(0, 14, 1, 0xff7a2a).set(2, 13, 1, 0xffd24a).set(1, 15, 0, 0xff7a2a).set(1, 13, 2, 0xff5a1a).set(1, 16, 1, 0xffd24a).build(0.1));
-  m.set('b_greatsword', bladeVox(0x5c3a20, 0xb8c0c8, 0x9a6fe0, 0xdfe6ee));
-  m.set('a_runeblade', bladeVox(0x5c3a20, 0xf2c94c, 0xe0a040, 0xfff0a0));
-  m.set('a_aether_staff', staffVox(0x5c3a20, 0xe0a040, 0x9a6fe0, 0xf4d8ff));
-  m.set('s_halberd', bladeVox(0x5c3a20, 0xf2c94c, 0xf2c94c, 0xffffff));
-  m.set('s_solar_staff', staffVox(0x6b3f22, 0xf2c94c, 0xff7a3a, 0xfff2a8));
-  m.set('ss_glaive', bladeVox(0x3a3f46, 0xff7a3a, 0x6ecbff, 0xffffff));
-  m.set('ss_astral_staff', staffVox(0x3a3f46, 0xff7a3a, 0x6ecbff, 0xeafcff));
-  m.set('sss_greatsword', bladeVox(0x2a0814, 0xff3a6a, 0xd92b4b, 0xffd24a));
-  m.set('sss_celestial_staff', staffVox(0x2a0814, 0xff3a6a, 0xfff2a8, 0xffffff));
-  m.set('ex_blade', bladeVox(0xf2c94c, 0xf4d8ff, 0xf4d8ff, 0xffffff));
-  m.set('ex_staff', staffVox(0xf2c94c, 0xf4d8ff, 0xc890ff, 0xffffff));
+  // Magic staves and scepters: sculpted shafts with multi-tone collars, pronged cradles, floating cores & aura crystals
+  const ornateStaffVox = (shaft, guard, orb, tip, style = 'prong') => {
+    const sDark = tone(shaft, 0.72), sLight = tone(shaft, 1.18), gLight = tone(guard, 1.22);
+    const v = new Vox()
+      .set(1, 0, 1, guard)
+      .box(1, 1, 1, 1, 13, 1, (x, y) => (y % 4 === 0 ? sDark : y === 2 || y === 3 ? WRAP : shaft))
+      .box(0, 13, 0, 2, 14, 2, guard)
+      .set(1, 13, 0, gLight).set(1, 13, 2, gLight);
+    if (style === 'crescent') {
+      v.box(-1, 14, 1, -1, 17, 1, guard).box(3, 14, 1, 3, 17, 1, guard)
+        .set(-1, 18, 1, gLight).set(3, 18, 1, gLight)
+        .box(0, 15, 0, 2, 16, 2, orb).set(1, 17, 1, tip).set(1, 19, 1, tip);
+    } else if (style === 'crown') {
+      v.box(-1, 14, 0, 3, 14, 2, guard)
+        .box(-1, 15, 1, -1, 17, 1, gLight).box(3, 15, 1, 3, 17, 1, gLight)
+        .box(1, 15, -1, 1, 17, -1, gLight).box(1, 15, 3, 1, 17, 3, gLight)
+        .box(0, 15, 0, 2, 17, 2, orb).set(1, 16, 1, tip).set(1, 18, 1, tip).set(1, 20, 1, tip);
+    } else if (style === 'ring') {
+      v.box(-1, 15, 1, -1, 18, 1, gLight).box(3, 15, 1, 3, 18, 1, gLight)
+        .box(0, 19, 1, 2, 19, 1, guard).set(1, 20, 1, tip)
+        .box(0, 16, 0, 2, 17, 2, orb).set(1, 16, 1, tip).set(1, 17, 1, tip);
+    } else {
+      v.box(0, 15, 1, 0, 17, 1, gLight).box(2, 15, 1, 2, 17, 1, gLight)
+        .box(0, 15, 0, 2, 17, 2, orb).set(1, 18, 1, tip).set(1, 19, 1, tip);
+    }
+    return v.box(1, 6, 1, 1, 7, 1, sLight).build(0.1);
+  };
+
+  // Sculpted blades (pommel, bound grip, winged crossguard, beveled multi-tone blade + fuller)
+  const bladeVox = (hilt, guard, blade, tip, wide = false) => {
+    const bDark = tone(blade, 0.78), bLight = tone(blade, 1.24), gLight = tone(guard, 1.2);
+    const v = new Vox()
+      .set(1, 0, 1, guard)
+      .box(1, 1, 1, 1, 3, 1, hilt)
+      .box(-1, 4, 1, 3, 4, 1, guard)
+      .set(-1, 5, 1, gLight).set(3, 5, 1, gLight);
+    if (wide) {
+      v.box(-2, 4, 1, 4, 4, 1, gLight).set(-2, 5, 1, guard).set(4, 5, 1, guard)
+        .box(0, 5, 1, 2, 15, 1, bDark)
+        .box(1, 5, 1, 1, 16, 1, blade)
+        .box(1, 6, 2, 1, 14, 2, bLight)
+        .set(0, 16, 1, blade).set(2, 16, 1, blade).set(1, 17, 1, tip).set(1, 18, 1, tip);
+    } else {
+      v.box(1, 5, 1, 1, 15, 1, blade)
+        .box(0, 5, 1, 0, 13, 1, bDark)
+        .box(1, 6, 2, 1, 13, 2, bLight)
+        .set(1, 16, 1, tip).set(1, 17, 1, tip);
+    }
+    return v.build(0.1);
+  };
+
+  // Standard craftable elemental staffs
+  m.set('arcane_staff', ornateStaffVox(HANDLE, IRON, 0x9a6fe0, 0xe4c6ff, 'prong'));
+  m.set('frost_scepter', ornateStaffVox(0xdfe6ee, 0x90d4e8, 0x7fe9f5, 0xeafcff, 'crown'));
+  m.set('storm_staff', ornateStaffVox(0x5c3a20, 0xf2c94c, 0x6ecbff, 0xffffff, 'crescent'));
+  m.set('ember_staff', ornateStaffVox(0x4a2a1a, 0x8a5a34, 0xff6a1a, 0xffd24a, 'prong'));
+  m.set('void_staff', ornateStaffVox(0x2a1e3d, 0x9a6fe0, 0x46336b, 0xe4c6ff, 'ring'));
+
+  // New Elemental & Space staffs (including Singularity Blackhole staff)
+  m.set('earthshaker_staff', new Vox()
+    .set(1, 0, 1, 0xf2c94c)
+    .box(1, 1, 1, 1, 13, 1, 0x5c3a20)
+    .box(0, 13, 0, 2, 14, 2, 0x8a6a4a)
+    .box(-1, 14, 0, 3, 17, 2, 0x7a6048)
+    .box(0, 15, -1, 2, 17, 3, 0x9a8068)
+    .set(-1, 16, 1, 0xffb02e).set(3, 16, 1, 0xffb02e).set(1, 18, 1, 0xffd24a)
+    .build(0.1));
+  m.set('verdant_staff', ornateStaffVox(0x4a6b38, 0xc9a06a, 0x66c978, 0xd8ffb0, 'crescent'));
+  m.set('nebula_staff', ornateStaffVox(0x241a3d, 0x7fe9f5, 0x8a5cff, 0xf4d8ff, 'ring'));
+  m.set('cosmos_staff', ornateStaffVox(0x1b1530, 0xf2c94c, 0x6a3fd9, 0x7fe9f5, 'crown'));
+  m.set('blackhole_staff', new Vox()
+    .set(1, 0, 1, 0x9a5cff)
+    .box(1, 1, 1, 1, 13, 1, (x, y) => (y % 3 === 0 ? 0x3b2466 : 0x161024))
+    .box(0, 13, 0, 2, 14, 2, 0xf2c94c)
+    .box(-1, 15, 1, -1, 18, 1, 0x7fe9f5)
+    .box(3, 15, 1, 3, 18, 1, 0x7fe9f5)
+    .box(-1, 16, 0, 3, 16, 2, 0x9a5cff) // glowing accretion ring
+    .box(0, 15, 0, 2, 17, 2, 0x05030a) // dark event-horizon core
+    .set(1, 19, 1, 0x52e3ff).set(1, 20, 1, 0xffffff)
+    .build(0.1));
+
+  // Giant-slaying weapons: sculpted iron-shod lance-staff and caged molten meteor rod
+  m.set('giantbane_staff', new Vox()
+    .set(1, 0, 1, 0xf2c94c)
+    .box(1, 1, 1, 1, 14, 1, 0x3a3f46)
+    .box(0, 14, 0, 2, 14, 2, IRON)
+    .box(-1, 15, 1, 3, 15, 1, 0xf2c94c)
+    .box(0, 15, 0, 2, 17, 2, 0xffc24a)
+    .box(1, 18, 1, 1, 20, 1, 0xffe08a)
+    .set(1, 21, 1, 0xff5a3a)
+    .build(0.1));
+  m.set('meteor_rod', new Vox()
+    .set(1, 0, 1, 0xff7a2a)
+    .box(1, 1, 1, 1, 12, 1, 0x4a2a1a)
+    .box(0, 12, 0, 2, 12, 2, 0x3a3f46)
+    .box(0, 13, 0, 0, 16, 0, 0x3a3f46).box(2, 13, 0, 2, 16, 0, 0x3a3f46)
+    .box(0, 13, 2, 0, 16, 2, 0x3a3f46).box(2, 13, 2, 2, 16, 2, 0x3a3f46)
+    .box(0, 13, 0, 2, 15, 2, 0x5a3a2a)
+    .set(0, 14, 1, 0xff7a2a).set(2, 13, 1, 0xffd24a).set(1, 15, 0, 0xff7a2a).set(1, 13, 2, 0xff5a1a).set(1, 17, 1, 0xffd24a)
+    .build(0.1));
+
+  // Guild-exclusive weapons & staves (unique+ sculpted silhouettes)
+  m.set('b_greatsword', bladeVox(0x5c3a20, 0xb8c0c8, 0x9a6fe0, 0xdfe6ee, true));
+  m.set('a_runeblade', bladeVox(0x5c3a20, 0xf2c94c, 0xe0a040, 0xfff0a0, true));
+  m.set('a_aether_staff', ornateStaffVox(0x5c3a20, 0xe0a040, 0x9a6fe0, 0xf4d8ff, 'crescent'));
+  m.set('s_halberd', new Vox()
+    .set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 14, 1, 0x5c3a20).box(0, 13, 0, 2, 13, 2, 0xf2c94c)
+    .box(2, 11, 1, 5, 15, 1, 0xf2c94c).box(5, 10, 1, 6, 16, 1, 0xfff2a8)
+    .box(-1, 12, 1, 0, 14, 1, 0xe0a040).box(1, 14, 1, 1, 19, 1, 0xffffff)
+    .build(0.1));
+  m.set('s_solar_staff', ornateStaffVox(0x6b3f22, 0xf2c94c, 0xff7a3a, 0xfff2a8, 'crown'));
+  m.set('ss_glaive', new Vox()
+    .set(1, 0, 1, 0xff7a3a).box(1, 1, 1, 1, 12, 1, 0x3a3f46).box(0, 12, 0, 2, 12, 2, 0xff7a3a)
+    .box(1, 13, 1, 2, 18, 1, 0x6ecbff).box(2, 14, 1, 3, 17, 1, 0xbfefff).set(1, 19, 1, 0xffffff)
+    .build(0.1));
+  m.set('ss_astral_staff', ornateStaffVox(0x3a3f46, 0xff7a3a, 0x6ecbff, 0xeafcff, 'ring'));
+  m.set('sss_greatsword', bladeVox(0x2a0814, 0xff3a6a, 0xd92b4b, 0xffd24a, true));
+  m.set('sss_celestial_staff', ornateStaffVox(0x2a0814, 0xff3a6a, 0xfff2a8, 0xffffff, 'crown'));
+  m.set('ex_blade', bladeVox(0xf2c94c, 0xf4d8ff, 0xf4d8ff, 0xffffff, true));
+  m.set('ex_staff', ornateStaffVox(0xf2c94c, 0xf4d8ff, 0xc890ff, 0xffffff, 'crown'));
   /**
    * 3D voxel models for all 12 Dungeon-Exclusive Weapons (Tiers I–VI).
    *
@@ -603,26 +699,26 @@ export function buildItemModels(world) {
    * Benefits:
    * - Visually distinguishes dungeon clear trophies from standard craftable or guild-rank gear.
    */
-  m.set('delver_fang', new Vox().box(1, 0, 1, 1, 3, 1, 0x4a3220).box(0, 4, 1, 2, 4, 1, 0x9aa1a8).box(1, 5, 1, 1, 12, 1, 0xcfd7e0).set(1, 13, 1, 0x7fe9f5).build(0.1));
-  m.set('crypt_wand', new Vox().box(1, 0, 1, 1, 10, 1, 0x3b2c2a).box(0, 11, 0, 2, 12, 2, 0xd9642c).set(1, 13, 1, 0xffe27a).build(0.1));
-  m.set('silver_reaver', bladeVox(0x2f343d, 0xdfe6ee, 0xc6d8ea, 0xffffff));
-  m.set('moonvault_bow', new Vox().box(0, 2, 0, 0, 11, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x7a8ca8).box(2, 3, 0, 3, 9, 0, 0xb8d4f0).box(1, 10, 0, 2, 12, 0, 0x7a8ca8).set(3, 6, 1, 0xffffff).build(0.1));
-  m.set('gilded_executioner', new Vox().box(1, 0, 1, 1, 3, 1, 0x4a2a1a).box(-2, 4, 1, 4, 4, 1, 0xf2c94c).box(0, 5, 1, 2, 14, 1, 0xe8b83a).box(1, 6, 1, 1, 15, 1, 0xfff2a8).set(1, 16, 1, 0xffffff).build(0.1));
-  m.set('aurelia_scepter', staffVox(0x5c3a20, 0xf2c94c, 0xffe27a, 0xffffff));
-  m.set('obsidian_cleaver', new Vox().box(1, 0, 1, 1, 4, 1, 0x2b2430).box(-1, 4, 1, 3, 5, 1, 0xd93a4a).box(0, 6, 1, 2, 15, 1, 0x26202e).box(2, 8, 1, 3, 14, 1, 0xff5a3a).set(1, 16, 1, 0xffb02e).build(0.1));
+  m.set('delver_fang', new Vox().set(1, 0, 1, 0x9aa1a8).box(1, 1, 1, 1, 3, 1, 0x4a3220).box(-1, 4, 1, 3, 4, 1, 0x9aa1a8).box(1, 5, 1, 1, 12, 1, 0xcfd7e0).set(2, 9, 1, 0x7fe9f5).set(1, 13, 1, 0x7fe9f5).build(0.1));
+  m.set('crypt_wand', ornateStaffVox(0x3b2c2a, 0x6b7078, 0xd9642c, 0xffe27a, 'prong'));
+  m.set('silver_reaver', bladeVox(0x2f343d, 0xdfe6ee, 0xc6d8ea, 0xffffff, true));
+  m.set('moonvault_bow', new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x7a8ca8).box(2, 3, 0, 3, 5, 0, 0xb8d4f0).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0xb8d4f0).box(1, 12, 0, 2, 13, 0, 0x7a8ca8).set(3, 7, 1, 0xffffff).build(0.1));
+  m.set('gilded_executioner', bladeVox(0x4a2a1a, 0xf2c94c, 0xe8b83a, 0xffffff, true));
+  m.set('aurelia_scepter', ornateStaffVox(0x5c3a20, 0xf2c94c, 0xffe27a, 0xffffff, 'crescent'));
+  m.set('obsidian_cleaver', new Vox().set(1, 0, 1, 0xd93a4a).box(1, 1, 1, 1, 4, 1, 0x2b2430).box(-2, 4, 1, 4, 5, 1, 0xd93a4a).box(0, 6, 1, 2, 15, 1, 0x26202e).box(2, 7, 1, 3, 14, 1, 0xff5a3a).set(1, 16, 1, 0xffb02e).set(1, 17, 1, 0xffffff).build(0.1));
   m.set('dreadvault_crossbow', new Vox().box(1, 0, 1, 1, 11, 1, 0x2a2430).box(-3, 9, 1, 5, 10, 1, 0x5c5068).box(-4, 8, 1, -3, 9, 1, 0xd93a4a).box(5, 8, 1, 6, 9, 1, 0xd93a4a).box(1, 6, 2, 1, 12, 2, 0xff8a3a).build(0.1));
-  m.set('abyss_reaper', new Vox().box(1, 0, 1, 1, 13, 1, 0x221633).box(1, 13, 1, 6, 14, 1, 0x6a3fd9).box(5, 10, 1, 7, 13, 1, 0x9a6fe0).set(7, 9, 1, 0xf4d8ff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).build(0.1));
-  m.set('voidheart_grimoire', staffVox(0x1f1430, 0x9a6fe0, 0x5a28b8, 0xe4c6ff));
-  m.set('cataclysm_greatsword', new Vox().box(1, 0, 1, 1, 4, 1, 0x2a1428).box(-3, 4, 1, 5, 5, 1, 0xf2c94c).box(0, 6, 1, 2, 16, 1, 0xff3a6a).box(1, 7, 1, 1, 17, 1, 0xfff2a8).set(1, 18, 1, 0xffffff).build(0.1));
-  m.set('chronicle_staff', staffVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff));
+  m.set('abyss_reaper', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 13, 1, 0x221633).box(1, 13, 1, 6, 14, 1, 0x6a3fd9).box(5, 10, 1, 7, 13, 1, 0x9a6fe0).set(7, 9, 1, 0xf4d8ff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).set(1, 15, 1, 0xe4c6ff).build(0.1));
+  m.set('voidheart_grimoire', ornateStaffVox(0x1f1430, 0x9a6fe0, 0x5a28b8, 0xe4c6ff, 'ring'));
+  m.set('cataclysm_greatsword', bladeVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, true));
+  m.set('chronicle_staff', ornateStaffVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, 'crown'));
   // Craftable OP Relic Tools & Mythic Apex Weapons
-  m.set('vein_breaker', new Vox().box(1, 0, 1, 1, 11, 1, 0x4a2a1a).box(-3, 11, 1, 5, 12, 1, 0x7fe9f5).box(-4, 10, 1, -3, 11, 1, 0xff8a3a).box(5, 10, 1, 6, 11, 1, 0xff8a3a).box(0, 11, 0, 2, 13, 2, 0xf2c94c).set(1, 14, 1, 0xffffff).build(0.1));
-  m.set('world_feller', new Vox().box(1, 0, 1, 1, 12, 1, 0x4a2a1a).box(2, 9, 1, 5, 13, 1, 0xff7a2a).box(5, 8, 1, 6, 14, 1, 0xffd24a).box(-2, 10, 1, 0, 12, 1, 0xf2c94c).box(0, 10, 0, 2, 12, 2, 0x3a3f46).build(0.1));
-  m.set('harvest_scythe', new Vox().box(1, 0, 1, 1, 13, 1, 0x5c3a20).box(1, 13, 1, 6, 14, 1, 0xdfe6ee).box(5, 11, 1, 7, 13, 1, 0x7fe9f5).set(7, 10, 1, 0xffffff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).build(0.1));
-  m.set('dawnbreaker_blade', new Vox().box(1, 0, 1, 1, 3, 1, 0x4a2a1a).box(-2, 4, 1, 4, 4, 1, 0xf2c94c).box(0, 5, 1, 2, 15, 1, 0xff8a3a).box(1, 6, 1, 1, 16, 1, 0xfff2a8).set(1, 17, 1, 0xffffff).build(0.1));
-  m.set('astral_weaver_staff', staffVox(0x2a1e3d, 0x7fe9f5, 0x9a7cf0, 0xffffff));
-  m.set('starfall_bow', new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x9a7cf0).box(2, 3, 0, 3, 5, 0, 0x7fe9f5).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0x7fe9f5).box(1, 12, 0, 2, 13, 0, 0x9a7cf0).set(3, 7, 1, 0xffffff).build(0.1));
-  m.set('titan_crusher', new Vox().box(1, 0, 1, 1, 11, 1, 0x3a3f46).box(-2, 11, 0, 4, 15, 2, 0x9a7cf0).box(-3, 12, 0, -2, 14, 2, 0xf2c94c).box(4, 12, 0, 5, 14, 2, 0xf2c94c).box(0, 12, -1, 2, 14, 3, 0x7fe9f5).set(1, 16, 1, 0xffffff).build(0.1));
+  m.set('vein_breaker', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 11, 1, 0x4a2a1a).box(-3, 11, 1, 5, 12, 1, 0x7fe9f5).box(-4, 10, 1, -3, 11, 1, 0xff8a3a).box(5, 10, 1, 6, 11, 1, 0xff8a3a).box(0, 11, 0, 2, 13, 2, 0xf2c94c).set(1, 14, 1, 0xffffff).build(0.1));
+  m.set('world_feller', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 12, 1, 0x4a2a1a).box(2, 9, 1, 5, 13, 1, 0xff7a2a).box(5, 8, 1, 6, 14, 1, 0xffd24a).box(-2, 10, 1, 0, 12, 1, 0xf2c94c).box(0, 10, 0, 2, 12, 2, 0x3a3f46).build(0.1));
+  m.set('harvest_scythe', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 13, 1, 0x5c3a20).box(1, 13, 1, 6, 14, 1, 0xdfe6ee).box(5, 11, 1, 7, 13, 1, 0x7fe9f5).set(7, 10, 1, 0xffffff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).build(0.1));
+  m.set('dawnbreaker_blade', bladeVox(0x4a2a1a, 0xf2c94c, 0xff8a3a, 0xffffff, true));
+  m.set('astral_weaver_staff', ornateStaffVox(0x2a1e3d, 0x7fe9f5, 0x9a7cf0, 0xffffff, 'crown'));
+  m.set('starfall_bow', new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x9a7cf0).box(2, 3, 0, 3, 5, 0, 0x7fe9f5).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0x7fe9f5).box(1, 12, 0, 2, 13, 0, 0x9a7cf0).set(3, 7, 1, 0xffffff).set(1, 0, 0, 0xf2c94c).set(1, 14, 0, 0xf2c94c).build(0.1));
+  m.set('titan_crusher', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 11, 1, 0x3a3f46).box(-2, 11, 0, 4, 15, 2, 0x9a7cf0).box(-3, 12, 0, -2, 14, 2, 0xf2c94c).box(4, 12, 0, 5, 14, 2, 0xf2c94c).box(0, 12, -1, 2, 14, 3, 0x7fe9f5).set(1, 16, 1, 0xffffff).build(0.1));
   /**
    * 3D voxel models for all 25 expanded craftable, droppable, and story/quest-unlocked weapons.
    *
@@ -642,19 +738,24 @@ export function buildItemModels(world) {
     .box(1, 11, 0, 2, 12, 0, tip)
     .build(0.1);
   const spearVox = (shaft, collar, blade, tip) => new Vox()
-    .box(1, 0, 1, 1, 12, 1, shaft)
+    .set(1, 0, 1, collar)
+    .box(1, 1, 1, 1, 12, 1, shaft)
     .box(0, 12, 1, 2, 12, 1, collar)
     .box(1, 13, 1, 1, 17, 1, blade)
+    .set(0, 14, 1, tone(blade, 0.82)).set(2, 14, 1, tone(blade, 0.82))
     .set(1, 18, 1, tip)
     .build(0.1);
   const hammerVox = (shaft, head, trim) => new Vox()
-    .box(1, 0, 1, 1, 11, 1, shaft)
+    .set(1, 0, 1, trim)
+    .box(1, 1, 1, 1, 11, 1, shaft)
     .box(-2, 11, 0, 4, 14, 2, head)
-    .box(-2, 11, 0, -2, 14, 2, trim)
-    .box(4, 11, 0, 4, 14, 2, trim)
+    .box(-3, 12, 0, -2, 13, 2, trim)
+    .box(4, 12, 0, 5, 13, 2, trim)
+    .set(1, 15, 1, trim)
     .build(0.1);
   const axeVox = (shaft, blade, edge) => new Vox()
-    .box(1, 0, 1, 1, 12, 1, shaft)
+    .set(1, 0, 1, edge)
+    .box(1, 1, 1, 1, 12, 1, shaft)
     .box(2, 9, 1, 5, 13, 1, blade)
     .box(5, 8, 1, 6, 14, 1, edge)
     .box(-1, 10, 1, 0, 12, 1, blade)
@@ -665,26 +766,26 @@ export function buildItemModels(world) {
   m.set('iron_battleaxe', axeVox(HANDLE, IRON, 0xdfe6ee));
   m.set('recurve_bow', bowVox(0x8a5a34, 0x4a2a1a, 0xd9a86c));
   m.set('bone_bow', bowVox(0xe3dcc8, 0x6b4a2b, 0xf2c94c));
-  m.set('silver_rapier', new Vox().box(1, 0, 1, 1, 3, 1, 0x5c3a20).box(0, 3, 0, 2, 4, 2, 0xf2c94c).box(1, 5, 1, 1, 15, 1, 0xdfe6ee).set(1, 16, 1, 0xffffff).build(0.1));
-  m.set('venom_fang_dagger', new Vox().box(1, 0, 1, 1, 3, 1, 0x3b4d2b).box(0, 4, 1, 2, 4, 1, 0x6aa84f).box(1, 5, 1, 1, 10, 1, 0x8be06a).set(2, 8, 1, 0x5a9440).set(1, 11, 1, 0xd8ffb0).build(0.1));
+  m.set('silver_rapier', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 3, 1, 0x5c3a20).box(0, 3, 0, 2, 4, 2, 0xf2c94c).box(1, 5, 1, 1, 15, 1, 0xdfe6ee).set(1, 16, 1, 0xffffff).build(0.1));
+  m.set('venom_fang_dagger', new Vox().set(1, 0, 1, 0x8be06a).box(1, 1, 1, 1, 3, 1, 0x3b4d2b).box(0, 4, 1, 2, 4, 1, 0x6aa84f).box(1, 5, 1, 1, 10, 1, 0x8be06a).set(2, 8, 1, 0x5a9440).set(1, 11, 1, 0xd8ffb0).build(0.1));
   m.set('frostbite_halberd', axeVox(0xdfe6ee, 0x7fe9f5, 0xeafcff));
   m.set('volcanic_greataxe', axeVox(0x3a2420, 0xd93a2a, 0xffa83a));
   m.set('thunder_javelin_bow', bowVox(0x4b6a8f, 0xf2c94c, 0x7fd8ff, 0xfff2a8));
-  m.set('tidal_trident', new Vox().box(1, 0, 1, 1, 12, 1, 0x2f8f7a).box(-1, 12, 1, 3, 13, 1, 0xdfe6ee).box(-1, 14, 1, -1, 17, 1, 0x7fe9f5).box(1, 14, 1, 1, 18, 1, 0xffffff).box(3, 14, 1, 3, 17, 1, 0x7fe9f5).build(0.1));
-  m.set('sunforged_claymore', bladeVox(0x5c3a20, 0xf2c94c, 0xffe08a, 0xffffff));
-  m.set('glacier_wand', new Vox().box(1, 0, 1, 1, 10, 1, 0xdfe6ee).box(0, 11, 0, 2, 13, 2, 0x7fe9f5).set(1, 14, 1, 0xffffff).build(0.1));
-  m.set('cinder_grimoire', new Vox().box(0, 1, 0, 5, 7, 2, 0x8f2929).box(1, 2, 2, 4, 6, 2, 0xff8a2a).box(0, 1, 0, 0, 7, 2, 0xf2c94c).set(2, 4, 2, 0xfff2a8).build(0.1));
-  m.set('banshee_lute_staff', staffVox(0x3a2c4a, 0xb8a8c8, 0x9a6fe0, 0xf4d8ff));
+  m.set('tidal_trident', new Vox().set(1, 0, 1, 0x7fe9f5).box(1, 1, 1, 1, 12, 1, 0x2f8f7a).box(-1, 12, 1, 3, 13, 1, 0xdfe6ee).box(-1, 14, 1, -1, 17, 1, 0x7fe9f5).box(1, 14, 1, 1, 18, 1, 0xffffff).box(3, 14, 1, 3, 17, 1, 0x7fe9f5).build(0.1));
+  m.set('sunforged_claymore', bladeVox(0x5c3a20, 0xf2c94c, 0xffe08a, 0xffffff, true));
+  m.set('glacier_wand', ornateStaffVox(0xdfe6ee, 0x90d4e8, 0x7fe9f5, 0xffffff, 'prong'));
+  m.set('cinder_grimoire', new Vox().box(0, 1, 0, 5, 7, 2, 0x8f2929).box(1, 2, 2, 4, 6, 2, 0xff8a2a).box(0, 1, 0, 0, 7, 2, 0xf2c94c).set(2, 4, 2, 0xfff2a8).set(3, 5, 2, 0xffffff).build(0.1));
+  m.set('banshee_lute_staff', ornateStaffVox(0x3a2c4a, 0xb8a8c8, 0x9a6fe0, 0xf4d8ff, 'ring'));
   // Story & Quest-Unlocked Weapons
-  m.set('hesper_emberblade', bladeVox(0x4a2a1a, 0xd96b27, 0xff9a3a, 0xfff2a8));
+  m.set('hesper_emberblade', bladeVox(0x4a2a1a, 0xd96b27, 0xff9a3a, 0xfff2a8, false));
   m.set('watcher_longbow', bowVox(0x6b3f22, 0xd96b27, 0xffc24a));
   m.set('sealbreaker_lance', spearVox(0x382c66, 0xf2c94c, 0x9a7cf0, 0xffffff));
-  m.set('hearthkeeper_staff', staffVox(0x5c3a20, 0xf2c94c, 0xff7a2a, 0xfff2a8));
+  m.set('hearthkeeper_staff', ornateStaffVox(0x5c3a20, 0xf2c94c, 0xff7a2a, 0xfff2a8, 'crown'));
   m.set('beastbane_cleaver', axeVox(0x5a3d2a, 0xc9a184, 0xff6a4a));
   m.set('forgemaster_maul', hammerVox(0x4a2a1a, 0xf2c94c, 0xff7a2a));
-  m.set('arcanist_scepter', staffVox(0x2a1e3d, 0x7fe9f5, 0xa87dff, 0xffffff));
+  m.set('arcanist_scepter', ornateStaffVox(0x2a1e3d, 0x7fe9f5, 0xa87dff, 0xffffff, 'crescent'));
   m.set('vanguard_banner_spear', spearVox(0x3a62b8, 0xf2c94c, 0xdfe6ee, 0x7fe9f5));
-  m.set('titan_eclipse_edge', new Vox().box(1, 0, 1, 1, 4, 1, 0x221b30).box(-3, 4, 1, 5, 5, 1, 0xffd24a).box(0, 6, 1, 2, 16, 1, 0x9a7cf0).box(1, 7, 1, 1, 17, 1, 0xffd24a).set(1, 18, 1, 0xffffff).build(0.1));
+  m.set('titan_eclipse_edge', bladeVox(0x221b30, 0xffd24a, 0x9a7cf0, 0xffffff, true));
   m.set('rime_pickaxe', pickaxe(0x90d7e8));
   m.set('coin', gladeCoin());
   // animal goods and what creatures drop

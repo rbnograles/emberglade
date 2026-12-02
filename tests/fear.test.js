@@ -151,7 +151,7 @@ describe('near-level commons, frame-0 deterrence, rare-repel perks & aura visual
 
   it('scales wild Common/Rare spawn levels per region band without letting Meadow reach Lv 105', () => {
     const meadowLv = wildSpawnLevel('meadow', 'gloomling', 105, () => 1);
-    expect(meadowLv).toBe(50);
+    expect(meadowLv).toBe(35);
     expect(cowedBy('gloomling', 105, { enemyLevel: meadowLv })).toBe(true);
 
     const autumnLv = wildSpawnLevel('autumn', 'gloomling', 105, () => 0.5);

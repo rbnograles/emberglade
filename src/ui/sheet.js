@@ -4,7 +4,7 @@ import { ENHANCEMENTS } from '../game/enhance.js';
 import { setView } from './set-view.js';
 import { badgeURL } from './set-badges.js';
 import { STATS, MAX_LEVEL, xpToNext, HEALTH_PER_POINT } from '../game/progress.js';
-import { BRANCHES, NODES, ALL_SKILL_NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, QUEST_ARTS, QUEST_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, SKILL_ELEMENTS, skillElement, tierLevel, tierCost, describe, activeCost, branchOf } from '../game/skilltree.js';
+import { BRANCHES, NODES, ALL_SKILL_NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, QUEST_ARTS, QUEST_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, ELEMENTALS, ELEMENTAL_BRANCH, TIER_NAMES, SKILL_SLOTS, SKILL_ELEMENTS, skillElement, tierLevel, tierCost, describe, activeCost, branchOf } from '../game/skilltree.js';
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS, skillKeyLabel, shortSkillName } from './skillbar.js';
 import { settings, keyName, saveSettings } from '../settings.js';
@@ -434,12 +434,16 @@ export class Sheet {
     }
     // the arts: never on a branch's ladder, each a page of its own on a row under the eight branches.
     // Invocations are learned with points; the Rank and EX arts come with the guild's ranks.
-    const invSpent = INVOCATIONS.reduce((s, n) => s + pr.rank(n.id) * n.cost, 0);
+    const invSpent = INVOCATIONS.reduce((s, n) => s + Math.max(0, pr.rank(n.id) - (pr.unlockedInvocations?.has?.(n.id) ? 1 : 0)) * n.cost, 0);
+    const invUnlocked = INVOCATIONS.filter((n) => pr.has(n.id)).length;
     const invCan = INVOCATIONS.some((n) => pr.canLearn(n.id));
+    const elemSpent = ELEMENTALS.reduce((s, n) => s + pr.rank(n.id) * n.cost, 0);
+    const elemCan = ELEMENTALS.some((n) => pr.canLearn(n.id));
     const questUnlocked = QUEST_ARTS.filter((n) => pr.has(n.id)).length;
     const artTabs = el('nav', 'art-tabs');
     for (const [id, b, sub, can] of [
-      ['invocations', INVOCATIONS_BRANCH, invSpent ? `${invSpent} pts spent` : 'Learned with points', invCan],
+      ['invocations', INVOCATIONS_BRANCH, `${invUnlocked} / ${INVOCATIONS.length} · ${invSpent} pts`, invCan],
+      ['elementals', ELEMENTAL_BRANCH, elemSpent ? `${elemSpent} pts spent` : 'Learned with points', elemCan],
       ['quest_arts', QUEST_BRANCH, `${questUnlocked} / ${QUEST_ARTS.length} unlocked`, false],
       ['rank_arts', RANK_BRANCH, pr.hasGuildRank('S') ? `Guild rank ${pr.guildRank}` : 'Ranks S · SS · SSS', false],
       ['ex', EX_BRANCH, pr.arts ? 'Granted' : 'Guild rank EX', false],
@@ -518,8 +522,17 @@ export class Sheet {
     }
 
     if (this.branch === 'invocations') {
-      // in pairs by the level each opens at, as the tiers of a branch are
-      const sorted = [...INVOCATIONS].sort((a, b) => a.level - b.level), groups = [];
+      const groups = INVOCATIONS.map((inv) => ({
+        title: inv.questPath ?? 'Path of the Unbound Will',
+        sub: pr.unlockedInvocations?.has?.(inv.id) ? `Unlocked · ${inv.cost} pt${inv.cost === 1 ? '' : 's'}/rank` : 'Questline unlock',
+        open: pr.has(inv.id) || pr.unlockedInvocations?.has?.(inv.id) || g.dev,
+        lock: `Complete ${inv.questPath ?? 'Path of the Unbound Will'}`,
+        nodes: [inv],
+      }));
+      return void this.artsPage(body, INVOCATIONS_BRANCH, `${invUnlocked} / ${INVOCATIONS.length} awakened · ${invSpent} pts spent`, groups);
+    }
+    if (this.branch === 'elementals') {
+      const sorted = [...ELEMENTALS].sort((a, b) => a.level - b.level), groups = [];
       for (let i = 0; i < sorted.length; i += 2) {
         const pair = sorted.slice(i, i + 2);
         const levels = [...new Set(pair.map((n) => n.level))], costs = [...new Set(pair.map((n) => n.cost))];
@@ -528,7 +541,7 @@ export class Sheet {
           open: pr.level >= pair[0].level, lock: `Opens at level ${pair[0].level}`, nodes: pair,
         });
       }
-      return void this.artsPage(body, INVOCATIONS_BRANCH, `${invSpent} point${invSpent === 1 ? '' : 's'} spent here`, groups);
+      return void this.artsPage(body, ELEMENTAL_BRANCH, `${elemSpent} point${elemSpent === 1 ? '' : 's'} spent here`, groups);
     }
     if (this.branch === 'quest_arts') {
       const groups = QUEST_ARTS.map((art) => ({

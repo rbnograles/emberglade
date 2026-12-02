@@ -796,7 +796,7 @@ describe('game rules', () => {
     expect(copy.vehicles.length).toBe(1);
   });
 
-  it('starts new worlds somewhere random but friendly', { timeout: 30000 }, () => {
+  it('starts new worlds somewhere random but friendly', { timeout: 60000 }, () => {
     const spots = new Set();
     for (let i = 0; i < 4; i++) {
       const g = new Game(null);

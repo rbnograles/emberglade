@@ -114,18 +114,42 @@ describe('clothing materials, recipes, and questlines', () => {
 });
 
 describe('clothing & enchantment gameplay effects', () => {
-  it('enables Water Walking across deep water and allows diving with dive input', () => {
+  it('gates Water Walking to Unique+ clothing, restricts Uncommon/Rare/Epic by stamina, and leaves Legendary/Mythic unrestricted', () => {
     const g = testWorld((x) => (x >= 1 ? { water: true, h: 0, bed: -4, biome: 'ocean' } : { h: 0 }));
     Object.assign(g.player, { x: 1.5, z: 0.5, y: 0 });
     expect(g.swimming).toBe(true);
     expect(g.inWater).toBe(true);
     expect(g.waterWalking).toBe(false);
 
+    // Normal clothing cannot water-walk
     g.outfit = { id: 'reedwalker_set', n: 1 };
+    expect(g.waterWalking).toBe(false);
+
+    // Uncommon clothing walks on water while stamina holds, then pauses when winded/exhausted
+    g.outfit = { id: 'tidecaller_garb', n: 1 };
     expect(g.waterWalking).toBe(true);
     expect(g.inWater).toBe(false);
     expect(g.swimming).toBe(false);
     expect(g.standY(1.5, 0.5, 0)).toBe(0);
+    expect(g.clothingUnrestricted).toBe(false);
+
+    const startStam = g.player.stamina;
+    g.tick(0.5, false);
+    expect(g.player.stamina).toBeLessThan(startStam);
+
+    g.player.winded = true;
+    expect(g.waterWalking).toBe(false);
+    g.player.winded = false;
+
+    // Legendary clothing has ZERO stamina drain & never pauses when winded
+    g.outfit = { id: 'nightbloom_ensemble', n: 1 };
+    expect(g.clothingUnrestricted).toBe(true);
+    g.player.winded = true;
+    expect(g.waterWalking).toBe(true);
+    const legStam = g.player.stamina;
+    g.tick(0.5, false);
+    expect(g.player.stamina).toBeGreaterThanOrEqual(legStam);
+    g.player.winded = false;
 
     // Holding dive while on deep water bypasses surface walk so player can swim underwater
     g.physics(0.05, false, true);
@@ -136,7 +160,7 @@ describe('clothing & enchantment gameplay effects', () => {
   it('requires boilingWalk or fireWalk to safely cross boiling volcanic seas', () => {
     const g = testWorld(() => ({ water: true, boiling: true, h: 0, bed: -4, heat: 0.8, biome: 'volcano' }));
     Object.assign(g.player, { x: 0.5, z: 0.5, y: 0 });
-    g.outfit = { id: 'reedwalker_set', n: 1 };
+    g.outfit = { id: 'tidecaller_garb', n: 1 };
     expect(g.waterWalking).toBe(false);
     g.tick(0.6, false);
     expect(g.scalding).toBe(true);
@@ -147,7 +171,7 @@ describe('clothing & enchantment gameplay effects', () => {
     expect(g.scalding).toBe(false);
   });
 
-  it('protects against molten lava damage with fireResist and full fireWalk outfits/runes', () => {
+  it('protects against molten lava damage with fireResist and restricted vs unrestricted fireWalk outfits/runes', () => {
     const g = testWorld(() => ({ lava: true, h: 0, heat: 0, biome: 'volcano' }));
     const startHp = g.player.health;
     g.burnTimer = 0;
@@ -164,21 +188,26 @@ describe('clothing & enchantment gameplay effects', () => {
     const halfHeartsLost = (apronStart - g.player.health) / g.heart;
     expect(halfHeartsLost).toBeCloseTo(1, 1);
 
-    // Emberweave Robe & emberstride rune grant full lava immunity
+    // Emberweave Robe (Uncommon) grants restricted fire walking & drains stamina; Legendary Sunkeeper is unrestricted
     g.outfit = { id: 'emberweave_robe', n: 1 };
     g.player.health = g.maxHealth;
     const robeStart = g.player.health;
     g.burnTimer = 0;
-    g.tick(0.1, false);
+    g.tick(0.2, false);
     expect(g.player.health).toBe(robeStart);
     expect(g.fireWalking).toBe(true);
 
-    g.outfit = { id: 'foragers_wrap', n: 1, e: 'emberstride' };
+    g.outfit = { id: 'mossbound_tunic', n: 1, e: 'emberstride' };
     g.player.health = g.maxHealth;
     const runeStart = g.player.health;
     g.burnTimer = 0;
     g.tick(0.1, false);
     expect(g.player.health).toBe(runeStart);
+    expect(g.fireWalking).toBe(true);
+
+    // Legendary & Mythic never drain stamina or fail on winded
+    g.outfit = { id: 'sunkeeper_vestments', n: 1 };
+    g.player.winded = true;
     expect(g.fireWalking).toBe(true);
   });
 
@@ -218,17 +247,19 @@ describe('clothing & enchantment gameplay effects', () => {
     expect(swordGame.attackPower).toBeGreaterThan(baseAtk);
   });
 
-  it('supports wearable enchantments on both armor and clothing outfits while keeping quest gates enforced', () => {
-    expect(fits('waterstrider', ITEMS.foragers_wrap)).toBe(true);
+  it('supports wearable enchantments on Unique+ clothing and armor while rejecting Normal outfits for elemental runes', () => {
+    expect(fits('waterstrider', ITEMS.foragers_wrap)).toBe(false);
+    expect(fits('emberstride', ITEMS.reedwalker_set)).toBe(false);
+    expect(fits('waterstrider', ITEMS.mossbound_tunic)).toBe(true);
     expect(fits('waterstrider', ITEMS.iron_chestplate)).toBe(true);
     expect(fits('waterstrider', ITEMS.iron_sword)).toBe(false);
     expect(fits('waterstrider', ITEMS.leather_pack)).toBe(false);
     expect(fits('soulfire', ITEMS.iron_sword)).toBe(true);
-    expect(fits('soulfire', ITEMS.foragers_wrap)).toBe(false);
-    expect(enhancementEffects({ id: 'foragers_wrap', n: 1, e: 'waterstrider' })).toMatchObject({ waterWalk: true });
+    expect(fits('soulfire', ITEMS.mossbound_tunic)).toBe(false);
+    expect(enhancementEffects({ id: 'mossbound_tunic', n: 1, e: 'waterstrider' })).toMatchObject({ waterWalk: true });
 
     const g = testWorld();
-    g.inv.slots[0] = { id: 'foragers_wrap', n: 1 };
+    g.inv.slots[0] = { id: 'mossbound_tunic', n: 1 };
     g.selected = 0;
     for (const [k, n] of Object.entries(ENHANCEMENTS.waterstrider.cost)) g.inv.add(k, n);
     // Blocked before unlocking harbour_tide
@@ -239,12 +270,12 @@ describe('clothing & enchantment gameplay effects', () => {
     expect(g.enhance('waterstrider')).toBe(true);
     expect(g.inv.slots[0].e).toBe('waterstrider');
 
-    // Equipping enchanted outfit enables Water Walking & persists across save serialization
+    // Equipping enchanted Unique+ outfit enables Water Walking & persists across save serialization
     g.wearOutfit(0);
     expect(g.hasEffect('waterWalk')).toBe(true);
     const saved = g.serialize();
     const loaded = new Game(saved);
-    expect(loaded.outfit).toEqual({ id: 'foragers_wrap', n: 1, e: 'waterstrider' });
+    expect(loaded.outfit).toEqual({ id: 'mossbound_tunic', n: 1, e: 'waterstrider' });
     expect(loaded.hasEffect('waterWalk')).toBe(true);
 
     // Tooltip and Character Sheet summary display both outfit effects and wearable runes

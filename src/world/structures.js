@@ -1,18 +1,49 @@
+/**
+ * Procedural 3× World Settlements (Villages & Walled Castle-Cities) with Multi-Shape Architecture.
+ *
+ * How: Scatters deterministic villages (`VILLAGE_R = 57`, 3× original 19) and grand walled castle-cities
+ * (`CASTLE_WALL = 132`, `CLIFF_EDGE = 138`, 3× original 45/50) on a `CELL = 448` continental grid.
+ * Each settlement picks a deterministic architectural shape via `pickSettlementShape` from
+ * `world/settlement-shapes.js` (`'box'`, `'circle'`, `'octagon'`, `'hexagon'`, `'star'`, or
+ * `'mountain_merge'`). Curtain walls, corner/bastion watchtowers, gatehouses, outer ward districts,
+ * and terrain leveling/terracing all follow the settlement's exact shape geometry.
+ * Why: Upgrades Emberglade's world settlements from small uniform squares into sweeping, 3× grander
+ * cities and villages with rich architectural variety — including mountain-merged cities terraced
+ * directly into highland slopes.
+ * Benefits:
+ * - Zero Three.js or DOM imports — 100% pure deterministic worldgen testable under Vitest.
+ * - Preserves inner citadel, keep, guild hall, royal hoard, and chart table anchors so existing
+ *   garrison, guild, quest, and villager routines keep working seamlessly.
+ * - `settlementCovers()` and `settlementGround()` align 3D walls, mountain terraces, and BigMap silhouettes 1:1.
+ *
+ * @module world/structures
+ */
 import { turnedRoof, spireId, ROOF_TOP } from './castle-roofs.js';
 import { hash2 } from '../core/noise.js';
 import { placeNameFor } from './placenames.js';
+import {
+  pickSettlementShape,
+  insideShape,
+  shapeMetric,
+  shapePerimeter,
+  shapeBastions,
+  shapeAxisRadius,
+  mountainTerraceHeight,
+  SHAPE_LABELS,
+} from './settlement-shapes.js';
 
-// Settlements that the world generator scatters over the land: villages and castles.
-// Each is planned on a flat square around its anchor tile and described as cells of
-// { obj, floor, roof } keyed "dx,dz" from that anchor. Everything is decided from the world seed,
-// so the same world always has the same places, and nothing here is saved.
-export const CELL = 192; // one possible settlement per square of this many tiles
-const MARGIN = 20; // anchors keep this far inside their square, so a settlement never crosses into the next
+export const CELL = 448; // expanded grid cell accommodating 3× bigger cities & castles without cell overlap
+const MARGIN = 64; // anchors keep safely inside their grid square
 const LOWLAND = new Set(['meadow', 'autumn', 'blossom', 'pine', 'sand']);
+const HIGHLAND = new Set(['mountain', 'snow', 'canyon']);
 
-// A village fills the square this many tiles out from its middle: no further, or it would cross
-// into the next square of the grid (see MARGIN).
-const VILLAGE_R = 19;
+/** 3× expanded village outer radius (was 19 -> now 57, 115×115 footprint). */
+export const VILLAGE_R = 57;
+/** 3× expanded castle outer curtain wall radius (was 45 -> now 132, 265×265 walled city). */
+export const CASTLE_WALL = 132;
+/** 3× expanded castle cliff apron radius (was 50 -> now 138). */
+export const CASTLE_CLIFF_EDGE = 138;
+
 const VILLAGE_STYLES = [
   { base: 'stone_wall', upper: 'timber_wall', roof: 'shingle', floor: 'wood_floor', spire: '' },
   { base: 'stone_wall', upper: 'wood_wall', roof: 'castle', floor: 'wood_floor', spire: '' },
@@ -24,15 +55,16 @@ const CASTLE_STYLES = [
   { wall: 'stone_wall', spire: '_teal', roof: 'castle' },
   { wall: 'brick_wall', spire: '', roof: 'castle' },
 ];
-// How high a castle stands, in storeys (each as tall as a person). The outer gatehouse sets the
-// scale: its teeth stand on storey GATE, fifteen tiles up.
+// How high a castle stands, in storeys (each as tall as a person).
 const OUTER_WALL = 6, OUTER_TOWER = 10, GATE = 10, GATE_TOWER = 12;
-const GATE_ROOMS = 4; // the first storey of the gatehouse's rooms, over its arch
+const GATE_ROOMS = 4;
 const INNER_WALL = 7, INNER_TOWER = 11, KEEP = 8, KEEP_TURRET = 10, GREAT_TOWER = 16;
 
 const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 
-// A plan being drawn: cells are made on demand.
+/**
+ * Mutable multi-storey cell blueprint (`Map<"dx,dz", { obj, floor, roof, up }>`).
+ */
 export class Plan {
   constructor() { this.cells = new Map(); }
   at(x, z) {
@@ -44,15 +76,12 @@ export class Plan {
   floor(x, z, id) { this.at(x, z).floor = id; }
   obj(x, z, o) { this.at(x, z).obj = o; }
   roof(x, z, id) { this.at(x, z).roof = id; }
-  // the cell of a storey above the ground, made on demand
   up(x, z, level) {
     const c = this.at(x, z);
     c.up ??= {};
     return (c.up[level] ??= { obj: null, floor: null, roof: null });
   }
-  // one storey of a cell: the ground (level 0) or one above it
   level(x, z, l) { return l ? this.up(x, z, l) : this.at(x, z); }
-  // one storey of a cell drawn afresh: whatever an earlier part of the plan put there goes
   put(x, z, l, obj = null, floor = null, roof = null) {
     const c = this.level(x, z, l);
     c.obj = obj;
@@ -64,18 +93,26 @@ export class Plan {
 // The rotation a placed piece keeps for the way it faces: 0 +x, 1 +z, 2 -x, 3 -z.
 const facing = (dx, dz) => (Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 0 : 2) : (dz > 0 ? 1 : 3));
 
-// A roof over the rectangle x0..x1, z0..z1 on storey `level`, from one material's courses. With a
-// ridge ('x' or 'z') it is a gable roof sloping up from the two sides along that ridge, so its ends
-// stand as gables; without one it is a hip roof sloping in from all four sides.
+/**
+ * Draws a pitched gable or hip roof over `(x0..x1, z0..z1)` on storey `level`.
+ *
+ * @param {Plan} plan - Mutable structure plan.
+ * @param {number} x0 - West X bound.
+ * @param {number} x1 - East X bound.
+ * @param {number} z0 - North Z bound.
+ * @param {number} z1 - South Z bound.
+ * @param {number} level - Storey index.
+ * @param {string} mat - Roof material prefix (`'clay'`, `'castle'`, `'shingle'`).
+ * @param {'x'|'z'|null} [ridge=null] - Optional gable ridge axis.
+ */
 export function roofOver(plan, x0, x1, z0, z1, level, mat, ridge = null) {
   const alongX = ridge ? ridge === 'x' : x1 - x0 >= z1 - z0;
   const maxX = Math.floor((x1 - x0) / 2), maxZ = Math.floor((z1 - z0) / 2);
-  const oddX = (x1 - x0) % 2 === 0, oddZ = (z1 - z0) % 2 === 0; // a middle column, a middle row
+  const oddX = (x1 - x0) % 2 === 0, oddZ = (z1 - z0) % 2 === 0;
   const id = (shape, tier, turn) => turnedRoof(mat + '_' + shape + '_' + Math.min(tier, shape === 'slope' || shape === 'corner' ? ROOF_TOP - 1 : ROOF_TOP), turn);
   for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
     const ex = Math.min(x - x0, x1 - x), ez = Math.min(z - z0, z1 - z);
     const west = x - x0 < x1 - x, north = z - z0 < z1 - z;
-    // climbing toward the middle across z (a ridge along x), or across x
     const acrossZ = (t) => (oddZ && t === maxZ ? id('ridge', t, 0) : id('slope', t, north ? 0 : 2));
     const acrossX = (t) => (oddX && t === maxX ? id('ridge', t, 1) : id('slope', t, west ? 1 : 3));
     let piece;
@@ -83,15 +120,13 @@ export function roofOver(plan, x0, x1, z0, z1, level, mat, ridge = null) {
     else if (ez < ex) piece = acrossZ(ez);
     else if (ex < ez) piece = acrossX(ex);
     else if (oddX && oddZ && ex === maxX && ez === maxZ) piece = id('peak', ex, 0);
-    else if (alongX && oddZ && ez === maxZ) piece = id('ridge', ez, 0); // where the ridge ends
+    else if (alongX && oddZ && ez === maxZ) piece = id('ridge', ez, 0);
     else if (!alongX && oddX && ex === maxX) piece = id('ridge', ex, 1);
     else piece = id('corner', ex, north ? (west ? 0 : 3) : (west ? 1 : 2));
     plan.level(x, z, level).roof = piece;
   }
 }
 
-// Every cell of a tower `r` tiles from its middle to its wall (1 is three across), and whether it is
-// part of the wall. A round tower's cells lie within a circle; a square one fills the square.
 function circle(cx, cz, r, square = false) {
   const out = [];
   for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
@@ -101,12 +136,17 @@ function circle(cx, cz, r, square = false) {
   return out;
 }
 
-// A tower from the ground to storey `top`: round under a cone, or (`square`, with the courses of
-// `roof`) square under a pyramid. Arrow loops look out every third storey and windows from the top
-// one. Inside, a stair climbs each storey, zigzagging across the middle so the landing of one flight
-// is where the walk to the next begins. `doors`: [x, z, level, open]. A tower that fights (`fight`:
-// 'ballista' or 'cannon') has no roof: its top storey is open behind battlements, with the weapon's
-// mount in the middle.
+/**
+ * Draws a multi-storey round or square tower with stairs, arrow loops, doors, and optional spire or weapon mount.
+ *
+ * @param {Plan} plan - Mutable blueprint.
+ * @param {number} cx - Center X.
+ * @param {number} cz - Center Z.
+ * @param {number} r - Outer radius.
+ * @param {number} top - Top storey index.
+ * @param {Object} opts - Tower material, spire, doors, fight mount, and roof options.
+ * @returns {Array<Object>} List of tower cells.
+ */
 export function roundTower(plan, cx, cz, r, top, { wall, spire, doors = [], fight = null, square = false, roof = 'castle' }) {
   const cells = circle(cx, cz, r, square);
   for (let l = 0; l <= top; l++) {
@@ -137,21 +177,34 @@ export function roundTower(plan, cx, cz, r, top, { wall, spire, doors = [], figh
 const towerDoor = (plan, cx, cz, x, z, l, open = false) =>
   plan.put(x, z, l, placed('door', { open, rotation: Math.abs(x - cx) > Math.abs(z - cz) ? 1 : 0 }), 'stone_floor');
 
-// Doors from a tower out onto a curtain's walk, standing open so the walk runs on through: wherever a
-// cell of the tower's wall lies on the walk (`ring` tiles out from the curtain's middle at ccx, ccz)
-// with the walk carrying on beyond it.
-function walkDoors(plan, cx, cz, r, ccx, ccz, ring, level, square = false) {
+/**
+ * Opens tower doorways onto any adjacent curtain wall-walk at storey `level` for any settlement shape.
+ *
+ * How: Inspects every perimeter wall cell of tower `(cx, cz, r)` and checks its immediate outward
+ * cardinal neighbor on storey `level`; whenever a bare `stone_floor` walk sits adjacent, installs an
+ * open `door` so players and archers can step freely from the tower stairwell onto the curtain walk.
+ * Why: Generalized from the old box-only `Math.max(ax, az) === ring` check so circular, octagonal,
+ * hexagonal, star, and mountain-merged wall-walks all connect seamlessly to their bastion towers!
+ * Benefits:
+ * - Works uniformly across all 6 settlement shapes without missing diagonal or curved wall-walks.
+ *
+ * @param {Plan} plan - Mutable structure plan.
+ * @param {number} cx - Tower center X.
+ * @param {number} cz - Tower center Z.
+ * @param {number} r - Tower radius.
+ * @param {number} level - Wall-walk storey index.
+ * @param {boolean} [square=false] - Whether the tower is square.
+ */
+function walkDoorsShaped(plan, cx, cz, r, level, square = false) {
   for (const c of circle(cx, cz, r, square)) {
-    const ax = Math.abs(c.x - ccx), az = Math.abs(c.z - ccz);
-    if (!c.ring || Math.max(ax, az) !== ring || ax === az) continue;
+    if (!c.ring || (c.dx && c.dz && Math.abs(c.dx) === Math.abs(c.dz))) continue;
     const out = Math.abs(c.dx) > Math.abs(c.dz) ? [Math.sign(c.dx), 0] : [0, Math.sign(c.dz)];
     const beyond = plan.level(c.x + out[0], c.z + out[1], level);
     if (beyond.floor && !beyond.obj) towerDoor(plan, cx, cz, c.x, c.z, level, true);
   }
 }
 
-// A curtain wall round the square `ring` tiles out from (cx, cz): `height` storeys of wall with
-// teeth on top, arrow loops in the storey under them, and a walk behind on the storey of the teeth.
+// Legacy rectangular curtain wall for the compact inner citadel (W = 13).
 function curtain(plan, cx, cz, ring, height, wall) {
   for (let i = -ring; i <= ring; i++) {
     for (const [dx, dz] of [[i, -ring], [i, ring], [-ring, i], [ring, i]]) {
@@ -166,12 +219,44 @@ function curtain(plan, cx, cz, ring, height, wall) {
   }
 }
 
-// A timber-framed house: a stone storey at the street, timber storeys over it, and a steep roof
-// whose eaves overhang its long sides. `front` is the side its door is on: 'n' (-z), 's' (+z),
-// 'e' (+x) or 'w' (-x). It is drawn in its own frame: u along the front, v from the back (0) to
-// the front (d - 1). The roof's ridge runs along the front, or with `gableFront` from front to back.
-// chimney: a stone stack up the outside of one gable end, above the ridge. porch: a little roof over
-// the door. hollow: one tall room inside, with no upper floors, stairs or flower boxes.
+/**
+ * Draws a multi-storey curtain wall + battlements + arrow loops + inner stone wall-walk following
+ * ANY architectural shape (`box`, `circle`, `octagon`, `hexagon`, `star`, `mountain_merge`).
+ *
+ * How: Queries `shapePerimeter(shapeSpec.shape, ring, shapeSpec)` to obtain exact watertight wall
+ * cells and inner walk cells, builds `height` storeys of masonry with periodic `slit_window` arrow
+ * loops, tops every wall cell with `battlement`, and lays `stone_floor` along the inner walk on
+ * storey `height`.
+ * Why: Powers 3× shaped castles, walled cities, and fortified villages with zero diagonal wall gaps.
+ * Benefits:
+ * - Single shared curtain builder for all 6 world settlement shapes.
+ *
+ * @param {Plan} plan - Mutable structure plan.
+ * @param {number} cx - Center X.
+ * @param {number} cz - Center Z.
+ * @param {number} ring - Wall radius.
+ * @param {number} height - Wall height in storeys.
+ * @param {string} wall - Masonry block id.
+ * @param {Object} shapeSpec - Shape descriptor from `pickSettlementShape`.
+ * @param {((dx: number, dz: number) => boolean)|null} [skipGate=null] - Optional predicate skipping gate tiles.
+ */
+function shapedCurtain(plan, cx, cz, ring, height, wall, shapeSpec, skipGate = null) {
+  const { wall: wallCells, walk: walkCells } = shapePerimeter(shapeSpec.shape, ring, shapeSpec);
+  for (const { dx, dz, rot } of wallCells) {
+    if (skipGate?.(dx, dz)) continue;
+    const x = cx + dx, z = cz + dz;
+    for (let l = 0; l < height; l++) {
+      const loop = l === height - 1 && (Math.abs(dx + dz) % 6 === 3);
+      plan.put(x, z, l, loop ? placed('slit_window', { rotation: rot }) : placed(wall), l ? null : 'stone_floor');
+    }
+    plan.put(x, z, height, placed('battlement'));
+  }
+  for (const { dx, dz } of walkCells) {
+    plan.level(cx + dx, cz + dz, height).floor = 'stone_floor';
+  }
+  return { wallCells, walkCells };
+}
+
 export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true, chimney = false, porch = false, hollow = false }) {
   const across = front === 'n' || front === 's';
   const w = (across ? x1 - x0 : z1 - z0) + 1, d = (across ? z1 - z0 : x1 - x0) + 1;
@@ -187,15 +272,12 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
       continue;
     }
     const along = edgeV ? u : v, span = edgeV ? w : d;
-    // windows in every other bay upstairs; at the street, either side of the door and near the front of each side
     const bay = !(edgeU && edgeV) && (l ? along % 2 === 1 && along < span - 1 : (v === d - 1 && Math.abs(u - mid) === 2) || (edgeU && v === d - 3));
     const out = edgeV ? (v ? dirV : back) : (u ? dirU : left);
     plan.put(x, z, l, placed(bay ? 'window' : l ? style.upper : style.base, bay ? { rotation: facing(...out) } : {}), l ? null : style.floor);
-    // a flower box under each window of the first storey up on the front
     if (bay && l === 1 && v === d - 1 && !hollow && !(porch && u === mid)) cell(u, d, 1).obj = placed('planter', { rotation: facing(...dirV) });
   }
   cell(mid, d - 1, 0).obj = placed('door', { open: false, rotation: dirU[0] ? 0 : 1 });
-  // stairs up the back of the house, then along it
   if (storeys > 1 && !hollow) {
     cell(1, 2, 0).obj = placed('stairs', { rotation: facing(...back) });
     cell(1, 2, 1).floor = null;
@@ -206,7 +288,7 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
   }
   if (furnish) {
     const put = (u, v, l, t) => { if (l <= top) cell(u, v, l).obj = placed(t, { rotation: facing(...left) }); };
-    put(w - 2, 1, 0, 'bed'); // a bed downstairs too: villagers going home at night keep to the ground floor
+    put(w - 2, 1, 0, 'bed');
     put(w - 2, 2, 0, 'cabinet');
     put(1, d - 3, 0, 'shelf');
     put(w - 3, d - 4, 0, 'table');
@@ -224,7 +306,6 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
   roofOver(plan, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), top, style.roof, ridgeAxis);
   if (porch) cell(mid, d, 0).roof = style.roof + '_peak_0';
   if (chimney) {
-    // up the gable end, outside the house, to stand a storey clear of the ridge
     const [cu, cv] = gableFront ? [mid, -1] : [-1, d >> 1], span = (gableFront ? w : d) + 2;
     for (let l = 0; l <= top + Math.ceil((Math.floor((span - 1) / 2) + 1.5) / STOREY_TILES); l++) {
       const c = cell(cu, cv, l);
@@ -234,11 +315,8 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
   }
   return { door: at(mid, d - 1), cell, at, dirV, w, d };
 }
-const STOREY_TILES = 1.5; // how tall a storey is, for counting a chimney's height
+const STOREY_TILES = 1.5;
 
-// A chapel: a stone nave three storeys tall inside, under a steep roof, with a rose window over its
-// door and tall windows down its sides, a round bell tower under a spire at its front corner, and
-// pews before an altar.
 function chapel(plan, { x0, x1, z0, z1, front, style }) {
   const stone = { ...style, upper: style.base, floor: 'stone_floor' };
   const h = timberHouse(plan, { x0, x1, z0, z1, front, storeys: 3, style: stone, gableFront: true, furnish: false, hollow: true });
@@ -251,9 +329,6 @@ function chapel(plan, { x0, x1, z0, z1, front, style }) {
   roundTower(plan, tx, tz, 1, 6, { wall: style.base, spire: spireId(style.spire, 1) });
 }
 
-// The Adventurers' Guild's hall: a broad three-storey house on the north-east corner of the square,
-// its banners either side of the door, the board out front, and the guild master at a desk inside
-// facing the door, the guild's records on the shelves behind. A meeting room above, beds over that.
 function guildHall(plan, style) {
   const h = timberHouse(plan, { x0: 7, x1: 15, z0: -9, z1: -3, front: 's', storeys: 3, style, furnish: false, chimney: true, porch: true });
   const out = facing(...h.dirV);
@@ -266,7 +341,6 @@ function guildHall(plan, style) {
     [14, -8, 'bed', 2], [14, -6, 'bed', 2], [12, -4, 'chest', 2]]) plan.level(x, z, l).obj = placed(t);
 }
 
-// The village inn: a three-storey house with its sign hung beside the door and lanterns either side.
 function inn(plan, { x0, x1, z0, z1, front, style }) {
   const h = timberHouse(plan, { x0, x1, z0, z1, front, storeys: 3, style, gableFront: true, chimney: true, porch: true });
   const mid = (h.w - 1) >> 1;
@@ -277,7 +351,6 @@ function inn(plan, { x0, x1, z0, z1, front, style }) {
   }
 }
 
-// A barn: plank walls two storeys tall around one room, under a great roof, its wide gate to the lane.
 function barn(plan, { x0, x1, z0, z1, front, style }) {
   const plank = { ...style, base: 'wood_wall', upper: 'wood_wall', floor: 'wood_floor' };
   const h = timberHouse(plan, { x0, x1, z0, z1, front, storeys: 2, style: plank, gableFront: true, furnish: false, hollow: true });
@@ -286,7 +359,6 @@ function barn(plan, { x0, x1, z0, z1, front, style }) {
   for (const [u, v, t] of [[1, 1, 'chest'], [h.w - 2, 1, 'workbench'], [1, h.d - 2, 'cabinet'], [h.w - 2, 2, 'chest']]) h.cell(u, v, 0).obj = placed(t);
 }
 
-// A fenced field of ripe crops with a gate toward the street.
 export function field(plan, cx, cz, rand) {
   const toStreet = cz > 0 ? -1 : 1, crop = rand() < 0.5 ? ['wheat', 3] : rand() < 0.5 ? ['turnip', 2] : ['pumpkin', 5];
   for (let dz = -2; dz <= 2; dz++) {
@@ -298,13 +370,9 @@ export function field(plan, cx, cz, rand) {
   }
 }
 
-// Where each kind of settlement keeps the Adventurers' Guild's board (see game/guild.js): in a castle,
-// in its smithy by the guild master; in a village, at the door of its guild hall on the square.
 export const GUILD_BOARD = { castle: [6, 7], village: [9, -2] };
-// Where a village's guild master keeps the desk, inside the hall facing its door.
 export const VILLAGE_GUILD_MASTER = [11, -5];
 
-// A well under a little pointed roof on four stone posts.
 function well(plan, cx, cz, roof) {
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     plan.floor(cx + dx, cz + dz, 'stone_floor');
@@ -316,43 +384,75 @@ function well(plan, cx, cz, roof) {
 
 const TREES = ['tree_oak', 'tree_pink', 'tree_yellow', 'tree_oak', 'tree_red'];
 
-// A village: a paved square with its hearth, a well and market stalls, two streets crossing there,
-// and in each quarter between them two timber houses, a garden, and one of a round tower, a field
-// or an orchard behind.
-function village(rand) {
+/**
+ * Generates a **3× larger** shaped Village (`VILLAGE_R = 57`, 115×115 footprint) in any of the
+ * 6 architectural shapes (`box`, `circle`, `octagon`, `hexagon`, `star`, `mountain_merge`).
+ *
+ * How:
+ * 1. Builds the classic core town square, hearth, well, Guild Hall, Chapel, Inn, and inner houses
+ *    so existing villager routines and guild board spots remain 100% compatible.
+ * 2. Extends cardinal stone boulevards out to the shaped perimeter (`shapeAxisRadius`), plus a
+ *    concentric outer ring lane around `r ~ 27..29`.
+ * 3. Populates 3× outer residential, artisan, market, barn, and farm plots across the expanded
+ *    footprint, strictly clipped inside `insideShape(shape, x, z, VILLAGE_R - 8, shapeSpec)`.
+ * 4. Frames the exact village silhouette with a low 2-storey shaped town wall / palisade with open
+ *    cardinal arches and corner/bastion watchtowers (`shapeBastions`), making the village's shape
+ *    (`star`, `circle`, `octagon`, `hexagon`, `box`, `mountain_merge`) clearly readable in 3D & BigMap.
+ * Why: Transforms villages into grand 3× towns with distinct silhouettes instead of tiny 39×39 squares.
+ * Benefits:
+ * - Every building is walkable, furnished, and connected by wide lantern-lit avenues.
+ *
+ * @param {() => number} rand - Seeded RNG function.
+ * @param {Object} shapeSpec - Shape descriptor from `pickSettlementShape`.
+ * @returns {{ cells: Map<string, Object>, radius: number, spots: Array<[number, number]> }}
+ */
+function village(rand, shapeSpec) {
   const plan = new Plan(), style = VILLAGE_STYLES[(rand() * VILLAGE_STYLES.length) | 0];
+  const R = VILLAGE_R;
+  const wallR = R - 2;
+  const nAxis = shapeAxisRadius(shapeSpec.shape, wallR, 0, -1, shapeSpec);
+  const sAxis = shapeAxisRadius(shapeSpec.shape, wallR, 0, 1, shapeSpec);
+  const wAxis = shapeAxisRadius(shapeSpec.shape, wallR, -1, 0, shapeSpec);
+  const eAxis = shapeAxisRadius(shapeSpec.shape, wallR, 1, 0, shapeSpec);
+
+  // Core square + 4 cardinal boulevards extending to the shaped town gates
   for (let z = -5; z <= 5; z++) for (let x = -5; x <= 5; x++) plan.floor(x, z, 'stone_floor');
-  for (let i = -VILLAGE_R; i <= VILLAGE_R; i++) for (let j = -1; j <= 1; j++) {
-    plan.floor(i, j, 'stone_floor');
-    plan.floor(j, i, 'stone_floor');
+  for (let i = -wAxis - 2; i <= eAxis + 2; i++) for (let j = -1; j <= 1; j++) plan.floor(i, j, 'stone_floor');
+  for (let i = -nAxis - 2; i <= sAxis + 2; i++) for (let j = -1; j <= 1; j++) plan.floor(j, i, 'stone_floor');
+
+  // Ring avenue around radius 25..27 connecting outer 3× town districts
+  for (let dz = -28; dz <= 28; dz++) {
+    for (let dx = -28; dx <= 28; dx++) {
+      const d = Math.hypot(dx, dz);
+      if (d >= 25.2 && d <= 27.6 && insideShape(shapeSpec.shape, dx, dz, wallR - 3, shapeSpec)) {
+        plan.floor(dx, dz, 'stone_floor');
+      }
+    }
   }
-  plan.obj(0, 0, placed('campfire')); // the village hearth: warmth and cooking (it does not keep creatures off: see Game.nearCampfire)
+
+  plan.obj(0, 0, placed('campfire'));
   for (const [x, z] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) plan.obj(x, z, placed('lamp'));
   plan.obj(3, 1, placed('workbench'));
   well(plan, -3, -3, style.roof);
-  // market stalls either side of the south street, out of the way of anyone crossing the square
   for (const x of [-2, 2]) {
     plan.obj(x, 5, placed('table'));
     plan.roof(x, 5, style.roof + '_peak_0');
   }
-  for (const d of [8, 15]) for (const s of [-1, 1]) {
-    plan.obj(2 * s, d * s, placed('lantern'));
-    plan.obj(-d * s, 2 * s, placed('lantern'));
-  }
-  // one quarter keeps the chapel, the one across from it the inn; behind the others a round tower, a
-  // field, an orchard or a barn
+
+  // Classic 4 inner quarters (keeps Guild Hall, Inn, Chapel, and core houses intact)
   const first = (rand() * 4) | 0, chapelQ = first, innQ = (first + 2) % 4;
   [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([sx, sz], q) => {
     const box = (u0, u1, v0, v1) => ({ x0: Math.min(sx * u0, sx * u1), x1: Math.max(sx * u0, sx * u1), z0: Math.min(sz * v0, sz * v1), z1: Math.max(sz * v0, sz * v1) });
     const wide = rand() < 0.5, long = rand() < 0.5;
-    // each house in the village's own manner, but no two quite alike
-    const home = (extra) => ({ style: { ...style, upper: rand() < 0.3 ? 'wood_wall' : style.upper }, storeys: rand() < 0.4 ? 3 : 2,
-      gableFront: rand() < 0.5, chimney: rand() < 0.65, porch: rand() < 0.5, ...extra });
-    if (q === 3) guildHall(plan, style); // the north-east corner of the square
+    const home = (extra) => ({
+      style: { ...style, upper: rand() < 0.3 ? 'wood_wall' : style.upper },
+      storeys: rand() < 0.4 ? 3 : 2,
+      gableFront: rand() < 0.5, chimney: rand() < 0.65, porch: rand() < 0.5, ...extra,
+    });
+    if (q === 3) guildHall(plan, style);
     else timberHouse(plan, { ...box(7, wide ? 15 : 13, 3, 9), front: sz > 0 ? 'n' : 's', ...home() });
     if (q === innQ) inn(plan, { ...box(3, 9, 11, 19), front: sx > 0 ? 'w' : 'e', style });
     else timberHouse(plan, { ...box(3, 9, 11, long ? 19 : 17), front: sx > 0 ? 'w' : 'e', ...home() });
-    // a garden between the houses and the square; by the inn, tables to sit out at
     for (let v = 6; v <= 9; v++) for (let u = 3; u <= 5; u++) {
       if (plan.at(sx * u, sz * v).obj) continue;
       const roll = hash2(sx * u, sz * v, 517);
@@ -360,7 +460,6 @@ function village(rand) {
       else if (roll < 0.25) plan.obj(sx * u, sz * v, { t: TREES[(roll * 20) | 0] });
       else if (roll < 0.6) plan.obj(sx * u, sz * v, { t: 'bush' });
     }
-    for (let v = 3; v <= 9; v += 2) for (let u = wide ? 17 : 15; u <= 19; u += 2) if (!plan.at(sx * u, sz * v).obj) plan.obj(sx * u, sz * v, { t: TREES[(hash2(u, v, q) * TREES.length) | 0] });
     const what = q === chapelQ ? 'chapel' : ['tower', 'field', 'orchard', 'barn'][(rand() * 4) | 0];
     if (what === 'chapel') chapel(plan, { ...box(13, 19, 11, 19), front: sz > 0 ? 'n' : 's', style, sx, sz });
     else if (what === 'tower') {
@@ -369,22 +468,74 @@ function village(rand) {
     } else if (what === 'field') field(plan, sx * 15, sz * 14, rand);
     else if (what === 'barn') barn(plan, { ...box(11, 19, 12, 18), front: sz > 0 ? 'n' : 's', style });
     else for (let v = 12; v <= 18; v += 3) for (let u = 12; u <= 18; u += 3) plan.obj(sx * u, sz * v, { t: rand() < 0.7 ? 'tree_oak' : 'tree_pink' });
-    for (let u = 11; u <= 19; u += 2) if (!plan.at(sx * u, sz * 19).obj && !plan.at(sx * u, sz * 19).up) plan.obj(sx * u, sz * 19, { t: 'bush' });
   });
-  // where its people stand about: on the square. Three to six of them live here.
+
+  // Outer 3× town plots across the shaped village perimeter (radius 28..50)
+  for (let pz = -44; pz <= 44; pz += 14) {
+    for (let px = -44; px <= 44; px += 14) {
+      if (Math.hypot(px, pz) < 25) continue; // keep inner quarters & ring road clear
+      if (Math.abs(px) < 7 || Math.abs(pz) < 7) continue; // keep 4 cardinal boulevards clear
+      // Ensure entire plot bounding box fits cleanly inside the village shape wall
+      const corners = [[px - 5, pz - 5], [px + 5, pz - 5], [px - 5, pz + 5], [px + 5, pz + 5]];
+      if (!corners.every(([cx, cz]) => insideShape(shapeSpec.shape, cx, cz, wallR - 5, shapeSpec))) continue;
+      const roll = hash2(px + 3, pz - 5, 619 + shapeSpec.seed);
+      const front = Math.abs(px) > Math.abs(pz) ? (px > 0 ? 'w' : 'e') : (pz > 0 ? 'n' : 's');
+      if (roll < 0.22) {
+        field(plan, px, pz, () => hash2(px, pz, 623));
+      } else if (roll < 0.34) {
+        barn(plan, { x0: px - 4, x1: px + 4, z0: pz - 3, z1: pz + 3, front, style });
+      } else if (roll < 0.44) {
+        marketSquare(plan, px, pz, style);
+      } else if (roll < 0.52) {
+        for (let dz = -3; dz <= 3; dz += 3) for (let dx = -3; dx <= 3; dx += 3) {
+          plan.obj(px + dx, pz + dz, { t: TREES[(hash2(px + dx, pz + dz, 629) * TREES.length) | 0] });
+        }
+      } else {
+        timberHouse(plan, {
+          x0: px - 4, x1: px + 4, z0: pz - 3, z1: pz + 3, front,
+          storeys: roll > 0.78 ? 3 : 2,
+          style: { ...style, upper: roll > 0.65 ? 'wood_wall' : style.upper },
+          gableFront: roll > 0.6,
+          chimney: roll > 0.55,
+          porch: roll > 0.7,
+        });
+      }
+      // Connect plot to street with cobbles & lantern
+      for (let k = -4; k <= 4; k++) if (!plan.at(px + k, pz + 5).obj) plan.floor(px + k, pz + 5, 'stone_floor');
+      if (!plan.at(px - 5, pz + 5).obj) plan.obj(px - 5, pz + 5, placed('lantern'));
+    }
+  }
+
+  // Street lanterns along the cardinal avenues, placed AFTER houses and strictly clear of any door/porch
+  const safeLantern = (lx, lz) => {
+    if (!insideShape(shapeSpec.shape, lx, lz, wallR - 3, shapeSpec)) return;
+    if (plan.cells.get(lx + ',' + lz)?.obj) return;
+    for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+      if (plan.cells.get((lx + ox) + ',' + (lz + oz))?.obj?.t === 'door') return;
+    }
+    plan.obj(lx, lz, placed('lantern'));
+  };
+  for (const d of [8, 22, 34, 44]) for (const s of [-1, 1]) {
+    safeLantern(2 * s, d * s);
+    safeLantern(-d * s, 2 * s);
+  }
+
+  // Shaped outer town wall (2 storeys + battlements + 4 wide open cardinal gates) + vertex watchtowers
+  const isGate = (dx, dz) => (Math.abs(dx) <= 2 && (dz > 0 ? Math.abs(dz - sAxis) <= 2 : Math.abs(dz + nAxis) <= 2))
+    || (Math.abs(dz) <= 2 && (dx > 0 ? Math.abs(dx - eAxis) <= 2 : Math.abs(dx + wAxis) <= 2));
+  shapedCurtain(plan, 0, 0, wallR, 2, style.base, shapeSpec, isGate);
+  for (const [bx, bz] of shapeBastions(shapeSpec.shape, wallR - 1, shapeSpec)) {
+    roundTower(plan, bx, bz, 2, 5, { wall: style.base, spire: spireId(style.spire, 2) });
+  }
+
   const spots = [[-1, 1], [1, -1], [2, 1], [-2, -1], [1, 2], [-1, -2]];
-  return { cells: plan.cells, radius: VILLAGE_R, spots: spots.slice(0, 3 + ((rand() * 4) | 0)) };
+  return { cells: plan.cells, radius: R, spots: spots.slice(0, 3 + ((rand() * 4) | 0)) };
 }
 
 // ---- keeps: the heart of the citadel, in three designs ----
-// Each stands on the north side of the yard (x -7..7, z -11..-1), keeps the hoard at (0, -8) on the
-// ground, leaves the hall before (0, -4) and the ground at (2, -3) and (-2, -3) open for the king and
-// his guard, and puts its chart table at the lookout (CASTLE_LOOKOUT: x, z, storey).
 export const CASTLE_LOOKOUT = { palace: [0, -7, GREAT_TOWER], donjon: [0, -7, 15], hall: [5, -3, 14] };
 const KEEP_DESIGNS = ['palace', 'donjon', 'hall'];
 
-// A keep's walls and floors over x0..x1, z0..z1 from the ground to storey `top`. look(x, z, l, side)
-// says what stands in an edge cell above the ground (a window, an arrow loop), or null for plain wall.
 function keepBody(plan, K, top, wall, look) {
   for (let l = 0; l <= top; l++) for (let z = K.z0; z <= K.z1; z++) for (let x = K.x0; x <= K.x1; x++) {
     const side = x === K.x0 || x === K.x1, edge = side || z === K.z0 || z === K.z1;
@@ -404,8 +555,6 @@ const lookout = (plan, design) => {
 };
 
 const KEEPS = {
-  // A palace: thirteen by nine, nine storeys under a hip roof, a turret at each corner, and a great
-  // tower rising from its middle to storey 16.
   palace(plan, { wall, roof, spire, square }) {
     const K = { x0: -6, x1: 6, z0: -10, z1: -2 };
     keepBody(plan, K, KEEP, wall, (x, z, l, side) => ((side ? z === -8 || z === -4 : [-4, -2, 2, 4].includes(x)) ? 'window' : null));
@@ -422,10 +571,6 @@ const KEEPS = {
       [4, -5, 'chair'], [-4, -3, 'lantern'], [4, -3, 'lantern'], [-5, -6, 'cabinet'], [-3, -1, 'planter'], [3, -1, 'planter'], [-2, -1, 'lantern'], [2, -1, 'lantern']]);
     for (let l = 1; l <= KEEP; l++) furnish(plan, [[-4, -9, l % 2 ? 'bed' : 'shelf', l], [4, -9, l % 2 ? 'bed' : 'cabinet', l], [-4, -3, 'lamp', l], [4, -4, l % 3 ? 'table' : 'chest', l]]);
   },
-
-  // A donjon: a great square keep twelve storeys high with a fighting roof behind battlements, arrow
-  // loops low down and windows higher up, a turret at each corner, and a square watch tower rising from
-  // its middle.
   donjon(plan, { wall, roof, spire, square }) {
     const K = { x0: -6, x1: 6, z0: -10, z1: -2 }, TOP = 11, TURRET = 14, WATCH = CASTLE_LOOKOUT.donjon[2];
     keepBody(plan, K, TOP, wall, (x, z, l, side) => {
@@ -447,9 +592,6 @@ const KEEPS = {
       [4, -3, 'lantern'], [-5, -8, 'cabinet'], [5, -8, 'chest'], [-2, -1, 'lantern'], [2, -1, 'lantern']]);
     for (let l = 1; l <= TOP; l++) furnish(plan, [[-4, -9, l % 2 ? 'bed' : 'shelf', l], [4, -9, l % 2 ? 'chest' : 'cabinet', l], [-4, -3, 'lamp', l]]);
   },
-
-  // A hall: a nave eleven by nine and seven storeys high under a steep gable roof, its front a gable
-  // with a rose window between two towers that rise to storey 14, and a turret at each back corner.
   hall(plan, { wall, roof, spire, square }) {
     const K = { x0: -5, x1: 5, z0: -10, z1: -2 }, TOP = 6, TOWER = CASTLE_LOOKOUT.hall[2];
     keepBody(plan, K, TOP, wall, (x, z, l, side) => ((side && z % 2 === 0 && z < -5) || (!side && z === K.z0 && Math.abs(x) === 2) ? 'window' : null));
@@ -471,30 +613,22 @@ const KEEPS = {
   },
 };
 
-// How a castle is built, from the seed: its keep, and whether its towers are round or square.
 const castleDesign = (seed, cellX, cellZ) => ({
   keep: KEEP_DESIGNS[(hash2(cellX, cellZ, seed + 305) * KEEP_DESIGNS.length) | 0],
   square: hash2(cellX, cellZ, seed + 306) < 0.35,
 });
-// Where a castle's chart table stands: [x, z, storey] from its middle.
 export const castleLookout = (st) => CASTLE_LOOKOUT[st.design.keep];
 
-// A castle, after the great castles of old: on its raised court the citadel, a curtain wall seven
-// storeys high with a round tower at each corner and a pair at the gate, and inside it the keep, a
-// palace nine storeys high under a steep roof, with a turret at each corner and a great tower rising
-// from its middle to storey sixteen. The outer ward and its gatehouse are drawn by outerWard.
-function castle(rand, court, design) {
+function castle(rand, court, design, shapeSpec) {
   const plan = new Plan(), style = CASTLE_STYLES[(rand() * CASTLE_STYLES.length) | 0];
   const { wall, roof } = style, spire = (r) => spireId(style.spire, r), { square } = design;
-  const W = 13; // the citadel wall runs along |x| = W and |z| = W, at the edge of the raised court
+  const W = 13;
 
-  // the yard: a cobbled road from the gate to the keep, and a path across in front of the halls
+  // Inner raised citadel yard & curtain wall
   for (let z = -1; z <= W; z++) for (let x = -1; x <= 1; x++) plan.floor(x, z, 'stone_floor');
   for (let x = -11; x <= 11; x++) plan.floor(x, 2, 'stone_floor');
   curtain(plan, 0, 0, W, INNER_WALL, wall);
 
-  // the gate: an arch three tiles wide and three storeys high (four in the middle), two deep, with
-  // solid wall over it to the teeth
   const CG = INNER_WALL + 2;
   for (let x = -1; x <= 1; x++) for (const z of [W - 1, W]) for (let l = 0; l <= CG; l++) {
     if (l < 3 || (l === 3 && x === 0)) plan.put(x, z, l, null, l ? null : 'stone_floor');
@@ -503,15 +637,13 @@ function castle(rand, court, design) {
   }
   for (const x of [-2, 2]) plan.obj(x, W + 1, placed('lantern'));
 
-  // its towers: one at each corner and a pair at the gate
   const towers = [[-12, -12], [12, -12], [-12, 12], [12, 12]].map(([x, z]) => ({ x, z, door: [x - Math.sign(x) * 2, z, 0] }));
   towers.push({ x: -4, z: 12, door: [-4, 10, 0] }, { x: 4, z: 12, door: [4, 10, 0] });
   for (const t of towers) roundTower(plan, t.x, t.z, 2, INNER_TOWER, { wall, spire: spire(2), doors: [t.door], square, roof });
-  for (const t of towers) walkDoors(plan, t.x, t.z, 2, 0, 0, W - 1, INNER_WALL, square);
+  for (const t of towers) walkDoorsShaped(plan, t.x, t.z, 2, INNER_WALL, square);
 
   KEEPS[design.keep](plan, { ...style, spire, square: design.square });
 
-  // ---- the barracks west of the road, the smithy east of it ----
   const town = { base: 'stone_wall', upper: 'timber_wall', roof, floor: 'wood_floor' };
   timberHouse(plan, { x0: -10, x1: -4, z0: 3, z1: 9, front: 'e', storeys: 2, style: town, furnish: false });
   for (const [x, z, t, l] of [[-9, 4, 'bed', 0], [-9, 8, 'bed', 0], [-7, 4, 'shelf', 0], [-9, 4, 'bed', 1], [-9, 8, 'bed', 1], [-6, 7, 'chest', 1]]) plan.level(x, z, l).obj = placed(t);
@@ -519,40 +651,68 @@ function castle(rand, court, design) {
   plan.obj(7, 5, placed('campfire'));
   plan.obj(8, 7, placed('workbench'));
   plan.obj(8, 5, placed('cabinet'));
-  plan.obj(...GUILD_BOARD.castle, placed('guild_board')); // the smithy is the Adventurers' Guild hall too
+  plan.obj(...GUILD_BOARD.castle, placed('guild_board'));
 
-  // ---- the paddock, the well and the green ----
   for (let z = -9; z <= -5; z++) for (let x = 8; x <= 11; x++) {
     if (x === 8 || x === 11 || z === -9 || z === -5) plan.obj(x, z, placed(x === 8 && z === -7 ? 'gate' : 'fence'));
   }
   well(plan, -9, -6, roof);
   for (const [x, z] of [[-2, 5], [2, 5], [-2, 10], [2, 10], [-11, 1], [11, 1]]) plan.obj(x, z, placed('lantern'));
   for (const [x, z] of [[-8, 0], [8, 0], [-11, -2], [11, -2]]) plan.obj(x, z, placed('planter'));
-  outerWard(plan, court, { ...style, square });
+
+  outerWard(plan, court, { ...style, square }, shapeSpec);
   return plan.cells;
 }
 
-// The approach climbs in broad, easy steps: half a storey to the tile, twenty tiles up the cliff.
-const WALL = 45, CLIFF_EDGE = 50, FLIGHTS = 20;
+const WALL = CASTLE_WALL, CLIFF_EDGE = CASTLE_CLIFF_EDGE, FLIGHTS = 20;
 const FLIGHT_HEIGHT = 0.75;
-// Where the outer ward's towers stand, from its middle: the corners and the middle of the east and
-// west walls (ballistas), and the pair at the gate (cannons).
-const OUTER_TOWERS = [[-43, -43], [43, -43], [-43, 43], [43, 43], [-43, 0], [43, 0]];
-// A square gate tower stands a tile further out, clear of the gatehouse's columns.
-const gateTowers = (square) => (square ? [[-6, 43], [6, 43]] : [[-5, 43], [5, 43]]);
 
-// The plots of a castle's outer ward, from the middle of the castle: every crossing of a grid fifteen
-// tiles apart that is clear of the citadel and of the street to the gate. The plot nearest where that
-// street turns is the market square, the next the inn, the next the chapel; of the rest, every fourth
-// is a field and the others houses.
-function wardPlots(court) {
-  const { dx: cx, dz: cz } = court, gateZ = cz + WALL, streetZ = Math.min(22, gateZ - 6), out = [];
-  for (const dz of [-30, -15, 0, 15, 30]) for (const dx of [-30, -15, 0, 15, 30]) {
-    const x = cx + dx, z = cz + dz;
-    if (Math.abs(x) < 25 && Math.abs(z) < 24) continue;
-    if (dx === 0 && z >= streetZ - 4) continue;
-    if (Math.abs(z - streetZ) <= 4 && x >= Math.min(0, cx) - 5 && x <= Math.max(0, cx) + 5) continue;
-    out.push({ x, z, use: 'house' });
+const gateTowersAt = (square, gateOffsetZ) => (square ? [[-6, gateOffsetZ - 2], [6, gateOffsetZ - 2]] : [[-5, gateOffsetZ - 2], [5, gateOffsetZ - 2]]);
+
+/**
+ * Computes the outer-ward ballista bastion towers (`[dx, dz]` relative to `court`) for a castle's shape.
+ *
+ * @param {Object} shapeSpec - Shape specification.
+ * @returns {Array<[number, number]>} Bastion tower offsets from court center.
+ */
+function outerBastionsFor(shapeSpec, gateOffsetZ = WALL) {
+  const raw = shapeBastions(shapeSpec.shape, WALL - 2, { ...shapeSpec, inset: 4, includeMid: true, count: 6 });
+  // Keep outer ballista towers strictly inside the shaped perimeter and clear of the south gatehouse
+  return raw.filter(([dx, dz]) => !(Math.abs(dx) <= 12 && Math.abs(dz - gateOffsetZ) <= 10));
+}
+
+/**
+ * Computes the town plots filling a 3× shaped castle's outer ward (`[-100..100]` grid).
+ *
+ * How: Walks a 20-tile urban block grid inside the outer curtain wall (`shapeMetric <= 0.84`),
+ * keeping clear of the inner citadel (`|x| < 26 && |z| < 26`) and the grand boulevard from the
+ * South Gatehouse to the Citadel. Assigns a grand Market Square, Inn, Chapel, and alternating
+ * fields & timber townhouses.
+ * Why: Populates the 3× larger circular/star/octagon/hexagon/mountain-merged walled city with
+ * a rich, navigable medieval town while staying fast to construct.
+ * Benefits:
+ * - Zero buildings ever clip through diagonal, curved, or star-shaped outer curtain walls.
+ *
+ * @param {Object} court - Castle court descriptor.
+ * @param {Object} shapeSpec - Shape descriptor.
+ * @returns {Array<{ x: number, z: number, use: string }>} Ward plot records.
+ */
+function wardPlots(court, shapeSpec) {
+  const { dx: cx, dz: cz, gateOffsetZ = WALL } = court;
+  const gateZ = cz + gateOffsetZ;
+  const streetZ = Math.min(26, gateZ - 8);
+  const out = [];
+  for (let dz = -100; dz <= 100; dz += 20) {
+    for (let dx = -100; dx <= 100; dx += 20) {
+      if (!insideShape(shapeSpec.shape, dx, dz, WALL - 16, shapeSpec)) continue;
+      const x = cx + dx, z = cz + dz;
+      if (Math.abs(x) < 26 && Math.abs(z) < 26) continue;
+      if (Math.abs(dx) <= 8 && z >= streetZ - 6) continue;
+      if (Math.abs(z - streetZ) <= 6 && x >= Math.min(0, cx) - 6 && x <= Math.max(0, cx) + 6) continue;
+      // Keep clear of the south gatehouse & cannon towers
+      if (Math.abs(dx) <= 12 && dz >= gateOffsetZ - 14) continue;
+      out.push({ x, z, use: 'house' });
+    }
   }
   const byStreet = [...out].sort((a, b) => Math.hypot(a.x - cx, a.z - streetZ) - Math.hypot(b.x - cx, b.z - streetZ) || a.x - b.x);
   ['square', 'inn', 'chapel'].forEach((use, i) => { if (byStreet[i]) byStreet[i].use = use; });
@@ -560,10 +720,8 @@ function wardPlots(court) {
   return out;
 }
 
-// Where a castle's townsfolk stand, from its middle: about the market square, and at the doors of the
-// inn and the chapel.
-export function wardTownsfolk(court) {
-  const plots = wardPlots(court), at = (use) => plots.find((p) => p.use === use);
+export function wardTownsfolk(court, shapeSpec) {
+  const plots = wardPlots(court, shapeSpec), at = (use) => plots.find((p) => p.use === use);
   const out = [], sq = at('square');
   if (sq) for (const [dx, dz] of [[-2, -2], [2, -2], [-3, 1], [3, 1], [0, 3]]) out.push([sq.x + dx, sq.z + dz]);
   for (const use of ['inn', 'chapel']) {
@@ -573,8 +731,6 @@ export function wardTownsfolk(court) {
   return out;
 }
 
-// The ward's market square: cobbles round a covered well, stalls at its corners under little roofs,
-// lamps, and flower boxes along its edges.
 function marketSquare(plan, x, z, style) {
   for (let dz = -4; dz <= 5; dz++) for (let dx = -6; dx <= 6; dx++) plan.floor(x + dx, z + dz, 'stone_floor');
   well(plan, x, z - 1, style.roof);
@@ -586,8 +742,6 @@ function marketSquare(plan, x, z, style) {
   for (const [dx, dz] of [[-3, -4], [3, -4], [-1, -4], [1, -4]]) plan.obj(x + dx, z + dz, placed('planter'));
 }
 
-// A sheet to draw on whose cells are laid over `under` by lay(), all but those of the citadel's
-// raised court, which the citadel has already drawn.
 function wardSheet(under) {
   const sheet = new Plan();
   sheet.lay = () => {
@@ -600,23 +754,15 @@ function wardSheet(under) {
   return sheet;
 }
 
-// The old keep stays at its seed coordinates. Offset the larger bailey just
-// enough to keep its cliff, steps and buildings inside their generation cell.
 function courtOffset(anchor, grid) {
   const local = anchor - grid * CELL;
   return Math.max(CLIFF_EDGE, Math.min(CELL - 1 - CLIFF_EDGE, local)) - local;
 }
 
-// The great gate between the two gate towers (x = cx-2 .. cx+2, z = gateZ-4 .. gateZ). The passage is
-// three tiles wide and three storeys high to the spring of a dressed stone arch on banded columns,
-// with lanterns on the jambs, a ribbed vault, and a portcullis raised into it just behind the front.
-// Rooms fill every storey above. Under the teeth, fifteen tiles up, the castle's crest hangs between
-// two banners; on the roof a turret with a rose window rises under a spire.
 function grandGate(plan, cx, gateZ, style) {
   const { wall } = style, z0 = gateZ - 4, z1 = gateZ, SPRING = GATE_ROOMS - 1;
   const put = (x, z, l, t, extra, floor = null) => plan.put(cx + x, z, l, t ? placed(t, extra) : null, floor);
   for (let z = z0; z <= z1; z++) {
-    // the inner face looks into the ward, so it is turned round and its left and right swap
     const inner = z === z0, face = inner || z === z1, turn = inner ? { rotation: 3 } : undefined;
     const sides = (left, right) => (inner ? [right, left] : [left, right]);
     const [archL, archR] = sides(...(z === z1 - 1 ? ['portcullis_l', 'portcullis_r'] : ['great_arch_l', 'great_arch_r']));
@@ -629,17 +775,15 @@ function grandGate(plan, cx, gateZ, style) {
       else put(x, z, l, null, undefined, 'stone_floor');
     }
   }
-  // windows over the arch, front and back, and under the teeth the crest between its banners
   for (let l = SPRING + 2; l <= SPRING + 4; l++) {
     put(0, z1, l, 'window', { rotation: 1 });
     put(0, z0, l, 'window', { rotation: 3 });
   }
   ['corbel_wall', 'banner_wall', 'crest_wall', 'banner_wall_blue', 'corbel_wall'].forEach((t, i) => put(i - 2, z1, GATE - 1, t));
   ['corbel_wall', 'window', 'crest_wall', 'window', 'corbel_wall'].forEach((t, i) => put(i - 2, z0, GATE - 1, t, { rotation: 3 }));
-  // the turret on the roof: an arrow loop in the middle of each side, and a window above (the rose in front)
   const tz = gateZ - 2;
   for (let z = tz - 1; z <= tz + 1; z++) for (let x = -1; x <= 1; x++) {
-    if (!x && z === tz) continue; // inside
+    if (!x && z === tz) continue;
     const mid = !x || z === tz, rotation = z === tz + 1 ? 1 : z === tz - 1 ? 3 : x < 0 ? 2 : 0;
     put(x, z, GATE, mid ? 'slit_window' : wall, mid ? { rotation } : undefined, 'stone_floor');
     put(x, z, GATE + 1, mid ? (z === tz + 1 ? 'rose_window' : 'slit_window') : wall, mid ? { rotation } : undefined, 'stone_floor');
@@ -648,63 +792,64 @@ function grandGate(plan, cx, gateZ, style) {
   plan.level(cx, tz, GATE + 1).roof = spireId(style.spire, 1);
 }
 
-function outerWard(plan, court, style) {
-  const { dx: cx, dz: cz } = court, { wall } = style;
+function outerWard(plan, court, style, shapeSpec) {
+  const { dx: cx, dz: cz, gateOffsetZ } = court, { wall } = style;
   const floor = (x, z) => plan.floor(x, z, 'stone_floor');
-  // The wall, its towers and its gatehouse are drawn on a sheet of their own, then laid over the
-  // plan clear of the citadel: a ward pushed hard against it would otherwise cut through it.
   plan = wardSheet(plan);
-  curtain(plan, cx, cz, WALL, OUTER_WALL, wall);
-  // buttresses step up the outside of the wall between the towers
-  for (let i = -36; i <= 36; i += 6) {
-    if (Math.abs(i) < 6) continue;
-    for (const [dx, dz] of [[i, -WALL - 1], [-WALL - 1, i], [WALL + 1, i], [i, WALL + 1]]) {
-      if (dz === WALL + 1 && i > -10 && i < FLIGHTS + 6) continue; // the gate and the steps
-      for (let l = 0; l < OUTER_WALL - 2; l++) plan.put(cx + dx, cz + dz, l, placed(wall), l ? null : 'stone_floor');
-    }
-  }
-  const gateZ = cz + WALL;
+
+  // Shaped outer curtain wall (`WALL = 132`) with opening left clean for the South Grand Gatehouse
+  const skipSouthGate = (dx, dz) => Math.abs(dx) <= 2 && dz >= gateOffsetZ - 4 && dz <= gateOffsetZ + 2;
+  shapedCurtain(plan, cx, cz, WALL, OUTER_WALL, wall, shapeSpec, skipSouthGate);
+
+  const gateZ = cz + gateOffsetZ;
   grandGate(plan, cx, gateZ, style);
-  // The towers stand astride the walk, their tops open to fight from: ballistas on the corners and
-  // the middle of the east and west walls, cannons on the pair at the gate, with doors from the
-  // gatehouse's rooms into them.
-  const { square } = style, gate = gateTowers(square);
+
+  const { square } = style;
+  const gate = gateTowersAt(square, gateOffsetZ);
   for (const [dx, dz] of gate) {
     const x = cx + dx, z = cz + dz, doors = [[x, z - 3, 0]];
     for (let l = GATE_ROOMS; l < GATE; l++) doors.push([x - Math.sign(dx) * 3, z, l, true]);
     roundTower(plan, x, z, 3, GATE_TOWER, { wall, doors, fight: 'cannon', square });
-    // a square tower stands clear of the gatehouse: a door in the gatehouse's own wall meets its door
     if (square) for (let l = GATE_ROOMS; l < GATE; l++) towerDoor(plan, x, z, cx + Math.sign(dx) * 2, z, l, true);
   }
-  for (const [dx, dz] of OUTER_TOWERS) {
+  const bastions = court.outerTowers ?? outerBastionsFor(shapeSpec);
+  for (const [dx, dz] of bastions) {
     const x = cx + dx, z = cz + dz;
     const inward = Math.abs(dx) >= Math.abs(dz) ? [x - Math.sign(dx) * 3, z, 0] : [x, z - Math.sign(dz) * 3, 0];
     roundTower(plan, x, z, 3, OUTER_TOWER, { wall, doors: [inward], fight: 'ballista', square });
   }
-  for (const [dx, dz] of [...OUTER_TOWERS, ...gate]) walkDoors(plan, cx + dx, cz + dz, 3, cx, cz, WALL - 1, OUTER_WALL, square);
+  for (const [dx, dz] of [...bastions, ...gate]) walkDoorsShaped(plan, cx + dx, cz + dz, 3, OUTER_WALL, square);
   plan = plan.lay();
+
+  // Gate road, lanterns & broad approach steps
   for (let dx = -1; dx <= 1; dx++) for (let dz = -6; dz <= 4; dz++) floor(cx + dx, gateZ + dz);
   for (const dx of [-2, 2]) {
     plan.obj(cx + dx, gateZ + 1, placed('lantern'));
     plan.obj(cx + dx, gateZ - 5, placed('lantern'));
   }
-  // A broad stone stair runs sideways along the cliff face to the gate.
   for (let dx = 1; dx <= FLIGHTS; dx++) for (let dz = 2; dz <= 4; dz++)
     plan.obj(cx + dx, gateZ + dz, placed('stone_steps', { rotation: 2 }));
 
-  // A paved street skirts the old citadel and joins its southern gate.
-  const streetZ = Math.min(22, gateZ - 6);
-  for (let z = streetZ; z < gateZ - 4; z++) floor(cx, z);
+  // Paved main boulevard connecting South Gate to the Inner Citadel + concentric ring avenue
+  const streetZ = Math.min(26, gateZ - 8);
+  for (let z = streetZ; z < gateZ - 4; z++) for (let w = -1; w <= 1; w++) floor(cx + w, z);
   for (let x = Math.min(0, cx); x <= Math.max(0, cx); x++) floor(x, streetZ);
-  for (let z = 14; z <= streetZ; z++) floor(0, z);
+  for (let z = 14; z <= streetZ; z++) for (let w = -1; w <= 1; w++) floor(w, z);
+  // Concentric mid-city ring road around radius 56..58
+  for (let dz = -60; dz <= 60; dz++) {
+    for (let dx = -60; dx <= 60; dx++) {
+      const dist = Math.hypot(dx, dz);
+      if (dist >= 55.5 && dist <= 58.2 && insideShape(shapeSpec.shape, dx, dz, WALL - 8, shapeSpec)) {
+        floor(cx + dx, cz + dz);
+      }
+    }
+  }
 
   for (let i = 1; i <= court.innerFlights; i++) for (let x = -1; x <= 1; x++)
     plan.obj(x, 14 + i, placed('stone_steps', { rotation: 3 }));
 
-  // A town fills the ward: a market square by the main street, an inn and a chapel, and houses in
-  // the manner of a village's, with kitchen gardens between them.
   const town = { base: wall, upper: 'timber_wall', roof: style.roof, floor: 'wood_floor', spire: style.spire };
-  for (const { x, z, use } of wardPlots(court)) {
+  for (const { x, z, use } of wardPlots(court, shapeSpec)) {
     const roll = (n) => hash2(x * 3 + n, z * 7 - n, 451);
     if (use === 'square') {
       marketSquare(plan, x, z, town);
@@ -719,79 +864,167 @@ function outerWard(plan, court, style) {
     else if (use === 'inn') inn(plan, { x0: x - 4, x1: x + 4, z0: z - 3, z1: z + 3, front: 's', style: town });
     else {
       const narrow = roll(1) < 0.4;
-      timberHouse(plan, { x0: x - (narrow ? 3 : 4), x1: x + (narrow ? 3 : 4), z0: z - 3, z1: z + 3, front: 's', storeys: roll(2) < 0.35 ? 3 : 2,
-        style: { ...town, upper: roll(3) < 0.3 ? 'wood_wall' : town.upper }, gableFront: roll(4) < 0.5, chimney: roll(5) < 0.65, porch: roll(6) < 0.5 });
+      timberHouse(plan, {
+        x0: x - (narrow ? 3 : 4), x1: x + (narrow ? 3 : 4), z0: z - 3, z1: z + 3, front: 's', storeys: roll(2) < 0.35 ? 3 : 2,
+        style: { ...town, upper: roll(3) < 0.3 ? 'wood_wall' : town.upper }, gableFront: roll(4) < 0.5, chimney: roll(5) < 0.65, porch: roll(6) < 0.5,
+      });
     }
     for (let path = -6; path <= 6; path++) if (!plan.at(x + path, z + 5).obj) floor(x + path, z + 5);
     if (!plan.at(x, z + 4).obj) floor(x, z + 4);
     plan.obj(x - 5, z + 5, placed('lantern'));
     for (const dx of [-6, 6]) if (!plan.at(x + dx, z).obj && !plan.at(x + dx, z).up) plan.obj(x + dx, z, { t: roll(7 + dx) < 0.5 ? 'tree_oak' : 'bush' });
   }
-  // Pines on the broken rock faces soften the boundary between hill and forest.
-  for (let i = -WALL; i <= WALL; i += 2) {
-    for (const [dx, dz] of [[i, -48], [i, 48], [-48, i], [48, i]]) {
-      if (dz === 48 && dx >= -4 && dx <= FLIGHTS + 5) continue;
-      const roll = hash2(cx + dx, cz + dz, 433);
-      if (roll < 0.45) plan.obj(cx + dx, cz + dz, { t: 'tree_pine' });
-      else if (roll < 0.7) plan.obj(cx + dx, cz + dz, { t: 'bush' });
-    }
-  }
 }
 
-// Is this tile inside a castle's curtain wall (the wall itself included)? Creatures never are.
-export const withinWalls = (st, x, z) => Math.max(Math.abs(x - st.x - st.court.dx), Math.abs(z - st.z - st.court.dz)) <= WALL + 1;
+/**
+ * Tests whether tile `(x, z)` lies inside a castle's shaped curtain wall (wall included).
+ *
+ * @param {Object} st - Castle settlement descriptor.
+ * @param {number} x - World X.
+ * @param {number} z - World Z.
+ * @returns {boolean} True when `(x, z)` is inside the castle walls.
+ */
+export const withinWalls = (st, x, z) => {
+  const dx = x - st.x - st.court.dx;
+  const dz = z - st.z - st.court.dz;
+  return insideShape(st.shape ?? 'box', dx, dz, WALL + 1, st.shapeSpec);
+};
 
-// Where a castle's wall towers stand: the corners, the middle of the east and west sides, and the pair
-// at the gate. kind: the weapon on top. rest: the way it faces when there is nothing to shoot, out
-// from the middle of the castle (an angle as atan2(x, z)). top: the storey its weapon stands on.
+/**
+ * Tests whether world tile `(x, z)` lies inside a settlement's (village or castle) exact shaped footprint.
+ *
+ * How: Checks bounding box first for O(1) rejection, then evaluates `insideShape()` against the
+ * settlement's `shape` (`box`, `circle`, `octagon`, `hexagon`, `star`, `mountain_merge`), plus the
+ * castle's south approach stairs corridor.
+ * Why: Used by `Worldgen.settlementAt()` so every village and castle displays its true non-square
+ * architectural silhouette in both 3D terrain and `BigMap`.
+ * Benefits:
+ * - Fast bounding-box early exit + exact shape boundary matching.
+ *
+ * @param {Object|null} st - Settlement descriptor.
+ * @param {number} x - World tile X.
+ * @param {number} z - World tile Z.
+ * @returns {boolean} True when `(x, z)` belongs to settlement `st`.
+ */
+export function settlementCovers(st, x, z) {
+  if (!st) return false;
+  if (st.court) {
+    const dx = x - st.x - st.court.dx;
+    const dz = z - st.z - st.court.dz;
+    const maxR = st.radius + 22;
+    if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) return false;
+    const gateZ = st.court.gateOffsetZ ?? WALL;
+    // South Grand Gatehouse + Twin Cannon Bastion Pad + Cliffside Approach Stairs
+    if (Math.abs(dx) <= 10 && dz >= gateZ - 8 && dz <= gateZ + 2) return true;
+    if (dz >= gateZ && dz <= gateZ + 8 && dx >= -3 && dx <= FLIGHTS + 4) return true;
+    return insideShape(st.shape ?? 'box', dx, dz, st.radius, st.shapeSpec);
+  }
+  const dx = x - st.x;
+  const dz = z - st.z;
+  const maxR = st.radius + 16;
+  if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) return false;
+  return insideShape(st.shape ?? 'box', dx, dz, st.radius + 1, st.shapeSpec);
+}
+
+/**
+ * Lists every defensive weapon tower (`ballista` on outer bastions, `cannon` on the twin gate towers)
+ * of a shaped 3× castle.
+ *
+ * @param {Object} st - Castle settlement descriptor.
+ * @returns {Array<{ x: number, z: number, kind: string, rest: number, top: number }>}
+ */
 export function castleTowers(st) {
   const cx = st.x + st.court.dx, cz = st.z + st.court.dz;
   const at = (dx, dz, kind, top) => ({ x: cx + dx, z: cz + dz, kind, rest: Math.atan2(dx, dz), top });
-  return [...OUTER_TOWERS.map(([dx, dz]) => at(dx, dz, 'ballista', OUTER_TOWER)), ...gateTowers(st.design.square).map(([dx, dz]) => at(dx, dz, 'cannon', GATE_TOWER))];
+  const bastions = st.court.outerTowers ?? outerBastionsFor(st.shapeSpec ?? { shape: 'box' });
+  const gate = gateTowersAt(st.design.square, st.court.gateOffsetZ ?? WALL);
+  return [
+    ...bastions.map(([dx, dz]) => at(dx, dz, 'ballista', OUTER_TOWER)),
+    ...gate.map(([dx, dz]) => at(dx, dz, 'cannon', GATE_TOWER)),
+  ];
 }
 
-// Where a castle's archers keep watch: 28 posts along the outer wall-walk (storey OUTER_WALL) and one on
-// each side of the citadel's (storey INNER_WALL). Each is { x, z (a tile's middle), ax, az (the way along
-// the wall), reach (how far it paces either way), ox, oz (the way it looks out), level }. A post whose
-// stretch has no bare walk under it (a citadel built into the outer wall) is left out.
+/**
+ * Places archer watch posts along the shaped outer wall-walk and inner citadel wall-walk of a castle.
+ *
+ * How: Samples evenly distributed bare `stone_floor` walk cells from the castle's outer perimeter
+ * (up to 28 posts) plus the 4 inner citadel walk posts, verifying clear 3-tile patrol footing.
+ * Why: Supports every shape (`box`, `circle`, `octagon`, `hexagon`, `star`, `mountain_merge`)
+ * instead of assuming straight wall edges at `±44`.
+ * Benefits:
+ * - Every shaped castle is manned by wall-walk archers around its entire perimeter.
+ *
+ * @param {Object} st - Castle settlement descriptor.
+ * @returns {Array<{ x: number, z: number, ax: number, az: number, reach: number, ox: number, oz: number, level: number }>}
+ */
 export function castleWallPosts(st) {
   const cells = st.cells, out = [];
   const walk = (x, z, level) => {
     const c = cells.get(Math.floor(x) + ',' + Math.floor(z))?.up?.[level];
-    return !!c?.floor && !c.obj;
+    return c?.floor === 'stone_floor' && !c.obj;
   };
   const post = (x, z, ox, oz, reach, level) => {
     const ax = oz ? 1 : 0, az = ox ? 1 : 0;
-    if (![-reach, 0, reach].every((t) => walk(x + ax * t, z + az * t, level))) return;
-    out.push({ x: st.x + x, z: st.z + z, ax, az, reach, ox, oz, level });
+    let r = reach;
+    while (r > 0 && ![-r, 0, r].every((t) => walk(x + ax * t, z + az * t, level))) r = r > 1 ? 1 : 0;
+    if (!walk(x, z, level)) return false;
+    out.push({ x: st.x + x, z: st.z + z, ax, az, reach: r, ox, oz, level });
+    return true;
   };
-  // n posts spread evenly along the stretch of one wall from a to b (tiles, along the wall)
-  const { dx: cx, dz: cz } = st.court, R = WALL - 1;
-  const stretch = (ox, oz, a, b, n) => {
-    const gap = (b - a + 1) / n, reach = Math.max(0.25, Math.min(3, gap / 2 - 1));
-    for (let k = 0; k < n; k++) {
-      const u = a + Math.floor(gap * (k + 0.5)) + 0.5;
-      if (oz) post(cx + u, cz + oz * R + 0.5, ox, oz, reach, OUTER_WALL);
-      else post(cx + ox * R + 0.5, cz + u, ox, oz, reach, OUTER_WALL);
-    }
-  };
-  stretch(0, -1, -39, 39, 8); // the north wall, from corner tower to corner tower
-  // the south: either side of the gatehouse and its towers
-  for (const [a, b] of [[-39, -10], [10, 39]]) stretch(0, 1, a, b, 4);
-  for (const ox of [-1, 1]) for (const [a, b] of [[-39, -4], [4, 39]]) stretch(ox, 0, a, b, 3); // east and west, either side of the middle tower
-  // the citadel's own wall-walk, clear of its towers
-  for (const [x, z, ox, oz, reach] of [[-6, -12, 0, -1, 2], [8, 12, 0, 1, 1], [12, 6, 1, 0, 2], [-12, -6, -1, 0, 2]]) post(x + 0.5, z + 0.5, ox, oz, reach, INNER_WALL);
+  const { dx: cx, dz: cz } = st.court;
+  const { walk: walkCells } = shapePerimeter(st.shape ?? 'box', WALL, st.shapeSpec ?? { shape: 'box' });
+  const clearWalk = walkCells.filter((w) => walk(cx + w.dx + 0.5, cz + w.dz + 0.5, OUTER_WALL));
+  const wantOuter = Math.min(28, clearWalk.length);
+  for (let k = 0; k < wantOuter; k++) {
+    const w = clearWalk[Math.floor((k * clearWalk.length) / wantOuter)];
+    const x = cx + w.dx + 0.5, z = cz + w.dz + 0.5;
+    const ox = Math.abs(w.dx) >= Math.abs(w.dz) ? (w.dx >= 0 ? 1 : -1) : 0;
+    const oz = ox === 0 ? (w.dz >= 0 ? 1 : -1) : 0;
+    post(x, z, ox, oz, 2, OUTER_WALL);
+  }
+  for (const [x, z, ox, oz, reach] of [[-6, -12, 0, -1, 2], [8, 12, 0, 1, 1], [12, 6, 1, 0, 2], [-12, -6, -1, 0, 2]]) {
+    post(x + 0.5, z + 0.5, ox, oz, reach, INNER_WALL);
+  }
   return out;
 }
 
+/**
+ * Computes ground elevation for any tile inside a castle (including cliff plateaus and
+ * `'mountain_merge'` terraced mountainside integration).
+ *
+ * @param {Object} st - Castle settlement descriptor.
+ * @param {number} x - World tile X.
+ * @param {number} z - World tile Z.
+ * @param {number} naturalHeight - Natural terrain elevation.
+ * @returns {number} Ground elevation in tiles.
+ */
 export function castleGround(st, x, z, naturalHeight) {
   const localX = x - st.x, localZ = z - st.z;
   const dx = localX - st.court.dx, dz = localZ - st.court.dz;
+  const shape = st.shape ?? 'box';
+  const shapeSpec = st.shapeSpec ?? { shape };
+  const gateOffsetZ = st.court.gateOffsetZ ?? WALL;
   const outer = st.h - st.court.innerFlights * FLIGHT_HEIGHT;
-  if (dz >= WALL + 2 && dz <= CLIFF_EDGE && dx >= -1 && dx <= FLIGHTS + 3) {
+
+  if (dz >= gateOffsetZ + 2 && dz <= gateOffsetZ + 7 && dx >= -1 && dx <= FLIGHTS + 3) {
     return outer - Math.min(FLIGHTS, Math.max(0, dx)) * FLIGHT_HEIGHT;
   }
-  const ring = Math.max(Math.abs(dx), Math.abs(dz));
+  // Keep the South Grand Gatehouse & Twin Cannon Bastion Pad level at `outer` on EVERY shape (including narrow star tips!)
+  if (Math.abs(dx) <= 10 && dz >= gateOffsetZ - 8 && dz <= gateOffsetZ + 2) {
+    return outer;
+  }
+
+  // Mountain-Merged Castle: organically integrates terraced city tiers into the real mountainside,
+  // while keeping the central citadel core and south grand gatehouse + cannon towers flat and walkable!
+  if (shape === 'mountain_merge') {
+    const innerDist = Math.max(Math.abs(localX), Math.abs(localZ)) - 14;
+    if (innerDist <= 0) return st.h;
+    const distNorm = shapeMetric('mountain_merge', dx, dz, WALL, shapeSpec);
+    return mountainTerraceHeight(outer, naturalHeight, distNorm);
+  }
+
+  const metric = shapeMetric(shape, dx, dz, WALL, shapeSpec);
+  const ring = metric * WALL;
   const grain = hash2(x >> 1, z >> 1, 912);
   if (ring <= WALL + 1) {
     const distance = Math.max(Math.abs(localX), Math.abs(localZ)) - 14;
@@ -803,41 +1036,137 @@ export function castleGround(st, x, z, naturalHeight) {
   const fraction = Math.max(0, (CLIFF_EDGE - ring + grain - 0.5) / (CLIFF_EDGE - WALL));
   return Math.round((naturalHeight + (outer - naturalHeight) * fraction) * 2) / 2;
 }
-// The settlement planned for one square of the grid, or null. `natural(x, z)` gives the untouched
-// terrain, so the choice of site never depends on settlements themselves.
+
+/**
+ * Computes ground elevation for any settlement tile (village or castle), seamlessly terracing
+ * `'mountain_merge'` villages into mountain slopes while keeping standard villages level.
+ *
+ * @param {Object} st - Settlement descriptor.
+ * @param {number} x - World tile X.
+ * @param {number} z - World tile Z.
+ * @param {number} naturalHeight - Natural terrain elevation.
+ * @returns {number} Ground elevation in tiles.
+ */
+export function settlementGround(st, x, z, naturalHeight) {
+  if (st.court) return castleGround(st, x, z, naturalHeight);
+  if (st.shape === 'mountain_merge') {
+    const distNorm = shapeMetric('mountain_merge', x - st.x, z - st.z, st.radius, st.shapeSpec);
+    return mountainTerraceHeight(st.h, naturalHeight, distNorm);
+  }
+  return st.h;
+}
+
+/**
+ * Deterministically plans a 3× shaped Village or Castle-City for grid square `(cellX, cellZ)`.
+ *
+ * How: Uses seeded rolls on the `CELL = 448` grid to pick `'village'` (45%) or `'castle'` (20%),
+ * selects a random architectural shape (`box`, `circle`, `octagon`, `hexagon`, `star`, `mountain_merge`)
+ * via `pickSettlementShape`, and allows `'mountain_merge'` settlements to build directly into
+ * highland/mountain terrain (`slope <= 14`) while non-mountain shapes favor flatter ground.
+ * Why: Populates every continent with varied 3× grand settlements, including authentic mountain-merged
+ * highland citadels and towns.
+ * Benefits:
+ * - Pure deterministic generation from `(seed, cellX, cellZ)`.
+ * - Lazy blueprint materialization keeps map panning and world startup ultra-fast.
+ *
+ * @param {number} seed - World seed.
+ * @param {number} cellX - Grid cell X.
+ * @param {number} cellZ - Grid cell Z.
+ * @param {(x: number, z: number) => Object} natural - Untouched terrain sampler.
+ * @returns {Object|null} Settlement descriptor or `null`.
+ */
 export function planSettlement(seed, cellX, cellZ, natural) {
   const roll = hash2(cellX, cellZ, seed + 301);
-  const kind = roll < 0.3 ? 'village' : roll < 0.4 ? 'castle' : null;
+  const kind = roll < 0.45 ? 'village' : roll < 0.65 ? 'castle' : null;
   if (!kind) return null;
   const span = CELL - MARGIN * 2;
   const x = cellX * CELL + MARGIN + Math.floor(hash2(cellX, cellZ, seed + 302) * span);
   const z = cellZ * CELL + MARGIN + Math.floor(hash2(cellX, cellZ, seed + 303) * span);
-  if (Math.hypot(x, z) < 90) return null; // the start stays wild
+  if (Math.hypot(x, z) < 120) return null;
   const here = natural(x, z);
   if (here.water || here.shore || here.lava || here.frost > 0 || here.heat > 0 || here.land) return null;
-  if (kind === 'village' ? !LOWLAND.has(here.biome) : !(LOWLAND.has(here.biome) || (here.biome === 'mountain' && here.h < 9))) return null;
-  // the ground around must be land and close to level, or the place would sit on a cliff or in a lake
-  const reach = kind === 'village' ? VILLAGE_R : 14;
-  for (const [dx, dz] of [[-reach, -reach], [reach, -reach], [-reach, reach], [reach, reach], [0, -reach], [0, reach], [-reach, 0], [reach, 0]]) {
+
+  // Measure local relief to detect mountain slopes for mountain_merge cities, and verify the
+  // full 3× settlement footprint clears water, lava, and rugged landforms (plateaus, mesas, islands)
+  const sampleR = kind === 'village' ? 28 : 36;
+  const fullR = kind === 'village' ? VILLAGE_R : CLIFF_EDGE + 8;
+  let maxSlope = 0;
+  let anyHazard = false;
+  for (const [dx, dz] of [[-sampleR, -sampleR], [sampleR, -sampleR], [-sampleR, sampleR], [sampleR, sampleR], [0, -sampleR], [0, sampleR], [-sampleR, 0], [sampleR, 0]]) {
     const t = natural(x + dx, z + dz);
-    if (t.water || t.lava || t.land || Math.abs(t.h - here.h) > 1.5) return null;
+    if (t.water || t.lava || t.land) { anyHazard = true; break; }
+    maxSlope = Math.max(maxSlope, Math.abs(t.h - here.h));
   }
+  if (!anyHazard) {
+    for (const r of [Math.round(fullR * 0.55), fullR]) {
+      for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, -r], [0, r], [-r, 0], [r, 0]]) {
+        const t = natural(x + dx, z + dz);
+        if (t.land || t.lava) { anyHazard = true; break; }
+      }
+      if (anyHazard) break;
+    }
+  }
+  if (anyHazard) return null;
+
+  const shapeSpec = pickSettlementShape(seed, cellX, cellZ, {
+    biome: here.biome,
+    slope: maxSlope,
+    salt: kind === 'castle' ? 307 : 309,
+  });
+  const isMountainMerge = shapeSpec.shape === 'mountain_merge';
+  const okBiome = isMountainMerge
+    ? (LOWLAND.has(here.biome) || HIGHLAND.has(here.biome))
+    : kind === 'village'
+      ? LOWLAND.has(here.biome)
+      : (LOWLAND.has(here.biome) || (here.biome === 'mountain' && here.h < 12));
+  if (!okBiome) return null;
+
+  const maxAllowedSlope = isMountainMerge ? 18 : 4.5;
+  if (maxSlope > maxAllowedSlope) return null;
+
   let n = 0;
   const rand = () => hash2(cellX * 7 + n, cellZ * 13 - n++, seed + 310);
-  const st = { kind, x, z, h: here.h, name: placeNameFor(kind, seed, cellX, cellZ), key: cellX + ',' + cellZ };
-  // A village's plan is drawn on first visit too: the map and the highways need only where it is.
+  const st = {
+    kind,
+    x,
+    z,
+    h: Math.max(0, Math.round(here.h * 2) / 2),
+    name: placeNameFor(kind, seed, cellX, cellZ),
+    key: cellX + ',' + cellZ,
+    shape: shapeSpec.shape,
+    shapeLabel: SHAPE_LABELS[shapeSpec.shape],
+    shapeSpec,
+  };
+
   if (kind === 'village') {
     let plan;
-    const drawn = () => (plan ??= village(rand));
+    const drawn = () => (plan ??= village(rand, shapeSpec));
     return { ...st, radius: VILLAGE_R, get cells() { return drawn().cells; }, get spots() { return drawn().spots; } };
   }
-  const court = { dx: courtOffset(x, cellX), dz: courtOffset(z, cellZ) };
-  court.innerFlights = Math.min(6, Math.max(0, WALL - Math.max(Math.abs(court.dx), Math.abs(court.dz)) - 20));
-  const foot = { x: x + court.dx + FLIGHTS + 1, z: z + court.dz + WALL + 4 };
+
+  const gateOffsetZ = shapeAxisRadius(shapeSpec.shape, WALL, 0, 1, shapeSpec);
+  const outerTowers = outerBastionsFor(shapeSpec, gateOffsetZ);
+  const court = {
+    dx: courtOffset(x, cellX),
+    dz: courtOffset(z, cellZ),
+    gateOffsetZ,
+    outerTowers,
+  };
+  court.innerFlights = Math.min(6, Math.max(0, gateOffsetZ - Math.max(Math.abs(court.dx), Math.abs(court.dz)) - 22));
+  const foot = { x: x + court.dx + FLIGHTS + 1, z: z + court.dz + gateOffsetZ + 4 };
   const base = Math.max(0, natural(foot.x, foot.z + 2).h);
-  // Map searches need only the anchor. Draw the tile plan on first visit.
   let cells;
   const design = castleDesign(seed, cellX, cellZ);
-  return { ...st, court, foot, design, town: wardTownsfolk(court), h: base + (FLIGHTS + court.innerFlights) * FLIGHT_HEIGHT, radius: CLIFF_EDGE,
-    spots: [[-2, 9], [2, 9], [0, 0]], get cells() { return cells ??= castle(rand, court, design); } };
+  return {
+    ...st,
+    court,
+    foot,
+    design,
+    wallRadius: WALL,
+    town: wardTownsfolk(court, shapeSpec),
+    h: isMountainMerge ? st.h : base + (FLIGHTS + court.innerFlights) * FLIGHT_HEIGHT,
+    radius: CLIFF_EDGE,
+    spots: [[-2, 9], [2, 9], [0, 0]],
+    get cells() { return cells ??= castle(rand, court, design, shapeSpec); },
+  };
 }

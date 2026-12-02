@@ -71,6 +71,23 @@ export function giantTremorIntensity(e, dist) {
 }
 
 /**
+ * Determines whether ground-transmitted camera shake should apply to the player right now.
+ *
+ * How: Negates `game.inAir` so grounded, swimming, and climbing players feel ground tremors while
+ * airborne players (jumping, gliding, soaring, or flying aircraft) do not.
+ * Why: Keeps audio cues (giant footsteps/stomp sounds) intact while preventing unrealistic ground
+ * camera shake when the player is up in the air.
+ * Benefits:
+ * - Pure, unit-testable gate decoupled from Three.js camera state.
+ *
+ * @param {import('./game.js').Game|null|undefined} g - Active game instance.
+ * @returns {boolean} True when ground tremors should shake the camera.
+ */
+export function shouldGroundShake(g) {
+  return !g?.inAir;
+}
+
+/**
  * Advances a giant creature's footstep tremor timer while walking and emits a `'tremor'` event each stride.
  *
  * How: Decrements `e.stepTimer` by `dt` only when `moved` is true; when it reaches zero, resets the timer
@@ -104,6 +121,7 @@ export function tickGiantTremor(g, e, moved, dt) {
     z: e.z,
     distance: dist,
     intensity,
+    airborne: !shouldGroundShake(g),
     wet: !!tile.water, // a stride through water: a splash at its surface, not dust
     surface: tile.water ? tile.h : null,
   });
@@ -163,6 +181,7 @@ export function giantAttackBreakLandscape(g, e, x, y, z, radiusScale = 1, splash
       z,
       distance: dist,
       intensity,
+      airborne: !shouldGroundShake(g),
       broken,
     });
   }

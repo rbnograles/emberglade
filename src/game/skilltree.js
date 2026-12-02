@@ -210,28 +210,45 @@ export const RANK_BRANCH = { name: 'Rank arts', colour: '#ff7a3a', text: 'Grante
 export const RANK_ARTS = [
   { ...P('s_vanguard', 'Vanguard\'s crest', 1, { manaRegen: 0.35, speed: 0.1 }, '+{speed} movement speed, and mana returns {manaRegen} faster'), grantedRank: 'S' },
   { ...X(A('s_heaven_slash', 'Heaven cleave', { kind: 'strike', mana: 35, cd: 16, range: 6, power: 16, great: 2, look: 's_slash' }, 'Cleave the creature in front for {power} skill power, doubled against great creatures')), grantedRank: 'S' },
+  { ...X(A('s_hero_descent', 'Hero Descent', { kind: 'hero_descent', mana: 45, cd: 24, range: 36, radius: 7.5, power: 28, stun: 3.0, knock: 10, great: 2.0, look: 'hero_descent' }, 'Two-part skyfall: leap skyward shattering takeoff ground and pause above to adjust your target, then crash down carving a crater with a {radius:n}-tile aura shockwave for {power} skill power (doubled vs great creatures) and {stun:n} s stun')), grantedRank: 'S' },
   { ...P('ss_immortal_spirit', 'Titan\'s spirit', 1, { skill: 0.35, mana: 0.35, guard: 0.1 }, '+{skill} skill power, +{mana} max mana, and take {guard} less damage'), grantedRank: 'SS' },
   { ...X(A('ss_cataclysm', 'Cataclysmic nova', { kind: 'burst', mana: 55, cd: 28, radius: 14, power: 18, stun: 2.5, knock: 8, look: 'ss_nova' }, 'Erupt in a {radius:n}-tile shockwave for {power} skill power, knocking foes back and stunning for {stun:n} s')), grantedRank: 'SS' },
   { ...P('sss_apex', 'Apex mastery', 1, { crit: 0.1, cooldown: 0.15, manaCost: 0.15, repelRare: 1 }, '+{crit} critical chance, {cooldown} shorter cooldowns, skills cost {manaCost} less mana, and passively repels Rare & Common monsters'), grantedRank: 'SSS' },
   { ...X(A('sss_star_judgment', 'Celestial judgment', { kind: 'zone', mana: 75, cd: 40, radius: 9, time: 4, every: 0.4, power: 12, single: true, stun: 0.8, look: 'sss_judgment' }, 'Call celestial strikes across {radius:n} tiles for {time:n} s, hitting foes every 0.4 s for {power} power and {stun:n} s stun')), grantedRank: 'SSS' },
 ].map((n) => Object.freeze({ ...n, branch: 'rank_arts', tier: 0, cost: 0, granted: true }));
 
-export const INVOCATIONS_BRANCH = { name: 'Invocations', colour: '#ff6b4a', text: 'Mastery arts: Haki, and the storms, quakes, fire and meteors that strike a whole area' };
+/**
+ * Questline-unlocked Invocations: Haki and anime sovereign combat arts unlocked via the
+ * Path of the Unbound Will questline (Journal -> Paths).
+ */
+export const INVOCATIONS_BRANCH = { name: 'Invocations', colour: '#ff4d6d', text: 'Questline arts: Haki & sovereign anime skills unlocked through the Path of the Unbound Will' };
 // Armament Haki's guard tops out at the 60% that MOD_LIMITS allows (85% with Limitless).
 export const INVOCATIONS = [
-  { ...A('armament_haki', 'Armament Haki', { kind: 'buff', mana: 30, cd: 30, time: [10, 12, 15, 18, 21, 25], buff: { damage: [0.35, 0.5, 0.65, 0.85, 1.1, 1.4], guard: [0.2, 0.28, 0.36, 0.44, 0.52, 0.6], knock: 0.4 } }, 'Harden body and weapon for {time:n} s: +{damage} damage, {guard} less harm taken, and {knock} knockback resistance'), ranks: 6, level: 1, cost: 1 },
+  { ...A('observation_haki', 'Observation Haki', { kind: 'buff', mana: 25, cd: 26, time: [10, 12, 14, 16, 19, 22], buff: { dodge: [0.12, 0.16, 0.2, 0.24, 0.28, 0.32], crit: [0.08, 0.11, 0.14, 0.17, 0.21, 0.25], critDamage: [0.25, 0.35, 0.45, 0.55, 0.7, 0.85], speed: 0.15 }, look: 'haki_obs' }, 'Awaken battle foresight for {time:n} s: +{dodge} dodge, +{crit} crit chance, +{critDamage} crit damage, and +{speed} speed'), ranks: 6, level: 1, cost: 1, questStep: 'invocations_1', questPath: 'Path of the Unbound Will (Step 1)' },
+  { ...A('armament_haki', 'Armament Haki', { kind: 'buff', mana: 30, cd: 30, time: [10, 12, 15, 18, 21, 25], buff: { damage: [0.35, 0.5, 0.65, 0.85, 1.1, 1.4], guard: [0.2, 0.28, 0.36, 0.44, 0.52, 0.6], knock: 0.4 } }, 'Harden body and weapon for {time:n} s: +{damage} damage, {guard} less harm taken, and {knock} knockback resistance'), ranks: 6, level: 1, cost: 1, questStep: 'invocations_2', questPath: 'Path of the Unbound Will (Step 2)' },
   // haki: every pulse weighs each one in the aura by its level against the caster's will (actives.js AWE)
-  { ...A('conquerors_haki', 'Conqueror\'s Haki', { kind: 'zone', mana: 40, cd: [24, 22, 20, 18, 16, 14], radius: [20, 30, 50, 70, 100, 200], time: 8, every: 1, self: true, power: [2.5, 3.5, 4.5, 6.0, 8.0, 11.0], fear: [4, 5, 6, 7, 8, 10], haki: true, look: 'haki' }, 'Passively repels Rare & Common monsters. Active: an aura of willpower {radius:n} tiles around you for {time:n} s, felt by creatures, animals and people alike, by their level against yours. The far weaker fall; the weaker freeze in fear or flee for {fear:n} s; the nearly as strong are weakened; all of these take {power} power every second. The stronger are only angered, and come for you'), mods: { repelRare: 1 }, ranks: 6, level: 1, cost: 1 },
+  { ...A('conquerors_haki', 'Conqueror\'s Haki', { kind: 'zone', mana: 40, cd: [24, 22, 20, 18, 16, 14], radius: [20, 30, 50, 70, 100, 200], time: 8, every: 1, self: true, power: [2.5, 3.5, 4.5, 6.0, 8.0, 11.0], fear: [4, 5, 6, 7, 8, 10], haki: true, look: 'haki' }, 'Passively repels Rare & Common monsters. Active: an aura of willpower {radius:n} tiles around you for {time:n} s, felt by creatures, animals and people alike, by their level against yours. The far weaker fall; the weaker freeze in fear or flee for {fear:n} s; the nearly as strong are weakened; all of these take {power} power every second. The stronger are only angered, and come for you'), mods: { repelRare: 1 }, ranks: 6, level: 1, cost: 1, questStep: 'invocations_3', questPath: 'Path of the Unbound Will (Step 3)' },
+  { ...A('flash_step', 'Flash Step', { kind: 'flash_step', mana: 28, cd: [11, 9.5, 8], range: [16, 22, 28], radius: 4.0, power: [6, 8, 10], stun: 0.8, great: 1.4, look: 'flash_step' }, 'Teleport in a blinding Shunpo burst up to {range:n} tiles to the cursor, slicing every foe within {radius:n} tiles for {power} power and {stun:n} s stun'), level: 25, cost: 2, questStep: 'invocations_4', questPath: 'Path of the Unbound Will (Step 4)' },
+  { ...A('dimensional_cleave', 'Dimensional Cleave', { kind: 'line', mana: 48, cd: [15, 13, 11], length: [16, 20, 24], width: 4.0, power: [11, 14, 17], stun: [1.2, 1.5, 1.8], great: 1.8, look: 'dim_cleave' }, 'Sever space in a crimson anime blade wave {length:n} tiles toward the cursor for {power} power (1.8x vs great creatures) and {stun:n} s stun'), level: 60, cost: 3, questStep: 'invocations_5', questPath: 'Path of the Unbound Will (Step 5)' },
+  { ...A('divine_departure', 'Divine Departure', { kind: 'line', mana: 70, cd: [26, 22, 18], length: [18, 21, 24], width: 4.5, power: [18, 23, 28], stun: 2.2, knock: 10, great: 2.5, look: 'haki' }, 'Channel Conqueror\'s Coating into a sweeping Haki shockwave {length:n} tiles long for {power} power (2.5x vs great creatures) and {stun:n} s stun'), level: 100, cost: 4, questStep: 'invocations_6', questPath: 'Path of the Unbound Will (Step 6)' },
+].map((n) => Object.freeze({ ...n, branch: 'invocations', tier: 0, invocationQuest: true }));
+
+/**
+ * Grand Elemental & Space Arts: area storms, quakes, meteors, blizzards, black holes, and spatial warps.
+ */
+export const ELEMENTAL_BRANCH = { name: 'Elemental & Space', colour: '#58c4f6', text: 'Grand elemental & space arts: storms, quakes, fire, blizzards, meteors, black holes, and spatial warps' };
+export const ELEMENTALS = [
   { ...A('thunder_call', 'Thunder Call', { kind: 'zone', mana: 45, cd: [22, 19, 16], radius: 6, time: [3.5, 4.5, 5.5], every: 0.45, power: [3.0, 3.8, 4.6], single: true, stun: 0.6, look: 'thunder' }, 'Call a storm over the cursor for {time:n} s: sky lightning strikes every 0.45 s for {power} power and {stun:n} s stun'), level: 25, cost: 2 },
-  { ...A('meteor_call', 'Meteor Call', { kind: 'zone', mana: 65, cd: [32, 28, 24], radius: 6, time: [2.0, 2.5, 3.0], every: 0.65, subRadius: 3.2, power: [6, 8, 10], burn: 4, look: 'meteor_call' }, 'Rain meteors around the cursor for {time:n} s, each blasting {subRadius:n} tiles for {power} power and setting alight'), level: 40, cost: 3 },
-  { ...A('gravity_crush', 'Gravity Crush', { kind: 'zone', mana: 50, cd: [24, 21, 18], radius: 6, delay: 0.35, power: [4.5, 5.8, 7.2], pull: true, slow: 4, look: 'crush' }, 'Pull foes within {radius:n} tiles of the cursor inward, dealing {power} power and slowing them for {slow:n} s'), level: 60, cost: 3 },
-  // the area arts: a line, a cone, a lingering storm and one great meteor. `great` multiplies what they
-  // do to a Legendary, Mythical or Absolute creature.
   { ...A('earthsplitter', 'Earthsplitter', { kind: 'line', mana: 35, cd: [12, 10.5, 9], length: [12, 14, 16], width: 2.4, power: [3.2, 4, 4.8], stun: [1, 1.2, 1.5], great: 1.5, look: 'quake' }, 'Split the ground in a line {length:n} tiles toward the cursor: everything on it takes {power} power and is stunned {stun:n} s'), level: 30, cost: 2 },
+  { ...A('meteor_call', 'Meteor Call', { kind: 'zone', mana: 65, cd: [32, 28, 24], radius: 6, time: [2.0, 2.5, 3.0], every: 0.65, subRadius: 3.2, power: [6, 8, 10], burn: 4, look: 'meteor_call' }, 'Rain meteors around the cursor for {time:n} s, each blasting {subRadius:n} tiles for {power} power and setting alight'), level: 40, cost: 3 },
   { ...A('dragon_breath', 'Dragon\'s Breath', { kind: 'cone', mana: 40, cd: [14, 12, 10], range: [8, 9, 10], arc: 70, power: [3.5, 4.4, 5.2], burn: 4, look: 'fire' }, 'Breathe fire in a {arc:n}° cone {range:n} tiles toward the cursor: {power} power, and all it catches burns'), level: 50, cost: 2 },
+  { ...A('spatial_warp', 'Spatial Warp', { kind: 'warp', mana: 32, cd: [14, 12, 10], range: [22, 28, 36], radius: 4.0, power: [3.5, 4.5, 5.5], pull: true, look: 'space' }, 'Teleport across space up to {range:n} tiles to the cursor, pulling nearby foes inward on arrival for {power} power'), level: 50, cost: 2 },
+  { ...A('gravity_crush', 'Gravity Crush', { kind: 'zone', mana: 50, cd: [24, 21, 18], radius: 6, delay: 0.35, power: [4.5, 5.8, 7.2], pull: true, slow: 4, look: 'crush' }, 'Pull foes within {radius:n} tiles of the cursor inward, dealing {power} power and slowing them for {slow:n} s'), level: 60, cost: 3 },
   { ...A('blizzard', 'Blizzard', { kind: 'zone', mana: 55, cd: [26, 23, 20], radius: [6, 7, 8], time: 5, every: 0.5, power: [1.2, 1.5, 1.8], slow: 2, look: 'blizzard' }, 'A blizzard howls over the cursor for {time:n} s, {radius:n} tiles out: {power} power every half second, and all in it are slowed'), level: 70, cost: 3 },
+  { ...A('black_hole', 'Black Hole', { kind: 'zone', mana: 70, cd: [36, 32, 28], radius: [5, 6, 7], time: [3.2, 3.8, 4.5], every: 0.45, power: [3.8, 4.8, 6.0], pull: true, devour: true, great: 1.6, look: 'blackhole' }, 'Summon a Black Hole {radius:n} tiles wide at the cursor for {time:n} s: pulls foes inward, devours the surroundings, and deals {power} power every 0.45 s'), level: 80, cost: 3 },
   { ...A('meteor_fall', 'Meteor Fall', { kind: 'zone', mana: 80, cd: [45, 40, 35], radius: [6, 7, 8], delay: 1.6, power: [22, 28, 34], burn: 5, stun: 1.5, great: 2, look: 'meteor' }, 'One colossal meteor falls on the cursor after 1.6 s: {power} power within {radius:n} tiles, doubled against great creatures, and sets the ground alight'), level: 100, cost: 4 },
-].map((n) => Object.freeze({ ...n, branch: 'invocations', tier: 0 }));
+  { ...A('cosmic_rift', 'Cosmic Rift', { kind: 'bolt', mana: 55, cd: [18, 15, 12], speed: 38, range: 36, radius: 4.5, power: [7, 9, 11], pull: true, stun: 1.0, great: 1.5, look: 'space' }, 'Hurl a collapsing star-rift orb up to {range:n} tiles that implodes across {radius:n} tiles, pulling foes in for {power} power and {stun:n} s stun'), level: 110, cost: 3 },
+].map((n) => Object.freeze({ ...n, branch: 'elementals', tier: 0 }));
 
 export const QUEST_BRANCH = { name: 'Relic arts', colour: '#5fd4c2', text: 'Overpowered mastery skills unlocked by completing Progression Questlines (Journal → Paths)' };
 export const QUEST_ARTS = [
@@ -246,21 +263,21 @@ export const QUEST_ARTS = [
   { ...P('quest_masterwork_resonance', 'Masterwork Resonance', 1, { damage: 0.4, health: 0.25, skill: 0.3, crit: 0.2, guard: 0.15 }, '+{damage} damage, +{health} max health, +{skill} skill power, +{crit} crit chance, and take {guard} less harm'), questPath: 'Path of the Forge (Step 6)' },
 ].map((n) => Object.freeze({ ...n, branch: 'quest_arts', tier: 0, cost: 0, granted: true, questArt: true }));
 
-export const NODE = Object.fromEntries([...NODES, ...EX_ARTS, ...RANK_ARTS, ...QUEST_ARTS, ...INVOCATIONS].map((n) => [n.id, n]));
-export const ALL_SKILL_NODES = Object.freeze([...NODES, ...INVOCATIONS, ...QUEST_ARTS, ...RANK_ARTS, ...EX_ARTS]);
-export const ACTIVES = [...NODES, ...INVOCATIONS, ...QUEST_ARTS].filter((n) => n.active);
-// The branch a node belongs to: one of the tree's, Invocations, Relic arts, Rank arts, or the EX arts.
-export const branchOf = (node) => BRANCHES[node?.branch] ?? (node?.branch === 'invocations' ? INVOCATIONS_BRANCH : node?.branch === 'quest_arts' ? QUEST_BRANCH : node?.branch === 'rank_arts' ? RANK_BRANCH : EX_BRANCH);
+export const NODE = Object.fromEntries([...NODES, ...EX_ARTS, ...RANK_ARTS, ...QUEST_ARTS, ...INVOCATIONS, ...ELEMENTALS].map((n) => [n.id, n]));
+export const ALL_SKILL_NODES = Object.freeze([...NODES, ...INVOCATIONS, ...ELEMENTALS, ...QUEST_ARTS, ...RANK_ARTS, ...EX_ARTS]);
+export const ACTIVES = [...NODES, ...INVOCATIONS, ...ELEMENTALS, ...QUEST_ARTS].filter((n) => n.active);
+// The branch a node belongs to: one of the tree's, Invocations, Elemental & Space, Relic arts, Rank arts, or the EX arts.
+export const branchOf = (node) => BRANCHES[node?.branch] ?? (node?.branch === 'invocations' ? INVOCATIONS_BRANCH : node?.branch === 'elementals' ? ELEMENTAL_BRANCH : node?.branch === 'quest_arts' ? QUEST_BRANCH : node?.branch === 'rank_arts' ? RANK_BRANCH : EX_BRANCH);
 export const SKILL_SLOTS = 9;
 
 /**
- * Elemental affinities for all skills across branches, Invocations, Relic Arts, Rank Arts, and EX Arts.
+ * Elemental affinities for all skills across branches, Invocations, Elemental & Space, Relic Arts, Rank Arts, and EX Arts.
  *
- * How: Defines 8 clear elemental/damage identities (`fire`, `frost`, `lightning`, `earth`, `arcane`,
+ * How: Defines 9 clear elemental/damage identities (`fire`, `frost`, `lightning`, `earth`, `space`, `arcane`,
  * `will`, `physical`, `nature`) with icons and theme colors, plus `skillElement(node)` to classify
  * any skill deterministically.
  * Why: Helps players inspect each skill's element at a glance and filter the Skill Tree & Picker by
- * element when preparing loadouts against specific Bosses and the Twelve.
+ * element when preparing loadouts against specific Bosses and the Twelve, including the new Space element.
  * Benefits:
  * - Zero manual duplication across 150+ nodes; works for both Active and Passive skills.
  * - Pure data helper easily tested and reused across Character Sheet cards, Loadout slots, and tooltips.
@@ -272,6 +289,7 @@ export const SKILL_ELEMENTS = Object.freeze({
   frost:     { id: 'frost',     name: 'Frost',     icon: '❄️', color: '#58c4f6' },
   lightning: { id: 'lightning', name: 'Lightning', icon: '⚡', color: '#f5d547' },
   earth:     { id: 'earth',     name: 'Earth',     icon: '🪨', color: '#c49a6c' },
+  space:     { id: 'space',     name: 'Space',     icon: '🌌', color: '#8a5cff' },
   arcane:    { id: 'arcane',    name: 'Arcane',    icon: '✦',  color: '#b47cff' },
   will:      { id: 'will',      name: 'Will / Haki', icon: '👁️', color: '#ff4d6d' },
   physical:  { id: 'physical',  name: 'Physical',  icon: '⚔️', color: '#e07a5f' },
@@ -300,10 +318,14 @@ const SKILL_ELEMENT_OVERRIDES = Object.freeze({
   // Earth
   earthsplitter: 'earth',
   ground_slam: 'earth',
-  gravity_crush: 'earth',
   iron_skin: 'earth',
   bulwark: 'earth',
   unbreakable: 'earth',
+  // Space
+  black_hole: 'space',
+  gravity_crush: 'space',
+  spatial_warp: 'space',
+  cosmic_rift: 'space',
   // Arcane / Astral
   blink: 'arcane',
   starfall: 'arcane',
@@ -313,8 +335,12 @@ const SKILL_ELEMENT_OVERRIDES = Object.freeze({
   ex_decree: 'arcane',
   ss_cataclysm: 'arcane',
   // Will / Haki
+  observation_haki: 'will',
   armament_haki: 'will',
   conquerors_haki: 'will',
+  flash_step: 'will',
+  dimensional_cleave: 'will',
+  divine_departure: 'will',
   ex_form: 'will',
   avatar: 'will',
   slayers_oath: 'will',
@@ -324,6 +350,7 @@ const SKILL_ELEMENT_OVERRIDES = Object.freeze({
   whirlwind: 'physical',
   titan_breaker: 'physical',
   s_heaven_slash: 'physical',
+  s_hero_descent: 'physical',
   quest_world_cleaver: 'physical',
   quest_hunters_momentum: 'physical',
   quest_forge_overclock: 'physical',
@@ -339,7 +366,7 @@ const SKILL_ELEMENT_OVERRIDES = Object.freeze({
 });
 
 /**
- * Resolves the canonical element key (`'fire' | 'frost' | 'lightning' | 'earth' | 'arcane' | 'will' | 'physical' | 'nature'`)
+ * Resolves the canonical element key (`'fire' | 'frost' | 'lightning' | 'earth' | 'space' | 'arcane' | 'will' | 'physical' | 'nature'`)
  * for any skill node.
  *
  * @param {Object|string|null} nodeOrId - Skill node object or node ID.
@@ -354,14 +381,17 @@ export function skillElement(nodeOrId) {
     if (a.burn || a.look === 'fire' || a.look === 'meteor' || a.look === 'meteor_call') return 'fire';
     if (a.look === 'frost' || a.look === 'blizzard' || a.look === 'still') return 'frost';
     if (a.look === 'thunder' || a.kind === 'chain') return 'lightning';
-    if (a.look === 'quake' || a.look === 'crush') return 'earth';
-    if (a.haki) return 'will';
+    if (a.look === 'space' || a.look === 'blackhole' || a.look === 'crush' || a.kind === 'warp') return 'space';
+    if (a.look === 'quake') return 'earth';
+    if (a.haki || a.look === 'haki_obs' || a.look === 'flash_step' || a.look === 'dim_cleave') return 'will';
     if (a.look === 'stars' || a.look === 'sss_judgment' || a.look === 'ss_nova' || a.look === 'decree') return 'arcane';
     if (a.kind === 'heal' || a.kind === 'dash') return 'nature';
-    if (a.kind === 'strike' || a.kind === 'volley' || a.ranged) return 'physical';
+    if (a.kind === 'strike' || a.kind === 'volley' || a.kind === 'hero_descent' || a.ranged) return 'physical';
   }
   switch (node.branch) {
     case 'arcanist': return 'arcane';
+    case 'elementals': return 'space';
+    case 'invocations': return 'will';
     case 'guardian': return 'earth';
     case 'warrior':
     case 'hunter':

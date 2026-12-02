@@ -90,74 +90,74 @@ export const WEAPON_ITEMS = Object.freeze({
     hint: 'LMB: serrated fang blade quenched in creature venom',
   },
   frostbite_halberd: {
-    name: 'Frostbite halberd', weapon: 14, cleave: 0.4, great: 1.2, uses: 1400, stack: 1,
-    hint: 'LMB: rimeglass polearm that cleaves foes and bites into great creatures (1.2x)',
+    name: 'Frostbite halberd', weapon: 19, cleave: 0.4, great: 1.3, uses: 1400, stack: 1,
+    hint: 'LMB: rimeglass polearm that cleaves foes with icy arcs and bites into great creatures (1.3x)',
   },
   volcanic_greataxe: {
-    name: 'Volcanic greataxe', weapon: 17, cleave: 0.45, great: 1.3, uses: 2000, stack: 1,
-    hint: 'LMB: emberglass cleaver that sweeps foes and deals 1.3x to great creatures',
+    name: 'Volcanic greataxe', weapon: 24, cleave: 0.45, great: 1.4, uses: 2000, stack: 1,
+    hint: 'LMB: emberglass cleaver that sweeps foes in magma arcs and deals 1.4x to great creatures',
   },
   thunder_javelin_bow: {
-    name: 'Stormbow', ranged: { damage: 15, speed: 38, draw: 0.8, great: 1.35 }, uses: 1500, stack: 1,
-    hint: 'Hold LMB to loose thunder-charged arrows (1.35x to great creatures). Needs arrows',
+    name: 'Stormbow', ranged: { damage: 22, speed: 40, draw: 0.78, great: 1.45 }, uses: 1500, stack: 1,
+    hint: 'Hold LMB to loose thunder-charged arrows (1.45x to great creatures). Needs arrows',
   },
   tidal_trident: {
-    name: 'Tidal trident', weapon: 16, cleave: 0.4, great: 1.35, uses: 1800, stack: 1,
-    hint: 'LMB: pearl-crested trident forged for deep-sea hunters (1.35x to great creatures)',
+    name: 'Tidal trident', weapon: 22, cleave: 0.4, great: 1.45, uses: 1800, stack: 1,
+    hint: 'LMB: pearl-crested trident forged for deep-sea hunters (1.45x to great creatures)',
   },
   sunforged_claymore: {
-    name: 'Sunforged claymore', weapon: 18, cleave: 0.4, stun: 0.5, uses: 2400, stack: 1,
-    hint: 'LMB: gilded royal greatsword that cleaves and stuns foes for 0.5s',
+    name: 'Sunforged claymore', weapon: 24, cleave: 0.45, stun: 0.55, uses: 2400, stack: 1,
+    hint: 'LMB: gilded royal greatsword that cleaves in golden arcs and stuns foes for 0.55s',
   },
   glacier_wand: {
-    name: 'Glacier wand', magic: { damage: 13, mana: 5, cd: 0.38, speed: 36, range: 40, slow: 3, look: 'frost' }, uses: 900, stack: 1,
-    hint: 'LMB: rapid-cast frost bolt that chills enemies (5 mana)',
+    name: 'Glacier wand', magic: { damage: 16, mana: 5, cd: 0.36, speed: 38, range: 42, slow: 3.5, look: 'frost' }, uses: 900, stack: 1,
+    hint: 'LMB: rapid-cast glacial icicle shard that chills enemies (5 mana)',
   },
   cinder_grimoire: {
-    name: 'Cinder grimoire', magic: { damage: 17, mana: 7, cd: 0.44, speed: 32, range: 44, radius: 3.0, burn: 4, look: 'fire' }, uses: 1600, stack: 1,
-    hint: 'LMB: unleashes a blazing fireburst that scorches an area (7 mana)',
+    name: 'Cinder grimoire', magic: { damage: 24, mana: 7, cd: 0.42, speed: 34, range: 46, radius: 3.4, burn: 4.5, look: 'fire' }, uses: 1600, stack: 1,
+    hint: 'LMB: unleashes a blazing runic fireburst that scorches an area (7 mana)',
   },
   banshee_lute_staff: {
-    name: 'Wailcaller staff', magic: { damage: 20, mana: 7, cd: 0.4, speed: 40, range: 50, pierce: true, stun: 0.4, look: 'arcane' }, uses: 2200, stack: 1,
-    hint: 'LMB: piercing spectral shriek that stuns enemies briefly (7 mana)',
+    name: 'Wailcaller staff', magic: { damage: 28, mana: 7, cd: 0.38, speed: 42, range: 52, pierce: true, stun: 0.5, look: 'wail' }, uses: 2200, stack: 1,
+    hint: 'LMB: piercing spectral sonic shriek wave that stuns enemies briefly (7 mana)',
   },
 
   // ---- 9 Story & Quest-Unlocked Weapons (only visible in Craft Menu when quest/story is obtained) ----
   hesper_emberblade: {
-    name: 'Hesper\'s emberblade', weapon: 10, cleave: 0.3, uses: 950, stack: 1, questUnlock: 'hesper_story',
+    name: 'Hesper\'s emberblade', weapon: 12, cleave: 0.3, uses: 950, stack: 1, questUnlock: 'hesper_story',
     hint: 'Story weapon. Watchfire blade taught by Hesper to fend off the lengthening dusk',
   },
   watcher_longbow: {
-    name: 'Watchfire longbow', ranged: { damage: 12, speed: 32, draw: 0.7 }, uses: 1100, stack: 1, questUnlock: 'hesper_day2',
+    name: 'Watchfire longbow', ranged: { damage: 15, speed: 34, draw: 0.68 }, uses: 1100, stack: 1, questUnlock: 'hesper_day2',
     hint: 'Story weapon. Balanced scout bow unlocked on Day 2 of Hesper\'s Prologue',
   },
   sealbreaker_lance: {
-    name: 'Sealbreaker lance', weapon: 22, cleave: 0.45, great: 1.75, uses: 3600, stack: 1, questUnlock: 'the_twelve',
-    hint: 'Story weapon. Forged for hunting The Twelve; deals 1.75x damage to great creatures',
+    name: 'Sealbreaker lance', weapon: 32, cleave: 0.45, great: 1.85, uses: 3600, stack: 1, questUnlock: 'the_twelve',
+    hint: 'Story weapon. Forged for hunting The Twelve; deals 1.85x damage to great creatures',
   },
   hearthkeeper_staff: {
-    name: 'Hearthkeeper staff', magic: { damage: 21, mana: 6, cd: 0.4, speed: 38, range: 50, radius: 3.0, burn: 4, great: 1.4, look: 'fire' }, uses: 3000, stack: 1, questUnlock: 'questline_hearths',
-    hint: 'Quest weapon (Path of the Hearths). LMB: burning hearthfire burst (1.4x to great creatures)',
+    name: 'Hearthkeeper staff', magic: { damage: 30, mana: 6, cd: 0.38, speed: 40, range: 52, radius: 3.4, burn: 4.5, great: 1.5, look: 'fire' }, uses: 3000, stack: 1, questUnlock: 'questline_hearths',
+    hint: 'Quest weapon (Path of the Hearths). LMB: burning hearthfire burst (1.5x to great creatures)',
   },
   beastbane_cleaver: {
-    name: 'Beastbane cleaver', weapon: 20, cleave: 0.5, great: 1.6, uses: 3200, stack: 1, questUnlock: 'questline_hunter',
-    hint: 'Quest weapon (Beast Hunter). Wide cleaving blade dealing 1.6x damage to great creatures',
+    name: 'Beastbane cleaver', weapon: 28, cleave: 0.5, great: 1.7, uses: 3200, stack: 1, questUnlock: 'questline_hunter',
+    hint: 'Quest weapon (Beast Hunter). Wide cleaving blade dealing 1.7x damage to great creatures',
   },
   forgemaster_maul: {
-    name: 'Forgemaster\'s maul', weapon: 23, stun: 0.9, cleave: 0.45, great: 1.5, uses: 4200, stack: 1, questUnlock: 'questline_forge',
-    hint: 'Quest weapon (Path of the Forge). Stuns foes for 0.9s and deals 1.5x to great creatures',
+    name: 'Forgemaster\'s maul', weapon: 34, stun: 1.0, cleave: 0.45, great: 1.65, uses: 4200, stack: 1, questUnlock: 'questline_forge',
+    hint: 'Quest weapon (Path of the Forge). Shockwave maul that stuns foes for 1.0s and deals 1.65x to great creatures',
   },
   arcanist_scepter: {
-    name: 'Arcanist\'s scepter', magic: { damage: 24, mana: 7, cd: 0.36, speed: 46, range: 56, chain: 3, leap: 7, great: 1.5, look: 'lightning' }, uses: 3800, stack: 1, questUnlock: 'questline_arcanist',
-    hint: 'Quest weapon (Path of the Arcanist). LMB: chaining arcane lance (1.5x to great creatures)',
+    name: 'Arcanist\'s scepter', magic: { damage: 34, mana: 7, cd: 0.34, speed: 48, range: 58, chain: 4, leap: 8, great: 1.65, look: 'lightning' }, uses: 3800, stack: 1, questUnlock: 'questline_arcanist',
+    hint: 'Quest weapon (Path of the Arcanist). LMB: chaining arcane thunder lance (1.65x to great creatures)',
   },
   vanguard_banner_spear: {
-    name: 'Vanguard banner-spear', weapon: 21, cleave: 0.5, stun: 0.6, great: 1.4, uses: 3600, stack: 1, questUnlock: 'questline_vanguard',
+    name: 'Vanguard banner-spear', weapon: 30, cleave: 0.5, stun: 0.65, great: 1.55, uses: 3600, stack: 1, questUnlock: 'questline_vanguard',
     hint: 'Quest weapon (Path of the Vanguard). Sweeping Guild spear that stuns and cleaves',
   },
   titan_eclipse_edge: {
-    name: 'Eclipse titanblade', weapon: 38, cleave: 0.6, stun: 1.1, great: 2.3, uses: 9500, relic: true, stack: 1, questUnlock: 'titan_hunt',
-    hint: 'Story apex weapon. Unlocked while hunting the Unmade Titan; stuns, cleaves, and deals 2.3x to great creatures',
+    name: 'Eclipse titanblade', weapon: 62, cleave: 0.65, stun: 1.2, great: 2.5, uses: 9500, relic: true, stack: 1, questUnlock: 'titan_hunt',
+    hint: 'Story apex weapon. Unleashes eclipse blade waves that stun, cleave, and deal 2.5x to great creatures',
   },
 });
 
@@ -174,7 +174,7 @@ export const WEAPON_ITEMS = Object.freeze({
 export const WEAPON_RECIPES = Object.freeze([
   { out: 'flint_dagger', n: 1, shapeless: ['stone', 'stick', 'fiber'], station: null },
   { out: 'copper_spear', n: 1, shapeless: ['copper_bar', 'stick', 'stick'], station: 'workbench' },
-  { out: 'iron_warhammer', n: 1, shapeless: ['iron_bar', 'iron_bar', 'iron_bar', 'stick', 'stick'], station: 'workbench' },
+  { out: 'iron_warhammer', n: 1, shapeless: ['iron_bar', 'iron_bar', 'iron_bar', 'stone', 'stick', 'stick'], station: 'workbench' },
   { out: 'iron_battleaxe', n: 1, shapeless: ['iron_bar', 'iron_bar', 'iron_bar', 'wood', 'stick'], station: 'workbench' },
   { out: 'recurve_bow', n: 1, shapeless: ['wood', 'wood', 'fiber', 'fiber', 'feather'], station: 'workbench' },
   { out: 'bone_bow', n: 1, shapeless: ['bone', 'bone', 'bone', 'fiber', 'fiber'], station: 'workbench' },
@@ -229,31 +229,31 @@ export const CREATURE_WEAPON_DROPS = Object.freeze({
   // Autumn Woods
   barghest: [['silver_rapier', 0.4], ['void_staff', 0.25]],
   wendigo: [['bone_bow', 0.4], ['iron_battleaxe', 0.3]],
-  leshy: [['hearthkeeper_staff', 0.6], ['copper_spear', 0.4]],
+  leshy: [['hearthkeeper_staff', 0.6], ['verdant_staff', 0.45], ['copper_spear', 0.4]],
   // Blossom Grove
   peryton: [['recurve_bow', 0.38], ['silver_rapier', 0.3]],
-  bloomwyrm: [['venom_fang_dagger', 0.4], ['arcane_staff', 0.3]],
-  kitsune: [['arcanist_scepter', 0.6], ['silver_rapier', 0.45]],
+  bloomwyrm: [['venom_fang_dagger', 0.4], ['verdant_staff', 0.35], ['arcane_staff', 0.3]],
+  kitsune: [['arcanist_scepter', 0.6], ['nebula_staff', 0.35], ['silver_rapier', 0.45]],
   // Pine Forest
   werewolf: [['bone_bow', 0.38], ['beastbane_cleaver', 0.32]],
   direbear: [['iron_battleaxe', 0.42], ['iron_warhammer', 0.35]],
-  troll: [['forgemaster_maul', 0.65], ['iron_warhammer', 0.45]],
+  troll: [['forgemaster_maul', 0.65], ['earthshaker_staff', 0.4], ['iron_warhammer', 0.45]],
   // Sandy Flats
   dunescorpion: [['venom_fang_dagger', 0.45], ['crossbow', 0.3]],
-  sandworm: [['copper_sword', 0.35], ['sunforged_claymore', 0.32]],
-  sphinx: [['banshee_lute_staff', 0.65], ['sunforged_claymore', 0.45]],
+  sandworm: [['copper_sword', 0.35], ['earthshaker_staff', 0.3], ['sunforged_claymore', 0.32]],
+  sphinx: [['banshee_lute_staff', 0.65], ['nebula_staff', 0.4], ['sunforged_claymore', 0.45]],
   // Canyon Lands
   thunderbird: [['thunder_javelin_bow', 0.48], ['storm_staff', 0.38]],
   chimera: [['venom_fang_dagger', 0.4], ['ember_staff', 0.35]],
-  minotaur: [['volcanic_greataxe', 0.65], ['iron_battleaxe', 0.45]],
+  minotaur: [['volcanic_greataxe', 0.65], ['earthshaker_staff', 0.4], ['iron_battleaxe', 0.45]],
   // Mountains
   roc: [['thunder_javelin_bow', 0.45], ['longbow', 0.35]],
   wyvern: [['thunder_javelin_bow', 0.45], ['arbalest', 0.35]],
-  cyclops: [['forgemaster_maul', 0.7], ['titan_crusher', 0.35]],
+  cyclops: [['forgemaster_maul', 0.7], ['earthshaker_staff', 0.45], ['titan_crusher', 0.35]],
   // Open Ocean
   leviathan: [['tidal_trident', 0.5], ['frost_scepter', 0.35]],
   megalodon: [['tidal_trident', 0.5], ['silver_rapier', 0.35]],
-  kraken: [['tidal_trident', 0.75], ['astral_weaver_staff', 0.35]],
+  kraken: [['tidal_trident', 0.75], ['cosmos_staff', 0.35], ['astral_weaver_staff', 0.35]],
   // Snowy Peaks
   icedrake: [['glacier_wand', 0.5], ['frost_scepter', 0.4]],
   yeti: [['frostbite_halberd', 0.5], ['iron_warhammer', 0.35]],
@@ -271,8 +271,8 @@ export const CREATURE_WEAPON_DROPS = Object.freeze({
   ifrit: [['volcanic_greataxe', 0.55], ['ember_staff', 0.4]],
   dragon: [['cinder_grimoire', 0.8], ['dawnbreaker_blade', 0.55], ['meteor_rod', 0.45]],
   // Apex Abomination & Absolute
-  behemoth: [['titan_crusher', 0.85], ['titan_eclipse_edge', 0.6]],
-  titan: [['titan_eclipse_edge', 1.0], ['dawnbreaker_blade', 0.7], ['astral_weaver_staff', 0.7]],
+  behemoth: [['titan_crusher', 0.85], ['cosmos_staff', 0.55], ['titan_eclipse_edge', 0.6]],
+  titan: [['titan_eclipse_edge', 1.0], ['blackhole_staff', 0.7], ['dawnbreaker_blade', 0.7], ['astral_weaver_staff', 0.7]],
 });
 
 /**
@@ -313,6 +313,63 @@ const GUILD_WEAPON_RANKS = Object.freeze({
   ex_blade: 'EX',
   ex_staff: 'EX',
 });
+
+/**
+ * Ordered weapon class taxonomy used to separate weapons cleanly in the Crafting -> Weapons menu
+ * and for combat effect archetypes.
+ *
+ * How: Defines nine canonical weapon classes (`sword`, `rod`, `staff`, `hammer`, `axe`, `spear`,
+ * `dagger`, `bow`, `arrow`) with human-readable labels and short chip labels.
+ * Why: Prevents 60+ weapons from blurring together in a single flat list and makes finding specific
+ * classes like Staves (including Singularity Blackhole staff), Rods (Meteor rod), Swords, and
+ * Hammers immediate.
+ * Benefits:
+ * - Pure constant table shared across rules, crafting UI, and unit tests.
+ */
+export const WEAPON_CLASSES = Object.freeze([
+  { id: 'sword', label: 'Swords', short: 'Swords' },
+  { id: 'rod', label: 'Rods, Wands & Tomes', short: 'Rods' },
+  { id: 'staff', label: 'Staves', short: 'Staves' },
+  { id: 'hammer', label: 'Hammers & Mauls', short: 'Hammers' },
+  { id: 'axe', label: 'Axes & Cleavers', short: 'Axes' },
+  { id: 'spear', label: 'Spears & Polearms', short: 'Spears' },
+  { id: 'dagger', label: 'Daggers', short: 'Daggers' },
+  { id: 'bow', label: 'Bows & Crossbows', short: 'Bows' },
+  { id: 'arrow', label: 'Arrows', short: 'Arrows' },
+]);
+
+/**
+ * Classifies any weapon or arrow item into its canonical weapon class (`sword`, `rod`, `staff`,
+ * `hammer`, `axe`, `spear`, `dagger`, `bow`, `arrow`).
+ *
+ * How: Checks explicit `def.arrow`, `def.ranged`, `def.magic` (separating rods/wands/scepters/
+ * grimoires from full staves), and melee weapon keywords (`hammer`/`maul`/`crusher`, `dagger`/`fang`/`kris`,
+ * `axe`/`cleaver`/`reaver`/`executioner`/`reaper`, `spear`/`halberd`/`trident`/`lance`/`glaive`/`pike`/`scythe`,
+ * defaulting remaining blades to `sword`).
+ * Why: Keeps every existing and newly added weapon cleanly sorted by weapon class without needing
+ * manual overrides on every item entry.
+ * Benefits:
+ * - Zero uncategorized weapons — 100% deterministic classification testable in Vitest.
+ * - Immediately separates Rods (Meteor rod, Wands, Scepters, Grimoires) from Staves (Blackhole, Nebula, Astral, etc.).
+ *
+ * @param {string} id - Item id in `ITEMS`.
+ * @param {Object|null|undefined} [def=null] - Item definition from `ITEMS[id]`.
+ * @returns {'sword'|'rod'|'staff'|'hammer'|'axe'|'spear'|'dagger'|'bow'|'arrow'} Weapon class key.
+ */
+export function weaponClassOf(id, def = null) {
+  if (def?.arrow || id.includes('arrow')) return 'arrow';
+  if (def?.ranged || /(bow|crossbow|arbalest)/.test(id)) return 'bow';
+  const key = `${id} ${def?.name ?? ''}`.toLowerCase();
+  if (def?.magic) {
+    if (/(rod|wand|scepter|grimoire|conduit)/.test(key)) return 'rod';
+    return 'staff';
+  }
+  if (/(hammer|maul|crusher)/.test(key)) return 'hammer';
+  if (/(dagger|kris|delver_fang)/.test(key)) return 'dagger';
+  if (/(axe|cleaver|reaver|executioner|reaper)/.test(key)) return 'axe';
+  if (/(spear|halberd|trident|lance|glaive|pike|scythe)/.test(key)) return 'spear';
+  return 'sword';
+}
 
 /**
  * Checks whether an item definition represents a weapon (melee, ranged, or magic).

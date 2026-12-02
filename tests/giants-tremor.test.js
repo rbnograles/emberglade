@@ -7,6 +7,7 @@ import {
   giantClear,
   giantTremorIntensity,
   giantAttackBreakLandscape,
+  shouldGroundShake,
 } from '../src/game/giants.js';
 
 /**
@@ -214,5 +215,55 @@ describe('giant walking tremors and landscape-breaking attacks', () => {
 
     expect(g.gen.tile(tx, tz).h).toBe(beforeH);
     expect(tremors.length).toBe(0);
+  });
+
+  it('suppresses ground shake when player is airborne while still emitting stomp events for sound', () => {
+    const g = newGame();
+    const spot = findOpenLand(g);
+    const groundY = g.ground(spot.x + 5, spot.z);
+
+    // Grounded player feels ground shake.
+    g.player.x = spot.x + 5;
+    g.player.z = spot.z;
+    g.player.y = groundY;
+    expect(g.inAir).toBe(false);
+    expect(shouldGroundShake(g)).toBe(true);
+
+    const tremors = [];
+    g.on((type, data) => {
+      if (type === 'tremor') tremors.push(data);
+    });
+
+    const giant = g.spawnEnemy(spot.x, spot.z, 'jotun');
+    giant.stepTimer = 0.05;
+    giantStep(g, giant, 1, 0, 0.2, 0.1);
+    expect(tremors.at(-1)?.source).toBe('giant');
+    expect(tremors.at(-1)?.airborne).toBe(false);
+
+    // Jumping/elevated in the air suppresses ground shake while keeping stomp tremor events.
+    g.player.y = groundY + 4;
+    expect(g.inAir).toBe(true);
+    expect(shouldGroundShake(g)).toBe(false);
+    giant.stepTimer = 0.05;
+    giantStep(g, giant, 1, 0, 0.2, 0.1);
+    expect(tremors.at(-1)?.source).toBe('giant');
+    expect(tremors.at(-1)?.airborne).toBe(true);
+
+    // Soaring / gliding / airborne aircraft all suppress ground shake.
+    g.player.y = groundY;
+    g.soaring = true;
+    expect(g.inAir).toBe(true);
+    expect(shouldGroundShake(g)).toBe(false);
+    g.soaring = false;
+
+    g.gliding = true;
+    expect(g.inAir).toBe(true);
+    expect(shouldGroundShake(g)).toBe(false);
+    g.gliding = false;
+
+    g.vehicles.push({ id: 901, kind: 'plane', x: g.player.x, z: g.player.z, y: groundY + 10, air: 2 });
+    g.player.riding = 901;
+    expect(g.inAir).toBe(true);
+    expect(shouldGroundShake(g)).toBe(false);
   });
 });

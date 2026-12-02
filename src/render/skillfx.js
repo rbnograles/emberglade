@@ -7,16 +7,58 @@ import { NODE, branchOf } from '../game/skilltree.js';
 import { METEOR_FALL } from '../game/actives.js';
 import { Sparks } from './effects.js';
 
+import { weaponClassOf } from '../game/weapons.js';
+
 const LOOKS = {
   fire: 0xff6a1a, meteor: 0xff5a1a, meteor_call: 0xff5a1a, frost: 0x9fe0ff, still: 0xd8d0ff, arrows: 0xf0dca8, arrow: 0xfff0c0,
   stars: 0xfff2a8, phoenix: 0xffa040, lightning: 0xbfe4ff, thunder: 0x6ecbff, decree: 0xf6c8ff,
-  arcane: 0xb37aff, haki: 0xd92b4b, crush: 0x7c4dff, quake: 0xc9a06a, blizzard: 0xcfefff, giantbane: 0xffc24a,
-  s_slash: 0xf2c94c, ss_nova: 0xff7a3a, sss_judgment: 0xff3a6a,
+  arcane: 0xb37aff, void: 0x9b4dff, wail: 0x6ee7ff, solar: 0xffb833,
+  haki: 0xd92b4b, haki_obs: 0x52e3ff, crush: 0x7c4dff, quake: 0xc9a06a, blizzard: 0xcfefff, giantbane: 0xffc24a,
+  space: 0x8a5cff, blackhole: 0xffae42, nature: 0x66c978,
+  s_slash: 0xf2c94c, hero_descent: 0xffb347, flash_step: 0xff4d6d, dim_cleave: 0xb83aff,
+  ss_nova: 0xff7a3a, sss_judgment: 0xff3a6a,
 };
 const AURAS = {
   iron_skin: 0xb8c4d0, wind_walk: 0x8fe8ff, unbreakable: 0xffffff, expose_weakness: 0xc890ff, slayers_oath: 0xff5a3a,
   avatar: 0xffd24a, rally: 0x8be06a, bulwark: 0x7fb8ff, phoenix_heart: 0xff9a3a, ex_form: 0xf4d8ff,
-  armament_haki: 0x9b2c5e,
+  armament_haki: 0x9b2c5e, observation_haki: 0x52e3ff,
+};
+// Signature color palettes for high-tier melee and ranged weapons so every tier feels unmistakable.
+const MELEE_FX_THEMES = {
+  cataclysm_greatsword: { primary: 0xff4a1a, accent: 0xffd24a, double: true, quake: true, scale: 1.45 },
+  titan_crusher: { primary: 0xffa033, accent: 0xfff0a8, double: true, quake: true, scale: 1.5 },
+  titan_eclipse_edge: { primary: 0xff2e63, accent: 0xb83aff, double: true, quake: true, scale: 1.45 },
+  ex_blade: { primary: 0xf6c8ff, accent: 0xffd24a, double: true, scale: 1.4 },
+  abyss_reaper: { primary: 0x9b4dff, accent: 0x26083b, double: true, scale: 1.35 },
+  dawnbreaker_blade: { primary: 0xffc83a, accent: 0xff6a1a, double: true, scale: 1.35 },
+  sss_greatsword: { primary: 0xd92b4b, accent: 0x8a3aff, double: true, scale: 1.3 },
+  forgemaster_maul: { primary: 0xff8a2a, accent: 0xffe08a, quake: true, scale: 1.28 },
+  obsidian_cleaver: { primary: 0xa855f7, accent: 0xff5a3a, scale: 1.22 },
+  sealbreaker_lance: { primary: 0xffe08a, accent: 0x7fe9f5, scale: 1.25 },
+  ss_glaive: { primary: 0x62d8ff, accent: 0xffffff, scale: 1.2 },
+  vanguard_banner_spear: { primary: 0xf2c94c, accent: 0xff6a4a, scale: 1.18 },
+  beastbane_cleaver: { primary: 0xff6a3a, accent: 0xffe08a, scale: 1.15 },
+  sunforged_claymore: { primary: 0xffd24a, accent: 0xfff6c8, scale: 1.15 },
+  volcanic_greataxe: { primary: 0xff5a1a, accent: 0xffb347, scale: 1.18 },
+  gilded_executioner: { primary: 0xf2c94c, accent: 0xff9a3a, scale: 1.15 },
+  s_halberd: { primary: 0x7fe9f5, accent: 0xf2c94c, scale: 1.15 },
+  tidal_trident: { primary: 0x38bdf8, accent: 0xc8f6ff, scale: 1.12 },
+  frostbite_halberd: { primary: 0x9fe0ff, accent: 0xffffff, scale: 1.12 },
+  harvest_scythe: { primary: 0x8be06a, accent: 0xffe08a, scale: 1.12 },
+  starmetal_sword: { primary: 0xa87dff, accent: 0xe6d8ff, scale: 1.08 },
+  a_runeblade: { primary: 0x7dd3fc, accent: 0xc084fc, scale: 1.08 },
+  diamond_sword: { primary: 0x7fe9f5, accent: 0xffffff, scale: 1.02 },
+  silver_reaver: { primary: 0xe2e8f0, accent: 0x93c5fd, scale: 1.02 },
+  hesper_emberblade: { primary: 0xff8a2a, accent: 0xffd24a, scale: 1.0 },
+  ember_pike: { primary: 0xff6a1a, accent: 0xffc040, scale: 1.0 },
+};
+const BOW_FX_THEMES = {
+  starfall_bow: { color: 0xfff0a0, accent: 0xff9ae8, radius: 2.2 },
+  dreadvault_crossbow: { color: 0xff4d6d, accent: 0xb83aff, radius: 1.9 },
+  arbalest: { color: 0xffb347, accent: 0xfff0c0, radius: 1.6 },
+  thunder_javelin_bow: { color: 0x6ecbff, accent: 0xffffff, radius: 1.7 },
+  moonvault_bow: { color: 0xc8e6ff, accent: 0xe2e8f0, radius: 1.3 },
+  watcher_longbow: { color: 0xffa040, accent: 0xffe08a, radius: 1.2 },
 };
 // a great creature's blows to come (see bossfight.js): a slam round itself, a barrage where the player
 // stands, a roar's shockwave
@@ -33,8 +75,22 @@ const colourOf = (look, id) => LOOKS[look] ?? LOOKS[id] ?? (NODE[id] ? Number('0
 
 const ringGeometry = new THREE.RingGeometry(0.86, 1, 48);
 ringGeometry.rotateX(-Math.PI / 2);
+const wideRingGeometry = new THREE.RingGeometry(0.42, 1, 48);
+wideRingGeometry.rotateX(-Math.PI / 2);
+const outerRingGeometry = new THREE.RingGeometry(0.72, 1.0, 48);
+outerRingGeometry.rotateX(-Math.PI / 2);
+const verticalRingGeometry = new THREE.RingGeometry(0.74, 1.0, 48);
+const slashArcGeometry = new THREE.RingGeometry(0.55, 1.0, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
+slashArcGeometry.rotateX(-Math.PI / 2);
 const ballGeometry = new THREE.SphereGeometry(0.28, 12, 8);
 const dartGeometry = new THREE.BoxGeometry(0.08, 0.08, 1.1);
+const lanceGeometry = new THREE.ConeGeometry(0.18, 1.45, 6).rotateX(Math.PI / 2);
+const crystalGeometry = new THREE.OctahedronGeometry(0.32, 0);
+crystalGeometry.scale(0.65, 0.65, 2.2);
+const starBladeGeometry = new THREE.BoxGeometry(0.95, 0.12, 0.22);
+const sonicArcGeometry = new THREE.RingGeometry(0.55, 0.92, 24, 1, -Math.PI * 0.35, Math.PI * 0.7);
+const FWD = new THREE.Vector3(0, 0, 1);
+const BOLT_DIR = new THREE.Vector3();
 const glow = (hex, opacity = 0.85) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, fog: false });
 // shapes for the bigger effects, each made once
 const flatGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); // a unit square on the ground, centred
@@ -72,7 +128,7 @@ export class SkillFx {
     game.on((type, data) => this.event(type, data));
   }
 
-  y(x, z) { return this.game.ground(x, z); }
+  y(x, z) { return this.game.topAt ? this.game.topAt(x, z) : this.game.ground(x, z); }
 
   ring(x, z, r, hex, life = 0.45, y = null) {
     const mesh = new THREE.Mesh(ringGeometry, glow(hex));
@@ -343,6 +399,56 @@ export class SkillFx {
       inner.scale.setScalar(0.55);
       m.vortex.add(inner);
       m.materials.push(inner.material);
+    } else if (zone.look === 'blackhole') {
+      // Pic 2 Gargantua-style Black Hole: pitch-black event horizon, luminous cream-white photon ring,
+      // wide tilted golden-amber & cream equatorial accretion disk, crimson-magenta outer nebula flare,
+      // vertical Einstein gravitational-lensing arches (upper & lower halo), and orbiting voxel debris!
+      const fullR = zone.maxR ?? zone.r;
+      const coreR = Math.max(0.95, fullR * 0.28);
+      m.bhGroup = new THREE.Group();
+      this.scene.add(m.bhGroup);
+      m.meshes.push(m.bhGroup);
+      const addPart = (geo, mat) => {
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.renderOrder = 7;
+        m.bhGroup.add(mesh);
+        m.materials.push(mat);
+        return mesh;
+      };
+      m.bhCore = addPart(puffGeometry, new THREE.MeshBasicMaterial({ color: 0x090414, fog: false }));
+      m.bhCore.scale.setScalar(coreR);
+      // Horizontal blazing accretion disk (cream-white core -> bright gold -> magenta-crimson outer flare)
+      m.bhDiskCream = addPart(wideRingGeometry, glow(0xfff7dc, 0.95));
+      m.bhDiskCream.scale.set(coreR * 2.55, 1, coreR * 1.45);
+      m.bhDiskGold = addPart(wideRingGeometry, glow(0xffc94a, 0.88));
+      m.bhDiskGold.scale.set(coreR * 3.1, 1, coreR * 1.75);
+      m.bhDiskCrimson = addPart(outerRingGeometry, glow(0xd93870, 0.78));
+      m.bhDiskCrimson.scale.set(coreR * 3.5, 1, coreR * 2.05);
+      // Twin crossed vertical gravitational-lensing Einstein arches wrapping above & below the black sphere
+      m.bhLensA = addPart(verticalRingGeometry, glow(0xfff3c8, 0.92));
+      m.bhLensA.scale.setScalar(coreR * 1.38);
+      m.bhLensB = addPart(verticalRingGeometry, glow(0xd93870, 0.72));
+      m.bhLensB.scale.setScalar(coreR * 1.62);
+      m.bhLensC = addPart(verticalRingGeometry, glow(0xffc94a, 0.8));
+      m.bhLensC.rotation.y = Math.PI / 2;
+      m.bhLensC.scale.setScalar(coreR * 1.45);
+      // Orbiting voxel dust chunks circling the outer accretion halo
+      m.bhDebris = new THREE.Group();
+      m.bhGroup.add(m.bhDebris);
+      const debrisMatA = glow(0xfff4cc, 0.9), debrisMatB = glow(0xd93870, 0.85), debrisMatC = glow(0xffb84d, 0.88);
+      m.materials.push(debrisMatA, debrisMatB, debrisMatC);
+      const mats = [debrisMatA, debrisMatB, debrisMatC];
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const rad = coreR * (1.7 + (i % 3) * 0.48);
+        const bit = new THREE.Mesh(cubeGeometry, mats[i % 3]);
+        bit.position.set(Math.cos(a) * rad, ((i % 5) - 2) * 0.16, Math.sin(a) * rad);
+        bit.scale.setScalar(0.12 + (i % 3) * 0.06);
+        bit.renderOrder = 7;
+        m.bhDebris.add(bit);
+      }
+      m.bhShadow = keep(this.mesh(discGeometry, markOf(0x090414, 0.72)));
+      m.bhShadow.scale.setScalar(zone.r * 0.85);
     } else if (zone.look === 'blizzard') {
       const cloudStuff = stoneOf(0xdfe6ee);
       cloudStuff.opacity = 0.88;
@@ -357,9 +463,473 @@ export class SkillFx {
       m.meshes.push(m.cloud);
       m.materials.push(cloudStuff);
       m.frost = keep(this.mesh(discGeometry, glow(0xe6f8ff, 0.22)));
+    } else if (zone.look === 'thunder') {
+      this.attachThunderCloud(m, zone);
     }
     this.marks.set(zone, m);
     return m;
+  }
+
+  /**
+   * Attaches a dark crackling thunderhead cloud, internal lightning core, ground shadow, and
+   * static charge ring to a `'thunder'` zone marker (`storm_staff`, `thunder_call`, `quest_tempest_barrage`).
+   *
+   * How: Builds a `THREE.Group` of dark storm-slate puffs paired with glowing electric-cyan core
+   * nodes, registers meshes/materials onto `m` for automatic disposal, and adds a ground static ring.
+   * Why: Gives Stormcaller staff strikes and storm skills an unmistakable swirling storm cloud
+   * overhead rather than just flat ground sparkles.
+   * Benefits: Clean WebGL resource tracking through `m.meshes`/`m.materials` and zero leak on cleanup.
+   *
+   * @param {Object} m - Zone marker bucket from `markZone`.
+   * @param {Object} zone - Live zone state from `game.actives.zones`.
+   * @returns {void}
+   */
+  attachThunderCloud(m, zone) {
+    const darkCloud = stoneOf(0x273144);
+    darkCloud.opacity = 0.92;
+    const coreMat = glow(0x7be4ff, 0.7);
+    m.stormCloud = new THREE.Group();
+    for (let i = 0; i < 10; i++) {
+      const puff = new THREE.Mesh(puffGeometry, darkCloud);
+      const a = (i / 10) * Math.PI * 2;
+      const rad = i ? 2.2 + (i % 3) * 0.95 : 0;
+      puff.position.set(Math.cos(a) * rad, ((i % 3) - 1) * 0.45, Math.sin(a) * rad);
+      puff.scale.set(2.1 + (i % 2) * 0.8, 1.05 + (i % 3) * 0.25, 2.1 + (i % 2) * 0.8);
+      m.stormCloud.add(puff);
+    }
+    for (let i = 0; i < 3; i++) {
+      const spark = new THREE.Mesh(puffGeometry, coreMat);
+      const a = (i / 3) * Math.PI * 2;
+      spark.position.set(Math.cos(a) * 1.1, -0.35, Math.sin(a) * 1.1);
+      spark.scale.set(0.9, 0.55, 0.9);
+      m.stormCloud.add(spark);
+    }
+    this.scene.add(m.stormCloud);
+    m.meshes.push(m.stormCloud);
+    m.materials.push(darkCloud, coreMat);
+    m.stormCoreMat = coreMat;
+    const keepPart = (geo, mat) => {
+      const mesh = this.mesh(geo, mat);
+      m.meshes.push(mesh);
+      m.materials.push(mesh.material);
+      return mesh;
+    };
+    m.stormShadow = keepPart(discGeometry, markOf(0x0c1324, 0.36));
+    m.stormGlow = keepPart(ringGeometry, glow(0xbfe4ff, 0.65));
+  }
+
+  /**
+   * Builds a weapon-archetype 3D projectile group for a magic shot so every rod and staff matches
+   * its weapon description instead of rendering as a generic small sphere.
+   *
+   * How: Constructs a `THREE.Group` + tracked material list (`{ group, materials, spinParts }`)
+   * tailored to `shot.look`: spinning seismic boulders (`quake`), crystalline ice spears (`frost`),
+   * crackling electric lances (`lightning`), obsidian-violet rift spears (`void`), spectral sonic
+   * shriek crescents (`wail`), emerald gale-thorn lances (`nature`), 4-point celestial star-lances
+   * (`stars`), blazing sun orbs (`solar`), miniature Pic-2 Singularity orbs (`blackhole`), radiant
+   * golden titan-javelins (`giantbane`), imperial rune spears (`decree`), and cosmic nebula lances.
+   * Why: Previously every magic weapon reused a single 0.28-radius `ballGeometry`, making all rods
+   * and staves look like identical small fireballs regardless of their lore or mechanics.
+   * Benefits:
+   * - Every staff and rod looks true to its weapon description in flight.
+   * - Clean material tracking guarantees zero WebGL resource leaks on projectile removal.
+   *
+   * @param {Object} shot - Live shot record from `game.actives.shots`.
+   * @param {number} hex - Primary color hex for the shot.
+   * @returns {{ group: THREE.Group, materials: THREE.Material[], spinParts: THREE.Object3D[] }}
+   */
+  buildShotFx(shot, hex) {
+    const group = new THREE.Group();
+    const materials = [];
+    const spinParts = [];
+    const add = (geo, mat, { pos, rot, scale, spin } = {}) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.renderOrder = 6;
+      if (pos) m.position.set(...pos);
+      if (rot) m.rotation.set(...rot);
+      if (scale) Array.isArray(scale) ? m.scale.set(...scale) : m.scale.setScalar(scale);
+      group.add(m);
+      materials.push(mat);
+      if (spin) spinParts.push(m);
+      return m;
+    };
+    const look = shot.look;
+    if (look === 'arrow') {
+      add(dartGeometry, glow(hex, 0.95));
+    } else if (look === 'blackhole') {
+      // Miniature Pic-2 Singularity orb streaking toward the target before blooming into a full Black Hole
+      add(puffGeometry, new THREE.MeshBasicMaterial({ color: 0x090414, fog: false }), { scale: 0.42 });
+      add(wideRingGeometry, glow(0xfff6d6, 0.95), { rot: [0.22, 0, 0.15], scale: [1.15, 1, 0.7], spin: true });
+      add(outerRingGeometry, glow(0xd93870, 0.85), { rot: [0.22, 0, 0.15], scale: [1.45, 1, 0.9], spin: true });
+      add(verticalRingGeometry, glow(0xffc94a, 0.88), { scale: 0.62 });
+    } else if (look === 'quake') {
+      // Spinning seismic volcanic boulder with glowing molten cracks
+      add(rockGeometry, stoneOf(0x5c4a3c, 0x7a2a0a), { scale: 0.52, spin: true });
+      add(ringGeometry, glow(0xff9a3a, 0.7), { rot: [Math.PI / 2, 0, 0], scale: 0.72, spin: true });
+    } else if (look === 'frost') {
+      // Sharp crystalline glacial ice spear + orbiting frost diamond halo
+      add(crystalGeometry, glow(0xd8f6ff, 0.95), { scale: [0.95, 0.95, 1.05] });
+      add(crystalGeometry, glow(0x5cd6ff, 0.55), { scale: [1.35, 1.35, 0.85], spin: true });
+      add(ringGeometry, glow(0xffffff, 0.8), { rot: [Math.PI / 2, 0, 0], scale: 0.48, spin: true });
+    } else if (look === 'lightning') {
+      // Crackling high-voltage thunder spear + crossed plasma arcs
+      add(lanceGeometry, glow(0xffffff, 0.98), { scale: [0.85, 0.85, 1.35] });
+      add(lanceGeometry, glow(0x6ecbff, 0.65), { scale: [1.5, 1.5, 1.1] });
+      add(ringGeometry, glow(0xbfe4ff, 0.9), { rot: [Math.PI / 2, 0.4, 0], scale: 0.56, spin: true });
+      add(ringGeometry, glow(0x52e3ff, 0.8), { rot: [Math.PI / 2, -0.4, 0], scale: 0.72, spin: true });
+    } else if (look === 'wail') {
+      // Concentric ghostly spectral shriek crescents surging forward
+      add(sonicArcGeometry, glow(0x6ee7ff, 0.92), { pos: [0, 0, 0.45], scale: 0.9 });
+      add(sonicArcGeometry, glow(0xb37aff, 0.75), { pos: [0, 0, 0.0], scale: 1.25 });
+      add(sonicArcGeometry, glow(0xd8f6ff, 0.52), { pos: [0, 0, -0.45], scale: 1.55 });
+    } else if (look === 'void') {
+      // Obsidian-core dimensional void lance wrapped in neon-violet rift blades
+      add(crystalGeometry, new THREE.MeshBasicMaterial({ color: 0x10051f, fog: false }), { scale: [0.8, 0.8, 1.3] });
+      add(lanceGeometry, glow(0xa855f7, 0.78), { scale: [1.3, 1.3, 1.25] });
+      add(ringGeometry, glow(0xd946ef, 0.88), { rot: [Math.PI / 2, 0, 0], scale: 0.62, spin: true });
+    } else if (look === 'nature') {
+      // Whirling emerald gale-thorn spear + spiraling wind-ribbon rings
+      add(lanceGeometry, glow(0x4ade80, 0.95), { scale: [1.05, 1.05, 1.25] });
+      add(ringGeometry, glow(0xa3e635, 0.85), { pos: [0, 0, -0.15], rot: [Math.PI / 2, 0.35, 0], scale: 0.65, spin: true });
+      add(ringGeometry, glow(0x22c55e, 0.7), { pos: [0, 0, -0.45], rot: [Math.PI / 2, -0.35, 0], scale: 0.85, spin: true });
+    } else if (look === 'giantbane') {
+      // Massive radiant golden-white titan-slayer javelin with sacred halo rings
+      add(lanceGeometry, glow(0xfff8d6, 0.98), { scale: [1.2, 1.2, 1.8] });
+      add(lanceGeometry, glow(0xffc24a, 0.58), { scale: [1.9, 1.9, 1.45] });
+      add(ringGeometry, glow(0xffd24a, 0.92), { pos: [0, 0, -0.2], rot: [Math.PI / 2, 0, 0], scale: 0.75, spin: true });
+      add(ringGeometry, glow(0xffffff, 0.75), { pos: [0, 0, -0.7], rot: [Math.PI / 2, 0, 0], scale: 0.55, spin: true });
+    } else if (look === 'stars') {
+      // Brilliant 4-pointed golden celestial star-lance
+      add(puffGeometry, glow(0xffffff, 0.98), { scale: 0.32 });
+      add(starBladeGeometry, glow(0xfff2a8, 0.92), { scale: [1.25, 1.25, 1.3], spin: true });
+      add(starBladeGeometry, glow(0xffc94a, 0.92), { rot: [0, 0, Math.PI / 2], scale: [1.25, 1.25, 1.3], spin: true });
+      add(ringGeometry, glow(0xffe08a, 0.78), { rot: [Math.PI / 2, 0, 0], scale: 0.82, spin: true });
+    } else if (look === 'space') {
+      // Cosmic nebula star-rift orb with tilted magenta-indigo orbital rings
+      add(puffGeometry, glow(0xf5d0fe, 0.96), { scale: 0.38 });
+      add(wideRingGeometry, glow(0x8a5cff, 0.85), { rot: [0.45, 0, 0.25], scale: 0.95, spin: true });
+      add(ringGeometry, glow(0xff77c8, 0.88), { rot: [-0.45, 0, -0.25], scale: 1.15, spin: true });
+    } else if (look === 'solar') {
+      // Miniature blazing sun with glowing golden prominence rings
+      add(puffGeometry, glow(0xfff8cc, 0.98), { scale: 0.44 });
+      add(puffGeometry, glow(0xff8c1a, 0.52), { scale: 0.68 });
+      add(ringGeometry, glow(0xffd24a, 0.9), { rot: [0.4, 0, 0], scale: 0.95, spin: true });
+      add(ringGeometry, glow(0xff5a1a, 0.8), { rot: [-0.4, Math.PI / 2, 0], scale: 1.05, spin: true });
+    } else if (look === 'decree') {
+      // Sovereign Decree imperial spear crowned by twin violet-gold rune rings
+      add(lanceGeometry, glow(0xfff4d6, 0.98), { scale: [1.3, 1.3, 1.85] });
+      add(lanceGeometry, glow(0xf6c8ff, 0.62), { scale: [2.0, 2.0, 1.5] });
+      add(ringGeometry, glow(0xffd24a, 0.95), { pos: [0, 0, -0.15], rot: [Math.PI / 2, 0, 0], scale: 0.92, spin: true });
+      add(ringGeometry, glow(0xd946ef, 0.82), { pos: [0, 0, -0.65], rot: [Math.PI / 2, 0, 0], scale: 0.7, spin: true });
+    } else if (look === 'fire') {
+      // Blazing volcanic magma orb / runic fireburst core with rotating flame ring
+      add(rockGeometry, stoneOf(0xff6a1a, 0xffaa2a), { scale: 0.36, spin: true });
+      add(puffGeometry, glow(0xffe08a, 0.55), { scale: 0.52 });
+      add(ringGeometry, glow(0xff4a10, 0.85), { rot: [Math.PI / 2, 0.3, 0], scale: 0.72, spin: true });
+    } else {
+      // Default arcane lance (Arcane staff, Aether staff, etc.): glowing crystal spear + rune halo
+      add(lanceGeometry, glow(hex, 0.95), { scale: [0.95, 0.95, 1.25] });
+      add(ringGeometry, glow(0xffffff, 0.75), { rot: [Math.PI / 2, 0, 0], scale: 0.5, spin: true });
+    }
+    this.scene.add(group);
+    return { group, materials, spinParts };
+  }
+
+  /**
+   * Renders rich elemental / cosmic explosion VFX when a magic shot or zone detonates (`skillburst`).
+   *
+   * How: Dispatches by `d.look` to play bespoke 3D effects (icy crystal spikes for `frost`, flying
+   * rock chunks + tremor for `quake`, Pic-2 cream-gold-magenta gravity flash for `blackhole`, sun
+   * corona + scorch for `solar`/`fire`, vertical golden-violet pillar for `decree`/`giantbane`,
+   * multi-ring starburst for `stars`/`space`, obsidian tear for `void`, triple sonic rings for `wail`).
+   * Why: Replaces the generic single ring + spark puff so every staff impact feels dramatic and true
+   * to its weapon description.
+   * Benefits:
+   * - Visually distinct high-tier combat feedback with zero extra rules coupling.
+   *
+   * @param {Object} d - `skillburst` event payload `{ x, z, r, look }`.
+   * @returns {void}
+   */
+  burstFx(d) {
+    const s = this.sparks, y = this.y(d.x, d.z), r = Math.max(1.2, d.r ?? 2.5);
+    if (d.look === 'meteor') return void this.impact(d.x, d.z, r);
+    if (d.look === 'blizzard') return void this.frostPuff(d.x, d.z, r);
+    if (d.look === 'blackhole') {
+      this.ring(d.x, d.z, r * 0.7, 0xfff6d6, 0.38);
+      this.ring(d.x, d.z, r * 1.15, 0xffc94a, 0.52);
+      this.ring(d.x, d.z, r * 1.45, 0xd93870, 0.68);
+      s.burst(d.x, y + 0.9, d.z, 0xffd25a, 18, r * 1.1);
+      s.burst(d.x, y + 0.9, d.z, 0xd93870, 14, r * 0.85);
+      return;
+    }
+    if (d.look === 'frost') {
+      this.ring(d.x, d.z, r, 0x9fe0ff, 0.45);
+      this.ring(d.x, d.z, r * 0.6, 0xffffff, 0.32);
+      s.burst(d.x, y + 0.6, d.z, 0xbfefff, 18, 2.5 + r);
+      const iceMat = glow(0xc8f4ff, 0.88);
+      const spikes = Array.from({ length: 7 }, (_, i) => {
+        const a = (i / 7) * Math.PI * 2 + Math.random() * 0.3, dist = r * (0.25 + Math.random() * 0.55);
+        const m = this.mesh(shardGeometry, iceMat), h = 0.7 + Math.random() * 1.1;
+        m.position.set(d.x + Math.cos(a) * dist, y - 0.1, d.z + Math.sin(a) * dist);
+        m.rotation.set((Math.random() - 0.5) * 0.45, a, (Math.random() - 0.5) * 0.45);
+        m.scale.set(0.24, h, 0.24);
+        return { m, h };
+      });
+      this.play(0.75, (age) => {
+        const k = Math.min(1, age / 0.18), fade = age > 0.35 ? Math.max(0, 1 - (age - 0.35) / 0.4) : 1;
+        iceMat.opacity = 0.88 * fade;
+        for (const sp of spikes) sp.m.scale.y = Math.max(0.05, sp.h * k * (0.4 + 0.6 * fade));
+      }, () => this.drop(spikes.map((sp) => sp.m), [iceMat]));
+      return;
+    }
+    if (d.look === 'quake') {
+      this.ring(d.x, d.z, r, 0xc9a06a, 0.48);
+      this.ring(d.x, d.z, r * 1.3, 0xff8a2a, 0.35);
+      s.burst(d.x, y + 0.5, d.z, 0xc9a06a, 20, 3 + r);
+      const stone = stoneOf(0x6e5a48, 0x4a1a06);
+      const chunks = Array.from({ length: 8 }, () => {
+        const m = this.mesh(cubeGeometry, stone), a = Math.random() * Math.PI * 2, f = 2.5 + Math.random() * 4;
+        m.scale.setScalar(0.18 + Math.random() * 0.26);
+        m.position.set(d.x, y + 0.45, d.z);
+        return { m, vx: Math.cos(a) * f, vy: 4 + Math.random() * 4.5, vz: Math.sin(a) * f, spin: (Math.random() - 0.5) * 12 };
+      });
+      this.play(1.2, (age, dt) => {
+        for (const c of chunks) {
+          c.vy -= 16 * dt;
+          c.m.position.x += c.vx * dt;
+          c.m.position.y = Math.max(y + 0.1, c.m.position.y + c.vy * dt);
+          c.m.position.z += c.vz * dt;
+          c.m.rotation.x += c.spin * dt;
+          c.m.rotation.z += c.spin * dt;
+        }
+        if (age > 0.65) stone.opacity = Math.max(0, 1 - (age - 0.65) / 0.55);
+      }, () => this.drop(chunks.map((c) => c.m), [stone]));
+      this.game.emit('tremor', { intensity: 0.32, x: d.x, z: d.z, source: 'skill' });
+      return;
+    }
+    if (d.look === 'fire' || d.look === 'solar') {
+      const solar = d.look === 'solar';
+      this.ring(d.x, d.z, r, solar ? 0xffd24a : 0xff6a1a, 0.45);
+      this.ring(d.x, d.z, r * 1.35, solar ? 0xff6a1a : 0xffe08a, 0.62);
+      s.burst(d.x, y + 0.6, d.z, solar ? 0xfff0a0 : 0xff8a2a, 24, 3 + r);
+      s.rise(d.x, y + 0.2, d.z, solar ? 0xffb833 : 0xff5a1a, 14, r * 0.45, 3.2);
+      return;
+    }
+    if (d.look === 'decree' || d.look === 'giantbane') {
+      const col = d.look === 'decree' ? 0xf6c8ff : 0xffd24a;
+      this.ring(d.x, d.z, r, col, 0.45);
+      this.ring(d.x, d.z, r * 1.35, 0xffe08a, 0.62);
+      s.burst(d.x, y + 0.8, d.z, 0xffe08a, 24, 3.5 + r);
+      const beamMat = glow(col, 0.72);
+      const beam = this.mesh(pillarGeometry, beamMat);
+      beam.position.set(d.x, y - 0.1, d.z);
+      beam.scale.set(r * 0.35, 22, r * 0.35);
+      this.play(0.6, (age) => {
+        const k = Math.min(1, age / 0.6);
+        beamMat.opacity = 0.72 * (1 - k);
+        beam.scale.x = beam.scale.z = r * (0.35 + k * 0.45);
+      }, () => this.drop([beam], [beamMat]));
+      return;
+    }
+    if (d.look === 'stars' || d.look === 'space') {
+      const isStars = d.look === 'stars';
+      this.ring(d.x, d.z, r, isStars ? 0xfff2a8 : 0x8a5cff, 0.42);
+      this.ring(d.x, d.z, r * 1.35, isStars ? 0xffa8e8 : 0xff77c8, 0.58);
+      s.burst(d.x, y + 0.7, d.z, isStars ? 0xfff2a8 : 0xc084fc, 24, 3 + r);
+      s.rise(d.x, y + 0.3, d.z, isStars ? 0xffd24a : 0x62d8ff, 12, r * 0.5, 3.0);
+      return;
+    }
+    if (d.look === 'void') {
+      this.ring(d.x, d.z, r, 0x9b4dff, 0.42);
+      this.ring(d.x, d.z, r * 0.65, 0x160726, 0.34);
+      s.burst(d.x, y + 0.7, d.z, 0xc084fc, 20, 2.8 + r);
+      return;
+    }
+    const hex = colourOf(d.look);
+    this.ring(d.x, d.z, r, hex, 0.42);
+    s.burst(d.x, y + 0.5, d.z, hex, Math.min(28, 8 + r * 4), 2 + r);
+  }
+
+  /**
+   * Renders a crisp elemental impact burst when a direct-hit or piercing magic lance strikes a target.
+   *
+   * How: Emits archetype-specific rings, sparks, or radiant mini-pillars (`giantbane`, `wail`,
+   * `void`, `frost`, `nature`, `lightning`, `arcane`) at the struck creature's chest coordinates.
+   * Why: Piercing staves previously produced zero spell impact VFX on contact, making them look flat.
+   * Benefits: Gives every piercing lance unmistakable elemental punch on impact.
+   *
+   * @param {Object} d - `magicimpact` event payload `{ x, y, z, look, id }`.
+   * @returns {void}
+   */
+  magicImpactFx(d) {
+    const s = this.sparks, hex = colourOf(d.look, d.id);
+    const y = Number.isFinite(d.y) ? d.y : this.y(d.x, d.z) + 0.8;
+    if (d.look === 'wail') {
+      this.ring(d.x, d.z, 2.2, 0x6ee7ff, 0.35, y);
+      this.ring(d.x, d.z, 3.1, 0xb37aff, 0.45, y);
+      s.burst(d.x, y, d.z, 0x6ee7ff, 14, 4.2);
+      return;
+    }
+    if (d.look === 'giantbane') {
+      this.burstFx({ x: d.x, z: d.z, r: 2.2, look: 'giantbane' });
+      return;
+    }
+    if (d.look === 'void') {
+      this.ring(d.x, d.z, 1.9, 0xa855f7, 0.34, y);
+      this.ring(d.x, d.z, 1.2, 0x10051f, 0.28, y);
+      s.burst(d.x, y, d.z, 0xd946ef, 14, 3.6);
+      return;
+    }
+    if (d.look === 'nature') {
+      this.ring(d.x, d.z, 1.9, 0x4ade80, 0.36, y);
+      s.rise(d.x, y - 0.3, d.z, 0x86efac, 10, 0.8, 2.4);
+      return;
+    }
+    this.ring(d.x, d.z, 1.6, hex, 0.3, y);
+    s.burst(d.x, y, d.z, hex, 12, 3.4);
+  }
+
+  /**
+   * Renders sweeping 3D blade-slash arcs, seismic hammer shockwaves, and elemental polearm thrusts
+   * for melee weapons (with dramatic double-waves and tremors on high-tier / apex weapons).
+   *
+   * How: Resolves weapon class via `weaponClassOf(d.weaponId)` and signature color theme from
+   * `MELEE_FX_THEMES`, then spawns a fast sweeping `slashArcGeometry` crescent for swords/axes/daggers,
+   * a ground shockwave + flying stone chunks for hammers/mauls, or a piercing elemental thrust beam
+   * for spears/lances/halberds/tridents.
+   * Why: High-tier melee weapons (`Dawnbreaker`, `Titan-Crusher`, `Eclipse Titanblade`, `Cataclysm
+   * Worldbreaker`, `Sovereign's Blade`, etc.) previously only emitted plain brown hit cubes.
+   * Benefits:
+   * - Makes every high-tier melee weapon feel viscerally powerful and visually distinct.
+   * - Automatically respects weapon class and enchantment edge colors.
+   *
+   * @param {Object} d - `weaponfx` event payload from `Game.attack()`.
+   * @returns {void}
+   */
+  meleeWeaponFx(d) {
+    const s = this.sparks;
+    const cls = weaponClassOf(d.weaponId ?? '');
+    const theme = MELEE_FX_THEMES[d.weaponId] ?? (
+      d.power >= 12 ? { primary: 0xe2e8f0, accent: 0xffe08a, scale: 0.98 }
+        : d.cleave || d.stun ? { primary: 0xf0e6d2, accent: 0xffc94a, scale: 0.88 }
+          : null
+    );
+    if (!theme) return;
+    const p = this.game.player;
+    const yaw = Math.atan2(d.dx, d.dz);
+    const y = d.y ?? (this.y(d.x, d.z) + 1.0);
+    const scale = theme.scale ?? 1;
+
+    if (cls === 'hammer') {
+      // Heavy seismic impact slam: twin expanding shockwaves + flying stone chips + golden stun sparks
+      const gy = this.y(d.x, d.z);
+      this.ring(d.x, d.z, 2.4 * scale, theme.primary, 0.38, gy);
+      this.ring(d.x, d.z, 3.3 * scale, theme.accent, 0.5, gy);
+      s.burst(d.x, gy + 0.5, d.z, theme.primary, 18, 4.4 * scale);
+      s.burst(d.x, gy + 0.7, d.z, theme.accent, 10, 3.2 * scale);
+      if (theme.quake) this.game.emit('tremor', { intensity: 0.3, x: d.x, z: d.z, source: 'skill' });
+      return;
+    }
+
+    if (cls === 'spear') {
+      // Piercing elemental lance thrust streak + impact ring
+      const mat = glow(theme.primary, 0.92);
+      const beam = this.mesh(flatGeometry, mat);
+      const len = 3.2 * scale;
+      beam.position.set(p.x + d.dx * (len * 0.5), y, p.z + d.dz * (len * 0.5));
+      beam.rotation.y = Math.atan2(-d.dz, d.dx);
+      beam.scale.set(len, 1, 0.32 * scale);
+      this.ring(d.x, d.z, 1.5 * scale, theme.accent, 0.3, y - 0.5);
+      s.burst(d.x, y, d.z, theme.primary, 14, 3.8 * scale);
+      this.play(0.24, (age) => {
+        const k = Math.min(1, age / 0.24);
+        mat.opacity = 0.92 * (1 - k);
+        beam.scale.z = (0.32 + 0.35 * k) * scale;
+      }, () => this.drop([beam], [mat]));
+      return;
+    }
+
+    // Swords, Greatswords, Axes & Cleavers: sweeping glowing 3D crescent blade-slash arc!
+    const matA = glow(theme.primary, 0.92);
+    const arcA = this.mesh(slashArcGeometry, matA);
+    const startYaw = yaw - 0.65;
+    arcA.position.set(p.x + d.dx * 0.55, y, p.z + d.dz * 0.55);
+    arcA.rotation.set((Math.random() - 0.5) * 0.28, startYaw, (Math.random() - 0.5) * 0.25);
+    arcA.scale.setScalar(2.1 * scale);
+    const meshes = [arcA], mats = [matA];
+    let arcB = null, matB = null;
+    if (theme.double) {
+      matB = glow(theme.accent, 0.82);
+      arcB = this.mesh(slashArcGeometry, matB);
+      arcB.position.set(p.x + d.dx * 0.65, y + 0.14, p.z + d.dz * 0.65);
+      arcB.rotation.set(-0.22, startYaw + 0.3, 0.24);
+      arcB.scale.setScalar(2.55 * scale);
+      meshes.push(arcB);
+      mats.push(matB);
+    }
+    s.burst(d.x, y, d.z, theme.primary, theme.double ? 18 : 11, 3.8 * scale);
+    if (theme.double) {
+      this.ring(d.x, d.z, 2.2 * scale, theme.accent, 0.34, this.y(d.x, d.z));
+      s.burst(d.x, y + 0.2, d.z, theme.accent, 10, 4.4 * scale);
+    }
+    if (theme.quake) this.game.emit('tremor', { intensity: 0.24, x: d.x, z: d.z, source: 'skill' });
+    this.play(0.28, (age) => {
+      const k = Math.min(1, age / 0.28);
+      arcA.rotation.y = startYaw + k * 1.45;
+      arcA.scale.setScalar((2.0 + k * 0.75) * scale);
+      matA.opacity = 0.92 * (1 - k);
+      if (arcB) {
+        arcB.rotation.y = startYaw + 0.3 + k * 1.65;
+        arcB.scale.setScalar((2.4 + k * 0.95) * scale);
+        matB.opacity = 0.82 * (1 - k);
+      }
+    }, () => this.drop(meshes, mats));
+  }
+
+  /**
+   * Renders glowing elemental impact bursts for high-tier bows and crossbows (`arrowhit`).
+   *
+   * @param {Object} d - `arrowhit` event payload `{ x, y, z, bowId, edge, great }`.
+   * @returns {void}
+   */
+  arrowHitFx(d) {
+    const theme = BOW_FX_THEMES[d.bowId];
+    if (!theme && !d.edge) return;
+    const color = theme?.color ?? (d.edge === 'ember' ? 0xff6a1a : d.edge === 'frost' ? 0x9fe0ff : 0x66c978);
+    const accent = theme?.accent ?? 0xffffff;
+    const r = theme?.radius ?? 1.2;
+    this.ring(d.x, d.z, r, color, 0.32, d.y);
+    this.sparks.burst(d.x, d.y, d.z, color, 14, 3.6);
+    if (theme) this.sparks.burst(d.x, d.y + 0.15, d.z, accent, 8, 4.2);
+  }
+
+  /**
+   * Renders a glowing anime slash / Shunpo / Haki shockwave beam along a `skillline` trajectory.
+   *
+   * How: Creates a glowing beam strip oriented along `(d.dx, d.dz)` for `d.length` and emits
+   * high-velocity sparks along the cut, fading smoothly over `0.55s`.
+   * Why: Previously all `skillline` events fell through to `fissure()` (earthen cracks), which looked
+   * odd for energy slashes like World-Cleaver, Flash Step, Dimensional Cleave, and Divine Departure.
+   * Benefits: Distinct visual identity for Haki/anime/blade waves vs Earthsplitter.
+   *
+   * @param {Object} d - Event payload `{ x, z, dx, dz, length, width, look }`.
+   * @returns {void}
+   */
+  slashWave(d) {
+    const hex = colourOf(d.look), y = this.y(d.x, d.z) + 0.9;
+    const mat = glow(hex, 0.9), beam = this.mesh(flatGeometry, mat);
+    beam.position.set(d.x + d.dx * d.length * 0.5, y, d.z + d.dz * d.length * 0.5);
+    beam.rotation.y = Math.atan2(-d.dz, d.dx);
+    beam.scale.set(d.length, 1, d.width ?? 2);
+    for (let k = 0; k <= d.length; k += 1.4) {
+      const sx = d.x + d.dx * k, sz = d.z + d.dz * k;
+      this.sparks.burst(sx, this.y(sx, sz) + 0.8, sz, hex, 4, 3.2);
+    }
+    this.play(0.55, (age) => {
+      const k = Math.min(1, age / 0.55);
+      mat.opacity = 0.9 * (1 - k);
+      beam.scale.z = (d.width ?? 2) * (0.6 + 0.8 * k);
+    }, () => this.drop([beam], [mat]));
   }
 
   event(type, d) {
@@ -408,6 +978,31 @@ export class SkillFx {
         s.burst(tx, y + 1, tz, hex ?? 0xffe08a, 26, 5);
         this.ring(tx, tz, 2.2, hex ?? 0xffe08a, 0.35, y);
       }
+    } else if (type === 'herodescentleap') {
+      // Hero Descent Part 1 (Leap): shatters launch earth with golden-crimson shockwave rings & stone chunks
+      const y = d.y ?? this.y(d.x, d.z), r = d.radius ?? 3.4;
+      this.ring(d.x, d.z, r, 0xffd24a, 0.45, y);
+      this.ring(d.x, d.z, r * 1.35, 0x8f6e52, 0.65, y);
+      s.burst(d.x, y + 0.35, d.z, 0xffd24a, 24, r * 1.5);
+      this.impact(d.x, d.z, r * 0.6);
+      return;
+    } else if (type === 'herodescent') {
+      // Hero Descent S-Rank impact: colossal golden-crimson shockwave dome, triple aura rings, and flying stone chunks
+      const y = d.y ?? this.y(d.x, d.z), r = d.radius ?? 7.5;
+      this.ring(d.x, d.z, r, 0xffd24a, 0.55, y);
+      this.ring(d.x, d.z, r * 1.3, 0xff5a3a, 0.75, y);
+      this.ring(d.x, d.z, r * 1.65, 0xffffff, 0.9, y);
+      s.burst(d.x, y + 0.5, d.z, 0xffd24a, 42, r * 1.8);
+      this.impact(d.x, d.z, r * 0.85);
+      return;
+    } else if (type === 'sonicboom') {
+      // Mid-air supersonic sonic boom ring + Mach wind sparks around the flyer
+      const y = (d.y ?? this.y(d.x, d.z)) + 0.8;
+      const hex = d.fire ? 0xffb347 : 0xc8f6ff;
+      this.ring(d.x, d.z, d.radius ?? 4.2, hex, 0.35, y);
+      this.ring(d.x, d.z, (d.radius ?? 4.2) * 1.4, 0xffffff, 0.48, y);
+      s.burst(d.x, y, d.z, hex, 26, 5.5);
+      return;
     } else if (type === 'soarimpact') {
       // Soaring takeoff boost or sky-dive slam: twin expanding shockwave rings, earth/fire sparks, and swirling dust.
       const y = d.y ?? this.y(d.x, d.z);
@@ -426,18 +1021,23 @@ export class SkillFx {
       }
       return;
     } else if (type === 'skillburst') {
-      // a meteor's landing and a blizzard's gusts have looks of their own; the rest, a ring and sparks
-      if (d.look === 'meteor') return void this.impact(d.x, d.z, d.r);
-      if (d.look === 'blizzard') return void this.frostPuff(d.x, d.z, d.r);
-      const hex = colourOf(d.look), y = this.y(d.x, d.z);
-      this.ring(d.x, d.z, d.r, hex, 0.4);
-      s.burst(d.x, y + 0.5, d.z, hex, Math.min(28, 8 + d.r * 4), 2 + d.r);
+      return void this.burstFx(d);
+    } else if (type === 'magicimpact') {
+      return void this.magicImpactFx(d);
+    } else if (type === 'weaponfx') {
+      return void this.meleeWeaponFx(d);
+    } else if (type === 'arrowhit') {
+      return void this.arrowHitFx(d);
     } else if (type === 'skillstruck') {
       if (d.look === 'decree') this.decree(d);
       else if (d.look === 'still') this.stillness(d);
-    } else if (type === 'skillline') this.fissure(d);
+    } else if (type === 'skillline') {
+      if (!d.look || d.look === 'quake') this.fissure(d);
+      else this.slashWave(d);
+    }
     else if (type === 'skillcone') this.breath(d);
     else if (type === 'lightning') {
+      const arcHex = d.look === 'stars' ? 0xfff2a8 : d.look === 'space' ? 0xd946ef : d.look === 'decree' ? 0xf6c8ff : LOOKS.lightning;
       const pts = d.path.map((q, i) => new THREE.Vector3(q.x, Number.isFinite(q.y) ? q.y : this.y(q.x, q.z) + (i ? 1 : 1.4), q.z));
       // a jagged line between each pair of points
       const jag = [];
@@ -449,11 +1049,11 @@ export class SkillFx {
         }
       }
       jag.push(pts[pts.length - 1]);
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(jag), new THREE.LineBasicMaterial({ color: LOOKS.lightning, transparent: true, fog: false }));
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(jag), new THREE.LineBasicMaterial({ color: arcHex, transparent: true, fog: false }));
       line.renderOrder = 6;
       this.scene.add(line);
-      this.flashes.push({ line, life: 0.3 });
-      for (const q of pts.slice(1)) s.burst(q.x, q.y, q.z, LOOKS.lightning, 6, 2);
+      this.flashes.push({ line, life: 0.34 });
+      for (const q of pts.slice(1)) s.burst(q.x, q.y, q.z, arcHex, 8, 2.6);
     } else if (type === 'dodge') s.burst(p.x, (p.y ?? 0) + 1, p.z, 0xffffff, 6, 1.6);
     else if (type === 'hit' && data_crit(d)) s.burst(d.at.x, d.at.y, d.at.z, 0xffd24a, 10, 3.2);
   }
@@ -490,25 +1090,63 @@ export class SkillFx {
         this.flashes.splice(this.flashes.indexOf(f), 1);
       }
     }
-    // bolts in flight
-    for (const [shot, mesh] of this.bolts) if (!act.shots.includes(shot)) {
-      this.scene.remove(mesh);
-      mesh.material.dispose();
+    // bolts in flight (archetype-specific 3D projectiles oriented along full 3D velocity)
+    for (const [shot, entry] of this.bolts) if (!act.shots.includes(shot)) {
+      this.scene.remove(entry.group);
+      for (const mat of entry.materials) mat.dispose();
       this.bolts.delete(shot);
     }
     for (const shot of act.shots) {
-      let mesh = this.bolts.get(shot);
+      let entry = this.bolts.get(shot);
       const hex = colourOf(shot.look, shot.id);
-      if (!mesh) {
-        mesh = new THREE.Mesh(shot.look === 'arrow' ? dartGeometry : ballGeometry, glow(hex, 0.95));
-        mesh.renderOrder = 6;
-        this.scene.add(mesh);
-        this.bolts.set(shot, mesh);
+      if (!entry) {
+        entry = this.buildShotFx(shot, hex);
+        this.bolts.set(shot, entry);
       }
-      mesh.position.set(shot.x, shot.y, shot.z);
-      mesh.rotation.y = Math.atan2(shot.vx, shot.vz);
-      if (shot.look !== 'arrow') mesh.scale.setScalar(1 + Math.sin(clock * 30) * 0.15);
-      this.sparks.one('swirl', shot.x, shot.y, shot.z, hex, { vy: 0.4, life: 0.35, size: 0.26, spin: 4 });
+      entry.group.position.set(shot.x, shot.y, shot.z);
+      BOLT_DIR.set(shot.vx, shot.vy ?? 0, shot.vz);
+      if (BOLT_DIR.lengthSq() > 1e-6) {
+        BOLT_DIR.normalize();
+        entry.group.quaternion.setFromUnitVectors(FWD, BOLT_DIR);
+      }
+      for (let i = 0; i < entry.spinParts.length; i++) {
+        const sp = entry.spinParts[i];
+        if (shot.look === 'quake') {
+          sp.rotation.x += dt * 7;
+          sp.rotation.y += dt * 5;
+        } else {
+          sp.rotation.z += dt * (i % 2 ? -9 : 9);
+          sp.rotation.y += dt * (i % 2 ? 6 : -6);
+        }
+      }
+      if (shot.look === 'blackhole') {
+        const col = Math.random() < 0.45 ? 0xfff6d6 : Math.random() < 0.7 ? 0xffc94a : 0xd93870;
+        this.sparks.one('square', shot.x + (Math.random() - 0.5) * 0.6, shot.y + (Math.random() - 0.5) * 0.4, shot.z + (Math.random() - 0.5) * 0.6, col, { vy: 0.2, life: 0.32, size: 0.2, spin: 8 });
+      } else if (shot.look === 'frost') {
+        this.sparks.one('square', shot.x, shot.y, shot.z, Math.random() < 0.4 ? 0xffffff : 0x9fe0ff, { vy: -0.3, life: 0.34, size: 0.18, spin: 6 });
+      } else if (shot.look === 'lightning') {
+        this.sparks.one('square', shot.x + (Math.random() - 0.5) * 0.4, shot.y + (Math.random() - 0.5) * 0.4, shot.z + (Math.random() - 0.5) * 0.4, Math.random() < 0.5 ? 0xffffff : 0x6ecbff, { vy: 0.5, life: 0.22, size: 0.18, spin: 12 });
+      } else if (shot.look === 'quake') {
+        this.sparks.one('square', shot.x, shot.y, shot.z, Math.random() < 0.5 ? 0x8a725c : 0xff8a2a, { vy: 0.8, life: 0.4, size: 0.22, gravity: 8, spin: 6 });
+      } else if (shot.look === 'wail') {
+        this.sparks.one('swirl', shot.x, shot.y, shot.z, Math.random() < 0.5 ? 0x6ee7ff : 0xb37aff, { vy: 0.3, life: 0.35, size: 0.34, spin: 10 });
+      } else if (shot.look === 'void') {
+        this.sparks.one('swirl', shot.x, shot.y, shot.z, Math.random() < 0.35 ? 0x1a082b : 0xc084fc, { vy: 0.2, life: 0.36, size: 0.28, spin: 8 });
+      } else if (shot.look === 'stars' || shot.look === 'space' || shot.look === 'decree' || shot.look === 'giantbane') {
+        const starCol = shot.look === 'space' ? (Math.random() < 0.5 ? 0xff77c8 : 0x8a5cff) : Math.random() < 0.5 ? 0xfff6d6 : hex;
+        this.sparks.one('square', shot.x + (Math.random() - 0.5) * 0.4, shot.y + (Math.random() - 0.5) * 0.4, shot.z + (Math.random() - 0.5) * 0.4, starCol, { vy: 0.35, life: 0.38, size: 0.22, spin: 8 });
+      } else {
+        this.sparks.one('swirl', shot.x, shot.y, shot.z, hex, { vy: 0.4, life: 0.35, size: 0.26, spin: 4 });
+      }
+    }
+    // Glowing trails on high-tier bows and enchanted arrows in flight
+    for (const a of g.arrows) {
+      const theme = BOW_FX_THEMES[a.bowId];
+      if (!theme && !a.edge) continue;
+      const col = theme?.color ?? (a.edge === 'ember' ? 0xff6a1a : a.edge === 'frost' ? 0x9fe0ff : 0x66c978);
+      if (Math.random() < 0.85) {
+        this.sparks.one(theme ? 'square' : 'swirl', a.x, a.y, a.z, col, { vy: 0.15, life: 0.28, size: theme ? 0.18 : 0.14, spin: 8 });
+      }
     }
     // zones: a ring where they strike, and what falls into them
     for (const [zone, m] of this.marks) if (!act.zones.includes(zone)) {
@@ -519,7 +1157,9 @@ export class SkillFx {
       const hex = colourOf(zone.look, zone.id);
       let m = this.marks.get(zone);
       if (!m) m = this.markZone(zone, hex);
-      const y = zone.self ? (p.y ?? this.y(p.x, p.z)) : this.y(zone.x, zone.z);
+      const y = zone.self
+        ? (p.y ?? this.y(p.x, p.z))
+        : (Number.isFinite(zone.startY) ? Math.min(zone.startY, zone.y ?? zone.startY) : Number.isFinite(zone.y) ? zone.y : this.y(zone.x, zone.z));
       m.ring.position.set(zone.x, y + 0.12, zone.z);
       const visR = zone.look === 'haki' ? Math.min(zone.r, 18) : zone.r;
       m.ring.scale.setScalar(visR * (0.94 + Math.sin(clock * 6) * 0.06));
@@ -590,13 +1230,72 @@ export class SkillFx {
           this.sparks.one('square', zone.x + Math.cos(a) * r - 3, y + 6.5, zone.z + Math.sin(a) * r, Math.random() < 0.3 ? 0x9fe0ff : 0xffffff, { vx: 5 + Math.random() * 2, vy: -6.5, life: 0.95, size: 0.14 + Math.random() * 0.08, spin: 6 });
         }
       }
-      if (zone.look === 'thunder' && Math.random() < 0.5) {
-        const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
-        this.sparks.one('square', zone.x + Math.cos(a) * r, y + 0.4, zone.z + Math.sin(a) * r, 0x6ecbff, { vy: 2.5, life: 0.25, size: 0.2 });
+      if (zone.look === 'thunder') {
+        if (m.stormCloud) {
+          m.stormCloud.position.set(zone.x, y + 8.5, zone.z);
+          m.stormCloud.rotation.y = clock * 0.55;
+          m.stormCloud.scale.setScalar(Math.max(0.72, zone.r / 5.2));
+          if (m.stormCoreMat) {
+            m.stormCoreMat.opacity = 0.38 + (Math.random() < 0.22 ? 0.58 : Math.abs(Math.sin(clock * 14)) * 0.35);
+          }
+          m.stormShadow.position.set(zone.x, y + 0.05, zone.z);
+          m.stormShadow.scale.setScalar(zone.r * 0.92);
+          m.stormGlow.position.set(zone.x, y + 0.16, zone.z);
+          m.stormGlow.scale.setScalar(zone.r * (0.45 + Math.abs(Math.sin(clock * 9)) * 0.52));
+        }
+        // Slanted driving storm rain streaks beneath the thunderhead + rising static charge
+        for (let i = 0; i < 3; i++) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
+          this.sparks.one('square', zone.x + Math.cos(a) * r - 1.2, y + 8.0, zone.z + Math.sin(a) * r, Math.random() < 0.35 ? 0x8be2ff : 0x627ea3, { vx: 2.2, vy: -14, life: 0.55, size: 0.12 });
+        }
+        if (Math.random() < 0.65) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
+          this.sparks.one('square', zone.x + Math.cos(a) * r, y + 0.45, zone.z + Math.sin(a) * r, Math.random() < 0.3 ? 0xfff2a8 : 0x6ecbff, { vy: 2.8, life: 0.25, size: 0.2 });
+        }
       }
       if (zone.look === 'haki' && Math.random() < 0.75) {
         const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 4;
         this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 0.6, zone.z + Math.sin(a) * r, Math.random() < 0.3 ? 0xffd24a : 0xd92b4b, { vx: Math.cos(a) * 6, vy: 1.5, vz: Math.sin(a) * 6, life: 0.4, size: 0.35, spin: 8 });
+      }
+      if (zone.look === 'blackhole' && m.bhGroup) {
+        // Two-stage Black Hole visuals:
+        // 1) Floats above impact (`zone.y = floatY`) while expanding small -> big.
+        // 2) Once large, descends downward into the ground (`zone.y = floatY - sink`) and collapses to vanish at expire.
+        m.age = (m.age ?? 0) + dt;
+        const fullR = zone.maxR ?? zone.r;
+        const gScale = zone.growth ?? Math.min(1, 0.24 + 0.76 * (m.age / (zone.maxLife || 3.5)));
+        const fadeOut = zone.t < 0.35 ? Math.max(0.05, zone.t / 0.35) : 1;
+        const pulse = 1 + Math.sin(clock * 8) * 0.05;
+        const surfaceY = Number.isFinite(zone.startY) ? zone.startY : y;
+        const centerY = Number.isFinite(zone.y) ? zone.y : surfaceY + Math.max(1.2, fullR * 0.24);
+        m.bhGroup.position.set(zone.x, centerY, zone.z);
+        m.bhGroup.rotation.set(0.18, 0, -0.14);
+        m.bhGroup.scale.setScalar((0.28 + 0.92 * gScale) * fadeOut * pulse);
+        m.bhCore.scale.setScalar(Math.max(0.95, fullR * 0.28) * pulse);
+        m.bhDiskCream.rotation.y = clock * 4.5;
+        m.bhDiskGold.rotation.y = clock * 3.2;
+        m.bhDiskCrimson.rotation.y = -clock * 2.1;
+        m.bhLensA.rotation.y = clock * 0.7;
+        m.bhLensB.rotation.y = -clock * 0.9;
+        m.bhLensC.rotation.y = clock * 0.7 + Math.PI / 2;
+        m.bhDebris.rotation.y = clock * 2.8;
+        m.bhDebris.rotation.z = Math.sin(clock * 2) * 0.18;
+        m.bhShadow.position.set(zone.x, Math.min(surfaceY, centerY) + 0.05, zone.z);
+        m.bhShadow.scale.setScalar(Math.max(0.8, zone.r * 0.9) * fadeOut);
+        // Spiraling Pic-2 palette cosmic debris and sunken earth chunks plunged down into the center
+        const sparkCount = gScale > 0.6 ? 3 : 2;
+        for (let k = 0; k < sparkCount; k++) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.max(1.0, zone.r) * (0.45 + Math.random() * 0.7);
+          const sx = zone.x + Math.cos(a) * r, sz = zone.z + Math.sin(a) * r;
+          const sy = centerY + 0.4 + Math.random() * (1.2 + gScale * 1.2);
+          const col = k === 2 ? 0x6b5340 : Math.random() < 0.35 ? 0xfff6d6 : Math.random() < 0.7 ? 0xffc94a : 0xd93870;
+          const tangX = -Math.sin(a) * 3.6 - Math.cos(a) * 7.5;
+          const tangZ = Math.cos(a) * 3.6 - Math.sin(a) * 7.5;
+          this.sparks.one(k === 0 ? 'square' : 'swirl', sx, sy, sz, col, {
+            vx: tangX, vy: (centerY - sy) * 2.8 - 1.4, vz: tangZ, life: 0.42, size: (k === 0 ? 0.2 : 0.32) * (0.65 + 0.55 * gScale) * fadeOut, spin: 11,
+          });
+        }
       }
       if (zone.look === 'sss_judgment' && Math.random() < 0.65) {
         const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
@@ -658,7 +1357,7 @@ export class SkillFx {
     }
     this.auraWard.visible = !!act.ward;
     if (act.ward) this.auraWard.position.set(p.x, py + 1, p.z), this.auraWard.scale.setScalar(1.3);
-    if (act.dash) this.sparks.one('swirl', p.x, py + 0.8, p.z, 0xffffff, { life: 0.3, size: 0.35, spin: 3 });
+    if (act.dash) this.sparks.one('square', p.x, py + 0.75, p.z, 0xdff6ff, { vy: 0.25, life: 0.18, size: 0.12 });
   }
 }
 

@@ -36,7 +36,7 @@
  */
 import { ENEMY_KINDS } from './game.js';
 import { isGreat, levelOf, LORE, mightAt } from './mythics.js';
-import { regionOf } from '../world/regions.js';
+import { regionOf, clampLevelToRegion } from '../world/regions.js';
 
 /** Player level at which the aura awakens. Below it, nothing fears the player. @type {number} */
 export const FEAR_AWAKEN = 5;
@@ -136,45 +136,66 @@ export function cowedBy(kind, playerLevel, opts = {}) {
 }
 
 /**
- * Computes the combat level for an ambient wild Common or Rare monster spawning in `biome`.
+ * Computes the strictly region-guarded combat level for any ambient wild monster spawning in `biome`.
  *
- * How: Clamps the player's level into the region's `[min, cap]` band (`REGIONS[biome]`) and
- * rolls within `[max(base, reg.min, anchor - 6), anchor]` for `common` and `rare` tiers.
- * Why: Previously night, cave, sea, and mountain monsters were pinned at Lv 1 / Lv 10 everywhere,
- * causing high-level players to either meet Lv 1 monsters or see zero ambient Common/Rare spawns
- * even in Lv 90–940 biomes.
+ * How: Always enforces `reg.min <= level <= reg.cap` (`REGIONS[biome]`):
+ * - When `playerLevel < reg.min` (e.g., a Lv 1–50 player steps into `sand` Lv 231–310): NEVER drops
+ *   to Lv 1; rolls strictly inside the lower quarter of the country (`[reg.min, min(reg.cap, reg.min + span)]`)
+ *   so every monster in a Lv 250 area is genuinely Lv 231–310!
+ * - When `reg.min <= playerLevel <= reg.cap`: anchors smoothly around `playerLevel` (respecting
+ *   `base` for early Meadow monsters like Lv 1 gloomlings and Lv 10 brutes) while staying inside `[reg.min, reg.cap]`.
+ * - When `playerLevel > reg.cap` (e.g., Lv 105 player in Lv 1–35 Meadow): clamps strictly to
+ *   `[max(reg.min, reg.cap - 6), reg.cap]` so Meadow monsters never exceed Lv 35.
+ * Why: Fixes the world-map mismatch where Level 1 gloomlings spawned inside Level 250+ countries
+ * whenever a lower-level player visited them, and guarantees the starter country stays strictly Lv 1–35.
  * Benefits:
- * - In starter Green Meadow (`Lv 1–50`), a Lv 105 player still outlevels everything (`<= Lv 50 < 95`),
- *   so weak Meadow monsters stay cowed and never attack.
- * - In appropriately levelled regions (`Blossom` Lv 40–100, `Autumn` Lv 90–160, etc.), Common and
- *   Rare monsters spawn near the player's level unless repelled by Titles, Armor Sets, or Skills.
+ * - Zero Lv 1 mobs inside Lv 231–310 (`sand`) or higher-tier countries.
+ * - Zero high-level ambient mobs leaking into the Lv 1–35 Starter Country (`meadow`).
  *
- * @param {string} biome - Biome identifier (`'meadow'`, `'autumn'`, `'ocean'`, etc.).
+ * @param {string} biome - Biome identifier (`'meadow'`, `'sand'`, `'ocean'`, etc.).
  * @param {string} kind - An `ENEMY_KINDS` key.
  * @param {number} playerLevel - Current player level.
  * @param {() => number} [roll=Math.random] - Optional RNG for deterministic tests.
- * @returns {number} Target spawn level for the creature.
+ * @returns {number} Guarded combat level strictly within `[region.min, region.cap]`.
  */
 export function wildSpawnLevel(biome, kind, playerLevel, roll = Math.random) {
   const base = kindLevel(kind);
   const spec = ENEMY_KINDS[kind];
-  if (!spec || !isRareOrBelow(spec.tier) || playerLevel <= base) return base;
   const reg = regionOf(biome);
+  if (!spec) return reg.min;
+  if (!isRareOrBelow(spec.tier)) {
+    return clampLevelToRegion(biome, Math.max(base, reg.min));
+  }
+  // Under-leveled visitor in a higher country (e.g. Lv 1 player entering Lv 231–310 country):
+  // NEVER spawn Lv 1 mobs — strictly guard to the country's [min, cap] band!
+  if (playerLevel < reg.min) {
+    const entrySpan = Math.max(6, Math.round((reg.cap - reg.min) * 0.25));
+    const hi = Math.min(reg.cap, reg.min + entrySpan);
+    return Math.round(reg.min + roll() * Math.max(0, hi - reg.min));
+  }
+  // Over-leveled player in a lower country (e.g. Lv 105 in Lv 1–35 Meadow): clamp to <= reg.cap
+  if (playerLevel > reg.cap) {
+    const low = Math.max(reg.min, reg.cap - 6);
+    return Math.round(low + roll() * Math.max(0, reg.cap - low));
+  }
+  // Player is inside this country's [min, cap] band
+  if (playerLevel <= base) {
+    return clampLevelToRegion(biome, Math.max(reg.min, base));
+  }
   const top = Math.min(reg.cap, playerLevel);
-  if (top <= base) return base;
-  const low = Math.max(base, Math.min(top, Math.max(reg.min, top - 6)));
+  const low = Math.max(reg.min, Math.min(top, Math.max(base, top - 6)));
   return Math.round(low + roll() * Math.max(0, top - low));
 }
 
 /**
  * Scales an enemy's level, HP, maxHp, and blow might to match `targetLevel` using `mightAt()`.
  *
- * How: Compares `mightAt(targetLevel)` against `mightAt(kindLevel(e.kind))` and assigns `e.level`,
- * `e.hp`, `e.maxHp`, and `e.might` when `targetLevel` exceeds the kind's base level.
- * Why: Keeps near-level Common/Rare wild spawns and raid waves genuinely scaled to the player's
- * combat tier instead of fragile Lv 1 stats.
+ * How: Always stamps `e.level = lv` (rounded >= 1) and scales `hp`, `maxHp`, and `might` proportionally
+ * from `mightAt(lv) / mightAt(baseLv)` whenever `lv !== baseLv`.
+ * Why: Guarantees region-guarded spawns in higher countries (e.g., Lv 240 gloomlings in Sandy Flats)
+ * carry authentic Lv 240 combat stats AND always expose their guarded `e.level` in hover tooltips.
  * Benefits:
- * - Hover tooltips (`creature-tip.js`), `FearAura`, and `Game.hurt()` all read the same `e.level` / `e.might`.
+ * - Hover tooltips (`creature-tip.js`), `FearAura`, and `Game.hurt()` all read the same guarded `e.level` / `e.might`.
  *
  * @param {Object|null} e - Spawned enemy entity.
  * @param {number} targetLevel - Target combat level.
@@ -183,16 +204,16 @@ export function wildSpawnLevel(biome, kind, playerLevel, roll = Math.random) {
 export function scaleEnemyToLevel(e, targetLevel) {
   if (!e || !Number.isFinite(targetLevel)) return e;
   const baseLv = kindLevel(e.kind);
-  const lv = Math.max(baseLv, Math.round(targetLevel));
-  if (lv <= baseLv) return e;
+  const lv = Math.max(1, Math.round(targetLevel));
+  e.level = lv;
+  if (lv === baseLv) return e;
   const spec = ENEMY_KINDS[e.kind];
   if (!spec) return e;
   const mBase = mightAt(baseLv);
   const mTarget = mightAt(lv);
   const hpScale = mTarget.hp / Math.max(0.05, mBase.hp);
   const hitScale = mTarget.hit / Math.max(0.5, mBase.hit);
-  e.level = lv;
-  const scaledHp = Math.max(spec.hp, Math.round(spec.hp * hpScale));
+  const scaledHp = Math.max(1, Math.round(spec.hp * hpScale));
   e.hp = scaledHp;
   e.maxHp = scaledHp;
   e.might = Number(((spec.might ?? 1) * hitScale).toFixed(2));

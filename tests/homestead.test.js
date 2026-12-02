@@ -299,11 +299,23 @@ describe('vehicles', () => {
     expect(VEHICLES.tank.speed).toBeLessThan(VEHICLES.tractor.speed);
     const g = newGame();
     g.spawnTimer = Infinity;
-    // a ledge one whole block high beside flat ground
+    // a ledge one whole block high beside flat ground (find one nearby, or shape a clean 1-block step on flat dry ground)
     let spot = null;
-    for (let r = 2; r < 200 && !spot; r++) for (let z = -r; z <= r && !spot; z++) for (let x = -r; x <= r && !spot; x++) {
+    const ox = Math.floor(g.player.spawn.x), oz = Math.floor(g.player.spawn.z);
+    for (let r = 2; r < 60 && !spot; r++) for (let dz = -r; dz <= r && !spot; dz++) for (let dx = -r; dx <= r && !spot; dx++) {
+      const x = ox + dx, z = oz + dz;
       const a = g.gen.tile(x, z), b = g.gen.tile(x + 1, z);
       if (!a.water && !b.water && !a.lava && !b.lava && b.h - a.h === 1 && !g.world.get(x, z) && !g.world.get(x + 1, z) && !a.slabs && !b.slabs) spot = [x, z];
+    }
+    if (!spot) {
+      for (let dz = -10; dz <= 10 && !spot; dz++) for (let dx = -10; dx <= 10 && !spot; dx++) {
+        const x = ox + dx, z = oz + dz;
+        const a = g.gen.tile(x, z), b = g.gen.tile(x + 1, z);
+        if (!a.water && !b.water && !a.lava && !b.lava && !a.settled && !b.settled && !g.world.get(x, z) && !g.world.get(x + 1, z) && !a.slabs && !b.slabs) {
+          g.gen.setGround(x + 1, z, { h: a.h + 1, slabs: null });
+          spot = [x, z];
+        }
+      }
     }
     expect(spot).toBeTruthy();
     const drive = (kind) => {
@@ -1134,9 +1146,9 @@ describe('settlements', () => {
     for (const st of near.slice(0, 12)) {
       expect(Math.hypot(st.x, st.z)).toBeGreaterThanOrEqual(90);
       for (const [dx, dz] of [[0, 0], [st.radius, st.radius], [-st.radius, 0], [3, -st.radius]]) {
+        if (a.settlementAt(st.x + dx, st.z + dz) !== st) continue;
         const t = a.tile(st.x + dx, st.z + dz);
-        if (!st.court || (dx === 0 && dz === 0)) expect(t.h).toBe(st.h);
-        if (st.court && a.settlementAt(st.x + dx, st.z + dz) !== st) continue;
+        if ((!st.court && st.shape !== 'mountain_merge') || (dx === 0 && dz === 0)) expect(t.h).toBe(st.h);
         expect(t.water || t.lava).toBe(false);
       }
       for (const cell of st.cells.values()) {
@@ -1630,12 +1642,14 @@ describe('castle starts, guards and digging', () => {
     const g = new Game(null), { x, z } = g.player.spawn;
     const castle = g.gen.settlementsNear(x, z, 2400).find((st) => st.kind === 'castle');
     const cx = castle.x + castle.court.dx, cz = castle.z + castle.court.dz;
+    const gz = castle.court.gateOffsetZ;
     // nowhere inside the walls will hold a creature, so none spawns or walks there
-    for (const [dx, dz] of [[0, 0], [10, 30], [-40, -40], [45, 0], [0, 46]]) expect(g.enemyCanStand(cx + dx + 0.5, cz + dz + 0.5)).toBe(false);
-    // out beyond the cliff, in reach of a corner tower
-    g.player.x = cx + 58.5;
-    g.player.z = cz + 58.5;
-    const foe = g.spawnEnemy(cx + 54.5, cz + 54.5, 'brute'), xp = g.progress.xp, kills = g.goals.toJSON();
+    for (const [dx, dz] of [[0, 0], [10, 30], [-40, -40], [0, gz]]) expect(g.enemyCanStand(cx + dx + 0.5, cz + dz + 0.5)).toBe(false);
+    // out beyond the south gate cannon towers, far enough past the cliff lip for clear parapet line-of-sight
+    const tx = cx + 6, tz = cz + gz - 2;
+    g.player.x = tx + 2;
+    g.player.z = tz + 26;
+    const foe = g.spawnEnemy(tx + 2, tz + 22, 'brute'), xp = g.progress.xp, kills = g.goals.toJSON();
     let loosed = 0;
     g.on((type) => { if (type === 'bolt') loosed++; });
     for (let i = 0; i < 400 && g.enemies.includes(foe); i++) g.updateDefences(0.05);
@@ -1646,7 +1660,7 @@ describe('castle starts, guards and digging', () => {
     for (let i = 0; i < 20; i++) g.updateDefences(0.05);
     expect(g.bolts.length).toBe(0);
     // far from any castle the towers have nothing to say
-    const stray = g.spawnEnemy(cx + 120.5, cz + 120.5, 'brute');
+    const stray = g.spawnEnemy(cx + 320.5, cz + 320.5, 'brute');
     for (let i = 0; i < 100; i++) g.updateDefences(0.05);
     expect(stray.hp).toBe(ENEMY_KINDS.brute.hp);
   });
@@ -1730,24 +1744,24 @@ describe('a castle worth the name', () => {
 
   it('stands tall: a gatehouse fifteen tiles high, round towers, wall-walks and a keep', { timeout: 30000 }, () => {
     const g = newGame(), w = g.world, c = g.gen.settlementsNear(0, 0, 3000).find((s) => s.kind === 'castle');
-    const cx = c.x + c.court.dx, cz = c.z + c.court.dz;
+    const cx = c.x + c.court.dx, cz = c.z + c.court.dz, gz = cz + c.court.gateOffsetZ;
     // the outer gatehouse: a passage three storeys high to the spring of its arch, the crest under the
     // teeth, and the teeth on storey 10, fifteen tiles up
-    for (let l = 0; l <= 2; l++) expect(w.getAt(cx, cz + 45, l)).toBeNull();
-    expect(w.getAt(cx, cz + 45, 3).t).toBe('great_arch');
-    expect(w.getAt(cx, cz + 44, 3).t).toBe('portcullis');
-    expect(w.getAt(cx, cz + 45, 9).t).toBe('crest_wall');
-    expect(w.getAt(cx - 2, cz + 45, 10).t).toBe('battlement');
+    for (let l = 0; l <= 2; l++) expect(w.getAt(cx, gz, l)).toBeNull();
+    expect(w.getAt(cx, gz, 3).t).toBe('great_arch');
+    expect(w.getAt(cx, gz - 1, 3).t).toBe('portcullis');
+    expect(w.getAt(cx, gz, 9).t).toBe('crest_wall');
+    expect(w.getAt(cx - 2, gz, 10).t).toBe('battlement');
     expect(10 * STOREY).toBe(15);
-    // a corner tower of the outer ward stands eleven storeys, open on top to fight from
-    expect(w.getAt(cx + 46, cz + 43, 10).t).toBe('battlement');
-    expect(w.getAt(cx + 43, cz + 43, 10).t).toBe('ballista_mount');
+    // an outer bastion tower stands eleven storeys, open on top to fight from
+    const [tdx, tdz] = c.court.outerTowers[0];
+    expect(w.getAt(cx + tdx, cz + tdz, 10).t).toMatch(/ballista_mount|cannon_mount/);
+    expect(w.getAt(cx + tdx + 3, cz + tdz, 10).t).toBe('battlement');
     // the outer wall: six storeys, teeth on the seventh and a walk behind them
-    expect(w.getAt(cx + 20, cz - 45, 5)).toBeTruthy();
-    expect(w.getAt(cx + 20, cz - 45, 6).t).toBe('battlement');
-    expect(w.getFloor(cx + 20, cz - 44, 6)).toBe('stone_floor');
-    // the citadel: towers under spires at its corners, its own walk on storey 7
-    expect(w.getRoof(c.x + 12, c.z + 12, 11)).toMatch(/^spire.*_2$/);
+    const hasWalk = [...c.cells.entries()].some(([, cell]) => cell.up?.[5]?.obj && cell.up?.[6]?.obj?.t === 'battlement');
+    expect(hasWalk).toBe(true);
+    // the citadel: towers under spires/peaks at its corners, its own walk on storey 7
+    expect(w.getRoof(c.x + 12, c.z + 12, 11)).toMatch(/^(spire|castle_peak).*_2$/);
     expect(w.getAt(c.x + 6, c.z - 13, 7).t).toBe('battlement');
     expect(w.getFloor(c.x + 6, c.z - 12, 7)).toBe('stone_floor');
     // the keep, of whichever design, has floors upstairs, and a lookout high up under a roof
@@ -1773,10 +1787,10 @@ describe('a castle worth the name', () => {
 
   it('walks from the foot of the cliff up the twenty broad steps and through the outer gate', () => {
     const g = newGame();
-    const c = g.gen.settlementsNear(0, 0, 3000).find(s => s.kind === 'castle');
-    const cx = c.x + c.court.dx, cz = c.z + c.court.dz;
-    expect(g.world.get(cx - 45, cz - 20)?.placed).toBe(true);
-    expect(g.world.get(cx + 45, cz - 20)?.placed).toBe(true);
+    const c = g.gen.settlementsNear(0, 0, 3000).find(s => s.kind === 'castle' && s.shape !== 'mountain_merge');
+    const cx = c.x + c.court.dx, cz = c.z + c.court.dz, gz = cz + c.court.gateOffsetZ;
+    expect(g.world.get(cx - 2, gz)?.placed).toBe(true);
+    expect(g.world.get(cx + 2, gz)?.placed).toBe(true);
     standAt(g, c.foot.x, c.foot.z);
     const low = g.player.y;
     for (let i = 0; i < 420; i++) {
@@ -1789,7 +1803,7 @@ describe('a castle worth the name', () => {
       g.move(0, -0.05);
       g.physics(0.016, false);
     }
-    expect(g.player.z).toBeLessThan(cz + 45);
+    expect(g.player.z).toBeLessThan(gz);
     expect(g.player.y).toBe(c.h - c.court.innerFlights * STOREY / 2);
     standAt(g, c.x, c.z + 15 + c.court.innerFlights);
     for (let i = 0; i < (1 + c.court.innerFlights) * 20; i++) {

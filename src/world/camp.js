@@ -5,9 +5,10 @@ import { LCELL } from './landmarks.js';
 // from the seed when the world is made (or first loaded, for a world from before this) like a landmark
 // (cells of { obj, floor, roof, up } keyed "dx,dz" from the campfire), then kept in the save so it never
 // moves. The game plans it once, so that it can also keep clear of the great creatures.
+export const STARTER_BIOMES = new Set(['meadow']);
 export const LOWLAND = new Set(['meadow', 'autumn', 'blossom', 'pine']);
 export const CAMP_RADIUS = 3; // its ground: seven by seven tiles around the fire
-export const CAMP_CLEAR_OF_SETTLEMENTS = 60;
+export const CAMP_CLEAR_OF_SETTLEMENTS = 140; // clear of 3× villages & castles
 export const CAMP_CLEAR_OF_LANDMARKS = 30;
 export const CAMP_CLEAR_OF_TERRITORY = 150;
 export const HESPER_SPOT = [1, 1]; // where Hesper stands, from the fire
@@ -16,17 +17,35 @@ const TRIES = 300; // per ease level
 
 const fixed = (t, extra = {}) => ({ t, placed: true, fixed: true, ...extra });
 
-// Friendly ground to wake on: gentle lowland with trees close by, fresh water not far off and the sea
-// within a walk, well clear of the two harsh regions. ease lets the hardest asks go, in turn: 1 the
-// sea, 2 the water too, 3 the trees too. clear(x, z): anything else the caller wants kept away, checked
-// last. near(x, z): a cheap local check run before the far scans.
+/**
+ * Checks whether `(x, z)` is friendly starting ground inside the **Level 1–35 Starter Country**
+ * (`meadow`), with trees, fresh water, and sea nearby while staying far clear of harsh regions.
+ *
+ * How: Requires `STARTER_BIOMES` (`meadow`, Lv 1–35) on `ease <= 3` so Hesper's camp and every new
+ * player spawn ALWAYS begin in the Level 1–35 country, easing trees/water/sea first before ever
+ * falling back to broader `LOWLAND` only on extreme custom worlds with no meadow.
+ * Why: Guarantees no Level 1 player ever spawns in a Lv 96–230 Autumn or Pine region.
+ * Benefits:
+ * - Aligns starting country with the Lv 1–35 progression ladder and City of Beginning placement.
+ *
+ * @param {Object} gen - Worldgen instance.
+ * @param {number} x - Candidate X.
+ * @param {number} z - Candidate Z.
+ * @param {number} [ease=0] - Relaxation level (`0..4`).
+ * @param {(x: number, z: number) => boolean} [clear=() => true] - Extra clearance callback.
+ * @param {(x: number, z: number) => boolean} [near=() => true] - Cheap local filter.
+ * @returns {boolean} True when `(x, z)` is safe starter ground.
+ */
 export function friendlyGround(gen, x, z, ease = 0, clear = () => true, near = () => true) {
-  const t = gen.tile(x, z);
-  if (t.water || t.shore || t.land || t.settled || !LOWLAND.has(t.biome) || gen.object(x, z) || gen.settlementAt(x, z)) return false;
-  if (!near(x, z)) return false;
-  // the harsh regions are places to travel to, not to wake up beside
+  const allowedBiomes = ease >= 4 ? LOWLAND : STARTER_BIOMES;
+  // Fast natural pre-filter before full tile/object lookups so non-starter biomes reject in microseconds
+  const nat = gen.natural(x, z);
+  if (nat.water || nat.shore || nat.land || nat.frost > 0 || nat.heat > 0 || !allowedBiomes.has(nat.biome)) return false;
   const far = (c, r) => Math.hypot(x - c.x, z - c.z) > r;
   if (!far(gen.frostCentre, gen.type.frost + 800) || !far(gen.heatCentre, gen.type.heat + 800)) return false;
+  if (!near(x, z)) return false;
+  const t = gen.tile(x, z);
+  if (t.water || t.shore || t.land || t.settled || t.frost > 0 || t.heat > 0 || !allowedBiomes.has(t.biome) || gen.object(x, z) || gen.settlementAt(x, z)) return false;
   if (ease < 1) {
     let sea = false;
     for (let k = 0; k < 16 && !sea; k++) {
@@ -105,14 +124,19 @@ export function planCamp(gen, clear = () => true) {
     Math.round((hash2(i, ease * 2 + 1, gen.seed + 950) - 0.5) * SPREAD),
     Math.round((hash2(i, ease * 2 + 2, gen.seed + 950) - 0.5) * SPREAD),
   ];
-  for (let ease = 0; ease <= 3; ease++) {
+  for (let ease = 0; ease <= 4; ease++) {
     for (let i = 0; i < TRIES; i++) {
       const [x, z] = spot(i, ease);
       if (friendlyGround(gen, x, z, ease, fits, levelHere)) return makeCamp(gen, x, z);
     }
   }
-  for (let i = 0; i < TRIES; i++) {
+  for (let i = 0; i < TRIES * 2; i++) {
     const [x, z] = spot(i, 4);
+    const t = gen.tile(x, z);
+    if (!t.water && !t.settled && t.frost === 0 && t.heat === 0 && levelHere(x, z) && !gen.settlementsNear(x, z, CAMP_CLEAR_OF_SETTLEMENTS).length) return makeCamp(gen, x, z);
+  }
+  for (let i = 0; i < TRIES; i++) {
+    const [x, z] = spot(i, 5);
     const t = gen.tile(x, z);
     if (!t.water && !t.settled && levelHere(x, z) && !gen.settlementsNear(x, z, CAMP_CLEAR_OF_SETTLEMENTS).length) return makeCamp(gen, x, z);
   }

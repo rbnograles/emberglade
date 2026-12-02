@@ -1,7 +1,8 @@
 import { hash2 } from '../core/noise.js';
-import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE, DENIZENS, DENIZENS_OF, isGreat, isTwelve, levelOf } from './mythics.js';
+import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE, DENIZENS, DENIZENS_OF, isGreat, isTwelve, levelOf, canAttackAir } from './mythics.js';
 import { allowsTerritoryLevel, regionOf } from '../world/regions.js';
 import { bodyOf, seaSubmergeY } from './game.js';
+import { WATER_Y } from '../world/worldgen.js';
 
 // The great creatures (Legendary and above) do not roam: each keeps a territory, a
 // circle of ground fifty tiles across that it wanders and never leaves, and fights whoever comes into
@@ -73,7 +74,9 @@ export function territoryIn(gen, cx, cz) {
     if (t.settled || t.lava || t.ice || t.land || t.boiling) continue;
     const sea = !!(t.water && t.salt && t.bed <= -4);
     if (t.water && !sea) continue;
-    if (Math.hypot(x, z) < CLEAR_OF_ORIGIN || gen.settlementsNear(x, z, CLEAR_OF_SETTLEMENTS).length) continue;
+    if (Math.hypot(x, z) < CLEAR_OF_ORIGIN) continue;
+    if (gen.beginningCityAt?.(x, z) || gen.exileCityAt?.(x, z)) continue;
+    if (gen.settlementsNear(x, z, 180).some((st) => Math.hypot(st.x - x, st.z - z) < (st.radius ?? CLEAR_OF_SETTLEMENTS) + 32)) continue;
     const kind = resident(sea, t.biome, hash2(x, z, seed + 504), hash2(z, x, seed + 505), hash2(x + z, x - z, seed + 506));
     if (!kind) continue;
     return { key: cx + ',' + cz, x: x + 0.5, z: z + 0.5, kind, tier: GREAT[kind].tier, sea };
@@ -242,13 +245,14 @@ export class Territories {
     const g = this.game, p = g.player;
     if (!g.rules.enemies) return; // a world with no hostile creatures
     const here = g.gen.tile(Math.floor(p.x), Math.floor(p.z)), afloat = here.water && here.salt && (g.swimming || !!g.vehicle);
+    const airOverWater = !!g.inAir && p.y <= WATER_Y + 32;
     for (const t of this.near(p.x, p.z, TERRITORY_WAKE)) {
       if (Math.hypot(t.x - p.x, t.z - p.z) <= TERRITORY_RADIUS && !this.seen.has(t.key)) {
         this.seen.add(t.key);
         g.toast(`${LORE[t.kind].name}'s territory. Marked on your map`);
       }
       if (!this.alive(t) || this.out(t) || g.disasters?.current?.territory === t.key) continue;
-      if (t.sea && !afloat) continue; // the sea ones rise only for someone out on the deep water
+      if (t.sea && !afloat && !(airOverWater && canAttackAir(t.kind))) continue; // sea bosses also rise for capable airborne intruders in their domain
       const spot = t.sea ? [t.x, t.z] : roomNear(g, t.x, t.z, t.kind);
       if (!spot) continue;
       const e = g.spawnEnemy(spot[0], spot[1], t.kind);

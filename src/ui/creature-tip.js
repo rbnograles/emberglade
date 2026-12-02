@@ -79,10 +79,11 @@ export function formatHealth(value) {
  * @param {Object|null} [rules=null] - The game's rules, for `enemyDamage`.
  * @returns {string} The blow as the hover card and the journal show it.
  */
-export function blowText(kind, rules = null) {
+export function blowText(kind, rules = null, liveMight = null) {
   const spec = ENEMY_KINDS[kind];
   const volley = spec.ranged ? VOLLEYS[kind] ?? 1 : 1;
-  const raw = (spec.damage / (volley > 1 ? 2 : 1)) * (spec.might ?? 1) * (rules?.enemyDamage ?? 1);
+  const might = Number.isFinite(liveMight) ? liveMight : (spec.might ?? 1);
+  const raw = (spec.damage / (volley > 1 ? 2 : 1)) * might * (rules?.enemyDamage ?? 1);
   const blow = raw >= 10 ? Math.round(raw) : raw; // a great creature's blow, to the whole point
   return volley > 1 ? `${formatHealth(blow)} × ${volley}` : formatHealth(blow);
 }
@@ -213,7 +214,7 @@ export function enemyTip(enemy, portrait = null, game = null) {
 
   const stats = [
     ['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`],
-    ['Damage', blowText(enemy.kind, game?.rules)],
+    ['Damage', blowText(enemy.kind, game?.rules, enemy.might)],
     ['Pace', spec.speed >= 3.2 ? 'Very fast' : paceLabel(spec.speed, 2, 2.8)],
     ['Attack', spec.ranged ? THROWS[spec.shot] ?? 'Ranged' : 'Melee'],
   ];
@@ -342,6 +343,16 @@ export function mountTip(mount, portrait = null) {
 
 const RANK_COLORS = { militia: '#b9c4a8', soldier: '#9fb3c8', elite: '#7fb8e0', knight: '#c58bff', king: '#f2c94c' };
 const TALKER_COLOR = '#ffd24a'; // the Elder and the guild master: the gold of the mark over their heads
+const COMPACT_ROLE_BADGE = {
+  exile_questgiver: 'Arch-Confessor',
+  exile_broker: 'High Arbiter',
+  exile_warden: 'Warden',
+  exile_citizen: 'Velaris Citizen',
+  exile_merchant: 'Quartermaster',
+  exile_smith: 'Master Armorer',
+  exile_alchemist: 'Apothecary',
+  exile_innkeeper: 'Innkeeper',
+};
 const listed = (offers) => offers.slice(0, 3).map(([id]) => ITEMS[id]?.name ?? id).join(', ') + (offers.length > 3 ? ` +${offers.length - 3}` : '');
 
 // The work a trading villager or guard has for the player: a parcel carried for their village, the
@@ -392,12 +403,17 @@ export function villagerTip(v, game, face = null) {
   const title = v.archer ? 'Archer' : rank?.title ?? role?.title ?? 'Villager';
   const placeKey = v.castle ?? v.place;
   const hostile = !!game?.law?.hostile(v), heat = game?.law?.heat(placeKey) ?? 0;
-  const maxHp = v.maxHp ?? VILLAGER_HP, hp = Math.max(0, Math.min(maxHp, v.hp ?? maxHp));
+  const maxHp = v.maxHp ?? Math.max(VILLAGER_HP, v.hp ?? VILLAGER_HP), hp = Math.max(0, Math.min(maxHp, v.hp ?? maxHp));
   const qs = game?.quests;
+  const isVelaris = v.place === 'exile:velaris';
   const stats = [['Health', `${formatHealth(hp)} / ${formatHealth(maxHp)}`]];
   if (rank) {
     stats.push(['Level', String(v.lv ?? 1)], ['Strikes', formatHealth(v.archer ? v.hit * 0.4 : v.hit)]);
     stats.push(['Post', v.archer ? 'Wall-walk' : v.rank === 'king' ? 'The keep' : v.patrol ? 'Street patrol' : v.gate ? 'Village gate' : v.rank === 'militia' ? 'Village watch' : 'Garrison']);
+  } else if (v.lv) {
+    stats.push(['Level', String(v.lv)]);
+    if (v.hit) stats.push(['Strikes', formatHealth(v.hit)]);
+    if (isVelaris) stats.push(['Oath', 'Peace-Loving Sanctuary']);
   }
   const still = v.role === 'guildmaster' ? 'At the guild board'
     : v.role === 'elder' ? 'Waiting by the square'
@@ -415,7 +431,7 @@ export function villagerTip(v, game, face = null) {
       if (qs.chains?.[v.id]) stats.push(['Told', String(qs.chains[v.id])]);
     } else if (v.role === 'guildmaster' && game.guild) {
       stats.push(['Your rank', game.guild.rank], ['Guild', guildLine(game.guild, qs)]);
-    } else {
+    } else if (!isVelaris) {
       stats.push(['Job', jobLine(v, qs, game.day)]);
       if (qs.done?.[v.id]) stats.push(['Jobs done', String(qs.done[v.id])]);
     }
@@ -449,11 +465,12 @@ export function villagerTip(v, game, face = null) {
   else if (v.castle) note = 'Breaking any of this castle will make you wanted. Press F to trade.';
   else if (v.rank === 'militia') note = 'Guards the village against raids. Press F to trade.';
   const badge = hostile ? { text: 'Hostile', color: '#ff5a3a' }
-    : talker ? { text: role.title, color: TALKER_COLOR }
-      : { text: rank ? rank.title : 'Villager', color: RANK_COLORS[v.rank] ?? '#8be06a' };
+    : talker ? { text: COMPACT_ROLE_BADGE[v.role] ?? role.title, color: TALKER_COLOR }
+      : { text: rank ? rank.title : COMPACT_ROLE_BADGE[v.role] ?? 'Villager', color: RANK_COLORS[v.rank] ?? '#8be06a' };
+  const lvSuffix = v.lv ? ` · Lv ${v.lv}` : '';
   return {
     name: v.name,
-    kind: `${title} of ${v.village}${rank ? ` · Lv ${v.lv}` : ''}`,
+    kind: `${title} of ${v.village}${lvSuffix}`,
     color,
     icon: face?.(v) ?? null,
     pixel: true,
@@ -490,7 +507,8 @@ export function mercenaryTip(h, game, face = null) {
   const isGuild = h.faction === 'guild';
   const tierLabel = isGuild ? `Rank ${h.guildRank} Guild Enforcer` : `Tier ${h.tier} Mercenary`;
   const maxHp = h.maxHp ?? 40, hp = Math.max(0, Math.min(maxHp, h.hp ?? maxHp));
-  const status = h.stun > 0 ? 'Staggered' : h.enraged > 0 ? 'War Cry (+35% ATK)' : (h.draw ?? 0) > 0.2 ? 'Drawing bow' : 'Hunting you';
+  const isPursuing = game?.mercenaries?.active?.some((a) => a.id === h.id || a.rosterId === h.id);
+  const status = h.stun > 0 ? 'Staggered' : h.enraged > 0 ? 'War Cry (+35% ATK)' : (h.draw ?? 0) > 0.2 ? 'Drawing bow' : isPursuing ? 'Hunting you' : (h.activity ?? 'Hunting creatures');
   const skillNames = (h.skills ?? []).map((id) => HUNTER_SKILLS[id] ? `${HUNTER_SKILLS[id].icon} ${HUNTER_SKILLS[id].name}` : id);
   const stats = [
     ['Title', `« ${h.title ?? h.epithet ?? tierLabel} »`],
@@ -500,8 +518,7 @@ export function mercenaryTip(h, game, face = null) {
     ['Armor', h.armorName ?? 'Mercenary Plate'],
     ['Style', arch.label],
     ['Status', status],
-    ['Sponsor', h.sponsor || 'The Realm'],
-    ['Reward', `${h.coins ?? 50} coins`],
+    ...(isPursuing ? [['Sponsor', h.sponsor || 'The Realm'], ['Reward', `${h.coins ?? 50} coins`]] : [['Beasts Slain', String(h.creatureKills ?? 0)]]),
   ];
   const traits = [];
   if (skillNames.length) traits.push({ label: 'Signature Skills', text: skillNames.join(' · '), tone: 'gold' });

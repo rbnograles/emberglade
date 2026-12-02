@@ -178,8 +178,19 @@ describe('breaking a castle', () => {
 
   it('turns the towers on a player it wants badly enough, with shots a moving player can dodge', () => {
     const g = newGame(), st = castleOf(g), cx = st.x + st.court.dx, cz = st.z + st.court.dz;
-    goTo(g, cx + 27.5, cz + 40.5); // in the outer ward, in range of the south-east corner tower and clear of its walls
-    expect(g.world.get(cx + 27, cz + 40)).toBe(null);
+    const [tdx, tdz] = st.court.outerTowers[0];
+    // Stand in the open ward just inside reach of an outer bastion tower
+    const tx = cx + Math.round(tdx * 0.85), tz = cz + Math.round(tdz * 0.85);
+    let sx = tx, sz = tz;
+    outer: for (let r = 0; r <= 12; r++) {
+      for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+        if (!g.world.get(tx + dx, tz + dz) && Math.hypot((tx + dx) - (cx + tdx), (tz + dz) - (cz + tdz)) < 26) {
+          sx = tx + dx; sz = tz + dz; break outer;
+        }
+      }
+    }
+    goTo(g, sx + 0.5, sz + 0.5);
+    expect(g.world.get(sx, sz)).toBe(null);
     const shoot = () => {
       let n = 0;
       for (let i = 0; i < 200; i++) {

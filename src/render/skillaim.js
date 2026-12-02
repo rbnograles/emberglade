@@ -21,6 +21,9 @@ export function skillShape(active, pick = (v) => v) {
     case 'cone': return { mode: 'cone', length: pick(active.range) ?? 8, arc: active.arc ?? 60 };
     case 'volley': return { mode: 'target', radius: 0 };
     case 'blink': return { mode: 'target', radius: 0, straight: true };
+    case 'warp':
+    case 'flash_step':
+    case 'hero_descent': return { mode: 'target', radius: radius ?? 4 };
     case 'chain': case 'mark': return { mode: 'target', radius: 0 };
     default: return { mode: 'self', radius: 1 };
   }

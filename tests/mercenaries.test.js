@@ -15,7 +15,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
 import { ITEMS } from '../src/game/items.js';
-import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT, FINE_PER_STAR, CALM_PER_STAR } from '../src/game/law.js';
+import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT, FINE_PER_STAR, CALM_PER_STAR, TILES_PER_HELMET } from '../src/game/law.js';
 import { EXILE_CITY_NAME, EXILE_BROKER_ID, EXILE_MERCHANT_ID, EXILE_QUESTGIVER_ID, inExileSanctuary } from '../src/world/exile-city.js';
 import {
   buildHunterRoster,
@@ -23,6 +23,7 @@ import {
   scaleHunterStats,
   rollHunterLoot,
   resolveMusicMood,
+  wantedHunterCount,
   ARCHETYPES,
   ARMOR_THEMES,
   HUNTER_SKILLS,
@@ -31,8 +32,7 @@ import {
   TIER_LEVEL_BANDS,
   GUILD_RANK_LEVEL_BANDS,
   DISPATCH_DELAY,
-  RETRACK_DIST,
-  RETRACK_DELAY,
+  OVERLAND_APPROACH_DIST,
 } from '../src/game/mercenaries.js';
 import { TITLES, checkTitleUnlocks } from '../src/game/titles.js';
 import { meleeFoe } from '../src/game/melee.js';
@@ -145,21 +145,26 @@ describe('Cross-settlement crimes (villages, castles, ports) & bounty escalation
     g.castleStruck(tx, tz, 0, 'obj', piece, false);
     expect(g.law.heat(village.key)).toBe(0);
 
-    // Destroying the piece makes the village wanted and turns village militia hostile
+    // Destroying 1 piece raises village heat to 1 and fills 1/4 wanted bar tiles (0 helmets yet)
     g.castleStruck(tx, tz, 0, 'obj', piece, true);
     expect(g.law.heat(village.key)).toBe(1);
-    expect(g.law.bountyLevel).toBe(1);
+    expect(g.law.bountyTiles).toBe(1);
+    expect(g.law.bountyLevel).toBe(0);
     const militia = g.villagers.list.find((v) => v.place === village.key && v.guard);
     expect(militia).toBeTruthy();
     expect(g.law.hostile(militia)).toBe(true);
 
-    // Advancing past DISPATCH_DELAY spawns a Mercenary hunter on the player's trail
+    // Filling 4 tiles (TILES_PER_HELMET = 4) ignites 1 full Red Helmet and mobilizes 1 far-away hunter
+    g.law.addBountyTiles(TILES_PER_HELMET - 1, village, 'damage');
+    expect(g.law.bountyLevel).toBe(1);
     g.mercenaries.tick(DISPATCH_DELAY + 0.5);
     expect(g.mercenaries.active.length).toBe(1);
     expect(g.mercenaries.active[0].sponsor).toBe(village.name);
+    // Dispatched hunter must NOT auto-spawn right beside the player; starts from global scatter
+    expect(Math.hypot(g.mercenaries.active[0].x - g.player.x, g.mercenaries.active[0].z - g.player.z)).toBeGreaterThan(100);
 
-    // Surrendering to the village militia pays the fine and calls off hunters
-    g.inv.add('coin', FINE_PER_STAR);
+    // Surrendering to the village militia clears the village fine and calls off hunters
+    g.inv.add('coin', FINE_PER_STAR * g.law.heat(village.key));
     expect(g.law.surrender(militia)).toBe(true);
     expect(g.law.heat(village.key)).toBe(0);
     expect(g.law.bountyLevel).toBe(0);
@@ -175,9 +180,11 @@ describe('Cross-settlement crimes (villages, castles, ports) & bounty escalation
 
     const guildMaster = g.villagers.list.find((v) => v.place === village.key && v.role === 'guildmaster');
     expect(guildMaster).toBeTruthy();
-    // Defeating a Guild Master triggers a +2 guild_crime bounty
+    // Defeating a Guild Master adds +2 village heat & +2 tiles; 6 more tiles reaches 2 Red Helmets
     g.woundSoldier(guildMaster, 1000);
     expect(g.law.heat(village.key)).toBe(2);
+    expect(g.law.bountyTiles).toBe(2);
+    g.law.addBountyTiles(6, village, 'guild_crime');
     expect(g.law.bountyLevel).toBe(2);
     expect(g.mercenaries.lastCrime?.why).toBe('guild_crime');
 
@@ -193,32 +200,53 @@ describe('Cross-settlement crimes (villages, castles, ports) & bounty escalation
     expect(second.faction).toBe('mercenary');
   });
 
-  it('stacks bounty helmets across multiple villages, castles, and ports up to 5 and spawns up to 5 hunters', () => {
+  it('requires 4 tiles per Red Helmet and escalates hunter counts (3->3, 4->6, 5->12, 8->ALL even Lv 600 vs Lv 50)', () => {
     const g = newGame(50);
     const village = villageOf(g);
-    const castle = castleOf(g);
-    const fakePort = { key: 'port:1,2', kind: 'port', name: 'Saltmere Port', x: 100, z: 100 };
 
-    g.law.offend(village, 2, 'damage');
-    g.law.offend(castle, 2, 'damage');
-    g.law.offend(fakePort, 2, 'damage');
-    expect(g.law.bountyLevel).toBe(6);
+    // 3 tiles -> 0 helmets; 4 tiles -> 1 helmet
+    g.law.addBountyTiles(3, village, 'damage');
+    expect(g.law.bountyLevel).toBe(0);
+    expect(g.mercenaries.desiredCount).toBe(0);
+    g.law.addBountyTiles(1, village, 'damage');
+    expect(g.law.bountyLevel).toBe(1);
+    expect(g.mercenaries.desiredCount).toBe(1);
+
+    // 3 Red Helmets (12 tiles) -> 3 hunters
+    g.law.addBountyTiles(8, village, 'damage');
+    expect(g.law.bountyLevel).toBe(3);
+    expect(g.mercenaries.desiredCount).toBe(3);
+
+    // 4 Red Helmets (16 tiles) -> 6 hunters
+    g.law.addBountyTiles(4, village, 'damage');
+    expect(g.law.bountyLevel).toBe(4);
     expect(g.mercenaries.desiredCount).toBe(6);
-    expect(g.law.totalFine).toBe(FINE_PER_STAR * 6);
 
-    for (let i = 0; i < 5; i++) g.mercenaries.dispatchHunter();
-    expect(g.mercenaries.active.length).toBe(5);
-    expect(g.mercenaries.active.some((h) => h.faction === 'mercenary')).toBe(true);
-    expect(g.mercenaries.active.some((h) => h.faction === 'guild')).toBe(true);
+    // 5 Red Helmets (20 tiles) -> 12 hunters (still level-gated near Lv 50 player, never Lv 600+)
+    g.law.addBountyTiles(4, village, 'damage');
+    expect(g.law.bountyLevel).toBe(5);
+    expect(g.mercenaries.desiredCount).toBe(12);
+    for (let i = 0; i < 12; i++) g.mercenaries.dispatchHunter();
+    expect(g.mercenaries.active.length).toBe(12);
+    expect(g.mercenaries.active.every((h) => h.lv < 400)).toBe(true);
+
+    // 8 Red Helmets (32 tiles) -> ALL living mercenaries across the globe hunt regardless of level!
+    g.law.addBountyTiles(12, village, 'damage');
+    expect(g.law.bountyLevel).toBe(8);
+    expect(g.mercenaries.desiredCount).toBe(100);
+    expect(wantedHunterCount(8, 100)).toBe(100);
+    for (let i = 12; i < 100; i++) g.mercenaries.dispatchHunter(null, { silent: true });
+    expect(g.mercenaries.active.length).toBe(100);
+    expect(g.mercenaries.active.some((h) => h.lv >= 600)).toBe(true);
   });
 });
 
-describe('Pursuit, tactical combat, rewards, bounty payoff, and persistence', () => {
+describe('Pursuit, living world hunting, rewards, bounty payoff, and persistence', () => {
   it('supports melee, arrow targeting, tactical combat, loot drops, and roster defeat tracking', () => {
     const g = newGame(25);
     const village = villageOf(g);
     goTo(g, village.x + 0.5, village.z + 0.5);
-    g.law.offend(village, 1, 'damage');
+    g.law.addBountyTiles(4, village, 'damage');
     const hunter = g.mercenaries.dispatchHunter('mercenary');
     expect(hunter).toBeTruthy();
 
@@ -229,10 +257,11 @@ describe('Pursuit, tactical combat, rewards, bounty payoff, and persistence', ()
     expect(meleeFoe(g, null, 0)?.mercenary).toBe(hunter);
     expect(g.arrowTargets().some((b) => b.mercenary === hunter)).toBe(true);
 
-    // Active hunter within sight keeps law.seen() true so wanted stars do not decay
+    // Active hunter within sight keeps law.seen() true so wanted heat does not decay
     expect(g.law.seen(village.key)).toBe(true);
+    const heatBefore = g.law.heat(village.key);
     g.law.tick(CALM_PER_STAR + 1);
-    expect(g.law.heat(village.key)).toBe(1);
+    expect(g.law.heat(village.key)).toBe(heatBefore);
 
     // Strike and defeat the hunter
     const coinsBefore = g.inv.count('coin');
@@ -245,25 +274,28 @@ describe('Pursuit, tactical combat, rewards, bounty payoff, and persistence', ()
     expect(g.progress.xp + g.progress.level * 1e9).toBeGreaterThan(xpBefore);
   });
 
-  it('re-tracks fleeing players across regions and lets them clear everything with payBounty or arrest', () => {
+  it('marches far-away hunters overland without pop-spawn teleports and lets them clear everything with payBounty or arrest', () => {
     const g = newGame(30);
     const village = villageOf(g);
     goTo(g, village.x + 0.5, village.z + 0.5);
-    g.law.offend(village, 2, 'damage');
+    g.law.addBountyTiles(8, village, 'damage');
+    expect(g.law.bountyLevel).toBe(2);
     const hunter = g.mercenaries.dispatchHunter('guild');
     expect(hunter).toBeTruthy();
 
-    // Move player far beyond RETRACK_DIST and tick past RETRACK_DELAY
-    goTo(g, hunter.x + RETRACK_DIST + 40, hunter.z);
-    g.mercenaries.tick(RETRACK_DELAY + 0.5);
-    expect(Math.hypot(hunter.x - g.player.x, hunter.z - g.player.z)).toBeLessThan(70);
+    // Far-away hunter starts well beyond OVERLAND_APPROACH_DIST and physically moves closer over ticks (never teleports!)
+    const startDist = Math.hypot(hunter.x - g.player.x, hunter.z - g.player.z);
+    expect(startDist).toBeGreaterThan(OVERLAND_APPROACH_DIST);
+    g.mercenaries.tick(2.0);
+    const afterDist = Math.hypot(hunter.x - g.player.x, hunter.z - g.player.z);
+    expect(afterDist).toBeLessThan(startDist);
+    expect(afterDist).toBeGreaterThan(OVERLAND_APPROACH_DIST - 10);
 
-    // Save & restore preserves active hunters (both re-tracked hunter + 2nd dispatched for bounty 2) and wanted state
+    // Save & restore preserves active hunters, roster world state, and 4-tile bounty state
     const snapshot = JSON.parse(JSON.stringify(g.serialize()));
     const restored = new Game(snapshot);
     expect(restored.law.bountyLevel).toBe(2);
-    expect(restored.law.heat(village.key)).toBe(2);
-    expect(restored.mercenaries.active.length).toBe(2);
+    expect(restored.law.bountyTiles).toBe(8);
     expect(restored.mercenaries.active.some((h) => h.id === hunter.id)).toBe(true);
 
     // Remote payoff outside Velaris is blocked: player must travel to the City of Velaris!
@@ -275,6 +307,7 @@ describe('Pursuit, tactical combat, rewards, bounty payoff, and persistence', ()
     goTo(restored, restored.gen.exileCity.x, restored.gen.exileCity.z);
     expect(restored.law.payBounty()).toBe(true);
     expect(restored.law.bountyLevel).toBe(0);
+    expect(restored.law.bountyTiles).toBe(0);
     expect(restored.mercenaries.active.length).toBe(0);
 
     // Arrest while seen by a hunter collects available coins and ends the hunt
@@ -285,6 +318,32 @@ describe('Pursuit, tactical combat, rewards, bounty payoff, and persistence', ()
     expect(g.law.bountyLevel).toBe(0);
     expect(g.mercenaries.active.length).toBe(0);
     expect(g.inv.count('coin')).toBe(0);
+  });
+
+  it('scatters all 100 mercenaries across the globe where they hunt wild creatures and level up', () => {
+    const g = newGame(25);
+    // All 100 mercenaries start scattered across the globe away from starter spawn
+    expect(g.mercenaries.roster.every((h) => Math.hypot(h.x - g.player.x, h.z - g.player.z) > 150)).toBe(true);
+
+    // Bring one roaming Tier 9 mercenary into an open field beside a wild creature
+    const roamer = g.mercenaries.roster.find((h) => h.tier === 9);
+    const startLv = roamer.lv;
+    roamer.x = roamer.homeX = g.player.x + 30;
+    roamer.z = roamer.homeZ = g.player.z;
+    roamer.y = g.ground(roamer.x, roamer.z);
+    const beast = g.spawnEnemy(roamer.x + 1.2, roamer.z, 'gloomling');
+    beast.hp = 1;
+    roamer.cool = 0;
+
+    g.mercenaries.tick(0.2);
+    expect(g.enemies.includes(beast)).toBe(false);
+    expect(roamer.creatureKills).toBeGreaterThanOrEqual(1);
+
+    // Award enough creature XP to verify dynamic hunter level-up and stat growth
+    const hpBefore = roamer.maxHp;
+    expect(g.mercenaries.awardHunterXp(roamer, roamer.nextXp + 50)).toBe(true);
+    expect(roamer.lv).toBeGreaterThan(startLv);
+    expect(roamer.maxHp).toBeGreaterThan(hpBefore);
   });
 
   it('produces rich AC Odyssey inspection hover cards with title, armor set, skills, and traits', () => {
@@ -351,7 +410,7 @@ describe('Pursuit, tactical combat, rewards, bounty payoff, and persistence', ()
     expect(resolveMusicMood(g)).toBe('explore');
 
     // Crime raises bounty -> hunted mood while no hunter is within chase range yet
-    g.law.offend(village, 2, 'damage');
+    g.law.addBountyTiles(4, village, 'damage');
     expect(resolveMusicMood(g)).toBe('hunted');
 
     // Hunter closing within 46 tiles -> chased mood (adrenaline pursuit drums)
@@ -378,7 +437,7 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     const g = newGame(30);
     const village = villageOf(g);
     goTo(g, village.x + 0.5, village.z + 25.5);
-    g.law.offend(village, 3, 'damage');
+    g.law.addBountyTiles(12, village, 'damage');
 
     // Mount an airborne helicopter hovering 10 tiles above the ground
     const heli = { id: 'air_test', kind: 'helicopter', x: g.player.x, y: g.player.y + 10, z: g.player.z, air: true, hp: 100 };
@@ -429,12 +488,12 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     g.villagers.scan = 0;
     g.villagers.tick(0.1);
 
-    // Level 6 (BLOOD OATH): 6 hunters, 2x ransom, Trade Embargo, remote payBounty blocked
-    g.law.offend(village, 5, 'guild_crime');
-    g.law.offend(castle, 1, 'damage');
+    // Level 6 (BLOOD OATH): 24 tiles = 6 helmets -> 24 hunters, 2x ransom, Trade Embargo, remote payBounty blocked
+    g.law.addBountyTiles(24, village, 'guild_crime');
     expect(g.law.bountyLevel).toBe(EXTREME_AT);
     expect(g.law.isExtreme).toBe(true);
     expect(g.law.tierMeta.label).toBe('BLOOD OATH');
+    expect(g.mercenaries.desiredCount).toBe(24);
     expect(g.law.embargoed).toBe(true);
     expect(g.law.guildLocked).toBe(false);
     expect(g.law.exileRansom).toBe(g.law.totalFine * 2);
@@ -446,10 +505,11 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     expect(trader).toBeTruthy();
     expect(g.villagers.trade(trader, 'sell', 0)).toBe(false);
 
-    // Level 7 (CRIMSON PURGE): Guild Board Lockdown + Zero Passive Heat Decay + 3x ransom
-    g.law.offend(castle, 1, 'damage');
+    // Level 7 (CRIMSON PURGE): 28 tiles = 7 helmets -> 50 elite hunters, Guild Lockdown, Zero Decay, 3x ransom
+    g.law.addBountyTiles(4, castle, 'damage');
     expect(g.law.bountyLevel).toBe(7);
     expect(g.law.tierMeta.label).toBe('CRIMSON PURGE');
+    expect(g.mercenaries.desiredCount).toBe(50);
     expect(g.law.guildLocked).toBe(true);
     expect(g.law.decayLocked).toBe(true);
     expect(g.law.exileRansom).toBe(g.law.totalFine * 3);
@@ -460,11 +520,11 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     g.law.tick(CALM_PER_STAR * 3);
     expect(g.law.bountyLevel).toBe(7);
 
-    // Level 8 (APEX ANATHEMA): 8 hunters, 5x ransom, survives save/load round-trip
-    g.law.offend(village, 1, 'damage'); // spills into realm infamy!
+    // Level 8 (APEX ANATHEMA): 32 tiles = 8 helmets -> ALL 100 hunters across the globe, 5x ransom, survives save/load
+    g.law.addBountyTiles(4, village, 'damage');
     expect(g.law.bountyLevel).toBe(MAX_BOUNTY);
     expect(g.law.tierMeta.label).toBe('APEX ANATHEMA');
-    expect(g.mercenaries.desiredCount).toBe(8);
+    expect(g.mercenaries.desiredCount).toBe(100);
     expect(g.law.exileRansom).toBe(g.law.totalFine * 5);
 
     const saved = JSON.parse(JSON.stringify(g.serialize()));
@@ -488,11 +548,11 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     expect(upperLayers.some((l) => l?.roof && String(l.roof).startsWith('clay_'))).toBe(true);
     expect(city.cells.has('32,0')).toBe(true); // Eastern Crimson Bastion Keep across the viaduct bridge!
 
-    // Escalate to Extreme Bounty Level 8
+    // Escalate to Extreme Bounty Level 8 (32 tiles)
     const village = villageOf(g);
     const castle = castleOf(g);
-    g.law.offend(village, 5, 'guild_crime');
-    g.law.offend(castle, 3, 'damage');
+    g.law.addBountyTiles(20, village, 'guild_crime');
+    g.law.addBountyTiles(12, castle, 'damage');
     expect(g.law.bountyLevel).toBe(8);
     const hunter = g.mercenaries.dispatchHunter('guild');
     expect(hunter).toBeTruthy();
@@ -616,10 +676,10 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     expect(g.inv.count('absolution_helm')).toBe(1);
     expect(g.questlines.pardonHudLine()).toBe(null);
 
-    // Leave Velaris and rack up a Level 8 Extreme Bounty first
+    // Leave Velaris and rack up a Level 8 Extreme Bounty first (32 tiles)
     goTo(g, village.x + 0.5, village.z + 25.5);
-    g.law.offend(village, 5, 'guild_crime');
-    g.law.offend(castle, 3, 'damage');
+    g.law.addBountyTiles(20, village, 'guild_crime');
+    g.law.addBountyTiles(12, castle, 'damage');
     expect(g.law.bountyLevel).toBe(8);
     expect(g.law.isImmune).toBe(false);
 

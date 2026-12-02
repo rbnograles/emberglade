@@ -5,7 +5,7 @@ import { magicOf, inBody } from '../src/game/archery.js';
 import { RECIPES, matchRecipe, layout } from '../src/game/crafting.js';
 import { fits } from '../src/game/enhance.js';
 import { categoryOf } from '../src/ui/panels.js';
-import { INVOCATIONS, RANK_ARTS, NODE, MOD_LIMITS, SKILL_SLOTS, describe as describeNode } from '../src/game/skilltree.js';
+import { INVOCATIONS, ELEMENTALS, RANK_ARTS, NODE, MOD_LIMITS, SKILL_SLOTS, skillElement, describe as describeNode } from '../src/game/skilltree.js';
 import { Progress } from '../src/game/progress.js';
 import { SKILL_KEYS } from '../src/ui/skillbar.js';
 import { DEFAULT_KEYS } from '../src/settings.js';
@@ -14,6 +14,10 @@ import { WEAK_TAKES } from '../src/game/actives.js';
 import { levelOf } from '../src/game/mythics.js';
 import { skillShape } from '../src/render/skillaim.js';
 import { RANK_WEAPONS, rankWeapons } from '../src/game/guild.js';
+import { buildModels, buildItemModels } from '../src/render/models.js';
+import { PlayerModel, FirstPersonItem, heldGripKind } from '../src/render/characters.js';
+import * as firstPersonMod from '../src/render/firstperson.js';
+import * as THREE from 'three';
 
 const newGame = (level = 100) => {
   const g = new Game({ seed: 1 });
@@ -85,11 +89,14 @@ describe('long-range magic weapons', () => {
     g.on((type, data) => { if (type === 'lightning') bolts.push(data); });
     const s1 = g.spawnEnemy(g.player.x + 12, g.player.z + 10, 'brute');
     const s2 = g.spawnEnemy(g.player.x + 14, g.player.z + 10, 'brute');
-    const s2Hp = s2.hp;
+    const s3 = g.spawnEnemy(g.player.x + 12, g.player.z + 12, 'brute');
+    const s2Hp = s2.hp, s3Hp = s3.hp;
     expect(g.castWeapon({ x: s1.x, y: s1.y + 0.8, z: s1.z })).toBeTruthy();
-    run(g, 0.6);
-    expect(bolts.length).toBeGreaterThanOrEqual(1);
+    run(g, 0.9);
+    expect(bolts.length).toBeGreaterThanOrEqual(2);
+    expect(g.actives.zones.some((z) => z.look === 'thunder')).toBe(true);
     expect(s2.hp).toBeLessThan(s2Hp);
+    expect(s3.hp).toBeLessThan(s3Hp);
   });
 
   it('refuses to cast when mana is too low', () => {
@@ -101,32 +108,57 @@ describe('long-range magic weapons', () => {
   });
 });
 
-describe('invocation skills: Haki, Thunder Call, Meteor Call, Gravity Crush', () => {
-  it('defines valid invocation nodes that can be learned and described cleanly', () => {
+describe('invocation questline skills and Elemental & Space branch', () => {
+  it('defines questline-gated Haki/anime invocations and moved Elemental & Space skills', () => {
     expect(INVOCATIONS.map((n) => n.id)).toEqual([
+      'observation_haki',
       'armament_haki',
       'conquerors_haki',
-      'thunder_call',
-      'meteor_call',
-      'gravity_crush',
-      'earthsplitter',
-      'dragon_breath',
-      'blizzard',
-      'meteor_fall',
+      'flash_step',
+      'dimensional_cleave',
+      'divine_departure',
     ]);
-    for (const node of INVOCATIONS) {
+    expect(ELEMENTALS.map((n) => n.id)).toEqual([
+      'thunder_call',
+      'earthsplitter',
+      'meteor_call',
+      'dragon_breath',
+      'spatial_warp',
+      'gravity_crush',
+      'blizzard',
+      'black_hole',
+      'meteor_fall',
+      'cosmic_rift',
+    ]);
+    for (const node of [...INVOCATIONS, ...ELEMENTALS]) {
       expect(NODE[node.id]).toBe(node);
       for (let r = 1; r <= node.ranks; r++) {
         expect(describeNode(node, r), node.id).not.toMatch(/undefined|NaN|\{|\}/);
       }
     }
+    expect(skillElement('black_hole')).toBe('space');
+    expect(skillElement('spatial_warp')).toBe('space');
+    expect(skillElement('cosmic_rift')).toBe('space');
+    expect(skillElement('gravity_crush')).toBe('space');
   });
 
-  it('activates Armament Haki buff and Conqueror\'s Haki 20-200 tile fear + damage aura', () => {
-    const g = newGame(30);
-    expect(g.learnSkill('armament_haki')).toBe(true);
-    for (let r = 0; r < 6; r++) expect(g.learnSkill('conquerors_haki')).toBe(true);
-    expect(NODE.conquerors_haki.active.radius).toEqual([20, 30, 50, 70, 100, 200]);
+  it('gates Invocations behind Path of the Unbound Will questline and unlocks Rank 1 free on claim', () => {
+    const g = newGame(60);
+    expect(g.progress.blocker('observation_haki')).toMatch(/Unbound Will/);
+    expect(g.learnSkill('armament_haki')).toBe(false);
+
+    // Complete Step 1 via Path of the Unbound Will questline (defeat 15 enemies) and verify claim unlocks observation_haki
+    for (let i = 0; i < 15; i++) g.questlines.slain({ kind: 'gloomling' });
+    expect(g.questlines.ready('invocations')).toBe(true);
+    expect(g.questlines.claim('invocations')).toBe(true);
+    expect(g.progress.has('observation_haki')).toBe(true);
+
+    g.progress.setUnlockedInvocations(INVOCATIONS.map((n) => n.id));
+    expect(g.progress.blocker('observation_haki')).toBe('');
+    expect(g.progress.has('observation_haki')).toBe(true);
+    expect(g.progress.has('armament_haki')).toBe(true);
+    expect(g.progress.has('conquerors_haki')).toBe(true);
+    expect(g.progress.has('flash_step')).toBe(true);
 
     const baseDamage = g.damageScale;
     expect(g.actives.cast('armament_haki')).toBe(true);
@@ -137,21 +169,23 @@ describe('invocation skills: Haki, Thunder Call, Meteor Call, Gravity Crush', ()
     foe.hp = 10000;
     const hpBefore = foe.hp;
     const distBefore = Math.hypot(foe.x - g.player.x, foe.z - g.player.z);
-    // a brute (level 10) against a will of 21 (level 12, rank 6) is one that flees
+    for (let r = 1; r < 6; r++) expect(g.learnSkill('conquerors_haki')).toBe(true);
+    expect(NODE.conquerors_haki.active.radius).toEqual([20, 30, 50, 70, 100, 200]);
     g.progress.level = 12;
     expect(g.actives.cast('conquerors_haki')).toBe(true);
     run(g, 1.0);
     expect(foe.hp).toBeLessThan(hpBefore);
     expect(foe.fear).toBeGreaterThan(0);
-    const distAfter = Math.hypot(foe.x - g.player.x, foe.z - g.player.z);
-    expect(distAfter).toBeGreaterThan(distBefore);
+    expect(Math.hypot(foe.x - g.player.x, foe.z - g.player.z)).toBeGreaterThan(distBefore);
   });
 
-  it('casts Thunder Call, Meteor Call, and Gravity Crush zones', () => {
-    const g = newGame(80);
+  it('casts Elemental & Space skills including Black Hole terrain devouring and Spatial Warp teleportation', () => {
+    const g = newGame(100);
     expect(g.learnSkill('thunder_call')).toBe(true);
     expect(g.learnSkill('meteor_call')).toBe(true);
     expect(g.learnSkill('gravity_crush')).toBe(true);
+    expect(g.learnSkill('spatial_warp')).toBe(true);
+    expect(g.learnSkill('black_hole')).toBe(true);
 
     const foe = g.spawnEnemy(g.player.x + 10, g.player.z, 'brute');
     const lightning = [];
@@ -177,6 +211,161 @@ describe('invocation skills: Haki, Thunder Call, Meteor Call, Gravity Crush', ()
     run(g, 0.5);
     expect(farFoe.hp).toBeLessThan(hp3);
     expect(farFoe.slow).toBeGreaterThan(0);
+
+    // Spatial Warp teleports player to aimed spot and damages enemies on arrival
+    g.player.mana = g.maxMana;
+    const warpTarget = g.spawnEnemy(g.player.x + 8, g.player.z, 'brute');
+    const hpWarp = warpTarget.hp;
+    expect(g.actives.cast('spatial_warp', { x: warpTarget.x, z: warpTarget.z })).toBe(true);
+    expect(Math.hypot(g.player.x - warpTarget.x, g.player.z - warpTarget.z)).toBeLessThan(2);
+    expect(warpTarget.hp).toBeLessThan(hpWarp);
+
+    // Black Hole pulls nearby foes inward + downward into the sinking earth and devours foliage & terrain
+    g.player.mana = g.maxMana;
+    const tx = Math.floor(g.player.x + 8), tz = Math.floor(g.player.z);
+    g.world.set(tx, tz, { t: 'tree_oak' });
+    g.gen.settlementAt = () => null;
+    g.gen.campAt = () => false;
+    g.gen.exileCityAt = () => null;
+    g.gen.twelveAt = () => null;
+    g.gen.dungeonAt = () => null;
+    const hBefore = g.gen.tile(tx, tz).h;
+    const bhFoe = g.spawnEnemy(tx + 2.5, tz + 0.5, 'brute');
+    bhFoe.y = hBefore + 5; // start airborne to verify vertical gravity pull
+    const bhHp = bhFoe.hp;
+    const bhDistBefore = Math.hypot(bhFoe.x - (tx + 0.5), bhFoe.z - (tz + 0.5));
+    expect(g.actives.cast('black_hole', { x: tx + 0.5, y: hBefore, z: tz + 0.5 })).toBe(true);
+    const bhZone = g.actives.zones.find((z) => z.devour);
+    expect(bhZone).toBeTruthy();
+    const startR = bhZone.r, startGrowth = bhZone.growth;
+    expect(startGrowth).toBeLessThan(0.5);
+    expect(startR).toBeLessThan(bhZone.maxR);
+    expect(bhZone.y).toBeGreaterThan(hBefore); // phase 1: floats above impact while growing
+    expect(bhZone.sink).toBe(0);
+
+    run(g, 1.0); // still growing smoothly while floating
+    const midR = bhZone.r;
+    expect(midR).toBeGreaterThan(startR);
+
+    run(g, 1.4); // crosses half-life -> reaches large size and begins descending downward into the earth
+    expect(bhZone.r).toBeGreaterThan(midR);
+    expect(bhZone.sink).toBeGreaterThan(0);
+    expect(bhZone.y).toBeLessThan(bhZone.floatY);
+    expect(g.world.get(tx, tz)).toBe(null);
+    expect(g.gen.tile(tx, tz).h).toBeLessThan(hBefore);
+    expect(bhFoe.y).toBeLessThan(hBefore + 4);
+    expect(Math.hypot(bhFoe.x - (tx + 0.5), bhFoe.z - (tz + 0.5))).toBeLessThan(bhDistBefore);
+    expect(bhFoe.hp).toBeLessThan(bhHp);
+  });
+
+  it('casts 2-part S-Rank Hero Descent: leap shatters ground, pauses above to adjust aim, then slams crater & stun', () => {
+    const g = newGame(500);
+    g.guild.rank = 'S';
+    expect(g.progress.has('s_hero_descent')).toBe(true);
+    g.gen.settlementAt = () => null;
+    g.gen.campAt = () => false;
+    g.gen.exileCityAt = () => null;
+    g.gen.twelveAt = () => null;
+    g.gen.dungeonAt = () => null;
+
+    const launchX = Math.floor(g.player.x), launchZ = Math.floor(g.player.z);
+    const takeoffHBefore = g.gen.tile(launchX, launchZ).h;
+    const initialAim = { x: g.player.x + 6, z: g.player.z };
+    const leaps = [];
+    const impacts = [];
+    g.on((type, d) => {
+      if (type === 'herodescentleap') leaps.push(d);
+      if (type === 'herodescent') impacts.push(d);
+    });
+
+    // Part 1: Leap shatters takeoff earth and rises into aerial hover pause
+    expect(g.actives.cast('s_hero_descent', initialAim)).toBe(true);
+    expect(leaps.length).toBe(1);
+    expect(g.gen.tile(launchX, launchZ).h).toBeLessThan(takeoffHBefore);
+    expect(g.actives.descent.phase).toBe('leap');
+    expect(g.actives.immune).toBe(true);
+
+    run(g, 0.45);
+    expect(g.actives.descent?.phase).toBe('hover');
+    expect(g.player.y).toBeGreaterThan(takeoffHBefore + 14);
+
+    // Part 2: Spawn enemy at adjusted target, adjust aim while paused above, confirm plunge!
+    const foe = g.spawnEnemy(g.player.x + 10, g.player.z + 4, 'brute');
+    foe.hp = 5000;
+    const adjX = foe.x, adjZ = foe.z;
+    const landingHBefore = g.gen.tile(Math.floor(adjX), Math.floor(adjZ)).h;
+    expect(g.actives.confirmHeroDescent({ x: adjX, z: adjZ })).toBe(true);
+    expect(g.actives.descent.phase).toBe('plunge');
+
+    run(g, 0.45);
+    expect(g.actives.descent).toBe(null);
+    expect(impacts.length).toBe(1);
+    expect(Math.hypot(g.player.x - adjX, g.player.z - adjZ)).toBeLessThan(0.5);
+    expect(foe.hp).toBeLessThan(5000);
+    expect(foe.stun).toBeGreaterThan(0);
+    expect(g.gen.tile(Math.floor(adjX), Math.floor(adjZ)).h).toBeLessThanOrEqual(landingHBefore);
+  });
+
+  it('allows all attacks to destroy walls, pillars, doors, craftables, roofs, floors, and player houses', () => {
+    const g = newGame(200);
+    g.learnSkill('black_hole');
+    g.player.mana = g.maxMana;
+    const vx = Math.floor(g.player.x + 3), vz = Math.floor(g.player.z);
+    const px = Math.floor(g.player.x - 3), pz = Math.floor(g.player.z);
+
+    // Native wall + roof on (vx, vz), settlement placed pier/door/chimney nearby, and player house + craftables on (px, pz)
+    g.world.set(vx, vz, { t: 'wood_wall' });
+    g.gen.roofAt = (x, z) => (x === vx && z === vz ? 'thatch' : null);
+    g.world.set(vx + 1, vz, { t: 'stone_pier', placed: true });
+    g.world.setAt(vx + 1, vz, 1, { t: 'stone_wall', placed: true });
+    g.world.set(vx + 2, vz, { t: 'door', placed: true });
+
+    g.world.set(px, pz, { t: 'wood_wall', placed: true });
+    g.world.setRoof(px, pz, 'thatch', 0);
+    g.playerRoofs.add(`${px},${pz},0`);
+    g.world.setFloor(px, pz, 'wood', 1);
+    g.playerFloors.add(`${px},${pz},1`);
+    g.world.set(px - 1, pz, { t: 'workbench', placed: true });
+    g.world.set(px, pz - 1, { t: 'bed', placed: true });
+    g.player.bed = { x: px, z: pz - 1, l: 0 };
+
+    // Protected fixtures remain immune (filled chest + lostbag + fixed prop)
+    g.world.set(px + 1, pz, { t: 'chest', placed: true, items: [{ id: 'wood', n: 2 }] });
+    g.world.set(px, pz + 1, { t: 'stone_wall', placed: true, fixed: true });
+
+    // Weapon primary swing breaks native wall and player-built door/craftable without needing a tool
+    g.inv.slots[0] = { id: 'iron_sword', n: 1, d: ITEMS.iron_sword.uses };
+    g.selected = 0;
+    g.primary(vx, vz);
+    g.primary(vx + 2, vz);
+    expect(g.world.get(vx, vz)).toBe(null);
+    expect(g.world.get(vx + 2, vz)).toBe(null);
+
+    // Skill AoE explosion destroys settlement placed pier/chimney & roof
+    g.actives.explode(vx + 1.5, vz + 0.5, 2.5, 80, 0, 'fire');
+    expect(g.world.get(vx + 1, vz)).toBe(null);
+    expect(g.world.getAt(vx + 1, vz, 1)).toBe(null);
+    expect(g.world.getRoof(vx, vz, 0)).toBe(null);
+
+    // AoE / Black Hole attack destroys player-built house walls, roof, upper floor, workbench, and bed
+    const hits = [];
+    g.on((type, d) => { if (type === 'hit') hits.push(d); });
+    g.actives.explode(px + 0.5, pz + 0.5, 3, 80, 0, 'void');
+    expect(hits.some((h) => h.object === 'thatch')).toBe(true);
+    expect(hits.some((h) => h.object === 'wood')).toBe(true);
+    expect(hits.every((h) => typeof h.object === 'string')).toBe(true);
+    expect(g.world.get(px, pz)).toBe(null);
+    expect(g.world.getRoof(px, pz, 0)).toBe(null);
+    expect(g.world.getFloor(px, pz, 1)).toBe(null);
+    expect(g.playerRoofs.has(`${px},${pz},0`)).toBe(false);
+    expect(g.playerFloors.has(`${px},${pz},1`)).toBe(false);
+    expect(g.world.get(px - 1, pz)).toBe(null);
+    expect(g.world.get(px, pz - 1)).toBe(null);
+    expect(g.player.bed).toBe(null);
+
+    // Filled chest & fixed quest stone are still protected
+    expect(g.world.get(px + 1, pz)?.t).toBe('chest');
+    expect(g.world.get(px, pz + 1)?.t).toBe('stone_wall');
   });
 });
 
@@ -397,7 +586,8 @@ describe('area skills, and how they are aimed', () => {
     // a golem is level 10; at rank 1 the will is the caster's own level
     const aweAt = (level) => {
       const g = newGame(Math.max(20, level)), p = g.player; // enough Spirit for its mana
-      expect(g.learnSkill('conquerors_haki')).toBe(true);
+      g.progress.setUnlockedInvocations(['conquerors_haki']);
+      expect(g.progress.has('conquerors_haki')).toBe(true);
       g.progress.level = level;
       const e = g.spawnEnemy(p.x + 5, p.z, 'golem'), hp = e.hp;
       const said = [];
@@ -449,14 +639,16 @@ describe('area skills, and how they are aimed', () => {
 
   it('kills the far weaker wild animals with Conqueror\'s Haki, and never simply fells a great creature', () => {
     const g = newGame(40), p = g.player;
-    expect(g.learnSkill('conquerors_haki')).toBe(true);
+    g.progress.setUnlockedInvocations(['conquerors_haki']);
+    expect(g.progress.has('conquerors_haki')).toBe(true);
     const deer = g.wildlife.spawn('deer', p.x + 5, p.z);
     expect(g.actives.cast('conquerors_haki')).toBe(true);
     g.actives.tickZones(0.01);
     expect(g.wildlife.list).not.toContain(deer);
 
     const big = newGame(1000);
-    for (let r = 0; r < 6; r++) expect(big.learnSkill('conquerors_haki')).toBe(true);
+    big.progress.setUnlockedInvocations(['conquerors_haki']);
+    for (let r = 1; r < 6; r++) expect(big.learnSkill('conquerors_haki')).toBe(true);
     const kind = Object.keys(ENEMY_KINDS).find((k) => ENEMY_KINDS[k].tier === 'legendary' && !ENEMY_KINDS[k].sea && levelOf(k, 'legendary') < 170);
     const giant = big.spawnEnemy(big.player.x + 10, big.player.z, kind);
     expect(big.actives.cast('conquerors_haki')).toBe(true);
@@ -465,18 +657,90 @@ describe('area skills, and how they are aimed', () => {
     expect(giant.stun).toBeGreaterThan(0);
   });
 
-  it('lets area skills strike villagers of a lower level than the player, and no others', () => {
-    const g = newGame(30), p = g.player;
-    const low = { id: 'test:low', name: 'Ada', village: 'Testby', x: p.x + 3, z: p.z, hp: 10 };
-    const high = { id: 'test:high', name: 'Bran', village: 'Testby', x: p.x - 3, z: p.z, hp: 10, lv: 60 };
-    g.villagers.list.push(low, high);
-    expect(g.arrowTargets().some((b) => b.soldier === low)).toBe(false);
+  it('affects all NPCs (villagers, soldiers, knights, kings) with skills & Black Holes and triggers settlement hostility', () => {
+    const g = newGame(20), p = g.player;
+    g.actives.flashImmune = 5; // Keep the Lv 20 caster standing while angry knights & kings strike back
+    const castle = g.gen.settlementsNear(0, 0, 4000).find((s) => s.kind === 'castle');
+    expect(castle).toBeTruthy();
+    Object.assign(p, { x: castle.x + 0.5, z: castle.z + 6.5, y: g.ground(castle.x + 0.5, castle.z + 6.5), mana: g.maxMana });
+    g.villagers.scan = 0;
+    g.villagers.tick(0.1);
+
+    const king = g.villagers.list.find((v) => v.castle === castle.key && v.rank === 'king');
+    const knight = g.villagers.list.find((v) => v.castle === castle.key && v.rank === 'knight');
+    const low = { id: 'test:low', name: 'Ada', village: 'Testby', x: p.x + 2, z: p.z, home: { x: p.x + 2, z: p.z }, hp: 20, maxHp: 20 };
+    const calmHesper = { id: 'test:hesper', name: 'Hesper', calm: true, x: p.x + 2, z: p.z, home: { x: p.x + 2, z: p.z }, hp: 50, maxHp: 50 };
+    const allyGuard = { id: 'test:ally', name: 'Ally', commanded: true, x: p.x + 2, z: p.z, home: { x: p.x + 2, z: p.z }, hp: 50, maxHp: 50 };
+    g.villagers.list.push(low, calmHesper, allyGuard);
+    expect(king).toBeTruthy();
+    expect(knight).toBeTruthy();
+
+    // Bring king & high-level knight into Black Hole range right beside the player
+    Object.assign(king, { x: p.x + 2.5, z: p.z + 1.0, home: { x: p.x + 2.5, z: p.z + 1.0 }, y: g.ground(p.x + 2.5, p.z + 1.0) });
+    Object.assign(knight, { x: p.x + 1.0, z: p.z + 2.0, home: { x: p.x + 1.0, z: p.z + 2.0 }, y: g.ground(p.x + 1.0, p.z + 2.0) });
+    const kingHp = king.hp, knightHp = knight.hp;
+
     const area = g.areaTargets();
     expect(area.some((b) => b.soldier === low)).toBe(true);
-    expect(area.some((b) => b.soldier === high)).toBe(false);
-    g.actives.explode(p.x, p.z, 5, 4, 0, 'fire');
-    expect(low.hp).toBeLessThan(10);
-    expect(high.hp).toBe(10);
+    expect(area.some((b) => b.soldier === king)).toBe(true);
+    expect(area.some((b) => b.soldier === knight)).toBe(true);
+    expect(area.some((b) => b.soldier === calmHesper)).toBe(false);
+    expect(area.some((b) => b.soldier === allyGuard)).toBe(false);
+
+    // Black Hole pull + devour hits villager, knight, and king regardless of level & triggers castle hostility
+    g.inv.slots[0] = { id: 'blackhole_staff', n: 1, d: ITEMS.blackhole_staff.uses };
+    g.selected = 0;
+    expect(g.castWeapon({ x: p.x + 1.5, y: p.y + 0.8, z: p.z + 0.5 })).toBeTruthy();
+    run(g, 0.9);
+    expect(low.hp).toBeLessThan(20);
+    expect(king.hp).toBeLessThan(kingHp);
+    expect(knight.hp).toBeLessThan(knightHp);
+    expect(calmHesper.hp).toBe(50);
+    expect(allyGuard.hp).toBe(50);
+    expect(king.angry).toBeGreaterThan(0);
+    expect(knight.angry).toBeGreaterThan(0);
+    expect(g.law.heat(castle.key)).toBeGreaterThanOrEqual(1);
+    expect(g.law.hostile(knight)).toBe(true);
+  });
+
+  it('defines blackhole_staff and new Elemental & Space staves with recipes, voxel models, and staff tip auras', () => {
+    const staffIds = ['earthshaker_staff', 'verdant_staff', 'nebula_staff', 'cosmos_staff', 'blackhole_staff'];
+    const items = buildItemModels(buildModels());
+    const player = new PlayerModel(undefined, items);
+    const cam = new THREE.PerspectiveCamera();
+    const fp = new firstPersonMod.FirstPersonItem(cam, items);
+
+    for (const id of staffIds) {
+      expect(ITEMS[id]?.magic, id).toBeTruthy();
+      expect(heldGripKind(ITEMS[id])).toBe('staff');
+      const recipe = RECIPES.find((r) => r.out === id);
+      expect(recipe, id).toBeTruthy();
+      expect(matchRecipe(layout(recipe), new Set(['workbench']))).toBe(recipe);
+      expect(items.get(id)?.nv, `voxel model for ${id}`).toBeGreaterThan(0);
+
+      player.setHeld(id, 'staff');
+      expect(player.staffAuraGroup.visible, `3rd-person aura for ${id}`).toBe(true);
+      expect(player.held.rotation.x, `tilted staff pose for ${id}`).toBeGreaterThan(0.5);
+      fp.setHeld(id, 'staff');
+      expect(fp.staffAuraGroup.visible, `1st-person aura for ${id}`).toBe(true);
+    }
+
+    // Blackhole staff carries event-horizon core and casts devouring Black Hole vortex
+    player.setHeld('blackhole_staff', 'staff');
+    expect(player.staffAuraVoid.visible).toBe(true);
+    player.setHeld('longbow', 'bow');
+    expect(player.staffAuraGroup.visible).toBe(false);
+    expect(Math.abs(player.held.rotation.z)).toBeGreaterThan(0.2);
+
+    const g = newGame(200);
+    g.inv.slots[0] = { id: 'blackhole_staff', n: 1, d: ITEMS.blackhole_staff.uses };
+    g.selected = 0;
+    const foe = g.spawnEnemy(g.player.x + 12, g.player.z, 'brute');
+    const hpBefore = foe.hp;
+    expect(g.castWeapon({ x: foe.x, y: foe.y + 0.8, z: foe.z })).toBeTruthy();
+    run(g, 0.8);
+    expect(foe.hp).toBeLessThan(hpBefore);
+    fp.dispose();
   });
 
   it('keeps Armament Haki within the damage-taken limit it can reach', () => {

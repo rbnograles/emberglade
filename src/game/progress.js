@@ -50,7 +50,8 @@ export const limitMod = (key, value, lifted = false) => {
 export class Progress {
   // arts: the EX arts are held from the start (a save at guild rank EX), so that the stat caps Limitless
   // raises are in force before the saved stats are held to them.
-  constructor(saved = {}, { arts = false, guildRank = null } = {}) {
+  constructor(saved = {}, { arts = false, guildRank = null, dev = false } = {}) {
+    this.dev = !!dev;
     this.level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(saved.level ?? 1) || 1));
     this.xp = Math.max(0, saved.xp ?? 0);
     // ranks held: a save from before ranks lists the ids it has, each at rank one
@@ -65,6 +66,9 @@ export class Progress {
     this.arts = !!arts || this.guildRank === 'EX'; // the EX arts are held: the guild rank is EX (see grant)
     // Questline-unlocked Relic Arts (synced by Questlines, also accepted from saved state)
     this.questArts = new Set(Array.isArray(saved.questArts) ? saved.questArts.filter((id) => NODE[id]?.questArt) : []);
+    // Questline-unlocked Haki & Anime Invocations (preserves any Invocation already learned in legacy saves)
+    this.unlockedInvocations = new Set(Array.isArray(saved.unlockedInvocations) ? saved.unlockedInvocations.filter((id) => NODE[id]?.invocationQuest) : []);
+    for (const id of this.ranks.keys()) if (NODE[id]?.invocationQuest) this.unlockedInvocations.add(id);
     // stat points a class starts with, on top of the one earned at every level
     this.bonus = Math.max(0, Math.min(10, Math.floor(saved.bonus ?? 0)));
     // permanent bonus stat & skill points earned from Progression Questlines
@@ -82,7 +86,7 @@ export class Progress {
     return {
       level: this.level, xp: this.xp, stats: this.stats, skills: Object.fromEntries(this.ranks),
       bonus: this.bonus, questStatPoints: this.questStatPoints, questSkillPoints: this.questSkillPoints,
-      questArts: [...this.questArts], bar: this.bar,
+      questArts: [...this.questArts], unlockedInvocations: [...this.unlockedInvocations], bar: this.bar,
     };
   }
 
@@ -104,6 +108,30 @@ export class Progress {
    */
   setQuestArts(ids) {
     this.questArts = new Set([...(ids ?? [])].filter((id) => NODE[id]?.questArt));
+    this._mods = null;
+  }
+
+  /**
+   * Synchronizes questline-unlocked Invocations (Haki & sovereign anime arts) and grants Rank 1 free.
+   *
+   * How: Replaces `this.unlockedInvocations` with valid `NODE[id]?.invocationQuest` entries, ensures
+   * each unlocked Invocation holds at least Rank 1 in `this.ranks`, and invalidates cached `_mods`.
+   * Why: Makes Haki and sovereign anime Invocations earned directly through the Path of the Unbound Will
+   * questline while still allowing players to spend skill points to rank them further.
+   * Benefits:
+   * - Unlocked Invocations become immediately castable at Rank 1 without charging extra skill points.
+   * - Preserves higher ranks already invested by the player.
+   *
+   * @param {Iterable<string>} ids - Unlocked invocation node ids.
+   * @returns {void}
+   */
+  setUnlockedInvocations(ids) {
+    const prev = this.unlockedInvocations;
+    this.unlockedInvocations = new Set([...(ids ?? [])].filter((id) => NODE[id]?.invocationQuest));
+    for (const id of prev) if (this.ranks.has(id)) this.unlockedInvocations.add(id);
+    for (const id of this.unlockedInvocations) {
+      if (!this.ranks.has(id)) this.ranks.set(id, 1);
+    }
     this._mods = null;
   }
 
@@ -165,7 +193,15 @@ export class Progress {
   get lifted() { return !!this.mods.limitless; }
   mod(key) { return limitMod(key, this.mods[key] ?? 0, this.lifted); }
 
-  get spentSkill() { let sum = 0; for (const [id, r] of this.ranks) sum += NODE[id].cost * r; return sum; }
+  get spentSkill() {
+    let sum = 0;
+    for (const [id, r] of this.ranks) {
+      const node = NODE[id];
+      const free = node?.invocationQuest && this.unlockedInvocations.has(id) ? 1 : 0;
+      sum += node.cost * Math.max(0, r - free);
+    }
+    return sum;
+  }
   get skillPoints() { return this.level + this.questSkillPoints - this.spentSkill; }
 
   // The tier below in the same branch has at least one rank learned (tier I needs nothing).
@@ -182,6 +218,9 @@ export class Progress {
     if (node.granted) {
       const need = node.grantedRank ?? 'EX';
       return this.hasGuildRank(need) ? 'Granted' : `Granted at guild rank ${need}`;
+    }
+    if (node.invocationQuest && !this.unlockedInvocations.has(id) && !this.dev) {
+      return `Unlock via ${node.questPath ?? 'Path of the Unbound Will'}`;
     }
     if (this.rank(id) >= node.ranks) return 'Mastered';
     if (this.level < node.level) return `Opens at level ${node.level}`;
@@ -335,8 +374,9 @@ export class Progress {
   // the caps the tree gave come back as stat points.
   reset() {
     this.ranks.clear();
+    for (const id of this.unlockedInvocations) if (NODE[id]?.invocationQuest) this.ranks.set(id, 1);
     this._mods = null;
-    this.bar.forEach((id, i) => { if (!NODE[id]?.granted) this.bar[i] = null; });
+    this.bar.forEach((id, i) => { if (!NODE[id]?.granted && !(NODE[id]?.invocationQuest && this.unlockedInvocations.has(id))) this.bar[i] = null; });
     for (const id of Object.keys(this.stats)) this.stats[id] = Math.min(this.stats[id], this.cap(id));
     // the points Transcend gave go too: take them back from the fullest stats
     while (this.statPoints < 0) {

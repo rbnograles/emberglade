@@ -23,7 +23,7 @@ describe('region level caps and soft XP taper', () => {
       expect(regionBandText(biome)).toBe(`Lv ${reg.min}–${reg.cap}`);
       prevCap = reg.cap;
     }
-    expect(regionCap('meadow')).toBe(50);
+    expect(regionCap('meadow')).toBe(35);
     expect(regionCap('volcano')).toBe(940);
   });
 
@@ -75,10 +75,10 @@ describe('region level caps and soft XP taper', () => {
 });
 
 describe('parallel progression questlines and Relic Arts', () => {
-  it('provides 8 parallel questlines totaling 48 steps and persists progress across saves', { timeout: 60000 }, () => {
-    expect(QUESTLINES.length).toBe(8);
+  it('provides 9 parallel questlines totaling 54 steps and persists progress across saves', { timeout: 60000 }, () => {
+    expect(QUESTLINES.length).toBe(9);
     const g = new Game(null, { seed: 3, mode: 'story' });
-    expect(g.questlines.summary).toEqual({ done: 0, total: 48 });
+    expect(g.questlines.summary).toEqual({ done: 0, total: 54 });
     expect(g.questlines.hudLine()).toBeTruthy();
 
     // Pin Path of the Beast Hunter and defeat creatures to complete milestones
@@ -187,12 +187,12 @@ describe('craftable OP Relic Tools and Mythic Apex Weapons', () => {
     const g = new Game(null, { seed: 6, mode: 'story' });
     g.inv.slots[0] = { id: 'titan_crusher', n: 1, d: ITEMS.titan_crusher.uses };
     g.selected = 0;
-    const boss = g.spawnEnemy(g.player.x + 1.5, g.player.z, 'cockatrice');
+    const boss = g.spawnEnemy(g.player.x + 1.5, g.player.z, 'peryton');
     const mob = g.spawnEnemy(g.player.x + 2.5, g.player.z + 0.5, 'gloomling');
     const bossHp = boss.hp, mobHp = mob.hp;
     g.attack(boss);
     expect(boss.hp).toBeLessThan(bossHp - ITEMS.titan_crusher.weapon * 1.5);
-    expect(boss.stun).toBeCloseTo(0.24, 2); // great creatures reduce stagger to 20% of weapon's 1.2s stun
+    expect(boss.stun).toBeCloseTo(ITEMS.titan_crusher.stun * 0.2, 2); // great creatures reduce stagger to 20% of weapon stun
     expect(mob.hp).toBeLessThan(mobHp); // built-in cleave hit neighbor
   });
 });

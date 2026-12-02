@@ -14,7 +14,7 @@ export const UNBROKEN_EVERY = 60; // seconds between two saves by Unbroken (an E
 const DASH_TIME = 0.2; // seconds a dash takes
 const BURN_SHARE = 0.15; // a skill's fire burns for this share of its hit, every second
 // the kinds of active that strike what they reach (the rest heal, guard, or move the player)
-export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone']);
+export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent']);
 const STRIKE_SPOT = 0.65; // the share of Meteor Call's meteors that come down on a creature in the circle
 export const METEOR_FALL = 0.45; // seconds one of Meteor Call's meteors is seen falling before it lands
 // Conqueror's Haki. Its will is the caster's level, and WILL_PER_RANK more of it for every rank past the
@@ -42,6 +42,8 @@ export class Actives {
     this.ward = null; // { left, t }
     this.phoenix = null; // { t, rise }
     this.dash = null; // { dx, dz, t }
+    this.descent = null; // { id, sx, sy, sz, tx, ty, tz, peakY, t, riseTime, totalTime, radius, power, stun, knock, great, look }
+    this.flashImmune = 0; // brief invulnerability window after Flash Step
     this.shots = []; // skill bolts in flight: { id, x, y, z, vx, vz, left, power, radius, pierce, burn, struck, look }
     this.zones = []; // ground being struck: { id, x, z, r, t, every, wait, power, single, self, burn, ranged, look }
   }
@@ -50,7 +52,7 @@ export class Actives {
 
   // ---- what is in force ----
   buffMod(key) { return this.buffs.reduce((sum, b) => sum + (b.mods[key] ?? 0), 0); }
-  get immune() { return !!this.dash || this.buffs.some((b) => b.mods.immune); }
+  get immune() { return !!this.dash || !!this.descent || this.flashImmune > 0 || this.buffs.some((b) => b.mods.immune); }
   buffOf(id) { return this.buffs.find((b) => b.id === id) ?? null; }
 
   // ---- costs ----
@@ -101,6 +103,9 @@ export class Actives {
   // aim.person, a villager it is aimed at, whom a skill that strikes may then hit (Villagers.aimedAt).
   // Returns true when it went off.
   cast(id, aim = {}) {
+    if (this.descent && this.descent.id === id && (this.descent.phase === 'hover' || this.descent.phase === 'leap')) {
+      return this.confirmHeroDescent(aim);
+    }
     const g = this.game, why = this.blocker(id);
     if (why) {
       g.toast(why);
@@ -119,7 +124,7 @@ export class Actives {
     dx /= len;
     dz /= len;
     if (!(dx || dz)) dz = 1;
-    const at = Number.isFinite(aim.x) ? { x: aim.x, z: aim.z } : { x: p.x + dx * 6, z: p.z + dz * 6 };
+    const at = Number.isFinite(aim.x) ? { x: aim.x, y: aim.y, z: aim.z } : { x: p.x + dx * 6, z: p.z + dz * 6 };
     // a bow skill's ranged bonus joins the damage pool (see damageBonus in game.js), not multiplies it
     const power = g.skillPower * (a.ranged ? (1 + g.damageBonus('ranged')) / (1 + g.damageBonus()) : 1);
     const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r });
@@ -198,6 +203,218 @@ export class Actives {
     return true;
   }
 
+  /**
+   * Resolves a clamped ground destination `(tx, tz)` toward `at` within `maxRange`, stepping
+   * slightly back if the exact point is blocked by a solid wall or deep cliff.
+   *
+   * How: Clamps distance from `(p.x, p.z)` to `maxRange` (falling back along `(dx, dz)` when `at`
+   * is underfoot), then walks back in 0.5-tile increments if `game.blocked(x, z, 0.3)` is true.
+   * Why: Shared by `cast_warp`, `cast_flash_step`, and `cast_hero_descent` so teleportation and
+   * leap-targeting skills never strand the player inside solid rock or walls.
+   * Benefits: Zero duplicated clamping/landing safety code across three movement skills.
+   *
+   * @param {{ x: number, z: number }} p - Player position.
+   * @param {{ x: number, z: number }} at - Aimed ground coordinate.
+   * @param {number} dx - Facing X component.
+   * @param {number} dz - Facing Z component.
+   * @param {number} maxRange - Maximum range in tiles.
+   * @returns {{ x: number, z: number, y: number }} Safe landing coordinates.
+   */
+  resolveLandingSpot(p, at, dx, dz, maxRange) {
+    const g = this.game;
+    let ox = at.x - p.x, oz = at.z - p.z, dist = Math.hypot(ox, oz);
+    if (dist < 0.5) [ox, oz, dist] = [dx * 6, dz * 6, 6];
+    const far = Math.min(maxRange, dist);
+    const ux = ox / (dist || 1), uz = oz / (dist || 1);
+    for (let d = far; d >= 0.5; d -= 0.5) {
+      const cx = p.x + ux * d, cz = p.z + uz * d;
+      const cy = g.standY(cx, cz);
+      if (!g.blocked?.(cx, cz, 0.3, false, cy)) return { x: cx, z: cz, y: cy };
+    }
+    return { x: p.x, z: p.z, y: g.standY(p.x, p.z) };
+  }
+
+  /**
+   * Spatial Warp (Space teleportation): warps across space directly to the target spot,
+   * pulling nearby enemies inward with a spatial distortion burst on arrival.
+   *
+   * How: Teleports past mid-path obstacles to `resolveLandingSpot`, updates `p.x/y/z`, emits a
+   * departure/arrival `'skillburst'`, and calls `explode(..., { pull: true })`.
+   * Why: Provides a true Space-element teleport that crosses chasms/obstacles unlike Blink.
+   * Benefits: Clean tactical repositioning plus crowd-gathering spatial pull on arrival.
+   */
+  cast_warp(id, a, v, { p, dx, dz, at, power }) {
+    const g = this.game;
+    const fromX = p.x, fromZ = p.z;
+    const dest = this.resolveLandingSpot(p, at, dx, dz, v('range'));
+    if (Math.hypot(dest.x - fromX, dest.z - fromZ) < 0.6) return false;
+    g.emit('skillburst', { x: fromX, z: fromZ, r: 1.8, look: a.look ?? 'space' });
+    p.x = dest.x;
+    p.z = dest.z;
+    p.y = dest.y;
+    p.vy = 0;
+    this.flashImmune = Math.max(this.flashImmune, 0.35);
+    this.explode(p.x, p.z, a.radius ?? 4, power * v('power'), 0, a.look ?? 'space', { pull: true, stun: 0.6, great: a.great ?? 1 });
+    return true;
+  }
+
+  /**
+   * Flash Step (Shunpo): instantaneous anime teleport-slash to the target point with brief
+   * invulnerability and an arrival blade shockwave.
+   *
+   * How: Moves instantly to `resolveLandingSpot` within `v('range')`, grants `0.5s` `flashImmune`,
+   * emits a slash line trail from origin to destination, and strikes all foes within `a.radius`.
+   * Why: Fulfills the anime Shunpo / Haki teleportation strike fantasy in `INVOCATIONS`.
+   * Benefits: High-speed assassination and gap-closing tool with clean visual slash trail.
+   */
+  cast_flash_step(id, a, v, { p, dx, dz, at, power }) {
+    const g = this.game;
+    const fromX = p.x, fromZ = p.z;
+    const dest = this.resolveLandingSpot(p, at, dx, dz, v('range'));
+    const dist = Math.hypot(dest.x - fromX, dest.z - fromZ);
+    if (dist < 0.6) return false;
+    const ux = (dest.x - fromX) / dist, uz = (dest.z - fromZ) / dist;
+    g.emit('skillline', { x: fromX, z: fromZ, dx: ux, dz: uz, length: dist, width: 1.6, look: a.look ?? 'flash_step' });
+    p.x = dest.x;
+    p.z = dest.z;
+    p.y = dest.y;
+    p.vy = 0;
+    this.flashImmune = Math.max(this.flashImmune, 0.5);
+    this.explode(p.x, p.z, a.radius ?? 4, power * v('power'), 0, a.look ?? 'flash_step', { stun: a.stun ?? 0.8, great: a.great ?? 1.4 });
+    return true;
+  }
+
+  /**
+   * Hero Descent (Rank S Art): leaps sky-high toward the targeted location and crashes down,
+   * carving a crater, unleashing an aura shockwave, and stunning nearby enemies.
+   *
+   * How: Starts an invulnerable `this.descent` arc (`riseTime = 0.42s`, `diveTime = 0.36s`) that
+   * elevates the player `18` tiles above terrain before slamming onto `resolveLandingSpot` and
+   * triggering `finishHeroDescent()`.
+   * Why: Delivers the S-rank signature Hero Descent aerial slam without self-damage.
+   * Benefits: Seamless integration with `Actives.immune`, `PlayerModel.descending`, terrain cratering,
+   * and stun shockwaves.
+   */
+  /**
+   * Starts S-Rank Hero Descent (Part 1: Explosive Leap & Aerial Hover Aiming).
+   *
+   * How: Shatters the takeoff ground immediately (`carveCrater` with 0.5-day respawn `shatterAt`),
+   * blasts close takeoff foes, emits `'herodescentleap'` and `'tremor'`, and launches the caster skyward
+   * (`phase: 'leap'`) into a suspended mid-air pause (`phase: 'hover'`) where they adjust the target before plunging.
+   * Why: Turns Hero Descent into a dramatic two-part entrance: shattering the earth beneath the leap,
+   * pausing high above to adjust aim cleanly, then crashing onto the final target.
+   * Benefits: Supports interactive cursor/movement target adjustment while airborne and auto-dives if unconfirmed.
+   */
+  cast_hero_descent(id, a, v, { p, dx, dz, at, power }) {
+    const g = this.game;
+    if (this.descent) return false;
+    const range = v('range') ?? 36;
+    const dest = this.resolveLandingSpot(p, at, dx, dz, range);
+    // Part 1 Takeoff Shatter: fractures launch terrain (heals in 0.5 days like takeoff craters)
+    const takeoffY = g.standY(p.x, p.z);
+    g.carveCrater?.(p.x, p.z, 3.2, 1.1, { shatterAt: g.day + g.time + 0.5 });
+    this.explode(p.x, p.z, 3.8, power * 4.5, 0, 'hero_descent', { stun: 0.9, great: a.great ?? 2.0, shove: 6 });
+    g.emit('herodescentleap', { x: p.x, y: takeoffY, z: p.z, radius: 3.4 });
+    this.descent = {
+      id,
+      phase: 'leap',
+      sx: p.x,
+      sy: p.y,
+      sz: p.z,
+      tx: dest.x,
+      ty: dest.y,
+      tz: dest.z,
+      range,
+      dx,
+      dz,
+      peakY: Math.max(p.y, dest.y) + 18,
+      t: 0,
+      riseTime: 0.36,
+      hoverTime: 0,
+      maxHover: 4.0,
+      diveTime: 0.32,
+      diveT: 0,
+      radius: v('radius') ?? a.radius ?? 7.5,
+      power: power * v('power'),
+      stun: v('stun') ?? 3.0,
+      knock: a.knock ?? 10,
+      great: a.great ?? 2.0,
+      look: a.look ?? 'hero_descent',
+    };
+    g.soaring = false;
+    g.soarDropping = false;
+    g.emit('skillburst', { x: p.x, z: p.z, r: 3.2, look: 'hero_descent' });
+    return true;
+  }
+
+  /**
+   * Adjusts the planned landing spot of an active Hero Descent while paused in mid-air (`phase: 'hover'`).
+   *
+   * How: Clamps `aim` relative to the hover position against `d.range` via `resolveLandingSpot`.
+   * Why: Allows players to steer/refine where the S-Rank Hero Descent slam lands while hovering above.
+   * Benefits: Responsive real-time cursor targeting right before plunging down.
+   *
+   * @param {{ x?: number, z?: number }} [aim={}] - Updated world aim coordinates.
+   * @returns {boolean} True when target was updated.
+   */
+  adjustHeroDescent(aim = {}) {
+    const d = this.descent;
+    if (!d || (d.phase !== 'hover' && d.phase !== 'leap') || !Number.isFinite(aim.x) || !Number.isFinite(aim.z)) return false;
+    const p = this.game.player;
+    const dest = this.resolveLandingSpot(p, aim, d.dx, d.dz, d.range ?? 36);
+    d.tx = dest.x;
+    d.ty = dest.y;
+    d.tz = dest.z;
+    return true;
+  }
+
+  /**
+   * Confirms Part 2 of Hero Descent, plunging from the aerial hover onto the adjusted landing zone.
+   *
+   * How: Optionally updates target via `adjustHeroDescent(aim)`, snapshots the diver's current `(x, y, z)`
+   * as plunge origin, and switches `d.phase = 'plunge'` (resetting `diveT = 0`).
+   * Why: Lets the player commit the high-speed slam via Click, Space, or re-pressing the skill hotkey.
+   * Benefits: Clean two-stage cadence (Leap + Shatter -> Hover Pause -> Adjusted Slam) with zero delay.
+   *
+   * @param {{ x?: number, z?: number }} [aim={}] - Optional final aim coordinates on slam confirm.
+   * @returns {boolean} True if Hero Descent transitioned into plunge.
+   */
+  confirmHeroDescent(aim = {}) {
+    const d = this.descent;
+    if (!d) return false;
+    const p = this.game.player;
+    if (Number.isFinite(aim.x) && Number.isFinite(aim.z)) this.adjustHeroDescent(aim);
+    if (d.phase === 'plunge') return true;
+    d.sx = p.x;
+    d.sy = p.y;
+    d.sz = p.z;
+    d.phase = 'plunge';
+    d.diveT = 0;
+    return true;
+  }
+
+  /**
+   * Executes the ground impact of Hero Descent upon touchdown.
+   *
+   * How: Places player cleanly on ground, carves a crater via `game.carveCrater`, deals massive AoE
+   * shockwave damage + knockback + stun via `explode`, and emits `'herodescent'` + `'tremor'`.
+   * Why: Ensures Hero Descent's crater, shockwave, and stun fire atomically at touchdown.
+   * Benefits: Keeps `Actives.tick` concise and clean.
+   */
+  finishHeroDescent(d) {
+    const g = this.game, p = g.player;
+    p.x = d.tx;
+    p.z = d.tz;
+    g.carveCrater?.(d.tx, d.tz, Math.min(5.5, d.radius * 0.72), 2.4);
+    const groundY = g.standY(d.tx, d.tz);
+    p.y = groundY;
+    p.vy = 0;
+    this.flashImmune = Math.max(this.flashImmune, 0.3);
+    this.explode(d.tx, d.tz, d.radius, d.power, 0, d.look, { stun: d.stun, great: d.great, shove: d.knock });
+    g.emit('herodescent', { x: d.tx, y: groundY, z: d.tz, radius: d.radius, stun: d.stun });
+    g.emit('tremor', { source: 'hero_descent', x: d.tx, y: groundY, z: d.tz, radius: d.radius, intensity: 1.0 });
+  }
+
   cast_mark(id, a, v, { at }) {
     const e = this.nearest(at, a.range, true)?.enemy;
     if (!e) {
@@ -224,7 +441,7 @@ export class Actives {
   // The creature most nearly in front, within range.
   cast_strike(id, a, v, { p, dx, dz, power }) {
     let best = null, score = Infinity;
-    for (const b of this.within(p.x, p.z, a.range)) {
+    for (const b of this.within(p.x, p.z, a.range, true)) {
       const ox = b.x - p.x, oz = b.z - p.z, d = Math.hypot(ox, oz) || 0.01;
       const facing = (ox * dx + oz * dz) / d;
       if (facing < 0.3) continue;
@@ -236,6 +453,7 @@ export class Actives {
     }
     const great = best.enemy && isGreat(ENEMY_KINDS[best.enemy.kind].tier) ? a.great ?? 1 : 1;
     this.hit(best, power * v('power') * great, { kx: dx, kz: dz, shove: 8, stun: 0.6 });
+    this.game.damageNonPlayerStructures?.(p.x + dx * 2, p.z + dz * 2, 2.2, Math.max(2, power * (v('power') ?? 1) * 0.1));
     return true;
   }
 
@@ -247,7 +465,7 @@ export class Actives {
   }
 
   cast_chain(id, a, v, { p, at, power }) {
-    const first = this.nearest(at, a.range, false);
+    const first = this.nearest(at, a.range, false, true);
     if (!first) {
       this.game.toast('Nothing for the lightning to strike');
       return false;
@@ -258,7 +476,7 @@ export class Actives {
       path.push({ x: b.x, z: b.z });
       this.hit(b, power * v('power'), { kx: 0, kz: 0, shove: 0, stun: 0.4 });
       const from = b;
-      b = this.within(from.x, from.z, a.leap).filter((o) => !struck.has(bodyOwner(o)))
+      b = this.within(from.x, from.z, a.leap, true).filter((o) => !struck.has(bodyOwner(o)))
         .sort((m, n) => Math.hypot(m.x - from.x, m.z - from.z) - Math.hypot(n.x - from.x, n.z - from.z))[0];
       if (b) struck.add(bodyOwner(b));
     }
@@ -266,12 +484,127 @@ export class Actives {
     return true;
   }
 
+  /**
+   * Spawns a floating, expanding, then gravity-sinking Black Hole zone shared by `black_hole`
+   * and `blackhole_staff`.
+   *
+   * How: Anchors `startY` strictly at the true impact surface/elevation (`y` or `topAt(x, z)`) so
+   * throwing onto mountains or cliffs never teleports the singularity to the ocean floor below.
+   * Starts as a small floating seed (`growth = 0.24`, `floatY = startY + lift`), grows steadily
+   * larger over the first ~48% of its duration, then begins descending downward into the earth
+   * (`sink` increasing until `t <= 0`) while devouring surroundings and pulling enemies into its core.
+   * Why: Matches both exact mountain impact anchoring and the two-phase float-grow -> sink-disappear curve.
+   * Benefits: Works identically on flat ground, tall plateaus, mountainsides, and buildings.
+   */
+  spawnBlackHoleZone({ id, x, y = null, z, radius, time, every, power, stun = 0.5, slow = 2.5, great = 2.0 }) {
+    const g = this.game;
+    const maxR = Math.max(2.5, radius || 5.2);
+    const maxLife = Math.max(0.5, time || 3.5);
+    const surfaceTop = g.topAt ? g.topAt(x, z) : g.ground(x, z);
+    const startY = Number.isFinite(y) ? y : surfaceTop;
+    const floatY = startY + Math.max(1.25, maxR * 0.24);
+    const startGrowth = 0.24;
+    this.zones.push({
+      id,
+      x,
+      z,
+      y: floatY,
+      startY,
+      floatY,
+      r: maxR * startGrowth,
+      maxR,
+      maxLife,
+      growth: startGrowth,
+      sink: 0,
+      maxSink: Math.min(3.6, 1.8 + maxR * 0.24),
+      subRadius: 0,
+      t: maxLife,
+      every: every || 0.35,
+      wait: Math.min(0.18, every || 0.35),
+      power,
+      single: false,
+      self: false,
+      burn: 0,
+      stun,
+      slow,
+      fear: 0,
+      pull: true,
+      devour: true,
+      great,
+      look: 'blackhole',
+      fired: false,
+    });
+    g.alertSettlementAt?.(x, z, maxR, 'assault');
+  }
+
+  /**
+   * Spawns a localized thunderstorm zone over the impact coordinate for the Stormcaller Staff
+   * (`storm_staff`), raining sky lightning bolts onto enemies and structures beneath the storm cloud.
+   *
+   * How: Anchors `startY` to the target surface elevation, caps concurrent weapon storms at 3 by
+   * evicting the oldest weapon-storm zone when needed, and registers a `'thunder'` single-bolt zone.
+   * Why: Gives the Stormcaller Staff a true localized storm-cloud effect with periodic lightning strikes
+   * instead of a single brief chain spark.
+   * Benefits: Reuses the unified `tickZones` `'thunder'` pipeline and overhead thundercloud FX.
+   *
+   * @param {{ id: string, x: number, y?: number|null, z: number, radius?: number, time?: number, every?: number, power: number, stun?: number, great?: number }} cfg - Storm zone configuration.
+   * @returns {Object} Spawned thunderstorm zone descriptor.
+   */
+  spawnStormZone({ id, x, y = null, z, radius = 4.8, time = 3.0, every = 0.4, power, stun = 0.55, great = 1.2 }) {
+    const g = this.game;
+    const weaponStorms = this.zones.filter((zn) => zn.weaponStorm);
+    if (weaponStorms.length >= 3) {
+      const oldest = weaponStorms[0];
+      const idx = this.zones.indexOf(oldest);
+      if (idx >= 0) this.zones.splice(idx, 1);
+    }
+    const surfaceTop = g.topAt ? g.topAt(x, z) : g.ground(x, z);
+    const startY = Number.isFinite(y) ? y : surfaceTop;
+    const zn = {
+      id,
+      x,
+      z,
+      y: startY,
+      startY,
+      r: Math.max(2.5, radius),
+      subRadius: 0,
+      t: Math.max(0.8, time),
+      every: Math.max(0.25, every),
+      wait: 0.05,
+      power,
+      single: true,
+      self: false,
+      burn: 0,
+      stun,
+      slow: 0,
+      fear: 0,
+      pull: false,
+      devour: false,
+      great,
+      look: 'thunder',
+      weaponStorm: true,
+      fired: false,
+    };
+    this.zones.push(zn);
+    g.alertSettlementAt?.(x, z, zn.r, 'assault');
+    return zn;
+  }
+
   cast_zone(id, a, v, { p, at, power }) {
     const self = !!a.self, x = self ? p.x : at.x, z = self ? p.z : at.z;
+    const radius = v('radius') ?? a.radius;
+    const time = v('time') ?? 0;
+    if (a.look === 'blackhole' || a.devour) {
+      this.spawnBlackHoleZone({
+        id, x, y: at.y, z, radius, time, every: a.every ?? 0.35,
+        power: power * v('power'), stun: v('stun') ?? 0.5, slow: v('slow') ?? 2.5, great: a.great ?? 2.0,
+      });
+      return true;
+    }
     this.zones.push({
-      id, x, z, r: v('radius') ?? a.radius, subRadius: a.subRadius ?? 0, t: v('time') ?? 0, every: a.every ?? 0,
+      id, x, z, r: radius, subRadius: a.subRadius ?? 0, t: time, every: a.every ?? 0,
       wait: a.delay ?? 0, power: power * v('power'), single: !!a.single, self, burn: a.burn ?? 0,
-      stun: v('stun') ?? 0, slow: v('slow') ?? 0, fear: v('fear') ?? 0, pull: !!a.pull, great: a.great ?? 1, look: a.look ?? id, fired: false,
+      stun: v('stun') ?? 0, slow: v('slow') ?? 0, fear: v('fear') ?? 0, pull: !!a.pull, devour: !!a.devour, great: a.great ?? 1, look: a.look ?? id, fired: false,
       ...(a.haki ? { haki: true, will: this.game.progress.level * (1 + WILL_PER_RANK * (Math.max(1, this.rank(id)) - 1)) } : {}),
     });
     return true;
@@ -344,6 +677,10 @@ export class Actives {
       const s = Math.sign(side) || 1;
       this.hit(b, power * v('power'), { kx: -uz * s, kz: ux * s, shove: a.knock ?? 3, stun: v('stun'), burn: a.burn ?? 0, great: a.great });
     }
+    const lineDmg = Math.max(2, power * (v('power') ?? 1) * 0.1);
+    for (let step = 1; step <= len; step += 1.5) {
+      this.game.damageNonPlayerStructures?.(p.x + ux * step, p.z + uz * step, Math.max(1.2, half), lineDmg);
+    }
     this.game.emit('skillline', { x: p.x, z: p.z, dx: ux, dz: uz, length: len, width: half * 2, look: a.look ?? id });
     return true;
   }
@@ -357,6 +694,10 @@ export class Actives {
       const off = Math.acos(Math.max(-1, Math.min(1, (ox * ux + oz * uz) / d)));
       if (off > half + Math.atan2(b.r * 0.5, d)) continue;
       this.hit(b, power * v('power'), { kx: ox / d, kz: oz / d, shove: a.knock ?? 3, stun: v('stun') ?? 0.3, burn: a.burn ?? 0, slow: v('slow') ?? 0, great: a.great, edge: a.look === 'frost' ? 'frost' : null });
+    }
+    const coneDmg = Math.max(2, power * (v('power') ?? 1) * 0.1);
+    for (let dist = 1.5; dist <= range; dist += 2) {
+      this.game.damageNonPlayerStructures?.(p.x + ux * dist, p.z + uz * dist, Math.max(1.5, dist * Math.sin(half)), coneDmg);
     }
     this.game.emit('skillcone', { x: p.x, z: p.z, dx: ux, dz: uz, range, arc: a.arc ?? 60, look: a.look ?? id });
     return true;
@@ -396,10 +737,11 @@ export class Actives {
   flyingInto(x, z) { return this.game.arrowTargets().filter((b) => Math.hypot(b.x - x, b.z - z) <= 0.4 + (b.hit ?? b.r) && this.game.stillThere(b)); }
 
   // The creature (or keeper; or any body when `creatures` is false) nearest a point, no further than
-  // range from the player.
-  nearest(at, range, creatures) {
+  // range from the player. When `area` is true, also includes peaceful/high-level NPCs in range.
+  nearest(at, range, creatures, area = false) {
     const p = this.game.player;
-    return this.game.arrowTargets().filter((b) => (b.enemy || b.keeper || !creatures) && Math.hypot(b.x - p.x, b.z - p.z) <= range)
+    const pool = area ? this.game.areaTargets() : this.game.arrowTargets();
+    return pool.filter((b) => (b.enemy || b.keeper || !creatures) && Math.hypot(b.x - p.x, b.z - p.z) <= range)
       .sort((m, n) => Math.hypot(m.x - at.x, m.z - at.z) - Math.hypot(n.x - at.x, n.z - at.z))[0] ?? null;
   }
 
@@ -480,6 +822,42 @@ export class Actives {
     if (this.buffs.length !== before) g.clampVitals?.();
     if (this.ward && (this.ward.t -= dt) <= 0) this.ward = null;
     if (this.phoenix && (this.phoenix.t -= dt) <= 0) this.phoenix = null;
+    if (this.flashImmune > 0) this.flashImmune = Math.max(0, this.flashImmune - dt);
+    if (this.descent) {
+      const d = this.descent;
+      if (d.phase === 'leap') {
+        d.t += dt;
+        const k = Math.min(1, d.t / d.riseTime);
+        const ease = 1 - (1 - k) ** 2;
+        p.x = d.sx + (d.tx - d.sx) * 0.25 * k;
+        p.z = d.sz + (d.tz - d.sz) * 0.25 * k;
+        p.y = d.sy + (d.peakY - d.sy) * ease;
+        p.vy = 0;
+        if (d.t >= d.riseTime) {
+          d.phase = 'hover';
+          d.hoverTime = 0;
+        }
+      } else if (d.phase === 'hover') {
+        d.hoverTime += dt;
+        p.y = d.peakY;
+        p.vy = 0;
+        if (d.hoverTime >= d.maxHover) {
+          this.confirmHeroDescent();
+        }
+      } else if (d.phase === 'plunge') {
+        d.diveT += dt;
+        const k = Math.min(1, d.diveT / d.diveTime);
+        const ease = k * k;
+        p.x = d.sx + (d.tx - d.sx) * k;
+        p.z = d.sz + (d.tz - d.sz) * k;
+        p.y = d.sy + (d.ty - d.sy) * ease;
+        p.vy = -28;
+        if (d.diveT >= d.diveTime) {
+          this.descent = null;
+          this.finishHeroDescent(d);
+        }
+      }
+    }
     if (this.dash) {
       // Clamp the final frame's delta to remaining dash time so irregular frame rates do not
       // overshoot the aimed landing reticle distance, and clear floating-point residue.
@@ -503,6 +881,24 @@ export class Actives {
     this.tickZones(dt);
   }
 
+  /**
+   * Advances active magic projectiles each simulation tick, resolving direct hits, piercing AoE
+   * bursts, elemental lightning/cosmic chains, and Black Hole singularity blooms.
+   *
+   * How: Integrates `(vx, vy, vz)` over `dt`, detects terrain/wall stops (`arrowStop`) and creature
+   * collisions (`flyingInto`), and ensures weapons with combined `radius` + `chain` or `radius` +
+   * `pierce` trigger their full explosion, chain arcs, and per-impact VFX on contact rather than
+   * skipping chain or waiting until max range.
+   * Why: Previously `if (!s.radius)` skipped `chainFrom` on every AoE chaining staff (`astral_weaver_staff`,
+   * `cosmos_staff`, `sss_celestial_staff`, `ex_staff`, `chronicle_staff`) and skipped damage on
+   * piercing AoE blasts until they hit a distant wall.
+   * Benefits:
+   * - Every rod and staff delivers 100% of the effects promised in its weapon description.
+   * - Emits `'magicimpact'` on direct hits so piercing lances trigger true elemental impact bursts.
+   *
+   * @param {number} dt - Frame delta in seconds.
+   * @returns {void}
+   */
   tickShots(dt) {
     const g = this.game;
     for (const s of [...this.shots]) {
@@ -514,17 +910,38 @@ export class Actives {
       let done = s.left <= 0;
       const ground = g.arrowStop({ x: s.x, y: s.y, z: s.z });
       if (ground) done = true;
+      let firstHit = null;
       for (const b of this.flyingInto(s.x, s.z)) {
         const who = bodyOwner(b);
         if (s.struck.has(who) || Math.abs(s.y - b.y - b.h * 0.5) > b.h * 0.5 + 1.2) continue;
         s.struck.add(who);
+        firstHit ??= b;
+        if (s.blackhole) {
+          done = true;
+          break;
+        }
         if (!s.radius) {
           const speed = Math.hypot(s.vx, s.vz) || 1;
           this.hit(b, s.power, {
             kx: s.vx / speed, kz: s.vz / speed, shove: 4, stun: s.stun ?? 0.3, burn: s.burn,
-            slow: s.slow ?? 0, edge: s.look === 'frost' ? 'frost' : null, great: s.great,
+            slow: s.slow ?? 0, edge: s.edge ?? (s.look === 'frost' ? 'frost' : null), great: s.great,
           });
-          if (s.chain > 0) this.chainFrom(b, s.power * 0.7, s.chain, s.leap ?? 5, s.struck);
+          g.emit('magicimpact', { x: b.x, y: b.y + b.h * 0.55, z: b.z, look: s.look, id: s.id });
+          if (s.chain > 0) this.chainFrom(b, s.power * 0.72, s.chain, s.leap ?? 5, s.struck, s.look);
+          if (s.storm && !s.stormed) {
+            s.stormed = true;
+            this.spawnStormZone({
+              id: s.id, x: b.x, y: b.y, z: b.z,
+              radius: s.storm.radius, time: s.storm.time, every: s.storm.every,
+              power: s.power * (s.storm.powerMul ?? 0.65), stun: s.storm.stun ?? 0.55, great: s.great ?? 1.2,
+            });
+          }
+        } else if (s.pierce) {
+          this.explode(b.x, b.z, s.radius, s.power, s.burn, s.look, {
+            slow: s.slow ?? 0, stun: s.stun ?? 0.35, pull: !!s.pull, great: s.great, edge: s.edge ?? null,
+          });
+          if (s.chain > 0) this.chainFrom(b, s.power * 0.65, s.chain, s.leap ?? 6, s.struck, s.look);
+          s.bursted = true;
         }
         if (!s.pierce) {
           done = true;
@@ -532,41 +949,78 @@ export class Actives {
         }
       }
       if (done) {
-        if (s.radius) this.explode(s.x, s.z, s.radius, s.power, s.burn, s.look, { slow: s.slow ?? 0, stun: s.stun ?? 0.3, great: s.great });
+        if (s.blackhole) {
+          const r = s.radius || 5.2;
+          const seedR = Math.max(1.5, r * 0.26);
+          const hitY = Number.isFinite(s.y) ? s.y : (g.topAt ? g.topAt(s.x, s.z) : g.ground(s.x, s.z));
+          this.explode(s.x, s.z, seedR, s.power * 0.35, 0, 'blackhole', { stun: s.stun ?? 0.5, pull: true, great: s.great });
+          this.spawnBlackHoleZone({
+            id: s.id, x: s.x, y: hitY, z: s.z, radius: r, time: s.time ?? 3.2, every: s.every ?? 0.35,
+            power: s.power * 0.52, stun: s.stun ?? 0.5, slow: s.slow ?? 2.5, great: s.great ?? 2.0,
+          });
+          g.devourGround?.(s.x, s.z, seedR, 0.5, { centerY: hitY });
+        } else if (s.radius && !s.bursted) {
+          this.explode(s.x, s.z, s.radius, s.power, s.burn, s.look, { slow: s.slow ?? 0, stun: s.stun ?? 0.35, pull: !!s.pull, great: s.great, edge: s.edge ?? null });
+          if (s.chain > 0) {
+            const origin = firstHit ?? this.within(s.x, s.z, s.radius, true)[0];
+            if (origin) this.chainFrom(origin, s.power * 0.65, s.chain, s.leap ?? 6, s.struck, s.look);
+          }
+        } else {
+          g.damageNonPlayerStructures?.(s.x, s.z, Math.max(1.2, s.radius || 1.2), Math.max(1.5, s.power * 0.1));
+          if (s.storm && !s.stormed) {
+            s.stormed = true;
+            this.spawnStormZone({
+              id: s.id, x: s.x, y: s.y, z: s.z,
+              radius: s.storm.radius, time: s.storm.time, every: s.storm.every,
+              power: s.power * (s.storm.powerMul ?? 0.65), stun: s.storm.stun ?? 0.55, great: s.great ?? 1.2,
+            });
+          }
+        }
         this.shots.splice(this.shots.indexOf(s), 1);
       }
     }
   }
 
   /**
-   * Arcs lightning from an initial projectile hit to nearby targets.
+   * Arcs lightning or cosmic starlight from an initial projectile hit to nearby targets.
    *
    * How: Walks up to `leaps` unhit targets within `leap` tiles, dealing reduced shock damage and
-   * emitting a `lightning` event for the renderer.
-   * Why: Enables long-range storm magic weapons to chain electricity across clustered enemies.
-   * Benefits: Reuses existing `within`, `hit`, and `lightning` FX pipelines with zero duplication.
+   * emitting a `lightning` event tagged with `look` so the renderer tints thunder, astral, and
+   * sovereign decree arcs accurately.
+   * Why: Enables storm, astral, and celestial magic weapons to visibly chain energy across clusters.
+   * Benefits: Reuses existing `within`, `hit`, and `lightning` FX pipelines with distinct visual themes.
+   *
+   * @param {Object} first - First struck target body.
+   * @param {number} power - Damage per chain leap.
+   * @param {number} leaps - Maximum number of secondary targets.
+   * @param {number} leap - Maximum leap distance in tiles.
+   * @param {Set<Object>} struck - Already-hit target set.
+   * @param {string} [look='lightning'] - Visual theme key (`'lightning' | 'stars' | 'space' | 'decree'`).
+   * @returns {void}
    */
-  chainFrom(first, power, leaps, leap, struck) {
-    const path = [{ x: first.x, z: first.z }];
+  chainFrom(first, power, leaps, leap, struck, look = 'lightning') {
+    const path = [{ x: first.x, y: first.y + (first.h ?? 1.2) * 0.6, z: first.z }];
     let cur = first;
     for (let i = 0; cur && i < leaps; i++) {
       const from = cur;
-      cur = this.within(from.x, from.z, leap).filter((o) => !struck.has(bodyOwner(o)))
+      cur = this.within(from.x, from.z, leap, true).filter((o) => !struck.has(bodyOwner(o)))
         .sort((m, n) => Math.hypot(m.x - from.x, m.z - from.z) - Math.hypot(n.x - from.x, n.z - from.z))[0];
       if (!cur) break;
       struck.add(bodyOwner(cur));
-      path.push({ x: cur.x, z: cur.z });
+      path.push({ x: cur.x, y: cur.y + (cur.h ?? 1.2) * 0.6, z: cur.z });
       this.hit(cur, power, { shove: 0, stun: 0.35 });
     }
-    if (path.length > 1) this.game.emit('lightning', { path });
+    if (path.length > 1) this.game.emit('lightning', { path, look });
   }
 
-  explode(x, z, r, power, burn, look, { stun = 0.3, slow = 0, fear = 0, pull = false, great = 1 } = {}) {
+  explode(x, z, r, power, burn, look, { stun = 0.3, slow = 0, fear = 0, pull = false, great = 1, shove = 4, edge = null } = {}) {
+    this.game.damageNonPlayerStructures?.(x, z, r, Math.max(1.5, power * 0.1));
+    this.game.alertSettlementAt?.(x, z, r, 'assault');
     for (const b of this.within(x, z, r, true)) {
       const d = Math.hypot(b.x - x, b.z - z) || 1;
       const kx = pull ? (x - b.x) / d : (b.x - x) / d;
       const kz = pull ? (z - b.z) / d : (b.z - z) / d;
-      this.hit(b, power, { kx, kz, shove: pull ? 7 : 4, stun, slow, fear, burn, great, edge: look === 'frost' || look === 'blizzard' ? 'frost' : null });
+      this.hit(b, power, { kx, kz, shove: pull ? Math.min(7, d * 1.4) : shove, stun, slow, fear, burn, great, edge: edge ?? (look === 'frost' || look === 'blizzard' ? 'frost' : null) });
     }
     this.game.emit('skillburst', { x, z, r, look });
   }
@@ -575,6 +1029,40 @@ export class Actives {
     const g = this.game, p = g.player;
     for (const zn of [...this.zones]) {
       if (zn.self) [zn.x, zn.z] = [p.x, p.z];
+      // Two-stage Black Hole lifecycle:
+      // 1) Float above impact (`y = floatY`) while expanding from small seed to large singularity (`progress 0 -> 0.48`).
+      // 2) After reaching big size (`progress >= 0.48`), sink steadily downward into the earth (`sink 0 -> maxSink`)
+      //    while continuing to expand, devour surroundings around its elevation, and vanish once submerged.
+      if (zn.maxR && zn.maxLife) {
+        const progress = Math.min(1, Math.max(0, 1 - zn.t / zn.maxLife));
+        zn.growth = Math.min(1, 0.24 + 0.76 * progress);
+        zn.r = zn.maxR * zn.growth;
+        if (zn.devour) {
+          const sinkPhase = progress > 0.48 ? (progress - 0.48) / 0.52 : 0;
+          zn.sink = sinkPhase * (zn.maxSink ?? 3.0);
+          if (Number.isFinite(zn.floatY)) zn.y = zn.floatY - zn.sink;
+        }
+      }
+      if (zn.pull || zn.devour) {
+        const pullRadius = Math.max(zn.r * 1.35, 3.2);
+        for (const b of this.within(zn.x, zn.z, pullRadius, true)) {
+          if (b.animal?.tame) continue;
+          const dx = zn.x - b.x, dz = zn.z - b.z, dist = Math.hypot(dx, dz);
+          const pullRate = Math.min(dist, (zn.devour ? 4.2 + (zn.growth ?? 1) * 3.0 : 3.4) * dt);
+          const ref = b.enemy ?? b.soldier ?? b.mercenary ?? b.animal ?? b.keeper;
+          if (ref && dist > 0.3) {
+            ref.x += (dx / dist) * pullRate;
+            ref.z += (dz / dist) * pullRate;
+          }
+          if (ref && Number.isFinite(ref.y)) {
+            const targetY = Number.isFinite(zn.y) ? zn.y : g.standY(ref.x, ref.z);
+            const floorY = g.standY(ref.x, ref.z);
+            if (ref.y > targetY + 0.2) ref.y = Math.max(floorY, ref.y - 14 * dt);
+            else if (zn.sink <= 0.1 && ref.y < targetY - 0.3) ref.y = Math.min(targetY, ref.y + 4 * dt);
+          }
+          if (b.enemy) b.enemy.slow = Math.max(b.enemy.slow ?? 0, 0.5);
+        }
+      }
       zn.wait -= dt;
       zn.t -= dt;
       if (zn.wait <= 0) {
@@ -587,10 +1075,16 @@ export class Actives {
           if (zn.look === 'thunder') {
             const ang = Math.random() * Math.PI * 2, dist = Math.random() * zn.r * 0.7;
             const tx = b ? b.x : zn.x + Math.cos(ang) * dist, tz = b ? b.z : zn.z + Math.sin(ang) * dist;
-            const gy = g.ground(tx, tz);
-            g.emit('lightning', { path: [{ x: tx, y: gy + 18, z: tz }, { x: tx, y: gy + 0.5, z: tz }] });
-            if (b) this.hit(b, zn.power, { stun: zn.stun || 0.6, burn: zn.burn, great: zn.great });
-            g.emit('skillburst', { x: tx, z: tz, r: 1.4, look: 'thunder' });
+            const gy = g.topAt ? g.topAt(tx, tz) : g.ground(tx, tz);
+            g.emit('lightning', { path: [{ x: tx, y: gy + 18, z: tz }, { x: tx, y: gy + 0.5, z: tz }], look: 'thunder' });
+            const shocked = this.within(tx, tz, 1.8, true);
+            if (b && !shocked.includes(b)) shocked.unshift(b);
+            for (const target of shocked) {
+              this.hit(target, target === b ? zn.power : zn.power * 0.65, { stun: zn.stun || 0.6, burn: zn.burn, great: zn.great });
+            }
+            g.damageNonPlayerStructures?.(tx, tz, 1.8, Math.max(2, zn.power * 0.12));
+            g.alertSettlementAt?.(tx, tz, 2.5, 'assault');
+            g.emit('skillburst', { x: tx, z: tz, r: 1.6, look: 'thunder' });
           } else if (b) {
             this.hit(b, zn.power, { stun: zn.stun || 0.2, burn: zn.burn, great: zn.great });
             g.emit('skillburst', { x: b.x, z: b.z, r: 1, look: zn.look });
@@ -604,7 +1098,12 @@ export class Actives {
           // it is seen falling first, and strikes when it lands (below)
           (zn.falling ??= []).push({ x: mx, z: mz, t: METEOR_FALL });
         } else {
-          this.explode(zn.x, zn.z, zn.r, zn.power, zn.burn, zn.look, { stun: zn.stun, slow: zn.slow, fear: zn.fear, pull: zn.pull, great: zn.great });
+          const pulseScale = zn.growth ? 0.55 + 0.55 * zn.growth : 1;
+          if (zn.devour) {
+            const carveY = Number.isFinite(zn.startY) ? Math.min(zn.startY, zn.y ?? zn.startY) : null;
+            g.devourGround?.(zn.x, zn.z, zn.r, 0.45 + (zn.growth ?? 1) * 0.95, { centerY: carveY });
+          }
+          this.explode(zn.x, zn.z, zn.r, zn.power * pulseScale, zn.burn, zn.look, { stun: zn.stun, slow: zn.slow, fear: zn.fear, pull: zn.pull, great: zn.great });
         }
         zn.wait = zn.every || Infinity;
         zn.fired = true;

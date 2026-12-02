@@ -1,44 +1,54 @@
 /**
- * Continental 3D Walkable Fortresses & Unbound Strongholds generator for Emberglade.
+ * Continental 3× Larger 3D Walkable Fortresses & Unbound Strongholds with Multi-Shape Architecture.
  *
- * How: Places 48 named, real walkable 3D stone-and-brick fortresses across all 12 compass sectors
- * (`30°` apart) and 4 continental distance rings (`~550` to `~22,500` tiles) using elliptical
- * continental distribution (`xStretch = 1.35`, `zStretch = 0.68`) matching the `~60,000 × 30,000`
- * world map. Each fortress is constructed with `Plan` and `roundTower` (`structures.js`) into one
- * of three escalating architectural scales (Outpost Palisade, Iron Bastion, or Unbound Citadel)
- * featuring open gatehouses, curtain walls, battlements, corner towers with stairs, an inner War
- * Keep, treasure hoards, and an interactive `fortress_banner`.
- * Why: Gives Emberglade's world-wide Main Story Chronicles and Mercenary Story Quests real 3D
- * fortresses to physically storm, fight through, and liberate across every continent.
+ * How: Places 48 named, real walkable 3D fortresses across all 12 compass sectors (`30°` apart) and
+ * 4 continental distance rings (`~550` to `~22,500` tiles) using elliptical continental distribution
+ * (`xStretch = 1.35`, `zStretch = 0.68`). Each fortress is **3× larger** than before (`radius: 21..33`,
+ * spanning 43×43 outposts up to 67×67 Unbound Citadels) and adopts a deterministic random architectural
+ * shape (`box`, `circle`, `octagon`, `hexagon`, `star`, or `mountain_merge`) from
+ * `world/settlement-shapes.js`.
+ * Why: Gives Emberglade's world-wide Main Story Chronicles and Mercenary Story Quests imposing 3×
+ * fortresses with varied star, circular, octagonal, hexagonal, boxy, and mountain-integrated layouts.
  * Benefits:
  * - Zero Three.js or DOM imports — 100% deterministic and unit-testable under Vitest.
  * - Enforces `world-scale-distribution` with `>= 1,800`-tile separation across all 12 sectors.
- * - Save-stable via `FORTRESS_LAYOUT_VERSION` and `sites` persistence.
+ * - Mountain-merged fortresses terrace directly into highland peaks via `fortressGround()`.
+ * - Save-stable via `FORTRESS_LAYOUT_VERSION = 2`.
  *
  * @module world/fortresses
  */
 import { hash2 } from '../core/noise.js';
-import { Plan, roundTower } from './structures.js';
+import { Plan, roundTower, roofOver } from './structures.js';
 import { spireId } from './castle-roofs.js';
+import {
+  pickSettlementShape,
+  insideShape,
+  shapeMetric,
+  shapePerimeter,
+  shapeBastions,
+  shapeAxisRadius,
+  mountainTerraceHeight,
+  SHAPE_LABELS,
+} from './settlement-shapes.js';
 
-/** Layout version for fixed continental fortresses; bump when distribution rules change. */
-export const FORTRESS_LAYOUT_VERSION = 1;
+/** Layout version for fixed continental fortresses; bumped for 3× scale & multi-shape overhaul. */
+export const FORTRESS_LAYOUT_VERSION = 2;
 
 /**
- * Six escalating Fortress threat tiers spanning Lv 12 lowland outposts to Lv 650+ Unbound Citadels.
+ * Six escalating 3× Fortress threat tiers spanning Lv 12 lowland palisades (radius 21) to
+ * Lv 650+ Unbound Citadels (radius 33).
  */
 export const FORTRESS_TIERS = Object.freeze([
-  { tier: 1, label: 'Outpost Palisade', radius: 7, raiders: 3, baseLevel: 12, coins: 220, xpShare: 0.55, color: '#e69945' },
-  { tier: 2, label: 'Watchtower Keep', radius: 8, raiders: 4, baseLevel: 38, coins: 460, xpShare: 0.7, color: '#e67e35' },
-  { tier: 3, label: 'Iron Bastion', radius: 9, raiders: 5, baseLevel: 85, coins: 950, xpShare: 0.85, color: '#d95b43' },
-  { tier: 4, label: 'Obsidian Redoubt', radius: 10, raiders: 6, baseLevel: 175, coins: 2100, xpShare: 1.0, color: '#c93a4a' },
-  { tier: 5, label: 'Warlord Stronghold', radius: 10, raiders: 7, baseLevel: 350, coins: 4800, xpShare: 1.25, color: '#a83279' },
-  { tier: 6, label: 'Unbound Citadel', radius: 11, raiders: 8, baseLevel: 650, coins: 11000, xpShare: 1.6, color: '#ff2e55' },
+  { tier: 1, label: 'Outpost Palisade', radius: 21, raiders: 3, baseLevel: 12, coins: 220, xpShare: 0.55, color: '#e69945' },
+  { tier: 2, label: 'Watchtower Keep', radius: 24, raiders: 4, baseLevel: 38, coins: 460, xpShare: 0.7, color: '#e67e35' },
+  { tier: 3, label: 'Iron Bastion', radius: 27, raiders: 5, baseLevel: 85, coins: 950, xpShare: 0.85, color: '#d95b43' },
+  { tier: 4, label: 'Obsidian Redoubt', radius: 30, raiders: 6, baseLevel: 175, coins: 2100, xpShare: 1.0, color: '#c93a4a' },
+  { tier: 5, label: 'Warlord Stronghold', radius: 31, raiders: 7, baseLevel: 350, coins: 4800, xpShare: 1.25, color: '#a83279' },
+  { tier: 6, label: 'Unbound Citadel', radius: 33, raiders: 8, baseLevel: 650, coins: 11000, xpShare: 1.6, color: '#ff2e55' },
 ]);
 
 /**
  * 48 named Fortresses distributed across 12 compass sectors (`sector: 0..11`) × 4 continental bands.
- * Each entry binds a biome preference, difficulty tier, garrison level, and mercenary commander link.
  */
 export const FORTRESS_SPECS = Object.freeze([
   // Ring 1 — Inner Midlands (550..2,200 tiles): Lv 12..65
@@ -111,20 +121,11 @@ export function fortressTierDef(tier) {
   return FORTRESS_TIERS[idx];
 }
 
-/**
- * Checks dry, reasonably flat ground for a walkable Fortress plaza of radius `r`.
- *
- * @param {(x: number, z: number) => Object} natural - Untouched terrain sampler.
- * @param {number} x - Candidate center X.
- * @param {number} z - Candidate center Z.
- * @param {number} r - Footprint radius.
- * @param {number} [tol=2.5] - Allowed elevation variation across footprint.
- * @returns {number|null} Snapped half-block elevation or `null` when unsuitable.
- */
-function flatGround(natural, x, z, r, tol = 2.5) {
+function flatGround(natural, x, z, r, tol = 4.5) {
   const here = natural(x, z);
   if (here.water || here.lava || here.shore || here.slabs) return null;
-  for (const [dx, dz] of [[-r, -r], [r, -r], [-r, r], [r, r], [0, -r], [0, r], [-r, 0], [r, 0]]) {
+  const sampleR = Math.min(r, 20);
+  for (const [dx, dz] of [[-sampleR, -sampleR], [sampleR, -sampleR], [-sampleR, sampleR], [sampleR, sampleR], [0, -sampleR], [0, sampleR], [-sampleR, 0], [sampleR, 0]]) {
     const t = natural(x + dx, z + dz);
     if (t.water || t.lava || t.slabs || Math.abs(t.h - here.h) > tol) return null;
   }
@@ -132,85 +133,163 @@ function flatGround(natural, x, z, r, tol = 2.5) {
 }
 
 /**
- * Builds the real walkable 3D structure (`cells` map) for a Fortress at any tier (`1..6`).
+ * Builds a walkable garrison barracks / armory wing inside a 3× fortress compound.
  *
- * How: Constructs a paved courtyard (`stone_floor`/`brick_floor`), crenellated outer curtain walls
- * with open `great_arch` gatehouses (always open on the south face and also north on Tier 3+),
- * corner watchtowers (`roundTower` with interior stairs and spires on Tier 4+), an inner War Hall
- * housing a treasure chest/hoard, lanterns, eternal campfires, and the central `fortress_banner`.
- * Why: Ensures every Fortress Raid is a real 3D physical siege where players storm gates, fight on
- * battlements and courtyards, and claim the War Banner in person.
+ * @param {Plan} plan - Mutable structure plan.
+ * @param {number} x0 - West X bound.
+ * @param {number} x1 - East X bound.
+ * @param {number} z0 - North Z bound.
+ * @param {number} z1 - South Z bound.
+ * @param {'n'|'s'|'e'|'w'} doorSide - Open doorway side.
+ * @param {string} wallMat - Masonry block id.
+ * @param {string} roofMat - Roof material id.
+ */
+function warBarracks(plan, x0, x1, z0, z1, doorSide, wallMat, roofMat) {
+  const mx = Math.round((x0 + x1) / 2), mz = Math.round((z0 + z1) / 2);
+  for (let l = 0; l < 2; l++) {
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        const edge = x === x0 || x === x1 || z === z0 || z === z1;
+        if (!edge) {
+          plan.put(x, z, l, null, l === 0 ? 'stone_floor' : null);
+          continue;
+        }
+        const door = l === 0 && (
+          (doorSide === 's' && z === z1 && Math.abs(x - mx) <= 1)
+          || (doorSide === 'n' && z === z0 && Math.abs(x - mx) <= 1)
+          || (doorSide === 'e' && x === x1 && Math.abs(z - mz) <= 1)
+          || (doorSide === 'w' && x === x0 && Math.abs(z - mz) <= 1)
+        );
+        if (door) {
+          plan.put(x, z, 0, null, 'stone_floor');
+          continue;
+        }
+        plan.put(x, z, l, placed(wallMat), l === 0 ? 'stone_floor' : null);
+      }
+    }
+  }
+  roofOver(plan, x0, x1, z0, z1, 2, roofMat, x1 - x0 >= z1 - z0 ? 'x' : 'z');
+  plan.put(mx, mz, 0, placed('chest'), 'stone_floor');
+  plan.put(mx - 1, mz, 0, placed('lantern'), 'stone_floor');
+}
+
+/**
+ * Builds the 3× larger walkable 3D structure (`cells` map) for a Fortress of any tier (`1..6`)
+ * and any architectural shape (`box`, `circle`, `octagon`, `hexagon`, `star`, `mountain_merge`).
+ *
+ * How:
+ * 1. Traces the shaped outer curtain wall via `shapePerimeter(shapeSpec.shape, W, shapeSpec)` with
+ *    battlements, arrow loops, inner parapet walk, and wide open `great_arch` South (and North on
+ *    Tier 3+) gatehouses positioned flush at `shapeAxisRadius`.
+ * 2. Crowns every shape vertex (`shapeBastions`) with multi-storey bastion watchtowers (`roundTower`).
+ * 3. Lays wide cardinal war avenues, a grand inner War Pavilion holding `fortress_banner` and
+ *    `royal_hoard`/`treasure_chest`, plus flanking stone barracks/armories and war braziers.
+ * Why: Upgrades all 48 continental fortresses to 3× imposing scale with distinct star/circle/
+ * octagon/hexagon/box/mountain-merged silhouettes matching the world overhaul.
  * Benefits:
- * - Scales cleanly from compact Tier 1 outposts (`15×15`) to imposing Tier 6 citadels (`23×23`).
- * - Open archways guarantee players, mounts, and allied mercenaries enter smoothly without getting stuck.
+ * - Guaranteed `great_arch`, `fortress_banner`, and treasure hoard in every fortress regardless of shape.
+ * - Physically open courtyards and barracks for epic Mercenary & Fortress Raid sieges.
  *
  * @param {string} key - Unique fortress key (`'fortress:0..47'`).
  * @param {number} tier - Fortress tier (`1..6`).
+ * @param {Object} [shapeSpec={ shape: 'box' }] - Shape descriptor from `pickSettlementShape`.
  * @returns {Map<string, Object>} Cell blueprint keyed by `"dx,dz"`.
  */
-export function buildFortressStructure(key, tier) {
+export function buildFortressStructure(key, tier, shapeSpec = { shape: 'box' }) {
   const def = fortressTierDef(tier);
   const R = def.radius;
-  const W = R - 1; // outer wall ring inside the paved 1-tile apron
-  const wallH = tier >= 5 ? 3 : 2;
+  const W = R - 1;
+  const wallH = tier >= 5 ? 4 : tier >= 3 ? 3 : 2;
   const wallMat = tier >= 4 ? 'brick_wall' : 'stone_wall';
   const floorMat = tier >= 4 ? 'brick_floor' : 'stone_floor';
+  const roofMat = tier >= 4 ? 'clay' : 'castle';
   const plan = new Plan();
 
-  // 1. Paved courtyard & outer threshold
-  for (let dz = -R; dz <= R; dz++) {
-    for (let dx = -R; dx <= R; dx++) {
-      plan.floor(dx, dz, (Math.abs(dx) + Math.abs(dz)) % 3 === 0 ? floorMat : 'stone_floor');
+  const southAxis = shapeAxisRadius(shapeSpec.shape, W, 0, 1, shapeSpec);
+  const northAxis = shapeAxisRadius(shapeSpec.shape, W, 0, -1, shapeSpec);
+  const eastAxis = shapeAxisRadius(shapeSpec.shape, W, 1, 0, shapeSpec);
+  const westAxis = shapeAxisRadius(shapeSpec.shape, W, -1, 0, shapeSpec);
+
+  // 1. Paved central war plaza + cardinal cross-boulevards inside the shaped footprint
+  for (let dz = -10; dz <= 10; dz++) {
+    for (let dx = -10; dx <= 10; dx++) {
+      if (Math.hypot(dx, dz) <= 10.5) plan.floor(dx, dz, (Math.abs(dx) + Math.abs(dz)) % 3 === 0 ? floorMat : 'stone_floor');
     }
   }
+  for (let z = -northAxis - 1; z <= southAxis + 1; z++) for (let x = -2; x <= 2; x++) plan.floor(x, z, 'stone_floor');
+  for (let x = -westAxis; x <= eastAxis; x++) for (let z = -1; z <= 1; z++) plan.floor(x, z, 'stone_floor');
 
-  // 2. Curtain walls with arrow loops, battlements, and wide open South (and North on Tier 3+) gates
+  // 2. Shaped outer curtain wall with battlements, arrow loops, parapet walk, and open `great_arch` gates
   const hasNorthGate = tier >= 3;
-  for (let i = -W; i <= W; i++) {
-    for (const [dx, dz, side] of [[i, -W, 'n'], [i, W, 's'], [-W, i, 'w'], [W, i, 'e']]) {
-      const isGate = (side === 's' || (hasNorthGate && side === 'n')) && Math.abs(i) <= 1;
-      if (isGate) {
-        const archId = i < 0 ? 'great_arch_l' : i > 0 ? 'great_arch_r' : 'great_arch';
-        plan.put(dx, dz, 0, placed(archId), 'stone_floor');
-        plan.put(dx, dz, wallH, placed('battlement'));
-        continue;
-      }
-      for (let l = 0; l < wallH; l++) {
-        const isLoop = l === wallH - 1 && Math.abs(i) % 3 === 0 && Math.abs(i) < W - 1;
-        const rot = side === 's' ? 0 : side === 'e' ? 1 : side === 'n' ? 2 : 3;
-        plan.put(dx, dz, l, isLoop ? placed('slit_window', { rotation: rot }) : placed(l === 0 && tier >= 3 ? 'brick_wall' : wallMat), l ? null : 'stone_floor');
-      }
+  const { wall, walk } = shapePerimeter(shapeSpec.shape, W, shapeSpec);
+  for (const { dx, dz, rot } of wall) {
+    const isSouthGate = dz > 0 && Math.abs(dz - southAxis) <= 2 && Math.abs(dx) <= 1;
+    const isNorthGate = hasNorthGate && dz < 0 && Math.abs(dz + northAxis) <= 2 && Math.abs(dx) <= 1;
+    if (isSouthGate || isNorthGate) {
+      const archId = dx < 0 ? 'great_arch_l' : dx > 0 ? 'great_arch_r' : 'great_arch';
+      plan.put(dx, dz, 0, placed(archId), 'stone_floor');
       plan.put(dx, dz, wallH, placed('battlement'));
+      continue;
     }
-    if (Math.abs(i) < W) {
-      plan.level(i, 1 - W, wallH).floor = 'stone_floor';
-      plan.level(i, W - 1, wallH).floor = 'stone_floor';
-      plan.level(1 - W, i, wallH).floor = 'stone_floor';
-      plan.level(W - 1, i, wallH).floor = 'stone_floor';
+    for (let l = 0; l < wallH; l++) {
+      const isLoop = l === wallH - 1 && (Math.abs(dx + dz) % 4 === 0);
+      plan.put(dx, dz, l, isLoop ? placed('slit_window', { rotation: rot }) : placed(l === 0 && tier >= 3 ? 'brick_wall' : wallMat), l ? null : 'stone_floor');
     }
+    plan.put(dx, dz, wallH, placed('battlement'));
   }
-
-  // 3. Corner towers (2 south towers on Tier 1-2, 4 full corner towers with stairs & spires on Tier 3+)
-  const corners = tier >= 3
-    ? [[-W, -W], [W, -W], [-W, W], [W, W]]
-    : [[-W, W], [W, W]];
-  const towerH = tier >= 5 ? 5 : tier >= 3 ? 4 : 3;
-  const spire = spireId(tier >= 5 ? '_red' : '', 1);
-  for (const [tx, tz] of corners) {
+  for (const { dx, dz } of walk) {
+    plan.floor(dx, dz, 'stone_floor');
+    plan.level(dx, dz, wallH).floor = 'stone_floor';
+  }
+  // 3. Shaped bastion watchtowers at every corner/star-point/octagon vertex (clear of south/north gate arches)
+  const bastions = shapeBastions(shapeSpec.shape, W - 1, { ...shapeSpec, inset: 1, count: 6 })
+    .filter(([tx, tz]) => !(Math.abs(tx) <= 4 && (Math.abs(tz - southAxis) <= 4 || (hasNorthGate && Math.abs(tz + northAxis) <= 4))));
+  const towerH = tier >= 5 ? 7 : tier >= 3 ? 5 : 4;
+  const spire = spireId(tier >= 5 ? '_red' : '', 2);
+  for (const [tx, tz] of bastions) {
+    const inwardX = tx - Math.sign(tx) * 2;
+    const inwardZ = tz - Math.sign(tz) * 2;
+    const door = Math.abs(tx) >= Math.abs(tz) ? [inwardX, tz, 0, true] : [tx, inwardZ, 0, true];
     roundTower(plan, tx, tz, 2, towerH, {
       wall: wallMat,
       spire: tier >= 4 ? spire : 'castle_peak_0',
-      square: tier < 4,
-      roof: tier >= 4 ? 'clay' : 'castle',
-      doors: [[tx, tz + (tz < 0 ? 2 : -2), 0, true]],
+      square: tier < 4 && shapeSpec.shape === 'box',
+      roof: roofMat,
+      doors: [door],
     });
   }
+  // Guarantee explicit South center great_arch gatehouse after towers so no shape vertex can overwrite it
+  plan.put(0, southAxis, 0, placed('great_arch'), 'stone_floor');
+  plan.put(-1, southAxis, 0, placed('great_arch_l'), 'stone_floor');
+  plan.put(1, southAxis, 0, placed('great_arch_r'), 'stone_floor');
 
-  // 4. Inner War Pavilion (roofed sanctuary housing the War Banner & Treasure Hoard)
-  for (let dz = -4; dz <= -1; dz++) {
-    for (let dx = -2; dx <= 2; dx++) {
+  // 4. Flanking Garrison Barracks & Armory Halls inside the 3× courtyard
+  const sideOffset = Math.min(11, Math.floor(Math.min(eastAxis, westAxis) * 0.55));
+  if (sideOffset >= 8) {
+    const wingPlots = [
+      [-sideOffset - 3, -sideOffset + 3, -8, -2, 'e'],
+      [sideOffset - 3, sideOffset + 3, -8, -2, 'w'],
+      [-sideOffset - 3, -sideOffset + 3, 4, 10, 'e'],
+      [sideOffset - 3, sideOffset + 3, 4, 10, 'w'],
+    ];
+    for (const [x0, x1, z0, z1, doorSide] of wingPlots) {
+      if (
+        insideShape(shapeSpec.shape, x0, z0, W - 4, shapeSpec)
+        && insideShape(shapeSpec.shape, x1, z0, W - 4, shapeSpec)
+        && insideShape(shapeSpec.shape, x0, z1, W - 4, shapeSpec)
+        && insideShape(shapeSpec.shape, x1, z1, W - 4, shapeSpec)
+      ) {
+        warBarracks(plan, x0, x1, z0, z1, doorSide, wallMat, roofMat);
+      }
+    }
+  }
+
+  // 5. Central Grand War Pavilion (War Banner + Treasure Hoard)
+  for (let dz = -5; dz <= -1; dz++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      plan.floor(dx, dz, floorMat);
       plan.level(dx, dz, 0).roof = tier >= 4 ? 'tile_roof' : 'slate_roof';
-      if (Math.abs(dx) === 2 && (dz === -4 || dz === -1)) {
+      if (Math.abs(dx) === 3 && (dz === -5 || dz === -1)) {
         plan.at(dx, dz).obj = placed('arch_pilaster');
       }
     }
@@ -218,30 +297,41 @@ export function buildFortressStructure(key, tier) {
   plan.at(0, -2).obj = placed('fortress_banner', { fortressKey: key, tier });
   plan.at(0, -4).obj = placed(tier >= 4 ? 'royal_hoard' : 'treasure_chest', { tier: Math.min(4, tier) });
 
-  // 5. Courtyard war braziers & gate lanterns
-  for (const [lx, lz] of [[-2, W], [2, W], [-3, 1], [3, 1]]) {
-    plan.at(lx, lz).obj = placed('lantern');
+  // 6. Courtyard war braziers & avenue lanterns
+  for (const [lx, lz] of [[-2, southAxis - 2], [2, southAxis - 2], [-3, 2], [3, 2], [-3, 7], [3, 7]]) {
+    if (insideShape(shapeSpec.shape, lx, lz, W - 1, shapeSpec)) plan.at(lx, lz).obj = placed('lantern');
   }
-  plan.at(-3, -2).obj = placed('campfire');
-  plan.at(3, -2).obj = placed('campfire');
+  plan.at(-4, -2).obj = placed('campfire');
+  plan.at(4, -2).obj = placed('campfire');
 
   return plan.cells;
 }
 
 /**
- * Constructs a complete Fortress descriptor object from spec + placed coordinates.
+ * Constructs a complete 3× shaped Fortress descriptor object from spec + placed coordinates.
  *
  * @param {Object} spec - Entry from `FORTRESS_SPECS` or saved descriptor.
+ * @param {number} [seed=1] - World seed used for deterministic shape selection.
  * @returns {Object} Complete fortress descriptor ready for `Worldgen` and `WorldStory`.
  */
-export function makeFortressDescriptor(spec) {
+export function makeFortressDescriptor(spec, seed = 1) {
   const def = fortressTierDef(spec.tier);
+  const idx = Number.parseInt(String(spec.id ?? spec.key ?? '0').split(':')[1], 10) || 0;
+  const shapeSpec = spec.shapeSpec ?? pickSettlementShape(seed, idx, spec.sector ?? 0, {
+    biome: spec.biome ?? 'meadow',
+    slope: spec.biome === 'mountain' || spec.biome === 'snow' ? 6 : 0,
+    salt: 977,
+  });
+  let cells;
   return {
     key: spec.id ?? spec.key,
     kind: 'fortress',
     name: spec.name,
     tier: spec.tier,
     tierLabel: def.label,
+    shape: shapeSpec.shape,
+    shapeLabel: SHAPE_LABELS[shapeSpec.shape],
+    shapeSpec,
     radius: def.radius,
     raiders: def.raiders,
     level: spec.level ?? def.baseLevel,
@@ -252,21 +342,30 @@ export function makeFortressDescriptor(spec) {
     x: spec.x,
     z: spec.z,
     h: spec.h,
-    cells: buildFortressStructure(spec.id ?? spec.key, spec.tier),
+    get cells() { return cells ??= buildFortressStructure(spec.id ?? spec.key, spec.tier, shapeSpec); },
   };
 }
 
 /**
- * Plans (or restores from save) all 48 continental Fortresses across the `60,000 × 30,000` world.
+ * Computes ground elevation for any tile inside a fortress, terracing `'mountain_merge'`
+ * fortresses organically into mountain slopes while keeping standard fortresses flat.
  *
- * How: Assigns each fortress to its dedicated 30° compass sector (`sector: 0..11`) and continental
- * distance ring (`minFar`), stretching coordinates elliptically (`xStretch = 1.35`, `zStretch = 0.68`)
- * and enforcing `>= 1,800`-tile separation (`>= 500` under fallback easing on ocean worlds) while
- * keeping clear of spawn, Hesper's camp, Velaris, settlements, Twelve sites, and fixed dungeons.
- * Why: Guarantees Fortresses span every continent and ocean horizon instead of clustering around `(0, 0)`.
- * Benefits:
- * - Fast startup (~5–10ms) using `continent()` pre-filtering and progressive easing.
- * - Deterministic per seed and save-compatible via `FORTRESS_LAYOUT_VERSION`.
+ * @param {Object} f - Fortress descriptor.
+ * @param {number} x - World tile X.
+ * @param {number} z - World tile Z.
+ * @param {number} naturalHeight - Natural terrain elevation.
+ * @returns {number} Ground elevation in tiles.
+ */
+export function fortressGround(f, x, z, naturalHeight) {
+  if (f?.shape === 'mountain_merge') {
+    const distNorm = shapeMetric('mountain_merge', x - f.x, z - f.z, f.radius, f.shapeSpec);
+    return mountainTerraceHeight(f.h, naturalHeight, distNorm);
+  }
+  return f.h;
+}
+
+/**
+ * Plans (or restores from save) all 48 continental 3× shaped Fortresses across the `60,000 × 30,000` world.
  *
  * @param {Object} gen - `Worldgen` instance.
  * @param {{ x: number, z: number }|null} [camp=null] - Hesper's camp anchor.
@@ -288,7 +387,7 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
     const prev = savedMap.get(spec.id);
     if (prev && Number.isInteger(prev.x) && Number.isInteger(prev.z)) {
       const h = Number.isFinite(prev.h) ? prev.h : Math.max(0, Math.round(gen.natural(prev.x, prev.z).h * 2) / 2);
-      const desc = makeFortressDescriptor({ ...spec, x: prev.x, z: prev.z, h });
+      const desc = makeFortressDescriptor({ ...spec, x: prev.x, z: prev.z, h }, gen.seed);
       out.set(spec.id, desc);
       placedList.push(desc);
       continue;
@@ -304,26 +403,27 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
       const spread = ease >= 3 ? Math.PI : sectorSpan * (0.42 + ease * 0.2);
       for (let ring = 0; ring < 18 && !chosen; ring++) {
         const offset = ring === 0 ? 0 : (ring % 2 === 1 ? 1 : -1) * Math.ceil(ring / 2) * 480;
-        const r = Math.max(ease >= 3 ? 280 : 480, spec.minFar + offset);
+        const r = Math.max(ease >= 3 ? 320 : 520, spec.minFar + offset);
         const samples = ease >= 3 ? 12 : 7;
         for (let i = 0; i < samples; i++) {
           const frac = samples === 1 ? 0 : (i / (samples - 1)) * 2 - 1;
           const jitter = (hash2(idx * 29 + ring, i * 13 + ease, gen.seed + 971) - 0.5) * 0.09;
           const a = sectorCenter + frac * spread + jitter;
-          const x = Math.round(from.x + Math.cos(a) * r * xStretch);
-          const z = Math.round(from.z + Math.sin(a) * r * zStretch);
-          if (Math.hypot(x, z) < 160) continue;
+          const x = Math.round(from.x + Math.cos(a) * r * xStretch) || 0;
+          const z = Math.round(from.z + Math.sin(a) * r * zStretch) || 0;
+          if (Math.hypot(x, z) < 180) continue;
           if (gen.continent(x, z) < gen.type.sea + 0.015) continue;
           const t = gen.natural(x, z);
           if (t.water || t.lava || t.shore || t.slabs) continue;
           if (ease === 0 && t.biome !== spec.biome) continue;
           if (ease < 2 && t.land && spec.biome !== 'canyon') continue;
-          const h = flatGround(gen.natural.bind(gen), x, z, rDef.radius + 1, ease >= 2 ? 3.5 : 2.5);
+          const tol = (spec.biome === 'mountain' || spec.biome === 'snow') ? 10 : (ease >= 2 ? 6.5 : 4.5);
+          const h = flatGround(gen.natural.bind(gen), x, z, rDef.radius, tol);
           if (h === null) continue;
           if (placedList.some((p) => Math.hypot(p.x - x, p.z - z) < minSep)) continue;
-          if (camp && Math.hypot(x - camp.x, z - camp.z) < 160) continue;
-          if (gen.exileCityAt?.(x, z) || gen.twelveAt?.(x, z) || gen.dungeonAt?.(x, z)) continue;
-          if (gen.settlementsNear?.(x, z, ease >= 2 ? 42 : 64).length) continue;
+          if (camp && Math.hypot(x - camp.x, z - camp.z) < 180) continue;
+          if (gen.exileCityAt?.(x, z) || gen.beginningCityAt?.(x, z) || gen.twelveAt?.(x, z) || gen.dungeonAt?.(x, z)) continue;
+          if (gen.settlementsNear?.(x, z, ease >= 2 ? 110 : 175).length) continue;
           if (ease < 2 && !clear(x, z)) continue;
           chosen = { x, z, h };
           break;
@@ -331,13 +431,12 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
       }
     }
 
-    // Dry-land fallback so all 48 fortresses always place on every worldType
     if (!chosen) {
-      for (let r = 400; r <= 24000 && !chosen; r += 450) {
+      for (let r = 450; r <= 24000 && !chosen; r += 450) {
         for (let i = 0; i < 16; i++) {
           const a = sectorCenter + (i / 16) * Math.PI * 2;
-          const x = Math.round(Math.cos(a) * r * xStretch);
-          const z = Math.round(Math.sin(a) * r * zStretch);
+          const x = Math.round(Math.cos(a) * r * xStretch) || 0;
+          const z = Math.round(Math.sin(a) * r * zStretch) || 0;
           if (gen.continent(x, z) < gen.type.sea + 0.01) continue;
           const t = gen.natural(x, z);
           if (!t.water && !t.lava && placedList.every((p) => Math.hypot(p.x - x, p.z - z) >= 240)) {
@@ -349,7 +448,7 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
     }
 
     if (chosen) {
-      const desc = makeFortressDescriptor({ ...spec, ...chosen });
+      const desc = makeFortressDescriptor({ ...spec, ...chosen }, gen.seed);
       out.set(spec.id, desc);
       placedList.push(desc);
     }
@@ -358,13 +457,18 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
 }
 
 /**
- * Tests whether tile `(x, z)` lies within Fortress `f`'s courtyard footprint.
+ * Tests whether tile `(x, z)` lies within Fortress `f`'s shaped 3D footprint.
  *
  * @param {Object|null} f - Fortress descriptor.
  * @param {number} x - World tile X.
  * @param {number} z - World tile Z.
- * @returns {boolean} True when `(x, z)` is inside the fortress footprint.
+ * @returns {boolean} True when `(x, z)` lies inside the fortress footprint.
  */
 export function fortressCovers(f, x, z) {
-  return !!f && Math.abs(x - f.x) <= f.radius && Math.abs(z - f.z) <= f.radius;
+  if (!f) return false;
+  const dx = x - f.x;
+  const dz = z - f.z;
+  const maxR = f.radius + 10;
+  if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) return false;
+  return insideShape(f.shape ?? 'box', dx, dz, f.radius, f.shapeSpec);
 }

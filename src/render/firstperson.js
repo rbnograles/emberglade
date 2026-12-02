@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { Vox } from './voxel.js';
 import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
+import { staffAuraSpec } from './characters.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 
@@ -115,7 +116,7 @@ export function placeFirstPersonCamera(camera, player, yaw, pitch) {
 // Resting transforms inside `group` (at [0.38, -0.32, -0.7]) so tools, staves, arrows, items, and
 // the bare hand sit comfortably in the lower-right corner without encroaching on the crosshair.
 const REST_TOOL = { pos: [0.21, -0.14, -0.16], rot: [0.1, 1.85, -0.25], order: 'YXZ' };
-const REST_STAFF = { pos: [0.22, -0.18, -0.18], rot: [0.16, 0.25, 0.08], order: 'YXZ' };
+const REST_STAFF = { pos: [0.22, -0.2, -0.22], rot: [-0.28, 0.22, 0.18], order: 'YXZ' };
 const REST_ARROW = { pos: [0.2, -0.12, -0.18], rot: [-0.85, 0.2, 0.15], order: 'YXZ' };
 const REST_ITEM = { pos: [0.16, -0.05, -0.14], rot: [-0.1, -0.45, 0], order: 'XYZ' };
 const REST_HAND = { pos: [0.22, -0.17, -0.14], rot: [-0.95, 0.3, 0.15], order: 'YXZ' };
@@ -238,6 +239,38 @@ export class FirstPersonItem {
     this.hand.visible = true;
     this.group.add(this.mesh, this.hand);
     this.mesh.add(this.nock);
+    // Glowing elemental / space tip aura for held magic staves in first-person view.
+    const auraMat = (opacity = 0.78) => new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    this.staffAuraGroup = new THREE.Group();
+    this.staffAuraGroup.visible = false;
+    this.staffAuraCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), auraMat(0.85));
+    this.staffAuraHalo = new THREE.Mesh(new THREE.OctahedronGeometry(0.088, 0), auraMat(0.32));
+    this.staffAuraRing = new THREE.Mesh(new THREE.RingGeometry(0.072, 0.105, 22), auraMat(0.68));
+    this.staffAuraVoid = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), new THREE.MeshBasicMaterial({ color: 0x05020a, depthTest: false, depthWrite: false }));
+    this.staffAuraVoid.visible = false;
+    this.staffAuraMotes = Array.from({ length: 3 }, () => {
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), auraMat(0.9));
+      m.renderOrder = 102;
+      m.frustumCulled = false;
+      this.staffAuraGroup.add(m);
+      return m;
+    });
+    for (const part of [this.staffAuraCore, this.staffAuraHalo, this.staffAuraRing, this.staffAuraVoid]) {
+      part.renderOrder = 102;
+      part.frustumCulled = false;
+    }
+    this.staffAuraGroup.add(this.staffAuraCore, this.staffAuraHalo, this.staffAuraRing, this.staffAuraVoid);
+    this.mesh.add(this.staffAuraGroup);
+    this.staffTipCache = new Map();
+    this.staffAuraSpec = null;
     this.setLook(look);
     this.rest();
     camera.add(this.group);
@@ -371,6 +404,8 @@ export class FirstPersonItem {
       this.isBow = false;
       this.isStaff = false;
       this.isArrow = false;
+      this.staffAuraSpec = null;
+      this.staffAuraGroup.visible = false;
       this.mesh.visible = false;
       this.nock.visible = false;
       this.hand.visible = true;
@@ -400,6 +435,8 @@ export class FirstPersonItem {
             : centre.y;
       geometry.translate(-centre.x, -pivotY, -centre.z);
       geometry.scale(scale, scale, scale);
+      geometry.computeBoundingBox();
+      this.staffTipCache.set(key, id === 'cinder_grimoire' ? geometry.boundingBox.max.y * 0.55 : geometry.boundingBox.max.y * 0.86);
       this.cache.set(key, geometry);
     }
     this.heldKey = key;
@@ -408,6 +445,18 @@ export class FirstPersonItem {
     this.hand.visible = false;
     this.mesh.scale.setScalar(this.isBow ? 1.3 : 1);
     if (!this.isBow) this.nock.visible = false;
+    this.staffAuraSpec = this.isStaff ? staffAuraSpec(id) : null;
+    this.staffAuraGroup.visible = !!(this.isStaff && this.staffAuraSpec);
+    if (this.staffAuraGroup.visible) {
+      const aura = this.staffAuraSpec;
+      this.staffAuraGroup.position.set(0, this.staffTipCache.get(key) ?? 0.28, 0);
+      this.staffAuraGroup.scale.setScalar(aura.scale ?? 1);
+      this.staffAuraCore.material.color.setHex(aura.color);
+      this.staffAuraHalo.material.color.setHex(aura.color);
+      this.staffAuraRing.material.color.setHex(aura.accent);
+      this.staffAuraVoid.visible = !!aura.voidCore;
+      this.staffAuraMotes.forEach((m, i) => m.material.color.setHex(i % 2 ? aura.accent : aura.color));
+    }
     if (this.swing <= 0) this.rest();
   }
 
@@ -479,6 +528,22 @@ export class FirstPersonItem {
         this.hand.rotation.z += cfg.rot[2] * strike + cfg.windZ * wind;
       }
     }
+    if (this.staffAuraGroup.visible) {
+      const t = this.clock;
+      const pulse = 1 + Math.sin(t * 5.2) * 0.14;
+      this.staffAuraCore.rotation.set(t * 1.4, t * 2.1, t * 0.8);
+      this.staffAuraCore.scale.setScalar(pulse);
+      this.staffAuraHalo.rotation.y = -t * 1.3;
+      this.staffAuraHalo.scale.setScalar(0.95 + Math.cos(t * 3.8) * 0.15);
+      this.staffAuraRing.rotation.x = Math.PI / 2 + Math.sin(t * 1.9) * 0.32;
+      this.staffAuraRing.rotation.z = t * (this.staffAuraSpec?.voidCore ? 2.8 : 1.5);
+      this.staffAuraMotes.forEach((m, i) => {
+        const a = t * (this.staffAuraSpec?.voidCore ? -3.2 : 2.3) + (i * Math.PI * 2) / 3;
+        const r = this.staffAuraSpec?.voidCore ? 0.1 : 0.085;
+        m.position.set(Math.cos(a) * r, Math.sin(t * 3.5 + i * 1.6) * 0.032, Math.sin(a) * r);
+        m.rotation.y = a;
+      });
+    }
   }
 
   /**
@@ -497,6 +562,10 @@ export class FirstPersonItem {
     this.hand.material.dispose();
     this.nock.material.dispose();
     this.hand.geometry.dispose();
+    for (const part of [this.staffAuraCore, this.staffAuraHalo, this.staffAuraRing, this.staffAuraVoid, ...this.staffAuraMotes]) {
+      part.geometry.dispose();
+      part.material.dispose();
+    }
     for (const geometry of this.cache.values()) geometry.dispose();
     this.cache.clear();
     for (const geometry of this.nockShapes.values()) geometry.dispose();

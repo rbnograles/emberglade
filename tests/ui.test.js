@@ -89,6 +89,108 @@ describe('first-person view mode', () => {
     view.requestPointerLock();
     expect(lockRequests()).toBe(2);
   });
+
+  it('always shows the attack crosshair when holding a weapon in 3rd or 1st person', async () => {
+    const { view, crosshair } = await setup();
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+
+    // Holding a weapon in 3rd person shows the attack cursor.
+    view.setWeaponHeld(true);
+    expect(view.active).toBe(false);
+    expect(crosshair.classList.contains('hidden')).toBe(false);
+    expect(crosshair.classList.contains('attack')).toBe(true);
+
+    // Switching to 1st person keeps the attack cursor visible.
+    view.set(true);
+    expect(crosshair.classList.contains('hidden')).toBe(false);
+    expect(crosshair.classList.contains('attack')).toBe(true);
+
+    // Opening a modal/panel hides it, closing restores it.
+    view.updateBlocked(true);
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+    view.updateBlocked(false);
+    expect(crosshair.classList.contains('hidden')).toBe(false);
+
+    // Returning to 3rd person without a weapon hides it again.
+    view.set(false);
+    expect(crosshair.classList.contains('hidden')).toBe(false);
+    view.setWeaponHeld(false);
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+    expect(crosshair.classList.contains('attack')).toBe(false);
+  });
+
+  it('hides the 3rd-person attack crosshair and weapon-cursor when hovering over HUD', async () => {
+    const { createViewMode } = await import('../src/ui/view-mode.js');
+    const button = fakeElement();
+    const crosshair = fakeElement(['hidden']);
+    const canvas = { classList: fakeElement().classList, requestPointerLock: () => Promise.resolve() };
+    const documentRef = { pointerLockElement: null, exitPointerLock() {} };
+    const view = createViewMode({ canvas, button, crosshair, documentRef });
+
+    view.setWeaponHeld(true);
+    expect(crosshair.classList.contains('hidden')).toBe(false);
+    expect(canvas.classList.contains('weapon-cursor')).toBe(true);
+
+    // Moving cursor onto HUD hides the crosshair and restores the normal themed cursor.
+    view.setPointerOnField(false);
+    expect(crosshair.classList.contains('hidden')).toBe(true);
+    expect(crosshair.classList.contains('attack')).toBe(false);
+    expect(canvas.classList.contains('weapon-cursor')).toBe(false);
+
+    // Returning to the game field restores the attack crosshair and hides the arrow cursor.
+    view.setPointerOnField(true);
+    expect(crosshair.classList.contains('hidden')).toBe(false);
+    expect(crosshair.classList.contains('attack')).toBe(true);
+    expect(canvas.classList.contains('weapon-cursor')).toBe(true);
+
+    // First-person mode keeps the centered reticle visible even if pointerOnField is false.
+    view.setPointerOnField(false);
+    view.set(true);
+    expect(crosshair.classList.contains('hidden')).toBe(false);
+    expect(crosshair.classList.contains('attack')).toBe(true);
+    expect(canvas.classList.contains('weapon-cursor')).toBe(false);
+  });
+
+  it('detects whether the pointer hovers the open game field vs HUD widgets or plates', async () => {
+    const { isPointerOverGameField } = await import('../src/ui/view-mode.js');
+    const canvas = { id: 'game' };
+    const bountyBtn = { id: 'bounty-hud' };
+    const charbox = {
+      hidden: false,
+      classList: fakeElement().classList,
+      getBoundingClientRect: () => ({ left: 12, right: 360, top: 600, bottom: 710, width: 348, height: 110 }),
+    };
+    const hiddenPlate = {
+      hidden: true,
+      classList: fakeElement(['hidden']).classList,
+      getBoundingClientRect: () => ({ left: 0, right: 1200, top: 0, bottom: 800, width: 1200, height: 800 }),
+    };
+
+    const makeDoc = (hitEl) => ({
+      elementFromPoint: () => hitEl,
+      querySelectorAll: () => [charbox, hiddenPlate],
+    });
+
+    // Outside viewport / no pointer yet.
+    expect(isPointerOverGameField({ clientX: 500, clientY: 300, hasPointer: false, canvas, documentRef: makeDoc(canvas) })).toBe(false);
+    // Hovering an interactive HUD control (e.g. bounty meter).
+    expect(isPointerOverGameField({ clientX: 900, clientY: 500, hasPointer: true, canvas, documentRef: makeDoc(bountyBtn) })).toBe(false);
+    // Hovering a passive HUD plate (e.g. #charbox bars) where clicks pass through to canvas.
+    expect(isPointerOverGameField({ clientX: 120, clientY: 640, hasPointer: true, canvas, documentRef: makeDoc(canvas) })).toBe(false);
+    // Hovering open game field outside visible HUD plates (hidden plates are ignored).
+    expect(isPointerOverGameField({ clientX: 500, clientY: 300, hasPointer: true, canvas, documentRef: makeDoc(canvas) })).toBe(true);
+  });
+
+  it('defines Emberglade-themed mouse cursor tokens across UI stylesheets', () => {
+    const styleCss = readFileSync(new URL('../src/ui/style.css', import.meta.url), 'utf8');
+    const hudCss = readFileSync(new URL('../src/ui/hud.css', import.meta.url), 'utf8');
+    for (const token of ['--cursor-default', '--cursor-pointer', '--cursor-grab', '--cursor-grabbing', '--cursor-not-allowed']) {
+      expect(styleCss).toContain(token);
+    }
+    expect(styleCss).toContain('cursor: var(--cursor-default)');
+    expect(hudCss).toContain('cursor: var(--cursor-pointer)');
+    expect(hudCss).toContain('canvas#game.weapon-cursor { cursor: none; }');
+  });
 });
 
 describe('first-person camera', () => {
@@ -462,6 +564,16 @@ describe('first-person held item', () => {
     expect(player.legL.rotation.x).toBeGreaterThan(0.1); // legs trail behind instead of air-walking
     expect(player.legR.rotation.x).toBeGreaterThan(0.1);
     expect(player.armL.rotation.x).toBeGreaterThan(0.3); // arms swept back in flight
+
+    // Descending / drop-slam should stay upright in a heroic drop stance (not lying flat ~1.55 rad)
+    player.soarDropping = true;
+    for (let i = 0; i < 15; i++) {
+      player.group.position.set(0, 0, 0);
+      player.update(0.05, false, 0, false, i * 0.05, false);
+    }
+    expect(player.group.rotation.x).toBeLessThan(0.45);
+    expect(player.legL.rotation.x).toBeLessThan(-0.4); // raised knee
+    expect(player.armR.rotation.x).toBeLessThan(-0.4); // cocked slam arm
   });
 });
 
@@ -1201,9 +1313,9 @@ describe('the journal sorts creatures by tier', () => {
     // Mythical holds only the Twelve, by level, and the Behemoth is the highest of the Abominations
     expect(sections.find((s) => s.tier === 'mythical').kinds).toEqual(['griffin', 'kitsune', 'leshy', 'troll', 'sphinx', 'minotaur', 'cyclops', 'kraken', 'jotun', 'mammoth', 'cerberus', 'dragon']);
     expect(sections.find((s) => s.tier === 'abomination').kinds).toEqual(['cinderwyrm', 'stormgiant', 'archon', 'behemoth']);
-    // within a tier, by level: the lowest-region Legendary I boss (Lv 36 Cockatrice) comes first
+    // within a tier, by level: the lowest-region Legendary I boss (Lv 24 Cockatrice in Lv 1–35 Meadow) comes first
     const legendary = sections.find((s) => s.tier === 'legendary').kinds, levels = legendary.map((k) => levelOf(k, 'legendary'));
-    expect(levelOf(legendary[0], 'legendary')).toBe(36);
+    expect(levelOf(legendary[0], 'legendary')).toBe(24);
     expect(legendary).toContain('hydra');
     expect(legendary.length).toBeGreaterThan(1);
     expect(levels).toEqual([...levels].sort((a, b) => a - b));

@@ -94,17 +94,133 @@ export const inBody = (p, b) => Math.hypot(p.x - b.x, p.z - b.z) < (b.hit ?? b.r
 // Where to aim at a body: its chest.
 export const chestOf = (b) => ({ x: b.x, y: b.y + b.h * 0.55, z: b.z });
 
-// The body a ray from the camera points at: the nearest one it passes within reach of, or null.
-export function bodyOnRay(origin, dir, bodies, far = 80) {
+/**
+ * Finds the nearest target body intersected by a 3D camera ray.
+ *
+ * How: Normalizes `dir`, projects each candidate body's chest center onto the ray, and accepts the
+ * closest hit whose perpendicular miss distance falls within the body's hit radius plus a small
+ * visual forgiveness pad (`+0.55` for compact ground targets like horses/animals/soldiers so high
+ * aerial camera angles register clicks accurately, `+0.35` for larger creatures).
+ * Why: When fighting from the air, small ground creatures such as horses subtend fewer screen pixels
+ * and previously slipped through the tight `+0.3` margin, causing clicks to fall through to ground aim.
+ * Benefits:
+ * - Crisp, reliable aerial and ground click-targeting across both small wildlife and giant bosses.
+ * - Pure math helper with zero Three.js or DOM dependencies for Vitest coverage.
+ *
+ * @param {{ x: number, y: number, z: number }} origin - World-space ray origin (camera position).
+ * @param {{ x: number, y: number, z: number }} dir - World-space ray direction vector.
+ * @param {Array<Object>} bodies - Candidate target bodies from `Game.arrowTargets()`.
+ * @param {number} [far=120] - Maximum ray distance to test in tiles.
+ * @returns {Object|null} Closest intersected target body, or `null` if none matched.
+ */
+export function bodyOnRay(origin, dir, bodies, far = 120) {
   const len = Math.hypot(dir.x, dir.y, dir.z) || 1, ux = dir.x / len, uy = dir.y / len, uz = dir.z / len;
   let best = null, bestT = far;
   for (const b of bodies) {
     const c = chestOf(b), t = (c.x - origin.x) * ux + (c.y - origin.y) * uy + (c.z - origin.z) * uz;
     if (t <= 0 || t >= bestT) continue;
     const miss = Math.hypot(origin.x + ux * t - c.x, origin.y + uy * t - c.y, origin.z + uz * t - c.z);
-    if (miss > Math.max(b.hit ?? b.r, b.h / 2) + 0.3) continue;
+    const baseRadius = Math.max(b.hit ?? b.r, b.h / 2);
+    const pad = baseRadius <= 0.65 ? 0.55 : 0.35;
+    if (miss > baseRadius + pad) continue;
     best = b;
     bestT = t;
+  }
+  return best;
+}
+
+/**
+ * Intersects a 3D camera ray with actual world terrain height (`groundAt(x, z)`) and clamps the
+ * landing point horizontally within `maxRange` of the caster.
+ *
+ * How: Marches forward along `origin + dir * t` up to `maxRayDist` (`max(180, maxRange + 90)`) in
+ * `step` increments until `y <= groundAt(x, z)`. Once a crossing bracket `[tPrev, tCurr]` is found,
+ * refines the exact ground contact with 8 binary-search iterations before clamping horizontal distance
+ * from `from` to `maxRange`. If the ray never strikes terrain (e.g. aimed above the horizon), projects
+ * outward along `dir` to `maxRange` and samples terrain height there.
+ * Why: Previously `skillAim()` intersected with the horizontal plane at the player's altitude `p.y`
+ * (`(p.y - o.y) / d.y`). During aerial fights, `p.y` is high in the sky, so clicking a horse or enemy
+ * on the ground below intersected mid-air directly beneath the character instead of on the ground.
+ * Benefits:
+ * - Pinpoint-accurate Meteor Rod, Black Hole, and ground-skill targeting from any flying altitude.
+ * - Handles cliffs, hills, and slopes accurately via bisection refinement.
+ * - Pure, deterministic, 100% unit-testable function.
+ *
+ * @param {{ x: number, y: number, z: number }} origin - Camera ray origin.
+ * @param {{ x: number, y: number, z: number }} dir - Camera ray direction.
+ * @param {{ x: number, y: number, z: number }} from - Caster position used for horizontal range clamping.
+ * @param {number} maxRange - Maximum horizontal range from `from` in tiles.
+ * @param {function(number, number): number} groundAt - Terrain surface height sampler `(x, z) => y`.
+ * @param {Object} [options={}] - Optional ray-march parameters.
+ * @param {number} [options.step=0.5] - Initial coarse march step in tiles.
+ * @param {number} [options.yOffset=0] - Optional vertical offset added to the returned `y` (e.g. chest height for bolts).
+ * @returns {{ x: number, y: number, z: number, hitGround: boolean }} Exact world landing point.
+ */
+export function rayTerrainPoint(origin, dir, from, maxRange, groundAt, { step = 0.5, yOffset = 0 } = {}) {
+  const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+  const ux = dir.x / len, uy = dir.y / len, uz = dir.z / len;
+  const reach = Math.max(2, maxRange || ASSIST_RANGE);
+  const maxRayDist = Math.max(180, reach + 90);
+  let prevT = 0;
+  let hitT = null;
+  for (let t = step; t <= maxRayDist; t += step) {
+    const x = origin.x + ux * t, y = origin.y + uy * t, z = origin.z + uz * t;
+    const top = groundAt(x, z);
+    if (y <= top) {
+      let lo = prevT, hi = t;
+      for (let i = 0; i < 8; i++) {
+        const mid = (lo + hi) * 0.5;
+        const mx = origin.x + ux * mid, my = origin.y + uy * mid, mz = origin.z + uz * mid;
+        if (my <= groundAt(mx, mz)) hi = mid;
+        else lo = mid;
+      }
+      hitT = hi;
+      break;
+    }
+    prevT = t;
+  }
+  const rx = hitT !== null ? origin.x + ux * hitT : from.x + ux * reach;
+  const rz = hitT !== null ? origin.z + uz * hitT : from.z + uz * reach;
+  const far = Math.hypot(rx - from.x, rz - from.z);
+  const cx = far > reach ? from.x + ((rx - from.x) * reach) / far : rx;
+  const cz = far > reach ? from.z + ((rz - from.z) * reach) / far : rz;
+  const cy = hitT !== null
+    ? groundAt(cx, cz) + yOffset
+    : Math.max(groundAt(cx, cz) + yOffset, origin.y + uy * reach);
+  return { x: cx, y: cy, z: cz, hitGround: hitT !== null };
+}
+
+/**
+ * Finds the nearest candidate target body close to a ground/world aim point within weapon reach.
+ *
+ * How: Scans `bodies` within `maxRange` horizontally of `from` and picks the body closest to `point`
+ * within `snapRadius` tiles, prioritizing hostile fighters over ambient wildlife when both sit
+ * inside the snap zone.
+ * Why: From high aerial angles, clicking the base or shadow of a horse or monster on the ground can
+ * strike terrain half a tile beside its hitbox; snapping to the adjacent body makes clicks feel
+ * spot-on without overriding deliberate empty-ground casts.
+ * Benefits:
+ * - Eliminates near-miss frustration when firing Meteor Rod or Black Hole Staff from the sky.
+ *
+ * @param {{ x: number, z: number }} point - Ground intersection coordinates.
+ * @param {Array<Object>} bodies - Candidate target bodies from `Game.arrowTargets()`.
+ * @param {number} snapRadius - Maximum horizontal snap distance in tiles.
+ * @param {{ x: number, z: number }} from - Caster position for range validation.
+ * @param {number} maxRange - Maximum horizontal weapon range in tiles.
+ * @returns {Object|null} Snapped target body, or `null` if no body is within `snapRadius`.
+ */
+export function nearestBodyToPoint(point, bodies, snapRadius, from, maxRange) {
+  let best = null, bestScore = Infinity;
+  for (const b of bodies) {
+    if (Math.hypot(b.x - from.x, b.z - from.z) > maxRange) continue;
+    const hitPad = Math.max(0, (b.hit ?? b.r ?? 0.4) - 0.4);
+    const d = Math.hypot(b.x - point.x, b.z - point.z);
+    if (d > snapRadius + hitPad) continue;
+    const score = d + (b.animal ? 0.35 : 0);
+    if (score < bestScore) {
+      best = b;
+      bestScore = score;
+    }
   }
   return best;
 }

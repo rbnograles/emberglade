@@ -127,7 +127,7 @@ describe('the great creatures', () => {
   it('have a level, and land their blows on the player with their might', () => {
     expect(levelOf('titan', 'absolute')).toBe(1000);
     expect(levelOf('behemoth', 'abomination')).toBe(980);
-    expect(levelOf('griffin', 'mythical')).toBe(50);
+    expect(levelOf('griffin', 'mythical')).toBe(35);
     expect(levelOf('cyclops', 'mythical')).toBe(500);
     expect(levelOf('gloomling', 'common')).toBe(1);
     const g = newGame(1), titan = spawnNear(g, 'titan', 6), spec = ENEMY_KINDS.titan;

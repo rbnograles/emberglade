@@ -15,10 +15,12 @@
  */
 import { ITEMS } from '../game/items.js';
 import { RECIPES } from '../game/crafting.js';
-import { isWeaponItem, weaponSources, tierSetHuntTargets } from '../game/weapons.js';
+import { WEAPON_CLASSES, weaponClassOf, isWeaponItem, weaponSources, tierSetHuntTargets } from '../game/weapons.js';
 import { SPECIES_TIER_ARMOR_PART } from '../game/armour.js';
 import { LORE, COMMON_TIERS, MYTHICS, WANDERERS, DENIZENS } from '../game/mythics.js';
 import { HUNTER_WEAPON_OWNERS, GUILD_ENFORCERS_BY_RANK } from '../game/mercenaries-data.js';
+
+export { WEAPON_CLASSES, weaponClassOf };
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
@@ -95,26 +97,30 @@ export function weaponStatLine(def) {
 }
 
 /**
- * Builds the complete Crafting -> Weapons catalogue grouped into Story & Quest Weapons,
- * Craftable Weapons & Arrows, and Guild & Dungeon Weapons.
+ * Builds the complete Crafting -> Weapons catalogue grouped both by acquisition bucket (`quest`,
+ * `craftable`, `exclusive`) and by weapon class (`byClass`: Swords, Rods, Staves, Hammers, Axes,
+ * Spears, Daggers, Bows, Arrows).
  *
  * How: Indexes every weapon recipe from `RECIPES` and every weapon item in `ITEMS`, filters
- * story/quest weapons through `game.knowsWeapon(id)` / `game.knowsRecipe(r)`, evaluates craft
- * readiness and ownership, and attaches `weaponSourceBadges(id)` to every entry.
- * Why: Registers every single weapon in the game inside the Crafting -> Weapons tab while keeping
- * story/quest weapons hidden until their quest is obtained and respecting non-craftable Dungeon
- * and Guild reward invariants.
+ * story/quest weapons through `game.knowsWeapon(id)` / `game.knowsRecipe(r)`, classifies each
+ * weapon with `weaponClassOf(id, def)`, evaluates craft readiness and ownership, attaches
+ * `weaponSourceBadges(id)`, and populates both the legacy buckets and the class-separated `byClass`
+ * array ordered by `WEAPON_CLASSES`.
+ * Why: Separates swords, rods, staves (including Singularity Blackhole staff), hammers, axes,
+ * spears, daggers, bows, and arrows into clean browsable classes while preserving 100% backward
+ * compatibility for existing callers and tests.
  * Benefits:
- * - Players can browse all unlocked weapons, check crafting ingredients, and see exact creature
- *   hunt targets or mercenary carriers in one place.
+ * - Players can jump straight to Staves, Rods, Swords, Hammers, etc. without scrolling a flat list.
+ * - Keeps all quest-gating, Dungeon-Exclusive, and Guild-Exclusive invariants intact.
  *
  * @param {Object} game - Live `Game` instance.
  * @param {Set<string>} stations - Nearby crafting stations (`'workbench'`, `'campfire'`).
  * @param {Object} [options] - Display filter options.
  * @param {boolean} [options.onlyReady=false] - When true, show only recipes craftable right now.
- * @returns {{ quest: Array<Object>, craftable: Array<Object>, exclusive: Array<Object> }}
+ * @param {string} [options.weaponClass='all'] - Optional weapon class filter (`'all'` or a `WEAPON_CLASSES` id).
+ * @returns {{ quest: Array<Object>, craftable: Array<Object>, exclusive: Array<Object>, byClass: Array<{ id: string, label: string, short: string, entries: Array<Object> }>, counts: Object<string, number> }}
  */
-export function weaponCatalogueGroups(game, stations, { onlyReady = false } = {}) {
+export function weaponCatalogueGroups(game, stations, { onlyReady = false, weaponClass = 'all' } = {}) {
   const recipeByOut = new Map();
   for (const r of RECIPES) {
     const def = ITEMS[r.out];
@@ -124,9 +130,11 @@ export function weaponCatalogueGroups(game, stations, { onlyReady = false } = {}
   const quest = [];
   const craftable = [];
   const exclusive = [];
+  const classMap = new Map(WEAPON_CLASSES.map((c) => [c.id, []]));
 
   const isOwned = (id) => !!(game?.inv?.count?.(id) > 0 || game?.journal?.items?.has?.(id));
   const inPack = (id) => !!(game?.inv?.count?.(id) > 0);
+  const baseDamage = (def) => def?.weapon ?? def?.magic?.damage ?? def?.ranged?.damage ?? 0;
 
   // 1. All craftable weapons & arrows in RECIPES (gated by knowsRecipe / questUnlock)
   for (const r of RECIPES) {
@@ -135,18 +143,23 @@ export function weaponCatalogueGroups(game, stations, { onlyReady = false } = {}
     if (game?.knowsRecipe && !game.knowsRecipe(r)) continue;
     const can = game?.canMake ? game.canMake(r, stations) : false;
     if (onlyReady && !can) continue;
+    const cls = weaponClassOf(r.out, def);
     const entry = {
       id: r.out,
       recipe: r,
       can,
       craftable: true,
+      isQuest: !!(r.questUnlock || def.questUnlock),
+      weaponClass: cls,
+      damage: baseDamage(def),
       owned: isOwned(r.out),
       inPack: inPack(r.out),
       statsText: weaponStatLine(def),
       badges: weaponSourceBadges(r.out),
     };
-    if (r.questUnlock || def.questUnlock) quest.push(entry);
+    if (entry.isQuest) quest.push(entry);
     else craftable.push(entry);
+    classMap.get(cls)?.push(entry);
   }
 
   // 2. All non-craftable weapons in ITEMS (Guild Rank rewards, Dungeon-Exclusive weapons, etc.)
@@ -154,22 +167,42 @@ export function weaponCatalogueGroups(game, stations, { onlyReady = false } = {}
     for (const [id, def] of Object.entries(ITEMS)) {
       if (!isWeaponItem(def) || recipeByOut.has(id)) continue;
       if (game?.knowsWeapon && !game.knowsWeapon(id)) continue;
-      exclusive.push({
+      const cls = weaponClassOf(id, def);
+      const entry = {
         id,
         recipe: null,
         can: false,
         craftable: false,
+        isQuest: false,
+        weaponClass: cls,
+        damage: baseDamage(def),
         owned: isOwned(id),
         inPack: inPack(id),
         statsText: weaponStatLine(def),
         badges: weaponSourceBadges(id),
-      });
+      };
+      exclusive.push(entry);
+      classMap.get(cls)?.push(entry);
     }
   }
 
   quest.sort((a, b) => Number(b.can) - Number(a.can));
   craftable.sort((a, b) => Number(b.can) - Number(a.can));
-  return { quest, craftable, exclusive };
+
+  const counts = { all: 0 };
+  const byClass = [];
+  for (const meta of WEAPON_CLASSES) {
+    const entries = classMap.get(meta.id) ?? [];
+    entries.sort((a, b) => Number(b.can) - Number(a.can) || Number(b.craftable) - Number(a.craftable) || a.damage - b.damage);
+    counts[meta.id] = entries.length;
+    counts.all += entries.length;
+    if (!entries.length) continue;
+    if (weaponClass === 'all' || weaponClass === meta.id) {
+      byClass.push({ id: meta.id, label: meta.label, short: meta.short, entries });
+    }
+  }
+
+  return { quest, craftable, exclusive, byClass, counts };
 }
 
 /**

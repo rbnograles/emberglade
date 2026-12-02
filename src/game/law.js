@@ -2,21 +2,22 @@
  * Realm-wide law, wanted heat, 8-tier Bounty escalation (Levels 1–5 + 3 Extreme Decree Tiers 6–8),
  * Trade Embargo, Guild Lockdown, and Exile Pardon Ransom resolution.
  *
- * How: Preserves per-settlement wanted stars (`1..5` via `MAX_HEAT`) in `this.wanted` while adding
- * realm-wide `infamy` so combined outlaw notoriety climbs to `MAX_BOUNTY = 8`:
- * - Levels 1–5: Standard Outlaw Bounty (1–5 hunters, normal coin fine, remote payoff allowed).
- * - Level 6 (Blood Oath): 6 hunters, +25% DMG, +12% SPD, 2.0× ransom, Trade Embargo, Velaris-only payoff.
- * - Level 7 (Crimson Purge): 7 hunters, +45% DMG, +20% SPD, -25% skill CD, 3.0× ransom, Trade Embargo,
- *   Guild Board Lockdown, zero passive heat decay, Velaris-only payoff.
- * - Level 8 (Apex Anathema): 8 apex hunters, +70% DMG, +28% SPD, -35% skill CD, 5.0× ransom,
- *   Trade Embargo, Guild Lockdown, zero passive decay, 4s re-tracking, severe arrest penalty,
- *   Velaris-only payoff.
- * Why: Escalating beyond 5 helmets into 3 extreme Blood Decree tiers creates dramatic high-stakes
- * consequences and gives the Great Exile Pardon City of Velaris a vital gameplay role.
+ * How: Preserves per-settlement wanted stars (`1..5` via `MAX_HEAT`) in `this.wanted` while tracking
+ * Mercenary Wanted Bar tiles (`TILES_PER_HELMET = 4`, up to `MAX_BOUNTY_TILES = 32` for 8 Red Helmets):
+ * - Filling 4 wanted tiles lights up 1 full Red Helmet (`bountyLevel = floor(bountyTiles / 4)`).
+ * - Helmet 1: 1 hunter · Helmet 2: 2 hunters · Helmet 3: 3 hunters pursuing from across the globe.
+ * - Helmet 4: 6 hunters · Helmet 5: 12 hunters · Helmet 6 (Blood Oath): 24 hunters, +25% DMG,
+ *   +12% SPD, 2.0× ransom, Trade Embargo, Velaris-only payoff.
+ * - Helmet 7 (Crimson Purge): 50 elite hunters, +45% DMG, +20% SPD, -25% skill CD, 3.0× ransom,
+ *   Trade Embargo, Guild Lockdown, zero passive decay.
+ * - Helmet 8 (Apex Anathema): ALL living/undefeated Mercenaries & Guild Enforcers across the globe
+ *   hunt you regardless of level gap (+70% DMG, +28% SPD, -35% CD, 5.0× ransom).
+ * Why: Escalating via 4-tile wanted progress per helmet creates natural tension before full
+ * mercenary manhunts trigger, culminating in a realm-wide Apex Anathema pursuit at 8 helmets.
  * Benefits:
  * - Preserves 100% of existing castle garrison escalation, `MAX_HEAT = 5`, and `garrison.test.js`.
- * - Single source of truth (`BOUNTY_TIERS`) shared across `Mercenaries`, `Villagers`, `Guild`, HUD,
- *   and the Velaris Pardon dialog.
+ * - Single source of truth (`TILES_PER_HELMET`, `BOUNTY_TIERS`) shared across `Mercenaries`,
+ *   `Villagers`, `Guild`, HUD, and the Velaris Pardon dialog.
  *
  * @module game/law
  */
@@ -25,8 +26,10 @@ import { inExileSanctuary } from '../world/exile-city.js';
 
 export const MAX_HEAT = 5; // per-settlement wanted star cap
 export const MAX_BOUNTY = 8; // 5 standard crimson helmets + 3 extreme decree tiers (6, 7, 8)
+export const TILES_PER_HELMET = 4; // 4 wanted tiles must fill before making 1 full red helmet
+export const MAX_BOUNTY_TILES = MAX_BOUNTY * TILES_PER_HELMET; // 32 tiles max (8 red helmets)
 export const EXTREME_AT = 6; // bounty level where Extreme Penalties & severe ransom surcharges begin
-export const CALM_PER_STAR = 45; // seconds out of sight of soldiers & hunters to lose one star
+export const CALM_PER_STAR = 45; // seconds out of sight of soldiers & hunters to lose one star/tile
 export const FINE_PER_STAR = 40; // base coins per wanted star / infamy point
 export const SEEN = 24; // tiles: a soldier or hunting mercenary this close keeps you wanted
 export const TOWERS_AT = 3; // stars at which a castle's tower weapons turn on you too
@@ -47,19 +50,19 @@ export const BOUNTY_TIERS = Object.freeze({
     level: 6, label: 'BLOOD OATH', extreme: true,
     dmgMul: 1.25, speedMul: 1.12, cdMul: 0.9, ransomMul: 2.0,
     embargo: true, guildLock: false, noDecay: false, remotePay: false, retrackDelay: 6,
-    penaltyText: '6 hunters (+25% DMG, +12% SPD) · Trade Embargo · 2× Ransom · Must travel to City of Velaris',
+    penaltyText: '24 hunters (+25% DMG, +12% SPD) · Trade Embargo · 2× Ransom · Must travel to City of Velaris',
   },
   7: {
     level: 7, label: 'CRIMSON PURGE', extreme: true,
     dmgMul: 1.45, speedMul: 1.2, cdMul: 0.75, ransomMul: 3.0,
     embargo: true, guildLock: true, noDecay: true, remotePay: false, retrackDelay: 5,
-    penaltyText: '7 elite hunters (+45% DMG, +20% SPD, -25% CD) · Trade & Guild Lockdown · No Heat Decay · 3× Ransom at Velaris',
+    penaltyText: '50 elite hunters (+45% DMG, +20% SPD, -25% CD) · Trade & Guild Lockdown · No Heat Decay · 3× Ransom at Velaris',
   },
   8: {
     level: 8, label: 'APEX ANATHEMA', extreme: true,
     dmgMul: 1.7, speedMul: 1.28, cdMul: 0.65, ransomMul: 5.0,
     embargo: true, guildLock: true, noDecay: true, remotePay: false, retrackDelay: 4,
-    penaltyText: '8 apex legends (+70% DMG, +28% SPD, -35% CD) · Total Realm Lockout · No Decay · 5× Extreme Ransom at Velaris',
+    penaltyText: 'ALL Mercenaries across the globe hunt regardless of level (+70% DMG, +28% SPD, -35% CD) · Total Realm Lockout · 5× Ransom at Velaris',
   },
 });
 
@@ -93,45 +96,68 @@ export class Law {
         crime: typeof w.crime === 'string' ? w.crime : 'damage',
       });
     }
-    this.infamy = Math.max(0, Math.min(MAX_BOUNTY, Math.floor(saved?.infamy ?? 0)));
+    this.infamy = Math.max(0, Math.min(MAX_BOUNTY_TILES, Math.floor(saved?.infamy ?? 0)));
+    let legacyHeat = this.infamy;
+    for (const w of this.wanted.values()) legacyHeat += w.heat;
+    this.bountyTiles = Number.isFinite(saved?.bountyTiles)
+      ? Math.max(0, Math.min(MAX_BOUNTY_TILES, Math.floor(saved.bountyTiles)))
+      : Math.min(MAX_BOUNTY_TILES, legacyHeat * TILES_PER_HELMET);
     this.warned = 0;
   }
 
   /**
-   * Serializes wanted entries and excess realm infamy for game saves.
+   * Serializes wanted entries, realm infamy, and mercenary wanted tiles for game saves.
    *
-   * How: Returns a plain array when `this.infamy === 0` (preserving exact legacy format) or
-   * `{ wanted, infamy }` when extreme infamy is present.
+   * How: Returns a plain array when `this.infamy === 0 && this.bountyTiles === 0` (preserving legacy
+   * format) or `{ wanted, infamy, bountyTiles }` whenever bounty progress is active.
    * Why: Preserves compatibility with any code inspecting `save.law` as an array while persisting
-   * Extreme Bounty Levels 6–8 accurately.
+   * 4-tile helmet progress and Extreme Bounty Levels 6–8 accurately.
    * Benefits:
-   * - Compact save payloads with full Extreme Bounty persistence.
+   * - Compact save payloads with full 4-tile Wanted Bar & Extreme Bounty persistence.
    *
-   * @returns {Array<Object>|{ wanted: Array<Object>, infamy: number }}
+   * @returns {Array<Object>|{ wanted: Array<Object>, infamy: number, bountyTiles: number }}
    */
   toJSON() {
     const wanted = [...this.wanted.values()].map(({ key, name, kind, x, z, heat, calm, crime }) => ({ key, name, kind, x, z, heat, calm, crime }));
-    return this.infamy > 0 ? { wanted, infamy: this.infamy } : wanted;
+    return (this.infamy > 0 || this.bountyTiles > 0)
+      ? { wanted, infamy: this.infamy, bountyTiles: this.bountyTiles }
+      : wanted;
   }
 
   /** @returns {Array<Object>} Active wanted settlement entries. */
   get list() { return [...this.wanted.values()]; }
 
   /**
-   * Computes the player's global Bounty Level (`0..8`: 5 standard helmets + 3 Extreme Decrees).
+   * Computes the player's global Red Helmet Bounty Level (`0..8`), requiring `TILES_PER_HELMET`
+   * (`4`) wanted bar tiles to fill before creating 1 full Red Helmet.
    *
-   * How: Sums active settlement heats plus excess realm `this.infamy` and clamps to `MAX_BOUNTY` (`8`).
-   * Why: Enables committing crimes across multiple towns or rampaging past 5 stars to escalate into
-   * Extreme Bounty Levels 6 (Blood Oath), 7 (Crimson Purge), and 8 (Apex Anathema).
+   * How: Divides `this.bountyTiles` (`0..32`) by `TILES_PER_HELMET` (`4`) using `Math.floor`,
+   * clamping cleanly to `[0, MAX_BOUNTY]`.
+   * Why: Enforces the 4-tiles-per-helmet rule so crimes progressively fill the Wanted Bar before
+   * igniting full Red Helmets and escalating mercenary manhunts (`3 -> 6 -> 12 -> ALL`).
    * Benefits:
-   * - Unified global threat level driving hunter counts (`1..8`), audio mood, HUD helmets, and penalties.
+   * - Single authoritative Red Helmet level driving hunter counts, HUD helmets, and extreme decrees.
    *
-   * @returns {number} Integer bounty level between `0` and `MAX_BOUNTY`.
+   * @returns {number} Integer Red Helmet level between `0` and `MAX_BOUNTY`.
    */
   get bountyLevel() {
-    let total = this.infamy;
-    for (const w of this.wanted.values()) total += w.heat;
-    return Math.min(MAX_BOUNTY, total);
+    return Math.min(MAX_BOUNTY, Math.floor(this.bountyTiles / TILES_PER_HELMET));
+  }
+
+  /**
+   * Returns current 4-tile progress toward the next Red Helmet.
+   *
+   * @returns {{ filled: number, total: number, tiles: number, maxTiles: number }} Tile progress descriptor.
+   */
+  get bountyTileProgress() {
+    const level = this.bountyLevel;
+    const filled = level >= MAX_BOUNTY ? TILES_PER_HELMET : (this.bountyTiles % TILES_PER_HELMET);
+    return {
+      filled,
+      total: TILES_PER_HELMET,
+      tiles: this.bountyTiles,
+      maxTiles: MAX_BOUNTY_TILES,
+    };
   }
 
   /** @returns {Object} Active penalty & multiplier descriptor from `BOUNTY_TIERS`. */
@@ -182,14 +208,15 @@ export class Law {
    */
   absolveAll(why = 'absolution_armor') {
     if (!this.isImmune) return false;
-    if (this.wanted.size === 0 && this.infamy === 0) return false;
+    if (this.wanted.size === 0 && this.infamy === 0 && this.bountyTiles === 0) return false;
     const g = this.game;
     const cleared = [...this.wanted.values()];
     this.wanted.clear();
     this.infamy = 0;
+    this.bountyTiles = 0;
     g.mercenaries?.callOff(why);
     for (const w of cleared) {
-      g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, why });
+      g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, tiles: 0, why });
     }
     g.toast('Sovereign\'s Absolution Seal shines — all bounties and hunter writs upon your head are permanently dissolved!');
     return true;
@@ -301,17 +328,19 @@ export class Law {
     const prevBounty = this.bountyLevel;
     const prevHeat = was?.heat ?? 0;
     const heat = Math.min(MAX_HEAT, prevHeat + stars);
-    // Repeat crimes against an already 5-star settlement spill over into realm-wide Extreme Infamy
+    // Repeat crimes against an already 5-star settlement spill over into realm-wide Infamy
     if (prevHeat >= MAX_HEAT && stars > 0) {
-      this.infamy = Math.min(MAX_BOUNTY - MAX_HEAT, this.infamy + stars);
+      this.infamy = Math.min(MAX_BOUNTY_TILES - MAX_HEAT, this.infamy + stars);
     }
+    const tileGain = Math.max(0, Math.round(stars));
+    this.bountyTiles = Math.min(MAX_BOUNTY_TILES, this.bountyTiles + tileGain);
     const kind = st.kind ?? was?.kind ?? 'castle';
     const x = Number.isFinite(st.x) ? st.x : (was?.x ?? g.player.x);
     const z = Number.isFinite(st.z) ? st.z : (was?.z ?? g.player.z);
     const entry = { key: st.key, name: st.name ?? was?.name ?? 'Settlement', kind, x, z, heat, calm: 0, crime: why };
     this.wanted.set(st.key, entry);
-    const defenders = kind === 'castle' ? 'Its soldiers' : kind === 'village' ? 'The village watch and bounty hunters' : 'Bounty hunters';
-    if (!was) g.toast(`You are wanted by ${entry.name}! ${defenders} will hunt you down`);
+    const defenders = kind === 'castle' ? 'Its soldiers' : kind === 'village' ? 'The village watch' : 'The harbour watch';
+    if (!was) g.toast(`You are wanted by ${entry.name}! ${defenders} will pursue (${this.bountyTileProgress.filled}/${TILES_PER_HELMET} tiles toward Helmet ${Math.min(MAX_BOUNTY, this.bountyLevel + 1)})`);
     else if (heat > prevHeat) g.toast(`${entry.name} wants you more: ${'★'.repeat(heat)}`);
     const bounty = this.bountyLevel;
     if (bounty >= EXTREME_AT && bounty > prevBounty) {
@@ -319,8 +348,55 @@ export class Law {
       g.toast(`EXTREME BOUNTY LV ${bounty} — ${meta.label}! ${meta.penaltyText}`);
     }
     g.mercenaries?.onCrime(entry, stars, why, bounty > prevBounty);
-    g.emit('wanted', { key: st.key, name: entry.name, kind, heat, bounty, why });
+    g.emit('wanted', { key: st.key, name: entry.name, kind, heat, bounty, tiles: this.bountyTiles, why });
     return heat;
+  }
+
+  /**
+   * Adds raw tiles directly to the Mercenary Wanted Bar (`0..32`, 4 tiles per full Red Helmet),
+   * optionally tying the offense to a settlement.
+   *
+   * How: Increments `this.bountyTiles`, invokes `mercenaries.onCrime(...)`, and emits `'wanted'`.
+   * Why: Supports crimes or showcase presets that grant multiple wanted bar tiles toward Red Helmets.
+   * Benefits:
+   * - Clean atomic escalation across Red Helmet thresholds (`3 -> 6 -> 12 -> ALL`).
+   *
+   * @param {number} [tiles=1] - Wanted bar tiles to add.
+   * @param {Object|null} [st=null] - Optional settlement descriptor.
+   * @param {string} [why='damage'] - Crime reason.
+   * @returns {number} Updated `bountyLevel` (`0..8`).
+   */
+  addBountyTiles(tiles = 1, st = null, why = 'damage') {
+    if (this.isImmune) {
+      this.absolveAll('absolution_armor');
+      return 0;
+    }
+    const g = this.game;
+    const prevBounty = this.bountyLevel;
+    const add = Math.max(0, Math.round(tiles));
+    this.bountyTiles = Math.min(MAX_BOUNTY_TILES, this.bountyTiles + add);
+    let entry = st?.key ? this.wanted.get(st.key) : null;
+    if (st?.key) {
+      const prevHeat = entry?.heat ?? 0;
+      const heat = Math.min(MAX_HEAT, prevHeat + Math.max(1, Math.round(add / TILES_PER_HELMET)));
+      if (prevHeat >= MAX_HEAT) this.infamy = Math.min(MAX_BOUNTY_TILES - MAX_HEAT, this.infamy + add);
+      entry = {
+        key: st.key,
+        name: st.name ?? entry?.name ?? 'Settlement',
+        kind: st.kind ?? entry?.kind ?? 'castle',
+        x: Number.isFinite(st.x) ? st.x : (entry?.x ?? g.player.x),
+        z: Number.isFinite(st.z) ? st.z : (entry?.z ?? g.player.z),
+        heat,
+        calm: 0,
+        crime: why,
+      };
+      this.wanted.set(st.key, entry);
+    }
+    const bounty = this.bountyLevel;
+    const crimeEntry = entry ?? { key: 'realm', name: 'the Realm', kind: 'castle', x: g.player.x, z: g.player.z, heat: 1 };
+    g.mercenaries?.onCrime(crimeEntry, add, why, bounty > prevBounty);
+    g.emit('wanted', { key: crimeEntry.key, name: crimeEntry.name, kind: crimeEntry.kind, heat: entry?.heat ?? 0, bounty, tiles: this.bountyTiles, why });
+    return bounty;
   }
 
   /**
@@ -352,10 +428,14 @@ export class Law {
     const w = this.wanted.get(key);
     if (!w) return false;
     this.wanted.delete(key);
-    if (this.wanted.size === 0) this.infamy = 0;
+    this.bountyTiles = Math.max(0, this.bountyTiles - w.heat);
+    if (this.wanted.size === 0) {
+      this.infamy = 0;
+      this.bountyTiles = 0;
+    }
     if (this.bountyLevel === 0) this.game.mercenaries?.callOff(why);
     else this.game.mercenaries?.syncHunt();
-    this.game.emit('wanted', { key, name: w.name, kind: w.kind, heat: 0, bounty: this.bountyLevel, why });
+    this.game.emit('wanted', { key, name: w.name, kind: w.kind, heat: 0, bounty: this.bountyLevel, tiles: this.bountyTiles, why });
     return true;
   }
 
@@ -419,10 +499,11 @@ export class Law {
     const cleared = [...this.wanted.values()];
     this.wanted.clear();
     this.infamy = 0;
+    this.bountyTiles = 0;
     g.mercenaries?.callOff('exile_ransom');
     g.emit('inv');
     for (const w of cleared) {
-      g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, why: 'exile_ransom' });
+      g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, tiles: 0, why: 'exile_ransom' });
     }
     g.emit('pardon_city', { ransom, prevLevel, place: 'Great Exile Pardon City of Velaris' });
     g.questlines?.note('velaris:ransom', 1);
@@ -470,16 +551,17 @@ export class Law {
       const who = w.kind === 'castle' ? `The soldiers of ${w.name}` : `The watch of ${w.name}`;
       g.toast(`${who} took ${paid} coins from you while you were out. The matter rests`);
     }
-    if (caughtByHunter && (this.wanted.size > 0 || this.infamy > 0)) {
+    if (caughtByHunter && (this.wanted.size > 0 || this.infamy > 0 || this.bountyTiles > 0)) {
       const owed = this.isExtreme ? this.exileRansom : this.totalFine;
       const paid = Math.min(owed, g.inv.count('coin'));
       if (paid) g.inv.remove('coin', paid);
       const cleared = [...this.wanted.values()];
       this.wanted.clear();
       this.infamy = 0;
+      this.bountyTiles = 0;
       g.mercenaries?.callOff('arrest');
       for (const w of cleared) {
-        g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, why: 'arrest' });
+        g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, tiles: 0, why: 'arrest' });
       }
       g.toast(`${caughtByHunter.name} claimed ${paid} coins from your bounty while you were out. The hunt ends`);
     }
@@ -521,22 +603,23 @@ export class Law {
       }
       if ((w.calm += dt) < CALM_PER_STAR) continue;
       w.calm = 0;
+      this.bountyTiles = Math.max(0, this.bountyTiles - 1);
       if (this.infamy > 0) {
         this.infamy -= 1;
         g.mercenaries?.syncHunt();
-        g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: w.heat, bounty: this.bountyLevel, why: 'calm' });
+        g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: w.heat, bounty: this.bountyLevel, tiles: this.bountyTiles, why: 'calm' });
         continue;
       }
       if (--w.heat > 0) {
         g.mercenaries?.syncHunt();
-        g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: w.heat, bounty: this.bountyLevel, why: 'calm' });
+        g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: w.heat, bounty: this.bountyLevel, tiles: this.bountyTiles, why: 'calm' });
         continue;
       }
       this.wanted.delete(w.key);
       if (this.bountyLevel === 0) g.mercenaries?.callOff('calm');
       else g.mercenaries?.syncHunt();
       g.toast(`${w.name} has stopped looking for you`);
-      g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: this.bountyLevel, why: 'calm' });
+      g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: this.bountyLevel, tiles: this.bountyTiles, why: 'calm' });
     }
   }
 }

@@ -44,12 +44,12 @@ export const PROLOGUE = [
       { text: 'Build a shelter: 4 walls, a door and a floor', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, say: 'A fire keeps the dark off your face. Walls keep it off your back. Four walls, a door and a floor, and you can call it home.' },
       { text: 'Sleep in a bed', need: { sleep: 1 }, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
     ],
-    close: 'A fire, a roof and a bed. Tomorrow I want you to meet the people of this country.',
+    close: 'A fire, a roof and a bed. Tomorrow I want you to walk to the City of Beginning and meet the people of this country.',
   },
   {
     steps: [
-      { text: 'Find {village}, {far} tiles to the {way}', need: { reach: 1 }, say: "{village} lies {far} tiles to the {way}. Go and see it. They'll know my name, though they may not say it kindly." },
-      { text: 'Speak to anyone in {village}', need: { 'talk:village': 1 }, say: 'Speak to someone there. Anyone. Ask how long the evenings have been drawing in.' },
+      { text: 'Travel to {village}, {far} tiles to the {way}', need: { reach: 1 }, say: "{village} lies {far} tiles to the {way}. Go there — every traveller in this country begins their journey within its walls. They'll know my name, though they may not say it kindly." },
+      { text: 'Speak to anyone in {village}', need: { 'talk:village': 1 }, say: 'Speak to someone in {village} — Elder Rowan, the Guildmaster, or any citizen. Ask how long the evenings have been drawing in.' },
       { text: 'Go back to Hesper', need: { 'talk:hesper': 1 }, say: 'Well? Come back and tell me what they said.' },
     ],
   },
@@ -137,17 +137,33 @@ export class Story {
     else g.emit('story', { state: 'rest' });
   }
 
-  // A new day of the story opens. Day 3 picks its village: the nearest to the camp.
+  // A new day of the story opens. Day 3 sends the player to the City of Beginning (falling back to nearest village).
   openDay() {
     this.opens = null;
     this.fresh = true;
     this.progress = {};
     if (this.day === 2) {
-      this.village = this.nearestVillage();
+      this.village = this.beginningCityTarget() ?? this.nearestVillage();
       if (!this.village) this.step = PROLOGUE[2].steps.length - 1; // none anywhere near: straight back to her
     }
     this.game.toast(`Story, day ${this.day + 1}: ${this.fill(this.current.text)}`);
     this.game.emit('story', { state: 'day' });
+  }
+
+  /**
+   * Resolves the **City of Beginning** as Hesper's Day 3 quest destination.
+   *
+   * How: Reads `this.game.gen.beginningCity` and returns its `{ key, name, x, z, radius }` record
+   * so Hesper's Day 3 steps guide the player directly to its octagonal gates and citizens.
+   * Why: Makes visiting the City of Beginning an official milestone of Hesper's Prologue quest.
+   * Benefits:
+   * - Clean fallback to `nearestVillage()` if an older synthetic test omits `beginningCity`.
+   *
+   * @returns {{ key: string, name: string, x: number, z: number, radius: number } | null}
+   */
+  beginningCityTarget() {
+    const bc = this.game.gen?.beginningCity;
+    return bc ? { key: bc.key, name: bc.name, x: bc.x, z: bc.z, radius: bc.radius } : null;
   }
 
   nearestVillage() {
@@ -157,7 +173,7 @@ export class Story {
       const near = this.game.gen.settlementsNear(c.x, c.z, r).filter((st) => st.kind === 'village');
       if (!near.length) continue;
       near.sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z));
-      return { key: near[0].key, name: near[0].name, x: near[0].x, z: near[0].z };
+      return { key: near[0].key, name: near[0].name, x: near[0].x, z: near[0].z, radius: near[0].radius };
     }
     return null;
   }
@@ -200,7 +216,8 @@ export class Story {
       this.game.emit('story', { state: 'seen' });
     }
     const v = this.village;
-    if (v && this.current?.need.reach && Math.hypot(v.x - p.x, v.z - p.z) <= REACH_VILLAGE) this.note('reach');
+    const reach = Math.max(REACH_VILLAGE, (v?.radius ?? 0) + 8);
+    if (v && this.current?.need.reach && Math.hypot(v.x - p.x, v.z - p.z) <= reach) this.note('reach');
   }
 
   // Someone has been spoken to. Hesper answers with her words, and after her prologue with those of

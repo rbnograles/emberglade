@@ -409,7 +409,7 @@ describe('the monthly breakout', () => {
       trackable: false,
     });
     expect(g.disasters.hudLine().what).toContain(`0/${MAX_RAID_BREAKS} unprevented`);
-    expect(whereTo(g, { id: BREAKOUT_GUIDE_ID }).note).toContain('Every 30 days');
+    expect(whereTo(g, { id: BREAKOUT_GUIDE_ID }).note).toContain(`Every ${BREAKOUT_EVERY} days`);
 
     // Day 51 after a Day 30 breakout: still shows countdown to Day 60
     g.day = 51;

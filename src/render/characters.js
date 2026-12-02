@@ -39,6 +39,44 @@ export const heldGripKind = (def) => (
           : false
 );
 
+const STAFF_AURA_PALETTE = {
+  blackhole_staff: { color: 0xb43cff, accent: 0xffe066, voidCore: true, scale: 1.28 },
+  cosmos_staff: { color: 0x9b72ff, accent: 0xe6d8ff, voidCore: false, scale: 1.16 },
+  nebula_staff: { color: 0xc86bff, accent: 0x7ae8ff, voidCore: false, scale: 1.06 },
+  starlight_staff: { color: 0xffe875, accent: 0xffffff, voidCore: false, scale: 1.02 },
+  lightning_staff: { color: 0x7ee8ff, accent: 0xfff078, voidCore: false, scale: 1.02 },
+  ember_staff: { color: 0xff6b28, accent: 0xffd066, voidCore: false, scale: 0.96 },
+  frost_staff: { color: 0x62e6ff, accent: 0xe2f9ff, voidCore: false, scale: 0.96 },
+  earthshaker_staff: { color: 0xe09638, accent: 0xffe07d, voidCore: false, scale: 1.0 },
+  verdant_staff: { color: 0x56e37a, accent: 0xc2ffd2, voidCore: false, scale: 0.96 },
+  cinder_grimoire: { color: 0xff6228, accent: 0xffc048, voidCore: false, scale: 0.78 },
+};
+
+/**
+ * Resolves the tip-aura color, accent highlight, black-hole singularity core flag, and scale for a magic staff.
+ *
+ * How: Looks up curated elemental/space/blackhole palette entries by item id, falling back to `def.magic`
+ * properties scaled gently by rarity (`unique` through `divine`).
+ * Why: Both third-person `PlayerModel` and first-person `FirstPersonItem` render live elemental/space auras
+ * on magic staves and must stay visually consistent without duplicating color tables.
+ * Benefits: Shared single source of truth across views with special event-horizon visuals for `blackhole_staff`.
+ *
+ * @param {string|null} id - Equipped item id from `ITEMS`.
+ * @returns {{ color: number, accent: number, voidCore: boolean, scale: number }|null} Aura descriptor or null.
+ */
+export function staffAuraSpec(id) {
+  const def = id ? ITEMS[id] : null;
+  if (!def?.magic) return null;
+  if (STAFF_AURA_PALETTE[id]) return STAFF_AURA_PALETTE[id];
+  const tierScale = def.rarity === 'divine' ? 1.22 : def.rarity === 'mythic' ? 1.14 : def.rarity === 'legendary' ? 1.08 : def.rarity === 'unique' ? 1.02 : 0.94;
+  return {
+    color: def.color ?? 0xc084fc,
+    accent: 0xffffff,
+    voidCore: !!def.magic.blackhole,
+    scale: tierScale,
+  };
+}
+
 /**
  * Resolves the third-person grip, scale, hand offset, resting rotation, and ready-arm poise for
  * an equipped item in `PlayerModel`.
@@ -46,14 +84,14 @@ export const heldGripKind = (def) => (
  * How: Classifies the item using `isTool` (`'bow'`, `'staff'`, `'arrow'`, `true`, or `false`)
  * combined with the weapon's id and `ITEMS[id]` metadata (crossbows, grimoires, polearms,
  * greatswords, heavy warhammers/greataxes, daggers, swords, and tools).
- * Why: Previously every melee weapon shared a single tiny `0.6` target scale and stiff downward
- * arm angle, shrinking greatswords, mauls, and spears into toy-sized props that clipped the leg.
- * Benefits: Gives every weapon archetype realistic proportions, clean fist grip alignment,
- * non-clipping outward clearance, and an expressive combat-ready stance in third person.
+ * Why: Previously bows sat bolt-vertical and staves tilted backward into the character's shoulder
+ * during idle and soaring flight due to `'XYZ'` Euler ordering and negative net pitch.
+ * Benefits: Seats bows and staves squarely in the right fist with natural forward-and-outward cant
+ * across standing, ready-guard, aiming, and soaring poses without shoulder or head clipping.
  *
  * @param {string|null} id - Item identifier from `ITEMS`.
  * @param {'bow'|'staff'|'arrow'|boolean} isTool - Grip profile returned by `heldGripKind()`.
- * @returns {object} Normalized grip configuration (`style`, `targetSize`, `gripFraction`, `pos`, `rot`, `readyArmX`, `readyArmZ`).
+ * @returns {object} Normalized grip configuration (`style`, `targetSize`, `gripFraction`, `pos`, `rot`, `order`, `readyArmX`, `readyArmZ`).
  */
 export function thirdPersonGripProfile(id, isTool) {
   if (isTool === 'bow') {
@@ -63,20 +101,22 @@ export function thirdPersonGripProfile(id, isTool) {
         style: 'crossbow',
         targetSize: id === 'arbalest' || id === 'dreadvault_crossbow' ? 1.02 : 0.9,
         gripFraction: 0.5,
-        pos: [0.02, -0.44, 0.08],
-        rot: [0, -Math.PI / 2, 0],
-        readyArmX: -0.58,
-        readyArmZ: 0.12,
+        pos: [0.02, -0.44, 0.05],
+        rot: [-0.22, -Math.PI / 2, -0.18],
+        order: 'YXZ',
+        readyArmX: -0.52,
+        readyArmZ: 0.16,
       };
     }
     return {
       style: 'bow',
       targetSize: 1.18,
       gripFraction: 0.5,
-      pos: [0.02, -0.44, 0.06],
-      rot: [0, -Math.PI / 2, 0],
-      readyArmX: -0.34,
-      readyArmZ: 0.14,
+      pos: [0.02, -0.44, 0.04],
+      rot: [-0.34, -Math.PI / 2, -0.48],
+      order: 'YXZ',
+      readyArmX: -0.32,
+      readyArmZ: 0.18,
     };
   }
   if (isTool === 'staff') {
@@ -85,20 +125,22 @@ export function thirdPersonGripProfile(id, isTool) {
         style: 'grimoire',
         targetSize: 0.62,
         gripFraction: 0.38,
-        pos: [0.02, -0.44, 0.08],
+        pos: [0.02, -0.44, 0.07],
         rot: [0.85, -0.35, 0],
+        order: 'YXZ',
         readyArmX: -0.62,
         readyArmZ: 0.14,
       };
     }
     return {
       style: 'staff',
-      targetSize: 1.42,
-      gripFraction: 0.42,
-      pos: [0.02, -0.43, 0.06],
-      rot: [0.28, 0, -0.05],
-      readyArmX: -0.38,
-      readyArmZ: 0.15,
+      targetSize: 1.46,
+      gripFraction: 0.4,
+      pos: [0.02, -0.43, 0.04],
+      rot: [0.96, 0, -0.28],
+      order: 'YXZ',
+      readyArmX: -0.4,
+      readyArmZ: 0.2,
     };
   }
   if (isTool === 'arrow') {
@@ -569,6 +611,38 @@ export class PlayerModel {
     this.heldNock.visible = false;
     this.held.add(this.heldNock);
     this.heldNockCache = new Map();
+    // Glowing elemental / space aura riding the tip of held magic staves.
+    const staffMat = (color, opacity = 0.78) => new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    this.staffAuraGroup = new THREE.Group();
+    this.staffAuraGroup.visible = false;
+    this.staffAuraCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), staffMat(0xffffff, 0.85));
+    this.staffAuraHalo = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), staffMat(0xffffff, 0.32));
+    this.staffAuraRing = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.24, 24), staffMat(0xffffff, 0.68));
+    this.staffAuraVoid = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), new THREE.MeshBasicMaterial({ color: 0x05020a, fog: false }));
+    this.staffAuraVoid.visible = false;
+    this.staffAuraCore.renderOrder = 6;
+    this.staffAuraHalo.renderOrder = 6;
+    this.staffAuraRing.renderOrder = 6;
+    this.staffAuraVoid.renderOrder = 7;
+    this.staffAuraMotes = Array.from({ length: 4 }, () => {
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.04, 0), staffMat(0xffffff, 0.88));
+      m.renderOrder = 6;
+      this.staffAuraGroup.add(m);
+      return m;
+    });
+    this.staffAuraGroup.add(this.staffAuraCore, this.staffAuraHalo, this.staffAuraRing, this.staffAuraVoid);
+    this.held.add(this.staffAuraGroup);
+    this.staffAuraSpec = null;
+    this.heldTipCache = new Map();
+    this.heldOrder = 'XYZ';
     this.heldId = null;
     this.heldKind = false;
     this.heldStyle = 'item';
@@ -665,6 +739,9 @@ export class PlayerModel {
 
     this.clothingFx = {};
     this.enchantColor = null;
+    this.sonicBoosting = false;
+    this.soarDropping = false;
+    this.gracefulDescending = false;
     this.effectTime = 0;
     this.applyLook(look ?? DEFAULT_LOOK);
   }
@@ -812,6 +889,23 @@ export class PlayerModel {
       this.enchantMotes.forEach((m, i) => {
         const a = -t * 2.2 + (i * Math.PI) / 2;
         m.position.set(Math.cos(a) * 0.5, 0.78 + Math.sin(t * 3 + i) * 0.14, Math.sin(a) * 0.5);
+        m.rotation.y = a;
+      });
+    }
+    if (this.staffAuraGroup?.visible) {
+      const pulse = 1 + Math.sin(t * 5.2) * 0.14;
+      const specScale = this.staffAuraSpec?.scale ?? 1;
+      this.staffAuraGroup.scale.setScalar(specScale);
+      this.staffAuraCore.rotation.set(t * 1.4, t * 2.1, t * 0.8);
+      this.staffAuraCore.scale.setScalar(pulse);
+      this.staffAuraHalo.rotation.y = -t * 1.3;
+      this.staffAuraHalo.scale.setScalar(0.95 + Math.cos(t * 3.8) * 0.15);
+      this.staffAuraRing.rotation.x = Math.PI / 2 + Math.sin(t * 1.9) * 0.32;
+      this.staffAuraRing.rotation.z = t * (this.staffAuraSpec?.voidCore ? 2.8 : 1.5);
+      this.staffAuraMotes.forEach((m, i) => {
+        const a = t * (this.staffAuraSpec?.voidCore ? -3.2 : 2.3) + (i * Math.PI) / 2;
+        const r = this.staffAuraSpec?.voidCore ? 0.24 : 0.2;
+        m.position.set(Math.cos(a) * r, Math.sin(t * 3.5 + i * 1.4) * 0.08, Math.sin(a) * r);
         m.rotation.y = a;
       });
     }
@@ -1286,14 +1380,18 @@ export class PlayerModel {
     this.heldIsArrow = isTool === 'arrow';
     this.held.visible = !!id;
     if (!this.heldIsBow) this.heldNock.visible = false;
+    this.staffAuraSpec = this.heldIsStaff ? staffAuraSpec(id) : null;
+    this.staffAuraGroup.visible = !!(id && this.staffAuraSpec);
     if (!id) {
       this.heldStyle = 'item';
+      this.heldOrder = 'XYZ';
       this.heldReadyArmX = 0;
       this.heldReadyArmZ = 0;
       return;
     }
     const profile = thirdPersonGripProfile(id, isTool);
     this.heldStyle = profile.style;
+    this.heldOrder = profile.order ?? 'XYZ';
     this.heldReadyArmX = profile.readyArmX;
     this.heldReadyArmZ = profile.readyArmZ;
     const tag = this.heldIsBow ? 'bow' : this.heldIsStaff ? 'staff' : this.heldIsArrow ? 'arrow' : isTool ? 'grip' : 'item';
@@ -1302,6 +1400,7 @@ export class PlayerModel {
       const source = this.heldIsArrow && ARROW_LOOKS[id] ? singleArrow(id, 0.1) : this.itemModels?.get(id);
       if (!source) {
         this.held.visible = false;
+        this.staffAuraGroup.visible = false;
         return;
       }
       const geometry = toGeometry(source).clone();
@@ -1339,13 +1438,27 @@ export class PlayerModel {
         geometry.translate(-centre.x, -bounds.min.y, -centre.z);
       }
       geometry.scale(scale, scale, scale);
+      geometry.computeBoundingBox();
+      const tipY = profile.style === 'grimoire' ? geometry.boundingBox.max.y * 0.55 : geometry.boundingBox.max.y * 0.86;
+      this.heldTipCache.set(key, tipY);
       this.heldCache.set(key, geometry);
     }
     this.held.geometry = this.heldCache.get(key);
     this.held.scale.setScalar(profile.style === 'item' ? 0.55 : 1);
     this.held.position.set(...profile.pos);
     this.heldRestRot = [...profile.rot];
+    this.held.rotation.order = this.heldOrder;
     this.held.rotation.set(...this.heldRestRot);
+    if (this.staffAuraSpec) {
+      const aura = this.staffAuraSpec;
+      this.staffAuraGroup.position.set(0, this.heldTipCache.get(key) ?? 0.65, 0);
+      this.staffAuraCore.material.color.setHex(aura.color);
+      this.staffAuraHalo.material.color.setHex(aura.color);
+      this.staffAuraRing.material.color.setHex(aura.accent);
+      this.staffAuraVoid.visible = !!aura.voidCore;
+      this.staffAuraMotes.forEach((m, i) => m.material.color.setHex(i % 2 ? aura.accent : aura.color));
+      this.updateEffectFx(0, this.effectTime);
+    }
   }
 
   /**
@@ -1386,12 +1499,15 @@ export class PlayerModel {
     let d = this.facing - this.group.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
 
+    const descending = !!(this.soarDropping || this.descending);
+    const graceful = !!(this.soaring && this.gracefulDescending && !descending);
     const swimTargetPitch = submerged ? 1.32 : moving ? 1.15 : 0.86;
-    const flyTargetPitch = moving ? 1.14 : 0.44;
+    const flyTargetPitch = descending ? 0.2 : graceful ? 0.14 : this.sonicBoosting ? 1.32 : moving ? 1.14 : 0.42;
     const swimPitch = swimTargetPitch * this.swimBlend;
     const flyPitch = flyTargetPitch * this.flyBlend;
     const glidePitch = 0.28 * this.glideBlend;
-    const basePitch = swimPitch + flyPitch + glidePitch;
+    const dropPitch = !this.soaring && descending ? 0.18 : 0;
+    const basePitch = swimPitch + flyPitch + glidePitch + dropPitch;
 
     let liftY = 0;
     if (this.swimBlend > 0.001) {
@@ -1408,14 +1524,22 @@ export class PlayerModel {
       frameRoll = Math.max(-0.28, Math.min(0.28, -d * 0.35)) * this.flyBlend * (moving ? 1 : 0.3);
     }
 
-    // Wings spread and beat in 3D while soaring (sweep in Y + vertical flap in Z).
+    // Wings spread and beat in 3D while soaring; flare upward into a V during drop-slam or glide wide on graceful descent.
     this.wings.visible = !!this.soaring;
     if (this.soaring) {
-      this.wingBeat = (this.wingBeat ?? 0) + dt * (moving ? 7.5 : 3.8);
+      this.wingBeat = (this.wingBeat ?? 0) + dt * (descending ? 12 : graceful ? 4.4 : this.sonicBoosting ? 14 : moving ? 7.5 : 3.8);
       const flap = Math.sin(this.wingBeat);
       for (const hinge of this.wings.children) {
-        hinge.rotation.y = hinge.userData.side * (0.35 + flap * 0.35);
-        hinge.rotation.z = hinge.userData.side * (0.08 + flap * 0.24);
+        if (descending) {
+          hinge.rotation.y = hinge.userData.side * (0.58 + flap * 0.08);
+          hinge.rotation.z = hinge.userData.side * (0.48 + flap * 0.06);
+        } else if (graceful) {
+          hinge.rotation.y = hinge.userData.side * (0.52 + flap * 0.14);
+          hinge.rotation.z = hinge.userData.side * (0.22 + flap * 0.08);
+        } else {
+          hinge.rotation.y = hinge.userData.side * ((this.sonicBoosting ? 0.55 : 0.35) + flap * 0.35);
+          hinge.rotation.z = hinge.userData.side * (0.08 + flap * 0.24);
+        }
       }
     }
     this.wing.visible = !!this.gliding;
@@ -1438,8 +1562,24 @@ export class PlayerModel {
       this.armR.rotation.set(s, 0, 0);
     }
 
-    // Soaring flight: strong forward pitch, trailing legs (no air-walking), and swept arms.
-    if (this.soaring) {
+    // Soaring flight & descending poses: superhero drop-slam stance or serene angel float-down on graceful descent.
+    if (descending && !swimming && !this.gliding) {
+      const brace = Math.sin(clock * 14) * 0.04;
+      this.legL.rotation.set(-0.62 + brace, 0, -0.08); // left knee raised for three-point landing
+      this.legR.rotation.set(0.28 - brace, 0, 0.08);   // right leg extended down cleanly
+      this.armL.rotation.set(0.42 + brace, 0, -0.78);  // left arm braced outward
+      if (!swinging) {
+        this.armR.rotation.set(armed ? -0.65 : -0.85, 0, 0.52); // right arm cocked ready for impact slam
+      }
+    } else if (graceful && !swimming && !this.gliding) {
+      const sway = Math.sin(clock * 3.2) * 0.05;
+      this.legL.rotation.set(0.14 + sway, 0, -0.04);
+      this.legR.rotation.set(0.24 - sway, 0, 0.04);
+      this.armL.rotation.set(-0.08 + sway, 0, -0.44);
+      if (!swinging) {
+        this.armR.rotation.set(armed ? -0.18 : -0.08 - sway, 0, armed ? 0.32 : 0.44);
+      }
+    } else if (this.soaring) {
       const trail = moving ? 0.24 : 0.36;
       const flutter = Math.sin(clock * (moving ? 5.2 : 2.6)) * (moving ? 0.06 : 0.04);
       this.legL.rotation.set(trail + flutter, 0, -0.04);
@@ -1512,20 +1652,21 @@ export class PlayerModel {
       }
     }
 
-    // Drawing a bow: bow arm levels forward and draw hand pulls back to the cheek.
+    // Drawing a bow: bow arm levels forward with a natural slight cant and draw hand pulls back to the cheek.
     if (aiming) {
       const k = this.draw, tremble = k >= 1 ? Math.sin(clock * 41) * 0.012 : 0;
-      this.armR.rotation.x = -1.5 - k * 0.12 + tremble; // bow arm out in front
-      this.armR.rotation.z = 0.1;
+      this.armR.rotation.set(-1.5 - k * 0.12 + tremble, this.heldStyle === 'crossbow' ? 0.08 : 0.22, 0.1); // bow arm out with hand canted
       this.armL.rotation.x = -1.3 - k * 0.55 + tremble; // draw hand up to the cheek
       this.armL.rotation.z = 0.65 * k; // and tucked in toward the face
-      // Cancel armR's forward pitch and rotate +x to +z so the bow stands upright and aims straight ahead.
+      // Cancel armR's forward pitch and rotate +x to +z so the bow stands cleanly canted and aims straight ahead.
+      this.held.rotation.order = 'XYZ';
       this.held.rotation.set(-this.armR.rotation.x, -Math.PI / 2, 0);
     } else if (!this.eating) {
       const [rx, ry, rz] = this.heldRestRot;
-      const castTilt = this.heldIsStaff ? castArc * 0.55 : swingFollow;
-      const swimTuck = swimming && this.heldKind && !this.heldIsBow ? -0.35 : 0;
-      const flySweep = this.soaring && moving && this.heldKind && !this.heldIsBow ? -0.55 : 0;
+      const castTilt = this.heldIsStaff ? castArc * 0.45 : swingFollow;
+      const swimTuck = swimming && this.heldKind && !this.heldIsBow ? (this.heldIsStaff ? 0.15 : -0.35) : 0;
+      const flySweep = this.soaring && moving && this.heldKind && !this.heldIsBow ? (this.heldIsStaff ? 0.22 : -0.55) : 0;
+      this.held.rotation.order = this.heldOrder ?? 'XYZ';
       this.held.rotation.set(rx + castTilt + swimTuck + flySweep, ry, rz + (swimming && this.heldKind ? 0.12 : 0));
     }
 
@@ -1727,9 +1868,11 @@ export class MercenaryFigures {
    */
   update(dt) {
     const g = this.game, p = g.player, alive = new Set();
-    const figures = [...(g.mercenaries?.active ?? []), ...(g.command?.allies ?? [])];
+    const activeList = g.mercenaries?.active ?? [];
+    const roamerList = (g.mercenaries?.nearbyRoamers?.(FIGURE_REACH) ?? []).map((r) => ({ ...r, roaming: true }));
+    const figures = [...activeList, ...(g.command?.allies ?? []), ...roamerList];
     for (const h of figures) {
-      const figKey = h.ally ? `ally:${h.id}` : h.id;
+      const figKey = h.ally ? `ally:${h.id}` : h.roaming ? `roam:${h.id}` : h.id;
       alive.add(figKey);
       let entry = this.shown.get(figKey);
       if (!entry) {
@@ -1746,7 +1889,7 @@ export class MercenaryFigures {
           rarity: h.ally ? 'legendary' : (h.rarity ?? (h.faction === 'guild' ? 'legendary' : 'epic')),
           subtitle: `${h.shortName} · ${tag} · Lv ${h.lv}`,
         });
-        const mark = new THREE.Sprite(markMaterial(h.ally ? '★' : '⚔'));
+        const mark = new THREE.Sprite(markMaterial(h.ally ? '★' : h.roaming ? '⚑' : '⚔'));
         mark.scale.set(0.75, 0.75, 1);
         mark.renderOrder = 9;
         model.group.add(mark);
@@ -1898,6 +2041,9 @@ const SHOT_LOOKS = {
   barb: { color: 0xf3e6cc, tail: 0x5a1f14, size: [0.08, 0.08, 0.7], trail: 1, gap: 0.45 },
   bolt: { color: 0xffffff, tail: 0xfff27a, size: [0.11, 0.11, 0.8], trail: 5, gap: 0.7, jag: 0.3, flicker: 0.5 },
   wail: { color: 0xe6dcf8, tail: 0xb8a8c8, size: [0.7, 0.45, 0.07], trail: 2, gap: 0.5, grow: 1.4 },
+  boulder: { color: 0x8a8f96, tail: 0x5c6066, size: [0.42, 0.38, 0.42], tumble: true, trail: 2, gap: 0.35 },
+  gale: { color: 0xeaf8ff, tail: 0x9fd8f5, size: [0.48, 0.14, 0.55], trail: 3, gap: 0.42 },
+  brine: { color: 0x45c4e6, tail: 0x1b6ca8, size: [0.34, 0.34, 0.52], tumble: true, trail: 3, gap: 0.32 },
 };
 
 // A struck creature flashes red over its whole body, giants as much as the smallest, fading in a quarter second.

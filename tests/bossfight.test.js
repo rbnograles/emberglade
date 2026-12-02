@@ -211,7 +211,7 @@ describe('great-creature health', () => {
     // the roaming Unique denizens are not bosses, and keep their health
     expect(DENIZENS.thornback.tier).toBe('unique');
     expect(greatToughness(levelOf('cockatrice', 'legendary'))).toBeGreaterThan(4);
-    expect(MYTHICS.cockatrice.hp).toBeGreaterThan(1000);
+    expect(MYTHICS.cockatrice.hp).toBeGreaterThan(600);
     expect(WANDERERS.titan.hp).toBe(6400000);
   });
 });

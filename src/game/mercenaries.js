@@ -26,6 +26,10 @@ import { SEEN, MAX_BOUNTY } from './law.js';
 import { checkTitleUnlocks } from './titles.js';
 import { buildMercenaryDefeatAnnouncement } from './announcements.js';
 import { inExileSanctuary } from '../world/exile-city.js';
+import { hash2 } from '../core/noise.js';
+import { MAX_LEVEL, xpToNext, killXp } from './progress.js';
+import { MYTHICS, WANDERERS, DENIZENS, isGreat } from './mythics.js';
+import { regionOf } from '../world/regions.js';
 import {
   HUNTER_SKILLS,
   ARMOR_THEMES,
@@ -39,11 +43,43 @@ import {
 export { HUNTER_SKILLS, ARMOR_THEMES, STRENGTHS, WEAKNESSES, STORY_LINKS, hunterRarity };
 
 const STEP = { up: 0.55, down: 1.05, height: 1.5 };
+const GREAT_SPECS = { ...MYTHICS, ...WANDERERS, ...DENIZENS };
 
-export const DISPATCH_DELAY = 3.5; // seconds after a crime before the first hunter arrives
+/**
+ * Exact number of Mercenaries & Guild Enforcers dispatched to hunt the player at each Red Helmet
+ * Bounty Level (`0..8`):
+ * - `0`: 0 · `1`: 1 · `2`: 2 · `3`: 3 · `4`: 6 · `5`: 12 · `6`: 24 · `7`: 50 · `8`: ALL living hunters.
+ */
+export const BOUNTY_HUNTER_COUNTS = Object.freeze({
+  0: 0,
+  1: 1,
+  2: 2,
+  3: 3,
+  4: 6,
+  5: 12,
+  6: 24,
+  7: 50,
+  8: Infinity,
+});
+
+/**
+ * Resolves how many hunters actively pursue the player at a given Red Helmet level.
+ *
+ * @param {number} bountyLevel - Red Helmet level (`0..8`).
+ * @param {number} [totalAvailable=100] - Living/undefeated hunters available in the roster.
+ * @returns {number} Target simultaneous pursuing hunter count.
+ */
+export function wantedHunterCount(bountyLevel, totalAvailable = 100) {
+  const lv = Math.max(0, Math.min(MAX_BOUNTY, Math.floor(bountyLevel ?? 0)));
+  const raw = BOUNTY_HUNTER_COUNTS[lv] ?? 0;
+  return raw === Infinity ? totalAvailable : Math.min(totalAvailable, raw);
+}
+
+export const DISPATCH_DELAY = 3.5; // seconds after a crime before hunters mobilize
 export const REINFORCE_COOLDOWN = 22; // seconds breathing window after defeating a hunter
-export const RETRACK_DIST = 115; // tiles: hunters further behind relocate along the player's new region
-export const RETRACK_DELAY = 8; // seconds out of range before relocating
+export const RETRACK_DIST = 115; // legacy constant retained for compatibility
+export const RETRACK_DELAY = 8;
+export const OVERLAND_APPROACH_DIST = 95; // tiles: hunters outside this radius travel overland without pop-spawning
 export const MELEE_REACH = 1.65;
 export const HUNTER_SWING = 0.95;
 
@@ -349,55 +385,113 @@ export function damageMultiplier(hunter, how = {}) {
  * @param {number} [bountyLevel=1] - Current global bounty level (`1..8`).
  * @returns {{ lv: number, maxHp: number, hit: number, speed: number, coins: number, xp: number }}
  */
-export function scaleHunterStats(template, playerLevel, bountyLevel = 1) {
+const TIER_SCATTER_RINGS = Object.freeze({
+  9: [240, 1250],
+  8: [750, 2200],
+  7: [1400, 3400],
+  6: [2400, 5000],
+  5: [3800, 7200],
+  4: [5600, 9800],
+  3: [7800, 12800],
+  2: [10200, 15600],
+  1: [12200, 18500],
+});
+
+/**
+ * Computes deterministic continental home coordinates `(x, y, z, biome)` for a mercenary or
+ * Guild Enforcer so all 100 hunters live scattered across the globe rather than spawning next to
+ * the player.
+ *
+ * @param {Object|null} gen - `Worldgen` instance (optional for unit mocks).
+ * @param {Object} template - Hunter template.
+ * @param {number} [seed=1] - World seed.
+ * @returns {{ x: number, y: number, z: number, biome: string }} Scattered dry-land coordinates.
+ */
+export function scatterHunterLocation(gen, template, seed = 1) {
+  const tier = Math.max(1, Math.min(9, template?.tier ?? 5));
+  const [minR, maxR] = TIER_SCATTER_RINGS[tier] ?? [400, 2000];
+  const idx = template?.ladderIndex ?? 1;
+  const baseAngle = hash2(idx * 19 + 3, tier * 31 + 7, seed + 711) * Math.PI * 2;
+  const rFrac = hash2(tier * 23 + 5, idx * 41 + 11, seed + 719);
+  const r = minR + rFrac * (maxR - minR);
+
+  for (let probe = 0; probe < 12; probe++) {
+    const a = baseAngle + probe * 0.42;
+    const rad = r * (1 + (probe % 3) * 0.08);
+    const x = Math.round(Math.cos(a) * rad * 1.35) + 0.5;
+    const z = Math.round(Math.sin(a) * rad * 0.68) + 0.5;
+    if (!gen?.tile) return { x, y: 1, z, biome: 'meadow' };
+    const tile = gen.tile(Math.floor(x), Math.floor(z));
+    if (!tile.water && !tile.lava && !tile.settled) {
+      return { x, y: tile.h ?? 1, z, biome: tile.biome ?? 'meadow' };
+    }
+  }
+  const fx = Math.round(Math.cos(baseAngle) * r * 1.35) + 0.5;
+  const fz = Math.round(Math.sin(baseAngle) * r * 0.68) + 0.5;
+  const ft = gen?.tile?.(Math.floor(fx), Math.floor(fz));
+  return { x: fx, y: ft?.h ?? 1, z: fz, biome: ft?.biome ?? 'meadow' };
+}
+
+/**
+ * Computes full combat & reward stats for a hunter at an explicit level `lv` (used both at
+ * initial roster creation and whenever a roaming hunter levels up from hunting creatures).
+ *
+ * @param {Object} template - Hunter template.
+ * @param {number} lv - Hunter's current combat level (`1..1000`).
+ * @returns {{ lv: number, maxHp: number, hit: number, speed: number, coins: number, xp: number }}
+ */
+export function scaleStatsForLevel(template, lv) {
   const arch = ARCHETYPES[template.archetype] ?? ARCHETYPES.vanguard;
   const str = STRENGTHS[template.strength];
   const wk = WEAKNESSES[template.weakness];
   const tier = Math.max(1, Math.min(9, template.tier ?? 5));
-  const tierRank = 9 - tier; // 0 (Tier 9) .. 8 (Tier 1)
-  const [minLv, maxLv] = (template.faction === 'guild' && template.guildRank && GUILD_RANK_LEVEL_BANDS[template.guildRank])
-    || TIER_LEVEL_BANDS[tier]
-    || [10, 24];
-  const span = Math.max(1, maxLv - minLv);
-  // Deterministic progression inside the tier band + gentle adaptive nudge from player level & bounty
-  const ladderSeed = ((template.ladderIndex ?? 1) * 7) % 11;
-  const baseFrac = (ladderSeed / 10) * 0.55;
-  const playerFrac = Math.max(0, Math.min(1, (Math.max(1, playerLevel) - minLv) / Math.max(40, span * 2))) * 0.25;
-  const bountyFrac = (Math.max(0, Math.min(MAX_BOUNTY - 1, bountyLevel - 1)) / (MAX_BOUNTY - 1)) * 0.2;
-  const lv = Math.max(minLv, Math.min(maxLv, Math.round(minLv + span * Math.min(1, baseFrac + playerFrac + bountyFrac))));
-  const might = mightAt(lv);
+  const tierRank = 9 - tier;
+  const cleanLv = Math.max(1, Math.min(MAX_LEVEL, Math.round(lv)));
+  const might = mightAt(cleanLv);
   const tierHp = 1 + tierRank * 0.1;
   const tierHit = 1 + tierRank * 0.06;
   const maxHp = Math.max(25, Math.round(BASE_HP * might.hp * arch.hpMul * tierHp * (str?.hpMul ?? 1)));
   const hit = Math.round(BASE_HIT * might.hit * arch.hitMul * tierHit * (str?.hitMul ?? 1) * 10) / 10;
   const speed = Math.round(arch.speed * (str?.speedMul ?? 1) * (wk?.speedMul ?? 1) * 100) / 100;
-  const coins = Math.round((45 + tierRank * 28 + lv * 2.2) * (template.faction === 'guild' ? 1.3 : 1));
-  const xp = Math.round((25 + lv * lv * 0.18) * (template.faction === 'guild' ? 1.35 : 1));
-  return { lv, maxHp, hit, speed, coins, xp };
+  const coins = Math.round((45 + tierRank * 28 + cleanLv * 2.2) * (template.faction === 'guild' ? 1.3 : 1));
+  const xp = Math.round((25 + cleanLv * cleanLv * 0.18) * (template.faction === 'guild' ? 1.35 : 1));
+  return { lv: cleanLv, maxHp, hit, speed, coins, xp };
+}
+
+export function scaleHunterStats(template, playerLevel, bountyLevel = 1) {
+  const tier = Math.max(1, Math.min(9, template.tier ?? 5));
+  const [minLv, maxLv] = (template.faction === 'guild' && template.guildRank && GUILD_RANK_LEVEL_BANDS[template.guildRank])
+    || TIER_LEVEL_BANDS[tier]
+    || [10, 24];
+  const span = Math.max(1, maxLv - minLv);
+  const ladderSeed = ((template.ladderIndex ?? 1) * 7) % 11;
+  const baseFrac = (ladderSeed / 10) * 0.55;
+  const playerFrac = Math.max(0, Math.min(1, (Math.max(1, playerLevel) - minLv) / Math.max(40, span * 2))) * 0.25;
+  const bountyFrac = (Math.max(0, Math.min(MAX_BOUNTY - 1, bountyLevel - 1)) / (MAX_BOUNTY - 1)) * 0.2;
+  const lv = Math.max(minLv, Math.min(maxLv, Math.round(minLv + span * Math.min(1, baseFrac + playerFrac + bountyFrac))));
+  return scaleStatsForLevel(template, lv);
 }
 
 /**
- * Manages the 100-NPC roster of Mercenaries and Adventurers' Guild Enforcers hunting the player.
+ * Manages the 100-NPC roster of Mercenaries and Adventurers' Guild Enforcers living across the
+ * globe and hunting the player when wanted.
  *
- * How: Builds the 100-hunter deterministic roster, tracks `active` hunters, `defeated`, `discovered`,
- * `kills`, and `guildKills`, dispatches hunters proportionally to `game.law.bountyLevel`, runs
- * world-spanning pursuit, re-tracking, archetype combat, and signature skill execution (`useSkill`),
- * unlocks Mercenary Titles on defeat, and serializes full state for saves.
- * Why: Decouples roaming bounty hunters from settlement residents (`Villagers`) so hunters can
- * pursue across biomes and cast distinct skills without breaking garrison or villager rules.
+ * How: Scatters all 100 hunters deterministically across continental coordinates at world creation,
+ * simulates roaming & creature hunting (both live in-scene when near the player and globally over
+ * time) so mercenaries gain XP and level up, dispatches hunters from their real global positions
+ * (`1, 2, 3, 6, 12, 24, 50, ALL` across Red Helmets `1..8`, ignoring level gaps at Helmet 8),
+ * marches far-away pursuers overland without nearby pop-spawns, and persists full state.
+ * Why: Creates a living world of rival mercenaries scattered across Emberglade who genuinely travel
+ * from afar to collect your bounty.
  * Benefits:
- * - Zero interference with existing `game.villagers.list` or castle garrison tests.
- * - Clean event interface (`'bounty'`, `'hunter'`, `'hunter_skill'`) for audio, FX, HUD, and maps.
+ * - Zero pop-in spawning beside the player.
+ * - Real creature hunting and level progression for all 100 mercenaries.
+ * - Pure rules module (zero Three.js or DOM imports) — 100% unit-testable under Vitest.
  */
 export class Mercenaries {
   /**
-   * Creates the Mercenaries manager for a game instance, restoring any saved state.
-   *
-   * How: Builds the deterministic 100-hunter roster from `game.seed`, restores `defeated`,
-   * `discovered`, `kills`, `guildKills`, and any previously active hunting instances.
-   * Why: Ensures reloading a mid-hunt save preserves active pursuers and defeated ladder progress.
-   * Benefits:
-   * - Backward compatible with saves created before the 100-NPC expansion.
+   * Creates the Mercenaries manager for a game instance, scattering all 100 hunters across the
+   * globe and restoring any saved state.
    *
    * @param {Object} game - Live `Game` instance.
    * @param {Object} [saved] - Serialized `mercenaries` payload from save data.
@@ -405,6 +499,35 @@ export class Mercenaries {
   constructor(game, saved) {
     this.game = game;
     this.roster = buildHunterRoster(game.seed ?? 1);
+    const savedStates = saved?.rosterState && typeof saved.rosterState === 'object' ? saved.rosterState : {};
+    for (const h of this.roster) {
+      const spot = scatterHunterLocation(game.gen, h, game.seed ?? 1);
+      const baseStats = scaleHunterStats(h, 1, 1);
+      const st = savedStates[h.id];
+      const lv = Number.isFinite(st?.lv) ? Math.max(1, Math.min(MAX_LEVEL, Math.round(st.lv))) : baseStats.lv;
+      const stats = scaleStatsForLevel(h, lv);
+      const x = Number.isFinite(st?.x) ? st.x : spot.x;
+      const z = Number.isFinite(st?.z) ? st.z : spot.z;
+      const y = Number.isFinite(st?.y) ? st.y : (game.gen?.tile ? game.ground(x, z) : spot.y);
+      Object.assign(h, stats, {
+        homeX: spot.x,
+        homeZ: spot.z,
+        regionBiome: spot.biome,
+        x,
+        y,
+        z,
+        dir: ((h.ladderIndex ?? 1) * 1.1) % (Math.PI * 2),
+        hp: stats.maxHp,
+        hunterXp: Number.isFinite(st?.hunterXp) ? Math.max(0, st.hunterXp) : 0,
+        nextXp: xpToNext(lv),
+        creatureKills: Number.isFinite(st?.creatureKills) ? Math.max(0, st.creatureKills) : 0,
+        patrolAngle: ((h.ladderIndex ?? 1) * 0.73) % (Math.PI * 2),
+        cool: 0.6,
+        swing: 0,
+        moving: false,
+        activity: 'Hunting creatures',
+      });
+    }
     this.byId = new Map(this.roster.map((h) => [h.id, h]));
     this.defeated = new Set(Array.isArray(saved?.defeated) ? saved.defeated.filter((id) => this.byId.has(id)) : []);
     this.discovered = new Set(Array.isArray(saved?.discovered) ? saved.discovered.filter((id) => this.byId.has(id)) : []);
@@ -412,16 +535,18 @@ export class Mercenaries {
     const derivedGuildKills = [...this.defeated].filter((id) => this.byId.get(id)?.faction === 'guild').length;
     this.guildKills = Math.max(derivedGuildKills, Math.floor(saved?.guildKills ?? 0));
     this.dispatchTimer = 0;
+    this.globalSimTimer = 0;
     this.lastCrime = saved?.lastCrime ?? null;
     this.active = [];
     for (const a of Array.isArray(saved?.active) ? saved.active : []) {
       const tpl = this.byId.get(a?.id);
       if (!tpl || !Number.isFinite(a.x) || !Number.isFinite(a.z)) continue;
-      const stats = scaleHunterStats(tpl, game.progress?.level ?? 1, game.law?.bountyLevel || 1);
+      const lv = Number.isFinite(a.lv) ? a.lv : tpl.lv;
+      const stats = scaleStatsForLevel(tpl, lv);
       const maxHp = Number.isFinite(a.maxHp) && a.maxHp > 0 ? a.maxHp : stats.maxHp;
       this.active.push({
         ...tpl,
-        lv: Number.isFinite(a.lv) ? a.lv : stats.lv,
+        lv: stats.lv,
         maxHp,
         hp: Math.max(1, Math.min(maxHp, Number.isFinite(a.hp) ? a.hp : maxHp)),
         hit: Number.isFinite(a.hit) ? a.hit : stats.hit,
@@ -444,28 +569,34 @@ export class Mercenaries {
         retrack: 0,
         struck: 0,
         taunted: true,
+        activity: 'Hunting your bounty',
       });
     }
   }
 
   /**
-   * Serializes mercenary roster progress and active hunters for saving.
-   *
-   * How: Persists `defeated`, `discovered`, `kills`, `guildKills`, `lastCrime`, and minimal live
-   * fields for each active hunter so templates don't bloat save JSON.
-   * Why: Keeps save files lean even with 100 unique NPCs in the world catalogue.
-   * Benefits:
-   * - Fast JSON serialization with full fidelity on reload.
+   * Serializes mercenary roster progress, global world positions/levels, and active pursuers.
    *
    * @returns {Object} Save-safe plain object.
    */
   toJSON() {
+    const rosterState = {};
+    for (const h of this.roster) {
+      rosterState[h.id] = {
+        x: Math.round(h.x * 10) / 10,
+        z: Math.round(h.z * 10) / 10,
+        lv: h.lv,
+        hunterXp: Math.round(h.hunterXp ?? 0),
+        creatureKills: h.creatureKills ?? 0,
+      };
+    }
     return {
       defeated: [...this.defeated],
       discovered: [...this.discovered],
       kills: this.kills,
       guildKills: this.guildKills,
       lastCrime: this.lastCrime,
+      rosterState,
       active: this.active.filter((h) => !h.pinnedSite).map((h) => ({
         id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir,
         lv: h.lv, hp: h.hp, maxHp: h.maxHp, hit: h.hit, speed: h.speed, coins: h.coins, xp: h.xp, sponsor: h.sponsor,
@@ -478,10 +609,11 @@ export class Mercenaries {
     return this.active.filter((h) => !h.pinnedSite);
   }
 
-  /** @returns {number} Desired simultaneous active hunter count (`0..8`, scaling up to 8 at Extreme Lv 8). */
+  /** @returns {number} Target simultaneous hunter count (`0, 1, 2, 3, 6, 12, 24, 50, ALL`). */
   get desiredCount() {
     if (this.game.rules?.hostile === false) return 0;
-    return Math.min(MAX_BOUNTY, this.game.law?.bountyLevel ?? 0);
+    const living = this.roster.filter((h) => !this.defeated.has(h.id)).length;
+    return wantedHunterCount(this.game.law?.bountyLevel ?? 0, living);
   }
 
   /**
@@ -579,13 +711,87 @@ export class Mercenaries {
   }
 
   /**
+   * Synchronizes an active hunter's live world coordinates and progression back onto their
+   * persistent `this.roster` record.
+   *
+   * @param {Object} h - Active hunter instance.
+   */
+  syncToRoster(h) {
+    if (!h || h.pinnedSite) return;
+    const rec = this.byId.get(h.rosterId ?? h.id);
+    if (!rec) return;
+    Object.assign(rec, {
+      x: h.x,
+      y: h.y,
+      z: h.z,
+      dir: h.dir,
+      lv: h.lv,
+      maxHp: h.maxHp,
+      hit: h.hit,
+      speed: h.speed,
+      coins: h.coins,
+      xp: h.xp,
+      hunterXp: h.hunterXp ?? rec.hunterXp ?? 0,
+      nextXp: h.nextXp ?? rec.nextXp ?? xpToNext(h.lv),
+      creatureKills: h.creatureKills ?? rec.creatureKills ?? 0,
+    });
+  }
+
+  /**
+   * Awards creature-hunting XP to a mercenary and levels them up dynamically when `hunterXp >= nextXp`.
+   *
+   * @param {Object} h - Roster or active hunter record.
+   * @param {number} xpGain - XP earned from slaying a wild creature.
+   * @returns {boolean} True when the hunter gained at least one level.
+   */
+  awardHunterXp(h, xpGain) {
+    if (!h || !(xpGain > 0) || (h.lv ?? 1) >= MAX_LEVEL) return false;
+    h.hunterXp = (h.hunterXp ?? 0) + xpGain;
+    h.nextXp = h.nextXp ?? xpToNext(h.lv ?? 1);
+    let leveled = false;
+    while (h.hunterXp >= h.nextXp && h.lv < MAX_LEVEL) {
+      h.hunterXp -= h.nextXp;
+      h.lv += 1;
+      h.nextXp = xpToNext(h.lv);
+      const scaled = scaleStatsForLevel(h, h.lv);
+      Object.assign(h, scaled);
+      h.hp = scaled.maxHp;
+      leveled = true;
+    }
+    this.syncToRoster(h);
+    return leveled;
+  }
+
+  /**
+   * Returns undefeated, non-hunting mercenaries currently roaming near the player (`reach` tiles)
+   * so the 3D renderer can draw them fighting creatures in the open world.
+   *
+   * @param {number} [reach=110] - Distance threshold in tiles.
+   * @returns {Array<Object>} Nearby roaming roster entries.
+   */
+  nearbyRoamers(reach = 110) {
+    const p = this.game.player;
+    if (!p) return [];
+    const activeIds = new Set(this.active.map((h) => h.rosterId ?? h.id));
+    const allyIds = new Set((this.game.command?.allies ?? []).map((a) => a.id));
+    const out = [];
+    for (const h of this.roster) {
+      if (this.defeated.has(h.id) || activeIds.has(h.id) || allyIds.has(h.id)) continue;
+      if (Math.hypot(h.x - p.x, h.z - p.z) <= reach) out.push(h);
+    }
+    return out;
+  }
+
+  /**
    * Aligns active hunter count with `desiredCount` when bounty heat drops or rises.
    *
-   * How: Dismisses the furthest excess hunters if `this.active.length > this.desiredCount` and
-   * queues dispatch when more hunters are needed.
-   * Why: Keeps pursuit proportional when a settlement fine is paid or a star decays.
+   * How: Dismisses the furthest excess hunters if `this.bountyActive.length > this.desiredCount`,
+   * syncing their live world positions/levels back to `this.roster`, and queues dispatch when more
+   * hunters are needed.
+   * Why: Keeps pursuit proportional when a settlement fine is paid or a tile decays without wiping
+   * where hunters are on the globe.
    * Benefits:
-   * - Clean, responsive de-escalation.
+   * - Seamless global continuity between hunting and roaming states.
    */
   syncHunt() {
     const need = this.desiredCount;
@@ -602,6 +808,8 @@ export class Mercenaries {
       }
       if (farIdx < 0) break;
       const [left] = this.active.splice(farIdx, 1);
+      left.activity = 'Patrolling territory';
+      this.syncToRoster(left);
       this.game.emit('hunter', { state: 'departed', hunter: left });
     }
     if (this.bountyActive.length < need && this.dispatchTimer <= 0) {
@@ -611,12 +819,7 @@ export class Mercenaries {
 
   /**
    * Calls off all active bounty-pursuing Mercenaries and Guild Enforcers (while keeping
-   * fortress/story site garrisons separate).
-   *
-   * How: Filters out `!h.pinnedSite` pursuers from `this.active`, resets `this.dispatchTimer`,
-   * and emits `'hunter'` cleared events.
-   * Why: Settling a village bounty shouldn't vanish an active Unbound Fortress garrison you're raiding.
-   * Benefits: Clean separation between bounty pursuit and World Story / Fortress encounters.
+   * fortress/story site garrisons separate), preserving their current global coordinates.
    *
    * @param {string} [why='cleared'] - Reason hunters stood down.
    */
@@ -625,7 +828,11 @@ export class Mercenaries {
     if (!prev.length && this.dispatchTimer <= 0) return;
     this.active = this.active.filter((h) => !!h.pinnedSite);
     this.dispatchTimer = 0;
-    for (const h of prev) this.game.emit('hunter', { state: 'called_off', why, hunter: h });
+    for (const h of prev) {
+      h.activity = 'Patrolling territory';
+      this.syncToRoster(h);
+      this.game.emit('hunter', { state: 'called_off', why, hunter: h });
+    }
   }
 
   /**
@@ -759,19 +966,21 @@ export class Mercenaries {
   /**
    * Selects the next eligible Mercenary or Adventurers' Guild Enforcer from the 100-NPC roster.
    *
-   * How: Excludes currently active hunters, prefers undefeated rivals, balances Mercenary vs Guild
-   * Enforcer mix (dispatching Guild Enforcers immediately on `'guild_crime'`), and matches the
-   * 9-tier ladder cleanly to the player's bounty level (`Bounty 1 -> Tier 9–8`, `Bounty 5 -> Tier 1`).
-   * Why: Guarantees fresh faces, varied armor sets, and escalating skill kits across every hunt.
+   * How: Excludes currently active hunters and defeated rivals, balances Mercenary vs Guild
+   * Enforcer mix (prioritizing Guild Enforcers on `'guild_crime'`), enforces level-band gating
+   * for Bounty Levels `1..7`, and **removes all level restrictions at Bounty Level 8 (`Apex Anathema`)**
+   * so ALL living hunters across the globe (even Lv 600+ vs a Lv 50 player) hunt you down.
+   * Why: Ensures low-to-mid bounties send level-appropriate hunters from afar while 8 Red Helmets
+   * unleashes the entire global Mercenary & Guild roster.
    * Benefits:
-   * - Smooth progression across all 100 unique NPCs without repeating defeated hunters prematurely.
+   * - Respects regional/tier progression at Bounty 1–7 while fulfilling total manhunt chaos at Level 8.
    *
    * @param {string|null} [preferredFaction=null] - Optional forced faction (`'mercenary'` or `'guild'`).
-   * @returns {Object|null} Selected hunter template, or `null`.
+   * @returns {Object|null} Selected hunter template from `this.roster`, or `null`.
    */
   pickNextTemplate(preferredFaction = null) {
     const bounty = Math.max(1, this.game.law?.bountyLevel ?? 1);
-    const activeIds = new Set(this.active.map((h) => h.id));
+    const activeIds = new Set(this.active.map((h) => h.rosterId ?? h.id));
     const hasMerc = this.active.some((h) => h.faction === 'mercenary');
     const hasGuild = this.active.some((h) => h.faction === 'guild');
 
@@ -784,40 +993,46 @@ export class Mercenaries {
       else wantFaction = this.active.length % 2 === 0 ? 'mercenary' : 'guild';
     }
 
-    const available = this.roster.filter((h) => !activeIds.has(h.id));
+    const undefeated = this.roster.filter((h) => !activeIds.has(h.id) && !this.defeated.has(h.id));
+    const available = undefeated.length ? undefeated : (bounty < MAX_BOUNTY ? this.roster.filter((h) => !activeIds.has(h.id)) : []);
     if (!available.length) return null;
 
-    // Match ideal tier to the player's current power band pushed upward by Bounty Level (1..8)
+    const p = this.game.player;
     const pLv = this.game.progress?.level ?? 1;
-    let levelTier = 9;
-    for (let t = 1; t <= 9; t++) {
-      const [lo, hi] = TIER_LEVEL_BANDS[t];
-      if (pLv >= lo && pLv <= hi) { levelTier = t; break; }
-      if (pLv > hi && t === 1) { levelTier = 1; break; }
+    const allOut = bounty >= MAX_BOUNTY;
+
+    let pool = available;
+    if (!allOut) {
+      const maxHuntLv = Math.max(30, Math.round(pLv * (1.25 + bounty * 0.15) + bounty * 18));
+      const inBand = available.filter((h) => (h.lv ?? 1) <= maxHuntLv);
+      if (inBand.length) pool = inBand;
+      else {
+        // Fallback to lowest-level remaining hunters if all within band are already active
+        pool = [...available].sort((a, b) => (a.lv ?? 1) - (b.lv ?? 1)).slice(0, 6);
+      }
     }
-    const bountyPush = bounty >= 8 ? 3 : bounty >= 7 ? 2.5 : bounty >= 6 ? 2 : Math.floor((bounty - 1) * 0.6);
-    const idealTier = Math.max(1, Math.min(9, levelTier - bountyPush));
+
     const score = (h) => {
       let s = 0;
       if (!this.defeated.has(h.id)) s += 100;
       if (h.faction === wantFaction) s += 45;
-      if (h.minBounty <= bounty) s += 25;
-      s -= Math.abs(h.tier - idealTier) * 14;
+      if (h.minBounty <= bounty) s += 20;
+      if (!allOut) {
+        const dist = p ? Math.hypot(h.x - p.x, h.z - p.z) : 0;
+        s -= Math.abs((h.lv ?? 1) - pLv) * 0.15;
+        s -= Math.min(40, dist / 250);
+      }
       return s;
     };
 
-    available.sort((a, b) => score(b) - score(a));
-    return available[0];
+    pool.sort((a, b) => score(b) - score(a));
+    return pool[0];
   }
 
   /**
    * Finds a walkable, dry, non-lava spawn position on an annular ring around the player.
-   *
-   * How: Samples bearings around the last crime settlement direction across radii `34..52` tiles,
-   * checking dry ground and collision clearance.
-   * Why: Prevents hunters from spawning inside oceans, lava, or solid walls.
-   * Benefits:
-   * - Dramatic approach from nearby roads where compass and minimap pins warn you early.
+   * Retained for explicit showcase/fallback helpers; normal bounty dispatch never auto-spawns
+   * mercenaries near the player.
    *
    * @param {number} [minR=34] - Minimum spawn distance in tiles.
    * @param {number} [maxR=52] - Maximum spawn distance in tiles.
@@ -845,35 +1060,37 @@ export class Mercenaries {
   }
 
   /**
-   * Dispatches a Mercenary or Adventurers' Guild Enforcer onto the player's trail.
+   * Dispatches a Mercenary or Adventurers' Guild Enforcer from their **current scattered global
+   * coordinates** onto the player's trail (no pop-in spawning beside the player!).
    *
-   * How: Picks the next eligible hunter via `pickNextTemplate()`, scales stats, initializes per-skill
-   * cooldowns (`skillCool`), spawns on walkable land, registers them in `this.active` & `discovered`,
-   * emits `'hunter'` (`dispatched`), and toasts their Name & Title.
-   * Why: Shared single dispatch path for real-time timers, `?bounty` demo, and unit tests.
+   * How: Picks the next eligible hunter via `pickNextTemplate()`, uses their persistent world
+   * coordinates `(tpl.x, tpl.z, tpl.y)` and evolved level/stats, registers them in `this.active`
+   * & `discovered`, and emits `'hunter'` (`dispatched`).
+   * Why: Hunters live across the globe and physically travel from afar to hunt the player.
    * Benefits:
-   * - Announces the hunter's full Name, Title, Tier/Rank, and Level dramatically on arrival.
+   * - True long-range AC Odyssey pursuit visible on the BigMap and Compass as hunters close in.
    *
    * @param {string|null} [preferredFaction=null] - Optional forced faction (`'mercenary'` or `'guild'`).
-   * @returns {Object|null} Spawned hunter instance, or `null`.
+   * @param {{ silent?: boolean }} [opts={}] - Optional dispatch flags (`silent` suppresses individual toast).
+   * @returns {Object|null} Dispatched hunter instance, or `null`.
    */
-  dispatchHunter(preferredFaction = null) {
+  dispatchHunter(preferredFaction = null, { silent = false } = {}) {
     const g = this.game, p = g.player;
     const tpl = this.pickNextTemplate(preferredFaction);
     if (!tpl) return null;
-    const spot = this.findSpawnSpot();
-    if (!spot) return null;
-    const bounty = Math.max(1, g.law?.bountyLevel ?? 1);
-    const stats = scaleHunterStats(tpl, g.progress?.level ?? 1, bounty);
+    const stats = scaleStatsForLevel(tpl, tpl.lv ?? 10);
     const sponsor = this.lastCrime?.name ?? g.law?.list?.[0]?.name ?? 'the realm';
+    const x = Number.isFinite(tpl.x) ? tpl.x : 300;
+    const z = Number.isFinite(tpl.z) ? tpl.z : 300;
+    const y = Number.isFinite(tpl.y) ? tpl.y : g.ground(x, z);
     const hunter = {
       ...tpl,
       ...stats,
       hp: stats.maxHp,
-      x: spot.x,
-      y: spot.y,
-      z: spot.z,
-      dir: Math.atan2(p.x - spot.x, p.z - spot.z),
+      x,
+      y,
+      z,
+      dir: Math.atan2(p.x - x, p.z - z),
       sponsor,
       moving: false,
       cool: 0.7,
@@ -886,11 +1103,15 @@ export class Mercenaries {
       retrack: 0,
       struck: 0,
       taunted: false,
+      activity: 'Hunting your bounty',
     };
     this.active.push(hunter);
     this.discovered.add(hunter.id);
-    const tag = hunter.faction === 'guild' ? `Rank ${hunter.guildRank} Guild Enforcer` : `Tier ${hunter.tier} Mercenary`;
-    g.toast(`${tag} on your trail: ${hunter.name} (Lv ${hunter.lv})`);
+    if (!silent) {
+      const dist = Math.round(Math.hypot(x - p.x, z - p.z));
+      const tag = hunter.faction === 'guild' ? `Rank ${hunter.guildRank} Guild Enforcer` : `Tier ${hunter.tier} Mercenary`;
+      g.toast(`${tag} on your trail (${dist}m away): ${hunter.name} (Lv ${hunter.lv})`);
+    }
     g.emit('hunter', { state: 'dispatched', hunter });
     return hunter;
   }
@@ -1155,20 +1376,148 @@ export class Mercenaries {
   }
 
   /**
-   * Advances bounty dispatch timers, world-spanning pursuit, re-tracking, signature combat skills,
-   * and archetype AI every frame.
+   * Simulates live in-scene roaming and creature-hunting combat for undefeated, non-hunting
+   * mercenaries within `OVERLAND_APPROACH_DIST` of the player.
    *
-   * How: Dispatches missing hunters up to `desiredCount`, updates cooldowns (`skillCool`, `enraged`,
-   * `stun`), handles cross-region re-tracking beyond `RETRACK_DIST`, triggers signature skills via
-   * `useSkill()`, and runs ranged/magic kiting or melee pursuit.
-   * Why: Makes every one of the 100 unique NPCs feel tactical, responsive, and relentless.
+   * @param {number} dt - Frame delta time in seconds.
+   */
+  tickWorldRoamers(dt) {
+    const g = this.game, p = g.player;
+    if (!p) return;
+    const activeIds = new Set(this.active.map((h) => h.rosterId ?? h.id));
+    const allyIds = new Set((g.command?.allies ?? []).map((a) => a.id));
+    const enemies = Array.isArray(g.enemies) ? g.enemies : [];
+
+    for (const h of this.roster) {
+      if (this.defeated.has(h.id) || activeIds.has(h.id) || allyIds.has(h.id)) continue;
+      if (Math.hypot(h.x - p.x, h.z - p.z) > OVERLAND_APPROACH_DIST + 15) continue;
+
+      const arch = ARCHETYPES[h.archetype] ?? ARCHETYPES.vanguard;
+      h.moving = false;
+      h.swing = Math.max(0, (h.swing ?? 0) - dt);
+      h.cool = Math.max(0, (h.cool ?? 0) - dt);
+      if (h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.03 * dt);
+
+      // Find nearest non-boss wild land creature within 22 tiles
+      let quarry = null, bestD = 22;
+      for (const e of enemies) {
+        if (!e || e.hp <= 0 || e.home || e.disaster || e.keeper || e.dungeon?.isBoss) continue;
+        const spec = GREAT_SPECS[e.kind];
+        if (spec?.sea || isGreat(spec?.tier)) continue;
+        const ed = Math.hypot(e.x - h.x, e.z - h.z);
+        if (ed < bestD) {
+          bestD = ed;
+          quarry = e;
+        }
+      }
+
+      if (quarry) {
+        h.activity = 'Fighting creatures';
+        h.dir = Math.atan2(quarry.x - h.x, quarry.z - h.z);
+        const reach = arch.style === 'bow' || arch.style === 'magic' ? (arch.range ?? 14) : (arch.range ?? MELEE_REACH);
+        if (bestD > reach * 0.85) {
+          this.stepToward(h, quarry.x, quarry.z, dt * h.speed);
+        }
+        if (bestD <= reach && h.cool <= 0) {
+          h.cool = arch.reload ?? HUNTER_SWING;
+          h.swing = 0.34;
+          const dmg = (h.hit ?? 3) * (arch.style === 'bow' ? 0.9 : 1);
+          quarry.hp -= dmg;
+          quarry.struck = (quarry.struck ?? 0) + 1;
+          if (quarry.hp <= 0) {
+            g.removeEnemy?.(quarry);
+            h.creatureKills = (h.creatureKills ?? 0) + 1;
+            const tier = GREAT_SPECS[quarry.kind]?.tier ?? 'common';
+            const xpGain = Math.max(12, killXp(quarry.kind, tier) + (quarry.lv ?? 1) * 4);
+            this.awardHunterXp(h, xpGain);
+          }
+        }
+        continue;
+      }
+
+      // Patrol smoothly around home coordinates
+      h.patrolAngle = ((h.patrolAngle ?? 0) + dt * 0.22) % (Math.PI * 2);
+      const radius = 14 + (h.ladderIndex % 5) * 4;
+      const gx = (h.homeX ?? h.x) + Math.cos(h.patrolAngle) * radius;
+      const gz = (h.homeZ ?? h.z) + Math.sin(h.patrolAngle) * radius;
+      if (Math.hypot(gx - h.x, gz - h.z) > 1.2) {
+        this.stepToward(h, gx, gz, dt * h.speed * 0.55);
+      }
+      h.activity = `Patrolling ${regionOf(h.regionBiome).tier} lands`;
+    }
+  }
+
+  /**
+   * Periodically simulates patrolling and creature hunting for distant mercenaries across the
+   * globe so they roam and level up naturally over time.
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   */
+  simulateGlobalHunters(dt) {
+    this.globalSimTimer = (this.globalSimTimer ?? 0) + dt;
+    if (this.globalSimTimer < 2.0) return;
+    const step = Math.min(12, this.globalSimTimer);
+    this.globalSimTimer = 0;
+
+    const p = this.game.player;
+    const activeIds = new Set(this.active.map((h) => h.rosterId ?? h.id));
+    const allyIds = new Set((this.game.command?.allies ?? []).map((a) => a.id));
+
+    for (const h of this.roster) {
+      if (this.defeated.has(h.id) || activeIds.has(h.id) || allyIds.has(h.id)) continue;
+      if (p && Math.hypot(h.x - p.x, h.z - p.z) <= OVERLAND_APPROACH_DIST + 15) continue;
+
+      h.patrolAngle = ((h.patrolAngle ?? 0) + step * 0.12) % (Math.PI * 2);
+      const radius = 16 + (h.ladderIndex % 5) * 6;
+      const nx = (h.homeX ?? h.x) + Math.cos(h.patrolAngle) * radius;
+      const nz = (h.homeZ ?? h.z) + Math.sin(h.patrolAngle) * radius;
+      const tile = this.game.gen?.tile?.(Math.floor(nx), Math.floor(nz));
+      if (!tile || (!tile.water && !tile.lava)) {
+        h.dir = Math.atan2(nx - h.x, nz - h.z);
+        h.x = nx;
+        h.z = nz;
+        if (tile) {
+          h.y = tile.h ?? h.y;
+          h.regionBiome = tile.biome ?? h.regionBiome;
+        }
+      }
+
+      // Simulated creature hunt in their regional biome
+      const huntChance = Math.min(0.65, step * 0.08);
+      const roll = hash2(Math.floor(h.x), Math.floor(h.z) + (h.creatureKills ?? 0), (this.game.seed ?? 1) + 409);
+      if (roll < huntChance) {
+        const reg = regionOf(h.regionBiome);
+        const xpGain = Math.max(10, Math.round(12 + (reg.min + h.lv) * 0.65));
+        h.creatureKills = (h.creatureKills ?? 0) + 1;
+        h.activity = `Hunting creatures (${reg.tier})`;
+        this.awardHunterXp(h, xpGain);
+      } else {
+        h.activity = `Roaming ${regionOf(h.regionBiome).tier} wilds`;
+      }
+    }
+  }
+
+  /**
+   * Advances bounty dispatch timers, far-away overland pursuit, live roaming creature hunts,
+   * signature combat skills, and archetype AI every frame.
+   *
+   * How: Runs world-roamer creature hunting + global background leveling, dispatches hunters up
+   * to `desiredCount` (`1, 2, 3, 6, 12, 24, 50, ALL`) from their scattered continental positions,
+   * marches distant hunters overland without pop-in teleportation, and executes close-range
+   * archetype combat & anti-air skills inside `OVERLAND_APPROACH_DIST`.
+   * Why: Makes all 100 mercenaries feel like living inhabitants of Emberglade who hunt creatures
+   * to level up and genuinely travel across the world when pursuing your bounty.
    * Benefits:
-   * - O(active <= 5) per-frame cost with rich multi-skill combat variety.
+   * - Zero nearby pop-spawn; distant hunters march across the map and appear moving on BigMap.
+   * - Living world leveling keeps high-stakes hunts dynamic at every stage of the campaign.
    *
    * @param {number} dt - Frame delta time in seconds.
    */
   tick(dt) {
     const g = this.game, p = g.player;
+    this.tickWorldRoamers(dt);
+    this.simulateGlobalHunters(dt);
+
     const need = this.desiredCount;
 
     if (need <= 0) {
@@ -1180,8 +1529,23 @@ export class Mercenaries {
     if (this.bountyActive.length < need) {
       this.dispatchTimer -= dt;
       if (this.dispatchTimer <= 0) {
-        const spawned = this.dispatchHunter();
-        this.dispatchTimer = spawned ? 10 : 5;
+        const missing = need - this.bountyActive.length;
+        const batch = missing >= 24 ? Math.min(missing, 16) : missing >= 6 ? Math.min(missing, 4) : Math.min(missing, 2);
+        const silentBatch = batch >= 3;
+        let dispatched = 0;
+        for (let i = 0; i < batch; i++) {
+          if (this.dispatchHunter(null, { silent: silentBatch })) dispatched++;
+          else break;
+        }
+        if (silentBatch && dispatched > 0) {
+          const bounty = g.law?.bountyLevel ?? 1;
+          if (bounty >= MAX_BOUNTY) {
+            g.toast(`APEX ANATHEMA: ${this.bountyActive.length} Mercenaries & Guild Enforcers across the globe are hunting you!`);
+          } else {
+            g.toast(`${dispatched} distant hunters (${this.bountyActive.length}/${need}) have taken your bounty trail!`);
+          }
+        }
+        this.dispatchTimer = this.bountyActive.length < need ? (dispatched > 0 ? 0.45 : 3) : 6;
       }
     }
 
@@ -1211,7 +1575,6 @@ export class Mercenaries {
 
       const tierMeta = g.law?.tierMeta;
       const speedMul = tierMeta?.speedMul ?? 1;
-      const retrackDelay = tierMeta?.retrackDelay ?? RETRACK_DELAY;
       const exileCity = g.gen?.exileCity;
 
       // Sanctuary Peace Ward: inside the Great Exile Pardon City of Velaris, hunters halt outside the gates
@@ -1241,22 +1604,22 @@ export class Mercenaries {
           this.stepToward(h, h.siteX, h.siteZ, dt * h.speed * 0.85);
           continue;
         }
-      } else if (d > RETRACK_DIST) {
-        h.retrack = (h.retrack ?? 0) + dt;
-        if (h.retrack >= retrackDelay) {
-          const spot = this.findSpawnSpot(38, 56);
-          if (spot && !inExileSanctuary(exileCity, spot.x, spot.z)) {
-            h.x = spot.x;
-            h.y = spot.y;
-            h.z = spot.z;
-            h.retrack = 0;
-            g.toast(`${h.name} has tracked you across the realm!`);
-            g.emit('hunter', { state: 'retracked', hunter: h });
-          }
-        }
+      } else if (d > OVERLAND_APPROACH_DIST) {
+        // Genuine overland pursuit from across the globe (never teleports/auto-spawns beside player)
+        const effSpeed = h.speed * speedMul;
+        const travelSpeed = Math.max(effSpeed * 3.5, Math.min(180, d * 0.12));
+        const maxStep = Math.max(0, d - (OVERLAND_APPROACH_DIST - 4));
+        const move = Math.min(maxStep, travelSpeed * dt);
+        h.x += (dx / d) * move;
+        h.z += (dz / d) * move;
+        h.y = g.ground(h.x, h.z);
+        h.moving = move > 0;
+        h.activity = `Pursuing (${Math.round(Math.max(0, d - move))}m away)`;
+        this.syncToRoster(h);
         continue;
       }
       h.retrack = 0;
+      if (!h.pinnedSite) this.syncToRoster(h);
 
       const airborne = !!(g.vehicle?.air || g.flying) || (p.y - h.y) > 2.5;
 

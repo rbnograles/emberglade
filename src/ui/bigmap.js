@@ -980,7 +980,9 @@ export class BigMap {
         const fortresses = this.game.gen.fortresses
           ? [...this.game.gen.fortresses.values()].map((f) => ({ key: f.key, x: f.x, z: f.z, h: f.h }))
           : null;
-        w.postMessage({ type: 'init', seed: this.game.gen.seed, kind: this.game.gen.kind, fixedDungeons, fortresses });
+        const exileCity = this.game.gen.exileCity ? { x: this.game.gen.exileCity.x, z: this.game.gen.exileCity.z } : null;
+        const beginningCity = this.game.gen.beginningCity ? { x: this.game.gen.beginningCity.x, z: this.game.gen.beginningCity.z } : null;
+        w.postMessage({ type: 'init', seed: this.game.gen.seed, kind: this.game.gen.kind, fixedDungeons, fortresses, exileCity, beginningCity });
         this.workers.push(w);
       }
     } catch {
@@ -1707,10 +1709,16 @@ export class BigMap {
     this.labelBoxes = [];
     const g = this.game, p = g.player, spot = this.playerMapSpot();
     this.marker(spot.x, spot.z, '#ffffff', spot.label, false, true);
+    const activeHunterIds = new Set();
     for (const h of g.mercenaries?.active ?? []) {
+      activeHunterIds.add(h.rosterId ?? h.id);
       const color = h.faction === 'guild' ? '#ffb833' : '#ff2e3b';
       const tag = h.faction === 'guild' ? `Guild ${h.guildRank}` : `Merc T${h.tier}`;
       this.marker(h.x, h.z, color, `⚔ ${h.name} (${tag} · Lv ${h.lv})`, true, true);
+    }
+    for (const h of g.mercenaries?.roster ?? []) {
+      if (activeHunterIds.has(h.id) || g.mercenaries.defeated.has(h.id) || !g.mercenaries.isDiscovered(h.id)) continue;
+      this.marker(h.x, h.z, '#d99a4a', `${h.shortName} (Lv ${h.lv} · ${h.activity ?? 'Roaming'})`);
     }
     for (const v of g.vehicles) this.marker(v.x, v.z, '#ff9a3a', ITEMS[v.kind]?.name ?? 'Vehicle');
     if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack', true, true);
@@ -1726,8 +1734,10 @@ export class BigMap {
     this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
     const camp = g.story.campPlace();
     if (camp?.seen) this.marker(camp.x, camp.z, '#e8a24a', "Hesper's camp");
+    const begin = g.gen?.beginningCity;
+    if (begin) this.marker(begin.x, begin.z, '#78e87c', '✦ City of Beginning', true, true);
     const exile = g.gen?.exileCity;
-    if (exile) this.marker(exile.x, exile.z, '#5ce1e6', '⚖ Great Exile Pardon City of Velaris', true, true);
+    if (exile) this.marker(exile.x, exile.z, '#5ce1e6', '★ Great Exile Pardon City of Velaris', true, true);
     const home = g.wakeCheckpoint();
     if (home.kind !== 'start') this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind]);
     if (this.filters.sites) {

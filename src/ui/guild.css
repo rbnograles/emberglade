@@ -84,19 +84,19 @@
 .jobs-window .jobs-title-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .jobs-window .ready-pill { padding: 2px 8px; font-size: 11px; font-weight: 800; color: #162612; background: #8be06a; border-radius: 999px; white-space: nowrap; }
 .jobs-window .jobs-close-top { flex: none; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; font-size: 15px; font-weight: 800;
-  color: var(--cream); background: rgba(255, 246, 227, 0.08); border: 1.5px solid rgba(255, 246, 227, 0.22); border-radius: 9px; cursor: pointer; }
+  color: var(--cream); background: rgba(255, 246, 227, 0.08); border: 1.5px solid rgba(255, 246, 227, 0.22); border-radius: 9px; cursor: var(--cursor-pointer); }
 .jobs-window .jobs-close-top:hover { border-color: var(--accent); color: var(--accent); }
 .jobs-window .job-quickbar { display: flex; align-items: center; gap: 6px; margin: 8px 0 10px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .jobs-window .qpill { flex: none; padding: 5px 11px; min-height: 30px; font: inherit; font-size: 12px; font-weight: 800; color: var(--cream);
-  background: rgba(255, 246, 227, 0.07); border: 1.5px solid rgba(255, 246, 227, 0.2); border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  background: rgba(255, 246, 227, 0.07); border: 1.5px solid rgba(255, 246, 227, 0.2); border-radius: 999px; cursor: var(--cursor-pointer); white-space: nowrap; }
 .jobs-window .qpill.on { color: #1e1a17; background: var(--accent); border-color: var(--accent); }
 .jobs-window .qpill.ready-qpill:not(:disabled) { border-color: rgba(139, 224, 106, 0.65); color: #b9ef95; }
 .jobs-window .qpill.ready-qpill.on { color: #162612; background: #8be06a; border-color: #8be06a; }
 .jobs-window .qpill.filter-toggle { margin-left: auto; }
-.jobs-window .qpill:disabled { opacity: 0.35; cursor: default; }
+.jobs-window .qpill:disabled { opacity: 0.35; cursor: var(--cursor-default); }
 .jobs-window .job-filters { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; padding: 9px 10px; background: rgba(255, 246, 227, 0.05); border-radius: 12px; }
 .jobs-window .job-filter { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.jobs-window .more summary { width: max-content; padding: 3px 0; font-size: 12px; font-weight: 700; opacity: 0.75; cursor: pointer; }
+.jobs-window .more summary { width: max-content; padding: 3px 0; font-size: 12px; font-weight: 700; opacity: 0.75; cursor: var(--cursor-pointer); }
 .jobs-window .more[open] summary { margin-bottom: 6px; }
 .jobs-window .more .job-filter + .job-filter { margin-top: 6px; }
 .jobs-window .job-filter .label { flex: none; width: 40px; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.65; }
@@ -398,6 +398,13 @@ dialog.relocation.trade.odyssey-merc-menu button.od-close-btn:hover {
   box-shadow: inset 0 -2px 0 rgba(92, 225, 230, 0.55);
 }
 .od-status-ribbon .bounty-helm { width: 22px; height: 22px; }
+.od-bounty-meter { display: flex; flex-direction: column; gap: 5px; }
+.od-wanted-tiles { display: inline-flex; align-items: center; gap: 4px; }
+.od-wanted-tile { width: 28px; height: 7px; border-radius: 3px; background: rgba(255, 246, 227, 0.14); border: 1px solid rgba(255, 246, 227, 0.18); transition: background 0.15s, box-shadow 0.15s; }
+.od-wanted-tile.on { background: linear-gradient(90deg, #ff4747, #ff7a3a); border-color: #ffb8a8; box-shadow: 0 0 8px rgba(255, 71, 71, 0.65); }
+.od-wanted-tile.on.extreme { background: linear-gradient(90deg, #ff2b78, #ff6aa8); border-color: #ffc2dc; box-shadow: 0 0 8px rgba(255, 43, 120, 0.75); }
+.od-wanted-count { font-size: 11px; font-weight: 900; color: rgba(246, 231, 198, 0.8); margin-left: 4px; }
+.od-status-ribbon.warming { border-bottom-color: rgba(255, 122, 58, 0.35); }
 .od-ribbon-info { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 2px; }
 .od-ribbon-info b { font-size: 13.5px; color: #f6ecd7; }
 .od-ribbon-info small { font-size: 12px; color: rgba(226, 218, 202, 0.76); }
@@ -584,10 +591,10 @@ dialog.relocation.trade.odyssey-merc-menu button.od-slot.fogged {
   height: auto;
   aspect-ratio: 148 / 224;
   display: block;
-  cursor: grab;
+  cursor: var(--cursor-grab);
   touch-action: pan-y;
 }
-.od-figure-canvas:active { cursor: grabbing; }
+.od-figure-canvas:active { cursor: var(--cursor-grabbing); }
 .od-turn-hint {
   position: absolute;
   bottom: 4px;
@@ -734,7 +741,7 @@ dialog.relocation.trade.odyssey-merc-menu button.od-pip {
   transform: rotate(45deg);
   background: rgba(150, 175, 198, 0.28);
   border: 1.5px solid rgba(180, 205, 228, 0.38);
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
 }
 dialog.relocation.trade.odyssey-merc-menu button.od-pip.seen { background: rgba(242, 232, 210, 0.78); border-color: #fff3d6; }
 dialog.relocation.trade.odyssey-merc-menu button.od-pip.player { background: #f2c94c; border-color: #fff6d0; box-shadow: 0 0 8px rgba(242, 201, 76, 0.85); }

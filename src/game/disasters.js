@@ -1,5 +1,5 @@
 import { hash2 } from '../core/noise.js';
-import { LORE, withinReach } from './mythics.js';
+import { LORE, withinReach, isGreat } from './mythics.js';
 import { ENEMY_KINDS, bodyOf, reachOf, DAY_SECONDS } from './game.js';
 import { BOUNTY, bearing } from './quests.js';
 import { crushable } from './tank.js';
@@ -20,8 +20,8 @@ export { SMASH_HITS, BREAKOUT_GUIDE_ID };
 // moment it leaves its field until its days are up (see RAID_DAYS). Killed, it pays a bounty; otherwise,
 // once its days at the castle are done, it goes home, and the raid counts as one not prevented (twenty
 // of those end the world; see raids.js). Whatever of a place it broke is rebuilt three days later.
-export const BREAKOUT_EVERY = 30; // days: a month
-export const FIRST_DISASTER = 30; // the day of the first
+export const BREAKOUT_EVERY = 15; // days: every 15 days
+export const FIRST_DISASTER = 15; // the day of the first breakout
 export const WARN_DAYS = 3; // the world is warned this many days before
 export const BREAKOUT_FROM = 600; // tiles: the creature keeps a territory this close to the player
 export const CASTLE_REACH = 2400; // tiles: it marches on the nearest castle to its territory within this
@@ -72,6 +72,8 @@ export class Disasters {
     this.game = game;
     this.next = Number.isFinite(saved?.next) ? saved.next : Math.max(FIRST_DISASTER, game.day + 1);
     this.stopped = Number.isInteger(saved?.stopped) && saved.stopped >= 0 ? saved.stopped : 0;
+    this.history = Array.isArray(saved?.history) ? saved.history.filter((k) => typeof k === 'string').slice(-16) : [];
+    this.roll = Math.random;
     // the one the world has been warned of
     const c = saved?.coming;
     this.coming = great(c) && finite(c.day, c.x, c.z) ? { ...c, from: { ...c.from } } : null;
@@ -95,7 +97,24 @@ export class Disasters {
   toJSON() {
     const e = this.current && this.creature();
     if (e && e.hp > 0) Object.assign(this.current, { hp: e.hp, x: e.x, z: e.z });
-    return { next: this.next, stopped: this.stopped, coming: this.coming, current: this.current, ruins: this.ruins };
+    return { next: this.next, stopped: this.stopped, history: [...this.history], coming: this.coming, current: this.current, ruins: this.ruins };
+  }
+
+  /**
+   * Records a creature species that has just broken out or been prevented so the next breakout
+   * chooses a different random species instead of repeating the same creature.
+   *
+   * How: Appends `kind` to `this.history` and caps retention to the most recent 16 breakouts.
+   * Why: Prevents back-to-back repeats (e.g., stopping Creature A always brings a random Creature B next).
+   * Benefits:
+   * - Persisted in `toJSON()` so save/load remembers prevented creatures across sessions.
+   *
+   * @param {string} kind - Creature kind ID from `ENEMY_KINDS`.
+   */
+  recordKind(kind) {
+    if (!kind || typeof kind !== 'string') return;
+    this.history.push(kind);
+    if (this.history.length > 16) this.history = this.history.slice(-16);
   }
 
   settlement(key) {
@@ -218,18 +237,90 @@ export class Disasters {
 
   static when(days) { return days <= 0 ? 'tonight' : days === 1 ? 'tomorrow night' : `in ${days} days`; }
 
-  // One at random of the great creatures on land within BREAKOUT_FROM of the player that are alive, have
-  // a castle within reach and that the player can face (see withinReach), as what `coming` holds bar its
-  // day; or null when there is none.
+  /**
+   * Selects a **random, non-repeating** Great Creature for the next monthly breakout, ensuring that
+   * preventing Creature A causes the next breakout to unleash a different random Creature B.
+   *
+   * How:
+   * 1. Collects alive land territories with a reachable castle within `BREAKOUT_FROM`, filtered by
+   *    `withinReach(..., playerLevel)`, and groups them by distinct creature `kind` so every species
+   *    has equal random weight.
+   * 2. Excludes recently broken-out/prevented species (`this.history`) first, then excludes at least
+   *    the immediately previous creature (`lastKind`).
+   * 3. When only `lastKind` lives within `BREAKOUT_FROM` (e.g., player stays in one biome after
+   *    preventing Creature A), widens the search radius (`1800`, `3600`) to find a different species B,
+   *    or assigns a random different eligible land Great Creature species from `withinReach` so two
+   *    consecutive breakouts never repeat the same creature.
+   * Why: Makes every 30-day breakout feel varied and unpredictable — stopping Creature A guarantees
+   * a fresh random Creature B next cycle.
+   * Benefits:
+   * - Equal per-species probability + strict anti-repeat memory saved across sessions.
+   * - Preserves `<= BREAKOUT_FROM` locality whenever distinct species exist nearby (including breakout #1).
+   *
+   * @returns {Object|null} Breakout `coming` descriptor (minus `day`), or `null` when none eligible.
+   */
   pick() {
     const g = this.game, p = g.player;
-    const sites = g.territories.near(p.x, p.z, BREAKOUT_FROM).filter((t) => !t.sea && g.territories.alive(t))
-      .map((t) => ({ ...t, castle: this.castleFor(t) })).filter((t) => t.castle);
-    const list = withinReach(sites, g.progress.level);
-    if (!list.length) return null;
-    const t = list[Math.min(list.length - 1, Math.floor(hash2(g.day, 29, g.seed) * list.length))];
+    const rng = () => {
+      const v = typeof this.roll === 'function' ? this.roll() : Math.random();
+      return Number.isFinite(v) ? Math.min(0.999999, Math.max(0, v)) : 0;
+    };
+    const gather = (radius) => {
+      const raw = g.territories.near(p.x, p.z, radius)
+        .filter((t) => !t.sea && g.territories.alive(t))
+        .map((t) => ({ ...t, castle: this.castleFor(t) }))
+        .filter((t) => t.castle);
+      return withinReach(raw, g.progress.level);
+    };
+
+    const recent = new Set(this.history);
+    const lastKind = this.history.length ? this.history[this.history.length - 1] : null;
+    const chooseFrom = (sites, excludeSet) => {
+      const filtered = sites.filter((s) => !excludeSet.has(s.kind));
+      if (!filtered.length) return null;
+      const byKind = new Map();
+      for (const s of filtered) {
+        if (!byKind.has(s.kind)) byKind.set(s.kind, []);
+        byKind.get(s.kind).push(s);
+      }
+      const kinds = [...byKind.keys()];
+      const chosenKind = kinds[Math.floor(rng() * kinds.length)];
+      const pool = byKind.get(chosenKind);
+      return pool[Math.floor(rng() * pool.length)];
+    };
+
+    const localSites = gather(BREAKOUT_FROM);
+    let t = chooseFrom(localSites, recent) ?? (lastKind ? chooseFrom(localSites, new Set([lastKind])) : null);
+
+    // If every nearby territory is the same species just prevented, widen search to find a different creature B
+    if (!t && lastKind) {
+      for (const wideR of [BREAKOUT_FROM * 3, BREAKOUT_FROM * 6]) {
+        const wideSites = gather(wideR);
+        t = chooseFrom(wideSites, recent) ?? chooseFrom(wideSites, new Set([lastKind]));
+        if (t) break;
+      }
+    }
+
+    // Final fallback: pick any local site, and if its species equals lastKind, roll a different eligible land Great Creature
+    let chosenKind = t?.kind ?? null;
+    if (!t && localSites.length) {
+      t = localSites[Math.floor(rng() * localSites.length)];
+      chosenKind = t.kind;
+      if (lastKind && chosenKind === lastKind) {
+        const allEligible = withinReach(
+          Object.entries(ENEMY_KINDS)
+            .filter(([, spec]) => !spec.sea && isGreat(spec.tier) && !spec.twelve)
+            .map(([kind, spec]) => ({ kind, tier: spec.tier })),
+          g.progress.level,
+        );
+        const fresh = allEligible.filter((c) => !recent.has(c.kind));
+        const alt = fresh.length ? fresh : allEligible.filter((c) => c.kind !== lastKind);
+        if (alt.length) chosenKind = alt[Math.floor(rng() * alt.length)].kind;
+      }
+    }
+    if (!t || !chosenKind) return null;
     return {
-      kind: t.kind, name: LORE[t.kind].name, territory: t.key, from: { x: t.x, z: t.z },
+      kind: chosenKind, name: LORE[chosenKind]?.name ?? chosenKind, territory: t.key, from: { x: t.x, z: t.z },
       place: t.castle.key, placeName: t.castle.name, x: t.castle.x + 0.5, z: t.castle.z + 0.5,
       stops: this.route(t, t.castle),
     };
@@ -268,22 +359,24 @@ export class Disasters {
     if (!t || !castle) return null;
     if (!g.territories.alive(t)) {
       this.stopped++;
-      g.herald(`With the ${c.name} slain, the field round its territory holds. ${c.placeName} is safe this month`);
+      this.recordKind(c.kind);
+      g.herald(`With the ${c.name} slain, the field round its territory holds. ${c.placeName} is safe until the next breakout`);
       g.emit('disaster', { state: 'prevented', disaster: c });
       return null;
     }
-    const stops = this.route(t, castle), max = ENEMY_KINDS[t.kind].hp, hp = Math.min(max, g.territories.wounds[t.key] ?? max);
+    const kind = c.kind || t.kind;
+    const stops = this.route(t, castle), max = ENEMY_KINDS[kind].hp, hp = Math.min(max, g.territories.wounds[t.key] ?? max);
     let length = 0, at = t;
     for (const s of stops) {
       length += Math.hypot(s.x - at.x, s.z - at.z);
       at = s;
     }
     // its days on the road, less its time in the villages, set its pace
-    const days = raidDays(t.kind), total = days * DAY_SECONDS * (g.rules.dayLength ?? 1);
+    const days = raidDays(kind), total = days * DAY_SECONDS * (g.rules.dayLength ?? 1);
     const villageStay = Math.max(VILLAGE_STAY, total * VILLAGE_SHARE), villages = stops.length - 1;
     const road = Math.max(60, total * MARCH_SHARE - villages * villageStay);
     const d = (this.current = {
-      kind: t.kind, name: c.name, territory: t.key, from: { x: t.x, z: t.z }, place: castle.key, placeName: castle.name,
+      kind, name: c.name, territory: t.key, from: { x: t.x, z: t.z }, place: castle.key, placeName: castle.name,
       stops, stop: 0, stage: 'march', stay: 0, unseen: 0, here: 0, x: t.x, z: t.z,
       pace: Math.max(MIN_PACE, length / road), hp, max: hp, // max: what it came with, against which the player's share is reckoned
       days, length: total, elapsed: 0, clock: g.day + g.time, razed: 0,
@@ -677,6 +770,7 @@ export class Disasters {
 
   finish() {
     const g = this.game;
+    if (this.current?.kind) this.recordKind(this.current.kind);
     g.emit('disaster', { state: 'end', disaster: this.current });
     this.current = null;
     this.hits.clear();

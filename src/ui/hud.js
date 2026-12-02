@@ -16,7 +16,7 @@ import { OBJECTS } from '../world/objects.js';
 import { cropFor } from '../world/crops.js';
 import { iconURL } from './icons.js';
 import { ENHANCEMENTS, fits } from '../game/enhance.js';
-import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT } from '../game/law.js';
+import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT, TILES_PER_HELMET } from '../game/law.js';
 import { resolveMusicMood } from '../game/mercenaries.js';
 import { inExileSanctuary } from '../world/exile-city.js';
 import { helmetIcon } from './bounty.js';
@@ -568,31 +568,45 @@ export class Hud {
     const bountyEl = $('bounty-hud');
     if (bountyEl && g.mercenaries) {
       const bounty = g.law.bountyLevel;
-      const activeHunters = g.mercenaries.active?.length ?? 0;
+      const tileProg = g.law.bountyTileProgress ?? { filled: 0, total: TILES_PER_HELMET, tiles: 0 };
+      const activeHunters = g.mercenaries.bountyActive?.length ?? g.mercenaries.active?.length ?? 0;
       const totalFine = g.law.isExtreme ? g.law.exileRansom : g.law.totalFine;
       const kills = g.mercenaries.kills ?? 0;
-      const hunted = bounty > 0 || activeHunters > 0;
+      const hunted = bounty > 0 || activeHunters > 0 || tileProg.tiles > 0;
       const extreme = g.law.isExtreme;
       const inSanctuary = inExileSanctuary(g.gen?.exileCity, g.player.x, g.player.z);
       const mood = resolveMusicMood(g);
       const moodTag = inSanctuary ? '⚖ Velaris Sanctuary' : extreme ? g.law.tierMeta.label : mood === 'combat' ? '⚔ Combat' : mood === 'chased' ? 'Chased' : mood === 'hunted' ? 'Hunted' : '';
       const helmSlots = extreme ? MAX_BOUNTY : MAX_HEAT;
-      const key = `${bounty}|${activeHunters}|${totalFine}|${kills}|${hunted}|${extreme}|${inSanctuary}|${mood}`;
+      const key = `${bounty}|${tileProg.tiles}|${activeHunters}|${totalFine}|${kills}|${hunted}|${extreme}|${inSanctuary}|${mood}`;
       bountyEl.classList.remove('hidden');
-      bountyEl.classList.toggle('hunted', hunted && !inSanctuary);
+      bountyEl.classList.toggle('hunted', (bounty > 0 || activeHunters > 0) && !inSanctuary);
       bountyEl.classList.toggle('extreme', extreme);
       if (bountyEl.dataset.key !== key) {
         bountyEl.dataset.key = key;
         bountyEl.replaceChildren();
+        const topRow = document.createElement('span');
+        topRow.className = 'bounty-hud-top';
         const helms = document.createElement('span');
         helms.className = 'bounty-hud-helms';
         for (let i = 1; i <= helmSlots; i++) helms.append(helmetIcon(i <= bounty, i >= EXTREME_AT));
+        const tileBar = document.createElement('span');
+        tileBar.className = 'bounty-wanted-tiles';
+        tileBar.title = `${tileProg.filled}/${tileProg.total} wanted tiles toward next Red Helmet`;
+        for (let t = 0; t < tileProg.total; t++) {
+          const pip = document.createElement('i');
+          pip.className = 'bounty-tile' + (t < tileProg.filled ? ' on' : '') + (extreme ? ' extreme' : '');
+          tileBar.append(pip);
+        }
+        topRow.append(helms, tileBar);
         const label = document.createElement('span');
         label.className = 'bounty-hud-label';
-        label.textContent = hunted
+        label.textContent = bounty > 0 || activeHunters > 0
           ? `${moodTag ? `${moodTag} · ` : ''}${activeHunters ? `${activeHunters} hunting` : 'Bounty active'} · ${totalFine}c`
-          : inSanctuary ? '⚖ City of Velaris · Clean' : kills > 0 ? `Mercenaries (${kills} beaten)` : 'Mercenaries & Bounties';
-        bountyEl.append(helms, label);
+          : tileProg.tiles > 0
+            ? `Wanted ${tileProg.filled}/${tileProg.total} tiles · ${totalFine}c`
+            : inSanctuary ? '⚖ City of Velaris · Clean' : kills > 0 ? `Mercenaries (${kills} beaten)` : 'Mercenaries & Bounties';
+        bountyEl.append(topRow, label);
       }
     }
     const tale = g.story.hudLine(); // Hesper's story, above everything else under the goal

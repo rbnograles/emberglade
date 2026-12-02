@@ -8,6 +8,7 @@ import { OBJECTS } from '../world/objects.js';
 import { RANKS, castleMight, garrisonPosts, rankLevel, soldierHealth, soldierHit } from './garrison.js';
 import { STEPS, dayPart, errandsFor, findPath, patrolRoute, routineFor, tradeTool, villageSites } from './routines.js';
 import { exileCityFolk } from '../world/exile-city.js';
+import { beginningCityFolk, BEGINNING_CITY_KEY } from '../world/beginning-city.js';
 
 // A villager steps up a little, down a little more, and needs a person's height of room.
 const STEP = { up: 0.55, down: 1.05, height: 1.5 };
@@ -85,7 +86,7 @@ ROLES.exile_merchant = {
 ROLES.exile_smith = {
   title: 'Sanctuary Master Armorer',
   buys: [['iron_bar', 2, 10], ['silver_bar', 1, 12], ['gold_bar', 1, 18], ['golem_core', 1, 45]],
-  sells: [['repair_kit', 1, 16], ['iron_pickaxe', 1, 24], ['silver_sword', 1, 55], ['gold_sword', 1, 80], ['crossbow', 1, 48], ['arrow', 20, 6]],
+  sells: [['repair_kit', 1, 16], ['iron_pickaxe', 1, 24], ['silver_sword', 1, 55], ['gold_sword', 1, 80], ['longbow', 1, 40], ['arrow', 20, 6]],
 };
 ROLES.exile_alchemist = {
   title: 'Sanctuary Apothecary',
@@ -972,7 +973,7 @@ export class Villagers {
     if (this.scan <= 0) {
       // every second or so: welcome the people of villages coming into range, forget those left behind
       this.scan = 1;
-      const here = [...g.gen.settlementsNear(p.x, p.z, RANGE), ...g.gen.portsNear(p.x, p.z, RANGE)]; // villages, castles and ports alike
+      const here = [...g.gen.settlementsNear(p.x, p.z, RANGE + 150), ...g.gen.portsNear(p.x, p.z, RANGE)]; // 3× villages, castles and ports alike
       const keys = new Set(here.map((st) => st.key));
       for (const st of here) {
         if (this.known.has(st.key)) continue;
@@ -989,8 +990,21 @@ export class Villagers {
           if (!this.list.some((v) => v.id === HESPER_ID)) this.list.push(hesperOf(camp));
         }
       }
-      // Neutral Sanctuary citizens of the Great Exile Pardon City of Velaris (24 NPCs across all districts)
-      const exile = g.gen.exileCity, nearExile = !!exile && Math.hypot(exile.x + 0.5 - p.x, exile.z + 0.5 - p.z) <= RANGE + 36;
+      // Starter citizens, Elder, Guildmaster & Watch of the City of Beginning (Hesper's Prologue destination)
+      const begin = g.gen.beginningCity;
+      const nearBegin = !!begin && Math.hypot(begin.x + 0.5 - p.x, begin.z + 0.5 - p.z) <= RANGE + (begin.radius ?? 54) + 20;
+      if (nearBegin) {
+        keys.add(BEGINNING_CITY_KEY);
+        if (!this.known.has(BEGINNING_CITY_KEY)) {
+          this.known.add(BEGINNING_CITY_KEY);
+          const ids = new Set(this.list.map((v) => v.id));
+          for (const npc of beginningCityFolk(begin)) {
+            if (!ids.has(npc.id)) this.list.push(npc);
+          }
+        }
+      }
+      // Neutral Sanctuary citizens of the 5× Star Metropolis Great Exile Pardon City of Velaris (24 NPCs)
+      const exile = g.gen.exileCity, nearExile = !!exile && Math.hypot(exile.x + 0.5 - p.x, exile.z + 0.5 - p.z) <= RANGE + (exile.radius ?? 116) + 24;
       if (nearExile) {
         keys.add('exile:velaris');
         if (!this.known.has('exile:velaris')) {

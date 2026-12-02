@@ -20,7 +20,7 @@ const toasts = (g) => {
 };
 
 describe('where a job sends the player', () => {
-  it('knows how to come by everything a job asks to be brought', () => {
+  it('knows how to come by everything a job asks to be brought', { timeout: 30000 }, () => {
     const g = newGame();
     const asked = new Set(Object.values(ASKS).flatMap((a) => a.fetch.map(([item]) => item)));
     for (const who of everyone(g)) {

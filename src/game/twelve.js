@@ -1,10 +1,11 @@
-import { TWELVE, TWELVE_ORDER, MYTHICS, LORE } from './mythics.js';
+import { TWELVE, TWELVE_ORDER, MYTHICS, LORE, canAttackAir } from './mythics.js';
 import { seaSubmergeY } from './game.js';
 import { roomNear } from './territories.js';
 import { bearing } from './quests.js';
 import { xpToNext } from './progress.js';
 import { BIOMES } from '../world/biomes.js';
 import { checkTitleUnlocks } from './titles.js';
+import { WATER_Y } from '../world/worldgen.js';
 
 // The Twelve: the guardians of the seals that bind the Unmade Titan, one at each of the sites in
 // world/twelve.js. A guardian waits at its site and fights whoever comes near, as a territory's
@@ -77,10 +78,19 @@ export class Twelve {
     return null;
   }
 
-  // A sea guardian rises only for someone afloat on the salt water by its site, or standing on its ring.
-  rises(s) {
+  /**
+   * Determines whether a sea guardian (e.g. Kraken) rises when the player enters its site domain
+   * by sea, on its ring island, or airborne within aerial attack reach.
+   *
+   * @param {{ x: number, z: number, sea: boolean }} s - Twelve site descriptor.
+   * @param {string|null} [id=null] - Guardian creature id.
+   * @returns {boolean} True when the sea guardian should spawn and defend its domain.
+   */
+  rises(s, id = null) {
     const g = this.game, p = g.player, tx = Math.floor(p.x), tz = Math.floor(p.z), here = g.gen.tile(tx, tz);
-    return (here.water && here.salt && (g.swimming || !!g.vehicle)) || g.gen.twelveAt(tx, tz) === s;
+    return (here.water && here.salt && (g.swimming || !!g.vehicle))
+      || g.gen.twelveAt(tx, tz) === s
+      || (!!g.inAir && p.y <= WATER_Y + 32 && canAttackAir(id ?? s.id ?? 'kraken'));
   }
 
   // Once a second: sites come into view, and the guardian of any the player has come near is there.
@@ -96,7 +106,7 @@ export class Twelve {
         g.emit('story', { state: 'revealed' });
       }
       if (d > TWELVE_WAKE || this.open(id) || g.enemies.some((e) => e.home === HOME + id)) continue;
-      if (s.sea && !this.rises(s)) continue;
+      if (s.sea && !this.rises(s, id)) continue;
       const spot = s.sea ? this.seaSpot(s) : roomNear(g, s.x + 0.5, s.z + 0.5, id);
       if (!spot) continue;
       const e = g.spawnEnemy(spot[0], spot[1], id);
