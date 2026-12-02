@@ -16,7 +16,11 @@ const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const LAND_TIERS = REGION_ORDER.filter((t) => t !== 'ocean'); // 11 tiers x 3 = 33
 const FAR_TIERS = ['snow', 'winter', 'ash', 'volcano'];
 
-export const cellOf = (v) => Math.max(0, Math.min(RGRID - 1, Math.floor((v + WORLD_HALF) / RCELL)));
+// (a coordinate that is not a number, as a look-up with nothing aimed at can ask, falls in the first cell)
+export const cellOf = (v) => {
+  const c = Math.floor((v + WORLD_HALF) / RCELL);
+  return c >= 0 ? (c < RGRID ? c : RGRID - 1) : 0;
+};
 export const cellCentre = (c) => (c + 0.5) * RCELL - WORLD_HALF;
 
 // Spots over the regions of one tier (all three of them, taken in turn so what is placed spreads out),

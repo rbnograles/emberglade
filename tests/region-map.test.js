@@ -143,3 +143,13 @@ describe('buildRegionMap', () => {
     expect(cellCentre(0)).toBe(-WORLD_HALF + RCELL / 2);
   });
 });
+
+describe('cellOf', () => {
+  it('never gives a cell outside the grid, even for a coordinate that is not a number', () => {
+    expect(cellOf(NaN)).toBe(0);
+    expect(cellOf(-Infinity)).toBe(0);
+    expect(cellOf(Infinity)).toBe(RGRID - 1);
+    expect(cellOf(-WORLD_HALF)).toBe(0);
+    expect(cellOf(WORLD_HALF - 1)).toBe(RGRID - 1);
+  });
+});
