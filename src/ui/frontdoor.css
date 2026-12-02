@@ -1,7 +1,10 @@
 /* ================= front door: account, title, worlds and the new-game screens ================= */
 #front {
   position: fixed; inset: 0; z-index: 40; display: flex; padding: 16px; overflow: auto;
-  color: var(--cream); background: radial-gradient(ellipse at center, rgba(20, 16, 14, 0.3), rgba(12, 10, 9, 0.84)); backdrop-filter: blur(4px);
+  color: var(--cream); background-color: #0c0a09;
+  /* a painted campfire scene stands in front of the game, so the world behind never shows through */
+  background-image: radial-gradient(ellipse at center, rgba(20, 16, 14, 0.35), rgba(12, 10, 9, 0.85)), url('/scenes/hesper-camp.jpg');
+  background-size: cover; background-position: center;
 }
 #front, #front * { scrollbar-width: thin; scrollbar-color: rgba(255, 246, 227, 0.28) transparent; }
 /* centred, and still reachable from the top when the screen is too short for it */

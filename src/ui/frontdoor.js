@@ -65,6 +65,7 @@ export class FrontDoor {
     this.screen = null;
     this.syncMessage = 'Checking your account…';
     this.guestChosen = false; // in-memory only: next time the game opens unauthenticated, ask to log in again
+    this.pending = null; // { make, name, pass }: a login the server sent back for an invite code
     this.cloudSettled = !cloud.enabled;
     this.previews = new Map(); // "seed:type" -> pixels, so going back and forth does not redraw them
     this.previewJob = 0;
@@ -148,6 +149,7 @@ export class FrontDoor {
       account: () => this.accountScreen(),
       login: () => this.formScreen(false),
       signup: () => this.formScreen(true),
+      invite: () => this.inviteScreen(),
       title: () => this.titleScreen(),
       load: () => this.loadScreen(),
       wizard: () => this.wizardScreen(),
@@ -159,7 +161,8 @@ export class FrontDoor {
   // Esc, or B on a gamepad: one screen back.
   back() {
     if (this.screen === 'syncing') return;
-    if (this.screen === 'login' || this.screen === 'signup') this.show('account');
+    if (this.screen === 'invite') this.show(this.pending?.make ? 'signup' : 'login');
+    else if (this.screen === 'login' || this.screen === 'signup') this.show('account');
     else if (this.screen === 'load') this.show('title');
     else if (this.screen === 'account' && (this.guestChosen || cloud.account)) this.show('title');
     else if (this.screen === 'wizard') {
@@ -200,10 +203,6 @@ export class FrontDoor {
     wrap.append(el('div', 'fd-sync-dot'), el('p', 'fd-sync-msg', this.syncMessage));
     box.append(wrap);
     box.append(el('p', 'fd-note', 'Checking for your latest server saves so your progress stays in sync across devices.'));
-    box.append(button('fd-link', 'Play offline as guest instead', () => {
-      this.guestChosen = true;
-      this.show('title');
-    }));
     return box;
   }
 
@@ -227,16 +226,21 @@ export class FrontDoor {
     box.append(this.brand('Sign in to sync your save'));
     const login = button('fd-btn primary', 'Log in', () => this.show('login'));
     const signup = button('fd-btn', 'Sign up', () => this.show('signup'));
-    const guest = button('fd-btn ghost', 'Continue as guest (this device only)', () => {
-      this.guestChosen = true;
-      this.show('title');
-    });
-    login.disabled = signup.disabled = !cloud.enabled;
-    (cloud.enabled ? login : guest).dataset.first = '';
-    box.append(login, signup, guest);
+    box.append(login, signup);
+    if (cloud.enabled) login.dataset.first = '';
+    else {
+      // no accounts in this copy of the game: playing in this browser is the only way in
+      login.disabled = signup.disabled = true;
+      const guest = button('fd-btn ghost', 'Play in this browser', () => {
+        this.guestChosen = true;
+        this.show('title');
+      });
+      guest.dataset.first = '';
+      box.append(guest);
+    }
     box.append(el('p', 'fd-note', cloud.enabled
-      ? 'Log in with your name and password to automatically sync your latest worlds from the server across your phone, tablet, and computer. Guest mode only uses saves stored in this browser.'
-      : 'Accounts are not set up for this copy of the game. As a guest, your worlds are kept in this browser.'));
+      ? 'Log in with your name and password to automatically sync your latest worlds from the server across your phone, tablet, and computer.'
+      : 'Accounts are not set up for this copy of the game. Your worlds are kept in this browser.'));
     return box;
   }
 
@@ -272,24 +276,59 @@ export class FrontDoor {
       const who = name.value.trim();
       if (make && !NAME_RULE.test(who)) return void (note.textContent = 'A name is 3 to 20 letters, numbers or underscores, with no spaces.');
       if (again && again.value !== pass.value) return void (note.textContent = 'The two passwords are not the same.');
-      this.busy = true;
-      submit.disabled = true;
-      note.textContent = make ? 'Creating your account…' : 'Logging in…';
-      const result = await (make ? createAccount(who, pass.value) : signIn(who, pass.value));
-      this.busy = false;
-      submit.disabled = false;
-      if (this.screen !== (make ? 'signup' : 'login')) return; // they went back while it was working
-      note.textContent = result.message;
-      if (!result.ok) return;
-      this.guestChosen = false;
-      this.syncMessage = 'Syncing your saves from the server…';
-      this.show('syncing');
-      await this.reconcile();
-      if (this.open && this.screen === 'syncing') this.show('title');
+      await this.attempt({ make, name: who, pass: pass.value }, '', submit, note);
     });
     box.append(form);
     box.append(button('fd-link', make ? 'I already have an account' : 'I need an account', () => this.show(make ? 'login' : 'signup')));
     box.append(button('fd-link', 'Back', () => this.show('account')));
+    return box;
+  }
+
+  // Log in or sign up; when the server asks for an invite code, the invite screen asks for it and tries again.
+  async attempt(login, code, submit, note) {
+    const screen = this.screen;
+    this.busy = true;
+    submit.disabled = true;
+    note.textContent = login.make ? 'Creating your account…' : 'Logging in…';
+    const result = await (login.make ? createAccount(login.name, login.pass, code) : signIn(login.name, login.pass, code));
+    this.busy = false;
+    submit.disabled = false;
+    if (this.screen !== screen) return; // they went back while it was working
+    if (!result.ok && /invite code/i.test(result.message ?? '')) {
+      this.pending = login;
+      if (screen === 'invite') note.textContent = code ? 'That invite code is not valid or has been used up.' : result.message;
+      else this.show('invite');
+      return;
+    }
+    note.textContent = result.message;
+    if (!result.ok) return;
+    this.pending = null;
+    this.guestChosen = false;
+    this.syncMessage = 'Syncing your saves from the server…';
+    this.show('syncing');
+    await this.reconcile();
+    if (this.open && this.screen === 'syncing') this.show('title');
+  }
+
+  inviteScreen() {
+    const box = el('div', 'fd-box');
+    box.append(this.brand('You need an invite to play'));
+    const form = el('form', 'fd-form');
+    const code = el('input');
+    Object.assign(code, { type: 'text', placeholder: 'Invite code', autocomplete: 'off', required: true, maxLength: 32, spellcheck: false, autocapitalize: 'off' });
+    code.dataset.first = '';
+    const note = el('p', 'fd-note', 'Enter the invite code you were given to finish ' + (this.pending?.make ? 'creating your account.' : 'logging in.'));
+    note.setAttribute('role', 'status');
+    const submit = el('button', 'fd-btn primary', 'Continue');
+    submit.type = 'submit';
+    form.append(code, submit, note);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (this.busy || !this.pending) return;
+      if (!code.value.trim()) return void (note.textContent = 'An invite code is required.');
+      await this.attempt(this.pending, code.value.trim(), submit, note);
+    });
+    box.append(form, button('fd-link', 'Back', () => this.back()));
     return box;
   }
 

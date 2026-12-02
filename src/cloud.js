@@ -100,10 +100,10 @@ async function adopt(client, session) {
 export const NAME_RULE = /^[A-Za-z0-9_]{3,20}$/;
 
 // Ask the database to make or open an account for this guest session.
-async function accountCall(fn, name, password, done) {
+async function accountCall(fn, name, password, inviteCode, done) {
   const client = await connect();
   if (!client) return { ok: false, message: cloud.status };
-  const { data, error } = await client.rpc(fn, { p_name: name, p_pass: password });
+  const { data, error } = await client.rpc(fn, { p_name: name, p_pass: password, p_invite_code: inviteCode });
   if (error) {
     const missing = error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? '');
     return { ok: false, message: missing ? 'Accounts are not switched on yet: supabase/accounts.sql has to be run in the Supabase project first.' : error.message };
@@ -116,13 +116,13 @@ async function accountCall(fn, name, password, done) {
 }
 
 // Make an account from this guest: the worlds this guest has in the cloud become the account's.
-export function createAccount(name, password) {
+export function createAccount(name, password, inviteCode) {
   if (!NAME_RULE.test(name)) return Promise.resolve({ ok: false, message: 'A name is 3 to 20 letters, numbers or underscores.' });
-  return accountCall('register_account', name, password, 'Account created. This device is signed in.');
+  return accountCall('register_account', name, password, inviteCode, 'Account created. This device is signed in.');
 }
 
-export async function signIn(name, password) {
-  if (!name.includes('@')) return accountCall('login_account', name, password, 'Signed in.');
+export async function signIn(name, password, inviteCode) {
+  if (!name.includes('@')) return accountCall('login_account', name, password, inviteCode, 'Signed in.');
   // an email address: an account made before names were used
   const client = await connect();
   if (!client) return { ok: false, message: cloud.status };
