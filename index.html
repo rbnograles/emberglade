@@ -203,7 +203,8 @@
         </main>
       </div>
     </div>
-    <div id="front" class="hidden"></div>
+    <!-- shown from the first paint, so a refresh never flashes the bare game while the scripts load -->
+    <div id="front" data-screen="loading"></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

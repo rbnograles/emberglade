@@ -1028,6 +1028,7 @@ $('btn-pause').addEventListener('mousedown', (e) => {
 // A world just made or just chosen starts playing at once; otherwise the game opens on its front door.
 if (hasWorld && (setup || quickPlay || takeAutoplay())) {
   hasPlayed = true;
+  front.hide(); // the loading backdrop from index.html
   setPaused(false);
   // no playing without an account that has given its invite code: back to the front door if not
   if (cloud.enabled) {
