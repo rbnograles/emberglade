@@ -882,8 +882,13 @@ export class Worldgen {
     return out;
   }
 
-  // Every stack, island, plateau and mesa whose middle is within `radius` tiles, nearest first.
-  landformsNear(x, z, radius) { return this.forms.near(x, z, radius); }
+  // Every stack, island, plateau and mesa whose middle is within `radius` tiles, nearest first: only those
+  // that stand on the ground. Some are planned where the world does not build them (in a frozen, burning,
+  // mountain or snow country, or under a river): those are left out, so nothing names or marks a mesa
+  // that is not there.
+  landformsNear(x, z, radius) {
+    return this.forms.near(x, z, radius).filter((f) => this.natural(Math.round(f.x), Math.round(f.z)).land === f.layer.land);
+  }
 
   // The land as it would be with nobody living on it. A fresh object each time; tile() is the cached, final answer.
   natural(x, z) {

@@ -183,3 +183,14 @@ describe('the one world', () => {
     expect(a.gen.regionMap.regions.map((r) => r.name)).toEqual(b.regionMap.regions.map((r) => r.name));
   }, 120000);
 });
+
+describe('the landforms a world lists', () => {
+  it('are only those that stand on the ground: none planned where the region forbids them', () => {
+    for (const seed of [1, 6]) {
+      const g = new Worldgen(seed);
+      const home = g.startRegion, listed = [...g.landformsNear(0, 0, 2500), ...g.landformsNear(home.x, home.z, 2500)];
+      expect(listed.length).toBeGreaterThan(0);
+      for (const f of listed) expect(g.natural(f.x, f.z).land, `${seed} ${f.layer.id} at ${f.x},${f.z}`).toBe(f.layer.land);
+    }
+  }, 120000);
+});
