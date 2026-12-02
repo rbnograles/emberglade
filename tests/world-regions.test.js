@@ -1,16 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { Worldgen, WORLD_HALF } from '../src/world/worldgen.js';
+import { Worldgen, WORLD_HALF_X, WORLD_HALF_Z } from '../src/world/worldgen.js';
 
 const SEEDS = [11, 202, 3003, 40404, 77];
 
 describe('worldgen regions', () => {
-  it('is finite: deep sea past the edge, and 33 land regions', () => {
+  it('is finite and wide: deep sea past the rim, and 66 land regions', () => {
     for (const seed of SEEDS) {
       const g = new Worldgen(seed);
-      for (const [x, z] of [[WORLD_HALF, 0], [0, -WORLD_HALF], [-WORLD_HALF - 400, WORLD_HALF + 400], [WORLD_HALF * 0.97, WORLD_HALF * 0.97]]) {
+      for (const [x, z] of [[WORLD_HALF_X, 0], [0, -WORLD_HALF_Z], [-WORLD_HALF_X - 400, WORLD_HALF_Z + 400], [WORLD_HALF_X * 0.97, WORLD_HALF_Z * 0.97]]) {
         expect(g.natural(Math.round(x), Math.round(z)).salt, `${seed} ${x},${z}`).toBe(true);
       }
-      expect(g.regionMap.regions.filter((r) => !r.sea).length).toBe(33);
+      expect(g.regionMap.regions.filter((r) => !r.sea).length).toBe(66);
     }
   });
 
@@ -164,11 +164,22 @@ describe('the edge of the world', () => {
     const g = new Game(null, { seed: 11, mode: 'story', difficulty: 'standard' });
     const said = [];
     g.on((type, e) => { if (type === 'toast') said.push(e.text); });
-    g.player.x = WORLD_HALF + 50;
-    g.player.z = -WORLD_HALF - 50;
+    g.player.x = WORLD_HALF_X + 50;
+    g.player.z = -WORLD_HALF_Z - 50;
     g.keepInWorld(0.1);
-    expect(g.player.x).toBe(WORLD_HALF - 96);
-    expect(g.player.z).toBe(-(WORLD_HALF - 96));
+    expect(g.player.x).toBe(WORLD_HALF_X - 96);
+    expect(g.player.z).toBe(-(WORLD_HALF_Z - 96));
     expect(said).toContain('The sea grows too wild to go on.');
   });
+});
+
+import { WORLD_SEED } from '../src/world/worldtypes.js';
+
+describe('the one world', () => {
+  it('makes every new game on the same map', () => {
+    const a = new Game(null, { mode: 'story', difficulty: 'standard' });
+    expect(a.seed).toBe(WORLD_SEED);
+    const b = new Worldgen(WORLD_SEED);
+    expect(a.gen.regionMap.regions.map((r) => r.name)).toEqual(b.regionMap.regions.map((r) => r.name));
+  }, 120000);
 });

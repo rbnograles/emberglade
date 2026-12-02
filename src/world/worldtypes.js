@@ -17,6 +17,9 @@ export const WORLD_TYPES = {
   },
 };
 
+// The one world: every new game is made on this map, the same lands, regions and names each time.
+export const WORLD_SEED = 6;
+
 export const DEFAULT_WORLD_TYPE = 'continents';
 export const worldType = (id) => (Object.hasOwn(WORLD_TYPES, id) ? id : DEFAULT_WORLD_TYPE);
 

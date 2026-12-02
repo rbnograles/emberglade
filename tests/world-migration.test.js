@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { needsNewWorld, migrateToNewWorld, REGION_GEN } from '../src/game/world-migration.js';
 import { planSlotSync } from '../src/game/cloud-sync.js';
 import { Game } from '../src/game/game.js';
+import { WORLD_SEED } from '../src/world/worldtypes.js';
 
 const oldSave = () => {
   const g = new Game(null, { seed: 4242, mode: 'story', difficulty: 'standard' });
@@ -20,17 +21,18 @@ const oldSave = () => {
 
 describe('moving an old save to the new world', () => {
   it('knows an old save from a new one', () => {
-    expect(REGION_GEN).toBe(7);
+    expect(REGION_GEN).toBe(8);
     expect(needsNewWorld(oldSave())).toBe(true);
-    expect(needsNewWorld({ ...oldSave(), gen: 7 })).toBe(false);
+    expect(needsNewWorld({ ...oldSave(), gen: 8 })).toBe(false);
+    expect(needsNewWorld({ ...oldSave(), gen: 7 })).toBe(true); // the square region world of before
     expect(needsNewWorld(null)).toBe(false);
   }, 60000);
 
   it('keeps the hero and leaves the old land behind', () => {
-    const before = oldSave(), after = migrateToNewWorld(before, () => 0.25);
-    expect(after.gen).toBe(7);
+    const before = oldSave(), after = migrateToNewWorld(before);
+    expect(after.gen).toBe(8);
     expect(after.migrated).toBe(true);
-    expect(after.seed).not.toBe(before.seed);
+    expect(after.seed).toBe(WORLD_SEED); // the one world
     expect(after.inv).toEqual(before.inv);
     expect(after.progress).toEqual(before.progress);
     expect(after.armor).toEqual(before.armor);
@@ -47,21 +49,21 @@ describe('moving an old save to the new world', () => {
   }, 60000);
 
   it('wakes the migrated hero in the Lv 1–10 region with their pack, and saves as a new world', () => {
-    const g = new Game(migrateToNewWorld(oldSave(), () => 0.5));
+    const g = new Game(migrateToNewWorld(oldSave()));
     const r = g.gen.regionAt(Math.floor(g.player.x), Math.floor(g.player.z));
     expect([r.tier, r.min]).toEqual(['meadow', 1]);
     const sticks = g.inv.slots.filter((s) => s?.id === 'stick').reduce((n, s) => n + s.n, 0);
     expect(sticks).toBeGreaterThanOrEqual(7);
     expect(g.relocated).toBe(false);
     const saved = g.serialize();
-    expect(saved.gen).toBe(7);
+    expect(saved.gen).toBe(8);
     expect(saved.migrated).toBeUndefined();
     expect(needsNewWorld(saved)).toBe(false);
   }, 120000);
 
   it('lets a newer world version win in cloud sync', () => {
-    const local = { seed: 1, gen: 7, day: 1 }, cloud = { data: { seed: 2, gen: 6, day: 9 } };
+    const local = { seed: 1, gen: 8, day: 1 }, cloud = { data: { seed: 2, gen: 7, day: 9 } };
     expect(planSlotSync({ localSave: local, cloudRow: cloud }).action).toBe('push');
-    expect(planSlotSync({ localSave: { ...local, gen: 6 }, cloudRow: { data: { ...cloud.data, gen: 7 } } }).action).toBe('pull');
+    expect(planSlotSync({ localSave: { ...local, gen: 7 }, cloudRow: { data: { ...cloud.data, gen: 8 } } }).action).toBe('pull');
   });
 });

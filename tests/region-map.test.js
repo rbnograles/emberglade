@@ -49,7 +49,7 @@ describe('region names', () => {
   });
 });
 
-import { buildRegionMap, regionCells, WORLD_HALF, RCELL, RGRID, LAND_REGIONS, SEA_REGIONS, cellOf, cellCentre } from '../src/world/region-map.js';
+import { buildRegionMap, regionCells, WORLD_HALF_X, WORLD_HALF_Z, RCELL, RGRID_X, RGRID_Z, LAND_REGIONS, SEA_REGIONS, cellX, cellZ, cellCentreX, cellCentreZ } from '../src/world/region-map.js';
 
 const disk = (x, z) => Math.hypot(x, z) < 3600;
 const blob = (seed) => (x, z) => Math.hypot(x * 1.2, z) < 3000 + 600 * Math.sin(Math.atan2(z, x) * 3 + seed);
@@ -57,25 +57,25 @@ const blob = (seed) => (x, z) => Math.hypot(x * 1.2, z) < 3000 + 600 * Math.sin(
 describe('buildRegionMap', () => {
   const map = buildRegionMap(7, disk);
 
-  it('makes exactly 33 land and 3 sea regions', () => {
-    expect(RGRID).toBe(320);
+  it('makes exactly 66 land and 6 sea regions on a wide grid', () => {
+    expect([RGRID_X, RGRID_Z]).toEqual([468, 220]);
     expect(map.regions.length).toBe(LAND_REGIONS + SEA_REGIONS);
-    expect(map.regions.filter((r) => !r.sea).length).toBe(33);
-    expect(map.regions.filter((r) => r.sea).length).toBe(3);
+    expect(map.regions.filter((r) => !r.sea).length).toBe(66);
+    expect(map.regions.filter((r) => r.sea).length).toBe(6);
     expect(map.regions.filter((r) => r.sea).every((r) => r.tier === 'ocean')).toBe(true);
   });
 
   it('gives every cell a region and every region cells', () => {
     let bad = 0;
-    for (let i = 0; i < map.grid.length; i++) if (map.grid[i] >= 36 || (map.land[i] && map.regions[map.grid[i]].sea)) bad++;
+    for (let i = 0; i < map.grid.length; i++) if (map.grid[i] >= 72 || (map.land[i] && map.regions[map.grid[i]].sea)) bad++;
     expect(bad).toBe(0);
     for (const r of map.regions) expect(r.cells).toBeGreaterThan(0);
   });
 
-  it('uses each tier exactly three times with sub-bands 0, 1, 2', () => {
+  it('gives each tier six regions, two to each sub-band', () => {
     for (const tier of REGION_ORDER) {
-      const subs = map.regions.filter((r) => r.tier === tier).map((r) => r.sub).sort();
-      expect(subs, tier).toEqual([0, 1, 2]);
+      const bands = map.regions.filter((r) => r.tier === tier).map((r) => `${r.sub}.${r.part}`).sort();
+      expect(bands, tier).toEqual(['0.0', '0.1', '1.0', '1.1', '2.0', '2.1']);
     }
   });
 
@@ -102,12 +102,12 @@ describe('buildRegionMap', () => {
   });
 
   it('puts the frozen north above the burning south', () => {
-    const z = (tier) => map.regions.filter((r) => r.tier === tier).reduce((s, r) => s + r.z, 0) / 3;
+    const z = (tier) => { const rs = map.regions.filter((r) => r.tier === tier); return rs.reduce((s, r) => s + r.z, 0) / rs.length; };
     expect(z('winter')).toBeLessThan(z('volcano'));
   });
 
   it('names every region uniquely', () => {
-    expect(new Set(map.regions.map((r) => r.name)).size).toBe(36);
+    expect(new Set(map.regions.map((r) => r.name)).size).toBe(72);
   });
 
   it('is deterministic and differs by seed', () => {
@@ -117,13 +117,13 @@ describe('buildRegionMap', () => {
     expect(Array.from(other.grid)).not.toEqual(Array.from(map.grid));
   });
 
-  it('still makes 33 land regions on small or odd land', () => {
+  it('still makes 66 land regions on small or odd land', () => {
     for (const s of [1, 2, 3]) {
       const m = buildRegionMap(s, blob(s));
-      expect(m.regions.filter((r) => !r.sea).length).toBe(33);
+      expect(m.regions.filter((r) => !r.sea).length).toBe(66);
     }
     const tiny = buildRegionMap(5, (x, z) => Math.hypot(x, z) < 900);
-    expect(tiny.regions.filter((r) => !r.sea).length).toBe(33);
+    expect(tiny.regions.filter((r) => !r.sea).length).toBe(66);
   });
 
   it('measures distance to the nearest border', () => {
@@ -137,19 +137,21 @@ describe('buildRegionMap', () => {
     const cells = regionCells(map, map.start);
     expect(cells.length).toBe(map.regions[map.start].cells);
     for (const [x, z] of cells.slice(0, 20)) {
-      expect(Math.abs(x)).toBeLessThan(WORLD_HALF);
-      expect(map.grid[cellOf(z) * RGRID + cellOf(x)]).toBe(map.start);
+      expect(Math.abs(x)).toBeLessThan(WORLD_HALF_X);
+      expect(Math.abs(z)).toBeLessThan(WORLD_HALF_Z);
+      expect(map.grid[cellZ(z) * RGRID_X + cellX(x)]).toBe(map.start);
     }
-    expect(cellCentre(0)).toBe(-WORLD_HALF + RCELL / 2);
+    expect(cellCentreX(0)).toBe(-WORLD_HALF_X + RCELL / 2);
+    expect(cellCentreZ(0)).toBe(-WORLD_HALF_Z + RCELL / 2);
   });
 });
 
-describe('cellOf', () => {
-  it('never gives a cell outside the grid, even for a coordinate that is not a number', () => {
-    expect(cellOf(NaN)).toBe(0);
-    expect(cellOf(-Infinity)).toBe(0);
-    expect(cellOf(Infinity)).toBe(RGRID - 1);
-    expect(cellOf(-WORLD_HALF)).toBe(0);
-    expect(cellOf(WORLD_HALF - 1)).toBe(RGRID - 1);
+describe('cellX and cellZ', () => {
+  it('never give a cell outside the grid, even for a coordinate that is not a number', () => {
+    expect([cellX(NaN), cellZ(NaN)]).toEqual([0, 0]);
+    expect([cellX(-Infinity), cellZ(-Infinity)]).toEqual([0, 0]);
+    expect([cellX(Infinity), cellZ(Infinity)]).toEqual([RGRID_X - 1, RGRID_Z - 1]);
+    expect([cellX(-WORLD_HALF_X), cellZ(-WORLD_HALF_Z)]).toEqual([0, 0]);
+    expect([cellX(WORLD_HALF_X - 1), cellZ(WORLD_HALF_Z - 1)]).toEqual([RGRID_X - 1, RGRID_Z - 1]);
   });
 });

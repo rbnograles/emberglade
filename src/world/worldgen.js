@@ -12,13 +12,13 @@ import { Landforms } from './landforms.js';
 import { surfaces, ceilingAbove } from './columns.js';
 import { seatLevel } from './worldstate.js';
 import { isTreasure, chestTier, CHEST_TIERS } from './chests.js';
-import { buildRegionMap, cellOf, RCELL, RGRID, WORLD_HALF } from './region-map.js';
+import { buildRegionMap, cellX, cellZ, RCELL, RGRID_X, RGRID_Z, WORLD_HALF_X, WORLD_HALF_Z } from './region-map.js';
 import { REGION_ORDER } from './regions.js';
 import { layLands, landAt } from './lands.js';
-export { WORLD_HALF };
+export { WORLD_HALF_X, WORLD_HALF_Z };
 const REGION_MAPS = new Map(); // "seed:kind" -> region map, shared by every Worldgen of that world
 const NO_CLIMATE = Object.freeze({ frost: 0, heat: 0 });
-const EDGE_START = 0.86; // past this share of WORLD_HALF the land sinks toward the edge of the world
+const EDGE_START = 0.86; // past this share of the way to the rim the land sinks toward the edge of the world
 const LANDS = new Map(); // seed -> the layout of its lands (see lands.js)
 // The gentle regions near the start keep their mountains low: toward a region's heart its ranges sink to
 // this share of their height, rising to full height again at its borders (so ranges tend to divide regions).
@@ -147,7 +147,7 @@ export class Worldgen {
 
   regionCell(x, z) {
     this.regionWarp(x, z);
-    return cellOf(this._warpedZ) * RGRID + cellOf(this._warpedX);
+    return cellZ(this._warpedZ) * RGRID_X + cellX(this._warpedX);
   }
 
   regionAt(x, z) {
@@ -166,9 +166,9 @@ export class Worldgen {
   borderDepth(x, z) {
     const m = this.regionMap;
     this.regionWarp(x, z);
-    const fx = (this._warpedX + WORLD_HALF) / RCELL - 0.5, fz = (this._warpedZ + WORLD_HALF) / RCELL - 0.5;
+    const fx = (this._warpedX + WORLD_HALF_X) / RCELL - 0.5, fz = (this._warpedZ + WORLD_HALF_Z) / RCELL - 0.5;
     const x0 = Math.floor(fx), z0 = Math.floor(fz), tx = fx - x0, tz = fz - z0;
-    const at = (cx, cz) => m.border[Math.max(0, Math.min(RGRID - 1, cz)) * RGRID + Math.max(0, Math.min(RGRID - 1, cx))];
+    const at = (cx, cz) => m.border[Math.max(0, Math.min(RGRID_Z - 1, cz)) * RGRID_X + Math.max(0, Math.min(RGRID_X - 1, cx))];
     const top = at(x0, z0) + (at(x0 + 1, z0) - at(x0, z0)) * tx;
     const bottom = at(x0, z0 + 1) + (at(x0 + 1, z0 + 1) - at(x0, z0 + 1)) * tx;
     return (top + (bottom - top) * tz) * RCELL;
@@ -215,7 +215,7 @@ export class Worldgen {
   continent(x, z) {
     const s = this.seed, { mid, fine } = this.type;
     const land = landAt(this.lands, x, z, s);
-    const ex = x / WORLD_HALF, ez = z / WORLD_HALF, e = Math.pow(ex ** 4 + ez ** 4, 0.25); // a rounded square
+    const ex = x / WORLD_HALF_X, ez = z / WORLD_HALF_Z, e = Math.pow(ex ** 4 + ez ** 4, 0.25); // a rounded rectangle
     const edge = e <= EDGE_START ? 0 : Math.min(3, ((e - EDGE_START) / 0.1) ** 2 * 0.6);
     return this.type.sea + land * 0.25 + fbm(x / 1400, z / 1400, s + 22, 2) * mid
       + fbm(x / 170, z / 170, s + 21, 3) * fine + Math.max(0, 1 - Math.hypot(x, z) / 60) * 0.5 - edge;

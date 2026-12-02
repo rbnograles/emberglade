@@ -17,12 +17,17 @@ export const REGION_NAMES = Object.freeze({
   volcano: ['Cindermaw', 'Firecrown', 'The Molten Heart', 'Dragonsrest', 'Blazepeak', 'Ashen Throne'],
 });
 
-// Gives each region a name from its tier's pool: the pool is shuffled by seed and dealt out by sub-band.
+// Gives each region a name from its tier's pool: the pool is shuffled by seed and dealt out by sub-band
+// (and, where a sub-band holds two regions, by `part`).
 export function pickRegionNames(seed, regions) {
   const dealt = {};
   for (const [tier, pool] of Object.entries(REGION_NAMES)) {
     dealt[tier] = pool.map((name, i) => ({ name, k: hash2(i, tier.length * 31 + tier.charCodeAt(0), seed + 1700) }))
       .sort((a, b) => a.k - b.k).map((e) => e.name);
   }
-  for (const r of regions) r.name = dealt[r.tier][r.sub] ?? `${r.tier} ${r.sub + 1}`;
+  const next = {};
+  for (const r of [...regions].sort((p, q) => p.sub - q.sub || (p.part ?? 0) - (q.part ?? 0))) {
+    const k = (next[r.tier] = (next[r.tier] ?? -1) + 1);
+    r.name = dealt[r.tier][k] ?? `${r.tier} ${k + 1}`;
+  }
 }

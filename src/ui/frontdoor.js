@@ -4,7 +4,7 @@ import { planSlotSync, cloudTimestamp, applyPreferences, saveProgress, initialFr
 import { DIFFICULTIES, RULE_FIELDS, presetOf, difficultyName } from '../game/rules.js';
 import { CLASSES } from '../game/classes.js';
 import { normalizeLook, randomName, cleanName } from '../game/looks.js';
-import { seedFrom } from '../world/worldtypes.js';
+import { WORLD_SEED } from '../world/worldtypes.js';
 import { MODE_NAMES, MODE_TEXT } from '../game/story.js';
 import { settings, saveSettings } from '../settings.js';
 import { drawFace } from './hud.js';
@@ -499,8 +499,7 @@ export class FrontDoor {
       character: { name: randomName(), cls: 'forager', look: { ...normalizeLook(settings.look), outfit: null } },
       base: 'standard', // the difficulty the rules started from
       rules: { ...DIFFICULTIES.standard.rules },
-      seed: seedFrom(''),
-      seedText: '',
+      seed: WORLD_SEED, // there is one world: every new game is made on the same map
       mode: 'story',
     };
     this.step = 0;
@@ -606,27 +605,10 @@ export class FrontDoor {
     whoRow.append(face, whoText);
     who.append(whoRow);
 
-    // the seed, for those who want a world they can share: tucked away, random unless typed
-    const adv = el('details', 'fd-sum fd-advanced'), seedRow = el('div', 'fd-seed');
-    const input = el('input'), label = el('span', '', 'Seed ' + d.seed);
-    Object.assign(input, { type: 'text', maxLength: 32, placeholder: 'Type anything for a seed, or leave empty', value: d.seedText, autocomplete: 'off', spellcheck: false });
-    input.addEventListener('input', () => {
-      // a typed seed is used as it stands; an emptied box goes back to a random one
-      d.seedText = input.value;
-      d.seed = seedFrom(d.seedText);
-      label.textContent = 'Seed ' + d.seed;
-    });
-    seedRow.append(input, button('fd-btn small', 'Reroll', () => {
-      d.seedText = input.value = '';
-      d.seed = seedFrom('');
-      label.textContent = 'Seed ' + d.seed;
-    }), label);
-    adv.append(el('summary', '', 'Advanced'), seedRow);
 
     const id = presetOf(d.rules), rules = card('Rules · ' + difficultyName(id), 2), lines = el('ul');
     for (const line of ruleLines(d.rules)) lines.append(el('li', '', line));
     rules.append(lines);
-    grid.append(adv);
 
     const slots = el('div', 'fd-sum wide'), row = el('div', 'fd-slots'), warn = el('p', 'fd-note');
     const paint = () => {

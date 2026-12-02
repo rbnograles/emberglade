@@ -2,32 +2,42 @@ import { fbm, hash2 } from '../core/noise.js';
 import { REGIONS, REGION_ORDER, subBand } from './regions.js';
 import { pickRegionNames } from './region-names.js';
 
-// The world's regions: one finite square of land and sea, cut into 33 land regions and 3 of open sea,
-// each with one level band. Built once per seed from where the land is, on a grid of RCELL-tile cells.
-export const WORLD_HALF = 5120;
-export const RCELL = 32;
-export const RGRID = (WORLD_HALF * 2) / RCELL; // 320
-export const LAND_REGIONS = 33;
-export const SEA_REGIONS = 3;
-const SEEDS = 45; // land seeds before merging down to LAND_REGIONS
-const COAST_REACH = 19; // cells (~600 tiles) of sea that belong to the land region they wash
+// The world's regions: one finite, wide world of land and sea (x runs twice as far as z, as a map is
+// wide), cut into 66 land regions and 6 of open sea. Each tier's band has three sub-bands, and each
+// sub-band two regions (`part` 0 and 1). Built once per seed from where the land is, on a grid of
+// RCELL-tile cells.
+export const RCELL = 48;
+export const RGRID_X = 468;
+export const RGRID_Z = 220;
+export const WORLD_HALF_X = (RGRID_X * RCELL) / 2; // 11,232 tiles from the middle to the east or west rim
+export const WORLD_HALF_Z = (RGRID_Z * RCELL) / 2; // 5,280 to the north or south rim
+export const PER_BAND = 2; // regions to each sub-band
+export const LAND_REGIONS = 66;
+export const SEA_REGIONS = 6;
+const SEEDS = 90; // land seeds before merging down to LAND_REGIONS
+const COAST_REACH = 13; // cells (~620 tiles) of sea that belong to the land region they wash
 const NONE = 255;
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const LAND_TIERS = REGION_ORDER.filter((t) => t !== 'ocean'); // 11 tiers x 3 = 33
+const LAND_TIERS = REGION_ORDER.filter((t) => t !== 'ocean'); // 11 tiers x 3 sub-bands x 2 = 66
 const FAR_TIERS = ['snow', 'winter', 'ash', 'volcano'];
+const FAR_EACH = (FAR_TIERS.length * 3 * PER_BAND) / 2; // regions in each of the two far groups
 
-// (a coordinate that is not a number, as a look-up with nothing aimed at can ask, falls in the first cell)
-export const cellOf = (v) => {
-  const c = Math.floor((v + WORLD_HALF) / RCELL);
-  return c >= 0 ? (c < RGRID ? c : RGRID - 1) : 0;
+// The cell a tile coordinate falls in, along x or z. (A coordinate that is not a number, as a look-up
+// with nothing aimed at can ask, falls in the first cell.)
+const cellAlong = (v, half, cells) => {
+  const c = Math.floor((v + half) / RCELL);
+  return c >= 0 ? (c < cells ? c : cells - 1) : 0;
 };
-export const cellCentre = (c) => (c + 0.5) * RCELL - WORLD_HALF;
+export const cellX = (x) => cellAlong(x, WORLD_HALF_X, RGRID_X);
+export const cellZ = (z) => cellAlong(z, WORLD_HALF_Z, RGRID_Z);
+export const cellCentreX = (c) => (c + 0.5) * RCELL - WORLD_HALF_X;
+export const cellCentreZ = (c) => (c + 0.5) * RCELL - WORLD_HALF_Z;
 
 // Spots over the regions of one tier (all three of them, taken in turn so what is placed spreads out),
 // each region's cells shuffled by `salt` and nudged off their middles: candidates for whatever belongs
 // in that tier's country (a fortress, a dungeon, a hunter). At most `perRegion` from each region.
 export function* tierSpots(map, tier, salt, perRegion = 80) {
-  const lists = map.regions.filter((r) => r.tier === tier).sort((a, b) => a.sub - b.sub).map((r) => {
+  const lists = map.regions.filter((r) => r.tier === tier).sort((a, b) => a.sub - b.sub || a.part - b.part).map((r) => {
     const cells = regionCells(map, r.rid);
     return cells.map((c, i) => [c, hash2(i, r.rid, salt)]).sort((a, b) => a[1] - b[1]).slice(0, perRegion).map(([c]) => c);
   });
@@ -50,7 +60,7 @@ export function regionByShare(map, share) {
 // The tile centres of a region's cells, in grid order.
 export function regionCells(map, rid) {
   const out = [];
-  for (let i = 0; i < map.grid.length; i++) if (map.grid[i] === rid) out.push([cellCentre(i % RGRID), cellCentre((i / RGRID) | 0)]);
+  for (let i = 0; i < map.grid.length; i++) if (map.grid[i] === rid) out.push([cellCentreX(i % RGRID_X), cellCentreZ((i / RGRID_X) | 0)]);
   return out;
 }
 
@@ -58,22 +68,23 @@ export function regionCells(map, rid) {
 // gentle start avoids it)? home: { x, z } on the starter island, whose land then holds both Lv 1–20
 // regions (or null: the start is then the gentlest region near the middle of all the land). Returns
 // { grid, land, border, regions, start, second }: a region id per cell, 1 per land cell, the cells from
-// each cell to the nearest other region, the 36 regions, and the ids of meadow 1–10 and 10–20.
+// each cell to the nearest other region, the 72 regions, and the ids of the starter island's meadow 1–10
+// and 10–20.
 export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
-  const G = RGRID, N = G * G;
+  const GX = RGRID_X, GZ = RGRID_Z, N = GX * GZ;
   const land = new Uint8Array(N), steep = new Uint8Array(N);
   let landCount = 0;
-  for (let cz = 0; cz < G; cz++) for (let cx = 0; cx < G; cx++) {
-    const x = cellCentre(cx), z = cellCentre(cz);
+  for (let cz = 0; cz < GZ; cz++) for (let cx = 0; cx < GX; cx++) {
+    const x = cellCentreX(cx), z = cellCentreZ(cz);
     if (isLand(x, z)) {
-      land[cz * G + cx] = 1;
+      land[cz * GX + cx] = 1;
       landCount++;
-      if (rough(x, z)) steep[cz * G + cx] = 1;
+      if (rough(x, z)) steep[cz * GX + cx] = 1;
     }
   }
   if (landCount < LAND_REGIONS * 4) throw new Error(`region map: only ${landCount} land cells`);
   const id = new Uint8Array(N).fill(NONE);
-  const X = (i) => i % G, Z = (i) => (i / G) | 0;
+  const X = (i) => i % GX, Z = (i) => (i / GX) | 0;
 
   // 1. Seeds: Poisson-disc over land cells, in an order shuffled by the seed.
   const order = [];
@@ -98,7 +109,7 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
     for (let r = 0; r < 12; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
       const x = x0 + dx, z = z0 + dz;
-      if (x >= 0 && z >= 0 && x < G && z < G && land[z * G + x]) return { x, z };
+      if (x >= 0 && z >= 0 && x < GX && z < GZ && land[z * GX + x]) return { x, z };
     }
     return fallback;
   };
@@ -128,8 +139,8 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
         const c = piece[q];
         for (const [dx, dz] of N4) {
           const x = X(c) + dx, z = Z(c) + dz;
-          if (x < 0 || z < 0 || x >= G || z >= G) continue;
-          const j = z * G + x;
+          if (x < 0 || z < 0 || x >= GX || z >= GZ) continue;
+          const j = z * GX + x;
           if (!seen[j] && id[j] === rid) { seen[j] = 1; piece.push(j); }
         }
       }
@@ -141,8 +152,8 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
     const count = new Map();
     for (const c of cells) for (const [dx, dz] of N4) {
       const x = X(c) + dx, z = Z(c) + dz;
-      if (x < 0 || z < 0 || x >= G || z >= G) continue;
-      const o = id[z * G + x];
+      if (x < 0 || z < 0 || x >= GX || z >= GZ) continue;
+      const o = id[z * GX + x];
       if (o !== NONE && o !== self) count.set(o, (count.get(o) ?? 0) + 1);
     }
     return count;
@@ -174,7 +185,7 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
   const homeCells = [];
   const onHome = new Uint8Array(N);
   if (home) {
-    let h0 = cellOf(home.z) * G + cellOf(home.x);
+    let h0 = cellZ(home.z) * GX + cellX(home.x);
     if (!land[h0]) {
       let best = Infinity;
       for (let i = 0; i < N; i++) if (land[i]) { const d = (X(i) - X(h0)) ** 2 + (Z(i) - Z(h0)) ** 2; if (d < best) { best = d; h0 = i; } }
@@ -185,8 +196,8 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
       const c = homeCells[q];
       for (const [dx, dz] of N4) {
         const x = X(c) + dx, z = Z(c) + dz;
-        if (x < 0 || z < 0 || x >= G || z >= G) continue;
-        const j = z * G + x;
+        if (x < 0 || z < 0 || x >= GX || z >= GZ) continue;
+        const j = z * GX + x;
         if (land[j] && !onHome[j]) { onHome[j] = 1; homeCells.push(j); }
       }
     }
@@ -258,8 +269,8 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
     r.x += X(i); r.z += Z(i); r.n++; r.steep += steep[i];
     for (const [dx, dz] of N4) {
       const x = X(i) + dx, z = Z(i) + dz;
-      if (x < 0 || z < 0 || x >= G || z >= G) { r.coastal = true; continue; }
-      const j = z * G + x;
+      if (x < 0 || z < 0 || x >= GX || z >= GZ) { r.coastal = true; continue; }
+      const j = z * GX + x;
       if (!land[j]) r.coastal = true;
       else if (id[j] !== id[i]) r.nb.add(id[j]);
     }
@@ -301,61 +312,65 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
 
   // 9. Tiers: the start and its nearest neighbour take meadow 1–10 and 10–20; the ranking hands out the
   // rest of the near tiers; the far twelve split north (snow, winter) and south (ash, volcano).
-  const slot = new Array(L); // rid -> { tier, sub }
+  const slot = new Array(L); // rid -> { tier } (sub-bands are dealt out at the end, by distance)
   const ranked = [...Array(L).keys()].filter((r) => r !== start).sort((a, b) => dist[a] - dist[b]);
   const nextDoor = [...sum[start].nb].filter((r) => !homeCells.length || islandIds.has(r));
   const second = nextDoor.sort((a, b) => steepShare(a) * 3 * breadth + dist[a] - (steepShare(b) * 3 * breadth + dist[b]))[0] ?? ranked[0];
-  slot[start] = { tier: 'meadow', sub: 0 };
-  slot[second] = { tier: 'meadow', sub: 1 };
-  const near = LAND_TIERS.filter((t) => !FAR_TIERS.includes(t)).flatMap((tier) => [0, 1, 2].map((sub) => ({ tier, sub }))).slice(2);
+  slot[start] = { tier: 'meadow' };
+  slot[second] = { tier: 'meadow' };
+  const near = LAND_TIERS.filter((t) => !FAR_TIERS.includes(t)).flatMap((tier) => Array.from({ length: 3 * PER_BAND }, () => ({ tier }))).slice(2);
   const rest = ranked.filter((r) => r !== second);
   near.forEach((s, k) => { slot[rest[k]] = s; });
-  // the far twelve fall into two groups of six, as far apart as can be: the more northern is frozen
+  // the far ones fall into two groups, as far apart as can be: the more northern is frozen
   const farOnes = rest.slice(near.length);
   const gap = (a, b) => Math.hypot(cen[a].x - cen[b].x, cen[a].z - cen[b].z);
   const poleA = farOnes.reduce((p, r) => (dist[r] > dist[p] ? r : p), farOnes[0]);
   const poleB = farOnes.reduce((p, r) => (gap(r, poleA) > gap(p, poleA) ? r : p), farOnes[0]);
   const byA = [...farOnes].sort((a, b) => (gap(a, poleA) - gap(a, poleB)) - (gap(b, poleA) - gap(b, poleB)));
-  let north = byA.slice(0, 6), south = byA.slice(6);
+  let north = byA.slice(0, FAR_EACH), south = byA.slice(FAR_EACH);
   const meanZ = (rs) => rs.reduce((s, r) => s + cen[r].z, 0) / rs.length;
   if (meanZ(north) > meanZ(south)) [north, south] = [south, north];
   north.sort((a, b) => dist[a] - dist[b]);
   south.sort((a, b) => dist[a] - dist[b]);
-  north.forEach((r, k) => { slot[r] = { tier: k < 3 ? 'snow' : 'winter', sub: k % 3 }; });
-  south.forEach((r, k) => { slot[r] = { tier: k < 3 ? 'ash' : 'volcano', sub: k % 3 }; });
+  north.forEach((r, k) => { slot[r] = { tier: k < FAR_EACH / 2 ? 'snow' : 'winter' }; });
+  south.forEach((r, k) => { slot[r] = { tier: k < FAR_EACH / 2 ? 'ash' : 'volcano' }; });
 
   // 10. Best effort: no region beside one more than two tiers away. Swap assignments while that lowers
   // the weighted count of such pairs (a pair touching a starting region weighs ten); those two never move.
   const ti = (r) => REGION_ORDER.indexOf(slot[r].tier);
   const fixed = (r) => r === start || r === second;
-  const bad = () => {
-    let n = 0;
-    for (let a = 0; a < L; a++) for (const b of sum[a].nb) {
-      if (a < b && Math.abs(ti(a) - ti(b)) > 2) n += fixed(a) || fixed(b) ? 10 : 1;
-    }
-    return n;
-  };
-  for (let it = 0, now = bad(); it < 200 && now > 0; it++) {
+  const pairBad = (a, b) => (Math.abs(ti(a) - ti(b)) > 2 ? (fixed(a) || fixed(b) ? 10 : 1) : 0);
+  const around = (r) => { let n = 0; for (const o of sum[r].nb) n += pairBad(r, o); return n; };
+  let now = 0;
+  for (let a = 0; a < L; a++) for (const o of sum[a].nb) if (a < o) now += pairBad(a, o);
+  for (let it = 0; it < 200 && now > 0; it++) {
     let best = null;
-    for (let a = 0; a < L; a++) for (let b = a + 1; b < L; b++) {
-      if (fixed(a) || fixed(b) || slot[a].tier === slot[b].tier) continue;
-      [slot[a], slot[b]] = [slot[b], slot[a]];
-      const n = bad();
-      [slot[a], slot[b]] = [slot[b], slot[a]];
-      if (n < now && (!best || n < best.n)) best = { a, b, n };
+    for (let a = 0; a < L; a++) {
+      if (fixed(a) || !around(a)) continue; // only a region with a bad border is worth moving
+      for (let b = 0; b < L; b++) {
+        if (b === a || fixed(b) || slot[a].tier === slot[b].tier) continue;
+        const before = around(a) + around(b) - (sum[a].nb.has(b) ? pairBad(a, b) : 0);
+        [slot[a], slot[b]] = [slot[b], slot[a]];
+        const after = around(a) + around(b) - (sum[a].nb.has(b) ? pairBad(a, b) : 0);
+        [slot[a], slot[b]] = [slot[b], slot[a]];
+        if (after < before && (!best || after - before < best.d)) best = { a, b, d: after - before };
+      }
     }
     if (!best) break;
     [slot[best.a], slot[best.b]] = [slot[best.b], slot[best.a]];
-    now = best.n;
+    now += best.d;
   }
-  // inside each tier, the sub-band climbs with distance from the start
+  // inside each tier, the sub-bands climb with distance from the start, two regions to each; the
+  // starter island's two keep meadow 1–10 and 10–20
   for (const tier of LAND_TIERS) {
-    if (tier === 'meadow') continue; // fixed: start, its neighbour, then the other
-    [...Array(L).keys()].filter((r) => slot[r].tier === tier)
-      .sort((a, b) => dist[a] - dist[b]).forEach((r, k) => { slot[r] = { tier, sub: k }; });
+    const rs = [...Array(L).keys()].filter((r) => slot[r].tier === tier && !fixed(r)).sort((a, b) => dist[a] - dist[b]);
+    const deal = tier === 'meadow'
+      ? [[0, 1], [1, 1], [2, 0], [2, 1]] // start is (0, 0) and second (1, 0)
+      : Array.from({ length: 3 * PER_BAND }, (_, k) => [Math.floor(k / PER_BAND), k % PER_BAND]);
+    rs.forEach((r, k) => { slot[r] = { tier, sub: deal[k][0], part: deal[k][1] }; });
   }
-  const third = [...Array(L).keys()].find((r) => slot[r].tier === 'meadow' && !fixed(r));
-  slot[third] = { tier: 'meadow', sub: 2 };
+  slot[start] = { tier: 'meadow', sub: 0, part: 0 };
+  slot[second] = { tier: 'meadow', sub: 1, part: 0 };
 
   // 11. The sea: water within COAST_REACH of land belongs to that land's region; the open sea beyond
   // makes SEA_REGIONS regions of its own.
@@ -366,8 +381,8 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
     const next = [];
     for (const c of frontier) for (const [dx, dz] of N4) {
       const x = X(c) + dx, z = Z(c) + dz;
-      if (x < 0 || z < 0 || x >= G || z >= G) continue;
-      const j = z * G + x;
+      if (x < 0 || z < 0 || x >= GX || z >= GZ) continue;
+      const j = z * GX + x;
       if (steps[j] !== 65535 || steps[c] + 1 > COAST_REACH) continue;
       steps[j] = steps[c] + 1;
       id[j] = id[c];
@@ -395,7 +410,7 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
     seaSum[k].x += X(c); seaSum[k].z += Z(c); seaSum[k].n++;
   }
   const seaDist = (k) => (seaSum[k].n ? Math.hypot(seaSum[k].x / seaSum[k].n - sc.x, seaSum[k].z / seaSum[k].n - sc.z) : Infinity);
-  const seaOrder = [0, 1, 2].sort((a, b) => seaDist(a) - seaDist(b));
+  const seaOrder = [...Array(SEA_REGIONS).keys()].sort((a, b) => seaDist(a) - seaDist(b));
 
   // 12. How far each cell lies from the nearest cell of another region (for climate depth and borders).
   const border = new Uint16Array(N).fill(65535);
@@ -403,15 +418,15 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
   for (let i = 0; i < N; i++) {
     for (const [dx, dz] of N4) {
       const x = X(i) + dx, z = Z(i) + dz;
-      if (x >= 0 && z >= 0 && x < G && z < G && id[z * G + x] !== id[i]) { border[i] = 0; frontier.push(i); break; }
+      if (x >= 0 && z >= 0 && x < GX && z < GZ && id[z * GX + x] !== id[i]) { border[i] = 0; frontier.push(i); break; }
     }
   }
   while (frontier.length) {
     const next = [];
     for (const c of frontier) for (const [dx, dz] of N4) {
       const x = X(c) + dx, z = Z(c) + dz;
-      if (x < 0 || z < 0 || x >= G || z >= G) continue;
-      const j = z * G + x;
+      if (x < 0 || z < 0 || x >= GX || z >= GZ) continue;
+      const j = z * GX + x;
       if (border[j] !== 65535) continue;
       border[j] = border[c] + 1;
       next.push(j);
@@ -420,22 +435,22 @@ export function buildRegionMap(seed, isLand, rough = () => false, home = null) {
   }
 
   // 13. The regions themselves.
-  const tile = (c) => Math.round((c + 0.5) * RCELL - WORLD_HALF);
+  const tileX = (c) => Math.round((c + 0.5) * RCELL - WORLD_HALF_X), tileZ = (c) => Math.round((c + 0.5) * RCELL - WORLD_HALF_Z);
   const cellCount = new Uint32Array(L + SEA_REGIONS);
   for (let i = 0; i < N; i++) cellCount[id[i]]++;
   const regions = [];
   for (let r = 0; r < L; r++) {
-    const { tier, sub } = slot[r], [min, cap] = subBand(tier, sub);
+    const { tier, sub, part } = slot[r], [min, cap] = subBand(tier, sub);
     regions.push({
-      ...REGIONS[tier], rid: r, tier, sub, min, cap, name: '', sea: false, x: tile(cen[r].x), z: tile(cen[r].z),
+      ...REGIONS[tier], rid: r, tier, sub, part, min, cap, name: '', sea: false, x: tileX(cen[r].x), z: tileZ(cen[r].z),
       cells: cellCount[r], neighbours: [...sum[r].nb].sort((a, b) => a - b), dist: Math.round(dist[r] * RCELL),
     });
   }
   for (let k = 0; k < SEA_REGIONS; k++) {
-    const s = seaSum[k], sub = seaOrder.indexOf(k), [min, cap] = subBand('ocean', sub);
+    const s = seaSum[k], rank = seaOrder.indexOf(k), sub = Math.floor(rank / PER_BAND), [min, cap] = subBand('ocean', sub);
     const x = s.n ? s.x / s.n : 0, z = s.n ? s.z / s.n : 0;
     regions.push({
-      ...REGIONS.ocean, rid: L + k, tier: 'ocean', sub, min, cap, name: '', sea: true, x: tile(x), z: tile(z),
+      ...REGIONS.ocean, rid: L + k, tier: 'ocean', sub, part: rank % PER_BAND, min, cap, name: '', sea: true, x: tileX(x), z: tileZ(z),
       cells: cellCount[L + k], neighbours: [], dist: Math.round(Math.hypot(x - sc.x, z - sc.z) * RCELL),
     });
   }

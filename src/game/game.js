@@ -34,8 +34,9 @@ import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
-import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF } from '../world/worldgen.js';
+import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../world/worldgen.js';
 import { RCELL } from '../world/region-map.js';
+import { WORLD_SEED } from '../world/worldtypes.js';
 import { REGION_GEN } from './world-migration.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
@@ -71,7 +72,7 @@ import { ZoneTracker, buildCreatureDefeatAnnouncement } from './announcements.js
 
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
-const GEN_VERSION = 7; // bump when world generation changes shape, so old saves are moved to safe ground
+const GEN_VERSION = 8; // bump when world generation changes shape, so old saves are moved to safe ground
 if (GEN_VERSION !== REGION_GEN) throw new Error('GEN_VERSION and REGION_GEN must match'); // see world-migration.js
 export const REACH = 3.5;
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
@@ -282,7 +283,7 @@ const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 export const MARKER_COLORS = ['#ff5a7a', '#4fd0ff', '#ffd24a', '#8be06a', '#c58bff'];
 const MARKER_REACH = 2; // tiles: walking this close to a marker clears it
 const MARKER_ARM = 5; // a marker only clears once you have been at least this far from it
-const WORLD_EDGE = WORLD_HALF - 96; // the world ends at sea: nobody goes farther out than this
+const WORLD_EDGE_X = WORLD_HALF_X - 96, WORLD_EDGE_Z = WORLD_HALF_Z - 96; // the world ends at sea: nobody goes farther out
 
 export function needsRelocation(save) {
   return !!save?.player && save.gen !== GEN_VERSION;
@@ -298,7 +299,7 @@ export class Game {
   constructor(save = null, setup = null, options = null) {
     const made = save ?? setup;
     this.dev = !!(options?.dev ?? setup?.dev);
-    this.seed = made?.seed ?? ((Math.random() * 2 ** 31) | 0);
+    this.seed = made?.seed ?? WORLD_SEED; // the one world (see worldtypes.js)
     const ruled = rulesFor(made);
     this.difficulty = ruled.difficulty; // a preset's id, or 'custom'
     this.rules = ruled.rules;
@@ -795,11 +796,11 @@ export class Game {
   }
   toast(text) { this.emit('toast', { text }); }
 
-  // The world ends at sea: past WORLD_EDGE the player (and whatever they ride) is held back.
+  // The world ends at sea: past WORLD_EDGE_X / _Z the player (and whatever they ride) is held back.
   keepInWorld(dt) {
     const clamp = (o) => {
       if (!o) return false;
-      const x = Math.max(-WORLD_EDGE, Math.min(WORLD_EDGE, o.x)), z = Math.max(-WORLD_EDGE, Math.min(WORLD_EDGE, o.z));
+      const x = Math.max(-WORLD_EDGE_X, Math.min(WORLD_EDGE_X, o.x)), z = Math.max(-WORLD_EDGE_Z, Math.min(WORLD_EDGE_Z, o.z));
       const moved = x !== o.x || z !== o.z;
       o.x = x;
       o.z = z;

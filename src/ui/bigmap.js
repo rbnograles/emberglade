@@ -8,6 +8,7 @@ import {
   CHUNK_PX, MIN_LEVEL, MAX_LEVEL, DETAIL_LEVEL, chunkTiles, chunkKey, levelFor, clampScale,
   zoomAbout, visibleChunks, sampleChunk, roofTint, floorTint, fitScale, glide,
 } from './map-tiles.js';
+import { WORLD_HALF_X, WORLD_HALF_Z } from '../world/region-map.js';
 import { REGION_INDEX, buildRegionHighlightPixels, regionLoreOf, regionPlaceName, tierHexColor, tierLegendEntries, tileRegionId } from './map-tiers.js';
 
 const DEFAULT_SCALE = 0.5; // pixels per tile the first time the map opens: two tiles to the pixel
@@ -329,6 +330,7 @@ export class BigMap {
       this.dirty = true;
     }
     if (now - this.lastDraw > 250) this.dirty = true; // the player, vehicles and quests move on
+    if (this.keepToWorld()) this.dirty = true;
     if (this.dirty) {
       this.dirty = false;
       this.lastDraw = now;
@@ -473,14 +475,30 @@ export class BigMap {
   pinch(g) {
     const [a, b] = this.pointers.values();
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    this.scale = clampScale((g.s0 * Math.hypot(a.x - b.x, a.y - b.y)) / g.d0);
+    this.scale = Math.max(this.worldScale(), clampScale((g.s0 * Math.hypot(a.x - b.x, a.y - b.y)) / g.d0));
     this.cx = g.wx - (mx - this.width / 2) / this.scale;
     this.cz = g.wz - (my - this.height / 2) / this.scale;
     this.dirty = true;
   }
 
+  // The farthest out the map zooms: the whole world, just fitting the screen.
+  worldScale() {
+    return Math.min((this.width || 1280) / (WORLD_HALF_X * 2), (this.height || 720) / (WORLD_HALF_Z * 2));
+  }
+
+  // Keeps the view on the world: never zoomed out past it, never panned off its rim. True if it moved.
+  keepToWorld() {
+    const was = [this.scale, this.cx, this.cz];
+    if (this.scale < this.worldScale()) this.scale = this.worldScale();
+    const halfW = this.width / 2 / this.scale, halfH = this.height / 2 / this.scale;
+    const keep = (c, half, view) => (view >= half ? 0 : Math.max(-half + view, Math.min(half - view, c)));
+    this.cx = keep(this.cx, WORLD_HALF_X, halfW);
+    this.cz = keep(this.cz, WORLD_HALF_Z, halfH);
+    return was[0] !== this.scale || was[1] !== this.cx || was[2] !== this.cz;
+  }
+
   zoomBy(factor, sx = this.width / 2, sy = this.height / 2) {
-    const scale = clampScale((this.zoomGoal?.scale ?? this.scale) * factor);
+    const scale = Math.max(this.worldScale(), clampScale((this.zoomGoal?.scale ?? this.scale) * factor));
     this.zoomGoal = { scale, sx, sy };
     this.fling = null;
     this.flight = null;
@@ -1266,7 +1284,8 @@ export class BigMap {
     this.plan();
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.showFog) this.drawFog();
-    if (this.showTiers && this.scale <= 2) this.drawRegionLabels();
+    if (this.scale <= 2) this.drawRegionLabels();
+    else this.regionBoxes = [];
     this.drawMarkers();
     this.drawScaleBar();
     this.drawCompass();
@@ -1388,73 +1407,47 @@ export class BigMap {
    * - Rock-solid world-locked labels with readable spacing and lore-tied names.
    */
   drawRegionLabels() {
-    const g = this.game, c = this.ctx, s = this.scale;
-    const cellSize = s < 0.07 ? 4096 : s < 0.22 ? 2048 : s < 0.65 ? 1024 : 512;
-    const hw = this.width / (2 * s), hh = this.height / (2 * s);
-    const gx0 = Math.floor((this.cx - hw) / cellSize);
-    const gx1 = Math.floor((this.cx + hw) / cellSize);
-    const gz0 = Math.floor((this.cz - hh) / cellSize);
-    const gz1 = Math.floor((this.cz + hh) / cellSize);
-    const activeId = this.selectedRegion ?? this.hoveredRegion;
-    const landAnchors = [];
-    const seaAnchors = [];
-    for (let gz = gz0; gz <= gz1; gz++) {
-      for (let gx = gx0; gx <= gx1; gx++) {
-        const anchor = this.anchorForCell(cellSize, gx, gz);
-        if (!anchor) continue;
-        const [lx, ly] = this.toScreen(anchor.wx, anchor.wz);
-        if (lx < 110 || lx > this.width - 110 || ly < 70 || ly > this.height - 75) continue;
-        if (anchor.id === 'ocean') seaAnchors.push({ anchor, lx, ly });
-        else landAnchors.push({ anchor, lx, ly });
-      }
-    }
-    const placed = [];
-    let seaCount = 0;
-    const candidates = landAnchors.concat(seaAnchors);
+    const c = this.ctx, regions = this.game.gen.regionMap?.regions;
+    this.regionBoxes = [];
+    if (!regions) return;
+    // Every region's name lies over the map, found or not, as a country's name does on a chart: the
+    // biggest first, and one that would crowd a name already laid is left out at this zoom.
     c.save();
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    for (const { anchor, lx, ly } of candidates) {
-      if (anchor.id === 'ocean') {
-        if (seaCount >= 2) continue;
-        if (placed.some(([ox, oy]) => Math.hypot(lx - ox, ly - oy) < 380)) continue;
-      } else if (placed.some(([ox, oy]) => Math.abs(lx - ox) < 250 && Math.abs(ly - oy) < 95)) {
-        continue;
-      }
-      placed.push([lx, ly]);
-      if (anchor.id === 'ocean') seaCount++;
+    for (const r of [...regions].sort((a, b) => b.cells - a.cells)) {
+      const [lx, ly] = this.toScreen(r.x, r.z);
+      if (lx < 40 || lx > this.width - 40 || ly < 30 || ly > this.height - 30) continue;
+      const title = r.name.toUpperCase(), band = `Lv ${r.min}–${r.cap}`;
+      c.font = r.sea ? 'italic 700 12px Nunito, sans-serif' : '900 12px Nunito, sans-serif';
+      const tw = c.measureText(title).width;
+      c.font = '800 10px Nunito, sans-serif';
+      const bw = c.measureText(band).width + 14;
+      const w = Math.max(tw, bw) + 8, h = r.sea ? 18 : 34;
+      const box = { x: lx - w / 2, y: ly - 13, w, h };
+      if (this.regionBoxes.some((o) => box.x < o.x + o.w + 6 && o.x < box.x + box.w + 6 && box.y < o.y + o.h + 4 && o.y < box.y + box.h + 4)) continue;
+      this.regionBoxes.push(box);
 
-      const explored = !this.showFog || (g.isExploredAt?.(anchor.wx, anchor.wz) ?? true) || g.journal.places.has(anchor.id);
-      const active = anchor.id === activeId;
-      const color = tierHexColor(anchor.id);
-      const title = (explored ? anchor.name : 'Uncharted Reach').toUpperCase();
-      const band = regionBandText(anchor.id);
-
-      c.font = active ? '900 13px Nunito, sans-serif' : '800 12px Nunito, sans-serif';
+      c.font = r.sea ? 'italic 700 12px Nunito, sans-serif' : '900 12px Nunito, sans-serif';
       c.lineWidth = 4;
-      c.strokeStyle = 'rgba(10, 14, 28, 0.94)';
-      c.strokeText(title, lx, ly - 8);
-      c.fillStyle = active ? '#ffd24a' : explored ? '#ffffff' : '#94a3b8';
-      c.fillText(title, lx, ly - 8);
+      c.strokeStyle = 'rgba(10, 14, 28, 0.9)';
+      c.strokeText(title, lx, ly - 4);
+      c.fillStyle = r.sea ? '#9fc2e8' : '#f4ecd6';
+      c.fillText(title, lx, ly - 4);
+      if (r.sea) continue;
 
-      c.font = '800 11px Nunito, sans-serif';
-      const bw = c.measureText(band).width + 20;
-      c.fillStyle = active ? 'rgba(28, 37, 66, 0.95)' : 'rgba(15, 21, 38, 0.86)';
-      c.strokeStyle = active ? '#ffd24a' : explored ? color : '#64748b';
-      c.lineWidth = active ? 1.8 : 1.2;
+      // the level band in a small badge under the name, rimmed in the tier's colour
+      c.font = '800 10px Nunito, sans-serif';
+      c.fillStyle = 'rgba(15, 21, 38, 0.86)';
+      c.strokeStyle = tierHexColor(r.tier);
+      c.lineWidth = 1.2;
       c.beginPath();
-      if (c.roundRect) c.roundRect(lx - bw / 2, ly + 1, bw, 18, 9);
-      else c.rect(lx - bw / 2, ly + 1, bw, 18);
+      if (c.roundRect) c.roundRect(lx - bw / 2, ly + 5, bw, 15, 7.5);
+      else c.rect(lx - bw / 2, ly + 5, bw, 15);
       c.fill();
       c.stroke();
-
-      c.fillStyle = explored ? color : '#64748b';
-      c.beginPath();
-      c.arc(lx - bw / 2 + 8, ly + 10, 3.2, 0, Math.PI * 2);
-      c.fill();
-
-      c.fillStyle = explored ? '#e2e8f0' : '#94a3b8';
-      c.fillText(band, lx + 4, ly + 10.5);
+      c.fillStyle = '#e2e8f0';
+      c.fillText(band, lx, ly + 12.5);
     }
     c.restore();
   }
@@ -1616,8 +1609,14 @@ export class BigMap {
 
   // A dot (or a diamond, for quests, disasters and the player's own markers) with its name beside it,
   // held at the edge of the screen when the place is off it.
+  // Is (wx, wz) still undiscovered on this map? Nothing there shows its name until it is found.
+  hiddenAt(wx, wz) {
+    return this.showFog && !(this.game.isExploredAt?.(wx, wz) ?? true);
+  }
+
   marker(wx, wz, color, label, diamond = false, priority = false) {
     const [x, y] = this.toScreen(wx, wz), c = this.ctx;
+    if (this.hiddenAt(wx, wz)) label = '';
     const cx = Math.max(8, Math.min(this.width - 8, x)), cy = Math.max(8, Math.min(this.height - 8, y));
     c.fillStyle = color;
     c.strokeStyle = diamond ? '#ffffff' : BG;
@@ -1632,6 +1631,7 @@ export class BigMap {
     } else c.arc(cx, cy, 6, 0, Math.PI * 2);
     c.fill();
     c.stroke();
+    if (!label) return;
     c.font = '800 12px Nunito, sans-serif';
     const w = c.measureText(label).width;
     const left = cx + 9 + w > this.width;
@@ -1662,6 +1662,7 @@ export class BigMap {
     c.fillStyle = '#ffffff';
     c.fillText('?', cx, cy + 1);
     c.textBaseline = 'alphabetic';
+    if (this.hiddenAt(wx, wz)) return; // not found yet: the mark shows, the name does not
     c.font = '800 12px Nunito, sans-serif';
     const w = c.measureText(label).width, left = cx + 12 + w > this.width;
     const bx = left ? cx - 16 - w : cx + 8;
@@ -1706,7 +1707,7 @@ export class BigMap {
    * - Players can spot quests and uncharted territories across every ocean and continent.
    */
   drawMarkers() {
-    this.labelBoxes = [];
+    this.labelBoxes = [...(this.regionBoxes ?? [])]; // the region names hold their ground: no place's name is laid over one
     const g = this.game, p = g.player, spot = this.playerMapSpot();
     this.marker(spot.x, spot.z, '#ffffff', spot.label, false, true);
     const activeHunterIds = new Set();
