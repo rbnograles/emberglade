@@ -1,9 +1,10 @@
 import { ITEMS } from '../game/items.js';
 import { OUTFITS, RARITIES } from '../game/outfits.js';
+import { ENHANCEMENTS } from '../game/enhance.js';
 import { setView } from './set-view.js';
 import { badgeURL } from './set-badges.js';
 import { STATS, MAX_LEVEL, xpToNext, HEALTH_PER_POINT } from '../game/progress.js';
-import { BRANCHES, NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, QUEST_ARTS, QUEST_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, tierLevel, tierCost, describe, activeCost, branchOf } from '../game/skilltree.js';
+import { BRANCHES, NODES, ALL_SKILL_NODES, NODE, EX_ARTS, EX_BRANCH, RANK_ARTS, RANK_BRANCH, QUEST_ARTS, QUEST_BRANCH, INVOCATIONS, INVOCATIONS_BRANCH, TIER_NAMES, SKILL_SLOTS, SKILL_ELEMENTS, skillElement, tierLevel, tierCost, describe, activeCost, branchOf } from '../game/skilltree.js';
 import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS, skillKeyLabel, shortSkillName } from './skillbar.js';
 import { settings, keyName, saveSettings } from '../settings.js';
@@ -26,11 +27,31 @@ export const statLine = (name, base, gear, outfit = 0, set = 0, title = 0) => `$
 // The four parts of a stat and their sum, which is what Game.effectiveStats reports.
 export const statParts = (base, gear, outfit, set = 0, title = 0) => ({ base, gear, outfit, set, title, total: base + gear + outfit + set + title });
 
-// The one line the sheet gives the physical outfit.
+/**
+ * Formats the Character Sheet's physical outfit summary line.
+ *
+ * @param {Object|null} slot - Equipped `game.outfit` slot `{ id, n, e? }`.
+ * @returns {string} Readable summary string.
+ */
 export function outfitSummary(slot) {
   const outfit = slot && OUTFITS[slot.id];
   if (!outfit) return 'Outfit: none worn';
   return `Outfit: ${ITEMS[slot.id].name} · ${RARITIES[outfit.rarity].label} · +${outfit.value} ${STATS[outfit.stat].name}`;
+}
+
+/**
+ * Formats active special powers and enchanted rune details for the equipped physical outfit.
+ *
+ * @param {Object|null} slot - Equipped `game.outfit` slot `{ id, n, e? }`.
+ * @returns {string|null} Effect & rune description line or `null`.
+ */
+export function outfitEffectLine(slot) {
+  const outfit = slot && OUTFITS[slot.id];
+  if (!outfit) return null;
+  const enh = slot.e && ENHANCEMENTS[slot.e] ? `Rune: ${ENHANCEMENTS[slot.e].name} (${ENHANCEMENTS[slot.e].text})` : '';
+  const fx = outfit.effectText || '';
+  if (!fx && !enh) return null;
+  return [fx, enh].filter(Boolean).join(' · ');
 }
 
 // The character sheet: level and experience, then two pages: the stats to spend points on, and the
@@ -48,8 +69,10 @@ export class Sheet {
     this.dragFrom = null; // slot index currently being dragged on the loadout bar
     // the Titles tab opens as it was last left, on this device (settings.titleView)
     this.titleFilter = settings.titleView?.filter ?? 'all';
+    this.titleTier = settings.titleView?.tier ?? 'all';
     this.titleSearch = settings.titleView?.search ?? '';
     this.titleLimit = 60;
+    this.skillElementFilter = 'all'; // 'all' or an element id from SKILL_ELEMENTS
     // clicks inside the sheet never reach the world behind it
     for (const type of ['mousedown', 'mouseup', 'wheel', 'contextmenu']) this.root.addEventListener(type, (e) => e.stopPropagation());
     this.root.addEventListener('mousedown', (e) => {
@@ -91,10 +114,13 @@ export class Sheet {
     card.append(head);
 
     const tabs = el('nav', 'sheet-tabs');
+    const unequippedTitles = g.titles
+      ? Math.max(0, Math.min(g.titles.unlocked.size, MAX_EQUIPPED_TITLES) - g.titles.equipped.size)
+      : 0;
     for (const [id, label, points] of [
       ['stats', 'Stats', pr.statPoints],
       ['skills', 'Skill tree', pr.skillPoints],
-      ['titles', 'Titles', g.titles?.unlocked.size ?? 0],
+      ['titles', 'Titles', unequippedTitles],
     ]) {
       const b = el('button', 'sheet-tab' + (this.tab === id ? ' on' : ''), label);
       if (points > 0) b.append(el('em', '', String(points)));
@@ -185,6 +211,8 @@ export class Sheet {
       sum.append(row);
     }
     sum.append(el('p', 'outfit-line', outfitSummary(g.outfit)));
+    const fxLine = outfitEffectLine(g.outfit);
+    if (fxLine) sum.append(el('p', 'outfit-line outfit-fx-line', fxLine));
     // armor sets being worn, with the bonuses in force ticked
     const sets = setView(g.setProgress);
     const setBox = el('div', 'set-sheet');
@@ -325,7 +353,7 @@ export class Sheet {
       slot.append(iconWrap, nameEl, el('em', 'key', keyLabel));
       slot.setAttribute('aria-label', node ? `Slot ${i + 1} (${keyLabel}): ${node.name}` : `Slot ${i + 1} (${keyLabel}): Empty`);
       slot.dataset.tip = node
-        ? `${node.name} (Slot ${i + 1} · ${keyLabel}) — ${describe(node, pr.rank(id))}. Click to change, or drag onto another slot to swap.`
+        ? `${node.name} [${SKILL_ELEMENTS[skillElement(node)]?.icon ?? ''} ${SKILL_ELEMENTS[skillElement(node)]?.name ?? ''}] (Slot ${i + 1} · ${keyLabel}) — ${describe(node, pr.rank(id))}. Click to change, or drag onto another slot to swap.`
         : `Slot ${i + 1} (${keyLabel}) is empty. Click to assign a learned active skill here.`;
 
       slot.addEventListener('click', () => {
@@ -399,6 +427,7 @@ export class Sheet {
       tab.dataset.tip = b.text;
       tab.addEventListener('click', () => {
         this.branch = id;
+        this.skillElementFilter = 'all';
         this.render();
       });
       branches.append(tab);
@@ -421,11 +450,72 @@ export class Sheet {
       tab.dataset.tip = b.text;
       tab.addEventListener('click', () => {
         this.branch = id;
+        this.skillElementFilter = 'all';
         this.render();
       });
       artTabs.append(tab);
     }
     body.append(branches, artTabs);
+
+    // Elemental filter bar across all branches & arts for organizing boss fights
+    const elBar = el('div', 'skill-element-bar');
+    elBar.append(el('span', 'skill-el-label', 'Element:'));
+    const elCounts = Object.fromEntries(Object.keys(SKILL_ELEMENTS).map((k) => [k, 0]));
+    for (const n of ALL_SKILL_NODES) {
+      const ek = skillElement(n);
+      if (ek in elCounts) elCounts[ek]++;
+    }
+    const allElBtn = el('button', 'skill-el-btn' + (this.skillElementFilter === 'all' ? ' on' : ''), 'All Elements');
+    allElBtn.type = 'button';
+    allElBtn.addEventListener('click', () => {
+      this.skillElementFilter = 'all';
+      this.render();
+    });
+    elBar.append(allElBtn);
+    for (const elem of Object.values(SKILL_ELEMENTS)) {
+      const eb = el('button', 'skill-el-btn' + (this.skillElementFilter === elem.id ? ' on' : ''), `${elem.icon} ${elem.name} (${elCounts[elem.id]})`);
+      eb.type = 'button';
+      eb.style.setProperty('--el-color', elem.color);
+      eb.title = `Show all ${elem.name} skills across every branch and art`;
+      eb.addEventListener('click', () => {
+        this.skillElementFilter = this.skillElementFilter === elem.id ? 'all' : elem.id;
+        this.render();
+      });
+      elBar.append(eb);
+    }
+    body.append(elBar);
+
+    if (this.skillElementFilter !== 'all') {
+      const elem = SKILL_ELEMENTS[this.skillElementFilter];
+      const matching = ALL_SKILL_NODES.filter((n) => skillElement(n) === this.skillElementFilter);
+      const actives = matching.filter((n) => n.active);
+      const passives = matching.filter((n) => !n.active);
+      const groups = [];
+      if (actives.length) {
+        groups.push({
+          title: `${elem.icon} Active ${elem.name} Skills`,
+          sub: `${actives.length} active skill${actives.length === 1 ? '' : 's'} — great for boss loadouts`,
+          open: true,
+          lock: '',
+          nodes: actives,
+        });
+      }
+      if (passives.length) {
+        groups.push({
+          title: `${elem.icon} Passive ${elem.name} Skills`,
+          sub: `${passives.length} passive skill${passives.length === 1 ? '' : 's'}`,
+          open: true,
+          lock: '',
+          nodes: passives,
+        });
+      }
+      return void this.artsPage(
+        body,
+        { name: `${elem.icon} ${elem.name} Skills`, colour: elem.color, text: `All ${elem.name}-aligned skills across every branch, Invocation, Relic Art, Rank Art, and EX Art.` },
+        `${matching.length} total`,
+        groups
+      );
+    }
 
     if (this.branch === 'invocations') {
       // in pairs by the level each opens at, as the tiers of a branch are
@@ -633,10 +723,11 @@ export class Sheet {
 
         const icon = el('span', 'skill-pick-icon');
         icon.innerHTML = skillIcon(node.id);
+        const elem = SKILL_ELEMENTS[skillElement(node)];
         const meta = el('div', 'skill-pick-meta');
         meta.append(
           el('b', '', node.name),
-          el('small', '', `${b.name} · ${activeCost(node, pr.rank(node.id))}`)
+          el('small', '', `${elem ? `${elem.icon} ${elem.name} · ` : ''}${b.name} · ${activeCost(node, pr.rank(node.id))}`)
         );
         chip.append(icon, meta);
         if (onSlot >= 0) {
@@ -688,7 +779,15 @@ export class Sheet {
     for (let r = 1; r <= node.ranks; r++) pips.append(el('i', r <= rank ? 'on' : ''));
     head.append(pips);
     card.append(head);
-    card.append(el('small', 'kind', node.active ? 'Active' : 'Passive · always on'));
+    const kindRow = el('div', 'skill-kind-row');
+    kindRow.append(el('small', 'kind', node.active ? 'Active' : 'Passive · always on'));
+    const elem = SKILL_ELEMENTS[skillElement(node)];
+    if (elem) {
+      const badge = el('span', 'skill-el-badge', `${elem.icon} ${elem.name}`);
+      badge.style.setProperty('--el-color', elem.color);
+      kindRow.append(badge);
+    }
+    card.append(kindRow);
     card.append(el('p', 'what', describe(node, Math.max(1, rank))));
     if (rank && rank < node.ranks) card.append(el('p', 'next', 'Next rank: ' + describe(node, rank + 1)));
     if (node.active) card.append(el('small', 'cost', activeCost(node, Math.max(1, rank))));
@@ -756,9 +855,9 @@ export class Sheet {
    * - Instant feedback when equipping/unequipping titles (HUD badge and stats update immediately).
    * - Full transparency into stacked stat bonuses.
    */
-  // The Titles tab's filter and search, kept for the next time it opens (and the next page load).
+  // The Titles tab's filter, tier, and search, kept for the next time it opens (and the next page load).
   keepTitleView() {
-    settings.titleView = { filter: this.titleFilter, search: this.titleSearch };
+    settings.titleView = { filter: this.titleFilter, tier: this.titleTier, search: this.titleSearch };
     saveSettings();
   }
 
@@ -900,6 +999,35 @@ export class Sheet {
     controls.append(filters, search);
     body.append(controls);
 
+    // Rarity Tier filter row (All Tiers + Mythical down to Common)
+    const tierRow = el('div', 'titles-tier-filters');
+    const tierCounts = Object.fromEntries(Object.keys(TITLE_RARITY).map((r) => [r, 0]));
+    for (const t of allCatalogue) {
+      if (t.rarity in tierCounts) tierCounts[t.rarity]++;
+    }
+    const TIER_OPTIONS = [
+      ['all', 'All Tiers', null],
+      ['mythical', `Mythical (${tierCounts.mythical})`, TITLE_RARITY.mythical],
+      ['legendary', `Legendary (${tierCounts.legendary})`, TITLE_RARITY.legendary],
+      ['epic', `Epic (${tierCounts.epic})`, TITLE_RARITY.epic],
+      ['rare', `Rare (${tierCounts.rare})`, TITLE_RARITY.rare],
+      ['uncommon', `Uncommon (${tierCounts.uncommon})`, TITLE_RARITY.uncommon],
+      ['common', `Common (${tierCounts.common})`, TITLE_RARITY.common],
+    ];
+    for (const [tId, tLabel, rMeta] of TIER_OPTIONS) {
+      const tb = el('button', 'titles-tier-btn' + (this.titleTier === tId ? ' on' : ''), tLabel);
+      tb.type = 'button';
+      if (rMeta) tb.style.setProperty('--t-color', rMeta.color);
+      tb.addEventListener('click', () => {
+        this.titleTier = tId;
+        this.titleLimit = 60;
+        this.keepTitleView();
+        this.render();
+      });
+      tierRow.append(tb);
+    }
+    body.append(tierRow);
+
     const query = this.titleSearch.trim().toLowerCase();
     const filtered = allCatalogue.filter((t) => {
       if (this.titleFilter === 'unlocked' && !t.unlocked) return false;
@@ -908,122 +1036,140 @@ export class Sheet {
       if (this.titleFilter === 'hunt' && t.source !== 'hunt') return false;
       if (this.titleFilter === 'quest' && t.source !== 'quest' && t.source !== 'guild' && t.source !== 'story') return false;
       if (this.titleFilter === 'milestone' && !['explore', 'survive', 'milestone', 'collection', 'achievement'].includes(t.source)) return false;
+      if (this.titleTier !== 'all' && t.rarity !== this.titleTier) return false;
       if (query && !t.name.toLowerCase().includes(query) && !t.text.toLowerCase().includes(query)) return false;
       return true;
     });
 
     const grid = el('div', 'titles-grid');
-    const slice = filtered.slice(0, this.titleLimit);
     const order = [...tm.equipped]; // the player's own order of what is equipped (tm.move)
 
-    if (slice.length === 0) {
-      grid.append(el('p', 'note', 'No titles match the current filter.'));
-    } else {
-      for (const t of slice) {
-        const isUnlocked = t.unlocked;
-        const isEquipped = t.equipped;
-        const isDisplayed = display?.id === t.id;
-        const isSelected = tm.selectedTitleId === t.id;
-        const rarity = TITLE_RARITY[t.rarity] ?? TITLE_RARITY.common;
+    const buildTitleCard = (t) => {
+      const isUnlocked = t.unlocked;
+      const isEquipped = t.equipped;
+      const isDisplayed = display?.id === t.id;
+      const isSelected = tm.selectedTitleId === t.id;
+      const rarity = TITLE_RARITY[t.rarity] ?? TITLE_RARITY.common;
 
-        const card = el('div', 'title-card' + (isEquipped ? ' equipped' : '') + (isDisplayed ? ' strongest' : '') + (!isUnlocked ? ' locked' : ''));
-        card.style.setProperty('--t-color', rarity.color);
-        card.style.setProperty('--t-glow', rarity.glow);
+      const card = el('div', 'title-card' + (isEquipped ? ' equipped' : '') + (isDisplayed ? ' strongest' : '') + (!isUnlocked ? ' locked' : ''));
+      card.style.setProperty('--t-color', rarity.color);
+      card.style.setProperty('--t-glow', rarity.glow);
 
-        if (isDisplayed) {
-          card.append(el('span', 'title-card-strong-tag', isSelected ? '👑 DISPLAYED (CUSTOM)' : '★ STRONGEST (OVERHEAD)'));
-        }
+      if (isDisplayed) {
+        card.append(el('span', 'title-card-strong-tag', isSelected ? '👑 DISPLAYED (CUSTOM)' : '★ STRONGEST (OVERHEAD)'));
+      }
 
-        const top = el('div', 'title-card-top');
-        top.append(
-          el('b', 'title-card-name', t.name),
-          el('span', 'title-card-rarity', rarity.name)
+      const top = el('div', 'title-card-top');
+      top.append(
+        el('b', 'title-card-name', t.name),
+        el('span', 'title-card-rarity', rarity.name)
+      );
+      card.append(top);
+
+      const power = el('span', 'title-card-power', `Power rating: ${t.power}`);
+      card.append(power);
+
+      const authBadge = authorityLabel(t);
+      if (authBadge) {
+        card.append(el('span', 'title-card-authority', authBadge));
+      }
+      if (t.repelRare) {
+        card.append(el('span', 'title-card-authority', '✦ Aura Repels Rare & Common Monsters'));
+      }
+
+      const statText = Object.entries(t.stats).map(([k, v]) => `+${v} ${STATS[k]?.name ?? k}`).join(', ');
+      card.append(el('div', 'title-card-stats', statText || 'No stat bonus'));
+      card.append(el('p', 'title-card-text', t.text));
+
+      const foot = el('div', 'title-card-foot');
+      if (isUnlocked) {
+        const atLimit = !isEquipped && tm.equipped.size >= MAX_EQUIPPED_TITLES;
+        const btn = el(
+          'button',
+          'title-card-btn ' + (isEquipped ? 'unequip' : (atLimit ? 'at-limit' : 'equip')),
+          isEquipped ? 'Unequip' : (atLimit ? `Equip (Max ${MAX_EQUIPPED_TITLES})` : 'Equip')
         );
-        card.append(top);
-
-        const power = el('span', 'title-card-power', `Power rating: ${t.power}`);
-        card.append(power);
-
-        const authBadge = authorityLabel(t);
-        if (authBadge) {
-          card.append(el('span', 'title-card-authority', authBadge));
+        if (atLimit) {
+          btn.title = `Maximum of ${MAX_EQUIPPED_TITLES} titles already equipped. Unequip a title first or use Equip All.`;
         }
-
-        const statText = Object.entries(t.stats).map(([k, v]) => `+${v} ${STATS[k]?.name ?? k}`).join(', ');
-        card.append(el('div', 'title-card-stats', statText || 'No stat bonus'));
-        card.append(el('p', 'title-card-text', t.text));
-
-        const foot = el('div', 'title-card-foot');
-        if (isUnlocked) {
-          const atLimit = !isEquipped && tm.equipped.size >= MAX_EQUIPPED_TITLES;
-          const btn = el(
-            'button',
-            'title-card-btn ' + (isEquipped ? 'unequip' : (atLimit ? 'at-limit' : 'equip')),
-            isEquipped ? 'Unequip' : (atLimit ? `Equip (Max ${MAX_EQUIPPED_TITLES})` : 'Equip')
-          );
-          if (atLimit) {
-            btn.title = `Maximum of ${MAX_EQUIPPED_TITLES} titles already equipped. Unequip a title first or use Equip All.`;
+        btn.addEventListener('click', () => {
+          if (isEquipped) {
+            tm.unequip(t.id);
+          } else {
+            tm.equip(t.id);
           }
-          btn.addEventListener('click', () => {
-            if (isEquipped) {
-              tm.unequip(t.id);
-            } else {
-              tm.equip(t.id);
-            }
+          g.emit('progress');
+          this.render();
+        });
+        foot.append(btn);
+
+        if (isEquipped) {
+          const showBtn = el(
+            'button',
+            'title-card-show-btn' + (isDisplayed ? ' on' : ''),
+            isDisplayed ? '👑 On Head' : 'Show on Head'
+          );
+          showBtn.title = isDisplayed
+            ? 'This title is currently displayed above your character\'s head and on the HUD badge'
+            : 'Choose this title to show above your character\'s head and on the HUD';
+          showBtn.addEventListener('click', () => {
+            tm.selectDisplayTitle(t.id);
+            g.toast?.(`Showing "${t.name}" above head & HUD`);
             g.emit('progress');
             this.render();
           });
-          foot.append(btn);
-
-          if (isEquipped) {
-            const showBtn = el(
-              'button',
-              'title-card-show-btn' + (isDisplayed ? ' on' : ''),
-              isDisplayed ? '👑 On Head' : 'Show on Head'
-            );
-            showBtn.title = isDisplayed
-              ? 'This title is currently displayed above your character\'s head and on the HUD badge'
-              : 'Choose this title to show above your character\'s head and on the HUD';
-            showBtn.addEventListener('click', () => {
-              tm.selectDisplayTitle(t.id);
-              g.toast?.(`Showing "${t.name}" above head & HUD`);
-              g.emit('progress');
-              this.render();
+          foot.append(showBtn);
+          const at = order.indexOf(t.id);
+          for (const [by, label, tip] of [[-1, '◀', 'Move earlier'], [1, '▶', 'Move later']]) {
+            const mv = el('button', 'title-card-move', label);
+            mv.title = tip;
+            mv.setAttribute('aria-label', `${tip}: ${t.name}`);
+            mv.disabled = by < 0 ? at <= 0 : at >= order.length - 1;
+            mv.addEventListener('click', () => {
+              if (tm.move(t.id, by)) this.render();
             });
-            foot.append(showBtn);
-            // the player's own order of equipped titles: moved a place earlier or later, and saved
-            const at = order.indexOf(t.id);
-            for (const [by, label, tip] of [[-1, '◀', 'Move earlier'], [1, '▶', 'Move later']]) {
-              const mv = el('button', 'title-card-move', label);
-              mv.title = tip;
-              mv.setAttribute('aria-label', `${tip}: ${t.name}`);
-              mv.disabled = by < 0 ? at <= 0 : at >= order.length - 1;
-              mv.addEventListener('click', () => {
-                if (tm.move(t.id, by)) this.render();
-              });
-              foot.append(mv);
-            }
+            foot.append(mv);
           }
-        } else {
-          const btn = el('button', 'title-card-btn locked', 'Locked');
-          btn.disabled = true;
-          foot.append(btn);
         }
-        card.append(foot);
-
-        grid.append(card);
+      } else {
+        const btn = el('button', 'title-card-btn locked', 'Locked');
+        btn.disabled = true;
+        foot.append(btn);
       }
+      card.append(foot);
+      return card;
+    };
+
+    let rendered = 0;
+    const footerNote = el('p', 'note titles-scroll-note', '');
+
+    const appendBatch = (count) => {
+      const nextEnd = Math.min(filtered.length, rendered + count);
+      for (let i = rendered; i < nextEnd; i++) {
+        grid.append(buildTitleCard(filtered[i]));
+      }
+      rendered = nextEnd;
+      this.titleLimit = Math.max(this.titleLimit, rendered);
+      footerNote.textContent = rendered < filtered.length
+        ? `Showing ${rendered} of ${filtered.length} titles — scroll down to load more automatically`
+        : filtered.length > 0 ? `Showing all ${filtered.length} titles` : '';
+    };
+
+    if (filtered.length === 0) {
+      grid.append(el('p', 'note', 'No titles match the current filter.'));
+    } else {
+      appendBatch(this.titleLimit);
     }
 
     body.append(grid);
+    if (filtered.length > 0) body.append(footerNote);
 
-    if (filtered.length > this.titleLimit) {
-      const more = el('button', 'titles-more-btn', `Show more (${filtered.length - this.titleLimit} remaining)`);
-      more.addEventListener('click', () => {
-        this.titleLimit += 60;
-        this.render();
-      });
-      body.append(more);
-    }
+    // Auto-show more titles on scroll inside the Character Sheet body
+    body.addEventListener('scroll', () => {
+      if (rendered >= filtered.length) return;
+      if (body.scrollTop + body.clientHeight >= body.scrollHeight - 280) {
+        appendBatch(60);
+      }
+    });
   }
 }

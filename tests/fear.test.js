@@ -9,9 +9,12 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
 import {
-  FearAura, cowedBy, defyChance, exemptFromFear, kindLevel,
-  FEAR_AWAKEN, FEAR_RADIUS, FEAR_FLEE, DEFY_MAX, DEFY_MIN,
+  FearAura, cowedBy, defyChance, exemptFromFear, kindLevel, enemyLevel,
+  wildSpawnLevel, scaleEnemyToLevel,
+  FEAR_AWAKEN, FEAR_RADIUS, FEAR_FLEE, DEFY_MAX, DEFY_MIN, NEAR_LEVEL_BAND,
 } from '../src/game/fear.js';
+import { rankPieceId, RANK_SET, tierPieceId, TIER_SET } from '../src/game/armour.js';
+import { ARMOR_SLOTS, ITEMS } from '../src/game/items.js';
 
 /** A quiet game with every timed spawner switched off, at the given level. */
 const newGame = (level = 1) => {
@@ -119,5 +122,140 @@ describe('fear aura pulse', () => {
     aura.levelled(FEAR_AWAKEN, FEAR_AWAKEN - 1);
     aura.levelled(FEAR_AWAKEN + 1, FEAR_AWAKEN);
     expect(said.filter((t) => t.includes('fear you')).length).toBe(1);
+  });
+});
+
+describe('near-level commons, frame-0 deterrence, rare-repel perks & aura visuals', () => {
+  it('stops a Lv 1 common from attacking a Lv 105 player immediately without waiting for a pulse', () => {
+    const g = newGame(105), p = g.player;
+    const hpBefore = p.health;
+    const weak = g.spawnEnemy(p.x + 1.0, p.z, 'gloomling');
+    weak.cool = 0;
+    // Freeze the periodic pulse so we prove frame-0 deterrence in updateEnemies() works immediately
+    g.fear.pulse = 99;
+    g.tick(0.05);
+    expect(weak.fear).toBeGreaterThan(0);
+    expect(p.health).toBe(hpBefore);
+  });
+
+  it('allows near-level Commons and Rares to engage when no Rare-repel perk is equipped, but cows weaker ones', () => {
+    expect(cowedBy('gloomling', 105, { enemyLevel: 1 })).toBe(true);
+    expect(cowedBy('gloomling', 105, { enemyLevel: 105 - NEAR_LEVEL_BAND - 1 })).toBe(true);
+    expect(cowedBy('gloomling', 105, { enemyLevel: 100 })).toBe(false);
+    expect(cowedBy('brute', 105, { enemyLevel: 102 })).toBe(false);
+    expect(cowedBy('gloomling', 105, { enemyLevel: 105, repelRare: true })).toBe(true);
+    expect(cowedBy('brute', 105, { enemyLevel: 105, repelRare: true })).toBe(true);
+    // Uniques are above Rare and not unconditionally repelled by repelRare
+    expect(cowedBy('glasswalker', 105, { enemyLevel: 105, repelRare: true })).toBe(false);
+  });
+
+  it('scales wild Common/Rare spawn levels per region band without letting Meadow reach Lv 105', () => {
+    const meadowLv = wildSpawnLevel('meadow', 'gloomling', 105, () => 1);
+    expect(meadowLv).toBe(50);
+    expect(cowedBy('gloomling', 105, { enemyLevel: meadowLv })).toBe(true);
+
+    const autumnLv = wildSpawnLevel('autumn', 'gloomling', 105, () => 0.5);
+    expect(autumnLv).toBeGreaterThanOrEqual(99);
+    expect(autumnLv).toBeLessThanOrEqual(105);
+    expect(cowedBy('gloomling', 105, { enemyLevel: autumnLv })).toBe(false);
+
+    const g = newGame(105);
+    const e = g.spawnEnemy(g.player.x + 5, g.player.z, 'gloomling');
+    scaleEnemyToLevel(e, 105);
+    expect(enemyLevel(e)).toBe(105);
+    expect(e.hp).toBeGreaterThan(50);
+    expect(e.might).toBeGreaterThan(1);
+  });
+
+  it('repels near-level Rare and Common monsters via Titles, complete Armor Sets, or Skills', () => {
+    // 1. Title: Hero / King / Dragon Lord / Emperor
+    const gTitle = newGame(105);
+    gTitle.titles.unlock('title_hero');
+    gTitle.titles.equip('title_hero');
+    expect(gTitle.fear.repelsRare()).toBe(true);
+    const nearRare = gTitle.spawnEnemy(gTitle.player.x + 4, gTitle.player.z, 'brute');
+    scaleEnemyToLevel(nearRare, 105);
+    expect(gTitle.fear.isCowed(nearRare)).toBe(true);
+
+    // 2. Armor Set: Champion (Rank A) or Riftwalker (Unique Tier)
+    const gSet = newGame(105);
+    const champPieces = ['helm', 'pauldrons', 'cuirass', 'vambraces', 'greaves', 'sabatons']
+      .map((end) => rankPieceId(RANK_SET.A, end));
+    champPieces.forEach((id) => {
+      gSet.armor.slots[ARMOR_SLOTS.indexOf(ITEMS[id].armor)] = { id, n: 1 };
+    });
+    expect(gSet.setPassive.repelRare).toBeGreaterThan(0);
+    expect(gSet.fear.repelsRare()).toBe(true);
+
+    const gTierSet = newGame(105);
+    const riftPieces = ['helm', 'pauldrons', 'cuirass', 'vambraces', 'greaves', 'sabatons']
+      .map((end) => tierPieceId(TIER_SET.unique, end));
+    riftPieces.forEach((id) => {
+      gTierSet.armor.slots[ARMOR_SLOTS.indexOf(ITEMS[id].armor)] = { id, n: 1 };
+    });
+    expect(gTierSet.fear.repelsRare()).toBe(true);
+
+    // 3. Skills: Conqueror's Haki or Legend Killer
+    const gSkill = newGame(105);
+    gSkill.progress.ranks.set('conquerors_haki', 1);
+    gSkill.progress._mods = null;
+    expect(gSkill.fear.repelsRare()).toBe(true);
+    expect(gSkill.fear.auraVisual().repelsRare).toBe(true);
+
+    const gPassiveSkill = newGame(150);
+    gPassiveSkill.progress.ranks.set('legend_killer', 1);
+    gPassiveSkill.progress._mods = null;
+    expect(gPassiveSkill.fear.repelsRare()).toBe(true);
+    expect(gPassiveSkill.fear.auraVisual().tier).toBe('sovereign');
+  });
+
+  it('produces escalating auraVisual descriptors for character rendering', () => {
+    const g = newGame(1);
+    expect(g.fear.auraVisual().active).toBe(false);
+    g.progress.level = FEAR_AWAKEN;
+    expect(g.fear.auraVisual()).toMatchObject({ active: true, tier: 'awakened', repelsRare: false });
+    g.progress.level = 105;
+    expect(g.fear.auraVisual()).toMatchObject({ active: true, tier: 'strong', repelsRare: false });
+    g.titles.unlock('title_king');
+    g.titles.equip('title_king');
+    expect(g.fear.auraVisual()).toMatchObject({ active: true, tier: 'repel_rare', repelsRare: true });
+    g.progress.level = 300;
+    expect(g.fear.auraVisual()).toMatchObject({ active: true, tier: 'sovereign', repelsRare: true });
+  });
+
+  it('scales raid wave creatures near the player level so Lv 105 players do not fight Lv 1 raiders', () => {
+    const g = newGame(105);
+    g.raids.spawnWave(g.player.x + 12, g.player.z + 12, 3, ['gloomling', 'brute', 'spitter']);
+    const raiders = g.enemies.filter((e) => e.raid);
+    expect(raiders.length).toBe(3);
+    for (const r of raiders) {
+      expect(enemyLevel(r)).toBeGreaterThanOrEqual(100);
+      expect(r.hp).toBeGreaterThan(50);
+    }
+  });
+
+  it('wires auraVisual onto PlayerModel presenceAura glow meshes without tinting them on hurt', async () => {
+    const { PlayerModel } = await import('../src/render/characters.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    const g = newGame(1);
+    const model = new PlayerModel(DEFAULT_LOOK);
+    model.setPresenceAura(g.fear.auraVisual());
+    expect(model.presenceAura.visible).toBe(false);
+
+    g.progress.level = 105;
+    model.setPresenceAura(g.fear.auraVisual());
+    expect(model.presenceAura.visible).toBe(true);
+    expect(model.presenceInnerRing.material.color.getHex()).toBe(0xffc857);
+    expect(model.presenceMotes.length).toBeGreaterThan(0);
+
+    model.update(0.1, false, 0, false, 1.0, false);
+    const tintedSet = new Set(model.tinted);
+    expect(tintedSet.has(model.presenceInnerRing)).toBe(false);
+    expect(tintedSet.has(model.presenceShell)).toBe(false);
+
+    g.titles.unlock('title_hero');
+    g.titles.equip('title_hero');
+    model.setPresenceAura(g.fear.auraVisual());
+    expect(model.presenceInnerRing.material.color.getHex()).toBe(0xc084fc);
   });
 });

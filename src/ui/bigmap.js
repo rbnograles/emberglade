@@ -146,7 +146,7 @@ export class BigMap {
     this.infoText = '';
     this.showTiers = true;
     this.showFog = true;
-    this.filters = { quests: true, sites: true, towns: true };
+    this.filters = { quests: true, sites: true, dungeons: true, towns: true };
     this.selectedRegion = null;
     this.hoveredRegion = null;
     this.facing = 0;
@@ -174,6 +174,25 @@ export class BigMap {
     else this.show();
   }
 
+  /**
+   * Resolves the player's overworld map position, projecting underground dungeon delvers cleanly onto
+   * their dungeon's overworld entrance hall.
+   *
+   * How: When `game.dungeons?.inside` is set, returns `{ x: inside.returnX, z: inside.returnZ, label }`
+   * instead of the Underground Dungeon Realm coordinate (`x >= 65536`).
+   * Why: Pressing `M` inside a 10–100F cave floor should show where you are in the real world rather
+   * than panning off into the underground realm band.
+   * Benefits:
+   * - Consistent overworld map centering, flight animations, and `Locate Me` button behavior.
+   *
+   * @returns {{ x: number, z: number, label: string }}
+   */
+  playerMapSpot() {
+    const inside = this.game.dungeons?.inside;
+    if (inside) return { x: inside.returnX, z: inside.returnZ, label: `You (Floor ${inside.floor})` };
+    return { x: this.game.player.x, z: this.game.player.z, label: 'You' };
+  }
+
   // Opens the map on the player, or on a place being surveyed ({ name, distance, x, z }). A job's place
   // (see game/guide.js) also has a note on what to do there, and may be a whole country (`area`) or
   // have no one place at all (no x). A place to `fly` to (a read treasure map's) is glided to from the
@@ -188,7 +207,7 @@ export class BigMap {
     this.syncGround();
     // what stands on the land may have changed since the map was last open: draw it again as it is now
     for (const rec of this.chunks.values()) if (rec.level >= DETAIL_LEVEL && rec.state === 'ready') rec.stale = true;
-    const at = survey?.x !== undefined && !survey.fly ? survey : this.game.player;
+    const at = survey?.x !== undefined && !survey.fly ? survey : this.playerMapSpot();
     this.cx = at.x;
     this.cz = at.z;
     this.zoomGoal = null;
@@ -203,7 +222,7 @@ export class BigMap {
   // A glide from the view as it is to (x, z), ending close enough in to make out the ground there, with
   // the player still on screen when they are near enough. Straight there when motion is turned down.
   flightTo(x, z) {
-    const p = this.game.player, scale = fitScale(p.x - x, p.z - z, this.width, this.height, FLY_FAR, FLY_NEAR);
+    const p = this.playerMapSpot(), scale = fitScale(p.x - x, p.z - z, this.width, this.height, FLY_FAR, FLY_NEAR);
     const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     return { from: { cx: this.cx, cz: this.cz, scale: this.scale }, to: { cx: x, cz: z, scale }, t0: performance.now() + (still ? 0 : FLY_HOLD), ms: still ? 0 : FLY_MS };
   }
@@ -341,6 +360,7 @@ export class BigMap {
     button('#map-fog', () => this.toggleFog());
     button('#map-filter-quests', () => this.toggleFilter('quests', '#map-filter-quests'));
     button('#map-filter-sites', () => this.toggleFilter('sites', '#map-filter-sites'));
+    button('#map-filter-dungeons', () => this.toggleFilter('dungeons', '#map-filter-dungeons'));
     button('#map-filter-towns', () => this.toggleFilter('towns', '#map-filter-towns'));
     button('#map-center', () => this.locatePlayer());
     addEventListener('keydown', (e) => {
@@ -351,6 +371,7 @@ export class BigMap {
       else if (e.key === 'f' || e.key === 'F') this.toggleFog();
       else if (e.key === 'q' || e.key === 'Q') this.toggleFilter('quests', '#map-filter-quests');
       else if (e.key === 's' || e.key === 'S') this.toggleFilter('sites', '#map-filter-sites');
+      else if (e.key === 'd' || e.key === 'D') this.toggleFilter('dungeons', '#map-filter-dungeons');
       else if (e.key === 'v' || e.key === 'V') this.toggleFilter('towns', '#map-filter-towns');
       else if (e.key === 'l' || e.key === 'L') this.locatePlayer();
       else if (e.key === 'Backspace' && this.selectedRegion) {
@@ -644,7 +665,7 @@ export class BigMap {
    * - One click immediately zooms right to the player's live location on the world map.
    */
   locatePlayer() {
-    const p = this.game.player;
+    const p = this.playerMapSpot();
     this.selectedRegion = null;
     this.fling = null;
     this.zoomGoal = null;
@@ -953,7 +974,13 @@ export class BigMap {
           e.preventDefault?.();
           this.stopWorkers();
         };
-        w.postMessage({ type: 'init', seed: this.game.gen.seed, kind: this.game.gen.kind });
+        const fixedDungeons = this.game.gen.fixedDungeons
+          ? [...this.game.gen.fixedDungeons.values()].map((d) => ({ key: d.key, x: d.x, z: d.z, h: d.h }))
+          : null;
+        const fortresses = this.game.gen.fortresses
+          ? [...this.game.gen.fortresses.values()].map((f) => ({ key: f.key, x: f.x, z: f.z, h: f.h }))
+          : null;
+        w.postMessage({ type: 'init', seed: this.game.gen.seed, kind: this.game.gen.kind, fixedDungeons, fortresses });
         this.workers.push(w);
       }
     } catch {
@@ -1678,8 +1705,8 @@ export class BigMap {
    */
   drawMarkers() {
     this.labelBoxes = [];
-    const g = this.game, p = g.player;
-    this.marker(p.x, p.z, '#ffffff', 'You', false, true);
+    const g = this.game, p = g.player, spot = this.playerMapSpot();
+    this.marker(spot.x, spot.z, '#ffffff', spot.label, false, true);
     for (const h of g.mercenaries?.active ?? []) {
       const color = h.faction === 'guild' ? '#ffb833' : '#ff2e3b';
       const tag = h.faction === 'guild' ? `Guild ${h.guildRank}` : `Merc T${h.tier}`;
@@ -1714,11 +1741,23 @@ export class BigMap {
       }
       for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
       for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color, m.label); // the seals of the Twelve
-      if (g.dungeons) {
-        const dReach = Math.min(Math.hypot(this.width / (2 * this.scale), this.height / (2 * this.scale)), 2200);
-        for (const m of g.dungeons.marks(this.cx, this.cz, dReach)) {
-          this.marker(m.x, m.z, m.color, m.label, m.unreported, m.unreported);
-        }
+    }
+    // 4 Known Dungeons, 12 Calamity Dungeons (Lv 100+), and discovered/regional Guild dungeons.
+    // Zoom-aware: when zoomed far out across continents (< 0.22 px/tile), show only global Known,
+    // Calamity, and player-discovered Uncharted dungeons so continents stay crisp and uncluttered.
+    if (this.filters.dungeons && g.dungeons) {
+      const rx = this.width / (2 * this.scale), rz = this.height / (2 * this.scale);
+      const dReach = this.scale >= 0.22 ? Math.min(Math.hypot(rx, rz), 3200) : 0;
+      for (const m of g.dungeons.marks(this.cx, this.cz, dReach)) {
+        if (m.kind === 'regional' && (Math.abs(m.x - this.cx) > rx + 40 || Math.abs(m.z - this.cz) > rz + 40)) continue;
+        this.marker(m.x, m.z, m.color, m.label, !!m.diamond, !!m.priority);
+      }
+    }
+    // 48 Continental Fortresses & 180 World / Mercenary Story Quests (zoom-aware per world-scale-distribution)
+    if ((this.filters.quests || this.filters.sites) && g.worldStory) {
+      const rx = this.width / (2 * this.scale), rz = this.height / (2 * this.scale);
+      for (const m of g.worldStory.mapMarks(this.scale, this.cx, this.cz, rx, rz)) {
+        this.marker(m.x, m.z, m.color, m.label, !!m.diamond, !!m.priority);
       }
     }
     // a great creature on the march (or about to break loose), and the castle it is making for

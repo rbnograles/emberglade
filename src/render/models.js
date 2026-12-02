@@ -706,6 +706,48 @@ export function buildItemModels(world) {
     .box(0, 2, -2, 0, 4, 2, 0xf2c94c)
     .set(0, 3, 2, 0xfff3c4).set(0, 3, -2, 0xfff3c4).set(2, 3, 0, 0xfff3c4).set(-2, 3, 0, 0xfff3c4)
     .build(0.1));
+  /**
+   * Voxel item models for the 8 specialty tailoring & enchantment materials.
+   *
+   * How: Builds distinct compact silhouettes for `silk_thread` (silver-lavender spool),
+   * `sunweave_cloth` (gold-edged folded bolt), `tide_pearl` (glowing aqua sphere), `ember_heart`
+   * (molten core), `frost_heart` (glacial crystal), `gale_feather` (cyan-gold storm plume),
+   * `rune_vellum` (wax-sealed scroll), and `astral_thread` (starlit violet-gold skein).
+   * Why: Every registered item in `ITEMS` requires a voxel mesh for HUD/inventory/crafting icons.
+   * Benefits: Immediate visual recognition across crafting grids, drops, and reward tooltips.
+   */
+  m.set('silk_thread', new Vox()
+    .box(1, 0, 1, 3, 0, 3, 0x8a5a34).box(1, 5, 1, 3, 5, 3, 0x8a5a34)
+    .box(1, 1, 1, 3, 4, 3, 0xe8e0ff).box(2, 2, 0, 2, 3, 4, 0xc8b4ff).set(0, 2, 2, 0xffffff)
+    .build(0.1));
+  m.set('sunweave_cloth', new Vox()
+    .box(0, 0, 0, 6, 2, 4, 0xf2c94c).box(1, 1, 0, 5, 3, 4, 0xfff2c0)
+    .box(0, 1, 1, 6, 1, 3, 0xd99038).set(3, 3, 2, 0xffffff)
+    .build(0.1));
+  m.set('tide_pearl', new Vox()
+    .blob(0, 2, 0, 2.2, 2.2, 2.2, mix([0x38d9e8, 0x7ff5ff, 0x269cb0], 93), 0.1, 93)
+    .set(0, 4, 0, 0xffffff).set(2, 2, 1, 0xeafcff)
+    .build(0.1));
+  m.set('ember_heart', new Vox()
+    .blob(0, 2, 0, 2.2, 2.2, 2.2, mix([0xd93822, 0xff7a2a, 0x3a2024], 94), 0.15, 94)
+    .box(-1, 2, 1, 1, 3, 2, 0xffd24a).set(0, 4, 0, 0xfff2a8)
+    .build(0.1));
+  m.set('frost_heart', new Vox()
+    .box(0, 0, 0, 2, 5, 2, 0x7fe9f5).box(-1, 1, 1, 3, 3, 1, 0xbfefff)
+    .box(1, 1, -1, 1, 4, 3, 0xd9f8ff).set(1, 6, 1, 0xffffff)
+    .build(0.1));
+  m.set('gale_feather', new Vox()
+    .box(0, 0, 0, 0, 2, 0, 0xf2c94c).box(-1, 3, 0, 1, 8, 0, 0xbfefff)
+    .box(0, 9, 0, 0, 11, 0, 0xffffff).set(-2, 5, 0, 0x7fd8ff).set(2, 7, 0, 0x7fd8ff)
+    .build(0.1));
+  m.set('rune_vellum', new Vox()
+    .box(0, 0, 0, 5, 4, 1, 0xf2e6c9).box(0, 0, 0, 5, 0, 2, 0xd9c28f).box(0, 4, 0, 5, 4, 2, 0xd9c28f)
+    .box(2, 1, 2, 3, 3, 2, 0x9a6fe0).set(2, 2, 2, 0x7fe9f5).set(4, 2, 2, 0xd93a4a)
+    .build(0.1));
+  m.set('astral_thread', new Vox()
+    .box(1, 0, 1, 3, 0, 3, 0xf2c94c).box(1, 5, 1, 3, 5, 3, 0xf2c94c)
+    .box(1, 1, 1, 3, 4, 3, 0x9a6fe0).box(0, 2, 2, 4, 3, 2, 0x7fe9f5).set(2, 6, 2, 0xffffff)
+    .build(0.1));
   m.set('snapper_fang', new Vox().box(0, 0, 0, 2, 1, 1, 0x2f5f6a).box(0, 2, 0, 1, 4, 0, 0xe6ecef).box(0, 5, 0, 0, 7, 0, 0xffffff).build(0.1));
   m.set('ember_axe', axe(0xff9845));
   m.set('diving_mask', new Vox().box(0, 0, 0, 6, 3, 0, 0x2b2b33).box(1, 1, 0, 2, 2, 0, 0x6fc3e8).box(4, 1, 0, 5, 2, 0, 0x6fc3e8).box(-1, 1, 1, -1, 2, 3, 0x2b2b33).box(7, 1, 1, 7, 2, 3, 0x2b2b33).build(0.1));

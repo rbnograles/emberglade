@@ -25,7 +25,7 @@ export class Minimap {
 
   // Marker position on the canvas, pinned to the edge when it is off the map.
   place(wx, wz) {
-    const p = this.game.player, half = (CELLS * STEP) / 2, scale = SIZE / (CELLS * STEP);
+    const p = this.game.player, step = this.game.dungeons?.inside ? 2 : STEP, half = (CELLS * step) / 2, scale = SIZE / (CELLS * step);
     let dx = wx - p.x, dz = wz - p.z;
     const far = Math.max(Math.abs(dx), Math.abs(dz)) / (half - 4);
     if (far > 1) {
@@ -86,40 +86,57 @@ export class Minimap {
       }
     }
     const cell = SIZE / CELLS;
-    const ox = Math.floor(p.x) - (CELLS / 2) * STEP, oz = Math.floor(p.z) - (CELLS / 2) * STEP;
+    const inside = g.dungeons?.inside ?? null;
+    const step = inside ? 2 : STEP;
+    const ox = Math.floor(p.x) - (CELLS / 2) * step, oz = Math.floor(p.z) - (CELLS / 2) * step;
     for (let j = 0; j < CELLS; j++) {
       for (let i = 0; i < CELLS; i++) {
-        const t = g.gen.tile(ox + i * STEP, oz + j * STEP);
-        // sea is darker the deeper it gets
-        const sea = t.boiling ? 0xb0502e : t.salt ? WATER_BAND_COLORS[bandOf(t.h - t.bed)] : WATER_COLORS[0];
-        // seen from above, an arch or an overhang shows the top of its rock
-        c.fillStyle = hex(roofColour(t) ?? (t.water ? sea : t.lava ? 0xff7a1a : t.ice ? 0xbfe6f5 : t.shore ? SHORE.ground[0] : BIOMES[t.biome].ground[(i + j) & 1]));
+        const t = g.gen.tile(ox + i * step, oz + j * step);
+        if (inside) {
+          // Live underground cave dungeon radar: dark carved cavern floor vs solid rock walls
+          c.fillStyle = t.cave ? ((i + j) & 1 ? '#454a5c' : '#3d4252') : '#181a24';
+        } else {
+          // sea is darker the deeper it gets
+          const sea = t.boiling ? 0xb0502e : t.salt ? WATER_BAND_COLORS[bandOf(t.h - t.bed)] : WATER_COLORS[0];
+          // seen from above, an arch or an overhang shows the top of its rock
+          c.fillStyle = hex(roofColour(t) ?? (t.water ? sea : t.lava ? 0xff7a1a : t.ice ? 0xbfe6f5 : t.shore ? SHORE.ground[0] : BIOMES[t.biome].ground[(i + j) & 1]));
+        }
         c.fillRect(i * cell, j * cell, cell + 0.5, cell + 0.5);
       }
     }
-    const home = g.wakeCheckpoint();
-    this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a');
-    if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a');
-    const camp = g.story.campMark();
-    if (camp) this.marker(camp.x, camp.z, '#e8a24a'); // on the map, or pinned at the rim when far off
-    const exile = g.gen?.exileCity;
-    if (exile && (g.law?.bountyLevel > 0 || Math.hypot(exile.x - p.x, exile.z - p.z) < 120)) this.pin(exile.x, exile.z, '#5ce1e6');
-    for (const q of g.quests.list) if (q.x !== undefined) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', true); // shown at the rim when far off
-    if (g.guide?.mark) this.marker(g.guide.mark.x, g.guide.mark.z, g.guide.mark.color); // the job being followed: on the map or at its rim
-    for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b');
-    for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color);
-    if (g.dungeons) for (const m of g.dungeons.marks(p.x, p.z, 260)) this.pin(m.x, m.z, m.color);
-    if (g.disasters.current) this.marker(g.disasters.current.x, g.disasters.current.z, '#ff2a2a', true); // shown at the rim when far off
-    else if (g.disasters.coming) this.marker(g.disasters.coming.x, g.disasters.coming.z, '#ff7a3a', true); // the castle it will march on
-    for (const e of g.enemies) this.marker(e.x, e.z, '#7a4fd0');
-    for (const h of g.mercenaries?.active ?? []) this.pin(h.x, h.z, h.faction === 'guild' ? '#ffb833' : '#ff2e3b');
-    for (const v of g.vehicles) if (v.id !== p.riding) this.marker(v.x, v.z, '#ff9a3a'); // where you left your boat
-    // the nearest village and castle, as squares: gold for a village, grey for a castle
-    for (const kind of ['village', 'castle']) {
-      const st = this.nearest[kind];
-      if (st) this.square(st.x, st.z, kind === 'village' ? '#f2c94c' : '#c9c9d6');
+    if (inside) {
+      const dg = g.dungeons.byKey(inside.key);
+      if (dg) {
+        const layout = g.gen.caveFloorLayout(dg.slot, inside.floor);
+        this.pin(layout.entry.x, layout.entry.z, '#5ce1e6');
+        this.pin(layout.stairsDown.x + 0.5, layout.stairsDown.z + 0.5, '#ff4a6a');
+      }
+      for (const e of g.enemies) this.marker(e.x, e.z, e.dungeon?.isBoss ? '#ff2e55' : '#9a6fe0');
+    } else {
+      const home = g.wakeCheckpoint();
+      this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a');
+      if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a');
+      const camp = g.story.campMark();
+      if (camp) this.marker(camp.x, camp.z, '#e8a24a'); // on the map, or pinned at the rim when far off
+      const exile = g.gen?.exileCity;
+      if (exile && (g.law?.bountyLevel > 0 || Math.hypot(exile.x - p.x, exile.z - p.z) < 120)) this.pin(exile.x, exile.z, '#5ce1e6');
+      for (const q of g.quests.list) if (q.x !== undefined) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', true); // shown at the rim when far off
+      if (g.guide?.mark) this.marker(g.guide.mark.x, g.guide.mark.z, g.guide.mark.color); // the job being followed: on the map or at its rim
+      for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b');
+      for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color);
+      if (g.dungeons) for (const m of g.dungeons.marks(p.x, p.z, 320)) this.pin(m.x, m.z, m.color);
+      if (g.disasters.current) this.marker(g.disasters.current.x, g.disasters.current.z, '#ff2a2a', true); // shown at the rim when far off
+      else if (g.disasters.coming) this.marker(g.disasters.coming.x, g.disasters.coming.z, '#ff7a3a', true); // the castle it will march on
+      for (const e of g.enemies) this.marker(e.x, e.z, '#7a4fd0');
+      for (const h of g.mercenaries?.active ?? []) this.pin(h.x, h.z, h.faction === 'guild' ? '#ffb833' : '#ff2e3b');
+      for (const v of g.vehicles) if (v.id !== p.riding) this.marker(v.x, v.z, '#ff9a3a'); // where you left your boat
+      // the nearest village and castle, as squares: gold for a village, grey for a castle
+      for (const kind of ['village', 'castle']) {
+        const st = this.nearest[kind];
+        if (st) this.square(st.x, st.z, kind === 'village' ? '#f2c94c' : '#c9c9d6');
+      }
+      for (const m of g.markers) this.pin(m.x, m.z, m.color);
     }
-    for (const m of g.markers) this.pin(m.x, m.z, m.color);
 
     const mid = SIZE / 2;
     // the camera's view: a faint wedge opening away from where the camera stands
@@ -149,10 +166,17 @@ export class Minimap {
     c.fill();
     c.restore();
 
-    const dist = (x, z) => Math.round(Math.hypot(x - p.x, z - p.z));
-    let text = `${{ sleep: 'Bed', camp: 'Camp', morning: 'Morning camp', start: 'Start' }[home.kind]} ${dist(home.x + 0.5, home.z + 0.5)} m`;
-    if (p.lost) text += ` · pack ${dist(p.lost.x, p.lost.z)} m`;
-    if (g.markers.length) text += ` · marker ${Math.min(...g.markers.map((m) => dist(m.x, m.z)))} m`;
+    const st = g.dungeons?.hudStatus?.();
+    let text;
+    if (st) {
+      text = `${st.floorText} · ${st.levelText} · ${st.foesLeft ? `${st.foesLeft} foes` : 'Stairs open!'}`;
+    } else {
+      const home = g.wakeCheckpoint();
+      const dist = (x, z) => Math.round(Math.hypot(x - p.x, z - p.z));
+      text = `${{ sleep: 'Bed', camp: 'Camp', morning: 'Morning camp', start: 'Start' }[home.kind]} ${dist(home.x + 0.5, home.z + 0.5)} m`;
+      if (p.lost) text += ` · pack ${dist(p.lost.x, p.lost.z)} m`;
+      if (g.markers.length) text += ` · marker ${Math.min(...g.markers.map((m) => dist(m.x, m.z)))} m`;
+    }
     if (this.label.textContent !== text) this.label.textContent = text;
   }
 }

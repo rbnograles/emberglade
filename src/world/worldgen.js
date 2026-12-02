@@ -3,6 +3,7 @@ import { BIOMES, SHORE, SEABED } from './biomes.js';
 import { CELL, planSettlement, castleGround } from './structures.js';
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
 import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout } from './dungeons.js';
+import { fortressCovers } from './fortresses.js';
 import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
@@ -61,6 +62,7 @@ export class Worldgen {
     this.landmarks = new Map(); // landmark grid square -> lighthouse, ruin, pier or null
     this.dungeons = new Map(); // dungeon grid square -> multi-floor dungeon entrance or null
     this.fixedDungeons = null; // 4 Known Dungeons + 12 Calamity Dungeons (key -> descriptor)
+    this.fortresses = null; // 48 Continental 3D Fortresses (key -> descriptor)
     this.dungeonSlotMeta = new Map(); // slot (0..511) -> { tier, totalFloors, calamity }
     this.dungeonFloorCache = new Map(); // "slot,floor" -> compiled 3D cave layout
     this.restored = new Set(); // keys of the ruined towers the player has restored
@@ -229,14 +231,19 @@ export class Worldgen {
       } else Object.assign(t, { h: lm.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined });
       t.settled = true;
     }
-    // a dungeon entrance plaza: leveled dry ground with stone plaza and central dungeon_gate
-    const dg = st || camp || exile || seal || lm || !landmarks ? null : this.dungeonAt(x, z);
+    // a dungeon entrance hall: leveled dry ground with 11x11 stone structure and central stairwell
+    const dg = st || camp || exile || seal || lm ? null : this.dungeonAt(x, z);
     if (dg) {
       Object.assign(t, { h: dg.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
     }
+    // a continental 3D fortress: leveled dry ground with curtain walls, towers, and inner war pavilion
+    const ft = st || camp || exile || seal || lm || dg ? null : this.fortressAt(x, z);
+    if (ft) {
+      Object.assign(t, { h: ft.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
+    }
     // a highway between villages: a cobbled road kept clear, on the land as it lies (never on water,
     // under rock or up a landform)
-    if (!st && !lm && !dg && !camp && !exile && !seal && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
+    if (!st && !lm && !dg && !ft && !camp && !exile && !seal && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
     // Deep ocean basins around sea boss territories and Twelve sea sites so giant sea creatures
     // (megalodon, kraken, leviathan, anglerking) can stay fully submerged without clipping the seabed.
     if (t.water && t.salt && !t.settled && !this._inSeaBasin && this.seaBasinLookup) {
@@ -460,6 +467,53 @@ export class Worldgen {
   }
 
   /**
+   * Registers the 48 continental 3D Fortresses on `Worldgen` and invalidates cached tiles.
+   *
+   * How: Stores `sites` (`Map<string, Object>`) on `this.fortresses` and clears `this.cache` so
+   * fortress tiles level cleanly onto dry stone plazas.
+   * Why: Mirrors `setFixedDungeons()` for save-stable continental fortresses.
+   * Benefits: Zero circular imports and immediate 3D chunk/map integration.
+   *
+   * @param {Map<string, Object>|null} sites - Map of fortress descriptors from `planFortresses()`.
+   */
+  setFortresses(sites) {
+    this.fortresses = sites;
+    this.cache.clear();
+  }
+
+  /**
+   * Returns the continental Fortress whose 3D footprint covers `(x, z)`, or `null`.
+   *
+   * @param {number} x - Tile X.
+   * @param {number} z - Tile Z.
+   * @returns {Object|null} Fortress descriptor or `null`.
+   */
+  fortressAt(x, z) {
+    if (!this.fortresses || isDungeonRealm(x, z)) return null;
+    for (const f of this.fortresses.values()) {
+      if (fortressCovers(f, x, z)) return f;
+    }
+    return null;
+  }
+
+  /**
+   * Collects every continental Fortress within `radius` tiles of `(x, z)`.
+   *
+   * @param {number} x - Center X.
+   * @param {number} z - Center Z.
+   * @param {number} radius - Search radius in tiles.
+   * @returns {Object[]} Array of matching fortress descriptors.
+   */
+  fortressesNear(x, z, radius) {
+    if (!this.fortresses || isDungeonRealm(x, z)) return [];
+    const out = [];
+    for (const f of this.fortresses.values()) {
+      if (Math.hypot(f.x - x, f.z - z) <= radius) out.push(f);
+    }
+    return out;
+  }
+
+  /**
    * Registers underground floor generation metadata for a dungeon slot (`0..511`) and clears any
    * stale cached layout if metadata changed.
    *
@@ -513,7 +567,6 @@ export class Worldgen {
         cellZ,
         (x, z) => this.natural(x, z),
         (x, z) => !this.settlementsNear(x, z, 55).length
-          && !this.landmarksNear(x, z, 28).length
           && !this.campAt(x, z)
           && !this.exileCityAt(x, z)
           && !this.twelveAt(x, z)
@@ -661,7 +714,9 @@ export class Worldgen {
     const lm = this.noLandmarks ? null : this.landmarkAt(x, z);
     if (lm) return lm.cells.get((x - lm.x) + ',' + (z - lm.z)) ?? null;
     const dg = this.dungeonAt(x, z);
-    return dg ? dg.cells.get((x - dg.x) + ',' + (z - dg.z)) ?? null : null;
+    if (dg) return dg.cells.get((x - dg.x) + ',' + (z - dg.z)) ?? null;
+    const ft = this.fortressAt(x, z);
+    return ft ? ft.cells.get((x - ft.x) + ',' + (z - ft.z)) ?? null : null;
   }
 
   floorAt(x, z) { return this.settledCell(x, z)?.floor ?? (this.tile(x, z).road ? 'stone_floor' : null); }

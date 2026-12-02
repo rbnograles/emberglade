@@ -571,21 +571,21 @@ body:has(#tip.on) #held-name { opacity: 0; }
 
 /* ─── King & Hero Command Bar ─────────────────────────────────────────────── */
 .command-bar {
-  position: fixed;
-  left: 50%;
-  bottom: 92px;
-  transform: translateX(-50%);
+  position: relative;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 4px;
-  padding: 6px 10px;
+  padding: 5px 10px;
+  margin-bottom: 2px;
   border-radius: 10px;
   background: rgba(20, 17, 24, 0.84);
   border: 1px solid rgba(242, 201, 76, 0.35);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
   backdrop-filter: blur(6px);
-  z-index: 35;
+  z-index: 12;
   pointer-events: auto;
+  max-width: 96vw;
 }
 .command-bar.hidden { display: none; }
 .cmd-row {
@@ -625,4 +625,94 @@ body:has(#tip.on) #held-name { opacity: 0; }
   background: rgba(242, 201, 76, 0.16);
   border: 1px solid rgba(242, 201, 76, 0.48);
   color: #f6d56a;
+}
+
+/* ─── Titles Rarity Tier Filters & Auto-Scroll Note ───────────────────────── */
+.titles-tier-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.titles-tier-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--t-color, #a8a29a) 45%, transparent);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--t-color, #e6dfd2);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.titles-tier-btn:hover {
+  background: color-mix(in srgb, var(--t-color, #f2c94c) 18%, transparent);
+}
+.titles-tier-btn.on {
+  background: color-mix(in srgb, var(--t-color, #f2c94c) 28%, transparent);
+  border-color: var(--t-color, #f2c94c);
+  color: #fff;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--t-color, #f2c94c) 35%, transparent);
+}
+.titles-scroll-note {
+  text-align: center;
+  margin-top: 10px;
+  opacity: 0.78;
+}
+
+/* ─── Skill Tree Element Filter & Badges ──────────────────────────────────── */
+.skill-element-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 12px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.skill-el-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  opacity: 0.75;
+  margin-right: 2px;
+}
+.skill-el-btn {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--el-color, #d6cfc0) 40%, transparent);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--el-color, #f2ece0);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.skill-el-btn:hover {
+  background: color-mix(in srgb, var(--el-color, #f2c94c) 18%, transparent);
+}
+.skill-el-btn.on {
+  background: color-mix(in srgb, var(--el-color, #f2c94c) 28%, transparent);
+  border-color: var(--el-color, #f2c94c);
+  color: #fff;
+}
+.skill-kind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.skill-el-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--el-color, #e6dfd2);
+  background: color-mix(in srgb, var(--el-color, #e6dfd2) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--el-color, #e6dfd2) 45%, transparent);
 }

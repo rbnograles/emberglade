@@ -21,6 +21,7 @@ import { rankIndex } from './guild.js';
 import { TIERS } from './mythics.js';
 import { NODE } from './skilltree.js';
 import { ITEMS } from './items.js';
+import { OUTFIT_LIST } from './outfits.js';
 import { TITLES, checkTitleUnlocks } from './titles.js';
 
 const COPPER_GEAR = ['copper_axe', 'copper_pickaxe', 'copper_sword', 'copper_helmet', 'copper_chestplate', 'copper_boots'];
@@ -30,6 +31,12 @@ const RELIC_TOOLS = ['vein_breaker', 'world_feller', 'harvest_scythe'];
 const HIGH_GEAR = ['diamond_sword', 'diamond_pickaxe', 'diamond_chestplate', 'starmetal_sword', 'starmetal_pickaxe', 'starmetal_chestplate', 'giantbane_staff', 'meteor_rod'];
 const MYTHIC_WEAPONS = ['dawnbreaker_blade', 'astral_weaver_staff', 'starfall_bow', 'titan_crusher'];
 const ARCANE_ITEMS = ['arcane_staff', 'frost_scepter', 'storm_staff', 'ember_staff', 'void_staff', 'giantbane_staff', 'meteor_rod', 'astral_weaver_staff'];
+
+export const PARDON_MIN_LEVEL = 350;
+const ALL_OUTFITS = OUTFIT_LIST.map((o) => o.id);
+const RARE_PLUS_OUTFITS = OUTFIT_LIST.filter((o) => ['rare', 'epic', 'legendary', 'mythic'].includes(o.rarity)).map((o) => o.id);
+const LEGENDARY_PLUS_OUTFITS = OUTFIT_LIST.filter((o) => ['legendary', 'mythic'].includes(o.rarity)).map((o) => o.id);
+const ESSENCE_ITEMS = ['tide_pearl', 'ember_heart', 'frost_heart', 'gale_feather'];
 
 /**
  * Checks whether the player has ever held, currently carries, or recorded crafting any item in `ids`.
@@ -432,6 +439,144 @@ export const QUESTLINES = Object.freeze([
       },
     ],
   },
+  /**
+   * Tailoring & Enchanting Questline: Path of the Loom & Rune.
+   *
+   * How: Guides the player through gathering Moonwoven Silk, weaving Sunweave Bolts, collecting
+   * elemental essences (`tide_pearl`, `ember_heart`, `frost_heart`, `gale_feather`), inscribing
+   * gear/clothing enchantments, and crafting Legendary/Mythic clothing — rewarding specialty
+   * tailoring & rune materials at every milestone.
+   * Why: Directly connects clothing progression and enchantments to structured quests and clears.
+   * Benefits:
+   * - Gives players reliable quest milestones that unlock clothing tiers and pay out rare crafting materials.
+   */
+  {
+    id: 'artisan',
+    name: 'Path of the Loom & Rune',
+    colour: '#d98be0',
+    summary: 'Spin rare silks, claim elemental essences, inscribe runes, and weave Mythic clothing.',
+    steps: [
+      {
+        id: 'artisan_1',
+        title: 'First Stitch',
+        text: 'Gather Moonwoven Silk or craft any clothing outfit',
+        target: 1,
+        measure: (g, c) => hasAnyItem(g, ['silk_thread', ...ALL_OUTFITS], c, 'craft:outfit'),
+        reward: { xpLevels: 1.5, coins: 60, statPoints: 2, items: [['silk_thread', 3], ['rune_vellum', 1]] },
+      },
+      {
+        id: 'artisan_2',
+        title: 'Elemental Threads',
+        text: 'Obtain any elemental essence (Tideheart, Cinder Core, Permafrost Core, or Tempest Plume)',
+        target: 1,
+        measure: (g, c) => hasAnyItem(g, ESSENCE_ITEMS, c),
+        reward: { xpLevels: 2, coins: 160, skillPoints: 2, items: [['sunweave_cloth', 2]] },
+      },
+      {
+        id: 'artisan_3',
+        title: 'Rune & Needle',
+        text: 'Apply an enchantment to any gear/clothing or craft a Sunweave Bolt',
+        target: 1,
+        measure: (g, c) => ((c.enhance ?? 0) > 0 || hasAnyItem(g, ['sunweave_cloth'], c) ? 1 : 0),
+        reward: { xpLevels: 2.5, coins: 350, statPoints: 4, items: [['rune_vellum', 2], ['tide_pearl', 1], ['ember_heart', 1]] },
+      },
+      {
+        id: 'artisan_4',
+        title: 'Master Weaver',
+        text: 'Craft any Rare or higher outfit (Frostwarden, Duneveil, Wildwood, Ironroot, or greater)',
+        target: 1,
+        measure: (g, c) => hasAnyItem(g, RARE_PLUS_OUTFITS, c),
+        reward: { xpLevels: 3.5, coins: 1000, statPoints: 6, skillPoints: 3, items: [['astral_thread', 2], ['gale_feather', 2]] },
+      },
+      {
+        id: 'artisan_5',
+        title: 'Relic Enchanter',
+        text: 'Apply 2 enchantments or clear a Dungeon for Starlight Thread',
+        target: 1,
+        measure: (g, c) => ((c.enhance ?? 0) >= 2 || Object.values(g.dungeons?.clears ?? {}).some((n) => n > 0) ? 1 : 0),
+        reward: { xpLevels: 4.5, coins: 3000, statPoints: 10, skillPoints: 4, items: [['astral_thread', 3], ['rune_vellum', 3]] },
+      },
+      {
+        id: 'artisan_6',
+        title: 'Sovereign Regalia',
+        text: 'Craft any Legendary or Mythic outfit (Sunkeeper, Nightbloom, Worldheart, or Skyfire)',
+        target: 1,
+        measure: (g, c) => hasAnyItem(g, LEGENDARY_PLUS_OUTFITS, c),
+        reward: { xpLevels: 6, coins: 10000, statPoints: 18, skillPoints: 8, items: [['mythic_relic', 1], ['astral_thread', 4]] },
+      },
+    ],
+  },
+  /**
+   * Mythical Velaris Questline: Path of Absolute Pardon.
+   *
+   * How: Six escalating mythical trials hosted by Arch-Confessor Vaelen and High Arbiter Morvain
+   * inside the Great Exile Pardon City of Velaris. Each completed step awards one piece of the
+   * 6-piece **Sovereign's Absolution** mythical armor set (`absolution_sabatons` through
+   * `absolution_helm`).
+   * Why: Gives players a memorable, rewarding mythical quest arc rooted in Velaris that culminates
+   * in permanent Bounty Immunity (`bountyImmune: 1`) while wearing the complete 6-piece set.
+   * Benefits:
+   * - Integrates seamlessly with Velaris's NPCs, Exile Ransom, 100-hunter ladder, and The Twelve.
+   * - Claimable both at Arch-Confessor Vaelen's Gothic Sanctuary Shrine and in Journal → Paths.
+   */
+  {
+    id: 'pardon',
+    name: 'Path of Absolute Pardon',
+    colour: '#e63950',
+    minLevel: PARDON_MIN_LEVEL,
+    clueGated: true,
+    summary: `Requires Lv ${PARDON_MIN_LEVEL}+. Complete the Mythical Trials of Velaris to forge the 6-piece Sovereign's Absolution armor and gain eternal immunity to bounties.`,
+    steps: [
+      {
+        id: 'pardon_1',
+        title: 'Pilgrimage to Velaris',
+        text: 'Stand in the Great Exile Pardon City of Velaris and heed Arch-Confessor Vaelen\'s first decree',
+        target: 1,
+        measure: (g, c) => ((g.progress?.level ?? 1) >= PARDON_MIN_LEVEL && ((c['talk:exile_questgiver'] ?? 0) > 0 || (c['talk:exile_broker'] ?? 0) > 0 || g.law?.inVelarisSanctuary) ? 1 : 0),
+        reward: { xpLevels: 2, coins: 300, statPoints: 4, items: [['absolution_sabatons', 1]] },
+      },
+      {
+        id: 'pardon_2',
+        title: 'Voices of the Sanctuary',
+        text: 'Speak with 4 citizens, merchants, or wardens inside the City of Velaris to learn the Charter of Absolution',
+        target: 4,
+        measure: (g, c) => c['velaris:voices'] ?? 0,
+        reward: { xpLevels: 2.5, coins: 600, statPoints: 4, skillPoints: 2, items: [['absolution_vambraces', 1]] },
+      },
+      {
+        id: 'pardon_3',
+        title: 'Trial of the Hunted',
+        text: 'Defeat 3 Bounty Hunters or Mercenaries, or seal an Exile Ransom at Velaris',
+        target: 1,
+        measure: (g, c) => ((g.mercenaries?.kills ?? 0) >= 3 || (c['velaris:ransom'] ?? 0) > 0 ? 1 : 0),
+        reward: { xpLevels: 3, coins: 1500, statPoints: 6, skillPoints: 2, items: [['absolution_greaves', 1]] },
+      },
+      {
+        id: 'pardon_4',
+        title: 'Bane of the Realm\'s Terrors',
+        text: 'Defeat 2 Legendary-tier or stronger creatures across Emberglade',
+        target: 2,
+        measure: (g, c) => c['slay:legendary'] ?? 0,
+        reward: { xpLevels: 4, coins: 3500, statPoints: 8, skillPoints: 3, items: [['absolution_pauldrons', 1]] },
+      },
+      {
+        id: 'pardon_5',
+        title: 'Seal of the Twelve',
+        text: 'Claim 2 Seals from the Twelve Mythical Guardians or slay an Abomination',
+        target: 2,
+        measure: (g, c) => Math.max(g.twelve?.taken?.length ?? 0, (c['slay:abomination'] ?? 0) * 2),
+        reward: { xpLevels: 5, coins: 7500, statPoints: 10, skillPoints: 4, items: [['absolution_cuirass', 1]] },
+      },
+      {
+        id: 'pardon_6',
+        title: 'The Unbound Decree',
+        text: 'Stand inside the Great Exile Pardon City of Velaris to claim the Sovereign\'s Absolution Crown-Helm',
+        target: 1,
+        measure: (g, c) => (g.law?.inVelarisSanctuary || (c['talk:exile_questgiver'] ?? 0) > 0 || (c['talk:exile_broker'] ?? 0) > 0 ? 1 : 0),
+        reward: { xpLevels: 6, coins: 15000, statPoints: 15, skillPoints: 6, items: [['absolution_helm', 1]] },
+      },
+    ],
+  },
 ]);
 
 export const QUESTLINE_BY_ID = Object.freeze(Object.fromEntries(QUESTLINES.map((q) => [q.id, q])));
@@ -456,6 +601,9 @@ export function rewardSummary(reward) {
   if (reward.skillPoints) parts.push(`+${reward.skillPoints} skill pts`);
   if (reward.art && NODE[reward.art]) parts.push(`Skill: ${NODE[reward.art].name}`);
   if (reward.title && TITLES[reward.title]) parts.push(`Title: ${TITLES[reward.title].name}`);
+  if (reward.items?.length) {
+    for (const [id, n] of reward.items) if (ITEMS[id]) parts.push(`+${n} ${ITEMS[id].name}`);
+  }
   return parts.join(' · ');
 }
 
@@ -506,6 +654,42 @@ export class Questlines {
   }
 
   /**
+   * Checks whether the player meets the minimum level requirement for questline `id`.
+   *
+   * @param {string} id - Questline id.
+   * @returns {boolean} True when player level >= `minLevel` (or no `minLevel` exists).
+   */
+  hasMinLevel(id) {
+    const q = QUESTLINE_BY_ID[id];
+    if (!q?.minLevel) return true;
+    return (this.game?.progress?.level ?? 1) >= q.minLevel;
+  }
+
+  /**
+   * Checks whether questline `id` has been unlocked/acquired by the player.
+   *
+   * How: Regular paths are always unlocked; clue-gated mythical paths (`pardon`) remain hidden
+   * until the player reaches `PARDON_MIN_LEVEL` (350) AND receives the first clue from Velaris
+   * (`pardon:unlocked`, `talk:exile_questgiver`, `talk:exile_broker`, or already progressed `stage > 0`).
+   * Why: Prevents endgame mythical questlines from cluttering the HUD or spoiling steps early.
+   * Benefits:
+   * - Single source of truth used by `pardonHudLine()`, `journalRows()`, `progressOf()`, and `openVelarisQuest()`.
+   *
+   * @param {string} id - Questline id.
+   * @returns {boolean} True when unlocked and visible on HUD/Journal.
+   */
+  isUnlocked(id) {
+    const q = QUESTLINE_BY_ID[id];
+    if (!q) return false;
+    if (!q.clueGated && !q.minLevel) return true;
+    if ((this.stage[id] ?? 0) > 0) return true;
+    const hasClue = (this.counts['pardon:unlocked'] ?? 0) > 0
+      || (this.counts['talk:exile_questgiver'] ?? 0) > 0
+      || (this.counts['talk:exile_broker'] ?? 0) > 0;
+    return this.hasMinLevel(id) && hasClue;
+  }
+
+  /**
    * Returns the current active step of questline `id`, or `null` if all 6 steps are complete.
    *
    * @param {string} id - Questline id.
@@ -526,6 +710,7 @@ export class Questlines {
   progressOf(id) {
     const step = this.currentStep(id);
     if (!step) return [1, 1];
+    if (!this.isUnlocked(id)) return [0, step.target];
     const done = Math.max(0, Math.min(step.target, Math.floor(step.measure(this.game, this.counts))));
     return [done, step.target];
   }
@@ -557,12 +742,27 @@ export class Questlines {
     if (
       key === 'talk:elder'
       || key === 'talk:guildmaster'
+      || key === 'talk:exile_broker'
+      || key === 'talk:exile_questgiver'
+      || key === 'pardon:unlocked'
+      || key === 'velaris:voices'
+      || key === 'velaris:ransom'
       || key === 'command:recruit_npc'
       || key === 'command:npc_order'
       || key === 'command:recruit_ally'
       || key === 'command:ally_order'
     ) {
+      const wasUnlocked = (key === 'talk:exile_broker' || key === 'talk:exile_questgiver' || key === 'pardon:unlocked')
+        ? this.isUnlocked('pardon')
+        : true;
       this.counts[key] = (this.counts[key] ?? 0) + n;
+      if ((key === 'talk:exile_broker' || key === 'talk:exile_questgiver') && this.hasMinLevel('pardon')) {
+        this.counts['pardon:unlocked'] = Math.max(1, this.counts['pardon:unlocked'] ?? 0);
+      }
+      if (!wasUnlocked && this.isUnlocked('pardon')) {
+        this.game.toast('Mythical Quest Acquired: Path of Absolute Pardon — Tracked on your HUD!');
+        this.game.emit('questlines', { state: 'unlocked', id: 'pardon' });
+      }
     }
     if (key.startsWith('craft:')) {
       const id = key.slice(6);
@@ -570,6 +770,7 @@ export class Questlines {
       if (RELIC_TOOLS.includes(id)) this.counts['craft:relic_tool'] = (this.counts['craft:relic_tool'] ?? 0) + n;
       if (HIGH_GEAR.includes(id)) this.counts['craft:high_gear'] = (this.counts['craft:high_gear'] ?? 0) + n;
       if (MYTHIC_WEAPONS.includes(id)) this.counts['craft:mythic_weapon'] = (this.counts['craft:mythic_weapon'] ?? 0) + n;
+      if (ALL_OUTFITS.includes(id)) this.counts['craft:outfit'] = (this.counts['craft:outfit'] ?? 0) + n;
     }
     this.check();
   }
@@ -611,6 +812,7 @@ export class Questlines {
    * @returns {boolean} True when claimable.
    */
   ready(id) {
+    if (!this.isUnlocked(id)) return false;
     const step = this.currentStep(id);
     if (!step) return false;
     const [done, target] = this.progressOf(id);
@@ -713,6 +915,7 @@ export class Questlines {
     const g = this.game, r = step.reward ?? {};
     this.stage[path.id] = (this.stage[path.id] ?? 0) + 1;
     if (r.coins) g.give('coin', r.coins);
+    if (r.items?.length) for (const [id, n] of r.items) if (ITEMS[id]) g.give(id, n);
     if (r.statPoints) g.progress.addBonusStats(r.statPoints);
     if (r.skillPoints) g.progress.addBonusSkills(r.skillPoints);
     if (r.art && NODE[r.art]) {
@@ -725,6 +928,7 @@ export class Questlines {
       // Auto-equip story authority titles (Hero, King, Savior) if space is available so commands activate immediately
       if (TITLES[r.title].authority) g.titles.equip(r.title);
     }
+    if (r.item && ITEMS[r.item]) g.give(r.item, 1);
     if (r.xpLevels) {
       const xp = Math.round(xpToNext(g.progress.level) * r.xpLevels);
       g.gainXp(xp);
@@ -732,20 +936,52 @@ export class Questlines {
     checkTitleUnlocks(g);
     const text = `${path.name}: ${step.title} claimed! (${rewardSummary(r)})`;
     g.toast(text);
+    if (path.clueGated) {
+      const nextStep = path.steps[this.stage[path.id]];
+      if (nextStep) {
+        g.toast(`Next clue uncovered (${this.stage[path.id] + 1}/${path.steps.length}): ${nextStep.title} — ${nextStep.text}`);
+      }
+    }
     g.emit('progress');
     g.emit('inv');
   }
 
   /**
-   * Returns the concise HUD tracker row for the currently pinned progression path (or any path with
-   * a ready-to-claim reward), or `null` if all five paths are complete.
+   * Returns the dedicated HUD tracker row for the Velaris Mythical Questline (**Path of Absolute
+   * Pardon**) as soon as it has been acquired at Lv 350+, so it always appears on the HUD
+   * immediately upon unlocking without waiting for manual pinning.
+   *
+   * @returns {{ who: string, what: string, state: string, id: string, ready: boolean }|null}
+   */
+  pardonHudLine() {
+    if (!this.isUnlocked('pardon')) return null;
+    const q = QUESTLINE_BY_ID.pardon;
+    const step = this.currentStep('pardon');
+    if (!q || !step) return null;
+    const [done, target] = this.progressOf('pardon');
+    const idx = this.stage.pardon + 1;
+    const isReady = done >= target;
+    return {
+      id: 'path:pardon',
+      who: `✦ ${q.name} · ${idx}/${q.steps.length}`,
+      what: step.text,
+      state: isReady ? '★ Click to claim' : target > 1 ? `${done}/${target}` : 'in progress',
+      ready: isReady,
+    };
+  }
+
+  /**
+   * Returns the concise HUD tracker row for the currently pinned regular progression path (or any
+   * unlocked path with a ready-to-claim reward), excluding `'pardon'` when `pardonHudLine()` is active.
    *
    * @returns {{ who: string, what: string, state: string, id: string }|null} HUD row data.
    */
   hudLine() {
-    const q = (this.ready(this.pinned) ? QUESTLINE_BY_ID[this.pinned] : QUESTLINES.find((p) => this.ready(p.id)))
-      ?? QUESTLINE_BY_ID[this.pinned]
-      ?? QUESTLINES.find((p) => this.currentStep(p.id));
+    const pool = QUESTLINES.filter((q) => !q.clueGated && this.isUnlocked(q.id));
+    const pinned = QUESTLINE_BY_ID[this.pinned];
+    const q = (pinned && !pinned.clueGated && this.ready(pinned.id) ? pinned : pool.find((p) => this.ready(p.id)))
+      ?? (pinned && !pinned.clueGated ? pinned : null)
+      ?? pool.find((p) => this.currentStep(p.id));
     if (!q) return null;
     const step = this.currentStep(q.id);
     if (!step) return null;
@@ -762,13 +998,16 @@ export class Questlines {
   }
 
   /**
-   * Returns rich view data for all five questlines for the Journal "Paths" tab.
+   * Returns rich view data for all questlines for the Journal "Paths" tab and Velaris Quest dialog,
+   * hiding clue-gated questlines until unlocked and hiding future trials until the previous clue
+   * has been completed.
    *
-   * @returns {Array<Object>} Structured questline summaries with step states, claim readiness, and reward descriptions.
+   * @returns {Array<Object>} Structured questline summaries with step states, clue visibility, and rewards.
    */
   journalRows() {
     return QUESTLINES.map((q) => {
       const stage = this.stage[q.id] ?? 0;
+      const unlocked = this.isUnlocked(q.id);
       const done = stage >= q.steps.length;
       const [curDone, curTarget] = this.progressOf(q.id);
       const canClaim = this.ready(q.id);
@@ -777,19 +1016,27 @@ export class Questlines {
         name: q.name,
         colour: q.colour,
         summary: q.summary,
+        minLevel: q.minLevel ?? null,
+        clueGated: !!q.clueGated,
+        unlocked,
+        hidden: !unlocked,
         pinned: this.pinned === q.id,
         canClaim,
         stage,
         total: q.steps.length,
         done,
-        steps: q.steps.map((s, i) => ({
-          id: s.id,
-          title: s.title,
-          text: s.text,
-          state: i < stage ? 'done' : i === stage ? (canClaim ? 'ready' : 'active') : 'locked',
-          progress: i < stage ? [s.target, s.target] : i === stage ? [curDone, curTarget] : [0, s.target],
-          rewardText: rewardSummary(s.reward),
-        })),
+        steps: q.steps.map((s, i) => {
+          const stepHidden = !!q.clueGated && (!unlocked || i > stage);
+          return {
+            id: s.id,
+            title: stepHidden ? '??? — Undiscovered Clue' : s.title,
+            text: stepHidden ? 'Complete the previous trial to uncover the next clue from Velaris.' : s.text,
+            hidden: stepHidden,
+            state: i < stage ? 'done' : i === stage ? (canClaim ? 'ready' : unlocked ? 'active' : 'locked') : 'locked',
+            progress: i < stage ? [s.target, s.target] : i === stage && unlocked ? [curDone, curTarget] : [0, s.target],
+            rewardText: stepHidden ? '???' : rewardSummary(s.reward),
+          };
+        }),
       };
     });
   }

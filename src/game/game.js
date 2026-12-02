@@ -1,10 +1,11 @@
 import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
-import { ENHANCEMENTS, LOOT, fits } from './enhance.js';
+import { ENHANCEMENTS, LOOT, fits, enhancementEffects } from './enhance.js';
+import { isQuestUnlocked, unlockRuleOf } from './unlocks.js';
 import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH } from './progress.js';
 import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS } from './actives.js';
 // Passive Fear Aura: lower-level monsters stop spawning near a levelled player and flee; proud Uniques may defy it (fear.js)
-import { FearAura } from './fear.js';
+import { FearAura, FEAR_FLEE, wildSpawnLevel, scaleEnemyToLevel } from './fear.js';
 import { Guild, RANKS as GUILD_RANKS, rankIndex as guildRankIndex } from './guild.js';
 import { Dungeons } from './dungeons.js';
 import { Quests, bearing } from './quests.js';
@@ -21,8 +22,9 @@ import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bla
 import { DIFFICULTIES, rulesFor } from './rules.js';
 import { CLASS_POINTS, classOf } from './classes.js';
 import { normalizeCharacter } from './looks.js';
-import { outfitOf, unlockedOutfits, outfitBonus } from './outfits.js';
+import { outfitOf, unlockedOutfits, outfitBonus, outfitEffects } from './outfits.js';
 import { RANK_SET, TIER_SET, unlockedRankArmor, rollTierArmorDrop } from './armour.js';
+import { isQuestWeaponUnlocked, rollCreatureWeaponDrop, rollNpcWeaponDrop } from './weapons.js';
 import { SETS, setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers, ROLES } from './villagers.js';
@@ -30,7 +32,7 @@ import { Law, TOWERS_AT } from './law.js';
 import { Mercenaries, damageMultiplier } from './mercenaries.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf, tierName } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf, tierName, mightAt } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE } from '../world/worldgen.js';
 import { hash2 } from '../core/noise.js';
@@ -53,9 +55,11 @@ import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
 import { campFor, campAtSpot, friendlyGround, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { planExileCity, exileCityAtSpot, inExileSanctuary } from '../world/exile-city.js';
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
-import { planFixedDungeons } from '../world/dungeons.js';
+import { planFixedDungeons, DUNGEON_LAYOUT_VERSION } from '../world/dungeons.js';
+import { planFortresses, FORTRESS_LAYOUT_VERSION } from '../world/fortresses.js';
 import { Twelve } from './twelve.js';
 import { Questlines } from './questlines.js';
+import { WorldStory } from './world-story.js';
 import { regionXpScale } from '../world/regions.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
 import { Titles, checkTitleUnlocks } from './titles.js';
@@ -85,8 +89,20 @@ const JUMP_SPEED = 6.2; // about 0.95 units high: clears a 0.5 step comfortably
 const GRAVITY = 20;
 const FALL_SAFE = 11.5; // landing speed (about a two-storey drop) below which a fall does no harm
 const GLIDE_FALL = 1.2; // units per second a glider sinks
-export const SOAR_RISE = 6; // units per second a flier climbs or sinks on their own wings (a full rank set of S or above)
+export const SOAR_RISE = 6; // units per second a flier climbs on their own wings (a full rank set of S or above or soaring clothing)
+export const SOAR_DIVE = 10; // faster downward plunge when sinking to slam the ground
 export const SOAR_HEIGHT = 64; // the highest they go above the ground or water beneath
+export const SOAR_IMPACT = Object.freeze({
+  takeoffRadius: 2.8,
+  takeoffDepth: 1.5,
+  landRadius: 3.4,
+  maxLandRadius: 4.6,
+  landDepth: 2.5,
+  takeoffDamage: 12,
+  landDamage: 16,
+  heightDamage: 1.15,
+  attackExtraRadius: 1.2,
+});
 const FLOAT_SINK = 0.95; // how far below the surface a swimmer's feet hang
 const BANK_LIP = 1.45; // bank height you can climb out of the water onto
 const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under water
@@ -273,7 +289,10 @@ export class Game {
     // who the player is in this world: null for a world from before characters were made
     this.character = normalizeCharacter(made?.character);
     this.wardrobe = unlockedOutfits(save?.wardrobe);
-    this.outfit = outfitBonus(save?.outfit) ? { id: save.outfit.id, n: 1 } : null;
+    const savedOutfit = outfitBonus(save?.outfit) ? save.outfit : null;
+    this.outfit = savedOutfit
+      ? { id: savedOutfit.id, n: 1, ...(savedOutfit.e && fits(savedOutfit.e, ITEMS[savedOutfit.id]) ? { e: savedOutfit.e } : {}) }
+      : null;
     if (this.outfit) this.wardrobe.add(this.outfit.id);
     if (this.character?.look.outfit && !this.wardrobe.has(this.character.look.outfit)) this.character.look.outfit = null;
     const startClass = save ? null : classOf(this.character?.cls);
@@ -389,8 +408,9 @@ export class Game {
     this.story = new Story(this, made?.mode, save?.story);
     // the Twelve's sites: where the save kept them, else planned from the seed (clear of the great creatures)
     this.gen.setTwelve(sitesFor(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, TWELVE_CLEAR.territories).length, save?.twelve?.sites));
-    // the 4 Known Dungeons + 12 Calamity Dungeons (Lv 100+): planned from the seed or restored from save
-    this.gen.setFixedDungeons(planFixedDungeons(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, 80).length, save?.dungeons?.sites));
+    // the 4 Known Dungeons + 12 Calamity Dungeons (Lv 100+): spread across all continents (re-spreads pre-v2 cramped saves)
+    const savedDungeonSites = save?.dungeons?.layoutVersion >= DUNGEON_LAYOUT_VERSION ? save.dungeons.sites : null;
+    this.gen.setFixedDungeons(planFixedDungeons(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, 80).length, savedDungeonSites));
     // keep every land boss field (grid territories and Twelve sites) clear of trees, stones, and wild clutter
     this.gen.setArenaLookup((x, z) => this.territories.arenaAt(x, z));
     // carve deep ocean basins beneath sea boss territories and sea Twelve sites so their full meshes fit underwater
@@ -439,8 +459,12 @@ export class Game {
     this.gen.setExileCity(Number.isInteger(exileSpot?.x) && Number.isInteger(exileSpot?.z)
       ? exileCityAtSpot(this.gen, exileSpot.x, exileSpot.z)
       : planExileCity(this.gen, this.player.spawn));
+    // 48 Continental 3D Fortresses scattered across all 12 regions & compass sectors
+    const savedFortressSites = save?.fortressLayoutVersion >= FORTRESS_LAYOUT_VERSION ? save.fortresses : null;
+    this.gen.setFortresses(planFortresses(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, 70).length, savedFortressSites));
     this.mercenaries = new Mercenaries(this, save?.mercenaries); // roaming mercenaries & Guild Enforcers hunting outlaws
     this.command = new CommandSystem(this, save?.command); // King NPC retinue & Hero Mercenary/Adventurer warband commands
+    this.worldStory = new WorldStory(this, save?.worldStory); // 180 World & Mercenary Story Quests connected to Hesper
     this.revealAround(this.player.x, this.player.z, 2);
     if (this.gen.camp) this.revealAround(this.gen.camp.x, this.gen.camp.z, 1);
     // A world saved under an older shape of the land may now have its player out at sea or inside a
@@ -748,7 +772,11 @@ export class Game {
       seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
-      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(), mercenaries: this.mercenaries.toJSON(), command: this.command.toJSON(),
+      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(),
+      fortressLayoutVersion: FORTRESS_LAYOUT_VERSION,
+      fortresses: this.gen.fortresses ? [...this.gen.fortresses.values()].map((f) => ({ key: f.key, x: f.x, z: f.z, h: f.h })) : undefined,
+      worldStory: this.worldStory.toJSON(),
+      disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(), mercenaries: this.mercenaries.toJSON(), command: this.command.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
       explored: [...this.explored],
       journal: { seen: [...this.journal.seen], slain: this.journal.slain, items: [...this.journal.items], places: [...this.journal.places] },
@@ -1551,12 +1579,52 @@ export class Game {
   // On land this is the highest surface at or just below `y`: the ground, a built floor on an upper
   // storey, or the slope of a staircase. So someone upstairs stays upstairs, and someone walking
   // underneath stays on the ground.
+  /**
+   * Determines whether the player can currently stand and walk on the surface of water tile `t`.
+   *
+   * How: Checks that `t.water` is set, the player has a `waterWalk` clothing/enchantment effect,
+   * is not standing on rock above the tile, is not intentionally submerging (`underWaterWalkBypass`),
+   * is near or above the float height (`t.h - FLOAT_SINK - 0.05`), and (for boiling volcanic seas)
+   * also holds `boilingWalk` or `fireWalk`.
+   * Why: Powers Water Walking for Tidecaller/Reedwalker/Frostwarden/Worldheart/Skyfire outfits and
+   * the `waterstrider` enchantment while still allowing deep divers to hold Dive (`sprint`) to swim below.
+   * Benefits:
+   * - Smooth surface walking from beaches and ships straight onto oceans, rivers, and ponds.
+   * - Clean dive bypass so underwater pearl/kelp gathering still works effortlessly.
+   *
+   * @param {Object|null} t - World tile under or ahead of the player.
+   * @param {number} [y=this.player.y] - Vertical coordinate being tested.
+   * @returns {boolean} True when the water surface behaves as solid footing.
+   */
+  waterWalkingAt(t, y = this.player.y) {
+    if (!t?.water || !this.hasEffect('waterWalk') || this.underWaterWalkBypass) return false;
+    if (this.aloft(t, y) || y < t.h - FLOAT_SINK - 0.05) return false;
+    return !t.boiling || this.hasEffect('boilingWalk') || this.hasEffect('fireWalk');
+  }
+
+  /** @returns {boolean} True while actively striding atop a water surface. */
+  get waterWalking() {
+    if (this.player.riding || this.soaring) return false;
+    const p = this.player, t = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+    return this.waterWalkingAt(t, p.y) && p.y <= t.h + STEP_LIP + 0.05;
+  }
+
+  /** @returns {boolean} True while actively striding across molten lava with `fireWalk`. */
+  get fireWalking() {
+    if (this.player.riding || this.soaring || !this.hasEffect('fireWalk')) return false;
+    const p = this.player, t = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+    return !!(t?.lava && p.y <= t.h + STEP_LIP + 0.05);
+  }
+
   standY(x, z, y = this.player.y) {
     const tx = Math.floor(x), tz = Math.floor(z), t = this.gen.tile(tx, tz);
     const lip = y + STEP_LIP + 0.02;
     // rock above the tile (an arch, a cave roof, an overhang) can be stood on like any other surface
     const rock = slabTopBelow(t, lip);
-    if (t.water) return Math.max(rock, t.h - t.bed > SWIM_DEPTH ? t.h - FLOAT_SINK : t.bed);
+    if (t.water) {
+      if (this.waterWalkingAt(t, y)) return Math.max(rock, t.h);
+      return Math.max(rock, t.h - t.bed > SWIM_DEPTH ? t.h - FLOAT_SINK : t.bed);
+    }
     // in a hollow dug under the surface, the hollow's floor is the ground
     if (t.hollows && lip < t.h) {
       const floor = surfaceBelow(t, lip);
@@ -1690,17 +1758,17 @@ export class Game {
   // Does something on any level of this tile satisfy `test`?
   anyStorey(x, z, test, y = null) { return this.objectsAt(x, z, y).some(test); }
 
-  // riding a vehicle keeps you out of the water, and so does standing on rock that spans it
+  // riding a vehicle keeps you out of the water, and so does standing on rock that spans it or water-walking
   get inWater() {
     const t = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
-    return !this.player.riding && !this.soaring && t.water && !this.aloft(t);
+    return !this.player.riding && !this.soaring && t.water && !this.aloft(t) && !this.waterWalkingAt(t, this.player.y);
   }
   get swimming() {
-    return !this.player.riding && !this.soaring && this.deepAt(this.player.x, this.player.z) && !this.aloft(this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z)));
+    const t = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
+    return !this.player.riding && !this.soaring && this.deepAt(this.player.x, this.player.z) && !this.aloft(t) && !this.waterWalkingAt(t, this.player.y);
   }
-  // A full rank set of S or above is worn (see sets.js), and the player is on their own feet. Flying
-  // that way is `soaring` (set in physics); `flying` is riding an aircraft.
-  get canSoar() { return !!this.setPassive.fly && !this.vehicle; }
+  // A full rank set of S or above (or Skyfire Sovereign clothing) is worn, and the player is on their own feet.
+  get canSoar() { return !!(this.setPassive.fly || this.hasEffect('soar')) && !this.vehicle; }
   // head under the surface
   get submerged() { return this.swimming && this.player.y < this.waterAt(this.player.x, this.player.z) - FLOAT_SINK - 0.35; }
 
@@ -1850,25 +1918,45 @@ export class Game {
       p.vy = 0;
       return;
     }
-    // Soaring: with a full rank set of S or above, pressing jump again in the air takes off. Jump then
-    // climbs and the sprint key sinks; coming down onto ground or water, or losing the set, ends it.
-    if (this.soaring && !this.canSoar) this.soaring = false;
-    else if (!this.soaring && pressed && this.canSoar && !this.swimming && p.y > this.standY(p.x, p.z) + STEP_LIP) {
+    // Soaring: with a full rank set of S or above (or Skyfire Sovereign clothing), pressing jump again in the air boots up
+    // with an explosive takeoff dent/shockwave. Jump climbs and Dive plunges swiftly; slamming onto ground or water
+    // carves a wide impact dent and blasts nearby foes.
+    if (this.soaring && !this.canSoar) {
+      this.soaring = false;
+      this.soarPeak = null;
+    } else if (!this.soaring && pressed && this.canSoar && !this.swimming && p.y > this.standY(p.x, p.z) + STEP_LIP) {
       this.soaring = true;
+      this.soarPeak = p.y;
       this.record('soar');
+      this.soarImpact('takeoff', Math.max(0.5, p.y - this.standY(p.x, p.z)));
     }
     if (this.soaring) {
       const under = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
       const floor = Math.max(this.standY(p.x, p.z), under.water && !this.aloft(under) ? this.waterAt(p.x, p.z) : -Infinity);
       p.vy = 0;
-      p.y = Math.min(floor + SOAR_HEIGHT, p.y + (jump ? SOAR_RISE : dive ? -SOAR_RISE : 0) * dt);
+      p.y = Math.min(floor + SOAR_HEIGHT, p.y + (jump ? SOAR_RISE : dive ? -SOAR_DIVE : 0) * dt);
+      this.soarPeak = Math.max(this.soarPeak ?? p.y, p.y);
       // rock overhead stops a climb, as it stops a jump
       const roof = ceilingAbove(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), p.y + STEP_LIP + 0.02) - PLAYER_HEIGHT;
       if (p.y > roof) p.y = Math.max(floor, roof);
       if (p.y <= floor) {
-        p.y = floor;
+        const dropHeight = Math.max(0, (this.soarPeak ?? floor) - floor);
         this.soaring = false;
+        this.soarPeak = null;
+        this.soarImpact('land', dropHeight);
+        const landedFloor = Math.max(this.standY(p.x, p.z), under.water && !this.aloft(under) ? this.waterAt(p.x, p.z) : -Infinity);
+        p.y = landedFloor;
       }
+      return;
+    }
+    const surfHere = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+    if (this.underWaterWalkBypass && (!surfHere?.water || p.y >= surfHere.h - 0.25)) {
+      this.underWaterWalkBypass = false;
+    }
+    if (dive && this.waterWalking && this.deepAt(p.x, p.z)) {
+      this.underWaterWalkBypass = true;
+      p.y = surfHere.h - FLOAT_SINK - 0.35;
+      p.vy = -1.2;
       return;
     }
     if (this.swimming) {
@@ -1909,7 +1997,7 @@ export class Game {
     const g = this.standY(p.x, p.z);
     // a long drop hurts: two storeys is safe, more costs a heart or so, and a cliff can cost four
     const land = () => {
-      if (p.vy < -FALL_SAFE && !this.inWater) this.hurt(Math.min(4, (-p.vy - FALL_SAFE) * 0.5) * this.heart * (1 - this.mod('fall')));
+      if (p.vy < -FALL_SAFE && !this.inWater) this.hurt(Math.min(4, (-p.vy - FALL_SAFE) * 0.5) * this.heart * Math.max(0, 1 - this.mod('fall') - this.effectValue('fall')));
       p.y = g;
       p.vy = 0;
     };
@@ -1918,11 +2006,11 @@ export class Game {
     if (p.y <= g + STEP_LIP && p.vy <= 0) {
       const standing = p.y <= g + 1e-4 || p.vy === 0; // a jump starts from the ground or a slope, not from the end of a fall
       land();
-      if (jump && standing && !this.swimming) p.vy = JUMP_SPEED;
+      if (jump && standing && !this.swimming) p.vy = JUMP_SPEED * (1 + this.effectValue('jumpBoost'));
     } else {
       p.vy -= GRAVITY * dt;
-      // a glider held in the hand turns a fall into a long, slow descent
-      this.gliding = jump && p.vy < 0 && !!(this.held && ITEMS[this.held.id].glide);
+      // a glider held in the hand (or Wind Glide / Soar outfit) turns a fall into a long, slow descent
+      this.gliding = jump && p.vy < 0 && (!!(this.held && ITEMS[this.held.id].glide) || this.hasEffect('glide') || this.hasEffect('soar'));
       if (this.gliding) p.vy = Math.max(p.vy, -GLIDE_FALL);
       // coming down onto the ground within this step is the landing: the fall ends here, so it
       // cannot carry on into the next step when the ground drops again
@@ -2010,12 +2098,53 @@ export class Game {
 
   // What drops come to this time, as [[item, n], ...]. drops: [item, min, max] or [item, min, max, chance].
   rollDrops(drops) {
-    const bonus = Math.random() < this.mod('gather') ? 1 : 0; // Bountiful: one extra of the first thing
+    const bonus = Math.random() < this.mod('gather') + this.effectValue('gather') ? 1 : 0; // Bountiful / Forager: one extra of the first thing
     const out = [];
     drops.forEach(([id, min, max, chance = 1], i) => {
       if (Math.random() < chance) out.push([id, rand(min, max) + (i === 0 ? bonus : 0)]);
     });
     return out;
+  }
+
+  /**
+   * Aggregates active gameplay effects across the physically worn outfit (`this.outfit`)
+   * and all inscribed outfit/armor enchantments.
+   *
+   * How: Merges boolean flags with logical OR (`||`) and numeric modifiers by summing across
+   * `outfitEffects(this.outfit)`, `enhancementEffects(this.outfit)`, and each slot of `this.armor.slots`.
+   * Why: Gives clothing and specialty wearable runes (`waterWalk`, `fireWalk`, `boilingWalk`, `light`,
+   * `frostShield`, `heatShield`, `chillAura`, `dodge`, `regen`, `speed`, `swimSpeed`, `breath`, etc.)
+   * one unified lookup source without conflating cosmetic `character.look.outfit` with worn stats.
+   * Benefits:
+   * - Single source of truth used by movement, combat, hazard immunity, and 3D visual effects.
+   * - Zero allocations needed by callers using `hasEffect()` or `effectValue()`.
+   *
+   * @returns {Record<string, number|boolean>} Combined active effects map.
+   */
+  get activeEffects() {
+    const total = {};
+    const merge = (fx) => {
+      if (!fx) return;
+      for (const [k, v] of Object.entries(fx)) {
+        if (typeof v === 'boolean') total[k] = total[k] || v;
+        else if (typeof v === 'number') total[k] = (total[k] ?? 0) + v;
+      }
+    };
+    merge(outfitEffects(this.outfit));
+    merge(enhancementEffects(this.outfit));
+    for (const s of this.armor.slots) merge(enhancementEffects(s));
+    return total;
+  }
+
+  /** @param {string} key @returns {number} Numeric bonus for effect `key`. */
+  effectValue(key) {
+    const v = this.activeEffects[key];
+    return typeof v === 'number' ? v : 0;
+  }
+
+  /** @param {string} key @returns {boolean} Whether effect `key` is active. */
+  hasEffect(key) {
+    return !!this.activeEffects[key];
   }
 
   // What worn gear adds, and the stats everything else is worked out from: permanent points plus gear.
@@ -2051,18 +2180,18 @@ export class Game {
   // A tenth of max health: the HUD's health bar is ten of these, and falls, drowning, the weather,
   // hunger and healing all count in them, so they matter as much at level 900 as at level 1.
   get heart() { return this.maxHealth / 10; }
-  get needsScale() { return Math.max(0.2, 1 - this.effectiveStats.hardiness * 0.02 - (this.setPassive.needs ?? 0) - this.mod('needs')); }
+  get needsScale() { return Math.max(0.2, 1 - this.effectiveStats.hardiness * 0.02 - (this.setPassive.needs ?? 0) - this.mod('needs') - this.effectValue('needs')); }
   get damageScale() { return this.strengthScale * (1 + this.damageBonus()); }
   // Strength's part in a blow: four in a hundred more for every point.
   get strengthScale() { return 1 + this.effectiveStats.strength * 0.04; }
   // Every "+X% damage" a character has goes into one pool, added together rather than multiplied on
-  // one another: the tree's and the buffs' damage, Berserker's fury, a worn set's, and the melee or
+  // one another: the tree's and the buffs' damage, Berserker's fury, a worn set's, outfit damage, and the melee or
   // ranged bonus for a blow of that kind. Strength, the weapon, a creature's weakness, what counts
   // against great creatures and critical hits still multiply. kind: 'melee', 'ranged' or null.
   damageBonus(kind = null) {
     const fury = this.mod('fury') ? Math.max(0, 1 - this.player.health / this.maxHealth) * 0.5 : 0; // Berserker
     const own = kind === 'melee' ? this.mod('melee') : kind === 'ranged' ? this.mod('ranged') : 0;
-    return this.mod('damage') + fury + (this.setPassive.damage ?? 0) + own;
+    return this.mod('damage') + fury + (this.setPassive.damage ?? 0) + this.effectValue('damage') + own;
   }
   get speedScale() { return 1 + this.effectiveStats.agility * 0.01 + this.mod('speed'); }
   get critChance() { return limitMod('crit', this.effectiveStats.precision * 0.0025 + this.mod('crit'), this.progress.lifted); }
@@ -2070,7 +2199,7 @@ export class Game {
   // everything that strengthens a blow, and Spirit and skill power on top.
   get skillPower() {
     const def = this.held ? ITEMS[this.held.id] : null, edge = this.held?.e;
-    const base = Math.max(8, (def?.weapon ?? def?.magic?.damage ?? 0) + (edge === 'ember' ? 2 : edge === 'heavy' ? 1 : 0));
+    const base = Math.max(8, (def?.weapon ?? def?.magic?.damage ?? 0) + (edge === 'ember' ? 2 : edge === 'heavy' ? 1 : edge === 'soulfire' ? 4 : 0));
     return base * this.damageScale * (1 + this.effectiveStats.spirit * 0.01 + this.mod('skill'));
   }
 
@@ -2133,7 +2262,7 @@ export class Game {
     this.emit('inv');
     return true;
   }
-  get mealScale() { return 1 + this.mod('meals'); }
+  get mealScale() { return 1 + this.mod('meals') + this.effectValue('mealScale'); }
 
   // Experience toward the next level; each level brings a stat point and a skill point.
   gainXp(n) {
@@ -2365,6 +2494,7 @@ export class Game {
       this.toast(this.goals.current ? `Goal complete!${paid.length ? ' Reward: ' + paid.join(' · ') : ''}` : 'All goals complete. Enjoy your homestead!');
     } else if (this.goals.owed.length) this.payOwedRewards();
     this.questlines?.note(key, n);
+    this.worldStory?.note(key, n);
     this.emit('goal');
     this.emit('record', { key });
   }
@@ -2471,9 +2601,26 @@ export class Game {
     this.emit('inv');
   }
 
-  // One-click crafting from the recipe book: lay the recipe out and take the result, once or as often as possible.
-  // times: how many to make (true = as many as possible)
+  /**
+   * One-click crafting from the recipe book: lay the recipe out and take the result, once or as often as possible.
+   *
+   * How: In normal play, iterates `fillRecipe()` + `clickOutput(true)` up to `times`. On dev mode
+   * (`this.dev`), bypasses station and material requirements and directly grants `count * recipe.n`
+   * of `recipe.out` via `devGive()` so every weapon, armor, tool, and item can be tested immediately.
+   * Why: Eliminates material grinding on the dev server when testing weapons, combat, and crafting flows.
+   * Benefits:
+   * - Keeps production crafting rules 100% untouched while enabling instant 1-click item testing in dev mode.
+   *
+   * @param {Object} recipe - Recipe entry from `RECIPES`.
+   * @param {number|boolean} [times=1] - How many times to craft (`true` = up to 99).
+   * @returns {number} Number of crafts completed.
+   */
   quickCraft(recipe, times = 1) {
+    if (this.dev && recipe && ITEMS[recipe.out]) {
+      const count = times === true ? 10 : Math.max(1, times | 0);
+      if (!this.devGive(recipe.out, count * (recipe.n ?? 1))) return 0;
+      return count;
+    }
     const all = times === true || times > 1, limit = times === true ? 99 : times;
     let made = 0;
     do {
@@ -2489,6 +2636,37 @@ export class Game {
     } while (all && made < limit);
     if (made) this.toast(`Crafted ${made * recipe.n} ${ITEMS[recipe.out].name}`);
     return made;
+  }
+
+  /**
+   * Dev-mode helper that grants any item in `ITEMS` directly to the player's inventory for testing.
+   *
+   * How: Guards on `this.dev && ITEMS[id]`, adds up to `count` items via `this.inv.add()`, notes the
+   * item in `journal.items`, unlocks outfit wardrobe appearances if applicable, and emits `'inv'`.
+   * Why: Lets developers grab any craftable or drop-only weapon, armor, or material with one click
+   * directly from the Crafting menu without using the browser console.
+   * Benefits:
+   * - Strictly no-op in production (`!this.dev`).
+   *
+   * @param {string} id - Item id in `ITEMS`.
+   * @param {number} [count=1] - Quantity to add.
+   * @returns {boolean} True when at least one item was added.
+   */
+  devGive(id, count = 1) {
+    if (!this.dev || !id || !ITEMS[id]) return false;
+    const n = Math.max(1, count | 0);
+    const left = this.inv.add(id, n);
+    const added = n - left;
+    if (added <= 0) {
+      this.toast('Inventory full');
+      return false;
+    }
+    this.journal.items.add(id);
+    if (ITEMS[id].outfit) this.wardrobe.add(id);
+    if (ITEMS[id].rankSet) this.unlockedRankArmor.add(ITEMS[id].rankSet);
+    this.toast(`DEV: Added ${added} ${ITEMS[id].name}`);
+    this.emit('inv');
+    return true;
   }
 
   // Tidy the storage rows (not the hotbar): merge stacks, then group by name.
@@ -2607,24 +2785,71 @@ export class Game {
   /**
    * Reports whether the player currently knows a crafting recipe and may see or craft it.
    *
-   * How: Rejects keeper carving recipes until their keeper is restored (`encounters.restored`)
-   * and rejects Guild rank armor recipes until that rank set has been registered (`unlockedRankArmor`).
-   * Why: Keeps secret keeper carvings and unowned Guild rank armor sets hidden and uncraftable
-   * until earned, while exposing registered rank armor sets for recrafting and quick-equipping.
+   * How: Rejects keeper carving recipes until their keeper is restored (`encounters.restored`),
+   * rejects Guild rank armor recipes until that rank set has been registered (`unlockedRankArmor`),
+   * and rejects story/quest-gated weapon recipes (`recipe.questUnlock`) until the corresponding
+   * story beat or quest is acquired (`isQuestWeaponUnlocked()`). On dev mode (`this.dev`), all
+   * Guild rank armor and story/quest weapon recipes are unlocked immediately for testing and previewing.
+   * Why: Keeps secret keeper carvings, unowned Guild rank armor sets, and story/quest-tied weapons
+   * hidden and uncraftable until earned in normal play, while exposing every armor and weapon in dev mode.
    * Benefits:
    * - Enforces one consistent unlock check across the crafting UI, `canMake()`, `fillRecipe()`, and `craftResult()`.
+   * - Zero friction inspecting or testing all armor and weapon recipes on the dev server.
    *
    * @param {Object} recipe - Recipe entry from `RECIPES`.
    * @returns {boolean} True when the recipe is unlocked for the player.
    */
   knowsRecipe(recipe) {
+    if (this.dev) return true;
     if (recipe.keeper && !this.encounters.restored.has(recipe.keeper)) return false;
     if (recipe.rankSet && !this.unlockedRankArmor.has(recipe.rankSet)) return false;
+    if (recipe.questUnlock && !isQuestUnlocked(recipe.questUnlock, this, recipe.out)) return false;
+    return true;
+  }
+
+  /**
+   * Reports whether the player has unlocked a given enchantment/rune for inscribing.
+   *
+   * How: Always returns `true` for core/un-gated enchantments or in dev mode (`this.dev`); otherwise
+   * evaluates `ENHANCEMENTS[id].questUnlock` against `isQuestUnlocked()`.
+   * Why: Gates high-impact elemental and utility enchantments behind quests, guilds, dungeons, and boss clears.
+   * Benefits:
+   * - Keeps the Enhance panel and `enhance()` action synchronized on one unlock rule.
+   *
+   * @param {string} id - Enhancement id in `ENHANCEMENTS`.
+   * @returns {boolean} True when the enchantment is unlocked.
+   */
+  knowsEnhancement(id) {
+    const e = ENHANCEMENTS[id];
+    if (!e) return false;
+    if (this.dev || !e.questUnlock) return true;
+    return isQuestUnlocked(e.questUnlock, this);
+  }
+
+  /**
+   * Reports whether a registered weapon item should be shown in the Crafting -> Weapons catalogue.
+   *
+   * How: Returns `true` for all valid weapons on dev mode (`this.dev`); otherwise checks
+   * `ITEMS[id]?.questUnlock` through `isQuestWeaponUnlocked(questUnlock, this, id)`.
+   * Why: Story- and quest-tied weapons stay hidden until their quest is obtained in normal play,
+   * while dev mode displays the entire arsenal in the crafting menu immediately.
+   * Benefits:
+   * - Prevents quest spoilers in production while making dev inspection effortless.
+   *
+   * @param {string} id - Weapon item id in `ITEMS`.
+   * @returns {boolean} True when the weapon should appear in the Crafting -> Weapons menu.
+   */
+  knowsWeapon(id) {
+    const def = ITEMS[id];
+    if (!def) return false;
+    if (this.dev) return true;
+    if (def.questUnlock && !isQuestWeaponUnlocked(def.questUnlock, this, id)) return false;
     return true;
   }
 
   canMake(recipe, stations = this.stationsNear()) {
     if (!this.knowsRecipe(recipe)) return false;
+    if (this.dev) return true;
     if (recipe.station && !stations.has(recipe.station)) return false;
     return Object.entries(ingredients(recipe)).every(([id, n]) => this.inv.has(id, n));
   }
@@ -2736,6 +2961,7 @@ export class Game {
     }
     this.updateCapacity();
     this.clampVitals();
+    this.law?.absolveAll('absolution_armor');
     this.toast(`Wearing ${ITEMS[s.id].name}`);
     this.record(ITEMS[s.id].bag ? 'wear:back' : 'wear:armor');
     this.emit('inv');
@@ -2764,6 +2990,7 @@ export class Game {
       [this.armor.slots[armorIndex], this.inv.slots[invIndex]] = [this.inv.slots[invIndex], this.armor.slots[armorIndex]];
     }
     this.clampVitals();
+    this.law?.absolveAll('absolution_armor');
     this.toast(swaps.length === 1 ? `Wearing ${ITEMS[swaps[0].pieceId].name}` : `Equipped ${set.name} (${swaps.length} pieces)`);
     this.record('wear:armor');
     this.emit('inv');
@@ -2783,6 +3010,7 @@ export class Game {
     this.cursor = worn;
     this.updateCapacity();
     this.clampVitals();
+    this.law?.absolveAll('absolution_armor');
     this.emit('inv');
   }
 
@@ -2792,6 +3020,7 @@ export class Game {
     if (!piece || !ITEMS[piece.id]?.outfit) return false;
     this.inv.slots[i] = this.outfit;
     this.outfit = piece;
+    this.wardrobe.add(piece.id);
     this.clampVitals();
     this.toast(`Wearing ${ITEMS[piece.id].name}`);
     this.emit('inv');
@@ -2828,16 +3057,21 @@ export class Game {
   updateCapacity() { this.inv.limit = this.endlessBag ? Infinity : this.capacity; }
 
   // What everything worn adds up to for one property (def, warm, cool, speed): each piece's own,
-  // and whatever has been worked into it.
+  // whatever has been worked into it (including clothing enhancements), and set passives.
   gear(prop) {
-    return this.armor.slots.reduce((sum, s) => sum + (s ? (ITEMS[s.id][prop] ?? 0) + (ENHANCEMENTS[s.e]?.[prop] ?? 0) : 0), 0) + (this.setPassive[prop] ?? 0);
+    const armorTotal = this.armor.slots.reduce((sum, s) => sum + (s ? (ITEMS[s.id][prop] ?? 0) + (ENHANCEMENTS[s.e]?.[prop] ?? 0) : 0), 0);
+    const outfitEnh = this.outfit?.e ? ENHANCEMENTS[this.outfit.e]?.[prop] ?? 0 : 0;
+    return armorTotal + outfitEnh + (this.setPassive[prop] ?? 0);
   }
 
-  // How many times as fast the character goes on foot for what they wear.
-  get gearSpeed() { return 1 + this.gear('speed'); }
+  // How many times as fast the character goes on foot for what they wear (armor + clothing speed).
+  get gearSpeed() { return 1 + this.gear('speed') + this.effectValue('speed'); }
+
+  // How fast the character swims from clothing/runes.
+  get swimSpeedScale() { return 1 + this.effectValue('swimSpeed'); }
 
   get defense() {
-    return this.gear('def') + this.mod('armor');
+    return this.gear('def') + this.mod('armor') + this.effectValue('armorBonus');
   }
 
   // ---- water ----
@@ -2990,7 +3224,8 @@ export class Game {
     if (kind === 'frost' && (this.world.getFloor(px, pz, this.playerLevel) || this.underRock || this.nearCampfire(p.x, p.z, 5, false, p.y))) need = 0;
     if (kind === 'heat' && this.vehicle?.kind === 'submarine') need = 0;
     const prop = kind === 'frost' ? 'warm' : 'cool';
-    const have = this.gear(prop);
+    const shieldKey = kind === 'frost' ? 'frostShield' : 'heatShield';
+    const have = this.gear(prop) + this.effectValue(shieldKey);
     return { kind, need, have, short: Math.max(0, need - have), depth };
   }
 
@@ -3114,8 +3349,12 @@ export class Game {
     const { x, z } = block, [y0, y1] = this.pieceAt(block), lo = Math.max(y0, BEDROCK);
     const def = this.held ? ITEMS[this.held.id] : null, blocks = this.blocksIn(x, z, lo, y1);
     // the same piece with the same thing in hand: a change of tool starts the count again
-    const key = x + ',' + z + ',' + lo + ',' + (this.held?.id ?? '');
-    if (this.mining?.key !== key) this.mining = { key, left: Math.max(...blocks.map(([, m]) => hitsFor(m, def))) };
+    const mineBonus = this.effectValue('minePower');
+    const key = x + ',' + z + ',' + lo + ',' + (this.held?.id ?? '') + ',' + mineBonus;
+    if (this.mining?.key !== key) {
+      const hits = Math.max(...blocks.map(([, m]) => hitsFor(m, def)));
+      this.mining = { key, left: Math.max(1, hits - mineBonus) };
+    }
     this.mining.left--;
     const done = this.mining.left <= 0, hardest = blocks[blocks.length - 1][1];
     this.emit('swing', { x, z });
@@ -3402,7 +3641,7 @@ export class Game {
         this.toast(`This needs ${need} or better`);
         return;
       }
-      power = def.power;
+      power = def.power + this.effectValue('minePower');
       this.wearTool();
     }
     if (obj.t === 'lostbag' && obj.items?.some(Boolean)) return void this.takePack(tx, tz, level); // its button reads Take
@@ -4014,6 +4253,11 @@ export class Game {
     }
     if (obj.t === 'ruin_hearth') return this.restoreRuin(tx, tz);
     if (obj.t === 'seal_stone') return this.twelve.useStone(obj.guardian);
+    if (obj.t === 'fortress_banner') return this.worldStory.useBanner(obj.fortressKey ?? this.gen.fortressAt(tx, tz)?.key);
+    if (obj.t === 'watcher_cairn') {
+      this.toast('Watcher Chronicle inscribed — Hesper\'s Watch remembers.');
+      return true;
+    }
     if (keepsLeftovers(obj)) return this.takeLeftovers(tx, tz, level);
     if (OBJECTS[obj.t].hoard) {
       // a one-time treasure: it is spent once opened. A chest pays out by its tier, and what the
@@ -4247,8 +4491,9 @@ export class Game {
   /**
    * Spawns a creature *by chance* (night, wanderer, denizen, cave, sea, golem), subject to the Fear Aura.
    *
-   * How: asks `this.fear.allowSpawn` first. A lower-level kind inside the aura is refused (null), unless it
-   * is a Unique that rolls to defy, in which case it comes anyway, hunting the player.
+   * How: asks `this.fear.allowSpawn` first (passing an optional scaled `level`). A lower-level kind
+   * inside the aura is refused (null), unless it is a Unique that rolls to defy, in which case it
+   * comes anyway, hunting the player.
    * Why: one chokepoint for every ambient spawner, so none of them can slip past the aura.
    * Benefit: scripted spawns keep calling `spawnEnemy` directly and are never affected.
    *
@@ -4256,12 +4501,15 @@ export class Game {
    * @param {number} z - World z.
    * @param {string} kind - An `ENEMY_KINDS` key.
    * @param {number|null} [y=null] - The floor to appear on (see spawnEnemy).
+   * @param {number|null} [level=null] - Optional region-scaled combat level for the spawned creature.
    * @returns {Object|null} The new creature, or null when the aura keeps it away.
    */
-  spawnWild(x, z, kind, y = null) {
-    const gate = this.fear.allowSpawn(kind, x, z);
+  spawnWild(x, z, kind, y = null, level = null) {
+    const gate = this.fear.allowSpawn(kind, x, z, level);
     if (!gate.ok) return null;
-    return this.fear.mark(this.spawnEnemy(x, z, kind, y), gate);
+    const e = this.spawnEnemy(x, z, kind, y);
+    if (level != null) scaleEnemyToLevel(e, level);
+    return this.fear.mark(e, gate);
   }
 
   trySpawnEnemy() {
@@ -4274,7 +4522,9 @@ export class Game {
     if (!this.enemyCanStand(x, z) || this.nearCampfire(x, z, 8, true, this.ground(x, z))) return null;
     const roll = Math.random();
     const kind = this.day >= 4 && roll < 0.22 ? 'brute' : this.day >= 3 && roll > 0.78 ? 'spitter' : 'gloomling';
-    return this.spawnWild(x, z, kind);
+    const tile = this.gen.tile(Math.floor(x), Math.floor(z));
+    const lv = wildSpawnLevel(tile.biome, kind, this.progress.level);
+    return this.spawnWild(x, z, kind, null, lv);
   }
 
   // One of the wanderers, out at the edge of sight on dry land. The lesser tiers come far more often,
@@ -4292,7 +4542,8 @@ export class Game {
     }
     const kind = WANDERER_OF[tier];
     if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
-    return this.spawnWild(x, z, kind);
+    const lv = wildSpawnLevel(t.biome, kind, this.progress.level);
+    return this.spawnWild(x, z, kind, null, lv);
   }
 
   // One of the roaming denizens (the Unique ones), out at the edge of sight in its own country, and
@@ -4324,7 +4575,8 @@ export class Game {
     const route = this.routeTo(x, z, y, Math.floor(p.x), Math.floor(p.z), kind);
     const end = route.length ? route[route.length - 1] : [x, z];
     if (Math.hypot(end[0] - Math.floor(p.x), end[1] - Math.floor(p.z)) > 1.5) return null;
-    const e = this.spawnWild(x + 0.5, z + 0.5, kind, y);
+    const lv = wildSpawnLevel(t.biome, kind, this.progress.level);
+    const e = this.spawnWild(x + 0.5, z + 0.5, kind, y, lv);
     if (!e) return null; // kept away by the Fear Aura
     e.cave = true;
     return e;
@@ -4336,7 +4588,8 @@ export class Game {
     const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
     const t = this.gen.tile(Math.floor(x), Math.floor(z));
     if (!t.salt || t.boiling || t.bed > -2.5) return null; // nothing lives in the boiling sea
-    const e = this.spawnWild(x, z, 'snapper');
+    const lv = wildSpawnLevel('ocean', 'snapper', this.progress.level);
+    const e = this.spawnWild(x, z, 'snapper', null, lv);
     if (!e) return null; // kept away by the Fear Aura
     e.y = seaSubmergeY('snapper', t.bed);
     return e;
@@ -4432,7 +4685,9 @@ export class Game {
         const tile = this.gen.tile(Math.floor(x), Math.floor(z));
         const kind = tile.frost > 0 ? 'frostprowler' : tile.heat > 0 ? 'kilncrab' :
           ['mountain', 'snow'].includes(tile.biome) ? 'golem' : null;
-        if (kind && !tile.lava && this.enemyCanStand(x, z)) this.spawnWild(x, z, kind);
+        if (kind && !tile.lava && this.enemyCanStand(x, z)) {
+          this.spawnWild(x, z, kind, null, wildSpawnLevel(tile.biome, kind, this.progress.level));
+        }
       }
     }
     // dark caves breed their own, at any hour, for someone who is underground (outside structured dungeons)
@@ -4540,6 +4795,11 @@ export class Game {
       e.cool -= dt;
       e.strike = Math.max(0, (e.strike ?? 0) - dt);
       // wild: it is charging at what it hunts, or has been unleashed (a giant on the rampage flattens the country)
+      // Frame-0 Fear Aura deterrence: any cowed or Rare-repelled creature inside the aura flees immediately
+      // and can never sneak in a melee hit or ranged shot between 0.5s aura pulses.
+      if (!e.disaster && this.fear?.isCowed?.(e)) {
+        e.fear = Math.max(e.fear ?? 0, FEAR_FLEE);
+      }
       let mx = 0, mz = 0, knocked = false, wild = !!e.unleashed;
       if (winding) {
         // rearing up to slam or roar: it does not move, and nothing knocks it aside
@@ -4963,8 +5223,9 @@ export class Game {
     const p = this.player, v = this.vehicle;
     // a great creature's blows land with its might (see mythics.js); a creature's own, or its spit's
     const kind = from?.src ?? from?.kind, spec = kind ? ENEMY_KINDS[kind] : null, great = !!spec && isGreat(spec.tier);
+    const dodgeChance = this.mod('dodge') + this.effectValue('dodge');
     if (spec) {
-      if (Math.random() < this.mod('dodge')) {
+      if (Math.random() < dodgeChance) {
         this.emit('dodge');
         return;
       }
@@ -4972,7 +5233,7 @@ export class Game {
       // Conqueror's Haki: a weakened creature hits softer, an angered one harder
       if (attacker?.weak > 0) amount *= WEAK_DEALS;
       if (attacker?.rage > 0) amount *= RAGE_DEALS;
-    } else if ((from?.soldier || from?.mercenary) && Math.random() < this.mod('dodge')) {
+    } else if ((from?.soldier || from?.mercenary) && Math.random() < dodgeChance) {
       this.emit('dodge');
       return;
     }
@@ -4982,8 +5243,10 @@ export class Game {
       this.damageVehicle(amount * (VEHICLES[v.kind].protect ?? 0), from);
       amount *= 1 - this.vehicleArmor;
     }
-    // Thorns: what a creature's blow is, it partly gets back
-    if (spec && this.mod('thorns') && this.enemies.includes(from)) this.woundEnemy(from, amount * this.mod('thorns'), null, 0, 0, from.stun ?? 0, 0, { thorns: true });
+    // Thorns & chill aura: reflect damage and chill melee attackers when wearing frosted/spiked garments
+    const thorns = this.mod('thorns') + this.effectValue('thorns');
+    if (spec && thorns && this.enemies.includes(from)) this.woundEnemy(from, amount * thorns, null, 0, 0, from.stun ?? 0, 0, { thorns: true });
+    if (attacker && this.enemies.includes(attacker) && this.hasEffect('chillAura')) attacker.slow = Math.max(attacker.slow ?? 0, 3);
     // Armor first: a great creature's blow crushes through half of what it would turn aside. Then
     // Fortitude and every "take less damage" of the tree, together and no more than GUARD_POOL; then
     // what an active (Iron skin, Avatar) adds on top; then the ward and the mana shield.
@@ -5001,7 +5264,7 @@ export class Game {
     }
     p.health = Math.max(0, p.health - amount);
     if (from) {
-      const d = Math.hypot(p.x - from.x, p.z - from.z) || 1, push = 5 * (1 - this.mod('knock'));
+      const d = Math.hypot(p.x - from.x, p.z - from.z) || 1, push = 5 * Math.max(0, 1 - this.mod('knock') - this.effectValue('knockResist'));
       if (push > 0) this.knock = { x: ((p.x - from.x) / d) * push, z: ((p.z - from.z) / d) * push, t: 0.14 };
     }
     this.emit('hurt');
@@ -5022,30 +5285,48 @@ export class Game {
     const def = this.held ? ITEMS[this.held.id] : null;
     const base = def?.weapon ?? (def?.tool === 'axe' || def?.tool === 'pickaxe' ? 2 : 1);
     const edge = this.held?.e;
-    const bonus = edge === 'ember' ? 2 : edge === 'heavy' ? 1 : 0;
+    const bonus = edge === 'ember' ? 2 : edge === 'heavy' ? 1 : edge === 'soulfire' ? 4 : 0;
     return (base + bonus) * (edge === 'keen' ? 1.25 : 1) * this.strengthScale * (1 + this.damageBonus('melee'));
   }
 
   // Seconds between swings: a feather-balanced tool is quicker, and so are quick hands.
   get swingTime() { return (this.held?.e === 'swift' ? 0.21 : 0.32) / (1 + this.mod('swing')); }
 
-  // Work an enhancement into the tool, weapon or piece of armour in hand. Returns true when it took.
+  /**
+   * Inscribes an enhancement or specialty rune onto the currently held weapon, tool, armor, or clothing.
+   *
+   * How: Validates that the enchantment exists, checks progression unlock via `knowsEnhancement(id)`,
+   * validates slot compatibility via `fits(id, def)` (including `'wearable'` armor & outfits), verifies
+   * and consumes `e.cost` materials (unless `this.dev`), sets `held.e = id`, and emits `'inv'`.
+   * Why: Supports both classic workbench enhancements and new quest-gated elemental runes (`waterstrider`,
+   * `emberstride`, `windstep`, `frostveil`, `lifebloom`, `starlight`, `soulfire`).
+   * Benefits:
+   * - Single authoritative rule path usable by the Enhance tab and tests.
+   *
+   * @param {string} id - Enhancement id in `ENHANCEMENTS`.
+   * @returns {boolean} True when the enchantment was applied.
+   */
   enhance(id) {
     const held = this.held, def = held ? ITEMS[held.id] : null, e = ENHANCEMENTS[id];
     if (!e) return false;
+    if (!this.knowsEnhancement(id)) {
+      const rule = unlockRuleOf(e.questUnlock);
+      this.toast(rule ? `Locked: requires ${rule.label}` : 'This enchantment is locked');
+      return false;
+    }
     if (!fits(id, def)) {
-      this.toast(e.on === 'armor' ? 'Hold the piece of armour or clothing to enhance' : e.on === 'any' ? 'Hold the tool or weapon to enhance' : 'Hold the weapon to enhance');
+      this.toast(e.on === 'wearable' ? 'Hold a piece of armour or clothing to enhance' : e.on === 'armor' ? 'Hold the piece of armour to enhance' : e.on === 'any' ? 'Hold the tool or weapon to enhance' : 'Hold the weapon to enhance');
       return false;
     }
     if (held.e === id) {
       this.toast('It already has that');
       return false;
     }
-    if (!Object.entries(e.cost).every(([item, n]) => this.inv.has(item, n))) {
+    if (!this.dev && !Object.entries(e.cost).every(([item, n]) => this.inv.has(item, n))) {
       this.toast('You do not have what it takes yet');
       return false;
     }
-    for (const [item, n] of Object.entries(e.cost)) this.inv.remove(item, n);
+    if (!this.dev) for (const [item, n] of Object.entries(e.cost)) this.inv.remove(item, n);
     held.e = id;
     this.toast(`${def.name}: ${e.name}`);
     this.record('enhance');
@@ -5075,7 +5356,9 @@ export class Game {
     this.mercenaries?.revealByStory('boss', e.kind);
     const fallen = ENEMY_KINDS[e.kind];
     const tier = fallen.tier ?? 'common';
-    const baseXp = killXp(e.kind, tier);
+    const baseXp = !e.dungeon && e.level && e.level > levelOf(e.kind, tier)
+      ? Math.max(killXp(e.kind, tier), Math.round(mightAt(e.level).xp * 0.45))
+      : killXp(e.kind, tier);
     const tile = this.gen.tile(Math.floor(e.x), Math.floor(e.z));
     const biome = fallen.biome ?? (tile.water && tile.salt ? 'ocean' : tile.biome);
     const taper = fallen.twelve || tier === 'abomination' || tier === 'absolute' ? 1 : regionXpScale(this.progress.level, biome);
@@ -5089,12 +5372,17 @@ export class Game {
     this.quests.slain(e);
     this.questlines?.slain(e, tier);
     this.dungeons?.onEnemySlain(e);
+    this.worldStory?.onCreatureSlain(e, biome);
     this.giveDrops(LOOT[e.kind] ?? []);
     if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
     const dropIds = this.awardTierArmorDrop(tier, e);
+    const weaponDrop = this.awardCreatureWeaponDrop(e);
     if (isGreat(tier)) {
       const totalXp = Math.round(baseXp * taper);
-      const dropNames = dropIds.map((id) => ITEMS[id]?.name ?? id);
+      const dropNames = [
+        ...dropIds.map((id) => ITEMS[id]?.name ?? id),
+        ...(weaponDrop ? [ITEMS[weaponDrop]?.name ?? weaponDrop] : []),
+      ];
       this.announce(buildCreatureDefeatAnnouncement({
         kind: e.kind,
         tier,
@@ -5104,6 +5392,58 @@ export class Game {
       }));
     }
     checkTitleUnlocks(this);
+  }
+
+  /**
+   * Rolls and awards a creature weapon drop when enemy `enemy` is slain.
+   *
+   * How: Collects all weapon IDs currently in inventory or logged in `this.journal.items`, invokes
+   * `rollCreatureWeaponDrop(enemy.kind, owned, rng)`, grants any dropped weapon via `this.give(id, 1)`,
+   * displays a celebratory toast, and emits `'weapondrop'`.
+   * Why: Makes hunting creatures across every biome directly reward players with thematic weapons
+   * while prioritizing unowned drops.
+   * Benefits:
+   * - Cleanly decoupled from material loot and testable via injectable `rng`.
+   *
+   * @param {Object} enemy - Defeated enemy entity (`enemy.kind`).
+   * @param {() => number} [rng=Math.random] - Optional RNG override for deterministic testing.
+   * @returns {string|null} Dropped weapon item id, or `null` when nothing dropped.
+   */
+  awardCreatureWeaponDrop(enemy, rng = Math.random) {
+    if (!enemy?.kind) return null;
+    const owned = new Set(this.journal.items);
+    for (const s of this.inv.slots) if (s?.id) owned.add(s.id);
+    const weaponId = rollCreatureWeaponDrop(enemy.kind, owned, rng);
+    if (!weaponId || !ITEMS[weaponId]) return null;
+    this.give(weaponId, 1);
+    this.toast(`Weapon drop: ${ITEMS[weaponId].name}!`);
+    this.emit('weapondrop', { id: weaponId, source: 'creature', kind: enemy.kind });
+    return weaponId;
+  }
+
+  /**
+   * Rolls and awards a weapon drop when a hostile NPC, guard, soldier, archer, knight, or king is beaten.
+   *
+   * How: Collects owned/discovered item IDs, calls `rollNpcWeaponDrop(villager, owned, rng)`, grants
+   * the dropped weapon via `this.give(id, 1)`, shows a toast, and emits `'weapondrop'`.
+   * Why: Rewards fighting castle garrisons, knights, kings, and armed guards with rank-appropriate weapons.
+   * Benefits:
+   * - Pure drop selection delegated to `weapons.js`, keeping `Game` concise and testable.
+   *
+   * @param {Object} villager - Defeated NPC/garrison entity.
+   * @param {() => number} [rng=Math.random] - Optional RNG override for deterministic testing.
+   * @returns {string|null} Dropped weapon item id, or `null` when nothing dropped.
+   */
+  awardNpcWeaponDrop(villager, rng = Math.random) {
+    if (!villager) return null;
+    const owned = new Set(this.journal.items);
+    for (const s of this.inv.slots) if (s?.id) owned.add(s.id);
+    const weaponId = rollNpcWeaponDrop(villager, owned, rng);
+    if (!weaponId || !ITEMS[weaponId]) return null;
+    this.give(weaponId, 1);
+    this.toast(`Looted weapon: ${ITEMS[weaponId].name} from ${villager.name}!`);
+    this.emit('weapondrop', { id: weaponId, source: 'npc', rank: villager.archer ? 'archer' : (villager.rank ?? villager.role) });
+    return weaponId;
   }
 
   /**
@@ -5127,7 +5467,7 @@ export class Game {
     const owned = new Set(this.journal.items);
     for (const s of this.inv.slots) if (s?.id) owned.add(s.id);
     for (const s of this.armor.slots) if (s?.id) owned.add(s.id);
-    const pieces = rollTierArmorDrop(tier, owned, rng);
+    const pieces = rollTierArmorDrop(tier, owned, rng, enemy?.kind ?? null);
     if (!pieces.length) return [];
     const set = TIER_SET[tier];
     for (const id of pieces) {
@@ -5157,9 +5497,11 @@ export class Game {
     this.emit('swing', { x: e.x - 0.5, z: e.z - 0.5 });
     const def = this.held ? ITEMS[this.held.id] : null;
     const edge = this.held?.e;
-    const greatMul = def?.great && isGreat(ENEMY_KINDS[e.kind]?.tier) ? def.great : 1;
+    const great = isGreat(ENEMY_KINDS[e.kind]?.tier);
+    const greatMul = (def?.great && great ? def.great : 1) * (edge === 'soulfire' && great ? 1.15 : 1);
     const power = this.attackPower * greatMul;
     if (edge === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25 * this.heart);
+    else if (edge === 'soulfire') p.health = Math.min(this.maxHealth, p.health + 0.5 * this.heart);
     this.wearTool();
     // Cleave: the blow carries on into whatever else is close by the one struck (skill tree or weapon built-in)
     const cleave = Math.max(this.mod('cleave'), def?.cleave ?? 0);
@@ -5167,7 +5509,7 @@ export class Game {
     const others = cleave ? this.enemies.filter((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 2.8) : [];
     this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, stun, 7, { melee: true });
     for (const o of others) if (this.enemies.includes(o)) {
-      const oGreat = def?.great && isGreat(ENEMY_KINDS[o.kind]?.tier) ? def.great : 1;
+      const oGreat = (def?.great && isGreat(ENEMY_KINDS[o.kind]?.tier) ? def.great : 1) * (edge === 'soulfire' && isGreat(ENEMY_KINDS[o.kind]?.tier) ? 1.15 : 1);
       this.woundEnemy(o, this.attackPower * oGreat * cleave, edge, 0, 0, Math.min(0.6, stun), 0, { melee: true });
     }
   }
@@ -5201,7 +5543,7 @@ export class Game {
     e.struck = (e.struck ?? 0) + 1; // the renderer flashes it red
     e.provoked = Math.max(e.provoked ?? 0, 8); // attacking from range immediately draws the creature's attention
     if (edge === 'venom') e.poison = 4;
-    else if (edge === 'ember') e.poison = Math.max(e.poison ?? 0, 2);
+    else if (edge === 'ember' || edge === 'soulfire') e.poison = Math.max(e.poison ?? 0, 2);
     else if (edge === 'frost') e.slow = Math.max(e.slow ?? 0, 3);
     // A great creature shrugs off an ordinary blow: staggered a fifth as long, and shoved a fifth as
     // far, so quick hands cannot keep it reeling. A skill's stun is reckoned by the skill itself.
@@ -5513,6 +5855,7 @@ export class Game {
     if (!this.villagers.struck(v, amount, kx, kz)) return amount;
     const title = v.archer ? 'Archer' : RANKS[v.rank]?.title ?? ROLES[v.role]?.title ?? 'Villager';
     if (v.rank) this.gainXp(soldierXp(v.rank, v.lv ?? 1)); // a soldier's beating is worth experience; a townsman's is not
+    this.awardNpcWeaponDrop(v);
     this.toast(`You have beaten ${v.name}, ${title} of ${v.village}${v.lv ? ` (Lv ${v.lv})` : ''}. They will be back in the morning`);
     const placeKey = v.castle ?? v.place;
     if (placeKey && placeKey !== 'camp') {
@@ -5999,6 +6342,99 @@ export class Game {
     this.emit('shellburst', { x, y, z, radius: R });
   }
 
+  /**
+   * Unleashes a concussive ground-denting shockwave attack when booting up to soar or descending
+   * to land from flight.
+   *
+   * How: Computes an impact radius `R` and max bowl depth from `phase` (`'takeoff'` vs `'land'`) and
+   * `dropHeight`, crushes wild growth (`crush`), carves a rounded bowl dent into eligible terrain via
+   * `cutGround` while respecting protected settlements/camps/seals/dungeons/water (`sparedGround`),
+   * deals radial AoE shockwave damage + knockback/stun to hostile nearby targets (`arrowTargets`), and
+   * emits both `'soarimpact'` and `'tremor'` events. On `'takeoff'`, lifts `player.y` clear above the
+   * freshly carved center dent.
+   * Why: Turns aerial takeoff and dive-landings into a kinetic signature attack that physically scars
+   * unguarded terrain and launches enemies back, matching how wing-assisted flight boots up and slams down.
+   * Benefits:
+   * - Unified cratering + shockwave logic for both launch and landing without touching spared landmarks.
+   * - Scales landing blast radius and damage smoothly with altitude dropped.
+   *
+   * @param {'takeoff'|'land'} [phase='land'] - Whether the shockwave occurs on launch or touch-down.
+   * @param {number} [dropHeight=0] - Altitude difference (meters) across takeoff lift or descent drop.
+   * @returns {{ phase: string, x: number, y: number, z: number, radius: number, dented: number, hit: number }} Impact summary.
+   */
+  soarImpact(phase = 'land', dropHeight = 0) {
+    const p = this.player, x = p.x, z = p.z;
+    const isLand = phase === 'land';
+    const R = isLand
+      ? Math.min(SOAR_IMPACT.maxLandRadius, SOAR_IMPACT.landRadius + Math.max(0, dropHeight) * 0.06)
+      : SOAR_IMPACT.takeoffRadius;
+    const maxDepth = isLand ? SOAR_IMPACT.landDepth : SOAR_IMPACT.takeoffDepth;
+    const surfaceY = this.standY(x, z, p.y);
+    let dented = 0;
+
+    for (let tz = Math.floor(z - R); tz <= Math.floor(z + R); tz++) {
+      for (let tx = Math.floor(x - R); tx <= Math.floor(x + R); tx++) {
+        const dist = Math.hypot(tx + 0.5 - x, tz + 0.5 - z);
+        const reach = craterReach(dist, R);
+        if (reach <= 0) continue;
+        const here = this.gen.tile(tx, tz), base = here.h;
+        if (base < surfaceY + reach && base + 3 > surfaceY - reach) {
+          this.crush(tx, tz);
+        }
+        if (this.sparedGround(tx, tz) || this.gen.dungeonAt?.(tx, tz)) continue;
+        const depth = Math.min(maxDepth, Math.max(BLOCK, reach * 0.72));
+        const lo = Math.round((base - depth) / BLOCK) * BLOCK;
+        const hi = Math.round((base + Math.min(1.5, reach)) / BLOCK) * BLOCK;
+        if (this.cutGround(tx, tz, lo, hi)) dented++;
+      }
+    }
+
+    const attackR = R + SOAR_IMPACT.attackExtraRadius;
+    const basePower = isLand
+      ? SOAR_IMPACT.landDamage + Math.min(28, Math.max(0, dropHeight) * SOAR_IMPACT.heightDamage)
+      : SOAR_IMPACT.takeoffDamage;
+    const edge = this.hasEffect('fireWalk') ? 'ember' : (this.held?.e ?? null);
+    let hit = 0;
+
+    if (!this.inNeutralZone) {
+      for (const b of this.arrowTargets()) {
+        if (b.soldier && !b.soldier.hostile && this.law?.heat?.(b.soldier.castle) < 1) continue;
+        if (b.animal && b.animal.tame) continue;
+        const d = Math.hypot(b.x - x, b.z - z, Math.max(0, b.y - surfaceY, surfaceY - b.y - b.h));
+        const power = blastPower(d, attackR, basePower) * this.damageScale * (1 + this.effectiveStats.spirit * 0.01);
+        if (power <= 0) continue;
+        const flat = Math.hypot(b.x - x, b.z - z) || 1;
+        const kx = (b.x - x) / flat, kz = (b.z - z) / flat;
+        if (b.enemy) {
+          this.woundEnemy(b.enemy, power, edge, kx, kz, isLand ? 1.1 : 0.8, isLand ? 10 : 8, { skill: true });
+          hit++;
+        } else if (b.keeper) {
+          this.encounters.shot(this, b.keeper, power);
+          hit++;
+        } else if (b.animal) {
+          this.wildlife.hit(b.animal, power, false);
+          hit++;
+        } else if (b.soldier) {
+          this.woundSoldier(b.soldier, power, kx, kz, { skill: true });
+          hit++;
+        } else if (b.mercenary) {
+          this.woundMercenary(b.mercenary, power, kx, kz, { skill: true });
+          hit++;
+        }
+      }
+    }
+
+    const tileHere = this.gen.tile(Math.floor(x), Math.floor(z));
+    const afterY = this.standY(x, z, p.y);
+    if (!isLand) p.y = Math.max(p.y, surfaceY + 0.55);
+    const intensity = isLand ? Math.min(1, 0.58 + Math.max(0, dropHeight) * 0.025) : 0.65;
+    const fire = this.hasEffect('fireWalk');
+    this.record('soar_impact');
+    this.emit('soarimpact', { phase, x, y: afterY, z, radius: R, drop: dropHeight, dented, hit, wet: !!tileHere.water, lava: !!tileHere.lava, fire });
+    this.emit('tremor', { source: 'soar_impact', phase, x, y: afterY, z, radius: R, intensity, wet: !!tileHere.water, fire });
+    return { phase, x, y: afterY, z, radius: R, dented, hit, wet: !!tileHere.water, lava: !!tileHere.lava, fire };
+  }
+
   // ---- per-frame simulation ----
   // A marker has done its job once you walk up to it. One set down at your own feet waits until
   // you have been away from it, so it is not cleared the moment it is placed.
@@ -6061,18 +6497,20 @@ export class Game {
       this.toast('It starts to rain');
     }
     this.wasRaining = rain;
-    // standing in lava burns, again and again until you get out
+    // standing in lava burns unless protected by fire-walking or full fire resistance
     const here = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
+    const fireResist = Math.min(1, this.effectValue('fireResist'));
+    const fireImmune = this.hasEffect('fireWalk') || fireResist >= 1;
     this.burnTimer = Math.max(0, (this.burnTimer ?? 0) - dt);
-    if (here.lava && this.player.y <= here.h + 0.1 && this.burnTimer <= 0) {
+    if (here.lava && this.player.y <= here.h + 0.1 && !fireImmune && this.burnTimer <= 0) {
       this.burnTimer = 0.6;
       this.toast('The lava burns!');
-      this.hurt(2 * this.heart);
+      this.hurt(2 * this.heart * (1 - fireResist));
     }
-    // the sea of the volcanic region boils: swimming in it, wading in it or sailing a wooden boat over it
-    // scalds, and no gear helps. Only a submarine can cross it.
+    // the sea of the volcanic region boils: protected by a submarine, flight, or boiling/fire-walking garments
     const sea = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
-    this.scalding = sea.boiling && this.vehicle?.kind !== 'submarine' && !this.vehicle?.air; // nor anyone flying over it
+    const boilingImmune = !this.vehicle && (this.hasEffect('boilingWalk') || this.hasEffect('fireWalk'));
+    this.scalding = sea.boiling && this.vehicle?.kind !== 'submarine' && !this.vehicle?.air && !boilingImmune;
     this.scaldTimer = Math.max(0, (this.scaldTimer ?? 0) - dt);
     if (this.scalding && this.scaldTimer <= 0) {
       this.scaldTimer = 0.5;
@@ -6098,6 +6536,7 @@ export class Game {
     this.command.tick(dt);
     this.quests.tick(dt);
     this.story.tick(dt);
+    this.worldStory?.tick(dt);
     this.twelve.tick(dt);
     this.dungeons.tick(dt);
     this.guide.tick(dt);
@@ -6120,7 +6559,7 @@ export class Game {
     if (under) {
       // a diving mask stretches each breath
       const head = this.armor.slots[0];
-      const stretch = ((head && ITEMS[head.id].air) || 1) * (1 + this.mod('breath'));
+      const stretch = ((head && ITEMS[head.id].air) || 1) * (1 + this.mod('breath') + this.effectValue('breath'));
       pl.breath = Math.max(0, pl.breath - (dt * MAX_BREATH) / (BREATH_SECONDS * stretch));
       if (pl.breath <= 0) pl.health = Math.max(0, pl.health - (dt * this.heart) / SUFFOCATE_SECONDS);
     } else pl.breath = Math.min(MAX_BREATH, pl.breath + (dt * MAX_BREATH) / 3);
@@ -6130,7 +6569,7 @@ export class Game {
     if (this.swimming) {
       // swimming uses energy; with none left you start to drown
       const p = this.player;
-      p.stamina = Math.max(0, p.stamina - (dt * drain * (1 - this.mod('swim')) * MAX_STAMINA) / SWIM_SECONDS);
+      p.stamina = Math.max(0, p.stamina - (dt * drain * Math.max(0.15, 1 - this.mod('swim') - this.effectValue('staminaCost')) * MAX_STAMINA) / SWIM_SECONDS);
       if (p.stamina <= 0) {
         p.health = Math.max(0, p.health - (dt * this.heart) / DROWN_SECONDS);
         if (!this.drowning) this.toast('You are drowning! Get to land');
@@ -6144,11 +6583,11 @@ export class Game {
       p.stamina = Math.max(0, p.stamina - (dt * drain * MAX_STAMINA) / CLIMB_SECONDS);
     } else {
       this.drowning = false;
-      const mods = { max: this.maxStamina, regen: 1 + this.mod('energyRegen'), sprintCost: this.mod('freeSprint') ? 0 : 1 - this.mod('sprintCost') };
+      const mods = { max: this.maxStamina, regen: 1 + this.mod('energyRegen'), sprintCost: this.mod('freeSprint') ? 0 : Math.max(0, 1 - this.mod('sprintCost') - this.effectValue('staminaCost')) };
       if (tickStamina(this.player, dt, sprinting, drain, mods)) this.toast('Out of breath. Walk for a moment to recover');
     }
     const needs = drain * this.needsScale;
-    if (!this.invulnerable && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: 1 + this.mod('regen'), heart: this.heart })) this.faint();
+    if (!this.invulnerable && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: 1 + this.mod('regen') + this.effectValue('regen'), heart: this.heart })) this.faint();
   }
 
   // Everything outside the hotbar is left in a pack where you fell (the hotbar stays with you), and

@@ -55,8 +55,8 @@ export const ROLES = {
   },
   tailor: {
     title: 'Tailor',
-    buys: [['fiber', 8, 2], ['fleece', 2, 3], ['leather', 1, 3], ['feather', 4, 2]],
-    sells: [['woven_bag', 1, 8], ['leather_boots', 1, 10], ['fur_hat', 1, 10], ['leather_tunic', 1, 14], ['large_bag', 1, 40]],
+    buys: [['fiber', 8, 2], ['fleece', 2, 3], ['leather', 1, 3], ['feather', 4, 2], ['silk_thread', 2, 6]],
+    sells: [['woven_bag', 1, 8], ['leather_boots', 1, 10], ['fur_hat', 1, 10], ['leather_tunic', 1, 14], ['large_bag', 1, 40], ['silk_thread', 1, 12], ['rune_vellum', 1, 24], ['sunweave_cloth', 1, 45]],
   },
 };
 // Castle guards are not one of the village trades: they hold the walls, and their quartermaster's
@@ -76,12 +76,30 @@ ROLES.elder = { title: 'Elder', buys: [], sells: [] };
 // her fire, and nothing out there troubles her.
 ROLES.wanderer = { title: 'Seal-watcher', buys: [], sells: [] };
 ROLES.exile_broker = { title: 'Exile Pardon Broker', buys: [], sells: [] };
+ROLES.exile_questgiver = { title: 'Arch-Confessor of Absolution', buys: [], sells: [] };
 ROLES.exile_merchant = {
   title: 'Neutral Quartermaster',
   buys: [['iron_ore', 3, 4], ['copper_ore', 4, 3], ['bone', 3, 2], ['pearl', 1, 6], ['crystal', 1, 5]],
   sells: [['bread', 1, 2], ['cooked_meat', 1, 2], ['arrow', 12, 4], ['flask', 1, 6], ['lantern', 1, 12], ['torch', 4, 2], ['iron_sword', 1, 28], ['longbow', 1, 32]],
 };
+ROLES.exile_smith = {
+  title: 'Sanctuary Master Armorer',
+  buys: [['iron_bar', 2, 10], ['silver_bar', 1, 12], ['gold_bar', 1, 18], ['golem_core', 1, 45]],
+  sells: [['repair_kit', 1, 16], ['iron_pickaxe', 1, 24], ['silver_sword', 1, 55], ['gold_sword', 1, 80], ['crossbow', 1, 48], ['arrow', 20, 6]],
+};
+ROLES.exile_alchemist = {
+  title: 'Sanctuary Apothecary',
+  buys: [['flower', 4, 3], ['crystal', 1, 6], ['gloom_shard', 1, 14]],
+  sells: [['flask', 1, 5], ['bread', 2, 3], ['cooked_meat', 2, 4], ['lantern', 1, 10], ['torch', 6, 3]],
+};
+ROLES.exile_innkeeper = {
+  title: 'Exile\'s Hearth Innkeeper',
+  buys: [['berries', 5, 3], ['raw_meat', 2, 3], ['raw_fish', 2, 4]],
+  sells: [['bread', 1, 2], ['cooked_meat', 1, 2], ['vegetable_stew', 1, 5], ['flask', 1, 6]],
+};
 ROLES.exile_warden = { title: 'Sanctuary Warden', buys: [], sells: [] };
+ROLES.exile_citizen = { title: 'Velaris Citizen', buys: [], sells: [] };
+const EXILE_MERCHANT_ROLES = new Set(['exile_merchant', 'exile_smith', 'exile_alchemist', 'exile_innkeeper']);
 export const HESPER_ID = 'camp:hesper';
 export function hesperOf(camp) {
   const home = { x: camp.hesper.x, z: camp.hesper.z };
@@ -96,7 +114,7 @@ export function hesperOf(camp) {
 ROLES.harbourmaster = {
   title: 'Harbourmaster',
   buys: [['raw_fish', 3, 2], ['kelp', 4, 1], ['pearl', 1, 6], ['coral', 2, 3]],
-  sells: [['cooked_fish', 1, 3], ['flask', 1, 6], ['torch', 4, 2], ['oar', 1, 6], ['sail', 1, 14], ['cutter_hull', 1, 90], ['galleon_hull', 1, 320], ['cannon', 1, 120]],
+  sells: [['cooked_fish', 1, 3], ['flask', 1, 6], ['torch', 4, 2], ['oar', 1, 6], ['sail', 1, 14], ['tide_pearl', 1, 28], ['cutter_hull', 1, 90], ['galleon_hull', 1, 320], ['cannon', 1, 120]],
 };
 export const GUILD_HALL = [7, 6]; // where the guild master stands in a castle: in the barracks, by the board
 const ELDER_SPOT = [0, 3]; // and the Elder, on the village street south of the square
@@ -522,7 +540,7 @@ export class Villagers {
    */
   trade(v, kind, index) {
     const g = this.game;
-    if (g.law?.embargoed && v.role !== 'exile_merchant') {
+    if (g.law?.embargoed && !EXILE_MERCHANT_ROLES.has(v.role)) {
       g.toast(`Trade Embargo (Bounty Lv ${g.law.bountyLevel}): merchants refuse to deal with you! Visit the Great Exile Pardon City of Velaris`);
       return false;
     }
@@ -971,8 +989,8 @@ export class Villagers {
           if (!this.list.some((v) => v.id === HESPER_ID)) this.list.push(hesperOf(camp));
         }
       }
-      // Neutral Sanctuary citizens of the Great Exile Pardon City of Velaris (Morvain, Cassia & 4 Gate Wardens)
-      const exile = g.gen.exileCity, nearExile = !!exile && Math.hypot(exile.x + 0.5 - p.x, exile.z + 0.5 - p.z) <= RANGE;
+      // Neutral Sanctuary citizens of the Great Exile Pardon City of Velaris (24 NPCs across all districts)
+      const exile = g.gen.exileCity, nearExile = !!exile && Math.hypot(exile.x + 0.5 - p.x, exile.z + 0.5 - p.z) <= RANGE + 36;
       if (nearExile) {
         keys.add('exile:velaris');
         if (!this.known.has('exile:velaris')) {

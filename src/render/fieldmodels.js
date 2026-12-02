@@ -73,6 +73,16 @@ export function addFieldModels(m) {
     .box(-3,0,-3,3,1,3,0x434754).box(-2,2,-2,2,10,2,0x5a6070).box(-1,11,-1,1,13,1,0x6d7487)
     .box(0,4,-2,0,9,2,0x7fe9f5).box(-2,6,0,2,7,0,0xf2c94c).set(0,14,0,0x7fe9f5)
     .build(0.11));
+  // Fortress War Banner & Watcher Chronicle Cairn voxel sculptures
+  m.set('fortress_banner', new Vox()
+    .box(-3,0,-3,3,1,3,0x4a4e5c).box(-2,2,-2,2,3,2,0x5e6372)
+    .box(0,4,0,0,15,0,0x6e4f34).box(-1,14,0,4,14,0,0xf2c94c)
+    .box(1,7,0,4,13,0,0xc92a3b).box(2,9,0,3,11,0,0xf2c94c).set(0,16,0,0xffd24a)
+    .build(0.11));
+  m.set('watcher_cairn', new Vox()
+    .box(-3,0,-3,3,1,3,0x585d6b).box(-2,2,-2,2,6,2,0x6b7182).box(-1,7,-1,1,11,1,0x7b8294)
+    .box(0,8,-2,0,10,2,0xf2c94c).box(-2,8,0,2,10,0,0x5ce1e6).set(0,12,0,0xffd24a)
+    .build(0.11));
   m.set('rock_rime',oreBase().box(-2,1,-1,-1,6,0,0x94d6e8).box(-1,7,0,-1,8,0,0xd1f8ff)
     .box(1,1,1,2,3,2,0x70b4d3).set(2,4,1,0xbbe8f3).build(0.19));
   m.set('rock_ember',oreBase().box(-3,2,-2,-1,4,0,shale).box(0,2,-1,1,6,0,0x7c4343)

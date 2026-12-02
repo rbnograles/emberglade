@@ -101,6 +101,8 @@ export class Journal {
     this.all = all;
     this.portrait = portrait;
     this.tab = 'creatures';
+    this.wsFilter = 'open';
+    this.wsArc = 'all';
     this.root = document.getElementById('journal');
     // clicks inside the journal never reach the world behind it
     for (const type of ['mousedown', 'mouseup', 'wheel', 'contextmenu']) this.root.addEventListener(type, (e) => e.stopPropagation());
@@ -153,6 +155,8 @@ export class Journal {
     const head = el('header');
     head.append(el('h2', '', 'Journal'));
     const pathSum = this.game.questlines?.summary ?? { done: 0, total: 30 };
+    const wsDone = this.game.worldStory?.completedCount ?? 0;
+    const wsTotal = this.game.worldStory?.totalCount ?? 180;
     const tabs = el('nav');
     for (const [id, label, tally] of [
       ['creatures', 'Creatures', count(kinds, (k) => this.met(k))],
@@ -160,6 +164,7 @@ export class Journal {
       ['items', 'Things', count(items, (i) => this.held(i))],
       ['world', 'The world', count(places, (b) => this.walked(b))],
       ['paths', 'Paths', `${pathSum.done} / ${pathSum.total}`],
+      ['worldstory', 'Story World', `${wsDone} / ${wsTotal}`],
       ['seals', 'Seals', `${this.game.twelve.taken.length} / 12`],
     ]) {
       const b = el('button', 'tab' + (this.tab === id ? ' on' : ''), label);
@@ -181,6 +186,7 @@ export class Journal {
     else if (this.tab === 'vehicles') this.vehicles(body, built);
     else if (this.tab === 'items') this.items(body);
     else if (this.tab === 'paths') this.paths(body);
+    else if (this.tab === 'worldstory') this.worldStoryTab(body);
     else if (this.tab === 'seals') this.seals(body);
     else this.world(body);
     card.append(body);
@@ -430,6 +436,7 @@ export class Journal {
     }
     const grid = el('div', 'grid');
     for (const row of ql.journalRows()) {
+      if (row.hidden) continue;
       const card = el('article', 'place');
       const swatch = el('i', 'swatch');
       swatch.style.background = row.colour;
@@ -445,23 +452,178 @@ export class Journal {
           });
           text.append(claim);
         }
-        const pin = el('button', 'chip' + (row.pinned ? ' on' : ''), row.pinned ? '◆ Tracking on HUD' : 'Track on HUD');
-        pin.addEventListener('click', () => {
-          ql.pin(row.id);
-          this.render();
-        });
-        text.append(pin);
+        if (!row.clueGated) {
+          const pin = el('button', 'chip' + (row.pinned ? ' on' : ''), row.pinned ? '◆ Tracking on HUD' : 'Track on HUD');
+          pin.addEventListener('click', () => {
+            ql.pin(row.id);
+            this.render();
+          });
+          text.append(pin);
+        }
       }
+      const hiddenCount = row.steps.filter((s) => s.hidden).length;
       for (const s of row.steps) {
+        if (s.hidden) continue;
         const mark = s.state === 'done' ? '✓' : s.state === 'ready' ? '★' : s.state === 'active' ? '◆' : '○';
         const prog = (s.state === 'active' || s.state === 'ready') && s.progress[1] > 1 ? ` (${s.progress[0]}/${s.progress[1]})` : '';
         const cls = s.state === 'done' ? 'weak' : s.state === 'ready' || s.state === 'active' ? 'strong' : 'where';
         text.append(el('p', cls, `${mark} ${s.title}${prog}: ${s.text}` + (s.rewardText ? ` — ${s.rewardText}` : '')));
       }
+      if (hiddenCount > 0) {
+        text.append(el('p', 'where', `🔒 ${hiddenCount} remaining clue${hiddenCount === 1 ? '' : 's'} hidden — complete the current trial to uncover the next clue.`));
+      }
       card.append(swatch, text);
       grid.append(card);
     }
     body.append(grid);
+  }
+
+  /**
+   * Renders the World Story & Mercenary Saga tab inside the Journal (`J → Story World`).
+   *
+   * How: Displays aggregate World Chronicle completion (`X / 180`), liberated Fortress count (`Y / 48`),
+   * Hesper's Chronicle Milestone claim bar, category/arc filters (All Open, Mercenary Quests, Fortress
+   * Raids, Completed, and 15 Story Arcs), plus interactive Track on Map and Claim Reward actions.
+   * Why: Gives players a clean, structured RPG chronicle hub to browse and track hundreds of
+   * world-scattered main story quests and Mercenary Fortress Raids without UI clutter.
+   * Benefits:
+   * - Direct one-click tracking on the BigMap + Compass + 3D Waypoint beam.
+   * - Clear visibility into Hesper's narrative connections and rewards across every continent.
+   *
+   * @param {HTMLElement} body - Journal content container.
+   */
+  worldStoryTab(body) {
+    const ws = this.game.worldStory;
+    if (!ws) return;
+    const totalForts = this.game.gen?.fortresses?.size ?? 48;
+    const ready = ws.readyCount;
+    const ms = ws.hesperMilestoneState();
+
+    body.append(el('h3', '', `Hesper's World Chronicles: ${ws.completedCount} / ${ws.totalCount} Quests · ${ws.liberated.size} / ${totalForts} Fortresses Liberated`));
+    body.append(el('p', 'note', '180 connected Main Story & Mercenary Saga quests spread across all 12 regions, Fortresses, Dungeons, and Seals — every chapter links back to Hesper\'s Watchfire.'));
+
+    const actionBar = el('div', 'row-buttons');
+    if (ready > 0) {
+      const claimAllBtn = el('button', 'chip on', `★ Claim All Ready (${ready})`);
+      claimAllBtn.addEventListener('click', () => {
+        ws.claimAllReady();
+        this.render();
+      });
+      actionBar.append(claimAllBtn);
+    }
+    if (ms.ready) {
+      const msBtn = el('button', 'chip on', `🔥 Claim Hesper Milestone (${ms.ready.count}: ${ms.ready.title})`);
+      msBtn.addEventListener('click', () => {
+        ws.claimHesperMilestone();
+        this.render();
+      });
+      actionBar.append(msBtn);
+    } else if (ms.next) {
+      actionBar.append(el('span', 'note', `Next Hesper Watchfire Milestone: ${ms.done}/${ms.next.count} (${ms.next.title} · +${ms.next.coins.toLocaleString()} coins, +${ms.next.statPoints} stat pts)`));
+    }
+    if (actionBar.children.length) body.append(actionBar);
+
+    const filterRow = el('div', 'row-buttons');
+    for (const [fId, fLabel] of [
+      ['open', 'Available'],
+      ['merc', 'Mercenary Quests'],
+      ['fortress', 'Fortress Raids'],
+      ['ready', `Ready to Claim (${ready})`],
+      ['done', 'Completed'],
+      ['all', 'All (180)'],
+    ]) {
+      const b = el('button', 'chip' + (this.wsFilter === fId ? ' on' : ''), fLabel);
+      b.addEventListener('click', () => {
+        this.wsFilter = fId;
+        this.render();
+      });
+      filterRow.append(b);
+    }
+    body.append(filterRow);
+
+    const arcRow = el('div', 'row-buttons');
+    const allArcBtn = el('button', 'chip' + (this.wsArc === 'all' ? ' on' : ''), 'All 15 Arcs');
+    allArcBtn.addEventListener('click', () => {
+      this.wsArc = 'all';
+      this.render();
+    });
+    arcRow.append(allArcBtn);
+    for (const arc of ws.arcs) {
+      const arcDone = arc.questIds.filter((id) => ws.completed.has(id)).length;
+      const b = el('button', 'chip' + (this.wsArc === arc.id ? ' on' : ''), `${arc.badge} (${arcDone}/${arc.questIds.length})`);
+      b.addEventListener('click', () => {
+        this.wsArc = arc.id;
+        this.render();
+      });
+      arcRow.append(b);
+    }
+    body.append(arcRow);
+
+    const filtered = ws.quests.filter((q) => {
+      if (this.wsArc !== 'all' && q.arcId !== this.wsArc) return false;
+      const isComp = ws.completed.has(q.id);
+      const isClaimed = ws.claimed.has(q.id);
+      if (this.wsFilter === 'open') return !isComp;
+      if (this.wsFilter === 'merc') return q.isMerc || q.kind === 'merc';
+      if (this.wsFilter === 'fortress') return q.kind === 'fortress';
+      if (this.wsFilter === 'ready') return isComp && !isClaimed;
+      if (this.wsFilter === 'done') return isComp;
+      return true;
+    });
+
+    const shown = filtered.slice(0, 60);
+    if (filtered.length > shown.length) {
+      body.append(el('p', 'note', `Showing first ${shown.length} of ${filtered.length} matching quests — select an Arc above to narrow further.`));
+    }
+
+    const grid = el('div', 'grid');
+    const p = this.game.player;
+    for (const q of shown) {
+      const isComp = ws.completed.has(q.id);
+      const isClaimed = ws.claimed.has(q.id);
+      const isTracked = ws.trackedId === q.id;
+      const card = el('article', 'place');
+      const swatch = el('i', 'swatch');
+      swatch.style.background = isClaimed ? '#7fe08a' : q.color;
+      const text = el('div', 'text');
+      const dist = Math.round(Math.hypot(q.x - p.x, q.z - p.z));
+      const tag = q.kind === 'fortress' ? '🏰 Fortress Raid' : q.isMerc ? '⚔ Mercenary Story' : '✦ World Chronicle';
+      text.append(el('h4', '', `${isClaimed ? '✓ ' : isComp ? '★ ' : ''}${q.title} · Lv ${q.level}`));
+      text.append(el('p', 'fact', `${tag} · ${q.regionName} (${dist.toLocaleString()} m)`));
+      text.append(el('p', 'strong', q.text));
+      text.append(el('p', 'lore', q.hesperLink));
+      const r = q.reward ?? {};
+      const rParts = [`+${r.coins ?? 0} coins`, `+${r.xpLevels ?? 0} lv XP`];
+      if (r.statPoints) rParts.push(`+${r.statPoints} stat pts`);
+      if (r.skillPoints) rParts.push(`+${r.skillPoints} skill pts`);
+      text.append(el('p', 'made', `Reward: ${rParts.join(' · ')}`));
+
+      const btns = el('div', 'row-buttons');
+      if (isComp && !isClaimed) {
+        const claimBtn = el('button', 'chip on', '★ Claim Reward');
+        claimBtn.addEventListener('click', () => {
+          ws.claim(q.id);
+          this.render();
+        });
+        btns.append(claimBtn);
+      } else if (!isClaimed) {
+        const trackBtn = el('button', 'chip' + (isTracked ? ' on' : ''), isTracked ? '◆ Tracked on Map' : 'Track & Locate');
+        trackBtn.addEventListener('click', () => {
+          ws.track(q.id);
+          this.hide();
+          this.game.emit('showguide', { quest: { id: 'worldstory:tracked' }, follow: true });
+        });
+        btns.append(trackBtn);
+      }
+      if (btns.children.length) text.append(btns);
+      card.append(swatch, text);
+      grid.append(card);
+    }
+    if (!shown.length) {
+      body.append(el('p', 'note', 'No matching quests in this filter. Try another filter or Arc above!'));
+    } else {
+      body.append(grid);
+    }
   }
 
   // ---- the seals of the Twelve: a tally, then one row to each, in the order of their guardians' levels ----

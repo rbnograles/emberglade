@@ -1,6 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { LORE } from './mythics.js';
 import { roomNear } from './territories.js';
+import { kindLevel, scaleEnemyToLevel } from './fear.js';
 
 /**
  * Maximum number of unprevented raid breaks allowed before the world crumbles.
@@ -334,6 +335,8 @@ export class Raids {
         if (!g.enemyCanStand(x, z)) continue;
         const e = g.spawnEnemy(x, z, kind);
         e.raid = true;
+        const lv = Math.max(kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
+        scaleEnemyToLevel(e, lv);
         placed = true;
         spawned++;
         break;
@@ -344,6 +347,8 @@ export class Raids {
         const z = g.player.z + Math.sin(i) * 8;
         const e = g.spawnEnemy(x, z, kind);
         e.raid = true;
+        const lv = Math.max(kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
+        scaleEnemyToLevel(e, lv);
         spawned++;
       }
     }

@@ -1,4 +1,6 @@
 import { Worldgen } from '../world/worldgen.js';
+import { planFixedDungeons } from '../world/dungeons.js';
+import { planFortresses } from '../world/fortresses.js';
 import { sampleChunk } from './map-tiles.js';
 
 // Draws world map chunks off the main thread. The land comes from the seed, so each worker grows its
@@ -8,6 +10,12 @@ let gen = null;
 self.onmessage = ({ data: m }) => {
   if (m.type === 'init') {
     gen = new Worldgen(m.seed, m.kind);
+    if (Array.isArray(m.fixedDungeons) && m.fixedDungeons.length) {
+      gen.setFixedDungeons(planFixedDungeons(gen, null, () => true, m.fixedDungeons));
+    }
+    if (Array.isArray(m.fortresses) && m.fortresses.length) {
+      gen.setFortresses(planFortresses(gen, null, () => true, m.fortresses));
+    }
   } else if (m.type === 'ground') {
     gen.ground = new Map(m.ground);
     gen.cache.clear();

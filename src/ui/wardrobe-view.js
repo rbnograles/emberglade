@@ -1,5 +1,6 @@
 import { COLOUR_NAMES, LOOK_CHOICES, LOOK_COLOURS, LOOK_LABELS } from '../game/looks.js';
 import { OUTFIT_LIST, RARITIES } from '../game/outfits.js';
+import { unlockRuleOf } from '../game/unlocks.js';
 import { STATS } from '../game/progress.js';
 
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
@@ -17,9 +18,10 @@ export function wardrobeCards({ unlocked = new Set(), applied = null, preview = 
     const locked = !unlocked.has(o.id);
     const isApplied = !locked && applied === o.id;
     const state = locked ? 'locked' : isApplied ? 'applied' : 'apply';
+    const unlockLabel = o.questUnlock ? (unlockRuleOf(o.questUnlock)?.label ?? null) : null;
     return {
       id: o.id, name: o.name, rarity: o.rarity, rarityLabel: RARITIES[o.rarity].label,
-      perk: perkText(o), text: o.text, locked, state,
+      perk: perkText(o), effectText: o.effectText || '', unlockLabel, text: o.text, locked, state,
       previewing: preview === o.id,
       canPreview: !isApplied,
       canApply: state === 'apply',

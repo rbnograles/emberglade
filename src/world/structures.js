@@ -67,7 +67,7 @@ const facing = (dx, dz) => (Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 0 : 2) : (d
 // A roof over the rectangle x0..x1, z0..z1 on storey `level`, from one material's courses. With a
 // ridge ('x' or 'z') it is a gable roof sloping up from the two sides along that ridge, so its ends
 // stand as gables; without one it is a hip roof sloping in from all four sides.
-function roofOver(plan, x0, x1, z0, z1, level, mat, ridge = null) {
+export function roofOver(plan, x0, x1, z0, z1, level, mat, ridge = null) {
   const alongX = ridge ? ridge === 'x' : x1 - x0 >= z1 - z0;
   const maxX = Math.floor((x1 - x0) / 2), maxZ = Math.floor((z1 - z0) / 2);
   const oddX = (x1 - x0) % 2 === 0, oddZ = (z1 - z0) % 2 === 0; // a middle column, a middle row

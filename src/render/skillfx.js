@@ -408,6 +408,23 @@ export class SkillFx {
         s.burst(tx, y + 1, tz, hex ?? 0xffe08a, 26, 5);
         this.ring(tx, tz, 2.2, hex ?? 0xffe08a, 0.35, y);
       }
+    } else if (type === 'soarimpact') {
+      // Soaring takeoff boost or sky-dive slam: twin expanding shockwave rings, earth/fire sparks, and swirling dust.
+      const y = d.y ?? this.y(d.x, d.z);
+      const hex = d.wet ? 0x52e3ff : d.fire ? 0xff9234 : 0xffe08a;
+      const outerHex = d.wet ? 0xb8f4ff : d.fire ? 0xffd24a : 0x8f6e52;
+      this.ring(d.x, d.z, d.radius ?? 3, hex, 0.45, y);
+      this.ring(d.x, d.z, (d.radius ?? 3) * 1.35, outerHex, 0.65, y);
+      s.burst(d.x, y + 0.35, d.z, hex, d.phase === 'land' ? 32 : 22, (d.radius ?? 3) * 1.45);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const r = (d.radius ?? 3) * 0.65;
+        s.one('swirl', d.x + Math.cos(a) * r, y + 0.2, d.z + Math.sin(a) * r, outerHex, {
+          vx: Math.cos(a) * 2.4, vy: 1.4 + Math.random() * 1.6, vz: Math.sin(a) * 2.4,
+          life: 0.75, size: 0.55 + Math.random() * 0.35, spin: 4,
+        });
+      }
+      return;
     } else if (type === 'skillburst') {
       // a meteor's landing and a blizzard's gusts have looks of their own; the rest, a ring and sparks
       if (d.look === 'meteor') return void this.impact(d.x, d.z, d.r);
@@ -633,6 +650,11 @@ export class SkillFx {
       this.aura.scale.setScalar(1.1 + Math.sin(clock * 5) * 0.08);
       this.aura.rotation.y = clock;
       if (Math.random() < dt * 14) this.sparks.mote(p.x, py + 0.2, p.z, auraHex, 0.6);
+    } else {
+      const presence = this.game.fear?.auraVisual?.();
+      if (presence?.active && Math.random() < dt * 7 * (presence.intensity ?? 0.8)) {
+        this.sparks.mote(p.x, py + 0.22, p.z, Math.random() < 0.5 ? presence.color : presence.accent, 0.55);
+      }
     }
     this.auraWard.visible = !!act.ward;
     if (act.ward) this.auraWard.position.set(p.x, py + 1, p.z), this.auraWard.scale.setScalar(1.3);

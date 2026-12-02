@@ -418,11 +418,16 @@ export class Guild {
     const mythic = merit > 0 && isMythic && (RANK[this.next]?.mythicQuests ?? 0) > 0;
     if (mythic) this.mythicMerit++;
     g.give('coin', q.coins);
+    const rankPos = rankIndex(q.rank);
+    if (rankPos >= rankIndex('B')) g.give('astral_thread', rankPos >= rankIndex('S') ? 2 : 1);
+    else if (rankPos >= rankIndex('D')) g.give('rune_vellum', 1);
     if (isMythic) g.give('mythic_relic', 1);
     g.gainXp(q.xp);
     const notes = [];
     if (merit) notes.push(`+${merit} toward rank ${this.next ?? this.rank}`);
     if (mythic) notes.push(`+1 Mythical quest (${this.mythicMerit}/${RANK[this.next].mythicQuests})`);
+    if (rankPos >= rankIndex('B')) notes.push(`+${rankPos >= rankIndex('S') ? 2 : 1} ${ITEMS.astral_thread.name}`);
+    else if (rankPos >= rankIndex('D')) notes.push(`+1 ${ITEMS.rune_vellum.name}`);
     if (isMythic) notes.push(`+1 ${ITEMS.mythic_relic.name}`);
     g.toast(`Guild quest done (rank ${q.rank}): ${q.coins} coins${notes.length ? ', ' + notes.join(', ') : ''}`);
   }

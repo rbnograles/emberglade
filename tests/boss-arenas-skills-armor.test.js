@@ -306,10 +306,11 @@ describe('creature-tier special drop armor sets', () => {
     const toasts = [];
     g.on((type, d) => { if (type === 'toast') toasts.push(d.text); });
 
-    // Defeating 6 Mythical guardians guarantees all 6 distinct Sealbound pieces!
+    // Each creature species drops only 1 specific part of its exclusive armor set:
+    // defeating 6 distinct Mythical guardians (covering all 6 slots) grants all 6 distinct Sealbound pieces!
     const collected = new Set();
-    for (let i = 0; i < 6; i++) {
-      const e = g.spawnEnemy(p.x + 3, p.z, 'griffin');
+    for (const kind of ['griffin', 'kitsune', 'leshy', 'troll', 'sphinx', 'minotaur']) {
+      const e = g.spawnEnemy(p.x + 3, p.z, kind);
       g.killEnemy(e);
       for (const s of g.inv.slots) if (s?.id && ITEMS[s.id]?.tierSet === 'mythical') collected.add(s.id);
     }

@@ -82,15 +82,15 @@ export const RANK_SETS = Object.freeze([
   set('B', 'nightwarden', 'Nightwarden', 5, 3, 0x6a4fb0, 0xf2c94c, 0xd9c2ff, { stat: 'fortitude', value: 5 }, { stat: 'strength', value: 5 },
     { damage: 0.08, def: 2, speed: 0.04 }, 'Deal 8% more damage, move 4% faster, and +2 armor', 'Violet plate with gold at every edge.', 'orbit'),
   set('A', 'champion', 'Champion', 6, 4, 0xc98a2e, 0xfff1c0, 0xff6a5a, { stat: 'strength', value: 6 }, { stat: 'vitality', value: 6 },
-    { damage: 0.12, def: 3, warm: 1, cool: 1 }, 'Deal 12% more damage, +3 armor, and keeps out a step of cold and of heat', 'Amber plate set with rubies, the guild\'s own champions wear it.', 'rise'),
+    { damage: 0.12, def: 3, warm: 1, cool: 1, repelRare: 1 }, 'Deal 12% more damage, +3 armor, keeps out a step of cold and heat, and repels Rare & Common monsters', 'Amber plate set with rubies, the guild\'s own champions wear it.', 'rise'),
   set('S', 'paragon', 'Paragon', 8, 5, 0xf2d062, 0xffffff, 0x7fe9f5, { stat: 'strength', value: 8 }, { stat: 'vitality', value: 8 },
-    { fly: 1, damage: 0.15, def: 3 }, 'Flight, 15% more damage and +3 armor', 'Winged gold, light enough to carry its wearer into the sky.', 'rise'),
+    { fly: 1, damage: 0.15, def: 3, repelRare: 1 }, 'Flight, 15% more damage, +3 armor, and repels Rare & Common monsters', 'Winged gold, light enough to carry its wearer into the sky.', 'rise'),
   set('SS', 'exalted', 'Exalted', 9, 6, 0xe0662e, 0xffd27a, 0xfff27a, { stat: 'strength', value: 10 }, { stat: 'vitality', value: 10 },
-    { fly: 1, damage: 0.2, def: 4, speed: 0.06 }, 'Flight, 20% more damage, move 6% faster, and +4 armor', 'Plate that burns like a sunset and never cools.', 'rise'),
+    { fly: 1, damage: 0.2, def: 4, speed: 0.06, repelRare: 1 }, 'Flight, 20% more damage, move 6% faster, +4 armor, and repels Rare & Common monsters', 'Plate that burns like a sunset and never cools.', 'rise'),
   set('SSS', 'mythbound', 'Mythbound', 10, 7, 0xb8204a, 0xf2c94c, 0xff9ac0, { stat: 'strength', value: 12 }, { stat: 'spirit', value: 12 },
-    { fly: 1, damage: 0.25, def: 5, warm: 2, cool: 2 }, 'Flight, 25% more damage, +5 armor, and keeps out two steps of cold and of heat', 'Crimson and gold, forged for those the stories are told about.', 'orbit'),
+    { fly: 1, damage: 0.25, def: 5, warm: 2, cool: 2, repelRare: 1 }, 'Flight, 25% more damage, +5 armor, keeps out two steps of cold and heat, and repels Rare & Common monsters', 'Crimson and gold, forged for those the stories are told about.', 'orbit'),
   set('EX', 'transcendent', 'Transcendent', 13, 9, 0xe8dcff, 0xffffff, 0xffffff, { stat: 'strength', value: 20 }, { stat: 'vitality', value: 20 },
-    { fly: 1, damage: 0.4, def: 6, speed: 0.1, warm: 3, cool: 3, needs: 0.2 }, 'Flight, 40% more damage, move 10% faster, +6 armor, keeps out the worst of cold and heat, and hunger and thirst come 20% slower',
+    { fly: 1, damage: 0.4, def: 6, speed: 0.1, warm: 3, cool: 3, needs: 0.2, repelRare: 1 }, 'Flight, 40% more damage, move 10% faster, +6 armor, keeps out the worst of cold and heat, hunger and thirst come 20% slower, and repels Rare & Common monsters',
     'Light given the shape of armour. There is only ever one rank above all the others.', 'orbit'),
 ]);
 export const RANK_SET = Object.freeze(Object.fromEntries(RANK_SETS.map((s) => [s.rank, s])));
@@ -254,35 +254,35 @@ export const TIER_SETS = Object.freeze([
     'unique', 'tier_unique', 'Riftwalker', 5, 3, 850, 0.28, 1, 3,
     0x4a7ea8, 0xb8e6ff, 0x7fe9f5, 'prism',
     { stat: 'precision', value: 4 }, { stat: 'agility', value: 4 },
-    { damage: 0.09, speed: 0.05, def: 2 }, 'Deal 9% more damage, move 5% faster, and +2 armor',
+    { damage: 0.09, speed: 0.05, def: 2, repelRare: 1 }, 'Deal 9% more damage, move 5% faster, +2 armor, and repels Rare & Common monsters',
     'Crystalline plates left behind by Unique wanderers and regional apex prowlers.', 'orbit',
   ),
   tierSet(
     'legendary', 'tier_legendary', 'Sovereign', 7, 4, 1500, 0.45, 1, 4,
     0xc47d2b, 0xffe08a, 0xffb84d, 'crest',
     { stat: 'strength', value: 6 }, { stat: 'vitality', value: 6 },
-    { damage: 0.14, def: 3, warm: 1, cool: 1 }, 'Deal 14% more damage, +3 armor, and keeps out a step of cold and of heat',
+    { damage: 0.14, def: 3, warm: 1, cool: 1, repelRare: 1 }, 'Deal 14% more damage, +3 armor, keeps out a step of cold and heat, and repels Rare & Common monsters',
     'Gilded warplate claimed from Legendary territory bosses.', 'rise',
   ),
   tierSet(
     'mythical', 'tier_mythical', 'Sealbound', 9, 6, 2400, 1.0, 1, 5,
     0x6b3fa0, 0xf2c94c, 0xc084fc, 'sigil',
     { stat: 'spirit', value: 9 }, { stat: 'strength', value: 9 },
-    { fly: 1, damage: 0.22, def: 4, warm: 2, cool: 2 }, 'Flight, 22% more damage, +4 armor, and keeps out two steps of cold and of heat',
+    { fly: 1, damage: 0.22, def: 4, warm: 2, cool: 2, repelRare: 1 }, 'Flight, 22% more damage, +4 armor, keeps out two steps of cold and heat, and repels Rare & Common monsters',
     'Runed violet plate infused with the seals of the Twelve.', 'orbit',
   ),
   tierSet(
     'abomination', 'tier_abomination', 'Dreadforged', 11, 7, 3400, 0.75, 1, 7,
     0x7a1c2e, 0xff7a3d, 0xff4433, 'skull',
     { stat: 'vitality', value: 12 }, { stat: 'strength', value: 12 },
-    { fly: 1, damage: 0.3, speed: 0.06, def: 5, warm: 2, cool: 2 }, 'Flight, 30% more damage, move 6% faster, +5 armor, and keeps out two steps of cold and of heat',
+    { fly: 1, damage: 0.3, speed: 0.06, def: 5, warm: 2, cool: 2, repelRare: 1 }, 'Flight, 30% more damage, move 6% faster, +5 armor, keeps out two steps of cold and heat, and repels Rare & Common monsters',
     'Charred crimson armor quenched in the wrath of Abomination titans.', 'rise',
   ),
   tierSet(
     'absolute', 'tier_absolute', 'Unmade', 14, 10, 5500, 1.0, 2, 8,
     0x221b30, 0xffd24a, 0xe0b0ff, 'eclipse',
     { stat: 'strength', value: 18 }, { stat: 'vitality', value: 22 },
-    { fly: 1, damage: 0.45, speed: 0.1, def: 7, warm: 3, cool: 3, needs: 0.2 }, 'Flight, 45% more damage, move 10% faster, +7 armor, keeps out the worst of cold and heat, and hunger and thirst come 20% slower',
+    { fly: 1, damage: 0.45, speed: 0.1, def: 7, warm: 3, cool: 3, needs: 0.2, repelRare: 1 }, 'Flight, 45% more damage, move 10% faster, +7 armor, keeps out the worst of cold and heat, hunger and thirst come 20% slower, and repels Rare & Common monsters',
     'Eclipse-forged regalia torn from the Unmade Titan itself.', 'orbit',
   ),
 ]);
@@ -307,27 +307,134 @@ export const tierPieceId = (s, end) => `tier_${s.creatureTier}_${end}`;
 export const tierSetPieces = (tier) => (TIER_SET[tier] ? RANK_PIECES.map(([, end]) => tierPieceId(TIER_SET[tier], end)) : []);
 
 /**
- * Rolls special creature-tier armor drops when a creature of `tier` is defeated.
+ * Exclusive 1-species-to-1-part mapping for Creature Drop Armor sets (`TIER_SETS`).
  *
- * How: Checks `TIER_SET[tier].dropChance` against `rng()`. When triggered, rolls `dropCount` pieces
- * (1 for most tiers, 2 for Absolute), preferring pieces not yet in `ownedIds` (guaranteed unowned
- * priority for Mythical/Absolute limited bosses, 75% unowned bias for repeatable tiers) so players
- * reliably complete 6-piece sets without punishing duplicate streaks.
- * Why: Makes every creature tier worth hunting for its signature armor set while guaranteeing that
- * finite bosses like The Twelve always advance the player's Sealbound set collection.
+ * How: Maps each creature species (`kind`) to the single armor part suffix (`helm`, `shoulders`,
+ * `cuirass`, `gauntlets`, `greaves`, `boots`) it can drop from its tier's exclusive armor set.
+ * Why: Enforces that defeating one creature species only yields its assigned equipment part,
+ * encouraging players to hunt different species across biomes to complete a full 6-piece set.
+ * Benefits:
+ * - Single source of truth driving both `rollTierArmorDrop()` in combat and per-piece `Hunt:`
+ *   labels in the Crafting -> Armor Sets menu and item tooltips.
+ */
+export const SPECIES_TIER_ARMOR_PART = Object.freeze({
+  // Common (Prowler)
+  gloomling: 'helm',
+  spitter: 'pauldrons',
+  snapper: 'cuirass',
+  mosshound: 'sabatons',
+  // Rare (Wildblood)
+  brute: 'helm',
+  stormcrow: 'pauldrons',
+  golem: 'cuirass',
+  frostprowler: 'vambraces',
+  kilncrab: 'greaves',
+  // Unique (Riftwalker)
+  glasswalker: 'helm',
+  gargoyle: 'helm',
+  thornback: 'pauldrons',
+  hookbeak: 'pauldrons',
+  strawwight: 'cuirass',
+  sabrecat: 'vambraces',
+  dunevulture: 'greaves',
+  moonmoth: 'sabatons',
+  // Legendary (Sovereign)
+  cockatrice: 'helm',
+  barghest: 'helm',
+  werewolf: 'helm',
+  thunderbird: 'helm',
+  icedrake: 'helm',
+  banshee: 'helm',
+  manticore: 'pauldrons',
+  peryton: 'pauldrons',
+  dunescorpion: 'pauldrons',
+  roc: 'pauldrons',
+  yeti: 'pauldrons',
+  phoenix: 'pauldrons',
+  wendigo: 'cuirass',
+  direbear: 'cuirass',
+  sandworm: 'cuirass',
+  wyvern: 'cuirass',
+  leviathan: 'cuirass',
+  ifrit: 'cuirass',
+  bloomwyrm: 'vambraces',
+  chimera: 'vambraces',
+  megalodon: 'vambraces',
+  icewraith: 'vambraces',
+  basilisk: 'vambraces',
+  hydra: 'vambraces',
+  stormmare: 'greaves',
+  qilin: 'greaves',
+  harvestwraith: 'greaves',
+  hailstag: 'greaves',
+  anglerking: 'greaves',
+  sunscarab: 'greaves',
+  amarok: 'sabatons',
+  webmother: 'sabatons',
+  rimewyrm: 'sabatons',
+  gravedrake: 'sabatons',
+  mesacolossus: 'sabatons',
+  // Mythical (Sealbound — The Twelve, 2 guardians per part)
+  griffin: 'helm',
+  cyclops: 'helm',
+  kitsune: 'pauldrons',
+  kraken: 'pauldrons',
+  leshy: 'cuirass',
+  jotun: 'cuirass',
+  troll: 'vambraces',
+  mammoth: 'vambraces',
+  sphinx: 'greaves',
+  cerberus: 'greaves',
+  minotaur: 'sabatons',
+  dragon: 'sabatons',
+  // Abomination (Dreadforged)
+  cinderwyrm: 'helm',
+  stormgiant: 'pauldrons',
+  archon: 'cuirass',
+  behemoth: 'vambraces',
+});
+
+/**
+ * Returns the exact exclusive armor piece ID that a creature species drops for `tier`, or `null`
+ * if the species has no single-part restriction (e.g. `titan`).
+ *
+ * @param {string} tier - Creature tier (`'common'` .. `'absolute'`).
+ * @param {string|null|undefined} kind - Creature species id in `ENEMY_KINDS`.
+ * @returns {string|null} Exclusive piece item id (e.g. `'tier_mythical_helm'`) or null.
+ */
+export function speciesExclusiveArmorPiece(tier, kind) {
+  const def = TIER_SET[tier];
+  const part = kind ? SPECIES_TIER_ARMOR_PART[kind] : null;
+  return def && part ? tierPieceId(def, part) : null;
+}
+
+/**
+ * Rolls special creature-tier armor drops when a creature of `tier` (and optional species `kind`)
+ * is defeated.
+ *
+ * How: Checks `TIER_SET[tier].dropChance` against `rng()`. When `kind` is mapped in
+ * `SPECIES_TIER_ARMOR_PART`, returns strictly that species's 1 assigned armor part so each
+ * creature species only drops 1 specific part of its exclusive set. When `kind` is unmapped
+ * (e.g. the singular Absolute Unmade Titan or generic tier calls), rolls `dropCount` pieces from
+ * the tier set with unowned prioritization.
+ * Why: Encourages players to hunt specific creature species for each equipment part instead of
+ * farming a single species for an entire 6-piece set.
  * Benefits:
  * - Pure, injectable-RNG function directly testable in Vitest.
- * - Eliminates frustrating RNG lockouts when farming 6-piece sets.
+ * - Preserves full 6-piece set completability and backwards compatibility for tier-only callers.
  *
  * @param {string} tier - Defeated creature's tier.
  * @param {Set<string>|Iterable<string>|null} [ownedIds=null] - Piece IDs the player already holds, wears, or discovered.
  * @param {() => number} [rng=Math.random] - Uniform random generator in `[0, 1)`.
+ * @param {string|null} [kind=null] - Optional defeated creature species id (`enemy.kind`).
  * @returns {string[]} Array of dropped armor piece item IDs (empty when no armor dropped).
  */
-export function rollTierArmorDrop(tier, ownedIds = null, rng = Math.random) {
+export function rollTierArmorDrop(tier, ownedIds = null, rng = Math.random, kind = null) {
   const def = TIER_SET[tier];
   if (!def) return [];
   if (def.dropChance < 1 && rng() >= def.dropChance) return [];
+  const fixedPiece = speciesExclusiveArmorPiece(tier, kind);
+  if (fixedPiece) return [fixedPiece];
   const all = tierSetPieces(tier);
   const owned = new Set(ownedIds ?? []);
   const dropped = [];
@@ -363,4 +470,62 @@ const tierItems = Object.fromEntries(
   ),
 );
 
-export const ARMOUR_ITEMS = Object.freeze({ ...limbItems, ...rankItems, ...tierItems });
+/**
+ * Mythical Questline Armor Sets — exclusive 6-piece regalia awarded piece-by-piece through
+ * dedicated mythical questlines (beginning with Velaris's **Sovereign's Absolution** set).
+ *
+ * How: Defines `QUEST_SETS`, `QUEST_SET`, `questPieceId()`, and `questSetPieces()` using the same
+ * 6-piece (`RANK_PIECES`) schema and visual palette fields (`colour`, `trim`, `glow`, `visualRank`)
+ * shared with `RANK_SETS` and `TIER_SETS`.
+ * Why: Allows `sets.js`, `items.js`, `render/armour-models.js`, and `ui/set-badges.js` to consume
+ * mythical quest armor sets with zero special-case branching.
+ * Benefits:
+ * - Full 6-piece **Sovereign's Absolution** regalia grants `bountyImmune: 1` (permanent immunity
+ *   to bounties and hunters while worn) plus flight and mythical endgame stats.
+ */
+export const QUEST_SETS = Object.freeze([
+  Object.freeze({
+    id: 'absolution',
+    questSet: 'pardon',
+    name: 'Sovereign\'s Absolution',
+    tier: 11,
+    def: 8,
+    uses: 4500,
+    visualRank: 8,
+    colour: 0x2b2230,
+    trim: 0xf2c94c,
+    glow: 0xe63950,
+    part: Object.freeze({ stat: 'fortitude', value: 12 }),
+    full: Object.freeze({ stat: 'spirit', value: 15 }),
+    passive: Object.freeze({ bountyImmune: 1, fly: 1, def: 5, speed: 0.08, damage: 0.2 }),
+    passiveText: 'Absolute Pardon (immune to all bounties & hunters), Flight, +5 armor, +20% damage, and move 8% faster',
+    text: 'Mythical obsidian, crimson, and gold regalia sealed in the Great Exile Pardon City of Velaris. While worn in full, no realm, guild, or hunter may ever place a bounty on your head again.',
+    emblem: 'scales',
+    motion: 'orbit',
+  }),
+]);
+export const QUEST_SET = Object.freeze(Object.fromEntries(QUEST_SETS.map((s) => [s.id, s])));
+export const questPieceId = (s, end) => `${s.id}_${end}`;
+export const questSetPieces = (id) => (QUEST_SET[id] ? RANK_PIECES.map(([, end]) => questPieceId(QUEST_SET[id], end)) : []);
+
+const questItems = Object.fromEntries(
+  QUEST_SETS.flatMap((s) =>
+    RANK_PIECES.map(([slot, end, word]) => [
+      questPieceId(s, end),
+      {
+        name: `${s.name} ${word}`,
+        armor: slot,
+        stat: RANK_STATS[slot],
+        tier: s.tier,
+        def: slot === 'body' ? s.def + 1 : s.def,
+        uses: s.uses,
+        color: s.colour,
+        stack: 1,
+        questSet: s.id,
+        hint: `RMB: wear. Mythical Velaris Questline relic (${s.name} set — full 6-piece grants eternal Bounty Immunity)`,
+      },
+    ]),
+  ),
+);
+
+export const ARMOUR_ITEMS = Object.freeze({ ...limbItems, ...rankItems, ...tierItems, ...questItems });

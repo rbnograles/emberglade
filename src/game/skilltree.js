@@ -155,13 +155,13 @@ const TREE = {
     [P('giants_bane', 'Giant\'s bane', 5, { great: 0.05 }, '+{great} damage to great creatures'),
       P('unflinching', 'Unflinching', 5, { knock: 0.2 }, 'Knocked back {knock} less')],
     [A('expose_weakness', 'Expose weakness', { kind: 'buff', mana: 40, cd: 35, time: [10, 12, 14], buff: { exposeAll: 1 } }, 'For {time:n} s every blow strikes the creature\'s weakness'),
-      P('legend_killer', 'Legend killer', 5, { great: 0.06 }, '+{great} damage to great creatures')],
+      P('legend_killer', 'Legend killer', 5, { great: 0.06, repelRare: 1 }, '+{great} damage to great creatures, and passively repels Rare & Common monsters')],
     [P('dragon_hide', 'Dragon hide', 5, { greatGuard: 0.04 }, 'Take {greatGuard} less damage from great creatures'),
       P('relentless', 'Relentless', 5, { leech: 0.002 }, 'Every blow or arrow that lands heals {leech} of your max health')],
     [P('mythbreaker', 'Mythbreaker', 5, { great: 0.08 }, '+{great} damage to great creatures'),
       P('scavenger', 'Scavenger', 5, { loot: 0.1 }, '{loot} chance of extra loot from creatures')],
     [A('slayers_oath', 'Slayer\'s oath', { kind: 'buff', mana: 70, cd: 75, time: 12, buff: { great: [0.6, 0.8, 1], leech: [0.005, 0.0075, 0.01] } }, 'For {time:n} s, +{great} damage to great creatures, and every blow heals {leech} of your max health'),
-      P('godslayer', 'Godslayer', 1, { great: 0.2, greatGuard: 0.1 }, '+{great} damage to great creatures, and take {greatGuard} less from them')],
+      P('godslayer', 'Godslayer', 1, { great: 0.2, greatGuard: 0.1, repelRare: 1 }, '+{great} damage to great creatures, take {greatGuard} less from them, and passively repels Rare & Common monsters')],
   ],
   ascendant: [
     [P('transcend', 'Transcend', 5, { statPoints: 10 }, '+{statPoints:n} stat points'),
@@ -196,7 +196,7 @@ export const EX_BRANCH = { name: 'EX arts', colour: '#f4d8ff', text: 'Granted by
 // An EX art's mana is within what an EX character holds with no Spirit at all (40, with Sovereign).
 const X = (node) => ({ ...node, ranks: 1 });
 export const EX_ARTS = [
-  P('ex_sovereign', 'Sovereign', 1, { damage: 1, health: 1, mana: 1, skill: 0.5 }, '+{damage} damage, +{health} max health and max mana, and +{skill} skill power'),
+  P('ex_sovereign', 'Sovereign', 1, { damage: 1, health: 1, mana: 1, skill: 0.5, repelRare: 1 }, '+{damage} damage, +{health} max health and max mana, +{skill} skill power, and passively repels Rare & Common monsters'),
   P('ex_limitless', 'Limitless', 1, { limitless: 1, statCap: 100, guard: 0.25, dodge: 0.25 }, 'Skills are no longer held to their usual limits, every stat holds {statCap:n} more points, you take {guard} less damage and dodge {dodge} of blows'),
   P('ex_unbroken', 'Unbroken', 1, { unbroken: 1 }, 'Once a minute, a blow that would make you faint leaves you at full health instead'),
   P('ex_boundless', 'Boundless', 1, { freeSprint: 1, needs: 0.5, manaRegen: 2, breath: 2 }, 'Sprinting costs nothing, hunger and thirst come {needs} slower, mana returns {manaRegen} faster and your breath lasts {breath} longer'),
@@ -212,7 +212,7 @@ export const RANK_ARTS = [
   { ...X(A('s_heaven_slash', 'Heaven cleave', { kind: 'strike', mana: 35, cd: 16, range: 6, power: 16, great: 2, look: 's_slash' }, 'Cleave the creature in front for {power} skill power, doubled against great creatures')), grantedRank: 'S' },
   { ...P('ss_immortal_spirit', 'Titan\'s spirit', 1, { skill: 0.35, mana: 0.35, guard: 0.1 }, '+{skill} skill power, +{mana} max mana, and take {guard} less damage'), grantedRank: 'SS' },
   { ...X(A('ss_cataclysm', 'Cataclysmic nova', { kind: 'burst', mana: 55, cd: 28, radius: 14, power: 18, stun: 2.5, knock: 8, look: 'ss_nova' }, 'Erupt in a {radius:n}-tile shockwave for {power} skill power, knocking foes back and stunning for {stun:n} s')), grantedRank: 'SS' },
-  { ...P('sss_apex', 'Apex mastery', 1, { crit: 0.1, cooldown: 0.15, manaCost: 0.15 }, '+{crit} critical chance, {cooldown} shorter cooldowns, and skills cost {manaCost} less mana'), grantedRank: 'SSS' },
+  { ...P('sss_apex', 'Apex mastery', 1, { crit: 0.1, cooldown: 0.15, manaCost: 0.15, repelRare: 1 }, '+{crit} critical chance, {cooldown} shorter cooldowns, skills cost {manaCost} less mana, and passively repels Rare & Common monsters'), grantedRank: 'SSS' },
   { ...X(A('sss_star_judgment', 'Celestial judgment', { kind: 'zone', mana: 75, cd: 40, radius: 9, time: 4, every: 0.4, power: 12, single: true, stun: 0.8, look: 'sss_judgment' }, 'Call celestial strikes across {radius:n} tiles for {time:n} s, hitting foes every 0.4 s for {power} power and {stun:n} s stun')), grantedRank: 'SSS' },
 ].map((n) => Object.freeze({ ...n, branch: 'rank_arts', tier: 0, cost: 0, granted: true }));
 
@@ -221,7 +221,7 @@ export const INVOCATIONS_BRANCH = { name: 'Invocations', colour: '#ff6b4a', text
 export const INVOCATIONS = [
   { ...A('armament_haki', 'Armament Haki', { kind: 'buff', mana: 30, cd: 30, time: [10, 12, 15, 18, 21, 25], buff: { damage: [0.35, 0.5, 0.65, 0.85, 1.1, 1.4], guard: [0.2, 0.28, 0.36, 0.44, 0.52, 0.6], knock: 0.4 } }, 'Harden body and weapon for {time:n} s: +{damage} damage, {guard} less harm taken, and {knock} knockback resistance'), ranks: 6, level: 1, cost: 1 },
   // haki: every pulse weighs each one in the aura by its level against the caster's will (actives.js AWE)
-  { ...A('conquerors_haki', 'Conqueror\'s Haki', { kind: 'zone', mana: 40, cd: [24, 22, 20, 18, 16, 14], radius: [20, 30, 50, 70, 100, 200], time: 8, every: 1, self: true, power: [2.5, 3.5, 4.5, 6.0, 8.0, 11.0], fear: [4, 5, 6, 7, 8, 10], haki: true, look: 'haki' }, 'An aura of willpower {radius:n} tiles around you for {time:n} s, felt by creatures, animals and people alike, by their level against yours. The far weaker fall; the weaker freeze in fear or flee for {fear:n} s; the nearly as strong are weakened; all of these take {power} power every second. The stronger are only angered, and come for you'), ranks: 6, level: 1, cost: 1 },
+  { ...A('conquerors_haki', 'Conqueror\'s Haki', { kind: 'zone', mana: 40, cd: [24, 22, 20, 18, 16, 14], radius: [20, 30, 50, 70, 100, 200], time: 8, every: 1, self: true, power: [2.5, 3.5, 4.5, 6.0, 8.0, 11.0], fear: [4, 5, 6, 7, 8, 10], haki: true, look: 'haki' }, 'Passively repels Rare & Common monsters. Active: an aura of willpower {radius:n} tiles around you for {time:n} s, felt by creatures, animals and people alike, by their level against yours. The far weaker fall; the weaker freeze in fear or flee for {fear:n} s; the nearly as strong are weakened; all of these take {power} power every second. The stronger are only angered, and come for you'), mods: { repelRare: 1 }, ranks: 6, level: 1, cost: 1 },
   { ...A('thunder_call', 'Thunder Call', { kind: 'zone', mana: 45, cd: [22, 19, 16], radius: 6, time: [3.5, 4.5, 5.5], every: 0.45, power: [3.0, 3.8, 4.6], single: true, stun: 0.6, look: 'thunder' }, 'Call a storm over the cursor for {time:n} s: sky lightning strikes every 0.45 s for {power} power and {stun:n} s stun'), level: 25, cost: 2 },
   { ...A('meteor_call', 'Meteor Call', { kind: 'zone', mana: 65, cd: [32, 28, 24], radius: 6, time: [2.0, 2.5, 3.0], every: 0.65, subRadius: 3.2, power: [6, 8, 10], burn: 4, look: 'meteor_call' }, 'Rain meteors around the cursor for {time:n} s, each blasting {subRadius:n} tiles for {power} power and setting alight'), level: 40, cost: 3 },
   { ...A('gravity_crush', 'Gravity Crush', { kind: 'zone', mana: 50, cd: [24, 21, 18], radius: 6, delay: 0.35, power: [4.5, 5.8, 7.2], pull: true, slow: 4, look: 'crush' }, 'Pull foes within {radius:n} tiles of the cursor inward, dealing {power} power and slowing them for {slow:n} s'), level: 60, cost: 3 },
@@ -247,10 +247,134 @@ export const QUEST_ARTS = [
 ].map((n) => Object.freeze({ ...n, branch: 'quest_arts', tier: 0, cost: 0, granted: true, questArt: true }));
 
 export const NODE = Object.fromEntries([...NODES, ...EX_ARTS, ...RANK_ARTS, ...QUEST_ARTS, ...INVOCATIONS].map((n) => [n.id, n]));
+export const ALL_SKILL_NODES = Object.freeze([...NODES, ...INVOCATIONS, ...QUEST_ARTS, ...RANK_ARTS, ...EX_ARTS]);
 export const ACTIVES = [...NODES, ...INVOCATIONS, ...QUEST_ARTS].filter((n) => n.active);
 // The branch a node belongs to: one of the tree's, Invocations, Relic arts, Rank arts, or the EX arts.
 export const branchOf = (node) => BRANCHES[node?.branch] ?? (node?.branch === 'invocations' ? INVOCATIONS_BRANCH : node?.branch === 'quest_arts' ? QUEST_BRANCH : node?.branch === 'rank_arts' ? RANK_BRANCH : EX_BRANCH);
 export const SKILL_SLOTS = 9;
+
+/**
+ * Elemental affinities for all skills across branches, Invocations, Relic Arts, Rank Arts, and EX Arts.
+ *
+ * How: Defines 8 clear elemental/damage identities (`fire`, `frost`, `lightning`, `earth`, `arcane`,
+ * `will`, `physical`, `nature`) with icons and theme colors, plus `skillElement(node)` to classify
+ * any skill deterministically.
+ * Why: Helps players inspect each skill's element at a glance and filter the Skill Tree & Picker by
+ * element when preparing loadouts against specific Bosses and the Twelve.
+ * Benefits:
+ * - Zero manual duplication across 150+ nodes; works for both Active and Passive skills.
+ * - Pure data helper easily tested and reused across Character Sheet cards, Loadout slots, and tooltips.
+ *
+ * @readonly
+ */
+export const SKILL_ELEMENTS = Object.freeze({
+  fire:      { id: 'fire',      name: 'Fire',      icon: '🔥', color: '#ff6b3d' },
+  frost:     { id: 'frost',     name: 'Frost',     icon: '❄️', color: '#58c4f6' },
+  lightning: { id: 'lightning', name: 'Lightning', icon: '⚡', color: '#f5d547' },
+  earth:     { id: 'earth',     name: 'Earth',     icon: '🪨', color: '#c49a6c' },
+  arcane:    { id: 'arcane',    name: 'Arcane',    icon: '✦',  color: '#b47cff' },
+  will:      { id: 'will',      name: 'Will / Haki', icon: '👁️', color: '#ff4d6d' },
+  physical:  { id: 'physical',  name: 'Physical',  icon: '⚔️', color: '#e07a5f' },
+  nature:    { id: 'nature',    name: 'Nature',    icon: '🌿', color: '#66c978' },
+});
+
+const SKILL_ELEMENT_OVERRIDES = Object.freeze({
+  // Fire
+  fireball: 'fire',
+  meteor: 'fire',
+  meteor_call: 'fire',
+  meteor_fall: 'fire',
+  dragon_breath: 'fire',
+  phoenix_heart: 'fire',
+  quest_hearthfire_aura: 'fire',
+  second_sun: 'fire',
+  // Frost
+  frost_nova: 'frost',
+  blizzard: 'frost',
+  stillness: 'frost',
+  ex_stillworld: 'frost',
+  // Lightning
+  chain_lightning: 'lightning',
+  thunder_call: 'lightning',
+  quest_tempest_barrage: 'lightning',
+  // Earth
+  earthsplitter: 'earth',
+  ground_slam: 'earth',
+  gravity_crush: 'earth',
+  iron_skin: 'earth',
+  bulwark: 'earth',
+  unbreakable: 'earth',
+  // Arcane / Astral
+  blink: 'arcane',
+  starfall: 'arcane',
+  sss_star_judgment: 'arcane',
+  quest_astral_nova: 'arcane',
+  quest_arcane_overdrive: 'arcane',
+  ex_decree: 'arcane',
+  ss_cataclysm: 'arcane',
+  // Will / Haki
+  armament_haki: 'will',
+  conquerors_haki: 'will',
+  ex_form: 'will',
+  avatar: 'will',
+  slayers_oath: 'will',
+  expose_weakness: 'will',
+  quest_vanguard_warcry: 'will',
+  // Physical / Martial
+  whirlwind: 'physical',
+  titan_breaker: 'physical',
+  s_heaven_slash: 'physical',
+  quest_world_cleaver: 'physical',
+  quest_hunters_momentum: 'physical',
+  quest_forge_overclock: 'physical',
+  volley: 'physical',
+  arrow_rain: 'physical',
+  piercing_shot: 'physical',
+  hunters_mark: 'physical',
+  // Nature / Wind / Support
+  mend: 'nature',
+  rally: 'nature',
+  dash: 'nature',
+  wind_walk: 'nature',
+});
+
+/**
+ * Resolves the canonical element key (`'fire' | 'frost' | 'lightning' | 'earth' | 'arcane' | 'will' | 'physical' | 'nature'`)
+ * for any skill node.
+ *
+ * @param {Object|string|null} nodeOrId - Skill node object or node ID.
+ * @returns {string} Key in `SKILL_ELEMENTS`.
+ */
+export function skillElement(nodeOrId) {
+  const node = typeof nodeOrId === 'string' ? NODE[nodeOrId] : nodeOrId;
+  if (!node) return 'physical';
+  if (SKILL_ELEMENT_OVERRIDES[node.id]) return SKILL_ELEMENT_OVERRIDES[node.id];
+  const a = node.active;
+  if (a) {
+    if (a.burn || a.look === 'fire' || a.look === 'meteor' || a.look === 'meteor_call') return 'fire';
+    if (a.look === 'frost' || a.look === 'blizzard' || a.look === 'still') return 'frost';
+    if (a.look === 'thunder' || a.kind === 'chain') return 'lightning';
+    if (a.look === 'quake' || a.look === 'crush') return 'earth';
+    if (a.haki) return 'will';
+    if (a.look === 'stars' || a.look === 'sss_judgment' || a.look === 'ss_nova' || a.look === 'decree') return 'arcane';
+    if (a.kind === 'heal' || a.kind === 'dash') return 'nature';
+    if (a.kind === 'strike' || a.kind === 'volley' || a.ranged) return 'physical';
+  }
+  switch (node.branch) {
+    case 'arcanist': return 'arcane';
+    case 'guardian': return 'earth';
+    case 'warrior':
+    case 'hunter':
+    case 'beastslayer': return 'physical';
+    case 'survivor':
+    case 'explorer': return 'nature';
+    case 'ascendant':
+    case 'ex':
+    case 'rank_arts':
+    case 'quest_arts': return 'arcane';
+    default: return 'physical';
+  }
+}
 
 // A value of an active at a rank: arrays are per rank (1 to 3), anything else the same at every rank.
 export const atRank = (v, rank) => (Array.isArray(v) ? v[Math.max(0, Math.min(v.length, rank) - 1)] : v);

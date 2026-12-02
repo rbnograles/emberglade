@@ -12,7 +12,9 @@ export const ITEMS = {
   ...Object.fromEntries(OUTFIT_LIST.map((outfit) => [outfit.id, {
     name: outfit.name, outfit: outfit.id, stat: outfit.stat, outfitValue: outfit.value,
     rarity: outfit.rarity, stack: 1, color: outfit.primary,
-    hint: `RMB: wear (+${outfit.value} ${outfit.stat}). Crafting permanently unlocks its appearance.`,
+    ...(outfit.effects ? { effects: outfit.effects, effectText: outfit.effectText } : {}),
+    ...(outfit.questUnlock ? { questUnlock: outfit.questUnlock } : {}),
+    hint: `RMB: wear (+${outfit.value} ${outfit.stat}${outfit.effectText ? '; ' + outfit.effectText : ''}). Crafting permanently unlocks its appearance.`,
   }])),
   ...Object.fromEntries(ROOF_COURSES.map(({ id, name, shape }) => [id, {
     name, roof: true, turnRoof: shape !== 'peak',
@@ -147,6 +149,24 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   rimeglass: { name: 'Rimeglass', hint: 'From the Frozen Wastes. Weave into an insulated pack.' },
   emberglass: { name: 'Emberglass', hint: 'From the Volcanic Lands. Forge into an ember pike.' },
   mythic_relic: { name: 'Mythic relic', hint: 'Dropped by Mythical quests (Guild Mythical contracts and great Mythical hunts). Required to craft the Infinite bag.' },
+  /**
+   * Specialty weaving & enchantment materials dropped by creatures, chests, Keepers, Guild quests, and Dungeons.
+   *
+   * How: Eight material items spanning early Moonwoven Silk through Sunweave Bolts, elemental essences
+   * (`tide_pearl`, `ember_heart`, `frost_heart`, `gale_feather`), Runed Vellum, and Starlight Thread.
+   * Why: Makes high-tier clothing and enchantments genuinely earned through exploration, crafting chains,
+   * monster hunting, and quest clears rather than trivial fiber recipes.
+   * Benefits:
+   * - Connects Tailoring, Harbourmaster runs, Keepers, Guild boards, and Dungeons to clothing & enchanting.
+   */
+  silk_thread: { name: 'Moonwoven silk', hint: 'Spun from moths, spiders, and banshees, or earned from Tailor jobs. Woven into fine clothing and Runed Vellum' },
+  sunweave_cloth: { name: 'Sunweave bolt', hint: 'Fine cloth woven from Moonwoven silk, fiber, and gold at a workbench. Needed for Rare and higher clothing' },
+  tide_pearl: { name: 'Tideheart essence', hint: 'Luminous sea-core from deep-water beasts, sunken chests, and Harbourmaster cargo runs. Powers Water Walking' },
+  ember_heart: { name: 'Cinder core', hint: 'Molten core from volcanic beasts and restored hearths. Powers Fire Walking and heat-warding enchantments' },
+  frost_heart: { name: 'Permafrost core', hint: 'Crystalline heart from frost creatures and frozen wastes. Powers cold wards and chilling enchantments' },
+  gale_feather: { name: 'Tempest plume', hint: 'Charged wing-feather from stormcrows, rocs, and sky beasts. Powers windstep and soaring clothing' },
+  rune_vellum: { name: 'Runed vellum', hint: 'Inscribed enchantment scroll crafted at a workbench or won from Guild and Tailor work. Required for advanced enchantments' },
+  astral_thread: { name: 'Starlight thread', hint: 'Rare astral filament won by clearing Dungeons, Guild Rank B+ contracts, Great Hunts, and the Twelve' },
   rime_pack: { name: 'Rimeglass pack', armor: 'back', bag: 18, warm: 1, color: 0x90d4e8, stack: 1, hint: 'Wear for warmth and 18 storage slots' },
   rime_pickaxe: { name: 'Rimeglass pickaxe', tool: 'pickaxe', power: 4, uses: 1200, stack: 1, hint: 'LMB: mine rocks. The hardest pick there is' },
   ember_axe: { name: 'Emberglass axe', tool: 'axe', power: 4, uses: 1200, stack: 1, hint: 'LMB: chop trees. Fells one in a couple of blows' },

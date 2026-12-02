@@ -72,6 +72,17 @@ export const OBJECTS = {
   dungeon_stairs_up: { name: 'Stairs up (previous floor)', solid: 0.38, hp: Infinity, tool: null, pickR: 0.85, dungeon: true },
   dungeon_exit: { name: 'Surface return brazier', solid: 0.38, hp: Infinity, tool: null, pickR: 0.8, dungeon: true },
   dungeon_waystone: { name: 'Dungeon checkpoint waystone', solid: 0.42, hp: Infinity, tool: null, pickR: 0.8, dungeon: true },
+  /**
+   * Walkable Fortress War Banner & Watcher Chronicle Cairn objects for World Story & Mercenary Raids.
+   *
+   * How: Indestructible (`hp: Infinity`) focal objects placed inside 3D Fortresses (`fortress_banner`)
+   * and Watcher Outposts (`watcher_cairn`) so players interact (`F`) to liberate strongholds or
+   * record Hesper dispatches.
+   * Why: Grounds World Story and Mercenary Fortress Raids in real 3D physical objects.
+   * Benefits: Immune to accidental destruction by AoE skills or giant slams.
+   */
+  fortress_banner: { name: 'Fortress war banner', solid: 0.42, hp: Infinity, tool: null, pickR: 0.85, fortress: true },
+  watcher_cairn: { name: 'Watcher chronicle cairn', solid: 0.42, hp: Infinity, tool: null, pickR: 0.8, story: true },
   camp_tent: { name: "Hesper's tent", solid: 0.6, hp: Infinity, tool: null, pickR: 0.8 },
   // a seal of the Twelve (see world/twelve.js) and the stones that mark its ground: never broken
   seal_stone: { name: 'Seal stone', solid: 0.6, hp: Infinity, tool: null, pickR: 0.7 },

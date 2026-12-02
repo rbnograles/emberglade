@@ -212,8 +212,12 @@
 .dg-sub { font-size: 12px; opacity: 0.8; }
 .dg-status { padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; }
 .dg-status.managed { background: rgba(154, 111, 224, 0.22); border: 1.5px solid rgba(154, 111, 224, 0.6); color: #e4c6ff; }
+.dg-status.calamity { background: rgba(255, 46, 85, 0.22); border: 1.5px solid #ff2e55; color: #ffb3c4; }
 .dg-status.uncharted { background: rgba(242, 201, 76, 0.22); border: 1.5px solid #f2c94c; color: #ffe899; }
 .dg-banner { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; flex-direction: column; align-items: flex-start; }
+.dg-banner.calamity-lock { background: rgba(255, 46, 85, 0.16); border: 1.5px solid #ff2e55; color: #ffd1dc; }
+.dg-hud-pill { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 18; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 800; color: #f6ecd2; background: rgba(20, 18, 30, 0.84); border: 1.5px solid rgba(154, 111, 224, 0.7); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); pointer-events: none; white-space: nowrap; }
+.dg-hud-pill.calamity { border-color: #ff2e55; color: #ffd6e0; background: rgba(38, 12, 22, 0.88); }
 .dg-banner.uncharted { background: rgba(242, 201, 76, 0.12); border: 1.5px solid rgba(242, 201, 76, 0.55); color: #ffe899; }
 .dg-banner.victory { flex-direction: row; align-items: center; background: linear-gradient(120deg, rgba(139, 224, 106, 0.18), rgba(242, 201, 76, 0.15)); border: 2px solid #8be06a; }
 .dg-banner.victory img { width: 34px; height: 34px; }
@@ -566,6 +570,7 @@ dialog.relocation.trade.odyssey-merc-menu button.od-slot.fogged {
 .od-slot-title.fog { color: rgba(158, 184, 208, 0.55); font-weight: 600; }
 
 .od-fig-wrap {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
@@ -579,6 +584,84 @@ dialog.relocation.trade.odyssey-merc-menu button.od-slot.fogged {
   height: auto;
   aspect-ratio: 148 / 224;
   display: block;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.od-figure-canvas:active { cursor: grabbing; }
+.od-turn-hint {
+  position: absolute;
+  bottom: 4px;
+  right: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: rgba(246, 231, 198, 0.78);
+  background: rgba(10, 16, 24, 0.75);
+  border: 1px solid rgba(242, 201, 76, 0.32);
+  pointer-events: none;
+  opacity: 0.75;
+}
+dialog.relocation.trade.odyssey-merc-menu button.od-slot:hover .od-turn-hint { opacity: 1; }
+
+/* Dossier Gear & Armor Visual Strip */
+.od-gear-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0;
+}
+.od-gear-chip {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(16, 24, 34, 0.9);
+  border: 1px solid rgba(215, 192, 145, 0.35);
+}
+.od-gear-chip.weapon { border-color: rgba(242, 201, 76, 0.65); background: rgba(42, 32, 16, 0.75); }
+.od-gear-chip img { width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated; }
+.od-armor-palette {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(14, 21, 30, 0.88);
+  border: 1px solid rgba(185, 210, 232, 0.22);
+}
+.od-armor-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+}
+
+/* 100-Hunter Grid Card Mini 3D Portrait */
+.od-grid-card-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.od-grid-thumb {
+  flex: none;
+  width: 48px;
+  height: 72px;
+  border-radius: 8px;
+  background: radial-gradient(circle at 50% 60%, rgba(70, 105, 140, 0.16), rgba(8, 13, 20, 0.72));
+  border: 1px solid rgba(185, 210, 232, 0.16);
+  align-self: center;
+}
+.od-grid-card-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .od-slot-foot {

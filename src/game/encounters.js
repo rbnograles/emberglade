@@ -8,11 +8,11 @@ export const RESTORATION = 'Twelve hearths glow again. The long dusk lifts, and 
 
 // What a keeper leaves behind: metal for the next tier, or the glass of its harsh region.
 const SPOILS = {
-  stone: [['copper_bar', 4, 4], ['coal', 4, 4]],
-  copper: [['iron_bar', 3, 3], ['crystal', 1, 1]],
-  iron: [['iron_bar', 4, 4], ['crystal', 3, 3], ['pearl', 2, 2]],
-  frost: [['rimeglass', 8, 8], ['crystal', 3, 3]],
-  heat: [['emberglass', 8, 8], ['crystal', 3, 3]],
+  stone: [['copper_bar', 4, 4], ['coal', 4, 4], ['silk_thread', 2, 2]],
+  copper: [['iron_bar', 3, 3], ['crystal', 1, 1], ['rune_vellum', 1, 1]],
+  iron: [['iron_bar', 4, 4], ['crystal', 3, 3], ['pearl', 2, 2], ['tide_pearl', 2, 2], ['gale_feather', 2, 2]],
+  frost: [['rimeglass', 8, 8], ['crystal', 3, 3], ['frost_heart', 3, 3]],
+  heat: [['emberglass', 8, 8], ['crystal', 3, 3], ['ember_heart', 3, 3]],
 };
 export const rewardFor = (k) => SPOILS[k.biome] ?? SPOILS[k.tier];
 

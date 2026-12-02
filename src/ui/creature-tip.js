@@ -233,9 +233,10 @@ export function enemyTip(enemy, portrait = null, game = null) {
   const drops = dropNames(LOOT[enemy.kind]);
   if (drops.length) traits.push({ label: 'Drops', text: drops.join(', '), tone: 'gold' });
 
+  const lv = enemy.dungeon?.level ?? enemy.level ?? levelOf(enemy.kind, tier);
   return {
-    name: lore.name,
-    kind: `${TIER_NAMES[tier] ? tierName(enemy.kind, tier) : 'Hostile'} creature · Lv ${levelOf(enemy.kind, tier)}${flags.length ? ' · ' + flags.join(' · ') : ''}`,
+    name: enemy.dungeon?.name ?? lore.name,
+    kind: `${TIER_NAMES[tier] ? tierName(enemy.kind, tier) : 'Hostile'} creature · Lv ${lv}${flags.length ? ' · ' + flags.join(' · ') : ''}`,
     color: tierColor,
     icon: portrait?.(enemy.kind) ?? null,
     badge: { text: TIER_NAMES[tier] ?? 'Hostile', color: tierColor },
@@ -387,7 +388,7 @@ function guildLine(guild, qs) {
 export function villagerTip(v, game, face = null) {
   if (!v) return null;
   const rank = v.rank ? RANKS[v.rank] : null, role = ROLES[v.role];
-  const talker = v.role === 'elder' || v.role === 'guildmaster' || v.role === 'exile_broker' || v.role === 'exile_warden';
+  const talker = v.role === 'elder' || v.role === 'guildmaster' || v.role === 'exile_broker' || v.role === 'exile_questgiver' || v.role === 'exile_warden' || v.role === 'exile_citizen';
   const title = v.archer ? 'Archer' : rank?.title ?? role?.title ?? 'Villager';
   const placeKey = v.castle ?? v.place;
   const hostile = !!game?.law?.hostile(v), heat = game?.law?.heat(placeKey) ?? 0;
@@ -401,9 +402,11 @@ export function villagerTip(v, game, face = null) {
   const still = v.role === 'guildmaster' ? 'At the guild board'
     : v.role === 'elder' ? 'Waiting by the square'
       : v.role === 'exile_broker' ? 'Presiding over the Pardon Dais'
-        : v.role === 'exile_merchant' ? 'Tending the Neutral Sanctuary Stall'
-          : v.role === 'exile_warden' ? 'Upholding the Neutral Peace Ward'
-            : 'Idle';
+        : v.role === 'exile_questgiver' ? 'Tending the Shrine of Unbound Scales'
+          : v.role === 'exile_merchant' || v.role === 'exile_smith' || v.role === 'exile_alchemist' || v.role === 'exile_innkeeper' ? 'Tending a Neutral Sanctuary Shop'
+            : v.role === 'exile_warden' ? 'Upholding the Neutral Peace Ward'
+              : v.role === 'exile_citizen' ? 'Dwelling in the Sanctuary of Velaris'
+                : 'Idle';
   const doing = hostile ? (v.chase || v.archer ? 'Hunting you' : 'After you') : v.stun > 0 ? 'Reeling' : v.doing ?? (v.moving ? (v.guard ? 'On patrol' : 'Walking') : v.guard ? 'On watch' : still);
   stats.push(['Doing', doing]);
   if (qs && !hostile) {
@@ -437,8 +440,10 @@ export function villagerTip(v, game, face = null) {
       ? `Press F to pay your ${ransom}-coin Exile Ransom and auto-clear ALL bounties (Levels 1–8).`
       : 'High Arbiter of Velaris. Press F to view the Pardon Decree & 100-Hunter Ladder.';
   }
-  else if (v.role === 'exile_merchant') note = 'Neutral Sanctuary Quartermaster — trades freely even during Extreme Bounty Trade Embargoes. Press F to trade.';
+  else if (v.role === 'exile_questgiver') note = 'Mythical Questgiver of Velaris. Press F to pursue the Path of Absolute Pardon and earn the Bounty-Immune Sovereign\'s Absolution armor set.';
+  else if (v.role === 'exile_merchant' || v.role === 'exile_smith' || v.role === 'exile_alchemist' || v.role === 'exile_innkeeper') note = 'Neutral Sanctuary Merchant — trades freely even during Extreme Bounty Trade Embargoes. Press F to trade.';
   else if (v.role === 'exile_warden') note = 'Neutral Zone Guardian of Velaris. No fighting is permitted within these castle walls. Press F to speak.';
+  else if (v.role === 'exile_citizen') note = 'Citizen of the Great Exile Pardon City of Velaris. Press F to hear sanctuary lore.';
   else if (v.role === 'guildmaster') note = 'Press F to talk: guild jobs and rank trials.';
   else if (v.role === 'elder') note = 'Press F to talk: an Elder has long stories that need doing.';
   else if (v.castle) note = 'Breaking any of this castle will make you wanted. Press F to trade.';

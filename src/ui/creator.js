@@ -314,8 +314,27 @@ export class Creator {
       apply.setAttribute('aria-label', `${label}: ${card.name}`);
       apply.addEventListener('click', () => this.apply(card.id));
       buttons.append(preview, apply);
-      node.append(img, el('b', 'card-name', card.name), badge, el('span', 'card-perk', card.perk), el('span', 'card-status', card.status), buttons);
+      const kids = [img, el('b', 'card-name', card.name), badge, el('span', 'card-perk', card.perk)];
+      if (card.effectText) kids.push(el('span', 'card-effect', card.effectText));
+      if (card.locked && card.unlockLabel) kids.push(el('span', 'card-unlock', card.unlockLabel));
+      kids.push(el('span', 'card-status', card.status), buttons);
+      node.append(...kids);
       grid.append(node);
+    }
+    if (this.applyOutfit && this.character.look.outfit) {
+      const clearWrap = el('div', 'wardrobe-override');
+      const clearBtn = el('button', 'chip', 'Match physically worn outfit');
+      clearBtn.type = 'button';
+      clearBtn.addEventListener('click', () => {
+        this.applyOutfit(null);
+        this.character.look.outfit = null;
+        this.previewId = null;
+        this.commit();
+        this.changed();
+        sfx('ui');
+      });
+      clearWrap.append(el('span', 'override-note', 'Cosmetic override active: '), clearBtn);
+      return [head, note, clearWrap, filters, grid];
     }
     return [head, note, filters, grid];
   }

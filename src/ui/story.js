@@ -257,7 +257,9 @@ export function openHesper(game, hesper, said) {
     });
 
     const body = el('div', 'rpg-dialogue-body');
-    const lines = said ?? game.story.words();
+    const ws = game.worldStory;
+    const baseLines = said ?? game.story.words();
+    const lines = game.story?.done && ws ? [...baseLines, ...ws.hesperChronicleLines()] : baseLines;
     speech = createSpeechBox(lines);
     body.append(speech.box);
 
@@ -292,6 +294,37 @@ export function openHesper(game, hesper, said) {
         plaque.append(claimBtn);
       }
       body.append(plaque);
+    }
+
+    // Surface Hesper's World Chronicles & Mercenary Fortress Campaigns inside Hesper's RPG window
+    if (ws) {
+      const ms = ws.hesperMilestoneState();
+      const nextQ = ws.trackedQuest();
+      const totalForts = game.gen?.fortresses?.size ?? 48;
+      const wsPlaque = createQuestPlaque({
+        who: `Hesper's World Chronicles · ${ws.completedCount}/${ws.totalCount} Quests · ${ws.liberated.size}/${totalForts} Fortresses`,
+        what: nextQ ? `Next Dispatch: ${nextQ.title} (${nextQ.regionName}, Lv ${nextQ.level}) — ${nextQ.text}` : 'All 180 World Chronicles fulfilled!',
+        state: ms.ready ? `★ Milestone ${ms.ready.count} ready` : ms.next ? `Milestone ${ms.done}/${ms.next.count}` : 'All complete',
+      }, '🏰');
+      if (ms.ready) {
+        const claimMs = el('button', 'main', `Claim Watchfire Milestone (${ms.ready.title})`);
+        claimMs.type = 'button';
+        claimMs.addEventListener('click', () => {
+          if (ws.claimHesperMilestone()) dialog.redraw?.();
+        });
+        wsPlaque.append(claimMs);
+      }
+      if (nextQ) {
+        const trackNext = el('button', '', 'Track on Map');
+        trackNext.type = 'button';
+        trackNext.addEventListener('click', () => {
+          ws.track(nextQ.id);
+          dialog.close();
+          game.emit('showguide', { quest: { id: 'worldstory:tracked' }, follow: true });
+        });
+        wsPlaque.append(trackNext);
+      }
+      body.append(wsPlaque);
     }
 
     return [banner, body];

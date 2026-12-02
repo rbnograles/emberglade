@@ -827,6 +827,8 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #tip .tip-trait.good span { color: #8be06a; }
 #tip .tip-trait.warn span { color: #ff8a7a; }
 #tip .tip-trait.gold span { color: var(--accent); }
+#tip .tip-trait.outfit span { color: #7fe0f5; }
+#tip .tip-trait.quest span { color: var(--accent); }
 
 
 /* slots answer the mouse softly instead of snapping */
@@ -849,11 +851,11 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #journal { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: rgba(12, 10, 9, 0.6); backdrop-filter: blur(3px); }
 .journal-card { width: min(1080px, 96vw); height: min(760px, 92dvh); display: flex; flex-direction: column; padding: 18px 22px; color: var(--cream);
   background: var(--card); border: 3px solid var(--card-edge); border-radius: 18px; box-shadow: 0 10px 0 rgba(0, 0, 0, 0.3); }
-.journal-card header { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
-.journal-card h2 { margin: 0; font-size: 24px; color: var(--accent); }
-.journal-card nav { flex: 1; display: flex; gap: 6px; }
-.journal-card .tab { padding: 6px 14px; font: inherit; font-weight: 700; color: var(--cream); background: rgba(255, 246, 227, 0.07); border: 2px solid transparent; border-radius: 10px; cursor: pointer; }
-.journal-card .tab small { margin-left: 8px; font-weight: 500; opacity: 0.65; }
+.journal-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 12px; }
+.journal-card h2 { margin: 0; font-size: 22px; color: var(--accent); }
+.journal-card nav { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.journal-card .tab { padding: 5px 10px; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; color: var(--cream); background: rgba(255, 246, 227, 0.07); border: 2px solid transparent; border-radius: 10px; cursor: pointer; }
+.journal-card .tab small { margin-left: 6px; font-weight: 500; opacity: 0.65; }
 .journal-card .tab.on { color: #2b2420; background: var(--accent); }
 .journal-body { flex: 1; min-height: 0; overflow-y: auto; padding-right: 6px; }
 .journal-card h3 { margin: 14px 0 8px; font-size: 16px; color: var(--accent); }
@@ -951,6 +953,17 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #panel .group.armor-set .piece-strip span.missing { opacity: 0.55; }
 #panel .group.armor-set + .group-rows { border-left-color: rgba(242, 201, 76, 0.28); }
 #panel .recipe.drop-piece .drop-only-tag { flex: none; padding: 4px 8px; font-size: 11px; font-weight: 700; color: rgba(255, 246, 227, 0.65); background: rgba(255, 246, 227, 0.08); border: 1px solid rgba(255, 246, 227, 0.16); border-radius: 6px; }
+#panel .weapon-sources { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 4px; }
+#panel .weapon-sources .src-pill { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; font-size: 10px; line-height: 1.35; border-radius: 5px; background: rgba(255, 246, 227, 0.08); color: rgba(255, 246, 227, 0.85); border: 1px solid rgba(255, 246, 227, 0.16); }
+#panel .weapon-sources .src-pill em { font-style: normal; font-weight: 800; }
+#panel .weapon-sources .src-pill.hunt { color: #ffb38a; border-color: rgba(255, 138, 76, 0.4); background: rgba(255, 138, 76, 0.12); }
+#panel .weapon-sources .src-pill.merc { color: #ff9eb5; border-color: rgba(255, 92, 138, 0.4); background: rgba(255, 92, 138, 0.12); }
+#panel .weapon-sources .src-pill.npc { color: #9fdcf5; border-color: rgba(127, 216, 255, 0.4); background: rgba(127, 216, 255, 0.12); }
+#panel .weapon-sources .src-pill.quest { color: #f2c94c; border-color: rgba(242, 201, 76, 0.45); background: rgba(242, 201, 76, 0.14); }
+#panel .weapon-sources .src-pill.dungeon { color: #c8a2ff; border-color: rgba(168, 125, 255, 0.4); background: rgba(168, 125, 255, 0.12); }
+#panel .weapon-sources .src-pill.guild { color: #b9e89a; border-color: rgba(154, 216, 120, 0.4); background: rgba(154, 216, 120, 0.12); }
+#panel .group.armor-set .set-hunt-line { font-size: 11px; color: rgba(255, 246, 227, 0.78); margin: 2px 0 4px; line-height: 1.3; }
+#panel .group.armor-set .set-hunt-line em { font-style: normal; font-weight: 800; color: var(--set, var(--accent)); }
 
 /* ---- empty wear slots show what goes there, in the same blocky hand as everything else ---- */
 #panel .worn .slot:empty::before, #gear .slot:empty::before { content: ''; position: absolute; inset: 0; margin: auto; width: 26px; height: 26px; background: var(--cream); opacity: 0.2;
@@ -972,6 +985,12 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #panel .worn { flex-wrap: wrap; }
 #panel .recipe .outfit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 3px; font-size: 12px; }
 #panel .recipe .outfit-perk { font-weight: 800; color: var(--accent); }
+#panel .recipe .outfit-effects { font-size: 11.5px; font-weight: 700; color: #8fe8ff; margin-bottom: 3px; line-height: 1.3; }
+#panel .recipe.locked { opacity: 0.72; }
+#panel .recipe.worn-outfit-note { border-color: rgba(127, 224, 245, 0.35); background: rgba(127, 224, 245, 0.06); }
+.wardrobe-card .card-effect { font-size: 11px; color: #8fe8ff; line-height: 1.25; }
+.wardrobe-card .card-unlock { font-size: 10.5px; color: var(--accent); font-weight: 700; }
+.wardrobe-override { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 8px; padding: 6px 10px; border-radius: 10px; background: rgba(242, 201, 76, 0.1); border: 1px solid rgba(242, 201, 76, 0.3); font-size: 12px; }
 #panel .recipe .rarity-badge { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; color: var(--rarity, var(--cream)); border: 2px solid currentColor; border-radius: 6px; }
 #panel .recipe .rarity-pips { font-size: 8px; letter-spacing: 1px; }
 #panel .recipe[data-rarity='normal'] { --rarity: #cfc7b8; border-left: 5px solid var(--rarity); }

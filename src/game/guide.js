@@ -17,6 +17,7 @@ import { LORE, TIERS, COMMON_TIERS, DENIZENS, DENIZENS_OF, ROAM_BELOW, levelOf, 
 
 export const GUIDE_COLOR = '#7fd8ff';
 export const BREAKOUT_GUIDE_ID = 'disaster:breakout';
+export const WORLD_STORY_GUIDE_ID = 'worldstory:tracked';
 const ARRIVE = 8; // tiles: a spot is reached this close
 const REACH = 1600; // tiles: how far out the search for the right country goes
 const STEP = 16; // tiles between the points it looks at
@@ -257,6 +258,9 @@ export function whereTo(game, q) {
   if (q?.id === BREAKOUT_GUIDE_ID) {
     return game.disasters?.guideSpot() ?? { name: 'Creature Breakout', note: 'No active creature breakout right now.' };
   }
+  if (q?.id === WORLD_STORY_GUIDE_ID) {
+    return game.worldStory?.guideSpot() ?? { name: 'World Story', note: 'No active World Story quest.' };
+  }
   const p = game.player, from = { x: p.x, z: p.z };
   if (game.quests.active.has(q.id) && game.quests.ready(q)) return handIn(game, q, from);
   if (q.type === 'cargo') return spot(from, { x: q.x, z: q.z, name: q.toName, note: `Sail the ${q.n} crates to ${q.toName}`, arrive: 'speak to the harbourmaster with your boat alongside' });
@@ -284,6 +288,10 @@ const stage = (game, q) => {
   if (q.id === BREAKOUT_GUIDE_ID) {
     const d = game.disasters?.current, c = game.disasters?.coming;
     return d ? `dis:${d.territory}:${d.stage}:${Math.round(d.x)},${Math.round(d.z)}` : c ? `warn:${c.territory}:${c.day}` : 'none';
+  }
+  if (q.id === WORLD_STORY_GUIDE_ID) {
+    const tq = game.worldStory?.trackedQuest?.();
+    return tq ? `ws:${tq.id}:${game.worldStory.completed.has(tq.id) ? 1 : 0}` : 'ws:none';
   }
   return [q.id, q.type, q.chain?.at ?? '', game.quests.ready(q) ? 1 : 0, q.item ?? '', q.x ?? '', q.z ?? '',
     q.type === 'slay' && (q.least ?? 'common') === 'common' ? game.isNight : ''].join('|');
@@ -319,6 +327,9 @@ export class Guide {
     if (!this.id) return null;
     if (this.id === BREAKOUT_GUIDE_ID) {
       return this.game.disasters?.coming || this.game.disasters?.current ? { id: BREAKOUT_GUIDE_ID } : null;
+    }
+    if (this.id === WORLD_STORY_GUIDE_ID) {
+      return this.game.worldStory?.trackedQuest?.() ? { id: WORLD_STORY_GUIDE_ID } : null;
     }
     return this.game.quests.active.get(this.id) ?? null;
   }

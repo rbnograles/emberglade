@@ -21,110 +21,18 @@
  * @module game/weapons
  */
 import { LORE, COMMON_TIERS, TIER_NAMES } from './mythics.js';
+import { QUEST_UNLOCK_RULES, isQuestUnlocked } from './unlocks.js';
 
-/**
- * Metadata and predicates for Story & Quest weapon unlock gates.
- *
- * How: Each entry maps a `questUnlock` key on a weapon/recipe to a human-readable `label`, a
- * `category` (`'story' | 'quest'`), and a pure `unlocked(game)` predicate inspecting live story,
- * Twelve, questline, villager quest, or guild quest state.
- * Why: Keeps story- and quest-tied weapons hidden from the craft menu until the player actually
- * acquires or starts the corresponding story beat or quest.
- * Benefits:
- * - Adding new quest-gated weapons requires only a `questUnlock` key on the item and recipe.
- * - Automatically unlocks if the player already discovered or owns the weapon (e.g. from a drop).
- */
-export const QUEST_UNLOCK_RULES = Object.freeze({
-  hesper_story: {
-    id: 'hesper_story',
-    category: 'story',
-    label: 'Story: Hesper\'s Prologue',
-    unlocked: (game) => !!(game?.story?.met || game?.story?.done),
-  },
-  hesper_day2: {
-    id: 'hesper_day2',
-    category: 'story',
-    label: 'Story: Hesper\'s Prologue (Day 2)',
-    unlocked: (game) => !!((game?.story?.met && (game.story.day ?? 0) >= 1) || game?.story?.done),
-  },
-  the_twelve: {
-    id: 'the_twelve',
-    category: 'story',
-    label: 'Story: Hunt of the Twelve',
-    unlocked: (game) => !!(game?.story?.done || (game?.twelve?.taken?.length ?? 0) > 0),
-  },
-  titan_hunt: {
-    id: 'titan_hunt',
-    category: 'story',
-    label: 'Story: The Unmade Titan (4+ Seals or Apex Hunt)',
-    unlocked: (game) => {
-      if ((game?.twelve?.taken?.length ?? 0) >= 4) return true;
-      const quests = [...(game?.quests?.active?.values() ?? []), ...(game?.guild?.active ?? [])];
-      return quests.some((q) => q.tier === 'abomination' || q.tier === 'absolute' || q.target === 'titan' || q.target === 'behemoth');
-    },
-  },
-  questline_forge: {
-    id: 'questline_forge',
-    category: 'quest',
-    label: 'Quest: Path of the Forge',
-    unlocked: (game) => {
-      const done = game?.questlines?.completed;
-      if (done?.has('forge_1') || done?.has('forge_2')) return true;
-      const quests = [...(game?.quests?.active?.values() ?? [])];
-      return quests.some((q) => q.role === 'smith' || q.role === 'mechanic');
-    },
-  },
-  questline_hunter: {
-    id: 'questline_hunter',
-    category: 'quest',
-    label: 'Quest: Path of the Beast Hunter / Hunt Contract',
-    unlocked: (game) => {
-      const done = game?.questlines?.completed;
-      if (done?.has('hunter_1') || done?.has('hunter_2')) return true;
-      const quests = [...(game?.quests?.active?.values() ?? []), ...(game?.guild?.active ?? [])];
-      return quests.some((q) => q.type === 'hunt' || q.type === 'slay' || q.role === 'hunter');
-    },
-  },
-  questline_hearths: {
-    id: 'questline_hearths',
-    category: 'quest',
-    label: 'Quest: Path of the Hearths',
-    unlocked: (game) => {
-      const done = game?.questlines?.completed;
-      if (done?.has('hearths_1') || done?.has('hearths_2')) return true;
-      return (game?.encounters?.restored?.size ?? 0) >= 1;
-    },
-  },
-  questline_arcanist: {
-    id: 'questline_arcanist',
-    category: 'quest',
-    label: 'Quest: Path of the Arcanist',
-    unlocked: (game) => {
-      const done = game?.questlines?.completed;
-      if (done?.has('arcanist_1') || done?.has('arcanist_2')) return true;
-      return (game?.progress?.ranks?.size ?? 0) >= 3;
-    },
-  },
-  questline_vanguard: {
-    id: 'questline_vanguard',
-    category: 'quest',
-    label: 'Quest: Path of the Vanguard / Guild Contract',
-    unlocked: (game) => {
-      const done = game?.questlines?.completed;
-      if (done?.has('vanguard_1') || done?.has('vanguard_2')) return true;
-      return (game?.guild?.active?.length ?? 0) > 0 || (game?.guild?.done ?? 0) > 0;
-    },
-  },
-});
+export { QUEST_UNLOCK_RULES };
 
 /**
  * Evaluates whether a story/quest-gated weapon or recipe is currently visible and unlocked.
  *
- * How: Returns `true` immediately when `questUnlock` is absent. Otherwise returns `true` if the
- * player already owns/discovered `itemId`, or if `QUEST_UNLOCK_RULES[questUnlock].unlocked(game)`
- * evaluates to `true`.
- * Why: Ensures quest-related weapons only appear in the craft menu once the player obtains the
- * relevant quest or story beat, while never hiding a weapon the player already acquired.
+ * How: Delegates to the shared `isQuestUnlocked(questUnlock, game, itemId)` evaluator in `unlocks.js`
+ * (keeping production strict when `game.dev` is false, while `Game.knowsRecipe` / `Game.knowsWeapon`
+ * also check `this.dev`).
+ * Why: Shares one canonical unlock rule registry across Story/Quest weapons, clothing recipes, and
+ * enchantments without duplicating predicate tables.
  * Benefits:
  * - Single shared check used by `Game.knowsRecipe()`, `Game.knowsWeapon()`, and `weaponCatalogueGroups()`.
  *
@@ -134,14 +42,7 @@ export const QUEST_UNLOCK_RULES = Object.freeze({
  * @returns {boolean} True when the weapon/recipe should be visible and craftable.
  */
 export function isQuestWeaponUnlocked(questUnlock, game, itemId = null) {
-  if (!questUnlock) return true;
-  if (!game) return false;
-  if (itemId) {
-    if (game.journal?.items?.has(itemId)) return true;
-    if (game.inv?.count?.(itemId) > 0) return true;
-  }
-  const rule = QUEST_UNLOCK_RULES[questUnlock];
-  return rule ? !!rule.unlocked(game) : true;
+  return isQuestUnlocked(questUnlock, game, itemId);
 }
 
 /**

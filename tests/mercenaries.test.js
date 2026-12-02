@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
 import { ITEMS } from '../src/game/items.js';
 import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT, FINE_PER_STAR, CALM_PER_STAR } from '../src/game/law.js';
-import { EXILE_CITY_NAME, EXILE_BROKER_ID, EXILE_MERCHANT_ID, inExileSanctuary } from '../src/world/exile-city.js';
+import { EXILE_CITY_NAME, EXILE_BROKER_ID, EXILE_MERCHANT_ID, EXILE_QUESTGIVER_ID, inExileSanctuary } from '../src/world/exile-city.js';
 import {
   buildHunterRoster,
   damageMultiplier,
@@ -474,17 +474,19 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     expect(restored.gen.exileCity.z).toBe(g.gen.exileCity.z);
   });
 
-  it('generates the fantasy castle-city of Velaris as a strict Neutral Zone (no fighting) with 6 neutral NPCs, embargo-free merchant, and Exile Ransom auto-clear', () => {
+  it('generates the Gothic citadel-city of Velaris as a strict Neutral Zone with 24 neutral NPCs, 12+ buildings, viaduct bridge, embargo-free merchants, and Exile Ransom auto-clear', () => {
     const g = newGame(45);
     const city = g.gen.exileCity;
     expect(city).toBeTruthy();
     expect(city.name).toBe(EXILE_CITY_NAME);
 
-    // Verify fantasy castle-city architecture (battlements, multi-storey walls, teal spires!)
+    // Verify Gothic citadel-city architecture (battlements, multi-storey walls, dark slate spires, crimson clay roofs, eastern bastion!)
     const allCells = [...city.cells.values()];
     const upperLayers = allCells.flatMap((c) => Object.values(c.up ?? {}));
     expect(upperLayers.some((l) => l?.obj?.t === 'battlement')).toBe(true);
-    expect(upperLayers.some((l) => l?.roof && String(l.roof).includes('_teal'))).toBe(true);
+    expect(upperLayers.some((l) => l?.roof && String(l.roof).startsWith('spire'))).toBe(true);
+    expect(upperLayers.some((l) => l?.roof && String(l.roof).startsWith('clay_'))).toBe(true);
+    expect(city.cells.has('32,0')).toBe(true); // Eastern Crimson Bastion Keep across the viaduct bridge!
 
     // Escalate to Extreme Bounty Level 8
     const village = villageOf(g);
@@ -500,19 +502,21 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     g.inv.add('coin', ransom + 50);
     expect(g.law.payExileRansom()).toBe(false);
 
-    // Enter Velaris: all 6 peaceful citizens spawn (Morvain, Cassia, 4 Sanctuary Gate Wardens)
+    // Enter Velaris: all 24 peaceful citizens spawn (Morvain, Vaelen, 4 embargo-free merchants, 6 Wardens, 12 Citizens)
     goTo(g, city.broker.x, city.broker.z + 1.2);
     expect(inExileSanctuary(city, g.player.x, g.player.z)).toBe(true);
     expect(g.inNeutralZone).toBe(true);
     g.villagers.scan = 0;
     g.villagers.tick(0.1);
     const velarisNpc = g.villagers.list.filter((v) => v.place === 'exile:velaris');
-    expect(velarisNpc.length).toBe(6);
+    expect(velarisNpc.length).toBe(24);
     expect(velarisNpc.every((v) => v.calm)).toBe(true);
     const broker = velarisNpc.find((v) => v.id === EXILE_BROKER_ID);
     const merchant = velarisNpc.find((v) => v.id === EXILE_MERCHANT_ID);
+    const questgiver = velarisNpc.find((v) => v.id === EXILE_QUESTGIVER_ID);
     expect(broker).toBeTruthy();
     expect(merchant).toBeTruthy();
+    expect(questgiver).toBeTruthy();
 
     // Quartermaster Cassia trades freely even under Level 8 Trade Embargo!
     expect(g.law.embargoed).toBe(true);
@@ -539,6 +543,96 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     expect(g.law.payExileRansom()).toBe(true);
     expect(g.law.bountyLevel).toBe(0);
     expect(g.law.list.length).toBe(0);
+    expect(g.law.embargoed).toBe(false);
+    expect(g.law.guildLocked).toBe(false);
+    expect(g.mercenaries.active.length).toBe(0);
+  });
+
+  it('gates the Mythical Velaris Path of Absolute Pardon questline behind Lv 350, hides unobtained clues until unlocked, shows on HUD immediately when acquired, and grants permanent Bounty Immunity', () => {
+    const g = newGame(46);
+    const city = g.gen.exileCity;
+    const village = villageOf(g);
+    const castle = castleOf(g);
+
+    // Below Level 350: questline stays locked & hidden from HUD/Journal even when speaking to Vaelen
+    goTo(g, city.questgiver.x, city.questgiver.z + 1);
+    g.questlines.note('talk:exile_questgiver', 1);
+    expect(g.questlines.isUnlocked('pardon')).toBe(false);
+    expect(g.questlines.pardonHudLine()).toBe(null);
+    expect(g.questlines.ready('pardon')).toBe(false);
+    const lockedRow = g.questlines.journalRows().find((r) => r.id === 'pardon');
+    expect(lockedRow.hidden).toBe(true);
+    expect(lockedRow.steps.every((s) => s.hidden)).toBe(true);
+
+    // Reach Level 350 and speak with Arch-Confessor Vaelen -> questline unlocks, shows on HUD immediately, and reveals ONLY Step 1 while hiding Steps 2–6!
+    g.progress.level = 350;
+    g.questlines.note('talk:exile_questgiver', 1);
+    expect(g.questlines.isUnlocked('pardon')).toBe(true);
+    const hudBefore = g.questlines.pardonHudLine();
+    expect(hudBefore).toBeTruthy();
+    expect(hudBefore.who).toMatch(/Path of Absolute Pardon · 1\/6/);
+    const step1Row = g.questlines.journalRows().find((r) => r.id === 'pardon');
+    expect(step1Row.hidden).toBe(false);
+    expect(step1Row.steps[0].hidden).toBe(false);
+    expect(step1Row.steps.slice(1).every((s) => s.hidden)).toBe(true);
+
+    // Claim Step 1 -> awards Sovereign's Absolution Sabatons, immediately uncovers Clue 2 on HUD & Journal while keeping Steps 3–6 hidden!
+    expect(g.questlines.ready('pardon')).toBe(true);
+    expect(g.questlines.claim('pardon')).toBe(true);
+    expect(g.inv.count('absolution_sabatons')).toBe(1);
+    expect(g.questlines.pardonHudLine().who).toMatch(/Path of Absolute Pardon · 2\/6/);
+    const step2Row = g.questlines.journalRows().find((r) => r.id === 'pardon');
+    expect(step2Row.steps[1].hidden).toBe(false);
+    expect(step2Row.steps[1].title).toBe('Voices of the Sanctuary');
+    expect(step2Row.steps.slice(2).every((s) => s.hidden)).toBe(true);
+
+    // Step 2: Speak with 4 Velaris citizens/wardens -> awards Vambraces and reveals Clue 3
+    g.questlines.note('velaris:voices', 4);
+    expect(g.questlines.claim('pardon')).toBe(true);
+    expect(g.inv.count('absolution_vambraces')).toBe(1);
+    expect(g.questlines.pardonHudLine().who).toMatch(/Path of Absolute Pardon · 3\/6/);
+
+    // Step 3: Defeat 3 mercenaries or pay Velaris ransom -> awards Greaves and reveals Clue 4
+    g.questlines.note('velaris:ransom', 1);
+    expect(g.questlines.claim('pardon')).toBe(true);
+    expect(g.inv.count('absolution_greaves')).toBe(1);
+    expect(g.questlines.pardonHudLine().who).toMatch(/Path of Absolute Pardon · 4\/6/);
+
+    // Step 4: Slay 2 Legendary creatures -> awards Pauldrons and reveals Clue 5
+    g.questlines.slain({ kind: 'wyvern' }, 'legendary');
+    g.questlines.slain({ kind: 'hydra' }, 'legendary');
+    expect(g.questlines.claim('pardon')).toBe(true);
+    expect(g.inv.count('absolution_pauldrons')).toBe(1);
+    expect(g.questlines.pardonHudLine().who).toMatch(/Path of Absolute Pardon · 5\/6/);
+
+    // Step 5: Claim 2 Seals of the Twelve -> awards Cuirass and reveals Clue 6
+    g.twelve.taken.push('griffin', 'kitsune');
+    expect(g.questlines.claim('pardon')).toBe(true);
+    expect(g.inv.count('absolution_cuirass')).toBe(1);
+    expect(g.questlines.pardonHudLine().who).toMatch(/Path of Absolute Pardon · 6\/6/);
+
+    // Step 6: Stand in Velaris -> awards Sovereign's Absolution Crown-Helm!
+    expect(g.questlines.claim('pardon')).toBe(true);
+    expect(g.inv.count('absolution_helm')).toBe(1);
+    expect(g.questlines.pardonHudLine()).toBe(null);
+
+    // Leave Velaris and rack up a Level 8 Extreme Bounty first
+    goTo(g, village.x + 0.5, village.z + 25.5);
+    g.law.offend(village, 5, 'guild_crime');
+    g.law.offend(castle, 3, 'damage');
+    expect(g.law.bountyLevel).toBe(8);
+    expect(g.law.isImmune).toBe(false);
+
+    // Equip the full 6-piece Sovereign's Absolution set -> immediately wipes Level 8 bounty & grants permanent immunity!
+    expect(g.equipSet('absolution')).toBe(true);
+    expect(g.law.isImmune).toBe(true);
+    expect(g.law.bountyLevel).toBe(0);
+    expect(g.mercenaries.active.length).toBe(0);
+
+    // Further crimes can NEVER place a bounty on the player again while wearing Sovereign's Absolution!
+    expect(g.law.offend(village, 5, 'guild_crime')).toBe(0);
+    expect(g.law.offend(castle, 3, 'damage')).toBe(0);
+    expect(g.law.bountyLevel).toBe(0);
     expect(g.law.embargoed).toBe(false);
     expect(g.law.guildLocked).toBe(false);
     expect(g.mercenaries.active.length).toBe(0);

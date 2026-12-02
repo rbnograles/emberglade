@@ -6457,6 +6457,38 @@ export const TITLES_DATA = {
     npcCap: 6,
     allyCap: 5,
   },
+  title_fortress_breaker: {
+    name: 'Fortress Breaker',
+    text: 'Liberate 5 Unbound & Mercenary Fortresses across the continents.',
+    rarity: 'rare',
+    power: 165,
+    stats: { strength: 4, hardiness: 3, vitality: 3 },
+    source: 'story',
+  },
+  title_iron_company_bane: {
+    name: 'Bane of the Iron Company',
+    text: 'Complete 20 Mercenary Story Quests and liberate 12 Fortresses.',
+    rarity: 'epic',
+    power: 245,
+    stats: { strength: 6, precision: 5, agility: 4 },
+    source: 'story',
+  },
+  title_world_chronicler: {
+    name: 'World Chronicler',
+    text: 'Fulfill 50 World Story & Mercenary Chronicles for Hesper\'s Watch.',
+    rarity: 'legendary',
+    power: 330,
+    stats: { vitality: 6, spirit: 6, endurance: 5, fortitude: 5 },
+    source: 'story',
+  },
+  title_hesper_archon: {
+    name: 'Archon of the Watchfire',
+    text: 'Fulfill 120 World Story Chronicles and liberate 30 Fortresses across Emberglade.',
+    rarity: 'mythical',
+    power: 410,
+    stats: { vitality: 9, strength: 8, spirit: 8, precision: 7, agility: 6 },
+    source: 'story',
+  },
 };
 
 export const TITLE_RULES = [
@@ -9663,4 +9695,8 @@ export const TITLE_RULES = [
   { id: 'title_legend', type: 'legend_milestone' },
   { id: 'title_world_saver', type: 'questline_done', questline: 'sovereign' },
   { id: 'title_emperor', type: 'emperor_milestone' },
+  { id: 'title_fortress_breaker', type: 'fortresses_liberated', count: 5 },
+  { id: 'title_iron_company_bane', type: 'merc_story_milestone', quests: 20, fortresses: 12 },
+  { id: 'title_world_chronicler', type: 'world_story_count', count: 50 },
+  { id: 'title_hesper_archon', type: 'hesper_archon_milestone', quests: 120, fortresses: 30 },
 ];

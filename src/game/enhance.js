@@ -1,8 +1,19 @@
-// Enhancements: what creatures drop can be worked into the tool or weapon in your hand, once each.
-// A new one replaces the old. cost: items used up. on: 'weapon' needs something that fights; 'any'
-// also takes axes, pickaxes and hoes; 'armor' goes on a piece of armour or clothing, and gives that
-// piece def (more armour), warm or cool (proof against the cold or the heat) or speed (a share
-// faster on foot).
+/**
+ * Weapon, tool, armor, and clothing enchantments (`ENHANCEMENTS`) alongside creature loot tables (`LOOT`).
+ *
+ * How: Declares 13 classic enhancements plus 7 quest-gated specialty enchantments (`waterstrider`,
+ * `emberstride`, `windstep`, `frostveil`, `lifebloom`, `starlight`, `soulfire`) using newly invented
+ * essence materials (`rune_vellum`, `tide_pearl`, `ember_heart`, `frost_heart`, `gale_feather`,
+ * `sunweave_cloth`, `astral_thread`). Supports `on: 'wearable'` so utility/elemental enchantments can
+ * be inscribed onto both non-back protective armor and crafted clothing outfits.
+ * Why: Makes enchantments just as rewarding and progression-driven as high-tier clothing, tying
+ * water walking, fire walking, starlight illumination, and sovereign combat edges to quests and exploration.
+ * Benefits:
+ * - Zero circular dependencies (`fits()` and `enhancementEffects()` are pure functions testable in Vitest).
+ * - Preserves all existing enhancement IDs, costs, and armor/weapon/tool constraints.
+ *
+ * @module game/enhance
+ */
 export const ENHANCEMENTS = {
   venom: { name: 'Venom edge', on: 'weapon', color: 0x8be06a, cost: { venom_sac: 2, fiber: 1 }, text: 'Poisons what it strikes: 1 damage a second for 4 seconds' },
   ember: { name: 'Ember edge', on: 'weapon', color: 0xff8a3a, cost: { emberglass: 2, coal: 1 }, text: '+2 damage, and the wound burns for 2 seconds more' },
@@ -17,19 +28,89 @@ export const ENHANCEMENTS = {
   furred: { name: 'Fur lining', on: 'armor', color: 0xb08a5a, cost: { hide: 2, fleece: 1 }, warm: 1, text: 'This piece keeps out the freezing cold' },
   cooled: { name: 'Crystal lining', on: 'armor', color: 0x9fdcf5, cost: { crystal: 2, fiber: 1 }, cool: 1, text: 'This piece keeps out the scorching heat' },
   fleet: { name: 'Feather padding', on: 'armor', color: 0xfff6e3, cost: { feather: 4, leather: 1 }, speed: 0.05, text: 'A twentieth faster on foot for each piece padded' },
+  // Quest-gated & specialty enchantments (can be inscribed onto armor OR physical clothing outfits)
+  waterstrider: {
+    name: 'Tidewalker rune',
+    on: 'wearable',
+    color: 0x38d9e8,
+    cost: { tide_pearl: 2, rune_vellum: 1, silk_thread: 2 },
+    questUnlock: 'harbour_tide',
+    effects: { waterWalk: true, swimSpeed: 0.25 },
+    text: 'Walk across water surfaces and swim 25% faster',
+  },
+  emberstride: {
+    name: 'Cinderstep rune',
+    on: 'wearable',
+    color: 0xff6a2a,
+    cost: { ember_heart: 2, rune_vellum: 1, emberglass: 2 },
+    questUnlock: 'keeper_hearth',
+    cool: 1,
+    effects: { fireWalk: true, boilingWalk: true, fireResist: 1 },
+    text: 'Walk across lava & boiling seas unharmed, +1 Heat shield',
+  },
+  windstep: {
+    name: 'Zephyr rune',
+    on: 'wearable',
+    color: 0xc8f4ff,
+    cost: { gale_feather: 2, rune_vellum: 1, silk_thread: 2 },
+    questUnlock: 'guild_e',
+    speed: 0.08,
+    effects: { jumpBoost: 0.18, fall: 0.45 },
+    text: '+8% move speed, +18% jump height, and 45% less fall damage',
+  },
+  frostveil: {
+    name: 'Permafrost rune',
+    on: 'wearable',
+    color: 0x90e8ff,
+    cost: { frost_heart: 2, rune_vellum: 1, rimeglass: 2 },
+    questUnlock: 'frost_trial',
+    warm: 1,
+    effects: { chillAura: true },
+    text: 'Chills melee attackers to half speed and +1 Cold shield',
+  },
+  lifebloom: {
+    name: 'Vitalbloom rune',
+    on: 'wearable',
+    color: 0x76e88a,
+    cost: { sunweave_cloth: 1, rune_vellum: 1, flower: 4, pearl: 1 },
+    questUnlock: 'tailor_craft',
+    effects: { regen: 0.4, needs: 0.12 },
+    text: '+40% health regeneration and 12% slower hunger & thirst',
+  },
+  starlight: {
+    name: 'Astral ward',
+    on: 'wearable',
+    color: 0xd09cff,
+    cost: { astral_thread: 2, rune_vellum: 2, diamond: 1 },
+    questUnlock: 'dungeon_delver',
+    effects: { dodge: 0.08, manaRegen: 0.35, light: true },
+    text: '+8% dodge, +35% mana refill speed, and radiates starlight in the dark',
+  },
+  soulfire: {
+    name: 'Sovereign edge',
+    on: 'weapon',
+    color: 0xffd24a,
+    cost: { astral_thread: 2, ember_heart: 1, rune_vellum: 2, starmetal_bar: 1 },
+    questUnlock: 'the_twelve',
+    text: '+4 damage, +15% vs Great creatures, and heals half a heart per blow',
+  },
 };
 
 /**
  * Checks whether an enhancement can be applied to a given item definition.
  *
- * How: Evaluates enhancement slot constraints against `ITEMS[id]` properties: `'armor'` enhancements
- * require wearable protective armor (excluding bags), `'lasting'` fits any item with durability (`uses`),
- * `'any'` fits tools/weapons/ranged items, and weapon-only enhancements require `def.weapon`.
- * Why: Allows `lasting` (Golem core) to slow durability wear on armor sets as well as tools and weapons,
- * while preventing attack speed/edge enhancements from applying to armor.
+ * How: Evaluates enhancement slot constraints against `ITEMS[id]` properties:
+ * - `'wearable'` enhancements fit both wearable protective armor (`def.armor && def.armor !== 'back'`)
+ *   and physical clothing outfits (`def.outfit`).
+ * - `'armor'` enhancements require wearable protective armor (excluding bags).
+ * - `'lasting'` fits any durable tool/weapon/ranged/magic item or non-bag armor.
+ * - `'any'` fits tools, weapons, ranged, or magic items; `'weapon'` requires `def.weapon`.
+ * Why: Allows elemental/movement runes (`waterstrider`, `emberstride`, `windstep`, `frostveil`,
+ * `lifebloom`, `starlight`) to enhance both armor and clothing while keeping classic weapon edges
+ * and armor platings strictly separated.
  * Benefits:
- * - Uniform durability protection across tools, weapons, and armor sets.
- * - Preserves strict enhancement validation tested across weapons, tools, and gear.
+ * - Preserves strict validation for existing tools, weapons, armor, and bags.
+ * - Enables enchanting clothing outfits with water walking, fire walking, and utility runes.
  *
  * @param {string} id - Enhancement id from `ENHANCEMENTS`.
  * @param {Object|null} def - Item definition from `ITEMS`.
@@ -38,6 +119,7 @@ export const ENHANCEMENTS = {
 export function fits(id, def) {
   const e = ENHANCEMENTS[id];
   if (!e || !def) return false;
+  if (e.on === 'wearable') return !!(def.outfit || (def.armor && def.armor !== 'back'));
   // a piece worn on the head, shoulders, body, arms, legs, or feet; a bag is not armour
   if (e.on === 'armor') return !!def.armor && def.armor !== 'back';
   if (!def.uses) return false;
@@ -46,13 +128,24 @@ export function fits(id, def) {
   return e.on === 'any' ? !!(def.weapon || def.tool || def.ranged || def.magic) : !!def.weapon;
 }
 
+/**
+ * Returns the special effect map granted by an enchanted armor or clothing slot, if any.
+ *
+ * @param {Object|null} slot - Item slot `{ id, n, e? }`.
+ * @returns {Record<string, number|boolean>} Enchantment special effects map.
+ */
+export function enhancementEffects(slot) {
+  const e = slot?.e && ENHANCEMENTS[slot.e];
+  return e?.effects ?? {};
+}
+
 // What creatures leave behind when they fall: [item, min, max, chance].
 export const LOOT = {
-  gloomling: [['gloom_shard', 1, 1, 0.6], ['coal', 1, 1, 0.4]],
+  gloomling: [['gloom_shard', 1, 1, 0.6], ['coal', 1, 1, 0.4], ['silk_thread', 1, 1, 0.25]],
   brute: [['brute_tusk', 1, 1, 0.7], ['coal', 2, 2], ['copper_ore', 1, 1, 0.5]],
-  spitter: [['venom_sac', 1, 1, 0.7], ['coal', 1, 1, 0.6]],
+  spitter: [['venom_sac', 1, 1, 0.7], ['coal', 1, 1, 0.6], ['silk_thread', 1, 1, 0.3]],
   golem: [['stone', 3, 3], ['iron_ore', 2, 2], ['crystal', 1, 1, 0.5], ['golem_core', 1, 1, 0.35]],
-  snapper: [['raw_fish', 2, 2], ['snapper_fang', 1, 1, 0.6], ['pearl', 1, 1, 0.25]],
-  frostprowler: [['rimeglass', 1, 1], ['hide', 1, 1, 0.6]],
-  kilncrab: [['emberglass', 1, 1], ['coal', 1, 2, 0.6]],
+  snapper: [['raw_fish', 2, 2], ['snapper_fang', 1, 1, 0.6], ['pearl', 1, 1, 0.25], ['tide_pearl', 1, 1, 0.35]],
+  frostprowler: [['rimeglass', 1, 1], ['hide', 1, 1, 0.6], ['frost_heart', 1, 1, 0.45]],
+  kilncrab: [['emberglass', 1, 1], ['coal', 1, 2, 0.6], ['ember_heart', 1, 1, 0.45]],
 };

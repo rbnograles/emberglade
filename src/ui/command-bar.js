@@ -46,8 +46,12 @@ export class CommandBar {
     for (const evt of ['mousedown', 'mouseup', 'click']) {
       this.root.addEventListener(evt, (e) => e.stopPropagation());
     }
-    const parent = host ?? (typeof document !== 'undefined' ? (document.getElementById('hud') ?? document.body) : null);
-    if (parent) parent.append(this.root);
+    const parent = host ?? (typeof document !== 'undefined' ? (document.getElementById('hotbar-stack') ?? document.getElementById('bottom') ?? document.getElementById('hud') ?? document.body) : null);
+    if (parent) {
+      const skillRow = parent.querySelector?.('#skillbar-row') ?? parent.querySelector?.('#hotbar-row');
+      if (skillRow) parent.insertBefore(this.root, skillRow);
+      else parent.append(this.root);
+    }
     this.sig = '';
     this.refresh();
   }

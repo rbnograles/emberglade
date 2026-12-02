@@ -366,6 +366,103 @@ describe('first-person held item', () => {
     expect(fp.mesh.visible).toBe(true);
     fp.dispose();
   });
+
+  /**
+   * Verifies upgraded third-person weapon holding across archetypes plus true swimming and
+   * leaning-forward soaring flight postures in `PlayerModel`.
+   *
+   * How: Exercises `thirdPersonGripProfile()`, `setHeld()` geometry scales/orientations across
+   * swords, greatswords, warhammers, polearms, daggers, grimoires, and `dreadvault_crossbow`,
+   * then steps `PlayerModel.update()` through armed ready stance, melee swing, surface/submerged
+   * swimming (while armed), and soaring hover/forward flight.
+   * Why: Prevents regression to tiny uniform weapons, upright surface swimming, downward underwater
+   * arm paddling, or vertical air-walking during flight.
+   * Benefits: Ensures visual silhouettes and limb/body pitches remain locked by automated tests.
+   */
+  it('poses 3rd-person weapons by archetype and keeps swimming and leaning-forward flight poses', async () => {
+    const { buildItemModels, buildModels } = await import('../src/render/models.js');
+    const { PlayerModel, thirdPersonGripProfile } = await import('../src/render/characters.js');
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+
+    const itemModels = buildItemModels(buildModels());
+    const player = new PlayerModel(DEFAULT_LOOK, itemModels);
+
+    // Distinct archetype proportions & ready stances
+    expect(thirdPersonGripProfile('sunforged_claymore', true).style).toBe('greatsword');
+    expect(thirdPersonGripProfile('forgemaster_maul', true).style).toBe('heavy');
+    expect(thirdPersonGripProfile('copper_spear', true).style).toBe('polearm');
+    expect(thirdPersonGripProfile('flint_dagger', true).style).toBe('dagger');
+    expect(thirdPersonGripProfile('cinder_grimoire', 'staff').style).toBe('grimoire');
+    expect(thirdPersonGripProfile('dreadvault_crossbow', 'bow').style).toBe('crossbow');
+
+    player.setHeld('sunforged_claymore', true);
+    player.held.geometry.computeBoundingBox();
+    const claymoreBox = player.held.geometry.boundingBox;
+    const claymoreLen = claymoreBox.max.y - claymoreBox.min.y;
+
+    player.setHeld('flint_dagger', true);
+    player.held.geometry.computeBoundingBox();
+    const daggerBox = player.held.geometry.boundingBox;
+    const daggerLen = daggerBox.max.y - daggerBox.min.y;
+    expect(claymoreLen).toBeGreaterThan(daggerLen * 1.5);
+
+    player.setHeld('forgemaster_maul', true);
+    player.update(0.05, false, 0, false, 0.2, false);
+    expect(player.armR.rotation.x).toBeLessThan(-0.35); // poised forward, not dangling vertically
+    expect(player.armR.rotation.z).toBeGreaterThan(0.1); // angled outward clear of torso/armor
+
+    // Dreadvault arbalest lays horizontally along +z when held
+    player.setHeld('dreadvault_crossbow', 'bow');
+    player.held.geometry.computeBoundingBox();
+    const xbowBox = player.held.geometry.boundingBox;
+    expect(xbowBox.max.x - xbowBox.min.x).toBeGreaterThan(xbowBox.max.y - xbowBox.min.y);
+
+    // Melee swing animates windup -> cleave -> return
+    player.setHeld('iron_sword', true);
+    player.startSwing();
+    player.update(0.04, false, 0);
+    expect(player.armR.rotation.x).toBeLessThan(-1.0); // windup lifts high
+    for (let i = 0; i < 12; i++) player.update(0.03, false, 0);
+    expect(player.swing).toBe(0);
+    expect(player.armR.rotation.x).toBeCloseTo(player.heldReadyArmX, 1);
+
+    // Swimming posture: stays horizontal/angled both on surface and underwater, even while holding a weapon
+    player.setHeld('iron_sword', true);
+    for (let i = 0; i < 15; i++) {
+      player.group.position.set(0, 0, 0);
+      player.update(0.05, true, 2.4, true, i * 0.05, false);
+    }
+    expect(player.group.rotation.x).toBeGreaterThan(0.95); // true forward swimming pitch on surface
+    expect(player.group.position.y).toBeGreaterThan(0.25); // pivot lift keeps swimmer afloat on surface
+    expect(player.armL.rotation.x).toBeLessThan(-1.7); // arms reach forward into stroke, not straight down
+    expect(player.legL.rotation.x + player.legR.rotation.x).toBeGreaterThan(0.3); // legs kick behind
+
+    // Underwater submerged dive deepens pitch
+    for (let i = 0; i < 15; i++) {
+      player.group.position.set(0, 0, 0);
+      player.update(0.05, true, 2.4, true, i * 0.05, true);
+    }
+    expect(player.group.rotation.x).toBeGreaterThan(1.15);
+
+    // Exit water back to land, then soar in flight
+    for (let i = 0; i < 20; i++) player.update(0.05, false, 0, false, i * 0.05, false);
+    player.soaring = true;
+    for (let i = 0; i < 15; i++) {
+      player.group.position.set(0, 0, 0);
+      player.update(0.05, false, 0, false, i * 0.05, false);
+    }
+    expect(player.wings.visible).toBe(true);
+    expect(player.group.rotation.x).toBeGreaterThan(0.35); // poised forward hover lean
+
+    for (let i = 0; i < 15; i++) {
+      player.group.position.set(0, 0, 0);
+      player.update(0.05, true, 9, false, i * 0.05, false);
+    }
+    expect(player.group.rotation.x).toBeGreaterThan(1.0); // true leaning-forward flight
+    expect(player.legL.rotation.x).toBeGreaterThan(0.1); // legs trail behind instead of air-walking
+    expect(player.legR.rotation.x).toBeGreaterThan(0.1);
+    expect(player.armL.rotation.x).toBeGreaterThan(0.3); // arms swept back in flight
+  });
 });
 
 describe('harvest presentation', () => {
@@ -917,7 +1014,7 @@ describe('outfit crafting and equipment presentation', () => {
     const { Game } = await import('../src/game/game.js');
 
     const g = new Game({ seed: 1 });
-    const craftableSets = SET_LIST.filter((s) => !s.rank && !s.creatureTier);
+    const craftableSets = SET_LIST.filter((s) => !s.rank && !s.creatureTier && !s.questSet);
     const freshKnown = RECIPES.filter((r) => categoryOf(r) === 'armor' && g.knowsRecipe(r));
     const { sets: freshSets, other } = armorSetGroups(freshKnown);
 
@@ -941,7 +1038,7 @@ describe('outfit crafting and equipment presentation', () => {
 
     // Passing all armor recipes groups all 19 craftable & Guild rank sets (creature-tier sets are drop-only)
     const allArmorRecipes = RECIPES.filter((r) => categoryOf(r) === 'armor');
-    expect(armorSetGroups(allArmorRecipes).sets.map((s) => s.id)).toEqual(SET_LIST.filter((s) => !s.creatureTier).map((s) => s.id));
+    expect(armorSetGroups(allArmorRecipes).sets.map((s) => s.id)).toEqual(SET_LIST.filter((s) => !s.creatureTier && !s.questSet).map((s) => s.id));
 
     const ready = new Map(freshKnown.map((r) => [r, r.out === 'copper_gauntlets' || r.out === 'diving_mask']));
     const filtered = armorSetGroups(freshKnown, ready, { onlyReady: true });
@@ -968,10 +1065,18 @@ describe('outfit crafting and equipment presentation', () => {
     expect(outfits).toHaveLength(20);
   });
 
-  it('writes the rarity and fixed perk on an outfit recipe and nothing on other recipes', async () => {
+  it('writes the rarity, fixed perk, effects, and unlock on an outfit recipe and nothing on other recipes', async () => {
     const { outfitRecipeView } = await import('../src/ui/gear-view.js');
-    expect(outfitRecipeView('skyfire_sovereign')).toEqual({ rarity: 'mythic', label: 'Mythic', perk: '+6 Strength', text: 'Outfit perk +6 Strength', pips: 6 });
-    expect(outfitRecipeView('foragers_wrap')).toMatchObject({ label: 'Normal', perk: '+1 Agility', pips: 1 });
+    expect(outfitRecipeView('skyfire_sovereign')).toMatchObject({
+      rarity: 'mythic',
+      label: 'Mythic',
+      perk: '+6 Strength',
+      text: 'Outfit perk +6 Strength',
+      pips: 6,
+    });
+    expect(outfitRecipeView('skyfire_sovereign').effectText).toContain('Fire & Water Walking');
+    expect(outfitRecipeView('skyfire_sovereign').unlockLabel).toBeTruthy();
+    expect(outfitRecipeView('foragers_wrap')).toMatchObject({ label: 'Normal', perk: '+1 Agility', pips: 1, unlockLabel: null });
     expect(outfitRecipeView('copper_helmet')).toBe(null);
   });
 
@@ -1544,5 +1649,87 @@ describe('centered skill bar, rotating skill-mode icon, and Adventurer Rank HUD 
     expect(hudCss).toContain('#guild-rank {');
     expect(hudSrc).toContain('refreshGuildRank()');
     expect(hudSrc).toContain('Adventurer Rank ${rank}');
+  });
+});
+
+describe('Mercenaries 3D player and NPC figure previews', () => {
+  it('extracts player look, 7-slot armor, backpack, rank ornaments, set aura, and held weapon grip', async () => {
+    const { buildPlayerFigureDescriptor } = await import('../src/ui/bounty.js');
+    const { ITEMS, ARMOR_SLOTS } = await import('../src/game/items.js');
+    const { RANK_SET } = await import('../src/game/armour.js');
+
+    const backIdx = ARMOR_SLOTS.indexOf('back');
+    const slots = ARMOR_SLOTS.map(() => null);
+    slots[0] = { id: 'rank_s_helm' };
+    slots[1] = { id: 'rank_s_cuirass' };
+    slots[2] = { id: 'rank_s_sabatons' };
+    slots[backIdx] = { id: 'explorer_pack' };
+    slots[4] = { id: 'rank_s_vambraces' };
+    slots[5] = { id: 'rank_s_greaves' };
+    slots[6] = { id: 'rank_s_pauldrons' };
+
+    const mockGame = {
+      character: {
+        name: 'Aeliana',
+        look: { skin: 0xffe8d6, hair: 0xe9c545, style: 'waves', outfit: 'royal_cloak' },
+      },
+      progress: { level: 108 },
+      armor: { slots },
+      held: { id: 's_solar_staff' },
+      setProgress: [{ id: 'paragon', complete: true }],
+      mercenaries: { playerTier: 4 },
+      titles: { displayTitle: () => ({ name: 'Hero', rarity: 'legendary' }) },
+    };
+
+    const desc = buildPlayerFigureDescriptor(mockGame);
+    expect(desc.isPlayer).toBe(true);
+    expect(desc.characterName).toBe('Aeliana');
+    expect(desc.lv).toBe(108);
+    expect(desc.tier).toBe(4);
+    expect(desc.title).toBe('Hero');
+    expect(desc.look).toEqual(mockGame.character.look);
+    expect(desc.bagId).toBe('explorer_pack');
+    expect(desc.armor[backIdx]).toBeNull();
+    expect(desc.armor[0]).toBe(ITEMS.rank_s_helm.color);
+    expect(desc.rankArmor.head).toBe(RANK_SET.S);
+    expect(desc.fullSetId).toBe('paragon');
+    expect(desc.wingsColor).toBe(RANK_SET.S.glow);
+    expect(desc.weapon).toBe('s_solar_staff');
+    expect(desc.heldKind).toBe('staff');
+  });
+
+  it('produces distinct figure signatures and instantiates real 3D PlayerModels for both player and NPCs without errors', async () => {
+    const { figureSignature, renderFigureToCanvas } = await import('../src/render/figure-preview.js');
+    const { PlayerModel, heldGripKind } = await import('../src/render/characters.js');
+    const { buildModels, buildItemModels, addDroppedPacks } = await import('../src/render/models.js');
+    const { buildHundredHunters } = await import('../src/game/mercenaries-data.js');
+    const { ARCHETYPES } = await import('../src/game/mercenaries.js');
+    const { ITEMS } = await import('../src/game/items.js');
+
+    const worldModels = buildModels();
+    const itemModels = buildItemModels(worldModels);
+    addDroppedPacks(worldModels, itemModels);
+
+    const roster = buildHundredHunters(12345, ARCHETYPES);
+    expect(roster.length).toBe(100);
+
+    // Sample across archetypes & factions (melee, bow, magic, Guild Enforcers, Apex Tier 1)
+    for (const h of [roster[0], roster[1], roster[9], roster[69], roster[70], roster[99]]) {
+      const m = new PlayerModel(h.look, itemModels);
+      m.setArmor(h.armor);
+      const arch = ARCHETYPES[h.archetype];
+      const grip = heldGripKind(ITEMS[h.weapon]) || (arch?.style === 'bow' ? 'bow' : arch?.style === 'magic' ? 'staff' : true);
+      if (itemModels.has(h.weapon)) m.setHeld(h.weapon, grip);
+      expect(m.group.children.length).toBeGreaterThan(0);
+    }
+
+    const sigShown = figureSignature(roster[0], true, { hunting: false, defeated: false });
+    const sigFogged = figureSignature(roster[0], false, { hunting: false, defeated: false });
+    const sigOther = figureSignature(roster[1], true, { hunting: false, defeated: false });
+    expect(sigShown).not.toBe(sigFogged);
+    expect(sigShown).not.toBe(sigOther);
+
+    // Headless safety: returns false cleanly when document/WebGL is absent
+    expect(renderFigureToCanvas(null, roster[0], true)).toBe(false);
   });
 });

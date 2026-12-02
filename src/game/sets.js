@@ -8,13 +8,13 @@
 //   emblem: which badge picture the set wears (see ui/set-badges.js)
 //   motion: how its aura moves when the full set is worn
 //   rank: for the Adventurers' Guild's rank sets (armour.js), the rank whose promotion gives it
-import { LIMB_PIECES, RANK_SETS, rankSetPieces, TIER_SETS, tierSetPieces } from './armour.js';
+import { LIMB_PIECES, RANK_SETS, rankSetPieces, TIER_SETS, tierSetPieces, QUEST_SETS, questSetPieces } from './armour.js';
 
 export const PART_PIECES = 3; // pieces of one set for its first bonus; all of them for the second
 
-const row = (id, name, pieces, colour, part, full, passive, passiveText, text, emblem, motion, rank = null, creatureTier = null) => Object.freeze({
+const row = (id, name, pieces, colour, part, full, passive, passiveText, text, emblem, motion, rank = null, creatureTier = null, questSet = null) => Object.freeze({
   id, name, pieces: Object.freeze(pieces), colour, part: Object.freeze(part),
-  full: Object.freeze({ ...full, passive: Object.freeze(passive), passiveText }), text, emblem, motion, rank, creatureTier,
+  full: Object.freeze({ ...full, passive: Object.freeze(passive), passiveText }), text, emblem, motion, rank, creatureTier, questSet,
 });
 /**
  * Assembles the six canonical armor piece IDs for a craftable family in head-to-toe order.
@@ -58,6 +58,8 @@ export const SET_LIST = Object.freeze([
   ...RANK_SETS.map((s) => row(s.id, s.name, rankSetPieces(s.rank), s.colour, s.part, s.full, s.passive, s.passiveText, s.text, RANK_EMBLEMS[s.rank], s.motion, s.rank, null)),
   // special drop armor sets, one for every creature tier (Common to Absolute)
   ...TIER_SETS.map((s) => row(s.id, s.name, tierSetPieces(s.creatureTier), s.colour, s.part, s.full, s.passive, s.passiveText, s.text, s.emblem, s.motion, null, s.creatureTier)),
+  // mythical questline armor sets (such as Velaris's Sovereign's Absolution)
+  ...QUEST_SETS.map((s) => row(s.id, s.name, questSetPieces(s.id), s.colour, s.part, s.full, s.passive, s.passiveText, s.text, s.emblem, s.motion, null, null, s.questSet)),
 ]);
 
 export const SETS = Object.freeze(Object.fromEntries(SET_LIST.map((set) => [set.id, set])));

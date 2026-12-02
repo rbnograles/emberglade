@@ -5,17 +5,20 @@ import { Plan } from './structures.js';
 /**
  * Spatial grid cell size (in tiles) for regional procedural Dungeon Structures.
  *
- * How: Regional dungeons sit on a `260 × 260` grid alongside the 4 Known Dungeons and 12 Calamity
- * Dungeons (`planFixedDungeons`).
- * Why: Keeps regional dungeons spaced apart from settlements (`CELL`), landmarks (`LCELL`), and
- * each other while preserving world seed determinism.
+ * How: Regional dungeons sit on a wide `1,600 × 1,600` tile grid (`DCHANCE = 0.38`) alongside
+ * the 4 Known Dungeons and 12 Calamity Dungeons (`planFixedDungeons`).
+ * Why: Emberglade's world spans `~60,000 × 30,000` tiles across many continents; a wide cell size
+ * keeps regional dungeons genuinely rare and cleanly spaced instead of clustering densely in one spot.
  * Benefits:
- * - O(1) lazy spatial lookup for regional dungeons plus instant global lookup for the 16 fixed world dungeons.
+ * - Zero cluttered marker piles on the world map; each continent holds spaced-out discoveries.
  */
-export const DCELL = 260;
-const DMARGIN = 32;
-const DCHANCE = 0.52;
-const NEAR_ORIGIN = 95;
+export const DCELL = 1600;
+const DMARGIN = 160;
+const DCHANCE = 0.38;
+const NEAR_ORIGIN = 140;
+
+/** Layout version for fixed world dungeons; bumped whenever continental distribution rules change. */
+export const DUNGEON_LAYOUT_VERSION = 2;
 
 /** Half-width of every walkable 3D overworld Dungeon Structure (`11 × 11` tiles, radius 5). */
 export const DUNGEON_RADIUS = 5;
@@ -133,45 +136,50 @@ export const DUNGEON_TIERS = [
 ];
 
 /**
- * The 4 Known Dungeons: world-famous Guild-managed dungeons always visible on the World Map from Day 1.
+ * The 4 Known Dungeons: world-famous Guild-managed dungeons spread across 4 distinct world quadrants,
+ * always visible on the World Map from Day 1.
  *
- * How: Placed deterministically at progressive distances from camp across accessible lowland/midland
- * biomes so adventurers immediately see 4 iconic dungeon structures on their map (`M`).
- * Why: Gives clear early-to-midgame dungeon landmarks without hiding everything behind fog-of-war.
+ * How: Each Known Dungeon occupies its own 90° compass quadrant (`sector: 0..3`) at progressive
+ * continental distances (`1,200` to `13,000` tiles) so players see landmarks across the globe rather
+ * than clustered near spawn.
+ * Why: Encourages cross-continental travel by mount, ship, and aircraft while keeping the first
+ * Known Dungeon (*Ironhollow Bastion*) reachable on the starting continent.
  * Benefits:
- * - Always charted on `BigMap` and `Minimap`, spanning 15, 30, 50, and 75 floors across Tiers I–IV.
+ * - Clean, readable separation on the `60,000 × 30,000` zoomed-out World Map.
  */
 export const KNOWN_DUNGEONS = [
-  { id: 'known:0', name: 'Ironhollow Bastion', tier: 1, totalFloors: 15, baseLevel: 10, minLevel: 1, biome: 'meadow', minFar: 160 },
-  { id: 'known:1', name: 'Silvervein Catacombs', tier: 2, totalFloors: 30, baseLevel: 28, minLevel: 1, biome: 'autumn', minFar: 380 },
-  { id: 'known:2', name: 'Gilded Sanctum of Aurelia', tier: 3, totalFloors: 50, baseLevel: 55, minLevel: 1, biome: 'pine', minFar: 700 },
-  { id: 'known:3', name: 'Obsidian Dreadvault', tier: 4, totalFloors: 75, baseLevel: 85, minLevel: 1, biome: 'mountain', minFar: 1150 },
+  { id: 'known:0', name: 'Ironhollow Bastion', tier: 1, totalFloors: 15, baseLevel: 10, minLevel: 1, biome: 'meadow', minFar: 1200, sector: 0, totalSectors: 4 },
+  { id: 'known:1', name: 'Silvervein Catacombs', tier: 2, totalFloors: 30, baseLevel: 28, minLevel: 1, biome: 'autumn', minFar: 4600, sector: 1, totalSectors: 4 },
+  { id: 'known:2', name: 'Gilded Sanctum of Aurelia', tier: 3, totalFloors: 50, baseLevel: 55, minLevel: 1, biome: 'pine', minFar: 8800, sector: 2, totalSectors: 4 },
+  { id: 'known:3', name: 'Obsidian Dreadvault', tier: 4, totalFloors: 75, baseLevel: 85, minLevel: 1, biome: 'mountain', minFar: 13200, sector: 3, totalSectors: 4 },
 ];
 
 /**
- * The 12 Calamity Dungeons: 12 high-stakes endgame dungeons visible across the World Map.
+ * The 12 Calamity Dungeons: 12 high-stakes endgame dungeons distributed across all 12 compass sectors
+ * of the entire `60,000 × 30,000` world (`30°` apart, spanning outer continents up to 24,000 tiles out).
  *
  * How: Require **Minimum Level 100 (`minLevel: 100`)** to enter Floor 1, start at Lv 100+ enemy
- * scaling on Floor 1, and ramp steeply downward across 50 to **100 Floors**!
- * Why: Provides 12 world-spanning pinnacle dungeon challenges matching the scale of Emberglade's
- * Twelve Seals and Lv 100–1000 progression.
+ * scaling on Floor 1, and ramp steeply downward across 50 to **100 Floors**. Each Calamity Dungeon
+ * is pinned to its own angular sector (`sector: 0..11`) with wide elliptical continental reach
+ * (`xStretch = 1.35`, `zStretch = 0.72`) matching the world map's wide continental spread.
+ * Why: Prevents all 12 Calamity Dungeons from clumping in one region and ensures every distant
+ * continent hosts epic Lv 100+ dungeon objectives.
  * Benefits:
- * - Distinct crimson/magenta Calamity markers on the World Map and Guild Registry.
- * - Progressive difficulty from Floor 1 all the way down to Floor 100.
+ * - Balanced world-wide distribution with `>= 4,500`-tile separation between Calamity Dungeons.
  */
 export const CALAMITY_DUNGEONS = [
-  { id: 'calamity:0', name: 'Calamity of the Verdant Maw', tier: 4, totalFloors: 50, baseLevel: 100, minLevel: CALAMITY_MIN_LEVEL, biome: 'meadow', minFar: 600 },
-  { id: 'calamity:1', name: 'Calamity of Whispering Ash', tier: 4, totalFloors: 55, baseLevel: 115, minLevel: CALAMITY_MIN_LEVEL, biome: 'autumn', minFar: 850 },
-  { id: 'calamity:2', name: 'Calamity of Withered Petals', tier: 4, totalFloors: 60, baseLevel: 130, minLevel: CALAMITY_MIN_LEVEL, biome: 'blossom', minFar: 1100 },
-  { id: 'calamity:3', name: 'Calamity of Blackthorn Depths', tier: 5, totalFloors: 65, baseLevel: 150, minLevel: CALAMITY_MIN_LEVEL, biome: 'pine', minFar: 1350 },
-  { id: 'calamity:4', name: 'Calamity of Sunken Dunes', tier: 5, totalFloors: 70, baseLevel: 175, minLevel: CALAMITY_MIN_LEVEL, biome: 'sand', minFar: 1600 },
-  { id: 'calamity:5', name: 'Calamity of Redglass Gorge', tier: 5, totalFloors: 75, baseLevel: 200, minLevel: CALAMITY_MIN_LEVEL, biome: 'canyon', minFar: 1850 },
-  { id: 'calamity:6', name: 'Calamity of Skybreaker Peak', tier: 5, totalFloors: 80, baseLevel: 230, minLevel: CALAMITY_MIN_LEVEL, biome: 'mountain', minFar: 2100 },
-  { id: 'calamity:7', name: 'Calamity of Pale Frost', tier: 6, totalFloors: 85, baseLevel: 260, minLevel: CALAMITY_MIN_LEVEL, biome: 'snow', minFar: 2400 },
-  { id: 'calamity:8', name: 'Calamity of Rimeheart Abyss', tier: 6, totalFloors: 90, baseLevel: 300, minLevel: CALAMITY_MIN_LEVEL, biome: 'winter', minFar: 2800, harsh: 'frost' },
-  { id: 'calamity:9', name: 'Calamity of Cinderfall', tier: 6, totalFloors: 95, baseLevel: 350, minLevel: CALAMITY_MIN_LEVEL, biome: 'ash', minFar: 3100, harsh: 'heat' },
-  { id: 'calamity:10', name: 'Calamity of the Molten Throne', tier: 6, totalFloors: 100, baseLevel: 420, minLevel: CALAMITY_MIN_LEVEL, biome: 'volcano', minFar: 3400, harsh: 'heat' },
-  { id: 'calamity:11', name: 'Calamity of the Unmade Sovereign', tier: 6, totalFloors: 100, baseLevel: 500, minLevel: CALAMITY_MIN_LEVEL, biome: 'mountain', minFar: 3800 },
+  { id: 'calamity:0', name: 'Calamity of the Verdant Maw', tier: 4, totalFloors: 50, baseLevel: 100, minLevel: CALAMITY_MIN_LEVEL, biome: 'meadow', minFar: 5500, sector: 0, totalSectors: 12 },
+  { id: 'calamity:1', name: 'Calamity of Whispering Ash', tier: 4, totalFloors: 55, baseLevel: 115, minLevel: CALAMITY_MIN_LEVEL, biome: 'autumn', minFar: 9000, sector: 1, totalSectors: 12 },
+  { id: 'calamity:2', name: 'Calamity of Withered Petals', tier: 4, totalFloors: 60, baseLevel: 130, minLevel: CALAMITY_MIN_LEVEL, biome: 'blossom', minFar: 12500, sector: 2, totalSectors: 12 },
+  { id: 'calamity:3', name: 'Calamity of Blackthorn Depths', tier: 5, totalFloors: 65, baseLevel: 150, minLevel: CALAMITY_MIN_LEVEL, biome: 'pine', minFar: 7000, sector: 3, totalSectors: 12 },
+  { id: 'calamity:4', name: 'Calamity of Sunken Dunes', tier: 5, totalFloors: 70, baseLevel: 175, minLevel: CALAMITY_MIN_LEVEL, biome: 'sand', minFar: 11500, sector: 4, totalSectors: 12 },
+  { id: 'calamity:5', name: 'Calamity of Redglass Gorge', tier: 5, totalFloors: 75, baseLevel: 200, minLevel: CALAMITY_MIN_LEVEL, biome: 'canyon', minFar: 15500, sector: 5, totalSectors: 12 },
+  { id: 'calamity:6', name: 'Calamity of Skybreaker Peak', tier: 5, totalFloors: 80, baseLevel: 230, minLevel: CALAMITY_MIN_LEVEL, biome: 'mountain', minFar: 8500, sector: 6, totalSectors: 12 },
+  { id: 'calamity:7', name: 'Calamity of Pale Frost', tier: 6, totalFloors: 85, baseLevel: 260, minLevel: CALAMITY_MIN_LEVEL, biome: 'snow', minFar: 14000, sector: 7, totalSectors: 12 },
+  { id: 'calamity:8', name: 'Calamity of Rimeheart Abyss', tier: 6, totalFloors: 90, baseLevel: 300, minLevel: CALAMITY_MIN_LEVEL, biome: 'winter', minFar: 18500, sector: 8, totalSectors: 12 },
+  { id: 'calamity:9', name: 'Calamity of Cinderfall', tier: 6, totalFloors: 95, baseLevel: 350, minLevel: CALAMITY_MIN_LEVEL, biome: 'ash', minFar: 10500, sector: 9, totalSectors: 12 },
+  { id: 'calamity:10', name: 'Calamity of the Molten Throne', tier: 6, totalFloors: 100, baseLevel: 420, minLevel: CALAMITY_MIN_LEVEL, biome: 'volcano', minFar: 16500, sector: 10, totalSectors: 12 },
+  { id: 'calamity:11', name: 'Calamity of the Unmade Sovereign', tier: 6, totalFloors: 100, baseLevel: 500, minLevel: CALAMITY_MIN_LEVEL, biome: 'mountain', minFar: 21500, sector: 11, totalSectors: 12 },
 ];
 
 const SUFFIXES = [
@@ -425,6 +433,7 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
   const savedMap = new Map(Array.isArray(saved) ? saved.filter((s) => s && typeof s.key === 'string').map((s) => [s.key, s]) : []);
   const placed = [];
   const from = camp ?? { x: 0, z: 0 };
+  const worldTurn = hash2(gen.seed, 42, 947) * Math.PI * 2;
 
   for (let idx = 0; idx < allSpecs.length; idx++) {
     const spec = allSpecs[idx];
@@ -437,33 +446,41 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
       continue;
     }
 
+    // Dedicated compass sector with wide continental aspect ratio (matching the ~60k x 30k world map)
+    const sectorSpan = (Math.PI * 2) / (spec.totalSectors ?? 12);
+    const sectorCenter = worldTurn + (spec.sector ?? idx) * sectorSpan + (spec.known ? 0.38 : 0);
+    const xStretch = spec.calamity ? 1.35 : 1.2;
+    const zStretch = spec.calamity ? 0.68 : 0.72;
+    const targetSep = spec.calamity ? 4500 : 3200;
+
     let chosen = null;
     for (let ease = 0; ease <= 4 && !chosen; ease++) {
-      const useHarsh = spec.harsh && ease < 2;
-      const centre = useHarsh ? (spec.harsh === 'frost' ? gen.frostCentre : gen.heatCentre) : from;
-      const maxRings = useHarsh ? 30 : 55;
-      for (let ring = 0; ring < maxRings && !chosen; ring++) {
-        const r = useHarsh
-          ? 80 + ring * 75
-          : (ease >= 3 ? 130 : spec.minFar) + ring * 85;
-        const samples = 16;
-        const baseAngle = hash2(idx * 13 + 1, ring + ease * 7, gen.seed + 940) * Math.PI * 2;
+      const minSep = ease === 0 ? targetSep : ease === 1 ? targetSep * 0.78 : ease === 2 ? targetSep * 0.55 : ease === 3 ? 1800 : 600;
+      const spread = ease >= 3 ? Math.PI : sectorSpan * (0.42 + ease * 0.18);
+      for (let ring = 0; ring < 28 && !chosen; ring++) {
+        // Search outward and slightly inward around the sector's continental distance band
+        const offset = ring === 0 ? 0 : (ring % 2 === 1 ? 1 : -1) * Math.ceil(ring / 2) * 520;
+        const r = Math.max(ease >= 3 ? 450 : 900, spec.minFar + offset);
+        const samples = ease >= 3 ? 16 : 9;
         for (let i = 0; i < samples; i++) {
-          const a = baseAngle + (i / samples) * Math.PI * 2;
-          const x = Math.round(centre.x + Math.cos(a) * r);
-          const z = Math.round(centre.z + Math.sin(a) * r);
+          const frac = samples === 1 ? 0 : (i / (samples - 1)) * 2 - 1;
+          const jitter = (hash2(idx * 31 + ring, i * 17 + ease, gen.seed + 941) - 0.5) * 0.08;
+          const a = sectorCenter + frac * spread + jitter;
+          const x = Math.round(from.x + Math.cos(a) * r * xStretch);
+          const z = Math.round(from.z + Math.sin(a) * r * zStretch);
           if (Math.hypot(x, z) < NEAR_ORIGIN) continue;
+          // Fast continent pre-check before evaluating full tile to keep startup instant
+          if (gen.continent(x, z) < gen.type.sea + 0.015) continue;
           const t = gen.natural(x, z);
           if (t.water || t.lava || t.shore || t.slabs) continue;
-          if (ease < 2 && t.biome !== spec.biome) continue;
-          if (ease < 3 && t.land && spec.biome !== 'canyon') continue;
-          const h = flatGround(gen.natural.bind(gen), x, z, DUNGEON_RADIUS + 1, ease >= 2 ? 3.5 : 2);
+          if (ease === 0 && t.biome !== spec.biome) continue;
+          if (ease < 2 && t.land && spec.biome !== 'canyon') continue;
+          const h = flatGround(gen.natural.bind(gen), x, z, DUNGEON_RADIUS + 1, ease >= 2 ? 3.5 : 2.2);
           if (h === null) continue;
-          if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < (ease >= 3 ? 90 : 180))) continue;
-          if (camp && Math.hypot(x - camp.x, z - camp.z) < 110) continue;
+          if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < minSep)) continue;
+          if (camp && Math.hypot(x - camp.x, z - camp.z) < 220) continue;
           if (gen.exileCityAt(x, z) || gen.twelveAt(x, z)) continue;
           if (gen.settlementsNear(x, z, ease >= 3 ? 45 : 70).length) continue;
-          if (gen.landmarksNear(x, z, 28).length) continue;
           if (ease < 2 && !clear(x, z)) continue;
           chosen = { x, z, h };
           break;
@@ -471,14 +488,15 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
       }
     }
 
-    // Ultimate dry-land fallback near origin ring so a dungeon is never omitted on tiny-island seeds
+    // Ultimate dry-land fallback across widening global rings so all 16 dungeons always place
     if (!chosen) {
-      for (let r = 110; r < 2400 && !chosen; r += 35) {
-        for (let i = 0; i < 20; i++) {
-          const a = (i / 20) * Math.PI * 2;
-          const x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r);
+      for (let r = 800; r <= 24000 && !chosen; r += 400) {
+        for (let i = 0; i < 16; i++) {
+          const a = sectorCenter + (i / 16) * Math.PI * 2;
+          const x = Math.round(Math.cos(a) * r * xStretch), z = Math.round(Math.sin(a) * r * zStretch);
+          if (gen.continent(x, z) < gen.type.sea + 0.01) continue;
           const t = gen.natural(x, z);
-          if (!t.water && !t.lava && placed.every((p) => Math.hypot(p.x - x, p.z - z) >= 40)) {
+          if (!t.water && !t.lava && placed.every((p) => Math.hypot(p.x - x, p.z - z) >= 500)) {
             chosen = { x, z, h: Math.max(0, Math.round(t.h * 2) / 2) };
             break;
           }

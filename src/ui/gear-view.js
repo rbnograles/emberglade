@@ -1,5 +1,6 @@
 import { ITEMS, ARMOR_SLOTS, ARMOR_SHOWN } from '../game/items.js';
 import { OUTFITS, RARITIES } from '../game/outfits.js';
+import { unlockRuleOf } from '../game/unlocks.js';
 import { STATS } from '../game/progress.js';
 import { gearBonus, gearRank, nextGearUpgrade, repairCost, planSetEquip } from '../game/gear.js';
 import { SET_LIST, setOf } from '../game/sets.js';
@@ -51,12 +52,26 @@ export function gearRepairView(slot, count) {
 // ---- crafted outfits: a physical slot of their own, with a fixed rarity perk ----
 const RARITY_ORDER = Object.keys(RARITIES);
 
-// What a recipe row says about an outfit: its written rarity and fixed perk. null for anything else.
+/**
+ * Builds the Crafting & Clothing UI view model for a craftable outfit item.
+ *
+ * @param {string} id - Outfit item id in `OUTFITS`.
+ * @returns {Object|null} Formatted rarity, stat perk, active effect text, and quest unlock label.
+ */
 export function outfitRecipeView(id) {
   const outfit = OUTFITS[id];
   if (!outfit) return null;
   const perk = `+${outfit.value} ${STATS[outfit.stat].name}`;
-  return { rarity: outfit.rarity, label: RARITIES[outfit.rarity].label, perk, text: `Outfit perk ${perk}`, pips: RARITY_ORDER.indexOf(outfit.rarity) + 1 };
+  const unlockLabel = outfit.questUnlock ? (unlockRuleOf(outfit.questUnlock)?.label ?? outfit.questUnlock) : null;
+  return {
+    rarity: outfit.rarity,
+    label: RARITIES[outfit.rarity].label,
+    perk,
+    text: `Outfit perk ${perk}`,
+    effectText: outfit.effectText || '',
+    unlockLabel,
+    pips: RARITY_ORDER.indexOf(outfit.rarity) + 1,
+  };
 }
 
 /**
@@ -105,22 +120,25 @@ export function sortClothing(recipes, ready = new Map()) {
  * @param {Object} [options] - Filtering and discovery options.
  * @param {boolean} [options.onlyReady=false] - When true, keep only craftable pieces and non-empty craftable sets.
  * @param {Iterable<string>|null} [options.ownedIds=null] - Owned/worn/discovered item IDs used to surface drop-only creature-tier sets.
+ * @param {boolean} [options.showAllDropSets=false] - When true (dev mode), include all creature-tier drop sets even before any piece is owned.
  * @returns {{ sets: Array<Object>, other: Array<Object> }} Grouped armor sets and ungrouped armor recipes.
  */
-export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false, ownedIds = null } = {}) {
+export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false, ownedIds = null, showAllDropSets = false } = {}) {
   const byOut = new Map(recipes.map((r) => [r.out, r]));
   const owned = ownedIds ? new Set(ownedIds) : null;
   const sets = [];
   for (const set of SET_LIST) {
-    if (set.creatureTier) {
-      if (onlyReady || !owned) continue;
-      const ownedCount = set.pieces.filter((id) => owned.has(id)).length;
-      if (!ownedCount) continue;
+    if (set.creatureTier || set.questSet) {
+      if (onlyReady) continue;
+      if (!showAllDropSets && !owned) continue;
+      const ownedCount = owned ? set.pieces.filter((id) => owned.has(id)).length : 0;
+      if (!showAllDropSets && !ownedCount) continue;
       sets.push({
         id: set.id,
         name: set.name,
         rank: null,
-        creatureTier: set.creatureTier,
+        creatureTier: set.creatureTier ?? null,
+        questSet: set.questSet ?? null,
         craftable: false,
         colour: hexOf(set.colour),
         text: set.text,

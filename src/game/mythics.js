@@ -291,6 +291,47 @@ export const MYTHIC_LOOT = Object.fromEntries(ROWS.map((r) => [r[0], r[11]]));
 export const MYTHICS_OF = {};
 for (const [id, , biome] of ROWS) (MYTHICS_OF[biome] ??= []).push(id);
 
+/**
+ * Enriches regional, mythic, wanderer, and denizen creature drop tables with specialty
+ * tailoring & enchantment materials matching each creature's biome, physiology, and tier.
+ *
+ * How: Appends thematic essence drops (`tide_pearl` for sea/ocean, `ember_heart` for volcano/ash/fire,
+ * `frost_heart` for snow/winter, `gale_feather` for winged/wind beasts, `silk_thread` for silk/moth/
+ * spectral foes, `rune_vellum` for arcane/unique+ beasts, and `astral_thread` for Twelve/Abomination/Absolute)
+ * without altering primary trophy drop ordering (index 0 stays untouched for `gather` bonus).
+ * Why: Ensures players can hunt specific creatures across every biome to craft high-tier clothing and enchantments.
+ * Benefits:
+ * - Zero boilerplate duplication across 40+ creature rows.
+ * - Preserves index-0 primary loot item invariants in existing tests.
+ *
+ * @param {Record<string, Array>} table - Mutable loot table keyed by creature id.
+ * @param {Record<string, Object>} specs - Creature specs keyed by creature id.
+ */
+function enrichEssenceDrops(table, specs) {
+  const SEA = new Set(['snapper', 'megalodon', 'kraken', 'leviathan', 'anglerking']);
+  const FIRE = new Set(['dragon', 'phoenix', 'ifrit', 'cerberus', 'cinderwyrm', 'chimera', 'archon']);
+  const FROST = new Set(['yeti', 'jotun', 'icedrake', 'mammoth', 'amarok', 'icewraith', 'hailstag', 'rimewyrm']);
+  const WIND = new Set(['stormcrow', 'griffin', 'roc', 'peryton', 'thunderbird', 'wyvern', 'dunevulture', 'stormmare', 'stormgiant']);
+  const SILK = new Set(['moonmoth', 'webmother', 'banshee', 'kitsune', 'bloomwyrm', 'strawwight', 'hookbeak']);
+  for (const [id, drops] of Object.entries(table)) {
+    const spec = specs[id];
+    const add = (item, min, max, chance = 1) => {
+      if (!drops.some(([d]) => d === item)) drops.push([item, min, max, chance]);
+    };
+    if (SEA.has(id) || spec?.sea) add('tide_pearl', 1, spec?.twelve ? 3 : 2, spec?.twelve ? 1 : 0.75);
+    if (FIRE.has(id)) add('ember_heart', 1, spec?.twelve || spec?.tier === 'abomination' ? 3 : 2, spec?.twelve ? 1 : 0.75);
+    if (FROST.has(id)) add('frost_heart', 1, spec?.twelve ? 3 : 2, spec?.twelve ? 1 : 0.75);
+    if (WIND.has(id)) add('gale_feather', 1, spec?.twelve || spec?.tier === 'abomination' ? 3 : 2, spec?.twelve ? 1 : 0.7);
+    if (SILK.has(id)) add('silk_thread', 1, spec?.tier === 'legendary' ? 3 : 2, 0.8);
+    if (spec?.tier === 'unique' || spec?.tier === 'legendary') add('rune_vellum', 1, 1, spec.tier === 'legendary' ? 0.55 : 0.35);
+    if (spec?.twelve || spec?.tier === 'abomination' || spec?.tier === 'absolute') {
+      add('astral_thread', spec.tier === 'absolute' ? 3 : 1, spec.tier === 'absolute' ? 5 : 2, 1);
+      add('rune_vellum', 1, 2, 0.85);
+    }
+  }
+}
+enrichEssenceDrops(MYTHIC_LOOT, MYTHICS);
+
 // ---- wanderers: one creature to each tier, at home in no one country ----
 // They cross the whole map, by day and by night, the lesser ones often and the greatest almost never.
 // There is none of the Mythical tier: that belongs to the Twelve. Health is WANDERER_HEALTH doubled
@@ -315,6 +356,7 @@ export const WANDERERS = Object.fromEntries(WANDER_ROWS.map(([id, , tier, speed,
   hp: Math.round(WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp * (isGreat(tier) ? greatToughness(levelOf(id, tier)) : 1)), might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const WANDERER_LOOT = Object.fromEntries(WANDER_ROWS.map((r) => [r[0], r[10]]));
+enrichEssenceDrops(WANDERER_LOOT, WANDERERS);
 // tier -> the wanderer of that tier
 export const WANDERER_OF = Object.fromEntries(WANDER_ROWS.map((r) => [r[2], r[0]]));
 // how often each of the lesser wanderers is the one that turns up, against the others. The greater
@@ -387,6 +429,7 @@ export const DENIZENS = Object.fromEntries(DENIZEN_ROWS.map(([id, , biome, level
   ...(flags.includes('sea') ? { sea: true } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
 }]));
 export const DENIZEN_LOOT = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], r[12]]));
+enrichEssenceDrops(DENIZEN_LOOT, DENIZENS);
 // what bringing each one down is worth (see killXp in progress.js)
 export const DENIZEN_XP = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], Math.round(mightAt(r[3]).xp / 10) * 10]));
 // and any creature with a level of its own: the country creatures, the denizens and the Behemoth

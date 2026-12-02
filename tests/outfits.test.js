@@ -1,36 +1,46 @@
 import { describe, it, expect } from 'vitest';
-import { RARITIES, OUTFITS, OUTFIT_LIST, STARTER_CUTS, outfitOf, rarityOf, unlockedOutfits, outfitBonus } from '../src/game/outfits.js';
+import { RARITIES, OUTFITS, OUTFIT_LIST, STARTER_CUTS, outfitOf, rarityOf, unlockedOutfits, outfitBonus, outfitEffects } from '../src/game/outfits.js';
 import { ITEMS } from '../src/game/items.js';
-import { RECIPES, ingredients } from '../src/game/crafting.js';
+import { RECIPES, ingredients, GRID } from '../src/game/crafting.js';
+import { isQuestUnlocked, unlockRuleOf } from '../src/game/unlocks.js';
 
-const EXPECTED = [
-  ['foragers_wrap', "Forager's Wrap", 'normal', 'agility', null, ['fiber', 'fiber', 'fiber', 'flower']],
-  ['hearthworker_apron', 'Hearthworker Apron', 'normal', 'vitality', null, ['fiber', 'fiber', 'fiber', 'leather']],
-  ['reedwalker_set', 'Reedwalker Set', 'normal', 'endurance', null, ['fiber', 'fiber', 'fiber', 'kelp']],
-  ['trailhand_vest', 'Trailhand Vest', 'normal', 'strength', 'workbench', ['fiber', 'fiber', 'fiber', 'leather', 'wood']],
-  ['mossbound_tunic', 'Mossbound Tunic', 'uncommon', 'hardiness', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'flower', 'flower', 'hide']],
-  ['copperstitch_coat', 'Copperstitch Coat', 'uncommon', 'vitality', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'leather', 'leather', 'copper_bar']],
-  ['tidecaller_garb', 'Tidecaller Garb', 'uncommon', 'endurance', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'kelp', 'kelp', 'pearl']],
-  ['emberweave_robe', 'Emberweave Robe', 'uncommon', 'strength', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'coal', 'coal', 'emberglass']],
-  ['frostwarden_mantle', 'Frostwarden Mantle', 'rare', 'hardiness', 'workbench', ['fleece', 'fleece', 'fleece', 'fleece', 'hide', 'hide', 'rimeglass', 'rimeglass']],
-  ['duneveil_wanderer', 'Duneveil Wanderer', 'rare', 'endurance', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'fiber', 'leather', 'leather', 'crystal']],
-  ['wildwood_ranger', 'Wildwood Ranger', 'rare', 'agility', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'leather', 'leather', 'gloom_shard', 'feather']],
-  ['ironroot_artisan', 'Ironroot Artisan', 'rare', 'strength', 'workbench', ['leather', 'leather', 'leather', 'leather', 'fiber', 'fiber', 'iron_bar', 'iron_bar']],
-  ['stormglass_regalia', 'Stormglass Regalia', 'epic', 'endurance', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'crystal', 'crystal', 'rimeglass', 'rimeglass', 'iron_bar']],
-  ['moonpetal_formal', 'Moonpetal Formal', 'epic', 'agility', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'flower', 'flower', 'flower', 'pearl', 'silver_bar']],
-  ['ashen_vanguard', 'Ashen Vanguard', 'epic', 'vitality', 'workbench', ['leather', 'leather', 'leather', 'leather', 'emberglass', 'emberglass', 'iron_bar', 'iron_bar', 'brute_tusk']],
-  ['deepcurrent_suit', 'Deepcurrent Suit', 'epic', 'hardiness', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'coral', 'coral', 'pearl', 'pearl', 'snapper_fang']],
-  ['sunkeeper_vestments', 'Sunkeeper Vestments', 'legendary', 'vitality', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'gold_bar', 'gold_bar', 'crystal', 'crystal', 'feather']],
-  ['nightbloom_ensemble', 'Nightbloom Ensemble', 'legendary', 'agility', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'silver_bar', 'silver_bar', 'gloom_shard', 'gloom_shard', 'diamond']],
-  ['worldheart_raiment', 'Worldheart Raiment', 'mythic', 'hardiness', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'starmetal_bar', 'diamond', 'rimeglass', 'golem_core', 'flower']],
-  ['skyfire_sovereign', 'Skyfire Sovereign', 'mythic', 'strength', 'workbench', ['fiber', 'fiber', 'fiber', 'fiber', 'starmetal_bar', 'diamond', 'emberglass', 'golem_core', 'feather']],
+const EXPECTED_META = [
+  ['foragers_wrap', "Forager's Wrap", 'normal', 'agility', null, null],
+  ['hearthworker_apron', 'Hearthworker Apron', 'normal', 'vitality', 'workbench', null],
+  ['reedwalker_set', 'Reedwalker Set', 'normal', 'endurance', 'workbench', null],
+  ['trailhand_vest', 'Trailhand Vest', 'normal', 'strength', 'workbench', null],
+  ['mossbound_tunic', 'Mossbound Tunic', 'uncommon', 'hardiness', 'workbench', 'hesper_story'],
+  ['copperstitch_coat', 'Copperstitch Coat', 'uncommon', 'vitality', 'workbench', 'tailor_craft'],
+  ['tidecaller_garb', 'Tidecaller Garb', 'uncommon', 'endurance', 'workbench', 'harbour_tide'],
+  ['emberweave_robe', 'Emberweave Robe', 'uncommon', 'strength', 'workbench', 'keeper_hearth'],
+  ['frostwarden_mantle', 'Frostwarden Mantle', 'rare', 'hardiness', 'workbench', 'frost_trial'],
+  ['duneveil_wanderer', 'Duneveil Wanderer', 'rare', 'endurance', 'workbench', 'questline_hearths'],
+  ['wildwood_ranger', 'Wildwood Ranger', 'rare', 'agility', 'workbench', 'questline_hunter'],
+  ['ironroot_artisan', 'Ironroot Artisan', 'rare', 'strength', 'workbench', 'questline_forge'],
+  ['stormglass_regalia', 'Stormglass Regalia', 'epic', 'endurance', 'workbench', 'dungeon_delver'],
+  ['moonpetal_formal', 'Moonpetal Formal', 'epic', 'agility', 'workbench', 'guild_c'],
+  ['ashen_vanguard', 'Ashen Vanguard', 'epic', 'vitality', 'workbench', 'keeper_3'],
+  ['deepcurrent_suit', 'Deepcurrent Suit', 'epic', 'hardiness', 'workbench', 'harbour_tide'],
+  ['sunkeeper_vestments', 'Sunkeeper Vestments', 'legendary', 'vitality', 'workbench', 'the_twelve'],
+  ['nightbloom_ensemble', 'Nightbloom Ensemble', 'legendary', 'agility', 'workbench', 'guild_a'],
+  ['worldheart_raiment', 'Worldheart Raiment', 'mythic', 'hardiness', 'workbench', 'titan_hunt'],
+  ['skyfire_sovereign', 'Skyfire Sovereign', 'mythic', 'strength', 'workbench', 'sovereign_hero'],
 ];
 
 describe('outfit catalogue', () => {
-  it('defines the exact twenty designs and their deterministic recipes', () => {
-    expect(OUTFIT_LIST.map(({ id, name, rarity, stat, station, ingredients }) => [id, name, rarity, stat, station, ingredients])).toEqual(EXPECTED);
+  it('defines the exact twenty designs with valid quest unlocks and 3x3 crafting limits', () => {
+    expect(OUTFIT_LIST.map(({ id, name, rarity, stat, station, questUnlock }) => [id, name, rarity, stat, station, questUnlock])).toEqual(EXPECTED_META);
     expect(Object.keys(OUTFITS)).toHaveLength(20);
     expect(new Set(OUTFIT_LIST.map((o) => o.id)).size).toBe(20);
+    for (const outfit of OUTFIT_LIST) {
+      expect(outfit.ingredients.length, `${outfit.id} fits in 3x3 grid`).toBeGreaterThan(0);
+      expect(outfit.ingredients.length, `${outfit.id} fits in 3x3 grid`).toBeLessThanOrEqual(GRID * GRID);
+      for (const ing of outfit.ingredients) expect(ITEMS[ing], `${outfit.id} missing ingredient ${ing}`).toBeTruthy();
+      expect(Object.keys(outfit.effects).length, `${outfit.id} has active effects`).toBeGreaterThan(0);
+      expect(outfit.effectText.length, `${outfit.id} has effectText`).toBeGreaterThan(0);
+      if (outfit.questUnlock) expect(unlockRuleOf(outfit.questUnlock), `${outfit.id} unlock rule`).toBeTruthy();
+    }
+    expect(typeof isQuestUnlocked).toBe('function');
   });
 
   it('covers every rarity with the intended value and distribution', () => {
@@ -54,7 +64,7 @@ describe('outfit catalogue', () => {
     expect(new Set(OUTFIT_LIST.map((o) => JSON.stringify([o.details, o.primary, o.secondary, o.accent]))).size).toBe(20);
   });
 
-  it('looks up rarities, validates unlocks and returns only physical outfit perks', () => {
+  it('looks up rarities, validates unlocks and returns only physical outfit perks and effects', () => {
     expect(STARTER_CUTS).toEqual([
       ['trail', 'Trail Shirt'], ['layered', 'Layered Tunic'], ['apron', 'Work Apron'],
       ['coat', 'Long Coat'], ['wrapped', 'Wrapped Top'], ['vest', 'Field Vest'],
@@ -69,6 +79,9 @@ describe('outfit catalogue', () => {
     expect(outfitBonus({ id: 'worldheart_raiment', n: 0 })).toBe(null);
     expect(outfitBonus({ id: 'bad', n: 1 })).toBe(null);
     expect(outfitBonus(null)).toBe(null);
+    expect(outfitEffects({ id: 'reedwalker_set', n: 1 })).toMatchObject({ waterWalk: true, swimSpeed: 0.25 });
+    expect(outfitEffects({ id: 'emberweave_robe', n: 1 })).toMatchObject({ fireWalk: true, heatShield: 1, fireResist: 1 });
+    expect(outfitEffects(null)).toEqual({});
   });
 
   it('exposes every design as one non-armor item and one exact recipe', () => {
@@ -79,6 +92,7 @@ describe('outfit catalogue', () => {
       const recipes = RECIPES.filter((recipe) => recipe.out === outfit.id);
       expect(recipes, outfit.id).toHaveLength(1);
       expect(recipes[0]).toMatchObject({ n: 1, station: outfit.station, shapeless: outfit.ingredients });
+      expect(recipes[0].questUnlock ?? null, outfit.id).toBe(outfit.questUnlock);
       const want = Object.fromEntries([...new Set(outfit.ingredients)].map((id) => [id, outfit.ingredients.filter((ingredient) => ingredient === id).length]));
       expect(ingredients(recipes[0]), outfit.id).toEqual(want);
     }

@@ -11,8 +11,9 @@ describe('wardrobe state', () => {
     const g = new Game(null, { seed: 1, character: character() });
     const messages = [];
     g.on((type, data) => type === 'toast' && messages.push(data.text));
-    g.inv.add('fiber', 3);
-    g.inv.add('flower', 1);
+    g.inv.add('fiber', 4);
+    g.inv.add('leather', 1);
+    g.inv.add('flower', 2);
     const recipe = RECIPES.find((r) => r.out === 'foragers_wrap');
 
     expect(g.quickCraft(recipe)).toBe(1);
@@ -38,12 +39,14 @@ describe('wardrobe state', () => {
     const g = new Game(null, { seed: 3, character: character() });
     g.inv.slots[0] = { id: 'fiber', n: 99 };
     g.inv.slots[1] = { id: 'flower', n: 99 };
-    for (let i = 2; i < g.inv.limit; i++) g.inv.slots[i] = { id: 'stone_axe', n: 1 };
+    g.inv.slots[2] = { id: 'leather', n: 99 };
+    for (let i = 3; i < g.inv.limit; i++) g.inv.slots[i] = { id: 'stone_axe', n: 1 };
     const recipe = RECIPES.find((r) => r.out === 'foragers_wrap');
 
     expect(g.quickCraft(recipe)).toBe(0);
     expect(g.inv.count('fiber')).toBe(99);
     expect(g.inv.count('flower')).toBe(99);
+    expect(g.inv.count('leather')).toBe(99);
     expect(g.wardrobe.has('foragers_wrap')).toBe(false);
   });
 

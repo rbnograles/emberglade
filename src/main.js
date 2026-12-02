@@ -27,7 +27,7 @@ import { KeeperView } from './render/keeper-view.js';
 import { Waypoints } from './render/waypoints.js';
 import { RESTORATION } from './game/encounters.js';
 import { BigMap } from './ui/bigmap.js';
-import { whereTo, BREAKOUT_GUIDE_ID } from './game/guide.js';
+import { whereTo, BREAKOUT_GUIDE_ID, WORLD_STORY_GUIDE_ID } from './game/guide.js';
 import { openJobs, toggleJobs } from './ui/jobs.js';
 import { buildMenu } from './ui/menu.js';
 import { FrontDoor } from './ui/frontdoor.js';
@@ -41,11 +41,13 @@ import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
-import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET } from './game/armour.js';
+import { ENHANCEMENTS } from './game/enhance.js';
+import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS } from './game/armour.js';
 import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, assistTarget, chestOf, leadAimPoint, staffTarget, ASSIST_RANGE } from './game/archery.js';
 import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
+import { setFigureItemModels } from './render/figure-preview.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { Sky } from './render/sky.js';
 import { FarLand } from './render/farland.js';
@@ -57,7 +59,7 @@ import { FirstPersonItem, aimNdc, firstPersonPresentation, firstPersonSwingKind,
 import { openTrade } from './ui/trade.js';
 import { openGuild, openElder } from './ui/guild.js';
 import { openDungeon } from './ui/dungeon.js';
-import { openBounty, openExilePardon } from './ui/bounty.js';
+import { openBounty, openExilePardon, openVelarisQuest } from './ui/bounty.js';
 import { openHesper } from './ui/story.js';
 import { CrumbleCutscene } from './ui/crumble-cutscene.js';
 import { VEHICLES, ENEMY_KINDS } from './game/game.js';
@@ -85,7 +87,7 @@ import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode } from './ui/view-mode.js';
 
-const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS].map((s) => [s.id, s])); // a set id -> its rank or creature-tier set, for the wings' colour
+const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s])); // a set id -> its rank, creature-tier, or quest set, for the wings' colour
 
 const $ = (id) => document.getElementById(id);
 const save = loadSave();
@@ -97,12 +99,14 @@ const game = new Game(save, setup, { dev: import.meta.env.DEV }); // on the dev 
 // ?play skips the title screen; ?bounty launches a live Outlaw Bounty playthrough (never overwrites saved worlds).
 const params = new URLSearchParams(location.search);
 const bossShowcase = import.meta.env.DEV ? params.get('boss') : null;
-const quickPlay = params.has('play') || params.has('bounty') || !!bossShowcase;
+const velarisShowcase = import.meta.env.DEV ? params.get('velaris') : null;
+const fortressShowcase = import.meta.env.DEV ? params.get('fortress') : null;
+const quickPlay = params.has('play') || params.has('bounty') || !!bossShowcase || !!velarisShowcase || fortressShowcase !== null;
 const bountyDemo = params.has('bounty');
 // With no save and no new game, this world is only a backdrop for the title screen: it is never stored.
 const hasWorld = !!(save || setup || quickPlay);
 const keep = () => {
-  if (hasWorld && !bountyDemo && !bossShowcase) writeSave(game);
+  if (hasWorld && !bountyDemo && !bossShowcase && !velarisShowcase && fortressShowcase === null) writeSave(game);
 };
 
 let pendingLocalSaveTimer = null;
@@ -123,7 +127,7 @@ let pendingLocalSaveTimer = null;
  * @param {string} eventType - Game event name from `PROGRESS_SYNC_EVENTS`.
  */
 function scheduleProgressSave(eventType) {
-  if (!hasWorld || !hasPlayed || bountyDemo || bossShowcase) return;
+  if (!hasWorld || !hasPlayed || bountyDemo || bossShowcase || velarisShowcase || fortressShowcase !== null) return;
   const cloudDelay = cloudSyncDelayFor(eventType);
   if (cloudDelay <= 800) {
     if (pendingLocalSaveTimer) {
@@ -177,7 +181,7 @@ function setupBountyPlaythrough(g) {
   if (extremeMode && g.gen.exileCity) {
     // Extreme Bounty Lv 7 (CRIMSON PURGE) just outside the South Gate of the fantasy castle-city of Velaris!
     const city = g.gen.exileCity;
-    const px = city.x + 0.5, pz = city.z + 25.5; // outside SANCTUARY_WARD_RADIUS (21), facing Velaris South Gate
+    const px = city.x + 0.5, pz = city.z + 41.5; // outside SANCTUARY_WARD_RADIUS (38), facing Velaris South Gate
     Object.assign(g.player, { x: px, z: pz, y: g.ground(px, pz), vy: 0 });
     g.revealAround(px, pz, 4);
     for (const [id, n] of [['diamond_sword', 1], ['longbow', 1], ['ember_staff', 1], ['glider', 1], ['arrow', 60], ['cooked_meat', 10], ['coin', 3000]]) {
@@ -214,9 +218,33 @@ function setupBountyPlaythrough(g) {
   }
 }
 if (bountyDemo) setupBountyPlaythrough(game);
+if (fortressShowcase !== null) {
+  const fKey = fortressShowcase.startsWith('fortress:') ? fortressShowcase : `fortress:${Number(fortressShowcase) || 0}`;
+  const fort = game.gen.fortresses?.get(fKey) ?? [...(game.gen.fortresses?.values() ?? [])][0];
+  if (fort) {
+    const px = fort.x + 0.5, pz = fort.z + fort.radius + 3.5;
+    Object.assign(game.player, { x: px, z: pz, y: game.ground(px, pz), vy: 0 });
+    game.time = 0.22;
+    game.progress.level = Math.max(game.progress.level, fort.level);
+    for (const [id, n] of [['silver_sword', 1], ['longbow', 1], ['arrow', 40], ['cooked_meat', 8]]) game.inv.add(id, n);
+    game.revealAround(px, pz, 3);
+    game.worldStory?.wakeFortress(fort);
+    const linked = game.worldStory?.quests.find((q) => q.fortressKey === fort.key);
+    if (linked) game.worldStory.track(linked.id);
+  }
+}
 // Worlds from before characters were made play as the look kept on this device.
 game.character ??= { name: 'Wanderer', cls: null, look: { ...normalizeLook(settings.look), outfit: null } };
 const look = game.character.look;
+/**
+ * Resolves the active character look including physically equipped clothing (`game.outfit`)
+ * whenever the player has not chosen a separate cosmetic override (`look.outfit`).
+ *
+ * @returns {Object} Normalized look descriptor passed to 3D models and the HUD portrait.
+ */
+function effectiveLook() {
+  return { ...look, outfit: look.outfit ?? game.outfit?.id ?? null };
+}
 if (setup) keep(); // so the new world exists from its first moment
 const p = game.player;
 if (import.meta.env.DEV) window.__game = game; // a handle for poking at the game from the browser console while developing
@@ -292,6 +320,7 @@ for (const [id, model] of custom) {
 }
 addDroppedPacks(models, itemModels);
 setRenderedIcons(renderItemIcons(itemModels));
+setFigureItemModels(itemModels);
 // Icons are photographed the first time each is needed. Doing them a few at a time while the game is
 // idle means opening the inventory for the first time never stalls on a hundred of them at once.
 {
@@ -318,8 +347,8 @@ const fish = new Fish(scene, game, models.get('fish'));
 const vehicles = new Vehicles(scene, game, models);
 const shellView = new ShellView(scene, game);
 const skillFx = new SkillFx(scene, game); // what active skills look like
-const playerModel = new PlayerModel(look, itemModels);
-const firstPersonItem = new FirstPersonItem(camera, itemModels, look);
+const playerModel = new PlayerModel({ ...look, outfit: look.outfit ?? game.outfit?.id ?? null }, itemModels);
+const firstPersonItem = new FirstPersonItem(camera, itemModels, { ...look, outfit: look.outfit ?? game.outfit?.id ?? null });
 firstPersonItem.group.visible = false;
 const view = createViewMode({
   canvas,
@@ -427,7 +456,7 @@ onPress($('btn-journal'), () => {
   journal.toggle();
   sfx('ui');
 });
-drawFace(look);
+drawFace(effectiveLook());
 $('portrait').dataset.tip = `${game.character.name}: character sheet (K)`;
 $('gear').addEventListener('mousedown', (e) => {
   e.stopPropagation();
@@ -591,9 +620,19 @@ game.on((type, data) => {
       sparks.burst(data.x, gy + 0.2, data.z, 0x9a9fa6, 8, 3.2);
       sparks.rise(data.x, gy + 0.2, data.z, 0xb8b2a8, 6, 0.7, 1.5);
       sfx('giant_slam');
+    } else if (data.source === 'soar_impact') {
+      const gy = (data.y ?? game.ground(data.x, data.z)) + 0.15;
+      const chipHex = data.wet ? 0xcfeaff : data.fire ? 0xff7b29 : 0x7a5c40;
+      const sparkHex = data.wet ? 0x8be8ff : data.fire ? 0xffc857 : 0xfff0b0;
+      particles.burst(data.x, gy, data.z, chipHex, data.phase === 'land' ? 22 : 14);
+      sparks.burst(data.x, gy + 0.25, data.z, sparkHex, data.phase === 'land' ? 16 : 10, 4.2);
+      sparks.rise(data.x, gy + 0.2, data.z, sparkHex, 10, (data.radius ?? 3) * 0.55, 2.0);
+      sfx('soar_slam');
     } else {
       sfx('rumble');
     }
+  } else if (type === 'soarimpact') {
+    skillFx.event('soarimpact', data);
   } else if (type === 'dive' || type === 'surface') {
     sfx('splash');
     particles.burst(p.x, game.waterAt(p.x, p.z) + 0.1, p.z, 0xcfeaff, 10);
@@ -770,15 +809,24 @@ game.on((type, data) => {
   if (type === 'showguide') {
     const q = data.quest;
     const isBreakout = q?.id === BREAKOUT_GUIDE_ID && !!(game.disasters?.coming || game.disasters?.current);
-    const follow = data.follow && (game.quests.active.has(q?.id) || isBreakout);
+    const isWorldStory = q?.id === WORLD_STORY_GUIDE_ID && !!game.worldStory?.trackedQuest?.();
+    const follow = data.follow && (game.quests.active.has(q?.id) || isBreakout || isWorldStory);
     bigmap.show(follow ? game.guide.follow(q) : whereTo(game, q));
   }
-  if (type === 'guide' || type === 'questlines') {
+  if (type === 'guide' || type === 'questlines' || type === 'worldstory') {
     hud.refresh();
-    if (type === 'questlines' && journal.open) journal.render();
+    if ((type === 'questlines' || type === 'worldstory') && journal.open) journal.render();
   }
   if (type === 'openpaths') {
     journal.show('paths');
+    sfx('ui');
+  }
+  if (type === 'openpardon') {
+    openVelarisQuest(game, null, () => hud.refresh());
+    sfx('ui');
+  }
+  if (type === 'openworldstory') {
+    journal.show('worldstory');
     sfx('ui');
   }
   if (type === 'openjobs') {
@@ -887,9 +935,10 @@ function menuBack() {
 }
 // The character's look was changed: wear it, and keep it as the look new characters start from.
 function applyLook() {
-  playerModel.applyLook(look);
-  firstPersonItem.setLook(look);
-  drawFace(look);
+  const shown = effectiveLook();
+  playerModel.applyLook(shown);
+  firstPersonItem.setLook(shown);
+  drawFace(shown);
   settings.look = { ...look, outfit: null }; // a crafted design belongs to its world, not to the next new character
   saveSettings();
   keep();
@@ -1297,7 +1346,13 @@ function objectUseVerb(obj) {
   if (obj.t === 'chart_table') return 'Survey';
   if (obj.t === 'seal_stone') return game.twelve.useWord(obj.guardian);
   if (obj.t === 'guild_board') return 'Read the board';
-  if (obj.t === 'dungeon_gate') return 'Enter dungeon';
+  if (obj.t === 'dungeon_gate') return 'Descend (Floor 1)';
+  if (obj.t === 'dungeon_stairs_down') return 'Descend deeper';
+  if (obj.t === 'dungeon_stairs_up') return 'Ascend';
+  if (obj.t === 'dungeon_exit') return 'Exit to surface';
+  if (obj.t === 'dungeon_waystone') return 'Waystone checkpoints';
+  if (obj.t === 'fortress_banner') return 'Claim war banner';
+  if (obj.t === 'watcher_cairn') return 'Read chronicle';
   if (obj.t === 'bed') return 'Sleep';
   if (obj.t === 'campfire' || obj.t === 'workbench') return 'Craft';
   if (obj.t === 'lostbag' || keepsLeftovers(obj)) return 'Take';
@@ -1315,7 +1370,21 @@ function villagerUse(v) {
       run: () => {
         game.villagers.talking = v;
         game.mercenaries?.revealByStory('npc', 'exile_broker');
+        game.questlines?.note('talk:exile_broker', 1);
         openExilePardon(game, v, () => hud.refresh());
+        hud.refresh();
+      },
+    };
+  }
+  if (v.role === 'exile_questgiver') {
+    const ready = game.questlines?.ready('pardon');
+    const unlocked = game.questlines?.isUnlocked('pardon');
+    return {
+      label: ready ? 'Claim Absolution!' : unlocked ? 'Absolution Trials' : 'Mythical Quest (Lv 350+)',
+      run: () => {
+        game.villagers.talking = v;
+        game.questlines?.note('talk:exile_questgiver', 1);
+        openVelarisQuest(game, v, () => hud.refresh());
         hud.refresh();
       },
     };
@@ -1324,7 +1393,19 @@ function villagerUse(v) {
     return {
       label: 'Talk',
       run: () => {
-        game.toast(`${v.name}: Welcome to the Great Exile Pardon City of Velaris. Weapons stay sheathed inside this Neutral Zone — seek High Arbiter Morvain in the Grand Pardon Keep.`);
+        game.questlines?.note('velaris:voices', 1);
+        game.toast(`${v.name}: Welcome to the Great Exile Pardon City of Velaris. Weapons stay sheathed inside these walls — seek Morvain and Arch-Confessor Vaelen in the Grand Cathedral.`);
+        hud.refresh();
+      },
+    };
+  }
+  if (v.role === 'exile_citizen') {
+    return {
+      label: 'Talk',
+      run: () => {
+        game.questlines?.note('velaris:voices', 1);
+        game.toast(`${v.name}: ${v.lore || 'Velaris stands as a Neutral Sanctuary for all who seek absolution.'}`);
+        hud.refresh();
       },
     };
   }
@@ -1339,6 +1420,7 @@ function villagerUse(v) {
       if (v.role === 'wanderer' || v.role === 'elder' || v.role === 'guildmaster') {
         game.mercenaries?.revealByStory('npc', v.role === 'wanderer' ? 'hesper' : v.role);
       }
+      if (v.place === 'exile:velaris') game.questlines?.note('velaris:voices', 1);
       // speaking to anyone counts toward Hesper's story; Hesper herself answers with her words
       open(game.story.talkedTo(v));
       hud.refresh();
@@ -1383,7 +1465,7 @@ let tapHold = 0; // seconds a tapped tile stays the target before aiming goes ba
 addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') touchMode = true; }, true);
 addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') touchMode = false; }, true);
 
-const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'dungeon_stairs_down', 'dungeon_stairs_up', 'dungeon_exit', 'dungeon_waystone', 'fortress_banner', 'watcher_cairn', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to
@@ -2315,6 +2397,9 @@ let steamTimer = 0;
 let haze = null; // snow or ash thick enough to close the view in
 let stepTimer = 0, wasWinded = false, bubbleTimer = 0;
 let wornKey = null; // armor currently shown on the character
+let outfitVisualKey = null;
+let effectsVisualKey = null;
+let enchantVisualKey = null;
 
 chunks.update(p.x, p.z, 9);
 
@@ -2378,7 +2463,13 @@ function step(dt) {
   playerModel.gliding = game.gliding;
   playerModel.soaring = game.soaring;
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
-  const speed = riding ? game.vehicleSpeed(riding) : game.soaring ? 9 * game.speedScale * game.gearSpeed : game.gliding ? 7.5 : (swimming ? 2.4 : game.inWater ? 3.2 : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
+  const speed = riding
+    ? game.vehicleSpeed(riding)
+    : game.soaring
+      ? 9 * game.speedScale * game.gearSpeed
+      : game.gliding
+        ? 7.5 * (game.hasEffect('glide') ? game.gearSpeed : 1)
+        : (swimming ? 2.4 * game.swimSpeedScale : game.inWater ? 3.2 * game.swimSpeedScale : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
   if (!panels.open) {
     const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
     if (view.active) fpYaw += turn;
@@ -2430,11 +2521,23 @@ function step(dt) {
     particles.burst(riding.x - Math.cos(dir) * back, game.waterAt(riding.x, riding.z) + 0.15, riding.z + Math.sin(dir) * back, 0xe8f6ff, 3);
   }
   if (wasGrounded && p.vy > 0 && !game.soaring) sfx('jump');
-  // footsteps, quicker when sprinting
+  // footsteps, quicker when sprinting, plus live water-walk ripples & fire-walk embers
   stepTimer -= dt;
   if (moving && p.vy === 0 && !game.swimming && !game.soaring && !riding && stepTimer <= 0) {
     stepTimer = sprinting ? 0.24 : 0.34;
-    sfx('step');
+    if (game.waterWalking) {
+      particles.burst(p.x, playerY + 0.08, p.z, 0x8be8ff, 4);
+      sfx('splash');
+    } else if (game.fireWalking) {
+      particles.burst(p.x, playerY + 0.08, p.z, 0xff7b29, 5);
+      sfx('step');
+    } else {
+      sfx('step');
+    }
+  }
+  if (moving && !riding && Math.random() < dt * 10) {
+    if (game.hasEffect('chillAura')) sparks.mote(p.x + (Math.random() - 0.5) * 0.6, playerY + 0.8 + Math.random() * 0.7, p.z + (Math.random() - 0.5) * 0.6, 0x9beeff, 0.35);
+    else if (game.hasEffect('light')) sparks.mote(p.x + (Math.random() - 0.5) * 0.5, playerY + 1.3 + Math.random() * 0.5, p.z + (Math.random() - 0.5) * 0.5, 0xffe885, 0.3);
   }
   if (p.winded && !wasWinded) sfx('winded');
   wasWinded = !!p.winded;
@@ -2454,8 +2557,20 @@ function step(dt) {
   firstPersonItem.setHeld(game.held?.id ?? null, heldKind);
   firstPersonItem.update(dt);
   const worn = game.armor.slots.map((s) => s?.id ?? '').join();
-  if (worn !== wornKey) {
+  const shownOutfitId = look.outfit ?? game.outfit?.id ?? '';
+  const fxKey = JSON.stringify(game.activeEffects);
+  const enhKey = [game.outfit?.e ?? '', ...game.armor.slots.map((s) => s?.e ?? '')].join(',');
+  if (shownOutfitId !== outfitVisualKey) {
+    outfitVisualKey = shownOutfitId;
+    const shown = effectiveLook();
+    playerModel.applyLook(shown);
+    firstPersonItem.setLook(shown);
+    drawFace(shown);
+  }
+  if (worn !== wornKey || fxKey !== effectsVisualKey || enhKey !== enchantVisualKey) {
     wornKey = worn;
+    effectsVisualKey = fxKey;
+    enchantVisualKey = enhKey;
     const back = ARMOR_SLOTS.indexOf('back');
     playerModel.setArmor(game.armor.slots.map((s, i) => (s && i !== back ? ITEMS[s.id].color : null)));
     playerModel.setBag(game.armor.slots[back]?.id ?? null);
@@ -2465,15 +2580,22 @@ function step(dt) {
     })));
     const full = game.setProgress.find((s) => s.complete)?.id ?? null;
     playerModel.setAura(full);
-    if (RANK_SET_OF[full]) playerModel.setWings(RANK_SET_OF[full].glow);
+    const wingColor = RANK_SET_OF[full]?.glow ?? (game.hasEffect('soar') ? 0xffa63a : null);
+    playerModel.setWings(wingColor);
+    playerModel.setClothingEffects(game.activeEffects);
+    const glowColor = (game.outfit?.e && ENHANCEMENTS[game.outfit.e]?.color)
+      ?? game.armor.slots.map((s) => (s?.e ? ENHANCEMENTS[s.e]?.color : null)).find((c) => c != null)
+      ?? null;
+    playerModel.setEnchantGlow(glowColor);
   }
   playerModel.setTitle(game.titles?.displayTitle ? game.titles.displayTitle() : game.titles?.strongest());
+  playerModel.setPresenceAura(game.fear?.auraVisual?.());
 
   game.tick(dt, sprinting);
   // in the air the view reaches much further; back on the ground it closes in again
   const aloft = !!riding?.air && !!VEHICLES[riding.kind]?.fly;
   airView += ((aloft ? 1 : 0) - airView) * ease(aloft ? 0.9 : 2.5, dt);
-  if (!aloft && distGoal > ZOOM_MAX) distGoal = ZOOM_MAX;
+  if (!aloft && velarisShowcase !== 'overview' && distGoal > ZOOM_MAX) distGoal = ZOOM_MAX;
   // the ground has to keep up with a plane
   // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling;
   // on foot as well, where two new chunks in one frame were a visible hitch on a phone)
@@ -2493,7 +2615,7 @@ function step(dt) {
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
   // under rock, or down a pit, the see-through circle stays off: it would thin the roof over the camera
   const caveHere = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
-  const wantUnder = !riding && !bossShowcase;
+  const wantUnder = !riding && !bossShowcase && velarisShowcase !== 'overview';
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;
@@ -2765,8 +2887,8 @@ function step(dt) {
   const clearAir = airView * Math.max(0, Math.min(AIR_VIEW.far + aboveGround * AIR_VIEW.perMetre, builtOut));
   sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, clearAir);
   fires.update(chunks.fires(), p.x, p.z, clock, game.isNight);
-  // a held torch lights the way
-  const lit = game.held && ITEMS[game.held.id].light;
+  // a held torch or radiant outfit/starlight enchantment lights the way
+  const lit = (game.held && ITEMS[game.held.id].light) || game.hasEffect('light');
   torch.position.set(p.x, playerY + 1.7, p.z);
   // a submarine carries its own lamp
   const lamp = riding && riding.kind === 'submarine';
@@ -2828,6 +2950,22 @@ function step(dt) {
     hudTimer = 0.25;
     const viewYaw = view.active ? fpYaw : camYaw;
     minimap.draw(viewYaw, playerModel.facing);
+    // Live underground Dungeon Floor HUD pill
+    let dgPill = document.getElementById('dungeon-hud-pill');
+    const dgStat = game.dungeons?.hudStatus?.();
+    if (dgStat) {
+      if (!dgPill) {
+        dgPill = document.createElement('div');
+        dgPill.id = 'dungeon-hud-pill';
+        document.getElementById('hud')?.append(dgPill);
+      }
+      dgPill.hidden = false;
+      dgPill.className = 'dg-hud-pill' + (dgStat.calamity ? ' calamity' : '');
+      const status = dgStat.foesLeft > 0 ? `${dgStat.foesLeft} guardian${dgStat.foesLeft === 1 ? '' : 's'} left` : '✓ Stairs Down Open!';
+      dgPill.textContent = `${dgStat.calamity ? '☠' : '⛩'} ${dgStat.title} · ${dgStat.floorText} · ${dgStat.levelText} · ${status}`;
+    } else if (dgPill) {
+      dgPill.hidden = true;
+    }
   waypoints.update(camera, clock);
   compass.draw(viewYaw);
     hud.refresh();
@@ -2981,5 +3119,68 @@ if (import.meta.env.DEV) {
       }
     };
     setTimeout(setupShowcase, 300);
+  }
+
+  /**
+   * DEV-only URL showcase mode (`?velaris=overview|courtyard|quest`) for deterministic visual
+   * inspection of the redesigned Gothic citadel of Velaris, its viaduct bridge & bastion keep,
+   * its 24 NPCs and interior buildings, and Arch-Confessor Vaelen's Mythical Quest dialog.
+   *
+   * How: Positions the player and camera at curated vantages around `game.gen.exileCity`, preloads
+   * surrounding chunks, populates all 24 Velaris NPCs, and optionally opens `openVelarisQuest`.
+   * Why: Allows automated browser visual verification in sandboxed WebView tools without `page.evaluate`.
+   * Benefits:
+   * - Zero production bundle overhead (`import.meta.env.DEV`) and never touches saved worlds.
+   */
+  if (velarisShowcase && game.gen.exileCity) {
+    const setupVelaris = () => {
+      const c = game.gen.exileCity;
+      game.time = 0.24;
+      game.rules.enemyDamage = 0;
+      game.player.health = game.maxHealth;
+      game.player.hunger = 10;
+      game.player.thirst = 10;
+      if (velarisShowcase === 'overview') {
+        p.x = c.x + 10;
+        p.z = c.z + 24;
+        p.y = game.ground(p.x, p.z);
+        p.vy = 0;
+        under = 0;
+        camDist = distGoal = 58;
+        camPitch = pitchGoal = 0.52;
+        camYaw = yawGoal = 0.45;
+        camTarget.set(p.x, p.y + 4, p.z - 16);
+      } else if (velarisShowcase === 'quest') {
+        game.progress.level = Math.max(game.progress.level, 350);
+        p.x = c.questgiver.x;
+        p.z = c.questgiver.z + 1.5;
+        p.y = game.ground(p.x, p.z);
+        p.vy = 0;
+        under = 0;
+        camDist = distGoal = 9;
+        camPitch = pitchGoal = 0.28;
+        camYaw = yawGoal = 0;
+      } else {
+        p.x = c.x + 0.5;
+        p.z = c.z + 11;
+        p.y = game.ground(p.x, p.z);
+        p.vy = 0;
+        under = 0;
+        camDist = distGoal = 16;
+        camPitch = pitchGoal = 0.26;
+        camYaw = yawGoal = 0;
+      }
+      game.revealAround(c.x, c.z, 6);
+      game.villagers.scan = 0;
+      game.villagers.tick(0.1);
+      for (let i = 0; i < 64; i++) chunks.update(c.x + 8, c.z, 10, 5, 5);
+      hud.refresh();
+      if (velarisShowcase === 'quest') {
+        const vaelen = game.villagers.list.find((v) => v.role === 'exile_questgiver') ?? null;
+        game.questlines?.note('talk:exile_questgiver', 1);
+        openVelarisQuest(game, vaelen, () => hud.refresh());
+      }
+    };
+    setTimeout(setupVelaris, 300);
   }
 }

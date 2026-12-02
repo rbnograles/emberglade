@@ -27,7 +27,15 @@ const LEGEND = {
 };
 
 export const RECIPES = [
-  ...OUTFIT_LIST.map((outfit) => ({ out: outfit.id, n: 1, shapeless: [...outfit.ingredients], station: outfit.station })),
+  ...OUTFIT_LIST.map((outfit) => ({
+    out: outfit.id,
+    n: 1,
+    shapeless: [...outfit.ingredients],
+    station: outfit.station,
+    ...(outfit.questUnlock ? { questUnlock: outfit.questUnlock } : {}),
+  })),
+  { out: 'sunweave_cloth', n: 1, shapeless: ['silk_thread', 'silk_thread', 'fiber', 'fiber', 'gold_bar'], station: 'workbench' },
+  { out: 'rune_vellum', n: 1, shapeless: ['silk_thread', 'crystal', 'gloom_shard', 'gold_bar'], station: 'workbench' },
   ...RANK_ARMOR_RECIPES,
   ...WEAPON_RECIPES,
   ...ROOF_COURSES.map(({ id, shape, tier, material }) => ({

@@ -208,9 +208,11 @@ export class Story {
   talkedTo(v) {
     if (v?.role !== 'wanderer') {
       if (v?.role === 'elder' || v?.role === 'guildmaster') this.game.record?.(`talk:${v.role}`);
+      if (v?.role) this.game.worldStory?.note?.(`talk:${v.role}`);
       if (this.village && v?.place === this.village.key) this.note('talk:village');
       return null;
     }
+    this.game.worldStory?.note?.('talk:hesper');
     if (this.done) return this.game.twelve?.talk() ?? this.ending();
     const first = !this.met;
     const fresh = this.fresh;

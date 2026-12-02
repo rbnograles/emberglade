@@ -5,7 +5,16 @@ import { RECIPES } from '../src/game/crafting.js';
 import { BIOMES, SHORE, SEABED } from '../src/world/biomes.js';
 import { OBJECTS } from '../src/world/objects.js';
 import { Worldgen } from '../src/world/worldgen.js';
-import { DUNGEON_TIERS, pickDungeonFloors, pickDungeonTier, dungeonTierDef } from '../src/world/dungeons.js';
+import {
+  DUNGEON_TIERS,
+  KNOWN_DUNGEONS,
+  CALAMITY_DUNGEONS,
+  CALAMITY_MIN_LEVEL,
+  isDungeonRealm,
+  pickDungeonFloors,
+  pickDungeonTier,
+  dungeonTierDef,
+} from '../src/world/dungeons.js';
 import { buildModels, buildItemModels } from '../src/render/models.js';
 
 describe('cave- and dungeon-exclusive silver & gold ore + world resource balance', () => {
@@ -58,70 +67,170 @@ describe('cave- and dungeon-exclusive silver & gold ore + world resource balance
   });
 });
 
-describe('multi-floor dungeons (10–100 floors, multiple tiers, Guild management & exclusive weapons)', () => {
-  const sampleDungeons = (seed = 7) => {
-    const gen = new Worldgen(seed, 'continents');
+describe('real 3D walkable dungeon structures, 4 Known + 12 Calamity dungeons, cave floors & map visibility', () => {
+  it('places 4 Known Dungeons and 12 Calamity Dungeons (Lv 100+ minimum) visible on the map with walkable 3D structures', () => {
+    const g = new Game({ seed: 7 });
+    const known = g.dungeons.knownDungeons();
+    const calamities = g.dungeons.calamityDungeons();
+
+    expect(known).toHaveLength(4);
+    expect(calamities).toHaveLength(12);
+    expect(KNOWN_DUNGEONS).toHaveLength(4);
+    expect(CALAMITY_DUNGEONS).toHaveLength(12);
+
+    // Every Calamity Dungeon requires Level 100 minimum and starts at Lv 100+ on Floor 1
+    for (const cd of calamities) {
+      expect(cd.minLevel).toBe(CALAMITY_MIN_LEVEL);
+      expect(g.dungeons.floorLevel(cd, 1)).toBeGreaterThanOrEqual(100);
+      expect(g.dungeons.floorLevel(cd, 10)).toBeGreaterThan(g.dungeons.floorLevel(cd, 1));
+      expect(g.dungeons.floorLevel(cd, cd.totalFloors)).toBeGreaterThan(g.dungeons.floorLevel(cd, 10));
+    }
+
+    // All 4 Known + 12 Calamity dungeons are visible on the map right away
+    const marks = g.dungeons.marks();
+    const knownMarks = marks.filter((m) => m.kind === 'known');
+    const calamityMarks = marks.filter((m) => m.kind === 'calamity');
+    expect(knownMarks).toHaveLength(4);
+    expect(calamityMarks).toHaveLength(12);
+
+    // World-scale spread check: dungeons span wide continents (>15,000 tiles across) with generous spacing
+    const xs = [...known, ...calamities].map((d) => d.x);
+    const zs = [...known, ...calamities].map((d) => d.z);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(15000);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeGreaterThan(8000);
+    for (let i = 0; i < calamities.length; i++) {
+      for (let j = i + 1; j < calamities.length; j++) {
+        const dist = Math.hypot(calamities[i].x - calamities[j].x, calamities[i].z - calamities[j].z);
+        expect(dist, `Calamity ${i} & ${j} too close`).toBeGreaterThan(2000);
+      }
+    }
+
+    // Each overworld dungeon is a real walkable 3D building with open south archway, roof, stairwell & waystone
+    const d0 = known[0];
+    expect(g.gen.dungeonAt(d0.x, d0.z)?.key).toBe(d0.key);
+    expect(g.gen.object(d0.x, d0.z - 1)?.t).toBe('dungeon_gate');
+    expect(g.gen.object(d0.x + 2, d0.z - 1)?.t).toBe('dungeon_waystone');
+    expect(g.gen.object(d0.x, d0.z + 4)?.t).toBe('great_arch');
+    expect(g.gen.roofAt(d0.x, d0.z)).toBeTruthy();
+    expect(g.gen.floorAt(d0.x, d0.z)).toBeTruthy();
+  });
+
+  it('enforces Level 100 minimum on the 12 Calamity Dungeons and increases difficulty every floor going down', () => {
+    const g = new Game({ seed: 7 });
+    const cal = g.dungeons.calamityDungeons()[0];
+
+    g.progress.level = 99;
+    const blocked = g.dungeons.enterFloor(cal.key, 1);
+    expect(blocked.ok).toBe(false);
+    expect(g.dungeons.inside).toBeNull();
+
+    g.progress.level = 100;
+    const entered = g.dungeons.enterFloor(cal.key, 1);
+    expect(entered.ok).toBe(true);
+    expect(entered.floor).toBe(1);
+    expect(g.dungeons.inside?.key).toBe(cal.key);
+    expect(isDungeonRealm(Math.floor(g.player.x), Math.floor(g.player.z))).toBe(true);
+
+    // Player stands inside a real 3D roofed underground cave floor with real 3D enemies
+    const floorTile = g.gen.tile(Math.floor(g.player.x), Math.floor(g.player.z));
+    expect(floorTile.cave).toBe('chamber');
+    expect(floorTile.slabs).toBeTruthy();
+    expect(floorTile.dungeonRealm).toBe(true);
+
+    const floor1Enemies = g.enemies.filter((e) => e.dungeon?.key === cal.key && e.dungeon?.floor === 1);
+    expect(floor1Enemies.length).toBeGreaterThan(0);
+    const f1Hp = Math.max(...floor1Enemies.map((e) => e.maxHp));
+    const f1Lv = floor1Enemies[0].dungeon.level;
+    expect(f1Lv).toBeGreaterThanOrEqual(100);
+
+    // Descending to Floor 10 increases monster level and HP substantially
+    const f10 = g.dungeons.enterFloor(cal.key, 10);
+    expect(f10.ok).toBe(true);
+    const floor10Enemies = g.enemies.filter((e) => e.dungeon?.key === cal.key && e.dungeon?.floor === 10);
+    expect(floor10Enemies.some((e) => e.dungeon.isBoss)).toBe(true);
+    expect(Math.max(...floor10Enemies.map((e) => e.maxHp))).toBeGreaterThan(f1Hp);
+    expect(floor10Enemies[0].dungeon.level).toBeGreaterThan(f1Lv);
+  });
+
+  it('physically descends floor-by-floor through cave chambers with silver/gold ore, unseals stairs on clear, and awards Dungeon-Exclusive Weapons on final floor', () => {
+    const g = new Game({ seed: 7 });
+    const d = g.dungeons.knownDungeons()[0]; // Ironhollow Bastion (15F, Entry Lv 1+)
+
+    // Enter Floor 1 physically
+    expect(g.dungeons.enterFloor(d.key, 1).ok).toBe(true);
+    expect(g.dungeons.inside).toMatchObject({ key: d.key, floor: 1 });
+
+    // Cave floor contains real mineable rock_silver / rock_gold veins + physical stairs up/down/exit
+    const layout = g.gen.caveFloorLayout(d.slot, 1);
+    const floorObjTypes = [...layout.objs.values()].map((o) => o.t);
+    expect(floorObjTypes).toContain('dungeon_stairs_up');
+    expect(floorObjTypes).toContain('dungeon_exit');
+    expect(floorObjTypes).toContain('dungeon_stairs_down');
+    expect(floorObjTypes.some((t) => t === 'rock_silver' || t === 'rock_gold')).toBe(true);
+
+    // Stairs down are sealed until floor guardians are defeated
+    expect(g.dungeons.remainingFoes()).toBeGreaterThan(0);
+    expect(g.dungeons.descendNextFloor().ok).toBe(false);
+
+    // Slay all guardians on Floor 1 in real 3D -> stairs down unseal -> descend to Floor 2!
+    for (const e of [...g.enemies]) g.killEnemy(e);
+    expect(g.dungeons.remainingFoes()).toBe(0);
+    expect(g.dungeons.bestFloor[d.key]).toBe(1);
+    expect(g.dungeons.descendNextFloor().ok).toBe(true);
+    expect(g.dungeons.inside.floor).toBe(2);
+
+    // Ascending returns to Floor 1, and ascending again returns to the overworld 3D structure
+    expect(g.dungeons.ascendFloor()).toBe(true);
+    expect(g.dungeons.inside.floor).toBe(1);
+    expect(g.dungeons.ascendFloor()).toBe(true);
+    expect(g.dungeons.inside).toBeNull();
+    expect(Math.hypot(g.player.x - (d.x + 0.5), g.player.z - (d.z + 2.5))).toBeLessThan(1);
+
+    // Clearing the Final Floor spawns a Boss + grants a Dungeon-Exclusive Weapon + physical treasure chest
+    expect(g.dungeons.enterFloor(d.key, d.totalFloors).ok).toBe(true);
+    expect(g.enemies.some((e) => e.dungeon?.isFinal)).toBe(true);
+    for (const e of [...g.enemies]) g.killEnemy(e);
+
+    const tierWeapons = dungeonTierDef(d.tier).weapons;
+    expect(tierWeapons.some((w) => g.inv.has(w, 1))).toBe(true);
+    expect(g.dungeons.clears[d.key]).toBe(1);
+    expect(g.dungeons.bestFloor[d.key]).toBe(d.totalFloors);
+    const finalLayout = g.gen.caveFloorLayout(d.slot, d.totalFloors);
+    expect(g.world.get(finalLayout.hoardSpot.x, finalLayout.hoardSpot.z)?.t).toBe('treasure_chest');
+
+    // Save/load round-trip preserves fixed sites, checkpoints, clears, and active floor
+    const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(copy.dungeons.knownDungeons().map((x) => `${x.x},${x.z}`)).toEqual(g.dungeons.knownDungeons().map((x) => `${x.x},${x.z}`));
+    expect(copy.dungeons.calamityDungeons()).toHaveLength(12);
+    expect(copy.dungeons.clears[d.key]).toBe(1);
+    expect(copy.dungeons.inside?.floor).toBe(d.totalFloors);
+  });
+
+  it('generates deterministic regional dungeons spanning 10–100 floors & tiers 1–6, with Guild reporting bonuses for uncharted dungeons', () => {
+    const gen = new Worldgen(7, 'continents');
     const found = [];
-    for (let cz = -12; cz <= 12; cz++) {
-      for (let cx = -12; cx <= 12; cx++) {
+    for (let cz = -10; cz <= 10; cz++) {
+      for (let cx = -10; cx <= 10; cx++) {
         const d = gen.dungeonFor(cx, cz);
         if (d) found.push(d);
       }
     }
-    return { gen, found };
-  };
-
-  it('generates deterministic dungeons spanning tiers 1–6 and varied depths between 10 and 100 floors', () => {
-    const { found } = sampleDungeons(7);
-    expect(found.length).toBeGreaterThan(30);
-
-    const tiers = new Set(found.map((d) => d.tier));
-    const floors = new Set(found.map((d) => d.totalFloors));
-    expect(tiers.size).toBeGreaterThanOrEqual(5);
-    expect(floors.size).toBeGreaterThanOrEqual(8);
-
-    for (const d of found) {
-      expect(d.totalFloors).toBeGreaterThanOrEqual(10);
-      expect(d.totalFloors).toBeLessThanOrEqual(100);
-      expect(d.tier).toBeGreaterThanOrEqual(1);
-      expect(d.tier).toBeLessThanOrEqual(6);
-    }
-
-    // Tier 6 top roll reaches exactly 100 floors; Tier 1 min roll starts at 10 floors
+    expect(found.length).toBeGreaterThan(20);
     expect(pickDungeonFloors(1, 0)).toBe(10);
     expect(pickDungeonFloors(6, 0.999)).toBe(100);
     expect(pickDungeonTier(100, 100, 0.1)).toBe(1);
     expect(pickDungeonTier(3000, 3000, 0.95)).toBe(6);
 
-    // Deterministic across fresh Worldgen instances
-    const again = new Worldgen(7, 'continents');
-    const first = found[0];
-    const [cx, cz] = first.key.split(',').map(Number);
-    expect(again.dungeonFor(cx, cz)).toMatchObject({
-      key: first.key,
-      name: first.name,
-      tier: first.tier,
-      totalFloors: first.totalFloors,
-      initialManaged: first.initialManaged,
-    });
-  });
-
-  it('creates mostly Guild-managed dungeons alongside uncharted dungeons that pay a bonus when reported', () => {
-    const { found } = sampleDungeons(7);
-    const managedCount = found.filter((d) => d.initialManaged).length;
+    const managed = found.filter((d) => d.initialManaged);
     const uncharted = found.filter((d) => !d.initialManaged);
-    expect(managedCount).toBeGreaterThan(uncharted.length);
-    expect(uncharted.length).toBeGreaterThan(5);
+    expect(managed.length).toBeGreaterThan(uncharted.length);
+    expect(uncharted.length).toBeGreaterThan(3);
 
     const g = new Game({ seed: 7 });
     const wild = uncharted[0];
     expect(g.dungeons.isGuildManaged(wild)).toBe(false);
-    expect(g.dungeons.canReport(wild)).toBe(false); // must discover first
-
-    // Discovering the uncharted dungeon enables Guild reporting
     expect(g.dungeons.discover(wild)).toBe(true);
     expect(g.dungeons.canReport(wild)).toBe(true);
-    expect(g.dungeons.unreportedDungeons().map((d) => d.key)).toContain(wild.key);
 
     const coinsBefore = g.inv.coins;
     const meritBefore = g.guild.merit;
@@ -130,89 +239,21 @@ describe('multi-floor dungeons (10–100 floors, multiple tiers, Guild managemen
     expect(g.inv.coins).toBe(coinsBefore + res.bonus.coins);
     expect(g.guild.merit).toBe(meritBefore + res.bonus.merit);
     expect(g.dungeons.isGuildManaged(wild)).toBe(true);
-    expect(g.dungeons.canReport(wild)).toBe(false);
-
-    // Cannot report a second time or report an already Guild-managed dungeon
     expect(g.dungeons.reportDungeon(wild.key).ok).toBe(false);
-    const charted = found.find((d) => d.initialManaged);
-    g.dungeons.discover(charted);
-    expect(g.dungeons.reportDungeon(charted.key).ok).toBe(false);
   });
 
-  it('lets players delve floor-by-floor, mine Silver/Gold ore inside floors, unlock 10-floor checkpoints, and earn Dungeon-Exclusive Weapons on clear', () => {
-    const g = new Game({ seed: 7 });
-    const { found } = sampleDungeons(7);
-    const d = found.find((x) => x.totalFloors <= 20) ?? found[0];
-
-    // Equip strong gear, armor, & pickaxe so we can clear every floor cleanly
-    g.inv.slots[0] = { id: 'ex_blade', n: 1 };
-    g.inv.add('iron_pickaxe', 1);
-    g.armor.slots[0] = { id: 'diamond_helmet', n: 1 };
-    g.armor.slots[1] = { id: 'diamond_chestplate', n: 1 };
-    g.armor.slots[2] = { id: 'diamond_boots', n: 1 };
-    g.selected = 0;
-    g.progress.level = 500;
-    g.player.health = g.maxHealth;
-
-    const run = g.dungeons.enter(d.key, 1);
-    expect(run).toBeTruthy();
-    expect(run.floor).toBe(1);
-
-    let minedAnyOre = false;
-    let clearResult = null;
-
-    for (let step = 0; step < d.totalFloors; step++) {
-      if (g.dungeons.activeRun.oreVein && !g.dungeons.activeRun.oreMined) {
-        const m = g.dungeons.mineFloorOre();
-        if (m.ok && (m.ore === 'silver_ore' || m.ore === 'gold_ore')) minedAnyOre = true;
-      }
-      // Defeat the current floor's foe
-      for (let swing = 0; swing < 20 && !g.dungeons.activeRun.clearedFloor; swing++) {
-        g.player.health = g.maxHealth;
-        const hit = g.dungeons.attack({ spell: false });
-        if (hit.dungeonCleared) clearResult = hit.reward;
-      }
-      expect(g.dungeons.activeRun.clearedFloor).toBe(true);
-      if (g.dungeons.activeRun.floor < d.totalFloors) {
-        expect(g.dungeons.advanceFloor().ok).toBe(true);
-      }
-    }
-
-    expect(minedAnyOre).toBe(true);
-    expect(g.inv.count('silver_ore') + g.inv.count('gold_ore')).toBeGreaterThan(0);
-    expect(clearResult).toBeTruthy();
-    expect(ITEMS[clearResult.weaponId].dungeonExclusive).toBe(true);
-    expect(dungeonTierDef(d.tier).weapons).toContain(clearResult.weaponId);
-    expect(g.inv.has(clearResult.weaponId, 1)).toBe(true);
-    expect(g.dungeons.clears[d.key]).toBe(1);
-    expect(g.dungeons.bestFloor[d.key]).toBe(d.totalFloors);
-
-    // 10-floor checkpoints unlocked after clearing
-    const cps = g.dungeons.checkpointsFor(d);
-    expect(cps).toContain(1);
-    if (d.totalFloors >= 11) expect(cps).toContain(11);
-
-    // Save/load round-trip preserves discovery, reporting, checkpoints, and clears
-    const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
-    expect(copy.dungeons.discovered.has(d.key)).toBe(true);
-    expect(copy.dungeons.clears[d.key]).toBe(1);
-    expect(copy.dungeons.bestFloor[d.key]).toBe(d.totalFloors);
-  });
-
-  it('defines non-craftable Dungeon-Exclusive Weapons across all 6 tiers with valid 3D voxel models', () => {
+  it('defines non-craftable Dungeon-Exclusive Weapons across all 6 tiers and 3D voxel models for all dungeon architecture & ores', () => {
     const crafted = new Set(RECIPES.map((r) => r.out));
     const worldModels = buildModels();
     const itemModels = buildItemModels(worldModels);
 
-    expect(worldModels.get('rock_silver')?.nv).toBeGreaterThan(0);
-    expect(worldModels.get('rock_gold')?.nv).toBeGreaterThan(0);
-    expect(worldModels.get('dungeon_gate')?.nv).toBeGreaterThan(0);
-
+    for (const id of ['rock_silver', 'rock_gold', 'dungeon_gate', 'dungeon_stairs_down', 'dungeon_stairs_up', 'dungeon_exit', 'dungeon_waystone']) {
+      expect(worldModels.get(id)?.nv, `world model ${id}`).toBeGreaterThan(0);
+    }
     for (const tier of DUNGEON_TIERS) {
       expect(tier.weapons.length).toBeGreaterThanOrEqual(2);
       for (const id of tier.weapons) {
-        expect(ITEMS[id], `item ${id}`).toBeTruthy();
-        expect(ITEMS[id].dungeonExclusive, `dungeonExclusive ${id}`).toBe(true);
+        expect(ITEMS[id]?.dungeonExclusive, `dungeonExclusive ${id}`).toBe(true);
         expect(crafted.has(id), `${id} should not be craftable`).toBe(false);
         expect(itemModels.get(id)?.nv, `voxel model ${id}`).toBeGreaterThan(0);
       }

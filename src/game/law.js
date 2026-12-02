@@ -153,6 +153,49 @@ export class Law {
   get canPayRemotely() { return false; }
 
   /**
+   * Checks whether the player currently wears a full armor set granting eternal Bounty Immunity
+   * (the 6-piece **Sovereign's Absolution** regalia from Velaris's Mythical Questline).
+   *
+   * How: Reads `this.game.setPassive?.bountyImmune` computed dynamically from `game.armor.slots`.
+   * Why: Ensures bounty immunity is strictly tied to wearing the complete mythical armor set and
+   * updates immediately whenever pieces are equipped or removed.
+   * Benefits:
+   * - Single authoritative check across `offend()`, `warn()`, `hostile()`, `tick()`, and Bounty UI.
+   *
+   * @returns {boolean} True when the player cannot receive any bounty.
+   */
+  get isImmune() { return !!this.game?.setPassive?.bountyImmune; }
+
+  /**
+   * Immediately wipes all active wanted entries, realm infamy, and pursuing bounty hunters when
+   * **Sovereign's Absolution** bounty immunity is active.
+   *
+   * How: Clears `this.wanted`, resets `this.infamy = 0`, calls off `game.mercenaries`, emits
+   * `'wanted'` updates for every cleared settlement, and announces the absolution seal.
+   * Why: Equipping the full 6-piece Sovereign's Absolution set should instantly dissolve even a
+   * Level 8 Apex Anathema bounty without requiring another Velaris ransom payment.
+   * Benefits:
+   * - Seamless, atomic bounty clearance triggered from both `clickArmor` and `Law.tick`.
+   *
+   * @param {string} [why='absolution_armor'] - Reason code emitted on `'wanted'` events.
+   * @returns {boolean} True when an active bounty was dissolved.
+   */
+  absolveAll(why = 'absolution_armor') {
+    if (!this.isImmune) return false;
+    if (this.wanted.size === 0 && this.infamy === 0) return false;
+    const g = this.game;
+    const cleared = [...this.wanted.values()];
+    this.wanted.clear();
+    this.infamy = 0;
+    g.mercenaries?.callOff(why);
+    for (const w of cleared) {
+      g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, why });
+    }
+    g.toast('Sovereign\'s Absolution Seal shines — all bounties and hunter writs upon your head are permanently dissolved!');
+    return true;
+  }
+
+  /**
    * Checks whether the player is currently physically inside the Great Exile Pardon City of Velaris.
    *
    * How: Evaluates `inExileSanctuary(this.game.gen?.exileCity, player.x, player.z)`.
@@ -214,6 +257,7 @@ export class Law {
    */
   hostile(v) {
     if (v?.calm) return false;
+    if (this.isImmune) return false;
     if (v?.angry > 0) return true;
     if (v?.castle) {
       const h = this.heat(v.castle);
@@ -244,6 +288,14 @@ export class Law {
    */
   offend(st, stars = 1, why = 'damage') {
     if (!st?.key) return 0;
+    if (this.isImmune) {
+      this.absolveAll('absolution_armor');
+      if (this.warned <= 0) {
+        this.warned = WARN_EVERY;
+        this.game.toast('Sovereign\'s Absolution shields you — no bounty can be placed upon your name!');
+      }
+      return 0;
+    }
     const g = this.game;
     const was = this.wanted.get(st.key);
     const prevBounty = this.bountyLevel;
@@ -277,6 +329,7 @@ export class Law {
    * @param {Object} st - Settlement descriptor `{ key, name, kind }`.
    */
   warn(st) {
+    if (this.isImmune) return;
     if (!st?.key || this.heat(st.key) || this.warned > 0) return;
     this.warned = WARN_EVERY;
     if (st.kind === 'castle') {
@@ -372,6 +425,7 @@ export class Law {
       g.emit('wanted', { key: w.key, name: w.name, kind: w.kind, heat: 0, bounty: 0, why: 'exile_ransom' });
     }
     g.emit('pardon_city', { ransom, prevLevel, place: 'Great Exile Pardon City of Velaris' });
+    g.questlines?.note('velaris:ransom', 1);
     g.toast(`Exile Ransom paid (${ransom} coins)! High Arbiter Morvain seals your pardon — all Bounty Level ${prevLevel} decrees are wiped clean`);
     return true;
   }
@@ -455,6 +509,10 @@ export class Law {
   tick(dt) {
     const g = this.game;
     this.warned = Math.max(0, this.warned - dt);
+    if (this.isImmune) {
+      this.absolveAll('absolution_armor');
+      return;
+    }
     if (this.decayLocked) return; // Levels 7 & 8: Crimson Purge & Apex Anathema never decay passively
     for (const w of [...this.wanted.values()]) {
       if (this.seen(w.key)) {

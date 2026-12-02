@@ -408,6 +408,19 @@ const SFX = {
     noise(0.36, 0.55, 360, 'lowpass');
     noise(0.16, 0.35, 1600, 'bandpass', 0.03);
   },
+  /**
+   * Concussive supersonic boom and rock-shatter slam for soaring takeoff and dive-landing craters.
+   *
+   * How: Combines a deep falling sub-bass thud, a rising/falling turbine wind sweep, and crisp rock debris crackles.
+   * Why: Gives soaring takeoff boots and aerial dive-slams unmistakable sonic punch.
+   * Benefits: Distinct from standard footsteps or sword swings, scaling cleanly with impact intensity.
+   */
+  soar_slam: () => {
+    tone(82, 0.34, 'sine', 0.48, -50);
+    tone(190, 0.22, 'triangle', 0.24, -120);
+    noise(0.32, 0.52, 420, 'lowpass');
+    noise(0.18, 0.34, 1500, 'bandpass', 0.02);
+  },
   collapse: () => {
     [0, 0.28, 0.62, 1.05, 1.48].forEach((d, i) => {
       noise(0.85, 0.75 - i * 0.08, 340 - i * 35, 'lowpass', d);

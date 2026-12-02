@@ -81,21 +81,21 @@ describe('Title Effect System', () => {
     const fakeGame = { toast: () => {}, emit: () => {} };
     const tm = new Titles(fakeGame, null);
 
-    // guild_f stats: { vitality: 1 }
+    // guild_f (common, 1x): { vitality: 1 }
     tm.unlock('guild_f');
     tm.equip('guild_f');
-    // guild_b stats: { strength: 2, endurance: 1 }
+    // guild_b (rare, 1.5x): { strength: 2 -> 3, endurance: 1 -> 2 }
     tm.unlock('guild_b');
     tm.equip('guild_b');
-    // guild_s stats: { strength: 3, spirit: 2 }
+    // guild_s (epic, 2.5x): { strength: 3 -> 8, spirit: 2 -> 5 }
     tm.unlock('guild_s');
     tm.equip('guild_s');
 
     const stats = tm.titleStats();
-    expect(stats.vitality).toBe(1);
-    expect(stats.endurance).toBe(1);
-    expect(stats.strength).toBe(5); // 2 + 3
-    expect(stats.spirit).toBe(2);
+    expect(stats.vitality).toBe(TITLES.guild_f.stats.vitality);
+    expect(stats.endurance).toBe(TITLES.guild_b.stats.endurance);
+    expect(stats.strength).toBe(TITLES.guild_b.stats.strength + TITLES.guild_s.stats.strength);
+    expect(stats.spirit).toBe(TITLES.guild_s.stats.spirit);
     expect(stats.agility).toBe(0);
   });
 
@@ -125,12 +125,12 @@ describe('Title Effect System', () => {
     const baseVitality = game.progress.stats.vitality;
     const initialEffective = game.effectiveStats.vitality;
 
-    // Unlock and equip Sovereign ({ strength: 5, vitality: 5, spirit: 3 })
+    // Unlock and equip Sovereign (mythical, 8x scaled)
     game.titles.unlock('guild_ex');
     game.titles.equip('guild_ex');
 
-    expect(game.effectiveStats.vitality).toBe(initialEffective + 5);
-    expect(game.effectiveStats.strength).toBe(game.progress.stats.strength + game.gearStats.strength + 5);
+    expect(game.effectiveStats.vitality).toBe(initialEffective + TITLES.guild_ex.stats.vitality);
+    expect(game.effectiveStats.strength).toBe(game.progress.stats.strength + game.gearStats.strength + TITLES.guild_ex.stats.strength);
 
     // Test save serialization
     const save = game.serialize();

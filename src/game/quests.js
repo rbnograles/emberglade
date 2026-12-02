@@ -102,8 +102,10 @@ export class Quests {
     const g = this.game, round = this.done[v.id] ?? 0, key = number(v.id);
     const roll = (salt) => hash2(key, round * 13 + salt, g.seed + 400);
     const quest = { id: v.id, giver: v.name, role: v.role, village: v.village, round, xp: 25 };
-    const bonus = round % 3 === 2 && v.role !== 'harbourmaster' ? ROLES[v.role].sells[(round / 3 | 0) % ROLES[v.role].sells.length] : null;
-    if (bonus) quest.bonus = [bonus[0], bonus[1]]; // every third job earns something from their own stock
+    const bonus = v.role === 'tailor'
+      ? (round % 3 === 2 ? ['rune_vellum', 1] : ['silk_thread', 2])
+      : round % 3 === 2 && v.role !== 'harbourmaster' ? ROLES[v.role].sells[(round / 3 | 0) % ROLES[v.role].sells.length] : null;
+    if (bonus) quest.bonus = [bonus[0], bonus[1]]; // tailors weave silk & vellum; every third job earns stock
     if (v.role === 'harbourmaster') return this.cargoRun(v, quest, roll) ?? { ...quest, type: 'fetch', item: 'raw_fish', n: 6, coins: 10, text: 'Bring me 6 raw fish' };
     if (roll(5) < (HUNT[v.role] ?? HUNT_ANY)) {
       const hunt = this.lair(v, round, roll);
@@ -543,6 +545,7 @@ export class Quests {
       }
       g.give('coin', q.coins);
       if (q.bonus) g.give(...q.bonus);
+      else if (q.type === 'cargo') g.give('tide_pearl', q.n >= BIG_RUN ? 2 : 1);
       g.gainXp(q.xp);
       g.toast(`${q.elder ? `${q.title} is done` : `Job done for ${q.giver}`}: ${q.coins} coins${q.bonus ? ' and ' + ITEMS[q.bonus[0]].name.toLowerCase() : ''}`);
     }

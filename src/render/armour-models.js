@@ -6,7 +6,7 @@
 // that shimmers through every colour under a halo.
 import { Vox } from './voxel.js';
 import { hash2 } from '../core/noise.js';
-import { ARMOUR_ITEMS, LIMB_PIECES, RANK_SETS, RANK_PIECES, rankPieceId, TIER_SETS, tierPieceId } from '../game/armour.js';
+import { ARMOUR_ITEMS, LIMB_PIECES, RANK_SETS, RANK_PIECES, rankPieceId, TIER_SETS, tierPieceId, QUEST_SETS, questPieceId } from '../game/armour.js';
 
 const WRAP = 0x5c3a20, GOLD = 0xf2c94c, RIBBON = 0xb8433a, SOOT = 0x2b2b33, WHITE = 0xffffff;
 
@@ -565,5 +565,8 @@ export function addArmourModels(m) {
   });
   for (const set of TIER_SETS) {
     for (const [, end] of RANK_PIECES) m.set(tierPieceId(set, end), RANK_BUILDERS[end](set, set.visualRank));
+  }
+  for (const set of QUEST_SETS) {
+    for (const [, end] of RANK_PIECES) m.set(questPieceId(set, end), RANK_BUILDERS[end](set, set.visualRank));
   }
 }

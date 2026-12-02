@@ -50,6 +50,47 @@ export const TITLE_RARITY = {
 /** Ordered list of rarities from weakest to strongest, for comparison. */
 const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythical'];
 
+/**
+ * Rarity-tier stat scaling multipliers applied across the entire title catalogue so higher-tier
+ * achievements (especially Legendary and Mythical titles) deliver dramatically larger stat bonuses
+ * than Common, Uncommon, and Rare titles.
+ *
+ * How: Multiplies each base stat value in `TITLES_DATA` by its tier factor (`common: 1`,
+ * `uncommon: 1`, `rare: 1.5`, `epic: 2.5`, `legendary: 5`, `mythical: 8`), rounding to the nearest
+ * positive integer (`Math.max(1, Math.round(val * mul))`).
+ * Why: Previously many Legendary titles (e.g. `+3/+2`) barely outpaced Epic or Rare titles.
+ * Applying a unified curve makes earning Legendary and Mythical titles feel genuinely transformative.
+ * Benefits:
+ * - Single source of truth across all 600+ titles with zero manual drift.
+ * - Immediately reflected in `TITLES[id].stats`, `titleStats()`, Character Sheet cards, and tooltips.
+ *
+ * @readonly
+ * @type {Readonly<Record<string, number>>}
+ */
+export const TITLE_TIER_MULTIPLIER = Object.freeze({
+  common: 1,
+  uncommon: 1,
+  rare: 1.5,
+  epic: 2.5,
+  legendary: 5,
+  mythical: 8,
+});
+
+/**
+ * Computes the tier-balanced stat bonuses for a raw title definition.
+ *
+ * @param {TitleDef} def - Raw title definition from `TITLES_DATA`.
+ * @returns {Record<string, number>} Balanced stat map.
+ */
+export function balanceTitleStats(def) {
+  const mul = TITLE_TIER_MULTIPLIER[def?.rarity] ?? 1;
+  const out = {};
+  for (const [stat, val] of Object.entries(def?.stats ?? {})) {
+    out[stat] = Math.max(1, Math.round(val * mul));
+  }
+  return out;
+}
+
 // ─── Title catalogue ────────────────────────────────────────────────────────────
 /**
  * Every title in the game. Each entry describes:
@@ -61,16 +102,49 @@ const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic
  * @property {number}  power    - Numeric strength; the highest-power equipped title is shown.
  * @property {Object}  stats    - Stat bonuses granted while equipped, keyed by stat id.
  * @property {string}  [icon]   - Optional icon identifier for the badge (future use).
- * @property {string}  [source] - What unlocks it: 'guild', 'hunt', 'quest', 'explore', 'craft', 'survive'.
+ * @property {string}  [source] - What unlocks it: 'guild', 'hunt', 'quest', 'explore', 'craft', 'survive', 'story', 'achievement'.
+ * @property {string}  [authority] - Optional command authority: 'king' | 'hero' | 'both'.
  */
 
 /**
- * The full catalogue of titles, keyed by a stable id.
+ * Canonical set of prestigious title IDs whose aura passively repels Rare and Common monsters
+ * (and prevents them from aggroing or spawning ambiently near the player).
+ *
+ * How: Checked when building `TITLES` so each matching entry receives `repelRare: true`, and queried
+ * by `Titles.repelsRare()` / `FearAura.repelsRare()`.
+ * Why: Gives royal, heroic, seal-bearing, and apex slayer titles tangible world-presence perks beyond raw stats.
+ * Benefits:
+ * - Single source of truth across `TITLES`, `FearAura`, and Character Sheet badges.
+ * - Zero mutation of raw `TITLES_DATA` JSON records.
+ *
+ * @readonly
+ * @type {ReadonlySet<string>}
+ */
+export const RARE_REPEL_TITLE_IDS = new Set([
+  'title_hero',
+  'title_king',
+  'title_seal_bearer',
+  'title_grand_hero',
+  'title_high_king',
+  'title_legend',
+  'title_world_saver',
+  'title_emperor',
+  'dragon_lord',
+  'titan_breaker',
+]);
+
+/**
+ * The full catalogue of titles, keyed by a stable id, with rarity-tier balanced stats.
  * Stat keys match progress.js STATS: vitality, endurance, hardiness, strength, agility, fortitude, spirit, precision.
  *
  * @type {Record<string, TitleDef>}
  */
-export const TITLES = TITLES_DATA;
+export const TITLES = Object.fromEntries(
+  Object.entries(TITLES_DATA).map(([id, def]) => [
+    id,
+    { ...def, stats: balanceTitleStats(def), ...(def.repelRare || RARE_REPEL_TITLE_IDS.has(id) ? { repelRare: true } : {}) },
+  ])
+);
 
 // ─── Constants ──────────────────────────────────────────────────────────────────
 /**
@@ -521,6 +595,41 @@ export class Titles {
     return cap;
   }
 
+  /**
+   * Checks whether any currently equipped title radiates a Rare-and-below monster repel aura.
+   *
+   * How: Iterates `this.equipped` and returns `true` as soon as a title with `repelRare: true` is found.
+   * Why: Enables `FearAura` to repel Rare and Common monsters regardless of level when prestigious titles are equipped.
+   * Benefits:
+   * - Equipping Hero, King, Seal-Bearer, Dragon Lord, Titan Breaker, or Emperor immediately protects the player from lesser ambushes.
+   *
+   * @returns {boolean} True when at least one equipped title repels Rare & Common monsters.
+   */
+  repelsRare() {
+    for (const id of this.equipped) {
+      if (TITLES[id]?.repelRare) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Lists the display names of all equipped titles currently granting Rare-and-below monster repel.
+   *
+   * How: Filters `this.equipped` for entries with `TITLES[id]?.repelRare` and maps to their `.name`.
+   * Why: Lets HUD/aura tooltips and tests explain *which* title is driving the repel aura.
+   * Benefits:
+   * - Transparent player feedback without duplicating title lookup logic.
+   *
+   * @returns {string[]} Equipped Rare-repelling title names.
+   */
+  repelTitleNames() {
+    const names = [];
+    for (const id of this.equipped) {
+      if (TITLES[id]?.repelRare) names.push(TITLES[id].name);
+    }
+    return names;
+  }
+
   // ── Stats ──────────────────────────────────────────────────────────────────
 
   /**
@@ -803,6 +912,21 @@ export function checkTitleUnlocks(game) {
         break;
       case 'emperor_milestone':
         met = t.has('title_king') && t.has('title_hero') && (twelveDone || sealsTaken >= 12);
+        break;
+      case 'fortresses_liberated':
+        met = (game.worldStory?.liberated?.size ?? 0) >= rule.count;
+        break;
+      case 'merc_story_milestone': {
+        const ws = game.worldStory;
+        const mercDone = ws ? ws.quests.filter((q) => q.isMerc && ws.completed.has(q.id)).length : 0;
+        met = mercDone >= rule.quests && (ws?.liberated?.size ?? 0) >= rule.fortresses;
+        break;
+      }
+      case 'world_story_count':
+        met = (game.worldStory?.completed?.size ?? 0) >= rule.count;
+        break;
+      case 'hesper_archon_milestone':
+        met = (game.worldStory?.completed?.size ?? 0) >= rule.quests && (game.worldStory?.liberated?.size ?? 0) >= rule.fortresses;
         break;
     }
 

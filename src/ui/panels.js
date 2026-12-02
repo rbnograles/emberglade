@@ -6,8 +6,12 @@ import { renderSlot, tipFor, waterGauge } from './hud.js';
 import { refreshTip } from './tooltip.js';
 import { iconURL } from './icons.js';
 import { ENHANCEMENTS, fits } from '../game/enhance.js';
+import { OUTFITS } from '../game/outfits.js';
+import { unlockRuleOf } from '../game/unlocks.js';
 import { touchDrag } from './dragswap.js';
 import { equipSetView, gearRepairView, gearUpgradeView, outfitRecipeView, sortClothing, wornView, armorSetGroups } from './gear-view.js';
+import { weaponCatalogueGroups, weaponSourceBadges, armorSetSourceLine, tierPieceHuntInfo } from './weapon-view.js';
+import { isWeaponItem } from '../game/weapons.js';
 import { setView } from './set-view.js';
 import { setOf, PART_PIECES } from '../game/sets.js';
 import { badgeURL } from './set-badges.js';
@@ -393,7 +397,7 @@ export class Panels {
       title.append(el('i', 'have' + (have >= need ? ' met' : ''), `${Math.min(have, 99)}/${need}`));
     }
     body.append(title);
-    // an outfit says its rarity and fixed perk in words, so neither depends on colour
+    // an outfit says its rarity, fixed perk, special effects, and quest unlock in words
     const outfit = outfitRecipeView(r.out);
     if (outfit) {
       row.dataset.rarity = outfit.rarity;
@@ -404,6 +408,28 @@ export class Panels {
       badge.append(pips, el('span', '', outfit.label));
       meta.append(badge, el('span', 'outfit-perk', outfit.text));
       body.append(meta);
+      if (outfit.effectText) body.append(el('div', 'outfit-effects', outfit.effectText));
+      if (outfit.unlockLabel) {
+        const srcWrap = el('div', 'weapon-sources');
+        const pill = el('span', 'src-pill quest');
+        pill.title = outfit.unlockLabel;
+        pill.append(el('em', '', 'Unlock: '), outfit.unlockLabel);
+        srcWrap.append(pill);
+        body.append(srcWrap);
+      }
+    }
+    if (isWeaponItem(ITEMS[r.out])) {
+      const badges = weaponSourceBadges(r.out);
+      if (badges.length) {
+        const srcWrap = el('div', 'weapon-sources');
+        for (const b of badges) {
+          const pill = el('span', `src-pill ${b.tone}`);
+          pill.title = b.fullText;
+          pill.append(el('em', '', b.label + ': '), b.text);
+          srcWrap.append(pill);
+        }
+        body.append(srcWrap);
+      }
     }
     const needs = el('div', 'needs');
     for (const [id, n] of Object.entries(ingredients(r))) {
@@ -509,7 +535,7 @@ export class Panels {
     const ownedIds = new Set(game.journal?.items ?? []);
     for (const s of game.inv.slots) if (s?.id) ownedIds.add(s.id);
     for (const s of game.armor.slots) if (s?.id) ownedIds.add(s.id);
-    const { sets, other } = armorSetGroups(known, ready, { onlyReady: this.onlyReady, ownedIds });
+    const { sets, other } = armorSetGroups(known, ready, { onlyReady: this.onlyReady, ownedIds, showAllDropSets: !!game.dev });
     const tierLabel = (t) => (t ? t[0].toUpperCase() + t.slice(1) : '');
 
     const renderDropRow = (id) => {
@@ -524,31 +550,50 @@ export class Panels {
       const statusText = worn ? 'Equipped' : inPack ? 'In pack' : 'Not found';
       title.append(el('i', 'have' + (worn || inPack ? ' met' : ''), statusText));
       b.append(title);
+      const pieceHunt = tierPieceHuntInfo(id);
+      if (pieceHunt) {
+        const srcWrap = el('div', 'weapon-sources');
+        const pill = el('span', 'src-pill hunt');
+        pill.title = pieceHunt.fullText;
+        pill.append(el('em', '', 'Hunt: '), pieceHunt.text);
+        srcWrap.append(pill);
+        b.append(srcWrap);
+      }
       const statInfo = def ? `${def.armor} · +${def.def} armor · +${def.tier} ${def.stat}` : '';
       b.append(el('div', 'needs', statInfo));
-      row.append(b, el('span', 'drop-only-tag', 'Drop only'));
+      if (game.dev) {
+        const take = el('button', 'craft-btn', 'Take');
+        take.addEventListener('click', () => game.devGive(id, 1));
+        row.append(b, take);
+      } else {
+        row.append(b, el('span', 'drop-only-tag', def?.questSet ? 'Quest relic' : 'Drop only'));
+      }
       return row;
     };
 
     const renderGroup = (group) => {
       const key = 'armor:' + group.id;
       const open = this.openGroups.has(key);
-      const isDrop = !!group.creatureTier;
+      const isDrop = !!group.creatureTier || !!group.questSet;
       const head = el('div', 'group armor-set' + (group.rank ? ' rank-set' : isDrop ? ' drop-set' : '') + (open ? ' open' : ''));
       head.style.setProperty('--set', group.colour);
       head.setAttribute('role', 'button');
       head.setAttribute('aria-expanded', String(open));
       head.tabIndex = 0;
+      const setSource = armorSetSourceLine(group);
       head.tip = {
         name: group.name + ' set',
         count: 1,
         kind: group.rank
           ? `Guild rank ${group.rank} armor · ${group.total} pieces`
-          : isDrop
-            ? `${tierLabel(group.creatureTier)} creature drop · ${group.total} pieces (not craftable)`
-            : `Armor set · ${group.total} pieces`,
+          : group.questSet
+            ? `Mythical Velaris Questline armor · ${group.total} pieces`
+            : isDrop
+              ? `${tierLabel(group.creatureTier)} creature drop · ${group.total} pieces (not craftable)`
+              : `Armor set · ${group.total} pieces`,
         stats: [],
         color: group.colour,
+        traits: setSource ? [{ label: setSource.label, text: setSource.fullText, tone: group.creatureTier ? 'hunt' : 'guild' }] : undefined,
         note: group.text,
         set: { id: group.id, name: 'Bonuses', colour: group.colour, lines: group.lines.map((l) => l.text) },
       };
@@ -562,6 +607,7 @@ export class Panels {
       badge.alt = '';
       title.append(badge, el('b', '', group.name));
       if (group.rank) title.append(el('span', 'rank-pill', `Rank ${group.rank}`));
+      else if (group.questSet) title.append(el('span', 'rank-pill', 'Mythical Quest'));
       else if (isDrop) title.append(el('span', 'rank-pill', `${tierLabel(group.creatureTier)} Drop`));
 
       if (isDrop) {
@@ -572,6 +618,12 @@ export class Panels {
         title.append(el('i', 'have' + (group.craftableCount > 0 ? ' met' : ''), pillText));
       }
       body.append(title);
+      if (setSource) {
+        const srcLine = el('div', 'set-hunt-line');
+        srcLine.title = setSource.fullText;
+        srcLine.append(el('em', '', setSource.label + ': '), setSource.text);
+        body.append(srcLine);
+      }
 
       const strip = el('div', 'needs piece-strip');
       if (isDrop) {
@@ -655,6 +707,74 @@ export class Panels {
     }
   }
 
+  /**
+   * Renders the Crafting -> Weapons tab displaying every registered weapon in the game across
+   * three sections: Story & Quest Weapons (visible only when unlocked), Craftable Weapons & Arrows,
+   * and Guild & Dungeon Weapons (non-craftable drops/rewards with full source badges).
+   *
+   * How: Queries `weaponCatalogueGroups(this.game, stations, { onlyReady: this.onlyReady })` and
+   * renders craftable items via `this.recipeRow()` (which includes creature/mercenary/NPC/quest
+   * source pills) and non-craftable reward/drop weapons via compact read-only rows showing stats,
+   * ownership status, and hunt/mercenary/dungeon/guild source pills.
+   * Why: Ensures all weapons in Emberglade are discoverable in the Crafting -> Weapons menu with
+   * clear hunting and mercenary intel while keeping story/quest weapons hidden until unlocked.
+   * Benefits:
+   * - Single unified arsenal browser without breaking Dungeon-Exclusive or Guild-Exclusive rules.
+   *
+   * @param {HTMLElement} list - Scrollable `.list` container inside the crafting card.
+   * @param {Set<string>} stations - Nearby crafting stations.
+   */
+  weaponGroups(list, stations) {
+    const { quest, craftable, exclusive } = weaponCatalogueGroups(this.game, stations, { onlyReady: this.onlyReady });
+
+    const renderExclusiveRow = (entry) => {
+      const def = ITEMS[entry.id];
+      const row = el('div', 'recipe drop-piece' + (entry.owned ? ' ready' : ''));
+      row.append(withTip(icon(entry.id, 'big'), entry.id));
+      const body = el('div', 'body');
+      const title = el('b', '', def?.name ?? entry.id);
+      if (entry.inPack) title.append(el('i', 'have met', 'In pack'));
+      else if (entry.owned) title.append(el('i', 'have', 'Discovered'));
+      body.append(title);
+      if (entry.badges.length) {
+        const srcWrap = el('div', 'weapon-sources');
+        for (const b of entry.badges) {
+          const pill = el('span', `src-pill ${b.tone}`);
+          pill.title = b.fullText;
+          pill.append(el('em', '', b.label + ': '), b.text);
+          srcWrap.append(pill);
+        }
+        body.append(srcWrap);
+      }
+      if (entry.statsText) body.append(el('div', 'needs', entry.statsText));
+      if (this.game.dev) {
+        const take = el('button', 'craft-btn', 'Take');
+        take.addEventListener('click', () => this.game.devGive(entry.id, 1));
+        row.append(body, take);
+      } else {
+        const tagText = def?.dungeonExclusive ? 'Dungeon drop' : 'Guild / Drop';
+        row.append(body, el('span', 'drop-only-tag', tagText));
+      }
+      return row;
+    };
+
+    if (quest.length) {
+      list.append(el('h3', 'group-title', 'Story & Quest Weapons'));
+      for (const entry of quest) list.append(this.recipeRow(entry.recipe, stations));
+    }
+    if (craftable.length) {
+      if (quest.length || exclusive.length) list.append(el('h3', 'group-title', 'Craftable Weapons & Arrows'));
+      for (const entry of craftable) list.append(this.recipeRow(entry.recipe, stations));
+    }
+    if (exclusive.length) {
+      list.append(el('h3', 'group-title', 'Guild, Mercenary & Dungeon Weapons'));
+      for (const entry of exclusive) list.append(renderExclusiveRow(entry));
+    }
+    if (!quest.length && !craftable.length && !exclusive.length) {
+      list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet. Gather more, or stand near a workbench or campfire.' : 'Nothing in this group.'));
+    }
+  }
+
   renderCrafting() {
     const game = this.game;
     const stations = game.stationsNear();
@@ -696,11 +816,11 @@ export class Panels {
     card.append(only);
 
     if (this.tab === 'enhance') {
-      // enhancements go on whatever tool or weapon is in the hand
+      // enhancements go on whatever tool, weapon, armor, or clothing outfit is in hand
       const held = game.held, def = held ? ITEMS[held.id] : null;
-      card.append(el('p', 'note', def && (def.uses || (def.armor && def.armor !== 'back'))
+      card.append(el('p', 'note', def && (def.uses || def.outfit || (def.armor && def.armor !== 'back'))
         ? `In hand: ${def.name}${held.e ? ' (' + ENHANCEMENTS[held.e].name + ')' : ''}. A new enhancement replaces the old one.`
-        : 'Hold a tool, a weapon or a piece of armour, then choose what to work into it. Creatures and animals drop what most of these need.'));
+        : 'Hold a tool, weapon, piece of armour, or clothing outfit in your hotbar, then choose a rune or enhancement to inscribe.'));
       const list = el('div', 'list');
       // worn gear: each piece takes up to three ranks, each adding one to its fixed stat
       list.append(el('h3', 'group-title', 'Worn gear'));
@@ -749,15 +869,42 @@ export class Panels {
         row.append(pic, body, actions);
         list.append(row);
       });
-      if (!wornGear) list.append(el('p', 'note', 'Wear armour to upgrade or repair it here. Bags take no upgrade.'));
-      list.append(el('h3', 'group-title', 'Tool or weapon in hand'));
+      if (game.outfit && ITEMS[game.outfit.id]) {
+        wornGear++;
+        const oDef = OUTFITS[game.outfit.id];
+        const oEnh = game.outfit.e && ENHANCEMENTS[game.outfit.e];
+        const row = el('div', 'recipe worn-outfit-note');
+        const pic = icon(game.outfit.id, 'big');
+        pic.tip = tipFor(game.outfit);
+        pic.classList.add('has-tip');
+        const body = el('div', 'body');
+        body.append(
+          el('b', '', `${ITEMS[game.outfit.id].name} (Equipped Outfit)`),
+          el('small', '', (oDef?.effectText ? `${oDef.effectText} · ` : '') + (oEnh ? `Rune: ${oEnh.name}` : 'Hold an outfit in your hotbar to inscribe a wearable rune below')),
+        );
+        row.append(pic, body);
+        list.append(row);
+      }
+      if (!wornGear) list.append(el('p', 'note', 'Wear armour or clothing to view upgrades and runes here. Bags take no upgrade.'));
+      list.append(el('h3', 'group-title', 'Enchantments & wearable runes'));
       for (const [id, e] of Object.entries(ENHANCEMENTS)) {
-        const can = fits(id, def) && held.e !== id && Object.entries(e.cost).every(([item, n]) => game.inv.has(item, n));
+        const unlocked = game.knowsEnhancement(id);
+        const can = unlocked && fits(id, def) && held?.e !== id && (game.dev || Object.entries(e.cost).every(([item, n]) => game.inv.has(item, n)));
         const row = el('div', 'recipe' + (can ? '' : ' dim'));
         const gem = el('i', 'gem big');
         gem.style.background = '#' + e.color.toString(16).padStart(6, '0');
         const body = el('div', 'body');
-        body.append(el('b', '', e.name), el('small', '', e.text + (e.on === 'weapon' ? ' · weapons only' : e.on === 'armor' ? ' · armour and clothing' : id === 'lasting' ? ' · tools, weapons and armour' : '')));
+        const targetLabel = e.on === 'weapon' ? ' · weapons only' : e.on === 'armor' ? ' · armour only' : e.on === 'wearable' ? ' · armour & clothing' : id === 'lasting' ? ' · tools, weapons & armour' : '';
+        body.append(el('b', '', e.name), el('small', '', e.text + targetLabel));
+        if (e.questUnlock) {
+          const rule = unlockRuleOf(e.questUnlock);
+          const srcWrap = el('div', 'weapon-sources');
+          const pill = el('span', 'src-pill ' + (unlocked ? 'guild' : 'quest'));
+          pill.title = rule?.label ?? e.questUnlock;
+          pill.append(el('em', '', unlocked ? 'Unlocked: ' : 'Unlock: '), rule?.label ?? e.questUnlock);
+          srcWrap.append(pill);
+          body.append(srcWrap);
+        }
         const needs = el('div', 'needs');
         for (const [item, n] of Object.entries(e.cost)) {
           const have = game.inv.count(item);
@@ -767,7 +914,7 @@ export class Panels {
           needs.append(chip);
         }
         body.append(needs);
-        const apply = el('button', 'craft-btn', held?.e === id ? 'Applied' : 'Apply');
+        const apply = el('button', 'craft-btn', !unlocked ? 'Locked' : held?.e === id ? 'Applied' : 'Apply');
         apply.disabled = !can;
         apply.addEventListener('click', () => game.enhance(id));
         row.append(gem, body, apply);
@@ -790,6 +937,13 @@ export class Panels {
       card.append(el('p', 'note', 'Open a set to craft its six pieces, or press Equip to wear pieces from your pack.'));
       return [card, list];
     }
+    if (this.tab === 'weapons') {
+      const list = el('div', 'list');
+      this.weaponGroups(list, stations);
+      card.append(list);
+      card.append(el('p', 'note', 'Every weapon is registered here with its hunt, mercenary, NPC, or quest source. Story & quest weapons appear once their quest is obtained.'));
+      return [card, list];
+    }
     const ready = new Map(RECIPES.map((r) => [r, game.canMake(r, stations)]));
     const shown = RECIPES.filter((r) => game.knowsRecipe(r) && (this.tab === 'all' || categoryOf(r) === this.tab) && (!this.onlyReady || ready.get(r)));
     shown.sort((a, b) => ready.get(b) - ready.get(a)); // what you can make comes first
@@ -797,9 +951,44 @@ export class Panels {
     const ordered = this.tab === 'clothing' ? sortClothing(shown, ready) : shown;
     const list = el('div', 'list');
     if (ordered.length) for (const r of ordered) list.append(this.recipeRow(r, stations));
-    else list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet. Gather more, or stand near a workbench or campfire.' : 'Nothing in this group.'));
+    if (this.tab === 'clothing' && !this.onlyReady) {
+      const lockedOutfits = sortClothing(RECIPES.filter((r) => categoryOf(r) === 'clothing' && !game.knowsRecipe(r)), new Map());
+      if (lockedOutfits.length) {
+        list.append(el('h3', 'group-title', 'Quest-Locked Clothing Patterns'));
+        for (const r of lockedOutfits) {
+          const row = this.recipeRow(r, stations);
+          row.classList.add('locked');
+          const btn = row.querySelector('.craft-btn');
+          if (btn) {
+            btn.textContent = 'Locked';
+            btn.disabled = true;
+          }
+          list.append(row);
+        }
+      }
+    }
+    // On dev mode, also surface non-recipe items (ores, relics, creature drops, etc.) under Materials & All
+    if (game.dev && (this.tab === 'materials' || this.tab === 'all')) {
+      const recipeOuts = new Set(RECIPES.map((r) => r.out));
+      const extras = Object.entries(ITEMS).filter(([id, def]) => !recipeOuts.has(id) && !def.armor && !isWeaponItem(def) && !def.outfit && !def.vehicle);
+      if (extras.length) {
+        list.append(el('h3', 'group-title', 'Dev Items (All Materials & Drops)'));
+        for (const [id, def] of extras) {
+          const row = el('div', 'recipe');
+          row.append(withTip(icon(id, 'big'), id));
+          const body = el('div', 'body');
+          body.append(el('b', '', def.name));
+          if (def.hint) body.append(el('div', 'needs', def.hint));
+          const take = el('button', 'craft-btn', 'Take');
+          take.addEventListener('click', (e) => game.devGive(id, e.shiftKey ? 10 : 1));
+          row.append(body, take);
+          list.append(row);
+        }
+      }
+    }
+    if (!list.children.length) list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet. Gather more, or stand near a workbench or campfire.' : 'Nothing in this group.'));
     card.append(list);
-    card.append(el('p', 'note', 'Pick a recipe and press Craft. Hold Shift to make 10.'));
+    card.append(el('p', 'note', game.dev ? 'DEV MODE: All items are unlocked and free to craft or take. Hold Shift for ×10.' : 'Pick a recipe and press Craft. Hold Shift to make 10.'));
     return [card, list];
   }
 

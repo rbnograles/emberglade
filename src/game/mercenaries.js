@@ -219,6 +219,13 @@ const TIER_SUPPLIES = {
   1: [['starmetal_bar', 2], ['mythic_relic', 1], ['diamond', 3]],
 };
 
+// Bonus weapon pools dropped on repeat defeats of lower-tier hunters (Tiers 7..9) so every hunt yields gear.
+const TIER_BONUS_WEAPONS = {
+  9: ['flint_dagger', 'copper_spear', 'recurve_bow', 'iron_warhammer'],
+  8: ['iron_battleaxe', 'bone_bow', 'silver_rapier', 'venom_fang_dagger'],
+  7: ['frostbite_halberd', 'glacier_wand', 'cinder_grimoire', 'tidal_trident'],
+};
+
 const BASE_HP = 24;
 const BASE_HIT = 2.8;
 
@@ -226,11 +233,11 @@ const BASE_HIT = 2.8;
  * Rolls the guaranteed multi-item loot bundle dropped when defeating a Mercenary or Guild Enforcer.
  *
  * How: Awards (1) a guaranteed tier-scaled primary material/relic from `TIER_LOOT`, (2) a guaranteed
- * supply/treasure drop from `TIER_SUPPLIES`, and (3) on a hunter's first-time defeat (or any Tier
- * 1–4 elite defeat), drops their actual signature weapon (`ITEMS[h.weapon]`) so every single hunt
- * yields exciting, tangible equipment and materials.
- * Why: Ensures defeating Mercenaries & Guild Enforcers always feels richly rewarding and guarantees
- * something valuable drops every time.
+ * supply/treasure drop from `TIER_SUPPLIES`, and (3) a guaranteed weapon drop — either the hunter's
+ * actual signature weapon (`ITEMS[h.weapon]`) on first unique defeat or any Tier 1–6 kill, or a
+ * tier-appropriate bonus weapon from `TIER_BONUS_WEAPONS` on repeat Tier 7–9 defeats.
+ * Why: Ensures defeating Mercenaries & Guild Enforcers always feels richly rewarding and reliably
+ * expands the player's weapon arsenal across all tiers.
  * Benefits:
  * - Every item ID is verified against `ITEMS` before awarding.
  * - Deterministic pure helper easily previewed in the UI and verified by unit tests.
@@ -257,9 +264,14 @@ export function rollHunterLoot(hunter, killIndex = 1, firstKill = true) {
   const [sId, sCount] = supplyPool[Math.abs(killIndex * 3 + (hunter?.ladderIndex ?? 0)) % supplyPool.length];
   add(sId, sCount);
 
-  // Drop the hunter's actual signature weapon on first unique defeat (or Tier 1–4 elite kills)
-  if ((firstKill || tier <= 4) && hunter?.weapon && ITEMS[hunter.weapon]) {
+  // Drop the hunter's actual signature weapon on first unique defeat (or Tier 1–6 kills),
+  // and a tier-appropriate bonus weapon on repeat Tier 7–9 kills.
+  if ((firstKill || tier <= 6) && hunter?.weapon && ITEMS[hunter.weapon]) {
     add(hunter.weapon, 1);
+  } else {
+    const bonusPool = TIER_BONUS_WEAPONS[tier] ?? [];
+    const bonusId = bonusPool.length ? bonusPool[Math.abs(killIndex + (hunter?.ladderIndex ?? 0)) % bonusPool.length] : hunter?.weapon;
+    if (bonusId && ITEMS[bonusId]) add(bonusId, 1);
   }
   return drops;
 }
@@ -454,11 +466,16 @@ export class Mercenaries {
       kills: this.kills,
       guildKills: this.guildKills,
       lastCrime: this.lastCrime,
-      active: this.active.map((h) => ({
+      active: this.active.filter((h) => !h.pinnedSite).map((h) => ({
         id: h.id, x: h.x, y: h.y, z: h.z, dir: h.dir,
         lv: h.lv, hp: h.hp, maxHp: h.maxHp, hit: h.hit, speed: h.speed, coins: h.coins, xp: h.xp, sponsor: h.sponsor,
       })),
     };
+  }
+
+  /** @returns {Array<Object>} Active bounty pursuers (excluding site-pinned fortress/story fighters). */
+  get bountyActive() {
+    return this.active.filter((h) => !h.pinnedSite);
   }
 
   /** @returns {number} Desired simultaneous active hunter count (`0..8`, scaling up to 8 at Extreme Lv 8). */
@@ -573,37 +590,40 @@ export class Mercenaries {
   syncHunt() {
     const need = this.desiredCount;
     const p = this.game.player;
-    while (this.active.length > need) {
-      let farIdx = 0, farDist = -1;
+    while (this.bountyActive.length > need) {
+      let farIdx = -1, farDist = -1;
       for (let i = 0; i < this.active.length; i++) {
+        if (this.active[i].pinnedSite) continue;
         const d = Math.hypot(this.active[i].x - p.x, this.active[i].z - p.z);
         if (d > farDist) {
           farDist = d;
           farIdx = i;
         }
       }
+      if (farIdx < 0) break;
       const [left] = this.active.splice(farIdx, 1);
       this.game.emit('hunter', { state: 'departed', hunter: left });
     }
-    if (this.active.length < need && this.dispatchTimer <= 0) {
+    if (this.bountyActive.length < need && this.dispatchTimer <= 0) {
       this.dispatchTimer = DISPATCH_DELAY;
     }
   }
 
   /**
-   * Calls off all active Mercenaries and Guild Enforcers (e.g., bounty paid, arrested, or cooled down).
+   * Calls off all active bounty-pursuing Mercenaries and Guild Enforcers (while keeping
+   * fortress/story site garrisons separate).
    *
-   * How: Clears `this.active`, resets `this.dispatchTimer`, and emits `'hunter'` cleared events.
-   * Why: Guarantees immediate peace once the player settles their bounty.
-   * Benefits:
-   * - Instant cleanup of 3D figures, map pins, and combat audio.
+   * How: Filters out `!h.pinnedSite` pursuers from `this.active`, resets `this.dispatchTimer`,
+   * and emits `'hunter'` cleared events.
+   * Why: Settling a village bounty shouldn't vanish an active Unbound Fortress garrison you're raiding.
+   * Benefits: Clean separation between bounty pursuit and World Story / Fortress encounters.
    *
    * @param {string} [why='cleared'] - Reason hunters stood down.
    */
   callOff(why = 'cleared') {
-    if (!this.active.length && this.dispatchTimer <= 0) return;
-    const prev = this.active;
-    this.active = [];
+    const prev = this.bountyActive;
+    if (!prev.length && this.dispatchTimer <= 0) return;
+    this.active = this.active.filter((h) => !!h.pinnedSite);
     this.dispatchTimer = 0;
     for (const h of prev) this.game.emit('hunter', { state: 'called_off', why, hunter: h });
   }
@@ -622,6 +642,7 @@ export class Mercenaries {
     const p = this.game.player;
     let best = null, bestD = SEEN;
     for (const h of this.active) {
+      if (h.pinnedSite) continue;
       const d = Math.hypot(h.x - p.x, h.z - p.z);
       if (d < bestD && Math.abs((h.y ?? p.y) - p.y) < 8) {
         best = h;
@@ -629,6 +650,110 @@ export class Mercenaries {
       }
     }
     return best;
+  }
+
+  /**
+   * Spawns a site-pinned Fortress garrison raider, Fortress Commander, or Mercenary Story Duelist
+   * into `this.active` so full 3D `PlayerModel` rendering, skills, anti-air, and Command ally
+   * support work natively without requiring a crime bounty.
+   *
+   * How: Scales stats to `level` (or `tpl` level band), tags the fighter with `pinnedSite`,
+   * `fortressKey`, `storyQuestId`, and `(siteX, siteZ)` leash origin, and pushes onto `this.active`.
+   * Why: Reuses Emberglade's complete AC Odyssey mercenary combat & rendering pipeline for Fortress
+   * Raids and World Story duels with zero duplicate fighter systems.
+   * Benefits:
+   * - Fortress Warlords and Raiders fight using real armor themes, weapons, and all 12 `HUNTER_SKILLS`.
+   *
+   * @param {Object} opts - Fighter spawn descriptor.
+   * @returns {Object} Spawned fighter instance.
+   */
+  spawnSiteFighter({
+    id = null,
+    template = null,
+    x,
+    y = null,
+    z,
+    siteKey,
+    siteX = x,
+    siteZ = z,
+    fortressKey = null,
+    storyQuestId = null,
+    level = 20,
+    hpScale = 1,
+    hitScale = 1,
+    shortName = null,
+    title = null,
+    cry = null,
+    isRaider = false,
+  }) {
+    const g = this.game, p = g.player;
+    const tpl = template ?? this.roster[0];
+    const arch = ARCHETYPES[tpl.archetype] ?? ARCHETYPES.vanguard;
+    const m = mightAt(Math.max(1, level));
+    const maxHp = Math.max(18, Math.round(16 * m * arch.hpMul * hpScale));
+    const hit = Math.max(1.5, +(1.8 * Math.pow(m, 0.72) * arch.hitMul * hitScale).toFixed(2));
+    const coins = Math.max(15, Math.round((20 + level * 1.4) * (isRaider ? 0.55 : 1.4)));
+    const xp = Math.max(30, Math.round(32 * m * (isRaider ? 0.5 : 1.25)));
+    const fighterId = id ?? `${siteKey}:${tpl.id}`;
+    const fighter = {
+      ...tpl,
+      id: fighterId,
+      rosterId: tpl.id,
+      shortName: shortName ?? tpl.shortName,
+      title: title ?? tpl.title,
+      name: `${shortName ?? tpl.shortName}, ${title ?? tpl.title}`,
+      lv: Math.max(1, Math.round(level)),
+      hp: maxHp,
+      maxHp,
+      hit,
+      speed: arch.speed,
+      coins,
+      xp,
+      x,
+      y: y ?? g.ground(x, z),
+      z,
+      dir: Math.atan2(p.x - x, p.z - z),
+      sponsor: fortressKey ? 'Unbound Warband' : 'Story Encounter',
+      pinnedSite: siteKey,
+      siteX,
+      siteZ,
+      fortressKey,
+      storyQuestId,
+      isRaider,
+      moving: false,
+      cool: 0.7,
+      swing: 0,
+      draw: 0,
+      stun: 0,
+      enraged: 0,
+      skillCool: Object.fromEntries((tpl.skills ?? []).map((sid, i) => [sid, 2.0 + i * 2.2])),
+      dashCool: arch.dashCool ?? 0,
+      retrack: 0,
+      struck: 0,
+      taunted: isRaider,
+      ...(cry ? { cry } : {}),
+    };
+    this.active.push(fighter);
+    if (!isRaider && tpl.id) this.discovered.add(tpl.id);
+    g.emit('hunter', { state: 'dispatched', hunter: fighter });
+    return fighter;
+  }
+
+  /**
+   * Removes all active site-pinned fighters belonging to `siteKey` when the player leaves range.
+   *
+   * @param {string} siteKey - Site identifier (`fortressKey` or `storyQuestId`).
+   */
+  clearSiteFighters(siteKey) {
+    const kept = [];
+    for (const h of this.active) {
+      if (h.pinnedSite === siteKey) {
+        this.game.emit('hunter', { state: 'departed', hunter: h });
+      } else {
+        kept.push(h);
+      }
+    }
+    this.active = kept;
   }
 
   /**
@@ -992,30 +1117,36 @@ export class Mercenaries {
     }
     if (h.hp > 0) return false;
 
-    const firstKill = !this.defeated.has(h.id);
+    const rosterKey = h.rosterId ?? h.id;
+    const firstKill = !h.isRaider && !this.defeated.has(rosterKey);
     this.active.splice(idx, 1);
-    this.defeated.add(h.id);
-    this.discovered.add(h.id);
-    this.kills += 1;
-    if (h.faction === 'guild') this.guildKills += 1;
-    this.dispatchTimer = Math.max(this.dispatchTimer, REINFORCE_COOLDOWN);
+    if (!h.isRaider) {
+      this.defeated.add(rosterKey);
+      this.discovered.add(rosterKey);
+      this.kills += 1;
+      if (h.faction === 'guild') this.guildKills += 1;
+    }
+    if (!h.pinnedSite) this.dispatchTimer = Math.max(this.dispatchTimer, REINFORCE_COOLDOWN);
 
     // Rewards: coins, XP, guaranteed multi-item tier & signature weapon drops, and Mercenary Titles
     g.give('coin', h.coins);
     g.gainXp(h.xp);
-    const drops = rollHunterLoot(h, this.kills, firstKill);
+    const drops = h.isRaider ? [] : rollHunterLoot(h, this.kills, firstKill);
     for (const d of drops) g.give(d.id, d.count);
     const lootName = drops.map((d) => `${d.count} ${d.name}`).join(', ');
     const lootText = lootName ? ` · Drops: ${lootName}` : '';
-    const title = h.faction === 'guild' ? `Rank ${h.guildRank} Guild Enforcer` : `Tier ${h.tier} Mercenary`;
+    const title = h.isRaider ? 'Fortress Raider' : h.faction === 'guild' ? `Rank ${h.guildRank} Guild Enforcer` : `Tier ${h.tier} Mercenary`;
     g.toast(`Defeated ${h.name} (${title} · Lv ${h.lv})! +${h.coins} coins, +${h.xp} XP${lootText}`);
-    g.announce?.(buildMercenaryDefeatAnnouncement({
-      hunter: h,
-      coins: h.coins,
-      xp: h.xp,
-      lootName,
-      kills: this.kills,
-    }));
+    if (!h.isRaider) {
+      g.announce?.(buildMercenaryDefeatAnnouncement({
+        hunter: h,
+        coins: h.coins,
+        xp: h.xp,
+        lootName,
+        kills: this.kills,
+      }));
+    }
+    g.worldStory?.onFighterDefeated?.(h);
     checkTitleUnlocks(g);
     g.emit('inv');
     const primary = drops[0] ? [drops[0].id, drops[0].count] : null;
@@ -1041,12 +1172,12 @@ export class Mercenaries {
     const need = this.desiredCount;
 
     if (need <= 0) {
-      if (this.active.length) this.callOff('calm');
+      if (this.bountyActive.length) this.callOff('calm');
       this.dispatchTimer = 0;
-      return;
+      if (!this.active.length) return;
     }
 
-    if (this.active.length < need) {
+    if (this.bountyActive.length < need) {
       this.dispatchTimer -= dt;
       if (this.dispatchTimer <= 0) {
         const spawned = this.dispatchHunter();
@@ -1099,7 +1230,18 @@ export class Mercenaries {
         g.emit('hunter', { state: 'spotted', hunter: h });
       }
 
-      if (d > RETRACK_DIST) {
+      if (h.pinnedSite) {
+        const siteDist = Math.hypot(p.x - h.siteX, p.z - h.siteZ);
+        if (siteDist > 92) {
+          this.clearSiteFighters(h.pinnedSite);
+          continue;
+        }
+        // Keep Fortress/Story defenders leashed near their post when player hasn't stepped in yet
+        if (siteDist > 48 && Math.hypot(h.x - h.siteX, h.z - h.siteZ) > 18) {
+          this.stepToward(h, h.siteX, h.siteZ, dt * h.speed * 0.85);
+          continue;
+        }
+      } else if (d > RETRACK_DIST) {
         h.retrack = (h.retrack ?? 0) + dt;
         if (h.retrack >= retrackDelay) {
           const spot = this.findSpawnSpot(38, 56);

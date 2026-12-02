@@ -7,6 +7,7 @@ import {
   KNOWN_DUNGEONS,
   CALAMITY_DUNGEONS,
   CALAMITY_MIN_LEVEL,
+  DUNGEON_LAYOUT_VERSION,
   dungeonTierDef,
 } from '../world/dungeons.js';
 
@@ -111,6 +112,7 @@ export class Dungeons {
       ? [...this.game.gen.fixedDungeons.values()].map((d) => ({ key: d.key, x: d.x, z: d.z, h: d.h }))
       : undefined;
     return {
+      layoutVersion: DUNGEON_LAYOUT_VERSION,
       sites,
       discovered: [...this.discovered],
       reported: [...this.reported],
@@ -459,6 +461,7 @@ export class Dungeons {
 
     const prevBest = this.bestFloor[d.key] ?? 0;
     if (info.floor > prevBest) this.bestFloor[d.key] = info.floor;
+    g.worldStory?.note?.('dungeon_clear');
 
     if (info.floor % CHECKPOINT_STEP === 0 && info.floor < d.totalFloors) {
       g.toast(`Checkpoint unlocked! Floor ${info.floor + 1} is now saved on ${d.name}'s Waystone!`);
@@ -553,11 +556,15 @@ export class Dungeons {
     const coins = Math.round(tierDef.reportCoins * (firstClear ? 2.0 : 1.0) * depthFactor);
     const xp = Math.round(xpToNext(Math.max(1, g.progress?.level ?? 1)) * (firstClear ? 1.0 : 0.5) * (1 + d.tier * 0.18));
     const bars = d.tier >= 3 ? ['gold_bar', Math.max(3, d.tier * 2)] : ['silver_bar', Math.max(3, d.tier * 2)];
+    const astral = Math.max(1, d.tier + (d.calamity ? 2 : 0));
+    const vellum = Math.max(1, Math.ceil(d.tier / 2));
 
     g.give(weaponId, 1, true);
     g.give('coin', coins, true);
     g.gainXp(xp);
     g.give(bars[0], bars[1], true);
+    g.give('astral_thread', astral, true);
+    g.give('rune_vellum', vellum, true);
     if (firstClear && g.guild?.next) g.guild.merit += Math.max(1, Math.ceil(tierDef.reportMerit / 2));
 
     // Place a physical treasure chest in the Boss Chamber for the player to open in 3D!
@@ -565,11 +572,11 @@ export class Dungeons {
     g.world.set(layout.hoardSpot.x, layout.hoardSpot.z, { t: 'treasure_chest', tier: Math.min(4, d.tier) });
 
     g.herald?.(`${d.name} Cleared! Exclusive Weapon: ${weaponName}`);
-    g.toast(`🏆 ${d.name} (${d.totalFloors}F) CLEARED! Obtained ${weaponName}, +${coins} coins, +${bars[1]} ${ITEMS[bars[0]].name}!`);
+    g.toast(`🏆 ${d.name} (${d.totalFloors}F) CLEARED! Obtained ${weaponName}, +${astral} ${ITEMS.astral_thread.name}, +${vellum} ${ITEMS.rune_vellum.name}, +${coins} coins!`);
     g.emit('inv');
     g.emit('progress');
-    g.emit('dungeon_cleared', { dungeon: d, weaponId, firstClear, coins, xp, bars });
-    return { weaponId, weaponName, coins, xp, bars, firstClear };
+    g.emit('dungeon_cleared', { dungeon: d, weaponId, firstClear, coins, xp, bars, astral, vellum });
+    return { weaponId, weaponName, coins, xp, bars, astral, vellum, firstClear };
   }
 
   /**
@@ -683,7 +690,7 @@ export class Dungeons {
           color: cleared ? '#7fe08a' : '#ff2e55',
           label: `☠ ${d.name} (Lv ${d.minLevel}+ · ${d.totalFloors}F)${prog}`,
           diamond: true,
-          priority: true,
+          priority: false,
           kind: 'calamity',
         });
       } else if (d.known) {
@@ -694,7 +701,7 @@ export class Dungeons {
           color: cleared ? '#7fe08a' : '#5ce1e6',
           label: `⛩ Known: ${d.name} (T${d.tier} · ${d.totalFloors}F)${prog}`,
           diamond: true,
-          priority: true,
+          priority: false,
           kind: 'known',
         });
       } else {

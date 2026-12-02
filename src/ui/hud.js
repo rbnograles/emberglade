@@ -2,8 +2,11 @@ import { ITEMS, FLASK_DRINKS, ARMOR_SLOTS, ARMOR_SHOWN } from '../game/items.js'
 import { GOALS, rewardText } from '../game/goals.js';
 import { xpToNext, MAX_LEVEL, STATS } from '../game/progress.js';
 import { gearBonus, gearRank } from '../game/gear.js';
-import { RARITIES } from '../game/outfits.js';
+import { RARITIES, OUTFITS } from '../game/outfits.js';
+import { unlockRuleOf } from '../game/unlocks.js';
 import { setTip, hexOf } from './set-view.js';
+import { weaponSourceBadges, tierPieceHuntInfo } from './weapon-view.js';
+import { isWeaponItem } from '../game/weapons.js';
 import { setOf, SETS, PART_PIECES } from '../game/sets.js';
 import { vehicleMeters } from './vehicle-view.js';
 import { placeName } from '../world/biomes.js';
@@ -12,18 +15,18 @@ import { HOTBAR, CAN_CAPACITY } from '../game/game.js';
 import { OBJECTS } from '../world/objects.js';
 import { cropFor } from '../world/crops.js';
 import { iconURL } from './icons.js';
-import { ENHANCEMENTS } from '../game/enhance.js';
+import { ENHANCEMENTS, fits } from '../game/enhance.js';
 import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT } from '../game/law.js';
 import { resolveMusicMood } from '../game/mercenaries.js';
 import { inExileSanctuary } from '../world/exile-city.js';
 import { helmetIcon } from './bounty.js';
-import { TITLE_RARITY } from '../game/titles.js';
+import { TITLE_RARITY, compareRarity } from '../game/titles.js';
 import { CommandBar } from './command-bar.js';
 import { touchDrag } from './dragswap.js';
 import { MOUSE_LEFT, MOUSE_RIGHT, keyed } from './tooltip.js';
 import { onPress } from './touch-look.js';
 import { MAX_QUESTS } from '../game/quests.js';
-import { BREAKOUT_GUIDE_ID } from '../game/guide.js';
+import { BREAKOUT_GUIDE_ID, WORLD_STORY_GUIDE_ID } from '../game/guide.js';
 import { jobRank, RANK } from '../game/guild.js';
 import { settings, keyName } from '../settings.js';
 
@@ -50,12 +53,13 @@ const hexColor = (n) => '#' + n.toString(16).padStart(6, '0');
 // The item card the themed tooltip draws (see tooltip.js).
 export function tipFor(slot) {
   const def = ITEMS[slot.id], stats = [], outfit = !!def.outfit;
-  // a crafted outfit has one fixed perk: no armor, rank or enhancement
-  const e = !outfit && slot.e && ENHANCEMENTS[slot.e];
+  // Enchantments apply to weapons/tools, non-bag armor, or wearable-runed clothing outfits.
+  const e = slot.e && fits(slot.e, def) ? ENHANCEMENTS[slot.e] : null;
   const gear = gearBonus(slot), rank = gear ? gearRank(slot) : 0;
   if (def.food) stats.push(['Food', '+' + def.food]);
   if (def.water) stats.push(['Water', '+' + def.water]);
   if (def.weapon) stats.push(['Damage', def.weapon]);
+  if (def.ranged) stats.push(['Ranged', def.ranged.damage], [def.ranged.reload ? 'Reload' : 'Draw', `${def.ranged.reload ?? def.ranged.draw}s`]);
   if (def.magic) stats.push(['Magic', def.magic.damage], ['Mana', def.magic.mana], ['Range', `${def.magic.range}m`]);
   if (def.power) stats.push(['Strength', def.power]);
   const armour = (def.def ?? 0) + (def.armor ? ENHANCEMENTS[slot.e]?.def ?? 0 : 0);
@@ -64,12 +68,24 @@ export function tipFor(slot) {
   if (outfit) stats.push(['Outfit perk', `+${def.outfitValue} ${STATS[def.stat].name}`]);
   if (def.bag) stats.push(['Slots', def.bag === Infinity ? 'No limit' : '+' + def.bag]);
   if (def.uses) stats.push(['Uses left', `${slot.d ?? def.uses} / ${def.uses}`]);
+  const weaponTraits = isWeaponItem(def)
+    ? weaponSourceBadges(slot.id).map((b) => ({ label: b.label, text: b.fullText, tone: b.tone }))
+    : [];
+  const outfitDef = outfit ? OUTFITS[slot.id] : null;
+  if (outfitDef?.effectText) weaponTraits.push({ label: 'Effect', text: outfitDef.effectText, tone: 'outfit' });
+  if (def.questUnlock && !isWeaponItem(def)) {
+    const rule = unlockRuleOf(def.questUnlock);
+    if (rule) weaponTraits.push({ label: 'Unlock', text: rule.label, tone: 'quest' });
+  }
+  const tierHunt = def.tierSet ? tierPieceHuntInfo(slot.id) : null;
+  if (tierHunt) weaponTraits.push({ label: 'Hunt', text: tierHunt.fullText, tone: 'hunt' });
   return {
     name: def.name + (rank ? ' +' + rank : ''),
     count: slot.n ?? 1,
-    kind: outfit ? 'Outfit · ' + RARITIES[def.rarity].label : def.armor ? 'Worn on the ' + def.armor : KINDS.find(([key]) => def[key])?.[1] ?? 'Material',
+    kind: outfit ? 'Outfit · ' + RARITIES[def.rarity].label : def.armor ? 'Worn on the ' + def.armor : def.ranged ? 'Ranged weapon' : def.magic ? 'Magic weapon' : KINDS.find(([key]) => def[key])?.[1] ?? 'Material',
     stats,
     wear: def.uses ? Math.max(0, (slot.d ?? def.uses) / def.uses) : undefined,
+    traits: weaponTraits.length ? weaponTraits : undefined,
     enh: e ? { name: e.name, text: e.text, color: hexColor(e.color) } : null,
     color: e ? hexColor(e.color) : '',
     note: def.hint ? touchWords(def.hint) : '',
@@ -333,8 +349,23 @@ export class Hud {
         if (game.questlines?.ready(pathId)) {
           game.questlines.claim(pathId);
           this.refresh();
+        } else if (pathId === 'pardon') {
+          game.emit('openpardon');
         } else {
           game.emit('openpaths');
+        }
+        return;
+      }
+      if (id?.startsWith('worldstory:')) {
+        const qid = id.slice(11);
+        if (game.worldStory?.completed?.has(qid) && !game.worldStory.claimed.has(qid)) {
+          game.worldStory.claim(qid);
+          this.refresh();
+        } else if (e.shiftKey) {
+          game.emit('openworldstory');
+        } else {
+          game.worldStory?.track(qid);
+          game.emit('showguide', { quest: { id: WORLD_STORY_GUIDE_ID }, follow: true });
         }
         return;
       }
@@ -467,7 +498,7 @@ export class Hud {
     const badge = $('title-badge');
     if (!badge) return;
     const title = this.game.titles?.displayTitle ? this.game.titles.displayTitle() : this.game.titles?.strongest();
-    const key = title ? `${title.id}:${title.isCustom ? 'custom' : 'auto'}` : '';
+    const key = title ? `${title.id}:${title.isCustom ? 'custom' : 'auto'}:${this.game.titles?.equipped?.size ?? 0}` : '';
     if (this.titleKey === key) return;
     this.titleKey = key;
     if (!title) {
@@ -479,10 +510,20 @@ export class Hud {
     badge.style.setProperty('--title-color', rarity.color);
     badge.style.setProperty('--title-glow', rarity.glow);
     badge.className = 'title-badge' + (title.rarity === 'legendary' || title.rarity === 'mythical' ? ' glow' : '');
-    // the equipped list for the tooltip: "Equipped titles: Name1, Name2, ..."
+    // Show only high-tier equipped titles (Epic, Legendary, Mythical) on HUD hover; lower tiers stay in Character Sheet (K)
     const equipped = this.game.titles.equippedList();
-    const tipLines = equipped.map((t) => `${t.name} (${TITLE_RARITY[t.rarity]?.name ?? t.rarity})`).join(', ');
-    badge.dataset.tip = `Strongest title: ${title.name}\nAll equipped: ${tipLines}\nClick for title management`;
+    const highTier = equipped.filter((t) => compareRarity(t.rarity, 'epic') >= 0);
+    const hiddenCount = equipped.length - highTier.length;
+    const tipParts = [`Displayed title: ${title.name} (${rarity.name})`];
+    if (highTier.length > 0) {
+      const highList = highTier.map((t) => `${t.name} (${TITLE_RARITY[t.rarity]?.name ?? t.rarity})`).join(', ');
+      tipParts.push(`High-tier equipped (${highTier.length}): ${highList}`);
+    }
+    if (hiddenCount > 0) {
+      tipParts.push(`+${hiddenCount} Rare/Uncommon/Common title${hiddenCount === 1 ? '' : 's'} hidden — view all in Character Sheet (K)`);
+    }
+    tipParts.push('Click for title management');
+    badge.dataset.tip = tipParts.join('\n');
     badge.replaceChildren();
     const icon = document.createElement('span');
     icon.className = 'title-icon';
@@ -555,11 +596,17 @@ export class Hud {
       }
     }
     const tale = g.story.hudLine(); // Hesper's story, above everything else under the goal
+    const ws = g.worldStory?.hudLine(); // World & Mercenary Story quest tracker
+    const fort = g.worldStory?.fortressHud(); // Live Fortress Raid banner when inside a Fortress
     const path = g.questlines?.hudLine(); // Active Progression Path milestone tracked alongside Hesper's story
+    const pardon = g.questlines?.pardonHudLine(); // Velaris Mythical Questline shown immediately on HUD once acquired
     const readyJobs = jobs.filter((q) => g.quests.ready(q)).length;
     const lines = [
+      ...(fort ? [`🏰 Fortress Raid · ${fort.name}|${fort.liberated ? 'Liberated ✓' : fort.remaining > 0 ? `Defeat ${fort.remaining} defenders, then claim War Banner` : 'Garrison defeated! Press F on War Banner'}|${fort.liberated ? '✓' : fort.remaining > 0 ? `${fort.remaining} left` : '★ Banner'}||${fort.liberated ? '' : 'danger'}`] : []),
       ...(tale ? [`${tale.who}|${tale.what}|${tale.state}||main`] : []),
-      ...(path ? [`${path.who}|${path.what}|${path.state}|${path.id}`] : []),
+      ...(ws ? [`${ws.who}|${ws.what}|${ws.state}|${ws.id}`] : []),
+      ...(pardon ? [`${pardon.who}|${pardon.what}|${pardon.state}|${pardon.id}`] : []),
+      ...(path && path.id !== pardon?.id ? [`${path.who}|${path.what}|${path.state}|${path.id}`] : []),
       ...(raid ? [`${raid.who}|${raid.what}|${raid.state}`] : []),
       ...(dis ? [`${dis.who ?? 'Creature Breakout'}|${dis.what}|${dis.state}|${BREAKOUT_GUIDE_ID}|${dis.danger ? 'danger' : ''}`] : []),
       ...wanted,
@@ -628,7 +675,9 @@ export class Hud {
           row.dataset.id = id;
           row.dataset.tip = id.startsWith('path:')
             ? (isReady ? 'Click to claim reward now!' : 'Click to view all 5 Progression Paths (Journal → Paths)')
-            : id === BREAKOUT_GUIDE_ID && !dis?.trackable ? 'View Creature Breakout details' : 'Show where to go';
+            : id.startsWith('worldstory:')
+              ? (isReady ? 'Click to claim World Story reward!' : 'Click to track on map · Shift-click to open Story World (Journal)')
+              : id === BREAKOUT_GUIDE_ID && !dis?.trackable ? 'View Creature Breakout details' : 'Show where to go';
           row.classList.toggle('followed', id === followed);
         }
         row.append(from, text, at);

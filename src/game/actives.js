@@ -470,7 +470,7 @@ export class Actives {
     for (const id of Object.keys(this.cool)) if ((this.cool[id] -= dt) <= 0) delete this.cool[id];
     if (this.deathless > 0) this.deathless = Math.max(0, this.deathless - dt);
     if (this.unbroken > 0) this.unbroken = Math.max(0, this.unbroken - dt);
-    p.mana = Math.min(g.maxMana, (p.mana ?? g.maxMana) + (dt * g.maxMana * (1 + g.mod('manaRegen'))) / MANA_REFILL);
+    p.mana = Math.min(g.maxMana, (p.mana ?? g.maxMana) + (dt * g.maxMana * (1 + g.mod('manaRegen') + (g.effectValue?.('manaRegen') ?? 0))) / MANA_REFILL);
     // healing over time: from buffs, and Evergreen whatever the stomach says
     const regen = this.buffs.reduce((s, b) => s + b.heal, 0) + g.mod('evergreen') * g.maxHealth;
     if (regen > 0 && p.health > 0) p.health = Math.min(g.maxHealth, p.health + regen * dt);

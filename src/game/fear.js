@@ -35,12 +35,22 @@
  * @module game/fear
  */
 import { ENEMY_KINDS } from './game.js';
-import { isGreat, levelOf, LORE } from './mythics.js';
+import { isGreat, levelOf, LORE, mightAt } from './mythics.js';
+import { regionOf } from '../world/regions.js';
 
 /** Player level at which the aura awakens. Below it, nothing fears the player. @type {number} */
 export const FEAR_AWAKEN = 5;
 /** Tiles around the player that the aura reaches. @type {number} */
 export const FEAR_RADIUS = 100;
+/**
+ * Level proximity margin for Common monsters at mid/late levels (`playerLevel >= 20`).
+ * Common creatures within this many levels below the player are considered near-level peers
+ * and may still engage unless a Rare-and-below repel Title, Armor Set, or Skill is active.
+ * @type {number}
+ */
+export const NEAR_LEVEL_BAND = 10;
+/** Monster tiers repelled unconditionally by Rare-and-below repel Titles, Armor Sets, and Skills. @type {ReadonlySet<string>} */
+export const RARE_OR_BELOW_TIERS = new Set(['common', 'rare']);
 /** Seconds between two pulses of the aura over the living creatures. @type {number} */
 export const FEAR_PULSE = 0.5;
 /** Seconds of flight each pulse lays on a cowed creature (refreshed while it stays in the aura). @type {number} */
@@ -63,20 +73,130 @@ const HERALD_EVERY = 20;
 export const kindLevel = (kind) => levelOf(kind, ENEMY_KINDS[kind]?.tier);
 
 /**
- * Is this creature kind cowed by a player of this level?
+ * Resolves the effective combat level of a live enemy instance.
  *
- * How: the aura must be awake (`playerLevel >= FEAR_AWAKEN`), the kind must not be of a great tier
- * (Legendary and above: bosses keep their pride), and its level must be strictly below the player's.
- * Why: one rule shared by the spawn gate and the scare pulse, so the two never disagree.
+ * How: Prefers `e.dungeon.level` (for scaled dungeon chamber guardians) or an explicit `e.level`,
+ * falling back to `kindLevel(e.kind)`.
+ * Why: Dungeon common/rare enemies can be scaled to Lv 100+ even though their base kind is Lv 1;
+ * checking their real combat level keeps near-level common fights working accurately.
+ * Benefits:
+ * - Single source of truth for live-enemy level checks across `FearAura` and `Game.updateEnemies`.
+ *
+ * @param {Object|null} e - An entry of `game.enemies`.
+ * @returns {number} Effective combat level of `e`.
+ */
+export const enemyLevel = (e) => e?.dungeon?.level ?? e?.level ?? kindLevel(e?.kind);
+
+/**
+ * Checks whether a creature tier is Rare or below (`'common'` or `'rare'`).
+ *
+ * How: Membership test against {@link RARE_OR_BELOW_TIERS}.
+ * Why: Shared predicate for Titles, Armor Sets, and Skills that repel Rare monsters and below.
+ * Benefits:
+ * - Prevents tier-string drift between `fear.js`, `titles.js`, `armour.js`, and `skilltree.js`.
+ *
+ * @param {string|undefined} tier - Creature tier id.
+ * @returns {boolean} True for `'common'` and `'rare'`.
+ */
+export const isRareOrBelow = (tier) => RARE_OR_BELOW_TIERS.has(tier);
+
+/**
+ * Is this creature kind cowed by a player of this level and repel loadout?
+ *
+ * How:
+ *   1. Great tiers (`legendary` and above) are never cowed.
+ *   2. When `repelRare` is active (from an equipped Title, complete Armor Set, or learned Skill),
+ *      every `common` and `rare` monster is unconditionally cowed regardless of its level.
+ *   3. Otherwise, the passive Fear Aura must be awake (`playerLevel >= FEAR_AWAKEN`).
+ *   4. At `playerLevel >= 20`, a `common` monster whose effective level is within
+ *      {@link NEAR_LEVEL_BAND} levels of the player (`lv >= playerLevel - NEAR_LEVEL_BAND`) is
+ *      treated as a near-level peer and may still engage unless `repelRare` is active.
+ *   5. Any other non-great creature strictly below `playerLevel` (such as a Lv 1 Common against
+ *      a Lv 105 player) is cowed and flees.
+ * Why: One unified rule shared by the spawn gate, per-pulse sweep, and frame-0 aggro guard so
+ * weaker monsters (e.g. Lv 1 Commons vs Lv 105) never attack, while near-level Commons can fight
+ * unless the player equips Rare-repelling Titles, Armor Sets, or Skills.
+ * Benefits:
+ * - Backward-compatible with 2-argument callers (`cowedBy(kind, playerLevel)`).
+ * - Pure and deterministic for headless Vitest testing.
  *
  * @param {string} kind - An `ENEMY_KINDS` key.
  * @param {number} playerLevel - The player's level.
- * @returns {boolean} True when the kind fears the player.
+ * @param {{ enemyLevel?: number, repelRare?: boolean }} [opts={}] - Optional live-enemy level and Rare-repel flag.
+ * @returns {boolean} True when the creature fears / is repelled by the player.
  */
-export function cowedBy(kind, playerLevel) {
+export function cowedBy(kind, playerLevel, opts = {}) {
   const spec = ENEMY_KINDS[kind];
-  if (!spec || playerLevel < FEAR_AWAKEN || isGreat(spec.tier)) return false;
-  return kindLevel(kind) < playerLevel;
+  if (!spec || isGreat(spec.tier)) return false;
+  if (opts.repelRare && isRareOrBelow(spec.tier)) return true;
+  if (playerLevel < FEAR_AWAKEN) return false;
+  const lv = opts.enemyLevel ?? kindLevel(kind);
+  if (isRareOrBelow(spec.tier) && playerLevel >= 20 && lv >= playerLevel - NEAR_LEVEL_BAND) return false;
+  return lv < playerLevel;
+}
+
+/**
+ * Computes the combat level for an ambient wild Common or Rare monster spawning in `biome`.
+ *
+ * How: Clamps the player's level into the region's `[min, cap]` band (`REGIONS[biome]`) and
+ * rolls within `[max(base, reg.min, anchor - 6), anchor]` for `common` and `rare` tiers.
+ * Why: Previously night, cave, sea, and mountain monsters were pinned at Lv 1 / Lv 10 everywhere,
+ * causing high-level players to either meet Lv 1 monsters or see zero ambient Common/Rare spawns
+ * even in Lv 90–940 biomes.
+ * Benefits:
+ * - In starter Green Meadow (`Lv 1–50`), a Lv 105 player still outlevels everything (`<= Lv 50 < 95`),
+ *   so weak Meadow monsters stay cowed and never attack.
+ * - In appropriately levelled regions (`Blossom` Lv 40–100, `Autumn` Lv 90–160, etc.), Common and
+ *   Rare monsters spawn near the player's level unless repelled by Titles, Armor Sets, or Skills.
+ *
+ * @param {string} biome - Biome identifier (`'meadow'`, `'autumn'`, `'ocean'`, etc.).
+ * @param {string} kind - An `ENEMY_KINDS` key.
+ * @param {number} playerLevel - Current player level.
+ * @param {() => number} [roll=Math.random] - Optional RNG for deterministic tests.
+ * @returns {number} Target spawn level for the creature.
+ */
+export function wildSpawnLevel(biome, kind, playerLevel, roll = Math.random) {
+  const base = kindLevel(kind);
+  const spec = ENEMY_KINDS[kind];
+  if (!spec || !isRareOrBelow(spec.tier) || playerLevel <= base) return base;
+  const reg = regionOf(biome);
+  const top = Math.min(reg.cap, playerLevel);
+  if (top <= base) return base;
+  const low = Math.max(base, Math.min(top, Math.max(reg.min, top - 6)));
+  return Math.round(low + roll() * Math.max(0, top - low));
+}
+
+/**
+ * Scales an enemy's level, HP, maxHp, and blow might to match `targetLevel` using `mightAt()`.
+ *
+ * How: Compares `mightAt(targetLevel)` against `mightAt(kindLevel(e.kind))` and assigns `e.level`,
+ * `e.hp`, `e.maxHp`, and `e.might` when `targetLevel` exceeds the kind's base level.
+ * Why: Keeps near-level Common/Rare wild spawns and raid waves genuinely scaled to the player's
+ * combat tier instead of fragile Lv 1 stats.
+ * Benefits:
+ * - Hover tooltips (`creature-tip.js`), `FearAura`, and `Game.hurt()` all read the same `e.level` / `e.might`.
+ *
+ * @param {Object|null} e - Spawned enemy entity.
+ * @param {number} targetLevel - Target combat level.
+ * @returns {Object|null} The scaled enemy entity.
+ */
+export function scaleEnemyToLevel(e, targetLevel) {
+  if (!e || !Number.isFinite(targetLevel)) return e;
+  const baseLv = kindLevel(e.kind);
+  const lv = Math.max(baseLv, Math.round(targetLevel));
+  if (lv <= baseLv) return e;
+  const spec = ENEMY_KINDS[e.kind];
+  if (!spec) return e;
+  const mBase = mightAt(baseLv);
+  const mTarget = mightAt(lv);
+  const hpScale = mTarget.hp / Math.max(0.05, mBase.hp);
+  const hitScale = mTarget.hit / Math.max(0.5, mBase.hit);
+  e.level = lv;
+  const scaledHp = Math.max(spec.hp, Math.round(spec.hp * hpScale));
+  e.hp = scaledHp;
+  e.maxHp = scaledHp;
+  e.might = Number(((spec.might ?? 1) * hitScale).toFixed(2));
+  return e;
 }
 
 /**
@@ -140,8 +260,85 @@ export class FearAura {
   /** @returns {number} The player's current level. */
   get level() { return this.game.progress?.level ?? 1; }
 
-  /** @returns {boolean} Whether the aura is awake at the player's level. */
-  get awake() { return this.level >= FEAR_AWAKEN; }
+  /** @returns {boolean} Whether the aura is awake at the player's level or via a Rare-repel perk. */
+  get awake() { return this.level >= FEAR_AWAKEN || this.repelsRare(); }
+
+  /**
+   * Lists active Rare-and-below monster repel sources across equipped Titles, complete Armor Sets,
+   * and learned Skills.
+   *
+   * How: Inspects `game.titles.repelsRare()`, `game.setBonus.passive.repelRare`, and
+   * `game.progress.mods.repelRare` / `rankOf('conquerors_haki')`.
+   * Why: Unifies all three progression systems (titles, armor sets, skills) into one clear repel check.
+   * Benefits:
+   * - Any combination of qualifying Title, Armor Set, or Skill activates Rare-and-below repel.
+   * - Powers both combat deterrence and the upgraded character Presence Aura glow.
+   *
+   * @returns {string[]} Human-readable source tags (empty when no Rare-repel perk is active).
+   */
+  repelSources() {
+    const g = this.game;
+    const sources = [];
+    if (g?.titles?.repelsRare?.()) {
+      const names = g.titles.repelTitleNames?.() ?? [];
+      sources.push(names.length ? `Title: ${names[0]}` : 'Title');
+    }
+    if ((g?.setPassive?.repelRare ?? 0) > 0) {
+      const full = g.setProgress?.find?.((s) => s.complete)?.name;
+      sources.push(full ? `Set: ${full}` : 'Armor Set');
+    }
+    const prog = g?.progress;
+    const hasSkillRepel = (prog?.mods?.repelRare ?? 0) > 0 || (prog?.rank?.('conquerors_haki') ?? 0) > 0;
+    if (hasSkillRepel) sources.push('Skill');
+    return sources;
+  }
+
+  /**
+   * Returns whether any equipped Title, complete Armor Set, or learned Skill currently repels
+   * Rare and Common monsters.
+   *
+   * @returns {boolean} True when Rare-and-below repel is active.
+   */
+  repelsRare() {
+    const g = this.game;
+    if (g?.titles?.repelsRare?.()) return true;
+    if ((g?.setPassive?.repelRare ?? 0) > 0) return true;
+    const prog = g?.progress;
+    if ((prog?.mods?.repelRare ?? 0) > 0 || (prog?.rank?.('conquerors_haki') ?? 0) > 0) return true;
+    return false;
+  }
+
+  /**
+   * Pure visual descriptor for the player character's glowing passive Presence / Fear Aura.
+   *
+   * How: Maps the player's level and Rare-repel state to a deterministic palette (`color`, `accent`),
+   * `tier`, and `intensity` with zero Three.js or DOM dependencies.
+   * Why: Gives the passive Fear Aura an unmistakable, escalating glow directly on the player's 3D
+   * character model while preserving Emberglade's strict rules-vs-rendering split.
+   * Benefits:
+   * - Immediately visible once Lv 5+ or any Rare-repel Title/Armor Set/Skill is active.
+   * - Visually distinguishes normal Fear Aura from Rare-Repel Sovereign / High-Level auras.
+   *
+   * @returns {{ active: boolean, tier: string, color: number, accent: number, intensity: number, repelsRare: boolean, sources: string[] }}
+   */
+  auraVisual() {
+    const lv = this.level;
+    const sources = this.repelSources();
+    const repel = sources.length > 0;
+    if (lv < FEAR_AWAKEN && !repel) {
+      return { active: false, tier: 'none', color: 0x000000, accent: 0x000000, intensity: 0, repelsRare: false, sources };
+    }
+    if (lv >= 300 || (repel && lv >= 150)) {
+      return { active: true, tier: 'sovereign', color: 0xffd24a, accent: 0xff6b8b, intensity: 1.15, repelsRare: repel, sources };
+    }
+    if (repel) {
+      return { active: true, tier: 'repel_rare', color: 0xc084fc, accent: 0xffd25a, intensity: 1.0, repelsRare: true, sources };
+    }
+    if (lv >= 50) {
+      return { active: true, tier: 'strong', color: 0xffc857, accent: 0xfff0b3, intensity: 0.85, repelsRare: false, sources };
+    }
+    return { active: true, tier: 'awakened', color: 0x7fd8ff, accent: 0xdff6ff, intensity: 0.65, repelsRare: false, sources };
+  }
 
   /**
    * Is (x, z) inside the aura?
@@ -156,6 +353,26 @@ export class FearAura {
   }
 
   /**
+   * Checks whether a live enemy is currently cowed/repelled by the player's aura.
+   *
+   * How: Verifies the aura is awake, the creature is alive, not exempt, not defiant, inside
+   * {@link FEAR_RADIUS}, and fails {@link cowedBy} using its real {@link enemyLevel} and
+   * {@link repelsRare}.
+   * Why: Called per-frame in `Game.updateEnemies()` to close the 0.5s pulse gap so weaker monsters
+   * (such as Lv 1 Commons against a Lv 105 player) can never sneak in a hit before the next pulse.
+   * Benefits:
+   * - Zero-frame deterrence against weak monsters and Rare-repelled monsters.
+   *
+   * @param {Object} e - An entry of `game.enemies`.
+   * @returns {boolean} True when `e` should immediately flee and never attack the player.
+   */
+  isCowed(e) {
+    if (!e || e.hp <= 0 || !this.awake || !this.game.rules?.enemies) return false;
+    if (exemptFromFear(e) || e.defiant || !this.within(e.x, e.z)) return false;
+    return cowedBy(e.kind, this.level, { enemyLevel: enemyLevel(e), repelRare: this.repelsRare() });
+  }
+
+  /**
    * May an ambient (chance) spawn of this kind happen at (x, z)?
    *
    * How: outside the aura, or for a kind that is not cowed, always yes. A cowed Unique rolls its
@@ -165,10 +382,12 @@ export class FearAura {
    * @param {string} kind - An `ENEMY_KINDS` key.
    * @param {number} x
    * @param {number} z
+   * @param {number|null} [level=null] - Optional explicit combat level for the candidate spawn.
    * @returns {{ ok: boolean, defiant: boolean }} Whether to spawn, and whether it comes defiant.
    */
-  allowSpawn(kind, x, z) {
-    if (!this.within(x, z) || !cowedBy(kind, this.level)) return { ok: true, defiant: false };
+  allowSpawn(kind, x, z, level = null) {
+    const opts = { enemyLevel: level ?? kindLevel(kind), repelRare: this.repelsRare() };
+    if (!this.within(x, z) || !cowedBy(kind, this.level, opts)) return { ok: true, defiant: false };
     if (mayDefy(kind) && this.roll() < defyChance(kind, this.level)) return { ok: true, defiant: true };
     return { ok: false, defiant: false };
   }
@@ -214,9 +433,10 @@ export class FearAura {
     const tally = { fled: 0, defiant: 0 };
     if (!this.awake || !this.game.rules?.enemies) return tally;
     const lv = this.level;
+    const repelRare = this.repelsRare();
     for (const e of this.game.enemies) {
       if (e.hp <= 0 || exemptFromFear(e) || !this.within(e.x, e.z)) continue;
-      if (!e.defiant && !cowedBy(e.kind, lv)) continue;
+      if (!e.defiant && !cowedBy(e.kind, lv, { enemyLevel: enemyLevel(e), repelRare })) continue;
       if (!e.defiant && !e.defyRolled && mayDefy(e.kind)) {
         e.defyRolled = true;
         if (this.roll() < defyChance(e.kind, lv)) this.defy(e);

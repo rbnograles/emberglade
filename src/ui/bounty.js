@@ -18,17 +18,34 @@
  * Why: Transforms the 100-hunter ladder into a memorable, discoverable RPG experience where
  * fog-shrouded legends emerge through bounty chases, exploration, and Boss/NPC stories.
  * Benefits:
- * - Pure DOM + Canvas2D voxel figure rendering (zero Three.js overhead inside modals).
+ * - Authentic 3D `PlayerModel` voxel character and NPC meshes rendered through a single shared
+ *   offscreen WebGL context with LRU caching and interactive 360° drag-to-rotate inspection.
  * - Preserves `openBounty`, `openExilePardon`, and `helmetIcon` exports seamlessly.
  *
  * @module ui/bounty
  */
 import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT } from '../game/law.js';
-import { ITEMS } from '../game/items.js';
+import { bearing } from '../game/quests.js';
+import { PARDON_MIN_LEVEL } from '../game/questlines.js';
+import { ITEMS, ARMOR_SLOTS } from '../game/items.js';
+import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET } from '../game/armour.js';
 import { ARCHETYPES, STRENGTHS, WEAKNESSES, HUNTER_SKILLS, scaleHunterStats, rollHunterLoot } from '../game/mercenaries.js';
 import { EXILE_CITY_NAME, inExileSanctuary } from '../world/exile-city.js';
+import { heldGripKind } from '../render/characters.js';
+import { PREVIEW_WIDTH, PREVIEW_HEIGHT, DEFAULT_FIGURE_YAW, renderFigureToCanvas } from '../render/figure-preview.js';
 import { windowed } from './guild.js';
 import { iconURL } from './icons.js';
+
+const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS].map((s) => [s.id, s]));
+
+const safeIconURL = (id) => {
+  if (!id) return null;
+  try {
+    return iconURL(id);
+  } catch {
+    return null;
+  }
+};
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -92,32 +109,37 @@ export function helmetIcon(active = false, extreme = false) {
 }
 
 /**
- * Renders a crisp standing full-body voxel figure on a 2D `<canvas>` for the AC Odyssey 5-slot
- * Mercenaries Stage — either in full armored glory (when revealed or the player) OR shrouded in
- * dark misty Fog of War silhouette when undiscovered!
+ * Renders a standing full-body 3D voxel `PlayerModel` figure on a `<canvas>` for the AC Odyssey
+ * 5-slot Mercenaries Stage, Dossier, and 100-Roster Grid — either in full armored glory (with
+ * exact look, armor, rank ornaments, bag, aura, and 3D held weapon) OR shrouded in dark misty
+ * 3D Fog of War silhouette when undiscovered!
  *
- * How: Draws grounded floor mist, rear cloak/cape, boots, greaves, cuirass, pauldrons, arms,
- * head/helmet/crown, and silhouette weapon (sword, greatsword/halberd, axe, bow/crossbow, or
- * glowing magic staff). When `revealed` is `false`, renders every voxel part in obsidian shadow
- * tones wrapped in layered radial fog haze so the stance hints at danger without revealing identity.
- * Why: Recreates the iconic standing-warrior lineup of Assassin's Creed Odyssey's Mercenaries screen
- * faithfully in Emberglade's voxel art style with zero extra Three.js render contexts.
+ * How: Attempts high-DPI 3D WebGL rendering via `renderFigureToCanvas` (`render/figure-preview.js`)
+ * using the live `PlayerModel` and `itemModels`. If WebGL is unavailable (e.g. headless tests),
+ * falls back cleanly to a 2D Canvas silhouette drawing.
+ * Why: Displays the exact in-world 3D player and Mercenary/Guild Enforcer meshes instead of flat
+ * placeholder rectangles, with interactive 360° turntable rotation support.
  * Benefits:
- * - Instant, crisp 100-NPC rendering with authentic per-hunter armor colors and weapons.
- * - Dramatic Fog of War silhouette effect that lifts immediately upon discovery.
+ * - 1:1 visual fidelity with the live 3D characters in the game world.
+ * - Zero WebGL context exhaustion across 100+ hunters via a single shared offscreen stage.
  *
- * @param {Object} entry - Hunter record or `{ isPlayer: true, look, armor, weapon }` descriptor.
- * @param {boolean} revealed - False renders a fog-shrouded dark silhouette.
+ * @param {Object} entry - Hunter record or player descriptor from `buildPlayerFigureDescriptor()`.
+ * @param {boolean} revealed - False renders a fog-shrouded dark 3D silhouette.
  * @param {{ hunting?: boolean, defeated?: boolean }} [flags={}] - Visual aura/state flags.
+ * @param {{ yaw?: number, time?: number, width?: number, height?: number, className?: string }} [opts={}] - Render options.
  * @returns {HTMLCanvasElement} Rendered standing figure canvas.
  */
-function renderFigureCanvas(entry, revealed, flags = {}) {
+function renderFigureCanvas(entry, revealed, flags = {}, opts = {}) {
   const c = document.createElement('canvas');
-  c.width = 148;
-  c.height = 224;
-  c.className = 'od-figure-canvas';
+  c.width = opts.width ?? PREVIEW_WIDTH;
+  c.height = opts.height ?? PREVIEW_HEIGHT;
+  c.className = opts.className ?? 'od-figure-canvas';
+  if (renderFigureToCanvas(c, entry, revealed, flags, opts)) return c;
+
   const ctx = c.getContext?.('2d');
   if (!ctx) return c;
+  ctx.save();
+  ctx.scale(c.width / 148, c.height / 224);
 
   const cx = 74;
   const broad = entry.look?.build === 'broad' ? 1.12 : entry.look?.build === 'slim' ? 0.9 : 1;
@@ -297,6 +319,7 @@ function renderFigureCanvas(entry, revealed, flags = {}) {
     ctx.lineTo(cx + 26, 174);
     ctx.stroke();
   }
+  ctx.restore();
 
   return c;
 }
@@ -333,7 +356,12 @@ export function openExilePardon(game, broker = null, onChanged = null) {
     const helms = el('div', 'bounty-helms');
     for (let i = 1; i <= MAX_BOUNTY; i++) helms.append(helmetIcon(i <= bounty, i >= EXTREME_AT));
     const info = el('div', 'bounty-meter-info');
-    if (bounty === 0) {
+    if (law.isImmune) {
+      info.append(
+        el('b', '', '⚖ Eternal Bounty Immunity Active (Sovereign\'s Absolution)'),
+        el('small', '', 'You wear the full 6-piece Sovereign\'s Absolution regalia. No realm, guild, or hunter may ever place a bounty on your name again.')
+      );
+    } else if (bounty === 0) {
       info.append(
         el('b', '', 'Your Name Is Clean Across the Realm'),
         el('small', '', 'No castles, villages, ports, or Guild Enforcers currently hold a writ against you.')
@@ -385,11 +413,230 @@ export function openExilePardon(game, broker = null, onChanged = null) {
       out.push(sec);
     }
 
+    const questBtn = el('button', 'main bounty-link', '✦ Mythical Quest: Path of Absolute Pardon (Bounty-Immune Armor)');
+    questBtn.addEventListener('click', () => openVelarisQuest(game, broker, onChanged));
+    out.push(questBtn);
+
     const rosterBtn = el('button', 'bounty-link', 'Open AC Odyssey Mercenaries Menu (100 Hunters)');
     rosterBtn.addEventListener('click', () => openBounty(game, onChanged));
     out.push(rosterBtn);
     return out;
   });
+}
+
+/**
+ * Opens the dedicated **Mythical Quest: Path of Absolute Pardon** dialog hosted by
+ * Arch-Confessor Vaelen (and accessible via High Arbiter Morvain) in the Great Exile Pardon City
+ * of Velaris.
+ *
+ * How: Reads live `game.questlines.journalRows()` for the `'pardon'` path, renders a Gothic
+ * Sanctuary banner explaining the 6-piece **Sovereign's Absolution** armor set and its eternal
+ * `bountyImmune` passive, displays each of the 6 trials with live progress bars, piece icons, and
+ * one-click Claim buttons that immediately grant the armor relics and refresh the HUD.
+ * Why: Gives Velaris's mythical bounty-immunity questline a rich, atmospheric, in-world home inside
+ * the Grand Cathedral of Absolution rather than burying it only inside the Journal.
+ * Benefits:
+ * - Players can track, pin, and claim all 6 Sovereign's Absolution armor pieces directly inside Velaris.
+ *
+ * @param {Object} game - Live `Game` instance.
+ * @param {Object|null} [npc=null] - Arch-Confessor Vaelen or High Arbiter Morvain NPC entity.
+ * @param {Function|null} [onChanged=null] - Optional HUD refresh callback.
+ * @returns {HTMLDialogElement} Opened modal dialog.
+ */
+export function openVelarisQuest(game, npc = null, onChanged = null) {
+  return windowed('bounty exile-pardon velaris-quest', (redraw) => {
+    const ql = game.questlines;
+    const lv = game.progress?.level ?? 1;
+    const meetsLevel = lv >= PARDON_MIN_LEVEL;
+    const row = ql?.journalRows().find((r) => r.id === 'pardon');
+    const out = [];
+
+    const head = el('header', 'bounty-head exile-head');
+    const wrap = el('div');
+    wrap.append(
+      el('h1', '', '✦ Path of Absolute Pardon — Mythical Questline'),
+      el('small', 'bounty-sub', `${npc?.name ?? 'Arch-Confessor Vaelen'} · Minimum Level ${PARDON_MIN_LEVEL} required · Uncover each clue in order to forge Sovereign's Absolution`)
+    );
+    head.append(wrap);
+    out.push(head);
+
+    const card = el('section', 'bounty-meter-card exile-card' + (game.law?.isImmune ? ' active' : !meetsLevel ? ' extreme' : ''));
+    const info = el('div', 'bounty-meter-info');
+    if (!meetsLevel) {
+      info.append(
+        el('b', '', `🔒 Requires Level ${PARDON_MIN_LEVEL} (Current Level: ${lv})`),
+        el('small', '', `Arch-Confessor Vaelen deems you unready for the Mythical Trials of Absolution. Reach Level ${PARDON_MIN_LEVEL} and return to Velaris to receive the first clue and track this questline on your HUD.`)
+      );
+    } else {
+      info.append(
+        el('b', '', game.law?.isImmune
+          ? '⚖ Sovereign\'s Absolution Active — Eternally Immune to All Bounties!'
+          : `Sovereign's Absolution Regalia (${row?.stage ?? 0} / ${row?.total ?? 6} Relics Claimed)`),
+        el('small', '', 'Full 6-Piece Set Bonus: Eternal Bounty Immunity (no wanted stars, no hunters, no embargoes), Flight, +5 Armor, +20% Damage, +8% Speed, +12 Fortitude, +15 Spirit.')
+      );
+    }
+    const act = el('div', 'bounty-meter-act');
+    if (meetsLevel && row?.unlocked && !row.done) {
+      act.append(el('span', 'bh-status', '◆ Tracked on HUD'));
+    }
+    card.append(info, act);
+    out.push(card);
+
+    if (row && meetsLevel) {
+      const sec = el('section', 'bounty-section');
+      sec.append(el('h2', '', 'Uncovered Trials & Clues'));
+      const grid = el('div', 'bounty-places');
+      let hiddenClues = 0;
+      row.steps.forEach((s, idx) => {
+        if (s.hidden) {
+          hiddenClues++;
+          return;
+        }
+        const itemRow = el('div', 'bounty-place-row');
+        const pInfo = el('div', 'bounty-place-info');
+        const [done, target] = s.progress;
+        pInfo.append(
+          el('b', '', `Trial ${idx + 1}: ${s.title}`),
+          el('small', '', `${s.text} (${done}/${target})`),
+          el('small', '', `Reward: ${s.rewardText}`)
+        );
+        if (s.state === 'done') {
+          itemRow.append(pInfo, el('span', 'bh-status', '✓ Claimed'));
+        } else if (s.state === 'ready') {
+          const claimBtn = el('button', 'main bounty-pay-btn', 'Claim Relic');
+          claimBtn.addEventListener('click', () => {
+            if (ql.claim('pardon')) {
+              onChanged?.();
+              redraw();
+            }
+          });
+          itemRow.append(pInfo, claimBtn);
+        } else {
+          itemRow.append(pInfo, el('span', 'bh-status', s.state === 'active' ? 'In Progress' : 'Locked'));
+        }
+        grid.append(itemRow);
+      });
+      if (hiddenClues > 0) {
+        const clueRow = el('div', 'bounty-place-row');
+        const cInfo = el('div', 'bounty-place-info');
+        cInfo.append(
+          el('b', '', `🔒 ${hiddenClues} Next Clue${hiddenClues === 1 ? '' : 's'} Hidden`),
+          el('small', '', 'Complete the current active trial to uncover the next clue and reveal the next Sovereign\'s Absolution relic.')
+        );
+        clueRow.append(cInfo, el('span', 'bh-status', 'Hidden Clue'));
+        grid.append(clueRow);
+      }
+      sec.append(grid);
+      out.push(sec);
+    }
+
+    const backBtn = el('button', 'bounty-link', 'Return to High Arbiter Morvain\'s Pardon Ledger');
+    backBtn.addEventListener('click', () => openExilePardon(game, npc, onChanged));
+    out.push(backBtn);
+    return out;
+  });
+}
+
+/**
+ * Builds the player's complete 3D figure descriptor for the AC Odyssey Mercenaries Stage and
+ * Dossier Inspector, matching their live in-world `PlayerModel` appearance.
+ *
+ * How: Extracts `game.character.look` (skin, hair, facial features, starter cut, crafted outfit),
+ * separates worn 7-slot armor from the `back` pack (`setBag`), resolves Guild Rank / Creature
+ * Tier ornaments (`setRankArmor`), includes full-set aura & soaring wing colors, and reads the
+ * currently held weapon/tool with its exact `heldGripKind` profile.
+ * Why: Previously `bounty.js` passed `game.character` instead of `game.character.look`, omitting
+ * outfits, bags, rank armor, set auras, and real held-item grips.
+ * Benefits:
+ * - 1:1 fidelity between the player's 3D in-game avatar and their Mercenaries Stage figure.
+ * - Pure data transformation that can be unit-tested headlessly under Vitest.
+ *
+ * @param {Object} game - Live `Game` instance.
+ * @returns {Object} Player figure descriptor consumed by `renderFigureCanvas` & `openBounty`.
+ */
+export function buildPlayerFigureDescriptor(game) {
+  const mercs = game?.mercenaries;
+  const slots = game?.armor?.slots ?? [];
+  const backIdx = ARMOR_SLOTS.indexOf('back');
+  const heldId = game?.held?.id ?? null;
+  const heldDef = heldId ? ITEMS[heldId] : null;
+  const fullSetId = game?.setProgress?.find((s) => s.complete)?.id ?? null;
+  const rankArmor = Object.fromEntries(ARMOR_SLOTS.map((slot, i) => {
+    const def = ITEMS[slots[i]?.id];
+    return [slot, RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? null];
+  }));
+  const titleObj = game?.titles?.displayTitle?.() ?? game?.titles?.strongest?.();
+  return {
+    isPlayer: true,
+    id: '__player__',
+    shortName: 'You',
+    characterName: game?.character?.name ?? 'Wanderer',
+    title: titleObj?.name ?? 'Outlaw Misthios',
+    name: game?.character?.name ?? 'You',
+    tier: mercs?.playerTier ?? 9,
+    lv: game?.progress?.level ?? 1,
+    look: game?.character?.look ?? {},
+    armor: slots.map((s, i) => (s && i !== backIdx ? ITEMS[s.id]?.color ?? null : null)),
+    armorIds: slots.map((s) => s?.id ?? null),
+    bagId: backIdx >= 0 ? (slots[backIdx]?.id ?? null) : null,
+    rankArmor,
+    fullSetId,
+    wingsColor: fullSetId && RANK_SET_OF[fullSetId] ? RANK_SET_OF[fullSetId].glow : null,
+    weapon: heldId,
+    heldKind: heldGripKind(heldDef),
+    rarityColor: '#f2c94c',
+  };
+}
+
+/**
+ * Builds a compact visual gear & armor-palette strip for the Dossier Inspector (weapon icon +
+ * worn armor icons for the Player, or weapon icon + 7-slot armor color crest for revealed NPCs).
+ *
+ * @param {Object} entry - Player descriptor or revealed hunter record.
+ * @returns {HTMLDivElement|null} Visual gear strip element, or null if nothing to display.
+ */
+function buildDossierVisualStrip(entry) {
+  const strip = el('div', 'od-gear-strip');
+  let count = 0;
+
+  const pushItemIcon = (itemId, label, tone = '') => {
+    const src = safeIconURL(itemId);
+    if (!src) return;
+    const chip = el('span', 'od-gear-chip' + (tone ? ` ${tone}` : ''));
+    chip.title = label;
+    const img = el('img');
+    img.src = src;
+    img.alt = label;
+    chip.append(img);
+    strip.append(chip);
+    count++;
+  };
+
+  if (entry.weapon) {
+    pushItemIcon(entry.weapon, ITEMS[entry.weapon]?.name ?? entry.weapon, 'weapon');
+  }
+
+  if (entry.isPlayer) {
+    for (const armorId of entry.armorIds ?? []) {
+      if (!armorId) continue;
+      pushItemIcon(armorId, ITEMS[armorId]?.name ?? armorId, 'armor');
+    }
+  } else if (Array.isArray(entry.armor) && entry.armor.some((c) => c !== null)) {
+    const swatchBar = el('span', 'od-armor-palette');
+    swatchBar.title = entry.armorName ?? 'Armor Palette';
+    const slotNames = ['Helm', 'Cuirass', 'Boots', 'Cloak', 'Arms', 'Legs', 'Shoulders'];
+    entry.armor.forEach((c, idx) => {
+      if (c === null || c === undefined) return;
+      const pip = el('i', 'od-armor-swatch');
+      pip.style.backgroundColor = hexCss(c);
+      pip.title = `${slotNames[idx] ?? 'Armor'}: ${hexCss(c)}`;
+      swatchBar.append(pip);
+    });
+    strip.append(swatchBar);
+    count++;
+  }
+
+  return count > 0 ? strip : null;
 }
 
 /**
@@ -412,19 +659,7 @@ function buildOdysseyPages(game) {
   const mercs = game.mercenaries;
   const pages = [];
   const playerTier = mercs.playerTier;
-  const playerEntry = {
-    isPlayer: true,
-    id: '__player__',
-    shortName: 'You',
-    title: game.titles?.strongest()?.name ?? 'Outlaw Misthios',
-    name: 'You',
-    tier: playerTier,
-    lv: game.progress?.level ?? 1,
-    look: game.character ?? {},
-    armor: game.armor?.slots?.map((s) => (s && ITEMS[s.id]?.color) ?? null) ?? [],
-    weapon: game.held?.id ?? 'iron_sword',
-    rarityColor: '#f2c94c',
-  };
+  const playerEntry = buildPlayerFigureDescriptor(game);
 
   let playerPlaced = false;
   for (let tier = 9; tier >= 1; tier--) {
@@ -499,8 +734,28 @@ export function openBounty(game, onChanged = null) {
   let selectedId = initialPages[pageIndex]?.slots.find((s) => activeIdSet0.has(s.id))?.id
     ?? initialPages[pageIndex]?.slots[0]?.id
     ?? null;
+  const yawById = new Map();
+  const spinById = new Map();
+  let activeTurntable = null;
+  let rafId = 0;
+  let suppressNextClick = false;
+  let gridObserver = null;
+  const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+  const stopAnim = () => {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    if (gridObserver) {
+      gridObserver.disconnect();
+      gridObserver = null;
+    }
+  };
 
   const dialog = windowed('bounty odyssey-merc-menu', (redraw, close) => {
+    stopAnim();
+    activeTurntable = null;
     const law = game.law;
     const mercs = game.mercenaries;
     const bounty = law.bountyLevel;
@@ -526,7 +781,7 @@ export function openBounty(game, onChanged = null) {
     titleBox.append(titleRow);
 
     const modeTabs = el('div', 'od-mode-tabs');
-    for (const [mId, mLbl] of [['stage', '⚔ Odyssey Ladder'], ['grid', `☰ All ${mercs.roster.length} Roster`]]) {
+    for (const [mId, mLbl] of [['stage', '⚔ Odyssey Ladder'], ['grid', `☰ All ${mercs.roster.length} Roster`], ['stories', '🏰 Mercenary Stories & Fortresses']]) {
       const btn = el('button', 'od-tab-btn' + (viewMode === mId ? ' on' : ''), mLbl);
       btn.type = 'button';
       btn.addEventListener('click', () => {
@@ -649,10 +904,53 @@ export function openBounty(game, onChanged = null) {
         }
         card.append(headBox);
 
-        // Full-body standing voxel figure canvas (shrouded silhouette when fogged!)
+        // Full-body standing 3D voxel PlayerModel figure canvas (shrouded 3D silhouette when fogged!)
         const figWrap = el('div', 'od-fig-wrap');
-        figWrap.append(renderFigureCanvas(h, revealed, { hunting: isHunting, defeated: isDefeated }));
+        const initialYaw = yawById.get(slot.id) ?? DEFAULT_FIGURE_YAW;
+        const figFlags = { hunting: isHunting, defeated: isDefeated };
+        const figCanvas = renderFigureCanvas(h, revealed, figFlags, { yaw: initialYaw });
+        figWrap.append(figCanvas);
+        if (isSelected) figWrap.append(el('span', 'od-turn-hint', '⟲ Drag 360°'));
         card.append(figWrap);
+
+        // Interactive 360° drag-to-rotate turntable per slot
+        let dragging = false;
+        let moved = false;
+        let startX = 0;
+        let lastX = 0;
+        figCanvas.addEventListener('pointerdown', (e) => {
+          dragging = true;
+          moved = false;
+          startX = lastX = e.clientX;
+          spinById.set(slot.id, 0);
+          activeTurntable = { id: slot.id, canvas: figCanvas, entry: h, revealed, flags: figFlags, dragging: true };
+          figCanvas.setPointerCapture?.(e.pointerId);
+        });
+        figCanvas.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          if (Math.abs(e.clientX - startX) > 4) moved = true;
+          const spin = (e.clientX - lastX) * 0.015;
+          const nextYaw = (yawById.get(slot.id) ?? DEFAULT_FIGURE_YAW) + spin;
+          yawById.set(slot.id, nextYaw);
+          spinById.set(slot.id, spin);
+          lastX = e.clientX;
+          renderFigureToCanvas(figCanvas, h, revealed, figFlags, { yaw: nextYaw, time: performance.now() / 1000 });
+        });
+        const endDrag = () => {
+          if (!dragging) return;
+          dragging = false;
+          if (activeTurntable?.id === slot.id) activeTurntable.dragging = false;
+          if (moved) {
+            suppressNextClick = true;
+            setTimeout(() => { suppressNextClick = false; }, 0);
+          }
+        };
+        figCanvas.addEventListener('pointerup', endDrag);
+        figCanvas.addEventListener('pointercancel', endDrag);
+
+        if (isSelected) {
+          activeTurntable = { id: slot.id, canvas: figCanvas, entry: h, revealed, flags: figFlags, dragging: false };
+        }
 
         // Clean dedicated footer badge BELOW boots (zero overlap!)
         const slotFoot = el('div', 'od-slot-foot');
@@ -665,6 +963,10 @@ export function openBounty(game, onChanged = null) {
         card.append(slotFoot);
 
         card.addEventListener('click', () => {
+          if (suppressNextClick) {
+            suppressNextClick = false;
+            return;
+          }
           selectedId = slot.id;
           redraw();
         });
@@ -733,9 +1035,12 @@ export function openBounty(game, onChanged = null) {
         const colRight = el('div', 'od-insp-col side');
 
         if (selSlot.isPlayer) {
+          const weaponName = selSlot.weapon ? (ITEMS[selSlot.weapon]?.name ?? selSlot.weapon) : 'Unarmed';
+          const playerStrip = buildDossierVisualStrip(selSlot);
           colLeft.append(
-            el('h2', '', `You — Tier ${mercs.playerTier} Mercenary (Lv ${selSlot.lv})`),
-            el('p', 'bh-meta', `Equipped Title: « ${selSlot.title} » · Unique Hunters Defeated: ${mercs.defeated.size}/100 · Guild Enforcers Defeated: ${mercs.guildKills}`),
+            el('h2', '', `You (${selSlot.characterName}) — Tier ${mercs.playerTier} Mercenary (Lv ${selSlot.lv})`),
+            el('p', 'bh-meta', `Equipped Title: « ${selSlot.title} » · Armed: ${weaponName} · Defeated: ${mercs.defeated.size}/100 · Guild Kills: ${mercs.guildKills}`),
+            ...(playerStrip ? [playerStrip] : []),
             el('small', '', 'Defeat higher-tier Mercenaries and Adventurers\' Guild Enforcers to climb all the way to Tier 1.')
           );
           const vBox = el('div', 'od-story-box');
@@ -791,9 +1096,11 @@ export function openBounty(game, onChanged = null) {
             const dropPreview = rollHunterLoot(h, 1, !mercs.defeated.has(h.id))
               .map((d) => `${d.count} ${d.name}`)
               .join(', ');
+            const hunterStrip = buildDossierVisualStrip(h);
             colLeft.append(
               headLine,
               el('small', 'bh-gear', `🛡 ${h.armorName} · ⚔ ${weaponName} · ${arch.label} · Reward: ${big(stats.coins)} coins, ${big(stats.xp)} XP`),
+              ...(hunterStrip ? [hunterStrip] : []),
               el('small', 'bh-drops', `🎁 Guaranteed Drops: ${dropPreview}`),
               el('p', 'bh-cry', `"${h.cry}" — ${h.bio}`)
             );
@@ -947,6 +1254,20 @@ export function openBounty(game, onChanged = null) {
           );
         });
 
+        if (gridObserver) {
+          gridObserver.disconnect();
+          gridObserver = null;
+        }
+        const pendingThumbs = [];
+        const paintThumb = (canvas, entry, known, flags) => {
+          if (canvas.dataset.rendered) return;
+          canvas.dataset.rendered = '1';
+          if (!renderFigureToCanvas(canvas, entry, known, flags)) {
+            const fallback = renderFigureCanvas(entry, known, flags, { width: 96, height: 144, className: 'od-grid-thumb' });
+            canvas.getContext?.('2d')?.drawImage(fallback, 0, 0, canvas.width, canvas.height);
+          }
+        };
+
         const cards = [];
         for (const h of filtered) {
           const known = mercs.isDiscovered(h.id);
@@ -956,12 +1277,18 @@ export function openBounty(game, onChanged = null) {
           const str = STRENGTHS[h.strength];
           const wk = WEAKNESSES[h.weakness];
           const row = el('div', `bounty-ladder-card ${h.faction}${isDefeated ? ' defeated' : ''}${isHunting ? ' hunting' : ''}${!known ? ' unknown fogged' : ''}`);
+          const wrap = el('div', 'od-grid-card-wrap');
+          const thumb = document.createElement('canvas');
+          thumb.width = 96;
+          thumb.height = 144;
+          thumb.className = 'od-grid-thumb';
+          const infoCol = el('div', 'od-grid-card-info');
           const badge = el('span', `bh-badge ${h.faction}`, h.faction === 'guild' ? `Guild ${h.guildRank}` : `Tier ${h.tier}`);
           const status = isHunting ? 'HUNTING' : isDefeated ? 'Defeated ✓' : known ? 'Discovered' : 'Fog of War';
           const headRow = el('div', 'bh-top');
           headRow.append(badge, el('span', 'bh-status', status));
           if (!known) {
-            row.append(
+            infoCol.append(
               headRow,
               el('b', '', `Undiscovered ${h.faction === 'guild' ? 'Guild Enforcer' : 'Mercenary'} #${h.ladderIndex}`),
               el('small', '', h.storyLink ? `📖 ${h.storyLink.clue}` : `Shrouded in fog · Encounter in the realm or raise your bounty to reveal`)
@@ -970,7 +1297,7 @@ export function openBounty(game, onChanged = null) {
             const titleLine = el('div', 'bh-ladder-title', `« ${h.title} »`);
             if (h.rarityColor) titleLine.style.color = h.rarityColor;
             const skNames = (h.skills ?? []).map((sid) => HUNTER_SKILLS[sid] ? `${HUNTER_SKILLS[sid].icon} ${HUNTER_SKILLS[sid].name}` : sid).join(' · ');
-            row.append(
+            infoCol.append(
               headRow,
               titleLine,
               el('b', '', `${h.shortName} · ${arch.label}`),
@@ -978,12 +1305,35 @@ export function openBounty(game, onChanged = null) {
               el('small', 'bh-ladder-skills', skNames),
               el('small', '', `${str?.label ?? ''} · ${wk?.label ?? ''}`)
             );
-            if (h.storyLink) row.append(el('small', 'od-story-mini', `📖 ${h.storyLink.chapter} (${h.storyLink.targetName})`));
+            if (h.storyLink) infoCol.append(el('small', 'od-story-mini', `📖 ${h.storyLink.chapter} (${h.storyLink.targetName})`));
           }
+          wrap.append(thumb, infoCol);
+          row.append(wrap);
+          pendingThumbs.push({ thumb, h, known, flags: { hunting: isHunting, defeated: isDefeated } });
           cards.push(row);
         }
         if (!cards.length) cards.push(el('p', 'rest', 'No mercenaries match that filter.'));
         ladderGrid.replaceChildren(...cards);
+
+        if (typeof IntersectionObserver !== 'undefined') {
+          const byCanvas = new WeakMap();
+          gridObserver = new IntersectionObserver((entries) => {
+            for (const item of entries) {
+              if (!item.isIntersecting) continue;
+              const job = byCanvas.get(item.target);
+              if (job) paintThumb(job.thumb, job.h, job.known, job.flags);
+              gridObserver?.unobserve(item.target);
+            }
+          }, { root: ladderGrid, rootMargin: '120px' });
+          for (const job of pendingThumbs) {
+            byCanvas.set(job.thumb, job);
+            gridObserver.observe(job.thumb);
+          }
+        } else {
+          for (const job of pendingThumbs.slice(0, 15)) {
+            paintThumb(job.thumb, job.h, job.known, job.flags);
+          }
+        }
       };
 
       search.addEventListener('input', () => {
@@ -996,9 +1346,140 @@ export function openBounty(game, onChanged = null) {
       main.append(gridWrap);
     }
 
+    // ---- VIEW 3: Mercenary Story Quests (36) & Continental Fortress Raids (48) ----
+    if (viewMode === 'stories') {
+      const ws = game.worldStory;
+      const gridWrap = el('div', 'od-grid-view');
+      const sec = el('section', 'bounty-section od-ladder-full');
+      const totalForts = game.gen?.fortresses?.size ?? 48;
+      const mercQuests = ws ? ws.quests.filter((q) => q.isMerc) : [];
+      const mercDone = ws ? mercQuests.filter((q) => ws.completed.has(q.id)).length : 0;
+      const ladderHead = el('div', 'bounty-ladder-head');
+      ladderHead.append(el('h2', '', `Mercenary Sagas (${mercDone}/${mercQuests.length}) & Fortress Raids (${ws?.liberated?.size ?? 0}/${totalForts})`));
+      sec.append(ladderHead);
+
+      if (ws) {
+        const subTabs = el('div', 'bounty-tabs');
+        for (const [id, label] of [
+          ['all', 'Mercenary Saga Quests (36)'],
+          ['fortresses', `Continental Fortresses (${totalForts})`],
+        ]) {
+          const b = el('button', 'qpill' + ((filter === id || (id === 'all' && filter !== 'fortresses')) ? ' on' : ''), label);
+          b.type = 'button';
+          b.addEventListener('click', () => {
+            filter = id;
+            redraw();
+          });
+          subTabs.append(b);
+        }
+        sec.append(subTabs);
+
+        const listGrid = el('div', 'bounty-ladder-grid');
+        if (filter === 'fortresses') {
+          const forts = [...(game.gen?.fortresses?.values() ?? [])].sort((a, b) => a.level - b.level);
+          for (const f of forts) {
+            const done = ws.liberated.has(f.key);
+            const cap = mercs.roster[f.captainIdx % mercs.roster.length];
+            const dist = Math.round(Math.hypot(f.x - game.player.x, f.z - game.player.z));
+            const dir = bearingText(game.player.x, game.player.z, f.x, f.z);
+            const row = el('div', 'bounty-place-row');
+            const info = el('div', 'bounty-place-info');
+            info.append(
+              el('b', '', `${done ? '✓ ' : '🏰 '}${f.name} · ${f.tierLabel} (Lv ${f.level})`),
+              el('small', '', `Commander: ${cap?.name ?? 'Warlord'} · ${big(dist)} m ${dir} · ${f.raiders} Raiders + Captain`)
+            );
+            const act = el('button', 'od-ransom-btn' + (done ? '' : ' ready'), done ? 'Liberated ✓' : 'Locate Fortress');
+            act.type = 'button';
+            act.addEventListener('click', () => {
+              const linked = ws.quests.find((q) => q.fortressKey === f.key && !ws.claimed.has(q.id));
+              if (linked) ws.track(linked.id);
+              close();
+              game.emit('survey', {
+                x: f.x + 0.5,
+                z: f.z + 0.5,
+                name: `🏰 ${f.name}`,
+                distance: dist,
+                way: bearing(game.player.x, game.player.z, f.x + 0.5, f.z + 0.5),
+                color: f.color,
+                note: `${f.tierLabel} (Lv ${f.level}) — Defeat ${cap?.shortName ?? 'Warlord'} & garrison, then claim the War Banner.`,
+              });
+            });
+            row.append(info, act);
+            listGrid.append(row);
+          }
+        } else {
+          for (const q of mercQuests) {
+            const isComp = ws.completed.has(q.id);
+            const isClaimed = ws.claimed.has(q.id);
+            const dist = Math.round(Math.hypot(q.x - game.player.x, q.z - game.player.z));
+            const dir = bearingText(game.player.x, game.player.z, q.x, q.z);
+            const row = el('div', 'bounty-place-row');
+            const info = el('div', 'bounty-place-info');
+            info.append(
+              el('b', '', `${isClaimed ? '✓ ' : isComp ? '★ ' : '⚔ '}${q.title} · Lv ${q.level}`),
+              el('small', '', `${q.arcName} · ${big(dist)} m ${dir}`),
+              el('small', '', `${q.text} — ${q.hesperLink}`)
+            );
+            const act = el('button', 'od-ransom-btn' + (isClaimed ? '' : ' ready'), isClaimed ? 'Claimed ✓' : isComp ? '★ Claim Reward' : 'Track & Raid');
+            act.type = 'button';
+            act.disabled = isClaimed;
+            act.addEventListener('click', () => {
+              if (isComp && !isClaimed) {
+                ws.claim(q.id);
+                onChanged?.();
+                redraw();
+              } else {
+                ws.track(q.id);
+                close();
+                game.emit('showguide', { quest: { id: 'worldstory:tracked' }, follow: true });
+              }
+            });
+            row.append(info, act);
+            listGrid.append(row);
+          }
+        }
+        sec.append(listGrid);
+      }
+      gridWrap.append(sec);
+      main.append(gridWrap);
+    }
+
     out.push(main);
     return out;
   });
+
+  // Smooth turntable inertia & idle breathing for the active 3D stage slot (single shared WebGL context)
+  let lastFrameMs = typeof performance !== 'undefined' ? performance.now() : 0;
+  let lastDrawMs = 0;
+  const tickTurntable = (now) => {
+    if (!dialog.isConnected || !dialog.open) {
+      rafId = 0;
+      return;
+    }
+    rafId = requestAnimationFrame(tickTurntable);
+    if (viewMode !== 'stage' || !activeTurntable) return;
+    const dt = Math.min(0.05, Math.max(0, (now - lastFrameMs) / 1000));
+    lastFrameMs = now;
+    const t = activeTurntable;
+    let spin = spinById.get(t.id) ?? 0;
+    const spinning = !t.dragging && Math.abs(spin) > 0.0005;
+    if (spinning) {
+      const nextYaw = (yawById.get(t.id) ?? DEFAULT_FIGURE_YAW) + spin;
+      yawById.set(t.id, nextYaw);
+      spin *= Math.exp(-dt * 5.5);
+      spinById.set(t.id, Math.abs(spin) > 0.0005 ? spin : 0);
+    }
+    const animateIdle = !reducedMotion && (t.revealed || t.entry.isPlayer);
+    if (!spinning && !animateIdle) return;
+    if (!spinning && now - lastDrawMs < 33) return;
+    lastDrawMs = now;
+    const yaw = yawById.get(t.id) ?? DEFAULT_FIGURE_YAW;
+    renderFigureToCanvas(t.canvas, t.entry, t.revealed, t.flags, { yaw, time: now / 1000 });
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    rafId = requestAnimationFrame(tickTurntable);
+  }
+  dialog.addEventListener('close', stopAnim);
 
   // Left/Right arrow keyboard navigation on the AC Odyssey Stage!
   dialog.addEventListener('keydown', (e) => {

@@ -39,6 +39,157 @@ export const heldGripKind = (def) => (
           : false
 );
 
+/**
+ * Resolves the third-person grip, scale, hand offset, resting rotation, and ready-arm poise for
+ * an equipped item in `PlayerModel`.
+ *
+ * How: Classifies the item using `isTool` (`'bow'`, `'staff'`, `'arrow'`, `true`, or `false`)
+ * combined with the weapon's id and `ITEMS[id]` metadata (crossbows, grimoires, polearms,
+ * greatswords, heavy warhammers/greataxes, daggers, swords, and tools).
+ * Why: Previously every melee weapon shared a single tiny `0.6` target scale and stiff downward
+ * arm angle, shrinking greatswords, mauls, and spears into toy-sized props that clipped the leg.
+ * Benefits: Gives every weapon archetype realistic proportions, clean fist grip alignment,
+ * non-clipping outward clearance, and an expressive combat-ready stance in third person.
+ *
+ * @param {string|null} id - Item identifier from `ITEMS`.
+ * @param {'bow'|'staff'|'arrow'|boolean} isTool - Grip profile returned by `heldGripKind()`.
+ * @returns {object} Normalized grip configuration (`style`, `targetSize`, `gripFraction`, `pos`, `rot`, `readyArmX`, `readyArmZ`).
+ */
+export function thirdPersonGripProfile(id, isTool) {
+  if (isTool === 'bow') {
+    const isCrossbow = id === 'crossbow' || id === 'arbalest' || id === 'dreadvault_crossbow';
+    if (isCrossbow) {
+      return {
+        style: 'crossbow',
+        targetSize: id === 'arbalest' || id === 'dreadvault_crossbow' ? 1.02 : 0.9,
+        gripFraction: 0.5,
+        pos: [0.02, -0.44, 0.08],
+        rot: [0, -Math.PI / 2, 0],
+        readyArmX: -0.58,
+        readyArmZ: 0.12,
+      };
+    }
+    return {
+      style: 'bow',
+      targetSize: 1.18,
+      gripFraction: 0.5,
+      pos: [0.02, -0.44, 0.06],
+      rot: [0, -Math.PI / 2, 0],
+      readyArmX: -0.34,
+      readyArmZ: 0.14,
+    };
+  }
+  if (isTool === 'staff') {
+    if (id === 'cinder_grimoire') {
+      return {
+        style: 'grimoire',
+        targetSize: 0.62,
+        gripFraction: 0.38,
+        pos: [0.02, -0.44, 0.08],
+        rot: [0.85, -0.35, 0],
+        readyArmX: -0.62,
+        readyArmZ: 0.14,
+      };
+    }
+    return {
+      style: 'staff',
+      targetSize: 1.42,
+      gripFraction: 0.42,
+      pos: [0.02, -0.43, 0.06],
+      rot: [0.28, 0, -0.05],
+      readyArmX: -0.38,
+      readyArmZ: 0.15,
+    };
+  }
+  if (isTool === 'arrow') {
+    return {
+      style: 'arrow',
+      targetSize: 0.82,
+      gripFraction: 0.38,
+      pos: [0.01, -0.43, 0.05],
+      rot: [1.18, 0, 0],
+      readyArmX: -0.32,
+      readyArmZ: 0.12,
+    };
+  }
+  if (isTool) {
+    const key = id ?? '';
+    if (/(?:spear|lance|halberd|glaive|trident|pike|scythe)/.test(key)) {
+      return {
+        style: 'polearm',
+        targetSize: 1.44,
+        gripFraction: 0.28,
+        pos: [0.03, -0.44, 0.06],
+        rot: [0.68, -Math.PI / 2, 0.04],
+        readyArmX: -0.42,
+        readyArmZ: 0.16,
+      };
+    }
+    if (/(?:greatsword|claymore|executioner|cleaver|titanblade|eclipse_edge|reaver)/.test(key)) {
+      return {
+        style: 'greatsword',
+        targetSize: 1.28,
+        gripFraction: 0.15,
+        pos: [0.03, -0.44, 0.06],
+        rot: [0.85, -Math.PI / 2, 0.08],
+        readyArmX: -0.52,
+        readyArmZ: 0.18,
+      };
+    }
+    if (/(?:warhammer|maul|crusher|greataxe|battleaxe|world_feller|vein_breaker)/.test(key)) {
+      return {
+        style: 'heavy',
+        targetSize: 1.12,
+        gripFraction: 0.18,
+        pos: [0.03, -0.44, 0.06],
+        rot: [0.88, -Math.PI / 2, 0.06],
+        readyArmX: -0.52,
+        readyArmZ: 0.18,
+      };
+    }
+    if (/dagger/.test(key)) {
+      return {
+        style: 'dagger',
+        targetSize: 0.72,
+        gripFraction: 0.18,
+        pos: [0.02, -0.44, 0.05],
+        rot: [1.05, -Math.PI / 2, 0.04],
+        readyArmX: -0.4,
+        readyArmZ: 0.14,
+      };
+    }
+    if (/(?:sword|rapier|emberblade|fang)/.test(key)) {
+      return {
+        style: 'sword',
+        targetSize: 0.98,
+        gripFraction: 0.16,
+        pos: [0.02, -0.44, 0.06],
+        rot: [0.9, -Math.PI / 2, 0.06],
+        readyArmX: -0.46,
+        readyArmZ: 0.16,
+      };
+    }
+    return {
+      style: 'tool',
+      targetSize: 0.86,
+      gripFraction: 0.16,
+      pos: [0.02, -0.44, 0.05],
+      rot: [0.95, -Math.PI / 2, 0.04],
+      readyArmX: -0.38,
+      readyArmZ: 0.14,
+    };
+  }
+  return {
+    style: 'item',
+    targetSize: 0.6,
+    gripFraction: 0,
+    pos: [0, -0.56, 0.2],
+    rot: [0, -Math.PI / 4, 0],
+    readyArmX: 0,
+    readyArmZ: 0,
+  };
+}
+
 const HALO_GOLD = 0xffcf4a, EX_TRIM = 0xfff3c4; // as on the EX set's icons (render/armour-models.js)
 import { RANK_ARMOR } from '../game/villagers.js';
 import { RANKS } from '../game/garrison.js';
@@ -50,6 +201,7 @@ const mix = (a, b, k) => {
   return ch(16) | ch(8) | ch(0);
 };
 const AURA_MOTES = 12;
+const PRESENCE_MOTES = 10;
 const EAT_TIME = 1.1, EAT_BITES = 4;
 // seconds: tipping the can over the soil, filling it at the water, and filling the flask then drinking
 export const POUR_TIME = 1.0, FILL_TIME = 1.6, FLASK_FILL_TIME = 2.0;
@@ -199,39 +351,39 @@ export class PlayerModel {
       limbPivot.add(mesh);
       return mesh;
     };
-    const collar = outfitPart(part(0.55, 0.09, 0.38, shirt, 0, 1.01, 0), 'secondaryLight');
-    const highCollar = outfitPart(part(0.58, 0.2, 0.4, shirt, 0, 1.08, -0.01), 'secondaryLight');
-    const ruff = outfitPart(part(0.7, 0.13, 0.52, shirt, 0, 1.04, 0), 'secondaryLight');
-    const panel = outfitPart(part(0.34, 0.4, 0.04, shirt, 0, 0.78, 0.185), 'secondary');
-    const vestL = outfitPart(part(0.2, 0.48, 0.04, shirt, -0.14, 0.76, 0.185), 'primaryDark');
-    const vestR = outfitPart(part(0.2, 0.48, 0.04, shirt, 0.14, 0.76, 0.185), 'primaryDark');
-    const sash = tilt(outfitPart(part(0.62, 0.1, 0.04, accent, 0, 0.73, 0.19), 'accentLight'), 0, 0, -0.34);
-    const belt = outfitPart(part(0.56, 0.09, 0.36, accent, 0, 0.57, 0), 'accentDark');
-    const apron = outfitPart(part(0.46, 0.55, 0.04, shirt, 0, 0.57, 0.19), 'secondary');
-    const tailL = outfitPart(part(0.23, 0.5, 0.06, shirt, -0.13, 0.34, -0.18), 'primaryDark');
-    const tailR = outfitPart(part(0.23, 0.5, 0.06, shirt, 0.13, 0.34, -0.18), 'primaryDark');
-    const cape = outfitPart(part(0.58, 0.66, 0.05, shirt, 0, 0.67, -0.22), 'secondary');
+    const collar = outfitPart(part(0.59, 0.095, 0.41, shirt, 0, 1.015, 0), 'secondaryLight');
+    const highCollar = outfitPart(part(0.61, 0.2, 0.43, shirt, 0, 1.08, -0.01), 'secondaryLight');
+    const ruff = outfitPart(part(0.74, 0.13, 0.54, shirt, 0, 1.04, 0), 'secondaryLight');
+    const panel = outfitPart(part(0.34, 0.4, 0.04, shirt, 0, 0.78, 0.205), 'secondary');
+    const vestL = outfitPart(part(0.21, 0.48, 0.045, shirt, -0.14, 0.76, 0.205), 'primaryDark');
+    const vestR = outfitPart(part(0.21, 0.48, 0.045, shirt, 0.14, 0.76, 0.205), 'primaryDark');
+    const sash = tilt(outfitPart(part(0.64, 0.1, 0.045, accent, 0, 0.73, 0.215), 'accentLight'), 0, 0, -0.34);
+    const belt = outfitPart(part(0.59, 0.095, 0.4, accent, 0, 0.57, 0), 'accentDark');
+    const apron = outfitPart(part(0.48, 0.55, 0.045, shirt, 0, 0.57, 0.208), 'secondary');
+    const tailL = outfitPart(part(0.24, 0.5, 0.06, shirt, -0.13, 0.34, -0.205), 'primaryDark');
+    const tailR = outfitPart(part(0.24, 0.5, 0.06, shirt, 0.13, 0.34, -0.205), 'primaryDark');
+    const cape = outfitPart(part(0.6, 0.66, 0.05, shirt, 0, 0.67, -0.235), 'secondary');
     // the cape widens toward its hem, so the figure has a bell shape from behind
-    const capeLow = outfitPart(part(0.8, 0.3, 0.05, shirt, 0, 0.34, -0.25), 'secondaryDark');
-    const shoulderL = outfitPart(part(0.25, 0.14, 0.32, accent, -0.34, 0.98, 0), 'accent');
-    const shoulderR = outfitPart(part(0.25, 0.14, 0.32, accent, 0.34, 0.98, 0), 'accent');
+    const capeLow = outfitPart(part(0.82, 0.3, 0.05, shirt, 0, 0.34, -0.265), 'secondaryDark');
+    const shoulderL = outfitPart(part(0.28, 0.14, 0.36, accent, -0.35, 0.99, 0), 'accent');
+    const shoulderR = outfitPart(part(0.28, 0.14, 0.36, accent, 0.35, 0.99, 0), 'accent');
     // a second, higher tier of shoulder guard
-    const padL = outfitPart(part(0.3, 0.1, 0.38, accent, -0.37, 1.08, 0), 'accentDark');
-    const padR = outfitPart(part(0.3, 0.1, 0.38, accent, 0.37, 1.08, 0), 'accentDark');
+    const padL = outfitPart(part(0.32, 0.1, 0.4, accent, -0.37, 1.09, 0), 'accentDark');
+    const padR = outfitPart(part(0.32, 0.1, 0.4, accent, 0.37, 1.09, 0), 'accentDark');
     // blooms turned on their corners
     const bloomL = tilt(outfitPart(part(0.2, 0.2, 0.2, shirt, -0.4, 1.1, 0.02), 'secondaryLight'), 0.5, 0.8, 0.5);
     const bloomR = tilt(outfitPart(part(0.2, 0.2, 0.2, shirt, 0.4, 1.1, 0.02), 'secondaryLight'), 0.5, 0.8, 0.5);
-    const cuffL = outfitPart(part(0.18, 0.12, 0.25, shirt, -0.34, 0.58, 0), 'secondaryLight');
-    const cuffR = outfitPart(part(0.18, 0.12, 0.25, shirt, 0.34, 0.58, 0), 'secondaryLight');
+    const cuffL = outfitPart(part(0.24, 0.12, 0.305, shirt, -0.34, 0.58, 0), 'secondaryLight');
+    const cuffR = outfitPart(part(0.24, 0.12, 0.305, shirt, 0.34, 0.58, 0), 'secondaryLight');
     // fins flare out from the cuffs
     const finL = tilt(outfitPart(part(0.09, 0.2, 0.32, accent, -0.47, 0.56, 0.02), 'accentLight'), 0, 0, 0.45);
     const finR = tilt(outfitPart(part(0.09, 0.2, 0.32, accent, 0.47, 0.56, 0.02), 'accentLight'), 0, 0, -0.45);
-    const trimL = outfitPart(part(0.05, 0.5, 0.025, accent, -0.24, 0.76, 0.205), 'accentLight');
-    const trimR = outfitPart(part(0.05, 0.5, 0.025, accent, 0.24, 0.76, 0.205), 'accentLight');
-    const ribs = [0.66, 0.76, 0.86].map((y) => outfitPart(part(0.46, 0.04, 0.02, accent, 0, y, 0.205), 'accentLight'));
-    const pocketL = outfitPart(part(0.13, 0.14, 0.035, accent, -0.14, 0.58, 0.205), 'accentDark');
-    const pocketR = outfitPart(part(0.13, 0.14, 0.035, accent, 0.14, 0.58, 0.205), 'accentDark');
-    const brooch = outfitPart(part(0.11, 0.11, 0.07, accent, 0, 0.98, 0.21), 'accentLight');
+    const trimL = outfitPart(part(0.05, 0.5, 0.025, accent, -0.24, 0.76, 0.222), 'accentLight');
+    const trimR = outfitPart(part(0.05, 0.5, 0.025, accent, 0.24, 0.76, 0.222), 'accentLight');
+    const ribs = [0.66, 0.76, 0.86].map((y) => outfitPart(part(0.46, 0.04, 0.02, accent, 0, y, 0.224), 'accentLight'));
+    const pocketL = outfitPart(part(0.13, 0.14, 0.035, accent, -0.14, 0.58, 0.224), 'accentDark');
+    const pocketR = outfitPart(part(0.13, 0.14, 0.035, accent, 0.14, 0.58, 0.224), 'accentDark');
+    const brooch = outfitPart(part(0.11, 0.11, 0.07, accent, 0, 0.98, 0.232), 'accentLight');
     const hood = outfitPart(part(0.56, 0.24, 0.48, shirt, 0, 1.42, -0.04), 'secondaryDark', 'helmet');
     const crown = outfitPart(part(0.5, 0.08, 0.46, accent, 0, 1.49, 0), 'accentLight', 'helmet');
     const spikes = [-0.17, 0, 0.17].map((x, i) => outfitPart(part(0.07, i === 1 ? 0.2 : 0.13, 0.07, accent, x, i === 1 ? 1.62 : 1.585, 0), 'accentLight', 'helmet'));
@@ -249,10 +401,10 @@ export class PlayerModel {
     const petalL = tilt(outfitPart(part(0.16, 0.28, 0.05, shirt, -0.3, 0.42, 0.14), 'secondaryLight'), 0, 0, 0.35);
     const petalR = tilt(outfitPart(part(0.16, 0.28, 0.05, shirt, 0.3, 0.42, 0.14), 'secondaryLight'), 0, 0, -0.35);
     // sleeves ride the arms; a flared skirt rides the legs, so both swing as the character walks
-    const sleeves = [onLimb(this.armL, outfitPart(part(0.21, 0.3, 0.27, shirt, 0, -0.15, 0), 'primaryDark')), onLimb(this.armR, outfitPart(part(0.21, 0.3, 0.27, shirt, 0, -0.15, 0), 'primaryDark'))];
-    const flares = [onLimb(this.legL, outfitPart(part(0.27, 0.2, 0.34, shirt, 0, -0.1, 0), 'primaryDark')), onLimb(this.legR, outfitPart(part(0.27, 0.2, 0.34, shirt, 0, -0.1, 0), 'primaryDark'))];
-    const robes = [onLimb(this.legL, outfitPart(part(0.28, 0.32, 0.36, shirt, 0, -0.16, 0), 'secondaryDark')), onLimb(this.legR, outfitPart(part(0.28, 0.32, 0.36, shirt, 0, -0.16, 0), 'secondaryDark'))];
-    const crystal = outfitPart(part(0.12, 0.2, 0.08, 0xffffff, 0, 0.83, 0.23), 'glow');
+    const sleeves = [onLimb(this.armL, outfitPart(part(0.24, 0.3, 0.3, shirt, 0, -0.15, 0), 'primaryDark')), onLimb(this.armR, outfitPart(part(0.24, 0.3, 0.3, shirt, 0, -0.15, 0), 'primaryDark'))];
+    const flares = [onLimb(this.legL, outfitPart(part(0.28, 0.2, 0.35, shirt, 0, -0.1, 0), 'primaryDark')), onLimb(this.legR, outfitPart(part(0.28, 0.2, 0.35, shirt, 0, -0.1, 0), 'primaryDark'))];
+    const robes = [onLimb(this.legL, outfitPart(part(0.3, 0.32, 0.38, shirt, 0, -0.16, 0), 'secondaryDark')), onLimb(this.legR, outfitPart(part(0.3, 0.32, 0.38, shirt, 0, -0.16, 0), 'secondaryDark'))];
+    const crystal = outfitPart(part(0.13, 0.21, 0.09, 0xffffff, 0, 0.83, 0.245), 'glow');
     crystal.material.emissive.setHex(0xffffff);
     crystal.material.emissiveIntensity = 0.5;
     this.outfitPieces = {
@@ -306,6 +458,44 @@ export class PlayerModel {
     this.auraMotion = 'orbit';
     this.auraTime = 0;
     g.add(this.aura);
+    // Passive Fear / Presence Aura glow (rings, translucent body radiance shell, and rising glowing wisps)
+    this.presenceAura = new THREE.Group();
+    this.presenceAura.visible = false;
+    this.presenceKey = 'none';
+    this.presenceTime = 0;
+    this.presenceIntensity = 0.75;
+    const glowMat = (opacity) => new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    const innerRingGeo = new THREE.RingGeometry(0.60, 0.82, 36);
+    innerRingGeo.rotateX(-Math.PI / 2);
+    this.presenceInnerRing = new THREE.Mesh(innerRingGeo, glowMat(0.55));
+    this.presenceInnerRing.position.y = 0.08;
+    this.presenceInnerRing.renderOrder = 5;
+    const outerRingGeo = new THREE.RingGeometry(0.88, 0.99, 36);
+    outerRingGeo.rotateX(-Math.PI / 2);
+    this.presenceOuterRing = new THREE.Mesh(outerRingGeo, glowMat(0.36));
+    this.presenceOuterRing.position.y = 0.06;
+    this.presenceOuterRing.renderOrder = 5;
+    this.presenceShell = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.62, 1.55, 20, 1, true), glowMat(0.14));
+    this.presenceShell.position.y = 0.9;
+    this.presenceShell.renderOrder = 4;
+    this.presenceMotes = [];
+    const wispGeo = new THREE.OctahedronGeometry(0.065, 0);
+    for (let i = 0; i < PRESENCE_MOTES; i++) {
+      const wisp = new THREE.Mesh(wispGeo, glowMat(0.9));
+      wisp.renderOrder = 6;
+      this.presenceMotes.push(wisp);
+      this.presenceAura.add(wisp);
+    }
+    this.presenceAura.add(this.presenceInnerRing, this.presenceOuterRing, this.presenceShell);
+    g.add(this.presenceAura);
     // the glider's wing, shown overhead while gliding
     this.wing = part(2.2, 0.06, 0.9, 0xf2efe6, 0, 1.95, 0.05);
     this.wing.visible = false;
@@ -356,8 +546,14 @@ export class PlayerModel {
     // Remember every part's own colour so a damage flash can tint it red and fade back.
     this.hurt = 0;
     this.tinted = [];
+    const inAuraGroup = (obj) => {
+      for (let p = obj.parent; p; p = p.parent) {
+        if (p === this.aura || p === this.presenceAura) return true;
+      }
+      return false;
+    };
     g.traverse((o) => {
-      if (!o.isMesh || o.parent === this.aura) return; // the aura keeps its own glow when hurt
+      if (!o.isMesh || inAuraGroup(o)) return; // auras keep their own glow when hurt
       o.userData.base = o.material.color.clone();
       this.tinted.push(o);
     });
@@ -375,14 +571,101 @@ export class PlayerModel {
     this.heldNockCache = new Map();
     this.heldId = null;
     this.heldKind = false;
+    this.heldStyle = 'item';
+    this.heldReadyArmX = 0;
+    this.heldReadyArmZ = 0;
     this.heldRestRot = [0, -Math.PI / 4, 0];
     this.heldCache = new Map();
     this.phase = 0;
     this.swing = 0;
     this.draw = 0; // how far a held bow is drawn, 0 to 1 (third-person aiming pose)
     this.facing = 0;
+    this.swimBlend = 0;
+    this.submergedBlend = 0;
+    this.flyBlend = 0;
+    this.glideBlend = 0;
+    this.prone = 0;
     this.titleSprite = null;
     this.titleKey = null;
+    // Live clothing & rune effect visuals (constructed once so applyLook child counts stay invariant).
+    const fxMat = (color, opacity = 0.72) => new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    this.effectFx = new THREE.Group();
+    this.group.add(this.effectFx);
+    this.waterFxGroup = new THREE.Group();
+    this.waterFxGroup.visible = false;
+    const wRingIn = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.62, 28).rotateX(-Math.PI / 2), fxMat(0x52e3ff, 0.72));
+    wRingIn.position.y = 0.05;
+    wRingIn.renderOrder = 6;
+    const wRingOut = new THREE.Mesh(new THREE.RingGeometry(0.70, 0.84, 28).rotateX(-Math.PI / 2), fxMat(0xb0f3ff, 0.42));
+    wRingOut.position.y = 0.04;
+    wRingOut.renderOrder = 6;
+    this.waterDrops = Array.from({ length: 4 }, () => {
+      const drop = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), fxMat(0x7ef0ff, 0.85));
+      drop.renderOrder = 6;
+      this.waterFxGroup.add(drop);
+      return drop;
+    });
+    this.waterFxGroup.add(wRingIn, wRingOut);
+    this.effectFx.add(this.waterFxGroup);
+
+    this.fireFxGroup = new THREE.Group();
+    this.fireFxGroup.visible = false;
+    const fRing = new THREE.Mesh(new THREE.RingGeometry(0.38, 0.58, 28).rotateX(-Math.PI / 2), fxMat(0xff7728, 0.75));
+    fRing.position.y = 0.07;
+    fRing.renderOrder = 6;
+    this.fireFxGroup.add(fRing);
+    this.fireEmbers = Array.from({ length: 6 }, () => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.07), fxMat(0xffb347, 0.9));
+      m.renderOrder = 6;
+      this.fireFxGroup.add(m);
+      return m;
+    });
+    this.effectFx.add(this.fireFxGroup);
+
+    this.frostFxGroup = new THREE.Group();
+    this.frostFxGroup.visible = false;
+    const shardGeo = new THREE.OctahedronGeometry(0.075, 0);
+    this.frostShards = Array.from({ length: 6 }, () => {
+      const shard = new THREE.Mesh(shardGeo, fxMat(0x9beeff, 0.88));
+      shard.renderOrder = 6;
+      this.frostFxGroup.add(shard);
+      return shard;
+    });
+    this.effectFx.add(this.frostFxGroup);
+
+    this.lightFxGroup = new THREE.Group();
+    this.lightFxGroup.visible = false;
+    const lightCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), fxMat(0xfff6b8, 0.95));
+    const lightHalo = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), fxMat(0xffcf4a, 0.38));
+    this.lightFxGroup.add(lightCore, lightHalo);
+    this.effectFx.add(this.lightFxGroup);
+
+    this.enchantFxGroup = new THREE.Group();
+    this.enchantFxGroup.visible = false;
+    this.enchantRingMat = fxMat(0xffffff, 0.45);
+    this.enchantRing = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.55, 24).rotateX(-Math.PI / 2), this.enchantRingMat);
+    this.enchantRing.position.y = 0.78;
+    this.enchantRing.renderOrder = 6;
+    this.enchantFxGroup.add(this.enchantRing);
+    this.enchantMotes = Array.from({ length: 4 }, () => {
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), fxMat(0xffffff, 0.85));
+      m.renderOrder = 6;
+      this.enchantFxGroup.add(m);
+      return m;
+    });
+    this.effectFx.add(this.enchantFxGroup);
+
+    this.clothingFx = {};
+    this.enchantColor = null;
+    this.effectTime = 0;
     this.applyLook(look ?? DEFAULT_LOOK);
   }
 
@@ -451,6 +734,89 @@ export class PlayerModel {
     }
   }
 
+  /**
+   * Toggles visible 3D world-space visual markers on the character for active clothing and rune effects.
+   *
+   * How: Maps `effects` flags (`waterWalk`, `fireWalk`/`fireResist`, `frostShield`/`chillAura`, `light`)
+   * to the pre-built groups inside `this.effectFx` without mutating torso/limb hierarchy.
+   * Why: Makes gameplay powers like Water Walking, Fire Walking, Permafrost Chill, and Starlight Aura
+   * unmistakably visible directly on the 3D avatar and character sheet previews.
+   * Benefits:
+   * - Zero geometry allocations or mesh additions/removals on equip changes.
+   *
+   * @param {Record<string, number|boolean>} [effects={}] - Aggregated active effects map.
+   */
+  setClothingEffects(effects = {}) {
+    this.clothingFx = effects ?? {};
+    this.waterFxGroup.visible = !!this.clothingFx.waterWalk;
+    this.fireFxGroup.visible = !!(this.clothingFx.fireWalk || (this.clothingFx.fireResist ?? 0) >= 0.5);
+    this.frostFxGroup.visible = !!(this.clothingFx.chillAura || (this.clothingFx.frostShield ?? 0) > 0);
+    this.lightFxGroup.visible = !!this.clothingFx.light;
+    this.updateEffectFx(0, this.effectTime);
+  }
+
+  /**
+   * Tints and toggles the enchanted chest sigil ring and orbiting rune motes around the character.
+   *
+   * @param {number|null} [color=null] - Hex color (`0xRRGGBB`) of the active wearable enchantment, or `null`.
+   */
+  setEnchantGlow(color = null) {
+    this.enchantColor = Number.isFinite(color) ? color : null;
+    this.enchantFxGroup.visible = this.enchantColor !== null;
+    if (this.enchantColor === null) return;
+    this.enchantRingMat.color.setHex(this.enchantColor);
+    for (const m of this.enchantMotes) m.material.color.setHex(this.enchantColor);
+    this.updateEffectFx(0, this.effectTime);
+  }
+
+  /**
+   * Animates water-walk rings, rising embers, frost shards, starlight orb, and enchantment sigils.
+   *
+   * @param {number} dt - Frame delta seconds.
+   * @param {number} [clock=0] - Elapsed time seconds.
+   */
+  updateEffectFx(dt, clock = 0) {
+    this.effectTime += dt;
+    const t = clock || this.effectTime;
+    if (this.waterFxGroup.visible) {
+      const pulse = 1 + Math.sin(t * 4.2) * 0.08;
+      this.waterFxGroup.children[4].scale.setScalar(pulse);
+      this.waterFxGroup.children[5].scale.setScalar(1 + Math.cos(t * 4.2) * 0.1);
+      this.waterDrops.forEach((d, i) => {
+        const a = t * 2.4 + (i * Math.PI) / 2;
+        d.position.set(Math.cos(a) * 0.52, 0.11 + Math.abs(Math.sin(t * 3 + i)) * 0.1, Math.sin(a) * 0.52);
+        d.rotation.y = a;
+      });
+    }
+    if (this.fireFxGroup.visible) {
+      this.fireEmbers.forEach((m, i) => {
+        const phase = (t * 0.9 + i / this.fireEmbers.length) % 1;
+        const a = t * 2.1 + i * 1.1;
+        m.position.set(Math.cos(a) * 0.46, 0.08 + phase * 0.9, Math.sin(a) * 0.46);
+        m.scale.setScalar(0.5 + Math.sin(phase * Math.PI) * 0.7);
+      });
+    }
+    if (this.frostFxGroup.visible) {
+      this.frostShards.forEach((s, i) => {
+        const a = t * 1.6 + (i * Math.PI * 2) / this.frostShards.length;
+        s.position.set(Math.cos(a) * 0.55, 0.85 + Math.sin(t * 2.2 + i) * 0.28, Math.sin(a) * 0.55);
+        s.rotation.set(t + i, a, t * 0.8);
+      });
+    }
+    if (this.lightFxGroup.visible) {
+      this.lightFxGroup.position.set(0.45, 1.58 + Math.sin(t * 2.8) * 0.1, 0.16);
+      this.lightFxGroup.rotation.y = t * 1.9;
+    }
+    if (this.enchantFxGroup.visible) {
+      this.enchantRing.rotation.z = t * 0.9;
+      this.enchantMotes.forEach((m, i) => {
+        const a = -t * 2.2 + (i * Math.PI) / 2;
+        m.position.set(Math.cos(a) * 0.5, 0.78 + Math.sin(t * 3 + i) * 0.14, Math.sin(a) * 0.5);
+        m.rotation.y = a;
+      });
+    }
+  }
+
   // Show the aura of a full armor set (an id from game/sets.js), or none for null.
   setAura(setId) {
     const set = SETS[setId];
@@ -483,6 +849,81 @@ export class PlayerModel {
       const fade = this.auraMotion === 'rise' || this.auraMotion === 'snow' ? Math.sin(phase * Math.PI) : 1;
       mote.scale.setScalar(0.4 + 0.9 * fade);
     });
+  }
+
+  /**
+   * Updates the passive Presence / Fear Aura glow on the player character.
+   *
+   * How: Reads the pure descriptor from `game.fear.auraVisual()` (`{ active, tier, color, accent, intensity }`),
+   * caches the state key so material recoloring only happens on tier/color transitions, and shows/hides
+   * the glowing foot rings, translucent body radiance shell, and rising diamond wisps.
+   * Why: Gives players immediate, unmistakable visual feedback on their character when the passive
+   * Fear Aura awakens or upgrades via Rare-repelling Titles, Armor Sets, or Skills.
+   * Benefits:
+   * - Zero per-frame allocations; dirty-key check avoids redundant uniform/material updates.
+   * - Visually separates normal awakened aura from Rare-repelling and Sovereign aura tiers.
+   *
+   * @param {{ active?: boolean, tier?: string, color?: number, accent?: number, intensity?: number }|null} visual
+   * @returns {void}
+   */
+  setPresenceAura(visual) {
+    const key = visual?.active ? `${visual.tier}:${visual.color}:${visual.accent}:${visual.intensity}` : 'none';
+    if (key === this.presenceKey) return;
+    this.presenceKey = key;
+    this.presenceAura.visible = !!visual?.active;
+    if (!visual?.active) return;
+    const primary = visual.color ?? 0x7fd8ff;
+    const accent = visual.accent ?? 0xffffff;
+    this.presenceIntensity = visual.intensity ?? 0.75;
+    this.presenceInnerRing.material.color.setHex(primary);
+    this.presenceOuterRing.material.color.setHex(accent);
+    this.presenceShell.material.color.setHex(primary);
+    this.presenceMotes.forEach((wisp, i) => {
+      wisp.material.color.setHex(i % 2 === 0 ? primary : accent);
+    });
+    this.movePresenceAura(0);
+  }
+
+  /**
+   * Animates the glowing Presence Aura rings, body radiance shell, and spiraling rising wisps.
+   *
+   * How: Advances `this.presenceTime`, pulses shell opacity and ring scale smoothly, counter-rotates
+   * the inner/outer ground rings, and lifts the diamond wisps in a double helix around the body.
+   * Why: Makes the passive Fear / Rare-repel aura feel alive and clearly visible on the character.
+   * Benefits:
+   * - Smooth 60fps animation with zero allocations.
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   * @returns {void}
+   */
+  movePresenceAura(dt) {
+    if (!this.presenceAura.visible) return;
+    this.presenceTime += dt;
+    const t = this.presenceTime;
+    const kInt = this.presenceIntensity;
+    const pulse = Math.sin(t * 3.2);
+    this.presenceInnerRing.rotation.y = t * 0.75;
+    this.presenceInnerRing.scale.setScalar(1 + pulse * 0.05);
+    this.presenceInnerRing.material.opacity = Math.min(0.85, (0.46 + 0.14 * pulse) * kInt);
+    this.presenceOuterRing.rotation.y = -t * 0.55;
+    this.presenceOuterRing.scale.setScalar(1 - pulse * 0.04);
+    this.presenceOuterRing.material.opacity = Math.min(0.65, (0.30 + 0.10 * -pulse) * kInt);
+    this.presenceShell.scale.set(1 + pulse * 0.035, 1, 1 + pulse * 0.035);
+    this.presenceShell.material.opacity = Math.min(0.28, (0.12 + 0.05 * pulse) * kInt);
+    const n = this.presenceMotes.length;
+    for (let i = 0; i < n; i++) {
+      const wisp = this.presenceMotes[i];
+      const frac = i / n;
+      const phase = (t * 0.55 + frac) % 1;
+      const angle = t * 1.45 + frac * Math.PI * 2;
+      const radius = 0.62 + 0.10 * Math.sin(t * 2.2 + i);
+      const y = 0.14 + phase * 1.78;
+      wisp.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+      wisp.rotation.y = angle * 1.5;
+      wisp.rotation.x = t * 2 + i;
+      const fade = Math.sin(phase * Math.PI);
+      wisp.scale.setScalar((0.55 + 0.65 * fade) * Math.min(1.25, 0.8 + kInt * 0.3));
+    }
   }
 
   startSwing() { this.swing = 1; }
@@ -822,15 +1263,14 @@ export class PlayerModel {
   /**
    * Equips and positions an item in the character's right hand for third-person rendering.
    *
-   * How: Classifies the grip (`'bow'`, `'staff'`, `'arrow'`, `true` for melee tools/weapons, or
-   * `false` for palm-carried items), caches a normalized, grip-pivoted geometry per `(id, kind)`,
-   * and applies category-specific scale, hand offset, and resting rotation (`this.heldRestRot`).
-   * Single-arrow models (`singleArrow`) are substituted for arrow stacks so the character grips
-   * one clean arrow shaft instead of a flat three-arrow icon bundle.
-   * Why: Staves and arrows previously fell through to the palm-item branch (tiny, dangling below
-   * the hand), and bows faced sideways (`+x`) instead of forward (`+z`).
-   * Benefits: Heroic upright staff holding, realistic forward-pointed arrow grip, properly oriented
-   * bows/crossbows, and zero per-frame allocations via geometry caching.
+   * How: Resolves an archetype-specific profile via `thirdPersonGripProfile(id, isTool)`, caches a
+   * normalized, grip-pivoted geometry per `(id, tag, style)`, aligns upright crossbows (`dreadvault_crossbow`)
+   * along the forward `+x` stock axis, substitutes `singleArrow` for arrow bundles, and applies
+   * archetype-tailored scale, fist offset, resting rotation (`heldRestRot`), and ready-arm angles.
+   * Why: Previously all melee weapons shared a tiny `0.6 * 1.25` scale and stiff vertical grip,
+   * making greatswords, mauls, and spears look small and clip into the torso/legs.
+   * Benefits: Distinct heroic proportions for swords, greatswords, heavy mauls/axes, polearms,
+   * daggers, staves, grimoires, bows, and crossbows with zero per-frame allocations.
    *
    * @param {string|null} id - Item identifier from `ITEMS`, or `null` to clear the hand.
    * @param {'bow'|'staff'|'arrow'|boolean} [isTool=false] - Grip profile from `heldGripKind()`.
@@ -846,30 +1286,46 @@ export class PlayerModel {
     this.heldIsArrow = isTool === 'arrow';
     this.held.visible = !!id;
     if (!this.heldIsBow) this.heldNock.visible = false;
-    if (!id) return;
+    if (!id) {
+      this.heldStyle = 'item';
+      this.heldReadyArmX = 0;
+      this.heldReadyArmZ = 0;
+      return;
+    }
+    const profile = thirdPersonGripProfile(id, isTool);
+    this.heldStyle = profile.style;
+    this.heldReadyArmX = profile.readyArmX;
+    this.heldReadyArmZ = profile.readyArmZ;
     const tag = this.heldIsBow ? 'bow' : this.heldIsStaff ? 'staff' : this.heldIsArrow ? 'arrow' : isTool ? 'grip' : 'item';
-    const key = `${id}:${tag}`;
+    const key = `${id}:${tag}:${profile.style}`;
     if (!this.heldCache.has(key)) {
-      const source = this.heldIsArrow && ARROW_LOOKS[id] ? singleArrow(id, 0.1) : this.itemModels.get(id);
+      const source = this.heldIsArrow && ARROW_LOOKS[id] ? singleArrow(id, 0.1) : this.itemModels?.get(id);
+      if (!source) {
+        this.held.visible = false;
+        return;
+      }
       const geometry = toGeometry(source).clone();
+      if (id === 'dreadvault_crossbow') {
+        // Upright voxel arbalest model: lay stock onto +x with bolt rail facing +y and prod across z.
+        geometry.rotateX(-Math.PI / 2);
+        geometry.rotateY(-Math.PI / 2);
+      }
       geometry.computeBoundingBox();
       const bounds = geometry.boundingBox;
       const size = bounds.getSize(new THREE.Vector3());
       const centre = bounds.getCenter(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const targetSize = this.heldIsStaff ? 1.38 : this.heldIsBow ? 1.15 : this.heldIsArrow ? 0.82 : 0.6;
-      const scale = targetSize / maxDim;
+      const scale = profile.targetSize / maxDim;
       if (this.heldIsBow) {
         geometry.translate(-centre.x, -centre.y, -centre.z); // gripped at its middle
       } else if (this.heldIsStaff) {
-        // Gripped along the shaft slightly below midpoint so the crystal/orb head rises above the fist.
-        geometry.translate(-centre.x, -(bounds.min.y + size.y * 0.42), -centre.z);
+        // Gripped along the shaft/spine so the crystal orb or tome face displays cleanly ahead of the fist.
+        geometry.translate(-centre.x, -(bounds.min.y + size.y * profile.gripFraction), -centre.z);
       } else if (this.heldIsArrow) {
         // Gripped by the shaft just ahead of the fletching so the arrowhead extends cleanly forward.
-        geometry.translate(-centre.x, -(bounds.min.y + size.y * 0.38), -centre.z);
+        geometry.translate(-centre.x, -(bounds.min.y + size.y * profile.gripFraction), -centre.z);
       } else if (isTool) {
-        // A tool is gripped by its handle: the origin goes on the handle (found as the middle of the
-        // model's lowest part), a little way up from its end, so the fist closes around it.
+        // A tool/weapon is gripped on its handle/shaft (centered on the lowest 12% pommel/butt).
         const pos = geometry.getAttribute('position');
         let hx = 0, hz = 0, n = 0;
         for (let i = 0; i < pos.count; i++) {
@@ -878,7 +1334,7 @@ export class PlayerModel {
           hz += pos.getZ(i);
           n++;
         }
-        geometry.translate(-hx / (n || 1), -(bounds.min.y + size.y * 0.16), -hz / (n || 1));
+        geometry.translate(-hx / (n || 1), -(bounds.min.y + size.y * profile.gripFraction), -hz / (n || 1));
       } else {
         geometry.translate(-centre.x, -bounds.min.y, -centre.z);
       }
@@ -886,81 +1342,177 @@ export class PlayerModel {
       this.heldCache.set(key, geometry);
     }
     this.held.geometry = this.heldCache.get(key);
-    if (this.heldIsBow) {
-      // Upright in the fist, facing forward (+z); update() lifts and levels it while drawn.
-      this.held.scale.setScalar(1);
-      this.held.position.set(0.01, -0.44, 0.06);
-      this.heldRestRot = [0, -Math.PI / 2, 0];
-    } else if (this.heldIsStaff) {
-      // Tall wizard staff held upright in the right fist, tilted slightly forward.
-      this.held.scale.setScalar(1);
-      this.held.position.set(0.02, -0.43, 0.06);
-      this.heldRestRot = [0.22, 0, 0];
-    } else if (this.heldIsArrow) {
-      // Gripped in the fist with the arrowhead aimed forward and slightly upward.
-      this.held.scale.setScalar(1);
-      this.held.position.set(0.01, -0.43, 0.05);
-      this.heldRestRot = [1.18, 0, 0];
-    } else if (isTool) {
-      // in the fist at the end of the arm, blade edge forward, shaft leaning ahead of the body
-      this.held.scale.setScalar(1.25);
-      this.held.position.set(0, -0.43, 0.03);
-      this.heldRestRot = [1.05, -Math.PI / 2, 0];
-    } else {
-      // anything else is carried in the palm, just in front of the hand
-      this.held.scale.setScalar(0.55);
-      this.held.position.set(0, -0.56, 0.2);
-      this.heldRestRot = [0, -Math.PI / 4, 0];
-    }
+    this.held.scale.setScalar(profile.style === 'item' ? 0.55 : 1);
+    this.held.position.set(...profile.pos);
+    this.heldRestRot = [...profile.rot];
     this.held.rotation.set(...this.heldRestRot);
   }
 
+  /**
+   * Advances third-person character animations for walking, armed ready stances, swings,
+   * bow drawing, swimming (surface and submerged), gliding, soaring flight, mounting, and hurt flashes.
+   *
+   * How: Eases continuous posture blends (`swimBlend`, `submergedBlend`, `flyBlend`, `glideBlend`),
+   * computes body pitch (`basePitch`) with vertical pivot compensation (`liftY`) so surface swimmers
+   * stay afloat and flyers stay centered, applies armed ready-guard poise on land, forces full
+   * swimming strokes whenever `swimming` is active, and pitches soaring flyers into a streamlined
+   * leaning-forward flight posture with trailing legs, swept arms, banking turns, and 3D wing beats.
+   * Why: Previously surface swimmers stood upright, submerged swimmer arms pointed downward, soaring
+   * flyers air-walked vertically, and melee weapons hung stiffly inside the leg/torso.
+   * Benefits: Natural combat silhouettes, unmistakable horizontal swimming posture in all water
+   * depths, and dramatic leaning-forward aerial flight.
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   * @param {boolean} moving - Whether the character is actively translating horizontally.
+   * @param {number} speed - Current movement speed in tiles/second.
+   * @param {boolean} [swimming=false] - Whether the character is in deep swimmable water.
+   * @param {number} [clock=0] - Elapsed world animation clock in seconds.
+   * @param {boolean} [submerged=false] - Whether the character is diving beneath the water surface.
+   * @returns {void}
+   */
   update(dt, moving, speed, swimming = false, clock = 0, submerged = false) {
-    // under water the body lies flat and glides; the tilt eases in and out
-    this.prone = (this.prone ?? 0) + ((submerged ? 1 : 0) - (this.prone ?? 0)) * Math.min(1, dt * 6);
-    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = this.prone * 1.25;
+    const blendRate = Math.min(1, dt * 8);
+    this.swimBlend = (this.swimBlend ?? 0) + ((swimming ? 1 : 0) - (this.swimBlend ?? 0)) * blendRate;
+    this.submergedBlend = (this.submergedBlend ?? 0) + ((submerged ? 1 : 0) - (this.submergedBlend ?? 0)) * blendRate;
+    this.flyBlend = (this.flyBlend ?? 0) + ((this.soaring ? 1 : 0) - (this.flyBlend ?? 0)) * blendRate;
+    this.glideBlend = (this.glideBlend ?? 0) + ((this.gliding ? 1 : 0) - (this.glideBlend ?? 0)) * blendRate;
+    this.prone = this.swimBlend;
+
     this.moveAura(dt);
-    this.phase = moving || swimming ? this.phase + dt * (swimming ? 7 : speed * 2.4) : 0;
+    this.movePresenceAura(dt);
+    this.phase = moving || swimming ? this.phase + dt * (swimming ? (moving ? 8.5 : 4.2) : speed * 2.4) : 0;
     const s = Math.sin(this.phase) * 0.7;
-    this.legL.rotation.x = s;
-    this.legR.rotation.x = -s;
-    this.armL.rotation.x = -s;
-    // soaring: the wings spread and beat slowly, faster on the move
+
+    let d = this.facing - this.group.rotation.y;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+
+    const swimTargetPitch = submerged ? 1.32 : moving ? 1.15 : 0.86;
+    const flyTargetPitch = moving ? 1.14 : 0.44;
+    const swimPitch = swimTargetPitch * this.swimBlend;
+    const flyPitch = flyTargetPitch * this.flyBlend;
+    const glidePitch = 0.28 * this.glideBlend;
+    const basePitch = swimPitch + flyPitch + glidePitch;
+
+    let liftY = 0;
+    if (this.swimBlend > 0.001) {
+      liftY += (1 - Math.cos(swimPitch)) * (submerged ? 0.5 : 0.72);
+    }
+    if (this.flyBlend > 0.001) {
+      liftY += (1 - Math.cos(flyPitch)) * 0.56;
+      if (!moving) liftY += Math.sin(clock * 2.6) * 0.06 * this.flyBlend;
+    }
+
+    let frameYaw = 0;
+    let frameRoll = 0;
+    if (this.flyBlend > 0.001) {
+      frameRoll = Math.max(-0.28, Math.min(0.28, -d * 0.35)) * this.flyBlend * (moving ? 1 : 0.3);
+    }
+
+    // Wings spread and beat in 3D while soaring (sweep in Y + vertical flap in Z).
     this.wings.visible = !!this.soaring;
     if (this.soaring) {
-      this.wingBeat = (this.wingBeat ?? 0) + dt * (moving ? 7 : 3.5);
-      for (const hinge of this.wings.children) hinge.rotation.y = hinge.userData.side * (0.35 + Math.sin(this.wingBeat) * 0.35);
+      this.wingBeat = (this.wingBeat ?? 0) + dt * (moving ? 7.5 : 3.8);
+      const flap = Math.sin(this.wingBeat);
+      for (const hinge of this.wings.children) {
+        hinge.rotation.y = hinge.userData.side * (0.35 + flap * 0.35);
+        hinge.rotation.z = hinge.userData.side * (0.08 + flap * 0.24);
+      }
     }
-    // gliding: arms up holding the wing
     this.wing.visible = !!this.gliding;
-    if (this.gliding) this.armL.rotation.x = -3;
+
     this.swing = Math.max(0, this.swing - dt * 4);
-    const castArc = this.swing > 0 ? Math.sin(this.swing * Math.PI) : 0;
-    // Staves thrust forward to channel spells rather than swinging overhead like a melee axe.
-    this.armR.rotation.x = this.swing > 0 ? (this.heldIsStaff ? -1.45 : -2.4) * castArc : s;
-    this.armR.rotation.z = 0;
-    if (this.gliding && this.swing <= 0) this.armR.rotation.x = -3;
-    if (swimming) {
-      // afloat: arms paddle out in front, legs kick gently, and the body bobs with the water
-      const paddle = Math.sin(this.phase) * 0.55;
-      this.armL.rotation.x = -1.35 + paddle;
-      if (this.swing <= 0) this.armR.rotation.x = -1.35 - paddle;
-      this.legL.rotation.x = paddle * 0.5;
-      this.legR.rotation.x = -paddle * 0.5;
-      if (!submerged) this.group.position.y += Math.sin(clock * 2.6) * 0.05;
+    const swinging = this.swing > 0;
+    const swingProgress = 1 - this.swing;
+    const castArc = swinging ? Math.sin(this.swing * Math.PI) : 0;
+
+    // Default land pose: natural gait, or poised combat-ready guard when holding a weapon/tool.
+    const armed = !!(this.heldId && this.heldKind && !this.eating);
+    const breath = moving ? 0 : Math.sin(clock * 2.3) * 0.025;
+    this.legL.rotation.set(s, 0, 0);
+    this.legR.rotation.set(-s, 0, 0);
+    if (armed) {
+      this.armL.rotation.set(moving ? -s * 0.85 : -0.16 - breath, 0, -0.07);
+      this.armR.rotation.set(this.heldReadyArmX + s * 0.34 + breath, 0, this.heldReadyArmZ);
+    } else {
+      this.armL.rotation.set(-s, 0, 0);
+      this.armR.rotation.set(s, 0, 0);
     }
-    // astride a mount: sat in the saddle with the legs apart round its barrel and a little forward,
-    // and both hands out in front on the reins. The hips, not the feet, rest on the seat.
+
+    // Soaring flight: strong forward pitch, trailing legs (no air-walking), and swept arms.
+    if (this.soaring) {
+      const trail = moving ? 0.24 : 0.36;
+      const flutter = Math.sin(clock * (moving ? 5.2 : 2.6)) * (moving ? 0.06 : 0.04);
+      this.legL.rotation.set(trail + flutter, 0, -0.04);
+      this.legR.rotation.set(trail + 0.1 - flutter, 0, 0.04);
+      this.armL.rotation.set(moving ? 0.58 : 0.28, 0, -(moving ? 0.26 : 0.18));
+      if (!swinging) {
+        if (armed) this.armR.rotation.set(moving ? -0.15 : -0.22, 0, moving ? 0.28 : 0.18);
+        else this.armR.rotation.set(moving ? 0.58 : 0.28, 0, moving ? 0.26 : 0.18);
+      }
+    }
+
+    // Gliding: arms raised overhead gripping the glider bar, legs trailing gently.
+    if (this.gliding) {
+      this.armL.rotation.set(-3, 0, -0.08);
+      if (!swinging) this.armR.rotation.set(-3, 0, 0.08);
+      this.legL.rotation.set(0.25, 0, 0);
+      this.legR.rotation.set(0.32, 0, 0);
+    }
+
+    // Swimming always enforces true swimming position (forward-reaching strokes & flutter kicks),
+    // whether diving deep or swimming on the surface and even while carrying a weapon.
+    if (swimming) {
+      const activeTilt = Math.max(swimPitch, 0.86);
+      const armReach = -1.35 - activeTilt * 0.95;
+      const stroke = Math.sin(this.phase);
+      const amp = moving ? 0.58 : 0.28;
+      const kick = Math.sin(this.phase * 1.4) * (moving ? 0.44 : 0.22);
+      this.armL.rotation.set(armReach + stroke * amp, 0, -0.24 - Math.max(0, -stroke) * 0.18);
+      if (!swinging) this.armR.rotation.set(armReach - stroke * amp, 0, 0.24 + Math.max(0, stroke) * 0.18);
+      this.legL.rotation.set(0.24 + kick, 0, -0.04);
+      this.legR.rotation.set(0.24 - kick, 0, 0.04);
+      if (!submerged) liftY += Math.sin(clock * 2.6) * 0.04;
+    }
+
+    // Astride a mount: seated in the saddle with legs round its barrel and hands on the reins.
     if (this.seated) {
       this.legL.rotation.set(-0.35, 0, -0.5);
       this.legR.rotation.set(-0.35, 0, 0.5);
       this.armL.rotation.x = -0.55;
-      if (this.swing <= 0) this.armR.rotation.x = -0.55;
-      this.group.position.y -= 0.5 * this.frame.scale.y;
-    } else this.legL.rotation.z = this.legR.rotation.z = 0;
-    // drawing a bow: the bow arm lifts level before the chest and the other hand draws the string
-    // back to the cheek. The pose deepens with the draw and trembles when held at full.
+      if (!swinging && !armed) this.armR.rotation.x = -0.55;
+      liftY -= 0.5 * this.frame.scale.y;
+    }
+
+    // Active swing / cast / recoil animation (overrides right arm during the strike window).
     const aiming = this.draw > 0 && !this.gliding && !swimming;
+    let swingFollow = 0;
+    if (swinging && !aiming && !this.eating) {
+      if (this.heldIsStaff) {
+        this.armR.rotation.set(-1.5 * castArc, 0, 0.06);
+        if (!swimming && !this.gliding) this.armL.rotation.x = Math.min(this.armL.rotation.x, -0.45 * castArc);
+      } else if (this.heldStyle === 'crossbow') {
+        this.armR.rotation.set(-1.42 - 0.24 * castArc, 0, 0.08);
+      } else {
+        const restX = armed ? this.heldReadyArmX : 0;
+        const restZ = armed ? this.heldReadyArmZ : 0;
+        if (swingProgress < 0.22) {
+          const u = swingProgress / 0.22;
+          this.armR.rotation.set(restX + (-2.05 - restX) * u, 0, restZ + (0.42 - restZ) * u);
+          frameYaw = -0.18 * u;
+        } else if (swingProgress < 0.65) {
+          const u = (swingProgress - 0.22) / 0.43;
+          this.armR.rotation.set(-2.05 + 1.83 * u, 0, 0.42 - 0.74 * u);
+          frameYaw = -0.18 + 0.42 * u;
+          swingFollow = Math.sin(u * Math.PI) * 0.42;
+        } else {
+          const u = (swingProgress - 0.65) / 0.35;
+          this.armR.rotation.set(-0.22 + (restX + 0.22) * u, 0, -0.32 + (restZ + 0.32) * u);
+          frameYaw = 0.24 * (1 - u);
+        }
+      }
+    }
+
+    // Drawing a bow: bow arm levels forward and draw hand pulls back to the cheek.
     if (aiming) {
       const k = this.draw, tremble = k >= 1 ? Math.sin(clock * 41) * 0.012 : 0;
       this.armR.rotation.x = -1.5 - k * 0.12 + tremble; // bow arm out in front
@@ -970,12 +1522,17 @@ export class PlayerModel {
       // Cancel armR's forward pitch and rotate +x to +z so the bow stands upright and aims straight ahead.
       this.held.rotation.set(-this.armR.rotation.x, -Math.PI / 2, 0);
     } else if (!this.eating) {
-      this.armL.rotation.z = 0; // let the draw arm fall back to the walk pose
       const [rx, ry, rz] = this.heldRestRot;
-      // While casting with a staff, pitch the crystal tip forward along the cast line.
-      const castTilt = this.heldIsStaff ? castArc * 0.55 : 0;
-      this.held.rotation.set(rx + castTilt, ry, rz);
+      const castTilt = this.heldIsStaff ? castArc * 0.55 : swingFollow;
+      const swimTuck = swimming && this.heldKind && !this.heldIsBow ? -0.35 : 0;
+      const flySweep = this.soaring && moving && this.heldKind && !this.heldIsBow ? -0.55 : 0;
+      this.held.rotation.set(rx + castTilt + swimTuck + flySweep, ry, rz + (swimming && this.heldKind ? 0.12 : 0));
     }
+
+    this.group.position.y += liftY;
+    this.frame.rotation.set(0, frameYaw, frameRoll);
+    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = basePitch;
+
     this.waterFx = null;
     if (this.eating > 0) {
       this.eating = Math.max(0, this.eating - dt);
@@ -1007,7 +1564,7 @@ export class PlayerModel {
       if (this.eating === 0) {
         this.held.visible = false;
         this.held.rotation.z = 0;
-        this.group.rotation.x = 0;
+        this.group.rotation.x = basePitch;
         this.armL.rotation.z = 0;
       }
     }
@@ -1018,15 +1575,14 @@ export class PlayerModel {
         o.material.color.copy(o.userData.base).lerp(HURT_RED, k);
         o.material.emissive.copy(HURT_GLOW).multiplyScalar(k);
       }
-      // squash and tip back, then spring up again
+      // squash and tip back relative to current swim/flight pitch, then spring up again
       const flinch = Math.sin(Math.min(1, this.hurt) * Math.PI);
       this.group.scale.set(1 + flinch * 0.12, 1 - flinch * 0.14, 1 + flinch * 0.12);
-      this.group.rotation.x = -flinch * 0.25;
+      this.group.rotation.x = basePitch - flinch * 0.25;
       this.wasHurt = this.hurt > 0;
     }
-    // Turn smoothly toward the facing angle.
-    let d = this.facing - this.group.rotation.y;
-    d = Math.atan2(Math.sin(d), Math.cos(d));
+    // Turn smoothly toward the facing angle and animate active clothing/enchantment visuals.
+    this.updateEffectFx(dt, clock);
     this.group.rotation.y += d * Math.min(1, dt * 14);
   }
 }
@@ -1127,6 +1683,7 @@ export class VillagerFigures {
       model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
       if (v.role === 'elder' || v.role === 'guildmaster' || v.role === 'wanderer') this.mark(model, questMark(g, v));
       else if (v.role === 'exile_broker') this.mark(model, '⚖');
+      else if (v.role === 'exile_questgiver') this.mark(model, '✦');
     }
     for (const [id, model] of this.shown) {
       if (alive.has(id)) continue;

@@ -22,9 +22,10 @@
 
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
-import { TITLES, authorityLabel, checkTitleUnlocks } from '../src/game/titles.js';
+import { TITLES, TITLE_TIER_MULTIPLIER, authorityLabel, checkTitleUnlocks } from '../src/game/titles.js';
 import { ENDING } from '../src/game/story.js';
 import { QUESTLINE_BY_ID } from '../src/game/questlines.js';
+import { SKILL_ELEMENTS, ALL_SKILL_NODES, skillElement } from '../src/game/skilltree.js';
 
 describe('Royal, Heroic & Achievement Titles', () => {
   it('defines Hero, King, and related royal/heroic achievement titles with valid authority badges', () => {
@@ -286,5 +287,37 @@ describe('Story Quest Integration — Path of the Sovereign & Hero', () => {
     checkTitleUnlocks(g);
     expect(g.titles.has('title_seal_bearer')).toBe(true);
     expect(g.titles.has('title_emperor')).toBe(true);
+  });
+});
+
+describe('Title Stat Rebalance & Skill Tree Elements', () => {
+  it('scales Legendary and Mythical title bonuses dramatically higher than Common/Uncommon/Rare', () => {
+    const sumStats = (id) => Object.values(TITLES[id].stats).reduce((a, b) => a + b, 0);
+    expect(TITLE_TIER_MULTIPLIER.legendary).toBeGreaterThanOrEqual(5);
+    expect(TITLE_TIER_MULTIPLIER.mythical).toBeGreaterThan(TITLE_TIER_MULTIPLIER.legendary);
+    // Legendary titles vastly outweigh Common/Uncommon/Rare titles
+    expect(sumStats('title_hero')).toBeGreaterThanOrEqual(60);
+    expect(sumStats('title_king')).toBeGreaterThanOrEqual(60);
+    expect(sumStats('legendary_roc')).toBeGreaterThanOrEqual(20);
+    expect(sumStats('legendary_roc')).toBeGreaterThan(sumStats('slay_gloomling_1') * 10);
+    expect(sumStats('title_emperor')).toBeGreaterThan(sumStats('title_hero') * 3);
+  });
+
+  it('assigns valid elemental affinities to every skill across all branches and arts', () => {
+    for (const node of ALL_SKILL_NODES) {
+      const el = skillElement(node);
+      expect(SKILL_ELEMENTS[el], `invalid element ${el} for ${node.id}`).toBeDefined();
+    }
+    expect(skillElement('fireball')).toBe('fire');
+    expect(skillElement('meteor_call')).toBe('fire');
+    expect(skillElement('frost_nova')).toBe('frost');
+    expect(skillElement('blizzard')).toBe('frost');
+    expect(skillElement('chain_lightning')).toBe('lightning');
+    expect(skillElement('thunder_call')).toBe('lightning');
+    expect(skillElement('earthsplitter')).toBe('earth');
+    expect(skillElement('starfall')).toBe('arcane');
+    expect(skillElement('conquerors_haki')).toBe('will');
+    expect(skillElement('whirlwind')).toBe('physical');
+    expect(skillElement('mend')).toBe('nature');
   });
 });
