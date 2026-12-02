@@ -34,8 +34,11 @@ import { RANKS } from '../game/garrison.js';
 
 const TIER_COLORS = {
   common: '#c9c2b0',
+  uncommon: '#8fd07a',
   rare: '#7fb8e0',
   unique: '#b9e89a',
+  divine: '#fff2b8',
+  secret: '#b48cff',
   legendary: '#f2c94c',
   mythical: '#e07ad0',
   abomination: '#9b3ad8',

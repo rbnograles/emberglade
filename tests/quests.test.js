@@ -160,12 +160,13 @@ describe('quests', () => {
 });
 
 describe('tiers of creature', () => {
-  it('has seven tiers, a wanderer to each but Mythical, each twice as hard as the last', async () => {
+  it('has ten tiers, a wanderer to each of the six on its ladder, each twice as hard as the last', async () => {
     const { TIERS, tierHealth, WANDERER_OF, WANDERER_HEALTH, WANDERERS, LORE, MYTHICS, MYTHIC_HEALTH, MYTHIC_SIZE, mightOf, isGreat, greatToughness, levelOf } = await import('../src/game/mythics.js');
     const { ENEMY_KINDS } = await import('../src/game/game.js');
     const { ENEMY_RIGS } = await import('../src/render/creatures.js');
-    expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'abomination', 'absolute']);
-    const ladder = TIERS.filter((t) => t !== 'mythical'); // Mythical belongs to the Twelve
+    expect(TIERS).toEqual(['common', 'uncommon', 'rare', 'unique', 'divine', 'secret', 'legendary', 'mythical', 'abomination', 'absolute']);
+    // Mythical belongs to the Twelve, and Uncommon, Divine and Secret to the regional creatures
+    const ladder = TIERS.filter((t) => !['mythical', 'uncommon', 'divine', 'secret'].includes(t));
     expect(ladder.map(tierHealth)).toEqual([1, 2, 4, 8, 16, 32]);
     expect(WANDERER_OF.mythical).toBeUndefined();
     let last = 0;
@@ -223,7 +224,7 @@ describe('tiers of creature', () => {
     expect(seen.absolute ?? 0).toBe(0);
     const asked = g.trySpawnWanderer('absolute') ?? g.trySpawnWanderer('absolute') ?? g.trySpawnWanderer('absolute');
     if (asked) expect(ENEMY_KINDS[asked.kind].tier).toBe('absolute');
-    expect(TIERS.length).toBe(7);
+    expect(TIERS.length).toBe(10);
     // one abroad: no second comes while it lives
     for (const e of [...g.enemies]) g.removeEnemy(e);
     g.day = 5;

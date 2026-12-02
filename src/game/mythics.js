@@ -7,6 +7,8 @@
 // weak / resist: the weapon enhancement (see enhance.js) that hurts it half as much again, and the
 // one it shrugs half of. flags: 'sea' lives in deep salt water and hunts swimmers, 'ranged' keeps
 // its distance and spits. loot: [item, min, max, chance] as in enhance.js.
+import { REGIONAL_ROWS } from './regional-rows.js';
+
 const ROWS = [
   // ---- Green Meadow ----
   ['griffin', 'Griffin', 'meadow', 46, 3.1, 3, 1.6, 'venom', 'swift', 0xd9a441, '', [['feather', 4, 6], ['coin', 6, 10], ['hide', 1, 2]],
@@ -96,11 +98,14 @@ const ROWS = [
 
 // Every creature has a tier. Above Unique a creature's tier follows from its level (see tierOfLevel),
 // and Legendary and Mythical are split into grades by level too (see GRADES).
-export const TIERS = ['common', 'rare', 'unique', 'legendary', 'mythical', 'abomination', 'absolute'];
-export const TIER_NAMES = { common: 'Common', rare: 'Rare', unique: 'Unique', legendary: 'Legendary', mythical: 'Mythical', abomination: 'Abomination', absolute: 'Absolute' };
+// Uncommon, Divine and Secret are tiers of the regional creatures (see regional-rows.js): roamers of
+// one country each, rarer from one tier to the next. They rank below Legendary however high their level,
+// so none of them counts as a great creature, and a slain Divine counts as Unique toward any floor.
+export const TIERS = ['common', 'uncommon', 'rare', 'unique', 'divine', 'secret', 'legendary', 'mythical', 'abomination', 'absolute'];
+export const TIER_NAMES = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', unique: 'Unique', divine: 'Divine', secret: 'Secret', legendary: 'Legendary', mythical: 'Mythical', abomination: 'Abomination', absolute: 'Absolute' };
 // The wanderers' base health doubles from one to the next. There is no Mythical wanderer: that tier
-// belongs to the Twelve.
-const WANDER_TIERS = TIERS.filter((t) => t !== 'mythical');
+// belongs to the Twelve, and none of the regional tiers has one either.
+const WANDER_TIERS = ['common', 'rare', 'unique', 'legendary', 'abomination', 'absolute'];
 export const tierHealth = (tier) => 2 ** WANDER_TIERS.indexOf(tier);
 // The great tiers: creatures that keep territories of their own and come out only for hunts and disasters.
 export const GREAT_TIERS = ['legendary', 'mythical', 'abomination', 'absolute'];
@@ -175,12 +180,12 @@ export function greatToughness(level) {
 // tougher (hp) and harder-hitting (hit) it is than the rows say. A great creature's might is how many
 // times its blow lands on the player (never on villagers or walls). A creature with a level of its
 // own has the might of that level instead (KIND_MIGHT).
-export const TIER_LEVEL = { common: 1, rare: 10, unique: 60, legendary: 150, mythical: 500, abomination: 950, absolute: 1000 };
+export const TIER_LEVEL = { common: 1, uncommon: 5, rare: 10, unique: 60, divine: 90, secret: 120, legendary: 150, mythical: 500, abomination: 950, absolute: 1000 };
 const at = (level) => {
   const m = mightAt(level);
   return { hp: m.hp, hit: Math.round(m.hit * 10) / 10 };
 };
-export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, rare: { hp: 1, hit: 1 }, unique: { hp: 5, hit: 5 }, legendary: { hp: 16, hit: 14 }, mythical: at(500), abomination: at(950), absolute: { hp: 2600, hit: 250 } };
+export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, uncommon: { hp: 1, hit: 1 }, rare: { hp: 1, hit: 1 }, unique: { hp: 5, hit: 5 }, divine: at(90), secret: at(120), legendary: { hp: 16, hit: 14 }, mythical: at(500), abomination: at(950), absolute: { hp: 2600, hit: 250 } };
 // kind -> { level, hp, hit }: the country creatures, the denizens and the Behemoth, and the Titan,
 // which is tougher than its tier: it closes right in now that nothing pins a giant in place, so a
 // level-1000 character's actives all land, and its fight is meant to be a long one (about 70 s).
@@ -430,10 +435,36 @@ export const DENIZENS = Object.fromEntries(DENIZEN_ROWS.map(([id, , biome, level
 }]));
 export const DENIZEN_LOOT = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], r[12]]));
 enrichEssenceDrops(DENIZEN_LOOT, DENIZENS);
+
+// ---- the regional creatures: eight to each tier from Common to Secret (see regional-rows.js) ----
+// They roam their own country only, one abroad at a time, and the dice choose among a country's own by
+// REGIONAL_ODDS. Each has a level of its own inside its country's band, so they are drawn and scaled as
+// the roaming denizens are (denizen: true), but they are kept apart from the twenty (regional: true).
+export const REGIONAL_TIERS = ['common', 'uncommon', 'rare', 'unique', 'divine', 'secret'];
+export const REGIONAL_ODDS = { common: 50, uncommon: 26, rare: 13, unique: 7, divine: 3, secret: 1 };
+// Divines walk only by day, and Secrets only by night.
+export const REGIONAL_HOURS = { divine: 'day', secret: 'night' };
+// and they are worth more than their level alone, the rarer the tier
+const REGIONAL_WORTH = { common: 0.5, uncommon: 0.75, rare: 1, unique: 1.25, divine: 2, secret: 3 };
+for (const [id, , , , level] of REGIONAL_ROWS) setLevel(id, level);
+export const REGIONALS = Object.fromEntries(REGIONAL_ROWS.map(([id, , tier, biome, , hp, speed, damage, size, weak, resist, tint, flags]) => [id, {
+  hp: Math.round(hp * DENIZEN_HEALTH * KIND_MIGHT[id].hp), might: KIND_MIGHT[id].hit, speed, damage, size, tint, weak, resist,
+  denizen: true, regional: true, tier, biome,
+  ...(REGIONAL_HOURS[tier] ? { hours: REGIONAL_HOURS[tier] } : {}), ...(flags.includes('ranged') ? { ranged: true } : {}),
+}]));
+export const REGIONAL_LOOT = Object.fromEntries(REGIONAL_ROWS.map((r) => [r[0], r[13]]));
+enrichEssenceDrops(REGIONAL_LOOT, REGIONALS);
+for (const [id, , tier] of REGIONAL_ROWS) {
+  if (tier === 'divine' || tier === 'secret') REGIONAL_LOOT[id].push(['rune_vellum', 1, 2, tier === 'secret' ? 1 : 0.6]);
+  if (tier === 'secret') REGIONAL_LOOT[id].push(['astral_thread', 1, 1, 0.5]);
+}
+// biome -> its regional creatures, lowest level first
+export const REGIONALS_OF = {};
+for (const [id, , , biome] of [...REGIONAL_ROWS].sort((a, b) => a[4] - b[4])) (REGIONALS_OF[biome] ??= []).push(id);
 // what bringing each one down is worth (see killXp in progress.js)
 export const DENIZEN_XP = Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], Math.round(mightAt(r[3]).xp / 10) * 10]));
 // and any creature with a level of its own: the country creatures, the denizens and the Behemoth
-export const LEVEL_XP = Object.fromEntries(Object.entries(KIND_MIGHT).map(([k, m]) => [k, Math.round(mightAt(m.level).xp / 10) * 10]));
+export const LEVEL_XP = Object.fromEntries(Object.entries(KIND_MIGHT).map(([k, m]) => [k, Math.round(mightAt(m.level).xp * (REGIONALS[k] ? REGIONAL_WORTH[REGIONALS[k].tier] : 1) / 10) * 10]));
 // biome -> its denizens, lowest level first
 export const DENIZENS_OF = {};
 for (const [id, , biome] of DENIZEN_ROWS) (DENIZENS_OF[biome] ??= []).push(id);
@@ -450,6 +481,7 @@ export const LORE = {
   ...Object.fromEntries(ROWS.map(([id, name, , , , , , , , , , , strong, text]) => [id, { name, strong, text }])),
   ...Object.fromEntries(WANDER_ROWS.map((r) => [r[0], { name: r[1], where: isGreat(r[2]) ? 'Keeps a territory in any country' : 'Any country, by day and by night', strong: r[11], text: r[12] }])),
   ...Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], { name: r[1], strong: r[13], text: r[14] }])),
+  ...Object.fromEntries(REGIONAL_ROWS.map((r) => [r[0], { name: r[1], strong: r[14], text: r[15], ...(REGIONAL_HOURS[r[2]] ? { when: r[2] === 'divine' ? 'by day only, and seldom' : 'only at night, and almost never' } : {}) }])),
 };
 // What each creature that attacks from a distance throws. The view draws every kind of shot its own
 // way (see SHOT_LOOKS in render/characters.js), and some fly faster than others (SHOT_SPEED).
@@ -459,6 +491,11 @@ export const SHOTS = {
   banshee: 'wail', thunderbird: 'bolt', stormcrow: 'bolt', hydra: 'venom',
   moonmoth: 'pollen', stormmare: 'bolt', qilin: 'foxfire', harvestwraith: 'fire', hailstag: 'ice', webmother: 'venom',
   rimewyrm: 'ice', gravedrake: 'venom', cinderwyrm: 'fire', stormgiant: 'bolt', archon: 'fire',
+  // the regional creatures
+  hollowowl: 'barb', glassadder: 'venom', cinderhound: 'fire', silkfox: 'foxfire', sandshade: 'wail', magmanewt: 'fire',
+  thorndryad: 'barb', thunderram: 'bolt', auroraowl: 'ice', boneweaver: 'venom', dawnhart: 'foxfire', petalseraph: 'pollen',
+  sunlion: 'fire', skywarden: 'bolt', starstag: 'ice', pyreseraph: 'fire', solarwyrm: 'fire', gloamwisp: 'wail',
+  rootwraith: 'barb', echoserpent: 'wail', starfallen: 'bolt',
 };
 export const SHOT_SPEED = {
   spit: 6.5, pollen: 6, venom: 7, fire: 8, foxfire: 7.5, wail: 7, ice: 10, barb: 11, bolt: 16,
@@ -491,6 +528,15 @@ export const THROW_SHOTS = {
   kraken: 'brine',
   leviathan: 'brine',
   anglerking: 'brine',
+  needlequill: 'barb',
+  boulderback: 'boulder',
+  ridgeogre: 'boulder',
+  mossgiant: 'boulder',
+  frostwarden: 'ice',
+  slagbrute: 'fire',
+  buriedking: 'gale',
+  winterghost: 'ice',
+  nameless: 'boulder',
 };
 
 /**
@@ -503,6 +549,7 @@ export const FLYING_KINDS = new Set([
   'manticore', 'wyvern', 'icedrake', 'dragon', 'phoenix', 'thunderbird', 'stormcrow',
   'moonmoth', 'stormmare', 'rimewyrm', 'gravedrake', 'archon', 'bloomwyrm',
   'icewraith', 'banshee', 'harvestwraith',
+  ...REGIONAL_ROWS.filter((r) => r[12].split(' ').includes('fly')).map((r) => r[0]),
 ]);
 
 /**
@@ -531,7 +578,7 @@ export const throwShotOf = (kind) => THROW_SHOTS[kind] ?? null;
  */
 export const canAttackAir = (kind, spec = null) => !!(spec?.ranged || SHOTS[kind] || THROW_SHOTS[kind] || FLYING_KINDS.has(kind));
 // the dragon does not spit once: it breathes a fan of fire
-export const VOLLEYS = { dragon: 3, hydra: 3, archon: 3 }; // and the hydra spits once from each head; the archon fans fire as the dragon does
+export const VOLLEYS = { dragon: 3, hydra: 3, archon: 3, solarwyrm: 3 }; // and the hydra spits once from each head; the archon fans fire as the dragon does
 
 // what hurts the common creatures most, and least
 export const COMMON_EDGES = {

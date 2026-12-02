@@ -106,5 +106,5 @@ export function creatureWhere(spec, lore, known, kind = null) {
   if (spec.twelve && TWELVE[kind]) return known ? `Guards the ${TWELVE[kind].seal} in ${land}` : `Something great guards a seal in ${land}.`;
   if (!known) return great ? `Something great keeps a territory in ${land ?? 'some country'}.` : spec.wanderer ? 'It keeps to no country. Not yet met.' : 'Not yet met.';
   if (great) return `Keeps a territory in ${land ?? 'any country'}`;
-  return lore.where ?? `${BIOMES[spec.biome].name}, day and night`;
+  return lore.where ?? `${BIOMES[spec.biome].name}, ${lore.when ?? 'day and night'}`;
 }

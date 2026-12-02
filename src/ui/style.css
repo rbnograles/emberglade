@@ -1061,9 +1061,12 @@ kbd { color: #2b2420; background: #e6d7b8; }
 /* ---- journal: tiers, vehicles and how things are made ---- */
 .journal-card .tier { margin-left: 8px; padding: 1px 8px; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; border-radius: 7px; vertical-align: 2px; color: #2b2420; }
 .journal-card .tier-common { background: #c9c2b0; }
+.journal-card .tier-uncommon { background: #8fd07a; }
 .journal-card .tier-rare { background: #7fb8e0; }
 .journal-card .tier-unique { background: #b9e89a; }
 .journal-card .tier-legendary { background: #f2c94c; }
+.journal-card .tier-divine { background: #fff2b8; box-shadow: 0 0 6px #ffe27a; }
+.journal-card .tier-secret { background: #4a2e7a; color: #e8dcff; }
 .journal-card .tier-mythical { background: #e07ad0; }
 .journal-card .tier-absolute { background: #ff5a3a; color: #fff; }
 .journal-card .made { opacity: 0.9; color: #9fd0f0; }

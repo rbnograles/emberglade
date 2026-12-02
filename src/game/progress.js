@@ -33,7 +33,7 @@ export const xpFor = (key) => XP.find(([start]) => key.startsWith(start))?.[1] ?
 
 // What bringing down a creature is worth, by its tier. A creature with a level of its own (the country
 // creatures, the denizens and the Behemoth) is worth what its level is (see mightAt in mythics.js).
-export const KILL_XP = { common: 8, rare: 30, unique: 400, legendary: 4000, mythical: 25000, abomination: 40000, absolute: 60000 };
+export const KILL_XP = { common: 8, uncommon: 16, rare: 30, unique: 400, divine: 800, secret: 1500, legendary: 4000, mythical: 25000, abomination: 40000, absolute: 60000 };
 export const killXp = (kind, tier) => LEVEL_XP[kind] ?? KILL_XP[tier] ?? KILL_XP.common;
 
 // Experience needed to go from `level` to the next one: as it always was up to 100, then a slow climb.

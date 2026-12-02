@@ -50,7 +50,7 @@ export const FEAR_RADIUS = 100;
  */
 export const NEAR_LEVEL_BAND = 10;
 /** Monster tiers repelled unconditionally by Rare-and-below repel Titles, Armor Sets, and Skills. @type {ReadonlySet<string>} */
-export const RARE_OR_BELOW_TIERS = new Set(['common', 'rare']);
+export const RARE_OR_BELOW_TIERS = new Set(['common', 'uncommon', 'rare']);
 /** Seconds between two pulses of the aura over the living creatures. @type {number} */
 export const FEAR_PULSE = 0.5;
 /** Seconds of flight each pulse lays on a cowed creature (refreshed while it stays in the aura). @type {number} */
@@ -226,7 +226,7 @@ export function scaleEnemyToLevel(e, targetLevel) {
  * @param {string} kind - An `ENEMY_KINDS` key.
  * @returns {boolean} True for Unique-tier kinds.
  */
-export const mayDefy = (kind) => ENEMY_KINDS[kind]?.tier === 'unique';
+export const mayDefy = (kind) => ['unique', 'divine', 'secret'].includes(ENEMY_KINDS[kind]?.tier);
 
 /**
  * The chance a Unique monster of this kind defies a player of this level.

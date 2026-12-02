@@ -32,7 +32,7 @@ import { Law, TOWERS_AT } from './law.js';
 import { Mercenaries, damageMultiplier } from './mercenaries.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF } from '../world/worldgen.js';
 import { RCELL } from '../world/region-map.js';
@@ -63,7 +63,7 @@ import { planFortresses, FORTRESS_LAYOUT_VERSION } from '../world/fortresses.js'
 import { Twelve } from './twelve.js';
 import { Questlines } from './questlines.js';
 import { WorldStory } from './world-story.js';
-import { regionXpScale, regionCap } from '../world/regions.js';
+import { regionXpScale, regionCap, REGIONS } from '../world/regions.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
 import { Titles, checkTitleUnlocks } from './titles.js';
 import { CommandSystem } from './command.js';
@@ -173,13 +173,22 @@ export const ENEMY_KINDS = {
 // the common creatures have a weakness too, and the mythical ones (rare, three to each biome) join
 // the list, then the denizens of the countries (levels 50 to 500) and the wanderers
 for (const [id, edges] of Object.entries(COMMON_EDGES)) Object.assign(ENEMY_KINDS[id], edges);
-Object.assign(ENEMY_KINDS, MYTHICS, DENIZENS, WANDERERS);
-Object.assign(LOOT, MYTHIC_LOOT, DENIZEN_LOOT, WANDERER_LOOT);
+Object.assign(ENEMY_KINDS, MYTHICS, DENIZENS, WANDERERS, REGIONALS);
+Object.assign(LOOT, MYTHIC_LOOT, DENIZEN_LOOT, WANDERER_LOOT, REGIONAL_LOOT);
 for (const [id, tier] of Object.entries(COMMON_TIERS)) ENEMY_KINDS[id].tier = tier;
 for (const [id, shot] of Object.entries(SHOTS)) ENEMY_KINDS[id].shot = shot;
+// The level a regional creature comes at in a region: as far up the region's band as its own level
+// is up its country's band. band: the region ({ min, cap }); without one, its own level.
+export function regionalLevel(kind, band) {
+  const spec = REGIONALS[kind], home = REGIONS[spec.biome], own = levelOf(kind, spec.tier);
+  if (!band || !home || home.cap <= home.min) return own;
+  const f = Math.max(0, Math.min(1, (own - home.min) / (home.cap - home.min)));
+  return Math.round(band.min + f * (band.cap - band.min));
+}
 const FIRE_SAFE = 4; // creatures keep this far from a campfire
 const WANDER_EVERY = 70; // seconds between chances for one of the wanderers, who keep to no country
 const DENIZEN_EVERY = 60; // seconds between chances for one of the roaming denizens of the country underfoot
+const REGIONAL_EVERY = 40; // and for one of the regional creatures of the country underfoot, Common to Secret
 const NOTICE = 9; // tiles: a creature this close goes into the journal
 const CLIMB = 1.05, DROP = 3.05; // the ledge a creature can clamber up, and the one it will jump down
 // The weapons on a castle's tower tops. range: tiles, reload: seconds, hit: damage of one shot, speed:
@@ -364,6 +373,7 @@ export class Game {
     this.standAge = 0;
     this.wanderTimer = 90;
     this.denizenTimer = DENIZEN_EVERY;
+    this.regionalTimer = REGIONAL_EVERY;
     /**
      * The player's passive Fear Aura (see fear.js). How: gates every chance spawn via `allowSpawn` and
      * pulses over `this.enemies` each tick. Why: a levelled player should no longer be pestered by far
@@ -4876,6 +4886,33 @@ export class Game {
     return this.spawnWild(x, z, kind, null, lv);
   }
 
+  // One of the regional creatures of the country underfoot, out at the edge of sight: the dice choose
+  // among this country's own by REGIONAL_ODDS. Divines come only by day and Secrets only by night, and
+  // none more than ROAM_BELOW levels above the player. kind: ask for that one, wherever the player is.
+  // A country is split into regions with level bands of their own (the starter island is Lv 1–10 of the
+  // Meadow's 1–35), so each creature comes at the same place in this region's band as it holds in its
+  // country's: a Mirror hare, at the top of the Meadow, is at the top of the starter island too.
+  trySpawnRegional(kind = null) {
+    const p = this.player, a = Math.random() * Math.PI * 2, r = 16 + Math.random() * 8;
+    const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, t = this.gen.tile(Math.floor(x), Math.floor(z));
+    if (t.water || t.lava) return null;
+    const band = this.gen.regionAt(x, z) ?? REGIONS[t.biome];
+    if (!kind) {
+      const night = this.isNight;
+      const list = (REGIONALS_OF[t.biome] ?? []).filter((k) => {
+        const hours = REGIONALS[k].hours;
+        if ((hours === 'day' && night) || (hours === 'night' && !night)) return false;
+        return regionalLevel(k, band) <= this.progress.level + ROAM_BELOW;
+      });
+      if (!list.length) return null;
+      const weight = (k) => REGIONAL_ODDS[REGIONALS[k].tier];
+      let roll = Math.random() * list.reduce((n, k) => n + weight(k), 0);
+      kind = list.find((k) => (roll -= weight(k)) < 0) ?? list[0];
+    }
+    if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
+    return this.spawnWild(x, z, kind, null, regionalLevel(kind, band));
+  }
+
   // A floor in the dark under rock, 10 to 20 tiles from someone underground: something stirs there.
   // Only where no torch, lamp, lantern or fire is within six tiles, and where it has room to stand.
   trySpawnCaveEnemy() {
@@ -4976,10 +5013,16 @@ export class Game {
       if (Math.random() < 0.4) this.trySpawnWanderer();
     }
     // and the roaming denizens of the country underfoot: one abroad at a time, by day and by night
-    const roamers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].denizen && !e.quest && !e.home && !e.disaster).length;
+    const roamers = this.enemies.filter((e) => ENEMY_KINDS[e.kind].denizen && !ENEMY_KINDS[e.kind].regional && !e.quest && !e.home && !e.disaster).length;
     if (!inDungeon && this.rules.enemies && this.day >= 2 && !roamers && (this.denizenTimer -= dt) <= 0) {
       this.denizenTimer = DENIZEN_EVERY;
       if (Math.random() < 0.5) this.trySpawnDenizen();
+    }
+    // and the regional creatures of the country underfoot, one abroad at a time as well
+    const regionals = this.enemies.filter((e) => ENEMY_KINDS[e.kind].regional && !e.quest && !e.home && !e.disaster).length;
+    if (!inDungeon && this.rules.enemies && this.day >= 2 && !regionals && (this.regionalTimer -= dt) <= 0) {
+      this.regionalTimer = REGIONAL_EVERY;
+      if (Math.random() < 0.6) this.trySpawnRegional();
     }
     // where the player has been goes in the journal too
     if (!inDungeon) this.revealForPlayer();

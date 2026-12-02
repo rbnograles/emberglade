@@ -59,10 +59,10 @@ const TRAIL_FOUND = 10; // tiles: a trail is found on coming this close to its m
 const CHAIN_FROM = ['legendary', 3]; // a hunt is a great hunt (a chain of jobs) from Legendary III up
 // the tiers a villager trusts a hunter with, one step for every two jobs done: not Mythical, whose
 // creatures are the Twelve and keep no territories
-const TRUST = TIERS.filter((t) => t !== 'mythical');
+const TRUST = ['common', 'rare', 'unique', 'legendary', 'abomination', 'absolute']; // the regional tiers keep no lairs either
 const LAIR_WAKE = 28; // tiles: the creature is at its lair once the hunter is this close
 // what a hunt pays, by the tier of the creature: [coins, experience]
-export const BOUNTY = { common: [20, 30], rare: [40, 60], unique: [80, 300], legendary: [150, 2000], mythical: [300, 6000], abomination: [450, 15000], absolute: [600, 30000] };
+export const BOUNTY = { common: [20, 30], uncommon: [30, 45], rare: [40, 60], unique: [80, 300], divine: [120, 600], secret: [200, 1200], legendary: [150, 2000], mythical: [300, 6000], abomination: [450, 15000], absolute: [600, 30000] };
 const DELIVER = 0.22; // and how often anyone has a parcel for the next settlement
 const DELIVER_RANGE = 2600; // tiles: across continents and outer settlements
 const CARGO_NEAR = 120, CARGO_FAR = 900, CARGO_LONG_FAR = 1500; // tiles: regional sea runs first, widening for sparse oceans
