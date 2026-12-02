@@ -174,7 +174,7 @@ export class Sky {
     this.hemi = new THREE.HemisphereLight(0xffffff, 0xb59a78, 1);
     this.sun = new THREE.DirectionalLight(0xffffff, 2);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(2048, 2048); // see setShadowSize
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -36;
     cam.right = cam.top = 36;
@@ -236,6 +236,15 @@ export class Sky {
   // haze: {level 0..1, color} closes the view in with snow or ash
   // gloom: how far from daylight the character is, 0 in the open to 1 deep underground
   // far: tiles of extra clear air before the haze begins, for the view from an aircraft
+  // The size of the sun's shadow map, chosen by the quality level: sharper shadows cost more to draw.
+  setShadowSize(size) {
+    const s = this.sun.shadow;
+    if (s.mapSize.x === size) return;
+    s.mapSize.set(size, size);
+    s.map?.dispose();
+    s.map = null; // three.js makes it again at the new size
+  }
+
   update(time, cx, cy, cz, camDist, cam, clock, raining = false, haze = null, gloom = 0, far = 0) {
     // rain eases in and out, dimming the light and greying the sky
     this.rain = (this.rain ?? 0) + ((raining ? 1 : 0) - (this.rain ?? 0)) * 0.02;

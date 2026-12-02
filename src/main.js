@@ -70,7 +70,7 @@ import { footprintDistance } from './game/vehicle-rules.js';
 import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
 import { inFront, tileGap } from './ui/use-target.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
-import { Resolution } from './render/resolution.js';
+import { Quality } from './render/quality.js';
 import { PerfProbe } from './render/perf-probe.js';
 import { installPerfOverlay } from './dev/perf-overlay.js';
 import { SkillFx } from './render/skillfx.js';
@@ -258,12 +258,20 @@ if (import.meta.env.DEV) window.__game = game; // a handle for poking at the gam
 // ---------- scene ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true });
 const canvas = renderer.domElement;
-const resolution = new Resolution(); // drawn smaller for as long as the frame rate cannot keep up
+// How much is drawn, chosen afresh as the frame rate rises and falls, never above the player's chosen
+// quality (see render/quality.js). A touch device aims at a steady 30 frames a second, a desktop at 60.
+const touchDevice = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const quality = new Quality({ preset: settings.graphics, touch: touchDevice });
+if (import.meta.env.DEV) window.__quality = quality;
+const graphicsHooks = {}; // set once the sky and the skill effects exist: (size) => ..., (share) => ...
 function applyGraphics() {
   const low = settings.graphics === 'low';
   const density = settings.graphics === 'high' ? 2 : 1;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, density) * (low ? 0.75 : 1) * resolution.scale);
-  renderer.shadowMap.enabled = !low;
+  const level = quality.level;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, density) * (low ? 0.75 : 1) * level.scale);
+  renderer.shadowMap.enabled = level.shadows;
+  graphicsHooks.shadowSize?.(level.shadowSize);
+  graphicsHooks.effects?.(level.effects);
 }
 applyGraphics();
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -345,6 +353,8 @@ setFigureItemModels(itemModels);
 }const chunks = new Chunks(scene, game, models);
 const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz)); // the land beyond the chunks
 const sky = new Sky(scene);
+graphicsHooks.shadowSize = (size) => sky.setShadowSize(size);
+applyGraphics();
 const particles = new Particles(scene);
 const sparks = new Sparks(scene);
 const fires = new Fires(scene);
@@ -1002,7 +1012,7 @@ const menuTabs = buildMenu(game, {
   beforeLeave,
   save: keep,
   onGraphics: () => {
-    resolution.restart(); // a quality just chosen is tried at its full resolution first
+    quality.setPreset(settings.graphics); // a quality just chosen is tried at its full level first
     applyGraphics();
   },
   onFullscreen: toggleFullscreen,
@@ -2540,7 +2550,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   frameNo++;
   const dt = Math.min(0.05, (now - last) / 1000);
-  if (resolution.frame(now - last)) applyGraphics();
+  if (quality.frame(now - last, { fighting: game.inCombat })) applyGraphics();
   probe.frame(now - last);
   last = now;
   const activePanel = front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : sheet.open ? sheet.root : journal.open ? journal.root : null;
@@ -2756,7 +2766,8 @@ function step(dt) {
   // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling;
   // on foot as well, where two new chunks in one frame were a visible hitch on a phone)
   const chunkStart = performance.now(), chunkCount = chunks.map.size;
-  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? FLY_RADIUS : undefined, game.flying ? 5 : 4);
+  const lv = quality.level;
+  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? lv.flyRadius : lv.radius, game.flying ? 5 : 4);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
   farLand.update(p.x, p.z, chunks.version);

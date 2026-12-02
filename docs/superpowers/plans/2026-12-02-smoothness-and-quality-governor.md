@@ -42,7 +42,7 @@
 
 | Step | flight avg/p95/p99/worst | fight avg/p95/p99/worst, programs | town avg/p95/p99/worst, calls | Kept? |
 |---|---|---|---|---|
-| Baseline (Task 2) | chunk ms/frame 19.3 / 25.5 / 33.9 / 34–72 | | | — |
+| Baseline (Task 2) | chunk ms/frame 19.3 / 25.5 / 33.9 / 34–72 | 16.7 / 16.8 / 16.8 / 16.9 (vsync-bound on this desktop); programs 12 at load → 14 at the first effect → 15 mid-fight → back to 14 as effects end | | — |
 | Settled-cell memo (found in Task 2) | chunk ms/frame 7.3 / 11.7 / 17.4 / 37–50 | | | yes |
 | Gradual tile-cache eviction | chunk ms/frame 7.9 / 12.3 / 22.8 / 266–383 | | | **no**, reverted |
 
