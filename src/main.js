@@ -74,6 +74,7 @@ import { Quality } from './render/quality.js';
 import { PerfProbe } from './render/perf-probe.js';
 import { installPerfOverlay } from './dev/perf-overlay.js';
 import { SkillFx } from './render/skillfx.js';
+import { warmFxPrograms } from './render/fx-programs.js';
 import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skillbar.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
@@ -372,6 +373,12 @@ const fish = new Fish(scene, game, models.get('fish'));
 const vehicles = new Vehicles(scene, game, models);
 const shellView = new ShellView(scene, game);
 const skillFx = new SkillFx(scene, game); // what active skills look like
+const fxWarm = warmFxPrograms(scene); // every effect's shader is built in the first frame and kept, ready for every fight
+graphicsHooks.effects = (share) => {
+  skillFx.setEffects(share);
+  for (const o of fxWarm) o.visible = true; // shadows on or off changes every shader: build them again, once
+};
+applyGraphics();
 const playerModel = new PlayerModel({ ...look, outfit: look.outfit ?? game.outfit?.id ?? null }, itemModels);
 const firstPersonItem = new FirstPersonItem(camera, itemModels, { ...look, outfit: look.outfit ?? game.outfit?.id ?? null });
 firstPersonItem.group.visible = false;

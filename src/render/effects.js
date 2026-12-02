@@ -130,12 +130,14 @@ export class Sparks {
       return { sprite, life: 0, span: 1, v: new THREE.Vector3(), gravity: 0, spin: 0, size: 0.2 };
     });
     this.next = 0;
+    this.limit = count;
   }
 
   // One particle. kind: 'square' or 'swirl'. gravity pulls it down; spin turns the sprite as it flies.
   one(kind, x, y, z, hex, { vx = 0, vy = 0, vz = 0, life = 0.7, size = 0.22, gravity = 0, spin = 0 } = {}) {
     const it = this.items[this.next];
-    this.next = (this.next + 1) % this.items.length;
+    // limit: how many of the sprites are used (the quality level may draw fewer)
+    this.next = (this.next + 1) % Math.min(this.limit, this.items.length);
     it.sprite.material.map = this.maps[kind];
     it.sprite.material.color.setHex(hex);
     it.sprite.material.rotation = Math.random() * Math.PI * 2;

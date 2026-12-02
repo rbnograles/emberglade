@@ -47,6 +47,8 @@
 | Gradual tile-cache eviction | chunk ms/frame 7.9 / 12.3 / 22.8 / 266–383 | | | **no**, reverted |
 | Task 4: ahead-first order + tile warm-up, 5 ms flying budget | 7.7 / 12.4 / 18.9 / 51–60; built reach 132–141 tiles (was 83–88) | | | yes (reach) |
 | Task 4: same, flying budget 1 ms (one chunk a frame) | **5.1 / 8.6 / 14.7 / 21–23**; reach 124 tiles | | | **yes** |
+| Task 5, first try: `renderer.compile` at load | | programs still flicker 24 ↔ 26 on every cast: compiled before the torch light was added (3 point lights, the game draws with 4) | | no, replaced |
+| Task 5: kept materials drawn once in the first real frame, effects capped by level | | **programs flat at 17** through 14 s of casting (one-time +1 when a new creature first shows) | | **yes** |
 
 ### How flight is measured (changed in Task 2)
 

@@ -105,6 +105,7 @@ const puffGeometry = new THREE.SphereGeometry(1, 10, 8);
 const stoneOf = (hex, ember = 0) => new THREE.MeshLambertMaterial({ color: hex, emissive: ember, emissiveIntensity: ember ? 1 : 0, flatShading: true, transparent: true });
 // a dark mark laid on the ground (a crack, a scorch), drawn over it without fighting it for depth
 const markOf = (hex, opacity) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false });
+const FX_MAX = 48; // passing effects alive at once at full quality
 const easeOutBack = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
 
 export class SkillFx {
@@ -113,6 +114,7 @@ export class SkillFx {
     this.game = game;
     this.sparks = new Sparks(scene, 520);
     this.fx = []; // passing effects: { age, life, update(age, dt), dispose() }
+    this.maxFx = FX_MAX; // passing effects alive at once: past this the oldest ends early (see setEffects)
     this.rings = []; // spreading rings: { mesh, life, span, size }
     this.bolts = new Map(); // skill shot -> its mesh
     this.marks = new Map(); // zone -> its ring on the ground (and a falling meteor)
@@ -151,8 +153,18 @@ export class SkillFx {
     for (const mat of materials) mat.dispose();
   }
 
+  // share: how much of the full show is drawn, from the quality level (1 all of it). A crowded fight
+  // on a weak device keeps fewer passing effects and fewer sparks (each spark is a draw of its own).
+  setEffects(share) {
+    this.maxFx = Math.max(8, Math.round(FX_MAX * share));
+    this.sparks.limit = Math.max(60, Math.round(this.sparks.items.length * share));
+  }
+
   // An effect that lasts `life` seconds: update(age, dt) each frame, then dispose().
-  play(life, update, dispose = () => {}) { this.fx.push({ age: 0, life, update, dispose }); }
+  play(life, update, dispose = () => {}) {
+    while (this.fx.length >= this.maxFx) this.fx.shift().dispose(); // the oldest ends early
+    this.fx.push({ age: 0, life, update, dispose });
+  }
 
   // Earthsplitter: a jagged crack runs out from the caster's feet along the line, glowing in its depths,
   // rock heaves up in shards along both lips, dust is thrown up and the ground shakes. It closes again.
