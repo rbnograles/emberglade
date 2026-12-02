@@ -4,9 +4,8 @@ import { planSlotSync, cloudTimestamp, applyPreferences, saveProgress, initialFr
 import { DIFFICULTIES, RULE_FIELDS, presetOf, difficultyName } from '../game/rules.js';
 import { CLASSES } from '../game/classes.js';
 import { normalizeLook, randomName, cleanName } from '../game/looks.js';
-import { WORLD_TYPES, seedFrom } from '../world/worldtypes.js';
+import { seedFrom } from '../world/worldtypes.js';
 import { MODE_NAMES, MODE_TEXT } from '../game/story.js';
-import { previewPixels } from '../world/preview.js';
 import { settings, saveSettings } from '../settings.js';
 import { drawFace } from './hud.js';
 import { ask } from './dialog.js';
@@ -29,8 +28,7 @@ const button = (cls, text, fn) => {
   return b;
 };
 
-const STEPS = ['Mode', 'Character', 'Difficulty', 'World', 'Rules', 'Begin'];
-const PREVIEW = 56; // pixels across a world thumbnail
+export const STEPS = ['Mode', 'Character', 'Difficulty', 'Begin'];
 
 // What a set of rules means, in a few short lines.
 function ruleLines(rules) {
@@ -68,8 +66,6 @@ export class FrontDoor {
     // or { claim: true } for an account already signed in that has not given one yet
     this.pending = null;
     this.cloudSettled = !cloud.enabled;
-    this.previews = new Map(); // "seed:type" -> pixels, so going back and forth does not redraw them
-    this.previewJob = 0;
     // typing and clicking here must never reach the game behind
     for (const type of ['keydown', 'keyup', 'mousedown', 'mouseup', 'wheel', 'contextmenu', 'pointerdown']) {
       this.root.addEventListener(type, (e) => {
@@ -466,7 +462,7 @@ export class FrontDoor {
       const text = el('div', 'fd-slot-text');
       text.append(el('b', '', `World ${n}`));
       if (info) {
-        text.append(el('span', '', describeSlot(info)), el('i', '', `${WORLD_TYPES[info.worldType]?.name ?? 'Classic Continents'} · ${MODE_NAMES[info.mode]} · ${difficultyName(info.difficulty)}`));
+        text.append(el('span', '', describeSlot(info)), el('i', '', `${MODE_NAMES[info.mode]} · ${difficultyName(info.difficulty)}`));
       } else text.append(el('span', '', 'Empty'));
       row.append(text);
       if (info) {
@@ -503,7 +499,6 @@ export class FrontDoor {
       character: { name: randomName(), cls: 'forager', look: { ...normalizeLook(settings.look), outfit: null } },
       base: 'standard', // the difficulty the rules started from
       rules: { ...DIFFICULTIES.standard.rules },
-      worldType: 'continents',
       seed: seedFrom(''),
       seedText: '',
       mode: 'story',
@@ -537,7 +532,7 @@ export class FrontDoor {
     this.backButton.textContent = n === 0 ? 'Cancel' : 'Back';
     this.nextButton.textContent = n === STEPS.length - 1 ? 'Begin adventure' : 'Next';
     this.stepBody.dataset.step = STEPS[n].toLowerCase();
-    this.stepBody.replaceChildren(...[() => this.modeStep(), () => this.characterStep(), () => this.difficultyStep(), () => this.worldStep(), () => this.rulesStep(), () => this.summaryStep()][n]());
+    this.stepBody.replaceChildren(...[() => this.modeStep(), () => this.characterStep(), () => this.difficultyStep(), () => this.summaryStep()][n]());
     this.stepBody.scrollTop = 0;
   }
 
@@ -580,135 +575,9 @@ export class FrontDoor {
       card.append(el('b', '', preset.name), el('span', '', preset.text), list);
       grid.append(card);
     }
-    const out = [this.heading('How hard should it be?', 'This sets the rules of the world. You can fine-tune every one of them two steps on.'), grid];
+    const out = [this.heading('How hard should it be?', 'This sets the rules of the world.'), grid];
     if (chosen === 'custom') out.push(el('p', 'fd-note', 'You have custom rules set. Choosing a difficulty here replaces them.'));
     return out;
-  }
-
-  worldStep() {
-    const d = this.draft, grid = el('div', 'fd-cards worlds');
-    const canvases = [];
-    for (const [id, type] of Object.entries(WORLD_TYPES)) {
-      const card = button('fd-card world' + (d.worldType === id ? ' active' : ''), '', () => {
-        d.worldType = id;
-        for (const other of grid.children) other.classList.toggle('active', other === card);
-      });
-      const canvas = el('canvas');
-      canvas.width = canvas.height = PREVIEW;
-      canvases.push([id, canvas]);
-      const text = el('div');
-      text.append(el('b', '', type.name), el('span', '', type.text));
-      card.append(canvas, text);
-      grid.append(card);
-    }
-    const seedRow = el('div', 'fd-seed');
-    const input = el('input');
-    Object.assign(input, { type: 'text', maxLength: 32, placeholder: 'Type anything for a seed, or leave empty', value: d.seedText, autocomplete: 'off', spellcheck: false });
-    const label = el('span', '', 'Seed ' + d.seed);
-    const redraw = () => {
-      label.textContent = 'Seed ' + d.seed;
-      this.drawPreviews(canvases, d.seed);
-    };
-    let timer = 0;
-    input.addEventListener('input', () => {
-      d.seedText = input.value;
-      clearTimeout(timer);
-      // a typed seed is used as it stands; an emptied box goes back to a random one
-      timer = setTimeout(() => {
-        d.seed = seedFrom(d.seedText);
-        redraw();
-      }, 350);
-    });
-    seedRow.append(input, button('fd-btn small', 'Reroll', () => {
-      d.seedText = input.value = '';
-      d.seed = seedFrom('');
-      redraw();
-    }), label);
-    this.drawPreviews(canvases, d.seed);
-    return [this.heading('What kind of world?', 'Each map shows the world this seed would make: the same seed and type always give the same world.'), grid, seedRow];
-  }
-
-  // Thumbnails are worked out one at a time, so the screen never stalls while eight worlds are surveyed.
-  drawPreviews(canvases, seed) {
-    const job = ++this.previewJob;
-    canvases.forEach(([type, canvas], i) => {
-      const key = seed + ':' + type;
-      const paint = () => {
-        if (job !== this.previewJob || !canvas.isConnected) return;
-        if (!this.previews.has(key)) {
-          if (this.previews.size > 64) this.previews.clear();
-          this.previews.set(key, previewPixels(seed, type, PREVIEW));
-        }
-        canvas.getContext('2d').putImageData(new ImageData(this.previews.get(key), PREVIEW, PREVIEW), 0, 0);
-        canvas.classList.remove('pending');
-      };
-      if (this.previews.has(key)) return void requestAnimationFrame(paint);
-      canvas.classList.add('pending');
-      setTimeout(paint, 40 + i * 30);
-    });
-  }
-
-  rulesStep() {
-    const d = this.draft, list = el('div', 'fd-rules');
-    const badge = el('span', 'fd-badge');
-    const paintBadge = () => {
-      const id = presetOf(d.rules);
-      badge.textContent = id === 'custom' ? 'Custom' : DIFFICULTIES[id].name;
-      badge.classList.toggle('custom', id === 'custom');
-      reset.hidden = id !== 'custom';
-    };
-    const reset = button('fd-btn small', '', () => {
-      d.rules = { ...DIFFICULTIES[d.base].rules };
-      this.goStep(this.step);
-    });
-    reset.textContent = `Reset to ${DIFFICULTIES[d.base].name}`;
-    for (const field of RULE_FIELDS) {
-      const row = el('div', 'fd-rule');
-      const text = el('div', 'fd-rule-text');
-      text.append(el('b', '', field.name), el('span', '', field.text));
-      const control = el('div', 'fd-rule-control');
-      if (field.toggle) {
-        const paint = (b) => {
-          b.textContent = d.rules[field.key] ? 'On' : 'Off';
-          b.classList.toggle('active', d.rules[field.key]);
-          b.setAttribute('aria-pressed', String(d.rules[field.key]));
-        };
-        const b = button('fd-toggle', '', () => {
-          d.rules[field.key] = !d.rules[field.key];
-          paint(b);
-          paintBadge();
-        });
-        paint(b);
-        control.append(b);
-      } else if (field.choices) {
-        for (const [value, label] of field.choices) {
-          const b = button('style' + (d.rules[field.key] === value ? ' active' : ''), label, () => {
-            d.rules[field.key] = value;
-            for (const other of control.children) other.classList.toggle('active', other === b);
-            paintBadge();
-          });
-          control.append(b);
-        }
-      } else {
-        const input = el('input'), value = el('output', '', d.rules[field.key] + field.unit);
-        Object.assign(input, { type: 'range', min: field.min, max: field.max, step: field.step, value: d.rules[field.key] });
-        input.setAttribute('aria-label', field.name);
-        input.addEventListener('input', () => {
-          d.rules[field.key] = Number(input.value);
-          value.textContent = d.rules[field.key] + field.unit;
-          paintBadge();
-        });
-        control.append(input, value);
-      }
-      row.append(text, control);
-      list.append(row);
-    }
-    const head = this.heading('Fine-tune the rules', 'Optional. Change anything you like; it only applies to this world.');
-    const status = el('div', 'fd-rules-status');
-    status.append(badge, reset);
-    head.append(status);
-    paintBadge();
-    return [head, list];
   }
 
   summaryStep() {
@@ -737,18 +606,27 @@ export class FrontDoor {
     whoRow.append(face, whoText);
     who.append(whoRow);
 
-    const world = card('World', 3), map = el('canvas', 'fd-map');
-    map.width = map.height = PREVIEW;
-    this.drawPreviews([[d.worldType, map]], d.seed);
-    const worldText = el('div');
-    worldText.append(el('b', '', WORLD_TYPES[d.worldType].name), el('span', '', 'Seed ' + d.seed));
-    const worldRow = el('div', 'fd-sum-row');
-    worldRow.append(map, worldText);
-    world.append(worldRow);
+    // the seed, for those who want a world they can share: tucked away, random unless typed
+    const adv = el('details', 'fd-sum fd-advanced'), seedRow = el('div', 'fd-seed');
+    const input = el('input'), label = el('span', '', 'Seed ' + d.seed);
+    Object.assign(input, { type: 'text', maxLength: 32, placeholder: 'Type anything for a seed, or leave empty', value: d.seedText, autocomplete: 'off', spellcheck: false });
+    input.addEventListener('input', () => {
+      // a typed seed is used as it stands; an emptied box goes back to a random one
+      d.seedText = input.value;
+      d.seed = seedFrom(d.seedText);
+      label.textContent = 'Seed ' + d.seed;
+    });
+    seedRow.append(input, button('fd-btn small', 'Reroll', () => {
+      d.seedText = input.value = '';
+      d.seed = seedFrom('');
+      label.textContent = 'Seed ' + d.seed;
+    }), label);
+    adv.append(el('summary', '', 'Advanced'), seedRow);
 
-    const id = presetOf(d.rules), rules = card('Rules · ' + difficultyName(id), id === 'custom' ? 4 : 2), lines = el('ul');
+    const id = presetOf(d.rules), rules = card('Rules · ' + difficultyName(id), 2), lines = el('ul');
     for (const line of ruleLines(d.rules)) lines.append(el('li', '', line));
     rules.append(lines);
+    grid.append(adv);
 
     const slots = el('div', 'fd-sum wide'), row = el('div', 'fd-slots'), warn = el('p', 'fd-note');
     const paint = () => {
@@ -776,7 +654,7 @@ export class FrontDoor {
     const d = this.draft, taken = slotInfo(d.slot);
     if (taken && !await ask({ title: `Replace World ${d.slot}?`, text: `${describeSlot(taken)} will be deleted, and this new world takes its place. This cannot be undone.`, yes: 'Replace it', no: 'Keep it', danger: true })) return;
     d.character.name = cleanName(d.character.name);
-    const setup = { slot: d.slot, seed: d.seed, worldType: d.worldType, mode: d.mode, difficulty: presetOf(d.rules), rules: d.rules, character: d.character };
+    const setup = { slot: d.slot, seed: d.seed, mode: d.mode, difficulty: presetOf(d.rules), rules: d.rules, character: d.character };
     if (!stashNewGame(setup)) return void ask({ title: 'Could not start', text: 'This browser is not letting the game store anything, so a new world cannot be made.' });
     // the look just made is where the next new character starts from
     settings.look = { ...d.character.look, outfit: null };

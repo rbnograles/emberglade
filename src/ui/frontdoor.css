@@ -99,6 +99,8 @@
 .fd-seed { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .fd-seed input { flex: 1 1 240px; }
 .fd-seed span { font-size: 13px; opacity: 0.7; }
+.fd-advanced summary { cursor: pointer; font-weight: 700; opacity: 0.8; }
+.fd-advanced[open] summary { margin-bottom: 8px; }
 
 .fd-rules { display: flex; flex-direction: column; gap: 8px; }
 .fd-rule { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(0, 1.5fr); align-items: center; gap: 14px; padding: 12px 14px; background: rgba(255, 246, 227, 0.06); border-radius: 12px; }
