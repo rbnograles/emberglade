@@ -451,7 +451,7 @@ export function buildItemModels(world) {
   for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'timber_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
     'lantern', 'kelp', 'clam', 'coral']) use(id);
   // a vehicle in the hand is a small copy of the one in the world
-  for (const id of ['boat', 'cutter', 'galleon', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter']) use(id, id + '#item');
+  for (const id of ['boat', 'cutter', 'galleon', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter', 'rowboat', 'bicycle', 'wood_car']) use(id, id + '#item');
   for (const id of ['slate_roof', 'tile_roof', 'stone_stairs', 'brick_stairs', 'battlement', 'pitch_ridge',
     'pitch_n0', 'pitch_n1', 'pitch_n2', 'pitch_s0', 'pitch_s1', 'pitch_s2']) use(id);
   for (const id of ['roof', 'stairs', 'window', 'brick_floor', 'brick_wall', 'table', 'chair', 'shelf', 'cabinet',
@@ -460,7 +460,8 @@ export function buildItemModels(world) {
     'hull', 'oar', 'pressure_hull', 'propeller', 'axle', 'chassis', 'wheel', 'engine', 'steering_wheel', 'seat', 'sail', 'rudder',
     'ballast_tank', 'viewport', 'bike_frame', 'car_frame', 'tractor_frame', 'tank_hull', 'handlebars', 'car_body', 'big_wheel', 'tracks',
     'armor_plate', 'turret', 'cannon', 'airframe', 'landing_gear', 'wing', 'flight_controls', 'fuel_tank',
-    'cutter_hull', 'galleon_hull', 'jetski_hull', 'heli_frame', 'rotor', 'landing_skids']) use(id);
+    'cutter_hull', 'galleon_hull', 'jetski_hull', 'heli_frame', 'rotor', 'landing_skids',
+    'rowboat_hull', 'bicycle_frame', 'wood_car_frame', 'wooden_wheel']) use(id);
   use('fence', 'fence_post');
   use('flower', 'flower0');
   use('fiber', 'tallgrass');

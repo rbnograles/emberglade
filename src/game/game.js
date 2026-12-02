@@ -135,7 +135,7 @@ export const UPGRADES = {
   horse_armor: { plate: 0.25 }, // barding for a horse or war horse (see armorMount)
 };
 const BARDED = ['horse', 'war_horse']; // the mounts horse armor fits
-const STEP_ON = ['boat', 'cutter', 'galleon', 'jetski']; // got on, not into
+const STEP_ON = ['boat', 'cutter', 'galleon', 'jetski', 'bicycle']; // got on, not into
 const PLANE_CLIMB = 12; // tiles a second the plane rises or sinks
 const PLANE_SINK = 4; // and how fast it settles once the tank is dry
 const TAKING_OFF = 1, AIRBORNE = 2; // a plane's `air`: unset while it stands on the ground

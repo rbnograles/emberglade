@@ -99,7 +99,7 @@ export function secondaryVerb(def) {
   if (def.food) return 'Eat';
   if (def.armor || def.outfit) return 'Wear';
   if (def.flask) return 'Drink';
-  if (def.vehicle) return ['boat', 'cutter', 'galleon', 'submarine'].includes(def.vehicle) ? 'Launch' : def.frame ? 'Set down' : 'Park';
+  if (def.vehicle) return ['boat', 'cutter', 'galleon', 'submarine', 'rowboat'].includes(def.vehicle) ? 'Launch' : def.frame ? 'Set down' : 'Park';
   if (def.roof) return 'Roof over';
   if (def.floor) return 'Lay floor';
   if (def.place) return 'Place';
@@ -733,6 +733,9 @@ export class Hud {
       plane: ride?.landing ? 'Coming in to land. Space pulls up' : ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the aircraft: Space or a push forward takes off. F to get out',
       helicopter: ride?.landing ? 'Coming in to land. Space pulls up' : ride?.air ? 'Flying: Space climbs, Shift sinks, F lands' : 'In the helicopter: Space or a push forward lifts off. F to get out',
       jetski: 'Riding the jet ski. F to get off',
+      rowboat: 'Rowing. F to get out',
+      bicycle: 'Cycling. F to get off',
+      wood_car: 'Pedalling the wooden car. F to get out',
     };
     const status = $('status');
     // the harsh regions come first: they kill fastest

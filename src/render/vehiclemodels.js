@@ -600,7 +600,76 @@ function helicopter(done, rig) {
   return v;
 }
 
-const SHAPES = { trail_cart: buggy, boat, cutter, galleon, submarine, motorbike, car, tractor, tank, plane: aircraft, jetski, helicopter };
+// ---- the wooden vehicles: no metal anywhere, and wheels of oak ----
+function woodenWheel(v, cx, z, wide = 2) {
+  const z1 = z + wide - 1;
+  return v.box(cx - 1, 0, z, cx, 3, z1, P.oakD).box(cx - 2, 1, z, cx + 1, 2, z1, P.oakD).box(cx - 1, 1, z, cx, 2, z1, P.honey);
+}
+
+// A wooden wheel that rolls, its hub at (cx, 2): one spoke is darker, so its turning shows.
+function rollingWoodWheel(v, rig, cx, z, wide = 2) {
+  const drawn = woodenWheel(new Vox(), cx, z, wide).box(cx - 1, 1, z, cx - 1, 1, z + wide - 1, P.oak);
+  return lift(v, part(v, rig, 'roll', 'z', [cx, 2, 0], { radius: 2 }), drawn);
+}
+
+// ---- rowboat: a little planked hull with a thwart, and a pair of oars. Three metres long ----
+function rowboat(done, rig) {
+  const v = new Vox();
+  const half = (x) => (x >= 6 ? 1 : x >= 4 ? 2 : 3); // the bow draws in toward the stem
+  const plank = (x) => (x & 1 ? P.oak : P.oakL);
+  for (let x = -7; x <= 7; x++) {
+    const h = half(x);
+    if (h > 1) v.box(x, 0, -h + 1, x, 0, h - 2, P.oakD); // the bottom, under the water
+    v.box(x, 1, -h, x, 1, h - 1, x % 3 ? P.honey : P.oakL); // the floorboards
+    const sides = half(x + 1) < h ? [-h, -h + 1, h - 2, h - 1] : [-h, h - 1]; // close the step where it narrows
+    for (const z of sides) v.set(x, 2, z, plank(x)).set(x, 3, z, P.honey);
+  }
+  v.box(-7, 2, -3, -7, 3, 2, P.oak).box(7, 2, -1, 7, 4, 0, P.oakD); // transom and stem post
+  v.box(-1, 2, -2, 0, 2, 1, P.oakD); // the thwart, where the rower sits
+  if (done >= 1) {
+    // each oar swings from its thole pin as the boat goes
+    for (const z of [-3, 2]) {
+      v.set(0, 4, z, P.oakD);
+      part(v, rig, 'row', 'y', [0.5, 4.5, z + 0.5], { side: z < 0 ? 1 : -1 }).box(-4, 4, z, 3, 4, z, P.honey).box(-6, 4, z, -5, 5, z, P.oakL);
+    }
+  }
+  return v;
+}
+
+// ---- wooden bicycle: an oak frame and two wooden wheels. A metre and seven long ----
+function bicycle(done, rig) {
+  const v = new Vox();
+  v.box(-2, 2, -1, -2, 2, 0, P.oakD); // the stays from the back hub to the crank
+  v.box(-1, 2, -1, -1, 4, 0, P.oak).box(0, 4, -1, 2, 4, 0, P.oakL).box(0, 3, -1, 1, 3, 0, P.oak); // seat tube, top tube, down tube
+  v.box(3, 2, -1, 3, 5, 0, P.oakD); // the head and fork
+  v.box(-2, 5, -1, 0, 5, 0, P.honey); // the saddle
+  v.box(3, 6, -3, 3, 6, 2, P.oakD).set(3, 6, -3, P.honey).set(3, 6, 2, P.honey); // the handlebars
+  v.box(-1, 1, -2, -1, 1, 1, P.oakD).set(-2, 1, -2, P.oakL).set(0, 1, 1, P.oakL); // the crank and its pedals
+  if (done < 1) v.box(-1, 0, -1, -1, 0, 0, P.stone); // propped up until it has wheels
+  if (done >= 1) rollingWoodWheel(rollingWoodWheel(v, rig, -3, -1), rig, 3, -1);
+  return v;
+}
+
+// ---- wooden car: a plank bed on two beams, a bench, a tiller and four wooden wheels. Three metres long ----
+function woodCar(done, rig) {
+  const v = new Vox();
+  v.box(-7, 2, -2, 6, 2, -2, P.oakD).box(-7, 2, 1, 6, 2, 1, P.oakD); // the beams
+  v.box(-6, 3, -3, 6, 3, 2, (x) => (x & 1 ? P.oak : P.oakL)); // the bed
+  v.box(-6, 4, -3, -6, 5, 2, P.oakD).box(-5, 4, -3, 1, 4, -3, P.oak).box(-5, 4, 2, 1, 4, 2, P.oak); // tailboard and sides
+  v.box(-4, 4, -2, -3, 4, 1, P.honey).box(-5, 5, -2, -5, 6, 1, P.oakD); // the bench and its back
+  v.box(5, 4, -2, 7, 5, 1, P.oakD).box(5, 6, -1, 6, 6, 0, P.oakL); // a boxed nose
+  v.box(2, 4, 0, 2, 6, 0, P.oakD).box(2, 7, -1, 2, 7, 1, P.honey); // the tiller it is steered by
+  if (done < 1) for (const [x, z] of [[-5, -2], [-5, 1], [5, -2], [5, 1]]) v.box(x, 0, z, x, 1, z, P.stone); // on blocks until it has wheels
+  if (done >= 1) {
+    for (const x of [-5, 5]) {
+      v.box(x - 1, 1, -3, x - 1, 1, 2, P.oakD);
+      rollingWoodWheel(rollingWoodWheel(v, rig, x, -4, 1), rig, x, 3, 1);
+    }
+  }
+  return v;
+}
+
+const SHAPES = { trail_cart: buggy, boat, cutter, galleon, submarine, motorbike, car, tractor, tank, plane: aircraft, jetski, helicopter, rowboat, bicycle, wood_car: woodCar };
 
 // ---- the parts as you carry them ----
 function parts(m) {
@@ -619,6 +688,7 @@ function parts(m) {
     add('sail', v);
   }
   add('rudder', new Vox().box(0, 0, 0, 2, 3, 0, P.oakD).set(1, 4, 0, P.brass).box(1, 5, 0, 5, 5, 0, P.oakL));
+  add('wooden_wheel', woodenWheel(new Vox(), 2, 0, 1).set(1, 1, 0, P.oak));
   add('oar', new Vox().box(0, 0, 0, 0, 7, 0, P.oak).box(-1, 6, 0, 1, 9, 0, P.honey));
   add('ballast_tank', new Vox().box(0, 0, 0, 6, 2, 2, P.ironD).box(1, 3, 0, 5, 3, 2, P.iron).box(1, 0, 0, 1, 3, 2, P.brass).box(5, 0, 0, 5, 3, 2, P.brass));
   add('viewport', new Vox().box(1, 0, 0, 3, 4, 0, P.brass).box(0, 1, 0, 4, 3, 0, P.brass).box(1, 1, 0, 3, 3, 0, P.glass).set(2, 3, 0, P.glassL).set(1, 2, 0, P.glassL));

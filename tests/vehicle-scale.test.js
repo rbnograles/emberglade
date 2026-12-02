@@ -47,7 +47,7 @@ const landNow = (g) => { for (let i = 0; i < 600 && g.vehicle?.landing; i++) g.p
 
 describe('real scale and footprints', () => {
   // end to end, propellers and rotors included: a helicopter's rotor reaches well past its nose
-  const LENGTHS = { motorbike: 2.2, jetski: 3.5, trail_cart: 3.2, tractor: 4.0, car: 4.5, boat: 5.0, tank: 6.5, submarine: 8.0, plane: 9.0, helicopter: 11.25 };
+  const LENGTHS = { motorbike: 2.2, jetski: 3.5, trail_cart: 3.2, tractor: 4.0, car: 4.5, boat: 5.0, tank: 6.5, submarine: 8.0, plane: 9.0, helicopter: 11.25, rowboat: 3.0, bicycle: 1.7, wood_car: 3.0 };
   let built = null;
   const models = () => (built ??= buildModels()); // every sculpture, made once for these
   // a moving part is built where it sits on the vehicle, so the whole thing is the body and its rig
@@ -73,8 +73,8 @@ describe('real scale and footprints', () => {
 
   it('gives every kind a footprint that matches its sculpture', () => {
     const pick = (key) => Object.fromEntries(Object.entries(VEHICLES).filter(([, s]) => s.parts).map(([k, s]) => [k, s[key]])); // the built ones; mounts have their own test
-    expect(pick('halfLength')).toEqual({ cutter: 3.6, galleon: 5.3, motorbike: 1.1, trail_cart: 1.6, tractor: 2, car: 2.25, boat: 2.5, tank: 3.25, submarine: 4, plane: 4.5, jetski: 1.75, helicopter: 4.5 });
-    expect(pick('halfWidth')).toEqual({ cutter: 0.9, galleon: 1.75, motorbike: 0.4, trail_cart: 0.9, tractor: 1.1, car: 1, boat: 1.1, tank: 1.6, submarine: 1.3, plane: 5.5, jetski: 0.5, helicopter: 1.25 });
+    expect(pick('halfLength')).toEqual({ cutter: 3.6, galleon: 5.3, motorbike: 1.1, trail_cart: 1.6, tractor: 2, car: 2.25, boat: 2.5, tank: 3.25, submarine: 4, plane: 4.5, jetski: 1.75, helicopter: 4.5, rowboat: 1.5, bicycle: 0.85, wood_car: 1.5 });
+    expect(pick('halfWidth')).toEqual({ cutter: 0.9, galleon: 1.75, motorbike: 0.4, trail_cart: 0.9, tractor: 1.1, car: 1, boat: 1.1, tank: 1.6, submarine: 1.3, plane: 5.5, jetski: 0.5, helicopter: 1.25, rowboat: 0.6, bicycle: 0.4, wood_car: 0.8 });
     // the helicopter's footprint is its cabin, boom and skids: the rotor turns high over everything
     const body = (axis) => {
       const m = models().get('helicopter');

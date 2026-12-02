@@ -73,6 +73,14 @@ export const ITEMS = {
   jetski: { name: 'Jet ski', vehicle: 'jetski', stack: 1, hint: 'RMB on water: launch. F: ride. The fastest thing on the water' },
   heli_frame: { name: 'Helicopter frame', vehicle: 'helicopter', frame: true, stack: 1, hint: 'RMB on clear ground: set it down, then fit the parts with F' },
   helicopter: { name: 'Helicopter', vehicle: 'helicopter', stack: 1, hint: 'RMB on clear ground: park. F: get in. Space lifts off and climbs, Shift sinks, F lands. Needs far less room than an aircraft' },
+  // the wooden ones: no metal, no fuel
+  rowboat_hull: { name: 'Rowboat hull', vehicle: 'rowboat', frame: true, stack: 1, hint: 'RMB on water: float it, then fit two oars with F' },
+  rowboat: { name: 'Rowboat', vehicle: 'rowboat', stack: 1, hint: 'RMB on water: launch. F next to it: get in. Rowed, so it needs no fuel' },
+  bicycle_frame: { name: 'Wooden bicycle frame', vehicle: 'bicycle', frame: true, stack: 1, hint: 'RMB on land: stand it up, then fit two wooden wheels with F' },
+  bicycle: { name: 'Wooden bicycle', vehicle: 'bicycle', stack: 1, hint: 'RMB on land: park. F: ride. Pedalled, so it needs no fuel' },
+  wood_car_frame: { name: 'Wooden car frame', vehicle: 'wood_car', frame: true, stack: 1, hint: 'RMB on land: set it down, then fit four wooden wheels with F' },
+  wood_car: { name: 'Wooden car', vehicle: 'wood_car', stack: 1, hint: 'RMB on land: park. F: drive. Pedalled, so it needs no fuel' },
+  wooden_wheel: { name: 'Wooden wheel', hint: 'A bicycle takes two, a wooden car four' },
   rotor: { name: 'Rotor', stack: 1, hint: 'Four long blades on a hub: what lifts a helicopter' },
   landing_skids: { name: 'Landing skids', stack: 1, hint: 'Two runners on struts for a helicopter to stand on' },
   // what keeps a vehicle going: fuel for anything with an engine, and a kit to mend what gets broken

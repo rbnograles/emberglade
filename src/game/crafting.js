@@ -237,6 +237,11 @@ export const RECIPES = [
   { out: 'flight_controls', n: 1, shapeless: ['steering_wheel', 'copper_bar', 'fiber', 'fiber', 'stick'], station: 'workbench' },
   { out: 'fuel_tank', n: 1, shapeless: ['empty_canister', 'empty_canister', 'copper_bar', 'iron_bar'], station: 'workbench' },
   { out: 'jetski_hull', n: 1, pattern: ['I.I', 'IWI', 'III'], station: 'workbench' },
+  // the wooden vehicles: wood and sticks only
+  { out: 'rowboat_hull', n: 1, pattern: ['W.W', 'WWW'], station: 'workbench' },
+  { out: 'bicycle_frame', n: 1, pattern: ['W|W', 'W.W'], station: 'workbench' },
+  { out: 'wood_car_frame', n: 1, pattern: ['W|W', 'WWW', '|.|'], station: 'workbench' },
+  { out: 'wooden_wheel', n: 1, pattern: ['.|.', '|W|', '.|.'], station: 'workbench' },
   { out: 'heli_frame', n: 1, pattern: ['IWI', 'ICI', 'I.I'], station: 'workbench' },
   { out: 'rotor', n: 1, pattern: ['I.I', '.C.', 'I.I'], station: 'workbench' },
   { out: 'landing_skids', n: 1, shapeless: ['iron_bar', 'iron_bar', 'iron_bar', 'iron_bar', 'stick', 'stick'], station: 'workbench' },

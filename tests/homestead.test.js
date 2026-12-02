@@ -236,7 +236,8 @@ describe('vehicles', () => {
       expect(recipeFor(spec.frame), spec.frame).toBeTruthy();
       expect(ITEMS[spec.frame].vehicle).toBe(kind);
       expect(ITEMS[spec.frame].frame).toBe(true);
-      expect(spec.parts.length).toBeGreaterThanOrEqual(4);
+      // the wooden first vehicles are simple: a frame and one set of parts
+      expect(spec.parts.length, kind).toBeGreaterThanOrEqual(['rowboat', 'bicycle', 'wood_car'].includes(kind) ? 1 : 4);
       for (const [part, n] of spec.parts) {
         expect(recipeFor(part), part).toBeTruthy();
         expect(n).toBeGreaterThan(0);
