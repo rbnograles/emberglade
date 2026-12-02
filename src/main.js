@@ -71,6 +71,7 @@ import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
 import { inFront, tileGap } from './ui/use-target.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
 import { Quality } from './render/quality.js';
+import { flightBudget } from './render/build-budget.js';
 import { PerfProbe } from './render/perf-probe.js';
 import { installPerfOverlay } from './dev/perf-overlay.js';
 import { SkillFx } from './render/skillfx.js';
@@ -2782,7 +2783,8 @@ function step(dt) {
   // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling;
   // on foot as well, where two new chunks in one frame were a visible hitch on a phone).
   // Travelling fast, the chunks ahead are built first and their ground is worked out in the time
-  // frames have to spare (see frame()), so in the air one chunk a frame keeps ahead of the plane.
+  // frames have to spare (see frame()). In the air a frame builds one chunk while the world stands
+  // built aheadTiles ahead of the plane, and more when it falls behind (see build-budget.js).
   heading.x = dt > 0 ? (p.x - lastPos.x) / dt : 0;
   heading.z = dt > 0 ? (p.z - lastPos.z) / dt : 0;
   lastPos.x = p.x;
@@ -2791,7 +2793,8 @@ function step(dt) {
   const chunkStart = performance.now(), chunkCount = chunks.map.size;
   const lv = quality.level;
   chunks.shadowRing = lv.shadowRing;
-  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? lv.flyRadius : lv.radius, game.flying ? 1 : 4, travelling);
+  const buildMs = game.flying ? flightBudget(chunks.reachAhead, lv.aheadTiles, touchDevice) : 4;
+  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? lv.flyRadius : lv.radius, buildMs, travelling);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
   farLand.update(p.x, p.z, chunks.version);

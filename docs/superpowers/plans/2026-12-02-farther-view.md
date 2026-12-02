@@ -43,6 +43,9 @@
 | Step | flight 60 fps: ahead median / min, chunk p95 | flight 30 fps: ahead median / min, chunk p95 | walk: reach, distant ms p95 | pane: calls open / city | Kept? |
 |---|---|---|---|---|---|
 | Baseline (Task 1) | 117.5 / 109.8, p95 10.4–13.1 | **62.4 / 31.4**, p95 7.1–7.2 | 48.0 (min 31.4), no ring | | — |
+| Task 2: flight budget, 1 ms per 8 tiles short, phone cap 10 | 123.9 / 109.8, p95 9.9–10.1 | 88.1 / 82–88, p95 8.5–9.1 | | | no, ramp too gentle |
+| Task 2: 1 ms per 3 tiles short, cap 10 | 123.9 / 109.8, p95 9.8–10.1 | 102.7 / 88–103, p95 8.6–10.5 | | | no |
+| Task 2: 1 ms per 3 tiles short, **phone cap 14** | 123.9 / 109.8, p95 9.8–10.1 | **102.7–109.8** / 88–103, p95 8.1–9.5 | | | **yes**: 30 fps is just short of 110 (detail grows a chunk at a time: 102.7, then 109.8), still +40 to +47 on the baseline |
 
 ---
 

@@ -86,5 +86,8 @@ describe('quality governor', () => {
     // shadows from two chunks out at the top (about all the sun's shadow reached before), one below
     expect(LEVELS[CEILING.balanced].shadowRing).toBe(2);
     expect(LEVELS[CEILING.balanced - 1].shadowRing).toBe(1);
+    // how far ahead of a plane the world should be built: a chunk short of what is kept built
+    for (const l of LEVELS) expect(l.aheadTiles).toBe(l.flyRadius * 16 - 16);
+    expect(LEVELS[CEILING.high].aheadTiles).toBe(112);
   });
 });

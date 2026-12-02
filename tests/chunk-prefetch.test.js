@@ -41,6 +41,24 @@ describe('chunks ahead of a moving player', () => {
     expect(chunks.map.size).toBe(9); // nothing new was built
   });
 
+  it('measures how far the world is built ahead, apart from beside and behind', () => {
+    const chunks = new Chunks(new THREE.Scene(), game, models);
+    chunks.update(x, z, 999, 3);
+    // everything built except a column of chunks two to the west
+    for (let dz = -3; dz <= 3; dz++) {
+      const key = ccx - 2 + ',' + (ccz + dz), c = chunks.map.get(key);
+      chunks.scene.remove(c.terrain, c.water, c.lava, c.objects);
+      chunks.map.delete(key);
+    }
+    chunks.update(x, z, 0, 3, 0, { x: 60, z: 0 }); // a budget of 0 builds nothing: this only measures
+    expect(chunks.reach).toBeLessThan(2 * CHUNK); // something is missing close by...
+    expect(chunks.reachAhead).toBe(3 * CHUNK); // ...but not ahead
+    chunks.update(x, z, 0, 3, 0, { x: -60, z: 0 });
+    expect(chunks.reachAhead).toBeLessThan(2 * CHUNK);
+    chunks.update(x, z, 0, 3, 0, null);
+    expect(chunks.reachAhead).toBe(chunks.reach);
+  });
+
   it('casts shadows only from chunks within shadowRing of the player', () => {
     const chunks = new Chunks(new THREE.Scene(), game, models);
     chunks.shadowRing = 1;

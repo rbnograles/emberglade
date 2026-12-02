@@ -256,6 +256,17 @@ export class Chunks {
     }
     // the nearest chunk still to build, less the way across the player's own chunk
     this.reach = (built < missing.length ? Math.max(0, Math.sqrt(missing[built][0]) - 1.2) : radius) * CHUNK;
+    // the same, counting only what lies ahead (within 30° of the way the player is going)
+    this.reachAhead = this.reach;
+    if (heading && (heading.x || heading.z)) {
+      const len = Math.hypot(heading.x, heading.z), hx = heading.x / len, hz = heading.z / len;
+      let near = radius + 1.2;
+      for (let i = built; i < missing.length; i++) {
+        const [d2, mx, mz] = missing[i], dx = mx - ccx, dz = mz - ccz, d = Math.sqrt(d2);
+        if (d > 0 && (dx * hx + dz * hz) / d >= 0.866 && d < near) near = d;
+      }
+      this.reachAhead = Math.min(radius, Math.max(0, near - 1.2)) * CHUNK;
+    }
 
     for (const [key, c] of this.map) {
       if (Math.abs(c.cx - ccx) > radius + 1 || Math.abs(c.cz - ccz) > radius + 1) {

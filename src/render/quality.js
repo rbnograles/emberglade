@@ -8,16 +8,17 @@
 // Lowest first. scale: share of the preset's resolution. radius / flyRadius: chunks kept built round
 // the player on foot and in the air. shadowRing: chunks out from the player's own that cast shadows
 // (2 is about all the sun's shadow reaches; 1 halves the shadow's triangles in a town).
-// shadowSize: shadow map size. effects: share of skill effects kept.
+// shadowSize: shadow map size. effects: share of skill effects kept. aheadTiles: how far ahead of a
+// plane the world should be built before more time goes to building it (see build-budget.js).
 export const LEVELS = [
-  { scale: 0.5, radius: 2, flyRadius: 5, shadows: false, shadowRing: 1, shadowSize: 1024, effects: 0.35 },
-  { scale: 0.6, radius: 2, flyRadius: 6, shadows: true, shadowRing: 1, shadowSize: 1024, effects: 0.35 },
-  { scale: 0.7, radius: 3, flyRadius: 7, shadows: true, shadowRing: 1, shadowSize: 1024, effects: 0.35 },
-  { scale: 0.85, radius: 3, flyRadius: 8, shadows: true, shadowRing: 1, shadowSize: 1024, effects: 0.5 },
-  { scale: 1, radius: 3, flyRadius: 8, shadows: true, shadowRing: 1, shadowSize: 1024, effects: 0.5 },
-  { scale: 1, radius: 3, flyRadius: 8, shadows: true, shadowRing: 2, shadowSize: 2048, effects: 0.5 },
-  { scale: 1, radius: 3, flyRadius: 8, shadows: true, shadowRing: 2, shadowSize: 2048, effects: 0.75 },
-  { scale: 1, radius: 3, flyRadius: 8, shadows: true, shadowRing: 2, shadowSize: 2048, effects: 1 },
+  { scale: 0.5, radius: 2, flyRadius: 5, shadows: false, shadowRing: 1, shadowSize: 1024, aheadTiles: 64, effects: 0.35 },
+  { scale: 0.6, radius: 2, flyRadius: 6, shadows: true, shadowRing: 1, shadowSize: 1024, aheadTiles: 80, effects: 0.35 },
+  { scale: 0.7, radius: 3, flyRadius: 7, shadows: true, shadowRing: 1, shadowSize: 1024, aheadTiles: 96, effects: 0.35 },
+  { scale: 0.85, radius: 3, flyRadius: 8, shadows: true, shadowRing: 1, shadowSize: 1024, aheadTiles: 112, effects: 0.5 },
+  { scale: 1, radius: 3, flyRadius: 8, shadows: true, shadowRing: 1, shadowSize: 1024, aheadTiles: 112, effects: 0.5 },
+  { scale: 1, radius: 3, flyRadius: 8, shadows: true, shadowRing: 2, shadowSize: 2048, aheadTiles: 112, effects: 0.5 },
+  { scale: 1, radius: 3, flyRadius: 8, shadows: true, shadowRing: 2, shadowSize: 2048, aheadTiles: 112, effects: 0.75 },
+  { scale: 1, radius: 3, flyRadius: 8, shadows: true, shadowRing: 2, shadowSize: 2048, aheadTiles: 112, effects: 1 },
 ];
 // The most each preset may draw: Balanced and High at the top look just as they did before the
 // governor (full resolution, 2048 shadows), and Low has no shadows, as before.
