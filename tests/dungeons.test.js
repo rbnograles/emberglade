@@ -93,15 +93,18 @@ describe('real 3D walkable dungeon structures, 4 Known + 12 Calamity dungeons, c
     expect(knownMarks).toHaveLength(4);
     expect(calamityMarks).toHaveLength(12);
 
-    // World-scale spread check: dungeons span wide continents (>15,000 tiles across) with generous spacing
-    const xs = [...known, ...calamities].map((d) => d.x);
-    const zs = [...known, ...calamities].map((d) => d.z);
-    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(15000);
-    expect(Math.max(...zs) - Math.min(...zs)).toBeGreaterThan(8000);
-    for (let i = 0; i < calamities.length; i++) {
-      for (let j = i + 1; j < calamities.length; j++) {
-        const dist = Math.hypot(calamities[i].x - calamities[j].x, calamities[i].z - calamities[j].z);
-        expect(dist, `Calamity ${i} & ${j} too close`).toBeGreaterThan(2000);
+    // World-scale spread check: each dungeon lies in a region of its own tier, together they span
+    // thousands of tiles of the finite world each way, and none stands within 700 tiles of another
+    const fixed = [...known, ...calamities];
+    for (const d of fixed) expect(g.gen.regionAt(d.x, d.z).tier, d.key).toBe(d.biome);
+    const xs = fixed.map((d) => d.x);
+    const zs = fixed.map((d) => d.z);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(5000);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeGreaterThan(5000);
+    for (let i = 0; i < fixed.length; i++) {
+      for (let j = i + 1; j < fixed.length; j++) {
+        const dist = Math.hypot(fixed[i].x - fixed[j].x, fixed[i].z - fixed[j].z);
+        expect(dist, `${fixed[i].key} & ${fixed[j].key} too close`).toBeGreaterThanOrEqual(700);
       }
     }
 
@@ -207,12 +210,18 @@ describe('real 3D walkable dungeon structures, 4 Known + 12 Calamity dungeons, c
   });
 
   it('generates deterministic regional dungeons spanning 10–100 floors & tiers 1–6, with Guild reporting bonuses for uncharted dungeons', () => {
-    const gen = new Worldgen(7, 'continents');
-    const found = [];
-    for (let cz = -10; cz <= 10; cz++) {
-      for (let cx = -10; cx <= 10; cx++) {
-        const d = gen.dungeonFor(cx, cz);
-        if (d) found.push(d);
+    // a finite world holds only a few, so they are taken from as many seeds as it needs
+    const found = [], seedOf = new Map();
+    for (let seed = 7; seed < 20 && found.length <= 20; seed++) {
+      const gen = new Worldgen(seed, 'continents');
+      for (let cz = -10; cz <= 10; cz++) {
+        for (let cx = -10; cx <= 10; cx++) {
+          const d = gen.dungeonFor(cx, cz);
+          if (d) {
+            found.push(d);
+            seedOf.set(d, seed);
+          }
+        }
       }
     }
     expect(found.length).toBeGreaterThan(20);
@@ -226,8 +235,8 @@ describe('real 3D walkable dungeon structures, 4 Known + 12 Calamity dungeons, c
     expect(managed.length).toBeGreaterThan(uncharted.length);
     expect(uncharted.length).toBeGreaterThan(3);
 
-    const g = new Game({ seed: 7 });
     const wild = uncharted[0];
+    const g = new Game({ seed: seedOf.get(wild) });
     expect(g.dungeons.isGuildManaged(wild)).toBe(false);
     expect(g.dungeons.discover(wild)).toBe(true);
     expect(g.dungeons.canReport(wild)).toBe(true);

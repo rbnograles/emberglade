@@ -1,18 +1,29 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
-import { Worldgen, KEEPER_WAKE } from '../src/world/worldgen.js';
+import { Worldgen, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../src/world/worldgen.js';
 import { floorFor } from '../src/world/floors.js';
 import { OBJECTS } from '../src/world/objects.js';
 import { CHEST_TIERS } from '../src/world/chests.js';
 
 // every test samples a lot of the rugged country
 describe('caves with chambers', { timeout: 120000 }, () => {
-  // the tiles of every cave in the rugged country near the middle of a world: Map "x,z" -> tile
+  // the plateaus and mesas of a world that stand on the ground (the big rock that caves run through;
+  // one planned in the mountain or snow regions is not built), nearest the middle first, from a coarse
+  // look over the whole of it
+  const bigRock = (g) => {
+    const forms = new Set();
+    for (let x = -WORLD_HALF_X; x < WORLD_HALF_X; x += 200) for (let z = -WORLD_HALF_Z; z < WORLD_HALF_Z; z += 200) {
+      for (const f of g.landformsNear(x, z, 150)) if ((f.layer.id === 'plateau' || f.layer.id === 'mesa') && g.tile(f.x, f.z).land) forms.add(f);
+    }
+    return [...forms].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  };
+  // the tiles of every cave in the rugged country round the plateau or mesa nearest the middle of a
+  // world: Map "x,z" -> tile
   const samples = new Map();
   const cavesOf = (seed) => {
     if (samples.has(seed)) return samples.get(seed);
-    const g = new Worldgen(seed, 'continents'), caves = new Map(), forms = new Set();
-    for (let r = 0; r < 1200; r += 80) for (let a = 0; a < 24; a++) for (const f of g.landformsNear(Math.cos((a / 24) * 6.283) * r, Math.sin((a / 24) * 6.283) * r, 120)) forms.add(f);
+    const g = new Worldgen(seed, 'continents'), caves = new Map(), forms = new Set(), [mid] = bigRock(g);
+    for (let r = 0; r < 1200; r += 80) for (let a = 0; a < 24; a++) for (const f of g.landformsNear(mid.x + Math.cos((a / 24) * 6.283) * r, mid.z + Math.sin((a / 24) * 6.283) * r, 120)) forms.add(f);
     for (const f of forms) {
       const R = Math.ceil(f.reach ?? f.r ?? 40);
       for (let z = Math.floor(f.z - R); z <= f.z + R; z++) for (let x = Math.floor(f.x - R); x <= f.x + R; x++) {
@@ -126,10 +137,13 @@ describe('caves with chambers', { timeout: 120000 }, () => {
     it('stands on the cave floor at the heart, never up in the rock round it, at every heart', () => {
       let tried = 0;
       for (let seed = 1; seed < 6 && tried < 8; seed++) {
+        // the hearts in the big rock of the world, where the caves are
         const probe = new Worldgen(seed, 'continents'), hearts = [];
-        for (let cz = -12; cz < 12; cz++) for (let cx = -12; cx < 12; cx++) {
-          const h = probe.heartFor(cx, cz);
-          if (h && Math.hypot(h.x, h.z) > 60) hearts.push(h);
+        for (const f of bigRock(probe)) {
+          if (hearts.length >= 3) break; // as many as are tried in one world
+          for (const h of probe.heartsNear(f.x, f.z, f.reach)) {
+            if (Math.hypot(h.x, h.z) > 60 && !hearts.some((o) => o.x === h.x && o.z === h.z)) hearts.push(h);
+          }
         }
         for (const h of hearts.slice(0, 3)) {
           const g = new Game({ seed, landmarks: 1, caves: 1 }), y = g.gen.tile(h.x, h.z).h;

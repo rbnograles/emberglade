@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fishRange } from '../src/world/fish.js';
-import { WATER_Y } from '../src/world/worldgen.js';
+import { WATER_Y, WORLD_HALF_X, WORLD_HALF_Z } from '../src/world/worldgen.js';
 import { Game } from '../src/game/game.js';
 
 describe('where fish swim', () => {
@@ -30,12 +30,20 @@ describe('where fish swim', () => {
 
   it('are found in a real river pool of the canyon lands', () => {
     const g = new Game({ seed: 1 });
+    // the mesas that stand on the ground (the canyon lands), from a coarse look over the whole world
+    const mesas = new Set();
+    for (let x = -WORLD_HALF_X; x < WORLD_HALF_X; x += 200) for (let z = -WORLD_HALF_Z; z < WORLD_HALF_Z; z += 200) {
+      for (const f of g.gen.landformsNear(x, z, 150)) if (f.layer.id === 'mesa' && g.gen.tile(f.x, f.z).land === 'canyon') mesas.add(f);
+    }
     let pool = null;
-    for (let r = 100; r < 1600 && !pool; r += 8) {
-      for (let a = 0; a < 40 && !pool; a++) {
-        const x = Math.round(Math.cos((a / 40) * 6.283) * r), z = Math.round(Math.sin((a / 40) * 6.283) * r), t = g.gen.tile(x, z);
-        if (t.water && !t.salt && fishRange(t)) pool = t;
+    for (const m of [...mesas].sort((p, q) => Math.hypot(p.x, p.z) - Math.hypot(q.x, q.z))) {
+      for (let r = 0; r < m.reach && !pool; r += 4) {
+        for (let a = 0; a < 40 && !pool; a++) {
+          const x = Math.round(m.x + Math.cos((a / 40) * 6.283) * r), z = Math.round(m.z + Math.sin((a / 40) * 6.283) * r), t = g.gen.tile(x, z);
+          if (t.water && !t.salt && fishRange(t)) pool = t;
+        }
       }
+      if (pool) break;
     }
     expect(pool, 'a river pool deep enough for fish').toBeTruthy();
     const [lo, hi] = fishRange(pool);

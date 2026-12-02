@@ -269,9 +269,7 @@ describe('the new country in a world', () => {
     expect(BIOMES.canyon.name).toBe('Canyon Lands');
     expect(LAND_NAMES).toEqual({ stacks: 'Stack Coast', table: 'Tablelands', canyon: 'Canyon Lands' });
     for (const land of Object.keys(LAND_NAMES)) expect(ROCK_COLORS[land]).toHaveLength(4);
-    expect(WORLD_TYPES.continents.rugged).toBe(1);
-    expect(WORLD_TYPES.isles.rugged).toBe(1.5);
-    expect(WORLD_TYPES.highlands.rugged).toBe(1.5);
+    expect(WORLD_TYPES.continents.rugged).toBe(1); // the only world type there is now
   });
 
   it('has every kind within 3000 tiles and none at the heart of the world', () => {
@@ -401,6 +399,10 @@ describe('the new country in a world', () => {
       for (let z = -3000; z <= 3000; z += 37) {
         const t = gen.natural(x, z);
         if (t.biome !== 'mountain' && t.biome !== 'snow') continue;
+        expect(t.land).toBeUndefined();
+        // the mountain and snow regions are that country all over, raised or not; elsewhere it is a peak
+        const tier = gen.regionAt(x, z).tier;
+        if (tier === 'mountain' || tier === 'snow') continue;
         peaks++;
         expect(gen.mountainRise(x, z)).toBeGreaterThanOrEqual(0.5);
         expect(gen.plain(x, z)).toBe(false);

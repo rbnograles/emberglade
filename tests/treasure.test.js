@@ -12,11 +12,12 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
     if (!games.has(seed)) games.set(seed, new Game({ seed, landmarks: 1 }));
     return games.get(seed);
   };
-  // the first landmark of a kind over a few seeds: { g, lm }
+  // the first landmark of a kind over a few seeds: { g, lm }. (The middle of a world may be open sea, so
+  // each world is searched 1,500 tiles out, which costs less than building more worlds.)
   const find = (kind) => {
     for (let seed = 1; seed < 14; seed++) {
       const g = worldFor(seed);
-      for (let cz = -8; cz < 8; cz++) for (let cx = -8; cx < 8; cx++) {
+      for (let cz = -16; cz < 16; cz++) for (let cx = -16; cx < 16; cx++) {
         const lm = g.gen.landmarkFor(cx, cz);
         if (lm?.kind === kind) return { g: new Game({ seed, landmarks: 1 }), lm };
       }
@@ -115,7 +116,8 @@ describe('treasure, the lit coast and the ruin', { timeout: 60000 }, () => {
 
     it('is not marked when every cache nearby is opened, and then the map is kept', () => {
       const { g, lm } = find('cottage');
-      for (const near of g.gen.landmarksNear(lm.x, lm.z, 400)) {
+      // every cache the map could show from where the player stands, 8 tiles off (it looks 400 tiles out)
+      for (const near of g.gen.landmarksNear(lm.x, lm.z, 420)) {
         const c = g.gen.cacheFor(near);
         if (c) g.world.set(c.x, c.z, { t: 'treasure_open' });
       }

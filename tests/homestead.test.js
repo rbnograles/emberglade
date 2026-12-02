@@ -29,12 +29,13 @@ import { CHEST_TIERS, chestTier, chestLoot } from '../src/world/chests.js';
 const newGame = () => new Game({ seed: 1 });
 const recipeFor = (id) => RECIPES.find((r) => r.out === id);
 
-// A flat, empty square of land (side `size`) near the start; returns its corner.
-function clearing(g, size) {
+// A flat, empty square of land (side `size`) near the start, or near `from`; returns its corner.
+function clearing(g, size, from = null) {
+  const x0 = from ? Math.round(from.x) : 0, z0 = from ? Math.round(from.z) : 0;
   for (let r = 2; r < 200; r++) {
-    for (let z = -r; z <= r; z++) {
-      for (let x = -r; x <= r; x++) {
-        if (Math.max(Math.abs(x), Math.abs(z)) !== r) continue;
+    for (let z = z0 - r; z <= z0 + r; z++) {
+      for (let x = x0 - r; x <= x0 + r; x++) {
+        if (Math.max(Math.abs(x - x0), Math.abs(z - z0)) !== r) continue;
         const h = g.gen.tile(x, z).h;
         let ok = true;
         for (let dz = 0; dz < size && ok; dz++) {
@@ -112,7 +113,7 @@ describe('farm', () => {
 
   it('grows each crop at its own pace, and a cistern waters its neighbours', () => {
     const g = newGame();
-    const [x, z] = clearing(g, 3);
+    const [x, z] = clearing(g, 3, g.gen.camp); // farmland: the meadow by the camp (the origin may be sand)
     standAt(g, x + 1, z);
     for (const [i, [seed, crop]] of [['turnip_seeds', 'turnip'], ['pumpkin_seeds', 'pumpkin']].entries()) {
       hold(g, 'hoe');
@@ -1221,8 +1222,15 @@ describe('settlements', () => {
     const before = g.inv.count(item);
     expect(g.villagers.trade(v, 'sell', 0)).toBe(pay * 5 >= price);
     if (pay * 5 >= price) expect(g.inv.count(item)).toBe(before + count);
-    // walking away, they are forgotten; they are not part of the save
-    standAt(g, 0, 0);
+    // walking away (somewhere with no settlement or port for hundreds of tiles), they are forgotten;
+    // they are not part of the save
+    let away = null;
+    for (let d = 400; d < 5000 && !away; d += 200) {
+      for (const [x, z] of [[village.x + d, village.z], [village.x - d, village.z], [village.x, village.z + d], [village.x, village.z - d]]) {
+        if (!away && !g.gen.settlementsNear(x, z, 400).length && !g.gen.portsNear(x, z, 400).length) away = [x, z];
+      }
+    }
+    standAt(g, ...away);
     g.villagers.scan = 0;
     g.villagers.tick(0.1);
     expect(g.villagers.list.length).toBe(0);
@@ -1562,7 +1570,7 @@ describe('mythical creatures and the journal', () => {
     const guard = g.villagers.list.find((v) => v.guard && v.place === village.key);
     const sleeper = g.villagers.list.find((v) => v.day && v.place === village.key);
     g.player.x = village.x + 30.5; // well off: the creature has only the village to go for
-    g.spawnTimer = Infinity;
+    g.spawnTimer = g.golemTimer = Infinity; // and no golem down from the hills fells the player meanwhile
     g.time = 0.7;
     const foe = g.spawnEnemy(guard.x + 1.5, guard.z, 'brute');
     Object.assign(sleeper, { x: foe.x, z: foe.z + 0.5, asleep: true });
@@ -1652,7 +1660,7 @@ describe('castle starts, guards and digging', () => {
     g.player.z = tz + 26;
     const foe = g.spawnEnemy(tx + 2, tz + 22, 'brute'), xp = g.progress.xp, kills = g.goals.toJSON();
     let loosed = 0;
-    g.on((type) => { if (type === 'bolt') loosed++; });
+    g.on((type) => { if (type === 'bolt' || type === 'cannon') loosed++; }); // a ballista's bolt or a cannon's ball
     for (let i = 0; i < 400 && g.enemies.includes(foe); i++) g.updateDefences(0.05);
     expect(loosed).toBeGreaterThan(1);
     expect(g.enemies.includes(foe)).toBe(false);

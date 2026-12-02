@@ -209,7 +209,9 @@ describe('being between canyon walls', () => {
 
   it('counts most of the floor of a real canyon, and next to nothing outside canyon country', { timeout: 60000 }, () => {
     const gen = new Worldgen(1);
-    const mesa = gen.landformsNear(0, 0, 4000).find((f) => f.layer.id === 'mesa');
+    // the broadest mesa that stands on the ground (one planned in the mountain or snow regions is not built)
+    const mesa = gen.landformsNear(0, 0, 12500).filter((f) => f.layer.id === 'mesa' && gen.tile(f.x, f.z).land === 'canyon')
+      .sort((p, q) => q.reach - p.reach)[0];
     const R = Math.ceil(mesa.reach * 0.6);
     let floors = 0, inside = 0;
     for (let x = mesa.x - R; x <= mesa.x + R; x += 4) for (let z = mesa.z - R; z <= mesa.z + R; z += 4) {

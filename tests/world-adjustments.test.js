@@ -80,9 +80,10 @@ describe('2. World cities, castles, fortresses, and villages: 3× bigger with ra
     expect(FORTRESS_TIERS[5].radius).toBe(33); // 3× original 11
     expect(FORTRESS_LAYOUT_VERSION).toBe(2);
 
-    // the sea world has fewer villages to a seed, so three worlds together show every shape
+    // the sea world has fewer villages to a seed, so three worlds together show every shape (only the
+    // first needs a whole game, for its fortresses; the land of the others is enough)
     const g = new Game(null, { seed: 13, mode: 'story' });
-    const settlements = [13, 14, 15].flatMap((seed) => (seed === 13 ? g.gen : new Game(null, { seed, mode: 'story' }).gen).settlementsNear(0, 0, 5000));
+    const settlements = [13, 14, 15].flatMap((seed) => (seed === 13 ? g.gen : new Worldgen(seed, 'continents')).settlementsNear(0, 0, 5000));
     expect(settlements.length).toBeGreaterThan(20);
     const seenShapes = new Set(settlements.map((s) => s.shape));
     for (const required of ['box', 'circle', 'octagon', 'star', 'mountain_merge']) {

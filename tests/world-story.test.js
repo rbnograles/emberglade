@@ -14,8 +14,8 @@ describe('World-Scale 3D Fortresses (world/fortresses.js)', () => {
     const sectors = new Set(forts.map((f) => f.sector));
     expect(sectors.size).toBe(12);
 
-    const farForts = forts.filter((f) => Math.hypot(f.x, f.z) >= 8000);
-    expect(farForts.length).toBeGreaterThanOrEqual(20);
+    // each stands in the country of its own tier: a region whose tier is the fortress's biome
+    for (const f of forts) expect(g.gen.regionAt(f.x, f.z).tier, f.key).toBe(f.biome);
 
     // Every fortress has real walkable 3D structure tiles including open gate, banner, and treasure
     for (const f of forts) {

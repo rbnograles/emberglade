@@ -107,7 +107,8 @@ describe('where a Story or Exploration world begins', () => {
     expect(copy.story.toJSON()).toEqual(g.story.toJSON());
   });
 
-  it('keeps the camp where the save put it, without searching, and plans one for a save without', () => {
+  // four whole worlds (one new, three from saves): over vitest's 15 s when every file runs at once
+  it('keeps the camp where the save put it, without searching, and plans one for a save without', { timeout: 30000 }, () => {
     const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
     const saved = JSON.parse(JSON.stringify(g.serialize()));
     expect(saved.camp).toEqual({ x: c.x, z: c.z });
