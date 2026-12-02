@@ -27,6 +27,7 @@ import { checkTitleUnlocks } from './titles.js';
 import { buildMercenaryDefeatAnnouncement } from './announcements.js';
 import { inExileSanctuary } from '../world/exile-city.js';
 import { hash2 } from '../core/noise.js';
+import { regionByShare, regionCells } from '../world/region-map.js';
 import { MAX_LEVEL, xpToNext, killXp } from './progress.js';
 import { MYTHICS, WANDERERS, DENIZENS, isGreat } from './mythics.js';
 import { regionOf } from '../world/regions.js';
@@ -414,6 +415,18 @@ export function scatterHunterLocation(gen, template, seed = 1) {
   const baseAngle = hash2(idx * 19 + 3, tier * 31 + 7, seed + 711) * Math.PI * 2;
   const rFrac = hash2(tier * 23 + 5, idx * 41 + 11, seed + 719);
   const r = minR + rFrac * (maxR - minR);
+
+  // In the region world a hunter roams the region as far out from the start as their ring once lay
+  // (the old rings reached some 18,500 tiles: the farthest region stands for that).
+  if (gen?.regionMap) {
+    const region = regionByShare(gen.regionMap, Math.min(1, r / 18500));
+    const cells = regionCells(gen.regionMap, region.rid);
+    for (let probe = 0; probe < 12 && cells.length; probe++) {
+      const [cx, cz] = cells[Math.floor(hash2(idx * 19 + probe, tier * 31, seed + 723) * cells.length)];
+      const x = cx + 0.5, z = cz + 0.5, tile = gen.tile(Math.floor(x), Math.floor(z));
+      if (!tile.water && !tile.lava && !tile.settled) return { x, y: tile.h ?? 1, z, biome: tile.biome ?? 'meadow' };
+    }
+  }
 
   for (let probe = 0; probe < 12; probe++) {
     const a = baseAngle + probe * 0.42;

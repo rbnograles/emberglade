@@ -1079,9 +1079,21 @@ export function planSettlement(seed, cellX, cellZ, natural) {
   const roll = hash2(cellX, cellZ, seed + 301);
   const kind = roll < 0.45 ? 'village' : roll < 0.65 ? 'castle' : null;
   if (!kind) return null;
+  // A square of coast and islands often has no room at its first spot: a few more are tried in turn.
+  for (let k = 0; k < SPOT_TRIES; k++) {
+    const st = settleAt(seed, cellX, cellZ, natural, kind, k);
+    if (st) return st;
+  }
+  return null;
+}
+
+const SPOT_TRIES = 4; // spots a settlement square tries before it is left empty
+
+// The settlement of one square at its k-th spot, or null where the ground there will not take it.
+function settleAt(seed, cellX, cellZ, natural, kind, k) {
   const span = CELL - MARGIN * 2;
-  const x = cellX * CELL + MARGIN + Math.floor(hash2(cellX, cellZ, seed + 302) * span);
-  const z = cellZ * CELL + MARGIN + Math.floor(hash2(cellX, cellZ, seed + 303) * span);
+  const x = cellX * CELL + MARGIN + Math.floor(hash2(cellX, cellZ, seed + 302 + k * 11) * span);
+  const z = cellZ * CELL + MARGIN + Math.floor(hash2(cellX, cellZ, seed + 303 + k * 11) * span);
   if (Math.hypot(x, z) < 120) return null;
   const here = natural(x, z);
   if (here.water || here.shore || here.lava || here.frost > 0 || here.heat > 0 || here.land) return null;

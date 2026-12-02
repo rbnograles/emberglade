@@ -1,4 +1,5 @@
 import { hash2 } from '../core/noise.js';
+import { tierSpots } from './region-map.js';
 import { placeNameFor } from './placenames.js';
 import { Plan } from './structures.js';
 
@@ -454,6 +455,20 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
     const targetSep = spec.calamity ? 4500 : 3200;
 
     let chosen = null;
+    // In the region world each dungeon lies in its own tier's country: those spots are tried first.
+    for (const [x, z] of gen.regionMap ? tierSpots(gen.regionMap, spec.biome ?? 'meadow', gen.seed + 945 + idx * 7) : []) {
+      if (Math.hypot(x, z) < NEAR_ORIGIN) continue;
+      const t = gen.natural(x, z);
+      if (t.water || t.lava || t.shore || t.slabs || (t.land && spec.biome !== 'canyon')) continue;
+      const h = flatGround(gen.natural.bind(gen), x, z, DUNGEON_RADIUS + 1, 2.2);
+      if (h === null) continue;
+      if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < 700)) continue;
+      if (camp && Math.hypot(x - camp.x, z - camp.z) < 220) continue;
+      if (gen.exileCityAt(x, z) || gen.twelveAt(x, z)) continue;
+      if (gen.settlementsNear(x, z, 70).length || !clear(x, z)) continue;
+      chosen = { x, z, h };
+      break;
+    }
     for (let ease = 0; ease <= 4 && !chosen; ease++) {
       const minSep = ease === 0 ? targetSep : ease === 1 ? targetSep * 0.78 : ease === 2 ? targetSep * 0.55 : ease === 3 ? 1800 : 600;
       const spread = ease >= 3 ? Math.PI : sectorSpan * (0.42 + ease * 0.18);

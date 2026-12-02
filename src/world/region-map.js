@@ -19,6 +19,30 @@ const FAR_TIERS = ['snow', 'winter', 'ash', 'volcano'];
 export const cellOf = (v) => Math.max(0, Math.min(RGRID - 1, Math.floor((v + WORLD_HALF) / RCELL)));
 export const cellCentre = (c) => (c + 0.5) * RCELL - WORLD_HALF;
 
+// Spots over the regions of one tier (all three of them, taken in turn so what is placed spreads out),
+// each region's cells shuffled by `salt` and nudged off their middles: candidates for whatever belongs
+// in that tier's country (a fortress, a dungeon, a hunter). At most `perRegion` from each region.
+export function* tierSpots(map, tier, salt, perRegion = 80) {
+  const lists = map.regions.filter((r) => r.tier === tier).sort((a, b) => a.sub - b.sub).map((r) => {
+    const cells = regionCells(map, r.rid);
+    return cells.map((c, i) => [c, hash2(i, r.rid, salt)]).sort((a, b) => a[1] - b[1]).slice(0, perRegion).map(([c]) => c);
+  });
+  const most = Math.max(0, ...lists.map((l) => l.length));
+  for (let k = 0; k < most; k++) {
+    for (let j = 0; j < lists.length; j++) {
+      const c = lists[j][k];
+      if (!c) continue;
+      yield [Math.round(c[0] + (hash2(k, j, salt + 1) - 0.5) * 24), Math.round(c[1] + (hash2(k, j, salt + 2) - 0.5) * 24)];
+    }
+  }
+}
+
+// The land region `share` of the way out from the start (0 the start itself, 1 the farthest).
+export function regionByShare(map, share) {
+  const land = map.regions.filter((r) => !r.sea).sort((a, b) => a.dist - b.dist);
+  return land[Math.max(0, Math.min(land.length - 1, Math.round(share * (land.length - 1))))];
+}
+
 // The tile centres of a region's cells, in grid order.
 export function regionCells(map, rid) {
   const out = [];

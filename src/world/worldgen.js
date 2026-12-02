@@ -14,39 +14,12 @@ import { seatLevel } from './worldstate.js';
 import { isTreasure, chestTier, CHEST_TIERS } from './chests.js';
 import { buildRegionMap, cellOf, RCELL, RGRID, WORLD_HALF } from './region-map.js';
 import { REGION_ORDER } from './regions.js';
+import { layLands, landAt } from './lands.js';
 export { WORLD_HALF };
 const REGION_MAPS = new Map(); // "seed:kind" -> region map, shared by every Worldgen of that world
 const NO_CLIMATE = Object.freeze({ frost: 0, heat: 0 });
-const EDGE_START = 0.78; // past this share of WORLD_HALF the land sinks toward the edge of the world
-const LANDS = new Map(); // seed -> the layout of its lands (see layLands)
-const HOME_RADIUS = 1250; // tiles: the starter island, big enough for the Lv 1–10 and Lv 10–20 regions
-const ISLANDS = 11; // big islands besides the starter island, each a country of its own
-
-// Where a world's lands lie: a mainland along one side (its direction `ux, uz`, toward which the land
-// rises), the starter island `home` out in the inner sea, and big islands scattered round it. A pure
-// function of the seed.
-function layLands(seed) {
-  const a = hash2(seed, 3, 1810) * Math.PI * 2;
-  const ux = Math.cos(a), uz = Math.sin(a), vx = -uz, vz = ux; // u: toward the mainland, v: along its coast
-  const at = (u, v) => ({ x: Math.round((ux * u + vx * v) * WORLD_HALF), z: Math.round((uz * u + vz * v) * WORLD_HALF) });
-  // each island is stretched along its own axis (`ax, az`, by `long`), so few come out round
-  const shape = (i) => {
-    const t = hash2(i, 9, seed + 1811) * Math.PI;
-    return { ax: Math.cos(t), az: Math.sin(t), long: 1 + hash2(i, 10, seed + 1811) * 0.9 };
-  };
-  const home = { ...at(-0.3 + hash2(seed, 4, 1810) * 0.12, (hash2(seed, 5, 1810) - 0.5) * 0.3), r: HOME_RADIUS, home: true, ...shape(-1), long: 1.25 };
-  const islands = [home];
-  for (let i = 0; islands.length < ISLANDS + 1 && i < 600; i++) {
-    const u = -0.74 + hash2(i, 6, seed + 1811) * 0.86, v = (hash2(i, 7, seed + 1811) - 0.5) * 1.5;
-    const r = 340 + hash2(i, 8, seed + 1811) ** 1.5 * 760;
-    const p = at(u, v), s = shape(i), reach = r * s.long;
-    if (Math.max(Math.abs(p.x), Math.abs(p.z)) + reach > WORLD_HALF * EDGE_START) continue;
-    if (islands.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > q.r * q.long + reach + 260)) islands.push({ ...p, r, ...s });
-  }
-  // peninsulas: the mainland's coast is pushed out in fingers at these places along it (v), with gulfs between
-  const fingers = 3 + Math.floor(hash2(seed, 11, 1810) * 3), phase = hash2(seed, 12, 1810) * Math.PI * 2;
-  return { ux, uz, vx, vz, home, islands, fingers, phase };
-}
+const EDGE_START = 0.86; // past this share of WORLD_HALF the land sinks toward the edge of the world
+const LANDS = new Map(); // seed -> the layout of its lands (see lands.js)
 // The gentle regions near the start keep their mountains low: toward a region's heart its ranges sink to
 // this share of their height, rising to full height again at its borders (so ranges tend to divide regions).
 const TAME = { meadow: 0.12, blossom: 0.4 };
@@ -150,7 +123,8 @@ export class Worldgen {
       const key = this.seed + ':' + this.kind;
       let m = REGION_MAPS.get(key);
       if (!m) {
-        m = buildRegionMap(this.seed, (x, z) => this.continent(x, z) > this.type.sea, (x, z) => this.wildRange(x, z), this.lands.home);
+        let cont = 0; // the land test and the mountain test ask about the same cell in turn: one continent() for both
+        m = buildRegionMap(this.seed, (x, z) => (cont = this.continent(x, z)) > this.type.sea, (x, z) => this.wildRange(x, z, cont), this.lands.home);
         if (REGION_MAPS.size >= 8) REGION_MAPS.clear();
         REGION_MAPS.set(key, m);
       }
@@ -160,10 +134,20 @@ export class Worldgen {
   }
 
   // The region cell a tile falls in, nudged by noise so borders wander at tile scale.
+  // (A tile is asked about several times as it is built, so the warp of the last spot asked is kept.)
+  regionWarp(x, z) {
+    if (this._warpX !== x || this._warpZ !== z) {
+      const s = this.seed;
+      this._warpX = x;
+      this._warpZ = z;
+      this._warpedX = x + fbm(x / 40, z / 40, s + 703, 2) * 16;
+      this._warpedZ = z + fbm(x / 40, z / 40, s + 704, 2) * 16;
+    }
+  }
+
   regionCell(x, z) {
-    const s = this.seed;
-    const wx = x + fbm(x / 40, z / 40, s + 703, 2) * 16, wz = z + fbm(x / 40, z / 40, s + 704, 2) * 16;
-    return cellOf(wz) * RGRID + cellOf(wx);
+    this.regionWarp(x, z);
+    return cellOf(this._warpedZ) * RGRID + cellOf(this._warpedX);
   }
 
   regionAt(x, z) {
@@ -172,17 +156,17 @@ export class Worldgen {
   }
 
   // Is this mountain country, before any region tames it? (The same test mountainRise makes.)
-  wildRange(x, z) {
-    const cont = this.continent(x, z), OCEAN = this.type.sea;
+  wildRange(x, z, cont = this.continent(x, z)) {
+    const OCEAN = this.type.sea;
     const heart = Math.min(1, Math.max(0, (cont - OCEAN - 0.06) / 0.12));
     return heart > 0 && fbm(x / 1500, z / 1500, this.seed + 30, 3) + heart * 0.12 > this.type.mountain;
   }
 
   // How far in from its region's border a tile lies, in tiles, smoothly (the cell field interpolated).
   borderDepth(x, z) {
-    const s = this.seed, m = this.regionMap;
-    const wx = x + fbm(x / 40, z / 40, s + 703, 2) * 16, wz = z + fbm(x / 40, z / 40, s + 704, 2) * 16;
-    const fx = (wx + WORLD_HALF) / RCELL - 0.5, fz = (wz + WORLD_HALF) / RCELL - 0.5;
+    const m = this.regionMap;
+    this.regionWarp(x, z);
+    const fx = (this._warpedX + WORLD_HALF) / RCELL - 0.5, fz = (this._warpedZ + WORLD_HALF) / RCELL - 0.5;
     const x0 = Math.floor(fx), z0 = Math.floor(fz), tx = fx - x0, tz = fz - z0;
     const at = (cx, cz) => m.border[Math.max(0, Math.min(RGRID - 1, cz)) * RGRID + Math.max(0, Math.min(RGRID - 1, cx))];
     const top = at(x0, z0) + (at(x0 + 1, z0) - at(x0, z0)) * tx;
@@ -226,33 +210,13 @@ export class Worldgen {
   }
 
   // Land or sea: above this.type.sea is land, and the higher the value the farther from the coast.
-  // A sea world of an Aegean kind: a mainland along one side, cut by gulfs into peninsulas; big islands
-  // in the inner sea, the starter island among them; and islets strewn between. The world's rim is sea.
+  // The lands follow one composition (see lands.js): a northern mainland, a great southern peninsula,
+  // two long islands, and the eastern isles with the starter island. The world's rim is sea.
   continent(x, z) {
-    const s = this.seed, { mid, fine } = this.type, L = this.lands;
-    // everything is shaped on warped ground, so coasts wander instead of running in smooth curves
-    const wx = x + fbm(x / 900, z / 900, s + 27, 2) * 380, wz = z + fbm(x / 900, z / 900, s + 28, 2) * 380;
-    // the mainland: rising toward its side of the world, pushed out in peninsulas with gulfs between
-    const u = (wx * L.ux + wz * L.uz) / WORLD_HALF, v = (wx * L.vx + wz * L.vz) / WORLD_HALF;
-    const finger = Math.sin(v * Math.PI * L.fingers + L.phase) * 0.55 * Math.max(0, 1 - Math.abs(u - 0.2) * 2.2);
-    let land = (u - 0.3) * 1.6 + finger + fbm(x / 2300, z / 2300, s + 20, 2) * 0.45;
-    // a wide channel of sea keeps the starter island an island: the mainland sinks away around it
-    const dh = Math.hypot(x - L.home.x, z - L.home.z) / (L.home.r * L.home.long);
-    if (dh < 2.4) land -= (2.4 - dh) * 0.9;
-    // the big islands: each a rough, stretched dome, its coast cut into coves and capes
-    for (const i of L.islands) {
-      const dx = wx - i.x, dz = wz - i.z;
-      if (Math.abs(dx) > i.r * i.long * 1.6 || Math.abs(dz) > i.r * i.long * 1.6) continue;
-      const along = dx * i.ax + dz * i.az, across = -dx * i.az + dz * i.ax;
-      const d = Math.hypot(along / i.long, across);
-      const wave = fbm(x / 420, z / 420, s + 24 + (i.r | 0), 3) * 0.45;
-      land = Math.max(land, (1 - d / (i.r * (1 + wave))) * 0.9);
-    }
-    // islets: specks of land in the open water between
-    const speck = fbm(x / 240, z / 240, s + 26, 2);
-    if (speck > 0.46) land = Math.max(land, (speck - 0.46) * 1.6 - 0.05);
+    const s = this.seed, { mid, fine } = this.type;
+    const land = landAt(this.lands, x, z, s);
     const ex = x / WORLD_HALF, ez = z / WORLD_HALF, e = Math.pow(ex ** 4 + ez ** 4, 0.25); // a rounded square
-    const edge = e <= EDGE_START ? 0 : Math.min(3, ((e - EDGE_START) / 0.15) ** 2 * 0.6);
+    const edge = e <= EDGE_START ? 0 : Math.min(3, ((e - EDGE_START) / 0.1) ** 2 * 0.6);
     return this.type.sea + land * 0.25 + fbm(x / 1400, z / 1400, s + 22, 2) * mid
       + fbm(x / 170, z / 170, s + 21, 3) * fine + Math.max(0, 1 - Math.hypot(x, z) / 60) * 0.5 - edge;
   }

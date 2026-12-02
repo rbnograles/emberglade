@@ -18,6 +18,7 @@
  * @module world/fortresses
  */
 import { hash2 } from '../core/noise.js';
+import { tierSpots } from './region-map.js';
 import { Plan, roundTower, roofOver } from './structures.js';
 import { spireId } from './castle-roofs.js';
 import {
@@ -397,6 +398,21 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
     const sectorSpan = (Math.PI * 2) / 12;
     const sectorCenter = worldTurn + spec.sector * sectorSpan + 0.14;
     let chosen = null;
+
+    // In the region world each fortress stands in its own tier's country: those spots are tried first.
+    for (const [x, z] of gen.regionMap ? tierSpots(gen.regionMap, spec.biome, gen.seed + 975 + idx * 7) : []) {
+      const t = gen.natural(x, z);
+      if (t.water || t.lava || t.shore || t.slabs || (t.land && spec.biome !== 'canyon')) continue;
+      const tol = (spec.biome === 'mountain' || spec.biome === 'snow') ? 10 : 4.5;
+      const h = flatGround(gen.natural.bind(gen), x, z, rDef.radius, tol);
+      if (h === null) continue;
+      if (placedList.some((p) => Math.hypot(p.x - x, p.z - z) < 420)) continue;
+      if (camp && Math.hypot(x - camp.x, z - camp.z) < 180) continue;
+      if (gen.exileCityAt?.(x, z) || gen.beginningCityAt?.(x, z) || gen.twelveAt?.(x, z) || gen.dungeonAt?.(x, z)) continue;
+      if (gen.settlementsNear?.(x, z, 175).length || !clear(x, z)) continue;
+      chosen = { x, z, h };
+      break;
+    }
 
     for (let ease = 0; ease <= 3 && !chosen; ease++) {
       const minSep = ease === 0 ? 1800 : ease === 1 ? 1200 : ease === 2 ? 750 : 350;
