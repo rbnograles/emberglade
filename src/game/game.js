@@ -34,7 +34,7 @@ import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
-import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE } from '../world/worldgen.js';
+import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF } from '../world/worldgen.js';
 import { RCELL } from '../world/region-map.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
@@ -271,6 +271,7 @@ const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 export const MARKER_COLORS = ['#ff5a7a', '#4fd0ff', '#ffd24a', '#8be06a', '#c58bff'];
 const MARKER_REACH = 2; // tiles: walking this close to a marker clears it
 const MARKER_ARM = 5; // a marker only clears once you have been at least this far from it
+const WORLD_EDGE = WORLD_HALF - 96; // the world ends at sea: nobody goes farther out than this
 
 export function needsRelocation(save) {
   return !!save?.player && save.gen !== GEN_VERSION;
@@ -772,6 +773,24 @@ export class Game {
     this.emit('journal', { kind });
   }
   toast(text) { this.emit('toast', { text }); }
+
+  // The world ends at sea: past WORLD_EDGE the player (and whatever they ride) is held back.
+  keepInWorld(dt) {
+    const clamp = (o) => {
+      if (!o) return false;
+      const x = Math.max(-WORLD_EDGE, Math.min(WORLD_EDGE, o.x)), z = Math.max(-WORLD_EDGE, Math.min(WORLD_EDGE, o.z));
+      const moved = x !== o.x || z !== o.z;
+      o.x = x;
+      o.z = z;
+      return moved;
+    };
+    const held = clamp(this.player) | clamp(this.vehicle);
+    this.edgeWarn = Math.max(0, (this.edgeWarn ?? 0) - dt);
+    if (held && !this.edgeWarn) {
+      this.toast('The sea grows too wild to go on.');
+      this.edgeWarn = 6;
+    }
+  }
   // news for the whole world (a great creature about to break loose): large, across the screen
   herald(text) { this.emit('herald', { text }); }
 
@@ -7363,6 +7382,7 @@ export class Game {
 
   tick(dt, sprinting = false) {
     if (this.gameOver) return;
+    this.keepInWorld(dt);
     if (this.soarDropImmunity > 0) this.soarDropImmunity = Math.max(0, this.soarDropImmunity - dt);
     this.reachMarkers();
     this.time += dt / (DAY_SECONDS * this.rules.dayLength);

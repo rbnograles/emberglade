@@ -158,3 +158,17 @@ describe('the sea world', () => {
     }
   }, 300000);
 });
+
+describe('the edge of the world', () => {
+  it('stops the player short of the edge and says so', () => {
+    const g = new Game(null, { seed: 11, mode: 'story', difficulty: 'standard' });
+    const said = [];
+    g.on((type, e) => { if (type === 'toast') said.push(e.text); });
+    g.player.x = WORLD_HALF + 50;
+    g.player.z = -WORLD_HALF - 50;
+    g.keepInWorld(0.1);
+    expect(g.player.x).toBe(WORLD_HALF - 96);
+    expect(g.player.z).toBe(-(WORLD_HALF - 96));
+    expect(said).toContain('The sea grows too wild to go on.');
+  });
+});
