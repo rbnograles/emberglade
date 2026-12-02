@@ -15,6 +15,8 @@ import { Sheet } from './ui/sheet.js';
 import { Journal } from './ui/journal.js';
 import { Compass } from './ui/compass.js';
 import { confirmRelocation } from './ui/relocation.js';
+import { confirmNewWorld } from './ui/new-world.js';
+import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
 import { Game, needsRelocation } from './game/game.js';
 import { SLOTS, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
@@ -90,8 +92,12 @@ import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
 const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s])); // a set id -> its rank, creature-tier, or quest set, for the wings' colour
 
 const $ = (id) => document.getElementById(id);
-const save = loadSave();
-if (needsRelocation(save)) await confirmRelocation(save);
+let save = loadSave();
+// a world from before the regions: its hero travels to a new world (once; it is saved as one straight away)
+if (needsNewWorld(save)) {
+  await confirmNewWorld();
+  save = migrateToNewWorld(save);
+} else if (needsRelocation(save)) await confirmRelocation(save);
 // What the new-game screen chose, when the page has just reloaded into a world that does not exist yet.
 const stashed = takeNewGame();
 const setup = save ? null : stashed;

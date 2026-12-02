@@ -250,6 +250,9 @@ export function planSlotSync({ localSave, cloudRow }) {
   if (!hasLocal && hasCloud) return { action: 'pull', reason: 'remote-only', localMs, cloudMs };
   if (hasLocal && !hasCloud) return { action: 'push', reason: 'local-only', localMs, cloudMs };
 
+  // a world of a newer generation wins outright: an older one can no longer be played
+  const lg = Number(localSave.gen) || 0, cg = Number(cloudRow.data.gen) || 0;
+  if (lg !== cg) return { action: lg > cg ? 'push' : 'pull', reason: 'world-version', localMs, cloudMs };
   if (localSave.seed !== cloudRow.data.seed) {
     return { action: 'conflict', reason: 'different-seed', localMs, cloudMs };
   }

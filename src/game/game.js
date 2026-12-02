@@ -36,6 +36,7 @@ import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEE
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF } from '../world/worldgen.js';
 import { RCELL } from '../world/region-map.js';
+import { REGION_GEN } from './world-migration.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
@@ -70,7 +71,8 @@ import { ZoneTracker, buildCreatureDefeatAnnouncement } from './announcements.js
 
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
-const GEN_VERSION = 6; // bump when world generation changes shape, so old saves are moved to safe ground
+const GEN_VERSION = 7; // bump when world generation changes shape, so old saves are moved to safe ground
+if (GEN_VERSION !== REGION_GEN) throw new Error('GEN_VERSION and REGION_GEN must match'); // see world-migration.js
 export const REACH = 3.5;
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
 export const EX_GUARD_POOL = 0.85; // the same, with Limitless (an EX art)
@@ -478,8 +480,10 @@ export class Game {
     this.selected = save?.selected ?? 0;
     this.player = save?.player ?? { x: 0.5, z: 0.5, health: MAX_HEALTH, hunger: 10, water: CAN_CAPACITY, bed: null };
     // A brand new world starts somewhere random; worlds from before this keep the old start at the origin.
-    this.player.spawn ??= save ? { x: 0, z: 0 } : this.pickSpawn(setup?.mode);
-    if (!save) {
+    // (a hero come from an old world, `migrated`, starts as a new one does: on the starter island)
+    const fresh = !save || save.migrated;
+    this.player.spawn ??= fresh ? this.pickSpawn(save ? save.mode : setup?.mode) : { x: 0, z: 0 };
+    if (fresh) {
       this.player.x = this.player.spawn.x + 0.5;
       this.player.z = this.player.spawn.z + 0.5;
     }
@@ -493,6 +497,13 @@ export class Game {
     this.gen.setFortresses(planFortresses(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, 70).length, savedFortressSites));
     this.mercenaries = new Mercenaries(this, save?.mercenaries); // roaming mercenaries & Guild Enforcers hunting outlaws
     this.command = new CommandSystem(this, save?.command); // King NPC retinue & Hero Mercenary/Adventurer warband commands
+    // a hero come from an old world brings their warband and their vehicles, which wait beside them
+    if (save?.migrated) {
+      const s = this.player.spawn;
+      const place = (o, x, z) => Object.assign(o, { x, z, y: this.ground(x, z) });
+      this.command.allies.forEach((a, i) => { place(a, s.x + 2.5 + (i % 4), s.z + 2.5 + ((i / 4) | 0)); a.guardPos = null; });
+      this.vehicles.forEach((v, i) => place(v, s.x - 4.5 - i * 4, s.z + 3.5));
+    }
     this.worldStory = new WorldStory(this, save?.worldStory); // 180 World & Mercenary Story Quests connected to Hesper
     this.revealAround(this.player.x, this.player.z, 2);
     if (this.gen.camp) this.revealAround(this.gen.camp.x, this.gen.camp.z, 1);
