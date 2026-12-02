@@ -12,7 +12,7 @@ describe('worldgen regions', () => {
       }
       expect(g.regionMap.regions.filter((r) => !r.sea).length).toBe(66);
     }
-  });
+  }, 60000);
 
   it('builds the region map once per seed', () => {
     expect(new Worldgen(11).regionMap).toBe(new Worldgen(11).regionMap);

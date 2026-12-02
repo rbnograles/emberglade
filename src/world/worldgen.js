@@ -99,11 +99,8 @@ export class Worldgen {
     this.exileCity = null; // Great Exile Pardon City of Velaris (see exile-city.js)
     this.twelve = null; // the Twelve's sites (see twelve.js): id -> site, once the game has planned them
     this.arenaLookup = null; // optional (x, z) => arena descriptor callback registered once territories & Twelve exist
-    // the highways between villages (none in a world saved before them, for the same reason)
-    this.roads = new Roads((cx, cz) => {
-      const st = this.settlementFor(cx, cz);
-      return st?.kind === 'village' ? st : null;
-    }, CELL, (x, z) => this.natural(x, z));
+    // the highways between the countries' towns (none in a world saved before them, for the same reason)
+    this.roads = new Roads(this);
     this.noRoads = false;
     this.volcanoes = new Map(); // grid cell -> volcano or null
     // stacks, islands, plateaus and canyon mesas: the rugged country between the gentle lowlands
@@ -348,9 +345,12 @@ export class Worldgen {
       const fh = fortressGround(ft, x, z, t.h);
       Object.assign(t, { h: fh, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
     }
-    // a highway between villages: a cobbled road kept clear, on the land as it lies (never on water,
-    // under rock or up a landform)
-    if (!st && !lm && !dg && !ft && !camp && !begin && !exile && !seal && !this.noRoads && !t.water && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) t.road = true;
+    // a highway between towns: a cobbled road kept clear, on the land as it lies (never under rock or up a
+    // landform); where it crosses a river, a pond or a strait, a stone causeway raised out of the water
+    if (!st && !lm && !dg && !ft && !camp && !begin && !exile && !seal && !this.noRoads && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) {
+      if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: false, boiling: false });
+      t.road = true;
+    }
     // Deep ocean basins around sea boss territories and Twelve sea sites so giant sea creatures
     // (megalodon, kraken, leviathan, anglerking) can stay fully submerged without clipping the seabed.
     if (t.water && t.salt && !t.settled && !this._inSeaBasin && this.seaBasinLookup) {
@@ -1051,7 +1051,7 @@ export class Worldgen {
     // a highway is kept clear but for the lanterns along it
     if (t.road) {
       const here = this.roads.at(x, z);
-      t.obj = here ? { ...here } : null;
+      t.obj = here?.t ? { ...here } : null; // a lantern stands here; a causeway is the road itself
       return t.obj;
     }
     // a route up is kept clear from end to end

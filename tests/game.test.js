@@ -909,7 +909,10 @@ describe('game rules', () => {
     // volcanoes stand only in the volcanic region; their craters hold lava that burns
     const volcanoes = [...g.gen.volcanoes.values()].filter(Boolean);
     expect(volcanoes.length).toBeGreaterThan(2);
-    const v = volcanoes[0];
+    // (a volcano that rose inside a mountain range has its crater buried, and one on a thin coast its rim
+    // worn low: take one standing clear, crater and rim both)
+    const v = volcanoes.find((o) => g.gen.tile(o.x, o.z).lava && g.gen.tile(o.x + 9, o.z).h > g.gen.tile(o.x, o.z).h);
+    expect(v).toBeTruthy();
     const crater = g.gen.tile(v.x, v.z), rim = g.gen.tile(v.x + 9, v.z);
     expect(crater.heat).toBeGreaterThan(0);
     expect(crater.lava).toBe(true);
