@@ -575,6 +575,23 @@ kbd { color: #2b2420; background: #e6d7b8; }
   color: #ffd24a;
   opacity: 0.9;
 }
+/* The region card sits low on the right, clear of the buttons, beside the compass */
+#bigmap .region-card {
+  top: auto;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 48px);
+  right: calc(max(12px, env(safe-area-inset-right)) + 92px);
+}
+#bigmap .region-card .rc-quest:empty { display: none; }
+/* The Legend panel (L) drops down under the buttons on the right */
+#bigmap .map-legend {
+  left: auto;
+  right: max(12px, env(safe-area-inset-right));
+  top: calc(max(12px, env(safe-area-inset-top)) + 52px);
+  min-width: 210px;
+}
+#bigmap .map-legend .legend-toggle { cursor: pointer; }
+#bigmap .map-legend .legend-toggle:not(.current) { opacity: 0.5; }
+#bigmap .map-legend .legend-toggle:focus-visible { outline: 2px solid #ffd24a; outline-offset: 1px; }
 #bigmap .map-locate {
   position: absolute;
   right: max(30px, env(safe-area-inset-right));

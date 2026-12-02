@@ -9,6 +9,8 @@ import {
   zoomAbout, visibleChunks, sampleChunk, roofTint, floorTint, fitScale, glide,
 } from './map-tiles.js';
 import { WORLD_HALF_X, WORLD_HALF_Z } from '../world/region-map.js';
+import { RegionOverlay } from './map-regions.js';
+import { REGIONS } from '../world/regions.js';
 import { REGION_INDEX, buildRegionHighlightPixels, regionLoreOf, regionPlaceName, tierHexColor, tierLegendEntries, tileRegionId } from './map-tiers.js';
 
 const DEFAULT_SCALE = 0.5; // pixels per tile the first time the map opens: two tiles to the pixel
@@ -150,6 +152,10 @@ export class BigMap {
     this.filters = { quests: true, sites: true, dungeons: true, towns: true };
     this.selectedRegion = null;
     this.hoveredRegion = null;
+    this.hoverRid = null; // the region (id in the world's region map) under the mouse
+    this.selectedRid = null; // the region clicked on, held until clicked again
+    this.biomeTiers = false; // the old per-biome tier tint of the chunks: replaced by the regions' own patches
+    this.loadLegend();
     this.facing = 0;
     this.labelBoxes = [];
     this.regionAnchors = new Map();
@@ -162,7 +168,7 @@ export class BigMap {
     this.card.className = 'guide-card';
     this.card.hidden = true;
     this.card.addEventListener('pointerdown', (e) => e.stopPropagation());
-    this.legend = this.buildLegend();
+    this.legend = this.buildMapLegend();
     this.regionCard = this.buildRegionCard();
     frame.append(this.card, this.legend, this.regionCard);
     this.bind();
@@ -365,6 +371,7 @@ export class BigMap {
     button('#map-filter-dungeons', () => this.toggleFilter('dungeons', '#map-filter-dungeons'));
     button('#map-filter-towns', () => this.toggleFilter('towns', '#map-filter-towns'));
     button('#map-center', () => this.locatePlayer());
+    button('#map-legend', () => this.toggleLegend());
     addEventListener('keydown', (e) => {
       if (!this.open || e.repeat) return;
       if (e.key === '+' || e.key === '=') this.zoomBy(2);
@@ -375,9 +382,10 @@ export class BigMap {
       else if (e.key === 's' || e.key === 'S') this.toggleFilter('sites', '#map-filter-sites');
       else if (e.key === 'd' || e.key === 'D') this.toggleFilter('dungeons', '#map-filter-dungeons');
       else if (e.key === 'v' || e.key === 'V') this.toggleFilter('towns', '#map-filter-towns');
-      else if (e.key === 'l' || e.key === 'L') this.locatePlayer();
-      else if (e.key === 'Backspace' && this.selectedRegion) {
-        this.selectedRegion = null;
+      else if (e.key === 'l' || e.key === 'L') this.toggleLegend();
+      else if (e.key === 'c' || e.key === 'C') this.locatePlayer();
+      else if (e.key === 'Backspace' && this.selectedRid !== null) {
+        this.selectedRid = null;
         this.dirty = true;
         this.updateInfo();
       }
@@ -440,7 +448,7 @@ export class BigMap {
       c.classList.remove('dragging');
       if (e.type !== 'pointerup' || !g || g.kind !== 'pan') return;
       if (!g.moved) {
-        if (e.shiftKey || !this.showTiers) return this.mark(p.x, p.y);
+        if (e.shiftKey) return this.mark(p.x, p.y);
         return this.selectCountryAt(p.x, p.y);
       }
       if (performance.now() - g.t < 90 && Math.hypot(g.vx, g.vy) > 150) this.fling = { vx: g.vx, vy: g.vy };
@@ -571,39 +579,83 @@ export class BigMap {
    *
    * @returns {HTMLDivElement} Legend container element.
    */
-  buildLegend() {
+  buildLegend() { return this.buildMapLegend(); }
+
+  // The Legend panel (L): what the map shows, each a row to switch on and off. The choices are kept
+  // in this browser for the next time the map opens.
+  buildMapLegend() {
     const box = document.createElement('div');
-    box.className = 'tier-legend';
-    box.hidden = !this.showTiers;
+    box.className = 'tier-legend map-legend';
+    box.hidden = true;
     box.addEventListener('pointerdown', (e) => e.stopPropagation());
     box.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
     const title = document.createElement('h4');
-    title.textContent = 'Level Tiers';
+    title.textContent = 'Legend';
     box.append(title);
-    this.legendRows = new Map();
-    for (const entry of tierLegendEntries()) {
+    this.legendToggles = [
+      ['Region colours', '#e8c46e', () => this.showTiers, () => this.toggleTiers()],
+      ['Undiscovered (fog)', '#64748b', () => this.showFog, () => this.toggleFog()],
+      ['Quests', '#ffd24a', () => this.filters.quests, () => this.toggleFilter('quests', '#map-filter-quests')],
+      ['Sites & the Twelve', '#bfe6f5', () => this.filters.sites, () => this.toggleFilter('sites', '#map-filter-sites')],
+      ['Dungeons', '#c58bff', () => this.filters.dungeons, () => this.toggleFilter('dungeons', '#map-filter-dungeons')],
+      ['Towns & landmarks', '#8be06a', () => this.filters.towns, () => this.toggleFilter('towns', '#map-filter-towns')],
+    ].map(([label, color, on, flip]) => {
       const row = document.createElement('div');
-      row.className = 'tier-row';
-      row.dataset.region = entry.id;
-      row.title = `${entry.name} · ${entry.tier} (${entry.band})`;
+      row.className = 'tier-row legend-toggle';
+      row.setAttribute('role', 'switch');
+      row.tabIndex = 0;
       const swatch = document.createElement('span');
       swatch.className = 'tier-swatch';
-      swatch.style.background = entry.color;
+      swatch.style.background = color;
       const name = document.createElement('span');
       name.className = 'tier-name';
-      name.textContent = entry.name;
-      const band = document.createElement('span');
-      band.className = 'tier-band';
-      band.textContent = entry.band;
-      row.append(swatch, name, band);
-      row.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.focusRegion(entry.id);
-      });
+      name.textContent = label;
+      const state = document.createElement('span');
+      state.className = 'tier-band';
+      row.append(swatch, name, state);
+      const press = (ev) => {
+        ev.stopPropagation();
+        flip();
+        this.saveLegend();
+      };
+      row.addEventListener('click', press);
+      row.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); press(ev); } });
       box.append(row);
-      this.legendRows.set(entry.id, row);
-    }
+      return { row, state, on };
+    });
+    this.paintLegend(box);
     return box;
+  }
+
+  paintLegend() {
+    for (const t of this.legendToggles ?? []) {
+      const on = !!t.on();
+      t.state.textContent = on ? 'On' : 'Off';
+      t.row.classList.toggle('current', on);
+      t.row.setAttribute('aria-checked', String(on));
+    }
+  }
+
+  toggleLegend(force = this.legend?.hidden) {
+    if (!this.legend) return;
+    this.legend.hidden = !force;
+    this.root.querySelector('#map-legend')?.classList.toggle('active', !!force);
+  }
+
+  loadLegend() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('emberglade.mapLegend') ?? 'null');
+      if (!saved) return;
+      if (typeof saved.tiers === 'boolean') this.showTiers = saved.tiers;
+      if (typeof saved.fog === 'boolean') this.showFog = saved.fog;
+      for (const k of Object.keys(this.filters)) if (typeof saved.filters?.[k] === 'boolean') this.filters[k] = saved.filters[k];
+    } catch {}
+  }
+
+  saveLegend() {
+    try {
+      localStorage.setItem('emberglade.mapLegend', JSON.stringify({ tiers: this.showTiers, fog: this.showFog, filters: this.filters }));
+    } catch {}
   }
 
   /**
@@ -625,7 +677,7 @@ export class BigMap {
       this.tiersBtn.classList.toggle('active', this.showTiers);
       this.tiersBtn.setAttribute('aria-pressed', String(this.showTiers));
     }
-    if (this.legend) this.legend.hidden = !this.showTiers;
+    this.paintLegend();
     this.dirty = true;
     this.updateInfo();
   }
@@ -647,6 +699,7 @@ export class BigMap {
       this.fogBtn.classList.toggle('active', this.showFog);
       this.fogBtn.setAttribute('aria-pressed', String(this.showFog));
     }
+    this.paintLegend();
     this.dirty = true;
     this.updateInfo();
   }
@@ -669,6 +722,7 @@ export class BigMap {
       btn.classList.toggle('active', this.filters[key]);
       btn.setAttribute('aria-pressed', String(this.filters[key]));
     }
+    this.paintLegend();
     this.dirty = true;
   }
 
@@ -797,14 +851,76 @@ export class BigMap {
    */
   selectCountryAt(sx, sy) {
     const [wx, wz] = this.toWorld(sx, sy);
-    const id = tileRegionId(this.game.gen.overview(Math.floor(wx), Math.floor(wz)));
-    if (this.selectedRegion === id) {
-      this.selectedRegion = null;
+    const rid = this.inWorld(wx, wz) ? this.game.gen.regionAt(wx, wz).rid : null;
+    if (rid === null || this.selectedRid === rid) {
+      this.selectedRid = null;
       this.dirty = true;
       this.updateInfo();
       return;
     }
-    this.flyToRegion(id, wx, wz);
+    this.selectedRid = rid;
+    const box = this.overlay().geo.box[rid];
+    if (box) {
+      const cx = (box.x0 + box.x1) / 2, cz = (box.z0 + box.z1) / 2;
+      const scale = Math.max(this.worldScale(), fitScale((box.x1 - box.x0) / 2, (box.z1 - box.z0) / 2, this.width || 1280, this.height || 720, 0.05, 0.85, 72));
+      const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.fling = null;
+      this.zoomGoal = null;
+      if (still) Object.assign(this, { cx, cz, scale, flight: null });
+      else this.flight = { from: { cx: this.cx, cz: this.cz, scale: this.scale }, to: { cx, cz, scale }, t0: performance.now(), ms: 700 };
+    }
+    this.dirty = true;
+    this.updateInfo();
+  }
+
+  inWorld(wx, wz) { return Math.abs(wx) < WORLD_HALF_X && Math.abs(wz) < WORLD_HALF_Z; }
+
+  // The regions as the map draws them (see map-regions.js), worked out once for the world.
+  overlay() {
+    const map = this.game.gen.regionMap;
+    if (this._overlay?.map !== map) this._overlay = new RegionOverlay(map, tierHexColor);
+    return this._overlay;
+  }
+
+  // The countries far above the player: more than ten levels past their reach.
+  dangerRids() {
+    const lv = this.game.progress?.level ?? 1;
+    if (this._dangerLv !== lv) {
+      this._dangerLv = lv;
+      const far = this.game.gen.regionMap.regions.filter((r) => !r.sea && r.min > lv + 10);
+      this._danger = new Set(far.map((r) => r.rid));
+      // the red outline goes only round the next of them, the ones a traveller could stray into: the
+      // far end of the world needs no warning line (its badge is red all the same)
+      this._warn = new Set(far.filter((r) => r.min <= lv + 150).map((r) => r.rid));
+    }
+    return this._danger;
+  }
+
+  warnRids() {
+    this.dangerRids();
+    return this._warn;
+  }
+
+  // The places of a region that count as its sites (towns and castles, fortresses, dungeons, a seal of
+  // the Twelve), each { x, z }; found once per region.
+  sitesOf(rid) {
+    this._sites ??= new Map();
+    if (!this._sites.has(rid)) {
+      const g = this.game.gen, all = [
+        ...g.settlementsNear(0, 0, WORLD_HALF_X + WORLD_HALF_Z),
+        ...(g.fortresses?.values() ?? []),
+        ...(g.fixedDungeons?.values() ?? []),
+        ...(g.twelve?.values() ?? []),
+      ];
+      const by = new Map();
+      for (const s of all) {
+        const r = g.regionAt(s.x, s.z).rid;
+        if (!by.has(r)) by.set(r, []);
+        by.get(r).push(s);
+      }
+      for (const r of g.regionMap.regions) this._sites.set(r.rid, by.get(r.rid) ?? []);
+    }
+    return this._sites.get(rid);
   }
 
   /**
@@ -893,25 +1009,26 @@ export class BigMap {
    * @param {string | null} regionId - Active region id, or null to hide.
    * @param {boolean} [explored=true] - Whether the sampled point/region is explored.
    */
-  updateRegionCard(regionId, explored = true) {
+  updateRegionCard(rid) {
     if (!this.regionCard) return;
-    if (!this.showTiers || !regionId) {
+    const g = this.game, r = rid === null || rid === undefined ? null : g.gen.regionMap.regions[rid];
+    if (!r) {
       this.regionCard.hidden = true;
       return;
     }
-    const reg = regionOf(regionId);
-    const lore = regionLoreOf(regionId);
-    const color = tierHexColor(regionId);
-    const guardian = LORE[reg.guardian]?.name ?? reg.guardian;
+    const color = tierHexColor(r.tier), danger = this.dangerRids().has(rid);
+    const found = (s) => !this.showFog || g.isExploredAt(s.x, s.z);
+    const sites = this.sitesOf(rid), seen = sites.filter(found).length;
+    const seal = [...(g.gen.twelve?.values() ?? [])].find((s) => g.gen.regionAt(s.x, s.z).rid === rid);
     this.regionCard.hidden = false;
-    this.regionCard.style.borderLeftColor = explored ? color : '#64748b';
-    this.rcName.textContent = explored ? lore.title : 'Uncharted Territory';
-    this.rcSub.textContent = explored ? (BIOMES[regionId]?.name ?? regionId) : 'Hidden Region';
-    this.rcTier.textContent = `${reg.tier} · ${regionBandText(regionId)}`;
-    this.rcTier.style.color = color;
-    this.rcGuard.textContent = explored ? `Guardian: ${guardian}` : 'Travel here or restore a tower to reveal';
-    this.rcQuest.textContent = explored ? lore.questTie : 'Main Quest: Unseal the Twelve to halt the Unmade Titan';
-    this.rcHint.textContent = this.selectedRegion === regionId ? 'Selected · Click again or Backspace to clear' : 'Click country or Level Tiers row to zoom';
+    this.regionCard.style.borderLeftColor = danger ? '#e64034' : color;
+    this.rcName.textContent = r.name;
+    this.rcSub.textContent = r.sea ? 'Open sea' : `${BIOMES[r.tier]?.name ?? r.tier} · ${REGIONS[r.tier]?.tier ?? ''}`;
+    this.rcTier.textContent = `Lv ${r.min}–${r.cap}${danger ? ' · far above your level' : ''}`;
+    this.rcTier.style.color = danger ? '#ff7a5c' : color;
+    this.rcGuard.textContent = sites.length ? `Sites found: ${seen} / ${sites.length}` : 'No sites known';
+    this.rcQuest.textContent = seal ? `Guardian: ${found(seal) ? (LORE[seal.id]?.name ?? seal.id) : '???'}` : '';
+    this.rcHint.textContent = this.selectedRid === rid ? 'Selected · click it again or Backspace to clear' : 'Click to zoom to this region';
   }
 
   /**
@@ -925,7 +1042,7 @@ export class BigMap {
    * @param {string | null} hoveredId - Region id currently under cursor or player.
    */
   highlightLegend(hoveredId) {
-    if (!this.legendRows) return;
+    if (!this.legendRows || this.legendToggles) return;
     for (const [id, row] of this.legendRows) {
       row.classList.toggle('current', id === hoveredId);
       row.classList.toggle('selected', id === this.selectedRegion);
@@ -942,37 +1059,29 @@ export class BigMap {
    * - Keeps the player informed of safe vs. dangerous zones while panning across the world.
    */
   updateInfo() {
-    const g = this.game, s = this.scale;
+    const g = this.game;
     const route = this.survey && !this.survey.note ? `${this.survey.name} · ${this.survey.distance} tiles away · ` : '';
-    let here = '';
-    let hoverRegion = null;
-    let pointExplored = true;
+    let here = '', rid = null;
     if (this.cursor) {
       const [wx, wz] = this.toWorld(...this.cursor), x = Math.floor(wx), z = Math.floor(wz);
-      // (the overview: a mouse swept over far land must not plan a landmark square at every move)
-      const t = g.gen.overview(x, z), st = g.gen.settlementAt?.(x, z);
-      hoverRegion = tileRegionId(t);
-      pointExplored = !this.showFog || g.isExploredAt(x, z) || g.journal.places.has(hoverRegion);
-      const reg = regionOf(hoverRegion);
-      const label = pointExplored ? (st?.name ?? (t.salt ? 'Sea' : t.water ? 'Water' : placeName(t))) : 'Hidden Region';
-      here = `${label} · ${regionBandText(hoverRegion)} (${reg.tier}) (${x}, ${z}) · `;
-    } else if (g.player) {
-      const pt = g.gen.overview(Math.floor(g.player.x), Math.floor(g.player.z));
-      hoverRegion = tileRegionId(pt);
+      if (this.inWorld(wx, wz)) {
+        rid = g.gen.regionAt(x, z).rid;
+        // (the overview: a mouse swept over far land must not plan a landmark square at every move)
+        if (!this.showFog || g.isExploredAt(x, z)) {
+          const t = g.gen.overview(x, z), st = g.gen.settlementAt?.(x, z);
+          here = `${st?.name ?? (t.salt ? 'Sea' : t.water ? 'Water' : placeName(t))} · `;
+        }
+      }
     }
-    const activeRegion = this.selectedRegion ?? hoverRegion;
-    if (hoverRegion !== this.hoveredRegion) {
-      this.hoveredRegion = hoverRegion;
+    if (rid !== this.hoverRid) {
+      this.hoverRid = rid;
       this.dirty = true;
     }
-    this.highlightLegend(hoverRegion);
-    const cardExplored = this.selectedRegion
-      ? (!this.showFog || g.journal.places.has(this.selectedRegion) || pointExplored)
-      : pointExplored;
-    this.updateRegionCard(activeRegion, cardExplored);
-    const span = `${Math.round(this.width / s).toLocaleString()} × ${Math.round(this.height / s).toLocaleString()} tiles`;
-    const help = this.coarse ? 'drag to pan · pinch to zoom · tap country to focus' : 'drag to pan · scroll to zoom · click country · right-click mark · L locate · T tiers · F fog';
-    const text = `${route}${here}${span} · ${help}`;
+    this.updateRegionCard(this.selectedRid ?? rid);
+    const help = this.coarse
+      ? 'Drag to pan · Pinch to zoom · Tap a region'
+      : 'Drag Pan · Scroll Zoom · Click Region · Right-click Mark · L Legend · C Center · Esc Close';
+    const text = `${route}${here}${help}`;
     if (text !== this.infoText) this.info.textContent = this.infoText = text;
   }
 
@@ -1218,7 +1327,7 @@ export class BigMap {
       if (p?.state !== 'ready') continue;
       const img = p.canvas ?? p.small, sw = img.width / f, sh = img.height / f;
       c.drawImage(img, (cx - px * f) * sw, (cz - pz * f) * sh, sw, sh, rect.x, rect.y, rect.w, rect.h);
-      if (this.showTiers && p.tierCanvas) {
+      if (this.biomeTiers && p.tierCanvas) {
         const tw = p.tierCanvas.width / f, th = p.tierCanvas.height / f;
         c.drawImage(p.tierCanvas, (cx - px * f) * tw, (cz - pz * f) * th, tw, th, rect.x, rect.y, rect.w, rect.h);
       }
@@ -1240,7 +1349,7 @@ export class BigMap {
         if (fine?.state !== 'ready') continue;
         const r = this.rect(level + 1, fx, fz);
         c.drawImage(fine.canvas ?? fine.small, r.x, r.y, r.w, r.h);
-        if (this.showTiers && fine.tierCanvas) c.drawImage(fine.tierCanvas, r.x, r.y, r.w, r.h);
+        if (this.biomeTiers && fine.tierCanvas) c.drawImage(fine.tierCanvas, r.x, r.y, r.w, r.h);
         if (this.showTiers && activeIdx >= 0) {
           const hl = this.highlightCanvasFor(fine, activeIdx, dimOthers);
           if (hl) c.drawImage(hl, r.x, r.y, r.w, r.h);
@@ -1259,9 +1368,7 @@ export class BigMap {
     c.imageSmoothingEnabled = false;
     c.fillStyle = BG;
     c.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    const activeId = this.selectedRegion ?? this.hoveredRegion;
-    const activeIdx = this.showTiers && activeId ? (REGION_INDEX.get(activeId) ?? -1) : -1;
-    const dimOthers = Boolean(this.selectedRegion);
+    const activeIdx = -1, dimOthers = false; // (the old per-biome highlight: the regions glow instead)
     const level = levelFor(this.scale), until = performance.now() + COMPOSE_MS;
     for (const { cx, cz } of visibleChunks(this.view(), level)) {
       const rect = this.rect(level, cx, cz), rec = this.chunks.get(chunkKey(level, cx, cz));
@@ -1275,19 +1382,22 @@ export class BigMap {
       }
       rec.used = this.frame;
       c.drawImage(rec.canvas ?? rec.small, rect.x, rect.y, rect.w, rect.h);
-      if (this.showTiers && rec.tierCanvas) c.drawImage(rec.tierCanvas, rect.x, rect.y, rect.w, rect.h);
+      if (this.biomeTiers && rec.tierCanvas) c.drawImage(rec.tierCanvas, rect.x, rect.y, rect.w, rect.h);
       if (this.showTiers && activeIdx >= 0) {
         const hl = this.highlightCanvasFor(rec, activeIdx, dimOthers);
         if (hl) c.drawImage(hl, rect.x, rect.y, rect.w, rect.h);
       }
     }
     this.plan();
+    const v = { ...this.view(), dpr: this.dpr }, regions = this.overlay();
+    if (this.showTiers) regions.drawPatches(c, v);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.showFog) this.drawFog();
+    regions.drawLines(c, v, { hover: this.hoverRid, selected: this.selectedRid, danger: this.warnRids() });
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.scale <= 2) this.drawRegionLabels();
     else this.regionBoxes = [];
     this.drawMarkers();
-    this.drawScaleBar();
     this.drawCompass();
   }
 
@@ -1439,14 +1549,15 @@ export class BigMap {
       // the level band in a small badge under the name, rimmed in the tier's colour
       c.font = '800 10px Nunito, sans-serif';
       c.fillStyle = 'rgba(15, 21, 38, 0.86)';
-      c.strokeStyle = tierHexColor(r.tier);
-      c.lineWidth = 1.2;
+      const danger = this.dangerRids().has(r.rid);
+      c.strokeStyle = danger ? '#e64034' : tierHexColor(r.tier);
+      c.lineWidth = danger ? 1.8 : 1.2;
       c.beginPath();
       if (c.roundRect) c.roundRect(lx - bw / 2, ly + 5, bw, 15, 7.5);
       else c.rect(lx - bw / 2, ly + 5, bw, 15);
       c.fill();
       c.stroke();
-      c.fillStyle = '#e2e8f0';
+      c.fillStyle = danger ? '#ff9a85' : '#e2e8f0';
       c.fillText(band, lx, ly + 12.5);
     }
     c.restore();
