@@ -79,6 +79,7 @@ export class Worldgen {
     this.kind = worldType(type);
     this.type = WORLD_TYPES[this.kind];
     this.cache = new Map();
+    this.settledOf = new WeakMap(); // cached tile -> its settledCell (see settledAt)
     // ground the player has changed: "x,z" -> { h, hollows, slabs, put }, the tile's column as it
     // now stands, with what was laid on it (on water, h is the bed). Tiles never touched are not in here.
     this.ground = new Map();
@@ -852,10 +853,22 @@ export class Worldgen {
     return ft ? ft.cells.get((x - ft.x) + ',' + (z - ft.z)) ?? null : null;
   }
 
-  floorAt(x, z) { return this.settledCell(x, z)?.floor ?? (this.tile(x, z).road ? 'stone_floor' : null); }
+  // settledCell, worked out once per tile and kept beside the cached tile. Drawing a chunk asks it for
+  // every storey of every tile, and each answer meant searching the camps, cities, landmarks, dungeons
+  // and all the fortresses again: three quarters of the time a chunk took to build. The memo is keyed
+  // by the cached tile itself, so it is forgotten exactly when the tile is (a new plan, changed ground).
+  settledAt(x, z) {
+    const t = this.cache.get((x + 33554432) * 67108864 + (z + 33554432));
+    if (!t) return this.settledCell(x, z);
+    let s = this.settledOf.get(t);
+    if (s === undefined) this.settledOf.set(t, (s = this.settledCell(x, z)));
+    return s;
+  }
+
+  floorAt(x, z) { return this.settledAt(x, z)?.floor ?? (this.tile(x, z).road ? 'stone_floor' : null); }
   // What a settlement built on a storey above the ground here ({ obj, floor, roof }), or null.
-  upperAt(x, z, level) { return this.settledCell(x, z)?.up?.[level] ?? null; }
-  roofAt(x, z) { return this.settledCell(x, z)?.roof ?? null; }
+  upperAt(x, z, level) { return this.settledAt(x, z)?.up?.[level] ?? null; }
+  roofAt(x, z) { return this.settledAt(x, z)?.roof ?? null; }
 
   // Every settlement whose middle is within `radius` tiles.
   settlementsNear(x, z, radius) {

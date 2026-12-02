@@ -42,7 +42,32 @@
 
 | Step | flight avg/p95/p99/worst | fight avg/p95/p99/worst, programs | town avg/p95/p99/worst, calls | Kept? |
 |---|---|---|---|---|
-| Baseline (Task 2) | | | | — |
+| Baseline (Task 2) | chunk ms/frame 19.3 / 25.5 / 33.9 / 34–72 | | | — |
+| Settled-cell memo (found in Task 2) | chunk ms/frame 7.3 / 11.7 / 17.4 / 37–50 | | | yes |
+| Gradual tile-cache eviction | chunk ms/frame 7.9 / 12.3 / 22.8 / 266–383 | | | **no**, reverted |
+
+### How flight is measured (changed in Task 2)
+
+The Browser pane runs at about 3 frames a second while the app window is not in front, so its frame times
+mean nothing. Flight is measured headless in Node instead: `scratchpad/bench/flight.mjs <repo root> <label>`
+builds `Game({ seed: 7 })` and `Chunks`, then moves the player 1.2 tiles east for each of 900 frames, calling
+`chunks.update(x, z, 8, FLY_RADIUS, 5)` as `main.js` does in flight, and reports the chunk work per frame.
+Three runs each; the machine runs other sessions' tests at the same time, so the worst frame is noisy and
+avg / p95 / p99 are what count. Fight (shader `programs`) and town (`calls`) are counts, not timings, so
+they are still read from the `?perf` overlay in the pane.
+
+### Findings that change the plan
+
+- **A chunk took about 16 ms to build, and 76% of it was `world.cell` → `gen.upperAt` → `settledCell`**:
+  the camps, cities, landmarks, dungeons and all 48 fortresses were searched again for every storey
+  (19 levels) of every tile. `Worldgen.settledAt` now keeps the answer per cached tile (a `WeakMap` keyed by
+  the tile object, so it is forgotten exactly when the tile cache forgets the tile). One chunk now
+  takes about 4 ms. Ground tiles take about 2.4 ms of that and ground meshing about 1 ms.
+- So **Task 7 (terrain worker) can save at most about 1 ms a chunk** of meshing (plus about 2.4 ms of tile sampling,
+  if the worker could own the generator, which needs functions copied across). It is not worth its risk. Task 7
+  is **dropped**. Task 4's warm-up covers the tile-sampling share on the main thread, with no copying.
+- Dropping the tile cache an eighth at a time instead of all at once made flight worse (repeated three
+  times, alternating A/B), so the all-at-once clear stays.
 
 ---
 
