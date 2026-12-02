@@ -8,9 +8,9 @@ import { rgb } from './voxel.js';
 import { CHUNK } from './terrain.js';
 
 export const FAR_STEP = 8; // tiles between samples
-export const FAR_RADIUS = 256; // tiles out from the player
+export const FAR_RADIUS = 384; // tiles out from the player: past what the fog shows from a plane
 const SNAP = 32; // the mesh is built round a point on this grid, and again when the player has moved off it
-const ROWS = 9; // rows of samples taken each frame
+const ROWS = 6; // rows of samples taken each frame; 17 frames keeps the 97 x 97 rebuild below one snap
 const DROP = 0.25; // it lies a little under the real ground where the two meet
 
 const GROUND = Object.fromEntries(Object.entries(BIOMES).map(([k, b]) => [k, rgb(b.ground[0])]));

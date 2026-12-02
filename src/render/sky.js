@@ -245,7 +245,7 @@ export class Sky {
     s.map = null; // three.js makes it again at the new size
   }
 
-  update(time, cx, cy, cz, camDist, cam, clock, raining = false, haze = null, gloom = 0, far = 0) {
+  update(time, cx, cy, cz, camDist, cam, clock, raining = false, haze = null, gloom = 0, far = 0, fogLimit = Infinity) {
     // rain eases in and out, dimming the light and greying the sky
     this.rain = (this.rain ?? 0) + ((raining ? 1 : 0) - (this.rain ?? 0)) * 0.02;
     let i = 0;
@@ -271,6 +271,9 @@ export class Sky {
     // an ash storm still closes it in
     this.scene.fog.near = camDist + 18 + FAR_HAZE_NEAR * (1 - thick) - thick * 22 + far * 0.55;
     this.scene.fog.far = camDist + 44 + FAR_HAZE_FAR * (1 - thick) - thick * 26 + far;
+    // never clear past the end of the far land: its edge stays inside thick fog
+    this.scene.fog.far = Math.min(this.scene.fog.far, fogLimit);
+    this.scene.fog.near = Math.min(this.scene.fog.near, this.scene.fog.far - 20);
 
     // The shadow light is the sun by day and the moon by night. It dims to almost nothing
     // at the two hand-overs (6:00 and 18:00) so the change of direction is never seen.

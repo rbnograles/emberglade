@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
 import { Game } from '../src/game/game.js';
 import { vineAt, VINE_MIN, VINE_MAX, VINE_CHANCE, SIDES } from '../src/world/vines.js';
 import { buildTerrain, NO_LIP } from '../src/render/terrain.js';
 import { farSample, farIndex, farNormals, FAR_STEP, FAR_RADIUS } from '../src/render/farland.js';
 import { WATER_Y } from '../src/world/worldgen.js';
+import { Sky } from '../src/render/sky.js';
+
+globalThis.document ??= { createElementNS: () => ({ style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {} }) };
 
 // A game on hand-made ground: flat at height 0 except where `spec` says otherwise.
 function madeWorld(spec = () => ({}), seed = 1) {
@@ -244,5 +248,27 @@ describe('the far view', () => {
     expect(FAR_RADIUS).toBeGreaterThan(200);
     expect(FAR_RADIUS % FAR_STEP).toBe(0);
     expect(FAR_STEP).toBeLessThanOrEqual(16);
+  });
+
+  it('reaches far enough for the view from a plane, inside the camera and the fog', () => {
+    expect(FAR_RADIUS).toBe(384);
+    expect(FAR_RADIUS % FAR_STEP).toBe(0);
+  });
+
+  it('is cut away under distant chunks as well as full ones, and nowhere else', () => {
+    const n = 9;
+    const full = new Set(['1,1']), distantSet = new Set(['2,2']);
+    const idx = farIndex(n, 0, 0, FAR_STEP, (cx, cz) => full.has(cx + ',' + cz) || distantSet.has(cx + ',' + cz));
+    const all = farIndex(n, 0, 0, FAR_STEP, () => false);
+    // a chunk is two far cells across (16 / 8), so each covered chunk takes away 2 x 2 cells of 6 indices
+    expect(all.length - idx.length).toBe(2 * 4 * 6);
+  });
+
+  it('never lets the fog clear past the end of the far land', () => {
+    const scene = new THREE.Scene();
+    const sky = new Sky(scene);
+    sky.update(0.3, 0, 90, 0, 64, new THREE.Vector3(0, 120, 60), 0, false, null, 0, 400, 360);
+    expect(scene.fog.far).toBeLessThanOrEqual(360);
+    expect(scene.fog.near).toBeLessThan(scene.fog.far);
   });
 });

@@ -53,7 +53,7 @@ import { setFigureItemModels } from './render/figure-preview.js';
 import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
-import { FarLand } from './render/farland.js';
+import { FarLand, FAR_RADIUS } from './render/farland.js';
 import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
@@ -284,7 +284,8 @@ const perfOverlay = import.meta.env.DEV && params.has('perf')
   ? installPerfOverlay({ probe, renderer, game, turnView: (by) => (yawGoal += by) })
   : null;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 300);
+// far: past the far land's edge (FAR_RADIUS) as seen from a plane, so nothing is cut off before the fog
+const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 420);
 scene.add(camera);
 // Orbit camera: yaw turns around the player (any angle), pitch tilts from near top-down to ground level.
 const DEFAULT_PITCH = 0.96, MIN_PITCH = 0.06, MAX_PITCH = 1.48, SKY_PITCH = 0.55;
@@ -361,7 +362,7 @@ setFigureItemModels(itemModels);
 const chunks = new Chunks(scene, game, models);
 // the cheap ring past the full chunks, out to about 120 tiles (see render/distant.js)
 const distant = new DistantChunks(scene, game, models, chunks);
-const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz)); // the land beyond the chunks
+const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz) || distant.map.has(cx + ',' + cz)); // the land beyond the chunks, cut away under both kinds
 const sky = new Sky(scene);
 graphicsHooks.shadowSize = (size) => sky.setShadowSize(size);
 applyGraphics();
@@ -2808,7 +2809,7 @@ function step(dt) {
     isFull: (cx, cz) => chunks.map.has(cx + ',' + cz),
   });
   probe.count('distant', distant.map.size);
-  farLand.update(p.x, p.z, chunks.version);
+  farLand.update(p.x, p.z, chunks.version + distant.version);
 
   // camera
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
@@ -3104,7 +3105,7 @@ function step(dt) {
   // never clearer than the world is built: the haze draws back as the far chunks fill in
   const builtOut = Math.hypot(Math.max(chunks.reach ?? 0, distant.reach), aboveGround) - 34;
   const clearAir = airView * Math.max(0, Math.min(AIR_VIEW.far + aboveGround * AIR_VIEW.perMetre, builtOut));
-  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, clearAir);
+  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, clearAir, FAR_RADIUS - 24);
   fires.update(chunks.fires(), p.x, p.z, clock, game.isNight);
   // a held torch or radiant outfit/starlight enchantment lights the way
   const lit = (game.held && ITEMS[game.held.id].light) || game.hasEffect('light');
@@ -3245,7 +3246,7 @@ if (import.meta.env.DEV) {
     game.devPlane();
     showTag();
   });
-  window.__emberglade = { game, chunks, distant, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
+  window.__emberglade = { game, chunks, distant, farLand, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 
   /**
    * DEV-only URL showcase mode (`?boss=<preset>`) that positions the camera over a real boss arena,
