@@ -511,7 +511,7 @@ export class Raids {
           const kind = kinds[Math.floor(Math.random() * kinds.length)];
           const e = g.spawnEnemy(x, z, kind);
           const tile = g.gen.tile(Math.floor(x), Math.floor(z));
-          scaleEnemyToLevel(e, wildSpawnLevel(tile.biome, kind, g.progress?.level ?? 1));
+          scaleEnemyToLevel(e, wildSpawnLevel(g.gen.regionAt(x, z), kind, g.progress?.level ?? 1));
           e.unleashed = true;
         }
       }

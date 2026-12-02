@@ -4800,7 +4800,7 @@ export class Game {
     const roll = Math.random();
     const kind = this.day >= 4 && roll < 0.22 ? 'brute' : this.day >= 3 && roll > 0.78 ? 'spitter' : 'gloomling';
     const tile = this.gen.tile(Math.floor(x), Math.floor(z));
-    const lv = wildSpawnLevel(tile.biome, kind, this.progress.level);
+    const lv = wildSpawnLevel(this.gen.regionAt(x, z), kind, this.progress.level);
     return this.spawnWild(x, z, kind, null, lv);
   }
 
@@ -4819,9 +4819,9 @@ export class Game {
     }
     const kind = WANDERER_OF[tier];
     // Strictly guard region caps: e.g. Lv 60 Glasswalker never roams into the Lv 1–35 Starter Country
-    if (tier === 'unique' && regionCap(t.biome) < levelOf(kind, tier)) return null;
+    if (tier === 'unique' && regionCap(this.gen.regionAt(x, z)) < levelOf(kind, tier)) return null;
     if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
-    const lv = wildSpawnLevel(t.biome, kind, this.progress.level);
+    const lv = wildSpawnLevel(this.gen.regionAt(x, z), kind, this.progress.level);
     return this.spawnWild(x, z, kind, null, lv);
   }
 
@@ -4838,7 +4838,7 @@ export class Game {
     if (!list.length) return null;
     const kind = list[(Math.random() * list.length) | 0];
     if (!this.enemyCanStand(x, z, bodyOf(kind))) return null;
-    const lv = wildSpawnLevel(t.biome, kind, this.progress.level);
+    const lv = wildSpawnLevel(this.gen.regionAt(x, z), kind, this.progress.level);
     return this.spawnWild(x, z, kind, null, lv);
   }
 
@@ -4858,7 +4858,7 @@ export class Game {
     const route = this.routeTo(x, z, y, Math.floor(p.x), Math.floor(p.z), kind);
     const end = route.length ? route[route.length - 1] : [x, z];
     if (Math.hypot(end[0] - Math.floor(p.x), end[1] - Math.floor(p.z)) > 1.5) return null;
-    const lv = wildSpawnLevel(t.biome, kind, this.progress.level);
+    const lv = wildSpawnLevel(this.gen.regionAt(x, z), kind, this.progress.level);
     const e = this.spawnWild(x + 0.5, z + 0.5, kind, y, lv);
     if (!e) return null; // kept away by the Fear Aura
     e.cave = true;
@@ -4871,7 +4871,7 @@ export class Game {
     const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
     const t = this.gen.tile(Math.floor(x), Math.floor(z));
     if (!t.salt || t.boiling || t.bed > -2.5) return null; // nothing lives in the boiling sea
-    const lv = wildSpawnLevel('ocean', 'snapper', this.progress.level);
+    const lv = wildSpawnLevel(this.gen.regionAt(x, z), 'snapper', this.progress.level);
     const e = this.spawnWild(x, z, 'snapper', null, lv);
     if (!e) return null; // kept away by the Fear Aura
     e.y = seaSubmergeY('snapper', t.bed);
@@ -4898,7 +4898,7 @@ export class Game {
         if (!t.cave || t.water || Math.abs(t.h - y) > 1 || floorFor(t, y, stepOf('golem')) === null || ceilingAbove(t, y + 0.01) - y < heightOfKind('golem')) continue;
         if (!this.enemyCanStand(x, z, bodyOf('golem'), y)) continue;
         const e = this.spawnEnemy(x, z, 'golem', y);
-        scaleEnemyToLevel(e, wildSpawnLevel(t.biome, 'golem', this.progress.level));
+        scaleEnemyToLevel(e, wildSpawnLevel(this.gen.regionAt(x, z), 'golem', this.progress.level));
         e.hp *= 3;
         e.maxHp = e.hp;
         e.keeper = key;
@@ -4971,7 +4971,7 @@ export class Game {
         const kind = tile.frost > 0 ? 'frostprowler' : tile.heat > 0 ? 'kilncrab' :
           ['mountain', 'snow'].includes(tile.biome) ? 'golem' : null;
         if (kind && !tile.lava && this.enemyCanStand(x, z)) {
-          this.spawnWild(x, z, kind, null, wildSpawnLevel(tile.biome, kind, this.progress.level));
+          this.spawnWild(x, z, kind, null, wildSpawnLevel(this.gen.regionAt(x, z), kind, this.progress.level));
         }
       }
     }

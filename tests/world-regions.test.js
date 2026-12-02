@@ -48,3 +48,29 @@ describe('worldgen regions', () => {
     expect(g.regionAt(99999, -99999).sea).toBe(true);
   });
 });
+
+import { wildSpawnLevel } from '../src/game/fear.js';
+import { Game, ENEMY_KINDS } from '../src/game/game.js';
+
+describe('creature levels by region', () => {
+  it('keeps a start-region creature inside 1–10 whatever the player level', () => {
+    const g = new Worldgen(11), r = g.startRegion;
+    expect(ENEMY_KINDS.gloomling).toBeTruthy();
+    for (const pl of [1, 5, 60, 400]) {
+      for (let i = 0; i < 20; i++) {
+        const lv = wildSpawnLevel(g.regionAt(r.x, r.z), 'gloomling', pl);
+        expect(lv).toBeGreaterThanOrEqual(1);
+        expect(lv).toBeLessThanOrEqual(10);
+      }
+    }
+  });
+
+  it("keeps a far region's creatures inside its own sub-band", () => {
+    const g = new Worldgen(11), r = g.regionMap.regions.find((q) => q.tier === 'pine' && q.sub === 1);
+    for (let i = 0; i < 20; i++) {
+      const lv = wildSpawnLevel(r, 'brute', 1);
+      expect(lv).toBeGreaterThanOrEqual(r.min);
+      expect(lv).toBeLessThanOrEqual(r.cap);
+    }
+  });
+});
