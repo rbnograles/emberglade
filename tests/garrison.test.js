@@ -177,18 +177,27 @@ describe('breaking a castle', () => {
   });
 
   it('turns the towers on a player it wants badly enough, with shots a moving player can dodge', () => {
-    const g = newGame(), st = castleOf(g), cx = st.x + st.court.dx, cz = st.z + st.court.dz;
-    const [tdx, tdz] = st.court.outerTowers[0];
-    // Stand in the open ward just inside reach of an outer bastion tower
-    const tx = cx + Math.round(tdx * 0.85), tz = cz + Math.round(tdz * 0.85);
-    let sx = tx, sz = tz;
-    outer: for (let r = 0; r <= 12; r++) {
-      for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-        if (!g.world.get(tx + dx, tz + dz) && Math.hypot((tx + dx) - (cx + tdx), (tz + dz) - (cz + tdz)) < 26) {
-          sx = tx + dx; sz = tz + dz; break outer;
+    const g = newGame();
+    // Stand in the open ward just inside reach of an outer bastion tower, where that tower sees you (on a
+    // castle up a hill the ward right under a tower may lie behind its walls: try the castles' towers in turn)
+    let st = null, sx = 0, sz = 0;
+    search: for (const c of castlesOf(g)) {
+      const cx = c.x + c.court.dx, cz = c.z + c.court.dz;
+      for (const [tdx, tdz] of c.court.outerTowers) {
+        const tx = cx + Math.round(tdx * 0.85), tz = cz + Math.round(tdz * 0.85);
+        for (let r = 0; r <= 12; r++) {
+          for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+            const x = tx + dx, z = tz + dz;
+            if (g.world.get(x, z) || Math.hypot(x - (cx + tdx), z - (cz + tdz)) >= 26) continue;
+            goTo(g, x + 0.5, z + 0.5);
+            g.refreshDefences();
+            const w = [...g.defences.values()].find((d) => d.castle === c.key && Math.hypot(d.x - g.player.x, d.z - g.player.z) < 26);
+            if (w && g.clearShot({ x: w.x, y: w.y + 0.3, z: w.z })) { st = c; sx = x; sz = z; break search; }
+          }
         }
       }
     }
+    expect(st).toBeTruthy();
     goTo(g, sx + 0.5, sz + 0.5);
     expect(g.world.get(sx, sz)).toBe(null);
     const shoot = () => {

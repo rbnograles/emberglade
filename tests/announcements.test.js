@@ -230,10 +230,19 @@ describe('Game integration: combat defeats and world zone transitions', () => {
     expect(g.zones.zoneState?.label).toBe('HOSTILE RESTRICTED FORTRESS');
     expect(announced.some((a) => a.eyebrow === 'RESTRICTED FORTRESS · HOSTILE')).toBe(true);
 
-    // Exit well outside the castle walls -> zone strip clears
-    g.player.x = castle.x + castle.radius + 30;
-    g.player.z = castle.z + castle.radius + 30;
-    g.zones.tick(0.5, true);
+    // Exit well outside the castle walls -> zone strip clears (toward open country: not into a creature's
+    // territory or another settlement, which have zones of their own)
+    let out = false;
+    for (let r = castle.radius + 30; r < castle.radius + 400 && !out; r += 40) {
+      for (let k = 0; k < 16 && !out; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        g.player.x = castle.x + Math.cos(a) * r;
+        g.player.z = castle.z + Math.sin(a) * r;
+        g.zones.tick(0.5, true);
+        out = g.zones.zoneState === null;
+      }
+    }
+    expect(out).toBe(true);
     expect(g.zones.zoneState).toBeNull();
     expect(zoneUpdates[zoneUpdates.length - 1]).toBeNull();
   });

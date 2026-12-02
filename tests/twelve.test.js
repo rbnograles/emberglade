@@ -233,7 +233,11 @@ const game = async (extra = {}) => {
   const { Game } = await import('../src/game/game.js');
   return new Game(null, { seed: 1, mode: 'story', ...extra });
 };
-const stand = (g, site, off = 0) => Object.assign(g.player, { x: site.x + 0.5 + off, z: site.z + 0.5 });
+// (on the ground there, as a player who walked up would be)
+const stand = (g, site, off = 0) => {
+  const x = site.x + 0.5 + off, z = site.z + 0.5;
+  return Object.assign(g.player, { x, z, y: g.ground(x, z), vy: 0 });
+};
 const guardian = (g, id) => g.enemies.find((e) => e.home === 'twelve:' + id);
 
 describe('the guardians', () => {

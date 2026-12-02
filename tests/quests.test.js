@@ -139,7 +139,8 @@ describe('quests', () => {
 
   it('gives something from the villager\'s own stock for every third job', () => {
     const g = newGame();
-    const v = villagersOf(villageOf(g), g.seed).find((who) => !who.guard);
+    // (a tailor gives silk or vellum with every job, and a harbourmaster never gives stock: neither keeps this rule)
+    const v = villagersOf(villageOf(g), g.seed).find((who) => !who.guard && who.role !== 'tailor' && who.role !== 'harbourmaster');
     const jobs = [];
     for (let round = 0; round < 6; round++) {
       g.quests.done[v.id] = round;

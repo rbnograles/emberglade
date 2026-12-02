@@ -26,7 +26,12 @@ describe('ports and cargo runs', { timeout: 120000 }, () => {
     const { seed, a, b } = twoPorts(), g = new Game({ seed, landmarks: 1 });
     g.spawnTimer = g.golemTimer = Infinity;
     const place = (key) => g.gen.portsNear(0, 0, 1500).find((p) => p.key === key) ?? g.gen.portsNear(g.gen.portsNear(0, 0, 1400)[0].x, g.gen.portsNear(0, 0, 1400)[0].z, 1500).find((p) => p.key === key);
-    return { g, a: place(a), b: place(b) };
+    const from = place(a);
+    // the other port: the one the harbourmaster's run is bound for (with several ports near, the run
+    // picks among them, so it may not be the first one found)
+    const run = g.quests.offer(keeperOf(g, from));
+    const to = run?.type === 'cargo' ? g.gen.portsNear(from.x, from.z, 1500).find((p) => p.key === run.to) : place(b);
+    return { g, a: from, b: to };
   };
   const keeperOf = (g, st) => villagersOf(st, g.seed)[0];
   const boatAt = (g, x, z, extra = {}) => {
@@ -92,6 +97,9 @@ describe('ports and cargo runs', { timeout: 120000 }, () => {
       const q = g.quests.offer(keeperOf(g, a));
       expect(q.type).toBe('cargo');
       expect(q.to).toBe(b.key);
+      expect(b.key).not.toBe(a.key);
+      expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeGreaterThanOrEqual(120);
+      expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeLessThanOrEqual(900);
       expect(q.n).toBeGreaterThanOrEqual(2);
       expect(q.n).toBeLessThanOrEqual(6);
       expect(q.far).toBeGreaterThanOrEqual(120);

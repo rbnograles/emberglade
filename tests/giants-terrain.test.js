@@ -155,8 +155,10 @@ describe('giants on the rampage', () => {
   it('never alter banks, cliffs, or shorelines when rampaging', () => {
     const g = newGame(), tall = heightOfKind('troll');
     let spot = null;
-    for (let z = -300; z <= 300 && !spot; z += 2) {
-      for (let x = -300; x <= 300 && !spot; x += 2) {
+    // (around the middles of the regions nearest the start: the origin may be open sea)
+    const middles = g.gen.regionMap.regions.filter((r) => !r.sea).sort((a, b) => a.dist - b.dist).slice(0, 6);
+    for (const m of middles) for (let z = m.z - 300; z <= m.z + 300 && !spot; z += 2) {
+      for (let x = m.x - 300; x <= m.x + 300 && !spot; x += 2) {
         const here = g.gen.tile(x, z), ahead = g.gen.tile(x + 2, z);
         if (!dry(g, x, z) || !dry(g, x + 2, z) || g.sparedGround(x + 2, z) || here.hollows || ahead.hollows || ahead.slabs) continue;
         const rise = ahead.h - here.h;
