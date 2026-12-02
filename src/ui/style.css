@@ -1094,3 +1094,118 @@ kbd { color: #2b2420; background: #e6d7b8; }
 #sheet .set-entry.full { background: color-mix(in srgb, var(--set) 14%, transparent); }
 #sheet .stat .set-bonus { font-style: normal; font-weight: 700; color: #b3e08a; }
 @media (pointer: coarse) and (max-width: 640px) { #panel .set-chip { font-size: 11px; } }
+/* ================= pause menu: the Worlds tab, in sections ================= */
+#tab-worlds { display: flex; flex-direction: column; gap: 14px; }
+#tab-worlds > h2, #tab-worlds > .lead { margin-bottom: 0; }
+#tab-worlds > .lead { margin-top: -10px; }
+
+/* world slots: a number, who lives there, and what a click does */
+#tab-worlds #worlds { gap: 8px; margin: 0; }
+#menu #tab-worlds .world { display: grid; grid-template-columns: 40px 1fr auto; gap: 14px; padding: 12px 16px; border-radius: 12px; transition: border-color 0.15s, background 0.15s, transform 0.15s; }
+#menu #tab-worlds .world:hover:not(.current) { background: rgba(255, 246, 227, 0.11); transform: translateY(-1px); }
+#tab-worlds .wnum { display: grid; place-items: center; width: 40px; height: 40px; font-size: 18px; font-weight: 800; color: var(--accent); background: rgba(0, 0, 0, 0.28); border: 2px solid rgba(255, 246, 227, 0.12); border-radius: 10px; }
+#tab-worlds .world.current .wnum { color: #1f2a1b; background: #8fc779; border-color: #b6e3a3; }
+#tab-worlds .world.empty .wnum { color: rgba(255, 246, 227, 0.4); border-style: dashed; }
+#tab-worlds .wtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#menu #tab-worlds .world .wtext b { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+#menu #tab-worlds .world .wtext span { font-size: 13px; opacity: 0.85; }
+#tab-worlds .wtext small { font-size: 12px; opacity: 0.6; }
+#tab-worlds .world.empty .wtext b { opacity: 0.7; }
+#tab-worlds .wtag { padding: 4px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; color: rgba(255, 246, 227, 0.75); border-radius: 999px; }
+#tab-worlds .world.current .wtag { color: #cfeec2; background: rgba(111, 168, 90, 0.28); }
+#tab-worlds .world:not(.current):hover .wtag { color: var(--accent); }
+
+/* a section: a soft card with a small heading */
+#tab-worlds .wpanel { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 14px 16px; background: rgba(255, 246, 227, 0.05); border: 2px solid rgba(255, 246, 227, 0.08); border-radius: 12px; }
+#tab-worlds .wpanel h3, #tab-worlds .wdanger summary { margin: 0; font-size: 12px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(255, 246, 227, 0.6); }
+#tab-worlds .wpanel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#tab-worlds .whint { margin: 0; font-size: 13px; line-height: 1.45; opacity: 0.75; }
+#tab-worlds .row-buttons { margin: 0; }
+#menu #tab-worlds .row-buttons button { padding: 9px 16px; font-size: 14px; border-radius: 10px; }
+
+/* difficulty: label and menu on one line */
+#tab-worlds .wfield { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 700; }
+#tab-worlds .wfield select { min-width: 160px; }
+
+/* account: who is signed in, how the cloud stands, and its buttons */
+#tab-worlds #cloud { flex-wrap: nowrap; align-items: stretch; }
+#tab-worlds #cloud .row-buttons { margin: 0; }
+#tab-worlds .wpill { padding: 3px 10px; font-size: 12px; font-weight: 700; opacity: 1; color: rgba(255, 246, 227, 0.8); background: rgba(255, 246, 227, 0.1); border-radius: 999px; }
+#tab-worlds .wpill:empty { display: none; }
+#tab-worlds .wpill[data-tone='ok'] { color: #cfeec2; background: rgba(111, 168, 90, 0.28); }
+#tab-worlds .wpill[data-tone='ok']::before { content: '● '; color: #8fc779; }
+#tab-worlds .wpill[data-tone='busy'] { color: var(--accent); background: rgba(242, 201, 76, 0.14); }
+#tab-worlds .wpill[data-tone='bad'] { color: #ffc2c7; background: rgba(184, 50, 63, 0.3); }
+#tab-worlds #signed-in { flex-basis: auto; flex-wrap: nowrap; gap: 12px; margin: 0; padding: 0; border: 0; }
+#tab-worlds #signed-in[hidden] { display: none; }
+#tab-worlds .wavatar { flex: none; display: grid; place-items: center; width: 40px; height: 40px; font-size: 18px; font-weight: 800; color: #2b2420; background: var(--accent); border-radius: 50%; }
+#tab-worlds .wwho { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+#tab-worlds .wwho b { overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+#tab-worlds .wwho small { font-size: 12px; opacity: 0.65; }
+#menu #tab-worlds #signed-in .wlink { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; font-size: 14px; color: #ffd7db; background: rgba(184, 50, 63, 0.18); border: 2px solid rgba(217, 80, 91, 0.6); border-radius: 10px; }
+#menu #tab-worlds #signed-in .wlink::before { content: ''; width: 15px; height: 15px; background: currentColor; -webkit-mask: var(--signout-icon) center / contain no-repeat; mask: var(--signout-icon) center / contain no-repeat; }
+#menu #tab-worlds #signed-in .wlink:hover { color: #fff; background: rgba(184, 50, 63, 0.35); border-color: #d9505b; }
+#tab-worlds { --signout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpath d='M16 17l5-5-5-5'/%3E%3Cpath d='M21 12H9'/%3E%3C/svg%3E"); }
+
+/* the one thing that cannot be undone sits folded away at the bottom */
+#tab-worlds .wdanger { border-color: rgba(217, 80, 91, 0.25); background: rgba(184, 50, 63, 0.06); }
+#tab-worlds .wdanger:not([open]) { gap: 0; }
+#tab-worlds .wdanger summary { color: #f09aa2; cursor: var(--cursor-pointer); list-style: none; }
+#tab-worlds .wdanger summary::-webkit-details-marker { display: none; }
+#tab-worlds .wdanger summary::before { content: '▸'; display: inline-block; width: 14px; transition: transform 0.15s; }
+#tab-worlds .wdanger[open] summary::before { transform: rotate(90deg); }
+#menu #tab-worlds .wdanger button.danger { align-self: flex-start; padding: 9px 16px; font-size: 14px; color: #fff; background: #b8323f; border: 2px solid #d9505b; border-radius: 10px; }
+#menu #tab-worlds .wdanger button.danger:hover { background: #c93a48; }
+
+@media (max-width: 600px) {
+  #menu #tab-worlds .world { grid-template-columns: 34px 1fr; gap: 10px; padding: 10px 12px; }
+  #tab-worlds .wnum { width: 34px; height: 34px; font-size: 16px; }
+  #tab-worlds .wtag { grid-column: 2; justify-self: start; padding: 0; }
+  #tab-worlds .world.current .wtag { padding: 2px 8px; }
+  #tab-worlds .wfield { flex-wrap: wrap; }
+  #tab-worlds .wfield select { flex: 1; }
+  #menu #tab-worlds .row-buttons button { flex: 1 1 auto; }
+}
+/* ================= pause menu: the mark beside a two-line name ================= */
+#menu aside .brand { flex-direction: row; align-items: center; gap: 10px; margin-bottom: 4px; }
+#menu aside .brand img { width: 64px; height: 64px; margin: -6px -4px -6px -8px; }
+#menu aside .brand h1 { display: flex; flex-direction: column; margin: 0; font-size: 26px; line-height: 0.95; letter-spacing: 2px; }
+@media (max-width: 600px), (pointer: coarse) and (max-height: 560px) {
+  #menu aside .brand { gap: 6px; }
+  #menu aside .brand img { width: 40px; height: 40px; margin: 0; }
+  #menu aside .brand h1 { font-size: 17px; }
+}
+
+/* ================= pause menu: Controls, as cards per device ================= */
+#tab-controls .ctl-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
+#tab-controls .ctl-top h2 { margin: 0; }
+#tab-controls .ctl-switch { display: inline-flex; gap: 2px; padding: 3px; background: rgba(0, 0, 0, 0.3); border: 2px solid rgba(255, 246, 227, 0.1); border-radius: 12px; }
+#menu #tab-controls .ctl-switch button { padding: 6px 14px; font-size: 13px; color: rgba(255, 246, 227, 0.7); background: none; border-radius: 9px; }
+#menu #tab-controls .ctl-switch button:hover { color: var(--cream); }
+#menu #tab-controls .ctl-switch button[aria-selected='true'] { color: #2b2420; background: var(--accent); }
+
+#tab-controls .ctl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; align-items: start; }
+#tab-controls .ctl-grid[hidden] { display: none; }
+#tab-controls .ctl-card { padding: 12px 14px 8px; background: rgba(255, 246, 227, 0.05); border: 2px solid rgba(255, 246, 227, 0.08); border-radius: 12px; }
+#tab-controls .ctl-card.wide { grid-column: 1 / -1; }
+#tab-controls .ctl-card h3 { margin: 0 0 6px; font-size: 12px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: var(--accent); }
+#tab-controls .ctl-card ul { margin: 0; padding: 0; list-style: none; }
+#tab-controls .ctl-card li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 14px; border-top: 1px solid rgba(255, 246, 227, 0.07); }
+#tab-controls .ctl-card li:first-child { border-top: 0; }
+#tab-controls .ctl-what { display: flex; flex-direction: column; min-width: 0; }
+#tab-controls .ctl-what small { font-size: 12px; line-height: 1.3; opacity: 0.55; }
+#tab-controls .ctl-keys { display: flex; flex-wrap: wrap; flex: none; align-items: center; justify-content: flex-end; gap: 4px; max-width: 60%; }
+#tab-controls .ctl-card.wide .ctl-keys { max-width: none; }
+#tab-controls .ctl-keys i { font-style: normal; font-size: 12px; opacity: 0.55; }
+#tab-controls kbd { min-width: 26px; padding: 3px 7px; font-size: 12px; text-align: center; white-space: nowrap; color: #2b2420; background: linear-gradient(#f3e8d0, #ddcba7); border-radius: 6px; box-shadow: 0 2px 0 #9c8763; }
+#tab-controls .ctl-say { padding: 3px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; color: var(--cream); background: rgba(255, 246, 227, 0.1); border: 1px solid rgba(255, 246, 227, 0.18); border-radius: 999px; }
+
+#tab-controls .ctl-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 12px 14px; font-size: 13px; background: rgba(242, 201, 76, 0.08); border: 2px solid rgba(242, 201, 76, 0.2); border-radius: 12px; }
+#menu #tab-controls .ctl-foot button { padding: 8px 16px; font-size: 14px; color: #2b2420; background: var(--accent); border-radius: 10px; box-shadow: 0 3px 0 #b8922c; }
+#menu #tab-controls .ctl-foot button:active { transform: translateY(2px); box-shadow: 0 1px 0 #b8922c; }
+
+@media (max-width: 600px) {
+  #tab-controls .ctl-grid { grid-template-columns: 1fr; }
+  #tab-controls .ctl-switch { width: 100%; }
+  #menu #tab-controls .ctl-switch button { flex: 1; }
+}

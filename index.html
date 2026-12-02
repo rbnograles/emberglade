@@ -136,7 +136,7 @@
     <div id="menu" class="hidden">
       <div class="shell">
         <aside>
-          <div class="brand"><img src="/logo.svg" alt="" width="64" height="64" /><h1>Emberglade</h1></div>
+          <div class="brand"><img src="/logo.svg" alt="" width="64" height="64" /><h1 aria-label="Emberglade"><span>Ember</span><span>Glade</span></h1></div>
           <p id="menu-sub">A cozy voxel survival game</p>
           <button id="btn-play" class="primary">Play</button>
           <nav>
@@ -151,20 +151,36 @@
         <main>
           <section id="tab-worlds">
             <h2>Worlds</h2>
-            <p class="lead">Three separate worlds, saved in this browser as you play.</p>
+            <p class="lead" id="worlds-lead">Three worlds, each with its own character and progress.</p>
             <div id="worlds"></div>
-            <label class="row">World difficulty <select id="difficulty" aria-describedby="difficulty-help"></select></label>
-            <p id="difficulty-help" class="lead"></p>
-            <div id="cloud">
-              <b>Cloud</b><span id="cloud-status"></span>
+
+            <div class="wpanel">
+              <h3>This world</h3>
+              <label class="wfield"><span>Difficulty</span><select id="difficulty" aria-describedby="difficulty-help"></select></label>
+              <p id="difficulty-help" class="whint"></p>
+            </div>
+
+            <div id="cloud" class="wpanel">
+              <div class="wpanel-head"><h3>Account &amp; cloud</h3><span id="cloud-status" class="wpill"></span></div>
+              <div id="signed-in" hidden>
+                <span id="acct-avatar" class="wavatar" aria-hidden="true"></span>
+                <div class="wwho"><b id="acct-who"></b><small id="acct-sub">Your worlds save to your account as you play.</small></div>
+                <button id="btn-signout" class="wlink" hidden>Sign out</button>
+              </div>
               <div class="row-buttons"><button id="btn-cloud-up">Save to cloud now</button><button id="btn-cloud-down">Load from cloud</button></div>
-              <div id="signed-in" hidden><span id="acct-who"></span><button id="btn-signout" hidden>Sign out</button></div>
             </div>
-            <div class="row-buttons">
+
+            <div class="wpanel">
+              <h3>Backup</h3>
+              <p class="whint">Keep a copy of this world as a file, or bring one back in.</p>
+              <div class="row-buttons"><button id="btn-export">Export this world</button><button id="btn-import">Import a world file</button></div>
+            </div>
+
+            <details class="wpanel wdanger">
+              <summary>Danger zone</summary>
+              <p class="whint">Starting over deletes this world's base, items and progress for good. It cannot be undone.</p>
               <button id="btn-new" class="danger">Start this world over</button>
-              <button id="btn-export">Export this world</button>
-              <button id="btn-import">Import a world file</button>
-            </div>
+            </details>
           </section>
           <section id="tab-character" class="hidden">
             <h2>Character</h2>
@@ -176,29 +192,159 @@
             <div id="settings"></div>
           </section>
           <section id="tab-controls" class="hidden">
-            <h2>Controls</h2>
-            <ul class="controls">
-              <li><kbd>W A S D</kbd> move &nbsp; <kbd>Shift</kbd> sprint &nbsp; <kbd>Space</kbd> jump</li>
-              <li><kbd>Left click</kbd> use tool, pick, harvest, attack</li>
-              <li><kbd>Right click</kbd> place, plant, water, wear</li>
-              <li><kbd>Right-drag</kbd> or <kbd>Q</kbd> <kbd>E</kbd> turn and tilt the view &nbsp; <kbd>R</kbd> reset &nbsp; <kbd>Wheel</kbd> zoom</li>
-              <li><kbd>1</kbd>–<kbd>9</kbd> hotbar (drag a slot onto another to swap)</li>
-              <li><kbd>Tab</kbd> inventory and crafting &nbsp; <kbd>M</kbd> world map &nbsp; <kbd>K</kbd> character sheet (level, stats, skills) &nbsp; <kbd>J</kbd> journal (creatures, things, the world)</li>
-              <li><kbd>C</kbd> eat &nbsp; <kbd>X</kbd> drink at a pond or from a flask</li>
-              <li><kbd>F</kbd> use bed, chest, door, campfire, workbench; board or leave a boat or submarine</li>
-              <li><kbd>T</kbd> turn what you are about to place; the yellow arrow shows its front (for stairs, the way they climb)</li>
-              <li><kbd>[</kbd> <kbd>]</kbd> build one storey lower or higher while holding a wall, floor, stairs or roof</li>
-              <li>In deep water: <kbd>Shift</kbd> dives, <kbd>Space</kbd> swims up</li>
-              <li>With a glider held: jump from a height and hold <kbd>Space</kbd></li>
-              <li><kbd>Esc</kbd> pause</li>
-            </ul>
-            <h3>Touch</h3>
-            <p>Move with the thumbstick. The big button aims for you and names what it will do: Pick up, Chop, Mine, Attack, and Eat or Drink when nothing else is in reach. Tap anything in the world to act on it. Place builds, Use opens doors, chests and beds. Drag with one finger to turn (in first person too), or pinch to zoom. In deep water hold Dive to go down, and Jump to swim up or leap out at the surface. While building, &minus; Layer and + Layer choose the storey.</p>
-            <p>Once an active skill is on your skill bar, a Skills button appears above the action buttons. Tap it to swap them for your six skill buttons, and tap Actions to swap back. Tap your portrait for the character sheet, and the book beside the pack for the journal. Tap a foe to strike it, and double-tap a creature to see what it is. Hold a skill button to aim it (drag to steer where it lands) and let go to cast.</p>
-            <h3>Gamepad</h3>
-            <p>Left stick moves, right stick aims. Hold the right stick button to orbit. RT uses tools, B places, X interacts, A jumps and LT sprints or dives. Bumpers select a slot. Y opens your pack, View opens the map and Start pauses. D-pad up eats and down drinks.</p>
-            <p>In menus, D-pad up and down move focus. Left and right adjust settings. A selects and B returns.</p>
-            <p class="lead">Keys can be changed under Settings.</p>
+            <div class="ctl-top">
+              <h2>Controls</h2>
+              <div class="ctl-switch" role="tablist" aria-label="Controls for">
+                <button role="tab" data-ctl="keyboard" aria-selected="true">Keyboard</button>
+                <button role="tab" data-ctl="touch" aria-selected="false">Touch</button>
+                <button role="tab" data-ctl="gamepad" aria-selected="false">Gamepad</button>
+              </div>
+            </div>
+            <div class="ctl-grid" data-ctl-pane="keyboard">
+              <div class="ctl-card">
+                <h3>Move</h3>
+                <ul>
+                <li><span class="ctl-what">Walk</span><span class="ctl-keys"><kbd data-key="up">W</kbd><kbd data-key="left">A</kbd><kbd data-key="down">S</kbd><kbd data-key="right">D</kbd></span></li>
+                <li><span class="ctl-what">Sprint</span><span class="ctl-keys"><kbd data-key="sprint">Shift</kbd></span></li>
+                <li><span class="ctl-what">Jump / climb</span><span class="ctl-keys"><kbd data-key="jump">Space</kbd></span></li>
+                <li><span class="ctl-what">Descend while flying</span><span class="ctl-keys"><kbd data-key="descend">Alt</kbd></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Camera</h3>
+                <ul>
+                <li><span class="ctl-what">Turn the view</span><span class="ctl-keys"><kbd data-key="camLeft">Q</kbd><kbd data-key="camRight">E</kbd><i>or</i><kbd>Right-drag</kbd></span></li>
+                <li><span class="ctl-what">Reset the view</span><span class="ctl-keys"><kbd data-key="camReset">R</kbd></span></li>
+                <li><span class="ctl-what">Zoom</span><span class="ctl-keys"><kbd>Wheel</kbd></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Actions</h3>
+                <ul>
+                <li><span class="ctl-what">Use tool, harvest, attack</span><span class="ctl-keys"><kbd>Left click</kbd></span></li>
+                <li><span class="ctl-what">Place, plant, water, wear</span><span class="ctl-keys"><kbd>Right click</kbd></span></li>
+                <li><span class="ctl-what">Use bed, chest, door, campfire<small>Also boards or leaves a boat</small></span><span class="ctl-keys"><kbd data-key="use">F</kbd></span></li>
+                <li><span class="ctl-what">Eat</span><span class="ctl-keys"><kbd data-key="eat">C</kbd></span></li>
+                <li><span class="ctl-what">Drink<small>At a pond or from a flask</small></span><span class="ctl-keys"><kbd data-key="drink">X</kbd></span></li>
+                <li><span class="ctl-what">Pick a hotbar slot<small>Drag a slot onto another to swap</small></span><span class="ctl-keys"><kbd>1</kbd><i>–</i><kbd>9</kbd></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Building</h3>
+                <ul>
+                <li><span class="ctl-what">Turn what you place<small>The yellow arrow shows its front</small></span><span class="ctl-keys"><kbd data-key="rotate">T</kbd></span></li>
+                <li><span class="ctl-what">One storey lower / higher<small>While holding a wall, floor, stairs or roof</small></span><span class="ctl-keys"><kbd>[</kbd><kbd>]</kbd></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Menus</h3>
+                <ul>
+                <li><span class="ctl-what">Inventory &amp; crafting</span><span class="ctl-keys"><kbd data-key="inventory">Tab</kbd></span></li>
+                <li><span class="ctl-what">World map</span><span class="ctl-keys"><kbd data-key="map">M</kbd></span></li>
+                <li><span class="ctl-what">Character sheet</span><span class="ctl-keys"><kbd data-key="sheet">K</kbd></span></li>
+                <li><span class="ctl-what">Journal</span><span class="ctl-keys"><kbd data-key="journal">J</kbd></span></li>
+                <li><span class="ctl-what">Jobs</span><span class="ctl-keys"><kbd data-key="jobs">L</kbd></span></li>
+                <li><span class="ctl-what">Pause</span><span class="ctl-keys"><kbd>Esc</kbd></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Water &amp; air</h3>
+                <ul>
+                <li><span class="ctl-what">Dive in deep water</span><span class="ctl-keys"><kbd data-key="sprint">Shift</kbd></span></li>
+                <li><span class="ctl-what">Swim up</span><span class="ctl-keys"><kbd data-key="jump">Space</kbd></span></li>
+                <li><span class="ctl-what">Glide<small>Hold it after jumping from a height with a glider</small></span><span class="ctl-keys"><kbd data-key="jump">Space</kbd></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card wide">
+                <h3>Skills</h3>
+                <ul>
+                <li><span class="ctl-what">Cast skills 1 to 9</span><span class="ctl-keys"><kbd data-key="skill1">Z</kbd><kbd data-key="skill2">G</kbd><kbd data-key="skill3">H</kbd><kbd data-key="skill4">B</kbd><kbd data-key="skill5">N</kbd><kbd data-key="skill6">Y</kbd><kbd data-key="skill7">U</kbd><kbd data-key="skill8">I</kbd><kbd data-key="skill9">O</kbd></span></li>
+                </ul>
+              </div>
+            </div>
+            <div class="ctl-grid" data-ctl-pane="touch" hidden>
+              <div class="ctl-card">
+                <h3>Move &amp; look</h3>
+                <ul>
+                <li><span class="ctl-what">Move</span><span class="ctl-keys"><span class="ctl-say">Thumbstick</span></span></li>
+                <li><span class="ctl-what">Turn the view</span><span class="ctl-keys"><span class="ctl-say">Drag one finger</span></span></li>
+                <li><span class="ctl-what">Zoom</span><span class="ctl-keys"><span class="ctl-say">Pinch</span></span></li>
+                <li><span class="ctl-what">Jump</span><span class="ctl-keys"><span class="ctl-say">Jump</span></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Act</h3>
+                <ul>
+                <li><span class="ctl-what">Do the obvious thing<small>It names what it will do: Pick up, Chop, Mine, Attack, Eat, Drink</small></span><span class="ctl-keys"><span class="ctl-say">Big button</span></span></li>
+                <li><span class="ctl-what">Act on something</span><span class="ctl-keys"><span class="ctl-say">Tap it</span></span></li>
+                <li><span class="ctl-what">Strike a foe</span><span class="ctl-keys"><span class="ctl-say">Tap it</span></span></li>
+                <li><span class="ctl-what">What is that creature?</span><span class="ctl-keys"><span class="ctl-say">Double-tap it</span></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Build</h3>
+                <ul>
+                <li><span class="ctl-what">Build</span><span class="ctl-keys"><span class="ctl-say">Place</span></span></li>
+                <li><span class="ctl-what">Open doors, chests, beds</span><span class="ctl-keys"><span class="ctl-say">Use</span></span></li>
+                <li><span class="ctl-what">Choose the storey</span><span class="ctl-keys"><span class="ctl-say">&minus; Layer</span><span class="ctl-say">+ Layer</span></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Water</h3>
+                <ul>
+                <li><span class="ctl-what">Dive</span><span class="ctl-keys"><span class="ctl-say">Hold Dive</span></span></li>
+                <li><span class="ctl-what">Swim up, leap out</span><span class="ctl-keys"><span class="ctl-say">Jump</span></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Skills</h3>
+                <ul>
+                <li><span class="ctl-what">Show your skills<small>Tap Actions to swap back</small></span><span class="ctl-keys"><span class="ctl-say">Skills</span></span></li>
+                <li><span class="ctl-what">Aim and cast</span><span class="ctl-keys"><span class="ctl-say">Hold, drag, let go</span></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Menus</h3>
+                <ul>
+                <li><span class="ctl-what">Character sheet</span><span class="ctl-keys"><span class="ctl-say">Tap your portrait</span></span></li>
+                <li><span class="ctl-what">Journal</span><span class="ctl-keys"><span class="ctl-say">The book by the pack</span></span></li>
+                </ul>
+              </div>
+            </div>
+            <div class="ctl-grid" data-ctl-pane="gamepad" hidden>
+              <div class="ctl-card">
+                <h3>Move &amp; look</h3>
+                <ul>
+                <li><span class="ctl-what">Move</span><span class="ctl-keys"><span class="ctl-say">Left stick</span></span></li>
+                <li><span class="ctl-what">Aim</span><span class="ctl-keys"><span class="ctl-say">Right stick</span></span></li>
+                <li><span class="ctl-what">Orbit the view</span><span class="ctl-keys"><span class="ctl-say">Hold right stick</span></span></li>
+                <li><span class="ctl-what">Jump</span><span class="ctl-keys"><span class="ctl-say">A</span></span></li>
+                <li><span class="ctl-what">Sprint / dive</span><span class="ctl-keys"><span class="ctl-say">LT</span></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Act</h3>
+                <ul>
+                <li><span class="ctl-what">Use tool</span><span class="ctl-keys"><span class="ctl-say">RT</span></span></li>
+                <li><span class="ctl-what">Place</span><span class="ctl-keys"><span class="ctl-say">B</span></span></li>
+                <li><span class="ctl-what">Interact</span><span class="ctl-keys"><span class="ctl-say">X</span></span></li>
+                <li><span class="ctl-what">Pick a slot</span><span class="ctl-keys"><span class="ctl-say">LB</span><span class="ctl-say">RB</span></span></li>
+                <li><span class="ctl-what">Eat / drink</span><span class="ctl-keys"><span class="ctl-say">D-pad ↑</span><span class="ctl-say">D-pad ↓</span></span></li>
+                </ul>
+              </div>
+              <div class="ctl-card">
+                <h3>Menus</h3>
+                <ul>
+                <li><span class="ctl-what">Pack</span><span class="ctl-keys"><span class="ctl-say">Y</span></span></li>
+                <li><span class="ctl-what">Map</span><span class="ctl-keys"><span class="ctl-say">View</span></span></li>
+                <li><span class="ctl-what">Pause</span><span class="ctl-keys"><span class="ctl-say">Start</span></span></li>
+                <li><span class="ctl-what">Move focus</span><span class="ctl-keys"><span class="ctl-say">D-pad ↑ ↓</span></span></li>
+                <li><span class="ctl-what">Adjust a setting</span><span class="ctl-keys"><span class="ctl-say">D-pad ← →</span></span></li>
+                <li><span class="ctl-what">Select / back</span><span class="ctl-keys"><span class="ctl-say">A</span><span class="ctl-say">B</span></span></li>
+                </ul>
+              </div>
+            </div>
+            <div class="ctl-foot"><span>Keys show what you have set. Any of them can be changed.</span><button id="btn-change-keys">Change keys</button></div>
           </section>
         </main>
       </div>

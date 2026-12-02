@@ -1,7 +1,9 @@
 import { settings, saveSettings, DEFAULT_KEYS, KEY_LABELS, keyName } from '../settings.js';
 import { applyVolume, sfx, unlockAudio } from '../audio.js';
-import { DIFFICULTIES, RULE_FIELDS } from '../game/rules.js';
-import { writeRaw, SLOTS, currentSlot, setSlot, slotSummary, exportSave, importSave } from '../game/save.js';
+import { DIFFICULTIES, RULE_FIELDS, difficultyName } from '../game/rules.js';
+import { writeRaw, SLOTS, currentSlot, setSlot, slotInfo, exportSave, importSave } from '../game/save.js';
+import { CLASSES } from '../game/classes.js';
+import { WORLD_TYPES } from '../world/worldtypes.js';
 import { cloud, syncWorld, fetchWorld, signOut } from '../cloud.js';
 import { cloudTimestamp, applyPreferences } from '../game/cloud-sync.js';
 import { ask } from './dialog.js';
@@ -23,6 +25,7 @@ export function buildMenu(game, hooks) {
   const show = (name) => {
     for (const b of tabs) b.classList.toggle('active', b.dataset.tab === name);
     for (const s of document.querySelectorAll('#menu main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + name);
+    if (name === 'controls') paintControls();
     hooks.onTab?.(name);
   };
   for (const b of tabs) {
@@ -32,12 +35,47 @@ export function buildMenu(game, hooks) {
     });
   }
 
+  // ---- controls: keyboard, touch or gamepad, opening on the one in use; keys show what is bound now ----
+  const ctlButtons = [...document.querySelectorAll('#tab-controls .ctl-switch button')];
+  const showControls = (kind) => {
+    for (const b of ctlButtons) b.setAttribute('aria-selected', String(b.dataset.ctl === kind));
+    for (const pane of document.querySelectorAll('#tab-controls [data-ctl-pane]')) pane.hidden = pane.dataset.ctlPane !== kind;
+  };
+  for (const b of ctlButtons) {
+    b.addEventListener('click', () => {
+      showControls(b.dataset.ctl);
+      sfx('ui');
+    });
+  }
+  let ctlChosen = false;
+  function paintControls() {
+    for (const k of document.querySelectorAll('#tab-controls kbd[data-key]')) k.textContent = keyName(settings.keys[k.dataset.key]);
+    if (ctlChosen) return;
+    ctlChosen = true;
+    showControls(navigator.getGamepads?.().some(Boolean) ? 'gamepad' : matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard');
+  }
+  $('btn-change-keys').addEventListener('click', () => {
+    show('settings');
+    sfx('ui');
+  });
+
   // ---- worlds ----
   const worlds = $('worlds');
   for (let n = 1; n <= SLOTS; n++) {
-    const current = n === currentSlot(), summary = slotSummary(n);
-    const card = el('button', 'world' + (current ? ' current' : ''));
-    card.append(el('b', '', `World ${n}`), el('span', '', summary ?? 'Empty'), el('i', '', current ? 'Playing now' : summary ? 'Switch to this world' : 'Start a new game here'));
+    const current = n === currentSlot(), info = slotInfo(n);
+    const card = el('button', 'world' + (current ? ' current' : '') + (info ? '' : ' empty'));
+    const text = el('div', 'wtext');
+    if (info) {
+      const cls = CLASSES[info.cls]?.name;
+      text.append(
+        el('b', '', info.name ?? `World ${n}`),
+        el('span', '', [cls, 'Day ' + info.day, 'Level ' + info.level].filter(Boolean).join(' · ')),
+        el('small', '', `${WORLD_TYPES[info.worldType]?.name ?? 'Classic Continents'} · ${difficultyName(info.difficulty)}`),
+      );
+    } else text.append(el('b', '', 'Empty slot'), el('span', '', 'Room for a new adventure'));
+    card.append(el('span', 'wnum', String(n)), text, el('span', 'wtag', current ? 'Playing now' : info ? 'Switch →' : 'New game →'));
+    card.setAttribute('aria-label', `World ${n}: ` + (info ? `${info.name ?? ''} day ${info.day}, level ${info.level}` : 'empty') + (current ? ', playing now' : ''));
+    if (current) card.setAttribute('aria-current', 'true');
     card.addEventListener('click', () => {
       if (current) return;
       hooks.beforeLeave(false);
@@ -81,8 +119,17 @@ export function buildMenu(game, hooks) {
   });
 
   // ---- cloud ----
+  // the status as a short pill; the full words stay in its tooltip
   const paintCloud = () => {
-    $('cloud-status').textContent = cloud.status;
+    const s = cloud.status ?? '', pill = $('cloud-status');
+    const [text, tone] = /^Saved to the cloud at /.test(s) ? ['Saved ' + s.replace('Saved to the cloud at ', ''), 'ok']
+      : /^Saving/.test(s) ? ['Saving…', 'busy']
+      : /^Signed in/.test(s) ? ['Synced', 'ok']
+      : /could not|failed/i.test(s) ? ['Not synced', 'bad']
+      : [s, ''];
+    pill.textContent = text;
+    pill.title = s;
+    pill.dataset.tone = tone;
     for (const id of ['btn-cloud-up', 'btn-cloud-down']) $(id).hidden = !cloud.enabled;
   };
   cloud.onChange = paintCloud;
@@ -91,8 +138,14 @@ export function buildMenu(game, hooks) {
   // ---- account: signing in and up happen on the first screen of the game; here it only shows who is playing ----
   const paintAccount = () => {
     $('signed-in').hidden = !cloud.enabled;
-    $('acct-who').textContent = cloud.account ? 'Signed in as ' + cloud.account : 'Log in from the main menu to play these worlds on your other devices.';
+    $('acct-who').textContent = cloud.account ?? 'Not signed in';
+    $('acct-who').title = cloud.account ?? '';
+    $('acct-avatar').textContent = (cloud.account ?? '?').charAt(0).toUpperCase();
+    $('acct-sub').textContent = cloud.account ? 'Your worlds save to your account as you play.' : 'Log in from the main menu to keep your worlds on every device.';
     $('btn-signout').hidden = !cloud.account;
+    $('worlds-lead').textContent = cloud.account
+      ? 'Three worlds, each with its own character. They follow you to every device you log in on.'
+      : 'Three worlds, each with its own character and progress, saved in this browser.';
   };
   const basePaint = cloud.onChange;
   cloud.onChange = () => {
