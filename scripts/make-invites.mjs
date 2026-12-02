@@ -39,10 +39,11 @@ const db = createClient(url, key, { auth: { persistSession: false, autoRefreshTo
 const arg = process.argv[2];
 
 if (arg === '--list') {
-  const { data, error } = await db.from('invite_codes').select('code, used_at, created_at, accounts(username)').order('created_at');
+  const { data, error } = await db.from('invite_codes').select('code, used_at, created_at, owner_id, accounts(username)').order('created_at');
   if (error) stop('Could not list the codes: ' + error.message);
   const nice = (c) => c.match(/.{1,4}/g).join('-');
-  for (const row of data) console.log(nice(row.code), row.used_at ? `used by ${row.accounts?.username ?? '(deleted account)'} on ${new Date(row.used_at).toLocaleString()}` : 'unused');
+  const whom = (row) => row.accounts?.username ?? (row.owner_id ? 'an email account (' + row.owner_id.slice(0, 8) + ')' : '(deleted account)');
+  for (const row of data) console.log(nice(row.code), row.used_at ? `used by ${whom(row)} on ${new Date(row.used_at).toLocaleString()}` : 'unused');
   console.log(`${data.filter((r) => !r.used_at).length} unused of ${data.length}`);
 } else {
   const count = arg === undefined ? 1 : Number(arg);

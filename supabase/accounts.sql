@@ -39,21 +39,14 @@ alter table public.accounts enable row level security;
 alter table public.account_sessions enable row level security;
 revoke all on public.accounts, public.account_sessions from anon, authenticated;
 
--- Whose rows this session may use: the owner of the account it is logged in to, or else its own.
-create or replace function public.acting_as() returns uuid
-language sql stable security definer set search_path = '' as $$
-  select coalesce(
-    (select a.owner_id from public.account_sessions s join public.accounts a on a.id = s.account_id where s.auth_id = auth.uid()),
-    auth.uid()
-  );
-$$;
-
 -- Invite codes. Each one lets exactly one account in. Make them with `npm run invites -- 10` (it needs
 -- SUPABASE_SERVICE_ROLE_KEY in .env.local), or here in the SQL Editor:
 --   select * from public.admin_make_invites(10);
 -- which gives codes like 3F9A-0C2B-77D1-A4E0-91BC. Copy them out then: hand one to each player.
--- A code is claimed by the first account that uses it (signing up, or an older account logging in for the
--- first time since codes were needed). After that nobody else can use it, and its account never needs it again.
+-- A code is claimed by the first account that uses it: signing up, or any older account (a name or an email
+-- one) the next time it opens the game. After that nobody else can use it, and its account never needs it again.
+-- Until an account has a code, the database lets it read and write nothing, and guests without an account
+-- get nothing either: there is no way around the code from the browser.
 --   select code, a.username, used_at from public.invite_codes i left join public.accounts a on a.id = i.used_by;
 --
 -- Why a code cannot be made up or worked out from the game: the last part of every code is a signature
@@ -68,6 +61,9 @@ create table if not exists public.invite_codes (
 );
 alter table public.invite_codes add column if not exists used_by uuid unique references public.accounts (id) on delete set null;
 alter table public.invite_codes add column if not exists used_at timestamptz;
+-- whose worlds the code unlocks: the account's owner, or the user of an email account (which has no accounts row)
+alter table public.invite_codes add column if not exists owner_id uuid unique references auth.users (id) on delete set null;
+update public.invite_codes i set owner_id = a.owner_id from public.accounts a where a.id = i.used_by and i.owner_id is null;
 -- nobody reads the codes from the game: they are only checked and claimed by the functions below
 alter table public.invite_codes enable row level security;
 drop policy if exists "invite codes are readable" on public.invite_codes;
@@ -111,9 +107,10 @@ language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.invite_codes where code = private.invite_checked(p_code) and used_at is null);
 $$;
 
--- Claim a code for an account. False when it is made up, unknown, or someone already has it.
--- The row lock means two players typing the same code at once cannot both get it.
-create or replace function public.claim_invite_code(p_code text, p_account uuid) returns boolean
+-- Claim a code for an owner (and their named account, if they have one). False when the code is made up,
+-- unknown, or someone already has it. The row lock means two players typing the same code at once cannot both get it.
+drop function if exists public.claim_invite_code(text, uuid);
+create or replace function public.claim_invite_code(p_code text, p_owner uuid, p_account uuid) returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare
   found_code text;
@@ -122,8 +119,52 @@ begin
   where code = private.invite_checked(p_code) and used_at is null
   for update;
   if not found then return false; end if;
-  update public.invite_codes set used_by = p_account, used_at = now() where code = found_code;
+  update public.invite_codes set owner_id = p_owner, used_by = p_account, used_at = now() where code = found_code;
   return true;
+end;
+$$;
+
+-- Whose account this session is in: the named account it is logged in to, or its own user when that is an
+-- email account. Null for a plain guest.
+create or replace function private.session_owner() returns uuid
+language sql stable security definer set search_path = '' as $$
+  select coalesce(
+    (select a.owner_id from public.account_sessions s join public.accounts a on a.id = s.account_id where s.auth_id = auth.uid()),
+    (select u.id from auth.users u where u.id = auth.uid() and not coalesce(u.is_anonymous, false))
+  );
+$$;
+
+create or replace function private.has_invite(p_owner uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select p_owner is not null and exists (select 1 from public.invite_codes where owner_id = p_owner);
+$$;
+
+-- Whose rows this session may use: its account's owner, once that account has an invite code. Otherwise
+-- nobody's, so a guest, or an account that has not given a code, can neither load nor save anything.
+create or replace function public.acting_as() returns uuid
+language sql stable security definer set search_path = '' as $$
+  select o from (select private.session_owner() as o) x where private.has_invite(o);
+$$;
+
+-- What the game asks on opening: 'invited', 'needs_code' (an account with no code yet) or 'no_account'.
+create or replace function public.invite_status() returns text
+language sql stable security definer set search_path = '' as $$
+  select case when o is null then 'no_account' when private.has_invite(o) then 'invited' else 'needs_code' end
+  from (select private.session_owner() as o) x;
+$$;
+
+-- An account already signed in (a name or an email one) gives its code here.
+create or replace function public.claim_my_invite(p_code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  owner uuid := private.session_owner();
+begin
+  if owner is null then return jsonb_build_object('ok', false, 'message', 'Log in first.'); end if;
+  if private.has_invite(owner) then return jsonb_build_object('ok', true); end if;
+  if not public.claim_invite_code(p_code, owner, (select id from public.accounts where owner_id = owner)) then
+    return jsonb_build_object('ok', false, 'message', 'That invite code is not valid or has been used up.');
+  end if;
+  return jsonb_build_object('ok', true);
 end;
 $$;
 
@@ -182,7 +223,7 @@ begin
   exception when unique_violation then
     return jsonb_build_object('ok', false, 'message', 'That name is taken.');
   end;
-  if not public.claim_invite_code(p_invite_code, acc.id) then
+  if not public.claim_invite_code(p_invite_code, me, acc.id) then
     raise exception 'That invite code was just used by someone else.'; -- undoes the account made above
   end if;
   insert into public.account_sessions (auth_id, account_id) values (me, acc.id);
@@ -211,8 +252,8 @@ begin
   if p_pass is not null and acc.pass_hash = extensions.crypt(p_pass, acc.pass_hash) then
     update public.accounts set failed = 0, locked_until = null where id = acc.id;
     -- an account from before invite codes claims one on its first log-in; after that it never needs one
-    if not exists (select 1 from public.invite_codes where used_by = acc.id)
-      and not public.claim_invite_code(p_invite_code, acc.id) then
+    if not private.has_invite(acc.owner_id)
+      and not public.claim_invite_code(p_invite_code, acc.owner_id, acc.id) then
       return jsonb_build_object('ok', false, 'message', 'An invite code is needed, and that one is not valid or is already used.');
     end if;
     insert into public.account_sessions (auth_id, account_id) values (me, acc.id)
@@ -260,9 +301,11 @@ $$;
 revoke execute on function public.acting_as(), public.register_account(text, text, text), public.login_account(text, text, text),
   public.account_whoami(), public.logout_account() from public, anon;
 grant execute on function public.acting_as(), public.register_account(text, text, text), public.login_account(text, text, text),
-  public.account_whoami(), public.logout_account() to authenticated;
+  public.account_whoami(), public.logout_account(), public.invite_status(), public.claim_my_invite(text) to authenticated;
+revoke execute on function public.invite_status(), public.claim_my_invite(text) from public, anon;
 -- only the account functions claim codes: the game cannot call this one directly
-revoke execute on function public.claim_invite_code(text, uuid), public.admin_make_invites(int) from public, anon, authenticated;
+revoke execute on function public.claim_invite_code(text, uuid, uuid), public.admin_make_invites(int) from public, anon, authenticated;
+revoke execute on all functions in schema private from public, anon, authenticated;
 -- the service key (never in the game, only in scripts/make-invites.mjs on your computer) may make codes
 grant execute on function public.admin_make_invites(int) to service_role;
 revoke execute on function public.admin_reset_password(text, text) from public, anon, authenticated;

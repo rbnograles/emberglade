@@ -24,6 +24,7 @@ export const cloud = {
   status: URL && KEY ? 'Connecting…' : 'Not set up',
   userId: null,
   account: null, // the name signed in as; null for a guest
+  invited: false, // true once the account signed in has given an invite code; the database checks it too
   hold: false, // true while a newly signed-in device has not yet chosen between its own world and the account's
   lastSync: null,
   onChange: () => {}, // called whenever status changes, so the menu can show it
@@ -90,7 +91,31 @@ async function adopt(client, session) {
       // accounts are not set up in this project: everyone is a guest
     }
   }
-  say(cloud.account ? 'Signed in as ' + cloud.account : 'Playing as a guest on this device');
+  cloud.invited = cloud.account ? await inviteStatus(client) : false;
+  say(cloud.account ? 'Signed in as ' + cloud.account : 'Not signed in');
+}
+
+// Has the account signed in given an invite code? Until it has, the database shows it no worlds.
+async function inviteStatus(client) {
+  try {
+    const { data, error } = await client.rpc('invite_status');
+    if (error) return error.code === 'PGRST202'; // a project without invite codes yet
+    return data === 'invited';
+  } catch {
+    return false;
+  }
+}
+
+// An account already signed in (from before invite codes, or an email one) gives its code.
+export async function claimInvite(code) {
+  const client = await connect();
+  if (!client) return { ok: false, message: cloud.status };
+  const { data, error } = await client.rpc('claim_my_invite', { p_code: code });
+  if (error) return { ok: false, message: error.message };
+  if (!data?.ok) return { ok: false, message: data?.message ?? 'That did not work. Try again.' };
+  cloud.invited = true;
+  say('Signed in as ' + cloud.account);
+  return { ok: true, message: 'Thanks! Your invite code is saved.' };
 }
 
 // ---- accounts: the same worlds on every device you log in on ----
@@ -111,6 +136,7 @@ async function accountCall(fn, name, password, inviteCode, done) {
   if (!data?.ok) return { ok: false, message: data?.message ?? 'That did not work. Try again.' };
   cloud.userId = data.user_id;
   cloud.account = data.username;
+  cloud.invited = true; // the database only lets an account in with a code
   say('Signed in as ' + cloud.account);
   return { ok: true, message: done };
 }
@@ -145,6 +171,7 @@ export async function signOut() {
   await client.auth.signOut();
   ready = null;
   cloud.userId = cloud.account = null;
+  cloud.invited = false;
   cloud.hold = false;
   await connect();
 }

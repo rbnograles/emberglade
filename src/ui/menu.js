@@ -100,7 +100,12 @@ export function buildMenu(game, hooks) {
     paintAccount();
   };
   paintAccount();
-  $('btn-signout').addEventListener('click', () => signOut());
+  // signed out, the game goes back to the log-in screen: there is no playing without an account
+  $('btn-signout').addEventListener('click', async () => {
+    hooks.beforeLeave(false);
+    await signOut();
+    location.reload();
+  });
   $('btn-cloud-up').addEventListener('click', () => syncWorld(game, currentSlot()));
   $('btn-cloud-down').addEventListener('click', async () => {
     const row = await fetchWorld(currentSlot());

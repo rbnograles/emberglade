@@ -1,4 +1,4 @@
-import { cloud, createAccount, signIn, signOut, fetchAllWorlds, syncWorld, NAME_RULE } from '../cloud.js';
+import { cloud, createAccount, signIn, signOut, claimInvite, fetchAllWorlds, syncWorld, NAME_RULE } from '../cloud.js';
 import { SLOTS, currentSlot, setSlot, slotInfo, loadSave, clearSave, writeRaw, stashNewGame, playAfterReload } from '../game/save.js';
 import { planSlotSync, cloudTimestamp, applyPreferences, saveProgress, initialFrontDoorScreen } from '../game/cloud-sync.js';
 import { DIFFICULTIES, RULE_FIELDS, presetOf, difficultyName } from '../game/rules.js';
@@ -64,8 +64,9 @@ export class FrontDoor {
     this.root = document.getElementById('front');
     this.screen = null;
     this.syncMessage = 'Checking your account…';
-    this.guestChosen = false; // in-memory only: next time the game opens unauthenticated, ask to log in again
-    this.pending = null; // { make, name, pass }: a login the server sent back for an invite code
+    // what the invite screen is finishing: { make, name, pass } for a login the server sent back for a code,
+    // or { claim: true } for an account already signed in that has not given one yet
+    this.pending = null;
     this.cloudSettled = !cloud.enabled;
     this.previews = new Map(); // "seed:type" -> pixels, so going back and forth does not redraw them
     this.previewJob = 0;
@@ -117,18 +118,12 @@ export class FrontDoor {
       try {
         await cloudReady;
       } catch {
-        // connection failure falls through to account/guest choice
+        // a connection failure falls through to the log-in screen
       }
       this.cloudSettled = true;
       if (!this.open || this.screen !== 'syncing') return;
-      if (cloud.account) {
-        this.syncMessage = 'Syncing your saves from the server…';
-        this.show('syncing');
-        await this.reconcile();
-        if (this.open && this.screen === 'syncing') this.show('title');
-      } else {
-        this.show('account');
-      }
+      if (cloud.account) await this.enter();
+      else this.show('account');
       return;
     }
     this.show(first);
@@ -161,10 +156,12 @@ export class FrontDoor {
   // Esc, or B on a gamepad: one screen back.
   back() {
     if (this.screen === 'syncing') return;
-    if (this.screen === 'invite') this.show(this.pending?.make ? 'signup' : 'login');
-    else if (this.screen === 'login' || this.screen === 'signup') this.show('account');
+    if (this.screen === 'invite') {
+      if (this.pending?.claim) this.leaveAccount();
+      else this.show(this.pending?.make ? 'signup' : 'login');
+    } else if (this.screen === 'login' || this.screen === 'signup') this.show('account');
     else if (this.screen === 'load') this.show('title');
-    else if (this.screen === 'account' && (this.guestChosen || cloud.account)) this.show('title');
+    else if (this.screen === 'account' && cloud.account && cloud.invited) this.show('title');
     else if (this.screen === 'wizard') {
       if (this.step > 0) this.goStep(this.step - 1);
       else this.show('title');
@@ -185,13 +182,11 @@ export class FrontDoor {
    * Renders the transient syncing/connecting screen shown while checking the cloud session
    * or downloading the latest worlds from the server.
    *
-   * How: Displays the Emberglade brand, a lightweight CSS spinner, the current `syncMessage`,
-   * and a fallback "Continue as guest" link if the connection is slow or offline.
+   * How: Displays the Emberglade brand, a lightweight CSS spinner and the current `syncMessage`.
    * Why: Prevents the player from clicking `Continue` on a stale local world before server sync
    * has finished checking for newer progress.
    * Benefits:
    * - Clear visual feedback during startup and post-login cloud sync.
-   * - Never traps offline players (they can still choose guest mode if the server is unreachable).
    *
    * @returns {HTMLDivElement}
    */
@@ -211,13 +206,12 @@ export class FrontDoor {
    * Renders the startup login prompt asking the player to sign in to sync their saves from
    * the server before entering the title screen.
    *
-   * How: Presents primary "Log in" and secondary "Sign up" actions alongside a session-only
-   * "Continue as guest (this device only)" option that does not suppress future login prompts.
+   * How: Presents "Log in" and "Sign up". There is no guest play: every player needs an account
+   * with an invite code, and the database shows nothing to anyone else.
    * Why: Guarantees players are reminded to sign in whenever they open the game unauthenticated,
    * avoiding accidental play on outdated local saves.
    * Benefits:
    * - One click to log in and pull the latest server save onto any device.
-   * - Still allows offline/guest play for the current session when desired.
    *
    * @returns {HTMLDivElement}
    */
@@ -226,21 +220,12 @@ export class FrontDoor {
     box.append(this.brand('Sign in to sync your save'));
     const login = button('fd-btn primary', 'Log in', () => this.show('login'));
     const signup = button('fd-btn', 'Sign up', () => this.show('signup'));
+    login.disabled = signup.disabled = !cloud.enabled;
+    login.dataset.first = '';
     box.append(login, signup);
-    if (cloud.enabled) login.dataset.first = '';
-    else {
-      // no accounts in this copy of the game: playing in this browser is the only way in
-      login.disabled = signup.disabled = true;
-      const guest = button('fd-btn ghost', 'Play in this browser', () => {
-        this.guestChosen = true;
-        this.show('title');
-      });
-      guest.dataset.first = '';
-      box.append(guest);
-    }
     box.append(el('p', 'fd-note', cloud.enabled
       ? 'Log in with your name and password to automatically sync your latest worlds from the server across your phone, tablet, and computer.'
-      : 'Accounts are not set up for this copy of the game. Your worlds are kept in this browser.'));
+      : 'Accounts are not set up for this copy of the game.'));
     return box;
   }
 
@@ -302,12 +287,27 @@ export class FrontDoor {
     }
     note.textContent = result.message;
     if (!result.ok) return;
+    await this.enter();
+  }
+
+  // Signed in: an account without an invite code gives one first, then its worlds are synced.
+  async enter() {
+    if (!cloud.invited) {
+      this.pending = { claim: true };
+      return void this.show('invite');
+    }
     this.pending = null;
-    this.guestChosen = false;
     this.syncMessage = 'Syncing your saves from the server…';
     this.show('syncing');
     await this.reconcile();
     if (this.open && this.screen === 'syncing') this.show('title');
+  }
+
+  // Sign out of an account that would not give a code, back to the log-in screen.
+  async leaveAccount() {
+    this.pending = null;
+    await signOut();
+    this.show('account');
   }
 
   inviteScreen() {
@@ -317,7 +317,10 @@ export class FrontDoor {
     const code = el('input');
     Object.assign(code, { type: 'text', placeholder: 'Invite code', autocomplete: 'off', required: true, maxLength: 32, spellcheck: false, autocapitalize: 'off' });
     code.dataset.first = '';
-    const note = el('p', 'fd-note', 'Enter the invite code you were given to finish ' + (this.pending?.make ? 'creating your account.' : 'logging in.'));
+    const claim = !!this.pending?.claim;
+    const note = el('p', 'fd-note', claim
+      ? `Emberglade is invite-only now. Enter the invite code you were given to keep playing as ${cloud.account}.`
+      : 'Enter the invite code you were given to finish ' + (this.pending?.make ? 'creating your account.' : 'logging in.'));
     note.setAttribute('role', 'status');
     const submit = el('button', 'fd-btn primary', 'Continue');
     submit.type = 'submit';
@@ -326,9 +329,16 @@ export class FrontDoor {
       e.preventDefault();
       if (this.busy || !this.pending) return;
       if (!code.value.trim()) return void (note.textContent = 'An invite code is required.');
-      await this.attempt(this.pending, code.value.trim(), submit, note);
+      if (!claim) return void await this.attempt(this.pending, code.value.trim(), submit, note);
+      this.busy = submit.disabled = true;
+      note.textContent = 'Checking your code…';
+      const result = await claimInvite(code.value.trim());
+      this.busy = submit.disabled = false;
+      if (this.screen !== 'invite') return;
+      note.textContent = result.message;
+      if (result.ok) await this.enter();
     });
-    box.append(form, button('fd-link', 'Back', () => this.back()));
+    box.append(form, button('fd-link', claim ? 'Sign out' : 'Back', () => this.back()));
     return box;
   }
 
@@ -440,14 +450,9 @@ export class FrontDoor {
 
   paintChip() {
     if (!this.chip || this.screen !== 'title') return;
-    const who = el('span', '', cloud.account ? 'Signed in as ' + cloud.account : 'Playing as a guest');
-    const act = cloud.account
-      ? button('fd-link', 'Sign out', async () => {
-        await signOut();
-        this.guestChosen = false;
-        this.show('account');
-      })
-      : button('fd-link', cloud.enabled ? 'Log in or sign up' : 'About accounts', () => this.show('account'));
+    if (!cloud.account) return void this.chip.replaceChildren(el('span', '', cloud.enabled ? 'Not signed in' : 'Saved in this browser'));
+    const who = el('span', '', 'Signed in as ' + cloud.account);
+    const act = button('fd-link', 'Sign out', () => this.leaveAccount());
     this.chip.replaceChildren(who, act);
   }
 

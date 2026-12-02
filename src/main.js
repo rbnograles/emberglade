@@ -1029,6 +1029,14 @@ $('btn-pause').addEventListener('mousedown', (e) => {
 if (hasWorld && (setup || quickPlay || takeAutoplay())) {
   hasPlayed = true;
   setPaused(false);
+  // no playing without an account that has given its invite code: back to the front door if not
+  if (cloud.enabled) {
+    cloudReady.then(() => {
+      if (cloud.account && cloud.invited) return;
+      setPaused(true);
+      front.start(cloudReady);
+    });
+  }
 } else {
   front.start(cloudReady);
 }
@@ -1058,7 +1066,7 @@ if (hasWorld && (setup || quickPlay || takeAutoplay())) {
  */
 cloudReady.then(async () => {
   // When FrontDoor is open, front.start(cloudReady) already runs full startup reconciliation.
-  if (!cloud.enabled || !cloud.account || cloud.hold || front.open) return;
+  if (!cloud.enabled || !cloud.account || !cloud.invited || cloud.hold || front.open) return;
   const rows = await fetchAllWorlds();
   if (!rows.length) return;
   const activeSlot = currentSlot();
