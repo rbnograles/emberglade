@@ -875,6 +875,35 @@ export class BigMap {
 
   inWorld(wx, wz) { return Math.abs(wx) < WORLD_HALF_X && Math.abs(wz) < WORLD_HALF_Z; }
 
+  // The highways (see world/roads.js) as pale lines: a hair's breadth with the whole world in view, as
+  // wide as the road itself up close. Drawn over the fog too, as a chart shows the roads it knows of.
+  drawRoads(c, v) {
+    const gen = this.game.gen;
+    if (gen.noRoads) return;
+    if (this._roadsFor !== gen) {
+      gen.roads.network; // planned once per world
+      const path = new Path2D();
+      for (const { way } of gen.roads.ways) {
+        path.moveTo(way[0][0], way[0][1]);
+        for (let k = 1; k < way.length; k++) path.lineTo(way[k][0], way[k][1]);
+      }
+      this._roadsFor = gen;
+      this._roadPath = path;
+    }
+    const k = v.dpr * v.scale;
+    c.save();
+    c.setTransform(k, 0, 0, k, v.dpr * (v.width / 2 - v.cx * v.scale), v.dpr * (v.height / 2 - v.cz * v.scale));
+    c.lineJoin = c.lineCap = 'round';
+    const px = Math.max(1, Math.min(4, 3 * v.scale)); // screen pixels: 1 far out, the road's three tiles up close
+    c.strokeStyle = 'rgba(40, 30, 18, 0.55)';
+    c.lineWidth = (px + 1.5) / v.scale;
+    c.stroke(this._roadPath);
+    c.strokeStyle = 'rgba(236, 220, 178, 0.9)';
+    c.lineWidth = px / v.scale;
+    c.stroke(this._roadPath);
+    c.restore();
+  }
+
   // The regions as the map draws them (see map-regions.js), worked out once for the world.
   overlay() {
     const map = this.game.gen.regionMap;
@@ -1394,6 +1423,7 @@ export class BigMap {
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.showFog) this.drawFog();
     regions.drawLines(c, v, { hover: this.hoverRid, selected: this.selectedRid, danger: this.warnRids() });
+    this.drawRoads(c, v);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.scale <= 2) this.drawRegionLabels();
     else this.regionBoxes = [];
