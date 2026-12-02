@@ -49,6 +49,7 @@
 | Task 3: distant chunks, cold work staged across frames | | | ring 7: **112.0**, p95 **2.2–2.4**; ring 5: 80.0, p95 2.0 | | **yes** |
 | Task 4: ring integrated at quality level 7 | | | | **270 total open / 213 near city marker**; peak 314 during travel | **yes**: forest detail visible; fast 65+ tile traversal and landing showed no holes |
 | Task 5: far land 384, 6 rows/frame, fog cap 360 | flight FarLand lag **40.1 tiles max**; moved rebuild avg 0.94 ms, max **3.56 ms** | | | plane view 170 calls (peak 220) | **yes**: no empty band between terrain and fog |
+| Final (Task 6, two runs each) | **123.9 / 109.8**, p95 7.5–7.7 | **109.8 / 102.7**, p95 7.8–7.9 | **112.0** (min 60.8), distant p95 2.1–2.2 | open 270 / city marker 213 | **yes, with 30 fps flight criterion 0.2 tiles short** |
 
 ---
 
@@ -816,3 +817,11 @@ Add a `## Verdict` section to this plan, one line per success criterion from the
 ```bash
 git add -- docs/superpowers/plans/2026-12-02-farther-view.md && git commit -m "docs(view): project 2 results against its success criteria" -- docs/superpowers/plans/2026-12-02-farther-view.md
 ```
+
+## Verdict (Task 6, 2026-12-03)
+
+- **FAIL — Flight detail at least 110 tiles ahead at 30 and 60 fps.** 60 fps passes at 123.9 median (109.8 minimum), with chunk work p95 7.5–7.7 ms. 30 fps reaches 109.8 median (102.7 minimum), with p95 7.8–7.9 ms: 0.2 tile below the strict reach threshold, though 47.4 tiles better than the 62.4 baseline.
+- **PASS — On-foot detail reaches at least 112 tiles at the top level.** Both final ring-7 runs reach 112.0 median; distant work p95 is 2.1–2.2 ms.
+- **PASS — Ring draw-call cost stays within limits.** Open country is 270 total calls, so the ring's increment is necessarily below the 400-call cap; the city marker measurement is 213 total calls, below the 973 cap.
+- **PASS — Nothing visible inside the fog is left undrawn.** FarLand is unit-tested to cut beneath both full and distant chunks; its 384-tile edge is capped behind fog at 360, headless flight keeps its center within 40.1 tiles of the plane, and live flight showed no empty band or traversal hole.
+- **PASS — Required test and build gates.** The focused gate passes 57/57 tests; the full suite passes 1313/1316 tests. The two tier-ladder failures reproduce at the pre-work commit, and the load-only hermitage failure passes alone. The production build succeeds. A real phone was not tested.
