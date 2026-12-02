@@ -71,6 +71,8 @@ import { useVehicle, vehicleUseLabel } from './ui/vehicle-view.js';
 import { inFront, tileGap } from './ui/use-target.js';
 import { Particles, Sparks, Fires, hitEffect } from './render/effects.js';
 import { Resolution } from './render/resolution.js';
+import { PerfProbe } from './render/perf-probe.js';
+import { installPerfOverlay } from './dev/perf-overlay.js';
 import { SkillFx } from './render/skillfx.js';
 import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skillbar.js';
 import '@fontsource/nunito/latin-500.css';
@@ -265,6 +267,11 @@ function applyGraphics() {
 }
 applyGraphics();
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// ?perf on the dev server: frame times and draw calls in a corner, and window.__bench (see dev/perf-overlay.js)
+const probe = new PerfProbe();
+const perfOverlay = import.meta.env.DEV && params.has('perf')
+  ? installPerfOverlay({ probe, renderer, game, turnView: (by) => (yawGoal += by) })
+  : null;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 300);
 scene.add(camera);
@@ -2534,6 +2541,7 @@ function frame(now) {
   frameNo++;
   const dt = Math.min(0.05, (now - last) / 1000);
   if (resolution.frame(now - last)) applyGraphics();
+  probe.frame(now - last);
   last = now;
   const activePanel = front.open ? front.root : paused ? menu : bigmap.open ? bigmap.root : panels.open ? panels.root : sheet.open ? sheet.root : journal.open ? journal.root : null;
   const modalOpen = !!activePanel || !!document.querySelector('dialog[open]');
@@ -2547,6 +2555,7 @@ function frame(now) {
   refreshWorldTip();
   if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show
   renderer.render(scene, camera);
+  perfOverlay?.tick(now);
   renderHeldItem();
   bossBar.update(game, camera, dt, renderer.domElement);
 }
@@ -2746,7 +2755,10 @@ function step(dt) {
   // the ground has to keep up with a plane
   // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling;
   // on foot as well, where two new chunks in one frame were a visible hitch on a phone)
+  const chunkStart = performance.now(), chunkCount = chunks.map.size;
   chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? FLY_RADIUS : undefined, game.flying ? 5 : 4);
+  probe.count('chunkMs', performance.now() - chunkStart);
+  probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
   farLand.update(p.x, p.z, chunks.version);
 
   // camera
