@@ -4,6 +4,7 @@ import { CELL, planSettlement, settlementCovers, settlementGround } from './stru
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
 import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout } from './dungeons.js';
 import { fortressCovers, fortressGround } from './fortresses.js';
+import { hermitageCovers } from './hermitage.js';
 import { exileCityCovers } from './exile-city.js';
 import { beginningCityCovers } from './beginning-city.js';
 import { Roads } from './roads.js';
@@ -88,6 +89,7 @@ export class Worldgen {
     this.dungeons = new Map(); // dungeon grid square -> multi-floor dungeon entrance or null
     this.fixedDungeons = null; // 4 Known Dungeons + 12 Calamity Dungeons (key -> descriptor)
     this.fortresses = null; // 48 Continental 3D Fortresses (key -> descriptor)
+    this.hermitages = []; // remote Path Teacher homes (one per implemented path)
     this.dungeonSlotMeta = new Map(); // slot (0..511) -> { tier, totalFloors, calamity }
     this.dungeonFloorCache = new Map(); // "slot,floor" -> compiled 3D cave layout
     this.restored = new Set(); // keys of the ruined towers the player has restored
@@ -320,14 +322,17 @@ export class Worldgen {
     // Great Exile Pardon City of Velaris: 5× star-shaped Gothic sanctuary metropolis
     const exile = st || camp || begin ? null : this.exileCityAt(x, z);
     if (exile) Object.assign(t, { h: exile.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
+    // remote Path Teacher hermitage: level dojo yard on its saved island site
+    const hermitage = st || camp || begin || exile ? null : this.hermitageAt(x, z);
+    if (hermitage) Object.assign(t, { h: hermitage.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a seal of the Twelve: level ground round its stone, or at sea a ring of old stone over the water
-    const seal = st || camp || begin || exile ? null : this.twelveAt(x, z);
+    const seal = st || camp || begin || exile || hermitage ? null : this.twelveAt(x, z);
     if (seal?.sea) {
       if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
       t.settled = true;
     } else if (seal) Object.assign(t, { h: seal.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a landmark: a lighthouse or ruin on level ground, or a pier whose deck stands over the water
-    const lm = st || camp || begin || exile || seal || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
+    const lm = st || camp || begin || exile || hermitage || seal || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
     if (lm) {
       if (lm.deck) {
         if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
@@ -335,19 +340,19 @@ export class Worldgen {
       t.settled = true;
     }
     // a dungeon entrance hall: leveled dry ground with 11x11 stone structure and central stairwell
-    const dg = st || camp || begin || exile || seal || lm ? null : this.dungeonAt(x, z);
+    const dg = st || camp || begin || exile || hermitage || seal || lm ? null : this.dungeonAt(x, z);
     if (dg) {
       Object.assign(t, { h: dg.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
     }
     // a continental 3D fortress: shaped dry stone plaza (or terraced mountain_merge stronghold)
-    const ft = st || camp || begin || exile || seal || lm || dg ? null : this.fortressAt(x, z);
+    const ft = st || camp || begin || exile || hermitage || seal || lm || dg ? null : this.fortressAt(x, z);
     if (ft) {
       const fh = fortressGround(ft, x, z, t.h);
       Object.assign(t, { h: fh, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
     }
     // a highway between towns: a cobbled road kept clear, on the land as it lies (never under rock or up a
     // landform); where it crosses a river, a pond or a strait, a stone causeway raised out of the water
-    if (!st && !lm && !dg && !ft && !camp && !begin && !exile && !seal && !this.noRoads && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) {
+    if (!st && !lm && !dg && !ft && !camp && !begin && !exile && !hermitage && !seal && !this.noRoads && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) {
       if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: false, boiling: false });
       t.road = true;
     }
@@ -612,6 +617,18 @@ export class Worldgen {
     this.cache.clear();
   }
 
+  /** Registers stable Path Teacher hermitages and invalidates sampled terrain. */
+  setHermitages(sites) {
+    this.hermitages = sites ?? [];
+    this.cache.clear();
+  }
+
+  /** Returns the Path Teacher hermitage covering `(x, z)`, or `null`. */
+  hermitageAt(x, z) {
+    if (isDungeonRealm(x, z)) return null;
+    return this.hermitages.find((site) => hermitageCovers(site, x, z)) ?? null;
+  }
+
   /**
    * Returns the continental Fortress whose 3D footprint covers `(x, z)`, or `null`.
    *
@@ -843,6 +860,8 @@ export class Worldgen {
     if (begin) return begin.cells.get((x - begin.x) + ',' + (z - begin.z)) ?? null;
     const exile = this.exileCityAt(x, z);
     if (exile) return exile.cells.get((x - exile.x) + ',' + (z - exile.z)) ?? null;
+    const hermitage = this.hermitageAt(x, z);
+    if (hermitage) return hermitage.cells.get((x - hermitage.x) + ',' + (z - hermitage.z)) ?? null;
     const seal = this.twelveAt(x, z);
     if (seal) return seal.cells.get((x - seal.x) + ',' + (z - seal.z)) ?? null;
     const lm = this.noLandmarks ? null : this.landmarkAt(x, z);

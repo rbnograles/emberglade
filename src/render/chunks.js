@@ -33,7 +33,7 @@ const FLOOR_COVER = 0.07;
 // How living things move in the wind: sway is how freely, stem the height (above its foot) that stays put.
 const WIND_IN = { tree: { sway: 1, stem: 1.2 }, tallgrass: { sway: 1.8, stem: 0.08 }, flower: { sway: 1.5, stem: 0.08 }, bush: { sway: 0.45, stem: 0.25 }, bush_bare: { sway: 0.45, stem: 0.25 }, kelp: { sway: 1.6, stem: 0.1 } };
 const RADIUS = 3;
-export const FLY_RADIUS = 8; // chunks kept built round an aircraft in the air
+export const FLY_RADIUS = 32; // chunks kept built round an aircraft in the air, and how far ahead tile data is pre-sampled while warming
 // How soon a chunk is wanted by a player travelling along (hx, hz): its squared distance d2 (dx, dz
 // chunks away), shrunk the more nearly it lies straight ahead. One chunk ahead comes before the one
 // beside, two ahead level with one beside, and those behind last; nearer still comes first in each.

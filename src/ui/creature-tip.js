@@ -355,6 +355,7 @@ const COMPACT_ROLE_BADGE = {
   exile_smith: 'Master Armorer',
   exile_alchemist: 'Apothecary',
   exile_innkeeper: 'Innkeeper',
+  teacher: 'Path Teacher',
 };
 const listed = (offers) => offers.slice(0, 3).map(([id]) => ITEMS[id]?.name ?? id).join(', ') + (offers.length > 3 ? ` +${offers.length - 3}` : '');
 
@@ -402,7 +403,7 @@ function guildLine(guild, qs) {
 export function villagerTip(v, game, face = null) {
   if (!v) return null;
   const rank = v.rank ? RANKS[v.rank] : null, role = ROLES[v.role];
-  const talker = v.role === 'elder' || v.role === 'guildmaster' || v.role === 'exile_broker' || v.role === 'exile_questgiver' || v.role === 'exile_warden' || v.role === 'exile_citizen';
+  const talker = v.role === 'elder' || v.role === 'guildmaster' || v.role === 'teacher' || v.role === 'exile_broker' || v.role === 'exile_questgiver' || v.role === 'exile_warden' || v.role === 'exile_citizen';
   const title = v.archer ? 'Archer' : rank?.title ?? role?.title ?? 'Villager';
   const placeKey = v.castle ?? v.place;
   const hostile = !!game?.law?.hostile(v), heat = game?.law?.heat(placeKey) ?? 0;
@@ -425,7 +426,8 @@ export function villagerTip(v, game, face = null) {
           : v.role === 'exile_merchant' || v.role === 'exile_smith' || v.role === 'exile_alchemist' || v.role === 'exile_innkeeper' ? 'Tending a Neutral Sanctuary Shop'
             : v.role === 'exile_warden' ? 'Upholding the Neutral Peace Ward'
               : v.role === 'exile_citizen' ? 'Dwelling in the Sanctuary of Velaris'
-                : 'Idle';
+                : v.role === 'teacher' ? 'Waiting in the sparring ring'
+                  : 'Idle';
   const doing = hostile ? (v.chase || v.archer ? 'Hunting you' : 'After you') : v.stun > 0 ? 'Reeling' : v.doing ?? (v.moving ? (v.guard ? 'On patrol' : 'Walking') : v.guard ? 'On watch' : still);
   stats.push(['Doing', doing]);
   if (qs && !hostile) {
@@ -465,6 +467,7 @@ export function villagerTip(v, game, face = null) {
   else if (v.role === 'exile_citizen') note = 'Citizen of the Great Exile Pardon City of Velaris. Press F to hear sanctuary lore.';
   else if (v.role === 'guildmaster') note = 'Press F to talk: guild jobs and rank trials.';
   else if (v.role === 'elder') note = 'Press F to talk: an Elder has long stories that need doing.';
+  else if (v.role === 'teacher') note = 'Press F to train, attempt a trial, or learn a mastered Invocation.';
   else if (v.castle) note = 'Breaking any of this castle will make you wanted. Press F to trade.';
   else if (v.rank === 'militia') note = 'Guards the village against raids. Press F to trade.';
   const badge = hostile ? { text: 'Hostile', color: '#ff5a3a' }

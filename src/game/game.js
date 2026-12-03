@@ -61,8 +61,12 @@ import { planBeginningCity, beginningCityAtSpot } from '../world/beginning-city.
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
 import { planFixedDungeons, DUNGEON_LAYOUT_VERSION } from '../world/dungeons.js';
 import { planFortresses, FORTRESS_LAYOUT_VERSION } from '../world/fortresses.js';
+import { planHermitage, hermitageAtSpot } from '../world/hermitage.js';
 import { Twelve } from './twelve.js';
 import { Questlines } from './questlines.js';
+import { Trials } from './trials.js';
+import { TeacherEncounters } from './teacher-encounters.js';
+import { TEACHERS } from './teachers.js';
 import { WorldStory } from './world-story.js';
 import { regionXpScale, regionCap, REGIONS } from '../world/regions.js';
 import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIRST, MAX_STAMINA } from './survival.js';
@@ -480,6 +484,8 @@ export class Game {
     }
     this.titles = new Titles(this, save?.titles); // equippable character titles that grant stat bonuses
     this.questlines = new Questlines(this, save?.questlines); // parallel progression paths granting stats, skills, and Relic Arts
+    this.trials = new Trials(this, save?.trials); // serializable teacher-trial rules; local encounter entities restart on load
+    this.teacherEncounters = new TeacherEncounters(this); // transient owned foes and deterministic telegraphs
     // places the player has pinned on the map: [{x, z, color}], also shown as beacons in the world
     this.markers = (save?.markers ?? []).map((m) => ({ ...m }));
     this.day = save?.day ?? 1;
@@ -506,6 +512,14 @@ export class Game {
     // 48 Continental 3D Fortresses scattered across all 12 regions & compass sectors
     const savedFortressSites = save?.fortressLayoutVersion >= FORTRESS_LAYOUT_VERSION ? save.fortresses : null;
     this.gen.setFortresses(planFortresses(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, 70).length, savedFortressSites));
+    // Each path's teacher keeps a seed-stable remote home; saved centers never drift after worldgen changes.
+    const savedHermitages = Array.isArray(save?.hermitages) ? save.hermitages : [];
+    this.gen.setHermitages(TEACHERS.map((teacher) => {
+      const saved = savedHermitages.find((site) => site.teacherId === teacher.id || site.pathId === teacher.pathId);
+      return Number.isInteger(saved?.x) && Number.isInteger(saved?.z)
+        ? hermitageAtSpot(this.gen, saved, teacher)
+        : planHermitage(this.gen, teacher);
+    }).filter(Boolean));
     this.mercenaries = new Mercenaries(this, save?.mercenaries); // roaming mercenaries & Guild Enforcers hunting outlaws
     this.command = new CommandSystem(this, save?.command); // King NPC retinue & Hero Mercenary/Adventurer warband commands
     // a hero come from an old world brings their warband and their vehicles, which wait beside them
@@ -851,9 +865,10 @@ export class Game {
       seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
-      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(),
+      territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), trials: this.trials.toJSON(),
       fortressLayoutVersion: FORTRESS_LAYOUT_VERSION,
       fortresses: this.gen.fortresses ? [...this.gen.fortresses.values()].map((f) => ({ key: f.key, x: f.x, z: f.z, h: f.h })) : undefined,
+      hermitages: this.gen.hermitages?.map(({ x, z, pathId, teacherId }) => ({ x, z, pathId, teacherId })),
       worldStory: this.worldStory.toJSON(),
       disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(), mercenaries: this.mercenaries.toJSON(), command: this.command.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
@@ -2806,6 +2821,7 @@ export class Game {
   consumeGrid(recipe) {
     this.craftGrid.slots.forEach((s, i) => s && this.craftGrid.removeAt(i, 1));
     this.record('craft:' + recipe.out, 1);
+    this.trials?.onCraft(recipe.out);
   }
 
   // Click the output slot: take one craft onto the cursor, or with shift craft as many as fit into the inventory.
@@ -5816,6 +5832,12 @@ export class Game {
     e.hp = Math.min(e.hp, 0); // dead, however it came to fall
     e.byPlayer = true;
     this.removeEnemy(e);
+    // Authored echoes and trial waves advance their lesson but grant no ordinary XP, loot, journal,
+    // title, territory, or story side effects; they are repeatable training constructs.
+    if (e.trialFoe) {
+      this.trials?.onSlain(e, ENEMY_KINDS[e.kind]?.tier);
+      return;
+    }
     this.record('kill');
     this.mercenaries?.revealByStory('boss', e.kind);
     const fallen = ENEMY_KINDS[e.kind];
@@ -6000,6 +6022,7 @@ export class Game {
   // shove: how hard. how: { melee, skill, thorns } for what struck it; thorns never strike critically.
   // Returns the damage done.
   woundEnemy(e, power, edge, kx, kz, stun, shove, how = {}) {
+    if (e.trialFoe && !this.trials?.canDamageFoe(e.trialFoeId)) return 0;
     this.engage();
     const spec = ENEMY_KINDS[e.kind], great = isGreat(spec.tier);
     // Expose weakness: every blow is the one it fears most
@@ -6021,6 +6044,11 @@ export class Game {
     }
     if (e.disaster) this.disasters.credit(Math.min(amount, Math.max(0, e.hp)));
     e.hp -= amount;
+    if (e.trialFoe && this.trials?.onFoeDamage({ id: e.trialFoeId, hpRatio: Math.max(0, e.hp) / (e.maxHp ?? 1) })) {
+      e.hp = Math.max(1, e.hp);
+      this.removeEnemy(e);
+      return amount;
+    }
     e.struck = (e.struck ?? 0) + 1; // the renderer flashes it red
     e.provoked = Math.max(e.provoked ?? 0, 8); // attacking from range immediately draws the creature's attention
     if (edge === 'venom') e.poison = 4;
@@ -7437,6 +7465,7 @@ export class Game {
 
   tick(dt, sprinting = false) {
     if (this.gameOver) return;
+    const trialHealth = this.player.health;
     this.keepInWorld(dt);
     if (this.soarDropImmunity > 0) this.soarDropImmunity = Math.max(0, this.soarDropImmunity - dt);
     this.reachMarkers();
@@ -7516,6 +7545,7 @@ export class Game {
     this.zones.tick(dt);
     this.disasters.tick(dt);
     this.raids.tick(dt);
+    this.teacherEncounters.tick(dt);
     this.encounters.step(this, dt);
     this.fear.tick(dt); // the Fear Aura scares off (or rouses) creatures before they move this frame
     this.updateEnemies(dt);
@@ -7579,6 +7609,9 @@ export class Game {
     }
     const needs = drain * this.needsScale;
     if (!this.invulnerable && tickSurvival(this.player, dt, sprinting, this.hungerRate, needs, { maxHealth: this.maxHealth, regen: 1 + this.mod('regen') + this.effectValue('regen'), heart: this.heart })) this.faint();
+    const healed = this.player.health - trialHealth;
+    if (healed > 0) this.trials.onPlayerHeal('frame', healed);
+    this.trials.onPlayerHealth(this.player.health / Math.max(1, this.maxHealth));
   }
 
   // Everything outside the hotbar is left in a pack where you fell (the hotbar stays with you), and
@@ -7618,6 +7651,7 @@ export class Game {
       this.emit('progress');
       return;
     }
+    this.trials?.onPlayerDeath();
     this.law.arrest(); // knocked down by a castle's soldiers: they take the fine
     const p = this.player, ridden = this.vehicle;
     if (ridden) this.settle(ridden); // one still falling comes to rest where it would have landed

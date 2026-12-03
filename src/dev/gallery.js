@@ -2,90 +2,351 @@ import * as THREE from 'three';
 import { Enemies, PlayerModel } from '../render/characters.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, TIER_NAMES, levelOf } from '../game/mythics.js';
-import { BIOMES } from '../world/biomes.js';
+import { LORE, TIERS, TIER_NAMES, TWELVE, SHOT_SPEED, THROW_SHOTS, VOLLEYS, isGreat, levelOf, tierName, canFlyKind } from '../game/mythics.js';
+import { bossSkillsOf, HIT_CEILING, GATES, ROAR_BLOW, ROAR_REACH } from '../game/bossfight.js';
+import { LOOT, ENHANCEMENTS } from '../game/enhance.js';
+import { ITEMS } from '../game/items.js';
+import { killXp } from '../game/progress.js';
+import { blowText, formatHealth } from '../ui/creature-tip.js';
+import { creatureSections, creatureWhere } from '../ui/journal-facts.js';
 
-// The creature gallery (creatures.html): every hostile creature drawn by the game's own Enemies view,
-// one to a card, so a change to a sculpture can be looked at without hunting for the creature in a world.
-// ?angle=<radians> holds them all at one angle, ?night starts in the dark and ?far at the game's own
-// camera distance, for taking pictures.
+// The bestiary (creatures.html): every hostile creature, one at a time, drawn by the game's own Enemies
+// view with a traveller beside it for scale, and everything the game knows about it alongside: its
+// numbers, where it lives, what hurts it, what it can do and what it drops. Only the creature on show
+// is in the scene, so the page stays light however many creatures there are.
+// ?kind=<id> opens on that one, ?angle=<radians> holds it at one angle, ?night starts in the dark and
+// ?far at the game's own camera distance, for taking pictures.
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
-const kinds = Object.keys(ENEMY_KINDS), APART = 60;
-const where = (kind) => LORE[kind].where ?? `${BIOMES[ENEMY_KINDS[kind].biome].name} · ${TIER_NAMES[ENEMY_KINDS[kind].tier]} · Lv ${levelOf(kind, ENEMY_KINDS[kind].tier)}`;
-
-// a stand-in for the game: just the creatures, each on its own patch of ground
-const world = {
-  projectiles: [], bolts: [],
-  enemies: kinds.map((kind, i) => ({ id: i + 1, kind, x: i * APART, y: 0, z: 0, dir: 0.6, hp: ENEMY_KINDS[kind].hp, moving: false, strike: 0, stun: 0 })),
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
 };
 
+const TIER_COLORS = {
+  common: '#c9c2b0', uncommon: '#8fd07a', rare: '#7fb8e0', unique: '#b9e89a', divine: '#ffe27a', secret: '#b48cff',
+  legendary: '#f2c94c', mythical: '#e07ad0', abomination: '#9b3ad8', absolute: '#ff5a3a',
+};
+const colorOf = (tier) => TIER_COLORS[tier] ?? '#c9c2b0';
+const SHOT_NAMES = { spit: 'Spit', pollen: 'Pollen', venom: 'Venom', fire: 'Fire', foxfire: 'Fox-fire', wail: 'Wail', ice: 'Ice shards', barb: 'Barbs', bolt: 'Lightning', boulder: 'Boulders', gale: 'Gales', brine: 'Brine' };
+const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+
+// every creature, Common to Absolute and by level within a tier, numbered as the journal orders them
+const order = creatureSections(ENEMY_KINDS).flatMap((s) => s.kinds);
+const number = (kind) => '#' + String(order.indexOf(kind) + 1).padStart(3, '0');
+const nameOf = (kind) => LORE[kind]?.name ?? kind;
+const might = (k) => k.damage * (k.might ?? 1);
+const MAX = {
+  hp: Math.max(...order.map((k) => ENEMY_KINDS[k].hp)),
+  blow: Math.max(...order.map((k) => might(ENEMY_KINDS[k]))),
+  speed: Math.max(...order.map((k) => ENEMY_KINDS[k].speed)),
+  size: Math.max(...order.map((k) => ENEMY_KINDS[k].size)),
+  xp: Math.max(...order.map((k) => killXp(k, ENEMY_KINDS[k].tier))),
+};
+const logShare = (v, max) => Math.max(0.03, Math.log10(1 + v) / Math.log10(1 + max));
+
+// ---- what a creature can do ----
+function skillsOf(kind, spec) {
+  const out = [], blow = blowText(kind);
+  const shot = spec.shot, volley = VOLLEYS[kind] ?? 1;
+  if (spec.ranged && shot) {
+    out.push({ ic: '➶', kind: 'Ranged', name: SHOT_NAMES[shot] ?? shot, c: '#3a8fd8', play: { type: 'shot', shot, volley },
+      text: `Keeps its distance and throws ${(SHOT_NAMES[shot] ?? shot).toLowerCase()} for ${blow}${volley > 1 ? ` in a fan of ${volley}` : ''}, flying ${SHOT_SPEED[shot] ?? '?'} tiles a second.` });
+  } else {
+    out.push({ ic: '⚔', kind: 'Melee', name: 'Strike', c: '#8a6a4a', play: { type: 'strike' }, text: `Closes in and strikes for ${blow} a blow.` });
+  }
+  const thrown = THROW_SHOTS[kind];
+  if (thrown) out.push({ ic: '☄', kind: 'Thrown', name: `Hurl ${(SHOT_NAMES[thrown] ?? thrown).toLowerCase()}`, c: '#c87a3a', play: { type: 'throw', shot: thrown }, text: 'Throws at what it cannot reach: flyers, cliff tops and anything across water.' });
+  if (canFlyKind(kind)) out.push({ ic: '✈', kind: 'Trait', name: 'Flight', c: '#5ab0c8', text: 'Takes to the air to chase you up cliffs and over walls.' });
+  if (spec.sea) out.push({ ic: '≈', kind: 'Trait', name: 'Deep hunter', c: '#26889a', text: 'Lives in deep salt water and hunts swimmers. It cannot follow you into a boat.' });
+  if (spec.hours === 'day') out.push({ ic: '☀', kind: 'Trait', name: 'Daywalker', c: '#d8a020', text: 'Walks only while the sun is up.' });
+  if (spec.hours === 'night') out.push({ ic: '☾', kind: 'Trait', name: 'Nightwalker', c: '#6a4ab8', text: 'Comes out only at night.' });
+  if (isGreat(spec.tier)) {
+    for (const s of bossSkillsOf(kind, spec)) {
+      const what = {
+        impact: `${s.ranged ? 'A targeted barrage' : 'A heavy slam'} at ${s.blow}× its blow, reach ${s.reach} tiles.`,
+        line: `${s.ranged ? 'A piercing line' : 'A charge'} of ${s.steps} steps, ${s.stepDist} tiles each, at ${s.blow}× its blow. Sidestep it.`,
+        nova: `A ring from ${s.inner} to ${s.outer} tiles at ${s.blow}× its blow${s.volley ? `, with ${s.volley} shots outward` : ''}. Step inside it.`,
+        cataclysm: `${s.count} staggered strikes, ${s.radius} tiles wide, at ${s.blow}× its blow${s.status ? `; they ${s.status}` : ''}.`,
+      }[s.type];
+      out.push({ ic: String(s.slot), kind: `Boss skill · ${s.element}`, name: s.name, c: hex(s.color), play: { type: s.type, skill: s }, text: `${what} ${s.windup}s warning.` });
+    }
+    out.push({ ic: '✸', kind: 'Boss', name: 'Rally', c: '#b0303a', play: { type: 'roar' },
+      text: `At ${GATES.map((g) => Math.round(g * 100) + '%').join(' and ')} health it rallies, roars (${ROAR_REACH} tiles, ${ROAR_BLOW}× its blow) and fights faster.` });
+    out.push({ ic: '◈', kind: 'Boss', name: 'Unyielding', c: '#6f655c', text: `No single blow takes more than ${Math.round(HIT_CEILING[spec.tier] * 100)}% of its health.` });
+  }
+  return out;
+}
+
+// ---- the list ----
+let filter = 'all', search = '', current = order.includes(params.get('kind')) ? params.get('kind') : order[0];
+const chips = $('chips');
+for (const t of ['all', ...TIERS]) {
+  if (t !== 'all' && !order.some((k) => ENEMY_KINDS[k].tier === t)) continue;
+  const b = el('button', 'chip' + (t === filter ? ' on' : ''), t === 'all' ? 'All' : TIER_NAMES[t]);
+  b.style.setProperty('--c', t === 'all' ? '#e8e2d4' : colorOf(t));
+  b.onclick = () => {
+    filter = t;
+    for (const c of chips.children) c.classList.toggle('on', c === b);
+    drawList();
+  };
+  chips.append(b);
+}
+const shown = () => order.filter((k) => (filter === 'all' || ENEMY_KINDS[k].tier === filter) && (!search || nameOf(k).toLowerCase().includes(search) || k.includes(search)));
+const rows = new Map();
+for (const kind of order) {
+  const b = el('button', 'entry');
+  b.style.setProperty('--c', colorOf(ENEMY_KINDS[kind].tier));
+  b.append(el('span', 'no', number(kind)), el('span', 'nm', nameOf(kind)), el('span', 'dot'));
+  b.onclick = () => select(kind);
+  rows.set(kind, b);
+}
+function drawList() {
+  const list = shown(), box = $('entries');
+  box.replaceChildren(...list.map((k) => rows.get(k)));
+  $('count').textContent = `${list.length} of ${order.length} creatures`;
+}
+$('find').oninput = (ev) => {
+  search = ev.target.value.trim().toLowerCase();
+  drawList();
+};
+const step = (by) => {
+  const list = shown().length ? shown() : order, i = list.indexOf(current);
+  select(list[(i + by + list.length) % list.length]);
+};
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+addEventListener('keydown', (ev) => {
+  if (ev.target.tagName === 'INPUT' && ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+  if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') { step(1); ev.preventDefault(); }
+  if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') { step(-1); ev.preventDefault(); }
+  if (ev.key === '/') { $('find').focus(); ev.preventDefault(); }
+});
+
+// ---- the entry ----
+let icon = null; // photographs item sculptures, once the item models are built (see below)
+function drawData(kind, measured) {
+  const spec = ENEMY_KINDS[kind], lore = LORE[kind] ?? {}, tier = spec.tier, c = colorOf(tier), d = $('data');
+  d.style.setProperty('--c', c);
+  d.replaceChildren();
+  const head = el('div', 'head');
+  const badge = el('span', 'badge', tierName(kind, tier));
+  head.append(el('span', 'no', number(kind)), el('h2', '', nameOf(kind)), badge);
+  d.append(head, el('p', 'where', creatureWhere(spec, lore, true, kind)));
+  if (lore.strong) d.append(el('p', 'strong', lore.strong));
+
+  d.append(el('h3', '', 'Stats'));
+  const stats = el('div', 'stats');
+  const bar = (k, v, share) => {
+    const b = el('div', 'bar'), i = el('i');
+    i.style.width = (share * 100).toFixed(1) + '%';
+    b.append(i);
+    stats.append(el('span', 'k', k), el('span', 'v', v), b);
+  };
+  const xp = killXp(kind, tier);
+  bar('Health', formatHealth(spec.hp), logShare(spec.hp, MAX.hp));
+  bar('Blow', blowText(kind), logShare(might(spec), MAX.blow));
+  bar('Speed', String(spec.speed), spec.speed / MAX.speed);
+  bar('Size', measured ? `${measured.y.toFixed(1)} tall` : String(spec.size), spec.size / MAX.size);
+  bar('Kill XP', formatHealth(xp), logShare(xp, MAX.xp));
+  d.append(stats);
+
+  d.append(el('h3', '', 'Field notes'));
+  const facts = el('div', 'facts');
+  const fact = (k, v, color) => {
+    const f = el('div', 'fact'), b = el('b');
+    if (color) {
+      const s = el('span', 'swatch');
+      s.style.setProperty('--c', color);
+      b.append(s);
+    }
+    b.append(v);
+    f.append(el('small', '', k), b);
+    facts.append(f);
+  };
+  fact('Tier', TIER_NAMES[tier] ?? tier, c);
+  fact('Level', `Lv ${levelOf(kind, tier)}`);
+  if (spec.weak) fact('Weak to', ENHANCEMENTS[spec.weak]?.name ?? spec.weak, hex(ENHANCEMENTS[spec.weak]?.color ?? 0x888888));
+  if (spec.resist) fact('Resists', ENHANCEMENTS[spec.resist]?.name ?? spec.resist, hex(ENHANCEMENTS[spec.resist]?.color ?? 0x888888));
+  fact('Kind', spec.twelve ? 'One of the Twelve' : spec.mythic ? 'Country creature' : spec.wanderer ? 'Wanderer' : spec.regional ? 'Regional' : spec.denizen ? 'Denizen' : 'Common creature');
+  fact('Measured', measured ? `${measured.y.toFixed(1)} tall · ${measured.x.toFixed(1)} long` : '—');
+  d.append(facts);
+  if (spec.twelve && TWELVE[kind]) d.append(el('div', 'seal', `${TWELVE[kind].seal}: holds back ${TWELVE[kind].holds}.`));
+
+  const skills = skillsOf(kind, spec);
+  d.append(el('h3', '', `Skills · ${skills.length}`));
+  const sk = el('div', 'skills');
+  for (const s of skills) {
+    const row = el('div', 'skill');
+    row.style.setProperty('--c', s.c);
+    const name = el('b', '', s.name);
+    const k = el('span', 'kind', s.kind);
+    const top = el('div');
+    top.append(k, name);
+    row.append(el('span', 'ic', s.ic), top, el('span', '', s.text));
+    if (s.play) {
+      row.classList.add('play');
+      row.title = 'Play this attack';
+      row.onclick = () => play(s.play);
+    }
+    sk.append(row);
+  }
+  d.append(sk);
+
+  const drops = LOOT[kind] ?? [];
+  if (drops.length) {
+    d.append(el('h3', '', 'Drops'));
+    const loot = el('div', 'loot');
+    for (const [id, min, max, chance = 1] of drops) {
+      const row = el('div', 'drop');
+      const pic = icon?.(id);
+      if (pic) {
+        const img = el('img');
+        img.src = pic;
+        img.alt = '';
+        row.append(img);
+      } else row.append(el('span', 'ph'));
+      const t = el('div', '', ITEMS[id]?.name ?? id);
+      t.append(el('small', '', `${min === max ? min : `${min}–${max}`}${chance < 1 ? ` · ${Math.round(chance * 100)}%` : ''}`));
+      row.append(t);
+      loot.append(row);
+    }
+    d.append(loot);
+  }
+  if (lore.text) d.append(el('h3', '', 'Lore'), el('p', 'lore', lore.text));
+  if (spec.twelve && TWELVE[kind]) d.append(el('p', 'lore', TWELVE[kind].text));
+}
+
+// ---- the screen: one creature, a traveller for scale, and a patch of ground ----
+const world = { projectiles: [], bolts: [], enemies: [] };
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
-renderer.setScissorTest(true);
 const scene = new THREE.Scene();
 const hemi = new THREE.HemisphereLight(0xffffff, 0xb59a78, 1), sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(-3, 8, 5);
 scene.add(hemi, sun, sun.target);
-const ground = new THREE.MeshLambertMaterial({ color: 0x6f9a4e }), disc = new THREE.CylinderGeometry(1.7, 1.7, 0.2, 40);
+const ground = new THREE.MeshLambertMaterial({ color: 0x6f9a4e });
+const patch = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 0.2, 48), ground);
+patch.position.y = -0.1;
+patch.receiveShadow = true;
+scene.add(patch);
+const traveller = new PlayerModel(DEFAULT_LOOK, null);
+traveller.group.rotation.y = 0.5;
+scene.add(traveller.group);
 const view = new Enemies(scene, world);
-const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
 
-const cards = world.enemies.map((e) => {
-  const k = ENEMY_KINDS[e.kind], card = document.createElement('div');
-  card.className = 'card';
-  card.innerHTML = `<h2>${LORE[e.kind].name}</h2><p>${where(e.kind)} · health ${k.hp} · speed ${k.speed} · damage ${k.damage}${k.ranged ? ` · throws ${k.shot}` : ''}</p>`;
-  $('grid').append(card);
-  return card;
-});
+let uid = 0, size = new THREE.Vector3(1, 1, 1), zoom = 1, sea = false;
+function select(kind) {
+  current = kind;
+  world.projectiles.length = 0;
+  world.enemies = [{ id: ++uid, kind, x: 0, y: 0, z: 0, dir: spin, hp: ENEMY_KINDS[kind].hp, moving: false, strike: 0, stun: 0 }];
+  view.game = world;
+  view.update(0, 0);
+  const shownNow = view.shown.get(uid);
+  // measure it at rest, facing the same way every time, so the numbers do not change as it turns
+  if (shownNow) {
+    const turn = shownNow.group.rotation.y;
+    shownNow.group.rotation.y = 0;
+    size = new THREE.Box3().setFromObject(shownNow.group).getSize(new THREE.Vector3());
+    shownNow.group.rotation.y = turn;
+  }
+  const reach = Math.max(size.x, size.z) / 2;
+  traveller.group.position.set(reach * 0.4, 0, reach + 0.9);
+  patch.scale.set((reach + 1.6) / 1.7, 1, (reach + 1.6) / 1.7);
+  sea = !!ENEMY_KINDS[kind].sea;
+  zoom = 1;
+  for (const [k, row] of rows) row.classList.toggle('on', k === kind);
+  rows.get(kind)?.scrollIntoView({ block: 'nearest' });
+  $('tag').textContent = `${number(kind)} · ${nameOf(kind).toUpperCase()}`;
+  drawData(kind, { x: size.x, y: Math.max(size.y, 0.1) });
+  history.replaceState(null, '', `?${new URLSearchParams({ ...Object.fromEntries(params), kind })}`);
+}
 
 $('night').checked = params.has('night');
 $('far').checked = params.has('far');
-// Strike: every creature strikes, and those that throw something throw it, slowly enough to look at
+// Strike: it strikes, and if it throws something it throws it, slowly enough to look at
 $('strike').onclick = () => {
-  for (const e of world.enemies) {
-    e.strike = 0.35;
-    const k = ENEMY_KINDS[e.kind];
-    if (!k.ranged) continue;
-    const from = 0.6 + Math.max(0, k.size - 1) * 2.2;
-    world.projectiles.push({ x: e.x, y: from, z: 0, vx: Math.cos(e.dir) * 2.2, vz: -Math.sin(e.dir) * 2.2, vy: -from * 0.25, life: 2.6, shot: k.shot, big: 1 + Math.max(0, k.size - 1) * 0.6 });
-  }
+  const k = ENEMY_KINDS[current];
+  play(k.ranged && k.shot ? { type: 'shot', shot: k.shot, volley: VOLLEYS[current] ?? 1 } : { type: 'strike' });
 };
+
+// Play an attack on the screen, slowly enough to look at: the creature strikes, and whatever it
+// throws flies out as the game draws it. Boss skills are shown by their shape: a slam, a line, a
+// ring going outward and a salvo falling from above.
+const timers = [];
+function play(p) {
+  const e = world.enemies[0];
+  if (!e) return;
+  for (const t of timers.splice(0)) clearTimeout(t);
+  const k = ENEMY_KINDS[e.kind], dir = e.dir, big = Math.max(1, Math.min(8, size.y * 0.2)), sc = Math.max(1, size.y / 4); // shots and their pace grow with the creature
+  const fx = Math.cos(dir), fz = -Math.sin(dir), from = Math.max(0.6, size.y * 0.55), front = Math.max(size.x, size.z) * 0.35;
+  const later = (ms, fn) => timers.push(setTimeout(fn, ms));
+  const shoot = (shot, angle, speed = 2.6, y = from, vy = -from * 0.25, x = fx * front, z = fz * front, life = 2.6) =>
+    world.projectiles.push({ x, y, z, vx: Math.cos(angle) * speed * sc, vz: -Math.sin(angle) * speed * sc, vy: vy * (vy > 0 ? sc : 1), life, shot, big });
+  const ring = (a) => [Math.cos(a) * front, -Math.sin(a) * front]; // a point on its edge, facing a
+  const shotOf = p.shot ?? p.skill?.shot ?? k.shot ?? 'barb';
+  e.strike = 0.35;
+  if (p.type === 'shot') {
+    const n = p.volley ?? 1;
+    for (let i = 0; i < n; i++) shoot(shotOf, dir + (n > 1 ? (i - (n - 1) / 2) * 0.25 : 0));
+  } else if (p.type === 'throw') {
+    shoot(shotOf, dir, 3, from + 0.5, 1.6); // lobbed high, for what is out of reach
+  } else if (p.type === 'impact') {
+    if (p.skill.ranged) for (let i = 0; i < 3; i++) later(i * 180, () => { e.strike = 0.35; shoot(shotOf, dir + (i - 1) * 0.15); });
+    else later(250, () => { for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; shoot(shotOf, a, 2.2, 0.3, 0, ...ring(a), 0.9); } });
+  } else if (p.type === 'line') {
+    for (let i = 0; i < p.skill.steps; i++) later(i * 140, () => { e.strike = 0.35; shoot(shotOf, dir, 5, from * 0.6, 0); });
+  } else if (p.type === 'nova') {
+    const n = p.skill.volley || 10;
+    later(300, () => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; shoot(shotOf, a, 3, Math.max(0.4, from * 0.3), 0, ...ring(a), 2); } });
+  } else if (p.type === 'cataclysm') {
+    for (let i = 0; i < p.skill.count; i++) later(i * 260, () => {
+      const a = Math.random() * Math.PI * 2, r = front + 1 + Math.random() * (front + 1.5);
+      world.projectiles.push({ x: Math.cos(a) * r, y: size.y + 3, z: Math.sin(a) * r, vx: 0, vz: 0, vy: -4, life: (size.y + 3) / 4, shot: shotOf, big });
+    });
+  } else if (p.type === 'roar') {
+    for (let i = 0; i < 3; i++) later(i * 160, () => (e.strike = 0.35));
+  }
+}
 const held = params.has('angle') ? Number(params.get('angle')) : null;
 if (held !== null) $('turn').checked = false;
+let spin = held ?? -0.6;
 
-let last = performance.now(), clock = 0, spin = held ?? -0.6;
-// how big each creature stands, measured once from its figure at rest
-view.update(0, 0);
-const sizes = world.enemies.map((e) => new THREE.Box3().setFromObject(view.shown.get(e.id).group).getSize(new THREE.Vector3()));
-// a traveller stands beside each one, so its size can be judged: every creature is drawn to the
-// scale it has in the world, and the camera only steps back as far as it must to fit the pair in
-world.enemies.forEach((e, i) => {
-  const reach = Math.max(sizes[i].x, sizes[i].z) / 2;
-  const who = new PlayerModel(DEFAULT_LOOK, null);
-  who.group.position.set(e.x + reach * 0.4, 0, reach + 0.9);
-  who.group.rotation.y = 0.5;
-  scene.add(who.group);
-  const patch = new THREE.Mesh(disc, ground);
-  patch.scale.set((reach + 1.6) / 1.7, 1, (reach + 1.6) / 1.7);
-  patch.position.set(e.x, -0.1, 0);
-  patch.receiveShadow = true;
-  scene.add(patch);
-  sizes[i].z += 3.4;
-  sizes[i].y = Math.max(sizes[i].y, 1.8);
-  cards[i].querySelector('p').append(` · ${(sizes[i].y).toFixed(1)} tall, ${sizes[i].x.toFixed(1)} long`);
+// drag to turn it, the wheel to step in and out
+let drag = null;
+const screen = $('screen');
+screen.addEventListener('pointerdown', (ev) => {
+  drag = { x: ev.clientX, spin };
+  screen.setPointerCapture(ev.pointerId);
 });
+screen.addEventListener('pointermove', (ev) => {
+  if (drag) spin = drag.spin + (ev.clientX - drag.x) * 0.01;
+});
+screen.addEventListener('pointerup', () => (drag = null));
+screen.addEventListener('wheel', (ev) => {
+  zoom = Math.min(2.5, Math.max(0.4, zoom * (ev.deltaY > 0 ? 1.1 : 0.9)));
+  ev.preventDefault();
+}, { passive: false });
+
+drawList();
+select(current);
+
+let last = performance.now(), clock = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   clock += dt;
-  if ($('turn').checked) spin += dt * 0.7;
+  if ($('turn').checked && !drag) spin += dt * 0.7;
   const night = $('night').checked;
   hemi.intensity = night ? 0.3 : 1;
   hemi.color.set(night ? 0x8fa6d8 : 0xffffff);
   sun.intensity = night ? 0.35 : 2;
   sun.color.set(night ? 0x9fb4ff : 0xffffff);
-  ground.color.set(night ? 0x3d5a3a : 0x6f9a4e);
+  ground.color.set(sea ? (night ? 0x1f3a5a : 0x3a7fb8) : night ? 0x3d5a3a : 0x6f9a4e);
   for (const e of world.enemies) {
     e.dir = spin;
     e.moving = $('walk').checked;
@@ -98,39 +359,39 @@ function frame(now) {
     if ((s.life -= dt) <= 0) world.projectiles.splice(world.projectiles.indexOf(s), 1);
   }
   view.update(dt, clock);
+  // the game keeps sea creatures just under the water line; here they swim on top of the patch,
+  // which is drawn as water for them, so they are not hidden under it
+  if (sea) for (const e of world.enemies) {
+    const v = view.shown.get(e.id);
+    if (v) v.group.position.y = 0.1 + Math.sin(clock * 2) * 0.08;
+  }
 
-  const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
-  if (renderer.domElement.width !== Math.floor(w * renderer.getPixelRatio())) renderer.setSize(w, h, false);
-  renderer.setScissor(0, 0, w, h);
-  renderer.setViewport(0, 0, w, h);
-  renderer.setClearColor(0x20262b);
-  renderer.clear();
-  world.enemies.forEach((e, i) => {
-    const r = cards[i].getBoundingClientRect();
-    if (r.bottom < 0 || r.top > h) return;
-    const top = r.top + 64, height = r.height - 68; // below the card's title
-    renderer.setViewport(r.left, h - top - height, r.width, height);
-    renderer.setScissor(r.left, h - top - height, r.width, height);
-    renderer.setClearColor(night ? 0x141c2c : 0x9fc8e8);
-    renderer.clear();
-    // stand back far enough to take in the whole creature, whatever its size
-    const tall = sizes[i].y, reach = 0.7 + Math.max(sizes[i].x, sizes[i].z, tall) * 1.15;
-    camera.aspect = r.width / height;
-    camera.updateProjectionMatrix();
-    if (document.getElementById('far').checked) {
-      // as the game shows it: the same downward look, and a tile the size it is on a full screen
-      const away = height / (2 * 78 * Math.tan((camera.fov * Math.PI) / 360));
-      camera.position.set(e.x, away * Math.sin(0.96), away * Math.cos(0.96));
-      camera.lookAt(e.x, 0.4, 0);
-    } else {
-      camera.position.set(e.x + reach, tall * 0.5 + reach * 0.45, reach * 1.25);
-      camera.lookAt(e.x, tall * 0.45, 0);
-    }
-    sun.position.set(e.x - 3, 8, 5);
-    sun.target.position.set(e.x, 0, 0);
-    sun.target.updateMatrixWorld();
-    renderer.render(scene, camera);
-  });
+  const w = screen.clientWidth, h = screen.clientHeight;
+  if (renderer.domElement.width !== Math.floor(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.floor(h * renderer.getPixelRatio())) renderer.setSize(w, h, false);
+  renderer.setClearColor(night ? 0x141c2c : 0x9fc8e8);
+  camera.aspect = w / Math.max(1, h);
+  camera.updateProjectionMatrix();
+  const tall = Math.max(size.y, 1.8), reach = (0.9 + Math.max(size.x, size.z + 3.4, tall) * 1.35) * zoom;
+  if ($('far').checked) {
+    // as the game shows it: the same downward look, and a tile the size it is on a full screen
+    const away = (h / (2 * 78 * Math.tan((camera.fov * Math.PI) / 360))) * zoom;
+    camera.position.set(0, away * Math.sin(0.96), away * Math.cos(0.96));
+    camera.lookAt(0, 0.4, 0);
+  } else {
+    camera.position.set(reach, tall * 0.5 + reach * 0.45, reach * 1.25);
+    camera.lookAt(0, tall * 0.45, 0);
+  }
+  renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// Item pictures for the drops: building every sculpture takes a moment, so it happens after the
+// first creature is on screen, and the entry is drawn again with them.
+setTimeout(async () => {
+  const [{ buildModels, buildItemModels }, { renderItemIcons }] = await Promise.all([import('../render/models.js'), import('../render/itemicons.js')]);
+  const items = buildItemModels(buildModels());
+  const photo = renderItemIcons(items);
+  icon = (id) => (items.has(id) ? photo(id) : null);
+  drawData(current, { x: size.x, y: Math.max(size.y, 0.1) });
+}, 300);

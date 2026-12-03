@@ -1825,6 +1825,7 @@ export class VillagerFigures {
       if (v.role === 'elder' || v.role === 'guildmaster' || v.role === 'wanderer') this.mark(model, questMark(g, v));
       else if (v.role === 'exile_broker') this.mark(model, '⚖');
       else if (v.role === 'exile_questgiver') this.mark(model, '✦');
+      else if (v.role === 'teacher') this.mark(model, '☯');
     }
     for (const [id, model] of this.shown) {
       if (alive.has(id)) continue;

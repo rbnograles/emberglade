@@ -138,15 +138,27 @@ export const TABS = [
   ['tools', 'Tools'],
   ['weapons', 'Weapons'],
   ['materials', 'Materials'],
+  ['ore', 'Ore'],
   ['stations', 'Stations'],
   ['build', 'Building'],
   ['vehicles', 'Vehicles'],
   ['armor', 'Armor'],
   ['bags', 'Bags'],
   ['clothing', 'Clothing'],
-  ['food', 'Cooking'],
+  ['food', 'Food'],
   ['enhance', 'Enhance'],
 ];
+
+/**
+ * Raw mined blocks: ores, smelted bars, gems, and stone. These have no crafting
+ * recipe of their own (they come out of the ground) so they get a dedicated Ore
+ * tab where dev mode can hand them out with Take.
+ */
+const ORE_ITEMS = new Set([
+  'stone', 'coal', 'copper_ore', 'copper_bar', 'iron_ore', 'iron_bar',
+  'silver_ore', 'silver_bar', 'gold_ore', 'gold_bar', 'diamond',
+  'starmetal_ore', 'starmetal_bar', 'crystal', 'rimeglass', 'emberglass',
+]);
 
 // Two cards side by side: the inventory on the left, crafting on the right.
 // Items are moved by picking a stack up onto the cursor and putting it down.
@@ -790,6 +802,64 @@ export class Panels {
     }
   }
 
+  /**
+   * A row for a non-craftable item (food you forage/grow/catch, or raw mined ore).
+   * In dev mode it carries a Take button; otherwise it is shown dimmed with its hint.
+   */
+  gatherRow(id, def) {
+    const game = this.game;
+    const row = el('div', 'recipe' + (game.dev ? '' : ' dim'));
+    row.append(withTip(icon(id, 'big'), id));
+    const body = el('div', 'body');
+    body.append(el('b', '', def.name));
+    if (def.hint) body.append(el('div', 'needs', def.hint));
+    else if (def.food) body.append(el('div', 'needs', `+${def.food} food${def.water ? ` · +${def.water} water` : ''}`));
+    if (game.dev) {
+      const take = el('button', 'craft-btn', 'Take');
+      take.addEventListener('click', (e) => game.devGive(id, e.shiftKey ? 10 : 1));
+      row.append(body, take);
+    } else {
+      row.append(body);
+    }
+    return row;
+  }
+
+  /**
+   * Fills the Food or Ore tab with every item of that kind, craftable or not.
+   * Craftable items use the normal recipe row (with a Craft button); the rest are
+   * gathered/raw and get a Take button in dev mode.
+   */
+  resourceTab(list, kind, stations) {
+    const game = this.game;
+    const isFood = kind === 'food';
+    const recipeOuts = new Map(RECIPES.map((r) => [r.out, r]));
+    const crafted = [];
+    const gathered = [];
+    for (const [id, def] of Object.entries(ITEMS)) {
+      const match = isFood ? !!def.food : ORE_ITEMS.has(id);
+      if (!match) continue;
+      const r = recipeOuts.get(id);
+      if (r) crafted.push([id, r]);
+      else gathered.push(id);
+    }
+    const ready = new Map(crafted.map(([id, r]) => [id, game.canMake(r, stations)]));
+    crafted.sort((a, b) => ready.get(b[0]) - ready.get(a[0])); // what you can make comes first
+    let shown = 0;
+    for (const [id, r] of crafted) {
+      if (this.onlyReady && !ready.get(id)) continue;
+      list.append(this.recipeRow(r, stations));
+      shown++;
+    }
+    if (!this.onlyReady && gathered.length) {
+      list.append(el('h3', 'group-title', isFood ? 'Foraged, Grown & Caught' : 'Raw Ore, Bars & Gems'));
+      for (const id of gathered) {
+        list.append(this.gatherRow(id, ITEMS[id]));
+        shown++;
+      }
+    }
+    if (!shown) list.append(el('p', 'note', this.onlyReady ? 'Nothing you can make here yet.' : 'Nothing in this group.'));
+  }
+
   renderCrafting() {
     const game = this.game;
     const stations = game.stationsNear();
@@ -959,6 +1029,16 @@ export class Panels {
       card.append(el('p', 'note', 'Every weapon is registered here with its hunt, mercenary, NPC, or quest source. Story & quest weapons appear once their quest is obtained.'));
       return [card, list];
     }
+    if (this.tab === 'food' || this.tab === 'ore') {
+      const list = el('div', 'list');
+      this.resourceTab(list, this.tab, stations);
+      card.append(list);
+      const note = this.tab === 'food'
+        ? (game.dev ? 'DEV MODE: Every food is listed. Craft cooked meals at a campfire, or Take raw foraged, grown, and caught food. Hold Shift for ×10.' : 'Cooked meals need a campfire. Foraged, grown, and caught food is eaten straight from your pack.')
+        : (game.dev ? 'DEV MODE: Every ore, bar, and gem is listed. Smelt bars at a campfire, or Take raw ore. Hold Shift for ×10.' : 'Mine ore from rocks, then smelt bars at a campfire.');
+      card.append(el('p', 'note', note));
+      return [card, list];
+    }
     const ready = new Map(RECIPES.map((r) => [r, game.canMake(r, stations)]));
     const shown = RECIPES.filter((r) => game.knowsRecipe(r) && (this.tab === 'all' || categoryOf(r) === this.tab) && (!this.onlyReady || ready.get(r)));
     shown.sort((a, b) => ready.get(b) - ready.get(a)); // what you can make comes first
@@ -985,7 +1065,7 @@ export class Panels {
     // On dev mode, also surface non-recipe items (ores, relics, creature drops, etc.) under Materials & All
     if (game.dev && (this.tab === 'materials' || this.tab === 'all')) {
       const recipeOuts = new Set(RECIPES.map((r) => r.out));
-      const extras = Object.entries(ITEMS).filter(([id, def]) => !recipeOuts.has(id) && !def.armor && !isWeaponItem(def) && !def.outfit && !def.vehicle);
+      const extras = Object.entries(ITEMS).filter(([id, def]) => !recipeOuts.has(id) && !def.armor && !isWeaponItem(def) && !def.outfit && !def.vehicle && !def.food && !ORE_ITEMS.has(id));
       if (extras.length) {
         list.append(el('h3', 'group-title', 'Dev Items (All Materials & Drops)'));
         for (const [id, def] of extras) {

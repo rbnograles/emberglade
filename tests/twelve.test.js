@@ -5,7 +5,7 @@ const ROW_HP = { cockatrice: 34, megalodon: 100 };
 
 describe('the tier ladder', () => {
   it('puts Abomination between Mythical and Absolute', () => {
-    expect(TIERS).toEqual(['common', 'rare', 'unique', 'legendary', 'mythical', 'abomination', 'absolute']);
+    expect(TIERS).toEqual(['common', 'uncommon', 'rare', 'unique', 'divine', 'secret', 'legendary', 'mythical', 'abomination', 'absolute']);
   });
 
   it('makes the Twelve Mythical at their region cap levels and grades, one to each country', () => {

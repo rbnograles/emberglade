@@ -9,6 +9,7 @@ import { RANKS, castleMight, garrisonPosts, rankLevel, soldierHealth, soldierHit
 import { STEPS, dayPart, errandsFor, findPath, patrolRoute, routineFor, tradeTool, villageSites } from './routines.js';
 import { exileCityFolk } from '../world/exile-city.js';
 import { beginningCityFolk, BEGINNING_CITY_KEY } from '../world/beginning-city.js';
+import { TEACHERS } from './teachers.js';
 
 // A villager steps up a little, down a little more, and needs a person's height of room.
 const STEP = { up: 0.55, down: 1.05, height: 1.5 };
@@ -100,6 +101,7 @@ ROLES.exile_innkeeper = {
 };
 ROLES.exile_warden = { title: 'Sanctuary Warden', buys: [], sells: [] };
 ROLES.exile_citizen = { title: 'Velaris Citizen', buys: [], sells: [] };
+ROLES.teacher = { title: 'Retired Master', buys: [], sells: [] };
 const EXILE_MERCHANT_ROLES = new Set(['exile_merchant', 'exile_smith', 'exile_alchemist', 'exile_innkeeper']);
 export const HESPER_ID = 'camp:hesper';
 export function hesperOf(camp) {
@@ -170,6 +172,36 @@ const SHIRT = { farmer: 0x6a9a4e, hunter: 0x8a5a34, smith: 0x5a6b7a, trader: 0xb
 const STYLES = ['short', 'long', 'tuft', 'bald'];
 const RANGE = 70; // villagers are only kept in mind this close to the player
 export const VILLAGER_HP = 6; // what a villager can take before going indoors until morning
+
+/** Builds the peaceful, stationary teacher living at one hermitage. */
+export function teacherOfHermitage(site, teacher) {
+  const home = { x: site.x + 0.5, z: site.z + 3.5 };
+  return {
+    id: teacher.id,
+    name: teacher.name,
+    role: 'teacher',
+    teacherOf: teacher.pathId,
+    guard: false,
+    still: true,
+    calm: true,
+    sight: 0,
+    cool: 0,
+    swing: 0,
+    hp: VILLAGER_HP,
+    maxHp: VILLAGER_HP,
+    lv: teacher.level,
+    village: 'Hermitage of the Unbound Will',
+    place: `hermitage:${teacher.pathId}`,
+    home,
+    x: home.x,
+    z: home.z,
+    dir: Math.PI,
+    moving: false,
+    wait: 0,
+    lore: teacher.lore,
+    look: { skin: 0xb97852, hair: 0xe8e0cf, shirt: 0x4b294f, pants: 0x29243a, style: 'long', accent: 0xd9b45f, extra: ['mantle'] },
+  };
+}
 const PREY_SIGHT = 12; // tiles: a hunting creature goes for a villager this close, if you are no nearer
 const FRIGHT = 6; // tiles: a villager runs from any creature this close
 
@@ -1013,6 +1045,18 @@ export class Villagers {
           for (const npc of exileCityFolk(exile)) {
             if (!ids.has(npc.id)) this.list.push(npc);
           }
+        }
+      }
+      // Remote Path Teachers appear with their hermitage and remain peaceful outside authored duels.
+      for (const site of g.gen.hermitages ?? []) {
+        const key = `hermitage:${site.pathId}`;
+        const near = Math.hypot(site.x + 0.5 - p.x, site.z + 0.5 - p.z) <= RANGE + (site.radius ?? 14) + 20;
+        if (!near) continue;
+        keys.add(key);
+        if (!this.known.has(key)) {
+          this.known.add(key);
+          const teacher = TEACHERS.find((entry) => entry.id === site.teacherId || entry.pathId === site.pathId);
+          if (teacher && !this.list.some((v) => v.id === teacher.id)) this.list.push(teacherOfHermitage(site, teacher));
         }
       }
       // the hurt come back out once their morning has come

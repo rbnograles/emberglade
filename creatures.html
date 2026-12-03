@@ -3,32 +3,132 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Emberglade creatures</title>
+  <title>Emberglade bestiary</title>
   <style>
-    html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; color: #f2efe6; background: #20262b; }
-    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-    #bar { position: fixed; top: 0; left: 0; right: 0; z-index: 2; display: flex; gap: 16px; align-items: center; padding: 8px 16px; background: #14181cdd; }
-    #bar b { margin-right: auto; }
-    #bar label { cursor: pointer; user-select: none; }
-    #bar button { font: inherit; padding: 2px 12px; cursor: pointer; }
-    #grid { position: absolute; top: 44px; left: 0; right: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; padding: 12px 16px; }
-    .card { position: relative; height: 290px; border: 1px solid #ffffff2e; border-radius: 8px; }
-    .card h2 { margin: 0; padding: 6px 10px 0; font-size: 16px; text-transform: capitalize; }
-    .card p { margin: 0; padding: 0 10px; font-size: 12px; opacity: 0.8; }
+    :root {
+      --shell: #c8322e; --shell-dark: #8e1f1c; --shell-hi: #e0544d;
+      --bezel: #1b1f24; --panel: #f4efe2; --ink: #2b2420; --muted: #6f655c; --line: #d9cfbe;
+      --screen: #9fc8e8; --accent: #3a8fd8;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font: 14px/1.45 system-ui, sans-serif; color: var(--ink); background: #20262b; }
+    body { display: flex; align-items: stretch; justify-content: center; padding: 16px; overflow: hidden; }
+    .dex { display: grid; grid-template-columns: 260px minmax(360px, 1fr) minmax(340px, 440px); gap: 14px; width: 100%; max-width: 1500px; height: 100%; padding: 14px;
+      background: linear-gradient(160deg, var(--shell-hi), var(--shell) 30%, var(--shell-dark)); border-radius: 22px; box-shadow: 0 10px 40px #0008, inset 0 2px 0 #ffffff40; }
+
+    /* ---- the list ---- */
+    .list { display: flex; flex-direction: column; min-height: 0; background: var(--bezel); border-radius: 12px; padding: 10px; color: #e8e2d4; }
+    .list input[type=search] { width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; font: inherit; background: #2c333a; color: #f2efe6; }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+    .chip { border: 0; border-radius: 10px; padding: 2px 8px; font: 700 10px/1.6 system-ui; letter-spacing: 0.4px; text-transform: uppercase; cursor: pointer; background: #2c333a; color: #b8b0a2; }
+    .chip.on { color: #1b1f24; background: var(--c, #e8e2d4); }
+    .count { font-size: 11px; color: #8a8276; margin-bottom: 6px; }
+    .entries { flex: 1; overflow-y: auto; margin: 0 -4px; padding: 0 4px; scrollbar-width: thin; }
+    .entry { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .entry:hover { background: #2c333a; }
+    .entry.on { background: #3a434c; box-shadow: inset 3px 0 0 var(--c); }
+    .entry .no { font: 600 11px ui-monospace, monospace; color: #8a8276; width: 32px; }
+    .entry .nm { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .entry .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+
+    /* ---- the screen ---- */
+    .viewer { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+    .lights { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
+    .lens { width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #bfe6ff, #3a8fd8 55%, #1a4a7a); border: 4px solid #f4efe2; box-shadow: 0 0 12px #6cc8ff; }
+    .led { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #0004; }
+    .led.r { background: #ff5a5a; } .led.y { background: #ffd24a; } .led.g { background: #6fd06a; }
+    .lights h1 { margin: 0 0 0 auto; font: 800 15px system-ui; letter-spacing: 2px; color: #fff3; text-transform: uppercase; }
+    .bezel { position: relative; flex: 1; min-height: 240px; padding: 14px 14px 30px; background: #e8e2d4; border-radius: 10px 10px 10px 40px; box-shadow: inset 0 -3px 0 #0002; }
+    .screen { position: relative; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; background: var(--screen); border: 3px solid var(--bezel); cursor: grab; }
+    .screen:active { cursor: grabbing; }
+    .screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .screen .tag { position: absolute; left: 10px; top: 8px; font: 700 12px ui-monospace, monospace; color: #1b1f24aa; pointer-events: none; }
+    .screen .hint { position: absolute; right: 10px; bottom: 8px; font-size: 11px; color: #1b1f2499; pointer-events: none; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pad { display: flex; gap: 4px; }
+    .btn { border: 0; border-radius: 8px; padding: 6px 12px; font: 700 12px system-ui; cursor: pointer; background: var(--bezel); color: #f2efe6; box-shadow: 0 2px 0 #000a; }
+    .btn:active { transform: translateY(1px); box-shadow: 0 1px 0 #000a; }
+    .btn.round { width: 34px; padding: 6px 0; border-radius: 50%; }
+    .toggle { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 8px; background: #0003; color: #fff; font-size: 12px; cursor: pointer; user-select: none; }
+    .toggle input { margin: 0; }
+
+    /* ---- the entry ---- */
+    .data { min-height: 0; overflow-y: auto; background: var(--panel); border-radius: 12px; padding: 16px 18px; box-shadow: inset 0 0 0 3px var(--bezel); scrollbar-width: thin; }
+    .head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .head .no { font: 700 14px ui-monospace, monospace; color: var(--muted); }
+    .head h2 { margin: 0; font-size: 24px; line-height: 1.1; }
+    .badge { display: inline-block; padding: 2px 9px; border-radius: 8px; font: 800 10px/1.6 system-ui; letter-spacing: 0.6px; text-transform: uppercase; color: #2b2420; background: var(--c); }
+    .where { margin: 4px 0 0; color: var(--muted); }
+    .strong { margin: 10px 0 0; font-weight: 600; }
+    h3 { margin: 18px 0 8px; font: 800 11px system-ui; letter-spacing: 1.2px; text-transform: uppercase; color: var(--shell-dark); border-bottom: 2px solid var(--line); padding-bottom: 4px; }
+    .stats { display: grid; grid-template-columns: 74px 72px 1fr; gap: 5px 10px; align-items: center; font-size: 13px; }
+    .stats .k { color: var(--muted); }
+    .stats .v { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+    .bar { height: 8px; border-radius: 4px; background: #e2d8c6; overflow: hidden; }
+    .bar i { display: block; height: 100%; border-radius: 4px; background: var(--c, var(--accent)); transition: width 0.35s ease; }
+    .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .fact { padding: 6px 9px; border-radius: 8px; background: #fffaf0; border: 1px solid var(--line); }
+    .fact small { display: block; font-size: 10px; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
+    .fact b { font-size: 13px; }
+    .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; background: var(--c); }
+    .skills { display: flex; flex-direction: column; gap: 6px; }
+    .skill { display: grid; grid-template-columns: 30px 1fr; gap: 2px 10px; padding: 8px 10px; border-radius: 8px; background: #fffaf0; border: 1px solid var(--line); border-left: 4px solid var(--c, #8a8276); }
+    .skill .ic { grid-row: span 2; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--c, #8a8276); color: #fff; font: 800 12px system-ui; }
+    .skill b { font-size: 13px; }
+    .skill span { font-size: 12px; color: var(--muted); }
+    .skill.play { cursor: pointer; transition: transform 0.12s, box-shadow 0.12s; }
+    .skill.play:hover { transform: translateX(2px); box-shadow: 0 2px 8px #0002; }
+    .skill.play b::after { content: ' ▶'; font-size: 10px; color: var(--c); }
+    .skill .kind { float: right; font: 700 9px system-ui; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
+    .loot { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+    .drop { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; background: #fffaf0; border: 1px solid var(--line); font-size: 12px; }
+    .drop img, .drop .ph { width: 28px; height: 28px; flex: none; border-radius: 6px; background: #e2d8c6; }
+    .drop small { display: block; color: var(--muted); font-size: 11px; }
+    .lore { margin: 0; font-style: italic; color: #4a4038; }
+    .seal { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #2b2420; color: #f2c94c; font-size: 12px; }
+
+    @media (max-width: 1100px) {
+      body { overflow: auto; height: auto; }
+      .dex { grid-template-columns: 1fr; height: auto; }
+      .list { max-height: 260px; }
+      .bezel { height: 50vh; flex: none; }
+      .data { overflow: visible; }
+    }
   </style>
 </head>
 <body>
-  <!-- Developers' page, on the dev server only: every hostile creature, as the game draws it. -->
-  <canvas id="view"></canvas>
-  <div id="bar">
-    <b>Emberglade creatures</b>
-    <label><input type="checkbox" id="turn" checked> Turn</label>
-    <label><input type="checkbox" id="walk"> Walk</label>
-    <label><input type="checkbox" id="night"> Night</label>
-    <label><input type="checkbox" id="far"> Game distance</label>
-    <button id="strike">Strike</button>
+  <!-- Developers' page, on the dev server only: every hostile creature, one at a time, as the game
+       draws it, with everything the game knows about it. ?kind=<id> opens on that one, ?angle=<radians>
+       holds it at one angle, ?night starts in the dark and ?far at the game's own camera distance. -->
+  <div class="dex">
+    <aside class="list">
+      <input type="search" id="find" placeholder="Search creatures…" autocomplete="off">
+      <div class="chips" id="chips"></div>
+      <div class="count" id="count"></div>
+      <div class="entries" id="entries"></div>
+    </aside>
+
+    <section class="viewer">
+      <div class="lights"><span class="lens"></span><span class="led r"></span><span class="led y"></span><span class="led g"></span><h1>Bestiary</h1></div>
+      <div class="bezel">
+        <div class="screen" id="screen">
+          <canvas id="view"></canvas>
+          <span class="tag" id="tag"></span>
+          <span class="hint">drag to turn · wheel to zoom</span>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="pad"><button class="btn round" id="prev" title="Previous (←)">◀</button><button class="btn round" id="next" title="Next (→)">▶</button></div>
+        <button class="btn" id="strike">Strike</button>
+        <label class="toggle"><input type="checkbox" id="turn" checked> Turn</label>
+        <label class="toggle"><input type="checkbox" id="walk"> Walk</label>
+        <label class="toggle"><input type="checkbox" id="night"> Night</label>
+        <label class="toggle"><input type="checkbox" id="far"> Game distance</label>
+      </div>
+    </section>
+
+    <article class="data" id="data"></article>
   </div>
-  <div id="grid"></div>
   <script type="module" src="/src/dev/gallery.js"></script>
 </body>
 </html>

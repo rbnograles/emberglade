@@ -28,7 +28,7 @@ import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT, TILES_PER_HELMET } from '../game/law.
 import { bearing } from '../game/quests.js';
 import { PARDON_MIN_LEVEL } from '../game/questlines.js';
 import { ITEMS, ARMOR_SLOTS } from '../game/items.js';
-import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET } from '../game/armour.js';
+import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS, QUEST_SET } from '../game/armour.js';
 import { ARCHETYPES, STRENGTHS, WEAKNESSES, HUNTER_SKILLS, scaleHunterStats, scaleStatsForLevel, rollHunterLoot } from '../game/mercenaries.js';
 import { EXILE_CITY_NAME, inExileSanctuary } from '../world/exile-city.js';
 import { heldGripKind } from '../render/characters.js';
@@ -36,7 +36,7 @@ import { PREVIEW_WIDTH, PREVIEW_HEIGHT, DEFAULT_FIGURE_YAW, renderFigureToCanvas
 import { windowed } from './guild.js';
 import { iconURL } from './icons.js';
 
-const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS].map((s) => [s.id, s]));
+const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s]));
 
 const safeIconURL = (id) => {
   if (!id) return null;
@@ -563,7 +563,7 @@ export function buildPlayerFigureDescriptor(game) {
   const fullSetId = game?.setProgress?.find((s) => s.complete)?.id ?? null;
   const rankArmor = Object.fromEntries(ARMOR_SLOTS.map((slot, i) => {
     const def = ITEMS[slots[i]?.id];
-    return [slot, RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? null];
+    return [slot, RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? QUEST_SET[def?.questSet] ?? null];
   }));
   const titleObj = game?.titles?.displayTitle?.() ?? game?.titles?.strongest?.();
   return {

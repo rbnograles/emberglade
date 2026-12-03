@@ -1,6 +1,7 @@
 import { EXPLORE_CELL } from '../game/game.js';
 import { KEEPER_BY_ID } from '../game/keepers.js';
 import { ITEMS } from '../game/items.js';
+import { teacherById } from '../game/teachers.js';
 import { LORE } from '../game/mythics.js';
 import { BIOMES, placeName } from '../world/biomes.js';
 import { REGION_ORDER, regionBandText, regionOf } from '../world/regions.js';
@@ -1689,6 +1690,12 @@ export class BigMap {
     if (begin) this.marker(begin.x, begin.z, '#78e87c', '✦ City of Beginning', true, true);
     const exile = g.gen?.exileCity;
     if (exile) this.marker(exile.x, exile.z, '#5ce1e6', '★ Great Exile Pardon City of Velaris', true, true);
+    for (const site of g.gen?.hermitages ?? []) {
+      const teacher = teacherById(site.teacherId);
+      if ((g.progress?.level ?? 1) >= (teacher?.minLevel ?? Infinity) || Math.hypot(site.x - p.x, site.z - p.z) <= 60) {
+        this.marker(site.x, site.z, '#d9b45f', `☯ ${teacher?.name ?? 'Path Teacher'} · Hermitage`, true, true);
+      }
+    }
     const home = g.wakeCheckpoint();
     if (home.kind !== 'start') this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind]);
     if (this.filters.sites) {

@@ -207,7 +207,8 @@ export class Progress {
   // The tier below in the same branch has at least one rank learned (tier I needs nothing).
   opened(id) {
     const node = NODE[id];
-    return !!node && this.level >= node.level && (node.tier === 0 || NODES.some((n) => n.branch === node.branch && n.tier === node.tier - 1 && this.has(n.id)));
+    const grandfathered = !!node?.invocationQuest && this.unlockedInvocations.has(id) && this.rank(id) > 0;
+    return !!node && (grandfathered || this.level >= node.level) && (node.tier === 0 || NODES.some((n) => n.branch === node.branch && n.tier === node.tier - 1 && this.has(n.id)));
   }
 
   // Why a node cannot take another rank now, or '' when it can.
@@ -223,7 +224,8 @@ export class Progress {
       return `Unlock via ${node.questPath ?? 'Path of the Unbound Will'}`;
     }
     if (this.rank(id) >= node.ranks) return 'Mastered';
-    if (this.level < node.level) return `Opens at level ${node.level}`;
+    const grandfathered = node.invocationQuest && this.unlockedInvocations.has(id) && this.rank(id) > 0;
+    if (!grandfathered && this.level < node.level) return `Opens at level ${node.level}`;
     if (!this.opened(id)) return 'Learn a skill in the tier below';
     if (this.skillPoints < node.cost) return `Needs ${node.cost} point${node.cost === 1 ? '' : 's'}`;
     return '';

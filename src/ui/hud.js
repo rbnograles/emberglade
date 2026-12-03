@@ -309,6 +309,27 @@ const TOUCH_WORDS = [
 ];
 export const touchWords = (text) => (TOUCH ? TOUCH_WORDS.reduce((s, [from, to]) => s.replace(from, to), text) : text);
 
+// Renders a per-path Gemini visual card for HUD path rows. The card holds the scene prompt
+// as data so it can be swapped for an actual Gemini image URL later, and is styled with the
+// path's accent colour. Returns null when the path has no scene.
+function renderPathVisual(pathId, game) {
+  const scene = game.questlines?.sceneFor?.(pathId) ?? null;
+  if (!scene) return null;
+  const colour = game.questlines?.colourFor?.(pathId) ?? '#a8a29a';
+  const card = document.createElement('div');
+  card.className = 'path-visual';
+  card.dataset.scene = scene;
+  card.title = `Gemini scene: ${scene}`;
+  const swatch = document.createElement('div');
+  swatch.className = 'path-swatch';
+  swatch.style.background = colour;
+  const label = document.createElement('div');
+  label.className = 'path-label';
+  label.textContent = pathId;
+  card.append(swatch, label);
+  return card;
+}
+
 export class Hud {
   constructor(game) {
     this.game = game;
@@ -695,6 +716,11 @@ export class Hud {
           row.classList.toggle('followed', id === followed);
         }
         row.append(from, text, at);
+        // Progression Path rows show a Gemini visual card (scene prompt held as data) before the text
+        if (id?.startsWith('path:')) {
+          const visual = renderPathVisual(id.slice(5), this.game);
+          if (visual) row.prepend(visual);
+        }
         return row;
       });
       // Pin danger alerts and the followed entry (or the first ready/active entry) so collapsed mobile view stays useful

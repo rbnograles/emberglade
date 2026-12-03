@@ -44,7 +44,7 @@ import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { ENHANCEMENTS } from './game/enhance.js';
-import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS } from './game/armour.js';
+import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS, QUEST_SET } from './game/armour.js';
 import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, rayTerrainPoint, nearestBodyToPoint, assistTarget, chestOf, leadAimPoint, staffTarget, ASSIST_RANGE } from './game/archery.js';
 import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
@@ -63,6 +63,7 @@ import { openTrade } from './ui/trade.js';
 import { openGuild, openElder } from './ui/guild.js';
 import { openDungeon } from './ui/dungeon.js';
 import { openBounty, openExilePardon, openVelarisQuest } from './ui/bounty.js';
+import { openTeacher, teacherDialogState } from './ui/teacher.js';
 import { openHesper } from './ui/story.js';
 import { CrumbleCutscene } from './ui/crumble-cutscene.js';
 import { VEHICLES, ENEMY_KINDS } from './game/game.js';
@@ -1424,6 +1425,22 @@ function objectUseVerb(obj) {
 // the Adventurers' Guild; an Elder has a story to tell; Hesper has hers; anyone else trades. One you
 // struck will not talk yet, and whoever does stops what they are doing while the window is open (see frame()).
 function villagerUse(v) {
+  if (v.role === 'teacher') {
+    const state = teacherDialogState(game, v.teacherOf);
+    const label = state.action === 'learn' ? `Learn ${state.step?.title ?? 'Skill'}!`
+      : state.action === 'abandon' ? 'Trial in progress'
+        : state.action === 'finished' ? 'Seek counsel'
+          : `Train with ${v.name}`;
+    return {
+      label,
+      run: () => {
+        game.villagers.talking = v;
+        game.questlines?.note(`teacher:${v.teacherOf}:met`, 1);
+        openTeacher(game, v, () => hud.refresh());
+        hud.refresh();
+      },
+    };
+  }
   if (v.role === 'exile_broker') {
     return {
       label: game.law.bountyLevel > 0 ? `Exile Pardon (${game.law.exileRansom}c)` : 'Exile Broker',
@@ -2588,7 +2605,7 @@ function frame(now) {
   // what is left of this frame's time goes to working out the ground of the chunks to come
   if (travelling && !paused) {
     const spare = quality.target - (performance.now() - now) - 3;
-    if (spare > 1) chunks.warm(p.x, p.z, travelling, Math.min(spare, 6));
+    if (spare > 1) chunks.warm(p.x, p.z, travelling, Math.min(spare, 12));
   }
 }
 
@@ -2764,7 +2781,7 @@ function step(dt) {
     playerModel.setBag(game.armor.slots[back]?.id ?? null);
     playerModel.setRankArmor(Object.fromEntries(ARMOR_SLOTS.map((slot, i) => {
       const def = ITEMS[game.armor.slots[i]?.id];
-      return [slot, RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? null];
+      return [slot, RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? QUEST_SET[def?.questSet] ?? null];
     })));
     const full = game.setProgress.find((s) => s.complete)?.id ?? null;
     playerModel.setAura(full);

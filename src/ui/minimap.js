@@ -1,4 +1,5 @@
 import { BIOMES, SHORE, WATER_COLORS, roofColour, bandOf, WATER_BAND_COLORS } from '../world/biomes.js';
+import { teacherById } from '../game/teachers.js';
 
 const SIZE = 132; // canvas pixels
 const CELLS = 44; // tiles sampled across
@@ -120,6 +121,10 @@ export class Minimap {
       if (camp) this.marker(camp.x, camp.z, '#e8a24a'); // on the map, or pinned at the rim when far off
       const exile = g.gen?.exileCity;
       if (exile && (g.law?.bountyLevel > 0 || Math.hypot(exile.x - p.x, exile.z - p.z) < 120)) this.pin(exile.x, exile.z, '#5ce1e6');
+      for (const site of g.gen?.hermitages ?? []) {
+        const teacher = teacherById(site.teacherId);
+        if ((g.progress?.level ?? 1) >= (teacher?.minLevel ?? Infinity) || Math.hypot(site.x - p.x, site.z - p.z) <= 60) this.pin(site.x, site.z, '#d9b45f');
+      }
       for (const q of g.quests.list) if (q.x !== undefined) this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', true); // shown at the rim when far off
       if (g.guide?.mark) this.marker(g.guide.mark.x, g.guide.mark.z, g.guide.mark.color); // the job being followed: on the map or at its rim
       for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b');

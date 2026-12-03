@@ -452,6 +452,7 @@ export class Journal {
           });
           text.append(claim);
         }
+        if (row.returnToTeacher) text.append(el('p', 'strong', '☯ Return to Master Kaien to learn this skill.'));
         if (!row.clueGated) {
           const pin = el('button', 'chip' + (row.pinned ? ' on' : ''), row.pinned ? '◆ Tracking on HUD' : 'Track on HUD');
           pin.addEventListener('click', () => {

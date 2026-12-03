@@ -143,14 +143,17 @@ describe('invocation questline skills and Elemental & Space branch', () => {
   });
 
   it('gates Invocations behind Path of the Unbound Will questline and unlocks Rank 1 free on claim', () => {
-    const g = newGame(60);
+    const g = newGame(100);
     expect(g.progress.blocker('observation_haki')).toMatch(/Unbound Will/);
     expect(g.learnSkill('armament_haki')).toBe(false);
 
-    // Complete Step 1 via Path of the Unbound Will questline (defeat 15 enemies) and verify claim unlocks observation_haki
-    for (let i = 0; i < 15; i++) g.questlines.slain({ kind: 'gloomling' });
+    // Meet Kaien, complete his first authored trial, and learn at the teacher rather than claiming in Journal.
+    g.questlines.note('teacher:invocations:met', 1);
+    expect(g.trials.accept('invocations')).toBe(true);
+    for (let i = 0; i < 30; i++) g.trials.strikeResolved('invocations', { sourceId: 'kaien_student', strikeId: `magic-test:${i}`, hit: i < 5 });
     expect(g.questlines.ready('invocations')).toBe(true);
-    expect(g.questlines.claim('invocations')).toBe(true);
+    expect(g.questlines.claim('invocations')).toBe(false);
+    expect(g.questlines.learnFromTeacher('invocations', 'teacher_unbound')).toBe(true);
     expect(g.progress.has('observation_haki')).toBe(true);
 
     g.progress.setUnlockedInvocations(INVOCATIONS.map((n) => n.id));

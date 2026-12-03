@@ -23,6 +23,7 @@ import { NODE } from './skilltree.js';
 import { ITEMS } from './items.js';
 import { OUTFIT_LIST } from './outfits.js';
 import { TITLES, checkTitleUnlocks } from './titles.js';
+import { teacherById, teacherForPath as teacherDefinitionForPath } from './teachers.js';
 
 const COPPER_GEAR = ['copper_axe', 'copper_pickaxe', 'copper_sword', 'copper_helmet', 'copper_chestplate', 'copper_boots'];
 const IRON_GEAR = ['iron_axe', 'iron_pickaxe', 'iron_sword', 'iron_helmet', 'iron_chestplate', 'iron_boots', 'iron_bar'];
@@ -71,53 +72,68 @@ export const QUESTLINES = Object.freeze([
     name: 'Path of the Forge',
     colour: '#f29f4b',
     summary: 'Master smithing, craft overpowered Relic Tools, and forge Mythic Apex weapons.',
+    teacher: 'teacher_forge',
+    minLevel: 20,
+    scene: 'Mistress Orelda Emberforge, the Forge-Mother, a retired armory master with a smith apron standing before a glowing forge and anvil on a cliff-top autumn pine island, sparks flying, copper and iron weapons on racks, warm ember lighting, cinematic RPG concept art, atmospheric island dojo',
     steps: [
       {
         id: 'forge_1',
         title: 'Copper Foundations',
-        text: 'Craft any 2 copper tools, weapons, or armor pieces',
-        target: 2,
-        measure: (g) => Math.min(2, countOwnedItems(g, COPPER_GEAR)),
+        text: 'Resolve ten marked strikes from the Forge-Mother\'s apprentice, taking no more than three hits',
+        minLevel: 20,
+        target: 1,
+        measure: (g) => (g.trials?.won('forge') ? 1 : 0),
+        trial: { kind: 'spar', strikes: 10, foe: { id: 'forge_apprentice', name: 'Forge Apprentice', level: 'player' }, rules: { maxHits: 3 } },
         reward: { xpLevels: 1.5, coins: 40, statPoints: 3 },
       },
       {
         id: 'forge_2',
         title: 'Iron Resolve',
-        text: 'Smelt iron or craft an iron tool, weapon, or armor piece',
+        text: 'Hold the forge yard through three escalating waves without restoring health',
+        minLevel: 35,
         target: 1,
-        measure: (g, c) => hasAnyItem(g, IRON_GEAR, c, 'craft:iron'),
+        measure: (g) => (g.trials?.won('forge') ? 1 : 0),
+        trial: { kind: 'waves', waves: 3, rules: { noHeal: true } },
         reward: { xpLevels: 2, coins: 100, skillPoints: 2 },
       },
       {
         id: 'forge_3',
         title: 'Tempered Edge',
-        text: 'Enhance a weapon/tool at the workbench or forge silver, gold, or arcane gear',
+        text: 'Craft a Vein-Breaker Pickaxe at the workbench since accepting the lesson',
+        minLevel: 60,
         target: 1,
-        measure: (g, c) => ((c.enhance ?? 0) > 0 || hasAnyItem(g, MID_GEAR, c) ? 1 : 0),
+        measure: (g) => (g.trials?.won('forge') ? 1 : 0),
+        trial: { kind: 'craft', item: 'vein_breaker', count: 1, rules: {} },
         reward: { xpLevels: 2.5, coins: 250, statPoints: 5, art: 'quest_forge_overclock' },
       },
       {
         id: 'forge_4',
         title: 'Relic Craftsman',
-        text: 'Craft any Relic Tool (Vein-Breaker Pickaxe, World-Feller Axe, or Harvester Scythe)',
+        text: 'Defeat the Forge-Mother\'s echo, harmable only after evading its marked strike',
+        minLevel: 120,
         target: 1,
-        measure: (g, c) => hasAnyItem(g, RELIC_TOOLS, c, 'craft:relic_tool'),
+        measure: (g) => (g.trials?.won('forge') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'forge_echo', name: 'Smith Echo', level: 300, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
         reward: { xpLevels: 3, coins: 650, statPoints: 6, skillPoints: 3 },
       },
       {
         id: 'forge_5',
         title: 'Deep Core Alloys',
-        text: 'Craft diamond, starmetal, or giant-slaying gear',
+        text: 'Slay a Rare creature in Lv 120+ lands without falling below 40% health',
+        minLevel: 250,
         target: 1,
-        measure: (g, c) => hasAnyItem(g, HIGH_GEAR, c, 'craft:high_gear'),
+        measure: (g) => (g.trials?.won('forge') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'rare', regionMin: 120, rules: { minHp: 0.4 } },
         reward: { xpLevels: 3.5, coins: 1600, statPoints: 8, skillPoints: 4 },
       },
       {
         id: 'forge_6',
         title: 'Mythic Forgemaster',
-        text: 'Forge any Mythic Apex weapon (Dawnbreaker, Astral Weaver, Starfall Bow, or Titan-Crusher)',
+        text: 'Craft the Dawnbreaker greatsword at the workbench since accepting the lesson',
+        minLevel: 600,
         target: 1,
-        measure: (g, c) => hasAnyItem(g, MYTHIC_WEAPONS, c, 'craft:mythic_weapon'),
+        measure: (g) => (g.trials?.won('forge') ? 1 : 0),
+        trial: { kind: 'craft', item: 'dawnbreaker_blade', count: 1, rules: {} },
         reward: { xpLevels: 5, coins: 5000, statPoints: 15, skillPoints: 6, art: 'quest_masterwork_resonance' },
       },
     ],
@@ -127,53 +143,68 @@ export const QUESTLINES = Object.freeze([
     name: 'Path of the Beast Hunter',
     colour: '#e05a4f',
     summary: 'Hunt stronger creatures across each region to grow strong enough for the Twelve.',
+    teacher: 'teacher_hunter',
+    minLevel: 60,
+    scene: 'Warden Thorne Greystalk, the Beast Warden, a veteran monster hunter with a ranger cloak and bow on a misty pine mountain island, tracking great beasts, rugged terrain, hunting trophies, cinematic RPG concept art, atmospheric woodland',
     steps: [
       {
         id: 'hunter_1',
         title: 'First Blood',
-        text: 'Defeat 5 hostile creatures',
-        target: 5,
-        measure: (g, c) => Math.max(c['slay:any'] ?? 0, Object.values(g.journal?.slain ?? {}).reduce((a, b) => a + b, 0)),
+        text: 'Resolve five marked strikes from the Beast Warden\'s hound, taking no more than two hits',
+        minLevel: 60,
+        target: 1,
+        measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
+        trial: { kind: 'spar', strikes: 5, foe: { id: 'hunter_hound', name: 'Warden\'s Hound', level: 'player' }, rules: { maxHits: 2 } },
         reward: { xpLevels: 1.5, coins: 35, statPoints: 3 },
       },
       {
         id: 'hunter_2',
         title: 'Big Game',
-        text: 'Defeat 2 Rare-tier or stronger creatures',
-        target: 2,
-        measure: (g, c) => c['slay:rare'] ?? 0,
+        text: 'Survive two waves of prowling beasts in the hunting grounds without healing',
+        minLevel: 75,
+        target: 1,
+        measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
+        trial: { kind: 'waves', waves: 2, rules: { noHeal: true } },
         reward: { xpLevels: 2, coins: 110, skillPoints: 2 },
       },
       {
         id: 'hunter_3',
         title: 'Region Challenger',
-        text: 'Defeat a Unique-tier or stronger creature (such as a Thornback Boar or Glasswalker)',
+        text: 'Slay a Unique creature in Lv 90+ lands without falling below 35% health',
+        minLevel: 90,
         target: 1,
-        measure: (g, c) => c['slay:unique'] ?? 0,
+        measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'unique', regionMin: 90, rules: { minHp: 0.35 } },
         reward: { xpLevels: 2.5, coins: 300, statPoints: 5, art: 'quest_hunters_momentum' },
       },
       {
         id: 'hunter_4',
         title: 'Legend Slayer',
-        text: 'Defeat 3 Legendary-tier or stronger creatures across the regions',
-        target: 3,
-        measure: (g, c) => c['slay:legendary'] ?? 0,
+        text: 'Defeat the Beast Warden\'s echo, harmable only for 1.2 seconds after evading its marked strike',
+        minLevel: 160,
+        target: 1,
+        measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'hunter_echo', name: 'Beast Echo', level: 400, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
         reward: { xpLevels: 3.5, coins: 1000, statPoints: 10, skillPoints: 4 },
       },
       {
         id: 'hunter_5',
         title: 'Breaker of Seals',
-        text: 'Claim 4 Seals from the Twelve Mythical Guardians',
-        target: 4,
-        measure: (g) => g.twelve?.taken?.length ?? 0,
+        text: 'Slay a Legendary creature in Lv 250+ lands without falling below 30% health',
+        minLevel: 350,
+        target: 1,
+        measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'legendary', regionMin: 250, rules: { minHp: 0.3 } },
         reward: { xpLevels: 4, coins: 3000, statPoints: 12, art: 'quest_world_cleaver' },
       },
       {
         id: 'hunter_6',
         title: 'Apex Predator',
-        text: 'Claim 8 Seals of the Twelve or slay an Abomination',
+        text: 'Slay an Abomination in Lv 400+ lands without falling below 25% health',
+        minLevel: 600,
         target: 1,
-        measure: (g, c) => ((g.twelve?.taken?.length ?? 0) >= 8 || (c['slay:abomination'] ?? 0) >= 1 ? 1 : 0),
+        measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'abomination', regionMin: 400, rules: { minHp: 0.25 } },
         reward: { xpLevels: 6, coins: 8000, statPoints: 20, skillPoints: 8 },
       },
     ],
@@ -183,53 +214,68 @@ export const QUESTLINES = Object.freeze([
     name: 'Path of the Hearths',
     colour: '#66c978',
     summary: 'Explore the 12 regions, restore ancient Keeper hearths, and harness elemental storms.',
+    teacher: 'teacher_hearths',
+    minLevel: 100,
+    scene: 'Keeper Elowen Mossmantle, the Hearth-Keeper, an ancient keeper with keeper robes standing beside a restored Keeper hearth with elemental flame on a meadow blossom island, nature spirits, soft glowing light, twelve regions backdrop, cinematic RPG concept art, atmospheric nature',
     steps: [
       {
         id: 'hearths_1',
         title: 'Chart the Wilds',
-        text: 'Explore 3 distinct regions',
-        target: 3,
-        measure: (g) => g.journal?.places?.size ?? 0,
+        text: 'Resolve six marked strikes from the Hearth-Keeper\'s initiate, taking no more than two hits',
+        minLevel: 100,
+        target: 1,
+        measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
+        trial: { kind: 'spar', strikes: 6, foe: { id: 'hearth_initiate', name: 'Hearth Initiate', level: 'player' }, rules: { maxHits: 2 } },
         reward: { xpLevels: 1.5, coins: 60, statPoints: 3 },
       },
       {
         id: 'hearths_2',
         title: 'First Rekindling',
-        text: 'Restore 1 Keeper hearth',
+        text: 'Survive two waves of ash-walkers at a Keeper hearth without healing',
+        minLevel: 150,
         target: 1,
-        measure: (g) => Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0),
+        measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
+        trial: { kind: 'waves', waves: 2, rules: { noHeal: true } },
         reward: { xpLevels: 2, coins: 150, skillPoints: 2 },
       },
       {
         id: 'hearths_3',
         title: 'Flame Bearer',
-        text: 'Restore 3 Keeper hearths',
-        target: 3,
-        measure: (g) => Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0),
+        text: 'Slay a Rare creature in Lv 150+ lands without falling below 40% health',
+        minLevel: 220,
+        target: 1,
+        measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'rare', regionMin: 150, rules: { minHp: 0.4 } },
         reward: { xpLevels: 3, coins: 400, statPoints: 6, art: 'quest_hearthfire_aura' },
       },
       {
         id: 'hearths_4',
         title: 'World Walker',
-        text: 'Explore 7 distinct regions',
-        target: 7,
-        measure: (g) => g.journal?.places?.size ?? 0,
+        text: 'Defeat the Hearth-Keeper\'s echo, harmable only for 1.2 seconds after evading its marked strike',
+        minLevel: 300,
+        target: 1,
+        measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'hearth_echo', name: 'Keeper Echo', level: 450, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
         reward: { xpLevels: 3.5, coins: 1200, statPoints: 8, skillPoints: 4 },
       },
       {
         id: 'hearths_5',
         title: 'Keeper of the Glade',
-        text: 'Restore 6 Keeper hearths',
-        target: 6,
-        measure: (g) => Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0),
+        text: 'Slay a Legendary creature in Lv 300+ lands without falling below 30% health',
+        minLevel: 450,
+        target: 1,
+        measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'legendary', regionMin: 300, rules: { minHp: 0.3 } },
         reward: { xpLevels: 4, coins: 3000, statPoints: 10, art: 'quest_tempest_barrage' },
       },
       {
         id: 'hearths_6',
         title: 'Twelve Hearths Lit',
-        text: 'Restore all 12 Keeper hearths',
-        target: 12,
-        measure: (g) => Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0),
+        text: 'Duel the Keeper Avatar without healing until it yields at 1 HP',
+        minLevel: 800,
+        target: 1,
+        measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'hearth_avatar', name: 'Keeper Avatar', level: 800, bossTier: 'mythical', yieldsAt: 0.01 }, rules: { noHeal: true } },
         reward: { xpLevels: 6, coins: 10000, statPoints: 20, skillPoints: 8 },
       },
     ],
@@ -239,56 +285,68 @@ export const QUESTLINES = Object.freeze([
     name: 'Path of the Arcanist',
     colour: '#a87dff',
     summary: 'Develop your skills, master spellcraft, and unlock devastating Arcane Relic Arts.',
+    teacher: 'teacher_arcanist',
+    minLevel: 96,
+    scene: 'Archmage Veylin Starweave, the Arcane Master, a former court evoker with archmage robes channeling starlight and floating runes on a blossom autumn island, magic staff, spellcraft effects, mystical arcane lighting, cinematic RPG concept art, atmospheric',
     steps: [
       {
         id: 'arcanist_1',
         title: 'First Spark',
-        text: 'Learn 3 skills in the Character Sheet (K)',
-        target: 3,
-        measure: (g) => g.progress?.ranks?.size ?? 0,
+        text: 'Resolve six marked strikes from the Arcane Master\'s apprentice, taking no more than three hits',
+        minLevel: 96,
+        target: 1,
+        measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
+        trial: { kind: 'spar', strikes: 6, foe: { id: 'arcane_apprentice', name: 'Arcane Apprentice', level: 'player' }, rules: { maxHits: 3 } },
         reward: { xpLevels: 1.5, coins: 60, skillPoints: 2 },
       },
       {
         id: 'arcanist_2',
         title: 'Channeler',
-        text: 'Craft any magic staff or reach Level 25',
+        text: 'Survive three waves of spell-touched constructs at the arcane yard without healing',
+        minLevel: 120,
         target: 1,
-        measure: (g, c) => ((g.progress?.level ?? 1) >= 25 || hasAnyItem(g, ARCANE_ITEMS, c) ? 1 : 0),
+        measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
+        trial: { kind: 'waves', waves: 3, rules: { noHeal: true } },
         reward: { xpLevels: 2, coins: 160, statPoints: 4, skillPoints: 2 },
       },
       {
         id: 'arcanist_3',
         title: 'Awakened Power',
-        text: 'Reach Level 60 and learn at least 1 active skill',
+        text: 'Inscribe a Runed Vellum at the workbench since accepting the lesson',
+        minLevel: 180,
         target: 1,
-        measure: (g) => {
-          const hasActive = [...(g.progress?.ranks?.keys() ?? [])].some((id) => NODE[id]?.active);
-          return (g.progress?.level ?? 1) >= 60 && hasActive ? 1 : 0;
-        },
+        measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
+        trial: { kind: 'craft', item: 'rune_vellum', count: 1, rules: {} },
         reward: { xpLevels: 3, coins: 500, statPoints: 6, art: 'quest_arcane_overdrive' },
       },
       {
         id: 'arcanist_4',
         title: 'High Magus',
-        text: 'Reach Level 180',
-        target: 180,
-        measure: (g) => g.progress?.level ?? 1,
+        text: 'Defeat the Arcane Master\'s echo, harmable only for 1.2 seconds after evading its marked strike',
+        minLevel: 250,
+        target: 1,
+        measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'arcane_echo', name: 'Arcane Echo', level: 500, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
         reward: { xpLevels: 3.5, coins: 1500, statPoints: 8, skillPoints: 5 },
       },
       {
         id: 'arcanist_5',
         title: 'Starcaller',
-        text: 'Reach Level 400',
-        target: 400,
-        measure: (g) => g.progress?.level ?? 1,
+        text: 'Slay a Legendary creature in Lv 250+ lands without falling below 30% health',
+        minLevel: 400,
+        target: 1,
+        measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'legendary', regionMin: 250, rules: { minHp: 0.3 } },
         reward: { xpLevels: 4.5, coins: 4000, statPoints: 12, art: 'quest_astral_nova' },
       },
       {
         id: 'arcanist_6',
         title: 'Transcendent Mind',
-        text: 'Reach Level 700',
-        target: 700,
-        measure: (g) => g.progress?.level ?? 1,
+        text: 'Duel the Archmage Avatar without healing until it yields at 1 HP',
+        minLevel: 700,
+        target: 1,
+        measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'arcane_avatar', name: 'Archmage Avatar', level: 750, bossTier: 'mythical', yieldsAt: 0.01 }, rules: { noHeal: true } },
         reward: { xpLevels: 6, coins: 10000, statPoints: 18, skillPoints: 10 },
       },
     ],
@@ -298,56 +356,68 @@ export const QUESTLINES = Object.freeze([
     name: 'Path of the Vanguard',
     colour: '#56b4e9',
     summary: 'Aid settlements, complete Elder chains, and climb the Adventurers\' Guild ranks.',
+    teacher: 'teacher_vanguard',
+    minLevel: 161,
+    scene: 'Commander Rael Ironward, the Vanguard Captain, a retired Adventurers\' Guild officer with an officer coat and warband command banner on a rugged mountain canyon island, settlements and Elder chains in the distance, authoritative presence, cinematic RPG concept art, atmospheric highland',
     steps: [
       {
         id: 'vanguard_1',
         title: 'Helping Hand',
-        text: 'Complete 2 Villager jobs or Guild quests',
-        target: 2,
-        measure: (g, c) => Math.max(c['jobs:done'] ?? 0, (g.quests?.total ?? 0) + (g.guild?.done ?? 0)),
+        text: 'Resolve six marked strikes from the Vanguard Captain\'s recruit, taking no more than three hits',
+        minLevel: 161,
+        target: 1,
+        measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
+        trial: { kind: 'spar', strikes: 6, foe: { id: 'vanguard_recruit', name: 'Vanguard Recruit', level: 'player' }, rules: { maxHits: 3 } },
         reward: { xpLevels: 1.5, coins: 50, statPoints: 3 },
       },
       {
         id: 'vanguard_2',
         title: 'Guild Initiate',
-        text: 'Earn promotion to Guild Rank E',
+        text: 'Survive two waves of border raiders at the garrison yard without healing',
+        minLevel: 180,
         target: 1,
-        measure: (g) => (rankIndex(g.guild?.rank ?? 'F') >= rankIndex('E') ? 1 : 0),
+        measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
+        trial: { kind: 'waves', waves: 2, rules: { noHeal: true } },
         reward: { xpLevels: 2, coins: 150, skillPoints: 2 },
       },
       {
         id: 'vanguard_3',
         title: 'Seasoned Adventurer',
-        text: 'Complete an Elder story chain or reach Guild Rank D',
+        text: 'Defeat the Vanguard Captain\'s duelist, harmable only for 1.2 seconds after evading its marked strike',
+        minLevel: 220,
         target: 1,
-        measure: (g) => {
-          const chains = Object.values(g.quests?.chains ?? {}).reduce((a, b) => a + b, 0);
-          return chains >= 1 || rankIndex(g.guild?.rank ?? 'F') >= rankIndex('D') ? 1 : 0;
-        },
+        measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'vanguard_duelist', name: 'Vanguard Duelist', level: 350, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
         reward: { xpLevels: 3, coins: 450, statPoints: 6, skillPoints: 2 },
       },
       {
         id: 'vanguard_4',
         title: 'Vanguard Captain',
-        text: 'Reach Guild Rank B',
+        text: 'Slay a Rare creature in Lv 160+ lands without falling below 40% health',
+        minLevel: 300,
         target: 1,
-        measure: (g) => (rankIndex(g.guild?.rank ?? 'F') >= rankIndex('B') ? 1 : 0),
+        measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'rare', regionMin: 160, rules: { minHp: 0.4 } },
         reward: { xpLevels: 3.5, coins: 1500, statPoints: 10, art: 'quest_vanguard_warcry' },
       },
       {
         id: 'vanguard_5',
         title: 'Paragon of the Realm',
-        text: 'Reach Guild Rank S',
+        text: 'Defeat the Vanguard Captain, harmable only for 1.2 seconds after evading its marked strike',
+        minLevel: 400,
         target: 1,
-        measure: (g) => (rankIndex(g.guild?.rank ?? 'F') >= rankIndex('S') ? 1 : 0),
+        measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'vanguard_captain', name: 'Vanguard Captain', level: 500, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
         reward: { xpLevels: 4.5, coins: 5000, statPoints: 14, skillPoints: 5 },
       },
       {
         id: 'vanguard_6',
         title: 'Exalted Champion',
-        text: 'Reach Guild Rank SS',
+        text: 'Duel the Commander Avatar without healing until it yields at 1 HP',
+        minLevel: 600,
         target: 1,
-        measure: (g) => (rankIndex(g.guild?.rank ?? 'F') >= rankIndex('SS') ? 1 : 0),
+        measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'commander_avatar', name: 'Commander Avatar', level: 650, bossTier: 'mythical', yieldsAt: 0.01 }, rules: { noHeal: true } },
         reward: { xpLevels: 6, coins: 15000, statPoints: 20, skillPoints: 8 },
       },
     ],
@@ -369,72 +439,68 @@ export const QUESTLINES = Object.freeze([
     name: 'Path of the Sovereign & Hero',
     colour: '#f2c94c',
     summary: 'Rise from wanderer to Hero and King — command Mercenaries, Adventurers, and NPCs to save Emberglade.',
+    teacher: 'teacher_sovereign',
+    minLevel: 250,
+    scene: 'Ex-Marshal Caelen Highwall, the Retired Marshal, a former realm marshal with a marshal uniform and Hero and King titles on a desert canyon fortress island, commanding a retinue, royal authority banners, cinematic RPG concept art, atmospheric fortress',
     steps: [
       {
         id: 'sovereign_1',
         title: 'Heeding the Call',
-        text: 'Complete Hesper\'s Prologue or speak with a Village Elder or Guild Master',
+        text: 'Resolve six marked strikes from the Retired Marshal\'s recruit, taking no more than three hits',
+        minLevel: 250,
         target: 1,
-        measure: (g, c) => (g.story?.done || (c['talk:elder'] ?? 0) > 0 || (c['talk:guildmaster'] ?? 0) > 0 ? 1 : 0),
+        measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
+        trial: { kind: 'spar', strikes: 6, foe: { id: 'marshal_recruit', name: 'Marshal Recruit', level: 'player' }, rules: { maxHits: 3 } },
         reward: { xpLevels: 1.5, coins: 80, statPoints: 3, title: 'title_adventurer' },
       },
       {
         id: 'sovereign_2',
         title: 'Trial of the Hero',
-        text: 'Reach Guild Rank E, defeat 10 hostile creatures, or defeat 1 Mercenary to earn the Hero title',
+        text: 'Survive two waves of border raiders at the marshal yard without healing',
+        minLevel: 300,
         target: 1,
-        measure: (g, c) => {
-          const kills = Math.max(c['slay:any'] ?? 0, Object.values(g.journal?.slain ?? {}).reduce((a, b) => a + b, 0));
-          return rankIndex(g.guild?.rank ?? 'F') >= rankIndex('E') || kills >= 10 || (g.mercenaries?.kills ?? 0) >= 1 ? 1 : 0;
-        },
+        measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
+        trial: { kind: 'waves', waves: 2, rules: { noHeal: true } },
         reward: { xpLevels: 2.5, coins: 250, statPoints: 4, skillPoints: 2, title: 'title_hero' },
       },
       {
         id: 'sovereign_3',
         title: 'Banner of the Warband',
-        text: 'As Hero, recruit a Mercenary or Adventurer and issue a Warband command (Follow, Guard, or Attack)',
-        target: 2,
-        measure: (g, c) => {
-          const recruited = (g.command?.stats?.alliesRecruited ?? 0) > 0 || (c['command:recruit_ally'] ?? 0) > 0 ? 1 : 0;
-          const ordered = (g.command?.stats?.allyCommands ?? 0) > 0 || (c['command:ally_order'] ?? 0) > 0 ? 1 : 0;
-          return recruited + ordered;
-        },
+        text: 'Defeat the Retired Marshal\'s duelist, harmable only for 1.2 seconds after evading its marked strike',
+        minLevel: 350,
+        target: 1,
+        measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'marshal_duelist', name: 'Marshal Duelist', level: 450, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
         reward: { xpLevels: 3, coins: 500, statPoints: 6, title: 'title_commander' },
       },
       {
         id: 'sovereign_4',
         title: 'Claim to the Crown',
-        text: 'Restore 2 Keeper hearths or complete 5 Villager/Guild quests to earn the King title',
+        text: 'Slay a Rare creature in Lv 200+ lands without falling below 40% health',
+        minLevel: 400,
         target: 1,
-        measure: (g, c) => {
-          const restored = Math.max(g.encounters?.restored?.size ?? 0, g.gen?.restored?.size ?? 0);
-          const jobs = Math.max(c['jobs:done'] ?? 0, (g.quests?.total ?? 0) + (g.guild?.done ?? 0));
-          return restored >= 2 || jobs >= 5 ? 1 : 0;
-        },
+        measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'rare', regionMin: 200, rules: { minHp: 0.4 } },
         reward: { xpLevels: 3.5, coins: 1000, statPoints: 8, skillPoints: 3, title: 'title_king' },
       },
       {
         id: 'sovereign_5',
         title: 'Decree of the King',
-        text: 'As King, recruit or rally an NPC into your Royal Retinue and issue a Royal Decree',
-        target: 2,
-        measure: (g, c) => {
-          const recruited = (g.command?.stats?.npcsRecruited ?? 0) > 0 || (c['command:recruit_npc'] ?? 0) > 0 ? 1 : 0;
-          const ordered = (g.command?.stats?.npcCommands ?? 0) > 0 || (c['command:npc_order'] ?? 0) > 0 ? 1 : 0;
-          return recruited + ordered;
-        },
+        text: 'Defeat the Retired Marshal, harmable only for 1.2 seconds after evading its marked strike',
+        minLevel: 500,
+        target: 1,
+        measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'marshal_captain', name: 'Marshal Captain', level: 550, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
         reward: { xpLevels: 4, coins: 2500, statPoints: 10, title: 'title_protector' },
       },
       {
         id: 'sovereign_6',
         title: 'Unite the Realm',
-        text: 'Claim 4 Seals of the Twelve or reach Guild Rank A while holding both Hero and King titles',
+        text: 'Duel the Realm Avatar without healing until it yields at 1 HP',
+        minLevel: 700,
         target: 1,
-        measure: (g) => {
-          const hasBoth = !!(g.titles?.has?.('title_hero') && g.titles?.has?.('title_king'));
-          const power = (g.twelve?.taken?.length ?? 0) >= 4 || rankIndex(g.guild?.rank ?? 'F') >= rankIndex('A');
-          return hasBoth && power ? 1 : 0;
-        },
+        measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'realm_avatar', name: 'Realm Avatar', level: 720, bossTier: 'mythical', yieldsAt: 0.01 }, rules: { noHeal: true } },
         reward: { xpLevels: 6, coins: 10000, statPoints: 20, skillPoints: 8, title: 'title_world_saver' },
       },
     ],
@@ -455,53 +521,68 @@ export const QUESTLINES = Object.freeze([
     name: 'Path of the Loom & Rune',
     colour: '#d98be0',
     summary: 'Spin rare silks, claim elemental essences, inscribe runes, and weave Mythic clothing.',
+    teacher: 'teacher_artisan',
+    minLevel: 36,
+    scene: 'Matriarch Sable Threadweaver, the Loom-Mistress, a master weaver and runescribe with silk robes weaving sunweave cloth and runic embroidery on a blossom meadow island, elemental essences floating, delicate magical threads, cinematic RPG concept art, atmospheric atelier',
     steps: [
       {
         id: 'artisan_1',
         title: 'First Stitch',
-        text: 'Gather Moonwoven Silk or craft any clothing outfit',
+        text: 'Resolve six marked strikes from the Loom-Mistress\'s apprentice, taking no more than three hits',
+        minLevel: 36,
         target: 1,
-        measure: (g, c) => hasAnyItem(g, ['silk_thread', ...ALL_OUTFITS], c, 'craft:outfit'),
+        measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
+        trial: { kind: 'spar', strikes: 6, foe: { id: 'loom_apprentice', name: 'Loom Apprentice', level: 'player' }, rules: { maxHits: 3 } },
         reward: { xpLevels: 1.5, coins: 60, statPoints: 2, items: [['silk_thread', 3], ['rune_vellum', 1]] },
       },
       {
         id: 'artisan_2',
         title: 'Elemental Threads',
-        text: 'Obtain any elemental essence (Tideheart, Cinder Core, Permafrost Core, or Tempest Plume)',
+        text: 'Survive two waves of thread-spirits at the loom yard without healing',
+        minLevel: 55,
         target: 1,
-        measure: (g, c) => hasAnyItem(g, ESSENCE_ITEMS, c),
+        measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
+        trial: { kind: 'waves', waves: 2, rules: { noHeal: true } },
         reward: { xpLevels: 2, coins: 160, skillPoints: 2, items: [['sunweave_cloth', 2]] },
       },
       {
         id: 'artisan_3',
         title: 'Rune & Needle',
-        text: 'Apply an enchantment to any gear/clothing or craft a Sunweave Bolt',
+        text: 'Weave a Sunweave Bolt at the workbench since accepting the lesson',
+        minLevel: 80,
         target: 1,
-        measure: (g, c) => ((c.enhance ?? 0) > 0 || hasAnyItem(g, ['sunweave_cloth'], c) ? 1 : 0),
+        measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
+        trial: { kind: 'craft', item: 'sunweave_cloth', count: 1, rules: {} },
         reward: { xpLevels: 2.5, coins: 350, statPoints: 4, items: [['rune_vellum', 2], ['tide_pearl', 1], ['ember_heart', 1]] },
       },
       {
         id: 'artisan_4',
         title: 'Master Weaver',
-        text: 'Craft any Rare or higher outfit (Frostwarden, Duneveil, Wildwood, Ironroot, or greater)',
+        text: 'Defeat the Loom-Mistress\'s echo, harmable only for 1.2 seconds after evading its marked strike',
+        minLevel: 150,
         target: 1,
-        measure: (g, c) => hasAnyItem(g, RARE_PLUS_OUTFITS, c),
+        measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'loom_echo', name: 'Weave Echo', level: 400, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
         reward: { xpLevels: 3.5, coins: 1000, statPoints: 6, skillPoints: 3, items: [['astral_thread', 2], ['gale_feather', 2]] },
       },
       {
         id: 'artisan_5',
         title: 'Relic Enchanter',
-        text: 'Apply 2 enchantments or clear a Dungeon for Starlight Thread',
+        text: 'Inscribe two Runed Vellum scrolls at the workbench since accepting the lesson',
+        minLevel: 300,
         target: 1,
-        measure: (g, c) => ((c.enhance ?? 0) >= 2 || Object.values(g.dungeons?.clears ?? {}).some((n) => n > 0) ? 1 : 0),
+        measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
+        trial: { kind: 'craft', item: 'rune_vellum', count: 2, rules: {} },
         reward: { xpLevels: 4.5, coins: 3000, statPoints: 10, skillPoints: 4, items: [['astral_thread', 3], ['rune_vellum', 3]] },
       },
       {
         id: 'artisan_6',
         title: 'Sovereign Regalia',
-        text: 'Craft any Legendary or Mythic outfit (Sunkeeper, Nightbloom, Worldheart, or Skyfire)',
+        text: 'Weave the Sunkeeper Vestments at the workbench since accepting the lesson',
+        minLevel: 650,
         target: 1,
-        measure: (g, c) => hasAnyItem(g, LEGENDARY_PLUS_OUTFITS, c),
+        measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
+        trial: { kind: 'craft', item: 'sunkeeper_vestments', count: 1, rules: {} },
         reward: { xpLevels: 6, coins: 10000, statPoints: 18, skillPoints: 8, items: [['mythic_relic', 1], ['astral_thread', 4]] },
       },
     ],
@@ -592,58 +673,70 @@ export const QUESTLINES = Object.freeze([
     id: 'invocations',
     name: 'Path of the Unbound Will',
     colour: '#ff4d6d',
-    summary: 'Awaken Haki and sovereign anime Invocation arts through combat trials and willpower.',
+    summary: 'Learn Haki and sovereign Invocation arts through Master Kaien’s escalating trials.',
+    teacher: 'teacher_unbound',
+    minLevel: 100,
+    scene: 'Master Kaien Arashi, the Unbound Blade, a retired sword hero with wanderer robes standing in a cliff-top dojo sparring ring on an autumn pine island, wooden training posts and dummies, mystical Haki aura, cinematic RPG concept art, atmospheric dojo',
     steps: [
       {
         id: 'invocations_1',
-        title: 'Sense the Unseen',
-        text: 'Defeat 8 hostile creatures or reach Level 10 to awaken Observation Haki',
+        title: 'Blindfold Spar',
+        text: 'Resolve 30 marked strikes from Kaien’s student while taking no more than 5 hits',
+        minLevel: 100,
         target: 1,
-        measure: (g, c) => ((c['slay:any'] ?? 0) >= 8 || Object.values(g.journal?.slain ?? {}).reduce((a, b) => a + b, 0) >= 8 || (g.progress?.level ?? 1) >= 10 ? 1 : 0),
-        reward: { xpLevels: 1.5, coins: 120, statPoints: 3, invocation: 'observation_haki' },
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'spar', strikes: 30, foe: { id: 'kaien_student', name: 'Kaien’s Student', level: 'player' }, rules: { maxHits: 5 } },
+        reward: { xpLevels: 3, coins: 240, statPoints: 6, invocation: 'observation_haki' },
       },
       {
         id: 'invocations_2',
-        title: 'Iron Will, Iron Body',
-        text: 'Defeat 3 Rare-tier or stronger creatures or reach Level 25 to awaken Armament Haki',
+        title: 'Iron Body',
+        text: 'Hold the training yard through four escalating waves without restoring health',
+        minLevel: 160,
         target: 1,
-        measure: (g, c) => ((c['slay:rare'] ?? 0) >= 3 || (g.progress?.level ?? 1) >= 25 ? 1 : 0),
-        reward: { xpLevels: 2, coins: 300, statPoints: 4, skillPoints: 2, invocation: 'armament_haki' },
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'waves', waves: 4, levelBonus: 10, rules: { noHeal: true } },
+        reward: { xpLevels: 4, coins: 600, statPoints: 8, skillPoints: 4, invocation: 'armament_haki' },
       },
       {
         id: 'invocations_3',
         title: 'King\'s Disposition',
-        text: 'Defeat a Unique-tier or stronger creature or reach Level 50 to awaken Conqueror\'s Haki',
+        text: 'Slay a Legendary creature in Lv 250+ lands without falling below 30% health',
+        minLevel: 250,
         target: 1,
-        measure: (g, c) => ((c['slay:unique'] ?? 0) >= 1 || (g.progress?.level ?? 1) >= 50 ? 1 : 0),
-        reward: { xpLevels: 2.5, coins: 700, statPoints: 6, skillPoints: 3, invocation: 'conquerors_haki' },
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'legendary', regionMin: 250, rules: { minHp: 0.3 } },
+        reward: { xpLevels: 5, coins: 1400, statPoints: 12, skillPoints: 6, invocation: 'conquerors_haki' },
       },
       {
         id: 'invocations_4',
         title: 'Shunpo: Step Beyond Sight',
-        text: 'Reach Level 75 and defeat 20 creatures, or defeat a Legendary creature to master Flash Step',
+        text: 'Defeat Kaien’s echo; it can be harmed only for 1.5 seconds after evading its marked strike',
+        minLevel: 400,
         target: 1,
-        measure: (g, c) => {
-          const kills = Math.max(c['slay:any'] ?? 0, Object.values(g.journal?.slain ?? {}).reduce((a, b) => a + b, 0));
-          return ((g.progress?.level ?? 1) >= 75 && kills >= 20) || (c['slay:legendary'] ?? 0) >= 1 ? 1 : 0;
-        },
-        reward: { xpLevels: 3, coins: 1500, statPoints: 8, skillPoints: 3, invocation: 'flash_step' },
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'kaien_echo', name: 'Echo of Kaien', level: 450, bossTier: 'legendary', onlyAfterDodge: 1.5 }, rules: {} },
+        reward: { xpLevels: 6, coins: 3000, statPoints: 16, skillPoints: 6, invocation: 'flash_step' },
       },
       {
         id: 'invocations_5',
         title: 'Blade That Parts Space',
-        text: 'Claim 2 Seals of the Twelve or defeat 3 Legendary-tier or stronger creatures for Dimensional Cleave',
+        text: 'Defeat two Lv 650 Guardian echoes summoned by Kaien',
+        minLevel: 600,
         target: 1,
-        measure: (g, c) => ((g.twelve?.taken?.length ?? 0) >= 2 || (c['slay:legendary'] ?? 0) >= 3 ? 1 : 0),
-        reward: { xpLevels: 4, coins: 3500, statPoints: 10, skillPoints: 4, invocation: 'dimensional_cleave' },
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'guardian_echo', name: 'Guardian Echo', level: 650, bossTier: 'legendary', count: 2 }, rules: {} },
+        reward: { xpLevels: 8, coins: 7000, statPoints: 20, skillPoints: 8, invocation: 'dimensional_cleave' },
       },
       {
         id: 'invocations_6',
         title: 'Sovereign\'s Departure',
-        text: 'Claim 5 Seals of the Twelve or defeat a Mythical-tier or stronger creature for Divine Departure',
+        text: 'Duel Master Kaien without healing until he yields at 1 HP',
+        minLevel: 800,
         target: 1,
-        measure: (g, c) => ((g.twelve?.taken?.length ?? 0) >= 5 || (c['slay:mythical'] ?? 0) >= 1 ? 1 : 0),
-        reward: { xpLevels: 5.5, coins: 8000, statPoints: 16, skillPoints: 6, invocation: 'divine_departure' },
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'kaien', name: 'Master Kaien', level: 900, bossTier: 'mythical', yieldsAt: 0.01, hakiGates: [0.6666666667, 0.3333333333] }, rules: { noHeal: true } },
+        reward: { xpLevels: 11, coins: 16000, statPoints: 32, skillPoints: 12, invocation: 'divine_departure' },
       },
     ],
   },
@@ -756,6 +849,10 @@ export class Questlines {
   isUnlocked(id) {
     const q = QUESTLINE_BY_ID[id];
     if (!q) return false;
+    if (q.teacher) {
+      if ((this.stage[id] ?? 0) > 0) return true;
+      return this.hasMinLevel(id) && (this.counts[`teacher:${id}:met`] ?? 0) > 0;
+    }
     if (!q.clueGated && !q.minLevel) return true;
     if ((this.stage[id] ?? 0) > 0) return true;
     const hasClue = (this.counts['pardon:unlocked'] ?? 0) > 0
@@ -814,6 +911,17 @@ export class Questlines {
    */
   note(key, n = 1) {
     if (key === 'enhance') this.counts.enhance = (this.counts.enhance ?? 0) + n;
+    if (key.startsWith('teacher:') && key.endsWith(':met')) {
+      const pathId = key.slice('teacher:'.length, -':met'.length);
+      const wasUnlocked = this.isUnlocked(pathId);
+      if (QUESTLINE_BY_ID[pathId]?.teacher) {
+        this.counts[key] = (this.counts[key] ?? 0) + n;
+        if (!wasUnlocked && this.isUnlocked(pathId)) {
+          this.game.toast(`${QUESTLINE_BY_ID[pathId].name} acquired — your teacher’s trials are now tracked.`);
+          this.game.emit('questlines', { state: 'unlocked', id: pathId });
+        }
+      }
+    }
     if (
       key === 'talk:elder'
       || key === 'talk:guildmaster'
@@ -901,7 +1009,7 @@ export class Questlines {
    * @returns {number} Claimable count.
    */
   get readyCount() {
-    return QUESTLINES.filter((q) => this.ready(q.id)).length;
+    return QUESTLINES.filter((q) => !q.teacher && this.ready(q.id)).length;
   }
 
   /**
@@ -926,7 +1034,10 @@ export class Questlines {
       if (this.ready(q.id) && !this.notified.has(step.id)) {
         this.notified.add(step.id);
         newlyReady++;
-        this.game.toast(`${q.name}: ${step.title} ready! Claim in Journal (J → Paths)`);
+        const teacher = q.teacher ? teacherById(q.teacher) : null;
+        this.game.toast(q.teacher
+          ? `${q.name}: ${step.title} complete! Return to ${teacher?.name ?? 'your teacher'} to learn.`
+          : `${q.name}: ${step.title} ready! Claim in Journal (J → Paths)`);
       }
     }
     if (newlyReady > 0) this.game.emit('questlines', { state: 'ready', count: newlyReady });
@@ -949,7 +1060,7 @@ export class Questlines {
   claim(id) {
     const path = QUESTLINE_BY_ID[id];
     const step = this.currentStep(id);
-    if (!path || !step || !this.ready(id)) return false;
+    if (!path || path.teacher || !step || !this.ready(id)) return false;
     this.completeStep(path, step);
     if (!this.currentStep(this.pinned)) {
       const nextOpen = QUESTLINES.find((q) => this.currentStep(q.id));
@@ -958,6 +1069,73 @@ export class Questlines {
     this.check();
     this.game.emit('questlines', { state: 'claimed', id, step: step.id });
     return true;
+  }
+
+  /**
+   * Pays one won teacher trial through its matching teacher NPC.
+   *
+   * How: Validates path ownership, teacher identity, current-step readiness, and saved trial win
+   * before calling the common atomic reward payout and clearing only that trial state.
+   * Why: `completeStep` is an internal payout primitive and must never trust a stale dialog action.
+   * Benefits:
+   * - Journal and repeated clicks cannot duplicate teacher rewards.
+   * - Every future teacher path uses the same guarded transition.
+   *
+   * @param {string} pathId - Teacher questline identifier.
+   * @param {string} teacherId - Interacted teacher identifier.
+   * @returns {boolean} Whether a lesson was learned and paid.
+   */
+  learnFromTeacher(pathId, teacherId) {
+    const path = QUESTLINE_BY_ID[pathId], teacher = teacherById(teacherId), step = this.currentStep(pathId);
+    if (!path?.teacher || path.teacher !== teacher?.id || teacher.pathId !== pathId || !step) return false;
+    if (!this.game?.trials?.won(pathId) || !this.ready(pathId)) return false;
+    this.completeStep(path, step);
+    this.game.trials.clear(pathId);
+    this.notified.delete(step.id);
+    this.game.emit('questlines', { state: 'learned', id: pathId, step: step.id, teacherId });
+    return true;
+  }
+
+  /**
+   * Resolves the teacher definition for one path.
+   *
+   * How: Delegates to the immutable teacher table.
+   * Why: Trial rules and UI should not import questline internals or duplicate IDs.
+   * Benefits:
+   * - Generic teacher copy remains centralized.
+   *
+   * @param {string} pathId - Teacher questline identifier.
+   * @returns {Object|null} Teacher definition or `null`.
+   */
+  teacherForPath(pathId) {
+    return teacherDefinitionForPath(pathId);
+  }
+
+  /**
+   * Returns the Gemini image-prompt scene visual for one questline path, or `null`.
+   *
+   * How: Looks up the path's `scene` field from `QUESTLINES` so the HUD and Journal can
+   * render a per-path illustration without duplicating prompts.
+   * Why: Each teacher path has a distinct illustrated scene generated from its prompt.
+   * Benefits: Centralizes scene prompts so the UI stays a pure reader.
+   *
+   * @param {string} pathId - Questline id.
+   * @returns {string|null} Gemini image prompt or `null`.
+   */
+  sceneFor(pathId) {
+    const q = QUESTLINE_BY_ID[pathId];
+    return q ? (q.scene ?? null) : null;
+  }
+
+  /**
+   * Returns the path's accent colour for HUD visual cards, or `null`.
+   *
+   * @param {string} pathId - Questline id.
+   * @returns {string|null} Hex colour or `null`.
+   */
+  colourFor(pathId) {
+    const q = QUESTLINE_BY_ID[pathId];
+    return q ? (q.colour ?? null) : null;
   }
 
   /**
@@ -1060,7 +1238,9 @@ export class Questlines {
   hudLine() {
     const pool = QUESTLINES.filter((q) => !q.clueGated && this.isUnlocked(q.id));
     const pinned = QUESTLINE_BY_ID[this.pinned];
-    const q = (pinned && !pinned.clueGated && this.ready(pinned.id) ? pinned : pool.find((p) => this.ready(p.id)))
+    const activeTeacher = pool.find((path) => path.teacher && this.game.trials?.active(path.id));
+    const q = activeTeacher
+      ?? (pinned && !pinned.clueGated && this.ready(pinned.id) ? pinned : pool.find((p) => this.ready(p.id)))
       ?? (pinned && !pinned.clueGated ? pinned : null)
       ?? pool.find((p) => this.currentStep(p.id));
     if (!q) return null;
@@ -1069,12 +1249,16 @@ export class Questlines {
     const [done, target] = this.progressOf(q.id);
     const idx = this.stage[q.id] + 1;
     const isReady = done >= target;
+    const teacher = q.teacher ? teacherById(q.teacher) : null;
+    const trialLine = q.teacher ? this.game.trials?.hudLine(q.id) : '';
     return {
       id: `path:${q.id}`,
       who: `${q.name} · ${idx}/${q.steps.length}`,
-      what: step.text,
-      state: isReady ? '★ Click to claim' : target > 1 ? `${done}/${target}` : 'in progress',
+      what: trialLine || step.text,
+      state: isReady && q.teacher ? `Return to ${teacher?.name ?? 'your teacher'}` : isReady ? '★ Click to claim' : target > 1 ? `${done}/${target}` : 'in progress',
       ready: isReady,
+      scene: q.scene ?? null,
+      teacher: q.teacher ?? null,
     };
   }
 
@@ -1097,12 +1281,15 @@ export class Questlines {
         name: q.name,
         colour: q.colour,
         summary: q.summary,
+        scene: q.scene ?? null,
         minLevel: q.minLevel ?? null,
         clueGated: !!q.clueGated,
         unlocked,
         hidden: !unlocked,
         pinned: this.pinned === q.id,
-        canClaim,
+        canClaim: q.teacher ? false : canClaim,
+        teacher: q.teacher ?? null,
+        returnToTeacher: !!q.teacher && canClaim,
         stage,
         total: q.steps.length,
         done,
