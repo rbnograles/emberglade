@@ -1254,6 +1254,14 @@ addEventListener('keydown', (e) => {
   } else if (e.code === K.use) {
     if (panels.open) panels.hide();
     else interact();
+  } else if (e.code === 'Backquote') {
+    settings.skillDigits = !settings.skillDigits;
+    saveSettings();
+    labelHotbar();
+    sfx('ui');
+    if (sheet.open) sheet.render();
+    if (hasWorld) scheduleCloudSync(game, currentSlot());
+    game.toast(settings.skillDigits ? 'Skill mode ON: 1\u20139 casts skills \u00b7 Alt + 1\u20139 picks items' : 'Skill mode OFF: letter keys cast skills \u00b7 1\u20139 picks items');
   }
 });
 addEventListener('keyup', (e) => {
