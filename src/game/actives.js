@@ -1006,8 +1006,8 @@ export class Actives {
     if (this.phoenix && (this.phoenix.t -= dt) <= 0) this.phoenix = null;
     if (this.flashImmune > 0) this.flashImmune = Math.max(0, this.flashImmune - dt);
     if (this.blade) this.tickBladeArt(dt);
-    if (this.descent) {
     if (this.bladeMarks.length) this.tickBladeMarks(dt);
+    if (this.descent) {
       const d = this.descent;
       if (d.phase === 'leap') {
         d.t += dt;
