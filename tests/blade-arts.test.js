@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
-import { BLADE_POSE, BLADE_DASH, BLADE_CUT } from '../src/game/actives.js';
+import { BLADE_POSE, BLADE_DASH, BLADE_CUT, MARK_TIME, MARK_HEAL } from '../src/game/actives.js';
 import { NODE } from '../src/game/skilltree.js';
 import { skillShape } from '../src/render/skillaim.js';
 
@@ -75,6 +75,35 @@ describe('sword arts', () => {
       expect(Math.abs(cut.tx - p.x)).toBeLessThan(0.5);
     });
   }
+
+  it('leaves an X mark that grows for 5 s, then cleaves the path and the impact point, and the ground grows back', () => {
+    const g = newGame();
+    learn(g, 'dimensional_cleave');
+    const p = g.player, x0 = p.x, z0 = p.z;
+    expect(g.actives.cast('dimensional_cleave', { x: x0 + 30, z: z0 })).toBe(true);
+    run(g, BLADE_POSE + BLADE_DASH + 0.05);
+    expect(g.actives.bladeMarks).toHaveLength(1);
+    const mark = g.actives.bladeMarks[0];
+    expect(mark.time).toBe(MARK_TIME);
+    const struck = [];
+    const hit = g.actives.hit.bind(g.actives);
+    g.actives.hit = (b, ...rest) => (struck.push(b.enemy), hit(b, ...rest));
+    let cleave = null;
+    g.on((type, d) => type === 'bladexcleave' && (cleave = d));
+    run(g, MARK_TIME - 0.3);
+    expect(cleave).toBeNull();
+    // a foe that steps onto the path after the cut, just before the mark goes, is caught by the cleave
+    const foe = g.spawnEnemy(mark.x + mark.ux * 10, mark.z + mark.uz * 10, 'brute');
+    foe.hp = 1e9;
+    run(g, 0.4);
+    expect(cleave).not.toBeNull();
+    expect(g.actives.bladeMarks).toHaveLength(0);
+    expect(struck).toContain(foe); // caught on the path by the cleave
+    const torn = g.shatteredGround.size;
+    expect(torn).toBeGreaterThan(0); // trench and crater torn open...
+    run(g, MARK_HEAL + 0.5);
+    expect(g.shatteredGround.size).toBe(0); // ...and grown back right after
+  });
 
   it('charges more mana the higher the tier, and for every rank past the first', () => {
     const m = (id) => NODE[id].active.mana;

@@ -403,6 +403,7 @@ const fish = new Fish(scene, game, models.get('fish'));
 const vehicles = new Vehicles(scene, game, models);
 const shellView = new ShellView(scene, game);
 const skillFx = new SkillFx(scene, game); // what active skills look like
+skillFx.camera = camera; // finishing marks (a sword art's X and starburst) face the screen, anime-style
 const heroDescentFx = new HeroDescentFx(scene, game); // Hero Descent's aura over the aim, and the sea split by its slam
 heroDescentFx.camera = camera;
 const hakiRadiusUi = new HakiRadiusUi(game, $('haki-radius'));

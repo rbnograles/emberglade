@@ -2,7 +2,7 @@
 // running (buffs, a ward, bolts in flight, zones on the ground). The numbers are in skilltree.js.
 // The Game owns one of these as `actives`; the view reads `shots`, `zones` and the events it emits.
 import { NODE, atRank } from './skilltree.js';
-import { ENEMY_KINDS } from './game.js';
+import { ENEMY_KINDS, DAY_SECONDS } from './game.js';
 import { isGreat, levelOf } from './mythics.js';
 import { ceilingOf, BURN_CEILING } from './bossfight.js';
 import { rangedOf, nextArrowSlot, shotPower, velocityAlong, ARROW_LIFE } from './archery.js';
@@ -19,6 +19,10 @@ const BURN_SHARE = 0.15; // a skill's fire burns for this share of its hit, ever
 export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent', 'blade_art']);
 // A sword art's beats on the ground (stance, dash, cut) and in the air (the untouchable charge, then the cut).
 export const MANA_PER_RANK = 0.1;
+// A sword art leaves its X mark hanging where the cut ended: it grows for MARK_TIME seconds, then cleaves
+// the whole path again and blasts the impact point for MARK_POWER of the cut's power. The ground it tears
+// open grows back MARK_HEAL seconds later.
+export const MARK_TIME = 5, MARK_POWER = 0.8, MARK_HEAL = 1.2;
 export const BLADE_POSE = 0.42, BLADE_DASH = 0.2, BLADE_CUT = 0.38, BLADE_REACH = 40;
 const STRIKE_SPOT = 0.65; // the share of Meteor Call's meteors that come down on a creature in the circle
 export const METEOR_FALL = 0.45; // seconds one of Meteor Call's meteors is seen falling before it lands
@@ -49,6 +53,8 @@ export class Actives {
     this.dash = null; // { dx, dz, t }
     this.descent = null; // { id, sx, sy, sz, tx, ty, tz, peakY, t, riseTime, totalTime, radius, power, stun, knock, great, look }
     this.flashImmune = 0; // brief invulnerability window after Flash Step
+    this.bladeMarks = []; // sword-art X marks growing toward their cleave: { key, id, look, x, z, tx, ty, tz, ux, uz, length, half, power, stun, knock, great, burst, t, time }
+    this.markSeq = 0;
     this.blade = null; // a sword art under way: { id, phase: 'pose'|'dash'|'charge'|'cut', t, air, ... } (see cast_blade_art)
     this.shots = []; // skill bolts in flight: { id, x, y, z, vx, vz, left, power, radius, pierce, burn, struck, look }
     this.zones = []; // ground being struck: { id, x, z, r, t, every, wait, power, single, self, burn, ranged, look }
@@ -540,7 +546,37 @@ export class Actives {
     }
     const fromY = b.air ? p.y + 1.2 : g.standY(sx, sz) + 1.1;
     const tx = sx + b.ux * len, tz = sz + b.uz * len, toY = b.air ? b.ty + 0.4 : g.standY(tx, tz) + 1.1;
-    g.emit('bladeart', { id: b.id, phase: 'cut', look: b.look, air: b.air, x: sx, y: fromY, z: sz, tx, ty: toY, tz, ux: b.ux, uz: b.uz, length: len, width: b.width, burst: b.air ? b.burst : 0 });
+    // the X mark left hanging where the cut ends (from the air, on the ground it struck)
+    const mark = { key: ++this.markSeq, id: b.id, look: b.look, x: b.air ? sx : (b.fromX ?? sx), z: b.air ? sz : (b.fromZ ?? sz), tx, tz, ty: g.standY(tx, tz), ux: b.ux, uz: b.uz, half, power: power * MARK_POWER, stun: b.stun, knock: b.knock, great: b.great, burst: Math.max(4, b.burst || b.width), t: 0, time: MARK_TIME };
+    mark.length = Math.hypot(tx - mark.x, tz - mark.z);
+    this.bladeMarks.push(mark);
+    g.emit('bladeart', { id: b.id, phase: 'cut', look: b.look, air: b.air, x: sx, y: fromY, z: sz, tx, ty: toY, tz, ux: b.ux, uz: b.uz, length: len, width: b.width, burst: b.air ? b.burst : 0, mark: mark.key, markTime: MARK_TIME });
+  }
+
+  // The X marks grow; one that has grown its full time cleaves (see MARK_TIME).
+  tickBladeMarks(dt) {
+    for (const m of [...this.bladeMarks]) {
+      m.t += dt;
+      if (m.t < m.time) continue;
+      this.bladeMarks.splice(this.bladeMarks.indexOf(m), 1);
+      this.cleaveBladeMark(m);
+    }
+  }
+
+  /**
+   * An X mark's cleave: the whole path of the cut (from where the caster stood to where it ended) is cut
+   * again and the impact point blasted, a trench is torn along the path and a crater at the impact, and the
+   * torn ground grows back MARK_HEAL seconds later (see Game.restoreShatteredGround).
+   */
+  cleaveBladeMark(m) {
+    const g = this.game;
+    this.strikeStrip(m.x, m.z, m.ux, m.uz, m.length, m.half, m.power, { stun: m.stun, knock: m.knock, great: m.great });
+    this.explode(m.tx, m.tz, m.burst, m.power, 0, m.look, { stun: m.stun, great: m.great, shove: m.knock });
+    const heal = g.day + g.time + MARK_HEAL / (DAY_SECONDS * (g.rules?.dayLength ?? 1));
+    for (let k = 1.5; k < m.length - 1; k += 1.5) g.carveCrater?.(m.x + m.ux * k, m.z + m.uz * k, 1.4, 1, { shatterAt: heal });
+    g.carveCrater?.(m.tx, m.tz, Math.min(5, m.burst * 0.8), 2, { shatterAt: heal });
+    g.emit('bladexcleave', { key: m.key, id: m.id, look: m.look, x: m.x, z: m.z, tx: m.tx, ty: g.standY(m.tx, m.tz), tz: m.tz, ux: m.ux, uz: m.uz, length: m.length, burst: m.burst });
+    g.emit('tremor', { source: m.id, x: m.tx, y: m.ty, z: m.tz, radius: m.burst * 1.5, intensity: 1 });
   }
 
   // Everything on a strip from (x, z) along (ux, uz), `len` long and `half` either side, plus the buildings on it.
@@ -970,6 +1006,7 @@ export class Actives {
     if (this.flashImmune > 0) this.flashImmune = Math.max(0, this.flashImmune - dt);
     if (this.blade) this.tickBladeArt(dt);
     if (this.descent) {
+    if (this.bladeMarks.length) this.tickBladeMarks(dt);
       const d = this.descent;
       if (d.phase === 'leap') {
         d.t += dt;

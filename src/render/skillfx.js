@@ -110,13 +110,33 @@ const FX_MAX = 48; // passing effects alive at once at full quality
 // the sword arts (see Actives.cast_blade_art): Dimensional Cleave's black cloak of torn space with a
 // violet edge, and Divine Departure's crimson Haki-coated cut with a white-hot core and a gold blast
 const BLADE_LOOKS = {
-  dim_cleave: { dark: 0x07030c, edge: 0xb83aff, core: 0xf0dcff, accent: 0x5b1a8f, ink: true, rays: [0xb83aff, 0xe08bff, 0xffffff, 0x7a2cff], shade: 0x12051f },
-  divine: { dark: 0x4a0010, edge: 0xff2d3a, core: 0xfff1c8, accent: 0xffb347, rings: [0xff2d3a, 0x9b3aff, 0xffb347], rays: [0xff2d6a, 0xff5fb0, 0xffffff, 0xff1a3a], shade: 0x4a0016 },
+  // flare: the glow round the X and the star; dome: the energy dome of the finale; bolt, boltCore: its lightning
+  dim_cleave: { dark: 0x07030c, edge: 0xb83aff, core: 0xf0dcff, accent: 0x5b1a8f, ink: true, flare: 0x7a2cff, dome: 0xb48cff, bolt: 0xb040ff, boltCore: 0xf3e0ff },
+  divine: { dark: 0x4a0010, edge: 0xff2d3a, core: 0xfff1c8, accent: 0xffb347, rings: [0xff2d3a, 0x9b3aff, 0xffb347], flare: 0xff2a3a, dome: 0xff5a5a, bolt: 0xff1f2e, boltCore: 0xffe0c0 },
 };
+const dimGeometry = new THREE.PlaneGeometry(2, 2);
+const ZAP_MATS = new Map(); // lightning beam materials, one per colour, shared by every bolt
 // one ray of a starburst: a long thin spike from the centre out along +Y, in the XY plane
 const spikeGeometry = new THREE.BufferGeometry();
 spikeGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0, 1, 0], 3));
 const flareDiscGeometry = new THREE.CircleGeometry(1, 28);
+// one anime blade stroke, from tip (y 0) to tip (y 1): widest in the middle, needle-sharp at both ends,
+// bowed sideways by `bow` (1 or -1) like a real cut; unit width, scaled per layer. Made once per bow.
+const STROKES = new Map();
+const bladeStrokeGeometry = (bow) => {
+  if (STROKES.has(bow)) return STROKES.get(bow);
+  const n = 24, left = [], right = [];
+  for (let i = 0; i <= n; i++) {
+    const y = i / n, t = y * 2 - 1;
+    const half = 0.5 * Math.pow(1 - t * t, 0.7) * (1 - 0.25 * y); // the start tip a little fuller than the end
+    const curve = bow * 0.06 * (1 - t * t);
+    left.push(new THREE.Vector2(curve - half, y));
+    right.push(new THREE.Vector2(curve + half, y));
+  }
+  const geometry = new THREE.ShapeGeometry(new THREE.Shape([...left, ...right.reverse()]));
+  STROKES.set(bow, geometry);
+  return geometry;
+};
 const additive = (hex, opacity) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
 const crescentGeometry = new THREE.RingGeometry(0.62, 1, 32, 1, -Math.PI * 0.42, Math.PI * 0.84);
 const sheetGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -134,6 +154,7 @@ export class SkillFx {
     this.marks = new Map(); // zone -> its ring on the ground (and a falling meteor)
     this.quakeMarks = new Map(); // a great creature's slam or roar to come -> { ring, fill } on the ground
     this.flashes = []; // lightning: { line, life }
+    this.zaps = []; // jagged lightning bolts (see zap): { parts, life }
     this.aura = new THREE.Mesh(ringGeometry, glow(0xffffff, 0.6));
     this.aura.visible = false;
     this.aura.renderOrder = 5;
@@ -177,7 +198,9 @@ export class SkillFx {
   // An effect that lasts `life` seconds: update(age, dt) each frame, then dispose().
   play(life, update, dispose = () => {}) {
     while (this.fx.length >= this.maxFx) this.fx.shift().dispose(); // the oldest ends early
-    this.fx.push({ age: 0, life, update, dispose });
+    const entry = { age: 0, life, update, dispose };
+    this.fx.push(entry);
+    return entry;
   }
 
   // Earthsplitter: a jagged crack runs out from the caster's feet along the line, glowing in its depths,
@@ -977,6 +1000,10 @@ export class SkillFx {
       this.ring(d.x, d.z, 2.2, L.edge, 0.5, d.air ? y + 0.2 : y);
       s.burst(d.x, y + 1, d.z, L.edge, 14, 2.2);
       if (L.ink) for (let i = 0; i < 10; i++) s.one('square', d.x + (Math.random() - 0.5) * 1.4, y + 0.3, d.z + (Math.random() - 0.5) * 1.4, L.dark, { vy: 2 + Math.random() * 2, life: 0.8, size: 0.2, spin: 4 });
+      for (let i = 0; i < 4; i++) {
+        const ang = Math.random() * Math.PI * 2, from = new THREE.Vector3(d.x, y + 0.6 + Math.random() * 1.2, d.z);
+        this.zap(from, from.clone().add(new THREE.Vector3(Math.cos(ang) * 1.8, Math.random() * 1.5 - 0.6, Math.sin(ang) * 1.8)), L.bolt, L.boltCore, { thick: 0.12, life: 0.12 + Math.random() * 0.12 });
+      }
       return;
     }
     if (d.phase === 'dash') {
@@ -984,14 +1011,57 @@ export class SkillFx {
       const len = d.length ?? 6, mat = glow(L.edge, 0.7), core = glow(L.core, 0.9);
       const a = new THREE.Vector3(d.x, y + 1, d.z), b = new THREE.Vector3(d.x + d.ux * len, y + 1, d.z + d.uz * len);
       const streak = this.sheet(a, b, 0.5, 0.12, mat), line = this.sheet(a, b, 0.14, 0.06, core);
-      this.play(0.32, (age) => {
-        const k = age / 0.32;
+      // lightning rides the dash: one bolt the length of it, then crackles all along it
+      this.zap(a, b, L.bolt, L.boltCore, { thick: 0.28, spread: 0.9, life: 0.28, segs: 9 });
+      this.play(0.4, (age, dt) => {
+        const k = age / 0.4;
         mat.opacity = 0.7 * (1 - k);
         core.opacity = 0.9 * (1 - k);
+        if (age < 0.3 && Math.random() < dt * 50) {
+          const q = a.clone().lerp(b, Math.min(1, age / 0.2) * Math.random());
+          this.zap(q, q.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 1.6 - 0.8, (Math.random() - 0.5) * 3)), L.bolt, L.boltCore, { thick: 0.16, life: 0.1 + Math.random() * 0.12 });
+        }
       }, () => this.drop([streak, line], [mat, core]));
       return;
     }
     if (d.phase === 'cut') this.bladeCut(d, L);
+  }
+
+  /**
+   * A bolt of lightning from a to b (THREE.Vector3s) that flickers for `life` seconds: a jagged chain of
+   * thin beams in `hex` with a pale `coreHex` line inside, kinked by up to `spread` tiles (by default a
+   * share of its length). The beams' materials are made once per colour and shared.
+   */
+  zap(a, b, hex, coreHex, { thick = 0.3, spread = null, life = 0.2, segs = 7 } = {}) {
+    while (this.zaps.length > 240) this.dropZap(this.zaps[0]);
+    const j = spread ?? a.distanceTo(b) * 0.18, pts = [a];
+    for (let i = 1; i < segs; i++) {
+      const q = a.clone().lerp(b, i / segs);
+      q.x += (Math.random() - 0.5) * j;
+      q.y += (Math.random() - 0.5) * j * 0.8;
+      q.z += (Math.random() - 0.5) * j;
+      pts.push(q);
+    }
+    pts.push(b);
+    const outer = this.zapMat(hex), inner = this.zapMat(coreHex), parts = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const o = this.sheet(pts[i], pts[i + 1], thick, thick, outer), c = this.sheet(pts[i], pts[i + 1], thick * 0.35, thick * 0.35, inner);
+      o.renderOrder = 12;
+      c.renderOrder = 13;
+      parts.push(o, c);
+    }
+    this.zaps.push({ parts, life });
+  }
+
+  zapMat(hex) {
+    let m = ZAP_MATS.get(hex);
+    if (!m) ZAP_MATS.set(hex, (m = glow(hex, 1)));
+    return m;
+  }
+
+  dropZap(z) {
+    for (const p of z.parts) this.scene.remove(p);
+    this.zaps.splice(this.zaps.indexOf(z), 1);
   }
 
   // A thin box from a to b (THREE.Vector3s), `tall` high and `thick` across: a sheet of light standing along a path.
@@ -1065,8 +1135,15 @@ export class SkillFx {
       return { m, vx: Math.cos(ang) * f, vy: 2 + Math.random() * 5, vz: Math.sin(ang) * f, spin: (Math.random() - 0.5) * 10 };
     }) : [];
     const travel = 0.26, life = travel + slow;
+    this.zap(a, b, L.bolt, L.boltCore, { thick: 0.35, spread: width * 0.35, life: 0.35, segs: 10 });
     this.play(life, (age, dt) => {
       const k = Math.min(1, age / travel);
+      // lightning crackles off the cut behind the crescent, and out of the end of it once it lands
+      if (age < travel + 0.45 && Math.random() < dt * 70) {
+        const q = a.clone().lerp(b, Math.random() * Math.max(0.05, 1 - (1 - k) ** 2));
+        const off = new THREE.Vector3((Math.random() - 0.5) * width * 1.2, Math.random() * 2.4 - 0.9, (Math.random() - 0.5) * width * 1.2);
+        this.zap(q, q.clone().add(off), L.bolt, L.boltCore, { thick: 0.2, life: 0.1 + Math.random() * 0.14 });
+      }
       fly.position.copy(a).lerp(b, 1 - (1 - k) ** 2);
       fly.scale.setScalar(width * (0.9 + 0.5 * k));
       const fade = age < travel ? 1 : Math.max(0, 1 - (age - travel) / slow);
@@ -1102,144 +1179,345 @@ export class SkillFx {
   }
 
   /**
-   * The finishing mark of a sword art: a great X cut into the air where the slash ends, its two strokes
-   * drawn one after the other a beat after the crescent arrives. Dimensional Cleave's is black with a
-   * violet glow, Divine Departure's crimson with a gold glow; both have a white-hot core, flare, then fade.
+   * The X mark a sword art leaves where its cut ends, drawn anime-style in the art's own colours, like a
+   * star flare: two tapered blade strokes (a wide glow of the art's flare colour, its bright edge colour
+   * and a white-hot core) are slashed tip to tip, each landing with a white impact frame. A blinding white
+   * star then opens at the heart of the X in a soft glow, four thin flares shooting out of it, and the
+   * art's lightning crackles over the mark. The whole mark grows, trembles and crackles harder for as long
+   * as the mark lives in the game (Actives.bladeMarks, MARK_TIME), drawing sparks in. When the mark cleaves
+   * (the 'bladexcleave' event, see bladeXCleave) the strokes stretch out thin as wire and vanish.
+   * Always flat to the screen.
    *
-   * @param {object} d - The cut's event payload (see Actives.releaseBladeArt).
+   * @param {object} d - The cut's event payload (see Actives.releaseBladeArt); d.mark is the mark's key.
    * @param {object} L - The art's BLADE_LOOKS colours.
    * @param {number} delay - Seconds before the first stroke is drawn.
    */
-  /**
-   * The flash at the heart of a sword art's X: a blinding white core, a cross of lens flare, and dozens
-   * of long spike rays bursting outward in the art's colours (hot pink, crimson and white for Divine
-   * Departure; violet, orchid and white for Dimensional Cleave), with darker streaks between them for depth.
-   * The rays shoot out in a tenth of a second, then thin and fade.
-   *
-   * @param {object} d - The cut's event payload.
-   * @param {object} L - The art's BLADE_LOOKS colours.
-   * @param {number} cy - Height of the X's centre.
-   * @param {number} size - The X's size; the burst reaches about twice as far.
-   */
-  bladeStarburst(d, L, cy, size) {
-    const group = new THREE.Group(), reach = size * 3.2;
-    group.position.set(d.tx, cy, d.tz);
-    group.lookAt(d.tx - d.ux, cy, d.tz - d.uz);
-    group.translateZ(0.2); // just in front of the X
-    const rayMats = L.rays.map((hex, i) => additive(hex, i === 2 ? 0.9 : 0.75));
-    const shadeMat = glow(L.shade, 0.7);
-    const rays = [];
-    const spike = (mat, angle, length, width, order) => {
-      const m = new THREE.Mesh(spikeGeometry, mat);
-      m.rotation.z = angle;
-      m.scale.set(width, length, 1);
-      m.renderOrder = order;
-      m.userData = { length, width, speed: 0.8 + Math.random() * 0.5 };
-      group.add(m);
-      rays.push(m);
-    };
-    // dark streaks behind, bright rays in front, a few very long white ones
-    for (let i = 0; i < 40; i++) spike(shadeMat, Math.random() * Math.PI * 2, reach * (0.5 + Math.random() * 0.6), 0.25 + Math.random() * 0.35, 6);
-    for (let i = 0; i < 80; i++) spike(rayMats[i % 4 === 2 ? 1 : i % 4], Math.random() * Math.PI * 2, reach * (0.3 + Math.random() * 0.75), 0.1 + Math.random() * 0.4, 7);
-    for (let i = 0; i < 14; i++) spike(rayMats[2], Math.random() * Math.PI * 2, reach * (0.9 + Math.random() * 0.5), 0.05 + Math.random() * 0.06, 8);
-    // the cross of light: long horizontal, shorter vertical, each both ways
-    const flareMat = additive(0xffffff, 0.95), flares = [];
-    for (const [angle, length] of [[Math.PI / 2, reach * 1.6], [-Math.PI / 2, reach * 1.6], [0, reach * 0.9], [Math.PI, reach * 0.9]]) {
-      const m = new THREE.Mesh(spikeGeometry, flareMat);
-      m.rotation.z = angle;
-      m.scale.set(0.16, length, 1);
-      m.renderOrder = 9;
-      group.add(m);
-      flares.push({ m, length });
-    }
-    // the blinding core: white heart in a coloured halo
-    const haloMat = additive(L.rays[0], 0.8), coreMat = additive(0xffffff, 1);
-    const halo = new THREE.Mesh(flareDiscGeometry, haloMat), core = new THREE.Mesh(flareDiscGeometry, coreMat);
-    halo.renderOrder = 9;
-    core.renderOrder = 10;
-    group.add(halo, core);
-    this.scene.add(group);
-    this.sparks.burst(d.tx, cy, d.tz, 0xffffff, 24, 9);
-    this.sparks.burst(d.tx, cy, d.tz, L.rays[0], 30, 7);
-    const grow = 0.1, life = 0.85;
-    this.play(life, (age) => {
-      const k = Math.min(1, age / grow), out = Math.max(0, (age - grow) / (life - grow));
-      const shoot = 1 - (1 - k) ** 3;
-      for (const r of rays) {
-        r.scale.y = r.userData.length * shoot * (1 + out * 0.25 * r.userData.speed);
-        r.scale.x = r.userData.width * (1 - out * 0.8);
-      }
-      for (const f of flares) {
-        f.m.scale.y = f.length * shoot * (1 + out * 0.3);
-        f.m.scale.x = 0.26 * (1 - out);
-      }
-      rayMats.forEach((m, i) => (m.opacity = (i === 2 ? 0.9 : 0.75) * (1 - out)));
-      shadeMat.opacity = 0.7 * (1 - out);
-      flareMat.opacity = 0.95 * (1 - out) ** 1.5;
-      halo.scale.setScalar(size * (0.18 + 0.22 * shoot) * (1 - out * 0.5));
-      core.scale.setScalar(size * (0.06 + 0.06 * shoot) * (1 - out * 0.7));
-      haloMat.opacity = 0.8 * (1 - out);
-      coreMat.opacity = 1 - out ** 2;
-    }, () => {
-      this.scene.remove(group);
-      for (const m of [...rayMats, shadeMat, flareMat, haloMat, coreMat]) m.dispose();
-    });
-  }
-
   bladeX(d, L, delay) {
-    const s = this.sparks, size = Math.max(3, (d.width ?? 4) * 1.15);
-    const cy = (d.air ? this.y(d.tx, d.tz) : d.ty - 1) + size * 0.55;
+    const s = this.sparks, size = Math.max(4, (d.width ?? 4) * 1.35), grown = 2.4;
+    const cy = (d.air ? this.y(d.tx, d.tz) : d.ty - 1) + size * 0.6;
     const group = new THREE.Group();
     group.position.set(d.tx, cy, d.tz);
-    // stand upright across the cut, facing back along it toward the caster (and the camera behind them)
-    group.lookAt(d.tx - d.ux, cy, d.tz - d.uz);
-    const glowMat = glow(L.ink ? L.edge : L.accent, 0.6), bodyMat = glow(L.ink ? L.dark : L.edge, 0.95), coreMat = glow(L.core, 0.95);
-    const strokes = [0.78, -0.78].map((turn) => {
+    // solid colours, not additive: coloured light added onto a bright daytime sky washes out to white
+    const glowMat = glow(L.flare, 0.5), edgeMat = glow(L.edge, 0.95), coreMat = glow(0xffffff, 1);
+    const flashMat = additive(0xffffff, 0);
+    // the impact frame: a white flash behind the X, for a couple of frames as each stroke lands
+    const flash = new THREE.Mesh(flareDiscGeometry, flashMat);
+    flash.position.z = -0.15;
+    flash.renderOrder = 5;
+    group.add(flash);
+    // a stroke runs from its start tip (y 0) to its end tip (y 1); it is drawn by growing along y
+    const strokes = [[0.82, 1], [-0.82, -1]].map(([turn, bow], i) => {
       const arm = new THREE.Group();
       arm.rotation.z = turn;
-      const halo = new THREE.Mesh(sheetGeometry, glowMat), body = new THREE.Mesh(sheetGeometry, bodyMat), core = new THREE.Mesh(sheetGeometry, coreMat);
-      halo.scale.set(0.75, size, 0.05);
-      body.scale.set(0.42, size * 0.96, 0.08);
-      core.scale.set(0.1, size * 0.9, 0.11);
-      halo.renderOrder = 6;
-      body.renderOrder = 7;
-      core.renderOrder = 8;
-      arm.add(halo, body, core);
-      arm.scale.y = 0.001;
+      const pivot = new THREE.Group();
+      pivot.position.y = -size / 2;
+      arm.add(pivot);
+      const layers = [[glowMat, 1.5, 0], [edgeMat, 0.75, 0.01], [coreMat, 0.24, 0.02]].map(([mat, w, z], j) => {
+        const mesh = new THREE.Mesh(bladeStrokeGeometry(bow), mat);
+        mesh.position.z = z;
+        mesh.renderOrder = 8 + j;
+        mesh.userData.w = w;
+        mesh.scale.set(size * 0.2 * w, 0.001, 1);
+        pivot.add(mesh);
+        return mesh;
+      });
       group.add(arm);
-      return arm;
+      return { arm, pivot, layers, landed: false, i, turn };
     });
+    // the star at the heart: a soft glow (three faint stacked discs), four thin flares, a blinding core
+    const star = new THREE.Group();
+    star.position.z = 0.05;
+    star.scale.setScalar(0.001);
+    const haloMat = glow(L.flare, 0.22), rayGlowMat = glow(L.flare, 0.6), rayMat = glow(0xffffff, 1), starCoreMat = glow(0xffffff, 1);
+    for (const k of [1, 0.65, 0.4]) {
+      const h = new THREE.Mesh(flareDiscGeometry, haloMat);
+      h.scale.setScalar(k);
+      h.renderOrder = 11;
+      star.add(h);
+    }
+    for (const [angle, len] of [[0, 2.4], [Math.PI / 2, 1.6], [Math.PI, 2.1], [-Math.PI / 2, 1.8]]) {
+      for (const [m, w, order] of [[rayGlowMat, 0.28, 12], [rayMat, 0.08, 13]]) {
+        const ray = new THREE.Mesh(spikeGeometry, m);
+        ray.rotation.z = angle;
+        ray.scale.set(w, len, 1);
+        ray.renderOrder = order;
+        star.add(ray);
+      }
+    }
+    const starCore = new THREE.Mesh(flareDiscGeometry, starCoreMat);
+    starCore.scale.setScalar(0.22);
+    starCore.renderOrder = 14;
+    star.add(starCore);
+    group.add(star);
     group.visible = false;
     this.scene.add(group);
-    const draw = 0.09, hold = 0.35, fade = 0.45;
-    let flared = 0;
-    this.play(delay + draw * 2 + hold + fade, (age) => {
+    const act = this.game.actives;
+    const draw = 0.075, gap = 0.05, out = 0.3;
+    const drawn = (i) => delay + i * (draw + gap) + draw; // when stroke i is fully drawn
+    const side = Math.atan2(d.uz, d.ux) + Math.PI / 2, sx = Math.cos(side), sz = Math.sin(side);
+    let entry = null, cleaveAge = -1;
+    entry = this.play(delay + (d.markTime ?? 5) + 4, (age, dt) => {
       const t = age - delay;
       if (t < 0) return;
       group.visible = true;
-      strokes.forEach((arm, i) => {
-        const k = Math.min(1, Math.max(0, (t - i * draw) / draw));
-        arm.scale.y = Math.max(0.001, 1 - (1 - k) ** 3);
-        if (k > 0 && flared <= i) {
-          // each stroke lands with a spray of sparks along it
-          flared = i + 1;
-          s.burst(d.tx, cy, d.tz, L.edge, 18, 5);
-          s.burst(d.tx, cy, d.tz, L.core, 10, 3);
-          if (i === 1) {
-            this.ring(d.tx, d.tz, size * 0.9, L.ink ? L.edge : L.accent, 0.5, cy - size * 0.55);
-            this.bladeStarburst(d, L, cy, size);
+      if (this.camera) group.quaternion.copy(this.camera.quaternion); // flat to the screen, like a mark drawn on the frame
+      // how far the mark has grown, read from the game; gone from it means it has cleaved
+      const mark = act?.bladeMarks?.find((m) => m.key === d.mark);
+      if (!mark && cleaveAge < 0 && age > drawn(1)) {
+        cleaveAge = age;
+        entry.life = age + out;
+      }
+      const k = mark ? Math.min(1, mark.t / mark.time) : cleaveAge < 0 ? 0 : 1;
+      let flashK = 0;
+      for (const st of strokes) {
+        const kk = Math.min(1, Math.max(0, (t - st.i * (draw + gap)) / draw));
+        const grow = 1 - (1 - kk) ** 4; // a fast slash that eases into its tip
+        if (cleaveAge < 0) for (const mesh of st.layers) mesh.scale.y = Math.max(0.001, size * grow);
+        if (kk >= 1 && !st.landed) {
+          st.landed = true;
+          s.burst(d.tx, cy, d.tz, 0xffffff, 16, 5);
+          s.burst(d.tx, cy, d.tz, L.edge, 16, 4);
+          if (st.i === 1) this.ring(d.tx, d.tz, size * 0.9, L.edge, 0.5, cy - size * 0.6);
+        }
+        const since = age - drawn(st.i);
+        if (since >= 0 && since < 0.07) flashK = Math.max(flashK, 1 - since / 0.07);
+      }
+      flash.scale.setScalar(size * (0.4 + flashK * 0.3));
+      flashMat.opacity = 0.85 * flashK;
+      // growing toward the cleave: bigger, and trembling harder
+      const scale = 1 + (grown - 1) * (k * k * 0.4 + k * 0.6);
+      const shake = cleaveAge < 0 ? (0.03 + k * 0.12) * scale : 0;
+      group.position.set(d.tx + (Math.random() - 0.5) * shake, cy + (k * size * 0.4) + (Math.random() - 0.5) * shake, d.tz + (Math.random() - 0.5) * shake);
+      group.scale.setScalar(scale);
+      // the star opens once the X is drawn, and pulses harder as it grows
+      const open = Math.min(1, Math.max(0, (age - drawn(1)) / 0.2));
+      if (cleaveAge < 0) star.scale.setScalar(Math.max(0.001, size * 0.3 * open * (1 + 0.15 * Math.sin(age * (8 + k * 14)) * (0.3 + k))));
+      star.rotation.z = Math.sin(age * 0.9) * 0.08;
+      // the art's lightning crackles over the strokes, more and more as the mark grows
+      if (mark && open > 0 && Math.random() < dt * (6 + k * 30)) {
+        group.updateMatrixWorld();
+        const st = strokes[Math.floor(Math.random() * 2)], along = (Math.random() - 0.5) * size;
+        const from = new THREE.Vector3(-Math.sin(st.turn) * along, Math.cos(st.turn) * along, 0.1);
+        const ang = Math.random() * Math.PI * 2, r = size * (0.2 + Math.random() * 0.35);
+        const to = from.clone().add(new THREE.Vector3(Math.cos(ang) * r, Math.sin(ang) * r, 0));
+        this.zap(group.localToWorld(from), group.localToWorld(to), L.bolt, L.boltCore, { thick: 0.12 + k * 0.12, life: 0.1 + Math.random() * 0.12 });
+      }
+      // sparks drawn in toward the heart, more and faster as it grows
+      if (mark && open > 0 && Math.random() < dt * (12 + k * 50)) {
+        const ang = Math.random() * Math.PI * 2, r = size * scale * (0.5 + Math.random() * 0.4);
+        const ox = Math.cos(ang) * r, oy = Math.sin(ang) * r * 0.6, life = 0.45;
+        s.one(Math.random() < 0.5 ? 'swirl' : 'square', d.tx + ox * sx, cy + k * size * 0.4 + oy, d.tz + ox * sz, [L.edge, L.flare, 0xffffff][Math.floor(Math.random() * 3)], { vx: -ox * sx / life, vy: -oy / life, vz: -ox * sz / life, life, size: 0.2 + Math.random() * 0.25, spin: 6 });
+      }
+      // the cleave: both strokes stretch out thin as wire, the star collapses, all of it vanishes
+      if (cleaveAge >= 0) {
+        const o = Math.min(1, (age - cleaveAge) / out), ease = o * o;
+        for (const st of strokes) {
+          st.pivot.position.y = -size / 2 - size * 0.25 * ease;
+          for (const mesh of st.layers) {
+            mesh.scale.y = size * (1 + 0.5 * ease);
+            mesh.scale.x = size * 0.2 * mesh.userData.w * (1 - ease);
           }
         }
-      });
-      const out = Math.max(0, (t - draw * 2 - hold) / fade);
-      group.scale.setScalar(1 + out * 0.25);
-      glowMat.opacity = 0.6 * (1 - out);
-      bodyMat.opacity = 0.95 * (1 - out);
-      coreMat.opacity = 0.95 * (1 - out);
+        star.scale.setScalar(Math.max(0.001, size * 0.3 * (1 - o)));
+        for (const mat of [glowMat, edgeMat, coreMat, haloMat, rayGlowMat, rayMat, starCoreMat]) mat.opacity = Math.min(mat.opacity, 1 - ease);
+      }
     }, () => {
       this.scene.remove(group);
-      for (const m of [glowMat, bodyMat, coreMat]) m.dispose();
+      for (const mat of [glowMat, edgeMat, coreMat, flashMat, haloMat, rayGlowMat, rayMat, starCoreMat]) mat.dispose();
     });
+  }
+
+  /**
+   * The finale of an X mark's cleave, in four beats, in the art's colours (Dimensional Cleave violet,
+   * Divine Departure crimson). The world darkens round the screen; a four-point star flashes at the heart
+   * of the X, two long thin crossing flares of white in the art's glow round a blinding core; a great
+   * energy dome swells over the impact point with white streaks racing across it and a white ring where
+   * it meets the ground; then the art's lightning crackles out over and about it, bolt after bolt, while
+   * the dark lifts.
+   *
+   * @param {object} d - The 'bladexcleave' payload.
+   * @param {object} L - The art's BLADE_LOOKS colours.
+   * @param {number} cy - Height of the X's heart.
+   * @param {number} size - The X's size.
+   */
+  bladeFinale(d, L, cy, size) {
+    const s = this.sparks, R = Math.max(5, d.burst * 1.9), ground = d.ty;
+    const mats = [], meshes = [];
+    const own = (mesh) => (meshes.push(mesh), mesh);
+    const mat = (m) => (mats.push(m), m);
+    // beat 1: the dark, a black sheet just in front of the camera (drawn before the effects, after the world)
+    const dimMat = mat(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false }));
+    const dim = own(new THREE.Mesh(dimGeometry, dimMat));
+    dim.renderOrder = 2;
+    dim.frustumCulled = false;
+    this.scene.add(dim);
+    // beat 2: the star, flat to the screen
+    const star = new THREE.Group();
+    star.position.set(d.tx, cy, d.tz);
+    const glowMat = mat(additive(L.flare, 0.9)), lineMat = mat(additive(0xffffff, 1));
+    const arms = [];
+    for (const [angle, len] of [[0.5, 3.2], [0.5 + Math.PI, 2.6], [-0.95, 2.2], [-0.95 + Math.PI, 2.9]]) {
+      for (const [m, w, order] of [[glowMat, 0.55, 11], [lineMat, 0.13, 12]]) {
+        const ray = new THREE.Mesh(spikeGeometry, m);
+        ray.rotation.z = angle;
+        ray.renderOrder = order;
+        ray.userData = { len: len * size, w: w * size * 0.12 };
+        star.add(ray);
+        arms.push(ray);
+      }
+    }
+    // a soft glow faked with three faint stacked discs, then the blinding core
+    const haloMat = mat(additive(L.flare, 0.3)), coreMat = mat(additive(0xffffff, 1));
+    const halos = [1, 0.62, 0.36].map((k) => {
+      const h = new THREE.Mesh(flareDiscGeometry, haloMat);
+      h.userData.k = k;
+      h.renderOrder = 11;
+      star.add(h);
+      return h;
+    });
+    const core = new THREE.Mesh(flareDiscGeometry, coreMat);
+    core.renderOrder = 13;
+    star.add(core);
+    star.visible = false;
+    this.scene.add(star);
+    meshes.push(star);
+    // beat 3: the dome over the impact, with streaks racing over it and a ring where it meets the ground
+    const dome = new THREE.Group();
+    dome.position.set(d.tx, ground, d.tz);
+    const domeMat = mat(glow(L.dome, 0.4)), shellMat = mat(additive(L.dome, 0.3)), baseMat = mat(additive(0xffffff, 0.9));
+    const domeMesh = new THREE.Mesh(domeGeometry, domeMat), shell = new THREE.Mesh(domeGeometry, shellMat);
+    shell.scale.setScalar(1.06);
+    const base = new THREE.Mesh(wideRingGeometry, baseMat);
+    base.position.y = 0.15;
+    domeMesh.renderOrder = shell.renderOrder = 9;
+    base.renderOrder = 10;
+    const streakMat = mat(additive(0xffffff, 0.8));
+    const streaks = Array.from({ length: 16 }, () => {
+      const st = new THREE.Mesh(sheetGeometry, streakMat);
+      const ang = Math.random() * Math.PI * 2, up = 0.15 + Math.random() * 0.75;
+      st.userData = { ang, up, spin: (Math.random() < 0.5 ? -1 : 1) * (0.8 + Math.random() * 1.6), len: 0.5 + Math.random() * 0.6 };
+      st.renderOrder = 10;
+      dome.add(st);
+      return st;
+    });
+    dome.add(domeMesh, shell, base);
+    dome.visible = false;
+    this.scene.add(dome);
+    meshes.push(dome);
+    // beat 4: the art's lightning, bolt after bolt (see zap)
+    const T = { dimIn: 0.15, star: 0.02, starEnd: 0.75, dome: 0.3, domeGrow: 0.45, domeEnd: 1.9, bolts: 0.55, boltsEnd: 2.3, dimOut: 2.0, end: 2.6 };
+    let flared = false, domed = false, boltClock = 0;
+    this.play(T.end, (age, dt) => {
+      const cam = this.camera;
+      // the dark
+      const dark = age < T.dimIn ? age / T.dimIn : age < T.dimOut ? 1 : Math.max(0, 1 - (age - T.dimOut) / (T.end - T.dimOut));
+      dimMat.opacity = 0.85 * dark;
+      if (cam) {
+        dim.position.copy(cam.position).add(cam.getWorldDirection(dim.userData.dir ??= new THREE.Vector3()).multiplyScalar(0.7));
+        dim.quaternion.copy(cam.quaternion);
+        star.quaternion.copy(cam.quaternion);
+      }
+      // the star
+      if (age >= T.star && age < T.starEnd) {
+        star.visible = true;
+        if (!flared) {
+          flared = true;
+          s.burst(d.tx, cy, d.tz, 0xffffff, 30, 10);
+          s.burst(d.tx, cy, d.tz, L.flare, 30, 8);
+        }
+        const k = Math.min(1, (age - T.star) / 0.07), out = Math.max(0, (age - 0.35) / (T.starEnd - 0.35));
+        const shoot = 1 - (1 - k) ** 3;
+        for (const r of arms) {
+          r.scale.set(r.userData.w * (1 - out * 0.9), r.userData.len * shoot * (1 + out * 0.3), 1);
+        }
+        star.rotateZ(dt * 0.25);
+        for (const h of halos) h.scale.setScalar(size * h.userData.k * (0.3 + 0.25 * shoot) * (1 - out * 0.6));
+        core.scale.setScalar(size * (0.08 + 0.06 * shoot) * (1 - out * 0.8));
+        glowMat.opacity = 0.9 * (1 - out);
+        lineMat.opacity = 1 - out;
+        haloMat.opacity = 0.3 * (1 - out);
+        coreMat.opacity = 1 - out * out;
+      } else star.visible = false;
+      // the dome
+      if (age >= T.dome && age < T.domeEnd) {
+        dome.visible = true;
+        if (!domed) {
+          domed = true;
+          this.ring(d.tx, d.tz, R * 1.3, L.dome, 0.7, ground);
+          s.burst(d.tx, ground + 1, d.tz, L.dome, 40, R * 1.2);
+        }
+        const k = Math.min(1, (age - T.dome) / T.domeGrow), out = Math.max(0, (age - (T.domeEnd - 0.55)) / 0.55);
+        const r = R * (1 - (1 - k) ** 3) * (1 + out * 0.15);
+        dome.scale.setScalar(Math.max(0.01, r));
+        domeMat.opacity = 0.4 * (1 - out) * (0.85 + 0.15 * Math.sin(age * 40));
+        shellMat.opacity = 0.3 * (1 - out);
+        baseMat.opacity = 0.9 * (1 - out);
+        streakMat.opacity = 0.8 * (1 - out);
+        for (const st of streaks) {
+          // a streak runs round the dome at its own height, laid along the surface
+          st.userData.ang += st.userData.spin * dt;
+          const { ang, up, len } = st.userData, h = up, rr = Math.sqrt(Math.max(0, 1 - h * h));
+          st.position.set(Math.cos(ang) * rr, h, Math.sin(ang) * rr);
+          st.rotation.set(0, -ang, 0.6 * Math.sign(st.userData.spin));
+          st.scale.set(0.02, 0.02, len);
+        }
+      } else dome.visible = false;
+      // the lightning
+      if (age >= T.bolts && age < T.boltsEnd) {
+        boltClock -= dt;
+        while (boltClock <= 0) {
+          boltClock += 0.015 + Math.random() * 0.03;
+          const a1 = Math.random() * Math.PI * 2, a2 = a1 + (Math.random() - 0.5) * 2.4;
+          const h1 = Math.random() * 0.8;
+          const rr = R * Math.sqrt(1 - h1 * h1);
+          const from = new THREE.Vector3(d.tx + Math.cos(a1) * rr, ground + R * h1, d.tz + Math.sin(a1) * rr);
+          const far = R * (1.1 + Math.random() * 1.2);
+          const to = new THREE.Vector3(d.tx + Math.cos(a2) * far, ground + Math.random() * R * 0.4, d.tz + Math.sin(a2) * far);
+          this.zap(from, to, L.bolt, L.boltCore, { thick: 0.5, spread: R * 0.22, life: 0.22 + Math.random() * 0.18 });
+          s.burst(to.x, to.y, to.z, L.bolt, 4, 3);
+        }
+      }
+    }, () => {
+      for (const m of meshes) this.scene.remove(m);
+      for (const m of mats) m.dispose();
+    });
+    this.game.emit('tremor', { intensity: 1, x: d.tx, z: d.tz, source: 'skill' });
+  }
+
+  /**
+   * An X mark cleaves (see Actives.cleaveBladeMark): the finale (bladeFinale) at the heart of the X, a sheet
+   * of the art's dark with its bright rim and a white core torn along the whole path with lightning
+   * crackling off it, rings and a crater blast at the impact point.
+   */
+  bladeXCleave(d) {
+    const s = this.sparks, L = BLADE_LOOKS[d.look] ?? BLADE_LOOKS.divine, size = Math.max(4, d.burst * 1.35);
+    const cy = d.ty + size * 0.6 + size * 0.4;
+    this.bladeFinale(d, L, cy, size);
+    const a = new THREE.Vector3(d.x, this.y(d.x, d.z) + 1, d.z), b = new THREE.Vector3(d.tx, d.ty + 1, d.tz);
+    // the sheet starts a few tiles down the path: the camera sits behind the caster, near its start
+    a.lerp(b, Math.min(0.5, 5 / Math.max(1, d.length)));
+    const rimMat = glow(L.edge, 0.8), bodyMat = glow(L.dark, 0.95), coreMat = glow(0xffffff, 1);
+    const rimSheet = this.sheet(a, b, 1.8, 0.2, rimMat), body = this.sheet(a, b, 1.3, 0.1, bodyMat), core = this.sheet(a, b, 0.12, 0.14, coreMat);
+    body.renderOrder = 6;
+    core.renderOrder = 7;
+    for (let k = 0; k <= d.length; k += 1.2) {
+      const q = a.clone().lerp(b, k / Math.max(1, d.length));
+      s.burst(q.x, q.y, q.z, k % 2.4 < 1.2 ? L.edge : L.flare, 3, 4);
+    }
+    [0xffffff, L.flare, L.edge].forEach((hex, i) => this.ring(d.tx, d.tz, d.burst * (1 + i * 0.4), hex, 0.45 + i * 0.15, d.ty));
+    this.impact(d.tx, d.tz, d.burst);
+    this.play(0.75, (age, dt) => {
+      const k = age / 0.75;
+      if (age < 0.6 && Math.random() < dt * 45) {
+        const q = a.clone().lerp(b, Math.random());
+        this.zap(q, q.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3 - 0.8, (Math.random() - 0.5) * 4)), L.bolt, L.boltCore, { thick: 0.25, life: 0.12 + Math.random() * 0.15 });
+      }
+      rimSheet.scale.y = 1.8 * (1 + k * 0.6);
+      body.scale.y = 1.3 * (1 - k);
+      rimMat.opacity = 0.8 * (1 - k);
+      bodyMat.opacity = 0.95 * (1 - k);
+      coreMat.opacity = 1 - k;
+    }, () => this.drop([rimSheet, body, core], [rimMat, bodyMat, coreMat]));
   }
 
   /**
@@ -1423,6 +1701,8 @@ export class SkillFx {
       else if (d.look === 'still') this.stillness(d);
     } else if (type === 'bladeart') {
       return void this.bladeArtFx(d);
+    } else if (type === 'bladexcleave') {
+      return void this.bladeXCleave(d);
     } else if (type === 'skillline') {
       if (!d.look || d.look === 'quake') this.fissure(d);
       else this.slashWave(d);
@@ -1482,6 +1762,11 @@ export class SkillFx {
         f.line.material.dispose();
         this.flashes.splice(this.flashes.indexOf(f), 1);
       }
+    }
+    for (const z of [...this.zaps]) {
+      z.life -= dt;
+      if (z.life <= 0) this.dropZap(z);
+      else for (const p of z.parts) p.visible = Math.random() > 0.12;
     }
     // bolts in flight (archetype-specific 3D projectiles oriented along full 3D velocity)
     for (const [shot, entry] of this.bolts) if (!act.shots.includes(shot)) {
