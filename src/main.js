@@ -115,12 +115,15 @@ const params = new URLSearchParams(location.search);
 const bossShowcase = import.meta.env.DEV ? params.get('boss') : null;
 const velarisShowcase = import.meta.env.DEV ? params.get('velaris') : null;
 const fortressShowcase = import.meta.env.DEV ? params.get('fortress') : null;
-const quickPlay = params.has('play') || params.has('bounty') || !!bossShowcase || !!velarisShowcase || fortressShowcase !== null;
+// ?arena on the dev server: the combat playground (dev/arena.js). Nothing done there is saved or synced.
+const arenaMode = import.meta.env.DEV && params.has('arena');
+if (arenaMode) cloud.hold = true; // every automatic cloud write waits on this, and it is never lifted here
+const quickPlay = params.has('play') || params.has('bounty') || !!bossShowcase || !!velarisShowcase || fortressShowcase !== null || arenaMode;
 const bountyDemo = params.has('bounty');
 // With no save and no new game, this world is only a backdrop for the title screen: it is never stored.
 const hasWorld = !!(save || setup || quickPlay);
 const keep = () => {
-  if (hasWorld && !bountyDemo && !bossShowcase && !velarisShowcase && fortressShowcase === null) writeSave(game);
+  if (hasWorld && !bountyDemo && !bossShowcase && !velarisShowcase && fortressShowcase === null && !arenaMode) writeSave(game);
 };
 
 let pendingLocalSaveTimer = null;
@@ -141,7 +144,7 @@ let pendingLocalSaveTimer = null;
  * @param {string} eventType - Game event name from `PROGRESS_SYNC_EVENTS`.
  */
 function scheduleProgressSave(eventType) {
-  if (!hasWorld || !hasPlayed || bountyDemo || bossShowcase || velarisShowcase || fortressShowcase !== null) return;
+  if (!hasWorld || !hasPlayed || bountyDemo || bossShowcase || velarisShowcase || fortressShowcase !== null || arenaMode) return;
   const cloudDelay = cloudSyncDelayFor(eventType);
   if (cloudDelay <= 800) {
     if (pendingLocalSaveTimer) {
@@ -1083,13 +1086,33 @@ $('btn-pause').addEventListener('mousedown', (e) => {
   e.stopPropagation();
   setPaused(true);
 });
+// Dev server only: links to the combat arena and the bestiary page, beside the clock. The arena opens in its
+// own tab so this world is left as it is; from inside the arena (which saves nothing) it leaves in place.
+if (import.meta.env.DEV) {
+  const devLink = (tip, href, icon, newTab) => {
+    const a = document.createElement('a');
+    a.className = 'dev-link';
+    a.href = href;
+    a.dataset.tip = tip;
+    a.setAttribute('aria-label', tip);
+    if (newTab) Object.assign(a, { target: '_blank', rel: 'noopener' });
+    a.innerHTML = icon;
+    a.addEventListener('mousedown', (e) => e.stopPropagation()); // not a swing or a click into the world
+    $('btn-pause').before(a);
+  };
+  const swords = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 11M13 17l4-4M16 16l3 3M20 4L9 15M7 13l4 4M8 16l-3 3"/></svg>';
+  const paw = '<svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="16" rx="5" ry="4"/><circle cx="5.5" cy="10" r="2.2"/><circle cx="9.5" cy="6" r="2.2"/><circle cx="14.5" cy="6" r="2.2"/><circle cx="18.5" cy="10" r="2.2"/></svg>';
+  devLink(arenaMode ? 'Leave the combat arena' : 'Combat arena (dev)', arenaMode ? '/' : '/?arena', swords, !arenaMode);
+  devLink('Creatures (dev)', '/creatures.html', paw, true);
+}
 // A world just made or just chosen starts playing at once; otherwise the game opens on its front door.
 if (hasWorld && (setup || quickPlay || takeAutoplay())) {
   hasPlayed = true;
   front.hide(); // the loading backdrop from index.html
   setPaused(false);
   // no playing without an account that has given its invite code: back to the front door if not
-  if (cloud.enabled) {
+  // (the dev arena is a test bench, not play, and skips it)
+  if (cloud.enabled && !arenaMode) {
     cloudReady.then(() => {
       if (cloud.account && cloud.invited) return;
       setPaused(true);
@@ -1151,7 +1174,7 @@ cloudReady.then(async () => {
     const { changed } = applySyncedArrangements(game, activeCloud.data);
     if (changed || prefsChanged) {
       if (prefsChanged) labelHotbar();
-      if (hasWorld) writeSave(game, activeSlot, remoteTs);
+      if (hasWorld && !arenaMode) writeSave(game, activeSlot, remoteTs);
       hud.refresh();
       if (sheet.open) sheet.render();
       game.toast('Synced skill slots & titles from cloud');
@@ -3531,5 +3554,19 @@ if (import.meta.env.DEV) {
       }
     };
     setTimeout(setupVelaris, 300);
+  }
+
+  // ?arena: the combat playground (dev/arena.js), loaded only when asked for
+  if (arenaMode) {
+    import('./dev/arena.js').then(({ installArena }) => installArena(game, {
+      preload: (x, z) => {
+        for (let i = 0; i < 48; i++) chunks.update(x, z, 8, 5, 5);
+        under = 0;
+      },
+      refresh: () => {
+        hud.refresh();
+        if (sheet.open) sheet.render();
+      },
+    }));
   }
 }

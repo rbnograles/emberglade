@@ -1,9 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
-import { Game, ENEMY_KINDS, reachOf } from '../src/game/game.js';
+import { describe, it, expect } from 'vitest';
+import { Game, ENEMY_KINDS } from '../src/game/game.js';
 import { NODES, NODE, ACTIVES, BRANCHES, TREE_COST, describe as describeNode, tierLevel } from '../src/game/skilltree.js';
 import { killXp, STATS, VITALITY_HEALTH, HEALTH_PER_POINT } from '../src/game/progress.js';
 import { levelOf, withinReach } from '../src/game/mythics.js';
 import { armourBlock } from '../src/game/items.js';
+import { fight } from '../src/dev/fight-bot.js';
 
 const newGame = (level = 1) => {
   const g = new Game({ seed: 1 });
@@ -357,82 +358,6 @@ describe('active skills', () => {
     expect(again.progress.bar[0]).toBe('fireball');
   });
 });
-
-// A strong character of a level against a great creature, the real game loop between them: the
-// character closes in, swings whenever they can, and (when allowed) casts their actives as a player
-// would, saving the life-savers for when they are needed.
-function build(level) {
-  const g = newGame(level), pr = g.progress;
-  for (const b of ['warrior', 'guardian', 'beastslayer', 'survivor', 'ascendant', 'arcanist', 'explorer', 'hunter']) {
-    for (let t = 0; t < 8; t++) for (const n of NODES.filter((x) => x.branch === b && x.tier === t)) while (pr.learn(n.id));
-  }
-  const points = pr.statPoints;
-  for (const [s, f] of Object.entries({ vitality: 0.3, strength: 0.3, fortitude: 0.15, precision: 0.1, spirit: 0.15 })) for (let i = 0; i < Math.floor(points * f); i++) pr.raise(s);
-  const metal = level >= 400 ? 'starmetal' : level >= 150 ? 'diamond' : 'iron';
-  g.inv.slots[0] = { id: metal + '_sword', n: 1 };
-  g.selected = 0;
-  g.armor.slots[0] = { id: metal + '_helmet', n: 1, u: 3 };
-  g.armor.slots[1] = { id: metal + '_chestplate', n: 1, u: 3 };
-  g.armor.slots[3] = { id: metal + '_boots', n: 1, u: 3 };
-  g.player.health = g.maxHealth;
-  g.player.mana = g.maxMana;
-  return g;
-}
-
-// The same dice every run (critical hits, dodges, how creatures wander), so the fights are fair to judge.
-function seeded(seed) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function fight(kind, level, actives, seed = 7) {
-  const dice = vi.spyOn(Math, 'random').mockImplementation(seeded(seed));
-  try {
-    return fightOnce(kind, level, actives);
-  } finally {
-    dice.mockRestore();
-  }
-}
-
-function fightOnce(kind, level, actives) {
-  const g = build(level), p = g.player, e = g.spawnEnemy(p.x + 6, p.z, kind), reach = reachOf(kind), dt = 1 / 20;
-  let t = 0, swing = 0, fainted = false;
-  g.on((type) => { if (type === 'faint') fainted = true; });
-  const order = ['unbreakable', 'phoenix_heart', 'mend', 'rally', 'bulwark', 'iron_skin', 'avatar', 'slayers_oath', 'expose_weakness', 'hunters_mark', 'titan_breaker', 'ground_slam', 'whirlwind'];
-  while (t < 240 && g.enemies.includes(e) && !fainted) {
-    p.hunger = p.thirst = 10;
-    g.tick(dt);
-    t += dt;
-    let d = Math.hypot(e.x - p.x, e.z - p.z);
-    // a slam or roar marked under the player (bossfight.js): out of the ring before it lands, as a player would
-    const ring = g.quakes.find((q) => Math.hypot(p.x - q.x, p.z - q.z) < q.r + 0.6);
-    if (ring) {
-      const rd = Math.hypot(p.x - ring.x, p.z - ring.z) || 1;
-      g.move(((p.x - ring.x) / rd) * 4.2 * dt, ((p.z - ring.z) / rd) * 4.2 * dt);
-      d = Math.hypot(e.x - p.x, e.z - p.z);
-    } else if (d > reach * 0.8) {
-      g.move(((e.x - p.x) / d) * 4.2 * dt, ((e.z - p.z) / d) * 4.2 * dt);
-      d = Math.hypot(e.x - p.x, e.z - p.z);
-    }
-    if (actives) {
-      const share = p.health / g.maxHealth, aim = { x: e.x, z: e.z, dx: (e.x - p.x) / d, dz: (e.z - p.z) / d };
-      const want = (id) => g.progress.has(id) && !g.actives.blocker(id) &&
-        !(id === 'unbreakable' && share > 0.3) && !(['mend', 'rally'].includes(id) && share > 0.55) && !(id === 'phoenix_heart' && share > 0.5) &&
-        !(['titan_breaker', 'ground_slam', 'whirlwind'].includes(id) && d > reach);
-      const id = order.find(want);
-      if (id) g.actives.cast(id, aim);
-    }
-    if ((swing -= dt) <= 0 && d < reach && g.enemies.includes(e)) {
-      g.attack(e);
-      swing = g.swingTime;
-    }
-  }
-  return { won: !g.enemies.includes(e) && !fainted, t };
-}
 
 describe('the balance of the great fights', () => {
   // Every stat point adds health (HEALTH_PER_POINT, and VITALITY_HEALTH for Vitality), and a great

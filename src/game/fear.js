@@ -254,7 +254,7 @@ export function defyChance(kind, playerLevel) {
  * @param {Object} e - An entry of `game.enemies`.
  * @returns {boolean} True for quest, raid, territory, disaster, keeper and unleashed creatures.
  */
-export const exemptFromFear = (e) => !!(e.quest || e.raid || e.home || e.disaster || e.keeper || e.unleashed);
+export const exemptFromFear = (e) => !!(e.quest || e.raid || e.home || e.disaster || e.keeper || e.unleashed || e.arena);
 
 /**
  * The player's passive Fear Aura. One per `Game`, as `game.fear`.

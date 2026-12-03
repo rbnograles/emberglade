@@ -153,7 +153,7 @@ const ARCHER_SIGHT = 18, ARCHER_RELOAD = 1.8, ARCHER_HIT = 2, ARCHER_PACE = 0.8,
 // the leash from their post, and strike from arm's length.
 const HUNT_SIGHT = 30, CHASE_LEASH = 90, SOLDIER_REACH = 1.4, SOLDIER_SWING = 1;
 // How each rank looks: [helmet, body, feet] armour, and what is added to the guard's own colours.
-const RANK_LOOK = {
+export const RANK_LOOK = {
   elite: { shirt: 0x7a2f3a, accent: 0xe0b04a, extra: ['broad_shoulders'] },
   knight: { shirt: 0x2f3d5c, pants: 0x23262e, accent: 0xc0c8d0, extra: ['half_cape', 'broad_shoulders'], height: 'tall' },
   king: { shirt: 0x7a1f3a, pants: 0x2b2440, accent: 0xf2c94c, extra: ['crown_trim', 'fur_mantle', 'brooch'], build: 'broad', height: 'tall' },

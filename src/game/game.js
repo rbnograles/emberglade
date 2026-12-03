@@ -230,6 +230,8 @@ const CLIMB_SPEED = 1.6; // tiles a second up a vine
 const CLIMB_SECONDS = 20; // seconds of climbing on full stamina
 const HUNT_HEIGHT = 6; // a creature does not hunt someone this much higher or lower than itself
 export const reachOf = (kind) => 0.95 + Math.max(0, (ENEMY_KINDS[kind]?.size ?? 1) - 1) * 0.9;
+// What dealt a blow, from its `how` flags, so the 'hit' event can say (the dev arena's meter splits by it)
+const hitSource = (how) => (how.thorns ? 'thorns' : how.skill ? 'skill' : how.ranged ? 'ranged' : how.melee ? 'melee' : 'other');
 // The body a blow, an arrow or a spell can land on, as { r, h }: a radius about its middle and a
 // height from its feet. A great creature is drawn about three times its size across and two to three
 // times tall, so legs, wings, head and tail all count, not only a post at its middle.
@@ -5150,6 +5152,11 @@ export class Game {
       this.standTiles.clear();
     }
     for (const e of [...this.enemies]) {
+      // a training dummy in the dev arena (dev/arena.js): it stands where it was put, never strikes, never falls
+      if (e.dummy) {
+        e.hp = e.maxHp ?? ENEMY_KINDS[e.kind].hp;
+        continue;
+      }
       const away = Math.hypot(p.x - e.x, p.z - e.z); // from the player, whoever it is after
       const sea = !!ENEMY_KINDS[e.kind].sea;
       const spec = ENEMY_KINDS[e.kind];
@@ -5163,7 +5170,7 @@ export class Game {
       const inside = !home || enraged || inArena;
       // land creatures hunt at night; sea creatures hunt swimmers (and great sea bosses hunt boats/ships/subs too) plus capable aerial intruders
       const great = isGreat(spec.tier);
-      const roams = spec.mountain || spec.mythic || spec.wanderer || spec.denizen || e.cave || e.raid || e.unleashed || this.raids?.crumbled; // abroad at any hour
+      const roams = spec.mountain || spec.mythic || spec.wanderer || spec.denizen || e.cave || e.raid || e.unleashed || e.arena || this.raids?.crumbled; // abroad at any hour
       const hereTile = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
       const inSeaDomain = this.swimming || (great && !!this.vehicle && !this.vehicle.air && hereTile.water && hereTile.salt);
       const airOverSea = this.inAir && (hereTile.water || !!home) && (canAttackAir(e.kind, spec) || (!this.vehicle && p.y <= WATER_Y + 3.5));
@@ -5203,7 +5210,7 @@ export class Game {
       const sunBurn = Math.max(3, (e.maxHp ?? spec.hp) * 0.5);
       if (!night && !sea && !roams && !this.world.coveredAt(Math.floor(e.x), Math.floor(e.z), e.y)) e.hp -= dt * sunBurn;
       // and so does the light of a lighthouse, or of a tower restored, on one that was inside it already
-      if (!sea && !e.disaster && !e.home && this.gen.litNear(Math.floor(e.x), Math.floor(e.z))) e.hp -= dt * sunBurn;
+      if (!sea && !e.disaster && !e.home && !e.arena && this.gen.litNear(Math.floor(e.x), Math.floor(e.z))) e.hp -= dt * sunBurn;
       if (e.poison > 0) {
         // venom or fire from an enhanced weapon: a point of damage a second, and the kill still counts
         e.poison -= dt;
@@ -5223,7 +5230,7 @@ export class Game {
       if (home && !inside && great && e.hp > 0) this.resetArenaBoss(e, spec);
       // gone from sight: for one at home, once the player is that far from its territory, so that it
       // may roam to the far side of it without vanishing
-      if (e.hp <= 0 || (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.dungeon ? 140 : e.unleashed ? 96 : 48)) {
+      if (e.hp <= 0 || (!e.arena && (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.dungeon ? 140 : e.unleashed ? 96 : 48))) {
         this.removeEnemy(e);
         continue;
       }
@@ -5816,7 +5823,7 @@ export class Game {
       const d = Math.hypot(p.x - from.x, p.z - from.z) || 1, push = 5 * Math.max(0, 1 - this.mod('knock') - this.effectValue('knockResist'));
       if (push > 0) this.knock = { x: ((p.x - from.x) / d) * push, z: ((p.z - from.z) / d) * push, t: 0.14 };
     }
-    this.emit('hurt');
+    this.emit('hurt', { amount, from });
     if (p.health <= 0) this.faint();
   }
 
@@ -6158,7 +6165,7 @@ export class Game {
     // where it was struck: the side of its body facing the player, about the player's chest height
     const p = this.player, hb = hitBodyOf(e.kind), away = Math.hypot(p.x - e.x, p.z - e.z) || 1, side = Math.min(hb.r * 0.8, away);
     const at = { x: e.x + ((p.x - e.x) / away) * side, y: Math.max(e.y + 0.6, Math.min(e.y + hb.h * 0.75, p.y + 1.4)), z: e.z + ((p.z - e.z) / away) * side };
-    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), crit, amount, foe: e, boss: !!e.disaster, at, ...(guard?.guarded ? { guarded: true } : {}) });
+    this.emit('hit', { x: Math.floor(e.x), z: Math.floor(e.z), crit, amount, foe: e, boss: !!e.disaster, at, source: hitSource(how), ...(guard?.guarded ? { guarded: true } : {}) });
     if (guard?.rally) this.rallyGreat(e);
     if (e.hp <= 0) this.killEnemy(e);
     return amount;
@@ -6519,7 +6526,7 @@ export class Game {
     const y = v.y ?? this.ground(v.x, v.z);
     const leech = how.melee || how.ranged ? this.mod('leech') : 0;
     if (leech) this.healPlayer(this.maxHealth * leech, 'weapon leech');
-    this.emit('hit', { x: Math.floor(v.x), z: Math.floor(v.z), crit, amount, object: 'soldier', at: { x: v.x, y: y + 1.1, z: v.z }, ...(v.archer ? { level: v.level } : {}) });
+    this.emit('hit', { x: Math.floor(v.x), z: Math.floor(v.z), crit, amount, object: 'soldier', npc: v, source: hitSource(how), at: { x: v.x, y: y + 1.1, z: v.z }, ...(v.archer ? { level: v.level } : {}) });
     this.villagers.provoked(v); // they turn on the player, and so do the guards who see it
     const st = this.settlementForNpc(v);
     if (st && (how.skill || how.magic) && this.law.heat(st.key) < 1) {
@@ -6589,7 +6596,7 @@ export class Game {
     const leech = how.melee || how.ranged ? this.mod('leech') : 0;
     if (leech) this.healPlayer(this.maxHealth * leech, 'weapon leech');
     this.emit('hit', {
-      x: Math.floor(h.x), z: Math.floor(h.z), crit, amount, object: 'mercenary',
+      x: Math.floor(h.x), z: Math.floor(h.z), crit, amount, object: 'mercenary', npc: h, source: hitSource(how),
       at: { x: h.x, y: y + 1.15, z: h.z }, resisted, weak,
     });
     this.mercenaries.struck(h, amount, kx, kz);
