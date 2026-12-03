@@ -209,40 +209,47 @@ const paletteOf = (set, r) => {
 };
 
 // A spread wing in the x-y plane, reaching out (toward -x in its frame) from its root: a leading
-// edge arching over the top, a row of coverts under it, flight feathers hanging in alternate shades
-// and lit tips. [bottom, top] of each feather, root outward.
+// edge arching over the top, a row of coverts under it and, over the longer feathers, a second row in
+// the trim, flight feathers hanging in alternate shades and lit tips, a dark socket where it meets the
+// plate and a lit knuckle standing over its bend. [bottom, top] of each feather, root outward.
 const WINGS = {
   small: [[0, 3], [-1, 4], [0, 5], [2, 5]],
   medium: [[-1, 3], [-2, 5], [-2, 6], [-1, 6], [1, 6]],
   large: [[-1, 3], [-2, 5], [-3, 6], [-3, 7], [-2, 8], [0, 8], [3, 7]],
 };
 // the feathers of each rank: white edged in gold at S, fire at SS, night-dark crimson at SSS, and
-// white shot with every colour at EX. i: the feather, outward; part: 'edge', 'covert', 'tip' or 'a'/'b'
+// white shot with every colour at EX. i: the feather, outward; part: 'edge', 'covert', 'marginal'
+// (the second row of coverts), 'tip' or 'a'/'b'
 const feather = (p, i, n, part) => {
-  if (p.style) return { edge: p.T, covert: p.L, tip: p.G, a: p.P, b: p.D }[part]; // a styled suit (mecha-armour.js) in its own colours
-  if (p.r === 5) return { edge: p.P, covert: WHITE, tip: p.G, a: WHITE, b: 0xdde9f1 }[part];
+  if (p.style) return { edge: p.T, covert: p.L, marginal: p.TD, tip: p.G, a: p.P, b: p.D }[part]; // a styled suit (mecha-armour.js) in its own colours
+  if (p.r === 5) return { edge: p.P, covert: WHITE, marginal: p.T, tip: p.G, a: WHITE, b: 0xdde9f1 }[part];
   if (p.r === 6) {
     const fire = [p.L, p.L, p.T, p.T, p.G, p.G, p.G][Math.round((i / Math.max(1, n - 1)) * 6)];
-    return { edge: p.T, covert: p.G, tip: WHITE, a: fire, b: tone(fire, 0.88) }[part];
+    return { edge: p.T, covert: p.G, marginal: p.TL, tip: WHITE, a: fire, b: tone(fire, 0.88) }[part];
   }
-  if (p.r === 7) return { edge: p.T, covert: p.TD, tip: p.G, a: 0x5a1028, b: 0x7a1a38 }[part];
-  return { edge: HALO, covert: WHITE, tip: WHITE, a: WHITE, b: iris }[part];
+  if (p.r === 7) return { edge: p.T, covert: p.TD, marginal: p.G, tip: p.G, a: 0x5a1028, b: 0x7a1a38 }[part];
+  return { edge: HALO, covert: WHITE, marginal: 0xfff0b3, tip: WHITE, a: WHITE, b: iris }[part];
 };
 // back: the wing sweeps back (toward -z) along the outer side instead, which is how a pair of
 // boots or bracers wears it without growing wider.
 const wing = (f, x, y, z, size, p, back = false) => {
   const cols = WINGS[size];
+  // a voxel i feathers out from the root and k up, laid in the wing's plane
+  const at = (i, k, c, deep = 0) => (back ? f.set(x - deep, y + k, z - i, c) : f.set(x - i, y + k, z - deep, c));
   cols.forEach(([b, t], i) => {
     for (let k = b; k <= t; k++) {
-      const part = k === t ? 'edge' : k === b ? 'tip' : k >= t - 1 ? 'covert' : i % 2 ? 'a' : 'b';
+      const part = k === t ? 'edge' : k === b ? 'tip' : k === t - 1 ? 'covert' : k === t - 2 && t - b >= 4 ? 'marginal' : i % 2 ? 'a' : 'b';
       const c = feather(p, i, cols.length, part);
-      if (back) f.set(x, y + k, z - i, c);
-      else {
-        f.set(x - i, y + k, z, c);
-        if (k >= t - 2) f.set(x - i, y + k, z - 1, c); // thicker along the arm of the wing
-      }
+      at(i, k, c);
+      if (!back && k >= t - 2) at(i, k, c, 1); // thicker along the arm of the wing
     }
   });
+  // the knuckle over the bend (the highest feather), lit
+  const bend = cols.reduce((best, [, t], i) => (t > cols[best][1] ? i : best), 0);
+  at(bend, cols[bend][1] + 1, p.G);
+  // a dark socket where the wing's root meets the plate, unless the plate is already there
+  const [sx, sy, sz] = back ? [x, y + cols[0][1] - 1, z + 1] : [x + 1, y + cols[0][1] - 1, z];
+  if (!f.has?.(sx, sy, sz)) f.set(sx, sy, sz, p.J ?? p.dark);
 };
 // a tongue of flame two voxels thick rising from (x, y, z), leaning outward by lx and back by lz
 // for each step up, burning from the plate's light through trim and glow to white at its tip

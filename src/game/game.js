@@ -106,6 +106,22 @@ export const SOAR_GRACEFUL_FALL = 5.2; // smooth, gentle vertical sink speed whe
 export const SOAR_DROP_SPEED = 24; // supersonic meteor dive-drop speed when double-tapping Space in flight
 export const DOUBLE_TAP_WINDOW = 0.38; // seconds between Space taps to trigger drop-down slam in flight
 export const SOAR_HEIGHT = 64; // the highest they go above the ground or water beneath
+// Double Burst: a tap of Space while a Sonic Boost burns fires a shockwave, then a second, wider one `gap` seconds
+// after the first, and surges the boost by up to `gain` (+65%) for `seconds`, easing off over its back half.
+export const SONIC_BURST = Object.freeze({ seconds: 2.6, gap: 0.32, gain: 0.65 });
+/**
+ * How strong a Double Burst's surge is `t` seconds after it was lit: half from the first shockwave,
+ * all of it from the second, held for a moment, then eased away to nothing by SONIC_BURST.seconds.
+ * @param {number} t - Seconds since the first shockwave.
+ * @returns {number} 0..1.
+ */
+export const sonicBurstEnvelope = (t) => {
+  const { seconds, gap } = SONIC_BURST, hold = gap + 0.8;
+  if (!(t >= 0) || t >= seconds) return 0;
+  if (t < gap) return 0.45 * Math.min(1, t / 0.1);
+  const up = Math.min(1, (t - gap) / 0.12), f = Math.max(0, (t - hold) / (seconds - hold));
+  return (0.45 + 0.55 * up) * (1 - f * f * (3 - 2 * f));
+};
 export const RANK_FLIGHT_TIERS = Object.freeze({
   s: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 20, sonicMult: 2.6, unrestricted: true }),
   ss: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 30, sonicMult: 2.85, unrestricted: true }),
@@ -429,6 +445,7 @@ export class Game {
     this.gracefulDescending = false; // true while holding Graceful Descent (Alt/ArrowDown) to float softly down
     this.spaceTapTimer = 0;
     this.sonicBoost = { active: false, time: 0, max: 0, cooldown: 0 };
+    this.sonicBurst = null; // a Double Burst under way: { t, second } (see SONIC_BURST); not saved
     // Takeoff craters ("tx,tz" -> { at: day + time + 0.5, prev }) that respawn back after half a day.
     this.shatteredGround = new Map(Object.entries(save?.shatteredGround ?? {}));
     // Floors & roofs built by the player ("tx,tz,level") so attacks destroy native village houses while sparing player builds.
@@ -1788,8 +1805,11 @@ export class Game {
   /** @returns {boolean} True while actively holding Shift Sonic Speed Boost in flight. */
   get sonicBoosting() { return !!(this.soaring && this.sonicBoost?.active && !this.soarDropping); }
 
-  /** @returns {number} Horizontal flight speed multiplier during Sonic Speed Boost. */
-  get sonicSpeedScale() { return this.sonicBoosting ? (this.flightSpec?.sonicMult ?? 2.0) : 1; }
+  /** @returns {number} Horizontal flight speed multiplier during Sonic Speed Boost, times a Double Burst's surge. */
+  get sonicSpeedScale() { return this.sonicBoosting ? (this.flightSpec?.sonicMult ?? 2.0) * this.sonicBurstGain : 1; }
+
+  /** @returns {number} 1, or up to 1 + SONIC_BURST.gain while a Double Burst surges the boost. */
+  get sonicBurstGain() { return this.sonicBurst && this.sonicBoosting ? 1 + SONIC_BURST.gain * sonicBurstEnvelope(this.sonicBurst.t) : 1; }
 
   /**
    * Determines whether the player can currently stand and walk on the surface of water tile `t`.
@@ -2165,7 +2185,7 @@ export class Game {
     // Soaring flight: double-tap Space (press Jump again in the air) launches skyward with a takeoff crater.
     // While flying: holding Space climbs; double-tapping Space drops down fast for a dive-slam crater;
     // Holding Shift triggers a tiered Sonic Speed Boost (up to 60s on Mythic) with a sonic shockwave;
-    // also holding Space at activation briefly zooms the third-person camera toward the flyer.
+    // tapping Space while that boost burns lights a Double Burst, and the flyer shoots ahead of the camera.
     const spec = this.flightSpec;
     if (this.soaring && !spec) {
       this.soaring = false;
@@ -2209,8 +2229,13 @@ export class Game {
     if (this.soaring) {
       const under = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
       const floor = Math.max(this.standY(p.x, p.z), under.water && !this.aloft(under) ? this.waterAt(p.x, p.z) : -Infinity);
+      // Only while a Sonic Boost already burns, a tap of Space lights a Double Burst (see SONIC_BURST)
+      // instead of counting toward the drop-slam double-tap; once a burst is under way, taps count again.
+      const burstTap = pressed && boost && this.sonicBoost.active && !this.sonicBurst && !this.soarDropping;
       // Double-tap Space in flight initiates an unstoppable drop-down slam
-      if (pressed) {
+      if (burstTap) {
+        this.spaceTapTimer = 0;
+      } else if (pressed) {
         if (this.spaceTapTimer > 0) {
           this.soarDropping = true;
           this.soarLaunch = null;
@@ -2231,11 +2256,13 @@ export class Game {
           } else {
             this.sonicBoost.active = true;
             this.sonicBoost.max = maxSonic;
-            this.triggerSonicBoom(spec, jump);
+            this.triggerSonicBoom(spec);
           }
         }
         if (this.sonicBoost.active) {
           this.sonicBoost.time = Math.max(0, this.sonicBoost.time - dt);
+          if (burstTap) this.triggerSonicBoom(spec, true);
+          if (this.sonicBurst) this.tickSonicBurst(spec, dt);
           if (!spec.unrestricted) {
             p.stamina = Math.max(0, p.stamina - 3.5 * dt);
             if (p.stamina <= 0) {
@@ -2251,6 +2278,7 @@ export class Game {
           }
         }
       } else {
+        this.sonicBurst = null; // letting go of Shift ends a Double Burst's surge too
         if (this.sonicBoost.active) {
           this.sonicBoost.active = false;
           this.sonicBoost.cooldown = 0.6;
@@ -7492,15 +7520,19 @@ export class Game {
    *
    * How: Damages and shoves nearby hostile targets within `4.5m` of the flyer using scaled wind/ember
    * burst force, and emits `'sonicboom'` plus a brief `'tremor'` punch for visual cone + audio boom.
-   * Space held during activation marks the event for a short camera lunge without changing damage.
+   * A tap of Space while the boost already burns fires one more, lighting a Double Burst (see SONIC_BURST):
+   * a second, wider shockwave follows a moment later (tickSonicBurst), the boost surges, and the camera
+   * lets the flyer shoot ahead.
    * Why: Makes engaging Shift speed boost in flight feel like breaking the sound barrier.
    *
    * @param {Object} spec - Active flight spec (`sonicSeconds`, `sonicMult`).
-   * @param {boolean} [zoomForward=false] - Whether Space is held for the forward camera lunge.
+   * @param {boolean} [zoomForward=false] - Whether this boom lights a Double Burst (Space tapped mid-boost).
+   * @param {number} [wave=1] - 1 for a boom that lights the boost or a Double Burst, 2 for a Double Burst's second shockwave.
    * @returns {number} Count of enemies struck by the sonic shockwave.
    */
-  triggerSonicBoom(spec, zoomForward = false) {
-    const p = this.player, R = 4.5, edge = this.hasEffect('fireWalk') ? 'ember' : null;
+  triggerSonicBoom(spec, zoomForward = false, wave = 1) {
+    if (wave === 1) this.sonicBurst = zoomForward ? { t: 0, second: false } : null;
+    const p = this.player, R = wave === 2 ? 6 : 4.5, edge = this.hasEffect('fireWalk') ? 'ember' : null;
     const basePower = 10 + (spec?.sonicSeconds ?? 5) * 0.6;
     let hit = 0;
     if (!this.inNeutralZone) {
@@ -7523,9 +7555,28 @@ export class Game {
         }
       }
     }
-    this.emit('sonicboom', { x: p.x, y: p.y, z: p.z, radius: R, fire: this.hasEffect('fireWalk'), duration: spec?.sonicSeconds ?? 5, zoomForward });
-    this.emit('tremor', { source: 'sonic_boom', x: p.x, y: p.y, z: p.z, intensity: 0.5 });
+    // burst: 0 a plain boom, 1 the first of a Double Burst, 2 its second
+    const burst = wave === 2 ? 2 : zoomForward ? 1 : 0;
+    this.emit('sonicboom', { x: p.x, y: p.y, z: p.z, radius: R, fire: this.hasEffect('fireWalk'), duration: spec?.sonicSeconds ?? 5, zoomForward: burst === 1, burst });
+    this.emit('tremor', { source: 'sonic_boom', x: p.x, y: p.y, z: p.z, intensity: wave === 2 ? 0.7 : 0.5 });
     return hit;
+  }
+
+  /**
+   * Runs a Double Burst (see SONIC_BURST) while the boost burns: its second shockwave goes off
+   * SONIC_BURST.gap seconds after the first, and the surge ends after SONIC_BURST.seconds.
+   * @param {Object} spec - Active flight spec.
+   * @param {number} dt - Frame delta time in seconds.
+   * @returns {void}
+   */
+  tickSonicBurst(spec, dt) {
+    const b = this.sonicBurst;
+    b.t += dt;
+    if (!b.second && b.t >= SONIC_BURST.gap) {
+      b.second = true;
+      this.triggerSonicBoom(spec, false, 2);
+    }
+    if (b.t >= SONIC_BURST.seconds) this.sonicBurst = null;
   }
 
   // ---- per-frame simulation ----

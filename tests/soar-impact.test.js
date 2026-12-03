@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { Game, SOAR_IMPACT } from '../src/game/game.js';
+import { Game, SOAR_IMPACT, SONIC_BURST } from '../src/game/game.js';
 import { PlayerModel } from '../src/render/characters.js';
 
 /**
@@ -176,6 +176,77 @@ describe('soaring takeoff and descent crater attack', () => {
     expect(g.soarDropping).toBe(false);
     expect(g.player.y).toBeCloseTo(g.standY(g.player.x, g.player.z), 3);
     expect(foe.hp).toBeLessThan(160);
+  });
+
+  it('fires a Double Burst only when Space is tapped while a Sonic Boost already burns: two shockwaves and a passing surge', () => {
+    const g = skyWorld();
+    g.outfit = { id: 'skyfire_sovereign', n: 1 };
+    g.physics(0.05, true, false, false);
+    g.physics(0.05, false, false, false);
+    g.physics(0.05, true, false, false);
+    for (let i = 0; i < 20; i++) g.physics(0.05, true, false, false);
+    expect(g.soaring).toBe(true);
+    const booms = [];
+    g.on((type, data) => {
+      if (type === 'sonicboom') booms.push(data);
+    });
+    const base = g.flightSpec.sonicMult;
+
+    // lighting the boost is a plain boom, even with Space held as Shift goes down
+    g.physics(0.05, true, false, true);
+    expect(booms).toHaveLength(1);
+    expect(booms[0]).toMatchObject({ burst: 0, zoomForward: false });
+    expect(g.sonicBurst).toBeNull();
+    // a tap of Space while the boost burns lights the burst and marks the camera lunge, without arming the drop slam
+    g.physics(0.05, false, false, true);
+    g.physics(0.05, true, false, true);
+    expect(booms).toHaveLength(2);
+    expect(booms[1]).toMatchObject({ burst: 1, zoomForward: true });
+    expect(g.spaceTapTimer).toBe(0);
+    // the second, wider shockwave follows a moment later, and the boost surges past its usual speed
+    for (let t = 0; t < SONIC_BURST.gap + 0.1; t += 0.05) g.physics(0.05, false, false, true);
+    expect(booms).toHaveLength(3);
+    expect(booms[2]).toMatchObject({ burst: 2, zoomForward: false });
+    expect(booms[2].radius).toBeGreaterThan(booms[1].radius);
+    expect(g.sonicSpeedScale).toBeGreaterThan(base * 1.5);
+    expect(g.soarDropping).toBe(false);
+    // then it eases off back to the plain boost
+    for (let t = 0; t < SONIC_BURST.seconds; t += 0.05) g.physics(0.05, false, false, true);
+    expect(g.sonicBurst).toBeNull();
+    expect(g.sonicSpeedScale).toBeCloseTo(base, 5);
+    expect(booms).toHaveLength(3);
+
+    // with no boost burning, a tap of Space is no burst
+    g.physics(0.05, false, false, false);
+    for (let i = 0; i < 20; i++) g.physics(0.05, false, false, false);
+    g.physics(0.05, true, false, false);
+    expect(booms).toHaveLength(3);
+    expect(g.sonicBurst).toBeNull();
+    expect(g.soaring).toBe(true);
+  });
+
+  it('squeezes the ring at the feet and flares the wings open through a Double Burst', () => {
+    const model = new PlayerModel();
+    model.soaring = true;
+    for (let i = 0; i < 30; i++) model.update(0.05, true, 9, false, i * 0.05, false);
+    expect(model.wings.visible).toBe(true);
+    expect(model.wingOpen).toBeGreaterThan(0.95);
+    expect(model.burstRing.visible).toBe(false);
+    model.sonicBoosting = true;
+    for (let t = 0; t < 0.6; t += 0.05) {
+      model.sonicBurstT = t;
+      model.update(0.05, true, 9, false, t, false);
+    }
+    expect(model.burstRing.visible).toBe(true);
+    expect(model.burstSqueeze).toBeGreaterThan(0.8);
+    expect(model.wingOpen).toBeGreaterThan(1.05); // flung wide by the second shockwave
+    // landing folds the wings away
+    model.sonicBurstT = null;
+    model.sonicBoosting = false;
+    model.soaring = false;
+    for (let i = 0; i < 40; i++) model.update(0.05, false, 0, false, i * 0.05, false);
+    expect(model.wings.visible).toBe(false);
+    expect(model.burstRing.visible).toBe(false);
   });
 
   it('spares protected water, camps, sanctuaries, and built structures while keeping shockwave safety intact', () => {

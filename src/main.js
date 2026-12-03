@@ -17,7 +17,7 @@ import { Compass } from './ui/compass.js';
 import { confirmRelocation } from './ui/relocation.js';
 import { confirmNewWorld } from './ui/new-world.js';
 import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
-import { Game, needsRelocation } from './game/game.js';
+import { Game, needsRelocation, SONIC_BURST } from './game/game.js';
 import { SLOTS, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
 import { normalizeLook } from './game/looks.js';
@@ -694,7 +694,7 @@ game.on((type, data) => {
       sfx('rumble');
     }
   } else if (type === 'sonicboom') {
-    skillFx.event('sonicboom', data);
+    skillFx.event('sonicboom', { ...data, heading: playerModel.facing }); // a Double Burst's Mach discs face the line of flight
     if (data.zoomForward) sonicZoomTime = SONIC_ZOOM_DURATION;
   } else if (type === 'soarimpact') {
     skillFx.event('soarimpact', data);
@@ -2595,8 +2595,11 @@ let swingCooldown = 0, saveTimer = 0, hudTimer = 0, clock = 0, cloudTicks = 0;
 let bowCharge = 0; // seconds a bow has been drawn this hold
 let bowWasAiming = false; // was the strike held last frame, so a release can loose the arrow
 let shake = 0; // seconds of camera shake left
-const SONIC_ZOOM_DURATION = 2.6;
+// A Double Burst's camera lunge (Space tapped during a Sonic Boost) lasts as long as its surge. At its height the
+// camera trails SONIC_ZOOM_LAG of its own distance behind, so the flyer rushes ahead up the screen.
+const SONIC_ZOOM_DURATION = SONIC_BURST.seconds, SONIC_ZOOM_LAG = 0.8;
 let sonicZoomTime = 0;
+const wingTipSpots = [new THREE.Vector3(), new THREE.Vector3()]; // where the soaring wings' tips are, for their gusts
 let steamTimer = 0;
 let haze = null; // snow or ash thick enough to close the view in
 let stepTimer = 0, wasWinded = false, bubbleTimer = 0;
@@ -2728,6 +2731,8 @@ function step(dt) {
   playerModel.soaring = game.soaring || !!game.actives?.descent;
   playerModel.soarLaunching = !!game.soarLaunch;
   playerModel.sonicBoosting = game.sonicBoosting || game.actives?.descent?.phase === 'leap';
+  // a Double Burst squeezes the ring at the feet and throws the wings wide (see PlayerModel.update)
+  playerModel.sonicBurstT = game.sonicBoosting && game.sonicBurst ? game.sonicBurst.t : null;
   playerModel.soarDropping = game.soarDropping || game.actives?.descent?.phase === 'plunge';
   playerModel.gracefulDescending = game.gracefulDescending;
   playerModel.descending = game.soarDropping || game.actives?.descent?.phase === 'plunge' || (!game.soaring && !swimming && !riding && p.vy < -3 && !game.gliding);
@@ -2817,6 +2822,16 @@ function step(dt) {
     else if (game.sonicBoosting) sparks.one('square', p.x + (Math.random() - 0.5) * 0.8, playerY + 0.65 + Math.random() * 0.6, p.z + (Math.random() - 0.5) * 0.8, game.hasEffect('fireWalk') ? 0xffb347 : 0xdff6ff, { vy: 0.2, life: 0.18, size: 0.12 });
     else if (game.hasEffect('chillAura')) sparks.mote(p.x + (Math.random() - 0.5) * 0.6, playerY + 0.8 + Math.random() * 0.7, p.z + (Math.random() - 0.5) * 0.6, 0x9beeff, 0.35);
     else if (game.hasEffect('light')) sparks.mote(p.x + (Math.random() - 0.5) * 0.5, playerY + 1.3 + Math.random() * 0.5, p.z + (Math.random() - 0.5) * 0.5, 0xffe885, 0.3);
+  }
+  // gusts torn off the tips of the soaring wings: a few while boosting, a gale through a Double Burst
+  if (game.sonicBoosting && !riding && playerModel.wings.visible && Math.random() < dt * (game.sonicBurst ? 40 : 12)) {
+    const hex = game.hasEffect('fireWalk') ? 0xffc27a : 0xe6fbff;
+    for (const tip of playerModel.wingTips(wingTipSpots)) {
+      sparks.one('swirl', tip.x + (Math.random() - 0.5) * 0.3, tip.y + (Math.random() - 0.5) * 0.3, tip.z + (Math.random() - 0.5) * 0.3, hex, {
+        vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 0.8, vz: (Math.random() - 0.5) * 1.2,
+        life: 0.28 + Math.random() * 0.2, size: (0.22 + Math.random() * 0.2) * bodySize, spin: 6 + Math.random() * 4,
+      });
+    }
   }
   if (p.winded && !wasWinded) sfx('winded');
   wasWinded = !!p.winded;
@@ -3012,18 +3027,29 @@ function step(dt) {
     // back of a head. Underground the view widens.
     // The close view also needs a nearer clip plane so a wall a hand's breadth away stays intact.
     const closeK = under > 0.002 ? under * under * (3 - 2 * under) : 0;
-    const wide = 35 + 37 * closeK, near = 0.5 - 0.4 * closeK;
+    // Double Burst (Space tapped during a Sonic Boost): out fast as the surge hits, back slowly as it fades
+    let burstLunge = 0;
+    if (sonicZoomTime > 0 && !descentActive) {
+      sonicZoomTime = Math.max(0, sonicZoomTime - dt);
+      const phase = 1 - sonicZoomTime / SONIC_ZOOM_DURATION;
+      burstLunge = phase < 0.2 ? Math.sin((phase / 0.2) * Math.PI * 0.5) : 0.5 + 0.5 * Math.cos(((phase - 0.2) / 0.8) * Math.PI);
+    }
+    const wide = 35 + 37 * closeK + 12 * burstLunge, near = 0.5 - 0.4 * closeK;
     if (Math.abs(camera.fov - wide) > 0.01 || Math.abs(camera.near - near) > 0.001) {
       camera.fov = wide;
       camera.near = near;
       camera.updateProjectionMatrix();
     }
-    // Space + Shift Sonic Boom briefly pushes the third-person camera toward the centered flyer, then eases back.
-    if (sonicZoomTime > 0 && !descentActive) {
-      sonicZoomTime = Math.max(0, sonicZoomTime - dt);
-      const phase = 1 - sonicZoomTime / SONIC_ZOOM_DURATION;
-      const zoom = Math.sin(Math.PI * phase);
-      camera.position.lerp(lookAt, zoom * 0.28);
+    // The flyer shoots ahead: the camera and its aim trail back along the line of flight, so the
+    // character rushes away up the screen, then the camera catches up and centres them again.
+    if (burstLunge > 0) {
+      const back = burstLunge * SONIC_ZOOM_LAG * camera.position.distanceTo(lookAt);
+      const fx = Math.sin(playerModel.facing), fz = Math.cos(playerModel.facing);
+      camera.position.x -= fx * back;
+      camera.position.z -= fz * back;
+      lookAt.x -= fx * back;
+      lookAt.z -= fz * back;
+      camera.position.y = Math.max(camera.position.y, camFloor);
     }
   }
   if (shake > 0) {
@@ -3341,7 +3367,7 @@ function step(dt) {
     ? `Hero Descent paused above · Aim target & Click / ${keyName(K.jump)} / Skill to Slam!`
     : game.soaring
       ? (game.sonicBoosting
-        ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
+        ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : `${keyName(K.jump)}: Double Burst`} · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
         : `Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Drop Slam · Hold ${keyName(K.sprint)}: Sonic Boost (${game.sonicBoost.time.toFixed(0)}s)`)
       : '';
   hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(game.buildLevel) : flightExtra, rotate: canTurn() ? keyName(K.rotate) : '' });

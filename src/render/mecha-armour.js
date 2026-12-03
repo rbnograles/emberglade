@@ -276,13 +276,18 @@ const STYLES = {
       v.box(2, 5, -3, 5, 10, -3, p.P).box(2, 10, -3, 5, 10, -3, p.T); // a slab of armour on the backpack
       for (const h of halves) {
         // a wing binder: a broad white plate spreading out and up from the backpack, a stripe of blue
-        // down its back, gold along its top edge and a thruster at its root
+        // down its back cut by gold chevrons, panel seams across it, gold along its top edge, vernier
+        // thrusters under it, a lit point at its tip and a thruster at its root
         h.box(1, 6, -3, 1, 8, -3, p.J);
         for (let i = 0; i <= 7; i++) {
           const x = 1 - i, y0 = 5 + (i >> 1), y1 = 9 + Math.round(i * 0.6), mid = Math.round((y0 + y1) / 2);
           h.box(x, y0, -4, x, y1 - 1, -4, i === 7 ? p.T : p.W).set(x, y1, -4, p.T);
           if (i >= 1 && i <= 6) h.box(x, mid - 1, -5, x, mid, -5, p.P);
+          if (i === 2 || i === 5) h.box(x, y0, -4, x, mid - 2, -4, p.WD); // a panel seam
+          if (i === 3 || i === 6) h.set(x, mid + 1, -5, p.T); // a chevron on the stripe
+          if (i === 3 || i === 6) h.set(x, y0 - 1, -4, p.J).set(x, y0 - 2, -4, p.G); // a vernier thruster
         }
+        h.set(-7, 13, -4, p.G); // the lit point at the tip
         h.box(0, 4, -5, 1, 5, -5, p.J).set(0, 3, -5, p.G).set(1, 3, -5, p.G);
       }
     },
@@ -327,15 +332,21 @@ const STYLES = {
       for (const h of halves) {
         h.set(1, 12, 1, p.T).set(1, 13, 1, p.G).set(2, 12, 2, p.T); // spines at the collar
         for (let y = 3; y <= 4; y++) h.set(1, y, 4, p.P); // red ribs down the abdomen
-        // a bat wing: a gunmetal arm reaching out and up, a red membrane under it cut into claws
+        // a bat wing: a gunmetal arm reaching out and up, a red membrane under it cut into claws, a
+        // finger bone running down behind the membrane to each claw, dark veins between the fingers,
+        // and a lit thumb claw at the bend
         const arm = [9, 10, 10, 11, 11, 12, 12, 13, 13], hem = [6, 5, 7, 4, 6, 3, 6, 5, 9];
         h.box(1, 8, -2, 2, 9, -2, p.W);
         arm.forEach((top, i) => {
           const x = 1 - i;
           h.box(x, hem[i], -3, x, top - 1, -3, p.P).box(x, top, -4, x, top, -3, p.W);
-          if (hem[i] < hem[i - 1] && hem[i] < (hem[i + 1] ?? 99)) h.set(x, hem[i], -3, p.T);
+          if (hem[i] < hem[i - 1] && hem[i] < (hem[i + 1] ?? 99)) {
+            h.set(x, hem[i], -3, p.T);
+            h.box(x, hem[i] + 1, -4, x, top - 1, -4, p.WD); // the finger bone
+          } else if (top - hem[i] >= 4) h.set(x, Math.round((hem[i] + top) / 2), -3, p.D); // a vein
         });
         h.set(-8, 14, -3, p.G);
+        h.set(-4, 12, -4, p.T).set(-4, 13, -4, p.G); // the thumb claw
       }
     },
     pauldron(s, p) {

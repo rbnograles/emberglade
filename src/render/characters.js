@@ -3,7 +3,7 @@ import { mountLook } from './mounts.js';
 import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { PACK_SCALE } from './models.js';
-import { ENEMY_KINDS } from '../game/game.js';
+import { ENEMY_KINDS, SONIC_BURST, sonicBurstEnvelope } from '../game/game.js';
 import { isGreat } from '../game/mythics.js';
 import { ANIMAL_RIGS } from './animals.js';
 import { ENEMY_RIGS } from './creatures.js';
@@ -417,6 +417,79 @@ const limb = (w, h, d, color, x, y) => {
   return pivot;
 };
 
+// The wings of light a flyer spreads from the shoulders (PlayerModel.wings): a jointed arm and hand
+// with a lit leading edge, coverts along both, four secondaries under the arm and five long primaries
+// from the hand, each feather with a pale shaft and a lit tip, and streaks of wind that trail off the
+// feathers while boosting. One `open` (PlayerModel.spreadWings) drives every joint, so a wing blooms
+// open: the arm swings out and up, the hand unfolds from along the arm, and the feathers fan out from
+// lying along their bones.
+// How each piece takes the wing's colour (setWings): [how far toward white (below 0: toward dark), glow]
+// Each piece glows in its own shade, so a pale (white) wing still shows its feathers apart.
+const WING_SHADES = {
+  bone: [0.3, 0.3], edge: [0.85, 0.9], joint: [-0.45, 0.15], covert: [0.12, 0.3],
+  a: [-0.06, 0.22], b: [-0.28, 0.16], shaft: [0.6, 0.5], tip: [0.75, 1.0],
+};
+const SECONDARIES = [0.62, 0.66, 0.7, 0.74], PRIMARIES = [0.74, 0.86, 0.98, 1.1, 1.2]; // feather lengths, root outward
+const lightWing = (s) => {
+  const piece = (parent, w, h, d, x, y, z, shade) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.4 }));
+    mesh.position.set(x, y, z);
+    mesh.userData.wingShade = shade;
+    mesh.userData.fx = true; // light keeps its glow through a damage flash
+    parent.add(mesh);
+    return mesh;
+  };
+  const gusts = [];
+  // a feather hanging from its quill's root: the vane, a pale shaft down it, a lit tip, and maybe a
+  // streak of wind running back off the tip
+  const feather = (parent, x, len, shade, gust) => {
+    const quill = new THREE.Group();
+    quill.position.set(x, -0.05, 0);
+    piece(quill, 0.19, len, 0.03, 0, -len / 2, 0, shade);
+    piece(quill, 0.035, len * 0.88, 0.045, 0, -len * 0.47, 0, 'shaft');
+    piece(quill, 0.17, 0.12, 0.04, 0, -len + 0.06, 0, 'tip');
+    if (gust) {
+      const streak = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1, 0.05), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      streak.userData.fx = true;
+      streak.userData.from = -len;
+      streak.userData.phase = Math.random();
+      streak.visible = false;
+      streak.renderOrder = 6;
+      quill.add(streak);
+      gusts.push(streak);
+    }
+    parent.add(quill);
+    return quill;
+  };
+  const hinge = new THREE.Group();
+  const arm = new THREE.Group();
+  arm.position.x = s * 0.08;
+  hinge.add(arm);
+  piece(arm, 0.2, 0.2, 0.15, 0, 0, 0, 'joint'); // the shoulder joint
+  piece(arm, 0.88, 0.1, 0.09, s * 0.44, 0, 0, 'bone');
+  piece(arm, 0.88, 0.04, 0.1, s * 0.44, 0.065, 0, 'edge'); // the lit leading edge
+  for (const [x, h] of [[0.2, 0.22], [0.46, 0.2], [0.72, 0.18]]) piece(arm, 0.28, h, 0.05, s * x, -0.13, -0.012, 'covert').rotation.z = -s * 0.14;
+  const secondaries = SECONDARIES.map((len, i) => feather(arm, s * (0.14 + i * 0.22), len, i % 2 ? 'b' : 'a', i % 2 === 1));
+  const wrist = new THREE.Group();
+  wrist.position.x = s * 0.88;
+  arm.add(wrist);
+  piece(wrist, 0.16, 0.16, 0.13, 0, 0, 0, 'joint'); // the wrist
+  piece(wrist, 0.08, 0.08, 0.15, 0, 0.03, 0, 'tip'); // a lit stud on it
+  piece(wrist, 0.76, 0.09, 0.08, s * 0.38, 0, 0, 'bone');
+  piece(wrist, 0.76, 0.04, 0.09, s * 0.38, 0.06, 0, 'edge');
+  for (const x of [0.2, 0.48]) piece(wrist, 0.26, 0.16, 0.05, s * x, -0.11, -0.012, 'covert').rotation.z = -s * 0.1;
+  const primaries = PRIMARIES.map((len, i) => feather(wrist, s * (0.06 + i * 0.16), len, i % 2 ? 'a' : 'b', i >= 1));
+  // where gusts tear away (see wingTips): the tip of the longest primary
+  const tip = new THREE.Object3D();
+  tip.position.y = -PRIMARIES[PRIMARIES.length - 1];
+  primaries[primaries.length - 1].add(tip);
+  hinge.userData = { side: s, arm, wrist, secondaries, primaries, gusts, tip };
+  return hinge;
+};
+// How tightly a Double Burst squeezes the ring at the feet `t` seconds in (null: no burst): drawn in as
+// the first shockwave goes off, tightest as the second fires, held through the surge, let out as it fades.
+const burstSqueezeAt = (t) => (t == null ? 0 : Math.max(sonicBurstEnvelope(t), t < SONIC_BURST.gap ? t / SONIC_BURST.gap : 0));
+
 // Blocky character facing +z. update() animates walking and tool swings.
 export class PlayerModel {
   // look: the colours and features of the character, as the creator makes them (see game/looks.js).
@@ -572,10 +645,25 @@ export class PlayerModel {
     const spikes = [-0.17, 0, 0.17].map((x, i) => outfitPart(part(0.07, i === 1 ? 0.2 : 0.13, 0.07, accent, x, i === 1 ? 1.62 : 1.585, 0), 'accentLight', 'helmet'));
     // rays behind the head, fanned like a sunburst
     const rays = [-0.9, -0.45, 0, 0.45, 0.9].map((a) => tilt(outfitPart(part(0.07, 0.26, 0.05, accent, Math.sin(a) * 0.42, 1.3 + Math.cos(a) * 0.3, -0.27), 'accentLight'), 0, 0, -a));
-    // wings behind the shoulders: a broad root and a swept tip
+    // wings behind the shoulders: a broad root and a swept tip seen from the side and, behind them, a
+    // clasp at each shoulder blade, an arm rising outward with coverts and a lit leading edge, and three
+    // flight feathers in two tones fanned down from it, each with a pale tip
+    const WING_ARM = 0.416; // the arm's rise, from (0.3, 1.1) out to (0.82, 1.33)
     const wings = [-1, 1].flatMap((s) => [
       tilt(outfitPart(part(0.1, 0.7, 0.34, shirt, s * 0.4, 1.0, -0.32), 'secondaryDark'), 0, 0, -s * 0.5),
       tilt(outfitPart(part(0.08, 0.42, 0.26, accent, s * 0.68, 1.2, -0.33), 'accentLight'), 0, 0, -s * 0.9),
+      outfitPart(part(0.15, 0.15, 0.08, accent, s * 0.17, 0.98, -0.27), 'accentDark'),
+      tilt(outfitPart(part(0.57, 0.14, 0.05, shirt, s * 0.56, 1.2, -0.54), 'secondaryLight'), 0, 0, s * WING_ARM),
+      tilt(outfitPart(part(0.6, 0.05, 0.06, accent, s * 0.53, 1.275, -0.54), 'accentLight'), 0, 0, s * WING_ARM),
+      // a panel of under-coverts closing the gaps between the feathers' roots
+      tilt(outfitPart(part(0.56, 0.26, 0.04, shirt, s * 0.625, 1.054, -0.52), 'secondaryDark'), 0, 0, s * WING_ARM),
+      ...[[0.2, 0.46, 0.06], [0.55, 0.58, 0.22], [0.9, 0.52, 0.42]].flatMap(([u, h, a], i) => {
+        const tx = 0.3 + 0.52 * u, ty = 1.04 + 0.23 * u, dx = Math.sin(a), dy = -Math.cos(a);
+        return [
+          tilt(outfitPart(part(0.16, h, 0.04, shirt, s * (tx + dx * h * 0.5), ty + dy * h * 0.5, -0.5), i % 2 ? 'secondary' : 'primaryDark'), 0, 0, s * a),
+          tilt(outfitPart(part(0.17, 0.08, 0.05, accent, s * (tx + dx * (h - 0.04)), ty + dy * (h - 0.04), -0.5), 'accentLight'), 0, 0, s * a),
+        ];
+      }),
     ]);
     // leaves at the collarbone
     const leafL = tilt(outfitPart(part(0.18, 0.08, 0.22, accent, -0.28, 1.05, 0.12), 'accentLight'), 0.2, 0.4, 0.5);
@@ -704,21 +792,35 @@ export class PlayerModel {
     this.wing = part(2.2, 0.06, 0.9, 0xf2efe6, 0, 1.95, 0.05);
     this.wing.visible = false;
     g.add(this.wing);
-    // wings of light that spread from the shoulders while soaring in a rank set (setWings gives them a colour)
+    // wings of light that bloom open from the shoulders while soaring (lightWing; setWings gives them a colour)
     this.wings = new THREE.Group();
-    this.wings.position.set(0, 1.05, -0.22);
-    for (const side of [-1, 1]) {
-      const hinge = new THREE.Group();
-      const vane = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 0.04), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.35 }));
-      vane.position.set(side * 0.5, 0.12, 0);
-      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.04), vane.material);
-      tip.position.set(side * 1.1, 0.3, 0);
-      hinge.add(vane, tip);
-      hinge.userData.side = side;
-      this.wings.add(hinge);
-    }
+    this.wings.position.set(0, 1.08, -0.24);
+    for (const side of [-1, 1]) this.wings.add(lightWing(side));
     this.wings.visible = false;
+    this.wingOpen = 0;
+    this.spreadWings(0);
     g.add(this.wings);
+    // The ring a Double Burst squeezes at the feet, for any flyer, set or no set: an outer band drawn in
+    // from wide around the feet, three spinning arcs inside it, and a core that brightens as it tightens.
+    this.burstRing = new THREE.Group();
+    this.burstRing.visible = false;
+    this.burstRing.position.y = 0.06;
+    const burstBand = (parent, inner, outer, opacity, start = 0, length = Math.PI * 2) => {
+      const geo = new THREE.RingGeometry(inner, outer, 40, 1, start, length);
+      geo.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(geo, ringMat(opacity));
+      m.userData.fx = true;
+      m.userData.opacity = opacity;
+      m.renderOrder = 6;
+      parent.add(m);
+    };
+    const outerBand = new THREE.Group(), arcs = new THREE.Group(), core = new THREE.Group();
+    burstBand(outerBand, 0.9, 1, 0.85);
+    for (let i = 0; i < 3; i++) burstBand(arcs, 0.6, 0.72, 0.75, (i / 3) * Math.PI * 2, Math.PI * 0.42);
+    burstBand(core, 0.26, 0.34, 0.7);
+    burstBand(core, 0, 0.26, 0.22);
+    this.burstRing.add(outerBand, arcs, core);
+    g.add(this.burstRing);
     // A rank set's own touches over the plain plate (see setRankArmor): trim bands on every piece, a lit
     // gem on helm and chest, a collar from D, pauldrons and a crest from B, small wings on the helm at S
     // and SS, horns at SSS and a halo at EX. from and to: the rank sets (0 = E ... 8 = EX) that show it.
@@ -757,7 +859,7 @@ export class PlayerModel {
       return false;
     };
     g.traverse((o) => {
-      if (!o.isMesh || inAuraGroup(o)) return; // auras keep their own glow when hurt
+      if (!o.isMesh || inAuraGroup(o) || o.userData.fx) return; // auras, wings of light and the burst ring keep their own glow when hurt
       o.userData.base = o.material.color.clone();
       this.tinted.push(o);
     });
@@ -1111,22 +1213,29 @@ export class PlayerModel {
       m.material.color.setHex(base);
       m.scale.setScalar(this.auraRadius + 0.15);
     }
-    this.auraRing.material.opacity = 0.25 + 0.6 * power;
-    this.auraDisc.material.opacity = 0.06 + 0.2 * power;
+    this.auraRingOpacity = 0.25 + 0.6 * power;
+    this.auraDiscOpacity = 0.06 + 0.2 * power;
+    this.auraRing.material.opacity = this.auraRingOpacity;
+    this.auraDisc.material.opacity = this.auraDiscOpacity;
     this.moveAura(0);
   }
 
   moveAura(dt) {
     if (!this.aura.visible) return;
-    this.auraTime += dt;
+    // A Double Burst (burstSqueeze, set in update) draws the circle and its motes in tight around the
+    // feet, brighter and spinning faster, and lets them out again as the surge fades.
+    const squeeze = this.burstSqueeze ?? 0, tight = 1 - 0.62 * squeeze;
+    this.auraTime += dt * (1 + 4 * squeeze);
     const n = this.auraMotes.length, t = this.auraTime, power = this.auraPower ?? 0;
     // the circle on the ground breathes, faster and deeper for a stronger set
     const pulse = 1 + Math.sin(t * (2 + 2 * power)) * (0.03 + 0.05 * power);
-    for (const m of [this.auraRing, this.auraDisc]) m.scale.setScalar((this.auraRadius + 0.15) * pulse);
+    for (const m of [this.auraRing, this.auraDisc]) m.scale.setScalar((this.auraRadius + 0.15) * pulse * tight);
+    this.auraRing.material.opacity = Math.min(1, (this.auraRingOpacity ?? 0.5) * (1 + 1.2 * squeeze));
+    this.auraDisc.material.opacity = Math.min(0.6, (this.auraDiscOpacity ?? 0.15) * (1 + 2 * squeeze));
     this.auraRing.rotation.y = t * 0.4;
     this.auraMotes.forEach((mote, i) => {
       const k = i / n, turn = (this.auraMotion === 'orbit' ? t * 1.3 : t * 0.5) + k * Math.PI * 2;
-      const r = this.auraMotion === 'orbit' ? this.auraRadius : this.auraRadius * (0.8 + 0.13 * Math.sin(i * 2.1));
+      const r = (this.auraMotion === 'orbit' ? this.auraRadius : this.auraRadius * (0.8 + 0.13 * Math.sin(i * 2.1))) * tight;
       const phase = (t * (this.auraMotion === 'snow' ? 0.25 : 0.45) + k * 3.1) % 1;
       let y = 0.95 + Math.sin(t * 1.6 + i) * 0.5;
       if (this.auraMotion === 'rise') y = 0.1 + phase * 1.7;
@@ -1464,14 +1573,97 @@ export class PlayerModel {
     if (this.hairPieces) this.showHair();
   }
 
-  // The colour of the wings shown while soaring (the worn rank set's glow).
+  // The colour of the wings shown while soaring (the worn rank set's glow), shaded piece by piece
+  // (WING_SHADES): pale bones and lit edges and tips over feathers in two tones. The wind streaks and
+  // the burst ring at the feet take a paler light of it.
   setWings(colour) {
+    const c = colour ?? 0xc8f4ff;
     this.wings.traverse((o) => {
       if (!o.isMesh) return;
-      o.material.color?.setHex(colour);
-      o.material.emissive?.setHex(colour);
-      o.userData.base?.setHex(colour); // so a damage flash fades back to it
+      if (!o.userData.wingShade) {
+        o.material.color.setHex(mix(c, 0xffffff, 0.6)); // a wind streak
+        return;
+      }
+      const [toward, glow] = WING_SHADES[o.userData.wingShade];
+      const hex = toward >= 0 ? mix(c, 0xffffff, toward) : mix(c, 0x000000, -toward);
+      o.material.color.setHex(hex);
+      o.material.emissive.setHex(hex);
+      o.material.emissiveIntensity = glow;
     });
+    this.burstRing.traverse((o) => o.isMesh && o.material.color.setHex(mix(c, 0xffffff, 0.35)));
+  }
+
+  /**
+   * Folds or spreads the wings of light (see lightWing). Every joint follows one `open`: the arm swings
+   * out and up from lying back along the body, the hand unfolds from along the arm, and the feathers
+   * fan out from lying along their bones, so the wing blooms open. Past 1 the wing flares wider still.
+   * @param {number} open - 0 folded, 1 spread, up to ~1.2 flared.
+   * @returns {void}
+   */
+  spreadWings(open) {
+    const o = Math.max(0, open), c = Math.min(1, o);
+    for (const hinge of this.wings.children) {
+      const { side: s, arm, wrist, secondaries, primaries } = hinge.userData;
+      arm.rotation.set(0, s * 0.95 * (1 - c), s * (-1.15 + 1.5 * o));
+      wrist.rotation.set(0, 0, s * (-2.4 + 2.62 * o));
+      secondaries.forEach((f, i) => { f.rotation.z = s * (1.45 + (0.04 + i * 0.07 - 1.45) * o); });
+      primaries.forEach((f, i) => { f.rotation.z = s * (1.5 + (0.15 + i * 0.24 - 1.5) * o); });
+      hinge.scale.setScalar(0.5 + 0.5 * c);
+    }
+  }
+
+  /**
+   * Streaks of wind running back off the wing feathers: none at rest, a few while boosting, a gale
+   * through a Double Burst. Each runs back from its feather's tip, stretching and fading, then starts over.
+   * @param {number} dt - Frame delta time in seconds.
+   * @param {number} strength - 0 (none) to 1 (a gale).
+   * @returns {void}
+   */
+  moveGusts(dt, strength) {
+    for (const hinge of this.wings.children) {
+      for (const streak of hinge.userData.gusts) {
+        streak.visible = strength > 0.01;
+        if (!streak.visible) continue;
+        const u = (streak.userData.phase = (streak.userData.phase + dt * (1.6 + 2.8 * strength)) % 1);
+        const h = (0.5 + 1.4 * strength) * (0.45 + 0.55 * u);
+        streak.scale.y = h;
+        streak.position.y = streak.userData.from - 0.05 - h / 2 - u * 0.7;
+        streak.material.opacity = Math.sin(u * Math.PI) * (0.25 + 0.6 * strength);
+      }
+    }
+  }
+
+  /**
+   * The ring a Double Burst squeezes at the feet (burstRing): wide and faint as the burst lights, drawn
+   * in to a tight bright nozzle with its arcs spinning up, then let out and faded as the surge ends.
+   * @param {number} dt - Frame delta time in seconds.
+   * @returns {void}
+   */
+  moveBurstRing(dt) {
+    const sq = this.burstSqueeze ?? 0;
+    this.burstRing.visible = sq > 0.01;
+    if (!this.burstRing.visible) return;
+    const [outerBand, arcs, core] = this.burstRing.children;
+    this.burstRingSpin = (this.burstRingSpin ?? 0) + dt * (3 + 16 * sq);
+    outerBand.scale.setScalar(2.5 - 1.8 * sq);
+    arcs.scale.setScalar(2 - 1.3 * sq);
+    arcs.rotation.y = this.burstRingSpin;
+    core.scale.setScalar(0.6 + 0.9 * sq);
+    core.rotation.y = -this.burstRingSpin * 0.5;
+    const fade = Math.min(1, sq * 1.8);
+    this.burstRing.traverse((m) => {
+      if (m.isMesh) m.material.opacity = m.userData.opacity * fade;
+    });
+  }
+
+  /**
+   * Where the tips of the soaring wings are in the world (main.js tears gusts off them).
+   * @param {THREE.Vector3[]} out - Two vectors to write into.
+   * @returns {THREE.Vector3[]} `out`.
+   */
+  wingTips(out) {
+    this.wings.children.forEach((hinge, i) => hinge.userData.tip.getWorldPosition(out[i]));
+    return out;
   }
 
   /**
@@ -1788,7 +1980,11 @@ export class PlayerModel {
     this.glideBlend = (this.glideBlend ?? 0) + ((this.gliding ? 1 : 0) - (this.glideBlend ?? 0)) * blendRate;
     this.prone = this.swimBlend;
 
+    // a Double Burst (sonicBurstT, its seconds so far, set by main.js) squeezes the ring at the feet
+    const burstT = this.heroDive ? null : this.sonicBurstT ?? null;
+    this.burstSqueeze = (this.burstSqueeze ?? 0) + (burstSqueezeAt(burstT) - (this.burstSqueeze ?? 0)) * Math.min(1, dt * 14);
     this.moveAura(dt);
+    this.moveBurstRing(dt);
     this.phase = moving || swimming ? this.phase + dt * (swimming ? (moving ? 8.5 : 4.2) : speed * 2.4) : 0;
     const s = Math.sin(this.phase) * 0.7;
 
@@ -1820,11 +2016,19 @@ export class PlayerModel {
       frameRoll = Math.max(-0.28, Math.min(0.28, -d * 0.35)) * this.flyBlend * (moving ? 1 : 0.3);
     }
 
-    // Wings spread and beat in 3D while soaring; flare upward into a V during drop-slam or glide wide on graceful descent.
-    this.wings.visible = !!this.soaring;
-    if (this.soaring) {
+    // Wings bloom open as flight begins and fold away on landing (spreadWings), beat in 3D while soaring,
+    // flare upward into a V during drop-slam or glide wide on graceful descent. A Double Burst draws them
+    // in tight as its first shockwave goes off, then flings them wide open as the second kicks.
+    const charging = burstT !== null && burstT < SONIC_BURST.gap;
+    const surge = burstT === null ? 0 : sonicBurstEnvelope(burstT);
+    const wingGoal = !this.soaring ? 0 : charging ? 0.5 : burstT !== null ? 1 + 0.2 * surge : this.soarLaunching ? 1.1 : 1;
+    const wingRate = charging ? 18 : burstT !== null ? 10 : this.soaring ? 5 : 7;
+    this.wingOpen += (wingGoal - this.wingOpen) * Math.min(1, dt * wingRate);
+    this.wings.visible = this.wingOpen > 0.04;
+    if (this.wings.visible) {
+      this.spreadWings(this.wingOpen);
       this.wingBeat = (this.wingBeat ?? 0) + dt * (this.soarLaunching ? 18 : descending ? 12 : graceful ? 4.4 : this.sonicBoosting ? 14 : moving ? 7.5 : 3.8);
-      const flap = Math.sin(this.wingBeat);
+      const flap = Math.sin(this.wingBeat) * Math.min(1, this.wingOpen); // folded wings hardly beat
       for (const hinge of this.wings.children) {
         if (descending) {
           hinge.rotation.y = hinge.userData.side * (0.58 + flap * 0.08);
@@ -1832,11 +2036,16 @@ export class PlayerModel {
         } else if (graceful) {
           hinge.rotation.y = hinge.userData.side * (0.52 + flap * 0.14);
           hinge.rotation.z = hinge.userData.side * (0.22 + flap * 0.08);
+        } else if (burstT !== null) {
+          // tucked back for the first shockwave, flung wide for the second, swept back again as it fades
+          hinge.rotation.y = hinge.userData.side * ((charging ? 1 : 0.25 + 0.3 * (1 - surge)) + flap * 0.18);
+          hinge.rotation.z = hinge.userData.side * ((charging ? 0.5 : 0.08 - 0.12 * surge) + flap * 0.16);
         } else {
           hinge.rotation.y = hinge.userData.side * ((this.sonicBoosting ? 0.55 : 0.35) + flap * 0.35);
           hinge.rotation.z = hinge.userData.side * (0.08 + flap * 0.24);
         }
       }
+      this.moveGusts(dt, !this.sonicBoosting ? (descending ? 0.3 : 0) : 0.4 + 0.6 * surge);
     }
     this.wing.visible = !!this.gliding;
 

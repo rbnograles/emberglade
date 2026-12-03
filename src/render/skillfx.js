@@ -1375,6 +1375,23 @@ export class SkillFx {
       this.ring(d.x, d.z, d.radius ?? 4.2, hex, 0.35, y);
       this.ring(d.x, d.z, (d.radius ?? 4.2) * 1.4, 0xffffff, 0.48, y);
       s.burst(d.x, y, d.z, hex, 26, 5.5);
+      // A Double Burst also throws Mach discs across the line of flight: one as it lights, then two
+      // (the second further back and wider) as its second shockwave kicks the flyer forward, with a
+      // wake of gusts torn back behind them.
+      if (d.burst && Number.isFinite(d.heading)) {
+        const R = d.radius ?? 4.5, fx = Math.sin(d.heading), fz = Math.cos(d.heading);
+        const discs = d.burst === 2 ? [[0, R * 0.35, 0xffffff, 0.4], [-1.8, R * 0.6, hex, 0.62]] : [[0.4, R * 0.32, hex, 0.34]];
+        for (const [ahead, r, c, life] of discs) {
+          this.ring(d.x + fx * ahead, d.z + fz * ahead, r, c, life, y - 0.12);
+          this.rings[this.rings.length - 1].mesh.rotation.set(Math.PI / 2, d.heading, 0, 'YXZ');
+        }
+        for (let i = 0, n = d.burst === 2 ? 18 : 8; i < n; i++) {
+          const a = Math.random() * Math.PI * 2, r = 0.4 + Math.random() * R * 0.3, push = 7 + Math.random() * 7;
+          s.one('swirl', d.x + Math.cos(a) * r * fz, y + Math.sin(a) * r, d.z - Math.cos(a) * r * fx, i % 3 ? hex : 0xffffff, {
+            vx: -fx * push, vy: Math.sin(a) * 1.2, vz: -fz * push, life: 0.35 + Math.random() * 0.25, size: 0.3 + Math.random() * 0.3, spin: 8,
+          });
+        }
+      }
       return;
     } else if (type === 'soarimpact') {
       // Soaring takeoff boost or sky-dive slam: twin expanding shockwave rings, earth/fire sparks, and swirling dust.
