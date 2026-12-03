@@ -1,6 +1,6 @@
 ---
 name: emberglade-skills
-description: How an Emberglade character skill (an active on the skill bar) is designed, balanced, animated and wired through the game, to the standard set by the sword arts Dimensional Cleave and Divine Departure. Use whenever adding a new active skill or changing an existing one, including its numbers, mana cost, cooldown, rank scaling, aim preview, character pose, dash or charge, on-hit effects, visual effects (slashes, X marks, starbursts, lightning, domes, screen darkening), skill bar icon, sounds or tests. Also use when the user sends reference pictures of an attack or effect ("ganito yung effect", "make it anime style", "add lightning"), asks to rebalance mana by tier or level, or says a skill "looks ugly" (panget) or doesn't match a theme.
+description: How an Emberglade character skill (an active on the skill bar) is designed, balanced, animated and wired through the game, to the standard set by the sword arts Dimensional Cleave and Divine Departure. Use whenever adding a new active skill or changing an existing one, including its numbers, mana cost, cooldown, rank scaling, aim preview, character pose, dash or charge, on-hit effects, visual effects (slashes, star flares, lightning, energy domes, screen darkening), skill bar icon, sounds or tests. Also use when the user sends reference pictures of an attack or effect ("ganito yung effect", "make it anime style", "add lightning"), asks to rebalance mana by tier or level, or says a skill "looks ugly" (panget) or doesn't match a theme.
 ---
 
 # Emberglade character skills
@@ -65,12 +65,10 @@ A big skill is a short sequence of **phases**, each with its own timer, held in 
   `descentBusy` so swings, bows and magic wait.
 - **Hit once per target.** Strip and area helpers (`strikeStrip`, `explode`) take a `struck` Set, so a
   target on the dash path and in the cut is hit once.
-- **Emit events with everything the view needs**: `g.emit('bladeart', { phase, look, air, x, y, z, tx, ty, tz, ux, uz, length, width, burst, mark, markTime })`.
+- **Emit events with everything the view needs**: `g.emit('bladeart', { phase, look, air, x, y, z, tx, ty, tz, ux, uz, length, width, burst })`.
   Then the view never has to reach back into game logic.
-- **Delayed finishers** (an X mark that cleaves 5 s later) live in game state as a list
-  (`bladeMarks`), each with `t` and `time`. When it fires, it hits through the same helpers and emits its
-  own event (`bladexcleave`). Put the numbers in exported constants (`MARK_TIME`, `MARK_POWER`,
-  `MARK_HEAL`) so tests can read them.
+- **Put timings in exported constants** (`BLADE_POSE`, `BLADE_DASH`, `BLADE_CUT`) so tests can read
+  them instead of repeating the numbers.
 - **Terrain damage heals itself.** Use `g.carveCrater(x, z, r, depth, { shatterAt })`, where
   `shatterAt` is a day+time stamp. Seconds become days as `sec / (DAY_SECONDS × (rules.dayLength ?? 1))`.
   `restoreShatteredGround` puts the ground back.
@@ -80,40 +78,39 @@ A big skill is a short sequence of **phases**, each with its own timer, held in 
 `SkillFx.event(type, d)` turns events into effects, and `update(dt)` runs them. Building blocks:
 
 - `play(life, update(age, dt), dispose)` returns its entry. Set `entry.life` to end it early, for
-  example when the mark it shows is gone from game state.
+  example when the game state it shows is gone.
 - `sheet(a, b, tall, thick, mat)` is a box standing along a path (cut sheets, beams, lightning
   segments). `ring()`, `mesh()`, `drop(meshes, mats)`, `sparks.burst()` and `sparks.one()`, `impact()`.
 - `zap(a, b, hex, coreHex, { thick, spread, life, segs })` makes a jagged, flickering lightning bolt.
   Its materials are shared per colour and it lives in `this.zaps`. It does not use `play()`, so dozens
-  of bolts never push long effects (such as an X mark) out of the effects cap (`FX_MAX`).
+  of bolts never push longer effects (such as the finale) out of the effects cap (`FX_MAX`).
 
 What the user has signed off on, and what was rejected:
 
 - **One palette per skill, used everywhere.** Each `look` has an entry in `BLADE_LOOKS`: `dark`,
-  `edge`, `core`, `accent`, `flare`, `dome`, `bolt`, `boltCore`. The stance, dash, cut, mark and finale
+  `edge`, `core`, `accent`, `flare`, `dome`, `bolt`, `boltCore`. The stance, dash, cut and finale
   all draw from it: Dimensional Cleave violet and black, Divine Departure crimson and gold. Effects in
   colours that clash with the theme get rejected.
 - **Daylight-safe colour.** Additive blending washes coloured light out to white against the bright
   sky. Use `glow()` (normal blending) for coloured layers seen in daylight. Keep `additive()` for white
   cores, soft halos, and anything drawn while the screen is darkened.
-- **Anime finishing marks face the camera.** Copy `this.camera.quaternion` each frame (`skillFx.camera`
-  is set in main.js). Strokes are tapered and bowed (`bladeStrokeGeometry`), not rectangles. Layer them
-  from wide glow, to bright edge, to thin white core. Each stroke lands with a two-frame white impact
-  flash.
+- **Screen-flat effects face the camera.** Copy `this.camera.quaternion` each frame (`skillFx.camera`
+  is set in main.js). Layer anything bright from wide glow, to bright edge, to thin white core.
 - **Star flares**: two long, thin, uneven crossing rays (`spikeGeometry`), a small blinding white core,
   and a soft halo faked with three faint stacked discs. One big flat disc looks cheap.
-- **A big release has beats**: darken the screen (a black plane 0.7 in front of the camera,
+- **A big release has beats, where the cut lands** (`bladeFinale`, started once the crescent arrives): darken the screen (a black plane 0.7 in front of the camera,
   `depthTest: false`, `renderOrder` 2 so effects draw over it), then the flash, then a swelling dome
   with streaks and a ground ring, then lightning, then the dark lifts. Stagger them with one `T`
   timing table.
 - **Lightning on motion**: one bolt the full length of a dash or cut, then crackles along it while it
-  travels. Crackling grows with charge or mark growth.
+  travels. Crackling grows with the charge.
 - **Keep the camera's view clear.** The camera sits close behind the player. A sheet starting at the
   caster floods the screen, so start it a little way down the path, keep it thin, and keep ink
   particles and black suns small.
-- **Rejected:** the black-hole X (black core, red/yellow accretion disc). The user called it ugly.
-  Radial "flower" rays, thin-line icons, and anything that hides the X behind another layer (use
-  `renderOrder`: backgrounds 3–6, strokes 8–11, cores 12–14).
+- **Rejected:** X marks of any kind. An anime X slash hanging over the impact point, then a black-hole
+  X, were both built and then removed as ugly (panget). Don't add finishing marks or delayed re-cleaves
+  unless the user asks for one again. Also rejected: radial "flower" rays, thin-line icons, and one layer
+  hiding another (use `renderOrder`: backgrounds 3–6, flares 11–13, cores 13–14).
 
 ## 5. Wiring
 
@@ -138,9 +135,8 @@ spawn timers, set `progress.level`, raise Spirit, learn the skill with `ranks.se
 
 - the phase order from the emitted events, and that the player stays put in the stance;
 - immunity and no falling during an air charge, with the aim following `adjustBladeArt`;
-- delayed finishers: the mark exists with the exported time; a creature spawned on the path just
-  before it fires gets hit (wrap `g.actives.hit` to record hits); torn ground exists, then is gone
-  after `MARK_HEAL`;
+- hits: a creature on the path is struck once (wrap `g.actives.hit` to record hits); torn ground
+  that should heal is gone again after its time;
 - the mana order between tiers and the rank scaling;
 - the aim preview shape from `skillShape`.
 
@@ -159,8 +155,8 @@ Tests cannot show how an effect looks. Check every visual change in the Browser 
   and scale its dt, and step game and effects together by hand. To see a real frame, grab the renderer
   through `scene.onBeforeRender`, render, and lay `canvas.toDataURL()` over the page as an `<img>`
   before the screenshot.
-- Face open ground (`__emberglade.setView(yaw, pitch)`) so trees don't hide the effect. A finisher can
-  be fired straight from its handler (`fx.bladeXCleave({...})`) to check one beat.
+- Face open ground (`__emberglade.setView(yaw, pitch)`) so trees don't hide the effect. One beat can be
+  fired straight from its method (`fx.bladeFinale({ tx, ty, tz, burst }, BLADE_LOOKS-like palette, cy, size)`).
 - Afterwards, always remove the overlay, `delete g.tick`, and reset the dt scale. The user watches and
   plays in this pane.
 
@@ -173,4 +169,4 @@ Tests cannot show how an effect looks. Check every visual change in the Browser 
   `git diff -U0` and pipe it into `git apply --cached --unidiff-zero`), and never stage early.
 - The user often writes in Taglish, with reference images. Take the look from the picture, keep the
   skill's own theme colours unless told otherwise, and say which moment an effect is attached to
-  (stance, dash, cut, mark, cleave), so it can be moved.
+  (stance, dash, cut, landing), so it can be moved.
