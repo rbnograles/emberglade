@@ -1,4 +1,5 @@
 import { roofItem, roofTurn } from '../world/castle-roofs.js';
+import { WATER_GLANCE } from './surface-fx.js';
 import * as THREE from 'three';
 import { hash2 } from '../core/noise.js';
 import { buildTerrain, CHUNK } from './terrain.js';
@@ -209,7 +210,8 @@ export class Chunks {
         float run = vPlace.x + vPlace.z;
         float streak = step(0.6, fract(run * 6.0 + sin(run * 17.0) * 0.5)) * (0.5 + 0.5 * sin(vPlace.y * 9.0 + uTime * 7.0));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), sheet * (0.3 + 0.35 * streak));
-        diffuseColor.a = mix(diffuseColor.a, 0.92, sheet);`);
+        diffuseColor.a = mix(diffuseColor.a, 0.92, sheet);
+        float glanceMask = 1.0 - sheet;${WATER_GLANCE}`);
     };
     this.groundDirty = new Set();
     this.world.onChange((x, z, ground = false) => {
@@ -269,7 +271,7 @@ export class Chunks {
     }
 
     for (const [key, c] of this.map) {
-      if (Math.abs(c.cx - ccx) > radius + 4 || Math.abs(c.cz - ccz) > radius + 4) {
+      if (Math.abs(c.cx - ccx) > radius + 1 || Math.abs(c.cz - ccz) > radius + 1) {
         this.scene.remove(c.terrain, c.water, c.lava, c.objects);
         c.terrain.geometry.dispose();
         c.water.geometry.dispose();

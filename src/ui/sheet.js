@@ -153,7 +153,7 @@ export class Sheet {
     const now = {
       vitality: `${big(g.maxHealth)} health`, endurance: `${big(g.maxStamina)} energy`,
       hardiness: `${Math.round((1 - g.needsScale) * 100)}% slower`, strength: `+${Math.round(eff.strength * 4)}% damage`,
-      agility: `+${Math.round((g.speedScale - 1) * 100)}% speed`, fortitude: `${Math.round(Math.min(0.4, eff.fortitude * 0.002) * 100)}% less damage`,
+      agility: `${(g.dodgeChance * 100).toFixed(1)}% dodge`, fortitude: `${Math.round(Math.min(0.4, eff.fortitude * 0.002) * 100)}% less damage`,
       spirit: `${big(g.maxMana)} mana, +${eff.spirit}% skill power`, precision: `${(g.critChance * 100).toFixed(1)}% critical`,
     };
     for (const [id, stat] of Object.entries(STATS)) {
@@ -200,7 +200,7 @@ export class Sheet {
       ['Critical hits', `${(g.critChance * 100).toFixed(1)}% for ×${(2 + g.mod('critDamage')).toFixed(2)}`],
       ['Armor', `${g.defense} (turns aside ${pct(armourBlock(g.defense))})`],
       ['Take less damage', pct(g.mod('guard'))],
-      ['Dodge', pct(g.mod('dodge'))],
+      ['Dodge', pct(g.dodgeChance)],
       ['Guild rank', `${g.guild.rank} · +${Math.round(g.guild.xpBonus * 100)}% experience`],
       ['Title', strongestTitle ? `${strongestTitle.name} (${g.titles.equipped.size} equipped)` : 'None equipped'],
       ['Against great creatures', `+${pct(g.mod('great'))} damage, ${pct(g.mod('greatGuard'))} less taken`],

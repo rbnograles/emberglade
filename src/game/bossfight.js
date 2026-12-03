@@ -149,6 +149,9 @@ export function bossSkillsOf(kind, spec) {
   const titles = BESPOKE_TITLES[kind] ?? ELEMENT_SKILL_NAMES[element] ?? ELEMENT_SKILL_NAMES.earth;
   const ranged = !!spec?.ranged;
   const sea = !!spec?.sea;
+  // The Unmade Titan owns more ground than ordinary bosses, but every lethal pattern announces
+  // itself longer: bigger endgame pressure with readable dodge lanes instead of surprise damage.
+  const titan = kind === 'titan';
   const kit = Object.freeze([
     Object.freeze({
       slot: 1,
@@ -156,9 +159,9 @@ export function bossSkillsOf(kind, spec) {
       type: 'impact',
       name: titles[0],
       look: ranged ? 'barrage' : 'slam',
-      windup: SLAM_WINDUP,
-      blow: SLAM_BLOW,
-      reach: SLAM_REACH,
+      windup: titan ? 1.45 : SLAM_WINDUP,
+      blow: titan ? 1.6 : SLAM_BLOW,
+      reach: titan ? 5 : SLAM_REACH,
       ranged,
       sea,
       element,
@@ -172,11 +175,11 @@ export function bossSkillsOf(kind, spec) {
       type: 'line',
       name: titles[1],
       look: ranged ? 'line' : 'charge',
-      windup: CHARGE_WINDUP,
-      blow: CHARGE_BLOW,
-      steps: CHARGE_STEPS,
-      stepDist: CHARGE_STEP_DIST,
-      radius: CHARGE_RADIUS,
+      windup: titan ? 1.35 : CHARGE_WINDUP,
+      blow: titan ? 1.55 : CHARGE_BLOW,
+      steps: titan ? 6 : CHARGE_STEPS,
+      stepDist: titan ? 3 : CHARGE_STEP_DIST,
+      radius: titan ? 3.6 : CHARGE_RADIUS,
       ranged,
       sea,
       element,
@@ -190,11 +193,11 @@ export function bossSkillsOf(kind, spec) {
       type: 'nova',
       name: titles[2],
       look: 'nova',
-      windup: NOVA_WINDUP,
-      blow: NOVA_BLOW,
-      inner: NOVA_INNER,
-      outer: NOVA_OUTER,
-      volley: ranged || element !== 'earth' ? NOVA_VOLLEY : 0,
+      windup: titan ? 1.6 : NOVA_WINDUP,
+      blow: titan ? 1.5 : NOVA_BLOW,
+      inner: titan ? 4 : NOVA_INNER,
+      outer: titan ? 14 : NOVA_OUTER,
+      volley: titan ? 12 : ranged || element !== 'earth' ? NOVA_VOLLEY : 0,
       ranged,
       sea,
       element,
@@ -208,11 +211,11 @@ export function bossSkillsOf(kind, spec) {
       type: 'cataclysm',
       name: titles[3],
       look: 'cataclysm',
-      windup: CATACLYSM_WINDUP,
-      stagger: CATACLYSM_STAGGER,
-      blow: CATACLYSM_BLOW,
-      count: CATACLYSM_COUNT,
-      radius: CATACLYSM_RADIUS,
+      windup: titan ? 1.45 : CATACLYSM_WINDUP,
+      stagger: titan ? 0.38 : CATACLYSM_STAGGER,
+      blow: titan ? 1.45 : CATACLYSM_BLOW,
+      count: titan ? 7 : CATACLYSM_COUNT,
+      radius: titan ? 4.2 : CATACLYSM_RADIUS,
       ranged,
       sea,
       element,
@@ -263,8 +266,9 @@ export function guardBlow(e, spec, amount) {
     guarded = true;
   }
   if (e.disaster) return { taken, guarded, rally: false };
-  e.gate ??= gatesPassed(e.hp, max);
-  const gate = GATES[e.gate];
+  const gates = Array.isArray(e.trialGates) && e.trialGates.length ? e.trialGates : GATES;
+  e.gate ??= gates.filter((g) => e.hp <= g * max + 1e-9).length;
+  const gate = gates[e.gate];
   if (gate === undefined || e.hp - taken > gate * max) return { taken, guarded, rally: false };
   // it stops at the gate, and rallies
   e.gate++;

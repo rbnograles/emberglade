@@ -49,7 +49,7 @@ function skyWorld(spec = () => ({})) {
 }
 
 describe('soaring takeoff and descent crater attack', () => {
-  it('carves a ground dent, crushes foliage, damages enemies, and emits shockwaves when booting up to soar', () => {
+  it('leaves the ground and foliage whole, damages enemies, and emits shockwaves when booting up to soar', () => {
     const g = skyWorld();
     g.outfit = { id: 'skyfire_sovereign', n: 1 };
     expect(g.canSoar).toBe(true);
@@ -73,18 +73,17 @@ describe('soaring takeoff and descent crater attack', () => {
     vi.restoreAllMocks();
 
     expect(g.soaring).toBe(true);
-    expect(g.gen.tile(10, 10).h).toBeLessThan(4);
-    expect(4 - g.gen.tile(10, 10).h).toBeGreaterThanOrEqual(1);
-    expect(g.world.get(11, 10)).toBe(null);
+    expect(g.gen.tile(10, 10).h).toBe(4);
+    expect(g.world.get(11, 10)?.t).toBe('tallgrass');
     expect(foe.hp).toBeLessThan(60);
     expect(impacts).toHaveLength(1);
     expect(impacts[0]).toMatchObject({ phase: 'takeoff', fire: true });
-    expect(impacts[0].dented).toBeGreaterThan(0);
+    expect(impacts[0].dented).toBe(0);
     expect(impacts[0].hit).toBeGreaterThanOrEqual(1);
     expect(tremors[0]).toMatchObject({ source: 'soar_impact', phase: 'takeoff' });
   });
 
-  it('carves a deeper crater, scales shockwave damage with altitude, and lands feet squarely on the dent floor when descending', () => {
+  it('leaves the ground uncarved, scales shockwave damage with altitude, and lands feet squarely on the dent floor when descending', () => {
     const g = skyWorld();
     g.outfit = { id: 'skyfire_sovereign', n: 1 };
 
@@ -114,7 +113,8 @@ describe('soaring takeoff and descent crater attack', () => {
     expect(impacts).toHaveLength(1);
     expect(impacts[0].phase).toBe('land');
     expect(impacts[0].radius).toBeGreaterThan(SOAR_IMPACT.takeoffRadius);
-    expect(4 - g.gen.tile(10, 10).h).toBeGreaterThan(afterTakeoffDepth);
+    expect(4 - g.gen.tile(10, 10).h).toBe(afterTakeoffDepth); // landing no longer cleaves the ground
+    expect(impacts[0].dented).toBe(0);
     expect(g.player.y).toBeCloseTo(g.standY(g.player.x, g.player.z), 3);
     expect(strongFoe.hp).toBeLessThan(180);
     expect(strongFoe.stun).toBeGreaterThan(0);
@@ -251,15 +251,12 @@ describe('soaring takeoff and descent crater attack', () => {
     expect(model.group.rotation.x).toBeLessThan(0.25);
   });
 
-  it('respawns takeoff-shattered craters after half a game day (0.5d) and preserves save/manual-edit state', () => {
+  it('respawns Hero Descent takeoff-shattered craters after half a game day (0.5d) and preserves save/manual-edit state', () => {
     const g = skyWorld();
-    g.outfit = { id: 'skyfire_sovereign', n: 1 };
     g.day = 2;
     g.time = 0.25;
 
-    g.physics(0.05, true, false);
-    g.physics(0.05, false, false);
-    g.physics(0.05, true, false);
+    g.carveCrater(g.player.x, g.player.z, 3.2, 1.1, { shatterAt: g.day + g.time + 0.5 });
     expect(g.gen.tile(10, 10).h).toBeLessThan(4);
     expect(g.shatteredGround.size).toBeGreaterThan(0);
 

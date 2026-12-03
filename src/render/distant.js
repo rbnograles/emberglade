@@ -11,6 +11,7 @@ import { toGeometry, turnOf, ahead } from './chunks.js';
 import { mergeModels } from './voxel.js';
 import { roofItem, roofTurn } from '../world/castle-roofs.js';
 import { STOREY } from '../world/worldstate.js';
+import { glancingWater } from './surface-fx.js';
 
 // too small to see from a hundred tiles, and many: left out
 const SMALL = /^(flower|tallgrass|stick|pebble|clam|glowcap|vine|crop|soil|torch)/;
@@ -58,7 +59,7 @@ export class DistantChunks {
     this.models = models;
     this.landMat = chunks.terrainMat;
     this.objectMat = chunks.objectMat;
-    this.waterMat = new THREE.MeshLambertMaterial({ vertexColors: true }); // still and solid from afar
+    this.waterMat = glancingWater(new THREE.MeshLambertMaterial({ vertexColors: true })); // still and solid from afar, with the sky glancing off it
     this.map = new Map();
     this.version = 0; // counts the chunks built and let go, for what is cut out round them
     this.reach = 0; // how far out, in tiles, everything is built (full or distant)

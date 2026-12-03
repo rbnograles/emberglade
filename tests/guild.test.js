@@ -310,8 +310,10 @@ describe('rank EX', () => {
   it('casts the EX arts, and Unbroken turns a fatal blow into full health once a minute', () => {
     const g = newGame(1000);
     g.guild.rank = 'EX';
+    // the EX arts are the costliest skills there are: a caster needs real Spirit behind them
+    for (let i = 0; i < 100; i++) g.raiseStat('spirit');
     g.player.mana = g.maxMana;
-    for (const art of EX_ARTS.filter((a) => a.active)) expect(g.actives.manaCost(art.id), art.id).toBeLessThanOrEqual(g.maxMana); // even with no Spirit
+    for (const art of EX_ARTS.filter((a) => a.active)) expect(g.actives.manaCost(art.id), art.id).toBeLessThanOrEqual(g.maxMana);
     const near = [0, 1, 2].map((i) => g.spawnEnemy(g.player.x + 6 + i, g.player.z, 'gloomling'));
     expect(g.actives.cast('ex_decree', { dx: 1, dz: 0 })).toBe(true);
     for (const e of near) expect(g.enemies).not.toContain(e); // nothing common survives it

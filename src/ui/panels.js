@@ -662,9 +662,12 @@ export class Panels {
       body.append(strip);
 
       const equipState = equipSetView({ id: group.id, name: group.name, pieces: group.pieceIds, creatureTier: group.creatureTier }, game.inv.slots, game.armor.slots);
+      // on the dev server Equip hands over missing pieces too (Game.equipSet), so it is never greyed out
+      // unless the whole set is already worn
+      const devEquip = game.dev && !equipState.can && !group.pieceIds.every((id) => game.armor.slots.some((s) => s?.id === id));
       const equip = el('button', 'craft-btn assemble', equipState.label);
-      equip.disabled = !equipState.can;
-      equip.dataset.tip = equipState.tip;
+      equip.disabled = !equipState.can && !devEquip;
+      equip.dataset.tip = devEquip ? `Dev: put on the full ${group.name} set, pieces included` : equipState.tip;
       equip.addEventListener('click', (e) => {
         e.stopPropagation();
         game.equipSet(group.id);

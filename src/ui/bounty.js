@@ -28,15 +28,16 @@ import { MAX_HEAT, MAX_BOUNTY, EXTREME_AT, TILES_PER_HELMET } from '../game/law.
 import { bearing } from '../game/quests.js';
 import { PARDON_MIN_LEVEL } from '../game/questlines.js';
 import { ITEMS, ARMOR_SLOTS } from '../game/items.js';
-import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS, QUEST_SET } from '../game/armour.js';
+import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS, QUEST_SET, EX_SUITS, EX_SUIT } from '../game/armour.js';
 import { ARCHETYPES, STRENGTHS, WEAKNESSES, HUNTER_SKILLS, scaleHunterStats, scaleStatsForLevel, rollHunterLoot } from '../game/mercenaries.js';
 import { EXILE_CITY_NAME, inExileSanctuary } from '../world/exile-city.js';
+import { dangerOf, attackKindOf, matchupOf } from '../game/merc-matchup.js';
 import { heldGripKind } from '../render/characters.js';
 import { PREVIEW_WIDTH, PREVIEW_HEIGHT, DEFAULT_FIGURE_YAW, renderFigureToCanvas } from '../render/figure-preview.js';
 import { windowed } from './guild.js';
 import { iconURL } from './icons.js';
 
-const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s]));
+const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...EX_SUITS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s]));
 
 const safeIconURL = (id) => {
   if (!id) return null;
@@ -563,7 +564,7 @@ export function buildPlayerFigureDescriptor(game) {
   const fullSetId = game?.setProgress?.find((s) => s.complete)?.id ?? null;
   const rankArmor = Object.fromEntries(ARMOR_SLOTS.map((slot, i) => {
     const def = ITEMS[slots[i]?.id];
-    return [slot, RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? QUEST_SET[def?.questSet] ?? null];
+    return [slot, EX_SUIT[def?.exSuit] ?? RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? QUEST_SET[def?.questSet] ?? null];
   }));
   const titleObj = game?.titles?.displayTitle?.() ?? game?.titles?.strongest?.();
   return {
@@ -655,7 +656,7 @@ function buildDossierVisualStrip(entry) {
  * @param {Object} game - Live `Game` instance.
  * @returns {Array<{ label: string, sublabel: string, tier: number, isGuild: boolean, hasPlayer: boolean, slots: Array<Object> }>}
  */
-function buildOdysseyPages(game) {
+export function buildOdysseyPages(game) {
   const mercs = game.mercenaries;
   const pages = [];
   const playerTier = mercs.playerTier;
@@ -664,15 +665,26 @@ function buildOdysseyPages(game) {
   let playerPlaced = false;
   for (let tier = 9; tier >= 1; tier--) {
     const group = mercs.roster.filter((h) => h.faction === 'mercenary' && h.tier === tier);
-    const items = [...group];
-    if (!playerPlaced && tier === playerTier) {
-      items.splice(Math.min(1, items.length), 0, playerEntry);
+    let items = [...group];
+    // In your own tier you stand above everyone you have beaten (the ladder runs weakest on the left to
+    // strongest on the right): you take the place of the last of them, and the rest of the tier, still
+    // unbeaten, stands above you. Its pages are cut from the right, so the page you are on is full.
+    const withPlayer = !playerPlaced && tier === playerTier;
+    let fromRight = false;
+    if (withPlayer) {
+      const beaten = group.filter((h) => mercs.defeated.has(h.id));
+      items = [...beaten, playerEntry, ...group.filter((h) => !mercs.defeated.has(h.id))];
+      fromRight = beaten.length > 0;
+      if (!beaten.length) items = [group[0], playerEntry, ...group.slice(1)].filter(Boolean); // as before: second from the left
       playerPlaced = true;
     }
     const totalChunks = Math.max(1, Math.ceil(items.length / 5));
-    for (let c = 0; c < items.length; c += 5) {
-      const slice = items.slice(c, c + 5);
-      const part = totalChunks > 1 ? ` · ${Math.floor(c / 5) + 1}/${totalChunks}` : '';
+    const cuts = [];
+    if (fromRight) for (let end = items.length; end > 0; end -= 5) cuts.unshift(Math.max(0, end - 5));
+    else for (let c = 0; c < items.length; c += 5) cuts.push(c);
+    for (const [n, c] of cuts.entries()) {
+      const slice = items.slice(c, cuts[n + 1] ?? items.length);
+      const part = totalChunks > 1 ? ` · ${n + 1}/${totalChunks}` : '';
       pages.push({
         label: `Tier ${tier}${part}`,
         sublabel: tier === 1 ? 'Apex Legends' : tier <= 3 ? 'High-Tier Story Legends' : 'Free-Company Mercenaries',
@@ -725,6 +737,7 @@ function buildOdysseyPages(game) {
 export function openBounty(game, onChanged = null) {
   let viewMode = 'stage'; // 'stage' (AC Odyssey 5-slot showcase) | 'grid' (100-hunter search)
   let filter = 'all';
+  let storyStatus = 'all'; // the Stories view's status filter: 'all', 'ready' (to claim), 'open' or 'done'
   let query = '';
   const initialPages = buildOdysseyPages(game);
   const activeIdSet0 = new Set((game.mercenaries?.active ?? []).map((h) => h.id));
@@ -767,6 +780,20 @@ export function openBounty(game, onChanged = null) {
     const exileCity = game.gen?.exileCity;
     const inVelaris = inExileSanctuary(exileCity, game.player.x, game.player.z);
     const out = [];
+    // how each hunter measures up against you: your level, and how you fight with what you hold
+    const yourLv = game.progress?.level ?? 1;
+    const yourKind = attackKindOf(ITEMS[game.held?.id]);
+    const whereIs = (x, z) => `${big(Math.round(Math.hypot(x - game.player.x, z - game.player.z)))} m ${bearingText(game.player.x, game.player.z, x, z)}`;
+    // a fogged hunter is only placed roughly: to the nearest 96 tiles, so the hint never gives them away
+    const roughly = (v) => Math.round(v / 96) * 96;
+    const trackOnMap = (x, z, name, note, color = '#ff6a4a') => {
+      close();
+      game.emit('survey', {
+        x, z, name, note, color,
+        distance: Math.round(Math.hypot(x - game.player.x, z - game.player.z)),
+        way: bearing(game.player.x, game.player.z, x, z),
+      });
+    };
 
     // ---- Top Full-Screen AC Odyssey Navigation Bar ----
     const topBar = el('header', 'od-header');
@@ -874,6 +901,32 @@ export function openBounty(game, onChanged = null) {
     // ---- VIEW 1: Authentic Full-Screen AC Odyssey 5-Slot Fog-of-War Stage ----
     if (viewMode === 'stage') {
       const stage = el('section', 'od-stage');
+      // tier tabs: jump straight to a tier (or the Guild) instead of stepping page by page
+      const tierTabs = el('div', 'od-tier-tabs');
+      const groups = [];
+      pages.forEach((pg, idx) => {
+        const key = pg.isGuild ? 'guild' : `t${pg.tier}`;
+        let g = groups.find((x) => x.key === key);
+        if (!g) groups.push((g = { key, label: pg.isGuild ? 'Guild' : `T${pg.tier}`, first: idx, ids: [], player: false, current: false }));
+        g.ids.push(...pg.slots.filter((s) => !s.isPlayer).map((s) => s.id));
+        g.player ||= pg.hasPlayer;
+        g.current ||= idx === pageIndex;
+      });
+      for (const g of groups) {
+        const beaten = g.ids.filter((id) => mercs.defeated.has(id)).length;
+        const hunting = g.ids.some((id) => activeById.has(id));
+        const tab = el('button', `od-tier-tab${g.current ? ' on' : ''}${g.player ? ' player' : ''}${hunting ? ' hunting' : ''}${beaten === g.ids.length ? ' cleared' : ''}`);
+        tab.type = 'button';
+        tab.append(el('b', '', `${g.player ? '★ ' : ''}${g.label}`), el('small', '', `${beaten}/${g.ids.length}`));
+        tab.title = `${g.label === 'Guild' ? "Adventurers' Guild" : `Tier ${g.label.slice(1)}`} · ${beaten} of ${g.ids.length} defeated${g.player ? ' · your tier' : ''}${hunting ? ' · hunting you' : ''}`;
+        tab.addEventListener('click', () => {
+          pageIndex = g.first;
+          selectedId = pages[pageIndex].slots[0]?.id ?? null;
+          redraw();
+        });
+        tierTabs.append(tab);
+      }
+      stage.append(tierTabs);
       const lineup = el('div', 'od-lineup');
 
       if (!currentPage.slots.some((s) => s.id === selectedId)) {
@@ -895,8 +948,11 @@ export function openBounty(game, onChanged = null) {
 
         // Overhead AC Odyssey Level Shield & Name / Undiscovered Header
         const headBox = el('div', 'od-slot-head');
-        const crest = el('span', 'od-crest' + (isPlayer ? ' player' : h.faction === 'guild' ? ' guild' : !revealed ? ' fog' : ''),
-          isPlayer ? `${h.lv}` : !revealed ? '?' : h.faction === 'guild' ? h.guildRank : String(stats.lv));
+        // the crest's colour says how dangerous they are for your level (a guild crest keeps its rank)
+        const danger = revealed && !isPlayer && !isDefeated ? dangerOf(stats.lv, yourLv) : null;
+        const crest = el('span', 'od-crest' + (isPlayer ? ' player' : h.faction === 'guild' ? ' guild' : !revealed ? ' fog' : '') + (danger ? ` danger-${danger.key}` : ''),
+          isPlayer ? `${h.lv}` : !revealed ? '?' : h.faction === 'guild' ? h.guildRank : `${danger?.key === 'skull' ? '💀 ' : ''}${stats.lv}`);
+        if (danger) crest.title = `Lv ${stats.lv} · ${danger.label} (${danger.gap >= 0 ? '+' : ''}${danger.gap} levels from you)`;
         headBox.append(crest);
 
         if (isPlayer) {
@@ -916,6 +972,22 @@ export function openBounty(game, onChanged = null) {
             el('b', 'od-slot-name fog', 'Undiscovered'),
             el('small', 'od-slot-title fog', h.storyLink ? '📖 Boss / NPC Story Intel' : `Tier ${h.tier} · Fog of War`)
           );
+        }
+        // one line on what to do next: where they are, how your weapon fares, or where to look
+        if (!isPlayer) {
+          const hasSpot = Number.isFinite(h.x) && Number.isFinite(h.z);
+          let next = null;
+          if (!revealed) {
+            next = hasSpot ? ['hint', `🧭 Roams near ${whereIs(roughly(h.x), roughly(h.z))}`] : h.storyLink ? ['hint', `📖 Ask ${h.storyLink.targetName}`] : null;
+          } else if (isDefeated) {
+            const ally = game.command?.allies.some((a) => a.id === h.id);
+            next = ally ? ['good', '★ In your warband'] : game.command?.canCommandAllies ? ['good', '⚔ Can be recruited'] : ['none', 'Beaten · rematch any time'];
+          } else {
+            const m = matchupOf(h, yourKind);
+            if (m.text) next = [m.tone, `${m.tone === 'good' ? '▲' : m.tone === 'bad' ? '▼' : '◆'} ${m.text}`];
+          }
+          if (next) headBox.append(el('small', `od-slot-next ${next[0]}`, next[1]));
+          if (revealed && !isDefeated && hasSpot) headBox.append(el('small', 'od-slot-where', `${isHunting ? '⚔' : '📍'} ${whereIs(h.x, h.z)}`));
         }
         card.append(headBox);
 
@@ -1074,6 +1146,16 @@ export function openBounty(game, onChanged = null) {
               el('h2', '', `Undiscovered ${h.faction === 'guild' ? `Rank ${h.guildRank} Guild Enforcer` : `Tier ${h.tier} Mercenary`} (#${h.ladderIndex})`),
               el('p', 'bh-meta', 'Shrouded in Fog of War. Encounter this rival during a bounty hunt, raise your Bounty Level, or uncover clues through Bosses and NPCs to reveal their identity, armor, skills, and weaknesses.')
             );
+            if (Number.isFinite(h.x) && Number.isFinite(h.z)) {
+              // only the rough area, to the nearest 96 tiles: going there is how you meet them
+              const rx = roughly(h.x), rz = roughly(h.z);
+              const nextBar = el('div', 'od-next-step');
+              const searchBtn = el('button', 'od-track-btn', `🧭 Search the Area · ${whereIs(rx, rz)}`);
+              searchBtn.type = 'button';
+              searchBtn.addEventListener('click', () => trackOnMap(rx, rz, '🧭 Rumoured hunter', `An undiscovered ${h.faction === 'guild' ? 'Guild Enforcer' : `Tier ${h.tier} mercenary`} roams somewhere near here.`, '#8fb8d9'));
+              nextBar.append(el('span', 'od-match-chip hint', 'Meet them to lift the fog'), searchBtn);
+              colLeft.append(nextBar);
+            }
             const storyBox = el('div', 'od-story-box fog');
             if (h.storyLink) {
               storyBox.append(
@@ -1114,8 +1196,25 @@ export function openBounty(game, onChanged = null) {
               .map((d) => `${d.count} ${d.name}`)
               .join(', ');
             const hunterStrip = buildDossierVisualStrip(h);
+            // the next step, up front: how they measure up against you, and a way to go and find them
+            const nextBar = el('div', 'od-next-step');
+            const beaten = mercs.defeated.has(h.id);
+            if (!beaten) {
+              const dg = dangerOf(stats.lv, yourLv), m = matchupOf(h, yourKind);
+              nextBar.append(el('span', `od-danger-chip danger-${dg.key}`, `${dg.key === 'skull' ? '💀 ' : ''}${dg.label} · ${dg.gap >= 0 ? '+' : ''}${dg.gap} Lv`));
+              if (m.text) nextBar.append(el('span', `od-match-chip ${m.tone}`, m.text));
+            } else {
+              nextBar.append(el('span', 'od-match-chip good', game.command?.allies.some((a) => a.id === h.id) ? '★ In your warband' : game.command?.canCommandAllies ? '⚔ Beaten: recruit them below' : '✓ Beaten'));
+            }
+            if (Number.isFinite(h.x) && Number.isFinite(h.z) && !beaten) {
+              const trackBtn = el('button', 'od-track-btn', `📍 Track on Map · ${whereIs(h.x, h.z)}`);
+              trackBtn.type = 'button';
+              trackBtn.addEventListener('click', () => trackOnMap(h.x, h.z, `⚔ ${h.shortName}`, `${h.faction === 'guild' ? `Guild ${h.guildRank}` : `Tier ${h.tier}`} · Lv ${stats.lv} — ${h.activity ?? 'Hunting creatures'}`));
+              nextBar.append(trackBtn);
+            }
             colLeft.append(
               headLine,
+              nextBar,
               el('small', 'bh-gear', `🛡 ${h.armorName} · ⚔ ${weaponName} · ${arch.label} · 🐺 ${h.creatureKills ?? 0} beasts · Reward: ${big(stats.coins)} coins, ${big(stats.xp)} XP`),
               ...(hunterStrip ? [hunterStrip] : []),
               el('small', 'bh-drops', `🎁 Guaranteed Drops: ${dropPreview}`),
@@ -1391,7 +1490,26 @@ export function openBounty(game, onChanged = null) {
         }
         sec.append(subTabs);
 
-        const listGrid = el('div', 'bounty-ladder-grid');
+        // A quest or fortress as a card that reads top to bottom: its status and name, chips for its
+        // level, saga and distance, a few lines of its story (all of it on hover), and one action
+        // across the foot.
+        const questCard = (status, icon, title, chips, text, act) => {
+          const card = el('article', `od-quest-card ${status}`);
+          const top = el('div', 'od-quest-top');
+          top.append(el('span', 'od-quest-icon', icon), el('b', '', title));
+          const chipRow = el('div', 'od-quest-chips');
+          for (const [cls, label] of chips) if (label) chipRow.append(el('span', `od-quest-chip ${cls}`, label));
+          const body = el('p', 'od-quest-text', text);
+          body.title = text;
+          act.classList.add('od-quest-act');
+          card.append(top, chipRow, body, act);
+          return card;
+        };
+        const statusOf = (ready, done) => (done ? 'done' : ready ? 'ready' : 'open');
+        const rank = { ready: 0, open: 1, done: 2 };
+        const entries = [];
+
+        const listGrid = el('div', 'bounty-ladder-grid od-quest-grid');
         if (filter === 'fortresses') {
           const forts = [...(game.gen?.fortresses?.values() ?? [])].sort((a, b) => a.level - b.level);
           for (const f of forts) {
@@ -1399,13 +1517,8 @@ export function openBounty(game, onChanged = null) {
             const cap = mercs.roster[f.captainIdx % mercs.roster.length];
             const dist = Math.round(Math.hypot(f.x - game.player.x, f.z - game.player.z));
             const dir = bearingText(game.player.x, game.player.z, f.x, f.z);
-            const row = el('div', 'bounty-place-row');
-            const info = el('div', 'bounty-place-info');
-            info.append(
-              el('b', '', `${done ? '✓ ' : '🏰 '}${f.name} · ${f.tierLabel} (Lv ${f.level})`),
-              el('small', '', `Commander: ${cap?.name ?? 'Warlord'} · ${big(dist)} m ${dir} · ${f.raiders} Raiders + Captain`)
-            );
-            const act = el('button', 'od-ransom-btn' + (done ? '' : ' ready'), done ? 'Liberated ✓' : 'Locate Fortress');
+            const danger = done ? null : dangerOf(f.level, yourLv);
+            const act = el('button', 'od-ransom-btn' + (done ? '' : ' ready'), done ? 'Liberated ✓' : '📍 Locate Fortress');
             act.type = 'button';
             act.addEventListener('click', () => {
               const linked = ws.quests.find((q) => q.fortressKey === f.key && !ws.claimed.has(q.id));
@@ -1421,8 +1534,13 @@ export function openBounty(game, onChanged = null) {
                 note: `${f.tierLabel} (Lv ${f.level}) — Defeat ${cap?.shortName ?? 'Warlord'} & garrison, then claim the War Banner.`,
               });
             });
-            row.append(info, act);
-            listGrid.append(row);
+            act.disabled = done;
+            const status = statusOf(false, done);
+            entries.push({ status, dist, card: questCard(status, done ? '✓' : '🏰', f.name, [
+              [`lv${danger ? ` danger-${danger.key}` : ''}`, `Lv ${f.level}`],
+              ['', f.tierLabel],
+              ['where', done ? null : `📍 ${big(dist)} m ${dir}`],
+            ], `Commander ${cap?.name ?? 'Warlord'} holds it with ${f.raiders} raiders. Defeat them all, then seize the War Banner.`, act) });
           }
         } else {
           for (const q of mercQuests) {
@@ -1430,14 +1548,8 @@ export function openBounty(game, onChanged = null) {
             const isClaimed = ws.claimed.has(q.id);
             const dist = Math.round(Math.hypot(q.x - game.player.x, q.z - game.player.z));
             const dir = bearingText(game.player.x, game.player.z, q.x, q.z);
-            const row = el('div', 'bounty-place-row');
-            const info = el('div', 'bounty-place-info');
-            info.append(
-              el('b', '', `${isClaimed ? '✓ ' : isComp ? '★ ' : '⚔ '}${q.title} · Lv ${q.level}`),
-              el('small', '', `${q.arcName} · ${big(dist)} m ${dir}`),
-              el('small', '', `${q.text} — ${q.hesperLink}`)
-            );
-            const act = el('button', 'od-ransom-btn' + (isClaimed ? '' : ' ready'), isClaimed ? 'Claimed ✓' : isComp ? '★ Claim Reward' : 'Track & Raid');
+            const danger = isComp ? null : dangerOf(q.level, yourLv);
+            const act = el('button', 'od-ransom-btn' + (isClaimed ? '' : ' ready') + (isComp && !isClaimed ? ' claim' : ''), isClaimed ? 'Claimed ✓' : isComp ? '★ Claim Reward' : '📍 Track & Raid');
             act.type = 'button';
             act.disabled = isClaimed;
             act.addEventListener('click', () => {
@@ -1451,10 +1563,35 @@ export function openBounty(game, onChanged = null) {
                 game.emit('showguide', { quest: { id: 'worldstory:tracked' }, follow: true });
               }
             });
-            row.append(info, act);
-            listGrid.append(row);
+            const status = statusOf(isComp && !isClaimed, isClaimed);
+            entries.push({ status, dist, card: questCard(status, isClaimed ? '✓' : isComp ? '★' : '⚔', q.title, [
+              [`lv${danger ? ` danger-${danger.key}` : ''}`, `Lv ${q.level}`],
+              ['', q.arcName],
+              ['where', isClaimed ? null : `📍 ${big(dist)} m ${dir}`],
+            ], `${q.text} — ${q.hesperLink}`, act) });
           }
         }
+        // a status filter, and the order to act in: rewards to claim first, then the nearest open
+        // ones, and what is done last
+        const counts = { ready: 0, open: 0, done: 0 };
+        for (const e of entries) counts[e.status]++;
+        if (storyStatus !== 'all' && !counts[storyStatus]) storyStatus = 'all';
+        const statusTabs = el('div', 'bounty-tabs od-quest-status');
+        for (const [id, label] of [['all', `All (${entries.length})`], ['ready', `★ Ready to Claim (${counts.ready})`], ['open', `Open (${counts.open})`], ['done', `Done (${counts.done})`]]) {
+          if (id === 'ready' && !counts.ready) continue;
+          const b = el('button', 'qpill' + (storyStatus === id ? ' on' : '') + (id === 'ready' ? ' ready' : ''), label);
+          b.type = 'button';
+          b.addEventListener('click', () => {
+            storyStatus = id;
+            redraw();
+          });
+          statusTabs.append(b);
+        }
+        sec.append(statusTabs);
+        entries.sort((a, b) => rank[a.status] - rank[b.status] || (a.status === 'open' ? a.dist - b.dist : 0));
+        const shown = entries.filter((e) => storyStatus === 'all' || e.status === storyStatus);
+        listGrid.replaceChildren(...shown.map((e) => e.card));
+        if (!shown.length) listGrid.append(el('p', 'rest', 'Nothing here yet.'));
         sec.append(listGrid);
       }
       gridWrap.append(sec);

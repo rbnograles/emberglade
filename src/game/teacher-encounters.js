@@ -1,4 +1,8 @@
 const LOCAL_KINDS = new Set(['spar', 'waves', 'duel']);
+const duelCreature = (trial) => trial.foe?.bossTier === 'absolute' ? 'titan'
+  : trial.foe?.bossTier === 'mythical' ? 'cyclops'
+    : trial.foe?.bossTier === 'legendary' ? 'cockatrice'
+      : 'golem';
 
 /**
  * Owns transient entities and telegraphs for saved teacher trials.
@@ -52,6 +56,9 @@ export class TeacherEncounters {
         trialFoe: true,
         trialId: runtime.trialId,
         trialFoeId: trial.foe?.id ?? `wave_${runtime.wave + 1}`,
+        trialName: trial.foe?.name ?? 'Trial Foe',
+        trialTier: trial.foe?.bossTier ?? null,
+        trialGates: Array.isArray(trial.foe?.hakiGates) ? [...trial.foe.hakiGates] : undefined,
         noRewards: true,
       });
       out.push(enemy);
@@ -119,7 +126,7 @@ export class TeacherEncounters {
       else if (trial.kind === 'waves') this.tickWaves(state, trial, runtime, dt);
       else {
         if (!runtime.spawned && this.owned(runtime.trialId).length === 0) {
-          runtime.spawned = this.spawn(state, trial, trial.foe?.count ?? 1).length > 0;
+          runtime.spawned = this.spawn(state, trial, trial.foe?.count ?? 1, duelCreature(trial)).length > 0;
         }
         if (Number.isFinite(trial.foe?.onlyAfterDodge)) this.markedStrike(state, trial, runtime, dt);
       }

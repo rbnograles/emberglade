@@ -14,7 +14,10 @@ export const UNBROKEN_EVERY = 60; // seconds between two saves by Unbroken (an E
 const DASH_TIME = 0.2; // seconds a dash takes
 const BURN_SHARE = 0.15; // a skill's fire burns for this share of its hit, every second
 // the kinds of active that strike what they reach (the rest heal, guard, or move the player)
-export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent']);
+export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent', 'blade_art']);
+// A sword art's beats on the ground (stance, dash, cut) and in the air (the untouchable charge, then the cut).
+export const MANA_PER_RANK = 0.1;
+export const BLADE_POSE = 0.42, BLADE_DASH = 0.2, BLADE_CUT = 0.38, BLADE_REACH = 40;
 const STRIKE_SPOT = 0.65; // the share of Meteor Call's meteors that come down on a creature in the circle
 export const METEOR_FALL = 0.45; // seconds one of Meteor Call's meteors is seen falling before it lands
 // Conqueror's Haki. Its will is the caster's level, and WILL_PER_RANK more of it for every rank past the
@@ -44,6 +47,7 @@ export class Actives {
     this.dash = null; // { dx, dz, t }
     this.descent = null; // { id, sx, sy, sz, tx, ty, tz, peakY, t, riseTime, totalTime, radius, power, stun, knock, great, look }
     this.flashImmune = 0; // brief invulnerability window after Flash Step
+    this.blade = null; // a sword art under way: { id, phase: 'pose'|'dash'|'charge'|'cut', t, air, ... } (see cast_blade_art)
     this.shots = []; // skill bolts in flight: { id, x, y, z, vx, vz, left, power, radius, pierce, burn, struck, look }
     this.zones = []; // ground being struck: { id, x, z, r, t, every, wait, power, single, self, burn, ranged, look }
   }
@@ -52,12 +56,13 @@ export class Actives {
 
   // ---- what is in force ----
   buffMod(key) { return this.buffs.reduce((sum, b) => sum + (b.mods[key] ?? 0), 0); }
-  get immune() { return !!this.dash || !!this.descent || this.flashImmune > 0 || this.buffs.some((b) => b.mods.immune); }
+  get immune() { return !!this.dash || !!this.descent || !!this.blade || this.flashImmune > 0 || this.buffs.some((b) => b.mods.immune); }
   buffOf(id) { return this.buffs.find((b) => b.id === id) ?? null; }
 
   // ---- costs ----
   rank(id) { return this.game.progress.rank(id); }
-  manaCost(id) { return Math.round(NODE[id].active.mana * (1 - this.game.mod('manaCost'))); }
+  // A stronger rank of a skill costs more: a tenth more of its mana for every rank past the first.
+  manaCost(id) { return Math.round(NODE[id].active.mana * (1 + MANA_PER_RANK * Math.max(0, this.rank(id) - 1)) * (1 - this.game.mod('manaCost'))); }
   cooldownOf(id) { return atRank(NODE[id].active.cd, this.rank(id)) * (1 - this.game.mod('cooldown')); }
   left(id) { return this.cool[id] ?? 0; }
 
@@ -134,7 +139,7 @@ export class Actives {
     }
     p.mana = Math.max(0, (p.mana ?? 0) - this.manaCost(id));
     this.cool[id] = this.cooldownOf(id);
-    g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, z: p.z, tx: at.x, tz: at.z, r: v('radius') ?? 0 });
+    g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, z: p.z, tx: at.x, tz: at.z, r: v('radius') ?? 0, rank: r, ex: a.haki && g.progress.hasGuildRank('EX') });
     g.emit('progress');
     return true;
   }
@@ -143,7 +148,7 @@ export class Actives {
   cast_heal(id, a, v, { p }) {
     const g = this.game, amount = v('heal') * g.maxHealth * (1 + g.mod('healing'));
     if (a.time) this.addBuff(id, a.time, {}, amount / a.time);
-    else p.health = Math.min(g.maxHealth, p.health + amount);
+    else g.healPlayer?.(amount, id) ?? (p.health = Math.min(g.maxHealth, p.health + amount));
     if (a.energy) p.stamina = g.maxStamina;
     return true;
   }
@@ -415,6 +420,139 @@ export class Actives {
     g.emit('tremor', { source: 'hero_descent', x: d.tx, y: groundY, z: d.tz, radius: d.radius, intensity: 1.0 });
   }
 
+  /**
+   * Sword arts (Dimensional Cleave, Divine Departure): a stance, a dash and one great cut.
+   *
+   * How: On the ground the caster holds a stance for `BLADE_POSE` s, dashes `a.dash` tiles toward the
+   * aim over `BLADE_DASH` s, then cuts a strip `length` long onward from where the dash ended (the dash
+   * path itself is struck too). In the air they hang where they are for `a.charge` s, aim following
+   * the cursor (`adjustBladeArt`), then loose the cut from the sky straight to that point for `a.air`x
+   * power, with a burst of radius `a.burst` where it lands. Untouchable throughout (see `immune`).
+   * Why: The anime sword-art fantasy: a draw that is read before it lands, and a charged strike from above.
+   *
+   * @returns {boolean} False when another sword art or Hero Descent is already under way.
+   */
+  cast_blade_art(id, a, v, { p, dx, dz, at, power }) {
+    const g = this.game;
+    if (this.blade || this.descent) return false;
+    const [ux, uz] = this.toward(p, at, dx, dz);
+    const base = { id, t: 0, ux, uz, length: v('length'), width: a.width ?? 3, power: power * v('power'), stun: v('stun') ?? 1, knock: a.knock ?? 4, great: a.great ?? 1, look: a.look ?? id };
+    if (g.inAir) {
+      const tx = Number.isFinite(at.x) ? at.x : p.x + ux * base.length, tz = Number.isFinite(at.z) ? at.z : p.z + uz * base.length;
+      this.blade = { ...base, air: true, phase: 'charge', time: a.charge ?? 3, x: p.x, y: p.y, z: p.z, tx, tz, ty: g.standY(tx, tz), mult: a.air ?? 1.5, burst: a.burst ?? 5 };
+      this.clampBladeAim();
+      g.soarDropping = false;
+      p.vy = 0;
+    } else {
+      this.blade = { ...base, air: false, phase: 'pose', x: p.x, z: p.z, dash: a.dash ?? 6, fromX: p.x, fromZ: p.z };
+    }
+    g.emit('bladeart', { id, phase: this.blade.phase, look: base.look, air: this.blade.air, x: p.x, y: p.y, z: p.z, ux, uz, time: this.blade.air ? this.blade.time : BLADE_POSE });
+    return true;
+  }
+
+  // Keep the aim of an air charge within reach of the caster.
+  clampBladeAim() {
+    const b = this.blade, ox = b.tx - b.x, oz = b.tz - b.z, d = Math.hypot(ox, oz);
+    if (d > BLADE_REACH) {
+      b.tx = b.x + (ox / d) * BLADE_REACH;
+      b.tz = b.z + (oz / d) * BLADE_REACH;
+    }
+    b.ty = this.game.standY(b.tx, b.tz);
+    if (d > 0.5) [b.ux, b.uz] = [ox / d, oz / d];
+  }
+
+  /**
+   * Moves the point a charging air sword art will strike (the cursor, each frame while charging).
+   *
+   * @param {{ x?: number, z?: number }} aim - World aim coordinates.
+   * @returns {boolean} True when the aim was taken.
+   */
+  adjustBladeArt(aim = {}) {
+    const b = this.blade;
+    if (!b || b.phase !== 'charge' || !Number.isFinite(aim.x) || !Number.isFinite(aim.z)) return false;
+    b.tx = aim.x;
+    b.tz = aim.z;
+    this.clampBladeAim();
+    return true;
+  }
+
+  // One frame of a sword art under way.
+  tickBladeArt(dt) {
+    const g = this.game, p = g.player, b = this.blade;
+    b.t += dt;
+    if (b.phase === 'pose') {
+      p.x = b.x;
+      p.z = b.z;
+      if (b.t >= BLADE_POSE) {
+        b.phase = 'dash';
+        b.t = 0;
+        g.emit('bladeart', { id: b.id, phase: 'dash', look: b.look, air: false, x: p.x, y: p.y, z: p.z, ux: b.ux, uz: b.uz, length: b.dash });
+      }
+    } else if (b.phase === 'dash') {
+      const stepDt = Math.min(dt, Math.max(0, BLADE_DASH - (b.t - dt)));
+      const speed = b.dash / BLADE_DASH;
+      for (let i = 0; i < 4; i++) g.move((b.ux * speed * stepDt) / 4, (b.uz * speed * stepDt) / 4);
+      if (b.t >= BLADE_DASH) this.releaseBladeArt();
+    } else if (b.phase === 'charge') {
+      p.x = b.x;
+      p.y = b.y;
+      p.z = b.z;
+      p.vy = 0;
+      if (b.t >= b.time) this.releaseBladeArt();
+    } else if (b.phase === 'cut') {
+      if (b.air) {
+        p.x = b.x;
+        p.y = b.y;
+        p.z = b.z;
+        p.vy = 0;
+      }
+      if (b.t >= BLADE_CUT) {
+        this.blade = null;
+        this.flashImmune = Math.max(this.flashImmune, 0.25);
+      }
+    }
+  }
+
+  // The cut itself: strikes the strip (and, from the air, a burst where it lands), and shows it.
+  releaseBladeArt() {
+    const g = this.game, p = g.player, b = this.blade;
+    b.phase = 'cut';
+    b.t = 0;
+    const half = b.width / 2;
+    let sx = p.x, sz = p.z, len = b.length, power = b.power;
+    if (b.air) {
+      len = Math.max(1, Math.hypot(b.tx - p.x, b.tz - p.z));
+      power *= b.mult;
+    } else {
+      // what stood in the dash's path is cut on the way through
+      const dashLen = Math.hypot(p.x - b.fromX, p.z - b.fromZ);
+      if (dashLen > 0.5) this.strikeStrip(b.fromX, b.fromZ, b.ux, b.uz, dashLen, half, power, b);
+    }
+    this.strikeStrip(sx, sz, b.ux, b.uz, len, half, power, b);
+    if (b.air) {
+      this.explode(b.tx, b.tz, b.burst, power, 0, b.look, { stun: b.stun, great: b.great, shove: b.knock });
+      g.carveCrater?.(b.tx, b.tz, Math.min(3.5, b.burst * 0.5), 1.4, { shatterAt: g.day + g.time + 0.5 });
+      g.emit('tremor', { source: b.id, x: b.tx, y: b.ty, z: b.tz, radius: b.burst, intensity: 0.8 });
+    }
+    const fromY = b.air ? p.y + 1.2 : g.standY(sx, sz) + 1.1;
+    const tx = sx + b.ux * len, tz = sz + b.uz * len, toY = b.air ? b.ty + 0.4 : g.standY(tx, tz) + 1.1;
+    g.emit('bladeart', { id: b.id, phase: 'cut', look: b.look, air: b.air, x: sx, y: fromY, z: sz, tx, ty: toY, tz, ux: b.ux, uz: b.uz, length: len, width: b.width, burst: b.air ? b.burst : 0 });
+  }
+
+  // Everything on a strip from (x, z) along (ux, uz), `len` long and `half` either side, plus the buildings on it.
+  strikeStrip(x, z, ux, uz, len, half, power, b) {
+    for (const t of this.within(x + (ux * len) / 2, z + (uz * len) / 2, len / 2 + half, true)) {
+      const ox = t.x - x, oz = t.z - z, along = ox * ux + oz * uz, side = ox * -uz + oz * ux;
+      if (along < -t.r * 0.5 || along > len + t.r * 0.5 || Math.abs(side) > half + t.r * 0.5) continue;
+      if (b.struck?.has(bodyOwner(t) ?? t)) continue;
+      (b.struck ??= new Set()).add(bodyOwner(t) ?? t);
+      const s = Math.sign(side) || 1;
+      this.hit(t, power, { kx: -uz * s, kz: ux * s, shove: b.knock, stun: b.stun, great: b.great });
+    }
+    const dmg = Math.max(2, power * 0.1);
+    for (let step = 1; step <= len; step += 1.5) this.game.damageNonPlayerStructures?.(x + ux * step, z + uz * step, Math.max(1.2, half), dmg);
+  }
+
   cast_mark(id, a, v, { at }) {
     const e = this.nearest(at, a.range, true)?.enemy;
     if (!e) {
@@ -602,10 +740,10 @@ export class Actives {
       return true;
     }
     this.zones.push({
-      id, x, z, r: radius, subRadius: a.subRadius ?? 0, t: time, every: a.every ?? 0,
+      id, x, z, r: radius, subRadius: a.subRadius ?? 0, t: time, maxT: time, every: a.every ?? 0,
       wait: a.delay ?? 0, power: power * v('power'), single: !!a.single, self, burn: a.burn ?? 0,
       stun: v('stun') ?? 0, slow: v('slow') ?? 0, fear: v('fear') ?? 0, pull: !!a.pull, devour: !!a.devour, great: a.great ?? 1, look: a.look ?? id, fired: false,
-      ...(a.haki ? { haki: true, will: this.game.progress.level * (1 + WILL_PER_RANK * (Math.max(1, this.rank(id)) - 1)) } : {}),
+      ...(a.haki ? { haki: true, hakiStage: this.rank(id), hakiEx: this.game.progress.hasGuildRank('EX'), will: this.game.progress.level * (1 + WILL_PER_RANK * (Math.max(1, this.rank(id)) - 1)) } : {}),
     });
     return true;
   }
@@ -631,7 +769,7 @@ export class Actives {
       this.awe(b, how, zn);
       tally[how] = (tally[how] ?? 0) + 1;
     }
-    this.game.emit('skillburst', { x: zn.x, z: zn.z, r: zn.r, look: zn.look });
+    this.game.emit('skillburst', { x: zn.x, z: zn.z, r: zn.r, look: zn.look, rank: zn.hakiStage, ex: zn.hakiEx });
     return tally;
   }
 
@@ -769,21 +907,21 @@ export class Actives {
   saveFromFainting() {
     const g = this.game, p = g.player;
     if (this.phoenix) {
-      p.health = g.maxHealth * this.phoenix.rise;
+      g.healPlayer?.(g.maxHealth * this.phoenix.rise, 'Phoenix Heart') ?? (p.health = g.maxHealth * this.phoenix.rise);
       this.phoenix = null;
       g.toast('Phoenix heart! You rise again');
       g.emit('skill', { id: 'phoenix_rise', kind: 'phoenix', look: 'phoenix', x: p.x, z: p.z, r: 3 });
       return true;
     }
     if (g.mod('unbroken') && this.unbroken <= 0) {
-      p.health = g.maxHealth;
+      g.healPlayer?.(g.maxHealth, 'Unbroken') ?? (p.health = g.maxHealth);
       this.unbroken = UNBROKEN_EVERY;
       g.toast('Unbroken! A rank EX adventurer does not fall');
       g.emit('skill', { id: 'ex_unbroken', kind: 'phoenix', look: 'phoenix', x: p.x, z: p.z, r: 4 });
       return true;
     }
     if (g.mod('deathless') && this.deathless <= 0) {
-      p.health = g.maxHealth / 10;
+      g.healPlayer?.(g.maxHealth / 10, 'Deathless') ?? (p.health = g.maxHealth / 10);
       this.deathless = DEATHLESS_EVERY;
       g.toast('Deathless! You refuse to fall');
       return true;
@@ -815,7 +953,10 @@ export class Actives {
     p.mana = Math.min(g.maxMana, (p.mana ?? g.maxMana) + (dt * g.maxMana * (1 + g.mod('manaRegen') + (g.effectValue?.('manaRegen') ?? 0))) / MANA_REFILL);
     // healing over time: from buffs, and Evergreen whatever the stomach says
     const regen = this.buffs.reduce((s, b) => s + b.heal, 0) + g.mod('evergreen') * g.maxHealth;
-    if (regen > 0 && p.health > 0) p.health = Math.min(g.maxHealth, p.health + regen * dt);
+    if (regen > 0 && p.health > 0) {
+      if (g.healPlayer) g.healPlayer(regen * dt, 'skill regeneration');
+      else p.health = Math.min(g.maxHealth, p.health + regen * dt);
+    }
     const before = this.buffs.length;
     for (const b of this.buffs) b.t -= dt;
     this.buffs = this.buffs.filter((b) => b.t > 0);
@@ -823,6 +964,7 @@ export class Actives {
     if (this.ward && (this.ward.t -= dt) <= 0) this.ward = null;
     if (this.phoenix && (this.phoenix.t -= dt) <= 0) this.phoenix = null;
     if (this.flashImmune > 0) this.flashImmune = Math.max(0, this.flashImmune - dt);
+    if (this.blade) this.tickBladeArt(dt);
     if (this.descent) {
       const d = this.descent;
       if (d.phase === 'leap') {

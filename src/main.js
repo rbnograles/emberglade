@@ -44,16 +44,17 @@ import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { ENHANCEMENTS } from './game/enhance.js';
-import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS, QUEST_SET } from './game/armour.js';
+import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS, QUEST_SET, EX_SUITS, EX_SUIT } from './game/armour.js';
 import { rangedOf, magicOf, nextArrowSlot, isArrow, readyTime, bodyOnRay, rayTerrainPoint, nearestBodyToPoint, assistTarget, chestOf, leadAimPoint, staffTarget, ASSIST_RANGE } from './game/archery.js';
 import { buildModels, buildItemModels, addDroppedPacks } from './render/models.js';
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { setFigureItemModels } from './render/figure-preview.js';
-import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS, CHUNK } from './render/chunks.js';
+import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
-import { FarLand, FAR_RADIUS } from './render/farland.js';
+import { FarLand, OUTER_RADIUS } from './render/farland.js';
+import { installAerialHaze } from './render/surface-fx.js';
 import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
@@ -79,6 +80,7 @@ import { installPerfOverlay } from './dev/perf-overlay.js';
 import { SkillFx } from './render/skillfx.js';
 import { warmFxPrograms } from './render/fx-programs.js';
 import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skillbar.js';
+import { HakiRadiusUi } from './ui/haki-radius.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
@@ -95,7 +97,7 @@ import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
 
-const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s])); // a set id -> its rank, creature-tier, or quest set, for the wings' colour
+const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...EX_SUITS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s])); // a set id -> its rank, creature-tier, or quest set, for the wings' colour
 
 const $ = (id) => document.getElementById(id);
 let save = loadSave();
@@ -260,6 +262,7 @@ const p = game.player;
 if (import.meta.env.DEV) window.__game = game; // a handle for poking at the game from the browser console while developing
 
 // ---------- scene ----------
+installAerialHaze(); // before anything is drawn, so every fogged material has the air's tint
 const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true });
 const canvas = renderer.domElement;
 // How much is drawn, chosen afresh as the frame rate rises and falls, never above the player's chosen
@@ -285,8 +288,8 @@ const perfOverlay = import.meta.env.DEV && params.has('perf')
   ? installPerfOverlay({ probe, renderer, game, turnView: (by) => (yawGoal += by) })
   : null;
 const scene = new THREE.Scene();
-// far: past the far land's edge (FAR_RADIUS) as seen from a plane, so nothing is cut off before the fog
-const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 420);
+// far: out to the outer far land's edge (OUTER_RADIUS), past where the longest sight has faded into the haze
+const camera = new THREE.PerspectiveCamera(35, 1, 0.5, OUTER_RADIUS + 120);
 scene.add(camera);
 // Orbit camera: yaw turns around the player (any angle), pitch tilts from near top-down to ground level.
 const DEFAULT_PITCH = 0.96, MIN_PITCH = 0.06, MAX_PITCH = 1.48, SKY_PITCH = 0.55;
@@ -304,15 +307,20 @@ let camFloor = -Infinity; // smoothed lowest height the camera may sit at
 // and distance, so either is as it was left on coming back to it.
 const CLOSE = { dist: 4.6, minDist: 1.6, maxDist: 14, pitch: 0.34, minPitch: -0.5, maxPitch: 1.3, head: 1.3 };
 let under = 1, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
+// how big the character stands (2 in a suit of rank EX): the close view backs off and looks up to match
+let bodySize = 1;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
 const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
 // Up in an aircraft the view opens out: the world is built much further round it, the haze draws
 // back (further the higher it flies), and the camera may pull a long way out.
 // zoom: the furthest the camera goes. far: tiles of extra clear air, and more for each metre up.
 const AIR_VIEW = { zoom: 64, far: 95, perMetre: 0.7, maxHeight: 90 };
-// 1200 tiles of world kept built around the player, always: on foot, in an aircraft, swimming, any way of moving.
-const FRONT_TILES = 850;
-const FRONT_RADIUS = Math.ceil(FRONT_TILES / CHUNK); // 75 chunks
+// How far the eye reaches in fair weather, in tiles, by how the player is getting about. Only the
+// nearest ring is built in full (chunks, then the cheaper distant ring); past that the far land, and the
+// coarse outer far land, show the shape and colour of the land out to the haze. Building full chunks
+// that far (about 12,000 of them for 850 tiles) is what brought the frame rate down.
+const SIGHT = { walk: 800, run: 900, ride: 1000, air: 1200 };
+let sight = SIGHT.walk; // eases toward the sight of how the player is moving now
 const ZOOM_MAX = 36;
 let airView = 0; // 0 on the ground, easing up to 1 while an aircraft is in the air
 // which way, and how fast, the player moved last frame (tiles a second), and that heading while it is
@@ -367,6 +375,7 @@ const chunks = new Chunks(scene, game, models);
 // the cheap ring past the full chunks, out to about 120 tiles (see render/distant.js)
 const distant = new DistantChunks(scene, game, models, chunks);
 const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz) || distant.map.has(cx + ',' + cz)); // the land beyond the chunks, cut away under both kinds
+const outerLand = FarLand.outer(scene, game.gen, farLand); // and coarser beyond that, out to the longest sight
 const sky = new Sky(scene);
 graphicsHooks.shadowSize = (size) => sky.setShadowSize(size);
 applyGraphics();
@@ -383,6 +392,7 @@ const fish = new Fish(scene, game, models.get('fish'));
 const vehicles = new Vehicles(scene, game, models);
 const shellView = new ShellView(scene, game);
 const skillFx = new SkillFx(scene, game); // what active skills look like
+const hakiRadiusUi = new HakiRadiusUi(game, $('haki-radius'));
 const fxWarm = warmFxPrograms(scene); // every effect's shader is built in the first frame and kept, ready for every fight
 graphicsHooks.effects = (share) => {
   skillFx.setEffects(share);
@@ -605,7 +615,8 @@ game.on((type, data) => {
     sparks.burst(data.x + 0.5, y + 0.2, data.z + 0.5, data.destroyed ? effect.color : 0xfff6e3, effect.sparks, data.destroyed ? 3.6 : 2.2);
   }
   // sounds
-  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot' }[data.kind] ?? 'craft');
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw' }[data.kind] ?? 'craft');
+  else if (type === 'bladeart') sfx(data.phase === 'cut' ? 'boom' : data.phase === 'dash' ? 'shoot' : 'draw');
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
   else if (type === 'hit') {
@@ -2103,6 +2114,23 @@ function updateSkillGuide() {
   const active = id && NODE[id]?.active;
   skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
   if (paused || panels.open || sheet.open || bigmap.open || journal.open) return void skillGuide.hide();
+  // An air sword art charging: the strike follows the cursor, and the guide shows where it will land.
+  const blade = game.actives?.blade;
+  if (blade?.air && blade.phase === 'charge') {
+    game.actives.adjustBladeArt(skillAim(null, 40));
+    const d = Math.hypot(blade.tx - p.x, blade.tz - p.z) || 1;
+    skillGuide.show({
+      from: { x: p.x, y: playerY, z: p.z },
+      to: { x: blade.tx, y: game.topAt(blade.tx, blade.tz) + 0.06, z: blade.tz },
+      ahead: { x: (blade.tx - p.x) / d, z: (blade.tz - p.z) / d },
+      shape: { mode: 'target', radius: blade.burst ?? 5 },
+      colour: blade.look === 'divine' ? 0xff3a3a : 0xb83aff,
+      firstPerson: view.active,
+      clock,
+      reach: 40,
+    });
+    return;
+  }
   if (!active && game.actives?.descent && (game.actives.descent.phase === 'hover' || game.actives.descent.phase === 'leap')) {
     const desc = game.actives.descent;
     const aim = skillAim(null, desc.range ?? 36);
@@ -2653,6 +2681,8 @@ function step(dt) {
   }
   dx += controllers.state.x;
   dz += controllers.state.y;
+  // a sword art under way holds the body to its stance, dash or charge
+  if (game.actives?.blade) dx = dz = 0;
   const moving = dx !== 0 || dz !== 0;
   const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring;
   const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
@@ -2665,14 +2695,16 @@ function step(dt) {
   playerModel.soarDropping = game.soarDropping || game.actives?.descent?.phase === 'plunge';
   playerModel.gracefulDescending = game.gracefulDescending;
   playerModel.descending = game.soarDropping || game.actives?.descent?.phase === 'plunge' || (!game.soaring && !swimming && !riding && p.vy < -3 && !game.gliding);
+  playerModel.bladeArt = game.actives?.blade ? { phase: game.actives.blade.phase, t: game.actives.blade.t, air: game.actives.blade.air, time: game.actives.blade.time } : null;
+  if (game.actives?.blade) playerModel.facing = Math.atan2(game.actives.blade.ux, game.actives.blade.uz);
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
     ? game.vehicleSpeed(riding)
     : game.soaring
-      ? 9 * game.speedScale * game.gearSpeed * game.sonicSpeedScale
+      ? 9 * game.footSpeedScale * game.sonicSpeedScale
       : game.gliding
-        ? 7.5 * (game.hasEffect('glide') ? game.gearSpeed : 1)
-        : (swimming ? 2.4 * game.swimSpeedScale : game.inWater ? 3.2 * game.swimSpeedScale : sprinting ? 6.5 : 4.2) * game.speedScale * game.gearSpeed;
+        ? 7.5 * game.footSpeedScale
+        : (swimming ? 2.4 * game.swimSpeedScale : game.inWater ? 3.2 * game.swimSpeedScale : sprinting ? 6.5 : 4.2) * game.footSpeedScale;
   if (!panels.open) {
     const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
     if (view.active) fpYaw += turn;
@@ -2792,8 +2824,9 @@ function step(dt) {
     playerModel.setBag(game.armor.slots[back]?.id ?? null);
     playerModel.setRankArmor(Object.fromEntries(ARMOR_SLOTS.map((slot, i) => {
       const def = ITEMS[game.armor.slots[i]?.id];
-      return [slot, RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? QUEST_SET[def?.questSet] ?? null];
+      return [slot, EX_SUIT[def?.exSuit] ?? RANK_SET[def?.rankSet] ?? TIER_SET[def?.tierSet] ?? QUEST_SET[def?.questSet] ?? null];
     })));
+    playerModel.setWornArmour(game.armor.slots.map((s, i) => (s && i !== back ? s.id : null)));
     const full = game.setProgress.find((s) => s.complete)?.id ?? null;
     playerModel.setAura(full);
     const wingColor = RANK_SET_OF[full]?.glow ?? (game.hasEffect('soar') ? (game.hasEffect('fireWalk') ? 0xffa63a : game.hasEffect('waterWalk') ? 0x52e3ff : 0xc8f4ff) : null);
@@ -2826,21 +2859,27 @@ function step(dt) {
   const chunkStart = performance.now(), chunkCount = chunks.map.size;
   const lv = quality.level;
   chunks.shadowRing = lv.shadowRing;
-  // 2000 tiles ahead every frame, however the player moves: walking, flying, aircraft, swimming.
-  // Higher budget so chunks fill in continuously instead of popping in, and the warm step pre-samples
-  // tile data ahead of the player so new chunks build almost instantly.
-  const buildMs = game.flying ? flightBudget(chunks.reachAhead, FRONT_TILES, touchDevice) : 16;
-  chunks.update(p.x, p.z, 24, FRONT_RADIUS, buildMs, travelling);
+  // Only the near ring is built in full; the sight beyond it is the far land's (see SIGHT).
+  const buildMs = game.flying ? flightBudget(chunks.reachAhead, lv.aheadTiles, touchDevice) : 4;
+  // up in the air on anything (an aircraft, the player's own wings, a glide) the world is built wider
+  const airborne = aloft || game.soaring || game.gliding || airView > 0.05;
+  const fullRadius = airborne ? lv.flyRadius : lv.radius;
+  chunks.update(p.x, p.z, game.flying ? 8 : 2, fullRadius, buildMs, travelling);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
   // the distant ring, on foot only (in the air the full chunks already reach as far), after the full
   // chunks so a stand-in is let go the frame its full chunk is built
   distant.update(p.x, p.z, {
-    radius: aloft || airView > 0.05 ? 0 : lv.distantRadius, fullRadius: lv.radius, ms: lv.distantMs, heading: travelling,
+    // in the air it reaches four chunks further, past the wider full ring
+    radius: !lv.distantRadius ? 0 : airborne ? lv.distantRadius + 4 : lv.distantRadius, fullRadius, ms: airborne ? lv.distantMs + 1 : lv.distantMs, heading: travelling,
     isFull: (cx, cz) => chunks.map.has(cx + ',' + cz),
   });
   probe.count('distant', distant.map.size);
   farLand.update(p.x, p.z, chunks.version + distant.version);
+  outerLand.update(p.x, p.z, farLand.cx + ',' + farLand.cz);
+  // the sight: from the air (an aircraft or the player's own wings) furthest, then riding, running, walking
+  const sightGoal = aloft || game.soaring || game.gliding ? SIGHT.air : riding ? SIGHT.ride : sprinting ? SIGHT.run : SIGHT.walk;
+  sight += (sightGoal - sight) * ease(1.2, dt);
 
   // camera
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
@@ -2851,7 +2890,8 @@ function step(dt) {
   const follow = ease(9, dt);
   camTarget.x += (p.x - camTarget.x) * follow;
   camTarget.z += (p.z - camTarget.z) * follow;
-  camTarget.y += (playerY + 0.8 - camTarget.y) * ease(4, dt);
+  bodySize += ((playerModel.armourScale ?? 1) - bodySize) * ease(3, dt);
+  camTarget.y += (playerY + 0.8 * bodySize - camTarget.y) * ease(4, dt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
   // under rock, or down a pit, the see-through circle stays off: it would thin the roof over the camera
   const caveHere = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
@@ -2885,11 +2925,11 @@ function step(dt) {
     closeDist += (closeDistGoal - closeDist) * ease(8, dt);
     if (under > 0.002) {
       const c2 = Math.cos(closePitch);
-      closeHead.set(p.x, playerY + CLOSE.head, p.z);
+      closeHead.set(p.x, playerY + CLOSE.head * bodySize, p.z);
       const pivot = cameraPivot(game.gen, closeHead);
       closePivot.set(pivot.x, pivot.y, pivot.z);
       closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
-      const room = cameraSpot(game.gen, pivot, closeDir, closeDist).reach;
+      const room = cameraSpot(game.gen, pivot, closeDir, closeDist * bodySize).reach;
       closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, dt)); // in at once, out gently
       const spot = cameraSpot(game.gen, pivot, closeDir, closeReach);
       closePos.set(spot.x, spot.y, spot.z);
@@ -2901,7 +2941,7 @@ function step(dt) {
       lookAt.lerp(closeLook, k);
       // pressed right up against the character, they would fill the view
       if (k > 0.5 && closePos.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
-    } else closeReach = closeDist;
+    } else closeReach = closeDist * bodySize;
     // From far above a narrow view is right; from three tiles behind, it would show little but the
     // back of a head. Underground the view widens.
     // The close view also needs a nearer clip plane so a wall a hand's breadth away stays intact.
@@ -2994,7 +3034,7 @@ function step(dt) {
       clicked = false;
     }
   }
-  const descentBusy = !!game.actives?.descent;
+  const descentBusy = !!game.actives?.descent || !!game.actives?.blade;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
   const ranged = !descentBusy && rangedOf(game.held);
@@ -3133,10 +3173,9 @@ function step(dt) {
 
   chunks.time.value = clock;
   const aboveGround = Math.min(AIR_VIEW.maxHeight, Math.max(0, playerY - game.topAt(p.x, p.z)));
-  // never clearer than the world is built: the haze draws back as the far chunks fill in
-  const builtOut = Math.hypot(Math.max(chunks.reach ?? 0, distant.reach), aboveGround) - 34;
-  const clearAir = airView * Math.max(0, Math.min(AIR_VIEW.far + aboveGround * AIR_VIEW.perMetre, builtOut));
-  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, clearAir, FAR_RADIUS - 24);
+  // the far land is there before the fog opens: until both rings are first built the haze stays close
+  const farReady = outerLand.cx !== null ? sight : farLand.cx !== null ? Math.min(sight, 300) : 120;
+  sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, farReady + aboveGround * AIR_VIEW.perMetre, OUTER_RADIUS - 48);
   fires.update(chunks.fires(), p.x, p.z, clock, game.isNight);
   // a held torch or radiant outfit/starlight enchantment lights the way
   const lit = (game.held && ITEMS[game.held.id].light) || game.hasEffect('light');
@@ -3150,6 +3189,7 @@ function step(dt) {
   particles.update(dt);
   sparks.update(dt);
   skillFx.update(dt, clock);
+  hakiRadiusUi.update();
   updateSkillGuide();
   chestGlow.update(dt, clock, () => chunks.chests(), p.x, p.z, keenEye());
   // Avatar: the character stands taller while it lasts

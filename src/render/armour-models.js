@@ -6,7 +6,10 @@
 // that shimmers through every colour under a halo.
 import { Vox } from './voxel.js';
 import { hash2 } from '../core/noise.js';
-import { ARMOUR_ITEMS, LIMB_PIECES, RANK_SETS, RANK_PIECES, rankPieceId, TIER_SETS, tierPieceId, QUEST_SETS, questPieceId } from '../game/armour.js';
+import { ARMOUR_ITEMS, LIMB_PIECES, RANK_SETS, RANK_PIECES, rankPieceId, TIER_SETS, tierPieceId, QUEST_SETS, questPieceId, EX_SUITS, exSuitPieceId } from '../game/armour.js';
+import { MECHA_BUILDERS } from './mecha-armour.js';
+import { CRAFTED_BUILDERS, FAMILY_LOOKS, NPC_LOOKS, craftedLook } from './crafted-armour.js';
+import { SET_LIST } from '../game/sets.js';
 
 const WRAP = 0x5c3a20, GOLD = 0xf2c94c, RIBBON = 0xb8433a, SOOT = 0x2b2b33, WHITE = 0xffffff;
 
@@ -196,9 +199,9 @@ const HALO = 0xffcf4a; // the gold of a halo, a crown and the edge of a celestia
 const exShadow = (x, y, z) => blend(iris(x, y, z), 0x6a5acd, 0.42);
 const exLight = (x, y, z) => blend(iris(x, y, z), WHITE, 0.3);
 const paletteOf = (set, r) => {
-  const ex = r === 8 && set.rank === 'EX', plate = ex ? iris : set.colour;
+  const ex = r === 8 && set.id === 'transcendent', plate = ex ? iris : set.colour;
   return {
-    r, ex, P: plate, D: ex ? exShadow : tone(plate, 0.72), L: ex ? exLight : tone(plate, 1.22),
+    r, ex, style: set.style ?? null, P: plate, D: ex ? exShadow : tone(plate, 0.72), L: ex ? exLight : tone(plate, 1.22),
     T: ex ? 0xfff3c4 : set.trim, TD: ex ? 0xb9a6e8 : tone(set.trim, 0.74), TL: ex ? 0xfff0b3 : tone(set.trim, 1.15),
     G: set.glow, GD: ex ? 0x9fdcf5 : tone(set.glow, 0.72), core: r >= 5 ? WHITE : tone(set.glow, 1.2),
     dark: ex ? 0x3a2d66 : 0x1e1a28, strap: ex ? HALO : r >= 5 ? set.trim : WRAP, sole: ex ? exShadow : tone(plate, 0.5),
@@ -216,6 +219,7 @@ const WINGS = {
 // the feathers of each rank: white edged in gold at S, fire at SS, night-dark crimson at SSS, and
 // white shot with every colour at EX. i: the feather, outward; part: 'edge', 'covert', 'tip' or 'a'/'b'
 const feather = (p, i, n, part) => {
+  if (p.style) return { edge: p.T, covert: p.L, tip: p.G, a: p.P, b: p.D }[part]; // a styled suit (mecha-armour.js) in its own colours
   if (p.r === 5) return { edge: p.P, covert: WHITE, tip: p.G, a: WHITE, b: 0xdde9f1 }[part];
   if (p.r === 6) {
     const fire = [p.L, p.L, p.T, p.T, p.G, p.G, p.G][Math.round((i / Math.max(1, n - 1)) * 6)];
@@ -274,282 +278,138 @@ const ring = (v, cx, y, cz, radius, a, b) => {
     }
   }
 };
-// A gem facing the viewer, its top-left stone at (x, y) on the plate face z: two stones set in the
-// plate at C, standing proud from B, then from A a 2x2 stone in a trim setting with a lit core.
-const gem = (f, x, y, z, p, big = p.r >= 4) => {
-  if (p.r < 2) return;
-  if (!big) {
-    const out = p.r >= 3 ? 1 : 0;
-    f.box(x, y, z + out, x + 1, y, z + out, p.G);
-    if (p.r >= 5) f.set(x, y, z + out, p.core);
-    return;
+// side: null draws the whole pair (the item's icon); 'L' or 'R' only that one of it, in a frame at 0,
+// to be worn on one limb (see wornArmourParts). The stars hung between a pair stay off a single piece.
+const pairOf = (pairs, side) => (side === 'L' ? [[0, false]] : side === 'R' ? [[0, true]] : pairs);
+
+// The set and ornament rank behind every rank, drop and quest piece: id -> [set, r, end].
+const SET_PIECES = new Map([
+  ...RANK_SETS.flatMap((set, r) => RANK_PIECES.map(([, end]) => [rankPieceId(set, end), [set, r, end]])),
+  ...TIER_SETS.flatMap((set) => RANK_PIECES.map(([, end]) => [tierPieceId(set, end), [set, set.visualRank, end]])),
+  ...QUEST_SETS.flatMap((set) => RANK_PIECES.map(([, end]) => [questPieceId(set, end), [set, set.visualRank, end]])),
+  ...EX_SUITS.flatMap((set) => RANK_PIECES.map(([, end]) => [exSuitPieceId(set, end), [set, 8, end]])),
+]);
+// How a piece splits to be worn: one sculpture on the body, or one per limb (and a fauld at the waist).
+const WORN_SPLIT = { helm: [null], cuirass: [null], pauldrons: ['L', 'R'], vambraces: ['L', 'R'], greaves: ['waist', 'L', 'R'], sabatons: ['L', 'R'] };
+const wornCache = new Map();
+
+// The workbench families' pieces: id -> [look, end]. Their suits in sets.js run head to toe in
+// RANK_PIECES order, so each piece's end is its place in the suit.
+let craftedPieces = null;
+const CRAFTED_PIECES = () => (craftedPieces ??= new Map(SET_LIST.filter((set) => FAMILY_LOOKS[set.id])
+  .flatMap((set) => set.pieces.map((id, i) => [id, [craftedLook(FAMILY_LOOKS[set.id]), RANK_PIECES[i][1]]]))));
+
+// What the world's people wear, by virtual id: 'look:<key>:<end>' for a look in NPC_LOOKS, or
+// 'look:merc.<theme>.<tier>:<end>' with its colours registered through registerArmourLook.
+const lookStore = new Map();
+const lookOf = (key) => {
+  if (lookStore.has(key)) return lookStore.get(key);
+  const spec = NPC_LOOKS[key];
+  const look = spec ? craftedLook(spec) : null;
+  lookStore.set(key, look);
+  return look;
+};
+/**
+ * Registers a crafted look under a key, for an NPC whose armour is not one of NPC_LOOKS (a mercenary
+ * in their theme's colours).
+ *
+ * @param {string} key - The look's key (no ':').
+ * @param {Object} spec - craftedLook's options: kind, tier, P, T, A, F, G.
+ */
+export function registerArmourLook(key, spec) {
+  if (!lookStore.get(key)) lookStore.set(key, craftedLook(spec));
+}
+// the slot each end is worn in, in ARMOR_SLOTS order: head, body, feet, back, arms, legs, shoulders
+const END_OF_SLOT = ['helm', 'cuirass', 'sabatons', null, 'vambraces', 'greaves', 'pauldrons'];
+/**
+ * The seven worn ids (ARMOR_SLOTS order, null for the back) of an NPC look, for
+ * PlayerModel.setWornArmour.
+ *
+ * @param {string} key - A key of NPC_LOOKS, or one given to registerArmourLook.
+ * @returns {Array<string|null>}
+ */
+export const npcArmourIds = (key) => END_OF_SLOT.map((end) => (end ? `look:${key}:${end}` : null));
+// a crafted piece's look and end, or null
+const craftedOf = (id) => {
+  if (id.startsWith('look:')) {
+    const [, key, end] = id.split(':');
+    const look = lookOf(key);
+    return look && WORN_SPLIT[end] ? [look, end] : null;
   }
-  f.paint(x - 1, y - 2, z, x + 2, y + 1, z, p.T);
-  f.box(x, y - 1, z + 1, x + 1, y, z + 1, p.G).set(x + 1, y - 1, z + 1, p.GD).set(x, y, z + 1, p.core);
+  return CRAFTED_PIECES().get(id) ?? null;
 };
 
-// The helm, face toward +z. Its crown changes with rank: a fin at B, a plume at A, a tall crest
-// between wings at S, a crest of fire at SS, horns and a crown at SSS, a crown under a halo at EX.
-const rankHelm = (set, r) => {
-  const p = paletteOf(set, r), v = new Vox();
-  const halves = [frame(v, 0, false, 8), frame(v, 0, true, 8)];
-  for (let y = 0; y <= 8; y++) {
-    const lo = y <= 6 ? 0 : y - 6, hi = 7 - lo;
-    for (let z = lo; z <= hi; z++) {
-      for (let x = lo; x <= hi; x++) {
-        if ((x === lo || x === hi) && (z === lo || z === hi)) continue;
-        v.set(x, y, z, y === 0 ? p.T : y >= 7 ? p.L : y === 1 ? p.D : p.P);
-      }
-    }
+// Every rank, drop and quest set is mecha armour (mecha-armour.js), drawn at its rank or visualRank;
+// the suits of rank EX and Velaris's set each in a style of its own. What is made at the workbench, and
+// what the world's people wear, is crafted armour instead (crafted-armour.js).
+const buildersOf = () => MECHA_BUILDERS;
+// A piece's sculpture as it is worn, part by part (WORN_SPLIT): the helm open at the face, the cuirass
+// without what would reach past the body, and each of a pair on its own.
+// A crafted piece (crafted-armour.js) is split the same way.
+const craftedVox = (look, end) => Object.fromEntries(WORN_SPLIT[end].map((side) => [side ?? 'whole', CRAFTED_BUILDERS[end](look, side)]));
+const wornVox = (set, r, end) => Object.fromEntries(WORN_SPLIT[end].map((side) => [side ?? 'whole',
+  buildersOf(set)[end](set, r, end === 'helm' ? 'open' : end === 'cuirass' ? 'worn' : side)]));
+// A piece's icon is its worn parts and nothing else: a pair laid side by side, outer edges out, and
+// the greaves' skirt and legs where they stand. So what the inventory shows is what the player wears.
+function iconVox(set, r, end) {
+  return iconOf(wornVox(set, r, end));
+}
+function iconOf(parts) {
+  if (parts.whole) return parts.whole;
+  const out = new Vox();
+  const copy = (vox, dx) => { for (const [x, y, z, c] of vox.m.values()) out.set(x + dx, y, z, c); };
+  if (parts.waist) {
+    for (const k of ['waist', 'L', 'R']) copy(parts[k], 0);
+    return out;
   }
-  // the face: brow and cheek plates stand proud, so the eye and breath slits sit back in shadow
-  v.box(1, 4, 7, 6, 4, 7, p.dark).box(3, 1, 7, 4, 3, 7, p.dark);
-  v.box(1, 5, 8, 6, 5, 8, p.T).box(3, 0, 8, 4, 0, 8, p.T);
-  for (const h of halves) h.box(1, 0, 8, 2, 3, 8, p.P).box(1, 0, 8, 2, 0, 8, p.T).box(1, 3, 8, 2, 3, 8, p.L);
-  if (r >= 5) v.set(2, 4, 7, r >= 6 ? WHITE : p.G).set(5, 4, 7, r >= 6 ? WHITE : p.G); // eyes alight
-  if (r >= 6) v.set(1, 4, 7, p.G).set(6, 4, 7, p.G);
-  if (r >= 1) for (const h of halves) h.paint(0, 6, 0, 3, 6, 7, p.D).paint(0, 6, 2, 0, 6, 2, p.TL).paint(0, 6, 5, 0, 6, 5, p.TL).paint(1, 6, 7, 1, 6, 7, p.TL).paint(1, 2, 8, 1, 2, 8, p.TL); // a riveted band
-  if (r >= 2) {
-    // a ridge of trim over the crown, front to back, and a gem in the brow
-    v.box(3, 8, 2, 4, 8, 5, p.T).box(3, 7, 1, 4, 7, 1, p.T).box(3, 7, 6, 4, 7, 6, p.T).box(3, 6, 0, 4, 6, 0, p.T).box(3, 6, 7, 4, 6, 7, p.T);
-    v.box(3, 5, 8, 4, 5, 8, p.G);
-  }
-  if (r >= 3) {
-    for (const h of halves) h.box(-1, 0, 4, -1, 2, 7, p.P).box(-1, 0, 4, -1, 0, 7, p.T).box(-1, 2, 4, -1, 2, 7, p.L); // flared cheek guards
-    v.box(1, 0, -1, 6, 1, -1, p.P).box(1, 0, -1, 6, 0, -1, p.T); // and a neck guard
-  }
-  if (r >= 4) {
-    v.box(3, 5, 9, 4, 5, 9, p.G).set(3, 5, 9, p.core); // the brow gem stands out
-    for (const h of halves) h.set(-1, 4, 5, p.G);
-  }
-  if (r === 3) v.box(3, 9, 1, 4, 9, 6, p.T).box(3, 10, 2, 4, 10, 5, p.TL);
-  if (r === 4) {
-    // a plume, sweeping back
-    v.box(3, 9, 3, 4, 9, 6, p.T);
-    for (const [z, y] of [[5, 9], [4, 10], [3, 11], [2, 11], [1, 11], [0, 11], [-1, 10], [-2, 9], [-2, 8]]) {
-      v.box(3, y, z, 4, y, z, p.GD).box(3, y + 1, z, 4, y + 1, z, p.G).box(3, y + 2, z, 4, y + 2, z, tone(p.G, 1.15));
-    }
-  }
-  if (r === 5) v.box(3, 9, 1, 4, 10, 6, p.T).box(3, 11, 2, 4, 11, 5, p.T).box(3, 12, 3, 4, 12, 4, p.TL).box(3, 10, 7, 4, 10, 7, p.G);
-  if (r === 6) {
-    for (const [z, h] of [[6, 3], [5, 5], [4, 6], [3, 5], [2, 4], [1, 3]]) for (const x of [3, 4]) flame(halves[0], x, 9, z, h - (x === 4 && z % 2 ? 1 : 0), p, 0, 0.3);
-    for (const h of halves) h.paint(0, 2, 0, 7, 2, 6, p.T).paint(-1, 1, 4, -1, 1, 7, p.T); // a second line of trim
-  }
-  if (r >= 7) {
-    // a crown: a band of trim round the dome and points standing up from it
-    const band = r === 8 ? HALO : p.T;
-    for (let z = 0; z <= 7; z++) for (let x = 0; x <= 7; x++) if (x === 0 || x === 7 || z === 0 || z === 7) halves[0].paint(x, 6, z, x, 6, z, band);
-    for (const [x, z, h] of [[1, 7, 2], [3, 7, 4], [4, 7, 4], [6, 7, 2], [0, 4, 3], [7, 4, 3], [0, 1, 2], [7, 1, 2]]) {
-      v.box(x, 7, z, x, 6 + h, z, band).set(x, 6 + h, z, r === 8 ? WHITE : p.G);
-    }
-    v.box(3, 6, 8, 4, 6, 8, p.G).set(3, 6, 8, p.core);
-  }
-  if (r === 7) for (const h of halves) horn(h, -1, 5, 5, p);
-  if (r === 8) ring(v, 4, 12, 4, 4.4, WHITE, HALO);
-  if (r >= 5) for (const h of halves) wing(h, -1, 4, 3, r === 8 ? 'medium' : 'small', p, true);
-  if (r >= 7) star(halves[0], -1, r === 8 ? 10 : 11, 7, p);
-  return v.build(0.1);
-};
-
-// The cuirass, front toward +z. Its pauldrons step out with rank and carry the set's flames and
-// horns; from S, wings spread from the back.
-const rankCuirass = (set, r) => {
-  const p = paletteOf(set, r), v = new Vox();
-  const halves = [frame(v, 0, false, 8), frame(v, 0, true, 8)];
-  if (r >= 3) v.box(0, 0, 0, 7, 1, 4, p.P).box(0, 0, 0, 7, 0, 4, p.T); // a skirt of lames
-  else v.box(1, 0, 0, 6, 1, 3, p.P).box(1, 0, 0, 6, 0, 3, p.T);
-  v.box(0, 2, 0, 7, 2, 3, r >= 1 ? p.strap : p.D); // the belt
-  v.box(0, 3, 0, 7, 10, 3, p.P).box(0, 10, 0, 7, 10, 3, p.L); // the body, its shoulders in the light
-  // the breastplate stands forward: lit down its ridge, shadowed at its sides and foot
-  for (let y = 4; y <= 9; y++) {
-    for (let x = 1; x <= 6; x++) v.set(x, y, 4, y === 4 || x === 1 || x === 6 ? p.D : x === 3 || x === 4 || y === 9 ? p.L : p.P);
-  }
-  v.box(3, 10, 1, 4, 10, 2, SOOT);
-  for (let z = 0; z <= 3; z++) for (let x = 2; x <= 5; x++) if (x < 3 || x > 4 || z < 1 || z > 2) v.set(x, 11, z, p.T); // the collar
-  for (const h of halves) {
-    h.box(-1, 10, 0, 1, 11, 3, p.P).box(-1, 11, 0, 1, 11, 3, p.L); // a pauldron capping the shoulder...
-    h.box(-1, 8, 0, -1, 9, 3, p.P).box(-1, 8, 0, -1, 8, 3, p.T); // ...and hanging down the arm
-    if (r >= 3) h.box(-2, 7, 0, -2, 10, 3, p.P).box(-2, 7, 0, -2, 7, 3, p.T).box(-2, 10, 0, -2, 10, 3, p.L);
-    if (r >= 4) h.box(-3, 6, 0, -3, 8, 3, p.P).box(-3, 6, 0, -3, 6, 3, p.T).box(-3, 8, 0, -3, 8, 3, p.L).box(1, 12, 0, 1, 12, 3, p.T);
-    if (r >= 1) h.paint(0, 2, 3, 0, 2, 3, p.TL).paint(-1, 9, 3, -1, 9, 3, p.TL).paint(0, 11, 3, 0, 11, 3, p.TL); // rivets
-    if (r >= 4) h.set(-2, 9, 4, p.G).set(-2, 8, 4, p.GD);
-    if (r >= 5) h.set(-2, 9, 4, p.core);
-  }
-  if (r >= 1) v.box(3, 2, 4, 4, 2, 4, p.T); // the buckle
-  if (r >= 2) {
-    for (const [x, y] of [[1, 8], [2, 7], [3, 6], [4, 6], [5, 7], [6, 8]]) v.set(x, y, 4, p.T); // an engraved chevron
-    if (r >= 6) for (const [x, y] of [[1, 7], [2, 6], [3, 5], [4, 5], [5, 6], [6, 7]]) v.set(x, y, 4, p.T);
-    gem(halves[0], 3, 8, 4, p);
-  }
-  if (r >= 5) v.box(0, 1, 5, 7, 1, 5, p.G); // a lit seam along the skirt
-  if (r >= 7) for (const h of halves) h.paint(0, 3, 3, 0, 9, 3, p.T).set(0, 5, 4, p.T).set(0, 7, 4, p.T); // gold filigree down the flanks
-  if (r === 6) {
-    for (const h of halves) {
-      flame(h, -1, 12, 1, 4, p, 0.4);
-      flame(h, 0, 12, 2, 3, p, 0.4);
-      flame(h, -3, 9, 1, 3, p, 0.5);
-    }
-  }
-  if (r === 7) for (const h of halves) horn(h, -2, 11, 2, p, 'small');
-  if (r >= 5) for (const h of halves) wing(h, -1, 7, -1, r === 5 ? 'small' : 'medium', p);
-  if (r === 8) for (const h of halves) wing(h, -1, 2, -1, 'small', p); // a second pair below: six wings, like a seraph's
-  if (r === 8) {
-    ring(v, 4, 14, 2, 3.2, WHITE, HALO); // a halo where the head would be
-    for (const [x, y] of [[2, 9], [1, 10], [5, 9], [6, 10]]) v.set(x, y, 4, WHITE); // rays from the heart
-  }
-  if (r >= 7) star(halves[1], -3, 4, 5, p);
-  return v.build(0.1);
-};
-
-// A pair of vambraces: a sleeve of plate from a flared elbow (below) to a gauntleted hand.
-const rankVambraces = (set, r) => {
-  const p = paletteOf(set, r), v = new Vox();
-  for (const [ox, flip] of [[0, false], [7, true]]) {
-    const a = frame(v, ox, flip, 4);
-    tube(a, 0, 3, 1, 5, 0, 3, (x, y, z) => ((z === 3 && x === 1) || (x === 0 && z === 2) ? p.L : p.P));
-    if (r >= 3) tube(a, -1, 4, 0, 1, -1, 4, (x, y) => (y === 0 ? p.T : p.L)); // a flared cuff at the elbow
-    else tube(a, 0, 3, 0, 0, -1, 4, () => p.T);
-    tube(a, 0, 3, 6, 6, 0, 3, () => p.T); // the wrist band
-    hand(a, 7, p.P, (x, k) => (k % 2 ? p.D : p.P), p.L);
-    a.box(0, 9, 3, 3, 10, 3, p.P).box(0, 10, 3, 3, 10, 3, r >= 3 ? p.T : p.L); // knuckle plates
-    if (r >= 1) a.paint(0, 3, 0, 3, 3, 3, p.strap).paint(1, 3, 3, 2, 3, 3, p.T).paint(0, 1, 2, 0, 1, 2, p.TL).paint(3, 1, 2, 3, 1, 2, p.TL);
-    if (r >= 2) a.paint(1, 5, 3, 2, 5, 3, p.T);
-    if (r >= 4) gem(a, 1, 5, 3, p);
-    else if (r >= 2) gem(a, 1, 4, 3, p);
-    if (r === 4) a.box(-1, 1, 1, -1, 5, 2, p.T).box(-2, 1, 1, -2, 3, 2, p.T).set(-2, 3, 1, p.TL); // a blade down the outer side
-    if (r >= 6) a.paint(-1, 1, -1, 4, 1, 4, p.T);
-    if (r === 6) {
-      flame(a, -1, 1, 0, 4, p, 0.3, 0.3);
-      flame(a, 0, 1, -1, 3, p, 0, 0.5);
-    }
-    if (r === 7) horn(a, -1, 1, 2, p, 'small');
-    if (r >= 7) a.paint(0, 1, 2, 0, 5, 2, p.T).paint(3, 1, 2, 3, 5, 2, p.T);
-    if (r >= 5) wing(a, -1, 5, 1, r === 8 ? 'medium' : 'small', p, true);
-    if (r === 8) ring(v, ox + 2, 3, 2, 3.4, WHITE, HALO);
-  }
-  if (r >= 7) star(frame(v, 0, false, 11), 5, 12, 2, p);
-  return v.build(0.1);
-};
-
-// Greaves: two legs of plate under a fauld, knee cops growing with rank.
-const rankGreaves = (set, r) => {
-  const p = paletteOf(set, r), v = new Vox();
-  const halves = [frame(v, 0, false, 10), frame(v, 0, true, 10)];
-  v.box(0, 10, 0, 9, 11, 3, p.P).box(0, 11, 0, 9, 11, 3, p.L).box(3, 11, 1, 6, 11, 2, SOOT); // the fauld, open at the waist
-  v.box(0, 10, 0, 9, 10, 3, r >= 1 ? p.strap : p.T);
-  if (r >= 1) v.box(4, 10, 4, 5, 10, 4, p.T);
-  if (r >= 2) v.box(4, 10, 4, 4, 10, 4, p.G);
-  if (r >= 3) v.box(4, 10, 5, 4, 10, 5, p.r >= 5 ? p.core : p.G);
-  for (const h of halves) {
-    tube(h, 0, 3, 0, 9, 0, 3, (x, y, z) => (y === 0 ? p.T : z === 3 && x === 1 && (y >= 7 || y <= 3) ? p.L : p.P));
-    // a knee cop: small and plain, then from A a domed cop with a gem and a fan at its side
-    if (r >= 4) {
-      h.box(0, 3, 4, 3, 6, 4, p.P).box(0, 3, 4, 3, 3, 4, p.D).box(0, 6, 4, 3, 6, 4, p.L).box(1, 4, 5, 2, 5, 5, p.L);
-      h.box(-1, 4, 2, -1, 5, 4, p.T);
-      h.set(1, 5, 6, p.core).set(2, 5, 6, p.G).set(1, 4, 6, p.G).set(2, 4, 6, p.GD);
-    } else h.box(1, 4, 4, 2, 5, 4, p.L).box(1, 4, 4, 2, 4, 4, p.D);
-    if (r >= 1) h.paint(0, 8, 2, 0, 8, 2, p.TL).paint(3, 8, 2, 3, 8, 2, p.TL);
-    if (r >= 2) h.paint(0, 2, 0, 3, 2, 3, p.T); // an engraved line round the shin
-    if (r >= 3) {
-      h.box(0, 8, 4, 3, 9, 4, p.P).box(0, 8, 4, 3, 8, 4, p.T).box(0, 9, 4, 3, 9, 4, p.L); // tassets over the thighs
-      tube(h, -1, 3, 0, 0, -1, 4, () => p.T).cut(3, 0, -1).cut(3, 0, 4).set(3, 0, 0, p.T).set(3, 0, 3, p.T); // the ankles flared
-    }
-    if (r >= 6) h.paint(0, 1, 0, 3, 1, 3, p.T).paint(0, 9, 4, 3, 9, 4, p.T);
-    if (r === 6) {
-      flame(h, 0, 7, 5, 4, p, 0.4);
-      flame(h, 1, 7, 5, 3, p, 0.3);
-      flame(h, -1, 6, 3, 3, p, 0.6);
-    }
-    if (r === 7) horn(h, -1, 5, 3, p, 'small');
-    if (r >= 7) h.paint(0, 3, 2, 0, 8, 2, p.T);
-    if (r >= 5) wing(h, -1, r === 8 ? 7 : 8, 1, r === 8 ? 'large' : 'small', p, true);
-  }
-  if (r >= 7) star(halves[0], 5, 13, 2, p);
-  return v.build(0.1);
-};
-
-// A pair of sabatons, toes toward the viewer: lames step down to a pointed toe.
-const rankSabatons = (set, r) => {
-  const p = paletteOf(set, r), v = new Vox();
-  const top = r >= 4 ? 8 : 7;
-  for (const [ox, flip] of [[0, false], [6, true]]) {
-    const b = frame(v, ox, flip, 4);
-    b.box(0, 0, 0, 3, 0, 6, p.sole).box(1, 0, 7, 2, 0, 7, p.sole);
-    tube(b, 0, 3, 1, top - 1, 0, 3, (x, y, z) => (z === 3 && x === 1 ? p.L : p.P));
-    for (const [z, h] of [[4, 4], [5, 3], [6, 2]]) b.box(0, 1, z, 3, h, z, p.P).box(0, h, z, 3, h, z, z % 2 ? p.P : p.L);
-    b.box(1, 1, 7, 2, 1, 7, p.T); // the toe cap
-    if (r >= 3) {
-      tube(b, -1, 3, top, top, -1, 4, () => p.T); // a flared cuff
-      b.box(1, 2, -1, 2, 2, -1, p.T).set(1, 2, -2, p.G).set(2, 2, -2, p.G); // and a spur at the heel
-    } else tube(b, 0, 3, top, top, 0, 3, () => p.T);
-    b.box(1, top, 1, 2, top, 2, SOOT); // the opening
-    if (r >= 1) b.paint(0, 1, 5, 3, 3, 5, p.strap).paint(1, 3, 5, 2, 3, 5, p.T).paint(0, top - 2, 2, 0, top - 2, 2, p.TL).paint(3, top - 2, 2, 3, top - 2, 2, p.TL);
-    if (r >= 2) b.paint(1, 2, 3, 2, 3, 3, p.T);
-    if (r >= 4) b.box(0, top - 2, 4, 3, top - 1, 4, p.P).box(0, top - 1, 4, 3, top - 1, 4, p.L); // a guard over the ankle
-    gem(b, 1, top - 1, r >= 4 ? 4 : 3, p, false);
-    if (r >= 4) b.set(1, 4, 4, p.G).set(2, 4, 4, r >= 5 ? p.core : p.G);
-    if (r >= 6) b.paint(-1, top - 3, -1, 4, top - 3, 4, p.T);
-    if (r === 6) {
-      flame(b, -1, top + 1, 1, 4, p, 0.5);
-      flame(b, 0, top + 1, 3, 3, p, 0.4);
-      flame(b, 3, top + 1, 0, 2, p, 0);
-    }
-    if (r === 7) horn(b, -1, top - 3, 3, p, 'small');
-    if (r >= 7) b.paint(0, 1, 2, 0, top - 1, 2, p.T);
-    if (r >= 5) wing(b, -1, r === 8 ? 4 : 5, 0, r === 8 ? 'medium' : 'small', p, true);
-    if (r === 8) ring(v, ox + 2, 5, 2, 3.4, WHITE, HALO);
-  }
-  if (r >= 7) star(frame(v, 0, false, 10), 5, top + 3, 2, p);
-  return v.build(0.1);
-};
+  const xs = (vox) => [...vox.m.values()].map(([x]) => x);
+  copy(parts.L, 0);
+  copy(parts.R, Math.max(...xs(parts.L)) + 2 - Math.min(...xs(parts.R)));
+  return out;
+}
 
 /**
- * Builds a voxel model of paired Guild rank pauldrons, scaling ornamentation from rank E to EX.
+ * The very sculpture a set piece's icon is made of, split into the parts a character wears.
  *
- * How: Constructs layered outer-stepping shoulder plates in mirrored frames and adds rank-tiered
- * rivets, trim, gems, flames, horns, wings, and EX halo rings matching `rankCuirass` and `rankVambraces`.
- * Why: Keeps Guild rank promotion sets visually cohesive across all six armor slots.
- * Benefits:
- * - Distinct progression silhouettes across all 9 Guild rank tiers.
+ * How: Rebuilds the piece with its set's builders (mecha for every rank, drop and quest set; crafted
+ * for the workbench families and the looks NPCs wear), once per part in `WORN_SPLIT` (the whole helm or cuirass; each of a pair on
+ * its own limb; greaves' skirt apart from its legs), uncentred so every part keeps its voxel frame
+ * (x 0..3 for a limb piece, its outer edge at x = 0 on the left part).
+ * Why: The icon (iconVox) is made of the same parts, so what the player wears is what the menus show.
  *
- * @param {Object} set - Rank set entry from `RANK_SETS`.
- * @param {number} r - Zero-based rank index (`0` = E through `8` = EX).
- * @returns {Object} Built voxel model from `Vox.build(0.1)`.
+ * @param {string} id - Armour item id.
+ * @returns {{end: string, parts: Record<string, Object>}|null} The piece's end and a model per part
+ *   (`whole`, `L`, `R`, `waist`), or null for a piece that is not part of a set or an NPC look. `crown`
+ *   is true for a crown, which leaves the hair showing.
  */
-const rankPauldrons = (set, r) => {
-  const p = paletteOf(set, r), v = new Vox();
-  for (const [ox, flip] of [[0, false], [8, true]]) {
-    const s = frame(v, ox, flip, 4);
-    s.box(0, 3, 0, 3, 5, 3, p.P).box(0, 5, 0, 3, 5, 3, p.L).box(0, 3, 0, 3, 3, 3, p.T);
-    s.box(-1, 1, 0, 0, 4, 3, p.P).box(-1, 1, 0, 0, 1, 3, p.T).box(-1, 4, 0, 0, 4, 3, p.L);
-    if (r >= 3) s.box(-2, 0, 0, -2, 3, 3, p.P).box(-2, 0, 0, -2, 0, 3, p.T).box(-2, 3, 0, -2, 3, 3, p.L);
-    if (r >= 1) s.paint(0, 4, 3, 0, 4, 3, p.TL).paint(-1, 2, 3, -1, 2, 3, p.TL);
-    gem(s, 0, 4, 3, p, r >= 4);
-    if (r === 6) {
-      flame(s, -1, 5, 1, 4, p, 0.4);
-      flame(s, 1, 6, 2, 3, p, 0.2);
+export function wornArmourParts(id) {
+  if (wornCache.has(id)) return wornCache.get(id);
+  const src = SET_PIECES.get(id), crafted = !src && craftedOf(id);
+  let out = null;
+  if (src || crafted) {
+    const [end, vox] = src ? [src[2], wornVox(...src)] : [crafted[1], craftedVox(...crafted)];
+    out = { end, parts: Object.fromEntries(Object.entries(vox).map(([k, part]) => [k, part.build(0.1, { center: false, jitter: 0 })])), glow: {} };
+    if (vox.whole?.crown) out.crown = true; // a crown sits on the hair, which stays
+    // the lit voxels alone (the eyes of a closed helm, a cuirass's core), to be drawn shining over the part
+    for (const [k, part] of Object.entries(vox)) {
+      if (!part.glow?.length) continue;
+      const lit = new Vox();
+      for (const key of part.glow) lit.set(...part.m.get(key));
+      out.glow[k] = lit.build(0.1, { center: false, jitter: 0 });
     }
-    if (r === 7) horn(s, -2, 4, 2, p, 'small');
-    if (r >= 5) wing(s, -1, 5, 1, r === 8 ? 'medium' : 'small', p, true);
-    if (r === 8) ring(v, ox + 2, 8, 2, 3.2, WHITE, HALO);
   }
-  if (r >= 7) star(frame(v, 0, false, 12), 6, 9, 2, p);
-  return v.build(0.1);
-};
-
-const RANK_BUILDERS = { helm: rankHelm, pauldrons: rankPauldrons, cuirass: rankCuirass, vambraces: rankVambraces, greaves: rankGreaves, sabatons: rankSabatons };
+  wornCache.set(id, out);
+  return out;
+}
 
 /**
  * Registers voxel item models for craftable limb/shoulder pieces, Guild rank sets, and all seven
  * creature-tier drop armor sets into model map `m`.
  *
- * How: Builds material-styled limb/shoulder models for every family in `LIMB_PIECES`, rank-scaled
- * plate models for `RANK_SETS`, and creature-tier plate/regalia models for `TIER_SETS` using each
- * tier set's `visualRank` ornament level and custom palette.
- * Why: Ensures every dropped creature-tier armor piece renders as a rich 3D voxel icon in inventory,
- * tooltips, and dropped item meshes without missing-model fallbacks.
- * Benefits:
- * - Zero duplicate voxel geometry code while giving each tier set a distinct progression silhouette.
+ * How: Builds material-styled limb/shoulder models for every family in `LIMB_PIECES`, and for every
+ * rank, drop and quest set piece its icon from the parts it is worn as (iconVox): mecha armour for
+ * `RANK_SETS` by rank and `TIER_SETS` and `QUEST_SETS` by `visualRank`, crafted armour for the families.
+ * Why: Every set piece's inventory icon, tooltip and dropped item shows exactly what the player wears.
  *
  * @param {Map<string, Object>} m - Target item model registry map.
  */
@@ -560,13 +420,10 @@ export function addArmourModels(m) {
     m.set(legs, trousers(ARMOUR_ITEMS[legs].color, kind));
     m.set(sh, shoulders(ARMOUR_ITEMS[sh].color, kind));
   }
-  RANK_SETS.forEach((set, r) => {
-    for (const [, end] of RANK_PIECES) m.set(rankPieceId(set, end), RANK_BUILDERS[end](set, r));
-  });
-  for (const set of TIER_SETS) {
-    for (const [, end] of RANK_PIECES) m.set(tierPieceId(set, end), RANK_BUILDERS[end](set, set.visualRank));
-  }
-  for (const set of QUEST_SETS) {
-    for (const [, end] of RANK_PIECES) m.set(questPieceId(set, end), RANK_BUILDERS[end](set, set.visualRank));
-  }
+  for (const [id, [set, r, end]] of SET_PIECES) m.set(id, iconVox(set, r, end).build(0.1, { jitter: 0 }));
+  // the workbench families' pieces, crafted by hand (crafted-armour.js), over their older models
+  for (const [id, [look, end]] of CRAFTED_PIECES()) m.set(id, iconOf(craftedVox(look, end)).build(0.1, { jitter: 0 }));
 }
+
+// shared with render/mecha-armour.js
+export { frame, tube, hand, paletteOf, wing, ring, star, tone, pairOf, HALO };

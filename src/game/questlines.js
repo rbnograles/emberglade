@@ -686,7 +686,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'spar', strikes: 30, foe: { id: 'kaien_student', name: 'Kaien’s Student', level: 'player' }, rules: { maxHits: 5 } },
-        reward: { xpLevels: 3, coins: 240, statPoints: 6, invocation: 'observation_haki' },
+        reward: { xpLevels: 3, coins: 240, statPoints: 6, invocation: 'observation_haki', hakiRank: 1 },
       },
       {
         id: 'invocations_2',
@@ -696,7 +696,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'waves', waves: 4, levelBonus: 10, rules: { noHeal: true } },
-        reward: { xpLevels: 4, coins: 600, statPoints: 8, skillPoints: 4, invocation: 'armament_haki' },
+        reward: { xpLevels: 4, coins: 600, statPoints: 8, skillPoints: 4, invocation: 'armament_haki', hakiRank: 2 },
       },
       {
         id: 'invocations_3',
@@ -706,7 +706,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'legendary', regionMin: 250, rules: { minHp: 0.3 } },
-        reward: { xpLevels: 5, coins: 1400, statPoints: 12, skillPoints: 6, invocation: 'conquerors_haki' },
+        reward: { xpLevels: 5, coins: 1400, statPoints: 12, skillPoints: 6, invocation: 'conquerors_haki', hakiRank: 3 },
       },
       {
         id: 'invocations_4',
@@ -716,7 +716,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'kaien_echo', name: 'Echo of Kaien', level: 450, bossTier: 'legendary', onlyAfterDodge: 1.5 }, rules: {} },
-        reward: { xpLevels: 6, coins: 3000, statPoints: 16, skillPoints: 6, invocation: 'flash_step' },
+        reward: { xpLevels: 6, coins: 3000, statPoints: 16, skillPoints: 6, invocation: 'flash_step', hakiRank: 4 },
       },
       {
         id: 'invocations_5',
@@ -726,7 +726,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'guardian_echo', name: 'Guardian Echo', level: 650, bossTier: 'legendary', count: 2 }, rules: {} },
-        reward: { xpLevels: 8, coins: 7000, statPoints: 20, skillPoints: 8, invocation: 'dimensional_cleave' },
+        reward: { xpLevels: 8, coins: 7000, statPoints: 20, skillPoints: 8, invocation: 'dimensional_cleave', hakiRank: 5 },
       },
       {
         id: 'invocations_6',
@@ -736,7 +736,47 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'kaien', name: 'Master Kaien', level: 900, bossTier: 'mythical', yieldsAt: 0.01, hakiGates: [0.6666666667, 0.3333333333] }, rules: { noHeal: true } },
-        reward: { xpLevels: 11, coins: 16000, statPoints: 32, skillPoints: 12, invocation: 'divine_departure' },
+        reward: { xpLevels: 11, coins: 16000, statPoints: 32, skillPoints: 12, invocation: 'divine_departure', hakiRank: 6 },
+      },
+      {
+        id: 'invocations_7',
+        title: 'Overlord’s Tempest',
+        text: 'Break five relentless waves in the yard without restoring health',
+        minLevel: 850,
+        target: 1,
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'waves', waves: 5, levelBonus: 40, rules: { noHeal: true } },
+        reward: { xpLevels: 10, coins: 22000, statPoints: 36, skillPoints: 12, hakiRank: 7 },
+      },
+      {
+        id: 'invocations_8',
+        title: 'Eclipse of Fear',
+        text: 'Defeat an Absolute creature in Lv 800+ lands without falling below 40% health',
+        minLevel: 900,
+        target: 1,
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'hunt', tier: 'absolute', regionMin: 800, rules: { minHp: 0.4 } },
+        reward: { xpLevels: 12, coins: 30000, statPoints: 42, skillPoints: 14, hakiRank: 8 },
+      },
+      {
+        id: 'invocations_9',
+        title: 'Abyss Without Shore',
+        text: 'Defeat three Lv 975 abyssal echoes; each opens only after its marked strike is evaded',
+        minLevel: 950,
+        target: 1,
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'abyssal_echo', name: 'Abyssal Echo', level: 975, bossTier: 'mythical', count: 3, onlyAfterDodge: 1.25 }, rules: {} },
+        reward: { xpLevels: 14, coins: 42000, statPoints: 50, skillPoints: 16, hakiRank: 9 },
+      },
+      {
+        id: 'invocations_10',
+        title: 'Crown of the Unbound',
+        text: 'Survive Master Kaien’s final form without healing and force his yield after a perfect evade',
+        minLevel: 1000,
+        target: 1,
+        measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
+        trial: { kind: 'duel', foe: { id: 'kaien_apex', name: 'Master Kaien, Unbound', level: 1000, bossTier: 'absolute', onlyAfterDodge: 1, yieldsAt: 0.005, hakiGates: [0.75, 0.5, 0.25] }, rules: { noHeal: true } },
+        reward: { xpLevels: 16, coins: 60000, statPoints: 60, skillPoints: 20, hakiRank: 10 },
       },
     ],
   },
@@ -764,6 +804,7 @@ export function rewardSummary(reward) {
   if (reward.skillPoints) parts.push(`+${reward.skillPoints} skill pts`);
   if (reward.art && NODE[reward.art]) parts.push(`Skill: ${NODE[reward.art].name}`);
   if (reward.invocation && NODE[reward.invocation]) parts.push(`Invocation: ${NODE[reward.invocation].name}`);
+  if (reward.hakiRank) parts.push(`Haki Stage ${reward.hakiRank}/10`);
   if (reward.title && TITLES[reward.title]) parts.push(`Title: ${TITLES[reward.title].name}`);
   if (reward.items?.length) {
     for (const [id, n] of reward.items) if (ITEMS[id]) parts.push(`+${n} ${ITEMS[id].name}`);
@@ -794,6 +835,7 @@ export class Questlines {
     this.notified = new Set(Array.isArray(s.notified) ? s.notified.filter((id) => typeof id === 'string') : []);
     this.arts = new Set(Array.isArray(s.arts) ? s.arts.filter((id) => NODE[id]?.questArt) : []);
     this.invocations = new Set(Array.isArray(s.invocations) ? s.invocations.filter((id) => NODE[id]?.invocationQuest) : []);
+    let hakiMastery = 0;
     // Ensure any already-completed steps' arts & invocations are present
     for (const q of QUESTLINES) {
       for (let i = 0; i < this.stage[q.id]; i++) {
@@ -801,11 +843,18 @@ export class Questlines {
         if (art && NODE[art]) this.arts.add(art);
         const inv = q.steps[i]?.reward?.invocation;
         if (inv && NODE[inv]) this.invocations.add(inv);
+        const hakiRank = q.steps[i]?.reward?.hakiRank;
+        if (Number.isFinite(hakiRank)) hakiMastery = Math.max(hakiMastery, hakiRank);
       }
     }
     this.pinned = QUESTLINE_BY_ID[s.pinned] ? s.pinned : QUESTLINES[0].id;
     this.game.progress?.setQuestArts(this.arts);
     this.game.progress?.setUnlockedInvocations(this.invocations);
+    if (hakiMastery > 0) {
+      this.invocations.add('conquerors_haki');
+      this.game.progress?.setUnlockedInvocations(this.invocations);
+      this.game.progress?.setHakiMastery(hakiMastery);
+    }
   }
 
   /**
@@ -1181,6 +1230,11 @@ export class Questlines {
       this.invocations.add(r.invocation);
       g.progress.setUnlockedInvocations(this.invocations);
       g.progress.toBar(r.invocation);
+    }
+    if (r.hakiRank) {
+      this.invocations.add('conquerors_haki');
+      g.progress.setUnlockedInvocations(this.invocations);
+      g.progress.setHakiMastery(r.hakiRank);
     }
     if (r.title && TITLES[r.title] && g.titles) {
       g.titles.unlock(r.title);

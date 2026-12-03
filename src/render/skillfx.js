@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { NODE, branchOf } from '../game/skilltree.js';
 import { METEOR_FALL } from '../game/actives.js';
 import { Sparks } from './effects.js';
+import { hakiPalette } from '../game/haki.js';
 
 import { weaponClassOf } from '../game/weapons.js';
 
@@ -15,7 +16,7 @@ const LOOKS = {
   arcane: 0xb37aff, void: 0x9b4dff, wail: 0x6ee7ff, solar: 0xffb833,
   haki: 0xd92b4b, haki_obs: 0x52e3ff, crush: 0x7c4dff, quake: 0xc9a06a, blizzard: 0xcfefff, giantbane: 0xffc24a,
   space: 0x8a5cff, blackhole: 0xffae42, nature: 0x66c978,
-  s_slash: 0xf2c94c, hero_descent: 0xffb347, flash_step: 0xff4d6d, dim_cleave: 0xb83aff,
+  s_slash: 0xf2c94c, hero_descent: 0xffb347, flash_step: 0xff4d6d, dim_cleave: 0xb83aff, divine: 0xff2d3a,
   ss_nova: 0xff7a3a, sss_judgment: 0xff3a6a,
 };
 const AURAS = {
@@ -106,6 +107,19 @@ const stoneOf = (hex, ember = 0) => new THREE.MeshLambertMaterial({ color: hex, 
 // a dark mark laid on the ground (a crack, a scorch), drawn over it without fighting it for depth
 const markOf = (hex, opacity) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false });
 const FX_MAX = 48; // passing effects alive at once at full quality
+// the sword arts (see Actives.cast_blade_art): Dimensional Cleave's black cloak of torn space with a
+// violet edge, and Divine Departure's crimson Haki-coated cut with a white-hot core and a gold blast
+const BLADE_LOOKS = {
+  dim_cleave: { dark: 0x07030c, edge: 0xb83aff, core: 0xf0dcff, accent: 0x5b1a8f, ink: true, rays: [0xb83aff, 0xe08bff, 0xffffff, 0x7a2cff], shade: 0x12051f },
+  divine: { dark: 0x4a0010, edge: 0xff2d3a, core: 0xfff1c8, accent: 0xffb347, rings: [0xff2d3a, 0x9b3aff, 0xffb347], rays: [0xff2d6a, 0xff5fb0, 0xffffff, 0xff1a3a], shade: 0x4a0016 },
+};
+// one ray of a starburst: a long thin spike from the centre out along +Y, in the XY plane
+const spikeGeometry = new THREE.BufferGeometry();
+spikeGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0, 1, 0], 3));
+const flareDiscGeometry = new THREE.CircleGeometry(1, 28);
+const additive = (hex, opacity) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+const crescentGeometry = new THREE.RingGeometry(0.62, 1, 32, 1, -Math.PI * 0.42, Math.PI * 0.84);
+const sheetGeometry = new THREE.BoxGeometry(1, 1, 1);
 const easeOutBack = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
 
 export class SkillFx {
@@ -664,6 +678,14 @@ export class SkillFx {
    */
   burstFx(d) {
     const s = this.sparks, y = this.y(d.x, d.z), r = Math.max(1.2, d.r ?? 2.5);
+    if (d.look === 'haki') {
+      const palette = hakiPalette(d.rank, d.ex);
+      this.ring(d.x, d.z, r, palette.primary, 0.58, y);
+      this.ring(d.x, d.z, r * 0.72, palette.core, 0.48, y);
+      this.ring(d.x, d.z, r * 1.03, palette.accent, 0.72, y);
+      s.burst(d.x, y + 0.6, d.z, palette.primary, 24, Math.min(24, 2 + r * 0.25));
+      return;
+    }
     if (d.look === 'meteor') return void this.impact(d.x, d.z, r);
     if (d.look === 'blizzard') return void this.frostPuff(d.x, d.z, r);
     if (d.look === 'blackhole') {
@@ -944,6 +966,344 @@ export class SkillFx {
     }, () => this.drop([beam], [mat]));
   }
 
+  /**
+   * A sword art's beats (see Actives.cast_blade_art): the stance gathers, the dash streaks, the cut lands.
+   *
+   * @param {{ phase: string, look: string, air: boolean, x: number, y: number, z: number, ux: number, uz: number, length?: number, tx?: number, ty?: number, tz?: number, width?: number, burst?: number }} d
+   */
+  bladeArtFx(d) {
+    const L = BLADE_LOOKS[d.look] ?? BLADE_LOOKS.divine, s = this.sparks, y = Number.isFinite(d.y) ? d.y : this.y(d.x, d.z);
+    if (d.phase === 'pose' || d.phase === 'charge') {
+      this.ring(d.x, d.z, 2.2, L.edge, 0.5, d.air ? y + 0.2 : y);
+      s.burst(d.x, y + 1, d.z, L.edge, 14, 2.2);
+      if (L.ink) for (let i = 0; i < 10; i++) s.one('square', d.x + (Math.random() - 0.5) * 1.4, y + 0.3, d.z + (Math.random() - 0.5) * 1.4, L.dark, { vy: 2 + Math.random() * 2, life: 0.8, size: 0.2, spin: 4 });
+      return;
+    }
+    if (d.phase === 'dash') {
+      // an afterimage streak along the dash
+      const len = d.length ?? 6, mat = glow(L.edge, 0.7), core = glow(L.core, 0.9);
+      const a = new THREE.Vector3(d.x, y + 1, d.z), b = new THREE.Vector3(d.x + d.ux * len, y + 1, d.z + d.uz * len);
+      const streak = this.sheet(a, b, 0.5, 0.12, mat), line = this.sheet(a, b, 0.14, 0.06, core);
+      this.play(0.32, (age) => {
+        const k = age / 0.32;
+        mat.opacity = 0.7 * (1 - k);
+        core.opacity = 0.9 * (1 - k);
+      }, () => this.drop([streak, line], [mat, core]));
+      return;
+    }
+    if (d.phase === 'cut') this.bladeCut(d, L);
+  }
+
+  // A thin box from a to b (THREE.Vector3s), `tall` high and `thick` across: a sheet of light standing along a path.
+  sheet(a, b, tall, thick, material) {
+    const m = this.mesh(sheetGeometry, material), len = a.distanceTo(b);
+    m.position.copy(a).lerp(b, 0.5);
+    m.lookAt(b);
+    m.scale.set(thick, tall, Math.max(0.01, len));
+    return m;
+  }
+
+  /**
+   * The cut of a sword art. A great crescent flies from the blade to the end of the cut while a sheet of
+   * torn space (Dimensional Cleave: black with a violet rim, closing slowly) or of crimson light with a
+   * white-hot core (Divine Departure) opens along its whole path; a scar is left on the ground. Divine
+   * Departure ends in a blast of concentric red, violet and gold rings; Dimensional Cleave throws black
+   * shards of space. From the air the cut slants down from the sky to the cursor and blasts the ground there.
+   */
+  bladeCut(d, L) {
+    const s = this.sparks, b = new THREE.Vector3(d.tx, d.ty, d.tz), a = new THREE.Vector3(d.x, d.y, d.z);
+    // start a step ahead of the blade, so the close camera behind the caster is not inside the sheet
+    a.lerp(b, Math.min(0.3, 1 / Math.max(1, a.distanceTo(b))));
+    const width = d.width ?? 4, len = a.distanceTo(b), slow = L.ink ? 1.1 : 0.7;
+    // the sheet along the path: a dark body, a glowing rim and a hot core line
+    const darkMat = glow(L.dark, 0.92), rimMat = glow(L.edge, 0.45), coreMat = glow(L.core, 0.95);
+    const rim = this.sheet(a, b, 2.1, 0.2, rimMat), body = this.sheet(a, b, 1.5, 0.08, darkMat), core = this.sheet(a, b, 0.1, 0.12, coreMat);
+    body.renderOrder = 6;
+    core.renderOrder = 7;
+    // the flying crescent: a dark (or crimson) blade with a bright edge, slanted like the draw
+    const fly = new THREE.Group(), crescentDark = glow(L.ink ? L.dark : L.edge, 0.95), crescentEdge = glow(L.core, 0.9);
+    const outer = new THREE.Mesh(crescentGeometry, crescentDark), inner = new THREE.Mesh(crescentGeometry, crescentEdge);
+    inner.scale.setScalar(0.82);
+    inner.position.z = 0.05;
+    outer.renderOrder = 6;
+    inner.renderOrder = 7;
+    fly.add(outer, inner);
+    fly.position.copy(a);
+    fly.lookAt(b);
+    fly.rotateZ(L.ink ? 0.75 : -0.35);
+    fly.scale.setScalar(width * 0.9);
+    this.scene.add(fly);
+    // the scar left on the ground
+    let scar = null, scarMat = null;
+    if (!d.air) {
+      scarMat = markOf(L.ink ? 0x0a0410 : 0x2a0606, 0.8);
+      const ga = new THREE.Vector3(d.x, this.y(d.x, d.z) + 0.06, d.z), gb = new THREE.Vector3(d.tx, this.y(d.tx, d.tz) + 0.06, d.tz);
+      scar = this.sheet(ga, gb, 0.02, Math.max(0.6, width * 0.22), scarMat);
+    }
+    // sparks down the length of it
+    for (let k = 0; k <= len; k += 1.2) {
+      const q = a.clone().lerp(b, k / Math.max(1, len));
+      s.burst(q.x, q.y, q.z, L.edge, 3, 3.4);
+      if (L.ink) s.one('square', q.x, q.y + (Math.random() - 0.5) * 2, q.z, L.dark, { vx: (Math.random() - 0.5) * 3, vy: 1 + Math.random() * 2, vz: (Math.random() - 0.5) * 3, life: 1, size: 0.16 + Math.random() * 0.2, spin: 6 });
+      else if (Math.random() < 0.5) s.one('swirl', q.x, q.y, q.z, L.accent, { vy: 1.5, life: 0.6, size: 0.4, spin: 3 });
+    }
+    // the end of the cut
+    const ey = d.air ? this.y(d.tx, d.tz) : d.ty - 1;
+    if (L.rings) {
+      L.rings.forEach((hex, i) => this.ring(d.tx, d.tz, (d.burst || 3) * (1 + i * 0.45), hex, 0.45 + i * 0.15, ey));
+      s.burst(d.tx, ey + 1, d.tz, L.accent, 30, 6);
+      s.burst(d.tx, ey + 1, d.tz, L.core, 16, 4);
+    } else {
+      this.ring(d.tx, d.tz, d.burst || 3, L.edge, 0.6, ey);
+      this.ring(d.tx, d.tz, (d.burst || 3) * 1.4, L.accent, 0.8, ey);
+    }
+    if (d.air) this.impact(d.tx, d.tz, d.burst || 5);
+    const shards = L.ink ? Array.from({ length: 12 }, () => {
+      const m = this.mesh(cubeGeometry, darkMat), ang = Math.random() * Math.PI * 2, f = 3 + Math.random() * 5;
+      m.scale.set(0.15 + Math.random() * 0.3, 0.5 + Math.random() * 0.9, 0.08);
+      m.position.set(d.tx, ey + 1, d.tz);
+      return { m, vx: Math.cos(ang) * f, vy: 2 + Math.random() * 5, vz: Math.sin(ang) * f, spin: (Math.random() - 0.5) * 10 };
+    }) : [];
+    const travel = 0.26, life = travel + slow;
+    this.play(life, (age, dt) => {
+      const k = Math.min(1, age / travel);
+      fly.position.copy(a).lerp(b, 1 - (1 - k) ** 2);
+      fly.scale.setScalar(width * (0.9 + 0.5 * k));
+      const fade = age < travel ? 1 : Math.max(0, 1 - (age - travel) / slow);
+      const blink = age < travel ? 1 : Math.max(0, 1 - (age - travel) / 0.15);
+      crescentDark.opacity = 0.95 * blink;
+      crescentEdge.opacity = 0.9 * blink;
+      // the sheet opens out behind the crescent, then (torn space) closes slowly or (light) fades
+      const reveal = Math.max(0.02, 1 - (1 - k) ** 2);
+      for (const m of [body, rim, core]) {
+        m.position.copy(a).lerp(b, reveal / 2);
+        m.scale.z = Math.max(0.01, len * reveal);
+      }
+      body.scale.y = 1.5 * (L.ink ? fade : 1);
+      rim.scale.y = 2.1 * (L.ink ? fade : 1 + (1 - fade) * 0.6);
+      darkMat.opacity = 0.92 * fade;
+      rimMat.opacity = 0.45 * fade;
+      coreMat.opacity = 0.95 * fade;
+      if (scarMat) scarMat.opacity = 0.8 * Math.min(1, fade * 1.6);
+      for (const c of shards) {
+        c.vy -= 12 * dt;
+        c.m.position.x += c.vx * dt;
+        c.m.position.y += c.vy * dt;
+        c.m.position.z += c.vz * dt;
+        c.m.rotation.x += c.spin * dt;
+        c.m.rotation.y += c.spin * dt;
+      }
+    }, () => {
+      this.scene.remove(fly);
+      this.drop([body, rim, core, ...(scar ? [scar] : []), ...shards.map((c) => c.m)], [darkMat, rimMat, coreMat, crescentDark, crescentEdge, ...(scarMat ? [scarMat] : [])]);
+    });
+    if (!d.air) this.game.emit('tremor', { intensity: 0.45, x: d.tx, z: d.tz, source: 'skill' });
+    this.bladeX(d, L, travel + 0.08);
+  }
+
+  /**
+   * The finishing mark of a sword art: a great X cut into the air where the slash ends, its two strokes
+   * drawn one after the other a beat after the crescent arrives. Dimensional Cleave's is black with a
+   * violet glow, Divine Departure's crimson with a gold glow; both have a white-hot core, flare, then fade.
+   *
+   * @param {object} d - The cut's event payload (see Actives.releaseBladeArt).
+   * @param {object} L - The art's BLADE_LOOKS colours.
+   * @param {number} delay - Seconds before the first stroke is drawn.
+   */
+  /**
+   * The flash at the heart of a sword art's X: a blinding white core, a cross of lens flare, and dozens
+   * of long spike rays bursting outward in the art's colours (hot pink, crimson and white for Divine
+   * Departure; violet, orchid and white for Dimensional Cleave), with darker streaks between them for depth.
+   * The rays shoot out in a tenth of a second, then thin and fade.
+   *
+   * @param {object} d - The cut's event payload.
+   * @param {object} L - The art's BLADE_LOOKS colours.
+   * @param {number} cy - Height of the X's centre.
+   * @param {number} size - The X's size; the burst reaches about twice as far.
+   */
+  bladeStarburst(d, L, cy, size) {
+    const group = new THREE.Group(), reach = size * 3.2;
+    group.position.set(d.tx, cy, d.tz);
+    group.lookAt(d.tx - d.ux, cy, d.tz - d.uz);
+    group.translateZ(0.2); // just in front of the X
+    const rayMats = L.rays.map((hex, i) => additive(hex, i === 2 ? 0.9 : 0.75));
+    const shadeMat = glow(L.shade, 0.7);
+    const rays = [];
+    const spike = (mat, angle, length, width, order) => {
+      const m = new THREE.Mesh(spikeGeometry, mat);
+      m.rotation.z = angle;
+      m.scale.set(width, length, 1);
+      m.renderOrder = order;
+      m.userData = { length, width, speed: 0.8 + Math.random() * 0.5 };
+      group.add(m);
+      rays.push(m);
+    };
+    // dark streaks behind, bright rays in front, a few very long white ones
+    for (let i = 0; i < 40; i++) spike(shadeMat, Math.random() * Math.PI * 2, reach * (0.5 + Math.random() * 0.6), 0.25 + Math.random() * 0.35, 6);
+    for (let i = 0; i < 80; i++) spike(rayMats[i % 4 === 2 ? 1 : i % 4], Math.random() * Math.PI * 2, reach * (0.3 + Math.random() * 0.75), 0.1 + Math.random() * 0.4, 7);
+    for (let i = 0; i < 14; i++) spike(rayMats[2], Math.random() * Math.PI * 2, reach * (0.9 + Math.random() * 0.5), 0.05 + Math.random() * 0.06, 8);
+    // the cross of light: long horizontal, shorter vertical, each both ways
+    const flareMat = additive(0xffffff, 0.95), flares = [];
+    for (const [angle, length] of [[Math.PI / 2, reach * 1.6], [-Math.PI / 2, reach * 1.6], [0, reach * 0.9], [Math.PI, reach * 0.9]]) {
+      const m = new THREE.Mesh(spikeGeometry, flareMat);
+      m.rotation.z = angle;
+      m.scale.set(0.16, length, 1);
+      m.renderOrder = 9;
+      group.add(m);
+      flares.push({ m, length });
+    }
+    // the blinding core: white heart in a coloured halo
+    const haloMat = additive(L.rays[0], 0.8), coreMat = additive(0xffffff, 1);
+    const halo = new THREE.Mesh(flareDiscGeometry, haloMat), core = new THREE.Mesh(flareDiscGeometry, coreMat);
+    halo.renderOrder = 9;
+    core.renderOrder = 10;
+    group.add(halo, core);
+    this.scene.add(group);
+    this.sparks.burst(d.tx, cy, d.tz, 0xffffff, 24, 9);
+    this.sparks.burst(d.tx, cy, d.tz, L.rays[0], 30, 7);
+    const grow = 0.1, life = 0.85;
+    this.play(life, (age) => {
+      const k = Math.min(1, age / grow), out = Math.max(0, (age - grow) / (life - grow));
+      const shoot = 1 - (1 - k) ** 3;
+      for (const r of rays) {
+        r.scale.y = r.userData.length * shoot * (1 + out * 0.25 * r.userData.speed);
+        r.scale.x = r.userData.width * (1 - out * 0.8);
+      }
+      for (const f of flares) {
+        f.m.scale.y = f.length * shoot * (1 + out * 0.3);
+        f.m.scale.x = 0.26 * (1 - out);
+      }
+      rayMats.forEach((m, i) => (m.opacity = (i === 2 ? 0.9 : 0.75) * (1 - out)));
+      shadeMat.opacity = 0.7 * (1 - out);
+      flareMat.opacity = 0.95 * (1 - out) ** 1.5;
+      halo.scale.setScalar(size * (0.18 + 0.22 * shoot) * (1 - out * 0.5));
+      core.scale.setScalar(size * (0.06 + 0.06 * shoot) * (1 - out * 0.7));
+      haloMat.opacity = 0.8 * (1 - out);
+      coreMat.opacity = 1 - out ** 2;
+    }, () => {
+      this.scene.remove(group);
+      for (const m of [...rayMats, shadeMat, flareMat, haloMat, coreMat]) m.dispose();
+    });
+  }
+
+  bladeX(d, L, delay) {
+    const s = this.sparks, size = Math.max(3, (d.width ?? 4) * 1.15);
+    const cy = (d.air ? this.y(d.tx, d.tz) : d.ty - 1) + size * 0.55;
+    const group = new THREE.Group();
+    group.position.set(d.tx, cy, d.tz);
+    // stand upright across the cut, facing back along it toward the caster (and the camera behind them)
+    group.lookAt(d.tx - d.ux, cy, d.tz - d.uz);
+    const glowMat = glow(L.ink ? L.edge : L.accent, 0.6), bodyMat = glow(L.ink ? L.dark : L.edge, 0.95), coreMat = glow(L.core, 0.95);
+    const strokes = [0.78, -0.78].map((turn) => {
+      const arm = new THREE.Group();
+      arm.rotation.z = turn;
+      const halo = new THREE.Mesh(sheetGeometry, glowMat), body = new THREE.Mesh(sheetGeometry, bodyMat), core = new THREE.Mesh(sheetGeometry, coreMat);
+      halo.scale.set(0.75, size, 0.05);
+      body.scale.set(0.42, size * 0.96, 0.08);
+      core.scale.set(0.1, size * 0.9, 0.11);
+      halo.renderOrder = 6;
+      body.renderOrder = 7;
+      core.renderOrder = 8;
+      arm.add(halo, body, core);
+      arm.scale.y = 0.001;
+      group.add(arm);
+      return arm;
+    });
+    group.visible = false;
+    this.scene.add(group);
+    const draw = 0.09, hold = 0.35, fade = 0.45;
+    let flared = 0;
+    this.play(delay + draw * 2 + hold + fade, (age) => {
+      const t = age - delay;
+      if (t < 0) return;
+      group.visible = true;
+      strokes.forEach((arm, i) => {
+        const k = Math.min(1, Math.max(0, (t - i * draw) / draw));
+        arm.scale.y = Math.max(0.001, 1 - (1 - k) ** 3);
+        if (k > 0 && flared <= i) {
+          // each stroke lands with a spray of sparks along it
+          flared = i + 1;
+          s.burst(d.tx, cy, d.tz, L.edge, 18, 5);
+          s.burst(d.tx, cy, d.tz, L.core, 10, 3);
+          if (i === 1) {
+            this.ring(d.tx, d.tz, size * 0.9, L.ink ? L.edge : L.accent, 0.5, cy - size * 0.55);
+            this.bladeStarburst(d, L, cy, size);
+          }
+        }
+      });
+      const out = Math.max(0, (t - draw * 2 - hold) / fade);
+      group.scale.setScalar(1 + out * 0.25);
+      glowMat.opacity = 0.6 * (1 - out);
+      bodyMat.opacity = 0.95 * (1 - out);
+      coreMat.opacity = 0.95 * (1 - out);
+    }, () => {
+      this.scene.remove(group);
+      for (const m of [glowMat, bodyMat, coreMat]) m.dispose();
+    });
+  }
+
+  /**
+   * While a sword art gathers (the stance on the ground, the charge in the air): Dimensional Cleave
+   * wraps the caster in tearing black wisps under a black sun with a violet halo; Divine Departure in
+   * crimson and gold sparks, with rings of red Haki turning round them. Grows with the charge.
+   */
+  updateBladeCharge(dt, clock) {
+    const b = this.game.actives?.blade, p = this.game.player;
+    const gathering = b && (b.phase === 'pose' || b.phase === 'charge');
+    if (this.bladeOrb && (!gathering || this.bladeOrb.look !== b.look)) {
+      this.scene.remove(this.bladeOrb.group);
+      for (const m of this.bladeOrb.mats) m.dispose();
+      this.bladeOrb = null;
+    }
+    if (!gathering) return;
+    const L = BLADE_LOOKS[b.look] ?? BLADE_LOOKS.divine, y = p.y ?? this.y(p.x, p.z);
+    const k = b.phase === 'charge' ? Math.min(1, b.t / (b.time ?? 3)) : Math.min(1, b.t / 0.42);
+    if (!this.bladeOrb) {
+      const group = new THREE.Group(), mats = [];
+      if (L.ink) {
+        const sunMat = glow(L.dark, 0.95), haloMat = glow(L.edge, 0.6);
+        const sun = new THREE.Mesh(puffGeometry, sunMat), halo = new THREE.Mesh(verticalRingGeometry, haloMat);
+        sun.renderOrder = 7;
+        halo.scale.setScalar(1.25);
+        group.add(sun, halo);
+        mats.push(sunMat, haloMat);
+      } else {
+        L.rings.forEach((hex, i) => {
+          const mat = glow(hex, 0.6), ringMesh = new THREE.Mesh(verticalRingGeometry, mat);
+          ringMesh.userData.spin = (i % 2 ? -1 : 1) * (2 + i);
+          ringMesh.scale.setScalar(1 + i * 0.35);
+          ringMesh.renderOrder = 6;
+          group.add(ringMesh);
+          mats.push(mat);
+        });
+      }
+      this.scene.add(group);
+      this.bladeOrb = { group, mats, look: b.look };
+    }
+    const { group } = this.bladeOrb;
+    if (L.ink) {
+      // the black sun hangs over the caster's head and swells; its halo turns slowly
+      group.position.set(p.x, y + 3.2 + k * 0.5, p.z);
+      group.scale.setScalar(0.2 + k * (b.air ? 0.6 : 0.35));
+      group.children[1].rotation.y = clock * 0.6;
+    } else {
+      // red Haki rings turn round the caster's body
+      group.position.set(p.x, y + 1.1, p.z);
+      group.scale.setScalar(0.9 + k * (b.air ? 1.2 : 0.6));
+      group.children.forEach((r, i) => {
+        r.rotation.y += r.userData.spin * dt;
+        r.rotation.x = Math.sin(clock * 1.7 + i) * 0.5;
+      });
+    }
+    // what is thrown off as it gathers
+    const s = this.sparks, rate = (b.air ? 40 : 30) * (0.4 + k);
+    if (Math.random() < dt * rate) {
+      const ang = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 0.8;
+      if (L.ink) s.one(Math.random() < 0.6 ? 'square' : 'swirl', p.x + Math.cos(ang) * r, y + 0.2 + Math.random() * 1.8, p.z + Math.sin(ang) * r, Math.random() < 0.75 ? L.dark : L.edge, { vx: Math.cos(ang) * 0.6, vy: 2.5 + Math.random() * 2.5, vz: Math.sin(ang) * 0.6, life: 0.9, size: 0.14 + Math.random() * 0.2, spin: 5 });
+      else s.one(Math.random() < 0.5 ? 'swirl' : 'square', p.x + Math.cos(ang) * r, y + 0.2 + Math.random() * 1.8, p.z + Math.sin(ang) * r, Math.random() < 0.6 ? L.edge : L.accent, { vx: -Math.sin(ang) * 2, vy: 1.5 + Math.random() * 2, vz: Math.cos(ang) * 2, life: 0.6, size: 0.25 + Math.random() * 0.3, spin: 8 });
+    }
+  }
+
   event(type, d) {
     const g = this.game, p = g.player, s = this.sparks;
     if (type === 'quake') {
@@ -967,12 +1327,13 @@ export class SkillFx {
       return;
     }
     if (type === 'skill') {
-      const hex = colourOf(d.look, d.id), y = (p.y ?? this.y(p.x, p.z));
+      const palette = d.look === 'haki' ? hakiPalette(d.rank, d.ex) : null;
+      const hex = palette?.primary ?? colourOf(d.look, d.id), y = (p.y ?? this.y(p.x, p.z));
       if (d.kind === 'burst') {
         this.ring(p.x, p.z, d.r, hex, 0.5, y);
         if (d.look === 'haki') {
-          this.ring(p.x, p.z, d.r * 0.65, 0x2a0814, 0.4, y);
-          this.ring(p.x, p.z, d.r * 1.1, 0xffd24a, 0.35, y);
+          this.ring(p.x, p.z, d.r * 0.65, palette.core, 0.4, y);
+          this.ring(p.x, p.z, d.r * 1.1, palette.accent, 0.35, y);
         }
         for (let i = 0; i < 26; i++) {
           const a = (i / 26) * Math.PI * 2;
@@ -1043,6 +1404,8 @@ export class SkillFx {
     } else if (type === 'skillstruck') {
       if (d.look === 'decree') this.decree(d);
       else if (d.look === 'still') this.stillness(d);
+    } else if (type === 'bladeart') {
+      return void this.bladeArtFx(d);
     } else if (type === 'skillline') {
       if (!d.look || d.look === 'quake') this.fissure(d);
       else this.slashWave(d);
@@ -1073,6 +1436,7 @@ export class SkillFx {
   update(dt, clock) {
     const g = this.game, act = g.actives, p = g.player;
     this.sparks.update(dt);
+    this.updateBladeCharge(dt, clock);
     for (const f of [...this.fx]) {
       f.age += dt;
       if (f.age < f.life) f.update(f.age, dt);
@@ -1166,14 +1530,15 @@ export class SkillFx {
       this.marks.delete(zone);
     }
     for (const zone of act.zones) {
-      const hex = colourOf(zone.look, zone.id);
+      const haki = zone.look === 'haki' ? hakiPalette(zone.hakiStage, zone.hakiEx) : null;
+      const hex = haki?.primary ?? colourOf(zone.look, zone.id);
       let m = this.marks.get(zone);
       if (!m) m = this.markZone(zone, hex);
       const y = zone.self
         ? (p.y ?? this.y(p.x, p.z))
         : (Number.isFinite(zone.startY) ? Math.min(zone.startY, zone.y ?? zone.startY) : Number.isFinite(zone.y) ? zone.y : this.y(zone.x, zone.z));
       m.ring.position.set(zone.x, y + 0.12, zone.z);
-      const visR = zone.look === 'haki' ? Math.min(zone.r, 18) : zone.r;
+      const visR = zone.r;
       m.ring.scale.setScalar(visR * (0.94 + Math.sin(clock * 6) * 0.06));
       m.ring.material.opacity = 0.35 + Math.sin(clock * 8) * 0.15;
       if (m.rock) {
@@ -1267,7 +1632,8 @@ export class SkillFx {
       }
       if (zone.look === 'haki' && Math.random() < 0.75) {
         const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 4;
-        this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 0.6, zone.z + Math.sin(a) * r, Math.random() < 0.3 ? 0xffd24a : 0xd92b4b, { vx: Math.cos(a) * 6, vy: 1.5, vz: Math.sin(a) * 6, life: 0.4, size: 0.35, spin: 8 });
+        const color = Math.random() < 0.2 ? haki.core : Math.random() < 0.55 ? haki.primary : haki.accent;
+        this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 0.6, zone.z + Math.sin(a) * r, color, { vx: Math.cos(a) * 6, vy: 1.5, vz: Math.sin(a) * 6, life: 0.4, size: 0.35, spin: 8 });
       }
       if (zone.look === 'blackhole' && m.bhGroup) {
         // Two-stage Black Hole visuals:

@@ -15,7 +15,7 @@ export const TEACHERS = Object.freeze([
     title: 'the Unbound Blade',
     roleTitle: 'Retired Master',
     lore: 'A retired hero who once fought beside the Twelve’s wardens. He laid down his sword and now trains only those who reach him.',
-    level: 900,
+    level: 1000,
     minLevel: 100,
     tiers: Object.freeze(['autumn', 'pine']),
     look: Object.freeze({ skin: 3, hair: 11, beard: 5, outfit: 'wanderer_robes', color: 0x4b294f, accent: 0xd9b45f }),

@@ -40,6 +40,27 @@
       <div id="waypoints"></div>
       <div id="compass"><b class="needle"></b></div>
       <div id="zone-strip" role="status" aria-live="polite" hidden></div>
+      <div id="haki-radius" role="status" aria-live="polite" hidden>
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="haki-track" cx="60" cy="60" r="44"></circle>
+          <circle class="haki-sweep" cx="60" cy="60" r="44"></circle>
+          <circle class="haki-range-ring" cx="60" cy="60" r="35"></circle>
+          <circle class="haki-core" cx="60" cy="60" r="4"></circle>
+          <g class="haki-pips">
+            <circle class="haki-pip" cx="60" cy="8" r="2.5"></circle><circle class="haki-pip" cx="90.6" cy="17.9" r="2.5"></circle>
+            <circle class="haki-pip" cx="109.5" cy="43.9" r="2.5"></circle><circle class="haki-pip" cx="109.5" cy="76.1" r="2.5"></circle>
+            <circle class="haki-pip" cx="90.6" cy="102.1" r="2.5"></circle><circle class="haki-pip" cx="60" cy="112" r="2.5"></circle>
+            <circle class="haki-pip" cx="29.4" cy="102.1" r="2.5"></circle><circle class="haki-pip" cx="10.5" cy="76.1" r="2.5"></circle>
+            <circle class="haki-pip" cx="10.5" cy="43.9" r="2.5"></circle><circle class="haki-pip" cx="29.4" cy="17.9" r="2.5"></circle>
+          </g>
+        </svg>
+        <div class="haki-radius-copy">
+          <small class="haki-stage"></small>
+          <b><span class="haki-distance"></span><i> tiles</i></b>
+          <span class="haki-name"></span>
+        </div>
+        <span class="haki-time"></span>
+      </div>
       <div id="console-announce" role="status" aria-live="assertive" hidden></div>
       <div id="charbox">
         <div id="char-left">

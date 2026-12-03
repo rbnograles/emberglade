@@ -242,7 +242,7 @@ export class Guild {
     g.gainXp(q.xp);
     if (next === TOP_RANK) {
       for (const art of EX_ARTS) g.progress.toBar(art.id); // the EX arts that are cast go on free keys
-      g.player.health = g.maxHealth; // Sovereign has just doubled both
+      g.healPlayer(g.maxHealth, 'EX-rank promotion'); // Sovereign has just doubled both; trials may suppress healing
       g.player.mana = g.maxMana;
       g.toast('You are rank EX, the highest there is! The EX arts are yours: see them in the character sheet (K)');
     } else {

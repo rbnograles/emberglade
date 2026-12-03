@@ -47,6 +47,7 @@ function clearOfSites(gen, x, z) {
   if (gen.twelve) for (const site of gen.twelve.values()) if (Math.hypot(x - site.x, z - site.z) < 80) return false;
   if (gen.fixedDungeons) for (const site of gen.fixedDungeons.values()) if (Math.hypot(x - site.x, z - site.z) < 80) return false;
   if (gen.fortresses) for (const site of gen.fortresses.values()) if (Math.hypot(x - site.x, z - site.z) < 160) return false;
+  for (const site of gen.hermitages ?? []) if (Math.hypot(x - site.x, z - site.z) < HERMITAGE_RADIUS * 3) return false;
   return true;
 }
 
@@ -122,19 +123,20 @@ export function hermitageAtSpot(gen, spot, teacher) {
  */
 export function planHermitage(gen, teacher) {
   const map = gen.regionMap, startMask = startLandMask(map);
+  const salt = [...String(teacher.id ?? teacher.pathId ?? '')].reduce((n, ch) => ((n * 33) ^ ch.charCodeAt(0)) | 0, 1703);
   const tiers = teacher.tiers ?? [];
   const regions = map.regions
     .filter((region) => !region.sea && tiers.includes(region.tier))
     .sort((a, b) => tiers.indexOf(a.tier) - tiers.indexOf(b.tier) || a.sub - b.sub || a.dist - b.dist || a.rid - b.rid);
   for (const region of regions) {
     const cells = regionCells(map, region.rid)
-      .map(([x, z], index) => ({ x, z, index, order: Math.hypot(x - region.x, z - region.z) + hash2(index, region.rid, gen.seed + 1703) * 12 }))
+      .map(([x, z], index) => ({ x, z, index, order: Math.hypot(x - region.x, z - region.z) + hash2(index, region.rid, gen.seed + salt) * 12 }))
       .sort((a, b) => a.order - b.order);
     for (const cell of cells) {
       const index = cellZ(cell.z) * RGRID_X + cellX(cell.x);
       if (!map.land[index] || startMask[index]) continue;
-      const x = Math.round(cell.x + (hash2(index, 1, gen.seed + 1703) - 0.5) * 18);
-      const z = Math.round(cell.z + (hash2(index, 2, gen.seed + 1703) - 0.5) * 18);
+      const x = Math.round(cell.x + (hash2(index, 1, gen.seed + salt) - 0.5) * 18);
+      const z = Math.round(cell.z + (hash2(index, 2, gen.seed + salt) - 0.5) * 18);
       if (gen.regionAt(x, z).rid !== region.rid || gen.natural(x, z).water) continue;
       if (flatGround(gen, x, z) === null || !clearOfSites(gen, x, z)) continue;
       return hermitageAtSpot(gen, { x, z }, teacher);

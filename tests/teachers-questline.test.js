@@ -83,14 +83,25 @@ describe('teacher questlines', () => {
     expect(game.progress.blocker('observation_haki')).toBe('');
   });
 
-  it('loads a completed legacy path as a finished master', () => {
+  it('fails a no-heal lesson immediately when an instant heal lands between frames', () => {
+    const game = gameAt(160);
+    meetKaien(game);
+    game.questlines.stage.invocations = 1;
+    expect(game.trials.accept('invocations')).toBe(true);
+    game.player.health = game.maxHealth - 2;
+    expect(game.healPlayer(1, 'test potion')).toBe(1);
+    expect(game.trials.active('invocations')).toBeNull();
+  });
+
+  it('extends a completed six-step legacy path into Haki mastery stage seven', () => {
     const original = gameAt(80);
     const save = original.serialize();
     save.questlines.stage.invocations = 6;
     const restored = new Game(JSON.parse(JSON.stringify(save)));
-    expect(restored.questlines.currentStep('invocations')).toBeNull();
+    expect(restored.questlines.currentStep('invocations').id).toBe('invocations_7');
     expect(restored.questlines.isUnlocked('invocations')).toBe(true);
     expect(restored.progress.has('divine_departure')).toBe(true);
+    expect(restored.progress.rank('conquerors_haki')).toBe(6);
   });
 
   function meetForge(game) {

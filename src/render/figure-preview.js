@@ -25,7 +25,7 @@
  * @module render/figure-preview
  */
 import * as THREE from 'three';
-import { PlayerModel, heldGripKind } from './characters.js';
+import { PlayerModel, heldGripKind, hunterArmourIds } from './characters.js';
 import { ARROW_LOOKS } from './bowmodels.js';
 import { ARCHETYPES } from '../game/mercenaries.js';
 import { ITEMS } from '../game/items.js';
@@ -220,6 +220,7 @@ export function figureSignature(entry, revealed, flags = {}) {
     entry.rarityColor ?? '',
     rankKey,
     armorKey,
+    (entry.armorIds ?? []).map((c) => (c ?? '')).join(','),
     lookKey,
   ].join('|');
 }
@@ -246,6 +247,7 @@ function getOrBuildModel(stage, entry, itemModels) {
     entry.effects ? JSON.stringify(entry.effects) : '',
     entry.rankArmor ? Object.entries(entry.rankArmor).map(([k, v]) => `${k}:${v?.id ?? ''}`).join(',') : '',
     (entry.armor ?? []).map((c) => (c ?? '')).join(','),
+    (entry.armorIds ?? []).map((c) => (c ?? '')).join(','),
     entry.look ? JSON.stringify(entry.look) : '',
   ].join('|');
 
@@ -260,6 +262,12 @@ function getOrBuildModel(stage, entry, itemModels) {
   if (Array.isArray(entry.armor)) model.setArmor(entry.armor);
   if (entry.bagId) model.setBag(entry.bagId);
   if (entry.rankArmor) model.setRankArmor(entry.rankArmor);
+  // the armour sculptures they wear in the world: the player's own pieces (the back is the bag), a
+  // hunter's crafted look or Guild set (hunterArmourIds)
+  const worn = entry.isPlayer
+    ? (entry.armorIds ?? []).map((id, i) => (i === 3 ? null : id))
+    : entry.faction || entry.armorId ? hunterArmourIds(entry) : null;
+  if (worn?.some(Boolean)) model.setWornArmour(worn);
   if (entry.fullSetId) {
     model.setAura(entry.fullSetId);
     if (entry.wingsColor) model.setWings(entry.wingsColor);
@@ -327,7 +335,18 @@ function applyStageTheme(stage, entry, revealed, flags) {
   stage.baseMat.color.setHex(0x1b2430);
   stage.topMat.color.setHex(0x2b3646);
 
-  if (flags.hunting) {
+  if (flags.defeated && !flags.hunting) {
+    // a beaten hunter kneels in a dimmed spotlight: low cold light, a grey rim and a faded ring
+    stage.hemi.intensity = 0.62;
+    stage.key.intensity = 0.95;
+    stage.fill.intensity = 0.28;
+    stage.rim.color.setHex(0x7d8794);
+    stage.rim.intensity = 0.55;
+    stage.baseMat.color.setHex(0x141a23);
+    stage.topMat.color.setHex(0x1d2530);
+    stage.ringMat.color.setHex(0x5a6370);
+    stage.ringMat.opacity = 0.32;
+  } else if (flags.hunting) {
     stage.rim.color.setHex(0xff4a4a);
     stage.rim.intensity = 1.6;
     stage.ringMat.color.setHex(0xff3b3b);
@@ -349,6 +368,20 @@ function applyStageTheme(stage, entry, revealed, flags) {
     stage.ringMat.color.setHex(accent);
     stage.ringMat.opacity = 0.78;
   }
+}
+
+// A beaten hunter down on one knee, head and shoulders bowed: the left foot planted ahead, the right
+// knee on the ground with its shin behind, a hand resting on the raised knee and the weapon's point
+// grounded at their side. Its breathing is slower and heavier than a standing figure's.
+function kneel(model, time) {
+  const tall = model.lookScale?.[1] ?? 1, breath = Math.sin(time * 1.4) * 0.012;
+  model.group.position.y = -0.27 * tall;
+  model.group.rotation.x = 0.22 + breath;
+  model.frame.position.y = breath * 0.5;
+  model.legL.rotation.set(-0.95 - 0.22, 0, -0.06); // forward, against the lean, so the foot stays flat ahead
+  model.legR.rotation.set(1.25 - 0.22, 0, 0.04); // back: the knee down, the shin behind
+  model.armL.rotation.set(-0.55, 0, 0.12); // a hand on the raised knee
+  model.armR.rotation.set(model.heldId ? -0.05 : 0.08, 0, 0.16); // the weapon's point to the ground
 }
 
 /**
@@ -377,6 +410,8 @@ function renderWebGLPass(stage, entry, revealed, flags, yaw, time, itemModels) {
   applyStageTheme(stage, entry, revealed, flags);
 
   model.group.position.set(0, 0, 0);
+  // a full set's growth (2x for a suit of rank EX) is undone here, so every figure fits its card
+  model.group.scale.setScalar(1 / (model.armourScale ?? 1));
   model.group.rotation.set(0, yaw, 0);
   model.facing = yaw;
   model.update(0, false, 0, false, time, false);
@@ -385,6 +420,7 @@ function renderWebGLPass(stage, entry, revealed, flags, yaw, time, itemModels) {
     model.armL.rotation.z = -0.05 - Math.sin(time * 2.1) * 0.014;
     model.armR.rotation.z = 0.05 + Math.sin(time * 2.1) * 0.014;
   }
+  if (flags.defeated && revealed) kneel(model, time);
   if (model.aura?.visible) {
     model.auraTime = time;
     model.moveAura(0);
@@ -436,7 +472,10 @@ function compositeFigureCanvas(target, source, entry, revealed, flags = {}) {
   const ry = h * 0.075;
   ctx.save();
   const aura = ctx.createRadialGradient(cx, cy, rx * 0.08, cx, cy, rx);
-  if (flags.hunting) {
+  if (flags.defeated && revealed && !flags.hunting) {
+    aura.addColorStop(0, 'rgba(110, 122, 138, 0.14)'); // the spotlight on a beaten hunter, dimmed
+    aura.addColorStop(1, 'rgba(110, 122, 138, 0)');
+  } else if (flags.hunting) {
     aura.addColorStop(0, 'rgba(255, 58, 58, 0.56)');
     aura.addColorStop(1, 'rgba(255, 58, 58, 0)');
   } else if (entry.isPlayer) {
@@ -486,18 +525,7 @@ function compositeFigureCanvas(target, source, entry, revealed, flags = {}) {
     ctx.restore();
   }
 
-  // Defeated crimson slash mark
-  if (flags.defeated) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(232, 56, 56, 0.88)';
-    ctx.lineWidth = Math.max(4, w * 0.028);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(w * 0.31, h * 0.28);
-    ctx.lineTo(w * 0.69, h * 0.77);
-    ctx.stroke();
-    ctx.restore();
-  }
+  // (a defeated hunter is shown kneeling, by kneel(), not struck through)
 }
 
 /**

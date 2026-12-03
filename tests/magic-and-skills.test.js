@@ -172,8 +172,9 @@ describe('invocation questline skills and Elemental & Space branch', () => {
     foe.hp = 10000;
     const hpBefore = foe.hp;
     const distBefore = Math.hypot(foe.x - g.player.x, foe.z - g.player.z);
-    for (let r = 1; r < 6; r++) expect(g.learnSkill('conquerors_haki')).toBe(true);
-    expect(NODE.conquerors_haki.active.radius).toEqual([20, 30, 50, 70, 100, 200]);
+    g.progress.setHakiMastery(10);
+    expect(g.learnSkill('conquerors_haki')).toBe(false); // all ten ranks come from Kaien, never points
+    expect(NODE.conquerors_haki.active.radius).toEqual([5, 10, 20, 40, 70, 100, 150, 200, 300, 400]);
     g.progress.level = 12;
     expect(g.actives.cast('conquerors_haki')).toBe(true);
     run(g, 1.0);
@@ -398,6 +399,7 @@ describe('S, SS, and SSS guild rank skills', () => {
     expect(g.progress.has('sss_apex')).toBe(false);
     const ssFoe = g.spawnEnemy(g.player.x + 8, g.player.z, 'brute');
     const ssHp = ssFoe.hp;
+    g.player.mana = g.maxMana; // an SS art costs more than the S art just cast left over
     expect(g.actives.cast('ss_cataclysm')).toBe(true);
     expect(ssFoe.hp).toBeLessThan(ssHp);
 
@@ -603,11 +605,11 @@ describe('area skills, and how they are aimed', () => {
     expect(fell.g.enemies.includes(fell.e)).toBe(false);
     expect(fell.said).toMatch(/1 fell/);
     const froze = aweAt(40);
-    expect(froze.e.stun).toBeGreaterThanOrEqual(3.9);
+    expect(froze.e.stun).toBeGreaterThanOrEqual(1.9);
     expect(froze.e.hp).toBeLessThan(froze.hp);
     expect(froze.said).toMatch(/froze in fear/);
     const fled = aweAt(20);
-    expect(fled.e.fear).toBeGreaterThan(3.9);
+    expect(fled.e.fear).toBeGreaterThan(1.9);
     expect(fled.e.hp).toBeLessThan(fled.hp);
     const weak = aweAt(12);
     expect(weak.e.weak).toBeGreaterThan(0);
@@ -651,7 +653,7 @@ describe('area skills, and how they are aimed', () => {
 
     const big = newGame(1000);
     big.progress.setUnlockedInvocations(['conquerors_haki']);
-    for (let r = 1; r < 6; r++) expect(big.learnSkill('conquerors_haki')).toBe(true);
+    big.progress.setHakiMastery(10);
     const kind = Object.keys(ENEMY_KINDS).find((k) => ENEMY_KINDS[k].tier === 'legendary' && !ENEMY_KINDS[k].sea && levelOf(k, 'legendary') < 170);
     const giant = big.spawnEnemy(big.player.x + 10, big.player.z, kind);
     expect(big.actives.cast('conquerors_haki')).toBe(true);
@@ -767,7 +769,7 @@ describe('area skills, and how they are aimed', () => {
   });
 
   it('draws each area skill\'s real shape at the rank held', () => {
-    expect(skillShape(NODE.conquerors_haki.active, atRankOf(6))).toEqual({ mode: 'self', radius: 200 });
+    expect(skillShape(NODE.conquerors_haki.active, atRankOf(6))).toEqual({ mode: 'self', radius: 100 });
     expect(skillShape(NODE.meteor_fall.active, atRankOf(2))).toEqual({ mode: 'target', radius: 7 });
     expect(skillShape(NODE.blizzard.active, atRankOf(3))).toEqual({ mode: 'target', radius: 8 });
     expect(skillShape(NODE.earthsplitter.active, atRankOf(3))).toEqual({ mode: 'strip', length: 16, width: 2.4 });

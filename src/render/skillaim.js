@@ -18,6 +18,7 @@ export function skillShape(active, pick = (v) => v) {
     case 'strike': return { mode: 'line', length: pick(active.range) ?? 4 };
     case 'bolt': return { mode: 'bolt', length: pick(active.range) ?? 20, radius: radius ?? 0 };
     case 'line': return { mode: 'strip', length: pick(active.length) ?? 10, width: pick(active.width) ?? 2 };
+    case 'blade_art': return { mode: 'strip', length: (pick(active.dash) ?? 0) + (pick(active.length) ?? 10), width: pick(active.width) ?? 2 };
     case 'cone': return { mode: 'cone', length: pick(active.range) ?? 8, arc: active.arc ?? 60 };
     case 'volley': return { mode: 'target', radius: 0 };
     case 'blink': return { mode: 'target', radius: 0, straight: true };

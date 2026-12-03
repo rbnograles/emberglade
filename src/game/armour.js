@@ -516,14 +516,15 @@ export const QUEST_SETS = Object.freeze([
     def: 8,
     uses: 4500,
     visualRank: 8,
-    colour: 0x2b2230,
-    trim: 0xf2c94c,
-    glow: 0xe63950,
+    style: 'sol', // mecha armour after the Velaris design: ivory plate, sun-gold blades and a burning core
+    colour: 0xeee3c8,
+    trim: 0xf2b630,
+    glow: 0xff9a2a,
     part: Object.freeze({ stat: 'fortitude', value: 12 }),
     full: Object.freeze({ stat: 'spirit', value: 15 }),
     passive: Object.freeze({ bountyImmune: 1, fly: 1, def: 5, speed: 0.08, damage: 0.2 }),
     passiveText: 'Absolute Pardon (immune to all bounties & hunters), Flight, +5 armor, +20% damage, and move 8% faster',
-    text: 'Mythical obsidian, crimson, and gold regalia sealed in the Great Exile Pardon City of Velaris. While worn in full, no realm, guild, or hunter may ever place a bounty on your head again.',
+    text: 'Mythical ivory and sun-gold regalia with a burning core, sealed in the Great Exile Pardon City of Velaris. While worn in full, no realm, guild, or hunter may ever place a bounty on your head again.',
     emblem: 'scales',
     motion: 'orbit',
   }),
@@ -552,4 +553,41 @@ const questItems = Object.fromEntries(
   ),
 );
 
-export const ARMOUR_ITEMS = Object.freeze({ ...limbItems, ...rankItems, ...tierItems, ...questItems });
+// ---- the EX suits ----
+// Three more suits of the Guild's highest rank beside Transcendent, each its own frame of mecha
+// armour (style: render/mecha-armour.js). Reaching EX registers all four for crafting (rankSet 'EX'),
+// and like Transcendent a full suit makes its wearer three times their size (render/characters.js).
+const exSuit = (id, name, style, colour, trim, glow, recipe, emblem, part, full, passive, passiveText, text, motion) =>
+  Object.freeze({ rank: 'EX', id, name, style, tier: 13, def: 9, colour, trim, glow, recipe, emblem, part, full, passive, passiveText, text, motion });
+export const EX_SUITS = Object.freeze([
+  exSuit('aegis', 'Aegis Prime', 'aegis', 0x2f6fd8, 0xf2c94c, 0x7fe9ff, ['D', 'M', 'U'], 'shield',
+    { stat: 'fortitude', value: 20 }, { stat: 'vitality', value: 24 },
+    { fly: 1, damage: 0.3, def: 10, warm: 3, cool: 3, needs: 0.2, repelRare: 1 }, 'Flight, 30% more damage, +10 armor, keeps out the worst of cold and heat, hunger and thirst come 20% slower, and repels Rare & Common monsters',
+    'Azure guardian frame with a tower shield and a gold crest. It was built to stand in front of everyone else.', 'orbit'),
+  exSuit('eclipse', 'Eclipse Reaver', 'eclipse', 0xc8203c, 0xff4a5a, 0xff2a3a, ['M', 'N', 'E'], 'eclipse',
+    { stat: 'strength', value: 24 }, { stat: 'precision', value: 20 },
+    { fly: 1, damage: 0.6, def: 5, speed: 0.12, warm: 3, cool: 3, repelRare: 1 }, 'Flight, 60% more damage, move 12% faster, +5 armor, keeps out the worst of cold and heat, and repels Rare & Common monsters',
+    'Gunmetal and blood-red, horned and clawed: a frame made for nothing but the kill.', 'rise'),
+  exSuit('tempest', 'Tempest Zero', 'tempest', 0x22c08a, 0xdfe6ee, 0x7dffd0, ['M', 'X', 'A'], 'wing',
+    { stat: 'agility', value: 24 }, { stat: 'endurance', value: 20 },
+    { fly: 1, damage: 0.35, def: 6, speed: 0.25, warm: 3, cool: 3, needs: 0.2, repelRare: 1 }, 'Flight, 35% more damage, move 25% faster, +6 armor, keeps out the worst of cold and heat, hunger and thirst come 20% slower, and repels Rare & Common monsters',
+    'White and emerald, all thrusters and swept fins. Nothing in the sky can keep up with it.', 'orbit'),
+]);
+export const EX_SUIT = Object.freeze(Object.fromEntries(EX_SUITS.map((s) => [s.id, s])));
+export const exSuitPieceId = (s, end) => `${s.id}_${end}`;
+export const exSuitPieces = (id) => (EX_SUIT[id] ? RANK_PIECES.map(([, end]) => exSuitPieceId(EX_SUIT[id], end)) : []);
+
+const exSuitItems = Object.fromEntries(EX_SUITS.flatMap((s) => RANK_PIECES.map(([slot, end, word]) => [exSuitPieceId(s, end), {
+  name: `${s.name} ${word}`, armor: slot, stat: RANK_STATS[slot], tier: s.tier, def: s.def, uses: RANK_USES.EX, color: s.colour, stack: 1, rankSet: 'EX', exSuit: s.id,
+  hint: `RMB: wear. A suit of Adventurers' Guild rank EX; registered for crafting once you reach EX`,
+}])));
+
+/** Workbench recipes for the EX suits' pieces, shown once rank EX armour is registered. */
+export const EX_SUIT_RECIPES = Object.freeze(EX_SUITS.flatMap((s) => {
+  const [p, t, r] = s.recipe;
+  return RANK_PIECES.map(([, end]) => Object.freeze({
+    out: exSuitPieceId(s, end), n: 1, station: 'workbench', rankSet: 'EX', pattern: Object.freeze(rankPiecePattern(end, p, t, r)),
+  }));
+}));
+
+export const ARMOUR_ITEMS = Object.freeze({ ...limbItems, ...rankItems, ...tierItems, ...questItems, ...exSuitItems });

@@ -4,7 +4,7 @@ import { ROOF_COURSES, ROOF_MATERIALS } from '../world/castle-roofs.js';
 // shapeless: list of items, any arrangement. station: null, 'workbench' or 'campfire' (must be standing near one).
 import { KEEPERS, carvingId } from './keepers.js';
 import { OUTFIT_LIST } from './outfits.js';
-import { RANK_ARMOR_RECIPES } from './armour.js';
+import { RANK_ARMOR_RECIPES, EX_SUIT_RECIPES } from './armour.js';
 import { WEAPON_RECIPES } from './weapons.js';
 
 export const GRID = 3;
@@ -37,6 +37,7 @@ export const RECIPES = [
   { out: 'sunweave_cloth', n: 1, shapeless: ['silk_thread', 'silk_thread', 'fiber', 'fiber', 'gold_bar'], station: 'workbench' },
   { out: 'rune_vellum', n: 1, shapeless: ['silk_thread', 'crystal', 'gloom_shard', 'gold_bar'], station: 'workbench' },
   ...RANK_ARMOR_RECIPES,
+  ...EX_SUIT_RECIPES,
   ...WEAPON_RECIPES,
   ...ROOF_COURSES.map(({ id, shape, tier, material }) => ({
     out: id, n: 4, station: 'workbench',

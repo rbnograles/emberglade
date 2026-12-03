@@ -46,6 +46,11 @@ describe('Master Kaien hermitage placement', () => {
     expect(site).toBeTruthy();
     expect(game.gen.hermitageAt(site.x, site.z)).toBe(site);
     expect(game.gen.settledCell(site.x, site.z)).toEqual(site.cells.get('0,0'));
+    const centers = game.gen.hermitages.map((entry) => `${entry.x},${entry.z}`);
+    expect(new Set(centers).size).toBe(centers.length);
+    for (let i = 0; i < game.gen.hermitages.length; i++) for (let j = i + 1; j < game.gen.hermitages.length; j++) {
+      expect(Math.hypot(game.gen.hermitages[i].x - game.gen.hermitages[j].x, game.gen.hermitages[i].z - game.gen.hermitages[j].z)).toBeGreaterThanOrEqual(42);
+    }
 
     const restored = new Game(JSON.parse(JSON.stringify(game.serialize())));
     expect([restored.gen.hermitages[0].x, restored.gen.hermitages[0].z]).toEqual([site.x, site.z]);

@@ -31,8 +31,10 @@ const GLYPHS = {
   s_hero_descent: '<path d="M12 3v11M7 9l5 5 5-5"/><path d="M4 19c2.5-2 13.5-2 16 0M2 21h20"/>',
   observation_haki: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>',
   flash_step: '<path d="M4 17l7-5-3-2 12-6-6 12-2-3-7 5z"/>',
-  dimensional_cleave: '<path d="M3 19L21 5M6 12l12 6M4 7l6 3"/>',
-  divine_departure: '<path d="M3 12h14M13 6l8 6-8 6"/><circle cx="8" cy="12" r="3"/>',
+  // a black sun over a cloaked crescent cut that tears space into flakes
+  dimensional_cleave: '<circle cx="6" cy="6" r="3.4" style="fill:var(--glyph);stroke:none"/><path d="M2 21C11 21 18.5 13.5 21 2.5 16 10.5 10 16 2 21z" style="fill:var(--glyph);stroke:none"/><path d="M13.5 19.5l1.6.8M17.5 16.5l1.6.3M20.5 12.5l1.3-.2"/>',
+  // one crimson draw across, ending in a star burst: the departure
+  divine_departure: '<path d="M1.5 18.5C10 21.5 17 15 20 8 15.5 12.5 9 16 1.5 18.5z" style="fill:var(--glyph);stroke:none"/><path d="M19.5 1l1.3 3.7 3.7 1.3-3.7 1.3-1.3 3.7-1.3-3.7-3.7-1.3 3.7-1.3z" style="fill:var(--glyph);stroke:none"/><path d="M3 13.5l3-1M2.5 23l4-1"/>',
   black_hole: '<circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/><path d="M4 8c3-4 13-4 16 0M4 16c3 4 13 4 16 0"/>',
   spatial_warp: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M7 7l10 10"/>',
   cosmic_rift: '<polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9"/><circle cx="12" cy="12" r="2.5"/>',

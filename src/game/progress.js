@@ -17,7 +17,7 @@ export const STATS = {
   endurance: { name: 'Endurance', text: '+1 max energy per point', cap: 200 },
   hardiness: { name: 'Hardiness', text: 'Hunger and thirst come 2% slower per point', cap: 30 },
   strength: { name: 'Strength', text: '+4% damage per point', cap: 300 },
-  agility: { name: 'Agility', text: '+1% movement speed per point', cap: 60 },
+  agility: { name: 'Agility', text: '+0.25% chance to dodge per point', cap: 60 },
   fortitude: { name: 'Fortitude', text: '0.2% less damage from every blow per point', cap: 200 },
   spirit: { name: 'Spirit', text: '+2 max mana and +1% skill power per point', cap: 300 },
   precision: { name: 'Precision', text: '+0.25% critical chance per point', cap: 200 },
@@ -69,6 +69,7 @@ export class Progress {
     // Questline-unlocked Haki & Anime Invocations (preserves any Invocation already learned in legacy saves)
     this.unlockedInvocations = new Set(Array.isArray(saved.unlockedInvocations) ? saved.unlockedInvocations.filter((id) => NODE[id]?.invocationQuest) : []);
     for (const id of this.ranks.keys()) if (NODE[id]?.invocationQuest) this.unlockedInvocations.add(id);
+    this.hakiMastery = Math.max(0, Math.min(NODE.conquerors_haki.ranks, Math.floor(saved.hakiMastery ?? this.ranks.get('conquerors_haki') ?? 0)));
     // stat points a class starts with, on top of the one earned at every level
     this.bonus = Math.max(0, Math.min(10, Math.floor(saved.bonus ?? 0)));
     // permanent bonus stat & skill points earned from Progression Questlines
@@ -86,7 +87,7 @@ export class Progress {
     return {
       level: this.level, xp: this.xp, stats: this.stats, skills: Object.fromEntries(this.ranks),
       bonus: this.bonus, questStatPoints: this.questStatPoints, questSkillPoints: this.questSkillPoints,
-      questArts: [...this.questArts], unlockedInvocations: [...this.unlockedInvocations], bar: this.bar,
+      questArts: [...this.questArts], unlockedInvocations: [...this.unlockedInvocations], hakiMastery: this.hakiMastery, bar: this.bar,
     };
   }
 
@@ -133,6 +134,18 @@ export class Progress {
       if (!this.ranks.has(id)) this.ranks.set(id, 1);
     }
     this._mods = null;
+  }
+
+  /** Raises Conqueror's Haki to the highest quest-earned mastery stage without charging points. */
+  setHakiMastery(rank) {
+    const node = NODE.conquerors_haki;
+    const next = Math.max(0, Math.min(node?.ranks ?? 0, Math.floor(rank ?? 0)));
+    if (!next || !node) return;
+    this.unlockedInvocations.add('conquerors_haki');
+    this.hakiMastery = Math.max(this.hakiMastery, next);
+    this.ranks.set('conquerors_haki', Math.max(this.rank('conquerors_haki'), next));
+    this._mods = null;
+    this.toBar('conquerors_haki');
   }
 
   /**
@@ -197,7 +210,7 @@ export class Progress {
     let sum = 0;
     for (const [id, r] of this.ranks) {
       const node = NODE[id];
-      const free = node?.invocationQuest && this.unlockedInvocations.has(id) ? 1 : 0;
+      const free = id === 'conquerors_haki' ? this.hakiMastery : node?.invocationQuest && this.unlockedInvocations.has(id) ? 1 : 0;
       sum += node.cost * Math.max(0, r - free);
     }
     return sum;
@@ -222,6 +235,9 @@ export class Progress {
     }
     if (node.invocationQuest && !this.unlockedInvocations.has(id) && !this.dev) {
       return `Unlock via ${node.questPath ?? 'Path of the Unbound Will'}`;
+    }
+    if (id === 'conquerors_haki' && !this.dev && this.rank(id) < node.ranks) {
+      return `Train with Master Kaien to unlock Haki Stage ${this.rank(id) + 1}`;
     }
     if (this.rank(id) >= node.ranks) return 'Mastered';
     const grandfathered = node.invocationQuest && this.unlockedInvocations.has(id) && this.rank(id) > 0;
@@ -376,7 +392,7 @@ export class Progress {
   // the caps the tree gave come back as stat points.
   reset() {
     this.ranks.clear();
-    for (const id of this.unlockedInvocations) if (NODE[id]?.invocationQuest) this.ranks.set(id, 1);
+    for (const id of this.unlockedInvocations) if (NODE[id]?.invocationQuest) this.ranks.set(id, id === 'conquerors_haki' ? Math.max(1, this.hakiMastery) : 1);
     this._mods = null;
     this.bar.forEach((id, i) => { if (!NODE[id]?.granted && !(NODE[id]?.invocationQuest && this.unlockedInvocations.has(id))) this.bar[i] = null; });
     for (const id of Object.keys(this.stats)) this.stats[id] = Math.min(this.stats[id], this.cap(id));

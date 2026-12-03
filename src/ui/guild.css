@@ -809,3 +809,118 @@ dialog.relocation.trade.odyssey-merc-menu button.od-pip.current { transform: rot
 @media (max-width: 600px) {
   .od-lineup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---- Mercenaries: danger, next steps, tier tabs (ui/bounty.js) ---- */
+/* A crest's colour is how dangerous the hunter is for your level (game/merc-matchup.js dangerOf). */
+.od-crest.danger-easy { border-color: #8be06a; color: #c9f7b4; box-shadow: 0 0 10px rgba(139, 224, 106, 0.25); }
+.od-crest.danger-even { border-color: #f2c94c; color: #ffe8a0; }
+.od-crest.danger-hard { border-color: #ff9a3c; color: #ffc48a; box-shadow: 0 0 10px rgba(255, 154, 60, 0.3); }
+.od-crest.danger-deadly { border-color: #ff4a4a; color: #ffb0a8; box-shadow: 0 0 12px rgba(255, 74, 74, 0.4); }
+.od-crest.danger-skull { border-color: #ff2a6a; color: #fff; background: linear-gradient(180deg, #5a1024, #2a0812); box-shadow: 0 0 14px rgba(255, 42, 106, 0.5); }
+.od-slot-next, .od-slot-where {
+  max-width: 100%;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+.od-slot-next.good { color: #9cf27e; }
+.od-slot-next.bad { color: #ff9b8c; }
+.od-slot-next.hint { color: #a9cdf0; }
+.od-slot-next.none { color: rgba(225, 230, 238, 0.6); }
+.od-slot-where { color: rgba(225, 232, 240, 0.72); font-weight: 600; }
+
+.od-tier-tabs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-bottom: 12px; }
+dialog.relocation.trade.odyssey-merc-menu button.od-tier-tab {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 52px;
+  padding: 4px 10px;
+  gap: 0;
+  color: #e9e1cf;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(205, 195, 170, 0.22);
+  border-radius: 9px;
+}
+.od-tier-tab b { font-size: 13px; letter-spacing: 0.5px; }
+.od-tier-tab small { font-size: 10.5px; opacity: 0.7; }
+dialog.relocation.trade.odyssey-merc-menu button.od-tier-tab:hover { border-color: rgba(242, 201, 76, 0.6); }
+dialog.relocation.trade.odyssey-merc-menu button.od-tier-tab.player { border-color: rgba(242, 201, 76, 0.55); }
+dialog.relocation.trade.odyssey-merc-menu button.od-tier-tab.cleared { color: #b9ef95; border-color: rgba(139, 224, 106, 0.45); }
+dialog.relocation.trade.odyssey-merc-menu button.od-tier-tab.hunting { border-color: #ff4a4a; box-shadow: 0 0 10px rgba(255, 74, 74, 0.45); }
+dialog.relocation.trade.odyssey-merc-menu button.od-tier-tab.on { color: #1b1612; background: linear-gradient(180deg, #f8da72, #dca832); border-color: #fff4c8; }
+
+/* the dossier's next step: danger, matchup and a button to go and find them */
+.od-next-step { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 6px; }
+.od-danger-chip, .od-match-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+}
+.od-danger-chip.danger-easy, .od-match-chip.good { color: #b9ef95; border-color: rgba(139, 224, 106, 0.5); background: rgba(139, 224, 106, 0.1); }
+.od-danger-chip.danger-even { color: #ffe08a; border-color: rgba(242, 201, 76, 0.5); }
+.od-danger-chip.danger-hard { color: #ffc48a; border-color: rgba(255, 154, 60, 0.55); background: rgba(255, 154, 60, 0.1); }
+.od-danger-chip.danger-deadly, .od-danger-chip.danger-skull, .od-match-chip.bad { color: #ffb0a8; border-color: rgba(255, 74, 74, 0.55); background: rgba(255, 74, 74, 0.1); }
+.od-match-chip.hint { color: #a9cdf0; border-color: rgba(140, 185, 230, 0.45); }
+dialog.relocation.trade.odyssey-merc-menu button.od-track-btn {
+  margin-left: auto;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #1b1612;
+  background: linear-gradient(180deg, #ffb27a, #f07a3a);
+  border: 1.5px solid #ffd9bd;
+  border-radius: 9px;
+}
+
+/* Stories & Fortresses: cards that read top to bottom, one action across the foot */
+.odyssey-merc-menu .od-quest-grid { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); align-content: start; }
+.od-quest-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(64, 30, 44, 0.55), rgba(30, 18, 28, 0.7));
+  border: 1px solid rgba(255, 140, 120, 0.22);
+}
+.od-quest-card.ready { border-color: rgba(127, 244, 248, 0.7); box-shadow: 0 0 14px rgba(127, 244, 248, 0.2); }
+.od-quest-card.done { opacity: 0.62; background: rgba(30, 34, 42, 0.6); border-color: rgba(139, 224, 106, 0.3); }
+.od-quest-top { display: flex; gap: 8px; align-items: flex-start; }
+.od-quest-top b { font-size: 15px; line-height: 1.25; color: #fbeee0; }
+.od-quest-icon { font-size: 15px; line-height: 1.25; }
+.od-quest-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.od-quest-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(245, 230, 220, 0.85);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.od-quest-chip.lv { font-weight: 900; }
+.od-quest-chip.where { color: #ffd2b0; }
+.od-quest-chip.danger-easy { color: #b9ef95; border-color: rgba(139, 224, 106, 0.5); }
+.od-quest-chip.danger-even { color: #ffe08a; border-color: rgba(242, 201, 76, 0.5); }
+.od-quest-chip.danger-hard { color: #ffc48a; border-color: rgba(255, 154, 60, 0.55); }
+.od-quest-chip.danger-deadly, .od-quest-chip.danger-skull { color: #ffb0a8; border-color: rgba(255, 74, 74, 0.6); }
+.od-quest-text {
+  margin: 0;
+  flex: 1;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: rgba(245, 225, 215, 0.82);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+dialog.relocation.trade.odyssey-merc-menu button.od-ransom-btn.od-quest-act { justify-content: center; width: 100%; }
+dialog.relocation.trade.odyssey-merc-menu button.od-ransom-btn.od-quest-act.claim { background: linear-gradient(180deg, #ffe58a, #f2b630); border-color: #fff4c8; }
+dialog.relocation.trade.odyssey-merc-menu button.od-ransom-btn.od-quest-act:disabled { color: rgba(225, 240, 215, 0.8); background: rgba(139, 224, 106, 0.12); border-color: rgba(139, 224, 106, 0.4); }
+.odyssey-merc-menu .od-quest-status .qpill.ready:not(.on) { border-color: rgba(127, 244, 248, 0.7); color: #aef8fb; }

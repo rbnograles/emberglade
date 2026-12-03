@@ -514,12 +514,17 @@ export class Game {
     this.gen.setFortresses(planFortresses(this.gen, this.gen.camp, (x, z) => !this.territories.near(x, z, 70).length, savedFortressSites));
     // Each path's teacher keeps a seed-stable remote home; saved centers never drift after worldgen changes.
     const savedHermitages = Array.isArray(save?.hermitages) ? save.hermitages : [];
-    this.gen.setHermitages(TEACHERS.map((teacher) => {
+    const hermitages = [];
+    for (const teacher of TEACHERS) {
       const saved = savedHermitages.find((site) => site.teacherId === teacher.id || site.pathId === teacher.pathId);
-      return Number.isInteger(saved?.x) && Number.isInteger(saved?.z)
+      const savedClear = Number.isInteger(saved?.x) && Number.isInteger(saved?.z)
+        && hermitages.every((site) => Math.hypot(site.x - saved.x, site.z - saved.z) >= 42);
+      const site = savedClear
         ? hermitageAtSpot(this.gen, saved, teacher)
         : planHermitage(this.gen, teacher);
-    }).filter(Boolean));
+      if (site) hermitages.push(site);
+      this.gen.setHermitages(hermitages);
+    }
     this.mercenaries = new Mercenaries(this, save?.mercenaries); // roaming mercenaries & Guild Enforcers hunting outlaws
     this.command = new CommandSystem(this, save?.command); // King NPC retinue & Hero Mercenary/Adventurer warband commands
     // a hero come from an old world brings their warband and their vehicles, which wait beside them
@@ -2134,6 +2139,7 @@ export class Game {
       if (pressed && this.actives.descent.phase === 'hover') this.actives.confirmHeroDescent();
       return;
     }
+    if (this.actives?.blade?.air) return; // hanging in the sky, charging a sword art (Actives.tickBladeArt)
     // Soaring flight: double-tap Space (press Jump again in the air) launches skyward with a takeoff crater.
     // While flying: holding Space climbs; double-tapping Space drops down fast for a dive-slam crater;
     // holding Shift triggers a tiered Sonic Speed Boost (up to 60s on Mythic) with a sonic shockwave.
@@ -2507,6 +2513,14 @@ export class Game {
     return this.mod('damage') + fury + (this.setPassive.damage ?? 0) + this.effectValue('damage') + own;
   }
   get speedScale() { return 1 + this.effectiveStats.agility * 0.01 + this.mod('speed'); }
+  // Walking, sprinting, swimming, gliding and ordinary flight go at one pace whatever is worn or learned:
+  // Agility, titles, gear, sets, outfits and passive speed don't change it (speedScale and gearSpeed
+  // are no longer used for movement). Armor and outfits differ in the air only by their Sonic Boost.
+  // A speed skill that is cast (Wind walk, Sovereign form...) still hurries you while it lasts.
+  get footSpeedScale() { return 1 + (this.actives?.buffMod('speed') ?? 0); }
+  // Agility's part: a quarter of a percent to dodge for every point, with the tree's dodge, within its
+  // limit; an outfit's or rune's dodge comes on top, as it always has.
+  get dodgeChance() { return limitMod('dodge', this.effectiveStats.agility * 0.0025 + this.mod('dodge'), this.progress.lifted) + this.effectValue('dodge'); }
   get critChance() { return limitMod('crit', this.effectiveStats.precision * 0.0025 + this.mod('crit'), this.progress.lifted); }
   // What an active's percentages are of: the weapon in hand (at least a good blade's worth), with
   // everything that strengthens a blow, and Spirit and skill power on top.
@@ -2585,7 +2599,7 @@ export class Game {
     const levelBefore = this.progress.level; // for the Fear Aura's awakening herald
     const gained = this.progress.addXp(whole);
     if (!gained) return;
-    this.player.health = this.maxHealth; // a new level restores you
+    this.healPlayer(this.maxHealth, 'level up'); // a new level restores you
     this.player.mana = this.maxMana;
     this.toast('Level ' + this.progress.level + '! Press K to spend your points.');
     this.emit('levelup', { level: this.progress.level });
@@ -3298,6 +3312,13 @@ export class Game {
    */
   equipSet(setId) {
     const set = SETS[setId];
+    // on the dev server, any piece neither worn nor carried is handed over first, so a whole set
+    // can be tried on in one click
+    if (this.dev && set) {
+      for (const id of set.pieces) {
+        if (!this.armor.slots.some((s) => s?.id === id) && !this.inv.count(id)) this.give(id, 1, true);
+      }
+    }
     const { swaps } = planSetEquip(set, this.inv.slots, this.armor.slots);
     if (!swaps.length) return false;
     for (const { armorIndex, invIndex } of swaps) {
@@ -3378,7 +3399,7 @@ export class Game {
     return armorTotal + outfitEnh + (this.setPassive[prop] ?? 0);
   }
 
-  // How many times as fast the character goes on foot for what they wear (armor + clothing speed).
+  // How many times as fast the character flies for what they wear (armor + clothing speed); on foot it doesn't count.
   get gearSpeed() { return 1 + this.gear('speed') + this.effectValue('speed'); }
 
   // How fast the character swims from clothing/runes.
@@ -4662,7 +4683,7 @@ export class Game {
     }
     this.startDay('sleep');
     if (this.player.bed) this.recordCheckpoint('sleep', this.player.bed);
-    this.player.health = Math.min(this.maxHealth, this.player.health + 3 * this.heart);
+    this.healPlayer(3 * this.heart, 'sleep');
     this.toast(`Good morning! Day ${this.day}`);
     this.record('sleep');
     return true;
@@ -5687,6 +5708,16 @@ export class Game {
     return true;
   }
 
+  /** Restores effective health and immediately reports it to no-heal teacher trials. */
+  healPlayer(amount, source = 'healing') {
+    if (!(amount > 0)) return 0;
+    const before = this.player.health;
+    this.player.health = Math.min(this.maxHealth, before + amount);
+    const healed = this.player.health - before;
+    if (healed > 0) this.trials?.onPlayerHeal(source, healed);
+    return healed;
+  }
+
   // Damage to the player, reduced by armor (see armourBlock) and by a vehicle that shields its rider.
   // from: {x, z} of whatever hit the player, used to shove them away from it.
   // shielded: the vehicle being ridden takes its share of the blow first (false when that has
@@ -5703,7 +5734,7 @@ export class Game {
     const p = this.player, v = this.vehicle;
     // a great creature's blows land with its might (see mythics.js); a creature's own, or its spit's
     const kind = from?.src ?? from?.kind, spec = kind ? ENEMY_KINDS[kind] : null, great = !!spec && isGreat(spec.tier);
-    const dodgeChance = this.mod('dodge') + this.effectValue('dodge');
+    const dodgeChance = this.dodgeChance;
     if (spec) {
       if (Math.random() < dodgeChance) {
         this.emit('dodge');
@@ -5857,6 +5888,7 @@ export class Game {
     if (fallen.mythic || fallen.wanderer || fallen.denizen) this.toast(`You have slain the ${LORE[e.kind].name} (${tierName(e.kind, fallen.tier)})`);
     this.quests.slain(e);
     this.questlines?.slain(e, tier);
+    this.trials?.onSlain({ ...e, regionMin: this.gen.regionAt(e.x, e.z)?.min ?? 0 }, tier);
     this.dungeons?.onEnemySlain(e);
     this.worldStory?.onCreatureSlain(e, biome);
     this.giveDrops(LOOT[e.kind] ?? []);
@@ -5986,8 +6018,8 @@ export class Game {
     const great = isGreat(ENEMY_KINDS[e.kind]?.tier);
     const greatMul = (def?.great && great ? def.great : 1) * (edge === 'soulfire' && great ? 1.15 : 1);
     const power = this.attackPower * greatMul;
-    if (edge === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25 * this.heart);
-    else if (edge === 'soulfire') p.health = Math.min(this.maxHealth, p.health + 0.5 * this.heart);
+    if (edge === 'gloom') this.healPlayer(0.25 * this.heart, 'gloom leech');
+    else if (edge === 'soulfire') this.healPlayer(0.5 * this.heart, 'soulfire leech');
     this.wearTool();
     // Cleave: the blow carries on into whatever else is close by the one struck (skill tree or weapon built-in)
     const cleave = Math.max(this.mod('cleave'), def?.cleave ?? 0);
@@ -6062,7 +6094,7 @@ export class Game {
     e.kz = kz * shove * shrug;
     // Bloodthirst and the like: every blow or arrow that lands gives back a share of max health
     const leech = how.melee || how.ranged ? this.mod('leech') : 0;
-    if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
+    if (leech) this.healPlayer(this.maxHealth * leech, 'weapon leech');
     // where it was struck: the side of its body facing the player, about the player's chest height
     const p = this.player, hb = hitBodyOf(e.kind), away = Math.hypot(p.x - e.x, p.z - e.z) || 1, side = Math.min(hb.r * 0.8, away);
     const at = { x: e.x + ((p.x - e.x) / away) * side, y: Math.max(e.y + 0.6, Math.min(e.y + hb.h * 0.75, p.y + 1.4)), z: e.z + ((p.z - e.z) / away) * side };
@@ -6137,7 +6169,7 @@ export class Game {
     e.rally = RALLY_TIME;
     e.stun = 0;
     e.engaged = ENGAGED;
-    const last = (e.gate ?? 0) >= GATES.length;
+    const last = (e.gate ?? 0) >= (e.trialGates?.length ?? GATES.length);
     this.emit('bossrally', { x: e.x, y: e.y, z: e.z, kind: e.kind, gate: e.gate, last });
     this.toast(last ? `The ${LORE[e.kind]?.name ?? 'creature'} rallies in a last fury!` : `The ${LORE[e.kind]?.name ?? 'creature'} rallies!`);
     if (isGiant(e.kind)) this.windUp(e, e.x, e.z, hitBodyOf(e.kind).r + ROAR_REACH, ROAR_WINDUP, ROAR_BLOW, 'roar');
@@ -6338,11 +6370,11 @@ export class Game {
     const spec = ENEMY_KINDS[best.kind];
     const maxHp = best.maxHp ?? spec.hp;
     return {
-      name: best.dungeon?.name ?? LORE[best.kind]?.name ?? best.kind,
-      tier: spec.tier,
-      rank: best.dungeon?.isFinal ? 'Dungeon Sovereign' : best.dungeon?.isBoss ? 'Floor Boss' : tierName(best.kind, spec.tier),
-      level: best.dungeon?.level ?? levelOf(best.kind, spec.tier),
-      hp: Math.max(0, best.hp), max: maxHp, gates: GATES, gate: best.gate ?? 0, rally: best.rally > 0, ceiling: ceilingOf({ ...spec, hp: maxHp }),
+      name: best.trialName ?? best.dungeon?.name ?? LORE[best.kind]?.name ?? best.kind,
+      tier: best.trialTier ?? spec.tier,
+      rank: best.trialFoe ? 'Path Trial' : best.dungeon?.isFinal ? 'Dungeon Sovereign' : best.dungeon?.isBoss ? 'Floor Boss' : tierName(best.kind, spec.tier),
+      level: best.level ?? best.dungeon?.level ?? levelOf(best.kind, spec.tier),
+      hp: Math.max(0, best.hp), max: maxHp, gates: best.trialGates ?? GATES, gate: best.gate ?? 0, rally: best.rally > 0, ceiling: ceilingOf({ ...spec, hp: maxHp }),
       skill: best.skillShow > 0 ? best.activeSkill?.name ?? null : null,
       skillSlot: best.skillShow > 0 ? best.activeSkill?.slot ?? null : null,
       skills: bossSkillsOf(best.kind, spec).map((s) => s.name),
@@ -6354,7 +6386,7 @@ export class Game {
     if (this.neutralZoneBlocked()) return 0;
     const p = this.player, d = Math.hypot(v.x - p.x, v.z - p.z) || 1;
     this.emit('swing', { x: v.x - 0.5, z: v.z - 0.5 });
-    if (this.held?.e === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25 * this.heart);
+    if (this.held?.e === 'gloom') this.healPlayer(0.25 * this.heart, 'gloom leech');
     this.wearTool();
     return this.woundSoldier(v, this.attackPower, (v.x - p.x) / d, (v.z - p.z) / d, { melee: true });
   }
@@ -6426,7 +6458,7 @@ export class Game {
     if (crit) amount *= 2 + this.mod('critDamage');
     const y = v.y ?? this.ground(v.x, v.z);
     const leech = how.melee || how.ranged ? this.mod('leech') : 0;
-    if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
+    if (leech) this.healPlayer(this.maxHealth * leech, 'weapon leech');
     this.emit('hit', { x: Math.floor(v.x), z: Math.floor(v.z), crit, amount, object: 'soldier', at: { x: v.x, y: y + 1.1, z: v.z }, ...(v.archer ? { level: v.level } : {}) });
     this.villagers.provoked(v); // they turn on the player, and so do the guards who see it
     const st = this.settlementForNpc(v);
@@ -6463,7 +6495,7 @@ export class Game {
     if (this.neutralZoneBlocked()) return 0;
     const p = this.player, d = Math.hypot(h.x - p.x, h.z - p.z) || 1;
     this.emit('swing', { x: h.x - 0.5, z: h.z - 0.5 });
-    if (this.held?.e === 'gloom') p.health = Math.min(this.maxHealth, p.health + 0.25 * this.heart);
+    if (this.held?.e === 'gloom') this.healPlayer(0.25 * this.heart, 'gloom leech');
     this.wearTool();
     return this.woundMercenary(h, this.attackPower, (h.x - p.x) / d, (h.z - p.z) / d, { melee: true });
   }
@@ -6495,7 +6527,7 @@ export class Game {
     if (crit) amount *= 2 + this.mod('critDamage');
     const y = h.y ?? this.ground(h.x, h.z);
     const leech = how.melee || how.ranged ? this.mod('leech') : 0;
-    if (leech) this.player.health = Math.min(this.maxHealth, this.player.health + this.maxHealth * leech);
+    if (leech) this.healPlayer(this.maxHealth * leech, 'weapon leech');
     this.emit('hit', {
       x: Math.floor(h.x), z: Math.floor(h.z), crit, amount, object: 'mercenary',
       at: { x: h.x, y: y + 1.15, z: h.z }, resisted, weak,
@@ -7334,8 +7366,7 @@ export class Game {
    * to land from flight.
    *
    * How: Computes an impact radius `R` and max bowl depth from `phase` (`'takeoff'` vs `'land'`) and
-   * `dropHeight`, carves the bowl via `carveBowl` (recording `'takeoff'` tiles for 0.5-day respawn),
-   * damages non-player village/wild structures, deals radial AoE shockwave damage via `strikeImpactTarget`,
+   * `dropHeight` (the ground and buildings are left whole), deals radial AoE shockwave damage via `strikeImpactTarget`,
    * and emits `'soarimpact'` and `'tremor'`. On `'takeoff'`, lifts `player.y` clear above the center dent.
    * Why: Turns aerial takeoff and dive-landings into a kinetic signature attack while automatically
    * healing flight takeoff damage after half a game day.
@@ -7353,11 +7384,9 @@ export class Game {
     const R = isLand
       ? Math.min(SOAR_IMPACT.maxLandRadius, SOAR_IMPACT.landRadius + Math.max(0, dropHeight) * 0.06)
       : SOAR_IMPACT.takeoffRadius;
-    const maxDepth = isLand ? SOAR_IMPACT.landDepth : SOAR_IMPACT.takeoffDepth;
     const surfaceY = this.standY(x, z, p.y);
-    const shatterAt = isLand ? null : this.day + this.time + 0.5;
-    this.damageNonPlayerStructures(x, z, R, isLand ? 5 : 3, { sparePlaced: !isLand });
-    const dented = this.carveBowl(x, z, R, maxDepth, { surfaceY, shatterAt });
+    // Taking off and touching down leave the ground and buildings whole: the shockwave only strikes creatures.
+    const dented = 0;
 
     const attackR = R + SOAR_IMPACT.attackExtraRadius;
     const basePower = isLand

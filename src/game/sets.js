@@ -8,7 +8,7 @@
 //   emblem: which badge picture the set wears (see ui/set-badges.js)
 //   motion: how its aura moves when the full set is worn
 //   rank: for the Adventurers' Guild's rank sets (armour.js), the rank whose promotion gives it
-import { LIMB_PIECES, RANK_SETS, rankSetPieces, TIER_SETS, tierSetPieces, QUEST_SETS, questSetPieces } from './armour.js';
+import { LIMB_PIECES, RANK_SETS, rankSetPieces, TIER_SETS, tierSetPieces, QUEST_SETS, questSetPieces, EX_SUITS, exSuitPieces } from './armour.js';
 
 export const PART_PIECES = 3; // pieces of one set for its first bonus; all of them for the second
 
@@ -56,6 +56,8 @@ export const SET_LIST = Object.freeze([
     { def: 1, speed: 0.05 }, '+1 armor and move 5% faster', 'Metal that fell from the sky.', 'star', 'rise'),
   // the guild's rank sets, one for every promotion
   ...RANK_SETS.map((s) => row(s.id, s.name, rankSetPieces(s.rank), s.colour, s.part, s.full, s.passive, s.passiveText, s.text, RANK_EMBLEMS[s.rank], s.motion, s.rank, null)),
+  // the three other suits of rank EX
+  ...EX_SUITS.map((s) => row(s.id, s.name, exSuitPieces(s.id), s.colour, s.part, s.full, s.passive, s.passiveText, s.text, s.emblem, s.motion, s.rank, null)),
   // special drop armor sets, one for every creature tier (Common to Absolute)
   ...TIER_SETS.map((s) => row(s.id, s.name, tierSetPieces(s.creatureTier), s.colour, s.part, s.full, s.passive, s.passiveText, s.text, s.emblem, s.motion, null, s.creatureTier)),
   // mythical questline armor sets (such as Velaris's Sovereign's Absolution)

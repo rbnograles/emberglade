@@ -164,9 +164,10 @@ void main() {
 }`;
 
 // Sky dome, sun, moon, stars, clouds, lights and fog for the day/night cycle.
-// How much farther the fog lets the eye reach, in clear weather, for the far view: it is nearly clear where the chunks
-// end and gone by about FAR_HAZE_FAR past the usual edge.
-const FAR_HAZE_NEAR = 30, FAR_HAZE_FAR = 150;
+// Where the haze starts and where it is complete, as parts of the sight (how far the eye should reach in
+// fair weather, see SIGHT in main.js): at the sight itself the land is still plainly seen, a little under
+// half faded, and it is gone by a third again past it.
+const HAZE_NEAR = 0.55, HAZE_FAR = 1.35;
 
 export class Sky {
   constructor(scene) {
@@ -245,7 +246,7 @@ export class Sky {
     s.map = null; // three.js makes it again at the new size
   }
 
-  update(time, cx, cy, cz, camDist, cam, clock, raining = false, haze = null, gloom = 0, far = 0, fogLimit = Infinity) {
+  update(time, cx, cy, cz, camDist, cam, clock, raining = false, haze = null, gloom = 0, sight = 120, fogLimit = Infinity) {
     // rain eases in and out, dimming the light and greying the sky
     this.rain = (this.rain ?? 0) + ((raining ? 1 : 0) - (this.rain ?? 0)) * 0.02;
     let i = 0;
@@ -269,8 +270,8 @@ export class Sky {
     // a blizzard or an ash storm pulls the fog in close
     // the far view (see farland.js) is seen through a thin haze that thickens with distance; a blizzard or
     // an ash storm still closes it in
-    this.scene.fog.near = camDist + 18 + FAR_HAZE_NEAR * (1 - thick) - thick * 22 + far * 0.55;
-    this.scene.fog.far = camDist + 44 + FAR_HAZE_FAR * (1 - thick) - thick * 26 + far;
+    this.scene.fog.near = camDist + sight * HAZE_NEAR * (1 - thick) + thick * -4;
+    this.scene.fog.far = camDist + sight * HAZE_FAR * (1 - thick) + thick * 18;
     // never clear past the end of the far land: its edge stays inside thick fog
     this.scene.fog.far = Math.min(this.scene.fog.far, fogLimit);
     this.scene.fog.near = Math.min(this.scene.fog.near, this.scene.fog.far - 20);

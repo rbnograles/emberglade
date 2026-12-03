@@ -76,6 +76,30 @@ canvas#game { touch-action: none; }
 #status.safe { color: #b9e89a; }
 #status.harsh { color: #fff; background: #b8323f; font-weight: bold; animation: glow 0.8s ease-in-out infinite alternate; }
 
+/* Conqueror's Haki: screen-space scale reference for world rings too large to fit in the camera. */
+#haki-radius { --haki-core: #050208; --haki-primary: #8b2cff; --haki-accent: #f0c8ff;
+  position: absolute; right: 18px; bottom: 188px; width: 132px; height: 132px; pointer-events: none;
+  color: #fff; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.72)); }
+#haki-radius[hidden] { display: none; }
+#haki-radius svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#haki-radius circle { fill: none; vector-effect: non-scaling-stroke; }
+#haki-radius .haki-track { stroke: rgba(255, 255, 255, 0.14); stroke-width: 5; }
+#haki-radius .haki-sweep { stroke: var(--haki-primary); stroke-width: 5; stroke-linecap: round;
+  stroke-dasharray: 276.46; stroke-dashoffset: 0; transform: rotate(-90deg); transform-origin: 60px 60px;
+  filter: drop-shadow(0 0 5px var(--haki-primary)); }
+#haki-radius .haki-range-ring { fill: color-mix(in srgb, var(--haki-core) 58%, transparent); stroke: var(--haki-accent);
+  stroke-width: 1.5; stroke-dasharray: 4 3; opacity: 0.86; }
+#haki-radius .haki-core { fill: var(--haki-accent); stroke: var(--haki-primary); stroke-width: 2; }
+#haki-radius .haki-pip { fill: rgba(255, 255, 255, 0.18); stroke: rgba(0, 0, 0, 0.55); stroke-width: 1; }
+#haki-radius .haki-pip.earned { fill: var(--haki-accent); filter: drop-shadow(0 0 3px var(--haki-primary)); }
+.haki-radius-copy { position: absolute; inset: 29px 20px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.haki-radius-copy small { font-size: 9px; font-weight: 900; letter-spacing: 1.3px; color: var(--haki-accent); }
+.haki-radius-copy b { display: flex; align-items: baseline; margin-top: -1px; font-size: 27px; line-height: 1; text-shadow: 0 0 8px var(--haki-primary); }
+.haki-radius-copy b i { margin-left: 2px; font-size: 9px; font-style: normal; letter-spacing: 0.5px; opacity: 0.8; }
+.haki-radius-copy > span { max-width: 78px; margin-top: 3px; overflow: hidden; font-size: 9px; font-weight: 800; line-height: 1.05; white-space: nowrap; text-overflow: ellipsis; }
+#haki-radius .haki-time { position: absolute; left: 50%; bottom: -2px; transform: translateX(-50%); min-width: 28px; padding: 1px 6px;
+  font-size: 10px; font-weight: 900; text-align: center; color: var(--haki-accent); background: rgba(12, 6, 18, 0.88); border: 1px solid var(--haki-primary); border-radius: 999px; }
+
 /* ---------- compass: a see-through strip whose tape slides under a fixed needle ---------- */
 #compass { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: min(420px, 40vw); height: 38px; overflow: hidden; border-radius: 10px;
   background: radial-gradient(ellipse at center, rgba(30, 24, 21, 0.7), rgba(30, 24, 21, 0.45) 55%, transparent 100%);

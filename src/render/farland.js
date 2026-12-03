@@ -6,11 +6,18 @@ import * as THREE from 'three';
 import { BIOMES, SHORE, WATER_COLORS, LAVA_COLORS, ICE_COLORS, bandOf, WATER_BAND_COLORS } from '../world/biomes.js';
 import { rgb } from './voxel.js';
 import { CHUNK } from './terrain.js';
+import { farMaterial } from './surface-fx.js';
 
 export const FAR_STEP = 8; // tiles between samples
 export const FAR_RADIUS = 384; // tiles out from the player: past what the fog shows from a plane
+// The outer far land: the same, much coarser, out to where the longest sight (1200 tiles from an
+// aircraft, see SIGHT in main.js) has faded fully into the haze. It is cut away wherever the inner
+// far land lies, and sits a little lower still so the two never fight where they overlap.
+export const OUTER_STEP = 32;
+export const OUTER_RADIUS = 1792;
 const SNAP = 32; // the mesh is built round a point on this grid, and again when the player has moved off it
 const ROWS = 6; // rows of samples taken each frame; 17 frames keeps the 97 x 97 rebuild below one snap
+const OUTER = { step: OUTER_STEP, radius: OUTER_RADIUS, snap: 128, rows: 2, drop: 2 }; // 113 x 113 over ~57 frames
 const DROP = 0.25; // it lies a little under the real ground where the two meet
 
 const GROUND = Object.fromEntries(Object.entries(BIOMES).map(([k, b]) => [k, rgb(b.ground[0])]));
@@ -18,8 +25,14 @@ const WATER_BANDS = WATER_BAND_COLORS.map(rgb);
 const POND = rgb(WATER_COLORS[0]), SAND = rgb(SHORE.ground[0]), LAVA = rgb(LAVA_COLORS[0]), ICE = rgb(ICE_COLORS[0]);
 const ROCK_TOP = { stacks: rgb(0xb8b4a8), table: rgb(0xa9a08c), canyon: rgb(0xc08a5e) };
 const SETTLED = rgb(0x9d8f7a);
+// How much of the land trees cover, and the colour of their crowns, by biome (from their spawn odds:
+// a crown spans a few tiles, so a few percent of tiles with a tree is woodland seen from afar).
+const CROWNS = { meadow: [0.18, 0x5e9a3a], autumn: [0.45, 0xd9862e], blossom: [0.4, 0xe59ac4], pine: [0.62, 0x2f6b3a], mountain: [0.16, 0x37613d], snow: [0.08, 0x3d5f48], winter: [0.3, 0x3f6550], ash: [0.12, 0x4a3f3a], canyon: [0.04, 0x7a6a4a] };
+const CROWN = Object.fromEntries(Object.entries(CROWNS).map(([k, [cover, hex]]) => [k, [cover, rgb(hex)]]));
+const NO_CROWN = [0, [0, 0, 0]];
+const COLD = new Set(['mountain', 'snow', 'winter', 'pine']);
 
-// How the land looks at one spot from far away: { y, c: [r, g, b] }.
+// How the land looks at one spot from far away: { y, c: [r, g, b], tree (cover 0..1), treeCol, wet, cold }.
 export function farSample(gen, x, z) {
   const t = gen.tile(x, z);
   let c;
@@ -30,7 +43,9 @@ export function farSample(gen, x, z) {
   else if (t.land && t.h >= 6 && ROCK_TOP[t.land]) c = ROCK_TOP[t.land];
   else if (t.shore) c = SAND;
   else c = GROUND[t.biome === 'ocean' ? 'meadow' : t.biome] ?? GROUND.meadow;
-  return { y: t.h - DROP, c };
+  const open = !t.water && !t.lava && !t.settled && !t.shore;
+  const [tree, treeCol] = open ? CROWN[t.biome] ?? NO_CROWN : NO_CROWN;
+  return { y: t.h - DROP, c, tree, treeCol, wet: t.water ? 1 : 0, cold: COLD.has(t.biome) ? 1 : 0 };
 }
 
 // The triangles of every cell of an n by n grid (cell (i, j) is the square at x0 + i * step) that no
@@ -65,11 +80,17 @@ export function farNormals(pos, n, step = FAR_STEP) {
 
 export class FarLand {
   // built(cx, cz): is the chunk at that place built (and so drawn by the chunks themselves)?
-  constructor(scene, gen, built) {
+  // opts: { step, radius, snap, rows, drop } for a coarser ring (see OUTER and FarLand.outer).
+  constructor(scene, gen, built, { step = FAR_STEP, radius = FAR_RADIUS, snap = SNAP, rows = ROWS, drop = 0 } = {}) {
     this.gen = gen;
     this.built = built;
-    this.n = Math.round((FAR_RADIUS * 2) / FAR_STEP) + 1;
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.step = step;
+    this.radius = radius;
+    this.snap = snap;
+    this.rows = rows;
+    this.drop = drop;
+    this.n = Math.round((radius * 2) / step) + 1;
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), farMaterial());
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     scene.add(this.mesh);
@@ -81,28 +102,35 @@ export class FarLand {
 
   // Call each frame. version: changes whenever chunks are built or let go.
   update(px, pz, version) {
-    const sx = Math.round(px / SNAP) * SNAP, sz = Math.round(pz / SNAP) * SNAP;
+    const { step, snap } = this;
+    const sx = Math.round(px / snap) * snap, sz = Math.round(pz / snap) * snap;
     if (!this.work && (sx !== this.cx || sz !== this.cz)) {
-      const n = this.n, x0 = sx - FAR_RADIUS, z0 = sz - FAR_RADIUS;
-      this.work = { sx, sz, x0, z0, row: 0, pos: new Float32Array(n * n * 3), col: new Float32Array(n * n * 3) };
+      const n = this.n, x0 = sx - this.radius, z0 = sz - this.radius;
+      this.work = { sx, sz, x0, z0, row: 0, pos: new Float32Array(n * n * 3), col: new Float32Array(n * n * 3), info: new Float32Array(n * n * 3), tree: new Float32Array(n * n * 3) };
     }
     const w = this.work;
     if (w) {
       const n = this.n;
-      for (let r = 0; r < ROWS && w.row < n; r++, w.row++) {
+      for (let r = 0; r < this.rows && w.row < n; r++, w.row++) {
         for (let i = 0; i < n; i++) {
-          const x = w.x0 + i * FAR_STEP, z = w.z0 + w.row * FAR_STEP, { y, c } = farSample(this.gen, x, z), k = (w.row * n + i) * 3;
+          const x = w.x0 + i * step, z = w.z0 + w.row * step, s = farSample(this.gen, x, z), y = s.y, k = (w.row * n + i) * 3;
           w.pos[k] = x;
-          w.pos[k + 1] = y;
+          w.pos[k + 1] = y - this.drop;
           w.pos[k + 2] = z;
-          w.col.set(c, k);
+          w.col.set(s.c, k);
+          w.info[k] = s.tree;
+          w.info[k + 1] = s.wet;
+          w.info[k + 2] = s.cold;
+          w.tree.set(s.treeCol, k);
         }
       }
       if (w.row >= n) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(w.pos, 3));
         g.setAttribute('color', new THREE.BufferAttribute(w.col, 3));
-        g.setAttribute('normal', new THREE.BufferAttribute(farNormals(w.pos, n), 3));
+        g.setAttribute('farInfo', new THREE.BufferAttribute(w.info, 3));
+        g.setAttribute('treeCol', new THREE.BufferAttribute(w.tree, 3));
+        g.setAttribute('normal', new THREE.BufferAttribute(farNormals(w.pos, n, step), 3));
         // one index buffer, as big as a full cut-less grid, refilled in place when chunks come and go
         g.setIndex(new THREE.BufferAttribute(new Uint32Array((n - 1) * (n - 1) * 6), 1).setUsage(THREE.DynamicDrawUsage));
         g.setDrawRange(0, 0);
@@ -119,12 +147,22 @@ export class FarLand {
     }
     if (this.cx !== null && version !== this.version) {
       this.version = version;
-      const idx = farIndex(this.n, this.x0, this.z0, FAR_STEP, this.built);
+      const idx = farIndex(this.n, this.x0, this.z0, step, this.built);
       const index = this.mesh.geometry.index;
       index.array.set(idx);
       index.needsUpdate = true;
       this.mesh.geometry.setDrawRange(0, idx.length);
       this.mesh.geometry.computeBoundingSphere();
     }
+  }
+
+  // The coarse ring round `inner` (a FarLand): cut away only where a whole cell of it lies inside the
+  // inner far land's square, so there is never a gap between them. Pass the inner far land's centre as
+  // the version when updating it (see main.js).
+  static outer(scene, gen, inner) {
+    const half = OUTER_STEP / 2 + CHUNK, edge = () => inner.radius - inner.step;
+    return new FarLand(scene, gen, (cx, cz) => inner.cx !== null
+      && Math.abs(cx * CHUNK + CHUNK / 2 - inner.cx) + half <= edge()
+      && Math.abs(cz * CHUNK + CHUNK / 2 - inner.cz) + half <= edge(), OUTER);
   }
 }

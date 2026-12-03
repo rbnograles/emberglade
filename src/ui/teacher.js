@@ -26,12 +26,13 @@ export function teacherDialogState(game, pathId) {
   const step = game.questlines?.currentStep(pathId) ?? null;
   const trial = game.trials?.active(pathId) ?? null;
   const level = game.progress?.level ?? 1;
-  if (!step) return { action: 'finished', step: null, trial, level, status: 'There is nothing left I can teach you.' };
+  const hakiStage = pathId === 'invocations' ? Math.max(0, Math.min(10, game.questlines?.stage?.invocations ?? 0)) : null;
+  if (!step) return { action: 'finished', step: null, trial, level, hakiStage, status: 'There is nothing left I can teach you.' };
   const required = step.minLevel ?? 1;
-  if (level < required) return { action: 'locked', step, trial, level, required, status: `Return at Level ${required}. You are Level ${level}.` };
-  if (trial?.won) return { action: 'learn', step, trial, level, required, status: `Trial won. Learn ${lessonName(step)}.` };
-  if (trial) return { action: 'abandon', step, trial, level, required, status: game.trials.hudLine(pathId) };
-  return { action: 'accept', step, trial: null, level, required, status: step.text };
+  if (level < required) return { action: 'locked', step, trial, level, required, hakiStage, status: `Return at Level ${required}. You are Level ${level}.` };
+  if (trial?.won) return { action: 'learn', step, trial, level, required, hakiStage, status: `Trial won. Learn ${lessonName(step)}.` };
+  if (trial) return { action: 'abandon', step, trial, level, required, hakiStage, status: game.trials.hudLine(pathId) };
+  return { action: 'accept', step, trial: null, level, required, hakiStage, status: step.text };
 }
 
 /**
@@ -71,7 +72,8 @@ export function openTeacher(game, npc, onChanged = null) {
     out.push(lore);
 
     const lesson = el('section', 'bounty-section');
-    lesson.append(el('h2', '', state.action === 'finished' ? 'Final Counsel' : `Current Trial · Level ${state.required}`));
+    const mastery = state.hakiStage === null ? '' : ` · Haki ${state.hakiStage}/10 → ${Math.min(10, state.hakiStage + 1)}/10`;
+    lesson.append(el('h2', '', state.action === 'finished' ? 'Haki Mastery · 10/10' : `Current Trial · Level ${state.required}${mastery}`));
     const row = el('div', 'bounty-place-row');
     const detail = el('div', 'bounty-place-info');
     detail.append(el('b', '', state.status), el('small', '', state.step?.text ?? 'You have mastered every lesson of the Unbound Will.'));

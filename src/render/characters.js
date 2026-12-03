@@ -13,6 +13,7 @@ import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 import { SETS } from '../game/sets.js';
 import { RANK_SETS } from '../game/armour.js';
+import { wornArmourParts } from './armour-models.js';
 import { TITLE_RARITY } from '../game/titles.js';
 import { ITEMS } from '../game/items.js';
 import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
@@ -233,9 +234,126 @@ export function thirdPersonGripProfile(id, isTool) {
 }
 
 const HALO_GOLD = 0xffcf4a, EX_TRIM = 0xfff3c4; // as on the EX set's icons (render/armour-models.js)
+
+// How each part of a set piece's own sculpture (render/armour-models.js wornArmourParts) is worn.
+// on: the body part it rides ('body', or a limb, which it then swings with); model: the part of the
+// sculpture ('whole', 'L', 'R', 'waist'); at: the voxel it is held by; size: one voxel's x, y, z in
+// metres; pos: where that voxel sits on the body part; flip: turned end over end (a vambrace's hand
+// hangs at the wrist, its back still facing forward). The left limbs (-x) wear the parts whose outer
+// edge is at -x: L, or R turned over.
+const WORN_FIT = {
+  // each core plate sits a hair outside the body part it covers (head 0.46 x 0.42 x 0.42, body
+  // 0.5 x 0.5 x 0.3, arm 0.16 x 0.22, leg 0.22 x 0.26, boot 0.24 x 0.27), so the armour hugs the figure
+  helm: [{ on: 'body', model: 'whole', at: [4, 0, 4], size: [0.062, 0.062, 0.058], pos: [0, 0.985, 0] }], // its inset dome starts just over the head
+  cuirass: [{ on: 'body', model: 'whole', at: [4, 3, 2], size: [0.064, 0.064, 0.08], pos: [0, 0.49, 0] }],
+  pauldrons: [
+    { on: 'armL', model: 'L', at: [2, 3, 2], size: [0.052, 0.055, 0.062], pos: [-0.01, -0.06, 0] },
+    { on: 'armR', model: 'R', at: [2, 3, 2], size: [0.052, 0.055, 0.062], pos: [0.01, -0.06, 0] },
+  ],
+  vambraces: [
+    { on: 'armL', model: 'R', at: [2, 0, 2], size: [0.048, 0.036, 0.06], pos: [0, -0.02, 0], flip: true },
+    { on: 'armR', model: 'L', at: [2, 0, 2], size: [0.048, 0.036, 0.06], pos: [0, -0.02, 0], flip: true },
+  ],
+  greaves: [
+    { on: 'body', model: 'waist', at: [5, 10, 2], size: [0.054, 0.05, 0.085], pos: [0, 0.43, 0] },
+    { on: 'legL', model: 'L', at: [2, 0, 2], size: [0.06, 0.046, 0.068], pos: [0, -0.42, 0] },
+    { on: 'legR', model: 'R', at: [8, 0, 2], size: [0.06, 0.046, 0.068], pos: [0, -0.42, 0] },
+  ],
+  sabatons: [
+    { on: 'legL', model: 'L', at: [2, 0, 3.5], size: [0.062, 0.034, 0.04], pos: [0, -0.505, 0.02] },
+    { on: 'legR', model: 'R', at: [2, 0, 3.5], size: [0.062, 0.034, 0.04], pos: [0, -0.505, 0.02] },
+  ],
+};
+// A worn part's geometry, made once per piece and part and shared by every figure wearing it, with
+// its outline: a line along every edge where the plate turns a corner (not between two voxels lying
+// flat side by side), so each block of the armour reads sharp and distinct.
+const wornGeometry = new Map();
+const WORN_EDGE = new THREE.LineBasicMaterial({ color: 0x1a1426, transparent: true, opacity: 0.55 });
+// The lit voxels of a part (a closed helm's eyes, a cuirass's core) are drawn again over it unlit and
+// brighter than white, so they read as light, each with a soft halo of its own colour about it.
+const WORN_GLOW = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(1.5, 1.5, 1.5), toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+let glowHaloMap = null;
+const glowHalos = new Map();
+function glowHalo(colour) {
+  const key = colour.getHexString();
+  if (!glowHalos.has(key)) {
+    if (!glowHaloMap && typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const x = c.getContext('2d'), grad = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255,255,255,0.7)');
+      grad.addColorStop(0.3, 'rgba(255,255,255,0.25)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = grad;
+      x.fillRect(0, 0, 64, 64);
+      glowHaloMap = new THREE.CanvasTexture(c);
+    }
+    glowHalos.set(key, new THREE.SpriteMaterial({ map: glowHaloMap, color: colour, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+  }
+  return glowHalos.get(key);
+}
+// where the halos of a lit part go: one at the middle of each cluster of its lit voxels (an eye, a
+// sensor, a core), in the colour they average to
+function glowSpots(g) {
+  const pos = g.attributes.position, col = g.attributes.color, n = pos.count, parent = [...Array(n).keys()];
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      if (Math.hypot(pos.getX(i) - pos.getX(j), pos.getY(i) - pos.getY(j), pos.getZ(i) - pos.getZ(j)) < 0.02) parent[find(i)] = find(j);
+    }
+  }
+  const spots = new Map();
+  for (let i = 0; i < n; i++) {
+    const r = find(i), s = spots.get(r) ?? { p: new THREE.Vector3(), c: new THREE.Color(0, 0, 0), n: 0 };
+    s.p.x += pos.getX(i); s.p.y += pos.getY(i); s.p.z += pos.getZ(i);
+    s.c.r += col.getX(i); s.c.g += col.getY(i); s.c.b += col.getZ(i);
+    s.n++;
+    spots.set(r, s);
+  }
+  return [...spots.values()].map((s) => ({ at: s.p.divideScalar(s.n), colour: s.c.multiplyScalar(1 / s.n) }));
+}
+function wornPartGeometry(id, model, fit) {
+  const key = `${id}|${fit.on}`;
+  if (!wornGeometry.has(key)) {
+    const g = toGeometry(model).clone();
+    const [ax, ay, az] = fit.at, [sx, sy, sz] = fit.size;
+    g.translate(-ax * 0.1, -ay * 0.1, -az * 0.1); // the models are built at 0.1 a voxel
+    if (fit.flip) g.rotateZ(Math.PI);
+    g.scale(sx / 0.1, sy / 0.1, sz / 0.1);
+    g.translate(...fit.pos);
+    g.computeBoundingSphere();
+    wornGeometry.set(key, { g, edges: new THREE.EdgesGeometry(g, 30) });
+  }
+  return wornGeometry.get(key);
+}
 import { RANK_ARMOR } from '../game/villagers.js';
 import { RANKS } from '../game/garrison.js';
 import { ARCHETYPES } from '../game/mercenaries.js';
+import { ARMOR_THEMES } from '../game/mercenaries-data.js';
+import { rankSetPieces } from '../game/armour.js';
+import { npcArmourIds, registerArmourLook } from './armour-models.js';
+import { NPC_LOOKS } from './crafted-armour.js';
+
+// What a hunter wears (in ARMOR_SLOTS order, for setWornArmour): a Guild enforcer their rank's own
+// set; a mercenary their theme's colours as crafted armour of the kind its name says, finer the
+// higher their tier (9, the lowest, to 1).
+const THEME_OF = Object.fromEntries(ARMOR_THEMES.map((t) => [t.id, t]));
+const kindOfTheme = (name) => (/fur/i.test(name) ? 'fur'
+  : /leather|hide/i.test(name) ? 'leather'
+    : /silk|weave|garb|coat|cloak|robe|vestment/i.test(name) ? 'cloth'
+      : /crystal|glass(?!.*obsidian)/i.test(name) ? 'crystal' : 'plate');
+export function hunterArmourIds(h) {
+  if (h.faction === 'guild' && h.guildRank) {
+    const p = rankSetPieces(h.guildRank); // head, shoulders, body, arms, legs, feet
+    if (p.length) return [p[0], p[2], p[5], null, p[3], p[4], p[1]];
+  }
+  const colors = h.armor;
+  if (!colors?.[1]) return null;
+  const theme = THEME_OF[h.armorId], tier = Math.max(0, Math.min(7, 9 - (h.tier ?? 9)));
+  const key = `merc.${h.armorId ?? 'plain'}.${tier}`;
+  registerArmourLook(key, { kind: kindOfTheme(theme?.name ?? ''), tier, P: colors[1], T: colors[3] ?? colors[2], A: colors[6] ?? 0xc9a86a, F: colors[3] ?? 0xe0d2b4, G: colors[6] ?? 0x7fe9f5 });
+  return npcArmourIds(key);
+}
 
 // Two 0xRRGGBB colours blended: k = 0 gives a, 1 gives b.
 const mix = (a, b, k) => {
@@ -493,12 +611,28 @@ export class PlayerModel {
     // motes that circle, rise or fall around the character while a full armor set is worn
     this.aura = new THREE.Group();
     this.aura.visible = false;
+    this.auraMotes = [];
     for (let i = 0; i < AURA_MOTES; i++) {
       const mote = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.8 }));
       this.aura.add(mote);
+      this.auraMotes.push(mote);
     }
+    // and a circle of the set's light on the ground, wider and brighter the higher the set's tier
+    const ringGeo = new THREE.RingGeometry(0.86, 1, 48);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = (opacity) => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+    this.auraRing = new THREE.Mesh(ringGeo, ringMat(0.5));
+    this.auraRing.position.y = 0.05;
+    this.auraRing.renderOrder = 5;
+    const discGeo = new THREE.CircleGeometry(0.86, 48);
+    discGeo.rotateX(-Math.PI / 2);
+    this.auraDisc = new THREE.Mesh(discGeo, ringMat(0.15));
+    this.auraDisc.position.y = 0.04;
+    this.auraDisc.renderOrder = 4;
+    this.aura.add(this.auraRing, this.auraDisc);
     this.auraMotion = 'orbit';
     this.auraTime = 0;
+    this.auraRadius = 0.62;
     g.add(this.aura);
     // Passive Fear / Presence Aura glow (rings, translucent body radiance shell, and rising glowing wisps)
     this.presenceAura = new THREE.Group();
@@ -798,13 +932,21 @@ export class PlayerModel {
     for (const detail of [...visual.details, ...(look.extra ?? [])]) on(this.outfitPieces[detail]); // extra: pieces worn over it (a king's crown)
     this.hat = look.accessory === 'hat';
     const wide = { slim: 0.9, stocky: 1.12, broad: 1.2, soft: 1.06 }[look.build] ?? 1, tall = { short: 0.93, tall: 1.07 }[look.height] ?? 1;
-    this.frame.scale.set(wide, tall, wide);
+    this.lookScale = [wide, tall];
+    this.applyFrameScale();
     this.showHair();
+  }
+
+  // The figure's size: its build and height, times how much a worn full armour set makes it grow
+  // (armourScale, set by setAura).
+  applyFrameScale() {
+    const [wide, tall] = this.lookScale ?? [1, 1], k = this.armourScale ?? 1;
+    this.frame.scale.set(wide * k, tall * k, wide * k);
   }
 
   // Show the parts this look has. Hair that stands up hides under a helmet or a hat, and a hat under a helmet.
   showHair() {
-    const helmet = this.armorParts[0][0].visible, hat = !!this.hat && !helmet;
+    const helmet = this.armorParts[0][0].visible || !!this.wornHelm, hat = !!this.hat && !helmet;
     for (const mesh of this.optional) {
       const under = mesh.userData.under;
       mesh.visible = mesh.userData.on && !(helmet && under.includes('helmet')) && !(hat && under.includes('hat'));
@@ -911,27 +1053,51 @@ export class PlayerModel {
     }
   }
 
-  // Show the aura of a full armor set (an id from game/sets.js), or none for null.
+  // Show the aura of a full armor set (an id from game/sets.js), or none for null. The higher the set's
+  // tier (its pieces' tier: 1 for woven up to 13 for Transcendent), the wider its circle, the bigger its
+  // motes and the deeper and brighter its colour.
   setAura(setId) {
     const set = SETS[setId];
     this.aura.visible = !!set;
+    const power = set ? Math.max(0, Math.min(1, ((ITEMS[set.pieces[0]]?.tier ?? 1) - 1) / 12)) : 0;
+    // a full set makes its wearer bigger: by 5% for the lowest tier, up to 20% at the highest,
+    // and a suit of rank EX, or Velaris's Sovereign's Absolution, makes them twice their size
+    this.armourScale = !set ? 1 : set.rank === 'EX' || set.questSet ? 2 : 1.05 + 0.15 * power;
+    this.applyFrameScale();
     if (!set) return;
     this.auraMotion = set.motion;
-    this.aura.children.forEach((mote, i) => {
-      const colour = mix(set.colour, 0xffffff, i % 2 ? 0.5 : 0.1);
+    this.auraPower = power;
+    this.auraRadius = 0.55 + 0.65 * power;
+    // a pale plate colour is deepened toward its own hue, more so the higher the tier
+    const hsl = new THREE.Color(set.colour).getHSL({});
+    const strong = new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s + 0.5 * power), Math.max(0.42, Math.min(0.7, hsl.l - 0.35 * power))).getHex();
+    const base = mix(set.colour, strong, power);
+    this.auraMotes.forEach((mote, i) => {
+      const colour = mix(base, 0xffffff, (i % 2 ? 0.5 : 0.1) * (1 - 0.6 * power));
       mote.material.color.setHex(colour);
       mote.material.emissive.setHex(colour);
+      mote.material.emissiveIntensity = 0.6 + 1.2 * power;
     });
+    for (const m of [this.auraRing, this.auraDisc]) {
+      m.material.color.setHex(base);
+      m.scale.setScalar(this.auraRadius + 0.15);
+    }
+    this.auraRing.material.opacity = 0.25 + 0.6 * power;
+    this.auraDisc.material.opacity = 0.06 + 0.2 * power;
     this.moveAura(0);
   }
 
   moveAura(dt) {
     if (!this.aura.visible) return;
     this.auraTime += dt;
-    const n = this.aura.children.length, t = this.auraTime;
-    this.aura.children.forEach((mote, i) => {
+    const n = this.auraMotes.length, t = this.auraTime, power = this.auraPower ?? 0;
+    // the circle on the ground breathes, faster and deeper for a stronger set
+    const pulse = 1 + Math.sin(t * (2 + 2 * power)) * (0.03 + 0.05 * power);
+    for (const m of [this.auraRing, this.auraDisc]) m.scale.setScalar((this.auraRadius + 0.15) * pulse);
+    this.auraRing.rotation.y = t * 0.4;
+    this.auraMotes.forEach((mote, i) => {
       const k = i / n, turn = (this.auraMotion === 'orbit' ? t * 1.3 : t * 0.5) + k * Math.PI * 2;
-      const r = this.auraMotion === 'orbit' ? 0.62 : 0.5 + 0.08 * Math.sin(i * 2.1);
+      const r = this.auraMotion === 'orbit' ? this.auraRadius : this.auraRadius * (0.8 + 0.13 * Math.sin(i * 2.1));
       const phase = (t * (this.auraMotion === 'snow' ? 0.25 : 0.45) + k * 3.1) % 1;
       let y = 0.95 + Math.sin(t * 1.6 + i) * 0.5;
       if (this.auraMotion === 'rise') y = 0.1 + phase * 1.7;
@@ -941,7 +1107,7 @@ export class PlayerModel {
       mote.rotation.y = turn;
       // rising and falling motes shrink away at the ends of their path
       const fade = this.auraMotion === 'rise' || this.auraMotion === 'snow' ? Math.sin(phase * Math.PI) : 1;
-      mote.scale.setScalar(0.4 + 0.9 * fade);
+      mote.scale.setScalar(((0.4 + 0.9 * fade) * (0.85 + 0.45 * power)) / Math.sqrt(this.armourScale ?? 1)); // on a giant, motes no bigger than a fist
     });
   }
 
@@ -1021,6 +1187,67 @@ export class PlayerModel {
   }
 
   startSwing() { this.swing = 1; }
+
+  /**
+   * Poses a sword art (Dimensional Cleave, Divine Departure; see Actives.cast_blade_art).
+   *
+   * pose: a low iaido stance, front knee bent, sword hand drawn back at the hip, the other hand
+   * forward on the scabbard. dash: flattened forward, blade trailing. cut: the arm sweeps across in one
+   * great draw and follows through. charge (in the air): both hands raise the sword high overhead, knees
+   * tucked, the body trembling with the gathered strike.
+   *
+   * @param {{ phase: string, t: number, air: boolean, time?: number }} b - The sword art under way.
+   * @param {number} clock - World animation clock.
+   * @returns {{ lift: number, yaw: number, pitch: number }} Body lift, frame twist and forward lean.
+   */
+  poseBladeArt(b, clock) {
+    const [rx, ry, rz] = this.heldRestRot ?? [0, 0, 0];
+    // the blade's tilt on top of how the weapon normally sits in the hand
+    const tilt = (x, z) => this.held.rotation.set(rx + x, ry, rz + z);
+    const ease = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
+    if (b.phase === 'pose') {
+      const k = ease(b.t / 0.18);
+      this.legL.rotation.set(-0.85 * k, 0, -0.12 * k); // front knee forward and bent
+      this.legR.rotation.set(0.7 * k, 0, 0.1 * k); // back leg braced behind
+      this.armR.rotation.set(0.55 * k, 0, 0.38 * k); // sword hand drawn back at the hip
+      this.armL.rotation.set(-0.95 * k, 0, 0.55 * k); // other hand across, on the scabbard
+      tilt(1.9 * k, 0.2);
+      return { lift: -0.2 * k, yaw: 0.55 * k, pitch: 0.28 * k };
+    }
+    if (b.phase === 'dash') {
+      this.legL.rotation.set(-1.0, 0, -0.1);
+      this.legR.rotation.set(0.95, 0, 0.1);
+      this.armR.rotation.set(0.9, 0, 0.45); // blade trailing behind
+      this.armL.rotation.set(-1.3, 0, 0.2);
+      tilt(2.1, 0.2);
+      return { lift: -0.28, yaw: 0.6, pitch: 0.55 };
+    }
+    if (b.phase === 'charge') {
+      const k = ease(b.t / 0.35), shake = Math.min(1, b.t / (b.time ?? 3)) * Math.sin(clock * 47) * 0.04;
+      this.legL.rotation.set(-0.9 * k, 0, -0.1);
+      this.legR.rotation.set(-0.2 * k, 0, 0.1);
+      this.armR.rotation.set(-2.9 * k + shake, 0, -0.18 * k); // both hands raise the sword overhead
+      this.armL.rotation.set(-2.9 * k - shake, 0, 0.18 * k);
+      tilt(0.25 * k, 0);
+      return { lift: 0, yaw: shake, pitch: -0.12 * k };
+    }
+    // the cut: one wide draw across the body, then the follow-through held a moment
+    const k = ease(b.t / 0.12);
+    if (b.air) {
+      this.legL.rotation.set(-0.7, 0, -0.1);
+      this.legR.rotation.set(0.3, 0, 0.1);
+      this.armR.rotation.set(-2.9 + 3.4 * k, 0, -0.18 + 0.5 * k); // overhead to low and forward
+      this.armL.rotation.set(-2.9 + 3.2 * k, 0, 0.18);
+      tilt(0.25 + 0.9 * k, 0);
+      return { lift: 0, yaw: 0, pitch: 0.45 * k };
+    }
+    this.legL.rotation.set(-0.9, 0, -0.12);
+    this.legR.rotation.set(0.8, 0, 0.12);
+    this.armR.rotation.set(0.9 - 2.5 * k, 0, 0.45 - 1.6 * k); // from behind the hip, across and out
+    this.armL.rotation.set(-1.3 + 0.9 * k, 0, 0.2 - 0.7 * k);
+    tilt(2.1 - 2.6 * k, 0.2 - 0.6 * k);
+    return { lift: -0.22, yaw: 0.6 - 1.4 * k, pitch: 0.4 - 0.15 * k };
+  }
 
   /**
    * Updates third-person bow draw progress and displays the nocked arrow along the bow's shooting axis.
@@ -1168,6 +1395,62 @@ export class PlayerModel {
         b.mesh.material.emissiveIntensity = 0.6;
       }
     }
+  }
+
+  /**
+   * Wears a rank, drop or quest set piece as the very model its crafting icon shows.
+   *
+   * How: For each slot whose item has a sculpture (`wornArmourParts`), hides that slot's plain plate
+   * and rank ornaments and hangs the sculpture's parts on the body and limbs as `WORN_FIT` places them.
+   * Call it after `setArmor` and `setRankArmor`, which it overrides for those slots.
+   *
+   * @param {Array<string|null>} ids - Worn item id (or null) per armor slot, in ARMOR_SLOTS order.
+   */
+  setWornArmour(ids) {
+    for (const mesh of this.wornMeshes ?? []) {
+      mesh.removeFromParent();
+      mesh.material.dispose();
+    }
+    if (this.wornMeshes?.length) this.tinted = this.tinted.filter((o) => !this.wornMeshes.includes(o));
+    this.wornMeshes = [];
+    this.wornHelm = false;
+    // a sleeve or leg of plate is the limb, so the bare limb inside it goes (or its corners show)
+    for (const l of [this.armL, this.armR, this.legL, this.legR]) l.children[0].visible = true;
+    ['head', 'body', 'feet', 'back', 'arms', 'legs', 'shoulders'].forEach((slot, i) => {
+      const id = ids[i] ?? null, worn = id && wornArmourParts(id);
+      if (!worn || !this.armorParts[i]) return;
+      for (const mesh of this.armorParts[i]) mesh.visible = false;
+      for (const b of this.rankBits) if (b.slot === slot) b.mesh.visible = false;
+      for (const fit of WORN_FIT[worn.end]) {
+        const model = worn.parts[fit.model];
+        if (!model) continue;
+        const { g, edges } = wornPartGeometry(id, model, fit);
+        // pushed back a hair in depth, so the outline lying on its faces always draws over them
+        const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+        mesh.castShadow = true;
+        mesh.add(new THREE.LineSegments(edges, WORN_EDGE));
+        const lit = worn.glow?.[fit.model];
+        if (lit) {
+          const glow = wornPartGeometry(`${id}*`, lit, fit);
+          glow.spots ??= glowSpots(glow.g);
+          mesh.add(new THREE.Mesh(glow.g, WORN_GLOW));
+          for (const spot of glow.spots) {
+            const halo = new THREE.Sprite(glowHalo(spot.colour));
+            halo.position.copy(spot.at);
+            halo.position.z += 0.015;
+            halo.scale.setScalar(0.075);
+            mesh.add(halo);
+          }
+        }
+        mesh.userData.base = new THREE.Color(0xffffff); // so a damage flash fades back to the model's own colours
+        (fit.on === 'body' ? this.frame : this[fit.on]).add(mesh);
+        this.wornMeshes.push(mesh);
+        this.tinted?.push(mesh);
+        if (slot === 'head' && !worn.crown) this.wornHelm = true; // a crown leaves the hair showing
+        if (slot === 'arms' || (slot === 'legs' && fit.on !== 'body')) this[fit.on].children[0].visible = false;
+      }
+    });
+    if (this.hairPieces) this.showHair();
   }
 
   // The colour of the wings shown while soaring (the worn rank set's glow).
@@ -1670,9 +1953,17 @@ export class PlayerModel {
       this.held.rotation.set(rx + castTilt + swimTuck + flySweep, ry, rz + (swimming && this.heldKind ? 0.12 : 0));
     }
 
+    let bladePitch = 0;
+    if (this.bladeArt && !swimming) {
+      const pose = this.poseBladeArt(this.bladeArt, clock);
+      liftY += pose.lift;
+      frameYaw = pose.yaw;
+      bladePitch = pose.pitch;
+    }
+
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
-    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = basePitch;
+    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = this.bladeArt && !swimming ? bladePitch : basePitch;
 
     this.waterFx = null;
     if (this.eating > 0) {
@@ -1763,6 +2054,100 @@ function markMaterial(text) {
 
 // Villagers: one figure per entry in game.villagers.list, built like the player in that villager's own colours.
 const FIGURE_REACH = 110; // tiles: villagers further from the player than this are not drawn
+// Past SHADOW_REACH a figure casts no shadow (the sun's shadow reaches about 36 tiles round the
+// player, and each figure is a dozen and more parts, every one drawn again for it). A crowded town was
+// most of its draws in villagers and their shadows.
+const SHADOW_REACH = 34;
+// Past FAR_FIGURE a figure is drawn as one merged mesh of its parts, as they stood when it was merged:
+// one draw instead of fifteen or more. Hiding a city's 34 figures took its frame from 15 to 9 ms.
+const FAR_FIGURE = 26;
+const farFigureMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const _inv = new THREE.Matrix4(), _m = new THREE.Matrix4(), _c = new THREE.Color();
+
+// One geometry of every solid part of a figure, in the figure's own space, each in its colour.
+function mergeFigure(group) {
+  group.updateMatrixWorld(true);
+  _inv.copy(group.matrixWorld).invert();
+  const parts = [];
+  group.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || o.userData.farFigure) return;
+    for (let p = o; p && p !== group; p = p.parent) if (!p.visible) return;
+    const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!mat || mat.transparent || !o.geometry?.attributes?.position) return;
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    g.applyMatrix4(_m.multiplyMatrices(_inv, o.matrixWorld));
+    if (!g.attributes.normal) g.computeVertexNormals();
+    _c.copy(mat.color ?? _c.setRGB(1, 1, 1));
+    const n = g.attributes.position.count, col = new Float32Array(n * 3), vc = mat.vertexColors ? g.attributes.color : null;
+    for (let i = 0; i < n; i++) {
+      col[i * 3] = _c.r * (vc ? vc.getX(i) : 1);
+      col[i * 3 + 1] = _c.g * (vc ? vc.getY(i) : 1);
+      col[i * 3 + 2] = _c.b * (vc ? vc.getZ(i) : 1);
+    }
+    parts.push({ pos: g.attributes.position.array, norm: g.attributes.normal.array, col });
+    if (g !== o.geometry) g.dispose();
+  });
+  const total = parts.reduce((t, p) => t + p.pos.length, 0);
+  const pos = new Float32Array(total), norm = new Float32Array(total), col = new Float32Array(total);
+  let at = 0;
+  for (const p of parts) {
+    pos.set(p.pos, at);
+    norm.set(p.norm, at);
+    col.set(p.col, at);
+    at += p.pos.length;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeBoundingSphere();
+  return g;
+}
+
+// Show a figure whole (near) or as its merged stand-in (far). Near, the merged mesh still casts the
+// figure's shadow (drawn into the shadow only), so the shadow is one draw and not fifteen; its limbs
+// keep the pose they had when merged, which at a villager's size goes unnoticed. `look` names what it
+// wears and carries, so it is merged again when that changes.
+const shadowOnlyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+function farFigure(model, far, look) {
+  if (!model.farMesh || model.farLook !== look) {
+    if (!model.farMesh) {
+      model.farMesh = new THREE.Mesh(new THREE.BufferGeometry(), farFigureMat);
+      model.farMesh.userData.farFigure = true;
+      model.group.add(model.farMesh);
+    }
+    if (model.farHidden) for (const c of model.farHidden) c.visible = true; // merged from the parts on show
+    model.farHidden = null;
+    model.farMesh.geometry.dispose();
+    model.farMesh.geometry = mergeFigure(model.group);
+    model.farLook = look;
+  }
+  if (far && !model.farHidden) {
+    model.farHidden = model.group.children.filter((c) => c !== model.farMesh && c.visible && !c.isSprite);
+    for (const c of model.farHidden) c.visible = false;
+  } else if (!far && model.farHidden) {
+    for (const c of model.farHidden) c.visible = true;
+    model.farHidden = null;
+  }
+  model.farMesh.material = far ? farFigureMat : shadowOnlyMat;
+  model.farMesh.visible = true;
+}
+// Turn a figure's shadows off, remembering which parts cast one, or back on as they were.
+const shadeFigure = (model, on) => {
+  if (on === !model.unshaded) return;
+  if (on) {
+    for (const m of model.unshaded) m.castShadow = true;
+    model.unshaded = null;
+  } else {
+    model.unshaded = [];
+    model.group.traverse((o) => {
+      if (o.castShadow) {
+        o.castShadow = false;
+        model.unshaded.push(o);
+      }
+    });
+  }
+};
 export class VillagerFigures {
   constructor(scene, game, itemModels = null) {
     this.scene = scene;
@@ -1796,10 +2181,13 @@ export class VillagerFigures {
         if (v.guard) {
           // a guard wears armour of their rank and carries its sword; an archer on the walls, a longbow
           model.setArmor(RANK_ARMOR[v.rank] ?? RANK_ARMOR.soldier);
+          // over it, crafted armour of that rank (crafted-armour.js); the king's is royal, with a crown
+          model.setWornArmour(npcArmourIds(NPC_LOOKS[v.rank] ? v.rank : 'soldier'));
           if (this.itemModels) model.setHeld(v.archer ? 'longbow' : RANKS[v.rank]?.weapon ?? 'iron_sword', v.archer ? 'bow' : true);
         } else if (v.role === 'exile_warden') {
           // Gilded teal-and-gold Sanctuary Gate Wardens of the Great Exile Pardon City of Velaris
           model.setArmor([0x2b6e7f, 0x26586c, 0x1b3746, 0x1b3f52, 0x2d687b, 0x1f3f4f, 0xf2c94c]);
+          model.setWornArmour(npcArmourIds('warden'));
           if (this.itemModels) {
             const polearm = this.itemModels.get('s_halberd') ? 's_halberd' : 'iron_sword';
             model.setHeld(polearm, true);
@@ -1810,8 +2198,10 @@ export class VillagerFigures {
         this.shown.set(v.id, model);
       }
       // a castle's garrison is large: those far off are not drawn until you come nearer
-      model.group.visible = Math.hypot(v.x - p.x, v.z - p.z) < FIGURE_REACH;
+      const far = Math.hypot(v.x - p.x, v.z - p.z);
+      model.group.visible = far < FIGURE_REACH;
       if (!model.group.visible) continue;
+      const distant = far > FAR_FIGURE;
       model.group.position.set(v.x, v.y ?? g.ground(v.x, v.z), v.z);
       model.facing = v.dir;
       if (v.archer) model.setDraw(v.draw);
@@ -1820,8 +2210,14 @@ export class VillagerFigures {
         const tool = v.tool && this.itemModels.get(v.tool) ? v.tool : null;
         model.setHeld(tool, tool === 'hunting_bow' ? 'bow' : true);
       }
+      // after what it carries is settled, so the stand-in is merged with it
+      farFigure(model, distant, (v.tool ?? '') + '|' + (v.guard ? v.rank : '') + '|' + (v.archer ? v.draw > 0 : ''));
+      shadeFigure(model, false); // the parts cast none: the merged mesh casts the figure's shadow
+      model.farMesh.castShadow = far < SHADOW_REACH;
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
-      model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
+      // the stand-in does not move its limbs: it only turns the way the villager faces
+      if (distant) model.group.rotation.y = v.dir;
+      else model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
       if (v.role === 'elder' || v.role === 'guildmaster' || v.role === 'wanderer') this.mark(model, questMark(g, v));
       else if (v.role === 'exile_broker') this.mark(model, '⚖');
       else if (v.role === 'exile_questgiver') this.mark(model, '✦');
@@ -1879,6 +2275,8 @@ export class MercenaryFigures {
       if (!entry) {
         const model = new PlayerModel(h.look, this.itemModels);
         model.setArmor(h.armor);
+        const wear = hunterArmourIds(h);
+        if (wear) model.setWornArmour(wear);
         const arch = ARCHETYPES[h.archetype];
         const grip = arch?.style === 'bow' ? 'bow' : arch?.style === 'magic' ? 'staff' : true;
         if (this.itemModels && h.weapon) model.setHeld(h.weapon, grip);

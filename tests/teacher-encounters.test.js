@@ -40,4 +40,11 @@ describe('teacher encounter adapter', () => {
     runtime.tick(0.1);
     expect(game.trials.waveCleared).toHaveBeenCalledWith('invocations', 1);
   });
+
+  it('uses great-creature combat shells and authored Haki gates for boss duels', () => {
+    const { game, runtime } = harness('duel', { id: 'kaien_apex', name: 'Master Kaien, Unbound', level: 1000, bossTier: 'absolute', hakiGates: [0.75, 0.5, 0.25] });
+    runtime.tick(0.1);
+    expect(game.spawnEnemy).toHaveBeenCalledWith(expect.any(Number), expect.any(Number), 'titan');
+    expect(game.enemies[0]).toMatchObject({ trialName: 'Master Kaien, Unbound', trialTier: 'absolute', trialGates: [0.75, 0.5, 0.25] });
+  });
 });
