@@ -156,7 +156,7 @@ describe('expanded weapon choices, drops, quest gating, and craft menu registrat
 
     // Creature Drop Armor sets and Guild Rank Armor sets expose clear hunt / enforcer targets
     const mythicalHunt = tierSetHuntTargets('mythical');
-    expect(mythicalHunt.creatures).toEqual(expect.arrayContaining(['Griffin', 'Fire Dragon', 'Kraken']));
+    expect(mythicalHunt.creatures).toEqual(expect.arrayContaining(['Griffin', 'Dragon Lord', 'Kraken']));
     const dropSetLine = armorSetSourceLine({ creatureTier: 'rare' });
     expect(dropSetLine.label).toBe('Hunt');
     expect(dropSetLine.text).toContain('Brute');
@@ -228,7 +228,7 @@ describe('expanded weapon choices, drops, quest gating, and craft menu registrat
     expect(SPECIES_TIER_ARMOR_PART.griffin).toBe('helm');
     const helmHunt = tierPieceHuntInfo('tier_mythical_helm');
     expect(helmHunt.creatures).toEqual(expect.arrayContaining(['Griffin', 'Cyclops']));
-    expect(helmHunt.creatures).not.toContain('Fire Dragon');
+    expect(helmHunt.creatures).not.toContain('Dragon Lord');
     const helmTip = tipFor({ id: 'tier_mythical_helm', n: 1 });
     expect(helmTip.traits?.some((t) => t.label === 'Hunt' && t.text.includes('Griffin'))).toBe(true);
   });

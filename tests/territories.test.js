@@ -64,7 +64,7 @@ describe('great creatures keep territories', () => {
   it('wakes one when the player comes near, keeps it in its territory, and resets its health when the player leaves its arena', () => {
     const g = newGame(), t = landTerritory(g);
     g.time = 0.2;
-    goTo(g, t.x + 45, t.z);
+    goTo(g, t.x + t.radius + 20, t.z); // its arena grows with its size (arenaRadius), and it wakes near the edge
     g.territories.tick(1);
     expect(g.enemies.filter((e) => e.home)).toEqual([]);
     goTo(g, t.x + 20, t.z);
@@ -77,19 +77,19 @@ describe('great creatures keep territories', () => {
     g.territories.tick(1);
     expect(g.enemies.filter((x) => x.home === t.key).length).toBe(1); // only the one
     // the player just outside its ground: it stays at home and does not come for them
-    goTo(g, t.x + TERRITORY_RADIUS + 6, t.z);
+    goTo(g, t.x + t.radius + 6, t.z);
     const health = g.player.health;
     for (let i = 0; i < 30 * 10; i++) g.updateEnemies(1 / 30);
     expect(g.player.health).toBe(health);
-    expect(Math.hypot(e.x - t.x, e.z - t.z)).toBeLessThan(TERRITORY_RADIUS);
+    expect(Math.hypot(e.x - t.x, e.z - t.z)).toBeLessThan(t.radius);
     // wounded inside the arena, then player leaves the arena: boss immediately recovers to full health
     const fullHp = ENEMY_KINDS[t.kind].hp;
     goTo(g, t.x + 10, t.z);
     e.hp = fullHp - 50;
-    goTo(g, t.x + TERRITORY_RADIUS + 3, t.z);
+    goTo(g, t.x + t.radius + 3, t.z);
     g.updateEnemies(1 / 30);
     expect(e.hp).toBe(fullHp);
-    goTo(g, t.x + 120, t.z);
+    goTo(g, t.x + t.radius + 95, t.z);
     g.updateEnemies(1 / 30);
     expect(g.enemies.includes(e)).toBe(false);
     expect(g.territories.wounds[t.key]).toBeUndefined();
@@ -128,8 +128,8 @@ describe('great creatures keep territories', () => {
 describe('the denizens of the countries', () => {
   const kinds = Object.keys(DENIZENS), level = (k) => levelOf(k, DENIZENS[k].tier);
 
-  it('are twenty, from level 20 to level 970, with some in every country', () => {
-    expect(kinds.length).toBe(20);
+  it('are twenty-four, from level 20 to level 970, with some in every country', () => {
+    expect(kinds.length).toBe(25); // twenty, and the five dragons of the countries
     expect(Math.min(...kinds.map(level))).toBe(20);
     expect(Math.max(...kinds.map(level))).toBe(970);
     for (const biome of Object.keys(BIOMES)) expect(DENIZENS_OF[biome]?.length, biome).toBeGreaterThan(0);

@@ -13,7 +13,8 @@ import { WATER_Y } from '../world/worldgen.js';
 // with its two Legendary country creatures; the Twelve keep sites of their own (twelve.js), and a
 // country's Abominations take a territory only now and then.
 export const TERRITORY_CELL = 256; // one possible territory to each square of this many tiles
-export const TERRITORY_RADIUS = 25; // tiles: the ground it keeps to
+export const TERRITORY_RADIUS = 25; // tiles: the ground the smallest of them keeps to
+export const ARENA_PER_SIZE = 9, ARENA_MAX = 90; // tiles of arena for each unit of a creature's size, and the most any has
 export const TERRITORY_WAKE = 32; // tiles: it is there once the player is this close
 export const RETURN_DAYS = { legendary: 5, mythical: 10, abomination: 15, absolute: 20 }; // a slain one comes back after this long
 const CHANCE = 0.6, EDGE = 24, TRIES = 12, CLEAR_OF_SETTLEMENTS = 60, CLEAR_OF_ORIGIN = 150;
@@ -26,6 +27,23 @@ const ordinary = (biome) => keepers(biome).filter((k) => GREAT[k].tier !== 'abom
 const abominations = (biome) => keepers(biome).filter((k) => GREAT[k].tier === 'abomination');
 
 const ALL_ABOMINATIONS = Object.keys(DENIZENS).filter((k) => DENIZENS[k].tier === 'abomination');
+
+/**
+ * The radius of a great creature's arena, in tiles: the ground it keeps to and fights on.
+ *
+ * How: ARENA_PER_SIZE tiles for every unit of its drawn size, never less than TERRITORY_RADIUS nor more
+ * than ARENA_MAX. The Dragon Lord (size 9.6, about 60 tiles from wingtip to wingtip) gets 86; the
+ * country dragons 43 to 50; a griffin 43; anything of size 2.8 or less keeps the old 25.
+ * Why: a fixed 25-tile circle was barely wider than a dragon's wings, so the biggest fights were
+ * fought nose to nose; the room to fight now grows with what is being fought.
+ *
+ * @param {string} kind - Creature id.
+ * @returns {number} Arena radius in tiles.
+ */
+export function arenaRadius(kind) {
+  const size = GREAT[kind]?.size ?? 1;
+  return Math.max(TERRITORY_RADIUS, Math.min(ARENA_MAX, Math.round(size * ARENA_PER_SIZE)));
+}
 
 /**
  * Selects a territory resident strictly respecting the biome's Region Level Cap (`world/regions.js`).
@@ -76,10 +94,14 @@ export function territoryIn(gen, cx, cz) {
     if (t.water && !sea) continue;
     if (Math.hypot(x, z) < CLEAR_OF_ORIGIN) continue;
     if (gen.beginningCityAt?.(x, z) || gen.exileCityAt?.(x, z)) continue;
-    if (gen.settlementsNear(x, z, 180).some((st) => Math.hypot(st.x - x, st.z - z) < (st.radius ?? CLEAR_OF_SETTLEMENTS) + 32)) continue;
     const kind = resident(sea, t.biome, hash2(x, z, seed + 504), hash2(z, x, seed + 505), hash2(x + z, x - z, seed + 506));
     if (!kind) continue;
-    return { key: cx + ',' + cz, x: x + 0.5, z: z + 0.5, kind, tier: GREAT[kind].tier, sea };
+    // a big creature's arena must stay inside its own square, so it never runs into the next one's,
+    // and clear of every settlement
+    const radius = arenaRadius(kind), wide = radius - TERRITORY_RADIUS;
+    if (Math.min(x - cx * TERRITORY_CELL, (cx + 1) * TERRITORY_CELL - x, z - cz * TERRITORY_CELL, (cz + 1) * TERRITORY_CELL - z) < Math.max(EDGE, radius)) continue;
+    if (gen.settlementsNear(x, z, 180 + wide).some((st) => Math.hypot(st.x - x, st.z - z) < (st.radius ?? CLEAR_OF_SETTLEMENTS) + 32 + wide)) continue;
+    return { key: cx + ',' + cz, x: x + 0.5, z: z + 0.5, kind, tier: GREAT[kind].tier, sea, radius };
   }
   return null;
 }
@@ -153,22 +175,22 @@ export class Territories {
    * @returns {{ key: string, x: number, z: number, kind: string, tier: string, sea: boolean, radius: number, dist: number }|null}
    */
   arenaAt(x, z) {
-    const px = x + 0.5, pz = z + 0.5, R = TERRITORY_RADIUS, C = TERRITORY_CELL;
+    const px = x + 0.5, pz = z + 0.5, R = ARENA_MAX, C = TERRITORY_CELL;
     for (let cz = Math.floor((pz - R) / C); cz <= Math.floor((pz + R) / C); cz++) {
       for (let cx = Math.floor((px - R) / C); cx <= Math.floor((px + R) / C); cx++) {
         const t = this.at(cx, cz);
         if (!t || t.sea) continue;
         const dist = Math.hypot(t.x - px, t.z - pz);
-        if (dist <= R) return { ...t, radius: R, dist };
+        if (dist <= t.radius) return { ...t, dist };
       }
     }
     const sites = this.game.gen?.twelve;
     if (sites) {
       for (const [id, s] of sites) {
         if (s.sea) continue;
-        const sx = s.x + 0.5, sz = s.z + 0.5;
+        const sx = s.x + 0.5, sz = s.z + 0.5, radius = arenaRadius(id);
         const dist = Math.hypot(sx - px, sz - pz);
-        if (dist <= R) return { key: 'twelve:' + id, x: sx, z: sz, kind: id, tier: GREAT[id]?.tier ?? 'mythical', sea: false, radius: R, dist };
+        if (dist <= radius) return { key: 'twelve:' + id, x: sx, z: sz, kind: id, tier: GREAT[id]?.tier ?? 'mythical', sea: false, radius, dist };
       }
     }
     return null;
@@ -205,7 +227,7 @@ export class Territories {
         if (dist <= outer) {
           const floorBed = floorFor(t.kind);
           if (!best || floorBed < best.floorBed || (floorBed === best.floorBed && dist < best.dist)) {
-            best = { ...t, radius: R, dist, floorBed };
+            best = { ...t, radius: R, dist, floorBed }; // the basin keeps its old size: the sea floor is not reshaped
           }
         }
       }
@@ -246,11 +268,13 @@ export class Territories {
     if (!g.rules.enemies) return; // a world with no hostile creatures
     const here = g.gen.tile(Math.floor(p.x), Math.floor(p.z)), afloat = here.water && here.salt && (g.swimming || !!g.vehicle);
     const airOverWater = !!g.inAir && p.y <= WATER_Y + 32;
-    for (const t of this.near(p.x, p.z, TERRITORY_WAKE)) {
-      if (Math.hypot(t.x - p.x, t.z - p.z) <= TERRITORY_RADIUS && !this.seen.has(t.key)) {
+    for (const t of this.near(p.x, p.z, ARENA_MAX + TERRITORY_WAKE - TERRITORY_RADIUS)) {
+      const d = Math.hypot(t.x - p.x, t.z - p.z);
+      if (d <= t.radius && !this.seen.has(t.key)) {
         this.seen.add(t.key);
         g.toast(`${LORE[t.kind].name}'s territory. Marked on your map`);
       }
+      if (d > t.radius + TERRITORY_WAKE - TERRITORY_RADIUS) continue; // it wakes as the player nears its arena's edge
       if (!this.alive(t) || this.out(t) || g.disasters?.current?.territory === t.key) continue;
       if (t.sea && !afloat && !(airOverWater && canAttackAir(t.kind))) continue; // sea bosses also rise for capable airborne intruders in their domain
       const spot = t.sea ? [t.x, t.z] : roomNear(g, t.x, t.z, t.kind);

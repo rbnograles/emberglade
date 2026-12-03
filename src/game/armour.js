@@ -398,6 +398,11 @@ export const SPECIES_TIER_ARMOR_PART = Object.freeze({
   rimewyrm: 'sabatons',
   gravedrake: 'sabatons',
   mesacolossus: 'sabatons',
+  whitedragon: 'helm',
+  bluedragon: 'pauldrons',
+  greendragon: 'vambraces',
+  browndragon: 'greaves',
+  firedragon: 'cuirass',
   // Mythical (Sealbound — The Twelve, 2 guardians per part)
   griffin: 'helm',
   cyclops: 'helm',

@@ -243,11 +243,13 @@ const guardian = (g, id) => g.enemies.find((e) => e.home === 'twelve:' + id);
 describe('the guardians', () => {
   it('wake within 32 tiles of their site and not beyond', { timeout: 60000 }, async () => {
     const { TWELVE_WAKE } = await import('../src/game/twelve.js');
-    const g = await game(), s = g.gen.twelve.get('griffin');
-    stand(g, s, TWELVE_WAKE + 6);
+    const { arenaRadius, TERRITORY_RADIUS } = await import('../src/game/territories.js');
+    // a guardian with a big arena (it grows with the creature) wakes as far beyond 32 as its arena is beyond 25
+    const g = await game(), s = g.gen.twelve.get('griffin'), wake = TWELVE_WAKE + arenaRadius('griffin') - TERRITORY_RADIUS;
+    stand(g, s, wake + 6);
     g.twelve.tick(1);
     expect(guardian(g, 'griffin')).toBeUndefined();
-    stand(g, s, TWELVE_WAKE - 4);
+    stand(g, s, wake - 4);
     g.twelve.wait = 0;
     g.twelve.tick(1);
     expect(guardian(g, 'griffin')).toBeTruthy();

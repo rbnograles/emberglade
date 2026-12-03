@@ -198,7 +198,7 @@ export const REGION_LORE = Object.freeze({
   }),
   volcano: Object.freeze({
     title: 'Caldera of the Unmade',
-    questTie: 'Final Seal: Confront the Fire Dragon & the Unmade Titan',
+    questTie: 'Final Seal: Confront the Dragon Lord & the Unmade Titan',
     prefixes: ['Unmade', 'Obsidian', 'Dragonfire', 'Basalt', 'Cinder', 'Titanfall'],
     suffixes: ['Caldera', 'Crucible', 'Furnace', 'Crater', 'Throne', 'Peak'],
   }),

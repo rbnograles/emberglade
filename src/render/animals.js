@@ -174,7 +174,7 @@ export const buildRigs = (rigs) => Object.fromEntries(Object.entries(rigs).map((
     gait: rig.gait,
     glow: rig.glow ?? 0,
     body: fine(rig.body),
-    parts: rig.parts.map((p) => ({ kind: p.kind, phase: p.phase, model: fine(p.v), pivot: p.pivot.map((n) => n * rig.size) })),
+    parts: rig.parts.map((p) => ({ kind: p.kind, phase: p.phase, model: fine(p.v), pivot: p.pivot.map((n) => n * rig.size), ...(p.parent !== undefined ? { parent: p.parent } : {}) })), // parent: the index of the part it is carried on
   }];
 }));
 

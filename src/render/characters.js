@@ -18,6 +18,7 @@ import { TITLE_RARITY } from '../game/titles.js';
 import { ITEMS } from '../game/items.js';
 import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
 import { createHoverMarker, updateHoverMarker } from './hover-target.js';
+import { Gusts, flapWings } from './gusts.js';
 
 function primaryGeometryColour(geometry) {
   const colors = geometry?.getAttribute('color');
@@ -2917,7 +2918,9 @@ export class Enemies {
       topY: rigTopY(rig),
       body: toGeometry(rig.body),
       parts: rig.parts.map((p) => ({ ...p, geometry: toGeometry(p.model).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]) })),
+      winged: rig.parts.some((p) => p.kind === 'wing'), // jointed wings that fold and beat (the dragons)
     }]));
+    this.gusts = new Gusts(scene); // the wind their wings make
     // whatever they throw, in flight: unit cubes, stretched and coloured to suit each kind of shot
     this.shotGeo = new THREE.BoxGeometry(1, 1, 1);
     this.shotMats = new Map(); // colour -> material
@@ -2942,6 +2945,12 @@ export class Enemies {
     for (const p of kind.parts) {
       const m = mesh(p.geometry);
       m.position.set(...p.pivot);
+      if (p.parent !== undefined) {
+        // carried on another part, and moving with it: a wing's hand on its arm, a jaw on its head
+        const up = kind.parts[p.parent];
+        entry.parts[p.parent].mesh.add(m);
+        m.position.set(p.pivot[0] - up.pivot[0], p.pivot[1] - up.pivot[1], p.pivot[2] - up.pivot[2]);
+      }
       entry.parts.push({ mesh: m, kind: p.kind, phase: p.phase });
     }
     this.scene.add(group);
@@ -2984,12 +2993,19 @@ export class Enemies {
       const stride = Math.sin(t * gait.pace) * v.step, idle = Math.sin(t * 1.8);
       // striking: 0 -> 1 -> 0 over a third of a second
       const strike = Math.sin(Math.min(1, (e.strike ?? 0) / 0.35) * Math.PI);
+      const wing = this.kinds[e.kind].winged ? flapWings(v, e, kind.size, dt, strike) : null;
+      if (wing?.gust) {
+        const reach = 3.2 * v.group.scale.x; // half the wingspan, in tiles
+        this.gusts.blow(v.group.position.x, e.y, v.group.position.z, this.game.ground?.(e.x, e.z) ?? 0, reach, wing.gust);
+      }
       for (const p of v.parts) {
         const r = p.mesh.rotation;
         if (p.kind === 'leg') r.z = stride * p.phase * 0.65;
         else if (p.kind === 'arm') r.z = stride * p.phase * 0.5 + idle * 0.05 + strike * 2.1; // thrown up and forward
         else if (p.kind === 'head') r.z = idle * 0.05 + stride * 0.05 + (kind.ranged ? strike * 0.55 : -strike * 0.5); // spitters rear back, biters snap down
         else if (p.kind === 'jaw') r.z = -(0.12 + idle * 0.06 + strike * 0.9);
+        else if (p.kind === 'wing') r.set(-p.phase * wing.up, -p.phase * wing.sweep, 0); // raised about the body's length, swept back
+        else if (p.kind === 'wingtip') r.set(-p.phase * wing.tip, -p.phase * wing.tipSweep, 0);
         else if (p.kind === 'tail') {
           r.y = Math.sin(t * (kind.sea ? 7 : 4)) * (kind.sea ? 0.55 : 0.3) * (kind.sea ? 0.4 + v.step * 0.6 : 1);
           r.z = strike * 0.4;
@@ -3009,6 +3025,7 @@ export class Enemies {
       v.group.scale.set(s, e.stun > 0 ? s * 0.7 : s, s);
       this.flashStruck(e, v, dt);
     }
+    this.gusts.update(dt);
     for (const [id, v] of this.shown) {
       if (!alive.has(id)) {
         v.hurtMat?.dispose();

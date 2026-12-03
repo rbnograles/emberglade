@@ -65,7 +65,7 @@ describe('creature and animal hover card formatting', () => {
       { kind: 'enemy', entity: { id: 9, kind: 'dragon', hp: ENEMY_KINDS.dragon.hp / 2, poison: 2, slow: 1, home: '1,2' } },
       game,
     );
-    expect(dragon.name).toBe('Fire dragon');
+    expect(dragon.name).toBe('Dragon Lord');
     expect(dragon.badge.text).toBe('Mythical');
     expect(dragon.kind).toContain('Ranged');
     expect(dragon.kind).toContain('Territory');

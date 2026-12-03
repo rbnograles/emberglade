@@ -72,7 +72,7 @@ describe('AC Odyssey announcement payload builders', () => {
       theme: 'mythical',
       emblem: 'seal_crown',
       eyebrow: 'GUARDIAN OF THE TWELVE FALLEN',
-      title: 'Fire dragon',
+      title: 'Dragon Lord',
       sfx: 'announce_mythic',
     });
     expect(mythic.subtitle).toContain('Seal of the Heart Unlocked');

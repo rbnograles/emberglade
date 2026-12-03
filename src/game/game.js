@@ -5190,11 +5190,12 @@ export class Game {
       const spec = ENEMY_KINDS[e.kind];
       // a great creature at home keeps to its cleared arena: once the player steps inside, it locks on immediately
       const home = e.home && !e.disaster && !e.unleashed ? this.territories.byKey(e.home) : null;
+      const arenaR = home?.radius ?? TERRITORY_RADIUS; // its arena grows with its size (see arenaRadius)
       // one angered by Conqueror's Haki comes for the player at any hour, wherever they stand (though one
       // at home still keeps to its own ground)
       const enraged = e.rage > 0;
       if (e.provoked > 0) e.provoked = Math.max(0, e.provoked - dt);
-      const inArena = home ? Math.hypot(p.x - home.x, p.z - home.z) <= TERRITORY_RADIUS : false;
+      const inArena = home ? Math.hypot(p.x - home.x, p.z - home.z) <= arenaR : false;
       const inside = !home || enraged || inArena;
       // land creatures hunt at night; sea creatures hunt swimmers (and great sea bosses hunt boats/ships/subs too) plus capable aerial intruders
       const great = isGreat(spec.tier);
@@ -5214,7 +5215,7 @@ export class Game {
       const hunting = wants && (!high || !!prey);
       // Stepping inside a boss arena triggers full-arena aggro; outside, bosses disengage cleanly.
       const sightRange = home
-        ? TERRITORY_RADIUS * 2.5
+        ? Math.max(TERRITORY_RADIUS * 2.5, arenaR * 2.1)
         : (e.provoked > 0 || enraged ? 28 : (sea ? 18 : spec.mythic || spec.wanderer || spec.denizen ? 20 : spec.mountain ? 18 : 16));
       const qy = prey ? prey.y ?? this.ground(prey.x, prey.z) : p.y; // the height of whatever it is after
       const giant = isGiant(e.kind);
@@ -5224,7 +5225,7 @@ export class Game {
       const dx = quarry.x - e.x, dz = quarry.z - e.z, d = Math.hypot(dx, dz);
       const body = bodyOf(e.kind);
       // one at home never sets foot outside its territory, chasing or wandering
-      const keep = home ? (x, z) => Math.hypot(x - home.x, z - home.z) <= TERRITORY_RADIUS : () => true;
+      const keep = home ? (x, z) => Math.hypot(x - home.x, z - home.z) <= arenaR : () => true;
       const canStand = (x, z) => keep(x, z) && (sea ? this.deepAt(x, z) : this.enemyCanGo(e.y, x, z, body, e.kind));
       // a great creature on land is a giant: it goes straight at what it wants, over trees and rocks,
       // and knocks down whatever blocks it (giants.js); the rest find their way round
@@ -5258,7 +5259,7 @@ export class Game {
       if (home && !inside && great && e.hp > 0) this.resetArenaBoss(e, spec);
       // gone from sight: for one at home, once the player is that far from its territory, so that it
       // may roam to the far side of it without vanishing
-      if (e.hp <= 0 || (!e.arena && (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.dungeon ? 140 : e.unleashed ? 96 : 48))) {
+      if (e.hp <= 0 || (!e.arena && (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.dungeon ? 140 : e.unleashed ? 96 : arenaR + 23))) { // 48 for the smallest arena, further out for a bigger one
         this.removeEnemy(e);
         continue;
       }
@@ -5323,7 +5324,7 @@ export class Game {
         // idle wander: when disengaging from combat outside its arena, retreat toward arena centre;
         // otherwise patrol freely across the cleared arena without ever stepping beyond it.
         const distHome = home ? Math.hypot(e.x - home.x, e.z - home.z) : 0;
-        if (home && !inside && ((e.engaged > 0 && distHome > 6) || distHome > TERRITORY_RADIUS - 1.5)) {
+        if (home && !inside && ((e.engaged > 0 && distHome > 6) || distHome > arenaR - 1.5)) {
           const [ux, uz] = sea ? [(home.x - e.x) / (distHome || 1), (home.z - e.z) / (distHome || 1)] : toward(home.x, home.z);
           mx = ux * spec.speed * 0.75 * pace * dt;
           mz = uz * spec.speed * 0.75 * pace * dt;
@@ -5331,7 +5332,7 @@ export class Game {
           if ((e.wait -= dt) <= 0) {
             e.wait = 2 + Math.random() * 3;
             if (home) {
-              const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * TERRITORY_RADIUS * 0.8;
+              const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * arenaR * 0.8;
               e.tx = home.x + Math.cos(a) * r;
               e.tz = home.z + Math.sin(a) * r;
             } else {
@@ -6297,7 +6298,7 @@ export class Game {
     const bodyR = hitBodyOf(e.kind).r;
     const clampArena = (x, z) => {
       if (!home) return [x, z];
-      const dx = x - home.x, dz = z - home.z, d = Math.hypot(dx, dz), maxR = TERRITORY_RADIUS - 1.5;
+      const dx = x - home.x, dz = z - home.z, d = Math.hypot(dx, dz), maxR = (home.radius ?? TERRITORY_RADIUS) - 1.5;
       if (d <= maxR || d < 1e-6) return [x, z];
       return [home.x + (dx / d) * maxR, home.z + (dz / d) * maxR];
     };
@@ -6392,7 +6393,7 @@ export class Game {
       // Melee / sea charge lunge: move the boss cleanly to the destination inside its arena
       if (q.rushTo) {
         const { x: rx, z: rz, home } = q.rushTo;
-        const okArena = !home || Math.hypot(rx - home.x, rz - home.z) <= TERRITORY_RADIUS;
+        const okArena = !home || Math.hypot(rx - home.x, rz - home.z) <= (home.radius ?? TERRITORY_RADIUS);
         const okGround = spec.sea ? this.deepAt(rx, rz) : (isGiant(q.kind) ? giantClear(this, rx, rz, bodyOf(q.kind), q.kind, e) : this.enemyCanStand(rx, rz, bodyOf(q.kind)));
         if (okArena && okGround) {
           e.x = rx;

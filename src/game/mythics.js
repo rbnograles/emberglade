@@ -67,8 +67,10 @@ const ROWS = [
   ['icewraith', 'Ice wraith', 'winter', 42, 2.8, 3, 0.95, 'ember', 'venom', 0xbfe6f5, 'ranged', [['rimeglass', 2, 3], ['gloom_shard', 1, 2], ['coin', 8, 12]],
     'Throws cold from afar and is hard to pin down', 'What is left of someone the wastes took. It drifts above the snow and leaves no track.'],
   // ---- Volcano ----
-  ['dragon', 'Fire dragon', 'volcano', 110, 2.4, 5, 2.9, 'frost', 'ember', 0xc2351f, 'ranged', [['emberglass', 4, 6], ['crystal', 2, 3], ['coin', 16, 24]],
-    'The strongest creature in the world, and it breathes fire', 'It sleeps on the mountain that burns. Every other creature in this book is afraid of it.'],
+  // the Dragon Lord keeps the id the Fire dragon had when it was the Volcano's guardian ('dragon'), so
+  // a seal taken from it and the hunts counted against it carry over; the Fire dragon is a denizen now
+  ['dragon', 'Dragon Lord', 'volcano', 110, 2.4, 5, 3.2, 'frost', 'ember', 0x2a1e22, 'ranged', [['emberglass', 6, 9], ['crystal', 3, 4], ['diamond', 1, 2], ['coin', 30, 45]],
+    'The strongest creature in the world, and it breathes fire', 'Black as cooled basalt, veined with fire and crowned in gold horns, it sleeps on the mountain that burns. Every dragon in this book bows to it, and every other creature is afraid of it.'],
   ['phoenix', 'Phoenix', 'volcano', 55, 3.2, 3.5, 1.1, 'frost', 'ember', 0xff8a2a, 'ranged', [['feather', 4, 6], ['emberglass', 2, 3], ['coin', 10, 14]],
     'Fast, and it rains embers from a distance', 'A bird of living flame. It has died many times and holds no grudge about any of them.'],
   ['ifrit', 'Ifrit', 'volcano', 82, 2, 4.5, 1.55, 'frost', 'ember', 0xe0562a, '', [['emberglass', 3, 5], ['iron_ore', 2, 4], ['coin', 12, 16]],
@@ -267,8 +269,8 @@ const TWELVE_ROWS = [
     'Holds back the Titan\'s memory. The Elder mammoth remembers what the Titan was meant to be, so that the Titan cannot.'],
   ['cerberus', 'Seal of the Gate', 'the way back up', 'The Gate. The way up from where the Titan lies. The hound guarded it from below; now it is shut from above, by you.',
     'Holds the way back up. Cerberus guarded the gate the Titan would have to climb through.'],
-  ['dragon', 'Seal of the Heart', 'its burning heart', 'The Heart. The fire the Titan was lit with. Every other creature fears the dragon because the dragon kept this.',
-    'Holds the Titan\'s burning heart. The dragon has slept on it since the beginning, which is why it is never cold.'],
+  ['dragon', 'Seal of the Heart', 'its burning heart', 'The Heart. The fire the Titan was lit with. Every dragon bows to the Dragon Lord because the Lord kept this.',
+    'Holds the Titan\'s burning heart. The Dragon Lord has slept on it since the beginning, which is why it is never cold.'],
 ];
 export const TWELVE = Object.fromEntries(TWELVE_ROWS.map(([id, seal, holds, heard, text]) => [id, { id, level: LEVELS[id], seal, holds, heard, text }]));
 export const TWELVE_ORDER = TWELVE_ROWS.map((r) => r[0]);
@@ -314,9 +316,9 @@ for (const [id, , biome] of ROWS) (MYTHICS_OF[biome] ??= []).push(id);
  */
 function enrichEssenceDrops(table, specs) {
   const SEA = new Set(['snapper', 'megalodon', 'kraken', 'leviathan', 'anglerking']);
-  const FIRE = new Set(['dragon', 'phoenix', 'ifrit', 'cerberus', 'cinderwyrm', 'chimera', 'archon']);
-  const FROST = new Set(['yeti', 'jotun', 'icedrake', 'mammoth', 'amarok', 'icewraith', 'hailstag', 'rimewyrm']);
-  const WIND = new Set(['stormcrow', 'griffin', 'roc', 'peryton', 'thunderbird', 'wyvern', 'dunevulture', 'stormmare', 'stormgiant']);
+  const FIRE = new Set(['dragon', 'firedragon', 'phoenix', 'ifrit', 'cerberus', 'cinderwyrm', 'chimera', 'archon']);
+  const FROST = new Set(['yeti', 'jotun', 'icedrake', 'mammoth', 'amarok', 'icewraith', 'hailstag', 'rimewyrm', 'whitedragon']);
+  const WIND = new Set(['stormcrow', 'griffin', 'roc', 'peryton', 'thunderbird', 'wyvern', 'dunevulture', 'stormmare', 'stormgiant', 'bluedragon', 'browndragon', 'greendragon']);
   const SILK = new Set(['moonmoth', 'webmother', 'banshee', 'kitsune', 'bloomwyrm', 'strawwight', 'hookbeak']);
   for (const [id, drops] of Object.entries(table)) {
     const spec = specs[id];
@@ -413,6 +415,17 @@ const DENIZEN_ROWS = [
     'Bare bones, and it spits a green rot', 'A dragon that died in the ash long ago and has not let that stop it. Its breath smells of the grave.'],
   ['mesacolossus', 'Mesa colossus', 'canyon', 388, 120, 1.6, 6, 6, 'heavy', 'keen', 0xb8643a, '', [['stone', 12, 20], ['iron_bar', 4, 6], ['starmetal_ore', 1, 2], ['coin', 65, 90]],
     'A walking cliff: its blows are rockfalls', 'A giant of red sandstone that stands so still among the mesas that travellers camp in its shadow. Few of them break camp.'],
+  // the five dragons of the countries, subjects of the Dragon Lord of the volcano (see render/dragon-rigs.js)
+  ['firedragon', 'Fire dragon', 'volcano', 925, 110, 2.4, 5, 6, 'frost', 'ember', 0xc2351f, 'ranged', [['emberglass', 5, 8], ['crystal', 2, 3], ['diamond', 1, 2], ['coin', 60, 80]],
+    'Breathes a fan of fire', 'The red dragon of the burning mountain, the greatest of the Dragon Lord\'s kin and the one that guards the slopes below its throne. It has sat on the crater\'s edge so long that the rock there has run like wax.'],
+  ['greendragon', 'Green dragon', 'pine', 226, 82, 2.7, 4.5, 4.8, 'ember', 'venom', 0x3a8a3c, 'ranged', [['venom_sac', 4, 6], ['hide', 3, 5], ['diamond', 1, 1, 0.6], ['coin', 40, 55]],
+    'Breathes a fan of venom from the treetops', 'It coils in the crowns of the oldest pines and breathes a green fog over whatever passes under. The needles below its roost are dead for a mile around.'],
+  ['browndragon', 'Brown dragon', 'sand', 305, 105, 2.6, 5, 5.2, 'frost', 'heavy', 0x7a5232, 'ranged', [['hide', 4, 6], ['gold_ore', 2, 4], ['diamond', 1, 2], ['coin', 45, 60]],
+    'Its wings raise a sandstorm, and it breathes one', 'A dragon the colour of the dunes that lies buried to the horns through the heat of the day. Caravans have camped against it, taking it for a ridge.'],
+  ['bluedragon', 'Blue dragon', 'canyon', 396, 108, 2.9, 5, 5.4, 'venom', 'swift', 0x2a5cb4, 'ranged', [['crystal', 4, 6], ['gold_bar', 2, 3], ['diamond', 1, 2], ['coin', 50, 65]],
+    'Breathes lightning down the canyons', 'It nests where the storms break over the mesas, and most of the thunder there is its wings. The rim people paint their doors blue to please it. It has not noticed.'],
+  ['whitedragon', 'White dragon', 'snow', 690, 112, 2.8, 5, 5.6, 'ember', 'frost', 0xe4eaee, 'ranged', [['rimeglass', 6, 9], ['diamond', 1, 2], ['crystal', 3, 4], ['coin', 55, 75]],
+    'Breathes a storm of ice shards', 'The oldest thing on the peaks, white as the snow it sleeps under, with eyes like cold blue lamps. Not every avalanche up there is the weather.'],
   // ---- Abomination: endgame apex denizens (Ashlands / Volcano territories) ----
   ['cinderwyrm', 'Cinder wyrm', 'volcano', 950, 104, 2.6, 5.5, 5.6, 'frost', 'ember', 0x3a2422, 'ranged', [['emberglass', 6, 9], ['starmetal_ore', 1, 3], ['diamond', 1, 2], ['coin', 70, 95]],
     'Swims through the lava, and spits it', 'A serpent of cooled crust, cracked through with fire, that coils in the vents of the burning mountain.'],
@@ -491,6 +504,7 @@ export const SHOTS = {
   banshee: 'wail', thunderbird: 'bolt', stormcrow: 'bolt', hydra: 'venom',
   moonmoth: 'pollen', stormmare: 'bolt', qilin: 'foxfire', harvestwraith: 'fire', hailstag: 'ice', webmother: 'venom',
   rimewyrm: 'ice', gravedrake: 'venom', cinderwyrm: 'fire', stormgiant: 'bolt', archon: 'fire',
+  whitedragon: 'ice', bluedragon: 'bolt', browndragon: 'gale', greendragon: 'venom', firedragon: 'fire',
   // the regional creatures
   hollowowl: 'barb', glassadder: 'venom', cinderhound: 'fire', silkfox: 'foxfire', sandshade: 'wail', magmanewt: 'fire',
   thorndryad: 'barb', thunderram: 'bolt', auroraowl: 'ice', boneweaver: 'venom', dawnhart: 'foxfire', petalseraph: 'pollen',
@@ -548,7 +562,7 @@ export const FLYING_KINDS = new Set([
   'griffin', 'roc', 'peryton', 'sphinx', 'dunevulture', 'gargoyle',
   'manticore', 'wyvern', 'icedrake', 'dragon', 'phoenix', 'thunderbird', 'stormcrow',
   'moonmoth', 'stormmare', 'rimewyrm', 'gravedrake', 'archon', 'bloomwyrm',
-  'icewraith', 'banshee', 'harvestwraith',
+  'icewraith', 'banshee', 'harvestwraith', 'whitedragon', 'bluedragon', 'browndragon', 'greendragon', 'firedragon',
   ...REGIONAL_ROWS.filter((r) => r[12].split(' ').includes('fly')).map((r) => r[0]),
 ]);
 
@@ -578,7 +592,7 @@ export const throwShotOf = (kind) => THROW_SHOTS[kind] ?? null;
  */
 export const canAttackAir = (kind, spec = null) => !!(spec?.ranged || SHOTS[kind] || THROW_SHOTS[kind] || FLYING_KINDS.has(kind));
 // the dragon does not spit once: it breathes a fan of fire
-export const VOLLEYS = { dragon: 3, hydra: 3, archon: 3, solarwyrm: 3 }; // and the hydra spits once from each head; the archon fans fire as the dragon does
+export const VOLLEYS = { dragon: 3, hydra: 3, archon: 3, solarwyrm: 3, whitedragon: 3, bluedragon: 3, browndragon: 3, greendragon: 3, firedragon: 3 }; // and the hydra spits once from each head; the archon fans fire as the dragon does
 
 // what hurts the common creatures most, and least
 export const COMMON_EDGES = {

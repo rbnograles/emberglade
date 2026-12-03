@@ -114,14 +114,15 @@ describe('giants', () => {
     const g = newGame(), t = flatTerritory(g), x = Math.floor(t.x), z = Math.floor(t.z);
     clearMiddle(g, t);
     // one that shoots backs off from whoever comes close: here, out toward the edge of its ground
-    const e = g.spawnEnemy(x + 23.5, z + 0.5, 'hydra');
+    // (its ground is the territory's own: t.radius, which grows with the size of the territory's creature)
+    const e = g.spawnEnemy(x + t.radius - 1.5, z + 0.5, 'hydra');
     e.home = t.key;
     expect(isGiant('hydra')).toBe(true);
-    goTo(g, x + 21.5, z + 0.5);
+    goTo(g, x + t.radius - 3.5, z + 0.5);
     let far = 0;
     run(g, 6, () => { far = Math.max(far, Math.hypot(e.x - t.x, e.z - t.z)); });
-    expect(far).toBeLessThanOrEqual(TERRITORY_RADIUS);
-    expect(far).toBeGreaterThan(TERRITORY_RADIUS - 0.5); // as far as the edge, and no further
+    expect(far).toBeLessThanOrEqual(t.radius);
+    expect(far).toBeGreaterThan(t.radius - 0.5); // as far as the edge, and no further
   });
 
   it('roam the whole of their territory while someone watches from outside it', () => {
@@ -129,12 +130,12 @@ describe('giants', () => {
     clearMiddle(g, t);
     const e = g.spawnEnemy(x + 0.5, z + 0.5, 'troll');
     e.home = t.key;
-    goTo(g, t.x + TERRITORY_RADIUS + 3, t.z);
+    goTo(g, t.x + t.radius + 3, t.z);
     let wide = 0;
     run(g, 150, () => { wide = Math.max(wide, Math.hypot(e.x - t.x, e.z - t.z)); });
     expect(g.enemies).toContain(e); // never out of sight while the player stands by its territory
     expect(wide).toBeGreaterThan(8); // not only about the middle
-    expect(wide).toBeLessThanOrEqual(TERRITORY_RADIUS);
+    expect(wide).toBeLessThanOrEqual(t.radius);
   });
 });
 

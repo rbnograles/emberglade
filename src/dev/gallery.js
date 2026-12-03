@@ -9,6 +9,7 @@ import { ITEMS } from '../game/items.js';
 import { killXp } from '../game/progress.js';
 import { blowText, formatHealth } from '../ui/creature-tip.js';
 import { creatureSections, creatureWhere } from '../ui/journal-facts.js';
+import { arenaRadius } from '../game/territories.js';
 
 // The bestiary (creatures.html): every hostile creature, one at a time, drawn by the game's own Enemies
 // view with a traveller beside it for scale, and everything the game knows about it alongside: its
@@ -172,6 +173,7 @@ function drawData(kind, measured) {
   if (spec.resist) fact('Resists', ENHANCEMENTS[spec.resist]?.name ?? spec.resist, hex(ENHANCEMENTS[spec.resist]?.color ?? 0x888888));
   fact('Kind', spec.twelve ? 'One of the Twelve' : spec.mythic ? 'Country creature' : spec.wanderer ? 'Wanderer' : spec.regional ? 'Regional' : spec.denizen ? 'Denizen' : 'Common creature');
   fact('Measured', measured ? `${measured.y.toFixed(1)} tall · ${measured.x.toFixed(1)} long` : '—');
+  if (isGreat(tier)) fact('Arena', `${arenaRadius(kind) * 2} tiles across`); // it grows with the creature
   d.append(facts);
   if (spec.twelve && TWELVE[kind]) d.append(el('div', 'seal', `${TWELVE[kind].seal}: holds back ${TWELVE[kind].holds}.`));
 
@@ -347,9 +349,13 @@ function frame(now) {
   sun.intensity = night ? 0.35 : 2;
   sun.color.set(night ? 0x9fb4ff : 0xffffff);
   ground.color.set(sea ? (night ? 0x1f3a5a : 0x3a7fb8) : night ? 0x3d5a3a : 0x6f9a4e);
+  const flying = $('fly').checked;
   for (const e of world.enemies) {
     e.dir = spin;
     e.moving = $('walk').checked;
+    // Fly: it rises off the patch and beats its wings (a dragon's throw gusts across the ground)
+    e.flying = flying;
+    e.y += ((flying ? Math.max(1, size.y * 0.45) + Math.sin(clock * 1.3) * size.y * 0.04 : 0) - e.y) * Math.min(1, dt * 2);
     e.strike = Math.max(0, e.strike - dt);
   }
   for (const s of [...world.projectiles]) {

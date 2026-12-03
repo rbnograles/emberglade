@@ -332,7 +332,7 @@ describe('Title Effect System', () => {
       .filter(([, spec]) => spec.tier === 'legendary')
       .map(([kind]) => kind);
 
-    expect(legendaryKinds.length).toBe(35);
+    expect(legendaryKinds.length).toBe(40); // with the five country dragons
 
     const seenNames = new Set();
     for (const kind of legendaryKinds) {

@@ -26,7 +26,7 @@ import { regionOf, regionBandText } from '../world/regions.js';
 import { withinWalls } from '../world/structures.js';
 import { castleMight, rankLevel } from './garrison.js';
 import { inExileSanctuary } from '../world/exile-city.js';
-import { TERRITORY_RADIUS } from './territories.js';
+import { TERRITORY_RADIUS, ARENA_MAX, arenaRadius } from './territories.js';
 import { MAX_HEAT } from './law.js';
 
 /** Priority levels determining whether an incoming announcement jumps ahead of queued entries. */
@@ -773,8 +773,8 @@ export class ZoneTracker {
       let arena = g.territories.arenaAt?.(tx, tz) ?? null;
       if (!arena) {
         // Check sea territories and sea Twelve sites within TERRITORY_RADIUS
-        for (const t of g.territories.near(x, z, TERRITORY_RADIUS)) {
-          if (Math.hypot(t.x - x, t.z - z) <= TERRITORY_RADIUS) {
+        for (const t of g.territories.near(x, z, ARENA_MAX)) {
+          if (Math.hypot(t.x - x, t.z - z) <= (t.radius ?? TERRITORY_RADIUS)) {
             arena = t;
             break;
           }
@@ -782,7 +782,7 @@ export class ZoneTracker {
       }
       if (!arena && g.gen.twelve) {
         for (const [id, s] of g.gen.twelve) {
-          if (Math.hypot(s.x + 0.5 - x, s.z + 0.5 - z) <= TERRITORY_RADIUS) {
+          if (Math.hypot(s.x + 0.5 - x, s.z + 0.5 - z) <= arenaRadius(id)) {
             arena = { key: 'twelve:' + id, kind: id, tier: 'mythical' };
             break;
           }

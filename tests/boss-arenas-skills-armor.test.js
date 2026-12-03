@@ -98,7 +98,7 @@ describe('clear boss arenas and arena aggro', () => {
     e.engaged = 0;
 
     // Step JUST inside the eastern edge of the arena (32 tiles from boss—far beyond the old 14-tile dead zone!)
-    goTo(g, t.x + TERRITORY_RADIUS - 2, t.z);
+    goTo(g, t.x + t.radius - 2, t.z);
     const startX = e.x;
     for (let i = 0; i < 40; i++) g.updateEnemies(0.05);
     expect(e.x).toBeGreaterThan(startX + 1); // immediately locked on and advancing across the arena
@@ -112,7 +112,7 @@ describe('clear boss arenas and arena aggro', () => {
     g.castBossSkill(e, ENEMY_KINDS[t.kind], g.player, { x: t.x, z: t.z });
     expect(g.quakes.some((q) => q.by === e)).toBe(true);
 
-    goTo(g, t.x + TERRITORY_RADIUS + 6, t.z);
+    goTo(g, t.x + t.radius + 6, t.z);
     e.x = t.x + 18;
     const hpBefore = g.player.health;
     for (let i = 0; i < 60; i++) g.updateEnemies(0.05);
@@ -121,7 +121,7 @@ describe('clear boss arenas and arena aggro', () => {
     expect(e.skillIndex).toBe(0);
     expect(g.quakes.some((q) => q.by === e)).toBe(false);
     expect(g.player.health).toBe(hpBefore);
-    expect(Math.hypot(e.x - t.x, e.z - t.z)).toBeLessThanOrEqual(TERRITORY_RADIUS);
+    expect(Math.hypot(e.x - t.x, e.z - t.z)).toBeLessThanOrEqual(t.radius);
   });
 
   it('prevents wild animals from spawning inside boss arenas and steers stray wildlife out', () => {

@@ -509,8 +509,8 @@ export function tierSetHuntTargets(creatureTier) {
     common: Object.entries(COMMON_TIERS).filter(([, t]) => t === 'common').map(([k]) => nameOf(k)),
     rare: Object.entries(COMMON_TIERS).filter(([, t]) => t === 'rare').map(([k]) => nameOf(k)),
     unique: ['Thornback Boar', 'Glasswalker'],
-    legendary: ['Cockatrice', 'Manticore', 'Dire Bear', 'Wyvern', 'Yeti', 'Phoenix', 'Ifrit', 'Basilisk', 'Leviathan', 'Megalodon'],
-    mythical: ['Griffin', 'Kitsune', 'Leshy', 'Troll', 'Sphinx', 'Minotaur', 'Cyclops', 'Kraken', 'Jotun', 'Elder Mammoth', 'Cerberus', 'Fire Dragon'],
+    legendary: ['Cockatrice', 'Manticore', 'Dire Bear', 'Wyvern', 'Yeti', 'Phoenix', 'Ifrit', 'Basilisk', 'Leviathan', 'Megalodon', 'Fire Dragon'],
+    mythical: ['Griffin', 'Kitsune', 'Leshy', 'Troll', 'Sphinx', 'Minotaur', 'Cyclops', 'Kraken', 'Jotun', 'Elder Mammoth', 'Cerberus', 'Dragon Lord'],
     abomination: ['The Behemoth'],
     absolute: ['The Unmade Titan'],
   };

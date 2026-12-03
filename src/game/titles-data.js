@@ -87,6 +87,11 @@ const LEGENDARY_SLAY_SPECS = [
   ['sunscarab',     'Gilded-Carapace Cracker', 'Sun scarab',     { hardiness: 3, strength: 2 }],
   ['rimewyrm',      'Snowfield-Wyrm Slayer',   'Rime wyrm',      { fortitude: 3, strength: 2 }],
   ['gravedrake',    'Tomb-Wyrm Quieter',       'Grave drake',    { spirit: 3, hardiness: 2 }],
+  ['whitedragon',   'Frost-Wing Sovereign Slayer', 'White dragon', { fortitude: 3, spirit: 2 }],
+  ['bluedragon',    'Storm-Crown Breaker',     'Blue dragon',    { agility: 3, spirit: 2 }],
+  ['browndragon',   'Dune-Wyrm Unearther',     'Brown dragon',   { hardiness: 3, strength: 2 }],
+  ['greendragon',   'Venom-Canopy Feller',     'Green dragon',   { precision: 3, vitality: 2 }],
+  ['firedragon',    'Caldera-Wing Queller',    'Fire dragon',    { strength: 3, fortitude: 2 }],
   ['mesacolossus',  'Red-Cliff Toppler',       'Mesa colossus',  { hardiness: 3, strength: 2 }],
   ['hydra',         'Three-Headed Bane',       'Hydra',          { vitality: 3, strength: 2 }],
 ];
@@ -1450,7 +1455,7 @@ export const TITLES_DATA = {
   },
   "slay_dragon_1": {
     "name": "Dragon Hunter",
-    "text": "Slay 1 Dragon.",
+    "text": "Slay the Dragon Lord.",
     "rarity": "common",
     "power": 65,
     "stats": {
@@ -1460,7 +1465,7 @@ export const TITLES_DATA = {
   },
   "slay_dragon_10": {
     "name": "Dragon Slayer",
-    "text": "Slay 10 Dragons.",
+    "text": "Slay the Dragon Lord 10 times.",
     "rarity": "uncommon",
     "power": 85,
     "stats": {
@@ -1471,7 +1476,7 @@ export const TITLES_DATA = {
   },
   "slay_dragon_25": {
     "name": "Dragon Scourge",
-    "text": "Slay 25 Dragons.",
+    "text": "Slay the Dragon Lord 25 times.",
     "rarity": "rare",
     "power": 120,
     "stats": {
@@ -1482,7 +1487,7 @@ export const TITLES_DATA = {
   },
   "slay_dragon_50": {
     "name": "Dragon Nemesis",
-    "text": "Slay 50 Dragons.",
+    "text": "Slay the Dragon Lord 50 times.",
     "rarity": "epic",
     "power": 170,
     "stats": {
@@ -2619,9 +2624,114 @@ export const TITLES_DATA = {
     },
     "source": "hunt"
   },
+  "slay_whitedragon_1": {
+    "name": "White Dragon Hunter",
+    "text": "Slay 1 White Dragon.",
+    "rarity": "common",
+    "power": 15,
+    "stats": {
+      "strength": 1
+    },
+    "source": "hunt"
+  },
+  "slay_bluedragon_1": {
+    "name": "Blue Dragon Hunter",
+    "text": "Slay 1 Blue Dragon.",
+    "rarity": "common",
+    "power": 15,
+    "stats": {
+      "strength": 1
+    },
+    "source": "hunt"
+  },
+  "slay_browndragon_1": {
+    "name": "Brown Dragon Hunter",
+    "text": "Slay 1 Brown Dragon.",
+    "rarity": "common",
+    "power": 15,
+    "stats": {
+      "strength": 1
+    },
+    "source": "hunt"
+  },
+  "slay_greendragon_1": {
+    "name": "Green Dragon Hunter",
+    "text": "Slay 1 Green Dragon.",
+    "rarity": "common",
+    "power": 15,
+    "stats": {
+      "strength": 1
+    },
+    "source": "hunt"
+  },
+  "slay_firedragon_1": {
+    "name": "Fire Dragon Hunter",
+    "text": "Slay 1 Fire Dragon.",
+    "rarity": "common",
+    "power": 15,
+    "stats": {
+      "strength": 1
+    },
+    "source": "hunt"
+  },
   "slay_gravedrake_10": {
     "name": "Gravedrake Slayer",
     "text": "Slay 10 Gravedrakes.",
+    "rarity": "uncommon",
+    "power": 35,
+    "stats": {
+      "strength": 1,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
+  "slay_whitedragon_10": {
+    "name": "White Dragon Slayer",
+    "text": "Slay 10 White Dragons.",
+    "rarity": "uncommon",
+    "power": 35,
+    "stats": {
+      "strength": 1,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
+  "slay_bluedragon_10": {
+    "name": "Blue Dragon Slayer",
+    "text": "Slay 10 Blue Dragons.",
+    "rarity": "uncommon",
+    "power": 35,
+    "stats": {
+      "strength": 1,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
+  "slay_browndragon_10": {
+    "name": "Brown Dragon Slayer",
+    "text": "Slay 10 Brown Dragons.",
+    "rarity": "uncommon",
+    "power": 35,
+    "stats": {
+      "strength": 1,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
+  "slay_greendragon_10": {
+    "name": "Green Dragon Slayer",
+    "text": "Slay 10 Green Dragons.",
+    "rarity": "uncommon",
+    "power": 35,
+    "stats": {
+      "strength": 1,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
+  "slay_firedragon_10": {
+    "name": "Fire Dragon Slayer",
+    "text": "Slay 10 Fire Dragons.",
     "rarity": "uncommon",
     "power": 35,
     "stats": {
@@ -2641,9 +2751,119 @@ export const TITLES_DATA = {
     },
     "source": "hunt"
   },
+  "slay_whitedragon_25": {
+    "name": "White Dragon Scourge",
+    "text": "Slay 25 White Dragons.",
+    "rarity": "rare",
+    "power": 70,
+    "stats": {
+      "strength": 2,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
+  "slay_bluedragon_25": {
+    "name": "Blue Dragon Scourge",
+    "text": "Slay 25 Blue Dragons.",
+    "rarity": "rare",
+    "power": 70,
+    "stats": {
+      "strength": 2,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
+  "slay_browndragon_25": {
+    "name": "Brown Dragon Scourge",
+    "text": "Slay 25 Brown Dragons.",
+    "rarity": "rare",
+    "power": 70,
+    "stats": {
+      "strength": 2,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
+  "slay_greendragon_25": {
+    "name": "Green Dragon Scourge",
+    "text": "Slay 25 Green Dragons.",
+    "rarity": "rare",
+    "power": 70,
+    "stats": {
+      "strength": 2,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
+  "slay_firedragon_25": {
+    "name": "Fire Dragon Scourge",
+    "text": "Slay 25 Fire Dragons.",
+    "rarity": "rare",
+    "power": 70,
+    "stats": {
+      "strength": 2,
+      "precision": 1
+    },
+    "source": "hunt"
+  },
   "slay_gravedrake_50": {
     "name": "Gravedrake Nemesis",
     "text": "Slay 50 Gravedrakes.",
+    "rarity": "epic",
+    "power": 120,
+    "stats": {
+      "strength": 3,
+      "precision": 2
+    },
+    "source": "hunt"
+  },
+  "slay_whitedragon_50": {
+    "name": "White Dragon Nemesis",
+    "text": "Slay 50 White Dragons.",
+    "rarity": "epic",
+    "power": 120,
+    "stats": {
+      "strength": 3,
+      "precision": 2
+    },
+    "source": "hunt"
+  },
+  "slay_bluedragon_50": {
+    "name": "Blue Dragon Nemesis",
+    "text": "Slay 50 Blue Dragons.",
+    "rarity": "epic",
+    "power": 120,
+    "stats": {
+      "strength": 3,
+      "precision": 2
+    },
+    "source": "hunt"
+  },
+  "slay_browndragon_50": {
+    "name": "Brown Dragon Nemesis",
+    "text": "Slay 50 Brown Dragons.",
+    "rarity": "epic",
+    "power": 120,
+    "stats": {
+      "strength": 3,
+      "precision": 2
+    },
+    "source": "hunt"
+  },
+  "slay_greendragon_50": {
+    "name": "Green Dragon Nemesis",
+    "text": "Slay 50 Green Dragons.",
+    "rarity": "epic",
+    "power": 120,
+    "stats": {
+      "strength": 3,
+      "precision": 2
+    },
+    "source": "hunt"
+  },
+  "slay_firedragon_50": {
+    "name": "Fire Dragon Nemesis",
+    "text": "Slay 50 Fire Dragons.",
     "rarity": "epic",
     "power": 120,
     "stats": {
@@ -5410,7 +5630,7 @@ export const TITLES_DATA = {
   },
   "dragon_lord": {
     "name": "Dragon Lord",
-    "text": "Defeat 10 Dragons.",
+    "text": "Defeat the Dragon Lord 10 times.",
     "rarity": "mythical",
     "power": 310,
     "stats": {
@@ -5744,7 +5964,7 @@ export const TITLES_DATA = {
   },
   "apex_dragon_100": {
     "name": "Apex Dragon Bane",
-    "text": "Slay 100 Dragons.",
+    "text": "Slay the Dragon Lord 100 times.",
     "rarity": "legendary",
     "power": 240,
     "stats": {
@@ -6042,6 +6262,61 @@ export const TITLES_DATA = {
   "apex_gravedrake_100": {
     "name": "Apex Gravedrake Bane",
     "text": "Slay 100 Gravedrakes.",
+    "rarity": "legendary",
+    "power": 240,
+    "stats": {
+      "strength": 4,
+      "precision": 3
+    },
+    "source": "hunt"
+  },
+  "apex_whitedragon_100": {
+    "name": "Apex White Dragon Bane",
+    "text": "Slay 100 White Dragons.",
+    "rarity": "legendary",
+    "power": 240,
+    "stats": {
+      "strength": 4,
+      "precision": 3
+    },
+    "source": "hunt"
+  },
+  "apex_bluedragon_100": {
+    "name": "Apex Blue Dragon Bane",
+    "text": "Slay 100 Blue Dragons.",
+    "rarity": "legendary",
+    "power": 240,
+    "stats": {
+      "strength": 4,
+      "precision": 3
+    },
+    "source": "hunt"
+  },
+  "apex_browndragon_100": {
+    "name": "Apex Brown Dragon Bane",
+    "text": "Slay 100 Brown Dragons.",
+    "rarity": "legendary",
+    "power": 240,
+    "stats": {
+      "strength": 4,
+      "precision": 3
+    },
+    "source": "hunt"
+  },
+  "apex_greendragon_100": {
+    "name": "Apex Green Dragon Bane",
+    "text": "Slay 100 Green Dragons.",
+    "rarity": "legendary",
+    "power": 240,
+    "stats": {
+      "strength": 4,
+      "precision": 3
+    },
+    "source": "hunt"
+  },
+  "apex_firedragon_100": {
+    "name": "Apex Fire Dragon Bane",
+    "text": "Slay 100 Fire Dragons.",
     "rarity": "legendary",
     "power": 240,
     "stats": {
@@ -7891,9 +8166,69 @@ export const TITLE_RULES = [
     "count": 1
   },
   {
+    "id": "slay_whitedragon_1",
+    "type": "creature",
+    "kind": "whitedragon",
+    "count": 1
+  },
+  {
+    "id": "slay_bluedragon_1",
+    "type": "creature",
+    "kind": "bluedragon",
+    "count": 1
+  },
+  {
+    "id": "slay_browndragon_1",
+    "type": "creature",
+    "kind": "browndragon",
+    "count": 1
+  },
+  {
+    "id": "slay_greendragon_1",
+    "type": "creature",
+    "kind": "greendragon",
+    "count": 1
+  },
+  {
+    "id": "slay_firedragon_1",
+    "type": "creature",
+    "kind": "firedragon",
+    "count": 1
+  },
+  {
     "id": "slay_gravedrake_10",
     "type": "creature",
     "kind": "gravedrake",
+    "count": 10
+  },
+  {
+    "id": "slay_whitedragon_10",
+    "type": "creature",
+    "kind": "whitedragon",
+    "count": 10
+  },
+  {
+    "id": "slay_bluedragon_10",
+    "type": "creature",
+    "kind": "bluedragon",
+    "count": 10
+  },
+  {
+    "id": "slay_browndragon_10",
+    "type": "creature",
+    "kind": "browndragon",
+    "count": 10
+  },
+  {
+    "id": "slay_greendragon_10",
+    "type": "creature",
+    "kind": "greendragon",
+    "count": 10
+  },
+  {
+    "id": "slay_firedragon_10",
+    "type": "creature",
+    "kind": "firedragon",
     "count": 10
   },
   {
@@ -7903,9 +8238,69 @@ export const TITLE_RULES = [
     "count": 25
   },
   {
+    "id": "slay_whitedragon_25",
+    "type": "creature",
+    "kind": "whitedragon",
+    "count": 25
+  },
+  {
+    "id": "slay_bluedragon_25",
+    "type": "creature",
+    "kind": "bluedragon",
+    "count": 25
+  },
+  {
+    "id": "slay_browndragon_25",
+    "type": "creature",
+    "kind": "browndragon",
+    "count": 25
+  },
+  {
+    "id": "slay_greendragon_25",
+    "type": "creature",
+    "kind": "greendragon",
+    "count": 25
+  },
+  {
+    "id": "slay_firedragon_25",
+    "type": "creature",
+    "kind": "firedragon",
+    "count": 25
+  },
+  {
     "id": "slay_gravedrake_50",
     "type": "creature",
     "kind": "gravedrake",
+    "count": 50
+  },
+  {
+    "id": "slay_whitedragon_50",
+    "type": "creature",
+    "kind": "whitedragon",
+    "count": 50
+  },
+  {
+    "id": "slay_bluedragon_50",
+    "type": "creature",
+    "kind": "bluedragon",
+    "count": 50
+  },
+  {
+    "id": "slay_browndragon_50",
+    "type": "creature",
+    "kind": "browndragon",
+    "count": 50
+  },
+  {
+    "id": "slay_greendragon_50",
+    "type": "creature",
+    "kind": "greendragon",
+    "count": 50
+  },
+  {
+    "id": "slay_firedragon_50",
+    "type": "creature",
+    "kind": "firedragon",
     "count": 50
   },
   {
@@ -9601,6 +9996,36 @@ export const TITLE_RULES = [
     "id": "apex_gravedrake_100",
     "type": "creature",
     "kind": "gravedrake",
+    "count": 100
+  },
+  {
+    "id": "apex_whitedragon_100",
+    "type": "creature",
+    "kind": "whitedragon",
+    "count": 100
+  },
+  {
+    "id": "apex_bluedragon_100",
+    "type": "creature",
+    "kind": "bluedragon",
+    "count": 100
+  },
+  {
+    "id": "apex_browndragon_100",
+    "type": "creature",
+    "kind": "browndragon",
+    "count": 100
+  },
+  {
+    "id": "apex_greendragon_100",
+    "type": "creature",
+    "kind": "greendragon",
+    "count": 100
+  },
+  {
+    "id": "apex_firedragon_100",
+    "type": "creature",
+    "kind": "firedragon",
     "count": 100
   },
   {

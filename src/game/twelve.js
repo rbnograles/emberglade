@@ -1,6 +1,6 @@
 import { TWELVE, TWELVE_ORDER, MYTHICS, LORE, canAttackAir } from './mythics.js';
 import { seaSubmergeY } from './game.js';
-import { roomNear } from './territories.js';
+import { roomNear, arenaRadius, TERRITORY_RADIUS } from './territories.js';
 import { bearing } from './quests.js';
 import { xpToNext } from './progress.js';
 import { BIOMES } from '../world/biomes.js';
@@ -49,7 +49,7 @@ export class Twelve {
   // creature at home; null for any other key.
   site(key) {
     const id = key?.startsWith(HOME) ? key.slice(HOME.length) : null, s = id && this.sites?.get(id);
-    return s ? { key, x: s.x + 0.5, z: s.z + 0.5, kind: id, tier: MYTHICS[id].tier, sea: s.sea } : null;
+    return s ? { key, x: s.x + 0.5, z: s.z + 0.5, kind: id, tier: MYTHICS[id].tier, sea: s.sea, radius: arenaRadius(id) } : null;
   }
 
   // Its seal can be taken: its guardian has fallen, or there are no hostile creatures in this world.
@@ -105,7 +105,7 @@ export class Twelve {
         g.toast(`The ${LORE[id].name} keeps the ${TWELVE[id].seal} here. Marked on your map`);
         g.emit('story', { state: 'revealed' });
       }
-      if (d > TWELVE_WAKE || this.open(id) || g.enemies.some((e) => e.home === HOME + id)) continue;
+      if (d > TWELVE_WAKE + arenaRadius(id) - TERRITORY_RADIUS || this.open(id) || g.enemies.some((e) => e.home === HOME + id)) continue;
       if (s.sea && !this.rises(s, id)) continue;
       const spot = s.sea ? this.seaSpot(s) : roomNear(g, s.x + 0.5, s.z + 0.5, id);
       if (!spot) continue;
