@@ -99,6 +99,8 @@ const GRAVITY = 20;
 const FALL_SAFE = 11.5; // landing speed (about a two-storey drop) below which a fall does no harm
 const GLIDE_FALL = 1.2; // units per second a glider sinks
 export const SOAR_RISE = 6; // units per second a flier climbs on their own wings (a full rank set of S or above or soaring clothing)
+const SOAR_LAUNCH_HEIGHT = 10; // units of immediate lift when soaring begins, before steady flight controls take over
+const SOAR_LAUNCH_SECONDS = 0.28; // a quick, visible upward burst from the ground
 export const SOAR_DIVE = 10; // faster downward plunge when sinking to slam the ground
 export const SOAR_GRACEFUL_FALL = 5.2; // smooth, gentle vertical sink speed when gracefully descending to land softly
 export const SOAR_DROP_SPEED = 24; // supersonic meteor dive-drop speed when double-tapping Space in flight
@@ -418,6 +420,7 @@ export class Game {
     this.knock = null;
     this.combatTimer = 0; // seconds of combat mode left (see engage); not saved
     this.soaring = false; // flying on the wings of a full rank set of S or above or Unique+ flight clothing; not saved
+    this.soarLaunch = null; // short takeoff animation: { from, to, elapsed }
     this.soarDropping = false; // true after double-tapping Space mid-flight to plummet and slam the ground
     this.soarDropImmunity = 0; // brief post-drop grace window (seconds) keeping the diver unharmed
     this.soarDropStruck = null; // Set of targets struck mid-air during the current drop-from-flight dive
@@ -2045,8 +2048,24 @@ export class Game {
       return;
     }
     const stuck = this.blocked(p.x, p.z); // e.g. something regrew on top of us: let the player walk out
+    const clearFlightGrowth = (x, z) => {
+      if (!this.soaring || !this.blocked(x, z)) return;
+      const p = this.player, r = 0.28;
+      for (let tz = Math.floor(z - 1); tz <= Math.floor(z + 1); tz++) {
+        for (let tx = Math.floor(x - 1); tx <= Math.floor(x + 1); tx++) {
+          const obj = this.world.get(tx, tz);
+          if (!crushable(obj)) continue;
+          const def = OBJECTS[obj.t], tile = this.gen.tile(tx, tz);
+          if (tile.h + heightOf(obj.t) <= p.y + STEP_LIP || tile.h >= p.y + BODY_REACH) continue;
+          const nx = Math.max(tx, Math.min(x, tx + 1)), nz = Math.max(tz, Math.min(z, tz + 1));
+          if (Math.hypot(x - nx, z - nz) < r + (def.solid ?? 0)) this.crush(tx, tz);
+        }
+      }
+    };
+    clearFlightGrowth(p.x + dx, p.z);
     if (stuck || this.canEnter(p.x + dx, p.z)) p.x += dx;
     else this.reachVine(p.x + dx, p.z, dx > 0 ? 1 : 0);
+    clearFlightGrowth(p.x, p.z + dz);
     if (stuck || this.canEnter(p.x, p.z + dz)) p.z += dz;
     else this.reachVine(p.x, p.z + dz, dz > 0 ? 3 : 2);
     this.revealForPlayer();
@@ -2072,7 +2091,8 @@ export class Game {
    *
    * How: Evaluates mounted vehicles first, then player takeoff (`pressed && !swimming && airborne`),
    * then airborne controls: `jump` climbs, double-tapping `jump` activates high-speed `soarDropping`,
-   * `boost` engages tiered Shift Sonic Speed Boost, `dive` plunges at `SOAR_DIVE`, and `gentle` glides
+   * `boost` engages tiered Shift Sonic Speed Boost (holding `jump` at activation adds a short forward
+   * camera zoom), `dive` plunges at `SOAR_DIVE`, and `gentle` glides
    * smoothly down at `SOAR_GRACEFUL_FALL` so touch-down skips `soarImpact` and emits `'softland'`.
    * Why: Separates destructive meteor Drop Slams from peaceful crater-free landings when descending on
    * bases, farms, or friendly towns.
@@ -2142,10 +2162,12 @@ export class Game {
     if (this.actives?.blade?.air) return; // hanging in the sky, charging a sword art (Actives.tickBladeArt)
     // Soaring flight: double-tap Space (press Jump again in the air) launches skyward with a takeoff crater.
     // While flying: holding Space climbs; double-tapping Space drops down fast for a dive-slam crater;
-    // holding Shift triggers a tiered Sonic Speed Boost (up to 60s on Mythic) with a sonic shockwave.
+    // Holding Shift triggers a tiered Sonic Speed Boost (up to 60s on Mythic) with a sonic shockwave;
+    // also holding Space at activation briefly zooms the third-person camera toward the flyer.
     const spec = this.flightSpec;
     if (this.soaring && !spec) {
       this.soaring = false;
+      this.soarLaunch = null;
       this.soarDropping = false;
       this.gracefulDescending = false;
       this.sonicBoost.active = false;
@@ -2166,13 +2188,18 @@ export class Game {
           this.toast('Out of stamina to take flight!');
         } else {
           this.soaring = true;
+          const launchFloor = this.standY(p.x, p.z), takeoffHeight = Math.max(0.5, p.y - launchFloor);
+          const tile = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+          const roof = ceilingAbove(tile, p.y + STEP_LIP + 0.02) - PLAYER_HEIGHT;
+          const target = Math.max(p.y, Math.min(launchFloor + SOAR_LAUNCH_HEIGHT, launchFloor + spec.ceil, roof));
+          this.soarLaunch = { from: p.y, to: target, elapsed: 0 };
           this.soarDropping = false;
           this.gracefulDescending = false;
           this.spaceTapTimer = 0; // wait for a fresh double-tap before dropping
-          this.soarPeak = p.y;
           this.sonicBoost = { active: false, time: spec.sonicSeconds, max: spec.sonicSeconds, cooldown: 0 };
           this.record('soar');
-          this.soarImpact('takeoff', Math.max(0.5, p.y - this.standY(p.x, p.z)));
+          this.soarImpact('takeoff', takeoffHeight);
+          this.soarPeak = p.y;
           return;
         }
       }
@@ -2184,6 +2211,7 @@ export class Game {
       if (pressed) {
         if (this.spaceTapTimer > 0) {
           this.soarDropping = true;
+          this.soarLaunch = null;
           this.soarDropStruck = new Set();
           this.gracefulDescending = false;
           this.sonicBoost.active = false;
@@ -2201,7 +2229,7 @@ export class Game {
           } else {
             this.sonicBoost.active = true;
             this.sonicBoost.max = maxSonic;
-            this.triggerSonicBoom(spec);
+            this.triggerSonicBoom(spec, jump);
           }
         }
         if (this.sonicBoost.active) {
@@ -2231,6 +2259,15 @@ export class Game {
       }
       p.vy = 0;
       this.gracefulDescending = false;
+      if (this.soarLaunch && !this.soarDropping) {
+        this.soarLaunch.elapsed = Math.min(SOAR_LAUNCH_SECONDS, this.soarLaunch.elapsed + dt);
+        const t = this.soarLaunch.elapsed / SOAR_LAUNCH_SECONDS, eased = 1 - (1 - t) ** 3;
+        const roof = ceilingAbove(under, p.y + STEP_LIP + 0.02) - PLAYER_HEIGHT;
+        p.y = Math.max(floor, Math.min(this.soarLaunch.from + (this.soarLaunch.to - this.soarLaunch.from) * eased, floor + spec.ceil, roof));
+        this.soarPeak = Math.max(this.soarPeak ?? p.y, p.y);
+        if (t >= 1 || p.y >= this.soarLaunch.to - 1e-4) this.soarLaunch = null;
+        return;
+      }
       if (this.soarDropping) {
         const prevY = p.y;
         p.y = Math.max(floor, p.y - SOAR_DROP_SPEED * dt);
@@ -2252,6 +2289,7 @@ export class Game {
         const soft = this.gracefulDescending && !this.soarDropping;
         const wasDropping = this.soarDropping;
         this.soaring = false;
+        this.soarLaunch = null;
         this.soarDropping = false;
         this.soarDropStruck = null;
         if (wasDropping) this.soarDropImmunity = 0.25;
@@ -3403,7 +3441,7 @@ export class Game {
   get gearSpeed() { return 1 + this.gear('speed') + this.effectValue('speed'); }
 
   // How fast the character swims from clothing/runes.
-  get swimSpeedScale() { return 1 + this.effectValue('swimSpeed'); }
+  get swimSpeedScale() { return 1 + this.effectValue('swimSpeed') + (this.setPassive.swimSpeed ?? 0); }
 
   get defense() {
     return this.gear('def') + this.mod('armor') + this.effectValue('armorBonus');
@@ -5894,11 +5932,13 @@ export class Game {
     this.giveDrops(LOOT[e.kind] ?? []);
     if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
     const dropIds = this.awardTierArmorDrop(tier, e);
+    const poseidonIds = e.kind === 'kraken' ? this.awardPoseidonArmorDrop() : [];
     const weaponDrop = this.awardCreatureWeaponDrop(e);
     if (isGreat(tier)) {
       const totalXp = Math.round(baseXp * taper);
       const dropNames = [
         ...dropIds.map((id) => ITEMS[id]?.name ?? id),
+        ...poseidonIds.map((id) => ITEMS[id]?.name ?? id),
         ...(weaponDrop ? [ITEMS[weaponDrop]?.name ?? weaponDrop] : []),
       ];
       this.announce(buildCreatureDefeatAnnouncement({
@@ -5993,6 +6033,26 @@ export class Game {
       this.toast(`Special drop: ${ITEMS[id]?.name ?? id} (${set?.name ?? tier} set)!`);
     }
     this.emit('tierdrop', { tier, setId: set?.id ?? null, pieces, kind: enemy?.kind ?? null });
+    return pieces;
+  }
+
+  /**
+   * Awards all missing Poseidon pieces from the Kraken's one-time hoard.
+   *
+   * How: Checks journaled, held, and worn item IDs, then grants each missing quest-set piece through
+   * `give()` so inventory and journal tracking use the normal item path.
+   * Why: Gives the unique sea guardian a reliable reward that supports the underwater combat loop.
+   * Benefits: Repeat awards can fill missing pieces without duplicating owned armor.
+   *
+   * @returns {string[]} Newly awarded Poseidon item IDs.
+   */
+  awardPoseidonArmorDrop() {
+    const owned = new Set(this.journal.items);
+    for (const item of this.inv.slots) if (item?.id) owned.add(item.id);
+    for (const item of this.armor.slots) if (item?.id) owned.add(item.id);
+    const pieces = SETS.poseidon.pieces.filter((id) => !owned.has(id));
+    for (const id of pieces) this.give(id, 1);
+    if (pieces.length) this.toast(`The Kraken's hoard reveals Poseidon armor (${pieces.length} pieces)`);
     return pieces;
   }
 
@@ -7425,12 +7485,14 @@ export class Game {
    *
    * How: Damages and shoves nearby hostile targets within `4.5m` of the flyer using scaled wind/ember
    * burst force, and emits `'sonicboom'` plus a brief `'tremor'` punch for visual cone + audio boom.
+   * Space held during activation marks the event for a short camera lunge without changing damage.
    * Why: Makes engaging Shift speed boost in flight feel like breaking the sound barrier.
    *
    * @param {Object} spec - Active flight spec (`sonicSeconds`, `sonicMult`).
+   * @param {boolean} [zoomForward=false] - Whether Space is held for the forward camera lunge.
    * @returns {number} Count of enemies struck by the sonic shockwave.
    */
-  triggerSonicBoom(spec) {
+  triggerSonicBoom(spec, zoomForward = false) {
     const p = this.player, R = 4.5, edge = this.hasEffect('fireWalk') ? 'ember' : null;
     const basePower = 10 + (spec?.sonicSeconds ?? 5) * 0.6;
     let hit = 0;
@@ -7454,7 +7516,7 @@ export class Game {
         }
       }
     }
-    this.emit('sonicboom', { x: p.x, y: p.y, z: p.z, radius: R, fire: this.hasEffect('fireWalk'), duration: spec?.sonicSeconds ?? 5 });
+    this.emit('sonicboom', { x: p.x, y: p.y, z: p.z, radius: R, fire: this.hasEffect('fireWalk'), duration: spec?.sonicSeconds ?? 5, zoomForward });
     this.emit('tremor', { source: 'sonic_boom', x: p.x, y: p.y, z: p.z, intensity: 0.5 });
     return hit;
   }
@@ -7590,9 +7652,12 @@ export class Game {
     if (under) {
       // a diving mask stretches each breath
       const head = this.armor.slots[0];
-      const stretch = ((head && ITEMS[head.id].air) || 1) * (1 + this.mod('breath') + this.effectValue('breath'));
-      pl.breath = Math.max(0, pl.breath - (dt * MAX_BREATH) / (BREATH_SECONDS * stretch));
-      if (pl.breath <= 0) pl.health = Math.max(0, pl.health - (dt * this.heart) / SUFFOCATE_SECONDS);
+      if (this.setPassive.waterBreathing) pl.breath = MAX_BREATH;
+      else {
+        const stretch = ((head && ITEMS[head.id].air) || 1) * (1 + this.mod('breath') + this.effectValue('breath'));
+        pl.breath = Math.max(0, pl.breath - (dt * MAX_BREATH) / (BREATH_SECONDS * stretch));
+        if (pl.breath <= 0) pl.health = Math.max(0, pl.health - (dt * this.heart) / SUFFOCATE_SECONDS);
+      }
     } else pl.breath = Math.min(MAX_BREATH, pl.breath + (dt * MAX_BREATH) / 3);
     if (under !== this.wasUnder) this.emit(under ? 'dive' : 'surface');
     this.wasUnder = under;
@@ -7610,7 +7675,7 @@ export class Game {
     if (this.swimming) {
       // swimming uses energy; with none left you start to drown
       const p = this.player;
-      p.stamina = Math.max(0, p.stamina - (dt * drain * Math.max(0.15, 1 - this.mod('swim') - this.effectValue('staminaCost')) * MAX_STAMINA) / SWIM_SECONDS);
+      p.stamina = Math.max(0, p.stamina - (dt * drain * Math.max(0.15, 1 - this.mod('swim') - this.effectValue('staminaCost') - (this.setPassive.swimStamina ?? 0)) * MAX_STAMINA) / SWIM_SECONDS);
       if (p.stamina <= 0) {
         p.health = Math.max(0, p.health - (dt * this.heart) / DROWN_SECONDS);
         if (!this.drowning) this.toast('You are drowning! Get to land');

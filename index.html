@@ -110,7 +110,7 @@
             <div id="hotbar"></div>
           </div>
           <div id="hotbar-actions">
-            <button id="btn-journal" data-tip="Journal: creatures, things and the world (J)" aria-label="Journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6"/></svg></button>
+            <button id="btn-journal" data-tip="Your Chronicle: paths, stories and discoveries (J)" aria-label="Your Chronicle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6"/></svg></button>
             <button id="btn-pack" data-tip="Inventory and crafting (Tab)" aria-label="Inventory and crafting"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7V5a4 4 0 0 1 8 0v2"/><rect x="4.5" y="7" width="15" height="14" rx="4"/><path d="M8.5 13h7v3.5h-7zM4.5 12h15"/></svg></button>
           </div>
         </div>
@@ -123,13 +123,14 @@
       <div class="touch-bar">
         <button data-action="rotate" class="layer" hidden>Turn</button><button data-action="layerDown" class="layer" hidden>&minus; Layer</button><button data-action="layerUp" class="layer" hidden>+ Layer</button>
       </div>
-      <button id="touch-journal" data-action="journal" class="touch-journal" aria-label="Journal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6"/></svg></button>
+      <button id="touch-journal" data-action="journal" class="touch-journal" aria-label="Your Chronicle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6"/></svg></button>
       <div class="touch-pad">
         <button data-action="strike" class="tool"><span class="act-ic" aria-hidden="true"></span><b class="act-lbl">Tool</b></button>
         <button data-action="secondary" class="place"><span class="act-ic" aria-hidden="true"></span><b class="act-lbl">Place</b></button>
         <button data-action="interact" class="use"><span class="act-ic" aria-hidden="true"></span><b class="act-lbl">Use</b></button>
         <button data-action="jump" class="jump"><span class="act-ic" aria-hidden="true"></span><b class="act-lbl">Jump</b></button>
         <button data-action="sprint" class="run"><span class="act-ic" aria-hidden="true"></span><b class="act-lbl">Run</b></button>
+        <button data-action="dive" class="dive"><span class="act-ic" aria-hidden="true"></span><b class="act-lbl">Dive</b></button>
       </div>
       <div class="touch-skills-panel" aria-label="Skills menu">
         <div class="touch-skills-head">
@@ -228,7 +229,7 @@
                 <li><span class="ctl-what">Walk</span><span class="ctl-keys"><kbd data-key="up">W</kbd><kbd data-key="left">A</kbd><kbd data-key="down">S</kbd><kbd data-key="right">D</kbd></span></li>
                 <li><span class="ctl-what">Sprint</span><span class="ctl-keys"><kbd data-key="sprint">Shift</kbd></span></li>
                 <li><span class="ctl-what">Jump / climb</span><span class="ctl-keys"><kbd data-key="jump">Space</kbd></span></li>
-                <li><span class="ctl-what">Descend while flying</span><span class="ctl-keys"><kbd data-key="descend">Alt</kbd></span></li>
+                <li><span class="ctl-what">Dive / descend while flying</span><span class="ctl-keys"><kbd data-key="descend">Alt</kbd></span></li>
                 </ul>
               </div>
               <div class="ctl-card">
@@ -263,7 +264,7 @@
                 <li><span class="ctl-what">Inventory &amp; crafting</span><span class="ctl-keys"><kbd data-key="inventory">Tab</kbd></span></li>
                 <li><span class="ctl-what">World map</span><span class="ctl-keys"><kbd data-key="map">M</kbd></span></li>
                 <li><span class="ctl-what">Character sheet</span><span class="ctl-keys"><kbd data-key="sheet">K</kbd></span></li>
-                <li><span class="ctl-what">Journal</span><span class="ctl-keys"><kbd data-key="journal">J</kbd></span></li>
+                <li><span class="ctl-what">Your Chronicle</span><span class="ctl-keys"><kbd data-key="journal">J</kbd></span></li>
                 <li><span class="ctl-what">Jobs</span><span class="ctl-keys"><kbd data-key="jobs">L</kbd></span></li>
                 <li><span class="ctl-what">Pause</span><span class="ctl-keys"><kbd>Esc</kbd></span></li>
                 </ul>
@@ -328,7 +329,7 @@
                 <h3>Menus</h3>
                 <ul>
                 <li><span class="ctl-what">Character sheet</span><span class="ctl-keys"><span class="ctl-say">Tap your portrait</span></span></li>
-                <li><span class="ctl-what">Journal</span><span class="ctl-keys"><span class="ctl-say">The book by the pack</span></span></li>
+                <li><span class="ctl-what">Your Chronicle</span><span class="ctl-keys"><span class="ctl-say">The book by the pack</span></span></li>
                 </ul>
               </div>
             </div>
@@ -340,7 +341,8 @@
                 <li><span class="ctl-what">Aim</span><span class="ctl-keys"><span class="ctl-say">Right stick</span></span></li>
                 <li><span class="ctl-what">Orbit the view</span><span class="ctl-keys"><span class="ctl-say">Hold right stick</span></span></li>
                 <li><span class="ctl-what">Jump</span><span class="ctl-keys"><span class="ctl-say">A</span></span></li>
-                <li><span class="ctl-what">Sprint / dive</span><span class="ctl-keys"><span class="ctl-say">LT</span></span></li>
+                <li><span class="ctl-what">Sprint</span><span class="ctl-keys"><span class="ctl-say">LT</span></span></li>
+                <li><span class="ctl-what">Dive / sink</span><span class="ctl-keys"><span class="ctl-say">Hold LB</span></span></li>
                 </ul>
               </div>
               <div class="ctl-card">

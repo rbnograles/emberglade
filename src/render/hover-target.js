@@ -43,6 +43,7 @@ const WORK_CENTER = new THREE.Vector3();
 const WORK_SIZE = new THREE.Vector3();
 const WORK_INFLATE = new THREE.Matrix4();
 const WORK_OFFSET = new THREE.Matrix4();
+const WORK_MARKER_INVERSE = new THREE.Matrix4();
 const WORK_HIT = new THREE.Vector3();
 const WORK_VIEW = new THREE.Vector3();
 const EDGE_CACHE = new WeakMap();
@@ -199,14 +200,16 @@ export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies
  *
  * @returns {THREE.Group} Hidden marker group ready to be added to the scene.
  */
-export function createHoverMarker() {
+export function createHoverMarker({ color = 0xffffff, opacity = 0.9, blending = THREE.NormalBlending } = {}) {
   const marker = new THREE.Group();
   marker.visible = false;
   marker.userData.material = new THREE.LineBasicMaterial({
-    color: 0xffffff,
+    color,
     transparent: true,
-    opacity: 0.9,
+    opacity,
     depthWrite: false,
+    blending,
+    toneMapped: false,
   });
   return marker;
 }
@@ -257,7 +260,9 @@ export function updateHoverMarker(marker, root, inflate = OUTLINE_INFLATE) {
     return false;
   }
 
-  root.updateMatrixWorld(true);
+  root.updateWorldMatrix(true, true);
+  marker.updateWorldMatrix(true, false);
+  WORK_MARKER_INVERSE.copy(marker.matrixWorld).invert();
   const material = marker.userData.material ?? (marker.userData.material = new THREE.LineBasicMaterial({
     color: 0xffffff,
     transparent: true,
@@ -291,9 +296,9 @@ export function updateHoverMarker(marker, root, inflate = OUTLINE_INFLATE) {
         WORK_INFLATE.premultiply(WORK_OFFSET);
         WORK_OFFSET.makeTranslation(-WORK_CENTER.x, -WORK_CENTER.y, -WORK_CENTER.z);
         WORK_INFLATE.multiply(WORK_OFFSET);
-        line.matrix.copy(obj.matrixWorld).multiply(WORK_INFLATE);
+        line.matrix.copy(WORK_MARKER_INVERSE).multiply(obj.matrixWorld).multiply(WORK_INFLATE);
       } else {
-        line.matrix.copy(obj.matrixWorld);
+        line.matrix.copy(WORK_MARKER_INVERSE).multiply(obj.matrixWorld);
       }
       line.matrixWorldNeedsUpdate = true;
       line.visible = true;

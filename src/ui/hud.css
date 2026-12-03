@@ -478,6 +478,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #touch-controls .touch-pad .use { right: calc(88 * var(--u)); bottom: calc(70 * var(--u)); }
   #touch-controls .touch-pad .jump { right: calc(14 * var(--u)); bottom: calc(94 * var(--u)); }
   #touch-controls .touch-pad .run { right: calc(150 * var(--u)); bottom: calc(58 * var(--u)); }
+  #touch-controls .touch-pad .dive { right: calc(150 * var(--u)); bottom: calc(126 * var(--u)); }
   #touch-controls .touch-pad .run.on { color: #2b2420; background: var(--accent); border-color: var(--accent); } /* latched on by a tap */
 
   /* the redesigned mobile skill panel: glassmorphic 3x3 grid with skill names, mana costs,
@@ -548,6 +549,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #touch-controls .touch-pad .use { right: 74px; bottom: 60px; }
   #touch-controls .touch-pad .jump { right: 10px; bottom: 84px; }
   #touch-controls .touch-pad .run { right: 60px; bottom: 120px; }
+  #touch-controls .touch-pad .dive { right: 120px; bottom: 120px; }
   .touch-skills-panel { padding: 5px; gap: 4px; border-radius: 14px; }
   .touch-mana { font-size: 9.5px; padding: 2px 6px; }
   #touch-controls .touch-skills-edit { height: 20px; padding: 0 8px; font-size: 9.5px; }

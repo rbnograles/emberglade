@@ -154,13 +154,14 @@ export function bodyOnRay(origin, dir, bodies, far = 120) {
  * @param {Object} [options={}] - Optional ray-march parameters.
  * @param {number} [options.step=0.5] - Initial coarse march step in tiles.
  * @param {number} [options.yOffset=0] - Optional vertical offset added to the returned `y` (e.g. chest height for bolts).
+ * @param {number} [options.maxRayDist] - Optional ray travel limit for cameras far above the ground.
  * @returns {{ x: number, y: number, z: number, hitGround: boolean }} Exact world landing point.
  */
-export function rayTerrainPoint(origin, dir, from, maxRange, groundAt, { step = 0.5, yOffset = 0 } = {}) {
+export function rayTerrainPoint(origin, dir, from, maxRange, groundAt, { step = 0.5, yOffset = 0, maxRayDist: rayLimit = null } = {}) {
   const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
   const ux = dir.x / len, uy = dir.y / len, uz = dir.z / len;
   const reach = Math.max(2, maxRange || ASSIST_RANGE);
-  const maxRayDist = Math.max(180, reach + 90);
+  const maxRayDist = Number.isFinite(rayLimit) ? Math.max(180, rayLimit) : Math.max(180, reach + 90);
   let prevT = 0;
   let hitT = null;
   for (let t = step; t <= maxRayDist; t += step) {

@@ -1,0 +1,106 @@
+import './chronicle.css';
+
+export const PATH_ART = Object.freeze({
+  forge: '/journal/forge.jpg', hunter: '/journal/hunter.jpg',
+  hearths: '/journal/hearths.jpg', arcanist: '/journal/arcanist.jpg',
+  vanguard: '/journal/vanguard.jpg', sovereign: '/journal/sovereign.jpg',
+  artisan: '/journal/artisan.jpg', pardon: '/journal/pardon.jpg',
+  invocations: '/journal/invocations.jpg',
+});
+
+// One painting per narrative arc, shared by that arc's twelve chapters.
+export const STORY_ART = Object.freeze(Object.fromEntries([
+  'arc_meadow', 'arc_autumn', 'arc_blossom', 'arc_pine', 'arc_sand',
+  'arc_canyon', 'arc_mountain', 'arc_snow', 'arc_winter', 'arc_ash',
+  'arc_volcano', 'arc_ocean', 'merc_iron_company', 'merc_warlord_wars',
+  'merc_sovereign_watch',
+].map(id => [id, `/journal/stories/${id}.jpg`])));
+export const STORY_ART_FALLBACKS = Object.freeze({
+  arc_mountain: '/scenes/guild-hall.jpg', arc_winter: '/scenes/hesper-camp.jpg',
+  arc_ash: '/scenes/village-square.jpg', arc_volcano: '/scenes/hesper-camp.jpg',
+  arc_ocean: '/scenes/village-square.jpg', merc_iron_company: '/scenes/guild-hall.jpg',
+  merc_warlord_wars: '/scenes/hesper-camp.jpg', merc_sovereign_watch: '/scenes/village-square.jpg',
+});
+
+/**
+ * How: Moves existing articles into a selected reading pane without replacing their handlers.
+ * Why: Gives narrative entries a centered illustration and a compact, browsable index.
+ * Benefits: Retains claim/track behavior, discovery privacy, and selection across refreshes.
+ * @param {HTMLElement} body Rendered chapter content.
+ * @param {string|null} selected Previously selected entry key.
+ * @param {(key: string) => void} onSelect Persists the selected key.
+ * @returns {void}
+ */
+export function chapterReader(body, selected, onSelect) {
+  const grids = [...body.querySelectorAll('.grid')];
+  const articles = grids.flatMap(grid => [...grid.children]);
+  if (!articles.length) return;
+  const reader = document.createElement('div');
+  reader.className = 'chronicle-reader';
+  const index = document.createElement('div');
+  index.className = 'chronicle-index';
+  index.setAttribute('aria-label', 'Chronicle entries');
+  const pane = document.createElement('section');
+  pane.className = 'chronicle-page';
+  pane.setAttribute('aria-label', 'Selected entry');
+  const entries = articles.map((article, i) => {
+    const title = article.querySelector('h4')?.textContent ?? `Entry ${i + 1}`;
+    const key = article.dataset.entryId ?? title;
+    const hidden = article.classList.contains('blank');
+    const src = hidden ? null : article.dataset.art ?? '/scenes/hesper-camp.jpg';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chronicle-entry';
+    const frame = document.createElement('span');
+    frame.className = 'chronicle-thumb';
+    if (src) {
+      const thumb = document.createElement('img');
+      thumb.src = src;
+      thumb.alt = '';
+      thumb.loading = 'lazy';
+      thumb.addEventListener('error', () => { thumb.hidden = true; });
+      frame.append(thumb);
+    } else frame.textContent = '?';
+    const label = document.createElement('span');
+    label.textContent = title;
+    if (article.dataset.entrySubtitle) {
+      const subtitle = document.createElement('small');
+      subtitle.textContent = article.dataset.entrySubtitle;
+      label.append(subtitle);
+    }
+    button.append(frame, label);
+    index.append(button);
+    article.classList.add('chronicle-content');
+    article.querySelector(':scope > .swatch')?.remove();
+    return { article, button, key, title, src };
+  });
+  const show = (entry) => {
+    onSelect(entry.key);
+    for (const item of entries) item.button.setAttribute('aria-pressed', String(item === entry));
+    const heading = document.createElement('h3');
+    heading.className = 'chronicle-title';
+    heading.textContent = entry.title;
+    const figure = document.createElement('div');
+    figure.className = 'chronicle-art';
+    if (entry.src) {
+      figure.classList.toggle('chronicle-portrait', entry.src.startsWith('/portraits/'));
+      const img = document.createElement('img');
+      img.src = entry.src;
+      img.alt = '';
+      img.addEventListener('error', () => { figure.hidden = true; });
+      figure.append(img);
+    } else {
+      figure.classList.add('chronicle-undiscovered');
+      figure.textContent = 'A story yet to be discovered';
+    }
+    pane.replaceChildren(heading, figure, entry.article);
+    pane.scrollTop = 0;
+  };
+  for (const entry of entries) entry.button.addEventListener('click', () => show(entry));
+  reader.append(index, pane);
+  grids[0].before(reader);
+  for (const grid of grids) grid.remove();
+  // Group headings belong to the former grid layout; each entry carries its own title.
+  for (const heading of body.querySelectorAll(':scope > h3:not(:first-child)')) heading.remove();
+  show(entries.find(entry => entry.key === selected) ?? entries[0]);
+}

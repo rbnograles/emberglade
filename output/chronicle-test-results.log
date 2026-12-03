@@ -1,0 +1,137 @@
+
+> emberglade@0.1.0 test
+> vitest run
+
+
+ RUN  v5.1.2 D:/Code/GameDev/survival-craft
+
+ ❯ tests/quality.test.js (8 tests | 1 failed) 40ms
+   ❯ quality governor (8)
+     × keeps the old limits: on foot 3 chunks at most, in the air 8, never below half resolution 16ms
+ ❯ tests/sets.test.js (16 tests | 2 failed) 22300ms
+   ❯ armor set catalogue (4)
+     × defines ten family sets, nine rank sets, seven creature-tier drop sets, and mythical quest sets of six real pieces, head, shoulders, body, arms, legs and feet 32ms
+   ❯ set badges (1)
+     × draws a distinct 16 by 16 badge for every set 24ms
+ ❯ tests/command-titles-story.test.js (7 tests | 1 failed) 45964ms
+   ❯ Story Quest Integration — Path of the Sovereign & Hero (1)
+     × embeds Hero & King titles and commands into Hesper story dialogue and the 6-step Sovereign questline 8972ms
+ ❯ tests/progression-regions.test.js (9 tests | 1 failed) 45024ms
+   ❯ parallel progression questlines and Relic Arts (2)
+     × provides 9 parallel questlines totaling 54 steps and persists progress across saves 10231ms
+ ❯ tests/homestead.test.js (72 tests | 1 failed) 186117ms
+   ❯ castle starts, guards and digging (6)
+     × starts a new world in safe open wilderness, never at a settlement 32344ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/command-titles-story.test.js > Story Quest Integration — Path of the Sovereign & Hero > embeds Hero & King titles and commands into Hesper story dialogue and the 6-step Sovereign questline
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/command-titles-story.test.js:224:45
+    222|     g.story.finish();
+    223|     expect(g.titles.has('title_peacemaker')).toBe(true);
+    224|     expect(g.questlines.ready('sovereign')).toBe(true);
+       |                                             ^
+    225|     expect(g.questlines.claim('sovereign')).toBe(true);
+    226|     expect(g.titles.has('title_adventurer')).toBe(true);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  tests/homestead.test.js > castle starts, guards and digging > starts a new world in safe open wilderness, never at a settlement
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/homestead.test.js:1596:3
+    1594|
+    1595| describe('castle starts, guards and digging', () => {
+    1596|   it('starts a new world in safe open wilderness, never at a settlemen…
+       |   ^
+    1597|     const lowland = new Set(['meadow', 'autumn', 'blossom', 'pine']);
+    1598|     for (let i = 0; i < 4; i++) {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+ FAIL  tests/progression-regions.test.js > parallel progression questlines and Relic Arts > provides 9 parallel questlines totaling 54 steps and persists progress across saves
+AssertionError: expected { done: +0, total: 58 } to deeply equal { done: +0, total: 54 }
+
+- Expected
++ Received
+
+  {
+    "done": 0,
+-   "total": 54,
++   "total": 58,
+  }
+
+ ❯ tests/progression-regions.test.js:81:34
+     79|     expect(QUESTLINES.length).toBe(9);
+     80|     const g = new Game(null, { seed: 3, mode: 'story' });
+     81|     expect(g.questlines.summary).toEqual({ done: 0, total: 54 });
+       |                                  ^
+     82|     expect(g.questlines.hudLine()).toBeTruthy();
+     83|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  tests/quality.test.js > quality governor > keeps the old limits: on foot 3 chunks at most, in the air 8, never below half resolution
+AssertionError: expected 128 to be 64 // Object.is equality
+
+- Expected
++ Received
+
+- 64
++ 128
+
+ ❯ tests/quality.test.js:90:50
+     88|     expect(LEVELS[CEILING.balanced - 1].shadowRing).toBe(1);
+     89|     // how far ahead of a plane the world should be built: a chunk sho…
+     90|     for (const l of LEVELS) expect(l.aheadTiles).toBe(l.flyRadius * 16…
+       |                                                  ^
+     91|     expect(LEVELS[CEILING.high].aheadTiles).toBe(112);
+     92|     // the distant ring: as far as 7 chunks at the top, none at the bo…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  tests/sets.test.js > armor set catalogue > defines ten family sets, nine rank sets, seven creature-tier drop sets, and mythical quest sets of six real pieces, head, shoulders, body, arms, legs and feet
+AssertionError: expected [ { id: 'woven', …(11) }, …(32) ] to have a length of 27 but got 33
+
+- Expected
++ Received
+
+- 27
++ 33
+
+ ❯ tests/sets.test.js:18:22
+     16|   it('defines ten family sets, nine rank sets, seven creature-tier dro…
+     17|     const { SET_LIST, SETS } = await import('../src/game/sets.js');
+     18|     expect(SET_LIST).toHaveLength(27);
+       |                      ^
+     19|     expect(SET_LIST.filter((s) => s.rank).map((s) => s.rank)).toEqual(…
+     20|     expect(SET_LIST.filter((s) => s.creatureTier).map((s) => s.creatur…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  tests/sets.test.js > set badges > draws a distinct 16 by 16 badge for every set
+AssertionError: tier_uncommon: Target cannot be null or undefined.
+ ❯ tests/sets.test.js:145:28
+    143|     for (const set of SET_LIST) {
+    144|       const rows = EMBLEMS[set.emblem];
+    145|       expect(rows, set.id).toHaveLength(10);
+       |                            ^
+    146|       for (const row of rows) expect(row, set.id).toHaveLength(10);
+    147|       const px = badgePixels(set.id);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+
+ Test Files  5 failed | 88 passed (93)
+      Tests  6 failed | 1340 passed (1346)
+   Start at  14:51:54
+   Duration  335.75s (tests 93%, import 6%)
+

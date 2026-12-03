@@ -17,6 +17,27 @@ import { wornArmourParts } from './armour-models.js';
 import { TITLE_RARITY } from '../game/titles.js';
 import { ITEMS } from '../game/items.js';
 import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
+import { createHoverMarker, updateHoverMarker } from './hover-target.js';
+
+function primaryGeometryColour(geometry) {
+  const colors = geometry?.getAttribute('color');
+  if (!colors?.count) return null;
+  const stride = Math.max(1, Math.floor(colors.count / 256));
+  const counts = new Map();
+  for (let i = 0; i < colors.count; i += stride) {
+    const r = colors.getX(i), g = colors.getY(i), b = colors.getZ(i);
+    const key = `${Math.round(r * 15)},${Math.round(g * 15)},${Math.round(b * 15)}`;
+    const entry = counts.get(key) ?? { count: 0, r: 0, g: 0, b: 0 };
+    entry.count++;
+    entry.r += r;
+    entry.g += g;
+    entry.b += b;
+    counts.set(key, entry);
+  }
+  let dominant = null;
+  for (const entry of counts.values()) if (!dominant || entry.count > dominant.count) dominant = entry;
+  return dominant ? new THREE.Color().setRGB(dominant.r / dominant.count, dominant.g / dominant.count, dominant.b / dominant.count) : null;
+}
 
 /**
  * Classifies an item definition into its held-item grip profile for both third-person and
@@ -404,6 +425,8 @@ export class PlayerModel {
     this.itemModels = itemModels;
     this.group = new THREE.Group();
     this.group.rotation.order = 'YXZ'; // so leaning forward or back follows the way the character faces
+    this.presenceMarker = createHoverMarker({ opacity: 0.32, blending: THREE.AdditiveBlending });
+    this.group.add(this.presenceMarker);
     // Everything is built inside a frame that carries the character's build and height, which leaves
     // the group itself free for the turn, lean and flinch animations.
     const g = (this.frame = new THREE.Group());
@@ -634,12 +657,14 @@ export class PlayerModel {
     this.auraTime = 0;
     this.auraRadius = 0.62;
     g.add(this.aura);
-    // Passive Fear / Presence Aura glow (rings, translucent body radiance shell, and rising glowing wisps)
+    // Keep the aura trigger, but use only white mesh-edge highlights for its character visual.
     this.presenceAura = new THREE.Group();
     this.presenceAura.visible = false;
     this.presenceKey = 'none';
     this.presenceTime = 0;
     this.presenceIntensity = 0.75;
+    this.presenceColor = 0xffffff;
+    this.primaryArmorColor = null;
     const glowMat = (opacity) => new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -652,25 +677,28 @@ export class PlayerModel {
     const innerRingGeo = new THREE.RingGeometry(0.60, 0.82, 36);
     innerRingGeo.rotateX(-Math.PI / 2);
     this.presenceInnerRing = new THREE.Mesh(innerRingGeo, glowMat(0.55));
+    this.presenceInnerRing.visible = false;
     this.presenceInnerRing.position.y = 0.08;
     this.presenceInnerRing.renderOrder = 5;
     const outerRingGeo = new THREE.RingGeometry(0.88, 0.99, 36);
     outerRingGeo.rotateX(-Math.PI / 2);
     this.presenceOuterRing = new THREE.Mesh(outerRingGeo, glowMat(0.36));
+    this.presenceOuterRing.visible = false;
     this.presenceOuterRing.position.y = 0.06;
     this.presenceOuterRing.renderOrder = 5;
-    this.presenceShell = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.62, 1.55, 20, 1, true), glowMat(0.14));
-    this.presenceShell.position.y = 0.9;
-    this.presenceShell.renderOrder = 4;
+    // The old tapered cylinder floated around the block figure instead of following its silhouette.
+    // Per-part glow meshes are added after the character's body, outfit and armor exist.
+    this.presenceShell = null;
     this.presenceMotes = [];
     const wispGeo = new THREE.OctahedronGeometry(0.065, 0);
     for (let i = 0; i < PRESENCE_MOTES; i++) {
       const wisp = new THREE.Mesh(wispGeo, glowMat(0.9));
+      wisp.visible = false;
       wisp.renderOrder = 6;
       this.presenceMotes.push(wisp);
       this.presenceAura.add(wisp);
     }
-    this.presenceAura.add(this.presenceInnerRing, this.presenceOuterRing, this.presenceShell);
+    this.presenceAura.add(this.presenceInnerRing, this.presenceOuterRing);
     g.add(this.presenceAura);
     // the glider's wing, shown overhead while gliding
     this.wing = part(2.2, 0.06, 0.9, 0xf2efe6, 0, 1.95, 0.05);
@@ -875,6 +903,7 @@ export class PlayerModel {
     this.enchantColor = null;
     this.sonicBoosting = false;
     this.soarDropping = false;
+    this.soarLaunching = false;
     this.gracefulDescending = false;
     this.effectTime = 0;
     this.applyLook(look ?? DEFAULT_LOOK);
@@ -1131,59 +1160,34 @@ export class PlayerModel {
     if (key === this.presenceKey) return;
     this.presenceKey = key;
     this.presenceAura.visible = !!visual?.active;
+    this.presenceMarker.visible = false;
     if (!visual?.active) return;
     const primary = visual.color ?? 0x7fd8ff;
     const accent = visual.accent ?? 0xffffff;
     this.presenceIntensity = visual.intensity ?? 0.75;
+    this.presenceColor = primary;
+    this.syncPresenceOutlineColour();
+    // Hidden ring and mote materials retain their colors for existing aura data consumers.
     this.presenceInnerRing.material.color.setHex(primary);
     this.presenceOuterRing.material.color.setHex(accent);
-    this.presenceShell.material.color.setHex(primary);
     this.presenceMotes.forEach((wisp, i) => {
       wisp.material.color.setHex(i % 2 === 0 ? primary : accent);
     });
-    this.movePresenceAura(0);
+    this.movePresenceAura();
+  }
+
+  syncPresenceOutlineColour() {
+    this.presenceMarker.userData.material.color.set(this.primaryArmorColor ?? this.presenceColor ?? 0xffffff);
   }
 
   /**
-   * Animates the glowing Presence Aura rings, body radiance shell, and spiraling rising wisps.
+   * Keeps the white voxel-edge highlight aligned with each animated character mesh.
    *
-   * How: Advances `this.presenceTime`, pulses shell opacity and ring scale smoothly, counter-rotates
-   * the inner/outer ground rings, and lifts the diamond wisps in a double helix around the body.
-   * Why: Makes the passive Fear / Rare-repel aura feel alive and clearly visible on the character.
-   * Benefits:
-   * - Smooth 60fps animation with zero allocations.
-   *
-   * @param {number} dt - Frame delta time in seconds.
    * @returns {void}
    */
-  movePresenceAura(dt) {
+  movePresenceAura() {
     if (!this.presenceAura.visible) return;
-    this.presenceTime += dt;
-    const t = this.presenceTime;
-    const kInt = this.presenceIntensity;
-    const pulse = Math.sin(t * 3.2);
-    this.presenceInnerRing.rotation.y = t * 0.75;
-    this.presenceInnerRing.scale.setScalar(1 + pulse * 0.05);
-    this.presenceInnerRing.material.opacity = Math.min(0.85, (0.46 + 0.14 * pulse) * kInt);
-    this.presenceOuterRing.rotation.y = -t * 0.55;
-    this.presenceOuterRing.scale.setScalar(1 - pulse * 0.04);
-    this.presenceOuterRing.material.opacity = Math.min(0.65, (0.30 + 0.10 * -pulse) * kInt);
-    this.presenceShell.scale.set(1 + pulse * 0.035, 1, 1 + pulse * 0.035);
-    this.presenceShell.material.opacity = Math.min(0.28, (0.12 + 0.05 * pulse) * kInt);
-    const n = this.presenceMotes.length;
-    for (let i = 0; i < n; i++) {
-      const wisp = this.presenceMotes[i];
-      const frac = i / n;
-      const phase = (t * 0.55 + frac) % 1;
-      const angle = t * 1.45 + frac * Math.PI * 2;
-      const radius = 0.62 + 0.10 * Math.sin(t * 2.2 + i);
-      const y = 0.14 + phase * 1.78;
-      wisp.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
-      wisp.rotation.y = angle * 1.5;
-      wisp.rotation.x = t * 2 + i;
-      const fade = Math.sin(phase * Math.PI);
-      wisp.scale.setScalar((0.55 + 0.65 * fade) * Math.min(1.25, 0.8 + kInt * 0.3));
-    }
+    updateHoverMarker(this.presenceMarker, this.frame, 0.006);
   }
 
   startSwing() { this.swing = 1; }
@@ -1407,6 +1411,8 @@ export class PlayerModel {
    * @param {Array<string|null>} ids - Worn item id (or null) per armor slot, in ARMOR_SLOTS order.
    */
   setWornArmour(ids) {
+    const previousPrimary = this.primaryArmorColor;
+    let firstWornPrimary = null, bodyWornPrimary = null;
     for (const mesh of this.wornMeshes ?? []) {
       mesh.removeFromParent();
       mesh.material.dispose();
@@ -1425,6 +1431,9 @@ export class PlayerModel {
         const model = worn.parts[fit.model];
         if (!model) continue;
         const { g, edges } = wornPartGeometry(id, model, fit);
+        const meshPrimary = primaryGeometryColour(g);
+        firstWornPrimary ??= meshPrimary;
+        if (slot === 'body') bodyWornPrimary ??= meshPrimary;
         // pushed back a hair in depth, so the outline lying on its faces always draws over them
         const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
         mesh.castShadow = true;
@@ -1450,6 +1459,8 @@ export class PlayerModel {
         if (slot === 'arms' || (slot === 'legs' && fit.on !== 'body')) this[fit.on].children[0].visible = false;
       }
     });
+    this.primaryArmorColor = bodyWornPrimary ?? firstWornPrimary ?? previousPrimary;
+    this.syncPresenceOutlineColour();
     if (this.hairPieces) this.showHair();
   }
 
@@ -1457,8 +1468,8 @@ export class PlayerModel {
   setWings(colour) {
     this.wings.traverse((o) => {
       if (!o.isMesh) return;
-      o.material.color.setHex(colour);
-      o.material.emissive.setHex(colour);
+      o.material.color?.setHex(colour);
+      o.material.emissive?.setHex(colour);
       o.userData.base?.setHex(colour); // so a damage flash fades back to it
     });
   }
@@ -1604,6 +1615,9 @@ export class PlayerModel {
    * @param {Array<number|null>} colors - Hex colors (`0xRRGGBB`) or `null` per slot index.
    */
   setArmor(colors) {
+    const primary = colors[1] ?? colors.find((color) => color !== null && color !== undefined) ?? null;
+    this.primaryArmorColor = primary === null ? null : new THREE.Color(primary);
+    this.syncPresenceOutlineColour();
     for (let i = 0; i < this.armorParts.length; i++) {
       const color = colors[i] ?? null;
       for (const mesh of this.armorParts[i]) {
@@ -1775,7 +1789,6 @@ export class PlayerModel {
     this.prone = this.swimBlend;
 
     this.moveAura(dt);
-    this.movePresenceAura(dt);
     this.phase = moving || swimming ? this.phase + dt * (swimming ? (moving ? 8.5 : 4.2) : speed * 2.4) : 0;
     const s = Math.sin(this.phase) * 0.7;
 
@@ -1810,7 +1823,7 @@ export class PlayerModel {
     // Wings spread and beat in 3D while soaring; flare upward into a V during drop-slam or glide wide on graceful descent.
     this.wings.visible = !!this.soaring;
     if (this.soaring) {
-      this.wingBeat = (this.wingBeat ?? 0) + dt * (descending ? 12 : graceful ? 4.4 : this.sonicBoosting ? 14 : moving ? 7.5 : 3.8);
+      this.wingBeat = (this.wingBeat ?? 0) + dt * (this.soarLaunching ? 18 : descending ? 12 : graceful ? 4.4 : this.sonicBoosting ? 14 : moving ? 7.5 : 3.8);
       const flap = Math.sin(this.wingBeat);
       for (const hinge of this.wings.children) {
         if (descending) {
@@ -1846,7 +1859,13 @@ export class PlayerModel {
     }
 
     // Soaring flight & descending poses: superhero drop-slam stance or serene angel float-down on graceful descent.
-    if (descending && !swimming && !this.gliding) {
+    if (this.soarLaunching && this.soaring && !swimming && !this.gliding) {
+      const beat = Math.sin(clock * 24) * 0.12;
+      this.legL.rotation.set(-0.75 + beat, 0, -0.12);
+      this.legR.rotation.set(-0.95 - beat, 0, 0.12);
+      this.armL.rotation.set(-0.95 - beat, 0, -0.52);
+      if (!swinging) this.armR.rotation.set(armed ? -0.8 + beat : -0.95 + beat, 0, armed ? 0.48 : 0.52);
+    } else if (descending && !swimming && !this.gliding) {
       const brace = Math.sin(clock * 14) * 0.04;
       this.legL.rotation.set(-0.62 + brace, 0, -0.08); // left knee raised for three-point landing
       this.legR.rotation.set(0.28 - brace, 0, 0.08);   // right leg extended down cleanly
@@ -2016,6 +2035,7 @@ export class PlayerModel {
     // Turn smoothly toward the facing angle and animate active clothing/enchantment visuals.
     this.updateEffectFx(dt, clock);
     this.group.rotation.y += d * Math.min(1, dt * 14);
+    this.movePresenceAura();
   }
 }
 

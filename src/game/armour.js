@@ -504,8 +504,8 @@ const tierItems = Object.fromEntries(
  * Why: Allows `sets.js`, `items.js`, `render/armour-models.js`, and `ui/set-badges.js` to consume
  * mythical quest armor sets with zero special-case branching.
  * Benefits:
- * - Full 6-piece **Sovereign's Absolution** regalia grants `bountyImmune: 1` (permanent immunity
- *   to bounties and hunters while worn) plus flight and mythical endgame stats.
+ * - Full 6-piece mythical quest regalia can carry unique progression passives, from Sovereign's
+ *   Absolution's bounty immunity to Poseidon's underwater capabilities.
  */
 export const QUEST_SETS = Object.freeze([
   Object.freeze({
@@ -528,6 +528,26 @@ export const QUEST_SETS = Object.freeze([
     emblem: 'scales',
     motion: 'orbit',
   }),
+  Object.freeze({
+    id: 'poseidon',
+    questSet: 'poseidon',
+    name: 'Poseidon',
+    tier: 11,
+    def: 8,
+    uses: 4500,
+    visualRank: 8,
+    style: 'poseidon',
+    colour: 0x147e9a,
+    trim: 0xe7c95b,
+    glow: 0x73efff,
+    part: Object.freeze({ stat: 'endurance', value: 12 }),
+    full: Object.freeze({ stat: 'spirit', value: 15 }),
+    passive: Object.freeze({ waterBreathing: 1, underwaterSkills: 1, swimSpeed: 0.5, swimStamina: 0.65, def: 5 }),
+    passiveText: 'Breathe underwater, cast skills below the surface, +50% swim speed, 65% less swim stamina drain, and +5 armor',
+    text: 'Mythical teal-and-gold sea armor, claimed from the Kraken. Its pressure wards hold the breath and power of the sea around its wearer.',
+    emblem: 'trident',
+    motion: 'orbit',
+  }),
 ]);
 export const QUEST_SET = Object.freeze(Object.fromEntries(QUEST_SETS.map((s) => [s.id, s])));
 export const questPieceId = (s, end) => `${s.id}_${end}`;
@@ -547,7 +567,7 @@ const questItems = Object.fromEntries(
         color: s.colour,
         stack: 1,
         questSet: s.id,
-        hint: `RMB: wear. Mythical Velaris Questline relic (${s.name} set — full 6-piece grants eternal Bounty Immunity)`,
+        hint: `RMB: wear. Mythical relic (${s.name} set — full 6-piece: ${s.passiveText})`,
       },
     ]),
   ),

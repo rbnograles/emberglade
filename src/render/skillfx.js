@@ -1361,7 +1361,7 @@ export class SkillFx {
       return;
     } else if (type === 'herodescent') {
       // Hero Descent S-Rank impact: colossal golden-crimson shockwave dome, triple aura rings, and flying stone chunks
-      const y = d.y ?? this.y(d.x, d.z), r = d.radius ?? 7.5;
+      const y = d.y ?? this.y(d.x, d.z), r = d.radius ?? 12;
       this.ring(d.x, d.z, r, 0xffd24a, 0.55, y);
       this.ring(d.x, d.z, r * 1.3, 0xff5a3a, 0.75, y);
       this.ring(d.x, d.z, r * 1.65, 0xffffff, 0.9, y);

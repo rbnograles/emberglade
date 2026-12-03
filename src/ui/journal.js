@@ -8,6 +8,7 @@ import { regionOf, regionBandText } from '../world/regions.js';
 import { WILDLIFE } from '../game/wildlife.js';
 import { iconURL } from './icons.js';
 import { blowText } from './creature-tip.js';
+import { chapterReader, PATH_ART, STORY_ART, STORY_ART_FALLBACKS } from './chronicle.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -100,8 +101,9 @@ export class Journal {
     this.game = game;
     this.all = all;
     this.portrait = portrait;
-    this.tab = 'creatures';
-    this.wsFilter = 'open';
+    this.tab = 'paths';
+    this.chapterSelection = {};
+    this.wsFilter = 'all';
     this.wsArc = 'all';
     this.root = document.getElementById('journal');
     // clicks inside the journal never reach the world behind it
@@ -153,21 +155,25 @@ export class Journal {
     const count = (list, known) => `${list.filter(known).length} / ${list.length}`;
 
     const head = el('header');
-    head.append(el('h2', '', 'Journal'));
+    const brand = el('div', 'chronicle-brand');
+    brand.append(el('h2', '', 'Your Chronicle'), el('p', '', 'The paths you walk. The stories you uncover.'));
+    head.append(brand);
     const pathSum = this.game.questlines?.summary ?? { done: 0, total: 30 };
     const wsDone = this.game.worldStory?.completedCount ?? 0;
     const wsTotal = this.game.worldStory?.totalCount ?? 180;
     const tabs = el('nav');
+    tabs.setAttribute('aria-label', 'Chronicle chapters');
     for (const [id, label, tally] of [
+      ['paths', 'Paths', `${pathSum.done} / ${pathSum.total}`],
+      ['worldstory', 'Stories', `${wsDone} / ${wsTotal}`],
+      ['seals', 'Seals', `${this.game.twelve.taken.length} / 12`],
+      ['world', 'World & Lore', count(places, (b) => this.walked(b))],
       ['creatures', 'Creatures', count(kinds, (k) => this.met(k))],
       ['vehicles', 'Vehicles', count(BUILDABLE, built)],
       ['items', 'Things', count(items, (i) => this.held(i))],
-      ['world', 'The world', count(places, (b) => this.walked(b))],
-      ['paths', 'Paths', `${pathSum.done} / ${pathSum.total}`],
-      ['worldstory', 'Story World', `${wsDone} / ${wsTotal}`],
-      ['seals', 'Seals', `${this.game.twelve.taken.length} / 12`],
     ]) {
       const b = el('button', 'tab' + (this.tab === id ? ' on' : ''), label);
+      b.setAttribute('aria-pressed', String(this.tab === id));
       b.append(el('small', '', tally));
       b.addEventListener('click', () => {
         this.tab = id;
@@ -189,6 +195,9 @@ export class Journal {
     else if (this.tab === 'worldstory') this.worldStoryTab(body);
     else if (this.tab === 'seals') this.seals(body);
     else this.world(body);
+    if (['paths', 'worldstory', 'seals', 'world'].includes(this.tab)) {
+      chapterReader(body, this.chapterSelection[this.tab], key => { this.chapterSelection[this.tab] = key; });
+    }
     card.append(body);
     card.append(el('p', 'note', this.all
       ? 'Developer build: every page is open from the start. In a released game a page is written when you find its subject.'
@@ -425,7 +434,7 @@ export class Journal {
     const sum = ql.summary;
     const readyCount = ql.readyCount;
     body.append(el('h3', '', `Progression Paths: ${sum.done} of ${sum.total} milestones complete` + (readyCount ? ` · ${readyCount} ready to claim!` : '')));
-    body.append(el('p', 'note', 'Five parallel questlines that grow your power alongside Hesper\'s story and the Twelve. Pin any path to track its active milestone on your HUD, and claim rewards as you finish steps.'));
+    body.append(el('p', 'note', 'Choose a path to read its story and milestones. Track your next step on the HUD, and claim rewards as your journey unfolds.'));
     if (readyCount > 1) {
       const allBtn = el('button', 'chip on', `Claim all ready (${readyCount})`);
       allBtn.addEventListener('click', () => {
@@ -436,13 +445,22 @@ export class Journal {
     }
     const grid = el('div', 'grid');
     for (const row of ql.journalRows()) {
-      if (row.hidden) continue;
       const card = el('article', 'place');
       const swatch = el('i', 'swatch');
       swatch.style.background = row.colour;
+      card.dataset.entryId = row.id;
+      card.dataset.art = PATH_ART[row.id] ?? '/scenes/hesper-camp.jpg';
       const text = el('div', 'text');
       const title = el('h4', '', `${row.name} (${row.stage}/${row.total})`);
       text.append(title, el('p', 'lore', row.summary));
+      if (row.hidden) {
+        const requirement = row.minLevel ? `Reach level ${row.minLevel} and ` : '';
+        const begin = row.teacher ? 'meet this path’s teacher to begin its trials.' : 'follow the clues in Velaris to begin this path.';
+        text.append(el('p', 'quest-instruction', `◇ Not yet begun — ${requirement}${begin}`));
+        card.append(swatch, text);
+        grid.append(card);
+        continue;
+      }
       if (!row.done) {
         if (row.canClaim) {
           const claim = el('button', 'chip on', '★ Claim Reward');
@@ -452,7 +470,7 @@ export class Journal {
           });
           text.append(claim);
         }
-        if (row.returnToTeacher) text.append(el('p', 'strong', '☯ Return to Master Kaien to learn this skill.'));
+        if (row.returnToTeacher) text.append(el('p', 'strong quest-instruction', '☯ Return to your teacher to learn this skill.'));
         if (!row.clueGated) {
           const pin = el('button', 'chip' + (row.pinned ? ' on' : ''), row.pinned ? '◆ Tracking on HUD' : 'Track on HUD');
           pin.addEventListener('click', () => {
@@ -468,14 +486,17 @@ export class Journal {
         const mark = s.state === 'done' ? '✓' : s.state === 'ready' ? '★' : s.state === 'active' ? '◆' : '○';
         const prog = (s.state === 'active' || s.state === 'ready') && s.progress[1] > 1 ? ` (${s.progress[0]}/${s.progress[1]})` : '';
         const cls = s.state === 'done' ? 'weak' : s.state === 'ready' || s.state === 'active' ? 'strong' : 'where';
-        text.append(el('p', cls, `${mark} ${s.title}${prog}: ${s.text}` + (s.rewardText ? ` — ${s.rewardText}` : '')));
+        const instruction = el('p', `${cls} quest-instruction`, `${mark} ${s.title}${prog}: ${s.text}`);
+        if (s.rewardText) instruction.append(el('span', 'quest-reward', `Reward: ${s.rewardText}`));
+        text.append(instruction);
       }
       if (hiddenCount > 0) {
-        text.append(el('p', 'where', `🔒 ${hiddenCount} remaining clue${hiddenCount === 1 ? '' : 's'} hidden — complete the current trial to uncover the next clue.`));
+        text.append(el('p', 'where quest-instruction', `🔒 ${hiddenCount} remaining clue${hiddenCount === 1 ? '' : 's'} hidden — complete the current trial to uncover the next clue.`));
       }
       card.append(swatch, text);
       grid.append(card);
     }
+    if (!grid.children.length) body.append(el('p', 'note', 'Your paths are waiting to be discovered. Meet teachers and follow the clues you find across Emberglade to begin a new chapter.'));
     body.append(grid);
   }
 
@@ -526,14 +547,15 @@ export class Journal {
 
     const filterRow = el('div', 'row-buttons');
     for (const [fId, fLabel] of [
+      ['all', `All stories (${ws.totalCount})`],
       ['open', 'Available'],
       ['merc', 'Mercenary Quests'],
       ['fortress', 'Fortress Raids'],
       ['ready', `Ready to Claim (${ready})`],
       ['done', 'Completed'],
-      ['all', 'All (180)'],
     ]) {
       const b = el('button', 'chip' + (this.wsFilter === fId ? ' on' : ''), fLabel);
+      b.setAttribute('aria-pressed', String(this.wsFilter === fId));
       b.addEventListener('click', () => {
         this.wsFilter = fId;
         this.render();
@@ -544,6 +566,7 @@ export class Journal {
 
     const arcRow = el('div', 'row-buttons');
     const allArcBtn = el('button', 'chip' + (this.wsArc === 'all' ? ' on' : ''), 'All 15 Arcs');
+    allArcBtn.setAttribute('aria-pressed', String(this.wsArc === 'all'));
     allArcBtn.addEventListener('click', () => {
       this.wsArc = 'all';
       this.render();
@@ -552,6 +575,8 @@ export class Journal {
     for (const arc of ws.arcs) {
       const arcDone = arc.questIds.filter((id) => ws.completed.has(id)).length;
       const b = el('button', 'chip' + (this.wsArc === arc.id ? ' on' : ''), `${arc.badge} (${arcDone}/${arc.questIds.length})`);
+      b.setAttribute('aria-pressed', String(this.wsArc === arc.id));
+      b.title = arc.name;
       b.addEventListener('click', () => {
         this.wsArc = arc.id;
         this.render();
@@ -572,10 +597,8 @@ export class Journal {
       return true;
     });
 
-    const shown = filtered.slice(0, 60);
-    if (filtered.length > shown.length) {
-      body.append(el('p', 'note', `Showing first ${shown.length} of ${filtered.length} matching quests — select an Arc above to narrow further.`));
-    }
+    const shown = filtered;
+    const arcsById = new Map(ws.arcs.map(arc => [arc.id, arc]));
 
     const grid = el('div', 'grid');
     const p = this.game.player;
@@ -586,18 +609,23 @@ export class Journal {
       const card = el('article', 'place');
       const swatch = el('i', 'swatch');
       swatch.style.background = isClaimed ? '#7fe08a' : q.color;
+      card.dataset.entryId = q.id;
+      card.dataset.art = STORY_ART[q.arcId] ?? STORY_ART_FALLBACKS[q.arcId] ?? '/scenes/hesper-camp.jpg';
       const text = el('div', 'text');
+      const arc = arcsById.get(q.arcId);
+      if (arc) card.dataset.entrySubtitle = `${arc.badge} · ${arc.questIds.indexOf(q.id) + 1}/${arc.questIds.length}`;
       const dist = Math.round(Math.hypot(q.x - p.x, q.z - p.z));
       const tag = q.kind === 'fortress' ? '🏰 Fortress Raid' : q.isMerc ? '⚔ Mercenary Story' : '✦ World Chronicle';
       text.append(el('h4', '', `${isClaimed ? '✓ ' : isComp ? '★ ' : ''}${q.title} · Lv ${q.level}`));
+      if (arc) text.append(el('p', 'fact', `${arc.name} · Chapter ${arc.questIds.indexOf(q.id) + 1} of ${arc.questIds.length}`));
       text.append(el('p', 'fact', `${tag} · ${q.regionName} (${dist.toLocaleString()} m)`));
-      text.append(el('p', 'strong', q.text));
       text.append(el('p', 'lore', q.hesperLink));
+      text.append(el('p', 'strong quest-instruction', q.text));
       const r = q.reward ?? {};
       const rParts = [`+${r.coins ?? 0} coins`, `+${r.xpLevels ?? 0} lv XP`];
       if (r.statPoints) rParts.push(`+${r.statPoints} stat pts`);
       if (r.skillPoints) rParts.push(`+${r.skillPoints} skill pts`);
-      text.append(el('p', 'made', `Reward: ${rParts.join(' · ')}`));
+      text.append(el('p', 'quest-reward', `Reward: ${rParts.join(' · ')}`));
 
       const btns = el('div', 'row-buttons');
       if (isComp && !isClaimed) {
@@ -637,7 +665,7 @@ export class Journal {
       const p = el('article', 'place' + (r.state === 'unknown' ? ' blank' : ''));
       const text = el('div', 'text');
       text.append(el('h4', '', r.title));
-      for (const line of r.lines) text.append(el('p', r.state === 'taken' ? 'lore' : 'where', line));
+      for (const line of r.lines) text.append(el('p', r.state === 'taken' ? 'lore' : 'where quest-instruction', line));
       p.append(text);
       grid.append(p);
     }

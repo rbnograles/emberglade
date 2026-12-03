@@ -876,7 +876,7 @@ kbd { color: #2b2420; background: #e6d7b8; }
 }
 
 /* ---- journal ---- */
-#journal { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: rgba(12, 10, 9, 0.6); backdrop-filter: blur(3px); }
+#journal { position: fixed; inset: 0; z-index: 9; width: 100vw; height: 100dvh; background: #14282c; }
 .journal-card { width: min(1080px, 96vw); height: min(760px, 92dvh); display: flex; flex-direction: column; padding: 18px 22px; color: var(--cream);
   background: var(--card); border: 3px solid var(--card-edge); border-radius: 18px; box-shadow: 0 10px 0 rgba(0, 0, 0, 0.3); }
 .journal-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 12px; }

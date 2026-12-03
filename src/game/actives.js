@@ -12,6 +12,8 @@ export const MANA_REFILL = 30; // seconds for an empty mana bar to fill
 export const DEATHLESS_EVERY = 300; // seconds between two saves by Deathless
 export const UNBROKEN_EVERY = 60; // seconds between two saves by Unbroken (an EX art)
 const DASH_TIME = 0.2; // seconds a dash takes
+const HERO_DESCENT_LEAP_MULT = 1; // travel to the marked landing point; range supplies the fivefold reach increase
+const HERO_DESCENT_HEIGHT = 240; // high enough to pull the hero toward the camera for the descent shot
 const BURN_SHARE = 0.15; // a skill's fire burns for this share of its hit, every second
 // the kinds of active that strike what they reach (the rest heal, guard, or move the player)
 export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent', 'blade_art']);
@@ -69,7 +71,8 @@ export class Actives {
   /**
    * Returns the reason an active skill cannot currently be cast, or `''` when ready.
    *
-   * How: Checks unlock rank, cooldown, mana, `canShoot`, bow/arrow requirements, and enforces
+   * How: Checks unlock rank, cooldown, mana, `canShoot` (with the full Poseidon set's underwater skill
+   * permission), bow/arrow requirements, and enforces
    * Velaris's Neutral Zone peace ward for any `STRIKING` skill (`strike`, `bolt`, `chain`, `zone`,
    * `volley`, `burst`, `line`, `cone`).
    * Why: Blocks offensive skill casts inside the Great Exile Pardon City of Velaris while still
@@ -86,7 +89,8 @@ export class Actives {
     if (STRIKING.has(a.kind) && g.inNeutralZone) return 'Neutral Zone: no fighting inside the Great Exile Pardon City of Velaris';
     if (this.left(id) > 0) return `${node.name} is ready in ${Math.ceil(this.left(id))} s`;
     if ((g.player.mana ?? 0) < this.manaCost(id)) return `Not enough mana for ${node.name}`;
-    if (!g.canShoot) return g.vehicle ? 'Not from a vehicle' : 'Not under water';
+    const poseidonUnderwater = g.submerged && !g.vehicle && g.setPassive.underwaterSkills;
+    if (!g.canShoot && !poseidonUnderwater) return g.vehicle ? 'Not from a vehicle' : 'Not under water';
     if (a.bow || a.kind === 'volley') {
       if (!rangedOf(g.held)) return `${node.name} needs a bow or crossbow in hand`;
       if (nextArrowSlot(g.inv.slots) < 0) return 'No arrows';
@@ -293,8 +297,8 @@ export class Actives {
    * Hero Descent (Rank S Art): leaps sky-high toward the targeted location and crashes down,
    * carving a crater, unleashing an aura shockwave, and stunning nearby enemies.
    *
-   * How: Starts an invulnerable `this.descent` arc (`riseTime = 0.42s`, `diveTime = 0.36s`) that
-   * elevates the player `18` tiles above terrain before slamming onto `resolveLandingSpot` and
+   * How: Starts an invulnerable `this.descent` arc (`riseTime = 0.36s`, `diveTime = 0.32s`) that
+   * elevates the player `160` tiles above terrain before slamming onto `resolveLandingSpot` and
    * triggering `finishHeroDescent()`.
    * Why: Delivers the S-rank signature Hero Descent aerial slam without self-damage.
    * Benefits: Seamless integration with `Actives.immune`, `PlayerModel.descending`, terrain cratering,
@@ -313,7 +317,7 @@ export class Actives {
   cast_hero_descent(id, a, v, { p, dx, dz, at, power }) {
     const g = this.game;
     if (this.descent) return false;
-    const range = v('range') ?? 36;
+    const range = v('range') ?? 120;
     const dest = this.resolveLandingSpot(p, at, dx, dz, range);
     // Part 1 Takeoff Shatter: fractures launch terrain (heals in 0.5 days like takeoff craters)
     const takeoffY = g.standY(p.x, p.z);
@@ -332,14 +336,14 @@ export class Actives {
       range,
       dx,
       dz,
-      peakY: Math.max(p.y, dest.y) + 18,
+      peakY: Math.max(p.y, dest.y) + HERO_DESCENT_HEIGHT,
       t: 0,
-      riseTime: 0.36,
+      riseTime: 0.9,
       hoverTime: 0,
       maxHover: 4.0,
       diveTime: 0.32,
       diveT: 0,
-      radius: v('radius') ?? a.radius ?? 7.5,
+      radius: v('radius') ?? a.radius ?? 12,
       power: power * v('power'),
       stun: v('stun') ?? 3.0,
       knock: a.knock ?? 10,
@@ -366,7 +370,7 @@ export class Actives {
     const d = this.descent;
     if (!d || (d.phase !== 'hover' && d.phase !== 'leap') || !Number.isFinite(aim.x) || !Number.isFinite(aim.z)) return false;
     const p = this.game.player;
-    const dest = this.resolveLandingSpot(p, aim, d.dx, d.dz, d.range ?? 36);
+    const dest = this.resolveLandingSpot(p, aim, d.dx, d.dz, d.range ?? 120);
     d.tx = dest.x;
     d.ty = dest.y;
     d.tz = dest.z;
@@ -971,8 +975,8 @@ export class Actives {
         d.t += dt;
         const k = Math.min(1, d.t / d.riseTime);
         const ease = 1 - (1 - k) ** 2;
-        p.x = d.sx + (d.tx - d.sx) * 0.25 * k;
-        p.z = d.sz + (d.tz - d.sz) * 0.25 * k;
+        p.x = d.sx + (d.tx - d.sx) * HERO_DESCENT_LEAP_MULT * k;
+        p.z = d.sz + (d.tz - d.sz) * HERO_DESCENT_LEAP_MULT * k;
         p.y = d.sy + (d.peakY - d.sy) * ease;
         p.vy = 0;
         if (d.t >= d.riseTime) {

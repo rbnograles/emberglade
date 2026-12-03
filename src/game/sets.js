@@ -1,10 +1,10 @@
-// Armor sets: wearing the head, body, arms, legs and feet pieces of one family together. Pure rules,
-// like gear.js: the Game adds these on top of gear and never changes the permanent points in Progress.
+// Armor sets: wearing the head, shoulders, body, arms, legs and feet pieces of one family together.
+// Pure rules, like gear.js: the Game adds these on top of gear and never changes permanent Progress points.
 //   part: the bonus at three pieces (a stat)
-//   full: the bonus at all five (a stat and a passive); the three-piece bonus stays
+//   full: the bonus at all six (a stat and a passive); the three-piece bonus stays
 //   passive: extra worn properties, in the same terms as an item's own: def, speed, warm, cool (added up
 //            with the worn gear), damage and needs (fractions that scale damage dealt and hunger/thirst),
-//            and fly (the wearer can take to the air; see Game.soaring)
+//            and traversal/combat flags such as fly, waterBreathing and underwaterSkills
 //   emblem: which badge picture the set wears (see ui/set-badges.js)
 //   motion: how its aura moves when the full set is worn
 //   rank: for the Adventurers' Guild's rank sets (armour.js), the rank whose promotion gives it

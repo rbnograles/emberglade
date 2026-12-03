@@ -63,7 +63,7 @@ export class Progress {
     }
     this._mods = null;
     this.guildRank = GUILD_RANK_ORDER.includes(guildRank) ? guildRank : (arts ? 'EX' : 'F');
-    this.arts = !!arts || this.guildRank === 'EX'; // the EX arts are held: the guild rank is EX (see grant)
+    this.arts = !!arts || this.guildRank === 'EX' || this.dev; // EX arts are held at rank EX or exposed in dev mode
     // Questline-unlocked Relic Arts (synced by Questlines, also accepted from saved state)
     this.questArts = new Set(Array.isArray(saved.questArts) ? saved.questArts.filter((id) => NODE[id]?.questArt) : []);
     // Questline-unlocked Haki & Anime Invocations (preserves any Invocation already learned in legacy saves)
@@ -93,7 +93,7 @@ export class Progress {
 
   // ---- the tree ----
   hasGuildRank(needRank = 'EX') {
-    return GUILD_RANK_ORDER.indexOf(this.guildRank) >= GUILD_RANK_ORDER.indexOf(needRank);
+    return this.dev || GUILD_RANK_ORDER.indexOf(this.guildRank) >= GUILD_RANK_ORDER.indexOf(needRank);
   }
 
   /**
@@ -176,7 +176,7 @@ export class Progress {
   // The S, SS, SSS, and EX arts come with the guild's higher ranks. The Guild says when; they are never saved here.
   grant(rankOrOn) {
     const nextRank = typeof rankOrOn === 'string' && GUILD_RANK_ORDER.includes(rankOrOn) ? rankOrOn : (rankOrOn ? 'EX' : 'F');
-    const nextArts = nextRank === 'EX';
+    const nextArts = nextRank === 'EX' || this.dev;
     if (this.guildRank === nextRank && this.arts === nextArts) return;
     this.guildRank = nextRank;
     this.arts = nextArts;

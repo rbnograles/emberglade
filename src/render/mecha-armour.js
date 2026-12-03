@@ -24,6 +24,7 @@ const STYLE_PLATE = {
   aegis: { W: 0xeef1f6, WD: 0xb9c3d4, J: 0x2b3445 },
   eclipse: { W: 0x3d3947, WD: 0x2b2833, J: 0x17151c },
   tempest: { W: 0xf2f5f7, WD: 0xbfcad0, J: 0x2c3a3a },
+  poseidon: { W: 0xb6e7e9, WD: 0x72aeb8, J: 0x183b4b, S: 0x247f8f },
   sol: { W: 0xf4efe4, WD: 0xd6cdbd, J: 0x34343e, S: 0xa58ea8 },
 };
 const mechaPalette = (set, r) => {
@@ -395,6 +396,42 @@ const STYLES = {
     },
     sabaton(b, p) {
       b.box(0, 1, -3, 3, 3, -2, p.J).set(1, 1, -4, p.G).set(2, 1, -4, p.G); // heel thrusters
+    },
+  },
+  // Poseidon: sea-glass plate, gold trident, and swept fins shaped by the deep current.
+  poseidon: {
+    helm(v, p, halves) {
+      v.box(3, 9, 9, 4, 14, 9, p.T).box(0, 12, 9, 1, 13, 9, p.G).box(6, 12, 9, 7, 13, 9, p.G);
+      v.box(1, 10, 9, 1, 12, 9, p.T).box(6, 10, 9, 6, 12, 9, p.T).set(3, 15, 9, p.G).set(4, 15, 9, p.G);
+      for (const h of halves) h.box(-1, 2, 2, -1, 5, 6, p.T).set(-1, 6, 4, p.G);
+      ring(v, 4, 15, 4, 4.2, p.G, p.T);
+    },
+    cuirass(v, p, halves) {
+      // Three gold prongs over a sea-glass chest medallion.
+      v.box(3, 5, 9, 4, 9, 9, p.G).box(1, 9, 9, 6, 9, 9, p.T);
+      v.box(1, 10, 9, 1, 12, 9, p.T).box(6, 10, 9, 6, 12, 9, p.T);
+      v.box(2, 6, 9, 5, 8, 9, p.P).set(3, 7, 10, p.G).set(4, 7, 10, p.G);
+      for (const h of halves) {
+        h.box(0, 9, 4, 1, 10, 4, p.G);
+        h.box(1, 6, -3, 1, 9, -3, p.T).box(0, 8, -4, 1, 10, -4, p.P).set(0, 11, -4, p.G);
+      }
+    },
+    pauldron(s, p) {
+      s.box(-2, 6, -1, -2, 9, 3, p.T).set(-2, 10, 1, p.G);
+      s.box(-3, 2, 0, -3, 5, 2, p.P);
+    },
+    vambrace(a, p) {
+      a.paint(0, 5, 4, 3, 5, 4, p.G).paint(0, 3, 5, 3, 3, 5, p.T);
+      a.set(1, 7, 4, p.G).set(2, 7, 4, p.G);
+    },
+    skirt(v, p, halves) {
+      for (const h of halves) h.paint(0, 7, 4, 3, 7, 4, p.T).set(1, 6, 5, p.G);
+    },
+    leg(h, p) {
+      h.box(-1, 3, -2, -1, 6, -2, p.T).set(-1, 7, -2, p.G);
+    },
+    sabaton(b, p) {
+      b.box(0, 3, 5, 3, 3, 7, p.T).set(1, 3, 8, p.G).set(2, 3, 8, p.G);
     },
   },
   // Sol, Velaris's Sovereign's Absolution, after its design sheet: ivory plate over dark joints, a

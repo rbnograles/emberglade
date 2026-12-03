@@ -35,14 +35,14 @@ export function navigatePanel(root, delta, adjust, accept) {
 }
 
 // buttons that act for as long as a finger rests on them
-const HELD = ['jump', 'strike', 'secondary', 'camLeft', 'camRight', 'zoomIn', 'zoomOut'];
+const HELD = ['jump', 'dive', 'strike', 'secondary', 'camLeft', 'camRight', 'zoomIn', 'zoomOut'];
 
 export function installControllers(canvas, actions) {
   const controls = document.querySelector('#touch-controls');
   const stick = document.querySelector('#walk-stick');
   const held = new Set();
   const run = createRunLatch();
-  let walkX = 0, walkY = 0, stickId = null, previous = [], previousPad = null;
+  let walkX = 0, walkY = 0, stickId = null, previous = [], previousPad = null, lbHeld = 0;
   let strikeDrag = null; // { id, sx, sy, dx, dy } while a finger holds/drags the Attack button
   const state = {
     x: 0, y: 0, jump: false, sprint: false, dive: false, strike: false, place: false, turn: 0, zoom: 0,
@@ -138,17 +138,23 @@ export function installControllers(canvas, actions) {
     state,
     poll(dt, panel) {
       const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p?.connected && p.mapping === 'standard');
-      if (previousPad !== pad?.index) previous = [];
+      if (previousPad !== pad?.index) { previous = []; lbHeld = 0; }
       previousPad = pad?.index;
       const pressed = pad?.buttons.map(b => b.pressed) ?? [];
       const edge = i => pressed[i] && !previous[i];
+      const lbWasPressed = !!previous[4];
+      if (!panel && pressed[4]) lbHeld += dt;
+      else {
+        if (!panel && lbWasPressed && lbHeld < 0.22) actions.command('previous');
+        lbHeld = 0;
+      }
       if (panel) {
         if (edge(1) || edge(9)) actions.command('back');
         else if ([0, 12, 13, 14, 15].some(edge)) {
           navigatePanel(panel, Number(!!edge(13)) - Number(!!edge(12)), Number(!!edge(15)) - Number(!!edge(14)), edge(0));
         }
       } else {
-        const commands = { 1: 'secondary', 2: 'interact', 3: 'inventory', 4: 'previous', 5: 'next', 7: 'strike', 8: 'map', 9: 'back', 12: 'eat', 13: 'drink', 14: 'layerDown', 15: 'layerUp' };
+        const commands = { 1: 'secondary', 2: 'interact', 3: 'inventory', 5: 'next', 7: 'strike', 8: 'map', 9: 'back', 12: 'eat', 13: 'drink', 14: 'layerDown', 15: 'layerUp' };
         for (const [i, action] of Object.entries(commands)) if (edge(i)) actions.command(action);
         if (pressed[11]) actions.orbit(-axis(pad.axes[2]) * dt * 2, axis(pad.axes[3]) * dt);
         else if (pad) actions.nudgeAim(axis(pad.axes[2]) * dt, axis(pad.axes[3]) * dt);
@@ -157,8 +163,8 @@ export function installControllers(canvas, actions) {
       state.y = panel ? 0 : clamp(walkY + axis(pad?.axes[1]));
       state.jump = !panel && (held.has('jump') || pressed[0]);
       state.sprint = !panel && (run.on || pressed[6]);
-      // diving takes a thumb held on the button: Run left on from the bank must not pull you under
-      state.dive = !panel && (run.held || pressed[6]);
+      // Dive is its own held input; sprint never pulls a water walker under.
+      state.dive = !panel && (held.has('dive') || (pressed[4] && lbHeld >= 0.22));
       state.strike = !panel && (held.has('strike') || pressed[7]);
       const dragActive = !panel && !!strikeDrag && held.has('strike');
       state.strikeAim.active = dragActive;

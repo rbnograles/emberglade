@@ -299,6 +299,7 @@ let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
 let fpYaw = camYaw, fpPitch = 0;
 let camFloor = -Infinity; // smoothed lowest height the camera may sit at
+let descentCameraRestore = null;
 // On foot the camera follows close behind the character, Minecraft-style, wherever they are: out in
 // the open, down a tunnel or between the walls of a canyon alike, so it never pulls away on its own.
 // Rock in the way only brings it in nearer for as long as it is in the way. The far view from on high
@@ -492,6 +493,7 @@ const placeButton = document.querySelector('.touch-pad .place');
 const useButton = document.querySelector('.touch-pad .use');
 const jumpButton = document.querySelector('.touch-pad .jump');
 const runButton = document.querySelector('.touch-pad .run');
+const diveButton = document.querySelector('.touch-pad .dive');
 const layerButtons = [...document.querySelectorAll('#touch-controls .layer')];
 const compass = new Compass(game);
 const sheet = new Sheet(game);
@@ -690,6 +692,7 @@ game.on((type, data) => {
     }
   } else if (type === 'sonicboom') {
     skillFx.event('sonicboom', data);
+    if (data.zoomForward) sonicZoomTime = SONIC_ZOOM_DURATION;
   } else if (type === 'soarimpact') {
     skillFx.event('soarimpact', data);
   } else if (type === 'softland') {
@@ -1201,7 +1204,7 @@ let target = null; // {x, z, reach}
 
 addEventListener('keydown', (e) => {
   const K = settings.keys;
-  if (!paused && (e.code === 'Tab' || e.code === K.inventory || e.code === K.jump || (game.soaring && e.code === K.descend))) e.preventDefault();
+  if (!paused && (e.code === 'Tab' || e.code === K.inventory || e.code === K.jump || (e.code === K.descend && (game.soaring || game.swimming || game.waterWalking)))) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'Escape') {
     const openDlg = document.querySelector('dialog.guild-window[open]');
@@ -2040,13 +2043,19 @@ function skillAim(a = null, reachOver = null) {
   }
   raycaster.setFromCamera(aimNdc(view.active, mouse), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
-  let body = bodyOnRay(o, d, bodies, Math.max(140, reach + 70));
+  const descentRayDist = game.actives?.descent
+    ? (Math.max(0, o.y - game.ground(p.x, p.z)) + reach + 100) / Math.max(0.15, Math.abs(d.y))
+    : null;
+  let body = game.actives?.descent ? null : bodyOnRay(o, d, bodies, Math.max(140, reach + 70));
   let x, y, z;
   if (body) {
     [x, y, z] = [body.x, body.y + (body.h ?? 1) * 0.35, body.z];
   } else {
-    const pt = rayTerrainPoint(o, d, p, reach, (tx, tz) => game.topAt(tx, tz));
-    const snapped = pt.hitGround ? nearestBodyToPoint(pt, bodies, 1.35, p, reach) : null;
+    const pt = rayTerrainPoint(o, d, p, reach, (tx, tz) => game.topAt(tx, tz), {
+      maxRayDist: descentRayDist,
+      step: game.actives?.descent ? 2 : 0.5,
+    });
+    const snapped = pt.hitGround && !game.actives?.descent ? nearestBodyToPoint(pt, bodies, 1.35, p, reach) : null;
     if (snapped) {
       body = snapped;
       [x, y, z] = [snapped.x, snapped.y + (snapped.h ?? 1) * 0.35, snapped.z];
@@ -2133,7 +2142,7 @@ function updateSkillGuide() {
   }
   if (!active && game.actives?.descent && (game.actives.descent.phase === 'hover' || game.actives.descent.phase === 'leap')) {
     const desc = game.actives.descent;
-    const aim = skillAim(null, desc.range ?? 36);
+    const aim = skillAim(null, desc.range ?? 120);
     if (desc.phase === 'hover') game.actives.adjustHeroDescent(aim);
     const tx = desc.tx, tz = desc.tz;
     const d = Math.hypot(tx - p.x, tz - p.z) || 1;
@@ -2141,11 +2150,12 @@ function updateSkillGuide() {
       from: { x: p.x, y: playerY, z: p.z },
       to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz },
       ahead: { x: (tx - p.x) / d, z: (tz - p.z) / d },
-      shape: { mode: 'target', radius: desc.radius ?? 7.5 },
+      shape: { mode: 'target', radius: desc.radius ?? 12 },
       colour: 0xffd24a,
       firstPerson: view.active,
       clock,
-      reach: desc.range ?? 36,
+      reach: desc.range ?? 120,
+      reachY: game.standY(p.x, p.z),
     });
     return;
   }
@@ -2562,6 +2572,8 @@ let swingCooldown = 0, saveTimer = 0, hudTimer = 0, clock = 0, cloudTicks = 0;
 let bowCharge = 0; // seconds a bow has been drawn this hold
 let bowWasAiming = false; // was the strike held last frame, so a release can loose the arrow
 let shake = 0; // seconds of camera shake left
+const SONIC_ZOOM_DURATION = 2.6;
+let sonicZoomTime = 0;
 let steamTimer = 0;
 let haze = null; // snow or ash thick enough to close the view in
 let stepTimer = 0, wasWinded = false, bubbleTimer = 0;
@@ -2691,6 +2703,7 @@ function step(dt) {
   const riding = game.vehicle;
   playerModel.gliding = game.gliding;
   playerModel.soaring = game.soaring || !!game.actives?.descent;
+  playerModel.soarLaunching = !!game.soarLaunch;
   playerModel.sonicBoosting = game.sonicBoosting || game.actives?.descent?.phase === 'leap';
   playerModel.soarDropping = game.soarDropping || game.actives?.descent?.phase === 'plunge';
   playerModel.gracefulDescending = game.gracefulDescending;
@@ -2735,11 +2748,11 @@ function step(dt) {
   // a rider sits facing where the mount faces (nose along (cos dir, -sin dir)), however it was steered
   else if (riding && VEHICLES[riding.kind]?.mount) playerModel.facing = (riding.dir ?? 0) + Math.PI / 2;
   const wasGrounded = p.vy === 0;
-  // In deep water/sub Jump rises & Shift dives; while soaring, Alt/Down gently lands, Shift boosts, double-tap Space drop-slams
+  // In open water Alt dives and Space rises; submarines keep Shift dive, while flight uses Alt to land gently.
   game.physics(
     dt,
     !panels.open && (keys.has(K.jump) || controllers.state.jump),
-    !panels.open && (controllers.state.dive || (!game.soaring && keys.has(K.sprint))),
+    !panels.open && (controllers.state.dive || (!game.soaring && (keys.has(game.vehicle ? K.sprint : K.descend) || (game.vehicle && controllers.state.sprint)))),
     boostHeld,
     gentleHeld,
   );
@@ -2843,8 +2856,10 @@ function step(dt) {
   game.tick(dt, sprinting);
   // in the air the view reaches much further; back on the ground it closes in again
   const aloft = !!riding?.air && !!VEHICLES[riding.kind]?.fly;
+  const descentPhase = game.actives?.descent?.phase ?? null;
+  const descentActive = !!descentPhase;
   airView += ((aloft ? 1 : 0) - airView) * ease(aloft ? 0.9 : 2.5, dt);
-  if (!aloft && velarisShowcase !== 'overview' && distGoal > ZOOM_MAX) distGoal = ZOOM_MAX;
+  if (!aloft && !descentActive && velarisShowcase !== 'overview' && distGoal > ZOOM_MAX) distGoal = ZOOM_MAX;
   // the ground has to keep up with a plane
   // (a few milliseconds of building a frame, so the view fills in without the frame rate stalling;
   // on foot as well, where two new chunks in one frame were a visible hitch on a phone).
@@ -2878,24 +2893,45 @@ function step(dt) {
   farLand.update(p.x, p.z, chunks.version + distant.version);
   outerLand.update(p.x, p.z, farLand.cx + ',' + farLand.cz);
   // the sight: from the air (an aircraft or the player's own wings) furthest, then riding, running, walking
-  const sightGoal = aloft || game.soaring || game.gliding ? SIGHT.air : riding ? SIGHT.ride : sprinting ? SIGHT.run : SIGHT.walk;
+  const sightGoal = aloft || game.soaring || game.gliding || descentActive ? SIGHT.air : riding ? SIGHT.ride : sprinting ? SIGHT.run : SIGHT.walk;
   sight += (sightGoal - sight) * ease(1.2, dt);
 
   // camera
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
   // position so steps and jumps do not shake the view.
+  if (descentActive) {
+    descentCameraRestore ??= { dist: distGoal, pitch: pitchGoal, fov: camera.fov, firstPerson: view.active };
+    if (view.active) view.set(false);
+    if (camera.fov !== 40) {
+      camera.fov = 60;
+      camera.updateProjectionMatrix();
+    }
+    distGoal = descentPhase === 'plunge' ? 266 : 315;
+    pitchGoal = MAX_PITCH;
+  } else if (descentCameraRestore) {
+    distGoal = descentCameraRestore.dist;
+    pitchGoal = descentCameraRestore.pitch;
+    camera.fov = descentCameraRestore.fov;
+    camera.updateProjectionMatrix();
+    if (descentCameraRestore.firstPerson) view.set(true);
+    descentCameraRestore = null;
+  }
   camYaw += (yawGoal - camYaw) * ease(10, dt);
   camPitch += (pitchGoal - camPitch) * ease(10, dt);
   camDist += (distGoal - camDist) * ease(8, dt);
-  const follow = ease(9, dt);
+  const followingPlunge = descentPhase === 'plunge';
+  const follow = ease(followingPlunge ? 18 : 9, dt);
   camTarget.x += (p.x - camTarget.x) * follow;
   camTarget.z += (p.z - camTarget.z) * follow;
   bodySize += ((playerModel.armourScale ?? 1) - bodySize) * ease(3, dt);
-  camTarget.y += (playerY + 0.8 * bodySize - camTarget.y) * ease(4, dt);
+  const cameraFocusY = !descentActive ? playerY + 0.8 * bodySize
+    : followingPlunge ? (playerY + (game.actives.descent.ty ?? game.standY(p.x, p.z))) * 0.5 : game.standY(p.x, p.z);
+  const cameraFollowRate = !descentActive ? 4 : followingPlunge ? 24 : 8;
+  camTarget.y += (cameraFocusY - camTarget.y) * ease(cameraFollowRate, dt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
   // under rock, or down a pit, the see-through circle stays off: it would thin the roof over the camera
   const caveHere = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
-  const wantUnder = !riding && !bossShowcase && velarisShowcase !== 'overview';
+  const wantUnder = !riding && !descentActive && !bossShowcase && velarisShowcase !== 'overview';
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;
@@ -2903,7 +2939,10 @@ function step(dt) {
   } else {
     const cp = Math.cos(camPitch);
     CAM_DIR.set(Math.sin(camYaw) * cp, Math.sin(camPitch), Math.cos(camYaw) * cp);
-    camera.position.copy(camTarget).addScaledVector(CAM_DIR, camDist);
+    if (descentActive) {
+      const orbit = camDist * Math.cos(camPitch);
+      camera.position.set(p.x + Math.sin(camYaw) * orbit, camTarget.y + camDist * Math.sin(camPitch), p.z + Math.cos(camYaw) * orbit);
+    } else camera.position.copy(camTarget).addScaledVector(CAM_DIR, camDist);
     // Keep the camera above the terrain. The floor is the highest ground around the camera and is
     // itself eased, so crossing ledges lifts the view gently instead of snapping.
     let floor = -Infinity;
@@ -2914,13 +2953,17 @@ function step(dt) {
     camFloor = camFloor === -Infinity ? floor : camFloor + (floor - camFloor) * ease(5, dt);
     camera.position.y = Math.max(camera.position.y, camFloor);
     // Tilted low, the camera also looks upward so the sky fills the view.
-    lookAt.copy(camTarget);
-    lookAt.y += Math.max(0, SKY_PITCH - camPitch) * 13; // gentle enough that the horizon stays in view
+    if (descentActive) lookAt.set(p.x, playerY + 0.8 * bodySize, p.z);
+    else {
+      lookAt.copy(camTarget);
+      lookAt.y += Math.max(0, SKY_PITCH - camPitch) * 13; // gentle enough that the horizon stays in view
+    }
     // Under a close roof: down into the tunnel, behind the character, backing away as far as the
     // passage allows and sliding along any rock in the way. The two views are blended while stepping
     // in or out. It turns about the character itself rather than the eased follow point, which can
     // cut a corner of the passage into rock.
-    under += ((wantUnder ? 1 : 0) - under) * ease(7, dt);
+    if (descentActive) under = 0;
+    else under += ((wantUnder ? 1 : 0) - under) * ease(7, dt);
     closePitch += (closePitchGoal - closePitch) * ease(10, dt);
     closeDist += (closeDistGoal - closeDist) * ease(8, dt);
     if (under > 0.002) {
@@ -2951,6 +2994,13 @@ function step(dt) {
       camera.fov = wide;
       camera.near = near;
       camera.updateProjectionMatrix();
+    }
+    // Space + Shift Sonic Boom briefly pushes the third-person camera toward the centered flyer, then eases back.
+    if (sonicZoomTime > 0 && !descentActive) {
+      sonicZoomTime = Math.max(0, sonicZoomTime - dt);
+      const phase = 1 - sonicZoomTime / SONIC_ZOOM_DURATION;
+      const zoom = Math.sin(Math.PI * phase);
+      camera.position.lerp(lookAt, zoom * 0.28);
     }
   }
   if (shake > 0) {
@@ -3027,7 +3077,7 @@ function step(dt) {
   if (swingCooldown <= 0) clicked = false;
   // Part 2 of Hero Descent: clicking while paused high above confirms the plunge onto the adjusted target.
   if (game.actives?.descent?.phase === 'hover' && wantUse && swingCooldown <= 0) {
-    const aim = skillAim(null, game.actives.descent.range ?? 36);
+    const aim = skillAim(null, game.actives.descent.range ?? 120);
     if (game.actives.confirmHeroDescent(aim)) {
       playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
       swingCooldown = 0.25;
@@ -3281,11 +3331,12 @@ function step(dt) {
     setTouchActionButton(toolButton, toolVerb());
     setTouchActionButton(useButton, useVerb());
     setTouchActionButton(placeButton, placeVerb());
-    // in deep water Jump swims up (and leaps out at the surface) and Run, held, dives
+    // Jump rises and Run always sprints; Dive is the separate held descent control.
     const spec = riding ? VEHICLES[riding.kind] : null;
-    const [up, down] = spec?.fly || game.soaring ? ['Climb', 'Sink'] : spec?.dive ? ['Rise', 'Dive'] : game.swimming ? [game.submerged ? 'Up' : 'Jump', 'Dive'] : ['Jump', 'Run'];
+    const up = spec?.fly || game.soaring ? 'Climb' : spec?.dive || game.swimming ? (game.submerged ? 'Up' : 'Jump') : 'Jump';
     setTouchActionButton(jumpButton, up);
-    setTouchActionButton(runButton, down);
+    setTouchActionButton(runButton, 'Run');
+    setTouchActionButton(diveButton, 'Dive');
   }
   saveTimer += dt;
   if (saveTimer > 30) {

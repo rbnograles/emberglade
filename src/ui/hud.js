@@ -709,9 +709,9 @@ export class Hud {
           // a job, Progression Path, or Creature Breakout: click to claim/open paths or show on map
           row.dataset.id = id;
           row.dataset.tip = id.startsWith('path:')
-            ? (isReady ? 'Click to claim reward now!' : 'Click to view all 5 Progression Paths (Journal → Paths)')
+            ? (isReady ? 'Click to claim reward now!' : 'Click to view your Progression Paths (Your Chronicle → Paths)')
             : id.startsWith('worldstory:')
-              ? (isReady ? 'Click to claim World Story reward!' : 'Click to track on map · Shift-click to open Story World (Journal)')
+              ? (isReady ? 'Click to claim World Story reward!' : 'Click to track on map · Shift-click to open Stories (Your Chronicle)')
               : id === BREAKOUT_GUIDE_ID && !dis?.trackable ? 'View Creature Breakout details' : 'Show where to go';
           row.classList.toggle('followed', id === followed);
         }
@@ -745,7 +745,7 @@ export class Hud {
       cold: 'Cold: you get hungry faster. Find a campfire, a floor, or armor',
       warm: 'Warm by the fire',
       sheltered: g.shelter === 'rock' ? 'Sheltered under rock' : 'Sheltered indoors',
-      swim: 'Swimming: your energy drains. Hold Shift to dive',
+      swim: 'Swimming: your energy drains. Hold Alt to dive',
       dive: 'Under water: watch your air. Space swims up',
       boat: 'Sailing. F to get off',
       cutter: 'Sailing the cutter. F to get off',

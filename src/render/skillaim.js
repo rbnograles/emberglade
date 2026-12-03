@@ -104,15 +104,16 @@ export class SkillAim {
 
   // from: the caster { x, y, z } (feet). to: { x, y, z } on the ground where it lands. ahead: { x, z }
   // unit vector the way it goes. shape: skillShape(). colour: hex. firstPerson: no path is drawn.
-  // reach: how far a targeted skill can be thrown, drawn as a circle round the caster.
-  show({ from, to, ahead, shape, colour, firstPerson, clock, reach = 0 }) {
+  // reach: how far a targeted skill can be thrown, drawn as a circle round the caster. reachY
+  // keeps that circle on the ground when the caster is airborne without moving the flight path.
+  show({ from, to, ahead, shape, colour, firstPerson, clock, reach = 0, reachY = from.y }) {
     this.group.visible = true;
     this.material.color.setHex(colour);
     this.soft.color.setHex(colour);
     this.faint.color.setHex(colour);
     this.range.visible = shape.mode === 'target' && reach > 1;
     if (this.range.visible) {
-      this.range.position.set(from.x, from.y + 0.05, from.z);
+      this.range.position.set(from.x, reachY + 0.05, from.z);
       this.range.scale.setScalar(reach);
     }
     // a band or a wedge lies along the ground from the caster's feet toward the aim
