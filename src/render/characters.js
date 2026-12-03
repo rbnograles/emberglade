@@ -384,6 +384,8 @@ const mix = (a, b, k) => {
 const AURA_MOTES = 12;
 const PRESENCE_MOTES = 10;
 const EAT_TIME = 1.1, EAT_BITES = 4;
+// how many times life size the hero grows while hanging above a Hero Descent target (see poseHeroDive)
+const HERO_DIVE_SIZE = 16;
 // seconds: tipping the can over the soil, filling it at the water, and filling the flask then drinking
 export const POUR_TIME = 1.0, FILL_TIME = 1.6, FLASK_FILL_TIME = 2.0;
 const between = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
@@ -416,6 +418,146 @@ const limb = (w, h, d, color, x, y) => {
   pivot.add(part(w, h, d, color, 0, -h / 2, 0));
   return pivot;
 };
+
+// Elbows and knees, for poses that need them (PlayerModel.poseHeroDive). A limb is one piece that swings
+// from its top; splitLimb cuts it at `at` (a height down the limb) into the part above, which stays,
+// and a hinge below, which then bends. Whatever hangs wholly below the joint (boots, cuffs, the held
+// weapon) moves onto the hinge; whatever spans it (the bare limb, a sleeve, a vambrace) is cut in two
+// along its faces, the lower half drawn on the hinge with the same material, so colour, hurt flash
+// and enchant glow carry over. joinLimb puts everything back exactly as it was.
+const limbHalves = new WeakMap(); // geometry -> Map(cut key -> [upper, lower]), shared by every figure
+const LIMB_MATRIX = new THREE.Matrix4();
+function cutGeometry(geometry, m, at, per) {
+  let cuts = limbHalves.get(geometry);
+  if (!cuts) limbHalves.set(geometry, (cuts = new Map()));
+  const e = m.elements, key = `${at}|${per}|${[e[1], e[5], e[9], e[13]].map((v) => v.toFixed(4)).join()}`;
+  if (cuts.has(key)) return cuts.get(key);
+  let pair;
+  const box = geometry.type === 'BoxGeometry' && per === 3 && Math.abs(e[1]) < 1e-6 && Math.abs(e[9]) < 1e-6 && e[5] > 0;
+  if (box) {
+    // a plain upright box becomes two closed boxes meeting at the joint
+    const { width, height, depth } = geometry.parameters, cut = (at - e[13]) / e[5];
+    const piece = (from, to) => new THREE.BoxGeometry(width, Math.max(0.001, to - from), depth).translate(0, (from + to) / 2, 0);
+    pair = [piece(cut, height / 2), piece(-height / 2, cut)];
+  } else pair = sliceGeometry(geometry.index ? geometry.toNonIndexed() : geometry, e, at, per);
+  cuts.set(key, pair);
+  return pair;
+}
+// Every triangle (per 3) or segment (per 2) sliced by the plane y = at in limb space, attributes
+// carried across the cut, into the part above and the part below.
+function sliceGeometry(src, e, at, per) {
+  const names = Object.keys(src.attributes), attrs = names.map((n) => src.getAttribute(n));
+  const pos = src.getAttribute('position');
+  const out = [names.map(() => []), names.map(() => [])];
+  const vertex = (v) => attrs.map((a) => Array.from({ length: a.itemSize }, (_, c) => a.array[v * a.itemSize + c]));
+  const lerp = (a, b, t) => a.map((arr, i) => arr.map((x, c) => x + (b[i][c] - x) * t));
+  const emit = (side, verts) => {
+    // a polygon fanned into triangles (or a segment kept as one)
+    const list = per === 2 ? verts : verts.slice(1, -1).flatMap((v, i) => [verts[0], v, verts[i + 2]]);
+    for (const v of list) v.forEach((vals, i) => out[side][i].push(...vals));
+  };
+  for (let i = 0; i + per <= pos.count; i += per) {
+    const vs = [], ds = [];
+    for (let v = i; v < i + per; v++) {
+      vs.push(vertex(v));
+      ds.push(e[1] * pos.getX(v) + e[5] * pos.getY(v) + e[9] * pos.getZ(v) + e[13] - at);
+    }
+    if (ds.every((d) => d >= 0)) { emit(0, vs); continue; }
+    if (ds.every((d) => d <= 0)) { emit(1, vs); continue; }
+    if (per === 2) {
+      // a segment crossing the cut: [above end, cut point] and [below end, cut point]
+      const x = lerp(vs[0], vs[1], ds[0] / (ds[0] - ds[1]));
+      emit(0, [ds[0] > 0 ? vs[0] : vs[1], x]);
+      emit(1, [ds[0] < 0 ? vs[0] : vs[1], x]);
+      continue;
+    }
+    const up = [], down = [];
+    for (let a = 0; a < 3; a++) {
+      const b = (a + 1) % 3;
+      if (ds[a] >= 0) up.push(vs[a]);
+      if (ds[a] <= 0) down.push(vs[a]);
+      if ((ds[a] > 0 && ds[b] < 0) || (ds[a] < 0 && ds[b] > 0)) {
+        const x = lerp(vs[a], vs[b], ds[a] / (ds[a] - ds[b]));
+        up.push(x);
+        down.push(x);
+      }
+    }
+    emit(0, up);
+    emit(1, down);
+  }
+  return out.map((lists) => {
+    const g = new THREE.BufferGeometry();
+    attrs.forEach((a, i) => g.setAttribute(names[i], new THREE.BufferAttribute(new a.array.constructor(lists[i]), a.itemSize, a.normalized)));
+    g.computeBoundingSphere();
+    return g;
+  });
+}
+const cuttable = (o) => (o.isMesh || o.isLineSegments) && !!o.geometry?.getAttribute('position') && !Array.isArray(o.material)
+  && Object.values(o.geometry.attributes).every((a) => !a.isInterleavedBufferAttribute);
+// Cut `obj` (whose transform to limb space is `toLimb`) in two, swapping its geometry for the upper
+// half and returning a twin holding the lower half; its children are cut, or carried, in turn.
+function cutObject(obj, toLimb, at, record) {
+  const [upper, lower] = cutGeometry(obj.geometry, toLimb, at, obj.isLineSegments ? 2 : 3);
+  record.swaps.push([obj, obj.geometry]);
+  obj.geometry = upper;
+  const twin = obj.isLineSegments ? new THREE.LineSegments(lower, obj.material) : new THREE.Mesh(lower, obj.material);
+  twin.castShadow = obj.castShadow;
+  twin.renderOrder = obj.renderOrder;
+  twin.position.copy(obj.position);
+  twin.quaternion.copy(obj.quaternion);
+  twin.scale.copy(obj.scale);
+  record.twins.push([twin, obj]);
+  for (const child of [...obj.children]) {
+    const m = new THREE.Matrix4().multiplyMatrices(toLimb, child.matrix);
+    if (cuttable(child)) twin.add(cutObject(child, m, at, record));
+    else if (m.elements[13] < at) {
+      record.moves.push([child, obj, child.position.y, child.position.y]);
+      twin.add(child);
+    }
+  }
+  return twin;
+}
+function splitLimb(limb, at, keepWhole) {
+  const hinge = new THREE.Group();
+  hinge.position.set(0, at, 0);
+  const record = { limb, hinge, at, swaps: [], twins: [], moves: [] };
+  for (const child of [...limb.children]) {
+    child.updateMatrix();
+    let low = child.position.y, high = child.position.y;
+    if (cuttable(child) && !keepWhole.includes(child)) {
+      if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+      const { min, max } = child.geometry.boundingBox, e = child.matrix.elements;
+      low = Infinity;
+      high = -Infinity;
+      for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
+        const wy = e[1] * x + e[5] * y + e[9] * z + e[13];
+        low = Math.min(low, wy);
+        high = Math.max(high, wy);
+      }
+    }
+    if (high <= at + 0.005) {
+      record.moves.push([child, limb, child.position.y, child.position.y - at]);
+      child.position.y -= at;
+      hinge.add(child);
+    } else if (low < at - 0.005 && cuttable(child) && !keepWhole.includes(child)) {
+      const twin = cutObject(child, LIMB_MATRIX.copy(child.matrix), at, record);
+      twin.position.y -= at;
+      hinge.add(twin);
+    }
+  }
+  limb.add(hinge);
+  return record;
+}
+function joinLimb(record) {
+  for (const [twin] of record.twins) twin.removeFromParent();
+  for (const [obj, geometry] of record.swaps) obj.geometry = geometry;
+  for (const [obj, home, was, moved] of record.moves) {
+    // a piece put back where it was; one re-placed meanwhile (a new weapon in hand) keeps its new place
+    if (obj.position.y === moved) obj.position.y = was;
+    if (obj.parent) home.add(obj);
+  }
+  record.hinge.removeFromParent();
+}
 
 // The wings of light a flyer spreads from the shoulders (PlayerModel.wings): a jointed arm and hand
 // with a lit leading edge, coverts along both, four secondaries under the arm and five long primaries
@@ -1071,7 +1213,7 @@ export class PlayerModel {
   // The figure's size: its build and height, times how much a worn full armour set makes it grow
   // (armourScale, set by setAura).
   applyFrameScale() {
-    const [wide, tall] = this.lookScale ?? [1, 1], k = this.armourScale ?? 1;
+    const [wide, tall] = this.lookScale ?? [1, 1], k = (this.armourScale ?? 1) * (this.heroGrow ?? 1);
     this.frame.scale.set(wide * k, tall * k, wide * k);
   }
 
@@ -1300,6 +1442,71 @@ export class PlayerModel {
   }
 
   startSwing() { this.swing = 1; }
+
+  /**
+   * Hero Descent's giant aerial pose (see Actives.cast_hero_descent): while the hero rises and hangs
+   * above the target the figure grows to HERO_DIVE_SIZE and strikes a flying-lunge pose, then shrinks
+   * back to life size during the plunge.
+   *
+   * The pose: one fist thrust up and out, the sword held across the chest with its blade slanting
+   * up past the shoulder, the leading knee drawn up and the other leg swept back, the body twisted and
+   * laid back so its front faces the camera looking down from above.
+   *
+   * @param {number} dt - Frame delta time in seconds.
+   * @param {number} clock - World animation clock.
+   * @returns {{ pitch: number, yaw: number, roll: number }|null} Body lean and twist, or null when not posing.
+   */
+  // Cut the arms and legs at elbow and knee (see splitLimb); returns the four hinges, left elbow,
+  // right elbow, left knee, right knee. The halves of a cut piece follow whether it is shown.
+  splitJoints() {
+    this.joints ??= [[this.armL, -0.24], [this.armR, -0.24], [this.legL, -0.25], [this.legR, -0.25]]
+      .map(([l, at]) => splitLimb(l, at, [this.held]));
+    for (const j of this.joints) for (const [twin, of] of j.twins) twin.visible = of.visible;
+    return this.joints.map((j) => j.hinge);
+  }
+
+  joinJoints() {
+    if (!this.joints) return;
+    this.joints.forEach(joinLimb);
+    this.joints = null;
+  }
+
+  poseHeroDive(dt, clock) {
+    const phase = this.heroDive?.phase;
+    const big = phase === 'leap' || phase === 'hover';
+    const goal = big ? HERO_DIVE_SIZE / (this.armourScale ?? 1) : 1;
+    const grow = this.heroGrow ?? 1;
+    // grows over the leap, shrinks fast on the plunge so it lands life-size
+    const next = Math.abs(goal - grow) < 0.01 ? goal : grow + (goal - grow) * Math.min(1, dt * (big ? 3.2 : 14));
+    if (next !== grow) {
+      this.heroGrow = next;
+      this.applyFrameScale();
+    }
+    // how far grown, 0 (life size) to 1 (full giant); the body pivots about its middle as it grows,
+    // so the giant hangs centred over the aim instead of swinging away from it on its feet
+    const full = HERO_DIVE_SIZE / (this.armourScale ?? 1);
+    const k = Math.min(1, Math.max(0, (next - 1) / Math.max(0.001, full - 1)));
+    if (this.heroGrow !== undefined) this.frame.position.y = -0.95 * this.frame.scale.y * k; // previews keep their own breathing offset
+    if (!big) {
+      this.joinJoints();
+      return null;
+    }
+    const [elbowL, elbowR, kneeL, kneeR] = this.splitJoints();
+    const sway = Math.sin(clock * 2.2) * 0.05;
+    this.armL.rotation.set(-2.45 * k + sway, 0, -0.7 * k); // fist thrust up and out,
+    elbowL.rotation.set(-0.75 * k, 0, 0); // the elbow a little bent
+    this.armR.rotation.set(-0.55 * k - sway, 0, 0.3 * k); // sword arm out from the side,
+    elbowR.rotation.set(-1.75 * k, 0, 0); // forearm folded across the chest
+    // Seen from above, a knee bent forward would point at the camera and vanish, so the thighs are
+    // turned a quarter round: the knees bend across the screen, where the bend shows.
+    this.legL.rotation.set(sway, 1.57 * k, -0.5 * k); // leading leg out to the side,
+    kneeL.rotation.set(1.0 * k, 0, 0); // sharply bent at the knee
+    this.legR.rotation.set(-sway, -1.57 * k, 0.22 * k); // trailing leg reaching down,
+    kneeR.rotation.set(0.25 * k, 0, 0); // nearly straight
+    const [rx, ry, rz] = this.heldRestRot ?? [0, 0, 0];
+    this.held.rotation.set(rx + 1.1 * k, ry + 0.7 * k, rz + 0.5 * k); // blade slants up past the shoulder
+    return { pitch: -1.12 * k, yaw: 0.32 * k + sway * 0.5, roll: 0.22 * k };
+  }
 
   /**
    * Poses a sword art (Dimensional Cleave, Divine Departure; see Actives.cast_blade_art).
@@ -2189,9 +2396,16 @@ export class PlayerModel {
       bladePitch = pose.pitch;
     }
 
+    const heroPose = this.poseHeroDive(dt, clock);
+    if (heroPose) {
+      frameYaw = heroPose.yaw;
+      frameRoll = heroPose.roll;
+      this.wings.visible = false; // the giant pose reads cleaner without the light-wings
+    }
+
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
-    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = this.bladeArt && !swimming ? bladePitch : basePitch;
+    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : this.bladeArt && !swimming ? bladePitch : basePitch;
 
     this.waterFx = null;
     if (this.eating > 0) {

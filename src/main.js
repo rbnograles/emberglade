@@ -78,6 +78,7 @@ import { flightBudget } from './render/build-budget.js';
 import { PerfProbe } from './render/perf-probe.js';
 import { installPerfOverlay } from './dev/perf-overlay.js';
 import { SkillFx } from './render/skillfx.js';
+import { HeroDescentFx } from './render/herodescentfx.js';
 import { warmFxPrograms } from './render/fx-programs.js';
 import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skillbar.js';
 import { HakiRadiusUi } from './ui/haki-radius.js';
@@ -296,6 +297,12 @@ const camera = new THREE.PerspectiveCamera(35, 1, 0.5, OUTER_RADIUS + 120);
 scene.add(camera);
 // Orbit camera: yaw turns around the player (any angle), pitch tilts from near top-down to ground level.
 const DEFAULT_PITCH = 0.96, MIN_PITCH = 0.06, MAX_PITCH = 1.48, SKY_PITCH = 0.55;
+// Hero Descent's aiming view: how far up, how steep and how wide, low enough that the creatures in the
+// 120-tile range circle still show (each is also marked, see HeroDescentFx). lift: the picture is
+// shifted up by this share of the screen (a lens shift, so nothing tilts), which puts the whole
+// circle above the hotbar.
+const DESCENT_VIEW = { dist: 330, pitch: 1.53, fov: 60, lift: 0.12 };
+let descentLift = 0; // the lens shift in use, eased in and out
 const CAM_DIR = new THREE.Vector3();
 // The *Goal values are what the player asked for; the camera eases toward them every frame.
 let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
@@ -396,6 +403,8 @@ const fish = new Fish(scene, game, models.get('fish'));
 const vehicles = new Vehicles(scene, game, models);
 const shellView = new ShellView(scene, game);
 const skillFx = new SkillFx(scene, game); // what active skills look like
+const heroDescentFx = new HeroDescentFx(scene, game); // Hero Descent's aura over the aim, and the sea split by its slam
+heroDescentFx.camera = camera;
 const hakiRadiusUi = new HakiRadiusUi(game, $('haki-radius'));
 const fxWarm = warmFxPrograms(scene); // every effect's shader is built in the first frame and kept, ready for every fight
 graphicsHooks.effects = (share) => {
@@ -2775,6 +2784,9 @@ function step(dt) {
   if (view.active) playerModel.facing = Math.atan2(-Math.sin(fpYaw), -Math.cos(fpYaw));
   // a rider sits facing where the mount faces (nose along (cos dir, -sin dir)), however it was steered
   else if (riding && VEHICLES[riding.kind]?.mount) playerModel.facing = (riding.dir ?? 0) + Math.PI / 2;
+  // Hero Descent: the giant hero hangs above the target facing the camera, striking its pose (see PlayerModel.poseHeroDive)
+  playerModel.heroDive = game.actives?.descent ?? null;
+  if (game.actives?.descent && game.actives.descent.phase !== 'plunge') playerModel.facing = camYaw;
   const wasGrounded = p.vy === 0;
   // In open water Alt dives and Space rises; submarines keep Shift dive, while flight uses Alt to land gently.
   game.physics(
@@ -2944,8 +2956,9 @@ function step(dt) {
       camera.fov = 60;
       camera.updateProjectionMatrix();
     }
-    distGoal = descentPhase === 'plunge' ? 266 : 315;
-    pitchGoal = MAX_PITCH;
+    // High and nearly straight down over the aim, so the whole range circle shows above the hotbar
+    distGoal = descentPhase === 'plunge' ? 266 : DESCENT_VIEW.dist;
+    pitchGoal = DESCENT_VIEW.pitch;
   } else if (descentCameraRestore) {
     distGoal = descentCameraRestore.dist;
     pitchGoal = descentCameraRestore.pitch;
@@ -2973,6 +2986,10 @@ function step(dt) {
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
   if (view.active) {
     under = 0;
+    if (descentLift) {
+      descentLift = 0; // back in first person straight after a Hero Descent: no lens shift
+      camera.clearViewOffset();
+    }
     placeFirstPersonCamera(camera, p, fpYaw, fpPitch);
   } else {
     const cp = Math.cos(camPitch);
@@ -2991,8 +3008,11 @@ function step(dt) {
     camFloor = camFloor === -Infinity ? floor : camFloor + (floor - camFloor) * ease(5, dt);
     camera.position.y = Math.max(camera.position.y, camFloor);
     // Tilted low, the camera also looks upward so the sky fills the view.
-    if (descentActive) lookAt.set(p.x, playerY + 0.8 * bodySize, p.z);
-    else {
+    // Hero Descent looks down at the ground just short of the hero (never exactly straight down,
+    // where the camera's up would be undefined), so the range circle sits a little above the middle
+    if (descentActive) {
+      lookAt.set(p.x, camTarget.y, p.z);
+    } else {
       lookAt.copy(camTarget);
       lookAt.y += Math.max(0, SKY_PITCH - camPitch) * 13; // gentle enough that the horizon stays in view
     }
@@ -3034,11 +3054,18 @@ function step(dt) {
       const phase = 1 - sonicZoomTime / SONIC_ZOOM_DURATION;
       burstLunge = phase < 0.2 ? Math.sin((phase / 0.2) * Math.PI * 0.5) : 0.5 + 0.5 * Math.cos(((phase - 0.2) / 0.8) * Math.PI);
     }
-    const wide = 35 + 37 * closeK + 12 * burstLunge, near = 0.5 - 0.4 * closeK;
+    const wide = descentActive ? DESCENT_VIEW.fov : 35 + 37 * closeK + 12 * burstLunge, near = 0.5 - 0.4 * closeK;
     if (Math.abs(camera.fov - wide) > 0.01 || Math.abs(camera.near - near) > 0.001) {
       camera.fov = wide;
       camera.near = near;
       camera.updateProjectionMatrix();
+    }
+    // Hero Descent lifts the picture so the range circle clears the hotbar
+    const liftGoal = descentActive ? DESCENT_VIEW.lift : 0;
+    if (liftGoal || descentLift) {
+      descentLift = Math.abs(liftGoal - descentLift) < 0.002 ? liftGoal : descentLift + (liftGoal - descentLift) * ease(6, dt);
+      if (descentLift) camera.setViewOffset(innerWidth, innerHeight, 0, descentLift * innerHeight, innerWidth, innerHeight);
+      else camera.clearViewOffset();
     }
     // The flyer shoots ahead: the camera and its aim trail back along the line of flight, so the
     // character rushes away up the screen, then the camera catches up and centres them again.
@@ -3275,6 +3302,8 @@ function step(dt) {
   // the far land is there before the fog opens: until both rings are first built the haze stays close
   const farReady = outerLand.cx !== null ? sight : farLand.cx !== null ? Math.min(sight, 300) : 120;
   sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, farReady + aboveGround * AIR_VIEW.perMetre, OUTER_RADIUS - 48);
+  // Hero Descent aims from above the clouds: they are cleared away so the circle and the creatures in it show
+  for (const { mesh } of sky.cloudGroups) mesh.visible = !game.actives?.descent;
   fires.update(chunks.fires(), p.x, p.z, clock, game.isNight);
   // a held torch or radiant outfit/starlight enchantment lights the way
   const lit = (game.held && ITEMS[game.held.id].light) || game.hasEffect('light');
@@ -3288,6 +3317,7 @@ function step(dt) {
   particles.update(dt);
   sparks.update(dt);
   skillFx.update(dt, clock);
+  heroDescentFx.update(dt, playerModel);
   hakiRadiusUi.update();
   updateSkillGuide();
   chestGlow.update(dt, clock, () => chunks.chests(), p.x, p.z, keenEye());
