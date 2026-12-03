@@ -120,17 +120,17 @@ describe('soaring takeoff and descent crater attack', () => {
     expect(strongFoe.stun).toBeGreaterThan(0);
   });
 
-  it('supports double-tap Space drop-down slam in flight and tiered Shift Sonic Speed Boost up to 17s on Mythic', () => {
+  it('supports double-tap Space drop-down slam in flight and tiered Shift Sonic Speed Boost up to 60s on Mythic', () => {
     const g = skyWorld();
-    // Tier durations: Rare 5s, Epic 8s, Legendary 12s, Mythic 17s
+    // Tier durations: Rare 10s, Epic 20s, Legendary 40s, Mythic 60s
     g.outfit = { id: 'wildwood_ranger', n: 1 };
-    expect(g.flightSpec).toMatchObject({ unrestricted: false, sonicSeconds: 5, ceil: 18 });
+    expect(g.flightSpec).toMatchObject({ unrestricted: false, sonicSeconds: 10, ceil: 18 });
     g.outfit = { id: 'stormglass_regalia', n: 1 };
-    expect(g.flightSpec).toMatchObject({ unrestricted: false, sonicSeconds: 8, ceil: 32 });
+    expect(g.flightSpec).toMatchObject({ unrestricted: false, sonicSeconds: 20, ceil: 32 });
     g.outfit = { id: 'sunkeeper_vestments', n: 1 };
-    expect(g.flightSpec).toMatchObject({ unrestricted: true, sonicSeconds: 12, ceil: 64 });
+    expect(g.flightSpec).toMatchObject({ unrestricted: true, sonicSeconds: 40, ceil: 64 });
     g.outfit = { id: 'skyfire_sovereign', n: 1 };
-    expect(g.flightSpec).toMatchObject({ unrestricted: true, sonicSeconds: 17, ceil: 64 });
+    expect(g.flightSpec).toMatchObject({ unrestricted: true, sonicSeconds: 60, ceil: 64 });
 
     // Takeoff by double-tapping Space (jump -> air press)
     g.physics(0.05, true, false, false);
@@ -139,7 +139,7 @@ describe('soaring takeoff and descent crater attack', () => {
     expect(g.soaring).toBe(true);
     expect(g.soarDropping).toBe(false);
 
-    // Climbing higher and engaging Shift Sonic Speed Boost emits sonicboom and lasts up to 17s on Mythic
+    // Climbing higher and engaging Shift Sonic Speed Boost emits sonicboom and lasts up to 60s on Mythic
     const booms = [];
     g.on((type, data) => {
       if (type === 'sonicboom') booms.push(data);
@@ -149,13 +149,13 @@ describe('soaring takeoff and descent crater attack', () => {
 
     g.physics(0.05, false, false, true);
     expect(g.sonicBoosting).toBe(true);
-    expect(g.sonicSpeedScale).toBeGreaterThanOrEqual(2.7);
+    expect(g.sonicSpeedScale).toBeGreaterThanOrEqual(3.1);
     expect(booms).toHaveLength(1);
-    expect(booms[0].duration).toBe(17);
+    expect(booms[0].duration).toBe(60);
 
-    // Sustaining boost drains from 17s -> ~0 after ~17s, never starving Mythic stamina
+    // Sustaining boost drains from 60s -> ~0 after ~60s, never starving Mythic stamina
     const mythStam = g.player.stamina;
-    for (let i = 0; i < 340; i++) g.physics(0.05, false, false, true);
+    for (let i = 0; i < 1200; i++) g.physics(0.05, false, false, true);
     expect(g.sonicBoosting).toBe(false);
     expect(g.player.stamina).toBe(mythStam);
 

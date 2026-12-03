@@ -105,10 +105,10 @@ export const SOAR_DROP_SPEED = 24; // supersonic meteor dive-drop speed when dou
 export const DOUBLE_TAP_WINDOW = 0.38; // seconds between Space taps to trigger drop-down slam in flight
 export const SOAR_HEIGHT = 64; // the highest they go above the ground or water beneath
 export const RANK_FLIGHT_TIERS = Object.freeze({
-  s: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 10, sonicMult: 2.35, unrestricted: true }),
-  ss: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 12, sonicMult: 2.5, unrestricted: true }),
-  sss: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 14, sonicMult: 2.65, unrestricted: true }),
-  ex: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 17, sonicMult: 2.8, unrestricted: true }),
+  s: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 20, sonicMult: 2.6, unrestricted: true }),
+  ss: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 30, sonicMult: 2.85, unrestricted: true }),
+  sss: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 45, sonicMult: 3.1, unrestricted: true }),
+  ex: Object.freeze({ ceil: 64, drain: 0, sonicSeconds: 50, sonicMult: 3.4, unrestricted: true }),
 });
 export const SOAR_IMPACT = Object.freeze({
   takeoffRadius: 2.8,
@@ -1709,7 +1709,7 @@ export class Game {
    * as unrestricted endgame mobility.
    * Why: Enforces the tier progression rule: Normal clothing cannot grant Water Walking, Fire Walking,
    * or Flight; Uncommon/Rare/Epic grant them with stamina & ceiling restrictions; Legendary & Mythic
-   * grant completely unrestricted traversal and longer Sonic Speed Boosts (up to 17s at Mythic).
+   * grant completely unrestricted traversal and longer Sonic Speed Boosts (up to 60s at Mythic).
    *
    * @returns {Object} Rarity tier rule record.
    */
@@ -2136,7 +2136,7 @@ export class Game {
     }
     // Soaring flight: double-tap Space (press Jump again in the air) launches skyward with a takeoff crater.
     // While flying: holding Space climbs; double-tapping Space drops down fast for a dive-slam crater;
-    // holding Shift triggers a tiered Sonic Speed Boost (up to 17s on Mythic) with a sonic shockwave.
+    // holding Shift triggers a tiered Sonic Speed Boost (up to 60s on Mythic) with a sonic shockwave.
     const spec = this.flightSpec;
     if (this.soaring && !spec) {
       this.soaring = false;
@@ -2186,7 +2186,7 @@ export class Game {
           this.spaceTapTimer = DOUBLE_TAP_WINDOW;
         }
       }
-      // Holding Shift in flight triggers tiered Sonic Speed Boost (up to 17s on Mythic)
+      // Holding Shift in flight triggers tiered Sonic Speed Boost (up to 60s on Mythic)
       const maxSonic = spec.sonicSeconds ?? 0;
       if (boost && maxSonic > 0 && !this.soarDropping) {
         if (!this.sonicBoost.active && this.sonicBoost.cooldown <= 0 && this.sonicBoost.time > 0.15) {

@@ -50,7 +50,7 @@ import { buildModels, buildItemModels, addDroppedPacks } from './render/models.j
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { setFigureItemModels } from './render/figure-preview.js';
-import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
+import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS, CHUNK } from './render/chunks.js';
 import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
 import { FarLand, FAR_RADIUS } from './render/farland.js';
@@ -310,6 +310,9 @@ const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDi
 // back (further the higher it flies), and the camera may pull a long way out.
 // zoom: the furthest the camera goes. far: tiles of extra clear air, and more for each metre up.
 const AIR_VIEW = { zoom: 64, far: 95, perMetre: 0.7, maxHeight: 90 };
+// 1200 tiles of world kept built around the player, always: on foot, in an aircraft, swimming, any way of moving.
+const FRONT_TILES = 850;
+const FRONT_RADIUS = Math.ceil(FRONT_TILES / CHUNK); // 75 chunks
 const ZOOM_MAX = 36;
 let airView = 0; // 0 on the ground, easing up to 1 while an aircraft is in the air
 // which way, and how fast, the player moved last frame (tiles a second), and that heading while it is
@@ -2613,7 +2616,7 @@ function frame(now) {
   // what is left of this frame's time goes to working out the ground of the chunks to come
   if (travelling && !paused) {
     const spare = quality.target - (performance.now() - now) - 3;
-    if (spare > 1) chunks.warm(p.x, p.z, travelling, Math.min(spare, 12));
+    if (spare > 1) chunks.warm(p.x, p.z, travelling, Math.min(spare, 20));
   }
 }
 
@@ -2823,8 +2826,11 @@ function step(dt) {
   const chunkStart = performance.now(), chunkCount = chunks.map.size;
   const lv = quality.level;
   chunks.shadowRing = lv.shadowRing;
-  const buildMs = game.flying ? flightBudget(chunks.reachAhead, lv.aheadTiles, touchDevice) : 4;
-  chunks.update(p.x, p.z, game.flying ? 8 : 2, aloft || airView > 0.05 ? lv.flyRadius : lv.radius, buildMs, travelling);
+  // 2000 tiles ahead every frame, however the player moves: walking, flying, aircraft, swimming.
+  // Higher budget so chunks fill in continuously instead of popping in, and the warm step pre-samples
+  // tile data ahead of the player so new chunks build almost instantly.
+  const buildMs = game.flying ? flightBudget(chunks.reachAhead, FRONT_TILES, touchDevice) : 16;
+  chunks.update(p.x, p.z, 24, FRONT_RADIUS, buildMs, travelling);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
   // the distant ring, on foot only (in the air the full chunks already reach as far), after the full

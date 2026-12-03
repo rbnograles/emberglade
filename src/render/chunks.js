@@ -269,7 +269,7 @@ export class Chunks {
     }
 
     for (const [key, c] of this.map) {
-      if (Math.abs(c.cx - ccx) > radius + 1 || Math.abs(c.cz - ccz) > radius + 1) {
+      if (Math.abs(c.cx - ccx) > radius + 4 || Math.abs(c.cz - ccz) > radius + 4) {
         this.scene.remove(c.terrain, c.water, c.lava, c.objects);
         c.terrain.geometry.dispose();
         c.water.geometry.dispose();

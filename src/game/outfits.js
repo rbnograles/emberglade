@@ -27,20 +27,20 @@ export const RARITIES = Object.freeze({
 
 /**
  * Rarity-scaled restrictions for elemental traversal (`waterWalk`, `fireWalk`) and aerial flight (`soar`),
- * plus per-tier Sonic Speed Boost duration capping at 17 seconds for Mythic tier.
+ * plus per-tier Sonic Speed Boost duration capping at 60 seconds for Mythic tier.
  *
  * - Normal outfits cannot use Water Walking, Fire Walking, or Flight.
  * - Uncommon / Rare / Epic outfits grant restricted traversal (drains stamina, bounded flight ceiling,
  *   pauses when winded) and shorter Sonic Boost durations.
- * - Legendary & Mythic outfits have zero stamina/ceiling restrictions, with Mythic reaching 17s Sonic Boost.
+ * - Legendary & Mythic outfits have zero stamina/ceiling restrictions, with Mythic reaching 60s Sonic Boost.
  */
 export const OUTFIT_TIER_RULES = Object.freeze({
   normal: Object.freeze({ allowElemental: false, allowFlight: false, unrestricted: false, waterDrain: 0, fireDrain: 0, flyCeiling: 0, flyDrain: 0, sonicSeconds: 0, sonicMult: 1 }),
   uncommon: Object.freeze({ allowElemental: true, allowFlight: false, unrestricted: false, waterDrain: 4.5, fireDrain: 6.0, flyCeiling: 0, flyDrain: 0, sonicSeconds: 0, sonicMult: 1 }),
-  rare: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: false, waterDrain: 2.5, fireDrain: 3.5, flyCeiling: 18, flyDrain: 5.5, sonicSeconds: 5, sonicMult: 2.0 }),
-  epic: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: false, waterDrain: 1.5, fireDrain: 2.0, flyCeiling: 32, flyDrain: 3.5, sonicSeconds: 8, sonicMult: 2.2 }),
-  legendary: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: true, waterDrain: 0, fireDrain: 0, flyCeiling: 64, flyDrain: 0, sonicSeconds: 12, sonicMult: 2.45 }),
-  mythic: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: true, waterDrain: 0, fireDrain: 0, flyCeiling: 64, flyDrain: 0, sonicSeconds: 17, sonicMult: 2.75 }),
+  rare: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: false, waterDrain: 2.5, fireDrain: 3.5, flyCeiling: 18, flyDrain: 5.5, sonicSeconds: 10, sonicMult: 2.2 }),
+  epic: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: false, waterDrain: 1.5, fireDrain: 2.0, flyCeiling: 32, flyDrain: 3.5, sonicSeconds: 20, sonicMult: 2.5 }),
+  legendary: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: true, waterDrain: 0, fireDrain: 0, flyCeiling: 64, flyDrain: 0, sonicSeconds: 40, sonicMult: 2.85 }),
+  mythic: Object.freeze({ allowElemental: true, allowFlight: true, unrestricted: true, waterDrain: 0, fireDrain: 0, flyCeiling: 64, flyDrain: 0, sonicSeconds: 60, sonicMult: 3.2 }),
 });
 
 export const STARTER_CUTS = Object.freeze([
@@ -208,14 +208,14 @@ export const OUTFIT_LIST = Object.freeze([
     'worldheart_raiment', 'Worldheart Raiment', 'mythic', 'hardiness', 0x315b3d, 0x79a85b, 0xe06f78,
     ['vine_trim', 'heart_crystal', 'soft_glow'], 'Living vines cradle a softly pulsing crystal heart.',
     'workbench', ['sunweave_cloth', 'starmetal_bar', 'diamond', 'frost_heart', 'tide_pearl', 'golem_core', 'astral_thread', 'astral_thread', 'mythic_relic'],
-    { waterWalk: true, boilingWalk: true, soar: true, frostShield: 3, regen: 1.0, needs: 0.25, glide: true }, 'Unrestricted Water & Boiling-Sea Walking & Flight (17s Sonic Boost), full Cold shield, +100% regen & 25% slower needs',
+    { waterWalk: true, boilingWalk: true, soar: true, frostShield: 3, regen: 1.0, needs: 0.25, glide: true     }, 'Unrestricted Water & Boiling-Sea Walking & Flight (60s Sonic Boost), full Cold shield, +100% regen & 25% slower needs',
     'titan_hunt',
   ),
   row(
     'skyfire_sovereign', 'Skyfire Sovereign', 'mythic', 'strength', 0x49324f, 0xd25b39, 0xffc857,
     ['winged_mantle', 'crown_trim', 'ember_glow'], 'A winged mantle crowned in quiet skyfire.',
     'workbench', ['sunweave_cloth', 'starmetal_bar', 'diamond', 'ember_heart', 'gale_feather', 'golem_core', 'astral_thread', 'astral_thread', 'mythic_relic'],
-    { fireWalk: true, waterWalk: true, boilingWalk: true, soar: true, heatShield: 3, damage: 0.2, speed: 0.15, fall: 1.0, fireResist: 1 }, 'Unrestricted Fire & Water Walking & Flight (17s Sonic Boost), full Heat shield, +20% damage, +15% speed & fall immunity',
+    { fireWalk: true, waterWalk: true, boilingWalk: true, soar: true, heatShield: 3, damage: 0.2, speed: 0.15, fall: 1.0, fireResist: 1     }, 'Unrestricted Fire & Water Walking & Flight (60s Sonic Boost), full Heat shield, +20% damage, +15% speed & fall immunity',
     'sovereign_hero',
   ),
 ]);
