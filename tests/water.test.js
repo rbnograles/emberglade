@@ -374,3 +374,55 @@ describe('review fixes', () => {
     expect(again.gen.keepDry).toBe(null);
   });
 });
+
+describe("Poseidon's set in the sea", () => {
+  const SEA = { water: true, salt: true, h: WATER_Y, bed: WATER_Y - 12 };
+  const diver = (poseidon) => {
+    const g = madeWorld(() => SEA);
+    if (poseidon) {
+      g.dev = true;
+      g.equipSet('poseidon');
+    }
+    stand(g, 0.5, 0.5, WATER_Y - 4);
+    g.seaTimer = Infinity;
+    return g;
+  };
+
+  it('swims without tiring, breathes and holds its depth', () => {
+    const g = diver(true);
+    expect(g.setPassive.mermaid).toBe(1);
+    expect(g.submerged).toBe(true);
+    g.player.stamina = 5;
+    for (let i = 0; i < 100; i++) { g.physics(0.05, false, false); g.tick(0.05); }
+    expect(g.player.stamina).toBeGreaterThanOrEqual(5); // a plain diver would have used some up
+    expect(g.player.breath).toBe(10);
+    expect(g.player.y).toBe(WATER_Y - 4);
+    const plain = diver(false);
+    plain.player.stamina = 5;
+    for (let i = 0; i < 100; i++) { plain.physics(0.05, false, false); plain.tick(0.05); }
+    expect(plain.player.stamina).toBeLessThan(5);
+  });
+
+  it('surfs only in the sea, only in the full set, and dives fast while surfing', () => {
+    const g = diver(true);
+    expect(g.setSurf(true)).toBe(true);
+    const y0 = g.player.y;
+    g.physics(0.1, false, true);
+    expect(y0 - g.player.y).toBeCloseTo(0.1 * 2.6 * 3); // three times the plain dive
+    expect(g.setSurf(false)).toBe(false);
+    expect(diver(false).setSurf(true)).toBe(false);
+    const dry = madeWorld();
+    dry.dev = true;
+    dry.equipSet('poseidon');
+    expect(dry.setSurf(true)).toBe(false);
+  });
+
+  it('fights under the sea: a bow can be drawn, and its arrow flies on through the water', () => {
+    const g = diver(false);
+    expect(g.canShoot).toBe(true);
+    const deep = { x: 3.5, y: WATER_Y - 4, z: 0.5 };
+    expect(g.arrowStop(deep)).toBe('lost'); // shot in from above, an arrow sinks
+    expect(g.arrowStop(deep, true)).toBe(null); // loosed by a diver it flies on
+    expect(g.arrowStop({ ...deep, y: SEA.bed - 0.1 }, true)).toBe('stuck'); // to the seabed
+  });
+});

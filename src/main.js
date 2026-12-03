@@ -17,7 +17,7 @@ import { Compass } from './ui/compass.js';
 import { confirmRelocation } from './ui/relocation.js';
 import { confirmNewWorld } from './ui/new-world.js';
 import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
-import { Game, needsRelocation, SONIC_BURST } from './game/game.js';
+import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/game.js';
 import { SLOTS, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
 import { normalizeLook } from './game/looks.js';
@@ -2736,6 +2736,10 @@ function step(dt) {
   const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
   const gentleHeld = !panels.open && game.soaring && (keys.has(K.descend) || keys.has('ArrowDown'));
   const swimming = game.swimming;
+  // Poseidon's set: holding Sprint in the sea surfs at the speed of flight (see Game.setSurf)
+  const surfing = game.setSurf(!panels.open && moving && (keys.has(K.sprint) || controllers.state.sprint));
+  playerModel.surfing = surfing;
+  playerModel.mermaid = swimming && !!game.setPassive.mermaid;
   const riding = game.vehicle;
   playerModel.gliding = game.gliding;
   playerModel.soaring = game.soaring || !!game.actives?.descent;
@@ -2755,7 +2759,7 @@ function step(dt) {
       ? 9 * game.footSpeedScale * game.sonicSpeedScale
       : game.gliding
         ? 7.5 * game.footSpeedScale
-        : (swimming ? 2.4 * game.swimSpeedScale : game.inWater ? 3.2 * game.swimSpeedScale : sprinting ? 6.5 : 4.2) * game.footSpeedScale;
+        : (swimming ? (surfing ? SURF_SPEED : 2.4 * game.swimSpeedScale) : game.inWater ? 3.2 * game.swimSpeedScale : sprinting ? 6.5 : 4.2) * game.footSpeedScale;
   if (!panels.open) {
     const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
     if (view.active) fpYaw += turn;
@@ -2801,10 +2805,22 @@ function step(dt) {
   // In first person the world body is always hidden; enclosed vehicles also hide it in third person.
   const presentation = firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null);
   playerModel.group.visible = !presentation.hidePlayer;
-  $('underwater').style.opacity = submerged ? Math.min(0.38, 0.16 + (game.waterAt(p.x, p.z) - p.y) * 0.03) : 0;
+  // Poseidon's sea sight: the water stays clear under the surface and turns glassy from above, so the
+  // creatures of the deep are seen from a boat or the sky
+  const seaSight = !!game.setPassive.seaSight;
+  $('underwater').style.opacity = submerged ? Math.min(seaSight ? 0.12 : 0.38, (seaSight ? 0.06 : 0.16) + (game.waterAt(p.x, p.z) - p.y) * 0.03) : 0;
+  // and the far land shows the sea floor running on into the distance instead of the surface
+  farLand.setSeabed(submerged);
+  outerLand.setSeabed(submerged);
+  if (distant.waterMat.transparent !== seaSight) {
+    distant.waterMat.transparent = seaSight;
+    distant.waterMat.opacity = seaSight ? 0.5 : 1;
+    distant.waterMat.depthWrite = !seaSight;
+    distant.waterMat.needsUpdate = true;
+  }
   // from below, the surface thins out so the diver and the seabed stay clear
   const waterOpacity = chunks.waterMat.opacity;
-  chunks.waterMat.opacity = waterOpacity + ((submerged ? 0.28 : 0.68) - waterOpacity) * Math.min(1, dt * 5);
+  chunks.waterMat.opacity = waterOpacity + ((submerged ? 0.28 : seaSight ? 0.36 : 0.68) - waterOpacity) * Math.min(1, dt * 5);
   bubbleTimer -= dt;
   if (submerged && bubbleTimer <= 0) {
     bubbleTimer = 0.55;
@@ -2944,7 +2960,7 @@ function step(dt) {
   farLand.update(p.x, p.z, chunks.version + distant.version);
   outerLand.update(p.x, p.z, farLand.cx + ',' + farLand.cz);
   // the sight: from the air (an aircraft or the player's own wings) furthest, then riding, running, walking
-  const sightGoal = aloft || game.soaring || game.gliding || descentActive ? SIGHT.air : riding ? SIGHT.ride : sprinting ? SIGHT.run : SIGHT.walk;
+  const sightGoal = aloft || game.soaring || game.gliding || game.surfing || descentActive ? SIGHT.air : riding ? SIGHT.ride : sprinting ? SIGHT.run : SIGHT.walk;
   sight += (sightGoal - sight) * ease(1.2, dt);
 
   // camera

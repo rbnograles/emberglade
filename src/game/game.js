@@ -142,6 +142,8 @@ export const SOAR_IMPACT = Object.freeze({
 const FLOAT_SINK = 0.95; // how far below the surface a swimmer's feet hang
 const BANK_LIP = 1.45; // bank height you can climb out of the water onto
 const DIVE_SPEED = 2.6, RISE_SPEED = 3, BUOYANCY = 0.7; // vertical speeds under water
+export const SURF_SPEED = 12; // tiles a second a surfing merfolk (Poseidon set, Sprint held) crosses the sea
+const SURF_LIFT = 3; // and how many times faster it rises and dives
 const SWIM_JUMP = 5.6; // a jump from the surface of deep water: out onto a higher bank, or a splash and back
 const FALL_CLIMB = 2.2; // the highest waterfall that can be swum up (falls are never more than two tiles)
 const FALL_PULL = 1.6; // tiles a second the lip of a fall pulls toward the drop: slower than swimming against it
@@ -1991,6 +1993,10 @@ export class Game {
   }
   // A full rank set of S or above (or Rare+ flight clothing) is worn, and the player is on their own feet.
   get canSoar() { return !!this.flightSpec && !this.vehicle; }
+  // Poseidon's merfolk tail: in the sea, holding Sprint surfs through the water as fast as flight.
+  get canSurf() { return this.swimming && !this.vehicle && !!this.setPassive.mermaid; }
+  // Set each frame from the controls (main.js), before physics: true while surfing.
+  setSurf(want) { this.surfing = !!want && this.canSurf; return this.surfing; }
   // head under the surface
   get submerged() { return this.swimming && this.player.y < this.waterAt(this.player.x, this.player.z) - FLOAT_SINK - 0.35; }
 
@@ -2362,8 +2368,10 @@ export class Game {
         this.swimHop = 0.3;
         return;
       }
-      // swimming up wins over diving, so a thumb on Jump always brings you up
-      const v = jump ? RISE_SPEED : dive ? -DIVE_SPEED : BUOYANCY;
+      // swimming up wins over diving, so a thumb on Jump always brings you up. Once under the
+      // surface you hold your depth (no drift back up), so you can stand and fight down there.
+      const lift = this.surfing ? SURF_LIFT : 1; // a surfing merfolk climbs and dives fast too
+      const v = jump ? RISE_SPEED * lift : dive ? -DIVE_SPEED * lift : this.submerged ? 0 : BUOYANCY;
       p.y = Math.min(top, Math.max(bed, p.y + v * dt));
       p.vy = 0;
       // reaching a deep bed counts once per dive
@@ -6642,10 +6650,11 @@ export class Game {
   }
 
   // ---- bows and arrows (the rules are in archery.js) ----
-  // On foot or on a mount, and not with the head under water. A vehicle has its own controls.
+  // On foot or on a mount, above or below the water: the sea is somewhere to fight too. A vehicle
+  // has its own controls.
   get canShoot() {
     const v = this.vehicle;
-    return (!v || !!VEHICLES[v.kind].mount) && !this.submerged;
+    return !v || !!VEHICLES[v.kind].mount;
   }
 
   // Can an arrow, a shell or a skill strike this villager? The garrison of a castle that is out to
@@ -6730,6 +6739,7 @@ export class Game {
       damage: this.arrowDamage(damage, id),
       edge: ITEMS[id].edge ?? null,
       heavy: !!ranged.reload,
+      wet: this.submerged, // loosed under the sea: it flies on through the water
       ...(ranged.great ? { great: ranged.great } : {}),
     };
     this.arrows.push(arrow);
@@ -6846,7 +6856,7 @@ export class Game {
   updateArrows(dt) {
     const p = this.player, bodies = this.arrows.length ? this.arrowTargets() : [];
     for (const a of [...this.arrows]) {
-      const hit = fly(a, dt, (pt) => bodies.find((b) => inBody(pt, b) && this.stillThere(b)) ?? this.arrowStop(pt));
+      const hit = fly(a, dt, (pt) => bodies.find((b) => inBody(pt, b) && this.stillThere(b)) ?? this.arrowStop(pt, a.wet));
       const gone = hit === 'lost' || (!hit && (a.life <= 0 || Math.hypot(a.x - p.x, a.z - p.z) > 64));
       if (!hit && !gone) continue;
       this.arrows.splice(this.arrows.indexOf(a), 1);
@@ -6872,11 +6882,12 @@ export class Game {
   }
 
   // What an arrow at this point has run into: 'stuck' for rock, the ground, a wall or a tree; 'lost'
-  // for water, where it sinks, and lava, where it burns; null for open air.
-  arrowStop(pt) {
+  // for water, where it sinks, and lava, where it burns; null for open air. Loosed by the player
+  // under the surface (wet), a shot flies on through the water and stops only at the seabed.
+  arrowStop(pt, wet = false) {
     const tx = Math.floor(pt.x), tz = Math.floor(pt.z), t = this.gen.tile(tx, tz);
     if (t.lava && pt.y <= t.h + 0.05) return 'lost';
-    if (t.water && pt.y < t.h && !rockAt(t, pt.y)) return 'lost';
+    if (t.water && pt.y < t.h && !rockAt(t, pt.y) && (!wet || pt.y <= t.bed)) return wet ? 'stuck' : 'lost';
     if (rockAt(t, pt.y)) return 'stuck';
     return this.arrowBlocked(tx, tz, t, pt) ? 'stuck' : null;
   }
@@ -7731,8 +7742,8 @@ export class Game {
           : this.waterWalking
             ? rule.waterDrain
             : 0;
-    if (this.swimming) {
-      // swimming uses energy; with none left you start to drown
+    if (this.swimming && !this.setPassive.tirelessSwim) {
+      // swimming uses energy; with none left you start to drown (Poseidon's set swims without tiring)
       const p = this.player;
       p.stamina = Math.max(0, p.stamina - (dt * drain * Math.max(0.15, 1 - this.mod('swim') - this.effectValue('staminaCost') - (this.setPassive.swimStamina ?? 0)) * MAX_STAMINA) / SWIM_SECONDS);
       if (p.stamina <= 0) {

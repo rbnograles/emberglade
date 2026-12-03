@@ -1442,6 +1442,70 @@ export class PlayerModel {
     updateHoverMarker(this.presenceMarker, this.frame, 0.006);
   }
 
+  /**
+   * Builds Poseidon's merfolk tail, once, the first time it is needed: four scaled segments hung from
+   * the hips, each a pivot inside the last so a kick ripples down to the flukes, banded in gold, with
+   * two broad flukes splayed out to the sides at the end.
+   *
+   * @returns {THREE.Group} The tail root (hidden until the wearer is in the sea).
+   */
+  buildTail() {
+    if (this.tail) return this.tail;
+    const SCALE = 0x147e9a, SHEEN = 0x1fa7c4, GOLD = 0xe7c95b, FIN = 0x73efff;
+    const root = new THREE.Group();
+    root.position.set(0, 0.5, 0); // the hips, where the legs hang from
+    const dims = [[0.5, 0.32, 0.3], [0.42, 0.28, 0.26], [0.32, 0.24, 0.2], [0.21, 0.19, 0.15]];
+    this.tailSegs = [];
+    let parent = root;
+    dims.forEach(([w, h, d], i) => {
+      const seg = new THREE.Group();
+      if (i > 0) seg.position.y = -dims[i - 1][1];
+      seg.add(part(w, h, d, i % 2 ? SHEEN : SCALE, 0, -h / 2, 0));
+      seg.add(part(w + 0.02, 0.045, d + 0.02, GOLD, 0, -h + 0.03, 0)); // a gold band of scales
+      seg.add(part(w * 0.5, h * 0.55, 0.02, SHEEN, 0, -h / 2, d / 2 + 0.005)); // the paler belly
+      parent.add(seg);
+      this.tailSegs.push(seg);
+      parent = seg;
+    });
+    const flukes = new THREE.Group();
+    flukes.position.y = -dims[3][1];
+    for (const side of [-1, 1]) {
+      const fin = part(0.44, 0.2, 0.05, FIN, side * 0.2, -0.1, 0);
+      fin.rotation.z = side * 0.5;
+      fin.material.emissive = new THREE.Color(FIN).multiplyScalar(0.35);
+      const edge = part(0.44, 0.04, 0.06, GOLD, side * 0.24, -0.19, 0);
+      edge.rotation.z = side * 0.5;
+      flukes.add(fin, edge);
+    }
+    parent.add(flukes);
+    this.tailSegs.push(flukes);
+    root.visible = false;
+    this.frame.add(root);
+    this.tail = root;
+    return root;
+  }
+
+  /**
+   * Shows the merfolk tail in place of the legs while `on`, and ripples it: a slow sway when treading
+   * water, a steady kick when swimming, and a fast, deep dolphin kick when surfing.
+   *
+   * @param {boolean} on - Wearing the Poseidon set in the sea.
+   * @param {boolean} surfing - Surfing at speed.
+   * @param {boolean} moving - Swimming somewhere.
+   * @param {number} clock - World animation clock.
+   */
+  poseTail(on, surfing, moving, clock) {
+    if (!on && !this.tail?.visible) return;
+    const tail = this.buildTail();
+    tail.visible = on;
+    this.legL.visible = this.legR.visible = !on;
+    if (!on) return;
+    const pace = surfing ? 11 : moving ? 6 : 2.4, amp = surfing ? 0.34 : moving ? 0.24 : 0.12;
+    this.tailSegs.forEach((seg, i) => {
+      seg.rotation.x = Math.sin(clock * pace - i * 0.75) * amp * (0.6 + i * 0.25);
+    });
+  }
+
   startSwing() { this.swing = 1; }
 
   /**
@@ -2186,7 +2250,13 @@ export class PlayerModel {
     this.submergedBlend = (this.submergedBlend ?? 0) + ((submerged ? 1 : 0) - (this.submergedBlend ?? 0)) * blendRate;
     this.flyBlend = (this.flyBlend ?? 0) + ((this.soaring ? 1 : 0) - (this.flyBlend ?? 0)) * blendRate;
     this.glideBlend = (this.glideBlend ?? 0) + ((this.gliding ? 1 : 0) - (this.glideBlend ?? 0)) * blendRate;
-    this.prone = this.swimBlend;
+    // Only a surface swimmer lies flat and strokes. Below the surface the hero treads water upright
+    // in a fighting stance, so weapons, bows and arts work as on land against sea creatures.
+    const paddling = swimming && !submerged;
+    this.prone = this.swimBlend * (1 - this.submergedBlend);
+    // Poseidon's surf (this.surfing, set by main.js): laid out flat along the way it goes, like flight
+    const surfing = swimming && !!this.surfing;
+    this.surfBlend = (this.surfBlend ?? 0) + ((surfing ? 1 : 0) - (this.surfBlend ?? 0)) * blendRate;
 
     // a Double Burst (sonicBurstT, its seconds so far, set by main.js) squeezes the ring at the feet
     const burstT = this.heroDive ? null : this.sonicBurstT ?? null;
@@ -2201,7 +2271,9 @@ export class PlayerModel {
 
     const descending = !!(this.soarDropping || this.descending);
     const graceful = !!(this.soaring && this.gracefulDescending && !descending);
-    const swimTargetPitch = submerged ? 1.32 : moving ? 1.15 : 0.86;
+    const surfacePitch = moving ? 1.15 : 0.86, treadPitch = moving ? 0.2 : 0;
+    const wadePitch = surfacePitch + (treadPitch - surfacePitch) * this.submergedBlend;
+    const swimTargetPitch = wadePitch + (1.42 - wadePitch) * this.surfBlend;
     const flyTargetPitch = descending ? 0.2 : graceful ? 0.14 : this.sonicBoosting ? 1.32 : moving ? 1.14 : 0.42;
     const swimPitch = swimTargetPitch * this.swimBlend;
     const flyPitch = flyTargetPitch * this.flyBlend;
@@ -2220,6 +2292,9 @@ export class PlayerModel {
 
     let frameYaw = 0;
     let frameRoll = 0;
+    if (this.surfBlend > 0.001) {
+      frameRoll = Math.max(-0.32, Math.min(0.32, -d * 0.4)) * this.surfBlend; // banks into a turn
+    }
     if (this.flyBlend > 0.001) {
       frameRoll = Math.max(-0.28, Math.min(0.28, -d * 0.35)) * this.flyBlend * (moving ? 1 : 0.3);
     }
@@ -2318,9 +2393,19 @@ export class PlayerModel {
       this.legR.rotation.set(0.32, 0, 0);
     }
 
-    // Swimming always enforces true swimming position (forward-reaching strokes & flutter kicks),
-    // whether diving deep or swimming on the surface and even while carrying a weapon.
-    if (swimming) {
+    // Surface swimming enforces true swimming position (forward-reaching strokes & flutter kicks),
+    // even while carrying a weapon. Under the surface: upright treading, guard kept up.
+    if (swimming && !paddling) {
+      const tread = Math.sin(clock * 3.1) * (moving ? 0.34 : 0.2);
+      this.legL.rotation.set(0.1 + tread, 0, -0.1);
+      this.legR.rotation.set(0.1 - tread, 0, 0.1);
+      if (!armed) {
+        const scull = Math.sin(clock * 3.1) * 0.12;
+        this.armL.rotation.set(-0.35 + scull, 0, -0.55);
+        if (!swinging) this.armR.rotation.set(-0.35 - scull, 0, 0.55);
+      }
+      liftY += Math.sin(clock * 1.8) * 0.05;
+    } else if (swimming) {
       const activeTilt = Math.max(swimPitch, 0.86);
       const armReach = -1.35 - activeTilt * 0.95;
       const stroke = Math.sin(this.phase);
@@ -2332,6 +2417,14 @@ export class PlayerModel {
       this.legR.rotation.set(0.24 - kick, 0, 0.04);
       if (!submerged) liftY += Math.sin(clock * 2.6) * 0.04;
     }
+    // Surfing: streamlined like a diving bird, the free hand swept out ahead and the weapon hand
+    // (or both hands, when empty) laid back along the side, ready to strike as it passes.
+    if (surfing) {
+      const glide = Math.sin(clock * 5.5) * 0.06;
+      this.armL.rotation.set(-2.95 + glide, 0, -0.14);
+      if (!swinging) this.armR.rotation.set(armed ? 0.45 : -2.95 - glide, 0, armed ? 0.22 : 0.14);
+    }
+    this.poseTail(swimming && !!this.mermaid, surfing, moving, clock);
 
     // Astride a mount: seated in the saddle with legs round its barrel and hands on the reins.
     if (this.seated) {
@@ -2343,12 +2436,12 @@ export class PlayerModel {
     }
 
     // Active swing / cast / recoil animation (overrides right arm during the strike window).
-    const aiming = this.draw > 0 && !this.gliding && !swimming;
+    const aiming = this.draw > 0 && !this.gliding && !paddling;
     let swingFollow = 0;
     if (swinging && !aiming && !this.eating) {
       if (this.heldIsStaff) {
         this.armR.rotation.set(-1.5 * castArc, 0, 0.06);
-        if (!swimming && !this.gliding) this.armL.rotation.x = Math.min(this.armL.rotation.x, -0.45 * castArc);
+        if (!paddling && !this.gliding) this.armL.rotation.x = Math.min(this.armL.rotation.x, -0.45 * castArc);
       } else if (this.heldStyle === 'crossbow') {
         this.armR.rotation.set(-1.42 - 0.24 * castArc, 0, 0.08);
       } else {
@@ -2383,20 +2476,19 @@ export class PlayerModel {
     } else if (!this.eating) {
       const [rx, ry, rz] = this.heldRestRot;
       const castTilt = this.heldIsStaff ? castArc * 0.45 : swingFollow;
-      const swimTuck = swimming && this.heldKind && !this.heldIsBow ? (this.heldIsStaff ? 0.15 : -0.35) : 0;
+      const swimTuck = paddling && this.heldKind && !this.heldIsBow ? (this.heldIsStaff ? 0.15 : -0.35) : 0;
       const flySweep = this.soaring && moving && this.heldKind && !this.heldIsBow ? (this.heldIsStaff ? 0.22 : -0.55) : 0;
       this.held.rotation.order = this.heldOrder ?? 'XYZ';
-      this.held.rotation.set(rx + castTilt + swimTuck + flySweep, ry, rz + (swimming && this.heldKind ? 0.12 : 0));
+      this.held.rotation.set(rx + castTilt + swimTuck + flySweep, ry, rz + (paddling && this.heldKind ? 0.12 : 0));
     }
 
     let bladePitch = 0;
-    if (this.bladeArt && !swimming) {
+    if (this.bladeArt && !paddling) {
       const pose = this.poseBladeArt(this.bladeArt, clock);
       liftY += pose.lift;
       frameYaw = pose.yaw;
       bladePitch = pose.pitch;
     }
-
     const heroPose = this.poseHeroDive(dt, clock);
     if (heroPose) {
       frameYaw = heroPose.yaw;
@@ -2406,7 +2498,7 @@ export class PlayerModel {
 
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
-    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : this.bladeArt && !swimming ? bladePitch : basePitch;
+    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : this.bladeArt && !paddling ? bladePitch : basePitch;
 
     this.waterFx = null;
     if (this.eating > 0) {

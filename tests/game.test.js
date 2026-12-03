@@ -646,8 +646,8 @@ describe('game rules', () => {
     g.move(-0.6, 0);
 
     const depth = p.y;
-    frames(10, false, false); // let go: you drift up slowly
-    expect(p.y).toBeGreaterThan(depth);
+    frames(10, false, false); // let go: you hold your depth, upright, ready to fight
+    expect(p.y).toBe(depth);
     frames(60, true, false); // swim up
     expect(g.submerged).toBe(false);
     frames(70, false, false); // 3.5 s at the surface

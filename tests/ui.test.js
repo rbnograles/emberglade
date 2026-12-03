@@ -539,12 +539,27 @@ describe('first-person held item', () => {
     expect(player.armL.rotation.x).toBeLessThan(-1.7); // arms reach forward into stroke, not straight down
     expect(player.legL.rotation.x + player.legR.rotation.x).toBeGreaterThan(0.3); // legs kick behind
 
-    // Underwater submerged dive deepens pitch
+    // Under the surface: upright, treading water in a fighting stance
     for (let i = 0; i < 15; i++) {
       player.group.position.set(0, 0, 0);
       player.update(0.05, true, 2.4, true, i * 0.05, true);
     }
-    expect(player.group.rotation.x).toBeGreaterThan(1.15);
+    expect(player.group.rotation.x).toBeLessThan(0.35);
+
+    // Poseidon's merfolk: a tail in place of the legs, and surfing lays the body flat like flight
+    player.mermaid = true;
+    player.surfing = true;
+    for (let i = 0; i < 15; i++) {
+      player.group.position.set(0, 0, 0);
+      player.update(0.05, true, 12, true, i * 0.05, true);
+    }
+    expect(player.group.rotation.x).toBeGreaterThan(1.3);
+    expect(player.tail.visible).toBe(true);
+    expect(player.legL.visible).toBe(false);
+    player.mermaid = player.surfing = false;
+    player.update(0.05, false, 0, false, 0, false);
+    expect(player.tail.visible).toBe(false);
+    expect(player.legL.visible).toBe(true);
 
     // Exit water back to land, then soar in flight
     for (let i = 0; i < 20; i++) player.update(0.05, false, 0, false, i * 0.05, false);

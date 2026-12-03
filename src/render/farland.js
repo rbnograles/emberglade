@@ -25,6 +25,8 @@ const WATER_BANDS = WATER_BAND_COLORS.map(rgb);
 const POND = rgb(WATER_COLORS[0]), SAND = rgb(SHORE.ground[0]), LAVA = rgb(LAVA_COLORS[0]), ICE = rgb(ICE_COLORS[0]);
 const ROCK_TOP = { stacks: rgb(0xb8b4a8), table: rgb(0xa9a08c), canyon: rgb(0xc08a5e) };
 const SETTLED = rgb(0x9d8f7a);
+// the sea floor as a diver sees it from far off: pale sand in the shallows, darker out in the deep
+const SEABED_SHALLOW = rgb(0x8f8a6c), SEABED_DEEP = rgb(0x4f6670);
 // How much of the land trees cover, and the colour of their crowns, by biome (from their spawn odds:
 // a crown spans a few tiles, so a few percent of tiles with a tree is woodland seen from afar).
 const CROWNS = { meadow: [0.18, 0x5e9a3a], autumn: [0.45, 0xd9862e], blossom: [0.4, 0xe59ac4], pine: [0.62, 0x2f6b3a], mountain: [0.16, 0x37613d], snow: [0.08, 0x3d5f48], winter: [0.3, 0x3f6550], ash: [0.12, 0x4a3f3a], canyon: [0.04, 0x7a6a4a] };
@@ -32,7 +34,8 @@ const CROWN = Object.fromEntries(Object.entries(CROWNS).map(([k, [cover, hex]]) 
 const NO_CROWN = [0, [0, 0, 0]];
 const COLD = new Set(['mountain', 'snow', 'winter', 'pine']);
 
-// How the land looks at one spot from far away: { y, c: [r, g, b], tree (cover 0..1), treeCol, wet, cold }.
+// How the land looks at one spot from far away: { y, c: [r, g, b], tree (cover 0..1), treeCol, wet, cold },
+// and from under the sea: bedY and bedC, the floor under any water (the same as y and c on land).
 export function farSample(gen, x, z) {
   const t = gen.tile(x, z);
   let c;
@@ -45,7 +48,9 @@ export function farSample(gen, x, z) {
   else c = GROUND[t.biome === 'ocean' ? 'meadow' : t.biome] ?? GROUND.meadow;
   const open = !t.water && !t.lava && !t.settled && !t.shore;
   const [tree, treeCol] = open ? CROWN[t.biome] ?? NO_CROWN : NO_CROWN;
-  return { y: t.h - DROP, c, tree, treeCol, wet: t.water ? 1 : 0, cold: COLD.has(t.biome) ? 1 : 0 };
+  const deep = t.water ? Math.max(0, Math.min(1, (t.h - t.bed) / 24)) : 0;
+  const bedC = t.water ? SEABED_SHALLOW.map((v, i) => v + (SEABED_DEEP[i] - v) * deep) : c;
+  return { y: t.h - DROP, c, tree, treeCol, wet: t.water ? 1 : 0, cold: COLD.has(t.biome) ? 1 : 0, bedY: (t.water ? t.bed : t.h) - DROP, bedC };
 }
 
 // The triangles of every cell of an n by n grid (cell (i, j) is the square at x0 + i * step) that no
@@ -106,7 +111,8 @@ export class FarLand {
     const sx = Math.round(px / snap) * snap, sz = Math.round(pz / snap) * snap;
     if (!this.work && (sx !== this.cx || sz !== this.cz)) {
       const n = this.n, x0 = sx - this.radius, z0 = sz - this.radius;
-      this.work = { sx, sz, x0, z0, row: 0, pos: new Float32Array(n * n * 3), col: new Float32Array(n * n * 3), info: new Float32Array(n * n * 3), tree: new Float32Array(n * n * 3) };
+      const grid = () => new Float32Array(n * n * 3);
+      this.work = { sx, sz, x0, z0, row: 0, pos: grid(), col: grid(), info: grid(), tree: grid(), bedPos: grid(), bedCol: grid(), bedInfo: grid() };
     }
     const w = this.work;
     if (w) {
@@ -122,20 +128,35 @@ export class FarLand {
           w.info[k + 1] = s.wet;
           w.info[k + 2] = s.cold;
           w.tree.set(s.treeCol, k);
+          w.bedPos[k] = x;
+          w.bedPos[k + 1] = s.bedY - this.drop;
+          w.bedPos[k + 2] = z;
+          w.bedCol.set(s.bedC, k);
+          w.bedInfo[k] = s.wet ? 0 : s.tree; // no trees and no water shimmer on the sea floor
+          w.bedInfo[k + 2] = s.cold;
         }
       }
       if (w.row >= n) {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(w.pos, 3));
-        g.setAttribute('color', new THREE.BufferAttribute(w.col, 3));
-        g.setAttribute('farInfo', new THREE.BufferAttribute(w.info, 3));
-        g.setAttribute('treeCol', new THREE.BufferAttribute(w.tree, 3));
-        g.setAttribute('normal', new THREE.BufferAttribute(farNormals(w.pos, n, step), 3));
-        // one index buffer, as big as a full cut-less grid, refilled in place when chunks come and go
-        g.setIndex(new THREE.BufferAttribute(new Uint32Array((n - 1) * (n - 1) * 6), 1).setUsage(THREE.DynamicDrawUsage));
-        g.setDrawRange(0, 0);
-        this.mesh.geometry.dispose();
-        this.mesh.geometry = g;
+        // one index buffer, as big as a full cut-less grid, refilled in place when chunks come and go,
+        // shared by the surface and the sea-floor meshes (see setSeabed)
+        const index = new THREE.BufferAttribute(new Uint32Array((n - 1) * (n - 1) * 6), 1).setUsage(THREE.DynamicDrawUsage);
+        const geometry = (pos, col, info) => {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+          g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+          g.setAttribute('farInfo', new THREE.BufferAttribute(info, 3));
+          g.setAttribute('treeCol', new THREE.BufferAttribute(w.tree, 3));
+          g.setAttribute('normal', new THREE.BufferAttribute(farNormals(pos, n, step), 3));
+          g.setIndex(index);
+          g.setDrawRange(0, 0);
+          return g;
+        };
+        this.surfaceGeo?.dispose();
+        this.bedGeo?.dispose();
+        if (!this.surfaceGeo) this.mesh.geometry.dispose();
+        this.surfaceGeo = geometry(w.pos, w.col, w.info);
+        this.bedGeo = geometry(w.bedPos, w.bedCol, w.bedInfo);
+        this.mesh.geometry = this.seabed ? this.bedGeo : this.surfaceGeo;
         this.cx = w.sx;
         this.cz = w.sz;
         this.x0 = w.x0;
@@ -151,9 +172,21 @@ export class FarLand {
       const index = this.mesh.geometry.index;
       index.array.set(idx);
       index.needsUpdate = true;
-      this.mesh.geometry.setDrawRange(0, idx.length);
-      this.mesh.geometry.computeBoundingSphere();
+      for (const g of [this.surfaceGeo, this.bedGeo]) {
+        g.setDrawRange(0, idx.length);
+        g.computeBoundingSphere();
+      }
     }
+  }
+
+  // Under the sea the far land shows the sea floor instead of the water's surface, so a diver sees
+  // the seabed run on into the distance as a walker sees the land. Both are built together, so the
+  // switch is instant.
+  setSeabed(on) {
+    on = !!on;
+    if (on === !!this.seabed) return;
+    this.seabed = on;
+    if (this.surfaceGeo) this.mesh.geometry = on ? this.bedGeo : this.surfaceGeo;
   }
 
   // The coarse ring round `inner` (a FarLand): cut away only where a whole cell of it lies inside the

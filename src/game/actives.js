@@ -96,7 +96,8 @@ export class Actives {
     if (this.left(id) > 0) return `${node.name} is ready in ${Math.ceil(this.left(id))} s`;
     if ((g.player.mana ?? 0) < this.manaCost(id)) return `Not enough mana for ${node.name}`;
     const poseidonUnderwater = g.submerged && !g.vehicle && g.setPassive.underwaterSkills;
-    if (!g.canShoot && !poseidonUnderwater) return g.vehicle ? 'Not from a vehicle' : 'Not under water';
+    if (!g.canShoot) return 'Not from a vehicle';
+    if (g.submerged && !poseidonUnderwater) return 'Not under water';
     if (a.bow || a.kind === 'volley') {
       if (!rangedOf(g.held)) return `${node.name} needs a bow or crossbow in hand`;
       if (nextArrowSlot(g.inv.slots) < 0) return 'No arrows';
@@ -1091,7 +1092,8 @@ export class Actives {
       s.z += s.vz * dt;
       s.left -= step;
       let done = s.left <= 0;
-      const ground = g.arrowStop({ x: s.x, y: s.y, z: s.z });
+      s.wet ??= g.submerged; // cast from under the sea: it flies on through the water
+      const ground = g.arrowStop({ x: s.x, y: s.y, z: s.z }, s.wet);
       if (ground) done = true;
       let firstHit = null;
       for (const b of this.flyingInto(s.x, s.z)) {
