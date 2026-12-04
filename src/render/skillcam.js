@@ -48,20 +48,44 @@ export const MOVES = Object.freeze({
   starRise: { hold: true, beats: [[0.5, pose({ dist: 1.2, pitch: -0.2, yaw: 0.4, fov: 6 })], [1.6, pose({ dist: 1.45, pitch: -0.28, yaw: 0.55, fov: 10 })]] },
   starShower: { hold: true, beats: [[0.7, pose({ dist: 1.9, pitch: -0.12, yaw: 0.45, focus: 0.3, fov: 14 })]] },
   starLand: { beats: [[0.9, REST]] },
+  // Decree of ending: round to the hero's face, close, as they rise in the circle (held while they rise),
+  // then up and back as the decree strikes, so the chained lightning shows over the whole of its reach
+  decreeFace: { hold: true, beats: [[0.55, pose({ dist: 0.55, pitch: -0.1, front: 1, lift: 0.45, fov: -12 })], [1.5, pose({ dist: 0.5, pitch: -0.16, front: 1, lift: 0.6, fov: -14 })]] },
+  decreeRelease: { beats: [[0.3, pose({ dist: 2, pitch: 0.42 })], [1.1, pose({ dist: 2, pitch: 0.42 })], [1.9, REST]] },
+  // Heaven cleave: low at the sword side while the sword is held out; pulled back and tipped up as it rises
+  // and grows, so the blade of light shows to its tip; in on the blow, then high and wide down the gorge
+  // Celestial judgment: low and looking up at the heavens opening over the point, held while they open;
+  // then the gaze follows the sword down, and pulls back high to see it stand in the ground.
+  judgmentOpen: { hold: true, beats: [[0.6, pose({ dist: 1.3, pitch: -0.3, yaw: 0.3, focus: 0.35, look: 0.5, fov: 10 })]] },
+  judgmentFall: { beats: [[0.4, pose({ dist: 1.4, pitch: -0.1, yaw: 0.3, focus: 0.45, look: 0.05, fov: 6 })], [1.2, pose({ dist: 1.7, pitch: 0.24, yaw: 0.2, focus: 0.45, fov: 8 })], [2.6, pose({ dist: 1.7, pitch: 0.24, yaw: 0.2, focus: 0.45, fov: 8 })], [3.4, REST]] },
+  cleavePoise: { hold: true, beats: [[0.4, pose({ dist: 0.85, pitch: -0.12, yaw: 0.8 })]] },
+  cleaveRaise: { hold: true, beats: [[1, pose({ dist: 1.4, pitch: -0.24, yaw: 0.6, fov: 8, lift: 1 })]] },
+  cleaveStrike: { beats: [[0.12, pose({ dist: 0.9, yaw: 0.35, fov: -4 })], [0.7, pose({ dist: 1.8, pitch: 0.38, yaw: 0.5, focus: 0.2, fov: 10 })], [2, pose({ dist: 1.8, pitch: 0.38, yaw: 0.5, focus: 0.2, fov: 10 })], [2.8, REST]] },
+  // Cataclysmic nova: a little back and to one side over the casting circle, then high and wide as the
+  // ground erupts out to the edge
+  novaCircle: { hold: true, beats: [[0.6, pose({ dist: 1.1, pitch: 0.1, yaw: 0.35 })]] },
+  eruption: { beats: [[0.5, pose({ dist: 2, pitch: 0.42 })], [2, pose({ dist: 2, pitch: 0.42 })], [2.9, REST]] },
   // Back to rest from wherever a held move left it
   release: { beats: [[0.6, REST]] },
 });
 
 // Which skills move the camera on their cast, and how. The sword arts move it by phase (see event).
 export const SKILL_MOVES = Object.freeze({
-  ss_cataclysm: 'wide', quest_astral_nova: 'wide', ex_decree: 'wide', ex_stillworld: 'wide', conquerors_haki: 'wide',
-  sss_star_judgment: 'sky', meteor_call: 'sky',
+  quest_astral_nova: 'wide', ex_stillworld: 'wide', conquerors_haki: 'wide',
+  meteor_call: 'sky',
   black_hole: 'well', gravity_crush: 'well',
   ex_form: 'orbit', avatar: 'orbit',
-  s_heaven_slash: 'punch', titan_breaker: 'punch', flash_step: 'punch', ground_slam: 'punch',
+  titan_breaker: 'punch', flash_step: 'punch', ground_slam: 'punch',
 });
 const BLADE_MOVES = Object.freeze({ pose: 'bladePose', charge: 'bladeCharge', dash: 'bladeDash', cut: 'bladeCut' });
 const METEOR_MOVES = Object.freeze({ channel: ['meteorChannel', 'time', 2], release: ['meteorRelease'], fall: ['meteorSky', 'fall', 2.4] });
+// The rites (the Decree, Heaven cleave, Cataclysmic nova, Celestial judgment) move it by beat.
+const RITE_MOVES = Object.freeze({
+  decree: { rise: 'decreeFace', release: 'decreeRelease' },
+  cleave: { poise: 'cleavePoise', raise: 'cleaveRaise', strike: 'cleaveStrike' },
+  nova: { circle: 'novaCircle', erupt: 'eruption' },
+  judgment: { open: 'judgmentOpen', fall: 'judgmentFall' },
+});
 const STAR_MOVES = Object.freeze({ channel: ['starRise', 'time', 1.6], shower: ['starShower'], descend: ['starLand'] });
 
 const smooth = (k) => k * k * (3 - 2 * k);
@@ -97,6 +121,7 @@ export class SkillCam {
   event(type, d) {
     if (type === 'skill' && SKILL_MOVES[d.id]) this.play(SKILL_MOVES[d.id], Number.isFinite(d.tx) ? { x: d.tx, z: d.tz } : null);
     else if (type === 'bladeart' && BLADE_MOVES[d.phase]) this.play(BLADE_MOVES[d.phase], Number.isFinite(d.tx) ? { x: d.tx, y: d.ty, z: d.tz } : null);
+    else if (type === 'rite' && RITE_MOVES[d.kind]?.[d.phase]) this.play(RITE_MOVES[d.kind][d.phase], Number.isFinite(d.tx) ? { x: d.tx, y: d.ty, z: d.tz } : null);
     else if (type === 'meteorcast' && (d.star ? STAR_MOVES : METEOR_MOVES)[d.phase]) {
       const [name, key, span] = (d.star ? STAR_MOVES : METEOR_MOVES)[d.phase];
       this.play(name, { x: d.tx, y: d.ty, z: d.tz }, key && d[key] ? d[key] / span : 1);
@@ -108,7 +133,7 @@ export class SkillCam {
     const move = this.move;
     if (!move) return this.now;
     // a held move stays on its last pose until the next phase, or until the sword art is over
-    if (move.hold && !this.game.actives?.blade && !this.game.actives?.meteor) {
+    if (move.hold && !this.game.actives?.blade && !this.game.actives?.meteor && !this.game.actives?.rite) {
       this.play('release');
       return this.update(dt);
     }

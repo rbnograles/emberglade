@@ -695,7 +695,7 @@ game.on((type, data) => {
   // the sword meets what it bats into the burst: a sword blow's weight, a beat before the burst's own
   if (type === 'bladeart' && data.phase === 'bat') feel.feedback('medium');
   // sounds
-  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw' }[data.kind] ?? 'craft');
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw', decree: 'draw', stillworld: 'thunk', heaven_cleave: 'draw', nova: 'draw', judgment: 'draw' }[data.kind] ?? 'craft');
   else if (type === 'bladeart') {
     // the stance or charge draws, the dash (or, from the air, the crescent loosed) whooshes, the landing booms;
     // on the ground the crescent leaves silently, a breath after the dash's own whoosh
@@ -703,6 +703,12 @@ game.on((type, data) => {
     if (sound) sfx(sound);
   }
   else if (type === 'meteorcast') { if (data.phase === 'release' || data.phase === 'fall' || data.phase === 'shower') sfx(data.phase === 'fall' ? 'shoot' : 'boom'); }
+  else if (type === 'rite') {
+    // the rites' beats: the decree, the cleave's blow and its gorge, the eruption and the sword landing boom
+    const sound = { release: 'boom', strike: 'shoot', wave: 'boom', erupt: 'boom', fall: 'shoot', land: 'boom', raise: 'draw' }[data.phase];
+    if (sound) sfx(sound);
+    if (data.phase === 'release' || data.phase === 'wave' || data.phase === 'land') feel.feedback('large', { stop: false });
+  }
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
   else if (type === 'hit') {
@@ -2874,7 +2880,7 @@ function step(dt, realDt = dt) {
   dx += controllers.state.x;
   dz += controllers.state.y;
   // a sword art under way holds the body to its stance, dash or charge, and a meteor cast to its circle
-  if (game.actives?.blade || game.actives?.meteor) dx = dz = 0;
+  if (game.actives?.blade || game.actives?.meteor || game.actives?.rite?.lock) dx = dz = 0;
   const moving = dx !== 0 || dz !== 0;
   const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring;
   const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
@@ -2900,6 +2906,11 @@ function step(dt, realDt = dt) {
   const meteorCast = game.actives?.meteor;
   playerModel.meteorCast = meteorCast ? { phase: meteorCast.phase, t: meteorCast.t, time: meteorCast.time, star: !!meteorCast.star } : null;
   if (meteorCast) playerModel.facing = Math.atan2(meteorCast.ux, meteorCast.uz);
+  // the rites (Actives.tickRite) pose the body by beat, and Sovereign form floats it on spread wings
+  const rite = game.actives?.rite;
+  playerModel.rite = rite?.lock ? { kind: rite.kind, phase: rite.phase, t: rite.t } : null;
+  if (rite?.lock && (rite.ux || rite.uz)) playerModel.facing = Math.atan2(rite.ux, rite.uz);
+  playerModel.sovereign = !!game.actives?.buffOf?.('ex_form');
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
     ? game.vehicleSpeed(riding)
@@ -3408,7 +3419,7 @@ function step(dt, realDt = dt) {
       clicked = false;
     }
   }
-  const descentBusy = !!game.actives?.descent || !!game.actives?.blade || !!game.actives?.meteor;
+  const descentBusy = !!game.actives?.descent || !!game.actives?.blade || !!game.actives?.meteor || !!game.actives?.rite?.lock;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
   const ranged = !descentBusy && rangedOf(game.held);
