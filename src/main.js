@@ -2264,7 +2264,8 @@ function releaseAim() {
   aiming = null;
   if (!a) return;
   if (a.touch && a.far > CANCEL_DRAG && Math.hypot(a.dx, a.dy) < CANCEL_BACK) return void game.toast(`${NODE[a.id].name} put away`);
-  castSkill(a.slot, { ...skillAim(a), charge: (performance.now() - a.at) / 1000 });
+  // airAim: on touch, Hero Descent picks its landing from the air (see Actives.cast_hero_descent)
+  castSkill(a.slot, { ...skillAim(a), charge: (performance.now() - a.at) / 1000, airAim: touchMode });
 }
 function cancelAim() {
   if (!aiming) return false;
@@ -2335,8 +2336,8 @@ function updateSkillGuide() {
   }
   if (!active && game.actives?.descent && (game.actives.descent.phase === 'hover' || game.actives.descent.phase === 'leap')) {
     const desc = game.actives.descent;
-    const aim = skillAim(null, desc.range ?? 120);
-    if (desc.phase === 'hover') game.actives.adjustHeroDescent(aim);
+    // aimed in the air on touch, the stick slides the mark (see step), so nothing guesses it here
+    if (desc.phase === 'hover' && !desc.airAim) game.actives.adjustHeroDescent(skillAim(null, desc.range ?? 120));
     const tx = desc.tx, tz = desc.tz;
     const d = Math.hypot(tx - p.x, tz - p.z) || 1;
     skillGuide.show({
@@ -2982,7 +2983,15 @@ function step(dt, realDt = dt) {
       }
     }
   }
-  if (moving) {
+  const airAimDescent = game.actives?.descent?.airAim ? game.actives.descent : null;
+  if (airAimDescent) {
+    // Hero Descent aimed in the air: the stick slides the landing mark, not the hovering hero
+    if (moving && airAimDescent.phase === 'hover') {
+      const len = Math.max(1, Math.hypot(dx, dz)), c = Math.cos(camYaw), s = Math.sin(camYaw);
+      const glide = (airAimDescent.range ?? 120) * 0.6 * realDt; // a full push crosses the range in under 2 s
+      game.actives.nudgeHeroDescent(((dx * c + dz * s) / len) * glide, ((-dx * s + dz * c) / len) * glide);
+    }
+  } else if (moving) {
     // Movement is relative to where the camera is looking.
     const movementYaw = view.active ? fpYaw : camYaw;
     const len = Math.max(1, Math.hypot(dx, dz)), c = Math.cos(movementYaw), s = Math.sin(movementYaw);
@@ -3459,8 +3468,9 @@ function step(dt, realDt = dt) {
   if (swingCooldown <= 0 && !bladeLock) clicked = false;
   // Part 2 of Hero Descent: clicking while paused high above confirms the plunge onto the adjusted target.
   if (game.actives?.descent?.phase === 'hover' && wantUse && swingCooldown <= 0) {
-    const aim = skillAim(null, game.actives.descent.range ?? 120);
-    if (game.actives.confirmHeroDescent(aim)) {
+    const desc = game.actives.descent;
+    const aim = desc.airAim ? { x: desc.tx, z: desc.tz } : skillAim(null, desc.range ?? 120);
+    if (game.actives.confirmHeroDescent(desc.airAim ? {} : aim)) {
       playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
       swingCooldown = 0.25;
       clicked = false;
@@ -3709,7 +3719,9 @@ function step(dt, realDt = dt) {
   const building = holdingBuildable(), label = targetLabel();
   const quiet = touchMode || panels.open, hintTool = quiet ? '' : toolVerb(), hintUse = quiet ? '' : useVerb();
   const flightExtra = game.actives?.descent?.phase === 'hover'
-    ? `Hero Descent paused above · Aim target & Click / ${keyName(K.jump)} / Skill to Slam!`
+    ? (game.actives.descent.airAim
+      ? 'Hero Descent paused above · Move the stick to aim · Attack / Jump / Skill to Slam!'
+      : `Hero Descent paused above · Aim target & Click / ${keyName(K.jump)} / Skill to Slam!`)
     : game.soaring
       ? (game.sonicBoosting
         ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : `${keyName(K.jump)}: Double Burst`} · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
