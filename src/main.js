@@ -41,6 +41,7 @@ import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
+import { ease, followHeight, sprintViewShare, SPRINT_VIEW } from './render/follow-camera.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { ENHANCEMENTS } from './game/enhance.js';
@@ -347,7 +348,8 @@ const zoomView = (by) => {
   if (under > 0.5) closeDistGoal = Math.max(CLOSE.minDist, Math.min(CLOSE.maxDist, closeDistGoal + by * 0.35));
   else distGoal = Math.max(12, Math.min(airView > 0.5 ? AIR_VIEW.zoom : ZOOM_MAX, distGoal + by));
 };
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+let closeHeadY = null; // the close view's eased head height (see followHeight)
+let sprintView = 0; // 0 to 1: how far the sprint has widened the field of view
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
@@ -3049,7 +3051,9 @@ function step(dt) {
     closeDist += (closeDistGoal - closeDist) * ease(8, dt);
     if (under > 0.002) {
       const c2 = Math.cos(closePitch);
-      closeHead.set(p.x, playerY + CLOSE.head * bodySize, p.z);
+      const headY = playerY + CLOSE.head * bodySize;
+      closeHeadY = closeHeadY === null ? headY : followHeight(closeHeadY, headY, dt);
+      closeHead.set(p.x, closeHeadY, p.z);
       const pivot = cameraPivot(game.gen, closeHead);
       closePivot.set(pivot.x, pivot.y, pivot.z);
       closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
@@ -3065,7 +3069,10 @@ function step(dt) {
       lookAt.lerp(closeLook, k);
       // pressed right up against the character, they would fill the view
       if (k > 0.5 && closePos.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
-    } else closeReach = closeDist * bodySize;
+    } else {
+      closeReach = closeDist * bodySize;
+      closeHeadY = null; // back in the close view, start from the head itself rather than an old height
+    }
     // From far above a narrow view is right; from three tiles behind, it would show little but the
     // back of a head. Underground the view widens.
     // The close view also needs a nearer clip plane so a wall a hand's breadth away stays intact.
@@ -3077,7 +3084,8 @@ function step(dt) {
       const phase = 1 - sonicZoomTime / SONIC_ZOOM_DURATION;
       burstLunge = phase < 0.2 ? Math.sin((phase / 0.2) * Math.PI * 0.5) : 0.5 + 0.5 * Math.cos(((phase - 0.2) / 0.8) * Math.PI);
     }
-    const wide = descentActive ? DESCENT_VIEW.fov : 35 + 37 * closeK + 12 * burstLunge, near = 0.5 - 0.4 * closeK;
+    sprintView = sprintViewShare(sprintView, sprinting && moving && !riding && !game.inWater && !game.soaring && !game.gliding, dt);
+    const wide = descentActive ? DESCENT_VIEW.fov : 35 + (37 + SPRINT_VIEW.widen * sprintView) * closeK + 12 * burstLunge, near = 0.5 - 0.4 * closeK;
     if (Math.abs(camera.fov - wide) > 0.01 || Math.abs(camera.near - near) > 0.001) {
       camera.fov = wide;
       camera.near = near;

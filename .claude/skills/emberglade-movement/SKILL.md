@@ -18,15 +18,17 @@ on its own. This skill holds the lessons so far. Add to it as the user teaches m
    lower middle of the frame, and the view looks along the direction of travel.
    - On foot it never changes distance by itself: not entering caves, passing walls or crossing
      canyons. Only the player's own zoom moves it.
-   - Height follows more slowly than position, so steps and jumps don't shake the view.
+   - Height follows more slowly than position, so steps and jumps don't shake the view. Across
+     the ground the close camera stays locked to the character, as in Minecraft. It only eases
+     up and down.
 2. **Speed shows in the world, not only in a number.** A sprint should read without the HUD:
    - quicker footsteps;
    - dust or grass kicked at the feet;
    - foliage swaying as the player passes;
    - hair, cape or scarf swinging;
    - a slight widening of the field of view.
-   Today only the footsteps change. The field of view widens for the close camera and for the
-   sonic boost, but not for a sprint.
+   Today the footsteps quicken and the field of view opens 5° on a sprint. The rest are still to
+   do.
 3. **Tall grass and crops close round the legs.** In the field clip the camera runs low, and the
    grass fills the bottom of the frame, hiding the legs and swaying as the player pushes through.
    Grass already sways in the wind (`WIND_IN` in `render/chunks.js`). The next step is grass and
@@ -66,9 +68,19 @@ on its own. This skill holds the lessons so far. Add to it as the user teaches m
 - **The follow camera** (`main.js`):
   - `CLOSE = { dist: 4.6, minDist: 1.6, maxDist: 14, pitch: 0.34, head: 1.3 }` is the
     on-foot camera;
-  - its easing rates are 10 for turning and tilting, 8 for zoom, 9 for following and 4 for
-    height (`ease(rate, dt)`);
-  - the field of view is `35 + 37 * closeK`, plus up to 12 during a sonic boost;
+  - its easing rates are 10 for turning and tilting and 8 for zoom (`ease(rate, dt)` in
+    `render/follow-camera.js`). The far view follows at 9 across the ground and 4 for height;
+  - the close view turns about the head, whose height is eased by `followHeight` with
+    `CLOSE_HEIGHT = { rate: 4, maxLag: 1 }`. The head never trails more than a tile, so a long
+    fall or a teleport cannot strand the camera. Tests: `tests/follow-camera.test.js`;
+  - tuning `CLOSE_HEIGHT.rate` (measured December 2026):
+    - at rate 4 a jump of about 1.1 tiles lifts the camera about 0.85, and it settles about
+      0.4 s after landing. Running up stairs at 3 tiles a second, it trails by 0.74;
+    - at rate 6 a jump is softened by only about 20%;
+    - lower rates float after a landing;
+  - the field of view is `35 + (37 + 5 * sprintView) * closeK`, plus up to 12 during a sonic
+    boost. `sprintView` eases in at rate 5 on a sprint on foot and out at rate 3 (`SPRINT_VIEW`).
+    Swimming, riding, gliding and soaring don't widen it;
   - draw distance is `SIGHT` (walking, running, riding, flying), eased as it changes;
   - the far overhead view (`camDist` 22) is for riding only.
 - **Foliage** (`render/chunks.js`): `WIND_IN` sets how far trees, grass, flowers, bushes and kelp
