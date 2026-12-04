@@ -17,7 +17,7 @@ const KINDS = [
   ['hearth', (t) => t === 'campfire'],
   ['well', (t) => t === 'irrigator' || /well/.test(t)],
   // a market stall: a table under a roof of its own, out in the open with no storey over it
-  ['stall', (t, c) => /stall|market/.test(t) || (t === 'table' && !!c.roof && !c.up)],
+  ['stall', (t, c) => /stall|market|awning/.test(t) || (t === 'table' && !!c.roof && !c.up)],
   ['bench', (t) => t === 'workbench' || /anvil|forge|furnace/.test(t)],
   ['seat', (t) => t === 'chair' || /bench|stool/.test(t)],
   ['furniture', (t) => t === 'table' || t === 'shelf' || t === 'cabinet' || t === 'chest'],

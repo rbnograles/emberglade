@@ -293,6 +293,8 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   wood_wall: { name: 'Wood wall', place: 'wood_wall', hint: 'RMB: place' },
   stone_wall: { name: 'Stone wall', place: 'stone_wall', hint: 'RMB: place' },
   timber_wall: { name: 'Timber-framed wall', place: 'timber_wall', hint: 'RMB: place. Plaster between oak beams, for the upper storeys of a house' },
+  log_wall: { name: 'Log wall', place: 'log_wall', hint: 'RMB: place. Round logs laid crosswise, for a pine-country cottage' },
+  stucco_wall: { name: 'Stucco wall', place: 'stucco_wall', hint: 'RMB: place. Whitewashed plaster, cool in the sun' },
   door: { name: 'Door', place: 'door', hint: 'RMB: place. Use to open or close' },
   wood_floor: { name: 'Wood floor', floor: true, hint: 'RMB: lay floor (shelter from the cold)' },
   stone_floor: { name: 'Stone floor', floor: true, hint: 'RMB: lay floor (shelter from the cold)' },

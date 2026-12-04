@@ -33,7 +33,7 @@ import { Mercenaries, damageMultiplier } from './mercenaries.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf, regularBite } from './mythics.js';
-import { withinWalls, castleTowers } from '../world/structures.js';
+import { withinWalls, castleTowers, SETTLEMENT_LAYOUT_VERSION, villageRebuiltAt } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../world/worldgen.js';
 import { RCELL } from '../world/region-map.js';
 import { WORLD_SEED } from '../world/worldtypes.js';
@@ -368,6 +368,8 @@ export class Game {
       else this.gen.setGround(x, z, { ...place(col, col.h, col.h + by), put: [[col.h, col.h + by, 'earth']] });
     }
     this.world = new WorldState(this.gen, save?.world, save?.floors, save?.roofs, save?.upper, keepGround ? save?.torches : null);
+    // a world saved before villages had house types lets go of its edits where a new house now stands
+    if (save && (save.settlementLayoutVersion ?? 1) < SETTLEMENT_LAYOUT_VERSION) this.world.forget((x, z) => villageRebuiltAt(this.gen.settlementAt(x, z), x, z));
     // in a world saved before rivers, the floor of a canyon that the player has changed is not flooded
     if (save && !save.rivers) this.gen.keepDry = (x, z) => this.world.touched(x, z);
     this.lastLevel = 0;
@@ -899,6 +901,7 @@ export class Game {
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), trials: this.trials.toJSON(),
       fortressLayoutVersion: FORTRESS_LAYOUT_VERSION,
+      settlementLayoutVersion: SETTLEMENT_LAYOUT_VERSION,
       fortresses: this.gen.fortresses ? [...this.gen.fortresses.values()].map((f) => ({ key: f.key, x: f.x, z: f.z, h: f.h })) : undefined,
       hermitages: this.gen.hermitages?.map(({ x, z, pathId, teacherId }) => ({ x, z, pathId, teacherId })),
       worldStory: this.worldStory.toJSON(),

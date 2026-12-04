@@ -21,6 +21,7 @@
 import { turnedRoof, roofItem, roofTurn, spireId, ROOF_TOP } from './castle-roofs.js';
 import { hash2 } from '../core/noise.js';
 import { placeNameFor } from './placenames.js';
+import { buildHouse, pickHouseType, styleFor } from './houses.js';
 import {
   pickSettlementShape,
   insideShape,
@@ -271,7 +272,7 @@ function shapedCurtain(plan, cx, cz, ring, height, wall, shapeSpec, skipGate = n
   return { wallCells, walkCells };
 }
 
-export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true, chimney = false, porch = false, hollow = false, jetty = false, dormers = null }) {
+export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true, chimney = false, porch = false, hollow = false, jetty = false, dormers = null, stack = 'stone_wall', flat = false }) {
   const across = front === 'n' || front === 's';
   const w = (across ? x1 - x0 : z1 - z0) + 1, d = (across ? z1 - z0 : x1 - x0) + 1;
   const at = { s: (u, v) => [x0 + u, z0 + v], n: (u, v) => [x1 - u, z1 - v], e: (u, v) => [x0 + v, z1 - u], w: (u, v) => [x1 - v, z0 + u] }[front];
@@ -338,24 +339,37 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
   const fvTop = frontRow(top);
   const [ax, az] = at(-1, -1), [bx, bz] = at(w, fvTop + 1);
   const ridgeAxis = (gableFront ? dirV : dirU)[0] ? 'x' : 'z';
-  roofOver(plan, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), top, style.roof, ridgeAxis, true);
+  // a flat roof is a terrace behind a low parapet, reached by one more flight from the top storey
+  if (flat) {
+    for (let v = 0; v <= fvTop; v++) for (let u = 0; u < w; u++) {
+      const edge = u === 0 || u === w - 1 || v === 0 || v === fvTop;
+      plan.put(...at(u, v), top + 1, edge ? placed('battlement') : null, edge ? null : 'stone_floor');
+    }
+    const [su, sv] = top % 2 ? [2, 1] : [1, 2];
+    cell(su, sv, top).obj = placed('stairs', { rotation: facing(...(top % 2 ? dirU : back)) });
+    cell(su, sv, top + 1).floor = null;
+  } else roofOver(plan, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), top, style.roof, ridgeAxis, true);
   // dormers break the street side of a wide roof: the first course above the eave, either side of the door
-  if ((dormers ?? (w >= 7 && storeys >= 2 && !hollow)) && !gableFront) {
+  if (!flat && (dormers ?? (w >= 7 && storeys >= 2 && !hollow)) && !gableFront) {
     for (const u of [mid - 2, mid + 2]) {
       const c = cell(u, fvTop, top);
       if (c.roof?.includes('_slope_1')) c.roof = c.roof.replace('_slope_1', '_dormer_1');
     }
   }
   if (porch && !jut) cell(mid, d, 0).roof = style.roof + '_peak_0';
+  // a chimney stands at a gable end; chimney 2 gives a stack at both ends
   if (chimney) {
-    const [cu, cv] = gableFront ? [mid, -1] : [-1, d >> 1], span = (gableFront ? w : fvTop + 1) + 2;
-    const stackTop = top + Math.ceil((Math.floor((span - 1) / 2) + 1.5) / STOREY_TILES);
-    for (let l = 0; l <= stackTop; l++) {
-      const c = cell(cu, cv, l);
-      c.obj = placed(l === stackTop ? 'chimney_cap' : 'stone_wall');
-      if (!l) c.floor = 'stone_floor';
+    const ends = gableFront ? [[mid, -1]] : [[-1, d >> 1], ...(chimney === 2 ? [[w, d >> 1]] : [])];
+    const span = (gableFront ? w : fvTop + 1) + 2;
+    const stackTop = flat ? top + 1 : top + Math.ceil((Math.floor((span - 1) / 2) + 1.5) / STOREY_TILES);
+    for (const [cu, cv] of ends) {
+      for (let l = 0; l <= stackTop; l++) {
+        const c = cell(cu, cv, l);
+        c.obj = placed(l === stackTop ? 'chimney_cap' : stack);
+        if (!l) c.floor = 'stone_floor';
+      }
+      cell(cu, cv, top).roof = null; // the stack comes up through the overhang
     }
-    cell(cu, cv, top).roof = null; // the stack comes up through the overhang
   }
   if (!hollow) {
     // the door is an event: a lantern either side of it and a short paved path out to the street
@@ -472,8 +486,20 @@ const TREES = ['tree_oak', 'tree_pink', 'tree_yellow', 'tree_oak', 'tree_red'];
  * @param {Object} shapeSpec - Shape descriptor from `pickSettlementShape`.
  * @returns {{ cells: Map<string, Object>, radius: number, spots: Array<[number, number]> }}
  */
-function village(rand, shapeSpec) {
-  const plan = new Plan(), style = VILLAGE_STYLES[(rand() * VILLAGE_STYLES.length) | 0];
+// Bumped when the houses a village builds change, so a save made before can let go of the edits it
+// kept on tiles the new houses now stand on (see Game).
+export const SETTLEMENT_LAYOUT_VERSION = 2;
+// Does a village's new house stand on this world tile? Only the plots rebuilt by house type count.
+export function villageRebuiltAt(st, x, z) {
+  if (st?.kind !== 'village') return false;
+  const lx = x - st.x, lz = z - st.z;
+  if (!st.remade.some(([x0, z0, x1, z1]) => lx >= x0 && lx <= x1 && lz >= z0 && lz <= z1)) return false;
+  const c = st.cells.get(lx + ',' + lz);
+  return !!(c && (c.obj || c.floor || c.roof || c.up));
+}
+
+function village(rand, shapeSpec, biome = 'meadow') {
+  const plan = new Plan(), style = styleFor(biome, rand(), VILLAGE_STYLES);
   const R = VILLAGE_R;
   const wallR = R - 2;
   const nAxis = shapeAxisRadius(shapeSpec.shape, wallR, 0, -1, shapeSpec);
@@ -538,13 +564,19 @@ function village(rand, shapeSpec) {
   });
 
   // Outer 3× town plots across the shaped village perimeter (radius 28..50)
+  const plotOpen = (px, pz) => Math.hypot(px, pz) >= 25 && Math.abs(px) >= 7 && Math.abs(pz) >= 7
+    && [[px - 5, pz - 5], [px + 5, pz - 5], [px - 5, pz + 5], [px + 5, pz + 5]].every(([cx, cz]) => insideShape(shapeSpec.shape, cx, cz, wallR - 5, shapeSpec));
+  // the headman's manor takes the house plot furthest up the north road
+  let manor = null;
+  for (let pz = -44; pz <= 44; pz += 14) for (let px = -44; px <= 44; px += 14) {
+    if (!plotOpen(px, pz) || hash2(px + 3, pz - 5, 619 + shapeSpec.seed) < 0.52) continue;
+    if (!manor || pz * 100 + Math.abs(px) < manor[1] * 100 + Math.abs(manor[0])) manor = [px, pz];
+  }
+  const types = new Map(), remade = [];
+  let windmill = false;
   for (let pz = -44; pz <= 44; pz += 14) {
     for (let px = -44; px <= 44; px += 14) {
-      if (Math.hypot(px, pz) < 25) continue; // keep inner quarters & ring road clear
-      if (Math.abs(px) < 7 || Math.abs(pz) < 7) continue; // keep 4 cardinal boulevards clear
-      // Ensure entire plot bounding box fits cleanly inside the village shape wall
-      const corners = [[px - 5, pz - 5], [px + 5, pz - 5], [px - 5, pz + 5], [px + 5, pz + 5]];
-      if (!corners.every(([cx, cz]) => insideShape(shapeSpec.shape, cx, cz, wallR - 5, shapeSpec))) continue;
+      if (!plotOpen(px, pz)) continue; // keep the inner quarters, ring road and boulevards clear, and inside the wall
       const roll = hash2(px + 3, pz - 5, 619 + shapeSpec.seed);
       const front = Math.abs(px) > Math.abs(pz) ? (px > 0 ? 'w' : 'e') : (pz > 0 ? 'n' : 's');
       if (roll < 0.22) {
@@ -558,7 +590,15 @@ function village(rand, shapeSpec) {
           plan.obj(px + dx, pz + dz, { t: TREES[(hash2(px + dx, pz + dz, 629) * TREES.length) | 0] });
         }
       } else {
-        timberHouse(plan, {
+        // a house of its land's types, never the same type as the house beside it
+        const type = manor?.[0] === px && manor?.[1] === pz ? 'manor'
+          : pickHouseType(px, pz, biome, [types.get((px - 14) + ',' + pz), types.get(px + ',' + (pz - 14))], windmill);
+        types.set(px + ',' + pz, type);
+        windmill ||= type === 'windmill';
+        if (type !== 'plain') {
+          buildHouse(plan, type, px, pz, front, style);
+          remade.push([px - 7, pz - 7, px + 7, pz + 7]);
+        } else timberHouse(plan, {
           x0: px - 4, x1: px + 4, z0: pz - 3, z1: pz + 3, front,
           storeys: roll > 0.78 ? 3 : 2,
           style: { ...style, upper: roll > 0.65 ? 'wood_wall' : style.upper },
@@ -621,7 +661,7 @@ function village(rand, shapeSpec) {
   }
 
   const spots = [[-1, 1], [1, -1], [2, 1], [-2, -1], [1, 2], [-1, -2]];
-  return { cells: plan.cells, radius: R, spots: spots.slice(0, 3 + ((rand() * 4) | 0)) };
+  return { cells: plan.cells, radius: R, spots: spots.slice(0, 3 + ((rand() * 4) | 0)), remade, types };
 }
 
 // ---- keeps: the heart of the citadel, in three designs ----
@@ -1250,8 +1290,8 @@ function settleAt(seed, cellX, cellZ, natural, kind, k) {
 
   if (kind === 'village') {
     let plan;
-    const drawn = () => (plan ??= village(rand, shapeSpec));
-    return { ...st, radius: VILLAGE_R, get cells() { return drawn().cells; }, get spots() { return drawn().spots; } };
+    const drawn = () => (plan ??= village(rand, shapeSpec, here.biome));
+    return { ...st, biome: here.biome, radius: VILLAGE_R, get cells() { return drawn().cells; }, get spots() { return drawn().spots; }, get remade() { return drawn().remade; }, get houseTypes() { return drawn().types; } };
   }
 
   const gateOffsetZ = shapeAxisRadius(shapeSpec.shape, WALL, 0, 1, shapeSpec);

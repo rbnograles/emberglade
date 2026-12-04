@@ -155,7 +155,26 @@ export function homesteadModels(m) {
     // reach down and back to the wall below (the street is +z, the house -z)
     for (const x of [0, 7]) v.set(x, -1, 1, 0x5b3a24).set(x, -1, 0, 0x5b3a24).set(x, -2, 0, 0x5b3a24).set(x, -3, 0, 0x5b3a24);
     m.set('timber_wall_jetty', v.build(0.125, { ysize: 0.25 }));
+    // the grain silo's top storey: the same frame with a diagonal brace standing proud on every face
+    const brace = new Vox();
+    for (const y of [0, 3, 5]) brace.box(0, y, 0, 7, y, 7, beam);
+    for (const x of [0, 7]) for (const z of [0, 7]) brace.box(x, 1, z, x, 4, z, beam);
+    for (const y of [1, 2, 4]) brace.box(1, y, 1, 6, y, 6, plaster);
+    for (const [a, y] of [[2, 1], [3, 1], [4, 2], [5, 4]]) brace.set(a, y, 0, beam).set(7 - a, y, 7, beam).set(0, y, 7 - a, beam).set(7, y, a, beam);
+    m.set('timber_wall_brace', brace.build(0.125, { ysize: 0.25 }));
   }
+  // round logs laid crosswise, the cut ends showing pale at the corners of every other course
+  {
+    const v = new Vox();
+    for (let y = 0; y < 6; y++) {
+      v.box(0, y, 0, 7, y, 7, (x, yy, z) => (yy % 2 ? [0x7a4e2c, 0x6f4628][(x + z) % 2] : [0x6a4226, 0x5e3a21][(x + z) % 2]));
+      if (y % 2 === 0) for (const x of [0, 7]) for (const z of [0, 7]) v.set(x, y, z, 0xc89a62);
+    }
+    m.set('log_wall', v.build(0.125, { ysize: 0.25 }));
+  }
+  // whitewashed plaster over a sandstone footing
+  add('stucco_wall', new Vox().box(0, 1, 0, 3, 5, 3, (x, y, z) => [0xefe6d4, 0xe8dcc4, 0xf3ecde][Math.abs(x * 3 + y * 5 + z) % 3])
+    .box(0, 0, 0, 3, 0, 3, 0xd2b98e), 0.25);
   add('brick_floor', new Vox().box(0, 0, 0, 7, 0, 7, brick));
   // A window set deep in its wall, front toward +z: a dark frame and a lintel standing proud, a sill
   // that juts past the wall face, a cross of glazing bars, and shutters folded back against the wall
@@ -165,6 +184,13 @@ export function homesteadModels(m) {
     .box(-4, 4, -1, -4, 10, 2, edge).box(3, 4, -1, 3, 10, 2, edge).box(-5, 11, -1, 4, 11, 4, edge)
     .box(-1, 4, 0, 0, 10, 0, honey).box(-3, 7, 0, 2, 7, 0, honey)
     .box(-7, 4, 4, -6, 10, 4, shutter).box(5, 4, 4, 6, 10, 4, shutter)
+    .build(0.125, { center: false }));
+  // the cottage's window: the same deep window in a red frame with red shutters, and the same panes
+  const redShutter = (x, y) => (y % 2 ? 0xa8322a : 0x922a23);
+  m.set('window_red', new Vox().box(-4, 0, -1, 3, 2, 1, 0x8e2b22).box(-5, 3, -1, 4, 3, 4, 0xf0e6d2)
+    .box(-4, 4, -1, -4, 10, 2, 0x7a241d).box(3, 4, -1, 3, 10, 2, 0x7a241d).box(-5, 11, -1, 4, 11, 4, 0x7a241d)
+    .box(-1, 4, 0, 0, 10, 0, 0xf0e6d2).box(-3, 7, 0, 2, 7, 0, 0xf0e6d2)
+    .box(-7, 4, 4, -6, 10, 4, redShutter).box(5, 4, 4, 6, 10, 4, redShutter)
     .build(0.125, { center: false }));
   // A chimney stack's top: mixed stone, a corbelled ring standing out a little below the top, a
   // dark flue, and a brick-red lip.
@@ -181,6 +207,43 @@ export function homesteadModels(m) {
     .box(-1, 8, -2, 0, 8, -2, iron).box(-2, 7, -3, 1, 7, 0, iron).box(-2, 3, -3, 1, 3, 0, iron)
     .box(-2, 4, -3, -2, 6, -3, iron).box(1, 4, -3, 1, 6, -3, iron).box(-2, 4, 0, -2, 6, 0, iron).box(1, 4, 0, 1, 6, 0, iron)
     .box(-1, 4, -2, 0, 6, -1, 0xffcf7a)
+    .build(0.125, { center: false }));
+  // a hoist beam out of a silo's gable: the beam, a chain off its end and a lantern on the chain.
+  // Its tile is in front of the wall (the wall is -z); the lantern's light is a fire light.
+  m.set('hoist_beam', new Vox().box(-1, 20, -4, 0, 21, 7, 0x5b3a24).box(-2, 19, -4, 1, 22, -3, 0x4a2f1d)
+    .box(0, 13, 6, 0, 19, 6, iron).box(-1, 12, 5, 1, 12, 7, iron).box(-1, 8, 5, 1, 11, 7, 0xffcf7a).box(-1, 7, 5, 1, 7, 7, iron)
+    .build(0.125, { center: false }));
+  // windmill sails: four lattice blades round a hub, in the x-y plane with the hub at the origin.
+  // Drawn apart from the chunk (render/windmills.js) so the nearest of them turn.
+  {
+    const v = new Vox().box(-2, -2, -1, 1, 1, 2, 0x4a2f1d);
+    const cloth = (a, b) => ((a + b) % 3 ? 0xe9e0c8 : 0xd9ceb2);
+    for (let r = 2; r <= 30; r++) {
+      v.set(0, r, 0, 0x5b3a24).set(r, -1, 0, 0x5b3a24).set(-1, -r - 1, 0, 0x5b3a24).set(-r - 1, 0, 0, 0x5b3a24);
+      if (r < 8) continue;
+      for (let s = 1; s <= 6; s++) {
+        const c = r % 6 === 0 || s === 6 ? 0x6b4a2e : cloth(r, s);
+        v.set(-s, r, 1, c).set(r, s - 1, 1, c).set(s - 1, -r - 1, 1, c).set(-r - 1, -s, 1, c);
+      }
+    }
+    m.set('windmill_sails', v.build(0.125, { center: false }));
+  }
+  // a market stall against a shop front: a counter of produce under a striped awning on two posts
+  for (const [id, stripe] of [['awning_red', 0xc0392b], ['awning_green', 0x2f7d4f]]) {
+    const v = new Vox().box(-4, 0, -3, 3, 5, 0, oak).box(-4, 6, -3, 3, 6, 1, honey)
+      .box(-3, 7, -2, -2, 8, -1, 0xd8492e).box(-1, 7, -2, 0, 7, -1, 0xe0b040).box(1, 7, -2, 2, 8, -1, 0x6fa84a)
+      .box(-4, 0, 3, -4, 13, 3, edge).box(3, 0, 3, 3, 13, 3, edge);
+    for (let z = -4; z <= 4; z++) {
+      const y = 16 - Math.floor(((z + 4) * 3) / 8);
+      v.box(-5, y, z, 4, y, z, (x) => ((x + 5) % 2 ? stripe : 0xf2ecdc));
+    }
+    for (let x = -5; x <= 4; x++) v.set(x, 12, 4, (x + 5) % 2 ? stripe : 0xf2ecdc);
+    m.set(id, v.build(0.125, { center: false }));
+  }
+  // a stable's hay bale, bound with twine, and a plank trough of water
+  m.set('hay_bale', new Vox().box(-3, 0, -3, 3, 5, 3, (x, y, z) => [0xd9b552, 0xcfa944, 0xe3c266][Math.abs(x * 5 + y * 3 + z) % 3])
+    .box(-1, 0, -4, -1, 5, 4, 0x8a6a2e).box(1, 0, -4, 1, 5, 4, 0x8a6a2e).build(0.125, { center: false }));
+  m.set('trough', new Vox().box(-4, 0, -2, 3, 3, 1, oak).box(-3, 1, -1, 2, 3, 0, 0x5a9fc0).box(-4, 0, -3, -4, 1, 2, edge).box(3, 0, -3, 3, 1, 2, edge)
     .build(0.125, { center: false }));
   const glass = new Vox();
   for (const x of [-3, -2, 1, 2]) for (let y = 4; y <= 10; y++) if (y !== 7) glass.set(x, y, 0, 0xffffff);

@@ -118,6 +118,8 @@ export const RECIPES = [
   { out: 'wood_wall', n: 4, pattern: ['WWW', 'WWW'], station: 'workbench' },
   { out: 'stone_wall', n: 4, pattern: ['###', '###'], station: 'workbench' },
   { out: 'timber_wall', n: 4, pattern: ['W|W', 'WFW'], station: 'workbench' },
+  { out: 'log_wall', n: 4, pattern: ['WWW', '|||'], station: 'workbench' },
+  { out: 'stucco_wall', n: 4, pattern: ['#F#', '###'], station: 'workbench' },
   { out: 'battlement', n: 4, pattern: ['#.#', '###'], station: 'workbench' },
   { out: 'wood_floor', n: 4, pattern: ['WWW'], station: 'workbench' },
   { out: 'stone_floor', n: 4, pattern: ['###'], station: 'workbench' },

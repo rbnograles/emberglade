@@ -105,6 +105,19 @@ the lake tower, and the stage ladder. The phased plan is
 10. **Seen at dusk.** Most of the references end on a sunset or night shot: dark stone against an
     orange sky, with fire on the towers. Check every castle at dusk, which is also when raids
     come.
+11. **The castle and its town are one composition.** (featherfamous, "Forever world".) From the
+    castle's wall walk the eye falls straight onto the town below:
+    - The castle sits on the high ground at the town's edge, and its wall walk is a wide paved
+      promenade between towers, each tower under its own conical spire, reached by wooden stairs.
+    - The town below is packed tight along a river, with canals and arched bridges. Its roofs
+      mix colours (teal, orange, red, slate), and chimney smoke rises over it.
+    - Beyond the town wall, fields spread out in a patchwork of irregular plots, each ringed by a
+      low curving fieldstone wall, crossed by winding dirt roads. Far off, another castle stands
+      on the skyline, so the realm reads as many such towns.
+    - **What lies under the castle:** a timber doorway in the castle's undercroft, with chests
+      beside it, opens into a mine: a crystal cavern (amethyst clusters that glow) and a deep
+      shaft with timber walkways, hanging chains and lanterns. Carry this into dungeons: the way
+      down starts inside the castle.
 
 ## The code
 
@@ -181,6 +194,8 @@ then:
     https://www.instagram.com/p/DgAt8Mky3ov/
   - Day 8, from above (screenshot grid, 2026-12-04): the inner court ringed by round towers, every
     one under a tall dark-brown spire, so the castle reads as a crown from the air.
+- featherfamous "Forever world day 2376": the castle wall walk over a packed river town,
+  patchwork fields in curving stone walls, and the crystal mine under the castle. https://www.instagram.com/p/DgUzRtJAg6O/
 - A fortified stone manor with crenellated square corner turrets on terraced hills (same grid):
   the stage 1–2 castle, and a village's manor house.
 - iceenetwork Black Clover mod: the walled approach with twin red-capped towers and a tall round
