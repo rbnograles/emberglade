@@ -320,6 +320,25 @@ export class Chunks {
     this.redraw(this.dirty, ccx, ccz, start, ms, (c) => this.buildObjects(c));
   }
 
+  // The chunks not yet built round (px, pz), out to `radius` chunks (the flying radius and one by
+  // default), in the order they will be wanted (ahead first when travelling): at most `limit`, as [cx, cz]. For the
+  // workers that work out their natural land ahead of time (see natural-pool.js).
+  wanted(px, pz, heading, limit, radius = FLY_RADIUS + 1) {
+    const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK), r = radius;
+    const len = heading ? Math.hypot(heading.x, heading.z) : 0;
+    const hx = len ? heading.x / len : 0, hz = len ? heading.z / len : 0;
+    const todo = [];
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const d2 = dx * dx + dz * dz;
+        if (d2 > r * r || this.map.has(ccx + dx + ',' + (ccz + dz))) continue;
+        todo.push([ahead(d2, dx, dz, hx, hz), ccx + dx, ccz + dz]);
+      }
+    }
+    todo.sort((a, b) => a[0] - b[0]);
+    return todo.slice(0, limit).map(([, cx, cz]) => [cx, cz]);
+  }
+
   // Work out the ground of the next chunks still to build, ahead first, until `ms` has passed, so that
   // building them later finds every tile already sampled (about half of a chunk's cost). Nothing is
   // drawn here: it only fills the generator's tile cache, in time a frame has left over.

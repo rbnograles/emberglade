@@ -53,6 +53,7 @@ import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { setFigureItemModels } from './render/figure-preview.js';
 import { Chunks, CHUNK, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
+import { NaturalPool } from './render/natural-pool.js';
 import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
 import { FarLand, OUTER_RADIUS } from './render/farland.js';
@@ -399,6 +400,8 @@ setFigureItemModels(itemModels);
   idle(warm);
 }
 const chunks = new Chunks(scene, game, models);
+// workers that work out the land of the chunks ahead off the main thread (?noworkers turns them off)
+const naturalPool = new NaturalPool(game.gen, new URLSearchParams(location.search).has('noworkers') ? { workers: 0 } : {});
 // the cheap ring past the full chunks, out to about 120 tiles (see render/distant.js)
 const distant = new DistantChunks(scene, game, models, chunks);
 const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz) || distant.map.has(cx + ',' + cz)); // the land beyond the chunks, cut away under both kinds
@@ -3101,6 +3104,8 @@ function step(dt, realDt = dt) {
   // up in the air on anything (an aircraft, the player's own wings, a glide) the world is built wider
   const airborne = aloft || game.soaring || game.gliding || airView > 0.05;
   const fullRadius = airborne ? lv.flyRadius : lv.radius;
+  naturalPool.drain();
+  if (naturalPool.workers.length && naturalPool.busy < naturalPool.workers.length * 2) naturalPool.request(chunks.wanted(p.x, p.z, travelling, 8, fullRadius + 2));
   chunks.update(p.x, p.z, game.flying ? 8 : 2, fullRadius, buildMs, travelling);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
