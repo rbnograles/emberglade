@@ -673,6 +673,9 @@ export class PlayerModel {
     this.group.rotation.order = 'YXZ'; // so leaning forward or back follows the way the character faces
     this.presenceMarker = createHoverMarker({ opacity: 0.32, blending: THREE.AdditiveBlending });
     this.group.add(this.presenceMarker);
+    // Iron skin: a second outline, of iron, a little outside the glow's
+    this.ironMarker = createHoverMarker({ color: 0xc9d6e2, opacity: 0.9 });
+    this.group.add(this.ironMarker);
     // Everything is built inside a frame that carries the character's build and height, which leaves
     // the group itself free for the turn, lean and flinch animations.
     const g = (this.frame = new THREE.Group());
@@ -1837,6 +1840,35 @@ export class PlayerModel {
       this.legR.rotation.set(0.35 * k, 0, 0.15 * k);
       return { lift: -0.18 * k, yaw: shake, pitch: 0.18 * k };
     }
+    if (r.kind === 'slam') {
+      // the leap: crouched and sprung up, the sword going up over the head in both hands; at the top,
+      // knees tucked; down, the legs reaching for the ground; and the blow, driven down in a deep crouch
+      if (r.phase === 'leap' || r.phase === 'hang') {
+        const k = r.phase === 'leap' ? ease(r.t / 0.35) : 1, tuck = r.phase === 'hang' ? ease(r.t / 0.15) : 0;
+        this.armR.rotation.set(-2.9 * k, 0, -0.12 * k);
+        this.armL.rotation.set(-2.8 * k, 0, 0.12 * k);
+        this.legL.rotation.set(-0.3 * k - 0.6 * tuck, 0, -0.08);
+        this.legR.rotation.set(0.2 * k - 0.5 * tuck, 0, 0.08);
+        tilt(-0.3 * k);
+        return { lift: 0.15 * tuck, yaw: 0, pitch: -0.1 * k };
+      }
+      if (r.phase === 'fall') {
+        const k = ease(r.t / 0.3);
+        this.armR.rotation.set(-2.9 + 0.4 * k, 0, -0.12);
+        this.armL.rotation.set(-2.8 + 0.4 * k, 0, 0.12);
+        this.legL.rotation.set(-0.9 + 0.7 * k, 0, -0.1);
+        this.legR.rotation.set(-0.7 + 0.6 * k, 0, 0.1);
+        tilt(-0.3);
+        return { lift: 0, yaw: 0, pitch: 0.1 * k };
+      }
+      const k = ease(r.t / 0.08);
+      this.armR.rotation.set(-2.5 + 1.6 * k, 0, 0.1);
+      this.armL.rotation.set(-2.4 + 1.5 * k, 0, -0.1);
+      this.legL.rotation.set(-0.7 * k, 0, -0.3 * k);
+      this.legR.rotation.set(0.6 * k, 0, 0.3 * k);
+      tilt(-0.3 + 1.2 * k);
+      return { lift: -0.32 * k, yaw: 0, pitch: 0.4 * k };
+    }
     if (r.kind === 'judgment') {
       if (r.phase === 'open') {
         const k = ease(r.t / 0.35), shake = Math.min(1, r.t / 1.4) * Math.sin(clock * 43) * 0.04;
@@ -2798,6 +2830,19 @@ export class PlayerModel {
       liftY += pose.lift;
       frameYaw = pose.yaw;
       bladePitch = pose.pitch;
+    } else if (this.spin && !paddling) {
+      // Blossom sword spin (references/poses.md pose 7): the sword arm straight out from the side, the
+      // other flung back, legs wide, and the whole body turning twice round
+      this.spin.t += dt;
+      const k = Math.min(1, this.spin.t / this.spin.time), open = Math.min(1, this.spin.t / 0.08, (1 - k) / 0.12 + 0.02);
+      this.armR.rotation.set(-0.15 * open, 0, 1.48 * open);
+      this.armL.rotation.set(0.35 * open, 0, -0.95 * open);
+      this.legL.rotation.set(-0.2 * open, 0, -0.38 * open);
+      this.legR.rotation.set(0.25 * open, 0, 0.38 * open);
+      frameYaw = -Math.PI * 4 * (1 - (1 - k) ** 2);
+      frameRoll = 0.12 * open;
+      liftY -= 0.08 * open;
+      if (k >= 1) this.spin = null;
     } else if (this.rite && !paddling) {
       const pose = this.poseRite(this.rite, clock);
       liftY += pose.lift;
@@ -2914,6 +2959,11 @@ export class PlayerModel {
     this.updateEffectFx(dt, clock);
     this.group.rotation.y += d * Math.min(1, dt * 14);
     this.movePresenceAura();
+    if (this.ironSkin) {
+      updateHoverMarker(this.ironMarker, this.frame, 0.09);
+      this.ironMarker.visible = true;
+      this.ironMarker.userData.material.opacity = 0.65 + 0.25 * Math.sin(clock * 5);
+    } else this.ironMarker.visible = false;
   }
 }
 

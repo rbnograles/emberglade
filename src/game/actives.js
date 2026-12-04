@@ -16,7 +16,7 @@ const HERO_DESCENT_LEAP_MULT = 1; // travel to the marked landing point; range s
 const HERO_DESCENT_HEIGHT = 240; // high enough to pull the hero toward the camera for the descent shot
 const BURN_SHARE = 0.15; // a skill's fire burns for this share of its hit, every second
 // the kinds of active that strike what they reach (the rest heal, guard, or move the player)
-export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent', 'blade_art', 'meteor', 'starfall', 'decree', 'stillworld', 'heaven_cleave', 'nova', 'judgment']);
+export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent', 'blade_art', 'meteor', 'starfall', 'decree', 'stillworld', 'heaven_cleave', 'nova', 'judgment', 'slam', 'arrow_shot']);
 // A sword art's beats on the ground (stance, dash, cut) and in the air (the untouchable charge, then the cut).
 export const MANA_PER_RANK = 0.1;
 export const BLADE_POSE = 0.42, BLADE_DASH = 0.2, BLADE_CUT = 0.38, BLADE_REACH = 40;
@@ -65,6 +65,12 @@ export function heldTillSlain(kind) {
 }
 // Sovereign form keeps the body this far over the ground (game.physics).
 export const SOVEREIGN_HOVER = 1.3;
+// Ground slam: up three trees' height, a moment at the top, then down onto the spot it left (tickRite).
+export const SLAM_RISE = 0.55, SLAM_HANG = 0.25, SLAM_FALL = 0.3, SLAM_HEIGHT = 18;
+// How long a skill that charges while its key is held (Fireball, Piercing shot) can charge, in seconds.
+export const CHARGE_MAX = 2;
+// How high a dash can carry the body up a ledge or a wall it meets, at most.
+export const DASH_CLIMB = 6;
 const ease3 = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
 const STRIKE_SPOT = 0.65; // the share of Meteor Call's meteors that come down on a creature in the circle
 export const METEOR_FALL = 0.45; // seconds one of Meteor Call's meteors is seen falling before it lands
@@ -151,14 +157,24 @@ export class Actives {
     if (a.oncePerFight && this.spent.has(id)) return `${node.name} is spent until this fight is over`;
     if (a.kind === 'stillworld' && this.still) return 'The world already stands still';
     if ((g.player.mana ?? 0) < this.manaCost(id)) return `Not enough mana for ${node.name}`;
-    const poseidonUnderwater = g.submerged && !g.vehicle && g.setPassive.underwaterSkills;
     if (!g.canShoot) return 'Not from a vehicle';
-    if (g.submerged && !poseidonUnderwater) return 'Not under water';
+    // a bow skill takes up a bow from the pack if none is in hand (equipBow)
     if (a.bow || a.kind === 'volley') {
-      if (!rangedOf(g.held)) return `${node.name} needs a bow or crossbow in hand`;
+      if (!rangedOf(g.held) && this.bowSlot() < 0) return `${node.name} needs a bow or crossbow`;
       if (nextArrowSlot(g.inv.slots) < 0) return 'No arrows';
     }
     return '';
+  }
+
+  // Where a bow or crossbow is in the pack (-1: none).
+  bowSlot() { return this.game.inv.slots.findIndex((s) => !!rangedOf(s)); }
+
+  // A bow skill cast with no bow in hand takes one up first.
+  equipBow() {
+    const g = this.game;
+    if (rangedOf(g.held)) return;
+    const i = this.bowSlot();
+    if (i >= 0) g.equip(i);
   }
 
   // The active on a key of the skill bar.
@@ -200,17 +216,24 @@ export class Actives {
     // a bow skill's ranged bonus joins the damage pool (see damageBonus in game.js), not multiplies it
     const power = g.skillPower * (a.ranged ? (1 + g.damageBonus('ranged')) / (1 + g.damageBonus()) : 1);
     const fx = p.x, fy = p.y, fz = p.z; // where the caster stood, for a skill that moves them (Blink, the warps)
+    // a skill that charges while its key is held (aim.charge, seconds) costs more the longer it charged,
+    // and charges no further than the mana there is
+    let charge = a.charged ? Math.min(1, Math.max(0, (aim.charge ?? 0) / CHARGE_MAX)) : 0;
+    const base = this.manaCost(id);
+    if (charge && a.chargeMana) charge = Math.min(charge, Math.max(0, ((p.mana ?? 0) / base - 1) / a.chargeMana));
+    const cost = base * (1 + (a.chargeMana ?? 0) * charge);
+    if (a.bow || a.kind === 'volley') this.equipBow();
     // body: the creature (or person) under the cursor, for a skill that keeps to its target (the sword arts)
-    const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r, body: aim.body ?? null });
+    const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r, body: aim.body ?? null, charge });
     if (ok === false) {
       if (person) person.aimed = wasAimed ?? 0;
       return false;
     }
     // a meteor's mana is drawn into its circle over the channel (tickMeteor), the rest is paid now
     if (a.kind === 'meteor' || a.kind === 'starfall') this.meteor.owed = this.manaCost(id);
-    else p.mana = Math.max(0, (p.mana ?? 0) - this.manaCost(id));
+    else p.mana = Math.max(0, (p.mana ?? 0) - cost);
     this.cool[id] = this.cooldownOf(id);
-    g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, y: p.y, z: p.z, fx, fy, fz, dx, dz, tx: at.x, tz: at.z, r: v('radius') ?? 0, rank: r, ex: a.haki && g.progress.hasGuildRank('EX') });
+    g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, y: p.y, z: p.z, fx, fy, fz, dx, dz, tx: at.x, tz: at.z, r: v('radius') ?? 0, rank: r, charge, ex: a.haki && g.progress.hasGuildRank('EX') });
     g.emit('progress');
     return true;
   }
@@ -262,21 +285,48 @@ export class Actives {
    */
   cast_dash(id, a, v, { p, dx, dz, at }) {
     const [ux, uz] = this.toward(p, at, dx, dz);
-    this.dash = { dx: (ux * v('dist')) / DASH_TIME, dz: (uz * v('dist')) / DASH_TIME, t: DASH_TIME };
+    this.dash = { dx: (ux * v('dist')) / DASH_TIME, dz: (uz * v('dist')) / DASH_TIME, t: DASH_TIME, climb: v('climb') ?? DASH_CLIMB };
     return true;
   }
 
-  // Straight to the cursor (as far as the range), stopping at the first thing in the way.
+  // One step of a dash. Where something stands in the way, a ledge, a wall or a cliff no higher than
+  // the dash can climb, the body is carried up onto it and goes on.
+  dashStep(mx, mz) {
+    const g = this.game, p = g.player, x = p.x, z = p.z;
+    g.move(mx, mz);
+    if (Math.hypot(p.x - x - mx, p.z - z - mz) < 1e-6 || !this.dash) return;
+    const len = Math.hypot(mx, mz) || 1, ax = p.x + (mx / len) * 0.45, az = p.z + (mz / len) * 0.45;
+    const top = g.standY(ax, az, p.y + this.dash.climb);
+    if (!(top > p.y + 0.4) || top - p.y > this.dash.climb) return;
+    p.y = top + 0.02;
+    p.vy = 0;
+    this.dash.climbed = (this.dash.climbed ?? 0) + 1;
+    g.move(p.x - x === 0 ? mx : 0, p.z - z === 0 ? mz : 0);
+  }
+
+  // Straight to the cursor (as far as the range), through whatever is in the way: walls, trees, houses
+  // and rock. It comes out on the clear spot nearest the end of its reach, on the ground or the floor
+  // there; in the air it keeps its height.
   cast_blink(id, a, v, { p, at }) {
-    const g = this.game, far = Math.min(v('range'), Math.hypot(at.x - p.x, at.z - p.z));
-    if (far < 1) return false;
-    const ux = (at.x - p.x) / Math.hypot(at.x - p.x, at.z - p.z), uz = (at.z - p.z) / Math.hypot(at.x - p.x, at.z - p.z);
-    for (let d = 0; d < far; d += 0.4) {
-      const x = p.x, z = p.z;
-      g.move(ux * 0.4, uz * 0.4);
-      if (Math.hypot(p.x - x, p.z - z) < 0.05) break;
+    const g = this.game, d = Math.hypot(at.x - p.x, at.z - p.z);
+    if (d < 1) return false;
+    const far = Math.min(v('range'), d), ux = (at.x - p.x) / d, uz = (at.z - p.z) / d, y0 = p.y;
+    const aloft = p.y > g.standY(p.x, p.z) + 1;
+    for (let s = far; s >= 0.5; s -= 0.4) {
+      const x = p.x + ux * s, z = p.z + uz * s, floor = g.standY(x, z, Math.max(y0, g.topAt?.(x, z) ?? y0));
+      const y = aloft ? Math.max(floor, y0) : floor;
+      p.y = y;
+      const clear = !g.blocked(x, z, 0.3) && g.canEnter?.(x, z) !== false;
+      p.y = y0;
+      if (!clear) continue;
+      p.x = x;
+      p.z = z;
+      p.y = y;
+      p.vy = 0;
+      g.revealForPlayer?.();
+      return true;
     }
-    return true;
+    return false;
   }
 
   /**
@@ -794,10 +844,14 @@ export class Actives {
     return true;
   }
 
-  cast_bolt(id, a, v, { p, dx, dz, at, power }) {
-    const tx = at.x - p.x, tz = at.z - p.z, d = Math.hypot(tx, tz);
-    const [ux, uz] = d > 0.5 ? [tx / d, tz / d] : [dx, dz];
-    this.shots.push({ id, x: p.x + ux * 0.6, y: p.y + 1.2, z: p.z + uz * 0.6, vx: ux * a.speed, vz: uz * a.speed, left: a.range, power: power * v('power'), radius: a.radius ?? 0, pierce: !!a.pierce, burn: a.burn ?? 0, struck: new Set(), look: a.look ?? id });
+  cast_bolt(id, a, v, { p, dx, dz, at, power, charge = 0 }) {
+    const [ux, uy, uz] = this.aim3(p, at, dx, dz);
+    // a charged bolt (Fireball held) is bigger, hits harder and burns longer
+    const grow = 1 + (a.chargeSize ?? 0) * charge, punch = 1 + (a.chargePower ?? 0) * charge;
+    this.shots.push({
+      id, x: p.x + ux * 0.6, y: p.y + 1.2, z: p.z + uz * 0.6, vx: ux * a.speed, vy: uy * a.speed, vz: uz * a.speed, left: (a.range ?? 24) + (Math.abs(uy) > 0 ? 20 : 0),
+      power: power * v('power') * punch, radius: (v('radius') ?? a.radius ?? 0) * grow, pierce: !!a.pierce, burn: (a.burn ?? 0) * grow, struck: new Set(), look: a.look ?? id, size: grow, charge,
+    });
     return true;
   }
 
@@ -1165,7 +1219,36 @@ export class Actives {
     }
     g.useArrow(slot);
     g.emit('shoot', { dx: Math.cos(base), dz: Math.sin(base), crossbow: !!ranged.reload });
+    g.emit('volley', { id, x: p.x, y: p.y, z: p.z, base, n, spread: 0.09, arrow, edge: ITEMS[arrow].edge ?? null });
     return true;
+  }
+
+  // Piercing shot: a real arrow from the pack, drawn as long as the key is held (charge), loosed through
+  // everything in a line; the arrow's own edge (fire, frost, venom) goes into every wound it makes.
+  cast_arrow_shot(id, a, v, { p, dx, dz, at, power, charge = 0 }) {
+    const g = this.game, slot = nextArrowSlot(g.inv.slots), arrow = g.inv.slots[slot].id, edge = ITEMS[arrow].edge ?? null;
+    const [ux, uy, uz] = this.aim3(p, at, dx, dz, 1.3), k = 1 + (a.chargePower ?? 1) * charge, speed = a.speed * (1 + 0.4 * charge);
+    this.shots.push({
+      id, x: p.x + ux * 0.6, y: p.y + 1.3, z: p.z + uz * 0.6, vx: ux * speed, vy: uy * speed, vz: uz * speed, left: v('range') * (1 + 0.5 * charge),
+      power: power * v('power') * k * (edge ? 1.1 : 1), radius: 0, pierce: true, burn: edge === 'ember' ? 2 + 2 * charge : 0, slow: edge === 'frost' ? 3 : 0,
+      edge, struck: new Set(), look: 'arrow', arrow, charge, stun: 0.3 + 0.5 * charge,
+    });
+    g.useArrow(slot);
+    g.emit('shoot', { dx: ux, dz: uz, crossbow: !!rangedOf(g.held)?.reload });
+    g.emit('pierceshot', { id, x: p.x, y: p.y, z: p.z, ux, uy, uz, arrow, edge, charge });
+    return true;
+  }
+
+  // The way from the caster's hands (`up` over the feet) to the point aimed at, in three dimensions, so a
+  // shot from high in the air or from the sea comes down onto it: [ux, uy, uz].
+  aim3(p, at, dx, dz, up = 1.2) {
+    const g = this.game, ox = at.x - p.x, oz = at.z - p.z, flat = Math.hypot(ox, oz);
+    const [ux, uz] = flat > 0.5 ? [ox / flat, oz / flat] : [dx, dz];
+    const ty = Number.isFinite(at.y) ? at.y + 0.6 : (g.topAt?.(at.x, at.z) ?? p.y) + 0.6, rise = ty - (p.y + up);
+    // only a real drop or climb tilts it; on level ground it flies flat
+    if (flat < 0.5 || Math.abs(rise) < 2.5) return [ux, 0, uz];
+    const len = Math.hypot(flat, rise);
+    return [(ux * flat) / len, rise / len, (uz * flat) / len];
   }
 
   // ---- striking ----
@@ -1337,11 +1420,25 @@ export class Actives {
     const radius = this.novaRadius(a, r);
     this.rite = {
       id, kind: 'nova', phase: 'circle', t: 0, immune: true, lock: true, look: a.look ?? id, tx: p.x, ty: p.y, tz: p.z, ux: dx, uz: dz,
-      radius, power: power * v('power'), burn: v('burn') ?? 0, stun: v('stun') ?? 0, knock: a.knock ?? 6, rings: Math.ceil(radius / NOVA_STEP) + 1, next: 0, struck: new Set(),
+      radius, power: power * v('power'), burn: v('burn') ?? 0, stun: v('stun') ?? 0, slow: v('slow') ?? 0, knock: a.knock ?? 6, rings: Math.ceil(radius / NOVA_STEP) + 1, next: 0, struck: new Set(),
+      circle: a.circle ?? NOVA_CIRCLE,
     };
     // the circle sears what stands close round the caster as it is drawn
-    for (const b of this.within(p.x, p.z, NOVA_SEAR, true)) this.hit(b, this.rite.power * 0.15, { burn: this.rite.burn, stun: 0.3 });
-    this.game.emit('rite', this.riteEvent({ time: NOVA_CIRCLE }));
+    for (const b of this.within(p.x, p.z, Math.min(NOVA_SEAR, radius * 0.5), true)) this.hit(b, this.rite.power * 0.15, { burn: this.rite.burn, slow: this.rite.slow, stun: 0.3 });
+    this.game.emit('rite', this.riteEvent({ time: this.rite.circle }));
+    return true;
+  }
+
+  // Ground slam: a leap three trees high, straight up, and down again onto the spot it left (tickRite).
+  cast_slam(id, a, v, { p, dx, dz, power }) {
+    if (this.busy) return false;
+    const floor = this.game.standY(p.x, p.z);
+    this.rite = {
+      id, kind: 'slam', phase: 'leap', t: 0, immune: true, lock: true, hold: true, look: a.look ?? id, sx: p.x, sz: p.z, baseY: floor,
+      tx: p.x, ty: floor, tz: p.z, ux: dx, uz: dz, radius: v('radius'), power: power * v('power'), stun: v('stun'), knock: a.knock ?? 3,
+      height: a.height ?? SLAM_HEIGHT, from: p.y,
+    };
+    this.game.emit('rite', this.riteEvent({ time: SLAM_RISE, height: this.rite.height }));
     return true;
   }
 
@@ -1427,7 +1524,7 @@ export class Actives {
       if (r.phase === 'circle') {
         p.x = r.tx;
         p.z = r.tz;
-        if (r.t >= NOVA_CIRCLE) {
+        if (r.t >= r.circle) {
           r.lock = r.immune = false;
           this.setRite('erupt', { rings: r.rings, every: NOVA_EVERY, step: NOVA_STEP });
           g.emit('tremor', { intensity: 0.9, x: r.tx, z: r.tz, source: 'skill' });
@@ -1436,6 +1533,39 @@ export class Actives {
       }
       while (r.next < r.rings && r.t >= r.next * NOVA_EVERY) this.novaRing(r, r.next++);
       if (r.next >= r.rings && r.t >= r.rings * NOVA_EVERY + 0.3) this.endRite();
+      return;
+    }
+    if (r.kind === 'slam') {
+      p.x = r.sx;
+      p.z = r.sz;
+      p.vy = 0;
+      const top = r.baseY + r.height;
+      if (r.phase === 'leap') {
+        p.y = r.from + (top - r.from) * ease3(r.t / SLAM_RISE);
+        if (r.t >= SLAM_RISE) this.setRite('hang', { time: SLAM_HANG });
+        return;
+      }
+      if (r.phase === 'hang') {
+        p.y = top;
+        if (r.t >= SLAM_HANG) this.setRite('fall', { time: SLAM_FALL });
+        return;
+      }
+      if (r.phase === 'fall') {
+        const k = Math.min(1, r.t / SLAM_FALL);
+        p.y = top - r.height * k * k;
+        if (r.t < SLAM_FALL) return;
+        p.y = r.baseY;
+        // the blow: everything round is struck and stunned, the top layer of ground broken, and a cross
+        // cut into the broken ground
+        const hits = this.explode(r.sx, r.sz, r.radius, r.power, 0, r.look, { stun: r.stun, shove: r.knock, quiet: true });
+        const days = METEOR_HEAL / (DAY_SECONDS * (g.rules?.dayLength ?? 1)), shatterAt = g.day + g.time + days;
+        g.carveCrater?.(r.sx, r.sz, r.radius * 0.8, 0.5, { shatterAt });
+        const arm = r.radius * 1.1, ux = r.ux || 1, uz = r.uz || 0;
+        for (const [cx, cz] of [[ux, uz], [-uz, ux]]) g.cleaveGround?.(r.sx, r.sz, cx, cz, -arm, arm, 0.7, 1, { floorY: r.baseY - 1, shatterAt });
+        g.emit('tremor', { intensity: 0.9, x: r.sx, z: r.sz, source: 'skill' });
+        return void this.setRite('impact', { hits, time: 0.35, arm });
+      }
+      if (r.t >= 0.35) this.endRite();
       return;
     }
     if (r.kind === 'judgment') {
@@ -1467,7 +1597,7 @@ export class Actives {
       if (r.struck.has(o) || dist < lo - b.r * 0.5) continue;
       r.struck.add(o);
       const k = dist || 1;
-      this.hit(b, r.power, { kx: (b.x - r.tx) / k, kz: (b.z - r.tz) / k, shove: r.knock, stun: r.stun, burn: r.burn });
+      this.hit(b, r.power, { kx: (b.x - r.tx) / k, kz: (b.z - r.tz) / k, shove: r.knock, stun: r.stun, burn: r.burn, slow: r.slow, edge: r.slow ? 'frost' : null });
     }
     if (d > 0) g.damageNonPlayerStructures?.(r.tx, r.tz, hi, Math.max(2, r.power * 0.08));
     const n = i ? Math.max(5, Math.round((Math.PI * 2 * d) / 2.4)) : 1, turn = Math.random() * Math.PI * 2, points = [];
@@ -1553,7 +1683,7 @@ export class Actives {
       // overshoot the aimed landing reticle distance, and clear floating-point residue.
       const stepDt = Math.min(dt, this.dash.t);
       const steps = 4;
-      for (let i = 0; i < steps; i++) g.move((this.dash.dx * stepDt) / steps, (this.dash.dz * stepDt) / steps);
+      for (let i = 0; i < steps; i++) this.dashStep((this.dash.dx * stepDt) / steps, (this.dash.dz * stepDt) / steps);
       if ((this.dash.t -= dt) <= 1e-9) this.dash = null;
     }
     // what burns, and the marks that fade
@@ -1617,7 +1747,7 @@ export class Actives {
             kx: s.vx / speed, kz: s.vz / speed, shove: 4, stun: s.stun ?? 0.3, burn: s.burn,
             slow: s.slow ?? 0, edge: s.edge ?? (s.look === 'frost' ? 'frost' : null), great: s.great,
           });
-          g.emit('magicimpact', { x: b.x, y: b.y + b.h * 0.55, z: b.z, look: s.look, id: s.id });
+          g.emit('magicimpact', { x: b.x, y: b.y + b.h * 0.55, z: b.z, look: s.look, id: s.id, edge: s.edge ?? null, charge: s.charge ?? 0 });
           if (s.chain > 0) this.chainFrom(b, s.power * 0.72, s.chain, s.leap ?? 5, s.struck, s.look);
           if (s.storm && !s.stormed) {
             s.stormed = true;
@@ -1708,6 +1838,8 @@ export class Actives {
   // only what is within r of that height too; quiet: the caller shows the blast itself (no 'skillburst').
   explode(x, z, r, power, burn, look, { stun = 0.3, slow = 0, fear = 0, pull = false, great = 1, shove = 4, edge = null, y = null, quiet = false, art = null } = {}) {
     this.game.damageNonPlayerStructures?.(x, z, r, Math.max(1.5, power * 0.1));
+    // fire burns what grows there (trees, bushes, crops), and the buildings it reaches catch light
+    if (burn > 0 && look === 'fire') this.game.scorch?.(x, z, r);
     this.game.alertSettlementAt?.(x, z, r, 'assault');
     let struck = 0;
     for (const b of this.within(x, z, r, true)) {

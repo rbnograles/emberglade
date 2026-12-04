@@ -58,6 +58,10 @@ export const MOVES = Object.freeze({
   // then the gaze follows the sword down, and pulls back high to see it stand in the ground.
   judgmentOpen: { hold: true, beats: [[0.6, pose({ dist: 1.3, pitch: -0.3, yaw: 0.3, focus: 0.35, look: 0.5, fov: 10 })]] },
   judgmentFall: { beats: [[0.4, pose({ dist: 1.4, pitch: -0.1, yaw: 0.3, focus: 0.45, look: 0.05, fov: 6 })], [1.2, pose({ dist: 1.7, pitch: 0.24, yaw: 0.2, focus: 0.45, fov: 8 })], [2.6, pose({ dist: 1.7, pitch: 0.24, yaw: 0.2, focus: 0.45, fov: 8 })], [3.4, REST]] },
+  // Ground slam: drawn back and low, looking up after the hero as they spring three trees high; then,
+  // as they come down, wide and high over the cross the blow breaks in the ground
+  slamLeap: { hold: true, beats: [[0.5, pose({ dist: 1.6, pitch: -0.32, yaw: 0.35, look: 0.6, fov: 10 })]] },
+  slamImpact: { beats: [[0.1, pose({ dist: 1.2, pitch: 0.1, yaw: 0.3, fov: -4 })], [0.6, pose({ dist: 1.9, pitch: 0.42, yaw: 0.4, fov: 8 })], [1.6, pose({ dist: 1.9, pitch: 0.42, yaw: 0.4, fov: 8 })], [2.4, REST]] },
   cleavePoise: { hold: true, beats: [[0.4, pose({ dist: 0.85, pitch: -0.12, yaw: 0.8 })]] },
   cleaveRaise: { hold: true, beats: [[1, pose({ dist: 1.4, pitch: -0.24, yaw: 0.6, fov: 8, lift: 1 })]] },
   cleaveStrike: { beats: [[0.12, pose({ dist: 0.9, yaw: 0.35, fov: -4 })], [0.7, pose({ dist: 1.8, pitch: 0.38, yaw: 0.5, focus: 0.2, fov: 10 })], [2, pose({ dist: 1.8, pitch: 0.38, yaw: 0.5, focus: 0.2, fov: 10 })], [2.8, REST]] },
@@ -75,7 +79,7 @@ export const SKILL_MOVES = Object.freeze({
   meteor_call: 'sky',
   black_hole: 'well', gravity_crush: 'well',
   ex_form: 'orbit', avatar: 'orbit',
-  titan_breaker: 'punch', flash_step: 'punch', ground_slam: 'punch',
+  titan_breaker: 'punch', flash_step: 'punch',
 });
 const BLADE_MOVES = Object.freeze({ pose: 'bladePose', charge: 'bladeCharge', dash: 'bladeDash', cut: 'bladeCut' });
 const METEOR_MOVES = Object.freeze({ channel: ['meteorChannel', 'time', 2], release: ['meteorRelease'], fall: ['meteorSky', 'fall', 2.4] });
@@ -85,6 +89,7 @@ const RITE_MOVES = Object.freeze({
   cleave: { poise: 'cleavePoise', raise: 'cleaveRaise', strike: 'cleaveStrike' },
   nova: { circle: 'novaCircle', erupt: 'eruption' },
   judgment: { open: 'judgmentOpen', fall: 'judgmentFall' },
+  slam: { leap: 'slamLeap', impact: 'slamImpact' },
 });
 const STAR_MOVES = Object.freeze({ channel: ['starRise', 'time', 1.6], shower: ['starShower'], descend: ['starLand'] });
 
