@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="-256 -256 512 512">
+ <defs>
+  <filter id="light" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4"/></filter>
+  <path id="fan" stroke-width="1.6" d="M0 -19V-132 M4 -42L15 -160 M12 -46L28 -109 M17 -50L80 -234 M24 -51L51 -108 M34 -52L101 -155 M46 -55L81 -97"/>
+  <g id="ink" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round">
+   <use xlink:href="#fan" transform="rotate(0)"/>
+   <use xlink:href="#fan" transform="rotate(45)"/>
+   <use xlink:href="#fan" transform="rotate(90)"/>
+   <use xlink:href="#fan" transform="rotate(135)"/>
+   <use xlink:href="#fan" transform="rotate(180)"/>
+   <use xlink:href="#fan" transform="rotate(225)"/>
+   <use xlink:href="#fan" transform="rotate(270)"/>
+   <use xlink:href="#fan" transform="rotate(315)"/>
+   <path d="M-253 0H253" stroke-width="3"/><path d="M-150 0H150" stroke-width="8" opacity=".3"/>
+  </g>
+ </defs>
+ <use xlink:href="#ink" filter="url(#light)" opacity=".85"/>
+ <use xlink:href="#ink"/>
+</svg>

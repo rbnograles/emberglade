@@ -58,3 +58,32 @@ describe('live skill effects are capped by quality', () => {
     expect(fx.sparks.limit).toBe(all);
   });
 });
+
+it('builds the overhead seal in layers, flares on release and clears both circles', () => {
+  const scene = new THREE.Scene(), game = stubGame(), fx = new SkillFx(scene, game);
+
+  game.actives.meteor = {};
+  fx.meteorCastFx({ phase: 'channel', time: 2 });
+  const entry = fx.meteorCircle.entry;
+  const rays = scene.getObjectByName('cast-rays'), glyphs = scene.getObjectByName('cast-glyphs');
+  expect(rays).toBeDefined();
+  expect(glyphs.material.map).toBeTruthy();
+  entry.update(0.2, 0.2);
+  const early = rays.material.opacity, angle = glyphs.parent.rotation.y;
+  entry.update(1.9, 0.1);
+  expect(glyphs.parent.rotation.y).not.toBe(angle);
+  expect(rays.material.opacity).toBeGreaterThan(early);
+  const charged = rays.material.opacity;
+  fx.meteorCircle.flare = 2;
+  entry.update(2.01, 0.01);
+  expect(rays.material.opacity).toBeGreaterThan(charged);
+  const peak = rays.material.opacity;
+  fx.reduceFlash = true;
+  entry.update(2.01, 0);
+  expect(rays.material.opacity).toBeLessThan(peak);
+  entry.update(2.51, 0.5);
+  expect(rays.material.opacity).toBe(0);
+  entry.dispose();
+  expect(scene.getObjectByName('cast-rays')).toBeUndefined();
+  expect(scene.getObjectByName('cast-glyphs')).toBeUndefined();
+});
