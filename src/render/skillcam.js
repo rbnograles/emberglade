@@ -7,9 +7,10 @@
 // A pose: dist, a share of the camera's distance; pitch and yaw, radians added (pitch up is higher);
 // fov, degrees added; focus, how far the view moves toward the skill's point (0 the hero, 1 the point);
 // front, how far the camera turns round to the hero's front (1 looking them in the face); lift, metres the
-// point looked at rises (to the face); look, radians the gaze tips up from where the camera stands (to the sky).
+// point looked at rises (to the face); look, radians the gaze tips up from where the camera stands (to the sky);
+// track, how far the gaze is pulled onto a falling meteor (skillFx.meteorHead), so it is followed all the way down.
 
-export const REST = Object.freeze({ dist: 1, pitch: 0, yaw: 0, fov: 0, focus: 0, front: 0, lift: 0, look: 0 });
+export const REST = Object.freeze({ dist: 1, pitch: 0, yaw: 0, fov: 0, focus: 0, front: 0, lift: 0, look: 0, track: 0 });
 const pose = (o) => Object.freeze({ ...REST, ...o });
 const TURN = Math.PI * 2;
 
@@ -39,7 +40,14 @@ export const MOVES = Object.freeze({
   // cast down; then low and tipped up at the meteor coming out of the sky, and wide on where it lands.
   meteorChannel: { hold: true, beats: [[0.5, pose({ dist: 0.62, pitch: -0.04, yaw: 0.45, fov: -5 })], [1.35, pose({ dist: 0.5, pitch: -0.08, yaw: 0.7, fov: -9 })], [1.9, pose({ dist: 0.55, pitch: -0.3, front: 1, lift: 0.35, fov: -10 })]] },
   meteorRelease: { hold: true, beats: [[0.12, pose({ dist: 0.62, pitch: -0.2, front: 1, lift: 0.2, fov: -4 })]] },
-  meteorSky: { beats: [[0.4, pose({ dist: 1.05, pitch: -0.28, yaw: 0.3, focus: 0.25, look: 0.95, fov: 10 })], [0.95, pose({ dist: 1.15, pitch: -0.2, yaw: 0.3, focus: 0.35, look: 0.5, fov: 8 })], [1.3, pose({ dist: 1.6, pitch: 0.22, yaw: 0.18, focus: 0.55, fov: 6 })], [2.7, pose({ dist: 1.6, pitch: 0.22, yaw: 0.18, focus: 0.55, fov: 6 })], [3.5, REST]] },
+  // the fall (timed for 2.4 s): low behind the hero, the gaze locked on the meteor from where it comes out of
+  // the sky down to the ground, then wide on where it lands
+  meteorSky: { beats: [[0.5, pose({ dist: 1.1, pitch: -0.22, yaw: 0.3, fov: 8, track: 1 })], [2.4, pose({ dist: 1.25, pitch: -0.05, yaw: 0.25, focus: 0.3, fov: 6, track: 1 })], [2.9, pose({ dist: 1.6, pitch: 0.22, yaw: 0.18, focus: 0.55, fov: 6 })], [3.9, pose({ dist: 1.6, pitch: 0.22, yaw: 0.18, focus: 0.55, fov: 6 })], [4.7, REST]] },
+  // Starfall: low and looking up as the hero rises into the sky (timed for a 1.6 s rise), then back and
+  // wide, turned toward the shower so the hero hangs at one side of it and the stars fall at the other
+  starRise: { hold: true, beats: [[0.5, pose({ dist: 1.2, pitch: -0.2, yaw: 0.4, fov: 6 })], [1.6, pose({ dist: 1.45, pitch: -0.28, yaw: 0.55, fov: 10 })]] },
+  starShower: { hold: true, beats: [[0.7, pose({ dist: 1.9, pitch: -0.12, yaw: 0.45, focus: 0.3, fov: 14 })]] },
+  starLand: { beats: [[0.9, REST]] },
   // Back to rest from wherever a held move left it
   release: { beats: [[0.6, REST]] },
 });
@@ -47,13 +55,14 @@ export const MOVES = Object.freeze({
 // Which skills move the camera on their cast, and how. The sword arts move it by phase (see event).
 export const SKILL_MOVES = Object.freeze({
   ss_cataclysm: 'wide', quest_astral_nova: 'wide', ex_decree: 'wide', ex_stillworld: 'wide', conquerors_haki: 'wide',
-  sss_star_judgment: 'sky', meteor_call: 'sky', starfall: 'sky',
+  sss_star_judgment: 'sky', meteor_call: 'sky',
   black_hole: 'well', gravity_crush: 'well',
   ex_form: 'orbit', avatar: 'orbit',
   s_heaven_slash: 'punch', titan_breaker: 'punch', flash_step: 'punch', ground_slam: 'punch',
 });
 const BLADE_MOVES = Object.freeze({ pose: 'bladePose', charge: 'bladeCharge', dash: 'bladeDash', cut: 'bladeCut' });
-const METEOR_MOVES = Object.freeze({ channel: ['meteorChannel', 'time', 2], release: ['meteorRelease'], fall: ['meteorSky', 'fall', 1.3] });
+const METEOR_MOVES = Object.freeze({ channel: ['meteorChannel', 'time', 2], release: ['meteorRelease'], fall: ['meteorSky', 'fall', 2.4] });
+const STAR_MOVES = Object.freeze({ channel: ['starRise', 'time', 1.6], shower: ['starShower'], descend: ['starLand'] });
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const atRest = (o) => Object.keys(REST).every((k) => o[k] === REST[k]);
@@ -88,8 +97,8 @@ export class SkillCam {
   event(type, d) {
     if (type === 'skill' && SKILL_MOVES[d.id]) this.play(SKILL_MOVES[d.id], Number.isFinite(d.tx) ? { x: d.tx, z: d.tz } : null);
     else if (type === 'bladeart' && BLADE_MOVES[d.phase]) this.play(BLADE_MOVES[d.phase], Number.isFinite(d.tx) ? { x: d.tx, y: d.ty, z: d.tz } : null);
-    else if (type === 'meteorcast' && METEOR_MOVES[d.phase]) {
-      const [name, key, span] = METEOR_MOVES[d.phase];
+    else if (type === 'meteorcast' && (d.star ? STAR_MOVES : METEOR_MOVES)[d.phase]) {
+      const [name, key, span] = (d.star ? STAR_MOVES : METEOR_MOVES)[d.phase];
       this.play(name, { x: d.tx, y: d.ty, z: d.tz }, key && d[key] ? d[key] / span : 1);
     }
   }

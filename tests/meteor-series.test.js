@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { Game, DAY_SECONDS } from '../src/game/game.js';
-import { METEOR_RELEASE, METEOR_HEAL } from '../src/game/actives.js';
+import { METEOR_RELEASE, METEOR_HEAL, STAR_DESCEND } from '../src/game/actives.js';
 import { NODE, atRank } from '../src/game/skilltree.js';
 import { skillShape } from '../src/render/skillaim.js';
 import { SkillCam } from '../src/render/skillcam.js';
 
 // The meteor series: Meteor and Meteor Fall channel in a circle, cast a hand down, then the meteor falls
-// and shatters the ground for ten minutes; Meteor Call rains small meteors on creatures round the caster.
+// and shatters the ground for ten minutes; Meteor Call rains small meteors on creatures round the caster;
+// Starfall lifts the caster into the sky and rains stars on the point aimed at.
 const newGame = () => {
   const g = new Game({ seed: 1 });
   g.spawnTimer = g.golemTimer = g.wanderTimer = g.seaTimer = Infinity;
@@ -105,7 +106,7 @@ describe('meteor series', () => {
     learn(g, 'meteor_fall');
     const log = watch(g);
     g.actives.cast('meteor_fall', { x: p.x + 10, z: p.z });
-    log.run(2 + METEOR_RELEASE + 1.8);
+    log.run(2 + METEOR_RELEASE + NODE.meteor_fall.active.fall + 0.3);
     expect(g.shatteredGround.size).toBeGreaterThan(0);
     const heal = METEOR_HEAL / (DAY_SECONDS * (g.rules.dayLength ?? 1));
     const at = Math.min(...[...g.shatteredGround.values()].map((e) => e.at));
@@ -146,9 +147,56 @@ describe('meteor series', () => {
     expect(dist).toBeLessThan(0.52);
     expect(front).toBeGreaterThan(0.9);
     expect(cam.name).toBe('meteorSky');
-    for (let t = 0; t < 1; t += 0.02) look = Math.max(look, cam.update(0.02).look);
-    expect(look).toBeGreaterThan(0.6);
-    for (let t = 0; t < 4; t += 0.02) cam.update(0.02);
+    // the gaze is locked on the meteor for the whole of its fall
+    let track = 1;
+    for (let t = 0; t < 1; t += 0.02) look = Math.max(look, cam.update(0.02).track);
+    for (let t = 1; t < 2.3; t += 0.02) track = Math.min(track, cam.update(0.02).track);
+    expect(look).toBeGreaterThan(0.95);
+    expect(track).toBeGreaterThan(0.95);
+    for (let t = 0; t < 3; t += 0.02) cam.update(0.02);
+    expect(cam.active).toBe(false);
+  });
+
+  it('falls slowly enough to follow: over two seconds from the sky', () => {
+    expect(NODE.meteor.active.fall).toBeGreaterThanOrEqual(2);
+    expect(NODE.meteor_fall.active.fall).toBeGreaterThanOrEqual(2);
+  });
+
+  it('Starfall lifts the caster into the sky, rains stars on the point aimed at, then sets them down', () => {
+    const g = newGame(), p = g.player;
+    learn(g, 'starfall');
+    const a = NODE.starfall.active, y0 = p.y, x0 = p.x, z0 = p.z;
+    const foe = heldFoe(g, p.x + 14, p.z), hp = foe.hp;
+    const log = watch(g);
+    expect(g.actives.cast('starfall', { x: foe.x, z: foe.z })).toBe(true);
+    expect(g.actives.blocker('meteor')).toMatch(/being cast/);
+    log.run(a.cast + 0.1);
+    expect(p.y - y0).toBeGreaterThan(a.rise * 0.95);
+    expect(g.actives.immune).toBe(true);
+    expect(Math.hypot(p.x - x0, p.z - z0)).toBeLessThan(0.05); // held where they rose
+    const zone = g.actives.zones.find((z) => z.shower);
+    expect(zone.x).toBeCloseTo(foe.x);
+    expect(zone.z).toBeCloseTo(foe.z);
+    log.run(a.time * 0.5);
+    expect(p.y - y0).toBeGreaterThan(a.rise * 0.9); // still hanging in the sky through the shower
+    expect(foe.hp).toBeLessThan(hp);
+    log.run(a.time * 0.5 + 0.4 + STAR_DESCEND + 0.2);
+    expect(g.actives.meteor).toBe(null);
+    expect(g.actives.immune).toBe(false);
+    expect(Math.abs(p.y - g.topAt(p.x, p.z))).toBeLessThan(0.6);
+    expect(['channel', 'shower', 'descend', 'done'].map((ph) => !!log.beat(ph))).toEqual([true, true, true, true]);
+  });
+
+  it('aims Starfall at a spot, and moves the camera low and up as the caster rises, then wide on the shower', () => {
+    expect(skillShape(NODE.starfall.active, (v) => atRank(v, 1))).toEqual({ mode: 'target', radius: 12 });
+    const g = newGame(), cam = new SkillCam(g), p = g.player;
+    learn(g, 'starfall');
+    g.actives.cast('starfall', { x: p.x + 12, z: p.z });
+    expect(cam.name).toBe('starRise');
+    for (let t = 0; t < 2; t += 0.02) (g.actives.tick(0.02), cam.update(0.02));
+    expect(cam.name).toBe('starShower');
+    for (let t = 0; t < 7.5; t += 0.02) (g.actives.tick(0.02), cam.update(0.02));
+    for (let t = 0; t < 1.5; t += 0.02) (g.actives.tick(0.02), cam.update(0.02));
     expect(cam.active).toBe(false);
   });
 });

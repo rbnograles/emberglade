@@ -144,7 +144,7 @@ const TREE = {
       P('mana_shield', 'Mana shield', 5, { manaShield: 0.06 }, '{manaShield} of the harm you take is paid from mana instead')],
     [P('archmage', 'Archmage', 5, { skill: 0.1 }, '+{skill} skill power'),
       P('quickening', 'Quickening', 5, { cooldown: 0.04 }, 'Cooldowns {cooldown} shorter')],
-    [A('meteor', 'Meteor', { kind: 'meteor', mana: 145, cd: 45, radius: 5, cast: [2, 1.7, 1.4], fall: 1.3, power: [15, 19, 23], burn: 5, look: 'meteor' }, 'Channel for {cast:n} s in a growing magic circle, then call a meteor down on the cursor: {power} power within {radius:n} tiles, sets alight, and shatters the ground for 10 minutes'),
+    [A('meteor', 'Meteor', { kind: 'meteor', mana: 145, cd: 45, radius: 5, cast: [2, 1.7, 1.4], fall: 2.4, power: [15, 19, 23], burn: 5, look: 'meteor' }, 'Channel for {cast:n} s in a growing magic circle, then call a meteor down on the cursor: {power} power within {radius:n} tiles, sets alight, and shatters the ground for 10 minutes'),
       P('limitless', 'Limitless', 1, { mana: 0.3, manaCost: 0.15 }, '+{mana} max mana, and skills cost {manaCost} less')],
   ],
   beastslayer: [
@@ -180,7 +180,7 @@ const TREE = {
       P('timeless', 'Timeless', 5, { cooldown: 0.04 }, 'Cooldowns {cooldown} shorter')],
     [P('apotheosis', 'Apotheosis', 3, { damage: 0.1, health: 0.1 }, '+{damage} damage and +{health} max health'),
       P('second_sun', 'Second sun', 5, { skill: 0.1 }, '+{skill} skill power')],
-    [A('starfall', 'Starfall', { kind: 'zone', mana: 170, cd: 120, radius: 12, time: 6, every: 0.25, power: [6, 7.5, 9], single: true, self: true, look: 'stars' }, 'For {time:n} s a star strikes a creature within {radius:n} tiles every 0.25 s, for {power} power'),
+    [A('starfall', 'Starfall', { kind: 'starfall', mana: 170, cd: 120, radius: 12, cast: 1.6, rise: 10, time: 6, every: 0.15, subRadius: 2, power: [5, 6.5, 8], stun: 0.3, great: 1.5, look: 'stars' }, 'Rise {rise:n} tiles into the sky in a spiral of starlight, then for {time:n} s call a shower of stars down on the cursor: each bursts {subRadius:n} tiles wide for {power} power'),
       P('unmade_equal', 'Equal of the Unmade', 1, { damage: 0.25, health: 0.25, guard: 0.15 }, '+{damage} damage, +{health} max health, and take {guard} less damage')],
   ],
 };
@@ -251,7 +251,7 @@ export const ELEMENTALS = [
   { ...A('gravity_crush', 'Gravity Crush', { kind: 'zone', mana: 42, cd: [24, 21, 18], radius: 6, delay: 0.35, power: [4.5, 5.8, 7.2], pull: true, slow: 4, look: 'crush' }, 'Pull foes within {radius:n} tiles of the cursor inward, dealing {power} power and slowing them for {slow:n} s'), level: 60, cost: 3 },
   { ...A('blizzard', 'Blizzard', { kind: 'zone', mana: 45, cd: [26, 23, 20], radius: [6, 7, 8], time: 5, every: 0.5, power: [1.2, 1.5, 1.8], slow: 2, look: 'blizzard' }, 'A blizzard howls over the cursor for {time:n} s, {radius:n} tiles out: {power} power every half second, and all in it are slowed'), level: 70, cost: 3 },
   { ...A('black_hole', 'Black Hole', { kind: 'zone', mana: 36, cd: [36, 32, 28], radius: [5, 6, 7], time: [3.2, 3.8, 4.5], every: 0.45, power: [3.8, 4.8, 6.0], pull: true, devour: true, great: 1.6, look: 'blackhole' }, 'Summon a Black Hole {radius:n} tiles wide at the cursor for {time:n} s: pulls foes inward, devours the surroundings, and deals {power} power every 0.45 s'), level: 80, cost: 3 },
-  { ...A('meteor_fall', 'Meteor Fall', { kind: 'meteor', mana: 42, cd: [45, 40, 35], radius: [6, 7, 8], cast: [2, 1.7, 1.4], fall: 1.5, power: [22, 28, 34], burn: 5, stun: 1.5, great: 2, look: 'meteor' }, 'Channel for {cast:n} s, then one colossal meteor falls on the cursor: {power} power within {radius:n} tiles, doubled against great creatures, sets the ground alight and shatters it for 10 minutes'), level: 100, cost: 4 },
+  { ...A('meteor_fall', 'Meteor Fall', { kind: 'meteor', mana: 42, cd: [45, 40, 35], radius: [6, 7, 8], cast: [2, 1.7, 1.4], fall: 2.8, power: [22, 28, 34], burn: 5, stun: 1.5, great: 2, look: 'meteor_fall' }, 'Channel for {cast:n} s, then one colossal meteor falls on the cursor: {power} power within {radius:n} tiles, doubled against great creatures, sets the ground alight and shatters it for 10 minutes'), level: 100, cost: 4 },
   { ...A('cosmic_rift', 'Cosmic Rift', { kind: 'bolt', mana: 44, cd: [18, 15, 12], speed: 38, range: 36, radius: 4.5, power: [7, 9, 11], pull: true, stun: 1.0, great: 1.5, look: 'space' }, 'Hurl a collapsing star-rift orb up to {range:n} tiles that implodes across {radius:n} tiles, pulling foes in for {power} power and {stun:n} s stun'), level: 110, cost: 3 },
 ].map((n) => Object.freeze({ ...n, branch: 'elementals', tier: 0 }));
 

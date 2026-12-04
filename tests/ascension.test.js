@@ -221,6 +221,7 @@ describe('active skills', () => {
     for (let i = 0; i < 12; i++) g.actives.tick(0.2); // the 2 s channel and the hand cast down
     g.actives.tick(0.5);
     expect(e.hp).toBe(1e6); // still falling
+    g.actives.tick(1.5);
     g.actives.tick(1);
     expect(e.hp).toBeLessThan(1e6);
     expect(g.actives.zones).toHaveLength(0);

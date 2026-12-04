@@ -20,7 +20,7 @@ export function skillShape(active, pick = (v) => v) {
     case 'line': return { mode: 'strip', length: pick(active.length) ?? 10, width: pick(active.width) ?? 2 };
     case 'blade_art': return { mode: 'strip', length: (pick(active.dash) ?? 0) + (pick(active.length) ?? 10), width: pick(active.width) ?? 2 };
     case 'cone': return { mode: 'cone', length: pick(active.range) ?? 8, arc: active.arc ?? 60 };
-    case 'meteor': return { mode: 'target', radius: radius ?? 5 };
+    case 'meteor': case 'starfall': return { mode: 'target', radius: radius ?? 5 };
     case 'volley': return { mode: 'target', radius: 0 };
     case 'blink': return { mode: 'target', radius: 0, straight: true };
     case 'warp':

@@ -2210,6 +2210,7 @@ export class Game {
       return;
     }
     if (this.actives?.blade?.air) return; // hanging in the sky, charging a sword art (Actives.tickBladeArt)
+    if (this.actives?.meteor?.star) return; // risen into the sky, calling Starfall (Actives.tickMeteor)
     // Soaring flight: double-tap Space (press Jump again in the air) launches skyward with a takeoff crater.
     // While flying: holding Space climbs; double-tapping Space drops down fast for a dive-slam crater;
     // Holding Shift triggers a tiered Sonic Speed Boost (up to 60s on Mythic) with a sonic shockwave;
