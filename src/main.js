@@ -42,6 +42,7 @@ import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
+import { CHARGE_MAX } from './game/actives.js';
 import { ease, followHeight, sprintViewShare, SPRINT_VIEW } from './render/follow-camera.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
@@ -53,11 +54,12 @@ import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { setFigureItemModels } from './render/figure-preview.js';
 import { Chunks, CHUNK, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
+import { NaturalPool } from './render/natural-pool.js';
 import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
 import { FarLand, OUTER_RADIUS } from './render/farland.js';
 import { installAerialHaze } from './render/surface-fx.js';
-import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
+import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, npcArmourWarmups, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
@@ -403,7 +405,19 @@ setFigureItemModels(itemModels);
   };
   idle(warm);
 }
+// and the guards' and wardens' armour, so the first guard seen in a town does not stall a frame making it
+{
+  const steps = npcArmourWarmups();
+  const idle = window.requestIdleCallback ?? ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 }), 60));
+  const warm = (deadline) => {
+    do steps.pop()(); while (steps.length && deadline.timeRemaining() > 4);
+    if (steps.length) idle(warm);
+  };
+  if (steps.length) idle(warm);
+}
 const chunks = new Chunks(scene, game, models);
+// workers that work out the land of the chunks ahead off the main thread (?noworkers turns them off)
+const naturalPool = new NaturalPool(game.gen, new URLSearchParams(location.search).has('noworkers') ? { workers: 0 } : {});
 // the cheap ring past the full chunks, out to about 120 tiles (see render/distant.js)
 const distant = new DistantChunks(scene, game, models, chunks);
 const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz) || distant.map.has(cx + ',' + cz)); // the land beyond the chunks, cut away under both kinds
@@ -707,8 +721,10 @@ game.on((type, data) => {
   }
   // the sword meets what it bats into the burst: a sword blow's weight, a beat before the burst's own
   if (type === 'bladeart' && data.phase === 'bat') feel.feedback('medium');
+  // Blossom sword spin turns the whole body round with the blade
+  if (type === 'skill' && NODE[data.id]?.active?.spin) playerModel.spin = { t: 0, time: NODE[data.id].active.spin };
   // sounds
-  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw' }[data.kind] ?? 'craft');
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw', decree: 'draw', stillworld: 'thunk', heaven_cleave: 'draw', nova: 'draw', judgment: 'draw', slam: 'draw', arrow_shot: 'shoot' }[data.kind] ?? 'craft');
   else if (type === 'bladeart') {
     // the stance or charge draws, the dash (or, from the air, the crescent loosed) whooshes, the landing booms;
     // on the ground the crescent leaves silently, a breath after the dash's own whoosh
@@ -716,6 +732,12 @@ game.on((type, data) => {
     if (sound) sfx(sound);
   }
   else if (type === 'meteorcast') { if (data.phase === 'release' || data.phase === 'fall' || data.phase === 'shower') sfx(data.phase === 'fall' ? 'shoot' : 'boom'); }
+  else if (type === 'rite') {
+    // the rites' beats: the decree, the cleave's blow and its gorge, the eruption and the sword landing boom
+    const sound = { release: 'boom', strike: 'shoot', wave: 'boom', erupt: 'boom', fall: 'shoot', land: 'boom', raise: 'draw' }[data.phase];
+    if (sound) sfx(sound);
+    if (data.phase === 'release' || data.phase === 'wave' || data.phase === 'land') feel.feedback('large', { stop: false });
+  }
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
   else if (type === 'hit') {
@@ -2237,14 +2259,15 @@ function beginAim(slot, e = null, code = null) {
   if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return;
   const id = game.progress.bar[slot];
   if (!id) return;
-  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0, far: 0 };
+  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0, far: 0, at: performance.now() };
 }
 function releaseAim() {
   const a = aiming;
   aiming = null;
   if (!a) return;
   if (a.touch && a.far > CANCEL_DRAG && Math.hypot(a.dx, a.dy) < CANCEL_BACK) return void game.toast(`${NODE[a.id].name} put away`);
-  castSkill(a.slot, skillAim(a));
+  // airAim: on touch, Hero Descent picks its landing from the air (see Actives.cast_hero_descent)
+  castSkill(a.slot, { ...skillAim(a), charge: (performance.now() - a.at) / 1000, airAim: touchMode });
 }
 function cancelAim() {
   if (!aiming) return false;
@@ -2279,9 +2302,20 @@ const skillGuide = new SkillAim(scene);
  *
  * @returns {void}
  */
+// Where a skill's guide lies at (x, z), as the caster is placed: underground, on the floor at their own
+// level (not the surface over the cave); at sea, on the water; in the air, on the ground below.
+function aimFloor(x, z) {
+  const tx = Math.floor(p.x), tz = Math.floor(p.z), here = game.gen.tile(tx, tz);
+  if (roofed(here, p.y) || sunk(game.gen, tx, tz, p.y)) return game.standY(x, z, p.y);
+  const t = game.gen.tile(Math.floor(x), Math.floor(z));
+  return t.water ? Math.max(game.standY(x, z, p.y), game.waterAt(x, z)) : game.topAt(x, z);
+}
+
 function updateSkillGuide() {
   const id = aiming?.id;
   const active = id && NODE[id]?.active;
+  // a skill that charges while held shows its charge growing round the caster (skillFx.charge)
+  skillFx.charge = active?.charged && !paused ? { id, look: active.look ?? id, k: Math.min(1, (performance.now() - aiming.at) / 1000 / CHARGE_MAX) } : null;
   skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
   if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return void skillGuide.hide();
   // An air sword art charging: the strike follows the cursor, and the guide shows where it will land:
@@ -2304,8 +2338,8 @@ function updateSkillGuide() {
   }
   if (!active && game.actives?.descent && (game.actives.descent.phase === 'hover' || game.actives.descent.phase === 'leap')) {
     const desc = game.actives.descent;
-    const aim = skillAim(null, desc.range ?? 120);
-    if (desc.phase === 'hover') game.actives.adjustHeroDescent(aim);
+    // aimed in the air on touch, the stick slides the mark (see step), so nothing guesses it here
+    if (desc.phase === 'hover' && !desc.airAim) game.actives.adjustHeroDescent(skillAim(null, desc.range ?? 120));
     const tx = desc.tx, tz = desc.tz;
     const d = Math.hypot(tx - p.x, tz - p.z) || 1;
     skillGuide.show({
@@ -2358,9 +2392,12 @@ function updateSkillGuide() {
   let tx = Number.isFinite(aim.x) ? aim.x : p.x + ax * 6, tz = Number.isFinite(aim.z) ? aim.z : p.z + az * 6;
   if (shape.mode === 'line') [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
   else if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
+  // round the caster in the air, the circle lies on the ground below, where the blow lands
+  const fromY = shape.mode === 'self' ? Math.min(playerY, aimFloor(p.x, p.z)) : playerY;
   skillGuide.show({
-    from: { x: p.x, y: playerY, z: p.z }, to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
+    from: { x: p.x, y: fromY, z: p.z }, to: { x: tx, y: aimFloor(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
     shape, colour: new THREE.Color(branchOf(NODE[id]).colour).getHex(), firstPerson: view.active, clock, reach: skillReach(id),
+    reachY: aimFloor(p.x, p.z),
   });
 }
 
@@ -2891,7 +2928,7 @@ function step(dt, realDt = dt) {
   dx += controllers.state.x;
   dz += controllers.state.y;
   // a sword art under way holds the body to its stance, dash or charge, and a meteor cast to its circle
-  if (game.actives?.blade || game.actives?.meteor) dx = dz = 0;
+  if (game.actives?.blade || game.actives?.meteor || game.actives?.rite?.lock) dx = dz = 0;
   const moving = dx !== 0 || dz !== 0;
   const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring;
   const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
@@ -2917,6 +2954,12 @@ function step(dt, realDt = dt) {
   const meteorCast = game.actives?.meteor;
   playerModel.meteorCast = meteorCast ? { phase: meteorCast.phase, t: meteorCast.t, time: meteorCast.time, star: !!meteorCast.star } : null;
   if (meteorCast) playerModel.facing = Math.atan2(meteorCast.ux, meteorCast.uz);
+  // the rites (Actives.tickRite) pose the body by beat, and Sovereign form floats it on spread wings
+  const rite = game.actives?.rite;
+  playerModel.rite = rite?.lock ? { kind: rite.kind, phase: rite.phase, t: rite.t } : null;
+  if (rite?.lock && (rite.ux || rite.uz)) playerModel.facing = Math.atan2(rite.ux, rite.uz);
+  playerModel.sovereign = !!game.actives?.buffOf?.('ex_form');
+  playerModel.ironSkin = !!game.actives?.buffOf?.('iron_skin'); // a second outline, of iron, outside the glow
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
     ? game.vehicleSpeed(riding)
@@ -2943,7 +2986,15 @@ function step(dt, realDt = dt) {
       }
     }
   }
-  if (moving) {
+  const airAimDescent = game.actives?.descent?.airAim ? game.actives.descent : null;
+  if (airAimDescent) {
+    // Hero Descent aimed in the air: the stick slides the landing mark, not the hovering hero
+    if (moving && airAimDescent.phase === 'hover') {
+      const len = Math.max(1, Math.hypot(dx, dz)), c = Math.cos(camYaw), s = Math.sin(camYaw);
+      const glide = (airAimDescent.range ?? 120) * 0.6 * realDt; // a full push crosses the range in under 2 s
+      game.actives.nudgeHeroDescent(((dx * c + dz * s) / len) * glide, ((-dx * s + dz * c) / len) * glide);
+    }
+  } else if (moving) {
     // Movement is relative to where the camera is looking.
     const movementYaw = view.active ? fpYaw : camYaw;
     const len = Math.max(1, Math.hypot(dx, dz)), c = Math.cos(movementYaw), s = Math.sin(movementYaw);
@@ -3121,6 +3172,8 @@ function step(dt, realDt = dt) {
   // up in the air on anything (an aircraft, the player's own wings, a glide) the world is built wider
   const airborne = aloft || game.soaring || game.gliding || airView > 0.05;
   const fullRadius = airborne ? lv.flyRadius : lv.radius;
+  naturalPool.drain();
+  if (naturalPool.workers.length && naturalPool.busy < naturalPool.workers.length * 2) naturalPool.request(chunks.wanted(p.x, p.z, travelling, 8, fullRadius + 2));
   chunks.update(p.x, p.z, game.flying ? 8 : 2, fullRadius, buildMs, travelling);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
@@ -3418,14 +3471,15 @@ function step(dt, realDt = dt) {
   if (swingCooldown <= 0 && !bladeLock) clicked = false;
   // Part 2 of Hero Descent: clicking while paused high above confirms the plunge onto the adjusted target.
   if (game.actives?.descent?.phase === 'hover' && wantUse && swingCooldown <= 0) {
-    const aim = skillAim(null, game.actives.descent.range ?? 120);
-    if (game.actives.confirmHeroDescent(aim)) {
+    const desc = game.actives.descent;
+    const aim = desc.airAim ? { x: desc.tx, z: desc.tz } : skillAim(null, desc.range ?? 120);
+    if (game.actives.confirmHeroDescent(desc.airAim ? {} : aim)) {
       playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
       swingCooldown = 0.25;
       clicked = false;
     }
   }
-  const descentBusy = !!game.actives?.descent || !!game.actives?.blade || !!game.actives?.meteor;
+  const descentBusy = !!game.actives?.descent || !!game.actives?.blade || !!game.actives?.meteor || !!game.actives?.rite?.lock;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
   const ranged = !descentBusy && rangedOf(game.held);
@@ -3668,7 +3722,9 @@ function step(dt, realDt = dt) {
   const building = holdingBuildable(), label = targetLabel();
   const quiet = touchMode || panels.open, hintTool = quiet ? '' : toolVerb(), hintUse = quiet ? '' : useVerb();
   const flightExtra = game.actives?.descent?.phase === 'hover'
-    ? `Hero Descent paused above · Aim target & Click / ${keyName(K.jump)} / Skill to Slam!`
+    ? (game.actives.descent.airAim
+      ? 'Hero Descent paused above · Move the stick to aim · Attack / Jump / Skill to Slam!'
+      : `Hero Descent paused above · Aim target & Click / ${keyName(K.jump)} / Skill to Slam!`)
     : game.soaring && touchMode
       // on touch the line names the buttons, not keys a phone does not have
       ? (game.sonicBoosting

@@ -22,6 +22,7 @@ import { createHoverMarker, updateHoverMarker } from './hover-target.js';
 import { POP_TIME, popScale } from './feel.js';
 import { Gusts, flapWings } from './gusts.js';
 import { TitanMotion, TITAN_PART, TITAN_EYES, poseTitan } from './titan-rig.js';
+import { Instances, flashMaterial, warmCreatureProgram } from './creature-batch.js';
 
 function primaryGeometryColour(geometry) {
   const colors = geometry?.getAttribute('color');
@@ -589,6 +590,7 @@ function joinLimb(record) {
   record.hinge.removeFromParent();
 }
 
+const SOVEREIGN_WINGS = 0xa45cff; // Sovereign form's wings: a transcendental violet
 // The wings of light a flyer spreads from the shoulders (PlayerModel.wings): a jointed arm and hand
 // with a lit leading edge, coverts along both, four secondaries under the arm and five long primaries
 // from the hand, each feather with a pale shaft and a lit tip, and streaks of wind that trail off the
@@ -672,6 +674,9 @@ export class PlayerModel {
     this.group.rotation.order = 'YXZ'; // so leaning forward or back follows the way the character faces
     this.presenceMarker = createHoverMarker({ opacity: 0.32, blending: THREE.AdditiveBlending });
     this.group.add(this.presenceMarker);
+    // Iron skin: a second outline, of iron, a little outside the glow's
+    this.ironMarker = createHoverMarker({ color: 0xc9d6e2, opacity: 0.9 });
+    this.group.add(this.ironMarker);
     // Everything is built inside a frame that carries the character's build and height, which leaves
     // the group itself free for the turn, lean and flinch animations.
     const g = (this.frame = new THREE.Group());
@@ -1772,6 +1777,118 @@ export class PlayerModel {
     return { lift: -0.22, yaw: 0.6 - 1.4 * k, pitch: 0.4 - 0.15 * k };
   }
 
+  /**
+   * The rites' poses (Actives.tickRite), by beat.
+   * decree: the key art's ascend (poses.md pose 2), arms opening wide and up as the hero rises, flung wider
+   * as the decree strikes, easing back as they come down. cleave: the sword held out ahead in both hands
+   * (poise), raised high overhead as it grows, trembling (raise), brought down ahead in a lunge (strike),
+   * the follow-through held (wave). nova: crouched over the circle, arms spread low toward the ground,
+   * trembling as it gathers. judgment: one hand raised to the sky (open), then swept down at the point (fall).
+   *
+   * @param {{ kind: string, phase: string, t: number }} r - The rite under way.
+   * @param {number} clock - World animation clock.
+   * @returns {{ lift: number, yaw: number, pitch: number }} Body lift, frame twist and forward lean.
+   */
+  poseRite(r, clock) {
+    const ease = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
+    const [rx, ry, rz] = this.heldRestRot ?? [0, 0, 0];
+    const tilt = (x, z = 0) => this.held.rotation.set(rx + x, ry, rz + z);
+    if (r.kind === 'decree') {
+      const w = r.phase === 'rise' ? ease(r.t / 0.5) : r.phase === 'descend' ? 1 - ease(r.t / 0.6) : 1;
+      const fling = r.phase === 'release' ? ease(r.t / 0.12) : 0, bob = Math.sin(clock * 1.3 * Math.PI * 2) * 0.05;
+      this.armR.rotation.set((-0.3 - 0.5 * fling) * w, 0, (1.15 + 0.5 * fling) * w);
+      this.armL.rotation.set((-0.3 - 0.5 * fling) * w, 0, (-1.15 - 0.5 * fling) * w);
+      this.legL.rotation.set(-0.15 * w, 0, -0.06 * w);
+      this.legR.rotation.set(0.22 * w, 0, 0.06 * w);
+      return { lift: bob * w, yaw: 0, pitch: -0.12 * w };
+    }
+    if (r.kind === 'cleave') {
+      if (r.phase === 'poise') {
+        const k = ease(r.t / 0.25);
+        this.armR.rotation.set(-1.45 * k, 0, 0.08 * k);
+        this.armL.rotation.set(-1.4 * k, 0, -0.2 * k);
+        this.legL.rotation.set(-0.45 * k, 0, -0.1 * k);
+        this.legR.rotation.set(0.4 * k, 0, 0.1 * k);
+        tilt(0.25 * k);
+        return { lift: -0.08 * k, yaw: 0, pitch: 0.05 * k };
+      }
+      if (r.phase === 'raise') {
+        const k = ease(r.t / 0.6), grow = Math.min(1, r.t / 1.1), shake = grow * Math.sin(clock * 45) * 0.04;
+        this.armR.rotation.set(-1.45 - 1.45 * k + shake, 0, 0.08 - 0.26 * k);
+        this.armL.rotation.set(-1.4 - 1.5 * k - shake, 0, -0.2 + 0.38 * k);
+        this.legL.rotation.set(-0.55, 0, -0.12);
+        this.legR.rotation.set(0.5, 0, 0.12);
+        tilt(0.25);
+        this.held.scale.setScalar((this.heldBaseScale ?? 1) * (1 + 1.6 * grow));
+        this.riteGrown = true;
+        return { lift: -0.06, yaw: shake, pitch: -0.12 * k };
+      }
+      const k = r.phase === 'strike' ? ease(r.t / 0.14) : 1;
+      this.armR.rotation.set(-2.9 + 2.3 * k, 0, -0.18 + 0.26 * k);
+      this.armL.rotation.set(-2.9 + 2.2 * k, 0, 0.18 - 0.3 * k);
+      this.legL.rotation.set(-0.55 - 0.4 * k, 0, -0.12);
+      this.legR.rotation.set(0.5 + 0.35 * k, 0, 0.12);
+      tilt(0.25 + 0.9 * k);
+      this.held.scale.setScalar((this.heldBaseScale ?? 1) * (r.phase === 'strike' ? 2.6 : 1));
+      this.riteGrown = r.phase === 'strike';
+      return { lift: -0.22 * k, yaw: 0, pitch: 0.45 * k };
+    }
+    if (r.kind === 'nova') {
+      const k = ease(r.t / 0.3), shake = Math.min(1, r.t / 0.9) * Math.sin(clock * 41) * 0.04;
+      this.armR.rotation.set(-0.5 * k + shake, 0, 0.75 * k);
+      this.armL.rotation.set(-0.5 * k - shake, 0, -0.75 * k);
+      this.legL.rotation.set(-0.5 * k, 0, -0.15 * k);
+      this.legR.rotation.set(0.35 * k, 0, 0.15 * k);
+      return { lift: -0.18 * k, yaw: shake, pitch: 0.18 * k };
+    }
+    if (r.kind === 'slam') {
+      // the leap: crouched and sprung up, the sword going up over the head in both hands; at the top,
+      // knees tucked; down, the legs reaching for the ground; and the blow, driven down in a deep crouch
+      if (r.phase === 'leap' || r.phase === 'hang') {
+        const k = r.phase === 'leap' ? ease(r.t / 0.35) : 1, tuck = r.phase === 'hang' ? ease(r.t / 0.15) : 0;
+        this.armR.rotation.set(-2.9 * k, 0, -0.12 * k);
+        this.armL.rotation.set(-2.8 * k, 0, 0.12 * k);
+        this.legL.rotation.set(-0.3 * k - 0.6 * tuck, 0, -0.08);
+        this.legR.rotation.set(0.2 * k - 0.5 * tuck, 0, 0.08);
+        tilt(-0.3 * k);
+        return { lift: 0.15 * tuck, yaw: 0, pitch: -0.1 * k };
+      }
+      if (r.phase === 'fall') {
+        const k = ease(r.t / 0.3);
+        this.armR.rotation.set(-2.9 + 0.4 * k, 0, -0.12);
+        this.armL.rotation.set(-2.8 + 0.4 * k, 0, 0.12);
+        this.legL.rotation.set(-0.9 + 0.7 * k, 0, -0.1);
+        this.legR.rotation.set(-0.7 + 0.6 * k, 0, 0.1);
+        tilt(-0.3);
+        return { lift: 0, yaw: 0, pitch: 0.1 * k };
+      }
+      const k = ease(r.t / 0.08);
+      this.armR.rotation.set(-2.5 + 1.6 * k, 0, 0.1);
+      this.armL.rotation.set(-2.4 + 1.5 * k, 0, -0.1);
+      this.legL.rotation.set(-0.7 * k, 0, -0.3 * k);
+      this.legR.rotation.set(0.6 * k, 0, 0.3 * k);
+      tilt(-0.3 + 1.2 * k);
+      return { lift: -0.32 * k, yaw: 0, pitch: 0.4 * k };
+    }
+    if (r.kind === 'judgment') {
+      if (r.phase === 'open') {
+        const k = ease(r.t / 0.35), shake = Math.min(1, r.t / 1.4) * Math.sin(clock * 43) * 0.04;
+        this.armR.rotation.set(-2.9 * k + shake, 0, 0.15 * k);
+        this.armL.rotation.set(-1.1 * k, 0, -0.55 * k);
+        this.legL.rotation.set(-0.2 * k, 0, -0.1 * k);
+        this.legR.rotation.set(0.2 * k, 0, 0.1 * k);
+        return { lift: 0, yaw: 0.3 * k, pitch: -0.12 * k };
+      }
+      const k = ease(r.t / 0.12);
+      this.armR.rotation.set(-2.9 + 1.4 * k, 0, 0.15);
+      this.armL.rotation.set(-1.1 + 1.6 * k, 0, -0.55 + 0.2 * k);
+      this.legL.rotation.set(-0.2 - 0.5 * k, 0, -0.1);
+      this.legR.rotation.set(0.2 + 0.4 * k, 0, 0.1);
+      return { lift: -0.1 * k, yaw: 0.3 - 0.2 * k, pitch: 0.25 * k };
+    }
+    return { lift: 0, yaw: 0, pitch: 0 };
+  }
+
   // The meteor cast, from the key art's overhead cast (references/poses.md, pose 5). channel: the casting
   // hand raised high over the head, the other out ahead steadying it, elbows a little bent, knees soft,
   // the body turned so the raised arm shows, trembling more as the circle grows. release: the casting
@@ -2037,7 +2154,8 @@ export class PlayerModel {
   // The colour of the wings shown while soaring (the worn rank set's glow), shaded piece by piece
   // (WING_SHADES): pale bones and lit edges and tips over feathers in two tones. The wind streaks and
   // the burst ring at the feet take a paler light of it.
-  setWings(colour) {
+  setWings(colour, { keep = false } = {}) {
+    if (!keep) this.wingColour = colour; // what the worn set gives, to go back to after Sovereign form
     const c = colour ?? 0xc8f4ff;
     this.wings.traverse((o) => {
       if (!o.isMesh) return;
@@ -2519,7 +2637,12 @@ export class PlayerModel {
     // in tight as its first shockwave goes off, then flings them wide open as the second kicks.
     const charging = burstT !== null && burstT < SONIC_BURST.gap;
     const surge = burstT === null ? 0 : sonicBurstEnvelope(burstT);
-    const wingGoal = !this.soaring ? 0 : charging ? 0.5 : burstT !== null ? 1 + 0.2 * surge : this.soarLaunching ? 1.1 : 1;
+    // Sovereign form floats on violet wings spread wide (see the float below)
+    if (!!this.sovereign !== !!this.wasSovereign) {
+      this.wasSovereign = !!this.sovereign;
+      this.setWings(this.sovereign ? SOVEREIGN_WINGS : this.wingColour, { keep: true });
+    }
+    const wingGoal = !this.soaring ? (this.sovereign && !swimming ? 1.05 : 0) : charging ? 0.5 : burstT !== null ? 1 + 0.2 * surge : this.soarLaunching ? 1.1 : 1;
     const wingRate = charging ? 18 : burstT !== null ? 10 : this.soaring ? 5 : 7;
     this.wingOpen += (wingGoal - this.wingOpen) * Math.min(1, dt * wingRate);
     this.wings.visible = this.wingOpen > 0.04;
@@ -2708,9 +2831,32 @@ export class PlayerModel {
       liftY += pose.lift;
       frameYaw = pose.yaw;
       bladePitch = pose.pitch;
+    } else if (this.spin && !paddling) {
+      // Blossom sword spin (references/poses.md pose 7): the sword arm straight out from the side, the
+      // other flung back, legs wide, and the whole body turning twice round
+      this.spin.t += dt;
+      const k = Math.min(1, this.spin.t / this.spin.time), open = Math.min(1, this.spin.t / 0.08, (1 - k) / 0.12 + 0.02);
+      this.armR.rotation.set(-0.15 * open, 0, 1.48 * open);
+      this.armL.rotation.set(0.35 * open, 0, -0.95 * open);
+      this.legL.rotation.set(-0.2 * open, 0, -0.38 * open);
+      this.legR.rotation.set(0.25 * open, 0, 0.38 * open);
+      frameYaw = -Math.PI * 4 * (1 - (1 - k) ** 2);
+      frameRoll = 0.12 * open;
+      liftY -= 0.08 * open;
+      if (k >= 1) this.spin = null;
+    } else if (this.rite && !paddling) {
+      const pose = this.poseRite(this.rite, clock);
+      liftY += pose.lift;
+      frameYaw = pose.yaw;
+      bladePitch = pose.pitch;
     } else if (this.meteorSplit) {
       this.meteorSplit = false;
       this.joinJoints();
+    }
+    // Heaven cleave grows the sword in hand as it rises (poseRite); back to its size once the blow is over
+    if (this.riteGrown && this.rite?.kind !== 'cleave') {
+      this.riteGrown = false;
+      this.held.scale.setScalar(this.heldBaseScale ?? 1);
     }
     this.glowEyes(this.meteorCast?.star && !paddling ? (this.meteorCast.phase === 'descend' ? 1 - this.meteorCast.t / 0.9 : Math.min(1, this.meteorCast.t / 0.3)) : 0, clock);
     const heroPose = this.poseHeroDive(dt, clock);
@@ -2743,9 +2889,18 @@ export class PlayerModel {
       } else this.joinJoints();
     }
 
+    // Sovereign form: floating on spread wings, the legs hang loose, one knee a little forward, and the
+    // body bobs slowly (the key art's ascend, references/poses.md pose 2), instead of a stride
+    if (this.sovereign && !this.rite && !this.bladeArt && !this.meteorCast && !swimming && !this.soaring && !heroPose) {
+      const sway = Math.sin(clock * 1.3 * Math.PI * 2);
+      this.legL.rotation.set(-0.15 + sway * 0.04 + (moving ? 0.25 : 0), 0, -0.06);
+      this.legR.rotation.set(0.22 - sway * 0.04 + (moving ? 0.3 : 0), 0, 0.06);
+      liftY += sway * 0.05;
+    }
+
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
-    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : (this.bladeArt || this.meteorCast) && !paddling ? bladePitch : basePitch;
+    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : (this.bladeArt || this.meteorCast || this.rite) && !paddling ? bladePitch : basePitch;
 
     this.waterFx = null;
     if (this.eating > 0) {
@@ -2805,6 +2960,11 @@ export class PlayerModel {
     this.updateEffectFx(dt, clock);
     this.group.rotation.y += d * Math.min(1, dt * 14);
     this.movePresenceAura();
+    if (this.ironSkin) {
+      updateHoverMarker(this.ironMarker, this.frame, 0.09);
+      this.ironMarker.visible = true;
+      this.ironMarker.userData.material.opacity = 0.65 + 0.25 * Math.sin(clock * 5);
+    } else this.ironMarker.visible = false;
   }
 }
 
@@ -2843,6 +3003,7 @@ function markMaterial(text) {
 
 // Villagers: one figure per entry in game.villagers.list, built like the player in that villager's own colours.
 const FIGURE_REACH = 110; // tiles: villagers further from the player than this are not drawn
+const MAKE_MS = 4; // ms a frame spent making the figures of villagers come into reach (see VillagerFigures)
 // Past SHADOW_REACH a figure casts no shadow (the sun's shadow reaches about 36 tiles round the
 // player, and each figure is a dozen and more parts, every one drawn again for it). A crowded town was
 // most of its draws in villagers and their shadows.
@@ -2937,6 +3098,23 @@ const shadeFigure = (model, on) => {
     });
   }
 };
+// The armour that guards of every rank and the wardens wear (crafted-armour.js NPC_LOOKS), made
+// ahead: the first figure to wear a set once spent ~60 ms making it. -> one step per piece, for
+// main.js to run in idle time.
+export function npcArmourWarmups() {
+  const steps = [];
+  for (const key of Object.keys(NPC_LOOKS)) {
+    for (const id of npcArmourIds(key)) {
+      if (!id) continue;
+      steps.push(() => {
+        const worn = wornArmourParts(id);
+        for (const fit of worn ? WORN_FIT[worn.end] : []) if (worn.parts[fit.model]) wornPartGeometry(id, worn.parts[fit.model], fit);
+      });
+    }
+  }
+  return steps;
+}
+
 export class VillagerFigures {
   constructor(scene, game, itemModels = null) {
     this.scene = scene;
@@ -2960,32 +3138,52 @@ export class VillagerFigures {
     s.position.y = 2.35 + Math.sin(performance.now() / 300) * 0.08;
   }
 
+  // A figure for one villager: their look, and a guard's or warden's armour and arms.
+  make(v) {
+    const model = new PlayerModel(v.look, this.itemModels, false);
+    if (v.guard) {
+      // a guard wears armour of their rank and carries its sword; an archer on the walls, a longbow
+      model.setArmor(RANK_ARMOR[v.rank] ?? RANK_ARMOR.soldier);
+      // over it, crafted armour of that rank (crafted-armour.js); the king's is royal, with a crown
+      model.setWornArmour(npcArmourIds(NPC_LOOKS[v.rank] ? v.rank : 'soldier'));
+      if (this.itemModels) model.setHeld(v.archer ? 'longbow' : RANKS[v.rank]?.weapon ?? 'iron_sword', v.archer ? 'bow' : true);
+    } else if (v.role === 'exile_warden') {
+      // Gilded teal-and-gold Sanctuary Gate Wardens of the Great Exile Pardon City of Velaris
+      model.setArmor([0x2b6e7f, 0x26586c, 0x1b3746, 0x1b3f52, 0x2d687b, 0x1f3f4f, 0xf2c94c]);
+      model.setWornArmour(npcArmourIds('warden'));
+      if (this.itemModels) {
+        const polearm = this.itemModels.get('s_halberd') ? 's_halberd' : 'iron_sword';
+        model.setHeld(polearm, true);
+      }
+    }
+    model.group.rotation.y = v.dir;
+    this.scene.add(model.group);
+    this.shown.set(v.id, model);
+    return model;
+  }
+
   update(dt) {
     const g = this.game, p = g.player, alive = new Set();
+    // Figures are made only for villagers near enough to be drawn, nearest first, and only for
+    // MAKE_MS a frame (at least one): arriving in a city once made all of its folk in one frame,
+    // ~300 ms. Those still waiting are simply not drawn yet.
+    const waiting = [];
     for (const v of g.villagers.list) {
       alive.add(v.id);
-      let model = this.shown.get(v.id);
-      if (!model) {
-        model = new PlayerModel(v.look, this.itemModels, false);
-        if (v.guard) {
-          // a guard wears armour of their rank and carries its sword; an archer on the walls, a longbow
-          model.setArmor(RANK_ARMOR[v.rank] ?? RANK_ARMOR.soldier);
-          // over it, crafted armour of that rank (crafted-armour.js); the king's is royal, with a crown
-          model.setWornArmour(npcArmourIds(NPC_LOOKS[v.rank] ? v.rank : 'soldier'));
-          if (this.itemModels) model.setHeld(v.archer ? 'longbow' : RANKS[v.rank]?.weapon ?? 'iron_sword', v.archer ? 'bow' : true);
-        } else if (v.role === 'exile_warden') {
-          // Gilded teal-and-gold Sanctuary Gate Wardens of the Great Exile Pardon City of Velaris
-          model.setArmor([0x2b6e7f, 0x26586c, 0x1b3746, 0x1b3f52, 0x2d687b, 0x1f3f4f, 0xf2c94c]);
-          model.setWornArmour(npcArmourIds('warden'));
-          if (this.itemModels) {
-            const polearm = this.itemModels.get('s_halberd') ? 's_halberd' : 'iron_sword';
-            model.setHeld(polearm, true);
-          }
-        }
-        model.group.rotation.y = v.dir;
-        this.scene.add(model.group);
-        this.shown.set(v.id, model);
+      const far = Math.hypot(v.x - p.x, v.z - p.z);
+      if (!this.shown.has(v.id) && far < FIGURE_REACH) waiting.push([far, v]);
+    }
+    if (waiting.length) {
+      waiting.sort((a, b) => a[0] - b[0]);
+      const start = performance.now();
+      for (const [, v] of waiting) {
+        this.make(v);
+        if (performance.now() - start >= MAKE_MS) break;
       }
+    }
+    for (const v of g.villagers.list) {
+      const model = this.shown.get(v.id);
+      if (!model) continue;
       // a castle's garrison is large: those far off are not drawn until you come nearer
       const far = Math.hypot(v.x - p.x, v.z - p.z);
       model.group.visible = far < FIGURE_REACH;
@@ -3243,9 +3441,13 @@ const STRUCK_FADE = 4; // per second: 1 / the flash's length
 // forward to strike, heads lunge, jaws drop open to bite and tails lash. Each kind keeps its own
 // pace, sways while idle, lunges as it strikes and squashes when hit.
 export class Enemies {
-  constructor(scene, game) {
+  // batched: draw crowds of the smaller kinds in instanced batches (render/creature-batch.js). The
+  // bestiary turns it off, since it moves the creatures' meshes itself after update().
+  constructor(scene, game, _models = null, { batched = true } = {}) {
     this.scene = scene;
     this.game = game;
+    this.batched = batched;
+    this.batches = new Set(); // kinds that have a batch: emptied and filled again every frame
     // per kind: its own faint glow, exact unscaled topY (for sea boss submersion), body geometry, and parts
     const rigTopY = (rig) => {
       let maxY = 0;
@@ -3272,6 +3474,7 @@ export class Enemies {
     // instead of seven of each. Big, winged and titan creatures are seen moving from far off, so they
     // keep every part. One geometry per kind, shared by every creature of it.
     for (const [id, k] of Object.entries(this.kinds)) k.stands = !k.winged && !k.titan && (ENEMY_KINDS[id]?.size ?? 1) <= 2.5;
+    if (batched) this.warmMesh = warmCreatureProgram(scene, Object.values(this.kinds)[0].material);
     this.gusts = new Gusts(scene); // the wind their wings make
     // whatever they throw, in flight: unit cubes, stretched and coloured to suit each kind of shot
     this.shotGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -3286,7 +3489,7 @@ export class Enemies {
 
   add(e) {
     const kind = this.kinds[e.kind], group = new THREE.Group();
-    const entry = { group, parts: [], step: 0, struck: e.struck ?? 0, flash: 0, hurtMat: null };
+    const entry = { group, parts: [], step: 0, struck: e.struck ?? 0, flash: 0, hurtMat: null, kindId: e.kind };
     const mesh = (geometry) => {
       const m = new THREE.Mesh(geometry, kind.material);
       m.castShadow = true;
@@ -3305,7 +3508,25 @@ export class Enemies {
       }
       entry.parts.push({ mesh: m, kind: p.kind, phase: p.phase });
     }
-    if (kind.stands) {
+    if (kind.stands && this.batched) {
+      kind.farGeometry ??= mergeFigure(group); // the parts still stand at rest: nothing has posed them yet
+      // its own meshes are posed and picked as ever, but the kind's batch draws them
+      group.traverse((o) => {
+        if (!o.isMesh) return;
+        o.visible = false;
+        o.userData.batched = true; // the hover outline still traces it (render/hover-target.js)
+      });
+      entry.batched = true;
+      if (!kind.batch) {
+        const mat = flashMaterial(kind.material);
+        kind.batch = {
+          parts: [kind.body, ...kind.parts.map((p) => p.geometry)].map((g) => new Instances(this.scene, g, mat, true)),
+          far: new Instances(this.scene, kind.farGeometry, mat, true), // the merged stand-in, within the sun's shadow
+          farDim: new Instances(this.scene, kind.farGeometry, mat, false), // and past it
+        };
+        this.batches.add(kind);
+      }
+    } else if (kind.stands) {
       kind.farGeometry ??= mergeFigure(group); // the parts still stand at rest: nothing has posed them yet
       entry.far = new THREE.Mesh(kind.farGeometry, kind.material);
       entry.far.userData.farFigure = true;
@@ -3327,6 +3548,47 @@ export class Enemies {
     }
     v.far.castShadow = far < SHADOW_REACH;
     return distant;
+  }
+
+  // A batched creature: how far it is from the player, and whether that makes it a stand-in.
+  away(v, e) {
+    const p = this.game.player;
+    v.away = p ? Math.hypot(e.x - p.x, e.z - p.z) : 0;
+    return (v.distant = v.away > FAR_FIGURE);
+  }
+
+  // A batched creature's red flash: the same count of blows and the same fade as flashStruck, carried
+  // to the batch as a number instead of a red copy of the material.
+  fadeFlash(e, v, dt) {
+    if ((e.struck ?? 0) !== v.struck) {
+      v.struck = e.struck ?? 0;
+      v.flash = 1;
+    }
+    v.flash = Math.max(0, v.flash - dt * STRUCK_FADE);
+  }
+
+  // Copy every batched creature into its kind's batch: part by part near, its stand-in far.
+  fillBatches() {
+    for (const kind of this.batches) {
+      kind.batch.parts.forEach((b) => b.begin());
+      kind.batch.far.begin();
+      kind.batch.farDim.begin();
+    }
+    for (const [id, v] of this.shown) {
+      if (!v.batched) continue;
+      const batch = this.kinds[v.kindId].batch;
+      v.group.updateMatrixWorld(true);
+      if (v.distant) (v.away < SHADOW_REACH ? batch.far : batch.farDim).push(v.group.matrixWorld, v.flash);
+      else {
+        batch.parts[0].push(v.group.children[0].matrixWorld, v.flash);
+        for (let j = 0; j < v.parts.length; j++) batch.parts[j + 1].push(v.parts[j].mesh.matrixWorld, v.flash);
+      }
+    }
+    for (const kind of this.batches) {
+      kind.batch.parts.forEach((b) => b.end());
+      kind.batch.far.end();
+      kind.batch.farDim.end();
+    }
   }
 
   // The Unmade Titan (render/titan-rig.js) is posed whole by its own motion, not part by part: seated
@@ -3398,7 +3660,7 @@ export class Enemies {
       const stride = Math.sin(t * gait.pace) * v.step, idle = Math.sin(t * 1.8);
       // striking: 0 -> 1 -> 0 over a third of a second
       const strike = Math.sin(Math.min(1, (e.strike ?? 0) / 0.35) * Math.PI);
-      const distant = v.far ? this.standIn(v, e) : false;
+      const distant = v.batched ? this.away(v, e) : v.far ? this.standIn(v, e) : false;
       const wing = this.kinds[e.kind].winged ? flapWings(v, e, kind.size, dt, strike) : null;
       if (wing?.gust) {
         const reach = 3.2 * v.group.scale.x; // half the wingspan, in tiles
@@ -3434,7 +3696,8 @@ export class Enemies {
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);
       v.group.scale.set(s * wide, s * tall, s * wide);
-      this.flashStruck(e, v, dt);
+      if (v.batched) this.fadeFlash(e, v, dt);
+      else this.flashStruck(e, v, dt);
     }
     this.gusts.update(dt);
     for (const [id, v] of this.shown) {
@@ -3444,6 +3707,7 @@ export class Enemies {
         this.shown.delete(id);
       }
     }
+    this.fillBatches();
     // Shots in flight: a head piece and a trail behind it, by the look of its kind. Fire is a fat
     // tumbling ember with a long red tail, ice a pale shard, lightning a jagged white streak.
     let used = 0;

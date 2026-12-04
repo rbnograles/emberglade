@@ -17,7 +17,10 @@ export const OUTER_STEP = 32;
 export const OUTER_RADIUS = 1792;
 const SNAP = 32; // the mesh is built round a point on this grid, and again when the player has moved off it
 const ROWS = 6; // rows of samples taken each frame; 17 frames keeps the 97 x 97 rebuild below one snap
-const OUTER = { step: OUTER_STEP, radius: OUTER_RADIUS, snap: 128, rows: 2, drop: 2 }; // 113 x 113 over ~57 frames
+// ...and no more than this many milliseconds of them: where the world has not been worked out yet
+// (just after a jump or a fast travel) a sample costs far more, and six rows once took ~30 ms a frame
+const MS = 3;
+const OUTER = { step: OUTER_STEP, radius: OUTER_RADIUS, snap: 128, rows: 2, drop: 2, ms: 1.5 }; // 113 x 113 over ~57 frames
 const DROP = 0.25; // it lies a little under the real ground where the two meet
 
 const GROUND = Object.fromEntries(Object.entries(BIOMES).map(([k, b]) => [k, rgb(b.ground[0])]));
@@ -85,14 +88,15 @@ export function farNormals(pos, n, step = FAR_STEP) {
 
 export class FarLand {
   // built(cx, cz): is the chunk at that place built (and so drawn by the chunks themselves)?
-  // opts: { step, radius, snap, rows, drop } for a coarser ring (see OUTER and FarLand.outer).
-  constructor(scene, gen, built, { step = FAR_STEP, radius = FAR_RADIUS, snap = SNAP, rows = ROWS, drop = 0 } = {}) {
+  // opts: { step, radius, snap, rows, drop, ms } for a coarser ring (see OUTER and FarLand.outer).
+  constructor(scene, gen, built, { step = FAR_STEP, radius = FAR_RADIUS, snap = SNAP, rows = ROWS, drop = 0, ms = MS } = {}) {
     this.gen = gen;
     this.built = built;
     this.step = step;
     this.radius = radius;
     this.snap = snap;
     this.rows = rows;
+    this.ms = ms;
     this.drop = drop;
     this.n = Math.round((radius * 2) / step) + 1;
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), farMaterial());
@@ -109,32 +113,43 @@ export class FarLand {
   update(px, pz, version) {
     const { step, snap } = this;
     const sx = Math.round(px / snap) * snap, sz = Math.round(pz / snap) * snap;
+    // a jump (a fast travel, a teleport): the land on show and any being built belong somewhere else,
+    // so let both go rather than show the wrong land, or finish it, while the new is built
+    const far = (x, z) => Math.max(Math.abs(x - sx), Math.abs(z - sz)) > this.radius / 2;
+    if (this.work && far(this.work.sx, this.work.sz)) this.work = null;
+    if (this.cx !== null && far(this.cx, this.cz)) this.cx = this.cz = null;
     if (!this.work && (sx !== this.cx || sz !== this.cz)) {
       const n = this.n, x0 = sx - this.radius, z0 = sz - this.radius;
       const grid = () => new Float32Array(n * n * 3);
-      this.work = { sx, sz, x0, z0, row: 0, pos: grid(), col: grid(), info: grid(), tree: grid(), bedPos: grid(), bedCol: grid(), bedInfo: grid() };
+      this.work = { sx, sz, x0, z0, row: 0, i: 0, pos: grid(), col: grid(), info: grid(), tree: grid(), bedPos: grid(), bedCol: grid(), bedInfo: grid() };
     }
     const w = this.work;
     if (w) {
-      const n = this.n;
-      for (let r = 0; r < this.rows && w.row < n; r++, w.row++) {
-        for (let i = 0; i < n; i++) {
-          const x = w.x0 + i * step, z = w.z0 + w.row * step, s = farSample(this.gen, x, z), y = s.y, k = (w.row * n + i) * 3;
-          w.pos[k] = x;
-          w.pos[k + 1] = y - this.drop;
-          w.pos[k + 2] = z;
-          w.col.set(s.c, k);
-          w.info[k] = s.tree;
-          w.info[k + 1] = s.wet;
-          w.info[k + 2] = s.cold;
-          w.tree.set(s.treeCol, k);
-          w.bedPos[k] = x;
-          w.bedPos[k + 1] = s.bedY - this.drop;
-          w.bedPos[k + 2] = z;
-          w.bedCol.set(s.bedC, k);
-          w.bedInfo[k] = s.wet ? 0 : s.tree; // no trees and no water shimmer on the sea floor
-          w.bedInfo[k + 2] = s.cold;
+      const n = this.n, start = performance.now();
+      // up to `rows` rows' worth of samples, until `ms` has passed (a few samples, where a landmark or a
+      // town is first worked out, cost several ms each, so the clock is read after every one)
+      for (let done = 1; done <= this.rows * n && w.row < n; done++) {
+        const i = w.i;
+        const x = w.x0 + i * step, z = w.z0 + w.row * step, s = farSample(this.gen, x, z), y = s.y, k = (w.row * n + i) * 3;
+        w.pos[k] = x;
+        w.pos[k + 1] = y - this.drop;
+        w.pos[k + 2] = z;
+        w.col.set(s.c, k);
+        w.info[k] = s.tree;
+        w.info[k + 1] = s.wet;
+        w.info[k + 2] = s.cold;
+        w.tree.set(s.treeCol, k);
+        w.bedPos[k] = x;
+        w.bedPos[k + 1] = s.bedY - this.drop;
+        w.bedPos[k + 2] = z;
+        w.bedCol.set(s.bedC, k);
+        w.bedInfo[k] = s.wet ? 0 : s.tree; // no trees and no water shimmer on the sea floor
+        w.bedInfo[k + 2] = s.cold;
+        if (++w.i === n) {
+          w.i = 0;
+          w.row++;
         }
+        if (performance.now() - start >= this.ms) break;
       }
       if (w.row >= n) {
         // one index buffer, as big as a full cut-less grid, refilled in place when chunks come and go,

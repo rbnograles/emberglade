@@ -3,7 +3,7 @@ import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits, enhancementEffects } from './enhance.js';
 import { isQuestUnlocked, unlockRuleOf } from './unlocks.js';
 import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH, LEVELLED_KILL_SHARE, GREAT_KILL_XP } from './progress.js';
-import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS } from './actives.js';
+import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS, SOVEREIGN_HOVER } from './actives.js';
 // Passive Fear Aura: lower-level monsters stop spawning near a levelled player and flee; proud Uniques may defy it (fear.js)
 import { FearAura, FEAR_FLEE, wildSpawnLevel, scaleEnemyToLevel } from './fear.js';
 import { Guild, RANKS as GUILD_RANKS, rankIndex as guildRankIndex } from './guild.js';
@@ -47,6 +47,7 @@ import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
 import { FALL_MIN } from '../world/landforms.js';
 import { vineAt } from '../world/vines.js';
 import { OBJECTS, keepsLeftovers } from '../world/objects.js';
+import { NODE } from './skilltree.js';
 import { isTreasure, chestLoot, chestName } from '../world/chests.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { rangedOf, magicOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
@@ -2045,6 +2046,8 @@ export class Game {
     if (rockAt.water && this.inWater && rockAt.h - here.h >= FALL_MIN) return rockAt.h - here.h <= FALL_CLIMB && !this.blocked(x, z); // (not from a bridge above the water)
     // deep water is open at any depth; the bed pushes a diver up where it rises
     if (this.deepAt(x, z)) return !this.blocked(x, z);
+    // Wind walk: the body passes through trees, walls and houses (rock still stops it), and walks on air
+    if (this.actives?.buffMod?.('phase') > 0) return this.gen.tile(Math.floor(x), Math.floor(z)).h <= this.player.y + (this.inWater ? BANK_LIP : STEP_LIP);
     // from the water you can haul yourself out onto a low bank
     if (this.blocked(x, z)) return false;
     // the side or the high end of a staircase is a solid block; only its slope lets you on
@@ -2226,6 +2229,15 @@ export class Game {
     }
     if (this.actives?.blade?.air) return; // hanging in the sky, charging a sword art (Actives.tickBladeArt)
     if (this.actives?.meteor?.star) return; // risen into the sky, calling Starfall (Actives.tickMeteor)
+    if (this.actives?.rite?.hold) return; // lifted into the air by a rite (the Decree: Actives.tickRite)
+    // Sovereign form: the body floats a little over the ground the whole time; it glides, never walks
+    if (!this.soaring && !this.swimming && this.actives?.buffMod?.('hover') > 0) {
+      const under = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+      const floor = Math.max(this.standY(p.x, p.z), under.water && !this.aloft(under) ? this.waterAt(p.x, p.z) : -Infinity);
+      p.y += (floor + SOVEREIGN_HOVER - p.y) * Math.min(1, dt * 6);
+      p.vy = 0;
+      return;
+    }
     // Soaring flight: double-tap Space (press Jump again in the air) launches skyward with a takeoff crater.
     // While flying: holding Space climbs; double-tapping Space drops down fast for a dive-slam crater;
     // Holding Shift triggers a tiered Sonic Speed Boost (up to 60s on Mythic) with a sonic shockwave;
@@ -2441,6 +2453,11 @@ export class Game {
       const standing = p.y <= g + 1e-4 || p.vy === 0; // a jump starts from the ground or a slope, not from the end of a fall
       land();
       if (jump && standing && !this.swimming) p.vy = JUMP_SPEED * (1 + this.effectValue('jumpBoost'));
+    } else if (this.actives?.buffMod?.('airWalk') > 0 && !dive && !this.swimming) {
+      // Wind walk: the air holds the body up at the height it walks at; Space steps up, the dive key lets it down
+      if (pressed) p.vy = JUMP_SPEED * (1 + this.effectValue('jumpBoost'));
+      else p.vy = Math.max(0, p.vy - GRAVITY * dt);
+      this.gliding = false;
     } else {
       p.vy -= GRAVITY * dt;
       // a glider held in the hand (or Wind Glide / Soar outfit) turns a fall into a long, slow descent
@@ -2758,6 +2775,11 @@ export class Game {
    * @returns {boolean} True if the skill bar changed.
    */
   assignSkill(slot, id) {
+    const a = id && NODE[id]?.active;
+    if (a && (a.bow || a.kind === 'volley') && !this.inv.slots.some((s) => s && ITEMS[s.id]?.ranged)) {
+      this.toast(`${NODE[id].name} needs a bow or crossbow in the pack`);
+      return false;
+    }
     if (!this.progress.assign(slot, id)) return false;
     this.emit('progress');
     this.emit('skillbar', { action: 'assign', slot, id });
@@ -7309,6 +7331,23 @@ export class Game {
     return true;
   }
 
+  // Fire over the ground round (x, z): what grows there (trees, bushes, crops left wild) burns away, to
+  // grow back in time, and the buildings in reach catch light (damageNonPlayerStructures). The view
+  // draws flames on each tile that burned ('scorch').
+  scorch(x, z, r) {
+    const burned = [];
+    for (let tz = Math.floor(z - r); tz <= Math.floor(z + r); tz++) {
+      for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
+        if (Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > r) continue;
+        const obj = this.world.get(tx, tz);
+        if (!crushable(obj) || this.sparedGround?.(tx, tz)) continue;
+        if (this.crush(tx, tz)) burned.push({ x: tx + 0.5, y: this.topAt(tx + 0.5, tz + 0.5), z: tz + 0.5, tree: !!obj.t.startsWith('tree_') || heightOf(obj.t) > 2 });
+      }
+    }
+    if (burned.length) this.emit('scorch', { x, z, r, burned });
+    return burned.length;
+  }
+
   // The rock between two heights of a tile taken away all at once, as a pick would but with nothing
   // kept. Never into bedrock, and never below the waterline beside water, unless `flood`: then the
   // shore goes and the water beside it pours in, as when the player digs there (a giant's work).
@@ -7784,6 +7823,38 @@ export class Game {
    * @param {{ shatterAt?: number|null }} [opts={}] - Optional 0.5-day respawn timestamp for leap takeoffs.
    * @returns {number} Count of carved tiles.
    */
+  /**
+   * Splits the ground along a strip, from `from` to `to` tiles out from (x, z) along (ux, uz) and `half`
+   * either side: everything over `floorY` goes (a mountain is cleaved in two), shallower toward the lips,
+   * at most `depth` deep in one tile. With `shatterAt` the ground comes back then (restoreShatteredGround).
+   * Heaven cleave's gorge. Returns the count of tiles cut.
+   */
+  cleaveGround(x, z, ux, uz, from, to, half, depth, { floorY = this.player.y - 6, shatterAt = null } = {}) {
+    const ax = x + ux * from, az = z + uz * from, bx = x + ux * to, bz = z + uz * to;
+    let cut = 0;
+    for (let tz = Math.floor(Math.min(az, bz) - half - 1); tz <= Math.floor(Math.max(az, bz) + half + 1); tz++) {
+      for (let tx = Math.floor(Math.min(ax, bx) - half - 1); tx <= Math.floor(Math.max(ax, bx) + half + 1); tx++) {
+        const ox = tx + 0.5 - x, oz = tz + 0.5 - z, along = ox * ux + oz * uz, side = Math.abs(ox * -uz + oz * ux);
+        if (along < from || along > to || side > half) continue;
+        this.crush(tx, tz);
+        if (this.sparedGround(tx, tz) || this.gen.dungeonAt?.(tx, tz)) continue;
+        const here = this.gen.tile(tx, tz), top = Math.max(here.h, ...surfaces(here)), k = 1 - side / half;
+        const lo = Math.round(Math.max(top - depth, floorY + (1 - k) * 4) / BLOCK) * BLOCK, hi = Math.round((top + 3) / BLOCK) * BLOCK;
+        if (lo >= top) continue;
+        const key = `${tx},${tz}`;
+        const prev = shatterAt != null && !this.shatteredGround.has(key) ? (this.gen.ground.has(key) ? { ...this.gen.ground.get(key) } : null) : null;
+        if (!this.cutGround(tx, tz, lo, hi)) continue;
+        cut++;
+        if (shatterAt != null) {
+          const existing = this.shatteredGround.get(key);
+          this.shatteredGround.set(key, { at: shatterAt, prev: existing ? existing.prev : prev });
+        }
+      }
+    }
+    for (let d = from; d <= to; d += 2) this.damageNonPlayerStructures(x + ux * d, z + uz * d, half + 1, 12);
+    return cut;
+  }
+
   carveCrater(x, z, radius = 5, maxDepth = 1.6, { shatterAt = null } = {}) {
     this.damageNonPlayerStructures(x, z, radius, Math.max(4, maxDepth * 4));
     const dented = this.carveBowl(x, z, radius, maxDepth, { crushAll: true, shatterAt });

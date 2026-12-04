@@ -4,7 +4,7 @@
 // ward lasts. Everything here only reads the game (game.actives) and its events.
 import * as THREE from 'three';
 import { NODE, branchOf, atRank } from '../game/skilltree.js';
-import { METEOR_FALL, METEOR_RELEASE, STAR_FALL, BLADE_BAT, batFlight } from '../game/actives.js';
+import { METEOR_FALL, METEOR_RELEASE, STAR_FALL, BLADE_BAT, batFlight, DECREE_RISE, CLEAVE_RAISE, CLEAVE_STRIKE, CLEAVE_WAVE, NOVA_CIRCLE, JUDGMENT_FALL } from '../game/actives.js';
 import { hitBodyOf } from '../game/game.js';
 import { Sparks } from './effects.js';
 import { fxTexture, SHEETS, SPRITE_NAMES } from './fx-sprites.js';
@@ -14,16 +14,16 @@ import { weaponClassOf } from '../game/weapons.js';
 
 const LOOKS = {
   fire: 0xff6a1a, meteor: 0xff5a1a, meteor_call: 0xff5a1a, frost: 0x9fe0ff, still: 0xd8d0ff, arrows: 0xf0dca8, arrow: 0xfff0c0,
-  stars: 0xffd23a, phoenix: 0xffa040, lightning: 0xbfe4ff, thunder: 0x6ecbff, decree: 0xf6c8ff,
+  stars: 0xffd23a, phoenix: 0xffa040, lightning: 0xbfe4ff, thunder: 0x6ecbff, decree: 0x9b4dff,
   arcane: 0xb37aff, void: 0x9b4dff, wail: 0x6ee7ff, solar: 0xffb833,
   haki: 0xd92b4b, haki_obs: 0x52e3ff, crush: 0x7c4dff, quake: 0xc9a06a, blizzard: 0xcfefff, giantbane: 0xffc24a,
   space: 0x8a5cff, blackhole: 0xffae42, nature: 0x66c978,
   s_slash: 0xf2c94c, hero_descent: 0xffb347, flash_step: 0xff4d6d, dim_cleave: 0xb83aff, divine: 0xff2d3a,
-  ss_nova: 0xff7a3a, sss_judgment: 0xff3a6a, astral: 0x8ab8ff, hunt: 0xe0a040,
+  ss_nova: 0xff5a10, sss_judgment: 0xffa424, astral: 0x8ab8ff, hunt: 0xe0a040,
 };
 const AURAS = {
   iron_skin: 0xb8c4d0, wind_walk: 0x8fe8ff, unbreakable: 0xffffff, expose_weakness: 0xc890ff, slayers_oath: 0xff5a3a,
-  avatar: 0xffd24a, rally: 0x8be06a, bulwark: 0x7fb8ff, phoenix_heart: 0xff9a3a, ex_form: 0xf4d8ff,
+  avatar: 0xffd24a, rally: 0x8be06a, bulwark: 0x7fb8ff, phoenix_heart: 0xff9a3a, ex_form: 0xa45cff,
   armament_haki: 0x9b2c5e, observation_haki: 0x52e3ff,
   quest_hearthfire_aura: 0xff9a3a, quest_arcane_overdrive: 0xb37aff, quest_vanguard_warcry: 0xff5a3a,
 };
@@ -117,6 +117,14 @@ const starBladeGeometry = new THREE.BoxGeometry(0.95, 0.12, 0.22);
 const sonicArcGeometry = new THREE.RingGeometry(0.55, 0.92, 24, 1, -Math.PI * 0.35, Math.PI * 0.7);
 const FWD = new THREE.Vector3(0, 0, 1);
 const BOLT_DIR = new THREE.Vector3();
+// an arrow as it is seen, pointing along +z: a wooden shaft, a steel head, two crossed vanes of fletching
+const arrowShaftGeometry = new THREE.BoxGeometry(0.05, 0.05, 1.0);
+const arrowHeadGeometry = new THREE.ConeGeometry(0.075, 0.24, 4).rotateX(Math.PI / 2).translate(0, 0, 0.6);
+const arrowFletchGeometry = new THREE.BoxGeometry(0.012, 0.15, 0.24).translate(0, 0, -0.38);
+// the colour an arrow's edge (its tip) carries into its light
+const EDGE_HEX = { ember: 0xff6a1a, frost: 0x9fe0ff, venom: 0x7be04a };
+// Frost nova's shards: a tall, sharp crystal standing on its foot
+const iceShardGeometry = new THREE.OctahedronGeometry(1, 0).scale(0.32, 1.25, 0.32).translate(0, 1.0, 0);
 const glow = (hex, opacity = 0.85) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, fog: false });
 // shapes for the bigger effects, each made once
 const flatGeometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); // a unit square on the ground, centred
@@ -153,15 +161,25 @@ const ARTS = {
   whirlwind: { edge: 0xd9624a, core: 0xfff4ea, accent: 0xc8ccd6 },
   ground_slam: { edge: 0xff8a3a, core: 0xffe6c0, accent: 0x9a7a58 },
   titan_breaker: { edge: 0xff5a2a, core: 0xfff0c8, accent: 0xffb347 },
-  s_slash: { edge: 0xf2c94c, core: 0xfffbe8, accent: 0xff9a3a, dark: 0x3a2604 },
+  // Heaven cleave: orange and yellow round a white-gold core
+  s_slash: { edge: 0xffa424, core: 0xfff6d8, accent: 0xffe066, dark: 0x4a2400, flame: 0xff7a1a },
   volley: { edge: 0xf0dca8, core: 0xffffff, accent: 0xc9a24a },
   arrows: { edge: 0xf0dca8, core: 0xffffff, accent: 0xc9a24a },
   arrow: { edge: 0xfff0c0, core: 0xffffff, accent: 0xc9a24a },
   iron_skin: { edge: 0xb8c4d0, core: 0xffffff, accent: 0x7a8694 },
   bulwark: { edge: 0x7fb8ff, core: 0xeef6ff, accent: 0x4a7ad0 },
   unbreakable: { edge: 0xffe08a, core: 0xffffff, accent: 0xfff2c0 },
-  ex_form: { edge: 0xf4d8ff, core: 0xffffff, accent: 0xffe08a },
-  frost: { edge: 0x9fe0ff, core: 0xffffff, accent: 0x5cd6ff },
+  // Sovereign form and the Decree: a transcendental violet, pale lilac light and a near-black Will
+  ex_form: { edge: 0xa45cff, core: 0xf6ecff, accent: 0xd8b4ff, dark: 0x1a0630 },
+  decree: { edge: 0x9b4dff, core: 0xf3e6ff, accent: 0xd6a8ff, dark: 0x14041e, bolt: 0x8a2cff, boltCore: 0xf0dcff },
+  frost: { edge: 0x9fe0ff, core: 0xffffff, accent: 0x5cd6ff, dark: 0x0e3a52, ice: 0xd8f6ff },
+  // Blossom sword spin: cherry-blossom pinks round a steel-white edge
+  blossom: { edge: 0xff8fb8, core: 0xfff4f8, accent: 0xffc2d8, steel: 0xe8eef6, dark: 0x8a2a50 },
+  // Ground slam: hot cracks in the broken ground under a gold-white blow, and the earth thrown up
+  slam: { edge: 0xff8a3a, core: 0xfff0d0, accent: 0xffc860, dark: 0x3a2414, earth: 0x8a6a4a },
+  wind: { edge: 0x8fe8ff, core: 0xf2ffff, accent: 0x5ab0d9 },
+  iron: { edge: 0xb8c4d0, core: 0xffffff, accent: 0x7a8694 },
+  fire: { edge: 0xff6a1a, core: 0xfff0c0, accent: 0xffb030, dark: 0x2a0c04 },
   hunters_mark: { edge: 0xff3a2a, core: 0xffe0d0, accent: 0xc9a24a },
   expose_weakness: { edge: 0xc890ff, core: 0xffffff, accent: 0x7a3ad0 },
   slayers_oath: { edge: 0xff3a2a, core: 0xffd8c0, accent: 0x8a0a14 },
@@ -173,9 +191,11 @@ const ARTS = {
   meteor_cast: { edge: 0xa64dff, core: 0xf3e6ff, accent: 0xc98bff, gold: 0xe6c2ff, dark: 0x1c0a33, rock: 0x3a1f5c, ember: 0x5a1aa0, smoke: 0x3a2e4a },
   meteor_fall: { edge: 0x38c8ff, core: 0xe6fbff, accent: 0x7fe6ff, gold: 0xbff4ff, dark: 0x0a2233, rock: 0x1f3c52, ember: 0x0a5a8a, smoke: 0x2a3a46 },
   meteor_call: { edge: 0x38c8ff, core: 0xe6fbff, accent: 0x9fe8ff, gold: 0xbff4ff, dark: 0x0a2233, rock: 0x1f3c52, ember: 0x0a5a8a, smoke: 0x2a3a46 },
-  ss_nova: { edge: 0xff7a3a, core: 0xfff0d0, accent: 0xd92b2b },
+  // Cataclysmic nova: molten lava, white-yellow at its heart, under a crust of black rock
+  ss_nova: { edge: 0xff5a10, core: 0xfff2b0, accent: 0xffb020, dark: 0x1a0805, crust: 0x2a1410, ember: 0x9a1c00 },
   astral: { edge: 0x8ab8ff, core: 0xffffff, accent: 0xc8a0ff },
-  sss_judgment: { edge: 0xff3a6a, core: 0xfff0f4, accent: 0xffd24a },
+  // Celestial judgment: a heroic orange, gold and white
+  sss_judgment: { edge: 0xffa424, core: 0xffffff, accent: 0xffe27a, dark: 0x6a3a00, steel: 0xfff8ea },
   haki_obs: { edge: 0x52e3ff, core: 0xeaffff, accent: 0x2a8ab0 },
   armament_haki: { edge: 0x9b2c5e, core: 0xffb0d8, accent: 0x6a2aff, dark: 0x0a0408 },
   flash_step: { edge: 0xff4d6d, core: 0xffffff, accent: 0xffc0cc },
@@ -205,12 +225,32 @@ const ARROW_DROP = new THREE.Vector3(-2.5, 14, -1.2);
 const ARROW_DIR = ARROW_DROP.clone().negate().normalize();
 const ARROW_FALL = 0.32;
 // Meteor Call's tail: back up the line each meteor falls along (as Starfall's star, from 6, 22, 2.5 over)
-const METEOR_CALL_BACK = new THREE.Vector3(6, 22, 2.5).normalize().multiplyScalar(4.5), METEOR_CALL_TAIL = new THREE.Vector3();
+const METEOR_CALL_BACK = new THREE.Vector3(6, 22, 2.5).normalize().multiplyScalar(4.5);
 // where a cast meteor comes out of the sky: as far off to one side as it is high, on a long diagonal like its
 // skill art, so the camera near the caster sees it sweep across the sky with its tail out behind it rather
 // than coming at them head-on with the tail hidden behind it
 const meteorSource = (x, y, z, ux, uz, sky) => [x + (ux * 0.15 - uz * 0.95) * sky, y + sky, z + (uz * 0.15 + ux * 0.95) * sky];
 const METEOR_HEAD = new THREE.Vector3(), METEOR_BACK = new THREE.Vector3(), METEOR_TAIL = new THREE.Vector3(); // a cast meteor's flight
+const METEOR_CALL_DIR = METEOR_CALL_BACK.clone().normalize();
+// a great meteor's slow fall comes in along this, from high and off to one side (see the zone loop)
+const METEOR_SLOW_DIR = new THREE.Vector3(0.45, 1, 0.2).normalize();
+// a comet's tail: a cone with its wide end at +z and its point at -z, so stretch() lays it from the
+// tail's end to the head, widest at the head. Its rim is ragged like a flame's, more so further back,
+// and layComet turns each layer about its length so the tongues of it churn as it falls.
+const cometTailGeometry = (() => {
+  const g = new THREE.ConeGeometry(0.5, 1, 18, 12, true).rotateX(-Math.PI / 2), pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), a = Math.atan2(y, x), back = 0.5 - z;
+    const f = 1 + back * (0.45 * Math.sin(a * 3 + z * 11) + 0.3 * Math.sin(a * 7 - z * 23));
+    pos.setXYZ(i, x * f, y * f, z);
+  }
+  return g;
+})();
+// each tail layer, from a faint smoky sheath to a white-hot line: [share of the length, width, flicker]
+const COMET_LAYERS = [[1, 2.6, 23], [0.8, 2.1, 31], [0.6, 1.4, 37], [0.45, 0.6, 43]];
+const COMET_END = new THREE.Vector3();
+// a fiery palette, for the great meteors no skill called
+const FIRE_COMET = { edge: 0xff7a2a, gold: 0xffd24a, core: 0xfff4d0, ember: 0x8a2a08 };
 const dimGeometry = new THREE.PlaneGeometry(2, 2);
 const ZAP_MATS = new Map(); // lightning beam materials, one per colour, shared by every bolt
 // one ray of a starburst: a long thin spike from the centre out along +Y, in the XY plane
@@ -220,21 +260,6 @@ const flareDiscGeometry = new THREE.CircleGeometry(1, 28);
 const additive = (hex, opacity) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
 const crescentGeometry = new THREE.RingGeometry(0.62, 1, 32, 1, -Math.PI * 0.42, Math.PI * 0.84);
 const sheetGeometry = new THREE.BoxGeometry(1, 1, 1);
-// voxels merged into one geometry: cells are [x, y] on a grid of s-sized cubes, centred on the origin
-const voxelGeometry = (cells, s) => {
-  const pos = [], nor = [];
-  for (const [x, y] of cells) {
-    const b = new THREE.BoxGeometry(s, s, s).toNonIndexed();
-    b.translate(x * s, y * s, 0);
-    pos.push(...b.attributes.position.array);
-    nor.push(...b.attributes.normal.array);
-    b.dispose();
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  return g;
-};
 // Starfall's bubble outline, and the spiral ribbon that winds round the hero (2.5 turns, wide at the feet)
 const STAR_BUBBLE_RING = new THREE.RingGeometry(2.56, 2.64, 96), STAR_BUBBLE_GLOW = new THREE.RingGeometry(2.4, 2.85, 96);
 const STAR_HELIX = new THREE.CatmullRomCurve3(Array.from({ length: 61 }, (_, i) => {
@@ -268,13 +293,60 @@ const STAR_ISLAND = (() => {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return g;
 })();
-// Starfall's star, as pixel art: a five-point star nine voxels across, gold, with a white-hot heart
-const STAR_ROWS = ['....#....', '....#....', '...###...', '#########', '.#######.', '..#####..', '..##.##..', '.##...##.', '.#.....#.'];
-const STAR_HEART = new Set(['2,4', '3,3', '3,4', '3,5', '4,3', '4,4', '4,5', '5,4']);
-const starCells = (heart) => STAR_ROWS.flatMap((row, r) => [...row].flatMap((c, col) => (c === '#' && STAR_HEART.has(`${r},${col}`) === heart ? [[col - 4, 4 - r]] : [])));
-const starGoldGeometry = voxelGeometry(starCells(false), 0.13), starHeartGeometry = voxelGeometry(starCells(true), 0.13);
+// Starfall's star, as voxel art: a fat five-point star fifteen voxels across, up to seven deep at the heart and
+// one at the tips, white-hot inside and shading out through pale gold and gold to an amber rim. Only the
+// faces that show are built, and the colours and shading ride on vertex colours, so a star is one mesh
+// and one draw, and it glows the same by day and by night.
+const STAR_SHADES = [[0.2, 0xfffdf2], [0.42, 0xfff1a0], [0.7, 0xffd23a], [Infinity, 0xffa620]];
+// the light baked onto each face of the star (it glows by itself, so the sun and night do not shade it)
+const STAR_FACE_LIGHT = [0.82, 0.82, 0.92, 0.7, 1, 1];
+const starVoxelGeometry = (() => {
+  const N = 7, R = 8, CY = -0.6, s = 0.08, cells = new Map(), key = (x, y, z) => `${x},${y},${z}`;
+  const poly = Array.from({ length: 10 }, (_, i) => {
+    const a = Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? R * 0.47 : R;
+    return [Math.cos(a) * rr, CY + Math.sin(a) * rr];
+  });
+  const inside = (px, py) => {
+    let c = false;
+    for (let i = 0, j = 9; i < 10; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  for (let x = -N; x <= N; x++) for (let y = -N; y <= N; y++) {
+    if (!inside(x, y)) continue;
+    const d = Math.hypot(x, y - CY) / R, depth = Math.max(0, Math.round((1 - d) * 3.4));
+    for (let z = -depth; z <= depth; z++) cells.set(key(x, y, z), { x, y, z, d });
+  }
+  // each face: its normal, then two axes across it with u x v = n, so the quad winds outward
+  const FACES = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+    [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
+  const pos = [], nor = [], col = [], c = new THREE.Color(), rim = new THREE.Color(0xe07210);
+  for (const { x, y, z, d } of cells.values()) {
+    const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oy]) => !cells.has(key(x + ox, y + oy, 0)));
+    c.setHex(STAR_SHADES.find(([lim]) => d < lim)[1]);
+    if (edge && d > 0.3) c.lerp(rim, 0.6);
+    FACES.forEach(([n, u, v], face) => {
+      if (cells.has(key(x + n[0], y + n[1], z + n[2]))) return;
+      const lit = STAR_FACE_LIGHT[face];
+      const corner = (a, b) => [0, 1, 2].map((i) => ([x, y, z][i] + 0.5 * n[i] + a * 0.5 * u[i] + b * 0.5 * v[i]) * s);
+      const q = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        pos.push(...q[i]);
+        nor.push(...n);
+        col.push(c.r * lit, c.g * lit, c.b * lit);
+      }
+    });
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+})();
 // where a star comes out of the sky, over the point it lands on
-const STAR_DROP = new THREE.Vector3(5, 26, 2), STAR_BACK = STAR_DROP.clone().normalize(), STAR_TAIL = new THREE.Vector3();
+const STAR_DROP = new THREE.Vector3(5, 26, 2), STAR_BACK = STAR_DROP.clone().normalize();
 const easeOutBack = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
 
 export class SkillFx {
@@ -589,13 +661,12 @@ export class SkillFx {
       const L = zone.art ? meteorArt(zone.art) : null; // a skill's meteor wears the skill's colours
       m.rock = keep(this.mesh(rockGeometry, L ? stoneOf(L.rock, L.ember) : stoneOf(0x4a3428, 0x8a2a08)));
       m.rock.scale.setScalar(zone.cast ? Math.max(1.9, zone.r / 1.7) : Math.max(0.6, zone.r / 3.2));
-      if (zone.cast) {
-        // called by a cast: a burning tail behind it the whole way down from the sky
-        const T = L ?? ARTS.meteor_cast;
-        m.trail = keep(this.mesh(sheetGeometry, glow(T.edge, 0.55)));
-        m.trailIn = keep(this.mesh(sheetGeometry, glow(T.gold, 0.75)));
-        m.trailCore = keep(this.mesh(sheetGeometry, additive(T.core, 0.9)));
-      }
+      // a comet's tail behind it the whole way down: in the skill's colours when a cast called it, in fire if not
+      m.cometL = zone.cast ? (L ?? ARTS.meteor_cast) : (L ?? FIRE_COMET);
+      m.cometMats = this.cometMats(m.cometL);
+      m.comet = this.cometParts(m.cometMats, false);
+      m.meshes.push(...m.comet);
+      m.materials.push(...m.cometMats.list);
       m.halo = keep(this.mesh(puffGeometry, glow(L ? L.edge : 0xff7a2a, L ? 0.2 : 0.35)));
       m.countdown = keep(this.mesh(ringGeometry, glow(L ? L.gold : 0xffd24a, 0.85)));
       m.shadow = keep(this.mesh(discGeometry, markOf(0x140c07, 0)));
@@ -604,25 +675,28 @@ export class SkillFx {
       // like Starfall, smaller and in fire: each meteor streaks down with a burning tail
       m.falling = new Map();
       m.stone = stoneOf(ARTS.meteor_call.rock, ARTS.meteor_call.ember);
-      m.tailMat = glow(ARTS.meteor_call.edge, 0.6);
-      m.tailCore = additive(ARTS.meteor_call.core, 0.8);
-      m.materials.push(m.stone, m.tailMat, m.tailCore);
+      m.cometMats = this.cometMats(ARTS.meteor_call);
+      m.materials.push(m.stone, ...m.cometMats.list);
     } else if (zone.shower) {
       // Starfall's shower: gold voxel stars streak down out of a turning sigil in the sky over the circle,
       // the ones that strike and as many again that only light the ground
       const L = ARTS.stars;
       m.falling = new Map();
       m.extra = [];
-      m.starGold = stoneOf(L.edge, 0x8a5a00);
-      m.starHeart = glow(L.core, 1);
-      m.starHalo = additive(L.edge, 0.55);
-      m.tailMat = glow(L.edge, 0.55);
-      m.tailCore = additive(L.core, 0.85);
-      m.materials.push(m.starGold, m.starHeart, m.starHalo, m.tailMat, m.tailCore);
+      m.starGold = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true });
+      m.starHalo = glow(L.edge, 0.28);
+      m.cometMats = this.cometMats({ edge: L.edge, gold: L.gold, ember: 0xff7a1a });
+      m.materials.push(m.starGold, m.starHalo, ...m.cometMats.list);
+      // the runic circles: one turning in the sky the stars pour out of, and a great one on the ground
+      // under the whole shower, its inner ring of runes turning the other way
       m.sigil = this.runeCircle({ edge: L.edge, accent: L.gold });
-      this.scene.add(m.sigil.group);
-      m.meshes.push(m.sigil.group);
-      m.materials.push(...m.sigil.mats);
+      m.seal = this.runeCircle({ edge: L.edge, accent: L.gold });
+      m.sealIn = this.runeCircle({ edge: L.gold, accent: L.accent });
+      for (const c of [m.sigil, m.seal, m.sealIn]) {
+        this.scene.add(c.group);
+        m.meshes.push(c.group);
+        m.materials.push(...c.mats);
+      }
     } else if (zone.look === 'blackhole') {
       // Pic 2 Gargantua-style Black Hole: pitch-black event horizon, luminous cream-white photon ring,
       // wide tilted golden-amber & cream equatorial accretion disk, crimson-magenta outer nebula flare,
@@ -690,14 +764,16 @@ export class SkillFx {
     } else if (zone.look === 'thunder') {
       this.attachThunderCloud(m, zone);
     } else if (zone.look === 'arrows') {
-      // Hail of arrows: arrows seen falling slantwise into the circle and sticking in the ground
-      const shaft = glow(ARTS.arrows.edge, 0.95);
-      m.materials.push(shaft);
-      m.arrows = Array.from({ length: 14 }, () => {
-        const mesh = this.mesh(dartGeometry, shaft);
-        mesh.scale.set(1.5, 1.5, 1.4);
+      // Hail of arrows: real arrows seen falling slantwise into the circle and sticking in the ground,
+      // more of them the wider the circle
+      const mats = this.arrowMats(null);
+      m.materials.push(...Object.values(mats));
+      m.arrows = Array.from({ length: Math.round(10 + zone.r * 4) }, () => {
+        const mesh = this.arrowModel(mats);
+        mesh.scale.setScalar(1.6);
         mesh.quaternion.setFromUnitVectors(FWD, ARROW_DIR);
         mesh.visible = false;
+        this.scene.add(mesh);
         m.meshes.push(mesh);
         return { mesh, t: 0, end: -1, landed: false, from: new THREE.Vector3(), to: new THREE.Vector3() };
       });
@@ -907,6 +983,7 @@ export class SkillFx {
     // the skills' own: a star or a judgment from the sky onto one body, a pull collapsing inward, Flash Step's cuts
     if (d.strike && d.look === 'stars') return void this.fallingStar(d, ARTS.stars);
     if (d.strike && d.look === 'sss_judgment') return void this.judgmentStrike(d, ARTS.sss_judgment);
+    if (d.look === 'sss_judgment') return void this.judgmentPulse(d, ARTS.sss_judgment);
     if (d.pull && (d.look === 'space' || d.look === 'crush')) return void this.implode({ ...d, r }, ARTS[d.look]);
     if (d.look === 'flash_step') return void this.flashStepCuts(d, ARTS.flash_step);
     if (d.look === 'thunder') {
@@ -1871,6 +1948,17 @@ export class SkillFx {
     return ol > 0.8 && ol < 5 && (ox * cx + oz * cz) / (ol * cl) > 0.8;
   }
 
+  // Whether (x, z) stands between the camera and the hero, or close by the camera, where anything tall
+  // would fill the screen, however far the camera has pulled back.
+  screensView(x, z, pad = 2) {
+    const cam = this.camera, p = this.game.player;
+    if (!cam) return false;
+    if (Math.hypot(x - cam.position.x, z - cam.position.z) < 7) return true;
+    const vx = cam.position.x - p.x, vz = cam.position.z - p.z, len2 = vx * vx + vz * vz || 1;
+    const k = Math.max(0, Math.min(1.3, ((x - p.x) * vx + (z - p.z) * vz) / len2));
+    return k > 0.1 && Math.hypot(x - p.x - vx * k, z - p.z - vz * k) < pad + Math.sqrt(len2) * 0.15 * k;
+  }
+
   // A blink of light, flat to the screen: a soft glow in `hex` round a small white core.
   flash(x, y, z, hex, size = 1.5, life = 0.3) {
     const group = new THREE.Group(), haloMat = glow(hex, 0.55), coreMat = additive(0xffffff, 0.95);
@@ -2372,6 +2460,9 @@ export class SkillFx {
       case 'strike': return true; // drawn where the blow lands (the 'skillstrike' event)
       case 'flash_step': this.flash(d.fx ?? p.x, (d.fy ?? p.y ?? 0) + 1.1, d.fz ?? p.z, L.edge, 1.6, 0.3); return true; // where it left; the path and the cuts follow
       case 'burst': return this.novaFx(d, L);
+      case 'decree': case 'heaven_cleave': case 'nova': case 'judgment': case 'slam': return true; // drawn by beat (the 'rite' events)
+      case 'arrow_shot': return true; // drawn as it is loosed (the 'pierceshot' event)
+      case 'stillworld': return true; // drawn where it struck (the 'skillstruck' event)
       case 'buff': case 'ward': return this.buffFx(d, L);
       default: return false;
     }
@@ -2618,6 +2709,7 @@ export class SkillFx {
   novaFx(d, L) {
     const p = this.game.player, y = p.y ?? this.y(p.x, p.z), r = d.r || 4;
     switch (d.look) {
+      case 'blossom': this.blossomSpin(p.x, y, p.z, r, L); return true;
       case 'whirlwind': this.whirlwind(p.x, y, p.z, r, L); return true;
       case 'ground_slam': this.groundSlam(p.x, y, p.z, r, L); return true;
       case 'frost': this.frostNova(p.x, y, p.z, r, L); return true;
@@ -3004,10 +3096,71 @@ export class SkillFx {
     }
   }
 
+  // ---- comets: every meteor and falling star. A white-hot head in a soft glow, a tail that widens from
+  // it and cools from white through gold to the palette's flame and out to a smoky ember sheath, and voxel
+  // shards and embers shed along it (taught from the user's comet references). ----
+
+  // The materials one palette's comets share; `list` holds them all, for disposal.
+  cometMats(L) {
+    const mats = {
+      smoke: glow(L.ember ?? L.accent ?? L.edge, 0.2), flame: glow(L.edge, 0.5), inner: glow(L.gold ?? L.accent ?? L.edge, 0.7),
+      core: additive(0xffffff, 0.9), halo: glow(L.edge, 0.3), head: additive(0xffffff, 1),
+    };
+    mats.list = [mats.smoke, mats.flame, mats.inner, mats.core, mats.halo, mats.head];
+    return mats;
+  }
+
+  // One comet's meshes, added to the scene: four tail cones (see COMET_LAYERS) and, with `head`, a glow
+  // and a white core round the head. Their order is the one layComet expects.
+  cometParts(mats, head = true) {
+    const parts = [mats.smoke, mats.flame, mats.inner, mats.core].map((mt, i) => {
+      const part = this.mesh(cometTailGeometry, mt);
+      part.renderOrder = 6 + i;
+      return part;
+    });
+    if (head) for (const [mt, order] of [[mats.halo, 10], [mats.head, 11]]) {
+      const part = this.mesh(puffGeometry, mt);
+      part.renderOrder = order;
+      parts.push(part);
+    }
+    return parts;
+  }
+
+  // Lay a comet with its head at `at` and its tail `len` long, back along the unit vector `back`. size:
+  // the head's radius. t runs the flicker: each layer breathes a little, out of step with the others.
+  layComet(parts, at, back, len, size, t) {
+    COMET_LAYERS.forEach(([share, width, f], i) => {
+      COMET_END.copy(at).addScaledVector(back, len * share);
+      this.stretch(parts[i], COMET_END, at);
+      parts[i].scale.x = parts[i].scale.y = size * width * (1 + 0.1 * Math.sin(t * f * 0.1 + i));
+      parts[i].rotateZ(t * f * 0.02 + i * 1.7);
+    });
+    if (parts[4]) {
+      parts[4].position.copy(at);
+      parts[4].scale.setScalar(size * 1.4 * (1 + 0.08 * Math.sin(t * 1.7)));
+      parts[5].position.copy(at);
+      parts[5].scale.setScalar(size * 0.75);
+    }
+  }
+
+  // What a comet sheds each frame: voxel shards in its colours, hot near the head and cooling toward the
+  // tail's end, flung wider the further back they come off, and spinning away behind it.
+  shedComet(L, at, back, len, size, dt) {
+    const s = this.sparks, shades = [L.core ?? 0xffffff, L.gold ?? L.accent ?? L.edge, L.edge, L.ember ?? L.accent ?? L.edge];
+    for (let n = Math.floor(dt * 90 * Math.min(2.5, 0.6 + size) + Math.random()); n > 0; n--) {
+      const t = Math.random() ** 1.4 * len * 0.85, share = t / Math.max(0.01, len), spread = size * (0.5 + 2.2 * share);
+      const shade = shades[Math.min(3, Math.floor(share * 3.2 + Math.random() * 0.8))];
+      s.one('square', at.x + back.x * t + (Math.random() - 0.5) * spread, at.y + back.y * t + (Math.random() - 0.5) * spread, at.z + back.z * t + (Math.random() - 0.5) * spread, shade, {
+        vx: back.x * 4 + (Math.random() - 0.5) * 2.5, vy: back.y * 4 + (Math.random() - 0.5) * 2.5, vz: back.z * 4 + (Math.random() - 0.5) * 2.5,
+        life: 0.3 + Math.random() * 0.45, size: size * (0.12 + Math.random() * 0.3), spin: (Math.random() - 0.5) * 9,
+      });
+    }
+  }
+
   // A cast meteor's flight: out of the sky beyond where it lands, faster and faster, a long flaming tail
   // behind it (wide flame, gold inside, a white-hot line), fire and smoke shed along it, and a ring and
   // its shadow on the ground closing on the spot.
-  meteorFlight(zone, m, y) {
+  meteorFlight(zone, m, y, dt) {
     const L = meteorArt(zone.art), c = zone.cast, size = m.rock.scale.x, s = this.sparks;
     // a slow, heavy start out of the sky that gathers speed, but never so fast the eye loses it
     const k = Math.min(1, Math.max(0, 1 - zone.wait / (c.fall || 1))), fall = 0.35 * k + 0.65 * k * k;
@@ -3020,13 +3173,11 @@ export class SkillFx {
     m.halo.position.copy(head);
     m.halo.scale.setScalar(size * (1.6 + Math.sin(k * 60) * 0.1));
     METEOR_BACK.set(sx - zone.x, sy - y, sz - zone.z).normalize();
-    const len = Math.min(c.sky * 0.6, 12 + 30 * k) * Math.min(1, size / 2 + 0.5), tailEnd = METEOR_TAIL.copy(head).addScaledVector(METEOR_BACK, len);
-    for (const [part, w] of [[m.trail, size * 1.9], [m.trailIn, size * 1.1], [m.trailCore, size * 0.35]]) {
-      this.stretch(part, tailEnd, head);
-      part.scale.x = part.scale.y = w;
-    }
-    for (let i = 0; i < 4; i++) {
-      const t = Math.random() * len * 0.7;
+    const len = Math.min(c.sky * 0.8, 18 + 40 * k) * Math.min(1, size / 2 + 0.5), tailEnd = METEOR_TAIL.copy(head).addScaledVector(METEOR_BACK, len);
+    this.layComet(m.comet, head, METEOR_BACK, tailEnd.distanceTo(head), size, k * 30);
+    this.shedComet(L, head, METEOR_BACK, len, size, dt);
+    for (let i = 0; i < 2; i++) {
+      const t = Math.random() * len * 0.5;
       s.one('swirl', head.x + METEOR_BACK.x * t + (Math.random() - 0.5) * size, head.y + METEOR_BACK.y * t, head.z + METEOR_BACK.z * t + (Math.random() - 0.5) * size, i % 2 ? L.edge : L.gold, { vy: 0.5, life: 0.45, size: size * 0.8, spin: 3 });
     }
     if (Math.random() < 0.5) this.sprite('flame', head.x + METEOR_BACK.x * size, head.y + METEOR_BACK.y * size, head.z + METEOR_BACK.z * size, { hex: L.edge, size: size * 2.6, grow: 1.4, life: 0.35, opacity: 0.85, order: 8 });
@@ -3071,6 +3222,13 @@ export class SkillFx {
       const rock = add(new THREE.Mesh(STAR_ISLAND, rockMat), 2);
       const gx = p.x, gz = p.z, gy = d.y ?? this.y(p.x, p.z);
       rock.position.set(gx, gy, gz);
+      // the caster's runic circles: one on the ground they rose from, and one hanging under the rock
+      const ground = this.runeCircle({ edge: L.edge, accent: L.gold }), under = this.runeCircle({ edge: L.gold, accent: L.accent });
+      for (const c of [ground, under]) {
+        mats.push(...c.mats);
+        add(c.group, 0);
+      }
+      ground.group.position.set(gx, gy + 0.14, gz);
       this.sprite('ring', gx, gy + 0.15, gz, { face: 'ground', hex: L.edge, size: 1, grow: 9, life: 0.7, opacity: 0.9, order: 5 });
       this.shockRing(gx, gy, gz, 4, L.accent, { life: 0.5, dust: true });
       for (let i = 0; i < 18; i++) {
@@ -3108,6 +3266,16 @@ export class SkillFx {
         rock.position.set(gx, py - 0.12 - (down ? (1 - fade) * 1.5 : 0), gz);
         rock.rotation.y = age * 0.25;
         rockMat.opacity = down ? fade : 1;
+        ground.group.scale.setScalar(4.2 * (0.3 + 0.7 * Math.min(1, age / 0.6)));
+        ground.group.rotation.y = age * 0.6;
+        ground.inner.rotation.y = -age * 1.5;
+        ground.mats[0].opacity = 0.75 * fade;
+        ground.mats[1].opacity = 0.65 * fade;
+        under.group.position.set(gx, py - 1.75 - (down ? (1 - fade) * 1.5 : 0), gz);
+        under.group.scale.setScalar(2.4 * (0.4 + 0.6 * fade));
+        under.group.rotation.y = -age * 0.9;
+        under.inner.rotation.y = age * 2;
+        for (const mt of under.mats) mt.opacity = 0.7 * fade;
         if (age >= flareAt && fade > 0.5) {
           flareAt = age + 0.5;
           this.starFlare(p.x, py + 3.3, p.z, L.edge, 0.75, 0.65);
@@ -3144,16 +3312,28 @@ export class SkillFx {
     m.sigil.group.rotation.y = clock * 0.5;
     m.sigil.inner.rotation.y = -clock * 1.3;
     for (const mt of m.sigil.mats) mt.opacity = 0.75 * fade;
-    const make = () => {
-      const g = new THREE.Group(), gold = new THREE.Mesh(starGoldGeometry, m.starGold), heart = new THREE.Mesh(starHeartGeometry, m.starHeart), halo = new THREE.Mesh(puffGeometry, m.starHalo);
-      halo.scale.setScalar(0.75);
-      heart.position.z = 0.02;
-      gold.renderOrder = heart.renderOrder = 9;
+    m.seal.group.position.set(zone.x, y + 0.13, zone.z);
+    m.seal.group.scale.setScalar(zone.r * (0.6 + 0.4 * Math.min(1, fade * 1.4)));
+    m.seal.group.rotation.y = clock * 0.35;
+    m.seal.inner.rotation.y = -clock * 0.9;
+    m.sealIn.group.position.set(zone.x, y + 0.15, zone.z);
+    m.sealIn.group.scale.setScalar(zone.r * 0.5);
+    m.sealIn.group.rotation.y = -clock * 0.8;
+    m.sealIn.inner.rotation.y = clock * 1.6;
+    const pulse = 0.85 + 0.15 * Math.sin(clock * 5);
+    m.seal.mats[0].opacity = 0.7 * fade * pulse;
+    m.seal.mats[1].opacity = 0.6 * fade;
+    for (const mt of m.sealIn.mats) mt.opacity = 0.55 * fade * pulse;
+    const make = (x, z) => {
+      const g = new THREE.Group(), body = new THREE.Mesh(starVoxelGeometry, m.starGold), halo = new THREE.Mesh(puffGeometry, m.starHalo);
+      halo.scale.setScalar(0.62);
+      body.renderOrder = 9;
       halo.renderOrder = 8;
-      g.add(halo, gold, heart);
+      g.add(halo, body);
       g.scale.setScalar(0.85 + Math.random() * 0.5);
       this.scene.add(g);
-      g.userData.tails = [this.mesh(sheetGeometry, m.tailMat), this.mesh(sheetGeometry, m.tailCore)];
+      g.userData.tails = this.cometParts(m.cometMats, false);
+      this.starSeal(x, z, fallT, zone.subRadius || 2);
       return g;
     };
     const place = (star, x, z, k) => {
@@ -3161,30 +3341,27 @@ export class SkillFx {
       star.position.set(x + STAR_DROP.x * k, gy + 0.6 + STAR_DROP.y * k, z + STAR_DROP.z * k);
       if (this.camera) star.quaternion.copy(this.camera.quaternion);
       star.rotateZ(clock * 4 + x);
-      const back = STAR_TAIL.copy(star.position).addScaledVector(STAR_BACK, 3.5 + 2 * (1 - k));
-      const [tail, core] = star.userData.tails;
-      this.stretch(tail, back, star.position);
-      tail.scale.set(0.38, 0.38, tail.scale.z);
-      this.stretch(core, back, star.position);
-      core.scale.set(0.12, 0.12, core.scale.z);
-      if (Math.random() < 0.6) s.one('square', star.position.x, star.position.y, star.position.z, Math.random() < 0.6 ? L.edge : L.core, { vx: (Math.random() - 0.5), vy: 1.2, vz: (Math.random() - 0.5), life: 0.35, size: 0.14, spin: 8 });
+      star.rotateY(Math.sin(clock * 2.5 + z) * 0.7); // a slow tumble, so its depth shows
+      const size = 0.42 * star.scale.x, len = 4.5 + 2.5 * (1 - k);
+      this.layComet(star.userData.tails, star.position, STAR_BACK, len, size, clock * 3 + x);
+      this.shedComet(m.cometL ??= { edge: L.edge, gold: L.gold, core: L.core, ember: 0xff7a1a }, star.position, STAR_BACK, len, size, dt * 0.6);
     };
     // the stars that strike
     const live = new Set(zone.falling ?? []);
     for (const [strike, star] of m.falling) if (!live.has(strike)) {
       for (const part of [star, ...star.userData.tails]) this.scene.remove(part);
       m.falling.delete(strike);
+      this.starSealFlash(strike.x, this.y(strike.x, strike.z), strike.z, zone.subRadius || 2);
     }
     for (const strike of live) {
       let star = m.falling.get(strike);
-      if (!star) m.falling.set(strike, (star = make()));
+      if (!star) m.falling.set(strike, (star = make(strike.x, strike.z)));
       place(star, strike.x, strike.z, Math.max(0, strike.t / fallT));
     }
     // and as many again that only light the ground where they land
     if (zone.t > 0 && Math.random() < dt * 8) {
-      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * zone.r;
-      const star = make();
-      m.extra.push({ star, x: zone.x + Math.cos(a) * r, z: zone.z + Math.sin(a) * r, t: fallT });
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * zone.r, x = zone.x + Math.cos(a) * r, z = zone.z + Math.sin(a) * r;
+      m.extra.push({ star: make(x, z), x, z, t: fallT });
     }
     for (const e of [...m.extra]) {
       e.t -= dt;
@@ -3197,42 +3374,50 @@ export class SkillFx {
       const gy = this.y(e.x, e.z);
       this.sprite('sparkle', e.x, gy + 0.6, e.z, { hex: L.edge, size: 1.2, grow: 0.5, life: 0.4, opacity: 1, order: 11 });
       this.shockRing(e.x, gy, e.z, 1.4, L.edge, { life: 0.3, dust: null });
+      this.starSealFlash(e.x, gy, e.z, (zone.subRadius || 2) * 0.7);
     }
+  }
+
+  // A small runic circle lit on the ground where a star will land, turning as it falls (r: the burst's
+  // radius). Sprites, so a shower of them never crowds out the passing effects.
+  starSeal(x, z, fallT, r) {
+    const L = ARTS.stars, gy = this.y(x, z) + 0.15, life = fallT + 0.12, turn = Math.random() * 6;
+    this.sprite('dial', x, gy, z, { face: 'ground', hex: L.accent, size: r * 1.3, grow: 1.5, life, opacity: 1, fade: 0.25, turn, spin: 2.2, order: 5 });
+    this.sprite('glyphs', x, gy + 0.01, z, { face: 'ground', hex: L.edge, size: r * 1.05, grow: 1.35, life, opacity: 1, fade: 0.25, turn: -turn, spin: -3.4, order: 5 });
+  }
+
+  // The star has landed: its circle flares wide and bright, then fades.
+  starSealFlash(x, gy, z, r) {
+    const L = ARTS.stars;
+    this.sprite('dial', x, gy + 0.16, z, { face: 'ground', hex: L.core, size: r * 1.9, grow: 1.5, life: 0.4, opacity: 0.9, fade: 1.6, turn: Math.random() * 6, spin: 3, order: 6 });
+    this.sprite('glyphs', x, gy + 0.17, z, { face: 'ground', hex: L.edge, size: r * 1.6, grow: 1.7, life: 0.45, opacity: 0.8, fade: 1.4, turn: Math.random() * 6, spin: -4, order: 6 });
   }
 
   // Starfall: a star streaks down out of the sky onto the creature it strikes and bursts there.
   fallingStar(d, L) {
     const s = this.sparks, gy = Number.isFinite(d.y) ? d.y : this.y(d.x, d.z), to = new THREE.Vector3(d.x, gy + Math.min(2.5, (d.h ?? 1.6) * 0.6), d.z);
     const from = to.clone().add(new THREE.Vector3(6, 22, 2.5)), dir = to.clone().sub(from).normalize();
-    const headMat = additive(0xffffff, 1), haloMat = glow(L.edge, 0.85), tailMat = glow(L.edge, 0.6), tailCore = additive(L.core, 0.85);
-    const head = this.mesh(puffGeometry, headMat), halo = this.mesh(puffGeometry, haloMat);
-    head.scale.setScalar(0.28);
-    halo.scale.setScalar(0.55);
-    head.renderOrder = 8;
-    const tip = from.clone().addScaledVector(dir, 0.2), tail = this.sheet(from, tip, 0.3, 0.3, tailMat), tailIn = this.sheet(from, tip, 0.1, 0.1, tailCore);
-    const FALL = 0.18, q = new THREE.Vector3(), back = new THREE.Vector3();
+    const mats = this.cometMats({ edge: L.edge, gold: L.gold, core: L.core, ember: L.accent }), parts = this.cometParts(mats);
+    const FALL = 0.18, q = new THREE.Vector3(), back = dir.clone().negate();
     let landed = false;
-    this.play(FALL + 0.25, (age) => {
+    this.play(FALL + 0.25, (age, dt) => {
       const k = Math.min(1, age / FALL);
       q.copy(from).lerp(to, k);
-      head.position.copy(q);
-      halo.position.copy(q);
-      back.copy(q).addScaledVector(dir, -Math.min(6, 22 * k + 0.5));
-      this.stretch(tail, back, q);
-      this.stretch(tailIn, back, q);
+      if (!landed) {
+        const len = Math.min(6, 22 * k + 0.5);
+        this.layComet(parts, q, back, len, 0.3, age * 30);
+        this.shedComet(L, q, back, len, 0.3, dt);
+      }
       if (k >= 1 && !landed) {
         landed = true;
-        head.visible = halo.visible = false;
+        for (const part of parts) part.visible = false;
         this.starFlare(to.x, to.y, to.z, L.edge, 0.45, 0.4);
         this.shockRing(d.x, gy, d.z, 2.2, L.edge, { life: 0.35, dust: null });
         for (let i = 0; i < 4; i++) this.sprite('sparkle', to.x + (Math.random() - 0.5) * 2, to.y + Math.random() * 1.5, to.z + (Math.random() - 0.5) * 2, { hex: i % 2 ? L.edge : L.accent, size: 0.9, grow: 0.3, life: 0.5, opacity: 1, rise: 1.2, delay: i * 0.05, order: 11 });
         s.burst(to.x, to.y, to.z, L.edge, 12, 3.4);
         s.burst(to.x, to.y, to.z, L.accent, 6, 2.6);
       }
-      const fade = landed ? Math.max(0, 1 - (age - FALL) / 0.25) : 1;
-      tailMat.opacity = 0.6 * fade;
-      tailCore.opacity = 0.85 * fade;
-    }, () => this.drop([head, halo, tail, tailIn], [headMat, haloMat, tailMat, tailCore]));
+    }, () => this.drop(parts, mats.list));
   }
 
   // Celestial judgment: a shaft of crimson light comes down on the one it strikes, white-hot inside, and
@@ -3320,8 +3505,10 @@ export class SkillFx {
         this.ring(x, z, 2.8, L.edge, 0.55, y);
         this.ring(x, z, 1.6, L.accent, 0.4, y);
         break;
-      case 'avatar':
       case 'ex_form':
+        this.sovereignRise(L);
+        break;
+      case 'avatar':
         this.ascend(L);
         s.rise(x, y + 0.1, z, L.edge, 18, 1.1, 2.6);
         break;
@@ -3542,9 +3729,17 @@ export class SkillFx {
         .sort((m, n) => Math.hypot(m.x - p.x, m.z - p.z) - Math.hypot(n.x - p.x, n.z - p.z)).slice(0, 6) : [];
     }
     this.keepEach(this.weak, this.weakList ?? [], (e) => this.weakPoint(e), dt, clock);
-    // Unbreakable, Sovereign form: a shell of light round the caster
-    const shell = on('unbreakable') ? 'unbreakable' : on('ex_form') ? 'ex_form' : null;
+    // Unbreakable: a shell of light round the caster (Sovereign form wears its own aura instead)
+    const shell = on('unbreakable') ? 'unbreakable' : null;
     this.keepOne('shell', shell, () => this.shellOf(ARTS[shell]), dt, clock);
+    // a skill charging while its key is held (main.js sets this.charge): Fireball's circle of fire, the bow's drawn light
+    this.keepOne('charge', this.charge ? this.charge.look : null, () => this.chargeOf(this.charge.look), dt, clock);
+    // Wind walk: gusts round the feet, and a step of wind under them while they walk on the air
+    this.keepOne('windwalk', on('wind_walk') ? 'wind' : null, () => this.windWalkOf(ARTS.wind), dt, clock);
+    // Sovereign form: a wide violet circle under the feet, and the aura that wraps the body
+    this.keepOne('sovereign', on('ex_form') ? 'sovereign' : null, () => this.sovereignAura(ARTS.ex_form), dt, clock);
+    // The world held still: a faint dome over it, and slow motes over every creature it holds
+    this.keepOne('still', act?.still ? 'still' : null, () => this.stillField(), dt, clock);
     // Arcane overdrive: a small circle of runes turning under the feet
     this.keepOne('runes', on('quest_arcane_overdrive') ? 'runes' : null, () => this.runesUnderfoot(), dt, clock);
     // Hearthfire aura: the ground glows warm under the caster and embers rise
@@ -3811,6 +4006,7 @@ export class SkillFx {
     } else if (type === 'skillburst') {
       return void this.burstFx(d);
     } else if (type === 'magicimpact') {
+      if (d.id === 'piercing_shot') this.pierceImpact(d);
       return void this.magicImpactFx(d);
     } else if (type === 'weaponfx') {
       return void this.meleeWeaponFx(d);
@@ -3821,6 +4017,18 @@ export class SkillFx {
       else if (d.look === 'still') this.stillness(d);
     } else if (type === 'bladeart') {
       return void this.bladeArtFx(d);
+    } else if (type === 'rite') {
+      return void this.riteFx(d);
+    } else if (type === 'novaring') {
+      return void (d.look === 'frost' ? this.frostRing(d, ARTS.frost) : this.novaRing(d, ARTS.ss_nova));
+    } else if (type === 'pierceshot') {
+      return void this.pierceShotFx(d);
+    } else if (type === 'scorch') {
+      return void this.scorchFx(d);
+    } else if (type === 'stillend') {
+      const y = this.y(d.x, d.z);
+      this.shockRing(d.x, y, d.z, Math.min(d.r, 30), 0xd8d0ff, { life: 0.7, dust: null });
+      return;
     } else if (type === 'meteorcast') {
       return void this.meteorCastFx(d);
     } else if (type === 'skillline') {
@@ -3847,6 +4055,708 @@ export class SkillFx {
       if (sky && end) this.flash(end.x, end.y + 0.4, end.z, C.bolt, 2, 0.2);
     } else if (type === 'dodge') s.burst(p.x, (p.y ?? 0) + 1, p.z, 0xffffff, 6, 1.6);
     else if (type === 'hit' && data_crit(d)) s.burst(d.at.x, d.at.y, d.at.z, 0xffd24a, 10, 3.2);
+  }
+
+  // ---- the rites (Actives.tickRite): the Decree, Heaven cleave, Cataclysmic nova, Celestial judgment ----
+
+  riteFx(d) {
+    if (d.kind === 'decree') return this.decreeFx(d, ARTS.decree);
+    if (d.kind === 'cleave') return this.heavenCleaveFx(d, ARTS.s_slash);
+    if (d.kind === 'slam') return this.slamFx(d, ARTS.slam);
+    if (d.kind === 'nova') return this.novaFxRite(d, d.look === 'frost' ? ARTS.frost : ARTS.ss_nova);
+    if (d.kind === 'judgment') return this.judgmentFx(d, ARTS.sss_judgment);
+  }
+
+  // The rite under way, if it is still the one of this kind (an effect that shows it ends with it).
+  riteOf(kind) {
+    const r = this.game.actives?.rite;
+    return r && r.kind === kind ? r : null;
+  }
+
+  // Black lightning of Will with a violet heart, crackling from the body out to the ground round it.
+  willCrackle(x, y, z, reach, L, { thick = 0.12, life = 0.12 } = {}) {
+    const a = Math.random() * Math.PI * 2, r = reach * (0.35 + Math.random() * 0.65);
+    const from = new THREE.Vector3(x + Math.cos(a) * 0.3, y + 0.6 + Math.random() * 1.4, z + Math.sin(a) * 0.3);
+    const tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r, to = new THREE.Vector3(tx, Math.min(from.y, this.y(tx, tz) + 0.1 + Math.random() * 1.2), tz);
+    this.zap(from, to, L.dark, L.bolt, { thick, life, segs: 6, spread: r * 0.3 });
+  }
+
+  // Decree of ending. rise: the camera finds the hero's face as they lift off the ground in a violet glow,
+  // a magic circle opening under them and a ring of Will round the body, black lightning crackling out of
+  // them like a Conqueror's Will. release: a flash, a ring thrown to the edge of the decree, and chained
+  // lightning from the hero to every creature struck and from each to the next, a pillar on each.
+  decreeFx(d, L) {
+    const p = this.game.player, s = this.sparks;
+    if (d.phase === 'rise') {
+      const gy = this.y(d.x, d.z), circle = this.runeCircle(L), band = this.runeCircle({ edge: L.accent, accent: L.edge });
+      this.scene.add(circle.group, band.group);
+      const mats = [...circle.mats, ...band.mats];
+      this.flash(d.x, gy + 1.2, d.z, L.edge, 1.4, 0.35);
+      this.shockRing(d.x, gy, d.z, 4, L.edge, { life: 0.5, dust: 0x3a2a44 });
+      const e = this.play(DECREE_RISE + 3, (age, dt) => {
+        const r = this.riteOf('decree');
+        if (!r) return void (e.life = Math.min(e.life, age + 0.01));
+        const k = Math.min(1, age / DECREE_RISE), y = p.y ?? gy, out = r.phase !== 'rise';
+        circle.group.position.set(r.sx, gy + 0.1, r.sz);
+        circle.group.scale.setScalar(1 + 6 * (1 - (1 - k) ** 3));
+        circle.group.rotation.y = age * 0.6;
+        circle.inner.rotation.y = -age * 1.4;
+        band.group.position.set(p.x, y + 0.15, p.z); // the ring of Will at the hero's feet, risen with them
+        band.group.scale.setScalar(1.7 + Math.sin(age * 7) * 0.08);
+        band.group.rotation.y = -age * 2.2;
+        band.inner.rotation.y = age * 3;
+        mats[0].opacity = 0.75 * (out ? Math.max(0, 1 - r.t / 0.9) : 1);
+        // crackling grows as it gathers
+        for (let n = Math.round(dt * (10 + 30 * k)); n > 0; n--) this.willCrackle(p.x, y, p.z, 2 + 4 * k, L, { thick: 0.08 + 0.1 * k });
+        if (Math.random() < dt * 12) this.sprite('glow', p.x, y + 1.1, p.z, { hex: L.edge, size: 2.6 + 1.6 * k, grow: 1.2, life: 0.4, opacity: 0.35, order: 9 });
+        if (Math.random() < dt * 26) {
+          const a = Math.random() * Math.PI * 2, rr = 0.5 + Math.random() * 1.5;
+          s.one(Math.random() < 0.5 ? 'swirl' : 'square', p.x + Math.cos(a) * rr, y + Math.random() * 0.4, p.z + Math.sin(a) * rr, Math.random() < 0.6 ? L.edge : L.accent, { vy: 2 + Math.random() * 2, life: 0.8, size: 0.25, spin: 5 });
+        }
+      }, () => {
+        this.scene.remove(circle.group, band.group);
+        for (const m of mats) m.dispose();
+      });
+      return;
+    }
+    if (d.phase !== 'release') return;
+    const y = d.y ?? this.y(d.x, d.z), chest = y + 1.1, gy = this.y(d.x, d.z), r = d.radius ?? 24;
+    this.starFlare(d.x, chest, d.z, L.edge, 1.4, 0.7);
+    this.flash(d.x, chest, d.z, L.accent, 3, 0.4);
+    this.shockRing(d.x, gy, d.z, r, L.edge, { life: 0.8, dust: 0x2a1a34 });
+    this.ring(d.x, d.z, r, L.edge, 0.6, gy);
+    this.ring(d.x, d.z, r * 0.6, L.accent, 0.5, gy);
+    this.shockwall(d.x, gy, d.z, r, L.edge, 0.7, 2.4);
+    // the chain: hero to the nearest, then each to the next round the circle, flickering for half a second
+    const at = (d.at ?? []).map((b) => ({ ...b, a: Math.atan2(b.z - d.z, b.x - d.x) })).sort((m, n) => m.a - n.a);
+    const pts = at.map((b) => new THREE.Vector3(b.x, (b.y ?? this.y(b.x, b.z)) + Math.min(2.4, (b.h ?? 1.6) * 0.6), b.z));
+    const from = new THREE.Vector3(d.x, chest, d.z);
+    for (const q of pts) {
+      this.beam(q.x, q.y - 1.5, q.z, 0.5, 30, L.edge, 0.6, L.core, 0.55);
+      s.burst(q.x, q.y, q.z, L.accent, 8, 3);
+    }
+    let gap = 0;
+    this.play(0.55, (age, dt) => {
+      if ((gap -= dt) > 0) return;
+      gap = 0.07;
+      for (let i = 0; i < pts.length; i++) {
+        if (i < 6 || Math.random() < 0.5) this.zap(from, pts[i], L.dark, L.bolt, { thick: 0.22, life: 0.09, segs: 8 });
+        if (i) this.zap(pts[i - 1], pts[i], L.bolt, L.boltCore, { thick: 0.16, life: 0.09, segs: 6 });
+      }
+      for (let n = 0; n < 4; n++) this.willCrackle(d.x, y, d.z, 7, L, { thick: 0.2, life: 0.1 });
+    });
+  }
+
+  // An arrow model, sharing the materials given (arrowMats): pointing along +z.
+  arrowModel(mats) {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(arrowShaftGeometry, mats.shaft), new THREE.Mesh(arrowHeadGeometry, mats.head));
+    for (const r of [0, Math.PI / 2]) {
+      const f = new THREE.Mesh(arrowFletchGeometry, mats.fletch);
+      f.rotation.z = r;
+      g.add(f);
+    }
+    g.traverse((o) => (o.renderOrder = 6));
+    return g;
+  }
+
+  arrowMats(edge) {
+    return { shaft: glow(0x8a6238, 1), head: glow(EDGE_HEX[edge] ?? 0xdfe6ee, 1), fletch: glow(0xf4eee2, 0.95) };
+  }
+
+  // Blossom sword spin: the blade swept twice round in a steel-white arc edged in pink, a storm of petals
+  // flung out along the turn and drifting down, a pale twirl on the ground, and the ring out to its reach.
+  blossomSpin(x, y, z, r, L) {
+    const s = this.sparks, start = Math.random() * Math.PI * 2;
+    for (let i = 0; i < 3; i++) this.cut(x, y + 0.8 + i * 0.22, z, { pitch: -Math.PI / 2, tilt: start + i * 2.1, size: r * (0.75 + i * 0.12), edge: i === 1 ? L.steel : L.edge, core: L.core, life: 0.6, sweep: Math.PI * 4, delay: i * 0.05 });
+    this.sprite('twirl', x, y + 0.12, z, { face: 'ground', hex: L.edge, size: r * 1.9, grow: 1.25, life: 0.75, opacity: 0.7, spin: -12, order: 5 });
+    this.sprite('halo_ring', x, y + 0.1, z, { face: 'ground', hex: L.accent, size: r * 0.6, grow: 3.4, life: 0.55, opacity: 0.7, order: 5 });
+    this.shockRing(x, y, z, r, L.edge, { life: 0.5, dust: null });
+    // the petals: thrown off along the turn, then drifting down slowly
+    for (let i = 0; i < 46; i++) {
+      const a = (i / 46) * Math.PI * 2 + Math.random() * 0.2, rr = r * (0.3 + Math.random() * 0.7);
+      s.one(i % 4 ? 'swirl' : 'square', x + Math.cos(a) * rr, y + 0.4 + Math.random() * 1.4, z + Math.sin(a) * rr, i % 3 ? L.edge : i % 2 ? L.accent : L.core, {
+        vx: Math.sin(a) * 6 + Math.cos(a) * 1.5, vy: 1.5 + Math.random() * 2, vz: -Math.cos(a) * 6 + Math.sin(a) * 1.5, life: 1.1 + Math.random() * 0.6, size: 0.2 + Math.random() * 0.12, gravity: 1.2, spin: 4,
+      });
+    }
+    // a few more petals keep falling round the caster as the spin winds down
+    this.play(0.7, (age, dt) => {
+      const p = this.game.player, py = p.y ?? y;
+      if (Math.random() < dt * 30) {
+        const a = Math.random() * Math.PI * 2, rr = Math.random() * r;
+        s.one('swirl', p.x + Math.cos(a) * rr, py + 2 + Math.random(), p.z + Math.sin(a) * rr, Math.random() < 0.6 ? L.edge : L.accent, { vx: (Math.random() - 0.5), vy: -0.6, vz: (Math.random() - 0.5), life: 1.2, size: 0.2, spin: 3 });
+      }
+    }, () => {});
+    this.dust(x, y, z, r * 0.6, 8);
+  }
+
+  // Ground slam, by beat. leap: the ground bursts where the hero springs from, a column of dust and a ring,
+  // and a streak of light up under them. hang: the sword glints high overhead. fall: wind streaks round the
+  // body coming down, a target glowing on the ground. impact: a flash, the shock ring, rock and dust thrown
+  // up, and the cross cut glowing hot along both arms, cooling to a dark scar.
+  slamFx(d, L) {
+    const s = this.sparks, gy = Number.isFinite(d.ty) ? d.ty : this.y(d.x, d.z), r = d.radius ?? 5;
+    if (d.phase === 'leap') {
+      this.shockRing(d.x, gy, d.z, r * 0.6, L.accent, { life: 0.45, dust: 0x8a7a64 });
+      this.dust(d.x, gy, d.z, 2, 10, 0x9a8a70);
+      this.rubble(d.x, gy, d.z, 2, 8, 0x6e5a48, L.dark, 1.4);
+      this.beam(d.x, gy, d.z, 0.5, (d.height ?? 18) * 0.7, L.accent, 0.5, L.core, 0.35);
+      return;
+    }
+    if (d.phase === 'hang') {
+      const p = this.game.player, y = p.y ?? gy + 18;
+      this.starFlare(p.x, y + 2.6, p.z, L.core, 1.2, 0.5);
+      this.groundFlash(d.x, gy + 0.05, d.z, r, L.edge, 0.6);
+      this.ring(d.x, d.z, r, L.edge, 0.6, gy);
+      return;
+    }
+    if (d.phase === 'fall') {
+      const e = this.play(0.4, (age, dt) => {
+        const p = this.game.player, y = p.y ?? gy;
+        for (let n = Math.round(dt * 60); n > 0; n--) {
+          const a = Math.random() * Math.PI * 2;
+          s.one('square', p.x + Math.cos(a) * 0.7, y + 1 + Math.random() * 2, p.z + Math.sin(a) * 0.7, Math.random() < 0.5 ? L.core : L.accent, { vy: 9, life: 0.18, size: 0.12 });
+        }
+        if (!this.riteOf('slam')) e.life = Math.min(e.life, age + 0.01);
+      }, () => {});
+      return;
+    }
+    if (d.phase !== 'impact') return;
+    this.flash(d.x, gy + 1.2, d.z, L.core, 2.6, 0.3);
+    this.shockRing(d.x, gy, d.z, r * 1.2, L.edge, { life: 0.6, dust: 0x7a6a54 });
+    this.ring(d.x, d.z, r, L.accent, 0.5, gy);
+    this.rubble(d.x, gy, d.z, r * 0.7, 18, 0x6e5a48, L.dark, 2.2);
+    this.dust(d.x, gy, d.z, r * 0.9, 16, 0x8a7a64);
+    s.burst(d.x, gy + 0.5, d.z, L.edge, 30, r * 1.4);
+    // the cross: two glowing seams along the cut arms, hot, then cooling dark
+    const arm = d.arm ?? r * 1.1, ux = d.ux || 1, uz = d.uz || 0, hot = glow(L.edge, 0.9), core = additive(L.core, 0.9), seams = [];
+    for (const [cx, cz] of [[ux, uz], [-uz, ux]]) {
+      const a = new THREE.Vector3(d.x - cx * arm, gy + 0.06, d.z - cz * arm), b = new THREE.Vector3(d.x + cx * arm, gy + 0.06, d.z + cz * arm);
+      seams.push(this.sheet(a, b, 0.05, 0.7, hot), this.sheet(a, b, 0.06, 0.22, core));
+    }
+    this.play(2.4, (age) => {
+      const k = Math.min(1, age / 2.4);
+      hot.color.setHex(k < 0.4 ? L.edge : k < 0.75 ? 0xa83a10 : L.dark);
+      hot.opacity = 0.9 * (1 - k * 0.6);
+      core.opacity = 0.9 * Math.max(0, 1 - age / 0.6);
+    }, () => this.drop(seams, [hot, core]));
+  }
+
+  // Piercing shot loosed: a blinding flare at the bow, a ring of air blown off along the shot (two, drawn
+  // to full), sparks thrown ahead, and a long thin line of light the way it flies, in the arrow's colour.
+  pierceShotFx(d) {
+    const hex = EDGE_HEX[d.edge] ?? ARTS.arrow.edge, k = d.charge ?? 0, y = (d.y ?? this.y(d.x, d.z)) + 1.3;
+    const dir = new THREE.Vector3(d.ux, d.uy ?? 0, d.uz).normalize(), at = new THREE.Vector3(d.x, y, d.z).addScaledVector(dir, 0.8);
+    this.starFlare(at.x, at.y, at.z, hex, 0.8 + k, 0.35);
+    for (let i = 0; i < 1 + Math.round(k * 2); i++) {
+      this.ring(at.x + dir.x * i * 1.2, at.z + dir.z * i * 1.2, 0.8 + i * 0.5 + k, i ? ARTS.arrow.core : hex, 0.3 + i * 0.08, at.y - 0.12 + dir.y * i * 1.2);
+      this.rings[this.rings.length - 1].mesh.quaternion.setFromUnitVectors(UP, dir);
+    }
+    for (let i = 0; i < 14 + 16 * k; i++) {
+      const sp = 6 + Math.random() * 10;
+      this.sparks.one('square', at.x, at.y, at.z, Math.random() < 0.5 ? hex : 0xffffff, { vx: dir.x * sp + (Math.random() - 0.5) * 3, vy: dir.y * sp + (Math.random() - 0.5) * 3, vz: dir.z * sp + (Math.random() - 0.5) * 3, life: 0.3, size: 0.16, spin: 8 });
+    }
+    const len = 30 * (1 + 0.5 * k), b = at.clone().addScaledVector(dir, len), mat = glow(hex, 0.6), core = additive(0xffffff, 0.8);
+    const line = this.sheet(at, b, 0.08 + 0.08 * k, 0.08 + 0.08 * k, mat), heart = this.sheet(at, b, 0.03, 0.03, core);
+    this.play(0.45, (age) => {
+      const f = 1 - age / 0.45;
+      mat.opacity = 0.6 * f;
+      core.opacity = 0.8 * f;
+    }, () => this.drop([line, heart], [mat, core]));
+  }
+
+  // Where Piercing shot passes through a body: a burst in the arrow's colour, fire, frost or venom as it carries.
+  pierceImpact(d) {
+    const hex = EDGE_HEX[d.edge] ?? ARTS.arrow.edge, s = this.sparks, k = d.charge ?? 0;
+    this.flash(d.x, d.y, d.z, hex, 1 + k, 0.2);
+    s.burst(d.x, d.y, d.z, hex, 12 + 10 * k, 3 + 2 * k);
+    if (d.edge === 'ember') this.sprite('explosion', d.x, d.y, d.z, { size: 1.6 + k, grow: 1.3, life: 0.45, opacity: 1, fade: 0.5, order: 8 });
+    else if (d.edge === 'frost') for (let i = 0; i < 6; i++) s.one('square', d.x, d.y, d.z, i % 2 ? 0xffffff : hex, { vx: (Math.random() - 0.5) * 5, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 5, life: 0.6, size: 0.3, gravity: 9, spin: 4 });
+    else if (d.edge === 'venom') this.sprite('puff', d.x, d.y, d.z, { hex, size: 1.2, grow: 2, life: 0.9, opacity: 0.6, rise: 0.5 });
+  }
+
+  // What fire burned: flames on every tile where something grew, tall on a tree, then smoke.
+  scorchFx(d) {
+    const spots = d.burned.slice(0, 30);
+    for (const q of spots) this.sprite('flame', q.x, q.y + 0.4, q.z, { hex: 0xff7a1a, size: q.tree ? 2.4 : 1.2, grow: 1.4, life: 0.8, opacity: 0.85, rise: q.tree ? 2 : 1, order: 8 });
+    this.play(2.6, (age, dt) => {
+      for (const q of spots) {
+        if (Math.random() < dt * (age < 1.8 ? 5 : 1.5)) this.sprite(age < 1.8 ? 'flame_jet' : 'darksmoke', q.x + (Math.random() - 0.5) * 0.6, q.y + (q.tree ? 1.2 + Math.random() * 3 : 0.3), q.z + (Math.random() - 0.5) * 0.6, {
+          hex: age < 1.8 ? (Math.random() < 0.5 ? 0xff7a1a : 0xffb030) : 0x3a3430, size: q.tree ? 1.6 : 0.9, grow: 1.5, life: 0.6, opacity: 0.7, rise: 1.5, order: 8,
+        });
+      }
+    }, () => {});
+  }
+
+  // Frost nova, one ring out: polished ice shards burst up on every point of it, clear blue round a white
+  // heart, tilted outward, frost mist breathing off them; they stand a moment, then shatter into glints,
+  // leaving a frost mark that thaws.
+  frostRing(d, L) {
+    const s = this.sparks, all = d.points ?? [], cap = 18, pick = all.length > cap ? all.filter((_, i) => i % Math.ceil(all.length / cap) === 0) : all;
+    const skin = glow(L.edge, 0.85), heart = additive(L.ice, 0.9), mark = markOf(L.ice, 0.6), meshes = [];
+    const shards = pick.map((q) => {
+      const o = this.mesh(iceShardGeometry, skin), c = this.mesh(iceShardGeometry, heart), m = this.mesh(discGeometry, mark);
+      c.renderOrder = 7;
+      const low = this.screensView(q.x, q.z) ? 0.2 : 1, h = low * (d.ring ? 0.9 + Math.random() * 0.9 : 1.6), out = Math.atan2(q.z - d.z, q.x - d.x);
+      for (const mm of [o, c]) {
+        mm.position.set(q.x, q.y - 0.1, q.z);
+        mm.rotation.set(0, -out, 0);
+        mm.rotateZ(-(0.15 + Math.random() * 0.35) * (d.ring ? 1 : 0));
+      }
+      m.position.set(q.x, q.y + 0.05, q.z);
+      m.scale.setScalar(0.9 + Math.random() * 0.5);
+      meshes.push(o, c, m);
+      if (!this.blocksView(q.x, q.z)) this.sprite('puff', q.x, q.y + 0.5, q.z, { hex: 0xe8f8ff, size: 1.2, grow: 1.8, life: 0.8, opacity: 0.55, rise: 0.5 });
+      return { o, c, h, q };
+    });
+    if (d.ring === 0) {
+      const y = d.y ?? this.y(d.x, d.z);
+      this.flash(d.x, y + 1, d.z, L.ice, 2, 0.3);
+      this.shockRing(d.x, this.y(d.x, d.z), d.z, d.radius, L.edge, { life: 0.6 + d.rings * 0.11, dust: null });
+    }
+    if (d.ring === d.rings - 1) this.ring(d.x, d.z, d.radius, L.accent, 0.6, this.y(d.x, d.z));
+    const life = 2.2;
+    this.play(life, (age) => {
+      const up = Math.min(1, age / 0.1), gone = age > 1.1;
+      for (const sh of shards) {
+        const k = gone ? 0 : up;
+        sh.o.scale.set(k, Math.max(0.01, sh.h * k), k);
+        sh.c.scale.set(k * 0.55, Math.max(0.01, sh.h * k * 1.02), k * 0.55);
+        sh.o.visible = sh.c.visible = k > 0.02;
+        if (gone && !sh.shattered) {
+          sh.shattered = true;
+          for (let i = 0; i < 4; i++) s.one('square', sh.q.x, sh.q.y + 0.6, sh.q.z, i % 2 ? 0xffffff : L.edge, { vx: (Math.random() - 0.5) * 3, vy: 1.5 + Math.random() * 2, vz: (Math.random() - 0.5) * 3, life: 0.5, size: 0.16, gravity: 9, spin: 6 });
+        }
+      }
+      mark.opacity = 0.6 * Math.min(1, (life - age) / 0.8);
+    }, () => this.drop(meshes, [skin, heart, mark]));
+  }
+
+  // A skill charging while its key is held. Fireball: a circle of fire opens under the caster and widens,
+  // flames licking up round it, and the fireball itself swells in the hand. Piercing shot: light gathers on
+  // the drawn arrow, motes drawn in to it, brighter the longer it is held.
+  chargeOf(look) {
+    const p = this.game.player, group = new THREE.Group(), fire = look === 'fire', L = fire ? ARTS.fire : ARTS.arrow, mats = [];
+    let circle = null;
+    if (fire) {
+      circle = this.runeCircle({ edge: L.edge, accent: L.accent });
+      group.add(circle.group);
+      mats.push(...circle.mats);
+    }
+    const orbMat = glow(L.edge, 0.85), coreMat = additive(L.core, 0.9), orb = new THREE.Mesh(ballGeometry, orbMat), core = new THREE.Mesh(ballGeometry, coreMat);
+    orb.renderOrder = 9;
+    core.renderOrder = 10;
+    group.add(orb, core);
+    mats.push(orbMat, coreMat);
+    return { group, mats, tick: (dt, clock) => {
+      const k = this.charge?.k ?? 0, gy = this.y(p.x, p.z), y = p.y ?? gy, cq = this.camera?.quaternion, fx = cq ? -2 * (cq.x * cq.z + cq.w * cq.y) : 0, fz = cq ? -(1 - 2 * (cq.x * cq.x + cq.y * cq.y)) : 1, fl = Math.hypot(fx, fz) || 1, hx = p.x + (fx / fl) * 0.6, hz = p.z + (fz / fl) * 0.6;
+      if (circle) {
+        circle.group.position.set(p.x, Math.min(y, gy) + 0.1, p.z);
+        circle.group.scale.setScalar(1.2 + 2.4 * k);
+        circle.group.rotation.y = clock * (1 + 2 * k);
+        circle.inner.rotation.y = -clock * 2.4;
+        for (const m of circle.mats) m.opacity = 0.5 + 0.4 * k;
+        if (Math.random() < dt * (6 + 20 * k)) {
+          const a = Math.random() * Math.PI * 2, rr = (1.2 + 2.4 * k) * (0.6 + Math.random() * 0.4);
+          this.sprite('flame', p.x + Math.cos(a) * rr, gy + 0.4, p.z + Math.sin(a) * rr, { hex: Math.random() < 0.5 ? L.edge : L.accent, size: 0.8 + k, grow: 1.4, life: 0.45, opacity: 0.7, rise: 1.6, order: 8 });
+        }
+      }
+      // fire swells over the head, clear of the body; the bow's light gathers at the drawn arrow
+      const size = fire ? 0.7 + 1.3 * k : 0.6 + 1.2 * k;
+      if (fire) orb.position.set(p.x, y + 3.1 + size * 0.3, p.z);
+      else orb.position.set(hx, y + 1.3, hz);
+      core.position.copy(orb.position);
+      orb.scale.setScalar(size * (1 + 0.06 * Math.sin(clock * 20)));
+      core.scale.setScalar(size * 0.5);
+      orbMat.opacity = fire ? 0.75 : 0.3 + 0.5 * k;
+      if (fire && Math.random() < dt * (12 + 20 * k)) this.sprite('flame', orb.position.x + (Math.random() - 0.5) * size * 0.4, orb.position.y, orb.position.z + (Math.random() - 0.5) * size * 0.4, { hex: Math.random() < 0.5 ? L.edge : L.accent, size: size * 0.9, grow: 1.3, life: 0.35, opacity: 0.8, rise: 1.2, order: 11 });
+      if (Math.random() < dt * (10 + 30 * k)) {
+        const a = Math.random() * Math.PI * 2, rr = 1.2 + Math.random(), o = orb.position;
+        this.sparks.one('square', o.x + Math.cos(a) * rr, o.y + (Math.random() - 0.5), o.z + Math.sin(a) * rr, Math.random() < 0.5 ? L.edge : L.core, { vx: -Math.cos(a) * rr * 3, vz: -Math.sin(a) * rr * 3, life: 0.3, size: 0.14 });
+      }
+    } };
+  }
+
+  // Wind walk while it lasts: gusts curling round the feet, and, while the walker is up on the air, a
+  // ring of wind under each step that fades as they move on.
+  windWalkOf(L) {
+    const p = this.game.player, group = new THREE.Group();
+    return { group, mats: [], tick: (dt) => {
+      const floor = this.game.standY?.(p.x, p.z) ?? this.y(p.x, p.z), y = p.y ?? floor, aloft = y > floor + 0.6;
+      if (Math.random() < dt * 8) {
+        const a = Math.random() * Math.PI * 2;
+        this.sparks.one('swirl', p.x + Math.cos(a) * 0.6, y + 0.2, p.z + Math.sin(a) * 0.6, Math.random() < 0.6 ? L.edge : L.core, { vx: -Math.sin(a) * 2, vy: 0.6, vz: Math.cos(a) * 2, life: 0.5, size: 0.22, spin: 8 });
+      }
+      this.windStep = (this.windStep ?? 0) - dt;
+      if (aloft && this.windStep <= 0) {
+        this.windStep = 0.22;
+        this.sprite('halo_ring', p.x, y + 0.04, p.z, { face: 'ground', hex: L.edge, size: 0.8, grow: 1.8, life: 0.5, opacity: 0.7, order: 5 });
+      }
+    } };
+  }
+
+  // Sovereign form taken: a violet column falls on the hero, wings of light flare open and a ring is thrown out.
+  sovereignRise(L) {
+    const p = this.game.player, y = p.y ?? this.y(p.x, p.z);
+    this.ascend(L);
+    this.wings(L, 1.4);
+    this.starFlare(p.x, y + 1.6, p.z, L.edge, 1.1, 0.7);
+    this.shockRing(p.x, this.y(p.x, p.z), p.z, 9, L.edge, { life: 0.6, dust: 0x3a2a44 });
+  }
+
+  // Sovereign form while it lasts: a wide circle of runes turning on the ground under the floating hero,
+  // a fainter ring beyond it, violet flame licking up round the body and motes rising.
+  sovereignAura(L) {
+    const p = this.game.player, group = new THREE.Group(), c = this.runeCircle(L), outerMat = glow(L.accent, 0.4), outer = new THREE.Mesh(ringGeometry, outerMat);
+    outer.rotation.x = -Math.PI / 2;
+    outer.renderOrder = 5;
+    // the transcendental aura: a soft violet glow wrapping the body, breathing
+    const skinMat = glow(L.edge, 0.14), skin = new THREE.Mesh(puffGeometry, skinMat);
+    skin.renderOrder = 6;
+    group.add(c.group, outer, skin);
+    return { group, mats: [...c.mats, outerMat, skinMat], tick: (dt, clock) => {
+      const gy = this.y(p.x, p.z), y = p.y ?? gy;
+      skin.position.set(p.x, y + 1, p.z);
+      skin.scale.set(1.15, 1.6, 1.15).multiplyScalar(1 + Math.sin(clock * 3) * 0.04);
+      skinMat.opacity = 0.12 + 0.05 * Math.sin(clock * 3);
+      c.group.position.set(p.x, gy + 0.1, p.z);
+      c.group.scale.setScalar(4.6);
+      c.group.rotation.y = clock * 0.5;
+      c.inner.rotation.y = -clock * 1.1;
+      outer.position.set(p.x, gy + 0.11, p.z);
+      outer.scale.setScalar(6.2 + Math.sin(clock * 2) * 0.2);
+      outerMat.opacity = 0.3 + 0.12 * Math.sin(clock * 3);
+      if (Math.random() < dt * 14) {
+        const a = Math.random() * Math.PI * 2;
+        this.sprite('flame_jet', p.x + Math.cos(a) * 0.35, y + 0.6 + Math.random() * 0.6, p.z + Math.sin(a) * 0.35, { hex: Math.random() < 0.6 ? L.edge : L.accent, size: 0.9 + Math.random() * 0.6, grow: 1.3, life: 0.5, opacity: 0.55, rise: 1.4, order: 9 });
+      }
+      if (Math.random() < dt * 4) this.sprite('glow', p.x, y + 1, p.z, { hex: L.edge, size: 3.2, grow: 1.2, life: 0.6, opacity: 0.22, order: 8 });
+      if (Math.random() < dt * 18) {
+        const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 3.6;
+        this.sparks.one('swirl', p.x + Math.cos(a) * r, gy + 0.2, p.z + Math.sin(a) * r, Math.random() < 0.6 ? L.edge : L.core, { vy: 1.6 + Math.random() * 1.4, life: 1, size: 0.2, spin: 3 });
+      }
+    } };
+  }
+
+  // The world held still: a faint pale dome over all of it and a clock face turning at its heart, and over
+  // each creature it holds a slow mote now and then, until the last of them is slain.
+  stillField() {
+    const st = this.game.actives.still, group = new THREE.Group(), tint = glow(0xd8d0ff, 0.06), edge = glow(0xd8d0ff, 0.5);
+    tint.side = THREE.DoubleSide;
+    const dome = new THREE.Mesh(domeGeometry, tint), face = new THREE.Mesh(ringGeometry, edge);
+    face.rotation.x = -Math.PI / 2;
+    group.add(dome, face);
+    const gy = this.y(st.x, st.z);
+    dome.position.set(st.x, gy, st.z);
+    dome.scale.set(st.r, st.r * 0.45, st.r);
+    face.position.set(st.x, gy + 0.12, st.z);
+    face.scale.setScalar(Math.max(2, st.r * 0.2));
+    return { group, mats: [tint, edge], tick: (dt, clock) => {
+      const now = this.game.actives.still;
+      if (!now) return;
+      face.rotation.z = clock * 0.15;
+      edge.opacity = 0.35 + 0.15 * Math.sin(clock * 1.5);
+      for (const e of now.held) {
+        if (Math.random() > dt * 1.5) continue;
+        this.sparks.one('swirl', e.x, (e.y ?? this.y(e.x, e.z)) + (e.h ?? 1.6) + 0.5, e.z, 0xd8d0ff, { vy: 0.12, life: 1.6, size: 0.4, spin: 0.4 });
+      }
+    } };
+  }
+
+  // Heaven cleave, by beat. poise: light gathers on the sword held out ahead. raise: as the sword goes up a
+  // blade of gold light grows out of it, many times its length, and an orange-yellow aura burns up round
+  // the hero. strike: the blade of light comes down ahead. wave: a great crescent runs out along the cut,
+  // a sheet of light standing along all of it, the ground splitting and thrown up behind it.
+  heavenCleaveFx(d, L) {
+    const p = this.game.player, s = this.sparks;
+    if (d.phase === 'poise') {
+      const y = d.y ?? this.y(d.x, d.z);
+      this.ring(d.x, d.z, 2.2, L.edge, 0.5, this.y(d.x, d.z));
+      this.sprite('glow', d.x + d.ux * 0.8, y + 1.1, d.z + d.uz * 0.8, { hex: L.accent, size: 1.4, grow: 1.6, life: 0.5, opacity: 0.7, order: 9 });
+      return;
+    }
+    if (d.phase === 'raise') {
+      const blade = glow(L.edge, 0.7), core = additive(L.core, 0.9), bm = this.mesh(sheetGeometry, blade), cm = this.mesh(sheetGeometry, core);
+      cm.renderOrder = 12;
+      bm.renderOrder = 11;
+      const gy = this.y(d.x, d.z), hand = new THREE.Vector3(), tip = new THREE.Vector3(), side = new THREE.Vector3();
+      this.groundFlash(d.x, gy, d.z, 3, L.edge, 0.5);
+      const e = this.play(CLEAVE_RAISE + CLEAVE_STRIKE + 1, (age, dt) => {
+        const r = this.riteOf('cleave');
+        if (!r || r.phase === 'wave') return void (e.life = Math.min(e.life, age + 0.01));
+        const y = p.y ?? gy;
+        // the blade's angle: upright over the head while it rises, then swung down to lie ahead
+        const up = Math.min(1, age / CLEAVE_RAISE), down = r.phase === 'strike' ? Math.min(1, r.t / CLEAVE_STRIKE) : 0;
+        const len = 2 + 16 * (1 - (1 - up) ** 2), ang = (Math.PI / 2) * (1 - down ** 2) - 0.12 * down; // from straight up to a little below level
+        hand.set(p.x + d.ux * 0.3, y + 2.4 - down * 0.9, p.z + d.uz * 0.3);
+        tip.set(hand.x + d.ux * Math.cos(ang) * len, hand.y + Math.sin(ang) * len, hand.z + d.uz * Math.cos(ang) * len);
+        this.stretch(bm, hand, tip);
+        this.stretch(cm, hand, tip);
+        side.set(-d.uz, 0, d.ux);
+        bm.lookAt(tip);
+        cm.lookAt(tip);
+        bm.position.copy(hand).lerp(tip, 0.5);
+        cm.position.copy(bm.position);
+        bm.scale.set(0.55 + up * 0.5, 0.18, hand.distanceTo(tip));
+        cm.scale.set(0.16 + up * 0.12, 0.08, hand.distanceTo(tip));
+        blade.opacity = 0.55 + 0.25 * Math.sin(age * 30);
+        // the aura round the hero, rising flame of orange and gold
+        for (let n = Math.round(dt * (12 + 30 * up)); n > 0; n--) {
+          const a = Math.random() * Math.PI * 2, rr = 0.3 + Math.random() * 0.5;
+          this.sprite('flame_jet', p.x + Math.cos(a) * rr, y + 0.4 + Math.random() * 1.2, p.z + Math.sin(a) * rr, { hex: Math.random() < 0.5 ? L.flame : L.accent, size: 1 + up * 1.2, grow: 1.4, life: 0.45, opacity: 0.6, rise: 2.2, order: 9 });
+        }
+        if (Math.random() < dt * 10) this.sprite('glow', p.x, y + 1.2, p.z, { hex: L.edge, size: 3 + up * 2, grow: 1.2, life: 0.4, opacity: 0.3, order: 8 });
+        if (Math.random() < dt * 40) s.one('square', tip.x + (Math.random() - 0.5), tip.y + (Math.random() - 0.5), tip.z + (Math.random() - 0.5), Math.random() < 0.5 ? L.core : L.accent, { vy: -1, life: 0.4, size: 0.25, spin: 6 });
+      }, () => this.drop([bm, cm], [blade, core]));
+      return;
+    }
+    if (d.phase === 'strike') {
+      const y = d.y ?? this.y(d.x, d.z);
+      this.flash(d.x + d.ux * 2, y + 1.6, d.z + d.uz * 2, L.edge, 2.4, 0.3);
+      return;
+    }
+    if (d.phase !== 'wave') return;
+    const len = d.length ?? 70, width = d.width ?? 7, gy = this.y(d.x, d.z);
+    this.cleaveWave({ x: d.x, z: d.z, dx: d.ux, dz: d.uz, length: len, width: width * 1.4 }, L);
+    this.starFlare(d.x + d.ux * 3, gy + 1.6, d.z + d.uz * 3, L.edge, 1.6, 0.6);
+    // a standing sheet of gold light along the cut, rising as it passes, then fading slowly; it starts well
+    // down the cut so it never floods the camera behind the hero
+    const a = new THREE.Vector3(d.x + d.ux * 9, gy, d.z + d.uz * 9), b = new THREE.Vector3(d.x + d.ux * len, gy, d.z + d.uz * len);
+    const wall = glow(L.edge, 0.45), heart = additive(L.core, 0.8), wm = this.sheet(a, b, 1, 0.4, wall), hm = this.sheet(a, b, 1, 0.12, heart);
+    hm.renderOrder = 7;
+    const dusted = new Set();
+    this.play(CLEAVE_WAVE + 1.6, (age) => {
+      const k = Math.min(1, age / CLEAVE_WAVE), fade = age < CLEAVE_WAVE ? 1 : Math.max(0, 1 - (age - CLEAVE_WAVE) / 1.6);
+      const reach = a.clone().lerp(b, k);
+      for (const m of [wm, hm]) {
+        m.position.copy(a).lerp(reach, 0.5);
+        m.scale.z = Math.max(0.01, a.distanceTo(reach));
+      }
+      wm.scale.y = 12 * fade;
+      hm.scale.y = 14 * fade;
+      wm.position.y = gy + 6 * fade;
+      hm.position.y = gy + 7 * fade;
+      wall.opacity = 0.45 * fade;
+      heart.opacity = 0.8 * fade;
+      // dust and rock thrown up out of the gorge as the cut passes each stretch of it
+      const step = Math.floor(k * len / 6);
+      for (let i = 0; i <= step; i++) {
+        if (dusted.has(i)) continue;
+        dusted.add(i);
+        const at = Math.min(len, 3 + i * 6), x = d.x + d.ux * at, z = d.z + d.uz * at, y = this.y(x, z);
+        if (this.blocksView(x, z)) continue;
+        this.dust(x, y, z, width * 0.5, 6, 0x8a7a64);
+        if (i % 2 === 0) this.rubble(x, y, z, 6, 6, 0x6e5a48, 0x6a2a04, 1.4);
+        s.burst(x, y + 1, z, L.edge, 10, 4);
+      }
+    }, () => this.drop([wm, hm], [wall, heart]));
+    this.game.emit('tremor', { intensity: 1, x: d.x, z: d.z, source: 'skill' });
+  }
+
+  // Cataclysmic nova's casting circle: a circle of runes in molten orange opens under the caster, the ground
+  // glows in it and embers rise, and a faint ring shows how far the eruption will reach.
+  novaFxRite(d, L) {
+    if (d.phase !== 'circle') return;
+    const p = this.game.player, gy = this.y(d.x, d.z), c = this.runeCircle({ edge: L.edge, accent: L.accent });
+    const heatMat = glow(L.edge, 0.0), heat = this.mesh(discGeometry, heatMat), reachMat = glow(L.accent, 0), reach = this.mesh(ringGeometry, reachMat);
+    reach.rotation.x = -Math.PI / 2;
+    this.scene.add(c.group);
+    c.group.position.set(d.x, gy + 0.1, d.z);
+    heat.position.set(d.x, gy + 0.08, d.z);
+    reach.position.set(d.x, gy + 0.12, d.z);
+    const r = d.radius ?? 14, T = d.time ?? NOVA_CIRCLE, life = T + 2.2, frost = d.look === 'frost';
+    this.play(life, (age, dt) => {
+      const k = Math.min(1, age / T), fade = age < T ? 1 : Math.max(0, 1 - (age - T) / 1.4);
+      c.group.scale.setScalar(0.5 + 3.5 * (1 - (1 - k) ** 3));
+      c.group.rotation.y = age * 1.2;
+      c.inner.rotation.y = -age * 2.6;
+      for (const m of c.mats) m.opacity = 0.8 * fade;
+      heat.scale.setScalar(3.6 * k);
+      heatMat.opacity = 0.3 * k * fade * (0.85 + Math.random() * 0.15);
+      reach.scale.setScalar(r * k);
+      reachMat.opacity = 0.45 * k * (age < T ? 1 : 0);
+      if (age < T && Math.random() < dt * 40) {
+        const a = Math.random() * Math.PI * 2, rr = Math.random() * 3.6;
+        this.sparks.one(Math.random() < 0.4 ? 'square' : 'swirl', d.x + Math.cos(a) * rr, gy + 0.2, d.z + Math.sin(a) * rr, Math.random() < 0.5 ? L.edge : L.accent, { vy: 2 + Math.random() * 3, life: 0.7, size: 0.22, spin: 5 });
+      }
+      if (age < T && Math.random() < dt * 8) this.sprite(frost ? 'puff' : 'flame', p.x + (Math.random() - 0.5) * 2, gy + 0.6, p.z + (Math.random() - 0.5) * 2, { hex: L.edge, size: 1.4, grow: 1.4, life: 0.5, opacity: 0.5, rise: 1.6, order: 8 });
+    }, () => {
+      this.scene.remove(c.group);
+      this.drop([heat, reach], [...c.mats, heatMat, reachMat]);
+    });
+  }
+
+  // One ring of the nova's eruption: the ground cracks open glowing on each point of it and a pillar of lava
+  // bursts up, white-yellow at its heart under an orange skin, flinging molten blobs and black crust, then
+  // falls back, leaving a scorch that cools from orange to black.
+  novaRing(d, L) {
+    const s = this.sparks, all = d.points ?? [], cap = 16, pick = all.length > cap ? all.filter((_, i) => i % Math.ceil(all.length / cap) === 0) : all;
+    const skin = glow(L.edge, 0.95), heart = additive(L.core, 0.95), scorch = markOf(L.edge, 0.8), meshes = [];
+    const pillars = pick.map((q, i) => {
+      const o = this.mesh(pillarGeometry, skin), c = this.mesh(pillarGeometry, heart), mark = this.mesh(discGeometry, scorch);
+      c.renderOrder = 7;
+      // a pillar between the camera and the hero only spits low, so the eruption never fills the screen
+      const low = this.screensView(q.x, q.z) ? 0.15 : 1;
+      const w = d.ring ? 0.5 + Math.random() * 0.35 : 1.1, h = low * (d.ring ? 3 + Math.random() * 3.5 : 7) * (1 - 0.4 * (d.d / Math.max(1, d.radius)));
+      for (const m of [o, c]) m.position.set(q.x, q.y - 0.2, q.z);
+      mark.position.set(q.x, q.y + 0.06, q.z);
+      mark.scale.setScalar(w * 2.2);
+      meshes.push(o, c, mark);
+      if (i % 2 === 0 && low === 1 && !this.blocksView(q.x, q.z)) this.sprite('explosion', q.x, q.y + h * 0.35, q.z, { size: 1.6 + w * 2, grow: 1.3, life: 0.55, opacity: 1, fade: 0.5, order: 8 });
+      for (let n = 0; n < 4; n++) s.one('square', q.x, q.y + 0.5, q.z, n % 2 ? L.accent : L.core, { vx: (Math.random() - 0.5) * 5, vy: 6 + Math.random() * 6, vz: (Math.random() - 0.5) * 5, life: 1, size: 0.28, gravity: 14, spin: 6 });
+      if (i % 3 === 0) s.one('square', q.x, q.y + 0.4, q.z, L.crust, { vx: (Math.random() - 0.5) * 4, vy: 5 + Math.random() * 3, vz: (Math.random() - 0.5) * 4, life: 1.1, size: 0.35, gravity: 14, spin: 4 });
+      return { o, c, w, h };
+    });
+    // the sparks for the points not given a pillar
+    for (const q of all) if (!pick.includes(q) && Math.random() < 0.5) s.one('square', q.x, q.y + 0.3, q.z, L.edge, { vy: 5 + Math.random() * 3, life: 0.7, size: 0.3, gravity: 12, spin: 5 });
+    if (d.ring === 0) {
+      const y = d.y ?? this.y(d.x, d.z);
+      this.flash(d.x, y + 1.2, d.z, L.edge, 2.6, 0.35);
+      this.shockRing(d.x, this.y(d.x, d.z), d.z, d.radius, L.edge, { life: 0.9 + d.rings * 0.11, dust: 0x3a2a22 });
+    }
+    if (d.ring === d.rings - 1) this.ring(d.x, d.z, d.radius, L.accent, 0.7, this.y(d.x, d.z));
+    const life = 3.2;
+    this.play(life, (age) => {
+      const up = Math.min(1, age / 0.12), fall = age < 0.45 ? 0 : Math.min(1, (age - 0.45) / 0.4);
+      for (const pl of pillars) {
+        const h = pl.h * up * (1 - fall), w = pl.w * (1 + 0.3 * Math.sin(age * 40)) * (1 - 0.5 * fall);
+        pl.o.scale.set(w, Math.max(0.01, h), w);
+        pl.c.scale.set(w * 0.45, Math.max(0.01, h * 1.02), w * 0.45);
+        pl.o.visible = pl.c.visible = h > 0.02;
+      }
+      // the scorch cools from glowing orange to a dark burn, then fades
+      const cool = Math.min(1, age / 2.2);
+      scorch.color.setHex(cool < 0.5 ? L.edge : cool < 0.8 ? L.ember : L.dark);
+      scorch.opacity = 0.8 * Math.min(1, (life - age) / 0.6);
+    }, () => this.drop(meshes, [skin, heart, scorch]));
+  }
+
+  // Celestial judgment, by beat. open: high over the point the clouds part in a ring and a sunburst turns in
+  // the gap, a shaft of gold light widening down to a circle of runes on the ground. fall: a colossal sword
+  // drops out of the light, point first, and is driven deep into the ground; it stands there, its aura
+  // burning in pulses (judgmentPulse), for the aura's time, then breaks up into light. land: the blow.
+  judgmentFx(d, L) {
+    const s = this.sparks, gy = Number.isFinite(d.ty) ? d.ty : this.y(d.tx, d.tz), sky = gy + 42, r = d.radius ?? 10;
+    if (d.phase === 'open') {
+      const T = d.time ?? 1.4, c = this.runeCircle({ edge: L.edge, accent: L.accent }), shaft = glow(L.accent, 0), core = additive(L.core, 0);
+      const sm = this.mesh(pillarGeometry, shaft), cm = this.mesh(pillarGeometry, core);
+      cm.renderOrder = 7;
+      this.scene.add(c.group);
+      c.group.position.set(d.tx, gy + 0.1, d.tz);
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2, x = d.tx + Math.cos(a) * 5, z = d.tz + Math.sin(a) * 5;
+        this.sprite('smoke', x, sky, z, { hex: 0xfff1dc, size: 9, grow: 1.5, life: T + 2.6, opacity: 0.75, drift: { x: Math.cos(a) * 6, z: Math.sin(a) * 6 }, fade: 2, order: 4 });
+      }
+      this.sprite('rays', d.tx, sky - 1, d.tz, { face: 'ground', hex: L.accent, size: 6, grow: 4, life: T + 1.2, opacity: 0.9, spin: 0.6, fade: 1.5, order: 6 });
+      this.sprite('glow', d.tx, sky - 2, d.tz, { hex: L.core, size: 10, grow: 2, life: T + 1, opacity: 0.8, order: 6 });
+      this.play(T + JUDGMENT_FALL + 0.4, (age) => {
+        const k = Math.min(1, age / T), fade = age < T + JUDGMENT_FALL ? 1 : Math.max(0, 1 - (age - T - JUDGMENT_FALL) / 0.4);
+        sm.position.set(d.tx, gy, d.tz);
+        cm.position.set(d.tx, gy, d.tz);
+        sm.scale.set(0.4 + r * 0.35 * k, sky - gy, 0.4 + r * 0.35 * k);
+        cm.scale.set(0.2 + r * 0.1 * k, sky - gy, 0.2 + r * 0.1 * k);
+        shaft.opacity = 0.22 * k * fade;
+        core.opacity = 0.5 * k * fade;
+        c.group.scale.setScalar(Math.max(0.5, r * (1 - (1 - k) ** 3)));
+        c.group.rotation.y = age * 0.7;
+        c.inner.rotation.y = -age * 1.6;
+        for (const m of c.mats) m.opacity = 0.75 * fade;
+      }, () => {
+        this.scene.remove(c.group);
+        this.drop([sm, cm], [shaft, core, ...c.mats]);
+      });
+      return;
+    }
+    if (d.phase === 'fall') {
+      const fall = d.time ?? 0.45, stay = 5 + 0.2, sword = this.giantSword(L), trail = glow(L.accent, 0.6), tm = this.mesh(sheetGeometry, trail);
+      tm.renderOrder = 6;
+      const top = gy + 64, sink = gy - 7, length = 30; // the sword's length; it stands with its point `sink` deep
+      this.play(fall + stay + 0.8, (age, dt) => {
+        const k = Math.min(1, age / fall), tipY = top + (sink - top) * k * k;
+        sword.group.position.set(d.tx, tipY, d.tz);
+        if (age < fall) {
+          tm.visible = true;
+          const a = new THREE.Vector3(d.tx, tipY + length, d.tz), b = new THREE.Vector3(d.tx, Math.min(sky + 20, tipY + length + 26), d.tz);
+          this.stretch(tm, a, b);
+          tm.scale.x = 1.6;
+          tm.scale.y = 0.4;
+        } else tm.visible = false;
+        const end = age - fall - stay;
+        if (end > 0) {
+          // it breaks up into light
+          const f = Math.min(1, end / 0.8);
+          for (const m of sword.mats) m.opacity = m.userData.base * (1 - f);
+          if (Math.random() < 0.6) s.one('swirl', d.tx + (Math.random() - 0.5) * 2, gy + Math.random() * 22, d.tz + (Math.random() - 0.5) * 2, L.accent, { vy: 3, life: 0.8, size: 0.4, spin: 4 });
+        } else if (age > fall && Math.random() < dt * 10) {
+          this.sprite('flame_jet', d.tx + (Math.random() - 0.5) * 1.6, gy + 1 + Math.random() * 3, d.tz + (Math.random() - 0.5) * 1.6, { hex: Math.random() < 0.5 ? L.edge : L.accent, size: 2, grow: 1.4, life: 0.6, opacity: 0.55, rise: 2.5, order: 8 });
+        }
+      }, () => {
+        this.scene.remove(sword.group);
+        this.drop([tm], [trail, ...sword.mats]);
+      });
+      return;
+    }
+    if (d.phase !== 'land') return;
+    this.starFlare(d.tx, gy + 4, d.tz, L.accent, 2.4, 0.8);
+    this.flash(d.tx, gy + 3, d.tz, L.core, 4, 0.45);
+    this.shockRing(d.tx, gy, d.tz, r * 1.6, L.edge, { life: 0.8, dust: 0x8a7a64 });
+    this.shockwall(d.tx, gy, d.tz, r * 1.3, L.accent, 0.7, 3.4);
+    this.ring(d.tx, d.tz, r, L.edge, 0.6, gy);
+    this.ring(d.tx, d.tz, r * 1.4, L.accent, 0.9, gy);
+    this.cracks(d.tx, d.tz, 10, r * 0.9, L.edge, 3);
+    this.rubble(d.tx, gy, d.tz, 16, 9, 0x6e5a48, 0x6a3a04, 1.8);
+    this.dust(d.tx, gy, d.tz, r * 0.6, 14, 0x9a8a70);
+    // the dome of its aura swelling out, gold over white
+    const dm = glow(L.accent, 0.35), dome = this.mesh(domeGeometry, dm);
+    dome.position.set(d.tx, gy, d.tz);
+    this.play(0.9, (age) => {
+      const k = age / 0.9;
+      dome.scale.set(r * (0.3 + 0.9 * (1 - (1 - k) ** 3)), r * 0.7 * (0.3 + 0.9 * k), r * (0.3 + 0.9 * (1 - (1 - k) ** 3)));
+      dm.opacity = 0.35 * (1 - k);
+    }, () => this.drop([dome], [dm]));
+    s.burst(d.tx, gy + 2, d.tz, L.accent, 40, 8);
+    s.burst(d.tx, gy + 2, d.tz, L.core, 20, 6);
+  }
+
+  // A pulse of the sword's aura while it stands in the ground: a gold ring of light and sparks rising.
+  judgmentPulse(d, L) {
+    const y = this.y(d.x, d.z), r = d.r ?? 8;
+    this.shockRing(d.x, y, d.z, r, L.accent, { life: 0.5, dust: null });
+    this.ring(d.x, d.z, r * 0.6, L.edge, 0.4, y);
+    this.sprite('glow', d.x, y + 6, d.z, { hex: L.edge, size: 8, grow: 1.4, life: 0.5, opacity: 0.35, order: 8 });
+    this.sparks.rise(d.x, y + 0.2, d.z, L.accent, 14, r * 0.5, 4);
+  }
+
+  // The colossal sword of Celestial judgment, standing on its point at the group's origin: a broad blade
+  // of white steel with a gold edge glowing round it and a white-hot line down the middle, a wide gold
+  // crossguard, a wrapped grip and a pommel stone. About 30 tiles long.
+  giantSword(L) {
+    const group = new THREE.Group(), mats = [];
+    const mat = (m, base) => (m.userData.base = base, mats.push(m), m);
+    const steel = mat(stoneOf(L.steel, 0x6a5a40), 1), gold = mat(stoneOf(L.accent, 0x8a5a00), 1), grip = mat(stoneOf(0x4a2a14, 0), 1);
+    const edgeGlow = mat(glow(L.edge, 0.45), 0.45), line = mat(additive(L.core, 0.9), 0.9);
+    const part = (m, sx, sy, sz, y, order = 5) => {
+      const mesh = new THREE.Mesh(cubeGeometry, m);
+      mesh.scale.set(sx, sy, sz);
+      mesh.position.y = y;
+      mesh.renderOrder = order;
+      group.add(mesh);
+      return mesh;
+    };
+    // the point: three narrowing blocks under the blade
+    part(steel, 0.8, 1.4, 0.3, 0.7);
+    part(steel, 1.6, 1.4, 0.34, 2);
+    part(steel, 2.3, 20, 0.4, 12.6); // the blade
+    part(edgeGlow, 3.1, 22.4, 0.7, 11.4, 6);
+    part(line, 0.22, 21, 0.46, 12, 12);
+    part(gold, 7.2, 1, 1.1, 23.1); // the crossguard, with its tips turned up
+    part(gold, 0.9, 1.6, 1.1, 23.9).position.x = -3.6;
+    part(gold, 0.9, 1.6, 1.1, 23.9).position.x = 3.6;
+    part(grip, 0.8, 4.6, 0.8, 25.9);
+    part(gold, 1.6, 1.4, 1.6, 28.9); // the pommel
+    for (const m of mats) m.transparent = true;
+    this.scene.add(group);
+    return { group, mats };
   }
 
   update(dt, clock) {
@@ -3896,7 +4806,11 @@ export class SkillFx {
       if (!entry) {
         entry = this.buildShotFx(shot, hex);
         this.bolts.set(shot, entry);
+        const big = (shot.size ?? 1) * (1 + 0.5 * (shot.look === 'arrow' ? shot.charge ?? 0 : 0));
+        if (big !== 1) entry.group.scale.setScalar(big);
       }
+      if (shot.edge && Math.random() < 0.8) this.sparks.one('square', shot.x, shot.y, shot.z, EDGE_HEX[shot.edge] ?? 0xffffff, { vy: shot.edge === 'ember' ? 0.8 : -0.2, life: 0.35, size: 0.2, spin: 7 });
+      if (shot.look === 'fire' && (shot.size ?? 1) > 1.3 && Math.random() < 0.6) this.sprite('flame', shot.x, shot.y, shot.z, { hex: 0xff7a1a, size: shot.size * 0.9, grow: 1.4, life: 0.3, opacity: 0.7, order: 8 });
       entry.group.position.set(shot.x, shot.y, shot.z);
       BOLT_DIR.set(shot.vx, shot.vy ?? 0, shot.vz);
       if (BOLT_DIR.lengthSq() > 1e-6) {
@@ -3967,11 +4881,13 @@ export class SkillFx {
       const visR = zone.r;
       m.ring.scale.setScalar(visR * (0.94 + Math.sin(clock * 6) * 0.06));
       m.ring.material.opacity = 0.35 + Math.sin(clock * 8) * 0.15;
-      if (m.rock && zone.cast) this.meteorFlight(zone, m, y);
+      if (m.rock && zone.cast) this.meteorFlight(zone, m, y, dt);
       else if (m.rock) {
         // one great burning rock, coming down slowly, while a ring closes on where it will land
         const h = Math.max(0, zone.wait) * 22, size = m.rock.scale.x;
         m.rock.position.set(zone.x + h * 0.45, y + size + h, zone.z + h * 0.2);
+        this.layComet(m.comet, m.rock.position, METEOR_SLOW_DIR, size * 7, size, clock * 3);
+        this.shedComet(m.cometL, m.rock.position, METEOR_SLOW_DIR, size * 7, size, dt);
         m.rock.rotation.x += dt * 2.2;
         m.rock.rotation.y += dt * 1.4;
         m.halo.position.copy(m.rock.position);
@@ -4001,19 +4917,15 @@ export class SkillFx {
           if (!rock) {
             rock = this.mesh(rockGeometry, m.stone);
             rock.scale.setScalar(0.3 + Math.random() * 0.15);
-            rock.userData.tails = [this.mesh(sheetGeometry, m.tailMat), this.mesh(sheetGeometry, m.tailCore)];
+            rock.userData.tails = this.cometParts(m.cometMats, false); // the rock is the head
             m.falling.set(strike, rock);
           }
           const k = Math.max(0, strike.t / METEOR_FALL), gy = this.y(strike.x, strike.z);
           rock.position.set(strike.x + 6 * k, gy + 0.4 + 22 * k, strike.z + 2.5 * k);
           rock.rotation.x += dt * 6;
-          const back = METEOR_CALL_TAIL.copy(rock.position).add(METEOR_CALL_BACK);
-          const [tail, core] = rock.userData.tails;
-          this.stretch(tail, back, rock.position);
-          tail.scale.set(0.42, 0.42, tail.scale.z);
-          this.stretch(core, back, rock.position);
-          core.scale.set(0.14, 0.14, core.scale.z);
-          this.sparks.one('swirl', rock.position.x, rock.position.y, rock.position.z, Math.random() < 0.5 ? ARTS.meteor_call.accent : ARTS.meteor_call.edge, { vx: 1.5, vy: 2, life: 0.25, size: 0.4, spin: 5 });
+          const size = rock.scale.x, len = 4.5 + 3 * (1 - k);
+          this.layComet(rock.userData.tails, rock.position, METEOR_CALL_DIR, len, size, clock * 3 + strike.x);
+          this.shedComet(ARTS.meteor_call, rock.position, METEOR_CALL_DIR, len, size, dt);
         }
       }
       if (m.cloud) {
@@ -4032,16 +4944,19 @@ export class SkillFx {
             const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * zone.r, ax = zone.x + Math.cos(a) * r, az = zone.z + Math.sin(a) * r;
             ar.to.set(ax, this.y(ax, az) + 0.3, az);
             ar.from.copy(ar.to).add(ARROW_DROP);
-            ar.t = -Math.random() * 0.35;
-            ar.end = ARROW_FALL + 0.5;
+            ar.t = -Math.random() * 0.4;
+            ar.end = ARROW_FALL + 0.9;
             ar.landed = false;
           }
           ar.mesh.visible = ar.t >= 0;
           if (ar.t < 0) continue;
           ar.mesh.position.copy(ar.from).lerp(ar.to, Math.min(1, ar.t / ARROW_FALL));
+          // a pale streak of air behind each one as it comes down
+          if (!ar.landed && Math.random() < 0.5) this.sparks.one('square', ar.mesh.position.x, ar.mesh.position.y + 0.6, ar.mesh.position.z, 0xfff6dc, { vy: 0.4, life: 0.18, size: 0.1 });
           if (ar.t >= ARROW_FALL && !ar.landed) {
             ar.landed = true;
-            this.sparks.one('square', ar.to.x, ar.to.y, ar.to.z, 0xb8a890, { vx: (Math.random() - 0.5) * 2, vy: 1.6, vz: (Math.random() - 0.5) * 2, life: 0.3, size: 0.16, gravity: 8 });
+            for (let k = 0; k < 3; k++) this.sparks.one('square', ar.to.x, ar.to.y, ar.to.z, k ? 0x9a8468 : 0xfff0c0, { vx: (Math.random() - 0.5) * 3, vy: 1.6 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 3, life: 0.35, size: 0.14, gravity: 9 });
+            if (Math.random() < 0.3) this.sprite('puff', ar.to.x, ar.to.y + 0.1, ar.to.z, { hex: 0xc8b89a, size: 0.6, grow: 1.8, life: 0.45, opacity: 0.5, rise: 0.4 });
           }
         }
       }
@@ -4152,9 +5067,9 @@ export class SkillFx {
           });
         }
       }
-      if (zone.look === 'sss_judgment' && Math.random() < 0.3) {
-        const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
-        this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 12, zone.z + Math.sin(a) * r, 0xff3a6a, { vy: -24, life: 0.4, size: 0.5, spin: 10 });
+      if (zone.look === 'sss_judgment' && Math.random() < 0.5) {
+        const L = ARTS.sss_judgment, a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
+        this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 0.3, zone.z + Math.sin(a) * r, Math.random() < 0.6 ? L.accent : L.core, { vy: 3 + Math.random() * 3, life: 0.9, size: 0.35, spin: 4 });
       }
     }
     // A great creature's telegraphed boss skills (slam, charge/line, donut nova, cataclysm, roar):

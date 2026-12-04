@@ -391,7 +391,8 @@ describe('S, SS, and SSS guild rank skills', () => {
     const foe = g.spawnEnemy(g.player.x + 3, g.player.z, 'brute');
     const hpBefore = foe.hp;
     expect(g.actives.cast('s_heaven_slash', { x: foe.x, z: foe.z, dx: 1, dz: 0 })).toBe(true);
-    expect(foe.hp).toBeLessThan(hpBefore);
+    run(g, 3); // the sword is held out, raised and brought down, and the cut runs out
+    expect(g.enemies.includes(foe) ? foe.hp : 0).toBeLessThan(hpBefore);
 
     g.guild.rank = 'SS';
     expect(g.progress.has('ss_immortal_spirit')).toBe(true);
@@ -401,7 +402,8 @@ describe('S, SS, and SSS guild rank skills', () => {
     const ssHp = ssFoe.hp;
     g.player.mana = g.maxMana; // an SS art costs more than the S art just cast left over
     expect(g.actives.cast('ss_cataclysm')).toBe(true);
-    expect(ssFoe.hp).toBeLessThan(ssHp);
+    run(g, 2.5); // the casting circle, then the eruption rolls out to it
+    expect(g.enemies.includes(ssFoe) ? ssFoe.hp : 0).toBeLessThan(ssHp);
 
     g.guild.rank = 'SSS';
     g.player.mana = g.maxMana;
@@ -410,8 +412,8 @@ describe('S, SS, and SSS guild rank skills', () => {
     const sssFoe = g.spawnEnemy(g.player.x + 6, g.player.z, 'golem');
     const sssHp = sssFoe.hp;
     expect(g.actives.cast('sss_star_judgment', { x: sssFoe.x, z: sssFoe.z })).toBe(true);
-    run(g, 1.0);
-    expect(sssFoe.hp).toBeLessThan(sssHp);
+    run(g, 2.5); // the heavens open, then the sword falls
+    expect(g.enemies.includes(sssFoe) ? sssFoe.hp : 0).toBeLessThan(sssHp);
 
     // Save and reload preserves S/SS/SSS rank arts
     const reloaded = new Game(JSON.parse(JSON.stringify(g.serialize())));

@@ -70,6 +70,9 @@ const HEART_CELL = 64, HEART_CHANCE = 0.5, HEART_REACH = 14; // a chamber's hear
 export const KEEPER_WAKE = 12; // tiles: a heart's keeper stirs when someone comes this close
 export const LIGHT_RADIUS = 28; // how far a lighthouse's light keeps the night's creatures off
 export const RUIN_RADIUS = 12; // and a restored tower's
+// one number per tile; good for about 33 million tiles in every direction (the key tile() caches under)
+export const tileKey = (x, z) => (x + 33554432) * 67108864 + (z + 33554432);
+const PREFILL_CAP = 65536; // natural tiles waiting to be used: a few hundred chunks' worth
 const SIDES4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // The rock over open space as the world made it, before the player mined or laid anything.
 const naturalSlabs = (t) => (t.h0 !== undefined ? t.slabs0 : t.slabs);
@@ -82,6 +85,8 @@ export class Worldgen {
     this.kind = worldType(type);
     this.type = WORLD_TYPES[this.kind];
     this.cache = new Map();
+    // natural land worked out ahead of time by the chunk workers (see render/natural-pool.js), used once
+    this.prefilled = new Map();
     this.settledOf = new WeakMap(); // cached tile -> its settledCell (see settledAt)
     // ground the player has changed: "x,z" -> { h, hollows, slabs, put }, the tile's column as it
     // now stands, with what was laid on it (on water, h is the bed). Tiles never touched are not in here.
@@ -284,9 +289,18 @@ export class Worldgen {
     return null;
   }
 
+  // Natural land worked out elsewhere (a worker with its own generator from the same seed): [key, tile]
+  // pairs, each used by natural() once instead of working the tile out again. The oldest go first.
+  prefillNatural(entries) {
+    for (const [k, t] of entries) this.prefilled.set(k, t);
+    for (const k of this.prefilled.keys()) {
+      if (this.prefilled.size <= PREFILL_CAP) break;
+      this.prefilled.delete(k);
+    }
+  }
+
   tile(x, z) {
-    // one number per tile; good for about 33 million tiles in every direction
-    const k = (x + 33554432) * 67108864 + (z + 33554432);
+    const k = tileKey(x, z);
     let t = this.cache.get(k);
     if (t) return t;
     t = this.build(x, z, true);
@@ -950,6 +964,13 @@ export class Worldgen {
 
   // The land as it would be with nobody living on it. A fresh object each time; tile() is the cached, final answer.
   natural(x, z) {
+    if (this.prefilled.size) {
+      const k = tileKey(x, z), pre = this.prefilled.get(k);
+      if (pre) {
+        this.prefilled.delete(k); // build() changes the tile it is given: never hand the same one out twice
+        return pre;
+      }
+    }
     if (isDungeonRealm(x, z)) {
       const slot = Math.floor((x - DUNGEON_REALM_X) / FLOOR_CELL);
       const floor = Math.floor(z / FLOOR_CELL) + 50;

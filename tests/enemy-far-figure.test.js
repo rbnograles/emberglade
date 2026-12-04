@@ -9,7 +9,8 @@ describe('creatures far from the player', () => {
   let game, view;
   beforeAll(() => {
     game = { enemies: [], projectiles: [], bolts: [], player: { x: 0, y: 0, z: 0 } };
-    view = new Enemies(new THREE.Scene(), game);
+    // unbatched, as the bestiary draws them (crowds in the game are batched: enemy-instancing.test.js)
+    view = new Enemies(new THREE.Scene(), game, null, { batched: false });
   });
   let id = 100;
   const place = (kind, x) => {
