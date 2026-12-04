@@ -272,7 +272,8 @@ export function updateHoverMarker(marker, root, inflate = OUTLINE_INFLATE) {
 
   let used = 0;
   const visit = (obj) => {
-    if (!obj.visible) return;
+    // a creature drawn in its kind's batch (render/creature-batch.js) keeps its own meshes, hidden
+    if (!obj.visible && !obj.userData.batched) return;
     if (obj.isMesh && obj.geometry) {
       let line = marker.children[used];
       if (!line) {

@@ -22,6 +22,7 @@ import { createHoverMarker, updateHoverMarker } from './hover-target.js';
 import { POP_TIME, popScale } from './feel.js';
 import { Gusts, flapWings } from './gusts.js';
 import { TitanMotion, TITAN_PART, TITAN_EYES, poseTitan } from './titan-rig.js';
+import { Instances, flashMaterial, warmCreatureProgram } from './creature-batch.js';
 
 function primaryGeometryColour(geometry) {
   const colors = geometry?.getAttribute('color');
@@ -3243,9 +3244,13 @@ const STRUCK_FADE = 4; // per second: 1 / the flash's length
 // forward to strike, heads lunge, jaws drop open to bite and tails lash. Each kind keeps its own
 // pace, sways while idle, lunges as it strikes and squashes when hit.
 export class Enemies {
-  constructor(scene, game) {
+  // batched: draw crowds of the smaller kinds in instanced batches (render/creature-batch.js). The
+  // bestiary turns it off, since it moves the creatures' meshes itself after update().
+  constructor(scene, game, _models = null, { batched = true } = {}) {
     this.scene = scene;
     this.game = game;
+    this.batched = batched;
+    this.batches = new Set(); // kinds that have a batch: emptied and filled again every frame
     // per kind: its own faint glow, exact unscaled topY (for sea boss submersion), body geometry, and parts
     const rigTopY = (rig) => {
       let maxY = 0;
@@ -3272,6 +3277,7 @@ export class Enemies {
     // instead of seven of each. Big, winged and titan creatures are seen moving from far off, so they
     // keep every part. One geometry per kind, shared by every creature of it.
     for (const [id, k] of Object.entries(this.kinds)) k.stands = !k.winged && !k.titan && (ENEMY_KINDS[id]?.size ?? 1) <= 2.5;
+    if (batched) this.warmMesh = warmCreatureProgram(scene, Object.values(this.kinds)[0].material);
     this.gusts = new Gusts(scene); // the wind their wings make
     // whatever they throw, in flight: unit cubes, stretched and coloured to suit each kind of shot
     this.shotGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -3286,7 +3292,7 @@ export class Enemies {
 
   add(e) {
     const kind = this.kinds[e.kind], group = new THREE.Group();
-    const entry = { group, parts: [], step: 0, struck: e.struck ?? 0, flash: 0, hurtMat: null };
+    const entry = { group, parts: [], step: 0, struck: e.struck ?? 0, flash: 0, hurtMat: null, kindId: e.kind };
     const mesh = (geometry) => {
       const m = new THREE.Mesh(geometry, kind.material);
       m.castShadow = true;
@@ -3305,7 +3311,25 @@ export class Enemies {
       }
       entry.parts.push({ mesh: m, kind: p.kind, phase: p.phase });
     }
-    if (kind.stands) {
+    if (kind.stands && this.batched) {
+      kind.farGeometry ??= mergeFigure(group); // the parts still stand at rest: nothing has posed them yet
+      // its own meshes are posed and picked as ever, but the kind's batch draws them
+      group.traverse((o) => {
+        if (!o.isMesh) return;
+        o.visible = false;
+        o.userData.batched = true; // the hover outline still traces it (render/hover-target.js)
+      });
+      entry.batched = true;
+      if (!kind.batch) {
+        const mat = flashMaterial(kind.material);
+        kind.batch = {
+          parts: [kind.body, ...kind.parts.map((p) => p.geometry)].map((g) => new Instances(this.scene, g, mat, true)),
+          far: new Instances(this.scene, kind.farGeometry, mat, true), // the merged stand-in, within the sun's shadow
+          farDim: new Instances(this.scene, kind.farGeometry, mat, false), // and past it
+        };
+        this.batches.add(kind);
+      }
+    } else if (kind.stands) {
       kind.farGeometry ??= mergeFigure(group); // the parts still stand at rest: nothing has posed them yet
       entry.far = new THREE.Mesh(kind.farGeometry, kind.material);
       entry.far.userData.farFigure = true;
@@ -3327,6 +3351,47 @@ export class Enemies {
     }
     v.far.castShadow = far < SHADOW_REACH;
     return distant;
+  }
+
+  // A batched creature: how far it is from the player, and whether that makes it a stand-in.
+  away(v, e) {
+    const p = this.game.player;
+    v.away = p ? Math.hypot(e.x - p.x, e.z - p.z) : 0;
+    return (v.distant = v.away > FAR_FIGURE);
+  }
+
+  // A batched creature's red flash: the same count of blows and the same fade as flashStruck, carried
+  // to the batch as a number instead of a red copy of the material.
+  fadeFlash(e, v, dt) {
+    if ((e.struck ?? 0) !== v.struck) {
+      v.struck = e.struck ?? 0;
+      v.flash = 1;
+    }
+    v.flash = Math.max(0, v.flash - dt * STRUCK_FADE);
+  }
+
+  // Copy every batched creature into its kind's batch: part by part near, its stand-in far.
+  fillBatches() {
+    for (const kind of this.batches) {
+      kind.batch.parts.forEach((b) => b.begin());
+      kind.batch.far.begin();
+      kind.batch.farDim.begin();
+    }
+    for (const [id, v] of this.shown) {
+      if (!v.batched) continue;
+      const batch = this.kinds[v.kindId].batch;
+      v.group.updateMatrixWorld(true);
+      if (v.distant) (v.away < SHADOW_REACH ? batch.far : batch.farDim).push(v.group.matrixWorld, v.flash);
+      else {
+        batch.parts[0].push(v.group.children[0].matrixWorld, v.flash);
+        for (let j = 0; j < v.parts.length; j++) batch.parts[j + 1].push(v.parts[j].mesh.matrixWorld, v.flash);
+      }
+    }
+    for (const kind of this.batches) {
+      kind.batch.parts.forEach((b) => b.end());
+      kind.batch.far.end();
+      kind.batch.farDim.end();
+    }
   }
 
   // The Unmade Titan (render/titan-rig.js) is posed whole by its own motion, not part by part: seated
@@ -3398,7 +3463,7 @@ export class Enemies {
       const stride = Math.sin(t * gait.pace) * v.step, idle = Math.sin(t * 1.8);
       // striking: 0 -> 1 -> 0 over a third of a second
       const strike = Math.sin(Math.min(1, (e.strike ?? 0) / 0.35) * Math.PI);
-      const distant = v.far ? this.standIn(v, e) : false;
+      const distant = v.batched ? this.away(v, e) : v.far ? this.standIn(v, e) : false;
       const wing = this.kinds[e.kind].winged ? flapWings(v, e, kind.size, dt, strike) : null;
       if (wing?.gust) {
         const reach = 3.2 * v.group.scale.x; // half the wingspan, in tiles
@@ -3434,7 +3499,8 @@ export class Enemies {
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);
       v.group.scale.set(s * wide, s * tall, s * wide);
-      this.flashStruck(e, v, dt);
+      if (v.batched) this.fadeFlash(e, v, dt);
+      else this.flashStruck(e, v, dt);
     }
     this.gusts.update(dt);
     for (const [id, v] of this.shown) {
@@ -3444,6 +3510,7 @@ export class Enemies {
         this.shown.delete(id);
       }
     }
+    this.fillBatches();
     // Shots in flight: a head piece and a trail behind it, by the look of its kind. Fire is a fat
     // tumbling ember with a long red tail, ice a pale shard, lightning a jagged white streak.
     let used = 0;

@@ -243,7 +243,8 @@ scene.add(patch);
 const traveller = new PlayerModel(DEFAULT_LOOK, null);
 traveller.group.rotation.y = 0.5;
 scene.add(traveller.group);
-const view = new Enemies(scene, world);
+// unbatched: the sea creatures are lifted onto the patch below, after update(), by moving their own meshes
+const view = new Enemies(scene, world, null, { batched: false });
 // The Unmade Titan's throne, roughly, from the measurements the hall is built from (game/throne.js): a
 // seat, two armrests and a backrest, behind the creature's origin as it faces. Throne: it sits on it,
 // and unticking it plays its rise. ?throne starts it seated; ?rise=<0..1> holds it part way up.
