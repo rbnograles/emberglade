@@ -7,7 +7,7 @@ export const WORLD_LORE = {
   sand: 'Dry, flat and bare, but the rocks here carry more copper and coal than anywhere in the lowlands.',
   mountain: 'High grey rock where golems walk by day and night. Come for the ore and the crystal.',
   snow: 'The peaks above the mountains. Crystal lies thick here for anyone who can stand the cold.',
-  winter: 'The frozen region. Without warm clothes the cold wears you down. Rime rock and old cairns are found here.',
+  winter: 'The coldest country. Without warm clothes the cold wears you down. Rime rock and old cairns are found here.',
   volcano: 'The burning mountain. Lava does not forgive a wrong step, and the heat needs gear of its own. Ember rock and iron.',
   ash: 'Grey land round the volcano, under falling ash. Dead trees, kiln ruins and buried hoards.',
   canyon: 'Red sandstone cut into deep walls and arches. Easy to get lost in, hard to climb out of.',

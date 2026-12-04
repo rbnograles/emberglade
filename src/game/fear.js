@@ -7,7 +7,7 @@
  *   - **No spawns**: lower-level monsters never appear by chance (night creatures, wanderers,
  *     roaming denizens, cave dwellers, sea snappers, mountain golems) within the aura.
  *   - **Scared off**: lower-level monsters already about turn tail and flee (they reuse the same
- *     `e.fear` flight that Conqueror's Haki drives in `Game.updateEnemies`), and so drift past the
+ *     `e.fear` flight that Conqueror's Will drives in `Game.updateEnemies`), and so drift past the
  *     despawn range and vanish.
  *   - **Defiance**: a *Unique*-tier monster (the Glasswalker, the roaming denizens) is proud. Each one
  *     rolls once to defy the aura; the closer its level to the player's, the likelier it is

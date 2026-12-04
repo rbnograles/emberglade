@@ -73,11 +73,12 @@ export function buildMenu(game, hooks) {
         el('small', '', `${WORLD_TYPES[info.worldType]?.name ?? 'Classic Continents'} · ${difficultyName(info.difficulty)}`),
       );
     } else text.append(el('b', '', 'Empty slot'), el('span', '', 'Room for a new adventure'));
-    card.append(el('span', 'wnum', String(n)), text, el('span', 'wtag', current ? 'Playing now' : info ? 'Switch →' : 'New game →'));
+    card.append(el('span', 'wnum', String(n)), text, el('span', 'wtag', current ? 'Playing now' : info?.newer ? 'Needs an update' : info ? 'Switch →' : 'New game →'));
+    if (info?.newer) card.title = 'Saved by a newer version of Emberglade. Reload the page to update the game.';
     card.setAttribute('aria-label', `World ${n}: ` + (info ? `${info.name ?? ''} day ${info.day}, level ${info.level}` : 'empty') + (current ? ', playing now' : ''));
     if (current) card.setAttribute('aria-current', 'true');
     card.addEventListener('click', () => {
-      if (current) return;
+      if (current || info?.newer) return;
       hooks.beforeLeave(false);
       setSlot(n);
       location.reload();
@@ -115,7 +116,7 @@ export function buildMenu(game, hooks) {
     if (await importSave(file.files[0])) {
       hooks.beforeLeave(true);
       location.reload();
-    } else ask({ title: 'Could not import', text: 'That file is not an Emberglade world.' });
+    } else ask({ title: 'Could not import', text: 'That file is not an Emberglade world, or it was saved by a newer version of the game.' });
   });
 
   // ---- cloud ----

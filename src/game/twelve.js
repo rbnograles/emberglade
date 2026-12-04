@@ -177,15 +177,22 @@ export class Twelve {
       this.heard.push(id);
     }
     if (this.taken.length === TWELVE_ORDER.length) {
-      out.push(CLOSE);
-      if (!this.done) this.finish();
+      if (!this.done) {
+        out.push(CLOSE);
+        this.finish();
+      }
+      out.push(...(this.game.finale?.talk() ?? [])); // where the Titan sleeps, and how it goes (finale.js)
+      if (!out.length) out.push(CLOSE);
     } else if (!out.length) out.push(this.pointer());
     this.game.emit('story', { state: 'heard' });
     return out;
   }
 
   // What she would say now, without being told anything.
-  words() { return [this.done || this.taken.length === TWELVE_ORDER.length ? CLOSE : this.pointer()]; }
+  words() {
+    const next = this.done ? this.game.finale?.words() ?? [] : [];
+    return next.length ? next : [this.done || this.taken.length === TWELVE_ORDER.length ? CLOSE : this.pointer()];
+  }
 
   finish() {
     const g = this.game;
@@ -201,7 +208,7 @@ export class Twelve {
 
   // The row the HUD shows over the jobs once the prologue is done, or null once the chapter is closed.
   hudLine() {
-    if (this.done) return null;
+    if (this.done) return this.game.finale?.hudLine() ?? null;
     const n = this.taken.length, who = `The Twelve · ${n}/${TWELVE_ORDER.length}`;
     if (n === TWELVE_ORDER.length) return { who, what: 'Go back to Hesper', state: 'see Hesper' };
     const id = this.next, s = this.sites?.get(id), p = this.game.player;
@@ -214,7 +221,7 @@ export class Twelve {
 
   // The mark over Hesper: '?' at twelve of twelve until she is told, '!' while she has seals to hear of.
   mark() {
-    if (this.done) return '';
+    if (this.done) return this.game.finale?.mark() ?? '';
     if (this.taken.length === TWELVE_ORDER.length) return '?';
     return this.taken.some((id) => !this.heard.includes(id)) ? '!' : '';
   }
@@ -231,11 +238,13 @@ export class Twelve {
       else if (this.revealed.has(id)) out.push({ ...m, color: COLOURS.revealed, label: `${LORE[id].name} · ${TWELVE[id].seal}` });
       else out.push({ ...m, color: COLOURS.unknown, label: `? ${countryName(id)}` });
     }
+    out.push(...(this.game.finale?.marks() ?? [])); // the Caldera of the Unmade
     return out;
   }
 
   // The compass shows only the next seal, once told.
   compassMark() {
+    if (this.done) return this.game.finale?.compassMark() ?? null;
     const id = this.told && !this.done ? this.next : null, s = id && this.sites?.get(id);
     return s ? { x: s.x + 0.5, z: s.z + 0.5, color: this.revealed.has(id) ? COLOURS.revealed : COLOURS.unknown } : null;
   }

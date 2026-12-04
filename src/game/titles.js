@@ -882,7 +882,7 @@ export function checkTitleUnlocks(game) {
       case 'questline_done': {
         const ql = game.questlines;
         const stage = ql?.stage?.[rule.questline] ?? 0;
-        met = stage >= 6;
+        met = stage >= 6 || (rule.orBound && !!game.finale?.bound); // Savior of Emberglade: or bind the Titan (finale.js)
         break;
       }
       case 'adventurer_milestone':

@@ -908,7 +908,7 @@ export function exileCityFolk(city) {
     }),
     velarisNpc(city, {
       id: 'exile:innkeeper',
-      name: 'Innkeeper Bram',
+      name: 'Innkeeper Hobb',
       role: 'exile_innkeeper',
       lv: 335,
       dx: -12,
@@ -933,7 +933,7 @@ export function exileCityFolk(city) {
     ['Warden Orin', -3, -24, Math.PI, 365],
     ['Warden Sera', 3, -24, Math.PI, 360],
     ['Bridge-Warden Kael', bridgeMidX, 0, Math.PI / 2, 370],
-    ['Bastion-Warden Darian', bastionWardenX, 0, -Math.PI / 2, 375],
+    ['Bastion-Warden Wystan', bastionWardenX, 0, -Math.PI / 2, 375],
   ];
   wardenPosts.forEach(([name, dx, dz, dir, lv], i) => {
     folk.push(velarisNpc(city, {
@@ -962,14 +962,14 @@ export function exileCityFolk(city) {
     ['Archivist Mirella', -14, -13, 0, 0x3a2847, 0xf2c94c, 340, 'The Hall of Edicts records every writ ever sealed in Emberglade — and the ancient Charter of Sovereign\'s Absolution.'],
     ['Scribe Aldous', -16, -15, Math.PI / 2, 0x2b3a4a, 0xd9c27a, 330, 'Arch-Confessor Vaelen inside the Grand Cathedral guards the six trials that forge the Sovereign\'s Absolution armor.'],
     ['Sister Calista', -14, -1, Math.PI / 2, 0x5c1f2e, 0xf2efe6, 335, 'Inside the Chapel of the Unbound Scales, we pray for exiles seeking redemption beyond any hunter\'s reach.'],
-    ['Exiled Duke Rowan', -14, 12, 0, 0x4a2433, 0xf2c94c, 350, 'Five star bastions guard our sanctuary — before Velaris raised its star walls and black spires, a Level 8 Blood Decree meant certain death.'],
-    ['Bard Lyra', -11, 13, -Math.PI / 2, 0x2a544f, 0xe0b04a, 325, 'They sing of a full six-piece armor forged in Velaris that renders its wearer forever untouched by bounty!'],
-    ['Broker Vance', 15, 13, Math.PI, 0x383440, 0x5ce1e6, 335, 'Cassia, Korin, Selene, and Bram ignore every royal Trade Embargo — Velaris answers to no crown.'],
-    ['Artisan Tessa', 12, 7, Math.PI / 2, 0x5c3a28, 0xd9a47a, 330, 'Master Armorer Korin in the northeast forge keeps the finest steel and repair kits in the sanctuary.'],
-    ['Scholar Oren', -6, 3, 0, 0x2d3547, 0x9fdcf5, 335, 'Look up at the fourteen-storey Great Spire at the heart of our five-pointed Star Citadel — you can spot Velaris from leagues away.'],
-    ['Lady Isolde', 6, 3, Math.PI, 0x5e2336, 0xf2c94c, 340, 'Walk east across the triple-towered viaduct bridge to see the Crimson Bastion Keep overlooking the outer star flank.'],
+    ['Exiled Duke Corbin', -14, 12, 0, 0x4a2433, 0xf2c94c, 350, 'Five star bastions guard our sanctuary — before Velaris raised its star walls and black spires, an Apex Anathema, the law\'s eighth and last level, meant certain death.'],
+    ['Bard Linnet', -11, 13, -Math.PI / 2, 0x2a544f, 0xe0b04a, 325, 'They sing of a full six-piece armor forged in Velaris that renders its wearer forever untouched by bounty!'],
+    ['Broker Vance', 15, 13, Math.PI, 0x383440, 0x5ce1e6, 335, 'Cassia, Korin, Selene, and Hobb ignore every royal Trade Embargo — Velaris answers to no crown.'],
+    ['Artisan Perrin', 12, 7, Math.PI / 2, 0x5c3a28, 0xd9a47a, 330, 'Master Armorer Korin in the northeast forge keeps the finest steel and repair kits in the sanctuary.'],
+    ['Scholar Ambrose', -6, 3, 0, 0x2d3547, 0x9fdcf5, 335, 'Look up at the fourteen-storey Great Spire at the heart of our five-pointed Star Citadel — you can spot Velaris from leagues away.'],
+    ['Lady Rosalind', 6, 3, Math.PI, 0x5e2336, 0xf2c94c, 340, 'Walk east across the triple-towered viaduct bridge to see the Crimson Bastion Keep overlooking the outer star flank.'],
     ['Chronicler Fen', -6, -14, 0, 0x334038, 0xd9c27a, 335, 'Even the 100 Mercenaries and Guild Enforcers lower their blades at Velaris\'s star walls — none dare disturb a city of peace-loving titans.'],
-    ['Exile Captain Garrick', 6, -14, 0, 0x402a2a, 0xe05a4f, 355, 'Defeat three bounty hunters or clear your writ here, and Vaelen will deem you worthy of the Absolution Greaves.'],
+    ['Exile Captain Halvard', 6, -14, 0, 0x402a2a, 0xe05a4f, 355, 'Defeat three bounty hunters or clear your writ here, and Vaelen will deem you worthy of the Absolution Greaves.'],
     ['Acolyte Nessa', 0, 7, 0, 0x452238, 0xf2c94c, 320, 'Welcome to the Great Exile Pardon City of Velaris! Enter the Grand Cathedral ahead to meet Morvain and Vaelen.'],
   ];
 

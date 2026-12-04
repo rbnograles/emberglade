@@ -451,7 +451,7 @@ export function beginningCityFolk(city) {
     }),
     beginningNpc(city, {
       id: 'beginning:hunter',
-      name: 'Scout Elowen',
+      name: 'Scout Tamar',
       role: 'hunter',
       lv: 24,
       dx: -5,

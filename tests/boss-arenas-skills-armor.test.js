@@ -187,11 +187,12 @@ describe('four distinct skills per boss', () => {
     const greatKinds = Object.entries(ENEMY_KINDS).filter(([, spec]) => isGreat(spec.tier));
     expect(greatKinds.length).toBeGreaterThan(40);
     for (const [kind, spec] of greatKinds) {
-      const kit = bossSkillsOf(kind, spec);
-      expect(kit, kind).toHaveLength(BOSS_SKILL_COUNT);
-      expect(kit.map((s) => s.slot), kind).toEqual([1, 2, 3, 4]);
-      expect(kit.map((s) => s.type), kind).toEqual(['impact', 'line', 'nova', 'cataclysm']);
-      expect(new Set(kit.map((s) => s.name)).size, kind).toBe(4);
+      // the true Titan has four more after these (tests/unmade-titan.test.js)
+      const kit = bossSkillsOf(kind, spec), core = kit.slice(0, BOSS_SKILL_COUNT);
+      expect(kit, kind).toHaveLength(kind === 'unmade' ? 8 : BOSS_SKILL_COUNT);
+      expect(core.map((s) => s.slot), kind).toEqual([1, 2, 3, 4]);
+      expect(core.map((s) => s.type), kind).toEqual(['impact', 'line', 'nova', 'cataclysm']);
+      expect(new Set(kit.map((s) => s.name)).size, kind).toBe(kit.length);
     }
   });
 

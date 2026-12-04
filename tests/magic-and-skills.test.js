@@ -109,7 +109,7 @@ describe('long-range magic weapons', () => {
 });
 
 describe('invocation questline skills and Elemental & Space branch', () => {
-  it('defines questline-gated Haki/anime invocations and moved Elemental & Space skills', () => {
+  it('defines questline-gated Will/sovereign invocations and moved Elemental & Space skills', () => {
     expect(INVOCATIONS.map((n) => n.id)).toEqual([
       'observation_haki',
       'armament_haki',
@@ -142,9 +142,9 @@ describe('invocation questline skills and Elemental & Space branch', () => {
     expect(skillElement('gravity_crush')).toBe('space');
   });
 
-  it('gates Invocations behind Path of the Unbound Will questline and unlocks Rank 1 free on claim', () => {
+  it('gates Invocations behind Path of the Kindled Will questline and unlocks Rank 1 free on claim', () => {
     const g = newGame(100);
-    expect(g.progress.blocker('observation_haki')).toMatch(/Unbound Will/);
+    expect(g.progress.blocker('observation_haki')).toMatch(/Kindled Will/);
     expect(g.learnSkill('armament_haki')).toBe(false);
 
     // Meet Kaien, complete his first authored trial, and learn at the teacher rather than claiming in Chronicle.
@@ -595,7 +595,7 @@ describe('area skills, and how they are aimed', () => {
     expect(g.actives.zones).toHaveLength(0);
   });
 
-  it('weighs each creature in Conqueror\'s Haki by its level against the caster\'s: fall, freeze, flee, weaken or anger', () => {
+  it('weighs each creature in Conqueror\'s Will by its level against the caster\'s: fall, freeze, flee, weaken or anger', () => {
     // a golem is level 10; at rank 1 the will is the caster's own level
     const aweAt = (level) => {
       const g = newGame(Math.max(20, level)), p = g.player; // enough Spirit for its mana
@@ -650,7 +650,7 @@ describe('area skills, and how they are aimed', () => {
     }
   });
 
-  it('kills the far weaker wild animals with Conqueror\'s Haki, and never simply fells a great creature', () => {
+  it('kills the far weaker wild animals with Conqueror\'s Will, and never simply fells a great creature', () => {
     const g = newGame(40), p = g.player;
     g.progress.setUnlockedInvocations(['conquerors_haki']);
     expect(g.progress.has('conquerors_haki')).toBe(true);
@@ -756,7 +756,7 @@ describe('area skills, and how they are aimed', () => {
     fp.dispose();
   });
 
-  it('keeps Armament Haki within the damage-taken limit it can reach', () => {
+  it('keeps Armament Will within the damage-taken limit it can reach', () => {
     for (const node of INVOCATIONS) {
       for (const [key, v] of Object.entries(node.active.buff ?? {})) {
         if (key in MOD_LIMITS) expect(Math.max(...[v].flat()), `${node.id}.${key}`).toBeLessThanOrEqual(MOD_LIMITS[key]);

@@ -5,7 +5,7 @@
 // the plate shimmers through every colour under a halo.
 //
 // A set with a style is a frame of its own on top of that (STYLES): the three other suits of rank EX
-// (aegis, eclipse, tempest) and Velaris's Sovereign's Absolution (sol). The lit parts of a full-face
+// (aegis, eclipse, tempest), Velaris's Sovereign's Absolution (sol) and the Warden's Ember Vigil (vigil). The lit parts of a full-face
 // helm's eyes and a cuirass's core are listed in v.glow, so the wearer's model can make them shine.
 //
 // Every piece is drawn in the same voxel frame as the knightly pieces in armour-models.js (helm x/z
@@ -26,6 +26,7 @@ const STYLE_PLATE = {
   tempest: { W: 0xf2f5f7, WD: 0xbfcad0, J: 0x2c3a3a },
   poseidon: { W: 0xb6e7e9, WD: 0x72aeb8, J: 0x183b4b, S: 0x247f8f },
   sol: { W: 0xf4efe4, WD: 0xd6cdbd, J: 0x34343e, S: 0xa58ea8 },
+  vigil: { W: 0x2f2b31, WD: 0x1f1c22, J: 0x121014, S: 0x3a302b },
 };
 const mechaPalette = (set, r) => {
   const p = paletteOf(set, r);
@@ -71,9 +72,9 @@ const mechaHelm = (set, r, side = null) => {
       if (r >= 6) h.set(3 - i, 6 + i, 9, p.TD);
     }
     if (r === 6) for (let i = 1; i <= 3; i++) h.set(2 - i, 7 + Math.round(i * 0.5), 9, i === 3 ? p.G : p.TL); // a second, flatter pair: the crest fans out
-    if (r >= 5 && p.style !== 'sol' && p.style !== 'eclipse') wing(h, -1, 4, 3, r === 8 ? 'medium' : 'small', p, true); // fins swept back from the ears
+    if (r >= 5 && p.style !== 'sol' && p.style !== 'eclipse' && p.style !== 'vigil') wing(h, -1, 4, 3, r === 8 ? 'medium' : 'small', p, true); // fins swept back from the ears
   }
-  if (r >= 7 && p.style !== 'aegis' && p.style !== 'tempest') {
+  if (r >= 7 && p.style !== 'aegis' && p.style !== 'tempest' && p.style !== 'vigil') {
     // a horn rising from the brow, lit along its edge
     v.box(3, 8, 8, 4, 10, 8, p.T).box(3, 11, 8, 3, 12, 8, p.T).set(3, 13, 8, p.G);
     v.box(4, 8, 9, 4, 11, 9, p.G);
@@ -494,6 +495,64 @@ const STYLES = {
       b.box(0, 1, 6, 3, 2, 7, p.S).box(1, 1, 8, 2, 1, 9, p.S); // pointed mauve toes
       tube(b, 0, 3, 3, 6, 0, 3, () => p.S);
       b.set(1, 3, -1, p.T).set(1, 4, -2, p.T).set(1, 5, -3, p.G); // a spur swept up from the heel
+    },
+  },
+  // Ember Vigil: the last warden's suit (Oswin Lastlight, docs/world-lore.md), never made at a bench.
+  // Soot-black plate edged in old gold: a crown of gold tines round a crest of flame, a hearth burning
+  // behind a gold grille where the others carry a cockpit, a brazier carried on the back, gold-edged
+  // lames stepping down the shoulders, a tabard at the waist and a lantern-shield on the left arm.
+  vigil: {
+    helm(v, p, halves) {
+      v.box(0, 6, 0, 7, 6, 7, p.T); // an old-gold band round the brow
+      for (const h of halves) {
+        // crown tines on the crown's edge, tallest at the back, each tipped in ember
+        for (const [z, tall] of [[1, 3], [4, 2], [6, 1]]) h.box(1, 8, z, 1, 7 + tall, z, p.T).set(1, 8 + tall, z, p.G);
+        h.box(-1, 5, 1, -1, 6, 6, p.TD); // gold rims over the ears
+      }
+      // the crest: a flame licking up from the crown in three tongues, white at its heart
+      v.box(3, 9, 2, 4, 12, 4, p.G).box(3, 13, 3, 4, 14, 3, p.core).set(3, 15, 3, p.G);
+      v.box(3, 9, 5, 3, 10, 5, p.G).box(4, 9, 1, 4, 11, 1, p.G);
+    },
+    cuirass(v, p, halves) {
+      // the hearth: a fire behind a gold grille in the chest
+      v.box(2, 5, 5, 5, 9, 5, p.T); // the grille's frame
+      v.box(3, 6, 5, 4, 8, 5, p.G).box(3, 7, 5, 4, 7, 5, p.core); // the fire, white at its heart
+      for (const x of [2, 5]) v.box(x, 6, 6, x, 8, 6, p.TD); // the grille's bars, standing proud
+      v.box(2, 9, 6, 5, 9, 6, p.TD); // and its lintel
+      for (const h of halves) {
+        h.box(0, 11, 0, 1, 13, 3, p.W).box(0, 13, 0, 1, 13, 3, p.T); // a high collar, rimmed in gold
+        h.paint(0, 5, 4, 0, 9, 4, p.T); // gold edges down the chest
+      }
+      // the brazier on its back: a gold bowl on the backpack, a fire always burning in it
+      v.box(1, 10, -4, 6, 10, -2, p.T).box(2, 9, -3, 5, 9, -3, p.TD); // the bowl and its foot
+      v.box(2, 11, -4, 5, 12, -2, p.G).box(3, 13, -3, 4, 14, -3, p.G).set(3, 15, -3, p.core).set(4, 14, -4, p.core); // the flames
+    },
+    pauldron(s, p) {
+      s.box(-3, 2, -1, -3, 5, 4, p.W).box(-3, 2, -1, -3, 2, 4, p.T); // a second lame over the outer plate, gold-edged
+      s.box(-4, 1, 0, -4, 3, 3, p.W).box(-4, 1, 0, -4, 1, 3, p.T); // and a third, lower
+      s.box(0, 7, 0, 2, 7, 3, p.T).set(1, 8, 1, p.G).set(1, 8, 2, p.G); // gold over the top plate, an ember stud
+    },
+    vambrace(a, p, flip) {
+      if (flip) {
+        // the warden's lantern-shield: a tall soot plate rimmed in gold, a hearth-light behind two bars
+        a.box(-2, 0, -1, -2, 10, 4, p.W);
+        a.box(-2, 0, -1, -2, 0, 4, p.T).box(-2, 10, -1, -2, 10, 4, p.T).box(-2, 1, -1, -2, 9, -1, p.T).box(-2, 1, 4, -2, 9, 4, p.T);
+        a.box(-3, 4, 1, -3, 6, 2, p.G).box(-3, 5, 1, -3, 5, 2, p.core); // the light
+        a.box(-4, 4, 1, -4, 4, 2, p.TD).box(-4, 6, 1, -4, 6, 2, p.TD); // its bars
+      }
+      a.paint(0, 2, 4, 3, 2, 4, p.T); // a gold band at the elbow
+    },
+    skirt(v, p) {
+      // a tabard hanging before the legs, edged in gold, an ember flame on it
+      v.box(3, 5, 5, 6, 11, 5, p.P).box(3, 5, 5, 6, 5, 5, p.T).box(3, 6, 5, 3, 11, 5, p.T).box(6, 6, 5, 6, 11, 5, p.T);
+      v.box(4, 8, 6, 5, 9, 6, p.G).set(4, 10, 6, p.G);
+    },
+    leg(h, p) {
+      h.box(0, 6, 4, 3, 6, 5, p.T); // gold over the knee
+      h.box(0, 1, 4, 3, 1, 4, p.T); // and round the shin's hem
+    },
+    sabaton(b, p) {
+      b.box(0, 1, 6, 3, 2, 7, p.T).box(1, 1, 8, 2, 1, 8, p.T); // gold toe caps
     },
   },
 };

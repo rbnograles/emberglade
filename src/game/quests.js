@@ -455,7 +455,7 @@ export class Quests {
   // How far along a job is, as [done, of].
   progress(q) {
     if (q.type === 'fetch') return [Math.min(q.n, this.game.inv.count(q.item)), q.n];
-    if (q.type === 'slay' || q.type === 'hunt') return [Math.min(q.n, q.count), q.n];
+    if (q.type === 'slay' || q.type === 'hunt' || q.type === 'warden') return [Math.min(q.n, q.count), q.n];
     if (q.type === 'track') return [0, 1];
     return [0, 1];
   }

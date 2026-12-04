@@ -1326,7 +1326,8 @@ describe('mythical creatures and the journal', () => {
     }
     // every creature, common or rare, has a page and a weakness
     for (const kind of Object.keys(ENEMY_KINDS)) expect(LORE[kind] && ENEMY_KINDS[kind].weak).toBeTruthy();
-    expect(new Set(Object.values(LORE).map((l) => l.name)).size).toBe(Object.keys(ENEMY_KINDS).length);
+    // names are unique, save the true Titan (a story kind), which shares its name with the roaming one
+    expect(new Set(Object.entries(LORE).filter(([k]) => !ENEMY_KINDS[k]?.story).map(([, l]) => l.name)).size).toBe(Object.keys(ENEMY_KINDS).filter((k) => !ENEMY_KINDS[k].story).length);
   });
 
   it('keeps them to their territories: none comes out at random, by day or by night', () => {
