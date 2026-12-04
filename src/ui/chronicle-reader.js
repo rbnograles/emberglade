@@ -1,4 +1,5 @@
 import './chronicle.css';
+export { default as CHAPTER_ART } from './chronicle-chapter-art.json';
 import { skillIcon } from './skillbar.js';
 
 export const PATH_ART = Object.freeze({
@@ -7,12 +8,12 @@ export const PATH_ART = Object.freeze({
   vanguard: '/chronicle/vanguard.jpg', sovereign: '/chronicle/sovereign.jpg',
   artisan: '/chronicle/artisan.jpg', pardon: '/chronicle/pardon.jpg',
   invocations: '/chronicle/invocations.jpg',
-  // the EX suits' paths: the Guild's hall, the Ashlands, the peaks, and the caldera in the Volcano
-  aegis: '/scenes/guild-hall.jpg', eclipse: '/chronicle/stories/arc_ash.jpg',
-  tempest: '/chronicle/stories/arc_mountain.jpg', vigil: '/chronicle/stories/arc_volcano.jpg',
+  // Dedicated paintings for the EX suit paths.
+  aegis: '/chronicle/chapters/path-aegis.jpg', eclipse: '/chronicle/chapters/path-eclipse.jpg',
+  tempest: '/chronicle/chapters/path-tempest.jpg', vigil: '/chronicle/chapters/path-vigil.jpg',
 });
 
-// One painting per narrative arc, shared by that arc's twelve chapters.
+// Regional paintings remain the fallback until each chapter has its own artwork.
 export const STORY_ART = Object.freeze(Object.fromEntries([
   'arc_meadow', 'arc_autumn', 'arc_blossom', 'arc_pine', 'arc_sand',
   'arc_canyon', 'arc_mountain', 'arc_snow', 'arc_winter', 'arc_ash',

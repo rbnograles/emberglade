@@ -18,7 +18,7 @@ const isMainStory = q => !claimedInMercMenu(q);
 import { claimedInMercMenu } from '../game/world-story.js';
 import { ARENA_RANKS } from '../game/colosseum.js';
 import { COLOSSEUM_NAME } from '../world/colosseum.js';
-import { chapterReader, PATH_ART, STORY_ART, STORY_ART_FALLBACKS } from './chronicle-reader.js';
+import { chapterReader, PATH_ART, CHAPTER_ART, STORY_ART, STORY_ART_FALLBACKS } from './chronicle-reader.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -520,7 +520,7 @@ export class Chronicle {
     const grid = el('div', 'grid');
     const known = this.all || c.seen, p = el('article', 'place' + (known ? '' : ' blank'));
     p.dataset.entryId = 'arena:colosseum';
-    p.dataset.art = '/scenes/guild-hall.jpg';
+    p.dataset.art = '/chronicle/chapters/sunken-colosseum.jpg';
     const t = el('div', 'text');
     t.append(el('h4', '', known ? COLOSSEUM_NAME : '???'));
     const from = this.game.player;
@@ -724,7 +724,7 @@ export class Chronicle {
       const swatch = el('i', 'swatch');
       swatch.style.background = isClaimed ? '#7fe08a' : q.color;
       card.dataset.entryId = q.id;
-      card.dataset.art = STORY_ART[q.arcId] ?? STORY_ART_FALLBACKS[q.arcId] ?? '/scenes/hesper-camp.jpg';
+      card.dataset.art = CHAPTER_ART[q.id] ?? STORY_ART[q.arcId] ?? '/scenes/hesper-camp.jpg';
       const text = el('div', 'text');
       const arc = arcsById.get(q.arcId);
       if (arc) card.dataset.entrySubtitle = `${arc.badge} · ${arc.questIds.indexOf(q.id) + 1}/${arc.questIds.length}`;
