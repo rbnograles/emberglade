@@ -105,11 +105,9 @@ function makePlan(site) {
   for (let dz = -SITE_R; dz <= CUT_END + 1; dz++) for (let dx = -SITE_R; dx <= SITE_R; dx++) {
     if (!colosseumCovers(site, site.x + dx, site.z + dz)) continue;
     const r = Math.hypot(dx, dz), { part } = colosseumTile(site, dx, dz);
-    if (part === 'kerb') plan.floor(dx, dz, 'stone_floor');
-    else if (part === 'floor') {
-      // a stone ring round the pool, paths out to the stairs, lanterns for a night bout
-      if ((r >= 9 && r < 10.2) || ((dx === 0 || dz === 0) && r >= 10)) plan.floor(dx, dz, 'stone_floor');
-      else if (Math.abs(dx) === 9 && Math.abs(dz) === 9) plan.obj(dx, dz, placed('lantern'));
+    // the floor is the paved ground itself, open to whoever is fighting on it; lanterns for a night bout
+    if (part === 'floor') {
+      if (Math.abs(dx) === 9 && Math.abs(dz) === 9) plan.obj(dx, dz, placed('lantern'));
     } else if (part === 'stair' || part === 'gate' || part === 'cut') {
       plan.floor(dx, dz, 'stone_floor');
       if (part === 'cut' && dz % 6 === 0 && Math.abs(dx) === GATE) plan.obj(dx, dz, placed('wall_lantern'));

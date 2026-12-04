@@ -98,12 +98,16 @@ function weaponPicker(attrs = {}, opts = {}) {
 
 export function installArena(game, { preload = () => {}, refresh = () => {} } = {}) {
   const p = game.player;
-  const centre = findArenaSpot(game, p.x, p.z);
+  // the fights happen on the Sunken Colosseum's floor, north of its pool, when the world has one;
+  // otherwise on the nearest open ground
+  const pit = game.gen.colosseum;
+  const centre = pit ? { x: pit.x + 0.5, z: pit.z + 9.5, found: true, colosseum: true } : findArenaSpot(game, p.x, p.z);
   const state = { godMode: false, freeSkills: false, lockDay: true, tab: 'foes', overrides: { kinds: {}, items: {} }, originals: { kinds: {}, items: {} } };
   const meter = new DamageMeter(game);
 
   // the ground, and nothing else wandering in
-  clearArena(game, centre);
+  if (!centre.colosseum) clearArena(game, centre); // the colosseum's floor is clear already
+  game.colosseumOpen = !!centre.colosseum; // the creatures put in the pit can stand and move in it
   for (const e of [...game.enemies]) if (!e.arena) game.removeEnemy(e);
   game.spawnTimer = game.golemTimer = game.wanderTimer = game.seaTimer = game.denizenTimer = game.regionalTimer = game.caveTimer = Infinity;
   const toCentre = () => {
@@ -113,7 +117,7 @@ export function installArena(game, { preload = () => {}, refresh = () => {} } = 
   };
   toCentre();
   game.time = MIDDAY;
-  game.toast(centre.found ? 'Combat arena ready. Nothing here is saved.' : 'No open ground nearby: the arena is where you stand. Nothing here is saved.');
+  game.toast(centre.colosseum ? `Combat arena ready in ${pit.name}. Nothing here is saved.` : centre.found ? 'Combat arena ready. Nothing here is saved.' : 'No open ground nearby: the arena is where you stand. Nothing here is saved.');
 
   const tick = game.tick.bind(game);
   game.tick = (dt, ...rest) => {
