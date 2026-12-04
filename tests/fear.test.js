@@ -46,7 +46,9 @@ describe('fear aura rules', () => {
     const near = defyChance('thornback', 40), far = defyChance('thornback', 400);
     expect(near).toBeGreaterThan(far);
     expect(near).toBeLessThanOrEqual(DEFY_MAX);
-    expect(far).toBe(DEFY_MIN);
+    expect(far).toBe(0); // a Lv 32 Unique never stands up to a Lv 400 player
+    expect(defyChance('thornback', 35)).toBeGreaterThanOrEqual(DEFY_MIN); // at over half the player's level it may
+    expect(defyChance('thornback', 1000, 10)).toBe(0); // a Lv 10 Thornback never comes for a Lv 1000 player
     expect(defyChance('thornback', 20)).toBe(0); // Lv 32 is above a Lv 20 player: not cowed at all
   });
 

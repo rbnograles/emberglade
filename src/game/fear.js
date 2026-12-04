@@ -59,8 +59,13 @@ export const FEAR_FLEE = 1.5;
 export const DEFY_RAGE = 6;
 /** Highest chance a Unique monster defies the aura (reached as its level nears the player's). @type {number} */
 export const DEFY_MAX = 0.5;
-/** Lowest chance a Unique monster defies the aura, however far below the player it is. @type {number} */
-export const DEFY_MIN = 0.05;
+/**
+ * A Unique under this share of the player's level is hopelessly outclassed and never defies: a Lv 10
+ * Thornback does not come for a Lv 1000 hero. @type {number}
+ */
+export const DEFY_LEVEL_SHARE = 0.5;
+/** Lowest chance a Unique that still dares defies the aura (at {@link DEFY_LEVEL_SHARE} of the player's level). @type {number} */
+export const DEFY_MIN = DEFY_MAX * DEFY_LEVEL_SHARE;
 /** Seconds between two "defies your aura" heralds, so a crowd of them does not spam the log. @type {number} */
 const HERALD_EVERY = 20;
 
@@ -231,19 +236,23 @@ export const mayDefy = (kind) => ['unique', 'divine', 'secret'].includes(ENEMY_K
 /**
  * The chance a Unique monster of this kind defies a player of this level.
  *
- * How: scales with how close the creature is to the player: `DEFY_MAX × (its level / player level)`,
- * never below `DEFY_MIN`. A Lv 32 Thornback against a Lv 40 player defies 40% of the time; against
- * a Lv 400 player, only the 5% floor.
- * Why: "some unique monsters will choose to fight" — the near-equals do, the hopelessly outclassed rarely.
+ * How: scales with how close the creature is to the player: `DEFY_MAX × (its level / player level)`.
+ * Under {@link DEFY_LEVEL_SHARE} of the player's level it is 0. A Lv 32 Thornback against a Lv 40
+ * player defies 40% of the time; against a Lv 400 player, never.
+ * Why: "some unique monsters will choose to fight" — the near-equals do, the hopelessly outclassed never.
  *
  * @param {string} kind - An `ENEMY_KINDS` key.
  * @param {number} playerLevel - The player's level.
  * @returns {number} A probability in [0, DEFY_MAX]; 0 when the kind cannot defy.
  */
-export function defyChance(kind, playerLevel) {
-  if (!mayDefy(kind) || !cowedBy(kind, playerLevel)) return 0;
-  return Math.max(DEFY_MIN, Math.min(DEFY_MAX, DEFY_MAX * (kindLevel(kind) / playerLevel)));
+export function defyChance(kind, playerLevel, level = kindLevel(kind)) {
+  if (!mayDefy(kind) || !cowedBy(kind, playerLevel, { enemyLevel: level })) return 0;
+  if (outclassed(level, playerLevel)) return 0;
+  return Math.min(DEFY_MAX, DEFY_MAX * (level / playerLevel));
 }
+
+/** Is a creature of this level too far below the player to stand up to them at all? */
+export const outclassed = (level, playerLevel) => level < playerLevel * DEFY_LEVEL_SHARE;
 
 /**
  * Is this living creature outside the aura's rule, whatever its level?
@@ -409,7 +418,7 @@ export class FearAura {
   allowSpawn(kind, x, z, level = null) {
     const opts = { enemyLevel: level ?? kindLevel(kind), repelRare: this.repelsRare() };
     if (!this.within(x, z) || !cowedBy(kind, this.level, opts)) return { ok: true, defiant: false };
-    if (mayDefy(kind) && this.roll() < defyChance(kind, this.level)) return { ok: true, defiant: true };
+    if (mayDefy(kind) && this.roll() < defyChance(kind, this.level, opts.enemyLevel)) return { ok: true, defiant: true };
     return { ok: false, defiant: false };
   }
 
@@ -457,10 +466,12 @@ export class FearAura {
     const repelRare = this.repelsRare();
     for (const e of this.game.enemies) {
       if (e.hp <= 0 || exemptFromFear(e) || !this.within(e.x, e.z)) continue;
+      // one that defied earlier, but that the player has since far outgrown, loses its nerve
+      if (e.defiant && outclassed(enemyLevel(e), lv)) { e.defiant = false; e.rage = 0; }
       if (!e.defiant && !cowedBy(e.kind, lv, { enemyLevel: enemyLevel(e), repelRare })) continue;
       if (!e.defiant && !e.defyRolled && mayDefy(e.kind)) {
         e.defyRolled = true;
-        if (this.roll() < defyChance(e.kind, lv)) this.defy(e);
+        if (this.roll() < defyChance(e.kind, lv, enemyLevel(e))) this.defy(e);
       }
       if (e.defiant) {
         e.rage = Math.max(e.rage ?? 0, DEFY_RAGE);
