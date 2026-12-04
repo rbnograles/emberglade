@@ -155,7 +155,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   golem_core: { name: 'Golem core', hint: 'Rare, from golems. Makes a tool wear out half as fast' },
   snapper_fang: { name: 'Snapper fang', hint: 'From snappers. Sharpens a blade' },
   rimeglass: { name: 'Rimeglass', hint: 'From the Frozen Wastes. Weave into an insulated pack.' },
-  emberglass: { name: 'Emberglass', hint: 'From the Volcanic Lands. Forge into an ember pike.' },
+  emberglass: { name: 'Emberglass', hint: 'From the Ashlands and the Volcano. Forge into an ember pike.' },
   mythic_relic: { name: 'Mythic relic', hint: 'Dropped by Mythical quests (Guild Mythical contracts and great Mythical hunts). Required to craft the Infinite bag.' },
   /**
    * Specialty weaving & enchantment materials dropped by creatures, chests, Keepers, Guild quests, and Dungeons.
@@ -239,7 +239,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   silver_reaver: { name: 'Silvermane reaver', weapon: 16, cleave: 0.35, uses: 1400, stack: 1, dungeonExclusive: true, dungeonTier: 2, hint: 'Dungeon-exclusive Tier II weapon. Cleaves nearby foes in a silver arc' },
   moonvault_bow: { name: 'Moonvault recurve', ranged: { damage: 18, speed: 36, draw: 0.68 }, uses: 1200, stack: 1, dungeonExclusive: true, dungeonTier: 2, hint: 'Dungeon-exclusive Tier II bow. Fast-draw silvered recurve from a Silver Crypt' },
   gilded_executioner: { name: 'Gilded executioner', weapon: 24, cleave: 0.4, great: 1.35, uses: 2200, stack: 1, dungeonExclusive: true, dungeonTier: 3, hint: 'Dungeon-exclusive Tier III weapon. Cleaves foes and deals 1.35x to great creatures' },
-  aurelia_scepter: { name: 'Scepter of Aurelia', magic: { damage: 28, mana: 6, cd: 0.4, speed: 42, range: 48, chain: 3, leap: 7, great: 1.35, look: 'lightning' }, uses: 2000, stack: 1, dungeonExclusive: true, dungeonTier: 3, hint: 'Dungeon-exclusive Tier III weapon. LMB: gilded arc lightning lance (6 mana)' },
+  aurelia_scepter: { name: 'Scepter of Ambrel', magic: { damage: 28, mana: 6, cd: 0.4, speed: 42, range: 48, chain: 3, leap: 7, great: 1.35, look: 'lightning' }, uses: 2000, stack: 1, dungeonExclusive: true, dungeonTier: 3, hint: 'Dungeon-exclusive Tier III weapon. LMB: gilded arc lightning lance (6 mana)' },
   obsidian_cleaver: { name: 'Obsidian cleaver', weapon: 34, cleave: 0.45, stun: 0.7, great: 1.5, uses: 3600, stack: 1, dungeonExclusive: true, dungeonTier: 4, hint: 'Dungeon-exclusive Tier IV weapon. Stuns foes for 0.7s, cleaves, and deals 1.5x to great creatures' },
   dreadvault_crossbow: { name: 'Dreadvault arbalest', ranged: { damage: 36, speed: 44, reload: 1.35, great: 1.9 }, uses: 3200, stack: 1, dungeonExclusive: true, dungeonTier: 4, hint: 'Dungeon-exclusive Tier IV crossbow. Heavy vault-bolts dealing 1.9x to great creatures' },
   abyss_reaper: { name: 'Abyssal reaper', weapon: 48, cleave: 0.55, great: 1.9, uses: 6000, stack: 1, dungeonExclusive: true, dungeonTier: 5, hint: 'Dungeon-exclusive Tier V weapon. Wide abyssal cleave dealing 1.9x to great creatures' },
@@ -294,6 +294,9 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   stone_wall: { name: 'Stone wall', place: 'stone_wall', hint: 'RMB: place' },
   timber_wall: { name: 'Timber-framed wall', place: 'timber_wall', hint: 'RMB: place. Plaster between oak beams, for the upper storeys of a house' },
   log_wall: { name: 'Log wall', place: 'log_wall', hint: 'RMB: place. Round logs laid crosswise, for a pine-country cottage' },
+  fieldstone_wall: { name: 'Fieldstone wall', place: 'fieldstone_wall', hint: 'RMB: place. Mossy cobbles, for field edges and quays' },
+  stone_rail: { name: 'Stone rail', place: 'stone_rail', hint: 'RMB: place. A coped parapet for a bridge or quay' },
+  paving: { name: 'Paving', floor: true, hint: 'RMB: lay floor. Pale dressed slabs' },
   stucco_wall: { name: 'Stucco wall', place: 'stucco_wall', hint: 'RMB: place. Whitewashed plaster, cool in the sun' },
   door: { name: 'Door', place: 'door', hint: 'RMB: place. Use to open or close' },
   wood_floor: { name: 'Wood floor', floor: true, hint: 'RMB: lay floor (shelter from the cold)' },

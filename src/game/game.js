@@ -15,7 +15,7 @@ import { Territories, TERRITORY_RADIUS } from './territories.js';
 import { Disasters, DEFENDER_SHARE } from './disasters.js';
 import { Raids } from './raids.js';
 import { isGiant, giantStep, giantClear, giantFloor, giantAttackBreakLandscape, GIANT_REACH_HEIGHT } from './giants.js';
-import { guardBlow, furyPace, furySpeed, ceilingOf, bossSkillsOf, nextBossSkill, GATES, RALLY_TIME, ROAR_WINDUP, ROAR_BLOW, ROAR_REACH, SLAM_EVERY, SLAM_WINDUP, SLAM_BLOW, SLAM_REACH } from './bossfight.js';
+import { guardBlow, furyPace, furySpeed, ceilingOf, bossSkillsOf, nextBossSkill, GATES, RALLY_TIME, ROAR_WINDUP, ROAR_BLOW, ROAR_REACH, SLAM_WINDUP, SLAM_BLOW, SLAM_REACH, skillEveryOf, roarOf } from './bossfight.js';
 import { sumGearStats, nextGearUpgrade, gearBonus, repairCost, planSetEquip } from './gear.js';
 import { VEHICLES, FUEL_PER_CANISTER, REPAIR_SHARE, SLOPE, normalizeVehicle, fuelCost, vehicleCondition, vehicleFits, footprintDistance, falls, fallHarm } from './vehicle-rules.js';
 import { CANNON, SHIP_CANNON, CLEARANCE, HULL_HEIGHT, GRIND_PACE, crushable, bladeHeight, craterReach, blastPower, aimAt } from './tank.js';
@@ -33,7 +33,7 @@ import { Mercenaries, damageMultiplier } from './mercenaries.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf, regularBite } from './mythics.js';
-import { withinWalls, castleTowers, SETTLEMENT_LAYOUT_VERSION, villageRebuiltAt } from '../world/structures.js';
+import { withinWalls, castleTowers, SETTLEMENT_LAYOUT_VERSION, villageRebuiltAt, castleRebuiltAt } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../world/worldgen.js';
 import { RCELL } from '../world/region-map.js';
 import { WORLD_SEED } from '../world/worldtypes.js';
@@ -62,6 +62,8 @@ import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
 import { planFixedDungeons, DUNGEON_LAYOUT_VERSION } from '../world/dungeons.js';
 import { planFortresses, FORTRESS_LAYOUT_VERSION } from '../world/fortresses.js';
 import { planHermitage, hermitageAtSpot } from '../world/hermitage.js';
+import { calderaFor } from '../world/caldera.js';
+import { Finale } from './finale.js';
 import { Twelve } from './twelve.js';
 import { Questlines } from './questlines.js';
 import { Trials } from './trials.js';
@@ -73,6 +75,7 @@ import { tickSurvival, tickStamina, eat, drink, MAX_HEALTH, MAX_HUNGER, MAX_THIR
 import { Titles, checkTitleUnlocks } from './titles.js';
 import { CommandSystem } from './command.js';
 import { ZoneTracker, buildCreatureDefeatAnnouncement } from './announcements.js';
+import { SAVE_VERSION } from './save-version.js';
 
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
@@ -369,7 +372,12 @@ export class Game {
     }
     this.world = new WorldState(this.gen, save?.world, save?.floors, save?.roofs, save?.upper, keepGround ? save?.torches : null);
     // a world saved before villages had house types lets go of its edits where a new house now stands
-    if (save && (save.settlementLayoutVersion ?? 1) < SETTLEMENT_LAYOUT_VERSION) this.world.forget((x, z) => villageRebuiltAt(this.gen.settlementAt(x, z), x, z));
+    // each layout version lets go only of the edits on what that version rebuilt
+    const laidOut = save ? save.settlementLayoutVersion ?? 1 : SETTLEMENT_LAYOUT_VERSION;
+    if (laidOut < SETTLEMENT_LAYOUT_VERSION) this.world.forget((x, z) => {
+      const st = this.gen.settlementAt(x, z);
+      return (laidOut < 2 && villageRebuiltAt(st, x, z)) || (laidOut < 3 && castleRebuiltAt(st, x, z));
+    });
     // in a world saved before rivers, the floor of a canyon that the player has changed is not flooded
     if (save && !save.rivers) this.gen.keepDry = (x, z) => this.world.touched(x, z);
     this.lastLevel = 0;
@@ -554,6 +562,10 @@ export class Game {
       if (site) hermitages.push(site);
       this.gen.setHermitages(hermitages);
     }
+    // the Caldera of the Unmade, where the true Titan sits on its throne (world/caldera.js), kept where the
+    // save put it; and the finale played out there (finale.js)
+    this.gen.setCaldera(calderaFor(this.gen, save?.caldera));
+    this.finale = new Finale(this, save?.finale);
     this.mercenaries = new Mercenaries(this, save?.mercenaries); // roaming mercenaries & Guild Enforcers hunting outlaws
     this.command = new CommandSystem(this, save?.command); // King NPC retinue & Hero Mercenary/Adventurer warband commands
     // a hero come from an old world brings their warband and their vehicles, which wait beside them
@@ -894,8 +906,11 @@ export class Game {
   get canSprint() { return !this.player.winded && this.player.stamina > 0 && !this.inWater && !this.player.riding; }
   get isNight() { return this.time > 0.56 && this.time < 0.96; }
 
+  // Changing what this saves, or how the constructor reads it, in a way another build would misread?
+  // Bump SAVE_VERSION and add a migration step in save-version.js. `version` stays the first key.
   serialize() {
     return {
+      version: SAVE_VERSION,
       seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
@@ -904,6 +919,7 @@ export class Game {
       settlementLayoutVersion: SETTLEMENT_LAYOUT_VERSION,
       fortresses: this.gen.fortresses ? [...this.gen.fortresses.values()].map((f) => ({ key: f.key, x: f.x, z: f.z, h: f.h })) : undefined,
       hermitages: this.gen.hermitages?.map(({ x, z, pathId, teacherId }) => ({ x, z, pathId, teacherId })),
+      caldera: this.gen.caldera ? { x: this.gen.caldera.x, z: this.gen.caldera.z } : undefined, finale: this.finale.toJSON(),
       worldStory: this.worldStory.toJSON(),
       disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(), mercenaries: this.mercenaries.toJSON(), command: this.command.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
@@ -5259,13 +5275,20 @@ export class Game {
         e.hp = e.maxHp ?? ENEMY_KINDS[e.kind].hp;
         continue;
       }
+      // the Unmade Titan on its throne (finale.js): it sits, and nothing harms it, until woken; then it
+      // stands its ground until it has risen
+      if (e.seated || e.rise < 1) {
+        e.hp = e.maxHp ?? ENEMY_KINDS[e.kind].hp;
+        this.finale.hold(e, dt);
+        continue;
+      }
       const away = Math.hypot(p.x - e.x, p.z - e.z); // from the player, whoever it is after
       const sea = !!ENEMY_KINDS[e.kind].sea;
       const spec = ENEMY_KINDS[e.kind];
       // a great creature at home keeps to its cleared arena: once the player steps inside, it locks on immediately
       const home = e.home && !e.disaster && !e.unleashed ? this.territories.byKey(e.home) : null;
       const arenaR = home?.radius ?? TERRITORY_RADIUS; // its arena grows with its size (see arenaRadius)
-      // one angered by Conqueror's Haki comes for the player at any hour, wherever they stand (though one
+      // one angered by Conqueror's Will comes for the player at any hour, wherever they stand (though one
       // at home still keeps to its own ground)
       const enraged = e.rage > 0;
       if (e.provoked > 0) e.provoked = Math.max(0, e.provoked - dt);
@@ -5369,7 +5392,7 @@ export class Game {
         mx = e.kx * dt;
         mz = e.kz * dt;
       } else if (e.fear > 0) {
-        // terrified by Haki: flee away from the player
+        // terrified by Will: flee away from the player
         e.fear -= dt;
         const fx = e.x - p.x, fz = e.z - p.z, fd = Math.hypot(fx, fz) || 1;
         mx = (fx / fd) * spec.speed * 1.25 * pace * dt;
@@ -5504,9 +5527,9 @@ export class Game {
       const skillReachable = sea || Math.abs(qy - e.y) <= GIANT_REACH_HEIGHT + 1 || (canAttackAir(e.kind, spec) && Math.abs(qy - e.y) <= 36);
       if (great && !e.disaster && hunting && !prey && d < skillRange && !winding && e.stun <= 0 && !(e.fear > 0) && skillReachable) {
         e.engaged = Math.max(e.engaged ?? 0, 2);
-        e.slamIn = (e.slamIn ?? SLAM_EVERY * (0.5 + Math.random() * 0.5)) - dt;
+        e.slamIn = (e.slamIn ?? skillEveryOf(e.kind) * (0.5 + Math.random() * 0.5)) - dt;
         if (e.slamIn <= 0) {
-          e.slamIn = SLAM_EVERY * recover * (0.85 + Math.random() * 0.3);
+          e.slamIn = skillEveryOf(e.kind) * recover * (0.85 + Math.random() * 0.3);
           this.castBossSkill(e, spec, p, home);
         }
       }
@@ -5894,7 +5917,7 @@ export class Game {
       // and so do a dungeon's (its floor sets their might, see dungeons.js) and a trial's authored foes
       const foe = attacker ?? from;
       if (!great && !foe?.dungeon && !foe?.trialFoe) amount *= regularBite(foe?.level ?? levelOf(kind, spec.tier));
-      // Conqueror's Haki: a weakened creature hits softer, an angered one harder
+      // Conqueror's Will: a weakened creature hits softer, an angered one harder
       if (attacker?.weak > 0) amount *= WEAK_DEALS;
       if (attacker?.rage > 0) amount *= RAGE_DEALS;
     } else if ((from?.soldier || from?.mercenary) && Math.random() < dodgeChance) {
@@ -6234,6 +6257,7 @@ export class Game {
   // Returns the damage done.
   woundEnemy(e, power, edge, kx, kz, stun, shove, how = {}) {
     if (e.trialFoe && !this.trials?.canDamageFoe(e.trialFoeId)) return 0;
+    if (e.seated || e.rise < 1) return 0; // the Titan on its throne (finale.js)
     this.engage();
     const spec = ENEMY_KINDS[e.kind], great = isGreat(spec.tier);
     // Expose weakness: every blow is the one it fears most
@@ -6243,7 +6267,7 @@ export class Game {
     const executeMax = e.maxHp ?? spec.hp ?? Infinity;
     if (e.hp < executeMax * 0.3) amount *= 1 + this.mod('execute');
     if (e.mark?.t > 0) amount *= 1 + e.mark.bonus;
-    if (e.weak > 0) amount *= WEAK_TAKES; // weakened by Conqueror's Haki
+    if (e.weak > 0) amount *= WEAK_TAKES; // weakened by Conqueror's Will
     const crit = !how.thorns && Math.random() < this.critChance;
     if (crit) amount *= 2 + this.mod('critDamage');
     // a great creature is a boss: no one blow takes too much of it, and it rallies at its gates (bossfight.js)
@@ -6293,6 +6317,7 @@ export class Game {
   // Health a creature loses to something other than a blow: fire, venom, a tower's shot. A great one
   // keeps its ceiling and its gates against these too (see bossfight.js). Returns what it lost.
   harmEnemy(e, amount) {
+    if (e.seated || e.rise < 1) return 0; // the Titan on its throne (finale.js)
     const { taken, rally } = guardBlow(e, ENEMY_KINDS[e.kind], amount);
     e.hp -= taken;
     if (rally) this.rallyGreat(e);
@@ -6358,7 +6383,10 @@ export class Game {
     const last = (e.gate ?? 0) >= (e.trialGates?.length ?? GATES.length);
     this.emit('bossrally', { x: e.x, y: e.y, z: e.z, kind: e.kind, gate: e.gate, last });
     this.toast(last ? `The ${LORE[e.kind]?.name ?? 'creature'} rallies in a last fury!` : `The ${LORE[e.kind]?.name ?? 'creature'} rallies!`);
-    if (isGiant(e.kind)) this.windUp(e, e.x, e.z, hitBodyOf(e.kind).r + ROAR_REACH, ROAR_WINDUP, ROAR_BLOW, 'roar');
+    if (isGiant(e.kind)) {
+      const roar = roarOf(e.kind);
+      this.windUp(e, e.x, e.z, hitBodyOf(e.kind).r + roar.reach, roar.windup, roar.blow, 'roar');
+    }
   }
 
   /**
@@ -6438,6 +6466,13 @@ export class Game {
       return skill;
     }
 
+    // the true Titan's last four (bossfight.js, unmadeKit)
+    if (skill.type === 'gaze' || skill.type === 'pull' || skill.type === 'rings' || skill.type === 'seals') {
+      this.castTitanPart(e, skill, target, bodyR, clampArena);
+      e.skillShow = Math.max(e.skillShow, e.windup + 0.9);
+      return skill;
+    }
+
     // Skill 4: Staggered Multi-Strike Cataclysm around the target
     const count = skill.count;
     const baseAngle = Math.atan2(target.z - e.z, target.x - e.x);
@@ -6456,6 +6491,65 @@ export class Game {
       });
     }
     return skill;
+  }
+
+  /**
+   * Queues the telegraphed zones of one of the true Unmade Titan's four last skills, the parts of it
+   * the seals held back (bossfight.js, unmadeKit). Distances are out from the edge of its body (bodyR).
+   *
+   * - `gaze` (Sweeping Gaze): rays of widening rings, each ray turned a little further round and
+   *   landing a beat after the one before, swept through its arc across the player; it sweeps the other
+   *   way each time. The rings share `once`, so the whole sweep strikes the player once at most.
+   * - `pull` (Old Hunger): a slam close round itself whose wind-up drags the player in (pullPlayer).
+   * - `rings` (Commanding Voice): rings out from it one after another, with quiet bands between them.
+   * - `seals` (Twelve Seals Breaking): eleven strikes round it from the player's side on, near and far
+   *   by turns, one for each seal; the twelfth, its heart, bursts round its middle last.
+   *
+   * @param {Object} e - The Titan.
+   * @param {Object} skill - Its skill descriptor.
+   * @param {{ x: number, z: number }} target - Who it is after.
+   * @param {number} bodyR - Its body's radius (hitBodyOf).
+   * @param {(x: number, z: number) => number[]} clampArena - Keeps a spot inside its arena.
+   */
+  castTitanPart(e, skill, target, bodyR, clampArena) {
+    const face = Math.atan2(target.z - e.z, target.x - e.x), mark = { color: skill.color, skill: skill.name };
+    if (skill.type === 'gaze') {
+      const turn = (e.gazeTurn = -(e.gazeTurn ?? -1)), once = { struck: false };
+      for (let k = 0; k < skill.rays; k++) {
+        const a = face + turn * (k / (skill.rays - 1) - 0.5) * skill.arc;
+        for (let j = 0; j < skill.beads; j++) {
+          const out = Math.max(0, bodyR + skill.start + j * skill.spacing);
+          const [sx, sz] = clampArena(e.x + Math.cos(a) * out, e.z + Math.sin(a) * out);
+          this.windUp(e, sx, sz, skill.radius + skill.widen * out, skill.windup + k * skill.beat, skill.blow, skill.look, { ...mark, once });
+        }
+      }
+    } else if (skill.type === 'pull') {
+      this.windUp(e, e.x, e.z, bodyR + skill.reach, skill.windup, skill.blow, skill.look, { ...mark, pull: { speed: skill.pull, reach: skill.pullReach, min: skill.pullMin } });
+    } else if (skill.type === 'rings') {
+      skill.bands.forEach(([inner, outer], i) => {
+        this.windUp(e, e.x, e.z, bodyR + outer, skill.windup + i * skill.delay, skill.blow, skill.look, { ...mark, innerR: Math.max(0, bodyR + inner) });
+      });
+    } else if (skill.type === 'seals') {
+      for (let k = 0; k < skill.count - 1; k++) {
+        const near = k % 2 === 0, out = bodyR + (near ? skill.near : skill.far), a = face + (k * Math.PI * 2) / skill.count;
+        const [sx, sz] = clampArena(e.x + Math.cos(a) * out, e.z + Math.sin(a) * out);
+        this.windUp(e, sx, sz, near ? skill.nearRadius : skill.farRadius, skill.windup + k * skill.stagger, skill.blow, skill.look, { ...mark, seal: k + 1 });
+      }
+      this.windUp(e, e.x, e.z, bodyR + skill.heart, skill.windup + (skill.count - 2) * skill.stagger + skill.heartDelay, skill.heartBlow, 'slam', { ...mark, seal: skill.count });
+    }
+  }
+
+  // Old Hunger's pull (bossfight.js): while its wind-up lasts, the player is dragged toward the middle
+  // of quake `q` at q.pull.speed tiles a second, no further in than q.pull.min, through move() so walls
+  // still stop it. A sprint outruns it. Nobody is pulled from beyond q.pull.reach, from a vehicle, or
+  // from out of the slam's reach above or below.
+  pullPlayer(q, dt) {
+    const p = this.player, pull = q.pull;
+    if (this.vehicle || Math.abs(p.y - q.y) > GIANT_REACH_HEIGHT + 1) return;
+    const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
+    if (!(d > pull.min) || d > pull.reach) return;
+    const step = Math.min(pull.speed * Math.min(dt, 0.1), d - pull.min);
+    this.move((dx / d) * step, (dz / d) * step);
   }
 
   // A great creature rears up to slam the ground (or cast a telegraphed skill) at (x, z): the ring is
@@ -6477,7 +6571,10 @@ export class Game {
         this.quakes.splice(this.quakes.indexOf(q), 1);
         continue;
       }
-      if ((q.wait -= dt) > 0) continue;
+      if ((q.wait -= dt) > 0) {
+        if (q.pull) this.pullPlayer(q, dt);
+        continue;
+      }
       this.quakes.splice(this.quakes.indexOf(q), 1);
       const spec = ENEMY_KINDS[q.kind], e = q.by;
       // Melee / sea charge lunge: move the boss cleanly to the destination inside its arena
@@ -6522,8 +6619,10 @@ export class Game {
         this.emit('spit', { x: e.x, z: e.z, shot });
       }
       const away = Math.hypot(p.x - q.x, p.z - q.z);
-      const inside = away <= q.r && away >= (q.innerR ?? 0) && (spec.sea || Math.abs(p.y - q.y) <= GIANT_REACH_HEIGHT + 1);
+      // zones that share `once` (one skill's many rings) strike the player once between them
+      const inside = away <= q.r && away >= (q.innerR ?? 0) && (spec.sea || Math.abs(p.y - q.y) <= GIANT_REACH_HEIGHT + 1) && !q.once?.struck;
       if (inside) {
+        if (q.once) q.once.struck = true;
         this.hurt(spec.damage * q.blow * this.rules.enemyDamage, q.by);
         // Optional cataclysm pushback when hit by heavy earth/titan strikes
         if (q.status === 'shove' && away > 0.05) {
@@ -7785,6 +7884,7 @@ export class Game {
     this.story.tick(dt);
     this.worldStory?.tick(dt);
     this.twelve.tick(dt);
+    this.finale.tick(dt);
     this.dungeons.tick(dt);
     this.guide.tick(dt);
     this.territories.tick(dt);

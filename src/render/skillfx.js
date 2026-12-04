@@ -111,7 +111,7 @@ const stoneOf = (hex, ember = 0) => new THREE.MeshLambertMaterial({ color: hex, 
 const markOf = (hex, opacity) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false });
 const FX_MAX = 48; // passing effects alive at once at full quality
 // the sword arts (see Actives.cast_blade_art): Dimensional Cleave's black cloak of torn space with a
-// violet edge, and Divine Departure's crimson Haki-coated cut with a white-hot core and a gold blast
+// violet edge, and Divine Departure's crimson will-coated cut with a white-hot core and a gold blast
 const BLADE_LOOKS = {
   // flare: the glow round the X and the star; dome: the energy dome of the finale; bolt, boltCore: its lightning
   dim_cleave: { dark: 0x07030c, edge: 0xb83aff, core: 0xf0dcff, accent: 0x5b1a8f, ink: true, flare: 0x7a2cff, dome: 0xb48cff, bolt: 0xb040ff, boltCore: 0xf3e0ff },
@@ -1163,13 +1163,13 @@ export class SkillFx {
   }
 
   /**
-   * Renders a glowing anime slash / Shunpo / Haki shockwave beam along a `skillline` trajectory.
+   * Renders a glowing anime slash / Ember Step / Will shockwave beam along a `skillline` trajectory.
    *
    * How: Creates a glowing beam strip oriented along `(d.dx, d.dz)` for `d.length` and emits
    * high-velocity sparks along the cut, fading smoothly over `0.55s`.
    * Why: Previously all `skillline` events fell through to `fissure()` (earthen cracks), which looked
    * odd for energy slashes like World-Cleaver, Flash Step, Dimensional Cleave, and Divine Departure.
-   * Benefits: Distinct visual identity for Haki/anime/blade waves vs Earthsplitter.
+   * Benefits: Distinct visual identity for Will/sovereign/blade waves vs Earthsplitter.
    *
    * @param {Object} d - Event payload `{ x, z, dx, dz, length, width, look }`.
    * @returns {void}
@@ -1585,7 +1585,7 @@ export class SkillFx {
   /**
    * While a sword art gathers (the stance on the ground, the charge in the air): Dimensional Cleave
    * wraps the caster in tearing black wisps under a black sun with a violet halo; Divine Departure in
-   * crimson and gold sparks, with rings of red Haki turning round them. Grows with the charge.
+   * crimson and gold sparks, with rings of red Will turning round them. Grows with the charge.
    */
   updateBladeCharge(dt, clock) {
     const b = this.game.actives?.blade, p = this.game.player;
@@ -1627,7 +1627,7 @@ export class SkillFx {
       group.scale.setScalar(0.2 + k * (b.air ? 0.6 : 0.35));
       group.children[1].rotation.y = clock * 0.6;
     } else {
-      // red Haki rings turn round the caster's body
+      // red Will rings turn round the caster's body
       group.position.set(p.x, y + 1.1, p.z);
       group.scale.setScalar(0.9 + k * (b.air ? 1.2 : 0.6));
       group.children.forEach((r, i) => {
@@ -3124,8 +3124,8 @@ export class SkillFx {
     }, () => this.drop(shards.map((c) => c.m), [mat]));
   }
 
-  // Armament Haki: black hardening climbs the body in a tight spiral, a dark sheen closes onto it, and
-  // crimson-violet sparks of Haki crackle round the arms.
+  // Armament Will: black hardening climbs the body in a tight spiral, a dark sheen closes onto it, and
+  // crimson-violet sparks of Will crackle round the arms.
   armament(L) {
     const p = this.game.player, s = this.sparks, y = p.y ?? this.y(p.x, p.z), sheenMat = glow(L.dark, 0.5), sheen = this.mesh(puffGeometry, sheenMat);
     this.play(0.3, (age) => {
@@ -3205,12 +3205,12 @@ export class SkillFx {
     this.keepOne('runes', on('quest_arcane_overdrive') ? 'runes' : null, () => this.runesUnderfoot(), dt, clock);
     // Hearthfire aura: the ground glows warm under the caster and embers rise
     this.keepOne('hearth', on('quest_hearthfire_aura') ? 'hearth' : null, () => this.hearthGlow(), dt, clock);
-    // Observation Haki: a ripple of foresight now and then
+    // Observation Will: a ripple of foresight now and then
     if (on('observation_haki') && (this.rippleClock = (this.rippleClock ?? 0) - dt) <= 0) {
       this.rippleClock = 1.6;
       this.ring(p.x, p.z, 6, ARTS.haki_obs.edge, 0.9, py + 1.1);
     }
-    // Armament Haki: sparks of Haki crackle round the body
+    // Armament Will: sparks of Will crackle round the body
     if (on('armament_haki') && Math.random() < dt * 3) {
       const L = ARTS.armament_haki, a = Math.random() * Math.PI * 2, from = new THREE.Vector3(p.x + Math.cos(a) * 0.45, py + 0.7 + Math.random(), p.z + Math.sin(a) * 0.45);
       this.zap(from, from.clone().add(new THREE.Vector3(Math.cos(a) * 0.7, Math.random() * 0.6 - 0.3, Math.sin(a) * 0.7)), L.edge, L.core, { thick: 0.07, life: 0.1 + Math.random() * 0.1, segs: 4 });

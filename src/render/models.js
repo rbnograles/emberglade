@@ -448,7 +448,7 @@ export function buildItemModels(world) {
   for (const { id } of SPIRES) use(id);
   for (const id of ['stone_arch', 'stone_pier', 'slit_window', 'chart_table']) use(id);
   // straight from the world
-  for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'timber_wall', 'log_wall', 'stucco_wall', 'coral_wall', 'door', 'wood_floor', 'stone_floor',
+  for (const id of ['campfire', 'workbench', 'bed', 'chest', 'wood_wall', 'stone_wall', 'timber_wall', 'log_wall', 'stucco_wall', 'fieldstone_wall', 'stone_rail', 'coral_wall', 'door', 'wood_floor', 'stone_floor', 'paving',
     'lantern', 'kelp', 'clam', 'coral']) use(id);
   // a vehicle in the hand is a small copy of the one in the world
   for (const id of ['boat', 'cutter', 'galleon', 'submarine', 'trail_cart', 'motorbike', 'car', 'tractor', 'tank', 'plane', 'jetski', 'helicopter', 'rowboat', 'bicycle', 'wood_car']) use(id, id + '#item');
@@ -709,7 +709,7 @@ export function buildItemModels(world) {
   m.set('obsidian_cleaver', new Vox().set(1, 0, 1, 0xd93a4a).box(1, 1, 1, 1, 4, 1, 0x2b2430).box(-2, 4, 1, 4, 5, 1, 0xd93a4a).box(0, 6, 1, 2, 15, 1, 0x26202e).box(2, 7, 1, 3, 14, 1, 0xff5a3a).set(1, 16, 1, 0xffb02e).set(1, 17, 1, 0xffffff).build(0.1));
   m.set('dreadvault_crossbow', new Vox().box(1, 0, 1, 1, 11, 1, 0x2a2430).box(-3, 9, 1, 5, 10, 1, 0x5c5068).box(-4, 8, 1, -3, 9, 1, 0xd93a4a).box(5, 8, 1, 6, 9, 1, 0xd93a4a).box(1, 6, 2, 1, 12, 2, 0xff8a3a).build(0.1));
   m.set('abyss_reaper', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 13, 1, 0x221633).box(1, 13, 1, 6, 14, 1, 0x6a3fd9).box(5, 10, 1, 7, 13, 1, 0x9a6fe0).set(7, 9, 1, 0xf4d8ff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).set(1, 15, 1, 0xe4c6ff).build(0.1));
-  m.set('voidheart_grimoire', new Vox().box(0, 1, 0, 5, 7, 2, 0x1f1430).box(1, 2, 2, 4, 6, 2, 0x5a28b8).box(0, 1, 0, 0, 7, 2, 0x9a6fe0).set(2, 4, 2, 0xe4c6ff).set(3, 5, 2, 0xffffff).set(2, 5, 2, 0x9a6fe0).build(0.1));
+  m.set('voidheart_grimoire', openBookVox(0x1f1430, 0xd9ccef, 0x5a28b8, 0xe4c6ff, 0x9a6fe0));
   m.set('cataclysm_greatsword', bladeVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, true));
   m.set('chronicle_staff', ornateStaffVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, 'crown'));
   // Craftable OP Relic Tools & Mythic Apex Weapons
@@ -775,7 +775,12 @@ export function buildItemModels(world) {
   m.set('tidal_trident', new Vox().set(1, 0, 1, 0x7fe9f5).box(1, 1, 1, 1, 12, 1, 0x2f8f7a).box(-1, 12, 1, 3, 13, 1, 0xdfe6ee).box(-1, 14, 1, -1, 17, 1, 0x7fe9f5).box(1, 14, 1, 1, 18, 1, 0xffffff).box(3, 14, 1, 3, 17, 1, 0x7fe9f5).build(0.1));
   m.set('sunforged_claymore', bladeVox(0x5c3a20, 0xf2c94c, 0xffe08a, 0xffffff, true));
   m.set('glacier_wand', ornateStaffVox(0xdfe6ee, 0x90d4e8, 0x7fe9f5, 0xffffff, 'prong'));
-  m.set('cinder_grimoire', new Vox().box(0, 1, 0, 5, 7, 2, 0x8f2929).box(1, 2, 2, 4, 6, 2, 0xff8a2a).box(0, 1, 0, 0, 7, 2, 0xf2c94c).set(2, 4, 2, 0xfff2a8).set(3, 5, 2, 0xffffff).build(0.1));
+  m.set('cinder_grimoire', openBookVox(0x8f2929, 0xf3e3c0, 0xd2551f, 0xffd36a, 0xf2c94c));
+  m.set('rimeglass_grimoire', openBookVox(0x2f5f8f, 0xeaf6ff, 0x5aaee0, 0xbff4ff, 0xdfe6ee));
+  m.set('stormcall_grimoire', openBookVox(0x2c3550, 0xeef0f6, 0x4b78c8, 0xfff27a, 0xf2c94c));
+  m.set('thornleaf_grimoire', openBookVox(0x3b5a2a, 0xeef3dc, 0x4f9a3a, 0xc8ff8a, 0x8a6a3a));
+  m.set('sunlit_grimoire', openBookVox(0xd9a83a, 0xfff8e6, 0xe08a2a, 0xffffff, 0xfff2a8));
+  m.set('gloomwrit_grimoire', openBookVox(0x241c2c, 0xcfc4d6, 0x4a3a5c, 0x9a6fe0, 0x5c4a70));
   m.set('banshee_lute_staff', ornateStaffVox(0x3a2c4a, 0xb8a8c8, 0x9a6fe0, 0xf4d8ff, 'ring'));
   // Story & Quest-Unlocked Weapons
   m.set('hesper_emberblade', bladeVox(0x4a2a1a, 0xd96b27, 0xff9a3a, 0xfff2a8, false));
@@ -858,6 +863,27 @@ export function buildItemModels(world) {
 
 // The Glade coin: an upright gold disc, thin enough that icons show it face on, with a rim that
 // catches the light at the top left and a raised four-pointed star struck on its face.
+// A grimoire, lying open: two pages spread in a shallow V over the cover, the spine down the middle,
+// runes on both pages and a glowing sigil where the spell sits. Faces +z, so it is read from the front.
+function openBookVox(cover, page, rune, glow, trim = cover) {
+  const v = new Vox();
+  const lift = (a) => (a < 2 ? 0 : a < 5 ? 1 : 2); // how far a column of the spread rises from the spine
+  for (let x = -6; x <= 6; x++) {
+    const a = Math.abs(x), z = lift(a);
+    v.box(x, 0, z, x, 8, z, a === 6 ? trim : cover);
+    if (a >= 1 && a <= 5) v.box(x, 1, z + 1, x, 7, z + 1, page);
+  }
+  v.box(0, 0, 0, 0, 8, 0, trim).box(0, 1, 1, 0, 7, 1, rune); // the spine and the gutter
+  for (const s of [-1, 1]) {
+    // a few lines of runes on each page, and a sigil glowing in the middle of the right-hand one
+    v.set(s * 2, 6, 2, rune).set(s * 3, 6, 2, rune).set(s * 4, 6, 2, rune);
+    v.set(s * 2, 4, 2, rune).set(s * 4, 4, 2, rune);
+    v.set(s * 2, 2, 2, rune).set(s * 3, 2, 2, rune);
+  }
+  v.set(3, 4, 2, glow).set(-3, 4, 2, glow).set(5, 4, 3, glow);
+  return v.build(0.1);
+}
+
 function gladeCoin() {
   const v = new Vox(), R = 6.6, cy = 6.5;
   for (let y = 0; y <= 13; y++) {

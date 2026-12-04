@@ -420,14 +420,16 @@ describe("Hesper's chapter 1", () => {
     expect(g.story.hudLine()).toMatchObject({ who: 'The Twelve · 12/12', what: 'Go back to Hesper' });
     const coins = g.inv.count('coin'), level = g.progress.level;
     const said = g.story.talkedTo(hesper);
-    expect(said.length).toBe(13);
-    expect(said.at(-1)).toBe("Twelve seals, and all of them in your keeping. Then it's time I told you where the Titan sleeps.");
+    // twelve seals heard, the chapter's close, then where the Titan sleeps (game/finale.js)
+    expect(said.length).toBe(16);
+    expect(said[12]).toBe("Twelve seals, and all of them in your keeping. Then it's time I told you where the Titan sleeps.");
+    expect(said[13]).toMatch(/^It sleeps in the Caldera of the Unmade/);
     expect(g.twelve.done).toBe(true);
     expect(g.inv.count('coin')).toBe(coins + 120);
     expect(g.progress.level).toBeGreaterThan(level);
-    expect(g.story.talkedTo(hesper)).toEqual([said.at(-1)]);
+    expect(g.story.talkedTo(hesper)).toEqual([expect.stringMatching(/^Oswin keeps the stair/)]);
     expect(g.inv.count('coin')).toBe(coins + 120);
-    expect(g.story.hudLine()).toBe(null);
+    expect(g.story.hudLine()).toMatchObject({ who: 'The Unmade Titan', what: 'Beat the Last Warden at the caldera stair' });
     expect(g.story.mark()).toBe('');
   });
 

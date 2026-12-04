@@ -20,6 +20,7 @@ import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
 import { createHoverMarker, updateHoverMarker } from './hover-target.js';
 import { POP_TIME, popScale } from './feel.js';
 import { Gusts, flapWings } from './gusts.js';
+import { TitanMotion, TITAN_PART, TITAN_EYES, poseTitan } from './titan-rig.js';
 
 function primaryGeometryColour(geometry) {
   const colors = geometry?.getAttribute('color');
@@ -74,6 +75,11 @@ const STAFF_AURA_PALETTE = {
   earthshaker_staff: { color: 0xe09638, accent: 0xffe07d, voidCore: false, scale: 1.0 },
   verdant_staff: { color: 0x56e37a, accent: 0xc2ffd2, voidCore: false, scale: 0.96 },
   cinder_grimoire: { color: 0xff6228, accent: 0xffc048, voidCore: false, scale: 0.78 },
+  rimeglass_grimoire: { color: 0x7fe0ff, accent: 0xeafcff, voidCore: false, scale: 0.78 },
+  stormcall_grimoire: { color: 0x7fb8ff, accent: 0xfff27a, voidCore: false, scale: 0.78 },
+  thornleaf_grimoire: { color: 0x66c978, accent: 0xc8ff8a, voidCore: false, scale: 0.78 },
+  sunlit_grimoire: { color: 0xffc23a, accent: 0xffffff, voidCore: false, scale: 0.82 },
+  gloomwrit_grimoire: { color: 0x7a4fc8, accent: 0xcfb8ff, voidCore: true, scale: 0.78 },
   voidheart_grimoire: { color: 0x9a5cff, accent: 0xe4c6ff, voidCore: true, scale: 0.9 },
 };
 
@@ -370,7 +376,7 @@ import { RANK_ARMOR } from '../game/villagers.js';
 import { RANKS } from '../game/garrison.js';
 import { ARCHETYPES } from '../game/mercenaries.js';
 import { ARMOR_THEMES } from '../game/mercenaries-data.js';
-import { rankSetPieces } from '../game/armour.js';
+import { rankSetPieces, wardenSuitPieces } from '../game/armour.js';
 import { npcArmourIds, registerArmourLook } from './armour-models.js';
 import { NPC_LOOKS } from './crafted-armour.js';
 
@@ -383,6 +389,10 @@ const kindOfTheme = (name) => (/fur/i.test(name) ? 'fur'
     : /silk|weave|garb|coat|cloak|robe|vestment/i.test(name) ? 'cloth'
       : /crystal|glass(?!.*obsidian)/i.test(name) ? 'crystal' : 'plate');
 export function hunterArmourIds(h) {
+  if (h.suit === 'vigil') {
+    const p = wardenSuitPieces(); // head, shoulders, body, arms, legs, feet
+    return [p[0], p[2], p[5], null, p[3], p[4], p[1]];
+  }
   if (h.faction === 'guild' && h.guildRank) {
     const p = rankSetPieces(h.guildRank); // head, shoulders, body, arms, legs, feet
     if (p.length) return [p[0], p[2], p[5], null, p[3], p[4], p[1]];
@@ -1337,8 +1347,9 @@ export class PlayerModel {
       });
     }
     if (this.grimoireBook.visible) {
-      this.grimoireBook.position.set(-0.66, 1.18 + Math.sin(t * 2.2) * 0.06, 0.2);
-      this.grimoireBook.rotation.set(-0.35 + Math.sin(t * 1.7) * 0.06, 0.45 + Math.sin(t * 0.9) * 0.18, Math.sin(t * 1.3) * 0.05);
+      // open in front of the player at waist height, its pages tipped up and turned toward them to read
+      this.grimoireBook.position.set(0, 1.05 + Math.sin(t * 2.2) * 0.05, 0.85);
+      this.grimoireBook.rotation.set(1.15 + Math.sin(t * 1.7) * 0.05, Math.PI + Math.sin(t * 0.9) * 0.08, Math.sin(t * 1.3) * 0.04);
     }
     if (this.staffAuraGroup?.visible) {
       const pulse = 1 + Math.sin(t * 5.2) * 0.14;
@@ -2976,12 +2987,13 @@ export class MercenaryFigures {
         model.setArmor(h.armor);
         const wear = hunterArmourIds(h);
         if (wear) model.setWornArmour(wear);
+        if (h.suit) { model.armourScale = 2; model.applyFrameScale(); } // an EX suit: twice life size, as on the player
         const arch = ARCHETYPES[h.archetype];
         const grip = arch?.style === 'bow' ? 'bow' : arch?.style === 'magic' ? 'staff' : true;
         if (this.itemModels && h.weapon) model.setHeld(h.weapon, grip);
         const tag = h.ally
           ? (h.faction === 'guild' ? `Ally Adventurer · ${h.guildRank}` : `Ally Mercenary · T${h.tier}`)
-          : (h.faction === 'guild' ? `Guild ${h.guildRank}` : `Tier ${h.tier}`);
+          : (h.faction === 'guild' ? `Guild ${h.guildRank}` : h.faction === 'warden' ? 'Last Warden' : `Tier ${h.tier}`);
         model.setTitle({
           name: h.title ?? h.epithet ?? tag,
           rarity: h.ally ? 'legendary' : (h.rarity ?? (h.faction === 'guild' ? 'legendary' : 'epic')),
@@ -3174,6 +3186,7 @@ export class Enemies {
       body: toGeometry(rig.body),
       parts: rig.parts.map((p) => ({ ...p, geometry: toGeometry(p.model).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]) })),
       winged: rig.parts.some((p) => p.kind === 'wing'), // jointed wings that fold and beat (the dragons)
+      titan: rig.parts.some((p) => p.kind === 'hips'), // posed joint by joint by its own motion (the Unmade Titan)
     }]));
     this.gusts = new Gusts(scene); // the wind their wings make
     // whatever they throw, in flight: unit cubes, stretched and coloured to suit each kind of shot
@@ -3213,6 +3226,36 @@ export class Enemies {
     return entry;
   }
 
+  // The Unmade Titan (render/titan-rig.js) is posed whole by its own motion, not part by part: seated
+  // on its throne, rising from it, striding, gathering itself for a blow, and following the player with
+  // its head. It turns slowly, never squashes when struck (it flinches instead) and is drawn at its full
+  // size whatever its health, and each footfall raises dust.
+  poseTitan(e, v, kind, dt, clock) {
+    const rig = this.kinds[e.kind], dir = e.dir ?? 0;
+    const m = (v.titan ??= { motion: new TitanMotion(), x: e.x, z: e.z, heading: dir, at: new THREE.Vector3() });
+    const speed = dt > 0 ? Math.min(12, Math.hypot(e.x - m.x, e.z - m.z) / dt) : 0;
+    m.x = e.x;
+    m.z = e.z;
+    if (e.seated || e.rise != null || !(dt > 0)) m.heading = dir; // on its throne it faces just as the throne does
+    else {
+      let turn = dir - m.heading;
+      turn -= Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
+      m.heading += turn * Math.min(1, dt * 2.2);
+    }
+    const p = this.game.player;
+    const look = p ? { yaw: Math.atan2(-(p.z - e.z), p.x - e.x) - m.heading, pitch: Math.atan2((p.y ?? e.y) + 1.5 - (e.y + TITAN_EYES), Math.hypot(p.x - e.x, p.z - e.z)) } : null;
+    const J = m.motion.update(e, dt, { time: clock + e.id, speed, look, kindSpeed: kind.speed });
+    poseTitan(v.parts.map((q) => q.mesh), rig.parts.map((q) => q.pivot), J);
+    v.group.position.set(e.x, e.y, e.z);
+    v.group.rotation.set(0, m.heading, 0);
+    v.group.scale.setScalar(kind.size);
+    for (const s of m.motion.steps) {
+      v.parts[TITAN_PART.foot[s]].mesh.getWorldPosition(m.at);
+      this.gusts.blow(m.at.x, e.y, m.at.z, e.y, 3.5, 0.35, 0x4a4440);
+    }
+    this.flashStruck(e, v, dt);
+  }
+
   // Red over the whole creature while a blow, an arrow, a spell or a guard's strike lands (e.struck
   // counts them). The kind's material is shared, so a struck one wears its own red copy until it fades.
   flashStruck(e, v, dt) {
@@ -3242,6 +3285,10 @@ export class Enemies {
     for (const e of this.game.enemies) {
       alive.add(e.id);
       const v = this.shown.get(e.id) ?? this.add(e);
+      if (this.kinds[e.kind].titan) {
+        this.poseTitan(e, v, ENEMY_KINDS[e.kind], dt, clock);
+        continue;
+      }
       const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? RIG_GAITS[this.kinds[e.kind].gait] ?? GAITS.gloomling, t = clock + e.id;
       // ease in and out of the walk, so limbs never snap to rest
       v.step += ((e.moving ? 1 : 0) - v.step) * Math.min(1, dt * 8);

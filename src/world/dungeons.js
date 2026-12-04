@@ -8,7 +8,7 @@ import { Plan } from './structures.js';
  *
  * How: Regional dungeons sit on a wide `1,600 × 1,600` tile grid (`DCHANCE = 0.38`) alongside
  * the 4 Known Dungeons and 12 Calamity Dungeons (`planFixedDungeons`).
- * Why: Emberglade's world spans `~60,000 × 30,000` tiles across many continents; a wide cell size
+ * Why: Emberglade's world spans `22,464 × 10,560` tiles across many continents; a wide cell size
  * keeps regional dungeons genuinely rare and cleanly spaced instead of clustering densely in one spot.
  * Benefits:
  * - Zero cluttered marker piles on the world map; each continent holds spaced-out discoveries.
@@ -146,18 +146,18 @@ export const DUNGEON_TIERS = [
  * Why: Encourages cross-continental travel by mount, ship, and aircraft while keeping the first
  * Known Dungeon (*Ironhollow Bastion*) reachable on the starting continent.
  * Benefits:
- * - Clean, readable separation on the `60,000 × 30,000` zoomed-out World Map.
+ * - Clean, readable separation on the `22,464 × 10,560` zoomed-out World Map.
  */
 export const KNOWN_DUNGEONS = [
   { id: 'known:0', name: 'Ironhollow Bastion', tier: 1, totalFloors: 15, baseLevel: 10, minLevel: 1, biome: 'meadow', minFar: 1200, sector: 0, totalSectors: 4 },
   { id: 'known:1', name: 'Silvervein Catacombs', tier: 2, totalFloors: 30, baseLevel: 28, minLevel: 1, biome: 'autumn', minFar: 4600, sector: 1, totalSectors: 4 },
-  { id: 'known:2', name: 'Gilded Sanctum of Aurelia', tier: 3, totalFloors: 50, baseLevel: 55, minLevel: 1, biome: 'pine', minFar: 8800, sector: 2, totalSectors: 4 },
+  { id: 'known:2', name: 'Gilded Sanctum of Ambrel', tier: 3, totalFloors: 50, baseLevel: 55, minLevel: 1, biome: 'pine', minFar: 8800, sector: 2, totalSectors: 4 },
   { id: 'known:3', name: 'Obsidian Dreadvault', tier: 4, totalFloors: 75, baseLevel: 85, minLevel: 1, biome: 'mountain', minFar: 13200, sector: 3, totalSectors: 4 },
 ];
 
 /**
  * The 12 Calamity Dungeons: 12 high-stakes endgame dungeons distributed across all 12 compass sectors
- * of the entire `60,000 × 30,000` world (`30°` apart, spanning outer continents up to 24,000 tiles out).
+ * of the entire `22,464 × 10,560` world (`30°` apart, spanning outer continents up to 24,000 tiles out).
  *
  * How: Require **Minimum Level 100 (`minLevel: 100`)** to enter Floor 1, start at Lv 100+ enemy
  * scaling on Floor 1, and ramp steeply downward across 50 to **100 Floors**. Each Calamity Dungeon

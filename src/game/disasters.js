@@ -309,7 +309,7 @@ export class Disasters {
       if (lastKind && chosenKind === lastKind) {
         const allEligible = withinReach(
           Object.entries(ENEMY_KINDS)
-            .filter(([, spec]) => !spec.sea && isGreat(spec.tier) && !spec.twelve)
+            .filter(([, spec]) => !spec.sea && isGreat(spec.tier) && !spec.twelve && !spec.story) // never the true Titan, which keeps its throne
             .map(([kind, spec]) => ({ kind, tier: spec.tier })),
           g.progress.level,
         );

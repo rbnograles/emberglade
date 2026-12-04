@@ -253,7 +253,7 @@ const SPECIES_TIER_OF = (kind) => (
  *
  * How: Scans `SPECIES_TIER_ARMOR_PART` for species whose tier matches `ITEMS[pieceId].tierSet` and
  * whose assigned part suffix matches `pieceId`, resolving display names via `LORE`. For the singular
- * `absolute` tier (`Unmade` set), returns `['The Unmade Titan']`.
+ * `absolute` tier (`Unmade` set), returns `['The Sundered']`.
  * Why: Each creature species only drops 1 specific part of its exclusive armor set, so showing the
  * exact hunt species on every piece row and tooltip tells players precisely what to hunt.
  * Benefits:
@@ -267,7 +267,7 @@ export function tierPieceHuntInfo(pieceId) {
   const tier = def?.tierSet;
   if (!tier) return null;
   if (tier === 'absolute') {
-    return { creatures: ['The Unmade Titan'], text: 'The Unmade Titan', fullText: 'The Unmade Titan' };
+    return { creatures: ['The Sundered'], text: 'The Sundered', fullText: 'The Sundered' };
   }
   const part = pieceId.slice(`tier_${tier}_`.length);
   const creatures = [];

@@ -90,7 +90,9 @@ export const TRIALS = {
   S: { hunt: { territory: 'legendary', grade: 3 }, slay: ['legendary', 1, 3] },
   SS: { slay: ['mythical', 2] },
   SSS: { slay: ['mythical', 4] },
-  EX: { hunt: { territory: 'absolute' }, slay: ['absolute', 1] }, // the Unmade Titan, near the hall or anywhere
+  // beat Oswin Lastlight, the Last Warden, at the caldera stair (finale.js); in a world with no caldera,
+  // slay an Absolute creature instead
+  EX: { warden: true, slay: ['absolute', 1] },
 };
 
 const MYTHIC_TIERS = new Set(['mythical', 'abomination', 'absolute']);
@@ -124,7 +126,7 @@ const number = (text) => {
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
   return h;
 };
-// A creature's name after a verb: 'the Hydra', but 'The Unmade Titan' keeps its own article.
+// A creature's name after a verb: 'the Hydra', but 'The Sundered' keeps its own article.
 const theName = (name) => (/^The /.test(name) ? name : 'the ' + name);
 // "2 creatures of Legendary III or above"; "4 creatures" for any at all.
 export function slayWords(n, least, grade = 0) {
@@ -201,7 +203,7 @@ export class Guild {
       return null;
     }
     const t = TRIALS[next], roll = (salt) => hash2(number(place.key), this.done * 17 + salt, g.seed + 720);
-    let step = t.hunt ? this.huntFor(place, t.hunt, roll) : null;
+    let step = t.warden ? g.finale?.wardenStep() ?? null : t.hunt ? this.huntFor(place, t.hunt, roll) : null;
     if (!step) {
       const [tier, n, grade = 0] = t.slay;
       step = { type: 'slay', least: tier, grade, n, count: 0, text: `Slay ${slayWords(n, tier, grade)}` };

@@ -35,7 +35,7 @@ export const METEOR_RELEASE = 0.35, METEOR_SKY = 32, METEOR_HEAL = 600;
 // fall on the point aimed at for the node's `time`, then comes down over STAR_DESCEND s. A star is seen
 // falling for STAR_FALL s before it lands.
 export const STAR_DESCEND = 0.9, STAR_FALL = 0.6;
-// Conqueror's Haki. Its will is the caster's level, and WILL_PER_RANK more of it for every rank past the
+// Conqueror's Will. Its will is the caster's level, and WILL_PER_RANK more of it for every rank past the
 // first. A body whose level is under this share of the will falls (dies, or is beaten), freezes in fear,
 // flees or is weakened; one at or above the will is only angered, and comes for the caster.
 export const AWE = { fell: 0.1, froze: 0.35, fled: 0.7, weakened: 1 };
@@ -45,7 +45,7 @@ export const WEAK_TAKES = 1.3, WEAK_DEALS = 0.7, RAGE_DEALS = 1.2; // what a wea
 const AWE_WORDS = { fell: 'fell', froze: 'froze in fear', fled: 'fled', weakened: 'weakened', enraged: 'enraged' };
 const aweReport = (tally) => {
   const parts = Object.keys(AWE_WORDS).filter((k) => tally[k]).map((k) => `${tally[k]} ${AWE_WORDS[k]}`);
-  return parts.length ? `Conqueror's Haki: ${parts.join(', ')}` : 'Conqueror\'s Haki: nothing within reach';
+  return parts.length ? `Conqueror's Will: ${parts.join(', ')}` : 'Conqueror\'s Will: nothing within reach';
 };
 // who a body from Game.arrowTargets stands for, so one bolt or one leap strikes each only once
 const bodyOwner = (b) => b.enemy ?? b.keeper ?? b.animal ?? b.soldier ?? b.mercenary;
@@ -288,12 +288,12 @@ export class Actives {
   }
 
   /**
-   * Flash Step (Shunpo): instantaneous anime teleport-slash to the target point with brief
+   * Flash Step (the Ember Step): instantaneous anime teleport-slash to the target point with brief
    * invulnerability and an arrival blade shockwave.
    *
    * How: Moves instantly to `resolveLandingSpot` within `v('range')`, grants `0.5s` `flashImmune`,
    * emits a slash line trail from origin to destination, and strikes all foes within `a.radius`.
-   * Why: Fulfills the anime Shunpo / Haki teleportation strike fantasy in `INVOCATIONS`.
+   * Why: Fulfills the Ember Step / Will teleportation strike fantasy in `INVOCATIONS`.
    * Benefits: High-speed assassination and gap-closing tool with clean visual slash trail.
    */
   cast_flash_step(id, a, v, { p, dx, dz, at, power }) {
@@ -943,7 +943,7 @@ export class Actives {
     return true;
   }
 
-  // ---- Conqueror's Haki ----
+  // ---- Conqueror's Will ----
   // The level a body answers the will with: a creature's own (as the journal gives it), a soldier's,
   // and 1 for a townsman or a wild animal. A keeper is never cowed.
   levelOfBody(b) {

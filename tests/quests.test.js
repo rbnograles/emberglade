@@ -186,7 +186,9 @@ describe('tiers of creature', () => {
       expect(LORE[kind].name && LORE[kind].strong && LORE[kind].text && LORE[kind].where).toBeTruthy();
       expect(ENEMY_RIGS[kind].parts.length).toBeGreaterThan(1); // a sculpture with moving parts
     }
-    expect(Object.keys(WANDERERS).length).toBe(6);
+    // six on the ladder, and the true Titan, which keeps its throne and stands for no tier
+    expect(Object.keys(WANDERERS).length).toBe(7);
+    expect(Object.keys(WANDERERS).filter((k) => !WANDERERS[k].story)).toEqual(ladder.map((tier) => WANDERER_OF[tier]));
     // bigger with every step too
     const sizes = ladder.map((tier) => ENEMY_KINDS[WANDERER_OF[tier]].size);
     expect([...sizes].sort((a, b) => a - b)).toEqual(sizes);

@@ -3260,8 +3260,8 @@ export const TITLES_DATA = {
     "source": "hunt"
   },
   "slay_titan_1": {
-    "name": "Unmade Titan Hunter",
-    "text": "Slay 1 Unmade Titan.",
+    "name": "Sundered Hunter",
+    "text": "Slay 1 of the Sundered.",
     "rarity": "common",
     "power": 65,
     "stats": {
@@ -3270,8 +3270,8 @@ export const TITLES_DATA = {
     "source": "hunt"
   },
   "slay_titan_10": {
-    "name": "Unmade Titan Slayer",
-    "text": "Slay 10 Unmade Titans.",
+    "name": "Sundered Slayer",
+    "text": "Slay 10 of the Sundered.",
     "rarity": "uncommon",
     "power": 85,
     "stats": {
@@ -3281,8 +3281,8 @@ export const TITLES_DATA = {
     "source": "hunt"
   },
   "slay_titan_25": {
-    "name": "Unmade Titan Scourge",
-    "text": "Slay 25 Unmade Titans.",
+    "name": "Sundered Scourge",
+    "text": "Slay 25 of the Sundered.",
     "rarity": "rare",
     "power": 120,
     "stats": {
@@ -3292,8 +3292,8 @@ export const TITLES_DATA = {
     "source": "hunt"
   },
   "slay_titan_50": {
-    "name": "Unmade Titan Nemesis",
-    "text": "Slay 50 Unmade Titans.",
+    "name": "Sundered Nemesis",
+    "text": "Slay 50 of the Sundered.",
     "rarity": "epic",
     "power": 170,
     "stats": {
@@ -6425,8 +6425,8 @@ export const TITLES_DATA = {
     "source": "hunt"
   },
   "apex_titan_100": {
-    "name": "Apex Unmade Titan Bane",
-    "text": "Slay 100 Unmade Titans.",
+    "name": "Apex Sundered Bane",
+    "text": "Slay 100 of the Sundered.",
     "rarity": "legendary",
     "power": 240,
     "stats": {
@@ -6712,7 +6712,7 @@ export const TITLES_DATA = {
   },
   title_world_saver: {
     name: 'Savior of Emberglade',
-    text: 'Supreme Story Title: complete the Path of the Sovereign & Hero. Grants supreme command over both NPCs (cap 6) and Mercenaries & Adventurers (cap 5).',
+    text: 'Supreme Story Title: complete the Path of the Sovereign & Hero, or bind the Unmade Titan to its throne. Grants supreme command over both NPCs (cap 6) and Mercenaries & Adventurers (cap 5).',
     rarity: 'mythical',
     power: 400,
     stats: { vitality: 8, strength: 8, agility: 7, spirit: 7, fortitude: 7, precision: 7 },
@@ -9641,7 +9641,7 @@ export const TITLE_RULES = [
   {
     "id": "titan_breaker",
     "type": "creature",
-    "kind": "titan",
+    "kind": "unmade",
     "count": 1
   },
   {
@@ -10118,7 +10118,7 @@ export const TITLE_RULES = [
   { id: 'title_grand_hero', type: 'grand_hero_milestone' },
   { id: 'title_high_king', type: 'high_king_milestone' },
   { id: 'title_legend', type: 'legend_milestone' },
-  { id: 'title_world_saver', type: 'questline_done', questline: 'sovereign' },
+  { id: 'title_world_saver', type: 'questline_done', questline: 'sovereign', orBound: true },
   { id: 'title_emperor', type: 'emperor_milestone' },
   { id: 'title_fortress_breaker', type: 'fortresses_liberated', count: 5 },
   { id: 'title_iron_company_bane', type: 'merc_story_milestone', quests: 20, fortresses: 12 },

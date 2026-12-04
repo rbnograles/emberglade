@@ -19,7 +19,7 @@ import { confirmRelocation } from './ui/relocation.js';
 import { confirmNewWorld } from './ui/new-world.js';
 import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
 import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/game.js';
-import { SLOTS, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
+import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
 import { normalizeLook } from './game/looks.js';
 import { sfx, unlockAudio, setNight, setRain, setMusicMood } from './audio.js';
@@ -106,7 +106,13 @@ import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
 const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...EX_SUITS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s])); // a set id -> its rank, creature-tier, or quest set, for the wings' colour
 
 const $ = (id) => document.getElementById(id);
-let save = loadSave();
+const slotNow = readSlot();
+let save = slotNow.status === 'ok' ? slotNow.save : null;
+// A world saved by a newer build is not opened here (it would crash or be misread), and nothing here
+// writes over it: save.js and syncWorld refuse to. The title screen says why.
+if (slotNow.status === 'newer') {
+  console.warn(`World ${currentSlot()} was saved by a newer build of the game (save version ${slotNow.version}), so it was left untouched.`);
+}
 // a world from before the regions: its hero travels to a new world (once; it is saved as one straight away)
 if (needsNewWorld(save)) {
   await confirmNewWorld();

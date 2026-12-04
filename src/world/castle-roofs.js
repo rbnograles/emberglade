@@ -4,6 +4,9 @@ export const ROOF_MATERIALS = [
   { key: 'castle', name: 'slate', floor: 'stone_floor' },
   { key: 'clay', name: 'clay tile', floor: 'brick_floor' },
   { key: 'shingle', name: 'shingle', floor: 'wood_floor' },
+  // extra: what tells a course apart from the slate or clay one laid on the same floor
+  { key: 'copper', name: 'copper', floor: 'stone_floor', extra: ['copper_bar'] },
+  { key: 'terracotta', name: 'terracotta', floor: 'brick_floor', extra: ['flower'] },
 ];
 export const ROOF_TOP = 5; // the highest tier: only ridges and peaks are made that high
 const TIERS = ['Eave', 'Lower', 'Middle', 'Upper', 'High', 'Crown'];

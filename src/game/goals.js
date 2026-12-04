@@ -121,7 +121,7 @@ export const GOALS = [
   milestone('Travel into the Frozen Wastes with fur gear', 'visit:frost', 1, {
     tip: 'Fur hat, coat and boots keep the cold out. Without them you freeze.',
     reward: { items: [['crystal', 1], ['fiber', 4]], coins: 100 } }),
-  milestone('Explore the Volcanic Lands with crystal gear', 'visit:heat', 1, {
+  milestone('Explore the Ashlands or the Volcano with crystal gear', 'visit:heat', 1, {
     tip: 'Crystal gear (like the Crystal hood) protects you from the heat.',
     reward: { items: [['iron_bar', 3]], coins: 150, xp: 80 } }),
   milestone('Discover a keeper site using the world map bearings', 'keeper:found', 1, {

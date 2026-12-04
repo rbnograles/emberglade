@@ -1,10 +1,11 @@
 import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
-import { CELL, planSettlement, settlementCovers, settlementGround } from './structures.js';
+import { CELL, planSettlement, settlementCovers, settlementGround, castleWater } from './structures.js';
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
 import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout, dungeonFootprintClear } from './dungeons.js';
 import { fortressCovers, fortressGround } from './fortresses.js';
 import { hermitageCovers } from './hermitage.js';
+import { calderaCovers, calderaGround } from './caldera.js';
 import { exileCityCovers } from './exile-city.js';
 import { beginningCityCovers } from './beginning-city.js';
 import { Roads } from './roads.js';
@@ -303,8 +304,11 @@ export class Worldgen {
   // Works out a tile: the land as nature made it, levelled where people built, and as the player left it.
   build(x, z, landmarks) {
     const t = this.natural(x, z);
+    // the Caldera of the Unmade (caldera.js): its bowl, stair and throne, and nothing else built in it
+    const cal = this.calderaAt(x, z);
+    if (cal) Object.assign(t, { h: calderaGround(cal, x, z, t.h), bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a village or castle stands on level, dry ground (or terraced mountainside for mountain_merge)
-    const st = this.settlementAt(x, z);
+    const st = cal ? null : this.settlementAt(x, z);
     if (st) {
       const h = settlementGround(st, x, z, t.h);
       if (st.court || st.shape === 'mountain_merge') {
@@ -312,27 +316,30 @@ export class Worldgen {
         if (t.water || t.lava || t.ice) t.biome = 'meadow';
       }
       Object.assign(t, { h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
+      // a castle's river town: its canals run sunk between paved quays
+      const canal = st.court ? castleWater(st, x, z, h) : null;
+      if (canal) Object.assign(t, { h: canal.h, bed: canal.bed, water: true });
     }
     // Hesper's camp: level, dry ground around her fire
-    const camp = st ? null : this.campAt(x, z);
+    const camp = st || cal ? null : this.campAt(x, z);
     if (camp) Object.assign(t, { h: camp.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // City of Beginning: sunlit octagonal starter city visited on Hesper's quest
-    const begin = st || camp ? null : this.beginningCityAt(x, z);
+    const begin = st || camp || cal ? null : this.beginningCityAt(x, z);
     if (begin) Object.assign(t, { h: begin.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // Great Exile Pardon City of Velaris: 5× star-shaped Gothic sanctuary metropolis
-    const exile = st || camp || begin ? null : this.exileCityAt(x, z);
+    const exile = st || camp || begin || cal ? null : this.exileCityAt(x, z);
     if (exile) Object.assign(t, { h: exile.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // remote Path Teacher hermitage: level dojo yard on its saved island site
-    const hermitage = st || camp || begin || exile ? null : this.hermitageAt(x, z);
+    const hermitage = st || camp || begin || exile || cal ? null : this.hermitageAt(x, z);
     if (hermitage) Object.assign(t, { h: hermitage.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a seal of the Twelve: level ground round its stone, or at sea a ring of old stone over the water
-    const seal = st || camp || begin || exile || hermitage ? null : this.twelveAt(x, z);
+    const seal = st || camp || begin || exile || hermitage || cal ? null : this.twelveAt(x, z);
     if (seal?.sea) {
       if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
       t.settled = true;
     } else if (seal) Object.assign(t, { h: seal.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
     // a landmark: a lighthouse or ruin on level ground, or a pier whose deck stands over the water
-    const lm = st || camp || begin || exile || hermitage || seal || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
+    const lm = st || camp || begin || exile || hermitage || seal || cal || this.noLandmarks || !landmarks ? null : this.landmarkAt(x, z);
     if (lm) {
       if (lm.deck) {
         if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: true, boiling: false });
@@ -340,19 +347,19 @@ export class Worldgen {
       t.settled = true;
     }
     // a dungeon entrance hall: leveled dry ground with 11x11 stone structure and central stairwell
-    const dg = st || camp || begin || exile || hermitage || seal || lm ? null : this.dungeonAt(x, z);
+    const dg = st || camp || begin || exile || hermitage || seal || lm || cal ? null : this.dungeonAt(x, z);
     if (dg) {
       Object.assign(t, { h: dg.h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
     }
     // a continental 3D fortress: shaped dry stone plaza (or terraced mountain_merge stronghold)
-    const ft = st || camp || begin || exile || hermitage || seal || lm || dg ? null : this.fortressAt(x, z);
+    const ft = st || camp || begin || exile || hermitage || seal || lm || dg || cal ? null : this.fortressAt(x, z);
     if (ft) {
       const fh = fortressGround(ft, x, z, t.h);
       Object.assign(t, { h: fh, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, slabs: undefined, land: undefined, path: undefined, settled: true });
     }
     // a highway between towns: a cobbled road kept clear, on the land as it lies (never under rock or up a
     // landform); where it crosses a river, a pond or a strait, a stone causeway raised out of the water
-    if (!st && !lm && !dg && !ft && !camp && !begin && !exile && !hermitage && !seal && !this.noRoads && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) {
+    if (!st && !lm && !dg && !ft && !camp && !begin && !exile && !hermitage && !seal && !cal && !this.noRoads && !t.lava && !t.ice && !t.slabs && !t.land && this.roads.at(x, z) !== undefined) {
       if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: false, boiling: false });
       t.road = true;
     }
@@ -617,6 +624,17 @@ export class Worldgen {
     this.cache.clear();
   }
 
+  // Put the Caldera of the Unmade in the world (caldera.js). Tiles already worked out did not know it was there.
+  setCaldera(site) {
+    this.caldera = site ?? null;
+    this.cache.clear();
+  }
+
+  // The Caldera of the Unmade, when this tile is part of its ground, or null.
+  calderaAt(x, z) {
+    return calderaCovers(this.caldera, x, z) ? this.caldera : null;
+  }
+
   /** Registers stable Path Teacher hermitages and invalidates sampled terrain. */
   setHermitages(sites) {
     this.hermitages = sites ?? [];
@@ -849,6 +867,8 @@ export class Worldgen {
 
   // One cell of a settlement's or landmark's plan ({ obj, floor, roof }), or null.
   settledCell(x, z) {
+    const cal = this.calderaAt(x, z);
+    if (cal) return cal.cells.get((x - cal.x) + ',' + (z - cal.z)) ?? null;
     const st = this.settlementAt(x, z);
     if (st) return st.cells.get((x - st.x) + ',' + (z - st.z)) ?? null;
     const camp = this.campAt(x, z);

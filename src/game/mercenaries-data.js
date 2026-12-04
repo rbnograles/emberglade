@@ -132,12 +132,12 @@ const WEAKNESS_IDS = Object.keys(WEAKNESSES);
 // 70 unique Free-Company Mercenary blueprints: [name, title, tier (9..1), archetype, weapon, armorThemeIdx, skills, bio]
 const MERCENARY_BLUEPRINTS = [
   // Tier 9 — Local Sellswords & Road Bounty Hunters (10)
-  ['Kaelen', 'The Iron Hound', 9, 'vanguard', 'iron_sword', 0, ['bull_rush'], 'Once a kennel-master who turned to tracking outlaws by scent and rumor.'],
-  ['Lyra', 'The Red-Arrow', 9, 'marksman', 'recurve_bow', 10, ['fire_volley'], 'Never misses a moving silhouette through meadow mist.'],
-  ['Torin', 'The Debt Collector', 9, 'brute', 'iron_warhammer', 3, ['shield_bash'], 'Collects unpaid village fines with a notched iron warhammer.'],
-  ['Sable', 'The Silent Fang', 9, 'stalker', 'flint_dagger', 2, ['shadow_step'], 'Strikes from alley shadows before the tavern bell tolls.'],
+  ['Dunstan', 'The Iron Hound', 9, 'vanguard', 'iron_sword', 0, ['bull_rush'], 'Once a kennel-master who turned to tracking outlaws by scent and rumor.'],
+  ['Briony', 'The Red-Arrow', 9, 'marksman', 'recurve_bow', 10, ['fire_volley'], 'Never misses a moving silhouette through meadow mist.'],
+  ['Bertram', 'The Debt Collector', 9, 'brute', 'iron_warhammer', 3, ['shield_bash'], 'Collects unpaid village fines with a notched iron warhammer.'],
+  ['Sloane', 'The Silent Fang', 9, 'stalker', 'flint_dagger', 2, ['shadow_step'], 'Strikes from alley shadows before the tavern bell tolls.'],
   ['Bramwell', 'The Copper Cleaver', 9, 'vanguard', 'copper_spear', 1, ['whirlwind_cleave'], 'Forged his own plate and spear from melted village bounty coins.'],
-  ['Maren', 'The Briar-Stalker', 9, 'marksman', 'hunting_bow', 6, ['poison_dart'], 'Coats every arrowhead in bitter hedge-briar sap.'],
+  ['Gilda', 'The Briar-Stalker', 9, 'marksman', 'hunting_bow', 6, ['poison_dart'], 'Coats every arrowhead in bitter hedge-briar sap.'],
   ['Orson', 'The Tavern-Breaker', 9, 'brute', 'iron_battleaxe', 8, ['war_cry'], 'Banned from six inns; hired by all six to hunt worse trouble.'],
   ['Tessa', 'The Sparrow-Blade', 9, 'stalker', 'flint_dagger', 0, ['shadow_step'], 'Light on her feet and impossible to shake on cobblestone streets.'],
   ['Gideon', 'The Hearth-Taxer', 9, 'vanguard', 'copper_spear', 3, ['battle_mend'], 'Carries a hip-flask of spiced tonic to outlast stubborn quarries.'],
@@ -147,7 +147,7 @@ const MERCENARY_BLUEPRINTS = [
   ['Draven', 'The Ashblade', 8, 'vanguard', 'silver_rapier', 5, ['bull_rush', 'war_cry'], 'Wields a soot-blackened blade quenched in volcanic ash.'],
   ['Vesper', 'The Black Briar', 8, 'stalker', 'venom_fang_dagger', 6, ['shadow_step', 'poison_dart'], 'Leaves a single thorn beside every bounty notice she claims.'],
   ['Ronan', 'The Storm-Cleaver', 8, 'brute', 'iron_battleaxe', 11, ['whirlwind_cleave'], 'Laughs loudest when rain lashes the road mid-duel.'],
-  ['Nyx', 'The Moon-Whisper', 8, 'marksman', 'bone_bow', 2, ['fire_volley'], 'Hunts primarily by twilight, guided by campfire smoke.'],
+  ['Elske', 'The Moon-Whisper', 8, 'marksman', 'bone_bow', 2, ['fire_volley'], 'Hunts primarily by twilight, guided by campfire smoke.'],
   ['Garrick', 'The Bone-Breaker', 8, 'brute', 'iron_warhammer', 8, ['shield_bash', 'war_cry'], 'Wears trophy bone-plates earned wrestling cave brutes.'],
   ['Mireille', 'The Frost-Needle', 8, 'marksman', 'recurve_bow', 4, ['frost_lance'], 'Learned archery hunting snow-hares across the northern wastes.'],
   ['Cassian', 'The Sea-Wolf', 8, 'vanguard', 'tidal_trident', 9, ['bull_rush'], 'A former harbour privateer who now collects port bounties on land.'],
@@ -158,13 +158,13 @@ const MERCENARY_BLUEPRINTS = [
   // Tier 7 — Notorious Sellswords of the Shires (9)
   ['Astrid', 'The Rime-Valkyrie', 7, 'vanguard', 'frostbite_halberd', 4, ['bull_rush', 'frost_lance'], 'Born beneath blizzards; frost clings to her pauldrons even at noon.'],
   ['Balthazar', 'The Crimson Spear', 7, 'vanguard', 'ember_pike', 1, ['whirlwind_cleave', 'war_cry'], 'Drilled in ancient hoplite formations and undefeated in single combat.'],
-  ['Freya', 'The Viper-Queen', 7, 'stalker', 'venom_fang_dagger', 6, ['shadow_step', 'poison_dart'], 'Collects rare creature venoms to tip her twin blades.'],
+  ['Ilka', 'The Viper-Queen', 7, 'stalker', 'venom_fang_dagger', 6, ['shadow_step', 'poison_dart'], 'Collects rare creature venoms to tip her twin blades.'],
   ['Malakor', 'The Pyre-Bearer', 7, 'pyromancer', 'cinder_grimoire', 5, ['flame_barrage', 'arcane_nova'], 'Believes every bounty contract should end in smoke and embers.'],
-  ['Rowan', 'The Thorn-Knight', 7, 'vanguard', 'silver_rapier', 10, ['shield_bash', 'whirlwind_cleave'], 'Swore off noble courts to sell his sword to aggrieved villages.'],
+  ['Brandt', 'The Thorn-Knight', 7, 'vanguard', 'silver_rapier', 10, ['shield_bash', 'whirlwind_cleave'], 'Swore off noble courts to sell his sword to aggrieved villages.'],
   ['Celine', 'The Silver-Tongue', 7, 'marksman', 'crossbow', 9, ['poison_dart', 'battle_mend'], 'Polite as a merchant right up until her crossbow bolt flies.'],
   ['Varg', 'The Bear-Claw', 7, 'brute', 'iron_battleaxe', 4, ['bull_rush', 'war_cry'], 'Wrestled a pine-forest dire bear and kept its pelt as a mantle.'],
   ['Soren', 'The Dusk-Runner', 7, 'stalker', 'silver_rapier', 2, ['shadow_step', 'whirlwind_cleave'], 'Can sprint from village to village without breaking stride.'],
-  ['Isolde-Vane', 'The Salt-Reaver', 7, 'marksman', 'bone_bow', 9, ['fire_volley', 'poison_dart'], 'Keeps a ledger of every harbourmaster who owes her a favor.'],
+  ['Saskia-Vane', 'The Salt-Reaver', 7, 'marksman', 'bone_bow', 9, ['fire_volley', 'poison_dart'], 'Keeps a ledger of every harbourmaster who owes her a favor.'],
 
   // Tier 6 — Veteran Bounty Captains (9)
   ['Thaddeus', 'The Hammer of Oakhaven', 6, 'brute', 'forgemaster_maul', 1, ['shield_bash', 'whirlwind_cleave'], 'Built like a castle gatehouse and twice as stubborn.'],
@@ -180,8 +180,8 @@ const MERCENARY_BLUEPRINTS = [
   // Tier 5 — Feared Mercenary Commanders (8)
   ['Marcus', 'The Bronze Colossus', 5, 'brute', 'volcanic_greataxe', 1, ['war_cry', 'whirlwind_cleave'], 'Towering hoplite veteran whose footsteps shake the flagstones.'],
   ['Evelyn', 'The Heart-Seeker', 5, 'marksman', 'thunder_javelin_bow', 7, ['fire_volley', 'frost_lance'], 'Claims she can thread an arrow through a coin at fifty paces.'],
-  ['Darius', 'The Obsidian Fang', 5, 'vanguard', 'sunforged_claymore', 5, ['bull_rush', 'flame_barrage'], 'Tempered his armor over lava vents in the Volcanic Lands.'],
-  ['Selene', 'The Astral-Eye', 5, 'pyromancer', 'glacier_wand', 14, ['arcane_nova', 'frost_lance'], 'Reads starlight to predict where fugitives will camp next.'],
+  ['Darius', 'The Obsidian Fang', 5, 'vanguard', 'sunforged_claymore', 5, ['bull_rush', 'flame_barrage'], 'Tempered his armor over lava vents in the Volcano.'],
+  ['Odile', 'The Astral-Eye', 5, 'pyromancer', 'glacier_wand', 14, ['arcane_nova', 'frost_lance'], 'Reads starlight to predict where fugitives will camp next.'],
   ['Gunnar', 'The Skull-Taker', 5, 'brute', 'beastbane_cleaver', 8, ['shield_bash', 'battle_mend'], 'Carries thirty notched tallies carved along his cleaver haft.'],
   ['Valko', 'The Night-Hound', 5, 'stalker', 'diamond_sword', 2, ['shadow_step', 'poison_dart'], 'Never sleeps while a live bounty sits in his satchel.'],
   ['Ophelia', 'The Crimson Rose', 5, 'vanguard', 'sunforged_claymore', 13, ['whirlwind_cleave', 'battle_mend'], 'Dresses like royalty and fights like a cornered lioness.'],
@@ -193,7 +193,7 @@ const MERCENARY_BLUEPRINTS = [
   ['Hector', 'The Wall-Breaker', 4, 'brute', 'forgemaster_maul', 3, ['whirlwind_cleave', 'war_cry'], 'No door, fence, or gate has ever held him back for a second.'],
   ['Sienna', 'The Wildfire', 4, 'pyromancer', 'cinder_grimoire', 5, ['flame_barrage', 'fire_volley'], 'Leaves scorched rings on the grass wherever her duels end.'],
   ['Kaelith', 'The Ghost-Arrow', 4, 'marksman', 'arbalest', 10, ['fire_volley', 'shadow_step'], 'You hear her bowstring snap only after the arrow strikes.'],
-  ['Ulric', 'The Glacier-King', 4, 'vanguard', 'frostbite_halberd', 4, ['frost_lance', 'shield_bash'], 'Forged his greaves in the Rimeheart Tundra and fears no chill.'],
+  ['Ulric', 'The Glacier-King', 4, 'vanguard', 'frostbite_halberd', 4, ['frost_lance', 'shield_bash'], 'Forged his greaves in the Frozen Wastes and fears no chill.'],
   ['Bellona', 'The War-Maiden', 4, 'vanguard', 'b_greatsword', 13, ['bull_rush', 'whirlwind_cleave'], 'Lives solely for duels against worthy outlaws.'],
 
   // Tier 3 — Realm-Famous Warlords & Killers (6)
@@ -206,10 +206,10 @@ const MERCENARY_BLUEPRINTS = [
 
   // Tier 2 — Mythic Sellsword Legends (6)
   ['Orion', 'The Sky-Piercer', 2, 'marksman', 'starfall_bow', 14, ['fire_volley', 'frost_lance'], 'Legend says his arrows can bring down a flying wyvern.'],
-  ['Kratos-Morn', 'The Ash-Crowned', 2, 'brute', 'dawnbreaker_blade', 5, ['bull_rush', 'whirlwind_cleave'], 'Carries a greatsword forged to cleave titans and outlaws alike.'],
+  ['Hadric-Morn', 'The Ash-Crowned', 2, 'brute', 'dawnbreaker_blade', 5, ['bull_rush', 'whirlwind_cleave'], 'Carries a greatsword quenched in kiln-fire, and has not set it down since.'],
   ['Elysia', 'The Sun-Breaker', 2, 'vanguard', 'dawnbreaker_blade', 13, ['war_cry', 'judgment_slam'], 'Her golden plate shines like a second dawn before battle.'],
   ['Volden', 'The Eclipse-Reaper', 2, 'stalker', 'ss_glaive', 2, ['shadow_step', 'whirlwind_cleave'], 'A blur of obsidian steel and vanishing shadows.'],
-  ['Ignatius', 'The Caldera-Lord', 2, 'pyromancer', 's_solar_staff', 5, ['flame_barrage', 'arcane_nova'], 'Walked barefoot through the Volcanic Lands and returned blazing.'],
+  ['Ignatius', 'The Caldera-Lord', 2, 'pyromancer', 's_solar_staff', 5, ['flame_barrage', 'arcane_nova'], 'Walked barefoot through the Volcano and returned blazing.'],
   ['Brunhilde', 'The Mountain-Shatterer', 2, 'brute', 'sss_greatsword', 8, ['shield_bash', 'battle_mend'], 'Has toppled castle towers with bare-handed ferocity.'],
 
   // Tier 1 — Apex Mercenary Legends of the Realm (5)
@@ -217,7 +217,7 @@ const MERCENARY_BLUEPRINTS = [
   ['Nyx-Sovereign', 'The Whisper of the Guillotine', 1, 'stalker', 'ex_blade', 14, ['shadow_step', 'whirlwind_cleave'], 'No outlaw has ever seen her draw her blade and lived to brag.'],
   ['Hyperion', 'The Solar-Crowned', 1, 'pyromancer', 'ex_staff', 13, ['flame_barrage', 'judgment_slam'], 'Commands blinding solar magic that turns night battles into noon.'],
   ['Typhon', 'The Unbreakable Mountain', 1, 'brute', 'sss_greatsword', 5, ['shield_bash', 'war_cry'], 'An unstoppable titan in ember-obsidian plate who shrugs off arrows.'],
-  ['Kassandra-Vael', 'The Eagle-Bearer of the Glade', 1, 'vanguard', 'ex_blade', 7, ['bull_rush', 'battle_mend'], 'First among the Hundred — a living legend who answers only the highest call.'],
+  ['Merewyn-Thane', 'The First Blade of the Glade', 1, 'vanguard', 'ex_blade', 7, ['bull_rush', 'battle_mend'], 'First among the Hundred. She answers only the highest call.'],
 ];
 
 // 30 unique Adventurers' Guild Enforcers across Ranks E -> EX:
@@ -225,10 +225,10 @@ const MERCENARY_BLUEPRINTS = [
 const GUILD_ENFORCER_BLUEPRINTS = [
   // Rank E & D — Guild Outriders & Scouts (6)
   ['Alden', 'The Guild Outrider', 8, 'E', 'guild_scout', 'hunting_bow', 15, ['fire_volley'], 'Patrols village roads posting fresh Guild bounty writs.'],
-  ['Clara', 'The Ledger-Keeper', 8, 'E', 'guild_scout', 'hunting_bow', 15, ['poison_dart'], 'Tracks every stolen coin and broken guild board across the meadow.'],
+  ['Mabel', 'The Ledger-Keeper', 8, 'E', 'guild_scout', 'hunting_bow', 15, ['poison_dart'], 'Tracks every stolen coin and broken guild board across the meadow.'],
   ['Tomas', 'The Road-Bailiff', 7, 'D', 'guild_warden', 'iron_sword', 15, ['shield_bash'], 'Enforces Guild charters across rural timber villages.'],
   ['Lina', 'The Blue-Feather', 7, 'D', 'guild_scout', 'longbow', 15, ['fire_volley', 'battle_mend'], 'Fastest messenger-turned-tracker in the northern Guild halls.'],
-  ['Owen', 'The Charter-Guard', 7, 'D', 'guild_warden', 'silver_sword', 16, ['bull_rush'], 'Swore an oath to keep village guild squares safe from vandals.'],
+  ['Godwin', 'The Charter-Guard', 7, 'D', 'guild_warden', 'silver_sword', 16, ['bull_rush'], 'Swore an oath to keep village guild squares safe from vandals.'],
   ['Hanna', 'The Lantern-Scout', 7, 'D', 'guild_scout', 'longbow', 15, ['frost_lance'], 'Hunts fugitives through rain and night by lantern-light.'],
 
   // Rank C — Guild Enforcers & Trackers (6)
@@ -263,8 +263,8 @@ const GUILD_ENFORCER_BLUEPRINTS = [
   ['Lazarus', 'The Tempest-Executioner', 2, 'SS', 'guild_warden', 'ss_glaive', 19, ['shadow_step', 'whirlwind_cleave'], 'Spins a Tempest Glaive faster than the eye can follow.'],
   ['Celestia', 'The Sunset-Judge', 2, 'SS', 'guild_inquisitor', 'ss_astral_staff', 19, ['flame_barrage', 'judgment_slam'], 'Her burning Exalted plate heralds the Guild\'s ultimate wrath.'],
 
-  // Rank SSS & EX — Supreme Guild Arbiters (2)
-  ['Aurelia', 'The High Arbiter of the Guild', 1, 'SSS', 'guild_arbiter', 'sss_greatsword', 19, ['judgment_slam', 'war_cry'], 'SSS-Rank Mythbound commander of all Guild Enforcers across the continent.'],
+  // Rank SSS & EX — the Guildmistress and the lone EX enforcer (2)
+  ['Aurelia', 'The Guildmistress', 1, 'SSS', 'guild_arbiter', 'sss_greatsword', 19, ['judgment_slam', 'war_cry'], 'SSS-Rank Mythbound commander of all Guild Enforcers across the continent.'],
   ['Solarius', 'The Sovereign Enforcer', 1, 'EX', 'guild_arbiter', 'ex_blade', 19, ['judgment_slam', 'battle_mend'], 'The lone EX-Rank enforcer of the Adventurers\' Guild — dispatched only against the realm\'s greatest menace.'],
 ];
 
@@ -299,7 +299,7 @@ export const STORY_LINKS = Object.freeze({
   Fenrir: {
     kind: 'keeper', targetId: 'rimewing', targetName: 'Keeper Rimewing (Rime Perch)',
     chapter: 'Pack of the Frozen Perch',
-    clue: 'Rumor: A pale stalker hunts beneath Rimewing\'s frozen skies in the Rimeheart Tundra.',
+    clue: 'Rumor: A pale stalker hunts beneath Rimewing\'s frozen skies in the Frozen Wastes.',
     lore: 'Trained in the blizzards around Rime Perch; only those who calm Rimewing learn his true name.',
   },
   Tiberius: {
@@ -328,7 +328,7 @@ export const STORY_LINKS = Object.freeze({
     clue: 'Rumor: A legendary archer shoots wyverns out of canyon skies.',
     lore: 'Tracks sky-faring beasts and flying outlaws alike with unerring starlight shafts.',
   },
-  'Kratos-Morn': {
+  'Hadric-Morn': {
     kind: 'keeper', targetId: 'cindercoil', targetName: 'Keeper Cindercoil (Cinder Kiln)',
     chapter: 'Ashes of the Kiln',
     clue: 'Rumor: An ash-crowned juggernaut tempered his greatsword inside Cindercoil\'s volcanic kiln.',
@@ -379,29 +379,29 @@ export const STORY_LINKS = Object.freeze({
     lore: 'Summons noon-bright firestorms capable of grounding airships from across the valley.',
   },
   Typhon: {
-    kind: 'boss', targetId: 'titan', targetName: 'The Unmade Titan',
+    kind: 'boss', targetId: 'titan', targetName: 'The Sundered',
     chapter: 'Witness to the Unmade',
-    clue: 'Rumor: The Unbreakable Mountain stood before the Unmade Titan and did not kneel.',
+    clue: 'Rumor: The Unbreakable Mountain stood before the Sundered and did not kneel.',
     lore: 'Swore to test every adventurer bold enough to challenge the Twelve Seals.',
   },
-  'Kassandra-Vael': {
+  'Merewyn-Thane': {
     kind: 'npc', targetId: 'hesper', targetName: 'Hesper & The Twelve Seals',
     chapter: 'First Among the Hundred',
-    clue: 'Rumor: Hesper knows the Eagle-Bearer who sits at the very summit of Tier 1.',
-    lore: 'The undisputed #1 Mercenary of Emberglade — a living legend spoken of in every guild hall.',
+    clue: 'Rumor: Hesper knows the sellsword who sits at the very top of the Hundred.',
+    lore: 'The first of the Hundred, and spoken of in every guild hall. Hesper says she has never lost a contract she meant to keep.',
   },
 
   // Supreme Guild Enforcers (SSS & EX) — Linked to Guild & Titan Stories
   Aurelia: {
     kind: 'npc', targetId: 'guildmaster', targetName: 'Adventurers\' Guild Masters',
-    chapter: 'Decree of the High Arbiter',
-    clue: 'Rumor: Castle Guild Masters answer directly to the SSS-Rank High Arbiter.',
+    chapter: 'Decree of the Guildmistress',
+    clue: 'Rumor: Castle Guild Masters answer directly to the Guildmistress.',
     lore: 'Commands all thirty Guild Enforcers across every castle and timber village.',
   },
   Solarius: {
-    kind: 'boss', targetId: 'titan', targetName: 'The Unmade Titan & EX Ascension',
+    kind: 'boss', targetId: 'titan', targetName: 'The Sundered & EX Ascension',
     chapter: 'The Lone EX Enforcer',
-    clue: 'Rumor: Only one EX-Rank Guild Enforcer exists — forged after confronting the Unmade Titan.',
+    clue: 'Rumor: Only one EX-Rank Guild Enforcer exists — forged after confronting the Sundered.',
     lore: 'Holds the Guild\'s supreme EX Sovereign Blade, dispatched solely when an Apex Anathema (Lv 8) threatens the realm.',
   },
 });

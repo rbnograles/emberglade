@@ -43,6 +43,9 @@ function ruleLines(rules) {
 }
 
 // "Wren the Warrior · Day 4 · Level 2"
+// A world saved by a newer build of the game: listed, but this one cannot open it.
+const NEWER_NOTE = (n) => `World ${n} was saved by a newer version of Emberglade, so this one cannot open it. Reload the page to update the game.`;
+
 function describeSlot(info) {
   const who = info.name ? info.name + (CLASSES[info.cls] ? ' the ' + CLASSES[info.cls].name : '') : null;
   return [who, 'Day ' + info.day, 'Level ' + info.level].filter(Boolean).join(' · ');
@@ -482,6 +485,7 @@ export class FrontDoor {
   titleScreen() {
     const box = el('div', 'fd-box'), { hasWorld } = this.hooks;
     box.append(this.brand('A cozy voxel survival game'));
+    if (slotInfo(currentSlot())?.newer) box.append(el('p', 'fd-note warn', NEWER_NOTE(currentSlot())));
     if (hasWorld) {
       const go = button('fd-btn primary two-line', '', () => this.hooks.onContinue());
       go.append(el('b', '', 'Continue'), el('span', '', `World ${currentSlot()} · ${describeSlot(slotInfo(currentSlot()))}`));
@@ -515,7 +519,7 @@ export class FrontDoor {
       const text = el('div', 'fd-slot-text');
       text.append(el('b', '', `World ${n}`));
       if (info) {
-        text.append(el('span', '', describeSlot(info)), el('i', '', `${MODE_NAMES[info.mode]} · ${difficultyName(info.difficulty)}`));
+        text.append(el('span', '', describeSlot(info)), el('i', '', info.newer ? 'Saved by a newer version: reload the page to update' : `${MODE_NAMES[info.mode]} · ${difficultyName(info.difficulty)}`));
       } else text.append(el('span', '', 'Empty'));
       row.append(text);
       if (info) {
@@ -527,6 +531,7 @@ export class FrontDoor {
           location.reload();
         });
         if (current) play.dataset.first = '';
+        if (info.newer) Object.assign(play, { disabled: true, title: NEWER_NOTE(n) });
         row.append(play, button('fd-btn small danger', 'Delete', async () => {
           if (!await ask({ title: `Delete World ${n}?`, text: `${describeSlot(info)}. Everything in it will be gone: your base, items and progress. This cannot be undone.`, yes: 'Delete it', no: 'Keep it', danger: true })) return;
           clearSave(n);

@@ -12,7 +12,7 @@ export const TEACHERS = Object.freeze([
     id: 'teacher_unbound',
     pathId: 'invocations',
     name: 'Master Kaien Arashi',
-    title: 'the Unbound Blade',
+    title: 'the Kindled Blade',
     roleTitle: 'Retired Master',
     lore: 'A retired hero who once fought beside the Twelve’s wardens. He laid down his sword and now trains only those who reach him.',
     level: 1000,
@@ -56,7 +56,7 @@ export const TEACHERS = Object.freeze([
   Object.freeze({
     id: 'teacher_arcanist',
     pathId: 'arcanist',
-    name: 'Archmage Veylin Starweave',
+    name: 'Archmage Ottilie Starweave',
     title: 'the Arcane Master',
     lore: 'A former court evoker who wove storm and starlight into spellcraft; she teaches disciplined magic to those who can channel without burning out.',
     level: 520,

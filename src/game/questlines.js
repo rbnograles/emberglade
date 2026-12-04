@@ -1,5 +1,5 @@
 /**
- * Parallel Progression Questlines ("Paths") for Emberglade: five distinct multi-step quest flows
+ * Parallel Progression Questlines ("Paths") for Emberglade: nine distinct multi-step quest flows
  * running alongside Hesper's main story and The Twelve.
  *
  * How: Defines `QUESTLINES` (five themed 6-step paths: Forge, Beast Hunter, Hearths, Arcanist, Vanguard)
@@ -287,7 +287,7 @@ export const QUESTLINES = Object.freeze([
     summary: 'Develop your skills, master spellcraft, and unlock devastating Arcane Relic Arts.',
     teacher: 'teacher_arcanist',
     minLevel: 96,
-    scene: 'Archmage Veylin Starweave, the Arcane Master, a former court evoker with archmage robes channeling starlight and floating runes on a blossom autumn island, magic staff, spellcraft effects, mystical arcane lighting, cinematic RPG concept art, atmospheric',
+    scene: 'Archmage Ottilie Starweave, the Arcane Master, a former court evoker with archmage robes channeling starlight and floating runes on a blossom autumn island, magic staff, spellcraft effects, mystical arcane lighting, cinematic RPG concept art, atmospheric',
     steps: [
       {
         id: 'arcanist_1',
@@ -650,7 +650,7 @@ export const QUESTLINES = Object.freeze([
       },
       {
         id: 'pardon_6',
-        title: 'The Unbound Decree',
+        title: 'The Kindled Decree',
         text: 'Stand inside the Great Exile Pardon City of Velaris to claim the Sovereign\'s Absolution Crown-Helm',
         target: 1,
         measure: (g, c) => (g.law?.inVelarisSanctuary || (c['talk:exile_questgiver'] ?? 0) > 0 || (c['talk:exile_broker'] ?? 0) > 0 ? 1 : 0),
@@ -659,24 +659,24 @@ export const QUESTLINES = Object.freeze([
     ],
   },
   /**
-   * Invocation Questline: Path of the Unbound Will.
+   * Invocation Questline: Path of the Kindled Will.
    *
-   * How: Six escalating trials of battle, Haki mastery, and sovereign feats that unlock each of the
-   * six Haki & anime Invocation arts (`observation_haki`, `armament_haki`, `conquerors_haki`,
+   * How: Six escalating trials of battle, Will mastery, and sovereign feats that unlock each of the
+   * six Will & anime Invocation arts (`observation_haki`, `armament_haki`, `conquerors_haki`,
    * `flash_step`, `dimensional_cleave`, `divine_departure`).
-   * Why: Makes Haki and sovereign anime Invocations earned through an authentic warrior's questline
+   * Why: Makes Will and sovereign anime Invocations earned through an authentic warrior's questline
    * instead of un-gated point spending, while separating elemental & space area arts into Elemental & Space.
    * Benefits:
    * - Claiming each step immediately unlocks that Invocation at Rank 1 and slots it onto the skill bar.
    */
   {
     id: 'invocations',
-    name: 'Path of the Unbound Will',
+    name: 'Path of the Kindled Will',
     colour: '#ff4d6d',
-    summary: 'Learn Haki and sovereign Invocation arts through Master Kaien’s escalating trials.',
+    summary: 'Learn the Wills and sovereign Invocation arts through Master Kaien’s escalating trials.',
     teacher: 'teacher_unbound',
     minLevel: 100,
-    scene: 'Master Kaien Arashi, the Unbound Blade, a retired sword hero with wanderer robes standing in a cliff-top dojo sparring ring on an autumn pine island, wooden training posts and dummies, mystical Haki aura, cinematic RPG concept art, atmospheric dojo',
+    scene: 'Master Kaien Arashi, the Kindled Blade, a retired sword hero with wanderer robes standing in a cliff-top dojo sparring ring on an autumn pine island, wooden training posts and dummies, mystical Will aura, cinematic RPG concept art, atmospheric dojo',
     steps: [
       {
         id: 'invocations_1',
@@ -710,7 +710,7 @@ export const QUESTLINES = Object.freeze([
       },
       {
         id: 'invocations_4',
-        title: 'Shunpo: Step Beyond Sight',
+        title: 'Ember Step: Beyond Sight',
         text: 'Defeat Kaien’s echo; it can be harmed only for 1.5 seconds after evading its marked strike',
         minLevel: 400,
         target: 1,
@@ -770,12 +770,12 @@ export const QUESTLINES = Object.freeze([
       },
       {
         id: 'invocations_10',
-        title: 'Crown of the Unbound',
+        title: 'Crown of the Kindled',
         text: 'Survive Master Kaien’s final form without healing and force his yield after a perfect evade',
         minLevel: 1000,
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
-        trial: { kind: 'duel', foe: { id: 'kaien_apex', name: 'Master Kaien, Unbound', level: 1000, bossTier: 'absolute', onlyAfterDodge: 1, yieldsAt: 0.005, hakiGates: [0.75, 0.5, 0.25] }, rules: { noHeal: true } },
+        trial: { kind: 'duel', foe: { id: 'kaien_apex', name: 'Master Kaien, Kindled', level: 1000, bossTier: 'absolute', onlyAfterDodge: 1, yieldsAt: 0.005, hakiGates: [0.75, 0.5, 0.25] }, rules: { noHeal: true } },
         reward: { xpLevels: 16, coins: 60000, statPoints: 20, skillPoints: 20, hakiRank: 10 },
       },
     ],
@@ -804,7 +804,7 @@ export function rewardSummary(reward) {
   if (reward.skillPoints) parts.push(`+${reward.skillPoints} skill pts`);
   if (reward.art && NODE[reward.art]) parts.push(`Skill: ${NODE[reward.art].name}`);
   if (reward.invocation && NODE[reward.invocation]) parts.push(`Invocation: ${NODE[reward.invocation].name}`);
-  if (reward.hakiRank) parts.push(`Haki Stage ${reward.hakiRank}/10`);
+  if (reward.hakiRank) parts.push(`Will Stage ${reward.hakiRank}/10`);
   if (reward.title && TITLES[reward.title]) parts.push(`Title: ${TITLES[reward.title].name}`);
   if (reward.items?.length) {
     for (const [id, n] of reward.items) if (ITEMS[id]) parts.push(`+${n} ${ITEMS[id].name}`);

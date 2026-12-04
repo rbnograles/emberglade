@@ -79,6 +79,9 @@ export function homesteadModels(m) {
     castle: [slate, () => 0x403c39, 0x6e4a2e],
     clay: [(x, y, z) => [0xc9603f, 0xd9744e, 0xb85436][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], () => 0x8a4a33, 0xe9dcc4],
     shingle: [(x, y, z) => [0x8f5f38, 0xa06c40, 0x7f5330][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], (x, y) => (y % 2 ? 0xc8a06a : 0xb88f5c), 0x3b2a1e],
+    // weathered copper: teal with a fresher streak, and a gilt ridge
+    copper: [(x, y, z) => [0x4f9a8c, 0x5fae9c, 0x438577][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], () => 0x3d5a52, 0xc9a24a],
+    terracotta: [(x, y, z) => [0xe07a32, 0xf08c42, 0xcc6a2a][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], () => 0x9a4e26, 0xf2e2c4],
   };
   // Four steps to the tile, like a stair of blocks: a whole castle of roofs stays light to draw.
   // A gable end is a slope with a raised trim on one edge that flicks down at the eave; a ridge end
@@ -176,6 +179,16 @@ export function homesteadModels(m) {
   add('stucco_wall', new Vox().box(0, 1, 0, 3, 5, 3, (x, y, z) => [0xefe6d4, 0xe8dcc4, 0xf3ecde][Math.abs(x * 3 + y * 5 + z) % 3])
     .box(0, 0, 0, 3, 0, 3, 0xd2b98e), 0.25);
   add('brick_floor', new Vox().box(0, 0, 0, 7, 0, 7, brick));
+  // pale dressed slabs, two to a tile, for quays, bridges and wall walks
+  add('paving', new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => (x === 3 || z === 3 ? 0x9a978f : [0xd6d1c4, 0xcbc6b8, 0xdedad0][((x >> 2) + (z >> 2) * 2) % 3])));
+  // fieldstone: rounded cobbles, some mossy, in a wall a little lower than a full storey
+  add('fieldstone_wall', new Vox().box(0, 0, 0, 7, 5, 7, (x, y, z) => {
+    const k = Math.abs(((x >> 1) * 7 + (y >> 1) * 13 + (z >> 1) * 5) % 9);
+    return y % 2 === 0 && x % 2 === 0 ? 0x6e6a62 : k < 2 ? 0x6f8a4a : k < 4 ? 0x8d8a82 : k < 7 ? 0xa29e94 : 0x7d7a72;
+  }).box(0, 6, 0, 7, 6, 7, (x, y, z) => ((x + z) % 3 ? 0x6f8a4a : 0x5f7a3e)), 0.125);
+  // a bridge parapet: a coped rail on short balusters
+  add('stone_rail', new Vox().box(0, 0, 1, 7, 0, 6, 0x9a978f).box(0, 4, 1, 7, 5, 6, 0xc8c3b6).box(0, 6, 1, 7, 6, 6, 0xdedad0)
+    .box(0, 1, 2, 1, 3, 5, 0xb6b1a4).box(6, 1, 2, 7, 3, 5, 0xb6b1a4).box(3, 1, 2, 4, 3, 5, 0xb6b1a4), 0.125);
   // A window set deep in its wall, front toward +z: a dark frame and a lintel standing proud, a sill
   // that juts past the wall face, a cross of glazing bars, and shutters folded back against the wall
   // either side. The panes are a model of their own ('window_glass'), lit from inside after dusk.
