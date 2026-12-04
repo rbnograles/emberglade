@@ -56,6 +56,7 @@
       "blurb": "The HUD, menus, front door, character creator, tooltips, keyboard, gamepad and touch controls.",
       "match": [
         "src/ui/hud.js",
+        "src/render/follow-camera.js",
         "src/ui/hud.css",
         "src/ui/style.css",
         "src/ui/menu.js",
@@ -443,7 +444,8 @@
     "src/world/region-map.js": "The world's regions: one finite, wide world cut into 66 land regions and 6 of sea, built once per seed on a grid of cells, with look-ups from a tile to its cell and region.",
     "src/world/twelve.js": "The Twelve's sites: where each guardian keeps its seal stone, on land or at sea, planned from the seed outward from Hesper's camp with the gentlest nearest, then kept in the save.",
     "src/world/worldgen.js": "The world generator: Worldgen describes every tile from the seed (height, water, biome, caves and natural object) and knows where settlements, landmarks, dungeons and other planned sites stand.",
-    "src/world/worldstate.js": "Player changes over the generated world: WorldState keeps what was built, removed, floored, roofed or dug on each tile and storey, the torches set down, and whether crops get light to grow."
+    "src/world/worldstate.js": "Player changes over the generated world: WorldState keeps what was built, removed, floored, roofed or dug on each tile and storey, the torches set down, and whether crops get light to grow.",
+    "src/render/follow-camera.js": "The close follow camera's easing: how fast the view catches up, the same at any frame rate, with the height following the head more slowly and never trailing more than a tile."
   },
   "testSystems": {
     "tests/chunk-prefetch.test.js": "Rendering and Performance",
