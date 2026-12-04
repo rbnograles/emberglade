@@ -87,6 +87,7 @@ import { SkillCam } from './render/skillcam.js';
 import { HeroDescentFx } from './render/herodescentfx.js';
 import { warmFxPrograms } from './render/fx-programs.js';
 import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skillbar.js';
+import { installSkillWheel } from './ui/skillwheel.js';
 import { HakiRadiusUi } from './ui/haki-radius.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
@@ -99,7 +100,7 @@ import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
 import { creatureTip } from './ui/creature-tip.js';
 import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
 startTooltips();
-import { needAction, NEED_LABEL, canAim, setTouchActionButton } from './ui/touch-actions.js';
+import { needAction, NEED_LABEL, canAim, setTouchActionButton, movementLabels } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
@@ -334,6 +335,10 @@ let descentCameraRestore = null;
 // and distance, so either is as it was left on coming back to it.
 const CLOSE = { dist: 4.6, minDist: 1.6, maxDist: 14, pitch: 0.34, minPitch: -0.5, maxPitch: 1.3, head: 1.3 };
 let under = 1, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
+// In a fight with a great creature the close view steps back and up a little, so the giant does not fill
+// the screen; it eases back in once the fight is over. bossFrame: 0 none, 1 fully stepped back.
+const BOSS_FRAME = { back: 5, pitch: 0.14 };
+let bossFrame = 0;
 // how big the character stands (2 in a suit of rank EX): the close view backs off and looks up to match
 let bodySize = 1;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
@@ -495,8 +500,17 @@ const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e
     game.toast(digits ? 'Skill mode ON: 1–9 casts skills · Alt + 1–9 picks items' : 'Skill mode OFF: letter keys cast skills · 1–9 picks items');
   },
 });
-// on touch the same nine sit on a redesigned skill panel that swaps places with the action buttons; an empty slot opens the sheet
-const touchSkillBar = new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()), { manaEl: $('touch-mana') });
+// on touch the same nine sit round a skill wheel that swaps places with the action buttons: drag the
+// knob to a slice and let go to cast it, or press a slice to hold it ready and aim; an empty slot opens the sheet
+const touchSkillBar = new SkillBar(game, $('touch-skills'), () => {}, { manaEl: $('touch-mana'), press: false });
+installSkillWheel($('touch-skills'), touchSkillBar, {
+  aim: (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()),
+  cast: (slot) => {
+    if (!game.progress.bar[slot]) return void openSkillSheet();
+    beginAim(slot);
+    releaseAim();
+  },
+});
 const touchControls = $('touch-controls'), skillToggle = touchControls.querySelector('.mode-toggle');
 function showSkillPad(on) {
   touchControls.classList.toggle('skills-mode', on);
@@ -1780,6 +1794,9 @@ function autoTarget() {
     }
     return at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3));
   }
+  // a weapon that is no tool (a sword, not a scythe) is for fighting: the button attacks rather than
+  // picking up the grass at your feet. A tapped tile still gets worked (tapHold, see autoAiming).
+  if (def?.weapon && !def.tool) return null;
   let best = null, bestScore = Infinity;
   const px = Math.floor(p.x), pz = Math.floor(p.z);
   for (let z = pz - 4; z <= pz + 4; z++) {
@@ -3237,15 +3254,17 @@ function step(dt, realDt = dt) {
     else under += ((wantUnder ? 1 : 0) - under) * ease(7, realDt);
     closePitch += (closePitchGoal - closePitch) * ease(10, realDt);
     closeDist += (closeDistGoal - closeDist) * ease(8, realDt);
+    bossFrame += ((game.greatFoe() ? 1 : 0) - bossFrame) * ease(2.5, realDt);
+    const framedPitch = closePitch + bossFrame * BOSS_FRAME.pitch, framedDist = closeDist * bodySize + bossFrame * BOSS_FRAME.back;
     if (under > 0.002) {
-      const c2 = Math.cos(closePitch);
+      const c2 = Math.cos(framedPitch);
       const headY = playerY + CLOSE.head * bodySize;
       closeHeadY = closeHeadY === null ? headY : followHeight(closeHeadY, headY, dt);
       closeHead.set(p.x, closeHeadY, p.z);
       const pivot = cameraPivot(game.gen, closeHead);
       closePivot.set(pivot.x, pivot.y, pivot.z);
-      closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
-      const room = cameraSpot(game.gen, pivot, closeDir, closeDist * bodySize).reach;
+      closeDir.set(Math.sin(camYaw) * c2, Math.sin(framedPitch), Math.cos(camYaw) * c2);
+      const room = cameraSpot(game.gen, pivot, closeDir, framedDist).reach;
       closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, realDt)); // in at once, out gently
       const spot = cameraSpot(game.gen, pivot, closeDir, closeReach);
       closePos.set(spot.x, spot.y, spot.z);
@@ -3258,7 +3277,7 @@ function step(dt, realDt = dt) {
       // pressed right up against the character, they would fill the view
       if (k > 0.5 && closePos.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
     } else {
-      closeReach = closeDist * bodySize;
+      closeReach = framedDist;
       closeHeadY = null; // back in the close view, start from the head itself rather than an old height
     }
     // From far above a narrow view is right; from three tiles behind, it would show little but the
@@ -3554,6 +3573,10 @@ function step(dt, realDt = dt) {
       const kind = resolveSwingKind(false);
       playerModel.startSwing();
       firstPersonItem.startSwing(kind, game.swingTime);
+    } else if (touchMode && ITEMS[game.held?.id]?.weapon && !magic) {
+      // Attack pressed with nothing in reach: the blade still swings, so the button never feels dead
+      swingCooldown = game.swingTime;
+      playerModel.startSwing('attack');
     }
   }
 
@@ -3672,14 +3695,37 @@ function step(dt, realDt = dt) {
   if (!hasSkills && touchControls.classList.contains('skills-mode')) showSkillPad(false);
   if (touchMode) {
     setTouchActionButton(toolButton, toolVerb());
-    setTouchActionButton(useButton, useVerb());
+    // Use shows only while there is something in reach to use, so the pad is not cluttered with a dead button
+    const use = useChoice();
+    setTouchActionButton(useButton, use.label);
+    if (useButton.hidden === !!use.run) useButton.hidden = !use.run;
     setTouchActionButton(placeButton, placeVerb());
-    // Jump rises and Run always sprints; Dive is the separate held descent control.
-    const spec = riding ? VEHICLES[riding.kind] : null;
-    const up = spec?.fly || game.soaring ? 'Climb' : spec?.dive || game.swimming ? (game.submerged ? 'Up' : 'Jump') : 'Jump';
-    setTouchActionButton(jumpButton, up);
-    setTouchActionButton(runButton, 'Run');
-    setTouchActionButton(diveButton, 'Dive');
+    // Jump, Dive and Run say what they do on foot, in flight, in the water or in a vehicle, and hide when they do nothing
+    const move = movementLabels({
+      vehicle: riding ? VEHICLES[riding.kind] : null,
+      vehicleAir: !!riding?.air,
+      soaring: game.soaring,
+      canBoost: (game.flightSpec?.sonicSeconds ?? 0) > 0,
+      canSoar: game.canSoar,
+      airborne: p.vy !== 0 && !game.swimming,
+      swimming: game.swimming,
+      submerged: game.submerged,
+      waterWalking: game.waterWalking,
+      canSurf: game.canSurf,
+    });
+    for (const [button, label] of [[jumpButton, move.jump], [diveButton, move.dive], [runButton, move.run]]) {
+      if (label) setTouchActionButton(button, label);
+      if (button.hidden !== !label) button.hidden = !label;
+    }
+    // a Run latched on foot is let go when Run comes to mean something else (Boost, Surf) or nothing
+    if (move.run !== 'Run' && controllers.state.sprint) controllers.releaseRun();
+    // the pad closes up round Tool: Jump above it, Place beside it, and whichever of Use, Run and Dive
+    // are showing take the diagonal spot first, then the outer arc (hud.css, data-slot)
+    let next = 0;
+    for (const button of [useButton, runButton, diveButton]) {
+      const slot = button.hidden ? '' : ['i1', 'o1', 'o2'][next++];
+      if (button.dataset.slot !== slot) button.dataset.slot = slot;
+    }
   }
   saveTimer += dt;
   if (saveTimer > 30) {

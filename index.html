@@ -132,12 +132,12 @@
         <button data-action="sprint" class="run"><span class="act-ic" aria-hidden="true"></span><b class="act-lbl">Run</b></button>
         <button data-action="dive" class="dive"><span class="act-ic" aria-hidden="true"></span><b class="act-lbl">Dive</b></button>
       </div>
-      <div class="touch-skills-panel" aria-label="Skills menu">
-        <div class="touch-skills-head">
-          <span id="touch-mana" class="touch-mana" aria-label="Current mana"></span>
-          <button data-action="skillSheet" class="touch-skills-edit" aria-label="Edit skill loadout">Edit</button>
+      <div class="touch-skills-panel" aria-label="Skill wheel">
+        <div id="touch-skills" class="touch-skills hidden" aria-label="Skill wheel: drag the middle to a skill and let go to cast">
+          <svg class="wheel-ring" viewBox="-100 -100 200 200" aria-hidden="true"></svg>
+          <div class="wheel-core" aria-hidden="true"><b class="wheel-pick"></b><span id="touch-mana" class="touch-mana"></span></div>
         </div>
-        <div id="touch-skills" class="touch-skills hidden" aria-label="Skill buttons"></div>
+        <button data-action="skillSheet" class="touch-skills-edit" aria-label="Edit skill loadout">Edit</button>
       </div>
       <button data-action="skills" class="mode-toggle" aria-pressed="false" aria-label="Show skill buttons" hidden>
         <span class="to-skills"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg><b>Skills</b></span>

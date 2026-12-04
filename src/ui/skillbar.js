@@ -129,7 +129,7 @@ export class SkillBar {
    * @param {{ manaEl?: HTMLElement|null, onKeys?: Function|null, toggleHost?: HTMLElement|null }} [options] - Optional
    * mobile mana readout, skill-key toggle callback, and host element for the Skill Mode icon button.
    */
-  constructor(game, root, cast, { manaEl = null, onKeys = null, toggleHost = null } = {}) {
+  constructor(game, root, cast, { manaEl = null, onKeys = null, toggleHost = null, press = true } = {}) {
     this.game = game;
     this.root = root;
     this.manaEl = manaEl;
@@ -140,15 +140,18 @@ export class SkillBar {
       const b = document.createElement('button');
       b.className = 'skill-slot empty';
       b.innerHTML = '<span class="icon"></span><span class="mana-cost"></span><span class="name"></span><span class="cool"></span><em class="key"></em><b class="secs"></b>';
-      // pressed, the skill is held ready and aimed (main.js); it goes off when the press ends
-      b.addEventListener('pointerdown', (e) => {
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
-        e.stopPropagation();
-        e.preventDefault();
-        cast(i, e);
-      });
-      b.addEventListener('mousedown', (e) => e.stopPropagation());
-      b.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+      // pressed, the skill is held ready and aimed (main.js); it goes off when the press ends.
+      // Without `press` the slots are drawn only, and their container handles input (the touch wheel).
+      if (press) {
+        b.addEventListener('pointerdown', (e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.stopPropagation();
+          e.preventDefault();
+          cast(i, e);
+        });
+        b.addEventListener('mousedown', (e) => e.stopPropagation());
+        b.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+      }
       root.append(b);
       return {
         b,

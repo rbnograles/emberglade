@@ -136,6 +136,11 @@ export function installControllers(canvas, actions) {
   addEventListener('blur', () => { resetStick(); held.clear(); strikeDrag = null; look.clear(); run.clear(); controls.querySelector('[data-action=sprint]')?.classList.remove('on'); });
   return {
     state,
+    // a Run latched on foot must not carry into flight as a Sonic Boost, or into a vehicle as a dive
+    releaseRun() {
+      run.clear();
+      controls.querySelector('[data-action=sprint]')?.classList.remove('on');
+    },
     poll(dt, panel) {
       const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p?.connected && p.mapping === 'standard');
       if (previousPad !== pad?.index) { previous = []; lbHeld = 0; }
