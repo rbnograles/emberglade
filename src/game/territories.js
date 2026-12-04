@@ -141,6 +141,7 @@ export class Territories {
 
   byKey(key) {
     if (key?.startsWith('twelve:')) return this.game.twelve?.site(key) ?? null; // a guardian's site
+    if (key?.startsWith('caldera:')) return this.game.finale?.arena(key) ?? null; // the Titan's hall
     const [cx, cz] = key.split(',').map(Number);
     return Number.isInteger(cx) && Number.isInteger(cz) ? this.at(cx, cz) : null;
   }
@@ -293,6 +294,7 @@ export class Territories {
   // Its creature has gone: slain (back after its days), or left alive (its wounds kept until dawn).
   gone(e) {
     if (e.home?.startsWith('twelve:')) return void this.game.twelve?.gone(e);
+    if (e.home?.startsWith('caldera:')) return void this.game.finale?.gone(e);
     const t = this.byKey(e.home);
     if (!t) return;
     if (e.hp <= 0) {

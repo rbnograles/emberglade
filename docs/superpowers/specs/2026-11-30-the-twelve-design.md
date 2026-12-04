@@ -1,12 +1,14 @@
 # The Twelve: Seals, Guardians and a New Tier Ladder
 
+> **Since built (2026-12-04, docs/world-lore.md Q12):** the twelfth guardian is the Dragon Lord, not the Fire dragon, and the levels below were reworked in play: the Griffin is level 35 and the Dragon Lord 940.
+
 ## Intent
 
 Hesper's prologue ends by telling of the Unmade Titan, bound with twelve seals, each guarded by one of the Twelve, the greatest mythical creatures. This is part 2 of the storyline (see `2026-11-30-story-and-exploration-modes-design.md`, "Later pieces"). It makes the Twelve real. Twelve of the 36 Mythical creatures, one to each country, become stronger and each guards one seal at a fixed site of its own, shown as **?** on the world map until found. The other 24 are declassified to Legendary with lower stats. The tiers above Legendary are re-laid as a ladder of grades, with a new Abomination tier under the Titan.
 
 ## Decisions made with the user (2026-11-30)
 
-- **Which 12:** one per country, chosen for guardian lore: Griffin, Kitsune, Leshy, Troll, Sphinx, Minotaur, Cyclops, Kraken, Jotun, Elder mammoth, Cerberus, Fire dragon.
+- **Which 12:** one per country, chosen for guardian lore: Griffin, Kitsune, Leshy, Troll, Sphinx, Minotaur, Cyclops, Kraken, Jotun, Elder mammoth, Cerberus, Dragon Lord.
 - **The ladder:** Legendary has three grades (I to III) and holds the 24 declassified; Mythical has five grades (I to V), starts at level 500 and holds only the Twelve; a new **Abomination** tier holds four monsters; the Unmade Titan stays the one Absolute.
 - **The Twelve are graded:** each a step above the last, gentle countries first, so there is a natural order to take the seals.
 - **The Abominations:** the Behemoth and the three strongest denizens (Ashen archon, Storm giant, Cinder wyrm).
@@ -30,7 +32,7 @@ Every great creature has a level. Its tier and grade are read off the level; not
 | Mythical II | 600 to 699 | Troll (600), Sphinx (650) |
 | Mythical III | 700 to 799 | Minotaur (700), Cyclops (750) |
 | Mythical IV | 800 to 899 | Kraken (800), Jotun (850) |
-| Mythical V | 900 to 949 | Elder mammoth (900), Cerberus (920), Fire dragon (940) |
+| Mythical V | 900 to 949 | Elder mammoth (900), Cerberus (920), Dragon Lord (940) |
 | Abomination | 950 to 999 | Cinder wyrm (950), Storm giant (960), Ashen archon (970), Behemoth (980) |
 | Absolute | 1000 | the Unmade Titan, unchanged |
 
@@ -51,7 +53,7 @@ Every great creature has a level. Its tier and grade are read off the level; not
 | Cockatrice (Legendary I) | 11,900 health, blow 75 | 3,060, 35 |
 | Megalodon (Legendary III) | 35,000, 150 | about 22,300, 116 |
 | Griffin (Mythical I) | 16,100, 90 | 59,800, 240 |
-| Fire dragon (Mythical V) | 38,500, 150 | about 2.0 million, 1,090 |
+| Dragon Lord (Mythical V) | 38,500, 150 | about 2.0 million, 1,090 |
 
 - **Sizes do not change.** The `mythic` flag stays on all 36 rows (it marks the country creatures, not a tier).
 - **Abomination gets its own entries:** bounty (450 coins, 15,000 experience), king's gold (5 bars), kill experience by tier (40,000, used only where a creature has none of its own), back 15 days after being slain, and a colour in the hover tip.
@@ -70,7 +72,7 @@ Every great creature has a level. Its tier and grade are read off the level; not
 
 **Where**
 - **In its own country:** on a tile of its biome. Snowy Peaks and Frozen Wastes sites lie in the frozen region (or on high snow), and Volcano and Ashlands sites in the volcanic region.
-- **Graded outward from Hesper's camp:** the search starts at 300 + 150 × the guardian's place in the order of levels (Griffin 300 tiles, Kitsune 450, and so on up to the Fire dragon at 1,950) and spirals outward. The harsh-region sites are searched inside their region at whatever distance it lies.
+- **Graded outward from Hesper's camp:** the search starts at 300 + 150 × the guardian's place in the order of levels (Griffin 300 tiles, Kitsune 450, and so on up to the Dragon Lord at 1,950) and spirals outward. The harsh-region sites are searched inside their region at whatever distance it lies.
 - **Kept clear** of settlements (80 tiles), landmarks (30), the camp (200), grid territories (100) and each other (200).
 - **Land sites** prefer ground roughly level for 4 tiles around. If nothing passes after a long seeded search, the asks are eased in turn (level ground, then spacing from territories, then the distance from the camp) until one does.
 - **The Kraken's site** is in deep salt water (bed 6 or more below the surface), not boiling, with no land within 12 tiles.
@@ -114,7 +116,7 @@ Every great creature has a level. Its tier and grade are read off the level; not
 | Jotun | Seal of Stillness | ice holds it still |
 | Elder mammoth | Seal of Memory | it does not remember what it was |
 | Cerberus | Seal of the Gate | the way back up |
-| Fire dragon | Seal of the Heart | its burning heart |
+| Dragon Lord | Seal of the Heart | its burning heart |
 
 - **The text lives in one table:** each seal's journal lines and Hesper's line about it are kept in the `TWELVE` table in `mythics.js`, in the game's plain voice.
 

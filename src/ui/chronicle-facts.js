@@ -104,6 +104,8 @@ export function creatureSections(kinds) {
 export function creatureWhere(spec, lore, known, kind = null) {
   const great = isGreat(spec.tier), land = spec.biome ? `the ${BIOMES[spec.biome].name}` : null;
   if (spec.twelve && TWELVE[kind]) return known ? `Guards the ${TWELVE[kind].seal} in ${land}` : `Something great guards a seal in ${land}.`;
+  // the true Titan keeps no territory: it sits where the story puts it
+  if (spec.story) return known ? lore.where : 'Something sleeps on a throne under the burning mountain.';
   if (!known) return great ? `Something great keeps a territory in ${land ?? 'some country'}.` : spec.wanderer ? 'It keeps to no country. Not yet met.' : 'Not yet met.';
   if (great) return `Keeps a territory in ${land ?? 'any country'}`;
   return lore.where ?? `${BIOMES[spec.biome].name}, ${lore.when ?? 'day and night'}`;

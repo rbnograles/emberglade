@@ -1337,7 +1337,7 @@ describe('the journal sorts creatures by tier', () => {
     expect(legendary).toContain('hydra');
     expect(legendary.length).toBeGreaterThan(1);
     expect(levels).toEqual([...levels].sort((a, b) => a - b));
-    expect(sections.find((s) => s.tier === 'absolute').kinds).toEqual(['titan']);
+    expect(sections.find((s) => s.tier === 'absolute').kinds).toEqual(['titan', 'unmade']); // the roaming Titan, then the true one on its throne
     expect(sections.find((s) => s.tier === 'common').kinds).toContain('mosshound');
     // where each is to be found
     expect(creatureWhere(ENEMY_KINDS.griffin, LORE.griffin, true)).toBe(`Keeps a territory in the ${BIOMES.meadow.name}`);
@@ -1732,7 +1732,7 @@ describe('mobile skill menu labels', () => {
     expect(shortSkillName('Dash')).toBe('Dash');
     expect(shortSkillName('Meteor Fall')).toBe('Meteor Fall');
     expect(shortSkillName("Hunter's Momentum")).toBe('Hunter');
-    expect(shortSkillName('Armament Haki')).toBe('Armament');
+    expect(shortSkillName('Armament Will')).toBe('Armament');
     expect(shortSkillName('Supercalifragilistic')).toBe('Supercalif…');
   });
 

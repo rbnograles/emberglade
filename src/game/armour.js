@@ -602,6 +602,15 @@ export const EX_SUIT = Object.freeze(Object.fromEntries(EX_SUITS.map((s) => [s.i
 export const exSuitPieceId = (s, end) => `${s.id}_${end}`;
 export const exSuitPieces = (id) => (EX_SUIT[id] ? RANK_PIECES.map(([, end]) => exSuitPieceId(EX_SUIT[id], end)) : []);
 
+// ---- the Warden's suit ----
+// Ember Vigil, worn by Oswin Lastlight alone (docs/world-lore.md): a suit of rank EX in a frame of its
+// own (style 'vigil', render/mecha-armour.js). Soot-black plate and old gold, with a fire kept burning in
+// its chest. It is never an item and never crafted: render/armour-models.js draws its pieces by id
+// (vigil_helm and the rest), and render/characters.js puts them on whoever carries suit: 'vigil'.
+export const WARDEN_SUIT = Object.freeze({ rank: 'EX', id: 'vigil', name: 'Ember Vigil', style: 'vigil', tier: 13, colour: 0x4a2418, trim: 0xd0a54c, glow: 0xff7a1f });
+/** The Warden's suit's piece ids, head to toe in RANK_PIECES order (head, shoulders, body, arms, legs, feet). */
+export const wardenSuitPieces = () => RANK_PIECES.map(([, end]) => exSuitPieceId(WARDEN_SUIT, end));
+
 const exSuitItems = Object.fromEntries(EX_SUITS.flatMap((s) => RANK_PIECES.map(([slot, end, word]) => [exSuitPieceId(s, end), {
   name: `${s.name} ${word}`, armor: slot, stat: RANK_STATS[slot], tier: s.tier, def: s.def, uses: RANK_USES.EX, color: s.colour, stack: 1, rankSet: 'EX', exSuit: s.id,
   hint: `RMB: wear. A suit of Adventurers' Guild rank EX; registered for crafting once you reach EX`,

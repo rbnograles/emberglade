@@ -130,7 +130,7 @@ export class BossBar {
       this.tier.textContent = b.rank ?? TIER_NAMES[b.tier] ?? '';
       this.days.textContent = `Lv ${b.level}`;
       const phase = b.rally ? 'Rallying: it shrugs off blows' : b.gate >= b.gates.length ? 'In a last fury' : b.gate ? 'Enraged' : '';
-      const cast = b.skill ? `Skill ${b.skillSlot ?? ''}/4: ${b.skill}` : '';
+      const cast = b.skill ? `Skill ${b.skillSlot ?? ''}/${b.skills?.length ?? 4}: ${b.skill}` : '';
       this.dealt.textContent = cast && phase ? `${cast} · ${phase}` : cast || phase;
       this.track.setAttribute('aria-valuemax', String(Math.round(b.max)));
       this.track.setAttribute('aria-valuenow', String(Math.round(b.hp)));

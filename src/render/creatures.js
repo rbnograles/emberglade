@@ -2,6 +2,7 @@ import { Vox } from './voxel.js';
 import { EYE, BONE, WHITE, coat, pair, legs, part, buildRigs, addWholeModels } from './animals.js';
 import { MYTHIC_RIGS, WANDERER_RIGS } from './mythic-rigs.js';
 import { DRAGON_RIGS } from './dragon-rigs.js';
+import { titanRig } from './titan-rig.js';
 import { DENIZEN_RIGS } from './denizen-rigs.js';
 import { REGIONAL_RIGS } from './regional-rigs.js';
 
@@ -206,6 +207,7 @@ const RIGS = {
   ...WANDERER_RIGS, // and one to each tier, at home nowhere
   ...REGIONAL_RIGS, // and the regional creatures, eight to each tier from Common to Secret
   ...DRAGON_RIGS, // and the five dragons, the Fire dragon's old sculpture replaced
+  unmade: titanRig(), // the true Titan on its throne (titan-rig.js): jointed to sit, rise and fight
 };
 
 export const ENEMY_RIGS = buildRigs(RIGS);

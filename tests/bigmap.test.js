@@ -9,6 +9,7 @@ import {
   buildRegionHighlightPixels, regionLoreOf, regionPlaceName, tierHexColor, tierLegendEntries, tileRegionId, tileRegionIndex,
 } from '../src/ui/map-tiers.js';
 import { REGION_ORDER } from '../src/world/regions.js';
+import { BIOMES } from '../src/world/biomes.js';
 import { EXPLORE_CELL, Game } from '../src/game/game.js';
 
 describe('world map chunk grid', () => {
@@ -313,9 +314,10 @@ describe('world map level-tier overlay', () => {
   it('assigns lore-tied province names and main-quest ties to all 12 progression regions', () => {
     for (const id of REGION_ORDER) {
       const lore = regionLoreOf(id);
-      expect(lore.title.length).toBeGreaterThan(3);
+      // one name per country (docs/world-lore.md Q8): no map title of its own, the biome name instead
+      expect(lore.title).toBeUndefined();
       expect(lore.questTie).toContain('Seal');
-      expect(regionPlaceName(id, 7, 0, 0)).toBe(lore.title);
+      expect(regionPlaceName(id, 7, 0, 0)).toBe(BIOMES[id].name);
       const outer = regionPlaceName(id, 7, 3, -2);
       expect(outer.length).toBeGreaterThan(4);
       expect(outer).toBe(regionPlaceName(id, 7, 3, -2));

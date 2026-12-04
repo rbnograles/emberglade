@@ -72,11 +72,11 @@ export function openTeacher(game, npc, onChanged = null) {
     out.push(lore);
 
     const lesson = el('section', 'bounty-section');
-    const mastery = state.hakiStage === null ? '' : ` · Haki ${state.hakiStage}/10 → ${Math.min(10, state.hakiStage + 1)}/10`;
-    lesson.append(el('h2', '', state.action === 'finished' ? 'Haki Mastery · 10/10' : `Current Trial · Level ${state.required}${mastery}`));
+    const mastery = state.hakiStage === null ? '' : ` · Will ${state.hakiStage}/10 → ${Math.min(10, state.hakiStage + 1)}/10`;
+    lesson.append(el('h2', '', state.action === 'finished' ? 'Will Mastery · 10/10' : `Current Trial · Level ${state.required}${mastery}`));
     const row = el('div', 'bounty-place-row');
     const detail = el('div', 'bounty-place-info');
-    detail.append(el('b', '', state.status), el('small', '', state.step?.text ?? 'You have mastered every lesson of the Unbound Will.'));
+    detail.append(el('b', '', state.status), el('small', '', state.step?.text ?? 'You have mastered every lesson of the Kindled Will.'));
     row.append(detail);
 
     const act = (label, run, cls = 'main bounty-pay-btn') => {

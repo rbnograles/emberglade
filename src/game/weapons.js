@@ -273,6 +273,7 @@ export const CREATURE_WEAPON_DROPS = Object.freeze({
   // Apex Abomination & Absolute
   behemoth: [['titan_crusher', 0.85], ['cosmos_staff', 0.55], ['titan_eclipse_edge', 0.6]],
   titan: [['titan_eclipse_edge', 1.0], ['blackhole_staff', 0.7], ['dawnbreaker_blade', 0.7], ['astral_weaver_staff', 0.7]],
+  unmade: [['titan_eclipse_edge', 1.0], ['blackhole_staff', 1.0], ['dawnbreaker_blade', 1.0], ['astral_weaver_staff', 1.0]], // the true Titan, beaten once
 });
 
 /**
@@ -512,7 +513,7 @@ export function tierSetHuntTargets(creatureTier) {
     legendary: ['Cockatrice', 'Manticore', 'Dire Bear', 'Wyvern', 'Yeti', 'Phoenix', 'Ifrit', 'Basilisk', 'Leviathan', 'Megalodon', 'Fire Dragon'],
     mythical: ['Griffin', 'Kitsune', 'Leshy', 'Troll', 'Sphinx', 'Minotaur', 'Cyclops', 'Kraken', 'Jotun', 'Elder Mammoth', 'Cerberus', 'Dragon Lord'],
     abomination: ['The Behemoth'],
-    absolute: ['The Unmade Titan'],
+    absolute: ['The Sundered'],
   };
   const creatures = byTier[creatureTier] ?? [];
   const preview = creatures.length > 4 ? `${creatures.slice(0, 4).join(', ')} (+${creatures.length - 4} more)` : creatures.join(', ');

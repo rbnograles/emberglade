@@ -6,7 +6,7 @@ import { bossSkillsOf } from '../src/game/bossfight.js';
 import { ENEMY_KINDS } from '../src/game/game.js';
 import { hakiRadiusState } from '../src/ui/haki-radius.js';
 
-describe('ten-stage Haki mastery', () => {
+describe('ten-stage Will mastery', () => {
   it('grows from a five-tile white pressure wave to a 400-tile abyssal apex', () => {
     expect(HAKI_STAGES).toHaveLength(10);
     expect(HAKI_STAGES.map((stage) => stage.radius)).toEqual([5, 10, 20, 40, 70, 100, 150, 200, 300, 400]);
@@ -17,7 +17,7 @@ describe('ten-stage Haki mastery', () => {
     expect(NODE.conquerors_haki.ranks).toBe(10);
   });
 
-  it('restores legacy six-step saves as Haki stage six and offers mastery trial seven', () => {
+  it('restores legacy six-step saves as Will stage six and offers mastery trial seven', () => {
     const original = new Game({ seed: 31 });
     const save = original.serialize();
     save.questlines.stage.invocations = 6;
@@ -30,7 +30,7 @@ describe('ten-stage Haki mastery', () => {
     expect(restored.progress.skillPoints).toBe(points);
   });
 
-  it('describes the active Haki circle with its real stage radius and remaining sweep', () => {
+  it('describes the active Will circle with its real stage radius and remaining sweep', () => {
     const zone = { look: 'haki', hakiStage: 8, hakiEx: false, r: 200, t: 4, maxT: 8 };
     const state = hakiRadiusState({ actives: { zones: [zone] } });
     expect(state).toMatchObject({
@@ -43,10 +43,10 @@ describe('ten-stage Haki mastery', () => {
       primary: '#6521a8',
       accent: '#c476ff',
     });
-    expect(state.ariaLabel).toBe('Haki Stage 8 Eclipse, 200 tile radius, 4 seconds remaining');
+    expect(state.ariaLabel).toBe('Will Stage 8 Eclipse, 200 tile radius, 4 seconds remaining');
   });
 
-  it('hides the radius UI when no Haki field is active', () => {
+  it('hides the radius UI when no Will field is active', () => {
     expect(hakiRadiusState({ actives: { zones: [] } })).toEqual({ visible: false });
   });
 });

@@ -3,16 +3,16 @@ import { hakiPalette, hakiStage } from '../game/haki.js';
 const hexCss = (value) => `#${value.toString(16).padStart(6, '0')}`;
 
 /**
- * Resolves the live Conqueror's Haki field into a compact circular-HUD model.
+ * Resolves the live Conqueror's Will field into a compact circular-HUD model.
  *
- * How: Finds the newest active Haki zone and combines its quest rank, true tile radius, palette,
+ * How: Finds the newest active Will zone and combines its quest rank, true tile radius, palette,
  * remaining time, and original duration into display-safe values.
  * Why: Large 200–400 tile world rings frequently extend beyond the camera, so their reach still
  * needs an always-readable screen-space reference.
  * Benefits: Combat and UI use the same stage data while the DOM renderer remains trivial to test.
  *
  * @param {Object} game - Game-like owner containing `actives.zones`.
- * @returns {Object} Hidden state or the render-ready active Haki state.
+ * @returns {Object} Hidden state or the render-ready active Will state.
  */
 export function hakiRadiusState(game) {
   const zone = [...(game?.actives?.zones ?? [])].reverse().find((entry) => entry.look === 'haki');
@@ -31,12 +31,12 @@ export function hakiRadiusState(game) {
     core: hexCss(palette.core),
     primary: hexCss(palette.primary),
     accent: hexCss(palette.accent),
-    ariaLabel: `Haki Stage ${stage.rank} ${stage.name}, ${zone.r ?? stage.radius} tile radius, ${remaining} seconds remaining`,
+    ariaLabel: `Will Stage ${stage.rank} ${stage.name}, ${zone.r ?? stage.radius} tile radius, ${remaining} seconds remaining`,
   };
 }
 
 /**
- * Keeps the circular Haki range HUD synchronized with the live aura.
+ * Keeps the circular Will range HUD synchronized with the live aura.
  *
  * How: Updates CSS color variables, SVG countdown stroke, stage pips, and accessible text only when
  * the derived state changes.

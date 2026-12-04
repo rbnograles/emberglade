@@ -195,7 +195,7 @@ describe('near-level commons, frame-0 deterrence, rare-repel perks & aura visual
     });
     expect(gTierSet.fear.repelsRare()).toBe(true);
 
-    // 3. Skills: Conqueror's Haki or Legend Killer
+    // 3. Skills: Conqueror's Will or Legend Killer
     const gSkill = newGame(105);
     gSkill.progress.ranks.set('conquerors_haki', 1);
     gSkill.progress._mods = null;

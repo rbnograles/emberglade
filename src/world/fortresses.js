@@ -366,7 +366,7 @@ export function fortressGround(f, x, z, naturalHeight) {
 }
 
 /**
- * Plans (or restores from save) all 48 continental 3× shaped Fortresses across the `60,000 × 30,000` world.
+ * Plans (or restores from save) all 48 continental 3× shaped Fortresses across the `22,464 × 10,560` world.
  *
  * @param {Object} gen - `Worldgen` instance.
  * @param {{ x: number, z: number }|null} [camp=null] - Hesper's camp anchor.

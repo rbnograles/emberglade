@@ -197,6 +197,7 @@
       "blurb": "Melee and ranged attacks, boss fights of the great creatures, the Twelve and their seals, keepers, raids and castle defences.",
       "match": [
         "src/game/melee.js",
+        "src/render/feel.js",
         "src/game/archery.js",
         "src/game/bossfight.js",
         "src/game/twelve.js",
@@ -226,6 +227,8 @@
         "src/game/titles.js",
         "src/game/titles-data.js",
         "src/render/skillfx.js",
+        "src/render/skillcam.js",
+        "src/render/fx-sprites.js",
         "src/render/skillaim.js",
         "src/render/herodescentfx.js",
         "src/render/fx-programs.js",
@@ -334,6 +337,8 @@
         "src/ui/journal-facts.js",
         "src/ui/jobs.js",
         "src/ui/chronicle.js",
+        "src/ui/lore-notes.js",
+        "src/ui/world-lore.js",
         "src/ui/chronicle.css",
         "src/ui/announcer.js",
         "src/ui/announcer.css",
@@ -375,6 +380,7 @@
     }
   ],
   "summaries": {
+    "src/ui/lore-notes.js": "The Lore notes of the journal: short, plain facts about how the world works, from day and night and campfires to castles, each a title and a sentence or two.",
     "src/game/raids.js": "Raids: periodic creature raids on settlements, the count of raid breaks nobody stopped (up to 20), and the world-crumble ending with its three-day countdown when too many get through.",
     "src/game/villagers.js": "Villagers: who lives in each village and what they trade, all from the world seed, plus castle guards, guild masters, Elders and Hesper, and the Villagers that walk, talk and trade.",
     "src/game/wildlife.js": "Wildlife: the animals of each biome (WILDLIFE), how they roam the ground they can stand on, taming and saddling one into a mount, and breeding a pair inside a closed pen.",

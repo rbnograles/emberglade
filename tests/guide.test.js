@@ -52,7 +52,7 @@ describe('where a job sends the player', () => {
     expect(s.area.has(t.biome)).toBe(true);
     // things of the far frozen and volcanic country are sent there
     expect(whereTo(g, { id: 'probe', type: 'fetch', item: 'rimeglass', n: 2 }).name).toBe('Frozen Wastes');
-    expect(whereTo(g, { id: 'probe', type: 'fetch', item: 'emberglass', n: 2 }).name).toBe('Volcanic Lands');
+    expect(whereTo(g, { id: 'probe', type: 'fetch', item: 'emberglass', n: 2 }).name).toBe('Volcano');
     // and what is only dug for says so, with nowhere in particular to go
     const deep = whereTo(g, { id: 'probe', type: 'fetch', item: 'diamond', n: 1 });
     expect(deep.x).toBeUndefined();
