@@ -75,7 +75,9 @@ buildings, see `emberglade-buildings`. For the castle above the town and its app
      Lowland and riverside towns get a water mill on the river instead. A viewer of the Day 2 reel
      pointed this out, and it is right.
 9. **Landmarks lead the eye.** Every street should frame something tall: a windmill, a chapel
-   spire, a castle tower or a lighthouse. Compose in depth: the house in front, the path
+   spire, a grain silo by the fields, a castle tower or a lighthouse. In Day 10 the silo stands
+   above the crop terraces with a white flower meadow at its feet and lanterns on posts down the
+   path. Compose in depth: the house in front, the path
    climbing in the middle, the tower behind. The best comment on Day 9 praised exactly that: the
    house in front leads the eye up to the castle tower.
 10. **Vary everything, from a stable seed.** No two neighbouring houses should match.
@@ -164,6 +166,11 @@ buildings, see `emberglade-buildings`. For the castle above the town and its app
     https://www.instagram.com/p/Dee554qtx5w/
   - Day 9: the pergola, the stepped garden wall and the windmill farmhouse.
     https://www.instagram.com/p/DgAt8Mky3ov/
+  - Day 8 and Day 10, from a screenshot grid (2026-12-04): the castle and town from above, with
+    dirt paths winding through the forest; the grain silo above crop terraces and a white flower
+    meadow.
+- The phased plan for every missing village piece is
+  `docs/superpowers/plans/2026-12-04-world-remake-roadmap.md`.
 - iceenetwork anime-world trailer: the market street, harbour, desert town and farmland, and the
   "add more NPCs" comment. https://www.instagram.com/p/Df_SWDlxPyE/
 - glowberrynights winter night: a log palisade, aurora and a lit cathedral on the skyline.

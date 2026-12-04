@@ -20,7 +20,9 @@ inner gate stand `INNER_TOWER + 1`, one rear corner `+ 2`, and one corner is cro
 battlements with a brazier, `roundTower({ crown: true })`) at `- 1`. The tower at (12, 12) stays at
 `INNER_TOWER` with its spire, because a homestead test reads it. Every curtain's top storey is a
 `corbel_wall` band under the battlements, and lanterns stand every fifth step up the approach.
-Still missing: buttress ribs, wall bases, cross loops, taller flared spires, and the stage ladder. For the town below, see
+Still missing: buttress ribs, wall bases, cross loops, taller flared spires, the switchback approach,
+the lake tower, and the stage ladder. The phased plan is
+`docs/superpowers/plans/2026-12-04-world-remake-roadmap.md`. For the town below, see
 `emberglade-villages`. For single buildings inside the walls, see `emberglade-buildings`.
 
 ## What makes a castle read as polished (do all of these)
@@ -177,6 +179,10 @@ then:
     https://www.instagram.com/p/Dee554qtx5w/
   - Day 9: blue-grey walls with cross loops and brown spires.
     https://www.instagram.com/p/DgAt8Mky3ov/
+  - Day 8, from above (screenshot grid, 2026-12-04): the inner court ringed by round towers, every
+    one under a tall dark-brown spire, so the castle reads as a crown from the air.
+- A fortified stone manor with crenellated square corner turrets on terraced hills (same grid):
+  the stage 1–2 castle, and a village's manor house.
 - iceenetwork Black Clover mod: the walled approach with twin red-capped towers and a tall round
   tower at the end, plus the round library hall. https://www.instagram.com/p/DgNY2mixZTg/ and
   https://www.instagram.com/p/Df_SWDlxPyE/

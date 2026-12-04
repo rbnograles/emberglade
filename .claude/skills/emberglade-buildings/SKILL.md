@@ -15,7 +15,9 @@ the village a building stands in, see `emberglade-villages`. For walls and tower
 framed windows with shutters whose panes glow after dusk, a flower box under every street window,
 a roof that overhangs on all four sides, a lantern either side of the door and a short path out,
 and, where the caller asks, a jettied upper storey. Still missing: gable trim, cross gables and
-dormers, wing masses, chimney caps and smoke, bracketed wall lanterns, and the interior room sets.
+dormers, wing masses, chimney caps and smoke, bracketed wall lanterns, the house types below, and
+the interior room sets. The phased plan for all of it is
+`docs/superpowers/plans/2026-12-04-world-remake-roadmap.md`.
 
 ## What makes a building read as polished (do all of these)
 
@@ -75,7 +77,21 @@ dormers, wing masses, chimney caps and smoke, bracketed wall lanterns, and the i
    - harbour or marsh: houses on stilts over water;
    - blossom: pink trees in front, and roofs with a curved edge.
    Extend `VILLAGE_STYLES` by biome. Don't fork the builder.
-10. **Plant it in the ground.** Give the house a plinth, plants along the foot of the walls, a path
+10. **Every house type has one idea you can name from across the street.** A village is a mix of
+    types, not one box rolled many times:
+    - **cottage**: wide and low, symmetric front, a cross gable over the door, two dormers, red
+      frames and flower boxes (the Cozy Winter House);
+    - **tower house or grain silo**: about 5 × 5 and four storeys, a stone base, white plaster in a
+      dark frame with diagonal braces in the top storey, and a working detail at the gable: a hoist
+      beam with a chain and a hanging lantern;
+    - **windmill farmhouse**: a timber mill tower with sails over a lower farmhouse wing;
+    - **fortified manor**: a stone hall with a steep roof and dormers, crenellated square turrets at
+      the corners and an entrance tower, standing on its own terrace;
+    - **log cottage**, **stucco house** with an outside stair, **shop** under a striped awning and
+      **stable**, for their regions and quarters.
+    A tall, narrow building earns its height with that gable detail and a lit top. Never place two
+    of the same type facing the same way side by side.
+11. **Plant it in the ground.** Give the house a plinth, plants along the foot of the walls, a path
     to the door and a lantern on a post at the path's end. A house never sits on a bare flat
     square. `emberglade-villages` covers the ground around it.
 
@@ -192,6 +208,12 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
   https://www.instagram.com/p/DdW4V2aI2ss/ and https://www.instagram.com/p/DgAt8Mky3ov/
 - glowberrynights, the lighthouse: a stone base with a lit doorway, and night lighting.
   https://www.instagram.com/p/DgZ0w0IvVd2/
+- A second creator grid (screenshot, 2026-12-04):
+  - the Cozy Winter House front: gold planks, red window frames and flower boxes, white snow
+    bargeboards, two dormers and a capped chimney;
+  - a "Grain Silo" tower house: stone base, white plaster in a dark braced frame, and a hoist beam
+    with a chain and hanging lantern at the gable;
+  - a fortified stone manor with crenellated corner turrets on terraced hills.
 - The creator grid the user shared: a stable under blossom trees, a shop with a striped awning, a
   stucco house with an outside stair, a log cottage with two chimneys, a red stilt house over
   water, and a blossom shrine.
