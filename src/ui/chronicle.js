@@ -16,6 +16,8 @@ import { chronicleSkills, SKILL_FAMILIES } from './chronicle-skills.js';
 // (those are claimed in the Mercenaries & Bounties menu: see claimedInMercMenu)
 const isMainStory = q => !claimedInMercMenu(q);
 import { claimedInMercMenu } from '../game/world-story.js';
+import { ARENA_RANKS } from '../game/colosseum.js';
+import { COLOSSEUM_NAME } from '../world/colosseum.js';
 import { chapterReader, PATH_ART, STORY_ART, STORY_ART_FALLBACKS } from './chronicle-reader.js';
 
 const el = (tag, cls, text) => {
@@ -130,7 +132,7 @@ export class Chronicle {
       ['worldstory', 'Chronicle', `${wsDone} / ${wsTotal}`],
       ['skills', 'Skills', count(ALL_SKILL_NODES, node => this.game.progress.has(node.id))],
       ['seals', 'Seals', `${this.game.twelve.taken.length} / 12`],
-      ['world', 'World', count(places, (b) => this.walked(b))],
+      ['world', 'World', count([...places, ...(this.game.colosseum?.site ? ['arena'] : [])], (b) => (b === 'arena' ? this.all || !!this.game.colosseum?.seen : this.walked(b)))],
       ['lore', 'Lore', String(NOTES.length)],
       ['creatures', 'Creatures', count(kinds, (k) => this.met(k))],
       ['vehicles', 'Vehicles', count(BUILDABLE, built)],
@@ -449,6 +451,53 @@ export class Chronicle {
       }
       body.append(grid);
     }
+
+    // what lies in the rock, by depth: a page stays blank until something from that layer is held
+    body.append(el('h3', '', 'Underground'));
+    const deep = el('div', 'grid things');
+    for (const ore of underground()) {
+      const known = this.held(ore.item), p = el('article', 'thing' + (known ? '' : ' blank'));
+      const img = el('img');
+      img.src = iconURL(ore.item);
+      img.alt = '';
+      img.loading = 'lazy';
+      const t = el('div', 'text');
+      t.append(el('h4', '', known ? ore.name : '???'));
+      t.append(el('p', 'fact', `From ${ore.depth} tiles down` + (ore.region === 'frost' ? ', under the frozen country only' : ore.region === 'heat' ? ', under the volcanic country only' : '')));
+      if (known) t.append(el('p', 'fact', `${ore.hits} blows by hand; a good pickaxe is far quicker`));
+      p.append(img, t);
+      deep.append(p);
+    }
+    body.append(deep);
+  }
+
+  // the Sunken Colosseum: written once the player has stood in the pit
+  arena(body) {
+    const c = this.game.colosseum, site = c?.site;
+    if (!c || !site) return;
+    body.append(el('h3', '', 'Arena'));
+    const grid = el('div', 'grid');
+    const known = this.all || c.seen, p = el('article', 'place' + (known ? '' : ' blank'));
+    p.dataset.entryId = 'arena:colosseum';
+    p.dataset.art = '/scenes/guild-hall.jpg';
+    const t = el('div', 'text');
+    t.append(el('h4', '', known ? COLOSSEUM_NAME : '???'));
+    const from = this.game.player;
+    if (known) {
+      t.append(el('p', 'lore', 'A great round pit sunk sixty tiles into the starter lands: ten planted terraces, a two-tier colonnade over a dark gallery, and a pool and a gong on the floor. Strike the gong and the Mercenary and Adventurers’ Guild send fighters down to meet you.'));
+      if (from && Math.hypot(site.x - from.x, site.z - from.z) > 90) {
+        const dx = site.x - from.x, dz = site.z - from.z, d = Math.round(Math.hypot(dx, dz));
+        const dir = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8];
+        t.append(el('p', 'fact', `About ${d} tiles ${dir} of you; a stone cutting climbs out of it to the south.`));
+      }
+      t.append(el('p', 'fact', 'Win bouts to climb the ranks: ' + ARENA_RANKS.map((r) => r.name).join(' → ') + '. Higher ranks bring more challengers and richer purses.'));
+      t.append(el('p', 'weak', 'Falling in a bout is a yield, not a death: you keep your pack and only the streak is lost. Walking out of the pit forfeits the bout.'));
+      const R = ARENA_RANKS[c.rank];
+      t.append(el('p', 'made', `Your record: ${R.name} rank` + (Number.isFinite(R.wins) ? ` (${c.wins} / ${R.wins} wins to ${ARENA_RANKS[c.rank + 1].name})` : '') + ` · ${c.totalWins} won, ${c.losses} lost · best streak ${c.best}`));
+    } else t.append(el('p', 'where', 'Not yet found. Somewhere on the starter lands the ground falls away into a great pit.'));
+    p.append(t);
+    grid.append(p);
+    body.append(grid);
   }
 
   /**
@@ -755,26 +804,6 @@ export class Chronicle {
       grid.append(p);
     }
     body.append(grid);
-
-    // what lies in the rock, by depth: a page stays blank until something from that layer is held
-    body.append(el('h3', '', 'Underground'));
-    const deep = el('div', 'grid things');
-    for (const ore of underground()) {
-      const known = this.held(ore.item), p = el('article', 'thing' + (known ? '' : ' blank'));
-      p.dataset.entryId = `ore:${ore.item}`;
-      p.dataset.art = iconURL(ore.item);
-      p.dataset.artType = 'item';
-      const img = el('img');
-      img.src = iconURL(ore.item);
-      img.alt = '';
-      img.loading = 'lazy';
-      const t = el('div', 'text');
-      t.append(el('h4', '', known ? ore.name : '???'));
-      t.append(el('p', 'fact', `From ${ore.depth} tiles down` + (ore.region === 'frost' ? ', under the frozen country only' : ore.region === 'heat' ? ', under the volcanic country only' : '')));
-      if (known) t.append(el('p', 'fact', `${ore.hits} blows by hand; a good pickaxe is far quicker`));
-      p.append(img, t);
-      deep.append(p);
-    }
-    body.append(deep);
+    this.arena(body);
   }
 }

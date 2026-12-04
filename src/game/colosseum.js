@@ -69,6 +69,7 @@ export class Colosseum {
     this.streak = n(saved?.streak);
     this.best = n(saved?.best);
     this.bouts = n(saved?.bouts);
+    this.seen = !!saved?.seen || this.bouts > 0; // the player has stood in the pit: its Chronicle page is written
     this.bout = null; // a bout under way is not saved: a reload ends it quietly
   }
 
@@ -76,8 +77,8 @@ export class Colosseum {
   get rankName() { return ARENA_RANKS[this.rank].name; }
 
   toJSON() {
-    const { rank, wins, totalWins, losses, streak, best, bouts } = this;
-    return { rank, wins, totalWins, losses, streak, best, bouts };
+    const { rank, wins, totalWins, losses, streak, best, bouts, seen } = this;
+    return { rank, wins, totalWins, losses, streak, best, bouts, seen };
   }
 
   /** Whether `(x, z)` is inside the pit, the colonnade included. */
@@ -143,9 +144,9 @@ export class Colosseum {
   }
 
   tick(dt) {
-    const b = this.bout;
+    const b = this.bout, p = this.game.player;
+    if (!this.seen && this.inside(p.x, p.z)) this.seen = true;
     if (!b) return;
-    const p = this.game.player;
     if (!this.inside(p.x, p.z)) return this.end(false, 'left');
     if (b.call > 0) {
       b.call -= dt;
