@@ -115,7 +115,9 @@ export function calderaAtSpot(gen, spot) {
     kind: 'caldera', name: 'Caldera of the Unmade', x, z, h: rim, floor, radius: EDGE_R, cells: makeCells(),
     titan: { ...mid(0, TITAN_DZ), y: floor, dir: TITAN_DIR }, // its feet, before the throne
     warden: { ...mid(0, WARDEN_DZ), y: rim }, // the head of the stair
-    hall: { ...mid(0, 6), r: FLOOR_R - 1 }, // the floor the fight is fought on
+    // the Titan's arena: the whole bowl to just past the rim, throne end included, so a fight that moves
+    // about the hall never steps out of it (stepping out heals a great creature to full, game.js)
+    hall: { ...mid(0, 0), r: RIM_R + 2 },
   };
 }
 
