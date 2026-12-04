@@ -24,9 +24,9 @@ import { tipFor } from '../src/ui/hud.js';
 import { buildModels, buildItemModels } from '../src/render/models.js';
 
 describe('expanded weapon choices, drops, quest gating, and craft menu registration', () => {
-  it('registers all 25 new weapons in ITEMS, RECIPES, and 3D voxel item models', () => {
+  it('registers all 30 new weapons in ITEMS, RECIPES, and 3D voxel item models', () => {
     const newIds = Object.keys(WEAPON_ITEMS);
-    expect(newIds.length).toBe(25);
+    expect(newIds.length).toBe(30);
     const recipeByOut = new Map(RECIPES.map((r) => [r.out, r]));
     const itemModels = buildItemModels(buildModels());
 
@@ -36,7 +36,7 @@ describe('expanded weapon choices, drops, quest gating, and craft menu registrat
       expect(recipeByOut.has(id), `recipe for ${id}`).toBe(true);
       expect(itemModels.get(id)?.nv, `voxel model for ${id}`).toBeGreaterThan(0);
     }
-    expect(WEAPON_RECIPES.length).toBe(25);
+    expect(WEAPON_RECIPES.length).toBe(30);
   }, 30000);
 
   it('hides story and quest weapons in the craft menu until their quest/story is obtained', () => {

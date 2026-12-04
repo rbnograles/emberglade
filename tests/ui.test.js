@@ -292,11 +292,11 @@ describe('first-person held item', () => {
     }
 
     expect(item.group.parent).toBe(camera);
-    // alone in the lower-right corner, the handle running off the edge and the head clear of the crosshair
-    expect(bounds.minX).toBeGreaterThan(0.05);
+    // alone and upright at the right edge, the handle running off the bottom, well clear of the crosshair
+    expect(bounds.minX).toBeGreaterThan(0.3);
     expect(bounds.maxX).toBeGreaterThan(0.6);
     expect(bounds.minY).toBeLessThan(-0.7);
-    expect(bounds.maxY).toBeLessThan(0.4);
+    expect(bounds.maxY).toBeLessThan(0.8);
     expect(item.mesh.material.depthTest).toBe(false);
     expect(item.mesh.renderOrder).toBe(100);
   }, 30000); // imports every model: slow when the whole suite runs at once

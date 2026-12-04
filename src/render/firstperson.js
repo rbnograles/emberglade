@@ -115,13 +115,13 @@ export function placeFirstPersonCamera(camera, player, yaw, pitch) {
 
 // Resting transforms inside `group` (at [0.38, -0.32, -0.7]) so tools, staves, arrows, items, and
 // the bare hand sit comfortably in the lower-right corner without encroaching on the crosshair.
-// A tool or weapon is shown alone in the lower-right corner, no hand: its handle runs off the corner and
-// its head or blade leans up and in, the flat of it toward the eye (the user's Minecraft reference).
-const REST_TOOL = { pos: [0.2, -0.24, -0.04], rot: [-0.15, -0.25, 0.75], order: 'YXZ' };
+// A tool or weapon is shown alone, standing upright at the right edge with its handle running off the
+// bottom and the flat of its blade or head toward the eye, a little turned (the user's reference).
+const REST_TOOL = { pos: [0.42, -0.14, -0.02], rot: [-0.08, -0.5, -0.05], order: 'YXZ' };
 // The sword arts: each attack in a quick run plays the next stroke, as [wind-up, end of the cut] poses.
 const SWORD_ARTS = [
   // a diagonal slash from the upper right down to the lower left
-  { wind: { pos: [0.27, -0.12, 0.02], rot: [0.05, -0.3, 0.25] }, cut: { pos: [-0.2, -0.18, -0.28], rot: [-0.75, -0.1, 1.85] } },
+  { wind: { pos: [0.4, -0.04, 0.04], rot: [0.12, -0.5, -0.2] }, cut: { pos: [-0.2, -0.18, -0.28], rot: [-0.75, -0.1, 1.85] } },
   // a flat sweep from right to left across the middle
   { wind: { pos: [0.3, -0.1, 0], rot: [-1.35, -0.9, 0.3] }, cut: { pos: [-0.38, -0.1, -0.12], rot: [-1.35, 1.0, 0.3] } },
   // a rising cut from the lower left up to the upper right
@@ -167,7 +167,7 @@ const SWING_PROFILES = {
 
 // A bow or crossbow is held up nearer the middle, turned to point where the crosshair is; drawn, it
 // comes in closer and squarer to the eye. [x, y, z] offsets from the held item's corner, and turns.
-const BOW_REST = { at: [-0.16, 0.02, 0], turn: 1.2, cant: 0.32 };
+const BOW_REST = { at: [0.2, -0.06, 0], turn: 1.2, cant: 0.32 }; // off to the right until drawn
 const BOW_DRAWN = { at: [-0.3, 0.07, 0.05], turn: 1.45, cant: 0.12 };
 
 /**

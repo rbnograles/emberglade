@@ -117,6 +117,26 @@ export const WEAPON_ITEMS = Object.freeze({
     name: 'Cinder grimoire', magic: { damage: 24, mana: 7, cd: 0.42, speed: 34, range: 46, radius: 3.4, burn: 4.5, look: 'fire' }, uses: 1600, stack: 1,
     hint: 'LMB: unleashes a blazing runic fireburst that scorches an area (7 mana)',
   },
+  rimeglass_grimoire: {
+    name: 'Rimeglass grimoire', magic: { damage: 20, mana: 6, cd: 0.4, speed: 38, range: 46, radius: 3, slow: 4, look: 'frost' }, uses: 1500, stack: 1,
+    hint: 'LMB: a frost rune bursts where it lands and chills everything near it (6 mana)',
+  },
+  stormcall_grimoire: {
+    name: 'Stormcall grimoire', magic: { damage: 22, mana: 7, cd: 0.44, speed: 44, range: 48, chain: 3, leap: 6, stun: 0.35, look: 'lightning' }, uses: 1600, stack: 1,
+    hint: 'LMB: a written bolt that leaps between three foes and stuns them briefly (7 mana)',
+  },
+  thornleaf_grimoire: {
+    name: 'Thornleaf grimoire', magic: { damage: 20, mana: 5, cd: 0.36, speed: 42, range: 48, pierce: true, slow: 2.5, edge: 'venom', look: 'nature' }, uses: 1500, stack: 1,
+    hint: 'LMB: a thorn spell that pierces a line of foes, slowing and poisoning them (5 mana)',
+  },
+  sunlit_grimoire: {
+    name: 'Sunlit grimoire', magic: { damage: 26, mana: 8, cd: 0.46, speed: 36, range: 46, radius: 3.4, burn: 3, great: 1.3, look: 'solar' }, uses: 1800, stack: 1,
+    hint: 'LMB: a page of sunlight that flares into a corona (1.3x to great creatures, 8 mana)',
+  },
+  gloomwrit_grimoire: {
+    name: 'Gloomwrit grimoire', magic: { damage: 24, mana: 7, cd: 0.4, speed: 40, range: 50, pierce: true, slow: 2, look: 'void' }, uses: 1700, stack: 1,
+    hint: 'LMB: a rift of dark script that tears through a line of foes and drags at them (7 mana)',
+  },
   banshee_lute_staff: {
     name: 'Wailcaller staff', magic: { damage: 28, mana: 7, cd: 0.38, speed: 42, range: 52, pierce: true, stun: 0.5, look: 'wail' }, uses: 2200, stack: 1,
     hint: 'LMB: piercing spectral sonic shriek wave that stuns enemies briefly (7 mana)',
@@ -187,6 +207,11 @@ export const WEAPON_RECIPES = Object.freeze([
   { out: 'sunforged_claymore', n: 1, shapeless: ['gold_bar', 'gold_bar', 'diamond', 'iron_bar', 'leather'], station: 'workbench' },
   { out: 'glacier_wand', n: 1, shapeless: ['rimeglass', 'crystal', 'silver_bar', 'stick'], station: 'workbench' },
   { out: 'cinder_grimoire', n: 1, shapeless: ['emberglass', 'emberglass', 'gold_bar', 'leather', 'crystal'], station: 'workbench' },
+  { out: 'rimeglass_grimoire', n: 1, shapeless: ['rimeglass', 'rimeglass', 'silver_bar', 'leather', 'crystal'], station: 'workbench' },
+  { out: 'stormcall_grimoire', n: 1, shapeless: ['gold_bar', 'crystal', 'crystal', 'feather', 'leather'], station: 'workbench' },
+  { out: 'thornleaf_grimoire', n: 1, shapeless: ['venom_sac', 'fiber', 'fiber', 'leather', 'crystal'], station: 'workbench' },
+  { out: 'sunlit_grimoire', n: 1, shapeless: ['gold_bar', 'gold_bar', 'diamond', 'leather', 'crystal'], station: 'workbench' },
+  { out: 'gloomwrit_grimoire', n: 1, shapeless: ['gloom_shard', 'gloom_shard', 'leather', 'crystal'], station: 'workbench' },
   { out: 'banshee_lute_staff', n: 1, shapeless: ['gloom_shard', 'gloom_shard', 'gloom_shard', 'diamond', 'stick'], station: 'workbench' },
   // Story & Quest-Unlocked Weapon Recipes
   { out: 'hesper_emberblade', n: 1, shapeless: ['iron_sword', 'coal', 'coal', 'crystal'], station: 'workbench', questUnlock: 'hesper_story' },
@@ -329,7 +354,8 @@ const GUILD_WEAPON_RANKS = Object.freeze({
  */
 export const WEAPON_CLASSES = Object.freeze([
   { id: 'sword', label: 'Swords', short: 'Swords' },
-  { id: 'rod', label: 'Rods, Wands & Tomes', short: 'Rods' },
+  { id: 'rod', label: 'Rods, Wands & Scepters', short: 'Rods' },
+  { id: 'grimoire', label: 'Grimoires', short: 'Grimoires' },
   { id: 'staff', label: 'Staves', short: 'Staves' },
   { id: 'hammer', label: 'Hammers & Mauls', short: 'Hammers' },
   { id: 'axe', label: 'Axes & Cleavers', short: 'Axes' },
@@ -355,14 +381,15 @@ export const WEAPON_CLASSES = Object.freeze([
  *
  * @param {string} id - Item id in `ITEMS`.
  * @param {Object|null|undefined} [def=null] - Item definition from `ITEMS[id]`.
- * @returns {'sword'|'rod'|'staff'|'hammer'|'axe'|'spear'|'dagger'|'bow'|'arrow'} Weapon class key.
+ * @returns {'sword'|'rod'|'grimoire'|'staff'|'hammer'|'axe'|'spear'|'dagger'|'bow'|'arrow'} Weapon class key.
  */
 export function weaponClassOf(id, def = null) {
   if (def?.arrow || id.includes('arrow')) return 'arrow';
   if (def?.ranged || /(bow|crossbow|arbalest)/.test(id)) return 'bow';
   const key = `${id} ${def?.name ?? ''}`.toLowerCase();
   if (def?.magic) {
-    if (/(rod|wand|scepter|grimoire|conduit)/.test(key)) return 'rod';
+    if (/(grimoire|conduit)/.test(key)) return 'grimoire';
+    if (/(rod|wand|scepter)/.test(key)) return 'rod';
     return 'staff';
   }
   if (/(hammer|maul|crusher)/.test(key)) return 'hammer';
