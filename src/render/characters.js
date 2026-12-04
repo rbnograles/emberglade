@@ -700,6 +700,7 @@ export class PlayerModel {
     const eyeL = part(0.07, 0.07, 0.02, eyes, -0.11, 1.22, 0.215), eyeR = part(0.07, 0.07, 0.02, eyes, 0.11, 1.22, 0.215);
     g.add(eyeL, eyeR);
     this.lookParts.eyes.push(eyeL, eyeR);
+    this.eyes = [eyeL, eyeR];
     this.brows = [some(part(0.1, 0.03, 0.02, hair, -0.11, 1.285, 0.216)), some(part(0.1, 0.03, 0.02, hair, 0.11, 1.285, 0.216))];
     this.beardPieces = {
       stubble: some(part(0.4, 0.13, 0.012, hair, 0, 1.065, 0.212)),
@@ -1573,6 +1574,35 @@ export class PlayerModel {
     return this.joints.map((j) => j.hinge);
   }
 
+  // Starfall's yellow glow in the eyes: a bright core over each eye and a soft halo and streak round it,
+  // made on first use. k: 0 (off) to 1.
+  glowEyes(k, clock) {
+    if (!k && !this.eyeGlow) return;
+    if (!this.eyeGlow) {
+      const core = new THREE.MeshBasicMaterial({ color: 0xfff6b0, transparent: true, depthWrite: false, fog: false });
+      const halo = new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+      const box = new THREE.BoxGeometry(1, 1, 1);
+      this.eyeGlow = { core, halo, parts: [] };
+      for (const eye of this.eyes ?? []) {
+        const c = new THREE.Mesh(box, core), h = new THREE.Mesh(box, halo), streak = new THREE.Mesh(box, halo);
+        c.scale.set(0.08, 0.08, 0.02);
+        c.position.z = 0.012;
+        h.scale.set(0.19, 0.15, 0.01);
+        h.position.z = 0.014;
+        streak.scale.set(0.3, 0.028, 0.01);
+        streak.position.set(eye.position.x < 0 ? -0.1 : 0.1, 0, 0.016); // drawn out to the side, as a glare
+        for (const part of [c, h, streak]) part.renderOrder = 14;
+        eye.add(c, h, streak);
+        this.eyeGlow.parts.push(c, h, streak);
+      }
+    }
+    const on = k > 0.01;
+    for (const part of this.eyeGlow.parts) part.visible = on;
+    if (!on) return;
+    this.eyeGlow.core.opacity = Math.min(1, k * 1.2);
+    this.eyeGlow.halo.opacity = k * (0.55 + Math.sin(clock * 9) * 0.12);
+  }
+
   joinJoints() {
     if (!this.joints) return;
     this.joints.forEach(joinLimb);
@@ -1687,6 +1717,22 @@ export class PlayerModel {
     const ease = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
     const [elbowL, elbowR, kneeL, kneeR] = this.splitJoints();
     this.meteorSplit = true;
+    if (m.star) {
+      // Starfall: reaching up as if taking the stars down out of the sky, leaning back to look up at them,
+      // legs hanging loose under the body as it rises; in the shower the raised hand pulls down in time with
+      // the stars, the other open overhead. On the way down it all eases back to standing.
+      const w = m.phase === 'channel' ? ease(m.t / 0.35) : m.phase === 'descend' ? 1 - ease(m.t / 0.9) : 1;
+      const shower = m.phase === 'channel' ? 0 : 1, pull = Math.sin(clock * 5) * 0.22 * shower, sway = Math.sin(clock * 1.7) * 0.06;
+      this.armR.rotation.set((-3.0 + pull + 0.35 * shower) * w, 0, (0.15 + 0.2 * shower) * w);
+      elbowR.rotation.set((-0.15 - Math.max(0, pull)) * w, 0, 0);
+      this.armL.rotation.set((-2.6 + 0.2 * shower - sway) * w, 0, (-0.35 - 0.55 * shower) * w);
+      elbowL.rotation.set(-0.35 * w, 0, 0);
+      this.legL.rotation.set((0.12 + sway) * w, 0, -0.06 * w);
+      kneeL.rotation.set(0.4 * w, 0, 0);
+      this.legR.rotation.set((0.32 - sway) * w, 0, 0.06 * w);
+      kneeR.rotation.set(0.65 * w, 0, 0);
+      return { lift: 0, yaw: (0.3 + sway) * w, pitch: -0.14 * w };
+    }
     if (m.phase === 'channel') {
       const k = ease(m.t / 0.35), grow = Math.min(1, m.t / (m.time || 2)), shake = grow * Math.sin(clock * 43) * 0.05;
       this.armR.rotation.set(-2.9 * k + shake, 0, 0.12 * k);
@@ -2599,6 +2645,7 @@ export class PlayerModel {
       this.meteorSplit = false;
       this.joinJoints();
     }
+    this.glowEyes(this.meteorCast?.star && !paddling ? (this.meteorCast.phase === 'descend' ? 1 - this.meteorCast.t / 0.9 : Math.min(1, this.meteorCast.t / 0.3)) : 0, clock);
     const heroPose = this.poseHeroDive(dt, clock);
     if (heroPose) {
       frameYaw = heroPose.yaw;

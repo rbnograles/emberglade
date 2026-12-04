@@ -82,15 +82,15 @@ describe('skill effect events', () => {
 
   it('a sky strike onto one body is marked as a strike, with where that body stands', () => {
     const g = newGame();
-    learn(g, 'starfall');
+    learn(g, 'sss_star_judgment');
     const e = foe(g, 6, 0);
     const bursts = listen(g, 'skillburst');
-    expect(g.actives.cast('starfall', { x: e.x, z: e.z })).toBe(true);
+    expect(g.actives.cast('sss_star_judgment', { x: e.x, z: e.z })).toBe(true);
     run(g, 3);
     const hits = bursts.filter((d) => d.strike);
     expect(hits.length).toBeGreaterThan(0);
     for (const h of hits) {
-      expect(h.look).toBe('stars');
+      expect(h.look).toBe('sss_judgment');
       expect(Number.isFinite(h.y)).toBe(true);
       expect(h.h).toBeGreaterThan(0);
     }
@@ -206,6 +206,7 @@ describe('every active skill draws its effect', () => {
         g.actives.cast(id, { x: t.x, z: t.z }); // confirm the plunge from the hover
       }
       run(g, 2.5, fx, 0.05, check);
+      for (let i = 0; i < 30 && g.actives.meteor; i++) run(g, 0.5, fx, 0.05, check); // a cast that holds the caster (Starfall) plays out
     }
     expect(refused).toEqual([]);
     expect([...bad.entries()]).toEqual([]);

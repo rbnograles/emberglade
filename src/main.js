@@ -311,6 +311,8 @@ let descentLift = 0; // the lens shift in use, eased in and out
 const CAM_DIR = new THREE.Vector3();
 const CINE_PIVOT = new THREE.Vector3(); // what a skill's camera move turns about (see skillCam)
 const CINE_DIR = new THREE.Vector3(); // and the way out from it to the camera
+const CINE_TRACK = new THREE.Vector3(); // the last place a falling meteor was seen, for a move's track
+let cineTracking = false;
 // The *Goal values are what the player asked for; the camera eases toward them every frame.
 let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
@@ -682,14 +684,14 @@ game.on((type, data) => {
     feel.feedback('large', { stop: (data.air && !data.aloft) || (data.hits ?? 1) > 0 });
   }
   // sounds
-  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw' }[data.kind] ?? 'craft');
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw' }[data.kind] ?? 'craft');
   else if (type === 'bladeart') {
     // the stance or charge draws, the dash (or, from the air, the crescent loosed) whooshes, the landing booms;
     // on the ground the crescent leaves silently, a breath after the dash's own whoosh
     const sound = data.phase === 'land' ? 'boom' : data.phase === 'dash' || (data.phase === 'cut' && data.air) ? 'shoot' : data.phase === 'cut' ? null : 'draw';
     if (sound) sfx(sound);
   }
-  else if (type === 'meteorcast') { if (data.phase === 'release' || data.phase === 'fall') sfx(data.phase === 'release' ? 'boom' : 'shoot'); }
+  else if (type === 'meteorcast') { if (data.phase === 'release' || data.phase === 'fall' || data.phase === 'shower') sfx(data.phase === 'fall' ? 'shoot' : 'boom'); }
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
   else if (type === 'hit') {
@@ -2862,7 +2864,7 @@ function step(dt, realDt = dt) {
   playerModel.bladeArt = game.actives?.blade ? { phase: game.actives.blade.phase, t: game.actives.blade.t, air: game.actives.blade.air, time: game.actives.blade.time } : null;
   if (game.actives?.blade) playerModel.facing = Math.atan2(game.actives.blade.ux, game.actives.blade.uz);
   const meteorCast = game.actives?.meteor;
-  playerModel.meteorCast = meteorCast ? { phase: meteorCast.phase, t: meteorCast.t, time: meteorCast.time } : null;
+  playerModel.meteorCast = meteorCast ? { phase: meteorCast.phase, t: meteorCast.t, time: meteorCast.time, star: !!meteorCast.star } : null;
   if (meteorCast) playerModel.facing = Math.atan2(meteorCast.ux, meteorCast.uz);
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
@@ -3258,6 +3260,12 @@ function step(dt, realDt = dt) {
         const flat = Math.hypot(lx, lz) || 1e-3, reach = Math.hypot(flat, ly), up = Math.min(1.35, Math.atan2(ly, flat) + cine.look * cineK);
         lookAt.set(camera.position.x + (lx / flat) * Math.cos(up) * reach, camera.position.y + Math.sin(up) * reach, camera.position.z + (lz / flat) * Math.cos(up) * reach);
       }
+      // track: the gaze follows a falling meteor down; once it has landed it stays on where it was last seen,
+      // so easing off the track never jumps
+      if (cine.track > 0) {
+        if (skillFx.meteorHead) CINE_TRACK.copy(skillFx.meteorHead), cineTracking = true;
+        if (cineTracking) lookAt.lerp(CINE_TRACK, Math.min(1, cine.track * cineK));
+      } else cineTracking = false;
     }
   }
   // (the shake is a turn of the aimed camera while the frame is drawn: see frame() and render/feel.js)

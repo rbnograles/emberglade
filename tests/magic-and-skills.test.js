@@ -561,22 +561,21 @@ describe('area skills, and how they are aimed', () => {
   it('Meteor Fall lands after its delay and hits a great creature twice as hard', () => {
     const g = newGame(120), p = g.player;
     g.time = 0.7; // night: a troll burns away in daylight before the channel ends
+    g.hurt = () => {}; // and it would beat the caster down over the long cast and fall
     expect(g.learnSkill('meteor_fall')).toBe(true);
     const troll = g.spawnEnemy(p.x + 12, p.z, 'troll');
     troll.hp = 1e6;
     const update = g.updateEnemies.bind(g), [tx, tz] = [troll.x, troll.z];
-    g.updateEnemies = (dt) => { // held where the meteor is aimed through the channel, and kept from wandering off the list
-    update(dt);
-    Object.assign(troll, { x: tx, z: tz });
-    if (!g.enemies.includes(troll)) g.enemies.push(troll);
-  };
+    g.updateEnemies = (dt) => (update(dt), Object.assign(troll, { x: tx, z: tz })); // held where the meteor is aimed
+    const remove = g.removeEnemy.bind(g);
+    g.removeEnemy = (e) => (e === troll && e.hp > 0 ? undefined : remove(e)); // and kept from wandering off over the long cast
     expect(g.actives.cast('meteor_fall', { x: troll.x, z: troll.z })).toBe(true);
     run(g, 2.5); // the channel, then the hand cast down
     const zone = g.actives.zones.at(-1);
     expect(zone.great).toBe(2);
     run(g, 0.5);
     expect(troll.hp).toBe(1e6);
-    run(g, 1.5);
+    run(g, 3); // the rest of its fall
     expect(1e6 - troll.hp).toBeGreaterThanOrEqual(zone.power * 2 * 0.999);
     expect(g.actives.zones).toHaveLength(0);
   });
