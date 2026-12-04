@@ -306,6 +306,7 @@ describe('3D character clothing and effect visuals', () => {
     expect(model.frostFxGroup.visible).toBe(true);
     expect(model.lightFxGroup.visible).toBe(true);
     expect(model.enchantFxGroup.visible).toBe(true);
+    model.joinJoints(); // walking bends the knees, which adds hinges until the joints rejoin
     expect(model.frame.children.length + model.legL.children.length + model.armL.children.length).toBe(baseCount);
 
     model.setClothingEffects({});

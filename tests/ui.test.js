@@ -360,7 +360,8 @@ describe('first-person held item', () => {
   it('updates bare-hand geometry only when appearance colors change', async () => {
     const { item } = await setup();
     const initial = item.hand.geometry;
-    item.setLook({ skin: 0xf2c7a0, shirt: 0x4fa56a });
+    const { DEFAULT_LOOK } = await import('../src/game/looks.js');
+    item.setLook(DEFAULT_LOOK);
     expect(item.hand.geometry).toBe(initial);
 
     item.setLook({ skin: 0x8a5a3c, shirt: 0xd9534f });

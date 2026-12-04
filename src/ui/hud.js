@@ -250,7 +250,13 @@ export function drawFace(look, canvas = $('face')) {
     fill(hair, 3, 2, 10, 3); // hair on top
     fill(hair, 2, 3, 1, 4);
     fill(hair, 13, 3, 1, 4);
-    if (style === 'long') {
+    if (style === 'windswept') {
+      fill(hair, 5, 1, 5, 2);
+      fill(hair, 9, 0, 2, 2);
+      fill(hair, 7, 5, 2, 1);
+      fill(hair, 12, 4, 3, 2);
+      fill(hair, 14, 6, 2, 1);
+    } else if (style === 'long') {
       fill(hair, 2, 5, 2, 9);
       fill(hair, 12, 5, 2, 9);
     } else if (style === 'bob') {
