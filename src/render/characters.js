@@ -1346,9 +1346,9 @@ export class PlayerModel {
       });
     }
     if (this.grimoireBook.visible) {
-      // open beside the player at waist height (to the side, not in front), its pages tipped up
-      this.grimoireBook.position.set(-0.9, 1.0 + Math.sin(t * 2.2) * 0.06, -0.02);
-      this.grimoireBook.rotation.set(-0.95 + Math.sin(t * 1.7) * 0.06, 0.5 + Math.sin(t * 0.9) * 0.15, Math.sin(t * 1.3) * 0.05);
+      // open in front of the player at waist height, its pages tipped up and turned toward them to read
+      this.grimoireBook.position.set(0, 1.05 + Math.sin(t * 2.2) * 0.05, 0.85);
+      this.grimoireBook.rotation.set(1.15 + Math.sin(t * 1.7) * 0.05, Math.PI + Math.sin(t * 0.9) * 0.08, Math.sin(t * 1.3) * 0.04);
     }
     if (this.staffAuraGroup?.visible) {
       const pulse = 1 + Math.sin(t * 5.2) * 0.14;
