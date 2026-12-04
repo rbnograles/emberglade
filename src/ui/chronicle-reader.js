@@ -44,6 +44,8 @@ export function chapterReader(body, selected, onSelect) {
   const index = document.createElement('div');
   index.className = 'chronicle-index';
   index.setAttribute('aria-label', 'Chronicle entries');
+  // the header bar on the left page counts the entries written so far
+  index.dataset.count = `${articles.filter(a => !a.classList.contains('blank')).length} / ${articles.length}`;
   const pane = document.createElement('section');
   pane.className = 'chronicle-page';
   pane.setAttribute('aria-label', 'Selected entry');
@@ -69,14 +71,16 @@ export function chapterReader(body, selected, onSelect) {
       thumb.addEventListener('error', () => { thumb.hidden = true; });
       frame.append(thumb);
     } else frame.textContent = '?';
+    // a card: its name on top, the picture, then what kind of entry it is
     const label = document.createElement('span');
+    label.className = 'chronicle-entry-name';
     label.textContent = title;
+    button.append(label, frame);
     if (article.dataset.entrySubtitle) {
       const subtitle = document.createElement('small');
       subtitle.textContent = article.dataset.entrySubtitle;
-      label.append(subtitle);
+      button.append(subtitle);
     }
-    button.append(frame, label);
     index.append(button);
     article.classList.add('chronicle-content');
     article.querySelector(':scope > .swatch')?.remove();
@@ -109,7 +113,18 @@ export function chapterReader(body, selected, onSelect) {
     pane.scrollTop = 0;
   };
   for (const entry of entries) entry.button.addEventListener('click', () => show(entry));
-  reader.append(index, pane);
+  // the left page: a header bar with the tally over the scrolling cards
+  const shelf = document.createElement('div');
+  shelf.className = 'chronicle-shelf';
+  const shelfHead = document.createElement('div');
+  shelfHead.className = 'chronicle-panel-head';
+  const shelfName = document.createElement('span');
+  shelfName.textContent = 'Entries';
+  const tally = document.createElement('b');
+  tally.textContent = index.dataset.count;
+  shelfHead.append(shelfName, tally);
+  shelf.append(shelfHead, index);
+  reader.append(shelf, pane);
   grids[0].before(reader);
   for (const grid of grids) grid.remove();
   // Group headings belong to the former grid layout; each entry carries its own title.
