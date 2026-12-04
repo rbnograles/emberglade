@@ -258,13 +258,13 @@ export const ELEMENTALS = [
 export const QUEST_BRANCH = { name: 'Relic arts', colour: '#5fd4c2', text: 'Overpowered mastery skills unlocked by completing Progression Questlines (Journal → Paths)' };
 export const QUEST_ARTS = [
   { ...P('quest_forge_overclock', 'Forge Overclock', 1, { damage: 0.25, swing: 0.15, toolCare: 0.4 }, '+{damage} damage, +{swing} attack speed, and tools & weapons wear out {toolCare} slower'), questPath: 'Mistress Orelda Emberforge — Path of the Forge (Step 3)' },
-  { ...X(A('quest_hunters_momentum', 'Hunter\'s Momentum', { kind: 'burst', mana: 22, cd: 8, radius: 4.5, power: 5.5, knock: 4, great: 1.5, look: 's_slash' }, 'Unleash a {radius:n}-tile hunter shockwave for {power} skill power (1.5x against great creatures)')), questPath: 'Warden Thorne Greystalk — Path of the Beast Hunter (Step 3)' },
+  { ...X(A('quest_hunters_momentum', 'Hunter\'s Momentum', { kind: 'burst', mana: 22, cd: 8, radius: 4.5, power: 5.5, knock: 4, great: 1.5, look: 'hunt' }, 'Unleash a {radius:n}-tile hunter shockwave for {power} skill power (1.5x against great creatures)')), questPath: 'Warden Thorne Greystalk — Path of the Beast Hunter (Step 3)' },
   { ...X(A('quest_hearthfire_aura', 'Hearthfire Aura', { kind: 'buff', mana: 28, cd: 28, time: 14, heal: 0.04, buff: { damage: 0.35, speed: 0.25, guard: 0.25 } }, 'For {time:n} s, heal 4% max health per second, deal +{damage} damage, move {speed} faster, and take {guard} less harm')), questPath: 'Keeper Elowen Mossmantle — Path of the Hearths (Step 3)' },
   { ...X(A('quest_arcane_overdrive', 'Arcane Overdrive', { kind: 'buff', mana: 32, cd: 32, time: 12, buff: { skill: 0.85, cooldown: 0.4, manaRegen: 2, crit: 0.25 } }, 'For {time:n} s, +{skill} skill power, {cooldown} shorter cooldowns, +{manaRegen} mana regen, and +{crit} critical chance')), questPath: 'Archmage Veylin Starweave — Path of the Arcanist (Step 3)' },
   { ...X(A('quest_vanguard_warcry', 'Vanguard\'s Warcry', { kind: 'buff', mana: 38, cd: 30, time: 15, buff: { damage: 0.65, guard: 0.3, crit: 0.2, great: 0.4 } }, 'For {time:n} s, +{damage} damage, +{great} damage to great creatures, +{crit} crit chance, and take {guard} less harm')), questPath: 'Commander Rael Ironward — Path of the Vanguard (Step 4)' },
   { ...X(A('quest_world_cleaver', 'World-Cleaver', { kind: 'line', mana: 70, cd: 16, length: 20, width: 3.6, power: 24, stun: 2, great: 2.5, look: 's_slash' }, 'Send a cleaving wave {length:n} tiles forward for {power} skill power (2.5x vs great creatures) and {stun:n} s stun')), questPath: 'Warden Thorne Greystalk — Path of the Beast Hunter (Step 5)' },
   { ...X(A('quest_tempest_barrage', 'Tempest Barrage', { kind: 'zone', mana: 72, cd: 20, radius: 9, time: 4.5, every: 0.3, power: 9, single: true, stun: 0.6, look: 'thunder' }, 'Unleash a {radius:n}-tile tempest for {time:n} s, striking every 0.3 s for {power} power and {stun:n} s stun')), questPath: 'Keeper Elowen Mossmantle — Path of the Hearths (Step 5)' },
-  { ...X(A('quest_astral_nova', 'Astral Nova', { kind: 'burst', mana: 85, cd: 26, radius: 16, power: 32, stun: 2.5, knock: 8, great: 2, look: 'ss_nova' }, 'Detonate a {radius:n}-tile starlight nova for {power} power (doubled vs great creatures) and {stun:n} s stun')), questPath: 'Archmage Veylin Starweave — Path of the Arcanist (Step 5)' },
+  { ...X(A('quest_astral_nova', 'Astral Nova', { kind: 'burst', mana: 85, cd: 26, radius: 16, power: 32, stun: 2.5, knock: 8, great: 2, look: 'astral' }, 'Detonate a {radius:n}-tile starlight nova for {power} power (doubled vs great creatures) and {stun:n} s stun')), questPath: 'Archmage Veylin Starweave — Path of the Arcanist (Step 5)' },
   { ...P('quest_masterwork_resonance', 'Masterwork Resonance', 1, { damage: 0.4, health: 0.25, skill: 0.3, crit: 0.2, guard: 0.15 }, '+{damage} damage, +{health} max health, +{skill} skill power, +{crit} crit chance, and take {guard} less harm'), questPath: 'Mistress Orelda Emberforge — Path of the Forge (Step 6)' },
 ].map((n) => Object.freeze({ ...n, branch: 'quest_arts', tier: 0, cost: 0, granted: true, questArt: true }));
 
@@ -389,7 +389,7 @@ export function skillElement(nodeOrId) {
     if (a.look === 'space' || a.look === 'blackhole' || a.look === 'crush' || a.kind === 'warp') return 'space';
     if (a.look === 'quake') return 'earth';
     if (a.haki || a.look === 'haki_obs' || a.look === 'flash_step' || a.look === 'dim_cleave') return 'will';
-    if (a.look === 'stars' || a.look === 'sss_judgment' || a.look === 'ss_nova' || a.look === 'decree') return 'arcane';
+    if (a.look === 'stars' || a.look === 'sss_judgment' || a.look === 'ss_nova' || a.look === 'astral' || a.look === 'decree') return 'arcane';
     if (a.kind === 'heal' || a.kind === 'dash') return 'nature';
     if (a.kind === 'strike' || a.kind === 'volley' || a.kind === 'hero_descent' || a.ranged) return 'physical';
   }

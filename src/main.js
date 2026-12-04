@@ -79,6 +79,7 @@ import { flightBudget } from './render/build-budget.js';
 import { PerfProbe } from './render/perf-probe.js';
 import { installPerfOverlay } from './dev/perf-overlay.js';
 import { SkillFx } from './render/skillfx.js';
+import { SkillCam } from './render/skillcam.js';
 import { HeroDescentFx } from './render/herodescentfx.js';
 import { warmFxPrograms } from './render/fx-programs.js';
 import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skillbar.js';
@@ -305,6 +306,8 @@ const DEFAULT_PITCH = 0.96, MIN_PITCH = 0.06, MAX_PITCH = 1.48, SKY_PITCH = 0.55
 const DESCENT_VIEW = { dist: 330, pitch: 1.53, fov: 60, lift: 0.12 };
 let descentLift = 0; // the lens shift in use, eased in and out
 const CAM_DIR = new THREE.Vector3();
+const CINE_PIVOT = new THREE.Vector3(); // what a skill's camera move turns about (see skillCam)
+const CINE_DIR = new THREE.Vector3(); // and the way out from it to the camera
 // The *Goal values are what the player asked for; the camera eases toward them every frame.
 let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
@@ -407,6 +410,7 @@ const shellView = new ShellView(scene, game);
 const skillFx = new SkillFx(scene, game); // what active skills look like
 skillFx.camera = camera; // a sword art's finale (its star flare, the darkened screen) faces the camera
 const heroDescentFx = new HeroDescentFx(scene, game); // Hero Descent's aura over the aim, and the sea split by its slam
+const skillCam = new SkillCam(game); // the big skills' camera moves (render/skillcam.js), as Hero Descent has its own view
 heroDescentFx.camera = camera;
 const hakiRadiusUi = new HakiRadiusUi(game, $('haki-radius'));
 const fxWarm = warmFxPrograms(scene); // every effect's shader is built in the first frame and kept, ready for every fight
@@ -3016,6 +3020,9 @@ function step(dt) {
   // camera
   // A value that is not a number would freeze the game (see cameraFinite): reset and snap instead.
   if (!cameraFinite()) resetCamera();
+  // a big skill's camera move (render/skillcam.js): drawn in third person only, never with reduce motion
+  // or during a Hero Descent, which has its own view
+  const cine = skillCam.update(dt), cineOn = skillCam.active && !descentActive && !settings.reduceMotion;
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
   // position so steps and jumps do not shake the view.
   if (descentActive) {
@@ -3128,8 +3135,10 @@ function step(dt) {
       const phase = 1 - sonicZoomTime / SONIC_ZOOM_DURATION;
       burstLunge = phase < 0.2 ? Math.sin((phase / 0.2) * Math.PI * 0.5) : 0.5 + 0.5 * Math.cos(((phase - 0.2) / 0.8) * Math.PI);
     }
+    // a skill's camera move is left out in a cave or tunnel, where the camera has no room to swing
+    const cineK = cineOn && !caveHere ? 1 : 0;
     sprintView = sprintViewShare(sprintView, sprinting && moving && !riding && !game.inWater && !game.soaring && !game.gliding, dt);
-    const wide = descentActive ? DESCENT_VIEW.fov : 35 + (37 + SPRINT_VIEW.widen * sprintView) * closeK + 12 * burstLunge, near = 0.5 - 0.4 * closeK;
+    const wide = descentActive ? DESCENT_VIEW.fov : 35 + (37 + SPRINT_VIEW.widen * sprintView) * closeK + 12 * burstLunge + cine.fov * cineK, near = 0.5 - 0.4 * closeK;
     if (Math.abs(camera.fov - wide) > 0.01 || Math.abs(camera.near - near) > 0.001) {
       camera.fov = wide;
       camera.near = near;
@@ -3152,6 +3161,24 @@ function step(dt) {
       lookAt.x -= fx * back;
       lookAt.z -= fz * back;
       camera.position.y = Math.max(camera.position.y, camFloor);
+    }
+    // A big skill's camera move: turned round the hero, tilted, nearer or farther, and looking part of
+    // the way toward where the skill lands. It is laid over the player's own view, so it always comes back.
+    if (cineK > 0) {
+      CINE_PIVOT.copy(lookAt);
+      const at = skillCam.at, f = at ? cine.focus * cineK : 0;
+      if (f) CINE_PIVOT.set(lookAt.x + (at.x - lookAt.x) * f, lookAt.y + (at.y + 1 - lookAt.y) * f, lookAt.z + (at.z - lookAt.z) * f);
+      const ox = camera.position.x - lookAt.x, oy = camera.position.y - lookAt.y, oz = camera.position.z - lookAt.z;
+      const r = Math.hypot(ox, oy, oz) || 1, dist = r * (1 + (cine.dist - 1) * cineK);
+      const yaw = Math.atan2(ox, oz) + cine.yaw * cineK, pitch = Math.min(1.45, Math.max(-0.35, Math.atan2(oy, Math.hypot(ox, oz)) + cine.pitch * cineK));
+      CINE_DIR.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      // swung toward a cliff or a wall, it slides along the rock as the follow camera does; from a point
+      // with no room at all (the view drawn toward a skill landing behind a hill) it keeps its line
+      const spot = cameraSpot(game.gen, CINE_PIVOT, CINE_DIR, dist);
+      if (spot.reach > 0.5) camera.position.set(spot.x, spot.y, spot.z);
+      else camera.position.copy(CINE_PIVOT).addScaledVector(CINE_DIR, dist);
+      camera.position.y = Math.max(camera.position.y, game.topAt(camera.position.x, camera.position.z) + 0.9);
+      lookAt.copy(CINE_PIVOT);
     }
   }
   if (shake > 0) {

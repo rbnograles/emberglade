@@ -3,9 +3,11 @@
 // blizzard's cloud, pillars of light and the world held still, lightning, and an aura while a buff or
 // ward lasts. Everything here only reads the game (game.actives) and its events.
 import * as THREE from 'three';
-import { NODE, branchOf } from '../game/skilltree.js';
+import { NODE, branchOf, atRank } from '../game/skilltree.js';
 import { METEOR_FALL } from '../game/actives.js';
+import { hitBodyOf } from '../game/game.js';
 import { Sparks } from './effects.js';
+import { fxTexture, SHEETS, SPRITE_NAMES } from './fx-sprites.js';
 import { hakiPalette } from '../game/haki.js';
 
 import { weaponClassOf } from '../game/weapons.js';
@@ -17,12 +19,13 @@ const LOOKS = {
   haki: 0xd92b4b, haki_obs: 0x52e3ff, crush: 0x7c4dff, quake: 0xc9a06a, blizzard: 0xcfefff, giantbane: 0xffc24a,
   space: 0x8a5cff, blackhole: 0xffae42, nature: 0x66c978,
   s_slash: 0xf2c94c, hero_descent: 0xffb347, flash_step: 0xff4d6d, dim_cleave: 0xb83aff, divine: 0xff2d3a,
-  ss_nova: 0xff7a3a, sss_judgment: 0xff3a6a,
+  ss_nova: 0xff7a3a, sss_judgment: 0xff3a6a, astral: 0x8ab8ff, hunt: 0xe0a040,
 };
 const AURAS = {
   iron_skin: 0xb8c4d0, wind_walk: 0x8fe8ff, unbreakable: 0xffffff, expose_weakness: 0xc890ff, slayers_oath: 0xff5a3a,
   avatar: 0xffd24a, rally: 0x8be06a, bulwark: 0x7fb8ff, phoenix_heart: 0xff9a3a, ex_form: 0xf4d8ff,
   armament_haki: 0x9b2c5e, observation_haki: 0x52e3ff,
+  quest_hearthfire_aura: 0xff9a3a, quest_arcane_overdrive: 0xb37aff, quest_vanguard_warcry: 0xff5a3a,
 };
 // Signature color palettes for high-tier melee and ranged weapons so every tier feels unmistakable.
 const MELEE_FX_THEMES = {
@@ -114,6 +117,62 @@ const BLADE_LOOKS = {
   dim_cleave: { dark: 0x07030c, edge: 0xb83aff, core: 0xf0dcff, accent: 0x5b1a8f, ink: true, flare: 0x7a2cff, dome: 0xb48cff, bolt: 0xb040ff, boltCore: 0xf3e0ff },
   divine: { dark: 0x4a0010, edge: 0xff2d3a, core: 0xfff1c8, accent: 0xffb347, rings: [0xff2d3a, 0x9b3aff, 0xffb347], flare: 0xff2a3a, dome: 0xff5a5a, bolt: 0xff1f2e, boltCore: 0xffe0c0 },
 };
+// One palette per skill, used in every beat of it (the sword arts keep theirs in BLADE_LOOKS): edge, the
+// glow that carries the skill's colour; core, the white-hot line or flash inside it; accent, a second
+// colour; dark, the shadow of a well or the scar of a cut, where it has one. Keyed by look, else by id.
+const ARTS = {
+  mend: { edge: 0x6fe08a, core: 0xf0ffe6, accent: 0xd8f080 },
+  rally: { edge: 0x8be06a, core: 0xfff8d6, accent: 0xffd24a },
+  phoenix_heart: { edge: 0xff7a1a, core: 0xfff1b0, accent: 0xffc040 },
+  phoenix: { edge: 0xff7a1a, core: 0xfff1b0, accent: 0xffc040 },
+  dash: { edge: 0x8fe8ff, core: 0xffffff, accent: 0x5ab0d9 },
+  wind_walk: { edge: 0x8fe8ff, core: 0xf2ffff, accent: 0x5ab0d9 },
+  blink: { edge: 0x6ec8ff, core: 0xffffff, accent: 0xb8a8ff },
+  whirlwind: { edge: 0xd9624a, core: 0xfff4ea, accent: 0xc8ccd6 },
+  ground_slam: { edge: 0xff8a3a, core: 0xffe6c0, accent: 0x9a7a58 },
+  titan_breaker: { edge: 0xff5a2a, core: 0xfff0c8, accent: 0xffb347 },
+  s_slash: { edge: 0xf2c94c, core: 0xfffbe8, accent: 0xff9a3a, dark: 0x3a2604 },
+  volley: { edge: 0xf0dca8, core: 0xffffff, accent: 0xc9a24a },
+  arrows: { edge: 0xf0dca8, core: 0xffffff, accent: 0xc9a24a },
+  arrow: { edge: 0xfff0c0, core: 0xffffff, accent: 0xc9a24a },
+  iron_skin: { edge: 0xb8c4d0, core: 0xffffff, accent: 0x7a8694 },
+  bulwark: { edge: 0x7fb8ff, core: 0xeef6ff, accent: 0x4a7ad0 },
+  unbreakable: { edge: 0xffe08a, core: 0xffffff, accent: 0xfff2c0 },
+  ex_form: { edge: 0xf4d8ff, core: 0xffffff, accent: 0xffe08a },
+  frost: { edge: 0x9fe0ff, core: 0xffffff, accent: 0x5cd6ff },
+  hunters_mark: { edge: 0xff3a2a, core: 0xffe0d0, accent: 0xc9a24a },
+  expose_weakness: { edge: 0xc890ff, core: 0xffffff, accent: 0x7a3ad0 },
+  slayers_oath: { edge: 0xff3a2a, core: 0xffd8c0, accent: 0x8a0a14 },
+  avatar: { edge: 0xffd24a, core: 0xfff8e0, accent: 0xff9a3a },
+  stars: { edge: 0xfff2a8, core: 0xffffff, accent: 0xffa8e8 },
+  ss_nova: { edge: 0xff7a3a, core: 0xfff0d0, accent: 0xd92b2b },
+  astral: { edge: 0x8ab8ff, core: 0xffffff, accent: 0xc8a0ff },
+  sss_judgment: { edge: 0xff3a6a, core: 0xfff0f4, accent: 0xffd24a },
+  haki_obs: { edge: 0x52e3ff, core: 0xeaffff, accent: 0x2a8ab0 },
+  armament_haki: { edge: 0x9b2c5e, core: 0xffb0d8, accent: 0x6a2aff, dark: 0x0a0408 },
+  flash_step: { edge: 0xff4d6d, core: 0xffffff, accent: 0xffc0cc },
+  space: { edge: 0x8a5cff, core: 0xf5d0fe, accent: 0xff77c8, dark: 0x0a0418 },
+  crush: { edge: 0x7c4dff, core: 0xe0d4ff, accent: 0x3a1a8f, dark: 0x0c0620 },
+  hunt: { edge: 0xe0a040, core: 0xfff0c8, accent: 0x8a5a20 },
+  quest_hearthfire_aura: { edge: 0xff9a3a, core: 0xfff0c0, accent: 0xff5a1a },
+  quest_arcane_overdrive: { edge: 0xb37aff, core: 0xf4e8ff, accent: 0x52e3ff },
+  quest_vanguard_warcry: { edge: 0xff5a3a, core: 0xfff0d0, accent: 0xf2c94c },
+};
+const artOf = (d) => ARTS[d.look] ?? ARTS[d.id] ?? { edge: colourOf(d.look, d.id), core: 0xffffff, accent: colourOf(d.look, d.id) };
+// a lightning bolt's colours by its look: the bolt, and the pale line inside it
+const BOLTS = {
+  lightning: { bolt: 0x6ecbff, core: 0xffffff }, thunder: { bolt: 0x8fd8ff, core: 0xffffff },
+  stars: { bolt: 0xfff2a8, core: 0xffffff }, space: { bolt: 0xd946ef, core: 0xf5d0fe }, decree: { bolt: 0xf6c8ff, core: 0xffffff },
+};
+const diamondGeometry = new THREE.OctahedronGeometry(0.3, 0).scale(1, 1.7, 1); // a gem: a mark's sight, a weak point
+const latticeGeometry = new THREE.IcosahedronGeometry(1, 1); // a shield's facets, drawn as a wire cage
+const UP = new THREE.Vector3(0, 1, 0);
+const spriteGeometry = new THREE.PlaneGeometry(1, 1); // a soft sprite's square (see sprite)
+const SPRITE_MAX = 120; // soft sprites alive at once, at full effects
+// Hail of arrows: each arrow falls along this from high over the circle, taking ARROW_FALL seconds
+const ARROW_DROP = new THREE.Vector3(-2.5, 14, -1.2);
+const ARROW_DIR = ARROW_DROP.clone().negate().normalize();
+const ARROW_FALL = 0.32;
 const dimGeometry = new THREE.PlaneGeometry(2, 2);
 const ZAP_MATS = new Map(); // lightning beam materials, one per colour, shared by every bolt
 // one ray of a starburst: a long thin spike from the centre out along +Y, in the XY plane
@@ -136,8 +195,14 @@ export class SkillFx {
     this.bolts = new Map(); // skill shot -> its mesh
     this.marks = new Map(); // zone -> its ring on the ground (and a falling meteor)
     this.quakeMarks = new Map(); // a great creature's slam or roar to come -> { ring, fill } on the ground
-    this.flashes = []; // lightning: { line, life }
+    this.kept = {}; // what a skill keeps showing while it lasts (see keepOne)
+    this.sights = new Map(); // creature -> the sight over it while Hunter's mark holds
+    this.weak = new Map(); // creature -> its weak point while Expose weakness holds
+    this.wardPulse = 0; // how brightly the ward flares after soaking a blow (1: just struck)
     this.zaps = []; // jagged lightning bolts (see zap): { parts, life }
+    this.puffs = []; // soft sprites: smoke, glows, rings of dust (see sprite)
+    this.maxPuffs = SPRITE_MAX;
+    for (const name of SPRITE_NAMES) fxTexture(name); // loaded now, ready by the first cast
     this.aura = new THREE.Mesh(ringGeometry, glow(0xffffff, 0.6));
     this.aura.visible = false;
     this.aura.renderOrder = 5;
@@ -176,6 +241,7 @@ export class SkillFx {
   setEffects(share) {
     this.maxFx = Math.max(8, Math.round(FX_MAX * share));
     this.sparks.limit = Math.max(60, Math.round(this.sparks.items.length * share));
+    this.maxPuffs = Math.max(24, Math.round(SPRITE_MAX * share));
   }
 
   // An effect that lasts `life` seconds: update(age, dt) each frame, then dispose().
@@ -281,6 +347,10 @@ export class SkillFx {
   // ground shakes. r: how far the blast reaches.
   impact(x, z, r) {
     const s = this.sparks, y = this.y(x, z), big = r >= 5;
+    if (!this.blocksView(x, z)) {
+      this.sprite('explosion', x, y + Math.min(4, r * 0.45), z, { size: Math.min(10, 2 + r * 0.9), grow: 1.4, life: big ? 0.8 : 0.6, opacity: 1, fade: 0.5, order: 8 });
+      for (let i = 0; i < (big ? 3 : 1); i++) this.sprite('darksmoke', x + (Math.random() - 0.5) * r * 0.5, y + 1 + i, z + (Math.random() - 0.5) * r * 0.5, { hex: 0x8a7a70, size: 2 + r * 0.4, grow: 1.8, life: 1.8, opacity: 0.8, rise: 1.2, delay: 0.25 + i * 0.1, order: 7 });
+    }
     this.ring(x, z, r, 0xff7a2a, 0.45);
     this.ring(x, z, r * 1.35, 0x5a4636, 0.7);
     if (big) this.ring(x, z, r * 1.8, 0xffd24a, 0.9);
@@ -390,15 +460,15 @@ export class SkillFx {
     }, () => this.drop([dome, face, ...ticks], [tint, edge]));
   }
 
-  // Sovereign form: a column of light comes down on the caster and lifts away again.
-  ascend() {
-    const p = this.game.player, y = p.y ?? this.y(p.x, p.z), beam = glow(0xf4d8ff, 0.7);
+  // Sovereign form (and Avatar, in gold): a column of light comes down on the caster and lifts away again.
+  ascend(L = ARTS.ex_form) {
+    const p = this.game.player, y = p.y ?? this.y(p.x, p.z), beam = glow(L.edge, 0.7);
     const column = this.mesh(pillarGeometry, beam);
     column.position.set(p.x, y - 0.2, p.z);
     column.scale.set(1.4, 30, 1.4);
-    this.ring(p.x, p.z, 5, 0xf4d8ff, 0.6, y);
-    this.ring(p.x, p.z, 8, 0xffe08a, 0.8, y);
-    this.sparks.rise(p.x, y + 0.2, p.z, 0xffe08a, 26, 1.4, 4);
+    this.ring(p.x, p.z, 5, L.edge, 0.6, y);
+    this.ring(p.x, p.z, 8, L.accent, 0.8, y);
+    this.sparks.rise(p.x, y + 0.2, p.z, L.accent, 26, 1.4, 4);
     this.play(1.2, (age) => {
       column.position.set(this.game.player.x, y - 0.2, this.game.player.z);
       column.scale.x = column.scale.z = 1.4 * (1 - age / 1.2) + 0.1;
@@ -497,6 +567,29 @@ export class SkillFx {
       m.frost = keep(this.mesh(discGeometry, glow(0xe6f8ff, 0.22)));
     } else if (zone.look === 'thunder') {
       this.attachThunderCloud(m, zone);
+    } else if (zone.look === 'arrows') {
+      // Hail of arrows: arrows seen falling slantwise into the circle and sticking in the ground
+      const shaft = glow(ARTS.arrows.edge, 0.95);
+      m.materials.push(shaft);
+      m.arrows = Array.from({ length: 14 }, () => {
+        const mesh = this.mesh(dartGeometry, shaft);
+        mesh.scale.set(1.5, 1.5, 1.4);
+        mesh.quaternion.setFromUnitVectors(FWD, ARROW_DIR);
+        mesh.visible = false;
+        m.meshes.push(mesh);
+        return { mesh, t: 0, end: -1, landed: false, from: new THREE.Vector3(), to: new THREE.Vector3() };
+      });
+    } else if (zone.look === 'crush') {
+      // Gravity Crush, before it lands: a dark well under the circle and rings drawn in toward its middle
+      m.well = keep(this.mesh(discGeometry, markOf(ARTS.crush.dark, 0)));
+      m.pulls = [0, 1, 2].map(() => keep(this.mesh(ringGeometry, glow(ARTS.crush.edge, 0.7))));
+    } else if (zone.look === 'sss_judgment') {
+      // Celestial judgment: a crimson circle of runes on the ground, and a gold ring in the sky over it
+      m.rune = this.runeCircle(ARTS.sss_judgment);
+      this.scene.add(m.rune.group);
+      m.meshes.push(m.rune.group);
+      m.materials.push(...m.rune.mats);
+      m.halo = keep(this.mesh(ringGeometry, glow(ARTS.sss_judgment.accent, 0.5)));
     }
     this.marks.set(zone, m);
     return m;
@@ -588,6 +681,11 @@ export class SkillFx {
     const look = shot.look;
     if (look === 'arrow') {
       add(dartGeometry, glow(hex, 0.95));
+      if (shot.id === 'piercing_shot') {
+        // a shot that goes through everything: a longer shaft of light round a white-hot core (and a wake of rings: see update)
+        add(dartGeometry, additive(0xffffff, 0.9), { scale: [0.6, 0.6, 1.5] });
+        add(lanceGeometry, glow(hex, 0.45), { pos: [0, 0, 0.2], scale: [1.4, 1.4, 1.6] });
+      }
     } else if (look === 'blackhole') {
       // Miniature Pic-2 Singularity orb streaking toward the target before blooming into a full Black Hole
       add(puffGeometry, new THREE.MeshBasicMaterial({ color: 0x090414, fog: false }), { scale: 0.42 });
@@ -684,6 +782,22 @@ export class SkillFx {
    */
   burstFx(d) {
     const s = this.sparks, y = this.y(d.x, d.z), r = Math.max(1.2, d.r ?? 2.5);
+    // the skills' own: a star or a judgment from the sky onto one body, a pull collapsing inward, Flash Step's cuts
+    if (d.strike && d.look === 'stars') return void this.fallingStar(d, ARTS.stars);
+    if (d.strike && d.look === 'sss_judgment') return void this.judgmentStrike(d, ARTS.sss_judgment);
+    if (d.pull && (d.look === 'space' || d.look === 'crush')) return void this.implode({ ...d, r }, ARTS[d.look]);
+    if (d.look === 'flash_step') return void this.flashStepCuts(d, ARTS.flash_step);
+    if (d.look === 'thunder') {
+      // a bolt from the storm lands: a flash on the ground, a ring, and a scorch that fades
+      this.groundFlash(d.x, y, d.z, r * 1.2, 0xbfe4ff, 0.25);
+      this.ring(d.x, d.z, r, BOLTS.thunder.bolt, 0.35, y);
+      s.burst(d.x, y + 0.5, d.z, 0xbfe4ff, 10, 3);
+      const scorch = markOf(0x10141c, 0.55), mark = this.mesh(discGeometry, scorch);
+      mark.position.set(d.x, y + 0.05, d.z);
+      mark.scale.setScalar(r * 0.7);
+      this.play(1.4, (age) => (scorch.opacity = 0.55 * Math.min(1, (1.4 - age) / 0.6)), () => this.drop([mark], [scorch]));
+      return;
+    }
     if (d.look === 'haki') {
       const palette = hakiPalette(d.rank, d.ex);
       this.ring(d.x, d.z, r, palette.primary, 0.58, y);
@@ -749,6 +863,7 @@ export class SkillFx {
     }
     if (d.look === 'fire' || d.look === 'solar') {
       const solar = d.look === 'solar';
+      if (!this.blocksView(d.x, d.z)) this.sprite('explosion', d.x, y + Math.min(2.5, r * 0.5), d.z, { hex: solar ? 0xfff0b0 : 0xffffff, size: Math.min(6, 1.6 + r), grow: 1.3, life: 0.6, opacity: 1, fade: 0.5, order: 8 });
       this.ring(d.x, d.z, r, solar ? 0xffd24a : 0xff6a1a, 0.45);
       this.ring(d.x, d.z, r * 1.35, solar ? 0xff6a1a : 0xffe08a, 0.62);
       s.burst(d.x, y + 0.6, d.z, solar ? 0xfff0a0 : 0xff8a2a, 24, 3 + r);
@@ -1383,6 +1498,1417 @@ export class SkillFx {
     }
   }
 
+  // ---- building blocks for the skills' own effects (below) ----
+
+  // Lay a sheet (see sheet) from a to b again, as what it shows moves.
+  stretch(m, a, b) {
+    if (a.distanceTo(b) < 0.01) return;
+    m.position.copy(a).lerp(b, 0.5);
+    m.lookAt(b);
+    m.scale.z = a.distanceTo(b);
+  }
+
+  // Whether (x, z) lies between the caster and the camera behind them, where something tall would stand
+  // in front of the caster on screen. Effects leave those spots empty (keep the camera's view clear).
+  blocksView(x, z) {
+    const cam = this.camera, p = this.game.player;
+    if (!cam) return false;
+    const cx = cam.position.x - p.x, cz = cam.position.z - p.z, cl = Math.hypot(cx, cz) || 1;
+    const ox = x - p.x, oz = z - p.z, ol = Math.hypot(ox, oz);
+    return ol > 0.8 && ol < 5 && (ox * cx + oz * cz) / (ol * cl) > 0.8;
+  }
+
+  // A blink of light, flat to the screen: a soft glow in `hex` round a small white core.
+  flash(x, y, z, hex, size = 1.5, life = 0.3) {
+    const group = new THREE.Group(), haloMat = glow(hex, 0.55), coreMat = additive(0xffffff, 0.95);
+    const halo = new THREE.Mesh(flareDiscGeometry, haloMat), core = new THREE.Mesh(flareDiscGeometry, coreMat);
+    halo.renderOrder = 11;
+    core.renderOrder = 13;
+    core.scale.setScalar(0.38);
+    group.add(halo, core);
+    group.position.set(x, y, z);
+    group.scale.setScalar(0.01);
+    this.scene.add(group);
+    this.sprite('glow', x, y, z, { hex, size: size * 2.4, grow: 1.4, life: life * 1.5, opacity: 0.45, order: 10 });
+    return this.play(life, (age) => {
+      const k = age / life;
+      if (this.camera) group.quaternion.copy(this.camera.quaternion);
+      group.scale.setScalar(size * (0.35 + 0.65 * Math.min(1, k * 5)));
+      haloMat.opacity = 0.55 * (1 - k);
+      coreMat.opacity = 0.95 * (1 - k) ** 2;
+    }, () => {
+      this.scene.remove(group);
+      haloMat.dispose();
+      coreMat.dispose();
+    });
+  }
+
+  // A four-point star flat to the screen, as in the sword arts' finale but on its own: two long, thin,
+  // uneven crossing flares in `hex` round a white line, a soft halo of three faint discs and a blinding
+  // core. size: the longest flare is 3.2 times it.
+  starFlare(x, y, z, hex, size = 1, life = 0.6) {
+    const star = new THREE.Group(), mats = [];
+    const mat = (m) => (mats.push(m), m);
+    const armMat = mat(glow(hex, 0.9)), lineMat = mat(additive(0xffffff, 1)), haloMat = mat(additive(hex, 0.3)), coreMat = mat(additive(0xffffff, 1));
+    const arms = [];
+    for (const [angle, len] of [[0.5, 3.2], [0.5 + Math.PI, 2.6], [-0.95, 2.2], [-0.95 + Math.PI, 2.9]]) {
+      for (const [m, w, order] of [[armMat, 0.55, 11], [lineMat, 0.13, 12]]) {
+        const ray = new THREE.Mesh(spikeGeometry, m);
+        ray.rotation.z = angle;
+        ray.renderOrder = order;
+        ray.userData = { len: len * size, w: w * size * 0.12 };
+        star.add(ray);
+        arms.push(ray);
+      }
+    }
+    const halos = [1, 0.62, 0.36].map((k) => {
+      const h = new THREE.Mesh(flareDiscGeometry, haloMat);
+      h.userData.k = k;
+      h.renderOrder = 11;
+      star.add(h);
+      return h;
+    });
+    const core = new THREE.Mesh(flareDiscGeometry, coreMat);
+    core.renderOrder = 13;
+    star.add(core);
+    star.position.set(x, y, z);
+    star.scale.setScalar(0.01);
+    this.scene.add(star);
+    const turn = Math.random() * Math.PI;
+    this.play(life, (age) => {
+      if (this.camera) star.quaternion.copy(this.camera.quaternion);
+      star.rotateZ(turn + age * 0.4);
+      star.scale.setScalar(1);
+      const shoot = 1 - (1 - Math.min(1, age / 0.07)) ** 3, out = Math.max(0, (age - life * 0.45) / (life * 0.55));
+      for (const r of arms) r.scale.set(r.userData.w * (1 - out * 0.9), r.userData.len * shoot * (1 + out * 0.3), 1);
+      for (const h of halos) h.scale.setScalar(size * h.userData.k * (0.3 + 0.25 * shoot) * (1 - out * 0.6));
+      core.scale.setScalar(size * (0.08 + 0.06 * shoot) * (1 - out * 0.8));
+      armMat.opacity = 0.9 * (1 - out);
+      lineMat.opacity = 1 - out;
+      haloMat.opacity = 0.3 * (1 - out);
+      coreMat.opacity = 1 - out * out;
+    }, () => {
+      this.scene.remove(star);
+      for (const m of mats) m.dispose();
+    });
+  }
+
+  // A ring on the ground that closes on its centre instead of spreading: something drawn inward.
+  closingRing(x, y, z, r, hex, life = 0.35) {
+    const mat = glow(hex, 0.85), m = this.mesh(ringGeometry, mat);
+    m.position.set(x, y + 0.14, z);
+    m.scale.setScalar(r);
+    this.play(life, (age) => {
+      const k = age / life;
+      m.scale.setScalar(Math.max(0.05, r * (1 - k * k)));
+      mat.opacity = 0.85 * Math.min(1, (1 - k) * 3);
+    }, () => this.drop([m], [mat]));
+  }
+
+  // A flat disc of light on the ground at (x, y, z), spreading to r as it fades.
+  groundFlash(x, y, z, r, hex, life = 0.35) {
+    const mat = glow(hex, 0.7), m = this.mesh(discGeometry, mat);
+    m.position.set(x, y + 0.08, z);
+    m.scale.setScalar(r * 0.4);
+    this.play(life, (age) => {
+      const k = age / life;
+      m.scale.setScalar(r * (0.4 + 0.8 * k));
+      mat.opacity = 0.7 * (1 - k);
+    }, () => this.drop([m], [mat]));
+  }
+
+  // A column of light standing on (x, y, z), r across and h tall, with a white-hot shaft inside it,
+  // narrowing as it fades.
+  beam(x, y, z, r, h, hex, life = 0.5, coreHex = 0xffffff, opacity = 0.6) {
+    const mat = glow(hex, opacity), coreMat = additive(coreHex, 0.85);
+    const outer = this.mesh(pillarGeometry, mat), inner = this.mesh(pillarGeometry, coreMat);
+    for (const m of [outer, inner]) {
+      m.position.set(x, y - 0.1, z);
+      m.scale.set(r, h, r);
+    }
+    inner.renderOrder = 7;
+    this.play(life, (age) => {
+      const k = age / life;
+      outer.scale.set(r * (1 - 0.6 * k), h, r * (1 - 0.6 * k));
+      inner.scale.set(r * 0.3 * (1 - k), h, r * 0.3 * (1 - k));
+      mat.opacity = opacity * (1 - k);
+      coreMat.opacity = 0.85 * (1 - k);
+    }, () => this.drop([outer, inner], [mat, coreMat]));
+  }
+
+  // A wall of force spreading over the ground from (x, y, z) out to r: tall at first, lower and fainter
+  // as it goes, so it is thin by the time it passes the camera.
+  shockwall(x, y, z, r, hex, life = 0.5, tall = 1.6) {
+    const mat = glow(hex, 0.45), m = this.mesh(pillarGeometry, mat);
+    m.position.set(x, y, z);
+    m.scale.set(0.1, tall, 0.1);
+    this.play(life, (age) => {
+      const k = age / life, e = 1 - (1 - k) ** 3;
+      m.scale.set(Math.max(0.1, r * e), tall * (1 - 0.7 * k), Math.max(0.1, r * e));
+      mat.opacity = 0.45 * (1 - k) ** 1.5;
+    }, () => this.drop([m], [mat]));
+  }
+
+  // Stone flung up from (x, y, z): n chunks thrown about f fast, falling back to rest, then fading.
+  rubble(x, y, z, n, f, hex = 0x6e5a48, ember = 0x4a1a06, life = 1.4) {
+    const stone = stoneOf(hex, ember);
+    const chunks = Array.from({ length: n }, () => {
+      const m = this.mesh(cubeGeometry, stone), a = Math.random() * Math.PI * 2, v = f * (0.5 + Math.random() * 0.7);
+      m.scale.setScalar(0.16 + Math.random() * 0.26);
+      m.position.set(x, y + 0.4, z);
+      return { m, vx: Math.cos(a) * v, vy: 3.5 + Math.random() * f * 0.8, vz: Math.sin(a) * v, spin: (Math.random() - 0.5) * 12, rest: false };
+    });
+    this.play(life, (age, dt) => {
+      for (const c of chunks) {
+        if (c.rest) continue;
+        c.vy -= 16 * dt;
+        c.m.position.x += c.vx * dt;
+        c.m.position.y += c.vy * dt;
+        c.m.position.z += c.vz * dt;
+        c.m.rotation.x += c.spin * dt;
+        c.m.rotation.z += c.spin * dt;
+        if (c.m.position.y < y + 0.1 && c.vy < 0) {
+          c.m.position.y = y + 0.1;
+          c.rest = true;
+        }
+      }
+      stone.opacity = Math.min(1, Math.max(0, (life - age) / 0.5));
+    }, () => this.drop(chunks.map((c) => c.m), [stone]));
+  }
+
+  // Cracks run out over the ground from (x, z): n of them, about `len` long, jagged, dark with a seam
+  // glowing in `seamHex`. They open from the centre outward and close again.
+  cracks(x, z, n, len, seamHex, life = 2.2) {
+    const dark = markOf(0x140c07, 0.9), seam = glow(seamHex, 0.9), parts = [];
+    for (let i = 0; i < n; i++) {
+      let a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.6, px = x, pz = z;
+      const steps = 4 + ((Math.random() * 3) | 0), seg = (len * (0.6 + Math.random() * 0.4)) / steps;
+      for (let k = 0; k < steps; k++) {
+        a += (Math.random() - 0.5) * 0.7;
+        const qx = px + Math.cos(a) * seg, qz = pz + Math.sin(a) * seg, y = Math.max(this.y(px, pz), this.y(qx, qz)) + 0.05;
+        const w = 0.34 * (1 - k / steps) + 0.08;
+        for (const [mat, share, lift] of [[dark, 1, 0], [seam, 0.35, 0.012]]) {
+          const m = this.mesh(flatGeometry, mat);
+          m.position.set((px + qx) / 2, y + lift, (pz + qz) / 2);
+          m.rotation.y = Math.atan2(-(qz - pz), qx - px);
+          m.scale.set(seg + 0.12, 1, 0.001);
+          parts.push({ m, w: w * share, at: k / steps });
+        }
+        px = qx;
+        pz = qz;
+      }
+    }
+    const RUN = 0.18; // seconds for the cracks to run out to their ends
+    this.play(life, (age) => {
+      const shut = Math.min(1, Math.max(0, (life - age) / 0.6));
+      for (const c of parts) c.m.scale.z = Math.max(0.001, c.w * Math.min(1, Math.max(0, (age / RUN - c.at) * 3)) * shut);
+      seam.opacity = (0.6 + Math.random() * 0.3) * shut;
+    }, () => this.drop(parts.map((c) => c.m), [dark, seam]));
+  }
+
+  /**
+   * A crescent cut of light at (x, y, z) that sweeps `sweep` radians round its centre over `life` s as it
+   * fades: the skill's edge colour with a white-hot core inside it. yaw turns the plane it lies in (by
+   * default it faces along +z); pitch tips that plane (-PI/2 lays it flat, sweeping round the centre);
+   * tilt is where in the plane the sweep starts. through: shift it so the arc itself, halfway through its
+   * sweep, passes through (x, y, z) rather than circling it. delay holds it back a moment.
+   */
+  cut(x, y, z, { yaw = 0, pitch = 0, tilt = 0, size = 2, edge, core = 0xffffff, life = 0.3, sweep = 1.4, delay = 0, through = false } = {}) {
+    const group = new THREE.Group(), spin = new THREE.Group(), edgeMat = glow(edge, 0.9), coreMat = additive(core, 0.9);
+    const outer = new THREE.Mesh(crescentGeometry, edgeMat), inner = new THREE.Mesh(crescentGeometry, coreMat);
+    inner.scale.setScalar(0.88);
+    inner.position.z = 0.02;
+    outer.renderOrder = 11;
+    inner.renderOrder = 12;
+    spin.add(outer, inner);
+    group.add(spin);
+    group.position.set(x, y, z);
+    group.rotation.set(pitch, yaw, 0, 'YXZ');
+    if (through) {
+      const mid = tilt + sweep * 0.6;
+      group.position.sub(new THREE.Vector3(Math.cos(mid), Math.sin(mid), 0).multiplyScalar(0.81 * size).applyEuler(group.rotation));
+    }
+    group.visible = false;
+    this.scene.add(group);
+    this.play(life + delay, (age) => {
+      const k = Math.max(0, age - delay) / life;
+      group.visible = age >= delay;
+      spin.rotation.z = tilt + sweep * (1 - (1 - k) ** 3);
+      group.scale.setScalar(size * (0.9 + 0.15 * k));
+      edgeMat.opacity = 0.9 * (1 - k * k);
+      coreMat.opacity = 0.9 * (1 - k) ** 2;
+    }, () => {
+      this.scene.remove(group);
+      edgeMat.dispose();
+      coreMat.dispose();
+    });
+  }
+
+  // Slabs of the ground heave up in a ring r round (x, z), and sink again.
+  slabs(x, z, r, n, hex) {
+    const stone = stoneOf(hex), list = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.4, d = r * (0.8 + Math.random() * 0.4), sx = x + Math.cos(a) * d, sz = z + Math.sin(a) * d;
+      if (this.blocksView(sx, sz)) continue;
+      const base = this.y(sx, sz), h = 0.5 + Math.random() * 0.8, m = this.mesh(shardGeometry, stone);
+      m.scale.set(0.6 + Math.random() * 0.4, h, 0.35 + Math.random() * 0.3);
+      m.quaternion.setFromAxisAngle(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), -(0.2 + Math.random() * 0.35)); // tipped away from the centre
+      m.position.set(sx, base - h, sz);
+      list.push({ m, base, h });
+    }
+    this.play(1.8, (age) => {
+      const rise = easeOutBack(Math.min(1, age / 0.2)), sink = age > 1.2 ? Math.min(1, (age - 1.2) / 0.6) : 0;
+      for (const sl of list) sl.m.position.y = sl.base - sl.h + sl.h * 0.9 * rise - sl.h * sink;
+    }, () => this.drop(list.map((sl) => sl.m), [stone]));
+  }
+
+  // A soft sprite (fx-sprites.js) in hex: flat on the ground (face 'ground'), flat to the screen
+  // ('camera'), or upright and turned to a yaw (a number). It swells from size to size x grow, comes in
+  // at once and fades as (1 - k) ** fade; it may rise, drift ({ x, z } a second), turn (spin, radians a
+  // second) or stay on a point (follow, a function). A sheet (explosion, puff, darksmoke) plays its
+  // frames once over its life. Sprites are kept in their own list, like the bolts (see zap), so a cloud
+  // of dust never ends a longer effect early; past maxPuffs the oldest goes.
+  sprite(name, x, y, z, { hex = 0xffffff, size = 1, grow = 1, life = 0.6, opacity = 0.85, face = 'camera', turn = 0, spin = 0, rise = 0, drift = null, follow = null, fade = 1.2, add = false, order = 6, delay = 0 } = {}) {
+    while (this.puffs.length >= this.maxPuffs) this.dropPuff(this.puffs[0]);
+    const sheet = SHEETS[name], base = fxTexture(name), map = sheet ? base.clone() : base;
+    if (sheet) map.repeat.set(1 / sheet.cols, 1 / sheet.rows);
+    const mat = new THREE.MeshBasicMaterial({ map, color: hex, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending });
+    const m = new THREE.Mesh(spriteGeometry, mat);
+    m.renderOrder = order;
+    if (face === 'ground') m.rotation.set(-Math.PI / 2, 0, turn);
+    else if (typeof face === 'number') m.rotation.set(0, face, turn, 'YXZ');
+    this.scene.add(m);
+    const pf = { m, mat, map: sheet ? map : null, sheet, age: -delay, life, size, grow, opacity, face, turn, spin, rise, drift, follow, fade, x, y, z };
+    this.puffs.push(pf);
+    this.stepPuff(pf, 0);
+    return pf;
+  }
+
+  stepPuff(pf, dt) {
+    const m = pf.m;
+    pf.age += dt;
+    m.visible = pf.age >= 0;
+    if (!m.visible) return;
+    const k = Math.min(1, pf.age / pf.life), at = pf.follow?.();
+    if (at) m.position.set(at.x, at.y, at.z);
+    else m.position.set(pf.x + (pf.drift?.x ?? 0) * pf.age, pf.y + pf.rise * pf.age, pf.z + (pf.drift?.z ?? 0) * pf.age);
+    m.scale.setScalar(pf.size * (1 + (pf.grow - 1) * (1 - (1 - k) ** 2)));
+    if (pf.face === 'camera') {
+      if (this.camera) m.quaternion.copy(this.camera.quaternion);
+      m.rotateZ(pf.turn + pf.spin * pf.age);
+    } else m.rotation.z = pf.turn + pf.spin * pf.age;
+    pf.mat.opacity = pf.opacity * Math.min(1, pf.age / 0.06) * (1 - k) ** pf.fade;
+    if (pf.sheet) {
+      const { cols, rows, frames } = pf.sheet, f = Math.min(frames - 1, Math.floor(k * frames));
+      pf.map.offset.set((f % cols) / cols, 1 - (Math.floor(f / cols) + 1) / rows);
+    }
+  }
+
+  dropPuff(pf) {
+    this.scene.remove(pf.m);
+    pf.mat.dispose();
+    pf.map?.dispose();
+    const i = this.puffs.indexOf(pf);
+    if (i >= 0) this.puffs.splice(i, 1);
+  }
+
+  // Dust thrown up in a ring r round (x, y, z), turning outward: puffs of it swelling as they roll out,
+  // grit among them. hex: the colour of the dust.
+  dust(x, y, z, r, n = 12, hex = 0xb8a890) {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.3, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+      if (i % 2) this.sparks.one('swirl', px, y + 0.2, pz, hex, { vx: Math.cos(a) * 2.2, vy: 0.8 + Math.random(), vz: Math.sin(a) * 2.2, life: 0.9, size: 0.7 + Math.random() * 0.4, spin: 3 });
+      else if (!this.blocksView(px, pz)) this.sprite('puff', px, y + 0.45, pz, { hex, size: 0.9 + Math.random() * 0.5, grow: 2, life: 0.8 + Math.random() * 0.3, opacity: 0.7, rise: 0.5, drift: { x: Math.cos(a) * 1.8, z: Math.sin(a) * 1.8 } });
+    }
+  }
+
+  // A shockwave over the ground: a soft bright ring racing out from r0 to r, and dust thrown out behind it.
+  shockRing(x, y, z, r, hex, { life = 0.4, dust = 0xb8a890, r0 = 0.3 } = {}) {
+    this.sprite('ring', x, y + 0.14, z, { face: 'ground', hex, size: r0 * 2, grow: r / Math.max(0.1, r0), life, opacity: 0.9, fade: 1.5, order: 5 });
+    if (dust != null) this.sprite('smoke_ring', x, y + 0.2, z, { face: 'ground', hex: dust, size: r * 0.6, grow: 2.4, life: life * 2.2, opacity: 0.7, turn: Math.random() * 6, spin: 0.4, order: 4 });
+  }
+
+  // Rings that rise from the caster's feet over their head, narrowing and fading, one after another.
+  risingRings(colours, size, height, life) {
+    const p = this.game.player, mats = colours.map((hex) => glow(hex, 0.85)), rings = mats.map((m) => this.mesh(ringGeometry, m));
+    for (const m of rings) m.visible = false;
+    this.play(life + 0.15 * (colours.length - 1), (age) => {
+      const y = p.y ?? this.y(p.x, p.z);
+      rings.forEach((m, i) => {
+        const k = Math.min(1, Math.max(0, (age - i * 0.15) / life));
+        m.visible = age >= i * 0.15;
+        m.position.set(p.x, y + 0.1 + height * (1 - (1 - k) ** 2), p.z);
+        m.scale.setScalar(size * (1.2 - 0.6 * k));
+        mats[i].opacity = 0.85 * (1 - k);
+      });
+    }, () => this.drop(rings, mats));
+  }
+
+  // A circle of runes laid flat: an outer ring with six spokes, and an inner ring turning on its own.
+  runeCircle(L) {
+    const group = new THREE.Group(), inner = new THREE.Group(), outerMat = glow(L.edge, 0.7), innerMat = glow(L.accent, 0.6);
+    const outer = new THREE.Mesh(ringGeometry, outerMat), innerRing = new THREE.Mesh(ringGeometry, innerMat);
+    innerRing.scale.setScalar(0.6);
+    inner.add(innerRing);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2, spoke = new THREE.Mesh(flatGeometry, outerMat);
+      spoke.position.set(Math.cos(a) * 0.79, 0, Math.sin(a) * 0.79);
+      spoke.rotation.y = -a;
+      spoke.scale.set(0.34, 1, 0.07);
+      group.add(spoke);
+      const mark = new THREE.Mesh(flatGeometry, innerMat);
+      mark.position.set(Math.cos(a + 0.52) * 0.45, 0, Math.sin(a + 0.52) * 0.45);
+      mark.rotation.y = -a;
+      mark.scale.set(0.1, 1, 0.1);
+      inner.add(mark);
+    }
+    const sealMat = new THREE.MeshBasicMaterial({ map: fxTexture('rune'), color: L.accent, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const seals = new THREE.Mesh(flatGeometry, sealMat);
+    seals.scale.setScalar(2);
+    seals.onBeforeRender = () => (sealMat.opacity = Math.min(1, innerMat.opacity * 1.4)); // fades with the inner ring
+    inner.add(seals);
+    group.add(outer, inner);
+    group.traverse((o) => o.isMesh && (o.renderOrder = 5));
+    return { group, inner, mats: [outerMat, innerMat, sealMat] };
+  }
+
+  // ---- each skill's own look, from what its description says it does ----
+
+  // What a cast shows at once, by kind and skill. Returns false for a skill with no look of its own
+  // here: the general rings and sparks in event() are drawn for it instead.
+  castFx(d) {
+    const L = artOf(d), p = this.game.player;
+    switch (d.kind) {
+      case 'heal': this.healFx(d, L); return true;
+      case 'phoenix': if (d.id === 'phoenix_heart') this.phoenixFx(L); else this.phoenixRise(ARTS.phoenix); return true;
+      case 'dash': this.dashFx(L); return true;
+      case 'blink': this.blinkFx(d, L); return true;
+      case 'warp': this.warpFx(d, L); return true;
+      case 'volley': this.volleyFx(d, L); return true;
+      case 'mark': this.markFx(d, L); return true;
+      case 'strike': return true; // drawn where the blow lands (the 'skillstrike' event)
+      case 'flash_step': this.flash(d.fx ?? p.x, (d.fy ?? p.y ?? 0) + 1.1, d.fz ?? p.z, L.edge, 1.6, 0.3); return true; // where it left; the path and the cuts follow
+      case 'burst': return this.novaFx(d, L);
+      case 'buff': case 'ward': return this.buffFx(d, L);
+      default: return false;
+    }
+  }
+
+  // Mend: two rings of green light rise from the feet over the head, narrowing, inside a faint column, and
+  // motes rise. Rally (health over time, and all the energy back at once) adds a gold ring thrown out
+  // over the ground and gold sparks winding up round the caster.
+  healFx(d, L) {
+    const p = this.game.player, s = this.sparks, y = p.y ?? this.y(p.x, p.z);
+    this.risingRings([L.edge, L.accent], 0.9, 2.5, 0.9);
+    this.sprite('halo_ring', p.x, y + 0.12, p.z, { face: 'ground', hex: L.edge, size: 1.2, grow: 2.6, life: 0.7, opacity: 0.8, order: 5 });
+    const colMat = glow(L.edge, 0.22), col = this.mesh(pillarGeometry, colMat);
+    col.scale.set(0.75, 0.01, 0.75);
+    this.play(0.9, (age) => {
+      const k = age / 0.9;
+      col.position.set(p.x, (p.y ?? y) - 0.05, p.z);
+      col.scale.set(0.75 + k * 0.2, 2.8 * Math.min(1, age * 6), 0.75 + k * 0.2);
+      colMat.opacity = 0.22 * (1 - k);
+    }, () => this.drop([col], [colMat]));
+    s.rise(p.x, y + 0.1, p.z, L.edge, 16, 0.8, 2.8);
+    s.rise(p.x, y + 0.3, p.z, L.core, 8, 0.45, 2.2);
+    if (d.id !== 'rally') return;
+    this.ring(p.x, p.z, 3.2, L.accent, 0.6, y);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      s.one('square', p.x + Math.cos(a) * 0.9, y + 0.2, p.z + Math.sin(a) * 0.9, L.accent, { vx: -Math.sin(a) * 2.4, vy: 3 + Math.random() * 2, vz: Math.cos(a) * 2.4, life: 0.8, size: 0.2, spin: 8 });
+    }
+  }
+
+  // Phoenix heart: rings of fire climb the caster and break into embers over their head, flames curl up
+  // round them and a ring of fire spreads. While it holds, the aura's embers show it is there.
+  phoenixFx(L) {
+    const p = this.game.player, s = this.sparks, y = p.y ?? this.y(p.x, p.z);
+    this.risingRings([L.edge, L.accent, L.edge], 1.0, 2.6, 0.7);
+    this.ring(p.x, p.z, 2.6, L.edge, 0.6, y);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.4, fx = p.x + Math.cos(a) * 1.1, fz = p.z + Math.sin(a) * 1.1;
+      if (!this.blocksView(fx, fz)) this.sprite('flame_jet', fx, y + 0.9, fz, { hex: i % 2 ? L.accent : L.edge, size: 1.6, grow: 1.3, life: 0.55, opacity: 0.9, rise: 1.5, delay: i * 0.05, order: 7 });
+    }
+    for (let i = 0; i < 22; i++) {
+      const a = Math.random() * Math.PI * 2, r = 0.5 + Math.random() * 0.5;
+      s.one('swirl', p.x + Math.cos(a) * r, y + Math.random() * 1.2, p.z + Math.sin(a) * r, [L.edge, L.accent, L.core][i % 3], { vx: -Math.sin(a) * 1.4, vy: 2.5 + Math.random() * 2, vz: Math.cos(a) * 1.4, life: 0.8 + Math.random() * 0.4, size: 0.3 + Math.random() * 0.25, spin: 6 });
+    }
+    this.play(0.85, () => {}, () => s.burst(p.x, (p.y ?? y) + 2.8, p.z, L.accent, 18, 3.4));
+  }
+
+  // Phoenix heart (or Unbroken) saves the caster from fainting: a pillar of fire, a wall of flame thrown
+  // out round them, and wings of fire that open from their back and fade.
+  phoenixRise(L) {
+    const p = this.game.player, s = this.sparks, y = p.y ?? this.y(p.x, p.z);
+    this.beam(p.x, y, p.z, 1.3, 16, L.edge, 0.9, L.core, 0.4);
+    this.shockwall(p.x, y, p.z, 5.5, L.edge, 0.55, 1.4);
+    this.shockRing(p.x, y, p.z, 6, L.edge, { life: 0.55, dust: 0x5a4636 });
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2, fx = p.x + Math.cos(a) * 2.4, fz = p.z + Math.sin(a) * 2.4;
+      if (!this.blocksView(fx, fz)) this.sprite('flame_jet', fx, y + 1.2, fz, { hex: i % 2 ? L.accent : L.edge, size: 2.4, grow: 1.4, life: 0.7, opacity: 0.95, rise: 2.5, delay: 0.04 * (i % 3), order: 7 });
+    }
+    this.ring(p.x, p.z, 4, L.accent, 0.6, y);
+    this.ring(p.x, p.z, 6, L.edge, 0.85, y);
+    s.burst(p.x, y + 1, p.z, L.accent, 30, 6);
+    s.rise(p.x, y + 0.2, p.z, L.core, 18, 1.2, 4);
+    this.wings(L, 1.3);
+    this.game.emit('tremor', { intensity: 0.35, x: p.x, z: p.z, source: 'skill' });
+  }
+
+  // Wings of fire, flat to the screen, opening from the caster's back. Each is a row of feathers hung
+  // from the arm of the wing, the inner ones pointing down and the outer ones swept out: tongues of the
+  // edge and accent colours, each round a white-hot line.
+  wings(L, life = 1.2) {
+    const p = this.game.player, group = new THREE.Group(), featherMat = glow(L.edge, 0.85), tipMat = glow(L.accent, 0.9), lineMat = additive(L.core, 0.8);
+    const halves = [-1, 1].map((side) => {
+      const half = new THREE.Group();
+      // the arm arches up and out to the wrist; the feathers hang close together under it, nearly straight
+      // down, the outer (longest) ones swept out a little: a wing's outline, not a fan of rays
+      for (let i = 0; i < 7; i++) {
+        const t = i / 6, ax = 0.2 + t * 2.0, ay = 0.15 + 1.15 * Math.sin(t * Math.PI * 0.55), theta = 0.06 + t * 0.42, len = 0.75 + t * 1.05;
+        for (const [m, w, order, share] of [[i % 2 ? tipMat : featherMat, 0.62, 11, 1], [lineMat, 0.07, 12, 0.8]]) {
+          const f = new THREE.Mesh(spikeGeometry, m);
+          f.position.set(ax, ay, 0);
+          f.rotation.z = Math.PI + theta; // points down and out, more so toward the tip
+          f.scale.set(w, len * share, 1);
+          f.renderOrder = order;
+          half.add(f);
+        }
+      }
+      half.userData.side = side;
+      group.add(half);
+      return half;
+    });
+    group.scale.setScalar(0.01);
+    this.scene.add(group);
+    this.play(life, (age) => {
+      const open = easeOutBack(Math.min(1, age / 0.28)), fade = Math.max(0, (age - life * 0.5) / (life * 0.5));
+      group.position.set(p.x, (p.y ?? this.y(p.x, p.z)) + 1.5, p.z);
+      if (this.camera) group.quaternion.copy(this.camera.quaternion);
+      group.scale.set(1, 0.6 + 0.4 * open, 1);
+      for (const half of halves) half.scale.set(half.userData.side * Math.max(0.05, open), 1, 1);
+      featherMat.opacity = 0.85 * (1 - fade);
+      tipMat.opacity = 0.9 * (1 - fade);
+      lineMat.opacity = 0.8 * (1 - fade) * (0.8 + Math.random() * 0.2);
+    }, () => {
+      this.scene.remove(group);
+      for (const m of [featherMat, tipMat, lineMat]) m.dispose();
+    });
+  }
+
+  // Dash: a gust disc where it starts, facing the way it goes, then a streak of wind left along the
+  // way while it lasts, each piece of it thinning away.
+  dashFx(L) {
+    const act = this.game.actives, p = this.game.player, s = this.sparks, mat = glow(L.edge, 0.5), core = additive(L.core, 0.6), segs = [];
+    const at = () => new THREE.Vector3(p.x, (p.y ?? this.y(p.x, p.z)) + 0.95, p.z);
+    let last = at();
+    if (act.dash) {
+      this.ring(p.x, p.z, 1.3, L.edge, 0.3, last.y - 0.12);
+      this.rings[this.rings.length - 1].mesh.rotation.set(Math.PI / 2, Math.atan2(act.dash.dx, act.dash.dz), 0, 'YXZ');
+    }
+    s.burst(p.x, last.y, p.z, L.edge, 12, 2.6);
+    if (act.dash) this.sprite('puff', p.x - act.dash.dx * 0.6, last.y - 0.5, p.z - act.dash.dz * 0.6, { hex: 0xc8bca8, size: 1.1, grow: 2.2, life: 0.6, opacity: 0.6, rise: 0.4, drift: { x: -act.dash.dx * 2, z: -act.dash.dz * 2 } });
+    this.play(0.6, (age) => {
+      if (act.dash) {
+        const now = at();
+        if (now.distanceTo(last) > 0.3) {
+          segs.push({ m: this.sheet(last, now, 1.2, 0.05, mat), c: this.sheet(last, now, 0.25, 0.03, core), born: age });
+          last = now;
+        }
+      }
+      for (const sg of segs) {
+        const k = Math.min(1, (age - sg.born) / 0.32);
+        sg.m.scale.y = Math.max(0.01, 1.2 * (1 - k));
+        sg.c.scale.y = Math.max(0.01, 0.25 * (1 - k));
+      }
+    }, () => this.drop(segs.flatMap((sg) => [sg.m, sg.c]), [mat, core]));
+  }
+
+  // Blink: the light folds in on itself where the caster stood, a thread of light is left along the way
+  // for a blink of an eye, and they come out of a flash with a ring.
+  blinkFx(d, L) {
+    const s = this.sparks, fy = Number.isFinite(d.fy) ? d.fy : this.y(d.fx, d.fz), ty = Number.isFinite(d.y) ? d.y : this.y(d.x, d.z);
+    this.closingRing(d.fx, fy, d.fz, 1.8, L.edge, 0.3);
+    this.flash(d.fx, fy + 1, d.fz, L.edge, 1.4, 0.25);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      s.one('square', d.fx + Math.cos(a) * 1.4, fy + 0.5 + Math.random(), d.fz + Math.sin(a) * 1.4, i % 2 ? L.edge : L.accent, { vx: -Math.cos(a) * 4, vz: -Math.sin(a) * 4, life: 0.3, size: 0.18, spin: 8 });
+    }
+    const a = new THREE.Vector3(d.fx, fy + 1, d.fz), b = new THREE.Vector3(d.x, ty + 1, d.z), len = a.distanceTo(b);
+    if (len > 2.5) {
+      b.lerp(a, 1.5 / len); // it stops short of the caster, out of the camera's way
+      const mat = glow(L.edge, 0.6), core = additive(L.core, 0.85);
+      const thread = this.sheet(a, b, 0.1, 0.1, mat), line = this.sheet(a, b, 0.04, 0.04, core);
+      this.play(0.25, (age) => {
+        const k = age / 0.25;
+        mat.opacity = 0.6 * (1 - k);
+        core.opacity = 0.85 * (1 - k);
+      }, () => this.drop([thread, line], [mat, core]));
+    }
+    this.ring(d.x, d.z, 2, L.edge, 0.4, ty);
+    s.burst(d.x, ty + 1, d.z, L.accent, 14, 2.6);
+  }
+
+  // Spatial Warp: a dark portal closes where the caster stood and a ring of space opens where they come
+  // out, both facing the way they went (the pull where they land is the implosion: see implode).
+  warpFx(d, L) {
+    const fy = Number.isFinite(d.fy) ? d.fy : this.y(d.fx, d.fz), ty = Number.isFinite(d.y) ? d.y : this.y(d.x, d.z);
+    const yaw = Math.atan2(d.x - d.fx, d.z - d.fz);
+    this.portal(d.fx, fy + 1.1, d.fz, yaw, L, false);
+    this.portal(d.x, ty + 1.1, d.z, yaw, L, true);
+  }
+
+  // A portal standing upright at (x, y, z), facing along yaw: a ring of the edge colour round a turning
+  // ring of the accent; one that closes (left behind) also has the dark of space inside it. An opening
+  // one swells and fades round the caster, with nothing inside it to hide them.
+  portal(x, y, z, yaw, L, opening) {
+    const group = new THREE.Group(), rimMat = glow(L.edge, 0.9), spinMat = glow(L.accent, 0.7), mats = [rimMat, spinMat];
+    const rim = new THREE.Mesh(verticalRingGeometry, rimMat), turn = new THREE.Mesh(verticalRingGeometry, spinMat);
+    turn.scale.setScalar(1.25);
+    group.add(rim, turn);
+    let hole = null;
+    if (!opening) {
+      const holeMat = glow(L.dark ?? 0x0a0418, 0.85);
+      hole = new THREE.Mesh(flareDiscGeometry, holeMat);
+      hole.scale.setScalar(0.78);
+      hole.renderOrder = 6;
+      group.add(hole);
+      mats.push(holeMat);
+    }
+    rim.renderOrder = turn.renderOrder = 7;
+    group.position.set(x, y, z);
+    group.rotation.y = yaw;
+    group.scale.setScalar(0.01);
+    this.scene.add(group);
+    const life = 0.6;
+    this.play(life, (age) => {
+      const k = age / life, size = opening ? 1.7 * easeOutBack(Math.min(1, k * 3)) * (1 + k * 0.2) : 1.4 * (1 - k * k);
+      group.scale.setScalar(Math.max(0.01, size));
+      turn.rotation.z = age * 9;
+      rimMat.opacity = 0.9 * (opening ? 1 - k : 1);
+      spinMat.opacity = 0.7 * (opening ? 1 - k : 1);
+      if (hole) hole.material.opacity = 0.85 * (1 - k * 0.5);
+    }, () => {
+      this.scene.remove(group);
+      for (const m of mats) m.dispose();
+    });
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2, r = 1.2;
+      const ox = Math.cos(a) * r * Math.cos(yaw), oz = -Math.cos(a) * r * Math.sin(yaw), oy = Math.sin(a) * r;
+      this.sparks.one('square', x + ox, y + oy, z + oz, i % 2 ? L.edge : L.accent, { vx: (opening ? 1 : -1) * ox * 3, vy: (opening ? 1 : -1) * oy * 3, vz: (opening ? 1 : -1) * oz * 3, life: 0.35, size: 0.2, spin: 8 });
+    }
+  }
+
+  // Volley: a fan of golden streaks leaps from the bow along the arrows' ways as they are loosed.
+  volleyFx(d, L) {
+    const n = atRank(NODE[d.id]?.active?.arrows ?? 5, d.rank ?? 1), y = (Number.isFinite(d.y) ? d.y : this.y(d.x, d.z)) + 1.3;
+    let ux = (d.tx ?? d.x) - d.x, uz = (d.tz ?? d.z) - d.z;
+    if (Math.hypot(ux, uz) < 0.5) [ux, uz] = [d.dx ?? 0, d.dz ?? 1];
+    const base = Math.atan2(uz, ux), mat = glow(L.edge, 0.8), core = additive(L.core, 0.9), parts = [];
+    for (let i = 0; i < n; i++) {
+      const t = base + (i - (n - 1) / 2) * 0.09, dir = new THREE.Vector3(Math.cos(t), 0.05, Math.sin(t));
+      const a = new THREE.Vector3(d.x + dir.x * 0.9, y, d.z + dir.z * 0.9), b = a.clone().addScaledVector(dir, 3.2);
+      parts.push({ o: this.sheet(a, b, 0.08, 0.08, mat), c: this.sheet(a, b, 0.03, 0.03, core), dir });
+    }
+    this.ring(d.x, d.z, 1.3, L.edge, 0.3, y - 1.3);
+    this.sparks.burst(d.x + Math.cos(base), y, d.z + Math.sin(base), L.accent, 10, 3);
+    this.play(0.22, (age, dt) => {
+      const k = age / 0.22;
+      for (const pt of parts) for (const m of [pt.o, pt.c]) m.position.addScaledVector(pt.dir, dt * 16);
+      mat.opacity = 0.8 * (1 - k);
+      core.opacity = 0.9 * (1 - k);
+    }, () => this.drop(parts.flatMap((pt) => [pt.o, pt.c]), [mat, core]));
+  }
+
+  // Hunter's mark: a red sight closes on the creature marked, with a flash; the sight then hangs over it
+  // while the mark lasts (see sight).
+  markFx(d, L) {
+    const e = (this.game.enemies ?? []).filter((m) => m.mark).sort((m, n) => Math.hypot(m.x - d.tx, m.z - d.tz) - Math.hypot(n.x - d.tx, n.z - d.tz))[0];
+    if (!e) return;
+    const y = e.y ?? this.y(e.x, e.z), h = hitBodyOf(e.kind).h;
+    this.closingRing(e.x, y, e.z, Math.max(2.5, h), L.edge, 0.35);
+    this.flash(e.x, y + h * 0.6, e.z, L.edge, 1.4, 0.3);
+    this.sparks.burst(e.x, y + h + 0.5, e.z, L.edge, 12, 2);
+  }
+
+  // A burst round the caster, by skill. Returns false for one drawn elsewhere (Stillness, the Decree).
+  novaFx(d, L) {
+    const p = this.game.player, y = p.y ?? this.y(p.x, p.z), r = d.r || 4;
+    switch (d.look) {
+      case 'whirlwind': this.whirlwind(p.x, y, p.z, r, L); return true;
+      case 'ground_slam': this.groundSlam(p.x, y, p.z, r, L); return true;
+      case 'frost': this.frostNova(p.x, y, p.z, r, L); return true;
+      case 'ss_nova': this.cataclysm(p.x, y, p.z, r, L); return true;
+      case 'astral': this.astralNova(p.x, y, p.z, r, L); return true;
+      case 'hunt': this.huntersWave(p.x, y, p.z, r, L); return true;
+      default: return false;
+    }
+  }
+
+  // Whirlwind: two blade arcs whirl twice round the caster at the waist, steel-white inside the warrior's
+  // red, flinging sparks off along their path; dust is kicked up in a ring.
+  whirlwind(x, y, z, r, L) {
+    const s = this.sparks, start = Math.random() * Math.PI * 2;
+    for (let i = 0; i < 2; i++) this.cut(x, y + 0.9 + i * 0.25, z, { pitch: -Math.PI / 2, tilt: start + i * Math.PI, size: r * 0.9, edge: L.edge, core: L.core, life: 0.45, sweep: Math.PI * 4, delay: i * 0.04 });
+    this.sprite('twirl', x, y + 0.12, z, { face: 'ground', hex: L.accent, size: r * 1.6, grow: 1.3, life: 0.6, opacity: 0.75, spin: -14, order: 5 });
+    this.shockRing(x, y, z, r, L.edge, { life: 0.4, dust: null });
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2, rr = r * 0.85;
+      // flung off along the turn (the arcs turn clockwise seen from above)
+      s.one('square', x + Math.cos(a) * rr, y + 1, z + Math.sin(a) * rr, i % 3 ? L.accent : L.edge, { vx: Math.sin(a) * 7 + Math.cos(a) * 2, vy: 1 + Math.random() * 2, vz: -Math.cos(a) * 7 + Math.sin(a) * 2, life: 0.4, size: 0.18, gravity: 8, spin: 9 });
+    }
+    this.dust(x, y, z, r * 0.7, 10);
+  }
+
+  // Ground slam: the ground cracks out from the caster's feet, glowing in its depths; slabs heave up, a
+  // wall of dust and force spreads to the edge of its reach, rock is flung and the ground shakes.
+  groundSlam(x, y, z, r, L) {
+    this.cracks(x, z, 7, r * 1.05, L.edge, 2.2);
+    this.shockwall(x, y, z, r * 1.1, L.accent, 0.45, 1.1);
+    this.groundFlash(x, y, z, r * 0.6, L.edge, 0.35);
+    this.shockRing(x, y, z, r * 1.2, L.edge, { life: 0.45, dust: 0x9a8a70 });
+    this.ring(x, z, r * 1.3, 0x5a4636, 0.7, y);
+    this.slabs(x, z, r * 0.6, 8, 0x8a8073);
+    this.rubble(x, y, z, 10, 5);
+    this.dust(x, y, z, r * 0.8, 14);
+    this.game.emit('tremor', { intensity: 0.6, x, z, source: 'skill' });
+  }
+
+  // Frost nova: ice spears burst out of the ground in a front racing from the caster to the edge of its
+  // reach, frost spreading over the ground behind it; snow is flung out, then the spears shatter.
+  frostNova(x, y, z, r, L) {
+    const s = this.sparks, ice = glow(0xd8f6ff, 0.9), deep = glow(L.accent, 0.6), frostMat = glow(0xe6f8ff, 0.3);
+    const floor = this.mesh(discGeometry, frostMat), spikes = [];
+    floor.position.set(x, y + 0.06, z);
+    floor.scale.setScalar(0.1);
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, d = r * (0.25 + 0.75 * Math.sqrt(Math.random())), sx = x + Math.cos(a) * d, sz = z + Math.sin(a) * d;
+      if (this.blocksView(sx, sz)) continue;
+      const base = this.y(sx, sz), m = this.mesh(shardGeometry, i % 3 ? ice : deep);
+      m.position.set(sx, base - 0.1, sz);
+      m.quaternion.setFromAxisAngle(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), -(0.25 + Math.random() * 0.35)); // leaning outward
+      m.scale.set(0.22 + Math.random() * 0.2, 0.01, 0.22 + Math.random() * 0.2);
+      spikes.push({ m, d, h: (0.6 + Math.random() * 1.2) * (1.2 - (0.5 * d) / r), t0: -1, x: sx, z: sz, base });
+    }
+    this.ring(x, z, r, L.edge, 0.5, y);
+    this.ring(x, z, r * 0.6, L.core, 0.35, y);
+    for (let i = 0; i < 30; i++) {
+      const a = (i / 30) * Math.PI * 2;
+      s.one(i % 2 ? 'square' : 'swirl', x + Math.cos(a) * 0.6, y + 0.4, z + Math.sin(a) * 0.6, i % 3 ? 0xffffff : L.edge, { vx: Math.cos(a) * r * 2.2, vy: 0.8 + Math.random(), vz: Math.sin(a) * r * 2.2, life: 0.45, size: 0.25, spin: 6 });
+    }
+    const RUN = 0.28, SHATTER = 1.0;
+    let shattered = false;
+    this.play(1.7, (age) => {
+      const front = (age / RUN) * r, melt = age > SHATTER ? Math.min(1, (age - SHATTER) / 0.4) : 0;
+      floor.scale.setScalar(Math.max(0.1, Math.min(r, front)));
+      frostMat.opacity = 0.3 * Math.min(1, Math.max(0, (1.7 - age) / 0.6));
+      for (const sp of spikes) {
+        if (front < sp.d) continue;
+        if (sp.t0 < 0) sp.t0 = age;
+        sp.m.scale.y = Math.max(0.01, sp.h * easeOutBack(Math.min(1, (age - sp.t0) / 0.14)) * (1 - melt));
+      }
+      if (age > SHATTER && !shattered) {
+        shattered = true;
+        for (const sp of spikes) if (Math.random() < 0.5) s.burst(sp.x, sp.base + sp.h * 0.6, sp.z, 0xe6f8ff, 3, 2.4);
+      }
+      ice.opacity = 0.9 * (1 - melt);
+      deep.opacity = 0.6 * (1 - melt);
+    }, () => this.drop([floor, ...spikes.map((sp) => sp.m)], [ice, deep, frostMat]));
+  }
+
+  // Cataclysmic nova: the ground flashes white-hot under the caster and a wall of fire races out to the
+  // edge of its reach, a darker one behind it; fire spits up along the front, the ground cracks, rock is
+  // thrown and the ground shakes hard.
+  cataclysm(x, y, z, r, L) {
+    const s = this.sparks;
+    this.groundFlash(x, y, z, r * 0.5, L.core, 0.4);
+    this.shockwall(x, y, z, r, L.edge, 0.55, 3);
+    this.play(0.12, () => {}, () => this.shockwall(x, y, z, r * 0.92, L.accent, 0.6, 1.8));
+    this.ring(x, z, r, L.edge, 0.55, y);
+    this.ring(x, z, r * 1.15, L.accent, 0.8, y);
+    this.ring(x, z, r * 0.45, L.core, 0.4, y);
+    this.cracks(x, z, 9, r * 0.55, L.edge, 2.6);
+    this.shockRing(x, y, z, r * 1.1, L.edge, { life: 0.55, dust: 0x4a3a32 });
+    for (let i = 0; i < 7; i++) {
+      const a = Math.random() * Math.PI * 2, d = r * (0.45 + Math.random() * 0.45), bx = x + Math.cos(a) * d, bz = z + Math.sin(a) * d;
+      if (this.blocksView(bx, bz)) continue;
+      const size = 2.2 + Math.random() * 1.6;
+      this.sprite('explosion', bx, this.y(bx, bz) + size * 0.4, bz, { size, grow: 1.4, life: 0.65, opacity: 1, fade: 0.5, delay: 0.55 * (d / r) * 0.8, order: 8 });
+    }
+    this.rubble(x, y, z, 14, 8, 0x4a3a2e, 0x6a1a04, 1.8);
+    this.play(0.55, (age, dt) => {
+      const reach = r * (1 - (1 - age / 0.55) ** 3);
+      for (let n = Math.ceil(dt * 120); n > 0; n--) {
+        const a = Math.random() * Math.PI * 2;
+        s.one(Math.random() < 0.6 ? 'swirl' : 'square', x + Math.cos(a) * reach, y + 0.3, z + Math.sin(a) * reach, Math.random() < 0.5 ? L.edge : L.accent, { vx: Math.cos(a) * 4, vy: 3 + Math.random() * 4, vz: Math.sin(a) * 4, life: 0.5, size: 0.35 + Math.random() * 0.3, gravity: 4, spin: 6 });
+      }
+    });
+    s.rise(x, y + 0.2, z, L.accent, 16, 1.4, 4);
+    this.game.emit('tremor', { intensity: 0.9, x, z, source: 'skill' });
+  }
+
+  // Astral nova: a star flares over the caster and starlight spreads to the edge of its reach, a pale
+  // wall of it over the ground with blue and violet rings, stars flung along its front and sparkles
+  // rising across the whole of it.
+  astralNova(x, y, z, r, L) {
+    const s = this.sparks;
+    this.starFlare(x, y + 4.5, z, L.edge, 0.9, 0.8);
+    this.shockwall(x, y, z, r, L.edge, 0.6, 2.2);
+    this.groundFlash(x, y, z, r * 0.4, L.edge, 0.4);
+    this.ring(x, z, r, L.edge, 0.6, y);
+    this.ring(x, z, r * 0.75, L.accent, 0.5, y);
+    this.ring(x, z, r * 0.4, L.core, 0.4, y);
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2, d = r * (0.2 + 0.8 * Math.sqrt(Math.random())), sx = x + Math.cos(a) * d, sz = z + Math.sin(a) * d;
+      if (this.blocksView(sx, sz)) continue;
+      this.sprite('sparkle', sx, y + 0.6 + Math.random() * 2.5, sz, { hex: i % 3 ? L.edge : L.accent, size: 1 + Math.random() * 0.8, grow: 0.4, life: 0.7, opacity: 1, delay: 0.5 * (d / r), rise: 0.8, order: 11 });
+    }
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      s.one('square', x + Math.cos(a), y + 0.8, z + Math.sin(a), i % 3 ? 0xffffff : i % 2 ? L.edge : L.accent, { vx: Math.cos(a) * r * 2, vy: 0.6 + Math.random(), vz: Math.sin(a) * r * 2, life: 0.55, size: 0.22, spin: 8 });
+    }
+    this.play(1.2, (age, dt) => {
+      if (age > 0.9) return;
+      for (let n = Math.ceil(dt * 40); n > 0; n--) {
+        const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r * Math.min(1, age / 0.5);
+        s.one('swirl', x + Math.cos(a) * d, y + 0.3, z + Math.sin(a) * d, Math.random() < 0.5 ? 0xffffff : L.edge, { vy: 2.2 + Math.random() * 1.5, life: 0.7, size: 0.28, spin: 5 });
+      }
+    });
+    this.game.emit('tremor', { intensity: 0.45, x, z, source: 'skill' });
+  }
+
+  // Hunter's momentum: one amber sweep round the caster at the waist, and a wall of force thrown out to the
+  // edge of its reach, kicking up dust.
+  huntersWave(x, y, z, r, L) {
+    this.cut(x, y + 1, z, { pitch: -Math.PI / 2, tilt: Math.random() * Math.PI * 2, size: r * 0.8, edge: L.edge, core: L.core, life: 0.32, sweep: Math.PI * 2 });
+    this.shockwall(x, y, z, r * 1.1, L.edge, 0.4, 1.2);
+    this.shockRing(x, y, z, r * 1.1, L.edge, { life: 0.4 });
+    this.ring(x, z, r * 1.25, L.accent, 0.6, y);
+    this.sparks.burst(x, y + 1, z, L.edge, 16, r);
+    this.dust(x, y, z, r * 0.8, 12);
+    this.game.emit('tremor', { intensity: 0.25, x, z, source: 'skill' });
+  }
+
+  // A blow on the creature in front (Titan breaker, Heaven cleave), where it lands.
+  strikeFx(d) {
+    const L = artOf(d), s = this.sparks, gy = Number.isFinite(d.ty) ? d.ty : this.y(d.tx, d.tz), h = d.h ?? 1.6;
+    const chest = gy + Math.min(3.5, h * 0.55), size = Math.max(1.8, Math.min(5, h * 0.85)), yaw = Math.atan2(d.dx ?? 0, d.dz ?? 1);
+    if (d.look === 's_slash') {
+      // Heaven cleave: a shaft of gold light falls on it, one great crescent cleaves down through it, and
+      // a star flares where it was cut
+      this.beam(d.tx, gy, d.tz, 0.9 + size * 0.15, 30, L.edge, 0.55, L.core);
+      this.cut(d.tx, chest, d.tz, { yaw, tilt: 2.1, size: size * 1.5, edge: L.edge, core: L.core, life: 0.32, sweep: -2.2, delay: 0.06, through: true });
+      this.play(0.1, () => {}, () => this.starFlare(d.tx, chest, d.tz, L.edge, 0.55 + size * 0.1, 0.5));
+      this.shockRing(d.tx, gy, d.tz, size * 1.4, L.edge, { life: 0.5, dust: null });
+      this.ring(d.tx, d.tz, size * 2, L.accent, 0.7, gy);
+      s.burst(d.tx, chest, d.tz, L.edge, 26, 5);
+      s.burst(d.tx, chest, d.tz, L.core, 12, 4);
+    } else {
+      // Titan breaker: a heavy crescent hammers down through it, the ground breaks under it and is thrown up
+      this.cut(d.tx, chest, d.tz, { yaw, tilt: 2.3, size: size * 1.2, edge: L.edge, core: L.core, life: 0.22, sweep: -1.8, through: true });
+      this.groundFlash(d.tx, gy, d.tz, size, L.edge, 0.3);
+      this.cracks(d.tx, d.tz, 6, size * 1.6, L.accent, 2);
+      this.rubble(d.tx, gy, d.tz, 9, 5);
+      this.shockRing(d.tx, gy, d.tz, size * 1.5, L.edge, { life: 0.4, dust: 0x9a8a70 });
+      this.ring(d.tx, d.tz, size * 1.7, 0x5a4636, 0.6, gy);
+      s.burst(d.tx, chest, d.tz, L.accent, 24, 5);
+      this.dust(d.tx, gy, d.tz, size * 0.8, 10);
+    }
+    if (d.great) this.ring(d.tx, d.tz, size * 2.4, 0xffd24a, 0.8, gy);
+    this.game.emit('tremor', { intensity: d.look === 's_slash' ? 0.55 : 0.7, x: d.tx, z: d.tz, source: 'skill' });
+  }
+
+  // Flash Step: the path it took, a white-hot thread in crimson gone almost at once. It stops short of
+  // where the caster now stands, so it does not run across the view behind them.
+  flashStepLine(d, L) {
+    if (d.length < 3) return;
+    const ex = d.x + d.dx * d.length, ez = d.z + d.dz * d.length;
+    const a = new THREE.Vector3(d.x, this.y(d.x, d.z) + 1.1, d.z), b = new THREE.Vector3(ex - d.dx * 2.2, this.y(ex, ez) + 1.1, ez - d.dz * 2.2);
+    const mat = glow(L.edge, 0.75), core = additive(L.core, 0.95), outer = this.sheet(a, b, 0.5, 0.1, mat), line = this.sheet(a, b, 0.1, 0.06, core);
+    line.renderOrder = 7;
+    for (let k = 0, n = Math.ceil(a.distanceTo(b) / 1.6); k <= n; k++) {
+      const q = a.clone().lerp(b, k / Math.max(1, n));
+      this.sparks.one('square', q.x, q.y, q.z, k % 2 ? L.edge : L.core, { vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 2, life: 0.4, size: 0.18, spin: 6 });
+    }
+    this.play(0.32, (age) => {
+      const k = age / 0.32;
+      mat.opacity = 0.75 * (1 - k);
+      core.opacity = 0.95 * (1 - k) ** 2;
+      outer.scale.y = Math.max(0.01, 0.5 * (1 - k));
+    }, () => this.drop([outer, line], [mat, core]));
+  }
+
+  // Flash Step lands: three quick crescent cuts whirl round where the caster now stands, one after another,
+  // with crimson rings and sparks.
+  flashStepCuts(d, L) {
+    const y = this.y(d.x, d.z), r = d.r ?? 4, base = Math.random() * Math.PI * 2;
+    for (let i = 0; i < 3; i++) this.cut(d.x, y + 0.9 + i * 0.3, d.z, { pitch: -Math.PI / 2 + (Math.random() - 0.5) * 0.7, yaw: Math.random() * Math.PI * 2, tilt: base + i * 2.1, size: r * 0.62, edge: L.edge, core: L.core, life: 0.22, sweep: 2.6, delay: i * 0.06 });
+    this.ring(d.x, d.z, r, L.edge, 0.4, y);
+    this.ring(d.x, d.z, r * 0.6, L.accent, 0.3, y);
+    this.sparks.burst(d.x, y + 1, d.z, L.edge, 18, r);
+    this.sparks.burst(d.x, y + 1, d.z, L.core, 8, r * 0.8);
+  }
+
+  // World-Cleaver: a great golden crescent flies the length of the line, standing over the ground like an
+  // arch, and a sheet of gold light opens behind it and fades, leaving a scar on the ground; sparks spray
+  // along it and the end of it bursts.
+  cleaveWave(d, L) {
+    const s = this.sparks, len = d.length, width = d.width ?? 3.6, from = Math.min(1.4, len * 0.2);
+    const ax = d.x + d.dx * from, az = d.z + d.dz * from, bx = d.x + d.dx * len, bz = d.z + d.dz * len;
+    const ga = new THREE.Vector3(ax, this.y(ax, az), az), gb = new THREE.Vector3(bx, this.y(bx, bz), bz);
+    const a = ga.clone().setY(ga.y + 1), b = gb.clone().setY(gb.y + 1), path = a.distanceTo(b);
+    const rimMat = glow(L.edge, 0.5), coreMat = additive(L.core, 0.9), scarMat = markOf(L.dark ?? 0x2a1a04, 0.75);
+    const rim = this.sheet(a, b, 1.8, 0.12, rimMat), core = this.sheet(a, b, 0.14, 0.08, coreMat);
+    core.renderOrder = 7;
+    const scar = this.sheet(ga.clone().setY(ga.y + 0.06), gb.clone().setY(gb.y + 0.06), 0.02, Math.max(0.6, width * 0.25), scarMat);
+    const fly = new THREE.Group(), flyEdge = glow(L.edge, 0.95), flyCore = additive(L.core, 0.9);
+    const outer = new THREE.Mesh(crescentGeometry, flyEdge), inner = new THREE.Mesh(crescentGeometry, flyCore);
+    inner.scale.setScalar(0.86);
+    inner.position.z = 0.05;
+    outer.renderOrder = 11;
+    inner.renderOrder = 12;
+    fly.add(outer, inner);
+    fly.position.copy(ga);
+    fly.lookAt(gb);
+    fly.rotateZ(Math.PI / 2 + 0.25); // an arch over the line, leaning a little
+    fly.scale.setScalar(width * 0.75);
+    this.scene.add(fly);
+    const travel = 0.34, life = travel + 1.0;
+    let landed = false;
+    this.play(life, (age, dt) => {
+      const k = Math.min(1, age / travel), at = 1 - (1 - k) ** 2;
+      fly.position.copy(ga).lerp(gb, at);
+      const blink = age < travel ? 1 : Math.max(0, 1 - (age - travel) / 0.15), fade = age < travel ? 1 : Math.max(0, 1 - (age - travel) / 0.6);
+      flyEdge.opacity = 0.95 * blink;
+      flyCore.opacity = 0.9 * blink;
+      const reveal = Math.max(0.02, at);
+      for (const m of [rim, core]) {
+        m.position.copy(a).lerp(b, reveal / 2);
+        m.scale.z = Math.max(0.01, path * reveal);
+      }
+      rim.scale.y = 1.8 * (1 + (1 - fade) * 0.5);
+      rimMat.opacity = 0.5 * fade;
+      coreMat.opacity = 0.9 * fade;
+      scarMat.opacity = 0.75 * Math.min(1, (life - age) / 0.5);
+      if (k < 1 && Math.random() < dt * 60) s.one('square', fly.position.x, fly.position.y + Math.random() * 2, fly.position.z, Math.random() < 0.6 ? L.edge : L.core, { vx: (Math.random() - 0.5) * 4, vy: 2 + Math.random() * 2, vz: (Math.random() - 0.5) * 4, life: 0.5, size: 0.2, gravity: 6, spin: 8 });
+      if (k >= 1 && !landed) {
+        landed = true;
+        this.ring(gb.x, gb.z, width, L.edge, 0.45, gb.y);
+        this.ring(gb.x, gb.z, width * 1.5, L.accent, 0.7, gb.y);
+        s.burst(gb.x, gb.y + 1, gb.z, L.edge, 22, 5);
+        this.game.emit('tremor', { intensity: 0.45, x: gb.x, z: gb.z, source: 'skill' });
+      }
+    }, () => {
+      this.scene.remove(fly);
+      this.drop([rim, core, scar], [rimMat, coreMat, scarMat, flyEdge, flyCore]);
+    });
+  }
+
+  // Starfall: a star streaks down out of the sky onto the creature it strikes and bursts there.
+  fallingStar(d, L) {
+    const s = this.sparks, gy = Number.isFinite(d.y) ? d.y : this.y(d.x, d.z), to = new THREE.Vector3(d.x, gy + Math.min(2.5, (d.h ?? 1.6) * 0.6), d.z);
+    const from = to.clone().add(new THREE.Vector3(6, 22, 2.5)), dir = to.clone().sub(from).normalize();
+    const headMat = additive(0xffffff, 1), haloMat = glow(L.edge, 0.85), tailMat = glow(L.edge, 0.6), tailCore = additive(L.core, 0.85);
+    const head = this.mesh(puffGeometry, headMat), halo = this.mesh(puffGeometry, haloMat);
+    head.scale.setScalar(0.28);
+    halo.scale.setScalar(0.55);
+    head.renderOrder = 8;
+    const tip = from.clone().addScaledVector(dir, 0.2), tail = this.sheet(from, tip, 0.3, 0.3, tailMat), tailIn = this.sheet(from, tip, 0.1, 0.1, tailCore);
+    const FALL = 0.18, q = new THREE.Vector3(), back = new THREE.Vector3();
+    let landed = false;
+    this.play(FALL + 0.25, (age) => {
+      const k = Math.min(1, age / FALL);
+      q.copy(from).lerp(to, k);
+      head.position.copy(q);
+      halo.position.copy(q);
+      back.copy(q).addScaledVector(dir, -Math.min(6, 22 * k + 0.5));
+      this.stretch(tail, back, q);
+      this.stretch(tailIn, back, q);
+      if (k >= 1 && !landed) {
+        landed = true;
+        head.visible = halo.visible = false;
+        this.starFlare(to.x, to.y, to.z, L.edge, 0.45, 0.4);
+        this.shockRing(d.x, gy, d.z, 2.2, L.edge, { life: 0.35, dust: null });
+        for (let i = 0; i < 4; i++) this.sprite('sparkle', to.x + (Math.random() - 0.5) * 2, to.y + Math.random() * 1.5, to.z + (Math.random() - 0.5) * 2, { hex: i % 2 ? L.edge : L.accent, size: 0.9, grow: 0.3, life: 0.5, opacity: 1, rise: 1.2, delay: i * 0.05, order: 11 });
+        s.burst(to.x, to.y, to.z, L.edge, 12, 3.4);
+        s.burst(to.x, to.y, to.z, L.accent, 6, 2.6);
+      }
+      const fade = landed ? Math.max(0, 1 - (age - FALL) / 0.25) : 1;
+      tailMat.opacity = 0.6 * fade;
+      tailCore.opacity = 0.85 * fade;
+    }, () => this.drop([head, halo, tail, tailIn], [headMat, haloMat, tailMat, tailCore]));
+  }
+
+  // Celestial judgment: a shaft of crimson light comes down on the one it strikes, white-hot inside, and
+  // gold and crimson rings burst at its feet.
+  judgmentStrike(d, L) {
+    const gy = Number.isFinite(d.y) ? d.y : this.y(d.x, d.z), chest = gy + Math.min(2.5, (d.h ?? 1.6) * 0.6);
+    this.beam(d.x, gy, d.z, 0.9, 28, L.edge, 0.45, L.core);
+    this.groundFlash(d.x, gy, d.z, 1.6, L.accent, 0.3);
+    this.shockRing(d.x, gy, d.z, 2.6, L.accent, { life: 0.4, dust: 0x8a6a6a });
+    this.ring(d.x, d.z, 1.3, L.edge, 0.3, gy);
+    this.sparks.burst(d.x, chest, d.z, L.accent, 10, 3);
+    this.sparks.burst(d.x, chest, d.z, L.edge, 8, 2.4);
+  }
+
+  // A pull lands (Spatial Warp's arrival, Cosmic Rift, Gravity Crush): rings close on the centre, matter
+  // streams inward, and it collapses in a flash with a small ring thrown back out; a dark well is left on
+  // the ground a moment. Gravity Crush also presses down from above, cracking the ground.
+  implode(d, L) {
+    const s = this.sparks, y = this.y(d.x, d.z), r = d.r ?? 4;
+    [1.25, 1, 0.75].forEach((k, i) => this.closingRing(d.x, y, d.z, r * k, i === 1 ? L.accent : L.edge, 0.28 + i * 0.05));
+    this.sprite('twirl', d.x, y + 0.15, d.z, { face: 'ground', hex: L.edge, size: r * 2.6, grow: 0.15, life: 0.4, opacity: 0.8, fade: 0.6, spin: 10, order: 5 });
+    for (let i = 0; i < 28; i++) {
+      const a = Math.random() * Math.PI * 2, rr = r * (0.8 + Math.random() * 0.5), h = 0.3 + Math.random() * 1.6;
+      s.one(i % 3 ? 'square' : 'swirl', d.x + Math.cos(a) * rr, y + h, d.z + Math.sin(a) * rr, i % 2 ? L.edge : L.accent, { vx: -Math.cos(a) * rr * 3.4, vy: (1 - h) * 2, vz: -Math.sin(a) * rr * 3.4, life: 0.28, size: 0.22, spin: 9 });
+    }
+    const wellMat = markOf(L.dark ?? 0x0a0418, 0), well = this.mesh(discGeometry, wellMat);
+    well.position.set(d.x, y + 0.05, d.z);
+    well.scale.setScalar(r * 0.75);
+    this.play(1.3, (age) => {
+      wellMat.opacity = 0.65 * Math.min(1, age / 0.25) * Math.min(1, (1.3 - age) / 0.5);
+    }, () => this.drop([well], [wellMat]));
+    this.play(0.28, () => {}, () => {
+      this.flash(d.x, y + 1, d.z, L.edge, Math.max(1.6, r * 0.5), 0.3);
+      this.ring(d.x, d.z, r * 0.55, L.core, 0.35, y);
+      s.burst(d.x, y + 1, d.z, L.core, 12, 3);
+    });
+    if (d.look !== 'crush') return;
+    const pressMat = glow(L.edge, 0.4), press = this.mesh(pillarGeometry, pressMat);
+    press.position.set(d.x, y, d.z);
+    press.scale.set(r * 0.8, 7, r * 0.8);
+    this.play(0.5, (age) => {
+      const k = Math.min(1, age / 0.2);
+      press.scale.set(r * 0.8, 7 * (1 - k) + 0.3, r * 0.8);
+      pressMat.opacity = 0.4 * (1 - Math.max(0, (age - 0.2) / 0.3));
+    }, () => this.drop([press], [pressMat]));
+    this.cracks(d.x, d.z, 6, r * 0.8, L.edge, 1.8);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.random(), sx = d.x + Math.cos(a) * r * 0.4, sz = d.z + Math.sin(a) * r * 0.4;
+      if (!this.blocksView(sx, sz)) this.sprite('darksmoke', sx, y + 0.8, sz, { hex: L.accent, size: 2 + Math.random(), grow: 1.6, life: 1.1, opacity: 0.85, rise: 0.6, delay: 0.25 + i * 0.04, order: 7 });
+    }
+    this.rubble(d.x, y, d.z, 8, 3, 0x4a3a5a, 0x1a0a3a, 1.2);
+    this.game.emit('tremor', { intensity: 0.5, x: d.x, z: d.z, source: 'skill' });
+  }
+
+  // A buff or ward goes up, by skill. Returns true (a buff with no look of its own gets the general rise
+  // of motes and a ring in its aura's colour).
+  buffFx(d, L) {
+    const p = this.game.player, s = this.sparks, y = p.y ?? this.y(p.x, p.z), x = p.x, z = p.z;
+    switch (d.id) {
+      case 'wind_walk':
+        // a gust winds up round the caster and rings of wind lift off their feet
+        this.risingRings([L.edge, L.core], 1.1, 1.6, 0.5);
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * Math.PI * 2;
+          s.one('swirl', x + Math.cos(a) * 0.9, y + 0.1 + (i % 4) * 0.25, z + Math.sin(a) * 0.9, i % 3 ? L.edge : L.core, { vx: -Math.sin(a) * 4, vy: 1.6 + Math.random(), vz: Math.cos(a) * 4, life: 0.6, size: 0.3, spin: 10 });
+        }
+        this.ring(x, z, 2.4, L.accent, 0.45, y);
+        break;
+      case 'iron_skin': this.ironPlates(L); break;
+      case 'unbreakable': this.shellCloses(L); break;
+      case 'expose_weakness':
+        // violet sights close on the caster's eyes, and a glint there (the weak points show while it lasts)
+        this.closingRing(x, y + 1.5, z, 2.4, L.edge, 0.32);
+        this.closingRing(x, y + 1.5, z, 1.6, L.accent, 0.26);
+        this.play(0.3, () => {}, () => this.flash(p.x, (p.y ?? y) + 1.7, p.z, L.edge, 1.0, 0.25));
+        s.rise(x, y + 0.2, z, L.edge, 12, 0.8, 2.4);
+        break;
+      case 'slayers_oath':
+        // crimson flame climbs the caster in a tight column, and rings of it spread
+        this.beam(x, y, z, 0.85, 3.6, L.edge, 0.7, L.core, 0.35);
+        for (let i = 0; i < 30; i++) {
+          const a = Math.random() * Math.PI * 2, r = 0.4 + Math.random() * 0.4;
+          s.one(i % 3 ? 'swirl' : 'square', x + Math.cos(a) * r, y + Math.random() * 0.6, z + Math.sin(a) * r, i % 4 ? L.edge : L.accent, { vx: -Math.sin(a) * 1.2, vy: 3 + Math.random() * 2.5, vz: Math.cos(a) * 1.2, life: 0.7, size: 0.32, spin: 7 });
+        }
+        this.ring(x, z, 2.8, L.edge, 0.55, y);
+        this.ring(x, z, 1.6, L.accent, 0.4, y);
+        break;
+      case 'avatar':
+      case 'ex_form':
+        this.ascend(L);
+        s.rise(x, y + 0.1, z, L.edge, 18, 1.1, 2.6);
+        break;
+      case 'observation_haki':
+        // ripples of foresight spread at chest height (and again while it lasts: see updateArts)
+        for (let i = 0; i < 3; i++) this.play(i * 0.16, () => {}, () => this.ring(p.x, p.z, 7 + i, i === 1 ? L.core : L.edge, 0.7, (p.y ?? y) + 1.1));
+        this.flash(x, y + 1.7, z, L.edge, 0.9, 0.3);
+        s.rise(x, y + 0.2, z, L.edge, 10, 0.7, 2);
+        break;
+      case 'armament_haki': this.armament(L); break;
+      case 'quest_hearthfire_aura':
+        // a ring of warm fire spreads slowly over the ground, the ground glows and embers rise
+        this.groundFlash(x, y, z, 2.6, L.edge, 0.8);
+        this.ring(x, z, 3.4, L.edge, 0.9, y);
+        this.ring(x, z, 2.2, L.accent, 0.7, y);
+        s.rise(x, y + 0.1, z, L.edge, 18, 1.0, 2.6);
+        s.rise(x, y + 0.1, z, L.core, 8, 0.6, 2.0);
+        break;
+      case 'quest_arcane_overdrive':
+        // a circle of runes spins open under the caster (a small one keeps turning while it lasts) and
+        // arcane light shoots up round them
+        this.runeBurst(x, y, z, L);
+        for (let i = 0; i < 20; i++) {
+          const a = Math.random() * Math.PI * 2, r = 0.5 + Math.random() * 1.6;
+          s.one('swirl', x + Math.cos(a) * r, y + 0.2, z + Math.sin(a) * r, i % 3 ? L.edge : L.accent, { vy: 4 + Math.random() * 3, life: 0.6, size: 0.3, spin: 6 });
+        }
+        break;
+      case 'quest_vanguard_warcry':
+        // the shout goes out as rings of force thrown forward from the caster's head, the ground rings
+        // red and gold, and dust is kicked up
+        this.shout(x, y + 1.6, z, d.dx ?? 0, d.dz ?? 1, L);
+        this.ring(x, z, 4, L.edge, 0.5, y);
+        this.ring(x, z, 6, L.accent, 0.7, y);
+        this.dust(x, y, z, 1.2, 10);
+        this.game.emit('tremor', { intensity: 0.3, x, z, source: 'skill' });
+        break;
+      case 'bulwark': this.wardRises(L); break;
+      default: {
+        const hex = AURAS[d.id] ?? L.edge;
+        s.rise(x, y + 0.1, z, hex, 18, 1.1, 2.6);
+        this.ring(x, z, 1.6, hex, 0.5, y);
+      }
+    }
+    return true;
+  }
+
+  // Iron skin: steel plates fly in from round the caster and lock onto their body, with a white glint
+  // and a spray of metal sparks as they close.
+  ironPlates(L) {
+    const p = this.game.player, s = this.sparks, steel = stoneOf(L.edge), plates = [];
+    for (let i = 0; i < 12; i++) {
+      const m = this.mesh(cubeGeometry, steel);
+      m.scale.set(0.34, 0.28, 0.08);
+      m.userData = { a: (i / 12) * Math.PI * 2 + Math.random() * 0.3, h: 0.3 + Math.random() * 1.4, r0: 2.2 + Math.random() * 0.6 };
+      plates.push(m);
+    }
+    let shut = false;
+    this.play(0.55, (age) => {
+      const k = Math.min(1, age / 0.22), y = p.y ?? this.y(p.x, p.z);
+      for (const m of plates) {
+        const { a, h, r0 } = m.userData, r = r0 + (0.42 - r0) * k * k;
+        m.position.set(p.x + Math.cos(a) * r, y + h, p.z + Math.sin(a) * r);
+        m.lookAt(p.x, y + h, p.z);
+      }
+      if (k >= 1 && !shut) {
+        shut = true;
+        this.flash(p.x, y + 1.1, p.z, L.core, 1.6, 0.22);
+        s.burst(p.x, y + 1, p.z, L.core, 14, 3);
+        s.burst(p.x, y + 1, p.z, L.accent, 8, 2.4);
+      }
+      steel.opacity = age > 0.3 ? Math.max(0, 1 - (age - 0.3) / 0.25) : 1;
+    }, () => this.drop(plates, [steel]));
+    this.ring(p.x, p.z, 1.8, L.edge, 0.4, p.y ?? this.y(p.x, p.z));
+  }
+
+  // Unbreakable: a shell of gold light comes down round the caster and closes on them, its facets
+  // flashing; a white ring and sparks as it shuts. It stays while the skill lasts (see shellOf).
+  shellCloses(L) {
+    const p = this.game.player, mat = additive(L.edge, 0.3), lat = glow(L.accent, 0.5), shell = this.mesh(puffGeometry, mat), cage = this.mesh(latticeGeometry, lat);
+    lat.wireframe = true;
+    this.play(0.45, (age) => {
+      const k = Math.min(1, age / 0.22), sc = 2.6 - 1.1 * (1 - (1 - k) ** 2), y = (p.y ?? this.y(p.x, p.z)) + 1;
+      shell.position.set(p.x, y, p.z);
+      cage.position.set(p.x, y, p.z);
+      shell.scale.setScalar(sc);
+      cage.scale.setScalar(sc * 1.02);
+      cage.rotation.y = age * 2;
+      const fade = age < 0.22 ? 1 : Math.max(0, 1 - (age - 0.22) / 0.23);
+      mat.opacity = 0.3 * fade;
+      lat.opacity = 0.5 * fade;
+    }, () => this.drop([shell, cage], [mat, lat]));
+    this.play(0.22, () => {}, () => {
+      const y = p.y ?? this.y(p.x, p.z);
+      this.flash(p.x, y + 1, p.z, L.edge, 2.2, 0.25);
+      this.ring(p.x, p.z, 3, L.edge, 0.5, y);
+      this.sparks.burst(p.x, y + 1, p.z, L.edge, 16, 3);
+    });
+  }
+
+  // Bulwark: the ward swells out round the caster, its facets flashing, and settles into the sphere that
+  // holds while it lasts (struck, it brightens; spent, it shatters: see wardSoak).
+  wardRises(L) {
+    const p = this.game.player, mat = glow(L.edge, 0.35), cageMat = glow(L.core, 0.6), ball = this.mesh(puffGeometry, mat), cage = this.mesh(latticeGeometry, cageMat);
+    cageMat.wireframe = true;
+    this.play(0.6, (age) => {
+      const k = Math.min(1, age / 0.3), sc = 1.3 * Math.max(0.05, easeOutBack(k)), y = (p.y ?? this.y(p.x, p.z)) + 1;
+      ball.position.set(p.x, y, p.z);
+      cage.position.set(p.x, y, p.z);
+      ball.scale.setScalar(sc);
+      cage.scale.setScalar(sc * 1.02);
+      cage.rotation.y = age;
+      mat.opacity = 0.35 * (1 - age / 0.6);
+      cageMat.opacity = 0.6 * (1 - age / 0.6);
+    }, () => this.drop([ball, cage], [mat, cageMat]));
+    const y = p.y ?? this.y(p.x, p.z);
+    this.ring(p.x, p.z, 2.2, L.edge, 0.5, y);
+    this.sparks.rise(p.x, y + 0.1, p.z, L.edge, 14, 1.0, 2.4);
+  }
+
+  // The ward is struck: it brightens a moment; spent, it shatters into shards of light.
+  wardSoak(d) {
+    const p = this.game.player, y = (p.y ?? this.y(p.x, p.z)) + 1, L = ARTS.bulwark;
+    this.wardPulse = 1;
+    this.sprite('halo_ring', p.x, y, p.z, { hex: L.edge, size: 1.6, grow: 1.8, life: 0.35, opacity: 0.8, order: 10 });
+    if (!d.broke) return void this.sparks.burst(p.x, y, p.z, L.edge, 6, 2.2);
+    const mat = glow(L.edge, 0.85), shards = Array.from({ length: 14 }, () => {
+      const m = this.mesh(cubeGeometry, mat), a = Math.random() * Math.PI * 2, up = Math.random() * 2 - 0.6;
+      m.scale.set(0.12, 0.3, 0.05);
+      m.position.set(p.x + Math.cos(a) * 1.3, y + up * 0.6, p.z + Math.sin(a) * 1.3);
+      return { m, vx: Math.cos(a) * 5, vy: up * 3 + 1, vz: Math.sin(a) * 5, spin: (Math.random() - 0.5) * 14 };
+    });
+    this.ring(p.x, p.z, 2.4, L.edge, 0.45, y - 1);
+    this.flash(p.x, y, p.z, L.edge, 2, 0.25);
+    this.play(0.7, (age, dt) => {
+      for (const c of shards) {
+        c.vy -= 9 * dt;
+        c.m.position.x += c.vx * dt;
+        c.m.position.y += c.vy * dt;
+        c.m.position.z += c.vz * dt;
+        c.m.rotation.x += c.spin * dt;
+        c.m.rotation.y += c.spin * dt;
+      }
+      mat.opacity = 0.85 * (1 - age / 0.7);
+    }, () => this.drop(shards.map((c) => c.m), [mat]));
+  }
+
+  // Armament Haki: black hardening climbs the body in a tight spiral, a dark sheen closes onto it, and
+  // crimson-violet sparks of Haki crackle round the arms.
+  armament(L) {
+    const p = this.game.player, s = this.sparks, y = p.y ?? this.y(p.x, p.z), sheenMat = glow(L.dark, 0.5), sheen = this.mesh(puffGeometry, sheenMat);
+    this.play(0.3, (age) => {
+      const k = age / 0.3;
+      sheen.position.set(p.x, (p.y ?? y) + 1, p.z);
+      sheen.scale.set(1.6 - k, 1.9 - k, 1.6 - k);
+      sheenMat.opacity = 0.5 * (1 - k);
+    }, () => this.drop([sheen], [sheenMat]));
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 6;
+      s.one('square', p.x + Math.cos(a) * 0.45, y + (i / 34) * 1.9, p.z + Math.sin(a) * 0.45, i % 5 ? L.dark : L.edge, { vx: -Math.sin(a) * 0.8, vy: 0.6, vz: Math.cos(a) * 0.8, life: 0.5 + (i / 34) * 0.3, size: 0.2, spin: 6 });
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = Math.random() * Math.PI * 2, from = new THREE.Vector3(p.x + Math.cos(a) * 0.45, y + 0.8 + Math.random() * 0.9, p.z + Math.sin(a) * 0.45);
+      this.zap(from, from.clone().add(new THREE.Vector3(Math.cos(a) * 1.1, Math.random() - 0.3, Math.sin(a) * 1.1)), L.edge, L.core, { thick: 0.09, life: 0.12 + Math.random() * 0.15, segs: 5 });
+    }
+    this.ring(p.x, p.z, 2.2, L.edge, 0.5, y);
+  }
+
+  // Arcane overdrive's circle of runes, spinning open under the caster and fading.
+  runeBurst(x, y, z, L) {
+    const c = this.runeCircle(L);
+    c.group.position.set(x, y + 0.1, z);
+    this.scene.add(c.group);
+    this.play(1.0, (age) => {
+      const k = age / 1.0;
+      c.group.scale.setScalar(0.4 + 2.4 * (1 - (1 - Math.min(1, age / 0.3)) ** 3));
+      c.group.rotation.y = age * 3;
+      c.inner.rotation.y = -age * 6;
+      c.mats[0].opacity = 0.7 * (1 - k);
+      c.mats[1].opacity = 0.6 * (1 - k);
+    }, () => {
+      this.scene.remove(c.group);
+      for (const m of c.mats) m.dispose();
+    });
+  }
+
+  // A warcry: rings of force thrown forward from (x, y, z) along (dx, dz), growing as they go.
+  shout(x, y, z, dx, dz, L) {
+    const yaw = Math.atan2(dx, dz), mats = [], rings = [];
+    for (let i = 0; i < 3; i++) {
+      const mat = glow(i === 1 ? L.accent : L.edge, 0.8), m = this.mesh(verticalRingGeometry, mat);
+      m.rotation.y = yaw;
+      m.visible = false;
+      mats.push(mat);
+      rings.push(m);
+    }
+    this.play(0.6, (age) => {
+      rings.forEach((m, i) => {
+        const k = Math.min(1, Math.max(0, (age - i * 0.1) / 0.4)), ahead = 0.8 + k * 5;
+        m.visible = age >= i * 0.1 && k < 1;
+        m.position.set(x + dx * ahead, y, z + dz * ahead);
+        m.scale.setScalar(0.5 + k * 2.4);
+        mats[i].opacity = 0.8 * (1 - k);
+      });
+    }, () => this.drop(rings, mats));
+  }
+
+  // ---- what some skills keep showing while they last, read from the game every frame ----
+
+  updateArts(dt, clock) {
+    const g = this.game, act = g.actives, p = g.player, s = this.sparks, py = p.y ?? this.y(p.x, p.z);
+    const on = (id) => act.buffs.some((b) => b.id === id);
+    // Hunter's mark: a red sight over each creature marked
+    this.keepEach(this.sights, (g.enemies ?? []).filter((e) => e.mark && e.hp > 0), (e) => this.sight(e), dt, clock);
+    // Expose weakness: the weak points of the nearest creatures glint violet
+    if ((this.weakClock = (this.weakClock ?? 0) - dt) <= 0) {
+      this.weakClock = 0.3;
+      this.weakList = on('expose_weakness') ? (g.enemies ?? []).filter((e) => e.hp > 0 && Math.hypot(e.x - p.x, e.z - p.z) < 24)
+        .sort((m, n) => Math.hypot(m.x - p.x, m.z - p.z) - Math.hypot(n.x - p.x, n.z - p.z)).slice(0, 6) : [];
+    }
+    this.keepEach(this.weak, this.weakList ?? [], (e) => this.weakPoint(e), dt, clock);
+    // Unbreakable, Sovereign form: a shell of light round the caster
+    const shell = on('unbreakable') ? 'unbreakable' : on('ex_form') ? 'ex_form' : null;
+    this.keepOne('shell', shell, () => this.shellOf(ARTS[shell]), dt, clock);
+    // Arcane overdrive: a small circle of runes turning under the feet
+    this.keepOne('runes', on('quest_arcane_overdrive') ? 'runes' : null, () => this.runesUnderfoot(), dt, clock);
+    // Hearthfire aura: the ground glows warm under the caster and embers rise
+    this.keepOne('hearth', on('quest_hearthfire_aura') ? 'hearth' : null, () => this.hearthGlow(), dt, clock);
+    // Observation Haki: a ripple of foresight now and then
+    if (on('observation_haki') && (this.rippleClock = (this.rippleClock ?? 0) - dt) <= 0) {
+      this.rippleClock = 1.6;
+      this.ring(p.x, p.z, 6, ARTS.haki_obs.edge, 0.9, py + 1.1);
+    }
+    // Armament Haki: sparks of Haki crackle round the body
+    if (on('armament_haki') && Math.random() < dt * 3) {
+      const L = ARTS.armament_haki, a = Math.random() * Math.PI * 2, from = new THREE.Vector3(p.x + Math.cos(a) * 0.45, py + 0.7 + Math.random(), p.z + Math.sin(a) * 0.45);
+      this.zap(from, from.clone().add(new THREE.Vector3(Math.cos(a) * 0.7, Math.random() * 0.6 - 0.3, Math.sin(a) * 0.7)), L.edge, L.core, { thick: 0.07, life: 0.1 + Math.random() * 0.1, segs: 4 });
+    }
+    // Iron skin: glints off the steel
+    if (on('iron_skin') && Math.random() < dt * 5) s.one('square', p.x + (Math.random() - 0.5) * 0.8, py + 0.3 + Math.random() * 1.5, p.z + (Math.random() - 0.5) * 0.8, 0xffffff, { vy: 0.3, life: 0.25, size: 0.16, spin: 10 });
+    // Wind walk: wind streams off the feet while the caster moves
+    if (on('wind_walk') && Number.isFinite(this.lastX)) {
+      const mx = p.x - this.lastX, mz = p.z - this.lastZ, moved = Math.hypot(mx, mz);
+      if (moved > dt * 2 && Math.random() < dt * 30) {
+        s.one('swirl', p.x + (Math.random() - 0.5) * 0.6, py + 0.15 + Math.random() * 0.4, p.z + (Math.random() - 0.5) * 0.6, Math.random() < 0.7 ? ARTS.wind_walk.edge : 0xffffff, { vx: (-mx / moved) * 4, vy: 0.4, vz: (-mz / moved) * 4, life: 0.4, size: 0.3, spin: 8 });
+      }
+    }
+    this.lastX = p.x;
+    this.lastZ = p.z;
+  }
+
+  // Keep one thing in the world while `which` is set: built by make() as { group, mats, tick(dt, clock) },
+  // built again when `which` changes, and thrown away when it is null.
+  keepOne(key, which, make, dt, clock) {
+    let o = this.kept[key];
+    if (o && o.which !== which) {
+      this.unkeep(o);
+      o = this.kept[key] = null;
+    }
+    if (!which) return;
+    if (!o) {
+      o = this.kept[key] = make();
+      o.which = which;
+      this.scene.add(o.group);
+    }
+    o.tick(dt, clock);
+  }
+
+  // Keep one thing for each of `list` in `map` (a creature's sight, its weak point), dropping the rest.
+  keepEach(map, list, make, dt, clock) {
+    if (!list.length && !map.size) return;
+    const live = new Set(list);
+    for (const [k, o] of map) if (!live.has(k)) {
+      this.unkeep(o);
+      map.delete(k);
+    }
+    for (const k of list) {
+      let o = map.get(k);
+      if (!o) {
+        map.set(k, (o = make(k)));
+        this.scene.add(o.group);
+      }
+      o.tick(dt, clock);
+    }
+  }
+
+  unkeep(o) {
+    this.scene.remove(o.group);
+    for (const m of o.mats) m.dispose();
+  }
+
+  // The red sight over a marked creature: a tilted ring and a gem pointing down at it, fading as the mark runs out.
+  sight(e) {
+    const L = ARTS.hunters_mark, group = new THREE.Group(), ringMat = glow(L.edge, 0.85), gemMat = glow(L.edge, 0.95), coreMat = additive(L.core, 0.9);
+    const ring = new THREE.Mesh(ringGeometry, ringMat), gem = new THREE.Mesh(diamondGeometry, gemMat), core = new THREE.Mesh(diamondGeometry, coreMat);
+    gem.position.y = core.position.y = 0.65;
+    core.scale.setScalar(0.5);
+    ring.renderOrder = 7;
+    gem.renderOrder = 8;
+    core.renderOrder = 9;
+    group.add(ring, gem, core);
+    const body = hitBodyOf(e.kind);
+    group.scale.setScalar(Math.max(1, body.h * 0.22));
+    return { group, mats: [ringMat, gemMat, coreMat], tick: (dt, clock) => {
+      group.position.set(e.x, (e.y ?? this.y(e.x, e.z)) + body.h + 0.4 + Math.sin(clock * 3) * 0.12, e.z);
+      ring.scale.setScalar(0.62 + Math.sin(clock * 5) * 0.06);
+      ring.rotation.set(0.35 * Math.sin(clock * 1.3), 0, 0.35 * Math.cos(clock * 1.3));
+      gem.rotation.y = core.rotation.y = -clock * 3;
+      const fade = Math.min(1, (e.mark?.t ?? 0) / 0.6);
+      ringMat.opacity = 0.85 * fade;
+      gemMat.opacity = 0.95 * fade;
+      coreMat.opacity = 0.9 * fade;
+    } };
+  }
+
+  // A creature's weak point, laid bare by Expose weakness: a violet gem glinting on the side of it that
+  // faces the caster.
+  weakPoint(e) {
+    const L = ARTS.expose_weakness, group = new THREE.Group(), gemMat = glow(L.edge, 0.9), coreMat = additive(L.core, 0.9);
+    const gem = new THREE.Mesh(diamondGeometry, gemMat), core = new THREE.Mesh(diamondGeometry, coreMat);
+    core.scale.setScalar(0.5);
+    gem.renderOrder = 8;
+    core.renderOrder = 9;
+    group.add(gem, core);
+    const body = hitBodyOf(e.kind), p = this.game.player, size = Math.max(0.8, body.h * 0.18);
+    return { group, mats: [gemMat, coreMat], tick: (dt, clock) => {
+      const ox = p.x - e.x, oz = p.z - e.z, d = Math.hypot(ox, oz) || 1, out = body.r * 0.85;
+      group.position.set(e.x + (ox / d) * out, (e.y ?? this.y(e.x, e.z)) + body.h * 0.55, e.z + (oz / d) * out);
+      group.rotation.y = clock * 2;
+      group.scale.setScalar(size * (0.75 + 0.25 * Math.sin(clock * 7 + e.x)));
+      if (Math.random() < dt * 3) this.sparks.one('square', group.position.x, group.position.y, group.position.z, L.edge, { vy: 0.6, life: 0.4, size: 0.14, spin: 6 });
+    } };
+  }
+
+  // The shell round an untouchable caster: a faint sphere of the skill's light inside a slowly turning
+  // cage of facets.
+  shellOf(L) {
+    const p = this.game.player, group = new THREE.Group(), skinMat = glow(L.edge, 0.1), cageMat = glow(L.edge, 0.28);
+    cageMat.wireframe = true;
+    const skin = new THREE.Mesh(puffGeometry, skinMat), cage = new THREE.Mesh(latticeGeometry, cageMat);
+    skin.renderOrder = cage.renderOrder = 6;
+    group.add(skin, cage);
+    return { group, mats: [skinMat, cageMat], tick: (dt, clock) => {
+      const grow = 1 + (this.game.actives.buffMod?.('grow') ?? 0) * 0.35;
+      group.position.set(p.x, (p.y ?? this.y(p.x, p.z)) + grow, p.z);
+      group.scale.setScalar(1.5 * grow * (1 + Math.sin(clock * 4) * 0.03));
+      cage.rotation.set(clock * 0.2, clock * 0.5, 0);
+      cageMat.opacity = 0.22 + 0.08 * Math.sin(clock * 6);
+    } };
+  }
+
+  // Arcane overdrive while it lasts: a small circle of runes turning under the caster's feet, motes rising off it.
+  runesUnderfoot() {
+    const L = ARTS.quest_arcane_overdrive, p = this.game.player, c = this.runeCircle(L);
+    return { group: c.group, mats: c.mats, tick: (dt, clock) => {
+      const y = p.y ?? this.y(p.x, p.z);
+      c.group.position.set(p.x, y + 0.1, p.z);
+      c.group.scale.setScalar(1.5);
+      c.group.rotation.y = clock * 0.9;
+      c.inner.rotation.y = -clock * 2.2;
+      c.mats[0].opacity = 0.55 + 0.15 * Math.sin(clock * 4);
+      if (Math.random() < dt * 6) {
+        const a = Math.random() * Math.PI * 2;
+        this.sparks.one('swirl', p.x + Math.cos(a) * 1.2, y + 0.15, p.z + Math.sin(a) * 1.2, Math.random() < 0.6 ? L.edge : L.accent, { vy: 2.4, life: 0.7, size: 0.22, spin: 4 });
+      }
+    } };
+  }
+
+  // Hearthfire aura while it lasts: the ground glows warm under the caster, flickering, and embers rise.
+  hearthGlow() {
+    const L = ARTS.quest_hearthfire_aura, p = this.game.player, group = new THREE.Group(), mat = glow(L.edge, 0.16), disc = new THREE.Mesh(discGeometry, mat);
+    group.add(disc);
+    return { group, mats: [mat], tick: (dt, clock) => {
+      const y = p.y ?? this.y(p.x, p.z);
+      group.position.set(p.x, y + 0.07, p.z);
+      disc.scale.setScalar(2.2 + Math.sin(clock * 3) * 0.15);
+      mat.opacity = 0.15 + 0.05 * Math.sin(clock * 9) * Math.sin(clock * 5.3);
+      if (Math.random() < dt * 12) {
+        const a = Math.random() * Math.PI * 2, r = 0.3 + Math.random() * 1.2;
+        this.sparks.one('swirl', p.x + Math.cos(a) * r, y + 0.1, p.z + Math.sin(a) * r, Math.random() < 0.6 ? L.edge : L.accent, { vy: 1.4 + Math.random(), life: 0.9, size: 0.18, spin: 3 });
+      }
+    } };
+  }
+
   event(type, d) {
     const g = this.game, p = g.player, s = this.sparks;
     if (type === 'quake') {
@@ -1406,30 +2932,24 @@ export class SkillFx {
       return;
     }
     if (type === 'skill') {
+      if (this.castFx(d)) return; // a skill with a look of its own
+      // anything else that bursts round the caster (Stillness, the Decree, ...): a ring, and sparks thrown out
+      if (d.kind !== 'burst') return;
       const palette = d.look === 'haki' ? hakiPalette(d.rank, d.ex) : null;
       const hex = palette?.primary ?? colourOf(d.look, d.id), y = (p.y ?? this.y(p.x, p.z));
-      if (d.kind === 'burst') {
-        this.ring(p.x, p.z, d.r, hex, 0.5, y);
-        if (d.look === 'haki') {
-          this.ring(p.x, p.z, d.r * 0.65, palette.core, 0.4, y);
-          this.ring(p.x, p.z, d.r * 1.1, palette.accent, 0.35, y);
-        }
-        for (let i = 0; i < 26; i++) {
-          const a = (i / 26) * Math.PI * 2;
-          s.one(i % 2 ? 'swirl' : 'square', p.x + Math.cos(a) * 0.6, y + 0.5, p.z + Math.sin(a) * 0.6, hex, { vx: Math.cos(a) * d.r * 2.4, vy: 1.2, vz: Math.sin(a) * d.r * 2.4, life: 0.45, size: 0.3, spin: 6 });
-        }
-      } else if (d.kind === 'heal' || d.kind === 'phoenix') s.rise(p.x, y + 0.1, p.z, hex, 24, 0.9, 3);
-      else if (d.kind === 'buff' || d.kind === 'ward') {
-        s.rise(p.x, y + 0.1, p.z, AURAS[d.id] ?? hex, 18, 1.1, 2.6);
-        this.ring(p.x, p.z, 1.6, AURAS[d.id] ?? hex, 0.5, y);
-        if (d.id === 'ex_form') this.ascend();
-      } else if (d.kind === 'dash' || d.kind === 'blink') s.burst(p.x, y + 0.8, p.z, hex, 14, 2.6);
-      else if (d.kind === 'mark') s.burst(d.tx, this.y(d.tx, d.tz) + 1.5, d.tz, 0xff5a3a, 12, 1.8);
-      else if (d.kind === 'strike') {
-        const tx = p.x + (d.tx - p.x) * 0.25, tz = p.z + (d.tz - p.z) * 0.25;
-        s.burst(tx, y + 1, tz, hex ?? 0xffe08a, 26, 5);
-        this.ring(tx, tz, 2.2, hex ?? 0xffe08a, 0.35, y);
+      this.ring(p.x, p.z, d.r, hex, 0.5, y);
+      if (d.look === 'haki') {
+        this.ring(p.x, p.z, d.r * 0.65, palette.core, 0.4, y);
+        this.ring(p.x, p.z, d.r * 1.1, palette.accent, 0.35, y);
       }
+      for (let i = 0; i < 26; i++) {
+        const a = (i / 26) * Math.PI * 2;
+        s.one(i % 2 ? 'swirl' : 'square', p.x + Math.cos(a) * 0.6, y + 0.5, p.z + Math.sin(a) * 0.6, hex, { vx: Math.cos(a) * d.r * 2.4, vy: 1.2, vz: Math.sin(a) * d.r * 2.4, life: 0.45, size: 0.3, spin: 6 });
+      }
+    } else if (type === 'skillstrike') {
+      return void this.strikeFx(d);
+    } else if (type === 'wardsoak') {
+      return void this.wardSoak(d);
     } else if (type === 'herodescentleap') {
       // Hero Descent Part 1 (Leap): shatters launch earth with golden-crimson shockwave rings & stone chunks
       const y = d.y ?? this.y(d.x, d.z), r = d.radius ?? 3.4;
@@ -1504,27 +3024,26 @@ export class SkillFx {
       return void this.bladeArtFx(d);
     } else if (type === 'skillline') {
       if (!d.look || d.look === 'quake') this.fissure(d);
+      else if (d.look === 'flash_step') this.flashStepLine(d, ARTS.flash_step);
+      else if (d.look === 's_slash') this.cleaveWave(d, ARTS.s_slash);
       else this.slashWave(d);
     }
     else if (type === 'skillcone') this.breath(d);
     else if (type === 'lightning') {
-      const arcHex = d.look === 'stars' ? 0xfff2a8 : d.look === 'space' ? 0xd946ef : d.look === 'decree' ? 0xf6c8ff : LOOKS.lightning;
+      // a jagged bolt between each pair of points, a thinner fork flickering beside it, and sparks where it
+      // strikes; a bolt from the sky (a storm's) is thicker and flashes where it lands
+      const C = BOLTS[d.look] ?? BOLTS.lightning, sky = d.look === 'thunder';
       const pts = d.path.map((q, i) => new THREE.Vector3(q.x, Number.isFinite(q.y) ? q.y : this.y(q.x, q.z) + (i ? 1 : 1.4), q.z));
-      // a jagged line between each pair of points
-      const jag = [];
       for (let i = 0; i < pts.length - 1; i++) {
-        for (let k = 0; k < 4; k++) {
-          const t = k / 4, v = pts[i].clone().lerp(pts[i + 1], t);
-          if (k) v.add(new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.6));
-          jag.push(v);
-        }
+        this.zap(pts[i], pts[i + 1], C.bolt, C.core, { thick: sky ? 0.42 : 0.28, spread: sky ? 2.2 : null, life: 0.3, segs: sky ? 10 : 7 });
+        this.zap(pts[i], pts[i + 1], C.bolt, C.core, { thick: 0.12, life: 0.18, segs: 6 });
       }
-      jag.push(pts[pts.length - 1]);
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(jag), new THREE.LineBasicMaterial({ color: arcHex, transparent: true, fog: false }));
-      line.renderOrder = 6;
-      this.scene.add(line);
-      this.flashes.push({ line, life: 0.34 });
-      for (const q of pts.slice(1)) s.burst(q.x, q.y, q.z, arcHex, 8, 2.6);
+      for (const q of pts.slice(1)) {
+        s.burst(q.x, q.y, q.z, C.bolt, 8, 2.6);
+        this.sprite('spark', q.x, q.y, q.z, { hex: C.bolt, size: sky ? 3.2 : 2.2, grow: 1.2, life: 0.22, opacity: 1, turn: Math.random() * 6, order: 9 });
+      }
+      const end = pts[pts.length - 1];
+      if (sky && end) this.flash(end.x, end.y + 0.4, end.z, C.bolt, 2, 0.2);
     } else if (type === 'dodge') s.burst(p.x, (p.y ?? 0) + 1, p.z, 0xffffff, 6, 1.6);
     else if (type === 'hit' && data_crit(d)) s.burst(d.at.x, d.at.y, d.at.z, 0xffd24a, 10, 3.2);
   }
@@ -1533,7 +3052,9 @@ export class SkillFx {
     const g = this.game, act = g.actives, p = g.player;
     this.sparks.update(dt);
     this.updateBladeCharge(dt, clock);
+    this.updateArts(dt, clock);
     for (const f of [...this.fx]) {
+      if (!this.fx.includes(f)) continue; // ended early this frame, to make room for one an ending effect began
       f.age += dt;
       if (f.age < f.life) f.update(f.age, dt);
       else {
@@ -1552,20 +3073,14 @@ export class SkillFx {
         this.rings.splice(this.rings.indexOf(r), 1);
       }
     }
-    for (const f of [...this.flashes]) {
-      f.life -= dt;
-      f.line.material.opacity = Math.max(0, f.life / 0.3) * (0.6 + Math.random() * 0.4);
-      if (f.life <= 0) {
-        this.scene.remove(f.line);
-        f.line.geometry.dispose();
-        f.line.material.dispose();
-        this.flashes.splice(this.flashes.indexOf(f), 1);
-      }
-    }
     for (const z of [...this.zaps]) {
       z.life -= dt;
       if (z.life <= 0) this.dropZap(z);
       else for (const p of z.parts) p.visible = Math.random() > 0.12;
+    }
+    for (const pf of [...this.puffs]) {
+      if (pf.age + dt >= pf.life) this.dropPuff(pf);
+      else this.stepPuff(pf, dt);
     }
     // bolts in flight (archetype-specific 3D projectiles oriented along full 3D velocity)
     for (const [shot, entry] of this.bolts) if (!act.shots.includes(shot)) {
@@ -1595,6 +3110,12 @@ export class SkillFx {
           sp.rotation.z += dt * (i % 2 ? -9 : 9);
           sp.rotation.y += dt * (i % 2 ? 6 : -6);
         }
+      }
+      if (shot.id === 'piercing_shot' && (entry.wake = (entry.wake ?? 0) - dt) <= 0) {
+        // a wake of rings round the line it flies, one after another
+        entry.wake = 0.05;
+        this.ring(shot.x, shot.z, 0.8, ARTS.arrow.edge, 0.25, shot.y - 0.12);
+        this.rings[this.rings.length - 1].mesh.quaternion.setFromUnitVectors(UP, BOLT_DIR);
       }
       if (shot.look === 'blackhole') {
         const col = Math.random() < 0.45 ? 0xfff6d6 : Math.random() < 0.7 ? 0xffc94a : 0xd93870;
@@ -1693,11 +3214,56 @@ export class SkillFx {
         m.frost.position.set(zone.x, y + 0.07, zone.z);
         m.frost.scale.setScalar(zone.r * Math.min(1, (m.age = (m.age ?? 0) + dt) * 2));
       }
-      if (zone.look === 'arrows' && Math.random() < 0.8) {
-        const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
-        this.sparks.one('square', zone.x + Math.cos(a) * r, y + 5, zone.z + Math.sin(a) * r, hex, { vy: -18, life: 0.28, size: 0.12 });
+      if (m.arrows) {
+        // each arrow falls from high over the circle, sticks where it lands a moment, and comes again
+        for (const ar of m.arrows) {
+          ar.t += dt;
+          if (ar.t > ar.end) {
+            const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * zone.r, ax = zone.x + Math.cos(a) * r, az = zone.z + Math.sin(a) * r;
+            ar.to.set(ax, this.y(ax, az) + 0.3, az);
+            ar.from.copy(ar.to).add(ARROW_DROP);
+            ar.t = -Math.random() * 0.35;
+            ar.end = ARROW_FALL + 0.5;
+            ar.landed = false;
+          }
+          ar.mesh.visible = ar.t >= 0;
+          if (ar.t < 0) continue;
+          ar.mesh.position.copy(ar.from).lerp(ar.to, Math.min(1, ar.t / ARROW_FALL));
+          if (ar.t >= ARROW_FALL && !ar.landed) {
+            ar.landed = true;
+            this.sparks.one('square', ar.to.x, ar.to.y, ar.to.z, 0xb8a890, { vx: (Math.random() - 0.5) * 2, vy: 1.6, vz: (Math.random() - 0.5) * 2, life: 0.3, size: 0.16, gravity: 8 });
+          }
+        }
       }
-      if (zone.look === 'stars' && Math.random() < 0.6) {
+      if (m.pulls) {
+        // Gravity Crush gathering: the well darkens and spreads, rings close on its middle, matter is drawn in
+        m.age = (m.age ?? 0) + dt;
+        m.well.position.set(zone.x, y + 0.05, zone.z);
+        m.well.scale.setScalar(Math.max(0.1, zone.r * Math.min(1, m.age / 0.35)));
+        m.well.material.opacity = 0.55 * Math.min(1, m.age / 0.2);
+        m.pulls.forEach((ring, i) => {
+          const k = (m.age * 2.8 + i / 3) % 1;
+          ring.position.set(zone.x, y + 0.14, zone.z);
+          ring.scale.setScalar(Math.max(0.1, zone.r * (1.2 - k)));
+          ring.material.opacity = 0.75 * Math.sin(k * Math.PI);
+        });
+        for (let n = Math.ceil(dt * 50); n > 0; n--) {
+          const a = Math.random() * Math.PI * 2, r = zone.r * (0.9 + Math.random() * 0.4);
+          this.sparks.one('square', zone.x + Math.cos(a) * r, y + 0.3 + Math.random(), zone.z + Math.sin(a) * r, Math.random() < 0.5 ? ARTS.crush.edge : ARTS.crush.accent, { vx: -Math.cos(a) * r * 2.6, vy: -0.6, vz: -Math.sin(a) * r * 2.6, life: 0.35, size: 0.18, spin: 8 });
+        }
+      }
+      if (m.rune) {
+        // Celestial judgment's circle turns on the ground, its ring in the sky over it
+        m.rune.group.position.set(zone.x, y + 0.13, zone.z);
+        m.rune.group.scale.setScalar(zone.r);
+        m.rune.group.rotation.y = clock * 0.6;
+        m.rune.inner.rotation.y = -clock * 1.4;
+        m.rune.mats[0].opacity = 0.55 + 0.2 * Math.sin(clock * 5);
+        m.halo.position.set(zone.x, y + 14, zone.z);
+        m.halo.scale.setScalar(zone.r * 0.7);
+        m.halo.material.opacity = 0.35 + 0.15 * Math.sin(clock * 3);
+      }
+      if (zone.look === 'stars' && Math.random() < 0.3) {
         const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
         this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 9, zone.z + Math.sin(a) * r, hex, { vy: -22, life: 0.4, size: 0.45, spin: 8 });
       }
@@ -1776,7 +3342,7 @@ export class SkillFx {
           });
         }
       }
-      if (zone.look === 'sss_judgment' && Math.random() < 0.65) {
+      if (zone.look === 'sss_judgment' && Math.random() < 0.3) {
         const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
         this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 12, zone.z + Math.sin(a) * r, 0xff3a6a, { vy: -24, life: 0.4, size: 0.5, spin: 10 });
       }
@@ -1835,7 +3401,9 @@ export class SkillFx {
       }
     }
     this.auraWard.visible = !!act.ward;
-    if (act.ward) this.auraWard.position.set(p.x, py + 1, p.z), this.auraWard.scale.setScalar(1.3);
+    if (act.ward) this.auraWard.position.set(p.x, py + 1, p.z), this.auraWard.scale.setScalar(1.3 * (1 + this.wardPulse * 0.08));
+    this.auraWard.material.opacity = 0.16 + 0.4 * this.wardPulse;
+    this.wardPulse = Math.max(0, this.wardPulse - dt * 3);
     if (act.dash) this.sparks.one('square', p.x, py + 0.75, p.z, 0xdff6ff, { vy: 0.25, life: 0.18, size: 0.12 });
   }
 }

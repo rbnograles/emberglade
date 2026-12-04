@@ -137,6 +137,7 @@ export class Actives {
     const at = Number.isFinite(aim.x) ? { x: aim.x, y: aim.y, z: aim.z } : { x: p.x + dx * 6, z: p.z + dz * 6 };
     // a bow skill's ranged bonus joins the damage pool (see damageBonus in game.js), not multiplies it
     const power = g.skillPower * (a.ranged ? (1 + g.damageBonus('ranged')) / (1 + g.damageBonus()) : 1);
+    const fx = p.x, fy = p.y, fz = p.z; // where the caster stood, for a skill that moves them (Blink, the warps)
     const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r });
     if (ok === false) {
       if (person) person.aimed = wasAimed ?? 0;
@@ -144,7 +145,7 @@ export class Actives {
     }
     p.mana = Math.max(0, (p.mana ?? 0) - this.manaCost(id));
     this.cool[id] = this.cooldownOf(id);
-    g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, z: p.z, tx: at.x, tz: at.z, r: v('radius') ?? 0, rank: r, ex: a.haki && g.progress.hasGuildRank('EX') });
+    g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, y: p.y, z: p.z, fx, fy, fz, dx, dz, tx: at.x, tz: at.z, r: v('radius') ?? 0, rank: r, ex: a.haki && g.progress.hasGuildRank('EX') });
     g.emit('progress');
     return true;
   }
@@ -596,6 +597,8 @@ export class Actives {
     }
     const great = best.enemy && isGreat(ENEMY_KINDS[best.enemy.kind].tier) ? a.great ?? 1 : 1;
     this.hit(best, power * v('power') * great, { kx: dx, kz: dz, shove: 8, stun: 0.6 });
+    // the blow lands on what was struck, not on the cursor: the view needs where it stood and how tall it is
+    this.game.emit('skillstrike', { id, look: a.look ?? id, x: p.x, y: p.y, z: p.z, tx: best.x, ty: best.y, tz: best.z, h: best.h ?? 1.6, dx, dz, great: great > 1 });
     this.game.damageNonPlayerStructures?.(p.x + dx * 2, p.z + dz * 2, 2.2, Math.max(2, power * (v('power') ?? 1) * 0.1));
     return true;
   }
@@ -940,6 +943,7 @@ export class Actives {
     const taken = Math.min(this.ward.left, amount);
     this.ward.left -= taken;
     if (this.ward.left <= 0.01) this.ward = null;
+    this.game.emit('wardsoak', { taken, broke: !this.ward }); // the ward ripples where it is struck, and shatters when spent
     return amount - taken;
   }
 
@@ -1170,7 +1174,8 @@ export class Actives {
       const kz = pull ? (z - b.z) / d : (b.z - z) / d;
       this.hit(b, power, { kx, kz, shove: pull ? Math.min(7, d * 1.4) : shove, stun, slow, fear, burn, great, edge: edge ?? (look === 'frost' || look === 'blizzard' ? 'frost' : null) });
     }
-    this.game.emit('skillburst', { x, z, r, look });
+    // pull: it drags what it strikes in, so the view draws it collapsing inward rather than blowing out
+    this.game.emit('skillburst', pull ? { x, z, r, look, pull } : { x, z, r, look });
   }
 
   tickZones(dt) {
@@ -1235,7 +1240,8 @@ export class Actives {
             g.emit('skillburst', { x: tx, z: tz, r: 1.6, look: 'thunder' });
           } else if (b) {
             this.hit(b, zn.power, { stun: zn.stun || 0.2, burn: zn.burn, great: zn.great });
-            g.emit('skillburst', { x: b.x, z: b.z, r: 1, look: zn.look });
+            // strike: one blow from the sky onto one body (a star, a judgment), seen coming down onto it
+            g.emit('skillburst', { x: b.x, z: b.z, r: 1, look: zn.look, strike: true, y: b.y, h: b.h ?? 1.6 });
           }
         } else if (zn.subRadius > 0) {
           // most meteors come down on a creature inside the circle; the rest anywhere in it

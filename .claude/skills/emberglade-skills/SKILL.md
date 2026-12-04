@@ -84,6 +84,14 @@ A big skill is a short sequence of **phases**, each with its own timer, held in 
 - `zap(a, b, hex, coreHex, { thick, spread, life, segs })` makes a jagged, flickering lightning bolt.
   Its materials are shared per colour and it lives in `this.zaps`. It does not use `play()`, so dozens
   of bolts never push longer effects (such as the finale) out of the effects cap (`FX_MAX`).
+- `sprite(name, x, y, z, { hex, size, grow, life, opacity, face, turn, spin, rise, drift, follow, fade, add, order, delay })`
+  draws a soft textured sprite: smoke, fire, glows, rings and runes, which flat boxes can't. Textures
+  are CC0 Kenney pictures in `assets/kenney_fx/` (credit in its `License.txt`), named in
+  `render/fx-sprites.js`; `explosion`, `puff` and `darksmoke` are animated sheets. They are white
+  shapes, tinted by `hex` with normal blending, so colour holds in daylight (`add: true` only for
+  white). `face`: `'camera'`, `'ground'`, or a yaw. Sprites live in `this.puffs`, outside `FX_MAX`.
+  `shockRing(x, y, z, r, hex, { dust })` is the soft ground ring and dust of a heavy landing.
+  New picture: convert it to white-on-transparent, add it to `URLS` (and `SHEETS` if animated).
 
 What the user has signed off on, and what was rejected:
 
@@ -114,6 +122,14 @@ What the user has signed off on, and what was rejected:
 
 ## 5. Wiring
 
+- **Camera move**: big skills move the follow camera, as Hero Descent has its own view.
+  `render/skillcam.js` holds the moves (`MOVES`: `wide`, `sky`, `well`, `orbit`, `punch`, and the
+  sword art phases `bladePose`, `bladeCharge`, `bladeDash`, `bladeCut`), and maps skills to them in
+  `SKILL_MOVES`. A move is a list of beats, `[time, pose]`. A pose is `dist`, `pitch`, `yaw`, `fov`,
+  `focus` (toward the skill's point). Main.js lays it over the player's own view, slides it along rock
+  (`cameraSpot`), and skips it with reduce motion, in caves, and during Hero Descent. Every move ends
+  at `REST`. Keep the hero off the strike (turn a little, over the shoulder), and keep the camera out of
+  the skill's own columns and domes (EX Form's orbit is wider than the follow camera for this).
 - **Aim preview**: add a `case` to `skillShape` in `skillaim.js` (`strip`, `line`, `target`, `self`,
   `cone`, `bolt`). For an air charge, draw a target ring at the aimed point in `updateSkillGuide`
   (main.js), tinted with the skill's colour.

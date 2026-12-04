@@ -1,0 +1,10 @@
+Effect sprites in this folder (src/render/fx-sprites.js) come from two packs by Kenney Vleugels (www.kenney.nl),
+released under Creative Commons Zero (CC0): http://creativecommons.org/publicdomain/zero/1.0/
+
+- Particle Pack (https://kenney.nl/assets/particle-pack): glow, ring, halo_ring, smoke, smoke_ring,
+  debris, flame, flame_jet, spark, streak, crescent, twirl, rune, sparkle. Turned from white-on-black
+  into white with the brightness as alpha, at 256 px, so a material colour tints them.
+- Smoke Particles (https://kenney.nl/assets/smoke-particles): explosion_sheet (3x3), puff_sheet (5x5)
+  and darksmoke_sheet (5x5), each sequence packed into one sheet.
+
+Credit is not required by the licence; it is given here with thanks.

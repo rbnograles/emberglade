@@ -4,12 +4,17 @@
 // stall in the middle of a fight. These are compiled at load and never thrown away.
 import * as THREE from 'three';
 
+// a texture of one white texel: the soft sprites' program is built from any texture at all (fx-sprites.js)
+const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+WHITE.needsUpdate = true;
+
 export const FX_VARIANTS = [
   new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), // glow (skillfx glow)
   new THREE.MeshLambertMaterial({ flatShading: true, transparent: true }), // stone (skillfx stoneOf)
   new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false }), // mark (skillfx markOf)
   new THREE.MeshBasicMaterial({ fog: false }), // a solid dark core (a black hole, a void crystal)
   new THREE.LineBasicMaterial({ transparent: true, fog: false }), // lightning
+  new THREE.MeshBasicMaterial({ map: WHITE, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), // a soft sprite (skillfx sprite)
 ];
 
 // What three.js builds a program from, as far as these materials differ: the kind of material, flat
