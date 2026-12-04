@@ -31,6 +31,7 @@
 #arena-panel select option, #arena-panel select optgroup { color: #2b2420; background: #fff6e3; }
 #arena-panel input[type='checkbox'] { width: auto; accent-color: var(--ar-accent); }
 #arena-panel .ar-list { min-height: 150px; }
+#arena-panel .ar-filter { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; margin-bottom: 6px; }
 #arena-panel .ar-list option, #arena-panel .ar-list optgroup { color: var(--ar-text); background: transparent; }
 #arena-panel .ar-list option:checked { background: rgba(242, 201, 76, 0.35); }
 

@@ -74,6 +74,11 @@ const STAFF_AURA_PALETTE = {
   earthshaker_staff: { color: 0xe09638, accent: 0xffe07d, voidCore: false, scale: 1.0 },
   verdant_staff: { color: 0x56e37a, accent: 0xc2ffd2, voidCore: false, scale: 0.96 },
   cinder_grimoire: { color: 0xff6228, accent: 0xffc048, voidCore: false, scale: 0.78 },
+  rimeglass_grimoire: { color: 0x7fe0ff, accent: 0xeafcff, voidCore: false, scale: 0.78 },
+  stormcall_grimoire: { color: 0x7fb8ff, accent: 0xfff27a, voidCore: false, scale: 0.78 },
+  thornleaf_grimoire: { color: 0x66c978, accent: 0xc8ff8a, voidCore: false, scale: 0.78 },
+  sunlit_grimoire: { color: 0xffc23a, accent: 0xffffff, voidCore: false, scale: 0.82 },
+  gloomwrit_grimoire: { color: 0x7a4fc8, accent: 0xcfb8ff, voidCore: true, scale: 0.78 },
   voidheart_grimoire: { color: 0x9a5cff, accent: 0xe4c6ff, voidCore: true, scale: 0.9 },
 };
 
@@ -1336,8 +1341,9 @@ export class PlayerModel {
       });
     }
     if (this.grimoireBook.visible) {
-      this.grimoireBook.position.set(-0.66, 1.18 + Math.sin(t * 2.2) * 0.06, 0.2);
-      this.grimoireBook.rotation.set(-0.35 + Math.sin(t * 1.7) * 0.06, 0.45 + Math.sin(t * 0.9) * 0.18, Math.sin(t * 1.3) * 0.05);
+      // open beside the player at waist height (to the side, not in front), its pages tipped up
+      this.grimoireBook.position.set(-0.9, 1.0 + Math.sin(t * 2.2) * 0.06, -0.02);
+      this.grimoireBook.rotation.set(-0.95 + Math.sin(t * 1.7) * 0.06, 0.5 + Math.sin(t * 0.9) * 0.15, Math.sin(t * 1.3) * 0.05);
     }
     if (this.staffAuraGroup?.visible) {
       const pulse = 1 + Math.sin(t * 5.2) * 0.14;
