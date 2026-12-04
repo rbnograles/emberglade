@@ -54,6 +54,12 @@ export class Creator {
       return b;
     };
     this.zoomButton = tool('Face', 'Look closer at the face', () => this.setZoom(!this.zoomed));
+    tool('Front', 'Face forward', () => this.turnTo(0));
+    tool('Back', 'Inspect the back', () => this.turnTo(Math.PI));
+    const motion = tool('Walk', 'Preview the walking animation', () => {
+      this.walking = !this.walking;
+      motion.textContent = this.walking ? 'Stand' : 'Walk';
+    });
     stage.append(this.canvas, el('p', 'stage-hint', 'Drag to turn'), tools);
 
     // ---- the choices ----
@@ -95,7 +101,7 @@ export class Creator {
     this.undoButton = action('Undo', 'Undo the last appearance change', () => this.stepHistory('undo'));
     this.redoButton = action('Redo', 'Redo the change you undid', () => this.stepHistory('redo'));
     action('Randomize', 'A random look from everything on offer', () => this.randomize());
-    action('Reset to default', 'Back to the plain look (you can undo this)', () => this.resetLook());
+    action('Key art hero', 'Restore the loading screen hero. Undo keeps your previous look.', () => this.resetLook());
     this.tabBar = el('div', 'creator-tabs');
     this.tabBar.setAttribute('role', 'tablist');
     this.tabBar.setAttribute('aria-label', 'Character options');
@@ -111,7 +117,7 @@ export class Creator {
     // a character not seen before starts on the first tab, facing forward; coming back to one keeps its place
     if (character !== this.character || withClass !== this.withClass) {
       this.tab = withClass ? 'Class' : 'Body';
-      this.yaw = 0.45;
+      this.turnTo(0.45);
       this.filter = 'all';
       this.setZoom(false);
     }
@@ -217,13 +223,36 @@ export class Creator {
   lookRows() {
     const look = this.character.look, rows = [];
     const keys = LOOK_TABS.find(([name]) => name === this.tab)[1];
+    if (this.tab === 'Outfit') {
+      const dyes = el('div', 'swatches');
+      for (const [name, shirt, accent, pants, boots] of [
+        ['Woodland', 0x4d6a2d, 0x637c34, 0x5a4634, 0x4a3828],
+        ['Tide', 0x3f8f8a, 0x78aee8, 0x263a59, 0x405942],
+        ['Ember', 0x353941, 0xd9534f, 0x3f3f46, 0x7a5233],
+        ['Dusk', 0x6d4778, 0xa78bdb, 0x57364f, 0x2b2b33],
+      ]) {
+        const b = el('button', 'style dye-set', name);
+        b.type = 'button';
+        b.style.setProperty('--cloth', hex(shirt));
+        b.style.setProperty('--trim', hex(accent));
+        b.setAttribute('aria-pressed', String(!look.outfit && look.shirt === shirt && look.accent === accent && look.pants === pants && look.boots === boots));
+        b.addEventListener('click', () => {
+          this.endPreview();
+          Object.assign(look, {shirt, accent, pants, boots, outfit: null});
+          this.commit();
+          this.changed();
+          sfx('ui');
+        });
+        dyes.append(b);
+      }
+      rows.push(el('h4', '', 'Starter palettes'), dyes);
+    }
     for (const key of keys) {
       if (key === 'outfit') {
         rows.push(...this.wardrobeSection());
         continue;
       }
-      // the accessory's colour only matters when something uses it
-      if (key === 'accent' && look.accessory === 'none' && look.mark !== 'paint') continue;
+
       const isColour = key in LOOK_COLOURS;
       const models = choiceModels(key, look);
       const chosen = models.find((m) => m.selected);
@@ -394,21 +423,32 @@ export class Creator {
     const sun = new THREE.DirectionalLight(0xfff3dd, 2.2);
     sun.position.set(2.5, 4, 3.5);
     scene.add(sun);
-    const rim = new THREE.DirectionalLight(0xf2c94c, 0.9);
+    const rim = new THREE.DirectionalLight(0xffcf78, 2.4);
     rim.position.set(-3, 2, -3);
     scene.add(rim);
-    // a low plinth to stand on
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.16, 8), new THREE.MeshLambertMaterial({ color: 0x4a3c33 }));
-    plinth.position.y = -0.08;
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.02, 8), new THREE.MeshLambertMaterial({ color: 0x6b5646 }));
-    top.position.y = 0.005;
-    scene.add(plinth, top);
+    const fill = new THREE.DirectionalLight(0xb6d9ff, 1.05);
+    fill.position.set(-3, 1, 2);
+    scene.add(fill);
+    // A stepped patch of meadow echoes the island beneath the hero in the title scene.
+    const cube = new THREE.BoxGeometry(1, 1, 1);
+    const turf = new THREE.InstancedMesh(cube, new THREE.MeshLambertMaterial(), 81);
+    let count = 0;
+    for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) {
+      if (x*x + z*z > 19) continue;
+      const edge = x*x + z*z > 10;
+      const y = edge ? -.03 * ((x*x + 3*z*z + x + 4) % 3) : 0;
+      turf.setMatrixAt(count, new THREE.Matrix4().makeScale(.15, .18, .15).setPosition(x*.15, y-.18, z*.15));
+      turf.setColorAt(count++, new THREE.Color([0x657c3b, 0x8a9943, 0x536a37, 0x788c42][(x+2*z+16)%4]));
+    }
+    turf.count = count;
+    scene.add(turf);
     const model = (this.model = new PlayerModel(DEFAULT_LOOK));
     scene.add(model.group);
 
     // drag to turn; the figure keeps a little of the spin when let go
     this.yaw = 0.45;
     let dragging = false, lastX = 0, spin = 0;
+    this.turnTo = angle => { spin = 0; this.yaw = angle; };
     canvas.addEventListener('pointerdown', (e) => {
       dragging = true;
       lastX = e.clientX;
@@ -446,17 +486,18 @@ export class Creator {
       }
       const k = 1 - Math.exp(-dt * 7);
       // a narrow stage needs the camera further back to keep the whole figure in view
-      const far = 5.9 * Math.max(1, 0.62 / camera.aspect);
-      eye.lerp(this.zoomed ? new THREE.Vector3(0, 1.3, far * 0.52) : new THREE.Vector3(0, 1.1, far), k);
-      look.lerp(this.zoomed ? new THREE.Vector3(0, 1.22, 0) : new THREE.Vector3(0, 0.86, 0), k);
+      const tall = model.lookScale[1], wide = model.lookScale[0];
+      const far = Math.max(4.15 * tall, 2.64 * wide / camera.aspect);
+      eye.lerp(this.zoomed ? new THREE.Vector3(0, 1.36 * tall, Math.max(2.12 * tall, 1.85 * wide / camera.aspect)) : new THREE.Vector3(0, 1.22 * tall, far), k);
+      look.lerp(this.zoomed ? new THREE.Vector3(0, 1.26 * tall, 0) : new THREE.Vector3(0, 0.6 * tall, 0), k);
       camera.position.copy(eye);
       camera.lookAt(look);
       model.facing = this.yaw;
-      model.update(dt, false, 0);
+      model.update(dt, !!this.walking, 3.4);
       // a slow breath, so the figure is not a statue
       model.frame.position.y = Math.sin(now / 900) * 0.008;
-      model.armL.rotation.z = 0.04 + Math.sin(now / 900) * 0.015;
-      model.armR.rotation.z = -0.04 - Math.sin(now / 900) * 0.015;
+      model.armL.rotation.z = -0.12 + Math.sin(now / 900) * 0.015;
+      model.armR.rotation.z = 0.12 - Math.sin(now / 900) * 0.015;
       renderer.render(scene, camera);
     };
     requestAnimationFrame(frame);

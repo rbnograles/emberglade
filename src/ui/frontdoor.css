@@ -290,3 +290,10 @@
   .fd-step[data-step='character'] { overflow: hidden; }
   .fd-step[data-step='character'] .creator-host { flex: 1; height: auto; }
 }
+
+.creator .dye-set::before {
+  content: ''; display: inline-block; width: 1.3em; height: 1em; margin-right: .45em;
+  vertical-align: -.12em; border: 1px solid #ffffff59; border-radius: 3px;
+  background: linear-gradient(115deg, var(--cloth) 50%, var(--trim) 50%);
+}
+.creator .dye-set[aria-pressed='true'] { outline: 2px solid #f2c94c; outline-offset: -2px; }

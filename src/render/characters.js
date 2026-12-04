@@ -1,3 +1,4 @@
+import { dressTraveller } from './traveller.js';
 import { VEHICLES } from '../game/vehicle-rules.js';
 import { mountLook } from './mounts.js';
 import * as THREE from 'three';
@@ -665,7 +666,7 @@ const burstSqueezeAt = (t) => (t == null ? 0 : Math.max(sonicBurstEnvelope(t), t
 export class PlayerModel {
   // look: the colours and features of the character, as the creator makes them (see game/looks.js).
   // A look with parts missing (a villager's, or one saved before the creator grew) gets the defaults.
-  constructor(look, itemModels) {
+  constructor(look, itemModels, detailed = true) {
     this.itemModels = itemModels;
     this.group = new THREE.Group();
     this.group.rotation.order = 'YXZ'; // so leaning forward or back follows the way the character faces
@@ -761,6 +762,8 @@ export class PlayerModel {
       leg.add(boot);
       this.lookParts.boots.push(boot);
     }
+    // Crowds retain the lightweight rig.
+    if (detailed) this.dress = dressTraveller(this, body, part, some);
     // Reusable cloth layers combine into all starter cuts and craftable designs. They sit outside
     // the base clothes and inside protective armor, so cosmetics never replace survival gear.
     // Every colour comes as a shadow, a mid and a light tone (primary, primaryDark, primaryLight and so on),
@@ -1040,7 +1043,15 @@ export class PlayerModel {
     this.held.castShadow = true;
     this.held.rotation.y = -Math.PI / 4; // angled forward and outward so it reads from the front and the side
     this.held.visible = false;
-    this.armR.add(this.held);
+    // The wrist travels below the elbow. The inverse offset preserves every existing
+    // grip profile in shoulder coordinates, including item swaps during a bent pose.
+    const wrist = new THREE.Group();
+    wrist.position.y = -0.43;
+    this.grip = new THREE.Group();
+    this.grip.position.y = 0.43;
+    this.armR.add(wrist);
+    wrist.add(this.grip);
+    this.grip.add(this.held);
     // Third-person nocked arrow riding the bow while drawn, cached by arrow id.
     this.heldNock = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
     this.heldNock.castShadow = true;
@@ -1192,6 +1203,7 @@ export class PlayerModel {
 
   // Recolour the body, and show the hair, beard, marks and accessory this look has.
   applyLook(raw) {
+    this.joinJoints();
     const look = { ...DEFAULT_LOOK, ...raw };
     const visual = outfitVisual(look.outfit, look.cut);
     const shown = visual.outfit ? { ...look, shirt: visual.primary, pants: visual.secondary, boots: visual.accent, accent: visual.accent } : look;
@@ -1214,6 +1226,7 @@ export class PlayerModel {
       for (const mesh of meshes) paint(mesh, shown[key]);
     }
     for (const mesh of this.outfitMeshes) paint(mesh, palette[mesh.userData.outfitChannel]);
+    this.dress?.(shown, visual.id === 'trail', paint);
     // colours worked out from the chosen ones
     paint(this.beardPieces.stubble, mix(look.skin, look.hair, 0.4));
     for (const mesh of this.markPieces.freckles) paint(mesh, mix(look.skin, 0x5a2f1a, 0.4));
@@ -1226,6 +1239,7 @@ export class PlayerModel {
       for (const mesh of meshes ?? []) mesh.userData.on = true;
     };
     const HAIR = {
+      windswept: this.dress ? ['windswept'] : ['top', 'back', 'tuft'],
       short: ['top', 'back'], long: ['top', 'back', 'long', 'sides'], bob: ['top', 'back', 'sides', 'fringe'],
       waves: ['top', 'back', 'long', 'sides', 'fringe'], ponytail: ['top', 'back', 'tail'], bun: ['top', 'back', 'bun'],
       braids: ['top', 'back', 'braidL', 'braidR'], twinbraids: ['top', 'back', 'braidL', 'braidR'],
@@ -1263,6 +1277,7 @@ export class PlayerModel {
       const under = mesh.userData.under;
       mesh.visible = mesh.userData.on && !(helmet && under.includes('helmet')) && !(hat && under.includes('hat'));
     }
+    this.fitTravelGear?.();
   }
 
   /**
@@ -1583,6 +1598,22 @@ export class PlayerModel {
       .map(([l, at]) => splitLimb(l, at, [this.held]));
     for (const j of this.joints) for (const [twin, of] of j.twins) twin.visible = of.visible;
     return this.joints.map((j) => j.hinge);
+  }
+
+  /**
+   * How: Bend the four local hinges after posing shoulders and hips. Angles are
+   * radians, positive for flexion. Omitted joints straighten on each sample.
+   * Why: Action clips can share one rig without knowing its mirrored axes.
+   * Benefits: Hands, cuffs, boots and equipped armour follow the same animation.
+   * @param {{elbowL?:number, elbowR?:number, kneeL?:number, kneeR?:number}} pose
+   * @returns {void}
+   */
+  bendJoints({ elbowL = 0, elbowR = 0, kneeL = 0, kneeR = 0 } = {}) {
+    const [leftArm, rightArm, leftLeg, rightLeg] = this.splitJoints();
+    leftArm.rotation.set(-elbowL, 0, 0);
+    rightArm.rotation.set(-elbowR, 0, 0);
+    leftLeg.rotation.set(kneeL, 0, 0);
+    rightLeg.rotation.set(kneeR, 0, 0);
   }
 
   // Starfall's yellow glow in the eyes: a bright core over each eye and a soft halo and streak round it,
@@ -1926,6 +1957,7 @@ export class PlayerModel {
    * @param {Array<string|null>} ids - Worn item id (or null) per armor slot, in ARMOR_SLOTS order.
    */
   setWornArmour(ids) {
+    this.joinJoints();
     const previousPrimary = this.primaryArmorColor;
     let firstWornPrimary = null, bodyWornPrimary = null;
     for (const mesh of this.wornMeshes ?? []) {
@@ -1934,7 +1966,7 @@ export class PlayerModel {
     }
     if (this.wornMeshes?.length) this.tinted = this.tinted.filter((o) => !this.wornMeshes.includes(o));
     this.wornMeshes = [];
-    this.wornHelm = false;
+    this.wornHelm = this.wornBody = this.wornBack = false;
     // a sleeve or leg of plate is the limb, so the bare limb inside it goes (or its corners show)
     for (const l of [this.armL, this.armR, this.legL, this.legR]) l.children[0].visible = true;
     ['head', 'body', 'feet', 'back', 'arms', 'legs', 'shoulders'].forEach((slot, i) => {
@@ -1970,6 +2002,8 @@ export class PlayerModel {
         (fit.on === 'body' ? this.frame : this[fit.on]).add(mesh);
         this.wornMeshes.push(mesh);
         this.tinted?.push(mesh);
+        if (slot === 'body') this.wornBody = true;
+        if (slot === 'back') this.wornBack = true;
         if (slot === 'head' && !worn.crown) this.wornHelm = true; // a crown leaves the hair showing
         if (slot === 'arms' || (slot === 'legs' && fit.on !== 'body')) this[fit.on].children[0].visible = false;
       }
@@ -2236,6 +2270,7 @@ export class PlayerModel {
     this.bagId = id;
     const model = id && this.itemModels?.get(id);
     this.bag.visible = !!model;
+    this.showHair();
     if (!model) return;
     if (!this.bagCache.has(id)) {
       const geometry = toGeometry(model).clone();
@@ -2377,7 +2412,7 @@ export class PlayerModel {
     this.grimoireBook.geometry = this.grimoireCache.get(id);
     this.grimoireBook.visible = true;
     this.held.visible = false;
-    this.armR.add(this.staffAuraGroup);
+    this.grip.add(this.staffAuraGroup);
     this.staffAuraGroup.position.set(0, -0.66, 0.1);
   }
 
@@ -2664,6 +2699,29 @@ export class PlayerModel {
       this.wings.visible = false; // the giant pose reads cleaner without the light-wings
     }
 
+    // Special poses own their hinges. Ordinary movement bends the recovering leg
+    // as it passes under the hips and extends the forearm through a sword swing.
+    if (this.dress && !heroPose && !(this.meteorCast && !paddling)) {
+      const grounded = !swimming && !this.soaring && !this.gliding && !this.seated && !this.eating && !this.bladeArt;
+      const slash = swinging && !aiming && ['sword', 'greatsword', 'dagger'].includes(this.heldStyle);
+      if (grounded && (moving || slash)) {
+        const stride = moving ? Math.min(1, speed / 7) : 0;
+        const recovery = Math.cos(this.phase);
+        const kneeL = stride * Math.max(0, -recovery);
+        const kneeR = stride * Math.max(0, recovery);
+        this.legL.rotation.x -= kneeL * 0.5;
+        this.legR.rotation.x -= kneeR * 0.5;
+        const pump = !aiming && !swinging ? stride : 0;
+        const windup = slash ? Math.max(0, Math.min(swingProgress / .22, (.65 - swingProgress) / .43)) : 0;
+        this.armR.rotation.x += windup * .42;
+        this.bendJoints({
+          kneeL, kneeR,
+          elbowL: pump * (.45 + .22 * s) + windup * .35,
+          elbowR: armed ? windup * .85 : pump * (.45 - .22 * s),
+        });
+      } else this.joinJoints();
+    }
+
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
     if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : (this.bladeArt || this.meteorCast) && !paddling ? bladePitch : basePitch;
@@ -2887,7 +2945,7 @@ export class VillagerFigures {
       alive.add(v.id);
       let model = this.shown.get(v.id);
       if (!model) {
-        model = new PlayerModel(v.look, this.itemModels);
+        model = new PlayerModel(v.look, this.itemModels, false);
         if (v.guard) {
           // a guard wears armour of their rank and carries its sword; an archer on the walls, a longbow
           model.setArmor(RANK_ARMOR[v.rank] ?? RANK_ARMOR.soldier);
@@ -2983,7 +3041,7 @@ export class MercenaryFigures {
       alive.add(figKey);
       let entry = this.shown.get(figKey);
       if (!entry) {
-        const model = new PlayerModel(h.look, this.itemModels);
+        const model = new PlayerModel(h.look, this.itemModels, false);
         model.setArmor(h.armor);
         const wear = hunterArmourIds(h);
         if (wear) model.setWornArmour(wear);

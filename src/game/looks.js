@@ -4,22 +4,23 @@ import { OUTFITS, STARTER_CUTS } from './outfits.js';
 // Everything the character creator offers, and the look a character has until told otherwise.
 // Colours are 0xRRGGBB numbers; the rest are ids from the lists below.
 export const DEFAULT_LOOK = {
-  skin: 0xf2c7a0, hair: 0x6b3f24, shirt: 0x4fa56a, pants: 0x5a4634, style: 'short',
-  eyes: 0x2b2b33, brows: 'soft', beard: 'none', mark: 'none', build: 'average', height: 'average',
-  boots: 0x4a3828, accessory: 'none', accent: 0xd9534f, cut: 'trail', outfit: null,
+  skin: 0xf2c7a0, hair: 0x2b2b33, shirt: 0x4d6a2d, pants: 0x5a4634, style: 'windswept',
+  eyes: 0x3f8f5a, brows: 'soft', beard: 'none', mark: 'none', build: 'average', height: 'average',
+  boots: 0x4a3828, accessory: 'cape', accent: 0x637c34, cut: 'trail', outfit: null,
 };
 
 export const LOOK_COLOURS = {
   skin: [0xffe8d6, 0xf9dcc4, 0xf2c7a0, 0xe6b088, 0xd9a47a, 0xb9794f, 0x8a5a3c, 0x5c3a26, 0x3e2619, 0x2b190f],
   hair: [0x2b2b33, 0x17223b, 0x4a2f1e, 0x6b3f24, 0xa8743c, 0xc77d66, 0xe9c545, 0xd9432f, 0xf2efe6, 0x9aa0a8, 0x4f7ad0, 0x278b8b, 0xe274a2, 0x4fa58c, 0xa78bdb, 0x8a5fd0],
   eyes: [0x2b2b33, 0x5a3a22, 0x8b6f3d, 0x3d7fbd, 0xb9e8f5, 0x3f8f5a, 0x7a8894, 0xc98a2b, 0xe1b83b, 0xcf6688, 0x7357b8, 0x8a5fd0],
-  shirt: [0x4fa56a, 0x88a96b, 0x3d7fbd, 0x78aee8, 0xd9534f, 0xc96f88, 0xf2c94c, 0x9a6fd6, 0x6d4778, 0xf2efe6, 0xc9a96e, 0x2b2b33, 0x353941, 0xe8833a, 0x3f8f8a, 0x8a5a3c],
+  shirt: [0x4d6a2d, 0x4fa56a, 0x88a96b, 0x3d7fbd, 0x78aee8, 0xd9534f, 0xc96f88, 0xf2c94c, 0x9a6fd6, 0x6d4778, 0xf2efe6, 0xc9a96e, 0x2b2b33, 0x353941, 0xe8833a, 0x3f8f8a, 0x8a5a3c],
   pants: [0x5a4634, 0x2f4a6b, 0x263a59, 0x3f3f46, 0x353941, 0x6b7078, 0x7a5233, 0x59633b, 0x2f6a4a, 0x6b2f3a, 0x8f4935, 0x57364f, 0xd9cdb0],
   boots: [0x4a3828, 0x2b2b33, 0x7a5233, 0xb58b5d, 0x405942, 0x263a59, 0x57364f, 0x8f8f96, 0x9a3b2f, 0xe6d7b8],
-  accent: [0xd9534f, 0xf2c94c, 0xe1b83b, 0x3d7fbd, 0x78aee8, 0x4fa56a, 0x72c7a6, 0x9a6fd6, 0xa78bdb, 0xd8789b, 0xf2efe6, 0x2b2b33, 0x353941, 0xe8833a],
+  accent: [0x637c34, 0xd9534f, 0xf2c94c, 0xe1b83b, 0x3d7fbd, 0x78aee8, 0x4fa56a, 0x72c7a6, 0x9a6fd6, 0xa78bdb, 0xd8789b, 0xf2efe6, 0x2b2b33, 0x353941, 0xe8833a],
 };
 
 export const COLOUR_NAMES = {
+  [0x4d6a2d]: 'Moss', [0x637c34]: 'Leaf',
   [0xffe8d6]: 'Porcelain', [0xf9dcc4]: 'Light peach', [0xf2c7a0]: 'Warm peach', [0xe6b088]: 'Golden tan', [0xd9a47a]: 'Warm tan', [0xb9794f]: 'Sienna', [0x8a5a3c]: 'Umber', [0x5c3a26]: 'Deep brown', [0x3e2619]: 'Espresso', [0x2b190f]: 'Deep umber',
   [0x2b2b33]: 'Ink', [0x17223b]: 'Midnight', [0x4a2f1e]: 'Dark brown', [0x6b3f24]: 'Chestnut', [0xa8743c]: 'Caramel', [0xc77d66]: 'Rose gold', [0xe9c545]: 'Golden blond', [0xd9432f]: 'Red', [0xf2efe6]: 'Ivory', [0x9aa0a8]: 'Silver', [0x4f7ad0]: 'Blue', [0x278b8b]: 'Teal', [0xe274a2]: 'Pink', [0x4fa58c]: 'Sea green', [0xa78bdb]: 'Lavender', [0x8a5fd0]: 'Purple',
   [0x5a3a22]: 'Brown', [0x8b6f3d]: 'Hazel', [0x3d7fbd]: 'Ocean blue', [0xb9e8f5]: 'Ice', [0x3f8f5a]: 'Green', [0x7a8894]: 'Grey', [0xc98a2b]: 'Amber', [0xe1b83b]: 'Gold', [0xcf6688]: 'Rose', [0x7357b8]: 'Violet',
@@ -31,7 +32,7 @@ export const COLOUR_NAMES = {
 
 // [id, label] in the order they are offered
 export const LOOK_CHOICES = {
-  style: [['short', 'Short'], ['long', 'Long'], ['bob', 'Bob'], ['waves', 'Waves'], ['ponytail', 'Ponytail'], ['bun', 'Bun'], ['braids', 'Braids'], ['twinbraids', 'Twin braids'], ['locs', 'Locs'], ['undercut', 'Undercut'], ['tuft', 'Tuft'], ['spiky', 'Spiky'], ['mohawk', 'Mohawk'], ['bald', 'Bald']],
+  style: [['windswept', 'Windswept'], ['short', 'Short'], ['long', 'Long'], ['bob', 'Bob'], ['waves', 'Waves'], ['ponytail', 'Ponytail'], ['bun', 'Bun'], ['braids', 'Braids'], ['twinbraids', 'Twin braids'], ['locs', 'Locs'], ['undercut', 'Undercut'], ['tuft', 'Tuft'], ['spiky', 'Spiky'], ['mohawk', 'Mohawk'], ['bald', 'Bald']],
   brows: [['none', 'None'], ['soft', 'Soft'], ['bold', 'Bold']],
   beard: [['none', 'None'], ['stubble', 'Stubble'], ['moustache', 'Moustache'], ['goatee', 'Goatee'], ['full', 'Full beard']],
   mark: [['none', 'None'], ['freckles', 'Freckles'], ['blush', 'Rosy cheeks'], ['scar', 'Scar'], ['vitiligo', 'Vitiligo'], ['beauty', 'Beauty mark'], ['undereye', 'Under-eye detail'], ['paint', 'Face paint']],
