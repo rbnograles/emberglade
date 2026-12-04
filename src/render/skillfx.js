@@ -220,21 +220,6 @@ const flareDiscGeometry = new THREE.CircleGeometry(1, 28);
 const additive = (hex, opacity) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
 const crescentGeometry = new THREE.RingGeometry(0.62, 1, 32, 1, -Math.PI * 0.42, Math.PI * 0.84);
 const sheetGeometry = new THREE.BoxGeometry(1, 1, 1);
-// voxels merged into one geometry: cells are [x, y] on a grid of s-sized cubes, centred on the origin
-const voxelGeometry = (cells, s) => {
-  const pos = [], nor = [];
-  for (const [x, y] of cells) {
-    const b = new THREE.BoxGeometry(s, s, s).toNonIndexed();
-    b.translate(x * s, y * s, 0);
-    pos.push(...b.attributes.position.array);
-    nor.push(...b.attributes.normal.array);
-    b.dispose();
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  return g;
-};
 // Starfall's bubble outline, and the spiral ribbon that winds round the hero (2.5 turns, wide at the feet)
 const STAR_BUBBLE_RING = new THREE.RingGeometry(2.56, 2.64, 96), STAR_BUBBLE_GLOW = new THREE.RingGeometry(2.4, 2.85, 96);
 const STAR_HELIX = new THREE.CatmullRomCurve3(Array.from({ length: 61 }, (_, i) => {
@@ -268,11 +253,54 @@ const STAR_ISLAND = (() => {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return g;
 })();
-// Starfall's star, as pixel art: a five-point star nine voxels across, gold, with a white-hot heart
-const STAR_ROWS = ['....#....', '....#....', '...###...', '#########', '.#######.', '..#####..', '..##.##..', '.##...##.', '.#.....#.'];
-const STAR_HEART = new Set(['2,4', '3,3', '3,4', '3,5', '4,3', '4,4', '4,5', '5,4']);
-const starCells = (heart) => STAR_ROWS.flatMap((row, r) => [...row].flatMap((c, col) => (c === '#' && STAR_HEART.has(`${r},${col}`) === heart ? [[col - 4, 4 - r]] : [])));
-const starGoldGeometry = voxelGeometry(starCells(false), 0.13), starHeartGeometry = voxelGeometry(starCells(true), 0.13);
+// Starfall's star, as voxel art: a fat five-point star fifteen voxels across, up to seven deep at the heart and
+// one at the tips, white-hot inside and shading out through pale gold and gold to an amber rim. Only the
+// faces that show are built, and the shading rides on vertex colours, so a star is one mesh and one draw.
+const STAR_SHADES = [[0.2, 0xfffdf2], [0.42, 0xfff1a0], [0.7, 0xffd23a], [Infinity, 0xffa620]];
+const starVoxelGeometry = (() => {
+  const N = 7, R = 8, CY = -0.6, s = 0.08, cells = new Map(), key = (x, y, z) => `${x},${y},${z}`;
+  const poly = Array.from({ length: 10 }, (_, i) => {
+    const a = Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? R * 0.47 : R;
+    return [Math.cos(a) * rr, CY + Math.sin(a) * rr];
+  });
+  const inside = (px, py) => {
+    let c = false;
+    for (let i = 0, j = 9; i < 10; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  for (let x = -N; x <= N; x++) for (let y = -N; y <= N; y++) {
+    if (!inside(x, y)) continue;
+    const d = Math.hypot(x, y - CY) / R, depth = Math.max(0, Math.round((1 - d) * 3.4));
+    for (let z = -depth; z <= depth; z++) cells.set(key(x, y, z), { x, y, z, d });
+  }
+  // each face: its normal, then two axes across it with u x v = n, so the quad winds outward
+  const FACES = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+    [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
+  const pos = [], nor = [], col = [], c = new THREE.Color(), rim = new THREE.Color(0xe07210);
+  for (const { x, y, z, d } of cells.values()) {
+    const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oy]) => !cells.has(key(x + ox, y + oy, 0)));
+    c.setHex(STAR_SHADES.find(([lim]) => d < lim)[1]);
+    if (edge && d > 0.3) c.lerp(rim, 0.6);
+    for (const [n, u, v] of FACES) {
+      if (cells.has(key(x + n[0], y + n[1], z + n[2]))) continue;
+      const corner = (a, b) => [0, 1, 2].map((i) => ([x, y, z][i] + 0.5 * n[i] + a * 0.5 * u[i] + b * 0.5 * v[i]) * s);
+      const q = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        pos.push(...q[i]);
+        nor.push(...n);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+})();
 // where a star comes out of the sky, over the point it lands on
 const STAR_DROP = new THREE.Vector3(5, 26, 2), STAR_BACK = STAR_DROP.clone().normalize(), STAR_TAIL = new THREE.Vector3();
 const easeOutBack = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
@@ -613,16 +641,21 @@ export class SkillFx {
       const L = ARTS.stars;
       m.falling = new Map();
       m.extra = [];
-      m.starGold = stoneOf(L.edge, 0x8a5a00);
-      m.starHeart = glow(L.core, 1);
+      m.starGold = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x80581a, transparent: true });
       m.starHalo = additive(L.edge, 0.55);
       m.tailMat = glow(L.edge, 0.55);
       m.tailCore = additive(L.core, 0.85);
-      m.materials.push(m.starGold, m.starHeart, m.starHalo, m.tailMat, m.tailCore);
+      m.materials.push(m.starGold, m.starHalo, m.tailMat, m.tailCore);
+      // the runic circles: one turning in the sky the stars pour out of, and a great one on the ground
+      // under the whole shower, its inner ring of runes turning the other way
       m.sigil = this.runeCircle({ edge: L.edge, accent: L.gold });
-      this.scene.add(m.sigil.group);
-      m.meshes.push(m.sigil.group);
-      m.materials.push(...m.sigil.mats);
+      m.seal = this.runeCircle({ edge: L.edge, accent: L.gold });
+      m.sealIn = this.runeCircle({ edge: L.gold, accent: L.accent });
+      for (const c of [m.sigil, m.seal, m.sealIn]) {
+        this.scene.add(c.group);
+        m.meshes.push(c.group);
+        m.materials.push(...c.mats);
+      }
     } else if (zone.look === 'blackhole') {
       // Pic 2 Gargantua-style Black Hole: pitch-black event horizon, luminous cream-white photon ring,
       // wide tilted golden-amber & cream equatorial accretion disk, crimson-magenta outer nebula flare,
@@ -3010,6 +3043,13 @@ export class SkillFx {
       const rock = add(new THREE.Mesh(STAR_ISLAND, rockMat), 2);
       const gx = p.x, gz = p.z, gy = d.y ?? this.y(p.x, p.z);
       rock.position.set(gx, gy, gz);
+      // the caster's runic circles: one on the ground they rose from, and one hanging under the rock
+      const ground = this.runeCircle({ edge: L.edge, accent: L.gold }), under = this.runeCircle({ edge: L.gold, accent: L.accent });
+      for (const c of [ground, under]) {
+        mats.push(...c.mats);
+        add(c.group, 0);
+      }
+      ground.group.position.set(gx, gy + 0.14, gz);
       this.sprite('ring', gx, gy + 0.15, gz, { face: 'ground', hex: L.edge, size: 1, grow: 9, life: 0.7, opacity: 0.9, order: 5 });
       this.shockRing(gx, gy, gz, 4, L.accent, { life: 0.5, dust: true });
       for (let i = 0; i < 18; i++) {
@@ -3047,6 +3087,16 @@ export class SkillFx {
         rock.position.set(gx, py - 0.12 - (down ? (1 - fade) * 1.5 : 0), gz);
         rock.rotation.y = age * 0.25;
         rockMat.opacity = down ? fade : 1;
+        ground.group.scale.setScalar(4.2 * (0.3 + 0.7 * Math.min(1, age / 0.6)));
+        ground.group.rotation.y = age * 0.6;
+        ground.inner.rotation.y = -age * 1.5;
+        ground.mats[0].opacity = 0.75 * fade;
+        ground.mats[1].opacity = 0.65 * fade;
+        under.group.position.set(gx, py - 1.75 - (down ? (1 - fade) * 1.5 : 0), gz);
+        under.group.scale.setScalar(2.4 * (0.4 + 0.6 * fade));
+        under.group.rotation.y = -age * 0.9;
+        under.inner.rotation.y = age * 2;
+        for (const mt of under.mats) mt.opacity = 0.7 * fade;
         if (age >= flareAt && fade > 0.5) {
           flareAt = age + 0.5;
           this.starFlare(p.x, py + 3.3, p.z, L.edge, 0.75, 0.65);
@@ -3083,16 +3133,28 @@ export class SkillFx {
     m.sigil.group.rotation.y = clock * 0.5;
     m.sigil.inner.rotation.y = -clock * 1.3;
     for (const mt of m.sigil.mats) mt.opacity = 0.75 * fade;
-    const make = () => {
-      const g = new THREE.Group(), gold = new THREE.Mesh(starGoldGeometry, m.starGold), heart = new THREE.Mesh(starHeartGeometry, m.starHeart), halo = new THREE.Mesh(puffGeometry, m.starHalo);
-      halo.scale.setScalar(0.75);
-      heart.position.z = 0.02;
-      gold.renderOrder = heart.renderOrder = 9;
+    m.seal.group.position.set(zone.x, y + 0.13, zone.z);
+    m.seal.group.scale.setScalar(zone.r * (0.6 + 0.4 * Math.min(1, fade * 1.4)));
+    m.seal.group.rotation.y = clock * 0.35;
+    m.seal.inner.rotation.y = -clock * 0.9;
+    m.sealIn.group.position.set(zone.x, y + 0.15, zone.z);
+    m.sealIn.group.scale.setScalar(zone.r * 0.5);
+    m.sealIn.group.rotation.y = -clock * 0.8;
+    m.sealIn.inner.rotation.y = clock * 1.6;
+    const pulse = 0.85 + 0.15 * Math.sin(clock * 5);
+    m.seal.mats[0].opacity = 0.7 * fade * pulse;
+    m.seal.mats[1].opacity = 0.6 * fade;
+    for (const mt of m.sealIn.mats) mt.opacity = 0.55 * fade * pulse;
+    const make = (x, z) => {
+      const g = new THREE.Group(), body = new THREE.Mesh(starVoxelGeometry, m.starGold), halo = new THREE.Mesh(puffGeometry, m.starHalo);
+      halo.scale.setScalar(0.8);
+      body.renderOrder = 9;
       halo.renderOrder = 8;
-      g.add(halo, gold, heart);
+      g.add(halo, body);
       g.scale.setScalar(0.85 + Math.random() * 0.5);
       this.scene.add(g);
       g.userData.tails = [this.mesh(sheetGeometry, m.tailMat), this.mesh(sheetGeometry, m.tailCore)];
+      this.starSeal(x, z, fallT, zone.subRadius || 2);
       return g;
     };
     const place = (star, x, z, k) => {
@@ -3100,6 +3162,7 @@ export class SkillFx {
       star.position.set(x + STAR_DROP.x * k, gy + 0.6 + STAR_DROP.y * k, z + STAR_DROP.z * k);
       if (this.camera) star.quaternion.copy(this.camera.quaternion);
       star.rotateZ(clock * 4 + x);
+      star.rotateY(Math.sin(clock * 2.5 + z) * 0.7); // a slow tumble, so its depth shows
       const back = STAR_TAIL.copy(star.position).addScaledVector(STAR_BACK, 3.5 + 2 * (1 - k));
       const [tail, core] = star.userData.tails;
       this.stretch(tail, back, star.position);
@@ -3113,17 +3176,17 @@ export class SkillFx {
     for (const [strike, star] of m.falling) if (!live.has(strike)) {
       for (const part of [star, ...star.userData.tails]) this.scene.remove(part);
       m.falling.delete(strike);
+      this.starSealFlash(strike.x, this.y(strike.x, strike.z), strike.z, zone.subRadius || 2);
     }
     for (const strike of live) {
       let star = m.falling.get(strike);
-      if (!star) m.falling.set(strike, (star = make()));
+      if (!star) m.falling.set(strike, (star = make(strike.x, strike.z)));
       place(star, strike.x, strike.z, Math.max(0, strike.t / fallT));
     }
     // and as many again that only light the ground where they land
     if (zone.t > 0 && Math.random() < dt * 8) {
-      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * zone.r;
-      const star = make();
-      m.extra.push({ star, x: zone.x + Math.cos(a) * r, z: zone.z + Math.sin(a) * r, t: fallT });
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * zone.r, x = zone.x + Math.cos(a) * r, z = zone.z + Math.sin(a) * r;
+      m.extra.push({ star: make(x, z), x, z, t: fallT });
     }
     for (const e of [...m.extra]) {
       e.t -= dt;
@@ -3136,7 +3199,23 @@ export class SkillFx {
       const gy = this.y(e.x, e.z);
       this.sprite('sparkle', e.x, gy + 0.6, e.z, { hex: L.edge, size: 1.2, grow: 0.5, life: 0.4, opacity: 1, order: 11 });
       this.shockRing(e.x, gy, e.z, 1.4, L.edge, { life: 0.3, dust: null });
+      this.starSealFlash(e.x, gy, e.z, (zone.subRadius || 2) * 0.7);
     }
+  }
+
+  // A small runic circle lit on the ground where a star will land, turning as it falls (r: the burst's
+  // radius). Sprites, so a shower of them never crowds out the passing effects.
+  starSeal(x, z, fallT, r) {
+    const L = ARTS.stars, gy = this.y(x, z) + 0.15, life = fallT + 0.12, turn = Math.random() * 6;
+    this.sprite('dial', x, gy, z, { face: 'ground', hex: L.accent, size: r * 1.3, grow: 1.5, life, opacity: 1, fade: 0.25, turn, spin: 2.2, order: 5 });
+    this.sprite('glyphs', x, gy + 0.01, z, { face: 'ground', hex: L.edge, size: r * 1.05, grow: 1.35, life, opacity: 1, fade: 0.25, turn: -turn, spin: -3.4, order: 5 });
+  }
+
+  // The star has landed: its circle flares wide and bright, then fades.
+  starSealFlash(x, gy, z, r) {
+    const L = ARTS.stars;
+    this.sprite('dial', x, gy + 0.16, z, { face: 'ground', hex: L.core, size: r * 1.9, grow: 1.5, life: 0.4, opacity: 0.9, fade: 1.6, turn: Math.random() * 6, spin: 3, order: 6 });
+    this.sprite('glyphs', x, gy + 0.17, z, { face: 'ground', hex: L.edge, size: r * 1.6, grow: 1.7, life: 0.45, opacity: 0.8, fade: 1.4, turn: Math.random() * 6, spin: -4, order: 6 });
   }
 
   // Starfall: a star streaks down out of the sky onto the creature it strikes and bursts there.
