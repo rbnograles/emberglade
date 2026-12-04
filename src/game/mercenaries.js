@@ -909,11 +909,11 @@ export class Mercenaries {
     const g = this.game, p = g.player;
     const tpl = template ?? this.roster[0];
     const arch = ARCHETYPES[tpl.archetype] ?? ARCHETYPES.vanguard;
-    const m = mightAt(Math.max(1, level));
-    const maxHp = Math.max(18, Math.round(16 * m * arch.hpMul * hpScale));
-    const hit = Math.max(1.5, +(1.8 * Math.pow(m, 0.72) * arch.hitMul * hitScale).toFixed(2));
+    const m = mightAt(Math.max(1, level)); // { hp, hit }: it was once read as one number, and every site fighter came out NaN
+    const maxHp = Math.max(18, Math.round(16 * m.hp * arch.hpMul * hpScale));
+    const hit = Math.max(1.5, +(1.8 * Math.pow(m.hit, 0.72) * arch.hitMul * hitScale).toFixed(2));
     const coins = Math.max(15, Math.round((20 + level * 1.4) * (isRaider ? 0.55 : 1.4)));
-    const xp = Math.max(30, Math.round(32 * m * (isRaider ? 0.5 : 1.25)));
+    const xp = Math.max(30, Math.round(32 * m.hp * (isRaider ? 0.5 : 1.25)));
     const fighterId = id ?? `${siteKey}:${tpl.id}`;
     const fighter = {
       ...tpl,
@@ -1351,6 +1351,13 @@ export class Mercenaries {
     }
     if (h.hp > 0) return false;
 
+    // a colosseum challenger yields: no roster defeat, no loot; the bout pays the purse
+    if (h.colosseum) {
+      this.active.splice(idx, 1);
+      g.emit('hunter', { state: 'defeated', hunter: h, coins: 0, xp: h.xp, loot: null, drops: [] });
+      g.colosseum?.onFighterDown(h);
+      return true;
+    }
     const rosterKey = h.rosterId ?? h.id;
     const firstKill = !h.isRaider && !this.defeated.has(rosterKey);
     this.active.splice(idx, 1);

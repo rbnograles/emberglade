@@ -83,6 +83,7 @@ export const OBJECTS = {
    * Benefits: Immune to accidental destruction by AoE skills or giant slams.
    */
   fortress_banner: { name: 'Fortress war banner', solid: 0.42, hp: Infinity, tool: null, pickR: 0.85, fortress: true },
+  arena_gong: { name: 'Arena gong', solid: 0.45, hp: Infinity, tool: null, pickR: 0.85, colosseum: true },
   watcher_cairn: { name: 'Watcher chronicle cairn', solid: 0.42, hp: Infinity, tool: null, pickR: 0.8, story: true },
   camp_tent: { name: "Hesper's tent", solid: 0.6, hp: Infinity, tool: null, pickR: 0.8 },
   // a seal of the Twelve (see world/twelve.js) and the stones that mark its ground: never broken

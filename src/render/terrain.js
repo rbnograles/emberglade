@@ -177,6 +177,8 @@ export function buildTerrain(gen, cx, cz) {
           const m = materialAt(seed, t, x, t.h - BLOCK, z);
           if (m !== 'turf') c = blockColour(m).map((v) => v * shade);
         }
+        // paved ground is bare stone, each flag a shade apart
+        if (t.paved && !changed(t)) c = blockColour('stone').map((v) => v * shade * (0.92 + hash2(x, z, 77) * 0.16));
         // a cave floor is bare, darker stone, bluer in a chamber
         if (t.cave && !changed(t)) c = c.map((v, i) => v * (t.cave === 'chamber' ? [0.42, 0.46, 0.55][i] : 0.55));
         // a boss arena: subtly cleared packed-earth floor with a visible perimeter ring at the aggro border
@@ -241,7 +243,8 @@ export function buildTerrain(gen, cx, cz) {
         (mine ?? [[-Infinity, h]]).forEach(([a, b], i) => {
           const lipColour = i === 0 ? c : top; // the ground's own colour, or the grass on top of a slab
           // the dark stone of a castle's cliff, or the darkened colour of the ground
-          const bank = t.cliff ? [0.16, 0.17, 0.18].map((v) => v * shade) : lipColour.map((v, j) => v * 0.45 + SIDE_TINT[j] * 0.3);
+          // (the Sunken Colosseum's weathered terrace stone, its colonnade's pale pillars and the dark gallery behind)
+          const bank = t.cliff ? (t.cliff === 'ruin' ? [0.4, 0.41, 0.38] : t.cliff === 'colonnade' ? [0.29, 0.3, 0.29] : t.cliff === 'pillar' ? [0.52, 0.51, 0.46] : t.cliff === 'shadow' ? [0.12, 0.12, 0.13] : [0.16, 0.17, 0.18]).map((v) => v * shade) :lipColour.map((v, j) => v * 0.45 + SIDE_TINT[j] * 0.3);
           for (const [y0, y1] of gaps(a, b, theirs)) {
             // changed ground, or the wall of a hollow in the tile beside it: each block in its own colour
             if (changed(t) || nt.hollows) {

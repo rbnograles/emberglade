@@ -62,6 +62,8 @@ import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
 import { planFixedDungeons, DUNGEON_LAYOUT_VERSION } from '../world/dungeons.js';
 import { planFortresses, FORTRESS_LAYOUT_VERSION } from '../world/fortresses.js';
 import { planHermitage, hermitageAtSpot } from '../world/hermitage.js';
+import { planColosseum } from '../world/colosseum.js';
+import { Colosseum } from './colosseum.js';
 import { Twelve } from './twelve.js';
 import { Questlines } from './questlines.js';
 import { Trials } from './trials.js';
@@ -552,7 +554,10 @@ export class Game {
       if (site) hermitages.push(site);
       this.gen.setHermitages(hermitages);
     }
+    // the Sunken Colosseum: a terraced pit where the roster's fighters take on the player for coin
+    this.gen.setColosseum(planColosseum(this.gen, this.player.spawn, (x, z) => !this.territories.near(x, z, 110).length, save?.colosseum?.site));
     this.mercenaries = new Mercenaries(this, save?.mercenaries); // roaming mercenaries & Guild Enforcers hunting outlaws
+    this.colosseum = new Colosseum(this, save?.colosseum);
     this.command = new CommandSystem(this, save?.command); // King NPC retinue & Hero Mercenary/Adventurer warband commands
     // a hero come from an old world brings their warband and their vehicles, which wait beside them
     if (save?.migrated) {
@@ -901,6 +906,7 @@ export class Game {
       fortressLayoutVersion: FORTRESS_LAYOUT_VERSION,
       fortresses: this.gen.fortresses ? [...this.gen.fortresses.values()].map((f) => ({ key: f.key, x: f.x, z: f.z, h: f.h })) : undefined,
       hermitages: this.gen.hermitages?.map(({ x, z, pathId, teacherId }) => ({ x, z, pathId, teacherId })),
+      colosseum: this.gen.colosseum ? { site: { x: this.gen.colosseum.x, z: this.gen.colosseum.z, h: this.gen.colosseum.h }, ...this.colosseum.toJSON() } : undefined,
       worldStory: this.worldStory.toJSON(),
       disasters: this.disasters.toJSON(), raids: this.raids.toJSON(), gameOver: this.gameOver || undefined, law: this.law.toJSON(), mercenaries: this.mercenaries.toJSON(), command: this.command.toJSON(),
       day: this.day, time: this.time, selected: this.selected, player: this.player,
@@ -4749,6 +4755,7 @@ export class Game {
     }
     if (obj.t === 'ruin_hearth') return this.restoreRuin(tx, tz);
     if (obj.t === 'seal_stone') return this.twelve.useStone(obj.guardian);
+    if (obj.t === 'arena_gong') return this.colosseum.strike();
     if (obj.t === 'fortress_banner') return this.worldStory.useBanner(obj.fortressKey ?? this.gen.fortressAt(tx, tz)?.key);
     if (obj.t === 'watcher_cairn') {
       this.toast('Watcher Chronicle inscribed — Hesper\'s Watch remembers.');
@@ -4876,6 +4883,7 @@ export class Game {
     const tx = Math.floor(x), tz = Math.floor(z), t = this.gen.tile(tx, tz);
     if (t.lava) return false; // nothing walks into lava
     if (this.gen.litNear(tx, tz)) return false; // nor into the light of a lighthouse or a restored tower
+    if (this.gen.colosseumAt(tx, tz)) return false; // nor into the Sunken Colosseum: its fights are the bouts
     const st = this.gen.settlementAt(tx, tz);
     if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
     // a built floor keeps them off: on the surface, or on the floor of rock it was laid on
@@ -5169,6 +5177,8 @@ export class Game {
   updateEnemies(dt) {
     const p = this.player, night = this.isNight;
     const inDungeon = !!this.dungeons?.inside;
+    // down in the Sunken Colosseum nothing beyond the rim can be seen or reach the pit: none is called up
+    const inPit = !!this.colosseum?.inPit();
     const seaCount = this.enemies.filter((e) => ENEMY_KINDS[e.kind].sea).length;
     const inSea = !inDungeon && this.swimming && this.gen.tile(Math.floor(p.x), Math.floor(p.z)).salt;
     const crowd = this.rules.enemies; // 0 = a world with no hostile creatures
@@ -5196,7 +5206,7 @@ export class Game {
     }
     // and the regional creatures of the country underfoot, one abroad at a time as well
     const regionals = this.enemies.filter((e) => ENEMY_KINDS[e.kind].regional && !e.quest && !e.home && !e.disaster).length;
-    if (!inDungeon && this.rules.enemies && this.day >= 2 && !regionals && (this.regionalTimer -= dt) <= 0) {
+    if (!inDungeon && !inPit && this.rules.enemies && this.day >= 2 && !regionals && (this.regionalTimer -= dt) <= 0) {
       this.regionalTimer = REGIONAL_EVERY;
       if (Math.random() < 0.6) this.trySpawnRegional();
     }
@@ -5214,7 +5224,7 @@ export class Game {
       for (const a of this.wildlife.list) if (Math.hypot(a.x - p.x, a.z - p.z) < NOTICE) this.noteCreature(a.kind, WILDLIFE[a.kind].name);
     }
     const here = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).biome;
-    if (!inDungeon && ['mountain', 'snow', 'winter', 'ash', 'volcano'].includes(here) && crowd > 0 && golems < Math.max(1, Math.round(2 * crowd))) {
+    if (!inDungeon && !inPit && ['mountain', 'snow', 'winter', 'ash', 'volcano'].includes(here) && crowd > 0 && golems < Math.max(1, Math.round(2 * crowd))) {
       this.golemTimer -= dt;
       if (this.golemTimer <= 0) {
         this.golemTimer = 16;
@@ -5230,7 +5240,7 @@ export class Game {
     }
     // dark caves breed their own, at any hour, for someone who is underground (outside structured dungeons)
     const caves = this.enemies.filter((e) => e.cave).length;
-    if (!inDungeon && crowd > 0 && caves < Math.max(1, Math.round(3 * crowd)) && this.world.coveredAt(Math.floor(p.x), Math.floor(p.z), p.y)) {
+    if (!inDungeon && !inPit && crowd > 0 && caves < Math.max(1, Math.round(3 * crowd)) && this.world.coveredAt(Math.floor(p.x), Math.floor(p.z), p.y)) {
       this.caveTimer = (this.caveTimer ?? 6) - dt;
       if (this.caveTimer <= 0) {
         this.caveTimer = 8;
@@ -5238,7 +5248,7 @@ export class Game {
       }
     }
     // the first night is quiet, to give a new player time to find their feet
-    if (!inDungeon && night && this.day >= 2 && this.enemies.length - seaCount - golems - great - caves < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
+    if (!inDungeon && !inPit && night && this.day >= 2 && this.enemies.length - seaCount - golems - great - caves < Math.round(Math.min(8, 2 + Math.floor(this.day / 2)) * crowd)) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this.spawnTimer = 5;
@@ -5931,7 +5941,7 @@ export class Game {
       if (push > 0) this.knock = { x: ((p.x - from.x) / d) * push, z: ((p.z - from.z) / d) * push, t: 0.14 };
     }
     this.emit('hurt', { amount, from });
-    if (p.health <= 0) this.faint();
+    if (p.health <= 0 && !this.colosseum?.spare()) this.faint(); // a fall in a colosseum bout is a yield
   }
 
   get inCombat() { return this.combatTimer > 0; }
@@ -7776,6 +7786,7 @@ export class Game {
     this.villagers.tick(dt);
     this.law.tick(dt);
     this.mercenaries.tick(dt);
+    this.colosseum.tick(dt);
     this.command.tick(dt);
     this.quests.tick(dt);
     this.story.tick(dt);

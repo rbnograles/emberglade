@@ -51,7 +51,7 @@ import { buildModels, buildItemModels, addDroppedPacks } from './render/models.j
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { setFigureItemModels } from './render/figure-preview.js';
-import { Chunks, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
+import { Chunks, CHUNK, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
 import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
 import { FarLand, OUTER_RADIUS } from './render/farland.js';
@@ -889,7 +889,7 @@ game.on((type, data) => {
     hud.refresh();
   }
   if (type === 'hunter') {
-    if (data.state === 'dispatched') {
+    if (data.state === 'dispatched' && data.hunter?.pinnedSite !== 'colosseum') {
       consoleAnnouncer.push(buildHunterArrivalAnnouncement(data.hunter));
     } else if (data.state === 'spotted') {
       sfx('spotted');
@@ -897,6 +897,15 @@ game.on((type, data) => {
       sfx('chase_beat');
     } else if (data.state === 'called_off') {
       sfx('bounty_clear');
+    }
+    hud.refresh();
+  }
+  if (type === 'colosseum') {
+    if (data.state === 'called') sfx('chase_beat');
+    else if (data.state === 'begun') sfx('spotted');
+    else if (data.state === 'won') {
+      sfx('bounty_clear');
+      sparks.rise(p.x, p.y + 0.3, p.z, 0xf2c94c, 28, 0.9, 3.2);
     }
     hud.refresh();
   }
@@ -1545,6 +1554,7 @@ function objectUseVerb(obj) {
   if (obj.t === 'dungeon_exit') return 'Exit to surface';
   if (obj.t === 'dungeon_waystone') return 'Waystone checkpoints';
   if (obj.t === 'fortress_banner') return 'Claim war banner';
+  if (obj.t === 'arena_gong') return game.colosseum?.bout ? 'Bout in progress' : 'Strike the gong (fight)';
   if (obj.t === 'watcher_cairn') return 'Read chronicle';
   if (obj.t === 'bed') return 'Sleep';
   if (obj.t === 'campfire' || obj.t === 'workbench') return 'Craft';
@@ -1690,7 +1700,7 @@ addEventListener('pointermove', (e) => {
   pointerPos.active = true;
 }, true);
 
-const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'dungeon_stairs_down', 'dungeon_stairs_up', 'dungeon_exit', 'dungeon_waystone', 'fortress_banner', 'watcher_cairn', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'dungeon_stairs_down', 'dungeon_stairs_up', 'dungeon_exit', 'dungeon_waystone', 'fortress_banner', 'arena_gong', 'watcher_cairn', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to
@@ -3067,14 +3077,34 @@ function step(dt, realDt = dt) {
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
   // the distant ring, on foot only (in the air the full chunks already reach as far), after the full
   // chunks so a stand-in is let go the frame its full chunk is built
-  distant.update(p.x, p.z, {
-    // in the air it reaches four chunks further, past the wider full ring
-    radius: !lv.distantRadius ? 0 : airborne ? lv.distantRadius + 4 : lv.distantRadius, fullRadius, ms: airborne ? lv.distantMs + 1 : lv.distantMs, heading: travelling,
-    isFull: (cx, cz) => chunks.map.has(cx + ',' + cz),
-  });
+  // Down in the Sunken Colosseum's pit the world past the rim is out of sight, so the frame is spent on
+  // the pit alone: the distant ring covers the colosseum round its centre and nothing beyond it, and
+  // the far land is put away (not rebuilt) once the whole pit is built, until the player climbs back out.
+  const pit = game.colosseum?.inPit() ? game.gen.colosseum : null;
+  const isFull = (cx, cz) => chunks.map.has(cx + ',' + cz);
+  let pitBuilt = false;
+  if (pit) {
+    const reach = Math.ceil((pit.radius + CHUNK) / CHUNK);
+    distant.update(pit.x + 0.5, pit.z + 0.5, {
+      radius: reach, fullRadius: -1, ms: Math.max(1, lv.distantMs + 1), heading: null, isFull,
+      within: (cx, cz) => Math.hypot(Math.max(0, Math.abs(cx * CHUNK + CHUNK / 2 - pit.x) - CHUNK / 2), Math.max(0, Math.abs(cz * CHUNK + CHUNK / 2 - pit.z) - CHUNK / 2)) <= pit.radius,
+    });
+    pitBuilt = distant.reach >= reach * CHUNK;
+  } else {
+    distant.update(p.x, p.z, {
+      // in the air it reaches four chunks further, past the wider full ring
+      radius: !lv.distantRadius ? 0 : airborne ? lv.distantRadius + 4 : lv.distantRadius, fullRadius, ms: airborne ? lv.distantMs + 1 : lv.distantMs, heading: travelling,
+      isFull,
+    });
+  }
+  // (while the pit is still being built the far land stays up, so there is never a hole in it)
+  if (!pitBuilt) {
+    farLand.update(p.x, p.z, chunks.version + distant.version);
+    outerLand.update(p.x, p.z, farLand.cx + ',' + farLand.cz);
+  }
   probe.count('distant', distant.map.size);
-  farLand.update(p.x, p.z, chunks.version + distant.version);
-  outerLand.update(p.x, p.z, farLand.cx + ',' + farLand.cz);
+  farLand.mesh.visible = !pitBuilt && farLand.cx !== null;
+  outerLand.mesh.visible = !pitBuilt && outerLand.cx !== null;
   // the sight: from the air (an aircraft or the player's own wings) furthest, then riding, running, walking
   const sightGoal = aloft || game.soaring || game.gliding || game.surfing || descentActive ? SIGHT.air : riding ? SIGHT.ride : sprinting ? SIGHT.run : SIGHT.walk;
   sight += (sightGoal - sight) * ease(1.2, dt);
@@ -3469,7 +3499,8 @@ function step(dt, realDt = dt) {
   chunks.time.value = clock;
   const aboveGround = Math.min(AIR_VIEW.maxHeight, Math.max(0, playerY - game.topAt(p.x, p.z)));
   // the far land is there before the fog opens: until both rings are first built the haze stays close
-  const farReady = outerLand.cx !== null ? sight : farLand.cx !== null ? Math.min(sight, 300) : 120;
+  // (in the colosseum's built pit the far land is put away, and the haze only has to clear the far side)
+  const farReady = pitBuilt ? 300 : outerLand.cx !== null ? sight : farLand.cx !== null ? Math.min(sight, 300) : 120;
   sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, farReady + aboveGround * AIR_VIEW.perMetre, OUTER_RADIUS - 48);
   chunks.setGlow(sky.dome.material.uniforms.stars.value); // windows light up as the stars come out
   // Hero Descent aims from above the clouds: they are cleared away so the circle and the creatures in it show
