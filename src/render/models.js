@@ -528,6 +528,10 @@ export function buildItemModels(world) {
     .build(0.1));
   m.set('watering_can', new Vox().box(0, 0, 0, 4, 4, 3, mix([COPPER, 0xc9722f], 85)).box(5, 2, 1, 7, 2, 2, COPPER).box(8, 3, 1, 8, 4, 2, COPPER).box(-2, 1, 1, -1, 1, 2, 0x8a5a34)
     .box(-2, 2, 1, -2, 4, 2, 0x8a5a34).box(-1, 4, 1, -1, 4, 2, 0x8a5a34).build(0.1));
+  const bucket = (inside) => new Vox().box(0, 0, 0, 4, 0, 4, tone(COPPER, 0.8)).box(0, 1, 0, 0, 4, 4, COPPER).box(4, 1, 0, 4, 4, 4, COPPER).box(1, 1, 0, 3, 4, 0, COPPER).box(1, 1, 4, 3, 4, 4, COPPER)
+    .box(1, 1, 1, 3, inside ? 3 : 1, 3, inside ?? tone(COPPER, 0.6)).box(0, 5, 2, 0, 6, 2, 0x6b4226).box(4, 5, 2, 4, 6, 2, 0x6b4226).box(1, 7, 2, 3, 7, 2, 0x6b4226);
+  m.set('bucket', bucket(null).build(0.1));
+  m.set('water_bucket', bucket(0x4fa8e0).build(0.1));
   m.set('glider', new Vox().box(-6, 4, 0, 6, 4, 3, mix([0xf2efe6, 0xe6e0d0], 86)).box(-2, 0, 1, -2, 3, 1, HANDLE).box(2, 0, 1, 2, 3, 1, HANDLE).box(-2, 0, 1, 2, 0, 1, HANDLE).build(0.1));
 
   // things to wear

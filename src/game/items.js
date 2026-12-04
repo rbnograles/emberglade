@@ -284,6 +284,8 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   copper_sword: { name: 'Copper sword', weapon: 5, uses: 240, stack: 1, hint: 'LMB: attack' },
   hoe: { name: 'Hoe', tool: 'hoe', uses: 80, stack: 1, hint: 'LMB: till grass into soil' },
   watering_can: { name: 'Watering can', tool: 'can', stack: 1, hint: 'RMB: water crops, refill at a pond' },
+  bucket: { name: 'Bucket', tool: 'bucket', stack: 1, hint: 'RMB: fill at a pond or the sea' },
+  water_bucket: { name: 'Water bucket', tool: 'bucket', full: true, stack: 1, hint: 'RMB: pour into a hole to fill it with water' },
   campfire: { name: 'Campfire', place: 'campfire', hint: 'RMB: place' },
   workbench: { name: 'Workbench', place: 'workbench', hint: 'RMB: place' },
   fence: { name: 'Fence', place: 'fence', hint: 'RMB: place' },

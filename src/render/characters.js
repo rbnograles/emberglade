@@ -1848,13 +1848,13 @@ export class PlayerModel {
   }
 
   // Watering: the can held out over the soil and tipped, spout down, while the water runs.
-  startPour() { this.startWaterWork('pour', 'watering_can', POUR_TIME); }
+  startPour(item = 'watering_can') { this.startWaterWork('pour', item, POUR_TIME); }
 
   // Filling at the water's edge: kneel, push the can or flask in on its side until it is full and lift it out
   // dripping. The flask is dipped the same way, then drunk from. item: 'watering_can' or any flask tier ID.
   startFill(item) {
     if (ITEMS[item]?.flask) this.startWaterWork('fill-flask', item, FLASK_FILL_TIME);
-    else this.startWaterWork('fill-can', 'watering_can', FILL_TIME);
+    else this.startWaterWork('fill-can', item === 'bucket' ? 'bucket' : 'watering_can', FILL_TIME);
   }
 
   startWaterWork(kind, item, span) {

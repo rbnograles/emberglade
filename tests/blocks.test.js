@@ -482,6 +482,42 @@ describe('mining the ground', () => {
     expect(t.bed).toBe(was - 2);
   });
 
+  it('runs on into a dug-out pit beside the ground it pours into, and fills it', () => {
+    // the sea at 2,0; the bank at 1,0 between it and a dry pit dug at 1,1 and 1,2
+    const g = madeWorld({ '1,0': { h: -0.1 }, '2,0': { h: -0.3, water: true, salt: true, bed: -4 }, '1,1': { h: -1 }, '1,2': { h: -1.5 }, '1,3': { h: 0.5 } });
+    holdItem(g, 'stone_pickaxe');
+    put(g, 0, 0, 0);
+    let n = 0;
+    while (!g.mineBlock(top(1, 0, -0.1)) && n < 20) n++;
+    for (const key of ['1,1', '1,2']) {
+      const edit = g.gen.ground.get(key);
+      expect(edit.wet).toBe(true);
+      expect(edit.flood).toBe(-0.3);
+      expect(edit.salt).toBe(true);
+    }
+    expect(g.gen.ground.get('1,1').h).toBe(-1); // the pit's floor is left as it was dug
+    // ground above the water stays dry
+    expect(g.gen.ground.has('0,0')).toBe(false);
+    expect(g.gen.ground.has('1,3')).toBe(false);
+  });
+
+  it('fills a bucket at the water and pours it into a hole, up to its lowest rim', () => {
+    const g = madeWorld({ '-1,0': { h: 0, water: true, bed: -2 }, '1,0': { h: -1 }, '1,1': { h: -1 }, '2,0': { h: 0.5 } });
+    put(g, 0, 0, 0);
+    holdItem(g, 'bucket');
+    g.secondary(-1, 0, true, 0, null);
+    expect(g.held.id).toBe('water_bucket');
+    g.secondary(1, 0, true, 0, top(1, 0, -1));
+    expect(g.held.id).toBe('bucket');
+    expect(g.gen.ground.get('1,0')).toMatchObject({ wet: true, flood: 0 });
+    expect(g.gen.ground.get('1,1')).toMatchObject({ wet: true, flood: 0 });
+    // on flat ground it would only run away
+    holdItem(g, 'water_bucket');
+    g.secondary(0, 1, true, 0, top(0, 1, 0));
+    expect(g.held.id).toBe('water_bucket');
+    expect(g.gen.ground.has('0,1')).toBe(false);
+  });
+
   it('brings down what stood on a block that is mined away', () => {
     const g = madeWorld({ '1,0': { h: 3 } });
     g.world.set(1, 0, { t: 'wood_wall', placed: true });
