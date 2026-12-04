@@ -3248,6 +3248,11 @@ export class Enemies {
       winged: rig.parts.some((p) => p.kind === 'wing'), // jointed wings that fold and beat (the dragons)
       titan: rig.parts.some((p) => p.kind === 'hips'), // posed joint by joint by its own motion (the Unmade Titan)
     }]));
+    // Past FAR_FIGURE a creature is drawn as one merged mesh of its parts at rest, in its kind's own
+    // material (so it keeps its glow and still flashes red when struck): one draw and one shadow
+    // instead of seven of each. Big, winged and titan creatures are seen moving from far off, so they
+    // keep every part. One geometry per kind, shared by every creature of it.
+    for (const [id, k] of Object.entries(this.kinds)) k.stands = !k.winged && !k.titan && (ENEMY_KINDS[id]?.size ?? 1) <= 2.5;
     this.gusts = new Gusts(scene); // the wind their wings make
     // whatever they throw, in flight: unit cubes, stretched and coloured to suit each kind of shot
     this.shotGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -3281,9 +3286,28 @@ export class Enemies {
       }
       entry.parts.push({ mesh: m, kind: p.kind, phase: p.phase });
     }
+    if (kind.stands) {
+      kind.farGeometry ??= mergeFigure(group); // the parts still stand at rest: nothing has posed them yet
+      entry.far = new THREE.Mesh(kind.farGeometry, kind.material);
+      entry.far.userData.farFigure = true;
+      entry.far.castShadow = true;
+      entry.far.visible = false;
+      group.add(entry.far);
+    }
     this.scene.add(group);
     this.shown.set(e.id, entry);
     return entry;
+  }
+
+  // Near: every part drawn and moving. Far: the merged stand-in, and a shadow only within the sun's reach.
+  standIn(v, e) {
+    const p = this.game.player, far = p ? Math.hypot(e.x - p.x, e.z - p.z) : 0, distant = far > FAR_FIGURE;
+    if (distant !== !!v.distant) {
+      v.distant = distant;
+      for (const c of v.group.children) c.visible = c === v.far ? distant : !distant;
+    }
+    v.far.castShadow = far < SHADOW_REACH;
+    return distant;
   }
 
   // The Unmade Titan (render/titan-rig.js) is posed whole by its own motion, not part by part: seated
@@ -3355,12 +3379,14 @@ export class Enemies {
       const stride = Math.sin(t * gait.pace) * v.step, idle = Math.sin(t * 1.8);
       // striking: 0 -> 1 -> 0 over a third of a second
       const strike = Math.sin(Math.min(1, (e.strike ?? 0) / 0.35) * Math.PI);
+      const distant = v.far ? this.standIn(v, e) : false;
       const wing = this.kinds[e.kind].winged ? flapWings(v, e, kind.size, dt, strike) : null;
       if (wing?.gust) {
         const reach = 3.2 * v.group.scale.x; // half the wingspan, in tiles
         this.gusts.blow(v.group.position.x, e.y, v.group.position.z, this.game.ground?.(e.x, e.z) ?? 0, reach, wing.gust);
       }
-      for (const p of v.parts) {
+      // a far stand-in does not move its limbs: only where it stands, faces and squashes
+      if (!distant) for (const p of v.parts) {
         const r = p.mesh.rotation;
         if (p.kind === 'leg') r.z = stride * p.phase * 0.65;
         else if (p.kind === 'arm') r.z = stride * p.phase * 0.5 + idle * 0.05 + strike * 2.1; // thrown up and forward
