@@ -35,6 +35,28 @@ const ACTION_ICONS = {
   tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l2.8-2.8a4.5 4.5 0 0 1-6.2 6.2L7 20l-3-3 7.3-7.3a4.5 4.5 0 0 1 6.2-6.2l-2.8 2.8z"/>',
 };
 
+const MOVE_ICONS = {
+  jump: 'jump', climb: 'jump', 'take off': 'jump', fly: 'jump', leap: 'jump', 'swim up': 'jump', rise: 'jump', up: 'jump',
+  dive: 'dive', descend: 'dive', 'swim down': 'dive', sink: 'dive',
+  run: 'run', boost: 'run', surf: 'run',
+};
+
+// What the three movement buttons do right now, from where the player is: on foot, flying, in the
+// water or at the controls of a vehicle. A null label means the button would do nothing, so it hides.
+// s: { vehicle (its VEHICLES spec or null), vehicleAir, soaring, canBoost, canSoar, airborne,
+// swimming, submerged, waterWalking, canSurf }
+export function movementLabels(s) {
+  if (s.vehicle) {
+    if (s.vehicle.fly) return { jump: s.vehicleAir ? 'Climb' : 'Take off', dive: s.vehicleAir ? 'Descend' : null, run: null };
+    if (s.vehicle.dive) return { jump: 'Rise', dive: 'Dive', run: null };
+    return { jump: null, dive: null, run: null };
+  }
+  if (s.soaring) return { jump: 'Climb', dive: 'Descend', run: s.canBoost ? 'Boost' : null };
+  if (s.swimming) return { jump: s.submerged ? 'Swim up' : 'Leap', dive: s.submerged ? 'Swim down' : 'Dive', run: s.canSurf ? 'Surf' : null };
+  if (s.waterWalking) return { jump: 'Jump', dive: 'Sink', run: 'Run' };
+  return { jump: s.canSoar && s.airborne ? 'Fly' : 'Jump', dive: null, run: 'Run' };
+}
+
 /**
  * Resolves a dynamic touch action button label (e.g. "Drink", "Jump", "Chop", "Use") into a
  * crisp 24×24 line-art SVG icon string.
@@ -52,7 +74,9 @@ const ACTION_ICONS = {
 export function actionIconSvg(verb) {
   const v = String(verb || '').toLowerCase();
   let key = 'tool';
-  if (/attack|strike|shoot|fire|cannon|cast/.test(v)) key = 'attack';
+  // the movement buttons' own words come first, so "Take off" is not read as taking an item
+  if (MOVE_ICONS[v]) key = MOVE_ICONS[v];
+  else if (/attack|strike|shoot|fire|cannon|cast/.test(v)) key = 'attack';
   else if (/chop/.test(v)) key = 'chop';
   else if (/mine|dig|till|restore/.test(v)) key = 'mine';
   else if (/drink|water/.test(v)) key = 'drink';

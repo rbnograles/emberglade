@@ -142,7 +142,21 @@ canvas#game { touch-action: none; }
 .damage-numbers .dmg.boss { font-size: 19px; color: #ffe08a; }
 .damage-numbers .dmg.crit { font-size: 22px; color: #ff8a3a; }
 .damage-numbers .dmg.crit::after { content: '!'; }
-@media (pointer: coarse) { #bossbar { top: 50px; width: min(420px, 70vw); } }
+/* on a phone the boss bar is a slim strip under the compass, between the plate and the minimap, and the goal
+   and task list step aside while it is up, so the fight itself keeps the screen */
+@media (pointer: coarse) {
+  #bossbar { top: calc(42 * var(--u)); width: min(40vw, calc(320 * var(--u))); padding: calc(3 * var(--u)) calc(8 * var(--u)) calc(4 * var(--u)); border-width: 1.5px; border-radius: calc(8 * var(--u)); }
+  #bossbar .bb-head { gap: calc(6 * var(--u)); font-size: calc(10.5 * var(--u)); white-space: nowrap; overflow: hidden; }
+  #bossbar .bb-tier, #bossbar .bb-days { font-size: calc(9 * var(--u)); }
+  #bossbar .bb-track { height: calc(7 * var(--u)); margin: calc(3 * var(--u)) 0 calc(2 * var(--u)); }
+  #bossbar .bb-foot { font-size: calc(9 * var(--u)); }
+  .damage-numbers .dmg { font-size: 12px; }
+  .damage-numbers .dmg.boss { font-size: 14px; }
+  .damage-numbers .dmg.crit { font-size: 16px; }
+  body:has(#bossbar:not([hidden])) :is(#goal, #quests) { display: none; }
+  body:has(#bossbar:not([hidden])) #toasts { top: calc(96 * var(--u)); }
+  body:has(#bossbar:not([hidden])) #status { top: calc(96 * var(--u)); }
+}
 @media (prefers-reduced-motion: reduce) { #bossbar .bb-fill { transition: none; } }
 
 /* ---------- markers in the world ---------- */
@@ -426,9 +440,27 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #bottomright { top: calc(44 * var(--u)); bottom: auto; right: var(--safe-r); flex-direction: column-reverse; gap: calc(3 * var(--u)); }
   #minimap { width: calc(78 * var(--u)); height: calc(78 * var(--u)); border-width: 2px; border-radius: calc(12 * var(--u)); }
   #home-label { max-width: calc(130 * var(--u)); padding: 1px calc(6 * var(--u)); font-size: calc(10 * var(--u)); }
+  /* the bounty meter shrinks to its helms and sits left of the minimap, so the right edge stays free for the pad */
+  #bottomright #bounty-hud { position: absolute; top: 0; right: calc(100% + calc(5 * var(--u))); padding: calc(3 * var(--u)) calc(6 * var(--u)); border-radius: calc(8 * var(--u)); }
+  #bounty-hud .bounty-hud-label { display: none; }
+  #bounty-hud .bounty-helm { width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
+
+  /* the left column never reaches down into the stick: the task list scrolls inside what is left */
+  #topleft { max-height: calc(100dvh - var(--safe-b) - calc(214 * var(--u))); }
+  #topleft > * { flex-shrink: 0; }
+  #topleft > #quests { flex-shrink: 1; min-height: 0; max-height: none; }
+
+  /* the command bar folds to one small chip above the hotbar; a tap opens its orders */
+  #hotbar-stack { position: relative; }
+  #command-bar { position: absolute; left: 0; bottom: calc(100% + calc(4 * var(--u))); margin: 0; padding: calc(3 * var(--u)); gap: calc(3 * var(--u)); align-items: flex-start; border-radius: calc(10 * var(--u)); max-width: min(78vw, calc(420 * var(--u))); }
+  #command-bar .cmd-chip { display: inline-flex; }
+  #command-bar:not(.open) .cmd-row { display: none; }
+  #command-bar .cmd-row { gap: calc(4 * var(--u)); font-size: calc(10 * var(--u)); }
+  #command-bar .cmd-label { min-width: 0; }
+  #command-bar .cmd-btn { padding: calc(4 * var(--u)) calc(7 * var(--u)); font-size: calc(10 * var(--u)); min-height: calc(26 * var(--u)); }
 
   /* --- the bottom strip fills the gap between the stick and the action pad --- */
-  #bottom { left: calc(var(--safe-l) + calc(140 * var(--u))); right: calc(var(--safe-r) + calc(222 * var(--u))); bottom: var(--safe-b); transform: none; gap: calc(4 * var(--u)); }
+  #bottom { left: calc(var(--safe-l) + calc(140 * var(--u))); right: calc(var(--safe-r) + calc(214 * var(--u))); bottom: var(--safe-b); transform: none; gap: calc(4 * var(--u)); }
   #skillbar, #skillbar-row { display: none !important; } /* touch has its own skill pad, swapped in for the action buttons */
   #hotbar-row { width: 100%; max-width: calc(520 * var(--u)); align-items: center; gap: calc(4 * var(--u)); }
   #hotbar-stack { flex: 1; min-width: 0; }
@@ -468,104 +500,91 @@ body:has(#tip.on) #held-name { opacity: 0; }
   /* the journal lives beside the pack in the hotbar now */
   #touch-controls .touch-chronicle { display: none; }
 
-  /* the action pad: the big button hits, picks, eats and drinks; the gaps between buttons swallow near misses */
-  .touch-pad { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); width: calc(210 * var(--u)); height: calc(156 * var(--u)); pointer-events: auto; touch-action: none; }
-  #touch-controls .touch-pad button { position: absolute; width: calc(58 * var(--u)); height: calc(58 * var(--u)); font-size: calc(10.5 * var(--u)); border-radius: 50%;
+  /* the action pad: Tool in the corner, Jump above it and Place beside it, and Use, Run and Dive filling the
+     diagonal spot and then an outer arc in that order (main.js sets data-slot), so the pad closes up when
+     a button hides. Arc centres from Tool's centre: inner 84u at 0/45/90 degrees, outer 148u at 46/80 degrees. */
+  .touch-pad { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); width: calc(214 * var(--u)); height: calc(214 * var(--u));
+    pointer-events: none; touch-action: none; animation: hud-pop 0.16s ease-out; }
+  #touch-controls .touch-pad button { position: absolute; width: calc(58 * var(--u)); height: calc(58 * var(--u)); border-radius: 50%; pointer-events: auto;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(2 * var(--u)); line-height: 1; }
+  #touch-controls .touch-pad button[hidden] { display: none; }
   #touch-controls .touch-pad button .act-ic { display: grid; place-items: center; width: calc(20 * var(--u)); height: calc(20 * var(--u)); pointer-events: none; }
   #touch-controls .touch-pad button .act-ic svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  #touch-controls .touch-pad button .act-lbl { font-size: calc(10 * var(--u)); font-weight: 800; max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
-  #touch-controls .touch-pad .tool { right: 0; bottom: 0; width: calc(84 * var(--u)); height: calc(84 * var(--u)); font-size: calc(12 * var(--u)); line-height: 1.05; color: var(--accent); border-color: var(--accent); gap: calc(3 * var(--u)); }
+  #touch-controls .touch-pad button .act-lbl { font-size: calc(10 * var(--u)); font-weight: 800; max-width: 92%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+  #touch-controls .touch-pad .tool { right: 0; bottom: 0; width: calc(84 * var(--u)); height: calc(84 * var(--u)); color: var(--accent); border-color: var(--accent); gap: calc(3 * var(--u)); }
   #touch-controls .touch-pad .tool .act-ic { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
   #touch-controls .touch-pad .tool .act-lbl { font-size: calc(12 * var(--u)); }
-  #touch-controls .touch-pad .place { right: calc(96 * var(--u)); bottom: calc(2 * var(--u)); }
-  #touch-controls .touch-pad .use { right: calc(88 * var(--u)); bottom: calc(70 * var(--u)); }
-  #touch-controls .touch-pad .jump { right: calc(14 * var(--u)); bottom: calc(94 * var(--u)); }
-  #touch-controls .touch-pad .run { right: calc(150 * var(--u)); bottom: calc(58 * var(--u)); }
-  #touch-controls .touch-pad .dive { right: calc(150 * var(--u)); bottom: calc(126 * var(--u)); }
+  #touch-controls .touch-pad .jump { right: calc(13 * var(--u)); bottom: calc(97 * var(--u)); }
+  #touch-controls .touch-pad .place { right: calc(97 * var(--u)); bottom: calc(13 * var(--u)); }
+  #touch-controls .touch-pad .use { right: calc(72 * var(--u)); bottom: calc(72 * var(--u)); }
+  #touch-controls .touch-pad .run { right: calc(123 * var(--u)); bottom: calc(119 * var(--u)); }
+  #touch-controls .touch-pad .dive { right: calc(162 * var(--u)); bottom: calc(42 * var(--u)); }
+  #touch-controls .touch-pad button[data-slot='i1'] { right: calc(72 * var(--u)); bottom: calc(72 * var(--u)); }
+  #touch-controls .touch-pad button[data-slot='o1'] { right: calc(123 * var(--u)); bottom: calc(119 * var(--u)); }
+  #touch-controls .touch-pad button[data-slot='o2'] { right: calc(162 * var(--u)); bottom: calc(42 * var(--u)); }
+  #touch-controls .touch-pad :is(.run, .dive) { width: calc(52 * var(--u)); height: calc(52 * var(--u)); }
+  #touch-controls .touch-pad button[data-slot='i1'] { width: calc(58 * var(--u)); height: calc(58 * var(--u)); }
   #touch-controls .touch-pad .run.on { color: #2b2420; background: var(--accent); border-color: var(--accent); } /* latched on by a tap */
+  /* in the air or the water the movement buttons take the sky-blue of the mana bar, so the change of mode reads at a glance */
+  #touch-controls .touch-pad :is(.jump, .dive, .run)[data-verb]:not([data-verb='Jump']):not([data-verb='Run']) { color: #cfe6ff; border-color: #6fa8e6; background: rgba(28, 44, 70, 0.9); }
 
-  /* the redesigned mobile skill panel: glassmorphic 3x3 grid with skill names, mana costs,
-     branch-tinted accents, live mana readout, and quick Edit access to the skill sheet */
-  .touch-skills-panel { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); display: flex; flex-direction: column; gap: calc(5 * var(--u));
-    padding: calc(7 * var(--u)); background: rgba(18, 22, 34, 0.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    border: 1.5px solid rgba(114, 174, 255, 0.35); border-radius: calc(16 * var(--u)); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
-    pointer-events: auto; touch-action: none; animation: hud-pop 0.16s ease-out; }
-  .touch-skills-head { display: flex; align-items: center; justify-content: space-between; gap: calc(6 * var(--u)); padding: 0 calc(2 * var(--u)); }
-  .touch-mana { font-size: calc(10 * var(--u)); font-weight: 800; color: #9fcbff; letter-spacing: 0.2px; padding: calc(2 * var(--u)) calc(7 * var(--u));
-    border-radius: 999px; background: rgba(90, 168, 255, 0.16); border: 1px solid rgba(90, 168, 255, 0.35); white-space: nowrap; }
-  #touch-controls .touch-skills-edit { height: calc(22 * var(--u)); padding: 0 calc(9 * var(--u)); font-size: calc(10 * var(--u)); border-radius: 999px;
-    color: var(--cream); background: rgba(255, 246, 227, 0.08); border: 1.5px solid rgba(255, 246, 227, 0.22); }
-  .touch-skills { --sk-w: calc(64 * var(--u)); --sk-h: calc(52 * var(--u)); --skg: calc(5 * var(--u)); display: grid; grid-template-columns: repeat(3, var(--sk-w)); gap: var(--skg);
-    pointer-events: auto; touch-action: none; }
+  /* the skill wheel, in the pad's corner: nine slices round a knob. Drag the knob to a slice and let go to cast,
+     or press a slice to hold it ready and aim it */
+  #touch-controls { --wheel: min(calc(196 * var(--u)), calc(100dvh - var(--safe-b) - 150px)); }
+  .touch-skills-panel { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); width: var(--wheel); height: var(--wheel);
+    pointer-events: none; touch-action: none; animation: hud-pop 0.16s ease-out; }
   #touch-controls:not(.skills-mode) .touch-skills-panel, #touch-controls.skills-mode .touch-pad { display: none; }
-  .touch-pad { animation: hud-pop 0.16s ease-out; }
-  #touch-controls .touch-skills .skill-slot { width: var(--sk-w); height: var(--sk-h); border-radius: calc(12 * var(--u));
-    background: linear-gradient(180deg, color-mix(in srgb, var(--glyph, #5aa8ff) 16%, rgba(22, 28, 44, 0.92)), rgba(16, 20, 32, 0.96));
-    border: 1.5px solid color-mix(in srgb, var(--glyph, #5aa8ff) 55%, rgba(255, 255, 255, 0.18));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); transition: transform 0.12s ease, border-color 0.15s ease; }
-  #touch-controls .touch-skills .skill-slot .icon { inset: auto; top: calc(5 * var(--u)); left: 50%; transform: translateX(-50%); width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
-  #touch-controls .touch-skills .skill-slot .name { position: absolute; left: calc(3 * var(--u)); right: calc(3 * var(--u)); bottom: calc(3 * var(--u));
-    font-size: calc(9 * var(--u)); font-weight: 800; line-height: 1.1; text-align: center; color: var(--cream);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
-  #touch-controls .touch-skills .skill-slot .mana-cost { position: absolute; top: calc(3 * var(--u)); right: calc(4 * var(--u));
-    font-size: calc(8.5 * var(--u)); font-weight: 800; line-height: 1; color: #9fcbff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); pointer-events: none; }
+  .touch-skills { position: relative; width: 100%; height: 100%; border-radius: 50%; pointer-events: auto; touch-action: none; }
+  .touch-skills .wheel-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45)); }
+  .wheel-slice { fill: rgba(18, 22, 34, 0.84); stroke: rgba(114, 174, 255, 0.4); stroke-width: 1.2; transition: fill 0.1s ease, stroke 0.1s ease; }
+  .wheel-slice.picked { fill: rgba(242, 201, 76, 0.38); stroke: var(--accent); stroke-width: 2; }
+  .wheel-hub { fill: rgba(12, 16, 26, 0.6); stroke: rgba(114, 174, 255, 0.25); stroke-width: 1; }
+  .wheel-core { position: absolute; left: 50%; top: 50%; width: 30%; height: 30%; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    transform: translate(calc(-50% + var(--kx, 0px)), calc(-50% + var(--ky, 0px))); pointer-events: none; text-align: center;
+    background: radial-gradient(circle at 35% 30%, #3a5a8c, #1a2740 70%); border: 2px solid #8fbfff; box-shadow: 0 0 0 3px rgba(90, 168, 255, 0.18), 0 4px 10px rgba(0, 0, 0, 0.5); }
+  .touch-skills:not(.dragging) .wheel-core { transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
+  .touch-skills.dragging .wheel-core { border-color: var(--accent); }
+  .wheel-pick { max-width: 92%; font-size: calc(8.5 * var(--u)); font-weight: 800; line-height: 1.05; color: var(--accent); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .wheel-pick:empty { display: none; }
+  .touch-skills.has-pick .touch-mana { display: none; }
+  .touch-mana { font-size: calc(9 * var(--u)); font-weight: 800; line-height: 1.1; color: #cfe6ff; white-space: nowrap; }
+  #touch-controls .touch-skills .skill-slot { position: absolute; width: 21%; height: 21%; transform: translate(-50%, -50%); border-radius: 50%; overflow: hidden; pointer-events: none;
+    background: color-mix(in srgb, var(--glyph, #5aa8ff) 18%, rgba(16, 20, 32, 0.9)); border: 1.5px solid color-mix(in srgb, var(--glyph, #5aa8ff) 60%, rgba(255, 255, 255, 0.2));
+    transition: transform 0.12s ease, border-color 0.12s ease; }
+  #touch-controls .touch-skills .skill-slot .icon { inset: 14%; }
+  #touch-controls .touch-skills .skill-slot .icon:has(.skill-art) { inset: 0; }
+  #touch-controls .touch-skills .skill-slot :is(.name, .key) { display: none; }
+  #touch-controls .touch-skills .skill-slot .mana-cost { position: absolute; left: 0; right: 0; bottom: 4%; font-size: calc(8 * var(--u)); font-weight: 800; line-height: 1; text-align: center;
+    color: #cfe6ff; text-shadow: 0 1px 2px #000, 0 0 3px #000; pointer-events: none; }
   #touch-controls .touch-skills .skill-slot .mana-cost:empty { display: none; }
-  #touch-controls .touch-skills .skill-slot .key { display: none; }
-  #touch-controls .touch-skills .skill-slot .secs { font-size: calc(17 * var(--u)); }
-  #touch-controls .touch-skills .skill-slot.empty { opacity: 0.78; background: rgba(255, 246, 227, 0.04); border: 1.5px dashed rgba(255, 246, 227, 0.24); box-shadow: none; }
-  #touch-controls .touch-skills .skill-slot.empty .icon svg { stroke: rgba(255, 246, 227, 0.45); filter: none; }
-  #touch-controls .touch-skills .skill-slot.empty .name { color: rgba(255, 246, 227, 0.58); }
-  #touch-controls .touch-skills .skill-slot.low { border-color: rgba(90, 168, 255, 0.25); }
-  #touch-controls .touch-skills .skill-slot.low .icon, #touch-controls .touch-skills .skill-slot.low .name { opacity: 0.38; }
+  #touch-controls .touch-skills .skill-slot .secs { font-size: calc(15 * var(--u)); }
+  #touch-controls .touch-skills .skill-slot.empty { opacity: 0.7; background: rgba(255, 246, 227, 0.04); border: 1.5px dashed rgba(255, 246, 227, 0.3); }
+  #touch-controls .touch-skills .skill-slot.empty .icon svg { stroke: rgba(255, 246, 227, 0.5); filter: none; }
+  #touch-controls .touch-skills .skill-slot.low .icon { opacity: 0.35; }
   #touch-controls .touch-skills .skill-slot.low .mana-cost { color: #ff8a93; }
-  #touch-controls .touch-skills .skill-slot.on { border-color: var(--accent); box-shadow: 0 0 10px rgba(242, 201, 76, 0.65), inset 0 0 0 1px rgba(242, 201, 76, 0.4); }
-  #touch-controls .touch-skills .skill-slot.aiming { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(242, 201, 76, 0.4), 0 0 14px rgba(242, 201, 76, 0.7); transform: translateY(-2px); }
-  #touch-controls .touch-skills .skill-slot:active { transform: scale(0.94); }
+  #touch-controls .touch-skills .skill-slot.on { border-color: var(--accent); box-shadow: 0 0 10px rgba(242, 201, 76, 0.65); }
+  #touch-controls .touch-skills .skill-slot:is(.aiming, .picked) { border-color: var(--accent); transform: translate(-50%, -50%) scale(1.14); box-shadow: 0 0 12px rgba(242, 201, 76, 0.75); }
+  /* Edit sits in the wheel's top-right corner, clear of the ring */
+  #touch-controls .touch-skills-edit { position: absolute; right: 0; top: 0; height: calc(24 * var(--u)); padding: 0 calc(9 * var(--u)); font-size: calc(10 * var(--u)); border-radius: 999px;
+    pointer-events: auto; color: var(--cream); background: rgba(18, 22, 34, 0.88); border: 1.5px solid rgba(255, 246, 227, 0.25); }
 
-  /* Skills / Actions toggle: nestled directly above Use & Jump in Actions mode, then smoothly adjusts
-     into a sleek Actions pill docked above the skill panel when switching modes */
-  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + calc(56 * var(--u))); bottom: calc(var(--safe-b) + calc(156 * var(--u))); width: calc(50 * var(--u)); height: calc(50 * var(--u)); border-radius: 50%;
+  /* Skills / Actions toggle: the outer arc's top spot on the pad; over the wheel it moves to the top-left corner */
+  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + calc(48 * var(--u))); bottom: calc(var(--safe-b) + 2px + calc(162 * var(--u))); width: calc(50 * var(--u)); height: calc(50 * var(--u)); border-radius: 50%;
     display: grid; place-items: center; color: #b8d8ff; border-color: var(--mana); background: rgba(24, 32, 52, 0.92);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-    transition: right 0.2s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.14s ease, background-color 0.18s ease, border-color 0.18s ease; }
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); transition: transform 0.14s ease, background-color 0.18s ease, border-color 0.18s ease; }
   .mode-toggle > span { display: flex; flex-direction: column; align-items: center; gap: 1px; }
-  .mode-toggle svg { width: calc(20 * var(--u)); height: calc(20 * var(--u)); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .mode-toggle svg { width: calc(18 * var(--u)); height: calc(18 * var(--u)); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .mode-toggle b { font-size: calc(9 * var(--u)); font-weight: 800; letter-spacing: 0.3px; line-height: 1; }
   #touch-controls .mode-toggle .to-actions, #touch-controls.skills-mode .mode-toggle .to-skills { display: none; }
-  #touch-controls.skills-mode .mode-toggle { right: var(--safe-r); bottom: calc(var(--safe-b) + calc(222 * var(--u))); width: calc(38 * var(--u)); height: calc(38 * var(--u)); padding: 0; border-radius: 50%;
-    color: #10203a; background: var(--mana); border-color: #b8d8ff; }
+  #touch-controls.skills-mode .mode-toggle { right: calc(var(--safe-r) + var(--wheel) - calc(28 * var(--u))); bottom: calc(var(--safe-b) + 2px + var(--wheel) - calc(28 * var(--u)));
+    width: calc(36 * var(--u)); height: calc(36 * var(--u)); color: #10203a; background: var(--mana); border-color: #b8d8ff; }
   #touch-controls.skills-mode .mode-toggle .to-actions { display: grid; place-items: center; }
-  #touch-controls.skills-mode .mode-toggle svg { width: calc(20 * var(--u)); height: calc(20 * var(--u)); stroke-width: 2.8; }
+  #touch-controls.skills-mode .mode-toggle svg { stroke-width: 2.8; }
 }
 @keyframes hud-pop { from { opacity: 0; transform: scale(0.92); } }
 
 /* narrower phones: a tighter action pad and skill pad */
 @media (pointer: coarse) and (max-width: 720px) {
-  .touch-pad { width: 140px; height: 172px; }
-  #touch-controls .touch-pad button { width: 52px; height: 52px; font-size: 9.5px; }
-  #touch-controls .touch-pad button .act-ic { width: 17px; height: 17px; }
-  #touch-controls .touch-pad button .act-lbl { font-size: 9px; }
-  #touch-controls .touch-pad .tool { width: 76px; height: 76px; }
-  #touch-controls .touch-pad .tool .act-ic { width: 24px; height: 24px; }
-  #touch-controls .touch-pad .tool .act-lbl { font-size: 11px; }
-  #touch-controls .touch-pad .place { right: 82px; bottom: 2px; }
-  #touch-controls .touch-pad .use { right: 74px; bottom: 60px; }
-  #touch-controls .touch-pad .jump { right: 10px; bottom: 84px; }
-  #touch-controls .touch-pad .run { right: 60px; bottom: 120px; }
-  #touch-controls .touch-pad .dive { right: 120px; bottom: 120px; }
-  .touch-skills-panel { padding: 5px; gap: 4px; border-radius: 14px; }
-  .touch-mana { font-size: 9.5px; padding: 2px 6px; }
-  #touch-controls .touch-skills-edit { height: 20px; padding: 0 8px; font-size: 9.5px; }
-  .touch-skills { --sk-w: 54px; --sk-h: 44px; --skg: 4px; }
-  #touch-controls .touch-skills .skill-slot { border-radius: 10px; }
-  #touch-controls .touch-skills .skill-slot .icon { top: 4px; width: 20px; height: 20px; }
-  #touch-controls .touch-skills .skill-slot .name { font-size: 8.5px; bottom: 2px; }
-  #touch-controls .touch-skills .skill-slot .mana-cost { font-size: 8px; top: 2px; right: 3px; }
-  #touch-controls .mode-toggle { right: calc(var(--safe-r) + 8px); bottom: calc(var(--safe-b) + 146px); width: 46px; height: 46px; }
-  #touch-controls.skills-mode .mode-toggle { right: var(--safe-r); bottom: calc(var(--safe-b) + 190px); width: 34px; height: 34px; padding: 0; border-radius: 50%; }
-  #bottom { right: calc(var(--safe-r) + 156px); }
-  body:has(#touch-controls.skills-mode) #bottom { right: calc(var(--safe-r) + 188px); }
   #walk-stick { width: 108px; height: 108px; }
   #bottom { left: calc(var(--safe-l) + 128px); }
 }
@@ -627,6 +646,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   max-width: 96vw;
 }
 .command-bar.hidden { display: none; }
+.cmd-chip { display: none; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 7px; border: 1px solid rgba(242, 201, 76, 0.4); background: rgba(255, 255, 255, 0.06); color: #f7eedc; font: inherit; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.command-bar.open .cmd-chip { border-color: #f2c94c; background: rgba(242, 201, 76, 0.22); }
 .cmd-row {
   display: flex;
   align-items: center;

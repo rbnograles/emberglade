@@ -85,3 +85,38 @@
   #chronicle .chronicle-skill-art { height: auto; }
   #chronicle .chronicle-skill-thumb { height: 44px; }
 }
+/* a phone held sideways: the title, the tabs and Close share one slim row, and the book gets the rest of the screen */
+@media (max-height: 520px) {
+  #chronicle .chronicle-card {
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  #chronicle .chronicle-card header { flex-wrap: nowrap; align-items: center; gap: 10px; padding-bottom: 6px; }
+  #chronicle .chronicle-brand { flex: 0 0 auto; }
+  #chronicle .chronicle-brand h2 { font-size: 18px; white-space: nowrap; }
+  #chronicle .chronicle-brand p { display: none; }
+  #chronicle .chronicle-card nav { order: 0; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; padding-bottom: 0; }
+  #chronicle .chronicle-card nav::-webkit-scrollbar { display: none; }
+  #chronicle .chronicle-card .tab { flex: 0 0 auto; padding: 6px 9px; font-size: 11px; white-space: nowrap; }
+  #chronicle .chronicle-card header > .chip { order: 4; flex: 0 0 auto; padding: 6px 10px; font-size: 11px; }
+  #chronicle .chronicle-card > .note { display: none; }
+  #chronicle .chronicle-body h3 { font-size: 14px; margin: 6px 0 2px; }
+  #chronicle .chronicle-body > .note { font-size: 10.5px; margin: 0 0 4px; }
+  #chronicle .chronicle-reader { grid-template-columns: minmax(150px, 30%) minmax(0, 1fr); gap: 14px; margin-top: 8px; }
+  #chronicle .chronicle-index { flex-direction: column; max-height: calc(100dvh - 120px); overflow-x: hidden; overflow-y: auto; padding: 2px 8px 2px 2px; }
+  #chronicle .chronicle-entry { flex: 0 0 auto; font-size: 11px; padding: 5px; gap: 8px; }
+  #chronicle .chronicle-thumb { flex-basis: 40px; height: 50px; }
+  #chronicle .chronicle-skill-thumb { height: 40px; }
+  #chronicle .chronicle-page { border-left: 1px solid rgba(242, 201, 76, 0.18); padding: 0 8px 16px; }
+  #chronicle .chronicle-title { font-size: 20px; margin-bottom: 10px; }
+  #chronicle .chronicle-art { height: 160px; margin-bottom: 14px; }
+  #chronicle .chronicle-art:has(img[src^="/chronicle/"]) { width: min(100%, 300px); }
+  #chronicle .chronicle-item-art, #chronicle .chronicle-skill-art { width: 120px; height: 120px; }
+  #chronicle .chronicle-content p { font-size: 13px; line-height: 1.55; margin: 8px 0; }
+  #chronicle .chronicle-content .lore { font-size: 15px; }
+  #chronicle .chronicle-body > .row-buttons { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 5px; margin: 4px 0; padding-bottom: 2px; }
+  #chronicle .chronicle-body > .row-buttons::-webkit-scrollbar { display: none; }
+  #chronicle .chronicle-body > .row-buttons > button { flex: 0 0 auto; padding: 5px 9px; font-size: 11px; white-space: nowrap; }
+  #chronicle .chronicle-skill-filters { gap: 8px; margin-top: 6px; }
+  #chronicle .chronicle-skill-filters label { flex: 1 1 120px; font-size: 11px; }
+  #chronicle .chronicle-skill-filters :is(input, select) { padding: 5px 8px; }
+}

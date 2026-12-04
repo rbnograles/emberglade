@@ -88,6 +88,18 @@ export class CommandBar {
     this.root.classList.remove('hidden');
     this.root.replaceChildren();
 
+    // On a touch screen the bar folds down to this chip (hud.css) so it does not cover the field; a tap opens the orders
+    const chip = mk('button', 'cmd-chip', [isKing ? `👑 ${npcCount}/${npcCap}` : '', isHero ? `⚔ ${allyCount}/${allyCap}` : ''].filter(Boolean).join('  ·  ') + (this.root.classList.contains('open') ? '  ▾' : '  ▸'));
+    chip.type = 'button';
+    chip.setAttribute('aria-expanded', String(this.root.classList.contains('open')));
+    chip.setAttribute('aria-label', 'Show or hide retinue and warband orders');
+    chip.addEventListener('click', () => {
+      this.root.classList.toggle('open');
+      this.sig = '';
+      this.refresh();
+    });
+    this.root.append(chip);
+
     if (isKing) {
       const row = mk('div', 'cmd-row king');
       row.append(mk('span', 'cmd-label', `👑 NPCs ${npcCount}/${npcCap}`));
