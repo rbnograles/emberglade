@@ -107,6 +107,7 @@ export function secondaryVerb(def) {
   if (def.light) return 'Set torch';
   if (def.plant) return 'Plant';
   if (def.tool === 'can') return 'Water';
+  if (def.tool === 'bucket') return def.full ? 'Pour' : 'Fill';
   return '';
 }
 

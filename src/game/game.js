@@ -92,6 +92,8 @@ export const STAGGER_GUARD = 0.9; // seconds a creature keeps its feet after an 
 const SHELTER_REACH = 3.5; // rock this close over the feet shelters, like a built roof
 const BUILD_TOP = 64; // no block of ground can be laid with its top higher than this
 export const CAN_CAPACITY = 10;
+export const FLOOD_SPREAD = 512; // the most dry tiles water let in by digging runs on into
+export const POUR_SPREAD = 48; // the most tiles one bucket of water fills; a bigger hole lets it soak away
 export const HOTBAR = 9;
 const ENDLESS_ROWS = 6; // storage rows a bag with no end shows at the least, on top of the first one
 export const CHEST_SLOTS = 18;
@@ -3785,6 +3787,69 @@ export class Game {
     return best;
   }
 
+  // Can water standing at `level` run into this tile: dry ground lying below that surface.
+  floodable(x, z, t, level) {
+    return !t.water && !t.lava && !t.ice && t.h < level - 0.05 && !this.gen.campAt(x, z) && !this.gen.twelveAt(x, z);
+  }
+
+  // Water that has come into a tile runs on into the dry ground beside it lying below its surface
+  // (the next pit along), and on from there until the basin is full: nearest first, and no more
+  // than `cap` tiles. Returns the tiles it filled, [[x, z], ...].
+  spreadWater(x, z, level, salt, cap = FLOOD_SPREAD) {
+    const seen = new Set([x + ',' + z]), queue = [[x, z]], filled = [];
+    for (let i = 0; i < queue.length && filled.length < cap; i++) {
+      const [cx, cz] = queue[i];
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, nz = cz + dz, key = nx + ',' + nz;
+        if (seen.has(key) || filled.length >= cap) continue;
+        seen.add(key);
+        if (!this.floodable(nx, nz, this.gen.tile(nx, nz), level)) continue;
+        queue.push([nx, nz]);
+        filled.push([nx, nz]);
+      }
+    }
+    for (const [fx, fz] of filled) this.floodTile(fx, fz, level, salt);
+    return filled;
+  }
+
+  // Water up to `level` over a dry tile, its ground left as it is.
+  floodTile(x, z, level, salt) {
+    const t = this.gen.tile(x, z);
+    this.gen.setGround(x, z, { ...columnOf(t), put: t.put, wet: true, flood: level, salt: salt || undefined });
+    this.world.changed(x, z, true);
+  }
+
+  // How high a bucket of water poured into this dry tile would stand: the lowest rim of the hollow
+  // it lies in, found by letting the water rise and spread one lowest tile at a time. Null when it
+  // would run off: over flat or falling ground, into other water, or through more than POUR_SPREAD tiles.
+  pourLevel(x, z) {
+    const start = this.gen.tile(x, z);
+    if (start.water || start.lava || start.ice) return null;
+    const seen = new Set([x + ',' + z]), edge = [];
+    let top = start.h, size = 1;
+    const look = (cx, cz) => {
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, nz = cz + dz, key = nx + ',' + nz;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        edge.push({ x: nx, z: nz, t: this.gen.tile(nx, nz) });
+      }
+    };
+    look(x, z);
+    while (edge.length) {
+      let at = 0;
+      for (let i = 1; i < edge.length; i++) if (edge[i].t.h < edge[at].t.h) at = i;
+      const { x: nx, z: nz, t } = edge.splice(at, 1)[0];
+      // the lowest way out stands above everything the water holds: it fills up to there
+      if (t.h > top + 0.05) return t.water && !t.lava ? null : t.h;
+      if (t.water || t.lava || t.ice || this.gen.campAt(nx, nz) || this.gen.twelveAt(nx, nz)) return null;
+      if (++size > POUR_SPREAD) return null;
+      top = Math.max(top, t.h);
+      look(nx, nz);
+    }
+    return null;
+  }
+
   // What comes down when the rock between two heights of this tile is taken: the pieces built on
   // every floor of it that goes, [[item, n], ...].
   fallingItems(x, z, y0, y1) {
@@ -3853,6 +3918,8 @@ export class Game {
     this.shatteredGround.delete(x + ',' + z);
     this.gen.setGround(x, z, edit);
     if (flood) this.toast('Water pours in');
+    // the water runs on into any dug-out ground beside it that lies lower
+    if (flood || t.water) this.spreadWater(x, z, flood ? flood.h : t.h, flood ? flood.salt : t.salt);
     if (next.h !== col.h) this.unseat(x, z);
     this.dropSeats(x, z);
     this.dropTorches(x, z, lo, y1);
@@ -4568,6 +4635,7 @@ export class Game {
     if (held?.id === 'torch' && block) return void this.placeTorch(block);
     if (PLACEABLE[held?.id]) return void (block && this.placeBlock(block));
     if (def?.tool === 'can') return void this.useCan(tx, tz, hasTarget);
+    if (def?.tool === 'bucket') return void this.useBucket(tx, tz, hasTarget, block);
     if (!hasTarget) return;
     const level = this.levelAt(tx, tz) ?? 0;
     if (typeof level === 'number' && level > 0) {
@@ -4719,6 +4787,38 @@ export class Game {
     else if (this.waterNear()) this.fillCan(this.nearestWater());
     else if (water) this.toast('Too far away: step closer');
     else if (!hasTarget || p.water <= 0) this.toast(p.water <= 0 ? 'Empty. Refill at a pond' : 'Nothing in reach to water');
+    this.emit('inv');
+  }
+
+  // The bucket: an empty one is dipped into the water aimed at, or any right beside you; a full one
+  // is poured into the hole aimed at (the open space against a wall, or the floor looked down on),
+  // filling it to its lowest rim.
+  useBucket(tx, tz, hasTarget, block) {
+    const full = ITEMS[this.held.id].full;
+    if (!full) {
+      const fresh = (x, z) => !this.gen.tile(x, z).lava;
+      const spot = this.waterInReach(tx, tz) && fresh(tx, tz) ? { x: tx, z: tz } : this.nearestWater();
+      if (!spot || !fresh(spot.x, spot.z)) return void this.toast(this.gen.tile(tx, tz).water ? 'Too far away: step closer' : 'Dip it into a pond or the sea');
+      this.inv.slots[this.selected] = { id: 'water_bucket', n: 1 };
+      this.toast('Bucket filled');
+      this.emit('fill', { item: 'bucket', ...spot });
+      this.emit('inv');
+      return;
+    }
+    let x = tx, z = tz;
+    if (block?.face === 'side') ({ ox: x, oz: z } = block);
+    else if (block?.face === 'top') ({ x, z } = block);
+    else if (block?.face === 'bottom' || !hasTarget) return void this.toast('Aim at a hole to pour it into');
+    if (Math.hypot(x + 0.5 - this.player.x, z + 0.5 - this.player.z) > REACH + 0.5) return void this.toast('Too far away: step closer');
+    const t = this.gen.tile(x, z);
+    if (t.water) return void this.toast('There is water there already');
+    const level = this.pourLevel(x, z);
+    if (level === null) return void this.toast('It would only run off: pour it into a hole');
+    this.floodTile(x, z, level, false);
+    this.spreadWater(x, z, level, false, POUR_SPREAD);
+    this.inv.slots[this.selected] = { id: 'bucket', n: 1 };
+    this.toast('Water poured');
+    this.emit('water', { x, z, item: 'water_bucket' });
     this.emit('inv');
   }
 
@@ -7172,6 +7272,7 @@ export class Game {
     this.gen.setGround(x, z, edit);
     this.dropTorches(x, z, y0, y1);
     this.world.changed(x, z, true);
+    if (water) this.spreadWater(x, z, water.h, water.salt);
     return true;
   }
 

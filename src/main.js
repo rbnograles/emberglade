@@ -833,7 +833,7 @@ game.on((type, data) => {
   if (type === 'water') {
     // watering: turn to the soil and tip the can over it; the frame loop lets the water run
     playerModel.facing = Math.atan2(data.x + 0.5 - p.x, data.z + 0.5 - p.z);
-    playerModel.startPour();
+    playerModel.startPour(data.item);
     firstPersonItem.startWaterWork('pour', POUR_TIME);
     pourOnto = { x: data.x + 0.5, z: data.z + 0.5, y: game.baseAt(data.x, data.z) };
     sfx('pour');
@@ -1732,6 +1732,18 @@ function autoTarget() {
     // the driest crop in reach, or the water to fill the can from (reached from the bank, however deep)
     const aim = canAim(game, playerModel.facing);
     return aim && { ...at(aim.x, aim.z), ...(aim.water ? { reach: true } : null) };
+  }
+  if (def?.tool === 'bucket') {
+    if (def.full) return groundAhead();
+    // an empty bucket goes to the nearest water it can be dipped into
+    let best = null;
+    for (let z = Math.floor(p.z) - 3; z <= Math.floor(p.z) + 3; z++) {
+      for (let x = Math.floor(p.x) - 3; x <= Math.floor(p.x) + 3; x++) {
+        const d = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z);
+        if (game.waterInReach(x, z) && (!best || d < best.d)) best = { x, z, d };
+      }
+    }
+    return best && { ...at(best.x, best.z), reach: true };
   }
   if (def?.lay) return groundAhead();
   if (def?.vehicle) {

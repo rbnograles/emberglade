@@ -108,6 +108,7 @@ export const RECIPES = [
   { out: 'torch', n: 2, pattern: ['K', '|'], station: null },
   { out: 'workbench', n: 1, pattern: ['WW', 'WW'], station: null },
   { out: 'watering_can', n: 1, pattern: ['C.C', '.W.'], station: 'workbench' },
+  { out: 'bucket', n: 1, pattern: ['C.C', '.C.'], station: 'workbench' },
   { out: 'fence', n: 4, pattern: ['W|W', 'W|W'], station: 'workbench' },
   { out: 'bed', n: 1, pattern: ['FFF', 'WWW'], station: 'workbench' },
   { out: 'chest', n: 1, pattern: ['WWW', 'W.W', 'WWW'], station: 'workbench' },
