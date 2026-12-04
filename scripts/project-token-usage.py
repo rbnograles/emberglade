@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,37 @@ sessions = defaultdict(set)
 files = Counter()
 malformed = Counter()
 
+# USD per million tokens, verified 2026-12-04 against the official pricing pages
+# linked in the report. These are current-rate scenarios, not historical invoices.
+# Fields: fresh input, cache read, output, short cache write, long cache write.
+PRICES = {
+    'claude-opus-5-5': (4, .2, 20, 5, 8),
+    'claude-fable-5-2': (8, .2, 40, 10, 16),
+    'claude-sonnet-5-5': (2, .1, 10, 2.5, 4),
+    'claude-haiku-5-5': (.1, .01, .5, .125, .2),
+    'gpt-5.6-sol': (4, .4, 20, 5, 10),
+    'gpt-6-astra': (10, 1, 50, 12.5, 25),
+    'gpt-6-luna': (.1, .01, .5, .125, .25),
+    'gpt-6.1-sol': (2, .1, 10, 2.5, 5),
+    'gpt-6.2-astra': (8, .4, 40, 10, 20),
+    'gpt-6.2-sol': (2, .1, 10, 2.5, 5),
+}
+
+def price_usage(provider, model, u):
+    if model not in PRICES:
+        return {'unpriced_tokens': u['total']}
+    inp, read, out, short_write, long_write = map(lambda n: Decimal(str(n)), PRICES[model])
+    if provider == 'Claude':
+        prompt = u['input'] + u['cached'] + u['write']
+        multiplier = 5 if model == 'claude-haiku-5-5' and prompt > 100000 else 1
+        unknown_write = max(0, u['write'] - u['write_5m'] - u['write_1h'])
+        cost = (u['input']*inp + u['cached']*read + (u['write_5m']+unknown_write)*short_write + u['write_1h']*long_write + u['output']*out)*multiplier
+    else:
+        long_context = u['input'] > 272000
+        input_multiplier, output_multiplier = (2, Decimal('1.5')) if long_context else (1, 1)
+        cost = ((u['input']-u['cached'])*inp + u['cached']*read + u['write']*short_write)*input_multiplier + u['output']*out*output_multiplier
+    return {'standard_micro_usd': cost, 'fast_micro_usd': cost*2, 'priced_tokens': u['total']}
+
 def records(path, provider):
     with path.open(encoding='utf-8', errors='replace') as stream:
         for line in stream:
@@ -37,6 +69,7 @@ def add(provider, model, stamp, usage, subagent=False, group=''):
     amounts = Counter(usage)
     assert all(v >= 0 for v in amounts.values())
     assert amounts['cached'] <= amounts['input'] if provider == 'Codex' else True
+    amounts.update(price_usage(provider, model, amounts))
     amounts['events'] = 1
     amounts['subagent_events'] = int(subagent)
     totals[provider].update(amounts)
@@ -146,6 +179,7 @@ for item in claude_replies.values():
     add('Claude', item['model'], item['timestamp'], u, item['subagent'], item['folder'])
 
 fmt = lambda n: f'{n:,}'
+money = lambda n: f'${Decimal(n)/Decimal(1000000):,.2f}'
 combined = sum(u['total'] for u in totals.values())
 lines = [
     '# Emberglade — project token usage', '',
@@ -162,12 +196,32 @@ lines = [
 for provider in ['Claude', 'Codex']:
     u = totals[provider]
     lines.append(f'| {provider} | {fmt(u["input"])} | {fmt(u["cached"])} | {fmt(u["write"])} | {fmt(u["output"])} | **{fmt(u["total"])}** |')
+lines += ['', '## Dollar costing (USD)', '',
+          '**Current-rate API-equivalent estimate, not an invoice.** Both scenarios price the same measured tokens; the logs do not establish actual subscription charges or the served speed tier for every request. Rates checked 2026-12-04.', '',
+          '| Provider | Standard API estimate | Fast / priority API estimate | Unpriced tokens |',
+          '| --- | ---: | ---: | ---: |']
+for provider in ['Claude', 'Codex']:
+    u = totals[provider]
+    lines.append(f'| {provider} | {money(u["standard_micro_usd"])} | {money(u["fast_micro_usd"])} | {fmt(u["unpriced_tokens"])} |')
+lines.append(f'| **Priced subtotal** | **{money(sum(u["standard_micro_usd"] for u in totals.values()))}** | **{money(sum(u["fast_micro_usd"] for u in totals.values()))}** | {fmt(sum(u["unpriced_tokens"] for u in totals.values()))} |')
+lines += ['', 'The subtotal excludes automatic-review/unknown models without published rates, cloud-only usage, image generation, tools, taxes, and discounts. It is not the complete billed project cost.', '',
+          '### Rates used (USD per million tokens)', '',
+          '| Logged model | Fresh input | Cache read | Output | Cache write (short) | Cache write (long) |',
+          '| --- | ---: | ---: | ---: | ---: | ---: |']
+for model, rates in PRICES.items():
+    lines.append('| '+model+' | '+' | '.join(f'${v:g}' for v in rates)+' |')
+lines += ['', '- Claude writes use the recorded 5-minute/1-hour split; unspecified write duration assumes 5 minutes. Haiku prompts above 100,000 input/cache tokens use its 5× rates.',
+          '- Codex cached input is subtracted from total input before applying fresh-input rates. Prompts above 272,000 input tokens use 2× input/cache and 1.5× output rates. Any cache writes assume the short write rate.',
+          '- Fast/priority is modeled as 2× Standard; it is a scenario, not an assertion that every recorded request used that tier. No reasoning tokens are charged twice.',
+          '- Current list rates are applied to all recorded dates, including GPT-5.6 Sol; expired promotions and historical rate changes are not reconstructed.',
+          '- Sources: [OpenAI pricing](https://developers.openai.com/api/docs/pricing), [GPT-5.6 legacy rate table](https://platform.openai.com/pricing/), [OpenAI Fast rates and long-context rule](https://openai.com/api-fast-mode/), [GPT-6 Luna rates](https://developers.openai.com/api/docs/models/gpt-6-luna), and [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing).', '']
 lines += ['', '**Column semantics differ:** Claude input is fresh input; its cache reads/writes are additional input categories. '
           'Codex input already includes cached input, so its cache columns are informational subsets and must not be added again. '
           'Codex total uses the reported `last_token_usage.total_tokens`; reasoning output is reported separately below and is not added again.', '',
-          '## By model', '', '| Provider | Logged model | Usage records | Total tokens |', '| --- | --- | ---: | ---: |']
+          '## By model', '', '| Provider | Logged model | Usage records | Total tokens | Standard USD | Fast USD |', '| --- | --- | ---: | ---: | ---: | ---: |']
 for (provider, model), u in sorted(models.items()):
-    lines.append(f'| {provider} | {model} | {fmt(u["events"])} | {fmt(u["total"])} |')
+    priced = u['priced_tokens'] > 0
+    lines.append(f'| {provider} | {model} | {fmt(u["events"])} | {fmt(u["total"])} | {money(u["standard_micro_usd"]) if priced else "Unpriced"} | {money(u["fast_micro_usd"]) if priced else "Unpriced"} |')
 lines += ['', '## By day (Asia/Manila)', '', '| Day | Claude tokens | Codex tokens | Combined |', '| --- | ---: | ---: | ---: |']
 for day in sorted({day for day, _ in days}):
     c, x = days[(day, 'Claude')]['total'], days[(day, 'Codex')]['total']
@@ -190,7 +244,7 @@ lines += ['', '## Coverage and counting', '',
           '- Claude source: `~/.claude/projects/*survival-craft*`; Codex sources: `$CODEX_HOME/sessions`, `$CODEX_HOME/archived_sessions`, and read-only project metadata in `state_5.sqlite`.',
           f'- Incomplete or malformed JSON lines skipped: Claude {malformed["Claude"]}, Codex {malformed["Codex"]}.',
           '- Missing/deleted local transcripts, cloud-only sessions, image-generation/tool billing, and providers without local usage records cannot be recovered here. Image-generation costs are not inferred from chat tokens.',
-          '- No new dollar estimate is assigned: model-specific pricing and subscription billing are not established by these logs. The earlier Claude-only estimate is retained below as historical context.', '',
+          '- Dollar figures use the explicit pricing scenarios above; subscription billing is not established by these logs. The earlier Claude-only estimate is retained below as historical context.', '',
           '## Refresh', '', 'Run from the repository root:', '', '```powershell', 'python scripts/project-token-usage.py', '```', '',
           'Override source locations with `--codex-home` and `--claude-projects` if needed. The script reads transcripts locally and writes aggregate numbers only.', '']
 historical_marker = '## Historical Claude-only snapshot'
@@ -203,4 +257,4 @@ historical = historical.replace('# Emberglade — Claude token usage and cost', 
 if historical:
     lines += [historical_marker, '', disclaimer, '', historical]
 args.output.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-print(json.dumps({'total_tokens': combined, 'providers': totals, 'files': files, 'models': len(models)}, indent=2))
+print(json.dumps({'total_tokens': combined, 'providers': totals, 'files': files, 'models': len(models)}, indent=2, default=str))

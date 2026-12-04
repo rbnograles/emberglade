@@ -1,8 +1,8 @@
 # Emberglade — project token usage
 
-Snapshot: **2026-12-04 08:42 Asia/Manila**.
+Snapshot: **2026-12-04 08:58 Asia/Manila**.
 
-**Locally recorded total: 4,703,019,035 tokens** across Claude Code and Codex.
+**Locally recorded total: 4,752,825,116 tokens** across Claude Code and Codex.
 
 Usage dates: **2026-11-27 → 2026-12-04**.
 
@@ -12,26 +12,60 @@ This is a local transcript snapshot, not an account-wide bill or a complete clou
 
 | Provider | Input | Cache reads | Cache writes | Output | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Claude | 30,592 | 4,397,782,831 | 47,441,582 | 14,489,871 | **4,459,744,876** |
-| Codex | 242,503,653 | 237,374,592 | 0 | 770,506 | **243,274,159** |
+| Claude | 31,064 | 4,442,261,392 | 47,944,136 | 14,702,171 | **4,504,938,763** |
+| Codex | 247,109,960 | 241,912,704 | 0 | 776,393 | **247,886,353** |
+
+## Dollar costing (USD)
+
+**Current-rate API-equivalent estimate, not an invoice.** Both scenarios price the same measured tokens; the logs do not establish actual subscription charges or the served speed tier for every request. Rates checked 2026-12-04.
+
+| Provider | Standard API estimate | Fast / priority API estimate | Unpriced tokens |
+| --- | ---: | ---: | ---: |
+| Claude | $1,576.74 | $3,153.48 | 0 |
+| Codex | $102.01 | $204.01 | 127,085 |
+| **Priced subtotal** | **$1,678.75** | **$3,357.49** | 127,085 |
+
+The subtotal excludes automatic-review/unknown models without published rates, cloud-only usage, image generation, tools, taxes, and discounts. It is not the complete billed project cost.
+
+### Rates used (USD per million tokens)
+
+| Logged model | Fresh input | Cache read | Output | Cache write (short) | Cache write (long) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| claude-opus-5-5 | $4 | $0.2 | $20 | $5 | $8 |
+| claude-fable-5-2 | $8 | $0.2 | $40 | $10 | $16 |
+| claude-sonnet-5-5 | $2 | $0.1 | $10 | $2.5 | $4 |
+| claude-haiku-5-5 | $0.1 | $0.01 | $0.5 | $0.125 | $0.2 |
+| gpt-5.6-sol | $4 | $0.4 | $20 | $5 | $10 |
+| gpt-6-astra | $10 | $1 | $50 | $12.5 | $25 |
+| gpt-6-luna | $0.1 | $0.01 | $0.5 | $0.125 | $0.25 |
+| gpt-6.1-sol | $2 | $0.1 | $10 | $2.5 | $5 |
+| gpt-6.2-astra | $8 | $0.4 | $40 | $10 | $20 |
+| gpt-6.2-sol | $2 | $0.1 | $10 | $2.5 | $5 |
+
+- Claude writes use the recorded 5-minute/1-hour split; unspecified write duration assumes 5 minutes. Haiku prompts above 100,000 input/cache tokens use its 5× rates.
+- Codex cached input is subtracted from total input before applying fresh-input rates. Prompts above 272,000 input tokens use 2× input/cache and 1.5× output rates. Any cache writes assume the short write rate.
+- Fast/priority is modeled as 2× Standard; it is a scenario, not an assertion that every recorded request used that tier. No reasoning tokens are charged twice.
+- Current list rates are applied to all recorded dates, including GPT-5.6 Sol; expired promotions and historical rate changes are not reconstructed.
+- Sources: [OpenAI pricing](https://developers.openai.com/api/docs/pricing), [GPT-5.6 legacy rate table](https://platform.openai.com/pricing/), [OpenAI Fast rates and long-context rule](https://openai.com/api-fast-mode/), [GPT-6 Luna rates](https://developers.openai.com/api/docs/models/gpt-6-luna), and [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+
 
 **Column semantics differ:** Claude input is fresh input; its cache reads/writes are additional input categories. Codex input already includes cached input, so its cache columns are informational subsets and must not be added again. Codex total uses the reported `last_token_usage.total_tokens`; reasoning output is reported separately below and is not added again.
 
 ## By model
 
-| Provider | Logged model | Usage records | Total tokens |
-| --- | --- | ---: | ---: |
-| Claude | claude-fable-5-2 | 2,070 | 884,760,822 |
-| Claude | claude-haiku-5-5 | 149 | 15,716,606 |
-| Claude | claude-opus-5-5 | 10,771 | 3,094,926,563 |
-| Claude | claude-sonnet-5-5 | 1,539 | 464,340,885 |
-| Codex | codex-auto-review | 4 | 127,085 |
-| Codex | gpt-5.6-sol | 879 | 128,385,957 |
-| Codex | gpt-6-astra | 76 | 7,643,123 |
-| Codex | gpt-6-luna | 341 | 48,441,494 |
-| Codex | gpt-6.1-sol | 141 | 41,208,358 |
-| Codex | gpt-6.2-astra | 164 | 13,909,034 |
-| Codex | gpt-6.2-sol | 48 | 3,559,108 |
+| Provider | Logged model | Usage records | Total tokens | Standard USD | Fast USD |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Claude | claude-fable-5-2 | 2,070 | 884,760,822 | $433.10 | $866.19 |
+| Claude | claude-haiku-5-5 | 149 | 15,716,606 | $1.13 | $2.26 |
+| Claude | claude-opus-5-5 | 10,993 | 3,140,120,450 | $1,062.91 | $2,125.83 |
+| Claude | claude-sonnet-5-5 | 1,539 | 464,340,885 | $79.60 | $159.20 |
+| Codex | codex-auto-review | 4 | 127,085 | Unpriced | Unpriced |
+| Codex | gpt-5.6-sol | 879 | 128,385,957 | $67.21 | $134.43 |
+| Codex | gpt-6-astra | 76 | 7,643,123 | $10.23 | $20.46 |
+| Codex | gpt-6-luna | 351 | 48,849,868 | $0.70 | $1.41 |
+| Codex | gpt-6.1-sol | 152 | 45,412,178 | $10.96 | $21.92 |
+| Codex | gpt-6.2-astra | 164 | 13,909,034 | $11.77 | $23.54 |
+| Codex | gpt-6.2-sol | 48 | 3,559,108 | $1.12 | $2.25 |
 
 ## By day (Asia/Manila)
 
@@ -44,7 +78,7 @@ This is a local transcript snapshot, not an account-wide bill or a complete clou
 | 2026-12-01 | 74,457,647 | 0 | 74,457,647 |
 | 2026-12-02 | 400,341,149 | 21,607,277 | 421,948,426 |
 | 2026-12-03 | 387,090,385 | 101,395,633 | 488,486,018 |
-| 2026-12-04 | 419,671,606 | 40,454,229 | 460,125,835 |
+| 2026-12-04 | 464,865,493 | 45,066,423 | 509,931,916 |
 
 ## Local workspaces and sessions
 
@@ -52,7 +86,7 @@ Claude rows group main and subagent replies by project/worktree folder; Codex ro
 
 | Provider | Workspace folder / session ID | Usage records | Total tokens |
 | --- | --- | ---: | ---: |
-| Claude | `D--Code-GameDev-survival-craft` | 9,410 | 2,784,277,631 |
+| Claude | `D--Code-GameDev-survival-craft` | 9,600 | 2,823,004,140 |
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-castle-village-scaling-4a54fd` | 348 | 212,270,156 |
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-game-storyline-exploration-6c9e3d` | 530 | 164,850,414 |
 | Claude | `D--Code-GameDev-survival-craft--claude-worktrees-quest-ranks-guilds` | 311 | 140,222,777 |
@@ -62,7 +96,7 @@ Claude rows group main and subagent replies by project/worktree folder; Codex ro
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-monster-combat-skills-1383bb` | 209 | 84,724,800 |
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-job-quest-navigation-655e94` | 203 | 70,284,391 |
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-plane-landing-f-key-1138c3` | 174 | 69,076,119 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-instagram-reel-review-ae8861` | 221 | 56,154,535 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-instagram-reel-review-ae8861` | 253 | 62,621,913 |
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-creature-raid-mechanics-77b483` | 191 | 55,473,106 |
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-obsidian-vault-context-31cf63` | 227 | 53,213,519 |
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-watering-plants-mobile-909157` | 171 | 51,181,968 |
@@ -84,7 +118,7 @@ Claude rows group main and subagent replies by project/worktree folder; Codex ro
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-project-token-usage-f63569` | 33 | 5,964,700 |
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-hespers-hut-map-marker-745e65` | 37 | 5,627,032 |
 | Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-hungry-knuth-4349b5` | 31 | 5,467,119 |
-| Codex | `01a23aa5-b061-71b1-83d9-86161dfe3b3d` | 231 | 51,726,286 |
+| Codex | `01a23aa5-b061-71b1-83d9-86161dfe3b3d` | 242 | 55,930,106 |
 | Codex | `01a23658-5263-78f3-8461-b962671aa011` | 239 | 35,316,226 |
 | Codex | `01a224de-274d-7f12-95fc-770b99a730e7` | 169 | 24,598,318 |
 | Codex | `01a21f85-ee26-7601-ba2d-cc6342bdfc79` | 164 | 24,309,865 |
@@ -104,6 +138,7 @@ Claude rows group main and subagent replies by project/worktree folder; Codex ro
 | Codex | `01a21ccd-039f-7f40-b1fa-0d520dcf68b6` | 8 | 822,159 |
 | Codex | `01a23659-6fc3-76e2-8e67-fdc5a89ad1ed` | 11 | 791,064 |
 | Codex | `01a225e5-d204-7182-88ad-fa1ba93bc041` | 10 | 545,895 |
+| Codex | `01a23e8d-6aba-71d0-b8c5-4ed12733b0e5` | 10 | 408,374 |
 | Codex | `01a23b07-ec0e-7262-9a70-c386a547ba44` | 9 | 386,484 |
 | Codex | `01a224bb-6b36-7f72-9724-45048c9b3d2c` | 10 | 352,310 |
 | Codex | `01a21cc2-148f-7223-9322-8e2844dc7985` | 8 | 277,330 |
@@ -115,17 +150,17 @@ Claude rows group main and subagent replies by project/worktree folder; Codex ro
 
 ## Coverage and counting
 
-- Claude: 281 transcript files in 37 project folders; 14,529 unique model replies, including 2,025 subagent replies.
-- Codex: 28 rollout files, 28 unique sessions, and 1,653 usage events, including 126 subagent events.
-- Codex reasoning output reported: 266,361 tokens (not added to total a second time).
-- Claude cache writes: 9,847,128 five-minute and 37,594,454 one-hour tokens; the combined cache-write field remains authoritative.
+- Claude: 281 transcript files in 37 project folders; 14,751 unique model replies, including 2,035 subagent replies.
+- Codex: 29 rollout files, 29 unique sessions, and 1,674 usage events, including 126 subagent events.
+- Codex reasoning output reported: 268,468 tokens (not added to total a second time).
+- Claude cache writes: 9,865,728 five-minute and 38,078,408 one-hour tokens; the combined cache-write field remains authoritative.
 - Claude streamed reply fragments are deduplicated by message/request ID, retaining the maximum reported counters for each reply.
 - Codex repeated cumulative counters are ignored. Each distinct usage event contributes its last-request usage; copied historical events are deduplicated by timestamp and cumulative counters across rollouts.
 - Codex project membership comes from original cwd/repository metadata in the local app database or rollout metadata, so this includes chats that later used visualization folders.
 - Claude source: `~/.claude/projects/*survival-craft*`; Codex sources: `$CODEX_HOME/sessions`, `$CODEX_HOME/archived_sessions`, and read-only project metadata in `state_5.sqlite`.
 - Incomplete or malformed JSON lines skipped: Claude 0, Codex 0.
 - Missing/deleted local transcripts, cloud-only sessions, image-generation/tool billing, and providers without local usage records cannot be recovered here. Image-generation costs are not inferred from chat tokens.
-- No new dollar estimate is assigned: model-specific pricing and subscription billing are not established by these logs. The earlier Claude-only estimate is retained below as historical context.
+- Dollar figures use the explicit pricing scenarios above; subscription billing is not established by these logs. The earlier Claude-only estimate is retained below as historical context.
 
 ## Refresh
 
