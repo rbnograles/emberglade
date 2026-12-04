@@ -51,6 +51,13 @@ on its own. This skill holds the lessons so far. Add to it as the user teaches m
    lights the path. A torch or lamp in hand already lights the ground (`torch` light in
    `main.js`, brighter at night and in gloom). Keep it bright enough to read a path by, and warm.
 
+8. **Action poses come from one library.** The key art's eight poses (kneel to gather, float, spear
+   lunge, bow draw, overhead cast, shield brace, spin slash and dash lean) are in
+   `../emberglade-skills/references/poses.md`, with values for the game rig. When movement needs a
+   body pose, start there: gathering, a dash's lean, a landing crouch, or a stance while holding a
+   shield. A run that leans, and a cape that streams with speed, follow its rules (cape 0.12 at rest
+   to 1.0 at a dash).
+
 ## The code
 
 - **Speeds** (`main.js`, around the movement update):

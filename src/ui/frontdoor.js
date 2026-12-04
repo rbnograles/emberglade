@@ -66,6 +66,12 @@ export class FrontDoor {
     // or { claim: true } for an account already signed in that has not given one yet
     this.pending = null;
     this.cloudSettled = !cloud.enabled;
+    // the voxel key art behind every screen (render/keyart.js), built on first show and dropped a while after hiding
+    this.art = null;
+    this.artHost = null;
+    this.artLoading = false;
+    this.artDrop = 0;
+    addEventListener('resize', () => this.open && this.placeArt());
     // typing and clicking here must never reach the game behind
     for (const type of ['keydown', 'keyup', 'mousedown', 'mouseup', 'wheel', 'contextmenu', 'pointerdown']) {
       this.root.addEventListener(type, (e) => {
@@ -129,6 +135,51 @@ export class FrontDoor {
     this.root.classList.add('hidden');
     this.screen = null;
     this.root.replaceChildren();
+    // kept a while, so a trip to the settings and back does not build it again
+    this.art?.stop();
+    clearTimeout(this.artDrop);
+    this.artDrop = setTimeout(() => this.dropArt(), 30000);
+  }
+
+  mountArt() {
+    clearTimeout(this.artDrop);
+    if (this.art) return void this.art.start();
+    if (this.artLoading || settings.graphics === 'low' || typeof WebGLRenderingContext === 'undefined') return;
+    this.artLoading = true;
+    const host = el('div', 'fd-art');
+    host.setAttribute('aria-hidden', 'true');
+    this.artHost = host;
+    this.root.prepend(host);
+    import('../render/keyart.js')
+      .then(({ createKeyArt }) => createKeyArt(host, { reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }))
+      .then((art) => {
+        this.artLoading = false;
+        this.art = art;
+        if (!this.open) return void this.dropArt();
+        art.start();
+        this.placeArt();
+        requestAnimationFrame(() => host.classList.add('ready'));
+      })
+      .catch(() => {
+        this.artLoading = false;
+        this.dropArt();
+      });
+  }
+
+  dropArt() {
+    this.art?.dispose();
+    this.art = null;
+    this.artHost?.remove();
+    this.artHost = null;
+    this.root.classList.remove('fd-art-side');
+  }
+
+  // On a wide title screen the menu moves to the left and the picture centres in the space beside it.
+  placeArt() {
+    if (!this.art) return;
+    const box = this.screen === 'title' && innerWidth > 900 && this.root.querySelector('.fd-box');
+    this.root.classList.toggle('fd-art-side', !!box);
+    this.art.setInset(box ? Math.round(box.getBoundingClientRect().right) : 0);
   }
 
   show(screen) {
@@ -145,8 +196,10 @@ export class FrontDoor {
       load: () => this.loadScreen(),
       wizard: () => this.wizardScreen(),
     }[screen]();
-    this.root.replaceChildren(view);
+    this.root.replaceChildren(...(this.artHost ? [this.artHost] : []), view);
     view.querySelector('[data-first]')?.focus();
+    this.mountArt();
+    this.placeArt();
   }
 
   // Esc, or B on a gamepad: one screen back.

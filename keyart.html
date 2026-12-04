@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberglade key art</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap">
+<style>
+/* VOICE: storybook fantasy, warm and full of wonder
+   IDEA: a game's key-art splash painting, rebuilt as a living voxel diorama
+   PICTURE: the full-bleed 3D scene itself, hero centre, eight skill vignettes around
+   COLOUR and TYPE: sunset violet sky, moss green hero, ember gold glow; Nunito
+   LAYOUT: edge-to-edge canvas, one small caption card bottom-left */
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#2a2140;overflow:hidden;font:16px/1.5 Nunito,system-ui,sans-serif;color:#f6eefc}
+#stage{position:fixed;inset:0}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#6a5596,#241c3a 70%);font-weight:800;font-size:18px;letter-spacing:.3px;transition:opacity .6s}
+#load.gone{opacity:0;pointer-events:none}
+.cap{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px 8px 16px;border-radius:16px;background:#1d1733b8;backdrop-filter:blur(8px);box-shadow:0 6px 24px #0006}
+.cap b{font-weight:800;font-size:19px}
+.cap span{font-size:14px;opacity:.75;margin-right:4px}
+.cap button{min-height:44px;padding:0 14px;border:0;border-radius:12px;background:#ffffff1f;color:inherit;font:700 14px Nunito,system-ui;cursor:pointer}
+.cap button[aria-pressed=true]{background:#f2c55c;color:#2a1d0c}
+.cap button:focus-visible{outline:2px solid #f2c55c;outline-offset:2px}
+@media(max-width:600px){.cap span{display:none}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="load">Placing voxels…</div>
+<div class="cap"><b>Emberglade</b><span>key art, every block a voxel</span>
+<button id="pause" aria-pressed="false">Pause</button><button id="look" aria-pressed="false">Free look</button></div>
+<script type="module">
+import { createKeyArt } from './src/render/keyart.js';
+{
+  const load = document.getElementById('load'), pb = document.getElementById('pause'), lb = document.getElementById('look');
+  try {
+    const art = await createKeyArt(document.getElementById('stage'), { maxDpr: 1.75, freeLook: true, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
+    art.start();
+    window.__keyart = art;
+    const sync = () => { pb.setAttribute('aria-pressed', art.paused); pb.textContent = art.paused ? 'Play' : 'Pause'; };
+    sync();
+    pb.onclick = () => { art.setPaused(!art.paused); sync(); };
+    let free = false;
+    lb.onclick = () => { free = !free; art.setFreeLook(free); lb.setAttribute('aria-pressed', free); };
+    load.classList.add('gone');
+  } catch (e) {
+    load.textContent = 'This picture needs WebGL, which this browser could not start.';
+  }
+}
+</script>
+</body>
+</html>

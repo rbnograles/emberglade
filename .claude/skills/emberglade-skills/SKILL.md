@@ -1,6 +1,6 @@
 ---
 name: emberglade-skills
-description: How an Emberglade character skill (an active on the skill bar) is designed, balanced, animated and wired through the game, to the standard set by the sword arts Dimensional Cleave and Divine Departure. Use whenever adding a new active skill or changing an existing one, including its numbers, mana cost, cooldown, rank scaling, aim preview, character pose, dash or charge, on-hit effects, visual effects (slashes, star flares, lightning, energy domes, screen darkening), skill bar icon, sounds or tests. Also use when the user sends reference pictures of an attack or effect ("ganito yung effect", "make it anime style", "add lightning"), asks to rebalance mana by tier or level, or says a skill "looks ugly" (panget) or doesn't match a theme.
+description: How an Emberglade character skill (an active on the skill bar) is designed, balanced, animated and wired through the game, to the standard set by the sword arts Dimensional Cleave and Divine Departure. Use whenever adding a new active skill or changing an existing one, including its numbers, mana cost, cooldown, rank scaling, aim preview, character pose (the key-art pose library: kneel, float, lunge, cast, shield brace, spin, dash lean), dash or charge, on-hit effects, visual effects (slashes, star flares, lightning, energy domes, screen darkening), skill bar icon, sounds or tests. Also use when the user sends reference pictures of an attack or effect ("ganito yung effect", "make it anime style", "add lightning"), asks to rebalance mana by tier or level, or says a skill "looks ugly" (panget) or doesn't match a theme.
 ---
 
 # Emberglade character skills
@@ -136,6 +136,10 @@ What the user has signed off on, and what was rejected:
 - **Pose**: `PlayerModel` in characters.js reads `playerModel.bladeArt = { phase, t, air, time }`
   (set in main.js) and poses in its own method (`poseBladeArt`), tilting the held sword relative to
   its rest rotation. Face the cut direction (`ux`, `uz`) while it runs. Skip the pose while paddling.
+  For a new skill, start from the pose library in `references/poses.md`: the key art's gather,
+  ascend, spear throw, bow draw, overhead cast, shield brace, spin slash and dash lean. It gives
+  joint values already converted to the game rig, the rig's sign conventions, and where each pose's
+  effects belong.
 - **Sound**: map the kind in the `'skill'` sound table and each phase on its own event (`draw` for the
   stance, `shoot` for the dash, `boom` for the cut).
 - **Icon**: `GLYPHS[id]` in `src/ui/skillbar.js`, an SVG path on a 24×24 viewBox coloured by
