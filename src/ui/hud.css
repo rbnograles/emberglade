@@ -527,6 +527,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   /* in the air or the water the movement buttons take the sky-blue of the mana bar, so the change of mode reads at a glance */
   #touch-controls .touch-pad .skydive { color: #ffd9a0; border-color: #e6904f; background: rgba(70, 36, 20, 0.9); }
   #touch-controls .touch-pad :is(.jump, .dive, .run)[data-verb]:not([data-verb='Jump']):not([data-verb='Run']) { color: #cfe6ff; border-color: #6fa8e6; background: rgba(28, 44, 70, 0.9); }
+  #touch-controls .touch-pad button.jump[data-verb='Burst']:not([data-verb='Jump']):not([data-verb='Run']) { color: #2b2420; background: #8fd3ff; border-color: #d6f0ff; } /* a Double Burst is ready */
+  #touch-controls .touch-pad button.run.on:not([data-verb='Jump']):not([data-verb='Run']) { color: #2b2420; background: var(--accent); border-color: var(--accent); } /* Boost/Surf kept on by a tap shows it too */
 
   /* the skill wheel, in the pad's corner: nine slices round a knob. Drag the knob to a slice and let go to cast,
      or press a slice to hold it ready and aim it */
