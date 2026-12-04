@@ -2594,9 +2594,10 @@ export class Game {
   // are no longer used for movement). Armor and outfits differ in the air only by their Sonic Boost.
   // A speed skill that is cast (Wind walk, Sovereign form...) still hurries you while it lasts.
   get footSpeedScale() { return 1 + (this.actives?.buffMod('speed') ?? 0); }
-  // Agility's part: a quarter of a percent to dodge for every point, with the tree's dodge, within its
-  // limit; an outfit's or rune's dodge comes on top, as it always has.
-  get dodgeChance() { return limitMod('dodge', this.effectiveStats.agility * 0.0025 + this.mod('dodge'), this.progress.lifted) + this.effectValue('dodge'); }
+  // Agility's part: a quarter of a percent to dodge for every point, with the tree's dodge and an
+  // outfit's or rune's dodge, all within one limit (35%, or 60% with Limitless): runes on every
+  // armour piece and the outfit once added up past 100%, and then no blow ever landed.
+  get dodgeChance() { return limitMod('dodge', this.effectiveStats.agility * 0.0025 + this.mod('dodge') + this.effectValue('dodge'), this.progress.lifted); }
   get critChance() { return limitMod('crit', this.effectiveStats.precision * 0.0025 + this.mod('crit'), this.progress.lifted); }
   // What an active's percentages are of: the weapon in hand (at least a good blade's worth), with
   // everything that strengthens a blow, and Spirit and skill power on top.
@@ -2920,7 +2921,7 @@ export class Game {
     if (!r) return;
     if (shift) {
       for (let i = 0; i < 99 && this.craftResult() === r; i++) {
-        const left = this.inv.add(r.out, r.n);
+        const left = this.packMade(r, this.upgradeCarry(r));
         if (left > 0) {
           this.inv.remove(r.out, r.n - left);
           break;
@@ -2928,19 +2929,25 @@ export class Game {
         this.consumeGrid(r);
       }
     } else {
-      const c = this.cursor;
-      if (c && (c.id !== r.out || c.n + r.n > stackSize(r.out))) {
+      const c = this.cursor, carry = this.upgradeCarry(r), kept = Object.keys(carry).length > 0;
+      if (c && (kept || c.id !== r.out || c.n + r.n > stackSize(r.out))) {
         // The cursor is busy with something else: the result goes straight to the inventory.
-        const left = this.inv.add(r.out, r.n);
+        const left = this.packMade(r, carry);
         if (left > 0) {
           this.inv.remove(r.out, r.n - left);
           this.toast('Inventory full');
           return;
         }
-      } else this.cursor = { id: r.out, n: (c?.n ?? 0) + r.n };
+      } else this.cursor = { id: r.out, n: (c?.n ?? 0) + r.n, ...carry };
       this.consumeGrid(r);
     }
     this.emit('inv');
+  }
+
+  // Into the pack with what is made; one that keeps an old tool's enchantment or wear goes into a
+  // slot of its own as it is. Returns how many did not fit.
+  packMade(recipe, carry) {
+    return Object.keys(carry).length ? this.inv.put({ id: recipe.out, n: recipe.n, ...carry }) : this.inv.add(recipe.out, recipe.n);
   }
 
   // Click a slot of `inv`. Left: pick up / put down / merge / swap. Right: take half / put one.
@@ -3274,13 +3281,37 @@ export class Game {
       if (!quiet) this.toast(`Not enough ${ITEMS[missing[0]].name}`);
       return false;
     }
+    const held = this.held;
     layout(recipe).forEach((id, i) => {
       if (!id) return;
+      // A tool or a piece of armour goes into the grid as it is, with its enchantment and wear, so
+      // a recipe that upgrades it can carry them over (see upgradeCarry). The one in hand first.
+      const slots = this.inv.slots;
+      const at = stackSize(id) !== 1 ? -1 : slots[this.selected] === held && held?.id === id ? this.selected : slots.findLastIndex((s) => s?.id === id);
+      if (at >= 0 && slots[at].n === 1) {
+        this.craftGrid.slots[i] = slots[at];
+        slots[at] = null;
+        return;
+      }
       this.inv.remove(id, 1);
       this.craftGrid.slots[i] = { id, n: 1 };
     });
     this.emit('inv');
     return true;
+  }
+
+  // What a tool made out of another one keeps of it (an iron pickaxe into a rimeglass one): its
+  // enchantment, where that fits the new tool, and how worn it was, as the same share of the new
+  // tool's uses. {} when nothing carries over. Upgrading once gave back a plain, unworn tool.
+  upgradeCarry(recipe) {
+    const out = ITEMS[recipe.out];
+    if (!out?.uses || recipe.n !== 1) return {};
+    const from = this.craftGrid.slots.find((s) => s && ITEMS[s.id]?.uses && (s.e || s.d != null));
+    if (!from) return {};
+    const carry = {}, uses = ITEMS[from.id].uses;
+    if (from.e && fits(from.e, out)) carry.e = from.e;
+    if (from.d != null && from.d < uses) carry.d = Math.max(1, Math.round((from.d / uses) * out.uses));
+    return carry;
   }
 
   stationsNear() {
@@ -3702,10 +3733,12 @@ export class Game {
       const base = seatY(s);
       if (y0 < base - 1e-6 && y1 >= base - 1e-6 && holds(this.world.getAt(x, z, s))) return 'Empty it first';
     }
-    // what stands on a floor that goes comes down into the pack, so there has to be room for it
+    // the rock comes into the pack, and so does what stands on a floor that goes, so there has to be
+    // room for all of it: a full pack once took the block and threw it away
     const fall = this.fallingItems(x, z, Math.max(y0, BEDROCK), y1);
-    // the rock itself is given first, and takes its room
-    if (fall.length && !this.fitsInPack([...blocks.map(([, m]) => [MATERIALS[m].item, 1]), ...fall])) return 'Make room in your pack first';
+    // the rock itself is given first, and takes its room (bedrock gives nothing)
+    const rock = blocks.flatMap(([, m]) => (MATERIALS[m].item ? [[MATERIALS[m].item, 1]] : []));
+    if (!this.fitsInPack([...rock, ...fall])) return 'Make room in your pack first';
     return null;
   }
 
@@ -3742,6 +3775,14 @@ export class Game {
       if (floor) out.push([floor, 1]);
     }
     return out;
+  }
+
+  // Gathering, or taking a piece down, into a pack that cannot hold what it gives: say so and refuse,
+  // rather than take it and throw away what does not fit. items: [[item, n], ...]. True when refused.
+  noRoomFor(items) {
+    if (!items.length || this.fitsInPack(items)) return false;
+    this.toast('Make room in your pack first');
+    return true;
   }
 
   // Would all of these go into the pack?
@@ -3989,6 +4030,7 @@ export class Game {
 
     const roof = w.getRoof(tx, tz, level);
     if (roof && (def?.roof || (!obj && !def))) {
+      if (this.noRoomFor([[roofItem(roof), 1]])) return;
       this.castleStruck(tx, tz, level, 'roof', roof, true);
       w.setRoof(tx, tz, null, level);
       this.playerRoofs.delete(`${tx},${tz},${level}`);
@@ -3998,6 +4040,7 @@ export class Game {
     if (!obj) {
       const floor = w.getFloor(tx, tz, level);
       if (floor) {
+        if (this.noRoomFor([[floor, 1]])) return;
         this.castleStruck(tx, tz, level, 'floor', floor, true);
         w.setFloor(tx, tz, null, level);
         this.playerFloors.delete(`${tx},${tz},${level}`);
@@ -4022,10 +4065,11 @@ export class Game {
     if (obj.t === 'soil') {
       const species = obj.species ?? 'wheat';
       if (obj.crop >= cropFor(obj).days) {
+        const harvest = [[species, rand(1, 2)], [cropFor(obj).seed, rand(1, 2)]];
+        if (this.noRoomFor(harvest)) return; // the crop stays ripe in the field
         w.setAt(tx, tz, level, { ...obj, crop: -1 });
         this.emit('hit', { x: tx, z: tz, object: 'soil', destroyed: false, ...lv });
-        this.give(species, rand(1, 2));
-        this.give(cropFor(obj).seed, rand(1, 2));
+        for (const [id, n] of harvest) this.give(id, n);
         if (def?.tool === 'hoe' && def.aoe) this.sweepRelicTool(tx, tz, level, def, 'harvest');
       } else if (obj.crop >= 0) this.toast('Not ready yet');
       else if (def?.tool === 'hoe') {
@@ -4038,10 +4082,12 @@ export class Game {
 
     // A berry bush is gathered by hand, but an axe clears it as a building obstacle.
     if (od.pick && !(obj.t === 'bush' && def?.tool === 'axe')) {
+      const picked = this.rollDrops(od.drops ?? []);
+      if (this.noRoomFor(picked)) return;
       if (od.becomes) w.setAt(tx, tz, level, { t: od.becomes, since: this.day, regrow: od.regrow });
       else w.removeAt(tx, tz, level, this.day, od.regrow);
       this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: !od.becomes, ...lv });
-      this.giveDrops(od.drops);
+      for (const [id, n] of picked) this.give(id, n);
       if (def?.tool === 'hoe' && def.aoe) this.sweepRelicTool(tx, tz, level, def, 'harvest');
       return;
     }
@@ -4078,6 +4124,11 @@ export class Game {
     }
     const key = tx + ',' + tz + (level ? ',' + level : '');
     const hp = (this.damage.get(key) ?? od.hp) - power;
+    // The last blow, with a tool or a weapon: what it gives has to fit in the pack, or the tree, rock
+    // or piece stays standing as it was before this blow (a full pack once took the drop and threw
+    // away what did not fit).
+    const loot = hp > 0 ? null : od.item ? [[od.item, 1]] : od.drops ? this.rollDrops(od.drops) : [];
+    if (loot && this.noRoomFor(loot)) return;
     this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: hp <= 0, ...lv });
     this.castleStruck(tx, tz, level, 'obj', obj.t, hp <= 0);
     if (hp > 0) {
@@ -4089,8 +4140,7 @@ export class Game {
     if (obj.t === 'bed' && bed && bed.x === tx && bed.z === tz && (bed.l ?? 0) === level) this.player.bed = null;
     w.removeAt(tx, tz, level, this.day, obj.regrow ?? od.regrow);
     if (obj.t === 'lostbag') this.player.lost = null;
-    if (od.item) this.give(od.item, 1);
-    else if (od.drops) this.giveDrops(od.drops);
+    for (const [id, n] of loot) this.give(id, n);
     if (def?.aoe && (def.tool === 'pickaxe' || def.tool === 'axe') && od.tool === def.tool) {
       this.sweepRelicTool(tx, tz, level, def, def.tool);
     }
@@ -4121,7 +4171,7 @@ export class Game {
     const r = def?.aoe ?? 0;
     if (r < 1) return 0;
     const w = this.world, lv = isSeat(level) ? { level } : {};
-    let affected = 0;
+    let affected = 0, full = 0; // full: tiles left as they were, their drop having no room in the pack
     for (let dz = -r; dz <= r; dz++) {
       for (let dx = -r; dx <= r; dx++) {
         if (!dx && !dz) continue;
@@ -4141,17 +4191,19 @@ export class Game {
         if (!od) continue;
         if (mode === 'harvest') {
           if (obj.t === 'soil' && obj.crop >= cropFor(obj).days) {
-            const species = obj.species ?? 'wheat';
+            const harvest = [[obj.species ?? 'wheat', rand(1, 2)], [cropFor(obj).seed, rand(1, 2)]];
+            if (!this.fitsInPack(harvest)) { full++; continue; }
             w.setAt(x, z, level, { ...obj, crop: -1 });
             this.emit('hit', { x, z, object: 'soil', destroyed: false, ...lv });
-            this.give(species, rand(1, 2));
-            this.give(cropFor(obj).seed, rand(1, 2));
+            for (const [id, n] of harvest) this.give(id, n);
             affected++;
           } else if (od.pick) {
+            const picked = this.rollDrops(od.drops ?? []);
+            if (!this.fitsInPack(picked)) { full++; continue; }
             if (od.becomes) w.setAt(x, z, level, { t: od.becomes, since: this.day, regrow: od.regrow });
             else w.removeAt(x, z, level, this.day, od.regrow);
             this.emit('hit', { x, z, object: obj.t, destroyed: !od.becomes, ...lv });
-            this.giveDrops(od.drops);
+            for (const [id, n] of picked) this.give(id, n);
             affected++;
           }
           continue;
@@ -4159,15 +4211,17 @@ export class Game {
         if ((mode === 'pickaxe' || mode === 'axe') && !obj.placed) {
           const matchesTool = od.tool === mode || (mode === 'axe' && obj.t === 'bush');
           if (!matchesTool || (od.minPower && def.power < od.minPower)) continue;
+          const loot = od.item ? [[od.item, 1]] : od.drops ? this.rollDrops(od.drops) : [];
+          if (!this.fitsInPack(loot)) { full++; continue; }
           this.damage.delete(x + ',' + z + (level ? ',' + level : ''));
           w.removeAt(x, z, level, this.day, obj.regrow ?? od.regrow);
           this.emit('hit', { x, z, object: obj.t, destroyed: true, ...lv });
-          if (od.item) this.give(od.item, 1);
-          else if (od.drops) this.giveDrops(od.drops);
+          for (const [id, n] of loot) this.give(id, n);
           affected++;
         }
       }
     }
+    if (full) this.toast(`Your pack is full: ${full === 1 ? 'one was' : full + ' were'} left as they were`);
     return affected;
   }
 
@@ -4178,6 +4232,7 @@ export class Game {
     this.emit('swing', { x: tx, z: tz });
     const obj = w.getAt(tx, tz, level), roof = w.getRoof(tx, tz, level), floor = w.getFloor(tx, tz, level);
     if (roof && (def?.roof || (!obj && !def))) {
+      if (this.noRoomFor([[roofItem(roof), 1]])) return;
       this.castleStruck(tx, tz, level, 'roof', roof, true);
       w.setRoof(tx, tz, null, level);
       this.playerRoofs.delete(`${tx},${tz},${level}`);
@@ -4189,6 +4244,7 @@ export class Game {
       if (obj.items?.some(Boolean)) return void this.toast('Empty it first');
       const key = tx + ',' + tz + ',' + level;
       const hp = (this.damage.get(key) ?? od.hp ?? 1) - 1;
+      if (hp <= 0 && od.item && this.noRoomFor([[od.item, 1]])) return;
       this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: hp <= 0, level });
       this.castleStruck(tx, tz, level, 'obj', obj.t, hp <= 0);
       if (hp > 0) return void this.damage.set(key, hp);
@@ -4202,6 +4258,7 @@ export class Game {
     if (floor) {
       const p = this.player;
       if (this.playerLevel === level && tx === Math.floor(p.x) && tz === Math.floor(p.z)) return void this.toast('Step off it first');
+      if (this.noRoomFor([[floor, 1]])) return;
       this.castleStruck(tx, tz, level, 'floor', floor, true);
       w.setFloor(tx, tz, null, level);
       this.playerFloors.delete(`${tx},${tz},${level}`);
@@ -4210,6 +4267,7 @@ export class Game {
       return;
     }
     if (roof) {
+      if (this.noRoomFor([[roofItem(roof), 1]])) return;
       this.castleStruck(tx, tz, level, 'roof', roof, true);
       w.setRoof(tx, tz, null, level);
       this.playerRoofs.delete(`${tx},${tz},${level}`);

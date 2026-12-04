@@ -599,6 +599,21 @@ function waterWork(dt) {
   if (fx.dip) sparks.one('swirl', wx + r() * 0.3, surface + 0.02, wz + r() * 0.3, 0xeaf8ff, { vy: 0.45 + Math.random() * 0.45, life: 0.35 + Math.random() * 0.25, size: 0.07 + Math.random() * 0.07, spin: 3 });
   if (fx.drip) sparks.one('square', canAt.x + r() * 0.15, canAt.y - 0.05, canAt.z + r() * 0.15, 0x7cc8ff, { vy: -0.3, life: 0.45, size: 0.07, gravity: 10 });
 }
+// One crumble cutscene for the whole game. It was made afresh inside the event handler for every
+// event, so the stop() at game over reached an instance that had never started.
+const crumbleCutscene = new CrumbleCutscene({
+  playSfx: (name) => sfx(name),
+  onCamera: (shake, yawDelta) => {
+    yawGoal += yawDelta;
+    camTarget.x += (Math.random() - 0.5) * shake;
+    camTarget.z += (Math.random() - 0.5) * shake;
+    camTarget.y += (Math.random() - 0.5) * shake * 0.4;
+  },
+});
+if (typeof window !== 'undefined') window.playCrumbleScreenplay = () => crumbleCutscene.play();
+// the red hurt vignette: when it last pulsed (performance.now() ms), and the least time between pulses
+const HURT_FLASH_GAP = 0.35;
+let hurtFlashAt = -Infinity;
 game.on((type, data) => {
   if (type === 'toast') hud.toast(data.text);
   if (type === 'herald') hud.herald(data.text);
@@ -855,13 +870,19 @@ game.on((type, data) => {
     scheduleProgressSave(type);
   }
   if (type === 'hurt') {
-    const flash = $('hurt');
-    flash.style.transition = 'none';
-    flash.style.opacity = 0.55;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      flash.style.transition = 'opacity 0.5s ease';
-      flash.style.opacity = 0;
-    }));
+    // The red vignette pulses at most once every HURT_FLASH_GAP seconds: boiling sea, lava and blows
+    // landing together once flashed it more than three times a second (WCAG 2.3.1).
+    const now = performance.now();
+    if (now - hurtFlashAt >= HURT_FLASH_GAP * 1000) {
+      hurtFlashAt = now;
+      const flash = $('hurt');
+      flash.style.transition = 'none';
+      flash.style.opacity = 0.55;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        flash.style.transition = 'opacity 0.5s ease';
+        flash.style.opacity = 0;
+      }));
+    }
     playerModel.flash();
     particles.burst(p.x, p.y + 0.9, p.z, 0xe8303f, 14);
     sparks.burst(p.x, p.y + 1, p.z, 0xff5a5a, 10);
@@ -932,17 +953,6 @@ game.on((type, data) => {
       yes: 'Get up',
     }), 900);
   }
-const crumbleCutscene = new CrumbleCutscene({
-  playSfx: (name) => sfx(name),
-  onCamera: (shake, yawDelta) => {
-    yawGoal += yawDelta;
-    camTarget.x += (Math.random() - 0.5) * shake;
-    camTarget.z += (Math.random() - 0.5) * shake;
-    camTarget.y += (Math.random() - 0.5) * shake * 0.4;
-  },
-});
-if (typeof window !== 'undefined') window.playCrumbleScreenplay = () => crumbleCutscene.play();
-
   if (type === 'raid' || type === 'disaster' || type === 'worldcrumble' || type === 'command') hud.refresh();
   if (type === 'worldcrumble' && data.daysLeft === 3) crumbleCutscene.play();
   if (type === 'tremor' && !data.airborne && !game.inAir) {
@@ -2521,6 +2531,28 @@ $('bounty-hud')?.addEventListener('click', () => {
 
 // ---------- main loop ----------
 const camTarget = new THREE.Vector3(p.x, playerY, p.z);
+// Every number the follow camera keeps from frame to frame. One that is not a number (a NaN from the
+// console, say) spreads to the camera's position and from there to game.topAt, which then throws
+// every frame after physics and the tick have run, so nothing renders and nothing autosaves.
+// camFloor starts at -Infinity on purpose, so only a NaN counts against it.
+const cameraFinite = () => [camDist, camYaw, camPitch, distGoal, yawGoal, pitchGoal, fpYaw, fpPitch, under, closeDist, closeDistGoal, closePitch, closePitchGoal, closeReach, bodySize, camTarget.x, camTarget.y, camTarget.z]
+  .every(Number.isFinite) && !Number.isNaN(camFloor);
+// Put the camera back as it starts, close behind the player, and snap it there rather than easing
+// from wherever the bad value left it.
+function resetCamera() {
+  console.warn('The camera held a value that is not a number; it was reset behind the player.');
+  camYaw = yawGoal = Number.isFinite(camYaw) ? camYaw : Number.isFinite(yawGoal) ? yawGoal : 0;
+  camPitch = pitchGoal = DEFAULT_PITCH;
+  camDist = distGoal = Math.min(ZOOM_MAX, 22);
+  fpYaw = camYaw;
+  fpPitch = 0;
+  under = 1;
+  closeDist = closeDistGoal = closeReach = CLOSE.dist;
+  closePitch = closePitchGoal = CLOSE.pitch;
+  bodySize = playerModel.armourScale ?? 1;
+  camFloor = -Infinity;
+  camTarget.set(p.x, p.y + 0.8 * bodySize, p.z);
+}
 const lookAt = new THREE.Vector3();
 const peekPoint = new THREE.Vector3(), peekSize = new THREE.Vector2();
 const hoverNdc = new THREE.Vector2();
@@ -2928,7 +2960,17 @@ function step(dt) {
   playerModel.setTitle(game.titles?.displayTitle ? game.titles.displayTitle() : game.titles?.strongest());
   playerModel.setPresenceAura(game.fear?.auraVisual?.());
 
+  const tickX = p.x, tickY = p.y, tickZ = p.z;
   game.tick(dt, sprinting);
+  // The tick can move the player too: knockback, a giant's shove, a sword art's dash, Hero Descent.
+  // Carry the model along by as much (keeping the kneel or lift its pose added this frame), so the
+  // body is drawn where the camera below is looking, not where it stood before the tick.
+  if (p.x !== tickX || p.y !== tickY || p.z !== tickZ) {
+    playerModel.group.position.x += p.x - tickX;
+    playerModel.group.position.y += p.y - tickY;
+    playerModel.group.position.z += p.z - tickZ;
+    playerY = p.y;
+  }
   // in the air the view reaches much further; back on the ground it closes in again
   const aloft = !!riding?.air && !!VEHICLES[riding.kind]?.fly;
   const descentPhase = game.actives?.descent?.phase ?? null;
@@ -2972,6 +3014,8 @@ function step(dt) {
   sight += (sightGoal - sight) * ease(1.2, dt);
 
   // camera
+  // A value that is not a number would freeze the game (see cameraFinite): reset and snap instead.
+  if (!cameraFinite()) resetCamera();
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
   // position so steps and jumps do not shake the view.
   if (descentActive) {
@@ -3479,7 +3523,13 @@ if (import.meta.env.DEV) {
     game.devPlane();
     showTag();
   });
-  window.__emberglade = { game, chunks, distant, farLand, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => ((yawGoal = yaw), (pitchGoal = pitch)), camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
+  window.__emberglade = { game, chunks, distant, farLand, camera, scene, view, bigmap, setPaused, setView: (yaw, pitch) => {
+    // a missing or non-number angle keeps the one in use (a NaN here once froze every frame after);
+    // the tilt is held to the range the player can tilt to
+    if (Number.isFinite(yaw)) yawGoal = yaw;
+    if (Number.isFinite(pitch)) pitchGoal = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch));
+    return { yaw: yawGoal, pitch: pitchGoal };
+  }, camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
 
   /**
    * DEV-only URL showcase mode (`?boss=<preset>`) that positions the camera over a real boss arena,

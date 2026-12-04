@@ -86,6 +86,16 @@ export class Inventory {
     [this.slots[i], this.slots[j]] = [this.slots[j], this.slots[i]];
   }
 
+  // Put one single item (a tool or a piece of armour) into the first free slot as it is, keeping its
+  // enchantment and wear. Returns how many did not fit: 0, or its n when there was no room.
+  put(item) {
+    let free = this.slots.findIndex((x, j) => !x && j < this.limit);
+    if (free < 0 && this.limit > this.slots.length) free = this.slots.length;
+    if (free < 0) return item.n;
+    this.slots[free] = item;
+    return 0;
+  }
+
   // Move a whole slot into another inventory; whatever does not fit stays.
   moveTo(i, other) {
     const s = this.slots[i];

@@ -329,6 +329,7 @@ export class Titles {
       return false;
     }
     this.equipped.add(id);
+    this.game.clampVitals?.();
     this.game.emit('title', { id });
     return true;
   }
@@ -345,7 +346,12 @@ export class Titles {
     if (this.selectedTitleId === id) {
       this.selectedTitleId = null;
     }
-    if (had) this.game.emit('title', { id });
+    if (had) {
+      // the title's Vitality, Endurance or Spirit went with it: health, energy and mana above the
+      // new maximum come down to it
+      this.game.clampVitals?.();
+      this.game.emit('title', { id });
+    }
     return had;
   }
 
@@ -395,6 +401,7 @@ export class Titles {
       this.selectedTitleId = null;
     }
     if (changed) {
+      this.game.clampVitals?.(); // a stronger set can still drop a title that gave Vitality
       this.game.emit('title', {});
     }
     return newlyEquipped;
@@ -420,6 +427,7 @@ export class Titles {
     this.selectedTitleId = null;
     if (count > 0) {
       this.equipped.clear();
+      this.game.clampVitals?.();
       this.game.emit('title', {});
     }
     return count;
