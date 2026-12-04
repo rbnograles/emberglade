@@ -42,15 +42,27 @@ export const OSWIN = Object.freeze({
 const LINES = {
   reveal: (dir) => [
     `It sleeps in the Caldera of the Unmade, in the volcanoes to the ${dir} of here. A great stair goes down into it, and at the foot of the stair is the throne they made for it.`,
+    'They built that throne for it before they bound it. I think they meant to seat it there in honour, once it was finished. It never was, so they seated it there to keep it.',
     'An old man keeps the head of that stair. Oswin Lastlight, the last of the Twelve\'s wardens. He won\'t let anyone down who can\'t stand against him, and he\'s right not to.',
+    'The wardens were an order who fought beside the guardians. Kaien was one of them, once. When the seals first began to fail they went to hold the stair, and Oswin is the only one still standing on it.',
+    'Don\'t hate him for stopping you. Thank him after.',
     'Beat him, go down, and when it wakes, beat it down. Twelve seals will hold it on its throne again.',
   ],
   warden: (dir) => [`Oswin keeps the stair of the Caldera, to the ${dir}. Show him you can stand against him.`],
   passed: ['The Warden let you pass. Then the throne is waiting, and so is it.'],
-  bound: ['It\'s bound, and the twelve seals hold it. Look at the sky. I never thought I\'d see the dusk lift.'],
+  bound: [
+    'It\'s bound, and the twelve seals hold it. Look at the sky. I never thought I\'d see the dusk lift.',
+    'You\'ve earned the rest of it, so here it is. The ones who made it were not gods. They were people: smiths and wardens, a guild of them, from before there were any hearths.',
+    'They wanted a fire nobody would ever have to keep. So they built something to carry the world\'s fire for them, and they lit it from the first fire there was.',
+    'It woke wanting more. Why, nobody knows, and if Oswin knows he has never said. They stopped before it was finished, found they could not unmake it, and bound it.',
+    'Oswin\'s order was the last of them. The keepers took embers from its fire and lit the hearths with them. Every fire you have sat by came, a long way back, from that thing on its throne.',
+    'Bound is not ended. Something of it will still slip out now and then. But the days will grow longer from here, not shorter.',
+    'Keep a fire lit anyway. Old habit.',
+  ],
   after: ['It sits on its throne, and the seals hold it. Go carefully all the same.'],
   yields: [
     'Oswin Lastlight lowers his blade and kneels: "Enough. You can stand against me, so you may go down."',
+    'Oswin Lastlight: "I held this stair for the ones who could not. Let me rest a while."',
     'Oswin Lastlight: "Take the twelve seals with you. When it wakes, do not let it stand for long."',
   ],
 };

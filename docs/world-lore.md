@@ -663,7 +663,7 @@ Three mechanics had no reason in the world: great creatures coming back, monthly
 - **The fact.** The Titan was built to carry the world's fire (Q7). As the seals fail, that fire seeps out along the ley lines (`src/game/world-story.js:294`) and pools in a few places. A beast that lives on a pool for an age drinks from it and grows great. That is what a great creature is, and its **territory** is the pool.
 - **Why it comes back.** Killing a great creature does not empty its pool. The ember stays in the ground and remembers the shape it filled, and in time it fills that shape again. The deeper the pool, the greater the creature, and the longer the ember takes to gather. That is the 5, 10 or 20 days by tier (`src/ui/lore-notes.js:14`).
 - **It is the same creature, not an heir.** "There is only ever said to be the one" (`mythics.js:369`) stays true.
-- **The Twelve.** A guardian that is slain comes back to its seal stone even when its seal is in the player's keeping. It keeps an empty stone because keeping is all it has done for an age. (Theme: keeping.)
+- **The Twelve do not come back.** A slain guardian never returns (`src/game/twelve.js:12`). When its seal was given to it, its ember was poured into the seal. Once the guardian falls and the seal is taken, there is nothing left in the ground to fill. *(Corrected 2026-12-04: the first draft had them return.)*
 - **The Sundered.** It is not a beast on a pool. It is a piece of the Titan, and another piece slips out through the failing seals, which is why it is the slowest to return.
   - After the binding (Q16) it still returns: bound is not ended. The makers "could not end it" (`src/game/story.js:61`). Seals that hold still leak a little. This is the one deliberate tension: INTENTIONAL_TENSION.
 - **Tags:**
@@ -721,3 +721,35 @@ These are ideas only, and nothing promises them:
 
 - A restored keeper hearth could thicken the wards near it, so the Low Ember would pass that region by.
 - A great creature's pool could leave a mark on the ground while it gathers, such as warm stones or a faint glow.
+
+### The story, lengthened (2026-12-04)
+
+The user found the story too short. Hesper's lines now carry more of the canon. Each new line was checked against this file.
+
+- **Where, in the game:**
+  - Her first words and the closes of days one and two (`src/game/story.js`, `MEET`, `PROLOGUE`).
+  - The prologue's ending tale, which goes from 6 lines to 14 (`ENDING`).
+  - Her telling of the caldera, which goes from 3 lines to 6 (`src/game/finale.js`, `LINES.reveal`).
+  - Her words once the Titan is bound, which go from 1 line to 7 (`LINES.bound`).
+  - A third toast when Oswin yields (`LINES.yields`).
+- **What the prologue now tells:**
+  - No gods made the Titan: people swear by them, and none answer (Q7, said as an observation, not a reveal).
+  - The Titan has not forgiven what it is.
+  - Each seal holds back a piece of the Titan and changed its guardian.
+  - The keepers lit the hearths after the binding.
+  - The Low Ember comes every fifteen days.
+  - Hesper started the Watch (Q4).
+  - The Unbound sing and think the Titan will be grateful.
+  - A broken seal binds nothing.
+- **What it still keeps back:**
+  - Who the makers were.
+  - That the hearths came from the Titan's own fire.
+- **The finale tells the rest of Q7:**
+  - The throne was meant to honour the Titan and now keeps it.
+  - The wardens were an order who fought beside the guardians, Kaien among them, and held the stair when the seals first failed.
+  - The makers were a guild of smiths and wardens who wanted a fire nobody would have to keep, and lit the Titan from the first fire.
+  - Oswin's order was the last of them.
+  - The keepers lit the hearths from its embers.
+  - Bound is not ended.
+- **Still INTENTIONALLY_OMITTED:** why the Titan woke wanting more.
+- The Hero and King line keeps both titles and the Path of the Sovereign. It is in the house voice now, without the system words "Mercenaries and Adventurers" and "command".
