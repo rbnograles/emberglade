@@ -24,7 +24,7 @@ const LOOKS = {
 const AURAS = {
   iron_skin: 0xb8c4d0, wind_walk: 0x8fe8ff, unbreakable: 0xffffff, expose_weakness: 0xc890ff, slayers_oath: 0xff5a3a,
   avatar: 0xffd24a, rally: 0x8be06a, bulwark: 0x7fb8ff, phoenix_heart: 0xff9a3a, ex_form: 0xa45cff,
-  armament_haki: 0x9b2c5e, observation_haki: 0x52e3ff,
+  armament_haki: 0xe0182d, observation_haki: 0x52e3ff,
   quest_hearthfire_aura: 0xff9a3a, quest_arcane_overdrive: 0xb37aff, quest_vanguard_warcry: 0xff5a3a,
 };
 // Signature color palettes for high-tier melee and ranged weapons so every tier feels unmistakable.
@@ -197,7 +197,7 @@ const ARTS = {
   // Celestial judgment: a heroic orange, gold and white
   sss_judgment: { edge: 0xffa424, core: 0xffffff, accent: 0xffe27a, dark: 0x6a3a00, steel: 0xfff8ea },
   haki_obs: { edge: 0x52e3ff, core: 0xeaffff, accent: 0x2a8ab0 },
-  armament_haki: { edge: 0x9b2c5e, core: 0xffb0d8, accent: 0x6a2aff, dark: 0x0a0408 },
+  armament_haki: { edge: 0xe0182d, core: 0xffd0d8, accent: 0x7a0010, dark: 0x0a0204 },
   flash_step: { edge: 0xff4d6d, core: 0xffffff, accent: 0xffc0cc },
   space: { edge: 0x8a5cff, core: 0xf5d0fe, accent: 0xff77c8, dark: 0x0a0418 },
   crush: { edge: 0x7c4dff, core: 0xe0d4ff, accent: 0x3a1a8f, dark: 0x0c0620 },
@@ -218,6 +218,11 @@ const BOLTS = {
 const diamondGeometry = new THREE.OctahedronGeometry(0.3, 0).scale(1, 1.7, 1); // a gem: a mark's sight, a weak point
 const latticeGeometry = new THREE.IcosahedronGeometry(1, 1); // a shield's facets, drawn as a wire cage
 const UP = new THREE.Vector3(0, 1, 0);
+// the black lightning of Will (Armament Will's blows, Flash Step, Conqueror's Will at its reach): black bolts
+// round a crimson heart, the colour of the hardening
+const WILL_BOLT = { bolt: 0x0a0204, core: 0xe0182d, glow: 0xff3a4a };
+// Cosmic rift's crack: the void inside, its violet rim, the white of the stars torn through
+const RIFT = { void: 0x05010d, rim: 0x8a5cff, hot: 0xf0c8ff, accent: 0xff77c8 };
 const spriteGeometry = new THREE.PlaneGeometry(1, 1); // a soft sprite's square (see sprite)
 const SPRITE_MAX = 120; // soft sprites alive at once, at full effects
 // Hail of arrows: each arrow falls along this from high over the circle, taking ARROW_FALL seconds
@@ -484,21 +489,29 @@ export class SkillFx {
     const s = this.sparks, half = (d.arc * Math.PI) / 360, base = Math.atan2(d.dz, d.dx), fire = d.look !== 'frost';
     const hues = fire ? [0xfff2a0, 0xffc040, 0xff8a1a, 0xff4a10] : [0xffffff, 0xdff6ff, 0x9fe0ff, 0x6ec0ff];
     const scorch = markOf(fire ? 0x1c120c : 0xe6f8ff, 0), marks = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 7 + Math.round(d.range / 2); i++) {
       const a = base + (Math.random() * 2 - 1) * half * 0.85, r = d.range * (0.3 + Math.random() * 0.65);
-      const x = d.x + Math.cos(a) * r, z = d.z + Math.sin(a) * r, m = this.mesh(discGeometry, scorch);
+      const x = d.x + Math.cos(a) * r, z = d.z + Math.sin(a) * r;
+      if (this.game.gen?.tile?.(Math.floor(x), Math.floor(z))?.water) continue; // no burn marks on water
+      const m = this.mesh(discGeometry, scorch);
       m.position.set(x, this.y(x, z) + 0.05, z);
       m.scale.setScalar(0.5 + Math.random() * 0.9);
       marks.push(m);
     }
-    const BLOW = 0.6;
+    const BLOW = 0.6, fall = (d.drop ?? 0) > 1 ? d.drop / Math.max(1, d.range) : 0;
     this.play(3.4, (age, dt) => {
       const p = this.game.player, mouth = (p.y ?? this.y(p.x, p.z)) + 1.3;
       if (age < BLOW) {
         for (let i = Math.ceil(dt * 280); i > 0; i--) {
           const a = base + (Math.random() * 2 - 1) * half, v = d.range * (2.1 + Math.random() * 1.3);
           s.one(Math.random() < 0.75 ? 'swirl' : 'square', p.x + Math.cos(base) * 0.6, mouth, p.z + Math.sin(base) * 0.6, hues[(Math.random() * hues.length) | 0],
-            { vx: Math.cos(a) * v, vy: (Math.random() - 0.35) * 1.6, vz: Math.sin(a) * v, life: 0.3 + Math.random() * 0.16, size: 0.4 + Math.random() * 0.5, spin: 9 });
+            { vx: Math.cos(a) * v, vy: (Math.random() - 0.35) * 1.6 - fall * v, vz: Math.sin(a) * v, life: 0.3 + Math.random() * 0.16, size: 0.4 + Math.random() * 0.5, spin: 9 });
+        }
+        // the body of the fire: soft billows of flame rolling out along the breath (and down, from the air)
+        if (fire && Math.random() < dt * 40) {
+          const k = Math.random(), a = base + (Math.random() * 2 - 1) * half * 0.7, rr = d.range * k;
+          const fx = p.x + Math.cos(a) * rr, fz = p.z + Math.sin(a) * rr, fy = fall ? mouth - (mouth - this.y(fx, fz)) * k : mouth - 0.3 * k;
+          this.sprite(k > 0.6 ? 'explosion' : 'flame', fx, fy, fz, { hex: k > 0.6 ? undefined : hues[(Math.random() * 3) | 0], size: 1.2 + d.range * 0.18 * k, grow: 1.5, life: 0.35, opacity: 0.85, fade: 0.5, order: 8 });
         }
       }
       scorch.opacity = Math.min(0.6, age * 2) * (age > 2.4 ? Math.max(0, 1 - (age - 2.4)) : 1);
@@ -777,6 +790,8 @@ export class SkillFx {
         m.meshes.push(mesh);
         return { mesh, t: 0, end: -1, landed: false, from: new THREE.Vector3(), to: new THREE.Vector3() };
       });
+    } else if (zone.look === 'rift') {
+      this.buildRift(m);
     } else if (zone.look === 'crush') {
       // Gravity Crush, before it lands: a dark well under the circle and rings drawn in toward its middle
       m.well = keep(this.mesh(discGeometry, markOf(ARTS.crush.dark, 0)));
@@ -1003,10 +1018,29 @@ export class SkillFx {
       this.ring(d.x, d.z, r * 0.72, palette.core, 0.48, y);
       this.ring(d.x, d.z, r * 1.03, palette.accent, 0.72, y);
       s.burst(d.x, y + 0.6, d.z, palette.primary, 24, Math.min(24, 2 + r * 0.25));
+      this.willStorm(d.x, d.z, r, d.rank ?? 1, palette);
+      return;
+    }
+    if (d.look === 'rift') {
+      // a pulse of the crack: what it drags at, streaking in
+      for (let i = 0; i < 16; i++) {
+        const a = Math.random() * Math.PI * 2, rr = r * (0.6 + Math.random() * 0.6), h = 0.5 + Math.random() * 3;
+        s.one(i % 3 ? 'square' : 'swirl', d.x + Math.cos(a) * rr, y + h, d.z + Math.sin(a) * rr, i % 2 ? RIFT.rim : RIFT.hot, { vx: -Math.cos(a) * rr * 2.6, vy: (2.8 - h) * 1.5, vz: -Math.sin(a) * rr * 2.6, life: 0.36, size: 0.22, spin: 9 });
+      }
+      return;
+    }
+    if (d.look === 'embers') {
+      for (let i = 0; i < 5; i++) {
+        const a = Math.random() * Math.PI * 2, rr = Math.random() * r, x = d.x + Math.cos(a) * rr, z = d.z + Math.sin(a) * rr;
+        this.sprite('flame', x, this.y(x, z) + 0.4, z, { hex: Math.random() < 0.5 ? 0xff7a1a : 0xffb030, size: 1 + Math.random(), grow: 1.4, life: 0.5, opacity: 0.85, rise: 1.4, order: 8 });
+      }
       return;
     }
     if (d.look === 'meteor') return void this.impact(d.x, d.z, r, d.art ? meteorArt(d.art) : null);
-    if (d.look === 'blizzard') return void this.frostPuff(d.x, d.z, r);
+    if (d.look === 'blizzard') {
+      this.frostPuff(d.x, d.z, r);
+      return void this.iceSpikes(d.x, d.z, r, 4);
+    }
     if (d.look === 'blackhole') {
       this.ring(d.x, d.z, r * 0.7, 0xfff6d6, 0.38);
       this.ring(d.x, d.z, r * 1.15, 0xffc94a, 0.52);
@@ -2449,6 +2483,8 @@ export class SkillFx {
   // here: the general rings and sparks in event() are drawn for it instead.
   castFx(d) {
     const L = artOf(d), p = this.game.player;
+    // Gravity Crush: a circle of gravity drawn under the caster as the crush is called down
+    if (d.look === 'crush') this.castCircle(ARTS.crush, 1.1);
     switch (d.kind) {
       case 'heal': this.healFx(d, L); return true;
       case 'phoenix': if (d.id === 'phoenix_heart') this.phoenixFx(L); else this.phoenixRise(ARTS.phoenix); return true;
@@ -2460,7 +2496,7 @@ export class SkillFx {
       case 'strike': return true; // drawn where the blow lands (the 'skillstrike' event)
       case 'flash_step': this.flash(d.fx ?? p.x, (d.fy ?? p.y ?? 0) + 1.1, d.fz ?? p.z, L.edge, 1.6, 0.3); return true; // where it left; the path and the cuts follow
       case 'burst': return this.novaFx(d, L);
-      case 'decree': case 'heaven_cleave': case 'nova': case 'judgment': case 'slam': return true; // drawn by beat (the 'rite' events)
+      case 'decree': case 'heaven_cleave': case 'nova': case 'judgment': case 'slam': case 'rift': return true; // drawn by beat (the 'rite' events)
       case 'arrow_shot': return true; // drawn as it is loosed (the 'pierceshot' event)
       case 'stillworld': return true; // drawn where it struck (the 'skillstruck' event)
       case 'buff': case 'ward': return this.buffFx(d, L);
@@ -2901,6 +2937,8 @@ export class SkillFx {
     const a = new THREE.Vector3(d.x, this.y(d.x, d.z) + 1.1, d.z), b = new THREE.Vector3(ex - d.dx * 2.2, this.y(ex, ez) + 1.1, ez - d.dz * 2.2);
     const mat = glow(L.edge, 0.75), core = additive(L.core, 0.95), outer = this.sheet(a, b, 0.5, 0.1, mat), line = this.sheet(a, b, 0.1, 0.06, core);
     line.renderOrder = 7;
+    this.zap(a, b, WILL_BOLT.bolt, WILL_BOLT.core, { thick: 0.22, spread: 1.2, life: 0.35, segs: Math.max(6, Math.round(a.distanceTo(b) / 1.5)) });
+    this.zap(a, b, WILL_BOLT.core, 0xffffff, { thick: 0.08, spread: 0.9, life: 0.25, segs: 8 });
     for (let k = 0, n = Math.ceil(a.distanceTo(b) / 1.6); k <= n; k++) {
       const q = a.clone().lerp(b, k / Math.max(1, n));
       this.sparks.one('square', q.x, q.y, q.z, k % 2 ? L.edge : L.core, { vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 2, life: 0.4, size: 0.18, spin: 6 });
@@ -2922,6 +2960,7 @@ export class SkillFx {
     this.ring(d.x, d.z, r * 0.6, L.accent, 0.3, y);
     this.sparks.burst(d.x, y + 1, d.z, L.edge, 18, r);
     this.sparks.burst(d.x, y + 1, d.z, L.core, 8, r * 0.8);
+    this.willCrackle(d.x, y + 1, d.z, r * 0.8, 6);
   }
 
   // World-Cleaver: a great golden crescent flies the length of the line, standing over the ground like an
@@ -3750,9 +3789,10 @@ export class SkillFx {
       this.ring(p.x, p.z, 6, ARTS.haki_obs.edge, 0.9, py + 1.1);
     }
     // Armament Will: sparks of Will crackle round the body
-    if (on('armament_haki') && Math.random() < dt * 3) {
-      const L = ARTS.armament_haki, a = Math.random() * Math.PI * 2, from = new THREE.Vector3(p.x + Math.cos(a) * 0.45, py + 0.7 + Math.random(), p.z + Math.sin(a) * 0.45);
-      this.zap(from, from.clone().add(new THREE.Vector3(Math.cos(a) * 0.7, Math.random() * 0.6 - 0.3, Math.sin(a) * 0.7)), L.edge, L.core, { thick: 0.07, life: 0.1 + Math.random() * 0.1, segs: 4 });
+    if (on('armament_haki') && Math.random() < dt * 8) {
+      const a = Math.random() * Math.PI * 2, from = new THREE.Vector3(p.x + Math.cos(a) * 0.45, py + 0.5 + Math.random() * 1.2, p.z + Math.sin(a) * 0.45);
+      this.zap(from, from.clone().add(new THREE.Vector3(Math.cos(a) * 0.8, Math.random() * 0.8 - 0.4, Math.sin(a) * 0.8)), WILL_BOLT.bolt, WILL_BOLT.core, { thick: 0.08, life: 0.1 + Math.random() * 0.12, segs: 4 });
+      if (Math.random() < 0.4) this.sparks.one('square', from.x, from.y, from.z, Math.random() < 0.5 ? WILL_BOLT.core : WILL_BOLT.bolt, { vy: 0.8, life: 0.3, size: 0.14, spin: 8 });
     }
     // Iron skin: glints off the steel
     if (on('iron_skin') && Math.random() < dt * 5) s.one('square', p.x + (Math.random() - 0.5) * 0.8, py + 0.3 + Math.random() * 1.5, p.z + (Math.random() - 0.5) * 0.8, 0xffffff, { vy: 0.3, life: 0.25, size: 0.16, spin: 10 });
@@ -4021,6 +4061,10 @@ export class SkillFx {
       return void this.riteFx(d);
     } else if (type === 'novaring') {
       return void (d.look === 'frost' ? this.frostRing(d, ARTS.frost) : this.novaRing(d, ARTS.ss_nova));
+    } else if (type === 'hakistrike') {
+      return void this.hakiStrikeFx(d);
+    } else if (type === 'groundcross') {
+      return void this.crossSeams(d.x, d.y ?? this.y(d.x, d.z), d.z, d.arm, d.ux, d.uz, ARTS[d.look] ?? ARTS.crush, d.radius);
     } else if (type === 'pierceshot') {
       return void this.pierceShotFx(d);
     } else if (type === 'scorch') {
@@ -4052,7 +4096,25 @@ export class SkillFx {
         this.sprite('spark', q.x, q.y, q.z, { hex: C.bolt, size: sky ? 3.2 : 2.2, grow: 1.2, life: 0.22, opacity: 1, turn: Math.random() * 6, order: 9 });
       }
       const end = pts[pts.length - 1];
-      if (sky && end) this.flash(end.x, end.y + 0.4, end.z, C.bolt, 2, 0.2);
+      if (sky && end) {
+        this.flash(end.x, end.y + 0.4, end.z, C.bolt, 2.6, 0.22);
+        const top = pts[0];
+        // the bolt forks on its way down, and a second, thinner strike follows a breath behind the first
+        for (let f = 0; f < 3; f++) {
+          const from = top.clone().lerp(end, 0.25 + Math.random() * 0.45), a = Math.random() * Math.PI * 2, len = 2 + Math.random() * 3;
+          this.zap(from, from.clone().add(new THREE.Vector3(Math.cos(a) * len, -len * (0.6 + Math.random() * 0.6), Math.sin(a) * len)), C.bolt, C.core, { thick: 0.14, life: 0.2, segs: 5 });
+        }
+        this.zap(top.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)), end, C.bolt, C.core, { thick: 0.2, spread: 1.6, life: 0.16, segs: 9 });
+        // where it lands: white light on the ground, a ring of it thrown out, and crackle running over the ground
+        this.sprite('glow', end.x, end.y + 0.6, end.z, { hex: 0xdff4ff, size: 4.5, grow: 1.4, life: 0.25, opacity: 0.9, add: true, order: 12 });
+        this.sprite('halo_ring', end.x, end.y - 0.35, end.z, { face: 'ground', hex: C.bolt, size: 1.2, grow: 3.4, life: 0.4, opacity: 0.85, order: 5 });
+        this.shockRing(end.x, end.y - 0.5, end.z, 2.4, C.bolt, { life: 0.4, dust: null });
+        for (let k = 0; k < 4; k++) {
+          const a = Math.random() * Math.PI * 2, len = 1.5 + Math.random() * 2.5, foot = end.clone().setY(end.y - 0.35);
+          this.zap(foot, foot.clone().add(new THREE.Vector3(Math.cos(a) * len, 0.1, Math.sin(a) * len)), C.bolt, C.core, { thick: 0.08, spread: 0.6, life: 0.25, segs: 5 });
+        }
+        for (let k = 0; k < 10; k++) s.one('square', end.x, end.y, end.z, Math.random() < 0.5 ? 0xffffff : 0xfff2a8, { vx: (Math.random() - 0.5) * 8, vy: 3 + Math.random() * 4, vz: (Math.random() - 0.5) * 8, life: 0.45, size: 0.14, gravity: 12 });
+      }
     } else if (type === 'dodge') s.burst(p.x, (p.y ?? 0) + 1, p.z, 0xffffff, 6, 1.6);
     else if (type === 'hit' && data_crit(d)) s.burst(d.at.x, d.at.y, d.at.z, 0xffd24a, 10, 3.2);
   }
@@ -4065,6 +4127,7 @@ export class SkillFx {
     if (d.kind === 'slam') return this.slamFx(d, ARTS.slam);
     if (d.kind === 'nova') return this.novaFxRite(d, d.look === 'frost' ? ARTS.frost : ARTS.ss_nova);
     if (d.kind === 'judgment') return this.judgmentFx(d, ARTS.sss_judgment);
+    if (d.kind === 'rift') return this.riftRiteFx(d, ARTS.space);
   }
 
   // The rite under way, if it is still the one of this kind (an effect that shows it ends with it).
@@ -4145,6 +4208,204 @@ export class SkillFx {
       }
       for (let n = 0; n < 4; n++) this.willCrackle(d.x, y, d.z, 7, L, { thick: 0.2, life: 0.1 });
     });
+  }
+
+  // A blow struck in Armament Will: black lightning cracks off the struck body, a crimson flash at the
+  // point of the blow, black and crimson shards thrown, and a bolt into each body standing near that it shook.
+  hakiStrikeFx(d) {
+    const s = this.sparks, at = new THREE.Vector3(d.x, d.y + 1, d.z), from = new THREE.Vector3(d.fx, (d.fy ?? d.y) + 1.1, d.fz);
+    const hand = from.clone().lerp(at, 0.55);
+    this.zap(hand, at, WILL_BOLT.bolt, WILL_BOLT.core, { thick: 0.16, spread: 0.6, life: 0.2, segs: 5 });
+    this.sprite('spark', at.x, at.y, at.z, { hex: WILL_BOLT.glow, size: 1.3, grow: 1.3, life: 0.16, opacity: 1, turn: Math.random() * 6, order: 12 });
+    this.willCrackle(at.x, at.y, at.z, 1.8, 5);
+    for (let i = 0; i < 12; i++) s.one('square', at.x, at.y, at.z, i % 2 ? WILL_BOLT.bolt : WILL_BOLT.core, { vx: (Math.random() - 0.5) * 7, vy: 1.5 + Math.random() * 3, vz: (Math.random() - 0.5) * 7, life: 0.35, size: 0.16, gravity: 10, spin: 8 });
+    for (const o of d.shaken ?? []) this.zap(at, new THREE.Vector3(o.x, (o.y ?? d.y) + 1, o.z), WILL_BOLT.bolt, WILL_BOLT.core, { thick: 0.12, life: 0.22, segs: 6 });
+    this.ring(d.x, d.z, 1.6, WILL_BOLT.core, 0.3, d.y);
+  }
+
+  // Short bolts of black lightning thrown out round a point, n of them, up to `reach` long.
+  willCrackle(x, y, z, reach, n) {
+    const o = new THREE.Vector3(x, y, z);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, len = reach * (0.5 + Math.random() * 0.5);
+      this.zap(o, o.clone().add(new THREE.Vector3(Math.cos(a) * len, (Math.random() - 0.4) * len * 0.6, Math.sin(a) * len)), WILL_BOLT.bolt, WILL_BOLT.core, { thick: 0.09, life: 0.14 + Math.random() * 0.12, segs: 5 });
+    }
+  }
+
+  // Conqueror's Will, one pulse: black lightning comes down from high in the sky at the edge of its reach,
+  // all round, more of it the stronger the will; when the reach is beyond sight some fall nearer, where they show.
+  willStorm(x, z, r, rank, palette) {
+    const n = Math.min(14, 3 + rank), near = r > 40;
+    const bolts = [];
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, rr = near && i % 2 ? 12 + Math.random() * 24 : r * (0.8 + Math.random() * 0.2);
+      const bx = x + Math.cos(a) * rr, bz = z + Math.sin(a) * rr, gy = this.y(bx, bz), top = gy + 16 + Math.random() * 10;
+      bolts.push({ at: i * 0.06, bx, bz, gy, top });
+    }
+    // one after another, not all at once
+    this.play(n * 0.06 + 0.05, (age) => {
+      while (bolts.length && bolts[0].at <= age) {
+        const { bx, bz, gy, top } = bolts.shift(), foot = new THREE.Vector3(bx, gy + 0.3, bz);
+        this.zap(new THREE.Vector3(bx + (Math.random() - 0.5) * 4, top, bz + (Math.random() - 0.5) * 4), foot, WILL_BOLT.bolt, palette.primary, { thick: 0.32, spread: 2, life: 0.28, segs: 10 });
+        this.zap(new THREE.Vector3(bx, top, bz), foot, palette.primary, palette.accent, { thick: 0.1, life: 0.2, segs: 8 });
+        this.sprite('halo_ring', bx, gy + 0.1, bz, { face: 'ground', hex: palette.primary, size: 1, grow: 3, life: 0.4, opacity: 0.8, order: 5 });
+        this.sparks.burst(bx, gy + 0.5, bz, palette.primary, 6, 2.4);
+      }
+    }, () => {});
+  }
+
+  // The blizzard's ice: spikes of clear ice burst up here and there in the circle, stand, and shatter.
+  iceSpikes(x, z, r, n) {
+    const L = ARTS.frost, skin = glow(L.edge, 0.85), heart = additive(L.ice, 0.85), meshes = [], spikes = [];
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * r, sx = x + Math.cos(a) * rr, sz = z + Math.sin(a) * rr, gy = this.y(sx, sz);
+      // short spikes: only one right under the camera is left out
+      if (this.camera && Math.hypot(sx - this.camera.position.x, sz - this.camera.position.z) < 2.5) continue;
+      const cluster = 1 + ((Math.random() * 3) | 0);
+      for (let c = 0; c < cluster; c++) {
+        const o = this.mesh(iceShardGeometry, skin), h = 0.8 + Math.random() * 1.1, tilt = (Math.random() - 0.5) * 0.7;
+        const ox = sx + (Math.random() - 0.5) * 0.8, oz = sz + (Math.random() - 0.5) * 0.8;
+        o.position.set(ox, gy - 0.1, oz);
+        o.rotation.set(tilt, Math.random() * 6, (Math.random() - 0.5) * 0.7);
+        const core = this.mesh(iceShardGeometry, heart);
+        core.position.copy(o.position);
+        core.rotation.copy(o.rotation);
+        core.renderOrder = 7;
+        meshes.push(o, core);
+        spikes.push({ o, core, h, x: ox, y: gy, z: oz });
+      }
+    }
+    this.play(1.4, (age) => {
+      const up = Math.min(1, age / 0.08), k = age > 1 ? 0 : up;
+      for (const sp of spikes) {
+        sp.o.scale.set(k, Math.max(0.01, sp.h * k), k);
+        sp.core.scale.set(k * 0.5, Math.max(0.01, sp.h * k), k * 0.5);
+        sp.o.visible = sp.core.visible = k > 0.02;
+        if (age > 1 && !sp.gone) {
+          sp.gone = true;
+          for (let j = 0; j < 3; j++) this.sparks.one('square', sp.x, sp.y + 0.5, sp.z, j % 2 ? 0xffffff : L.edge, { vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 2, vz: (Math.random() - 0.5) * 3, life: 0.45, size: 0.14, gravity: 9, spin: 6 });
+        }
+      }
+    }, () => this.drop(meshes, [skin, heart]));
+  }
+
+  // A casting circle laid under the caster for a moment (Gravity Crush): it opens, turns, and fades.
+  castCircle(L, life) {
+    const p = this.game.player, circle = this.runeCircle({ edge: L.edge, accent: L.accent ?? L.edge }), y = p.y ?? this.y(p.x, p.z);
+    circle.group.position.set(p.x, Math.min(y, this.y(p.x, p.z)) + 0.12, p.z);
+    this.scene.add(circle.group);
+    this.sprite('halo_ring', p.x, y + 0.1, p.z, { face: 'ground', hex: L.edge, size: 1, grow: 3, life: 0.5, opacity: 0.8, order: 5 });
+    this.play(life, (age) => {
+      const k = age / life;
+      circle.group.scale.setScalar(0.6 + 2.2 * Math.min(1, k * 3));
+      circle.group.rotation.y = age * 2;
+      circle.inner.rotation.y = -age * 4;
+      for (const m of circle.mats) m.opacity = 0.85 * (k < 0.7 ? 1 : (1 - k) / 0.3);
+      if (Math.random() < 0.4) this.sparks.one('square', p.x + (Math.random() - 0.5) * 3, y + 0.2, p.z + (Math.random() - 0.5) * 3, L.edge, { vy: 2.5, life: 0.4, size: 0.16 });
+    }, () => {
+      this.scene.remove(circle.group);
+      for (const m of circle.mats) m.dispose();
+    });
+  }
+
+  // Cosmic rift, by beat. channel: a circle of arcane runes opens under the caster and keeps growing, a
+  // second ring turning against it, motes of violet light rising round the body thicker and thicker, and an
+  // aura that swells. cast: the hand comes down; a flash at it, and a streak of light to the point aimed at.
+  riftRiteFx(d, L) {
+    const p = this.game.player;
+    if (d.phase === 'channel') {
+      const circle = this.runeCircle({ edge: L.edge, accent: L.accent }), outer = this.runeCircle({ edge: L.accent, accent: L.core }), T = d.time ?? 2;
+      this.scene.add(circle.group, outer.group);
+      const auraMat = glow(L.edge, 0), aura = this.mesh(puffGeometry, auraMat);
+      const e = this.play(T + 0.6, (age, dt) => {
+        const k = Math.min(1, age / T), gy = this.y(p.x, p.z), y = p.y ?? gy, f = age > T ? Math.max(0, 1 - (age - T) / 0.6) : 1;
+        circle.group.position.set(p.x, Math.min(y, gy) + 0.12, p.z);
+        outer.group.position.set(p.x, Math.min(y, gy) + 0.14, p.z);
+        circle.group.scale.setScalar(1 + 3.5 * k);
+        outer.group.scale.setScalar((1.4 + 4.6 * k) * 1.05);
+        circle.group.rotation.y = age * (1 + 3 * k);
+        outer.group.rotation.y = -age * 0.8;
+        circle.inner.rotation.y = -age * 3;
+        for (const m of circle.mats) m.opacity = 0.85 * f;
+        for (const m of outer.mats) m.opacity = 0.5 * k * f;
+        aura.position.set(p.x, y + 1, p.z);
+        aura.scale.set(0.8 + 0.5 * k, 1.3 + 0.6 * k, 0.8 + 0.5 * k);
+        auraMat.opacity = 0.18 * k * f * (0.8 + 0.2 * Math.sin(age * 20));
+        for (let n = Math.round(dt * (20 + 90 * k)); n > 0; n--) {
+          const a = Math.random() * Math.PI * 2, rr = 0.6 + Math.random() * (1 + 3.5 * k);
+          this.sparks.one(Math.random() < 0.5 ? 'swirl' : 'square', p.x + Math.cos(a) * rr, Math.min(y, gy) + 0.2, p.z + Math.sin(a) * rr, Math.random() < 0.5 ? L.edge : Math.random() < 0.5 ? L.accent : L.core, { vx: -Math.sin(a) * 1.5, vy: 1.5 + Math.random() * 2.5 * (1 + k), vz: Math.cos(a) * 1.5, life: 0.7, size: 0.16 + 0.1 * k, spin: 6 });
+        }
+        if (k > 0.3 && Math.random() < dt * 6 * k) this.zap(new THREE.Vector3(p.x, y + 1.2, p.z), new THREE.Vector3(p.x + (Math.random() - 0.5) * 3, y + 0.3 + Math.random() * 2, p.z + (Math.random() - 0.5) * 3), BOLTS.space.bolt, BOLTS.space.core, { thick: 0.07, life: 0.12, segs: 4 });
+        // the circle stays until the hand comes down
+        if (age < T && this.riteOf('rift')?.phase !== 'channel' && age > 0.1) e.life = Math.min(e.life, age + 0.6);
+      }, () => {
+        this.scene.remove(circle.group, outer.group);
+        for (const m of [...circle.mats, ...outer.mats]) m.dispose();
+        this.drop([aura], [auraMat]);
+      });
+      return;
+    }
+    if (d.phase === 'cast') {
+      const y = (p.y ?? this.y(p.x, p.z)) + 1.2;
+      this.flash(p.x, y, p.z, L.accent, 1.6, 0.25);
+      this.ring(p.x, p.z, 4, L.edge, 0.4, Math.min(p.y ?? 0, this.y(p.x, p.z)));
+      this.sprite('halo_ring', p.x, Math.min(p.y ?? 0, this.y(p.x, p.z)) + 0.15, p.z, { face: 'ground', hex: L.accent, size: 2, grow: 3, life: 0.5, opacity: 0.85, order: 5 });
+      const to = new THREE.Vector3(d.tx, (d.ty ?? this.y(d.tx, d.tz)) + 3, d.tz);
+      this.zap(new THREE.Vector3(p.x, y, p.z), to, BOLTS.space.bolt, BOLTS.space.core, { thick: 0.12, life: 0.3, segs: 12 });
+    }
+  }
+
+  // The crack in space (Cosmic rift, as a zone): a tall black tear standing in the air over the point,
+  // always turned to face the view, its edges jagged violet light. It opens, bulges as it breathes, and
+  // drags light and dust into itself; stars glint in the dark inside; at the end it seals with a flash.
+  buildRift(m) {
+    const voidMat = glow(RIFT.void, 0.95);
+    const rimMat = glow(RIFT.rim, 0.85), hotMat = additive(RIFT.hot, 0.9);
+    const g = new THREE.Group(), tear = new THREE.Mesh(discGeometry, voidMat), rim = new THREE.Mesh(discGeometry, rimMat), hot = new THREE.Mesh(discGeometry, hotMat);
+    for (const [mesh, k, order] of [[rim, 1.18, 8], [hot, 1.07, 9], [tear, 1, 10]]) {
+      mesh.rotation.x = Math.PI / 2;
+      mesh.scale.setScalar(k);
+      mesh.position.z = order * 0.002;
+      mesh.renderOrder = order;
+      g.add(mesh);
+    }
+    this.scene.add(g);
+    m.meshes.push(g);
+    m.materials.push(voidMat, rimMat, hotMat);
+    m.rift = { g, voidMat, rimMat, hotMat, age: 0, zapT: 0 };
+    m.ring.visible = false;
+  }
+
+  riftZone(zone, m, y, dt, clock) {
+    const R = m.rift;
+    if (!R) return;
+    R.age += dt;
+    const open = Math.min(1, R.age / 0.4), closing = zone.t < 0.35 ? Math.max(0, zone.t / 0.35) : 1, breathe = 1 + 0.08 * Math.sin(clock * 7);
+    const h = Math.max(4, zone.r * 1.1), w = h * 0.32 * open * closing * breathe, cy = y + h * 0.55 + 1;
+    R.g.position.set(zone.x, cy, zone.z);
+    if (this.camera) R.g.quaternion.copy(this.camera.quaternion);
+    R.g.scale.set(Math.max(0.01, w), h * 0.5 * (0.4 + 0.6 * open), 1);
+    R.rimMat.opacity = 0.85 * closing;
+    R.hotMat.opacity = (0.6 + 0.3 * Math.sin(clock * 13)) * closing;
+    // jagged lightning along its edges
+    if ((R.zapT -= dt) <= 0 && closing > 0.2) {
+      R.zapT = 0.06;
+      const side = Math.random() < 0.5 ? -1 : 1, right = new THREE.Vector3(1, 0, 0).applyQuaternion(R.g.quaternion);
+      const top = new THREE.Vector3(zone.x, cy + h * 0.5, zone.z), bot = new THREE.Vector3(zone.x, cy - h * 0.5, zone.z), mid = new THREE.Vector3(zone.x, cy, zone.z).addScaledVector(right, side * w);
+      this.zap(Math.random() < 0.5 ? top : bot, mid, BOLTS.space.bolt, BOLTS.space.core, { thick: 0.1, spread: 0.8, life: 0.12, segs: 6 });
+    }
+    // stars inside, and what it drags at, streaking into it
+    if (Math.random() < 0.6) this.sparks.one('square', zone.x + (Math.random() - 0.5) * w * 0.6, cy + (Math.random() - 0.5) * h * 0.6, zone.z, 0xffffff, { life: 0.25, size: 0.1 });
+    for (let n = Math.round(dt * 70 * closing); n > 0; n--) {
+      const a = Math.random() * Math.PI * 2, rr = zone.r * (1 + Math.random() * 0.8), hh = Math.random() * h;
+      const sx = zone.x + Math.cos(a) * rr, sz = zone.z + Math.sin(a) * rr, sy = y + 0.3 + hh;
+      this.sparks.one(Math.random() < 0.6 ? 'square' : 'swirl', sx, sy, sz, Math.random() < 0.4 ? RIFT.accent : Math.random() < 0.5 ? RIFT.rim : 0xb8a8d0, { vx: (zone.x - sx) * 2.2, vy: (cy - sy) * 2.2, vz: (zone.z - sz) * 2.2, life: 0.45, size: 0.16, spin: 8 });
+    }
+    if (zone.t < 0.05 && !R.sealed) {
+      R.sealed = true;
+      this.flash(zone.x, cy, zone.z, RIFT.hot, 3, 0.3);
+      this.starFlare(zone.x, cy, zone.z, RIFT.rim, 1.4, 0.45);
+    }
   }
 
   // An arrow model, sharing the materials given (arrowMats): pointing along +z.
@@ -4228,15 +4489,27 @@ export class SkillFx {
     this.rubble(d.x, gy, d.z, r * 0.7, 18, 0x6e5a48, L.dark, 2.2);
     this.dust(d.x, gy, d.z, r * 0.9, 16, 0x8a7a64);
     s.burst(d.x, gy + 0.5, d.z, L.edge, 30, r * 1.4);
-    // the cross: two glowing seams along the cut arms, hot, then cooling dark
-    const arm = d.arm ?? r * 1.1, ux = d.ux || 1, uz = d.uz || 0, hot = glow(L.edge, 0.9), core = additive(L.core, 0.9), seams = [];
+    this.crossSeams(d.x, gy, d.z, d.arm ?? r * 1.1, d.ux || 1, d.uz || 0, L, null);
+  }
+
+  // The cross broken into the ground (Actives.breakCross): two glowing seams along the arms, hot, then
+  // cooling dark. With a radius (Gravity Crush, which has no blow of its own drawn here), rock thrown up
+  // and dust along the arms too.
+  crossSeams(x, gy, z, arm, ux, uz, L, radius) {
+    const hot = glow(L.edge, 0.9), core = additive(L.core, 0.9), seams = [];
     for (const [cx, cz] of [[ux, uz], [-uz, ux]]) {
-      const a = new THREE.Vector3(d.x - cx * arm, gy + 0.06, d.z - cz * arm), b = new THREE.Vector3(d.x + cx * arm, gy + 0.06, d.z + cz * arm);
+      const a = new THREE.Vector3(x - cx * arm, gy + 0.06, z - cz * arm), b = new THREE.Vector3(x + cx * arm, gy + 0.06, z + cz * arm);
       seams.push(this.sheet(a, b, 0.05, 0.7, hot), this.sheet(a, b, 0.06, 0.22, core));
+      if (radius) for (let k = -2; k <= 2; k++) this.dust(x + cx * arm * k * 0.4, gy, z + cz * arm * k * 0.4, 1, 3, 0x6a5a7a);
+    }
+    if (radius) {
+      this.rubble(x, gy, z, radius * 0.6, 14, 0x4a3e5a, L.dark ?? 0x0c0620, 1.8);
+      this.shockRing(x, gy, z, radius, L.edge, { life: 0.5, dust: 0x6a5a7a });
+      this.game.emit('tremor', { intensity: 0.6, x, z, source: 'skill' });
     }
     this.play(2.4, (age) => {
       const k = Math.min(1, age / 2.4);
-      hot.color.setHex(k < 0.4 ? L.edge : k < 0.75 ? 0xa83a10 : L.dark);
+      hot.color.setHex(k < 0.4 ? L.edge : k < 0.75 ? (L.accent ?? 0xa83a10) : (L.dark ?? 0x1a0a04));
       hot.opacity = 0.9 * (1 - k * 0.6);
       core.opacity = 0.9 * Math.max(0, 1 - age / 0.6);
     }, () => this.drop(seams, [hot, core]));
@@ -4993,6 +5266,19 @@ export class SkillFx {
         this.sparks.one('swirl', zone.x + Math.cos(a) * r, y + 9, zone.z + Math.sin(a) * r, hex, { vy: -22, life: 0.4, size: 0.45, spin: 8 });
       }
       if (zone.look === 'blizzard') {
+        // gusts: wind curling across the circle, and streaks of driven snow low over the ground
+        if (Math.random() < dt * 14) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
+          this.sprite('twirl', zone.x + Math.cos(a) * r, y + 0.6 + Math.random() * 2, zone.z + Math.sin(a) * r, { hex: 0xe8f8ff, size: 2.5 + Math.random() * 2.5, grow: 1.6, life: 0.7, opacity: 0.6, spin: 9, drift: { x: 7, y: 0, z: 1.5 }, order: 6 });
+        }
+        if (Math.random() < dt * 8) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
+          this.sprite('puff', zone.x + Math.cos(a) * r, y + 0.5 + Math.random(), zone.z + Math.sin(a) * r, { hex: 0xf2fbff, size: 2 + Math.random() * 2, grow: 2, life: 0.9, opacity: 0.45, drift: { x: 8, y: 0, z: 1 }, order: 6 });
+        }
+        for (let i = 0; i < 8; i++) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
+          this.sparks.one('square', zone.x + Math.cos(a) * r - 2, y + 0.3 + Math.random() * 1.5, zone.z + Math.sin(a) * r, 0xffffff, { vx: 12 + Math.random() * 4, vy: 0.2, vz: 1, life: 0.45, size: 0.1 });
+        }
         // snow driven slantwise by the wind, under the cloud
         for (let i = 0; i < 4; i++) {
           const a = Math.random() * Math.PI * 2, r = Math.random() * zone.r;
@@ -5022,6 +5308,15 @@ export class SkillFx {
           this.sparks.one('square', zone.x + Math.cos(a) * r, y + 0.45, zone.z + Math.sin(a) * r, Math.random() < 0.3 ? 0xfff2a8 : 0x6ecbff, { vy: 2.8, life: 0.25, size: 0.2 });
         }
       }
+      if (zone.look === 'embers') {
+        // the ground the breath swept, burning on: no ring, only flames and smoke
+        m.ring.visible = false;
+        if (Math.random() < dt * 10) {
+          const a = Math.random() * Math.PI * 2, rr = Math.random() * zone.r, x = zone.x + Math.cos(a) * rr, z = zone.z + Math.sin(a) * rr, gy = this.y(x, z);
+          this.sprite(Math.random() < 0.8 ? 'flame' : 'darksmoke', x, gy + 0.3, z, { hex: Math.random() < 0.5 ? 0xff7a1a : 0xffb030, size: 0.8 + Math.random() * 0.8, grow: 1.4, life: 0.6, opacity: 0.8, rise: 1.2, order: 8 });
+        }
+      }
+      if (zone.look === 'rift') this.riftZone(zone, m, y, dt, clock);
       if (zone.look === 'haki' && Math.random() < 0.75) {
         const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 4;
         const color = Math.random() < 0.2 ? haki.core : Math.random() < 0.55 ? haki.primary : haki.accent;

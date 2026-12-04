@@ -14,7 +14,7 @@ export function skillShape(active, pick = (v) => v) {
   switch (active.kind) {
     case 'burst': case 'decree': case 'stillworld': case 'nova': case 'slam': return { mode: 'self', radius: radius ?? 2 };
     case 'heaven_cleave': return { mode: 'strip', length: pick(active.length) ?? 40, width: pick(active.width) ?? 4 };
-    case 'judgment': return { mode: 'target', radius: radius ?? 6 };
+    case 'judgment': case 'rift': return { mode: 'target', radius: radius ?? 6 };
     case 'zone': return active.self ? { mode: 'self', radius: radius ?? 2 } : { mode: 'target', radius: radius ?? 1.5 };
     case 'dash': return { mode: 'line', length: pick(active.dist) ?? 6 };
     case 'strike': return { mode: 'line', length: pick(active.range) ?? 4 };

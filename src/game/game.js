@@ -6415,6 +6415,7 @@ export class Game {
     const stun = Math.max(edge === 'heavy' ? 0.6 : 0.25, def?.stun ?? 0);
     const others = cleave ? this.enemies.filter((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 2.8) : [];
     this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, stun, 7, { melee: true });
+    this.actives?.hakiBlow?.(e, power);
     if (this.held && def?.weapon) {
       this.emit('weaponfx', {
         weaponId: this.held.id,
