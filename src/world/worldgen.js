@@ -1,6 +1,6 @@
 import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
-import { CELL, planSettlement, settlementCovers, settlementGround } from './structures.js';
+import { CELL, planSettlement, settlementCovers, settlementGround, castleWater } from './structures.js';
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
 import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout } from './dungeons.js';
 import { fortressCovers, fortressGround } from './fortresses.js';
@@ -312,6 +312,9 @@ export class Worldgen {
         if (t.water || t.lava || t.ice) t.biome = 'meadow';
       }
       Object.assign(t, { h, bed: null, water: false, salt: false, shore: false, lava: false, ice: false, boiling: false, settled: true, slabs: undefined, land: undefined, path: undefined });
+      // a castle's river town: its canals run sunk between paved quays
+      const canal = st.court ? castleWater(st, x, z, h) : null;
+      if (canal) Object.assign(t, { h: canal.h, bed: canal.bed, water: true });
     }
     // Hesper's camp: level, dry ground around her fire
     const camp = st ? null : this.campAt(x, z);
