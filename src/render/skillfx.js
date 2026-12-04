@@ -4,7 +4,7 @@
 // ward lasts. Everything here only reads the game (game.actives) and its events.
 import * as THREE from 'three';
 import { NODE, branchOf, atRank } from '../game/skilltree.js';
-import { METEOR_FALL, METEOR_RELEASE, STAR_FALL } from '../game/actives.js';
+import { METEOR_FALL, METEOR_RELEASE, STAR_FALL, BLADE_BAT, batFlight } from '../game/actives.js';
 import { hitBodyOf } from '../game/game.js';
 import { Sparks } from './effects.js';
 import { fxTexture, SHEETS, SPRITE_NAMES } from './fx-sprites.js';
@@ -1373,7 +1373,68 @@ export class SkillFx {
       return;
     }
     if (d.phase === 'cut') this.bladeCut(d, L);
+    else if (d.phase === 'bat') this.bladeBat(d, L);
     else if (d.phase === 'land') this.bladeLand(d, L);
+  }
+
+  /**
+   * The bat (the 'bat' event, as the cut strikes something): the hero's sword sweeps up and the creatures
+   * it struck fly in arcs into where the art bursts, each with a flash where the blade met it and a trail
+   * in the art's colours behind it, coming down as the burst goes off (the 'land' beat that follows).
+   *
+   * @param {{ x: number, y: number, z: number, ux: number, uz: number, time?: number, flung?: object[] }} d
+   * @param {object} L - The art's BLADE_LOOKS colours.
+   */
+  bladeBat(d, L) {
+    const s = this.sparks, time = d.time ?? BLADE_BAT, hy = d.air ? d.y + 1 : this.y(d.x, d.z) + 1.1;
+    // the upswing: a crescent standing on its edge just ahead of the hero, sweeping up from low to high
+    const hx = d.x + d.ux * 1.6, hz = d.z + d.uz * 1.6;
+    const swing = new THREE.Group(), swingDark = glow(L.ink ? L.dark : L.edge, 0.9), swingEdge = glow(L.core, 0.9);
+    const outer = new THREE.Mesh(crescentGeometry, swingDark), inner = new THREE.Mesh(crescentGeometry, swingEdge);
+    inner.scale.setScalar(0.8);
+    inner.position.z = 0.05;
+    outer.renderOrder = 6;
+    inner.renderOrder = 7;
+    swing.add(outer, inner);
+    swing.position.set(hx, hy, hz);
+    swing.lookAt(hx + d.ux, hy, hz + d.uz);
+    swing.rotateZ(Math.PI / 2);
+    this.scene.add(swing);
+    s.burst(hx, hy, hz, L.edge, 18, 5);
+    s.burst(hx, hy + 0.6, hz, L.core, 10, 3.5);
+    this.play(0.32, (age) => {
+      const k = Math.min(1, age / 0.32);
+      swing.position.y = hy - 0.6 + 2.2 * k;
+      swing.scale.setScalar(1.6 + 2.4 * k);
+      swingDark.opacity = 0.9 * (1 - k);
+      swingEdge.opacity = 0.9 * (1 - k * k);
+    }, () => { this.scene.remove(swing); swingDark.dispose(); swingEdge.dispose(); });
+    // each one batted: a flash where the blade met it, then a trail behind it all the way into the burst
+    for (const f of (d.flung ?? []).slice(0, 12)) {
+      const mid = (f.size ?? 1) * 0.5;
+      this.sprite('glow', f.x, f.y + mid, f.z, { hex: L.edge, size: 2.6, grow: 1.5, life: 0.3, opacity: 0.85, order: 11 });
+      this.sprite('glow', f.x, f.y + mid, f.z, { hex: L.core, size: 1.1, grow: 1.3, life: 0.2, opacity: 1, add: true, order: 12 });
+      s.burst(f.x, f.y + mid, f.z, L.accent, 10, 4);
+      // the streak behind it: short ribbon pieces laid along its flight, each fading a moment after it is laid
+      const rimMat = glow(L.ink ? L.dark : L.edge, 0.85), coreMat = glow(L.core, 0.95), pieces = [];
+      let last = new THREE.Vector3(f.x, f.y + mid, f.z), gap = 0;
+      this.play(time + 0.3, (age, dt) => {
+        for (const c of pieces) c.k = Math.max(0, c.k - dt / 0.3);
+        for (const c of pieces) c.m.scale.x = c.w * c.k;
+        rimMat.opacity = 0.85 * Math.min(1, (time + 0.3 - age) / 0.3);
+        coreMat.opacity = 0.95 * Math.min(1, (time + 0.3 - age) / 0.3);
+        if (age > time || (gap -= dt) > 0) return;
+        gap = 0.02;
+        const at = batFlight(f, age / time), here = new THREE.Vector3(at.x, at.y + mid, at.z);
+        if (here.distanceTo(last) < 0.05) return;
+        const rim = this.sheet(last, here, 0.12, 0.9 + mid * 0.5, rimMat), core = this.sheet(last, here, 0.1, 0.25, coreMat);
+        rim.renderOrder = 8;
+        core.renderOrder = 9;
+        pieces.push({ m: rim, w: rim.scale.x, k: 1 }, { m: core, w: core.scale.x, k: 1 });
+        if (Math.random() < 0.5) s.one('square', at.x, at.y + mid, at.z, L.ink ? L.dark : L.accent, { vx: (Math.random() - 0.5) * 2, vy: Math.random(), vz: (Math.random() - 0.5) * 2, life: 0.5, size: 0.14 + Math.random() * 0.12, spin: 6 });
+        last = here;
+      }, () => this.drop(pieces.map((c) => c.m), [rimMat, coreMat]));
+    }
   }
 
   /**

@@ -25,6 +25,22 @@ export const BLADE_POSE = 0.42, BLADE_DASH = 0.2, BLADE_CUT = 0.38, BLADE_REACH 
 export const BLADE_FLIGHT = 0.08, BLADE_FALL = 0.26;
 // A burst this far over the ground (on a creature in flight) goes off in the air: no crater, no tremor.
 export const BLADE_ALOFT = 2.5;
+// The bat: once the cut strikes anything, the sword bats what it struck up and over into where the art
+// bursts, and the burst goes off as they come down there, BLADE_BAT s on.
+export const BLADE_BAT = 0.5;
+
+/**
+ * Where one creature batted by a sword art is, `k` (0..1) of the way along its flight.
+ *
+ * @param {{ x: number, y: number, z: number, tx: number, ty: number, tz: number, h: number }} f - From
+ *   (x, y, z) to (tx, ty, tz), arcing `h` tiles over the straight line at its height.
+ * @param {number} k - How far along, 0 to 1.
+ * @returns {{ x: number, y: number, z: number }}
+ */
+export function batFlight(f, k) {
+  const s = Math.min(1, Math.max(0, k)), e = 1 - (1 - s) ** 2; // fast off the blade, slowing as it drops in
+  return { x: f.x + (f.tx - f.x) * e, y: f.y + (f.ty - f.y) * s + Math.sin(Math.PI * s) * f.h, z: f.z + (f.tz - f.z) * e };
+}
 const STRIKE_SPOT = 0.65; // the share of Meteor Call's meteors that come down on a creature in the circle
 export const METEOR_FALL = 0.45; // seconds one of Meteor Call's meteors is seen falling before it lands
 // The meteor cast (Meteor, Meteor Fall): a channel in a growing circle (the node's `cast`, shorter by rank),
@@ -552,6 +568,7 @@ export class Actives {
       }
       // the crescent arrives and the cut lands (always before the art lets go, however long the frame)
       if (!b.landed && (b.t >= b.travel || b.t >= BLADE_CUT)) this.landBladeArt();
+      if (this.blade?.phase === 'bat') return;
       if (b.t >= BLADE_CUT) {
         this.blade = null;
         this.flashImmune = Math.max(this.flashImmune, 0.25);
@@ -615,6 +632,21 @@ export class Actives {
     const g = this.game, b = this.blade, end = this.bladeEnd();
     b.landed = true;
     this.strikeStrip(b.sx, b.sz, end.ux, end.uz, end.len, b.width / 2, b.hitPower, b);
+    if (b.struck?.size) {
+      // it struck something: the sword bats it into where the art bursts, which goes off as it lands
+      b.phase = 'bat';
+      b.t = 0;
+      b.end = end;
+      b.flung = this.batFlights(end);
+      g.emit('bladeart', { id: b.id, phase: 'bat', look: b.look, air: b.air, x: b.air ? g.player.x : b.sx, y: g.player.y, z: b.air ? g.player.z : b.sz, tx: end.bx, ty: end.by, tz: end.bz, ux: end.ux, uz: end.uz, time: BLADE_BAT, flung: b.flung.map(({ x, y, z, tx, ty, tz, h, body }) => ({ x, y, z, tx, ty, tz, h, size: body.h ?? 1 })) });
+      return;
+    }
+    this.burstBladeArt(end);
+  }
+
+  // The burst of a sword art, where its cut ends (end: bladeEnd), with the 'land' beat the view shows.
+  burstBladeArt(end) {
+    const g = this.game, b = this.blade;
     // quiet: the art shows its own burst (the 'land' below), not a skill's generic one
     const burstHits = this.explode(end.bx, end.bz, b.burst, b.hitPower, 0, b.look, { stun: b.stun, great: b.great, shove: b.knock, y: end.aloft ? end.by : null, quiet: true });
     if (b.air && !end.aloft) {
@@ -625,6 +657,53 @@ export class Actives {
     g.emit('bladeart', { id: b.id, phase: 'land', look: b.look, air: b.air, x: end.bx, y: end.by, z: end.bz, tx: end.tx, ty: end.ty, tz: end.tz, ux: end.ux, uz: end.uz, width: b.width, burst: b.burst, aloft: end.aloft, hits: (b.struck?.size ?? 0) + burstHits });
   }
 
+  // The bat: what the cut struck flies up and over into where it bursts (batFlight), and the burst goes
+  // off as they come down there. A great creature, a keeper, and the one the art keeps to stay where they
+  // are (too heavy to bat, or already where it bursts).
+  tickBladeBat(dt) {
+    const g = this.game, p = g.player, b = this.blade;
+    if (b.air) {
+      p.x = b.x;
+      p.y = b.y;
+      p.z = b.z;
+      p.vy = 0;
+    } else {
+      p.x = b.sx;
+      p.z = b.sz;
+    }
+    const k = b.t / BLADE_BAT;
+    for (const f of b.flung) {
+      if (!this.game.stillThere(f.body)) continue;
+      const at = batFlight(f, k), o = f.ref;
+      o.x = at.x;
+      o.z = at.z;
+      if (Number.isFinite(o.y)) o.y = at.y;
+      if ('kx' in o) o.kx = o.kz = 0; // the blow's own shove would drag it off its flight
+    }
+    if (b.t >= BLADE_BAT) {
+      this.burstBladeArt(b.end);
+      this.blade = null;
+      this.flashImmune = Math.max(this.flashImmune, 0.25);
+    }
+  }
+
+  // Who the cut struck that the sword can bat into the burst at `end`, with their flights (batFlight).
+  batFlights(end) {
+    const g = this.game, b = this.blade, out = [];
+    const bodies = [...(b.bodies ?? [])].filter((t) => g.stillThere(t));
+    bodies.forEach((t, i) => {
+      const o = bodyOwner(t);
+      if (!o || t.keeper || o === b.lock || (t.enemy && isGreat(ENEMY_KINDS[t.enemy.kind].tier))) return;
+      // they come down round where it bursts, not all on one spot
+      const ang = (i / Math.max(1, bodies.length)) * Math.PI * 2 + Math.random() * 0.8, rr = Math.min(b.burst * 0.4, 0.6 + Math.random() * b.burst * 0.35);
+      const tx = end.bx + Math.cos(ang) * rr, tz = end.bz + Math.sin(ang) * rr;
+      const y = Number.isFinite(o.y) ? o.y : g.standY(t.x, t.z), ty = end.aloft ? end.by - (t.h ?? 1) * 0.5 : g.standY(tx, tz);
+      if (t.enemy) t.enemy.stun = Math.max(t.enemy.stun ?? 0, BLADE_BAT + 0.2);
+      out.push({ body: t, ref: o, x: o.x, y, z: o.z, tx, ty, tz, h: 2.5 + Math.hypot(tx - o.x, tz - o.z) * 0.18 });
+    });
+    return out;
+  }
+
   // Everything on a strip from (x, z) along (ux, uz), `len` long and `half` either side, plus the buildings on it.
   strikeStrip(x, z, ux, uz, len, half, power, b) {
     for (const t of this.within(x + (ux * len) / 2, z + (uz * len) / 2, len / 2 + half, true)) {
@@ -632,6 +711,7 @@ export class Actives {
       if (along < -t.r * 0.5 || along > len + t.r * 0.5 || Math.abs(side) > half + t.r * 0.5) continue;
       if (b.struck?.has(bodyOwner(t) ?? t)) continue;
       (b.struck ??= new Set()).add(bodyOwner(t) ?? t);
+      (b.bodies ??= new Set()).add(t);
       const s = Math.sign(side) || 1;
       this.hit(t, power, { kx: -uz * s, kz: ux * s, shove: b.knock, stun: b.stun, great: b.great });
     }
@@ -1160,7 +1240,10 @@ export class Actives {
     if (this.ward && (this.ward.t -= dt) <= 0) this.ward = null;
     if (this.phoenix && (this.phoenix.t -= dt) <= 0) this.phoenix = null;
     if (this.flashImmune > 0) this.flashImmune = Math.max(0, this.flashImmune - dt);
-    if (this.blade) this.tickBladeArt(dt);
+    if (this.blade?.phase === 'bat') {
+      this.blade.t += dt;
+      this.tickBladeBat(dt);
+    } else if (this.blade) this.tickBladeArt(dt);
     if (this.meteor) this.tickMeteor(dt);
     if (this.descent) {
       const d = this.descent;

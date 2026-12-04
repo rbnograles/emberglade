@@ -689,12 +689,14 @@ game.on((type, data) => {
   if (type === 'bladeart' && data.phase === 'land') {
     feel.feedback('large', { stop: (data.air && !data.aloft) || (data.hits ?? 1) > 0 });
   }
+  // the sword meets what it bats into the burst: a sword blow's weight, a beat before the burst's own
+  if (type === 'bladeart' && data.phase === 'bat') feel.feedback('medium');
   // sounds
   if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw' }[data.kind] ?? 'craft');
   else if (type === 'bladeart') {
     // the stance or charge draws, the dash (or, from the air, the crescent loosed) whooshes, the landing booms;
     // on the ground the crescent leaves silently, a breath after the dash's own whoosh
-    const sound = data.phase === 'land' ? 'boom' : data.phase === 'dash' || (data.phase === 'cut' && data.air) ? 'shoot' : data.phase === 'cut' ? null : 'draw';
+    const sound = data.phase === 'land' ? 'boom' : data.phase === 'bat' ? 'clash' : data.phase === 'dash' || (data.phase === 'cut' && data.air) ? 'shoot' : data.phase === 'cut' ? null : 'draw';
     if (sound) sfx(sound);
   }
   else if (type === 'meteorcast') { if (data.phase === 'release' || data.phase === 'fall' || data.phase === 'shower') sfx(data.phase === 'fall' ? 'shoot' : 'boom'); }
