@@ -42,6 +42,7 @@ import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
+import { CHARGE_MAX } from './game/actives.js';
 import { ease, followHeight, sprintViewShare, SPRINT_VIEW } from './render/follow-camera.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
@@ -708,8 +709,10 @@ game.on((type, data) => {
   }
   // the sword meets what it bats into the burst: a sword blow's weight, a beat before the burst's own
   if (type === 'bladeart' && data.phase === 'bat') feel.feedback('medium');
+  // Blossom sword spin turns the whole body round with the blade
+  if (type === 'skill' && NODE[data.id]?.active?.spin) playerModel.spin = { t: 0, time: NODE[data.id].active.spin };
   // sounds
-  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw', decree: 'draw', stillworld: 'thunk', heaven_cleave: 'draw', nova: 'draw', judgment: 'draw' }[data.kind] ?? 'craft');
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw', decree: 'draw', stillworld: 'thunk', heaven_cleave: 'draw', nova: 'draw', judgment: 'draw', slam: 'draw', arrow_shot: 'shoot' }[data.kind] ?? 'craft');
   else if (type === 'bladeart') {
     // the stance or charge draws, the dash (or, from the air, the crescent loosed) whooshes, the landing booms;
     // on the ground the crescent leaves silently, a breath after the dash's own whoosh
@@ -2244,14 +2247,14 @@ function beginAim(slot, e = null, code = null) {
   if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return;
   const id = game.progress.bar[slot];
   if (!id) return;
-  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0, far: 0 };
+  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0, far: 0, at: performance.now() };
 }
 function releaseAim() {
   const a = aiming;
   aiming = null;
   if (!a) return;
   if (a.touch && a.far > CANCEL_DRAG && Math.hypot(a.dx, a.dy) < CANCEL_BACK) return void game.toast(`${NODE[a.id].name} put away`);
-  castSkill(a.slot, skillAim(a));
+  castSkill(a.slot, { ...skillAim(a), charge: (performance.now() - a.at) / 1000 });
 }
 function cancelAim() {
   if (!aiming) return false;
@@ -2286,9 +2289,20 @@ const skillGuide = new SkillAim(scene);
  *
  * @returns {void}
  */
+// Where a skill's guide lies at (x, z), as the caster is placed: underground, on the floor at their own
+// level (not the surface over the cave); at sea, on the water; in the air, on the ground below.
+function aimFloor(x, z) {
+  const tx = Math.floor(p.x), tz = Math.floor(p.z), here = game.gen.tile(tx, tz);
+  if (roofed(here, p.y) || sunk(game.gen, tx, tz, p.y)) return game.standY(x, z, p.y);
+  const t = game.gen.tile(Math.floor(x), Math.floor(z));
+  return t.water ? Math.max(game.standY(x, z, p.y), game.waterAt(x, z)) : game.topAt(x, z);
+}
+
 function updateSkillGuide() {
   const id = aiming?.id;
   const active = id && NODE[id]?.active;
+  // a skill that charges while held shows its charge growing round the caster (skillFx.charge)
+  skillFx.charge = active?.charged && !paused ? { id, look: active.look ?? id, k: Math.min(1, (performance.now() - aiming.at) / 1000 / CHARGE_MAX) } : null;
   skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
   if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return void skillGuide.hide();
   // An air sword art charging: the strike follows the cursor, and the guide shows where it will land:
@@ -2365,9 +2379,12 @@ function updateSkillGuide() {
   let tx = Number.isFinite(aim.x) ? aim.x : p.x + ax * 6, tz = Number.isFinite(aim.z) ? aim.z : p.z + az * 6;
   if (shape.mode === 'line') [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
   else if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
+  // round the caster in the air, the circle lies on the ground below, where the blow lands
+  const fromY = shape.mode === 'self' ? Math.min(playerY, aimFloor(p.x, p.z)) : playerY;
   skillGuide.show({
-    from: { x: p.x, y: playerY, z: p.z }, to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
+    from: { x: p.x, y: fromY, z: p.z }, to: { x: tx, y: aimFloor(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
     shape, colour: new THREE.Color(branchOf(NODE[id]).colour).getHex(), firstPerson: view.active, clock, reach: skillReach(id),
+    reachY: aimFloor(p.x, p.z),
   });
 }
 
@@ -2928,6 +2945,7 @@ function step(dt, realDt = dt) {
   playerModel.rite = rite?.lock ? { kind: rite.kind, phase: rite.phase, t: rite.t } : null;
   if (rite?.lock && (rite.ux || rite.uz)) playerModel.facing = Math.atan2(rite.ux, rite.uz);
   playerModel.sovereign = !!game.actives?.buffOf?.('ex_form');
+  playerModel.ironSkin = !!game.actives?.buffOf?.('iron_skin'); // a second outline, of iron, outside the glow
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
     ? game.vehicleSpeed(riding)

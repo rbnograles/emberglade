@@ -47,6 +47,7 @@ import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
 import { FALL_MIN } from '../world/landforms.js';
 import { vineAt } from '../world/vines.js';
 import { OBJECTS, keepsLeftovers } from '../world/objects.js';
+import { NODE } from './skilltree.js';
 import { isTreasure, chestLoot, chestName } from '../world/chests.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { rangedOf, magicOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
@@ -2044,6 +2045,8 @@ export class Game {
     if (rockAt.water && this.inWater && rockAt.h - here.h >= FALL_MIN) return rockAt.h - here.h <= FALL_CLIMB && !this.blocked(x, z); // (not from a bridge above the water)
     // deep water is open at any depth; the bed pushes a diver up where it rises
     if (this.deepAt(x, z)) return !this.blocked(x, z);
+    // Wind walk: the body passes through trees, walls and houses (rock still stops it), and walks on air
+    if (this.actives?.buffMod?.('phase') > 0) return this.gen.tile(Math.floor(x), Math.floor(z)).h <= this.player.y + (this.inWater ? BANK_LIP : STEP_LIP);
     // from the water you can haul yourself out onto a low bank
     if (this.blocked(x, z)) return false;
     // the side or the high end of a staircase is a solid block; only its slope lets you on
@@ -2447,6 +2450,11 @@ export class Game {
       const standing = p.y <= g + 1e-4 || p.vy === 0; // a jump starts from the ground or a slope, not from the end of a fall
       land();
       if (jump && standing && !this.swimming) p.vy = JUMP_SPEED * (1 + this.effectValue('jumpBoost'));
+    } else if (this.actives?.buffMod?.('airWalk') > 0 && !dive && !this.swimming) {
+      // Wind walk: the air holds the body up at the height it walks at; Space steps up, the dive key lets it down
+      if (pressed) p.vy = JUMP_SPEED * (1 + this.effectValue('jumpBoost'));
+      else p.vy = Math.max(0, p.vy - GRAVITY * dt);
+      this.gliding = false;
     } else {
       p.vy -= GRAVITY * dt;
       // a glider held in the hand (or Wind Glide / Soar outfit) turns a fall into a long, slow descent
@@ -2764,6 +2772,11 @@ export class Game {
    * @returns {boolean} True if the skill bar changed.
    */
   assignSkill(slot, id) {
+    const a = id && NODE[id]?.active;
+    if (a && (a.bow || a.kind === 'volley') && !this.inv.slots.some((s) => s && ITEMS[s.id]?.ranged)) {
+      this.toast(`${NODE[id].name} needs a bow or crossbow in the pack`);
+      return false;
+    }
     if (!this.progress.assign(slot, id)) return false;
     this.emit('progress');
     this.emit('skillbar', { action: 'assign', slot, id });
@@ -7313,6 +7326,23 @@ export class Game {
     this.damage.delete(x + ',' + z);
     this.emit('hit', { x, z, object: obj.t, destroyed: true });
     return true;
+  }
+
+  // Fire over the ground round (x, z): what grows there (trees, bushes, crops left wild) burns away, to
+  // grow back in time, and the buildings in reach catch light (damageNonPlayerStructures). The view
+  // draws flames on each tile that burned ('scorch').
+  scorch(x, z, r) {
+    const burned = [];
+    for (let tz = Math.floor(z - r); tz <= Math.floor(z + r); tz++) {
+      for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
+        if (Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > r) continue;
+        const obj = this.world.get(tx, tz);
+        if (!crushable(obj) || this.sparedGround?.(tx, tz)) continue;
+        if (this.crush(tx, tz)) burned.push({ x: tx + 0.5, y: this.topAt(tx + 0.5, tz + 0.5), z: tz + 0.5, tree: !!obj.t.startsWith('tree_') || heightOf(obj.t) > 2 });
+      }
+    }
+    if (burned.length) this.emit('scorch', { x, z, r, burned });
+    return burned.length;
   }
 
   // The rock between two heights of a tile taken away all at once, as a pick would but with nothing
