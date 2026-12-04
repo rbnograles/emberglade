@@ -178,6 +178,29 @@ describe('soaring takeoff and descent crater attack', () => {
     expect(foe.hp).toBeLessThan(160);
   });
 
+  it('starts the same drop-slam from the touch Sky Dive button, even mid Sonic Boost, and ignores it on the ground', () => {
+    const g = skyWorld();
+    g.outfit = { id: 'skyfire_sovereign', n: 1 };
+    g.soarDiveAsked = true;
+    g.physics(0.05, false, false, false);
+    expect(g.soaring).toBe(false);
+    expect(g.soarDiveAsked).toBe(false); // not kept for later
+    g.physics(0.05, true, false, false);
+    g.physics(0.05, false, false, false);
+    g.physics(0.05, true, false, false);
+    expect(g.soaring).toBe(true);
+    for (let i = 0; i < 30; i++) g.physics(0.05, true, false, false);
+    g.physics(0.05, false, false, true);
+    expect(g.sonicBoost.active).toBe(true);
+    const dives = [];
+    g.on((type) => { if (type === 'soardive') dives.push(type); });
+    g.soarDiveAsked = true;
+    g.physics(0.05, false, false, true);
+    expect(g.soarDropping).toBe(true);
+    expect(g.sonicBoost.active).toBe(false);
+    expect(dives).toHaveLength(1);
+  });
+
   it('fires a Double Burst only when Space is tapped while a Sonic Boost already burns: two shockwaves and a passing surge', () => {
     const g = skyWorld();
     g.outfit = { id: 'skyfire_sovereign', n: 1 };

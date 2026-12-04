@@ -99,7 +99,7 @@ import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
 import { creatureTip } from './ui/creature-tip.js';
 import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
 startTooltips();
-import { needAction, NEED_LABEL, canAim, setTouchActionButton, movementLabels } from './ui/touch-actions.js';
+import { NEED_LABEL, canAim, setTouchActionButton, movementLabels } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
@@ -538,6 +538,8 @@ const useButton = document.querySelector('.touch-pad .use');
 const jumpButton = document.querySelector('.touch-pad .jump');
 const runButton = document.querySelector('.touch-pad .run');
 const diveButton = document.querySelector('.touch-pad .dive');
+const skyDiveButton = document.querySelector('.touch-pad .skydive');
+let lastRunLabel = 'Run';
 const layerButtons = [...document.querySelectorAll('#touch-controls .layer')];
 const compass = new Compass(game);
 const sheet = new Sheet(game);
@@ -1826,28 +1828,16 @@ const autoAiming = () => touchMode && !view.active && tapHold <= 0;
 const currentTarget = () => (autoAiming() ? autoTarget() : pickTarget());
 
 // What the Tool button will do right now, for its label on touch screens.
-// On touch, with nothing in reach to hit or pick up, the big button eats or drinks instead.
-// Returns 'eat', 'drink' or null. A hoe keeps its job of tilling the ground ahead, and a shovel or
-// a pickaxe its job of digging it, and a weapon its job of fighting while a foe is close (foeNear).
-const FOE_NEAR = 10; // tiles: a foe this close keeps a sword the button's; a bow or a staff reaches ASSIST_RANGE
+// On touch the big button eats or drinks only when food or a flask is in hand; it never offers it on its
+// own, so a press meant for a fight is never spent on a meal (the hunger banner is tapped for that).
+// Returns 'eat', 'drink' or null.
 function touchNeed() {
   if (!touchMode || pickFoe()) return null;
   // what is in the hand decides first: food is for eating, a flask for drinking
   const held = ITEMS[game.held?.id];
   if (held?.food) return 'eat';
   if (held?.flask) return 'drink';
-  const staffReach = held?.magic ? Math.max(ASSIST_RANGE, held.magic.range ?? ASSIST_RANGE) : ASSIST_RANGE;
-  if (armed() && foeNear(held.magic ? staffReach : held.ranged ? ASSIST_RANGE : FOE_NEAR)) return null;
-  if (target?.reach && objAt(target.x, target.z)) return null;
-  if (['hoe', 'shovel', 'pickaxe'].includes(ITEMS[game.held?.id]?.tool)) return null;
-  return needAction(game);
-}
-
-// A creature, the keeper or a villager out for the player within `range` tiles, whichever way.
-function foeNear(range) {
-  const near = (e) => Math.hypot(e.x - p.x, e.z - p.z) <= range;
-  const keeper = game.encounters.active;
-  return (!!keeper && near(keeper)) || game.enemies.some(near) || game.villagers.list.some((v) => game.law.hostile(v) && near(v)) || (game.mercenaries?.active ?? []).some(near);
+  return null;
 }
 
 function toolVerb() {
@@ -2624,6 +2614,7 @@ const controllers = installControllers(canvas, {
     }
     else if (action === 'secondary') secondaryAction();
     else if (action === 'inventory') panels.show();
+    else if (action === 'skyDive') game.soarDiveAsked = true;
     else if (action === 'interact') interact();
     else if (action === 'map') bigmap.toggle();
     else if (action === 'eat') game.eatFood();
@@ -3678,6 +3669,11 @@ function step(dt, realDt = dt) {
   const quiet = touchMode || panels.open, hintTool = quiet ? '' : toolVerb(), hintUse = quiet ? '' : useVerb();
   const flightExtra = game.actives?.descent?.phase === 'hover'
     ? `Hero Descent paused above · Aim target & Click / ${keyName(K.jump)} / Skill to Slam!`
+    : game.soaring && touchMode
+      // on touch the line names the buttons, not keys a phone does not have
+      ? (game.sonicBoosting
+        ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : 'tap Climb: Double Burst'}`
+        : `Hold Boost: Sonic Boost (${game.sonicBoost.time.toFixed(0)}s)`)
     : game.soaring
       ? (game.sonicBoosting
         ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : `${keyName(K.jump)}: Double Burst`} · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
@@ -3694,7 +3690,8 @@ function step(dt, realDt = dt) {
     // Use shows only while there is something in reach to use, so the pad is not cluttered with a dead button
     const use = useChoice();
     setTouchActionButton(useButton, use.label);
-    if (useButton.hidden === !!use.run) useButton.hidden = !use.run;
+    const showUse = !!use.run && !game.soaring; // in flight its spot goes to Sky Dive
+    if (useButton.hidden === showUse) useButton.hidden = !showUse;
     setTouchActionButton(placeButton, placeVerb());
     // Jump, Dive and Run say what they do on foot, in flight, in the water or in a vehicle, and hide when they do nothing
     const move = movementLabels({
@@ -3713,13 +3710,19 @@ function step(dt, realDt = dt) {
       if (label) setTouchActionButton(button, label);
       if (button.hidden !== !label) button.hidden = !label;
     }
-    // a Run latched on foot is let go when Run comes to mean something else (Boost, Surf) or nothing
-    if (move.run !== 'Run' && controllers.state.sprint) controllers.releaseRun();
+    // the drop-slam a double tap of Jump does in flight, as a button of its own
+    const showSkyDive = game.soaring && !game.soarDropping && !riding;
+    if (showSkyDive) setTouchActionButton(skyDiveButton, 'Sky Dive');
+    if (skyDiveButton.hidden === showSkyDive) skyDiveButton.hidden = !showSkyDive;
+    // a Run latched on foot is let go the moment Run comes to mean something else (Boost, Surf), so it
+    // does not carry over; a finger held on Boost afterwards is left alone
+    if (move.run !== lastRunLabel && lastRunLabel === 'Run') controllers.releaseRun();
+    lastRunLabel = move.run;
     // the pad closes up round Tool: Jump above it, Place beside it, and whichever of Use, Run and Dive
     // are showing take the diagonal spot first, then the outer arc (hud.css, data-slot)
     let next = 0;
-    for (const button of [useButton, runButton, diveButton]) {
-      const slot = button.hidden ? '' : ['i1', 'o1', 'o2'][next++];
+    for (const button of [useButton, skyDiveButton, runButton, diveButton]) {
+      const slot = button.hidden ? '' : ['i1', 'o1', 'o2'][next++] ?? '';
       if (button.dataset.slot !== slot) button.dataset.slot = slot;
     }
   }

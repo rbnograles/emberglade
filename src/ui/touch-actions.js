@@ -37,7 +37,7 @@ const ACTION_ICONS = {
 
 const MOVE_ICONS = {
   jump: 'jump', climb: 'jump', 'take off': 'jump', fly: 'jump', leap: 'jump', 'swim up': 'jump', rise: 'jump', up: 'jump',
-  dive: 'dive', descend: 'dive', 'swim down': 'dive', sink: 'dive',
+  dive: 'dive', descend: 'dive', 'sky dive': 'dive', 'swim down': 'dive', sink: 'dive',
   run: 'run', boost: 'run', surf: 'run',
 };
 

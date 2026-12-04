@@ -41,6 +41,7 @@ export function installControllers(canvas, actions) {
   const controls = document.querySelector('#touch-controls');
   const stick = document.querySelector('#walk-stick');
   const held = new Set();
+  const tapped = new Set(); // held buttons pressed since the last poll, so a tap quicker than a frame still counts
   const run = createRunLatch();
   let walkX = 0, walkY = 0, stickId = null, previous = [], previousPad = null, lbHeld = 0;
   let strikeDrag = null; // { id, sx, sy, dx, dy } while a finger holds/drags the Attack button
@@ -75,6 +76,7 @@ export function installControllers(canvas, actions) {
       button.addEventListener('pointerdown', e => {
         try { button.setPointerCapture(e.pointerId); } catch { /* the finger is already gone: the release below still fires */ }
         held.add(name);
+        tapped.add(name);
         if (name === 'strike') {
           strikeDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0 };
         }
@@ -166,7 +168,7 @@ export function installControllers(canvas, actions) {
       }
       state.x = panel ? 0 : clamp(walkX + axis(pad?.axes[0]));
       state.y = panel ? 0 : clamp(walkY + axis(pad?.axes[1]));
-      state.jump = !panel && (held.has('jump') || pressed[0]);
+      state.jump = !panel && (held.has('jump') || tapped.has('jump') || pressed[0]);
       state.sprint = !panel && (run.on || pressed[6]);
       // Dive is its own held input; sprint never pulls a water walker under.
       state.dive = !panel && (held.has('dive') || (pressed[4] && lbHeld >= 0.22));
@@ -181,6 +183,7 @@ export function installControllers(canvas, actions) {
       state.turn = panel ? 0 : Number(held.has('camLeft')) - Number(held.has('camRight'));
       state.zoom = panel ? 0 : Number(held.has('zoomOut')) - Number(held.has('zoomIn'));
       previous = pressed;
+      tapped.clear();
     },
   };
 }
