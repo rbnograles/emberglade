@@ -2150,6 +2150,7 @@ function skillReach(id) {
   const a = NODE[id]?.active;
   if (!a) return SKILL_REACH;
   const pick = pickRank(id);
+  if (a.reach) return pick(a.reach); // a skill that reaches past the usual circle (Thunder Call)
   return Math.min(SKILL_REACH, pick(a.range) ?? (a.kind === 'dash' ? pick(a.dist) : null) ?? SKILL_REACH);
 }
 /**
@@ -2922,7 +2923,10 @@ function step(dt, realDt = dt) {
   if (meteorCast) playerModel.facing = Math.atan2(meteorCast.ux, meteorCast.uz);
   // the rites (Actives.tickRite) pose the body by beat, and Sovereign form floats it on spread wings
   const rite = game.actives?.rite;
-  playerModel.rite = rite?.lock ? { kind: rite.kind, phase: rite.phase, t: rite.t } : null;
+  playerModel.rite = rite?.lock && rite.kind !== 'rift' ? { kind: rite.kind, phase: rite.phase, t: rite.t } : null;
+  // Cosmic rift is cast as a meteor is: the hand raised over the head in the channel, then cast down
+  if (rite?.kind === 'rift') playerModel.meteorCast = { phase: rite.phase === 'channel' ? 'channel' : 'release', t: rite.t, time: rite.phase === 'channel' ? rite.channel : 0.45, star: false };
+  playerModel.armament = !!game.actives?.buffOf?.('armament_haki'); // body and weapon hardened black and crimson
   if (rite?.lock && (rite.ux || rite.uz)) playerModel.facing = Math.atan2(rite.ux, rite.uz);
   playerModel.sovereign = !!game.actives?.buffOf?.('ex_form');
   playerModel.ironSkin = !!game.actives?.buffOf?.('iron_skin'); // a second outline, of iron, outside the glow

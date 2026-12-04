@@ -62,6 +62,11 @@ export const MOVES = Object.freeze({
   // as they come down, wide and high over the cross the blow breaks in the ground
   slamLeap: { hold: true, beats: [[0.5, pose({ dist: 1.6, pitch: -0.32, yaw: 0.35, look: 0.6, fov: 10 })]] },
   slamImpact: { beats: [[0.1, pose({ dist: 1.2, pitch: 0.1, yaw: 0.3, fov: -4 })], [0.6, pose({ dist: 1.9, pitch: 0.42, yaw: 0.4, fov: 8 })], [1.6, pose({ dist: 1.9, pitch: 0.42, yaw: 0.4, fov: 8 })], [2.4, REST]] },
+  // Cosmic rift (timed for a 2 s channel; play scales it): in close on the hero as the circle grows, round to
+  // their face as it ends and held there on the hand cast down, then turned to the crack opening in space
+  riftChannel: { hold: true, beats: [[0.6, pose({ dist: 0.6, pitch: -0.04, yaw: 0.45, fov: -6 })], [1.4, pose({ dist: 0.5, pitch: -0.08, yaw: 0.7, fov: -9 })], [2, pose({ dist: 0.5, pitch: -0.2, front: 1, lift: 0.45, fov: -12 })]] },
+  riftCast: { hold: true, beats: [[0.2, pose({ dist: 0.55, pitch: -0.24, front: 1, lift: 0.3, fov: -8 })]] },
+  riftOpen: { beats: [[0.7, pose({ dist: 1.5, pitch: 0.12, yaw: 0.3, focus: 0.7, lift: 1.5, fov: 8 })], [2.6, pose({ dist: 1.5, pitch: 0.12, yaw: 0.3, focus: 0.7, lift: 1.5, fov: 8 })], [3.4, REST]] },
   cleavePoise: { hold: true, beats: [[0.4, pose({ dist: 0.85, pitch: -0.12, yaw: 0.8 })]] },
   cleaveRaise: { hold: true, beats: [[1, pose({ dist: 1.4, pitch: -0.24, yaw: 0.6, fov: 8, lift: 1 })]] },
   cleaveStrike: { beats: [[0.12, pose({ dist: 0.9, yaw: 0.35, fov: -4 })], [0.7, pose({ dist: 1.8, pitch: 0.38, yaw: 0.5, focus: 0.2, fov: 10 })], [2, pose({ dist: 1.8, pitch: 0.38, yaw: 0.5, focus: 0.2, fov: 10 })], [2.8, REST]] },
@@ -90,6 +95,7 @@ const RITE_MOVES = Object.freeze({
   nova: { circle: 'novaCircle', erupt: 'eruption' },
   judgment: { open: 'judgmentOpen', fall: 'judgmentFall' },
   slam: { leap: 'slamLeap', impact: 'slamImpact' },
+  rift: { channel: ['riftChannel', 'time', 2], cast: 'riftCast', open: 'riftOpen' },
 });
 const STAR_MOVES = Object.freeze({ channel: ['starRise', 'time', 1.6], shower: ['starShower'], descend: ['starLand'] });
 
@@ -126,7 +132,11 @@ export class SkillCam {
   event(type, d) {
     if (type === 'skill' && SKILL_MOVES[d.id]) this.play(SKILL_MOVES[d.id], Number.isFinite(d.tx) ? { x: d.tx, z: d.tz } : null);
     else if (type === 'bladeart' && BLADE_MOVES[d.phase]) this.play(BLADE_MOVES[d.phase], Number.isFinite(d.tx) ? { x: d.tx, y: d.ty, z: d.tz } : null);
-    else if (type === 'rite' && RITE_MOVES[d.kind]?.[d.phase]) this.play(RITE_MOVES[d.kind][d.phase], Number.isFinite(d.tx) ? { x: d.tx, y: d.ty, z: d.tz } : null);
+    else if (type === 'rite' && RITE_MOVES[d.kind]?.[d.phase]) {
+      // a move named with its timing ([name, key, span]) is stretched to the rite's own (a channel shortened by rank)
+      const [name, key, span] = [].concat(RITE_MOVES[d.kind][d.phase]);
+      this.play(name, Number.isFinite(d.tx) ? { x: d.tx, y: d.ty, z: d.tz } : null, key && d[key] ? d[key] / span : 1);
+    }
     else if (type === 'meteorcast' && (d.star ? STAR_MOVES : METEOR_MOVES)[d.phase]) {
       const [name, key, span] = (d.star ? STAR_MOVES : METEOR_MOVES)[d.phase];
       this.play(name, { x: d.tx, y: d.ty, z: d.tz }, key && d[key] ? d[key] / span : 1);

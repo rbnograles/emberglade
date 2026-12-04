@@ -434,6 +434,7 @@ export function outfitVisual(id, cut = 'trail') {
   return { id: starter, outfit: false, details: STARTER_VISUALS[starter], primary: null, secondary: null, accent: null };
 }
 
+const ARMAMENT_BLACK = new THREE.Color(0x140306); // Armament Will's hardening: black, warmed with crimson
 const part = (w, h, d, color, x, y, z) => {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
   mesh.position.set(x, y, z);
@@ -1888,6 +1889,33 @@ export class PlayerModel {
     return { lift: 0, yaw: 0, pitch: 0 };
   }
 
+  // Armament Will: the whole body and what it holds hardened black, with a crimson sheen that pulses. Each
+  // part wears its own copy of its material while it lasts (so no one else sharing it turns black), made
+  // again when the part's own changes (armour put on, a weapon taken up), and given back when it ends.
+  coatArmament(on, clock) {
+    if (!on && !this.coated) return;
+    this.coated = on;
+    const heat = 0.5 + 0.5 * Math.sin(clock * 6);
+    this.frame.traverse((o) => {
+      if (!o.isMesh || !o.material || Array.isArray(o.material) || o.userData.noCoat) return;
+      const u = o.userData;
+      if (!on) {
+        if (u.hakiMat && o.material === u.hakiMat) o.material = u.hakiBase;
+        return;
+      }
+      if (o.material !== u.hakiMat) {
+        const base = o.material;
+        if (base.transparent || base.blending !== THREE.NormalBlending || !base.color) return; // glows and auras keep their own light
+        u.hakiMat?.dispose();
+        u.hakiBase = base;
+        u.hakiMat = base.clone();
+        u.hakiMat.color.lerp(ARMAMENT_BLACK, 0.92);
+        o.material = u.hakiMat;
+      }
+      if (u.hakiMat.emissive) u.hakiMat.emissive.setRGB(0.07 + 0.07 * heat, 0, 0.012);
+    });
+  }
+
   // The meteor cast, from the key art's overhead cast (references/poses.md, pose 5). channel: the casting
   // hand raised high over the head, the other out ahead steadying it, elbows a little bent, knees soft,
   // the body turned so the raised arm shows, trembling more as the circle grows. release: the casting
@@ -2959,6 +2987,7 @@ export class PlayerModel {
     this.updateEffectFx(dt, clock);
     this.group.rotation.y += d * Math.min(1, dt * 14);
     this.movePresenceAura();
+    this.coatArmament(!!this.armament, clock);
     if (this.ironSkin) {
       updateHoverMarker(this.ironMarker, this.frame, 0.09);
       this.ironMarker.visible = true;

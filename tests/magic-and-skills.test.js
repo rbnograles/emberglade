@@ -782,6 +782,6 @@ describe('area skills, and how they are aimed', () => {
     expect(skillShape(NODE.meteor_fall.active, atRankOf(2))).toEqual({ mode: 'target', radius: 7 });
     expect(skillShape(NODE.blizzard.active, atRankOf(3))).toEqual({ mode: 'target', radius: 8 });
     expect(skillShape(NODE.earthsplitter.active, atRankOf(3))).toEqual({ mode: 'strip', length: 16, width: 2.4 });
-    expect(skillShape(NODE.dragon_breath.active, atRankOf(1))).toEqual({ mode: 'cone', length: 8, arc: 70 });
+    expect(skillShape(NODE.dragon_breath.active, atRankOf(1))).toEqual({ mode: 'cone', length: 10, arc: 70 });
   });
 });
