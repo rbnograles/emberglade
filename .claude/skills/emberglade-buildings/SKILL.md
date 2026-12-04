@@ -14,9 +14,12 @@ the village a building stands in, see `emberglade-villages`. For walls and tower
 **Where it stands (first remake, 2026-12-04).** Every `timberHouse` now has a proud timber frame,
 framed windows with shutters whose panes glow after dusk, a flower box under every street window,
 a roof that overhangs on all four sides, a lantern either side of the door and a short path out,
-and, where the caller asks, a jettied upper storey. Still missing: gable trim, cross gables and
-dormers, wing masses, chimney caps and smoke, bracketed wall lanterns, the house types below, and
-the interior room sets. The phased plan for all of it is
+and, where the caller asks, a jettied upper storey. Phase 1 (the house kit) added bargeboard trim
+on both gable ends (`gable_l`, `gable_r`, `ridge_end` roof shapes, laid by `roofOver(..., trim)`),
+dormers on the street slope of wide two-storey houses, a corbelled `chimney_cap` on every stack,
+`timber_wall_jetty` brackets under jettied timber storeys, and a `wall_lantern` every fourth tile
+of the upper street wall. Still missing: cross gables, wing masses, chimney smoke, the house types
+below, and the interior room sets. The phased plan for all of it is
 `docs/superpowers/plans/2026-12-04-world-remake-roadmap.md`.
 
 ## What makes a building read as polished (do all of these)

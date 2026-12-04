@@ -18,7 +18,7 @@
  *
  * @module world/structures
  */
-import { turnedRoof, spireId, ROOF_TOP } from './castle-roofs.js';
+import { turnedRoof, roofItem, roofTurn, spireId, ROOF_TOP } from './castle-roofs.js';
 import { hash2 } from '../core/noise.js';
 import { placeNameFor } from './placenames.js';
 import {
@@ -105,7 +105,7 @@ const facing = (dx, dz) => (Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? 0 : 2) : (d
  * @param {string} mat - Roof material prefix (`'clay'`, `'castle'`, `'shingle'`).
  * @param {'x'|'z'|null} [ridge=null] - Optional gable ridge axis.
  */
-export function roofOver(plan, x0, x1, z0, z1, level, mat, ridge = null) {
+export function roofOver(plan, x0, x1, z0, z1, level, mat, ridge = null, trim = false) {
   const alongX = ridge ? ridge === 'x' : x1 - x0 >= z1 - z0;
   const maxX = Math.floor((x1 - x0) / 2), maxZ = Math.floor((z1 - z0) / 2);
   const oddX = (x1 - x0) % 2 === 0, oddZ = (z1 - z0) % 2 === 0;
@@ -123,6 +123,17 @@ export function roofOver(plan, x0, x1, z0, z1, level, mat, ridge = null) {
     else if (alongX && oddZ && ez === maxZ) piece = id('ridge', ez, 0);
     else if (!alongX && oddX && ex === maxX) piece = id('ridge', ex, 1);
     else piece = id('corner', ex, north ? (west ? 0 : 3) : (west ? 1 : 2));
+    // A trimmed roof ends in bargeboards: the slopes and the ridge at each gable carry a trim on the
+    // outside edge. A course's trim side is its local -x, which turns to world -x, +z, +x and -z.
+    if (trim && ridge) {
+      const end = alongX ? (x === x0 ? -1 : x === x1 ? 1 : 0) : (z === z0 ? -1 : z === z1 ? 1 : 0);
+      if (end) {
+        const base = roofItem(piece), t = roofTurn(piece);
+        const leftSide = (end < 0) === (t === (alongX ? 0 : 3));
+        if (base.includes('_slope_')) piece = turnedRoof(base.replace('_slope_', leftSide ? '_gable_l_' : '_gable_r_'), t);
+        else if (base.includes('_ridge_')) piece = turnedRoof(base.replace('_ridge_', '_ridge_end_'), end < 0 ? (alongX ? 0 : 3) : (alongX ? 2 : 1));
+      }
+    }
     plan.level(x, z, level).roof = piece;
   }
 }
@@ -260,7 +271,7 @@ function shapedCurtain(plan, cx, cz, ring, height, wall, shapeSpec, skipGate = n
   return { wallCells, walkCells };
 }
 
-export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true, chimney = false, porch = false, hollow = false, jetty = false }) {
+export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true, chimney = false, porch = false, hollow = false, jetty = false, dormers = null }) {
   const across = front === 'n' || front === 's';
   const w = (across ? x1 - x0 : z1 - z0) + 1, d = (across ? z1 - z0 : x1 - x0) + 1;
   const at = { s: (u, v) => [x0 + u, z0 + v], n: (u, v) => [x1 - u, z1 - v], e: (u, v) => [x0 + v, z1 - u], w: (u, v) => [x1 - v, z0 + u] }[front];
@@ -283,11 +294,19 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
       const along = edgeV ? u : v, span = edgeV ? w : fv + 1;
       const bay = !(edgeU && edgeV) && (l ? along % 2 === 1 && along < span - 1 : (v === fv && Math.abs(u - mid) === 2) || (edgeU && v === fv - 2));
       const out = edgeV ? (v ? dirV : back) : (u ? dirU : left);
-      plan.put(x, z, l, placed(bay ? 'window' : l ? style.upper : style.base, bay ? { rotation: facing(...out) } : {}), l ? null : style.floor);
+      // the first storey of a jetty stands on brackets along its street front
+      const jettied = jut && l === 1 && v === fv && style.upper === 'timber_wall';
+      plan.put(x, z, l, placed(bay ? 'window' : jettied ? 'timber_wall_jetty' : l ? style.upper : style.base,
+        bay ? { rotation: facing(...out) } : jettied ? { rotation: facing(...dirV) } : {}), l ? null : style.floor);
       // a flower box under every window that looks onto the street
       if (bay && v === fv && !hollow && !(porch && !jut && l === 1 && u === mid)) {
         const box = cell(u, fv + 1, l);
         if (!box.obj) box.obj = placed('planter', { rotation: facing(...dirV) });
+      }
+      // and a lantern on a bracket between the upper windows, every fourth tile along the front
+      if (l === 1 && !bay && v === fv && !edgeU && along % 4 === 0 && !hollow) {
+        const lamp = cell(u, fv + 1, l);
+        if (!lamp.obj) lamp.obj = placed('wall_lantern', { rotation: facing(...dirV) });
       }
     }
   }
@@ -319,13 +338,21 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
   const fvTop = frontRow(top);
   const [ax, az] = at(-1, -1), [bx, bz] = at(w, fvTop + 1);
   const ridgeAxis = (gableFront ? dirV : dirU)[0] ? 'x' : 'z';
-  roofOver(plan, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), top, style.roof, ridgeAxis);
+  roofOver(plan, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), top, style.roof, ridgeAxis, true);
+  // dormers break the street side of a wide roof: the first course above the eave, either side of the door
+  if ((dormers ?? (w >= 7 && storeys >= 2 && !hollow)) && !gableFront) {
+    for (const u of [mid - 2, mid + 2]) {
+      const c = cell(u, fvTop, top);
+      if (c.roof?.includes('_slope_1')) c.roof = c.roof.replace('_slope_1', '_dormer_1');
+    }
+  }
   if (porch && !jut) cell(mid, d, 0).roof = style.roof + '_peak_0';
   if (chimney) {
     const [cu, cv] = gableFront ? [mid, -1] : [-1, d >> 1], span = (gableFront ? w : fvTop + 1) + 2;
-    for (let l = 0; l <= top + Math.ceil((Math.floor((span - 1) / 2) + 1.5) / STOREY_TILES); l++) {
+    const stackTop = top + Math.ceil((Math.floor((span - 1) / 2) + 1.5) / STOREY_TILES);
+    for (let l = 0; l <= stackTop; l++) {
       const c = cell(cu, cv, l);
-      c.obj = placed('stone_wall');
+      c.obj = placed(l === stackTop ? 'chimney_cap' : 'stone_wall');
       if (!l) c.floor = 'stone_floor';
     }
     cell(cu, cv, top).roof = null; // the stack comes up through the overhang

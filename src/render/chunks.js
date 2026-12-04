@@ -25,7 +25,7 @@ export const turnOf = (obj) => (obj.rotation === undefined ? 0 : (OBJECTS[obj.t]
 export { CHUNK };
 // Built pieces that press flat against their neighbours, so the faces between them can be left out
 // (see mergeModels), and those that fill the whole tile under them, hiding the top of what they stand on.
-const FILLS_TILE = new Set(['wood_wall', 'stone_wall', 'brick_wall', 'timber_wall', 'coral_wall', 'battlement']);
+const FILLS_TILE = new Set(['wood_wall', 'stone_wall', 'brick_wall', 'timber_wall', 'timber_wall_jetty', 'chimney_cap', 'coral_wall', 'battlement']);
 const flush = (t) => !!OBJECTS[t]?.block;
 // How far up the side of its tile a piece hides the face of the next one: a wall the whole storey,
 // a parapet its base, a floor its own thickness.
@@ -443,6 +443,7 @@ export class Chunks {
         out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
         if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
         if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
+        if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true });
       }
     };
     // What the world grew: a stable random turn, size and (if small) nudge. Glowcaps give light.
@@ -478,14 +479,25 @@ export class Chunks {
         const floor = this.world.getFloor(x, z);
         const roof = this.world.getRoof(x, z);
         const roofPiece = (id, y) => ({ m: M.get(roofItem(id)), rot: roofTurn(id), x: x + 0.5, y, z: z + 0.5, cull: !id.startsWith('spire') });
-        if (roof) roofs.push(roofPiece(roof, this.gen.tile(x, z).h + 1.55));
+        // a dormer's window glows with the house's other windows after dusk
+        const dormerPane = (id, y, level) => {
+          const glass = roofItem(id).replace('_dormer_', '_dormer_glass_');
+          if (id.includes('_dormer_') && M.has(glass)) panes[level].push({ m: M.get(glass), rot: roofTurn(id), x: x + 0.5, y, z: z + 0.5 });
+        };
+        if (roof) {
+          roofs.push(roofPiece(roof, this.gen.tile(x, z).h + 1.55));
+          dormerPane(roof, this.gen.tile(x, z).h + 1.55, 0);
+        }
         for (let l = 1; l <= TOP_LEVEL; l++) {
           const cell = this.world.cell(x, z, l);
           if (!cell) continue;
           const base = this.gen.tile(x, z).h + l * STOREY;
           if (cell.floor && M.has(cell.floor)) upper[l].push({ m: M.get(cell.floor), x: x + 0.5, y: base, z: z + 0.5, sides: sidesOf(x, z, l, true) });
           if (cell.obj) piece(cell.obj, x, z, base, upper[l], l);
-          if (cell.roof && M.has(roofItem(cell.roof))) upperRoofs[l].push(roofPiece(cell.roof, base + 1.55));
+          if (cell.roof && M.has(roofItem(cell.roof))) {
+            upperRoofs[l].push(roofPiece(cell.roof, base + 1.55));
+            dormerPane(cell.roof, base + 1.55, l);
+          }
         }
         // what is built on a floor of rock in this tile (a hollow's floor, a ledge), at its height
         for (const s of this.world.seatsAt(x, z)) {
@@ -536,6 +548,7 @@ export class Chunks {
           if (!tile.water) pane(obj, px, y, pz, 0);
           if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
           if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
+          if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true });
         } else natural(obj, x, z, y);
       }
     }

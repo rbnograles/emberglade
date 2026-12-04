@@ -8,10 +8,15 @@ export const ROOF_MATERIALS = [
 export const ROOF_TOP = 5; // the highest tier: only ridges and peaks are made that high
 const TIERS = ['Eave', 'Lower', 'Middle', 'Upper', 'High', 'Crown'];
 
+// A gable end is a slope with a trim (bargeboard) on its left or right edge, a ridge end the ridge
+// tile at the gable, and a dormer a slope with a little gabled window standing out of it.
+const SHAPE_NAMES = { gable_l: 'gable end (left)', gable_r: 'gable end (right)', ridge_end: 'ridge end' };
+const shapesAt = (tier) => tier === ROOF_TOP ? ['ridge', 'peak', 'ridge_end']
+  : ['slope', 'corner', 'ridge', 'peak', 'gable_l', 'gable_r', 'ridge_end', ...(tier >= 1 && tier <= 3 ? ['dormer'] : [])];
 export const ROOF_COURSES = ROOF_MATERIALS.flatMap(({ key, name: material }) => TIERS.flatMap((course, tier) =>
-  (tier === ROOF_TOP ? ['ridge', 'peak'] : ['slope', 'corner', 'ridge', 'peak']).map(shape => ({
+  shapesAt(tier).map(shape => ({
     id: key + '_' + shape + '_' + tier, shape, tier, material: key,
-    name: course + ' ' + material + ' ' + shape,
+    name: course + ' ' + material + ' ' + (SHAPE_NAMES[shape] ?? shape),
   }))
 ));
 

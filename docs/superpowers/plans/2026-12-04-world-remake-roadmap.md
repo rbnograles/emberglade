@@ -266,7 +266,7 @@ const ROOF_EXTRA = {
       if (end) {
         const [base, turn = '0'] = piece.split('@');
         const t = Number(turn);
-        const leftSide = (end < 0) === (t < 2); // the trim sits on the slope's local -x edge
+        const leftSide = (end < 0) === (t === (alongX ? 0 : 3)); // local -x is world -x at turn 0, -z at turn 3
         if (base.includes('_slope_')) piece = turnedRoof(base.replace('_slope_', leftSide ? '_gable_l_' : '_gable_r_'), t);
         else if (base.includes('_ridge_')) piece = turnedRoof(base.replace('_ridge_', '_ridge_end_'), end < 0 ? (alongX ? 0 : 1) : (alongX ? 2 : 3));
       }

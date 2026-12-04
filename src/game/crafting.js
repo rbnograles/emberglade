@@ -26,6 +26,12 @@ const LEGEND = {
   A: 'feather', B: 'bone', N: 'gloom_shard', E: 'emberglass', U: 'golem_core',
 };
 
+// The last ingredients of each roof course, different for every shape so no two recipes match.
+const ROOF_EXTRA = {
+  slope: ['stick'], corner: ['wood'], ridge: ['stone'], peak: ['coal'],
+  gable_l: ['stick', 'stick'], gable_r: ['stick', 'wood'], ridge_end: ['stone', 'stick'], dormer: ['stick', 'coal'],
+};
+
 export const RECIPES = [
   ...OUTFIT_LIST.map((outfit) => ({
     out: outfit.id,
@@ -41,8 +47,7 @@ export const RECIPES = [
   ...WEAPON_RECIPES,
   ...ROOF_COURSES.map(({ id, shape, tier, material }) => ({
     out: id, n: 4, station: 'workbench',
-    shapeless: [...Array(tier + 1).fill(ROOF_MATERIALS.find((m) => m.key === material).floor), 'fiber',
-      { slope: 'stick', corner: 'wood', ridge: 'stone', peak: 'coal' }[shape]],
+    shapeless: [...Array(tier + 1).fill(ROOF_MATERIALS.find((m) => m.key === material).floor), 'fiber', ...ROOF_EXTRA[shape]],
   })),
   { out: 'stone_arch', n: 4, station: 'workbench', pattern: ['###', '#.#', '#.#'] },
   { out: 'stone_pier', n: 4, station: 'workbench', pattern: ['#', '#', '#'] },

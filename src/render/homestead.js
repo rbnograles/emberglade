@@ -74,20 +74,38 @@ export function homesteadModels(m) {
   const slate = (x, y, z) => [0x4f5f78, 0x5f7090, 0x44526a][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3];
   // The fill shows only where a roof ends in a gable: dark under slate, brick under clay, and boards
   // under shingles, so a cottage's gable reads as timber.
+  // The third colour is the trim: the bargeboard along a gable end and the frame of a dormer.
   const ROOF_LOOK = {
-    castle: [slate, () => 0x403c39],
-    clay: [(x, y, z) => [0xc9603f, 0xd9744e, 0xb85436][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], () => 0x8a4a33],
-    shingle: [(x, y, z) => [0x8f5f38, 0xa06c40, 0x7f5330][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], (x, y) => (y % 2 ? 0xc8a06a : 0xb88f5c)],
+    castle: [slate, () => 0x403c39, 0x6e4a2e],
+    clay: [(x, y, z) => [0xc9603f, 0xd9744e, 0xb85436][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], () => 0x8a4a33, 0xe9dcc4],
+    shingle: [(x, y, z) => [0x8f5f38, 0xa06c40, 0x7f5330][Math.abs(x + (y >> 1) * 2 + (z >> 1)) % 3], (x, y) => (y % 2 ? 0xc8a06a : 0xb88f5c), 0x3b2a1e],
   };
   // Four steps to the tile, like a stair of blocks: a whole castle of roofs stays light to draw.
+  // A gable end is a slope with a raised trim on one edge that flicks down at the eave; a ridge end
+  // carries the trim over the top; a dormer is a slope with a gabled window standing out of it.
   for (const { id, shape, tier, material } of ROOF_COURSES) {
-    const v = new Vox(), [tile, fill] = ROOF_LOOK[material];
+    const v = new Vox(), [tile, fill, trim] = ROOF_LOOK[material];
+    const gable = shape === 'gable_l' || shape === 'gable_r', ridgeEnd = shape === 'ridge_end';
+    const edgeX = shape === 'gable_r' ? 3 : 0;
     for (let z = 0; z < 4; z++) for (let x = 0; x < 4; x++) {
       const ridge = Math.min(z, 3 - z);
-      const rise = shape === 'slope' ? z : shape === 'corner' ? Math.min(x, z)
-        : shape === 'ridge' ? ridge : Math.min(x, 3 - x, ridge);
+      const rise = shape === 'slope' || gable || shape === 'dormer' ? z : shape === 'corner' ? Math.min(x, z)
+        : shape === 'ridge' || ridgeEnd ? ridge : Math.min(x, 3 - x, ridge);
       const top = tier * 4 + rise;
       v.box(x, 0, z, x, top, z, fill).set(x, top, z, tile);
+      if ((gable && x === edgeX) || (ridgeEnd && x === 0)) v.set(x, top + 1, z, trim);
+    }
+    if (gable) v.set(edgeX, Math.max(0, tier * 4 - 1), 0, trim);
+    if (shape === 'dormer') {
+      const b = tier * 4;
+      v.box(0, b, 0, 3, b + 3, 3, fill).box(0, b, 0, 0, b + 3, 0, trim).box(3, b, 0, 3, b + 3, 0, trim)
+        .box(1, b, 0, 2, b, 0, trim).box(1, b + 3, 0, 2, b + 3, 0, trim)
+        .box(0, b + 4, 0, 3, b + 4, 3, tile).box(1, b + 5, 0, 2, b + 5, 3, tile);
+      for (const x of [1, 2]) for (const y of [b + 1, b + 2]) v.m.delete(`${x},${y},0`); // the window, glazed apart
+      v.box(1, b + 1, 1, 2, b + 2, 1, 0x2a2622);
+      // its pane, at the same place in an uncentred model (the course itself is centred on x and z)
+      const pane = new Vox().box(-1, b + 1, -2, 0, b + 2, -2, 0xffffff);
+      m.set(id.replace(/_dormer_/, '_dormer_glass_'), pane.build(0.25, { center: false, jitter: 0 }));
     }
     add(id, v, 0.25);
   }
@@ -133,6 +151,10 @@ export function homesteadModels(m) {
     for (const x of [0, 7]) for (const z of [0, 7]) v.box(x, 1, z, x, 4, z, beam);
     for (const y of [1, 2, 4]) v.box(1, y, 1, 6, y, 6, plaster);
     m.set('timber_wall', v.build(0.125, { ysize: 0.25 }));
+    // the same wall standing out over the street on a jetty, carried on two curved brackets that
+    // reach down and back to the wall below (the street is +z, the house -z)
+    for (const x of [0, 7]) v.set(x, -1, 1, 0x5b3a24).set(x, -1, 0, 0x5b3a24).set(x, -2, 0, 0x5b3a24).set(x, -3, 0, 0x5b3a24);
+    m.set('timber_wall_jetty', v.build(0.125, { ysize: 0.25 }));
   }
   add('brick_floor', new Vox().box(0, 0, 0, 7, 0, 7, brick));
   // A window set deep in its wall, front toward +z: a dark frame and a lintel standing proud, a sill
@@ -143,6 +165,22 @@ export function homesteadModels(m) {
     .box(-4, 4, -1, -4, 10, 2, edge).box(3, 4, -1, 3, 10, 2, edge).box(-5, 11, -1, 4, 11, 4, edge)
     .box(-1, 4, 0, 0, 10, 0, honey).box(-3, 7, 0, 2, 7, 0, honey)
     .box(-7, 4, 4, -6, 10, 4, shutter).box(5, 4, 4, 6, 10, 4, shutter)
+    .build(0.125, { center: false }));
+  // A chimney stack's top: mixed stone, a corbelled ring standing out a little below the top, a
+  // dark flue, and a brick-red lip.
+  {
+    const grey = (x, y, z) => [0x9a9fa6, 0xa8adb4, 0x8b9098][Math.abs(x * 3 + y + z * 5) % 3];
+    const v = new Vox().box(0, 0, 0, 3, 5, 3, grey).box(-1, 4, -1, 4, 4, 4, grey);
+    for (const x of [1, 2]) for (const z of [1, 2]) v.set(x, 5, z, 0x1f1b19);
+    v.set(0, 5, 0, 0xa75a44).set(3, 5, 3, 0xa75a44);
+    m.set('chimney_cap', v.build(0.25, { jitter: 0.05 }));
+  }
+  // A lantern on an iron bracket out of the wall behind it (the back of its tile, -z), hung high
+  // between the upper windows; its light is a fire light, gathered with the lanterns.
+  m.set('wall_lantern', new Vox().box(-1, 10, -4, 0, 10, -1, iron).box(-1, 9, -4, 0, 9, -4, iron)
+    .box(-1, 8, -2, 0, 8, -2, iron).box(-2, 7, -3, 1, 7, 0, iron).box(-2, 3, -3, 1, 3, 0, iron)
+    .box(-2, 4, -3, -2, 6, -3, iron).box(1, 4, -3, 1, 6, -3, iron).box(-2, 4, 0, -2, 6, 0, iron).box(1, 4, 0, 1, 6, 0, iron)
+    .box(-1, 4, -2, 0, 6, -1, 0xffcf7a)
     .build(0.125, { center: false }));
   const glass = new Vox();
   for (const x of [-3, -2, 1, 2]) for (let y = 4; y <= 10; y++) if (y !== 7) glass.set(x, y, 0, 0xffffff);

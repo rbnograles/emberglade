@@ -46,6 +46,7 @@ export const OBJECTS = {
   arch_pilaster: { name: 'Carved pillar', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   arch_pilaster_top: { name: 'Gate lantern', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   corbel_wall: { name: 'Corbelled wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
+  chimney_cap: { name: 'Chimney cap', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   banner_wall: { name: 'Bannered wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   banner_wall_blue: { name: 'Bannered wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   crest_wall: { name: 'Castle crest', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
@@ -120,6 +121,7 @@ export const OBJECTS = {
   // high mountains only; needs a copper pickaxe or better
   rock_crystal: { ...rock('Crystal rock', [['crystal', 1, 2], ['stone', 1, 1]]), minPower: 2 },
   lantern: { ...placed('Crystal lantern', 0.3), item: 'lantern' },
+  wall_lantern: { ...placed('Wall lantern', 0.3), item: 'lantern' },
   coral_wall: { name: 'Coral wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'coral_wall' },
   // sea floor
   kelp: { name: 'Kelp', pick: true, drops: [['kelp', 1, 2]], regrow: 3, pickR: 0.5 },
@@ -152,6 +154,7 @@ export const OBJECTS = {
   wood_wall: { name: 'Wood wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'wood_wall' },
   stone_wall: { name: 'Stone wall', block: true, hp: 3, tool: null, pickR: 0.75, item: 'stone_wall' },
   timber_wall: { name: 'Timber-framed wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'timber_wall' },
+  timber_wall_jetty: { name: 'Jettied timber wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'timber_wall' },
   battlement: { name: 'Battlement', block: true, top: 1.1, hp: 3, tool: null, pickR: 0.75, item: 'battlement' },
   door: { name: 'Door', door: true, hp: 2, tool: null, pickR: 0.6, item: 'door' },
   // what you were carrying when you fainted; opens like a chest and vanishes once emptied
