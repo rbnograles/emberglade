@@ -3003,6 +3003,7 @@ function markMaterial(text) {
 
 // Villagers: one figure per entry in game.villagers.list, built like the player in that villager's own colours.
 const FIGURE_REACH = 110; // tiles: villagers further from the player than this are not drawn
+const MAKE_MS = 4; // ms a frame spent making the figures of villagers come into reach (see VillagerFigures)
 // Past SHADOW_REACH a figure casts no shadow (the sun's shadow reaches about 36 tiles round the
 // player, and each figure is a dozen and more parts, every one drawn again for it). A crowded town was
 // most of its draws in villagers and their shadows.
@@ -3097,6 +3098,23 @@ const shadeFigure = (model, on) => {
     });
   }
 };
+// The armour that guards of every rank and the wardens wear (crafted-armour.js NPC_LOOKS), made
+// ahead: the first figure to wear a set once spent ~60 ms making it. -> one step per piece, for
+// main.js to run in idle time.
+export function npcArmourWarmups() {
+  const steps = [];
+  for (const key of Object.keys(NPC_LOOKS)) {
+    for (const id of npcArmourIds(key)) {
+      if (!id) continue;
+      steps.push(() => {
+        const worn = wornArmourParts(id);
+        for (const fit of worn ? WORN_FIT[worn.end] : []) if (worn.parts[fit.model]) wornPartGeometry(id, worn.parts[fit.model], fit);
+      });
+    }
+  }
+  return steps;
+}
+
 export class VillagerFigures {
   constructor(scene, game, itemModels = null) {
     this.scene = scene;
@@ -3120,32 +3138,52 @@ export class VillagerFigures {
     s.position.y = 2.35 + Math.sin(performance.now() / 300) * 0.08;
   }
 
+  // A figure for one villager: their look, and a guard's or warden's armour and arms.
+  make(v) {
+    const model = new PlayerModel(v.look, this.itemModels, false);
+    if (v.guard) {
+      // a guard wears armour of their rank and carries its sword; an archer on the walls, a longbow
+      model.setArmor(RANK_ARMOR[v.rank] ?? RANK_ARMOR.soldier);
+      // over it, crafted armour of that rank (crafted-armour.js); the king's is royal, with a crown
+      model.setWornArmour(npcArmourIds(NPC_LOOKS[v.rank] ? v.rank : 'soldier'));
+      if (this.itemModels) model.setHeld(v.archer ? 'longbow' : RANKS[v.rank]?.weapon ?? 'iron_sword', v.archer ? 'bow' : true);
+    } else if (v.role === 'exile_warden') {
+      // Gilded teal-and-gold Sanctuary Gate Wardens of the Great Exile Pardon City of Velaris
+      model.setArmor([0x2b6e7f, 0x26586c, 0x1b3746, 0x1b3f52, 0x2d687b, 0x1f3f4f, 0xf2c94c]);
+      model.setWornArmour(npcArmourIds('warden'));
+      if (this.itemModels) {
+        const polearm = this.itemModels.get('s_halberd') ? 's_halberd' : 'iron_sword';
+        model.setHeld(polearm, true);
+      }
+    }
+    model.group.rotation.y = v.dir;
+    this.scene.add(model.group);
+    this.shown.set(v.id, model);
+    return model;
+  }
+
   update(dt) {
     const g = this.game, p = g.player, alive = new Set();
+    // Figures are made only for villagers near enough to be drawn, nearest first, and only for
+    // MAKE_MS a frame (at least one): arriving in a city once made all of its folk in one frame,
+    // ~300 ms. Those still waiting are simply not drawn yet.
+    const waiting = [];
     for (const v of g.villagers.list) {
       alive.add(v.id);
-      let model = this.shown.get(v.id);
-      if (!model) {
-        model = new PlayerModel(v.look, this.itemModels, false);
-        if (v.guard) {
-          // a guard wears armour of their rank and carries its sword; an archer on the walls, a longbow
-          model.setArmor(RANK_ARMOR[v.rank] ?? RANK_ARMOR.soldier);
-          // over it, crafted armour of that rank (crafted-armour.js); the king's is royal, with a crown
-          model.setWornArmour(npcArmourIds(NPC_LOOKS[v.rank] ? v.rank : 'soldier'));
-          if (this.itemModels) model.setHeld(v.archer ? 'longbow' : RANKS[v.rank]?.weapon ?? 'iron_sword', v.archer ? 'bow' : true);
-        } else if (v.role === 'exile_warden') {
-          // Gilded teal-and-gold Sanctuary Gate Wardens of the Great Exile Pardon City of Velaris
-          model.setArmor([0x2b6e7f, 0x26586c, 0x1b3746, 0x1b3f52, 0x2d687b, 0x1f3f4f, 0xf2c94c]);
-          model.setWornArmour(npcArmourIds('warden'));
-          if (this.itemModels) {
-            const polearm = this.itemModels.get('s_halberd') ? 's_halberd' : 'iron_sword';
-            model.setHeld(polearm, true);
-          }
-        }
-        model.group.rotation.y = v.dir;
-        this.scene.add(model.group);
-        this.shown.set(v.id, model);
+      const far = Math.hypot(v.x - p.x, v.z - p.z);
+      if (!this.shown.has(v.id) && far < FIGURE_REACH) waiting.push([far, v]);
+    }
+    if (waiting.length) {
+      waiting.sort((a, b) => a[0] - b[0]);
+      const start = performance.now();
+      for (const [, v] of waiting) {
+        this.make(v);
+        if (performance.now() - start >= MAKE_MS) break;
       }
+    }
+    for (const v of g.villagers.list) {
+      const model = this.shown.get(v.id);
+      if (!model) continue;
       // a castle's garrison is large: those far off are not drawn until you come nearer
       const far = Math.hypot(v.x - p.x, v.z - p.z);
       model.group.visible = far < FIGURE_REACH;

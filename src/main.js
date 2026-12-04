@@ -59,7 +59,7 @@ import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
 import { FarLand, OUTER_RADIUS } from './render/farland.js';
 import { installAerialHaze } from './render/surface-fx.js';
-import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
+import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, npcArmourWarmups, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
@@ -404,6 +404,16 @@ setFigureItemModels(itemModels);
     if (waiting.length) idle(warm);
   };
   idle(warm);
+}
+// and the guards' and wardens' armour, so the first guard seen in a town does not stall a frame making it
+{
+  const steps = npcArmourWarmups();
+  const idle = window.requestIdleCallback ?? ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 }), 60));
+  const warm = (deadline) => {
+    do steps.pop()(); while (steps.length && deadline.timeRemaining() > 4);
+    if (steps.length) idle(warm);
+  };
+  if (steps.length) idle(warm);
 }
 const chunks = new Chunks(scene, game, models);
 // workers that work out the land of the chunks ahead off the main thread (?noworkers turns them off)
