@@ -3,7 +3,7 @@ import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits, enhancementEffects } from './enhance.js';
 import { isQuestUnlocked, unlockRuleOf } from './unlocks.js';
 import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH, LEVELLED_KILL_SHARE, GREAT_KILL_XP } from './progress.js';
-import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS } from './actives.js';
+import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS, SOVEREIGN_HOVER } from './actives.js';
 // Passive Fear Aura: lower-level monsters stop spawning near a levelled player and flee; proud Uniques may defy it (fear.js)
 import { FearAura, FEAR_FLEE, wildSpawnLevel, scaleEnemyToLevel } from './fear.js';
 import { Guild, RANKS as GUILD_RANKS, rankIndex as guildRankIndex } from './guild.js';
@@ -2223,6 +2223,15 @@ export class Game {
     }
     if (this.actives?.blade?.air) return; // hanging in the sky, charging a sword art (Actives.tickBladeArt)
     if (this.actives?.meteor?.star) return; // risen into the sky, calling Starfall (Actives.tickMeteor)
+    if (this.actives?.rite?.hold) return; // lifted into the air by a rite (the Decree: Actives.tickRite)
+    // Sovereign form: the body floats a little over the ground the whole time; it glides, never walks
+    if (!this.soaring && !this.swimming && this.actives?.buffMod?.('hover') > 0) {
+      const under = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+      const floor = Math.max(this.standY(p.x, p.z), under.water && !this.aloft(under) ? this.waterAt(p.x, p.z) : -Infinity);
+      p.y += (floor + SOVEREIGN_HOVER - p.y) * Math.min(1, dt * 6);
+      p.vy = 0;
+      return;
+    }
     // Soaring flight: double-tap Space (press Jump again in the air) launches skyward with a takeoff crater.
     // While flying: holding Space climbs; double-tapping Space drops down fast for a dive-slam crater;
     // Holding Shift triggers a tiered Sonic Speed Boost (up to 60s on Mythic) with a sonic shockwave;
@@ -7781,6 +7790,38 @@ export class Game {
    * @param {{ shatterAt?: number|null }} [opts={}] - Optional 0.5-day respawn timestamp for leap takeoffs.
    * @returns {number} Count of carved tiles.
    */
+  /**
+   * Splits the ground along a strip, from `from` to `to` tiles out from (x, z) along (ux, uz) and `half`
+   * either side: everything over `floorY` goes (a mountain is cleaved in two), shallower toward the lips,
+   * at most `depth` deep in one tile. With `shatterAt` the ground comes back then (restoreShatteredGround).
+   * Heaven cleave's gorge. Returns the count of tiles cut.
+   */
+  cleaveGround(x, z, ux, uz, from, to, half, depth, { floorY = this.player.y - 6, shatterAt = null } = {}) {
+    const ax = x + ux * from, az = z + uz * from, bx = x + ux * to, bz = z + uz * to;
+    let cut = 0;
+    for (let tz = Math.floor(Math.min(az, bz) - half - 1); tz <= Math.floor(Math.max(az, bz) + half + 1); tz++) {
+      for (let tx = Math.floor(Math.min(ax, bx) - half - 1); tx <= Math.floor(Math.max(ax, bx) + half + 1); tx++) {
+        const ox = tx + 0.5 - x, oz = tz + 0.5 - z, along = ox * ux + oz * uz, side = Math.abs(ox * -uz + oz * ux);
+        if (along < from || along > to || side > half) continue;
+        this.crush(tx, tz);
+        if (this.sparedGround(tx, tz) || this.gen.dungeonAt?.(tx, tz)) continue;
+        const here = this.gen.tile(tx, tz), top = Math.max(here.h, ...surfaces(here)), k = 1 - side / half;
+        const lo = Math.round(Math.max(top - depth, floorY + (1 - k) * 4) / BLOCK) * BLOCK, hi = Math.round((top + 3) / BLOCK) * BLOCK;
+        if (lo >= top) continue;
+        const key = `${tx},${tz}`;
+        const prev = shatterAt != null && !this.shatteredGround.has(key) ? (this.gen.ground.has(key) ? { ...this.gen.ground.get(key) } : null) : null;
+        if (!this.cutGround(tx, tz, lo, hi)) continue;
+        cut++;
+        if (shatterAt != null) {
+          const existing = this.shatteredGround.get(key);
+          this.shatteredGround.set(key, { at: shatterAt, prev: existing ? existing.prev : prev });
+        }
+      }
+    }
+    for (let d = from; d <= to; d += 2) this.damageNonPlayerStructures(x + ux * d, z + uz * d, half + 1, 12);
+    return cut;
+  }
+
   carveCrater(x, z, radius = 5, maxDepth = 1.6, { shatterAt = null } = {}) {
     this.damageNonPlayerStructures(x, z, radius, Math.max(4, maxDepth * 4));
     const dented = this.carveBowl(x, z, radius, maxDepth, { crushAll: true, shatterAt });

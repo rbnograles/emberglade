@@ -589,6 +589,7 @@ function joinLimb(record) {
   record.hinge.removeFromParent();
 }
 
+const SOVEREIGN_WINGS = 0xa45cff; // Sovereign form's wings: a transcendental violet
 // The wings of light a flyer spreads from the shoulders (PlayerModel.wings): a jointed arm and hand
 // with a lit leading edge, coverts along both, four secondaries under the arm and five long primaries
 // from the hand, each feather with a pale shaft and a lit tip, and streaks of wind that trail off the
@@ -1772,6 +1773,89 @@ export class PlayerModel {
     return { lift: -0.22, yaw: 0.6 - 1.4 * k, pitch: 0.4 - 0.15 * k };
   }
 
+  /**
+   * The rites' poses (Actives.tickRite), by beat.
+   * decree: the key art's ascend (poses.md pose 2), arms opening wide and up as the hero rises, flung wider
+   * as the decree strikes, easing back as they come down. cleave: the sword held out ahead in both hands
+   * (poise), raised high overhead as it grows, trembling (raise), brought down ahead in a lunge (strike),
+   * the follow-through held (wave). nova: crouched over the circle, arms spread low toward the ground,
+   * trembling as it gathers. judgment: one hand raised to the sky (open), then swept down at the point (fall).
+   *
+   * @param {{ kind: string, phase: string, t: number }} r - The rite under way.
+   * @param {number} clock - World animation clock.
+   * @returns {{ lift: number, yaw: number, pitch: number }} Body lift, frame twist and forward lean.
+   */
+  poseRite(r, clock) {
+    const ease = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
+    const [rx, ry, rz] = this.heldRestRot ?? [0, 0, 0];
+    const tilt = (x, z = 0) => this.held.rotation.set(rx + x, ry, rz + z);
+    if (r.kind === 'decree') {
+      const w = r.phase === 'rise' ? ease(r.t / 0.5) : r.phase === 'descend' ? 1 - ease(r.t / 0.6) : 1;
+      const fling = r.phase === 'release' ? ease(r.t / 0.12) : 0, bob = Math.sin(clock * 1.3 * Math.PI * 2) * 0.05;
+      this.armR.rotation.set((-0.3 - 0.5 * fling) * w, 0, (1.15 + 0.5 * fling) * w);
+      this.armL.rotation.set((-0.3 - 0.5 * fling) * w, 0, (-1.15 - 0.5 * fling) * w);
+      this.legL.rotation.set(-0.15 * w, 0, -0.06 * w);
+      this.legR.rotation.set(0.22 * w, 0, 0.06 * w);
+      return { lift: bob * w, yaw: 0, pitch: -0.12 * w };
+    }
+    if (r.kind === 'cleave') {
+      if (r.phase === 'poise') {
+        const k = ease(r.t / 0.25);
+        this.armR.rotation.set(-1.45 * k, 0, 0.08 * k);
+        this.armL.rotation.set(-1.4 * k, 0, -0.2 * k);
+        this.legL.rotation.set(-0.45 * k, 0, -0.1 * k);
+        this.legR.rotation.set(0.4 * k, 0, 0.1 * k);
+        tilt(0.25 * k);
+        return { lift: -0.08 * k, yaw: 0, pitch: 0.05 * k };
+      }
+      if (r.phase === 'raise') {
+        const k = ease(r.t / 0.6), grow = Math.min(1, r.t / 1.1), shake = grow * Math.sin(clock * 45) * 0.04;
+        this.armR.rotation.set(-1.45 - 1.45 * k + shake, 0, 0.08 - 0.26 * k);
+        this.armL.rotation.set(-1.4 - 1.5 * k - shake, 0, -0.2 + 0.38 * k);
+        this.legL.rotation.set(-0.55, 0, -0.12);
+        this.legR.rotation.set(0.5, 0, 0.12);
+        tilt(0.25);
+        this.held.scale.setScalar((this.heldBaseScale ?? 1) * (1 + 1.6 * grow));
+        this.riteGrown = true;
+        return { lift: -0.06, yaw: shake, pitch: -0.12 * k };
+      }
+      const k = r.phase === 'strike' ? ease(r.t / 0.14) : 1;
+      this.armR.rotation.set(-2.9 + 2.3 * k, 0, -0.18 + 0.26 * k);
+      this.armL.rotation.set(-2.9 + 2.2 * k, 0, 0.18 - 0.3 * k);
+      this.legL.rotation.set(-0.55 - 0.4 * k, 0, -0.12);
+      this.legR.rotation.set(0.5 + 0.35 * k, 0, 0.12);
+      tilt(0.25 + 0.9 * k);
+      this.held.scale.setScalar((this.heldBaseScale ?? 1) * (r.phase === 'strike' ? 2.6 : 1));
+      this.riteGrown = r.phase === 'strike';
+      return { lift: -0.22 * k, yaw: 0, pitch: 0.45 * k };
+    }
+    if (r.kind === 'nova') {
+      const k = ease(r.t / 0.3), shake = Math.min(1, r.t / 0.9) * Math.sin(clock * 41) * 0.04;
+      this.armR.rotation.set(-0.5 * k + shake, 0, 0.75 * k);
+      this.armL.rotation.set(-0.5 * k - shake, 0, -0.75 * k);
+      this.legL.rotation.set(-0.5 * k, 0, -0.15 * k);
+      this.legR.rotation.set(0.35 * k, 0, 0.15 * k);
+      return { lift: -0.18 * k, yaw: shake, pitch: 0.18 * k };
+    }
+    if (r.kind === 'judgment') {
+      if (r.phase === 'open') {
+        const k = ease(r.t / 0.35), shake = Math.min(1, r.t / 1.4) * Math.sin(clock * 43) * 0.04;
+        this.armR.rotation.set(-2.9 * k + shake, 0, 0.15 * k);
+        this.armL.rotation.set(-1.1 * k, 0, -0.55 * k);
+        this.legL.rotation.set(-0.2 * k, 0, -0.1 * k);
+        this.legR.rotation.set(0.2 * k, 0, 0.1 * k);
+        return { lift: 0, yaw: 0.3 * k, pitch: -0.12 * k };
+      }
+      const k = ease(r.t / 0.12);
+      this.armR.rotation.set(-2.9 + 1.4 * k, 0, 0.15);
+      this.armL.rotation.set(-1.1 + 1.6 * k, 0, -0.55 + 0.2 * k);
+      this.legL.rotation.set(-0.2 - 0.5 * k, 0, -0.1);
+      this.legR.rotation.set(0.2 + 0.4 * k, 0, 0.1);
+      return { lift: -0.1 * k, yaw: 0.3 - 0.2 * k, pitch: 0.25 * k };
+    }
+    return { lift: 0, yaw: 0, pitch: 0 };
+  }
+
   // The meteor cast, from the key art's overhead cast (references/poses.md, pose 5). channel: the casting
   // hand raised high over the head, the other out ahead steadying it, elbows a little bent, knees soft,
   // the body turned so the raised arm shows, trembling more as the circle grows. release: the casting
@@ -2037,7 +2121,8 @@ export class PlayerModel {
   // The colour of the wings shown while soaring (the worn rank set's glow), shaded piece by piece
   // (WING_SHADES): pale bones and lit edges and tips over feathers in two tones. The wind streaks and
   // the burst ring at the feet take a paler light of it.
-  setWings(colour) {
+  setWings(colour, { keep = false } = {}) {
+    if (!keep) this.wingColour = colour; // what the worn set gives, to go back to after Sovereign form
     const c = colour ?? 0xc8f4ff;
     this.wings.traverse((o) => {
       if (!o.isMesh) return;
@@ -2519,7 +2604,12 @@ export class PlayerModel {
     // in tight as its first shockwave goes off, then flings them wide open as the second kicks.
     const charging = burstT !== null && burstT < SONIC_BURST.gap;
     const surge = burstT === null ? 0 : sonicBurstEnvelope(burstT);
-    const wingGoal = !this.soaring ? 0 : charging ? 0.5 : burstT !== null ? 1 + 0.2 * surge : this.soarLaunching ? 1.1 : 1;
+    // Sovereign form floats on violet wings spread wide (see the float below)
+    if (!!this.sovereign !== !!this.wasSovereign) {
+      this.wasSovereign = !!this.sovereign;
+      this.setWings(this.sovereign ? SOVEREIGN_WINGS : this.wingColour, { keep: true });
+    }
+    const wingGoal = !this.soaring ? (this.sovereign && !swimming ? 1.05 : 0) : charging ? 0.5 : burstT !== null ? 1 + 0.2 * surge : this.soarLaunching ? 1.1 : 1;
     const wingRate = charging ? 18 : burstT !== null ? 10 : this.soaring ? 5 : 7;
     this.wingOpen += (wingGoal - this.wingOpen) * Math.min(1, dt * wingRate);
     this.wings.visible = this.wingOpen > 0.04;
@@ -2708,9 +2798,19 @@ export class PlayerModel {
       liftY += pose.lift;
       frameYaw = pose.yaw;
       bladePitch = pose.pitch;
+    } else if (this.rite && !paddling) {
+      const pose = this.poseRite(this.rite, clock);
+      liftY += pose.lift;
+      frameYaw = pose.yaw;
+      bladePitch = pose.pitch;
     } else if (this.meteorSplit) {
       this.meteorSplit = false;
       this.joinJoints();
+    }
+    // Heaven cleave grows the sword in hand as it rises (poseRite); back to its size once the blow is over
+    if (this.riteGrown && this.rite?.kind !== 'cleave') {
+      this.riteGrown = false;
+      this.held.scale.setScalar(this.heldBaseScale ?? 1);
     }
     this.glowEyes(this.meteorCast?.star && !paddling ? (this.meteorCast.phase === 'descend' ? 1 - this.meteorCast.t / 0.9 : Math.min(1, this.meteorCast.t / 0.3)) : 0, clock);
     const heroPose = this.poseHeroDive(dt, clock);
@@ -2743,9 +2843,18 @@ export class PlayerModel {
       } else this.joinJoints();
     }
 
+    // Sovereign form: floating on spread wings, the legs hang loose, one knee a little forward, and the
+    // body bobs slowly (the key art's ascend, references/poses.md pose 2), instead of a stride
+    if (this.sovereign && !this.rite && !this.bladeArt && !this.meteorCast && !swimming && !this.soaring && !heroPose) {
+      const sway = Math.sin(clock * 1.3 * Math.PI * 2);
+      this.legL.rotation.set(-0.15 + sway * 0.04 + (moving ? 0.25 : 0), 0, -0.06);
+      this.legR.rotation.set(0.22 - sway * 0.04 + (moving ? 0.3 : 0), 0, 0.06);
+      liftY += sway * 0.05;
+    }
+
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
-    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : (this.bladeArt || this.meteorCast) && !paddling ? bladePitch : basePitch;
+    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : (this.bladeArt || this.meteorCast || this.rite) && !paddling ? bladePitch : basePitch;
 
     this.waterFx = null;
     if (this.eating > 0) {
