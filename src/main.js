@@ -1706,6 +1706,18 @@ const useVerb = () => useChoice().label;
 const raycaster = new THREE.Raycaster();
 
 // ---------- touch: no cursor, so the game aims for you ----------
+// On a touch screen the status line and toasts join the thirst notice just above the hotbar.
+{
+  const coarse = matchMedia('(pointer: coarse)');
+  const status = document.getElementById('status'), toasts = document.getElementById('toasts');
+  const homes = [[status, status.parentElement, status.nextSibling], [toasts, toasts.parentElement, toasts.nextSibling]];
+  const placeNotices = () => {
+    if (coarse.matches) document.getElementById('bottom').prepend(toasts, status);
+    else for (const [node, parent, next] of homes) parent.insertBefore(node, next);
+  };
+  placeNotices();
+  coarse.addEventListener?.('change', placeNotices);
+}
 let touchMode = false; // true once a finger has been used; a real mouse turns it off again
 let tapHold = 0; // seconds a tapped tile stays the target before aiming goes back to automatic
 const pointerPos = { x: 0, y: 0, active: false };
