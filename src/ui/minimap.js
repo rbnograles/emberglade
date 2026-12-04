@@ -121,6 +121,8 @@ export class Minimap {
       if (camp) this.marker(camp.x, camp.z, '#e8a24a'); // on the map, or pinned at the rim when far off
       const exile = g.gen?.exileCity;
       if (exile && (g.law?.bountyLevel > 0 || Math.hypot(exile.x - p.x, exile.z - p.z) < 120)) this.pin(exile.x, exile.z, '#5ce1e6');
+      const colosseum = g.gen?.colosseum;
+      if (colosseum && Math.hypot(colosseum.x - p.x, colosseum.z - p.z) < 600) this.pin(colosseum.x, colosseum.z, '#e8c26a');
       for (const site of g.gen?.hermitages ?? []) {
         const teacher = teacherById(site.teacherId);
         if ((g.progress?.level ?? 1) >= (teacher?.minLevel ?? Infinity) || Math.hypot(site.x - p.x, site.z - p.z) <= 60) this.pin(site.x, site.z, '#d9b45f');

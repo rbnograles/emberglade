@@ -6,7 +6,7 @@ export const HERMITAGE_RADIUS = 14;
 
 const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 
-function startLandMask(map) {
+export function startLandMask(map) {
   const total = map.grid.length;
   const seen = new Uint8Array(total);
   const start = map.grid.findIndex((rid, i) => rid === map.start && map.land[i]);

@@ -79,6 +79,12 @@ export function addFieldModels(m) {
     .box(0,4,0,0,15,0,0x6e4f34).box(-1,14,0,4,14,0,0xf2c94c)
     .box(1,7,0,4,13,0,0xc92a3b).box(2,9,0,3,11,0,0xf2c94c).set(0,16,0,0xffd24a)
     .build(0.11));
+  // the Sunken Colosseum's gong: a bronze disc hung in a dark timber frame on a stone step
+  m.set('arena_gong', new Vox()
+    .box(-5,0,-2,5,1,2,0x6b7182).box(-5,2,-1,-4,15,0,0x4a3424).box(4,2,-1,5,15,0,0x4a3424)
+    .box(-6,16,-1,6,17,0,0x3a2a1e).box(-1,13,0,1,15,0,0x2b2b2b)
+    .blob(0,8,0,3.6,3.6,0.6,0xc8913a,0).box(-1,7,0,1,9,0,0xf2c94c).set(0,8,-1,0x8a5a22)
+    .build(0.11));
   m.set('watcher_cairn', new Vox()
     .box(-3,0,-3,3,1,3,0x585d6b).box(-2,2,-2,2,6,2,0x6b7182).box(-1,7,-1,1,11,1,0x7b8294)
     .box(0,8,-2,0,10,2,0xf2c94c).box(-2,8,0,2,10,0,0x5ce1e6).set(0,12,0,0xffd24a)

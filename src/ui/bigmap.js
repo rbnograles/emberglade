@@ -1717,6 +1717,8 @@ export class BigMap {
     if (begin) this.marker(begin.x, begin.z, '#78e87c', '✦ City of Beginning', true, true);
     const exile = g.gen?.exileCity;
     if (exile) this.marker(exile.x, exile.z, '#5ce1e6', '★ Great Exile Pardon City of Velaris', true, true);
+    const colosseum = g.gen?.colosseum;
+    if (colosseum) this.marker(colosseum.x, colosseum.z, '#e8c26a', `⚔ ${colosseum.name} · ${g.colosseum?.rankName ?? 'Sand'} rank`, true, true);
     for (const site of g.gen?.hermitages ?? []) {
       const teacher = teacherById(site.teacherId);
       if ((g.progress?.level ?? 1) >= (teacher?.minLevel ?? Infinity) || Math.hypot(site.x - p.x, site.z - p.z) <= 60) {

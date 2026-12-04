@@ -152,7 +152,10 @@ export class Wildlife {
   tick(dt) {
     const g = this.game, p = g.player;
     this.spawnWait -= dt;
-    if (this.spawnWait <= 0) {
+    // down in the Sunken Colosseum the wild beyond the rim is out of sight: none are kept or called up
+    const inPit = !!g.colosseum?.inPit();
+    if (inPit) for (let i = this.list.length - 1; i >= 0; i--) if (!this.list[i].tame) this.list.splice(i, 1);
+    if (this.spawnWait <= 0 && !inPit) {
       this.spawnWait = 1.4;
       if (this.list.filter(a => !a.tame).length < 8) {
         const angle = Math.random() * Math.PI * 2, radius = 6 + Math.random() * 16;
@@ -160,7 +163,7 @@ export class Wildlife {
         const tx = Math.floor(x), tz = Math.floor(z);
         const tile = g.gen.tile(tx, tz);
         const kinds = Object.keys(WILDLIFE).filter(k => WILDLIFE[k].biomes.includes(tile.biome));
-        if (kinds.length && !tile.water && !tile.lava && !g.gen.arenaAt?.(tx, tz) && !g.blocked(x,z,0.3,true)) {
+        if (kinds.length && !tile.water && !tile.lava && !g.gen.arenaAt?.(tx, tz) && !g.gen.colosseumAt?.(tx, tz) && !g.blocked(x,z,0.3,true)) {
           const kind = kinds[Math.floor(Math.random()*kinds.length)];
           if (Math.random() < (WILDLIFE[kind].rare ?? 1)) this.spawn(kind, x, z); // the rare ones mostly stay away
         }
@@ -171,7 +174,8 @@ export class Wildlife {
       // the floor it stands on, kept every frame: the ground under it may have been dug away or built up
       const here = g.gen.tile(Math.floor(a.x), Math.floor(a.z));
       a.y = floorFor(here, a.y ?? here.h, { up: STEP.up, down: 3.05, height: STEP.height }) ?? floorBelow(here, a.y ?? here.h);
-      if (d > 48) {
+      // nothing wild lives in the Sunken Colosseum: one found there (walked or fallen in) is gone
+      if (d > 48 || (!a.tame && g.gen.colosseumAt?.(Math.floor(a.x), Math.floor(a.z)))) {
         if (!a.tame) this.list.splice(i,1);
         continue;
       }
@@ -205,7 +209,7 @@ export class Wildlife {
       const x = a.x + Math.cos(a.dir)*distance, z = a.z - Math.sin(a.dir)*distance;
       const nx = Math.floor(x), nz = Math.floor(z);
       const tile = g.gen.tile(nx, nz), floor = floorFor(tile, a.y, STEP);
-      const enteringArena = !a.tame && !inArena && !!g.gen.arenaAt?.(nx, nz);
+      const enteringArena = !a.tame && !inArena && (!!g.gen.arenaAt?.(nx, nz) || !!g.gen.colosseumAt?.(nx, nz));
       if (floor !== null && !enteringArena && !g.blocked(x,z,0.29,true,a.y) && !tile.lava) {
         a.x = x; a.z = z; a.y = floor; a.moving = true;
       } else { a.roam = 0; a.rest = 0.4; }

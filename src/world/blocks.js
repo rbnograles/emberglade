@@ -38,6 +38,8 @@ export function materialAt(seed, tile, x, y, z) {
   // rock above the natural surface that is in no natural slab: measured from the slab it is in now
   if (!slab && y >= ground) slab = tile.slabs?.find((s) => s[0] <= y && y < s[1]);
   const depth = (slab ? slab[1] : ground) - (y + BLOCK);
+  // paved ground (the Sunken Colosseum) is stone right to the top
+  if (tile.paved && depth < 3 * BLOCK - 1e-9) return 'stone';
   if (depth < BLOCK - 1e-9) return 'turf';
   if (depth < 3 * BLOCK - 1e-9) return 'earth';
   const rich = tile.biome === 'mountain' || tile.biome === 'snow' || tile.biome === 'canyon' || tile.biome === 'volcano';

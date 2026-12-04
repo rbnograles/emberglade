@@ -1360,6 +1360,13 @@ export class Mercenaries {
     }
     if (h.hp > 0) return false;
 
+    // a colosseum challenger yields: no roster defeat, no loot; the bout pays the purse
+    if (h.colosseum) {
+      this.active.splice(idx, 1);
+      g.emit('hunter', { state: 'defeated', hunter: h, coins: 0, xp: h.xp, loot: null, drops: [] });
+      g.colosseum?.onFighterDown(h);
+      return true;
+    }
     const rosterKey = h.rosterId ?? h.id;
     const firstKill = !h.isRaider && !this.defeated.has(rosterKey);
     this.active.splice(idx, 1);

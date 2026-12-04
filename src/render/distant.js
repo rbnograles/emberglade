@@ -75,12 +75,13 @@ export class DistantChunks {
 
   // radius / fullRadius: chunks out from the player's own. isFull(cx, cz): is a full chunk built there?
   // ms: time this frame may spend building. heading: { x, z } while travelling fast, or null.
-  update(px, pz, { radius, fullRadius, ms, heading, isFull }) {
+  // within(cx, cz): when given, only the chunks it accepts are built and kept (the Sunken Colosseum's pit).
+  update(px, pz, { radius, fullRadius, ms, heading, isFull, within = null }) {
     const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
     // let go of those with a full chunk in their place, and those left behind
     for (const [key, c] of this.map) {
       const ring = Math.max(Math.abs(c.cx - ccx), Math.abs(c.cz - ccz));
-      if (isFull(c.cx, c.cz) || ring > radius + 1 || radius <= fullRadius) this.drop(key, c);
+      if (isFull(c.cx, c.cz) || ring > radius + 1 || radius <= fullRadius || (within && !within(c.cx, c.cz))) this.drop(key, c);
     }
     if (radius <= fullRadius) {
       this.reach = 0;
@@ -93,7 +94,7 @@ export class DistantChunks {
       for (let dx = -radius; dx <= radius; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) <= fullRadius) continue;
         const cx = ccx + dx, cz = ccz + dz, key = cx + ',' + cz;
-        if (this.map.has(key) || isFull(cx, cz) || this.failed.has(key)) continue;
+        if (this.map.has(key) || isFull(cx, cz) || this.failed.has(key) || (within && !within(cx, cz))) continue;
         const d2 = dx * dx + dz * dz;
         missing.push([len ? ahead(d2, dx, dz, hx, hz) : d2, cx, cz, d2]);
       }
