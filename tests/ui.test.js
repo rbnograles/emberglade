@@ -292,10 +292,11 @@ describe('first-person held item', () => {
     }
 
     expect(item.group.parent).toBe(camera);
-    expect(bounds.minX).toBeGreaterThan(0.35);
-    expect(bounds.maxX).toBeLessThan(0.85);
-    expect(bounds.minY).toBeGreaterThan(-1);
-    expect(bounds.maxY).toBeLessThan(-0.1);
+    // alone in the lower-right corner, the handle running off the edge and the head clear of the crosshair
+    expect(bounds.minX).toBeGreaterThan(0.05);
+    expect(bounds.maxX).toBeGreaterThan(0.6);
+    expect(bounds.minY).toBeLessThan(-0.7);
+    expect(bounds.maxY).toBeLessThan(0.4);
     expect(item.mesh.material.depthTest).toBe(false);
     expect(item.mesh.renderOrder).toBe(100);
   }, 30000); // imports every model: slow when the whole suite runs at once
@@ -350,7 +351,8 @@ describe('first-person held item', () => {
     expect([item.hand.rotation.x, item.hand.rotation.y, item.hand.rotation.z]).toEqual(restRot);
 
     item.setHeld('test_pick', true);
-    expect(item.hand.visible).toBe(false);
+    expect(item.hand.visible).toBe(false); // a tool is shown alone in the corner, Minecraft-style
+    expect(item.mesh.parent).toBe(item.group);
     item.setHeld(null);
     expect(item.hand.visible).toBe(true);
   });
@@ -509,6 +511,7 @@ describe('first-person held item', () => {
     expect(claymoreLen).toBeGreaterThan(daggerLen * 1.5);
 
     player.setHeld('forgemaster_maul', true);
+    player.update(0.3, false, 0, false, 0.2, false); // past the swap: the new weapon has come up into the hand
     player.update(0.05, false, 0, false, 0.2, false);
     expect(player.armR.rotation.x).toBeLessThan(-0.35); // poised forward, not dangling vertically
     expect(player.armR.rotation.z).toBeGreaterThan(0.1); // angled outward clear of torso/armor

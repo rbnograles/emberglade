@@ -2,7 +2,7 @@ import { fbm, hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, SEABED } from './biomes.js';
 import { CELL, planSettlement, settlementCovers, settlementGround } from './structures.js';
 import { LCELL, PORT_LENGTH, planLandmark, landmarkCovers } from './landmarks.js';
-import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout } from './dungeons.js';
+import { DCELL, DUNGEON_REALM_X, FLOOR_CELL, isDungeonRealm, planDungeon, dungeonCovers, buildCaveFloorLayout, dungeonFootprintClear } from './dungeons.js';
 import { fortressCovers, fortressGround } from './fortresses.js';
 import { hermitageCovers } from './hermitage.js';
 import { exileCityCovers } from './exile-city.js';
@@ -715,10 +715,7 @@ export class Worldgen {
         cellZ,
         (x, z) => this.natural(x, z),
         (x, z) => !this.settlementsNear(x, z, 165).length
-          && !this.campAt(x, z)
-          && !this.beginningCityAt(x, z)
-          && !this.exileCityAt(x, z)
-          && !this.twelveAt(x, z)
+          && dungeonFootprintClear(this, x, z)
           && !(this.fixedDungeons && [...this.fixedDungeons.values()].some((f) => Math.hypot(f.x - x, f.z - z) < 85)),
       );
       if (dg) this.dungeonSlotMeta.set(dg.slot, { tier: dg.tier, totalFloors: dg.totalFloors, calamity: false });

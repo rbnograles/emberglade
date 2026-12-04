@@ -74,7 +74,24 @@ const STAFF_AURA_PALETTE = {
   earthshaker_staff: { color: 0xe09638, accent: 0xffe07d, voidCore: false, scale: 1.0 },
   verdant_staff: { color: 0x56e37a, accent: 0xc2ffd2, voidCore: false, scale: 0.96 },
   cinder_grimoire: { color: 0xff6228, accent: 0xffc048, voidCore: false, scale: 0.78 },
+  voidheart_grimoire: { color: 0x9a5cff, accent: 0xe4c6ff, voidCore: true, scale: 0.9 },
 };
+
+// A grimoire is not gripped: the book floats beside its reader and the spell it holds hovers over the
+// open right hand as an orb of its element (a fireball for a fire grimoire).
+export const isGrimoire = (id) => typeof id === 'string' && id.endsWith('_grimoire');
+export const grimoireElement = (id) => ITEMS[id]?.magic?.look ?? 'arcane';
+
+// A spell orb over an open hand is drawn solid, so a fireball stays orange on a bright day instead of
+// washing out to white the way an additive staff glow does; a staff tip keeps its additive glow.
+export function setOrbSolid(parts, solid) {
+  for (const part of parts) {
+    const blending = solid ? THREE.NormalBlending : THREE.AdditiveBlending;
+    if (part.material.blending === blending) continue;
+    part.material.blending = blending;
+    part.material.needsUpdate = true;
+  }
+}
 
 /**
  * Resolves the tip-aura color, accent highlight, black-hole singularity core flag, and scale for a magic staff.
@@ -144,7 +161,7 @@ export function thirdPersonGripProfile(id, isTool) {
     };
   }
   if (isTool === 'staff') {
-    if (id === 'cinder_grimoire') {
+    if (isGrimoire(id)) {
       return {
         style: 'grimoire',
         targetSize: 0.62,
@@ -1049,6 +1066,13 @@ export class PlayerModel {
     this.staffAuraGroup.add(this.staffAuraCore, this.staffAuraHalo, this.staffAuraRing, this.staffAuraVoid);
     this.held.add(this.staffAuraGroup);
     this.staffAuraSpec = null;
+    // a held grimoire's book, floating at the left shoulder
+    this.grimoireBook = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.grimoireBook.castShadow = true;
+    this.grimoireBook.visible = false;
+    g.add(this.grimoireBook);
+    this.grimoireCache = new Map();
+    this.heldPop = 0;
     this.heldTipCache = new Map();
     this.heldOrder = 'XYZ';
     this.heldId = null;
@@ -1216,7 +1240,9 @@ export class PlayerModel {
   // (armourScale, set by setAura).
   applyFrameScale() {
     const [wide, tall] = this.lookScale ?? [1, 1], k = (this.armourScale ?? 1) * (this.heroGrow ?? 1);
-    this.frame.scale.set(wide * k, tall * k, wide * k);
+    // Mirrored across x: the figure faces +z, so the rig's armR (+x) would otherwise be its left hand,
+    // and the held item would sit on the opposite side to the first-person view.
+    this.frame.scale.set(-wide * k, tall * k, wide * k);
   }
 
   // Show the parts this look has. Hair that stands up hides under a helmet or a hat, and a hat under a helmet.
@@ -1309,6 +1335,10 @@ export class PlayerModel {
         m.rotation.y = a;
       });
     }
+    if (this.grimoireBook.visible) {
+      this.grimoireBook.position.set(-0.66, 1.18 + Math.sin(t * 2.2) * 0.06, 0.2);
+      this.grimoireBook.rotation.set(-0.35 + Math.sin(t * 1.7) * 0.06, 0.45 + Math.sin(t * 0.9) * 0.18, Math.sin(t * 1.3) * 0.05);
+    }
     if (this.staffAuraGroup?.visible) {
       const pulse = 1 + Math.sin(t * 5.2) * 0.14;
       const specScale = this.staffAuraSpec?.scale ?? 1;
@@ -1325,7 +1355,19 @@ export class PlayerModel {
         m.position.set(Math.cos(a) * r, Math.sin(t * 3.5 + i * 1.4) * 0.08, Math.sin(a) * r);
         m.rotation.y = a;
       });
+      if (this.heldStyle === 'grimoire') this.flameMotes(t, -1);
     }
+  }
+
+  // A fireball's flames lick upward off the orb and shrink as they go; other elements keep their orbit.
+  // dir: which way is up in the orb's own space (the arm hangs down, so its up is -y).
+  flameMotes(t, dir = 1) {
+    if (grimoireElement(this.heldId) !== 'fire') return;
+    this.staffAuraMotes.forEach((m, i) => {
+      const k = (t * 1.8 + i / this.staffAuraMotes.length) % 1, a = i * 2.4 + t;
+      m.position.set(Math.cos(a) * 0.08 * (1 - k), dir * (0.06 + k * 0.32), Math.sin(a) * 0.08 * (1 - k));
+      m.scale.setScalar(1.4 * (1 - k) + 0.2);
+    });
   }
 
   // Show the aura of a full armor set (an id from game/sets.js), or none for null. The higher the set's
@@ -2135,6 +2177,7 @@ export class PlayerModel {
   setHeld(id, isTool = false) {
     if (this.eating > 0) return; // the hand is busy eating or drinking
     if (id === this.heldId && isTool === this.heldKind) return;
+    this.heldPop = 1; // the new thing comes up into the hand
     this.heldId = id;
     this.heldKind = isTool;
     this.heldIsBow = isTool === 'bow';
@@ -2144,6 +2187,8 @@ export class PlayerModel {
     if (!this.heldIsBow) this.heldNock.visible = false;
     this.staffAuraSpec = this.heldIsStaff ? staffAuraSpec(id) : null;
     this.staffAuraGroup.visible = !!(id && this.staffAuraSpec);
+    this.grimoireBook.visible = false;
+    if (this.staffAuraGroup.parent !== this.held) this.held.add(this.staffAuraGroup);
     if (!id) {
       this.heldStyle = 'item';
       this.heldOrder = 'XYZ';
@@ -2206,7 +2251,9 @@ export class PlayerModel {
       this.heldCache.set(key, geometry);
     }
     this.held.geometry = this.heldCache.get(key);
-    this.held.scale.setScalar(profile.style === 'item' ? 0.55 : 1);
+    this.heldBaseScale = profile.style === 'item' ? 0.55 : 1;
+    this.held.scale.setScalar(this.heldBaseScale);
+    if (profile.style === 'grimoire') this.floatGrimoire(id);
     this.held.position.set(...profile.pos);
     this.heldRestRot = [...profile.rot];
     this.held.rotation.order = this.heldOrder;
@@ -2217,10 +2264,30 @@ export class PlayerModel {
       this.staffAuraCore.material.color.setHex(aura.color);
       this.staffAuraHalo.material.color.setHex(aura.color);
       this.staffAuraRing.material.color.setHex(aura.accent);
+      this.staffAuraRing.visible = profile.style !== 'grimoire'; // an orb in the hand, no halo ring
+      setOrbSolid([this.staffAuraCore, this.staffAuraHalo, ...this.staffAuraMotes], profile.style === 'grimoire');
       this.staffAuraVoid.visible = !!aura.voidCore;
-      this.staffAuraMotes.forEach((m, i) => m.material.color.setHex(i % 2 ? aura.accent : aura.color));
+      this.staffAuraMotes.forEach((m, i) => { m.material.color.setHex(i % 2 ? aura.accent : aura.color); m.scale.setScalar(1); });
       this.updateEffectFx(0, this.effectTime);
     }
+    if (profile.style === 'grimoire') this.staffAuraGroup.position.set(0, -0.66, 0.1);
+  }
+
+  // The book leaves the hand to float at the left shoulder; the hand keeps only the element's orb.
+  floatGrimoire(id) {
+    if (!this.grimoireCache.has(id)) {
+      const geometry = toGeometry(this.itemModels.get(id)).clone();
+      geometry.computeBoundingBox();
+      const size = geometry.boundingBox.getSize(new THREE.Vector3()), centre = geometry.boundingBox.getCenter(new THREE.Vector3());
+      geometry.translate(-centre.x, -centre.y, -centre.z);
+      geometry.scale(...Array(3).fill(0.5 / (Math.max(size.x, size.y, size.z) || 1)));
+      this.grimoireCache.set(id, geometry);
+    }
+    this.grimoireBook.geometry = this.grimoireCache.get(id);
+    this.grimoireBook.visible = true;
+    this.held.visible = false;
+    this.armR.add(this.staffAuraGroup);
+    this.staffAuraGroup.position.set(0, -0.66, 0.1);
   }
 
   /**
@@ -2548,6 +2615,12 @@ export class PlayerModel {
       this.group.scale.set(1 + flinch * 0.12, 1 - flinch * 0.14, 1 + flinch * 0.12);
       this.group.rotation.x = basePitch - flinch * 0.25;
       this.wasHurt = this.hurt > 0;
+    }
+    if (this.heldPop > 0) {
+      this.heldPop = Math.max(0, this.heldPop - dt * 5);
+      const k = 1 - this.heldPop;
+      if (!this.eating) this.held.scale.setScalar((this.heldBaseScale ?? 1) * (0.25 + 0.75 * k * (2 - k)));
+      if (!(this.draw > 0) && !(this.swing > 0)) this.armR.rotation.x += 0.7 * Math.sin(this.heldPop * Math.PI); // the arm dips to take it
     }
     // Turn smoothly toward the facing angle and animate active clothing/enchantment visuals.
     this.updateEffectFx(dt, clock);

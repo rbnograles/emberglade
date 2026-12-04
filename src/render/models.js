@@ -709,7 +709,7 @@ export function buildItemModels(world) {
   m.set('obsidian_cleaver', new Vox().set(1, 0, 1, 0xd93a4a).box(1, 1, 1, 1, 4, 1, 0x2b2430).box(-2, 4, 1, 4, 5, 1, 0xd93a4a).box(0, 6, 1, 2, 15, 1, 0x26202e).box(2, 7, 1, 3, 14, 1, 0xff5a3a).set(1, 16, 1, 0xffb02e).set(1, 17, 1, 0xffffff).build(0.1));
   m.set('dreadvault_crossbow', new Vox().box(1, 0, 1, 1, 11, 1, 0x2a2430).box(-3, 9, 1, 5, 10, 1, 0x5c5068).box(-4, 8, 1, -3, 9, 1, 0xd93a4a).box(5, 8, 1, 6, 9, 1, 0xd93a4a).box(1, 6, 2, 1, 12, 2, 0xff8a3a).build(0.1));
   m.set('abyss_reaper', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 13, 1, 0x221633).box(1, 13, 1, 6, 14, 1, 0x6a3fd9).box(5, 10, 1, 7, 13, 1, 0x9a6fe0).set(7, 9, 1, 0xf4d8ff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).set(1, 15, 1, 0xe4c6ff).build(0.1));
-  m.set('voidheart_grimoire', ornateStaffVox(0x1f1430, 0x9a6fe0, 0x5a28b8, 0xe4c6ff, 'ring'));
+  m.set('voidheart_grimoire', new Vox().box(0, 1, 0, 5, 7, 2, 0x1f1430).box(1, 2, 2, 4, 6, 2, 0x5a28b8).box(0, 1, 0, 0, 7, 2, 0x9a6fe0).set(2, 4, 2, 0xe4c6ff).set(3, 5, 2, 0xffffff).set(2, 5, 2, 0x9a6fe0).build(0.1));
   m.set('cataclysm_greatsword', bladeVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, true));
   m.set('chronicle_staff', ornateStaffVox(0x2a1428, 0xf2c94c, 0xff3a6a, 0xffffff, 'crown'));
   // Craftable OP Relic Tools & Mythic Apex Weapons

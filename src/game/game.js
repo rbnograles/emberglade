@@ -7913,7 +7913,7 @@ export class Game {
       p.x = dg ? dg.x + 0.5 : this.dungeons.inside.returnX;
       p.z = dg ? dg.z + dg.radius + 1.5 : this.dungeons.inside.returnZ;
       p.y = this.ground(p.x, p.z);
-      this.dungeons.inside = null;
+      this.dungeons.leaveFloor();
     }
     const wornBefore = [...this.armor.slots];
     const dropped = this.rules.keepPack ? false : this.dropPack();

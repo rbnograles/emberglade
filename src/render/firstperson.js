@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { Vox } from './voxel.js';
 import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
-import { staffAuraSpec } from './characters.js';
+import { staffAuraSpec, isGrimoire, grimoireElement, setOrbSolid } from './characters.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 
@@ -115,11 +115,34 @@ export function placeFirstPersonCamera(camera, player, yaw, pitch) {
 
 // Resting transforms inside `group` (at [0.38, -0.32, -0.7]) so tools, staves, arrows, items, and
 // the bare hand sit comfortably in the lower-right corner without encroaching on the crosshair.
-const REST_TOOL = { pos: [0.21, -0.14, -0.16], rot: [0.1, 1.85, -0.25], order: 'YXZ' };
+// A tool or weapon is shown alone in the lower-right corner, no hand: its handle runs off the corner and
+// its head or blade leans up and in, the flat of it toward the eye (the user's Minecraft reference).
+const REST_TOOL = { pos: [0.2, -0.24, -0.04], rot: [-0.15, -0.25, 0.75], order: 'YXZ' };
+// The sword arts: each attack in a quick run plays the next stroke, as [wind-up, end of the cut] poses.
+const SWORD_ARTS = [
+  // a diagonal slash from the upper right down to the lower left
+  { wind: { pos: [0.27, -0.12, 0.02], rot: [0.05, -0.3, 0.25] }, cut: { pos: [-0.2, -0.18, -0.28], rot: [-0.75, -0.1, 1.85] } },
+  // a flat sweep from right to left across the middle
+  { wind: { pos: [0.3, -0.1, 0], rot: [-1.35, -0.9, 0.3] }, cut: { pos: [-0.38, -0.1, -0.12], rot: [-1.35, 1.0, 0.3] } },
+  // a rising cut from the lower left up to the upper right
+  { wind: { pos: [-0.2, -0.4, 0], rot: [-0.6, 0, 2.3] }, cut: { pos: [0.18, 0.06, -0.18], rot: [-0.7, -0.2, -0.45] } },
+  // a straight thrust at the crosshair
+  { wind: { pos: [0.14, -0.14, 0.12], rot: [-1.5, 0.12, 0] }, cut: { pos: [-0.1, -0.04, -0.42], rot: [-1.5, 0.12, 0] } },
+];
+const COMBO_WINDOW = 1.2; // seconds between attacks that still carry the run on to the next stroke
 const REST_STAFF = { pos: [0.22, -0.2, -0.22], rot: [-0.28, 0.22, 0.18], order: 'YXZ' };
-const REST_ARROW = { pos: [0.2, -0.12, -0.18], rot: [-0.85, 0.2, 0.15], order: 'YXZ' };
-const REST_ITEM = { pos: [0.16, -0.05, -0.14], rot: [-0.1, -0.45, 0], order: 'XYZ' };
+const REST_ARROW = { pos: [0, 0, 0], rot: [-0.9, -0.7, 0.35], order: 'YXZ' }; // in the fist, head up and in
+const REST_ITEM = { pos: [0, -0.02, 0.02], rot: [0.25, -0.6, -0.3], order: 'YXZ' }; // sat on the fist, a face and a side showing
 const REST_HAND = { pos: [0.22, -0.17, -0.14], rot: [-0.95, 0.3, 0.15], order: 'YXZ' };
+// A tool or weapon is gripped in the fist: the forearm rises from the lower right and the tool sits in
+// the hand (grip-local), its head or blade leaning up and in toward the crosshair.
+// An arrow or a block is carried lower and further in, on the fist.
+const REST_HOLD_HAND = { pos: [0.22, -0.32, -0.04], rot: [-0.45, 0.2, 0.3], order: 'YXZ' };
+const FIST = 0.34; // the top of the forearm sculpt, where a held tool sits
+// A grimoire's book floats at the lower left; the hand rests open on the right with the orb above it.
+const REST_BOOK = { pos: [-0.82, 0.02, -0.04], rot: [0.3, 0.6, 0.08], order: 'YXZ' };
+const REST_CASTING_HAND = { pos: [0.22, -0.2, -0.1], rot: [-0.85, 0.25, 0.2], order: 'YXZ' };
+const EQUIP_TIME = 0.24; // seconds for a newly selected item to come up into view
 
 // Swing motion envelopes per action profile: fast strike curve peaking early on impact and easing home.
 const SWING_PROFILES = {
@@ -218,6 +241,7 @@ export class FirstPersonItem {
     this.nock.frustumCulled = false;
     this.nock.visible = false;
     this.group = new THREE.Group();
+    this.group.userData.viewmodel = this; // reachable from the camera for dev tuning
     this.group.position.set(0.38, -0.32, -0.7);
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({
       vertexColors: true,
@@ -238,6 +262,13 @@ export class FirstPersonItem {
     this.hand.frustumCulled = false;
     this.hand.visible = true;
     this.group.add(this.mesh, this.hand);
+    this.grip = new THREE.Group();
+    this.grip.position.set(0, FIST, 0);
+    this.hand.add(this.grip);
+    this.isGrip = false; // a tool or weapon closed in the fist
+    this.isGrimoire = false;
+    this.equip = 0; // 1 just after the held item changed, easing to 0 as it comes up
+    this.groupRest = [0.38, -0.32, -0.7];
     this.mesh.add(this.nock);
     // Glowing elemental / space tip aura for held magic staves in first-person view.
     const auraMat = (opacity = 0.78) => new THREE.MeshBasicMaterial({
@@ -311,11 +342,12 @@ export class FirstPersonItem {
    * @returns {void}
    */
   rest() {
-    this.hand.position.set(...REST_HAND.pos);
-    this.hand.rotation.order = REST_HAND.order;
-    this.hand.rotation.set(...REST_HAND.rot);
+    const handPose = this.isGrip ? REST_HOLD_HAND : this.isGrimoire ? REST_CASTING_HAND : REST_HAND;
+    this.hand.position.set(...handPose.pos);
+    this.hand.rotation.order = handPose.order;
+    this.hand.rotation.set(...handPose.rot);
     if (this.isBow) return this.aimBow();
-    const pose = this.isStaff ? REST_STAFF : this.isArrow ? REST_ARROW : this.isTool ? REST_TOOL : REST_ITEM;
+    const pose = this.isGrimoire ? REST_BOOK : this.isArrow ? REST_ARROW : this.isStaff ? REST_STAFF : this.isTool ? REST_TOOL : REST_ITEM;
     this.mesh.position.set(...pose.pos);
     this.mesh.rotation.order = pose.order;
     this.mesh.rotation.set(...pose.rot);
@@ -398,8 +430,16 @@ export class FirstPersonItem {
    * @returns {void}
    */
   setHeld(id, isTool = false) {
+    const nextKey = id ? `${id}:${isTool}` : null;
+    if (nextKey !== this.equipKey) {
+      if (this.equipKey !== undefined) this.equip = 1; // not on the very first call
+      this.equipKey = nextKey;
+    }
     if (!id) {
       this.heldKey = null;
+      this.isGrip = false;
+      this.isGrimoire = false;
+      this.placeMesh();
       this.isTool = false;
       this.isBow = false;
       this.isStaff = false;
@@ -418,6 +458,8 @@ export class FirstPersonItem {
     this.isStaff = kindTag === 'staff';
     this.isArrow = kindTag === 'arrow';
     this.isTool = !!isTool;
+    this.isGrimoire = this.isStaff && isGrimoire(id);
+    this.isGrip = kindTag === 'arrow' || kindTag === 'item'; // an arrow or a block sits on the fist; a tool is shown alone
     if (!this.cache.has(key)) {
       const source = this.isArrow && ARROW_LOOKS[id] ? singleArrow(id, 0.1) : this.itemModels.get(id);
       const geometry = toGeometry(source).clone();
@@ -426,14 +468,26 @@ export class FirstPersonItem {
       const size = bounds.getSize(new THREE.Vector3());
       const centre = bounds.getCenter(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const targetSize = this.isBow ? 0.62 : this.isStaff ? 0.62 : this.isArrow ? 0.48 : this.isTool ? 0.44 : 0.30;
+      const targetSize = this.isGrimoire ? 0.24 : this.isBow ? 0.62 : this.isStaff ? 0.62 : this.isArrow ? 0.5 : this.isTool ? 0.84 : 0.2;
       const scale = targetSize / maxDim;
       // Tools, staves, and arrows pivot along their shaft/grip so swings and casts arc from the hand.
-      const pivotY = kindTag === 'staff' ? bounds.min.y + size.y * 0.36
-        : kindTag === 'arrow' ? bounds.min.y + size.y * 0.35
-          : kindTag === 'tool' ? bounds.min.y + size.y * 0.2
-            : centre.y;
-      geometry.translate(-centre.x, -pivotY, -centre.z);
+      const pivotY = this.isGrimoire ? centre.y
+        : kindTag === 'staff' ? bounds.min.y + size.y * 0.36
+          : kindTag === 'arrow' ? bounds.min.y + size.y * 0.3
+            : kindTag === 'tool' ? bounds.min.y + size.y * 0.1
+              : bounds.min.y; // an item sits on the fist
+      // a tool is held by its handle: centred on the lowest voxels, not the middle of its head
+      let px = centre.x, pz = centre.z;
+      if (kindTag === 'tool') {
+        const pos = geometry.getAttribute('position');
+        let hx = 0, hz = 0, n = 0;
+        for (let i = 0; i < pos.count; i++) {
+          if (pos.getY(i) > bounds.min.y + size.y * 0.12) continue;
+          hx += pos.getX(i); hz += pos.getZ(i); n++;
+        }
+        if (n) { px = hx / n; pz = hz / n; }
+      }
+      geometry.translate(-px, -pivotY, -pz);
       geometry.scale(scale, scale, scale);
       geometry.computeBoundingBox();
       this.staffTipCache.set(key, id === 'cinder_grimoire' ? geometry.boundingBox.max.y * 0.55 : geometry.boundingBox.max.y * 0.86);
@@ -442,22 +496,48 @@ export class FirstPersonItem {
     this.heldKey = key;
     this.mesh.geometry = this.cache.get(key);
     this.mesh.visible = true;
-    this.hand.visible = false;
+    this.hand.visible = this.isGrip || this.isGrimoire;
+    this.placeMesh();
     this.mesh.scale.setScalar(this.isBow ? 1.3 : 1);
     if (!this.isBow) this.nock.visible = false;
     this.staffAuraSpec = this.isStaff ? staffAuraSpec(id) : null;
     this.staffAuraGroup.visible = !!(this.isStaff && this.staffAuraSpec);
     if (this.staffAuraGroup.visible) {
       const aura = this.staffAuraSpec;
-      this.staffAuraGroup.position.set(0, this.staffTipCache.get(key) ?? 0.28, 0);
-      this.staffAuraGroup.scale.setScalar(aura.scale ?? 1);
+      // a grimoire's spell hovers over the open hand, a staff's at its tip
+      (this.isGrimoire ? this.grip : this.mesh).add(this.staffAuraGroup);
+      if (this.isGrimoire) this.staffAuraGroup.position.set(0, 0.2, 0);
+      else this.staffAuraGroup.position.set(0, this.staffTipCache.get(key) ?? 0.28, 0);
+      this.staffAuraGroup.scale.setScalar((aura.scale ?? 1) * (this.isGrimoire ? 2.6 : 1));
       this.staffAuraCore.material.color.setHex(aura.color);
       this.staffAuraHalo.material.color.setHex(aura.color);
       this.staffAuraRing.material.color.setHex(aura.accent);
+      this.staffAuraRing.visible = !this.isGrimoire; // an orb in the hand, no halo ring
+      setOrbSolid([this.staffAuraCore, this.staffAuraHalo, ...this.staffAuraMotes], this.isGrimoire);
       this.staffAuraVoid.visible = !!aura.voidCore;
-      this.staffAuraMotes.forEach((m, i) => m.material.color.setHex(i % 2 ? aura.accent : aura.color));
+      this.staffAuraMotes.forEach((m, i) => { m.material.color.setHex(i % 2 ? aura.accent : aura.color); m.scale.setScalar(1); });
     }
     if (this.swing <= 0) this.rest();
+  }
+
+  // One stroke of the sword arts: wind up, cut through fast, then settle back to the corner.
+  swordArt(t) {
+    const art = SWORD_ARTS[this.combo ?? 0] ?? SWORD_ARTS[0];
+    const rest = REST_TOOL;
+    const ease = (k) => k * k * (3 - 2 * k);
+    let a, b, k;
+    if (t < 0.18) { a = rest; b = art.wind; k = ease(t / 0.18); }
+    else if (t < 0.48) { a = art.wind; b = art.cut; k = 1 - Math.pow(1 - (t - 0.18) / 0.3, 2.2); }
+    else { a = art.cut; b = rest; k = ease((t - 0.48) / 0.52); }
+    const mix = (u, v) => u + (v - u) * k;
+    this.mesh.position.set(mix(a.pos[0], b.pos[0]), mix(a.pos[1], b.pos[1]), mix(a.pos[2], b.pos[2]));
+    this.mesh.rotation.set(mix(a.rot[0], b.rot[0]), mix(a.rot[1], b.rot[1]), mix(a.rot[2], b.rot[2]));
+  }
+
+  // A gripped tool rides in the fist; anything else hangs off the viewmodel group on its own.
+  placeMesh() {
+    const parent = this.isGrip ? this.grip : this.group;
+    if (this.mesh.parent !== parent) parent.add(this.mesh);
   }
 
   /**
@@ -476,6 +556,10 @@ export class FirstPersonItem {
   startSwing(kind = 'attack', duration = 0.28) {
     if (this.isBow || (!this.mesh.visible && !this.hand.visible)) return;
     this.swingKind = SWING_PROFILES[kind] ? kind : 'attack';
+    if (this.swingKind === 'attack') {
+      this.combo = this.clock - (this.lastAttack ?? -Infinity) < COMBO_WINDOW ? ((this.combo ?? -1) + 1) % SWORD_ARTS.length : 0;
+      this.lastAttack = this.clock;
+    }
     this.swingDuration = Math.max(0.12, (duration || 0.28) * 0.92);
     this.swing = 1;
   }
@@ -494,6 +578,7 @@ export class FirstPersonItem {
    * @returns {void}
    */
   update(dt) {
+    dt = Math.max(0, dt || 0); // a stalled frame clock can hand back a negative step
     this.clock += dt;
     const step = dt / (this.swingDuration || 0.28);
     this.swing = Math.max(0, this.swing - step);
@@ -508,7 +593,26 @@ export class FirstPersonItem {
       const strike = Math.sin(Math.pow(t, 0.72) * Math.PI);
       const wind = t < 0.22 ? Math.sin((t / 0.22) * Math.PI) : 0;
       const profile = SWING_PROFILES[this.swingKind] ?? SWING_PROFILES.attack;
-      if (this.mesh.visible) {
+      if (this.isTool && !this.isArrow && !this.isStaff && this.mesh.visible && this.swingKind === 'attack') {
+        this.swordArt(t);
+      } else if (this.isGrip) {
+        // the whole forearm swings the tool, and the wrist snaps it through at the strike
+        const cfg = this.isTool && !this.isArrow ? profile.tool : profile.hand;
+        this.hand.position.x += cfg.pos[0] * strike;
+        this.hand.position.y += cfg.pos[1] * strike + cfg.windY * wind;
+        this.hand.position.z += cfg.pos[2] * strike;
+        this.hand.rotation.x += cfg.rot[0] * strike - 0.5 * strike;
+        this.hand.rotation.y += cfg.rot[1] * strike * 0.5;
+        this.hand.rotation.z += cfg.rot[2] * strike * 0.45 + cfg.windZ * wind;
+        this.mesh.rotation.x += -0.55 * strike + 0.3 * wind;
+        this.mesh.rotation.z += cfg.rot[2] * 0.25 * strike;
+      } else if (this.isGrimoire) {
+        const cfg = profile.hand; // the casting hand thrusts the orb forward; the book stays afloat
+        this.hand.position.x += cfg.pos[0] * strike * 0.6;
+        this.hand.position.y += cfg.pos[1] * strike + cfg.windY * wind + 0.06 * strike;
+        this.hand.position.z += cfg.pos[2] * strike * 1.3;
+        this.hand.rotation.x += cfg.rot[0] * strike * 0.5;
+      } else if (this.mesh.visible) {
         const cfg = this.isStaff ? (profile.staff ?? profile.tool)
           : this.isArrow ? (profile.arrow ?? profile.item)
             : this.isTool ? profile.tool : profile.item;
@@ -528,6 +632,16 @@ export class FirstPersonItem {
         this.hand.rotation.z += cfg.rot[2] * strike + cfg.windZ * wind;
       }
     }
+    if (this.isGrimoire && this.mesh.visible) {
+      const t = this.clock;
+      this.mesh.position.y += Math.sin(t * 2.2) * 0.018;
+      this.mesh.rotation.y += Math.sin(t * 0.9) * 0.1;
+      this.mesh.rotation.x += Math.sin(t * 1.7) * 0.04;
+    }
+    this.equip = Math.max(0, this.equip - dt / EQUIP_TIME);
+    const e = this.equip * this.equip; // comes up fast and settles
+    this.group.position.set(this.groupRest[0], this.groupRest[1] - 0.42 * e, this.groupRest[2]);
+    this.group.rotation.set(-0.5 * e, 0, 0);
     if (this.staffAuraGroup.visible) {
       const t = this.clock;
       const pulse = 1 + Math.sin(t * 5.2) * 0.14;
@@ -543,6 +657,14 @@ export class FirstPersonItem {
         m.position.set(Math.cos(a) * r, Math.sin(t * 3.5 + i * 1.6) * 0.032, Math.sin(a) * r);
         m.rotation.y = a;
       });
+      if (this.isGrimoire && grimoireElement(this.heldKey?.split(':')[0]) === 'fire') {
+        // a fireball: flames lick up off the orb and shrink as they rise
+        this.staffAuraMotes.forEach((m, i) => {
+          const k = (t * 1.8 + i / this.staffAuraMotes.length) % 1, a = i * 2.4 + t;
+          m.position.set(Math.cos(a) * 0.035 * (1 - k), 0.025 + k * 0.13, Math.sin(a) * 0.035 * (1 - k));
+          m.scale.setScalar(1.5 * (1 - k) + 0.2);
+        });
+      }
     }
   }
 
