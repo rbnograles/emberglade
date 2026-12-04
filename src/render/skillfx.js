@@ -28,33 +28,53 @@ const AURAS = {
   quest_hearthfire_aura: 0xff9a3a, quest_arcane_overdrive: 0xb37aff, quest_vanguard_warcry: 0xff5a3a,
 };
 // Signature color palettes for high-tier melee and ranged weapons so every tier feels unmistakable.
+// style: what the blow adds, from the weapon's description (see SkillFx.weaponTouch); arc: the wide sweep
+// over the ground of a blade that cleaves; wave: a crescent thrown on past the blow; dark: a shadow behind the cut.
 const MELEE_FX_THEMES = {
-  cataclysm_greatsword: { primary: 0xff4a1a, accent: 0xffd24a, double: true, quake: true, scale: 1.45 },
-  titan_crusher: { primary: 0xffa033, accent: 0xfff0a8, double: true, quake: true, scale: 1.5 },
-  titan_eclipse_edge: { primary: 0xff2e63, accent: 0xb83aff, double: true, quake: true, scale: 1.45 },
-  ex_blade: { primary: 0xf6c8ff, accent: 0xffd24a, double: true, scale: 1.4 },
-  abyss_reaper: { primary: 0x9b4dff, accent: 0x26083b, double: true, scale: 1.35 },
-  dawnbreaker_blade: { primary: 0xffc83a, accent: 0xff6a1a, double: true, scale: 1.35 },
-  sss_greatsword: { primary: 0xd92b4b, accent: 0x8a3aff, double: true, scale: 1.3 },
-  forgemaster_maul: { primary: 0xff8a2a, accent: 0xffe08a, quake: true, scale: 1.28 },
-  obsidian_cleaver: { primary: 0xa855f7, accent: 0xff5a3a, scale: 1.22 },
-  sealbreaker_lance: { primary: 0xffe08a, accent: 0x7fe9f5, scale: 1.25 },
-  ss_glaive: { primary: 0x62d8ff, accent: 0xffffff, scale: 1.2 },
-  vanguard_banner_spear: { primary: 0xf2c94c, accent: 0xff6a4a, scale: 1.18 },
-  beastbane_cleaver: { primary: 0xff6a3a, accent: 0xffe08a, scale: 1.15 },
-  sunforged_claymore: { primary: 0xffd24a, accent: 0xfff6c8, scale: 1.15 },
-  volcanic_greataxe: { primary: 0xff5a1a, accent: 0xffb347, scale: 1.18 },
-  gilded_executioner: { primary: 0xf2c94c, accent: 0xff9a3a, scale: 1.15 },
-  s_halberd: { primary: 0x7fe9f5, accent: 0xf2c94c, scale: 1.15 },
-  tidal_trident: { primary: 0x38bdf8, accent: 0xc8f6ff, scale: 1.12 },
-  frostbite_halberd: { primary: 0x9fe0ff, accent: 0xffffff, scale: 1.12 },
-  harvest_scythe: { primary: 0x8be06a, accent: 0xffe08a, scale: 1.12 },
-  starmetal_sword: { primary: 0xa87dff, accent: 0xe6d8ff, scale: 1.08 },
-  a_runeblade: { primary: 0x7dd3fc, accent: 0xc084fc, scale: 1.08 },
-  diamond_sword: { primary: 0x7fe9f5, accent: 0xffffff, scale: 1.02 },
-  silver_reaver: { primary: 0xe2e8f0, accent: 0x93c5fd, scale: 1.02 },
-  hesper_emberblade: { primary: 0xff8a2a, accent: 0xffd24a, scale: 1.0 },
-  ember_pike: { primary: 0xff6a1a, accent: 0xffc040, scale: 1.0 },
+  cataclysm_greatsword: { primary: 0xff4a1a, accent: 0xffd24a, double: true, quake: true, scale: 1.45, style: 'ember', arc: true, wave: true },
+  titan_crusher: { primary: 0xffa033, accent: 0xfff0a8, double: true, quake: true, scale: 1.5, style: 'gold', arc: true },
+  titan_eclipse_edge: { primary: 0xff2e63, accent: 0xb83aff, double: true, quake: true, scale: 1.45, style: 'eclipse', arc: true, wave: true, dark: 0x0a0410 },
+  ex_blade: { primary: 0xf6c8ff, accent: 0xffd24a, double: true, scale: 1.4, style: 'sovereign', arc: true, wave: true },
+  abyss_reaper: { primary: 0x9b4dff, accent: 0x26083b, double: true, scale: 1.35, style: 'abyss', arc: true, dark: 0x0a0410 },
+  dawnbreaker_blade: { primary: 0xffc83a, accent: 0xff6a1a, double: true, scale: 1.35, style: 'gold', arc: true, wave: true, core: 0xfff6d0 },
+  sss_greatsword: { primary: 0xd92b4b, accent: 0x8a3aff, double: true, scale: 1.3, style: 'abyss', arc: true, dark: 0x12030a },
+  forgemaster_maul: { primary: 0xff8a2a, accent: 0xffe08a, quake: true, scale: 1.28, style: 'ember' },
+  obsidian_cleaver: { primary: 0xa855f7, accent: 0xff5a3a, scale: 1.22, style: 'abyss', arc: true, dark: 0x0a0410 },
+  sealbreaker_lance: { primary: 0xffe08a, accent: 0x7fe9f5, scale: 1.25, style: 'rune' },
+  ss_glaive: { primary: 0x62d8ff, accent: 0xffffff, scale: 1.2, style: 'storm' },
+  vanguard_banner_spear: { primary: 0xf2c94c, accent: 0xff6a4a, scale: 1.18, style: 'gold' },
+  beastbane_cleaver: { primary: 0xff6a3a, accent: 0xffe08a, scale: 1.15, style: 'beast', arc: true },
+  sunforged_claymore: { primary: 0xffd24a, accent: 0xfff6c8, scale: 1.15, style: 'gold', arc: true, core: 0xfff6d0 },
+  volcanic_greataxe: { primary: 0xff5a1a, accent: 0xffb347, scale: 1.18, style: 'ember', arc: true },
+  gilded_executioner: { primary: 0xf2c94c, accent: 0xff9a3a, scale: 1.15, style: 'gold', arc: true },
+  s_halberd: { primary: 0x7fe9f5, accent: 0xf2c94c, scale: 1.15, style: 'silver' },
+  tidal_trident: { primary: 0x38bdf8, accent: 0xc8f6ff, scale: 1.12, style: 'tide' },
+  frostbite_halberd: { primary: 0x9fe0ff, accent: 0xffffff, scale: 1.12, style: 'frost' },
+  harvest_scythe: { primary: 0x8be06a, accent: 0xffe08a, scale: 1.12, style: 'nature', arc: true },
+  starmetal_sword: { primary: 0xa87dff, accent: 0xe6d8ff, scale: 1.08, style: 'rune', arc: true },
+  a_runeblade: { primary: 0x7dd3fc, accent: 0xc084fc, scale: 1.08, style: 'rune', arc: true },
+  diamond_sword: { primary: 0x7fe9f5, accent: 0xffffff, scale: 1.02, style: 'silver' },
+  silver_reaver: { primary: 0xe2e8f0, accent: 0x93c5fd, scale: 1.02, style: 'silver', arc: true },
+  hesper_emberblade: { primary: 0xff8a2a, accent: 0xffd24a, scale: 1.0, style: 'ember', arc: true },
+  ember_pike: { primary: 0xff6a1a, accent: 0xffc040, scale: 1.0, style: 'ember' },
+  b_greatsword: { primary: 0xdfe6ee, accent: 0x93c5fd, scale: 1.0, style: 'silver', arc: true },
+  silver_rapier: { primary: 0xe8eef6, accent: 0xbcd4ff, scale: 0.9, style: 'silver' },
+  silver_sword: { primary: 0xe8eef6, accent: 0xbcd4ff, scale: 0.9, style: 'silver' },
+  gold_sword: { primary: 0xffd24a, accent: 0xfff6c8, scale: 0.9, style: 'gold' },
+  venomfang_kris: { primary: 0x7bd94a, accent: 0xc8f08a, scale: 0.9, style: 'venom' },
+  delver_fang: { primary: 0xc9b89a, accent: 0xffe08a, scale: 0.9, style: 'beast' },
+  iron_battleaxe: { primary: 0xcfd6de, accent: 0xffe08a, scale: 0.95, arc: true },
+  iron_sword: { primary: 0xcfd6de, accent: 0xffffff, scale: 0.85 },
+  copper_sword: { primary: 0xe0a070, accent: 0xffd0a0, scale: 0.8 },
+  stone_sword: { primary: 0xb8b4ac, accent: 0xe6e2da, scale: 0.75 },
+  flint_dagger: { primary: 0xb8b4ac, accent: 0xe6e2da, scale: 0.75 },
+};
+// the tilt and sweep of each swing in a run of them: down from the right, back across, up from the left, flat
+const SLASH_COMBO = [[0.5, 1.5], [Math.PI - 0.5, -1.5], [-0.35, 1.3], [Math.PI * 0.5 - 0.2, 1.7]];
+// the sky dive's colours: cold light with a violet edge, or fire for one who walks in it
+const DIVE_LOOKS = {
+  sky: { edge: 0x9fdcff, core: 0xffffff, accent: 0xb48cff, bolt: 0x8fd8ff, boltCore: 0xffffff, dust: 0xb8a890 },
+  fire: { edge: 0xff9234, core: 0xfff1c8, accent: 0xffd24a, bolt: 0xff7a1a, boltCore: 0xffe8b0, dust: 0x6a4a3a },
 };
 const BOW_FX_THEMES = {
   starfall_bow: { color: 0xfff0a0, accent: 0xff9ae8, radius: 2.2 },
@@ -79,6 +99,8 @@ const colourOf = (look, id) => LOOKS[look] ?? LOOKS[id] ?? (NODE[id] ? Number('0
 
 const ringGeometry = new THREE.RingGeometry(0.86, 1, 48);
 ringGeometry.rotateX(-Math.PI / 2);
+const thinRingGeometry = new THREE.RingGeometry(0.95, 1, 64); // a fine line of a ring: the sky dive's tunnel
+thinRingGeometry.rotateX(-Math.PI / 2);
 const wideRingGeometry = new THREE.RingGeometry(0.42, 1, 48);
 wideRingGeometry.rotateX(-Math.PI / 2);
 const outerRingGeometry = new THREE.RingGeometry(0.72, 1.0, 48);
@@ -1071,9 +1093,8 @@ export class SkillFx {
     const theme = MELEE_FX_THEMES[d.weaponId] ?? (
       d.power >= 12 ? { primary: 0xe2e8f0, accent: 0xffe08a, scale: 0.98 }
         : d.cleave || d.stun ? { primary: 0xf0e6d2, accent: 0xffc94a, scale: 0.88 }
-          : null
+          : { primary: 0xd8dde4, accent: 0xffffff, scale: 0.8 }
     );
-    if (!theme) return;
     const p = this.game.player;
     const yaw = Math.atan2(d.dx, d.dz);
     const y = d.y ?? (this.y(d.x, d.z) + 1.0);
@@ -1087,6 +1108,7 @@ export class SkillFx {
       s.burst(d.x, gy + 0.5, d.z, theme.primary, 18, 4.4 * scale);
       s.burst(d.x, gy + 0.7, d.z, theme.accent, 10, 3.2 * scale);
       if (theme.quake) this.game.emit('tremor', { intensity: 0.3, x: d.x, z: d.z, source: 'skill' });
+      this.weaponTouch(theme.style, d, theme, y, scale);
       return;
     }
 
@@ -1100,6 +1122,7 @@ export class SkillFx {
       beam.scale.set(len, 1, 0.32 * scale);
       this.ring(d.x, d.z, 1.5 * scale, theme.accent, 0.3, y - 0.5);
       s.burst(d.x, y, d.z, theme.primary, 14, 3.8 * scale);
+      this.weaponTouch(theme.style, d, theme, y, scale);
       this.play(0.24, (age) => {
         const k = Math.min(1, age / 0.24);
         mat.opacity = 0.92 * (1 - k);
@@ -1108,7 +1131,25 @@ export class SkillFx {
       return;
     }
 
-    // Swords, Greatswords, Axes & Cleavers: sweeping glowing 3D crescent blade-slash arc!
+    // Swords, greatswords, axes and daggers: the blade's own cut in the air between hero and foe, tilted a
+    // new way each swing, then what the weapon's description says it does (see weaponTouch)
+    this.swingCount = (this.swingCount ?? 0) + 1;
+    const [tilt, sweep] = SLASH_COMBO[this.swingCount % SLASH_COMBO.length];
+    const hx = d.x - d.dx * 0.55, hz = d.z - d.dz * 0.55, slash = (cls === 'dagger' ? 0.95 : 1.3) * scale;
+    if (theme.style === 'beast') {
+      for (let i = -1; i <= 1; i++) this.cut(hx - d.dz * i * 0.32, y + i * 0.12, hz + d.dx * i * 0.32, { yaw, tilt, sweep, size: slash * 0.8, edge: theme.primary, core: 0xffffff, life: 0.2, delay: (i + 1) * 0.03, through: true });
+    } else {
+      if (theme.dark != null) this.cut(hx, y, hz, { yaw, tilt, sweep, size: slash * 1.12, edge: theme.dark, core: theme.dark, life: 0.3, through: true });
+      this.cut(hx, y, hz, { yaw, tilt, sweep, size: slash, edge: theme.primary, core: theme.core ?? 0xffffff, life: 0.22, through: true });
+      if (theme.double) this.cut(hx, y + 0.1, hz, { yaw, tilt: tilt + Math.PI * 0.55, sweep: -sweep, size: slash * 0.85, edge: theme.accent, core: 0xffffff, life: 0.22, delay: 0.07, through: true });
+    }
+    this.weaponTouch(theme.style, d, theme, y, scale);
+    if (theme.wave) this.bladeWave(d, theme, y, scale);
+    if (!theme.arc) {
+      s.burst(d.x, y, d.z, theme.primary, 6, 2.6 * scale);
+      return;
+    }
+    // a blade that cleaves also sweeps a wide arc over the ground
     const matA = glow(theme.primary, 0.92);
     const arcA = this.mesh(slashArcGeometry, matA);
     const startYaw = yaw - 0.65;
@@ -1143,6 +1184,111 @@ export class SkillFx {
         matB.opacity = 0.82 * (1 - k);
       }
     }, () => this.drop(meshes, mats));
+  }
+
+  /**
+   * What a weapon adds to its blow, from its description: embers off a watchfire blade, rime off an
+   * icy one, a glint off gold or silver, venom, a splash, a crackle of storm, a rune, a wisp of the
+   * abyss, an eclipse. Small, at the point struck, so a fast run of swings stays readable.
+   *
+   * @param {string|undefined} style - The theme's style (see MELEE_FX_THEMES).
+   * @param {Object} d - The `weaponfx` event.
+   * @param {Object} theme - The weapon's colours.
+   * @param {number} y - Height of the blow.
+   * @param {number} k - The theme's scale.
+   */
+  weaponTouch(style, d, theme, y, k) {
+    const s = this.sparks, x = d.x, z = d.z, gy = this.y(x, z), big = k >= 1.25;
+    switch (style) {
+      case 'ember':
+        this.sprite('flame', x, y + 0.1, z, { hex: theme.primary, size: 1.1 * k, grow: 1.5, life: 0.34, rise: 1.6, turn: (Math.random() - 0.5) * 0.6, order: 9 });
+        s.rise(x, y - 0.4, z, theme.accent, big ? 9 : 5, 0.5 * k, 1.8);
+        if (big) {
+          this.sprite('explosion', x, y, z, { size: 1.6 * k, grow: 1.3, life: 0.32, opacity: 0.9, order: 8 });
+          this.groundFlash(x, gy, z, 1.5 * k, theme.primary, 0.3);
+        }
+        break;
+      case 'frost':
+        this.frostPuff(x, z, 0.9 * k);
+        for (let i = 0; i < 3; i++) this.sprite('sparkle', x + (Math.random() - 0.5) * 1.2, y + (Math.random() - 0.3) * 1.1, z + (Math.random() - 0.5) * 1.2, { hex: i ? theme.primary : 0xffffff, size: 0.55 + Math.random() * 0.4, life: 0.4, spin: 2, add: !i, order: 10, delay: i * 0.05 });
+        this.sprite('halo_ring', x, gy + 0.14, z, { face: 'ground', hex: theme.primary, size: 1, grow: 2.6 * k, life: 0.4, opacity: 0.7, order: 5 });
+        break;
+      case 'gold':
+        this.sprite('sparkle', x, y + 0.25, z, { hex: theme.accent, size: 1.1 * k, life: 0.3, spin: 3, order: 10 });
+        if (big && !this.reduceFlash) this.starFlare(x, y + 0.3, z, theme.primary, 0.42 * k, 0.4);
+        for (let i = 0; i < (big ? 3 : 1); i++) this.sprite('streak', x + (Math.random() - 0.5) * 0.9, y + 0.2, z + (Math.random() - 0.5) * 0.9, { hex: theme.primary, size: 1.3 * k, life: 0.3, opacity: 0.7, rise: 4, order: 8 });
+        break;
+      case 'silver':
+        this.sprite('sparkle', x, y + 0.2, z, { hex: 0xffffff, size: 0.9 * k, life: 0.26, spin: 4, add: true, order: 10 });
+        break;
+      case 'venom':
+        this.sprite('puff', x, y, z, { hex: theme.primary, size: 0.8, grow: 1.7, life: 0.5, opacity: 0.6, rise: 0.5, order: 7 });
+        for (let i = 0; i < 6; i++) s.one('square', x + (Math.random() - 0.5) * 0.5, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.5, i % 2 ? theme.primary : theme.accent, { vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 2, life: 0.6, size: 0.1, gravity: 10 });
+        break;
+      case 'tide':
+        this.sprite('ring', x, gy + 0.14, z, { face: 'ground', hex: theme.primary, size: 0.6, grow: 3.4 * k, life: 0.4, opacity: 0.85, order: 5 });
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          s.one('square', x + Math.cos(a) * 0.3, y - 0.3, z + Math.sin(a) * 0.3, i % 2 ? theme.primary : theme.accent, { vx: Math.cos(a) * 1.8, vy: 3 + Math.random() * 1.5, vz: Math.sin(a) * 1.8, life: 0.6, size: 0.13, gravity: 11 });
+        }
+        break;
+      case 'storm': {
+        const p = this.game.player, from = new THREE.Vector3(p.x + d.dx * 0.7, y + 0.2, p.z + d.dz * 0.7), to = new THREE.Vector3(x, y, z);
+        this.zap(from, to, theme.primary, 0xffffff, { thick: 0.12, life: 0.14, segs: 5 });
+        const a = Math.random() * Math.PI * 2;
+        this.zap(to, new THREE.Vector3(x + Math.cos(a) * 1.6, gy + 0.2, z + Math.sin(a) * 1.6), theme.primary, 0xffffff, { thick: 0.08, life: 0.12, segs: 4 });
+        this.sprite('spark', x, y, z, { hex: theme.primary, size: 1.5 * k, life: 0.18, opacity: 1, turn: Math.random() * 6, order: 9 });
+        break;
+      }
+      case 'rune':
+        this.sprite('dial', x, y + 0.1, z, { hex: theme.primary, size: 1.5 * k, grow: 1.25, life: 0.36, opacity: 0.8, spin: 2.5, order: 9 });
+        this.sprite('glyphs', x, y + 0.1, z, { hex: theme.accent, size: 1.5 * k, grow: 1.25, life: 0.36, opacity: 0.7, spin: -4, order: 10 });
+        break;
+      case 'abyss':
+        this.sprite('darksmoke', x, y, z, { size: 1.5 * k, grow: 1.3, life: 0.5, opacity: 0.7, rise: 0.6, order: 7 });
+        this.closingRing(x, gy, z, 1.7 * k, theme.primary, 0.3);
+        break;
+      case 'eclipse':
+        // a black sun with a burning rim, hung on the point struck for a blink
+        this.sprite('glow', x, y + 0.2, z, { hex: 0x05020a, size: 1.1 * k, grow: 1.15, life: 0.34, opacity: 0.95, fade: 2, order: 10 });
+        this.sprite('ring', x, y + 0.2, z, { hex: theme.primary, size: 1.25 * k, grow: 1.5, life: 0.34, opacity: 0.95, order: 11 });
+        this.sprite('halo_ring', x, y + 0.2, z, { hex: theme.accent, size: 1.6 * k, grow: 1.9, life: 0.4, opacity: 0.6, order: 9 });
+        break;
+      case 'sovereign':
+        for (let i = -1; i <= 1; i++) this.sprite('sparkle', x - d.dz * i * 0.6, y + 1.0 - Math.abs(i) * 0.22, z + d.dx * i * 0.6, { hex: i ? theme.accent : theme.primary, size: (i ? 0.6 : 0.9) * k, life: 0.42, rise: 0.8, spin: 2, order: 10, delay: Math.abs(i) * 0.05 });
+        break;
+      case 'nature':
+        s.rise(x, y - 0.5, z, theme.primary, 7, 0.6, 1.6);
+        break;
+      default:
+    }
+  }
+
+  // A blade wave: a crescent of the weapon's light thrown on from the blow, low over the ground, widening
+  // as it goes and thinning out. For the weapons whose descriptions promise waves or arcs.
+  bladeWave(d, theme, y, k) {
+    const edgeMat = glow(theme.primary, 0.85), coreMat = additive(theme.core ?? 0xffffff, 0.8), group = new THREE.Group();
+    const outer = new THREE.Mesh(slashArcGeometry, edgeMat), inner = new THREE.Mesh(slashArcGeometry, coreMat);
+    inner.scale.setScalar(0.9);
+    inner.position.y = 0.02;
+    outer.renderOrder = 10;
+    inner.renderOrder = 11;
+    group.add(outer, inner);
+    // the arc's middle points along +X of its geometry; turn that to the way of the blow
+    group.rotation.y = Math.atan2(-d.dz, d.dx);
+    this.scene.add(group);
+    const reach = 3.2 + 1.6 * k, life = 0.34;
+    this.play(life, (age) => {
+      const t = age / life, e = 1 - (1 - t) ** 2, at = e * reach;
+      group.position.set(d.x + d.dx * at - d.dx * 1.2, y - 0.25, d.z + d.dz * at - d.dz * 1.2);
+      group.scale.setScalar((1.6 + 1.5 * e) * k);
+      edgeMat.opacity = 0.85 * (1 - t) ** 1.2;
+      coreMat.opacity = 0.8 * (1 - t) ** 2;
+    }, () => {
+      this.scene.remove(group);
+      edgeMat.dispose();
+      coreMat.dispose();
+    });
   }
 
   /**
@@ -2020,6 +2166,132 @@ export class SkillFx {
     layer.scale.setScalar(2);
     layer.renderOrder = 5;
     return layer;
+  }
+
+  // ---- the sky dive (a double tap of Space in flight: Game.soarDropping) ----
+
+  // The dive begins: a flash and a star where the flyer turns over, a ring thrown out across the sky,
+  // lightning down through them to the ground, and a seal of runes lit on the ground they will strike.
+  diveStart(d) {
+    if (this.dive) this.diveEnd();
+    const L = d.fire ? DIVE_LOOKS.fire : DIVE_LOOKS.sky, calm = this.reduceFlash;
+    const seal = this.runeCircle(L);
+    seal.group.position.set(d.x, (d.floor ?? this.y(d.x, d.z)) + 0.16, d.z);
+    this.scene.add(seal.group);
+    this.dive = { L, t: 0, ringT: 0, n: 0, seal };
+    this.flash(d.x, d.y + 1, d.z, L.edge, calm ? 1.4 : 2.4, 0.3);
+    if (!calm) this.starFlare(d.x, d.y + 1, d.z, L.accent, 1.3, 0.5);
+    this.ring(d.x, d.z, 5, L.core, 0.4, d.y + 0.6);
+    this.ring(d.x, d.z, 7.5, L.edge, 0.55, d.y + 0.6);
+    const at = new THREE.Vector3(d.x, d.y + 1, d.z);
+    for (let i = 0, n = calm ? 1 : 2; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.zap(new THREE.Vector3(d.x + Math.cos(a) * 9, d.y + 24, d.z + Math.sin(a) * 9), at, L.bolt, L.boltCore, { thick: 0.3, spread: 3, life: 0.28, segs: 9 });
+    }
+    if (Number.isFinite(d.floor)) this.zap(at, new THREE.Vector3(d.x, d.floor, d.z), L.bolt, L.boltCore, { thick: 0.16, spread: 2.2, life: 0.22, segs: 9 });
+  }
+
+  // While the dive lasts: rings left in the air under the flyer, who falls through them like a tunnel,
+  // streaks of light rushing up past, a crackle of lightning off the body, and the seal on the ground
+  // below growing and brightening as they near it.
+  updateDive(dt) {
+    const g = this.game, p = g.player;
+    if (!g.soarDropping) {
+      if (this.dive) this.diveEnd();
+      return;
+    }
+    if (!this.dive) this.diveStart({ x: p.x, y: p.y, z: p.z, fire: g.hasEffect?.('fireWalk') });
+    const D = this.dive, L = D.L, floor = this.y(p.x, p.z), near = 1 - Math.min(1, Math.max(0, p.y - floor) / 36);
+    D.t += dt;
+    D.seal.group.position.set(p.x, floor + 0.16, p.z);
+    D.seal.group.scale.setScalar(2.4 + 2.6 * near);
+    D.seal.group.rotation.y += dt * 0.9;
+    D.seal.inner.rotation.y -= dt * 2.6;
+    D.seal.mats[0].opacity = 0.3 + 0.55 * near;
+    D.seal.mats[1].opacity = 0.25 + 0.5 * near;
+    D.ringT -= dt;
+    while (D.ringT <= 0) {
+      D.ringT += 0.075;
+      // two fine rings at a time, one inside the other, white within the skill's colour
+      const below = p.y - 5 - Math.random() * 2, wide = D.n++ % 2 ? 1.25 : 1;
+      for (const [r, hex, life] of [[2.2 * wide, L.core, 0.34], [3.5 * wide, L.edge, 0.4], [5 * wide, L.accent, 0.46]]) {
+        this.ring(p.x, p.z, r, hex, life, below);
+        const m = this.rings[this.rings.length - 1].mesh;
+        m.geometry = thinRingGeometry;
+        m.renderOrder = 9;
+      }
+    }
+    for (let i = Math.random() < dt * 60 ? 2 : 0; i > 0; i--) {
+      const a = Math.random() * Math.PI * 2, r = 1.3 + Math.random() * 3.2;
+      this.sprite('streak', p.x + Math.cos(a) * r, p.y - 3 + Math.random() * 5, p.z + Math.sin(a) * r, { hex: i % 2 ? L.core : L.edge, size: 2.2 + Math.random() * 2.4, life: 0.2, opacity: 0.75, rise: 22, fade: 1, add: i % 2 === 1, order: 8 });
+    }
+    if (!this.reduceFlash && Math.random() < dt * 9) {
+      const a = Math.random() * Math.PI * 2, r = 1.5 + Math.random() * 2.5;
+      this.zap(new THREE.Vector3(p.x, p.y + 1, p.z), new THREE.Vector3(p.x + Math.cos(a) * r, p.y + 2.5 + Math.random() * 3, p.z + Math.sin(a) * r), L.bolt, L.boltCore, { thick: 0.09, life: 0.12, segs: 5 });
+    }
+  }
+
+  // The dive is over (landed, or flight ended some other way): the seal goes with it.
+  diveEnd() {
+    const seal = this.dive?.seal;
+    this.dive = null;
+    if (!seal) return;
+    this.scene.remove(seal.group);
+    for (const m of seal.mats) m.dispose();
+  }
+
+  // The dive lands: a white flash and a four-point star, a column of light back up the way they came,
+  // the seal flaring wide on the ground and turning as it fades, a dome of force swelling out, a
+  // shockwave and dust, lightning crawling out over the ground, and blocks of light thrown up.
+  diveImpact(d) {
+    const L = d.fire ? DIVE_LOOKS.fire : DIVE_LOOKS.sky, calm = this.reduceFlash, s = this.sparks;
+    const x = d.x, z = d.z, y = d.y ?? this.y(x, z), R = d.radius ?? 3.4;
+    this.flash(x, y + 0.9, z, L.core, calm ? R * 0.5 : R * 0.95, 0.32);
+    if (!calm) this.starFlare(x, y + 1.3, z, L.accent, R * 0.42, 0.65);
+    this.groundFlash(x, y, z, R * 1.3, L.core, 0.3);
+    this.beam(x, y, z, 0.85, 30, L.edge, 0.6, L.core, 0.5);
+    this.shockRing(x, y, z, R * 1.9, L.edge, { dust: d.wet ? 0xb8f4ff : L.dust });
+    this.shockwall(x, y, z, R * 1.5, L.accent, 0.45, 1.2);
+    this.ring(x, z, R * 1.2, L.core, 0.4, y);
+    this.ring(x, z, R * 2.1, L.edge, 0.6, y);
+    // the seal, struck: wide at once, turning, gone in a second
+    const seal = this.runeCircle(L);
+    seal.group.position.set(x, y + 0.18, z);
+    this.scene.add(seal.group);
+    // the dome of force
+    const domeMat = glow(L.accent, 0.3), rimMat = glow(L.core, 0.5);
+    const dome = this.mesh(domeGeometry, domeMat), rim = this.mesh(ringGeometry, rimMat);
+    dome.position.set(x, y, z);
+    rim.position.set(x, y + 0.2, z);
+    dome.renderOrder = 6;
+    this.play(0.95, (age, dt) => {
+      const k = age / 0.95, e = 1 - (1 - Math.min(1, age / 0.5)) ** 3;
+      seal.group.scale.setScalar(R * (1.1 + 0.5 * e));
+      seal.group.rotation.y += dt * 1.4;
+      seal.inner.rotation.y -= dt * 4;
+      seal.mats[0].opacity = 0.9 * (1 - k) ** 1.5;
+      seal.mats[1].opacity = 0.8 * (1 - k) ** 1.5;
+      dome.scale.set(R * 1.45 * e, R * 1.1 * e, R * 1.45 * e);
+      rim.scale.setScalar(R * 1.45 * e);
+      domeMat.opacity = 0.3 * (1 - Math.min(1, age / 0.6)) ** 1.3;
+      rimMat.opacity = 0.5 * (1 - Math.min(1, age / 0.6));
+    }, () => {
+      this.scene.remove(seal.group);
+      this.drop([dome, rim], [domeMat, rimMat, ...seal.mats]);
+    });
+    const from = new THREE.Vector3(x, y + 0.35, z);
+    for (let i = 0, n = calm ? 3 : 7; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.5, r = R * (1.2 + Math.random() * 0.8), ex = x + Math.cos(a) * r, ez = z + Math.sin(a) * r;
+      this.zap(from, new THREE.Vector3(ex, this.y(ex, ez) + 0.25, ez), i % 2 ? L.bolt : L.accent, L.boltCore, { thick: 0.13, spread: 0.9, life: 0.2 + Math.random() * 0.15, segs: 6 });
+    }
+    s.burst(x, y + 0.4, z, L.core, 30, R * 1.7);
+    s.burst(x, y + 0.6, z, L.accent, 16, R * 1.3);
+    s.rise(x, y + 0.2, z, L.edge, 12, R * 0.8, 3.2);
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random() * Math.PI * 2, r = R * (0.4 + Math.random() * 0.9);
+      this.sprite('sparkle', x + Math.cos(a) * r, y + 0.8 + Math.random() * 2.2, z + Math.sin(a) * r, { hex: i % 2 ? L.core : L.accent, size: 0.7 + Math.random() * 0.7, life: 0.5 + Math.random() * 0.3, rise: 1.2, spin: 2, add: i % 2 === 1, order: 12, delay: Math.random() * 0.2 });
+    }
+    if (!d.wet) this.rubble(x, y, z, 4, 5);
   }
 
   // ---- each skill's own look, from what its description says it does ----
@@ -3455,8 +3727,11 @@ export class SkillFx {
         }
       }
       return;
+    } else if (type === 'soardive') {
+      return void this.diveStart(d);
     } else if (type === 'soarimpact') {
-      // Soaring takeoff boost or sky-dive slam: twin expanding shockwave rings, earth/fire sparks, and swirling dust.
+      if (d.dive) return void this.diveImpact(d);
+      // Soaring takeoff boost or a plain hard landing: twin expanding shockwave rings, earth/fire sparks, and swirling dust.
       const y = d.y ?? this.y(d.x, d.z);
       const hex = d.wet ? 0x52e3ff : d.fire ? 0xff9234 : 0xffe08a;
       const outerHex = d.wet ? 0xb8f4ff : d.fire ? 0xffd24a : 0x8f6e52;
@@ -3518,6 +3793,7 @@ export class SkillFx {
     this.sparks.update(dt);
     this.updateBladeCharge(dt, clock);
     this.updateArts(dt, clock);
+    this.updateDive(dt);
     for (const f of [...this.fx]) {
       if (!this.fx.includes(f)) continue; // ended early this frame, to make room for one an ending effect began
       f.age += dt;

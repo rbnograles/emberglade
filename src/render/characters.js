@@ -1184,6 +1184,7 @@ export class PlayerModel {
     this.enchantColor = null;
     this.sonicBoosting = false;
     this.soarDropping = false;
+    this.soarDive = false; // head-first through a sky dive, until the ground is near (then the drop stance)
     this.soarLaunching = false;
     this.gracefulDescending = false;
     this.effectTime = 0;
@@ -2433,7 +2434,7 @@ export class PlayerModel {
     const surfacePitch = moving ? 1.15 : 0.86, treadPitch = moving ? 0.2 : 0;
     const wadePitch = surfacePitch + (treadPitch - surfacePitch) * this.submergedBlend;
     const swimTargetPitch = wadePitch + (1.42 - wadePitch) * this.surfBlend;
-    const flyTargetPitch = descending ? 0.2 : graceful ? 0.14 : this.sonicBoosting ? 1.32 : moving ? 1.14 : 0.42;
+    const flyTargetPitch = this.soarDive ? 2.45 : descending ? 0.2 : graceful ? 0.14 : this.sonicBoosting ? 1.32 : moving ? 1.14 : 0.42;
     const swimPitch = swimTargetPitch * this.swimBlend;
     const flyPitch = flyTargetPitch * this.flyBlend;
     const glidePitch = 0.28 * this.glideBlend;
