@@ -232,7 +232,7 @@ export class Disasters {
   // The warning, given when the creature is chosen and again each morning until its night.
   announce() {
     const g = this.game, c = this.coming, p = g.player;
-    g.herald(`The field round the ${c.name}'s territory (${Disasters.where(g, p.x, p.z, c.from.x, c.from.z)} of you) is weakening! It will break loose ${Disasters.when(c.day - g.day)} and march on ${c.placeName} for ${raidDays(c.kind)} days`);
+    g.herald(`The Low Ember is coming. The hearthward round the ${c.name}'s territory (${Disasters.where(g, p.x, p.z, c.from.x, c.from.z)} of you) is weakening! It will break loose ${Disasters.when(c.day - g.day)} and march on ${c.placeName} for ${raidDays(c.kind)} days`);
   }
 
   static when(days) { return days <= 0 ? 'tonight' : days === 1 ? 'tomorrow night' : `in ${days} days`; }

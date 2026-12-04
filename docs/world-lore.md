@@ -462,7 +462,7 @@ The game gives no dates, years or named ages (none in `src/`). The past is told 
 1. **The failing seals and the dusk.**
    - The seals weaken and the dusk comes earlier (`src/game/story.js:36,63`).
    - Restored keeper hearths push it back *(decided, Q2)*.
-   - Once a month "the field that holds" the great creatures weakens, and one breaks loose at dusk to march on a castle (`src/ui/lore-notes.js:15`). What that field is: backbone to write (Q2).
+   - Every fifteen days the hearthward that holds the great creatures weakens, and one breaks loose at dusk to march on a castle (`src/ui/lore-notes.js:15`). That field is the hearthward, and the night it weakens is the Low Ember, when the sleeping Titan's breath dims every hearth (see [the three gaps](#the-three-gaps-written-2026-12-04-drafted-by-claude-at-the-users-ask)).
 2. **The race for the seals: Hesper's Watch against the Unbound.**
    - The player takes the seals for Hesper. The Unbound want them broken (`src/game/story.js:63-65`).
    - The twelve World Chronicles arcs fight this, one country at a time (`src/game/world-story.js:50-61`).
@@ -525,15 +525,15 @@ Each core mechanic gets one sentence on how it plays and one on what it means in
 | Seals | Take all twelve and Hesper is ready to tell where the Titan sleeps (that scene is not built) | The seals hold the Titan's parts | ALIGNED |
 | Keeper hearths | Restore one to learn a carving | Hearths steady the land against the Titan | ALIGNED |
 | Death | "You fainted and woke at …" (`game.js:7945`) | Fainting, not dying, so the world needs no resurrection | ALIGNED |
-| Great creatures come back | A slain one returns after 5, 10 or 20 days (`lore-notes.js:14`) | Nothing in the world says why | No canon link yet (Q1) |
-| Disasters | Once a month one breaks loose (`lore-notes.js:15`) | "the field that holds them weakens" | No canon link yet (Q2) |
+| Great creatures come back | A slain one returns after 5, 10 or 20 days (`lore-notes.js:14`) | The ember stays in the ground of its territory and fills the shape again ([the ember in the ground](#the-ember-in-the-ground-why-a-slain-great-creature-comes-back)) | ALIGNED; the Sundered returning after the binding is INTENTIONAL_TENSION |
+| Disasters | Every fifteen days one breaks loose (`lore-notes.js:15`) | The Titan's breath dims every hearth for a night, the Low Ember, and the thinnest hearthward lets its creature out ([the hearthward](#the-hearthward-and-the-low-ember-why-disasters-come-every-fifteen-days)) | ALIGNED |
 | Guild ranks | F to EX by quests, trials and fees | The guild ranks the people it sends out | ALIGNED |
 | EX trial | Beat the Last Warden | The Guild sets its highest rank by the last of the Twelve's wardens | ALIGNED |
 | EX suit Paths | Each EX suit and Ember Vigil come a piece per step of a Chronicle Path | The Guild gives a suit to whoever does what it was built for; Oswin rekindles the wardens' plate for whoever carries on the vigil | ALIGNED |
 | The Titan's throne | The Titan sits until woken, then rises to fight | It has slept on the throne its makers built since it was bound | ALIGNED |
 | Bounties and pardon | Crimes raise a bounty; Velaris clears it | The Realm's law against Velaris's absolution | ALIGNED |
 | Hero and King titles | Command mercenaries and the people | Hesper tells the player to earn them (`src/game/story.js:64`) | ALIGNED |
-| Flight | Five pieces of a high rank set give wings (`lore-notes.js:19`) | Nothing says why rank armour flies | No canon link yet |
+| Flight | All six pieces of a rank set from S up give wings (`lore-notes.js:19`) | Each piece holds a kindling lit from a crown-hearth; whole, its heat lifts the wearer ([the kindling](#the-kindling-why-rank-armour-flies)) | ALIGNED |
 | Boats | Sea creatures cannot reach you in a boat | "A boat keeps you safe from what swims in it" | ALIGNED |
 
 ### Naming
@@ -587,6 +587,9 @@ Q10 decides these:
 - **Keeper:** a creature at a hearth. **Hearth:** a keeper's site. **To restore:** to win a hearth back.
 - **The dusk:** the evenings coming earlier as the seals fail.
 - **The Watch / Watchers / Seal-Watchers:** Hesper's people. **The Watchfire:** the Watch's centre.
+- **Territory / pool:** the ground where the Titan's seeped fire gathers and a great creature lives. **The hearthward:** the ring of hearth warmth that holds a great creature to it.
+- **The Low Ember:** the night, every fifteen days, when the Titan's breath dims every hearth and a great creature breaks loose.
+- **A kindling:** the chip of crown-hearth ember in each piece of rank armour from S up.
 
 ---
 
@@ -650,3 +653,71 @@ None. Every question is decided, above and below.
 **Q13. The crowns and the old realm.**
 - The castles are the remains of one realm, **the Hearthcrown**, which broke into lordships when the seals first failed. "The Realm", royal embargoes and the "fallen dynasty" are the lords still speaking as if it stood. Tag: HIDDEN_BUT_KNOWABLE.
 - "Savior of Emberglade" is also earned by binding the Titan, so the title names what saved the world.
+
+### The three gaps, written 2026-12-04 *(drafted by Claude at the user's ask)*
+
+Three mechanics had no reason in the world: great creatures coming back, monthly disasters and rank-armour flight. All three now hang on the backbone above. **Element X** is fire against the dusk. **Q7** says the hearths were lit from embers of the Titan's own fire. **Q1** says the Sundered is a piece of the Titan. **Q13** names the castles as the Hearthcrown's remains. Nothing below adds a god, a new faction or a new tier.
+
+#### The ember in the ground: why a slain great creature comes back
+
+- **The fact.** The Titan was built to carry the world's fire (Q7). As the seals fail, that fire seeps out along the ley lines (`src/game/world-story.js:294`) and pools in a few places. A beast that lives on a pool for an age drinks from it and grows great. That is what a great creature is, and its **territory** is the pool.
+- **Why it comes back.** Killing a great creature does not empty its pool. The ember stays in the ground and remembers the shape it filled, and in time it fills that shape again. The deeper the pool, the greater the creature, and the longer the ember takes to gather. That is the 5, 10 or 20 days by tier (`src/ui/lore-notes.js:14`).
+- **It is the same creature, not an heir.** "There is only ever said to be the one" (`mythics.js:369`) stays true.
+- **The Twelve.** A guardian that is slain comes back to its seal stone even when its seal is in the player's keeping. It keeps an empty stone because keeping is all it has done for an age. (Theme: keeping.)
+- **The Sundered.** It is not a beast on a pool. It is a piece of the Titan, and another piece slips out through the failing seals, which is why it is the slowest to return.
+  - After the binding (Q16) it still returns: bound is not ended. The makers "could not end it" (`src/game/story.js:61`). Seals that hold still leak a little. This is the one deliberate tension: INTENTIONAL_TENSION.
+- **Tags:**
+  - The ember pools: HIDDEN_BUT_KNOWABLE (Hesper, keeper and hunt text can say it).
+  - What a remade creature remembers of being killed: INTENTIONALLY_OMITTED.
+- **Surface lines, house voice, for later use:**
+  - "You can kill what sleeps on the ember. You cannot kill the ember." (Hesper)
+  - "It came back to a stone with nothing in it, and it guards that too." (a Twelve's bestiary page)
+
+#### The hearthward and the Low Ember: why disasters come every fifteen days
+
+- **The field.** "The field that holds them" (`src/ui/lore-notes.js:15`) is the **hearthward**. When the keepers lit the hearths from the Titan's own embers (Q7), the warmth ran out along the ley lines and closed in a ring round each pool. A great creature will not cross that warmth, for the same reason a creature will not step into a player's campfire light (invariant 5). That ring is the fifty-tile circle.
+- **The Low Ember.** The Titan sleeps, and a sleeper breathes. Every fifteen days (`BREAKOUT_EVERY`, `src/game/disasters.js:23`; the old lore note said "once a month") it draws a long breath, and everything lit from its fire leans toward it. Every hearth, and every ward fed by a hearth, burns low for a night. People call that night **the Low Ember**.
+- **The disaster.** Where a ward is thinnest, its creature walks out at dusk.
+  - It goes for the biggest fire it can smell: the crown-hearth of the nearest castle, the hearth the Hearthcrown built each castle round (Q13).
+  - Villages in its path are only in the way.
+  - When the breath passes, the hearths brighten, the ward pulls tight, and the creature goes home. In play, it batters the castle a while and leaves (`src/ui/lore-notes.js:15`).
+- **The castle walls.** Walls hold against everything hostile because the crown-hearth's light runs in their stone. A great creature on the Low Ember is the one thing the light does not turn (invariant 7).
+- **The three days' warning.** The Watch reads the breath coming in its "Seal tremor charts" (`src/game/world-story.js:256`). Hesper's cairns shake before the hearths dim.
+- **The link to Q2.** The failing seals bring the dusk. The Titan's breath brings the Low Ember. Restored hearths push both back. The dusk lengthens because each breath draws a little more, and the seals hold it back a little less.
+- **Tags:**
+  - The Low Ember and the breath: HIDDEN_BUT_KNOWABLE (the warning banner and Watch text can name it).
+  - Why the Titan breathes on that rhythm: INTENTIONALLY_OMITTED.
+- **Surface lines:**
+  - "The Watch says the ground is shaking. The Low Ember comes in three days." (warning)
+  - "It is not angry. It is cold, and your castle is the warmest thing for miles." (Hesper)
+
+#### The kindling: why rank armour flies
+
+- **What is in the armour.** The four highest rank sets, Paragon, Exalted, Mythbound and Transcendent (ranks S to EX), are not only plate. Each piece carries **a kindling**, a chip of ember the Guild master lights from the castle's crown-hearth at the promotion. That is why rank armour "cannot be crafted" (`src/ui/lore-notes.js:18`): the plate can be beaten at any forge, but only the Guild lights the kindling.
+- **Why it lifts you.** Heat rises. With all six pieces worn, the kindlings close a ring round the wearer, the way stones close round a fire. The heat runs whole through the suit and lifts the wearer the way it lifts sparks. The wings are the shape the Guild smiths beat into the back plates to catch it.
+- **Why you fall.** Take a piece off and the ring is open. The heat leaks out, and the wearer comes down (`src/ui/lore-notes.js:19`).
+- **Why only from rank S.** The makers built a thing to carry fire so that nobody would have to keep one, and that is how the Titan began (Q7). The Guild does the opposite. It hands a small fire only to someone it has seen keep one, and the fire works only while it is kept whole. Flight is the Guild saying it trusts you.
+- **Status:** ALIGNED. The rule (all six pieces, rank S and up, it fails the moment a piece comes off) is the lore.
+- **Tags:**
+  - The kindling: HIDDEN_BUT_KNOWABLE (the promotion scene or the Guild master can say it).
+  - Who first thought of lighting plate: INTENTIONALLY_OMITTED.
+- **Surface lines:**
+  - "Keep it whole and it keeps you up." (the Guild master, at the S-rank promotion)
+  - "The plate is ordinary. What is in it is not." (item text)
+
+#### In the game (2026-12-04)
+
+- Lore notes (`src/ui/lore-notes.js`):
+  - **Territories:** the ember stays in the ground.
+  - **Disasters:** the hearthward and the Low Ember, every fifteen days.
+  - **Rank armour:** the kindling.
+  - **Flight:** the ring of heat.
+- The disaster warning now opens "The Low Ember is coming. The hearthward round …" (`src/game/disasters.js`).
+- The Territories note now says "5 to 20 days", because Abominations come back in 15 (`RETURN_DAYS`, `src/game/territories.js:19`).
+
+#### Hooks, not built
+
+These are ideas only, and nothing promises them:
+
+- A restored keeper hearth could thicken the wards near it, so the Low Ember would pass that region by.
+- A great creature's pool could leave a mark on the ground while it gathers, such as warm stones or a faint glow.
