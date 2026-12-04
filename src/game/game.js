@@ -837,7 +837,7 @@ export class Game {
   noteCreature(kind, name = LORE[kind]?.name ?? kind) {
     if (this.journal.seen.has(kind)) return;
     this.journal.seen.add(kind);
-    this.toast(`Journal: ${name} added to the creature logbook`);
+    this.toast(`Chronicle: ${name} added to the creature logbook`);
     this.emit('journal', { kind });
   }
   toast(text) { this.emit('toast', { text }); }

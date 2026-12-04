@@ -834,7 +834,7 @@ describe('character outfit rendering', () => {
 
 describe('the journal keeps up with the game', () => {
   it('has a page for every vehicle that can be built, with its frame, parts and range', async () => {
-    const { BUILDABLE, vehicleFacts, VEHICLE_PIECES } = await import('../src/ui/journal-facts.js');
+    const { BUILDABLE, vehicleFacts, VEHICLE_PIECES } = await import('../src/ui/chronicle-facts.js');
     const { VEHICLES } = await import('../src/game/vehicle-rules.js');
     const { ITEMS } = await import('../src/game/items.js');
     expect(BUILDABLE).toEqual(expect.arrayContaining(['trail_cart', 'boat', 'submarine', 'motorbike', 'car', 'tractor', 'tank']));
@@ -855,7 +855,7 @@ describe('the journal keeps up with the game', () => {
   });
 
   it('says how each craftable thing is made, and what each kind of country holds', async () => {
-    const { madeFrom, placeFacts } = await import('../src/ui/journal-facts.js');
+    const { madeFrom, placeFacts } = await import('../src/ui/chronicle-facts.js');
     const { RECIPES } = await import('../src/game/crafting.js');
     const { BIOMES } = await import('../src/world/biomes.js');
     for (const r of RECIPES) {
@@ -959,7 +959,7 @@ describe('Use acts on what is in front of the character', () => {
 
 describe('the journal knows what lies underground', () => {
   it('lists every ore in the rock, shallowest first, and which only lie under the harsh regions', async () => {
-    const { underground, rockUnder } = await import('../src/ui/journal-facts.js');
+    const { underground, rockUnder } = await import('../src/ui/chronicle-facts.js');
     const { MATERIALS } = await import('../src/world/blocks.js');
     const { ITEMS } = await import('../src/game/items.js');
     const ores = underground();
@@ -1314,7 +1314,7 @@ describe('outfit crafting and equipment presentation', () => {
 
 describe('the journal sorts creatures by tier', () => {
   it('has one section to each tier, Common to Absolute, with every creature in its own', async () => {
-    const { creatureSections, creatureWhere } = await import('../src/ui/journal-facts.js');
+    const { creatureSections, creatureWhere } = await import('../src/ui/chronicle-facts.js');
     const { ENEMY_KINDS } = await import('../src/game/game.js');
     const { TIERS, LORE, levelOf } = await import('../src/game/mythics.js');
     const { BIOMES } = await import('../src/world/biomes.js');
@@ -1750,7 +1750,7 @@ describe('centered skill bar, rotating skill-mode icon, and Adventurer Rank HUD 
     const skillbarSrc = readFileSync(new URL('../src/ui/skillbar.js', import.meta.url), 'utf8');
     const hudSrc = readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
 
-    // #skillbar sits inside #hotbar-stack right above #hotbar, separate from #hotbar-actions (Journal & Pack)
+    // #skillbar sits inside #hotbar-stack right above #hotbar, separate from #hotbar-actions (Chronicle & Pack)
     const stackMatch = html.match(/<div id="hotbar-stack">([\s\S]*?)<\/div>\s*<div id="hotbar-actions">/);
     expect(stackMatch).toBeTruthy();
     expect(stackMatch[1]).toContain('id="skillbar-row"');

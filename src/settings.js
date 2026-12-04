@@ -14,7 +14,7 @@ export { DEFAULT_LOOK };
 export const KEY_LABELS = {
   up: 'Move up', down: 'Move down', left: 'Move left', right: 'Move right', sprint: 'Sprint / Sonic Boost', jump: 'Jump / Climb', descend: 'Dive / graceful descent (flight)',
   inventory: 'Inventory / craft', eat: 'Eat', drink: 'Drink', use: 'Use (bed, chest...)',
-  camLeft: 'Turn view left', camRight: 'Turn view right', camReset: 'Reset view', map: 'World map', sheet: 'Character sheet', journal: 'Journal', jobs: 'Jobs', rotate: 'Turn what you are placing',
+  camLeft: 'Turn view left', camRight: 'Turn view right', camReset: 'Reset view', map: 'World map', sheet: 'Character sheet', journal: 'Your Chronicle', jobs: 'Jobs', rotate: 'Turn what you are placing',
   skill1: 'Skill 1', skill2: 'Skill 2', skill3: 'Skill 3', skill4: 'Skill 4', skill5: 'Skill 5', skill6: 'Skill 6', skill7: 'Skill 7', skill8: 'Skill 8', skill9: 'Skill 9',
 };
 

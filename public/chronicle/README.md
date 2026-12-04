@@ -13,3 +13,16 @@ Generated for Emberglade with the built-in image-generation tool on 2026-12-03, 
 - invocations.jpg — Kaien Arashi at the cliff-top dojo
 
 Mapped explicitly by PATH_ART in src/ui/chronicle.js. These paintings illustrate path themes; displaying them does not unlock trials or rewards.
+
+## Skill icons
+
+`skill-icons-design.png` is the approved 1254 × 1254 sheet of 55 active skill icons,
+generated on 2026-12-04. `src/ui/skill-icons.js` maps skill IDs to measured tile bounds;
+the shared renderer in `src/ui/skillbar.js` uses those crops in the desktop and touch
+bars, loadout editor, skill tree, and skill picker. Captions and the brand tile are
+excluded. Replacing or resizing the sheet requires updating the crop coordinates.
+
+`src/ui/chronicle.js` provides a Skills chapter for every active and passive skill.
+The chapter reader reuses the same skill artwork mapping; passive entries use a
+family illustration. The catalog displays current ranks and unlock requirements
+without changing skill points or loadouts.

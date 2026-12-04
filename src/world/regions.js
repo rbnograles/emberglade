@@ -12,7 +12,7 @@
  * Benefits:
  * - Zero Lv 1 mobs in Lv 231–310 (`sand`) or higher tagged map countries.
  * - Clean, non-overlapping progression ladder from Lv 1–35 up to Lv 881–940 (+ Lv 950–1000 endgame apex).
- * - Single pure data module shared across spawning, territories, raids, BigMap tags, HUD, and Journal.
+ * - Single pure data module shared across spawning, territories, raids, BigMap tags, HUD, and Chronicle.
  *
  * @module world/regions
  */

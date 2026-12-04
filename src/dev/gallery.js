@@ -8,7 +8,7 @@ import { LOOT, ENHANCEMENTS } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { killXp } from '../game/progress.js';
 import { blowText, formatHealth } from '../ui/creature-tip.js';
-import { creatureSections, creatureWhere } from '../ui/journal-facts.js';
+import { creatureSections, creatureWhere } from '../ui/chronicle-facts.js';
 import { arenaRadius } from '../game/territories.js';
 
 // The bestiary (creatures.html): every hostile creature, one at a time, drawn by the game's own Enemies

@@ -14,7 +14,7 @@ function buttonModels(m) {
   book.box(0, 4, 1, 2, 7, 1, gold).box(1, 8, 1, 1, 8, 1, gold).box(1, 3, 1, 1, 3, 1, gold).box(1, 5, 1, 1, 6, 1, 0xff8a3a); // the ember
   for (const [x, y] of [[4, 11], [4, 0], [-2, 11], [-2, 0]]) book.set(x, y, 1, gold); // corner pieces
   book.box(2, -3, -1, 2, 0, 0, 0xd8443c).set(2, -4, 0, 0xd8443c); // the ribbon that keeps your place
-  m.set('icon_journal', book.refine().build(0.05));
+  m.set('icon_chronicle', book.refine().build(0.05));
   // a traveller's pack: a round leather body under a darker flap, a brass buckle, side pockets and a bedroll
   const hide = 0xb8763a, flap = 0x7a4a24, strap = 0x4a2c16, brass = 0xf2c94c;
   const pack = new Vox().blob(0, 5, 0, 5.2, 5.2, 3.6, hide, 0.05, 71);

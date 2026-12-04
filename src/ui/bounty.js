@@ -435,7 +435,7 @@ export function openExilePardon(game, broker = null, onChanged = null) {
  * `bountyImmune` passive, displays each of the 6 trials with live progress bars, piece icons, and
  * one-click Claim buttons that immediately grant the armor relics and refresh the HUD.
  * Why: Gives Velaris's mythical bounty-immunity questline a rich, atmospheric, in-world home inside
- * the Grand Cathedral of Absolution rather than burying it only inside the Journal.
+ * the Grand Cathedral of Absolution rather than burying it only inside the Chronicle.
  * Benefits:
  * - Players can track, pin, and claim all 6 Sovereign's Absolution armor pieces directly inside Velaris.
  *

@@ -4,7 +4,7 @@ import { vehicleFits, vehicleCondition } from '../src/game/vehicle-rules.js';
 import { buildModels, buildItemModels } from '../src/render/models.js';
 import { ITEMS } from '../src/game/items.js';
 import { RECIPES, ingredients } from '../src/game/crafting.js';
-import { BUILDABLE } from '../src/ui/journal-facts.js';
+import { BUILDABLE } from '../src/ui/chronicle-facts.js';
 import { WATER_Y } from '../src/world/worldgen.js';
 
 // A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.

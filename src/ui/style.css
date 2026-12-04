@@ -876,45 +876,45 @@ kbd { color: #2b2420; background: #e6d7b8; }
 }
 
 /* ---- journal ---- */
-#journal { position: fixed; inset: 0; z-index: 9; width: 100vw; height: 100dvh; background: #2b2420; }
-.journal-card { width: min(1080px, 96vw); height: min(760px, 92dvh); display: flex; flex-direction: column; padding: 18px 22px; color: var(--cream);
+#chronicle { position: fixed; inset: 0; z-index: 9; width: 100vw; height: 100dvh; background: #2b2420; }
+.chronicle-card { width: min(1080px, 96vw); height: min(760px, 92dvh); display: flex; flex-direction: column; padding: 18px 22px; color: var(--cream);
   background: var(--card); border: 3px solid var(--card-edge); border-radius: 18px; box-shadow: 0 10px 0 rgba(0, 0, 0, 0.3); }
-.journal-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 12px; }
-.journal-card h2 { margin: 0; font-size: 22px; color: var(--accent); }
-.journal-card nav { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; }
-.journal-card .tab { padding: 5px 10px; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; color: var(--cream); background: rgba(255, 246, 227, 0.07); border: 2px solid transparent; border-radius: 10px; cursor: var(--cursor-pointer); }
-.journal-card .tab small { margin-left: 6px; font-weight: 500; opacity: 0.65; }
-.journal-card .tab.on { color: #2b2420; background: var(--accent); }
-.journal-body { flex: 1; min-height: 0; overflow-y: auto; padding-right: 6px; }
-.journal-card h3 { margin: 14px 0 8px; font-size: 16px; color: var(--accent); }
-.journal-card h3:first-child { margin-top: 0; }
-.journal-card .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
-.journal-card .grid.things { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
-.journal-card article { display: flex; gap: 12px; padding: 10px; background: rgba(255, 246, 227, 0.07); border-radius: 12px; }
-.journal-card article.mythic { box-shadow: inset 0 0 0 1px rgba(242, 201, 76, 0.45); }
-.journal-card article img { flex: none; width: 84px; height: 84px; image-rendering: auto; background: rgba(0, 0, 0, 0.22); border-radius: 10px; }
-.journal-card .thing img { width: 52px; height: 52px; }
-.journal-card article .text { flex: 1; min-width: 0; }
-.journal-card h4 { margin: 0; font-size: 15px; }
-.journal-card article p { margin: 3px 0 0; font-size: 12px; line-height: 1.35; }
-.journal-card .where { opacity: 0.7; }
-.journal-card .lore { opacity: 0.85; font-style: italic; }
-.journal-card .fact { opacity: 0.9; }
-.journal-card .weak b { color: #8be06a; }
-.journal-card .resist b { color: #ff8a7a; }
-.journal-card .strong b, .journal-card .drops b { color: var(--accent); }
-.journal-card .stats { display: flex; gap: 6px; margin: 6px 0 2px; }
-.journal-card .stats span { flex: 1; padding: 3px 0; text-align: center; background: rgba(0, 0, 0, 0.25); border-radius: 7px; }
-.journal-card .stats b { display: block; font-size: 14px; }
-.journal-card .stats small { display: block; font-size: 10px; opacity: 0.7; }
-.journal-card .blank { opacity: 0.6; }
-.journal-card .blank img { filter: brightness(0) opacity(0.55); }
-.journal-card .swatch { flex: none; width: 40px; height: 40px; border-radius: 9px; border: 2px solid rgba(0, 0, 0, 0.3); }
-.journal-card .blank .swatch { filter: grayscale(1) brightness(0.5); }
-.journal-card .note { margin: 10px 0 0; font-size: 12px; opacity: 0.7; }
+.chronicle-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 12px; }
+.chronicle-card h2 { margin: 0; font-size: 22px; color: var(--accent); }
+.chronicle-card nav { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.chronicle-card .tab { padding: 5px 10px; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; color: var(--cream); background: rgba(255, 246, 227, 0.07); border: 2px solid transparent; border-radius: 10px; cursor: var(--cursor-pointer); }
+.chronicle-card .tab small { margin-left: 6px; font-weight: 500; opacity: 0.65; }
+.chronicle-card .tab.on { color: #2b2420; background: var(--accent); }
+.chronicle-body { flex: 1; min-height: 0; overflow-y: auto; padding-right: 6px; }
+.chronicle-card h3 { margin: 14px 0 8px; font-size: 16px; color: var(--accent); }
+.chronicle-card h3:first-child { margin-top: 0; }
+.chronicle-card .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.chronicle-card .grid.things { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.chronicle-card article { display: flex; gap: 12px; padding: 10px; background: rgba(255, 246, 227, 0.07); border-radius: 12px; }
+.chronicle-card article.mythic { box-shadow: inset 0 0 0 1px rgba(242, 201, 76, 0.45); }
+.chronicle-card article img { flex: none; width: 84px; height: 84px; image-rendering: auto; background: rgba(0, 0, 0, 0.22); border-radius: 10px; }
+.chronicle-card .thing img { width: 52px; height: 52px; }
+.chronicle-card article .text { flex: 1; min-width: 0; }
+.chronicle-card h4 { margin: 0; font-size: 15px; }
+.chronicle-card article p { margin: 3px 0 0; font-size: 12px; line-height: 1.35; }
+.chronicle-card .where { opacity: 0.7; }
+.chronicle-card .lore { opacity: 0.85; font-style: italic; }
+.chronicle-card .fact { opacity: 0.9; }
+.chronicle-card .weak b { color: #8be06a; }
+.chronicle-card .resist b { color: #ff8a7a; }
+.chronicle-card .strong b, .chronicle-card .drops b { color: var(--accent); }
+.chronicle-card .stats { display: flex; gap: 6px; margin: 6px 0 2px; }
+.chronicle-card .stats span { flex: 1; padding: 3px 0; text-align: center; background: rgba(0, 0, 0, 0.25); border-radius: 7px; }
+.chronicle-card .stats b { display: block; font-size: 14px; }
+.chronicle-card .stats small { display: block; font-size: 10px; opacity: 0.7; }
+.chronicle-card .blank { opacity: 0.6; }
+.chronicle-card .blank img { filter: brightness(0) opacity(0.55); }
+.chronicle-card .swatch { flex: none; width: 40px; height: 40px; border-radius: 9px; border: 2px solid rgba(0, 0, 0, 0.3); }
+.chronicle-card .blank .swatch { filter: grayscale(1) brightness(0.5); }
+.chronicle-card .note { margin: 10px 0 0; font-size: 12px; opacity: 0.7; }
 @media (max-width: 900px), (max-height: 520px) {
-  .journal-card { padding: 10px 12px; }
-  .journal-card .grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .chronicle-card { padding: 10px 12px; }
+  .chronicle-card .grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 }
 
 /* ---- a tighter inventory and a wider, shorter crafting card (mouse layouts; phones keep their own) ---- */
@@ -1076,18 +1076,18 @@ kbd { color: #2b2420; background: #e6d7b8; }
 .relocation.trade .quest-buttons { display: flex; gap: 8px; }
 
 /* ---- journal: tiers, vehicles and how things are made ---- */
-.journal-card .tier { margin-left: 8px; padding: 1px 8px; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; border-radius: 7px; vertical-align: 2px; color: #2b2420; }
-.journal-card .tier-common { background: #c9c2b0; }
-.journal-card .tier-uncommon { background: #8fd07a; }
-.journal-card .tier-rare { background: #7fb8e0; }
-.journal-card .tier-unique { background: #b9e89a; }
-.journal-card .tier-legendary { background: #f2c94c; }
-.journal-card .tier-divine { background: #fff2b8; box-shadow: 0 0 6px #ffe27a; }
-.journal-card .tier-secret { background: #4a2e7a; color: #e8dcff; }
-.journal-card .tier-mythical { background: #e07ad0; }
-.journal-card .tier-absolute { background: #ff5a3a; color: #fff; }
-.journal-card .made { opacity: 0.9; color: #9fd0f0; }
-.journal-card .vehicle img { image-rendering: auto; }
+.chronicle-card .tier { margin-left: 8px; padding: 1px 8px; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; border-radius: 7px; vertical-align: 2px; color: #2b2420; }
+.chronicle-card .tier-common { background: #c9c2b0; }
+.chronicle-card .tier-uncommon { background: #8fd07a; }
+.chronicle-card .tier-rare { background: #7fb8e0; }
+.chronicle-card .tier-unique { background: #b9e89a; }
+.chronicle-card .tier-legendary { background: #f2c94c; }
+.chronicle-card .tier-divine { background: #fff2b8; box-shadow: 0 0 6px #ffe27a; }
+.chronicle-card .tier-secret { background: #4a2e7a; color: #e8dcff; }
+.chronicle-card .tier-mythical { background: #e07ad0; }
+.chronicle-card .tier-absolute { background: #ff5a3a; color: #fff; }
+.chronicle-card .made { opacity: 0.9; color: #9fd0f0; }
+.chronicle-card .vehicle img { image-rendering: auto; }
 .relocation.trade .quest .chain { margin: 2px 0 0; font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; color: #e07ad0; opacity: 1; }
 
 /* ---- armor sets: badges, glowing set pieces, and the set line under the worn slots ---- */

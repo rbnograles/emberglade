@@ -7,7 +7,7 @@ import { RECIPES } from '../src/game/crafting.js';
 import { BIOMES } from '../src/world/biomes.js';
 import { buildModels, buildItemModels } from '../src/render/models.js';
 import { ANIMAL_RIGS } from '../src/render/animals.js';
-import { mountFacts } from '../src/ui/journal-facts.js';
+import { mountFacts } from '../src/ui/chronicle-facts.js';
 
 const newGame = () => new Game({ seed: 1 });
 // a flat, empty square of land near the start; returns its corner

@@ -420,7 +420,7 @@ const ITEM_MILESTONES = [
 for (const i of ITEM_MILESTONES) {
   register(`items_${i.n}`, {
     name: i.name,
-    text: `Discover and hold ${i.n} distinct item types in your journal.`,
+    text: `Discover and hold ${i.n} distinct item types in your Chronicle.`,
     rarity: i.rarity,
     power: i.power,
     stats: i.stats,
@@ -431,7 +431,7 @@ for (const i of ITEM_MILESTONES) {
   });
 }
 
-// ── 9. Creatures Discovered / Seen in Journal (15 titles) ─────────────────────
+// ── 9. Creatures Discovered / Seen in Chronicle (15 titles) ─────────────────────
 const CREATURE_DISCOVERIES = [
   { n: 5, name: 'Beast Spotter', rarity: 'common', power: 10, stats: { precision: 1 } },
   { n: 10, name: 'Fauna Observer', rarity: 'common', power: 20, stats: { precision: 1, agility: 1 } },
@@ -448,7 +448,7 @@ const CREATURE_DISCOVERIES = [
 for (const cd of CREATURE_DISCOVERIES) {
   register(`seen_${cd.n}`, {
     name: cd.name,
-    text: `Log ${cd.n} different creature species in your journal.`,
+    text: `Log ${cd.n} different creature species in your Chronicle.`,
     rarity: cd.rarity,
     power: cd.power,
     stats: cd.stats,

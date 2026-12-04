@@ -1,6 +1,8 @@
 # Illustrated journal
 
-Status: implemented as fullscreen Your Chronicle. Follow-up requests added nine generated path paintings, a catalog showing every path before discovery, and gold quest instructions. A new Skills chapter remains deferred. Locked paths show artwork, summaries, and entry requirements; progression and undiscovered trial details stay gated.
+Status: implemented as fullscreen Your Chronicle. Follow-up requests added nine generated path paintings, a catalog showing every path before discovery, gold quest instructions, and a Skills chapter with every active and passive skill. Locked paths show artwork, summaries, and entry requirements; progression and undiscovered trial details stay gated.
+
+2026-12-04: Renamed the UI class, modules, DOM controls, and artwork directory to Chronicle. The Stories chapter is now named Chronicle. The Skills chapter supports family, active/passive, learned-status, and text filters, with generated icons for all 55 active skills. Browsing is read-only. Legacy `game.journal` save data, `journalRows()` data-provider methods, and the `journal` key-binding key remain compatible; player-facing controls and notifications use Chronicle.
 
 ## Intent
 

@@ -147,7 +147,7 @@ describe('invocation questline skills and Elemental & Space branch', () => {
     expect(g.progress.blocker('observation_haki')).toMatch(/Unbound Will/);
     expect(g.learnSkill('armament_haki')).toBe(false);
 
-    // Meet Kaien, complete his first authored trial, and learn at the teacher rather than claiming in Journal.
+    // Meet Kaien, complete his first authored trial, and learn at the teacher rather than claiming in Chronicle.
     g.questlines.note('teacher:invocations:met', 1);
     expect(g.trials.accept('invocations')).toBe(true);
     for (let i = 0; i < 30; i++) g.trials.strikeResolved('invocations', { sourceId: 'kaien_student', strikeId: `magic-test:${i}`, hit: i < 5 });

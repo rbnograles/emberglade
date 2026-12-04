@@ -2,6 +2,7 @@
 // sweeping down and the ones there is not mana for dimmed. Pressing a slot readies it to aim.
 import { NODE, SKILL_SLOTS, branchOf } from '../game/skilltree.js';
 import { settings, keyName, saveSettings } from '../settings.js';
+import { skillArtwork } from './skill-icons.js';
 
 // A small line drawing for each kind of active, drawn in the colour of its branch.
 const GLYPHS = {
@@ -49,9 +50,18 @@ const GLYPHS = {
   quest_astral_nova: '<circle cx="12" cy="12" r="3"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3.5 3.5M15.5 15.5L19 19M5 19l3.5-3.5M15.5 8.5L19 5"/>',
 };
 
+/**
+ * How: Uses the skill's approved artwork, falling back to its original branch glyph.
+ * Why: Gives every existing active a distinct icon throughout the skill interfaces.
+ * Benefits: Preserves glyphs for future skills and leaves passive nodes undecorated.
+ * @param {string} id - Canonical skill ID.
+ * @returns {string} Decorative skill markup, or empty for a non-active skill.
+ */
 export function skillIcon(id) {
   const node = NODE[id];
   if (!node?.active) return '';
+  const artwork = skillArtwork(id);
+  if (artwork) return artwork;
   const colour = branchOf(node).colour;
   return `<svg viewBox="0 0 24 24" aria-hidden="true" style="--glyph:${colour}">${GLYPHS[id] ?? GLYPHS[node.active.kind] ?? GLYPHS.burst}</svg>`;
 }
