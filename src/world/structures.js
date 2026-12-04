@@ -147,7 +147,8 @@ function circle(cx, cz, r, square = false) {
  * @param {Object} opts - Tower material, spire, doors, fight mount, and roof options.
  * @returns {Array<Object>} List of tower cells.
  */
-export function roundTower(plan, cx, cz, r, top, { wall, spire, doors = [], fight = null, square = false, roof = 'castle' }) {
+// crown: an open battlemented top with a brazier burning in the middle, in place of a spire
+export function roundTower(plan, cx, cz, r, top, { wall, spire, doors = [], fight = null, square = false, roof = 'castle', crown = false }) {
   const cells = circle(cx, cz, r, square);
   for (let l = 0; l <= top; l++) {
     for (const c of cells) {
@@ -156,14 +157,15 @@ export function roundTower(plan, cx, cz, r, top, { wall, spire, doors = [], figh
         continue;
       }
       const look = !c.dx || !c.dz ? (l === top ? 'window' : l % 3 === 2 ? 'slit_window' : null) : null;
-      const piece = fight && l === top ? placed('battlement') : look ? placed(look, { rotation: facing(c.dx, c.dz) }) : placed(wall);
+      const piece = (fight || crown) && l === top ? placed('battlement') : look ? placed(look, { rotation: facing(c.dx, c.dz) }) : placed(wall);
       plan.put(c.x, c.z, l, piece, l ? null : 'stone_floor');
     }
   }
   if (fight) {
     plan.level(cx, cz, top).obj = placed(fight + '_mount');
     plan.level(cx + 1, cz + 1, top).obj = placed('lamp');
-  } else if (square) roofOver(plan, cx - r, cx + r, cz - r, cz + r, top, roof);
+  } else if (crown) plan.put(cx, cz, top, placed('campfire'), 'stone_floor');
+  else if (square) roofOver(plan, cx - r, cx + r, cz - r, cz + r, top, roof);
   else plan.level(cx, cz, top).roof = spire;
   if (r >= 2) for (let l = 0; l < top; l++) {
     const sx = cx + (l % 2 ? -1 : 1);
@@ -209,9 +211,10 @@ function curtain(plan, cx, cz, ring, height, wall) {
   for (let i = -ring; i <= ring; i++) {
     for (const [dx, dz] of [[i, -ring], [i, ring], [-ring, i], [ring, i]]) {
       const x = cx + dx, z = cz + dz;
+      // the top course is a corbelled band under the battlements, pierced by an arrow loop now and then
       for (let l = 0; l < height; l++) {
-        const loop = l === height - 1 && Math.abs(i) % 6 === 3 && Math.abs(i) < ring;
-        plan.put(x, z, l, loop ? placed('slit_window', { rotation: facing(dx === i ? 0 : dx, dz === i ? 0 : dz) }) : placed(wall), l ? null : 'stone_floor');
+        const loop = Math.abs(i) % 6 === 3 && Math.abs(i) < ring, out = { rotation: facing(dx === i ? 0 : dx, dz === i ? 0 : dz) };
+        plan.put(x, z, l, l === height - 1 ? placed(loop ? 'slit_window' : 'corbel_wall', out) : placed(wall), l ? null : 'stone_floor');
       }
       plan.put(x, z, height, placed('battlement'));
     }
@@ -246,8 +249,8 @@ function shapedCurtain(plan, cx, cz, ring, height, wall, shapeSpec, skipGate = n
     if (skipGate?.(dx, dz)) continue;
     const x = cx + dx, z = cz + dz;
     for (let l = 0; l < height; l++) {
-      const loop = l === height - 1 && (Math.abs(dx + dz) % 6 === 3);
-      plan.put(x, z, l, loop ? placed('slit_window', { rotation: rot }) : placed(wall), l ? null : 'stone_floor');
+      const loop = Math.abs(dx + dz) % 6 === 3;
+      plan.put(x, z, l, l === height - 1 ? placed(loop ? 'slit_window' : 'corbel_wall', { rotation: rot }) : placed(wall), l ? null : 'stone_floor');
     }
     plan.put(x, z, height, placed('battlement'));
   }
@@ -257,7 +260,7 @@ function shapedCurtain(plan, cx, cz, ring, height, wall, shapeSpec, skipGate = n
   return { wallCells, walkCells };
 }
 
-export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true, chimney = false, porch = false, hollow = false }) {
+export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront = false, furnish = true, chimney = false, porch = false, hollow = false, jetty = false }) {
   const across = front === 'n' || front === 's';
   const w = (across ? x1 - x0 : z1 - z0) + 1, d = (across ? z1 - z0 : x1 - x0) + 1;
   const at = { s: (u, v) => [x0 + u, z0 + v], n: (u, v) => [x1 - u, z1 - v], e: (u, v) => [x0 + v, z1 - u], w: (u, v) => [x1 - v, z0 + u] }[front];
@@ -265,17 +268,28 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
   const back = [-dirV[0], -dirV[1]], left = [-dirU[0], -dirU[1]];
   const cell = (u, v, l) => plan.level(...at(u, v), l);
   const top = storeys - 1, mid = (w - 1) >> 1;
-  for (let l = 0; l <= top; l++) for (let v = 0; v < d; v++) for (let u = 0; u < w; u++) {
-    const [x, z] = at(u, v), edgeU = u === 0 || u === w - 1, edgeV = v === 0 || v === d - 1;
-    if (!edgeU && !edgeV) {
-      plan.put(x, z, l, null, !l ? style.floor : hollow ? null : 'wood_floor');
-      continue;
+  // A jetty: every storey above the ground stands a tile further out over the street, and throws
+  // its shadow across the front. frontRow is the row the front wall stands on, storey by storey.
+  const jut = jetty && storeys > 1 && !hollow;
+  const frontRow = (l) => (jut && l ? d : d - 1);
+  for (let l = 0; l <= top; l++) {
+    const fv = frontRow(l);
+    for (let v = 0; v <= fv; v++) for (let u = 0; u < w; u++) {
+      const [x, z] = at(u, v), edgeU = u === 0 || u === w - 1, edgeV = v === 0 || v === fv;
+      if (!edgeU && !edgeV) {
+        plan.put(x, z, l, null, !l ? style.floor : hollow ? null : 'wood_floor');
+        continue;
+      }
+      const along = edgeV ? u : v, span = edgeV ? w : fv + 1;
+      const bay = !(edgeU && edgeV) && (l ? along % 2 === 1 && along < span - 1 : (v === fv && Math.abs(u - mid) === 2) || (edgeU && v === fv - 2));
+      const out = edgeV ? (v ? dirV : back) : (u ? dirU : left);
+      plan.put(x, z, l, placed(bay ? 'window' : l ? style.upper : style.base, bay ? { rotation: facing(...out) } : {}), l ? null : style.floor);
+      // a flower box under every window that looks onto the street
+      if (bay && v === fv && !hollow && !(porch && !jut && l === 1 && u === mid)) {
+        const box = cell(u, fv + 1, l);
+        if (!box.obj) box.obj = placed('planter', { rotation: facing(...dirV) });
+      }
     }
-    const along = edgeV ? u : v, span = edgeV ? w : d;
-    const bay = !(edgeU && edgeV) && (l ? along % 2 === 1 && along < span - 1 : (v === d - 1 && Math.abs(u - mid) === 2) || (edgeU && v === d - 3));
-    const out = edgeV ? (v ? dirV : back) : (u ? dirU : left);
-    plan.put(x, z, l, placed(bay ? 'window' : l ? style.upper : style.base, bay ? { rotation: facing(...out) } : {}), l ? null : style.floor);
-    if (bay && l === 1 && v === d - 1 && !hollow && !(porch && u === mid)) cell(u, d, 1).obj = placed('planter', { rotation: facing(...dirV) });
   }
   cell(mid, d - 1, 0).obj = placed('door', { open: false, rotation: dirU[0] ? 0 : 1 });
   if (storeys > 1 && !hollow) {
@@ -301,16 +315,31 @@ export function timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gable
     put(w - 2, d - 2, 2, 'bed');
     put(w - 2, 3, 2, 'shelf');
   }
-  const [ax, az] = gableFront ? at(-1, 0) : at(0, -1), [bx, bz] = gableFront ? at(w, d - 1) : at(w - 1, d);
+  // The roof runs a tile past the walls on every side: over the eaves and past the gable ends.
+  const fvTop = frontRow(top);
+  const [ax, az] = at(-1, -1), [bx, bz] = at(w, fvTop + 1);
   const ridgeAxis = (gableFront ? dirV : dirU)[0] ? 'x' : 'z';
   roofOver(plan, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), top, style.roof, ridgeAxis);
-  if (porch) cell(mid, d, 0).roof = style.roof + '_peak_0';
+  if (porch && !jut) cell(mid, d, 0).roof = style.roof + '_peak_0';
   if (chimney) {
-    const [cu, cv] = gableFront ? [mid, -1] : [-1, d >> 1], span = (gableFront ? w : d) + 2;
+    const [cu, cv] = gableFront ? [mid, -1] : [-1, d >> 1], span = (gableFront ? w : fvTop + 1) + 2;
     for (let l = 0; l <= top + Math.ceil((Math.floor((span - 1) / 2) + 1.5) / STOREY_TILES); l++) {
       const c = cell(cu, cv, l);
       c.obj = placed('stone_wall');
       if (!l) c.floor = 'stone_floor';
+    }
+    cell(cu, cv, top).roof = null; // the stack comes up through the overhang
+  }
+  if (!hollow) {
+    // the door is an event: a lantern either side of it and a short paved path out to the street
+    for (const u of [mid - 1, mid + 1]) {
+      const c = cell(u, d, 0);
+      if (!c.obj) c.obj = placed('lantern');
+    }
+    for (let v = d; v < d + 3; v++) {
+      const [x, z] = at(mid, v), c = plan.cells.get(x + ',' + z);
+      if (c?.obj || (c?.floor && v > d)) break;
+      plan.floor(x, z, 'stone_floor');
     }
   }
   return { door: at(mid, d - 1), cell, at, dirV, w, d };
@@ -325,6 +354,7 @@ function chapel(plan, { x0, x1, z0, z1, front, style }) {
   put(mid, 1, 0, 'table');
   for (const u of [mid - 1, mid + 1]) put(u, 1, 0, 'lantern');
   for (let v = 3; v <= h.d - 3; v += 2) for (const u of [1, 2, h.w - 3, h.w - 2]) put(u, v, 0, 'chair', { rotation: facing(...h.dirV.map((n) => -n)) });
+  for (const u of [mid - 1, mid + 1]) if (!h.cell(u, h.d, 0).obj) put(u, h.d, 0, 'lantern');
   const [tx, tz] = h.at(0, h.d - 1);
   roundTower(plan, tx, tz, 1, 6, { wall: style.base, spire: spireId(style.spire, 1) });
 }
@@ -359,8 +389,12 @@ function barn(plan, { x0, x1, z0, z1, front, style }) {
   for (const [u, v, t] of [[1, 1, 'chest'], [h.w - 2, 1, 'workbench'], [1, h.d - 2, 'cabinet'], [h.w - 2, 2, 'chest']]) h.cell(u, v, 0).obj = placed(t);
 }
 
-export function field(plan, cx, cz, rand) {
-  const toStreet = cz > 0 ? -1 : 1, crop = rand() < 0.5 ? ['wheat', 3] : rand() < 0.5 ? ['turnip', 2] : ['pumpkin', 5];
+// A fenced field of one crop, its gate toward the street. With a roof material, the gate stands under
+// a little roof of its own and a lantern lights the way in.
+export function field(plan, cx, cz, rand, roof = null) {
+  const toStreet = cz > 0 ? -1 : 1, pick = hash2(cx, cz, 627);
+  // the same rolls as ever pick the family; the spot picks which of its crops, so the fields vary
+  const crop = rand() < 0.5 ? (pick < 0.55 ? ['wheat', 3] : ['corn', 4]) : rand() < 0.5 ? (pick < 0.5 ? ['turnip', 2] : ['carrot', 3]) : (pick < 0.5 ? ['pumpkin', 5] : ['potato', 3]);
   for (let dz = -2; dz <= 2; dz++) {
     for (let dx = -3; dx <= 3; dx++) {
       const x = cx + dx, z = cz + dz, edge = Math.abs(dx) === 3 || Math.abs(dz) === 2;
@@ -368,6 +402,11 @@ export function field(plan, cx, cz, rand) {
       else plan.obj(x, z, { t: 'soil', placed: true, wet: false, crop: crop[1], species: crop[0] });
     }
   }
+  if (!roof) return;
+  const gz = cz + toStreet * 2;
+  plan.roof(cx, gz, roof + '_peak_0');
+  const lamp = plan.cells.get((cx + 1) + ',' + (gz + toStreet));
+  if (!lamp?.obj && !lamp?.up) plan.obj(cx + 1, gz + toStreet, placed('lantern'));
 }
 
 export const GUILD_BOARD = { castle: [6, 7], village: [9, -2] };
@@ -449,10 +488,11 @@ function village(rand, shapeSpec) {
       storeys: rand() < 0.4 ? 3 : 2,
       gableFront: rand() < 0.5, chimney: rand() < 0.65, porch: rand() < 0.5, ...extra,
     });
+    const jetty = (salt) => hash2(sx * 5 + salt, sz * 3 - q, 641 + shapeSpec.seed) < 0.6;
     if (q === 3) guildHall(plan, style);
-    else timberHouse(plan, { ...box(7, wide ? 15 : 13, 3, 9), front: sz > 0 ? 'n' : 's', ...home() });
+    else timberHouse(plan, { ...box(7, wide ? 15 : 13, 3, 9), front: sz > 0 ? 'n' : 's', ...home(), jetty: jetty(1) });
     if (q === innQ) inn(plan, { ...box(3, 9, 11, 19), front: sx > 0 ? 'w' : 'e', style });
-    else timberHouse(plan, { ...box(3, 9, 11, long ? 19 : 17), front: sx > 0 ? 'w' : 'e', ...home() });
+    else timberHouse(plan, { ...box(3, 9, 11, long ? 19 : 17), front: sx > 0 ? 'w' : 'e', ...home(), jetty: jetty(2) });
     for (let v = 6; v <= 9; v++) for (let u = 3; u <= 5; u++) {
       if (plan.at(sx * u, sz * v).obj) continue;
       const roll = hash2(sx * u, sz * v, 517);
@@ -465,7 +505,7 @@ function village(rand, shapeSpec) {
     else if (what === 'tower') {
       const x = sx * 15, z = sz * 15;
       roundTower(plan, x, z, 2, 7, { wall: style.base, spire: spireId(style.spire, 2), doors: [[x, z - sz * 2, 0]] });
-    } else if (what === 'field') field(plan, sx * 15, sz * 14, rand);
+    } else if (what === 'field') field(plan, sx * 15, sz * 14, rand, style.roof);
     else if (what === 'barn') barn(plan, { ...box(11, 19, 12, 18), front: sz > 0 ? 'n' : 's', style });
     else for (let v = 12; v <= 18; v += 3) for (let u = 12; u <= 18; u += 3) plan.obj(sx * u, sz * v, { t: rand() < 0.7 ? 'tree_oak' : 'tree_pink' });
   });
@@ -481,7 +521,7 @@ function village(rand, shapeSpec) {
       const roll = hash2(px + 3, pz - 5, 619 + shapeSpec.seed);
       const front = Math.abs(px) > Math.abs(pz) ? (px > 0 ? 'w' : 'e') : (pz > 0 ? 'n' : 's');
       if (roll < 0.22) {
-        field(plan, px, pz, () => hash2(px, pz, 623));
+        field(plan, px, pz, () => hash2(px, pz, 623), style.roof);
       } else if (roll < 0.34) {
         barn(plan, { x0: px - 4, x1: px + 4, z0: pz - 3, z1: pz + 3, front, style });
       } else if (roll < 0.44) {
@@ -498,6 +538,7 @@ function village(rand, shapeSpec) {
           gableFront: roll > 0.6,
           chimney: roll > 0.55,
           porch: roll > 0.7,
+          jetty: hash2(px, pz, 643 + shapeSpec.seed) < 0.55,
         });
       }
       // Connect plot to street with cobbles & lantern
@@ -515,9 +556,33 @@ function village(rand, shapeSpec) {
     }
     plan.obj(lx, lz, placed('lantern'));
   };
-  for (const d of [8, 22, 34, 44]) for (const s of [-1, 1]) {
-    safeLantern(2 * s, d * s);
-    safeLantern(-d * s, 2 * s);
+  // A lantern every six tiles down each boulevard, on alternate sides, so the lit streets draw the
+  // town's plan at night.
+  for (let d = 8; d <= 50; d += 6) for (const s of [-1, 1]) {
+    const side = ((d - 8) / 6) % 2 ? 2 : -2;
+    safeLantern(side * s, d * s);
+    safeLantern(-d * s, side * s);
+  }
+  // lanterns round the ring avenue, on its outer edge, wherever the ground beside it is open
+  const wallLike = (o) => !!o && (o.t === 'door' || o.t === 'window' || o.t === 'gate' || o.t.endsWith('_wall'));
+  const open = (x, z) => {
+    const c = plan.cells.get(x + ',' + z);
+    if (c && (c.obj || c.roof || c.up || (c.floor && c.floor !== 'stone_floor'))) return false;
+    for (let oz = -1; oz <= 1; oz++) for (let ox = -1; ox <= 1; ox++) if (wallLike(plan.cells.get((x + ox) + ',' + (z + oz))?.obj)) return false;
+    return insideShape(shapeSpec.shape, x, z, wallR - 3, shapeSpec);
+  };
+  for (let k = 0; k < 16; k++) {
+    const a = ((k + 0.5) / 16) * Math.PI * 2, lx = Math.round(Math.cos(a) * 28.2), lz = Math.round(Math.sin(a) * 28.2);
+    if (open(lx, lz)) plan.obj(lx, lz, placed('lantern'));
+  }
+  // flowers and the odd hedge bush along both edges of every boulevard
+  for (let i = 7; i <= 50; i++) for (const s of [-1, 1]) for (const e of [-2, 2]) {
+    for (const [x, z] of [[e, i * s], [i * s, e]]) {
+      if (!open(x, z) || plan.cells.get(x + ',' + z)?.floor) continue;
+      const r = hash2(x, z, 655 + shapeSpec.seed);
+      if (r < 0.5) plan.obj(x, z, { t: 'flower', v: (r * 8) | 0 });
+      else if (r < 0.6) plan.obj(x, z, { t: 'bush' });
+    }
   }
 
   // Shaped outer town wall (2 storeys + battlements + 4 wide open cardinal gates) + vertex watchtowers
@@ -637,9 +702,12 @@ function castle(rand, court, design, shapeSpec) {
   }
   for (const x of [-2, 2]) plan.obj(x, W + 1, placed('lantern'));
 
-  const towers = [[-12, -12], [12, -12], [-12, 12], [12, 12]].map(([x, z]) => ({ x, z, door: [x - Math.sign(x) * 2, z, 0] }));
-  towers.push({ x: -4, z: 12, door: [-4, 10, 0] }, { x: 4, z: 12, door: [4, 10, 0] });
-  for (const t of towers) roundTower(plan, t.x, t.z, 2, INNER_TOWER, { wall, spire: spire(2), doors: [t.door], square, roof });
+  // A skyline, not a row of copies: the twin towers at the inner gate stand tallest, the corners
+  // differ, and one is left open on top with a brazier burning in it.
+  const towers = [[-12, -12, INNER_TOWER + 2], [12, -12, INNER_TOWER - 1, true], [-12, 12, INNER_TOWER], [12, 12, INNER_TOWER]]
+    .map(([x, z, top, crown = false]) => ({ x, z, top, crown, door: [x - Math.sign(x) * 2, z, 0] }));
+  towers.push({ x: -4, z: 12, top: INNER_TOWER + 1, door: [-4, 10, 0] }, { x: 4, z: 12, top: INNER_TOWER + 1, door: [4, 10, 0] });
+  for (const t of towers) roundTower(plan, t.x, t.z, 2, t.top, { wall, spire: spire(2), doors: [t.door], square, roof, crown: t.crown });
   for (const t of towers) walkDoorsShaped(plan, t.x, t.z, 2, INNER_WALL, square);
 
   KEEPS[design.keep](plan, { ...style, spire, square: design.square });
@@ -829,6 +897,8 @@ function outerWard(plan, court, style, shapeSpec) {
   }
   for (let dx = 1; dx <= FLIGHTS; dx++) for (let dz = 2; dz <= 4; dz++)
     plan.obj(cx + dx, gateZ + dz, placed('stone_steps', { rotation: 2 }));
+  // a lantern every fifth step on the downhill side lights the climb to the gate
+  for (let dx = 5; dx <= FLIGHTS; dx += 5) plan.obj(cx + dx, gateZ + 5, placed('lantern'));
 
   // Paved main boulevard connecting South Gate to the Inner Citadel + concentric ring avenue
   const streetZ = Math.min(26, gateZ - 8);
@@ -856,7 +926,7 @@ function outerWard(plan, court, style, shapeSpec) {
       continue;
     }
     if (use === 'field') {
-      field(plan, x, z, () => 0.2);
+      field(plan, x, z, () => 0.2, style.roof);
       plan.obj(x, z, placed('irrigator'));
       continue;
     }
@@ -867,6 +937,7 @@ function outerWard(plan, court, style, shapeSpec) {
       timberHouse(plan, {
         x0: x - (narrow ? 3 : 4), x1: x + (narrow ? 3 : 4), z0: z - 3, z1: z + 3, front: 's', storeys: roll(2) < 0.35 ? 3 : 2,
         style: { ...town, upper: roll(3) < 0.3 ? 'wood_wall' : town.upper }, gableFront: roll(4) < 0.5, chimney: roll(5) < 0.65, porch: roll(6) < 0.5,
+        jetty: roll(9) < 0.5,
       });
     }
     for (let path = -6; path <= 6; path++) if (!plan.at(x + path, z + 5).obj) floor(x + path, z + 5);

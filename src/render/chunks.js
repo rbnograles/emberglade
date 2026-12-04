@@ -73,6 +73,8 @@ export class Chunks {
     this.shadowRing = 2; // chunks further than this from the player's own cast no shadow (see update)
     this.terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.objectMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    // Window panes: dark glass by day, lit warm from inside once the stars are out (see setGlow).
+    this.glassMat = new THREE.MeshLambertMaterial({ color: 0x334355, emissive: 0xffb25a, emissiveIntensity: 0 });
     // See-through: anything standing between the camera and the player is thinned to a fine dither
     // inside a circle around them, so the character is never lost behind a tree or a wall.
     // peek = (player's screen x, y in pixels, radius in pixels, player's distance from the camera)
@@ -278,12 +280,15 @@ export class Chunks {
         c.lava.geometry.dispose();
         this.roofGroup.remove(c.roof);
         c.roof.geometry.dispose();
+        this.scene.remove(c.glass);
+        c.glass.geometry.dispose();
         for (let l = 1; l <= TOP_LEVEL; l++) {
           if (!c.upper[l]) continue;
-          this.storeyGroups[l].remove(c.upper[l]);
+          this.storeyGroups[l].remove(c.upper[l], c.upperGlass[l]);
           this.roofGroups[l].remove(c.upperRoof[l]);
           c.upper[l].geometry.dispose();
           c.upperRoof[l].geometry.dispose();
+          c.upperGlass[l].geometry.dispose();
         }
         c.objects.geometry.dispose();
         this.map.delete(key);
@@ -369,9 +374,10 @@ export class Chunks {
     const roof = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
     roof.castShadow = true;
     this.roofGroup.add(roof);
-    const c = { cx, cz, terrain, water, lava, objects, roof, upper: [null], upperRoof: [null], fires: [] };
+    const glass = new THREE.Mesh(new THREE.BufferGeometry(), this.glassMat);
+    const c = { cx, cz, terrain, water, lava, objects, roof, glass, upper: [null], upperRoof: [null], upperGlass: [null], fires: [] };
     this.buildObjects(c);
-    this.scene.add(terrain, water, lava, objects);
+    this.scene.add(terrain, water, lava, objects, glass);
     this.map.set(cx + ',' + cz, c);
     this.version++;
   }
@@ -386,6 +392,11 @@ export class Chunks {
     const list = [], roofs = [];
     const upper = Array.from({ length: TOP_LEVEL + 1 }, () => []);
     const upperRoofs = upper.map(() => []);
+    // the panes of every window, drawn apart so they can glow at night: [ground, storey 1, ...]
+    const panes = upper.map(() => []);
+    const pane = (obj, x, y, z, level) => {
+      if (obj.t === 'window' && M.has('window_glass')) panes[level ?? 0].push({ m: M.get('window_glass'), x, y, z, rot: turnOf(obj) });
+    };
     c.fires = [];
     c.chests = [];
     const M = this.models;
@@ -419,6 +430,7 @@ export class Chunks {
       const px = x + 0.5, pz = z + 0.5;
       if (level !== null && flush(obj.t) && M.has(obj.t)) {
         out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: turnOf(obj), sides: sidesOf(x, z, level), coverTop: lidded(x, z, level) });
+        pane(obj, px, y, pz, level);
         return;
       }
       if (obj.t === 'gate') out.push({ m: M.get(obj.open ? 'gate_open' : 'gate'), x: px, y, z: pz });
@@ -521,6 +533,7 @@ export class Chunks {
         } else if (obj.placed && obj.t !== 'flower') {
           const built = flush(obj.t) && !tile.water ? { sides: sidesOf(x, z, 0), coverTop: lidded(x, z, 0) } : {};
           add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });
+          if (!tile.water) pane(obj, px, y, pz, 0);
           if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
           if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
         } else natural(obj, x, z, y);
@@ -537,22 +550,32 @@ export class Chunks {
     c.objects.geometry = toGeometry(mergeModels(list));
     c.roof.geometry.dispose();
     c.roof.geometry = toGeometry(mergeModels(roofs));
+    c.glass.geometry.dispose();
+    c.glass.geometry = toGeometry(mergeModels(panes[0]));
     for (let l = 1; l <= TOP_LEVEL; l++) {
       if (!c.upper[l]) {
         if (!upper[l].length && !upperRoofs[l].length) continue;
         c.upper[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
         c.upper[l].userData.storey = l; // so the cursor knows which storey it points at
         c.upperRoof[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
+        c.upperGlass[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.glassMat);
         c.upper[l].receiveShadow = true;
         c.upper[l].castShadow = c.upperRoof[l].castShadow = c.shadowed ?? true; // as the rest of its chunk (see update)
-        this.storeyGroups[l].add(c.upper[l]);
+        this.storeyGroups[l].add(c.upper[l], c.upperGlass[l]);
         this.roofGroups[l].add(c.upperRoof[l]);
       }
       c.upper[l].geometry.dispose();
       c.upper[l].geometry = toGeometry(mergeModels(upper[l]));
       c.upperRoof[l].geometry.dispose();
       c.upperRoof[l].geometry = toGeometry(mergeModels(upperRoofs[l]));
+      c.upperGlass[l].geometry.dispose();
+      c.upperGlass[l].geometry = toGeometry(mergeModels(panes[l]));
     }
+  }
+
+  // How far night has come, 0 by day to 1 under the stars: the window panes glow with it.
+  setGlow(k) {
+    this.glassMat.emissiveIntensity = k * 1.4;
   }
 
   // Meshes of the 3x3 chunks around a position, for cursor picking.

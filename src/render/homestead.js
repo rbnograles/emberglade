@@ -123,14 +123,30 @@ export function homesteadModels(m) {
     add('pitch_ridge', v.box(0, 3 * RISE + 2, 3, 7, 3 * RISE + 3, 4, 0x2f3846));
   }
   add('brick_wall', new Vox().box(0, 0, 0, 3, 5, 3, brick), 0.25);
-  // timber framing: oak posts at the corners and beams at the foot, the middle and the top, with
-  // plaster between, so a row of them reads as one half-timbered front
-  add('timber_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => ((x === 0 || x === 3) && (z === 0 || z === 3)) || y === 0 || y === 3 || y === 5
-    ? [0x5b3a24, 0x66432a][(x + y + z) % 2] : [0xeadfc6, 0xe0d3b6][(x * 3 + y + z) % 2]), 0.25);
+  // timber framing: oak posts at the corners and beams at the foot, the middle and the top stand
+  // proud, and the plaster between them sits an eighth of a tile back, so a row of them reads as a
+  // half-timbered front with depth, not a painted one. Fine across, coarse in height, to stay light.
+  {
+    const beam = (x, y, z) => [0x5b3a24, 0x66432a][(x + y + z) % 2], plaster = (x, y, z) => [0xeadfc6, 0xe0d3b6, 0xe6d9bd][(x * 3 + y + z * 5) % 3];
+    const v = new Vox();
+    for (const y of [0, 3, 5]) v.box(0, y, 0, 7, y, 7, beam);
+    for (const x of [0, 7]) for (const z of [0, 7]) v.box(x, 1, z, x, 4, z, beam);
+    for (const y of [1, 2, 4]) v.box(1, y, 1, 6, y, 6, plaster);
+    m.set('timber_wall', v.build(0.125, { ysize: 0.25 }));
+  }
   add('brick_floor', new Vox().box(0, 0, 0, 7, 0, 7, brick));
-  add('window', new Vox().box(0, 0, 0, 7, 3, 2, oak).box(0, 4, 1, 0, 11, 1, edge)
-    .box(7, 4, 1, 7, 11, 1, edge).box(0, 11, 0, 7, 11, 2, honey)
-    .box(3, 4, 1, 3, 10, 1, honey).box(1, 7, 1, 6, 7, 1, honey));
+  // A window set deep in its wall, front toward +z: a dark frame and a lintel standing proud, a sill
+  // that juts past the wall face, a cross of glazing bars, and shutters folded back against the wall
+  // either side. The panes are a model of their own ('window_glass'), lit from inside after dusk.
+  const shutter = (x, y) => (y % 2 ? 0x3f6e57 : 0x355d49);
+  m.set('window', new Vox().box(-4, 0, -1, 3, 2, 1, oak).box(-5, 3, -1, 4, 3, 4, honey)
+    .box(-4, 4, -1, -4, 10, 2, edge).box(3, 4, -1, 3, 10, 2, edge).box(-5, 11, -1, 4, 11, 4, edge)
+    .box(-1, 4, 0, 0, 10, 0, honey).box(-3, 7, 0, 2, 7, 0, honey)
+    .box(-7, 4, 4, -6, 10, 4, shutter).box(5, 4, 4, 6, 10, 4, shutter)
+    .build(0.125, { center: false }));
+  const glass = new Vox();
+  for (const x of [-3, -2, 1, 2]) for (let y = 4; y <= 10; y++) if (y !== 7) glass.set(x, y, 0, 0xffffff);
+  m.set('window_glass', glass.build(0.125, { center: false, jitter: 0 }));
   add('table', legs(new Vox(), 6, 4, 3).box(0, 4, 0, 6, 4, 4, honey));
   add('chair', legs(new Vox(), 3, 3, 2).box(0, 3, 0, 3, 3, 3, oak).box(0, 4, 0, 3, 6, 0, honey));
   const shelf = new Vox().box(0, 0, 0, 0, 8, 2, oak).box(7, 0, 0, 7, 8, 2, oak);
@@ -182,9 +198,11 @@ export function homesteadModels(m) {
   add('standing_stone', new Vox().box(0, 0, 0, 2, 5, 2, granite).box(1, 6, 1, 1, 6, 1, granite));
   add('lamp', new Vox().box(0, 0, 0, 2, 0, 2, edge).box(1, 1, 1, 1, 5, 1, brass)
     .box(0, 6, 0, 2, 8, 2, 0xffcd77).box(0, 9, 0, 2, 9, 2, edge));
-  const planter = new Vox().box(0, 0, 0, 7, 2, 2, oak);
-  for (const x of [1, 3, 6]) planter.box(x, 3, 1, x, 4, 1, 0x4f8254).set(x, 5, 1, x === 3 ? 0xffcc66 : 0xdc7d99);
-  add('planter', planter);
+  // a flower box against the back of its tile, so one set in front of a wall hugs it
+  const planter = new Vox().box(-4, 0, -4, 3, 2, -2, oak).box(-4, 2, -4, 3, 2, -2, 0x5a3d2a);
+  for (const x of [-3, -1, 1, 2]) planter.box(x, 3, -3, x, 4, -3, 0x4f8254).set(x, 5, -3, x === -1 ? 0xffcc66 : x === 2 ? 0xf2f0e8 : 0xdc7d99);
+  planter.box(-4, 3, -4, -4, 3, -4, 0x4f8254).box(3, 3, -2, 3, 4, -2, 0x5f9a5c);
+  m.set('planter', planter.build(0.125, { center: false }));
   const gate = () => new Vox().box(0, 0, 0, 0, 6, 0, edge).box(7, 0, 0, 7, 6, 0, edge);
   add('gate', gate().box(1, 2, 0, 6, 2, 0, honey).box(1, 5, 0, 6, 5, 0, honey).box(3, 3, 0, 3, 4, 0, oak));
   add('gate_open', gate().box(0, 2, 1, 0, 2, 5, honey).box(0, 5, 1, 0, 5, 5, honey));

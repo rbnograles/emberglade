@@ -6,11 +6,16 @@ description: How a single Emberglade building (house, inn, barn, chapel, guild h
 # Emberglade buildings
 
 The bar is the set of Minecraft builds the user taught from (listed at the end): half-timbered
-houses on stone bases, a snow-trimmed winter house, and a room-by-room interior collage. Today
-`timberHouse` makes a box: one wall piece per tile, windows punched into it, a roof laid on top
-and furniture dropped from a list. It reads as a box with holes. A polished building reads as a
-frame with depth, layers and a front that says who lives there. For the village a building
-stands in, see `emberglade-villages`. For walls and towers, see `emberglade-castles`.
+houses on stone bases, a snow-trimmed winter house, and a room-by-room interior collage. A
+polished building reads as a frame with depth, layers and a front that says who lives there. For
+the village a building stands in, see `emberglade-villages`. For walls and towers, see
+`emberglade-castles`.
+
+**Where it stands (first remake, 2026-12-04).** Every `timberHouse` now has a proud timber frame,
+framed windows with shutters whose panes glow after dusk, a flower box under every street window,
+a roof that overhangs on all four sides, a lantern either side of the door and a short path out,
+and, where the caller asks, a jettied upper storey. Still missing: gable trim, cross gables and
+dormers, wing masses, chimney caps and smoke, bracketed wall lanterns, and the interior room sets.
 
 ## What makes a building read as polished (do all of these)
 
@@ -20,15 +25,18 @@ stands in, see `emberglade-villages`. For walls and towers, see `emberglade-cast
    stone `base` with a timber `upper`. Keep that order in every new style.
 2. **A frame that stands proud of the wall.** Dark corner posts, posts between bays, and a beam
    or ledge at every floor line stand in front of the wall. The infill sits back between them.
-   `timber_wall` paints posts and beams onto a flat tile, which reads as wallpaper at game
-   distance. Depth needs pieces that stand forward: a corner post, a belt ledge between storeys,
-   and a sill under each window.
+   `timber_wall` does this: its posts and beams are flush with the tile face and the plaster
+   panels sit an eighth of a tile back. It is cut 8 voxels across and 6 high (`ysize` 0.25) to
+   stay light; a finer grid quadruples the quads on every village wall.
 3. **The upper storey juts out.** On the street side the upper floor overhangs the lower one,
    carried on brackets (a jetty). It throws a shadow line across the front, and that shadow is
-   most of what makes the timber houses read as old.
+   most of what makes the timber houses read as old. `timberHouse({ jetty: true })` stands every
+   storey above the ground one row further out (`frontRow(l)`); the porch roof is dropped, since
+   the jetty shelters the door. Roll it per house from `hash2`, never from the village `rand`.
+   Brackets under it are still missing.
 4. **Steep roofs that overhang and are broken up.** The pitch is steep, and the roof runs past
-   the walls on every side. `timberHouse` already carries the roof one tile past the two eave
-   walls, but the gable ends sit flush. Overhang them too, and put the trim there.
+   the walls on every side. `timberHouse` lays the roof one tile past every wall, eaves and gable
+   ends alike; a chimney clears its own cell so the stack comes up through the overhang.
    - Gable ends get a trim (bargeboard) in a contrasting colour that runs past the eave and flicks
      up at the tip. In the winter house it is a thick white outline of snow.
    - Break every long roof with at least one cross gable or dormer. One unbroken ridge reads as a
@@ -41,19 +49,25 @@ stands in, see `emberglade-villages`. For walls and towers, see `emberglade-cast
    (`planter`).
    - Arrange windows in bays, symmetrical about the door or the gable.
    - The top gable window is the focal point: round, arched or larger than the rest.
-   - Today only the front windows of the storey above the ground get planters. Give every
-     street-facing window one.
+   - The `window` model carries its own frame, a jutting sill, a lintel and green shutters folded
+     onto the wall either side (they overhang the neighbouring tiles). `timberHouse` puts a
+     `planter` under every street-facing window on every storey; the planter model sits against
+     the back of its tile, so it hugs the wall it faces away from.
 6. **The door is an event.** The door is recessed or porched, with its own small roof, a frame in
    the accent colour, a lantern on each side and a path that leads up to it. The `porch` flag
-   gives the roof. Add the lanterns and the path every time.
+   gives the roof; `timberHouse` adds the two lanterns and up to three tiles of paving for every
+   building that is not `hollow` (the chapel adds its own lanterns).
 7. **A stone chimney** rises above the ridge with a cap, on a gable end or straddling the ridge,
    and smokes when someone is home. Every lived-in house has one; barns and chapels don't.
 8. **Light it for the night.** The strongest reference image is the winter house at night: warm
    amber light against cool blue dark.
    - Put lanterns on brackets beside the door and between the upper windows.
-   - Make the windows glow from inside after dusk.
-   - `lantern` and `lamp` already add a fire light in `render/chunks.js`. A glowing window needs a
-     lit window variant that the night swaps in.
+   - Windows glow from inside after dusk. Their panes are a separate model, `window_glass`, that
+     `render/chunks.js` merges into a mesh of its own per chunk and storey, drawn with
+     `chunks.glassMat`; `main.js` passes the sky's star level to `chunks.setGlow` each frame, so
+     the glow rises with the stars. A new window-like piece gets the same pane treatment there.
+   - `lantern` and `lamp` add a fire light in `render/chunks.js`. Fire lights are pooled near the
+     player, so never use them for windows.
 9. **Region and season change the palette, not the shapes.** Keep one set of rules for how a
    house is put together, and change its materials and trim by region:
    - winter: snow on every ledge, sill and roof edge, red brick window frames and red planters;
@@ -121,7 +135,7 @@ tub, hanging lantern, barrel, crate, potted plant and candles. `shelf`, `cabinet
   - `placed(t, extra)` makes a built object, `{ t, placed: true, rotation? }`;
   - rotation is 0 for +x, 1 for +z, 2 for -x and 3 for -z (`facing(dx, dz)`).
 - **`timberHouse(plan, { x0, x1, z0, z1, front, storeys, style, gableFront, furnish, chimney,
-  porch, hollow })`** returns `{ door, cell(u, v, l), at, dirV, w, d }`.
+  porch, hollow, jetty })`** returns `{ door, cell(u, v, l), at, dirV, w, d }`.
   - Local `u` runs across the front and `v` from the back wall (0) to the front wall (`d - 1`), so
     one builder serves all four facings.
   - `chapel`, `guildHall`, `inn` and `barn` are built on top of it. New building types should be

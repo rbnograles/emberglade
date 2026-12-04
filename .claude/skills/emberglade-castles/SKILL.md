@@ -11,10 +11,16 @@ The bar is the user's castle references (listed at the end). The main ones are:
 - the castle that crowns the Castle Village;
 - an anime-world castle approach between high walls and twin red-capped towers.
 
-Today `castle()` builds a square inner curtain with six identical round towers (radius 2,
-`INNER_TOWER` = 11 storeys), one of three keeps, and a shaped outer ward. Every tower is the same
-height and width, and every wall face is flat, so it reads as a toy fort. A polished castle has a
-skyline, deep walls and an approach that makes you look up. For the town below, see
+`castle()` builds a square inner curtain with six round towers (radius 2), one of three keeps,
+and a shaped outer ward. A polished castle has a skyline, deep walls and an approach that makes
+you look up.
+
+**Where it stands (first remake, 2026-12-04).** The inner towers now differ: the twin towers at the
+inner gate stand `INNER_TOWER + 1`, one rear corner `+ 2`, and one corner is crowned (open
+battlements with a brazier, `roundTower({ crown: true })`) at `- 1`. The tower at (12, 12) stays at
+`INNER_TOWER` with its spire, because a homestead test reads it. Every curtain's top storey is a
+`corbel_wall` band under the battlements, and lanterns stand every fifth step up the approach.
+Still missing: buttress ribs, wall bases, cross loops, taller flared spires, and the stage ladder. For the town below, see
 `emberglade-villages`. For single buildings inside the walls, see `emberglade-buildings`.
 
 ## What makes a castle read as polished (do all of these)
@@ -46,8 +52,9 @@ skyline, deep walls and an approach that makes you look up. For the town below, 
    - Spires are steep and tall, about two to three times the tower's radius in height, and flare
      at the eave. They are the castle's signature from the village and from the far view
      (`render/distant.js`).
-   - Leave a few towers flat-topped with battlements, for contrast.
-   - Six identical spires in a row is the current defect.
+   - Leave a few towers flat-topped with battlements, for contrast. `crown: true` gives one, with
+     a campfire as its brazier (a real fire light at night).
+   - Never six identical spires in a row.
 4. **Walls are never flat.**
    - Run vertical buttress ribs every two or three tiles, the full height of the wall.
    - Give the wall a base: sloping, or arcaded with blind arches.
@@ -56,8 +63,10 @@ skyline, deep walls and an approach that makes you look up. For the town below, 
    - Run a wall walk behind the parapet, and let vines and moss climb the lower courses.
    - Pieces that exist: `battlement`, `slit_window`, `corbel_wall`, `arch_pilaster`,
      `banner_wall`, `crest_wall`, `rose_window`, `stone_arch` and `stone_pier`.
-   - Pieces that are missing: a buttress rib, a machicolation band, a cross loop and a blind
-     arch.
+   - `curtain` and `shapedCurtain` lay `corbel_wall` (turned outward, arrow loops between) as the
+     top course of every curtain, the village town wall included. It is a 0.125-voxel piece and
+     costs about four times a plain wall's quads, so keep it to one course.
+   - Pieces that are missing: a buttress rib, a cross loop and a blind arch.
 5. **One palette per castle, in mixed tones.** Each castle has one stone in three or four tones,
    one roof colour shared by every spire, and one window glow. The references show three:
    - blue-grey stone with dark brown spires: the Castle Village and Stark;

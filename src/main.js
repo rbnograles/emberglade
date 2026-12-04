@@ -3333,6 +3333,7 @@ function step(dt) {
   // the far land is there before the fog opens: until both rings are first built the haze stays close
   const farReady = outerLand.cx !== null ? sight : farLand.cx !== null ? Math.min(sight, 300) : 120;
   sky.update(game.time, p.x, playerY, p.z, camDist, camera.position, clock, game.raining, haze, gloom, farReady + aboveGround * AIR_VIEW.perMetre, OUTER_RADIUS - 48);
+  chunks.setGlow(sky.dome.material.uniforms.stars.value); // windows light up as the stars come out
   // Hero Descent aims from above the clouds: they are cleared away so the circle and the creatures in it show
   for (const { mesh } of sky.cloudGroups) mesh.visible = !game.actives?.descent;
   fires.update(chunks.fires(), p.x, p.z, clock, game.isNight);

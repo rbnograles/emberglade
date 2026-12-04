@@ -50,8 +50,12 @@ buildings, see `emberglade-buildings`. For the castle above the town and its app
 6. **Light the way.** Put lanterns on posts at every junction, landing and gate, and along streets
    at a steady rhythm.
    - Village streets need them closer together than highways do. `roads.js` spaces highway
-     lanterns `LANTERN_EVERY` (28) tiles apart.
-   - At night the lit paths are what draw the town's layout.
+     lanterns `LANTERN_EVERY` (28) tiles apart; `village()` puts one every 6 tiles down each
+     boulevard on alternate sides, and sixteen round the ring avenue's outer edge where the ground
+     is open (`open(x, z)`: no wall, door or window within a tile).
+   - At night the lit paths are what draw the town's layout, and the windows glow with them.
+   - Flowers (`{ t: 'flower', v }`, natural and pickable) and the odd bush line both edges of the
+     boulevards wherever the same `open` test passes. Routines count flowers as `planter` sites.
 7. **Water is a feature, not a hole.** The "starter pond" is the model:
    - an irregular outline, dug one tile deep;
    - a rim of low stone coping, and a small wooden dock;
@@ -117,9 +121,12 @@ buildings, see `emberglade-buildings`. For the castle above the town and its app
     slope too.
   - The 3D wall pieces, the terraces and the big map all read the same function, so they stay
     aligned.
-- **Fields.** `field(plan, cx, cz, rand)` makes a 7 × 5 fenced plot of `soil` with one gate facing
-  the street, planted with wheat, turnips or pumpkins.
-  - `world/crops.js` also has carrots, potatoes, corn and tomatoes. Use them for crop bands.
+- **Fields.** `field(plan, cx, cz, rand, roof)` makes a 7 × 5 fenced plot of `soil` with one gate
+  facing the street. `rand` picks the family as it always did (so a village's later rolls are not
+  shifted) and the spot picks the crop within it: wheat or corn, turnips or carrots, pumpkins or
+  potatoes. Given a roof material, the gate stands under its own little roof and a lantern lights
+  the way in.
+  - Tomatoes are unused so far. Bands of several crops in one field are still to come.
   - A farm-district plot is a field plus a `bed` and a work piece by its gate.
 - **Placement.** `planSettlement(seed, cellX, cellZ, natural)` places settlements on a
   `CELL`-sized (448) grid. `roads.js` joins the towns with highways.
