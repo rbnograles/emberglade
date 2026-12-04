@@ -682,13 +682,14 @@ game.on((type, data) => {
     feel.feedback('large', { stop: (data.air && !data.aloft) || (data.hits ?? 1) > 0 });
   }
   // sounds
-  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw' }[data.kind] ?? 'craft');
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw' }[data.kind] ?? 'craft');
   else if (type === 'bladeart') {
     // the stance or charge draws, the dash (or, from the air, the crescent loosed) whooshes, the landing booms;
     // on the ground the crescent leaves silently, a breath after the dash's own whoosh
     const sound = data.phase === 'land' ? 'boom' : data.phase === 'dash' || (data.phase === 'cut' && data.air) ? 'shoot' : data.phase === 'cut' ? null : 'draw';
     if (sound) sfx(sound);
   }
+  else if (type === 'meteorcast') { if (data.phase === 'release' || data.phase === 'fall') sfx(data.phase === 'release' ? 'boom' : 'shoot'); }
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
   else if (type === 'hit') {
@@ -2837,8 +2838,8 @@ function step(dt, realDt = dt) {
   }
   dx += controllers.state.x;
   dz += controllers.state.y;
-  // a sword art under way holds the body to its stance, dash or charge
-  if (game.actives?.blade) dx = dz = 0;
+  // a sword art under way holds the body to its stance, dash or charge, and a meteor cast to its circle
+  if (game.actives?.blade || game.actives?.meteor) dx = dz = 0;
   const moving = dx !== 0 || dz !== 0;
   const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring;
   const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
@@ -2860,6 +2861,9 @@ function step(dt, realDt = dt) {
   playerModel.descending = game.soarDropping || game.actives?.descent?.phase === 'plunge' || (!game.soaring && !swimming && !riding && p.vy < -3 && !game.gliding);
   playerModel.bladeArt = game.actives?.blade ? { phase: game.actives.blade.phase, t: game.actives.blade.t, air: game.actives.blade.air, time: game.actives.blade.time } : null;
   if (game.actives?.blade) playerModel.facing = Math.atan2(game.actives.blade.ux, game.actives.blade.uz);
+  const meteorCast = game.actives?.meteor;
+  playerModel.meteorCast = meteorCast ? { phase: meteorCast.phase, t: meteorCast.t, time: meteorCast.time } : null;
+  if (meteorCast) playerModel.facing = Math.atan2(meteorCast.ux, meteorCast.uz);
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
     ? game.vehicleSpeed(riding)
@@ -3235,7 +3239,11 @@ function step(dt, realDt = dt) {
       if (f) CINE_PIVOT.set(lookAt.x + (at.x - lookAt.x) * f, lookAt.y + (at.y + 1 - lookAt.y) * f, lookAt.z + (at.z - lookAt.z) * f);
       const ox = camera.position.x - lookAt.x, oy = camera.position.y - lookAt.y, oz = camera.position.z - lookAt.z;
       const r = Math.hypot(ox, oy, oz) || 1, dist = r * (1 + (cine.dist - 1) * cineK);
-      const yaw = Math.atan2(ox, oz) + cine.yaw * cineK, pitch = Math.min(1.45, Math.max(-0.35, Math.atan2(oy, Math.hypot(ox, oz)) + cine.pitch * cineK));
+      let yaw = Math.atan2(ox, oz) + cine.yaw * cineK;
+      // front: round to the hero's face (the camera stands on the side they face)
+      if (cine.front) yaw += Math.atan2(Math.sin(playerModel.facing - yaw), Math.cos(playerModel.facing - yaw)) * cine.front * cineK;
+      CINE_PIVOT.y += cine.lift * cineK;
+      const pitch = Math.min(1.45, Math.max(-0.35, Math.atan2(oy, Math.hypot(ox, oz)) + cine.pitch * cineK));
       CINE_DIR.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       // swung toward a cliff or a wall, it slides along the rock as the follow camera does; from a point
       // with no room at all (the view drawn toward a skill landing behind a hill) it keeps its line
@@ -3244,6 +3252,12 @@ function step(dt, realDt = dt) {
       else camera.position.copy(CINE_PIVOT).addScaledVector(CINE_DIR, dist);
       camera.position.y = Math.max(camera.position.y, game.topAt(camera.position.x, camera.position.z) + 0.9);
       lookAt.copy(CINE_PIVOT);
+      // look: the gaze tips up from where the camera stands, toward something in the sky
+      if (cine.look) {
+        const lx = lookAt.x - camera.position.x, ly = lookAt.y - camera.position.y, lz = lookAt.z - camera.position.z;
+        const flat = Math.hypot(lx, lz) || 1e-3, reach = Math.hypot(flat, ly), up = Math.min(1.35, Math.atan2(ly, flat) + cine.look * cineK);
+        lookAt.set(camera.position.x + (lx / flat) * Math.cos(up) * reach, camera.position.y + Math.sin(up) * reach, camera.position.z + (lz / flat) * Math.cos(up) * reach);
+      }
     }
   }
   // (the shake is a turn of the aimed camera while the frame is drawn: see frame() and render/feel.js)
@@ -3330,7 +3344,7 @@ function step(dt, realDt = dt) {
       clicked = false;
     }
   }
-  const descentBusy = !!game.actives?.descent || !!game.actives?.blade;
+  const descentBusy = !!game.actives?.descent || !!game.actives?.blade || !!game.actives?.meteor;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
   const ranged = !descentBusy && rangedOf(game.held);
