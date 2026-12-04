@@ -192,7 +192,8 @@ export class Actives {
   // Returns true when it went off.
   cast(id, aim = {}) {
     if (this.descent && this.descent.id === id && (this.descent.phase === 'hover' || this.descent.phase === 'leap')) {
-      return this.confirmHeroDescent(aim);
+      // aimed in the air (touch): a second press slams onto the mark as steered, not a new guess
+      return this.confirmHeroDescent(this.descent.airAim ? {} : aim);
     }
     const g = this.game, why = this.blocker(id);
     if (why) {
@@ -224,7 +225,7 @@ export class Actives {
     const cost = base * (1 + (a.chargeMana ?? 0) * charge);
     if (a.bow || a.kind === 'volley') this.equipBow();
     // body: the creature (or person) under the cursor, for a skill that keeps to its target (the sword arts)
-    const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r, body: aim.body ?? null, charge });
+    const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r, body: aim.body ?? null, charge, airAim: !!aim.airAim });
     if (ok === false) {
       if (person) person.aimed = wasAimed ?? 0;
       return false;
@@ -431,11 +432,12 @@ export class Actives {
    * pausing high above to adjust aim cleanly, then crashing onto the final target.
    * Benefits: Supports interactive cursor/movement target adjustment while airborne and auto-dives if unconfirmed.
    */
-  cast_hero_descent(id, a, v, { p, dx, dz, at, power }) {
+  cast_hero_descent(id, a, v, { p, dx, dz, at, power, airAim = false }) {
     const g = this.game;
     if (this.descent) return false;
     const range = v('range') ?? 120;
-    const dest = this.resolveLandingSpot(p, at, dx, dz, range);
+    // airAim (touch): rise straight up with the mark beneath, and pick the landing from the air
+    const dest = airAim ? { x: p.x, y: g.standY(p.x, p.z), z: p.z } : this.resolveLandingSpot(p, at, dx, dz, range);
     // Part 1 Takeoff Shatter: fractures launch terrain (heals in 0.5 days like takeoff craters)
     const takeoffY = g.standY(p.x, p.z);
     g.carveCrater?.(p.x, p.z, 3.2, 1.1, { shatterAt: g.day + g.time + 0.5 });
@@ -457,7 +459,8 @@ export class Actives {
       t: 0,
       riseTime: 0.9,
       hoverTime: 0,
-      maxHover: 4.0,
+      maxHover: airAim ? 6.0 : 4.0,
+      airAim,
       diveTime: 0.32,
       diveT: 0,
       radius: v('radius') ?? a.radius ?? 12,
@@ -491,6 +494,23 @@ export class Actives {
     d.tx = dest.x;
     d.ty = dest.y;
     d.tz = dest.z;
+    return true;
+  }
+
+  // Slides the landing mark by (mx, mz) tiles while hovering, kept within range of the hero and off
+  // blocked ground (the mark stays put rather than jump when the slide would land on a wall).
+  nudgeHeroDescent(mx, mz) {
+    const d = this.descent;
+    if (!d || d.phase !== 'hover' || !(mx || mz)) return false;
+    const g = this.game, p = g.player, range = d.range ?? 120;
+    let x = d.tx + mx, z = d.tz + mz;
+    const far = Math.hypot(x - p.x, z - p.z);
+    if (far > range) [x, z] = [p.x + ((x - p.x) * range) / far, p.z + ((z - p.z) * range) / far];
+    const y = g.standY(x, z);
+    if (g.blocked?.(x, z, 0.3, false, y)) return false;
+    d.tx = x;
+    d.ty = y;
+    d.tz = z;
     return true;
   }
 
