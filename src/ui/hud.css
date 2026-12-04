@@ -154,8 +154,6 @@ canvas#game { touch-action: none; }
   .damage-numbers .dmg.boss { font-size: 14px; }
   .damage-numbers .dmg.crit { font-size: 16px; }
   body:has(#bossbar:not([hidden])) :is(#goal, #quests) { display: none; }
-  body:has(#bossbar:not([hidden])) #toasts { top: calc(96 * var(--u)); }
-  body:has(#bossbar:not([hidden])) #status { top: calc(96 * var(--u)); }
 }
 @media (prefers-reduced-motion: reduce) { #bossbar .bb-fill { transition: none; } }
 
@@ -426,12 +424,13 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #day { padding: calc(5 * var(--u)) calc(10 * var(--u)); font-size: calc(12 * var(--u)); }
   #btn-view, #btn-full, #btn-pause, .dev-link { width: calc(32 * var(--u)); height: calc(32 * var(--u)); font-size: calc(16 * var(--u)); }
   #btn-view svg, #btn-full svg, .dev-link svg { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
-  #status { position: fixed; top: calc(44 * var(--u)); left: 50%; transform: translateX(-50%); max-width: min(44vw, calc(330 * var(--u))); padding: calc(3 * var(--u)) calc(10 * var(--u)); font-size: calc(11 * var(--u)); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #toasts { top: calc(72 * var(--u)); bottom: auto; left: 50%; transform: translateX(-50%); align-items: center; max-width: 44vw; gap: calc(3 * var(--u)); }
-  #toasts > div { padding: calc(2 * var(--u)) calc(10 * var(--u)); font-size: calc(11 * var(--u)); text-align: center; }
-  #toasts > div:nth-last-child(n+3) { display: none; } /* two at most, so they never reach the hotbar */
-  body:has(#touch-controls .layer:not([hidden])) #status { top: calc(82 * var(--u)); }
-  body:has(#touch-controls .layer:not([hidden])) #toasts { top: calc(108 * var(--u)); }
+  /* notices (status, toasts, thirst) stack just above the hotbar on a faint plate, out of the way of the top HUD */
+  #bottom > :is(#toasts, #status) { position: static; transform: none; }
+  #status { max-width: 100%; padding: calc(2 * var(--u)) calc(10 * var(--u)); font-size: calc(11 * var(--u)); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(20, 16, 14, 0.32); }
+  #status.harsh { background: rgba(184, 50, 63, 0.5); animation: none; }
+  #toasts { align-items: center; max-width: 100%; gap: calc(3 * var(--u)); }
+  #toasts > div { max-width: 100%; padding: calc(2 * var(--u)) calc(10 * var(--u)); font-size: calc(11 * var(--u)); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(20, 16, 14, 0.32); }
+  #toasts > div:nth-last-child(n+3) { display: none; } /* two at most, so the stack stays short */
   body:has(#touch-controls .layer:not([hidden])) #goal { display: none; } /* the build buttons are busy enough */
   .waypoint { font-size: 11px; }
   .waypoint.far { display: none; } /* the compass already points the way; edge tags would land on the controls */
@@ -440,8 +439,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #bottomright { top: calc(44 * var(--u)); bottom: auto; right: var(--safe-r); flex-direction: column-reverse; gap: calc(3 * var(--u)); }
   #minimap { width: calc(78 * var(--u)); height: calc(78 * var(--u)); border-width: 2px; border-radius: calc(12 * var(--u)); }
   #home-label { max-width: calc(130 * var(--u)); padding: 1px calc(6 * var(--u)); font-size: calc(10 * var(--u)); }
-  /* the bounty meter shrinks to its helms and sits left of the minimap, so the right edge stays free for the pad */
-  #bottomright #bounty-hud { position: absolute; top: 0; right: calc(100% + calc(5 * var(--u))); padding: calc(3 * var(--u)) calc(6 * var(--u)); border-radius: calc(8 * var(--u)); }
+  /* the bounty meter shrinks to its helms and sits just left of the map itself (the box is as wide as the caption), so the right edge stays free for the pad */
+  #bottomright #bounty-hud { position: absolute; top: 0; right: calc(82 * var(--u)); padding: calc(3 * var(--u)) calc(6 * var(--u)); border-radius: calc(8 * var(--u)); }
   #bounty-hud .bounty-hud-label { display: none; }
   #bounty-hud .bounty-helm { width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
 
@@ -473,7 +472,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #btn-chronicle, #btn-pack { width: clamp(34px, 5.6vw, calc(46 * var(--u))); height: clamp(34px, 5.6vw, calc(46 * var(--u))); border-radius: calc(11 * var(--u)); touch-action: none; }
   #btn-chronicle img, #btn-pack img { width: 88%; height: 88%; }
   #hint { min-height: 0; max-width: 100%; gap: calc(8 * var(--u)); padding: 2px calc(8 * var(--u)); font-size: calc(11 * var(--u)); overflow: hidden; text-overflow: ellipsis; }
-  #hungry { max-width: 100%; padding: calc(4 * var(--u)) calc(10 * var(--u)); font-size: calc(12 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hungry { max-width: 100%; padding: calc(3 * var(--u)) calc(10 * var(--u)); font-size: calc(12 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(122, 74, 28, 0.38); border-width: 1px; border-color: rgba(242, 201, 76, 0.55); }
   #vehicle-status { grid-template-columns: 1fr 1fr; width: 100%; max-width: calc(420 * var(--u)); gap: 2px calc(6 * var(--u)); }
   #vehicle-status .bar { padding: 2px 6px; }
   #vehicle-status .bar i { flex: 1; width: auto; height: 7px; }
@@ -522,10 +521,11 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #touch-controls .touch-pad button[data-slot='i1'] { right: calc(72 * var(--u)); bottom: calc(72 * var(--u)); }
   #touch-controls .touch-pad button[data-slot='o1'] { right: calc(123 * var(--u)); bottom: calc(119 * var(--u)); }
   #touch-controls .touch-pad button[data-slot='o2'] { right: calc(162 * var(--u)); bottom: calc(42 * var(--u)); }
-  #touch-controls .touch-pad :is(.run, .dive) { width: calc(52 * var(--u)); height: calc(52 * var(--u)); }
+  #touch-controls .touch-pad :is(.run, .dive, .skydive) { width: calc(52 * var(--u)); height: calc(52 * var(--u)); }
   #touch-controls .touch-pad button[data-slot='i1'] { width: calc(58 * var(--u)); height: calc(58 * var(--u)); }
   #touch-controls .touch-pad .run.on { color: #2b2420; background: var(--accent); border-color: var(--accent); } /* latched on by a tap */
   /* in the air or the water the movement buttons take the sky-blue of the mana bar, so the change of mode reads at a glance */
+  #touch-controls .touch-pad .skydive { color: #ffd9a0; border-color: #e6904f; background: rgba(70, 36, 20, 0.9); }
   #touch-controls .touch-pad :is(.jump, .dive, .run)[data-verb]:not([data-verb='Jump']):not([data-verb='Run']) { color: #cfe6ff; border-color: #6fa8e6; background: rgba(28, 44, 70, 0.9); }
 
   /* the skill wheel, in the pad's corner: nine slices round a knob. Drag the knob to a slice and let go to cast,

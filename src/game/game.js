@@ -464,6 +464,7 @@ export class Game {
     this.soaring = false; // flying on the wings of a full rank set of S or above or Unique+ flight clothing; not saved
     this.soarLaunch = null; // short takeoff animation: { from, to, elapsed }
     this.soarDropping = false; // true after double-tapping Space mid-flight to plummet and slam the ground
+    this.soarDiveAsked = false; // the touch Sky Dive button: the same drop-slam as a double tap of Space
     this.soarDropImmunity = 0; // brief post-drop grace window (seconds) keeping the diver unharmed
     this.soarDropStruck = null; // Set of targets struck mid-air during the current drop-from-flight dive
     this.gracefulDescending = false; // true while holding Graceful Descent (Alt/ArrowDown) to float softly down
@@ -2176,6 +2177,8 @@ export class Game {
     const p = this.player;
     const v = this.vehicle;
     const pressed = jump && !this.jumpHeld; // jump has just gone down, not been held from before
+    const diveAsked = this.soarDiveAsked && this.soaring && !this.soarDropping;
+    this.soarDiveAsked = false;
     this.jumpHeld = jump;
     if (this.spaceTapTimer > 0) this.spaceTapTimer = Math.max(0, this.spaceTapTimer - dt);
     if (this.sonicBoost.cooldown > 0) this.sonicBoost.cooldown = Math.max(0, this.sonicBoost.cooldown - dt);
@@ -2288,8 +2291,8 @@ export class Game {
       // Double-tap Space in flight initiates an unstoppable drop-down slam
       if (burstTap) {
         this.spaceTapTimer = 0;
-      } else if (pressed) {
-        if (this.spaceTapTimer > 0) {
+      } else if (pressed || diveAsked) {
+        if (this.spaceTapTimer > 0 || diveAsked) {
           this.soarDropping = true;
           this.emit('soardive', { x: p.x, y: p.y, z: p.z, floor, fire: this.hasEffect('fireWalk') }); // the dive begins (see SkillFx.diveStart)
           this.soarLaunch = null;
