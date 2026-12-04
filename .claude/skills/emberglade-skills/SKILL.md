@@ -190,3 +190,30 @@ Tests cannot show how an effect looks. Check every visual change in the Browser 
 - The user often writes in Taglish, with reference images. Take the look from the picture, keep the
   skill's own theme colours unless told otherwise, and say which moment an effect is attached to
   (stance, dash, cut, landing), so it can be moved.
+
+## 9. Sword blows and the sky dive
+
+Both are drawn in skillfx.js from plain game events, with no skill node.
+
+- **Every melee weapon has a look**, in `MELEE_FX_THEMES`, keyed by item id. `primary` and `accent`
+  are its colours and `scale` its size. `style` is what the blow adds, taken from the item's `hint`
+  text and drawn by `weaponTouch`: `ember`, `frost`, `gold`, `silver`, `venom`, `tide`, `storm`,
+  `rune`, `abyss`, `eclipse`, `sovereign`, `beast`, `nature`. `arc` adds the wide sweep over the
+  ground (blades that cleave), `wave` throws a crescent on past the blow (only where the hint
+  promises waves or arcs), `dark` lays a shadow behind the cut, `double` cuts twice.
+- A new weapon gets a theme entry in the same change. A hint that names an element ("icy arcs",
+  "eclipse blade waves") must be matched by its `style`. `tests/dive-and-blades.test.js` runs every
+  melee weapon and fails if one draws nothing or leaves something behind.
+- Each swing's cut is `cut()` between hero and foe, tilted by `SLASH_COMBO` so a run of swings does
+  not repeat. Keep a touch small and at the point struck: swings come every 0.3 s.
+- **The sky dive** (double tap of Space in flight, `Game.soarDropping`): the game emits `soardive`
+  when it starts and `soarimpact` with `dive: true` when it lands. `diveStart` flashes and lights a
+  rune seal on the ground below, `updateDive` leaves fine concentric rings under the diver (a tunnel
+  they fall through), streaks and crackle, and grows the seal as they near it; `diveImpact` is the
+  landing (flash, star, beam, dome, seal, crawling lightning). Colours are `DIVE_LOOKS` (`sky`, or
+  `fire` for one who walks in fire). The diver goes head-first while high (`soarDive`, `flyTargetPitch` in characters.js) and turns
+  upright into the drop stance in the last 7 tiles: the stance was asked for earlier, so keep both.
+- Tunnel rings are fine lines (`thinRingGeometry`), three at a time. Thick rings read as a target, not speed.
+
+Taught from: https://www.instagram.com/reels/DfmiemmOAxZ/ (Arcane Vortex mod showcase: winged dive
+through rings, ground seal, dome, sky beam, star glints).

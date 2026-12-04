@@ -2273,6 +2273,7 @@ export class Game {
       } else if (pressed) {
         if (this.spaceTapTimer > 0) {
           this.soarDropping = true;
+          this.emit('soardive', { x: p.x, y: p.y, z: p.z, floor, fire: this.hasEffect('fireWalk') }); // the dive begins (see SkillFx.diveStart)
           this.soarLaunch = null;
           this.soarDropStruck = new Set();
           this.gracefulDescending = false;
@@ -2364,7 +2365,7 @@ export class Game {
         if (soft) {
           this.emit('softland', { x: p.x, y: floor, z: p.z, wet: !!under.water, fire: this.hasEffect('fireWalk') });
         } else {
-          this.soarImpact('land', dropHeight);
+          this.soarImpact('land', dropHeight, wasDropping);
         }
         const landedFloor = Math.max(this.standY(p.x, p.z), under.water && !this.aloft(under) ? this.waterAt(p.x, p.z) : -Infinity);
         p.y = landedFloor;
@@ -7680,7 +7681,7 @@ export class Game {
    * @param {number} [dropHeight=0] - Altitude difference (meters) across takeoff lift or descent drop.
    * @returns {{ phase: string, x: number, y: number, z: number, radius: number, dented: number, hit: number }} Impact summary.
    */
-  soarImpact(phase = 'land', dropHeight = 0) {
+  soarImpact(phase = 'land', dropHeight = 0, dive = false) {
     const p = this.player, x = p.x, z = p.z;
     const isLand = phase === 'land';
     const R = isLand
@@ -7717,7 +7718,7 @@ export class Game {
     const intensity = isLand ? Math.min(1, 0.58 + Math.max(0, dropHeight) * 0.025) : 0.65;
     const fire = this.hasEffect('fireWalk');
     this.record('soar_impact');
-    this.emit('soarimpact', { phase, x, y: afterY, z, radius: R, drop: dropHeight, dented, hit, wet: !!tileHere.water, lava: !!tileHere.lava, fire });
+    this.emit('soarimpact', { phase, x, y: afterY, z, radius: R, drop: dropHeight, dive, dented, hit, wet: !!tileHere.water, lava: !!tileHere.lava, fire });
     this.emit('tremor', { source: 'soar_impact', phase, x, y: afterY, z, radius: R, intensity, wet: !!tileHere.water, fire });
     return { phase, x, y: afterY, z, radius: R, dented, hit, wet: !!tileHere.water, lava: !!tileHere.lava, fire };
   }

@@ -781,11 +781,11 @@ game.on((type, data) => {
     } else {
       sfx('rumble');
     }
+  } else if (type === 'soardive') {
+    sfx('sonic_boom'); // the sky dive begins
   } else if (type === 'sonicboom') {
     skillFx.event('sonicboom', { ...data, heading: playerModel.facing }); // a Double Burst's Mach discs face the line of flight
     if (data.zoomForward) sonicZoomTime = SONIC_ZOOM_DURATION;
-  } else if (type === 'soarimpact') {
-    skillFx.event('soarimpact', data);
   } else if (type === 'softland') {
     sparks.burst(data.x, data.y + 0.15, data.z, data.wet ? 0x8be8ff : data.fire ? 0xffc857 : 0xe8e0d0, 8, 2.0);
     sfx(data.wet ? 'splash' : 'step');
@@ -2875,6 +2875,7 @@ function step(dt, realDt = dt) {
   // a Double Burst squeezes the ring at the feet and throws the wings wide (see PlayerModel.update)
   playerModel.sonicBurstT = game.sonicBoosting && game.sonicBurst ? game.sonicBurst.t : null;
   playerModel.soarDropping = game.soarDropping || game.actives?.descent?.phase === 'plunge';
+  playerModel.soarDive = game.soarDropping && playerY - game.standY(p.x, p.z) > 7; // turns upright to land
   playerModel.gracefulDescending = game.gracefulDescending;
   playerModel.descending = game.soarDropping || game.actives?.descent?.phase === 'plunge' || (!game.soaring && !swimming && !riding && p.vy < -3 && !game.gliding);
   playerModel.bladeArt = game.actives?.blade ? { phase: game.actives.blade.phase, t: game.actives.blade.t, air: game.actives.blade.air, time: game.actives.blade.time } : null;

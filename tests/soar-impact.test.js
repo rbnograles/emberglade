@@ -277,6 +277,15 @@ describe('soaring takeoff and descent crater attack', () => {
     expect(model.legL.rotation.x).toBeLessThan(-0.4);
     expect(model.legR.rotation.x).toBeGreaterThan(0.15);
     expect(model.armR.rotation.x).toBeLessThan(-0.5);
+
+    // high in a sky dive they go head-first, and turn upright into that stance as the ground nears
+    const diver = new PlayerModel();
+    diver.soaring = diver.soarDropping = diver.descending = diver.soarDive = true;
+    for (let i = 0; i < 20; i++) diver.update(0.05, false, 9, false, 1.0, false);
+    expect(diver.group.rotation.x).toBeGreaterThan(2);
+    diver.soarDive = false;
+    for (let i = 0; i < 20; i++) diver.update(0.05, false, 9, false, 1.0, false);
+    expect(diver.group.rotation.x).toBeLessThan(0.35);
   });
 
   it('supports crater-free graceful descent with gentle wing posture and softland event', () => {
