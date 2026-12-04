@@ -440,8 +440,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #bottomright { top: calc(44 * var(--u)); bottom: auto; right: var(--safe-r); flex-direction: column-reverse; gap: calc(3 * var(--u)); }
   #minimap { width: calc(78 * var(--u)); height: calc(78 * var(--u)); border-width: 2px; border-radius: calc(12 * var(--u)); }
   #home-label { max-width: calc(130 * var(--u)); padding: 1px calc(6 * var(--u)); font-size: calc(10 * var(--u)); }
-  /* the bounty meter shrinks to its helms and sits left of the minimap, so the right edge stays free for the pad */
-  #bottomright #bounty-hud { position: absolute; top: 0; right: calc(100% + calc(5 * var(--u))); padding: calc(3 * var(--u)) calc(6 * var(--u)); border-radius: calc(8 * var(--u)); }
+  /* the bounty meter shrinks to its helms and sits just left of the map itself (the box is as wide as the caption), so the right edge stays free for the pad */
+  #bottomright #bounty-hud { position: absolute; top: 0; right: calc(82 * var(--u)); padding: calc(3 * var(--u)) calc(6 * var(--u)); border-radius: calc(8 * var(--u)); }
   #bounty-hud .bounty-hud-label { display: none; }
   #bounty-hud .bounty-helm { width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
 
