@@ -1,5 +1,5 @@
 /**
- * Parallel Progression Questlines ("Paths") for Emberglade: nine distinct multi-step quest flows
+ * Parallel Progression Questlines ("Paths") for Emberglade: thirteen multi-step quest flows (the last four give the EX suits)
  * running alongside Hesper's main story and The Twelve.
  *
  * How: Defines `QUESTLINES` (five themed 6-step paths: Forge, Beast Hunter, Hearths, Arcanist, Vanguard)
@@ -16,7 +16,7 @@
  * - Grants permanent stat points, skill points, coins, XP bursts, and quest-unlocked OP Relic Arts.
  * - Fully persisted in save JSON with clean backwards-compatible upgrades for pre-existing saves.
  */
-import { xpToNext } from './progress.js';
+import { xpToNext, MAX_LEVEL } from './progress.js';
 import { rankIndex } from './guild.js';
 import { TIERS } from './mythics.js';
 import { NODE } from './skilltree.js';
@@ -24,6 +24,7 @@ import { ITEMS } from './items.js';
 import { OUTFIT_LIST } from './outfits.js';
 import { TITLES, checkTitleUnlocks } from './titles.js';
 import { teacherById, teacherForPath as teacherDefinitionForPath } from './teachers.js';
+import { REGIONS } from '../world/regions.js';
 
 const COPPER_GEAR = ['copper_axe', 'copper_pickaxe', 'copper_sword', 'copper_helmet', 'copper_chestplate', 'copper_boots'];
 const IRON_GEAR = ['iron_axe', 'iron_pickaxe', 'iron_sword', 'iron_helmet', 'iron_chestplate', 'iron_boots', 'iron_bar'];
@@ -61,6 +62,10 @@ const hasAnyItem = (game, ids, counts, counterKey = null) => {
  * @param {string[]} ids - Candidate item ids.
  * @returns {number} Count of matched distinct items.
  */
+// How many of a creature kind the player has slain, and how many of the twelve countries they have walked.
+const slainOf = (game, kind) => game.journal?.slain?.[kind] ?? 0;
+const countriesWalked = (game) => Object.keys(REGIONS).filter((id) => game.journal?.places?.has(id)).length;
+
 const countOwnedItems = (game, ids) => ids.filter((id) => game.journal?.items?.has(id) || game.inv?.count(id) > 0 || game.armor?.slots?.some((s) => s?.id === id)).length;
 
 /**
@@ -780,6 +785,246 @@ export const QUESTLINES = Object.freeze([
       },
     ],
   },
+  // The three EX suits beside Transcendent, each earned by doing what it was built for. The guild master
+  // offers them to a candidate for EX (rank SSS and up); a suit can still be crafted once rank EX is reached.
+  {
+    id: 'aegis',
+    name: 'Path of the Aegis',
+    colour: '#2f6fd8',
+    suit: 'aegis',
+    unlock: (g) => (g.guild?.index ?? 0) >= rankIndex('SSS'),
+    lockedText: 'Reach Guild rank SSS: the guild master keeps this suit for a candidate for EX.',
+    summary: 'Aegis Prime was built to stand in front of everyone else. The Guild gives it, a piece at a time, to the one who keeps standing there.',
+    steps: [
+      {
+        id: 'aegis_1',
+        title: 'The Line Asked For',
+        text: 'Turn back a great creature that has broken loose to march on a castle or village',
+        target: 1,
+        measure: (g) => g.disasters?.stopped ?? 0,
+        reward: { xpLevels: 2, coins: 2000, statPoints: 2, skillPoints: 2, items: [['aegis_sabatons', 1]] },
+      },
+      {
+        id: 'aegis_2',
+        title: 'Hearths Kept',
+        text: 'Restore six keeper hearths, so the dusk has less ground to take',
+        target: 6,
+        measure: (g) => g.encounters?.restored?.size ?? 0,
+        reward: { xpLevels: 2.5, coins: 4000, statPoints: 2, skillPoints: 2, items: [['aegis_vambraces', 1]] },
+      },
+      {
+        id: 'aegis_3',
+        title: 'Walls Taken Back',
+        text: 'Liberate six fortresses from the Free Companies and the Unbound',
+        target: 6,
+        measure: (g) => g.worldStory?.liberated?.size ?? 0,
+        reward: { xpLevels: 3, coins: 6000, statPoints: 3, skillPoints: 3, items: [['aegis_greaves', 1]] },
+      },
+      {
+        id: 'aegis_4',
+        title: 'The Garrison\'s Debt',
+        text: 'Bring down the Behemoth, which crushed a castle garrison',
+        target: 1,
+        measure: (g) => slainOf(g, 'behemoth'),
+        reward: { xpLevels: 4, coins: 9000, statPoints: 3, skillPoints: 3, items: [['aegis_pauldrons', 1]] },
+      },
+      {
+        id: 'aegis_5',
+        title: 'Every Gate Held',
+        text: 'Turn back three great creatures on the march',
+        target: 3,
+        measure: (g) => g.disasters?.stopped ?? 0,
+        reward: { xpLevels: 5, coins: 12000, statPoints: 4, skillPoints: 4, items: [['aegis_cuirass', 1]] },
+      },
+      {
+        id: 'aegis_6',
+        title: 'First in the Line',
+        text: 'Reach rank EX at the Adventurers\' Guild',
+        target: 1,
+        measure: (g) => ((g.guild?.index ?? 0) >= rankIndex('EX') ? 1 : 0),
+        reward: { xpLevels: 6, coins: 18000, statPoints: 5, skillPoints: 6, items: [['aegis_helm', 1]] },
+      },
+    ],
+  },
+  {
+    id: 'eclipse',
+    name: 'Path of the Eclipse',
+    colour: '#c8203c',
+    suit: 'eclipse',
+    unlock: (g) => (g.guild?.index ?? 0) >= rankIndex('SSS'),
+    lockedText: 'Reach Guild rank SSS: the guild master keeps this suit for a candidate for EX.',
+    summary: 'Eclipse Reaver was made for nothing but the kill. The Guild gives it to whoever hunts down what the rest of us run from.',
+    steps: [
+      {
+        id: 'eclipse_1',
+        title: 'Blood on the Blade',
+        text: 'Slay three Legendary creatures, or stronger',
+        target: 3,
+        measure: (g, c) => c['slay:legendary'] ?? 0,
+        reward: { xpLevels: 2, coins: 2000, statPoints: 2, skillPoints: 2, items: [['eclipse_sabatons', 1]] },
+      },
+      {
+        id: 'eclipse_2',
+        title: 'The Choir\'s Sellswords',
+        text: 'Defeat ten mercenaries; the Unbound pay many of them',
+        target: 10,
+        measure: (g) => g.mercenaries?.kills ?? 0,
+        reward: { xpLevels: 2.5, coins: 4000, statPoints: 2, skillPoints: 2, items: [['eclipse_vambraces', 1]] },
+      },
+      {
+        id: 'eclipse_3',
+        title: 'Storm the Strongholds',
+        text: 'Liberate twelve fortresses',
+        target: 12,
+        measure: (g) => g.worldStory?.liberated?.size ?? 0,
+        reward: { xpLevels: 3, coins: 6000, statPoints: 3, skillPoints: 3, items: [['eclipse_greaves', 1]] },
+      },
+      {
+        id: 'eclipse_4',
+        title: 'The Lord of the Ash',
+        text: 'Slay the Ashen archon, which burned the Ashlands grey',
+        target: 1,
+        measure: (g) => slainOf(g, 'archon'),
+        reward: { xpLevels: 4, coins: 9000, statPoints: 3, skillPoints: 3, items: [['eclipse_pauldrons', 1]] },
+      },
+      {
+        id: 'eclipse_5',
+        title: 'The Wyrm in the Vents',
+        text: 'Slay the Cinder wyrm in the vents of the burning mountain',
+        target: 1,
+        measure: (g) => slainOf(g, 'cinderwyrm'),
+        reward: { xpLevels: 5, coins: 12000, statPoints: 4, skillPoints: 4, items: [['eclipse_cuirass', 1]] },
+      },
+      {
+        id: 'eclipse_6',
+        title: 'Nothing Left Standing',
+        text: 'Slay five Abominations',
+        target: 5,
+        measure: (g, c) => c['slay:abomination'] ?? 0,
+        reward: { xpLevels: 6, coins: 18000, statPoints: 5, skillPoints: 6, items: [['eclipse_helm', 1]] },
+      },
+    ],
+  },
+  {
+    id: 'tempest',
+    name: 'Path of the Tempest',
+    colour: '#22c08a',
+    suit: 'tempest',
+    unlock: (g) => (g.guild?.index ?? 0) >= rankIndex('SSS'),
+    lockedText: 'Reach Guild rank SSS: the guild master keeps this suit for a candidate for EX.',
+    summary: 'Nothing in the sky keeps up with Tempest Zero. The Guild gives it to whoever has been everywhere and got there first.',
+    steps: [
+      {
+        id: 'tempest_1',
+        title: 'Wind at Your Back',
+        text: 'Walk six of the twelve countries',
+        target: 6,
+        measure: countriesWalked,
+        reward: { xpLevels: 2, coins: 2000, statPoints: 2, skillPoints: 2, items: [['tempest_sabatons', 1]] },
+      },
+      {
+        id: 'tempest_2',
+        title: 'Catch the Stormcrow',
+        text: 'Bring down a Stormcrow, the wanderer that belongs to no country',
+        target: 1,
+        measure: (g) => slainOf(g, 'stormcrow'),
+        reward: { xpLevels: 2.5, coins: 4000, statPoints: 2, skillPoints: 2, items: [['tempest_vambraces', 1]] },
+      },
+      {
+        id: 'tempest_3',
+        title: 'Every Country',
+        text: 'Walk all twelve countries, the Open Ocean among them',
+        target: 12,
+        measure: countriesWalked,
+        reward: { xpLevels: 3, coins: 6000, statPoints: 3, skillPoints: 3, items: [['tempest_greaves', 1]] },
+      },
+      {
+        id: 'tempest_4',
+        title: 'The Tallest Thing on the Peaks',
+        text: 'Slay the Storm giant',
+        target: 1,
+        measure: (g) => slainOf(g, 'stormgiant'),
+        reward: { xpLevels: 4, coins: 9000, statPoints: 3, skillPoints: 3, items: [['tempest_pauldrons', 1]] },
+      },
+      {
+        id: 'tempest_5',
+        title: 'Seals Far Apart',
+        text: 'Take eight seals from the Twelve',
+        target: 8,
+        measure: (g) => g.twelve?.taken?.length ?? 0,
+        reward: { xpLevels: 5, coins: 12000, statPoints: 4, skillPoints: 4, items: [['tempest_cuirass', 1]] },
+      },
+      {
+        id: 'tempest_6',
+        title: 'Faster than the Dusk',
+        text: 'Take all twelve seals',
+        target: 12,
+        measure: (g) => g.twelve?.taken?.length ?? 0,
+        reward: { xpLevels: 6, coins: 18000, statPoints: 5, skillPoints: 6, items: [['tempest_helm', 1]] },
+      },
+    ],
+  },
+  // Oswin Lastlight's path (docs/world-lore.md): once he has yielded, he rekindles a suit of Ember Vigil
+  // from the cold plate of the fallen wardens, a piece for every step, and the helm when the Titan is bound.
+  {
+    id: 'vigil',
+    name: 'Path of the Last Vigil',
+    colour: '#ff7a1f',
+    suit: 'vigil',
+    unlock: (g) => !!g.finale?.wardenBeaten,
+    lockedText: 'Beat Oswin Lastlight, the Last Warden, at the head of the caldera stair.',
+    summary: 'Oswin Lastlight has kept the caldera stair alone since the other wardens fell. Beat him, and he will rekindle their old plate for you: Ember Vigil, a piece for every step of the vigil.',
+    steps: [
+      {
+        id: 'vigil_1',
+        title: 'The Warden Yields',
+        text: 'Beat Oswin Lastlight at the head of the caldera stair',
+        target: 1,
+        measure: (g) => (g.finale?.wardenBeaten ? 1 : 0),
+        reward: { xpLevels: 3, coins: 5000, statPoints: 3, skillPoints: 3, items: [['vigil_sabatons', 1]] },
+      },
+      {
+        id: 'vigil_2',
+        title: 'Seals in Keeping',
+        text: 'Hold all twelve seals, as the wardens once kept them',
+        target: 12,
+        measure: (g) => g.twelve?.taken?.length ?? 0,
+        reward: { xpLevels: 3, coins: 8000, statPoints: 3, skillPoints: 3, items: [['vigil_vambraces', 1]] },
+      },
+      {
+        id: 'vigil_3',
+        title: 'Hearths Relit',
+        text: 'Restore every keeper hearth',
+        target: 12,
+        measure: (g) => g.encounters?.restored?.size ?? 0,
+        reward: { xpLevels: 4, coins: 12000, statPoints: 4, skillPoints: 4, items: [['vigil_greaves', 1]] },
+      },
+      {
+        id: 'vigil_4',
+        title: 'The Wardens\' Old Foes',
+        text: 'Slay three Abominations',
+        target: 3,
+        measure: (g, c) => c['slay:abomination'] ?? 0,
+        reward: { xpLevels: 4, coins: 16000, statPoints: 4, skillPoints: 4, items: [['vigil_pauldrons', 1]] },
+      },
+      {
+        id: 'vigil_5',
+        title: 'As Strong as What Sleeps',
+        text: 'Reach level 1000, the Titan\'s own',
+        target: 1,
+        measure: (g) => ((g.progress?.level ?? 1) >= MAX_LEVEL ? 1 : 0),
+        reward: { coins: 20000, statPoints: 5, skillPoints: 5, items: [['vigil_cuirass', 1]] },
+      },
+      {
+        id: 'vigil_6',
+        title: 'The Vigil Ends',
+        text: 'Bind the Titan to its throne again with the twelve seals',
+        target: 1,
+        measure: (g) => (g.finale?.bound ? 1 : 0),
+        reward: { coins: 30000, statPoints: 6, skillPoints: 6, items: [['vigil_helm', 1]] },
+      },
+    ],
+  },
 ]);
 
 export const QUESTLINE_BY_ID = Object.freeze(Object.fromEntries(QUESTLINES.map((q) => [q.id, q])));
@@ -902,6 +1147,7 @@ export class Questlines {
       if ((this.stage[id] ?? 0) > 0) return true;
       return this.hasMinLevel(id) && (this.counts[`teacher:${id}:met`] ?? 0) > 0;
     }
+    if (q.unlock) return (this.stage[id] ?? 0) > 0 || !!q.unlock(this.game);
     if (!q.clueGated && !q.minLevel) return true;
     if ((this.stage[id] ?? 0) > 0) return true;
     const hasClue = (this.counts['pardon:unlocked'] ?? 0) > 0
@@ -1078,6 +1324,11 @@ export class Questlines {
   check() {
     let newlyReady = 0;
     for (const q of QUESTLINES) {
+      if (q.unlock && !this.notified.has('open:' + q.id) && this.isUnlocked(q.id)) {
+        this.notified.add('open:' + q.id);
+        this.game.toast(`${q.name} begun: track it in Chronicle (J → Paths)`);
+        this.game.emit('questlines', { state: 'unlocked', id: q.id });
+      }
       const step = this.currentStep(q.id);
       if (!step) continue;
       if (this.ready(q.id) && !this.notified.has(step.id)) {
@@ -1337,6 +1588,8 @@ export class Questlines {
         summary: q.summary,
         scene: q.scene ?? null,
         minLevel: q.minLevel ?? null,
+        lockedText: q.lockedText ?? null,
+        suit: q.suit ?? null,
         clueGated: !!q.clueGated,
         unlocked,
         hidden: !unlocked,

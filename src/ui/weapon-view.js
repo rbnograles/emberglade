@@ -19,6 +19,10 @@ import { WEAPON_CLASSES, weaponClassOf, isWeaponItem, weaponSources, tierSetHunt
 import { SPECIES_TIER_ARMOR_PART } from '../game/armour.js';
 import { LORE, COMMON_TIERS, MYTHICS, WANDERERS, DENIZENS } from '../game/mythics.js';
 import { HUNTER_WEAPON_OWNERS, GUILD_ENFORCERS_BY_RANK } from '../game/mercenaries-data.js';
+import { QUESTLINES } from '../game/questlines.js';
+
+// The set a Chronicle path gives, piece by piece: set id -> its path (the EX suits and Ember Vigil).
+const PATH_OF_SET = Object.freeze(Object.fromEntries(QUESTLINES.filter((q) => q.suit).map((q) => [q.suit, q])));
 
 export { WEAPON_CLASSES, weaponClassOf };
 
@@ -220,6 +224,17 @@ export function weaponCatalogueGroups(game, stations, { onlyReady = false, weapo
  */
 export function armorSetSourceLine(group) {
   if (!group) return null;
+  const path = PATH_OF_SET[group.id];
+  if (path) {
+    return {
+      label: 'Story path',
+      text: `Chronicle: ${path.name}`,
+      fullText: `Given a piece at a time on the ${path.name} (Chronicle → Paths)${group.rank ? ', or crafted once you reach Guild rank EX' : ''}`,
+    };
+  }
+  if (group.questSet === 'poseidon') {
+    return { label: 'Mythical Quest', text: 'The Kraken, Open Ocean', fullText: 'The Kraken, guardian of the Seal of the Depths, gives every piece you are missing each time it falls' };
+  }
   if (group.questSet) {
     return {
       label: 'Mythical Quest',

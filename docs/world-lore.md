@@ -140,6 +140,7 @@ Sources: `src/game/story.js:63`, `src/game/world-story.js:71,82,93,256,409,426`,
   - Guildmaster Alistair in the City of Beginning (`src/world/beginning-city.js:414`).
 - **Allies:** Hesper's Watch (`src/game/world-story.js:256`).
 - **Now:** boards post new quests each morning, sized to the reader's rank (`src/ui/lore-notes.js:16`).
+- **The EX suits** *(decided 2026-12-04)*: Aegis Prime, Eclipse Reaver and Tempest Zero, beside Transcendent. The guild master offers each to a candidate for EX (rank SSS and up) as a Path in the Chronicle, a piece for every deed the suit was built for: the Aegis for standing between the people and what comes (great creatures on the march, hearths, fortresses, the Behemoth), the Eclipse for the hunt (Legendaries, the Unbound's sellswords, the Ashen archon, the Cinder wyrm, Abominations), the Tempest for speed and reach (every country, the Stormcrow, the Storm giant, the seals). Reaching EX still registers all four for crafting (`src/game/questlines.js`: `aegis`, `eclipse`, `tempest`).
 - **The EX trial** *(decided)*: beat Oswin Lastlight, the Last Warden, at the stair of the Caldera of the Unmade. It was "slay an Absolute" (`src/game/guild.js:93`). The Guild sets its highest rank by the last of the Twelve's wardens, so nobody needs to have beaten the Titan to be EX, and EX armour comes before the Titan.
 
 ### Velaris (the Neutral Sanctuary)
@@ -313,7 +314,7 @@ Four rings of 12, one fortress per sector in each ring (`src/world/fortresses.js
 - **Role:** the last of the Twelve's wardens, the old order of heroes who fought beside the Twelve. Kaien "once fought beside the Twelve's wardens" (`src/game/teachers.js:17`). He is the Guild's EX trial.
 - **Faction:** none now. Once the Twelve's wardens. The Guild respects him and sends its candidates for EX to him.
 - **Personality:** old, courteous and immovable. He speaks little, in the same plain voice as Hesper. He tests people rather than hating them.
-- **His suit:** Ember Vigil, an EX suit of his own: soot-black plate and old gold, with a fire kept burning in its chest. It is the only one and cannot be crafted. Like every EX suit it makes its wearer twice their size (`src/render/characters.js`, armourScale). In the game: `src/game/armour.js` WARDEN_SUIT and the `vigil` style in `src/render/mecha-armour.js`.
+- **His suit:** Ember Vigil, an EX suit of his own: soot-black plate and old gold, with a fire kept burning in its chest. It cannot be crafted. *(decided 2026-12-04)* His is the only one still worn; the fallen wardens' plate lies cold on the stair, and once he has yielded he rekindles one suit from it for the player, a piece for each step of the **Path of the Last Vigil**, the helm when the Titan is bound and his vigil ends (`src/game/questlines.js`, `vigil`). Like every EX suit it makes its wearer twice their size (`src/render/characters.js`, armourScale). In the game: `src/game/armour.js` WARDEN_SUIT and the `vigil` style in `src/render/mecha-armour.js`.
 - **Status:** alive. Beaten, he yields and never dies, and he lets the winner go down the stair.
 - **Location:** the head of the stair into the Caldera of the Unmade, in the Volcano.
 - **Strength:** level 990, a hard fight. The Titan, at 1000 and a boss, is harder.
@@ -528,6 +529,7 @@ Each core mechanic gets one sentence on how it plays and one on what it means in
 | Disasters | Once a month one breaks loose (`lore-notes.js:15`) | "the field that holds them weakens" | No canon link yet (Q2) |
 | Guild ranks | F to EX by quests, trials and fees | The guild ranks the people it sends out | ALIGNED |
 | EX trial | Beat the Last Warden | The Guild sets its highest rank by the last of the Twelve's wardens | ALIGNED |
+| EX suit Paths | Each EX suit and Ember Vigil come a piece per step of a Chronicle Path | The Guild gives a suit to whoever does what it was built for; Oswin rekindles the wardens' plate for whoever carries on the vigil | ALIGNED |
 | The Titan's throne | The Titan sits until woken, then rises to fight | It has slept on the throne its makers built since it was bound | ALIGNED |
 | Bounties and pardon | Crimes raise a bounty; Velaris clears it | The Realm's law against Velaris's absolution | ALIGNED |
 | Hero and King titles | Command mercenaries and the people | Hesper tells the player to earn them (`src/game/story.js:64`) | ALIGNED |
@@ -624,6 +626,7 @@ Decisions only you can make. Each lists the conflict, the options and a recommen
 - **Q13:** Savior of Emberglade is also earned by binding the Titan (`title_world_saver`, `orBound`).
 - **Q14:** clashing named people renamed: mercenaries Brandt, Briony, Bertram, Sloane, Dunstan, Gilda, Ilka, Odile, Elske, Saskia-Vane, enforcers Godwin and Mabel; Velaris's Duke Corbin, Bard Linnet, Innkeeper Hobb, Lady Rosalind, Artisan Perrin, Captain Halvard, Scholar Ambrose, Bastion-Warden Wystan; Scout Tamar; Archmage Ottilie Starweave; the Gilded Sanctum and Scepter of Ambrel.
 - **Arcs by country, finished:** an arc storms the fortresses that stand in its own country, gentlest first, and its open-ground chapters (signals, scouts, duels) stand there too, nearest Hesper first. The Snowy Peaks and Ashlands have three fortresses, so their fourth raid is an Unbound war camp in the open; the Frozen Wastes and Volcano fill that slot with their second keeper (Driftmuzzle, Kilncrown). The Open Ocean has no land: its chapters stay at sea and it storms the four fortresses nearest its waters.
+- **EX suit Paths:** four Paths in the Chronicle give the EX suits a piece per step: Path of the Aegis, of the Eclipse and of the Tempest (the guild master, rank SSS) and Path of the Last Vigil (Oswin, once he yields), which makes Ember Vigil a wearable set for the first time. Thirteen Paths in all.
 - **Left over:** lookalike names (Kael/Kaelith, Lyris, Bramwell and others) were left.
 
 ### Still open

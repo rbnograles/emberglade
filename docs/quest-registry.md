@@ -78,6 +78,10 @@ Generated quests (World Chronicles chapters, Elder chains, villager jobs, guild 
 | GUILD-RANK | Promotion trials, F to EX; EX is EX-WARDEN (it was the slaying of an Absolute) | Trial | the guild master | a guild hall | the Guild | the rank, its armour set and 5% more XP per rank; EX grants the EX arts (`src/ui/lore-notes.js:16-18`) | the rank's level, merit, quests and fee, up to 150,000 coins for EX (`src/game/guild.js:20-29`) | The Guild |
 | GOALS | The guided goals: 33 steps through every core system (`src/game/goals.js:27`) | Tutorial | the HUD | anywhere | none | none recorded here | none | Hesper's Prologue (alongside) |
 | TW-FIN | The Unmade Titan: Hesper tells where it sleeps (`src/game/finale.js`); with all twelve seals held and the Warden beaten, the Titan rises from its throne in the Caldera of the Unmade (`src/world/caldera.js`) and, beaten down, is bound again with the twelve seals | Main (boss) | Hesper | the Caldera of the Unmade, Volcano | Hesper's Watch, the Unbound, the Twelve, the dragons | the Titan's drops, a level's worth of XP and the title Titan Breaker; the long dusk lifts (provisional, Q16) | TW-CH; past the Last Warden (EX-WARDEN) | The Twelve |
+| aegis | Path of the Aegis: turn back great creatures on the march, restore six hearths, liberate six fortresses, bring down the Behemoth, reach rank EX (`src/game/questlines.js`) | Path (6) | the guild master (tracked in the Chronicle) | anywhere; the Behemoth's territory | the Guild, Villages, the Free Companies | 51,000 coins, 22.5 levels of XP, 19 stat and 20 skill points, the six Aegis Prime pieces | Guild rank SSS | The Guild |
+| eclipse | Path of the Eclipse: slay three Legendaries, defeat ten mercenaries, liberate twelve fortresses, slay the Ashen archon and the Cinder wyrm, slay five Abominations | Path (6) | the guild master (tracked in the Chronicle) | Ashlands and Volcano for the archon and the wyrm | the Guild, the Unbound, the Free Companies | 51,000 coins, 22.5 levels of XP, 19 stat and 20 skill points, the six Eclipse Reaver pieces | Guild rank SSS | The Guild |
+| tempest | Path of the Tempest: walk six countries, bring down a Stormcrow, walk all twelve, slay the Storm giant, take eight seals, then all twelve | Path (6) | the guild master (tracked in the Chronicle) | every country; the Storm giant on the peaks | the Guild, the Twelve | 51,000 coins, 22.5 levels of XP, 19 stat and 20 skill points, the six Tempest Zero pieces | Guild rank SSS | The Guild |
+| vigil | Path of the Last Vigil: beat Oswin, hold all twelve seals, restore every hearth, slay three Abominations, reach level 1000, bind the Titan; Oswin rekindles Ember Vigil from the fallen wardens' plate, a piece a step | Path (6) | Oswin Lastlight, at the stair (tracked in the Chronicle) | the stair of the Caldera of the Unmade, Volcano | the Twelve's wardens, the Twelve, the Unbound | 91,000 coins, 14 levels of XP, 25 stat and 25 skill points, the six Ember Vigil pieces | EX-WARDEN (Oswin has yielded) | The Twelve |
 | EX-WARDEN | The Last Warden: beat Oswin Lastlight (level 990), in his EX suit Ember Vigil, at the head of the caldera stair; at his last blow he yields and leaves the stair (`src/game/finale.js`) | Trial | the guild master (the EX trial, `src/game/guild.js`), or Oswin himself at the stair | the stair of the Caldera of the Unmade, Volcano | the Guild, the Twelve's wardens | his XP; counts as the EX trial, and with the other EX requirements gives rank EX and its armour | none to fight him; rank SSS and the EX requirements for the trial | The Guild / The Twelve |
 
 ## Completed Quests
@@ -127,16 +131,20 @@ One row per registered quest. The twelve seal quests share a row, as do the gene
 | GOALS | none recorded | none recorded | 1 and up |
 | TW-FIN | the Titan's coin drop | the Titan's drops; a level's worth of XP | 1000 |
 | EX-WARDEN | 0 (the EX fee is paid at promotion) | none; Oswin's XP | 990–1000 |
+| aegis | 51,000 | the six Aegis Prime pieces | 880–1000 (rank SSS to EX) |
+| eclipse | 51,000 | the six Eclipse Reaver pieces | 880–1000 (rank SSS and up) |
+| tempest | 51,000 | the six Tempest Zero pieces | 880–1000 (rank SSS and up) |
+| vigil | 91,000 | the six Ember Vigil pieces, never crafted | 990–1000 |
 
 ## Story Arcs
 
 | Arc | Theme | Quests |
 |-----|-------|--------|
 | Hesper's Prologue | Fire, roof and bed against the first nights; then the truth of the Titan | PRO-1, PRO-2, PRO-3, GOALS |
-| The Twelve | Reach the seals before the Unbound do, then bind the Titan again | TW-01 to TW-12, TW-CH, EX-WARDEN, TW-FIN, UNB-LEAD (planned) |
+| The Twelve | Reach the seals before the Unbound do, then bind the Titan again | TW-01 to TW-12, TW-CH, EX-WARDEN, vigil, TW-FIN, UNB-LEAD (planned) |
 | The Hearths | Win the keepers' hearths back and push the dusk away | KEEP, hearths |
 | World Chronicles | Hesper's Watch against the Unbound Choir, country by country | arc_meadow to arc_ocean, WS-MS |
 | Mercenary Sagas | The Free Companies' betrayal, the Warlords, then the Velaris pact | merc_iron_company, merc_warlord_wars, merc_sovereign_watch |
-| The Paths | Nine teachers, nine disciplines | forge, hunter, hearths, arcanist, vanguard, sovereign, artisan, pardon, invocations |
+| The Paths | Nine teachers, nine disciplines; then the four EX suits, earned by deed | forge, hunter, hearths, arcanist, vanguard, sovereign, artisan, pardon, invocations, aegis, eclipse, tempest, vigil |
 | Village life | The work and stories of ordinary people | CHAIN-*, JOB, HUNT |
-| The Guild | Rising from F to EX | GUILD-BOARD, GUILD-RANK, EX-WARDEN, vanguard |
+| The Guild | Rising from F to EX | GUILD-BOARD, GUILD-RANK, EX-WARDEN, vanguard, aegis, eclipse, tempest |

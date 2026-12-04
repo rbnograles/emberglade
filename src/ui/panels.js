@@ -9,7 +9,7 @@ import { ENHANCEMENTS, fits } from '../game/enhance.js';
 import { OUTFITS } from '../game/outfits.js';
 import { unlockRuleOf } from '../game/unlocks.js';
 import { touchDrag } from './dragswap.js';
-import { equipSetView, gearRepairView, gearUpgradeView, outfitRecipeView, sortClothing, wornView, armorSetGroups } from './gear-view.js';
+import { equipSetView, gearRepairView, gearUpgradeView, outfitRecipeView, sortClothing, wornView, armorSetGroups, ARMOR_TIER_BANDS, armorTierBand } from './gear-view.js';
 import { WEAPON_CLASSES, weaponCatalogueGroups, weaponSourceBadges, armorSetSourceLine, tierPieceHuntInfo } from './weapon-view.js';
 import { isWeaponItem } from '../game/weapons.js';
 import { setView } from './set-view.js';
@@ -171,6 +171,7 @@ export class Panels {
     this.hover = null; // inventory slot index under the mouse
     this.tab = 'all';
     this.weaponClass = 'all';
+    this.armorTier = 'all'; // the Armor tab's tier band (ARMOR_TIER_BANDS), or 'all'
     this.onlyReady = false; // "only show what I can make"
     this.openGroups = new Set(); // vehicles whose parts are unfolded on the Vehicles tab
     const follow = (e) => {
@@ -548,7 +549,30 @@ export class Panels {
     const ownedIds = new Set(game.journal?.items ?? []);
     for (const s of game.inv.slots) if (s?.id) ownedIds.add(s.id);
     for (const s of game.armor.slots) if (s?.id) ownedIds.add(s.id);
-    const { sets, other } = armorSetGroups(known, ready, { onlyReady: this.onlyReady, ownedIds, showAllDropSets: !!game.dev });
+    const grouped = armorSetGroups(known, ready, { onlyReady: this.onlyReady, ownedIds, showAllDropSets: !!game.dev });
+
+    // Tier band chips, like the weapon class bar: each set and loose piece counts in the band of its tier.
+    const bandOf = (tier) => armorTierBand(tier);
+    const otherTier = (r) => ITEMS[r.out]?.tier ?? 0;
+    const counts = { all: grouped.sets.length + grouped.other.length };
+    for (const g of grouped.sets) counts[bandOf(g.tier)] = (counts[bandOf(g.tier)] ?? 0) + 1;
+    for (const r of grouped.other) counts[bandOf(otherTier(r))] = (counts[bandOf(otherTier(r))] ?? 0) + 1;
+    if (this.armorTier !== 'all' && !counts[this.armorTier]) this.armorTier = 'all';
+    const bar = el('div', 'weapon-class-tabs armor-tier-tabs');
+    for (const b of [{ id: 'all', short: 'All' }, ...ARMOR_TIER_BANDS]) {
+      const n = counts[b.id] ?? 0;
+      if (b.id !== 'all' && n === 0) continue;
+      const btn = el('button', 'chip sub' + (this.armorTier === b.id ? ' active' : ''), `${b.short} (${n})`);
+      btn.addEventListener('click', () => {
+        this.armorTier = b.id;
+        this.render();
+      });
+      bar.append(btn);
+    }
+    list.append(bar);
+    const inBand = (tier) => this.armorTier === 'all' || bandOf(tier) === this.armorTier;
+    const sets = grouped.sets.filter((g) => inBand(g.tier)).sort((a, b) => a.tier - b.tier);
+    const other = grouped.other.filter((r) => inBand(otherTier(r)));
     const tierLabel = (t) => (t ? t[0].toUpperCase() + t.slice(1) : '');
 
     const renderDropRow = (id) => {
@@ -600,7 +624,7 @@ export class Panels {
         kind: group.rank
           ? `Guild rank ${group.rank} armor · ${group.total} pieces`
           : group.questSet
-            ? `Mythical Velaris Questline armor · ${group.total} pieces`
+            ? `Quest armor · ${group.total} pieces (not craftable)`
             : isDrop
               ? `${tierLabel(group.creatureTier)} creature drop · ${group.total} pieces (not craftable)`
               : `Armor set · ${group.total} pieces`,
@@ -620,7 +644,7 @@ export class Panels {
       badge.alt = '';
       title.append(badge, el('b', '', group.name));
       if (group.rank) title.append(el('span', 'rank-pill', `Rank ${group.rank}`));
-      else if (group.questSet) title.append(el('span', 'rank-pill', 'Mythical Quest'));
+      else if (group.questSet) title.append(el('span', 'rank-pill', group.id === 'vigil' ? 'EX · Story Path' : 'Mythical Quest'));
       else if (isDrop) title.append(el('span', 'rank-pill', `${tierLabel(group.creatureTier)} Drop`));
 
       if (isDrop) {
@@ -700,7 +724,8 @@ export class Panels {
 
     const dropSets = sets.filter((g) => g.creatureTier);
     const rankSets = sets.filter((g) => g.rank);
-    const baseSets = sets.filter((g) => !g.rank && !g.creatureTier);
+    const questSets = sets.filter((g) => g.questSet);
+    const baseSets = sets.filter((g) => !g.rank && !g.creatureTier && !g.questSet);
     if (dropSets.length) {
       list.append(el('h3', 'group-title', 'Creature Drop Armor'));
       for (const group of dropSets) renderGroup(group);
@@ -709,7 +734,11 @@ export class Panels {
       list.append(el('h3', 'group-title', 'Guild Rank Armor'));
       for (const group of rankSets) renderGroup(group);
     }
-    if ((dropSets.length || rankSets.length) && baseSets.length) {
+    if (questSets.length) {
+      list.append(el('h3', 'group-title', 'Quest Armor'));
+      for (const group of questSets) renderGroup(group);
+    }
+    if ((dropSets.length || rankSets.length || questSets.length) && baseSets.length) {
       list.append(el('h3', 'group-title', 'Craftable Armor'));
     }
     for (const group of baseSets) renderGroup(group);

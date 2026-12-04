@@ -61,7 +61,7 @@ export const SET_LIST = Object.freeze([
   // special drop armor sets, one for every creature tier (Common to Absolute)
   ...TIER_SETS.map((s) => row(s.id, s.name, tierSetPieces(s.creatureTier), s.colour, s.part, s.full, s.passive, s.passiveText, s.text, s.emblem, s.motion, null, s.creatureTier)),
   // mythical questline armor sets (such as Velaris's Sovereign's Absolution)
-  ...QUEST_SETS.map((s) => row(s.id, s.name, questSetPieces(s.id), s.colour, s.part, s.full, s.passive, s.passiveText, s.text, s.emblem, s.motion, null, null, s.questSet)),
+  ...QUEST_SETS.map((s) => row(s.id, s.name, questSetPieces(s.id), s.uiColour ?? s.colour, s.part, s.full, s.passive, s.passiveText, s.text, s.emblem, s.motion, null, null, s.questSet)),
 ]);
 
 export const SETS = Object.freeze(Object.fromEntries(SET_LIST.map((set) => [set.id, set])));
