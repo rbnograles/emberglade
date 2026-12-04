@@ -18,8 +18,8 @@ const DMARGIN = 160;
 const DCHANCE = 0.38;
 const NEAR_ORIGIN = 140;
 
-/** Layout version for fixed world dungeons; bumped whenever continental distribution rules change. */
-export const DUNGEON_LAYOUT_VERSION = 2;
+/** Layout version for fixed world dungeons; bumped whenever continental distribution rules change (3: kept clear of castle footprints). */
+export const DUNGEON_LAYOUT_VERSION = 3;
 
 /** Half-width of every walkable 3D overworld Dungeon Structure (`11 × 11` tiles, radius 5). */
 export const DUNGEON_RADIUS = 5;
@@ -257,9 +257,37 @@ export function pickDungeonFloors(tier, roll) {
 export function slotForDungeonKey(key) {
   if (key.startsWith('known:')) return Math.max(0, Math.min(3, Number(key.slice(6)) || 0));
   if (key.startsWith('calamity:')) return 4 + Math.max(0, Math.min(11, Number(key.slice(9)) || 0));
+  // A regional dungeon's key is its grid cell "cx,cz". Cells within SLOT_SPAN of the middle each get a
+  // slot of their own (22 x 22 = 484 of the 496), so no two dungeons share a set of underground floors;
+  // the whole world is 16 x 8 cells. Only a key out past that falls back to a hash.
+  const m = /^(-?\d+),(-?\d+)$/.exec(key);
+  if (m) {
+    const cx = Number(m[1]) + SLOT_SPAN, cz = Number(m[2]) + SLOT_SPAN;
+    if (cx >= 0 && cx < SLOT_SPAN * 2 && cz >= 0 && cz < SLOT_SPAN * 2) return 16 + cx * SLOT_SPAN * 2 + cz;
+  }
   let h = 23;
   for (let i = 0; i < key.length; i++) h = (h * 37 + key.charCodeAt(i)) | 0;
   return 16 + (Math.abs(h) % 496);
+}
+const SLOT_SPAN = 11;
+
+/**
+ * Whether a dungeon's footprint centred on (x, z) is clear of every settlement, city, camp and Twelve
+ * site, tested at its corners and edges as well as its middle. A castle is a box up to ~140 tiles wide
+ * whose corners reach far past its radius, and a settlement outranks a dungeon tile by tile, so a centre
+ * check alone let a castle swallow a dungeon whole and take its gate with it.
+ */
+export function dungeonFootprintClear(gen, x, z, R = DUNGEON_RADIUS) {
+  const reach = R + 4;
+  // the widest castle (radius 138) reaches ~195 tiles out at its corners
+  if (gen.settlementsNear(x, z, 205 + reach).some((s) => Math.hypot(s.x - x, s.z - z) < (s.radius ?? 60) * Math.SQRT2 + reach)) return false;
+  for (let dz = -reach; dz <= reach; dz += reach) {
+    for (let dx = -reach; dx <= reach; dx += reach) {
+      const px = x + dx, pz = z + dz;
+      if (gen.exileCityAt?.(px, pz) || gen.twelveAt?.(px, pz) || gen.campAt?.(px, pz) || gen.beginningCityAt?.(px, pz)) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -320,8 +348,8 @@ export function buildDungeonStructure(key, tier, calamity = false) {
       const inHall = Math.abs(dx) <= W && Math.abs(dz) <= W;
       if (!inHall) continue;
 
-      c.roof = calamity ? 'tile_roof' : 'slate_roof';
       const onRim = Math.abs(dx) === W || Math.abs(dz) === W;
+      if (!onRim) c.roof = calamity ? 'tile_roof' : 'slate_roof'; // the rim carries battlements, which a roof there would cut through
       const isDoorway = dz === W && Math.abs(dx) <= 1;
 
       if (isDoorway) {
@@ -465,7 +493,7 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
       if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < 700)) continue;
       if (camp && Math.hypot(x - camp.x, z - camp.z) < 220) continue;
       if (gen.exileCityAt(x, z) || gen.twelveAt(x, z)) continue;
-      if (gen.settlementsNear(x, z, 70).length || !clear(x, z)) continue;
+      if (!dungeonFootprintClear(gen, x, z) || !clear(x, z)) continue;
       chosen = { x, z, h };
       break;
     }
@@ -495,7 +523,7 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
           if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < minSep)) continue;
           if (camp && Math.hypot(x - camp.x, z - camp.z) < 220) continue;
           if (gen.exileCityAt(x, z) || gen.twelveAt(x, z)) continue;
-          if (gen.settlementsNear(x, z, ease >= 3 ? 45 : 70).length) continue;
+          if (!dungeonFootprintClear(gen, x, z)) continue;
           if (ease < 2 && !clear(x, z)) continue;
           chosen = { x, z, h };
           break;
@@ -511,7 +539,7 @@ export function planFixedDungeons(gen, camp, clear = () => true, saved = null) {
           const x = Math.round(Math.cos(a) * r * xStretch), z = Math.round(Math.sin(a) * r * zStretch);
           if (gen.continent(x, z) < gen.type.sea + 0.01) continue;
           const t = gen.natural(x, z);
-          if (!t.water && !t.lava && placed.every((p) => Math.hypot(p.x - x, p.z - z) >= 500)) {
+          if (!t.water && !t.lava && placed.every((p) => Math.hypot(p.x - x, p.z - z) >= 500) && dungeonFootprintClear(gen, x, z)) {
             chosen = { x, z, h: Math.max(0, Math.round(t.h * 2) / 2) };
             break;
           }
@@ -626,7 +654,8 @@ export function buildCaveFloorLayout(seed, slot, floor, meta = {}) {
     { x: ox + Math.round((r(1) - 0.5) * 24), z: oz + 13, rad: 6 + r(2) * 2, kind: 'cave' },
     { x: ox + Math.round((r(3) - 0.5) * 26), z: oz, rad: 6.5 + r(4) * 2.5, kind: 'cave' },
     { x: ox + Math.round((r(5) - 0.5) * 24), z: oz - 13, rad: 6 + r(6) * 2, kind: 'cave' },
-    { x: ox, z: oz - 26, rad: isFinal || floor % 10 === 0 ? 9.5 : 7.5, kind: 'boss' },
+    // a boss stands on every 5th floor (game/dungeons.js), and the hydra and behemoth of tiers 4-6 need room
+    { x: ox, z: oz - 26, rad: isFinal || floor % 5 === 0 ? (tier >= 4 ? 11.5 : 9.5) : 7.5, kind: 'boss' },
   ];
 
   const carved = new Set();
@@ -694,7 +723,7 @@ export function buildCaveFloorLayout(seed, slot, floor, meta = {}) {
     const [tx, tz] = key.split(',').map(Number);
     // Keep entry safe zone & boss center arena clear of blocking rocks
     if (Math.hypot(tx - entryRoom.x, tz - entryRoom.z) < 5) continue;
-    if (Math.hypot(tx - bossRoom.x, tz - bossRoom.z) < 5.5) continue;
+    if (Math.hypot(tx - bossRoom.x, tz - bossRoom.z) < bossRoom.rad - 2) continue;
 
     const roll = hash2(tx, tz, fSeed + 55);
     const v = (hash2(tx, tz, fSeed + 56) * 4) | 0;
@@ -720,6 +749,11 @@ export function buildCaveFloorLayout(seed, slot, floor, meta = {}) {
     if (floor >= 5 || meta.calamity) mobSpots.push({ x: rm.x - 1.5, z: rm.z - 1.5 });
   }
   mobSpots.push({ x: bossRoom.x - 2.5, z: bossRoom.z + 2.5 });
+  // a guardian's spot can fall just outside a room's kept-clear middle: nothing grows where one stands
+  for (const m of mobSpots) {
+    const k = `${Math.floor(m.x)},${Math.floor(m.z)}`;
+    if (!objs.get(k)?.fixed) objs.delete(k);
+  }
 
   return {
     ox,

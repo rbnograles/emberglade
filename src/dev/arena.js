@@ -8,7 +8,7 @@ import { ITEMS, ARMOR_SLOTS } from '../game/items.js';
 import { isWeaponItem, weaponClassOf, WEAPON_CLASSES } from '../game/weapons.js';
 import { ENHANCEMENTS } from '../game/enhance.js';
 import { SET_LIST } from '../game/sets.js';
-import { ACTIVES, branchOf } from '../game/skilltree.js';
+import { ALL_SKILL_NODES, branchOf } from '../game/skilltree.js';
 import { STATS } from '../game/progress.js';
 import { TIER_NAMES } from '../game/mythics.js';
 import { learnTree, spreadStats, arm } from './fight-bot.js';
@@ -323,32 +323,33 @@ export function installArena(game, { preload = () => {}, refresh = () => {} } = 
       const pr = game.progress;
       const search = h('input', { type: 'search', placeholder: 'Search skills…' });
       const list = h('div', { class: 'ar-skills' });
+      const grant = (n) => {
+        pr.master(n.id);
+        if (n.active && !pr.bar.includes(n.id)) pr.toBar(n.id);
+      };
       const draw = () => {
         const q = search.value.trim().toLowerCase();
-        list.replaceChildren(...ACTIVES.filter((n) => !q || n.name.toLowerCase().includes(q) || branchOf(n)?.name?.toLowerCase().includes(q)).map((n) => {
-          const on = pr.has(n.id), barred = pr.bar.includes(n.id);
+        list.replaceChildren(...ALL_SKILL_NODES.filter((n) => !q || n.name.toLowerCase().includes(q) || branchOf(n)?.name?.toLowerCase().includes(q)).map((n) => {
+          const on = pr.rank(n.id) >= (n.ranks ?? 1), barred = pr.bar.includes(n.id);
+          const label = n.active ? (barred ? 'on bar' : on ? 'to bar' : 'grant') : on ? 'granted' : 'grant';
           return h('div', { class: 'ar-row' },
-            h('span', { class: 'ar-name', title: n.text ?? '' }, n.name, h('small', {}, ` ${branchOf(n)?.name ?? ''}`)),
-            h('button', { type: 'button', class: barred ? 'ar-chip on' : 'ar-chip', onclick: () => {
-              if (!on) {
-                pr.ranks.set(n.id, n.ranks ?? 1);
-                pr._mods = null;
-              }
-              if (!barred) {
-                pr.toBar(n.id);
-                if (!pr.bar.includes(n.id)) game.toast('The skill bar is full: clear it first');
-              }
+            h('span', { class: 'ar-name', title: n.text ?? '' }, n.name, h('small', {}, ` ${branchOf(n)?.name ?? ''}${n.active ? '' : ' · passive'}`)),
+            h('button', { type: 'button', class: barred || (!n.active && on) ? 'ar-chip on' : 'ar-chip', onclick: () => {
+              grant(n);
+              if (n.active && !pr.bar.includes(n.id)) game.toast('The skill bar is full: clear it first');
               changed();
               draw();
-            } }, barred ? 'on bar' : on ? 'to bar' : 'grant'));
+            } }, label));
         }));
       };
       search.addEventListener('input', draw);
       draw();
       return [
-        h('p', { class: 'ar-note' }, 'Grant puts a skill at its top rank, whatever the level, and onto the skill bar.'),
+        h('p', { class: 'ar-note' }, 'Grant puts a skill at its top rank, whatever the level or whatever unlocks it (questline, guild rank, Haki training), and an active onto the skill bar.'),
         search,
-        h('div', { class: 'ar-buttons' }, h('button', { type: 'button', class: 'ar-alt', onclick: () => { game.clearSkillBar(); draw(); } }, 'Clear skill bar')),
+        h('div', { class: 'ar-buttons' },
+          h('button', { type: 'button', onclick: () => { for (const n of ALL_SKILL_NODES) pr.master(n.id); changed(); draw(); game.toast(`Granted all ${ALL_SKILL_NODES.length} skills`); } }, 'Grant every skill'),
+          h('button', { type: 'button', class: 'ar-alt', onclick: () => { game.clearSkillBar(); draw(); } }, 'Clear skill bar')),
         list];
     },
 

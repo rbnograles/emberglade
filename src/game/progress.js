@@ -266,6 +266,22 @@ export class Progress {
     return '';
   }
 
+  // Dev arena: a skill at its top rank whatever unlocks it (tree, questline, guild rank, Haki training).
+  master(id) {
+    const node = NODE[id];
+    if (!node) return false;
+    if (node.questArt) this.questArts.add(id);
+    else if (node.granted) {
+      if (!this.hasGuildRank(node.grantedRank ?? 'EX')) this.grant('EX');
+    } else {
+      this.ranks.set(id, node.ranks ?? 1);
+      if (node.invocationQuest) this.unlockedInvocations.add(id);
+      if (id === 'conquerors_haki') this.hakiMastery = node.ranks;
+    }
+    this._mods = null;
+    return true;
+  }
+
   canLearn(id) { return !this.blocker(id); }
 
   learn(id) {

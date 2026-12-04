@@ -9,6 +9,7 @@ import {
   CALAMITY_MIN_LEVEL,
   DUNGEON_LAYOUT_VERSION,
   dungeonTierDef,
+  FLOOR_CELL,
 } from '../world/dungeons.js';
 
 /** Distance (in tiles) at which walking near an overworld dungeon structure discovers it. */
@@ -516,10 +517,8 @@ export class Dungeons {
     const g = this.game;
     const { key, returnX, returnZ } = this.inside;
     const d = this.byKey(key);
-    this.inside = null;
+    this.leaveFloor();
     this.stepCooldown = 1.4;
-    for (const e of [...g.enemies]) g.removeEnemy(e);
-    if (g.projectiles) g.projectiles.length = 0;
 
     const rx = d ? d.x + 0.5 : returnX;
     const rz = d ? d.z + 2.5 : returnZ;
@@ -528,8 +527,17 @@ export class Dungeons {
     g.player.y = g.ground(rx, rz);
     g.player.vy = 0;
     g.toast(`Returned to the surface entrance of ${d?.name ?? 'the dungeon'}.`);
-    g.emit('dungeon_floor', { dungeon: null, floor: 0 });
     return true;
+  }
+
+  // Out of the floor by any way (the exit, or fainting): its guardians and shots stay behind with it.
+  leaveFloor() {
+    const g = this.game;
+    this.inside = null;
+    this.needsFloorPopulate = false;
+    for (const e of [...g.enemies]) g.removeEnemy(e);
+    if (g.projectiles) g.projectiles.length = 0;
+    g.emit('dungeon_floor', { dungeon: null, floor: 0 });
   }
 
   /**
@@ -593,10 +601,18 @@ export class Dungeons {
     if (this.needsFloorPopulate && this.inside) {
       this.needsFloorPopulate = false;
       const d = this.byKey(this.inside.key);
-      if (d && !this.inside.cleared) {
+      if (d) {
         g.gen.registerDungeonSlot(d.slot, { tier: d.tier, totalFloors: d.totalFloors, calamity: !!d.calamity });
         const layout = g.gen.caveFloorLayout(d.slot, this.inside.floor);
-        this.populateFloorEnemies(d, this.inside.floor, layout, this.floorLevel(d, this.inside.floor));
+        // a save from before regional dungeons had slots of their own can put the player on another
+        // dungeon's floors: back to this floor's entrance
+        if (Math.abs(g.player.x - layout.ox) > FLOOR_CELL / 2 || Math.abs(g.player.z - layout.oz) > FLOOR_CELL / 2) {
+          g.player.x = layout.entry.x;
+          g.player.z = layout.entry.z;
+          g.player.y = 0;
+          g.player.vy = 0;
+        }
+        if (!this.inside.cleared) this.populateFloorEnemies(d, this.inside.floor, layout, this.floorLevel(d, this.inside.floor));
       }
     }
 
