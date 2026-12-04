@@ -33,7 +33,10 @@ export const OSWIN = Object.freeze({
   yields: true, // never slain: at his last blow he yields (Mercenaries.struck)
   cry: 'The stair is mine to keep. Come and show me you can bear what sits below it.',
   bio: 'The last of the Twelve\'s wardens. He has kept the caldera stair since the seals first failed.',
-  hpScale: 20, hitScale: 1.3, // about the Dragon Lord's health (4M at 990), far short of the true Titan's
+  // A tough fight, short of the Titan's: an SSS level-1000 character with their actives (dev/fight-bot.js
+  // build, the SSS set and arts) takes about three minutes and ends near 45% health (measured 2026-12-04).
+  // His blows must be heavy: a level-1000 hero's regeneration drinks a light, steady rain of hits.
+  hpScale: 50, hitScale: 2.9,
 });
 
 const LINES = {

@@ -424,9 +424,10 @@ export function buildWorldStoryCatalog(game) {
     // three) fills the gap with its second keeper's hearth when no other chapter has it (Driftmuzzle in
     // the Frozen Wastes, Kilncrown in the Volcano), else an Unbound war camp in the open.
     let spare = secondKeeper && !templates.some((t) => t.keeperId === secondKeeper.id) ? secondKeeper : null;
-    const CAMPS = ["Outriders' Camp", 'War Camp', 'War-Council Camp', 'Last Camp'];
-    let camps = 0;
+    const CAMPS = ["Outriders' Camp", 'War Camp', 'Siege Camp', 'War-Council Camp'];
+    let slot = -1; // which of the four fortress chapters: the camp takes that raid's weight
     const chapters = templates.map((tpl) => {
+      if (tpl.kind === 'fortress') slot++;
       if (tpl.kind !== 'fortress' || tpl.fortressKey) return tpl;
       if (spare) {
         const k = spare;
@@ -434,7 +435,7 @@ export function buildWorldStoryCatalog(game) {
         return hearth(k, secondSite, tpl);
       }
       return {
-        title: `Unbound ${CAMPS[camps++ % CAMPS.length]} in ${biomeName}`,
+        title: `Unbound ${CAMPS[Math.min(slot, CAMPS.length - 1)]} in ${biomeName}`,
         kind: 'skirmish',
         camp: true,
         text: `Break the Unbound camp in ${biomeName}: defeat its five marauders`,

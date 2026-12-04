@@ -26,6 +26,9 @@ describe('the Caldera of the Unmade', () => {
     // the seat behind the Titan's feet, at the throne's seat height
     expect(calderaGround(s, s.x, s.z + TITAN_DZ - 3, 0)).toBe(s.floor + THRONE.seatHeight);
     expect(g.gen.tile(s.x, s.z + TITAN_DZ).h).toBe(s.floor);
+    // the Titan's arena takes in the whole floor, throne end and all: stepping out of it would heal it to full
+    const arena = g.finale.arena(TITAN_HOME);
+    for (const [dx, dz] of [[0, -FLOOR_R], [0, FLOOR_R], [-FLOOR_R, 0], [FLOOR_R, 0]]) expect(Math.hypot(s.x + dx + 0.5 - arena.x, s.z + dz + 0.5 - arena.z)).toBeLessThanOrEqual(arena.radius);
     const again = await game(JSON.parse(JSON.stringify(g.serialize())));
     expect([again.gen.caldera.x, again.gen.caldera.z]).toEqual([s.x, s.z]);
   });

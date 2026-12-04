@@ -206,10 +206,11 @@ export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, uncommon: { hp: 1, hit: 1
 // kind -> { level, hp, hit }: the country creatures, the denizens and the Behemoth, and the Titan,
 // which is tougher than its tier: it closes right in now that nothing pins a giant in place, so a
 // level-1000 character's actives all land, and its fight is meant to be a long one (about 70 s).
-// The true Titan (unmade) is the last fight in the game: measured with a strong level-1000 character
-// (dev/fight-bot.js build) that dodges its telegraphs, about 150-165 s, and it takes them below a third of
-// their health; one who dodges poorly ends near a tenth, and none wins without actives.
-const KIND_MIGHT = { titan: { level: 1000, hp: 5000, hit: 250 }, unmade: { level: 1000, hp: 28000, hit: 1430 } };
+// The true Titan (unmade) is the last fight in the game, and the hardest: measured 2026-12-04 with an EX
+// level-1000 character (dev/fight-bot.js build, the Transcendent set and the EX arts, as the player is
+// after beating Oswin) that dodges its telegraphs, about four to five minutes, ending near a quarter of
+// their health; one who dodges poorly can die, and none wins without actives.
+const KIND_MIGHT = { titan: { level: 1000, hp: 5000, hit: 250 }, unmade: { level: 1000, hp: 168000, hit: 3720 } };
 const setLevel = (kind, level) => { KIND_MIGHT[kind] = { level, ...at(level) }; };
 setLevel('behemoth', 980);
 export const mightOf = (kind, tier) => KIND_MIGHT[kind] ?? TIER_MIGHT[tier] ?? TIER_MIGHT.common;
