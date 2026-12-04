@@ -17,7 +17,9 @@ const URLS = {
   streak: new URL('../../assets/kenney_fx/streak.png', import.meta.url).href, // a soft upright streak of light
   crescent: new URL('../../assets/kenney_fx/crescent.png', import.meta.url).href, // a soft crescent
   twirl: new URL('../../assets/kenney_fx/twirl.png', import.meta.url).href, // a spiral of wind
-  rune: new URL('../../assets/kenney_fx/rune.png', import.meta.url).href, // a circle of seven seals
+  glyphs: new URL('../../assets/casting/glyphs.svg', import.meta.url).href,
+  dial: new URL('../../assets/casting/dial.svg', import.meta.url).href,
+  rays: new URL('../../assets/casting/rays.svg', import.meta.url).href,
   sparkle: new URL('../../assets/kenney_fx/sparkle.png', import.meta.url).href, // a small four-point twinkle
   explosion: new URL('../../assets/kenney_fx/explosion_sheet.png', import.meta.url).href, // fire bursting, 9 frames
   puff: new URL('../../assets/kenney_fx/puff_sheet.png', import.meta.url).href, // a white puff swelling, 25 frames

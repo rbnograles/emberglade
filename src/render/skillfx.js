@@ -1990,32 +1990,36 @@ export class SkillFx {
     }, () => this.drop(rings, mats));
   }
 
-  // A circle of runes laid flat: an outer ring with six spokes, and an inner ring turning on its own.
+  /**
+   * Layer two transparent seals so callers can turn the lettering independently
+   * of the dial. Shared textures keep even a large ground seal to two draws.
+   * @param {{edge:number, accent:number}} L Spell colours
+   * @returns {{group:THREE.Group, inner:THREE.Group, mats:THREE.MeshBasicMaterial[]}}
+   */
   runeCircle(L) {
-    const group = new THREE.Group(), inner = new THREE.Group(), outerMat = glow(L.edge, 0.7), innerMat = glow(L.accent, 0.6);
-    const outer = new THREE.Mesh(ringGeometry, outerMat), innerRing = new THREE.Mesh(ringGeometry, innerMat);
-    innerRing.scale.setScalar(0.6);
-    inner.add(innerRing);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2, spoke = new THREE.Mesh(flatGeometry, outerMat);
-      spoke.position.set(Math.cos(a) * 0.79, 0, Math.sin(a) * 0.79);
-      spoke.rotation.y = -a;
-      spoke.scale.set(0.34, 1, 0.07);
-      group.add(spoke);
-      const mark = new THREE.Mesh(flatGeometry, innerMat);
-      mark.position.set(Math.cos(a + 0.52) * 0.45, 0, Math.sin(a + 0.52) * 0.45);
-      mark.rotation.y = -a;
-      mark.scale.set(0.1, 1, 0.1);
-      inner.add(mark);
-    }
-    const sealMat = new THREE.MeshBasicMaterial({ map: fxTexture('rune'), color: L.accent, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, fog: false });
-    const seals = new THREE.Mesh(flatGeometry, sealMat);
-    seals.scale.setScalar(2);
-    seals.onBeforeRender = () => (sealMat.opacity = Math.min(1, innerMat.opacity * 1.4)); // fades with the inner ring
-    inner.add(seals);
-    group.add(outer, inner);
-    group.traverse((o) => o.isMesh && (o.renderOrder = 5));
-    return { group, inner, mats: [outerMat, innerMat, sealMat] };
+    const group = new THREE.Group(), inner = new THREE.Group();
+    const dial = this.sealLayer('dial', L.edge, 0.7);
+    const glyphs = this.sealLayer('glyphs', L.accent, 0.6);
+    inner.add(glyphs);
+    group.add(dial, inner);
+    return { group, inner, mats: [dial.material, glyphs.material] };
+  }
+
+  /**
+   * Tint white linework with normal blending so it stays coloured in daylight.
+   * @param {string} name Shared texture
+   * @param {number} color Spell tint
+   * @param {number} opacity Initial alpha
+   * @returns {THREE.Mesh} Ground plane with unit radius
+   */
+  sealLayer(name, color, opacity) {
+    const material = glow(color, opacity);
+    material.map = fxTexture(name);
+    const layer = new THREE.Mesh(flatGeometry, material);
+    layer.name = 'cast-' + name;
+    layer.scale.setScalar(2);
+    layer.renderOrder = 5;
+    return layer;
   }
 
   // ---- each skill's own look, from what its description says it does ----
@@ -2572,10 +2576,12 @@ export class SkillFx {
       const core = new THREE.Mesh(cubeGeometry, coreMat), halo = new THREE.Mesh(puffGeometry, coreHalo);
       core.renderOrder = 13;
       halo.renderOrder = 12;
-      crown.add(crownRing.group, core, halo);
+      const rays = this.sealLayer('rays', L.edge, 0);
+      rays.rotation.x = Math.PI / 2;
+      crown.add(crownRing.group, rays, core, halo);
       this.scene.add(crown);
       const rx = d.uz ?? 0, rz = -(d.ux ?? 1); // the figure's right, where the casting arm is
-      const mats = [...outer.mats, ...inner.mats, floorMat, ...crownRing.mats, coreMat, coreHalo], full = 2.2 + (d.radius ?? 5) * 0.35, time = d.time || 2;
+      const mats = [...outer.mats, ...inner.mats, floorMat, ...crownRing.mats, rays.material, coreMat, coreHalo], full = 2.2 + (d.radius ?? 5) * 0.35, time = d.time || 2;
       const circle = { flare: -1 };
       this.meteorCircle = circle;
       circle.entry = this.play(time + METEOR_RELEASE + 1.2, (age, dt) => {
@@ -2593,10 +2599,15 @@ export class SkillFx {
         inner.mats[1].opacity = (0.3 + 0.5 * k) * (1 - gone);
         floorMat.opacity = 0.16 * k * (1 - gone);
         const lift = Math.min(1, age / 0.35), size = (0.35 + 0.65 * k) * (1 - gone * 0.6);
-        crown.position.set(p.x + rx * 0.3, (p.y ?? y) + 1.5 + 0.45 * lift, p.z + rz * 0.3); // just over the raised hand
+        crown.position.set(p.x + rx * 0.3, (p.y ?? y) + 1.5 + 0.45 * lift + 0.38 * k, p.z + rz * 0.3); // just over the raised hand
         if (this.camera) crown.quaternion.copy(this.camera.quaternion);
-        crownRing.group.scale.setScalar(0.6 * size);
-        crownRing.inner.rotation.y += dt * (2 + 4 * k);
+        // Keep the horizontal flash level while the dial and letters counter-rotate.
+        const radius = 0.85 * size, flash = this.reduceFlash || circle.flare < 0 ? 0 : Math.max(0, 1 - flare / 0.18);
+        crownRing.group.scale.setScalar(radius);
+        crownRing.group.rotation.y -= dt * (0.45 + k);
+        crownRing.inner.rotation.y += dt * (0.85 + 1.7 * k);
+        rays.scale.setScalar(2 * radius * (0.45 + 0.55 * k + 0.55 * flash));
+        rays.material.opacity = (0.58 * k ** 3 + 0.42 * flash) * (1 - gone);
         core.scale.setScalar(0.22 * size);
         core.rotation.set(age * 3.1, age * 4.3, age * 1.7);
         halo.scale.setScalar(0.26 * size * (1 + Math.sin(age * 14) * 0.08));
