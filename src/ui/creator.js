@@ -101,7 +101,7 @@ export class Creator {
     this.undoButton = action('Undo', 'Undo the last appearance change', () => this.stepHistory('undo'));
     this.redoButton = action('Redo', 'Redo the change you undid', () => this.stepHistory('redo'));
     action('Randomize', 'A random look from everything on offer', () => this.randomize());
-    action('Key art hero', 'Restore the loading screen hero. Undo keeps your previous look.', () => this.resetLook());
+    action('Reset to default', 'Back to the starting look (you can undo this)', () => this.resetLook());
     this.tabBar = el('div', 'creator-tabs');
     this.tabBar.setAttribute('role', 'tablist');
     this.tabBar.setAttribute('aria-label', 'Character options');
