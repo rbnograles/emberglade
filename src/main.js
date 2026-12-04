@@ -673,14 +673,20 @@ game.on((type, data) => {
     const tier = (data.foe || data.npc) && blowTier(data);
     if (tier) feedback(tier, data.at, data.crit ? 0xffd75a : 0xfff6e3);
   }
-  // A sword art's cut lands everything at once, on the frame it is released: one large bundle for the
-  // release (however many it strikes), with the hit-stop only when it struck something.
-  if (type === 'bladeart' && data.phase === 'cut') {
-    feel.feedback('large', { stop: data.air || (data.hits ?? 1) > 0 }); // from the air it always slams the ground
+  // A sword art's cut lands everything at once as its crescent arrives (the 'land' beat: its strike, its
+  // burst and the finale): one large bundle (however many it strikes), with the hit-stop only when it
+  // struck something, or when it slams into the ground from the air.
+  if (type === 'bladeart' && data.phase === 'land') {
+    feel.feedback('large', { stop: (data.air && !data.aloft) || (data.hits ?? 1) > 0 });
   }
   // sounds
   if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw' }[data.kind] ?? 'craft');
-  else if (type === 'bladeart') sfx(data.phase === 'cut' ? 'boom' : data.phase === 'dash' ? 'shoot' : 'draw');
+  else if (type === 'bladeart') {
+    // the stance or charge draws, the dash (or, from the air, the crescent loosed) whooshes, the landing booms;
+    // on the ground the crescent leaves silently, a breath after the dash's own whoosh
+    const sound = data.phase === 'land' ? 'boom' : data.phase === 'dash' || (data.phase === 'cut' && data.air) ? 'shoot' : data.phase === 'cut' ? null : 'draw';
+    if (sound) sfx(sound);
+  }
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
   else if (type === 'hit') {
@@ -2224,14 +2230,15 @@ function updateSkillGuide() {
   const active = id && NODE[id]?.active;
   skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
   if (paused || panels.open || sheet.open || bigmap.open || journal.open) return void skillGuide.hide();
-  // An air sword art charging: the strike follows the cursor, and the guide shows where it will land.
+  // An air sword art charging: the strike follows the cursor, and the guide shows where it will land:
+  // on the creature under the cursor, up at its height when it flies (blade.aloft), or on the ground.
   const blade = game.actives?.blade;
   if (blade?.air && blade.phase === 'charge') {
     game.actives.adjustBladeArt(skillAim(null, 40));
     const d = Math.hypot(blade.tx - p.x, blade.tz - p.z) || 1;
     skillGuide.show({
       from: { x: p.x, y: playerY, z: p.z },
-      to: { x: blade.tx, y: game.topAt(blade.tx, blade.tz) + 0.06, z: blade.tz },
+      to: { x: blade.tx, y: blade.aloft ? blade.ty : game.topAt(blade.tx, blade.tz) + 0.06, z: blade.tz },
       ahead: { x: (blade.tx - p.x) / d, z: (blade.tz - p.z) / d },
       shape: { mode: 'target', radius: blade.burst ?? 5 },
       colour: blade.look === 'divine' ? 0xff3a3a : 0xb83aff,

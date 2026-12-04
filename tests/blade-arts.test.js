@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
-import { BLADE_POSE, BLADE_DASH, BLADE_CUT } from '../src/game/actives.js';
+import { BLADE_POSE, BLADE_DASH, BLADE_CUT, BLADE_FLIGHT, BLADE_FALL, BLADE_ALOFT } from '../src/game/actives.js';
 import { NODE } from '../src/game/skilltree.js';
 import { skillShape } from '../src/render/skillaim.js';
 
@@ -23,6 +23,37 @@ const learn = (g, id) => {
   g.progress.ranks.set(id, 1);
   g.progress.bar[0] = id;
 };
+// A brute held at (x, y, z) with health to spare: put back after the creatures move each tick (they
+// move before the skills do), so the sword art finds it where the test put it.
+const heldFoe = (g, x, z, y) => {
+  const foe = g.spawnEnemy(x, z, 'brute', y);
+  foe.hp = 1e9;
+  const hold = () => Object.assign(foe, { x, z, y, vy: 0 });
+  const update = g.updateEnemies.bind(g);
+  g.updateEnemies = (dt) => {
+    update(dt);
+    hold();
+  };
+  return foe;
+};
+// The sword art's beats and every blow on `foe`, each with the time it came at.
+const watch = (g, foe) => {
+  const log = { clock: 0, beats: [], blows: [] };
+  g.on((type, d) => type === 'bladeart' && log.beats.push({ ...d, at: log.clock }));
+  const hit = g.actives.hit.bind(g.actives);
+  g.actives.hit = (b, amount, o) => {
+    if (b.enemy === foe) log.blows.push(log.clock);
+    return hit(b, amount, o);
+  };
+  log.run = (seconds, dt = 0.02) => {
+    for (let t = 0; t < seconds; t += dt, log.clock += dt) {
+      g.player.hunger = g.player.thirst = 10;
+      g.tick(dt);
+    }
+  };
+  log.beat = (phase) => log.beats.find((d) => d.phase === phase);
+  return log;
+};
 
 describe('sword arts', () => {
   for (const id of ['dimensional_cleave', 'divine_departure']) {
@@ -41,9 +72,28 @@ describe('sword arts', () => {
       expect(Math.hypot(p.x - x0, p.z - z0)).toBeLessThan(0.05); // still in the stance
       run(g, BLADE_POSE * 0.2 + BLADE_DASH + 0.05);
       expect(p.x - x0).toBeGreaterThan(1); // dashed toward the aim (walls may cut it short)
-      expect(events).toEqual(['pose', 'dash', 'cut']);
+      expect(events.slice(0, 3)).toEqual(['pose', 'dash', 'cut']);
       run(g, BLADE_CUT + 0.1);
+      expect(events).toEqual(['pose', 'dash', 'cut', 'land']); // the crescent arrives, and the cut lands
       expect(g.actives.blade).toBeNull();
+    });
+
+    it(`${id} on the ground: lands as the crescent arrives, and the one aimed at takes the cut and the burst`, () => {
+      const g = newGame();
+      learn(g, id);
+      const p = g.player, a = NODE[id].active;
+      // further down the cut than the dash goes, so the cut (not the dash) reaches it
+      const fx = p.x + a.dash + 6, fz = p.z, foe = heldFoe(g, fx, fz, g.ground(fx, fz));
+      const log = watch(g, foe), body = g.arrowTargets().find((t) => t.enemy === foe);
+      expect(g.actives.cast(id, { x: fx, z: fz, body })).toBe(true);
+      log.run(BLADE_POSE + BLADE_DASH + BLADE_CUT + 0.1);
+      const cut = log.beat('cut'), land = log.beat('land');
+      expect(cut.travel).toBe(BLADE_FLIGHT);
+      expect(land.at - cut.at).toBeGreaterThanOrEqual(BLADE_FLIGHT - 0.001); // not before the crescent gets there
+      expect(log.blows).toEqual([land.at, land.at]); // the cut, then the burst, both as it lands
+      expect(Math.hypot(land.x - fx, land.z - fz)).toBeLessThan(0.5); // the burst went off on it
+      expect(land.aloft).toBe(false);
+      expect(land.hits).toBeGreaterThanOrEqual(2);
     });
 
     it(`${id} in the air: hangs untouchable for the charge, then strikes where the cursor points`, () => {
@@ -73,6 +123,33 @@ describe('sword arts', () => {
       expect(cut.air).toBe(true);
       expect(cut.tz - p.z).toBeGreaterThan(10); // aimed where the cursor last pointed
       expect(Math.abs(cut.tx - p.x)).toBeLessThan(0.5);
+    });
+
+    it(`${id} in the air: keeps to a creature in flight, and the cut and the burst land on it up there`, () => {
+      const g = newGame();
+      learn(g, id);
+      const p = g.player;
+      p.y = g.standY(p.x, p.z) + 12;
+      const fx = p.x + 14, fz = p.z, fy = g.standY(fx, fz) + 9, foe = heldFoe(g, fx, fz, fy);
+      const craters = [], tremors = [];
+      g.carveCrater = (...args) => craters.push(args);
+      g.on((type, d) => type === 'tremor' && tremors.push(d));
+      const log = watch(g, foe);
+      expect(g.actives.cast(id, { x: fx, z: fz })).toBe(true);
+      // the cursor on the creature: the strike keeps to it, up at its height
+      expect(g.actives.adjustBladeArt({ x: fx, z: fz, body: g.arrowTargets().find((t) => t.enemy === foe) })).toBe(true);
+      expect(g.actives.blade.aloft).toBe(true);
+      expect(g.actives.blade.ty).toBeGreaterThan(g.standY(fx, fz) + BLADE_ALOFT);
+      log.run(NODE[id].active.charge + BLADE_CUT + 0.1);
+      const cut = log.beat('cut'), land = log.beat('land');
+      expect(cut.travel).toBe(BLADE_FALL);
+      expect(cut.ty).toBeGreaterThan(fy); // the crescent goes across to it, not down to the ground
+      expect(land.aloft).toBe(true);
+      expect(land.y).toBeGreaterThan(fy); // the burst and the finale go off on it, up in the air
+      expect(Math.hypot(land.x - fx, land.z - fz)).toBeLessThan(0.5);
+      expect(log.blows).toEqual([land.at, land.at]); // the cut and the burst both
+      expect(craters).toEqual([]); // no crater in the ground under it
+      expect(tremors).toEqual([]); // and nothing shakes the ground
     });
   }
 

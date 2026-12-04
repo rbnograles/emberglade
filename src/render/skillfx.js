@@ -1124,6 +1124,7 @@ export class SkillFx {
       return;
     }
     if (d.phase === 'cut') this.bladeCut(d, L);
+    else if (d.phase === 'land') this.bladeLand(d, L);
   }
 
   /**
@@ -1177,7 +1178,9 @@ export class SkillFx {
    * torn space (Dimensional Cleave: black with a violet rim, closing slowly) or of crimson light with a
    * white-hot core (Divine Departure) opens along its whole path; a scar is left on the ground. Divine
    * Departure ends in a blast of concentric red, violet and gold rings; Dimensional Cleave throws black
-   * shards of space. From the air the cut slants down from the sky to the cursor and blasts the ground there.
+   * shards of space (see bladeLand). From the air the cut slants down from the sky to the cursor, or goes
+   * across to the creature it keeps to. The crescent takes `d.travel` seconds (the game's BLADE_FLIGHT or
+   * BLADE_FALL) and its landing comes as its own beat, the 'land' event, on the frame the damage lands.
    */
   bladeCut(d, L) {
     const s = this.sparks, b = new THREE.Vector3(d.tx, d.ty, d.tz), a = new THREE.Vector3(d.x, d.y, d.z);
@@ -1216,27 +1219,10 @@ export class SkillFx {
       if (L.ink) s.one('square', q.x, q.y + (Math.random() - 0.5) * 2, q.z, L.dark, { vx: (Math.random() - 0.5) * 3, vy: 1 + Math.random() * 2, vz: (Math.random() - 0.5) * 3, life: 1, size: 0.16 + Math.random() * 0.2, spin: 6 });
       else if (Math.random() < 0.5) s.one('swirl', q.x, q.y, q.z, L.accent, { vy: 1.5, life: 0.6, size: 0.4, spin: 3 });
     }
-    // the end of the cut
-    const ey = d.air ? this.y(d.tx, d.tz) : d.ty - 1;
-    if (L.rings) {
-      L.rings.forEach((hex, i) => this.ring(d.tx, d.tz, (d.burst || 3) * (1 + i * 0.45), hex, 0.45 + i * 0.15, ey));
-      s.burst(d.tx, ey + 1, d.tz, L.accent, 30, 6);
-      s.burst(d.tx, ey + 1, d.tz, L.core, 16, 4);
-    } else {
-      this.ring(d.tx, d.tz, d.burst || 3, L.edge, 0.6, ey);
-      this.ring(d.tx, d.tz, (d.burst || 3) * 1.4, L.accent, 0.8, ey);
-    }
-    if (d.air) this.impact(d.tx, d.tz, d.burst || 5);
-    const shards = L.ink ? Array.from({ length: 12 }, () => {
-      const m = this.mesh(cubeGeometry, darkMat), ang = Math.random() * Math.PI * 2, f = 3 + Math.random() * 5;
-      m.scale.set(0.15 + Math.random() * 0.3, 0.5 + Math.random() * 0.9, 0.08);
-      m.position.set(d.tx, ey + 1, d.tz);
-      return { m, vx: Math.cos(ang) * f, vy: 2 + Math.random() * 5, vz: Math.sin(ang) * f, spin: (Math.random() - 0.5) * 10 };
-    }) : [];
-    // On the ground the cut lands its whole length at once, on the frame its damage does: the sheet is
-    // open and the crescent already at the far end under the finale's star, and the hit-stop holds that
-    // frame (render/feel.js). From the air the crescent still streaks down from the sky.
-    const travel = d.air ? 0.26 : 0, life = travel + slow;
+    // The crescent's flight: short along the ground, longer from the air. It is the game's own timing, so
+    // the crescent reaches the end on the frame the cut lands (the 'land' beat: its burst, finale and
+    // hit-stop, render/feel.js).
+    const travel = Number.isFinite(d.travel) ? d.travel : d.air ? 0.26 : 0.08, life = travel + slow;
     this.zap(a, b, L.bolt, L.boltCore, { thick: 0.35, spread: width * 0.35, life: 0.35, segs: 10 });
     this.play(life, (age, dt) => {
       const k = travel > 0 ? Math.min(1, age / travel) : 1;
@@ -1264,24 +1250,58 @@ export class SkillFx {
       rimMat.opacity = 0.45 * fade;
       coreMat.opacity = 0.95 * fade;
       if (scarMat) scarMat.opacity = 0.8 * Math.min(1, fade * 1.6);
-      for (const c of shards) {
-        c.vy -= 12 * dt;
-        c.m.position.x += c.vx * dt;
-        c.m.position.y += c.vy * dt;
-        c.m.position.z += c.vz * dt;
-        c.m.rotation.x += c.spin * dt;
-        c.m.rotation.y += c.spin * dt;
-      }
     }, () => {
       this.scene.remove(fly);
-      this.drop([body, rim, core, ...(scar ? [scar] : []), ...shards.map((c) => c.m)], [darkMat, rimMat, coreMat, crescentDark, crescentEdge, ...(scarMat ? [scarMat] : [])]);
+      this.drop([body, rim, core, ...(scar ? [scar] : [])], [darkMat, rimMat, coreMat, crescentDark, crescentEdge, ...(scarMat ? [scarMat] : [])]);
     });
-    if (!d.air) this.game.emit('tremor', { intensity: 0.45, x: d.tx, z: d.tz, source: 'skill' });
-    // the finale where the cut lands: at once on the ground, once the crescent gets there from the air
-    const burst = Math.max(4, d.burst || d.width || 4), size = burst * 1.35, ground = d.air ? this.y(d.tx, d.tz) : d.ty - 1.1;
-    const landing = { tx: d.tx, ty: ground, tz: d.tz, burst };
-    if (travel > 0) this.play(travel, () => {}, () => this.bladeFinale(landing, L, ground + size, size));
-    else this.bladeFinale(landing, L, ground + size, size, { instant: true });
+  }
+
+  /**
+   * A sword art's cut lands (the 'land' event, as the crescent arrives, on the frame its strike and its
+   * burst do): rings and sparks where it bursts, Dimensional Cleave's black shards of space, the crash
+   * into the ground from the air, and the finale. d.aloft: the burst is up in the air, on a creature in
+   * flight, so all of it stays up there with it: no crash, no ground ring, no tremor.
+   *
+   * @param {{ x: number, y: number, z: number, burst: number, air: boolean, aloft: boolean }} d - Where it bursts.
+   * @param {object} L - The art's BLADE_LOOKS colours.
+   */
+  bladeLand(d, L) {
+    const s = this.sparks, r = d.burst || 3, ground = this.y(d.x, d.z);
+    // rings on the ground where it bursts, or round the creature it bursts on, up in the air
+    const ey = d.aloft ? d.y : ground, mid = d.aloft ? d.y : ground + 1;
+    if (L.rings) {
+      L.rings.forEach((hex, i) => this.ring(d.x, d.z, r * (1 + i * 0.45), hex, 0.45 + i * 0.15, ey));
+      s.burst(d.x, mid, d.z, L.accent, 30, 6);
+      s.burst(d.x, mid, d.z, L.core, 16, 4);
+    } else {
+      this.ring(d.x, d.z, r, L.edge, 0.6, ey);
+      this.ring(d.x, d.z, r * 1.4, L.accent, 0.8, ey);
+    }
+    if (d.air && !d.aloft) this.impact(d.x, d.z, d.burst || 5);
+    if (L.ink) {
+      const shardMat = glow(L.dark, 0.92);
+      const shards = Array.from({ length: 12 }, () => {
+        const m = this.mesh(cubeGeometry, shardMat), ang = Math.random() * Math.PI * 2, f = 3 + Math.random() * 5;
+        m.scale.set(0.15 + Math.random() * 0.3, 0.5 + Math.random() * 0.9, 0.08);
+        m.position.set(d.x, mid, d.z);
+        return { m, vx: Math.cos(ang) * f, vy: (d.aloft ? -2 : 2) + Math.random() * 5, vz: Math.sin(ang) * f, spin: (Math.random() - 0.5) * 10 };
+      });
+      this.play(1.1, (age, dt) => {
+        shardMat.opacity = 0.92 * Math.max(0, 1 - age / 1.1);
+        for (const c of shards) {
+          c.vy -= 12 * dt;
+          c.m.position.x += c.vx * dt;
+          c.m.position.y += c.vy * dt;
+          c.m.position.z += c.vz * dt;
+          c.m.rotation.x += c.spin * dt;
+          c.m.rotation.y += c.spin * dt;
+        }
+      }, () => this.drop(shards.map((c) => c.m), [shardMat]));
+    }
+    // the finale, its star full at once on this frame, under the hit-stop: over the ground where it lands,
+    // or about the creature it lands on, up in the air
+    const burst = Math.max(4, d.burst || d.width || 4), size = burst * 1.35;
+    this.bladeFinale({ tx: d.x, ty: d.aloft ? d.y : ground, tz: d.z, burst, aloft: !!d.aloft }, L, d.aloft ? d.y : ground + size, size, { instant: true });
   }
 
   /**
@@ -1292,13 +1312,15 @@ export class SkillFx {
    * it meets the ground; then the art's lightning crackles out over and about it, bolt after bolt, while
    * the dark lifts.
    *
-   * @param {{ tx: number, ty: number, tz: number, burst: number }} d - Where the cut landed (ty: the ground there).
+   * @param {{ tx: number, ty: number, tz: number, burst: number, aloft?: boolean }} d - Where the cut landed
+   *   (ty: the ground there). aloft: on a creature up in the air, ty its height: the dome is a whole sphere
+   *   round it, with no ring on the ground, its lightning goes out every way, and nothing shakes the ground.
    * @param {object} L - The art's BLADE_LOOKS colours.
    * @param {number} cy - Height of the star.
    * @param {number} size - Size of the star.
-   * @param {{ instant?: boolean }} [opts] - instant: the star is full at once, on the damage frame (the ground
-   *   cut, under its hit-stop), and the finale's tremor peaks the shake there; otherwise (from the air, when
-   *   the crescent arrives after the damage has landed) the rays shoot out and the shake is left to the release.
+   * @param {{ instant?: boolean }} [opts] - instant: the star is full at once, on the damage frame (the
+   *   landing, under its hit-stop: see bladeLand), and the finale's tremor peaks the shake there; otherwise
+   *   the rays shoot out over a few frames and no tremor is sent.
    */
   bladeFinale(d, L, cy, size, { instant = false } = {}) {
     const s = this.sparks, R = Math.max(5, d.burst * 1.9), ground = d.ty;
@@ -1362,6 +1384,15 @@ export class SkillFx {
       return st;
     });
     dome.add(domeMesh, shell, base);
+    if (d.aloft) {
+      // up in the air: the lower half too (turned over, not mirrored, so its faces still face out), no ground ring
+      base.visible = false;
+      for (const half of [domeMesh, shell]) {
+        const under = half.clone();
+        under.rotation.x = Math.PI;
+        dome.add(under);
+      }
+    }
     dome.visible = false;
     this.scene.add(dome);
     meshes.push(dome);
@@ -1429,11 +1460,12 @@ export class SkillFx {
         while (boltClock <= 0) {
           boltClock += (0.015 + Math.random() * 0.03) * (calm ? 3 : 1);
           const a1 = Math.random() * Math.PI * 2, a2 = a1 + (Math.random() - 0.5) * 2.4;
-          const h1 = Math.random() * 0.8;
+          // from the dome's surface out to the ground about it; up in the air, from all over the sphere out every way
+          const h1 = d.aloft ? (Math.random() - 0.5) * 1.6 : Math.random() * 0.8;
           const rr = R * Math.sqrt(1 - h1 * h1);
           const from = new THREE.Vector3(d.tx + Math.cos(a1) * rr, ground + R * h1, d.tz + Math.sin(a1) * rr);
           const far = R * (1.1 + Math.random() * 1.2);
-          const to = new THREE.Vector3(d.tx + Math.cos(a2) * far, ground + Math.random() * R * 0.4, d.tz + Math.sin(a2) * far);
+          const to = new THREE.Vector3(d.tx + Math.cos(a2) * far, ground + (d.aloft ? (Math.random() - 0.5) * R * 0.9 : Math.random() * R * 0.4), d.tz + Math.sin(a2) * far);
           this.zap(from, to, L.bolt, L.boltCore, { thick: 0.5, spread: R * 0.22, life: 0.22 + Math.random() * 0.18 });
           s.burst(to.x, to.y, to.z, L.bolt, 4, 3);
         }
@@ -1442,8 +1474,9 @@ export class SkillFx {
       for (const m of meshes) this.scene.remove(m);
       for (const m of mats) m.dispose();
     });
-    // the peak of the shake, on the damage frame; from the air the release has already given it
-    if (instant) this.game.emit('tremor', { intensity: 1, x: d.tx, z: d.tz, source: 'skill' });
+    // the peak of the shake, on the damage frame; a burst up in the air shakes no ground (the landing's own
+    // feedback, main.js, still gives the blow its weight)
+    if (instant && !d.aloft) this.game.emit('tremor', { intensity: 1, x: d.tx, z: d.tz, source: 'skill' });
   }
 
   /**

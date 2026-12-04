@@ -20,6 +20,11 @@ export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'b
 // A sword art's beats on the ground (stance, dash, cut) and in the air (the untouchable charge, then the cut).
 export const MANA_PER_RANK = 0.1;
 export const BLADE_POSE = 0.42, BLADE_DASH = 0.2, BLADE_CUT = 0.38, BLADE_REACH = 40;
+// How long the crescent flies before the cut lands, its strike and its burst together: a short flight
+// along the ground, and a longer one from the air (down from the sky, or across to a creature aloft).
+export const BLADE_FLIGHT = 0.08, BLADE_FALL = 0.26;
+// A burst this far over the ground (on a creature in flight) goes off in the air: no crater, no tremor.
+export const BLADE_ALOFT = 2.5;
 const STRIKE_SPOT = 0.65; // the share of Meteor Call's meteors that come down on a creature in the circle
 export const METEOR_FALL = 0.45; // seconds one of Meteor Call's meteors is seen falling before it lands
 // Conqueror's Haki. Its will is the caster's level, and WILL_PER_RANK more of it for every rank past the
@@ -138,7 +143,8 @@ export class Actives {
     // a bow skill's ranged bonus joins the damage pool (see damageBonus in game.js), not multiplies it
     const power = g.skillPower * (a.ranged ? (1 + g.damageBonus('ranged')) / (1 + g.damageBonus()) : 1);
     const fx = p.x, fy = p.y, fz = p.z; // where the caster stood, for a skill that moves them (Blink, the warps)
-    const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r });
+    // body: the creature (or person) under the cursor, for a skill that keeps to its target (the sword arts)
+    const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r, body: aim.body ?? null });
     if (ok === false) {
       if (person) person.aimed = wasAimed ?? 0;
       return false;
@@ -430,22 +436,28 @@ export class Actives {
    * Sword arts (Dimensional Cleave, Divine Departure): a stance, a dash and one great cut.
    *
    * How: On the ground the caster holds a stance for `BLADE_POSE` s, dashes `a.dash` tiles toward the
-   * aim over `BLADE_DASH` s, then cuts a strip `length` long onward from where the dash ended (the dash
-   * path itself is struck too). In the air they hang where they are for `a.charge` s, aim following
-   * the cursor (`adjustBladeArt`), then loose the cut from the sky straight to that point for `a.air`x
-   * power, with a burst of radius `a.burst` where it lands. Untouchable throughout (see `immune`).
-   * Why: The anime sword-art fantasy: a draw that is read before it lands, and a charged strike from above.
+   * aim over `BLADE_DASH` s, then looses a crescent down a strip `length` long onward from where the dash
+   * ended (what the dash went through is cut at once). In the air they hang where they are for `a.charge`
+   * s, aim following the cursor (`adjustBladeArt`), then loose it straight at that point for `a.air`x
+   * power. The crescent flies `BLADE_FLIGHT` s (from the air `BLADE_FALL` s) and the cut lands when it
+   * arrives (`landBladeArt`): the strip is struck, then a burst of radius `a.burst` goes off where the
+   * cut ends. Aimed at a creature, the art keeps to it (`lock`): the crescent goes to it, up in the air
+   * if it flies, and the burst goes off on it, so it takes the cut and the burst both. Untouchable
+   * throughout (see `immune`).
+   * Why: The anime sword-art fantasy: a draw that is read before it lands, and a charged strike from
+   * above; and the blow is felt (hit-stop, shake) on the frame the crescent arrives, not before it.
    *
    * @returns {boolean} False when another sword art or Hero Descent is already under way.
    */
-  cast_blade_art(id, a, v, { p, dx, dz, at, power }) {
+  cast_blade_art(id, a, v, { p, dx, dz, at, power, body = null }) {
     const g = this.game;
     if (this.blade || this.descent) return false;
     const [ux, uz] = this.toward(p, at, dx, dz);
-    const base = { id, t: 0, ux, uz, length: v('length'), width: a.width ?? 3, power: power * v('power'), stun: v('stun') ?? 1, knock: a.knock ?? 4, great: a.great ?? 1, look: a.look ?? id };
+    // lock: who it was aimed at (bodyOwner of the body under the cursor), kept to until the cut lands
+    const base = { id, t: 0, ux, uz, length: v('length'), width: a.width ?? 3, power: power * v('power'), stun: v('stun') ?? 1, knock: a.knock ?? 4, great: a.great ?? 1, look: a.look ?? id, burst: a.burst ?? 5, lock: body ? bodyOwner(body) ?? null : null };
     if (g.inAir) {
       const tx = Number.isFinite(at.x) ? at.x : p.x + ux * base.length, tz = Number.isFinite(at.z) ? at.z : p.z + uz * base.length;
-      this.blade = { ...base, air: true, phase: 'charge', time: a.charge ?? 3, x: p.x, y: p.y, z: p.z, tx, tz, ty: g.standY(tx, tz), mult: a.air ?? 1.5, burst: a.burst ?? 5 };
+      this.blade = { ...base, air: true, phase: 'charge', time: a.charge ?? 3, x: p.x, y: p.y, z: p.z, tx, tz, ty: g.standY(tx, tz), mult: a.air ?? 1.5 };
       this.clampBladeAim();
       g.soarDropping = false;
       p.vy = 0;
@@ -456,21 +468,34 @@ export class Actives {
     return true;
   }
 
-  // Keep the aim of an air charge within reach of the caster.
+  // Keep the aim of an air charge within reach of the caster, at the height of the creature it keeps to
+  // (aloft: that creature is up in the air, so the guide and the strike go up to it, not to the ground).
   clampBladeAim() {
     const b = this.blade, ox = b.tx - b.x, oz = b.tz - b.z, d = Math.hypot(ox, oz);
     if (d > BLADE_REACH) {
       b.tx = b.x + (ox / d) * BLADE_REACH;
       b.tz = b.z + (oz / d) * BLADE_REACH;
     }
-    b.ty = this.game.standY(b.tx, b.tz);
+    let body = this.lockedBody();
+    if (body && Math.hypot(body.x - b.x, body.z - b.z) > BLADE_REACH + (body.r ?? 0)) body = b.lock = null; // out of reach
+    const ground = this.game.standY(b.tx, b.tz);
+    b.ty = body ? body.y + (body.h ?? 1) * 0.5 : ground;
+    b.aloft = !!body && b.ty - ground > BLADE_ALOFT;
     if (d > 0.5) [b.ux, b.uz] = [ox / d, oz / d];
+  }
+
+  // The body (Game.arrowTargets) of who the sword art under way keeps to, where it is now; null when it
+  // keeps to no one, or they are gone.
+  lockedBody() {
+    const o = this.blade?.lock;
+    return o ? this.game.arrowTargets().find((t) => bodyOwner(t) === o && this.game.stillThere(t)) ?? null : null;
   }
 
   /**
    * Moves the point a charging air sword art will strike (the cursor, each frame while charging).
    *
-   * @param {{ x?: number, z?: number }} aim - World aim coordinates.
+   * @param {{ x?: number, z?: number, body?: object }} aim - World aim coordinates, and the body under
+   *   the cursor (skillAim), which the strike then keeps to.
    * @returns {boolean} True when the aim was taken.
    */
   adjustBladeArt(aim = {}) {
@@ -478,6 +503,7 @@ export class Actives {
     if (!b || b.phase !== 'charge' || !Number.isFinite(aim.x) || !Number.isFinite(aim.z)) return false;
     b.tx = aim.x;
     b.tz = aim.z;
+    b.lock = aim.body ? bodyOwner(aim.body) ?? null : null;
     this.clampBladeAim();
     return true;
   }
@@ -512,6 +538,8 @@ export class Actives {
         p.z = b.z;
         p.vy = 0;
       }
+      // the crescent arrives and the cut lands (always before the art lets go, however long the frame)
+      if (!b.landed && (b.t >= b.travel || b.t >= BLADE_CUT)) this.landBladeArt();
       if (b.t >= BLADE_CUT) {
         this.blade = null;
         this.flashImmune = Math.max(this.flashImmune, 0.25);
@@ -519,31 +547,70 @@ export class Actives {
     }
   }
 
-  // The cut itself: strikes the strip (and, from the air, a burst where it lands), and shows it.
+  // The release: the crescent leaves the blade. What the dash went through is cut now; the rest of the
+  // cut lands when the crescent arrives, `travel` seconds on (landBladeArt).
   releaseBladeArt() {
     const g = this.game, p = g.player, b = this.blade;
     b.phase = 'cut';
     b.t = 0;
-    const half = b.width / 2;
-    let sx = p.x, sz = p.z, len = b.length, power = b.power;
-    if (b.air) {
-      len = Math.max(1, Math.hypot(b.tx - p.x, b.tz - p.z));
-      power *= b.mult;
-    } else {
+    b.travel = b.air ? BLADE_FALL : BLADE_FLIGHT;
+    b.landed = false;
+    b.sx = p.x;
+    b.sz = p.z;
+    b.hitPower = b.air ? b.power * b.mult : b.power;
+    if (!b.air) {
       // what stood in the dash's path is cut on the way through
       const dashLen = Math.hypot(p.x - b.fromX, p.z - b.fromZ);
-      if (dashLen > 0.5) this.strikeStrip(b.fromX, b.fromZ, b.ux, b.uz, dashLen, half, power, b);
+      if (dashLen > 0.5) this.strikeStrip(b.fromX, b.fromZ, b.ux, b.uz, dashLen, b.width / 2, b.hitPower, b);
     }
-    this.strikeStrip(sx, sz, b.ux, b.uz, len, half, power, b);
+    const end = this.bladeEnd(), fromY = b.air ? p.y + 1.2 : g.standY(b.sx, b.sz) + 1.1;
+    [b.ux, b.uz] = [end.ux, end.uz];
+    // travel: how long the view's crescent takes to get from (x, y, z) to (tx, ty, tz), where it lands
+    g.emit('bladeart', { id: b.id, phase: 'cut', look: b.look, air: b.air, x: b.sx, y: fromY, z: b.sz, tx: end.tx, ty: end.ty, tz: end.tz, ux: b.ux, uz: b.uz, length: end.len, width: b.width, burst: b.burst, travel: b.travel });
+  }
+
+  /**
+   * Where the cut of the sword art under way goes: the crescent to (tx, ty, tz), `len` tiles over the
+   * ground along (ux, uz) from where it was loosed, and the burst at (bx, by, bz), `aloft` when that is
+   * up in the air. From the air it goes to the point aimed at, or to the creature it keeps to wherever
+   * that is now (in the air, if it flies). On the ground the crescent runs the cut's whole length; the
+   * burst goes off at its far end, or on the creature it keeps to when the cut (or the dash) reaches it.
+   */
+  bladeEnd() {
+    const g = this.game, b = this.blade, body = this.lockedBody(), centre = (t) => t.y + (t.h ?? 1) * 0.5;
     if (b.air) {
-      this.explode(b.tx, b.tz, b.burst, power, 0, b.look, { stun: b.stun, great: b.great, shove: b.knock });
-      g.carveCrater?.(b.tx, b.tz, Math.min(3.5, b.burst * 0.5), 1.4, { shatterAt: g.day + g.time + 0.5 });
-      g.emit('tremor', { source: b.id, x: b.tx, y: b.ty, z: b.tz, radius: b.burst, intensity: 0.8 });
+      const x = body ? body.x : b.tx, z = body ? body.z : b.tz, ground = g.standY(x, z), y = body ? centre(body) : ground + 0.4;
+      const ox = x - b.sx, oz = z - b.sz, d = Math.hypot(ox, oz), [ux, uz] = d > 0.5 ? [ox / d, oz / d] : [b.ux, b.uz];
+      return { ux, uz, len: Math.max(1, d), tx: x, ty: y, tz: z, bx: x, by: y, bz: z, aloft: y - ground > BLADE_ALOFT };
     }
-    const fromY = b.air ? p.y + 1.2 : g.standY(sx, sz) + 1.1;
-    const tx = sx + b.ux * len, tz = sz + b.uz * len, toY = b.air ? b.ty + 0.4 : g.standY(tx, tz) + 1.1;
-    // hits: how many the strip struck (the view stops time for a cut only when it struck something)
-    g.emit('bladeart', { id: b.id, phase: 'cut', look: b.look, air: b.air, x: sx, y: fromY, z: sz, tx, ty: toY, tz, ux: b.ux, uz: b.uz, length: len, width: b.width, burst: b.air ? b.burst : 0, hits: b.struck?.size ?? 0 });
+    const tx = b.sx + b.ux * b.length, tz = b.sz + b.uz * b.length, ty = g.standY(tx, tz) + 1.1;
+    const end = { ux: b.ux, uz: b.uz, len: b.length, tx, ty, tz, bx: tx, by: ty, bz: tz, aloft: false };
+    if (body) {
+      const ox = body.x - b.sx, oz = body.z - b.sz, r = body.r ?? 0.5;
+      const along = ox * b.ux + oz * b.uz, side = ox * -b.uz + oz * b.ux;
+      if ((along >= -r && along <= b.length + r && Math.abs(side) <= b.width / 2 + r) || b.struck?.has(b.lock)) {
+        const y = centre(body);
+        Object.assign(end, { bx: body.x, by: y, bz: body.z, aloft: y - g.standY(body.x, body.z) > BLADE_ALOFT });
+      }
+    }
+    return end;
+  }
+
+  // The crescent arrives and the cut lands: the strip is struck (what the dash went through is not struck
+  // again), then the burst goes off where the cut ends, on the creature it keeps to when that is there,
+  // which so takes the cut and the burst both. A burst up in the air carves no crater and shakes no ground.
+  landBladeArt() {
+    const g = this.game, b = this.blade, end = this.bladeEnd();
+    b.landed = true;
+    this.strikeStrip(b.sx, b.sz, end.ux, end.uz, end.len, b.width / 2, b.hitPower, b);
+    // quiet: the art shows its own burst (the 'land' below), not a skill's generic one
+    const burstHits = this.explode(end.bx, end.bz, b.burst, b.hitPower, 0, b.look, { stun: b.stun, great: b.great, shove: b.knock, y: end.aloft ? end.by : null, quiet: true });
+    if (b.air && !end.aloft) {
+      g.carveCrater?.(end.bx, end.bz, Math.min(3.5, b.burst * 0.5), 1.4, { shatterAt: g.day + g.time + 0.5 });
+      g.emit('tremor', { source: b.id, x: end.bx, y: g.standY(end.bx, end.bz), z: end.bz, radius: b.burst, intensity: 0.8 });
+    }
+    // hits: what the cut and the burst struck (the view stops time for the landing only when it struck something)
+    g.emit('bladeart', { id: b.id, phase: 'land', look: b.look, air: b.air, x: end.bx, y: end.by, z: end.bz, tx: end.tx, ty: end.ty, tz: end.tz, ux: end.ux, uz: end.uz, width: b.width, burst: b.burst, aloft: end.aloft, hits: (b.struck?.size ?? 0) + burstHits });
   }
 
   // Everything on a strip from (x, z) along (ux, uz), `len` long and `half` either side, plus the buildings on it.
@@ -1166,17 +1233,23 @@ export class Actives {
     if (path.length > 1) this.game.emit('lightning', { path, look });
   }
 
-  explode(x, z, r, power, burn, look, { stun = 0.3, slow = 0, fear = 0, pull = false, great = 1, shove = 4, edge = null } = {}) {
+  // A blast of radius r at (x, z); returns how many it struck. y: a blast up in the air, which reaches
+  // only what is within r of that height too; quiet: the caller shows the blast itself (no 'skillburst').
+  explode(x, z, r, power, burn, look, { stun = 0.3, slow = 0, fear = 0, pull = false, great = 1, shove = 4, edge = null, y = null, quiet = false } = {}) {
     this.game.damageNonPlayerStructures?.(x, z, r, Math.max(1.5, power * 0.1));
     this.game.alertSettlementAt?.(x, z, r, 'assault');
+    let struck = 0;
     for (const b of this.within(x, z, r, true)) {
+      if (y !== null && (y < b.y - r || y > b.y + (b.h ?? 1) + r)) continue;
+      struck++;
       const d = Math.hypot(b.x - x, b.z - z) || 1;
       const kx = pull ? (x - b.x) / d : (b.x - x) / d;
       const kz = pull ? (z - b.z) / d : (b.z - z) / d;
       this.hit(b, power, { kx, kz, shove: pull ? Math.min(7, d * 1.4) : shove, stun, slow, fear, burn, great, edge: edge ?? (look === 'frost' || look === 'blizzard' ? 'frost' : null) });
     }
     // pull: it drags what it strikes in, so the view draws it collapsing inward rather than blowing out
-    this.game.emit('skillburst', pull ? { x, z, r, look, pull } : { x, z, r, look });
+    if (!quiet) this.game.emit('skillburst', pull ? { x, z, r, look, pull } : { x, z, r, look });
+    return struck;
   }
 
   tickZones(dt) {
