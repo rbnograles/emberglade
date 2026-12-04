@@ -199,6 +199,7 @@ export class SkillFx {
     this.sights = new Map(); // creature -> the sight over it while Hunter's mark holds
     this.weak = new Map(); // creature -> its weak point while Expose weakness holds
     this.wardPulse = 0; // how brightly the ward flares after soaking a blow (1: just struck)
+    this.reduceFlash = false; // the player's reduce-flashing setting: a sword art's finale stays dimmer and calmer
     this.zaps = []; // jagged lightning bolts (see zap): { parts, life }
     this.puffs = []; // soft sprites: smoke, glows, rings of dust (see sprite)
     this.maxPuffs = SPRITE_MAX;
@@ -1232,12 +1233,15 @@ export class SkillFx {
       m.position.set(d.tx, ey + 1, d.tz);
       return { m, vx: Math.cos(ang) * f, vy: 2 + Math.random() * 5, vz: Math.sin(ang) * f, spin: (Math.random() - 0.5) * 10 };
     }) : [];
-    const travel = 0.26, life = travel + slow;
+    // On the ground the cut lands its whole length at once, on the frame its damage does: the sheet is
+    // open and the crescent already at the far end under the finale's star, and the hit-stop holds that
+    // frame (render/feel.js). From the air the crescent still streaks down from the sky.
+    const travel = d.air ? 0.26 : 0, life = travel + slow;
     this.zap(a, b, L.bolt, L.boltCore, { thick: 0.35, spread: width * 0.35, life: 0.35, segs: 10 });
     this.play(life, (age, dt) => {
-      const k = Math.min(1, age / travel);
+      const k = travel > 0 ? Math.min(1, age / travel) : 1;
       // lightning crackles off the cut behind the crescent, and out of the end of it once it lands
-      if (age < travel + 0.45 && Math.random() < dt * 70) {
+      if (age < travel + 0.45 && Math.random() < dt * (this.reduceFlash ? 25 : 70)) {
         const q = a.clone().lerp(b, Math.random() * Math.max(0.05, 1 - (1 - k) ** 2));
         const off = new THREE.Vector3((Math.random() - 0.5) * width * 1.2, Math.random() * 2.4 - 0.9, (Math.random() - 0.5) * width * 1.2);
         this.zap(q, q.clone().add(off), L.bolt, L.boltCore, { thick: 0.2, life: 0.1 + Math.random() * 0.14 });
@@ -1273,10 +1277,11 @@ export class SkillFx {
       this.drop([body, rim, core, ...(scar ? [scar] : []), ...shards.map((c) => c.m)], [darkMat, rimMat, coreMat, crescentDark, crescentEdge, ...(scarMat ? [scarMat] : [])]);
     });
     if (!d.air) this.game.emit('tremor', { intensity: 0.45, x: d.tx, z: d.tz, source: 'skill' });
-    // the finale where the cut lands, once the crescent gets there (see bladeFinale)
+    // the finale where the cut lands: at once on the ground, once the crescent gets there from the air
     const burst = Math.max(4, d.burst || d.width || 4), size = burst * 1.35, ground = d.air ? this.y(d.tx, d.tz) : d.ty - 1.1;
     const landing = { tx: d.tx, ty: ground, tz: d.tz, burst };
-    this.play(travel, () => {}, () => this.bladeFinale(landing, L, ground + size, size));
+    if (travel > 0) this.play(travel, () => {}, () => this.bladeFinale(landing, L, ground + size, size));
+    else this.bladeFinale(landing, L, ground + size, size, { instant: true });
   }
 
   /**
@@ -1291,9 +1296,13 @@ export class SkillFx {
    * @param {object} L - The art's BLADE_LOOKS colours.
    * @param {number} cy - Height of the star.
    * @param {number} size - Size of the star.
+   * @param {{ instant?: boolean }} [opts] - instant: the star is full at once, on the damage frame (the ground
+   *   cut, under its hit-stop), and the finale's tremor peaks the shake there; otherwise (from the air, when
+   *   the crescent arrives after the damage has landed) the rays shoot out and the shake is left to the release.
    */
-  bladeFinale(d, L, cy, size) {
+  bladeFinale(d, L, cy, size, { instant = false } = {}) {
     const s = this.sparks, R = Math.max(5, d.burst * 1.9), ground = d.ty;
+    const calm = this.reduceFlash; // reduce flashing: a lighter dark, a softer star, fewer bolts
     const mats = [], meshes = [];
     const own = (mesh) => (meshes.push(mesh), mesh);
     const mat = (m) => (mats.push(m), m);
@@ -1357,13 +1366,13 @@ export class SkillFx {
     this.scene.add(dome);
     meshes.push(dome);
     // beat 4: the art's lightning, bolt after bolt (see zap)
-    const T = { dimIn: 0.15, star: 0.02, starEnd: 0.75, dome: 0.3, domeGrow: 0.45, domeEnd: 1.9, bolts: 0.55, boltsEnd: 2.3, dimOut: 2.0, end: 2.6 };
+    const T = { dimIn: 0.15, star: instant ? 0 : 0.02, starEnd: 0.75, dome: 0.3, domeGrow: 0.45, domeEnd: 1.9, bolts: 0.55, boltsEnd: 2.3, dimOut: 2.0, end: 2.6 };
     let flared = false, domed = false, boltClock = 0;
     this.play(T.end, (age, dt) => {
       const cam = this.camera;
       // the dark
       const dark = age < T.dimIn ? age / T.dimIn : age < T.dimOut ? 1 : Math.max(0, 1 - (age - T.dimOut) / (T.end - T.dimOut));
-      dimMat.opacity = 0.85 * dark;
+      dimMat.opacity = (calm ? 0.5 : 0.85) * dark;
       if (cam) {
         dim.position.copy(cam.position).add(cam.getWorldDirection(dim.userData.dir ??= new THREE.Vector3()).multiplyScalar(0.7));
         dim.quaternion.copy(cam.quaternion);
@@ -1377,7 +1386,7 @@ export class SkillFx {
           s.burst(d.tx, cy, d.tz, 0xffffff, 30, 10);
           s.burst(d.tx, cy, d.tz, L.flare, 30, 8);
         }
-        const k = Math.min(1, (age - T.star) / 0.07), out = Math.max(0, (age - 0.35) / (T.starEnd - 0.35));
+        const k = instant ? 1 : Math.min(1, (age - T.star) / 0.07), out = Math.max(0, (age - 0.35) / (T.starEnd - 0.35));
         const shoot = 1 - (1 - k) ** 3;
         for (const r of arms) {
           r.scale.set(r.userData.w * (1 - out * 0.9), r.userData.len * shoot * (1 + out * 0.3), 1);
@@ -1386,9 +1395,9 @@ export class SkillFx {
         for (const h of halos) h.scale.setScalar(size * h.userData.k * (0.3 + 0.25 * shoot) * (1 - out * 0.6));
         core.scale.setScalar(size * (0.08 + 0.06 * shoot) * (1 - out * 0.8));
         glowMat.opacity = 0.9 * (1 - out);
-        lineMat.opacity = 1 - out;
+        lineMat.opacity = (calm ? 0.5 : 1) * (1 - out);
         haloMat.opacity = 0.3 * (1 - out);
-        coreMat.opacity = 1 - out * out;
+        coreMat.opacity = (calm ? 0.45 : 1) * (1 - out * out);
       } else star.visible = false;
       // the dome
       if (age >= T.dome && age < T.domeEnd) {
@@ -1418,7 +1427,7 @@ export class SkillFx {
       if (age >= T.bolts && age < T.boltsEnd) {
         boltClock -= dt;
         while (boltClock <= 0) {
-          boltClock += 0.015 + Math.random() * 0.03;
+          boltClock += (0.015 + Math.random() * 0.03) * (calm ? 3 : 1);
           const a1 = Math.random() * Math.PI * 2, a2 = a1 + (Math.random() - 0.5) * 2.4;
           const h1 = Math.random() * 0.8;
           const rr = R * Math.sqrt(1 - h1 * h1);
@@ -1433,7 +1442,8 @@ export class SkillFx {
       for (const m of meshes) this.scene.remove(m);
       for (const m of mats) m.dispose();
     });
-    this.game.emit('tremor', { intensity: 1, x: d.tx, z: d.tz, source: 'skill' });
+    // the peak of the shake, on the damage frame; from the air the release has already given it
+    if (instant) this.game.emit('tremor', { intensity: 1, x: d.tx, z: d.tz, source: 'skill' });
   }
 
   /**

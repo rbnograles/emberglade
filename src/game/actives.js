@@ -542,7 +542,8 @@ export class Actives {
     }
     const fromY = b.air ? p.y + 1.2 : g.standY(sx, sz) + 1.1;
     const tx = sx + b.ux * len, tz = sz + b.uz * len, toY = b.air ? b.ty + 0.4 : g.standY(tx, tz) + 1.1;
-    g.emit('bladeart', { id: b.id, phase: 'cut', look: b.look, air: b.air, x: sx, y: fromY, z: sz, tx, ty: toY, tz, ux: b.ux, uz: b.uz, length: len, width: b.width, burst: b.air ? b.burst : 0 });
+    // hits: how many the strip struck (the view stops time for a cut only when it struck something)
+    g.emit('bladeart', { id: b.id, phase: 'cut', look: b.look, air: b.air, x: sx, y: fromY, z: sz, tx, ty: toY, tz, ux: b.ux, uz: b.uz, length: len, width: b.width, burst: b.air ? b.burst : 0, hits: b.struck?.size ?? 0 });
   }
 
   // Everything on a strip from (x, z) along (ux, uz), `len` long and `half` either side, plus the buildings on it.

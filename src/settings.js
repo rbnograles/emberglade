@@ -27,6 +27,16 @@ function load() {
 }
 
 const saved = load();
+// A device that asks for less motion starts with no screen shake, flashes turned down and the
+// camera lunges off; the player can change each in the settings.
+const prefersReducedMotion = (() => {
+  try {
+    return typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+})();
+const unit = (n, fallback) => (Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback);
 export const settings = {
   sfx: saved.sfx ?? 0.6,
   music: saved.music ?? 0.3,
@@ -37,6 +47,10 @@ export const settings = {
   // how the Titles tab of the character sheet was last left: its filter and its search
   titleView: { filter: typeof saved.titleView?.filter === 'string' ? saved.titleView.filter : 'all', search: typeof saved.titleView?.search === 'string' ? saved.titleView.search : '' },
   look: normalizeLook(saved.look), // the look a new character starts from: the last one made on this device
+  // comfort: how hard blows shake the screen (0 to 1), softer flashes, and no camera shake or lunges
+  shake: unit(saved.shake, prefersReducedMotion ? 0 : 0.7),
+  reduceFlash: typeof saved.reduceFlash === 'boolean' ? saved.reduceFlash : prefersReducedMotion,
+  reduceMotion: typeof saved.reduceMotion === 'boolean' ? saved.reduceMotion : prefersReducedMotion,
 };
 
 export function saveSettings() {

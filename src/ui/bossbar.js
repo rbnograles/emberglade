@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { TIER_NAMES } from '../game/mythics.js';
 import { GATES } from '../game/bossfight.js';
+import { POP_TIME, easeOutBack, easeOutCubic } from '../render/feel.js';
 
 const LIFE = 1.1; // seconds a number floats before it is gone
 const RISE = 70; // pixels it rises over its life
@@ -83,8 +84,11 @@ export class BossBar {
       const behind = at.z > 1 || at.z < -1;
       n.el.style.display = behind ? 'none' : '';
       if (behind) return true;
-      const k = n.t / LIFE, x = box.left + ((at.x + 1) / 2) * box.width, y = box.top + ((1 - at.y) / 2) * box.height - RISE * k;
-      n.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${(1 + 0.25 * Math.max(0, 1 - k * 4)).toFixed(3)})`;
+      // it pops in (springing past full size and back, settling at exactly 1 after POP_TIME) and rises
+      // fast, then slows to a stop, on real time so it keeps moving through a hit-stop
+      const k = n.t / LIFE, x = box.left + ((at.x + 1) / 2) * box.width, y = box.top + ((1 - at.y) / 2) * box.height - RISE * easeOutCubic(k);
+      const scale = 0.3 + 0.7 * easeOutBack(n.t / POP_TIME);
+      n.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
       n.el.style.opacity = String(k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4);
       return true;
     });

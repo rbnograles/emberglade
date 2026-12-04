@@ -5162,7 +5162,7 @@ export class Game {
     // a great creature gone: slain (back after its days), or gone home with its wounds
     if (e.home) this.territories.gone(e);
     if (e.disaster) this.disasters.gone(e);
-    this.emit('enemygone', { x: e.x, z: e.z, kind: e.kind });
+    this.emit('enemygone', { x: e.x, z: e.z, kind: e.kind, slain: e.hp <= 0 }); // slain: it fell, not wandered off
   }
 
   updateEnemies(dt) {

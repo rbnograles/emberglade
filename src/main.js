@@ -68,6 +68,8 @@ import { openBounty, openExilePardon, openVelarisQuest } from './ui/bounty.js';
 import { openTeacher, teacherDialogState } from './ui/teacher.js';
 import { openHesper } from './ui/story.js';
 import { CrumbleCutscene } from './ui/crumble-cutscene.js';
+import { Feel } from './render/feel.js';
+import { isGreat } from './game/mythics.js';
 import { VEHICLES, ENEMY_KINDS } from './game/game.js';
 import { meleeFoe } from './game/melee.js';
 import { footprintDistance } from './game/vehicle-rules.js';
@@ -603,15 +605,33 @@ function waterWork(dt) {
   if (fx.dip) sparks.one('swirl', wx + r() * 0.3, surface + 0.02, wz + r() * 0.3, 0xeaf8ff, { vy: 0.45 + Math.random() * 0.45, life: 0.35 + Math.random() * 0.25, size: 0.07 + Math.random() * 0.07, spin: 3 });
   if (fx.drip) sparks.one('square', canAt.x + r() * 0.15, canAt.y - 0.05, canAt.z + r() * 0.15, 0x7cc8ff, { vy: -0.3, life: 0.45, size: 0.07, gravity: 10 });
 }
+// Impact feedback (render/feel.js): every blow, tremor and jolt goes through one trauma value and one
+// hit-stop. Hit-stop slows the time step() is given; the shake turns the camera only while a frame is
+// drawn (see frame()). Fire a blow's whole bundle with feedback(tier, at).
+const feel = new Feel({ settings });
+function feedback(tier, at, hex = 0xfff6e3) {
+  const t = feel.feedback(tier);
+  if (t?.sparks && at) sparks.burst(at.x, at.y, at.z, hex, t.sparks, tier === 'large' ? 5 : 3);
+}
+// The tier of a blow the game reports ('hit' with a creature or a person struck), or null for none:
+// the player's own sword blow is medium, large when it is critical or lands on a great creature; an
+// arrow one step less; a skill's blow on each of the creatures it strikes is small, since the skill's
+// own release carries the weight (the sword arts' cut, for one); thorns and the like get nothing.
+function blowTier(data) {
+  const big = !!data.crit || !!data.boss || (!!data.foe && isGreat(ENEMY_KINDS[data.foe.kind]?.tier));
+  if (data.source === 'melee') return big ? 'large' : 'medium';
+  if (data.source === 'ranged') return big ? 'medium' : 'small';
+  if (data.source === 'skill') return 'small';
+  return null;
+}
 // One crumble cutscene for the whole game. It was made afresh inside the event handler for every
 // event, so the stop() at game over reached an instance that had never started.
 const crumbleCutscene = new CrumbleCutscene({
   playSfx: (name) => sfx(name),
   onCamera: (shake, yawDelta) => {
     yawGoal += yawDelta;
-    camTarget.x += (Math.random() - 0.5) * shake;
-    camTarget.z += (Math.random() - 0.5) * shake;
-    camTarget.y += (Math.random() - 0.5) * shake * 0.4;
+    // the world shaking itself apart: held at the act's strength while it lasts (crumble-cutscene.js)
+    feel.raiseTrauma(Math.min(1, shake * 0.75));
   },
 });
 if (typeof window !== 'undefined') window.playCrumbleScreenplay = () => crumbleCutscene.play();
@@ -649,6 +669,14 @@ game.on((type, data) => {
     const effect = data.object ? hitEffect(data.object, data.destroyed) : { color: hitColor, cubes: 6, sparks: 4 };
     particles.burst(data.x + 0.5, y, data.z + 0.5, effect.color, effect.cubes);
     sparks.burst(data.x + 0.5, y + 0.2, data.z + 0.5, data.destroyed ? effect.color : 0xfff6e3, effect.sparks, data.destroyed ? 3.6 : 2.2);
+    // the weight of a blow on a creature or a person: shake, hit-stop and sparks by its tier
+    const tier = (data.foe || data.npc) && blowTier(data);
+    if (tier) feedback(tier, data.at, data.crit ? 0xffd75a : 0xfff6e3);
+  }
+  // A sword art's cut lands everything at once, on the frame it is released: one large bundle for the
+  // release (however many it strikes), with the hit-stop only when it struck something.
+  if (type === 'bladeart' && data.phase === 'cut') {
+    feel.feedback('large', { stop: data.air || (data.hits ?? 1) > 0 }); // from the air it always slams the ground
   }
   // sounds
   if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw' }[data.kind] ?? 'craft');
@@ -686,10 +714,22 @@ game.on((type, data) => {
     sparks.rise(data.x, data.y + 0.3, data.z, 0xb8b2a8, 8, 0.8, 1.6);
     if (Math.hypot(data.x - p.x, data.z - p.z) < 50) sfx('break');
   } else if (type === 'tremor') {
-    // Ground tremor from a walking giant, a giant's landscape-breaking attack, or the world crumbling.
-    // Airborne players feel no ground shake, while still hearing stomp/slam/splash sounds and seeing ground particles.
-    const intensity = Math.max(0.1, Math.min(1, data.intensity ?? 0.5));
-    if (!data.airborne && !game.inAir) shake = Math.max(shake, Math.min(0.65, 0.14 + intensity * 0.42));
+    // A tremor holds the shake up to its level (feel.raiseTrauma). The world's own (a giant's stride,
+    // rampage or blow, a creature's slam, the world crumbling) is felt through the ground, so not in the
+    // air, and a stride stays in the small tier: it must never outweigh the player's own blows. The
+    // player's own (a skill landing, Hero Descent, a soaring slam, a crater) is felt in the air as well.
+    const intensity = Math.max(0.1, Math.min(1, data.intensity ?? data.strength ?? 0.5));
+    const crumbling = data.source === undefined && data.daysLeft !== undefined;
+    const fromWorld = crumbling || ['giant', 'giant_rampage', 'giant_attack', 'slam'].includes(data.source);
+    if (!fromWorld || (!data.airborne && !game.inAir)) {
+      const level = data.source === 'giant' ? 0.06 + intensity * 0.14
+        : data.source === 'giant_rampage' ? 0.1 + intensity * 0.1
+        : data.source === 'giant_attack' ? 0.3 + intensity * 0.4
+        : data.source === 'slam' ? 0.2 + intensity * 0.3
+        : crumbling ? 0.2 + intensity * 0.4
+        : 0.2 + intensity * 0.6;
+      feel.raiseTrauma(level);
+    }
     if (data.source === 'giant' && data.wet) {
       // a stride through a river or the shallows: water thrown up round its legs
       particles.burst(data.x, data.surface + 0.1, data.z, 0xcfeaff, 12);
@@ -811,14 +851,14 @@ game.on((type, data) => {
     sfx('cannon');
     particles.burst(data.x, data.y, data.z, 0x77726a, 10);
     sparks.burst(data.x, data.y, data.z, 0xffc04a, 12, 3);
-    shake = Math.max(shake, 0.15);
+    feel.addTrauma(0.35); // the gun's kick, no freeze
   } else if (type === 'shellburst') {
     const away = Math.hypot(data.x - p.x, data.z - p.z);
     if (away < 90) sfx('boom');
     particles.burst(data.x, data.y + 0.3, data.z, 0x6b5a45, 30);
     particles.burst(data.x, data.y + 0.8, data.z, 0x3a3632, 18);
     sparks.burst(data.x, data.y + 0.5, data.z, 0xffa53a, 26, 5);
-    if (!game.inAir) shake = Math.max(shake, 0.45 - away * 0.012);
+    if (!game.inAir) feel.addTrauma(0.7 - away * 0.012); // nearer, harder; past about 60 tiles, not felt
   } else if (type === 'shellsplash') {
     sfx('splash');
     particles.burst(data.x, game.waterAt(data.x, data.z) + 0.1, data.z, data.lava ? 0xff7a2a : 0xcfeaff, 16);
@@ -826,7 +866,7 @@ game.on((type, data) => {
     // a vehicle comes down off an edge: dust, a thump, and a jolt to the view if it was a long way
     sfx(data.hard ? 'break' : 'thunk');
     particles.burst(data.x, data.y + 0.2, data.z, 0x8a7a62, data.hard ? 24 : 10);
-    if (data.hard) shake = Math.max(shake, Math.min(0.5, data.drop * 0.02));
+    if (data.hard) feel.addTrauma(Math.min(0.7, 0.2 + data.drop * 0.02));
   }
   if (type === 'vehicle' || type === 'vehiclehit') hud.refresh(); // its meters move at once
   if (type === 'wanted') {
@@ -881,7 +921,7 @@ game.on((type, data) => {
       hurtFlashAt = now;
       const flash = $('hurt');
       flash.style.transition = 'none';
-      flash.style.opacity = 0.55;
+      flash.style.opacity = settings.reduceFlash ? 0.22 : 0.55; // reduce flashing: a faint red tint instead
       requestAnimationFrame(() => requestAnimationFrame(() => {
         flash.style.transition = 'opacity 0.5s ease';
         flash.style.opacity = 0;
@@ -890,13 +930,21 @@ game.on((type, data) => {
     playerModel.flash();
     particles.burst(p.x, p.y + 0.9, p.z, 0xe8303f, 14);
     sparks.burst(p.x, p.y + 1, p.z, 0xff5a5a, 10);
-    shake = 0.3;
+    // a blow taken shakes the view (the medium tier); a great creature's blow also stops time for a
+    // moment; harm with no blow behind it (a boiling sea, the cold) only nudges it
+    const from = data?.from, giant = !!from && isGreat(ENEMY_KINDS[from.kind]?.tier);
+    if (giant) feel.feedback('large');
+    else if (from) feel.feedback('medium', { stop: false });
+    else feel.feedback('small');
     hud.refresh();
   } else if (type === 'enemygone') {
-    const y = game.ground(data.x, data.z) + 0.4;
-    // a puff of soot, and sparks in the creature's own colour
-    particles.burst(data.x, y, data.z, 0x2a2f36, 12);
-    sparks.rise(data.x, y, data.z, ENEMY_KINDS[data.kind]?.tint ?? 0xb08cff, 9, 0.4, 1.8);
+    const y = game.ground(data.x, data.z) + 0.4, kind = ENEMY_KINDS[data.kind];
+    // a puff of soot, and sparks in the creature's own colour; a great creature slain goes out in a
+    // far bigger burst, with the large tier's shake and hit-stop
+    const great = !!data.slain && isGreat(kind?.tier);
+    particles.burst(data.x, y, data.z, 0x2a2f36, great ? 36 : 12);
+    sparks.rise(data.x, y, data.z, kind?.tint ?? 0xb08cff, great ? 30 : 9, great ? 1.6 : 0.4, great ? 3.2 : 1.8);
+    if (great) feedback('large', { x: data.x, y: y + 1.2, z: data.z }, kind?.tint ?? 0xfff6e3);
   }
   if (type === 'newday' && data.skipped) {
     // Sleeping or fainting jumps the clock: cover the jump with a quick fade from black.
@@ -959,12 +1007,7 @@ game.on((type, data) => {
   }
   if (type === 'raid' || type === 'disaster' || type === 'worldcrumble' || type === 'command') hud.refresh();
   if (type === 'worldcrumble' && data.daysLeft === 3) crumbleCutscene.play();
-  if (type === 'tremor' && !data.airborne && !game.inAir) {
-    const tremorShake = 0.25 + (data.intensity ?? 0) * 0.45;
-    camTarget.x += (Math.random() - 0.5) * tremorShake;
-    camTarget.z += (Math.random() - 0.5) * tremorShake;
-    camTarget.y += (Math.random() - 0.5) * tremorShake * 0.5;
-  }
+  // (a tremor's shake is the trauma raised above; nothing kicks the follow point any more)
   if (type === 'gameover') {
     sfx('collapse');
     crumbleCutscene.stop();
@@ -1255,6 +1298,9 @@ const keys = new Set();
 const mouse = new THREE.Vector2(0, 0);
 let lmb = false;
 let clicked = false; // a press not yet handled, so even a very short click counts
+// how long a tap has waited out a sword art (-1: none waiting); kept up to USE_BUFFER seconds
+const USE_BUFFER = 0.45;
+let clickBuffered = -1;
 let target = null; // {x, z, reach}
 
 addEventListener('keydown', (e) => {
@@ -2648,7 +2694,6 @@ let placeRepeat = 0;
 let swingCooldown = 0, saveTimer = 0, hudTimer = 0, clock = 0, cloudTicks = 0;
 let bowCharge = 0; // seconds a bow has been drawn this hold
 let bowWasAiming = false; // was the strike held last frame, so a release can loose the arrow
-let shake = 0; // seconds of camera shake left
 // A Double Burst's camera lunge (Space tapped during a Sonic Boost) lasts as long as its surge. At its height the
 // camera trails SONIC_ZOOM_LAG of its own distance behind, so the flyer rushes ahead up the screen.
 const SONIC_ZOOM_DURATION = SONIC_BURST.seconds, SONIC_ZOOM_LAG = 0.8;
@@ -2725,13 +2770,21 @@ function frame(now) {
   firstPersonItem.group.visible = view.active && !activePanel;
   // a conversation is over once its window (trade, guild or Elder: all dialog.trade) is gone
   if (game.villagers.talking && !document.querySelector('dialog.trade')) game.villagers.talking = null;
-  if (!paused) step(dt);
+  if (!paused) {
+    // hit-stop: for a moment after a heavy blow the world and its animation run at feel.timeScale;
+    // the camera, the shake and the damage numbers keep real time (render/feel.js)
+    step(dt * feel.timeScale(now), dt);
+    feel.update(dt);
+  }
   syncAttackCursor(modalOpen);
   refreshWorldTip();
   if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show
+  // the shake turns the aimed camera for this drawing only, so aim and clicks never wobble with it
+  const shaken = !paused && feel.shake(camera);
   renderer.render(scene, camera);
   perfOverlay?.tick(now);
   renderHeldItem();
+  if (shaken) feel.unshake(camera);
   bossBar.update(game, camera, dt, renderer.domElement);
   // what is left of this frame's time goes to working out the ground of the chunks to come
   if (travelling && !paused) {
@@ -2762,7 +2815,9 @@ function renderHeldItem() {
   for (const child of hidden) child.visible = true;
 }
 
-function step(dt) {
+// dt: the world's time this frame (slowed during a hit-stop); realDt: the frame's real time, which the
+// camera and the player's turning of it keep, so the view never stalls in a freeze.
+function step(dt, realDt = dt) {
   const K = settings.keys;
   clock += dt;
   // movement
@@ -2805,10 +2860,10 @@ function step(dt) {
         ? 7.5 * game.footSpeedScale
         : (swimming ? (surfing ? SURF_SPEED : 2.4 * game.swimSpeedScale) : game.inWater ? 3.2 * game.swimSpeedScale : sprinting ? 6.5 : 4.2) * game.footSpeedScale;
   if (!panels.open) {
-    const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * dt;
+    const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * realDt;
     if (view.active) fpYaw += turn;
     else yawGoal += turn;
-    if (controllers.state.zoom && !view.active) zoomView(controllers.state.zoom * 22 * dt);
+    if (controllers.state.zoom && !view.active) zoomView(controllers.state.zoom * 22 * realDt);
     if (keys.has(K.camReset)) {
       if (view.active) fpPitch = 0;
       else if (under > 0.5) {
@@ -3022,7 +3077,7 @@ function step(dt) {
   if (!cameraFinite()) resetCamera();
   // a big skill's camera move (render/skillcam.js): drawn in third person only, never with reduce motion
   // or during a Hero Descent, which has its own view
-  const cine = skillCam.update(dt), cineOn = skillCam.active && !descentActive && !settings.reduceMotion;
+  const cine = skillCam.update(realDt), cineOn = skillCam.active && !descentActive && !settings.reduceMotion;
   // Ease everything: turning, tilting, zooming and following. Height follows more slowly than
   // position so steps and jumps do not shake the view.
   if (descentActive) {
@@ -3043,23 +3098,23 @@ function step(dt) {
     if (descentCameraRestore.firstPerson) view.set(true);
     descentCameraRestore = null;
   }
-  camYaw += (yawGoal - camYaw) * ease(10, dt);
-  camPitch += (pitchGoal - camPitch) * ease(10, dt);
-  camDist += (distGoal - camDist) * ease(8, dt);
+  camYaw += (yawGoal - camYaw) * ease(10, realDt);
+  camPitch += (pitchGoal - camPitch) * ease(10, realDt);
+  camDist += (distGoal - camDist) * ease(8, realDt);
   const followingPlunge = descentPhase === 'plunge';
-  const follow = ease(followingPlunge ? 18 : 9, dt);
+  const follow = ease(followingPlunge ? 18 : 9, realDt);
   camTarget.x += (p.x - camTarget.x) * follow;
   camTarget.z += (p.z - camTarget.z) * follow;
-  bodySize += ((playerModel.armourScale ?? 1) - bodySize) * ease(3, dt);
+  bodySize += ((playerModel.armourScale ?? 1) - bodySize) * ease(3, realDt);
   const cameraFocusY = !descentActive ? playerY + 0.8 * bodySize
     : followingPlunge ? (playerY + (game.actives.descent.ty ?? game.standY(p.x, p.z))) * 0.5 : game.standY(p.x, p.z);
   const cameraFollowRate = !descentActive ? 4 : followingPlunge ? 24 : 8;
-  camTarget.y += (cameraFocusY - camTarget.y) * ease(cameraFollowRate, dt);
+  camTarget.y += (cameraFocusY - camTarget.y) * ease(cameraFollowRate, realDt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
   // under rock, or down a pit, the see-through circle stays off: it would thin the roof over the camera
   const caveHere = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
   const wantUnder = !riding && !descentActive && !bossShowcase && velarisShowcase !== 'overview';
-  gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, dt);
+  gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, realDt);
   if (view.active) {
     under = 0;
     if (descentLift) {
@@ -3081,7 +3136,7 @@ function step(dt) {
       for (let ox = -1; ox <= 1; ox++) floor = Math.max(floor, game.topAt(camera.position.x + ox, camera.position.z + oz)); // rock counts, not the ground alone
     }
     floor += 0.9;
-    camFloor = camFloor === -Infinity ? floor : camFloor + (floor - camFloor) * ease(5, dt);
+    camFloor = camFloor === -Infinity ? floor : camFloor + (floor - camFloor) * ease(5, realDt);
     camera.position.y = Math.max(camera.position.y, camFloor);
     // Tilted low, the camera also looks upward so the sky fills the view.
     // Hero Descent looks down at the ground just short of the hero (never exactly straight down,
@@ -3097,9 +3152,9 @@ function step(dt) {
     // in or out. It turns about the character itself rather than the eased follow point, which can
     // cut a corner of the passage into rock.
     if (descentActive) under = 0;
-    else under += ((wantUnder ? 1 : 0) - under) * ease(7, dt);
-    closePitch += (closePitchGoal - closePitch) * ease(10, dt);
-    closeDist += (closeDistGoal - closeDist) * ease(8, dt);
+    else under += ((wantUnder ? 1 : 0) - under) * ease(7, realDt);
+    closePitch += (closePitchGoal - closePitch) * ease(10, realDt);
+    closeDist += (closeDistGoal - closeDist) * ease(8, realDt);
     if (under > 0.002) {
       const c2 = Math.cos(closePitch);
       const headY = playerY + CLOSE.head * bodySize;
@@ -3109,7 +3164,7 @@ function step(dt) {
       closePivot.set(pivot.x, pivot.y, pivot.z);
       closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
       const room = cameraSpot(game.gen, pivot, closeDir, closeDist * bodySize).reach;
-      closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, dt)); // in at once, out gently
+      closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, realDt)); // in at once, out gently
       const spot = cameraSpot(game.gen, pivot, closeDir, closeReach);
       closePos.set(spot.x, spot.y, spot.z);
       const k = under * under * (3 - 2 * under);
@@ -3131,10 +3186,11 @@ function step(dt) {
     // Double Burst (Space tapped during a Sonic Boost): out fast as the surge hits, back slowly as it fades
     let burstLunge = 0;
     if (sonicZoomTime > 0 && !descentActive) {
-      sonicZoomTime = Math.max(0, sonicZoomTime - dt);
+      sonicZoomTime = Math.max(0, sonicZoomTime - realDt);
       const phase = 1 - sonicZoomTime / SONIC_ZOOM_DURATION;
       burstLunge = phase < 0.2 ? Math.sin((phase / 0.2) * Math.PI * 0.5) : 0.5 + 0.5 * Math.cos(((phase - 0.2) / 0.8) * Math.PI);
     }
+    if (settings.reduceMotion) burstLunge = 0; // reduce motion: no camera lunge
     // a skill's camera move is left out in a cave or tunnel, where the camera has no room to swing
     const cineK = cineOn && !caveHere ? 1 : 0;
     sprintView = sprintViewShare(sprintView, sprinting && moving && !riding && !game.inWater && !game.soaring && !game.gliding, dt);
@@ -3147,7 +3203,7 @@ function step(dt) {
     // Hero Descent lifts the picture so the range circle clears the hotbar
     const liftGoal = descentActive ? DESCENT_VIEW.lift : 0;
     if (liftGoal || descentLift) {
-      descentLift = Math.abs(liftGoal - descentLift) < 0.002 ? liftGoal : descentLift + (liftGoal - descentLift) * ease(6, dt);
+      descentLift = Math.abs(liftGoal - descentLift) < 0.002 ? liftGoal : descentLift + (liftGoal - descentLift) * ease(6, realDt);
       if (descentLift) camera.setViewOffset(innerWidth, innerHeight, 0, descentLift * innerHeight, innerWidth, innerHeight);
       else camera.clearViewOffset();
     }
@@ -3181,14 +3237,7 @@ function step(dt) {
       lookAt.copy(CINE_PIVOT);
     }
   }
-  if (shake > 0) {
-    // a short jolt when hit, fading out
-    shake = Math.max(0, shake - dt);
-    const amount = shake * 0.9;
-    camera.position.x += (Math.random() - 0.5) * amount;
-    camera.position.y += (Math.random() - 0.5) * amount;
-    camera.position.z += (Math.random() - 0.5) * amount;
-  }
+  // (the shake is a turn of the aimed camera while the frame is drawn: see frame() and render/feel.js)
   if (!view.active) camera.lookAt(lookAt);
   camera.updateMatrixWorld();
 
@@ -3251,8 +3300,18 @@ function step(dt) {
     placeRepeat = 0.22;
     if (target && game.canPlace(target.x, target.z)) secondaryAction();
   }
-  const wantUse = (lmb || clicked || controllers.state.strike) && !panels.open && !bigmap.open && !sheet.open && !journal.open && !front.open;
-  if (swingCooldown <= 0) clicked = false;
+  // A sword art holds the hands for about a second (game.actives.blade). A tap made then is not lost:
+  // it is kept, and swings the moment the art lets go, if it came within the art's last USE_BUFFER s.
+  const bladeLock = !!game.actives?.blade;
+  if (clicked && bladeLock) {
+    clickBuffered = clickBuffered >= 0 ? clickBuffered + dt : 0;
+    if (clickBuffered > USE_BUFFER) {
+      clicked = false; // too early to mean the next swing
+      clickBuffered = -1;
+    }
+  } else clickBuffered = -1;
+  const wantUse = (lmb || (clicked && !bladeLock) || controllers.state.strike) && !panels.open && !bigmap.open && !sheet.open && !journal.open && !front.open;
+  if (swingCooldown <= 0 && !bladeLock) clicked = false;
   // Part 2 of Hero Descent: clicking while paused high above confirms the plunge onto the adjusted target.
   if (game.actives?.descent?.phase === 'hover' && wantUse && swingCooldown <= 0) {
     const aim = skillAim(null, game.actives.descent.range ?? 120);
@@ -3353,12 +3412,13 @@ function step(dt) {
     } else if (foe.animal) {
       game.wildlife.hit(foe.animal); // it bolts when hit and leaves its drops when it falls
       sparks.burst(foe.x, game.ground(foe.x, foe.z) + 0.6, foe.z, 0xff5a4a, 8, 2.6); // a red burst marks the blow
+      feedback('medium'); // its 'hit' carries no creature, so the blow's weight is given here
     } else if (foe === game.encounters.active) {
       // a blow that lands on a keeper throws sparks in its own colour, a red flash of impact, and a jolt
       if (game.encounters.strike(game, foe)) {
         sparks.burst(foe.x, foe.y + 1.2, foe.z, foe.spec.accent, 14, 4);
         sparks.burst(foe.x, foe.y + 1.2, foe.z, 0xff4a3a, 10, 3.2);
-        shake = Math.max(shake, 0.18);
+        feedback('large', { x: foe.x, y: foe.y + 1.2, z: foe.z }, foe.spec.accent); // a keeper is a boss
       }
     } else if (foe.mercenary) {
       game.strikeMercenary(foe.mercenary);
@@ -3419,6 +3479,7 @@ function step(dt) {
   waterWork(dt);
   particles.update(dt);
   sparks.update(dt);
+  skillFx.reduceFlash = settings.reduceFlash; // the comfort setting, live from the menu
   skillFx.update(dt, clock);
   heroDescentFx.update(dt, playerModel);
   hakiRadiusUi.update();
@@ -3557,6 +3618,8 @@ if (import.meta.env.DEV) {
     if (Number.isFinite(pitch)) pitchGoal = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch));
     return { yaw: yawGoal, pitch: pitchGoal };
   }, camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
+  window.__emberglade.feel = feel; // hit-stop and shake, for checking them from the console
+  window.__emberglade.skillFx = skillFx; // the skills' effects, to hold one beat still for a screenshot
 
   /**
    * DEV-only URL showcase mode (`?boss=<preset>`) that positions the camera over a real boss arena,

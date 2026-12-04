@@ -18,6 +18,7 @@ import { TITLE_RARITY } from '../game/titles.js';
 import { ITEMS } from '../game/items.js';
 import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
 import { createHoverMarker, updateHoverMarker } from './hover-target.js';
+import { POP_TIME, popScale } from './feel.js';
 import { Gusts, flapWings } from './gusts.js';
 
 function primaryGeometryColour(geometry) {
@@ -3105,8 +3106,12 @@ export class Enemies {
       }
       const lunge = strike * 0.45, dir = e.dir ?? 0;
       const lift = kind.sea ? Math.sin(t * 5) * 0.05 : Math.abs(stride) * gait.hop + (1 - v.step) * idle * 0.03;
-      // squash when hit, shrink as daylight burns it away
-      const s = kind.size * Math.min(1, Math.max(0.3, e.hp / (kind.hp / 2))) * (e.stun > 0 ? 1.25 : 1);
+      // shrink as daylight burns it away; squash flat at each blow and spring back past round in
+      // POP_TIME, settling at exactly its own size (popScale), rather than holding squashed all its stun
+      const s = kind.size * Math.min(1, Math.max(0.3, e.hp / (kind.hp / 2)));
+      if ((e.struck ?? 0) !== v.struck) v.pop = 0; // a fresh blow (flashStruck below counts it)
+      else v.pop = Math.min(POP_TIME, (v.pop ?? POP_TIME) + dt);
+      const [wide, tall] = popScale(v.pop);
       // Keep every sea creature (snappers and giant sea bosses) submerged just beneath WATER_Y
       // so nothing protrudes into open air while keeping their full mesh near the surface and visible.
       const meshTop = (this.kinds[e.kind]?.topY ?? 2) * s;
@@ -3114,7 +3119,7 @@ export class Enemies {
       const drawY = Math.min(e.y + lift, seaCap);
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);
-      v.group.scale.set(s, e.stun > 0 ? s * 0.7 : s, s);
+      v.group.scale.set(s * wide, s * tall, s * wide);
       this.flashStruck(e, v, dt);
     }
     this.gusts.update(dt);

@@ -208,6 +208,32 @@ export function buildMenu(game, hooks) {
   full.addEventListener('click', () => hooks.onFullscreen());
   root.append(el('h4', '', 'Graphics'), graphics, full);
   root.append(el('h4', '', 'Sound'), slider('Effects', 'sfx'), slider('Music', 'music'));
+  // comfort: how hard blows shake the view, softer flashes, and a still camera (see render/feel.js)
+  const shakeRow = el('label', 'row');
+  const shakeInput = el('input');
+  const shakeValue = el('span', 'value');
+  Object.assign(shakeInput, { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.shake * 100) });
+  shakeInput.setAttribute('aria-label', 'Screen shake strength');
+  shakeValue.textContent = `${shakeInput.value}%`;
+  shakeInput.addEventListener('input', () => {
+    settings.shake = Number(shakeInput.value) / 100;
+    shakeValue.textContent = `${shakeInput.value}%`;
+    saveSettings();
+  });
+  shakeRow.append(el('span', '', 'Screen shake'), shakeInput, shakeValue);
+  const toggle = (label, key) => {
+    const row = el('label', 'row');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = !!settings[key];
+    box.addEventListener('change', () => {
+      settings[key] = box.checked;
+      saveSettings();
+    });
+    row.append(el('span', '', label), box);
+    return row;
+  };
+  root.append(el('h4', '', 'Comfort'), shakeRow, toggle('Reduce flashing', 'reduceFlash'), toggle('Reduce motion (no shake or camera lunges)', 'reduceMotion'));
 
   root.append(el('h4', '', 'Keys: click one, then press the new key'));
   const keys = el('div', 'keys');
