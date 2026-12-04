@@ -311,11 +311,11 @@ body:has(#tip.on) #held-name { opacity: 0; }
 #hotbar .slot { width: 54px; height: 54px; cursor: var(--cursor-grab); }
 #hotbar .slot.selected { transform: translateY(-5px); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.3), 0 0 0 2px rgba(242, 201, 76, 0.25); }
 #hotbar .slot:active { transform: translateY(-2px) scale(0.95); }
-#btn-journal, #btn-pack { pointer-events: auto; flex: none; display: grid; place-items: center; width: 54px; height: 54px; padding: 0; color: var(--accent);
+#btn-chronicle, #btn-pack { pointer-events: auto; flex: none; display: grid; place-items: center; width: 54px; height: 54px; padding: 0; color: var(--accent);
   background: var(--plate); border: 2px solid rgba(242, 201, 76, 0.55); border-radius: 14px; box-shadow: var(--plate-shadow); cursor: var(--cursor-pointer); }
-#btn-journal:hover, #btn-pack:hover { background: rgba(242, 201, 76, 0.18); }
-#btn-journal svg, #btn-pack svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#btn-journal img, #btn-pack img { width: 46px; height: 46px; pointer-events: none; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); }
+#btn-chronicle:hover, #btn-pack:hover { background: rgba(242, 201, 76, 0.18); }
+#btn-chronicle svg, #btn-pack svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#btn-chronicle img, #btn-pack img { width: 46px; height: 46px; pointer-events: none; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); }
 
 /* ---------- bottom right: where home and the pack are, over the minimap ---------- */
 #bottomright { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
@@ -327,8 +327,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #portrait { width: 70px; height: 70px; }
   #face { inset: 9px; width: calc(100% - 18px); height: calc(100% - 18px); }
   #vitals { width: 160px; gap: 6px; }
-  #hotbar .slot, #btn-journal, #btn-pack { width: 48px; height: 48px; }
-  #btn-journal img, #btn-pack img { width: 40px; height: 40px; }
+  #hotbar .slot, #btn-chronicle, #btn-pack { width: 48px; height: 48px; }
+  #btn-chronicle img, #btn-pack img { width: 40px; height: 40px; }
   #toasts { bottom: 116px; }
 }
 @media (pointer: fine) and (max-width: 1160px) {
@@ -338,8 +338,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #toasts { bottom: 214px; }
 }
 @media (pointer: fine) and (max-width: 980px) {
-  #hotbar .slot, #btn-journal, #btn-pack { width: 42px; height: 42px; }
-  #btn-journal img, #btn-pack img { width: 34px; height: 34px; }
+  #hotbar .slot, #btn-chronicle, #btn-pack { width: 42px; height: 42px; }
+  #btn-chronicle img, #btn-pack img { width: 34px; height: 34px; }
   #hotbar { gap: 3px; padding: 4px; }
   #hotbar-row, #hotbar-actions { gap: 5px; }
   #minimap { width: 120px; height: 120px; }
@@ -438,8 +438,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #hotbar .slot img { width: 76%; height: 76%; }
   #hotbar .slot.selected { transform: translateY(-3px); }
   /* the journal and the pack, side by side at the end of the hotbar */
-  #btn-journal, #btn-pack { width: clamp(34px, 5.6vw, calc(46 * var(--u))); height: clamp(34px, 5.6vw, calc(46 * var(--u))); border-radius: calc(11 * var(--u)); touch-action: none; }
-  #btn-journal img, #btn-pack img { width: 88%; height: 88%; }
+  #btn-chronicle, #btn-pack { width: clamp(34px, 5.6vw, calc(46 * var(--u))); height: clamp(34px, 5.6vw, calc(46 * var(--u))); border-radius: calc(11 * var(--u)); touch-action: none; }
+  #btn-chronicle img, #btn-pack img { width: 88%; height: 88%; }
   #hint { min-height: 0; max-width: 100%; gap: calc(8 * var(--u)); padding: 2px calc(8 * var(--u)); font-size: calc(11 * var(--u)); overflow: hidden; text-overflow: ellipsis; }
   #hungry { max-width: 100%; padding: calc(4 * var(--u)) calc(10 * var(--u)); font-size: calc(12 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #vehicle-status { grid-template-columns: 1fr 1fr; width: 100%; max-width: calc(420 * var(--u)); gap: 2px calc(6 * var(--u)); }
@@ -466,7 +466,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #touch-controls .touch-bar button { min-height: calc(32 * var(--u)); padding: calc(3 * var(--u)) calc(12 * var(--u)); font-size: calc(12 * var(--u)); border-radius: calc(10 * var(--u)); }
 
   /* the journal lives beside the pack in the hotbar now */
-  #touch-controls .touch-journal { display: none; }
+  #touch-controls .touch-chronicle { display: none; }
 
   /* the action pad: the big button hits, picks, eats and drinks; the gaps between buttons swallow near misses */
   .touch-pad { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); width: calc(210 * var(--u)); height: calc(156 * var(--u)); pointer-events: auto; touch-action: none; }

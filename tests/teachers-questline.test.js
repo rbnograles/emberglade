@@ -33,7 +33,7 @@ describe('teacher questlines', () => {
     expect(unmet.questlines.isUnlocked('invocations')).toBe(false);
   });
 
-  it('blocks Journal claiming and pays the won step only through the matching teacher', () => {
+  it('blocks Chronicle claiming and pays the won step only through the matching teacher', () => {
     const game = gameAt(100);
     meetKaien(game);
     winFirstTrial(game);

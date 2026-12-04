@@ -598,7 +598,7 @@ export const QUESTLINES = Object.freeze([
    * in permanent Bounty Immunity (`bountyImmune: 1`) while wearing the complete 6-piece set.
    * Benefits:
    * - Integrates seamlessly with Velaris's NPCs, Exile Ransom, 100-hunter ladder, and The Twelve.
-   * - Claimable both at Arch-Confessor Vaelen's Gothic Sanctuary Shrine and in Journal → Paths.
+   * - Claimable both at Arch-Confessor Vaelen's Gothic Sanctuary Shrine and in Chronicle → Paths.
    */
   {
     id: 'pardon',
@@ -788,7 +788,7 @@ export const QUESTLINE_BY_ID = Object.freeze(Object.fromEntries(QUESTLINES.map((
  * Formats a concise human-readable reward summary for a questline step.
  *
  * How: Collects XP, coin, stat point, skill point, and Relic Art unlock strings into a dot-separated line.
- * Why: Shared by the Journal Paths tab, toast notifications, and unit tests.
+ * Why: Shared by the Chronicle Paths tab, toast notifications, and unit tests.
  * Benefits:
  * - Transparently shows players exactly how much power each milestone grants.
  *
@@ -893,7 +893,7 @@ export class Questlines {
    * - Single source of truth used by `pardonHudLine()`, `journalRows()`, `progressOf()`, and `openVelarisQuest()`.
    *
    * @param {string} id - Questline id.
-   * @returns {boolean} True when unlocked and visible on HUD/Journal.
+   * @returns {boolean} True when unlocked and visible on HUD/Chronicle.
    */
   isUnlocked(id) {
     const q = QUESTLINE_BY_ID[id];
@@ -1065,12 +1065,12 @@ export class Questlines {
    * Evaluates all five questlines and notifies the player once whenever a milestone becomes ready to claim.
    *
    * How: Checks each path's active step against its progress target. Newly ready milestones are recorded
-   * in `this.notified` and announced with a toast pointing to Journal → Paths (`J`) so rewards never
+   * in `this.notified` and announced with a toast pointing to Chronicle → Paths (`J`) so rewards never
    * interrupt combat or unexpectedly alter inventory/coins until claimed by the player.
    * Why: Explicit claiming gives players full control over when to receive XP bursts, stat/skill points,
    * coins, and Relic Arts, and avoids unintended side-effects during automated or in-combat actions.
    * Benefits:
-   * - Clean RPG claim loop in Journal → Paths (`claim(id)` / `claimAll()`).
+   * - Clean RPG claim loop in Chronicle → Paths (`claim(id)` / `claimAll()`).
    * - Zero surprise coin/level mutations mid-action.
    *
    * @returns {number} Number of newly ready milestones announced during this check.
@@ -1086,7 +1086,7 @@ export class Questlines {
         const teacher = q.teacher ? teacherById(q.teacher) : null;
         this.game.toast(q.teacher
           ? `${q.name}: ${step.title} complete! Return to ${teacher?.name ?? 'your teacher'} to learn.`
-          : `${q.name}: ${step.title} ready! Claim in Journal (J → Paths)`);
+          : `${q.name}: ${step.title} ready! Claim in Chronicle (J → Paths)`);
       }
     }
     if (newlyReady > 0) this.game.emit('questlines', { state: 'ready', count: newlyReady });
@@ -1127,7 +1127,7 @@ export class Questlines {
    * before calling the common atomic reward payout and clearing only that trial state.
    * Why: `completeStep` is an internal payout primitive and must never trust a stale dialog action.
    * Benefits:
-   * - Journal and repeated clicks cannot duplicate teacher rewards.
+   * - Chronicle and repeated clicks cannot duplicate teacher rewards.
    * - Every future teacher path uses the same guarded transition.
    *
    * @param {string} pathId - Teacher questline identifier.
@@ -1163,7 +1163,7 @@ export class Questlines {
   /**
    * Returns the Gemini image-prompt scene visual for one questline path, or `null`.
    *
-   * How: Looks up the path's `scene` field from `QUESTLINES` so the HUD and Journal can
+   * How: Looks up the path's `scene` field from `QUESTLINES` so the HUD and Chronicle can
    * render a per-path illustration without duplicating prompts.
    * Why: Each teacher path has a distinct illustrated scene generated from its prompt.
    * Benefits: Centralizes scene prompts so the UI stays a pure reader.
@@ -1317,7 +1317,7 @@ export class Questlines {
   }
 
   /**
-   * Returns rich view data for all questlines for the Journal "Paths" tab and Velaris Quest dialog,
+   * Returns rich view data for all questlines for the Chronicle "Paths" tab and Velaris Quest dialog,
    * hiding clue-gated questlines until unlocked and hiding future trials until the previous clue
    * has been completed.
    *

@@ -939,7 +939,7 @@ export class BigMap {
     this.rcName.textContent = r.name;
     const known = !this.showFog || g.journal.places.has(r.tier);
     this.loreRegion = known ? r.tier : null;
-    const art = `/journal/stories/arc_${r.tier}.jpg`;
+    const art = `/chronicle/stories/arc_${r.tier}.jpg`;
     if (this.rcArt.getAttribute('src') !== art) {
       this.rcArt.src = art;
       this.rcArt.hidden = !known;

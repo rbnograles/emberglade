@@ -12,7 +12,7 @@
  * Benefits:
  * - Pure rules module (zero Three.js or DOM imports) — 100% unit-testable under Vitest.
  * - Reuses `game.mercenaries` (`spawnSiteFighter`) and `world/fortresses.js` for real 3D siege combat.
- * - Integrates seamlessly with Hesper's dialogue, Journal, Mercenaries Menu, Compass, Guide, and BigMap.
+ * - Integrates seamlessly with Hesper's dialogue, Chronicle, Mercenaries Menu, Compass, Guide, and BigMap.
  *
  * @module game/world-story
  */
@@ -620,7 +620,7 @@ export class WorldStory {
     this.discovered.add(q.id);
     this.progress[q.id] = q.target ?? 1;
     if (announce) {
-      this.game.toast(`★ Story Complete: ${q.title}! Claim in Journal (J → Story World)`);
+      this.game.toast(`★ Story Complete: ${q.title}! Claim in Chronicle (J → Chronicle)`);
     }
     this.game.emit('worldstory', { state: 'complete', id: q.id });
   }
@@ -1028,7 +1028,7 @@ export class WorldStory {
     if (isClaimed) return null;
     const d = Math.round(Math.hypot(q.x - this.game.player.x, q.z - this.game.player.z));
     const who = `${q.isMerc ? 'Merc Story' : 'World Story'} (${this.completed.size}/${this.totalCount}) · ${q.arcName.split(':')[0]}`;
-    const state = isDone ? '★ Claim in Journal' : `${d} m`;
+    const state = isDone ? '★ Claim in Chronicle' : `${d} m`;
     return {
       id: `worldstory:${q.id}`,
       who,

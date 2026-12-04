@@ -221,7 +221,7 @@ export const RANK_ARTS = [
 
 /**
  * Questline-unlocked Invocations: Haki and anime sovereign combat arts unlocked via the
- * Path of the Unbound Will questline (Journal -> Paths).
+ * Path of the Unbound Will questline (Chronicle -> Paths).
  */
 export const INVOCATIONS_BRANCH = { name: 'Invocations', colour: '#ff4d6d', text: 'Questline arts: Haki & sovereign anime skills unlocked through the Path of the Unbound Will' };
 // Armament Haki's guard tops out at the 60% that MOD_LIMITS allows (85% with Limitless).
@@ -255,7 +255,7 @@ export const ELEMENTALS = [
   { ...A('cosmic_rift', 'Cosmic Rift', { kind: 'bolt', mana: 44, cd: [18, 15, 12], speed: 38, range: 36, radius: 4.5, power: [7, 9, 11], pull: true, stun: 1.0, great: 1.5, look: 'space' }, 'Hurl a collapsing star-rift orb up to {range:n} tiles that implodes across {radius:n} tiles, pulling foes in for {power} power and {stun:n} s stun'), level: 110, cost: 3 },
 ].map((n) => Object.freeze({ ...n, branch: 'elementals', tier: 0 }));
 
-export const QUEST_BRANCH = { name: 'Relic arts', colour: '#5fd4c2', text: 'Overpowered mastery skills unlocked by completing Progression Questlines (Journal → Paths)' };
+export const QUEST_BRANCH = { name: 'Relic arts', colour: '#5fd4c2', text: 'Overpowered mastery skills unlocked by completing Progression Questlines (Chronicle → Paths)' };
 export const QUEST_ARTS = [
   { ...P('quest_forge_overclock', 'Forge Overclock', 1, { damage: 0.25, swing: 0.15, toolCare: 0.4 }, '+{damage} damage, +{swing} attack speed, and tools & weapons wear out {toolCare} slower'), questPath: 'Mistress Orelda Emberforge — Path of the Forge (Step 3)' },
   { ...X(A('quest_hunters_momentum', 'Hunter\'s Momentum', { kind: 'burst', mana: 22, cd: 8, radius: 4.5, power: 5.5, knock: 4, great: 1.5, look: 'hunt' }, 'Unleash a {radius:n}-tile hunter shockwave for {power} skill power (1.5x against great creatures)')), questPath: 'Warden Thorne Greystalk — Path of the Beast Hunter (Step 3)' },

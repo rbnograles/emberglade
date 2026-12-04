@@ -5409,7 +5409,7 @@ export const TITLES_DATA = {
   },
   "items_10": {
     "name": "Collector",
-    "text": "Discover and hold 10 distinct item types in your journal.",
+    "text": "Discover and hold 10 distinct item types in your Chronicle.",
     "rarity": "common",
     "power": 12,
     "stats": {
@@ -5419,7 +5419,7 @@ export const TITLES_DATA = {
   },
   "items_25": {
     "name": "Curator",
-    "text": "Discover and hold 25 distinct item types in your journal.",
+    "text": "Discover and hold 25 distinct item types in your Chronicle.",
     "rarity": "uncommon",
     "power": 28,
     "stats": {
@@ -5430,7 +5430,7 @@ export const TITLES_DATA = {
   },
   "items_50": {
     "name": "Connoisseur",
-    "text": "Discover and hold 50 distinct item types in your journal.",
+    "text": "Discover and hold 50 distinct item types in your Chronicle.",
     "rarity": "rare",
     "power": 55,
     "stats": {
@@ -5441,7 +5441,7 @@ export const TITLES_DATA = {
   },
   "items_75": {
     "name": "Master Collector",
-    "text": "Discover and hold 75 distinct item types in your journal.",
+    "text": "Discover and hold 75 distinct item types in your Chronicle.",
     "rarity": "rare",
     "power": 85,
     "stats": {
@@ -5451,7 +5451,7 @@ export const TITLES_DATA = {
   },
   "items_100": {
     "name": "Grand Archivist",
-    "text": "Discover and hold 100 distinct item types in your journal.",
+    "text": "Discover and hold 100 distinct item types in your Chronicle.",
     "rarity": "epic",
     "power": 120,
     "stats": {
@@ -5462,7 +5462,7 @@ export const TITLES_DATA = {
   },
   "items_150": {
     "name": "Keeper of Wonders",
-    "text": "Discover and hold 150 distinct item types in your journal.",
+    "text": "Discover and hold 150 distinct item types in your Chronicle.",
     "rarity": "legendary",
     "power": 180,
     "stats": {
@@ -5473,7 +5473,7 @@ export const TITLES_DATA = {
   },
   "items_200": {
     "name": "Omniscient Hoarder",
-    "text": "Discover and hold 200 distinct item types in your journal.",
+    "text": "Discover and hold 200 distinct item types in your Chronicle.",
     "rarity": "mythical",
     "power": 250,
     "stats": {
@@ -5484,7 +5484,7 @@ export const TITLES_DATA = {
   },
   "seen_5": {
     "name": "Beast Spotter",
-    "text": "Log 5 different creature species in your journal.",
+    "text": "Log 5 different creature species in your Chronicle.",
     "rarity": "common",
     "power": 10,
     "stats": {
@@ -5494,7 +5494,7 @@ export const TITLES_DATA = {
   },
   "seen_10": {
     "name": "Fauna Observer",
-    "text": "Log 10 different creature species in your journal.",
+    "text": "Log 10 different creature species in your Chronicle.",
     "rarity": "common",
     "power": 20,
     "stats": {
@@ -5505,7 +5505,7 @@ export const TITLES_DATA = {
   },
   "seen_15": {
     "name": "Naturalist",
-    "text": "Log 15 different creature species in your journal.",
+    "text": "Log 15 different creature species in your Chronicle.",
     "rarity": "uncommon",
     "power": 32,
     "stats": {
@@ -5515,7 +5515,7 @@ export const TITLES_DATA = {
   },
   "seen_20": {
     "name": "Monster Scholar",
-    "text": "Log 20 different creature species in your journal.",
+    "text": "Log 20 different creature species in your Chronicle.",
     "rarity": "uncommon",
     "power": 45,
     "stats": {
@@ -5526,7 +5526,7 @@ export const TITLES_DATA = {
   },
   "seen_25": {
     "name": "Bestiary Scribe",
-    "text": "Log 25 different creature species in your journal.",
+    "text": "Log 25 different creature species in your Chronicle.",
     "rarity": "rare",
     "power": 65,
     "stats": {
@@ -5537,7 +5537,7 @@ export const TITLES_DATA = {
   },
   "seen_30": {
     "name": "Logbook Master",
-    "text": "Log 30 different creature species in your journal.",
+    "text": "Log 30 different creature species in your Chronicle.",
     "rarity": "rare",
     "power": 85,
     "stats": {
@@ -5548,7 +5548,7 @@ export const TITLES_DATA = {
   },
   "seen_40": {
     "name": "Glade Zoologist",
-    "text": "Log 40 different creature species in your journal.",
+    "text": "Log 40 different creature species in your Chronicle.",
     "rarity": "epic",
     "power": 120,
     "stats": {
@@ -5560,7 +5560,7 @@ export const TITLES_DATA = {
   },
   "seen_50": {
     "name": "The Sightful",
-    "text": "Log 50 different creature species in your journal.",
+    "text": "Log 50 different creature species in your Chronicle.",
     "rarity": "epic",
     "power": 160,
     "stats": {
@@ -5571,7 +5571,7 @@ export const TITLES_DATA = {
   },
   "seen_60": {
     "name": "Eye of the Wilds",
-    "text": "Log 60 different creature species in your journal.",
+    "text": "Log 60 different creature species in your Chronicle.",
     "rarity": "legendary",
     "power": 210,
     "stats": {
@@ -5582,7 +5582,7 @@ export const TITLES_DATA = {
   },
   "seen_70": {
     "name": "The Living Encyclopedia",
-    "text": "Log 70 different creature species in your journal.",
+    "text": "Log 70 different creature species in your Chronicle.",
     "rarity": "mythical",
     "power": 280,
     "stats": {

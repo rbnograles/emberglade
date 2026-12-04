@@ -614,7 +614,7 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     const village = villageOf(g);
     const castle = castleOf(g);
 
-    // Below Level 350: questline stays locked & hidden from HUD/Journal even when speaking to Vaelen
+    // Below Level 350: questline stays locked & hidden from HUD/Chronicle even when speaking to Vaelen
     goTo(g, city.questgiver.x, city.questgiver.z + 1);
     g.questlines.note('talk:exile_questgiver', 1);
     expect(g.questlines.isUnlocked('pardon')).toBe(false);
@@ -636,7 +636,7 @@ describe('Anti-air attacks, Extreme Bounty Levels 6–8, and Great Exile Pardon 
     expect(step1Row.steps[0].hidden).toBe(false);
     expect(step1Row.steps.slice(1).every((s) => s.hidden)).toBe(true);
 
-    // Claim Step 1 -> awards Sovereign's Absolution Sabatons, immediately uncovers Clue 2 on HUD & Journal while keeping Steps 3–6 hidden!
+    // Claim Step 1 -> awards Sovereign's Absolution Sabatons, immediately uncovers Clue 2 on HUD & Chronicle while keeping Steps 3–6 hidden!
     expect(g.questlines.ready('pardon')).toBe(true);
     expect(g.questlines.claim('pardon')).toBe(true);
     expect(g.inv.count('absolution_sabatons')).toBe(1);

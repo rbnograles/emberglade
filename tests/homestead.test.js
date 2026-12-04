@@ -1390,7 +1390,7 @@ describe('mythical creatures and the journal', () => {
     expect(g.journal.seen.has('hen')).toBe(true);
     expect(new Game(JSON.parse(JSON.stringify(g.serialize()))).journal.slain).toEqual({ hen: 1 });
     const models = buildModels();
-    for (const id of [...Object.keys(WILDLIFE), 'icon_journal', 'icon_bag']) expect(models.get(id).pos.length).toBeGreaterThan(0);
+    for (const id of [...Object.keys(WILDLIFE), 'icon_chronicle', 'icon_bag']) expect(models.get(id).pos.length).toBeGreaterThan(0);
   });
 
   it('gives a big creature a wide body: it keeps clear of trees and goes round a gap too narrow for it', () => {

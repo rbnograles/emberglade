@@ -520,7 +520,7 @@ describe('showing the Twelve', () => {
   });
 
   it("names a Twelve's seal where the journal says where it is", async () => {
-    const { creatureWhere } = await import('../src/ui/journal-facts.js');
+    const { creatureWhere } = await import('../src/ui/chronicle-facts.js');
     expect(creatureWhere(MYTHICS.sphinx, LORE.sphinx, true, 'sphinx')).toBe('Guards the Seal of Silence in the Sandy Flats');
     expect(creatureWhere(MYTHICS.sphinx, LORE.sphinx, false, 'sphinx')).toBe('Something great guards a seal in the Sandy Flats.');
     expect(creatureWhere(MYTHICS.roc, LORE.roc, true, 'roc')).toBe('Keeps a territory in the Mountains');
