@@ -59,7 +59,9 @@ const CASTLE_STYLES = [
 // How high a castle stands, in storeys (each as tall as a person).
 const OUTER_WALL = 6, OUTER_TOWER = 10, GATE = 10, GATE_TOWER = 12;
 const GATE_ROOMS = 4;
-const INNER_WALL = 7, INNER_TOWER = 11, KEEP = 8, KEEP_TURRET = 10, GREAT_TOWER = 16;
+// The citadel stands well over the town below it: a person on the town's streets looks up at it.
+// The great tower reaches TOP_LEVEL (worldstate.js), the highest storey the world keeps.
+const INNER_WALL = 9, INNER_TOWER = 14, KEEP = 10, KEEP_TURRET = 13, GREAT_TOWER = 18;
 
 const placed = (t, extra = {}) => ({ t, placed: true, ...extra });
 
@@ -230,7 +232,7 @@ function curtain(plan, cx, cz, ring, height, wall) {
       }
       plan.put(x, z, height, placed('battlement'));
     }
-    if (Math.abs(i) < ring) for (const [dx, dz] of [[i, 1 - ring], [i, ring - 1], [1 - ring, i], [ring - 1, i]]) plan.level(cx + dx, cz + dz, height).floor = 'stone_floor';
+    if (Math.abs(i) < ring) for (const [dx, dz] of [[i, 1 - ring], [i, ring - 1], [1 - ring, i], [ring - 1, i]]) plan.level(cx + dx, cz + dz, height).floor = 'paving';
   }
 }
 
@@ -267,7 +269,7 @@ function shapedCurtain(plan, cx, cz, ring, height, wall, shapeSpec, skipGate = n
     plan.put(x, z, height, placed('battlement'));
   }
   for (const { dx, dz } of walkCells) {
-    plan.level(cx + dx, cz + dz, height).floor = 'stone_floor';
+    plan.level(cx + dx, cz + dz, height).floor = 'paving';
   }
   return { wallCells, walkCells };
 }
@@ -488,7 +490,8 @@ const TREES = ['tree_oak', 'tree_pink', 'tree_yellow', 'tree_oak', 'tree_red'];
  */
 // Bumped when the houses a village builds change, so a save made before can let go of the edits it
 // kept on tiles the new houses now stand on (see Game).
-export const SETTLEMENT_LAYOUT_VERSION = 2;
+// 2: village house types. 3: the castle's river town (canals, terraced rows, a taller citadel).
+export const SETTLEMENT_LAYOUT_VERSION = 3;
 // Does a village's new house stand on this world tile? Only the plots rebuilt by house type count.
 export function villageRebuiltAt(st, x, z) {
   if (st?.kind !== 'village') return false;
@@ -665,7 +668,7 @@ function village(rand, shapeSpec, biome = 'meadow') {
 }
 
 // ---- keeps: the heart of the citadel, in three designs ----
-export const CASTLE_LOOKOUT = { palace: [0, -7, GREAT_TOWER], donjon: [0, -7, 15], hall: [5, -3, 14] };
+export const CASTLE_LOOKOUT = { palace: [0, -7, GREAT_TOWER], donjon: [0, -7, 18], hall: [5, -3, 17] };
 const KEEP_DESIGNS = ['palace', 'donjon', 'hall'];
 
 function keepBody(plan, K, top, wall, look) {
@@ -704,7 +707,7 @@ const KEEPS = {
     for (let l = 1; l <= KEEP; l++) furnish(plan, [[-4, -9, l % 2 ? 'bed' : 'shelf', l], [4, -9, l % 2 ? 'bed' : 'cabinet', l], [-4, -3, 'lamp', l], [4, -4, l % 3 ? 'table' : 'chest', l]]);
   },
   donjon(plan, { wall, roof, spire, square }) {
-    const K = { x0: -6, x1: 6, z0: -10, z1: -2 }, TOP = 11, TURRET = 14, WATCH = CASTLE_LOOKOUT.donjon[2];
+    const K = { x0: -6, x1: 6, z0: -10, z1: -2 }, TOP = 13, TURRET = 16, WATCH = CASTLE_LOOKOUT.donjon[2];
     keepBody(plan, K, TOP, wall, (x, z, l, side) => {
       const bay = side ? z === -8 || z === -6 || z === -4 : [-4, -2, 2, 4].includes(x);
       return !bay ? null : l <= 5 ? (l % 2 ? 'slit_window' : null) : 'window';
@@ -725,7 +728,7 @@ const KEEPS = {
     for (let l = 1; l <= TOP; l++) furnish(plan, [[-4, -9, l % 2 ? 'bed' : 'shelf', l], [4, -9, l % 2 ? 'chest' : 'cabinet', l], [-4, -3, 'lamp', l]]);
   },
   hall(plan, { wall, roof, spire, square }) {
-    const K = { x0: -5, x1: 5, z0: -10, z1: -2 }, TOP = 6, TOWER = CASTLE_LOOKOUT.hall[2];
+    const K = { x0: -5, x1: 5, z0: -10, z1: -2 }, TOP = 8, TOWER = CASTLE_LOOKOUT.hall[2];
     keepBody(plan, K, TOP, wall, (x, z, l, side) => ((side && z % 2 === 0 && z < -5) || (!side && z === K.z0 && Math.abs(x) === 2) ? 'window' : null));
     plan.obj(0, K.z1, placed('door', { open: false, rotation: 0 }));
     plan.up(0, K.z1, TOP - 1).obj = placed('rose_window', { rotation: 1 });
@@ -853,6 +856,91 @@ function wardPlots(court, shapeSpec) {
   ['square', 'inn', 'chapel'].forEach((use, i) => { if (byStreet[i]) byStreet[i].use = use; });
   out.filter((p) => p.use === 'house').forEach((p, i) => { if (i % 4 === 3) p.use = 'field'; });
   return out;
+}
+
+// ---- the river town: canals across the outer ward, crossed by paved bridges ----
+const CANALS = [68, -72]; // where each canal crosses the court's north-south axis, clear of the market square
+const CANAL_HALF = 2; // water each side of a canal's centre line; a quay two tiles wide runs beyond it
+const canalLine = (k, dx) => CANALS[k] + Math.round(6 * Math.sin(dx / 22 + k * 2));
+const keptDry = new WeakMap(); // court -> the rectangles of its square, inn and chapel, which no canal cuts
+function dryPlots(court, shapeSpec) {
+  let rects = keptDry.get(court);
+  if (!rects) {
+    rects = wardPlots(court, shapeSpec).filter((p) => p.use !== 'house' && p.use !== 'field').map((p) => [p.x - 8, p.z - 6, p.x + 8, p.z + 7]);
+    keptDry.set(court, rects);
+  }
+  return rects;
+}
+// What a canal makes of a tile of a castle (settlement-local x, z): 'water', 'quay', 'bridge' or null.
+// A bridge is wherever a street crosses: the boulevard, the way up to the citadel, and the ring road.
+export function canalAt(court, shapeSpec, x, z) {
+  const { dx: cx, dz: cz, gateOffsetZ = WALL } = court, dx = x - cx, dz = z - cz;
+  // the citadel's hill; and a mountain castle's terraces would step its water like stairs
+  if (shapeSpec.shape === 'mountain_merge' || Math.max(Math.abs(x), Math.abs(z)) <= 30) return null;
+  if (dx >= -12 && dx <= FLIGHTS + 4 && dz >= gateOffsetZ - 14) return null; // the gatehouse and its steps
+  let off = Infinity;
+  for (let i = 0; i < CANALS.length; i++) off = Math.min(off, Math.abs(dz - canalLine(i, dx)));
+  if (off > CANAL_HALF + 2 || !insideShape(shapeSpec.shape, dx, dz, WALL - 10, shapeSpec)) return null;
+  for (const [bx, bz] of court.outerTowers ?? []) if (Math.max(Math.abs(dx - bx), Math.abs(dz - bz)) <= 6) return null;
+  for (const [x0, z0, x1, z1] of dryPlots(court, shapeSpec)) if (x >= x0 && x <= x1 && z >= z0 && z <= z1) return null;
+  const streetZ = Math.min(26, cz + gateOffsetZ - 8), ring = Math.hypot(dx, dz);
+  const street = Math.abs(dx) <= 2 || (Math.abs(x) <= 2 && z >= 14 && z <= streetZ)
+    || (Math.abs(z - streetZ) <= 2 && x >= Math.min(0, cx) - 2 && x <= Math.max(0, cx) + 2) || (ring >= 55 && ring <= 59);
+  if (street) return 'bridge';
+  return off <= CANAL_HALF ? 'water' : 'quay';
+}
+// The water of a castle's canal on a world tile, sunk below the ground of the ward, or null.
+export function castleWater(st, x, z, ground) {
+  if (!st?.court || canalAt(st.court, st.shapeSpec ?? { shape: st.shape ?? 'box' }, x - st.x, z - st.z) !== 'water') return null;
+  return { h: ground - 0.75, bed: ground - 2.5 };
+}
+// Is this castle tile one the river-town plan rebuilt? Old saves let go of their edits there.
+export function castleRebuiltAt(st, x, z) {
+  if (!st?.court || !withinWalls(st, x, z)) return false;
+  const c = st.cells.get((x - st.x) + ',' + (z - st.z));
+  return !!(c && (c.obj || c.floor || c.roof || c.up)) || canalAt(st.court, st.shapeSpec ?? { shape: st.shape ?? 'box' }, x - st.x, z - st.z) !== null;
+}
+
+function canals(plan, court, shapeSpec) {
+  const { dx: cx, dz: cz } = court;
+  const kind = (x, z) => canalAt(court, shapeSpec, x, z);
+  for (let dz = -WALL; dz <= WALL; dz++) for (let dx = -WALL; dx <= WALL; dx++) {
+    const x = cx + dx, z = cz + dz, c = kind(x, z);
+    if (!c || c === 'water') continue;
+    plan.floor(x, z, 'paving');
+    if (c === 'bridge') {
+      for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (kind(x + ox, z + oz) === 'water') plan.obj(x, z, placed('stone_rail', { rotation: facing(ox, oz) }));
+      }
+      continue;
+    }
+    // the quay's outer row carries a lantern every ten tiles; the row by the water stays clear to walk
+    const inner = kind(x, z + 1) === 'water' || kind(x, z - 1) === 'water';
+    if (!inner && dx % 10 === 0) plan.obj(x, z, placed('lantern'));
+  }
+}
+const canalCuts = (court, shapeSpec, x0, z0, x1, z1) => {
+  // a canal wanders six tiles either side of its line and is four wide each side of the centre
+  const near = CANALS.some((line) => z1 >= court.dz + line - 6 - CANAL_HALF - 2 && z0 <= court.dz + line + 6 + CANAL_HALF + 2);
+  if (!near) return false;
+  for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (canalAt(court, shapeSpec, x, z)) return true;
+  return false;
+};
+
+// Townhouses packed shoulder to shoulder, three to a row, each its own height, wall and roof, gable
+// to the street: the river town of the reference, not a scatter of cottages.
+const TOWN_ROOFS = ['castle', 'clay', 'shingle', 'copper', 'terracotta'];
+const TOWN_UPPERS = ['timber_wall', 'stucco_wall', 'brick_wall', 'timber_wall', 'wood_wall'];
+function townRow(plan, x, z, front, town) {
+  const z0 = front === 's' ? z - 3 : z - 10;
+  [-7, -2, 3].forEach((ox) => {
+    const r = (n) => hash2(x + ox * 3 + n, z * 7 + (front === 's' ? 0 : 91) - n, 452);
+    timberHouse(plan, {
+      x0: x + ox, x1: x + ox + 4, z0, z1: z0 + 6, front, storeys: r(1) < 0.45 ? 4 : 3,
+      style: { ...town, roof: TOWN_ROOFS[(r(2) * TOWN_ROOFS.length) | 0], upper: TOWN_UPPERS[(r(3) * TOWN_UPPERS.length) | 0] },
+      gableFront: true, chimney: r(4) < 0.6, jetty: r(5) < 0.5, dormers: false,
+    });
+  });
 }
 
 export function wardTownsfolk(court, shapeSpec) {
@@ -984,6 +1072,7 @@ function outerWard(plan, court, style, shapeSpec) {
 
   for (let i = 1; i <= court.innerFlights; i++) for (let x = -1; x <= 1; x++)
     plan.obj(x, 14 + i, placed('stone_steps', { rotation: 3 }));
+  canals(plan, court, shapeSpec);
 
   const town = { base: wall, upper: 'timber_wall', roof: style.roof, floor: 'wood_floor', spire: style.spire };
   for (const { x, z, use } of wardPlots(court, shapeSpec)) {
@@ -992,6 +1081,10 @@ function outerWard(plan, court, style, shapeSpec) {
       marketSquare(plan, x, z, town);
       continue;
     }
+    // a canal through a plot takes the row it cuts; the other row still stands, its back to the water
+    const frontCut = use === 'house' && canalCuts(court, shapeSpec, x - 8, z - 4, x + 8, z + 6);
+    const backCut = use === 'house' && canalCuts(court, shapeSpec, x - 8, z - 11, x + 8, z - 4);
+    if ((frontCut && backCut) || (use === 'field' && canalCuts(court, shapeSpec, x - 8, z - 11, x + 8, z + 6))) continue;
     if (use === 'field') {
       field(plan, x, z, () => 0.2, style.roof);
       plan.obj(x, z, placed('irrigator'));
@@ -1000,17 +1093,18 @@ function outerWard(plan, court, style, shapeSpec) {
     if (use === 'chapel') chapel(plan, { x0: x - 3, x1: x + 3, z0: z - 4, z1: z + 4, front: 's', style: town });
     else if (use === 'inn') inn(plan, { x0: x - 4, x1: x + 4, z0: z - 3, z1: z + 3, front: 's', style: town });
     else {
-      const narrow = roll(1) < 0.4;
-      timberHouse(plan, {
-        x0: x - (narrow ? 3 : 4), x1: x + (narrow ? 3 : 4), z0: z - 3, z1: z + 3, front: 's', storeys: roll(2) < 0.35 ? 3 : 2,
-        style: { ...town, upper: roll(3) < 0.3 ? 'wood_wall' : town.upper }, gableFront: roll(4) < 0.5, chimney: roll(5) < 0.65, porch: roll(6) < 0.5,
-        jetty: roll(9) < 0.5,
-      });
+      if (!frontCut) townRow(plan, x, z, 's', town);
+      if (!backCut) {
+        townRow(plan, x, z, 'n', town);
+        for (let path = -8; path <= 8; path++) if (!plan.at(x + path, z - 11).obj) floor(x + path, z - 11);
+        plan.obj(x + 8, z - 11, placed('lantern'));
+      }
+      if (frontCut) continue;
     }
-    for (let path = -6; path <= 6; path++) if (!plan.at(x + path, z + 5).obj) floor(x + path, z + 5);
+    for (let path = -8; path <= 8; path++) if (!plan.at(x + path, z + 5).obj) floor(x + path, z + 5);
     if (!plan.at(x, z + 4).obj) floor(x, z + 4);
-    plan.obj(x - 5, z + 5, placed('lantern'));
-    for (const dx of [-6, 6]) if (!plan.at(x + dx, z).obj && !plan.at(x + dx, z).up) plan.obj(x + dx, z, { t: roll(7 + dx) < 0.5 ? 'tree_oak' : 'bush' });
+    plan.obj(x - 8, z + 5, placed('lantern'));
+    if (use !== 'house') for (const dx of [-6, 6]) if (!plan.at(x + dx, z).obj && !plan.at(x + dx, z).up) plan.obj(x + dx, z, { t: roll(7 + dx) < 0.5 ? 'tree_oak' : 'bush' });
   }
 }
 
@@ -1099,7 +1193,7 @@ export function castleWallPosts(st) {
   const cells = st.cells, out = [];
   const walk = (x, z, level) => {
     const c = cells.get(Math.floor(x) + ',' + Math.floor(z))?.up?.[level];
-    return c?.floor === 'stone_floor' && !c.obj;
+    return (c?.floor === 'stone_floor' || c?.floor === 'paving') && !c.obj;
   };
   const post = (x, z, ox, oz, reach, level) => {
     const ax = oz ? 1 : 0, az = ox ? 1 : 0;

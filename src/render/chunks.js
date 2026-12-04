@@ -25,7 +25,7 @@ export const turnOf = (obj) => (obj.rotation === undefined ? 0 : (OBJECTS[obj.t]
 export { CHUNK };
 // Built pieces that press flat against their neighbours, so the faces between them can be left out
 // (see mergeModels), and those that fill the whole tile under them, hiding the top of what they stand on.
-const FILLS_TILE = new Set(['wood_wall', 'stone_wall', 'brick_wall', 'timber_wall', 'timber_wall_jetty', 'timber_wall_brace', 'log_wall', 'stucco_wall', 'chimney_cap', 'coral_wall', 'battlement']);
+const FILLS_TILE = new Set(['wood_wall', 'stone_wall', 'brick_wall', 'timber_wall', 'timber_wall_jetty', 'timber_wall_brace', 'log_wall', 'stucco_wall', 'fieldstone_wall', 'chimney_cap', 'coral_wall', 'battlement']);
 const flush = (t) => !!OBJECTS[t]?.block;
 // How far up the side of its tile a piece hides the face of the next one: a wall the whole storey,
 // a parapet its base, a floor its own thickness.

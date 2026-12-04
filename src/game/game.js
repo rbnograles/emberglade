@@ -33,7 +33,7 @@ import { Mercenaries, damageMultiplier } from './mercenaries.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
 import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf, regularBite } from './mythics.js';
-import { withinWalls, castleTowers, SETTLEMENT_LAYOUT_VERSION, villageRebuiltAt } from '../world/structures.js';
+import { withinWalls, castleTowers, SETTLEMENT_LAYOUT_VERSION, villageRebuiltAt, castleRebuiltAt } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../world/worldgen.js';
 import { RCELL } from '../world/region-map.js';
 import { WORLD_SEED } from '../world/worldtypes.js';
@@ -369,7 +369,12 @@ export class Game {
     }
     this.world = new WorldState(this.gen, save?.world, save?.floors, save?.roofs, save?.upper, keepGround ? save?.torches : null);
     // a world saved before villages had house types lets go of its edits where a new house now stands
-    if (save && (save.settlementLayoutVersion ?? 1) < SETTLEMENT_LAYOUT_VERSION) this.world.forget((x, z) => villageRebuiltAt(this.gen.settlementAt(x, z), x, z));
+    // each layout version lets go only of the edits on what that version rebuilt
+    const laidOut = save ? save.settlementLayoutVersion ?? 1 : SETTLEMENT_LAYOUT_VERSION;
+    if (laidOut < SETTLEMENT_LAYOUT_VERSION) this.world.forget((x, z) => {
+      const st = this.gen.settlementAt(x, z);
+      return (laidOut < 2 && villageRebuiltAt(st, x, z)) || (laidOut < 3 && castleRebuiltAt(st, x, z));
+    });
     // in a world saved before rivers, the floor of a canyon that the player has changed is not flooded
     if (save && !save.rivers) this.gen.keepDry = (x, z) => this.world.touched(x, z);
     this.lastLevel = 0;

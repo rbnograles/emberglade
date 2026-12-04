@@ -108,6 +108,14 @@ buildings, see `emberglade-buildings`. For the castle above the town and its app
     - A manor estate sits among lavender and flower beds, and the harbour quarter gets copper
       and teal roofs over the water.
 
+**Where the river town stands (2026-12-04).** A castle's outer ward (not a mountain castle's) has two
+canals, at 68 and -72 tiles from its court, 5 tiles of water sunk 0.75 below the ward between 2-tile
+`paving` quays with lanterns. `canalAt(court, shapeSpec, x, z)` decides water, quay or bridge, and
+`Worldgen.build` makes the water through `castleWater`. Streets cross on bridges with `stone_rail`.
+Every house plot is two back-to-back rows of three townhouses (`townRow`), 5 wide, 3–4 storeys, gable to
+the street, each rolling its roof from slate, clay, shingle, `copper` and `terracotta`. Still to do:
+patchwork fields outside the wall in `fieldstone_wall`, and a harbour quarter.
+
 ## The code
 
 - **`village(rand, shapeSpec)`** (`world/structures.js`) builds one village plan, out to
