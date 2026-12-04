@@ -169,6 +169,19 @@ describe('gathering into a full pack', () => {
     expect(g.inv.count('wood')).toBeGreaterThanOrEqual(3);
   });
 
+  it('does not wear the axe on a last blow the full pack refuses', () => {
+    const g = flatWorld();
+    g.world.set(1, 0, { t: 'tree_red' });
+    hold(g, { id: 'stone_axe', n: 1 });
+    fillPack(g);
+    for (let i = 0; i < 12; i++) g.primary(1, 0); // down to the last blow, then refused
+    const usesLeft = g.held.d;
+    expect(usesLeft).toBeLessThan(ITEMS.stone_axe.uses); // the blows that landed did wear it
+    for (let i = 0; i < 5; i++) g.primary(1, 0);
+    expect(g.world.get(1, 0)?.t).toBe('tree_red');
+    expect(g.held.d).toBe(usesLeft);
+  });
+
   it('does not pick a berry bush bare when the berries have nowhere to go', () => {
     const g = flatWorld();
     g.world.set(1, 0, { t: 'bush' });

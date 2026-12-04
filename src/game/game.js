@@ -4096,7 +4096,7 @@ export class Game {
     }
 
     if (!od.hp) return;
-    let power = 1;
+    let power = 1, wears = false; // the tool wears only once the blow really lands (see below)
     const isAttackWeapon = !!(def?.weapon || def?.ranged || def?.magic);
     if (od.tool) {
       if (def?.tool === od.tool) {
@@ -4106,18 +4106,18 @@ export class Game {
           return;
         }
         power = def.power + this.effectValue('minePower');
-        this.wearTool();
+        wears = true;
       } else if (!obj.fixed && isAttackWeapon) {
         // Attacks break any structure (village, castle, wild, craftable, or player-built) without needing a tool
         power = Math.max(1, (def.weapon ?? def.ranged ?? 4) * 0.45);
-        this.wearTool();
+        wears = true;
       } else {
         this.toast(od.tool === 'axe' ? 'You need an axe' : 'You need a pickaxe');
         return;
       }
     } else if (!obj.fixed && isAttackWeapon) {
       power = Math.max(1, (def.weapon ?? def.ranged ?? 4) * 0.45);
-      this.wearTool();
+      wears = true;
     }
     if (obj.t === 'lostbag' && obj.items?.some(Boolean)) return void this.takePack(tx, tz, level); // its button reads Take
     if (keepsLeftovers(obj) && obj.items.some(Boolean)) return void this.takeLeftovers(tx, tz, level); // so is a chest's
@@ -4131,7 +4131,8 @@ export class Game {
     // or piece stays standing as it was before this blow (a full pack once took the drop and threw
     // away what did not fit).
     const loot = hp > 0 ? null : od.item ? [[od.item, 1]] : od.drops ? this.rollDrops(od.drops) : [];
-    if (loot && this.noRoomFor(loot)) return;
+    if (loot && this.noRoomFor(loot)) return; // refused: no blow landed, so the tool does not wear
+    if (wears) this.wearTool();
     this.emit('hit', { x: tx, z: tz, object: obj.t, destroyed: hp <= 0, ...lv });
     this.castleStruck(tx, tz, level, 'obj', obj.t, hp <= 0);
     if (hp > 0) {
