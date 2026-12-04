@@ -3732,8 +3732,8 @@ function step(dt, realDt = dt) {
     : game.soaring && touchMode
       // on touch the line names the buttons, not keys a phone does not have
       ? (game.sonicBoosting
-        ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : 'tap Climb: Double Burst'}`
-        : `Hold Boost: Sonic Boost (${game.sonicBoost.time.toFixed(0)}s)`)
+        ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : 'tap Burst: Double Burst'}`
+        : `Hold or tap Boost: Sonic Boost (${game.sonicBoost.time.toFixed(0)}s)`)
     : game.soaring
       ? (game.sonicBoosting
         ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : `${keyName(K.jump)}: Double Burst`} · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
@@ -3766,7 +3766,9 @@ function step(dt, realDt = dt) {
       waterWalking: game.waterWalking,
       canSurf: game.canSurf,
     });
-    for (const [button, label] of [[jumpButton, move.jump], [diveButton, move.dive], [runButton, move.run]]) {
+    // while a Sonic Boost burns, a tap of Jump lights a Double Burst: say so (a tap on Boost keeps it burning)
+    const burstReady = game.sonicBoosting && !game.sonicBurst && !riding;
+    for (const [button, label] of [[jumpButton, burstReady ? 'Burst' : move.jump], [diveButton, move.dive], [runButton, move.run]]) {
       if (label) setTouchActionButton(button, label);
       if (button.hidden !== !label) button.hidden = !label;
     }
