@@ -8,12 +8,12 @@ import { CROPS } from '../src/world/crops.js';
 import { WILDLIFE } from '../src/game/wildlife.js';
 import { KEEPERS, carvingId } from '../src/game/keepers.js';
 import { suitsSite, attackWarnings, inWarning, rewardFor } from '../src/game/encounters.js';
-import { Progress, STATS, MAX_LEVEL, xpToNext, VITALITY_HEALTH } from '../src/game/progress.js';
+import { Progress, STATS, MAX_LEVEL, xpToNext, VITALITY_HEALTH, LEVELLED_KILL_SHARE, KILLS_AT_TOP, killsPerLevel } from '../src/game/progress.js';
 import { TREE_COST } from '../src/game/skilltree.js';
 import { tickSurvival, tickStamina } from '../src/game/survival.js';
 import { STOREY, TOP_LEVEL } from '../src/world/worldstate.js';
 import { ENHANCEMENTS, LOOT, fits } from '../src/game/enhance.js';
-import { MYTHICS_OF, LORE } from '../src/game/mythics.js';
+import { MYTHICS_OF, LORE, mightAt } from '../src/game/mythics.js';
 import { BIOMES, SEABED } from '../src/world/biomes.js';
 import { ENEMY_RIGS } from '../src/render/creatures.js';
 import { ROLES, villagersOf } from '../src/game/villagers.js';
@@ -498,10 +498,14 @@ describe('levels, stats and skills', () => {
     expect(pr.addXp(1)).toBe(1);
     expect(pr.statPoints).toBe(1);
     expect(pr.skillPoints).toBe(2);
-    // the climb: as it always was up to level 100, then slowly steeper
+    // the climb: as it always was up to level 100; past it, a level costs a few kills of a creature of
+    // that level (0.45 of mightAt's experience each), from KILLS_AT_100 up to KILLS_AT_TOP at the top
     expect(xpToNext(50)).toBe(520);
     expect(xpToNext(100)).toBe(1020);
-    expect(xpToNext(999)).toBe(1020 + 899 * 3);
+    const kill = (lv) => LEVELLED_KILL_SHARE * mightAt(lv).xp;
+    expect(xpToNext(500) / kill(500)).toBeCloseTo(killsPerLevel(500), 1);
+    expect(xpToNext(999) / kill(999)).toBeCloseTo(KILLS_AT_TOP, 1);
+    for (let lv = 99; lv < 999; lv++) expect(xpToNext(lv + 1), `level ${lv + 1}`).toBeGreaterThan(xpToNext(lv));
     expect(pr.addXp(1e12)).toBe(MAX_LEVEL - 2);
     expect(pr.level).toBe(1000);
     expect(pr.addXp(500)).toBe(0); // nothing past the top

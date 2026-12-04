@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { MATERIALS, materialAt, hitsFor } from '../src/world/blocks.js';
-import { ITEMS, ARMOR_SLOTS, armourBlock } from '../src/game/items.js';
+import { ITEMS, ARMOR_SLOTS, armourBlock, ARMOUR_HALF, ARMOUR_MOST } from '../src/game/items.js';
 import { RECIPES } from '../src/game/crafting.js';
 import { Game, VEHICLES, UPGRADES } from '../src/game/game.js';
 import { ENHANCEMENTS, fits } from '../src/game/enhance.js';
@@ -89,16 +89,15 @@ describe('gear from the deep ores', () => {
 });
 
 describe('armour', () => {
-  it('stops what it always did up to a full copper suit, and more beyond', () => {
+  it('stops a share that grows with every point, and never all of a blow', () => {
     expect(armourBlock(0)).toBe(0);
-    expect(armourBlock(3)).toBeCloseTo(0.3);
-    expect(armourBlock(6)).toBeCloseTo(0.6);
-    expect(armourBlock(9)).toBeCloseTo(0.66);
-    expect(armourBlock(12)).toBeCloseTo(0.7);
-    expect(armourBlock(15)).toBeCloseTo(0.729, 2);
-    expect(armourBlock(18)).toBeCloseTo(0.75);
-    for (let d = 0; d < 30; d++) expect(armourBlock(d + 1)).toBeGreaterThan(armourBlock(d));
-    expect(armourBlock(1000)).toBeLessThan(0.9);
+    expect(armourBlock(ARMOUR_HALF)).toBeCloseTo(0.5); // this many points stop half
+    expect(armourBlock(6)).toBeCloseTo(1 / 3); // a copper helmet, chestplate and boots
+    expect(armourBlock(16)).toBeCloseTo(16 / 28); // a full iron suit
+    for (let d = 0; d < 80; d++) expect(armourBlock(d + 1)).toBeGreaterThan(armourBlock(d));
+    // every point adds the same toughness: what a blow takes of you shrinks as 1 / (1 + points / ARMOUR_HALF)
+    expect(1 / (1 - armourBlock(24))).toBeCloseTo(1 + 24 / ARMOUR_HALF);
+    expect(armourBlock(1000)).toBe(ARMOUR_MOST);
   });
 
   it('makes a blow land softer in a diamond suit than in a copper one', () => {
@@ -112,8 +111,8 @@ describe('armour', () => {
       g.hurt(4);
       return before - g.player.health;
     };
-    expect(hitIn('copper', false)).toBeCloseTo(1.6);
-    expect(hitIn('copper')).toBeLessThan(1.6);
+    expect(hitIn('copper', false)).toBeCloseTo(4 * (1 - armourBlock(6)));
+    expect(hitIn('copper')).toBeLessThan(4 * (1 - armourBlock(6)));
     // a full iron, diamond or starmetal suit also brings its set's armor: +1, +2 and +1; and any
     // piece with Fortitude (its tier in points, 0.2% each) turns a little more aside
     const fortitude = (tier) => 1 - ['helmet', 'chestplate', 'boots', 'gauntlets', 'greaves', 'shoulders']

@@ -28,7 +28,7 @@ import { buildMercenaryDefeatAnnouncement } from './announcements.js';
 import { inExileSanctuary } from '../world/exile-city.js';
 import { hash2 } from '../core/noise.js';
 import { regionByShare, regionCells } from '../world/region-map.js';
-import { MAX_LEVEL, xpToNext, killXp } from './progress.js';
+import { MAX_LEVEL, flatXpToNext as xpToNext, killXp } from './progress.js'; // hunters level on the old flat climb: they earn by the tier, not by level
 import { MYTHICS, WANDERERS, DENIZENS, isGreat } from './mythics.js';
 import { regionOf } from '../world/regions.js';
 import {

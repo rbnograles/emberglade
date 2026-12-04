@@ -1,7 +1,7 @@
 // Levels, stat points and the skill tree. Pure rules: the Game asks this what the player's bonuses are.
 import { NODE, NODES, EX_ARTS, RANK_ARTS, QUEST_ARTS, MOD_LIMITS, EX_LIMITS, SKILL_SLOTS } from './skilltree.js';
 const GUILD_RANK_ORDER = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'EX'];
-import { LEVEL_XP } from './mythics.js';
+import { LEVEL_XP, mightAt } from './mythics.js';
 export { BRANCHES, NODES as SKILLS, SKILL_SLOTS } from './skilltree.js';
 
 export const MAX_LEVEL = 1000;
@@ -36,8 +36,27 @@ export const xpFor = (key) => XP.find(([start]) => key.startsWith(start))?.[1] ?
 export const KILL_XP = { common: 8, uncommon: 16, rare: 30, unique: 400, divine: 800, secret: 1500, legendary: 4000, mythical: 25000, abomination: 40000, absolute: 60000 };
 export const killXp = (kind, tier) => LEVEL_XP[kind] ?? KILL_XP[tier] ?? KILL_XP.common;
 
-// Experience needed to go from `level` to the next one: as it always was up to 100, then a slow climb.
-export const xpToNext = (level) => (level < 100 ? 20 + level * 10 : 1020 + (level - 100) * 3);
+// A creature above its own level pays this share of the experience of the level it came at (mightAt in
+// mythics.js; see killEnemy in game.js), and a great creature (Legendary and up) GREAT_KILL_XP times its worth.
+export const LEVELLED_KILL_SHARE = 0.45;
+export const GREAT_KILL_XP = 3;
+
+// The old climb, as it always was up to 100 and then a flat +3 a level. The mercenaries still level on it.
+export const flatXpToNext = (level) => (level < 100 ? 20 + level * 10 : 1020 + (level - 100) * 3);
+
+// Past level 100 a level costs a number of kills of a creature of that level: about KILLS_AT_100 at 100,
+// rising evenly to KILLS_AT_TOP by the highest level. The flat climb could not keep up with what a kill
+// is worth there (mightAt's experience grows about 65-fold from 100 to 1000), so a single kill came to be
+// worth up to eight levels; now it is a fraction of one, and the high levels take minutes, not seconds.
+export const KILLS_AT_100 = 2, KILLS_AT_TOP = 12;
+export const killsPerLevel = (level) => KILLS_AT_100 + ((KILLS_AT_TOP - KILLS_AT_100) * Math.max(0, level - 100)) / (MAX_LEVEL - 100);
+
+// Experience needed to go from `level` to the next one.
+export const xpToNext = (level) => {
+  if (level < 100) return flatXpToNext(level);
+  const byKills = Math.round((LEVELLED_KILL_SHARE * mightAt(level).xp * killsPerLevel(level)) / 10) * 10;
+  return Math.max(flatXpToNext(level), byKills);
+};
 
 // The modifiers the tree's ranks (and an active's buffs) add up: every key starts at nothing.
 export const emptyMods = () => ({});

@@ -84,7 +84,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('forge') ? 1 : 0),
         trial: { kind: 'spar', strikes: 10, foe: { id: 'forge_apprentice', name: 'Forge Apprentice', level: 'player' }, rules: { maxHits: 3 } },
-        reward: { xpLevels: 1.5, coins: 40, statPoints: 3 },
+        reward: { xpLevels: 1.5, coins: 40, statPoints: 1 },
       },
       {
         id: 'forge_2',
@@ -104,7 +104,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('forge') ? 1 : 0),
         trial: { kind: 'craft', item: 'vein_breaker', count: 1, rules: {} },
-        reward: { xpLevels: 2.5, coins: 250, statPoints: 5, art: 'quest_forge_overclock' },
+        reward: { xpLevels: 2.5, coins: 250, statPoints: 2, art: 'quest_forge_overclock' },
       },
       {
         id: 'forge_4',
@@ -114,7 +114,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('forge') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'forge_echo', name: 'Smith Echo', level: 300, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
-        reward: { xpLevels: 3, coins: 650, statPoints: 6, skillPoints: 3 },
+        reward: { xpLevels: 3, coins: 650, statPoints: 2, skillPoints: 3 },
       },
       {
         id: 'forge_5',
@@ -124,7 +124,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('forge') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'rare', regionMin: 120, rules: { minHp: 0.4 } },
-        reward: { xpLevels: 3.5, coins: 1600, statPoints: 8, skillPoints: 4 },
+        reward: { xpLevels: 3.5, coins: 1600, statPoints: 3, skillPoints: 4 },
       },
       {
         id: 'forge_6',
@@ -134,7 +134,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('forge') ? 1 : 0),
         trial: { kind: 'craft', item: 'dawnbreaker_blade', count: 1, rules: {} },
-        reward: { xpLevels: 5, coins: 5000, statPoints: 15, skillPoints: 6, art: 'quest_masterwork_resonance' },
+        reward: { xpLevels: 5, coins: 5000, statPoints: 5, skillPoints: 6, art: 'quest_masterwork_resonance' },
       },
     ],
   },
@@ -155,7 +155,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
         trial: { kind: 'spar', strikes: 5, foe: { id: 'hunter_hound', name: 'Warden\'s Hound', level: 'player' }, rules: { maxHits: 2 } },
-        reward: { xpLevels: 1.5, coins: 35, statPoints: 3 },
+        reward: { xpLevels: 1.5, coins: 35, statPoints: 1 },
       },
       {
         id: 'hunter_2',
@@ -175,7 +175,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'unique', regionMin: 90, rules: { minHp: 0.35 } },
-        reward: { xpLevels: 2.5, coins: 300, statPoints: 5, art: 'quest_hunters_momentum' },
+        reward: { xpLevels: 2.5, coins: 300, statPoints: 2, art: 'quest_hunters_momentum' },
       },
       {
         id: 'hunter_4',
@@ -185,7 +185,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'hunter_echo', name: 'Beast Echo', level: 400, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
-        reward: { xpLevels: 3.5, coins: 1000, statPoints: 10, skillPoints: 4 },
+        reward: { xpLevels: 3.5, coins: 1000, statPoints: 3, skillPoints: 4 },
       },
       {
         id: 'hunter_5',
@@ -195,7 +195,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'legendary', regionMin: 250, rules: { minHp: 0.3 } },
-        reward: { xpLevels: 4, coins: 3000, statPoints: 12, art: 'quest_world_cleaver' },
+        reward: { xpLevels: 4, coins: 3000, statPoints: 4, art: 'quest_world_cleaver' },
       },
       {
         id: 'hunter_6',
@@ -205,7 +205,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hunter') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'abomination', regionMin: 400, rules: { minHp: 0.25 } },
-        reward: { xpLevels: 6, coins: 8000, statPoints: 20, skillPoints: 8 },
+        reward: { xpLevels: 6, coins: 8000, statPoints: 7, skillPoints: 8 },
       },
     ],
   },
@@ -226,7 +226,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
         trial: { kind: 'spar', strikes: 6, foe: { id: 'hearth_initiate', name: 'Hearth Initiate', level: 'player' }, rules: { maxHits: 2 } },
-        reward: { xpLevels: 1.5, coins: 60, statPoints: 3 },
+        reward: { xpLevels: 1.5, coins: 60, statPoints: 1 },
       },
       {
         id: 'hearths_2',
@@ -246,7 +246,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'rare', regionMin: 150, rules: { minHp: 0.4 } },
-        reward: { xpLevels: 3, coins: 400, statPoints: 6, art: 'quest_hearthfire_aura' },
+        reward: { xpLevels: 3, coins: 400, statPoints: 2, art: 'quest_hearthfire_aura' },
       },
       {
         id: 'hearths_4',
@@ -256,7 +256,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'hearth_echo', name: 'Keeper Echo', level: 450, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
-        reward: { xpLevels: 3.5, coins: 1200, statPoints: 8, skillPoints: 4 },
+        reward: { xpLevels: 3.5, coins: 1200, statPoints: 3, skillPoints: 4 },
       },
       {
         id: 'hearths_5',
@@ -266,7 +266,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'legendary', regionMin: 300, rules: { minHp: 0.3 } },
-        reward: { xpLevels: 4, coins: 3000, statPoints: 10, art: 'quest_tempest_barrage' },
+        reward: { xpLevels: 4, coins: 3000, statPoints: 3, art: 'quest_tempest_barrage' },
       },
       {
         id: 'hearths_6',
@@ -276,7 +276,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('hearths') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'hearth_avatar', name: 'Keeper Avatar', level: 800, bossTier: 'mythical', yieldsAt: 0.01 }, rules: { noHeal: true } },
-        reward: { xpLevels: 6, coins: 10000, statPoints: 20, skillPoints: 8 },
+        reward: { xpLevels: 6, coins: 10000, statPoints: 7, skillPoints: 8 },
       },
     ],
   },
@@ -307,7 +307,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
         trial: { kind: 'waves', waves: 3, rules: { noHeal: true } },
-        reward: { xpLevels: 2, coins: 160, statPoints: 4, skillPoints: 2 },
+        reward: { xpLevels: 2, coins: 160, statPoints: 1, skillPoints: 2 },
       },
       {
         id: 'arcanist_3',
@@ -317,7 +317,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
         trial: { kind: 'craft', item: 'rune_vellum', count: 1, rules: {} },
-        reward: { xpLevels: 3, coins: 500, statPoints: 6, art: 'quest_arcane_overdrive' },
+        reward: { xpLevels: 3, coins: 500, statPoints: 2, art: 'quest_arcane_overdrive' },
       },
       {
         id: 'arcanist_4',
@@ -327,7 +327,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'arcane_echo', name: 'Arcane Echo', level: 500, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
-        reward: { xpLevels: 3.5, coins: 1500, statPoints: 8, skillPoints: 5 },
+        reward: { xpLevels: 3.5, coins: 1500, statPoints: 3, skillPoints: 5 },
       },
       {
         id: 'arcanist_5',
@@ -337,7 +337,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'legendary', regionMin: 250, rules: { minHp: 0.3 } },
-        reward: { xpLevels: 4.5, coins: 4000, statPoints: 12, art: 'quest_astral_nova' },
+        reward: { xpLevels: 4.5, coins: 4000, statPoints: 4, art: 'quest_astral_nova' },
       },
       {
         id: 'arcanist_6',
@@ -347,7 +347,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('arcanist') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'arcane_avatar', name: 'Archmage Avatar', level: 750, bossTier: 'mythical', yieldsAt: 0.01 }, rules: { noHeal: true } },
-        reward: { xpLevels: 6, coins: 10000, statPoints: 18, skillPoints: 10 },
+        reward: { xpLevels: 6, coins: 10000, statPoints: 6, skillPoints: 10 },
       },
     ],
   },
@@ -368,7 +368,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
         trial: { kind: 'spar', strikes: 6, foe: { id: 'vanguard_recruit', name: 'Vanguard Recruit', level: 'player' }, rules: { maxHits: 3 } },
-        reward: { xpLevels: 1.5, coins: 50, statPoints: 3 },
+        reward: { xpLevels: 1.5, coins: 50, statPoints: 1 },
       },
       {
         id: 'vanguard_2',
@@ -388,7 +388,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'vanguard_duelist', name: 'Vanguard Duelist', level: 350, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
-        reward: { xpLevels: 3, coins: 450, statPoints: 6, skillPoints: 2 },
+        reward: { xpLevels: 3, coins: 450, statPoints: 2, skillPoints: 2 },
       },
       {
         id: 'vanguard_4',
@@ -398,7 +398,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'rare', regionMin: 160, rules: { minHp: 0.4 } },
-        reward: { xpLevels: 3.5, coins: 1500, statPoints: 10, art: 'quest_vanguard_warcry' },
+        reward: { xpLevels: 3.5, coins: 1500, statPoints: 3, art: 'quest_vanguard_warcry' },
       },
       {
         id: 'vanguard_5',
@@ -408,7 +408,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'vanguard_captain', name: 'Vanguard Captain', level: 500, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
-        reward: { xpLevels: 4.5, coins: 5000, statPoints: 14, skillPoints: 5 },
+        reward: { xpLevels: 4.5, coins: 5000, statPoints: 5, skillPoints: 5 },
       },
       {
         id: 'vanguard_6',
@@ -418,7 +418,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('vanguard') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'commander_avatar', name: 'Commander Avatar', level: 650, bossTier: 'mythical', yieldsAt: 0.01 }, rules: { noHeal: true } },
-        reward: { xpLevels: 6, coins: 15000, statPoints: 20, skillPoints: 8 },
+        reward: { xpLevels: 6, coins: 15000, statPoints: 7, skillPoints: 8 },
       },
     ],
   },
@@ -451,7 +451,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
         trial: { kind: 'spar', strikes: 6, foe: { id: 'marshal_recruit', name: 'Marshal Recruit', level: 'player' }, rules: { maxHits: 3 } },
-        reward: { xpLevels: 1.5, coins: 80, statPoints: 3, title: 'title_adventurer' },
+        reward: { xpLevels: 1.5, coins: 80, statPoints: 1, title: 'title_adventurer' },
       },
       {
         id: 'sovereign_2',
@@ -461,7 +461,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
         trial: { kind: 'waves', waves: 2, rules: { noHeal: true } },
-        reward: { xpLevels: 2.5, coins: 250, statPoints: 4, skillPoints: 2, title: 'title_hero' },
+        reward: { xpLevels: 2.5, coins: 250, statPoints: 1, skillPoints: 2, title: 'title_hero' },
       },
       {
         id: 'sovereign_3',
@@ -471,7 +471,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'marshal_duelist', name: 'Marshal Duelist', level: 450, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
-        reward: { xpLevels: 3, coins: 500, statPoints: 6, title: 'title_commander' },
+        reward: { xpLevels: 3, coins: 500, statPoints: 2, title: 'title_commander' },
       },
       {
         id: 'sovereign_4',
@@ -481,7 +481,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'rare', regionMin: 200, rules: { minHp: 0.4 } },
-        reward: { xpLevels: 3.5, coins: 1000, statPoints: 8, skillPoints: 3, title: 'title_king' },
+        reward: { xpLevels: 3.5, coins: 1000, statPoints: 3, skillPoints: 3, title: 'title_king' },
       },
       {
         id: 'sovereign_5',
@@ -491,7 +491,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'marshal_captain', name: 'Marshal Captain', level: 550, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
-        reward: { xpLevels: 4, coins: 2500, statPoints: 10, title: 'title_protector' },
+        reward: { xpLevels: 4, coins: 2500, statPoints: 3, title: 'title_protector' },
       },
       {
         id: 'sovereign_6',
@@ -501,7 +501,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('sovereign') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'realm_avatar', name: 'Realm Avatar', level: 720, bossTier: 'mythical', yieldsAt: 0.01 }, rules: { noHeal: true } },
-        reward: { xpLevels: 6, coins: 10000, statPoints: 20, skillPoints: 8, title: 'title_world_saver' },
+        reward: { xpLevels: 6, coins: 10000, statPoints: 7, skillPoints: 8, title: 'title_world_saver' },
       },
     ],
   },
@@ -533,7 +533,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
         trial: { kind: 'spar', strikes: 6, foe: { id: 'loom_apprentice', name: 'Loom Apprentice', level: 'player' }, rules: { maxHits: 3 } },
-        reward: { xpLevels: 1.5, coins: 60, statPoints: 2, items: [['silk_thread', 3], ['rune_vellum', 1]] },
+        reward: { xpLevels: 1.5, coins: 60, statPoints: 1, items: [['silk_thread', 3], ['rune_vellum', 1]] },
       },
       {
         id: 'artisan_2',
@@ -553,7 +553,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
         trial: { kind: 'craft', item: 'sunweave_cloth', count: 1, rules: {} },
-        reward: { xpLevels: 2.5, coins: 350, statPoints: 4, items: [['rune_vellum', 2], ['tide_pearl', 1], ['ember_heart', 1]] },
+        reward: { xpLevels: 2.5, coins: 350, statPoints: 1, items: [['rune_vellum', 2], ['tide_pearl', 1], ['ember_heart', 1]] },
       },
       {
         id: 'artisan_4',
@@ -563,7 +563,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'loom_echo', name: 'Weave Echo', level: 400, bossTier: 'legendary', onlyAfterDodge: 1.2 }, rules: {} },
-        reward: { xpLevels: 3.5, coins: 1000, statPoints: 6, skillPoints: 3, items: [['astral_thread', 2], ['gale_feather', 2]] },
+        reward: { xpLevels: 3.5, coins: 1000, statPoints: 2, skillPoints: 3, items: [['astral_thread', 2], ['gale_feather', 2]] },
       },
       {
         id: 'artisan_5',
@@ -573,7 +573,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
         trial: { kind: 'craft', item: 'rune_vellum', count: 2, rules: {} },
-        reward: { xpLevels: 4.5, coins: 3000, statPoints: 10, skillPoints: 4, items: [['astral_thread', 3], ['rune_vellum', 3]] },
+        reward: { xpLevels: 4.5, coins: 3000, statPoints: 3, skillPoints: 4, items: [['astral_thread', 3], ['rune_vellum', 3]] },
       },
       {
         id: 'artisan_6',
@@ -583,7 +583,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('artisan') ? 1 : 0),
         trial: { kind: 'craft', item: 'sunkeeper_vestments', count: 1, rules: {} },
-        reward: { xpLevels: 6, coins: 10000, statPoints: 18, skillPoints: 8, items: [['mythic_relic', 1], ['astral_thread', 4]] },
+        reward: { xpLevels: 6, coins: 10000, statPoints: 6, skillPoints: 8, items: [['mythic_relic', 1], ['astral_thread', 4]] },
       },
     ],
   },
@@ -614,7 +614,7 @@ export const QUESTLINES = Object.freeze([
         text: 'Stand in the Great Exile Pardon City of Velaris and heed Arch-Confessor Vaelen\'s first decree',
         target: 1,
         measure: (g, c) => ((g.progress?.level ?? 1) >= PARDON_MIN_LEVEL && ((c['talk:exile_questgiver'] ?? 0) > 0 || (c['talk:exile_broker'] ?? 0) > 0 || g.law?.inVelarisSanctuary) ? 1 : 0),
-        reward: { xpLevels: 2, coins: 300, statPoints: 4, items: [['absolution_sabatons', 1]] },
+        reward: { xpLevels: 2, coins: 300, statPoints: 1, items: [['absolution_sabatons', 1]] },
       },
       {
         id: 'pardon_2',
@@ -622,7 +622,7 @@ export const QUESTLINES = Object.freeze([
         text: 'Speak with 4 citizens, merchants, or wardens inside the City of Velaris to learn the Charter of Absolution',
         target: 4,
         measure: (g, c) => c['velaris:voices'] ?? 0,
-        reward: { xpLevels: 2.5, coins: 600, statPoints: 4, skillPoints: 2, items: [['absolution_vambraces', 1]] },
+        reward: { xpLevels: 2.5, coins: 600, statPoints: 1, skillPoints: 2, items: [['absolution_vambraces', 1]] },
       },
       {
         id: 'pardon_3',
@@ -630,7 +630,7 @@ export const QUESTLINES = Object.freeze([
         text: 'Defeat 3 Bounty Hunters or Mercenaries, or seal an Exile Ransom at Velaris',
         target: 1,
         measure: (g, c) => ((g.mercenaries?.kills ?? 0) >= 3 || (c['velaris:ransom'] ?? 0) > 0 ? 1 : 0),
-        reward: { xpLevels: 3, coins: 1500, statPoints: 6, skillPoints: 2, items: [['absolution_greaves', 1]] },
+        reward: { xpLevels: 3, coins: 1500, statPoints: 2, skillPoints: 2, items: [['absolution_greaves', 1]] },
       },
       {
         id: 'pardon_4',
@@ -638,7 +638,7 @@ export const QUESTLINES = Object.freeze([
         text: 'Defeat 2 Legendary-tier or stronger creatures across Emberglade',
         target: 2,
         measure: (g, c) => c['slay:legendary'] ?? 0,
-        reward: { xpLevels: 4, coins: 3500, statPoints: 8, skillPoints: 3, items: [['absolution_pauldrons', 1]] },
+        reward: { xpLevels: 4, coins: 3500, statPoints: 3, skillPoints: 3, items: [['absolution_pauldrons', 1]] },
       },
       {
         id: 'pardon_5',
@@ -646,7 +646,7 @@ export const QUESTLINES = Object.freeze([
         text: 'Claim 2 Seals from the Twelve Mythical Guardians or slay an Abomination',
         target: 2,
         measure: (g, c) => Math.max(g.twelve?.taken?.length ?? 0, (c['slay:abomination'] ?? 0) * 2),
-        reward: { xpLevels: 5, coins: 7500, statPoints: 10, skillPoints: 4, items: [['absolution_cuirass', 1]] },
+        reward: { xpLevels: 5, coins: 7500, statPoints: 3, skillPoints: 4, items: [['absolution_cuirass', 1]] },
       },
       {
         id: 'pardon_6',
@@ -654,7 +654,7 @@ export const QUESTLINES = Object.freeze([
         text: 'Stand inside the Great Exile Pardon City of Velaris to claim the Sovereign\'s Absolution Crown-Helm',
         target: 1,
         measure: (g, c) => (g.law?.inVelarisSanctuary || (c['talk:exile_questgiver'] ?? 0) > 0 || (c['talk:exile_broker'] ?? 0) > 0 ? 1 : 0),
-        reward: { xpLevels: 6, coins: 15000, statPoints: 15, skillPoints: 6, items: [['absolution_helm', 1]] },
+        reward: { xpLevels: 6, coins: 15000, statPoints: 5, skillPoints: 6, items: [['absolution_helm', 1]] },
       },
     ],
   },
@@ -686,7 +686,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'spar', strikes: 30, foe: { id: 'kaien_student', name: 'Kaien’s Student', level: 'player' }, rules: { maxHits: 5 } },
-        reward: { xpLevels: 3, coins: 240, statPoints: 6, invocation: 'observation_haki', hakiRank: 1 },
+        reward: { xpLevels: 3, coins: 240, statPoints: 2, invocation: 'observation_haki', hakiRank: 1 },
       },
       {
         id: 'invocations_2',
@@ -696,7 +696,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'waves', waves: 4, levelBonus: 10, rules: { noHeal: true } },
-        reward: { xpLevels: 4, coins: 600, statPoints: 8, skillPoints: 4, invocation: 'armament_haki', hakiRank: 2 },
+        reward: { xpLevels: 4, coins: 600, statPoints: 3, skillPoints: 4, invocation: 'armament_haki', hakiRank: 2 },
       },
       {
         id: 'invocations_3',
@@ -706,7 +706,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'legendary', regionMin: 250, rules: { minHp: 0.3 } },
-        reward: { xpLevels: 5, coins: 1400, statPoints: 12, skillPoints: 6, invocation: 'conquerors_haki', hakiRank: 3 },
+        reward: { xpLevels: 5, coins: 1400, statPoints: 4, skillPoints: 6, invocation: 'conquerors_haki', hakiRank: 3 },
       },
       {
         id: 'invocations_4',
@@ -716,7 +716,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'kaien_echo', name: 'Echo of Kaien', level: 450, bossTier: 'legendary', onlyAfterDodge: 1.5 }, rules: {} },
-        reward: { xpLevels: 6, coins: 3000, statPoints: 16, skillPoints: 6, invocation: 'flash_step', hakiRank: 4 },
+        reward: { xpLevels: 6, coins: 3000, statPoints: 5, skillPoints: 6, invocation: 'flash_step', hakiRank: 4 },
       },
       {
         id: 'invocations_5',
@@ -726,7 +726,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'guardian_echo', name: 'Guardian Echo', level: 650, bossTier: 'legendary', count: 2 }, rules: {} },
-        reward: { xpLevels: 8, coins: 7000, statPoints: 20, skillPoints: 8, invocation: 'dimensional_cleave', hakiRank: 5 },
+        reward: { xpLevels: 8, coins: 7000, statPoints: 7, skillPoints: 8, invocation: 'dimensional_cleave', hakiRank: 5 },
       },
       {
         id: 'invocations_6',
@@ -736,7 +736,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'kaien', name: 'Master Kaien', level: 900, bossTier: 'mythical', yieldsAt: 0.01, hakiGates: [0.6666666667, 0.3333333333] }, rules: { noHeal: true } },
-        reward: { xpLevels: 11, coins: 16000, statPoints: 32, skillPoints: 12, invocation: 'divine_departure', hakiRank: 6 },
+        reward: { xpLevels: 11, coins: 16000, statPoints: 11, skillPoints: 12, invocation: 'divine_departure', hakiRank: 6 },
       },
       {
         id: 'invocations_7',
@@ -746,7 +746,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'waves', waves: 5, levelBonus: 40, rules: { noHeal: true } },
-        reward: { xpLevels: 10, coins: 22000, statPoints: 36, skillPoints: 12, hakiRank: 7 },
+        reward: { xpLevels: 10, coins: 22000, statPoints: 12, skillPoints: 12, hakiRank: 7 },
       },
       {
         id: 'invocations_8',
@@ -756,7 +756,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'hunt', tier: 'absolute', regionMin: 800, rules: { minHp: 0.4 } },
-        reward: { xpLevels: 12, coins: 30000, statPoints: 42, skillPoints: 14, hakiRank: 8 },
+        reward: { xpLevels: 12, coins: 30000, statPoints: 14, skillPoints: 14, hakiRank: 8 },
       },
       {
         id: 'invocations_9',
@@ -766,7 +766,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'abyssal_echo', name: 'Abyssal Echo', level: 975, bossTier: 'mythical', count: 3, onlyAfterDodge: 1.25 }, rules: {} },
-        reward: { xpLevels: 14, coins: 42000, statPoints: 50, skillPoints: 16, hakiRank: 9 },
+        reward: { xpLevels: 14, coins: 42000, statPoints: 17, skillPoints: 16, hakiRank: 9 },
       },
       {
         id: 'invocations_10',
@@ -776,7 +776,7 @@ export const QUESTLINES = Object.freeze([
         target: 1,
         measure: (g) => (g.trials?.won('invocations') ? 1 : 0),
         trial: { kind: 'duel', foe: { id: 'kaien_apex', name: 'Master Kaien, Unbound', level: 1000, bossTier: 'absolute', onlyAfterDodge: 1, yieldsAt: 0.005, hakiGates: [0.75, 0.5, 0.25] }, rules: { noHeal: true } },
-        reward: { xpLevels: 16, coins: 60000, statPoints: 60, skillPoints: 20, hakiRank: 10 },
+        reward: { xpLevels: 16, coins: 60000, statPoints: 20, skillPoints: 20, hakiRank: 10 },
       },
     ],
   },

@@ -6,7 +6,7 @@ import { OBJECTS } from '../src/world/objects.js';
 import { BIOMES, SHORE } from '../src/world/biomes.js';
 import { Inventory } from '../src/game/inventory.js';
 import { RECIPES, matchRecipe, ingredients, layout } from '../src/game/crafting.js';
-import { ITEMS, ARMOR_SLOTS } from '../src/game/items.js';
+import { ITEMS, ARMOR_SLOTS, armourBlock } from '../src/game/items.js';
 import { Goals, GOALS } from '../src/game/goals.js';
 import { tickSurvival, eat } from '../src/game/survival.js';
 import { Game } from '../src/game/game.js';
@@ -435,7 +435,7 @@ describe('game rules', () => {
     expect(g.player.health).toBe(8);
     g.armor.slots[1] = { id: 'copper_chestplate', n: 1 };
     g.hurt(2);
-    expect(g.player.health).toBeCloseTo(6.4);
+    expect(g.player.health).toBeCloseTo(8 - 2 * (1 - armourBlock(ITEMS.copper_chestplate.def)));
 
     // a sword kills faster than bare hands, and knocks back
     g.inv.slots[0] = { id: 'stone_sword', n: 1 };

@@ -125,10 +125,10 @@ describe('parallel progression questlines and Relic Arts', () => {
     }
     expect(g.actives.cast('quest_hearthfire_aura')).toBe(true);
     expect(g.actives.buffOf('quest_hearthfire_aura')).toBeTruthy();
-    expect(g.actives.buffMod('damage')).toBeGreaterThanOrEqual(0.35);
+    expect(g.actives.buffMod('damage')).toBeGreaterThanOrEqual(NODE.quest_hearthfire_aura.active.buff.damage); // Relic Art buffs stay below Avatar's
 
     expect(g.actives.cast('quest_arcane_overdrive')).toBe(true);
-    expect(g.actives.buffMod('skill')).toBeGreaterThanOrEqual(0.85);
+    expect(g.actives.buffMod('skill')).toBeGreaterThanOrEqual(NODE.quest_arcane_overdrive.active.buff.skill);
 
     const enemy = g.spawnEnemy(g.player.x + 4, g.player.z, 'gloomling');
     const hpBefore = enemy.hp;

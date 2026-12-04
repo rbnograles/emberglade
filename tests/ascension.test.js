@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { Game, ENEMY_KINDS } from '../src/game/game.js';
 import { NODES, NODE, ACTIVES, BRANCHES, TREE_COST, describe as describeNode, tierLevel } from '../src/game/skilltree.js';
-import { killXp, STATS, VITALITY_HEALTH, HEALTH_PER_POINT } from '../src/game/progress.js';
-import { levelOf, withinReach } from '../src/game/mythics.js';
+import { killXp, STATS, VITALITY_HEALTH, HEALTH_PER_POINT, GREAT_KILL_XP } from '../src/game/progress.js';
+import { levelOf, withinReach, isGreat } from '../src/game/mythics.js';
 import { armourBlock } from '../src/game/items.js';
 import { fight } from '../src/dev/fight-bot.js';
 
@@ -118,7 +118,8 @@ describe('experience', () => {
         gain(n);
       };
       g.killEnemy(spawnNear(g, kind, 5));
-      expect(got, kind).toContain(want - 8); // on top of the 8 every kill is worth
+      // on top of the 8 every kill is worth; a great creature, a boss fight, pays GREAT_KILL_XP times its worth
+      expect(got, kind).toContain(want * (isGreat(ENEMY_KINDS[kind].tier) ? GREAT_KILL_XP : 1) - 8);
       expect(killXp(kind, ENEMY_KINDS[kind].tier)).toBe(want);
     }
   });

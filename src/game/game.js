@@ -2,7 +2,7 @@ import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits, enhancementEffects } from './enhance.js';
 import { isQuestUnlocked, unlockRuleOf } from './unlocks.js';
-import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH } from './progress.js';
+import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH, LEVELLED_KILL_SHARE, GREAT_KILL_XP } from './progress.js';
 import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS } from './actives.js';
 // Passive Fear Aura: lower-level monsters stop spawning near a levelled player and flee; proud Uniques may defy it (fear.js)
 import { FearAura, FEAR_FLEE, wildSpawnLevel, scaleEnemyToLevel } from './fear.js';
@@ -32,7 +32,7 @@ import { Law, TOWERS_AT } from './law.js';
 import { Mercenaries, damageMultiplier } from './mercenaries.js';
 import { RANKS, castleMight, rankLevel, soldierHit, soldierXp } from './garrison.js';
 import { findPath } from './pathing.js';
-import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf } from './mythics.js';
+import { MYTHICS, MYTHIC_LOOT, LORE, COMMON_EDGES, SHOTS, THROW_SHOTS, SHOT_SPEED, VOLLEYS, WANDERERS, WANDERER_LOOT, WANDERER_OF, WANDER_ODDS, COMMON_TIERS, TIERS, TIER_NAMES, isGreat, ROAM_FROM, DENIZENS, DENIZEN_LOOT, DENIZENS_OF, ROAM_BELOW, REGIONALS, REGIONAL_LOOT, REGIONALS_OF, REGIONAL_ODDS, levelOf, tierName, mightAt, canFlyKind, canAttackAir, throwShotOf, regularBite } from './mythics.js';
 import { withinWalls, castleTowers } from '../world/structures.js';
 import { Worldgen, WATER_Y, SWIM_DEPTH, KEEPER_WAKE, WORLD_HALF_X, WORLD_HALF_Z } from '../world/worldgen.js';
 import { RCELL } from '../world/region-map.js';
@@ -81,6 +81,9 @@ if (GEN_VERSION !== REGION_GEN) throw new Error('GEN_VERSION and REGION_GEN must
 export const REACH = 3.5;
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
 export const EX_GUARD_POOL = 0.85; // the same, with Limitless (an EX art)
+export const MOST_TURNED_ASIDE = 0.8; // the most of a blow armour, the guard pool and guard buffs turn aside together
+export const EX_MOST_TURNED_ASIDE = 0.88; // the same, with Limitless
+export const STAGGER_GUARD = 0.9; // seconds a creature keeps its feet after an ordinary blow has staggered it (see woundEnemy)
 const SHELTER_REACH = 3.5; // rock this close over the feet shelters, like a built roof
 const BUILD_TOP = 64; // no block of ground can be laid with its top higher than this
 export const CAN_CAPACITY = 10;
@@ -5342,6 +5345,7 @@ export class Game {
       const pace = (e.slow > 0 ? 0.5 : 1) * (great ? furySpeed(e) : 1); // chilled creatures move at half speed
       const recover = great ? furyPace(e) : 1;
       e.cool -= dt;
+      if (e.poise > 0) e.poise -= dt; // the stagger guard wears off (see woundEnemy)
       e.strike = Math.max(0, (e.strike ?? 0) - dt);
       // wild: it is charging at what it hunts, or has been unleashed (a giant on the rampage flattens the country)
       // Frame-0 Fear Aura deterrence: any cowed or Rare-repelled creature inside the aura flees immediately
@@ -5881,6 +5885,10 @@ export class Game {
         return;
       }
       amount *= attacker?.might ?? spec.might ?? 1;
+      // an ordinary creature bites by its level (regularBite in mythics.js); a great one by its might alone,
+      // and so do a dungeon's (its floor sets their might, see dungeons.js) and a trial's authored foes
+      const foe = attacker ?? from;
+      if (!great && !foe?.dungeon && !foe?.trialFoe) amount *= regularBite(foe?.level ?? levelOf(kind, spec.tier));
       // Conqueror's Haki: a weakened creature hits softer, an angered one harder
       if (attacker?.weak > 0) amount *= WEAK_DEALS;
       if (attacker?.rage > 0) amount *= RAGE_DEALS;
@@ -5900,11 +5908,14 @@ export class Game {
     if (attacker && this.enemies.includes(attacker) && this.hasEffect('chillAura')) attacker.slow = Math.max(attacker.slow ?? 0, 3);
     // Armor first: a great creature's blow crushes through half of what it would turn aside. Then
     // Fortitude and every "take less damage" of the tree, together and no more than GUARD_POOL; then
-    // what an active (Iron skin, Avatar) adds on top; then the ward and the mana shield.
+    // what an active (Iron skin, Avatar) adds on top; then the ward and the mana shield. All three
+    // together turn aside no more than MOST_TURNED_ASIDE (EX_MOST_TURNED_ASIDE with Limitless), so no
+    // stack of them makes a character all but untouchable.
     const low = p.health < this.maxHealth * 0.3 ? this.progress.mod('lowGuard') : 0;
     const pool = Math.min(this.progress.lifted ? EX_GUARD_POOL : GUARD_POOL, Math.min(0.4, this.effectiveStats.fortitude * 0.002) + this.progress.mod('guard') + low + (great ? this.progress.mod('greatGuard') : 0));
     const hitArmor = amount > 0;
-    amount *= (1 - armourBlock(this.defense) * (great ? 0.5 : 1)) * (1 - pool) * (1 - Math.min(0.75, this.actives.buffMod('guard')));
+    const through = (1 - armourBlock(this.defense) * (great ? 0.5 : 1)) * (1 - pool) * (1 - Math.min(0.75, this.actives.buffMod('guard')));
+    amount *= Math.max(1 - (this.progress.lifted ? EX_MOST_TURNED_ASIDE : MOST_TURNED_ASIDE), through);
     if (hitArmor) this.wearArmor();
     amount = this.actives.soak(amount);
     const shield = this.mod('manaShield');
@@ -6013,9 +6024,10 @@ export class Game {
     this.mercenaries?.revealByStory('boss', e.kind);
     const fallen = ENEMY_KINDS[e.kind];
     const tier = fallen.tier ?? 'common';
-    const baseXp = !e.dungeon && e.level && e.level > levelOf(e.kind, tier)
-      ? Math.max(killXp(e.kind, tier), Math.round(mightAt(e.level).xp * 0.45))
-      : killXp(e.kind, tier);
+    // a great creature is a boss fight: it pays several times what its level is worth (see progress.js)
+    const baseXp = (!e.dungeon && e.level && e.level > levelOf(e.kind, tier)
+      ? Math.max(killXp(e.kind, tier), Math.round(mightAt(e.level).xp * LEVELLED_KILL_SHARE))
+      : killXp(e.kind, tier)) * (isGreat(tier) ? GREAT_KILL_XP : 1);
     const tile = this.gen.tile(Math.floor(e.x), Math.floor(e.z));
     const biome = fallen.biome ?? (tile.water && tile.salt ? 'ocean' : tile.biome);
     const taper = fallen.twelve || tier === 'abomination' || tier === 'absolute' ? 1 : regionXpScale(this.progress.level, biome);
@@ -6250,10 +6262,17 @@ export class Game {
     else if (edge === 'frost') e.slow = Math.max(e.slow ?? 0, 3);
     // A great creature shrugs off an ordinary blow: staggered a fifth as long, and shoved a fifth as
     // far, so quick hands cannot keep it reeling. A skill's stun is reckoned by the skill itself.
+    // And an ordinary blow staggers any creature only now and then: once it has reeled it keeps its feet
+    // for STAGGER_GUARD seconds, the blows still landing but neither stopping nor shoving it. Swings
+    // came faster than a stagger wore off and shoved it out of reach each time, so a creature fought
+    // alone never struck back; now it does, between staggers.
     const shrug = great && !how.skill ? 0.2 : 1;
-    e.stun = Math.max(how.skill ? e.stun ?? 0 : 0, stun * shrug);
-    e.kx = kx * shove * shrug;
-    e.kz = kz * shove * shrug;
+    if (how.skill || !((e.poise ?? 0) > 0)) {
+      e.stun = Math.max(how.skill ? e.stun ?? 0 : 0, stun * shrug);
+      e.kx = kx * shove * shrug;
+      e.kz = kz * shove * shrug;
+      if (!how.skill && stun > 0) e.poise = stun * shrug + STAGGER_GUARD;
+    }
     // Bloodthirst and the like: every blow or arrow that lands gives back a share of max health
     const leech = how.melee || how.ranged ? this.mod('leech') : 0;
     if (leech) this.healPlayer(this.maxHealth * leech, 'weapon leech');
@@ -6844,7 +6863,10 @@ export class Game {
       [ux, uy, uz] = [tx / len, ty / len, tz / len];
     }
     p.mana = Math.max(0, (p.mana ?? 0) - cost);
-    const power = magic.damage * this.damageScale * (1 + this.effectiveStats.spirit * 0.01 + this.mod('skill'));
+    // a staff's bolt is a ranged blow, reckoned as an arrow is (arrowDamage): Strength and the damage pool.
+    // Spirit and skill power belong to the actives; on every bolt as well they made a staff hit about three
+    // times as hard as a sword of the same number.
+    const power = magic.damage * this.strengthScale * (1 + this.damageBonus('ranged'));
     // a rod that calls its blow down from the sky: it lands on the spot aimed at, as far as its range
     if (magic.fall) {
       let tx = aim.x, tz = aim.z;

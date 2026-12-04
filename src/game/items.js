@@ -387,8 +387,11 @@ export const ARMOR_SHOWN = ['head', 'shoulders', 'body', 'arms', 'legs', 'feet',
 export const BASE_STORAGE = 9; // storage slots without a bag (the hotbar is extra)
 export const FLASK_DRINKS = 3;
 export const MAX_DEFENSE = 6;
-// The share of a blow that armour stops. A tenth for each point up to 6 (a full copper suit), as
-// it always was; past that each point helps a little less, toward three quarters for the best.
-export const armourBlock = (defense) => (defense <= 6 ? Math.max(0, defense) * 0.1 : 0.6 + (0.3 * (defense - 6)) / (defense + 6));
+// The share of a blow that armour stops: defense / (defense + ARMOUR_HALF), so ARMOUR_HALF points stop
+// half and every point adds the same toughness (a twelfth more of your health, in effect). Never more
+// than ARMOUR_MOST. The old curve stopped 60% at 6 points, so the first cloth suit stopped 60%, iron
+// 74% and the best suit in the game only 85%; now that runs from a third, through 57% to 85%.
+export const ARMOUR_HALF = 12, ARMOUR_MOST = 0.9;
+export const armourBlock = (defense) => Math.min(ARMOUR_MOST, Math.max(0, defense) / (Math.max(0, defense) + ARMOUR_HALF));
 
 export const stackSize = (id) => ITEMS[id].stack ?? 99;

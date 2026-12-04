@@ -6,6 +6,12 @@ import { ENEMY_KINDS, bodyOf } from './game.js';
 import { ENHANCEMENTS } from './enhance.js';
 import { makeChain } from './chains.js';
 import { VEHICLES } from './vehicle-rules.js';
+import { xpToNext } from './progress.js';
+
+// A village job's experience (fetch, deliver, cargo, slay) is set for a newcomer (25 is about a fifth of a level at level 10). Past
+// level 10 it pays the same share of whatever level the character has reached, so a job is never worth
+// less than one kill.
+export const villageXp = (xp, level) => Math.round(xp * Math.max(1, xpToNext(Math.max(1, level)) / xpToNext(10)));
 
 // Quests: every villager has one job they would like done. It is worked out from who they are and
 // how many jobs they have already had done, so the same villager always asks the same things in the
@@ -549,7 +555,8 @@ export class Quests {
       g.give('coin', q.coins);
       if (q.bonus) g.give(...q.bonus);
       else if (q.type === 'cargo') g.give('tide_pearl', q.n >= BIG_RUN ? 2 : 1);
-      g.gainXp(q.xp);
+      // an elder's chain is paid in shares of a level already, and a hunt by its quarry's tier
+      g.gainXp(q.elder || q.type === 'hunt' ? q.xp : villageXp(q.xp, g.progress?.level ?? 1));
       g.toast(`${q.elder ? `${q.title} is done` : `Job done for ${q.giver}`}: ${q.coins} coins${q.bonus ? ' and ' + ITEMS[q.bonus[0]].name.toLowerCase() : ''}`);
     }
     g.emit('inv');

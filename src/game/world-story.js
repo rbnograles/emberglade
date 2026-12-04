@@ -35,15 +35,15 @@ export const STORY_REACH = 16;
  * Hesper's Chronicle Milestone bonuses awarded as the player completes World & Mercenary Story Quests.
  */
 export const HESPER_MILESTONES = Object.freeze([
-  { count: 5, title: 'Scout of the Watchfire', coins: 250, xpLevels: 1.5, statPoints: 4, skillPoints: 2 },
-  { count: 15, title: 'Bearer of Regional Tidings', coins: 750, xpLevels: 2.5, statPoints: 6, skillPoints: 3 },
-  { count: 30, title: 'Breaker of Iron Bastions', coins: 1800, xpLevels: 3.5, statPoints: 10, skillPoints: 4 },
-  { count: 50, title: 'Chronicler of the Continent', coins: 4000, xpLevels: 4.5, statPoints: 14, skillPoints: 6 },
-  { count: 75, title: 'Scourge of the Unbound Choir', coins: 7500, xpLevels: 5.5, statPoints: 18, skillPoints: 8 },
-  { count: 100, title: 'Grand Warden of Emberglade', coins: 12000, xpLevels: 7.0, statPoints: 24, skillPoints: 10 },
-  { count: 125, title: 'Marshal of a Hundred Battles', coins: 18000, xpLevels: 8.5, statPoints: 30, skillPoints: 12 },
-  { count: 150, title: 'Keeper of the Shattered Lore', coins: 26000, xpLevels: 10.0, statPoints: 36, skillPoints: 15 },
-  { count: 180, title: 'Eternal Witness of the Watch', coins: 50000, xpLevels: 15.0, statPoints: 50, skillPoints: 20 },
+  { count: 5, title: 'Scout of the Watchfire', coins: 250, xpLevels: 1.5, statPoints: 1, skillPoints: 2 },
+  { count: 15, title: 'Bearer of Regional Tidings', coins: 750, xpLevels: 2.5, statPoints: 2, skillPoints: 3 },
+  { count: 30, title: 'Breaker of Iron Bastions', coins: 1800, xpLevels: 3.5, statPoints: 3, skillPoints: 4 },
+  { count: 50, title: 'Chronicler of the Continent', coins: 4000, xpLevels: 4.5, statPoints: 5, skillPoints: 6 },
+  { count: 75, title: 'Scourge of the Unbound Choir', coins: 7500, xpLevels: 5.5, statPoints: 6, skillPoints: 8 },
+  { count: 100, title: 'Grand Warden of Emberglade', coins: 12000, xpLevels: 7.0, statPoints: 8, skillPoints: 10 },
+  { count: 125, title: 'Marshal of a Hundred Battles', coins: 18000, xpLevels: 8.5, statPoints: 10, skillPoints: 12 },
+  { count: 150, title: 'Keeper of the Shattered Lore', coins: 26000, xpLevels: 10.0, statPoints: 12, skillPoints: 15 },
+  { count: 180, title: 'Eternal Witness of the Watch', coins: 50000, xpLevels: 15.0, statPoints: 17, skillPoints: 20 },
 ]);
 
 const REGIONAL_ARCS = Object.freeze([
@@ -347,7 +347,7 @@ export function buildWorldStoryCatalog(game) {
       const id = `${arcSpec.id}:${stepIdx + 1}`;
       const coins = Math.round((45 + lv * 3.2) * (tpl.kind === 'fortress' ? 1.5 : 1));
       const xpLevels = +(0.35 + stepIdx * 0.12).toFixed(2);
-      const statPoints = stepIdx === 5 || stepIdx === 11 ? 3 : stepIdx === 2 || stepIdx === 8 ? 1 : 0;
+      const statPoints = stepIdx === 5 || stepIdx === 11 ? 1 : 0;
       const skillPoints = stepIdx === 11 ? 2 : stepIdx === 5 ? 1 : 0;
       pushQuest(arc, {
         id,
@@ -388,7 +388,7 @@ export function buildWorldStoryCatalog(game) {
       const id = `${mArc.id}:${i + 1}`;
       const coins = Math.round(110 + lv * 5.2);
       const xpLevels = +(0.5 + i * 0.16).toFixed(2);
-      const statPoints = i % 3 === 2 ? 4 : 1;
+      const statPoints = i % 3 === 2 ? 1 : 0;
       const skillPoints = i === 5 || i === 11 ? 2 : 0;
 
       // Alternate between Mercenary Duel / Warband Skirmish (even) and 3D Fortress Raid (odd)
@@ -428,7 +428,7 @@ export function buildWorldStoryCatalog(game) {
           x: ex.x,
           z: ex.z,
           target: 1,
-          reward: { coins: coins * 2, xpLevels: 3.0, statPoints: 10, skillPoints: 4 },
+          reward: { coins: coins * 2, xpLevels: 3.0, statPoints: 3, skillPoints: 4 },
         });
       } else if (i % 4 === 2) {
         pushQuest(arc, {

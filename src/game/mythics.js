@@ -178,6 +178,21 @@ export function greatToughness(level) {
   return a * (b / a) ** t;
 }
 
+// The ordinary creatures (everything short of Legendary) hit this many times harder than their might
+// says, by their level. A character's health, armour and Fortitude outgrow mightAt's blow, so a creature
+// of the character's own level took 45 to 115 blows to bring them down; with this it takes about eight
+// (a balanced build in the metal of its level, no buffs). It starts at 1, where a new character with
+// ten health and no armour already falls to about seven blows. [level, times], eased between.
+const BITE = [[1, 1], [20, 2], [60, 4.5], [100, 5.5], [200, 7.5], [300, 9], [1000, 10]];
+export function regularBite(level) {
+  if (!(level > BITE[0][0])) return BITE[0][1];
+  if (level >= BITE[BITE.length - 1][0]) return BITE[BITE.length - 1][1];
+  let i = 0;
+  while (i < BITE.length - 2 && level > BITE[i + 1][0]) i++;
+  const [l0, a] = BITE[i], [l1, b] = BITE[i + 1], t = (level - l0) / (l1 - l0);
+  return a * (b / a) ** t;
+}
+
 // What each tier asks of whoever fights it: the level at which it is a fair fight, and how much
 // tougher (hp) and harder-hitting (hit) it is than the rows say. A great creature's might is how many
 // times its blow lands on the player (never on villagers or walls). A creature with a level of its
