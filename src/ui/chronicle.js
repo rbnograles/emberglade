@@ -51,6 +51,17 @@ const bulk = (size) => (size < 1 ? 'Small' : size < 2 ? 'Large' : size < 4 ? 'Hu
 const THROWS = { spit: 'spit', pollen: 'stinging pollen', venom: 'venom', fire: 'fire', foxfire: 'fox-fire', ice: 'shards of ice', barb: 'barbs', bolt: 'lightning', wail: 'a wail' };
 const pace = (speed) => (speed < 2 ? 'Slow' : speed < 2.8 ? 'Steady' : speed < 3.2 ? 'Fast' : 'Very fast');
 const GROUPS = ['Weapons', 'Tools', 'Gear', 'Food and drink', 'Farming', 'Building', 'Vehicles', 'Vehicle parts', 'Materials'];
+// The bookmarks down the side of the book: each holds a few chapters, and the tabs show only those.
+const SVG = (paths) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + paths + '</svg>';
+const BOOKMARKS = [
+  { id: 'story', label: 'Story', short: 'Story', tabs: ['paths', 'worldstory', 'seals', 'lore'],
+    icon: SVG('<path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6"/>') },
+  { id: 'world', label: 'World and creatures', short: 'World', tabs: ['world', 'creatures'],
+    icon: SVG('<path d="M4 20V9l3-2 3 2v11M10 20v-7h4v7M14 20V9l3-2 3 2v11M3 20h18"/><path d="M4 9V6m3 1V4m3 5V6m4 3V6m3 1V4m3 5V6"/>') },
+  { id: 'arsenal', label: 'Skills and gear', short: 'Gear', tabs: ['skills', 'vehicles', 'items'],
+    icon: SVG('<rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M9 7.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5.5v2M3.5 12.5h17M10.5 12.5v2h3v-2"/>') },
+];
+const bookmarkOf = (tab) => BOOKMARKS.find((m) => m.tabs.includes(tab)) ?? BOOKMARKS[0];
 const groupOf = (def, id) => (VEHICLE_PIECES.has(id) ? 'Vehicle parts' : def.weapon || def.ranged || def.magic ? 'Weapons' : def.tool ? 'Tools' : def.armor ? 'Gear' : def.food || def.water || def.flask ? 'Food and drink'
   : def.plant ? 'Farming' : def.place || def.floor || def.roof || def.fill ? 'Building' : def.vehicle ? 'Vehicles' : 'Materials');
 
@@ -64,6 +75,7 @@ export class Chronicle {
     this.all = all;
     this.portrait = portrait;
     this.tab = 'paths';
+    this.lastTab = {};
     this.chapterSelection = {};
     this.wsFilter = 'all';
     this.wsArc = 'all';
@@ -125,6 +137,8 @@ export class Chronicle {
     const mainStories = this.game.worldStory?.quests.filter(isMainStory) ?? [];
     const wsDone = mainStories.filter(q => this.game.worldStory.completed.has(q.id)).length;
     const wsTotal = mainStories.length;
+    const mark = bookmarkOf(this.tab);
+    this.lastTab[mark.id] = this.tab;
     const tabs = el('nav');
     tabs.setAttribute('aria-label', 'Chronicle chapters');
     for (const [id, label, tally] of [
@@ -137,7 +151,7 @@ export class Chronicle {
       ['creatures', 'Creatures', count(kinds, (k) => this.met(k))],
       ['vehicles', 'Vehicles', count(BUILDABLE, built)],
       ['items', 'Things', count(items, (i) => this.held(i))],
-    ]) {
+    ].filter(([id]) => mark.tabs.includes(id))) {
       const b = el('button', 'tab' + (this.tab === id ? ' on' : ''), label);
       b.setAttribute('aria-pressed', String(this.tab === id));
       b.append(el('small', '', tally));
@@ -164,7 +178,28 @@ export class Chronicle {
     if (['paths', 'worldstory', 'seals', 'world', 'lore'].includes(this.tab)) {
       chapterReader(body, this.chapterSelection[this.tab], key => { this.chapterSelection[this.tab] = key; });
     }
-    card.append(body);
+    // the bookmarks on the book's edge, beside its pages
+    const marks = el('nav', 'chronicle-marks');
+    marks.setAttribute('aria-label', 'Chronicle sections');
+    for (const m of BOOKMARKS) {
+      const b = el('button', 'chronicle-mark' + (m === mark ? ' on' : ''));
+      b.type = 'button';
+      b.innerHTML = m.icon;
+      b.setAttribute('aria-label', m.label);
+      b.setAttribute('aria-pressed', String(m === mark));
+      b.dataset.tip = m.label;
+      b.append(el('span', '', m.short));
+      b.addEventListener('click', () => {
+        if (m === mark) return;
+        this.tab = this.lastTab[m.id] ?? m.tabs[0];
+        this.render();
+        this.root.querySelector('.chronicle-body').scrollTop = 0;
+      });
+      marks.append(b);
+    }
+    const spread = el('div', 'chronicle-spread');
+    spread.append(marks, body);
+    card.append(spread);
     // the foot of the book: Back on the left, how pages are written on the right
     const foot = el('footer', 'chronicle-foot');
     const back = el('button', 'chronicle-back', '← Back');
