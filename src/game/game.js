@@ -4903,7 +4903,8 @@ export class Game {
     const tx = Math.floor(x), tz = Math.floor(z), t = this.gen.tile(tx, tz);
     if (t.lava) return false; // nothing walks into lava
     if (this.gen.litNear(tx, tz)) return false; // nor into the light of a lighthouse or a restored tower
-    if (this.gen.colosseumAt(tx, tz)) return false; // nor into the Sunken Colosseum: its fights are the bouts
+    // nor into the Sunken Colosseum: its fights are the bouts (the dev combat arena opens it, see dev/arena.js)
+    if (!this.colosseumOpen && this.gen.colosseumAt(tx, tz)) return false;
     const st = this.gen.settlementAt(tx, tz);
     if (st?.kind === 'castle' && withinWalls(st, tx, tz)) return false;
     // a built floor keeps them off: on the surface, or on the floor of rock it was laid on
