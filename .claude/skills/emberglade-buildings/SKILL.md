@@ -18,8 +18,14 @@ and, where the caller asks, a jettied upper storey. Phase 1 (the house kit) adde
 on both gable ends (`gable_l`, `gable_r`, `ridge_end` roof shapes, laid by `roofOver(..., trim)`),
 dormers on the street slope of wide two-storey houses, a corbelled `chimney_cap` on every stack,
 `timber_wall_jetty` brackets under jettied timber storeys, and a `wall_lantern` every fourth tile
-of the upper street wall. Still missing: cross gables, wing masses, chimney smoke, the house types
-below, and the interior room sets. The phased plan for all of it is
+of the upper street wall. Phase 2 (`src/world/houses.js`) added the house types: `cottage`
+(cross gable, red windows, brick stack), `towerHouse` (grain silo with a `hoist_beam`),
+`windmill` (stone and timber tower, tight cap, turning `windmill_sails` drawn by
+`render/windmills.js`), `manor` (stone hall, castle roof, square corner turrets and a gate tower),
+`logCottage` (pine), `stuccoHouse` (sand, flat roof terrace), `shop` (striped awnings) and
+`stable` (open front, hay and troughs). `pickHouseType` keeps neighbours apart and `styleFor`
+dresses each biome. Still missing: chimney smoke, the snow roof (Phase 9), the inner-quarter
+houses, and the interior room sets. The phased plan for all of it is
 `docs/superpowers/plans/2026-12-04-world-remake-roadmap.md`.
 
 ## What makes a building read as polished (do all of these)
