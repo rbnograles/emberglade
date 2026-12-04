@@ -8,7 +8,7 @@ import { ITEMS, ARMOR_SLOTS } from '../game/items.js';
 import { isWeaponItem, weaponClassOf, WEAPON_CLASSES } from '../game/weapons.js';
 import { ENHANCEMENTS } from '../game/enhance.js';
 import { SET_LIST } from '../game/sets.js';
-import { ACTIVES, branchOf } from '../game/skilltree.js';
+import { ALL_SKILL_NODES, branchOf } from '../game/skilltree.js';
 import { STATS } from '../game/progress.js';
 import { TIER_NAMES } from '../game/mythics.js';
 import { learnTree, spreadStats, arm } from './fight-bot.js';
@@ -65,14 +65,35 @@ function kindSelect(attrs = {}) {
   return h('select', attrs, ...groups.values());
 }
 
-function weaponSelect(attrs = {}, { auto = false } = {}) {
-  const sel = h('select', attrs);
+function fillWeapons(sel, { auto = false } = {}, { cls = '', q = '' } = {}) {
+  const was = sel.value;
+  sel.replaceChildren();
   if (auto) sel.append(h('option', { value: '' }, 'Metal sword of the level'));
   for (const c of WEAPON_CLASSES) {
-    const list = WEAPONS.filter((w) => w.cls === c.id);
+    if (cls && c.id !== cls) continue;
+    const list = WEAPONS.filter((w) => w.cls === c.id && (!q || w.name.toLowerCase().includes(q) || w.id.includes(q)));
     if (list.length) sel.append(h('optgroup', { label: c.label }, ...list.map((w) => h('option', { value: w.id }, `${w.name} · ${w.dmg}`))));
   }
+  if ([...sel.options].some((o) => o.value === was)) sel.value = was;
+  else if (sel.value !== was) sel.dispatchEvent(new Event('change'));
+}
+
+function weaponSelect(attrs = {}, opts = {}) {
+  const sel = h('select', attrs);
+  fillWeapons(sel, opts);
   return sel;
+}
+
+// A weapon list with a search box and a class filter over it.
+function weaponPicker(attrs = {}, opts = {}) {
+  const sel = weaponSelect(attrs, opts);
+  const q = h('input', { type: 'search', placeholder: 'Search weapons', 'aria-label': 'Search weapons' });
+  const cls = h('select', { 'aria-label': 'Weapon class' }, h('option', { value: '' }, 'All classes'),
+    ...WEAPON_CLASSES.filter((c) => WEAPONS.some((w) => w.cls === c.id)).map((c) => h('option', { value: c.id }, `${c.label} (${WEAPONS.filter((w) => w.cls === c.id).length})`)));
+  const apply = () => fillWeapons(sel, opts, { cls: cls.value, q: q.value.trim().toLowerCase() });
+  q.addEventListener('input', apply);
+  cls.addEventListener('change', apply);
+  return { sel, bar: h('div', { class: 'ar-filter' }, q, cls) };
 }
 
 export function installArena(game, { preload = () => {}, refresh = () => {} } = {}) {
@@ -285,7 +306,7 @@ export function installArena(game, { preload = () => {}, refresh = () => {} } = 
     },
 
     gear() {
-      const weapon = weaponSelect({ size: 9, class: 'ar-list' });
+      const { sel: weapon, bar: weaponFilter } = weaponPicker({ size: 9, class: 'ar-list' });
       const edge = h('select', {}, h('option', { value: '' }, 'No edge'), ...EDGES.map(([id, e]) => h('option', { value: id, title: e.text }, e.name)));
       const set = h('select', {}, ...SET_LIST.map((s) => h('option', { value: s.id }, s.name)));
       const equip = () => {
@@ -306,6 +327,7 @@ export function installArena(game, { preload = () => {}, refresh = () => {} } = 
       };
       return [
         h('p', { class: 'ar-note' }, 'Equips into the selected hotbar slot. Bows get arrows.'),
+        weaponFilter,
         weapon,
         field('Edge', edge),
         h('div', { class: 'ar-buttons' },
@@ -323,32 +345,33 @@ export function installArena(game, { preload = () => {}, refresh = () => {} } = 
       const pr = game.progress;
       const search = h('input', { type: 'search', placeholder: 'Search skills…' });
       const list = h('div', { class: 'ar-skills' });
+      const grant = (n) => {
+        pr.master(n.id);
+        if (n.active && !pr.bar.includes(n.id)) pr.toBar(n.id);
+      };
       const draw = () => {
         const q = search.value.trim().toLowerCase();
-        list.replaceChildren(...ACTIVES.filter((n) => !q || n.name.toLowerCase().includes(q) || branchOf(n)?.name?.toLowerCase().includes(q)).map((n) => {
-          const on = pr.has(n.id), barred = pr.bar.includes(n.id);
+        list.replaceChildren(...ALL_SKILL_NODES.filter((n) => !q || n.name.toLowerCase().includes(q) || branchOf(n)?.name?.toLowerCase().includes(q)).map((n) => {
+          const on = pr.rank(n.id) >= (n.ranks ?? 1), barred = pr.bar.includes(n.id);
+          const label = n.active ? (barred ? 'on bar' : on ? 'to bar' : 'grant') : on ? 'granted' : 'grant';
           return h('div', { class: 'ar-row' },
-            h('span', { class: 'ar-name', title: n.text ?? '' }, n.name, h('small', {}, ` ${branchOf(n)?.name ?? ''}`)),
-            h('button', { type: 'button', class: barred ? 'ar-chip on' : 'ar-chip', onclick: () => {
-              if (!on) {
-                pr.ranks.set(n.id, n.ranks ?? 1);
-                pr._mods = null;
-              }
-              if (!barred) {
-                pr.toBar(n.id);
-                if (!pr.bar.includes(n.id)) game.toast('The skill bar is full: clear it first');
-              }
+            h('span', { class: 'ar-name', title: n.text ?? '' }, n.name, h('small', {}, ` ${branchOf(n)?.name ?? ''}${n.active ? '' : ' · passive'}`)),
+            h('button', { type: 'button', class: barred || (!n.active && on) ? 'ar-chip on' : 'ar-chip', onclick: () => {
+              grant(n);
+              if (n.active && !pr.bar.includes(n.id)) game.toast('The skill bar is full: clear it first');
               changed();
               draw();
-            } }, barred ? 'on bar' : on ? 'to bar' : 'grant'));
+            } }, label));
         }));
       };
       search.addEventListener('input', draw);
       draw();
       return [
-        h('p', { class: 'ar-note' }, 'Grant puts a skill at its top rank, whatever the level, and onto the skill bar.'),
+        h('p', { class: 'ar-note' }, 'Grant puts a skill at its top rank, whatever the level or whatever unlocks it (questline, guild rank, Haki training), and an active onto the skill bar.'),
         search,
-        h('div', { class: 'ar-buttons' }, h('button', { type: 'button', class: 'ar-alt', onclick: () => { game.clearSkillBar(); draw(); } }, 'Clear skill bar')),
+        h('div', { class: 'ar-buttons' },
+          h('button', { type: 'button', onclick: () => { for (const n of ALL_SKILL_NODES) pr.master(n.id); changed(); draw(); game.toast(`Granted all ${ALL_SKILL_NODES.length} skills`); } }, 'Grant every skill'),
+          h('button', { type: 'button', class: 'ar-alt', onclick: () => { game.clearSkillBar(); draw(); } }, 'Clear skill bar')),
         list];
     },
 
@@ -363,7 +386,7 @@ export function installArena(game, { preload = () => {}, refresh = () => {} } = 
       };
       kind.addEventListener('change', loadKind);
       loadKind();
-      const weapon = weaponSelect();
+      const { sel: weapon, bar: weaponFilter } = weaponPicker();
       const wDamage = num(0, { min: 0, step: 'any' }), cleave = num(0, { min: 0, step: 'any' }), stun = num(0, { min: 0, step: 'any' });
       const loadWeapon = () => {
         const d = ITEMS[weapon.value];
@@ -409,7 +432,7 @@ export function installArena(game, { preload = () => {}, refresh = () => {} } = 
         h('div', { class: 'ar-buttons' },
           h('button', { type: 'button', onclick: applyKind }, 'Apply'),
           h('button', { type: 'button', class: 'ar-alt', onclick: () => { undo('kinds', kind.value, ENEMY_KINDS[kind.value]); loadKind(); } }, 'Undo')),
-        h('h4', {}, 'Weapon'), weapon,
+        h('h4', {}, 'Weapon'), weaponFilter, weapon,
         h('div', { class: 'ar-grid3' }, field('Damage', wDamage), field('Cleave', cleave), field('Stun', stun)),
         h('div', { class: 'ar-buttons' },
           h('button', { type: 'button', onclick: applyWeapon }, 'Apply'),

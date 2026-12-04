@@ -109,7 +109,7 @@ describe('long-range magic weapons', () => {
 });
 
 describe('invocation questline skills and Elemental & Space branch', () => {
-  it('defines questline-gated Haki/anime invocations and moved Elemental & Space skills', () => {
+  it('defines questline-gated Will/sovereign invocations and moved Elemental & Space skills', () => {
     expect(INVOCATIONS.map((n) => n.id)).toEqual([
       'observation_haki',
       'armament_haki',
@@ -142,9 +142,9 @@ describe('invocation questline skills and Elemental & Space branch', () => {
     expect(skillElement('gravity_crush')).toBe('space');
   });
 
-  it('gates Invocations behind Path of the Unbound Will questline and unlocks Rank 1 free on claim', () => {
+  it('gates Invocations behind Path of the Kindled Will questline and unlocks Rank 1 free on claim', () => {
     const g = newGame(100);
-    expect(g.progress.blocker('observation_haki')).toMatch(/Unbound Will/);
+    expect(g.progress.blocker('observation_haki')).toMatch(/Kindled Will/);
     expect(g.learnSkill('armament_haki')).toBe(false);
 
     // Meet Kaien, complete his first authored trial, and learn at the teacher rather than claiming in Chronicle.
@@ -202,7 +202,7 @@ describe('invocation questline skills and Elemental & Space branch', () => {
     expect(foe.hp).toBeLessThan(hp1);
 
     g.player.mana = g.maxMana;
-    const meteorFoe = g.spawnEnemy(g.player.x + 12, g.player.z + 6, 'golem');
+    const meteorFoe = g.spawnEnemy(g.player.x + 6, g.player.z + 3, 'golem');
     const hp2 = meteorFoe.hp;
     expect(g.actives.cast('meteor_call', { x: meteorFoe.x, z: meteorFoe.z })).toBe(true);
     run(g, 2.5);
@@ -560,15 +560,22 @@ describe('area skills, and how they are aimed', () => {
 
   it('Meteor Fall lands after its delay and hits a great creature twice as hard', () => {
     const g = newGame(120), p = g.player;
+    g.time = 0.7; // night: a troll burns away in daylight before the channel ends
+    g.hurt = () => {}; // and it would beat the caster down over the long cast and fall
     expect(g.learnSkill('meteor_fall')).toBe(true);
     const troll = g.spawnEnemy(p.x + 12, p.z, 'troll');
     troll.hp = 1e6;
+    const update = g.updateEnemies.bind(g), [tx, tz] = [troll.x, troll.z];
+    g.updateEnemies = (dt) => (update(dt), Object.assign(troll, { x: tx, z: tz })); // held where the meteor is aimed
+    const remove = g.removeEnemy.bind(g);
+    g.removeEnemy = (e) => (e === troll && e.hp > 0 ? undefined : remove(e)); // and kept from wandering off over the long cast
     expect(g.actives.cast('meteor_fall', { x: troll.x, z: troll.z })).toBe(true);
+    run(g, 2.5); // the channel, then the hand cast down
     const zone = g.actives.zones.at(-1);
     expect(zone.great).toBe(2);
     run(g, 0.5);
     expect(troll.hp).toBe(1e6);
-    run(g, 1.5);
+    run(g, 3); // the rest of its fall
     expect(1e6 - troll.hp).toBeGreaterThanOrEqual(zone.power * 2 * 0.999);
     expect(g.actives.zones).toHaveLength(0);
   });
@@ -587,7 +594,7 @@ describe('area skills, and how they are aimed', () => {
     expect(g.actives.zones).toHaveLength(0);
   });
 
-  it('weighs each creature in Conqueror\'s Haki by its level against the caster\'s: fall, freeze, flee, weaken or anger', () => {
+  it('weighs each creature in Conqueror\'s Will by its level against the caster\'s: fall, freeze, flee, weaken or anger', () => {
     // a golem is level 10; at rank 1 the will is the caster's own level
     const aweAt = (level) => {
       const g = newGame(Math.max(20, level)), p = g.player; // enough Spirit for its mana
@@ -642,7 +649,7 @@ describe('area skills, and how they are aimed', () => {
     }
   });
 
-  it('kills the far weaker wild animals with Conqueror\'s Haki, and never simply fells a great creature', () => {
+  it('kills the far weaker wild animals with Conqueror\'s Will, and never simply fells a great creature', () => {
     const g = newGame(40), p = g.player;
     g.progress.setUnlockedInvocations(['conquerors_haki']);
     expect(g.progress.has('conquerors_haki')).toBe(true);
@@ -748,7 +755,7 @@ describe('area skills, and how they are aimed', () => {
     fp.dispose();
   });
 
-  it('keeps Armament Haki within the damage-taken limit it can reach', () => {
+  it('keeps Armament Will within the damage-taken limit it can reach', () => {
     for (const node of INVOCATIONS) {
       for (const [key, v] of Object.entries(node.active.buff ?? {})) {
         if (key in MOD_LIMITS) expect(Math.max(...[v].flat()), `${node.id}.${key}`).toBeLessThanOrEqual(MOD_LIMITS[key]);

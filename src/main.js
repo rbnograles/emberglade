@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { installControllers } from './ui/controllers.js';
 import { onPress, DOUBLE_TAP_MS } from './ui/touch-look.js';
 import { ChestGlow } from './render/chestglow.js';
+import { Windmills } from './render/windmills.js';
 import { SkillAim, skillShape } from './render/skillaim.js';
 import { seesTreasure } from './game/classes.js';
 import { NODE, branchOf } from './game/skilltree.js';
@@ -18,7 +19,7 @@ import { confirmRelocation } from './ui/relocation.js';
 import { confirmNewWorld } from './ui/new-world.js';
 import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
 import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/game.js';
-import { SLOTS, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
+import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
 import { normalizeLook } from './game/looks.js';
 import { sfx, unlockAudio, setNight, setRain, setMusicMood } from './audio.js';
@@ -105,7 +106,13 @@ import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
 const RANK_SET_OF = Object.fromEntries([...RANK_SETS, ...EX_SUITS, ...TIER_SETS, ...QUEST_SETS].map((s) => [s.id, s])); // a set id -> its rank, creature-tier, or quest set, for the wings' colour
 
 const $ = (id) => document.getElementById(id);
-let save = loadSave();
+const slotNow = readSlot();
+let save = slotNow.status === 'ok' ? slotNow.save : null;
+// A world saved by a newer build is not opened here (it would crash or be misread), and nothing here
+// writes over it: save.js and syncWorld refuse to. The title screen says why.
+if (slotNow.status === 'newer') {
+  console.warn(`World ${currentSlot()} was saved by a newer build of the game (save version ${slotNow.version}), so it was left untouched.`);
+}
 // a world from before the regions: its hero travels to a new world (once; it is saved as one straight away)
 if (needsNewWorld(save)) {
   await confirmNewWorld();
@@ -310,6 +317,8 @@ let descentLift = 0; // the lens shift in use, eased in and out
 const CAM_DIR = new THREE.Vector3();
 const CINE_PIVOT = new THREE.Vector3(); // what a skill's camera move turns about (see skillCam)
 const CINE_DIR = new THREE.Vector3(); // and the way out from it to the camera
+const CINE_TRACK = new THREE.Vector3(); // the last place a falling meteor was seen, for a move's track
+let cineTracking = false;
 // The *Goal values are what the player asked for; the camera eases toward them every frame.
 let camDist = 22, camYaw = 0, camPitch = DEFAULT_PITCH;
 let distGoal = camDist, yawGoal = camYaw, pitchGoal = camPitch;
@@ -558,6 +567,7 @@ scene.add(torch);
 // treasure chests nearby wear a sheen; for an eye for treasure (a Hunter or Forager, or any rank in
 // the Hunter branch) it glows in the chest's tier colour from much further
 const chestGlow = new ChestGlow(scene, models);
+const windmills = new Windmills(scene, models);
 const keenEye = () => seesTreasure(game.character) || [...game.progress.ranks.keys()].some((id) => NODE[id]?.branch === 'hunter');
 
 const panels = new Panels(game);
@@ -680,13 +690,14 @@ game.on((type, data) => {
     feel.feedback('large', { stop: (data.air && !data.aloft) || (data.hits ?? 1) > 0 });
   }
   // sounds
-  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw' }[data.kind] ?? 'craft');
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw' }[data.kind] ?? 'craft');
   else if (type === 'bladeart') {
     // the stance or charge draws, the dash (or, from the air, the crescent loosed) whooshes, the landing booms;
     // on the ground the crescent leaves silently, a breath after the dash's own whoosh
     const sound = data.phase === 'land' ? 'boom' : data.phase === 'dash' || (data.phase === 'cut' && data.air) ? 'shoot' : data.phase === 'cut' ? null : 'draw';
     if (sound) sfx(sound);
   }
+  else if (type === 'meteorcast') { if (data.phase === 'release' || data.phase === 'fall' || data.phase === 'shower') sfx(data.phase === 'fall' ? 'shoot' : 'boom'); }
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
   else if (type === 'hit') {
@@ -2845,8 +2856,8 @@ function step(dt, realDt = dt) {
   }
   dx += controllers.state.x;
   dz += controllers.state.y;
-  // a sword art under way holds the body to its stance, dash or charge
-  if (game.actives?.blade) dx = dz = 0;
+  // a sword art under way holds the body to its stance, dash or charge, and a meteor cast to its circle
+  if (game.actives?.blade || game.actives?.meteor) dx = dz = 0;
   const moving = dx !== 0 || dz !== 0;
   const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring;
   const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
@@ -2868,6 +2879,9 @@ function step(dt, realDt = dt) {
   playerModel.descending = game.soarDropping || game.actives?.descent?.phase === 'plunge' || (!game.soaring && !swimming && !riding && p.vy < -3 && !game.gliding);
   playerModel.bladeArt = game.actives?.blade ? { phase: game.actives.blade.phase, t: game.actives.blade.t, air: game.actives.blade.air, time: game.actives.blade.time } : null;
   if (game.actives?.blade) playerModel.facing = Math.atan2(game.actives.blade.ux, game.actives.blade.uz);
+  const meteorCast = game.actives?.meteor;
+  playerModel.meteorCast = meteorCast ? { phase: meteorCast.phase, t: meteorCast.t, time: meteorCast.time, star: !!meteorCast.star } : null;
+  if (meteorCast) playerModel.facing = Math.atan2(meteorCast.ux, meteorCast.uz);
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
     ? game.vehicleSpeed(riding)
@@ -3263,7 +3277,11 @@ function step(dt, realDt = dt) {
       if (f) CINE_PIVOT.set(lookAt.x + (at.x - lookAt.x) * f, lookAt.y + (at.y + 1 - lookAt.y) * f, lookAt.z + (at.z - lookAt.z) * f);
       const ox = camera.position.x - lookAt.x, oy = camera.position.y - lookAt.y, oz = camera.position.z - lookAt.z;
       const r = Math.hypot(ox, oy, oz) || 1, dist = r * (1 + (cine.dist - 1) * cineK);
-      const yaw = Math.atan2(ox, oz) + cine.yaw * cineK, pitch = Math.min(1.45, Math.max(-0.35, Math.atan2(oy, Math.hypot(ox, oz)) + cine.pitch * cineK));
+      let yaw = Math.atan2(ox, oz) + cine.yaw * cineK;
+      // front: round to the hero's face (the camera stands on the side they face)
+      if (cine.front) yaw += Math.atan2(Math.sin(playerModel.facing - yaw), Math.cos(playerModel.facing - yaw)) * cine.front * cineK;
+      CINE_PIVOT.y += cine.lift * cineK;
+      const pitch = Math.min(1.45, Math.max(-0.35, Math.atan2(oy, Math.hypot(ox, oz)) + cine.pitch * cineK));
       CINE_DIR.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       // swung toward a cliff or a wall, it slides along the rock as the follow camera does; from a point
       // with no room at all (the view drawn toward a skill landing behind a hill) it keeps its line
@@ -3272,6 +3290,18 @@ function step(dt, realDt = dt) {
       else camera.position.copy(CINE_PIVOT).addScaledVector(CINE_DIR, dist);
       camera.position.y = Math.max(camera.position.y, game.topAt(camera.position.x, camera.position.z) + 0.9);
       lookAt.copy(CINE_PIVOT);
+      // look: the gaze tips up from where the camera stands, toward something in the sky
+      if (cine.look) {
+        const lx = lookAt.x - camera.position.x, ly = lookAt.y - camera.position.y, lz = lookAt.z - camera.position.z;
+        const flat = Math.hypot(lx, lz) || 1e-3, reach = Math.hypot(flat, ly), up = Math.min(1.35, Math.atan2(ly, flat) + cine.look * cineK);
+        lookAt.set(camera.position.x + (lx / flat) * Math.cos(up) * reach, camera.position.y + Math.sin(up) * reach, camera.position.z + (lz / flat) * Math.cos(up) * reach);
+      }
+      // track: the gaze follows a falling meteor down; once it has landed it stays on where it was last seen,
+      // so easing off the track never jumps
+      if (cine.track > 0) {
+        if (skillFx.meteorHead) CINE_TRACK.copy(skillFx.meteorHead), cineTracking = true;
+        if (cineTracking) lookAt.lerp(CINE_TRACK, Math.min(1, cine.track * cineK));
+      } else cineTracking = false;
     }
   }
   // (the shake is a turn of the aimed camera while the frame is drawn: see frame() and render/feel.js)
@@ -3358,7 +3388,7 @@ function step(dt, realDt = dt) {
       clicked = false;
     }
   }
-  const descentBusy = !!game.actives?.descent || !!game.actives?.blade;
+  const descentBusy = !!game.actives?.descent || !!game.actives?.blade || !!game.actives?.meteor;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
   const ranged = !descentBusy && rangedOf(game.held);
@@ -3523,6 +3553,7 @@ function step(dt, realDt = dt) {
   hakiRadiusUi.update();
   updateSkillGuide();
   chestGlow.update(dt, clock, () => chunks.chests(), p.x, p.z, keenEye());
+  windmills.update(dt, clock, () => chunks.sails(), p.x, p.z);
   // Avatar: the character stands taller while it lasts
   const grow = game.mod('grow') ? 1.3 : 1;
   if (grow !== 1 || playerModel.grown) {

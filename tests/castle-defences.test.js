@@ -145,8 +145,8 @@ describe('archers on the walls', () => {
     expect(new Set(people.map((v) => v.name)).size).toBe(people.length);
     for (const v of archers) {
       expect(v).toMatchObject({ guard: true, role: 'guard' });
-      expect([6, 7]).toContain(v.level);
-      expect(g.world.getFloor(Math.floor(v.x), Math.floor(v.z), v.level)).toBe('stone_floor');
+      expect([6, 9]).toContain(v.level);
+      expect(g.world.getFloor(Math.floor(v.x), Math.floor(v.z), v.level)).toMatch(/^(stone_floor|paving)$/);
     }
   });
 
@@ -177,7 +177,7 @@ describe('archers on the walls', () => {
     expect(archers.some((v) => Math.hypot(v.x - v.post.x, v.z - v.post.z) > 0.5)).toBe(true);
     for (const v of archers) {
       expect(Math.hypot(v.x - v.post.x, v.z - v.post.z)).toBeLessThanOrEqual(v.post.reach + 1e-6);
-      expect(g.world.getFloor(Math.floor(v.x), Math.floor(v.z), v.level)).toBe('stone_floor');
+      expect(g.world.getFloor(Math.floor(v.x), Math.floor(v.z), v.level)).toMatch(/^(stone_floor|paving)$/);
     }
   });
 

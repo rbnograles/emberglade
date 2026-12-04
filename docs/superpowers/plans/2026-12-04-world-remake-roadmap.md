@@ -468,7 +468,11 @@ describe('house kit: wall lanterns', () => {
 
 ---
 
-## Phase 2: unique house designs (outline; write its own plan first)
+## Phase 2: unique house designs (done 2026-12-04)
+
+**Shipped:** all eight types in `src/world/houses.js`, region palettes through `styleFor`, the neighbour rule, one manor and at most one windmill per village, turning sails (`src/render/windmills.js`, a pool of 6 within 220 tiles), and `tests/house-types.test.js`. The save policy is the layout version: `SETTLEMENT_LAYOUT_VERSION = 2`, and an older save forgets its overlays on tiles a remade house now covers (`WorldState.forget`, `villageRebuiltAt`).
+
+**Deviations:** the stucco house reaches its roof terrace by an inside stair, not an outside one; the `snow` roof material moves to Phase 9; the windmill's wing is a one-storey `timberHouse` beside the tower rather than across it; inner-quarter houses are unchanged.
 
 **Goal:** a catalogue of house types, each recognisable at a glance, picked per plot so no two neighbours match.
 

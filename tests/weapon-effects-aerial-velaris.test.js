@@ -133,7 +133,7 @@ describe('Crafting -> Weapons separation into weapon classes', () => {
     expect(weaponClassOf('meteor_rod', ITEMS.meteor_rod)).toBe('rod');
     expect(weaponClassOf('glacier_wand', ITEMS.glacier_wand)).toBe('rod');
     expect(weaponClassOf('frost_scepter', ITEMS.frost_scepter)).toBe('rod');
-    expect(weaponClassOf('cinder_grimoire', ITEMS.cinder_grimoire)).toBe('rod');
+    expect(weaponClassOf('cinder_grimoire', ITEMS.cinder_grimoire)).toBe('grimoire');
     expect(weaponClassOf('blackhole_staff', ITEMS.blackhole_staff)).toBe('staff');
     expect(weaponClassOf('astral_weaver_staff', ITEMS.astral_weaver_staff)).toBe('staff');
     expect(weaponClassOf('iron_warhammer', ITEMS.iron_warhammer)).toBe('hammer');

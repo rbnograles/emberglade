@@ -85,7 +85,7 @@ export class Progress {
     this.arts = !!arts || this.guildRank === 'EX' || this.dev; // EX arts are held at rank EX or exposed in dev mode
     // Questline-unlocked Relic Arts (synced by Questlines, also accepted from saved state)
     this.questArts = new Set(Array.isArray(saved.questArts) ? saved.questArts.filter((id) => NODE[id]?.questArt) : []);
-    // Questline-unlocked Haki & Anime Invocations (preserves any Invocation already learned in legacy saves)
+    // Questline-unlocked Will & Anime Invocations (preserves any Invocation already learned in legacy saves)
     this.unlockedInvocations = new Set(Array.isArray(saved.unlockedInvocations) ? saved.unlockedInvocations.filter((id) => NODE[id]?.invocationQuest) : []);
     for (const id of this.ranks.keys()) if (NODE[id]?.invocationQuest) this.unlockedInvocations.add(id);
     this.hakiMastery = Math.max(0, Math.min(NODE.conquerors_haki.ranks, Math.floor(saved.hakiMastery ?? this.ranks.get('conquerors_haki') ?? 0)));
@@ -132,11 +132,11 @@ export class Progress {
   }
 
   /**
-   * Synchronizes questline-unlocked Invocations (Haki & sovereign anime arts) and grants Rank 1 free.
+   * Synchronizes questline-unlocked Invocations (Will & sovereign anime arts) and grants Rank 1 free.
    *
    * How: Replaces `this.unlockedInvocations` with valid `NODE[id]?.invocationQuest` entries, ensures
    * each unlocked Invocation holds at least Rank 1 in `this.ranks`, and invalidates cached `_mods`.
-   * Why: Makes Haki and sovereign anime Invocations earned directly through the Path of the Unbound Will
+   * Why: Makes Will and sovereign anime Invocations earned directly through the Path of the Kindled Will
    * questline while still allowing players to spend skill points to rank them further.
    * Benefits:
    * - Unlocked Invocations become immediately castable at Rank 1 without charging extra skill points.
@@ -155,7 +155,7 @@ export class Progress {
     this._mods = null;
   }
 
-  /** Raises Conqueror's Haki to the highest quest-earned mastery stage without charging points. */
+  /** Raises Conqueror's Will to the highest quest-earned mastery stage without charging points. */
   setHakiMastery(rank) {
     const node = NODE.conquerors_haki;
     const next = Math.max(0, Math.min(node?.ranks ?? 0, Math.floor(rank ?? 0)));
@@ -253,10 +253,10 @@ export class Progress {
       return this.hasGuildRank(need) ? 'Granted' : `Granted at guild rank ${need}`;
     }
     if (node.invocationQuest && !this.unlockedInvocations.has(id) && !this.dev) {
-      return `Unlock via ${node.questPath ?? 'Path of the Unbound Will'}`;
+      return `Unlock via ${node.questPath ?? 'Path of the Kindled Will'}`;
     }
     if (id === 'conquerors_haki' && !this.dev && this.rank(id) < node.ranks) {
-      return `Train with Master Kaien to unlock Haki Stage ${this.rank(id) + 1}`;
+      return `Train with Master Kaien to unlock Will Stage ${this.rank(id) + 1}`;
     }
     if (this.rank(id) >= node.ranks) return 'Mastered';
     const grandfathered = node.invocationQuest && this.unlockedInvocations.has(id) && this.rank(id) > 0;
@@ -264,6 +264,22 @@ export class Progress {
     if (!this.opened(id)) return 'Learn a skill in the tier below';
     if (this.skillPoints < node.cost) return `Needs ${node.cost} point${node.cost === 1 ? '' : 's'}`;
     return '';
+  }
+
+  // Dev arena: a skill at its top rank whatever unlocks it (tree, questline, guild rank, Haki training).
+  master(id) {
+    const node = NODE[id];
+    if (!node) return false;
+    if (node.questArt) this.questArts.add(id);
+    else if (node.granted) {
+      if (!this.hasGuildRank(node.grantedRank ?? 'EX')) this.grant('EX');
+    } else {
+      this.ranks.set(id, node.ranks ?? 1);
+      if (node.invocationQuest) this.unlockedInvocations.add(id);
+      if (id === 'conquerors_haki') this.hakiMastery = node.ranks;
+    }
+    this._mods = null;
+    return true;
   }
 
   canLearn(id) { return !this.blocker(id); }

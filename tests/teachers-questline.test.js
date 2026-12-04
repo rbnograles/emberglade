@@ -21,7 +21,7 @@ function winFirstTrial(game) {
 }
 
 describe('teacher questlines', () => {
-  it('hides Unbound Will until both Kaien has been met and level 100 is reached', () => {
+  it('hides Kindled Will until both Kaien has been met and level 100 is reached', () => {
     const game = gameAt(99);
     expect(game.questlines.isUnlocked('invocations')).toBe(false);
     meetKaien(game);
@@ -93,7 +93,7 @@ describe('teacher questlines', () => {
     expect(game.trials.active('invocations')).toBeNull();
   });
 
-  it('extends a completed six-step legacy path into Haki mastery stage seven', () => {
+  it('extends a completed six-step legacy path into Will mastery stage seven', () => {
     const original = gameAt(80);
     const save = original.serialize();
     save.questlines.stage.invocations = 6;

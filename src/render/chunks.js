@@ -25,12 +25,17 @@ export const turnOf = (obj) => (obj.rotation === undefined ? 0 : (OBJECTS[obj.t]
 export { CHUNK };
 // Built pieces that press flat against their neighbours, so the faces between them can be left out
 // (see mergeModels), and those that fill the whole tile under them, hiding the top of what they stand on.
-const FILLS_TILE = new Set(['wood_wall', 'stone_wall', 'brick_wall', 'timber_wall', 'timber_wall_jetty', 'chimney_cap', 'coral_wall', 'battlement']);
+const FILLS_TILE = new Set(['wood_wall', 'stone_wall', 'brick_wall', 'timber_wall', 'timber_wall_jetty', 'timber_wall_brace', 'log_wall', 'stucco_wall', 'fieldstone_wall', 'chimney_cap', 'coral_wall', 'battlement']);
 const flush = (t) => !!OBJECTS[t]?.block;
 // How far up the side of its tile a piece hides the face of the next one: a wall the whole storey,
 // a parapet its base, a floor its own thickness.
 const coverOf = (obj) => (!obj || !FILLS_TILE.has(obj.t) ? 0 : obj.t === 'battlement' ? 0.56 : STOREY);
 const FLOOR_COVER = 0.07;
+// the lantern on a hoist beam hangs most of a tile out from its wall, the way the piece faces
+const hoistLight = (obj, px, pz) => {
+  const [dx, dz] = [[1, 0], [0, 1], [-1, 0], [0, -1]][obj.rotation ?? 1];
+  return { x: px + dx * 0.75, z: pz + dz * 0.75 };
+};
 // How living things move in the wind: sway is how freely, stem the height (above its foot) that stays put.
 const WIND_IN = { tree: { sway: 1, stem: 1.2 }, tallgrass: { sway: 1.8, stem: 0.08 }, flower: { sway: 1.5, stem: 0.08 }, bush: { sway: 0.45, stem: 0.25 }, bush_bare: { sway: 0.45, stem: 0.25 }, kelp: { sway: 1.6, stem: 0.1 } };
 const RADIUS = 3;
@@ -395,10 +400,11 @@ export class Chunks {
     // the panes of every window, drawn apart so they can glow at night: [ground, storey 1, ...]
     const panes = upper.map(() => []);
     const pane = (obj, x, y, z, level) => {
-      if (obj.t === 'window' && M.has('window_glass')) panes[level ?? 0].push({ m: M.get('window_glass'), x, y, z, rot: turnOf(obj) });
+      if ((obj.t === 'window' || obj.t === 'window_red') && M.has('window_glass')) panes[level ?? 0].push({ m: M.get('window_glass'), x, y, z, rot: turnOf(obj) });
     };
     c.fires = [];
     c.chests = [];
+    c.sails = []; // windmill sails, drawn turning by render/windmills.js
     const M = this.models;
     // What stands on a storey of a tile, and how far it covers the sides of the tiles beside it.
     const objAt = (x, z, level) => (level ? this.world.cell(x, z, level)?.obj : this.world.get(x, z));
@@ -428,6 +434,7 @@ export class Chunks {
     // One built piece on an upper storey. Doors and stairs are turned the way they were placed.
     const piece = (obj, x, z, y, out, level = null) => {
       const px = x + 0.5, pz = z + 0.5;
+      if (obj.t === 'windmill_sails') return void c.sails.push({ x: px, y, z: pz, rotation: obj.rotation ?? 1 });
       if (level !== null && flush(obj.t) && M.has(obj.t)) {
         out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: turnOf(obj), sides: sidesOf(x, z, level), coverTop: lidded(x, z, level) });
         pane(obj, px, y, pz, level);
@@ -444,6 +451,7 @@ export class Chunks {
         if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
         if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
         if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true });
+        if (obj.t === 'hoist_beam') c.fires.push({ ...hoistLight(obj, px, pz), y: y + 1.2, lantern: true });
       }
     };
     // What the world grew: a stable random turn, size and (if small) nudge. Glowcaps give light.
@@ -542,6 +550,8 @@ export class Chunks {
           // a seal of the Twelve, by its look; it glows while its seal is there to be taken
           add(sealModel(obj));
           if ((obj.look ?? 'lit') !== 'dark') c.fires.push({ x: px, y: y + 1.2, z: pz, lantern: obj.look !== 'open' });
+        } else if (obj.t === 'windmill_sails') {
+          c.sails.push({ x: px, y, z: pz, rotation: obj.rotation ?? 1 });
         } else if (obj.placed && obj.t !== 'flower') {
           const built = flush(obj.t) && !tile.water ? { sides: sidesOf(x, z, 0), coverTop: lidded(x, z, 0) } : {};
           add(obj.t, { rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj), ...built });
@@ -549,6 +559,7 @@ export class Chunks {
           if (obj.t === 'campfire') c.fires.push({ x: px, y, z: pz });
           if (obj.t === 'lantern' || obj.t === 'lamp') c.fires.push({ x: px, y, z: pz, lantern: true });
           if (obj.t === 'wall_lantern') c.fires.push({ x: px, y: y + 0.8, z: pz, lantern: true });
+          if (obj.t === 'hoist_beam') c.fires.push({ ...hoistLight(obj, px, pz), y: y + 1.2, lantern: true });
         } else natural(obj, x, z, y);
       }
     }
@@ -613,6 +624,13 @@ export class Chunks {
   fires() {
     const out = [];
     for (const c of this.map.values()) out.push(...c.fires);
+    return out;
+  }
+
+  // Windmill sails in the chunks built, as { x, y, z, rotation }.
+  sails() {
+    const out = [];
+    for (const c of this.map.values()) if (c.sails) out.push(...c.sails);
     return out;
   }
 

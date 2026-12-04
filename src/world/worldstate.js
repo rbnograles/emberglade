@@ -91,6 +91,23 @@ export class WorldState {
   }
 
   // Has the player changed anything on this tile: built, floored, roofed, dug or laid on it?
+  // Lets go of every change the player made on the tiles `where` picks: the ground storey, its floor
+  // and roof, and every storey above. Used when the generator now builds something else there.
+  forget(where) {
+    let n = 0;
+    for (const map of [this.over, this.floors, this.roofs, this.upper]) {
+      for (const key of [...map.keys()]) {
+        const [x, z, l] = key.split(',');
+        if (l !== undefined && isSeat(SEAT.test(l) ? l : Number(l))) continue; // what is built in rock stays
+        if (where(Number(x), Number(z))) {
+          map.delete(key);
+          n++;
+        }
+      }
+    }
+    return n;
+  }
+
   touched(x, z) {
     const k = x + ',' + z;
     if (this.over.has(k) || this.floors.has(k) || this.roofs.has(k) || this.seats.has(k) || this.gen.ground?.has(k)) return true;

@@ -631,8 +631,8 @@ export class Mercenaries {
 
   /**
    * Computes the player's own Mercenary Ladder Tier (`9` starting rank down to `1` Apex Legend),
-   * climbing whenever the player defeats higher-ranked Mercenaries or Guild Enforcers (just like
-   * Kassandra climbing from Tier 9 -> Tier 1 in Assassin's Creed Odyssey).
+   * climbing whenever the player defeats higher-ranked Mercenaries or Guild Enforcers (a sellsword
+   * climbing from Tier 9 -> Tier 1).
    *
    * How: Finds the strongest (lowest-numbered) tier among defeated hunters and steps the player up
    * into that tier (or accelerates with total unique defeats `Math.max(1, 9 - Math.floor(unique / 8))`).
@@ -909,11 +909,12 @@ export class Mercenaries {
     const g = this.game, p = g.player;
     const tpl = template ?? this.roster[0];
     const arch = ARCHETYPES[tpl.archetype] ?? ARCHETYPES.vanguard;
-    const m = mightAt(Math.max(1, level)); // { hp, hit }: it was once read as one number, and every site fighter came out NaN
-    const maxHp = Math.max(18, Math.round(16 * m.hp * arch.hpMul * hpScale));
-    const hit = Math.max(1.5, +(1.8 * Math.pow(m.hit, 0.72) * arch.hitMul * hitScale).toFixed(2));
+    // a roster fighter's stats at this level (mightAt gives { hp, hit }, not a number), scaled for the site
+    const base = scaleStatsForLevel(tpl, Math.max(1, level));
+    const maxHp = Math.max(18, Math.round(base.maxHp * hpScale));
+    const hit = Math.max(1.5, +(base.hit * hitScale).toFixed(2));
     const coins = Math.max(15, Math.round((20 + level * 1.4) * (isRaider ? 0.55 : 1.4)));
-    const xp = Math.max(30, Math.round(32 * m.hp * (isRaider ? 0.5 : 1.25)));
+    const xp = Math.max(30, Math.round(base.xp * (isRaider ? 0.5 : 1.25)));
     const fighterId = id ?? `${siteKey}:${tpl.id}`;
     const fighter = {
       ...tpl,
@@ -1339,6 +1340,14 @@ export class Mercenaries {
     if (idx < 0) return false;
     const stunMul = STRENGTHS[h.strength]?.stunMul ?? 1;
     h.hp -= amount;
+    if (h.yields && h.hp <= 0) {
+      // Oswin Lastlight (finale.js) never falls: at his last blow he yields and leaves the stair
+      h.hp = 1;
+      this.active.splice(idx, 1);
+      g.finale?.wardenYields(h);
+      g.emit('hunter', { state: 'departed', hunter: h });
+      return true;
+    }
     h.struck = (h.struck ?? 0) + 1;
     h.stun = Math.max(h.stun ?? 0, 0.22 * stunMul);
     const nx = h.x + kx * 0.35, nz = h.z + kz * 0.35;

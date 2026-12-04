@@ -247,7 +247,7 @@ describe('promotion', () => {
 });
 
 describe('rank EX', () => {
-  it('is reached from SSS by a trial against the Absolute tier, and has nothing above it', () => {
+  it('is reached from SSS by a trial against the Last Warden, and has nothing above it', () => {
     const g = newGame(1000);
     g.guild.rank = 'SSS';
     g.guild.merit = RANK.EX.merit - 1;
@@ -260,8 +260,9 @@ describe('rank EX', () => {
     expect(g.guild.trialBlocker()).toBe('');
     const t = g.guild.startTrial(castle(g));
     expect(t.rank).toBe('EX');
-    expect(t.tier ?? t.least).toBe('absolute');
-    kill(g, t.type === 'hunt' ? t.kind : 'titan');
+    expect(t.type).toBe('warden'); // beat Oswin Lastlight at the caldera stair (game/finale.js)
+    expect(g.quests.ready(t)).toBe(false);
+    g.finale.wardenYields(null);
     expect(g.quests.ready(t)).toBe(true);
     g.armor.slots[ARMOR_SLOTS.indexOf('back')] = { id: 'infinite_bag', n: 1 }; // the fee is more than any other bag holds
     g.updateCapacity();

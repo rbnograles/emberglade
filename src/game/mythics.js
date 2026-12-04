@@ -165,7 +165,7 @@ export function mightAt(level) {
 export const MYTHIC_HEALTH = 10, MYTHIC_SIZE = 3;
 
 // The great creatures fight as bosses (see bossfight.js), and below level 550 their health is raised
-// to keep them one. A character's blow climbs fast early on (Strength, a better blade, Armament Haki
+// to keep them one. A character's blow climbs fast early on (Strength, a better blade, Armament Will
 // from level 1) while mightAt climbs slowly, so a Legendary at the character's own level went down in
 // three to ten blows; with this it takes about thirty. [level, times], eased between, and none at all
 // from level 550, where the late-game fights were already balanced.
@@ -206,7 +206,11 @@ export const TIER_MIGHT = { common: { hp: 1, hit: 1 }, uncommon: { hp: 1, hit: 1
 // kind -> { level, hp, hit }: the country creatures, the denizens and the Behemoth, and the Titan,
 // which is tougher than its tier: it closes right in now that nothing pins a giant in place, so a
 // level-1000 character's actives all land, and its fight is meant to be a long one (about 70 s).
-const KIND_MIGHT = { titan: { level: 1000, hp: 5000, hit: 250 } };
+// The true Titan (unmade) is the last fight in the game, and the hardest: measured 2026-12-04 with an EX
+// level-1000 character (dev/fight-bot.js build, the Transcendent set and the EX arts, as the player is
+// after beating Oswin) that dodges its telegraphs, about four to five minutes, ending near a quarter of
+// their health; one who dodges poorly can die, and none wins without actives.
+const KIND_MIGHT = { titan: { level: 1000, hp: 5000, hit: 250 }, unmade: { level: 1000, hp: 168000, hit: 3720 } };
 const setLevel = (kind, level) => { KIND_MIGHT[kind] = { level, ...at(level) }; };
 setLevel('behemoth', 980);
 export const mightOf = (kind, tier) => KIND_MIGHT[kind] ?? TIER_MIGHT[tier] ?? TIER_MIGHT.common;
@@ -331,7 +335,7 @@ for (const [id, , biome] of ROWS) (MYTHICS_OF[biome] ??= []).push(id);
  */
 function enrichEssenceDrops(table, specs) {
   const SEA = new Set(['snapper', 'megalodon', 'kraken', 'leviathan', 'anglerking']);
-  const FIRE = new Set(['dragon', 'firedragon', 'phoenix', 'ifrit', 'cerberus', 'cinderwyrm', 'chimera', 'archon']);
+  const FIRE = new Set(['dragon', 'firedragon', 'phoenix', 'ifrit', 'cerberus', 'cinderwyrm', 'chimera', 'archon', 'unmade']); // the true Titan: its burning heart
   const FROST = new Set(['yeti', 'jotun', 'icedrake', 'mammoth', 'amarok', 'icewraith', 'hailstag', 'rimewyrm', 'whitedragon']);
   const WIND = new Set(['stormcrow', 'griffin', 'roc', 'peryton', 'thunderbird', 'wyvern', 'dunevulture', 'stormmare', 'stormgiant', 'bluedragon', 'browndragon', 'greendragon']);
   const SILK = new Set(['moonmoth', 'webmother', 'banshee', 'kitsune', 'bloomwyrm', 'strawwight', 'hookbeak']);
@@ -371,16 +375,24 @@ const WANDER_ROWS = [
     'Three heads, and every one of them spits', 'Cut at one head and the other two are already looking at you. Fire is the old answer.'],
   ['behemoth', 'Behemoth', 'abomination', 1.9, 5.5, 5.5, 'venom', 'heavy', 0x5a4a6a, '', [['hide', 5, 8], ['brute_tusk', 3, 4], ['iron_bar', 3, 5], ['coin', 50, 70]],
     'A hill that walks, with tusks', 'The ground gives warning before it does: a slow tremor, then the trees begin to lean.'],
-  ['titan', 'The Unmade Titan', 'absolute', 1.6, 7, 8, 'keen', 'ember', 0x2a2630, '', [['golem_core', 2, 3], ['crystal', 6, 9], ['emberglass', 4, 6], ['rimeglass', 4, 6], ['coin', 120, 160]],
-    'Nothing else in the world is its equal', 'Older than the hearths and the keepers both. It was never finished, and it has not forgiven that.'],
+  // The Sundered (lore Q1): not the Titan, which sleeps on its throne (unmade, below), but a piece of it
+  // that slipped out as the seals failed. Kept as id 'titan' for saves, titles and hunts.
+  ['titan', 'The Sundered', 'absolute', 1.6, 7, 8, 'keen', 'ember', 0x2a2630, '', [['golem_core', 2, 3], ['crystal', 6, 9], ['emberglass', 4, 6], ['rimeglass', 4, 6], ['coin', 120, 160]],
+    'A piece of the Titan, walking', 'It slipped out of the sleeping Titan as the seals began to fail. It was never finished, and it has not forgiven that.'],
+  // The true Titan (docs/world-lore.md, the Caldera of the Unmade): it never roams. It sits on its throne in
+  // the caldera and rises only for the finale (game/finale.js), so it is left out of WANDERER_OF below.
+  ['unmade', 'The Unmade Titan', 'absolute', 1.4, 8, 8, 'keen', 'ember', 0x221d28, '', [['golem_core', 3, 4], ['crystal', 8, 12], ['emberglass', 6, 8], ['rimeglass', 6, 8], ['coin', 200, 260]],
+    'Twelve parts of it, and every one awake', 'It has sat on its throne since before the hearths were lit, and the seals no longer hold it there.'],
 ];
+// kinds of WANDER_ROWS that never wander, nor stand for their tier: they come only where the story puts them
+const STORY_ONLY = new Set(['unmade']);
 export const WANDERERS = Object.fromEntries(WANDER_ROWS.map(([id, , tier, speed, damage, size, weak, resist, tint, flags]) => [id, {
-  hp: Math.round(WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp * (isGreat(tier) ? greatToughness(levelOf(id, tier)) : 1)), might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}),
+  hp: Math.round(WANDERER_HEALTH * tierHealth(tier) * mightOf(id, tier).hp * (isGreat(tier) ? greatToughness(levelOf(id, tier)) : 1)), might: mightOf(id, tier).hit, speed, damage, size, tint, weak, resist, wanderer: true, tier, ...(flags.includes('ranged') ? { ranged: true } : {}), ...(STORY_ONLY.has(id) ? { story: true } : {}),
 }]));
 export const WANDERER_LOOT = Object.fromEntries(WANDER_ROWS.map((r) => [r[0], r[10]]));
 enrichEssenceDrops(WANDERER_LOOT, WANDERERS);
 // tier -> the wanderer of that tier
-export const WANDERER_OF = Object.fromEntries(WANDER_ROWS.map((r) => [r[2], r[0]]));
+export const WANDERER_OF = Object.fromEntries(WANDER_ROWS.filter((r) => !STORY_ONLY.has(r[0])).map((r) => [r[2], r[0]]));
 // how often each of the lesser wanderers is the one that turns up, against the others. The greater
 // three keep territories and never come by chance.
 export const WANDER_ODDS = { common: 42, rare: 26, unique: 15 };
@@ -503,11 +515,11 @@ export const LORE = {
   brute: { name: 'Brute', where: 'Anywhere, at night from day 4', strong: 'Tough, with a heavy blow', text: 'A hunched red beast with tusks. Slow enough to outwalk, if you see it in time.' },
   spitter: { name: 'Spitter', where: 'Anywhere, at night from day 3', strong: 'Spits from six tiles away', text: 'A walking flower that keeps its distance. Close in quickly, or put a wall between you.' },
   golem: { name: 'Golem', where: 'Mountains and Snowy Peaks, day and night', strong: 'Very tough and it hits very hard', text: 'Mossy stone that got up and walked. It guards the high ground and does not sleep.' },
-  frostprowler: { name: 'Frostprowler', where: 'The frozen region, day and night', strong: 'The fastest of the common creatures', text: 'A white wolf with a mane of ice. Its glass is worth the trouble.' },
+  frostprowler: { name: 'Frostprowler', where: 'The Frozen Wastes, day and night', strong: 'The fastest of the common creatures', text: 'A white wolf with a mane of ice. Its glass is worth the trouble.' },
   kilncrab: { name: 'Kilncrab', where: 'The volcanic region, day and night', strong: 'Armoured, and it spits embers', text: 'A crab of cooled rock with molten seams. The claws are not for show.' },
   snapper: { name: 'Snapper', where: 'Deep salt water, at any hour', strong: 'Fast in the water', text: 'A long blue hunter that goes for swimmers. It cannot follow you into a boat.' },
   ...Object.fromEntries(ROWS.map(([id, name, , , , , , , , , , , strong, text]) => [id, { name, strong, text }])),
-  ...Object.fromEntries(WANDER_ROWS.map((r) => [r[0], { name: r[1], where: isGreat(r[2]) ? 'Keeps a territory in any country' : 'Any country, by day and by night', strong: r[11], text: r[12] }])),
+  ...Object.fromEntries(WANDER_ROWS.map((r) => [r[0], { name: r[1], where: STORY_ONLY.has(r[0]) ? 'On its throne in the Caldera of the Unmade' : isGreat(r[2]) ? 'Keeps a territory in any country' : 'Any country, by day and by night', strong: r[11], text: r[12] }])),
   ...Object.fromEntries(DENIZEN_ROWS.map((r) => [r[0], { name: r[1], strong: r[13], text: r[14] }])),
   ...Object.fromEntries(REGIONAL_ROWS.map((r) => [r[0], { name: r[1], strong: r[14], text: r[15], ...(REGIONAL_HOURS[r[2]] ? { when: r[2] === 'divine' ? 'by day only, and seldom' : 'only at night, and almost never' } : {}) }])),
 };

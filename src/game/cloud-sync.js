@@ -27,6 +27,7 @@
 
 import { NODE, SKILL_SLOTS } from './skilltree.js';
 import { TITLES, MAX_EQUIPPED_TITLES } from './titles.js';
+import { SAVE_VERSION, saveVersion } from './save-version.js';
 
 /** Millisecond tolerance within which local and cloud timestamps are treated as already in sync. */
 export const SYNC_SKEW_MS = 1000;
@@ -249,6 +250,9 @@ export function planSlotSync({ localSave, cloudRow }) {
   if (!hasLocal && !hasCloud) return { action: 'noop', reason: 'both-empty', localMs, cloudMs };
   if (!hasLocal && hasCloud) return { action: 'pull', reason: 'remote-only', localMs, cloudMs };
   if (hasLocal && !hasCloud) return { action: 'push', reason: 'local-only', localMs, cloudMs };
+
+  // a cloud copy saved by a newer build than this one is never pushed over: this build cannot read it
+  if (saveVersion(cloudRow.data) > SAVE_VERSION) return { action: 'pull', reason: 'newer-build', localMs, cloudMs };
 
   // a world of a newer generation wins outright: an older one can no longer be played
   const lg = Number(localSave.gen) || 0, cg = Number(cloudRow.data.gen) || 0;

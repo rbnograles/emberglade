@@ -1,5 +1,5 @@
 import { summarise } from './game/summary.js';
-import { writeSave } from './game/save.js';
+import { writeSave, holdsNewerSave } from './game/save.js';
 import { extractPreferences } from './game/cloud-sync.js';
 import { settings } from './settings.js';
 
@@ -199,6 +199,8 @@ let pendingSyncArgs = null;
  */
 export async function syncWorld(game, slot, auto = false) {
   if (!cloud.enabled || (auto && cloud.hold)) return false;
+  // the slot holds a world from a newer build, so the one running here is not it: never upload it over that world
+  if (holdsNewerSave(slot)) return false;
   if (pendingSyncTimer) {
     clearTimeout(pendingSyncTimer);
     pendingSyncTimer = null;

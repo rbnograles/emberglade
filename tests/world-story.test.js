@@ -3,7 +3,9 @@ import { Game } from '../src/game/game.js';
 import { OBJECTS } from '../src/world/objects.js';
 import { buildModels } from '../src/render/models.js';
 import { FORTRESS_SPECS, FORTRESS_LAYOUT_VERSION, planFortresses } from '../src/world/fortresses.js';
-import { WORLD_STORY_GUIDE_ID, HESPER_MILESTONES } from '../src/game/world-story.js';
+import { WORLD_STORY_GUIDE_ID, HESPER_MILESTONES, countryGuardian, countryKeepers } from '../src/game/world-story.js';
+import { MYTHICS } from '../src/game/mythics.js';
+import { BIOMES } from '../src/world/biomes.js';
 
 describe('World-Scale 3D Fortresses (world/fortresses.js)', () => {
   it('places all 48 continental fortresses across all 12 sectors without clustering near origin', { timeout: 30000 }, () => {
@@ -157,5 +159,60 @@ describe('180 World & Mercenary Story Quests connected to Hesper (game/world-sto
     expect(reloaded.worldStory.completedCount).toBe(ws.completedCount);
     expect(reloaded.worldStory.claimed.size).toBe(ws.claimed.size);
     expect(reloaded.worldStory.milestonesClaimed.has(5)).toBe(true);
+  });
+});
+
+describe('each World Chronicles arc keeps to its own country (docs/world-lore.md Q3, Q8)', () => {
+  it('takes its own seal and keepers, and wears its country\'s one name', { timeout: 30000 }, () => {
+    const g = new Game(null, { seed: 11, mode: 'story' });
+    const regional = g.worldStory.arcs.filter((a) => !a.isMerc);
+    expect(regional.length).toBe(12);
+    for (const arc of regional) {
+      const qs = arc.questIds.map((id) => g.worldStory.byId(id));
+      expect(arc.badge, arc.id).toBe(BIOMES[arc.biome].name);
+      const seal = qs.find((q) => q.kind === 'seal');
+      expect(MYTHICS[seal.twelveId].biome, arc.id).toBe(arc.biome);
+      expect(seal.twelveId).toBe(countryGuardian(arc.biome));
+      const own = countryKeepers(arc.biome).map((k) => k.id);
+      const keepers = qs.filter((q) => q.kind === 'keeper').map((q) => q.keeperId);
+      for (const id of keepers) expect(own, `${arc.id} ${id}`).toContain(id);
+      if (!own.length) expect(qs[6].kind, arc.id).toBe('beacon');
+      for (const q of qs.filter((x) => x.kind === 'dungeon')) expect(g.gen.fixedDungeons.get(q.dungeonKey).biome, arc.id).toBe(arc.biome);
+    }
+    // the sea has no dungeon: its eighth chapter is its second keeper's hearth
+    const ocean = g.worldStory.byId('arc_ocean:8');
+    expect(ocean.kind).toBe('keeper');
+    expect(ocean.keeperId).toBe('lampfin');
+    expect(g.worldStory.byId('arc_autumn:12').twelveId).toBe('leshy');
+    expect(g.worldStory.byId('arc_ocean:12').twelveId).toBe('kraken');
+  });
+
+  it("storms its own country's fortresses and walks its own ground; a missing fortress is a hearth or a war camp", { timeout: 30000 }, () => {
+    const g = new Game(null, { seed: 11, mode: 'story' });
+    const tierAt = (q) => g.gen.regionAt(Math.floor(q.x), Math.floor(q.z)).tier;
+    for (const arc of g.worldStory.arcs.filter((a) => !a.isMerc && a.biome !== 'ocean')) {
+      const qs = arc.questIds.map((id) => g.worldStory.byId(id));
+      for (const q of qs.filter((x) => x.kind === 'fortress')) expect(tierAt(g.gen.fortresses.get(q.fortressKey)), `${arc.id} ${q.id}`).toBe(arc.biome);
+      for (const q of qs.filter((x) => x.kind === 'beacon' || x.kind === 'skirmish' || x.kind === 'merc')) expect(tierAt(q), `${arc.id} ${q.id}`).toBe(arc.biome);
+    }
+    const kinds = (id) => g.worldStory.arcs.find((a) => a.id === id).questIds.map((q) => g.worldStory.byId(q));
+    expect(kinds('arc_winter').some((q) => q.keeperId === 'driftmuzzle')).toBe(true);
+    expect(kinds('arc_volcano').some((q) => q.keeperId === 'kilncrown')).toBe(true);
+    for (const id of ['arc_snow', 'arc_ash']) expect(kinds(id).filter((q) => q.camp).length, id).toBeGreaterThan(0);
+    expect(kinds('arc_ocean').filter((q) => q.kind === 'fortress' && q.fortressKey).length).toBe(4); // the four nearest its waters
+  });
+
+  it('keeps saved chapter ids: done stays done, open chapters follow the fixed target', { timeout: 30000 }, () => {
+    const g = new Game(null, { seed: 11, mode: 'story' });
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    // a save from before the fix: the autumn seal chapter done (it named the Kitsune then) and claimed
+    saved.worldStory = { ...saved.worldStory, completed: ['arc_autumn:12', 'arc_ocean:8'], claimed: ['arc_autumn:12'], trackedId: 'arc_ocean:12' };
+    const loaded = new Game(saved);
+    const ws = loaded.worldStory;
+    expect(ws.completed.has('arc_autumn:12')).toBe(true);
+    expect(ws.claimed.has('arc_autumn:12')).toBe(true);
+    expect(ws.completed.has('arc_ocean:8')).toBe(true);
+    expect(ws.trackedId).toBe('arc_ocean:12');
+    expect(ws.byId(ws.trackedId).twelveId).toBe('kraken');
   });
 });

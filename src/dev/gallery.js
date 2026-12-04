@@ -3,13 +3,14 @@ import { Enemies, PlayerModel } from '../render/characters.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { ENEMY_KINDS } from '../game/game.js';
 import { LORE, TIERS, TIER_NAMES, TWELVE, SHOT_SPEED, THROW_SHOTS, VOLLEYS, isGreat, levelOf, tierName, canFlyKind } from '../game/mythics.js';
-import { bossSkillsOf, HIT_CEILING, GATES, ROAR_BLOW, ROAR_REACH } from '../game/bossfight.js';
+import { bossSkillsOf, HIT_CEILING, GATES, roarOf } from '../game/bossfight.js';
 import { LOOT, ENHANCEMENTS } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
 import { killXp } from '../game/progress.js';
 import { blowText, formatHealth } from '../ui/creature-tip.js';
 import { creatureSections, creatureWhere } from '../ui/chronicle-facts.js';
 import { arenaRadius } from '../game/territories.js';
+import { THRONE, RISE_TIME } from '../game/throne.js';
 
 // The bestiary (creatures.html): every hostile creature, one at a time, drawn by the game's own Enemies
 // view with a traveller beside it for scale, and everything the game knows about it alongside: its
@@ -71,11 +72,15 @@ function skillsOf(kind, spec) {
         line: `${s.ranged ? 'A piercing line' : 'A charge'} of ${s.steps} steps, ${s.stepDist} tiles each, at ${s.blow}× its blow. Sidestep it.`,
         nova: `A ring from ${s.inner} to ${s.outer} tiles at ${s.blow}× its blow${s.volley ? `, with ${s.volley} shots outward` : ''}. Step inside it.`,
         cataclysm: `${s.count} staggered strikes, ${s.radius} tiles wide, at ${s.blow}× its blow${s.status ? `; they ${s.status}` : ''}.`,
+        gaze: `${s.rays} rays of rings swept through ${Math.round((s.arc * 180) / Math.PI)} degrees, ${s.beat}s apart, at ${s.blow}× its blow, once. Get under it, past where it began, or out of reach.`,
+        pull: `Drags you in at ${s.pull} tiles a second through the wind-up, then slams ${s.reach} tiles round itself at ${s.blow}× its blow. Sprint against it.`,
+        rings: `${s.bands?.length} rings out from it, ${s.delay}s apart, at ${s.blow}× its blow. Stand in a gap between them.`,
+        seals: `${s.count - 1} strikes round it, near and far by turns, ${s.stagger}s apart at ${s.blow}× its blow; then its heart bursts ${s.heart} tiles round it at ${s.heartBlow}×. Wait in a pocket between the strikes.`,
       }[s.type];
       out.push({ ic: String(s.slot), kind: `Boss skill · ${s.element}`, name: s.name, c: hex(s.color), play: { type: s.type, skill: s }, text: `${what} ${s.windup}s warning.` });
     }
     out.push({ ic: '✸', kind: 'Boss', name: 'Rally', c: '#b0303a', play: { type: 'roar' },
-      text: `At ${GATES.map((g) => Math.round(g * 100) + '%').join(' and ')} health it rallies, roars (${ROAR_REACH} tiles, ${ROAR_BLOW}× its blow) and fights faster.` });
+      text: `At ${GATES.map((g) => Math.round(g * 100) + '%').join(' and ')} health it rallies, roars (${roarOf(kind).reach} tiles, ${roarOf(kind).blow}× its blow) and fights faster${bossSkillsOf(kind, spec).some((s) => s.gate) ? ', with new skills at each' : ''}.` });
     out.push({ ic: '◈', kind: 'Boss', name: 'Unyielding', c: '#6f655c', text: `No single blow takes more than ${Math.round(HIT_CEILING[spec.tier] * 100)}% of its health.` });
   }
   return out;
@@ -239,6 +244,26 @@ const traveller = new PlayerModel(DEFAULT_LOOK, null);
 traveller.group.rotation.y = 0.5;
 scene.add(traveller.group);
 const view = new Enemies(scene, world);
+// The Unmade Titan's throne, roughly, from the measurements the hall is built from (game/throne.js): a
+// seat, two armrests and a backrest, behind the creature's origin as it faces. Throne: it sits on it,
+// and unticking it plays its rise. ?throne starts it seated; ?rise=<0..1> holds it part way up.
+const throne = new THREE.Group();
+{
+  const T = THRONE, mat = new THREE.MeshLambertMaterial({ color: 0x3a3440 }), back = T.frontGap + T.seatDepth, arm = 2;
+  const block = (x0, x1, y0, y1, z0, z1) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    m.castShadow = m.receiveShadow = true;
+    throne.add(m);
+  };
+  block(-back, -T.frontGap, 0, T.seatHeight, -T.seatWidth / 2, T.seatWidth / 2);
+  for (const s of [1, -1]) block(-back, -T.frontGap, 0, T.seatHeight + T.armHeight, s > 0 ? T.seatWidth / 2 : -T.seatWidth / 2 - arm, s > 0 ? T.seatWidth / 2 + arm : -T.seatWidth / 2);
+  block(-back - 2.5, -back, 0, T.seatHeight + T.backHeight, -T.seatWidth / 2 - arm, T.seatWidth / 2 + arm);
+  throne.visible = false;
+  scene.add(throne);
+}
+const holdRise = params.has('rise') ? Math.min(1, Math.max(0, Number(params.get('rise')))) : null;
+let rising = null; // seconds into the rise, while it plays
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
 
 let uid = 0, size = new THREE.Vector3(1, 1, 1), zoom = 1, sea = false;
@@ -258,6 +283,8 @@ function select(kind) {
   }
   const reach = Math.max(size.x, size.z) / 2;
   traveller.group.position.set(reach * 0.4, 0, reach + 0.9);
+  world.player = { x: reach * 0.4, y: 0, z: reach + 0.9 }; // what a creature that watches you looks at
+  rising = null;
   patch.scale.set((reach + 1.6) / 1.7, 1, (reach + 1.6) / 1.7);
   sea = !!ENEMY_KINDS[kind].sea;
   zoom = 1;
@@ -270,6 +297,10 @@ function select(kind) {
 
 $('night').checked = params.has('night');
 $('far').checked = params.has('far');
+$('throne').checked = params.has('throne') || holdRise !== null;
+$('throne').onchange = () => {
+  if (!$('throne').checked && view.kinds[current]?.titan) rising = 0; // it rises from the throne
+};
 // Strike: it strikes, and if it throws something it throws it, slowly enough to look at
 $('strike').onclick = () => {
   const k = ENEMY_KINDS[current];
@@ -286,12 +317,19 @@ function play(p) {
   for (const t of timers.splice(0)) clearTimeout(t);
   const k = ENEMY_KINDS[e.kind], dir = e.dir, big = Math.max(1, Math.min(8, size.y * 0.2)), sc = Math.max(1, size.y / 4); // shots and their pace grow with the creature
   const fx = Math.cos(dir), fz = -Math.sin(dir), from = Math.max(0.6, size.y * 0.55), front = Math.max(size.x, size.z) * 0.35;
-  const later = (ms, fn) => timers.push(setTimeout(fn, ms));
+  // the Titan gathers itself first, as in the game: the wind-up runs, then what it throws flies
+  const titan = !!view.kinds[e.kind]?.titan, wait = titan && p.type !== 'shot' ? (p.type === 'roar' ? 2 : p.skill?.windup ?? 0) : 0;
+  const later = (ms, fn) => timers.push(setTimeout(fn, ms + wait * 1000));
+  if (wait) {
+    e.windup = wait;
+    e.activeSkill = p.skill ? { id: p.skill.id, name: p.skill.name, look: p.skill.look } : null;
+    e.skillShow = p.skill ? wait + 0.9 : 0;
+  }
   const shoot = (shot, angle, speed = 2.6, y = from, vy = -from * 0.25, x = fx * front, z = fz * front, life = 2.6) =>
     world.projectiles.push({ x, y, z, vx: Math.cos(angle) * speed * sc, vz: -Math.sin(angle) * speed * sc, vy: vy * (vy > 0 ? sc : 1), life, shot, big });
   const ring = (a) => [Math.cos(a) * front, -Math.sin(a) * front]; // a point on its edge, facing a
   const shotOf = p.shot ?? p.skill?.shot ?? k.shot ?? 'barb';
-  e.strike = 0.35;
+  e.strike = wait ? 0 : 0.35;
   if (p.type === 'shot') {
     const n = p.volley ?? 1;
     for (let i = 0; i < n; i++) shoot(shotOf, dir + (n > 1 ? (i - (n - 1) / 2) * 0.25 : 0));
@@ -305,6 +343,17 @@ function play(p) {
   } else if (p.type === 'nova') {
     const n = p.skill.volley || 10;
     later(300, () => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; shoot(shotOf, a, 3, Math.max(0.4, from * 0.3), 0, ...ring(a), 2); } });
+  } else if (p.type === 'gaze') {
+    for (let i = 0; i < p.skill.rays; i++) later(i * 200, () => { e.strike = 0.35; shoot(shotOf, dir + (i / (p.skill.rays - 1) - 0.5) * p.skill.arc, 4, from * 0.6, -from * 0.1); });
+  } else if (p.type === 'pull') {
+    later(600, () => { for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; shoot(shotOf, a, 2.2, 0.3, 0, ...ring(a), 0.9); } });
+  } else if (p.type === 'rings') {
+    p.skill.bands.forEach((_, k) => later(300 + k * 400, () => { for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; shoot(shotOf, a, 2 + k, Math.max(0.4, from * 0.3), 0, ...ring(a), 1.4); } }));
+  } else if (p.type === 'seals') {
+    for (let i = 0; i < p.skill.count; i++) later(i * 200, () => {
+      const a = (i / p.skill.count) * Math.PI * 2, r = i === p.skill.count - 1 ? 0 : front + 1 + (i % 2) * (front + 1.5);
+      world.projectiles.push({ x: Math.cos(a) * r, y: size.y + 3, z: Math.sin(a) * r, vx: 0, vz: 0, vy: -4, life: (size.y + 3) / 4, shot: shotOf, big });
+    });
   } else if (p.type === 'cataclysm') {
     for (let i = 0; i < p.skill.count; i++) later(i * 260, () => {
       const a = Math.random() * Math.PI * 2, r = front + 1 + Math.random() * (front + 1.5);
@@ -353,6 +402,29 @@ function frame(now) {
   for (const e of world.enemies) {
     e.dir = spin;
     e.moving = $('walk').checked;
+    if (view.kinds[e.kind]?.titan) {
+      // on its throne, rising from it, or standing
+      if (rising !== null) {
+        rising += dt;
+        e.rise = Math.min(1, rising / RISE_TIME);
+        if (e.rise >= 1) {
+          rising = null;
+          delete e.rise;
+          delete e.seated;
+        }
+      } else if ($('throne').checked) {
+        e.seated = true;
+        if (holdRise !== null) e.rise = holdRise;
+      } else {
+        delete e.seated;
+        delete e.rise;
+      }
+      if (e.seated || e.rise != null) e.moving = false;
+      throne.visible = !!(e.seated || e.rise != null);
+      throne.rotation.y = e.dir;
+      e.windup = Math.max(0, (e.windup ?? 0) - dt);
+      e.skillShow = Math.max(0, (e.skillShow ?? 0) - dt);
+    } else throne.visible = false;
     // Fly: it rises off the patch and beats its wings (a dragon's throw gusts across the ground)
     e.flying = flying;
     e.y += ((flying ? Math.max(1, size.y * 0.45) + Math.sin(clock * 1.3) * size.y * 0.04 : 0) - e.y) * Math.min(1, dt * 2);

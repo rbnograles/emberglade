@@ -98,6 +98,24 @@ buildings, see `emberglade-buildings`. For the castle above the town and its app
     - **Desert:** white cubic houses with flat roofs, outside stairs and cacti.
     - **Snow:** snow-trimmed roofs, a log palisade and a lit cathedral on the skyline.
 
+13. **A big town is a river town under its castle.** (featherfamous, "Forever world".)
+    - Houses pack tight along a river and its canals, crossed by arched stone bridges.
+    - Roof colours vary street by street (teal, orange, red, slate) rather than one palette per
+      town, and chimneys smoke.
+    - Outside the wall the farmland is a patchwork: irregular field plots, each ringed by a low,
+      curving wall of mixed fieldstone (cobble, mossy and plain), with a different crop per plot
+      and winding dirt roads between. A spruce treeline closes the view.
+    - A manor estate sits among lavender and flower beds, and the harbour quarter gets copper
+      and teal roofs over the water.
+
+**Where the river town stands (2026-12-04).** A castle's outer ward (not a mountain castle's) has two
+canals, at 68 and -72 tiles from its court, 5 tiles of water sunk 0.75 below the ward between 2-tile
+`paving` quays with lanterns. `canalAt(court, shapeSpec, x, z)` decides water, quay or bridge, and
+`Worldgen.build` makes the water through `castleWater`. Streets cross on bridges with `stone_rail`.
+Every house plot is two back-to-back rows of three townhouses (`townRow`), 5 wide, 3–4 storeys, gable to
+the street, each rolling its roof from slate, clay, shingle, `copper` and `terracotta`. Still to do:
+patchwork fields outside the wall in `fieldstone_wall`, and a harbour quarter.
+
 ## The code
 
 - **`village(rand, shapeSpec)`** (`world/structures.js`) builds one village plan, out to
@@ -169,6 +187,8 @@ buildings, see `emberglade-buildings`. For the castle above the town and its app
   - Day 8 and Day 10, from a screenshot grid (2026-12-04): the castle and town from above, with
     dirt paths winding through the forest; the grain silo above crop terraces and a white flower
     meadow.
+- featherfamous "Forever world day 2376": the river town seen from the castle wall, patchwork
+  fields in curving fieldstone walls, a manor among lavender, the harbour roofs. https://www.instagram.com/p/DgUzRtJAg6O/
 - The phased plan for every missing village piece is
   `docs/superpowers/plans/2026-12-04-world-remake-roadmap.md`.
 - iceenetwork anime-world trailer: the market street, harbour, desert town and farmland, and the

@@ -5,7 +5,7 @@ Generated for Emberglade with the built-in image-generation tool on 2026-12-03, 
 - forge.jpg — Orelda Emberforge at the cliff-top forge
 - hunter.jpg — Thorne Greystalk tracking a great beast
 - hearths.jpg — Elowen Mossmantle restoring an elemental hearth
-- arcanist.jpg — Veylin Starweave channeling starlight
+- arcanist.jpg — Ottilie Starweave channeling starlight
 - vanguard.jpg — Rael Ironward protecting a mountain settlement
 - sovereign.jpg — Caelen Highwall overlooking a canyon fortress
 - artisan.jpg — Sable Threadweaver weaving luminous sunweave

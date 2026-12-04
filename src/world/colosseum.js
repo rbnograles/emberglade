@@ -161,6 +161,7 @@ function clearOfSites(gen, x, z, clear) {
   for (const list of [gen.twelve?.values?.(), gen.fixedDungeons?.values?.()]) for (const s of list ?? []) if (near(s, 160)) return false;
   for (const s of gen.fortresses?.values?.() ?? []) if (near(s, 270)) return false;
   for (const s of gen.hermitages ?? []) if (near(s, 130)) return false;
+  if (near(gen.caldera, 200)) return false;
   return clear(x, z);
 }
 

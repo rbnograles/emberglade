@@ -292,10 +292,11 @@ describe('first-person held item', () => {
     }
 
     expect(item.group.parent).toBe(camera);
-    expect(bounds.minX).toBeGreaterThan(0.35);
-    expect(bounds.maxX).toBeLessThan(0.85);
-    expect(bounds.minY).toBeGreaterThan(-1);
-    expect(bounds.maxY).toBeLessThan(-0.1);
+    // alone and upright at the right edge, the handle running off the bottom, well clear of the crosshair
+    expect(bounds.minX).toBeGreaterThan(0.3);
+    expect(bounds.maxX).toBeGreaterThan(0.6);
+    expect(bounds.minY).toBeLessThan(-0.7);
+    expect(bounds.maxY).toBeLessThan(0.8);
     expect(item.mesh.material.depthTest).toBe(false);
     expect(item.mesh.renderOrder).toBe(100);
   }, 30000); // imports every model: slow when the whole suite runs at once
@@ -350,7 +351,8 @@ describe('first-person held item', () => {
     expect([item.hand.rotation.x, item.hand.rotation.y, item.hand.rotation.z]).toEqual(restRot);
 
     item.setHeld('test_pick', true);
-    expect(item.hand.visible).toBe(false);
+    expect(item.hand.visible).toBe(false); // a tool is shown alone in the corner, Minecraft-style
+    expect(item.mesh.parent).toBe(item.group);
     item.setHeld(null);
     expect(item.hand.visible).toBe(true);
   });
@@ -509,6 +511,7 @@ describe('first-person held item', () => {
     expect(claymoreLen).toBeGreaterThan(daggerLen * 1.5);
 
     player.setHeld('forgemaster_maul', true);
+    player.update(0.3, false, 0, false, 0.2, false); // past the swap: the new weapon has come up into the hand
     player.update(0.05, false, 0, false, 0.2, false);
     expect(player.armR.rotation.x).toBeLessThan(-0.35); // poised forward, not dangling vertically
     expect(player.armR.rotation.z).toBeGreaterThan(0.1); // angled outward clear of torso/armor
@@ -1334,7 +1337,7 @@ describe('the journal sorts creatures by tier', () => {
     expect(legendary).toContain('hydra');
     expect(legendary.length).toBeGreaterThan(1);
     expect(levels).toEqual([...levels].sort((a, b) => a - b));
-    expect(sections.find((s) => s.tier === 'absolute').kinds).toEqual(['titan']);
+    expect(sections.find((s) => s.tier === 'absolute').kinds).toEqual(['titan', 'unmade']); // the roaming Titan, then the true one on its throne
     expect(sections.find((s) => s.tier === 'common').kinds).toContain('mosshound');
     // where each is to be found
     expect(creatureWhere(ENEMY_KINDS.griffin, LORE.griffin, true)).toBe(`Keeps a territory in the ${BIOMES.meadow.name}`);
@@ -1729,7 +1732,7 @@ describe('mobile skill menu labels', () => {
     expect(shortSkillName('Dash')).toBe('Dash');
     expect(shortSkillName('Meteor Fall')).toBe('Meteor Fall');
     expect(shortSkillName("Hunter's Momentum")).toBe('Hunter');
-    expect(shortSkillName('Armament Haki')).toBe('Armament');
+    expect(shortSkillName('Armament Will')).toBe('Armament');
     expect(shortSkillName('Supercalifragilistic')).toBe('Supercalif…');
   });
 

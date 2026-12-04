@@ -1326,7 +1326,8 @@ describe('mythical creatures and the journal', () => {
     }
     // every creature, common or rare, has a page and a weakness
     for (const kind of Object.keys(ENEMY_KINDS)) expect(LORE[kind] && ENEMY_KINDS[kind].weak).toBeTruthy();
-    expect(new Set(Object.values(LORE).map((l) => l.name)).size).toBe(Object.keys(ENEMY_KINDS).length);
+    // names are unique, save the true Titan (a story kind), which shares its name with the roaming one
+    expect(new Set(Object.entries(LORE).filter(([k]) => !ENEMY_KINDS[k]?.story).map(([, l]) => l.name)).size).toBe(Object.keys(ENEMY_KINDS).filter((k) => !ENEMY_KINDS[k].story).length);
   });
 
   it('keeps them to their territories: none comes out at random, by day or by night', () => {
@@ -1773,10 +1774,10 @@ describe('a castle worth the name', () => {
     // the outer wall: six storeys, teeth on the seventh and a walk behind them
     const hasWalk = [...c.cells.entries()].some(([, cell]) => cell.up?.[5]?.obj && cell.up?.[6]?.obj?.t === 'battlement');
     expect(hasWalk).toBe(true);
-    // the citadel: towers under spires/peaks at its corners, its own walk on storey 7
-    expect(w.getRoof(c.x + 12, c.z + 12, 11)).toMatch(/^(spire|castle_peak).*_2$/);
-    expect(w.getAt(c.x + 6, c.z - 13, 7).t).toBe('battlement');
-    expect(w.getFloor(c.x + 6, c.z - 12, 7)).toBe('stone_floor');
+    // the citadel stands over its town: towers under spires/peaks at its corners, a paved walk on storey 9
+    expect(w.getRoof(c.x + 12, c.z + 12, 14)).toMatch(/^(spire|castle_peak).*_2$/);
+    expect(w.getAt(c.x + 6, c.z - 13, 9).t).toBe('battlement');
+    expect(w.getFloor(c.x + 6, c.z - 12, 9)).toBe('paving');
     // the keep, of whichever design, has floors upstairs, and a lookout high up under a roof
     expect(w.getFloor(c.x + 4, c.z - 6, 1)).toBe('wood_floor');
     const [lx, lz, ll] = castleLookout(c);
@@ -1855,19 +1856,19 @@ describe('a castle worth the name', () => {
     expect(g.playerLevel).toBe(2);
     // a corner tower of the citadel climbs to its wall-walk, with a door out onto it
     p.y = h;
-    climb(c.x - 12, c.z + 12, 7);
-    expect(g.playerLevel).toBe(7);
-    expect(g.world.getAt(c.x - 12, c.z + 10, 7).t).toBe('door');
-    expect(g.world.getFloor(c.x - 12, c.z + 9, 7)).toBe('stone_floor');
+    climb(c.x - 12, c.z + 12, 9);
+    expect(g.playerLevel).toBe(9);
+    expect(g.world.getAt(c.x - 12, c.z + 10, 9).t).toBe('door');
+    expect(g.world.getFloor(c.x - 12, c.z + 9, 9)).toBe('paving');
   });
 
   it('keeps what the player changes upstairs, and leaves the rest of the castle standing', () => {
     const g = new Game(null), c = castleOf(g), x = c.x + 6, z = c.z - 13;
-    g.world.setAt(x, z, 7, null); // knock a tooth off the wall
-    expect(g.world.getAt(x, z, 7)).toBeNull();
+    g.world.setAt(x, z, 9, null); // knock a tooth off the wall
+    expect(g.world.getAt(x, z, 9)).toBeNull();
     const copy = new Game(JSON.parse(JSON.stringify(g.serialize())));
-    expect(copy.world.getAt(x, z, 7)).toBeNull();
-    expect(copy.world.getAt(x + 1, z, 7).t).toBe('battlement');
+    expect(copy.world.getAt(x, z, 9)).toBeNull();
+    expect(copy.world.getAt(x + 1, z, 9).t).toBe('battlement');
     expect(Object.keys(copy.serialize().upper).length).toBe(1);
   });
 });

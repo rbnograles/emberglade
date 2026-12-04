@@ -25,7 +25,7 @@ const SHOPS = 1500; // tiles: how far it looks for a village that sells the thin
 const LAIRS = 3000; // tiles: and for a great creature's territory
 // Where the creatures that carry things are found. The rest come out after dark, anywhere in the wild.
 const HAUNTS = { golem: ['mountain', 'snow'], frostprowler: ['winter'], kilncrab: ['ash', 'volcano'], snapper: 'sea' };
-const HAUNT_WORDS = { golem: 'in the mountains', frostprowler: 'in the Frozen Wastes', kilncrab: 'in the Volcanic Lands', snapper: 'in the deep sea' };
+const HAUNT_WORDS = { golem: 'in the mountains', frostprowler: 'in the Frozen Wastes', kilncrab: 'in the Ashlands and the Volcano', snapper: 'in the deep sea' };
 const GOLEM_LANDS = ['mountain', 'snow', 'winter', 'ash', 'volcano']; // where golems and their kin come at any hour
 
 const BEARINGS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -93,7 +93,7 @@ export function howToGet(item) {
     if (night.length) out.push(`Dropped by ${and(night.map((k) => plural(LORE[k].name)))} after dark`);
     for (const k of haunts) out.push(`Dropped by ${plural(LORE[k].name)} ${HAUNT_WORDS[k]}`);
   }
-  if (w.ore) out.push(`Dig for it from ${w.ore.minDepth} blocks down${w.ore.item === 'rimeglass' ? ' under the Frozen Wastes' : w.ore.item === 'emberglass' ? ' under the Volcanic Lands' : ''}`);
+  if (w.ore) out.push(`Dig for it from ${w.ore.minDepth} blocks down${w.ore.item === 'rimeglass' ? ' under the Frozen Wastes' : w.ore.item === 'emberglass' ? ' under the Ashlands and the Volcano' : ''}`);
   return out.length ? out.join('. ') : `Look for it out in the world`;
 }
 
@@ -127,7 +127,7 @@ export function nearestWhere(game, from, test, reach = REACH) {
 // sent to their middle, as the world map names it.
 function landSpot(game, from, biomes, reach = REACH) {
   const set = new Set(biomes), gen = game.gen, out = [];
-  const regions = [[['winter'], gen.frostCentre, BIOMES.winter.name], [['ash', 'volcano'], gen.heatCentre, 'Volcanic Lands']];
+  const regions = [[['winter'], gen.frostCentre, BIOMES.winter.name], [['ash', 'volcano'], gen.heatCentre, BIOMES.volcano.name]];
   for (const [kinds, c, name] of regions) {
     if (c && kinds.some((b) => set.has(b))) out.push({ x: c.x + 0.5, z: c.z + 0.5, d: Math.hypot(c.x - from.x, c.z - from.z), name, area: set });
   }
@@ -235,7 +235,7 @@ function slayGuide(game, q, from) {
   }
   const golems = landSpot(game, from, GOLEM_LANDS);
   if (least === 'rare') {
-    const note = 'Golems guard the mountains, frost prowlers the Frozen Wastes and kiln crabs the Volcanic Lands, at any hour. Brutes come out after dark anywhere';
+    const note = 'Golems guard the mountains, frost prowlers the Frozen Wastes and kiln crabs the Ashlands and the Volcano, at any hour. Brutes come out after dark anywhere';
     return golems ? spot(from, { ...golems, note, arrive: 'Rare creatures come here at any hour' }) : { name: 'Rare creatures', note };
   }
   if (game.isNight) return { name: 'Anywhere in the wild', note: 'Creatures are out now, anywhere in the wild away from villages and campfires. Caves breed them at any hour' };
@@ -278,6 +278,7 @@ export function whereTo(game, q) {
     return spot(from, { x: q.x, z: q.z, name: `${q.territory ? 'Territory' : 'Lair'} of the ${q.name}`,
       note: q.territory ? `The ${q.name} keeps its territory here` : `The ${q.name} lairs here, and shows itself when you come near` });
   }
+  if (q.type === 'warden') return spot(from, { x: q.x, z: q.z, name: 'The caldera stair', note: 'Oswin Lastlight, the Last Warden, keeps the head of the stair' });
   if (q.type === 'fetch') return fetchGuide(game, q, from);
   if (q.type === 'slay') return slayGuide(game, q, from);
   return { name: q.text, note: q.text };

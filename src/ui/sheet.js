@@ -523,10 +523,10 @@ export class Sheet {
 
     if (this.branch === 'invocations') {
       const groups = INVOCATIONS.map((inv) => ({
-        title: inv.questPath ?? 'Path of the Unbound Will',
+        title: inv.questPath ?? 'Path of the Kindled Will',
         sub: pr.unlockedInvocations?.has?.(inv.id) ? `Unlocked · ${inv.cost} pt${inv.cost === 1 ? '' : 's'}/rank` : 'Questline unlock',
         open: pr.has(inv.id) || pr.unlockedInvocations?.has?.(inv.id) || g.dev,
-        lock: `Complete ${inv.questPath ?? 'Path of the Unbound Will'}`,
+        lock: `Complete ${inv.questPath ?? 'Path of the Kindled Will'}`,
         nodes: [inv],
       }));
       return void this.artsPage(body, INVOCATIONS_BRANCH, `${invUnlocked} / ${INVOCATIONS.length} awakened · ${invSpent} pts spent`, groups);

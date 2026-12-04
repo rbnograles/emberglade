@@ -20,6 +20,7 @@ import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
 import { createHoverMarker, updateHoverMarker } from './hover-target.js';
 import { POP_TIME, popScale } from './feel.js';
 import { Gusts, flapWings } from './gusts.js';
+import { TitanMotion, TITAN_PART, TITAN_EYES, poseTitan } from './titan-rig.js';
 
 function primaryGeometryColour(geometry) {
   const colors = geometry?.getAttribute('color');
@@ -74,7 +75,29 @@ const STAFF_AURA_PALETTE = {
   earthshaker_staff: { color: 0xe09638, accent: 0xffe07d, voidCore: false, scale: 1.0 },
   verdant_staff: { color: 0x56e37a, accent: 0xc2ffd2, voidCore: false, scale: 0.96 },
   cinder_grimoire: { color: 0xff6228, accent: 0xffc048, voidCore: false, scale: 0.78 },
+  rimeglass_grimoire: { color: 0x7fe0ff, accent: 0xeafcff, voidCore: false, scale: 0.78 },
+  stormcall_grimoire: { color: 0x7fb8ff, accent: 0xfff27a, voidCore: false, scale: 0.78 },
+  thornleaf_grimoire: { color: 0x66c978, accent: 0xc8ff8a, voidCore: false, scale: 0.78 },
+  sunlit_grimoire: { color: 0xffc23a, accent: 0xffffff, voidCore: false, scale: 0.82 },
+  gloomwrit_grimoire: { color: 0x7a4fc8, accent: 0xcfb8ff, voidCore: true, scale: 0.78 },
+  voidheart_grimoire: { color: 0x9a5cff, accent: 0xe4c6ff, voidCore: true, scale: 0.9 },
 };
+
+// A grimoire is not gripped: the book floats beside its reader and the spell it holds hovers over the
+// open right hand as an orb of its element (a fireball for a fire grimoire).
+export const isGrimoire = (id) => typeof id === 'string' && id.endsWith('_grimoire');
+export const grimoireElement = (id) => ITEMS[id]?.magic?.look ?? 'arcane';
+
+// A spell orb over an open hand is drawn solid, so a fireball stays orange on a bright day instead of
+// washing out to white the way an additive staff glow does; a staff tip keeps its additive glow.
+export function setOrbSolid(parts, solid) {
+  for (const part of parts) {
+    const blending = solid ? THREE.NormalBlending : THREE.AdditiveBlending;
+    if (part.material.blending === blending) continue;
+    part.material.blending = blending;
+    part.material.needsUpdate = true;
+  }
+}
 
 /**
  * Resolves the tip-aura color, accent highlight, black-hole singularity core flag, and scale for a magic staff.
@@ -144,7 +167,7 @@ export function thirdPersonGripProfile(id, isTool) {
     };
   }
   if (isTool === 'staff') {
-    if (id === 'cinder_grimoire') {
+    if (isGrimoire(id)) {
       return {
         style: 'grimoire',
         targetSize: 0.62,
@@ -353,7 +376,7 @@ import { RANK_ARMOR } from '../game/villagers.js';
 import { RANKS } from '../game/garrison.js';
 import { ARCHETYPES } from '../game/mercenaries.js';
 import { ARMOR_THEMES } from '../game/mercenaries-data.js';
-import { rankSetPieces } from '../game/armour.js';
+import { rankSetPieces, wardenSuitPieces } from '../game/armour.js';
 import { npcArmourIds, registerArmourLook } from './armour-models.js';
 import { NPC_LOOKS } from './crafted-armour.js';
 
@@ -366,6 +389,10 @@ const kindOfTheme = (name) => (/fur/i.test(name) ? 'fur'
     : /silk|weave|garb|coat|cloak|robe|vestment/i.test(name) ? 'cloth'
       : /crystal|glass(?!.*obsidian)/i.test(name) ? 'crystal' : 'plate');
 export function hunterArmourIds(h) {
+  if (h.suit === 'vigil') {
+    const p = wardenSuitPieces(); // head, shoulders, body, arms, legs, feet
+    return [p[0], p[2], p[5], null, p[3], p[4], p[1]];
+  }
   if (h.faction === 'guild' && h.guildRank) {
     const p = rankSetPieces(h.guildRank); // head, shoulders, body, arms, legs, feet
     if (p.length) return [p[0], p[2], p[5], null, p[3], p[4], p[1]];
@@ -683,6 +710,7 @@ export class PlayerModel {
     const eyeL = part(0.07, 0.07, 0.02, eyes, -0.11, 1.22, 0.215), eyeR = part(0.07, 0.07, 0.02, eyes, 0.11, 1.22, 0.215);
     g.add(eyeL, eyeR);
     this.lookParts.eyes.push(eyeL, eyeR);
+    this.eyes = [eyeL, eyeR];
     this.brows = [some(part(0.1, 0.03, 0.02, hair, -0.11, 1.285, 0.216)), some(part(0.1, 0.03, 0.02, hair, 0.11, 1.285, 0.216))];
     this.beardPieces = {
       stubble: some(part(0.4, 0.13, 0.012, hair, 0, 1.065, 0.212)),
@@ -1049,6 +1077,13 @@ export class PlayerModel {
     this.staffAuraGroup.add(this.staffAuraCore, this.staffAuraHalo, this.staffAuraRing, this.staffAuraVoid);
     this.held.add(this.staffAuraGroup);
     this.staffAuraSpec = null;
+    // a held grimoire's book, floating at the left shoulder
+    this.grimoireBook = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.grimoireBook.castShadow = true;
+    this.grimoireBook.visible = false;
+    g.add(this.grimoireBook);
+    this.grimoireCache = new Map();
+    this.heldPop = 0;
     this.heldTipCache = new Map();
     this.heldOrder = 'XYZ';
     this.heldId = null;
@@ -1216,7 +1251,9 @@ export class PlayerModel {
   // (armourScale, set by setAura).
   applyFrameScale() {
     const [wide, tall] = this.lookScale ?? [1, 1], k = (this.armourScale ?? 1) * (this.heroGrow ?? 1);
-    this.frame.scale.set(wide * k, tall * k, wide * k);
+    // Mirrored across x: the figure faces +z, so the rig's armR (+x) would otherwise be its left hand,
+    // and the held item would sit on the opposite side to the first-person view.
+    this.frame.scale.set(-wide * k, tall * k, wide * k);
   }
 
   // Show the parts this look has. Hair that stands up hides under a helmet or a hat, and a hat under a helmet.
@@ -1309,6 +1346,11 @@ export class PlayerModel {
         m.rotation.y = a;
       });
     }
+    if (this.grimoireBook.visible) {
+      // open in front of the player at waist height, its pages tipped up and turned toward them to read
+      this.grimoireBook.position.set(0, 1.05 + Math.sin(t * 2.2) * 0.05, 0.85);
+      this.grimoireBook.rotation.set(1.15 + Math.sin(t * 1.7) * 0.05, Math.PI + Math.sin(t * 0.9) * 0.08, Math.sin(t * 1.3) * 0.04);
+    }
     if (this.staffAuraGroup?.visible) {
       const pulse = 1 + Math.sin(t * 5.2) * 0.14;
       const specScale = this.staffAuraSpec?.scale ?? 1;
@@ -1325,7 +1367,19 @@ export class PlayerModel {
         m.position.set(Math.cos(a) * r, Math.sin(t * 3.5 + i * 1.4) * 0.08, Math.sin(a) * r);
         m.rotation.y = a;
       });
+      if (this.heldStyle === 'grimoire') this.flameMotes(t, -1);
     }
+  }
+
+  // A fireball's flames lick upward off the orb and shrink as they go; other elements keep their orbit.
+  // dir: which way is up in the orb's own space (the arm hangs down, so its up is -y).
+  flameMotes(t, dir = 1) {
+    if (grimoireElement(this.heldId) !== 'fire') return;
+    this.staffAuraMotes.forEach((m, i) => {
+      const k = (t * 1.8 + i / this.staffAuraMotes.length) % 1, a = i * 2.4 + t;
+      m.position.set(Math.cos(a) * 0.08 * (1 - k), dir * (0.06 + k * 0.32), Math.sin(a) * 0.08 * (1 - k));
+      m.scale.setScalar(1.4 * (1 - k) + 0.2);
+    });
   }
 
   // Show the aura of a full armor set (an id from game/sets.js), or none for null. The higher the set's
@@ -1531,6 +1585,35 @@ export class PlayerModel {
     return this.joints.map((j) => j.hinge);
   }
 
+  // Starfall's yellow glow in the eyes: a bright core over each eye and a soft halo and streak round it,
+  // made on first use. k: 0 (off) to 1.
+  glowEyes(k, clock) {
+    if (!k && !this.eyeGlow) return;
+    if (!this.eyeGlow) {
+      const core = new THREE.MeshBasicMaterial({ color: 0xfff6b0, transparent: true, depthWrite: false, fog: false });
+      const halo = new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+      const box = new THREE.BoxGeometry(1, 1, 1);
+      this.eyeGlow = { core, halo, parts: [] };
+      for (const eye of this.eyes ?? []) {
+        const c = new THREE.Mesh(box, core), h = new THREE.Mesh(box, halo), streak = new THREE.Mesh(box, halo);
+        c.scale.set(0.08, 0.08, 0.02);
+        c.position.z = 0.012;
+        h.scale.set(0.19, 0.15, 0.01);
+        h.position.z = 0.014;
+        streak.scale.set(0.3, 0.028, 0.01);
+        streak.position.set(eye.position.x < 0 ? -0.1 : 0.1, 0, 0.016); // drawn out to the side, as a glare
+        for (const part of [c, h, streak]) part.renderOrder = 14;
+        eye.add(c, h, streak);
+        this.eyeGlow.parts.push(c, h, streak);
+      }
+    }
+    const on = k > 0.01;
+    for (const part of this.eyeGlow.parts) part.visible = on;
+    if (!on) return;
+    this.eyeGlow.core.opacity = Math.min(1, k * 1.2);
+    this.eyeGlow.halo.opacity = k * (0.55 + Math.sin(clock * 9) * 0.12);
+  }
+
   joinJoints() {
     if (!this.joints) return;
     this.joints.forEach(joinLimb);
@@ -1554,10 +1637,12 @@ export class PlayerModel {
     const k = Math.min(1, Math.max(0, (next - 1) / Math.max(0.001, full - 1)));
     if (this.heroGrow !== undefined) this.frame.position.y = -0.95 * this.frame.scale.y * k; // previews keep their own breathing offset
     if (!big) {
-      this.joinJoints();
+      if (this.heroSplit) this.joinJoints();
+      this.heroSplit = false;
       return null;
     }
     const [elbowL, elbowR, kneeL, kneeR] = this.splitJoints();
+    this.heroSplit = true;
     const sway = Math.sin(clock * 2.2) * 0.05;
     this.armL.rotation.set(-2.45 * k + sway, 0, -0.7 * k); // fist thrust up and out,
     elbowL.rotation.set(-0.75 * k, 0, 0); // the elbow a little bent
@@ -1633,6 +1718,54 @@ export class PlayerModel {
     this.armL.rotation.set(-1.3 + 0.9 * k, 0, 0.2 - 0.7 * k);
     tilt(2.1 - 2.6 * k, 0.2 - 0.6 * k);
     return { lift: -0.22, yaw: 0.6 - 1.4 * k, pitch: 0.4 - 0.15 * k };
+  }
+
+  // The meteor cast, from the key art's overhead cast (references/poses.md, pose 5). channel: the casting
+  // hand raised high over the head, the other out ahead steadying it, elbows a little bent, knees soft,
+  // the body turned so the raised arm shows, trembling more as the circle grows. release: the casting
+  // hand flung down at the ground ahead, a lunge onto the front knee, the other arm thrown back.
+  poseMeteorCast(m, clock) {
+    const ease = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
+    const [elbowL, elbowR, kneeL, kneeR] = this.splitJoints();
+    this.meteorSplit = true;
+    if (m.star) {
+      // Starfall: reaching up as if taking the stars down out of the sky, leaning back to look up at them,
+      // legs hanging loose under the body as it rises; in the shower the raised hand pulls down in time with
+      // the stars, the other open overhead. On the way down it all eases back to standing.
+      const w = m.phase === 'channel' ? ease(m.t / 0.35) : m.phase === 'descend' ? 1 - ease(m.t / 0.9) : 1;
+      const shower = m.phase === 'channel' ? 0 : 1, pull = Math.sin(clock * 5) * 0.22 * shower, sway = Math.sin(clock * 1.7) * 0.06;
+      this.armR.rotation.set((-3.0 + pull + 0.35 * shower) * w, 0, (0.15 + 0.2 * shower) * w);
+      elbowR.rotation.set((-0.15 - Math.max(0, pull)) * w, 0, 0);
+      this.armL.rotation.set((-2.6 + 0.2 * shower - sway) * w, 0, (-0.35 - 0.55 * shower) * w);
+      elbowL.rotation.set(-0.35 * w, 0, 0);
+      this.legL.rotation.set((0.12 + sway) * w, 0, -0.06 * w);
+      kneeL.rotation.set(0.4 * w, 0, 0);
+      this.legR.rotation.set((0.32 - sway) * w, 0, 0.06 * w);
+      kneeR.rotation.set(0.65 * w, 0, 0);
+      return { lift: 0, yaw: (0.3 + sway) * w, pitch: -0.14 * w };
+    }
+    if (m.phase === 'channel') {
+      const k = ease(m.t / 0.35), grow = Math.min(1, m.t / (m.time || 2)), shake = grow * Math.sin(clock * 43) * 0.05;
+      this.armR.rotation.set(-2.9 * k + shake, 0, 0.12 * k);
+      elbowR.rotation.set(-0.3 * k * (1 - grow * 0.6), 0, 0); // straightens as the power gathers
+      this.armL.rotation.set(-1.1 * k - shake, 0, -0.55 * k);
+      elbowL.rotation.set(-0.6 * k, 0, 0);
+      this.legL.rotation.set(-0.2 * k, 0, -0.12 * k);
+      kneeL.rotation.set(0.15 * k, 0, 0);
+      this.legR.rotation.set(0.18 * k, 0, 0.12 * k);
+      kneeR.rotation.set(0.1 * k, 0, 0);
+      return { lift: -0.03 * k, yaw: 0.35 * k + shake * 0.5, pitch: -0.06 * k };
+    }
+    const k = ease(m.t / 0.1);
+    this.armR.rotation.set(-2.9 + 2.1 * k, 0, 0.12 + 0.03 * k); // overhead, then flung down at the ground ahead
+    elbowR.rotation.set(0, 0, 0);
+    this.armL.rotation.set(-1.1 + 1.75 * k, 0, -0.55 + 0.15 * k); // swung back to balance
+    elbowL.rotation.set(-0.6 + 0.3 * k, 0, 0);
+    this.legL.rotation.set(-0.2 - 0.55 * k, 0, -0.12); // a lunge onto the front knee
+    kneeL.rotation.set(0.15 + 0.5 * k, 0, 0);
+    this.legR.rotation.set(0.18 + 0.45 * k, 0, 0.12);
+    kneeR.rotation.set(0.1 + 0.25 * k, 0, 0);
+    return { lift: -0.14 * k, yaw: 0.35 - 0.15 * k, pitch: 0.32 * k };
   }
 
   /**
@@ -2135,6 +2268,7 @@ export class PlayerModel {
   setHeld(id, isTool = false) {
     if (this.eating > 0) return; // the hand is busy eating or drinking
     if (id === this.heldId && isTool === this.heldKind) return;
+    this.heldPop = 1; // the new thing comes up into the hand
     this.heldId = id;
     this.heldKind = isTool;
     this.heldIsBow = isTool === 'bow';
@@ -2144,6 +2278,8 @@ export class PlayerModel {
     if (!this.heldIsBow) this.heldNock.visible = false;
     this.staffAuraSpec = this.heldIsStaff ? staffAuraSpec(id) : null;
     this.staffAuraGroup.visible = !!(id && this.staffAuraSpec);
+    this.grimoireBook.visible = false;
+    if (this.staffAuraGroup.parent !== this.held) this.held.add(this.staffAuraGroup);
     if (!id) {
       this.heldStyle = 'item';
       this.heldOrder = 'XYZ';
@@ -2206,7 +2342,9 @@ export class PlayerModel {
       this.heldCache.set(key, geometry);
     }
     this.held.geometry = this.heldCache.get(key);
-    this.held.scale.setScalar(profile.style === 'item' ? 0.55 : 1);
+    this.heldBaseScale = profile.style === 'item' ? 0.55 : 1;
+    this.held.scale.setScalar(this.heldBaseScale);
+    if (profile.style === 'grimoire') this.floatGrimoire(id);
     this.held.position.set(...profile.pos);
     this.heldRestRot = [...profile.rot];
     this.held.rotation.order = this.heldOrder;
@@ -2217,10 +2355,30 @@ export class PlayerModel {
       this.staffAuraCore.material.color.setHex(aura.color);
       this.staffAuraHalo.material.color.setHex(aura.color);
       this.staffAuraRing.material.color.setHex(aura.accent);
+      this.staffAuraRing.visible = profile.style !== 'grimoire'; // an orb in the hand, no halo ring
+      setOrbSolid([this.staffAuraCore, this.staffAuraHalo, ...this.staffAuraMotes], profile.style === 'grimoire');
       this.staffAuraVoid.visible = !!aura.voidCore;
-      this.staffAuraMotes.forEach((m, i) => m.material.color.setHex(i % 2 ? aura.accent : aura.color));
+      this.staffAuraMotes.forEach((m, i) => { m.material.color.setHex(i % 2 ? aura.accent : aura.color); m.scale.setScalar(1); });
       this.updateEffectFx(0, this.effectTime);
     }
+    if (profile.style === 'grimoire') this.staffAuraGroup.position.set(0, -0.66, 0.1);
+  }
+
+  // The book leaves the hand to float at the left shoulder; the hand keeps only the element's orb.
+  floatGrimoire(id) {
+    if (!this.grimoireCache.has(id)) {
+      const geometry = toGeometry(this.itemModels.get(id)).clone();
+      geometry.computeBoundingBox();
+      const size = geometry.boundingBox.getSize(new THREE.Vector3()), centre = geometry.boundingBox.getCenter(new THREE.Vector3());
+      geometry.translate(-centre.x, -centre.y, -centre.z);
+      geometry.scale(...Array(3).fill(0.5 / (Math.max(size.x, size.y, size.z) || 1)));
+      this.grimoireCache.set(id, geometry);
+    }
+    this.grimoireBook.geometry = this.grimoireCache.get(id);
+    this.grimoireBook.visible = true;
+    this.held.visible = false;
+    this.armR.add(this.staffAuraGroup);
+    this.staffAuraGroup.position.set(0, -0.66, 0.1);
   }
 
   /**
@@ -2489,7 +2647,16 @@ export class PlayerModel {
       liftY += pose.lift;
       frameYaw = pose.yaw;
       bladePitch = pose.pitch;
+    } else if (this.meteorCast && !paddling) {
+      const pose = this.poseMeteorCast(this.meteorCast, clock);
+      liftY += pose.lift;
+      frameYaw = pose.yaw;
+      bladePitch = pose.pitch;
+    } else if (this.meteorSplit) {
+      this.meteorSplit = false;
+      this.joinJoints();
     }
+    this.glowEyes(this.meteorCast?.star && !paddling ? (this.meteorCast.phase === 'descend' ? 1 - this.meteorCast.t / 0.9 : Math.min(1, this.meteorCast.t / 0.3)) : 0, clock);
     const heroPose = this.poseHeroDive(dt, clock);
     if (heroPose) {
       frameYaw = heroPose.yaw;
@@ -2499,7 +2666,7 @@ export class PlayerModel {
 
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
-    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : this.bladeArt && !paddling ? bladePitch : basePitch;
+    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : (this.bladeArt || this.meteorCast) && !paddling ? bladePitch : basePitch;
 
     this.waterFx = null;
     if (this.eating > 0) {
@@ -2548,6 +2715,12 @@ export class PlayerModel {
       this.group.scale.set(1 + flinch * 0.12, 1 - flinch * 0.14, 1 + flinch * 0.12);
       this.group.rotation.x = basePitch - flinch * 0.25;
       this.wasHurt = this.hurt > 0;
+    }
+    if (this.heldPop > 0) {
+      this.heldPop = Math.max(0, this.heldPop - dt * 5);
+      const k = 1 - this.heldPop;
+      if (!this.eating) this.held.scale.setScalar((this.heldBaseScale ?? 1) * (0.25 + 0.75 * k * (2 - k)));
+      if (!(this.draw > 0) && !(this.swing > 0)) this.armR.rotation.x += 0.7 * Math.sin(this.heldPop * Math.PI); // the arm dips to take it
     }
     // Turn smoothly toward the facing angle and animate active clothing/enchantment visuals.
     this.updateEffectFx(dt, clock);
@@ -2814,12 +2987,13 @@ export class MercenaryFigures {
         model.setArmor(h.armor);
         const wear = hunterArmourIds(h);
         if (wear) model.setWornArmour(wear);
+        if (h.suit) { model.armourScale = 2; model.applyFrameScale(); } // an EX suit: twice life size, as on the player
         const arch = ARCHETYPES[h.archetype];
         const grip = arch?.style === 'bow' ? 'bow' : arch?.style === 'magic' ? 'staff' : true;
         if (this.itemModels && h.weapon) model.setHeld(h.weapon, grip);
         const tag = h.ally
           ? (h.faction === 'guild' ? `Ally Adventurer · ${h.guildRank}` : `Ally Mercenary · T${h.tier}`)
-          : (h.faction === 'guild' ? `Guild ${h.guildRank}` : `Tier ${h.tier}`);
+          : (h.faction === 'guild' ? `Guild ${h.guildRank}` : h.faction === 'warden' ? 'Last Warden' : `Tier ${h.tier}`);
         model.setTitle({
           name: h.title ?? h.epithet ?? tag,
           rarity: h.ally ? 'legendary' : (h.rarity ?? (h.faction === 'guild' ? 'legendary' : 'epic')),
@@ -3012,6 +3186,7 @@ export class Enemies {
       body: toGeometry(rig.body),
       parts: rig.parts.map((p) => ({ ...p, geometry: toGeometry(p.model).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]) })),
       winged: rig.parts.some((p) => p.kind === 'wing'), // jointed wings that fold and beat (the dragons)
+      titan: rig.parts.some((p) => p.kind === 'hips'), // posed joint by joint by its own motion (the Unmade Titan)
     }]));
     this.gusts = new Gusts(scene); // the wind their wings make
     // whatever they throw, in flight: unit cubes, stretched and coloured to suit each kind of shot
@@ -3051,6 +3226,36 @@ export class Enemies {
     return entry;
   }
 
+  // The Unmade Titan (render/titan-rig.js) is posed whole by its own motion, not part by part: seated
+  // on its throne, rising from it, striding, gathering itself for a blow, and following the player with
+  // its head. It turns slowly, never squashes when struck (it flinches instead) and is drawn at its full
+  // size whatever its health, and each footfall raises dust.
+  poseTitan(e, v, kind, dt, clock) {
+    const rig = this.kinds[e.kind], dir = e.dir ?? 0;
+    const m = (v.titan ??= { motion: new TitanMotion(), x: e.x, z: e.z, heading: dir, at: new THREE.Vector3() });
+    const speed = dt > 0 ? Math.min(12, Math.hypot(e.x - m.x, e.z - m.z) / dt) : 0;
+    m.x = e.x;
+    m.z = e.z;
+    if (e.seated || e.rise != null || !(dt > 0)) m.heading = dir; // on its throne it faces just as the throne does
+    else {
+      let turn = dir - m.heading;
+      turn -= Math.round(turn / (Math.PI * 2)) * Math.PI * 2;
+      m.heading += turn * Math.min(1, dt * 2.2);
+    }
+    const p = this.game.player;
+    const look = p ? { yaw: Math.atan2(-(p.z - e.z), p.x - e.x) - m.heading, pitch: Math.atan2((p.y ?? e.y) + 1.5 - (e.y + TITAN_EYES), Math.hypot(p.x - e.x, p.z - e.z)) } : null;
+    const J = m.motion.update(e, dt, { time: clock + e.id, speed, look, kindSpeed: kind.speed });
+    poseTitan(v.parts.map((q) => q.mesh), rig.parts.map((q) => q.pivot), J);
+    v.group.position.set(e.x, e.y, e.z);
+    v.group.rotation.set(0, m.heading, 0);
+    v.group.scale.setScalar(kind.size);
+    for (const s of m.motion.steps) {
+      v.parts[TITAN_PART.foot[s]].mesh.getWorldPosition(m.at);
+      this.gusts.blow(m.at.x, e.y, m.at.z, e.y, 3.5, 0.35, 0x4a4440);
+    }
+    this.flashStruck(e, v, dt);
+  }
+
   // Red over the whole creature while a blow, an arrow, a spell or a guard's strike lands (e.struck
   // counts them). The kind's material is shared, so a struck one wears its own red copy until it fades.
   flashStruck(e, v, dt) {
@@ -3080,6 +3285,10 @@ export class Enemies {
     for (const e of this.game.enemies) {
       alive.add(e.id);
       const v = this.shown.get(e.id) ?? this.add(e);
+      if (this.kinds[e.kind].titan) {
+        this.poseTitan(e, v, ENEMY_KINDS[e.kind], dt, clock);
+        continue;
+      }
       const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? RIG_GAITS[this.kinds[e.kind].gait] ?? GAITS.gloomling, t = clock + e.id;
       // ease in and out of the walk, so limbs never snap to rest
       v.step += ((e.moving ? 1 : 0) - v.step) * Math.min(1, dt * 8);

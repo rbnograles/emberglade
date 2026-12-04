@@ -4,7 +4,7 @@
  * How: Generates 180 deterministic Main Story Quests across 15 Story Arcs (12 Continental Region
  * Arcs × 12 chapters = 144 regional main quests + 3 Mercenary Saga Arcs × 12 chapters = 36
  * dedicated mercenary & fortress-raid quests). Every quest binds to a real continental coordinate
- * across Emberglade's `~60,000 × 30,000` world (Fortresses, Known/Calamity Dungeons, Twelve Seals,
+ * across Emberglade's `22,464 × 10,560` world (Fortresses, Known/Calamity Dungeons, Twelve Seals,
  * Keeper Hearths, Velaris, or seeded sector outposts) and carries an explicit narrative link to
  * Hesper's Watchers, the Twelve Seals, and the Unmade Titan.
  * Why: Expands Emberglade's main story from Hesper's 3-day camp prologue into a true world-spanning
@@ -22,8 +22,9 @@ import { bearing } from './quests.js';
 import { BIOMES } from '../world/biomes.js';
 import { REGION_ORDER, regionOf } from '../world/regions.js';
 import { FORTRESS_SPECS, fortressTierDef } from '../world/fortresses.js';
-import { TWELVE_ORDER, LORE } from './mythics.js';
+import { TWELVE_ORDER, LORE, MYTHICS } from './mythics.js';
 import { KEEPERS } from './keepers.js';
+import { tierSpots } from '../world/region-map.js';
 import { checkTitleUnlocks } from './titles.js';
 
 export const WORLD_STORY_GUIDE_ID = 'worldstory:tracked';
@@ -49,20 +50,81 @@ export const HESPER_MILESTONES = Object.freeze([
   { count: 180, title: 'Eternal Witness of the Watch', coins: 50000, xpLevels: 15.0, statPoints: 17, skillPoints: 20 },
 ]);
 
+// Each arc's badge is its country's one name (BIOMES[biome].name, docs/world-lore.md Q8). The Open
+// Ocean has no dungeon of its own: its eighth chapter is its second keeper's hearth instead.
 const REGIONAL_ARCS = Object.freeze([
-  { id: 'arc_meadow', biome: 'meadow', sector: 0, name: 'Chronicles of the First Watch', badge: 'Meadowlands', color: '#78c850', dungeonKey: 'known:0' },
+  { id: 'arc_meadow', biome: 'meadow', sector: 0, name: 'Chronicles of the First Watch', badge: 'Green Meadow', color: '#78c850', dungeonKey: 'known:0' },
   { id: 'arc_autumn', biome: 'autumn', sector: 1, name: 'Whispering Leaves & Spies', badge: 'Autumn Woods', color: '#e08b3a', dungeonKey: 'known:1' },
   { id: 'arc_blossom', biome: 'blossom', sector: 2, name: 'Petals of the Choir', badge: 'Blossom Grove', color: '#e87fa8', dungeonKey: 'calamity:2' },
-  { id: 'arc_pine', biome: 'pine', sector: 3, name: 'Timber & Traitors', badge: 'Pine Woods', color: '#45a86b', dungeonKey: 'known:2' },
+  { id: 'arc_pine', biome: 'pine', sector: 3, name: 'Timber & Traitors', badge: 'Pine Forest', color: '#45a86b', dungeonKey: 'known:2' },
   { id: 'arc_sand', biome: 'sand', sector: 4, name: 'Sun-Scrolls of the Flats', badge: 'Sandy Flats', color: '#e6c25a', dungeonKey: 'calamity:4' },
   { id: 'arc_canyon', biome: 'canyon', sector: 5, name: 'Echoes in Red Sandstone', badge: 'Canyon Lands', color: '#d96548', dungeonKey: 'calamity:5' },
-  { id: 'arc_mountain', biome: 'mountain', sector: 6, name: 'Stones of the Titan', badge: 'High Mountains', color: '#9ab0c4', dungeonKey: 'known:3' },
+  { id: 'arc_mountain', biome: 'mountain', sector: 6, name: 'Stones of the Titan', badge: 'Mountains', color: '#9ab0c4', dungeonKey: 'known:3' },
   { id: 'arc_snow', biome: 'snow', sector: 7, name: 'Pale Signal Fires', badge: 'Snowy Peaks', color: '#bfe6f5', dungeonKey: 'calamity:7' },
-  { id: 'arc_winter', biome: 'winter', sector: 8, name: 'Frozen Watchers of Rimeheart', badge: 'Rimeheart Tundra', color: '#7fd8ff', dungeonKey: 'calamity:8' },
+  { id: 'arc_winter', biome: 'winter', sector: 8, name: 'Frozen Watchers of the Wastes', badge: 'Frozen Wastes', color: '#7fd8ff', dungeonKey: 'calamity:8' },
   { id: 'arc_ash', biome: 'ash', sector: 9, name: 'Cinders of the Pact', badge: 'Ashlands', color: '#9c8f88', dungeonKey: 'calamity:9' },
-  { id: 'arc_volcano', biome: 'volcano', sector: 10, name: 'Heart of the Unmade', badge: 'Volcanic Lands', color: '#ff5a26', dungeonKey: 'calamity:10' },
-  { id: 'arc_ocean', biome: 'ocean', sector: 11, name: 'Watchers Beyond the Tide', badge: 'Outer Seas', color: '#4298e6', dungeonKey: 'calamity:11' },
+  { id: 'arc_volcano', biome: 'volcano', sector: 10, name: 'Heart of the Unmade', badge: 'Volcano', color: '#ff5a26', dungeonKey: 'calamity:10' },
+  { id: 'arc_ocean', biome: 'ocean', sector: 11, name: 'Watchers Beyond the Tide', badge: 'Open Ocean', color: '#4298e6', dungeonKey: null },
 ]);
+
+// A keeper's country: keepers.js names the sea, frozen and volcanic keepers by their harsh ground.
+const KEEPER_COUNTRY = Object.freeze({ deep: 'ocean', frost: 'winter', heat: 'volcano' });
+
+/** The id of the Twelve guardian whose seal lies in a country (`MYTHICS[id].biome`), or null. */
+export const countryGuardian = (biome) => TWELVE_ORDER.find((id) => MYTHICS[id]?.biome === biome) ?? null;
+
+/** The keepers whose hearths lie in a country, in keepers.js order (none for the Canyon Lands, Snowy Peaks and Ashlands). */
+export const countryKeepers = (biome) => KEEPERS.filter((k) => (KEEPER_COUNTRY[k.biome] ?? k.biome) === biome);
+
+// A dry spot inside a country (a region of that tier), for a chapter that has no fixed site there.
+function countrySpot(gen, biome, salt) {
+  if (!gen?.regionMap || !gen.natural) return null;
+  let n = 0;
+  for (const [x, z] of tierSpots(gen.regionMap, biome, (gen.seed ?? 1) + salt)) {
+    if (++n > 400) break;
+    const t = gen.natural(x, z);
+    if (!t.water && !t.lava) return { x, z };
+  }
+  return null;
+}
+
+// `n` dry spots spread over a country's regions (tierSpots takes them in turn), nearest Hesper's camp
+// first, so an arc's chapters walk outward through its own country. Short when the country has no land.
+function countrySpots(gen, biome, salt, n) {
+  if (!gen?.regionMap || !gen.natural) return [];
+  const out = [];
+  let tries = 0;
+  for (const [x, z] of tierSpots(gen.regionMap, biome, (gen.seed ?? 1) + salt)) {
+    if (++tries > 600 || out.length >= n) break;
+    const t = gen.natural(x, z);
+    if (!t.water && !t.lava && out.every((s) => Math.hypot(s.x - x, s.z - z) > 160)) out.push({ x, z });
+  }
+  const from = gen.camp ?? { x: 0, z: 0 };
+  return out.sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z));
+}
+
+// The fortresses of each country, gentlest first (docs/world-lore.md Q3): a fortress belongs to the
+// country it stands in. The Open Ocean has no land and so no fortress: its arc storms the four that
+// stand nearest its waters.
+function fortressesByCountry(gen, fortresses) {
+  const by = new Map();
+  for (const f of fortresses.values()) {
+    const tier = gen?.regionAt?.(f.x, f.z)?.tier;
+    if (!tier) continue;
+    if (!by.has(tier)) by.set(tier, []);
+    by.get(tier).push(f);
+  }
+  if (gen?.regionMap) {
+    const sea = [];
+    for (const s of tierSpots(gen.regionMap, 'ocean', (gen.seed ?? 1) + 977)) if (sea.push(s) >= 300) break;
+    if (sea.length) {
+      const reach = (f) => Math.min(...sea.map(([x, z]) => Math.hypot(f.x - x, f.z - z)));
+      by.set('ocean', [...fortresses.values()].map((f) => [f, reach(f)]).sort((a, b) => a[1] - b[1]).slice(0, 4).map(([f]) => f));
+    }
+  }
+  for (const list of by.values()) list.sort((a, b) => a.tier - b.tier || a.level - b.level);
+  return by;
+}
 
 const MERC_ARCS = Object.freeze([
   {
@@ -102,7 +164,7 @@ const MERC_ARCS = Object.freeze([
 
 /**
  * Computes a deterministic continental dry-land coordinate inside angular sector `sector` (`0..11`)
- * and distance band `dist`, matching the `~60,000 × 30,000` elliptical continent spread.
+ * and distance band `dist`, matching the `22,464 × 10,560` elliptical continent spread.
  *
  * @param {Object} gen - `Worldgen` instance.
  * @param {number} sector - Compass sector (`0..11`).
@@ -148,7 +210,7 @@ function sectorSpot(gen, sector, dist, salt, allowSea = false) {
  *   regional Known/Calamity Dungeon, Keeper Hearth, Twelve Seal, and Watcher Reconnaissance posts.
  * - Builds 3 Mercenary Saga Arcs (`36` quests) tied directly to `FORTRESS_SPECS` and named fighters
  *   in `game.mercenaries.roster` (`STORY_LINKS`).
- * Why: Every quest has real coordinates across the `60,000 × 30,000` globe, explicit ties to Hesper's
+ * Why: Every quest has real coordinates across the `22,464 × 10,560` globe, explicit ties to Hesper's
  * overarching narrative, and concrete 3D gameplay objectives.
  * Benefits:
  * - 180 main questlines cleanly organized by Arc, Region, and Mercenary Saga with zero overlap clutter.
@@ -164,12 +226,7 @@ export function buildWorldStoryCatalog(game) {
   const arcs = [];
   const byId = new Map();
 
-  const fortBySector = new Map();
-  for (const f of fortresses.values()) {
-    if (!fortBySector.has(f.sector)) fortBySector.set(f.sector, []);
-    fortBySector.get(f.sector).push(f);
-  }
-  for (const list of fortBySector.values()) list.sort((a, b) => a.tier - b.tier || a.level - b.level);
+  const fortByCountry = fortressesByCountry(gen, fortresses);
 
   const pushQuest = (arc, q) => {
     const full = {
@@ -188,12 +245,16 @@ export function buildWorldStoryCatalog(game) {
   REGIONAL_ARCS.forEach((arcSpec, arcIdx) => {
     const reg = regionOf(arcSpec.biome);
     const biomeName = BIOMES[arcSpec.biome]?.name ?? arcSpec.badge;
-    const regForts = fortBySector.get(arcSpec.sector) ?? [];
-    const keeper = KEEPERS[arcIdx % KEEPERS.length];
-    const keeperSite = game?.encounters?.sites?.get(keeper.id);
-    const twelveId = TWELVE_ORDER[arcIdx % TWELVE_ORDER.length];
+    const regForts = fortByCountry.get(arcSpec.biome) ?? [];
+    // Each arc takes its own country's seal and keepers (docs/world-lore.md Q3). Quest ids stay
+    // `${arc}:${chapter}`, so a saved chapter keeps its id and only its target follows the fix.
+    const [keeper = null, secondKeeper = null] = countryKeepers(arcSpec.biome);
+    const keeperSite = keeper ? game?.encounters?.sites?.get(keeper.id) : null;
+    const secondSite = secondKeeper ? game?.encounters?.sites?.get(secondKeeper.id) : null;
+    const twelveId = countryGuardian(arcSpec.biome) ?? TWELVE_ORDER[arcIdx % TWELVE_ORDER.length];
     const twelveSite = gen?.twelve?.get(twelveId);
-    const dungeon = gen?.fixedDungeons?.get(arcSpec.dungeonKey);
+    const dungeon = arcSpec.dungeonKey ? gen?.fixedDungeons?.get(arcSpec.dungeonKey) : null;
+    const quietSpot = keeper ? null : countrySpot(gen, arcSpec.biome, 613 + arcIdx * 7);
     const minLv = Math.max(1, reg.min ?? 10);
     const maxLv = Math.max(minLv + 20, reg.cap ?? 100);
     const lvAt = (stepIdx) => Math.round(minLv + ((maxLv - minLv) * stepIdx) / 11);
@@ -209,11 +270,13 @@ export function buildWorldStoryCatalog(game) {
       questIds: [],
     };
 
-    const spotA = sectorSpot(gen, arcSpec.sector, 700 + arcIdx * 380, 1, arcSpec.biome === 'ocean');
-    const spotB = sectorSpot(gen, arcSpec.sector, 2900 + arcIdx * 620, 2, arcSpec.biome === 'ocean');
-    const spotC = sectorSpot(gen, arcSpec.sector, 5400 + arcIdx * 760, 3, arcSpec.biome === 'ocean');
-    const spotD = sectorSpot(gen, arcSpec.sector, 8600 + arcIdx * 820, 4, arcSpec.biome === 'ocean');
-    const spotE = sectorSpot(gen, arcSpec.sector, 12200 + arcIdx * 780, 5, arcSpec.biome === 'ocean');
+    // the open-ground chapters stand in the arc's own country, nearest first; the Open Ocean's at sea
+    const own = arcSpec.biome === 'ocean' ? [] : countrySpots(gen, arcSpec.biome, 431 + arcIdx * 13, 5);
+    const spotA = own[0] ?? sectorSpot(gen, arcSpec.sector, 700 + arcIdx * 380, 1, arcSpec.biome === 'ocean');
+    const spotB = own[1] ?? sectorSpot(gen, arcSpec.sector, 2900 + arcIdx * 620, 2, arcSpec.biome === 'ocean');
+    const spotC = own[2] ?? sectorSpot(gen, arcSpec.sector, 5400 + arcIdx * 760, 3, arcSpec.biome === 'ocean');
+    const spotD = own[3] ?? sectorSpot(gen, arcSpec.sector, 8600 + arcIdx * 820, 4, arcSpec.biome === 'ocean');
+    const spotE = own[4] ?? sectorSpot(gen, arcSpec.sector, 12200 + arcIdx * 780, 5, arcSpec.biome === 'ocean');
 
     const f0 = regForts[0];
     const f1 = regForts[1];
@@ -222,6 +285,27 @@ export function buildWorldStoryCatalog(game) {
 
     const captainA = roster[(arcIdx * 5 + 1) % Math.max(1, roster.length)];
     const captainB = roster[(arcIdx * 5 + 42) % Math.max(1, roster.length)];
+
+    const hearth = (k, site, fallback) => ({
+      title: `The Hearth of ${k.name}`,
+      kind: 'keeper',
+      keeperId: k.id,
+      text: `Restore ${k.name}'s hearth at ${k.site}`,
+      hesperLink: `Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.`,
+      x: site?.x ?? fallback.x,
+      z: site?.z ?? fallback.z,
+      target: 1,
+    });
+    // The Canyon Lands, Snowy Peaks and Ashlands have no keeper: their seventh chapter is a Watch cairn.
+    const cairn = {
+      title: `No Hearth in ${biomeName}`,
+      kind: 'beacon',
+      text: `Reach the Watchers' cairn in ${biomeName}, a country with no keeper`,
+      hesperLink: `No keeper ever lit a hearth in ${biomeName}, so nothing there pushes the dusk back. Hesper's Watchers keep a cairn there instead.`,
+      x: quietSpot?.x ?? spotC.x,
+      z: quietSpot?.z ?? spotC.z,
+      target: 1,
+    };
 
     const templates = [
       {
@@ -282,17 +366,8 @@ export function buildWorldStoryCatalog(game) {
         z: f1?.z ?? spotC.z,
         target: 1,
       },
-      {
-        title: `The Hearth of ${keeper.name}`,
-        kind: 'keeper',
-        keeperId: keeper.id,
-        text: `Restore ${keeper.name}'s hearth at ${keeper.site}`,
-        hesperLink: `Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.`,
-        x: keeperSite?.x ?? spotC.x,
-        z: keeperSite?.z ?? spotC.z,
-        target: 1,
-      },
-      {
+      keeper ? hearth(keeper, keeperSite, spotC) : cairn,
+      !dungeon && secondKeeper ? hearth(secondKeeper, secondSite, spotD) : {
         title: `Depths of ${dungeon?.name ?? `${arcSpec.badge} Vault`}`,
         kind: 'dungeon',
         dungeonKey: dungeon?.key ?? null,
@@ -345,10 +420,36 @@ export function buildWorldStoryCatalog(game) {
       },
     ];
 
-    templates.forEach((tpl, stepIdx) => {
+    // A country with fewer than four fortresses (the Snowy Peaks, Frozen Wastes, Ashlands and Volcano have
+    // three) fills the gap with its second keeper's hearth when no other chapter has it (Driftmuzzle in
+    // the Frozen Wastes, Kilncrown in the Volcano), else an Unbound war camp in the open.
+    let spare = secondKeeper && !templates.some((t) => t.keeperId === secondKeeper.id) ? secondKeeper : null;
+    const CAMPS = ["Outriders' Camp", 'War Camp', 'Siege Camp', 'War-Council Camp'];
+    let slot = -1; // which of the four fortress chapters: the camp takes that raid's weight
+    const chapters = templates.map((tpl) => {
+      if (tpl.kind === 'fortress') slot++;
+      if (tpl.kind !== 'fortress' || tpl.fortressKey) return tpl;
+      if (spare) {
+        const k = spare;
+        spare = null;
+        return hearth(k, secondSite, tpl);
+      }
+      return {
+        title: `Unbound ${CAMPS[Math.min(slot, CAMPS.length - 1)]} in ${biomeName}`,
+        kind: 'skirmish',
+        camp: true,
+        text: `Break the Unbound camp in ${biomeName}: defeat its five marauders`,
+        hesperLink: `${biomeName} has no fortress left for the Unbound to hold, so they camp in the open and move by night.`,
+        x: tpl.x,
+        z: tpl.z,
+        target: 5,
+      };
+    });
+
+    chapters.forEach((tpl, stepIdx) => {
       const lv = lvAt(stepIdx);
       const id = `${arcSpec.id}:${stepIdx + 1}`;
-      const coins = Math.round((45 + lv * 3.2) * (tpl.kind === 'fortress' ? 1.5 : 1));
+      const coins = Math.round((45 + lv * 3.2) * (tpl.kind === 'fortress' || tpl.camp ? 1.5 : 1));
       const xpLevels = +(0.35 + stepIdx * 0.12).toFixed(2);
       const statPoints = stepIdx === 5 || stepIdx === 11 ? 1 : 0;
       const skillPoints = stepIdx === 11 ? 2 : stepIdx === 5 ? 1 : 0;

@@ -1728,8 +1728,8 @@ export class BigMap {
     const home = g.wakeCheckpoint();
     if (home.kind !== 'start') this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind]);
     if (this.filters.sites) {
-      this.marker(g.gen.frostCentre.x, g.gen.frostCentre.z, '#bfe6f5', 'Rimeheart Tundra');
-      this.marker(g.gen.heatCentre.x, g.gen.heatCentre.z, '#ff7a1a', 'Caldera of the Unmade');
+      this.marker(g.gen.frostCentre.x, g.gen.frostCentre.z, '#bfe6f5', BIOMES.winter.name);
+      this.marker(g.gen.heatCentre.x, g.gen.heatCentre.z, '#ff7a1a', BIOMES.volcano.name);
       for (const [id, site] of g.encounters.sites) {
         const k = KEEPER_BY_ID[id];
         if (g.encounters.restored.has(id)) this.marker(site.x, site.z, '#ffd24a', k.site + ' ✓');

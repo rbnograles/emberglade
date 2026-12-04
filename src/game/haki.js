@@ -1,9 +1,9 @@
 /**
- * Quest-earned Haki pressure stages shared by combat, UI, and rendering.
+ * Quest-earned Will pressure stages shared by combat, UI, and rendering.
  *
  * How: Defines exact radius, pulse power, fear duration, name, and three-color palette for ten
  * increasingly demanding lessons. EX recolors the final stage without changing its balance.
- * Why: Haki growth must be authored by Master Kaien's questline rather than bought as generic ranks.
+ * Why: Will growth must be authored by Master Kaien's questline rather than bought as generic ranks.
  * Benefits:
  * - Combat numbers and visual language advance from the same immutable table.
  * - Phase changes remain testable without Three.js or the DOM.
@@ -23,7 +23,7 @@ export const HAKI_STAGES = Object.freeze([
 
 const EX_APEX = Object.freeze({ core: 0x030105, primary: 0xe0182d, accent: 0xffffff });
 
-/** Returns the clamped combat definition for one 1-based Haki stage. */
+/** Returns the clamped combat definition for one 1-based Will stage. */
 export function hakiStage(rank) {
   const index = Math.max(0, Math.min(HAKI_STAGES.length - 1, Math.floor(rank || 1) - 1));
   return HAKI_STAGES[index];
