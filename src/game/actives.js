@@ -2,7 +2,7 @@
 // running (buffs, a ward, bolts in flight, zones on the ground). The numbers are in skilltree.js.
 // The Game owns one of these as `actives`; the view reads `shots`, `zones` and the events it emits.
 import { NODE, atRank } from './skilltree.js';
-import { ENEMY_KINDS } from './game.js';
+import { ENEMY_KINDS, DAY_SECONDS } from './game.js';
 import { isGreat, levelOf } from './mythics.js';
 import { ceilingOf, BURN_CEILING } from './bossfight.js';
 import { rangedOf, nextArrowSlot, shotPower, velocityAlong, ARROW_LIFE } from './archery.js';
@@ -16,7 +16,7 @@ const HERO_DESCENT_LEAP_MULT = 1; // travel to the marked landing point; range s
 const HERO_DESCENT_HEIGHT = 240; // high enough to pull the hero toward the camera for the descent shot
 const BURN_SHARE = 0.15; // a skill's fire burns for this share of its hit, every second
 // the kinds of active that strike what they reach (the rest heal, guard, or move the player)
-export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent', 'blade_art']);
+export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent', 'blade_art', 'meteor']);
 // A sword art's beats on the ground (stance, dash, cut) and in the air (the untouchable charge, then the cut).
 export const MANA_PER_RANK = 0.1;
 export const BLADE_POSE = 0.42, BLADE_DASH = 0.2, BLADE_CUT = 0.38, BLADE_REACH = 40;
@@ -27,6 +27,10 @@ export const BLADE_FLIGHT = 0.08, BLADE_FALL = 0.26;
 export const BLADE_ALOFT = 2.5;
 const STRIKE_SPOT = 0.65; // the share of Meteor Call's meteors that come down on a creature in the circle
 export const METEOR_FALL = 0.45; // seconds one of Meteor Call's meteors is seen falling before it lands
+// The meteor cast (Meteor, Meteor Fall): a channel in a growing circle (the node's `cast`, shorter by rank),
+// the hand cast down for METEOR_RELEASE s, then the meteor falls from METEOR_SKY tiles up for the node's
+// `fall`. The ground it shatters comes back after METEOR_HEAL s of play.
+export const METEOR_RELEASE = 0.35, METEOR_SKY = 60, METEOR_HEAL = 600;
 // Conqueror's Haki. Its will is the caster's level, and WILL_PER_RANK more of it for every rank past the
 // first. A body whose level is under this share of the will falls (dies, or is beaten), freezes in fear,
 // flees or is weakened; one at or above the will is only angered, and comes for the caster.
@@ -55,6 +59,7 @@ export class Actives {
     this.descent = null; // { id, sx, sy, sz, tx, ty, tz, peakY, t, riseTime, totalTime, radius, power, stun, knock, great, look }
     this.flashImmune = 0; // brief invulnerability window after Flash Step
     this.blade = null; // a sword art under way: { id, phase: 'pose'|'dash'|'charge'|'cut', t, air, ... } (see cast_blade_art)
+    this.meteor = null; // a meteor being called: { id, phase: 'channel'|'release', t, time, tx, ty, tz, ... } (see cast_meteor)
     this.shots = []; // skill bolts in flight: { id, x, y, z, vx, vz, left, power, radius, pierce, burn, struck, look }
     this.zones = []; // ground being struck: { id, x, z, r, t, every, wait, power, single, self, burn, ranged, look }
   }
@@ -90,6 +95,7 @@ export class Actives {
    */
   blocker(id) {
     const g = this.game, node = NODE[id], a = node?.active;
+    if (this.meteor) return `${NODE[this.meteor.id].name} is being cast`;
     if (!a || !this.rank(id)) return node?.questArt ? `Unlock via ${node.questPath ?? 'Progression Paths'}` : node?.granted ? `Granted at guild rank ${node.grantedRank ?? 'EX'}` : 'Not learned';
     if (STRIKING.has(a.kind) && g.inNeutralZone) return 'Neutral Zone: no fighting inside the Great Exile Pardon City of Velaris';
     if (this.left(id) > 0) return `${node.name} is ready in ${Math.ceil(this.left(id))} s`;
@@ -149,7 +155,9 @@ export class Actives {
       if (person) person.aimed = wasAimed ?? 0;
       return false;
     }
-    p.mana = Math.max(0, (p.mana ?? 0) - this.manaCost(id));
+    // a meteor's mana is drawn into its circle over the channel (tickMeteor), the rest is paid now
+    if (a.kind === 'meteor') this.meteor.owed = this.manaCost(id);
+    else p.mana = Math.max(0, (p.mana ?? 0) - this.manaCost(id));
     this.cool[id] = this.cooldownOf(id);
     g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, y: p.y, z: p.z, fx, fy, fz, dx, dz, tx: at.x, tz: at.z, r: v('radius') ?? 0, rank: r, ex: a.haki && g.progress.hasGuildRank('EX') });
     g.emit('progress');
@@ -804,6 +812,57 @@ export class Actives {
     return zn;
   }
 
+  // Meteor and Meteor Fall: the caster stands in a magic circle that grows for the cast time, then casts
+  // a hand down, and the meteor falls onto the point aimed at (tickMeteor). The view follows each beat.
+  cast_meteor(id, a, v, { p, dx, dz, at, power }) {
+    if (this.blade || this.descent || this.meteor) return false;
+    const g = this.game, ty = Number.isFinite(at.y) ? at.y : g.topAt?.(at.x, at.z) ?? g.ground(at.x, at.z);
+    let ux = at.x - p.x, uz = at.z - p.z;
+    const len = Math.hypot(ux, uz);
+    if (len > 0.01) [ux, uz] = [ux / len, uz / len];
+    else [ux, uz] = [dx, dz];
+    this.meteor = {
+      id, phase: 'channel', t: 0, time: v('cast') ?? 2, fall: v('fall') ?? 1.2, look: a.look ?? id, tx: at.x, ty, tz: at.z, ux, uz,
+      radius: v('radius'), power: power * v('power'), burn: a.burn ?? 0, stun: v('stun') ?? 0.6, great: a.great ?? 1, owed: 0,
+    };
+    g.emit('meteorcast', this.meteorEvent());
+    return true;
+  }
+
+  meteorEvent() {
+    const p = this.game.player, m = this.meteor;
+    return { id: m.id, phase: m.phase, look: m.look, x: p.x, y: p.y, z: p.z, tx: m.tx, ty: m.ty, tz: m.tz, ux: m.ux, uz: m.uz, time: m.time, fall: m.fall, radius: m.radius, sky: METEOR_SKY };
+  }
+
+  tickMeteor(dt) {
+    const g = this.game, p = g.player, m = this.meteor;
+    m.t += dt;
+    if (m.phase === 'channel') {
+      const cost = m.cost ??= m.owed, take = Math.min(m.owed, (cost * dt) / m.time);
+      p.mana = Math.max(0, (p.mana ?? 0) - take);
+      m.owed -= take;
+      if (m.t < m.time) return;
+      p.mana = Math.max(0, (p.mana ?? 0) - m.owed);
+      m.owed = 0;
+      m.phase = 'release';
+      m.t = 0;
+      g.emit('meteorcast', this.meteorEvent());
+      g.emit('tremor', { intensity: 0.4, x: p.x, z: p.z, source: 'skill' });
+      return;
+    }
+    if (m.t < METEOR_RELEASE) return;
+    // the meteor: a zone that strikes once, where it lands, and shatters the ground there
+    this.zones.push({
+      id: m.id, x: m.tx, y: m.ty, z: m.tz, r: m.radius, subRadius: 0, t: 0, maxT: 0, every: 0, wait: m.fall, power: m.power,
+      single: false, self: false, burn: m.burn, stun: m.stun, slow: 0, fear: 0, pull: false, devour: false, great: m.great,
+      look: 'meteor', fired: false, cast: { fall: m.fall, ux: m.ux, uz: m.uz, sky: METEOR_SKY }, shatter: true,
+    });
+    g.alertSettlementAt?.(m.tx, m.tz, m.radius, 'assault');
+    m.phase = 'fall';
+    g.emit('meteorcast', this.meteorEvent());
+    this.meteor = null;
+  }
+
   cast_zone(id, a, v, { p, at, power }) {
     const self = !!a.self, x = self ? p.x : at.x, z = self ? p.z : at.z;
     const radius = v('radius') ?? a.radius;
@@ -1042,6 +1101,7 @@ export class Actives {
     if (this.phoenix && (this.phoenix.t -= dt) <= 0) this.phoenix = null;
     if (this.flashImmune > 0) this.flashImmune = Math.max(0, this.flashImmune - dt);
     if (this.blade) this.tickBladeArt(dt);
+    if (this.meteor) this.tickMeteor(dt);
     if (this.descent) {
       const d = this.descent;
       if (d.phase === 'leap') {
@@ -1321,7 +1381,7 @@ export class Actives {
           // most meteors come down on a creature inside the circle; the rest anywhere in it
           const foes = this.within(zn.x, zn.z, zn.r, true).filter((b) => b.enemy || b.keeper || b.soldier || b.mercenary);
           const ang = Math.random() * Math.PI * 2, dist = Math.random() * zn.r * 0.7;
-          const foe = foes.length && Math.random() < STRIKE_SPOT ? foes[(Math.random() * foes.length) | 0] : null;
+          const foe = foes.length && (zn.self || Math.random() < STRIKE_SPOT) ? foes[(Math.random() * foes.length) | 0] : null;
           const mx = foe ? foe.x : zn.x + Math.cos(ang) * dist, mz = foe ? foe.z : zn.z + Math.sin(ang) * dist;
           // it is seen falling first, and strikes when it lands (below)
           (zn.falling ??= []).push({ x: mx, z: mz, t: METEOR_FALL });
@@ -1332,6 +1392,11 @@ export class Actives {
             g.devourGround?.(zn.x, zn.z, zn.r, 0.45 + (zn.growth ?? 1) * 0.95, { centerY: carveY });
           }
           this.explode(zn.x, zn.z, zn.r, zn.power * pulseScale, zn.burn, zn.look, { stun: zn.stun, slow: zn.slow, fear: zn.fear, pull: zn.pull, great: zn.great });
+          if (zn.shatter) {
+            const days = METEOR_HEAL / (DAY_SECONDS * (g.rules?.dayLength ?? 1));
+            g.carveCrater?.(zn.x, zn.z, Math.min(6, zn.r * 0.8), Math.min(2.8, 1.2 + zn.r * 0.2), { shatterAt: g.day + g.time + days });
+            g.emit('meteorcast', { phase: 'land', id: zn.id, tx: zn.x, ty: zn.y, tz: zn.z, radius: zn.r });
+          }
         }
         zn.wait = zn.every || Infinity;
         zn.fired = true;

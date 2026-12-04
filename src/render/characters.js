@@ -1554,10 +1554,12 @@ export class PlayerModel {
     const k = Math.min(1, Math.max(0, (next - 1) / Math.max(0.001, full - 1)));
     if (this.heroGrow !== undefined) this.frame.position.y = -0.95 * this.frame.scale.y * k; // previews keep their own breathing offset
     if (!big) {
-      this.joinJoints();
+      if (this.heroSplit) this.joinJoints();
+      this.heroSplit = false;
       return null;
     }
     const [elbowL, elbowR, kneeL, kneeR] = this.splitJoints();
+    this.heroSplit = true;
     const sway = Math.sin(clock * 2.2) * 0.05;
     this.armL.rotation.set(-2.45 * k + sway, 0, -0.7 * k); // fist thrust up and out,
     elbowL.rotation.set(-0.75 * k, 0, 0); // the elbow a little bent
@@ -1633,6 +1635,38 @@ export class PlayerModel {
     this.armL.rotation.set(-1.3 + 0.9 * k, 0, 0.2 - 0.7 * k);
     tilt(2.1 - 2.6 * k, 0.2 - 0.6 * k);
     return { lift: -0.22, yaw: 0.6 - 1.4 * k, pitch: 0.4 - 0.15 * k };
+  }
+
+  // The meteor cast, from the key art's overhead cast (references/poses.md, pose 5). channel: the casting
+  // hand raised high over the head, the other out ahead steadying it, elbows a little bent, knees soft,
+  // the body turned so the raised arm shows, trembling more as the circle grows. release: the casting
+  // hand flung down at the ground ahead, a lunge onto the front knee, the other arm thrown back.
+  poseMeteorCast(m, clock) {
+    const ease = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
+    const [elbowL, elbowR, kneeL, kneeR] = this.splitJoints();
+    this.meteorSplit = true;
+    if (m.phase === 'channel') {
+      const k = ease(m.t / 0.35), grow = Math.min(1, m.t / (m.time || 2)), shake = grow * Math.sin(clock * 43) * 0.05;
+      this.armR.rotation.set(-2.9 * k + shake, 0, 0.12 * k);
+      elbowR.rotation.set(-0.3 * k * (1 - grow * 0.6), 0, 0); // straightens as the power gathers
+      this.armL.rotation.set(-1.1 * k - shake, 0, -0.55 * k);
+      elbowL.rotation.set(-0.6 * k, 0, 0);
+      this.legL.rotation.set(-0.2 * k, 0, -0.12 * k);
+      kneeL.rotation.set(0.15 * k, 0, 0);
+      this.legR.rotation.set(0.18 * k, 0, 0.12 * k);
+      kneeR.rotation.set(0.1 * k, 0, 0);
+      return { lift: -0.03 * k, yaw: 0.35 * k + shake * 0.5, pitch: -0.06 * k };
+    }
+    const k = ease(m.t / 0.1);
+    this.armR.rotation.set(-2.9 + 2.1 * k, 0, 0.12 + 0.03 * k); // overhead, then flung down at the ground ahead
+    elbowR.rotation.set(0, 0, 0);
+    this.armL.rotation.set(-1.1 + 1.75 * k, 0, -0.55 + 0.15 * k); // swung back to balance
+    elbowL.rotation.set(-0.6 + 0.3 * k, 0, 0);
+    this.legL.rotation.set(-0.2 - 0.55 * k, 0, -0.12); // a lunge onto the front knee
+    kneeL.rotation.set(0.15 + 0.5 * k, 0, 0);
+    this.legR.rotation.set(0.18 + 0.45 * k, 0, 0.12);
+    kneeR.rotation.set(0.1 + 0.25 * k, 0, 0);
+    return { lift: -0.14 * k, yaw: 0.35 - 0.15 * k, pitch: 0.32 * k };
   }
 
   /**
@@ -2489,6 +2523,14 @@ export class PlayerModel {
       liftY += pose.lift;
       frameYaw = pose.yaw;
       bladePitch = pose.pitch;
+    } else if (this.meteorCast && !paddling) {
+      const pose = this.poseMeteorCast(this.meteorCast, clock);
+      liftY += pose.lift;
+      frameYaw = pose.yaw;
+      bladePitch = pose.pitch;
+    } else if (this.meteorSplit) {
+      this.meteorSplit = false;
+      this.joinJoints();
     }
     const heroPose = this.poseHeroDive(dt, clock);
     if (heroPose) {
@@ -2499,7 +2541,7 @@ export class PlayerModel {
 
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
-    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : this.bladeArt && !paddling ? bladePitch : basePitch;
+    if (!(this.hurt > 0) && !(this.eating > 0)) this.group.rotation.x = heroPose ? heroPose.pitch : (this.bladeArt || this.meteorCast) && !paddling ? bladePitch : basePitch;
 
     this.waterFx = null;
     if (this.eating > 0) {

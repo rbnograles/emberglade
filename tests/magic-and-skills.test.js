@@ -202,7 +202,7 @@ describe('invocation questline skills and Elemental & Space branch', () => {
     expect(foe.hp).toBeLessThan(hp1);
 
     g.player.mana = g.maxMana;
-    const meteorFoe = g.spawnEnemy(g.player.x + 12, g.player.z + 6, 'golem');
+    const meteorFoe = g.spawnEnemy(g.player.x + 6, g.player.z + 3, 'golem');
     const hp2 = meteorFoe.hp;
     expect(g.actives.cast('meteor_call', { x: meteorFoe.x, z: meteorFoe.z })).toBe(true);
     run(g, 2.5);
@@ -560,10 +560,18 @@ describe('area skills, and how they are aimed', () => {
 
   it('Meteor Fall lands after its delay and hits a great creature twice as hard', () => {
     const g = newGame(120), p = g.player;
+    g.time = 0.7; // night: a troll burns away in daylight before the channel ends
     expect(g.learnSkill('meteor_fall')).toBe(true);
     const troll = g.spawnEnemy(p.x + 12, p.z, 'troll');
     troll.hp = 1e6;
+    const update = g.updateEnemies.bind(g), [tx, tz] = [troll.x, troll.z];
+    g.updateEnemies = (dt) => { // held where the meteor is aimed through the channel, and kept from wandering off the list
+    update(dt);
+    Object.assign(troll, { x: tx, z: tz });
+    if (!g.enemies.includes(troll)) g.enemies.push(troll);
+  };
     expect(g.actives.cast('meteor_fall', { x: troll.x, z: troll.z })).toBe(true);
+    run(g, 2.5); // the channel, then the hand cast down
     const zone = g.actives.zones.at(-1);
     expect(zone.great).toBe(2);
     run(g, 0.5);
