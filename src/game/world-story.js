@@ -30,6 +30,9 @@ export const WORLD_STORY_GUIDE_ID = 'worldstory:tracked';
 export const FORTRESS_WAKE = 38;
 export const FORTRESS_DISCOVER = 46;
 export const STORY_REACH = 16;
+// Mercenary sagas, a region's mercenary contracts and every fortress chapter are claimed in the
+// Mercenaries & Bounties menu (ui/bounty.js); the Chronicle's Stories chapter lists only the rest.
+export const claimedInMercMenu = (q) => !!q && (q.isMerc || q.kind === 'merc' || q.kind === 'fortress');
 
 /**
  * Hesper's Chronicle Milestone bonuses awarded as the player completes World & Mercenary Story Quests.
@@ -620,7 +623,7 @@ export class WorldStory {
     this.discovered.add(q.id);
     this.progress[q.id] = q.target ?? 1;
     if (announce) {
-      this.game.toast(`★ Story Complete: ${q.title}! Claim in Chronicle (J → Chronicle)`);
+      this.game.toast(`★ Story Complete: ${q.title}! ${claimedInMercMenu(q) ? 'Claim in Mercenaries & Bounties' : 'Claim in Chronicle (J → Chronicle)'}`);
     }
     this.game.emit('worldstory', { state: 'complete', id: q.id });
   }
@@ -1028,7 +1031,7 @@ export class WorldStory {
     if (isClaimed) return null;
     const d = Math.round(Math.hypot(q.x - this.game.player.x, q.z - this.game.player.z));
     const who = `${q.isMerc ? 'Merc Story' : 'World Story'} (${this.completed.size}/${this.totalCount}) · ${q.arcName.split(':')[0]}`;
-    const state = isDone ? '★ Claim in Chronicle' : `${d} m`;
+    const state = isDone ? (claimedInMercMenu(q) ? '★ Claim in Mercenaries' : '★ Claim in Chronicle') : `${d} m`;
     return {
       id: `worldstory:${q.id}`,
       who,

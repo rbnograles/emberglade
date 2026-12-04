@@ -13,7 +13,9 @@ import { blowText } from './creature-tip.js';
 import { ALL_SKILL_NODES } from '../game/skilltree.js';
 import { chronicleSkills, SKILL_FAMILIES } from './chronicle-skills.js';
 // Stories records the regional narrative; contract and raid entries live outside this chapter.
-const isMainStory = q => !q.isMerc && q.kind !== 'merc' && q.kind !== 'fortress';
+// (those are claimed in the Mercenaries & Bounties menu: see claimedInMercMenu)
+const isMainStory = q => !claimedInMercMenu(q);
+import { claimedInMercMenu } from '../game/world-story.js';
 import { chapterReader, PATH_ART, STORY_ART, STORY_ART_FALLBACKS } from './chronicle-reader.js';
 
 const el = (tag, cls, text) => {

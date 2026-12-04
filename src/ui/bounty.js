@@ -1469,6 +1469,8 @@ export function openBounty(game, onChanged = null) {
       const sec = el('section', 'bounty-section od-ladder-full');
       const totalForts = game.gen?.fortresses?.size ?? 48;
       const mercQuests = ws ? ws.quests.filter((q) => q.isMerc) : [];
+      // a region's own mercenary contracts: chapters of its story arc that the Chronicle leaves to this menu
+      const contracts = ws ? ws.quests.filter((q) => !q.isMerc && q.kind === 'merc') : [];
       const mercDone = ws ? mercQuests.filter((q) => ws.completed.has(q.id)).length : 0;
       const ladderHead = el('div', 'bounty-ladder-head');
       ladderHead.append(el('h2', '', `Mercenary Sagas (${mercDone}/${mercQuests.length}) & Fortress Raids (${ws?.liberated?.size ?? 0}/${totalForts})`));
@@ -1477,7 +1479,7 @@ export function openBounty(game, onChanged = null) {
       if (ws) {
         const subTabs = el('div', 'bounty-tabs');
         for (const [id, label] of [
-          ['all', 'Mercenary Saga Quests (36)'],
+          ['all', `Mercenary Quests (${mercQuests.length + contracts.length})`],
           ['fortresses', `Continental Fortresses (${totalForts})`],
         ]) {
           const b = el('button', 'qpill' + ((filter === id || (id === 'all' && filter !== 'fortresses')) ? ' on' : ''), label);
@@ -1518,9 +1520,18 @@ export function openBounty(game, onChanged = null) {
             const dist = Math.round(Math.hypot(f.x - game.player.x, f.z - game.player.z));
             const dir = bearingText(game.player.x, game.player.z, f.x, f.z);
             const danger = done ? null : dangerOf(f.level, yourLv);
-            const act = el('button', 'od-ransom-btn' + (done ? '' : ' ready'), done ? 'Liberated ✓' : '📍 Locate Fortress');
+            // a liberated fortress's story chapters (a region's arc or a saga) are claimed here
+            const unclaimed = done ? ws.quests.filter((q) => q.fortressKey === f.key && ws.completed.has(q.id) && !ws.claimed.has(q.id)) : [];
+            const ready = unclaimed.length > 0;
+            const act = el('button', 'od-ransom-btn' + (done && !ready ? '' : ' ready') + (ready ? ' claim' : ''), ready ? '★ Claim Reward' : done ? 'Liberated ✓' : '📍 Locate Fortress');
             act.type = 'button';
             act.addEventListener('click', () => {
+              if (ready) {
+                for (const q of unclaimed) ws.claim(q.id);
+                onChanged?.();
+                redraw();
+                return;
+              }
               const linked = ws.quests.find((q) => q.fortressKey === f.key && !ws.claimed.has(q.id));
               if (linked) ws.track(linked.id);
               close();
@@ -1534,16 +1545,16 @@ export function openBounty(game, onChanged = null) {
                 note: `${f.tierLabel} (Lv ${f.level}) — Defeat ${cap?.shortName ?? 'Warlord'} & garrison, then claim the War Banner.`,
               });
             });
-            act.disabled = done;
-            const status = statusOf(false, done);
-            entries.push({ status, dist, card: questCard(status, done ? '✓' : '🏰', f.name, [
+            act.disabled = done && !ready;
+            const status = statusOf(ready, done && !ready);
+            entries.push({ status, dist, card: questCard(status, ready ? '★' : done ? '✓' : '🏰', f.name, [
               [`lv${danger ? ` danger-${danger.key}` : ''}`, `Lv ${f.level}`],
               ['', f.tierLabel],
               ['where', done ? null : `📍 ${big(dist)} m ${dir}`],
             ], `Commander ${cap?.name ?? 'Warlord'} holds it with ${f.raiders} raiders. Defeat them all, then seize the War Banner.`, act) });
           }
         } else {
-          for (const q of mercQuests) {
+          for (const q of [...mercQuests, ...contracts]) {
             const isComp = ws.completed.has(q.id);
             const isClaimed = ws.claimed.has(q.id);
             const dist = Math.round(Math.hypot(q.x - game.player.x, q.z - game.player.z));
