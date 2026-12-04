@@ -1735,6 +1735,25 @@ export class PlayerModel {
       tilt(0.25 * k, 0);
       return { lift: 0, yaw: shake, pitch: -0.12 * k };
     }
+    if (b.phase === 'bat') {
+      // the bat: from the cut's follow-through, low and across, the sword comes back up and over on the
+      // sword side, the body uncoiling and rising onto its toes, batting what it struck into the burst
+      const k = ease(b.t / 0.16);
+      if (b.air) {
+        this.legL.rotation.set(-0.7 + 0.3 * k, 0, -0.1);
+        this.legR.rotation.set(0.3 + 0.2 * k, 0, 0.1);
+        this.armR.rotation.set(0.5 - 3.2 * k, 0, 0.32 + 0.35 * k);
+        this.armL.rotation.set(0.3 - 2.4 * k, 0, 0.18 - 0.4 * k);
+        tilt(1.15 - 0.95 * k, 0.4 * k);
+        return { lift: 0, yaw: -0.5 * k, pitch: 0.45 - 0.65 * k };
+      }
+      this.legL.rotation.set(-0.9 + 0.5 * k, 0, -0.12);
+      this.legR.rotation.set(0.8 - 0.2 * k, 0, 0.12);
+      this.armR.rotation.set(-1.6 - 1.25 * k, 0, -1.15 + 1.75 * k); // low across the body, then high out on the sword side
+      this.armL.rotation.set(-0.4 - 1.9 * k, 0, -0.5 + 0.2 * k);
+      tilt(-0.5 + 0.85 * k, -0.4 + 0.8 * k);
+      return { lift: -0.22 + 0.32 * k, yaw: -0.8 + 1.3 * k, pitch: 0.25 - 0.45 * k };
+    }
     // the cut: one wide draw across the body, then the follow-through held a moment
     const k = ease(b.t / 0.12);
     if (b.air) {

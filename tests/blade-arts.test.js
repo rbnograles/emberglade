@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
-import { BLADE_POSE, BLADE_DASH, BLADE_CUT, BLADE_FLIGHT, BLADE_FALL, BLADE_ALOFT } from '../src/game/actives.js';
+import { BLADE_POSE, BLADE_DASH, BLADE_CUT, BLADE_FLIGHT, BLADE_FALL, BLADE_ALOFT, BLADE_BAT } from '../src/game/actives.js';
 import { NODE } from '../src/game/skilltree.js';
 import { skillShape } from '../src/render/skillaim.js';
 
@@ -78,7 +78,7 @@ describe('sword arts', () => {
       expect(g.actives.blade).toBeNull();
     });
 
-    it(`${id} on the ground: lands as the crescent arrives, and the one aimed at takes the cut and the burst`, () => {
+    it(`${id} on the ground: cuts as the crescent arrives, and the one aimed at takes the cut, then the burst after the bat`, () => {
       const g = newGame();
       learn(g, id);
       const p = g.player, a = NODE[id].active;
@@ -86,14 +86,40 @@ describe('sword arts', () => {
       const fx = p.x + a.dash + 6, fz = p.z, foe = heldFoe(g, fx, fz, g.ground(fx, fz));
       const log = watch(g, foe), body = g.arrowTargets().find((t) => t.enemy === foe);
       expect(g.actives.cast(id, { x: fx, z: fz, body })).toBe(true);
-      log.run(BLADE_POSE + BLADE_DASH + BLADE_CUT + 0.1);
-      const cut = log.beat('cut'), land = log.beat('land');
+      log.run(BLADE_POSE + BLADE_DASH + BLADE_CUT + BLADE_BAT + 0.1);
+      const cut = log.beat('cut'), bat = log.beat('bat'), land = log.beat('land');
       expect(cut.travel).toBe(BLADE_FLIGHT);
-      expect(land.at - cut.at).toBeGreaterThanOrEqual(BLADE_FLIGHT - 0.001); // not before the crescent gets there
-      expect(log.blows).toEqual([land.at, land.at]); // the cut, then the burst, both as it lands
+      expect(bat.at - cut.at).toBeGreaterThanOrEqual(BLADE_FLIGHT - 0.001); // not before the crescent gets there
+      expect(land.at - bat.at).toBeGreaterThanOrEqual(BLADE_BAT - 0.001); // the burst once the bat is done
+      expect(log.blows).toEqual([bat.at, land.at]); // the cut as it arrives, then the burst
       expect(Math.hypot(land.x - fx, land.z - fz)).toBeLessThan(0.5); // the burst went off on it
       expect(land.aloft).toBe(false);
       expect(land.hits).toBeGreaterThanOrEqual(2);
+    });
+
+    it(`${id} on the ground: bats what the cut strikes into the burst, which goes off as it comes down`, () => {
+      const g = newGame();
+      learn(g, id);
+      const p = g.player, a = NODE[id].active;
+      // on the cut's path, near its start, not the one aimed at
+      const fx = p.x + a.dash + 3, fz = p.z, foe = g.spawnEnemy(fx, fz, 'brute', g.ground(fx, fz));
+      foe.hp = 1e9;
+      const log = watch(g, foe);
+      let at = null, peak = -Infinity;
+      g.on((type, d) => type === 'bladeart' && d.phase === 'land' && (at = { x: foe.x, z: foe.z }));
+      expect(g.actives.cast(id, { x: p.x + 30, z: p.z })).toBe(true);
+      for (let t = 0; t < BLADE_POSE + BLADE_DASH + BLADE_CUT + BLADE_BAT + 0.1; t += 0.02) {
+        log.run(0.02);
+        if (g.actives.blade?.phase === 'bat') peak = Math.max(peak, foe.y - g.standY(foe.x, foe.z));
+        expect(g.actives.immune || !g.actives.blade).toBe(true);
+      }
+      const bat = log.beat('bat'), land = log.beat('land');
+      expect(bat.flung).toHaveLength(1);
+      expect(peak).toBeGreaterThan(1.5); // up and over, not dragged along the ground
+      expect(Math.hypot(at.x - land.x, at.z - land.z)).toBeLessThan(a.burst); // it came down in the burst
+      expect(Math.hypot(at.x - fx, at.z - fz)).toBeGreaterThan(5); // a long way from where it was struck
+      expect(log.blows).toEqual([bat.at, land.at]); // struck by the cut, then by the burst it was batted into
+      expect(g.actives.blade).toBeNull();
     });
 
     it(`${id} in the air: hangs untouchable for the charge, then strikes where the cursor points`, () => {
@@ -140,14 +166,14 @@ describe('sword arts', () => {
       expect(g.actives.adjustBladeArt({ x: fx, z: fz, body: g.arrowTargets().find((t) => t.enemy === foe) })).toBe(true);
       expect(g.actives.blade.aloft).toBe(true);
       expect(g.actives.blade.ty).toBeGreaterThan(g.standY(fx, fz) + BLADE_ALOFT);
-      log.run(NODE[id].active.charge + BLADE_CUT + 0.1);
-      const cut = log.beat('cut'), land = log.beat('land');
+      log.run(NODE[id].active.charge + BLADE_CUT + BLADE_BAT + 0.1);
+      const cut = log.beat('cut'), bat = log.beat('bat'), land = log.beat('land');
       expect(cut.travel).toBe(BLADE_FALL);
       expect(cut.ty).toBeGreaterThan(fy); // the crescent goes across to it, not down to the ground
       expect(land.aloft).toBe(true);
       expect(land.y).toBeGreaterThan(fy); // the burst and the finale go off on it, up in the air
       expect(Math.hypot(land.x - fx, land.z - fz)).toBeLessThan(0.5);
-      expect(log.blows).toEqual([land.at, land.at]); // the cut and the burst both
+      expect(log.blows).toEqual([bat.at, land.at]); // the cut, and the burst after the bat
       expect(craters).toEqual([]); // no crater in the ground under it
       expect(tremors).toEqual([]); // and nothing shakes the ground
     });
