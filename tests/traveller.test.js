@@ -1,27 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LOOK, normalizeLook } from '../src/game/looks.js';
+import { DEFAULT_LOOK, LOOK_CHOICES, normalizeLook } from '../src/game/looks.js';
 import { PlayerModel } from '../src/render/characters.js';
+import { hairGeometry, beardGeometry, headGeometry, HAIR_STYLES } from '../src/render/traveller-head.js';
 
 describe('playable key art traveller', () => {
-  it('keeps the hero editable and restores hair and cloak after armour changes', () => {
+  it('keeps the hero editable, and trims hair and cloak under armour', () => {
     const model = new PlayerModel(DEFAULT_LOOK);
-    const hair = model.hairPieces.windswept, cape = model.accessoryPieces.cape[0];
+    const hair = model.voxelHair, cape = model.accessoryPieces.cape[0];
     expect(hair.visible && cape.visible).toBe(true);
+    expect(hair.geometry).toBe(hairGeometry('windswept'));
     const before = cape.geometry.attributes.color.array.slice();
     model.applyLook({ ...DEFAULT_LOOK, accent: 0xd9534f });
     expect(cape.geometry.attributes.color.array).not.toEqual(before);
     model.setArmor([0xffffff, 0xffffff, null, 0xffffff]);
-    expect(hair.visible || cape.visible).toBe(false);
+    expect(hair.geometry).toBe(hairGeometry('windswept', 'helmet'));
+    expect(hair.geometry.attributes.position.count).toBeLessThan(hairGeometry('windswept').attributes.position.count);
+    expect(cape.visible).toBe(false);
     expect(model.lookParts.shirt[0].visible).toBe(false);
     model.setArmor([]);
-    expect(hair.visible && cape.visible && model.lookParts.shirt[0].visible).toBe(true);
+    expect(hair.geometry).toBe(hairGeometry('windswept'));
+    expect(cape.visible && model.lookParts.shirt[0].visible).toBe(true);
   });
 
   it('keeps legacy choices and articulated limbs through wardrobe changes', () => {
     const old = normalizeLook({ ...DEFAULT_LOOK, style: 'bob', accessory: 'glasses', cut: 'vest' });
     const model = new PlayerModel(old);
-    expect(model.hairPieces.windswept.visible).toBe(false);
-    expect(model.hairPieces.fringe.visible).toBe(true);
+    expect(model.voxelHair.geometry).toBe(hairGeometry('bob'));
     expect(model.accessoryPieces.glasses.every(m => m.visible)).toBe(true);
     const arm = model.armL.children[0];
     expect(arm.geometry.attributes.color.count).toBeGreaterThan(100);
@@ -32,7 +36,38 @@ describe('playable key art traveller', () => {
     expect(model.armL.children[0]).toBe(arm);
     model.hurt = .2;
     model.update(.016, true, 0);
-    expect(model.hairPieces.windswept.visible).toBe(true);
+    expect(model.voxelHair.geometry).toBe(hairGeometry('windswept'));
+  });
+
+  it('builds every hair style, beard and face the creator offers', () => {
+    expect(LOOK_CHOICES.style.map(([id]) => id).sort()).toEqual([...HAIR_STYLES].sort());
+    const sizes = new Set();
+    for (const [id] of LOOK_CHOICES.style) {
+      const count = hairGeometry(id).attributes.position?.count ?? 0;
+      expect(count > 0, id).toBe(id !== 'bald');
+      sizes.add(count);
+    }
+    expect(sizes.size).toBe(LOOK_CHOICES.style.length); // no two styles share a shape
+    for (const [id] of LOOK_CHOICES.beard) expect(!!beardGeometry(id).attributes.position, id).toBe(!['none', 'stubble'].includes(id));
+    const plain = Array.from(headGeometry(DEFAULT_LOOK).attributes.color.array).join();
+    for (const key of ['eyeShape', 'brows', 'nose', 'mouth', 'mark']) {
+      const faces = new Set(LOOK_CHOICES[key].map(([id]) => {
+        const g = headGeometry({ ...DEFAULT_LOOK, [key]: id });
+        return Array.from(g.attributes.position.array).join() + Array.from(g.attributes.color.array).join();
+      }));
+      expect(faces.size, key).toBe(LOOK_CHOICES[key].length); // every choice changes the face
+    }
+    expect(Array.from(headGeometry({ ...DEFAULT_LOOK, eyes: 0x3d7fbd }).attributes.color.array).join()).not.toBe(plain);
+  });
+
+  it('remakes the face and sleeves only when their choices change', () => {
+    const model = new PlayerModel(DEFAULT_LOOK);
+    const head = model.frame.children[1], face = head.geometry, arm = model.armL.children[0].geometry;
+    model.applyLook({ ...DEFAULT_LOOK, pants: 0x263a59 });
+    expect(head.geometry).toBe(face);
+    model.applyLook({ ...DEFAULT_LOOK, eyeShape: 'sharp', sleeves: 'bare', kit: 'none' });
+    expect(head.geometry).not.toBe(face);
+    expect(model.armL.children[0].geometry).not.toBe(arm);
   });
 });
 describe('articulated poses', () => {

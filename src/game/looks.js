@@ -7,6 +7,7 @@ export const DEFAULT_LOOK = {
   skin: 0xf2c7a0, hair: 0x2b2b33, shirt: 0x4d6a2d, pants: 0x5a4634, style: 'windswept',
   eyes: 0x3f8f5a, brows: 'soft', beard: 'none', mark: 'none', build: 'average', height: 'average',
   boots: 0x4a3828, accessory: 'cape', accent: 0x637c34, cut: 'trail', outfit: null,
+  eyeShape: 'bright', nose: 'button', mouth: 'neutral', sleeves: 'wraps', kit: 'traveller',
 };
 
 export const LOOK_COLOURS = {
@@ -32,8 +33,13 @@ export const COLOUR_NAMES = {
 
 // [id, label] in the order they are offered
 export const LOOK_CHOICES = {
-  style: [['windswept', 'Windswept'], ['short', 'Short'], ['long', 'Long'], ['bob', 'Bob'], ['waves', 'Waves'], ['ponytail', 'Ponytail'], ['bun', 'Bun'], ['braids', 'Braids'], ['twinbraids', 'Twin braids'], ['locs', 'Locs'], ['undercut', 'Undercut'], ['tuft', 'Tuft'], ['spiky', 'Spiky'], ['mohawk', 'Mohawk'], ['bald', 'Bald']],
-  brows: [['none', 'None'], ['soft', 'Soft'], ['bold', 'Bold']],
+  style: [['windswept', 'Windswept'], ['short', 'Short'], ['pixie', 'Pixie'], ['sideswept', 'Side-swept'], ['curls', 'Curls'], ['afro', 'Afro'], ['hime', 'Straight cut'], ['topknot', 'Topknot'], ['long', 'Long'], ['bob', 'Bob'], ['waves', 'Waves'], ['ponytail', 'Ponytail'], ['bun', 'Bun'], ['braids', 'Braids'], ['twinbraids', 'Twin braids'], ['locs', 'Locs'], ['undercut', 'Undercut'], ['tuft', 'Tuft'], ['spiky', 'Spiky'], ['mohawk', 'Mohawk'], ['bald', 'Bald']],
+  brows: [['none', 'None'], ['soft', 'Soft'], ['bold', 'Bold'], ['arched', 'Arched'], ['stern', 'Stern']],
+  eyeShape: [['bright', 'Bright'], ['soft', 'Soft'], ['wide', 'Wide'], ['narrow', 'Narrow'], ['sharp', 'Sharp'], ['sleepy', 'Sleepy'], ['closed', 'Smiling shut']],
+  nose: [['button', 'Button'], ['broad', 'Broad'], ['pointed', 'Pointed'], ['none', 'Flat']],
+  mouth: [['neutral', 'Neutral'], ['smile', 'Smile'], ['grin', 'Grin'], ['pout', 'Pout'], ['frown', 'Frown']],
+  sleeves: [['wraps', 'Wraps and gloves'], ['bare', 'Bare arms'], ['long', 'Long sleeves'], ['gloves', 'Sleeves and gloves'], ['bracers', 'Bracers']],
+  kit: [['traveller', 'Bedroll and lantern'], ['bedroll', 'Bedroll'], ['lantern', 'Lantern'], ['none', 'None']],
   beard: [['none', 'None'], ['stubble', 'Stubble'], ['moustache', 'Moustache'], ['goatee', 'Goatee'], ['full', 'Full beard']],
   mark: [['none', 'None'], ['freckles', 'Freckles'], ['blush', 'Rosy cheeks'], ['scar', 'Scar'], ['vitiligo', 'Vitiligo'], ['beauty', 'Beauty mark'], ['undereye', 'Under-eye detail'], ['paint', 'Face paint']],
   build: [['slim', 'Slim'], ['average', 'Average'], ['stocky', 'Stocky'], ['broad', 'Broad'], ['soft', 'Soft']],
@@ -43,7 +49,7 @@ export const LOOK_CHOICES = {
 };
 
 export const LOOK_LABELS = {
-  skin: 'Skin', hair: 'Hair colour', eyes: 'Eyes', shirt: 'Shirt', pants: 'Trousers', boots: 'Boots', accent: 'Accessory colour',
+  skin: 'Skin', hair: 'Hair colour', eyes: 'Eye colour', eyeShape: 'Eye shape', nose: 'Nose', mouth: 'Mouth', sleeves: 'Sleeves', kit: 'Travel kit', shirt: 'Shirt', pants: 'Trousers', boots: 'Boots', accent: 'Accessory colour',
   style: 'Hair style', brows: 'Brows', beard: 'Facial hair', mark: 'Face detail', build: 'Build', height: 'Height', accessory: 'Accessory', cut: 'Starter clothes', outfit: 'Crafted wardrobe',
 };
 
@@ -51,8 +57,8 @@ export const LOOK_LABELS = {
 export const LOOK_TABS = [
   ['Body', ['skin', 'build', 'height']],
   ['Hair', ['style', 'hair', 'beard']],
-  ['Face', ['eyes', 'brows', 'mark']],
-  ['Outfit', ['cut', 'shirt', 'pants', 'boots', 'accessory', 'accent', 'outfit']],
+  ['Face', ['eyeShape', 'eyes', 'brows', 'nose', 'mouth', 'mark']],
+  ['Outfit', ['cut', 'sleeves', 'kit', 'shirt', 'pants', 'boots', 'accessory', 'accent', 'outfit']],
 ];
 
 // A whole, valid look from whatever was stored: unknown ids and missing parts fall back to the default.

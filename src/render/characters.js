@@ -1239,7 +1239,8 @@ export class PlayerModel {
       for (const mesh of meshes ?? []) mesh.userData.on = true;
     };
     const HAIR = {
-      windswept: this.dress ? ['windswept'] : ['top', 'back', 'tuft'],
+      windswept: ['top', 'back', 'tuft'], sideswept: ['top', 'back', 'sides', 'fringe'], pixie: ['top', 'fringe'], hime: ['top', 'back', 'long', 'sides', 'fringe'],
+      curls: ['top', 'back', 'sides'], afro: ['top', 'back', 'sides', 'tuft'], topknot: ['top', 'bun'],
       short: ['top', 'back'], long: ['top', 'back', 'long', 'sides'], bob: ['top', 'back', 'sides', 'fringe'],
       waves: ['top', 'back', 'long', 'sides', 'fringe'], ponytail: ['top', 'back', 'tail'], bun: ['top', 'back', 'bun'],
       braids: ['top', 'back', 'braidL', 'braidR'], twinbraids: ['top', 'back', 'braidL', 'braidR'],
