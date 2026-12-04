@@ -13,6 +13,7 @@ import { TEACHERS } from './teachers.js';
 
 // A villager steps up a little, down a little more, and needs a person's height of room.
 const STEP = { up: 0.55, down: 1.05, height: 1.5 };
+const NO_WAY_FOR = 120; // seconds a villager leaves be a place they found no way to
 
 const ENEMY_SIZE = (kind) => MYTHICS[kind]?.size ?? 1;
 
@@ -326,6 +327,7 @@ export class Villagers {
     this.known = new Set(); // villages whose people are in the list
     this.down = new Map(); // villager id -> the day they come back out, for those a creature has hurt
     this.scan = 0;
+    this.clock = 0; // seconds of villagers' life so far, for remembering the ways that were not there
     this.talking = null; // the villager the player is in a conversation with (main.js sets and clears it)
   }
 
@@ -840,6 +842,10 @@ export class Villagers {
   // there is no way there.
   setOff(v, tx, tz, task) {
     const g = this.game, l = task.level ?? 0;
+    // a place they found no way to a little while ago is not looked for again yet: a search that
+    // fails looks at every tile it may (a guard's post walled in cost ~50 ms a frame, each round)
+    const goal = tx + ',' + tz + ',' + l;
+    if ((v.noWay?.get(goal) ?? -Infinity) > this.clock) return false;
     // nobody makes for a tile someone else stands on or is bound for, while there is another
     const taken = new Set();
     for (const u of this.list) {
@@ -857,8 +863,14 @@ export class Villagers {
       return judged.get(k);
     };
     const start = { x: Math.floor(v.x), z: Math.floor(v.z), l: this.storeyOf(v), y: v.y ?? g.ground(v.x, v.z) };
-    const path = findPath(start, goals, (n) => this.stepsFrom(v, n, judge));
-    if (!path) return false;
+    // a way there looks at a few tiles for each tile of distance (~7 at most, in the City of Beginning):
+    // allow plenty more than that, rather than the 3000 a way that is not there would look at
+    const limit = Math.min(3000, 400 + 25 * Math.hypot(tx - start.x, tz - start.z));
+    const path = findPath(start, goals, (n) => this.stepsFrom(v, n, judge), limit);
+    if (!path) {
+      (v.noWay ??= new Map()).set(goal, this.clock + NO_WAY_FOR);
+      return false;
+    }
     v.path = path;
     v.task = { ...task, x: tx, z: tz };
     v.doing = task.going ?? task.doing;
@@ -1001,6 +1013,7 @@ export class Villagers {
   tick(dt) {
     const g = this.game, p = g.player;
     this.ways = 2; // ways found this frame, shared by everyone
+    this.clock += dt;
     this.scan -= dt;
     if (this.scan <= 0) {
       // every second or so: welcome the people of villages coming into range, forget those left behind
