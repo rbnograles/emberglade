@@ -12,6 +12,7 @@ export const FX_VARIANTS = [
   new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), // glow (skillfx glow)
   new THREE.MeshLambertMaterial({ flatShading: true, transparent: true }), // stone (skillfx stoneOf)
   new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true }), // voxel ground torn up (Starfall's rock)
+  new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true }), // Starfall's voxel star, glowing by itself
   new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false }), // mark (skillfx markOf)
   new THREE.MeshBasicMaterial({ fog: false }), // a solid dark core (a black hole, a void crystal)
   new THREE.LineBasicMaterial({ transparent: true, fog: false }), // lightning

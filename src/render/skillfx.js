@@ -205,12 +205,32 @@ const ARROW_DROP = new THREE.Vector3(-2.5, 14, -1.2);
 const ARROW_DIR = ARROW_DROP.clone().negate().normalize();
 const ARROW_FALL = 0.32;
 // Meteor Call's tail: back up the line each meteor falls along (as Starfall's star, from 6, 22, 2.5 over)
-const METEOR_CALL_BACK = new THREE.Vector3(6, 22, 2.5).normalize().multiplyScalar(4.5), METEOR_CALL_TAIL = new THREE.Vector3();
+const METEOR_CALL_BACK = new THREE.Vector3(6, 22, 2.5).normalize().multiplyScalar(4.5);
 // where a cast meteor comes out of the sky: as far off to one side as it is high, on a long diagonal like its
 // skill art, so the camera near the caster sees it sweep across the sky with its tail out behind it rather
 // than coming at them head-on with the tail hidden behind it
 const meteorSource = (x, y, z, ux, uz, sky) => [x + (ux * 0.15 - uz * 0.95) * sky, y + sky, z + (uz * 0.15 + ux * 0.95) * sky];
 const METEOR_HEAD = new THREE.Vector3(), METEOR_BACK = new THREE.Vector3(), METEOR_TAIL = new THREE.Vector3(); // a cast meteor's flight
+const METEOR_CALL_DIR = METEOR_CALL_BACK.clone().normalize();
+// a great meteor's slow fall comes in along this, from high and off to one side (see the zone loop)
+const METEOR_SLOW_DIR = new THREE.Vector3(0.45, 1, 0.2).normalize();
+// a comet's tail: a cone with its wide end at +z and its point at -z, so stretch() lays it from the
+// tail's end to the head, widest at the head. Its rim is ragged like a flame's, more so further back,
+// and layComet turns each layer about its length so the tongues of it churn as it falls.
+const cometTailGeometry = (() => {
+  const g = new THREE.ConeGeometry(0.5, 1, 18, 12, true).rotateX(-Math.PI / 2), pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), a = Math.atan2(y, x), back = 0.5 - z;
+    const f = 1 + back * (0.45 * Math.sin(a * 3 + z * 11) + 0.3 * Math.sin(a * 7 - z * 23));
+    pos.setXYZ(i, x * f, y * f, z);
+  }
+  return g;
+})();
+// each tail layer, from a faint smoky sheath to a white-hot line: [share of the length, width, flicker]
+const COMET_LAYERS = [[1, 2.6, 23], [0.8, 2.1, 31], [0.6, 1.4, 37], [0.45, 0.6, 43]];
+const COMET_END = new THREE.Vector3();
+// a fiery palette, for the great meteors no skill called
+const FIRE_COMET = { edge: 0xff7a2a, gold: 0xffd24a, core: 0xfff4d0, ember: 0x8a2a08 };
 const dimGeometry = new THREE.PlaneGeometry(2, 2);
 const ZAP_MATS = new Map(); // lightning beam materials, one per colour, shared by every bolt
 // one ray of a starburst: a long thin spike from the centre out along +Y, in the XY plane
@@ -255,8 +275,11 @@ const STAR_ISLAND = (() => {
 })();
 // Starfall's star, as voxel art: a fat five-point star fifteen voxels across, up to seven deep at the heart and
 // one at the tips, white-hot inside and shading out through pale gold and gold to an amber rim. Only the
-// faces that show are built, and the shading rides on vertex colours, so a star is one mesh and one draw.
+// faces that show are built, and the colours and shading ride on vertex colours, so a star is one mesh
+// and one draw, and it glows the same by day and by night.
 const STAR_SHADES = [[0.2, 0xfffdf2], [0.42, 0xfff1a0], [0.7, 0xffd23a], [Infinity, 0xffa620]];
+// the light baked onto each face of the star (it glows by itself, so the sun and night do not shade it)
+const STAR_FACE_LIGHT = [0.82, 0.82, 0.92, 0.7, 1, 1];
 const starVoxelGeometry = (() => {
   const N = 7, R = 8, CY = -0.6, s = 0.08, cells = new Map(), key = (x, y, z) => `${x},${y},${z}`;
   const poly = Array.from({ length: 10 }, (_, i) => {
@@ -284,16 +307,17 @@ const starVoxelGeometry = (() => {
     const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oy]) => !cells.has(key(x + ox, y + oy, 0)));
     c.setHex(STAR_SHADES.find(([lim]) => d < lim)[1]);
     if (edge && d > 0.3) c.lerp(rim, 0.6);
-    for (const [n, u, v] of FACES) {
-      if (cells.has(key(x + n[0], y + n[1], z + n[2]))) continue;
+    FACES.forEach(([n, u, v], face) => {
+      if (cells.has(key(x + n[0], y + n[1], z + n[2]))) return;
+      const lit = STAR_FACE_LIGHT[face];
       const corner = (a, b) => [0, 1, 2].map((i) => ([x, y, z][i] + 0.5 * n[i] + a * 0.5 * u[i] + b * 0.5 * v[i]) * s);
       const q = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
       for (const i of [0, 1, 2, 0, 2, 3]) {
         pos.push(...q[i]);
         nor.push(...n);
-        col.push(c.r, c.g, c.b);
+        col.push(c.r * lit, c.g * lit, c.b * lit);
       }
-    }
+    });
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -302,7 +326,7 @@ const starVoxelGeometry = (() => {
   return g;
 })();
 // where a star comes out of the sky, over the point it lands on
-const STAR_DROP = new THREE.Vector3(5, 26, 2), STAR_BACK = STAR_DROP.clone().normalize(), STAR_TAIL = new THREE.Vector3();
+const STAR_DROP = new THREE.Vector3(5, 26, 2), STAR_BACK = STAR_DROP.clone().normalize();
 const easeOutBack = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
 
 export class SkillFx {
@@ -617,13 +641,12 @@ export class SkillFx {
       const L = zone.art ? meteorArt(zone.art) : null; // a skill's meteor wears the skill's colours
       m.rock = keep(this.mesh(rockGeometry, L ? stoneOf(L.rock, L.ember) : stoneOf(0x4a3428, 0x8a2a08)));
       m.rock.scale.setScalar(zone.cast ? Math.max(1.9, zone.r / 1.7) : Math.max(0.6, zone.r / 3.2));
-      if (zone.cast) {
-        // called by a cast: a burning tail behind it the whole way down from the sky
-        const T = L ?? ARTS.meteor_cast;
-        m.trail = keep(this.mesh(sheetGeometry, glow(T.edge, 0.55)));
-        m.trailIn = keep(this.mesh(sheetGeometry, glow(T.gold, 0.75)));
-        m.trailCore = keep(this.mesh(sheetGeometry, additive(T.core, 0.9)));
-      }
+      // a comet's tail behind it the whole way down: in the skill's colours when a cast called it, in fire if not
+      m.cometL = zone.cast ? (L ?? ARTS.meteor_cast) : (L ?? FIRE_COMET);
+      m.cometMats = this.cometMats(m.cometL);
+      m.comet = this.cometParts(m.cometMats, false);
+      m.meshes.push(...m.comet);
+      m.materials.push(...m.cometMats.list);
       m.halo = keep(this.mesh(puffGeometry, glow(L ? L.edge : 0xff7a2a, L ? 0.2 : 0.35)));
       m.countdown = keep(this.mesh(ringGeometry, glow(L ? L.gold : 0xffd24a, 0.85)));
       m.shadow = keep(this.mesh(discGeometry, markOf(0x140c07, 0)));
@@ -632,20 +655,18 @@ export class SkillFx {
       // like Starfall, smaller and in fire: each meteor streaks down with a burning tail
       m.falling = new Map();
       m.stone = stoneOf(ARTS.meteor_call.rock, ARTS.meteor_call.ember);
-      m.tailMat = glow(ARTS.meteor_call.edge, 0.6);
-      m.tailCore = additive(ARTS.meteor_call.core, 0.8);
-      m.materials.push(m.stone, m.tailMat, m.tailCore);
+      m.cometMats = this.cometMats(ARTS.meteor_call);
+      m.materials.push(m.stone, ...m.cometMats.list);
     } else if (zone.shower) {
       // Starfall's shower: gold voxel stars streak down out of a turning sigil in the sky over the circle,
       // the ones that strike and as many again that only light the ground
       const L = ARTS.stars;
       m.falling = new Map();
       m.extra = [];
-      m.starGold = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x80581a, transparent: true });
-      m.starHalo = additive(L.edge, 0.55);
-      m.tailMat = glow(L.edge, 0.55);
-      m.tailCore = additive(L.core, 0.85);
-      m.materials.push(m.starGold, m.starHalo, m.tailMat, m.tailCore);
+      m.starGold = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true });
+      m.starHalo = glow(L.edge, 0.28);
+      m.cometMats = this.cometMats({ edge: L.edge, gold: L.gold, ember: 0xff7a1a });
+      m.materials.push(m.starGold, m.starHalo, ...m.cometMats.list);
       // the runic circles: one turning in the sky the stars pour out of, and a great one on the ground
       // under the whole shower, its inner ring of runes turning the other way
       m.sigil = this.runeCircle({ edge: L.edge, accent: L.gold });
@@ -2976,10 +2997,71 @@ export class SkillFx {
     }
   }
 
+  // ---- comets: every meteor and falling star. A white-hot head in a soft glow, a tail that widens from
+  // it and cools from white through gold to the palette's flame and out to a smoky ember sheath, and voxel
+  // shards and embers shed along it (taught from the user's comet references). ----
+
+  // The materials one palette's comets share; `list` holds them all, for disposal.
+  cometMats(L) {
+    const mats = {
+      smoke: glow(L.ember ?? L.accent ?? L.edge, 0.2), flame: glow(L.edge, 0.5), inner: glow(L.gold ?? L.accent ?? L.edge, 0.7),
+      core: additive(0xffffff, 0.9), halo: glow(L.edge, 0.3), head: additive(0xffffff, 1),
+    };
+    mats.list = [mats.smoke, mats.flame, mats.inner, mats.core, mats.halo, mats.head];
+    return mats;
+  }
+
+  // One comet's meshes, added to the scene: four tail cones (see COMET_LAYERS) and, with `head`, a glow
+  // and a white core round the head. Their order is the one layComet expects.
+  cometParts(mats, head = true) {
+    const parts = [mats.smoke, mats.flame, mats.inner, mats.core].map((mt, i) => {
+      const part = this.mesh(cometTailGeometry, mt);
+      part.renderOrder = 6 + i;
+      return part;
+    });
+    if (head) for (const [mt, order] of [[mats.halo, 10], [mats.head, 11]]) {
+      const part = this.mesh(puffGeometry, mt);
+      part.renderOrder = order;
+      parts.push(part);
+    }
+    return parts;
+  }
+
+  // Lay a comet with its head at `at` and its tail `len` long, back along the unit vector `back`. size:
+  // the head's radius. t runs the flicker: each layer breathes a little, out of step with the others.
+  layComet(parts, at, back, len, size, t) {
+    COMET_LAYERS.forEach(([share, width, f], i) => {
+      COMET_END.copy(at).addScaledVector(back, len * share);
+      this.stretch(parts[i], COMET_END, at);
+      parts[i].scale.x = parts[i].scale.y = size * width * (1 + 0.1 * Math.sin(t * f * 0.1 + i));
+      parts[i].rotateZ(t * f * 0.02 + i * 1.7);
+    });
+    if (parts[4]) {
+      parts[4].position.copy(at);
+      parts[4].scale.setScalar(size * 1.4 * (1 + 0.08 * Math.sin(t * 1.7)));
+      parts[5].position.copy(at);
+      parts[5].scale.setScalar(size * 0.75);
+    }
+  }
+
+  // What a comet sheds each frame: voxel shards in its colours, hot near the head and cooling toward the
+  // tail's end, flung wider the further back they come off, and spinning away behind it.
+  shedComet(L, at, back, len, size, dt) {
+    const s = this.sparks, shades = [L.core ?? 0xffffff, L.gold ?? L.accent ?? L.edge, L.edge, L.ember ?? L.accent ?? L.edge];
+    for (let n = Math.floor(dt * 90 * Math.min(2.5, 0.6 + size) + Math.random()); n > 0; n--) {
+      const t = Math.random() ** 1.4 * len * 0.85, share = t / Math.max(0.01, len), spread = size * (0.5 + 2.2 * share);
+      const shade = shades[Math.min(3, Math.floor(share * 3.2 + Math.random() * 0.8))];
+      s.one('square', at.x + back.x * t + (Math.random() - 0.5) * spread, at.y + back.y * t + (Math.random() - 0.5) * spread, at.z + back.z * t + (Math.random() - 0.5) * spread, shade, {
+        vx: back.x * 4 + (Math.random() - 0.5) * 2.5, vy: back.y * 4 + (Math.random() - 0.5) * 2.5, vz: back.z * 4 + (Math.random() - 0.5) * 2.5,
+        life: 0.3 + Math.random() * 0.45, size: size * (0.12 + Math.random() * 0.3), spin: (Math.random() - 0.5) * 9,
+      });
+    }
+  }
+
   // A cast meteor's flight: out of the sky beyond where it lands, faster and faster, a long flaming tail
   // behind it (wide flame, gold inside, a white-hot line), fire and smoke shed along it, and a ring and
   // its shadow on the ground closing on the spot.
-  meteorFlight(zone, m, y) {
+  meteorFlight(zone, m, y, dt) {
     const L = meteorArt(zone.art), c = zone.cast, size = m.rock.scale.x, s = this.sparks;
     // a slow, heavy start out of the sky that gathers speed, but never so fast the eye loses it
     const k = Math.min(1, Math.max(0, 1 - zone.wait / (c.fall || 1))), fall = 0.35 * k + 0.65 * k * k;
@@ -2992,13 +3074,11 @@ export class SkillFx {
     m.halo.position.copy(head);
     m.halo.scale.setScalar(size * (1.6 + Math.sin(k * 60) * 0.1));
     METEOR_BACK.set(sx - zone.x, sy - y, sz - zone.z).normalize();
-    const len = Math.min(c.sky * 0.6, 12 + 30 * k) * Math.min(1, size / 2 + 0.5), tailEnd = METEOR_TAIL.copy(head).addScaledVector(METEOR_BACK, len);
-    for (const [part, w] of [[m.trail, size * 1.9], [m.trailIn, size * 1.1], [m.trailCore, size * 0.35]]) {
-      this.stretch(part, tailEnd, head);
-      part.scale.x = part.scale.y = w;
-    }
-    for (let i = 0; i < 4; i++) {
-      const t = Math.random() * len * 0.7;
+    const len = Math.min(c.sky * 0.8, 18 + 40 * k) * Math.min(1, size / 2 + 0.5), tailEnd = METEOR_TAIL.copy(head).addScaledVector(METEOR_BACK, len);
+    this.layComet(m.comet, head, METEOR_BACK, tailEnd.distanceTo(head), size, k * 30);
+    this.shedComet(L, head, METEOR_BACK, len, size, dt);
+    for (let i = 0; i < 2; i++) {
+      const t = Math.random() * len * 0.5;
       s.one('swirl', head.x + METEOR_BACK.x * t + (Math.random() - 0.5) * size, head.y + METEOR_BACK.y * t, head.z + METEOR_BACK.z * t + (Math.random() - 0.5) * size, i % 2 ? L.edge : L.gold, { vy: 0.5, life: 0.45, size: size * 0.8, spin: 3 });
     }
     if (Math.random() < 0.5) this.sprite('flame', head.x + METEOR_BACK.x * size, head.y + METEOR_BACK.y * size, head.z + METEOR_BACK.z * size, { hex: L.edge, size: size * 2.6, grow: 1.4, life: 0.35, opacity: 0.85, order: 8 });
@@ -3147,13 +3227,13 @@ export class SkillFx {
     for (const mt of m.sealIn.mats) mt.opacity = 0.55 * fade * pulse;
     const make = (x, z) => {
       const g = new THREE.Group(), body = new THREE.Mesh(starVoxelGeometry, m.starGold), halo = new THREE.Mesh(puffGeometry, m.starHalo);
-      halo.scale.setScalar(0.8);
+      halo.scale.setScalar(0.62);
       body.renderOrder = 9;
       halo.renderOrder = 8;
       g.add(halo, body);
       g.scale.setScalar(0.85 + Math.random() * 0.5);
       this.scene.add(g);
-      g.userData.tails = [this.mesh(sheetGeometry, m.tailMat), this.mesh(sheetGeometry, m.tailCore)];
+      g.userData.tails = this.cometParts(m.cometMats, false);
       this.starSeal(x, z, fallT, zone.subRadius || 2);
       return g;
     };
@@ -3163,13 +3243,9 @@ export class SkillFx {
       if (this.camera) star.quaternion.copy(this.camera.quaternion);
       star.rotateZ(clock * 4 + x);
       star.rotateY(Math.sin(clock * 2.5 + z) * 0.7); // a slow tumble, so its depth shows
-      const back = STAR_TAIL.copy(star.position).addScaledVector(STAR_BACK, 3.5 + 2 * (1 - k));
-      const [tail, core] = star.userData.tails;
-      this.stretch(tail, back, star.position);
-      tail.scale.set(0.38, 0.38, tail.scale.z);
-      this.stretch(core, back, star.position);
-      core.scale.set(0.12, 0.12, core.scale.z);
-      if (Math.random() < 0.6) s.one('square', star.position.x, star.position.y, star.position.z, Math.random() < 0.6 ? L.edge : L.core, { vx: (Math.random() - 0.5), vy: 1.2, vz: (Math.random() - 0.5), life: 0.35, size: 0.14, spin: 8 });
+      const size = 0.42 * star.scale.x, len = 4.5 + 2.5 * (1 - k);
+      this.layComet(star.userData.tails, star.position, STAR_BACK, len, size, clock * 3 + x);
+      this.shedComet(m.cometL ??= { edge: L.edge, gold: L.gold, core: L.core, ember: 0xff7a1a }, star.position, STAR_BACK, len, size, dt * 0.6);
     };
     // the stars that strike
     const live = new Set(zone.falling ?? []);
@@ -3222,35 +3298,27 @@ export class SkillFx {
   fallingStar(d, L) {
     const s = this.sparks, gy = Number.isFinite(d.y) ? d.y : this.y(d.x, d.z), to = new THREE.Vector3(d.x, gy + Math.min(2.5, (d.h ?? 1.6) * 0.6), d.z);
     const from = to.clone().add(new THREE.Vector3(6, 22, 2.5)), dir = to.clone().sub(from).normalize();
-    const headMat = additive(0xffffff, 1), haloMat = glow(L.edge, 0.85), tailMat = glow(L.edge, 0.6), tailCore = additive(L.core, 0.85);
-    const head = this.mesh(puffGeometry, headMat), halo = this.mesh(puffGeometry, haloMat);
-    head.scale.setScalar(0.28);
-    halo.scale.setScalar(0.55);
-    head.renderOrder = 8;
-    const tip = from.clone().addScaledVector(dir, 0.2), tail = this.sheet(from, tip, 0.3, 0.3, tailMat), tailIn = this.sheet(from, tip, 0.1, 0.1, tailCore);
-    const FALL = 0.18, q = new THREE.Vector3(), back = new THREE.Vector3();
+    const mats = this.cometMats({ edge: L.edge, gold: L.gold, core: L.core, ember: L.accent }), parts = this.cometParts(mats);
+    const FALL = 0.18, q = new THREE.Vector3(), back = dir.clone().negate();
     let landed = false;
-    this.play(FALL + 0.25, (age) => {
+    this.play(FALL + 0.25, (age, dt) => {
       const k = Math.min(1, age / FALL);
       q.copy(from).lerp(to, k);
-      head.position.copy(q);
-      halo.position.copy(q);
-      back.copy(q).addScaledVector(dir, -Math.min(6, 22 * k + 0.5));
-      this.stretch(tail, back, q);
-      this.stretch(tailIn, back, q);
+      if (!landed) {
+        const len = Math.min(6, 22 * k + 0.5);
+        this.layComet(parts, q, back, len, 0.3, age * 30);
+        this.shedComet(L, q, back, len, 0.3, dt);
+      }
       if (k >= 1 && !landed) {
         landed = true;
-        head.visible = halo.visible = false;
+        for (const part of parts) part.visible = false;
         this.starFlare(to.x, to.y, to.z, L.edge, 0.45, 0.4);
         this.shockRing(d.x, gy, d.z, 2.2, L.edge, { life: 0.35, dust: null });
         for (let i = 0; i < 4; i++) this.sprite('sparkle', to.x + (Math.random() - 0.5) * 2, to.y + Math.random() * 1.5, to.z + (Math.random() - 0.5) * 2, { hex: i % 2 ? L.edge : L.accent, size: 0.9, grow: 0.3, life: 0.5, opacity: 1, rise: 1.2, delay: i * 0.05, order: 11 });
         s.burst(to.x, to.y, to.z, L.edge, 12, 3.4);
         s.burst(to.x, to.y, to.z, L.accent, 6, 2.6);
       }
-      const fade = landed ? Math.max(0, 1 - (age - FALL) / 0.25) : 1;
-      tailMat.opacity = 0.6 * fade;
-      tailCore.opacity = 0.85 * fade;
-    }, () => this.drop([head, halo, tail, tailIn], [headMat, haloMat, tailMat, tailCore]));
+    }, () => this.drop(parts, mats.list));
   }
 
   // Celestial judgment: a shaft of crimson light comes down on the one it strikes, white-hot inside, and
@@ -3985,11 +4053,13 @@ export class SkillFx {
       const visR = zone.r;
       m.ring.scale.setScalar(visR * (0.94 + Math.sin(clock * 6) * 0.06));
       m.ring.material.opacity = 0.35 + Math.sin(clock * 8) * 0.15;
-      if (m.rock && zone.cast) this.meteorFlight(zone, m, y);
+      if (m.rock && zone.cast) this.meteorFlight(zone, m, y, dt);
       else if (m.rock) {
         // one great burning rock, coming down slowly, while a ring closes on where it will land
         const h = Math.max(0, zone.wait) * 22, size = m.rock.scale.x;
         m.rock.position.set(zone.x + h * 0.45, y + size + h, zone.z + h * 0.2);
+        this.layComet(m.comet, m.rock.position, METEOR_SLOW_DIR, size * 7, size, clock * 3);
+        this.shedComet(m.cometL, m.rock.position, METEOR_SLOW_DIR, size * 7, size, dt);
         m.rock.rotation.x += dt * 2.2;
         m.rock.rotation.y += dt * 1.4;
         m.halo.position.copy(m.rock.position);
@@ -4019,19 +4089,15 @@ export class SkillFx {
           if (!rock) {
             rock = this.mesh(rockGeometry, m.stone);
             rock.scale.setScalar(0.3 + Math.random() * 0.15);
-            rock.userData.tails = [this.mesh(sheetGeometry, m.tailMat), this.mesh(sheetGeometry, m.tailCore)];
+            rock.userData.tails = this.cometParts(m.cometMats, false); // the rock is the head
             m.falling.set(strike, rock);
           }
           const k = Math.max(0, strike.t / METEOR_FALL), gy = this.y(strike.x, strike.z);
           rock.position.set(strike.x + 6 * k, gy + 0.4 + 22 * k, strike.z + 2.5 * k);
           rock.rotation.x += dt * 6;
-          const back = METEOR_CALL_TAIL.copy(rock.position).add(METEOR_CALL_BACK);
-          const [tail, core] = rock.userData.tails;
-          this.stretch(tail, back, rock.position);
-          tail.scale.set(0.42, 0.42, tail.scale.z);
-          this.stretch(core, back, rock.position);
-          core.scale.set(0.14, 0.14, core.scale.z);
-          this.sparks.one('swirl', rock.position.x, rock.position.y, rock.position.z, Math.random() < 0.5 ? ARTS.meteor_call.accent : ARTS.meteor_call.edge, { vx: 1.5, vy: 2, life: 0.25, size: 0.4, spin: 5 });
+          const size = rock.scale.x, len = 4.5 + 3 * (1 - k);
+          this.layComet(rock.userData.tails, rock.position, METEOR_CALL_DIR, len, size, clock * 3 + strike.x);
+          this.shedComet(ARTS.meteor_call, rock.position, METEOR_CALL_DIR, len, size, dt);
         }
       }
       if (m.cloud) {

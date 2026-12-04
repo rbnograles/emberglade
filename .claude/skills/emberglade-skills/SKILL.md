@@ -91,6 +91,13 @@ A big skill is a short sequence of **phases**, each with its own timer, held in 
   shapes, tinted by `hex` with normal blending, so colour holds in daylight (`add: true` only for
   white). `face`: `'camera'`, `'ground'`, or a yaw. Sprites live in `this.puffs`, outside `FX_MAX`.
   `shockRing(x, y, z, r, hex, { dust })` is the soft ground ring and dust of a heavy landing.
+- **Anything falling from the sky is a comet** (every meteor, Meteor Call's rocks, Starfall's stars):
+  `cometMats(L)` once per palette, `cometParts(mats, head)` per body, then `layComet(parts, at, back,
+  len, size, t)` and `shedComet(L, at, back, len, size, dt)` each frame. Four ragged tail cones cool
+  from white through `gold` and `edge` to an `ember` sheath, and voxel shards are shed along the tail.
+  Pass `head: false` when the body is itself the head (a rock, a voxel star). Keep each skill's
+  palette: the user's fire references set the shape, not the colour. Bodies that glow, such as the
+  Starfall star, use unlit vertex-coloured materials so they still glow at night.
   New picture: convert it to white-on-transparent, add it to `URLS` (and `SHEETS` if animated).
 
 What the user has signed off on, and what was rejected:
