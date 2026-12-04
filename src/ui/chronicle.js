@@ -148,9 +148,7 @@ export class Chronicle {
       });
       tabs.append(b);
     }
-    const close = el('button', 'chip', 'Close (J)');
-    close.addEventListener('click', () => this.hide());
-    head.append(tabs, close);
+    head.append(tabs);
     card.append(head);
 
     const body = el('div', 'chronicle-body');
@@ -167,7 +165,15 @@ export class Chronicle {
       chapterReader(body, this.chapterSelection[this.tab], key => { this.chapterSelection[this.tab] = key; });
     }
     card.append(body);
-    card.append(el('p', 'note', this.tab === 'skills'
+    // the foot of the book: Back on the left, how pages are written on the right
+    const foot = el('footer', 'chronicle-foot');
+    const back = el('button', 'chronicle-back', '← Back');
+    back.type = 'button';
+    back.append(el('kbd', '', 'J'));
+    back.addEventListener('click', () => this.hide());
+    foot.append(back);
+    card.append(foot);
+    foot.append(el('p', 'note', this.tab === 'skills'
       ? 'Browse every skill here. Learn skills and arrange your skill bar in Character → Skill tree (K).'
       : this.all
       ? 'Developer build: every page is open from the start. In a released game a page is written when you find its subject.'
