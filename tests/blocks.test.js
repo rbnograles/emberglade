@@ -463,6 +463,11 @@ describe('mining the ground', () => {
     put(g, 0, 0, 0);
     let n = 0;
     while (!g.mineBlock(top(1, 0, -0.1)) && n < 20) n++;
+    // it comes in low, then rises
+    expect(g.gen.ground.get('1,0').flood).toBeCloseTo(-0.85);
+    g.tickFlows(0.2);
+    expect(g.gen.ground.get('1,0').flood).toBeCloseTo(-0.6);
+    g.settleFlows();
     const edit = g.gen.ground.get('1,0');
     expect(edit.wet).toBe(true);
     expect(edit.flood).toBe(-0.3); // up to the sea's surface beside it
@@ -489,6 +494,16 @@ describe('mining the ground', () => {
     put(g, 0, 0, 0);
     let n = 0;
     while (!g.mineBlock(top(1, 0, -0.1)) && n < 20) n++;
+    // it runs on a tile at a time: the far end of the pit is still dry while the near end fills
+    expect(g.gen.ground.has('1,1')).toBe(false);
+    for (let i = 0; i < 4; i++) g.tickFlows(0.1);
+    expect(g.gen.ground.get('1,1').flood).toBe(-0.75); // reached, and a step of water in it
+    expect(g.gen.ground.has('1,2')).toBe(false);
+    // saved mid-flow, the water is kept as already arrived, and the world itself is not hurried
+    expect(g.groundToSave()['1,2']).toMatchObject({ wet: true, flood: -0.3, h: -1.5 });
+    expect(g.gen.ground.has('1,2')).toBe(false);
+    for (let i = 0; i < 100; i++) g.tickFlows(0.1);
+    expect(g.flows).toEqual([]);
     for (const key of ['1,1', '1,2']) {
       const edit = g.gen.ground.get(key);
       expect(edit.wet).toBe(true);
@@ -509,6 +524,10 @@ describe('mining the ground', () => {
     expect(g.held.id).toBe('water_bucket');
     g.secondary(1, 0, true, 0, top(1, 0, -1));
     expect(g.held.id).toBe('bucket');
+    g.tickFlows(0.01);
+    expect(g.gen.ground.get('1,0').flood).toBe(-0.75); // it starts as a splash on the floor
+    expect(g.gen.ground.has('1,1')).toBe(false);
+    for (let i = 0; i < 100; i++) g.tickFlows(0.1);
     expect(g.gen.ground.get('1,0')).toMatchObject({ wet: true, flood: 0 });
     expect(g.gen.ground.get('1,1')).toMatchObject({ wet: true, flood: 0 });
     // on flat ground it would only run away

@@ -94,6 +94,9 @@ const BUILD_TOP = 64; // no block of ground can be laid with its top higher than
 export const CAN_CAPACITY = 10;
 export const FLOOD_SPREAD = 512; // the most dry tiles water let in by digging runs on into
 export const POUR_SPREAD = 48; // the most tiles one bucket of water fills; a bigger hole lets it soak away
+export const FLOW_STEP = 0.3; // seconds for running water to reach one tile further
+export const RISE_STEP = 0.15; // seconds between each rise of the water filling a tile
+const RISE = 0.25; // how far that water rises each time
 export const HOTBAR = 9;
 const ENDLESS_ROWS = 6; // storage rows a bag with no end shows at the least, on top of the first one
 export const CHEST_SLOTS = 18;
@@ -409,6 +412,7 @@ export class Game {
     this.shells = []; // a tank's shells in flight
     this.fall = null; // { id, vy, from }: the ridden vehicle, falling from height `from`
     this.cannonReload = 0; // seconds until the tank's gun can fire again
+    this.flows = []; // water running into dry ground, tile by tile (tickFlows)
     this.hearts = new Map(Object.entries(save?.hearts ?? {})); // the caves' keepers brought down: "x,z" of the heart -> 'down'
     this.heartTimer = 0;
     this.defences = new Map(); // "x,z" of a tower -> its weapon (see refreshDefences)
@@ -918,7 +922,7 @@ export class Game {
   serialize() {
     return {
       version: SAVE_VERSION,
-      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: this.groundToSave(),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), trials: this.trials.toJSON(),
@@ -3792,30 +3796,78 @@ export class Game {
   }
 
   // Water that has come into a tile runs on into the dry ground beside it lying below its surface
-  // (the next pit along), and on from there until the basin is full: nearest first, and no more
-  // than `cap` tiles. Returns the tiles it filled, [[x, z], ...].
-  spreadWater(x, z, level, salt, cap = FLOOD_SPREAD) {
-    const seen = new Set([x + ',' + z]), queue = [[x, z]], filled = [];
+  // (the next pit along), and on from there until the basin is full: no more than `cap` tiles. It
+  // does not arrive at once: it reaches one tile further every FLOW_STEP, and each tile it reaches
+  // fills from its floor up (tickFlows). `self`: the tile it starts from fills that way too.
+  // Returns the tiles it will fill, [[x, z], ...], nearest first.
+  spreadWater(x, z, level, salt, cap = FLOOD_SPREAD, self = false) {
+    const seen = new Set([x + ',' + z]), queue = [[x, z, 0]], filled = [];
     for (let i = 0; i < queue.length && filled.length < cap; i++) {
-      const [cx, cz] = queue[i];
+      const [cx, cz, d] = queue[i];
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = cx + dx, nz = cz + dz, key = nx + ',' + nz;
         if (seen.has(key) || filled.length >= cap) continue;
         seen.add(key);
         if (!this.floodable(nx, nz, this.gen.tile(nx, nz), level)) continue;
-        queue.push([nx, nz]);
-        filled.push([nx, nz]);
+        queue.push([nx, nz, d + 1]);
+        filled.push([nx, nz, d + 1]);
       }
     }
-    for (const [fx, fz] of filled) this.floodTile(fx, fz, level, salt);
-    return filled;
+    if (self) filled.unshift([x, z, 0]);
+    for (const [fx, fz, d] of filled) this.flows.push({ x: fx, z: fz, level, salt, wait: d * FLOW_STEP, ground: null });
+    return filled.map(([fx, fz]) => [fx, fz]);
   }
 
-  // Water up to `level` over a dry tile, its ground left as it is.
+  // Water up to `level` over a tile, its ground left as it is. Returns what was stored for it.
   floodTile(x, z, level, salt) {
     const t = this.gen.tile(x, z);
-    this.gen.setGround(x, z, { ...columnOf(t), put: t.put, wet: true, flood: level, salt: salt || undefined });
+    const ground = { ...columnOf(t), put: t.put, wet: true, flood: level, salt: salt || undefined };
+    this.gen.setGround(x, z, ground);
     this.world.changed(x, z, true);
+    return ground;
+  }
+
+  // Running water on its way: each tile, once it is reached, fills a step at a time up to its
+  // level. A tile whose ground is changed under the water (dug, or built up) is left as it is.
+  tickFlows(dt) {
+    if (!this.flows.length) return;
+    this.flows = this.flows.filter((f) => {
+      if ((f.wait -= dt) > 0) return true;
+      const t = this.gen.tile(f.x, f.z);
+      if (f.ground ? this.gen.ground.get(f.x + ',' + f.z) !== f.ground : !this.floodable(f.x, f.z, t, f.level)) return false;
+      const now = Math.min(f.level, (f.ground ? f.ground.flood : t.h) + RISE); // from its floor, then from the water in it
+      f.ground = this.floodTile(f.x, f.z, now, f.salt);
+      f.wait = RISE_STEP;
+      return now < f.level - 1e-9;
+    });
+  }
+
+  // The water still running, as the ground it will leave when it has all arrived: { "x,z": ground }.
+  settledFlows() {
+    const out = {};
+    for (const f of this.flows) {
+      const t = this.gen.tile(f.x, f.z);
+      if (f.ground ? this.gen.ground.get(f.x + ',' + f.z) !== f.ground : !this.floodable(f.x, f.z, t, f.level)) continue;
+      out[f.x + ',' + f.z] = { ...(f.ground ?? { ...columnOf(t), put: t.put, wet: true, salt: f.salt || undefined }), flood: f.level };
+    }
+    return out;
+  }
+
+  // All running water arrives at once.
+  settleFlows() {
+    for (const [key, ground] of Object.entries(this.settledFlows())) {
+      const [x, z] = key.split(',').map(Number);
+      this.gen.setGround(x, z, ground);
+      this.world.changed(x, z, true);
+    }
+    this.flows = [];
+  }
+
+  // The changed ground as it is saved: water still running is saved as already arrived, so a world
+  // closed mid-flow does not keep half-filled pits.
+  groundToSave() {
+    const ground = Object.fromEntries(this.gen.ground);
+    return this.flows.length ? Object.assign(ground, this.settledFlows()) : ground;
   }
 
   // How high a bucket of water poured into this dry tile would stand: the lowest rim of the hollow
@@ -3913,10 +3965,12 @@ export class Game {
     const edit = { ...next, put: cutPut(t.put, lo, y1) };
     const flood = this.floodLevel(x, z, t, next);
     if (t.water) edit.wet = true;
-    else if (flood) Object.assign(edit, { wet: true, flood: flood.h, salt: flood.salt || undefined });
+    // the water comes in low and rises to the surface beside it (tickFlows)
+    else if (flood) Object.assign(edit, { wet: true, flood: Math.min(flood.h, next.h + RISE), salt: flood.salt || undefined });
     this.shatteredGround.delete(x + ',' + z);
     this.gen.setGround(x, z, edit);
     if (flood) this.toast('Water pours in');
+    if (flood && edit.flood < flood.h) this.flows.push({ x, z, level: flood.h, salt: flood.salt, wait: RISE_STEP, ground: edit });
     // the water runs on into any dug-out ground beside it that lies lower
     if (flood || t.water) this.spreadWater(x, z, flood ? flood.h : t.h, flood ? flood.salt : t.salt);
     if (next.h !== col.h) this.unseat(x, z);
@@ -4813,8 +4867,7 @@ export class Game {
     if (t.water) return void this.toast('There is water there already');
     const level = this.pourLevel(x, z);
     if (level === null) return void this.toast('It would only run off: pour it into a hole');
-    this.floodTile(x, z, level, false);
-    this.spreadWater(x, z, level, false, POUR_SPREAD);
+    this.spreadWater(x, z, level, false, POUR_SPREAD, true);
     this.inv.slots[this.selected] = { id: 'bucket', n: 1 };
     this.toast('Water poured');
     this.emit('water', { x, z, item: 'water_bucket' });
@@ -7922,6 +7975,7 @@ export class Game {
 
   tick(dt, sprinting = false) {
     if (this.gameOver) return;
+    this.tickFlows(dt);
     const trialHealth = this.player.health;
     this.keepInWorld(dt);
     if (this.soarDropImmunity > 0) this.soarDropImmunity = Math.max(0, this.soarDropImmunity - dt);
