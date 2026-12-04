@@ -7,6 +7,9 @@ export const PATH_ART = Object.freeze({
   vanguard: '/chronicle/vanguard.jpg', sovereign: '/chronicle/sovereign.jpg',
   artisan: '/chronicle/artisan.jpg', pardon: '/chronicle/pardon.jpg',
   invocations: '/chronicle/invocations.jpg',
+  // the EX suits' paths: the Guild's hall, the Ashlands, the peaks, and the caldera in the Volcano
+  aegis: '/scenes/guild-hall.jpg', eclipse: '/chronicle/stories/arc_ash.jpg',
+  tempest: '/chronicle/stories/arc_mountain.jpg', vigil: '/chronicle/stories/arc_volcano.jpg',
 });
 
 // One painting per narrative arc, shared by that arc's twelve chapters.

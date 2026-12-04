@@ -553,6 +553,30 @@ export const QUEST_SETS = Object.freeze([
     emblem: 'trident',
     motion: 'orbit',
   }),
+  // Ember Vigil, Oswin Lastlight's suit (docs/world-lore.md): never crafted. He rekindles a second one from
+  // the cold plate of the fallen wardens, a piece for each step of the Path of the Last Vigil (questlines.js).
+  Object.freeze({
+    id: 'vigil',
+    questSet: 'vigil',
+    rank: 'EX',
+    name: 'Ember Vigil',
+    tier: 13,
+    def: 9,
+    uses: 5000,
+    visualRank: 8,
+    style: 'vigil',
+    colour: 0x4a2418,
+    trim: 0xd0a54c,
+    glow: 0xff7a1f,
+    uiColour: 0xd0a54c, // the menus, badge and aura take its old gold: the soot-black plate cannot be read on a dark panel
+    part: Object.freeze({ stat: 'vitality', value: 24 }),
+    full: Object.freeze({ stat: 'strength', value: 24 }),
+    passive: Object.freeze({ fly: 1, damage: 0.5, def: 10, warm: 3, cool: 4, needs: 0.2, repelRare: 1 }),
+    passiveText: 'Flight, 50% more damage, +10 armor, keeps out the worst of cold and every heat, hunger and thirst come 20% slower, and repels Rare & Common monsters',
+    text: 'Soot-black plate and old gold, with a fire kept burning in its chest. The wardens wore it on the stair. Oswin rekindled this one for you.',
+    emblem: 'brazier',
+    motion: 'rise',
+  }),
 ]);
 export const QUEST_SET = Object.freeze(Object.fromEntries(QUEST_SETS.map((s) => [s.id, s])));
 export const questPieceId = (s, end) => `${s.id}_${end}`;
@@ -603,11 +627,10 @@ export const exSuitPieceId = (s, end) => `${s.id}_${end}`;
 export const exSuitPieces = (id) => (EX_SUIT[id] ? RANK_PIECES.map(([, end]) => exSuitPieceId(EX_SUIT[id], end)) : []);
 
 // ---- the Warden's suit ----
-// Ember Vigil, worn by Oswin Lastlight alone (docs/world-lore.md): a suit of rank EX in a frame of its
-// own (style 'vigil', render/mecha-armour.js). Soot-black plate and old gold, with a fire kept burning in
-// its chest. It is never an item and never crafted: render/armour-models.js draws its pieces by id
-// (vigil_helm and the rest), and render/characters.js puts them on whoever carries suit: 'vigil'.
-export const WARDEN_SUIT = Object.freeze({ rank: 'EX', id: 'vigil', name: 'Ember Vigil', style: 'vigil', tier: 13, colour: 0x4a2418, trim: 0xd0a54c, glow: 0xff7a1f });
+// Ember Vigil (docs/world-lore.md): a suit of rank EX in a frame of its own (style 'vigil',
+// render/mecha-armour.js). Oswin wears it (render/characters.js puts it on whoever carries suit: 'vigil'),
+// and the Path of the Last Vigil gives the player a second one, piece by piece. It is never crafted.
+export const WARDEN_SUIT = QUEST_SET.vigil;
 /** The Warden's suit's piece ids, head to toe in RANK_PIECES order (head, shoulders, body, arms, legs, feet). */
 export const wardenSuitPieces = () => RANK_PIECES.map(([, end]) => exSuitPieceId(WARDEN_SUIT, end));
 

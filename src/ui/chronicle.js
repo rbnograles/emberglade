@@ -492,7 +492,7 @@ export class Chronicle {
       if (row.hidden) {
         const requirement = row.minLevel ? `Reach level ${row.minLevel} and ` : '';
         const begin = row.teacher ? 'meet this path’s teacher to begin its trials.' : 'follow the clues in Velaris to begin this path.';
-        text.append(el('p', 'quest-instruction', `◇ Not yet begun — ${requirement}${begin}`));
+        text.append(el('p', 'quest-instruction', row.lockedText ? `◇ Not yet begun — ${row.lockedText}` : `◇ Not yet begun — ${requirement}${begin}`));
         card.append(swatch, text);
         grid.append(card);
         continue;

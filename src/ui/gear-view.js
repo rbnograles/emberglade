@@ -123,6 +123,18 @@ export function sortClothing(recipes, ready = new Map()) {
  * @param {boolean} [options.showAllDropSets=false] - When true (dev mode), include all creature-tier drop sets even before any piece is owned.
  * @returns {{ sets: Array<Object>, other: Array<Object> }} Grouped armor sets and ungrouped armor recipes.
  */
+// The armour menu's tier bands, from the workbench's first cloth to the EX suits (item tier 13).
+export const ARMOR_TIER_BANDS = Object.freeze([
+  Object.freeze({ id: 't1', short: 'Tier 1–3', min: 1, max: 3 }),
+  Object.freeze({ id: 't4', short: 'Tier 4–6', min: 4, max: 6 }),
+  Object.freeze({ id: 't7', short: 'Tier 7–9', min: 7, max: 9 }),
+  Object.freeze({ id: 't10', short: 'Tier 10–12', min: 10, max: 12 }),
+  Object.freeze({ id: 'ex', short: 'EX · Tier 13', min: 13, max: Infinity }),
+]);
+/** The tier band id ('t1' … 'ex') an armour tier falls in. */
+export const armorTierBand = (tier) => (ARMOR_TIER_BANDS.find((b) => tier >= b.min && tier <= b.max) ?? ARMOR_TIER_BANDS[0]).id;
+const setTier = (set) => Math.max(0, ...set.pieces.map((id) => ITEMS[id]?.tier ?? 0));
+
 export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false, ownedIds = null, showAllDropSets = false } = {}) {
   const byOut = new Map(recipes.map((r) => [r.out, r]));
   const owned = ownedIds ? new Set(ownedIds) : null;
@@ -136,6 +148,7 @@ export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false, 
       sets.push({
         id: set.id,
         name: set.name,
+        tier: setTier(set),
         rank: null,
         creatureTier: set.creatureTier ?? null,
         questSet: set.questSet ?? null,
@@ -161,6 +174,7 @@ export function armorSetGroups(recipes, ready = new Map(), { onlyReady = false, 
     sets.push({
       id: set.id,
       name: set.name,
+      tier: setTier(set),
       rank: set.rank ?? null,
       creatureTier: null,
       craftable: true,

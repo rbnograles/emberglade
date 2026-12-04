@@ -6,7 +6,7 @@
 // that shimmers through every colour under a halo.
 import { Vox } from './voxel.js';
 import { hash2 } from '../core/noise.js';
-import { ARMOUR_ITEMS, LIMB_PIECES, RANK_SETS, RANK_PIECES, rankPieceId, TIER_SETS, tierPieceId, QUEST_SETS, questPieceId, EX_SUITS, exSuitPieceId, WARDEN_SUIT } from '../game/armour.js';
+import { ARMOUR_ITEMS, LIMB_PIECES, RANK_SETS, RANK_PIECES, rankPieceId, TIER_SETS, tierPieceId, QUEST_SETS, questPieceId, EX_SUITS, exSuitPieceId } from '../game/armour.js';
 import { MECHA_BUILDERS } from './mecha-armour.js';
 import { CRAFTED_BUILDERS, FAMILY_LOOKS, NPC_LOOKS, craftedLook } from './crafted-armour.js';
 import { SET_LIST } from '../game/sets.js';
@@ -293,9 +293,8 @@ const pairOf = (pairs, side) => (side === 'L' ? [[0, false]] : side === 'R' ? [[
 const SET_PIECES = new Map([
   ...RANK_SETS.flatMap((set, r) => RANK_PIECES.map(([, end]) => [rankPieceId(set, end), [set, r, end]])),
   ...TIER_SETS.flatMap((set) => RANK_PIECES.map(([, end]) => [tierPieceId(set, end), [set, set.visualRank, end]])),
-  ...QUEST_SETS.flatMap((set) => RANK_PIECES.map(([, end]) => [questPieceId(set, end), [set, set.visualRank, end]])),
+  ...QUEST_SETS.flatMap((set) => RANK_PIECES.map(([, end]) => [questPieceId(set, end), [set, set.visualRank, end]])), // Ember Vigil among them
   ...EX_SUITS.flatMap((set) => RANK_PIECES.map(([, end]) => [exSuitPieceId(set, end), [set, 8, end]])),
-  ...RANK_PIECES.map(([, end]) => [exSuitPieceId(WARDEN_SUIT, end), [WARDEN_SUIT, 8, end]]), // Oswin's, worn only by him
 ]);
 // How a piece splits to be worn: one sculpture on the body, or one per limb (and a fauld at the waist).
 const WORN_SPLIT = { helm: [null], cuirass: [null], pauldrons: ['L', 'R'], vambraces: ['L', 'R'], greaves: ['waist', 'L', 'R'], sabatons: ['L', 'R'] };
