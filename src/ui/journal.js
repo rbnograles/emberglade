@@ -1,5 +1,7 @@
+import { LORE_NOTES as NOTES } from './lore-notes.js';
+import { WORLD_LORE as PLACES } from './world-lore.js';
 import { ENEMY_KINDS } from '../game/game.js';
-import { LORE, MYTHICS_OF, DENIZENS_OF, isGreat, levelOf, tierName } from '../game/mythics.js';
+import { LORE, MYTHICS, TWELVE, MYTHICS_OF, DENIZENS_OF, isGreat, levelOf, tierName } from '../game/mythics.js';
 import { BUILDABLE, VEHICLE_PIECES, vehicleFacts, madeFrom, placeFacts, mountFacts, underground, rockUnder, creatureSections, creatureWhere } from './journal-facts.js';
 import { ENHANCEMENTS, LOOT } from '../game/enhance.js';
 import { ITEMS } from '../game/items.js';
@@ -8,6 +10,8 @@ import { regionOf, regionBandText } from '../world/regions.js';
 import { WILDLIFE } from '../game/wildlife.js';
 import { iconURL } from './icons.js';
 import { blowText } from './creature-tip.js';
+// Stories records the regional narrative; contract and raid entries live outside this chapter.
+const isMainStory = q => !q.isMerc && q.kind !== 'merc' && q.kind !== 'fortress';
 import { chapterReader, PATH_ART, STORY_ART, STORY_ART_FALLBACKS } from './chronicle.js';
 
 const el = (tag, cls, text) => {
@@ -17,21 +21,6 @@ const el = (tag, cls, text) => {
   return e;
 };
 
-// What the journal says of each kind of country.
-const PLACES = {
-  meadow: 'Open grass, oaks and flowers. The gentlest country there is, and the best place to start a farm.',
-  autumn: 'Woods in red and gold. Plenty of timber and sticks, and good hunting under the leaves.',
-  blossom: 'Pink and purple trees over a carpet of flowers. Pretty, quiet, and not as empty as it looks.',
-  pine: 'Tall dark pines standing close together. Rich in wood and coal, poor in clear lines of sight.',
-  sand: 'Dry, flat and bare, but the rocks here carry more copper and coal than anywhere in the lowlands.',
-  mountain: 'High grey rock where golems walk by day and night. Come for the ore and the crystal.',
-  snow: 'The peaks above the mountains. Crystal lies thick here for anyone who can stand the cold.',
-  winter: 'The frozen region. Without warm clothes the cold wears you down. Rime rock and old cairns are found here.',
-  volcano: 'The burning mountain. Lava does not forgive a wrong step, and the heat needs gear of its own. Ember rock and iron.',
-  ash: 'Grey land round the volcano, under falling ash. Dead trees, kiln ruins and buried hoards.',
-  canyon: 'Red sandstone cut into deep walls and arches. Easy to get lost in, hard to climb out of.',
-  ocean: 'Deep salt water. A boat keeps you safe from what swims in it; the seabed holds kelp, coral, clams and iron.',
-};
 // What the journal says of each animal.
 const ANIMALS = {
   deer: 'Grazes in the open and bolts at the first sound. Good meat and hide, if you can get close.',
@@ -50,39 +39,7 @@ const ANIMALS = {
   salamander: 'A little lizard with coals down its back. It lives where nothing else can, and carries emberglass.',
 };
 // How the world works, for a traveller new to it.
-const NOTES = [
-  ['Day and night', 'The night creatures come out after dark from the second night on, and daylight burns them away. Mountain, frozen and volcanic creatures keep no such hours.'],
-  ['Fire and floors', 'Creatures will not step into the light of a campfire you have built, or onto a floor you have laid. Walls stop them, but they will walk round the end of one.'],
-  ['Castles', 'Nothing hostile can enter a castle\'s walls, save a great creature come in a disaster. Ballistas on its towers and cannons over its gate turn on whatever comes near, and archers on the wall-walks shoot from the battlements. Climb any wall tower to walk the walls. The guards trade for what creatures drop.'],
-  ['Villages', 'Villagers buy and sell for glade coins. At night creatures raid villages: the people run, the militia fight, and anyone hurt stays indoors until morning.'],
-  ['Tiers', 'Every creature has a tier: Common, Rare, Unique, Legendary, Mythical or Absolute, and a level at which it is a fair fight: Unique 60, Legendary 150, Mythical 300 (the Behemoth 500) and the Absolute 1000. A creature\'s page shows both. The great ones hit far harder than anything else, and only a strong character with their skills can stand up to them.'],
-  ['Mythical creatures', 'Each kind of country has three of them, three times the size of anything else there and with hundreds of times its health. They do not roam: each keeps a territory of its own.'],
-  ['Skills', 'Every level brings a stat point and a skill point. Spend them in the character sheet (K): eight branches of passive skills, always in force, and active skills cast with mana from the nine keys of the skill bar.'],
-  ['Aiming skills', 'Hold a skill\'s key to aim it: its area is drawn on the ground, a ring, a band for a line or a wedge for a cone, with a faint circle for how far it can be thrown. Let go to cast it. The right mouse button or Escape puts it away instead; on a phone, drag back onto the skill\'s button before letting go.'],
-  ['Area skills', 'A skill that strikes an area catches everything in it: creatures, wild animals, and any villager of a lower level than you. Those of your level or above are left alone unless they are already fighting you. A village does not forgive its people being caught.'],
-  ['Conqueror\'s Haki', 'Everything in its aura answers by its level against your will, which is your level and more with every rank. The far weaker fall where they stand; the weaker freeze in fear, or flee; those nearly your match are weakened, taking more and hitting softer. Anything as strong as you or stronger is not cowed at all: it is angered, hits harder, and comes for you. A great creature never simply falls.'],
-  ['Giant-slaying weapons', 'The Siege arbalest, the Giantbane staff and the Meteor rod are made for the great creatures: their shots hit a Legendary, Mythical or Absolute creature two, two and a half and one and a half times as hard. The Invocations Earthsplitter and Meteor Fall do the same. Make them at a workbench.'],
-  ['Wanderers', 'Three creatures keep to no country: the Mosshound, the Stormcrow and the Glasswalker cross your path anywhere. The greater three, the Hydra, the Behemoth and the Unmade Titan, keep territories like the mythical creatures.'],
-  ['Territories', 'A Legendary, Mythical or Absolute creature keeps to its own ground and fights only those who come into it. Once you have seen a territory it is marked on your maps. One that is slain comes back after 5, 10 or 20 days, by its tier.'],
-  ['Disasters', 'The great creatures keep to their territories, circles fifty tiles across, and knock down any tree or rock in their way. Once a month the field that holds them weakens, and one near you breaks loose at dusk to march on the castle nearest its home, wrecking every village in its path. You are warned three days ahead. Kill it for a bounty, or it batters the castle a while and goes home. What it broke is rebuilt three days later.'],
-  ['The Adventurers\' Guild', 'Every castle\'s old barracks is a guild hall, and every village square has a guild board. Boards hold new quests each morning, sized to your rank, from F up to SSS and then EX; any board takes any guild quest in. Finish enough quests at your rank and reach the level, then take the guild master\'s trial and pay the fee to rise a rank. Every rank brings 5% more experience.'],
-  ['Rank EX', 'Above SSS stands EX, the highest rank there is. It asks for level 1000, 25 SSS-rank quests, a trial against a creature of the Absolute tier and a fee of 100,000 coins. It grants the EX arts for good: Sovereign (double damage, health and mana), Limitless (skills past their usual limits), Unbroken (once a minute a fatal blow leaves you at full health), Boundless, Fortune, and three arts to cast: Decree of ending, The world stands still and Sovereign form. They have their own tab in the skill tree (K).'],
-  ['Rank armour', 'Every promotion, from E to EX, comes with that rank\'s own armour set of five pieces: Fledgling, Pathfinder, Vanguard, Nightwarden, Champion, Paragon, Exalted, Mythbound and Transcendent. They cannot be crafted. Keep five places free in your pack when you go to be promoted. Three pieces of a set give its first bonus, all five its second.'],
-  ['Flight', 'All five pieces of the Paragon, Exalted, Mythbound or Transcendent set let you fly. Jump, then press jump again while in the air to spread your wings. Hold jump to climb and the sprint key (Run on a phone) to sink. You land when you come down onto the ground or the water, or when a piece comes off.'],
-  ['Elders', 'Every village has an Elder, marked with a gold !. Their stories are chains of several steps that finish by themselves as you go, all but the things to be brought back. The end of a story pays two levels\' worth of experience and a piece of gear for your rank.'],
-  ['Jobs', 'Every villager has a job for you: something to bring, creatures to see off, a parcel to carry, or a great creature to hunt. Up to twenty can be carried, villagers\', Elders\' and the guild\'s together, and they are listed under your goal; the job menu (L, or All jobs over the list) filters and sorts them by rank. Click or tap a job there, or Where? in a window, to see on the world map where to go and what to look for. A light-blue beam and a compass mark then lead you to it.'],
-  ['Great hunts', 'A hunt for a creature of the Mythical tier or above is a chain of jobs: follow its trail, bring what its weakness is made from, then face it in its territory. The Absolute has a herald to be killed first.'],
-  ['Treasure', 'Now and then a chest lies out in the wild or sunk on the seabed. Each opens once. Castles and the harsh regions hide richer hoards. A treasure map, read, opens the world map on the nearest chest still buried by a landmark, and marks it with a gold beam.'],
-  ['Farming', 'Seven crops grow on tilled, watered soil: wheat, turnip, pumpkin, carrot, potato, corn and tomato. Seeds turn up in tall grass and at the farmer\'s. Most are better cooked.'],
-  ['Digging down', 'Every block of ground can be mined, and the deeper you go the richer the rock: coal first, then copper, iron, silver, gold, diamond and starmetal just above the bedrock. Mountains, peaks, canyons and volcanoes carry nearly twice the ore. The Underground list below gives the depth of each.'],
-  ['Better gear', 'Each new ore makes a better set of tools, a sword and a suit of armour: silver, then gold, diamond and starmetal. Armour past a full copper suit still helps, but less with every piece, and never stops more than three blows in four.'],
-  ['Fuel', 'Everything with an engine burns fuel as it goes, and stops dead when the tank is empty. Fill an empty canister with coal at a campfire, then hold it by the vehicle, or while riding it, and press F: a quarter of a tank each. Sailboats and mounts need none.'],
-  ['Repairs', 'Blows wear a vehicle down, and a wrecked one will not move. Make a repair kit at the workbench, hold it by the vehicle and press F: it mends a quarter each time.'],
-  ['Vehicle upgrades', 'Running gear of silver, gold or starmetal makes a finished vehicle faster, and diamond plating makes it shield you better. Hold the part beside it and press F.'],
-  ['Vehicles', 'Nothing to ride comes ready-made. A frame is set down where it will stand and its parts are fitted one by one. The Vehicles chapter lists every one and what it takes.'],
-  ['Weaknesses', 'Every creature is weak to one weapon enhancement and shrugs off another. A weak spot takes half as much damage again; a resisted edge does half.'],
-  ['Combat mode', 'Point at a creature, an animal or a villager (double tap it on a phone) to see its card. Trade blows with a creature, a soldier or an animal you are hunting and combat mode starts by itself: the card stays hidden so it never covers the fight. It ends a few seconds after the last blow.'],
-];
+
 
 const bulk = (size) => (size < 1 ? 'Small' : size < 2 ? 'Large' : size < 4 ? 'Huge' : size < 7 ? 'Colossal' : 'Titanic');
 const THROWS = { spit: 'spit', pollen: 'stinging pollen', venom: 'venom', fire: 'fire', foxfire: 'fox-fire', ice: 'shards of ice', barb: 'barbs', bolt: 'lightning', wail: 'a wail' };
@@ -159,15 +116,17 @@ export class Journal {
     brand.append(el('h2', '', 'Your Chronicle'), el('p', '', 'The paths you walk. The stories you uncover.'));
     head.append(brand);
     const pathSum = this.game.questlines?.summary ?? { done: 0, total: 30 };
-    const wsDone = this.game.worldStory?.completedCount ?? 0;
-    const wsTotal = this.game.worldStory?.totalCount ?? 180;
+    const mainStories = this.game.worldStory?.quests.filter(isMainStory) ?? [];
+    const wsDone = mainStories.filter(q => this.game.worldStory.completed.has(q.id)).length;
+    const wsTotal = mainStories.length;
     const tabs = el('nav');
     tabs.setAttribute('aria-label', 'Chronicle chapters');
     for (const [id, label, tally] of [
       ['paths', 'Paths', `${pathSum.done} / ${pathSum.total}`],
       ['worldstory', 'Stories', `${wsDone} / ${wsTotal}`],
       ['seals', 'Seals', `${this.game.twelve.taken.length} / 12`],
-      ['world', 'World & Lore', count(places, (b) => this.walked(b))],
+      ['world', 'World', count(places, (b) => this.walked(b))],
+      ['lore', 'Lore', String(NOTES.length)],
       ['creatures', 'Creatures', count(kinds, (k) => this.met(k))],
       ['vehicles', 'Vehicles', count(BUILDABLE, built)],
       ['items', 'Things', count(items, (i) => this.held(i))],
@@ -194,8 +153,9 @@ export class Journal {
     else if (this.tab === 'paths') this.paths(body);
     else if (this.tab === 'worldstory') this.worldStoryTab(body);
     else if (this.tab === 'seals') this.seals(body);
+    else if (this.tab === 'lore') this.lore(body);
     else this.world(body);
-    if (['paths', 'worldstory', 'seals', 'world'].includes(this.tab)) {
+    if (['paths', 'worldstory', 'seals', 'world', 'lore'].includes(this.tab)) {
       chapterReader(body, this.chapterSelection[this.tab], key => { this.chapterSelection[this.tab] = key; });
     }
     card.append(body);
@@ -517,40 +477,29 @@ export class Journal {
   worldStoryTab(body) {
     const ws = this.game.worldStory;
     if (!ws) return;
-    const totalForts = this.game.gen?.fortresses?.size ?? 48;
-    const ready = ws.readyCount;
-    const ms = ws.hesperMilestoneState();
+    const quests = ws.quests.filter(isMainStory);
+    const storyIds = new Set(quests.map(q => q.id));
+    const arcs = ws.arcs.filter(arc => arc.questIds.some(id => storyIds.has(id)));
+    const readyQuests = quests.filter(q => ws.completed.has(q.id) && !ws.claimed.has(q.id));
+    const ready = readyQuests.length;
+    const completed = quests.filter(q => ws.completed.has(q.id)).length;
+    if (!['all', 'open', 'ready', 'done'].includes(this.wsFilter)) this.wsFilter = 'all';
+    if (this.wsArc !== 'all' && !arcs.some(arc => arc.id === this.wsArc)) this.wsArc = 'all';
 
-    body.append(el('h3', '', `Hesper's World Chronicles: ${ws.completedCount} / ${ws.totalCount} Quests · ${ws.liberated.size} / ${totalForts} Fortresses Liberated`));
-    body.append(el('p', 'note', '180 connected Main Story & Mercenary Saga quests spread across all 12 regions, Fortresses, Dungeons, and Seals — every chapter links back to Hesper\'s Watchfire.'));
-
-    const actionBar = el('div', 'row-buttons');
-    if (ready > 0) {
+    body.append(el('h3', '', `Hesper's Main Story: ${completed} / ${quests.length} chapters complete`));
+    body.append(el('p', 'note', 'Follow the main story across the twelve regions — from Hesper’s first signals to the Seals of the Twelve.'));
+    if (ready) {
       const claimAllBtn = el('button', 'chip on', `★ Claim All Ready (${ready})`);
       claimAllBtn.addEventListener('click', () => {
-        ws.claimAllReady();
+        for (const quest of readyQuests) ws.claim(quest.id);
         this.render();
       });
-      actionBar.append(claimAllBtn);
+      body.append(claimAllBtn);
     }
-    if (ms.ready) {
-      const msBtn = el('button', 'chip on', `🔥 Claim Hesper Milestone (${ms.ready.count}: ${ms.ready.title})`);
-      msBtn.addEventListener('click', () => {
-        ws.claimHesperMilestone();
-        this.render();
-      });
-      actionBar.append(msBtn);
-    } else if (ms.next) {
-      actionBar.append(el('span', 'note', `Next Hesper Watchfire Milestone: ${ms.done}/${ms.next.count} (${ms.next.title} · +${ms.next.coins.toLocaleString()} coins, +${ms.next.statPoints} stat pts)`));
-    }
-    if (actionBar.children.length) body.append(actionBar);
-
     const filterRow = el('div', 'row-buttons');
     for (const [fId, fLabel] of [
-      ['all', `All stories (${ws.totalCount})`],
+      ['all', `All stories (${quests.length})`],
       ['open', 'Available'],
-      ['merc', 'Mercenary Quests'],
-      ['fortress', 'Fortress Raids'],
       ['ready', `Ready to Claim (${ready})`],
       ['done', 'Completed'],
     ]) {
@@ -565,16 +514,17 @@ export class Journal {
     body.append(filterRow);
 
     const arcRow = el('div', 'row-buttons');
-    const allArcBtn = el('button', 'chip' + (this.wsArc === 'all' ? ' on' : ''), 'All 15 Arcs');
+    const allArcBtn = el('button', 'chip' + (this.wsArc === 'all' ? ' on' : ''), `All ${arcs.length} storylines`);
     allArcBtn.setAttribute('aria-pressed', String(this.wsArc === 'all'));
     allArcBtn.addEventListener('click', () => {
       this.wsArc = 'all';
       this.render();
     });
     arcRow.append(allArcBtn);
-    for (const arc of ws.arcs) {
-      const arcDone = arc.questIds.filter((id) => ws.completed.has(id)).length;
-      const b = el('button', 'chip' + (this.wsArc === arc.id ? ' on' : ''), `${arc.badge} (${arcDone}/${arc.questIds.length})`);
+    for (const arc of arcs) {
+      const chapterIds = arc.questIds.filter(id => storyIds.has(id));
+      const arcDone = chapterIds.filter(id => ws.completed.has(id)).length;
+      const b = el('button', 'chip' + (this.wsArc === arc.id ? ' on' : ''), `${arc.badge} (${arcDone}/${chapterIds.length})`);
       b.setAttribute('aria-pressed', String(this.wsArc === arc.id));
       b.title = arc.name;
       b.addEventListener('click', () => {
@@ -585,20 +535,18 @@ export class Journal {
     }
     body.append(arcRow);
 
-    const filtered = ws.quests.filter((q) => {
+    const filtered = quests.filter((q) => {
       if (this.wsArc !== 'all' && q.arcId !== this.wsArc) return false;
       const isComp = ws.completed.has(q.id);
       const isClaimed = ws.claimed.has(q.id);
       if (this.wsFilter === 'open') return !isComp;
-      if (this.wsFilter === 'merc') return q.isMerc || q.kind === 'merc';
-      if (this.wsFilter === 'fortress') return q.kind === 'fortress';
       if (this.wsFilter === 'ready') return isComp && !isClaimed;
       if (this.wsFilter === 'done') return isComp;
       return true;
     });
 
     const shown = filtered;
-    const arcsById = new Map(ws.arcs.map(arc => [arc.id, arc]));
+    const arcsById = new Map(arcs.map(arc => [arc.id, { ...arc, questIds: arc.questIds.filter(id => storyIds.has(id)) }]));
 
     const grid = el('div', 'grid');
     const p = this.game.player;
@@ -659,12 +607,24 @@ export class Journal {
   seals(body) {
     const t = this.game.twelve, rows = t.journalRows();
     body.append(el('h3', '', `Seals taken: ${t.taken.length} of 12`));
+    body.append(el('p', 'note', 'Twelve guardians keep the seals that bind the Unmade Titan. Each holds a part of what it was made to be.'));
     if (!rows.length) return void body.append(el('p', 'note', 'Hesper has not yet told you of the seals.'));
     const grid = el('div', 'grid');
     for (const r of rows) {
       const p = el('article', 'place' + (r.state === 'unknown' ? ' blank' : ''));
+      p.dataset.entryId = r.id;
+      p.dataset.art = `/journal/seals/${r.id}.jpg`;
       const text = el('div', 'text');
       text.append(el('h4', '', r.title));
+      if (r.state !== 'unknown') {
+        const seal = TWELVE[r.id];
+        const region = BIOMES[MYTHICS[r.id].biome].name;
+        p.dataset.entrySubtitle = `${region} · ${r.state === 'taken' ? 'Taken' : 'Discovered'}`;
+        text.append(el('p', 'fact', `${region} · Guardian level ${seal.level}`));
+        text.append(el('p', 'lore', LORE[r.id].text));
+        text.append(el('p', 'quest-instruction', `The Titan’s binding: ${seal.holds}.`));
+        if (r.state === 'taken') text.append(el('p', 'lore', seal.heard));
+      }
       for (const line of r.lines) text.append(el('p', r.state === 'taken' ? 'lore' : 'where quest-instruction', line));
       p.append(text);
       grid.append(p);
@@ -673,20 +633,31 @@ export class Journal {
   }
 
   // ---- the world ----
-  world(body) {
-    body.append(el('h3', '', 'How the world works'));
+  lore(body) {
+    body.append(el('h3', '', 'Field notes & lore'));
+    body.append(el('p', 'note', 'A traveller’s collected knowledge of life, magic, creatures and the people of Emberglade.'));
     const notes = el('div', 'grid notes');
     for (const [title, text] of NOTES) {
       const n = el('article', 'place');
+      const id = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      n.dataset.entryId = `lore:${id}`;
+      n.dataset.art = `/journal/lore/${id}.jpg`;
       const t = el('div', 'text');
       t.append(el('h4', '', title), el('p', 'lore', text));
       n.append(t);
       notes.append(n);
     }
-    body.append(notes, el('h3', '', 'The country'));
+    body.append(notes);
+  }
+
+  world(body) {
+    body.append(el('h3', '', 'Regions & resources'));
+    body.append(el('p', 'note', 'Explore the twelve regions and discover what lies beneath them.'));
     const grid = el('div', 'grid');
     for (const [biome, text] of Object.entries(PLACES)) {
       const known = this.walked(biome), p = el('article', 'place' + (known ? '' : ' blank'));
+      p.dataset.entryId = `region:${biome}`;
+      p.dataset.art = STORY_ART[`arc_${biome}`];
       const swatch = el('i', 'swatch');
       swatch.style.background = '#' + BIOMES[biome].ground[0].toString(16).padStart(6, '0');
       const t = el('div', 'text');
@@ -714,6 +685,9 @@ export class Journal {
     const deep = el('div', 'grid things');
     for (const ore of underground()) {
       const known = this.held(ore.item), p = el('article', 'thing' + (known ? '' : ' blank'));
+      p.dataset.entryId = `ore:${ore.item}`;
+      p.dataset.art = iconURL(ore.item);
+      p.dataset.artType = 'item';
       const img = el('img');
       img.src = iconURL(ore.item);
       img.alt = '';

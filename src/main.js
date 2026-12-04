@@ -907,6 +907,12 @@ game.on((type, data) => {
     journal.show('worldstory');
     sfx('ui');
   }
+  if (type === 'openworldlore') {
+    journal.chapterSelection.world = `region:${data.region}`;
+    journal.show('world');
+    journal.root.querySelector('.chronicle-reader')?.scrollIntoView({ block: 'start' });
+    sfx('ui');
+  }
   if (type === 'openjobs') {
     openJobs(game); // All jobs, over the job list
     sfx('ui');

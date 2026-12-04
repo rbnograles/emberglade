@@ -72,7 +72,7 @@ export function chapterReader(body, selected, onSelect) {
     index.append(button);
     article.classList.add('chronicle-content');
     article.querySelector(':scope > .swatch')?.remove();
-    return { article, button, key, title, src };
+    return { article, button, key, title, src, artType: article.dataset.artType };
   });
   const show = (entry) => {
     onSelect(entry.key);
@@ -82,6 +82,7 @@ export function chapterReader(body, selected, onSelect) {
     heading.textContent = entry.title;
     const figure = document.createElement('div');
     figure.className = 'chronicle-art';
+    figure.classList.toggle('chronicle-item-art', entry.artType === 'item');
     if (entry.src) {
       figure.classList.toggle('chronicle-portrait', entry.src.startsWith('/portraits/'));
       const img = document.createElement('img');

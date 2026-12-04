@@ -4,6 +4,7 @@ import { ITEMS } from '../game/items.js';
 import { teacherById } from '../game/teachers.js';
 import { LORE } from '../game/mythics.js';
 import { BIOMES, placeName } from '../world/biomes.js';
+import { WORLD_LORE } from './world-lore.js';
 import { REGION_ORDER, regionBandText, regionOf } from '../world/regions.js';
 import {
   CHUNK_PX, MIN_LEVEL, MAX_LEVEL, DETAIL_LEVEL, chunkTiles, chunkKey, levelFor, clampScale,
@@ -465,7 +466,8 @@ export class BigMap {
     };
     c.addEventListener('pointerup', release);
     c.addEventListener('pointercancel', release);
-    c.addEventListener('pointerleave', () => {
+    c.addEventListener('pointerleave', (e) => {
+      if (e.relatedTarget instanceof Node && this.regionCard.contains(e.relatedTarget)) return;
       if (this.pointers.size) return;
       this.cursor = null;
       if (this.open) this.updateInfo();
@@ -890,7 +892,22 @@ export class BigMap {
     this.rcQuest.className = 'rc-quest';
     this.rcHint = document.createElement('div');
     this.rcHint.className = 'rc-hint';
-    card.append(this.rcName, this.rcSub, this.rcTier, this.rcGuard, this.rcQuest, this.rcHint);
+    this.rcArt = document.createElement('img');
+    this.rcArt.className = 'rc-art';
+    this.rcArt.alt = '';
+    this.rcArt.addEventListener('error', () => { this.rcArt.hidden = true; });
+    this.rcLore = document.createElement('p');
+    this.rcLore.className = 'rc-lore';
+    this.rcRead = document.createElement('button');
+    this.rcRead.className = 'chip rc-read';
+    this.rcRead.textContent = 'Read in Chronicle';
+    this.rcRead.addEventListener('click', () => {
+      if (!this.loreRegion) return;
+      this.hide();
+      this.game.emit('openworldlore', { region: this.loreRegion });
+    });
+    for (const type of ['pointerdown', 'pointerup', 'wheel', 'dblclick']) card.addEventListener(type, e => e.stopPropagation());
+    card.append(this.rcName, this.rcSub, this.rcArt, this.rcTier, this.rcLore, this.rcGuard, this.rcQuest, this.rcRead, this.rcHint);
     return card;
   }
 
@@ -920,11 +937,21 @@ export class BigMap {
     this.regionCard.hidden = false;
     this.regionCard.style.borderLeftColor = danger ? '#e64034' : color;
     this.rcName.textContent = r.name;
+    const known = !this.showFog || g.journal.places.has(r.tier);
+    this.loreRegion = known ? r.tier : null;
+    const art = `/journal/stories/arc_${r.tier}.jpg`;
+    if (this.rcArt.getAttribute('src') !== art) {
+      this.rcArt.src = art;
+      this.rcArt.hidden = !known;
+    } else this.rcArt.hidden = !known;
+    this.rcLore.textContent = known ? WORLD_LORE[r.tier] ?? '' : 'Walk this country to uncover its lore.';
+    this.rcRead.hidden = !known;
     this.rcSub.textContent = r.sea ? 'Open sea' : `${BIOMES[r.tier]?.name ?? r.tier} · ${REGIONS[r.tier]?.tier ?? ''}`;
     this.rcTier.textContent = `Lv ${r.min}–${r.cap}${danger ? ' · far above your level' : ''}`;
     this.rcTier.style.color = danger ? '#ff7a5c' : color;
     this.rcGuard.textContent = sites.length ? `Sites found: ${seen} / ${sites.length}` : 'No sites known';
-    this.rcQuest.textContent = seal ? `Guardian: ${found(seal) ? (LORE[seal.id]?.name ?? seal.id) : '???'}` : '';
+    this.rcQuest.textContent = known && g.twelve.told ? regionLoreOf(r.tier).questTie : '';
+    if (seal) this.rcQuest.textContent += `${this.rcQuest.textContent ? ' · ' : ''}Guardian: ${found(seal) ? (LORE[seal.id]?.name ?? seal.id) : '???'}`;
     this.rcHint.textContent = this.selectedRid === rid ? 'Selected · click it again or Backspace to clear' : 'Click to zoom to this region';
   }
 
