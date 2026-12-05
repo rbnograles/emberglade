@@ -10,7 +10,7 @@ import { applyLabPose, releaseSwordPose, rootAt, strokeInfo, stanceFor } from '.
 import { settings, saveSwordMotion } from '../settings.js';
 import { SlamBurst } from './lab-fx.js';
 import { BladeTrail, findTip } from './lab-trail.js';
-import { isAxe, placeAxe } from './lab-axe.js';
+import { chopKind, placeChop } from './lab-axe.js';
 import { Feel, popScale } from '../render/feel.js';
 import './animation-lab.css';
 
@@ -508,8 +508,8 @@ function frame(now) {
     fp.group.position.x -= inspectBlend * 0.2;
     fp.group.rotation.y += inspectBlend * 0.35;
     fp.group.rotation.z += inspectBlend * 0.25;
-    if (isAxe(itemDef(state.weapon))) {
-      placeAxe(fp, state.stroke, tuning.tilt); // replaces the shared tool pose, cant included
+    if (chopKind(itemDef(state.weapon))) {
+      placeChop(fp, chopKind(itemDef(state.weapon)), state.stroke, tuning.tilt); // replaces the shared tool pose, cant included
     } else if (state.weapon) {
       // Match the forearm's fist at +0.34 to the normalized weapon grip origin.
       fp.hand.visible = true;
