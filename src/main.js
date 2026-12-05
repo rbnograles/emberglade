@@ -61,6 +61,7 @@ import { setFigureItemModels } from './render/figure-preview.js';
 import { Chunks, CHUNK, toGeometry, FLY_RADIUS } from './render/chunks.js';
 import { NaturalPool } from './render/natural-pool.js';
 import { DistantChunks } from './render/distant.js';
+import { BatchPages } from './render/batch-pages.js';
 import { Sky } from './render/sky.js';
 import { FarLand, OUTER_RADIUS } from './render/farland.js';
 import { installAerialHaze } from './render/surface-fx.js';
@@ -445,6 +446,7 @@ const animals = new Animals(scene, game, models);
 const folk = new VillagerFigures(scene, game, itemModels);
 const mercenaries = new MercenaryFigures(scene, game, itemModels);
 if (import.meta.env.DEV && params.has('noskin')) mercenaries.skins = folk.skins = false; // to compare against the parts drawn one by one
+if (import.meta.env.DEV && params.has('nobatch')) BatchPages.enabled = false; // the distant ring a mesh a chunk, to compare
 const campSmoke = new CampSmoke(scene, game);
 const enemies = new Enemies(scene, game, models);
 const defences = new Defences(scene, game); // castle tower weapons, and the arrows and cannon balls they loose

@@ -32,19 +32,36 @@ describe('distant chunks', () => {
     expect(distant.reach).toBeGreaterThanOrEqual(4.5 * CHUNK);
   });
 
-  it('draws each chunk with at most three meshes, without shadows, out of reach of the cursor', () => {
-    const { chunks, distant, isFull } = setup();
+  it('draws the whole ring in a few pages, without shadows, out of reach of the cursor', () => {
+    const { scene, chunks, distant, isFull } = setup();
+    const before = scene.children.length;
     distant.update(x, z, { radius: 4, fullRadius: 3, ms: Infinity, heading: null, isFull });
+    expect(distant.map.size).toBe(9 * 9 - 7 * 7);
+    const near = new Set(chunks.nearMeshes(x, z));
     for (const c of distant.map.values()) {
-      const meshes = [c.land, c.water, c.objects].filter(Boolean);
-      expect(meshes.length).toBeLessThanOrEqual(3);
-      for (const m of meshes) {
+      expect(c.land).toBeTruthy();
+      for (const h of [c.land, c.water, c.objects].filter(Boolean)) {
+        const m = h.page ?? h.mesh;
         expect(m.castShadow).toBe(false);
         expect(m.receiveShadow).toBe(false);
+        expect(near.has(m)).toBe(false);
       }
     }
-    const near = new Set(chunks.nearMeshes(x, z));
-    for (const c of distant.map.values()) for (const m of [c.land, c.water, c.objects]) expect(near.has(m)).toBe(false);
+    // 32 chunks of land, water and objects: a few draws, not one a mesh
+    expect(scene.children.length - before).toBeLessThanOrEqual(6);
+  });
+
+  it('frees a page when every chunk in it is let go', () => {
+    const { scene, distant, isFull } = setup();
+    const before = scene.children.length;
+    distant.update(x, z, { radius: 5, fullRadius: 3, ms: Infinity, heading: null, isFull });
+    distant.update(x, z, { radius: 0, fullRadius: 3, ms: Infinity, heading: null, isFull });
+    expect(distant.map.size).toBe(0);
+    for (const pages of Object.values(distant.pages)) {
+      expect(pages.pages.length).toBeLessThanOrEqual(1); // one empty page is kept for what comes next
+      for (const p of pages.pages) expect(p.live).toBe(0);
+    }
+    expect(scene.children.length - before).toBeLessThanOrEqual(3);
   });
 
   it('lets a distant chunk go only once its full chunk is there', () => {
@@ -84,10 +101,11 @@ describe('distant chunks', () => {
   it('rebuilds a distant chunk when the world there changes', () => {
     const { distant, isFull } = setup();
     distant.update(x, z, { radius: 5, fullRadius: 3, ms: Infinity, heading: null, isFull });
-    const key = ccx + 5 + ',' + ccz, before = distant.map.get(key).objects.geometry;
+    const key = ccx + 5 + ',' + ccz, before = distant.map.get(key).objects;
     game.world.set((ccx + 5) * CHUNK + 3, ccz * CHUNK + 3, { t: 'stone_wall', placed: true });
     distant.update(x, z, { radius: 5, fullRadius: 3, ms: Infinity, heading: null, isFull });
-    expect(distant.map.get(key).objects.geometry).not.toBe(before);
+    expect(distant.map.get(key).objects).not.toBe(before);
+    expect(before.page).toBe(null); // the old one is out of its page
   });
 
   it('spreads a finite-budget cold build across updates before publishing the chunk', () => {
