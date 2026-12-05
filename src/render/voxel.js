@@ -1,8 +1,9 @@
 import { hash2 } from '../core/noise.js';
 
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+const LINEAR_RGB = Array.from({ length: 256 }, (_, i) => lin(i / 255));
 // sRGB hex -> linear [r, g, b]
-export const rgb = (hex) => [lin(((hex >> 16) & 255) / 255), lin(((hex >> 8) & 255) / 255), lin((hex & 255) / 255)];
+export const rgb = (hex) => [LINEAR_RGB[(hex >> 16) & 255], LINEAR_RGB[(hex >> 8) & 255], LINEAR_RGB[hex & 255]];
 
 const DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 // Corner offsets per direction, wound counter-clockwise seen from outside.
@@ -77,9 +78,15 @@ export class Vox {
     return out;
   }
 
-  // -> {pos, norm, col, idx, nv}: only faces not hidden by a neighbouring voxel.
-  // center: put the x/z bounding-box centre on the origin.
-  build(size, { ysize = size, center = true, jitter = 0.05 } = {}) {
+  /**
+   * How: Emit exposed faces with corner shading and optional face paint.
+   * Why: Hidden faces are redundant and creases need depth even without cast shadows.
+   * Benefits: Surface detail stays in the same color buffer as the sculpture.
+   * @param {number} size World size of one voxel.
+   * @param {{ysize?: number, center?: boolean, jitter?: number, surface?: Function}} [options] Scale, origin and paint settings.
+   * @returns {{pos: Float32Array, norm: Float32Array, col: Float32Array, idx: Uint32Array, nv: number}} Mesh buffers.
+   */
+  build(size, { ysize = size, center = true, jitter = 0.05, surface } = {}) {
     let ox = 0, oz = 0;
     if (center) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
@@ -97,12 +104,13 @@ export class Vox {
     const has = (x, y, z) => solid.has(key(x, y, z));
     const light = [0, 0, 0, 0];
     for (const [x, y, z, hex] of this.m.values()) {
-      const c = rgb(hex);
+      const c = surface ? null : rgb(hex);
       const shade = 1 + (hash2(x * 5 + y * 3, z * 7 - y, 77) - 0.5) * 2 * jitter;
       for (let d = 0; d < 6; d++) {
         const [dx, dy, dz] = DIRS[d];
         if (has(x + dx, y + dy, z + dz)) continue;
         if (d === 3 && y === 0) continue; // sits on the ground
+        const paint = surface ? rgb(surface(hex, x, y, z, d)) : c;
         const base = pos.length / 3;
         FACES[d].forEach(([fx, fy, fz], i) => {
           pos.push((x + fx + ox) * size, (y + fy) * ysize, (z + fz + oz) * size);
@@ -119,7 +127,7 @@ export class Vox {
           // and where a side meets the ground it stands on
           const foot = d !== 2 && y === 0 && fy === 0 ? 0.86 : 1;
           const k = (light[i] = (1 - crowd * 0.15) * foot) * shade;
-          col.push(c[0] * k, c[1] * k, c[2] * k);
+          col.push(paint[0] * k, paint[1] * k, paint[2] * k);
         });
         // split the square along its evener diagonal, so the shading does not show a seam
         if (light[0] + light[2] >= light[1] + light[3]) idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
