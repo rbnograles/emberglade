@@ -5,6 +5,8 @@ import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
 import { staffAuraSpec, isGrimoire, grimoireElement, setOrbSolid } from './characters.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
+import { ITEMS } from '../game/items.js';
+import { chopKind, placeChop } from './tool-chop.js';
 
 export const FIRST_PERSON_FOV = 72;
 export const FIRST_PERSON_EYE = 1.42;
@@ -347,6 +349,7 @@ export class FirstPersonItem {
     this.hand.rotation.order = handPose.order;
     this.hand.rotation.set(...handPose.rot);
     if (this.isBow) return this.aimBow();
+    if (this.chop) return placeChop(this, this.chop, 1);
     const pose = this.isGrimoire ? REST_BOOK : this.isArrow ? REST_ARROW : this.isStaff ? REST_STAFF : this.isTool ? REST_TOOL : REST_ITEM;
     this.mesh.position.set(...pose.pos);
     this.mesh.rotation.order = pose.order;
@@ -439,6 +442,7 @@ export class FirstPersonItem {
       this.heldKey = null;
       this.isGrip = false;
       this.isGrimoire = false;
+      this.chop = null;
       this.placeMesh();
       this.isTool = false;
       this.isBow = false;
@@ -460,6 +464,8 @@ export class FirstPersonItem {
     this.isTool = !!isTool;
     this.isGrimoire = this.isStaff && isGrimoire(id);
     this.isGrip = kindTag === 'arrow' || kindTag === 'item'; // an arrow or a block sits on the fist; a tool is shown alone
+    // an axe, pickaxe, shovel or hoe is held in the fist and chops across the crosshair (tool-chop.js)
+    this.chop = kindTag === 'tool' ? chopKind(ITEMS[id]) : null;
     if (!this.cache.has(key)) {
       const source = this.isArrow && ARROW_LOOKS[id] ? singleArrow(id, 0.1) : this.itemModels.get(id);
       const geometry = toGeometry(source).clone();
@@ -496,7 +502,7 @@ export class FirstPersonItem {
     this.heldKey = key;
     this.mesh.geometry = this.cache.get(key);
     this.mesh.visible = true;
-    this.hand.visible = this.isGrip || this.isGrimoire;
+    this.hand.visible = this.isGrip || this.isGrimoire || !!this.chop;
     this.placeMesh();
     this.mesh.scale.setScalar(this.isBow ? 1.3 : 1);
     if (!this.isBow) this.nock.visible = false;
@@ -593,7 +599,9 @@ export class FirstPersonItem {
       const strike = Math.sin(Math.pow(t, 0.72) * Math.PI);
       const wind = t < 0.22 ? Math.sin((t / 0.22) * Math.PI) : 0;
       const profile = SWING_PROFILES[this.swingKind] ?? SWING_PROFILES.attack;
-      if (this.isTool && !this.isArrow && !this.isStaff && this.mesh.visible && this.swingKind === 'attack') {
+      if (this.chop && this.mesh.visible) {
+        placeChop(this, this.chop, t); // every swing of a chopping tool is the same chop, attacks included
+      } else if (this.isTool && !this.isArrow && !this.isStaff && this.mesh.visible && this.swingKind === 'attack') {
         this.swordArt(t);
       } else if (this.isGrip) {
         // the whole forearm swings the tool, and the wrist snaps it through at the strike

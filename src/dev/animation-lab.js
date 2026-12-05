@@ -10,7 +10,7 @@ import { applyLabPose, releaseSwordPose, rootAt, strokeInfo, stanceFor } from '.
 import { settings, saveSwordMotion } from '../settings.js';
 import { SlamBurst } from './lab-fx.js';
 import { BladeTrail, findTip } from './lab-trail.js';
-import { chopKind, placeChop } from './lab-axe.js';
+import { chopKind, placeChop } from '../render/tool-chop.js';
 import { Feel, popScale } from '../render/feel.js';
 import './animation-lab.css';
 
@@ -131,6 +131,8 @@ const fp = new FirstPersonItem(camera, itemModels, DEFAULT_LOOK);
 const hero = new PlayerModel(DEFAULT_LOOK, itemModels);
 scene.add(hero.group);
 const handOffset = new THREE.Vector3();
+// The lab's viewmodel group sits at the game's rest plus the default grip offset; the chop takes that back out.
+const chopShift = new THREE.Vector3(-MOTION_DEFAULTS.x, -MOTION_DEFAULTS.y, -MOTION_DEFAULTS.z);
 const wrist = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.45, 0, 0));
 const trail = new BladeTrail(scene);
 const tips = new Map();
@@ -509,7 +511,7 @@ function frame(now) {
     fp.group.rotation.y += inspectBlend * 0.35;
     fp.group.rotation.z += inspectBlend * 0.25;
     if (chopKind(itemDef(state.weapon))) {
-      placeChop(fp, chopKind(itemDef(state.weapon)), state.stroke, tuning.tilt); // replaces the shared tool pose, cant included
+      placeChop(fp, chopKind(itemDef(state.weapon)), state.stroke, tuning.tilt, chopShift); // cant included
     } else if (state.weapon) {
       // Match the forearm's fist at +0.34 to the normalized weapon grip origin.
       fp.hand.visible = true;
@@ -518,7 +520,7 @@ function frame(now) {
       fp.hand.position.copy(fp.mesh.position).sub(handOffset);
     }
   } else {
-    fp.hand.visible = !state.weapon;
+    if (!chopKind(itemDef(state.weapon))) fp.hand.visible = !state.weapon; // a chopping tool shows the game's own grip
   }
   hero.group.visible = state.third;
   fp.group.visible = !state.third;
