@@ -25,7 +25,9 @@ canvas#game { touch-action: none; }
 #topleft { position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 300px; }
 #biome { padding: 5px 12px; font-weight: 800; letter-spacing: 0.5px; pointer-events: auto; cursor: var(--cursor-pointer); border: 1.5px solid rgba(255, 246, 227, 0.16); transition: border-color 0.15s, background 0.15s; }
 #biome:hover, #biome:focus-visible { border-color: #7fd8ff; background: rgba(45, 36, 32, 0.94); outline: none; }
-#goal { padding: 6px 12px; font-size: 14px; }
+/* the guided goal is the first section of the Goals & Tasks tracker, not a plate of its own */
+#quests > #goal { display: block; padding: 4px 0 5px; font-size: 13px; background: none; border-radius: 0; }
+#quests > #goal[hidden], #quests.collapsed > #goal { display: none; }
 #goal-title { color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 1px; }
 /* how to do the goal, then what it pays: a little gift line in green */
 #goal-tip { margin-top: 2px; font-size: 12px; line-height: 1.3; opacity: 0.75; }
@@ -400,7 +402,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #topleft { top: calc(84 * var(--u)); left: var(--safe-l); gap: calc(4 * var(--u)); max-width: min(32vw, calc(230 * var(--u))); }
   body:has(#title-badge:not([hidden])) #topleft { top: calc(88 * var(--u)); }
   #biome { max-width: 100%; padding: calc(3 * var(--u)) calc(9 * var(--u)); font-size: calc(12 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #goal { max-width: 100%; padding: calc(4 * var(--u)) calc(9 * var(--u)); font-size: calc(11 * var(--u)); }
+  #quests > #goal { padding: calc(3 * var(--u)) 0; font-size: calc(11 * var(--u)); }
   #goal-title { font-size: calc(9 * var(--u)); }
   #goal-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #keeper-hud { font-size: calc(11 * var(--u)); padding: calc(3 * var(--u)) calc(8 * var(--u)); }
@@ -587,8 +589,9 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #walk-stick { width: 108px; height: 108px; }
   #bottom { left: calc(var(--safe-l) + 128px); }
 }
-@media (pointer: coarse) and (max-width: 640px) { #goal { display: none; } }
-@media (pointer: coarse) and (max-height: 360px) { body:has(#quests:not([hidden])) #goal { display: none; } }
+@media (pointer: coarse) and (max-width: 640px) { #quests > #goal, #quests[data-rows="0"] { display: none; } }
+/* a short phone keeps the task rows and drops the goal; with no tasks the goal stays */
+@media (pointer: coarse) and (max-height: 360px) { #quests:not([data-rows="0"]) > #goal { display: none; } }
 
 /* held upright, there is no room for the controls: ask for a turn */
 @media (pointer: coarse) and (orientation: portrait) {
