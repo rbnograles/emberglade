@@ -42,6 +42,9 @@ const MELEE_FX_THEMES = {
   obsidian_cleaver: { primary: 0xa855f7, accent: 0xff5a3a, scale: 1.22, style: 'abyss', arc: true, dark: 0x0a0410 },
   sealbreaker_lance: { primary: 0xffe08a, accent: 0x7fe9f5, scale: 1.25, style: 'rune' },
   ss_glaive: { primary: 0x62d8ff, accent: 0xffffff, scale: 1.2, style: 'storm' },
+  sparkreed_katana: { primary: 0x8fd8ff, accent: 0xffffff, scale: 0.95, style: 'storm' },
+  stormline_katana: { primary: 0x6ecbff, accent: 0xffffff, scale: 1.1, style: 'storm' },
+  nightbolt_katana: { primary: 0x9b8cff, accent: 0xe0182d, scale: 1.25, style: 'storm', double: true },
   vanguard_banner_spear: { primary: 0xf2c94c, accent: 0xff6a4a, scale: 1.18, style: 'gold' },
   beastbane_cleaver: { primary: 0xff6a3a, accent: 0xffe08a, scale: 1.15, style: 'beast', arc: true },
   sunforged_claymore: { primary: 0xffd24a, accent: 0xfff6c8, scale: 1.15, style: 'gold', arc: true, core: 0xfff6d0 },
@@ -221,6 +224,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 // the black lightning of Will (Armament Will's blows, Flash Step, Conqueror's Will at its reach): black bolts
 // round a crimson heart, the colour of the hardening
 const WILL_BOLT = { bolt: 0x0a0204, core: 0xe0182d, glow: 0xff3a4a };
+// a katana's lightning in Armament Will: from the blade (will) and from the sky (willsky)
+BOLTS.will = WILL_BOLT;
+BOLTS.willsky = WILL_BOLT;
 // Cosmic rift's crack: the void inside, its violet rim, the white of the stars torn through
 const RIFT = { void: 0x05010d, rim: 0x8a5cff, hot: 0xf0c8ff, accent: 0xff77c8 };
 const spriteGeometry = new THREE.PlaneGeometry(1, 1); // a soft sprite's square (see sprite)
@@ -4085,7 +4091,7 @@ export class SkillFx {
     else if (type === 'lightning') {
       // a jagged bolt between each pair of points, a thinner fork flickering beside it, and sparks where it
       // strikes; a bolt from the sky (a storm's) is thicker and flashes where it lands
-      const C = BOLTS[d.look] ?? BOLTS.lightning, sky = d.look === 'thunder';
+      const C = BOLTS[d.look] ?? BOLTS.lightning, sky = d.look === 'thunder' || d.look === 'willsky';
       const pts = d.path.map((q, i) => new THREE.Vector3(q.x, Number.isFinite(q.y) ? q.y : this.y(q.x, q.z) + (i ? 1 : 1.4), q.z));
       for (let i = 0; i < pts.length - 1; i++) {
         this.zap(pts[i], pts[i + 1], C.bolt, C.core, { thick: sky ? 0.42 : 0.28, spread: sky ? 2.2 : null, life: 0.3, segs: sky ? 10 : 7 });
@@ -4106,7 +4112,7 @@ export class SkillFx {
         }
         this.zap(top.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)), end, C.bolt, C.core, { thick: 0.2, spread: 1.6, life: 0.16, segs: 9 });
         // where it lands: white light on the ground, a ring of it thrown out, and crackle running over the ground
-        this.sprite('glow', end.x, end.y + 0.6, end.z, { hex: 0xdff4ff, size: 4.5, grow: 1.4, life: 0.25, opacity: 0.9, add: true, order: 12 });
+        this.sprite('glow', end.x, end.y + 0.6, end.z, { hex: C.glow ?? 0xdff4ff, size: 4.5, grow: 1.4, life: 0.25, opacity: 0.9, add: true, order: 12 });
         this.sprite('halo_ring', end.x, end.y - 0.35, end.z, { face: 'ground', hex: C.bolt, size: 1.2, grow: 3.4, life: 0.4, opacity: 0.85, order: 5 });
         this.shockRing(end.x, end.y - 0.5, end.z, 2.4, C.bolt, { life: 0.4, dust: null });
         for (let k = 0; k < 4; k++) {

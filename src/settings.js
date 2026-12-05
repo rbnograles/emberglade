@@ -37,6 +37,18 @@ const prefersReducedMotion = (() => {
   }
 })();
 const unit = (n, fallback) => (Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback);
+
+// Sword motion saved from the Motion lab (animation.html): the stance and weapon placement the
+// third-person hero uses with a sword. Null keeps the game's own swing.
+const SWORD_NUMBERS = { attackTime: [0.25, 1.2], bodyWeight: [0, 1.5], guard: [-0.5, 0.8], tilt: [-0.6, 0.6], tpLength: [0.5, 2.2], tpSlide: [-0.3, 0.3], tpPitch: [-1, 1], tpHeading: [-1.2, 1.2], tpRoll: [-1.2, 1.2] };
+export function normalizeSwordMotion(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = { stance: ['drawn', 'low', 'great', 'iai'].includes(raw.stance) ? raw.stance : 'drawn' };
+  for (const [key, [lo, hi]] of Object.entries(SWORD_NUMBERS)) {
+    if (Number.isFinite(raw[key])) out[key] = Math.max(lo, Math.min(hi, raw[key]));
+  }
+  return out;
+}
 export const settings = {
   sfx: saved.sfx ?? 0.6,
   music: saved.music ?? 0.3,
@@ -51,6 +63,7 @@ export const settings = {
   shake: unit(saved.shake, prefersReducedMotion ? 0 : 0.7),
   reduceFlash: typeof saved.reduceFlash === 'boolean' ? saved.reduceFlash : prefersReducedMotion,
   reduceMotion: typeof saved.reduceMotion === 'boolean' ? saved.reduceMotion : prefersReducedMotion,
+  swordMotion: normalizeSwordMotion(saved.swordMotion),
 };
 
 export function saveSettings() {
@@ -59,6 +72,31 @@ export function saveSettings() {
   } catch {
     // storage unavailable: settings last for this session only
   }
+}
+
+/**
+ * Stores the sword motion (or null for the game's own swing) on top of what is stored now, so a lab
+ * tab never writes back the other settings it loaded earlier.
+ */
+export function saveSwordMotion(value) {
+  settings.swordMotion = normalizeSwordMotion(value);
+  try {
+    const stored = load();
+    stored.swordMotion = settings.swordMotion;
+    localStorage.setItem(KEY, JSON.stringify(stored));
+  } catch {
+    // storage unavailable: kept for this session only
+  }
+}
+
+// A save from the lab in another tab reaches an open game at once, and the game's next
+// saveSettings() keeps it instead of writing its old copy back.
+try {
+  globalThis.addEventListener?.('storage', (event) => {
+    if (event.key === KEY) settings.swordMotion = normalizeSwordMotion(load().swordMotion);
+  });
+} catch {
+  // no window (tests)
 }
 
 // "KeyW" -> "W", "ShiftLeft" -> "Shift L", "Digit1" -> "1"

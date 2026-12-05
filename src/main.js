@@ -21,6 +21,8 @@ import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
 import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/game.js';
 import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
+import { SwordMotion } from './render/sword-motion.js';
+import { KatanaSparks } from './render/katana-fx.js';
 import { normalizeLook } from './game/looks.js';
 import { sfx, unlockAudio, setNight, setRain, setMusicMood } from './audio.js';
 import { resolveMusicMood } from './game/mercenaries.js';
@@ -450,6 +452,8 @@ graphicsHooks.effects = (share) => {
 };
 applyGraphics();
 const playerModel = new PlayerModel({ ...look, outfit: look.outfit ?? game.outfit?.id ?? null }, itemModels);
+const swordMotion = new SwordMotion(); // the Motion lab's sword stance, once one is saved from the lab
+const katanaSparks = new KatanaSparks(); // lightning along a held katana's blade
 const firstPersonItem = new FirstPersonItem(camera, itemModels, { ...look, outfit: look.outfit ?? game.outfit?.id ?? null });
 firstPersonItem.group.visible = false;
 const crosshairEl = $('crosshair');
@@ -3097,6 +3101,8 @@ function step(dt, realDt = dt) {
   const heldDef = game.held ? ITEMS[game.held.id] : null;
   const heldKind = heldGripKind(heldDef);
   playerModel.setHeld(game.held?.id ?? null, heldKind);
+  playerModel.group.position.y += swordMotion.update(playerModel, settings.swordMotion, dt, { moving: moving && !riding, speed, clock, swimming, riding: !!riding });
+  if (playerModel.group.visible) katanaSparks.update(playerModel, skillFx, dt, { armament: playerModel.armament });
   firstPersonItem.setHeld(game.held?.id ?? null, heldKind);
   firstPersonItem.update(dt);
   const worn = game.armor.slots.map((s) => s?.id ?? '').join();

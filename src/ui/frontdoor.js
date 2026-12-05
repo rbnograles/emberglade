@@ -495,6 +495,7 @@ export class FrontDoor {
     const fresh = button('fd-btn' + (hasWorld ? '' : ' primary'), 'New Game', () => this.newGame());
     if (!hasWorld) fresh.dataset.first = '';
     box.append(fresh, button('fd-btn', 'Load World', () => this.show('load')), button('fd-btn', 'Settings', () => this.hooks.onSettings()));
+    if (import.meta.env.DEV) box.append(button('fd-link', 'Animation lab ↗', () => window.open('/animation.html', '_blank', 'noopener')));
     this.chip = el('div', 'fd-chip');
     box.append(this.chip);
     this.paintChip();

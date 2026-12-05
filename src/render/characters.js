@@ -249,7 +249,7 @@ export function thirdPersonGripProfile(id, isTool) {
         readyArmZ: 0.14,
       };
     }
-    if (/(?:sword|rapier|emberblade|fang)/.test(key)) {
+    if (/(?:sword|rapier|emberblade|fang|katana)/.test(key)) {
       return {
         style: 'sword',
         targetSize: 0.98,
