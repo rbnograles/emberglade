@@ -29,6 +29,7 @@
  */
 import * as THREE from 'three';
 import { VEHICLES } from '../game/vehicle-rules.js';
+import { HIDDEN_LAYER } from './figure-skin.js';
 
 const FALLBACK_PAD = 0.1;
 const OCCLUDE_EPSILON = 0.35;
@@ -172,7 +173,11 @@ export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies
   // 1. Exact voxel mesh intersection (finds closest solid face across all visible creature meshes).
   let hitRoot = null;
   let hitDistance = Infinity;
+  // a figure drawn as one skin keeps its parts, unseen, on HIDDEN_LAYER: they are what is aimed at
+  const hidden = raycaster.layers.isEnabled(HIDDEN_LAYER);
+  raycaster.layers.enable(HIDDEN_LAYER);
   const hits = raycaster.intersectObjects(roots, true);
+  if (!hidden) raycaster.layers.disable(HIDDEN_LAYER);
   if (hits.length) {
     const root = findRoot(hits[0].object, byRoot);
     if (root) {

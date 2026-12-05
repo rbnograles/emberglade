@@ -25,6 +25,7 @@ import { POP_TIME, popScale } from './feel.js';
 import { Gusts, flapWings } from './gusts.js';
 import { TitanMotion, TITAN_PART, TITAN_EYES, poseTitan } from './titan-rig.js';
 import { Instances, flashMaterial, warmCreatureProgram } from './creature-batch.js';
+import { FigureSkin } from './figure-skin.js';
 
 function primaryGeometryColour(geometry) {
   const colors = geometry?.getAttribute('color');
@@ -3341,7 +3342,8 @@ export class MercenaryFigures {
     this.scene = scene;
     this.game = game;
     this.itemModels = itemModels;
-    this.shown = new Map(); // hunter id -> { model, struck }
+    this.shown = new Map(); // hunter id -> { model, struck, skin }
+    this.skins = true; // drawn as one skinned mesh each (render/figure-skin.js); off with ?noskin on the dev server
   }
 
   /**
@@ -3404,9 +3406,15 @@ export class MercenaryFigures {
       if ((h.swing ?? 0) > 0.25 && model.swing <= 0) model.startSwing();
       if (model.bountySprite) model.bountySprite.position.y = 2.82 + Math.sin(performance.now() / 260) * 0.08;
       model.update(dt, h.moving, h.moving ? 3.5 : 2);
+      // drawn as one skinned mesh, pose for pose, not ~28 parts and their ~28 shadows (render/figure-skin.js)
+      if (this.skins) (entry.skin ??= new FigureSkin(this.scene, model)).sync();
     }
     for (const [id, entry] of this.shown) {
-      if (alive.has(id)) continue;
+      if (alive.has(id)) {
+        if (entry.skin && !entry.model.group.visible) entry.skin.sync(); // out of reach: its skin hides too
+        continue;
+      }
+      entry.skin?.dispose();
       this.scene.remove(entry.model.group);
       this.shown.delete(id);
     }
