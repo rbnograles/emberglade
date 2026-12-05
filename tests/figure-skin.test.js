@@ -1,7 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import { PlayerModel, hunterArmourIds } from '../src/render/characters.js';
-import { FigureSkin, HIDDEN_LAYER, skinnable } from '../src/render/figure-skin.js';
+import { FigureSkin, HIDDEN_LAYER, skinnable, BUILDING } from '../src/render/figure-skin.js';
 import { DEFAULT_LOOK } from '../src/game/looks.js';
 import { Game } from '../src/game/game.js';
 
@@ -28,6 +28,9 @@ function skinned(mesh, k) {
 }
 
 describe('a figure drawn as one skinned mesh', () => {
+  // each test's skins are made at once, not held for the next frame's building time
+  beforeEach(() => { BUILDING.at = -Infinity; });
+
   it('puts every vertex where its part stands, mid-swing and mid-step', () => {
     const scene = new THREE.Scene(), model = mercenary(scene);
     model.startSwing();
@@ -108,6 +111,8 @@ describe('a figure drawn as one skinned mesh', () => {
     expect(skin.mesh).toBe(first);
     expect(skin.hurt.value).toBeGreaterThan(0); // the flash goes to the shader
     model.setArmor([0x223344, 0x223344, 0x223344, 0x223344, 0x223344, 0x223344, 0x223344]);
+    skin.nextLook = 0; // a colour change is seen at the next full look
+    BUILDING.at = -Infinity;
     skin.sync();
     expect(skin.mesh).not.toBe(first);
   });

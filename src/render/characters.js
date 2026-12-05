@@ -3227,6 +3227,7 @@ export class VillagerFigures {
     this.game = game;
     this.itemModels = itemModels;
     this.shown = new Map(); // villager id -> PlayerModel
+    this.skins = true; // near figures drawn as one skinned mesh each; off with ?noskin on the dev server
   }
 
   // Float a '!' or '?' over a figure (bobbing gently), or take it away for ''.
@@ -3293,7 +3294,10 @@ export class VillagerFigures {
       // a castle's garrison is large: those far off are not drawn until you come nearer
       const far = Math.hypot(v.x - p.x, v.z - p.z);
       model.group.visible = far < FIGURE_REACH;
-      if (!model.group.visible) continue;
+      if (!model.group.visible) {
+        if (model.skin?.mesh) model.skin.mesh.visible = false;
+        continue;
+      }
       const distant = far > FAR_FIGURE;
       model.group.position.set(v.x, v.y ?? g.ground(v.x, v.z), v.z);
       model.facing = v.dir;
@@ -3305,12 +3309,19 @@ export class VillagerFigures {
       }
       // after what it carries is settled, so the stand-in is merged with it
       farFigure(model, distant, (v.tool ?? '') + '|' + (v.guard ? v.rank : '') + '|' + (v.archer ? v.draw > 0 : ''));
-      shadeFigure(model, false); // the parts cast none: the merged mesh casts the figure's shadow
+      shadeFigure(model, false); // the parts cast none: the merged mesh or the skin casts the figure's shadow
       model.farMesh.castShadow = far < SHADOW_REACH;
       if (v.swing > 0.25 && model.swing <= 0) model.startSwing();
       // the stand-in does not move its limbs: it only turns the way the villager faces
       if (distant) model.group.rotation.y = v.dir;
       else model.update(dt, v.moving, v.guard && v.moving ? 3.2 : 2);
+      // near, the figure is one skinned mesh (render/figure-skin.js), drawn pose for pose, and its
+      // shadow moves with it; the merged stand-in is only for far off
+      if (this.skins && !distant) {
+        (model.skin ??= new FigureSkin(this.scene, model)).sync();
+        if (model.skin.mesh) model.skin.mesh.castShadow = far < SHADOW_REACH;
+        model.farMesh.visible = !model.skin.mesh; // casts the shadow until the skin is made
+      } else if (model.skin?.mesh) model.skin.mesh.visible = false;
       if (v.role === 'elder' || v.role === 'guildmaster' || v.role === 'wanderer') this.mark(model, questMark(g, v));
       else if (v.role === 'exile_broker') this.mark(model, '⚖');
       else if (v.role === 'exile_questgiver') this.mark(model, '✦');
@@ -3318,6 +3329,7 @@ export class VillagerFigures {
     }
     for (const [id, model] of this.shown) {
       if (alive.has(id)) continue;
+      model.skin?.dispose();
       this.scene.remove(model.group);
       this.shown.delete(id);
     }

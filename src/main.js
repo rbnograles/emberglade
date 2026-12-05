@@ -438,7 +438,7 @@ const fires = new Fires(scene);
 const animals = new Animals(scene, game, models);
 const folk = new VillagerFigures(scene, game, itemModels);
 const mercenaries = new MercenaryFigures(scene, game, itemModels);
-if (import.meta.env.DEV && params.has('noskin')) mercenaries.skins = false; // to compare against the parts drawn one by one
+if (import.meta.env.DEV && params.has('noskin')) mercenaries.skins = folk.skins = false; // to compare against the parts drawn one by one
 const campSmoke = new CampSmoke(scene, game);
 const enemies = new Enemies(scene, game, models);
 const defences = new Defences(scene, game); // castle tower weapons, and the arrows and cannon balls they loose

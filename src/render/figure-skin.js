@@ -23,19 +23,21 @@ const HURT_RED = new THREE.Color(0xff2a2a), HURT_GLOW = new THREE.Color(0x8a0f0f
 const glsl = (c) => `vec3(${c.r.toFixed(6)}, ${c.g.toFixed(6)}, ${c.b.toFixed(6)})`;
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const BOUNDS = 4.5; // a figure's reach from its feet, with its weapon out (an EX suit is twice that)
+// A figure's parts are looked over in full this often, for parts put on and colours changed
+// (a part swapped or moved is seen at once, see swapped)
+const LOOK_MS = 500;
+// Making a skin takes a few ms (~23,000 vertices for one in armour): at most BUILD_MS of it a frame,
+// over all figures, so a crowd coming into view is made over a few frames, not all in one
+const BUILD_MS = 4, FRAME_MS = 12;
+export const BUILDING = { at: -Infinity, spent: 0 }; // the time spent this frame (tests reset it)
 
 // Whether a part is drawn mirrored: its place in the world turns it inside out.
 const mirrored = (o) => o.matrixWorld.determinant() < 0;
-// The k-th vertex of a part as the skin lists it: triangle by triangle, each in the order `turn`.
-const vertexAt = (idx, k, turn) => {
-  const at = k - (k % 3) + turn[k % 3];
-  return idx ? idx.getX(at) : at;
-};
 
 // A part drawn in the skin: anything the shader below draws just as Lambert draws the part.
 export function skinnable(o) {
   const m = o.material;
-  return o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.userData.fx && !!o.geometry?.attributes?.position
+  return o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !o.userData.fx && !o.userData.farFigure && !!o.geometry?.attributes?.position
     && m?.isMeshLambertMaterial === true && !m.map && !m.emissiveMap && !m.alphaMap && !m.transparent
     && m.opacity === 1 && !m.alphaTest && m.side === THREE.FrontSide && !m.wireframe && !m.flatShading
     && m.fog && m.visible && m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile;
@@ -91,6 +93,9 @@ export class FigureSkin {
     this.mesh = null;
     this.parts = [];
     this.keys = [];
+    this.made = [];
+    this.stale = null;
+    this.nextLook = 0;
     this.bounds = new THREE.Sphere();
   }
 
@@ -118,10 +123,37 @@ export class FigureSkin {
     return { parts, keys };
   }
 
+  // Whether a part has been swapped for another shape or material, or moved to another parent, since
+  // the skin was made: looked at every frame (cheap). Parts put on and colours changed are found by
+  // the full look, every LOOK_MS.
+  swapped() {
+    const parts = this.parts, made = this.made;
+    for (let i = 0; i < parts.length; i++) {
+      const o = parts[i];
+      if (o.geometry.id !== made[i * 3] || o.material.id !== made[i * 3 + 1] || o.parent?.id !== made[i * 3 + 2]) return true;
+    }
+    return false;
+  }
+
   // Each frame, after the figure is posed: made again if its parts changed, and the flash passed on.
   sync() {
-    const { parts, keys } = this.look();
-    if (keys.length !== this.keys.length || keys.some((k, i) => k !== this.keys[i])) this.build(parts, keys);
+    const now = performance.now();
+    let want = this.stale;
+    if (!want && (!this.mesh || now >= this.nextLook || this.swapped())) {
+      this.nextLook = now + LOOK_MS * (0.75 + Math.random() * 0.5); // spread out, not all in one frame
+      const seen = this.look();
+      if (seen.keys.length !== this.keys.length || seen.keys.some((k, i) => k !== this.keys[i])) want = seen;
+    }
+    // made only while this frame's building time lasts: one still waiting draws as before (part by
+    // part, or as its old skin) until its turn
+    if (want) {
+      if (now - BUILDING.at > FRAME_MS) { BUILDING.at = now; BUILDING.spent = 0; }
+      if (BUILDING.spent < BUILD_MS) {
+        this.build(want.parts, want.keys);
+        BUILDING.spent += performance.now() - now;
+        this.stale = null;
+      } else this.stale = want;
+    }
     const model = this.model, group = model.group;
     this.hurt.value = model.hurt > 0 ? Math.min(1, model.hurt * 1.6) : 0;
     if (!this.mesh) return;
@@ -135,60 +167,66 @@ export class FigureSkin {
     this.dispose(false);
     this.parts = parts;
     this.keys = keys;
+    this.made = parts.flatMap((o) => [o.geometry.id, o.material.id, o.parent?.id]);
     for (const o of parts) o.layers.set(HIDDEN_LAYER);
     if (!parts.length) return;
     const tinted = this.tinted, flashing = this.model.hurt > 0 || this.model.wasHurt;
-    const pos = [], norm = [], col = [], shade = [], glow = [], tint = [], bone = [];
+    let vertices = 0;
+    for (const o of parts) vertices += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
+    const pos = new Float32Array(vertices * 3), norm = new Float32Array(vertices * 3), col = new Float32Array(vertices * 3);
+    const shade = new Float32Array(vertices * 3).fill(1), glow = new Float32Array(vertices * 3), tint = new Float32Array(vertices);
+    const skinIndex = new Uint16Array(vertices * 4), skinWeight = new Float32Array(vertices * 4);
     const c = new THREE.Color(), e = new THREE.Color();
+    let at = 0;
     parts.forEach((o, i) => {
-      const g = o.geometry, idx = g.index, p = g.attributes.position, n = g.attributes.normal, vc = o.material.vertexColors ? g.attributes.color : null;
-      const m = o.material, flashes = tinted.has(o);
+      const g = o.geometry, idx = g.index?.array, P = g.attributes.position.array, m = o.material, flashes = tinted.has(o);
+      const vc = m.vertexColors ? g.attributes.color : null;
+      let n = g.attributes.normal, tmp = null;
+      if (!n) {
+        // as Three would light it: normals worked out from the faces
+        tmp = g.clone();
+        tmp.computeVertexNormals();
+        n = tmp.attributes.normal;
+      }
+      // packed attributes are read straight from their arrays; any other kind through get
+      const N = n.isInterleavedBufferAttribute || n.itemSize !== 3 ? null : n.array;
+      const V = vc && !vc.isInterleavedBufferAttribute && vc.itemSize >= 3 && !vc.normalized ? vc.array : null, vs = vc?.itemSize;
+      const packed = !g.attributes.position.isInterleavedBufferAttribute && g.attributes.position.itemSize === 3;
+      const pa = g.attributes.position;
       c.copy(flashes ? (o.userData.base ?? m.color) : m.color);
       // mid-flash a flashing part's glow is the flash's: it has none of its own until made again
       if (flashes && flashing) e.setRGB(0, 0, 0);
       else e.copy(m.emissive).multiplyScalar(m.emissiveIntensity);
-      const count = idx ? idx.count : p.count;
+      const count = idx ? idx.length : pa.count;
       // a part drawn mirrored (a negative scale, as the whole figure is) has its faces turned the
       // other way round, as Three turns them when it draws the part itself
-      const turn = mirrored(o) ? [0, 2, 1] : [0, 1, 2];
-      for (let k = 0; k < count; k++) {
-        const v = vertexAt(idx, k, turn);
-        pos.push(p.getX(v), p.getY(v), p.getZ(v));
-        if (n) norm.push(n.getX(v), n.getY(v), n.getZ(v));
-        col.push(c.r, c.g, c.b);
-        if (vc) shade.push(vc.getX(v), vc.getY(v), vc.getZ(v));
-        else shade.push(1, 1, 1);
-        glow.push(e.r, e.g, e.b);
-        tint.push(flashes ? 1 : 0);
-        bone.push(i);
+      const turned = mirrored(o);
+      for (let k = 0; k < count; k++, at++) {
+        const r = k % 3, src = turned && r ? k - r + 3 - r : k, v = idx ? idx[src] : src;
+        const a3 = at * 3, v3 = v * 3;
+        if (packed) { pos[a3] = P[v3]; pos[a3 + 1] = P[v3 + 1]; pos[a3 + 2] = P[v3 + 2]; }
+        else { pos[a3] = pa.getX(v); pos[a3 + 1] = pa.getY(v); pos[a3 + 2] = pa.getZ(v); }
+        if (N) { norm[a3] = N[v3]; norm[a3 + 1] = N[v3 + 1]; norm[a3 + 2] = N[v3 + 2]; }
+        else { norm[a3] = n.getX(v); norm[a3 + 1] = n.getY(v); norm[a3 + 2] = n.getZ(v); }
+        col[a3] = c.r; col[a3 + 1] = c.g; col[a3 + 2] = c.b;
+        if (V) { const s = v * vs; shade[a3] = V[s]; shade[a3 + 1] = V[s + 1]; shade[a3 + 2] = V[s + 2]; }
+        else if (vc) { shade[a3] = vc.getX(v); shade[a3 + 1] = vc.getY(v); shade[a3 + 2] = vc.getZ(v); }
+        glow[a3] = e.r; glow[a3 + 1] = e.g; glow[a3 + 2] = e.b;
+        if (flashes) tint[at] = 1;
+        skinIndex[at * 4] = i;
+        skinWeight[at * 4] = 1;
       }
-      if (!n) {
-        // as Three would light it: normals worked out from the faces
-        const tmp = g.clone();
-        tmp.computeVertexNormals();
-        const tn = tmp.attributes.normal;
-        for (let k = 0; k < count; k++) {
-          const v = vertexAt(idx, k, turn);
-          norm.push(tn.getX(v), tn.getY(v), tn.getZ(v));
-        }
-        tmp.dispose();
-      }
+      tmp?.dispose();
     });
     const geometry = new THREE.BufferGeometry();
-    const vertices = bone.length;
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    geometry.setAttribute('shade', new THREE.Float32BufferAttribute(shade, 3));
-    geometry.setAttribute('glow', new THREE.Float32BufferAttribute(glow, 3));
-    geometry.setAttribute('tint', new THREE.Float32BufferAttribute(tint, 1));
-    const skinIndex = new Uint16Array(vertices * 4), skinWeight = new Float32Array(vertices * 4);
-    for (let k = 0; k < vertices; k++) {
-      skinIndex[k * 4] = bone[k];
-      skinWeight[k * 4] = 1;
-    }
-    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
-    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
+    geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geometry.setAttribute('shade', new THREE.BufferAttribute(shade, 3));
+    geometry.setAttribute('glow', new THREE.BufferAttribute(glow, 3));
+    geometry.setAttribute('tint', new THREE.BufferAttribute(tint, 1));
+    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
+    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
     const mesh = new THREE.SkinnedMesh(geometry, this.material);
     // it stands at the world's origin: the bones carry the parts' places in the world
     mesh.matrixAutoUpdate = false;
