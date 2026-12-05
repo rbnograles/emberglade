@@ -63,7 +63,7 @@ export function stateOf(game, q) {
  * - Zero leaked event listeners once the dialog closes.
  *
  * @param {string} cls - Extra CSS class names for the dialog.
- * @param {function(Function, Function): Array<Node>} draw - Renderer receiving `(redraw, close)`.
+ * @param {function(Function, Function, HTMLElement): Array<Node>} draw - Renderer receiving `(redraw, close, footer)`.
  * @returns {HTMLDialogElement} The mounted `<dialog>` element.
  */
 export function windowed(cls, draw) {
@@ -114,7 +114,7 @@ export function windowed(cls, draw) {
     const shut = el('button', '', 'Close');
     shut.addEventListener('click', close);
     foot.append(shut);
-    dialog.replaceChildren(...draw(redraw, close), foot);
+    dialog.replaceChildren(...draw(redraw, close, foot), foot);
     // the button clicked is gone with the old contents: keep the keys in the window, not the world behind it
     if (dialog.open && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
   };
