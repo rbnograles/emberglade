@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { HEADROOM, PLAYER_HEIGHT, floorOf, surfaces, slabTopBelow, ceilingAbove, solidAt, solids } from '../src/world/columns.js';
+import { HEADROOM, PLAYER_HEIGHT, CUBE, cubeLevel, floorOf, surfaces, slabTopBelow, ceilingAbove, solidAt, solids } from '../src/world/columns.js';
 import { Landforms, LAYERS, settle } from '../src/world/landforms.js';
 import { Worldgen, WATER_Y } from '../src/world/worldgen.js';
 import { BIOMES, LAND_NAMES, ROCK_COLORS, placeName, roofColour } from '../src/world/biomes.js';
@@ -92,12 +92,14 @@ const SWIM = WATER_Y - 0.95, BANK = SWIM + 1.45;
 // Every surface counts: the ground, and the top of any slab (a cave's roof is walked on like a bench).
 // They keep to the routes and to rock at least as high as the first tier, as a climber would.
 // tile(x, z): the tile at a spot, with h, water and slabs as Worldgen.tile gives them
-function climbs(tile, f) {
+function climbs(tile, f, step = 0.5) {
   const first = f.tiers[0], out = first.r * (1 + f.layer.amp) + f.layer.lip;
   const sx = Math.round(f.x + Math.cos(first.a0) * out), sz = Math.round(f.z + Math.sin(first.a0) * out);
+  const firstTop = step === CUBE ? cubeLevel(first.hi) : first.hi;
+  const peak = step === CUBE ? cubeLevel(f.h) : f.h;
   // the highest surface of a tile that can be stepped onto from height `from` (SWIM: in the water)
   const stepTo = (t, from) => {
-    const top = from === SWIM ? BANK : from + 0.5;
+    const top = from === SWIM ? BANK : from + step;
     let best = t.water ? SWIM : t.h;
     for (const [, hi] of t.slabs ?? []) if (hi <= top) best = Math.max(best, hi);
     return best <= top ? best : null;
@@ -109,8 +111,8 @@ function climbs(tile, f) {
       const nx = x + dx, nz = z + dz, key = nx + ',' + nz;
       if (seen.has(key) || Math.hypot(nx - f.x, nz - f.z) > f.reach) continue;
       const t = tile(nx, nz), ny = stepTo(t, y);
-      if (ny === null || (!t.path && ny < first.hi)) continue;
-      if (ny === f.h && !t.path) return true;
+      if (ny === null || (!t.path && ny < firstTop)) continue;
+      if (ny === peak && !t.path) return true;
       seen.add(key);
       queue.push([nx, nz, ny]);
     }
@@ -229,7 +231,7 @@ const nearest = (gen, id, radius = 3000) => gen.landformsNear(0, 0, radius).find
 // Can the player get from (sx, sz) to the top of a landform? The real game judges every step:
 // canEnter says whether they may move, and standY where they come to rest. They jump wherever they
 // are not swimming, and nothing that grows or is built is in their way.
-const JUMP = 0.9; // a little under the top of a jump
+const JUMP = 1.05; // a little under the top of a jump
 function gameClimbs(g, f, sx, sz) {
   const p = g.player, gen = g.gen;
   g.blocked = () => false;
@@ -247,7 +249,7 @@ function gameClimbs(g, f, sx, sz) {
         put(x, z, from);
         if (!g.canEnter(nx + 0.5, nz + 0.5)) continue;
         const ny = g.standY(nx + 0.5, nz + 0.5, from), t = gen.tile(nx, nz);
-        if (ny === f.h && !t.path && !t.slabs) return true;
+        if (ny === cubeLevel(f.h) && !t.path && !t.slabs) return true;
         const key = nx + ',' + nz + ',' + ny;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -313,7 +315,7 @@ describe('the new country in a world', () => {
   it('has a walkable way up every island, plateau and mesa', () => {
     for (const seed of SEEDS) {
       const gen = new Worldgen(seed);
-      for (const id of ['island', 'plateau', 'mesa']) expect(climbs((x, z) => gen.tile(x, z), nearest(gen, id)), `${id} in seed ${seed}`).toBe(true);
+      for (const id of ['island', 'plateau', 'mesa']) expect(climbs((x, z) => gen.tile(x, z), nearest(gen, id), CUBE), `${id} in seed ${seed}`).toBe(true);
     }
   }, 60000);
 

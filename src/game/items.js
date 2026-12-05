@@ -136,6 +136,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   dirt: { name: 'Dirt', lay: true, hint: 'RMB: lay a block of earth' },
   stick: { name: 'Stick' },
   stone: { name: 'Stone', lay: true, hint: 'RMB: lay a block of stone' },
+  stone_slab: { name: 'Stone Slab', lay: true, hint: 'RMB: lay a half-height stone slab' },
   wood: { name: 'Wood' },
   fiber: { name: 'Fiber' },
   seeds: { name: 'Wheat seeds', plant: 'wheat', hint: 'Plant on soil. Three watered mornings to harvest' },

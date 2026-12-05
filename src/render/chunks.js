@@ -13,8 +13,6 @@ import { vineAt, SIDES } from '../world/vines.js';
 
 // Stairs are sculpted rising toward +x. Their saved rotation (0 +x, 1 +z, 2 -x, 3 -z) as quarter turns for the mesh builder.
 export const STAIR_TURN = [0, 3, 2, 1];
-// How far above the player's feet something must rise before the see-through circle thins it.
-export const PEEK_STEP = 0.3;
 // Everything else is sculpted with its front toward +z; the same saved rotation names where the front faces.
 export const FRONT_TURN = [1, 0, 3, 2];
 // Quarter turns that bring a sculpture's front (+z) round to face +x, -x, +z, -z: a vine on the face toward that side.
@@ -80,26 +78,6 @@ export class Chunks {
     this.objectMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     // Window panes: dark glass by day, lit warm from inside once the stars are out (see setGlow).
     this.glassMat = new THREE.MeshLambertMaterial({ color: 0x334355, emissive: 0xffb25a, emissiveIntensity: 0 });
-    // See-through: anything standing between the camera and the player is thinned to a fine dither
-    // inside a circle around them, so the character is never lost behind a tree or a wall.
-    // peek = (player's screen x, y in pixels, radius in pixels, player's distance from the camera)
-    this.peek = { value: new THREE.Vector4(0, 0, 0, 0) };
-    // Height of the player's feet. Only what rises above it can hide them: the floor they stand on,
-    // and the ground and steps below, are never thinned, however far toward the camera they reach.
-    this.peekFeet = { value: 0 };
-    const PEEK_HEAD = `
-      uniform vec4 peek;
-      uniform float peekFeet;
-      // 4x4 ordered (Bayer) dither threshold for this pixel, in 0..1
-      float peekBayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
-      float peekDither(vec2 p) { return peekBayer2(0.5 * p) * 0.25 + peekBayer2(p) + 0.03; }`;
-    const peekCut = (worldY) => `#include <clipping_planes_fragment>
-      if (peek.z > 0.0 && vViewPosition.z < peek.w - 0.7 && ${worldY} > peekFeet + ${PEEK_STEP.toFixed(2)}) {
-        float d = distance(gl_FragCoord.xy, peek.xy) / peek.z;
-        // nearly clear at the centre, solid again at the rim
-        float keep = mix(0.14, 1.0, smoothstep(0.45, 1.0, d));
-        if (keep < peekDither(gl_FragCoord.xy)) discard;
-      }`;
     // the layers of the cliffs: four colours each for limestone, earth and sandstone, in that order
     this.rockTints = { value: [ROCK_COLORS.stacks, ROCK_COLORS.table, ROCK_COLORS.canyon].flat().map((hex) => new THREE.Color(...rgb(hex))) };
     // Seconds, for everything that moves by itself: wind in the leaves, waves, the glow of lava.
@@ -120,17 +98,7 @@ export class Chunks {
     // the shadow of a swaying tree sways with it
     this.objectDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     this.objectDepth.onBeforeCompile = windy;
-    this.objectMat.onBeforeCompile = (shader) => {
-      windy(shader);
-      shader.uniforms.peek = this.peek;
-      shader.uniforms.peekFeet = this.peekFeet;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying float vPeekY;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvPeekY = (modelMatrix * vec4(transformed, 1.0)).y;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vPeekY;' + PEEK_HEAD)
-        .replace('#include <clipping_planes_fragment>', peekCut('vPeekY'));
-    };
+    this.objectMat.onBeforeCompile = windy;
     // Where in the world a pixel is, snapped to an eighth of a tile, so every effect below is drawn
     // in little squares that match the voxels. Kept within one 64-tile block so the numbers stay
     // small enough to be exact on a phone.
@@ -150,20 +118,16 @@ export class Chunks {
     };
 
     // Ground: a fine grain, so grass, sand and rock are not flat sheets of one colour; cliffs of
-    // the rugged country in layers of rock; and rock thinned away where it would hide the player.
+    // the rugged country in layers of rock.
     this.terrainMat.onBeforeCompile = (shader) => {
       placed(shader, '\nvRock = rock;\nvLip = lip;');
-      // a bank or cliff between the camera and the player is thinned like a wall
-      shader.uniforms.peek = this.peek;
-      shader.uniforms.peekFeet = this.peekFeet;
       shader.uniforms.rockTints = this.rockTints;
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float rock;\nattribute float lip;\nvarying float vRock;\nvarying float vLip;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           varying float vRock;
           varying float vLip;
-          uniform vec3 rockTints[12];${PEEK_HEAD}`)
-        .replace('#include <clipping_planes_fragment>', peekCut('vPlace.y'))
+          uniform vec3 rockTints[12];`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           if (vRock > 0.5) {
             // layers a tile and a half deep, lying a little higher or lower from one place to the next
@@ -621,9 +585,10 @@ export class Chunks {
     this.glassMat.emissiveIntensity = k * 1.4;
   }
 
-  // Meshes of the 3x3 chunks around a position, for cursor picking.
+  // Meshes of the 3x3 chunks around a position, for cursor picking and camera clearance.
   // withWater: include the water surface (leave it out to point through it at the bed)
-  nearMeshes(px, pz, withWater = true) {
+  // withRoofs: include visible roofs when checking clearance for the camera.
+  nearMeshes(px, pz, withWater = true, withRoofs = false) {
     const ccx = Math.floor(px / CHUNK), ccz = Math.floor(pz / CHUNK);
     const out = [];
     for (let dz = -1; dz <= 1; dz++) {
@@ -633,6 +598,10 @@ export class Chunks {
           out.push(c.terrain, c.objects);
           // built storeys can be pointed at too, unless they are hidden for being overhead
           for (let l = 1; l <= TOP_LEVEL; l++) if (c.upper[l] && this.storeyGroups[l].visible) out.push(c.upper[l]);
+          if (withRoofs) {
+            if (this.roofGroups[0].visible) out.push(c.roof);
+            for (let l = 1; l <= TOP_LEVEL; l++) if (c.upperRoof[l] && this.roofGroups[l].visible) out.push(c.upperRoof[l]);
+          }
           if (withWater) out.push(c.water);
         }
       }

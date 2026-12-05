@@ -43,11 +43,11 @@ import { OBJECTS, keepsLeftovers } from './world/objects.js';
 import { WATER_Y } from './world/worldgen.js';
 import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
-import { BLOCK, BEDROCK } from './world/columns.js';
-import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
+import { BLOCK, BEDROCK, ceilingAbove } from './world/columns.js';
+import { roofed, sunk, gloomAt, cameraPivot, cameraSpot, rockAt } from './world/caveview.js';
 import { CHARGE_MAX } from './game/actives.js';
-import { ease, followHeight, sprintViewShare, SPRINT_VIEW } from './render/follow-camera.js';
-import { MATERIALS } from './world/blocks.js';
+import { ease, followHeight, sprintViewShare, followCameraInset, SPRINT_VIEW } from './render/follow-camera.js';
+import { MATERIALS, blockHeight } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
 import { ENHANCEMENTS } from './game/enhance.js';
 import { RANK_SETS, RANK_SET, TIER_SETS, TIER_SET, QUEST_SETS, QUEST_SET, EX_SUITS, EX_SUIT } from './game/armour.js';
@@ -56,7 +56,7 @@ import { buildModels, buildItemModels, addDroppedPacks } from './render/models.j
 import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { setFigureItemModels } from './render/figure-preview.js';
-import { Chunks, CHUNK, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
+import { Chunks, CHUNK, toGeometry, FLY_RADIUS } from './render/chunks.js';
 import { NaturalPool } from './render/natural-pool.js';
 import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
@@ -347,6 +347,8 @@ let bossFrame = 0;
 let bodySize = 1;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
 const closeHead = new THREE.Vector3(), closePivot = new THREE.Vector3(), closeDir = new THREE.Vector3(), closePos = new THREE.Vector3(), closeLook = new THREE.Vector3();
+const followFocus = new THREE.Vector3(), followAim = new THREE.Vector3(), raisedCamera = new THREE.Vector3();
+let cameraInset = 0;
 // Up in an aircraft the view opens out: the world is built much further round it, the haze draws
 // back (further the higher it flies), and the camera may pull a long way out.
 // zoom: the furthest the camera goes. far: tiles of extra clear air, and more for each metre up.
@@ -453,20 +455,25 @@ graphicsHooks.effects = (share) => {
 };
 applyGraphics();
 const playerModel = new PlayerModel({ ...look, outfit: look.outfit ?? game.outfit?.id ?? null }, itemModels);
-const swordMotion = new SwordMotion(); // the Motion lab's sword stance, once one is saved from the lab
+const swordMotion = new SwordMotion();
 const katanaSparks = new KatanaSparks(); // lightning along a held katana's blade
 const firstPersonItem = new FirstPersonItem(camera, itemModels, { ...look, outfit: look.outfit ?? game.outfit?.id ?? null });
 firstPersonItem.group.visible = false;
 const crosshairEl = $('crosshair');
+let drag = null; // {button, x, y, moved}
 const view = createViewMode({
   canvas,
   button: $('btn-view'),
   crosshair: crosshairEl,
   canLock: () => !touchMode,
   onChange: (active) => {
+    drag = null;
     if (active) {
       fpYaw = camYaw;
       fpPitch = 0;
+      closeHeadY = null;
+    } else if (!game.actives?.descent) {
+      camYaw = yawGoal = fpYaw;
     }
   },
 });
@@ -1467,13 +1474,14 @@ addEventListener('blur', () => {
   keys.clear();
   lmb = false;
   game.katana?.setGuard(false);
+  drag = null;
   aiming = null;
   pointerPos.active = false;
 });
 document.addEventListener('mouseleave', () => { pointerPos.active = false; });
 
 // Right or middle button held and dragged turns the camera; a right click without dragging is the item action.
-let drag = null; // {button, x, y, moved}
+document.addEventListener('pointerlockchange', () => { drag = null; });
 addEventListener('mousemove', (e) => {
   // a finger on a button also sends a pretend mouse move; it must not drag the aim under that button
   if (touchMode) return;
@@ -1482,6 +1490,11 @@ addEventListener('mousemove', (e) => {
   pointerPos.active = true;
   if (view.active) {
     if (document.pointerLockElement === canvas) {
+      if (drag && !drag.moved) {
+        drag.x += e.movementX;
+        drag.y += e.movementY;
+        drag.moved = Math.hypot(drag.x, drag.y) >= 5;
+      }
       fpYaw -= e.movementX * 0.0025;
       fpPitch = Math.max(-1.48, Math.min(1.48, fpPitch + e.movementY * 0.0025));
     } else if (drag) {
@@ -1514,7 +1527,7 @@ canvas.addEventListener('mousedown', (e) => {
     cancelAim();
     return;
   }
-  if (view.active) view.requestPointerLock();
+  if (view.active && e.button === 0 && !drag) view.requestPointerLock();
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (e.button === 0) lmb = clicked = true;
   else {
@@ -1522,7 +1535,8 @@ canvas.addEventListener('mousedown', (e) => {
     // with a katana in the middle stance the right button is the guard, held up while it is down
     const guard = e.button === 2 && game.katana.armed && game.katana.spec.guard;
     if (guard) game.katana.setGuard(true);
-    drag = { button: e.button, x: e.clientX, y: e.clientY, moved: false, guard };
+    const locked = document.pointerLockElement === canvas;
+    drag = { button: e.button, x: locked ? 0 : e.clientX, y: locked ? 0 : e.clientY, moved: false, guard };
   }
 });
 // The hint line with a katana in hand: the stance, and what each button does in it.
@@ -2020,16 +2034,7 @@ function pickTarget() {
     return { x: tx, z: tz, reach: game.inReach(tx, tz), px: hx, pz: hz };
   }
   // under water the cursor points at the seabed, not the surface above it
-  const hits = raycaster.intersectObjects(chunks.nearMeshes(p.x, p.z, !game.submerged), false);
-  const peek = chunks.peek.value;
-  const insidePeek = Math.hypot((mouse.x + 1) * peekSize.x / 2 - peek.x,
-    (mouse.y + 1) * peekSize.y / 2 - peek.y) < peek.z * 0.45;
-  // what the circle has thinned away cannot be pointed at, whatever is in the hand: the cursor goes
-  // through it too, to the cave floor or the tunnel wall the player can see
-  const thinned = (h) => (h.object.material === chunks.objectMat || h.object.material === chunks.terrainMat) &&
-    h.point.y > chunks.peekFeet.value + PEEK_STEP &&
-    -peekPoint.copy(h.point).applyMatrix4(camera.matrixWorldInverse).z < peek.w - 0.7;
-  const hit = insidePeek ? hits.find(h => !thinned(h)) : hits[0];
+  const [hit] = raycaster.intersectObjects(chunks.nearMeshes(p.x, p.z, !game.submerged), false);
   if (!hit) return null;
   const pt = hit.point;
   // a built storey above the ground (a tower's upper wall, the floor overhead) is aimed at itself
@@ -2062,10 +2067,12 @@ function pickTarget() {
   let block = null;
   if (hit.object.material === chunks.terrainMat) {
     const n = hit.face.normal, e = 0.01;
+    const size = blockHeight(game.held?.id);
+    const base = n.y > 0.5 ? pt.y : n.y < -0.5 ? pt.y - size : Math.floor((pt.y + e) / size) * size;
     block = {
-      x: Math.floor(pt.x - n.x * e), z: Math.floor(pt.z - n.z * e), y: Math.floor((pt.y - n.y * e) / BLOCK) * BLOCK,
+      x: Math.floor(pt.x - n.x * e), z: Math.floor(pt.z - n.z * e), y: n.y > 0.5 ? pt.y - BLOCK : pt.y - n.y * e,
       face: n.y > 0.5 ? 'top' : n.y < -0.5 ? 'bottom' : 'side',
-      ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.floor((pt.y + n.y * e) / BLOCK) * BLOCK,
+      ox: Math.floor(pt.x + n.x * e), oz: Math.floor(pt.z + n.z * e), oy: Math.round(base / BLOCK) * BLOCK,
     };
   }
   if (storey) {
@@ -2574,7 +2581,7 @@ const inspectAnchor = new THREE.Vector3();
 function creatureAt(x, y) {
   camera.updateMatrixWorld();
   const ndc = new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
-  const hit = pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks, peekSize });
+  const hit = pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks });
   return hit && creatureTip(hit, game) ? hit : null;
 }
 function inspectedHit() {
@@ -2605,7 +2612,7 @@ function aimHit() {
   if (aimHitFrame !== frameNo || !aimHitNdc.equals(ndc)) {
     aimHitFrame = frameNo;
     aimHitNdc.copy(ndc);
-    aimHitNow = pickHoverTarget({ raycaster, camera, ndc: aimHitNdc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks, peekSize });
+    aimHitNow = pickHoverTarget({ raycaster, camera, ndc: aimHitNdc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks });
   }
   return aimHitNow;
 }
@@ -2718,7 +2725,7 @@ const camTarget = new THREE.Vector3(p.x, playerY, p.z);
 // console, say) spreads to the camera's position and from there to game.topAt, which then throws
 // every frame after physics and the tick have run, so nothing renders and nothing autosaves.
 // camFloor starts at -Infinity on purpose, so only a NaN counts against it.
-const cameraFinite = () => [camDist, camYaw, camPitch, distGoal, yawGoal, pitchGoal, fpYaw, fpPitch, under, closeDist, closeDistGoal, closePitch, closePitchGoal, closeReach, bodySize, camTarget.x, camTarget.y, camTarget.z]
+const cameraFinite = () => [camDist, camYaw, camPitch, distGoal, yawGoal, pitchGoal, fpYaw, fpPitch, under, closeDist, closeDistGoal, closePitch, closePitchGoal, closeReach, cameraInset, bodySize, camTarget.x, camTarget.y, camTarget.z]
   .every(Number.isFinite) && !Number.isNaN(camFloor);
 // Put the camera back as it starts, close behind the player, and snap it there rather than easing
 // from wherever the bad value left it.
@@ -2731,13 +2738,13 @@ function resetCamera() {
   fpPitch = 0;
   under = 1;
   closeDist = closeDistGoal = closeReach = CLOSE.dist;
+  cameraInset = 0;
   closePitch = closePitchGoal = CLOSE.pitch;
   bodySize = playerModel.armourScale ?? 1;
   camFloor = -Infinity;
   camTarget.set(p.x, p.y + 0.8 * bodySize, p.z);
 }
 const lookAt = new THREE.Vector3();
-const peekPoint = new THREE.Vector3(), peekSize = new THREE.Vector2();
 const hoverNdc = new THREE.Vector2();
 const worldPortrait = (id) => (models.has(id) ? picture(id) : null);
 // A villager's face for their hover card: the same 16 x 16 pixel art as the player's own portrait,
@@ -2813,7 +2820,7 @@ setWorldHover(({ x, y, hasPointer }) => {
     : hoverNdc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
   // the same aim as a swing's (aimHit): looked up once this frame, not twice
   const hit = ndc.equals(aimNdc(view.active, mouse)) ? aimHit() : pickHoverTarget({
-    raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks, peekSize,
+    raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks,
   });
   const tip = creatureTip(hit, game, { portrait: worldPortrait, face: villagerFace });
   if (!tip) return hide();
@@ -2892,7 +2899,8 @@ function syncAttackCursor(blocked) {
 function frame(now) {
   requestAnimationFrame(frame);
   frameNo++;
-  const dt = Math.min(0.05, (now - last) / 1000);
+  // The first animation-frame timestamp can precede the time recorded during startup.
+  const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
   if (quality.frame(now - last, { fighting: game.inCombat })) applyGraphics();
   probe.frame(now - last);
   last = now;
@@ -2900,7 +2908,6 @@ function frame(now) {
   const modalOpen = !!activePanel || !!document.querySelector('dialog[open]');
   controllers.poll(dt, activePanel);
   view.updateBlocked(modalOpen);
-  firstPersonItem.group.visible = view.active && !activePanel;
   // a conversation is over once its window (trade, guild or Elder: all dialog.trade) is gone
   if (game.villagers.talking && !document.querySelector('dialog.trade')) game.villagers.talking = null;
   if (!paused) {
@@ -2909,6 +2916,7 @@ function frame(now) {
     step(dt * feel.timeScale(now), dt);
     feel.update(dt);
   }
+  firstPersonItem.group.visible = view.active && !modalOpen;
   syncAttackCursor(modalOpen);
   refreshWorldTip();
   if (bigmap.open) return; // the world map covers the whole screen: nothing of the world would show
@@ -3058,9 +3066,6 @@ function step(dt, realDt = dt) {
     gentleHeld,
   );
   const submerged = game.underwater; // diving, or below the surface in a submarine
-  // In first person the world body is always hidden; enclosed vehicles also hide it in third person.
-  const presentation = firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null);
-  playerModel.group.visible = !presentation.hidePlayer;
   // Poseidon's sea sight: the water stays clear under the surface and turns glassy from above, so the
   // creatures of the deep are seen from a boat or the sky
   const seaSight = !!game.setPassive.seaSight;
@@ -3129,11 +3134,12 @@ function step(dt, realDt = dt) {
   const drawArrowId = drawSlot >= 0 ? game.inv.slots[drawSlot].id : null;
   playerModel.group.position.set(p.x, playerY, p.z);
   playerModel.setDraw(firstPersonItem.draw, drawArrowId); // third-person bow pose and nocked arrow follow first-person draw
-  playerModel.update(dt, moving && !riding, speed, swimming, clock, game.submerged);
   const heldDef = game.held ? ITEMS[game.held.id] : null;
   const heldKind = heldGripKind(heldDef);
   playerModel.setHeld(game.held?.id ?? null, heldKind);
   const katanaView = game.katana.view();
+  const swordSwing = swordMotion.prepare(playerModel, settings.swordMotion, swimming, !!riding, katanaView);
+  playerModel.update(dt, moving && !riding, speed, swimming, clock, game.submerged, swordSwing);
   playerModel.group.position.y += swordMotion.update(playerModel, settings.swordMotion, dt, { moving: moving && !riding, speed, clock, swimming, riding: !!riding, katana: katanaView });
   if (playerModel.group.visible) {
     katanaSparks.update(playerModel, skillFx, dt, { armament: playerModel.armament, cutting: !!katanaView && katanaView.progress < 1 });
@@ -3296,17 +3302,21 @@ function step(dt, realDt = dt) {
   const cameraFollowRate = !descentActive ? 4 : followingPlunge ? 24 : 8;
   camTarget.y += (cameraFocusY - camTarget.y) * ease(cameraFollowRate, realDt);
   const tileX = Math.floor(p.x), tileZ = Math.floor(p.z);
-  // under rock, or down a pit, the see-through circle stays off: it would thin the roof over the camera
-  const caveHere = !riding && (roofed(game.gen.tile(tileX, tileZ), p.y) || sunk(game.gen, tileX, tileZ, p.y));
+  // Under rock or down a pit, use the close camera and leave room for the passage.
+  const cameraTile = game.gen.tile(tileX, tileZ);
+  const caveHere = !riding && (roofed(cameraTile, p.y) || sunk(game.gen, tileX, tileZ, p.y));
   const wantUnder = !riding && !descentActive && !bossShowcase && velarisShowcase !== 'overview';
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, realDt);
+  // Resolve visibility after any mode change, including the forced view for Hero Descent.
+  playerModel.group.visible = !firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null).hidePlayer;
   if (view.active) {
     under = 0;
+    cameraInset = 0;
     if (descentLift) {
       descentLift = 0; // back in first person straight after a Hero Descent: no lens shift
       camera.clearViewOffset();
     }
-    placeFirstPersonCamera(camera, p, fpYaw, fpPitch);
+    placeFirstPersonCamera(camera, p, fpYaw, fpPitch, game.gen);
   } else {
     const cp = Math.cos(camPitch);
     CAM_DIR.set(Math.sin(camYaw) * cp, Math.sin(camPitch), Math.cos(camYaw) * cp);
@@ -3337,6 +3347,8 @@ function step(dt, realDt = dt) {
     // in or out. It turns about the character itself rather than the eased follow point, which can
     // cut a corner of the passage into rock.
     if (descentActive) under = 0;
+    // An orbit-to-close blend underground can put the camera inside the rock between the two.
+    else if (caveHere && wantUnder) under = 1;
     else under += ((wantUnder ? 1 : 0) - under) * ease(7, realDt);
     closePitch += (closePitchGoal - closePitch) * ease(10, realDt);
     closeDist += (closeDistGoal - closeDist) * ease(8, realDt);
@@ -3344,8 +3356,10 @@ function step(dt, realDt = dt) {
     const framedPitch = closePitch + bossFrame * BOSS_FRAME.pitch, framedDist = closeDist * bodySize + bossFrame * BOSS_FRAME.back;
     if (under > 0.002) {
       const c2 = Math.cos(framedPitch);
-      const headY = playerY + CLOSE.head * bodySize;
+      // Some armour scales the visual body above the player's physical headroom.
+      const headY = Math.min(playerY + CLOSE.head * bodySize, ceilingAbove(cameraTile, p.y) - 0.25);
       closeHeadY = closeHeadY === null ? headY : followHeight(closeHeadY, headY, dt);
+      if (rockAt(cameraTile, closeHeadY)) closeHeadY = headY;
       closeHead.set(p.x, closeHeadY, p.z);
       const pivot = cameraPivot(game.gen, closeHead);
       closePivot.set(pivot.x, pivot.y, pivot.z);
@@ -3356,12 +3370,11 @@ function step(dt, realDt = dt) {
       closePos.set(spot.x, spot.y, spot.z);
       const k = under * under * (3 - 2 * under);
       camera.position.lerp(closePos, k);
-      // Look at the character; pressed close, on past them the way the camera faces, so the view
-      // stays steady when there is no room to stand back.
-      closeLook.copy(closePivot).addScaledVector(closeDir, -Math.max(0, 1 - closePos.distanceTo(closePivot)));
+      // A shaft can leave room above the player but none behind them. Keep some forward aim
+      // when the arm shortens horizontally, so lookAt never points straight down and flips.
+      const horizontalReach = Math.hypot(closePos.x - closePivot.x, closePos.z - closePivot.z);
+      closeLook.copy(closePivot).addScaledVector(closeDir, -Math.max(0, 1 - horizontalReach));
       lookAt.lerp(closeLook, k);
-      // pressed right up against the character, they would fill the view
-      if (k > 0.5 && closePos.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
     } else {
       closeReach = framedDist;
       closeHeadY = null; // back in the close view, start from the head itself rather than an old height
@@ -3439,21 +3452,36 @@ function step(dt, realDt = dt) {
         if (cineTracking) lookAt.lerp(CINE_TRACK, Math.min(1, cine.track * cineK));
       } else cineTracking = false;
     }
+    if (!descentActive && !cineK && !bossShowcase && velarisShowcase !== 'overview' && playerModel.group.visible) {
+      // A low wall can clear the player's head while still hiding most of their body.
+      followAim.set(p.x, playerY + 0.8 * bodySize, p.z);
+      followFocus.copy(followAim);
+      if (under > 0.5) followFocus.set(closePivot.x, Math.min(closePivot.y, followAim.y), closePivot.z);
+      const obstacles = chunks.nearMeshes(p.x, p.z, false, true);
+      const clearance = Math.max(0.25, camera.near * 1.8);
+      const distance = camera.position.distanceTo(followFocus);
+      cameraInset = followCameraInset(followFocus, camera.position, obstacles, cameraInset, realDt, clearance);
+      if (cameraInset > 0 && distance > 0) {
+        camera.position.lerp(followFocus, cameraInset / distance);
+        lookAt.lerp(followAim, Math.min(1, cameraInset));
+        // When a wall leaves no room behind the player, check for space above them.
+        const framingDistance = 1.8 * bodySize;
+        if (distance - cameraInset < framingDistance) {
+          raisedCamera.set(followFocus.x + Math.sin(camYaw) * 0.7, followFocus.y + Math.max(3, 2 * bodySize), followFocus.z + Math.cos(camYaw) * 0.7);
+          const raisedDistance = raisedCamera.distanceTo(followFocus);
+          const raisedInset = followCameraInset(followFocus, raisedCamera, obstacles, 0, realDt, clearance);
+          if (raisedDistance - raisedInset > framingDistance) {
+            camera.position.copy(raisedCamera).lerp(followFocus, raisedInset / raisedDistance);
+            lookAt.copy(followAim);
+          }
+        }
+      }
+      if (under > 0.5 && camera.position.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
+    } else cameraInset = 0;
   }
   // (the shake is a turn of the aimed camera while the frame is drawn: see frame() and render/feel.js)
   if (!view.active) camera.lookAt(lookAt);
   camera.updateMatrixWorld();
-
-  // see-through circle: where the player is on screen, and how far from the camera
-  peekPoint.set(p.x, playerY + 0.9, p.z);
-  const playerDepth = -peekPoint.clone().applyMatrix4(camera.matrixWorldInverse).z;
-  peekPoint.project(camera);
-  const buffer = renderer.getDrawingBufferSize(peekSize);
-  chunks.peekFeet.value = playerY;
-  // the circle is about the size the character stands on screen, however near the camera is
-  const peekSize3 = (buffer.y * 0.82) / (Math.max(1, playerDepth) * Math.tan((camera.fov * Math.PI) / 360));
-  chunks.peek.value.set((peekPoint.x * 0.5 + 0.5) * buffer.x, (peekPoint.y * 0.5 + 0.5) * buffer.y, peekSize3, playerDepth);
-  if (view.active || (under > 0.5 && caveHere)) chunks.peek.value.z = 0; // first person and tunnels do not use the see-through circle
 
   tapHold -= dt;
   target = panels.open ? null : currentTarget();
@@ -3475,7 +3503,7 @@ function step(dt, realDt = dt) {
     blockMarker.material.color.setHex(game.torchProblem(aimed) ? 0xff6a5a : 0xffffff);
     marker.visible = false;
   } else if (blockMarker.visible) {
-    const [y0, y1] = laying ? [aimed.oy, aimed.oy + BLOCK] : game.pieceAt(aimed);
+    const [y0, y1] = laying ? [aimed.oy, aimed.oy + blockHeight(game.held?.id)] : game.pieceAt(aimed);
     const ok = laying ? !game.placeBlockProblem(aimed) : !game.mineProblem(aimed);
     blockMarker.position.set((laying ? aimed.ox : aimed.x) + 0.5, (y0 + y1) / 2, (laying ? aimed.oz : aimed.z) + 0.5);
     blockMarker.scale.set(1.02, y1 - y0 + 0.02, 1.02);
@@ -3616,6 +3644,7 @@ function step(dt, realDt = dt) {
       hud.refresh(); // the cooldown just set keeps this click from also swinging at something
     }
   }
+  const meleeWeapon = !ranged && !magic && !!ITEMS[game.held?.id]?.weapon;
   const foe = wantUse && !katanaTook && !descentBusy && !ranged && !magic && swingCooldown <= 0 && !riding ? pickFoe() : null;
   if (foe) {
     swingCooldown = game.swingTime;
@@ -3651,9 +3680,9 @@ function step(dt, realDt = dt) {
       game.attack(foe);
       sparks.burst(foe.x, foe.y + 0.6, foe.z, 0xfff6e3, 8);
     }
-    if (!swingEventFired && view.active) {
+    if (!swingEventFired) {
       playerModel.startSwing();
-      firstPersonItem.startSwing('attack', game.swingTime);
+      if (view.active) firstPersonItem.startSwing('attack', game.swingTime);
     }
     pendingSwingKind = null;
   } else if (wantUse && !katanaTook && !descentBusy && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
@@ -3665,20 +3694,19 @@ function step(dt, realDt = dt) {
     pendingSwingKind = kind;
     swingEventFired = false;
     game.primary(target.x, target.z, target.block, target.level);
-    if (!swingEventFired && view.active) {
+    if (!swingEventFired && (view.active || meleeWeapon)) {
       playerModel.startSwing();
-      firstPersonItem.startSwing(kind, game.swingTime);
+      if (view.active) firstPersonItem.startSwing(kind, game.swingTime);
     }
     pendingSwingKind = null;
-  } else if (wantUse && !katanaTook && !ranged && swingCooldown <= 0 && !riding) {
+  } else if (wantUse && !katanaTook && !descentBusy && !ranged && !magic && swingCooldown <= 0 && !riding) {
     overNote();
     if (view.active) {
       swingCooldown = game.swingTime;
       const kind = resolveSwingKind(false);
       playerModel.startSwing();
       firstPersonItem.startSwing(kind, game.swingTime);
-    } else if (touchMode && ITEMS[game.held?.id]?.weapon && !magic) {
-      // Attack pressed with nothing in reach: the blade still swings, so the button never feels dead
+    } else if (meleeWeapon) {
       swingCooldown = game.swingTime;
       playerModel.startSwing('attack');
     }

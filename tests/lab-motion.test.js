@@ -2,8 +2,35 @@ import { describe, it, expect } from 'vitest';
 import { spring, createLabMotion, MOTION_DEFAULTS } from '../src/dev/lab-motion.js';
 import { sampleLabPose, applyLabPose, lungeAt, rootAt, strokeInfo, STROKE, LEAP, STANCE_NAMES } from '../src/render/sword-poses.js';
 import { PlayerModel } from '../src/render/characters.js';
+import { SwordMotion } from '../src/render/sword-motion.js';
 import { DEFAULT_LOOK } from '../src/game/looks.js';
 import { Vector3 } from 'three';
+
+it('blends a live sword swing from the normal pose and returns to it after recovery', () => {
+  const hero = new PlayerModel(DEFAULT_LOOK);
+  hero.heldStyle = 'sword';
+  hero.heldId = 'a_runeblade';
+  const motion = new SwordMotion();
+  const dt = 1 / 120;
+  const frame = () => {
+    const swordSwing = motion.prepare(hero);
+    hero.update(dt, false, 0, false, 0, false, swordSwing);
+    motion.update(hero, null, dt);
+  };
+
+  frame();
+  const idle = hero.frame.position.clone();
+  expect(idle.y).toBe(0);
+  hero.startSwing();
+  frame();
+  const entering = hero.frame.position.distanceTo(idle);
+  for (let i = 0; i < 12; i++) frame();
+  expect(entering).toBeGreaterThan(0);
+  expect(entering).toBeLessThan(hero.frame.position.distanceTo(idle) / 4);
+  for (let i = 0; i < 90; i++) frame();
+  expect(hero.frame.position.toArray()).toEqual(idle.toArray());
+  expect(hero.held.userData.labBase).toBeUndefined();
+});
 
 it('plants the support sole while the stepping foot lifts and the blade sweeps about the grip', () => {
   const hero = new PlayerModel(DEFAULT_LOOK);

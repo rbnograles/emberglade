@@ -674,9 +674,7 @@ export class PlayerModel {
     this.itemModels = itemModels;
     this.group = new THREE.Group();
     this.group.rotation.order = 'YXZ'; // so leaning forward or back follows the way the character faces
-    this.presenceMarker = createHoverMarker({ opacity: 0.32, blending: THREE.AdditiveBlending });
-    this.group.add(this.presenceMarker);
-    // Iron skin: a second outline, of iron, a little outside the glow's
+    // Iron skin: an outline of iron round the figure
     this.ironMarker = createHoverMarker({ color: 0xc9d6e2, opacity: 0.9 });
     this.group.add(this.ironMarker);
     // Everything is built inside a frame that carries the character's build and height, which leaves
@@ -927,7 +925,7 @@ export class PlayerModel {
     this.auraTime = 0;
     this.auraRadius = 0.62;
     g.add(this.aura);
-    // Keep the aura trigger, but use only white mesh-edge highlights for its character visual.
+    // The aura keeps its trigger and state; the figure shows no outline for it.
     this.presenceAura = new THREE.Group();
     this.presenceAura.visible = false;
     this.presenceKey = 'none';
@@ -1491,34 +1489,17 @@ export class PlayerModel {
     if (key === this.presenceKey) return;
     this.presenceKey = key;
     this.presenceAura.visible = !!visual?.active;
-    this.presenceMarker.visible = false;
     if (!visual?.active) return;
     const primary = visual.color ?? 0x7fd8ff;
     const accent = visual.accent ?? 0xffffff;
     this.presenceIntensity = visual.intensity ?? 0.75;
     this.presenceColor = primary;
-    this.syncPresenceOutlineColour();
     // Hidden ring and mote materials retain their colors for existing aura data consumers.
     this.presenceInnerRing.material.color.setHex(primary);
     this.presenceOuterRing.material.color.setHex(accent);
     this.presenceMotes.forEach((wisp, i) => {
       wisp.material.color.setHex(i % 2 === 0 ? primary : accent);
     });
-    this.movePresenceAura();
-  }
-
-  syncPresenceOutlineColour() {
-    this.presenceMarker.userData.material.color.set(this.primaryArmorColor ?? this.presenceColor ?? 0xffffff);
-  }
-
-  /**
-   * Keeps the white voxel-edge highlight aligned with each animated character mesh.
-   *
-   * @returns {void}
-   */
-  movePresenceAura() {
-    if (!this.presenceAura.visible) return;
-    updateHoverMarker(this.presenceMarker, this.frame, 0.006);
   }
 
   /**
@@ -2176,7 +2157,6 @@ export class PlayerModel {
       }
     });
     this.primaryArmorColor = bodyWornPrimary ?? firstWornPrimary ?? previousPrimary;
-    this.syncPresenceOutlineColour();
     if (this.hairPieces) this.showHair();
   }
 
@@ -2417,7 +2397,6 @@ export class PlayerModel {
   setArmor(colors) {
     const primary = colors[1] ?? colors.find((color) => color !== null && color !== undefined) ?? null;
     this.primaryArmorColor = primary === null ? null : new THREE.Color(primary);
-    this.syncPresenceOutlineColour();
     for (let i = 0; i < this.armorParts.length; i++) {
       const color = colors[i] ?? null;
       for (const mesh of this.armorParts[i]) {
@@ -2606,7 +2585,7 @@ export class PlayerModel {
    * @param {boolean} [submerged=false] - Whether the character is diving beneath the water surface.
    * @returns {void}
    */
-  update(dt, moving, speed, swimming = false, clock = 0, submerged = false) {
+  update(dt, moving, speed, swimming = false, clock = 0, submerged = false, swordSwing = false) {
     const blendRate = Math.min(1, dt * 8);
     this.swimBlend = (this.swimBlend ?? 0) + ((swimming ? 1 : 0) - (this.swimBlend ?? 0)) * blendRate;
     this.submergedBlend = (this.submergedBlend ?? 0) + ((submerged ? 1 : 0) - (this.submergedBlend ?? 0)) * blendRate;
@@ -2700,7 +2679,7 @@ export class PlayerModel {
     this.wing.visible = !!this.gliding;
 
     this.swing = Math.max(0, this.swing - dt * 4);
-    const swinging = this.swing > 0;
+    const swinging = !swordSwing && this.swing > 0;
     const swingProgress = 1 - this.swing;
     const castArc = swinging ? Math.sin(this.swing * Math.PI) : 0;
 
@@ -2915,6 +2894,8 @@ export class PlayerModel {
           elbowL: pump * (.45 + .22 * s) + windup * .35,
           elbowR: armed ? windup * .85 : pump * (.45 - .22 * s),
         });
+      } else if (swordSwing) {
+        this.bendJoints({});
       } else this.joinJoints();
     }
 
@@ -2988,7 +2969,6 @@ export class PlayerModel {
     // Turn smoothly toward the facing angle and animate active clothing/enchantment visuals.
     this.updateEffectFx(dt, clock);
     this.group.rotation.y += d * Math.min(1, dt * 14);
-    this.movePresenceAura();
     this.coatArmament(!!this.armament, clock);
     if (this.ironSkin) {
       updateHoverMarker(this.ironMarker, this.frame, 0.09);
