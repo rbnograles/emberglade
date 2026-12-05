@@ -3,7 +3,7 @@ import { KEEPER_BY_ID } from '../game/keepers.js';
 import { ITEMS } from '../game/items.js';
 import { teacherById } from '../game/teachers.js';
 import { LORE } from '../game/mythics.js';
-import { BIOMES, placeName } from '../world/biomes.js';
+import { BIOMES } from '../world/biomes.js';
 import { WORLD_LORE } from './world-lore.js';
 import { REGION_ORDER, regionBandText, regionOf } from '../world/regions.js';
 import {
@@ -956,13 +956,16 @@ export class BigMap {
   }
 
   /**
-   * Updates the bottom info bar with cursor place, region level band, viewport span, and controls.
+   * Updates the bottom info bar with cursor place, hovered region name, viewport span, and controls.
    *
-   * How: Samples `g.gen.overview(x, z)` under the cursor (if present) to resolve both place name and
-   * canonical region (`tileRegionId(t)`), masking unexplored spots as `Hidden Region` when fog is on.
-   * Why: Surfaces exact level-tier context directly on hover even when zoomed in or with the overlay off.
+   * How: Resolves the world region via `g.gen.regionAt(x, z)` and checks for settlements under the
+   * cursor, displaying the settlement name or the map's named region (e.g., `Dewhaven`) rather than
+   * generic biome labels (e.g., `Green Meadow`) while respecting fog-of-war exploration.
+   * Why: Eliminates confusing mismatches between the map's named regions (`DEWHAVEN`) and legacy
+   * biome names (`Green Meadow`) when hovering explored terrain.
    * Benefits:
-   * - Keeps the player informed of safe vs. dangerous zones while panning across the world.
+   * - Bottom info bar, map labels, and region card all agree on the exact same region name.
+   * - Preserves zero-allocation cursor sweeps without planning unvisited landmark squares.
    */
   updateInfo() {
     const g = this.game;
@@ -971,11 +974,12 @@ export class BigMap {
     if (this.cursor) {
       const [wx, wz] = this.toWorld(...this.cursor), x = Math.floor(wx), z = Math.floor(wz);
       if (this.inWorld(wx, wz)) {
-        rid = g.gen.regionAt(x, z).rid;
+        const reg = g.gen.regionAt(x, z);
+        rid = reg.rid;
         // (the overview: a mouse swept over far land must not plan a landmark square at every move)
         if (!this.showFog || g.isExploredAt(x, z)) {
           const t = g.gen.overview(x, z), st = g.gen.settlementAt?.(x, z);
-          here = `${st?.name ?? (t.salt ? 'Sea' : t.water ? 'Water' : placeName(t))} · `;
+          here = `${st?.name ?? (t.salt ? (reg.sea ? reg.name : 'Sea') : t.water ? 'Water' : reg.name)} · `;
         }
       }
     }

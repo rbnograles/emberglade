@@ -147,6 +147,16 @@ describe('AC Odyssey announcement payload builders', () => {
     expect(reg.theme).toBe('discover');
     expect(reg.chips).toEqual(expect.arrayContaining(['Lv 881–940', 'Scorching Climate · Crystal Gear Needed']));
 
+    const subReg = buildRegionAnnouncement({
+      biomeId: 'meadow',
+      regionName: 'Dewhaven',
+      band: 'Lv 1–10',
+      discovered: false,
+    });
+    expect(subReg.title).toBe('Dewhaven');
+    expect(subReg.subtitle).toBe('Lv 1–10 · Starter Territory');
+    expect(subReg.chips).toContain('Lv 1–10');
+
     const fort = buildZoneFeedback(
       { kind: 'fortress', key: 'fortress:1,1', name: 'Ironhold Castle', minLv: 20, maxLv: 190 },
       { heat: 3, bountyLevel: 3 },
@@ -257,6 +267,12 @@ describe('Game integration: combat defeats and world zone transitions', () => {
     // Starting position should NOT spam an arrival banner on first tick
     g.zones.tick(0.5, true);
     expect(announced.length).toBe(0);
+
+    // Starting region resolves to the World Map's named starter region and sub-band (e.g. Lv 1–10)
+    const startSnap = g.zones.inspectAt(g.player.x, g.player.z);
+    const mapRegion = g.gen.regionAt(Math.floor(g.player.x), Math.floor(g.player.z));
+    expect(startSnap.regionName).toBe(mapRegion.name);
+    expect(startSnap.regionBand).toBe(`Lv ${mapRegion.min}–${mapRegion.cap}`);
 
     // Walk into City of Velaris Sanctuary Ward
     const city = g.gen.exileCity;

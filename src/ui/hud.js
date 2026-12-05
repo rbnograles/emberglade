@@ -9,8 +9,6 @@ import { weaponSourceBadges, tierPieceHuntInfo } from './weapon-view.js';
 import { isWeaponItem } from '../game/weapons.js';
 import { setOf, SETS, PART_PIECES } from '../game/sets.js';
 import { vehicleMeters } from './vehicle-view.js';
-import { placeName } from '../world/biomes.js';
-import { regionBandText } from '../world/regions.js';
 import { HOTBAR, CAN_CAPACITY } from '../game/game.js';
 import { OBJECTS } from '../world/objects.js';
 import { cropFor } from '../world/crops.js';
@@ -403,10 +401,13 @@ export class Hud {
         return;
       }
       if (id === BREAKOUT_GUIDE_ID) {
-        return void game.emit('showguide', { quest: { id: BREAKOUT_GUIDE_ID }, follow: !!(game.disasters?.coming || game.disasters?.current) });
+        return void game.emit('openquestdetail', { key: 'detail:breakout' });
+      }
+      if (id?.startsWith('detail:')) {
+        return void game.emit('openquestdetail', { key: id });
       }
       const q = id && game.quests.active.get(id);
-      if (q) game.emit('showguide', { quest: q, follow: true });
+      if (q) game.emit('openquestdetail', { key: `detail:job:${q.id}` });
     });
     $('quests').addEventListener('wheel', (e) => {
       const list = e.currentTarget;
@@ -583,12 +584,24 @@ export class Hud {
     this.commandBar?.refresh();
   }
 
+  /**
+   * Synchronizes all live HUD plates (goals, quests, bounty meter, clock, status prompts,
+   * vitals, worn gear, portrait ring, and hotbar) with current game state.
+   *
+   * How: Reads `this.game` state and updates DOM elements with signature-gated diffs where
+   * possible so hover tooltips and animations are preserved. The legacy top-left `#biome`
+   * biome/tier pill (`Green Meadow · Lv 1–35`) was intentionally removed so players are not
+   * confused by broad biome bands conflicting with named World Map regions (e.g. Dewhaven Lv 1–10).
+   * Why: Keeps the top-left HUD uncluttered and consistent with the 72-region World Map naming.
+   * Benefits:
+   * - Eliminates conflicting region names/level ranges between the HUD and World Map.
+   * - Avoids a redundant per-refresh terrain tile lookup and frees top-left space for Goals & Tasks.
+   *
+   * @returns {void}
+   */
   refresh() {
     this.commandBar?.refresh();
     const g = this.game, p = g.player;
-    const tile = g.gen.tile(Math.floor(p.x), Math.floor(p.z));
-    const biomeId = tile.water && tile.salt ? 'ocean' : tile.biome;
-    $('biome').textContent = `${placeName(tile)} · ${regionBandText(biomeId)}`;
     const goal = g.goals.current;
     // the goal is the first section of the Goals & Tasks tracker; it leaves once every goal is done
     $('goal').hidden = !goal;
@@ -611,7 +624,7 @@ export class Hud {
     const jobs = g.quests.list, quests = $('quests'), dis = g.disasters.hudLine(), raid = g.raids?.hudLine();
     const wanted = g.law.list.map((w) => {
       const who = w.kind === 'castle' ? 'a soldier' : 'a guard or the Bounty HUD';
-      return `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} has placed a bounty on you. Lie low, or pay ${g.law.fine(w.key)} coins (${who})|${g.law.seen(w.key) ? 'hunted' : 'lying low'}`;
+      return `Wanted ${'★'.repeat(w.heat)}${'☆'.repeat(MAX_HEAT - w.heat)}|${w.name} has placed a bounty on you. Lie low, or pay ${g.law.fine(w.key)} coins (${who})|${g.law.seen(w.key) ? 'hunted' : 'lying low'}|detail:wanted:${w.key}`;
     });
     const bountyEl = $('bounty-hud');
     if (bountyEl && g.mercenaries) {
@@ -664,12 +677,12 @@ export class Hud {
     const pardon = g.questlines?.pardonHudLine(); // Velaris Mythical Questline shown immediately on HUD once acquired
     const readyJobs = jobs.filter((q) => g.quests.ready(q)).length;
     const lines = [
-      ...(fort ? [`🏰 Fortress Raid · ${fort.name}|${fort.liberated ? 'Liberated ✓' : fort.remaining > 0 ? `Defeat ${fort.remaining} defenders, then claim War Banner` : 'Garrison defeated! Press F on War Banner'}|${fort.liberated ? '✓' : fort.remaining > 0 ? `${fort.remaining} left` : '★ Banner'}||${fort.liberated ? '' : 'danger'}`] : []),
-      ...(tale ? [`${tale.who}|${tale.what}|${tale.state}||main`] : []),
+      ...(fort ? [`🏰 Fortress Raid · ${fort.name}|${fort.liberated ? 'Liberated ✓' : fort.remaining > 0 ? `Defeat ${fort.remaining} defenders, then claim War Banner` : 'Garrison defeated! Press F on War Banner'}|${fort.liberated ? '✓' : fort.remaining > 0 ? `${fort.remaining} left` : '★ Banner'}|detail:fortress|${fort.liberated ? '' : 'danger'}`] : []),
+      ...(tale ? [`${tale.who}|${tale.what}|${tale.state}|detail:story|main`] : []),
       ...(ws ? [`${ws.who}|${ws.what}|${ws.state}|${ws.id}`] : []),
       ...(pardon ? [`${pardon.who}|${pardon.what}|${pardon.state}|${pardon.id}`] : []),
       ...(path && path.id !== pardon?.id ? [`${path.who}|${path.what}|${path.state}|${path.id}`] : []),
-      ...(raid ? [`${raid.who}|${raid.what}|${raid.state}`] : []),
+      ...(raid ? [`${raid.who}|${raid.what}|${raid.state}|detail:raid`] : []),
       ...(dis ? [`${dis.who ?? 'Creature Breakout'}|${dis.what}|${dis.state}|${BREAKOUT_GUIDE_ID}|${dis.danger ? 'danger' : ''}`] : []),
       ...wanted,
       ...jobs.map((q) => {
@@ -680,14 +693,14 @@ export class Hud {
         const who = `${jobRank(q)} · ${q.guild ? (q.trial ? 'Guild trial' : 'Guild') : q.elder ? q.title : `${q.giver}, ${q.village}`}`;
         return `${who}${step}|${q.text}|${state}|${q.id}`;
       }),
-    ].join('\n') + `\n${jobs.length ? `Jobs ${g.quests.count}/${MAX_QUESTS}` : ''}\n${readyJobs}\n${g.guide.id ?? ''}`;
+    ].join('\n') + `\n${jobs.length ? `Quests · ${g.quests.count}/${MAX_QUESTS}` : ''}\n${readyJobs}\n${g.guide.id ?? ''}`;
     if (quests.dataset.lines !== lines) {
       quests.dataset.lines = lines;
       const rows = lines.split('\n'), followed = rows.pop(), readyCount = Number(rows.pop() || 0), count = rows.pop();
       const nonEmpty = rows.filter(Boolean);
       quests.dataset.rows = nonEmpty.length;
       const head = quests.firstElementChild;
-      head.querySelector('small').textContent = count || 'Goals & Tasks';
+      head.querySelector('small').textContent = count || 'Quests';
       const badge = head.querySelector('.quests-ready-pill');
       badge.hidden = readyCount === 0;
       badge.textContent = `${readyCount} ready`;
@@ -705,13 +718,13 @@ export class Hud {
         row.className = isDanger ? 'danger' : isReady ? 'ready' : '';
         if (tone === 'main') row.classList.add('main');
         if (id) {
-          // a job, Progression Path, or Creature Breakout: click to claim/open paths or show on map
+          // a quest, Progression Path, or event: Paths/Stories open their own screens; everything else opens Quest Details
           row.dataset.id = id;
           row.dataset.tip = id.startsWith('path:')
             ? (isReady ? 'Click to claim reward now!' : 'Click to view your Progression Paths (Your Chronicle → Paths)')
             : id.startsWith('worldstory:')
               ? (isReady ? 'Click to claim World Story reward!' : 'Click to track on map · Shift-click to open Stories (Your Chronicle)')
-              : id === BREAKOUT_GUIDE_ID && !dis?.trackable ? 'View Creature Breakout details' : 'Show where to go';
+              : 'Click for quest details';
           row.classList.toggle('followed', id === followed);
         }
         row.append(from, text, at);
