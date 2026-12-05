@@ -444,10 +444,36 @@ body:has(#bossbar:not([hidden])) #console-announce {
   .ca-title { font-size: clamp(16px, 3.2vw, 22px); }
   .ca-subtitle { font-size: 11px; }
   .ca-chip { font-size: 9.5px; padding: 1px 7px; }
+
+  #console-announce[data-kind='camp'] {
+    top: calc(48 * var(--u));
+    width: max-content;
+    max-width: min(310px, 58vw);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-items: center;
+    padding: 6px 10px;
+    text-align: left;
+    background: var(--ca-veil);
+    border: 1px solid color-mix(in srgb, var(--ca-accent) 50%, transparent);
+    border-radius: 10px;
+    transition: opacity 0.16s ease;
+  }
+  #console-announce[data-kind='camp'][hidden] { display: none; }
+  body:has(#bossbar:not([hidden])) #console-announce[data-kind='camp'] { top: calc(128 * var(--u)); }
+  #console-announce[data-kind='camp']::before,
+  #console-announce[data-kind='camp'] :is(.ca-rule, .ca-foot-rule, .ca-subtitle) { display: none; }
+  #console-announce[data-kind='camp'] .ca-ornament { grid-row: 1 / 3; width: auto; margin: 0; }
+  #console-announce[data-kind='camp'] .ca-emblem { width: 24px; height: 24px; transition: none; }
+  #console-announce[data-kind='camp'] .ca-emblem svg { width: 14px; height: 14px; }
+  #console-announce[data-kind='camp'] .ca-eyebrow { grid-column: 2; font-size: 9px; letter-spacing: 0.8px; }
+  #console-announce[data-kind='camp'] .ca-title { grid-column: 2; font-size: 15px; overflow-wrap: anywhere; transition: none; }
+  #console-announce[data-kind='camp'] .ca-chips { grid-column: 3; grid-row: 1 / 3; margin: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #zone-strip, #console-announce, .ca-rule, .ca-emblem, .ca-title, .ca-foot-rule {
+  #zone-strip, #console-announce, #console-announce.out, #console-announce[data-kind='camp'], .ca-rule, .ca-emblem, .ca-title, .ca-foot-rule {
     transition: none;
     animation: none;
   }
