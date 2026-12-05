@@ -3867,6 +3867,9 @@ function step(dt, realDt = dt) {
     // does not carry over; a finger held on Boost afterwards is left alone
     if (move.run !== lastRunLabel && lastRunLabel === 'Run') controllers.releaseRun();
     lastRunLabel = move.run;
+    // with Use and Sky Dive both away, Run steps into their spot on the arc between Jump and Place
+    const runSlot = useButton.hidden && skyDiveButton.hidden ? 'arc' : '';
+    if (runButton.dataset.slot !== runSlot) runButton.dataset.slot = runSlot;
   }
   saveTimer += dt;
   if (saveTimer > 30) {
