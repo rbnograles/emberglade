@@ -80,7 +80,7 @@ describe('clear boss arenas and arena aggro', () => {
     }
   });
 
-  it('immediately aggros a boss from across its arena once the player steps inside, and disengages outside', () => {
+  it('fires from its post when the player enters its arena and disengages outside', () => {
     const g = newGame();
     const t = g.territories.near(0, 0, 3000).find((x) => !x.sea && !ENEMY_KINDS[x.kind].ranged);
     expect(t).toBeTruthy();
@@ -96,15 +96,18 @@ describe('clear boss arenas and arena aggro', () => {
     e.z = t.z;
     e.y = g.ground(e.x, e.z);
     e.engaged = 0;
+    e.cool = 0;
+    g.canSee = () => true;
 
     // Step JUST inside the eastern edge of the arena (32 tiles from boss—far beyond the old 14-tile dead zone!)
     goTo(g, t.x + t.radius - 2, t.z);
-    const startX = e.x;
+    const post = { x: e.x, z: e.z };
     for (let i = 0; i < 40; i++) g.updateEnemies(0.05);
-    expect(e.x).toBeGreaterThan(startX + 1); // immediately locked on and advancing across the arena
+    expect(e).toMatchObject(post);
+    expect(g.projectiles).toContainEqual(expect.objectContaining({ by: e, shot: 'boulder' }));
     expect(e.engaged).toBeGreaterThan(0);
 
-    // Step OUTSIDE the arena: boss disengages, resets to full health/gates, clears telegraphs, and moves toward center
+    // Step outside the arena: the boss disengages, resets its health and gates, and clears telegraphs.
     const fullHp = ENEMY_KINDS[t.kind].hp;
     e.hp = Math.floor(fullHp * 0.4);
     e.gate = 1;

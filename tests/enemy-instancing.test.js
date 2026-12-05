@@ -72,6 +72,37 @@ describe('creatures drawn in batches by kind', () => {
     expect(b.farDim.mesh.castShadow).toBe(false);
   });
 
+  it('turns a floor boss head toward a moving player while its body holds its bearing', () => {
+    const [boss, shown] = crowd('golem', [4])[0];
+    const head = shown.parts.find((part) => part.kind === 'head').mesh;
+    const original = game.player;
+    boss.dungeon = { isBoss: true };
+    boss.moving = false;
+    try {
+      game.player = { x: boss.x + 5, y: -1, z: boss.z - 3 };
+      for (let i = 0; i < 30; i++) view.update(1 / 60, i / 60);
+      expect(shown.group.rotation.y).toBe(0);
+      expect(head.rotation.y).toBeGreaterThan(0.4);
+      expect(head.rotation.z).toBeLessThan(-0.15);
+
+      game.player = { x: boss.x + 5, y: 4, z: boss.z + 3 };
+      for (let i = 0; i < 30; i++) view.update(1 / 60, 0.5 + i / 60);
+      expect(shown.group.rotation.y).toBe(0);
+      expect(head.rotation.y).toBeLessThan(-0.4);
+      expect(head.rotation.z).toBeGreaterThan(0.2);
+    } finally {
+      game.player = original;
+    }
+  });
+
+  it('keeps a sea boss jaw attached to its turning head', () => {
+    const [, shown] = crowd('leviathan', [5])[0];
+    const head = shown.parts.find((part) => part.kind === 'head').mesh;
+    const jaw = shown.parts.find((part) => part.kind === 'jaw').mesh;
+
+    expect(jaw.parent).toBe(head);
+  });
+
   it('a struck creature flashes on its own instance only, without copying the material', () => {
     const shown = crowd('golem', [4, 6, 8]);
     shown[1][0].struck = 1;
