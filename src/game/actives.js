@@ -304,19 +304,46 @@ export class Actives {
     return true;
   }
 
-  // One step of a dash. Where something stands in the way, a ledge, a wall or a cliff no higher than
-  // the dash can climb, the body is carried up onto it and goes on.
+  /**
+   * Advances one substep of an active dash, automatically elevating the player up onto higher
+   * terrain layers or vaulting over walls, doors, fences, and solid obstacles up to `dash.climb`.
+   *
+   * How: Calls `g.move(mx, mz)`, measures any unconsumed horizontal delta `(remX, remZ)`, probes
+   * the full destination footprint via `g.dashClimbHeight(destX, destZ, climb, ux, uz)` (falling
+   * back to a `0.6`-tile `standY` lookahead for minimal mocks), lifts `p.y` to `top + 0.02` with
+   * `p.vy = 0`, and retries `g.move(remX, remZ)`. If lifting still makes no forward progress
+   * (e.g., an obstacle taller than `climb` stands immediately behind), restores `p.y`.
+   * Why: Previously `dashStep` probed only `0.45` tiles ahead, which fell short of `PLAYER_RADIUS`
+   * (`0.47`) so Dash stopped inside the player's own tile and could neither vault walls nor lift
+   * the player from lower ground layers onto higher levels; it also discarded partial-step deltas.
+   * Benefits: Smoothly climbs multi-tile ledges and vaults over built walls/doors/fences across
+   * all frame rates and angles, and recovers cleanly even if the player starts wedged against a wall.
+   *
+   * @param {number} mx - Horizontal X step for this substep.
+   * @param {number} mz - Horizontal Z step for this substep.
+   * @returns {void}
+   */
   dashStep(mx, mz) {
     const g = this.game, p = g.player, x = p.x, z = p.z;
     g.move(mx, mz);
-    if (Math.hypot(p.x - x - mx, p.z - z - mz) < 1e-6 || !this.dash) return;
-    const len = Math.hypot(mx, mz) || 1, ax = p.x + (mx / len) * 0.45, az = p.z + (mz / len) * 0.45;
-    const top = g.standY(ax, az, p.y + this.dash.climb);
-    if (!(top > p.y + 0.4) || top - p.y > this.dash.climb) return;
+    if (!this.dash) return;
+    const remX = mx - (p.x - x), remZ = mz - (p.z - z);
+    if (Math.hypot(remX, remZ) < 1e-6) return;
+    const len = Math.hypot(mx, mz) || 1, ux = mx / len, uz = mz / len;
+    const destX = p.x + remX, destZ = p.z + remZ;
+    const top = g.dashClimbHeight
+      ? g.dashClimbHeight(destX, destZ, this.dash.climb, ux, uz)
+      : g.standY(p.x + ux * 0.6, p.z + uz * 0.6, p.y + this.dash.climb);
+    if (!(top > p.y + 0.15) || top - p.y > this.dash.climb + 1e-6) return;
+    const prevY = p.y, beforeX = p.x, beforeZ = p.z;
     p.y = top + 0.02;
     p.vy = 0;
+    g.move(remX, remZ);
+    if (Math.hypot(p.x - beforeX, p.z - beforeZ) < 1e-6) {
+      p.y = prevY;
+      return;
+    }
     this.dash.climbed = (this.dash.climbed ?? 0) + 1;
-    g.move(p.x - x === 0 ? mx : 0, p.z - z === 0 ? mz : 0);
   }
 
   // Straight to the cursor (as far as the range), through whatever is in the way: walls, trees, houses
