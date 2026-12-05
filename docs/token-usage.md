@@ -1,8 +1,8 @@
 # Emberglade — project token usage
 
-Snapshot: **2026-12-04 08:58 Asia/Manila**.
+Snapshot: **2026-12-05 08:52 Asia/Manila**.
 
-**Locally recorded total: 4,752,825,116 tokens** across Claude Code and Codex.
+**Locally recorded total: 5,843,714,857 tokens** across Claude Code and Codex — **$2,055.08** Standard API / **$4,110.16** Fast/Priority API (current-rate estimate).
 
 Usage dates: **2026-11-27 → 2026-12-04**.
 
@@ -10,10 +10,11 @@ This is a local transcript snapshot, not an account-wide bill or a complete clou
 
 ## Totals by provider
 
-| Provider | Input | Cache reads | Cache writes | Output | Total |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Claude | 31,064 | 4,442,261,392 | 47,944,136 | 14,702,171 | **4,504,938,763** |
-| Codex | 247,109,960 | 241,912,704 | 0 | 776,393 | **247,886,353** |
+| Provider | Input | Cache reads | Cache writes | Output | Total tokens | Standard USD | Fast USD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Claude | 40,840 | 5,510,957,624 | 60,548,223 | 18,179,807 | **5,589,726,494** | $1,958.55 | $3,917.09 |
+| Codex | 253,267,255 | 247,662,976 | 0 | 721,108 | **253,988,363** | $96.53 | $193.07 |
+| **Combined** | — | — | — | — | **5,843,714,857** | **$2,055.08** | **$4,110.16** |
 
 ## Dollar costing (USD)
 
@@ -21,11 +22,21 @@ This is a local transcript snapshot, not an account-wide bill or a complete clou
 
 | Provider | Standard API estimate | Fast / priority API estimate | Unpriced tokens |
 | --- | ---: | ---: | ---: |
-| Claude | $1,576.74 | $3,153.48 | 0 |
-| Codex | $102.01 | $204.01 | 127,085 |
-| **Priced subtotal** | **$1,678.75** | **$3,357.49** | 127,085 |
+| Claude | $1,958.55 | $3,917.09 | 0 |
+| Codex | $96.53 | $193.07 | 127,085 |
+| **Priced subtotal** | **$2,055.08** | **$4,110.16** | 127,085 |
 
 The subtotal excludes automatic-review/unknown models without published rates, cloud-only usage, image generation, tools, taxes, and discounts. It is not the complete billed project cost.
+
+### Cost breakdown by token type
+
+| Token category | Standard USD | Fast USD | Share of cost |
+| --- | ---: | ---: | ---: |
+| Fresh input | $17.89 | $35.78 | 0.9% |
+| Cache reads | $1,121.52 | $2,243.05 | 54.6% |
+| Cache writes | $496.25 | $992.51 | 24.1% |
+| Output | $419.41 | $838.83 | 20.4% |
+| **Priced subtotal** | **$2,055.08** | **$4,110.16** | **100.0%** |
 
 ### Rates used (USD per million tokens)
 
@@ -55,111 +66,126 @@ The subtotal excludes automatic-review/unknown models without published rates, c
 
 | Provider | Logged model | Usage records | Total tokens | Standard USD | Fast USD |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Claude | claude-fable-5-2 | 2,070 | 884,760,822 | $433.10 | $866.19 |
-| Claude | claude-haiku-5-5 | 149 | 15,716,606 | $1.13 | $2.26 |
-| Claude | claude-opus-5-5 | 10,993 | 3,140,120,450 | $1,062.91 | $2,125.83 |
+| Claude | claude-fable-5-2 | 2,166 | 909,731,683 | $451.74 | $903.49 |
+| Claude | claude-haiku-5-5 | 152 | 15,827,429 | $1.14 | $2.28 |
+| Claude | claude-opus-5-5 | 15,572 | 4,199,826,497 | $1,426.06 | $2,852.12 |
 | Claude | claude-sonnet-5-5 | 1,539 | 464,340,885 | $79.60 | $159.20 |
 | Codex | codex-auto-review | 4 | 127,085 | Unpriced | Unpriced |
-| Codex | gpt-5.6-sol | 879 | 128,385,957 | $67.21 | $134.43 |
+| Codex | gpt-5.6-sol | 715 | 104,076,092 | $54.97 | $109.94 |
 | Codex | gpt-6-astra | 76 | 7,643,123 | $10.23 | $20.46 |
 | Codex | gpt-6-luna | 351 | 48,849,868 | $0.70 | $1.41 |
-| Codex | gpt-6.1-sol | 152 | 45,412,178 | $10.96 | $21.92 |
-| Codex | gpt-6.2-astra | 164 | 13,909,034 | $11.77 | $23.54 |
+| Codex | gpt-6.1-sol | 274 | 73,480,568 | $17.83 | $35.67 |
+| Codex | gpt-6.2-astra | 210 | 16,252,519 | $11.67 | $23.34 |
 | Codex | gpt-6.2-sol | 48 | 3,559,108 | $1.12 | $2.25 |
 
 ## By day (Asia/Manila)
 
-| Day | Claude tokens | Codex tokens | Combined |
-| --- | ---: | ---: | ---: |
-| 2026-11-27 | 269,639,884 | 6,930,404 | 276,570,288 |
-| 2026-11-28 | 316,827,073 | 30,849,940 | 347,677,013 |
-| 2026-11-29 | 1,207,924,836 | 42,036,676 | 1,249,961,512 |
-| 2026-11-30 | 1,383,792,296 | 0 | 1,383,792,296 |
-| 2026-12-01 | 74,457,647 | 0 | 74,457,647 |
-| 2026-12-02 | 400,341,149 | 21,607,277 | 421,948,426 |
-| 2026-12-03 | 387,090,385 | 101,395,633 | 488,486,018 |
-| 2026-12-04 | 464,865,493 | 45,066,423 | 509,931,916 |
+| Day | Claude tokens | Codex tokens | Combined tokens | Claude USD | Codex USD | Standard USD | Fast USD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2026-11-27 | 269,639,884 | 0 | 269,639,884 | $110.25 | $0.00 | $110.25 | $220.50 |
+| 2026-11-28 | 316,827,073 | 6,540,075 | 323,367,148 | $157.31 | $4.70 | $162.01 | $324.02 |
+| 2026-11-29 | 1,207,924,836 | 42,036,676 | 1,249,961,512 | $435.15 | $22.76 | $457.90 | $915.80 |
+| 2026-11-30 | 1,383,792,296 | 0 | 1,383,792,296 | $406.20 | $0.00 | $406.20 | $812.40 |
+| 2026-12-01 | 74,457,647 | 0 | 74,457,647 | $21.77 | $0.00 | $21.77 | $43.54 |
+| 2026-12-02 | 400,341,149 | 21,607,277 | 421,948,426 | $120.88 | $10.90 | $131.77 | $263.55 |
+| 2026-12-03 | 387,090,385 | 101,395,633 | 488,486,018 | $146.75 | $34.47 | $181.21 | $362.42 |
+| 2026-12-04 | 1,549,653,224 | 82,408,702 | 1,632,061,926 | $560.25 | $23.71 | $583.96 | $1,167.92 |
+| **Total** | **5,589,726,494** | **253,988,363** | **5,843,714,857** | **$1,958.55** | **$96.53** | **$2,055.08** | **$4,110.16** |
 
 ## Local workspaces and sessions
 
 Claude rows group main and subagent replies by project/worktree folder; Codex rows identify individual sessions. Folder names are local transcript folder identifiers, not additional projects.
 
-| Provider | Workspace folder / session ID | Usage records | Total tokens |
-| --- | --- | ---: | ---: |
-| Claude | `D--Code-GameDev-survival-craft` | 9,600 | 2,823,004,140 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-castle-village-scaling-4a54fd` | 348 | 212,270,156 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-game-storyline-exploration-6c9e3d` | 530 | 164,850,414 |
-| Claude | `D--Code-GameDev-survival-craft--claude-worktrees-quest-ranks-guilds` | 311 | 140,222,777 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-objective-heyrovsky-5e9e1a` | 258 | 115,876,986 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-npc-hover-stats-e45b56` | 273 | 94,902,162 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-adventurer-rank-promotion-ex-856905` | 257 | 87,476,154 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-monster-combat-skills-1383bb` | 209 | 84,724,800 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-job-quest-navigation-655e94` | 203 | 70,284,391 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-plane-landing-f-key-1138c3` | 174 | 69,076,119 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-instagram-reel-review-ae8861` | 253 | 62,621,913 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-creature-raid-mechanics-77b483` | 191 | 55,473,106 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-obsidian-vault-context-31cf63` | 227 | 53,213,519 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-watering-plants-mobile-909157` | 171 | 51,181,968 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-combat-testing-playground-52a17e` | 202 | 48,432,609 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-giant-creatures-physics-f09bba` | 163 | 48,153,707 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-castle-soldiers-npc-mechanics-4fac03` | 129 | 41,615,127 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-camera-collision-tight-spaces-c94e36` | 151 | 39,935,220 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-drop-pack-voxel-redesign-0f127d` | 139 | 33,995,321 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-new-creatures-50-500-5df0be` | 100 | 30,551,492 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-voxel-box-hexagon-0e78ee` | 129 | 27,378,659 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-mobile-ui-ux-redesign-a90e4d` | 89 | 25,749,269 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-game-optimization-check-77b75e` | 90 | 20,736,391 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-mobile-double-click-creature-actions-3b7a23` | 81 | 17,820,118 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-chest-inventory-overflow-d70159` | 83 | 16,901,847 |
-| Claude | `D--Code-GameDev-survival-craft--claude-worktrees-treasure-map-read` | 92 | 16,844,193 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-combat-mode-hud-removal-fbae2b` | 82 | 15,603,765 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-camera-systems-tune-2e474c` | 64 | 10,942,204 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-game-currency-item-purchase-6cb0ed` | 51 | 8,041,385 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-project-token-usage-f63569` | 33 | 5,964,700 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-hespers-hut-map-marker-745e65` | 37 | 5,627,032 |
-| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-hungry-knuth-4349b5` | 31 | 5,467,119 |
-| Codex | `01a23aa5-b061-71b1-83d9-86161dfe3b3d` | 242 | 55,930,106 |
-| Codex | `01a23658-5263-78f3-8461-b962671aa011` | 239 | 35,316,226 |
-| Codex | `01a224de-274d-7f12-95fc-770b99a730e7` | 169 | 24,598,318 |
-| Codex | `01a21f85-ee26-7601-ba2d-cc6342bdfc79` | 164 | 24,309,865 |
-| Codex | `01a23658-14cc-7911-8dc1-962bb278b27f` | 163 | 24,038,500 |
-| Codex | `01a23af6-bc38-70c1-ba26-e5166dc77769` | 111 | 17,328,676 |
-| Codex | `01a225ad-07fc-7511-9ae5-2be032f3382b` | 105 | 16,462,337 |
-| Codex | `01a23ae6-5b2a-79d0-8312-01eeada63bed` | 116 | 16,348,178 |
-| Codex | `01a23afa-3a44-7af2-8039-e6411480bb09` | 62 | 9,414,789 |
-| Codex | `01a220e0-6d4e-7813-8b8c-5fd2e2da5200` | 62 | 6,540,075 |
-| Codex | `01a23a20-9f20-7231-a88b-a6f669ac55ed` | 32 | 3,791,129 |
-| Codex | `01a21cc2-df33-7ab3-9b78-5ead9aa64ed4` | 54 | 3,716,101 |
-| Codex | `01a23659-85ca-7843-a32f-8416e8cb48f2` | 20 | 1,746,376 |
-| Codex | `01a23b28-a634-77f3-8de2-019e7222abdb` | 19 | 1,221,739 |
-| Codex | `01a21ccd-1c53-7311-b853-66a4cdc96431` | 10 | 1,083,077 |
-| Codex | `01a21ccd-2fb0-73a3-abc8-f0f439202f57` | 9 | 1,031,737 |
-| Codex | `01a23659-9436-71a0-9c16-f34aab096489` | 12 | 840,563 |
-| Codex | `01a21ccd-039f-7f40-b1fa-0d520dcf68b6` | 8 | 822,159 |
-| Codex | `01a23659-6fc3-76e2-8e67-fdc5a89ad1ed` | 11 | 791,064 |
-| Codex | `01a225e5-d204-7182-88ad-fa1ba93bc041` | 10 | 545,895 |
-| Codex | `01a23e8d-6aba-71d0-b8c5-4ed12733b0e5` | 10 | 408,374 |
-| Codex | `01a23b07-ec0e-7262-9a70-c386a547ba44` | 9 | 386,484 |
-| Codex | `01a224bb-6b36-7f72-9724-45048c9b3d2c` | 10 | 352,310 |
-| Codex | `01a21cc2-148f-7223-9322-8e2844dc7985` | 8 | 277,330 |
-| Codex | `01a2365c-e628-7ea3-895b-a04074190fc2` | 5 | 181,105 |
-| Codex | `01a23af1-4a9d-74b3-8c5d-e2372c5a7d3f` | 4 | 127,085 |
-| Codex | `01a23b2e-fdd2-7cf1-8aa2-65a711608a0a` | 4 | 112,694 |
-| Codex | `01a23903-6399-7980-b335-89578cb7a4fd` | 3 | 86,245 |
-| Codex | `01a225b1-b36e-72a2-ad0d-f69b3a1cab38` | 3 | 77,816 |
+| Provider | Workspace folder / session ID | Usage records | Total tokens | Standard USD | Fast USD |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Claude | `D--Code-GameDev-survival-craft` | 11,302 | 3,188,864,947 | $1,161.44 | $2,322.89 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-castle-village-scaling-4a54fd` | 348 | 212,270,156 | $63.17 | $126.33 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-game-storyline-exploration-6c9e3d` | 530 | 164,850,414 | $46.34 | $92.68 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-instagram-reel-review-ae8861` | 587 | 154,771,805 | $53.84 | $107.68 |
+| Claude | `D--Code-GameDev-survival-craft--claude-worktrees-quest-ranks-guilds` | 311 | 140,222,777 | $39.58 | $79.16 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-objective-heyrovsky-5e9e1a` | 258 | 115,876,986 | $38.93 | $77.87 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-emberglade-skills-effects-56b1fe` | 422 | 104,147,055 | $35.07 | $70.13 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-npc-hover-stats-e45b56` | 273 | 94,902,162 | $27.42 | $54.84 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-adventurer-rank-promotion-ex-856905` | 257 | 87,476,154 | $30.11 | $60.22 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-meteor-skill-series-dc4c62` | 348 | 87,050,401 | $28.29 | $56.58 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-monster-combat-skills-1383bb` | 209 | 84,724,800 | $26.04 | $52.09 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-dungeon-item-bugs-267edf` | 341 | 82,326,046 | $25.85 | $51.71 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-job-quest-navigation-655e94` | 203 | 70,284,391 | $20.68 | $41.36 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-plane-landing-f-key-1138c3` | 174 | 69,076,119 | $20.94 | $41.88 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-mobile-responsiveness-skill-wheel-481fc9` | 276 | 68,799,029 | $21.59 | $43.18 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-game-arena-location-532942` | 237 | 58,118,888 | $19.31 | $38.62 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-creature-raid-mechanics-77b483` | 191 | 55,473,106 | $17.80 | $35.60 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-obsidian-vault-context-31cf63` | 227 | 53,213,519 | $22.21 | $44.42 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-watering-plants-mobile-909157` | 171 | 51,181,968 | $15.81 | $31.62 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-voxel-art-creation-5cdc56` | 187 | 48,860,236 | $25.98 | $51.96 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-combat-testing-playground-52a17e` | 202 | 48,432,609 | $17.67 | $35.34 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-giant-creatures-physics-f09bba` | 163 | 48,153,707 | $15.71 | $31.41 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-castle-soldiers-npc-mechanics-4fac03` | 129 | 41,615,127 | $14.09 | $28.19 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-camera-collision-tight-spaces-c94e36` | 151 | 39,935,220 | $13.07 | $26.13 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-starfall-runic-circle-stars-752ebc` | 166 | 39,794,383 | $11.83 | $23.67 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-ex-armor-quests-tier-filters-a84995` | 132 | 34,641,959 | $10.50 | $21.00 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-drop-pack-voxel-redesign-0f127d` | 139 | 33,995,321 | $10.77 | $21.54 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-new-creatures-50-500-5df0be` | 100 | 30,551,492 | $10.96 | $21.92 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-voxel-box-hexagon-0e78ee` | 129 | 27,378,659 | $12.23 | $24.46 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-mobile-ui-ux-redesign-a90e4d` | 89 | 25,749,269 | $9.64 | $19.28 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-water-overflow-bucket-7dc617` | 104 | 22,781,552 | $7.58 | $15.16 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-game-optimization-check-77b75e` | 90 | 20,736,391 | $7.38 | $14.76 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-journal-hud-design-0ea0c5` | 90 | 18,199,254 | $6.38 | $12.76 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-mobile-double-click-creature-actions-3b7a23` | 81 | 17,820,118 | $6.38 | $12.77 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-chest-inventory-overflow-d70159` | 83 | 16,901,847 | $5.85 | $11.71 |
+| Claude | `D--Code-GameDev-survival-craft--claude-worktrees-treasure-map-read` | 92 | 16,844,193 | $8.22 | $16.44 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-combat-mode-hud-removal-fbae2b` | 82 | 15,603,765 | $5.39 | $10.78 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-instagram-reel-review-1d0e68` | 64 | 15,291,938 | $10.46 | $20.92 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-emberglade-world-lore-fc7218` | 65 | 11,873,345 | $4.64 | $9.27 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-camera-systems-tune-2e474c` | 64 | 10,942,204 | $3.85 | $7.71 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-skill-animation-sword-knockback-28c3f8` | 59 | 10,808,794 | $4.19 | $8.38 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-coal-placement-arena-entry-62bc9f` | 62 | 10,436,783 | $3.92 | $7.83 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-game-currency-item-purchase-6cb0ed` | 51 | 8,041,385 | $2.93 | $5.87 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-project-token-usage-f63569` | 33 | 5,964,700 | $2.81 | $5.61 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-hespers-hut-map-marker-745e65` | 37 | 5,627,032 | $2.41 | $4.82 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-hungry-knuth-4349b5` | 31 | 5,467,119 | $2.77 | $5.55 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-new-session-21d14c` | 35 | 5,309,598 | $2.28 | $4.57 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-heros-descent-skill-control-80f549` | 29 | 4,911,342 | $2.38 | $4.76 |
+| Claude | `D--Code-GWD-idealife-idealife-front--claude-survival-craft-asd-ste-100-integration-8e768a` | 25 | 3,426,429 | $1.85 | $3.70 |
+| Codex | `01a23aa5-b061-71b1-83d9-86161dfe3b3d` | 281 | 70,211,125 | $25.64 | $51.28 |
+| Codex | `01a23658-5263-78f3-8461-b962671aa011` | 239 | 35,316,226 | $19.14 | $38.28 |
+| Codex | `01a224de-274d-7f12-95fc-770b99a730e7` | 169 | 24,598,318 | $13.06 | $26.12 |
+| Codex | `01a23658-14cc-7911-8dc1-962bb278b27f` | 163 | 24,038,500 | $11.84 | $23.67 |
+| Codex | `01a23af6-bc38-70c1-ba26-e5166dc77769` | 111 | 17,328,676 | $0.23 | $0.46 |
+| Codex | `01a225ad-07fc-7511-9ae5-2be032f3382b` | 105 | 16,462,337 | $8.51 | $17.02 |
+| Codex | `01a23ae6-5b2a-79d0-8312-01eeada63bed` | 116 | 16,348,178 | $0.22 | $0.43 |
+| Codex | `01a23e8d-6aba-71d0-b8c5-4ed12733b0e5` | 93 | 14,195,745 | $2.17 | $4.34 |
+| Codex | `01a23afa-3a44-7af2-8039-e6411480bb09` | 62 | 9,414,789 | $0.14 | $0.27 |
+| Codex | `01a220e0-6d4e-7813-8b8c-5fd2e2da5200` | 62 | 6,540,075 | $4.70 | $9.40 |
+| Codex | `01a23ff8-5446-7e10-9632-ce7e64409dde` | 67 | 4,646,425 | $2.82 | $5.65 |
+| Codex | `01a24000-037a-7611-ae97-ee701a0ce0c0` | 57 | 4,366,129 | $3.00 | $5.99 |
+| Codex | `01a23a20-9f20-7231-a88b-a6f669ac55ed` | 32 | 3,791,129 | $2.12 | $4.25 |
+| Codex | `01a23659-85ca-7843-a32f-8416e8cb48f2` | 20 | 1,746,376 | $0.45 | $0.89 |
+| Codex | `01a23b28-a634-77f3-8de2-019e7222abdb` | 19 | 1,221,739 | $0.03 | $0.05 |
+| Codex | `01a23659-9436-71a0-9c16-f34aab096489` | 12 | 840,563 | $0.29 | $0.59 |
+| Codex | `01a23659-6fc3-76e2-8e67-fdc5a89ad1ed` | 11 | 791,064 | $0.33 | $0.65 |
+| Codex | `01a225e5-d204-7182-88ad-fa1ba93bc041` | 10 | 545,895 | $0.51 | $1.02 |
+| Codex | `01a23b07-ec0e-7262-9a70-c386a547ba44` | 9 | 386,484 | $0.01 | $0.02 |
+| Codex | `01a224bb-6b36-7f72-9724-45048c9b3d2c` | 10 | 352,310 | $0.55 | $1.11 |
+| Codex | `01a23fa5-c979-7a42-a666-3a16773905b4` | 11 | 261,335 | $0.38 | $0.76 |
+| Codex | `01a2365c-e628-7ea3-895b-a04074190fc2` | 5 | 181,105 | $0.06 | $0.12 |
+| Codex | `01a23af1-4a9d-74b3-8c5d-e2372c5a7d3f` | 4 | 127,085 | Unpriced | Unpriced |
+| Codex | `01a23b2e-fdd2-7cf1-8aa2-65a711608a0a` | 4 | 112,694 | $0.00 | $0.01 |
+| Codex | `01a23903-6399-7980-b335-89578cb7a4fd` | 3 | 86,245 | $0.21 | $0.43 |
+| Codex | `01a225b1-b36e-72a2-ad0d-f69b3a1cab38` | 3 | 77,816 | $0.12 | $0.24 |
 
 ## Coverage and counting
 
-- Claude: 281 transcript files in 37 project folders; 14,751 unique model replies, including 2,035 subagent replies.
-- Codex: 29 rollout files, 29 unique sessions, and 1,674 usage events, including 126 subagent events.
-- Codex reasoning output reported: 268,468 tokens (not added to total a second time).
-- Claude cache writes: 9,865,728 five-minute and 38,078,408 one-hour tokens; the combined cache-write field remains authoritative.
+- Claude: 308 transcript files in 54 project folders; 19,429 unique model replies, including 2,736 subagent replies.
+- Codex: 26 rollout files, 26 unique sessions, and 1,678 usage events, including 99 subagent events.
+- Codex reasoning output reported: 260,488 tokens (not added to total a second time).
+- Claude cache writes: 12,800,437 five-minute and 47,747,786 one-hour tokens; the combined cache-write field remains authoritative.
 - Claude streamed reply fragments are deduplicated by message/request ID, retaining the maximum reported counters for each reply.
 - Codex repeated cumulative counters are ignored. Each distinct usage event contributes its last-request usage; copied historical events are deduplicated by timestamp and cumulative counters across rollouts.
 - Codex project membership comes from original cwd/repository metadata in the local app database or rollout metadata, so this includes chats that later used visualization folders.
 - Claude source: `~/.claude/projects/*survival-craft*`; Codex sources: `$CODEX_HOME/sessions`, `$CODEX_HOME/archived_sessions`, and read-only project metadata in `state_5.sqlite`.
-- Incomplete or malformed JSON lines skipped: Claude 0, Codex 0.
-- Missing/deleted local transcripts, cloud-only sessions, image-generation/tool billing, and providers without local usage records cannot be recovered here. Image-generation costs are not inferred from chat tokens.
+- Incomplete or malformed JSON lines skipped: Claude 2, Codex 0.
+- Missing/deleted local transcripts, cloud-only sessions, image-generation/tool billing, and providers without published API list rates or local usage records cannot be recovered here. Image-generation costs are not inferred from chat tokens.
 - Dollar figures use the explicit pricing scenarios above; subscription billing is not established by these logs. The earlier Claude-only estimate is retained below as historical context.
 
 ## Refresh
@@ -167,7 +193,13 @@ Claude rows group main and subagent replies by project/worktree folder; Codex ro
 Run from the repository root:
 
 ```powershell
-python scripts/project-token-usage.py
+npm run token-usage
+```
+
+Or invoke directly with custom transcript paths:
+
+```powershell
+node scripts/project-token-usage.mjs --codex-home D:/Code/GWD/codex-home --output docs/token-usage.md
 ```
 
 Override source locations with `--codex-home` and `--claude-projects` if needed. The script reads transcripts locally and writes aggregate numbers only.

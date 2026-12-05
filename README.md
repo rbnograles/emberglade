@@ -132,6 +132,16 @@ npm run dev
 
 Then open http://localhost:5173. Add `?play` to the address to skip the title menu.
 
+Animation prototype: open `/animation.html` on the dev server for the **Motion lab**.
+It uses the game's real first/third-person character and weapon models in an isolated
+training ground, without loading or saving a world. Compare **Fluid prototype** with
+**Current game**, try sword/axe/pickaxe/staff/bare-hand poses, loop swings, preview
+walking/running, and adjust body twist, stroke duration, guard bend, first-person sway,
+breathing and grip placement. Drag the
+stage to look; focus it to use WASD, Shift, Space (jump), and F (swing). Slow motion,
+pause, and JSON tuning export help inspect the result. This is an experimental spike;
+the normal game's animation behavior is unchanged. It is not included in the production build.
+
 The dev server is for developing: vehicles never run out of fuel there (the Fuel meter reads `∞`), and `P` drops you into an aircraft on the spot and removes it again when you land. A production build (`npm run build`, then `npm run preview`) plays as players get it: fuel burns, and an aircraft has to be built.
 
 Other scripts:
