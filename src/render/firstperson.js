@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { Vox } from './voxel.js';
 import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
-import { staffAuraSpec, isGrimoire, grimoireElement, setOrbSolid } from './characters.js';
+import { staffAuraSpec, isGrimoire, grimoireElement, setOrbSolid, thirdPersonGripProfile } from './characters.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
 import { ITEMS } from '../game/items.js';
@@ -142,7 +142,7 @@ const SWORD_ARTS = [
   { wind: { pos: [0.14, -0.14, 0.12], rot: [-1.5, 0.12, 0] }, cut: { pos: [-0.1, -0.04, -0.42], rot: [-1.5, 0.12, 0] } },
 ];
 const COMBO_WINDOW = 1.2; // seconds between attacks that still carry the run on to the next stroke
-const REST_STAFF = { pos: [0.22, -0.2, -0.22], rot: [-0.28, 0.22, 0.18], order: 'YXZ' };
+const REST_STAFF = { pos: [0.4, -0.58, -0.12], rot: [-0.28, 0.22, 0.18], order: 'YXZ' }; // full length: the shaft rises from below the frame
 const REST_ARROW = { pos: [0, 0, 0], rot: [-0.9, -0.7, 0.35], order: 'YXZ' }; // in the fist, head up and in
 const REST_ITEM = { pos: [0, -0.02, 0.02], rot: [0.25, -0.6, -0.3], order: 'YXZ' }; // sat on the fist, a face and a side showing
 const REST_HAND = { pos: [0.22, -0.17, -0.14], rot: [-0.95, 0.3, 0.15], order: 'YXZ' };
@@ -151,6 +151,10 @@ const REST_HAND = { pos: [0.22, -0.17, -0.14], rot: [-0.95, 0.3, 0.15], order: '
 // An arrow or a block is carried lower and further in, on the fist.
 const REST_HOLD_HAND = { pos: [0.22, -0.32, -0.04], rot: [-0.45, 0.2, 0.3], order: 'YXZ' };
 const FIST = 0.34; // the top of the forearm sculpt, where a held tool sits
+// The first-person forearm is 0.15 wide, the third-person arm 0.16: a staff keeps its third-person
+// length against the arm, so it looks the same size in both views.
+const FP_TO_TP = 0.15 / 0.16;
+const OLD_STAFF = 0.62; // the length the first-person staff and its tip aura were first drawn at
 // A grimoire's book floats at the lower left; the hand rests open on the right with the orb above it.
 const REST_BOOK = { pos: [-0.82, 0.02, -0.04], rot: [0.3, 0.6, 0.08], order: 'YXZ' };
 const REST_CASTING_HAND = { pos: [0.22, -0.2, -0.1], rot: [-0.85, 0.25, 0.2], order: 'YXZ' };
@@ -204,6 +208,9 @@ function buildHandGeometry(look = DEFAULT_LOOK) {
     .build(0.05, { jitter: 0.02 });
   return toGeometry(model);
 }
+
+/** A staff's first-person length: its third-person length, against the first-person arm. */
+const staffLength = (id) => thirdPersonGripProfile(id, 'staff').targetSize * FP_TO_TP;
 
 /**
  * Manages the camera-mounted first-person viewmodel (held items, bows/crossbows, and bare hand).
@@ -484,7 +491,7 @@ export class FirstPersonItem {
       const size = bounds.getSize(new THREE.Vector3());
       const centre = bounds.getCenter(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const targetSize = this.isGrimoire ? 0.24 : this.isBow ? 0.62 : this.isStaff ? 0.62 : this.isArrow ? 0.5 : this.isTool ? 0.84 : 0.2;
+      const targetSize = this.isGrimoire ? 0.24 : this.isBow ? 0.62 : this.isStaff ? staffLength(id) : this.isArrow ? 0.5 : this.isTool ? 0.84 : 0.2;
       const scale = targetSize / maxDim;
       // Tools, staves, and arrows pivot along their shaft/grip so swings and casts arc from the hand.
       const pivotY = this.isGrimoire ? centre.y
@@ -524,7 +531,7 @@ export class FirstPersonItem {
       (this.isGrimoire ? this.grip : this.mesh).add(this.staffAuraGroup);
       if (this.isGrimoire) this.staffAuraGroup.position.set(0, 0.2, 0);
       else this.staffAuraGroup.position.set(0, this.staffTipCache.get(key) ?? 0.28, 0);
-      this.staffAuraGroup.scale.setScalar((aura.scale ?? 1) * (this.isGrimoire ? 2.6 : 1));
+      this.staffAuraGroup.scale.setScalar((aura.scale ?? 1) * (this.isGrimoire ? 2.6 : staffLength(id) / OLD_STAFF));
       this.staffAuraCore.material.color.setHex(aura.color);
       this.staffAuraHalo.material.color.setHex(aura.color);
       this.staffAuraRing.material.color.setHex(aura.accent);

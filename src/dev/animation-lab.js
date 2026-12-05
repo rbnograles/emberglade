@@ -12,6 +12,7 @@ import { BladeTrail, findTip } from './lab-trail.js';
 import { chopKind, placeChop } from '../render/tool-chop.js';
 import { Feel, popScale } from '../render/feel.js';
 import { CAST, FogPuffs, MagicBolts, TipGlow, castPhase, isCaster, poseStaffFP, poseStaffHero } from './lab-staff.js';
+import { RingBurst, SPEAR_COMBO, SpearCombo, ThrustTrail, isSpear, poseSpearFP, poseSpearHero, releaseSpearPose, spearRootAt, thrustHits, thrustTrailing } from './lab-spear.js';
 import './animation-lab.css';
 
 // Animation spike: never imports main, Game, cloud or save. It reads and writes only the sword
@@ -27,7 +28,7 @@ document.body.innerHTML = `
     </div>
     <aside aria-label="Animation controls">
       <section><h2>Preview</h2>
-        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword (drawn)</option><option value="silver_rapier">Silver rapier (low guard)</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="dawnbreaker_blade">Dawnbreaker greatsword (two-handed)</option><option value="sparkreed_katana">Sparkreed katana (draw)</option><option value="stormline_katana">Stormline katana (draw)</option><option value="nightbolt_katana">Nightbolt katana (draw)</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="shovel">Shovel</option><option value="hoe">Hoe</option><option value="arcane_staff">Arcane staff</option><option value="">Bare hand</option></select></label>
+        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword (drawn)</option><option value="silver_rapier">Silver rapier (low guard)</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="dawnbreaker_blade">Dawnbreaker greatsword (two-handed)</option><option value="sparkreed_katana">Sparkreed katana (draw)</option><option value="stormline_katana">Stormline katana (draw)</option><option value="nightbolt_katana">Nightbolt katana (draw)</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="shovel">Shovel</option><option value="hoe">Hoe</option><option value="arcane_staff">Arcane staff</option><option value="copper_spear">Copper spear (two-handed thrust)</option><option value="vanguard_banner_spear">Vanguard banner-spear (two-handed thrust)</option><option value="">Bare hand</option></select></label>
         <div class="row"><button id="first" aria-pressed="false">First person</button><button id="third" aria-pressed="true">Third person</button></div>
         <label>Sword stance<select id="stance"><option value="drawn">Drawn (mid guard)</option><option value="low">Low guard (tip to the ground)</option><option value="great">Two-handed long sword (3rd cut: leap slam)</option><option value="iai">Draw from the sheath (iai)</option></select></label>
         <label>Presentation<select id="presentation"><option value="fluid">Fluid prototype</option><option value="current">Current game</option></select></label>
@@ -166,6 +167,19 @@ const bolts = new MagicBolts(scene, fog);
 const tipAt = new THREE.Vector3(), aim = new THREE.Vector3();
 let castReady = false; // the cast passed its release this step: fire once the pose is placed
 
+// The spear: its three-hit combo, a trail for each step, the lunge's ring burst, and the hit each
+// step checks at full extension.
+const spearCombo = new SpearCombo();
+const spearTrails = SPEAR_COMBO.map((step) => new ThrustTrail(scene, step.trail));
+const spearRing = new RingBurst(scene);
+const spearTip = new THREE.Vector3(), spearAim = new THREE.Vector3();
+let thrustReady = -1; // the step that reached full extension this frame: its hit is checked once the pose is placed
+let aimYaw = 0; // the spear's aim: it follows the view, and holds still through each step's active phase
+let spearTravel = 0; // how far the step under way has carried the body so far
+const SHAFT_BACK = 1; // the hit line starts this far back along the shaft from the tip
+// The heavy lunge pushes the dummy back; it then slides back to its post.
+const dummyHome = dummy.position.clone(), knock = { age: Infinity, dir: new THREE.Vector3(), far: 0 };
+
 // Crossfade from the pose on screen when a cut is cancelled into the next, so it never snaps.
 const BLEND_TIME = 0.08;
 const blend = { items: [], age: BLEND_TIME };
@@ -186,8 +200,10 @@ function applyBlend(dt) {
 
 /** True when the weapon in hand is a staff that casts: no swing, no cut, no melee hit. */
 const casting = () => !!state.weapon && isCaster(itemDef(state.weapon), hero);
+/** True when the weapon in hand is a spear: it thrusts straight ahead, it never swings. */
+const thrusting = () => !!state.weapon && isSpear(state.weapon);
 /** Seconds one stroke takes in the presentation now shown. */
-const chainsCuts = () => state.third && state.fluid && !!state.weapon && !casting();
+const chainsCuts = () => state.third && state.fluid && !!state.weapon && !casting() && !thrusting();
 /** Timing of the stroke under way: its hit, cancel point, length and whether it is the leap. */
 const stroke = () => strokeInfo(stanceFor(hero, tuning), state.combo);
 const strokeTime = () => (casting() ? CAST.time : !state.third ? 0.64 : chainsCuts() ? tuning.attackTime * stroke().time : 0.25);
@@ -224,6 +240,8 @@ function tipOf(object) {
  */
 function equip() {
   state.weapon = $('weapon').value;
+  releaseSwordPose(hero);
+  releaseSpearPose(hero); // the spear's stretched arm and the sword's placement go back to rest
   fp.swing = hero.swing = 0;
   state.stroke = 1;
   state.combo = -1;
@@ -231,17 +249,21 @@ function equip() {
   state.queued = false;
   blend.age = BLEND_TIME;
   trail.clear();
+  for (const t of spearTrails) t.clear();
+  spearRing.clear();
+  spearCombo.reset();
+  spearTravel = 0;
   const kind = heldGripKind(itemDef(state.weapon));
   fp.setHeld(state.weapon || null, kind);
   hero.setHeld(state.weapon || null, kind);
   delete hero.held.userData.labBase; // placement offsets start again from the new weapon's grip
   // each sword shows the attack pattern it has in the game
   if (state.weapon && (hero.heldStyle === 'sword' || hero.heldStyle === 'greatsword')) setStance(weaponStance(itemDef(state.weapon), hero.heldStyle));
-  const verb = casting() ? 'cast' : 'swing';
+  const verb = casting() ? 'cast' : thrusting() ? 'thrust' : 'swing';
   document.querySelector('.hint').textContent = `Click or F to ${verb} · Drag to look · WASD move · Shift run · Space jump`;
   canvas.setAttribute('aria-label', `Animation playground. WASD to move, drag to look, Space to jump, F to ${verb}.`);
-  $('swing').textContent = casting() ? 'Cast / F' : 'Swing / F';
-  $('loop').textContent = casting() ? 'Loop casts' : 'Loop swings';
+  $('swing').textContent = `${verb[0].toUpperCase()}${verb.slice(1)} / F`;
+  $('loop').textContent = `Loop ${verb}s`;
 }
 
 /**
@@ -252,6 +274,12 @@ function equip() {
  */
 function attack() {
   if (state.paused) return;
+  if (thrusting()) {
+    // The spear's combo decides: start step 1, the next step inside the window, or keep the press.
+    const before = spearCombo.t;
+    if (spearCombo.press()) spearStarted(before);
+    return;
+  }
   if (casting()) {
     // A staff casts: a press during the cast is kept for its recovery.
     if (state.stroke < CAST.cancel) {
@@ -281,6 +309,16 @@ function attack() {
   state.stroke = 0;
   state.combo = (state.combo + 1) % 3;
   state.attacks++;
+}
+
+/** A spear step has started: crossfade from the pose on screen and take the aim it holds. */
+function spearStarted(before) {
+  if (before < 1) snapshotPose();
+  state.rest = 0;
+  state.stroke = 0;
+  state.attacks++;
+  aimYaw = state.yaw;
+  spearTravel = 0;
 }
 
 /**
@@ -410,7 +448,7 @@ canvas.addEventListener('pointermove', (event) => {
   drag.x = event.clientX;
   drag.y = event.clientY;
   if (state.third) state.orbit -= dx * 0.004;
-  else state.yaw -= dx * 0.004;
+  else if (!(thrusting() && spearCombo.aimLocked)) state.yaw -= dx * 0.004; // the spear's aim holds through a thrust
   state.pitch = THREE.MathUtils.clamp(state.pitch + dy * 0.004, -1.1, 1.1);
   lookX += dx / 45;
   lookY += dy / 45;
@@ -437,7 +475,7 @@ new ResizeObserver(resize).observe(stage);
 equip();
 resize();
 document.querySelector('.crosshair').hidden = true;
-window.__motionLab = { state, tuning, fp, hero, position, trail, feel, dummy, attack, slam, setStance, fog, bolts, tipGlow };
+window.__motionLab = { state, tuning, fp, hero, position, trail, feel, dummy, attack, slam, setStance, fog, bolts, tipGlow, spearCombo, spearTrails, spearRing };
 let previous = performance.now();
 
 /**
@@ -451,7 +489,7 @@ function updateStaff(dt, held) {
     if (aura?.visible) aura.getWorldPosition(tipAt);
     else held.localToWorld(tipAt.copy(tipOf(held)));
   }
-  const scale = state.third ? 1 : 0.3; // the first-person staff is small and close to the eye
+  const scale = state.third ? 1 : 0.6; // the staff is full size in first person too, but the fog is close to the eye
   const { charge } = castPhase(state.stroke);
   fog.setView(camera, renderer);
   if (staff && dt > 0) fog.emitTip(dt, tipAt, 12 + 34 * charge, scale);
@@ -478,6 +516,59 @@ function updateStaff(dt, held) {
 }
 
 /**
+ * The spear tip's straight trail, and the hit at full reach on a narrow line ahead of the tip. Runs
+ * after the pose is placed, so the tip is where the spear is drawn this frame.
+ */
+function updateSpear(dt, held) {
+  const spear = thrusting(), { step, t } = spearCombo;
+  if (spear) {
+    held.localToWorld(spearTip.copy(tipOf(held)));
+    spearAim.set(0, 1, 0).transformDirection(held.matrixWorld); // along the shaft, toward the tip
+  }
+  spearTrails.forEach((trail, i) => {
+    trail.update(dt, spear && state.trail && i === step && thrustTrailing(i, t), spear ? spearTip : null, camera);
+    if (!state.trail) trail.mesh.visible = false;
+  });
+  if (spear && thrustReady >= 0) {
+    const move = SPEAR_COMBO[thrustReady];
+    if (move.ring) spearRing.trigger(spearTip, spearAim);
+    // In first person the spear is drawn near the eye: test from where the third-person tip would
+    // be, straight along the view.
+    if (!state.third) {
+      camera.getWorldDirection(spearAim);
+      spearTip.set(position.x, 1.1 + state.height, position.z).addScaledVector(spearAim, 1.75);
+    }
+    // The line runs back along the shaft too, so a target the tip has gone past still counts.
+    // One test a step, so a target takes the step's damage once.
+    spearTip.addScaledVector(spearAim, -SHAFT_BACK);
+    if (thrustHits(spearTip, spearAim, dummyBox, SHAFT_BACK + move.line)) {
+      dummyHit = 0;
+      state.damage += Math.round((itemDef(state.weapon).weapon ?? 1) * move.damage);
+      if (move.knockback) {
+        knock.age = 0;
+        knock.far = move.knockback;
+        knock.dir.set(spearAim.x, 0, spearAim.z).normalize();
+      }
+      if (state.impact) {
+        feel.feedback(move.knockback ? 'large' : 'medium');
+        feel.hitStop(move.knockback ? 0.1 : 0.05);
+      }
+    }
+  }
+  thrustReady = -1;
+  spearRing.update(dt);
+}
+
+/** The dummy's knock-back: out fast, a short pause, then a slow slide back to its post. */
+function updateKnock(dt) {
+  if (knock.age === Infinity) return;
+  knock.age += dt;
+  const a = knock.age, out = a < 0.12 ? 1 - (1 - a / 0.12) ** 3 : a < 0.5 ? 1 : Math.max(0, 1 - (a - 0.5) / 0.8);
+  dummy.position.copy(dummyHome).addScaledVector(knock.dir, knock.far * out);
+  if (out === 0 && a > 0.5) knock.age = Infinity;
+}
+
+/**
  * How: Advances a bounded local preview, layers spring offsets after the existing clips,
  * and aligns the fist's endpoint to the weapon pivot in their shared coordinate space.
  * Why: A single authoritative grip transform prevents the hand sliding off during a swing.
@@ -491,7 +582,9 @@ function frame(now) {
   feel.update(state.paused ? 0 : realDt);
   // A hit-stop slows everything stepped with dt: body, blade, trail and dummy alike.
   const dt = state.paused ? 0 : realDt * tuning.timeScale * feel.timeScale(now);
-  const ahead = { x: -Math.sin(state.yaw), z: -Math.cos(state.yaw) };
+  if (!(thrusting() && spearCombo.aimLocked)) aimYaw = state.yaw; // between steps the aim turns again
+  const faceYaw = thrusting() ? aimYaw : state.yaw;
+  const ahead = { x: -Math.sin(faceYaw), z: -Math.cos(faceYaw) };
   state.clock += dt;
   if (dt > 0) {
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
@@ -520,13 +613,30 @@ function frame(now) {
     loopClock += dt;
     if (state.loop) {
       // Chain the three cuts, then breathe before the next combo.
-      const wait = casting() ? CAST.time + 0.3 : chaining ? (state.combo === 2 ? strokeTime() + 0.35 : strokeTime() * info.cancel) : 0.85;
-      if (loopClock >= wait) { attack(); loopClock = 0; }
+      if (thrusting()) {
+        // Press at the first moment each next step may start; breathe after the lunge.
+        if (spearCombo.count === 0 ? loopClock >= 0.45 : spearCombo.canStart()) { attack(); loopClock = 0; }
+      } else {
+        const wait = casting() ? CAST.time + 0.3 : chaining ? (state.combo === 2 ? strokeTime() + 0.35 : strokeTime() * info.cancel) : 0.85;
+        if (loopClock >= wait) { attack(); loopClock = 0; }
+      }
     }
     const before = state.stroke;
-    state.stroke = Math.min(1, state.stroke + dt / strokeTime());
+    if (thrusting()) {
+      const event = spearCombo.update(dt);
+      if (event.started) spearStarted(event.before);
+      if (event.strike >= 0) thrustReady = event.strike;
+      state.stroke = spearCombo.t;
+      // Root motion along the held aim: the advancing step and the lunge, stopping short of the dummy.
+      const travel = spearRootAt(spearCombo.step, spearCombo.t), step = travel - spearTravel;
+      spearTravel = travel;
+      if (step > 0 && dummyGap() > 1.0) {
+        position.x += ahead.x * step;
+        position.z += ahead.z * step;
+      }
+    } else state.stroke = Math.min(1, state.stroke + dt / strokeTime());
     if (state.stroke >= 1) state.rest += dt;
-    if (state.fluid && state.weapon && !casting()) {
+    if (state.fluid && state.weapon && !casting() && !thrusting()) {
       // Root motion: the body travels with the cut, stopping short of the dummy.
       const step = rootAt(state.stroke, stanceFor(hero, tuning), state.combo).forward - rootAt(before, stanceFor(hero, tuning), state.combo).forward;
       if (step > 0 && dummyGap() > 1.15) {
@@ -537,7 +647,7 @@ function frame(now) {
     const hitAt = chaining ? info.hit : 0.45;
     const leaping = chaining && info.leap;
     if (casting() && before < CAST.release && state.stroke >= CAST.release) castReady = true;
-    if (state.weapon && !casting() && before < hitAt && state.stroke >= hitAt) {
+    if (state.weapon && !casting() && !thrusting() && before < hitAt && state.stroke >= hitAt) {
       if (leaping) {
         // The slam lands on the ground whatever it hits: shockwave, flying earth and a heavy blow.
         slam.trigger(new THREE.Vector3(position.x + ahead.x * 0.85, 0, position.z + ahead.z * 0.85));
@@ -551,16 +661,18 @@ function frame(now) {
         }
       }
     }
-    if (state.queued && state.stroke >= (casting() ? CAST.cancel : info.cancel)) attack();
+    if (state.queued && !thrusting() && state.stroke >= (casting() ? CAST.cancel : info.cancel)) attack();
     inspectBlend += ((state.inspect ? 1 : 0) - inspectBlend) * (1 - Math.exp(-10 * dt));
   }
   dummyHit += dt;
+  updateKnock(dt);
   slam.update(dt);
   const [across, up] = popScale(dummyHit);
   const flash = Math.max(0, 1 - dummyHit / 0.22);
   dummy.scale.set(across, up, across);
   dummy.rotation.set(ahead.z * 0.28 * flash, 0, -ahead.x * 0.28 * flash);
   for (const material of dummyFlash) material.emissive.setRGB(0.95 * flash, 0.1 * flash, 0.06 * flash);
+  dummyBox.setFromObject(dummy); // the knock-back moves it
   // Re-evaluate poses even at dt=0 so paused grip adjustments and A/B comparisons stay live.
   fp.update(dt);
   hero.frame.position.set(0, 0, 0);
@@ -570,8 +682,11 @@ function frame(now) {
     // The staff keeps the game's own idle and walk; the cast pose is laid over it.
     releaseSwordPose(hero);
     poseStaffHero(hero, state.stroke);
+  } else if (thrusting()) {
+    // The spear has its own two-handed stance in both presentations: no sword pose, no swing.
+    poseSpearHero(hero, spearCombo.step, spearCombo.t, state.clock, state.speed);
   } else if (!(state.fluid && state.weapon) && hero.held.userData.labBase) releaseSwordPose(hero);
-  if (state.fluid && state.weapon && !casting()) applyLabPose(hero, state.stroke, itemDef(state.weapon)?.tool ? 2 : state.combo, state.clock, state.speed, tuning);
+  if (state.fluid && state.weapon && !casting() && !thrusting()) applyLabPose(hero, state.stroke, itemDef(state.weapon)?.tool ? 2 : state.combo, state.clock, state.speed, tuning);
   applyBlend(dt);
   if (state.fluid) {
     fp.group.position.x += tuning.x + motionOffset.x;
@@ -586,6 +701,7 @@ function frame(now) {
       placeChop(fp, chopKind(itemDef(state.weapon)), state.stroke, tuning.tilt, chopShift); // cant included
     } else if (state.weapon) {
       if (casting()) poseStaffFP(fp, state.stroke);
+      if (thrusting()) poseSpearFP(fp, spearCombo.step, spearCombo.t);
       // Match the forearm's fist at +0.34 to the normalized weapon grip origin.
       fp.hand.visible = true;
       fp.hand.quaternion.copy(fp.mesh.quaternion).multiply(wrist);
@@ -594,13 +710,14 @@ function frame(now) {
     }
   } else {
     if (casting()) poseStaffFP(fp, state.stroke);
+    if (thrusting()) poseSpearFP(fp, spearCombo.step, spearCombo.t);
     if (!chopKind(itemDef(state.weapon))) fp.hand.visible = !state.weapon; // a chopping tool shows the game's own grip
   }
   hero.group.visible = state.third;
   fp.group.visible = !state.third;
   const rise = chainsCuts() ? rootAt(state.stroke, stanceFor(hero, tuning), state.combo).up : 0;
   hero.group.position.set(position.x, state.height + rise, position.z);
-  hero.facing = state.yaw + Math.PI;
+  hero.facing = faceYaw + Math.PI;
   if (state.third) {
     const distance = 2.8;
     camera.position.set(position.x + Math.sin(state.yaw + state.orbit) * distance, 2 + state.pitch * 1.3, position.z + Math.cos(state.yaw + state.orbit) * distance);
@@ -611,10 +728,11 @@ function frame(now) {
   trail.mesh.visible = state.trail;
   trail.minTurn = state.third ? 28 : 14; // the first-person strike peaks near 25 rad/s, its recovery near 11
   // No ribbon while a chained cut crossfades in: that blend is fast, but it is not a cut.
-  trail.update(dt, state.trail && !!state.weapon && !casting() && state.stroke < 1 && blend.age >= BLEND_TIME, held, state.weapon ? tipOf(held) : null);
+  trail.update(dt, state.trail && !!state.weapon && !casting() && !thrusting() && state.stroke < 1 && blend.age >= BLEND_TIME, held, state.weapon ? tipOf(held) : null);
   updateStaff(dt, held);
-  const action = state.paused ? 'PAUSED' : state.stroke < 1 ? casting() ? 'CAST' : 'SWING' : state.height > 0 ? 'AIRBORNE' : state.speed > 0.1 ? state.speed > 4 ? 'RUN' : 'WALK' : state.inspect && state.fluid ? 'INSPECT' : 'IDLE';
-  status.textContent = `${state.third ? state.fluid ? 'FLUID BODY' : 'CURRENT BODY' : state.fluid ? 'FLUID GRIP' : 'CURRENT GAME'} / ${action} / ${tuning.timeScale}×${casting() ? ` / DAMAGE ${state.damage}` : ''}`;
+  updateSpear(dt, held);
+  const action = state.paused ? 'PAUSED' : state.stroke < 1 ? casting() ? 'CAST' : thrusting() ? `THRUST ${spearCombo.step + 1}` : 'SWING' : state.height > 0 ? 'AIRBORNE' : state.speed > 0.1 ? state.speed > 4 ? 'RUN' : 'WALK' : state.inspect && state.fluid ? 'INSPECT' : 'IDLE';
+  status.textContent = `${state.third ? state.fluid ? 'FLUID BODY' : 'CURRENT BODY' : state.fluid ? 'FLUID GRIP' : 'CURRENT GAME'} / ${action} / ${tuning.timeScale}×${thrusting() ? ` / COMBO ${spearCombo.count}${spearCombo.window > 0 ? ` (${spearCombo.window.toFixed(1)} s)` : ''}` : ''}${casting() || thrusting() ? ` / DAMAGE ${state.damage}` : ''}`;
   const shaken = feel.shake(camera);
   renderer.render(scene, camera);
   if (shaken) feel.unshake(camera);
