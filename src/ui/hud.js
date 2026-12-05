@@ -3,7 +3,9 @@ import { GOALS, rewardText } from '../game/goals.js';
 import { xpToNext, MAX_LEVEL, STATS } from '../game/progress.js';
 import { gearBonus, gearRank } from '../game/gear.js';
 import { RARITIES, OUTFITS } from '../game/outfits.js';
-import { unlockRuleOf } from '../game/unlocks.js';
+import { unlockRuleOf, isFeatureUnlocked } from '../game/unlocks.js';
+import { getGuideStep } from '../game/guide-story.js';
+import { autoNeedAction } from './touch-actions.js';
 import { setTip, hexOf } from './set-view.js';
 import { weaponSourceBadges, tierPieceHuntInfo } from './weapon-view.js';
 import { isWeaponItem } from '../game/weapons.js';
@@ -357,6 +359,22 @@ export class Hud {
     });
     this.questsCollapsed = false;
     this.questsBeforeBossFight = null;
+    this.guideCollapsed = false;
+    this.seenChronicle = false;
+    this.touchActive = TOUCH;
+    this.lastHighlightEl = null;
+    const guideToggle = $('guide-story-toggle');
+    if (guideToggle) {
+      guideToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.guideCollapsed = !this.guideCollapsed;
+        const box = $('guide-story');
+        if (box) box.classList.toggle('collapsed', this.guideCollapsed);
+        guideToggle.setAttribute('aria-expanded', String(!this.guideCollapsed));
+        guideToggle.setAttribute('aria-label', this.guideCollapsed ? 'Show guide' : 'Hide guide');
+        guideToggle.textContent = this.guideCollapsed ? '+' : '–';
+      });
+    }
     const questToggle = $('quests').querySelector('[data-quests-toggle]');
     questToggle.addEventListener('keydown', (e) => {
       if (e.key === ' ') e.stopPropagation(); // Space is also the default game jump key.
@@ -628,48 +646,59 @@ export class Hud {
     });
     const bountyEl = $('bounty-hud');
     if (bountyEl && g.mercenaries) {
-      const bounty = g.law.bountyLevel;
-      const tileProg = g.law.bountyTileProgress ?? { filled: 0, total: TILES_PER_HELMET, tiles: 0 };
-      const activeHunters = g.mercenaries.bountyActive?.length ?? g.mercenaries.active?.length ?? 0;
-      const totalFine = g.law.isExtreme ? g.law.exileRansom : g.law.totalFine;
-      const kills = g.mercenaries.kills ?? 0;
-      const hunted = bounty > 0 || activeHunters > 0 || tileProg.tiles > 0;
-      const extreme = g.law.isExtreme;
-      const inSanctuary = inExileSanctuary(g.gen?.exileCity, g.player.x, g.player.z);
-      const mood = resolveMusicMood(g);
-      const moodTag = inSanctuary ? '⚖ Velaris Sanctuary' : extreme ? g.law.tierMeta.label : mood === 'combat' ? '⚔ Combat' : mood === 'chased' ? 'Chased' : mood === 'hunted' ? 'Hunted' : '';
-      const helmSlots = extreme ? MAX_BOUNTY : MAX_HEAT;
-      const key = `${bounty}|${tileProg.tiles}|${activeHunters}|${totalFine}|${kills}|${hunted}|${extreme}|${inSanctuary}|${mood}`;
-      bountyEl.classList.remove('hidden');
-      bountyEl.classList.toggle('hunted', (bounty > 0 || activeHunters > 0) && !inSanctuary);
-      bountyEl.classList.toggle('extreme', extreme);
-      if (bountyEl.dataset.key !== key) {
-        bountyEl.dataset.key = key;
-        bountyEl.replaceChildren();
-        const topRow = document.createElement('span');
-        topRow.className = 'bounty-hud-top';
-        const helms = document.createElement('span');
-        helms.className = 'bounty-hud-helms';
-        for (let i = 1; i <= helmSlots; i++) helms.append(helmetIcon(i <= bounty, i >= EXTREME_AT));
-        const tileBar = document.createElement('span');
-        tileBar.className = 'bounty-wanted-tiles';
-        tileBar.title = `${tileProg.filled}/${tileProg.total} wanted tiles toward next Red Helmet`;
-        for (let t = 0; t < tileProg.total; t++) {
-          const pip = document.createElement('i');
-          pip.className = 'bounty-tile' + (t < tileProg.filled ? ' on' : '') + (extreme ? ' extreme' : '');
-          tileBar.append(pip);
+      const mercOpen = isFeatureUnlocked(g, 'mercenaries');
+      if (!mercOpen) {
+        bountyEl.classList.add('hidden');
+      } else {
+        const bounty = g.law.bountyLevel;
+        const tileProg = g.law.bountyTileProgress ?? { filled: 0, total: TILES_PER_HELMET, tiles: 0 };
+        const activeHunters = g.mercenaries.bountyActive?.length ?? g.mercenaries.active?.length ?? 0;
+        const totalFine = g.law.isExtreme ? g.law.exileRansom : g.law.totalFine;
+        const kills = g.mercenaries.kills ?? 0;
+        const hunted = bounty > 0 || activeHunters > 0 || tileProg.tiles > 0;
+        const extreme = g.law.isExtreme;
+        const inSanctuary = inExileSanctuary(g.gen?.exileCity, g.player.x, g.player.z);
+        const mood = resolveMusicMood(g);
+        const moodTag = inSanctuary ? '⚖ Velaris Sanctuary' : extreme ? g.law.tierMeta.label : mood === 'combat' ? '⚔ Combat' : mood === 'chased' ? 'Chased' : mood === 'hunted' ? 'Hunted' : '';
+        const helmSlots = extreme ? MAX_BOUNTY : MAX_HEAT;
+        const key = `${bounty}|${tileProg.tiles}|${activeHunters}|${totalFine}|${kills}|${hunted}|${extreme}|${inSanctuary}|${mood}`;
+        bountyEl.classList.remove('hidden');
+        bountyEl.classList.toggle('hunted', (bounty > 0 || activeHunters > 0) && !inSanctuary);
+        bountyEl.classList.toggle('extreme', extreme);
+        if (bountyEl.dataset.key !== key) {
+          bountyEl.dataset.key = key;
+          bountyEl.replaceChildren();
+          const topRow = document.createElement('span');
+          topRow.className = 'bounty-hud-top';
+          const helms = document.createElement('span');
+          helms.className = 'bounty-hud-helms';
+          for (let i = 1; i <= helmSlots; i++) helms.append(helmetIcon(i <= bounty, i >= EXTREME_AT));
+          const tileBar = document.createElement('span');
+          tileBar.className = 'bounty-wanted-tiles';
+          tileBar.title = `${tileProg.filled}/${tileProg.total} wanted tiles toward next Red Helmet`;
+          for (let t = 0; t < tileProg.total; t++) {
+            const pip = document.createElement('i');
+            pip.className = 'bounty-tile' + (t < tileProg.filled ? ' on' : '') + (extreme ? ' extreme' : '');
+            tileBar.append(pip);
+          }
+          topRow.append(helms, tileBar);
+          const label = document.createElement('span');
+          label.className = 'bounty-hud-label';
+          label.textContent = bounty > 0 || activeHunters > 0
+            ? `${moodTag ? `${moodTag} · ` : ''}${activeHunters ? `${activeHunters} hunting` : 'Bounty active'} · ${totalFine}c`
+            : tileProg.tiles > 0
+              ? `Wanted ${tileProg.filled}/${tileProg.total} tiles · ${totalFine}c`
+              : inSanctuary ? '⚖ City of Velaris · Clean' : kills > 0 ? `Mercenaries (${kills} beaten)` : 'Mercenaries & Bounties';
+          bountyEl.append(topRow, label);
         }
-        topRow.append(helms, tileBar);
-        const label = document.createElement('span');
-        label.className = 'bounty-hud-label';
-        label.textContent = bounty > 0 || activeHunters > 0
-          ? `${moodTag ? `${moodTag} · ` : ''}${activeHunters ? `${activeHunters} hunting` : 'Bounty active'} · ${totalFine}c`
-          : tileProg.tiles > 0
-            ? `Wanted ${tileProg.filled}/${tileProg.total} tiles · ${totalFine}c`
-            : inSanctuary ? '⚖ City of Velaris · Clean' : kills > 0 ? `Mercenaries (${kills} beaten)` : 'Mercenaries & Bounties';
-        bountyEl.append(topRow, label);
       }
     }
+    // Progressive Journal (Your Chronicle) button unlock (Level 3+)
+    const journalOpen = isFeatureUnlocked(g, 'journal');
+    const chronBtn = $('btn-chronicle');
+    if (chronBtn && chronBtn.hidden === journalOpen) chronBtn.hidden = !journalOpen;
+    const touchChron = $('touch-chronicle');
+    if (touchChron && touchChron.hidden === journalOpen) touchChron.hidden = !journalOpen;
     const tale = g.story.hudLine(); // Hesper's story, above everything else under the goal
     const ws = g.worldStory?.hudLine(); // World & Mercenary Story quest tracker
     const fort = g.worldStory?.fortressHud(); // Live Fortress Raid banner when inside a Fortress
@@ -776,18 +805,35 @@ export class Hud {
     const state = scald ? 'harsh' : harsh ? (ex.short ? 'harsh' : 'safe') : ride ? ride.kind : g.submerged ? 'dive' : g.swimming ? 'swim' : g.status;
     status.className = scald || harsh || STATUS[state] ? state : 'hidden';
     status.textContent = scald || harsh || (STATUS[state] ?? '');
-    // what the eat and drink keys would use right now, for the prompt below
+    // Quick Auto Eat / Drink action button (on desktop and when critically low with no food/water in pack)
     const foodSlot = g.foodSlot(), food = foodSlot >= 0 ? g.inv.slots[foodSlot] : null;
     const source = g.drinkSource();
-
-    // One prompt at a time: thirst first, since it runs out sooner.
+    const autoNeed = autoNeedAction(g);
     const prompt = $('hungry');
-    if (p.thirst < 4) {
-      prompt.textContent = touchWords(source ? 'You are thirsty. Press X to drink' : 'You are thirsty. Stand next to a pond and press X');
-    } else if (p.hunger < 4) {
-      prompt.textContent = touchWords(food ? `You are hungry. Press C to eat ${ITEMS[food.id].name}` : 'You are hungry. Pick berries from bushes or apples from oak trees');
+    const eatKey = keyName(settings.keys.eat), drinkKey = keyName(settings.keys.drink);
+    if (autoNeed === 'drink' && !this.touchActive) {
+      prompt.dataset.need = 'drink';
+      prompt.className = 'drink';
+      prompt.textContent = source === 'pond'
+        ? `Drink at pond (${drinkKey})`
+        : `Auto Drink from flask (${drinkKey})`;
+    } else if (autoNeed === 'eat' && !this.touchActive) {
+      prompt.dataset.need = 'eat';
+      prompt.className = '';
+      prompt.textContent = `Auto Eat ${ITEMS[food.id].name} (${eatKey})`;
+    } else if (p.thirst < 4 && !source) {
+      delete prompt.dataset.need;
+      prompt.className = 'drink';
+      prompt.textContent = touchWords(`You are thirsty. Stand next to fresh water to drink (${drinkKey})`);
+    } else if (p.hunger < 4 && !food) {
+      delete prompt.dataset.need;
+      prompt.className = '';
+      prompt.textContent = touchWords('You are hungry. Pick berries from bushes or apples from oak trees');
+    } else {
+      delete prompt.dataset.need;
+      prompt.className = 'hidden';
     }
-    prompt.classList.toggle('hidden', p.thirst >= 4 && p.hunger >= 4);
+    this.refreshGuideStory();
     setBar(this.hearts, p.health, g.maxHealth);
     setBar(this.hunger, p.hunger);
     setBar(this.thirst, p.thirst);
@@ -804,7 +850,7 @@ export class Hud {
     $('hunger').classList.toggle('low', p.hunger < 4);
     $('thirst').classList.toggle('low', p.thirst < 4);
     this.refreshVehicle();
-    const pr = g.progress, need = xpToNext(pr.level), points = pr.statPoints + pr.skillPoints;
+    const pr = g.progress, need = xpToNext(pr.level), points = pr.statPoints + (isFeatureUnlocked(g, 'skills') ? pr.skillPoints : 0);
     this.gear.forEach((slot, k) => {
       const i = ARMOR_SHOWN[k], worn = g.armor.slots[i];
       renderSlot(slot, worn);
@@ -832,6 +878,58 @@ export class Hud {
       renderSlot(el, g.inv.slots[i], waterGauge(g.inv.slots[i], p));
       el.classList.toggle('selected', i === g.selected);
     });
+  }
+
+  /**
+   * Refreshes the Progressing Story & Action Button Guide banner (`#guide-story`) and applies a
+   * gentle golden highlight pulse to the relevant HUD/touch button for the current step.
+   *
+   * How: Queries `getGuideStep(this.game, { seenChronicle })`, updates badge/title/storyLine/action
+   * text only when the step or input mode changes, and toggles `.guide-pulse` on the step's target
+   * DOM selector when visible.
+   * Why: Gives new players clear, step-by-step narrative guidance naming the exact button/key to
+   * press next as they progress through Hesper's camp, crafting, survival, and early unlocks.
+   * Benefits:
+   * - Zero DOM churn on steady frames via signature diffing.
+   * - Adapts automatically between Desktop keybinds and Touch action button names.
+   *
+   * @returns {void}
+   */
+  refreshGuideStory() {
+    const box = $('guide-story');
+    if (!box) return;
+    const step = getGuideStep(this.game, { seenChronicle: this.seenChronicle });
+    const useTouch = !!(TOUCH || this.touchActive);
+    const key = step ? `${step.id}|${useTouch ? 1 : 0}` : '';
+    if (this.guideKey !== key) {
+      this.guideKey = key;
+      if (this.lastHighlightEl) {
+        this.lastHighlightEl.classList.remove('guide-pulse');
+        this.lastHighlightEl = null;
+      }
+      box.classList.toggle('hidden', !step);
+      if (step) {
+        $('guide-story-badge').textContent = step.badge;
+        $('guide-story-title').textContent = step.title;
+        $('guide-story-line').textContent = step.storyLine;
+        $('guide-story-action').textContent = useTouch ? step.actionTouch : step.actionDesktop;
+      }
+    }
+    if (step?.highlight) {
+      const target = document.querySelector(step.highlight);
+      const visible = target && !target.hidden && !target.classList.contains('hidden');
+      if (this.lastHighlightEl && this.lastHighlightEl !== target) {
+        this.lastHighlightEl.classList.remove('guide-pulse');
+        this.lastHighlightEl = null;
+      }
+      if (visible && !this.guideCollapsed) {
+        target.classList.add('guide-pulse');
+        this.lastHighlightEl = target;
+      } else if (this.lastHighlightEl) {
+        this.lastHighlightEl.classList.remove('guide-pulse');
+        this.lastHighlightEl = null;
+      }
+    }
   }
 
   // Bottom line: what is under the cursor, and what each button would do right now. With a mouse

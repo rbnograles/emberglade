@@ -1,6 +1,7 @@
 // The skill bar: the nine actives chosen in the character sheet, on their keys, with their cooldowns
 // sweeping down and the ones there is not mana for dimmed. Pressing a slot readies it to aim.
 import { NODE, SKILL_SLOTS, branchOf } from '../game/skilltree.js';
+import { isFeatureUnlocked } from '../game/unlocks.js';
 import { settings, keyName, saveSettings } from '../settings.js';
 import { skillArtwork } from './skill-icons.js';
 
@@ -200,8 +201,8 @@ export class SkillBar {
 
   update() {
     const g = this.game, bar = g.progress.bar, act = g.actives, mana = g.player.mana ?? 0;
-    // the bar (and its Skill Mode toggle wrapper) stays out of the way until there is an active to put on it
-    const any = bar.some(Boolean);
+    // the bar (and its Skill Mode toggle wrapper) stays hidden until Skills unlock and an active is slotted
+    const any = isFeatureUnlocked(g, 'skills') && bar.some(Boolean);
     this.root.classList.toggle('hidden', !any);
     if (this.toggleHost) this.toggleHost.classList.toggle('hidden', !any);
     if (!any) return;

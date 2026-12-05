@@ -19,6 +19,93 @@ export function needAction(game) {
 
 export const NEED_LABEL = { eat: 'Eat', drink: 'Drink' };
 
+/**
+ * Resolves whether the player's currently held hotbar item is directly consumable (food or a
+ * drink flask/cask) for the main Attack/Action button.
+ *
+ * How: Inspects only `ITEMS[game.held?.id]`. Returns `'eat'` when holding food (`def.food`)
+ * or `'drink'` when holding a drink flask/bottle (`def.flask`); returns `null` for all weapons,
+ * tools, blocks, materials, or empty hands.
+ * Why: Ensures the main Attack button ONLY transforms into `Eat` or `Drink` when the player is
+ * actively holding food or a drink bottle — never hijacking combat swings unexpectedly.
+ * Benefits:
+ * - Predictable combat & gathering: holding a sword or axe always keeps the main button as Attack/Chop.
+ * - Direct tactile consumption when selecting food or a flask on the hotbar.
+ *
+ * @param {object|null|undefined} game - Active `Game` instance.
+ * @returns {'eat'|'drink'|null} Consumable action for the main button, or `null`.
+ */
+export function heldConsumableAction(game) {
+  const def = game?.held ? ITEMS[game.held.id] : null;
+  if (!def) return null;
+  if (def.food) return 'eat';
+  if (def.flask) return 'drink';
+  return null;
+}
+
+/**
+ * Resolves whether the contextual **Auto Eat / Drink** button should appear for quick survival
+ * upkeep without switching hotbar slots.
+ *
+ * How: Returns `null` if the player is already holding food or a flask (since the main button
+ * already shows `Eat` / `Drink`). Otherwise checks if the player can drink at a pond (`thirst < 10`),
+ * drink from a packed flask (`thirst < 7`), or eat packed food (`hunger < 7`), prioritizing thirst.
+ * Why: Separates quick auto-eat/drink convenience onto its own contextual button instead of
+ * overloading the main Attack button or forcing players to hunt through their inventory mid-journey.
+ * Benefits:
+ * - Zero duplicate Eat/Drink buttons when holding food/flask.
+ * - Always offers a one-tap Drink button beside fresh water or when thirst/hunger runs low.
+ *
+ * @param {object|null|undefined} game - Active `Game` instance.
+ * @returns {'eat'|'drink'|null} Auto survival action, or `null` when no upkeep is needed/available.
+ */
+export function autoNeedAction(game) {
+  if (!game?.player) return null;
+  if (heldConsumableAction(game)) return null;
+  const p = game.player;
+  const source = game.drinkSource?.() ?? null;
+  const canDrink = (p.thirst ?? 10) < 10 && source !== null;
+  const canEat = (p.hunger ?? 10) < 10 && (game.foodSlot?.() ?? -1) >= 0;
+  if (canDrink && source === 'pond') return 'drink';
+  if (canDrink && (p.thirst ?? 10) < 7) return 'drink';
+  if (canEat && (p.hunger ?? 10) < 7) return 'eat';
+  return null;
+}
+
+/**
+ * Resolves the contextual label for the secondary **Place** button, or `null` when the held item
+ * has no non-consumable placement/wear/water action (so the Place button hides cleanly).
+ *
+ * How: Checks `ITEMS[game.held?.id]`. Excludes food and flasks (handled by the main button) and
+ * plain weapons/tools/materials, returning the exact action verb (`Place`, `Plant`, `Wear`,
+ * `Launch`, `Set down`, `Park`, `Water`, `Refill`, `Pour`, `Fill`, `Lay floor`, `Roof over`,
+ * `Set torch`, `Lay`) only when the held item can actually perform that secondary action.
+ * Why: Previously the `Place` button stayed visible even while holding a sword or empty hand,
+ * cluttering the touch pad with an inert button.
+ * Benefits:
+ * - Keeps the touch pad clean and lets the Auto Eat/Drink button smoothly occupy the slot when
+ *   no placeable item is held.
+ *
+ * @param {object|null|undefined} game - Active `Game` instance.
+ * @param {{ x: number, z: number }|null} [target=null] - Current aimed tile (for watering can Refill check).
+ * @returns {string|null} Action label for the Place button, or `null` to hide it.
+ */
+export function placeActionVerb(game, target = null) {
+  const def = game?.held ? ITEMS[game.held.id] : null;
+  if (!def || def.food || def.flask) return null;
+  if (def.tool === 'can') return target && game.gen?.tile?.(target.x, target.z)?.water ? 'Refill' : 'Water';
+  if (def.tool === 'bucket') return def.full ? 'Pour' : 'Fill';
+  if (def.armor || def.outfit) return 'Wear';
+  if (def.vehicle) return ['boat', 'cutter', 'galleon', 'submarine', 'rowboat'].includes(def.vehicle) ? 'Launch' : def.frame ? 'Set down' : 'Park';
+  if (def.roof) return 'Roof over';
+  if (def.floor) return 'Lay floor';
+  if (def.place) return 'Place';
+  if (def.lay) return 'Lay';
+  if (def.light) return 'Set torch';
+  if (def.plant) return 'Plant';
+  return null;
+}
+
 const ACTION_ICONS = {
   attack: '<path d="M14.5 4.5l5 5L9 20H4v-5L14.5 4.5zM13 6l5 5"/>',
   chop: '<path d="M14 4l6 6-4 4-6-6 4-4zM4 20l8-8"/>',

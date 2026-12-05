@@ -24,16 +24,29 @@ export const STATS = {
 };
 export const STAT_CAP = 300; // the most any one stat holds before Limit break
 
-// Experience for the things a player does, matched on the start of the recorded event key.
+/**
+ * Experience awarded per recorded game action, matched on the start of the event key.
+ *
+ * How: Pairs event prefixes with balanced base XP values. Early gathering (`collect:`),
+ * crafting (`craft:`), and base goal ticks (`goal`) stay modest so the opening 3 goals do not
+ * skip the early levels, while hunting (`hunt`), night combat (`kill`), and goal-specific
+ * `reward.xp` payouts scale smoothly alongside Hesper's Prologue.
+ * Why: Previously a flat `25` XP per goal pushed players to Level 5 in 90 seconds from picking
+ * sticks and stones, while fighting a gloomling at night paid only `8` XP.
+ * Benefits:
+ * - Aligns Level 2 (stats), Level 3 (Journal), Level 5 (Skills), and Level 7 (Mercenaries) with
+ *   natural gameplay milestones across Days 1–3.
+ * - Makes early combat and hunting meaningfully rewarding compared to raw stick gathering.
+ */
 const XP = [
-  ['keeper:restore', 150], ['keeper:found', 30], ['hoard', 40], ['goal', 25], ['kill', 8], ['dig', 1], ['sleep', 10], ['hunt', 4],
-  ['craft:', 3], ['enhance', 10], ['trade', 2], ['plant', 2], ['place:', 2], ['collect:', 1], ['water', 1],
+  ['keeper:restore', 180], ['keeper:found', 40], ['hoard', 45], ['goal', 6], ['kill', 12], ['dig', 1], ['sleep', 8], ['hunt', 6],
+  ['craft:', 2], ['enhance', 12], ['trade', 2], ['plant', 2], ['place:', 2], ['collect:', 1], ['water', 1],
 ];
 export const xpFor = (key) => XP.find(([start]) => key.startsWith(start))?.[1] ?? 0;
 
 // What bringing down a creature is worth, by its tier. A creature with a level of its own (the country
 // creatures, the denizens and the Behemoth) is worth what its level is (see mightAt in mythics.js).
-export const KILL_XP = { common: 8, uncommon: 16, rare: 30, unique: 400, divine: 800, secret: 1500, legendary: 4000, mythical: 25000, abomination: 40000, absolute: 60000 };
+export const KILL_XP = { common: 12, uncommon: 24, rare: 45, unique: 400, divine: 800, secret: 1500, legendary: 4000, mythical: 25000, abomination: 40000, absolute: 60000 };
 export const killXp = (kind, tier) => LEVEL_XP[kind] ?? KILL_XP[tier] ?? KILL_XP.common;
 
 // A creature above its own level pays this share of the experience of the level it came at (mightAt in

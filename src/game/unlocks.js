@@ -213,3 +213,142 @@ export function isQuestUnlocked(questUnlock, game, itemId = null) {
   const rule = QUEST_UNLOCK_RULES[questUnlock];
   return rule ? !!rule.unlocked(game) : true;
 }
+
+/**
+ * Canonical level thresholds for progressive HUD & core-system unlocks.
+ *
+ * How: Maps each early-to-midgame feature ID to the player level that opens it so a brand-new
+ * Level 1 character sees only essential survival controls and unlocks deeper RPG systems as they grow.
+ * Why: Showing Journal/Chronicle, Mercenaries & Bounties, Skills, Creature Breakouts, and World
+ * Chronicles all at once on Day 1 overwhelms new players and spoils Hesper's Prologue.
+ * Benefits:
+ * - Single numeric table referenced by rules, HUD, Character Sheet, Field Guide, and tests.
+ *
+ * @type {Readonly<{ journal: number, skills: number, mercenaries: number, breakout: number, world_story: number }>}
+ */
+export const FEATURE_UNLOCK_LEVELS = Object.freeze({
+  journal: 3,
+  skills: 5,
+  mercenaries: 7,
+  breakout: 15,
+  world_story: 15,
+});
+
+/**
+ * Progressive core-feature unlock predicates for HUD elements, menus, and world events.
+ */
+export const FEATURE_UNLOCKS = Object.freeze({
+  journal: {
+    id: 'journal',
+    name: 'Your Chronicle',
+    minLevel: FEATURE_UNLOCK_LEVELS.journal,
+    unlockText: `Reach Level ${FEATURE_UNLOCK_LEVELS.journal} to unlock Your Chronicle (J)`,
+    toastText: 'Journal Unlocked: Your Chronicle (J) is now open to track lore, creatures, and paths!',
+    unlocked: (game) => {
+      if (!game) return false;
+      if (game.arenaMode) return true;
+      return (game.progress?.level ?? 1) >= FEATURE_UNLOCK_LEVELS.journal || !!game.story?.done;
+    },
+  },
+  skills: {
+    id: 'skills',
+    name: 'Skills',
+    minLevel: FEATURE_UNLOCK_LEVELS.skills,
+    unlockText: `Reach Level ${FEATURE_UNLOCK_LEVELS.skills} to unlock the Skill Tree and active skills`,
+    toastText: 'Skills Unlocked! Open your Character Sheet (K → Skill tree) to learn your first skill!',
+    unlocked: (game) => {
+      if (!game) return false;
+      if (game.arenaMode) return true;
+      return (game.progress?.level ?? 1) >= FEATURE_UNLOCK_LEVELS.skills
+        || (game.progress?.ranks?.size ?? 0) > 0
+        || (game.progress?.bar?.some(Boolean) ?? false);
+    },
+  },
+  mercenaries: {
+    id: 'mercenaries',
+    name: 'Mercenaries & Bounties',
+    minLevel: FEATURE_UNLOCK_LEVELS.mercenaries,
+    unlockText: `Reach Level ${FEATURE_UNLOCK_LEVELS.mercenaries} to unlock the Mercenaries & Bounties bar`,
+    toastText: 'Mercenaries & Bounties Unlocked! Inspect hunters and realm bounties from your HUD.',
+    unlocked: (game) => {
+      if (!game) return false;
+      if (game.arenaMode) return true;
+      return (game.progress?.level ?? 1) >= FEATURE_UNLOCK_LEVELS.mercenaries
+        || (game.law?.bountyLevel ?? 0) > 0
+        || (game.mercenaries?.kills ?? 0) > 0
+        || !!game.story?.done;
+    },
+  },
+  breakout: {
+    id: 'breakout',
+    name: 'Creature Breakout',
+    minLevel: FEATURE_UNLOCK_LEVELS.breakout,
+    unlockText: `Finish Hesper's Prologue (or reach Level ${FEATURE_UNLOCK_LEVELS.breakout}) to unlock Creature Breakouts`,
+    toastText: 'The Low Ember revealed: Great Creatures break loose every 15 days — watch your HUD!',
+    unlocked: (game) => {
+      if (!game) return false;
+      if (game.arenaMode) return true;
+      return !!game.story?.done
+        || (game.progress?.level ?? 1) >= FEATURE_UNLOCK_LEVELS.breakout
+        || !!(game.disasters?.current || game.disasters?.coming || (game.disasters?.stopped ?? 0) > 0 || (game.raids?.breaks ?? 0) > 0);
+    },
+  },
+  world_story: {
+    id: 'world_story',
+    name: 'World Chronicles',
+    minLevel: FEATURE_UNLOCK_LEVELS.world_story,
+    unlockText: `Finish Hesper's Prologue (or reach Level ${FEATURE_UNLOCK_LEVELS.world_story}) to unlock World Chronicles`,
+    toastText: "Hesper's World Chronicles are now open across the twelve countries!",
+    unlocked: (game) => {
+      if (!game) return false;
+      if (game.arenaMode) return true;
+      return !!game.story?.done
+        || (game.progress?.level ?? 1) >= FEATURE_UNLOCK_LEVELS.world_story
+        || (game.worldStory?.completed?.size ?? 0) > 0
+        || (game.worldStory?.liberated?.size ?? 0) > 0;
+    },
+  },
+});
+
+/**
+ * Evaluates whether a core UI/gameplay feature (`'journal'`, `'skills'`, `'mercenaries'`,
+ * `'breakout'`, or `'world_story'`) is currently unlocked for `game`.
+ *
+ * How: Looks up `featureId` in `FEATURE_UNLOCKS` and invokes its pure `unlocked(game)` predicate.
+ * Why: Guarantees HUD visibility, keyboard shortcuts, Character Sheet tabs, touch pads, and
+ * background event schedulers all agree on the exact same unlock boundaries.
+ * Benefits:
+ * - Zero drift between UI controls and game rules.
+ * - Cleanly bypasses gates in `game.dev` mode for testing and arena workflows.
+ *
+ * @param {object|null|undefined} game - Active `Game` instance.
+ * @param {string} featureId - Feature key in `FEATURE_UNLOCKS`.
+ * @returns {boolean} True when unlocked.
+ */
+export function isFeatureUnlocked(game, featureId) {
+  const rule = FEATURE_UNLOCKS[featureId];
+  return rule ? !!rule.unlocked(game) : true;
+}
+
+/**
+ * Returns the list of level-gated features that crossed their `minLevel` threshold between
+ * `prevLevel` and `nextLevel` (used to fire celebratory unlock announcements on level-up).
+ *
+ * How: Filters `Object.values(FEATURE_UNLOCKS)` to level-based entries where
+ * `prevLevel < rule.minLevel && nextLevel >= rule.minLevel` and the feature is now unlocked.
+ * Why: Gives players clear, immediate feedback the moment Journal (Lv 3), Skills (Lv 5), or
+ * Mercenaries & Bounties (Lv 7) open up.
+ * Benefits:
+ * - Prevents silent UI pop-ins and rewards early level-ups with tangible system milestones.
+ *
+ * @param {number} prevLevel - Player level before gaining XP.
+ * @param {number} nextLevel - Player level after gaining XP.
+ * @param {object|null|undefined} [game=null] - Optional live `Game` instance.
+ * @returns {Array<object>} Newly unlocked feature rule descriptors.
+ */
+export function newlyUnlockedFeatures(prevLevel, nextLevel, game = null) {
+  if (!(nextLevel > prevLevel)) return [];
+  return Object.values(FEATURE_UNLOCKS).filter(
+    (rule) => prevLevel < rule.minLevel && nextLevel >= rule.minLevel && (!game || rule.unlocked(game)),
+  );
+}

@@ -8,6 +8,7 @@ import { OBJECTS } from '../world/objects.js';
 import { TOP_LEVEL } from '../world/worldstate.js';
 import { giantStep, giantClear, giantAttackBreakLandscape, smashable, natural, SMASH_HITS, GIANT_REACH_HEIGHT } from './giants.js';
 import { BREAKOUT_GUIDE_ID } from './guide.js';
+import { isFeatureUnlocked } from './unlocks.js';
 
 export { SMASH_HITS, BREAKOUT_GUIDE_ID };
 
@@ -130,9 +131,27 @@ export class Disasters {
   // Has a disaster broken the piece at, or next to, this tile? A tower that has does not shoot.
   ruinedNear(x, z) { return this.ruins.some((r) => Math.abs(r.x - x) <= 1 && Math.abs(r.z - z) <= 1); }
 
+  /**
+   * Reports whether Creature Breakouts have been revealed/unlocked for this world.
+   *
+   * How: Delegates to `isFeatureUnlocked(this.game, 'breakout')`, which unlocks once Hesper's
+   * Prologue is completed (`story.done`), the player reaches Level 15, or a breakout has already
+   * begun or been recorded.
+   * Why: Prevents Creature Breakout warnings and countdowns from spoiling Hesper's Low Ember lore
+   * revelation or overwhelming Level 1 players during their first survival quests.
+   * Benefits:
+   * - Single gating check shared by `tick()` and `hudLine()`.
+   *
+   * @returns {boolean} True when breakouts are unlocked.
+   */
+  isUnlocked() {
+    return isFeatureUnlocked(this.game, 'breakout');
+  }
+
   tick(dt = 0) {
     const g = this.game;
-    if (!this.current && g.rules.enemies > 0) {
+    const storyLocked = g.story?.mode === 'story' && !this.isUnlocked();
+    if (!this.current && g.rules.enemies > 0 && !storyLocked) {
       if (!this.coming && g.day >= this.next - WARN_DAYS) this.warn();
       if (this.coming && g.day >= this.coming.day && g.time >= DUSK) this.start();
     }
@@ -510,6 +529,7 @@ export class Disasters {
   hudLine() {
     const g = this.game, c = this.coming, d = this.current, p = g.player;
     if (g.rules.enemies <= 0 || g.raids?.crumbled || g.raids?.gameOver) return null;
+    if (!this.isUnlocked()) return null;
     const away = (x, z) => `${Math.round(Math.hypot(x - p.x, z - p.z))} m ${bearing(p.x, p.z, x, z)}`;
     const breaks = g.raids?.breaks ?? 0;
     const count = ` (${breaks}/${MAX_RAID_BREAKS} unprevented)`;

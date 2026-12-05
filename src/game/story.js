@@ -20,7 +20,7 @@ export const SEEN_RANGE = 200; // tiles: the camp's smoke is seen from this far
 export const REACH_VILLAGE = 30; // tiles: the village of day 3 is found on coming this close
 export const RUMOUR_ROUND = 50; // a rumour's distance, to the nearest this many tiles
 export const END_COINS = 30; // what the end of the prologue pays
-export const END_SHARE = 0.5; // and this much of a level
+export const END_SHARE = 0.75; // and this much of a level
 
 // The first thing she says, by how the world began.
 export const MEET = {
@@ -28,29 +28,33 @@ export const MEET = {
   exploration: "You found my smoke, then. Good. Not many walk this far without a reason. I'm Hesper, and I watch for things most people would rather not see coming. Sit. Whatever brought you can wait until you've eaten.",
 };
 
-// {village}, {far} and {way} are filled in from the village chosen when day 3 opens.
+/**
+ * Hesper's 3-Day Prologue steps, each paired with a balanced XP reward so following Hesper's story
+ * moves the player steadily across early levels (Lv 1 → Lv 7+) alongside the guided goals.
+ * `{village}`, `{far}` and `{way}` are filled in from the village chosen when day 3 opens.
+ */
 export const PROLOGUE = [
   {
     steps: [
-      { text: 'Speak to Hesper at her camp', need: { 'talk:hesper': 1 }, say: 'Sit, if you like. The fire is warm.' },
-      { text: 'Make a campfire and place it before dark', need: { 'place:campfire': 1 }, say: 'The dusk comes earlier every year. Before it comes tonight, make a fire of your own: wood, stone and a little patience. Mine is for me.' },
-      { text: 'Live through the night', need: { dawn: 1 }, night: true, say: 'Stay near your fire tonight. Light keeps the gloomlings back. Come dawn, we will see what you are made of.' },
+      { text: 'Speak to Hesper at her camp', need: { 'talk:hesper': 1 }, xp: 8, say: 'Sit, if you like. The fire is warm.' },
+      { text: 'Make a campfire and place it before dark', need: { 'place:campfire': 1 }, xp: 15, say: 'The dusk comes earlier every year. Before it comes tonight, make a fire of your own: wood, stone and a little patience. Mine is for me.' },
+      { text: 'Live through the night', need: { dawn: 1 }, night: true, xp: 25, say: 'Stay near your fire tonight. Light keeps the gloomlings back. Come dawn, we will see what you are made of.' },
     ],
     close: "You're still here. That's more than most manage on their first night. The gloomlings came to the edge of your light and no further. Remember that: the dark only takes what it can reach. Rest. I'll have more for you at dawn.",
   },
   {
     steps: [
-      { text: 'Craft a stone axe and a stone pickaxe', need: { 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 }, say: 'Hands are good. Tools are better. An axe and a pickaxe; stone will do for now.' },
-      { text: 'Build a shelter: 4 walls, a door and a floor', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, say: 'A fire keeps the dark off your face. Walls keep it off your back. Four walls, a door and a floor, and you can call it home.' },
-      { text: 'Sleep in a bed', need: { sleep: 1 }, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
+      { text: 'Craft a stone axe and a stone pickaxe', need: { 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 }, xp: 25, say: 'Hands are good. Tools are better. An axe and a pickaxe; stone will do for now.' },
+      { text: 'Build a shelter: 4 walls, a door and a floor', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, xp: 35, say: 'A fire keeps the dark off your face. Walls keep it off your back. Four walls, a door and a floor, and you can call it home.' },
+      { text: 'Sleep in a bed', need: { sleep: 1 }, xp: 35, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
     ],
     close: "A fire, a roof and a bed. That is all a hearth ever was, at the start. Tomorrow I want you to walk to the City of Beginning and meet the people of this country. Listen to how they talk about the evenings.",
   },
   {
     steps: [
-      { text: 'Travel to {village}, {far} tiles to the {way}', need: { reach: 1 }, say: "{village} lies {far} tiles to the {way}. Go there — every traveller in this country begins their journey within its walls. They'll know my name, though they may not say it kindly." },
-      { text: 'Speak to anyone in {village}', need: { 'talk:village': 1 }, say: 'Speak to someone in {village} — Elder Rowan, the Guildmaster, or any citizen. Ask how long the evenings have been drawing in.' },
-      { text: 'Go back to Hesper', need: { 'talk:hesper': 1 }, say: 'Well? Come back and tell me what they said.' },
+      { text: 'Travel to {village}, {far} tiles to the {way}', need: { reach: 1 }, xp: 45, say: "{village} lies {far} tiles to the {way}. Go there — every traveller in this country begins their journey within its walls. They'll know my name, though they may not say it kindly." },
+      { text: 'Speak to anyone in {village}', need: { 'talk:village': 1 }, xp: 30, say: 'Speak to someone in {village} — Elder Rowan, the Guildmaster, or any citizen. Ask how long the evenings have been drawing in.' },
+      { text: 'Go back to Hesper', need: { 'talk:hesper': 1 }, xp: 0, say: 'Well? Come back and tell me what they said.' },
     ],
   },
 ];
@@ -90,7 +94,25 @@ export class Story {
     this.seen = this.mode === 'story' || !!s.seen;
     this.fresh = !!s.fresh; // a day has opened that she has not been spoken to about
     this.done = !!s.done;
+    // Opening arrival scene played once on brand-new worlds; legacy saves that already started skip it
+    this.introSeen = s.introSeen !== undefined ? !!s.introSeen : !!(s.met || s.done || (Number.isInteger(s.day) && s.day > 0) || (Number.isInteger(s.step) && s.step > 0));
     this.wait = 0;
+  }
+
+  /**
+   * Marks the world's opening arrival cutscene as viewed so it does not replay on reload.
+   *
+   * How: Sets `this.introSeen = true` and emits a `'story'` event with `{ state: 'intro' }`.
+   * Why: Keeps opening playback strictly one-time per world save while staying observable by UI/autosave.
+   * Benefits:
+   * - Clean persistence through `Story.toJSON()` with zero extra top-level save schema keys.
+   *
+   * @returns {void}
+   */
+  markIntroSeen() {
+    if (this.introSeen) return;
+    this.introSeen = true;
+    this.game.emit('story', { state: 'intro' });
   }
 
   get camp() { return this.game.gen.camp; }
@@ -125,11 +147,27 @@ export class Story {
     else this.game.emit('story', { state: 'progress' });
   }
 
-  // The step in hand is done. byDawn: it was done by a dawn (a night lived through, or slept through),
-  // so a day it finishes opens the next at once instead of at the next dawn.
+  /**
+   * Completes the current Prologue step, paying its balanced step XP reward and advancing to the
+   * next step, next day, or Prologue completion.
+   *
+   * How: Grants `doneStep.xp` (when positive) via `game.gainXp()`, announces the step + XP toast,
+   * clears per-step progress, and advances `this.step` / `this.day` (opening immediately when
+   * finished by `dawn` or `sleep`).
+   * Why: Previously Hesper's 8 intermediate Prologue steps gave zero XP, making the story feel
+   * unrewarding compared to gathering goals.
+   * Benefits:
+   * - Every completed Hesper objective visibly advances the player's level toward Journal, Skills,
+   *   and Mercenaries unlocks.
+   *
+   * @param {boolean} [byDawn=false] - True when completed by surviving dawn or sleeping.
+   * @returns {void}
+   */
   complete(byDawn = false) {
-    const g = this.game, steps = PROLOGUE[this.day].steps;
-    g.toast(`Story: ${this.fill(steps[this.step].text)}, done`);
+    const g = this.game, steps = PROLOGUE[this.day].steps, doneStep = steps[this.step];
+    const stepXp = doneStep?.xp ?? 0;
+    if (stepXp > 0) g.gainXp(stepXp);
+    g.toast(`Story: ${this.fill(doneStep.text)}, done${stepXp > 0 ? ` (+${stepXp} XP)` : ''}`);
     this.progress = {};
     this.step++;
     if (this.step < steps.length) {
@@ -190,11 +228,15 @@ export class Story {
     const g = this.game;
     this.done = true;
     this.progress = {};
+    // Give the player breathing room before the first Creature Breakout warning after Hesper's reveal
+    if (g.disasters && !g.disasters.coming && !g.disasters.current) {
+      g.disasters.next = Math.max(g.disasters.next, g.day + 5);
+    }
     g.give('coin', END_COINS);
     g.gainXp(Math.round(xpToNext(g.progress.level) * END_SHARE));
     checkTitleUnlocks(g);
     g.questlines?.check();
-    g.toast(`Hesper's prologue is done: ${END_COINS} coins`);
+    g.toast(`Hesper's prologue is done: ${END_COINS} coins · Creature Breakouts & World Chronicles unlocked!`);
     g.emit('inv');
     g.emit('story', { state: 'done' });
   }
@@ -309,7 +351,7 @@ export class Story {
   }
 
   toJSON() {
-    const { met, day, step, progress, opens, fainted, village, rumoured, seen, fresh, done } = this;
-    return { met, day, step, progress: { ...progress }, opens, fainted, village, rumoured, seen, fresh, done };
+    const { met, day, step, progress, opens, fainted, village, rumoured, seen, fresh, done, introSeen } = this;
+    return { met, day, step, progress: { ...progress }, opens, fainted, village, rumoured, seen, fresh, done, introSeen };
   }
 }

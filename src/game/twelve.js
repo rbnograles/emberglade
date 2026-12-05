@@ -15,6 +15,8 @@ import { WATER_Y } from '../world/worldgen.js';
 export const TWELVE_WAKE = 32; // tiles: a guardian is at its site once the player is this close
 export const TWELVE_REVEAL = 60; // tiles: a site is found on coming this close
 export const CHAPTER_COINS = 120; // what bringing Hesper all twelve seals pays
+export const SEAL_XP_SHARE = 0.35; // share of a level awarded on taking each seal stone
+export const REPORT_SEAL_XP_SHARE = 0.2; // share of a level awarded when reporting a new seal to Hesper
 const HOME = 'twelve:';
 // map colours: a site not yet found (a muted violet, apart from the keepers' grey "?" hearths),
 // found, and its seal taken
@@ -146,10 +148,25 @@ export class Twelve {
   // The word on the Use button at a stone.
   useWord(id) { return this.open(id) && !this.taken.includes(id) ? 'Take the seal' : 'Look'; }
 
+  /**
+   * Claims a Seal Stone after its guardian has fallen and awards scaled Chapter I story XP.
+   *
+   * How: Appends `id` to `this.taken`, awards `SEAL_XP_SHARE` of the current level's XP requirement,
+   * records `'seal'`, updates stone visuals, and emits `'story'`.
+   * Why: Ensures Hesper's main story continues paying steady, level-relevant XP moving forward into
+   * Chapter I rather than paying only on the 12th seal.
+   * Benefits:
+   * - Every Seal taken feels like a major story milestone with tangible character growth.
+   *
+   * @param {string} id - Guardian id from `TWELVE_ORDER`.
+   * @returns {void}
+   */
   take(id) {
     const g = this.game;
     this.taken.push(id);
     this.revealed.add(id);
+    const sealXp = Math.round(xpToNext(g.progress.level) * SEAL_XP_SHARE);
+    if (sealXp > 0) g.gainXp(sealXp);
     g.toast(`You have taken the ${TWELVE[id].seal} (${this.taken.length}/${TWELVE_ORDER.length})`);
     g.record('seal');
     this.syncStones();
@@ -172,10 +189,16 @@ export class Twelve {
   // taken; at twelve of twelve, the chapter's close (paid once); otherwise the way to the next.
   talk() {
     const out = [];
+    let newlyHeard = 0;
     for (const id of this.taken) {
       if (this.heard.includes(id)) continue;
       out.push(TWELVE[id].heard);
       this.heard.push(id);
+      newlyHeard++;
+    }
+    if (newlyHeard > 0) {
+      const reportXp = Math.round(xpToNext(this.game.progress.level) * REPORT_SEAL_XP_SHARE * newlyHeard);
+      if (reportXp > 0) this.game.gainXp(reportXp);
     }
     if (this.taken.length === TWELVE_ORDER.length) {
       if (!this.done) {

@@ -26,6 +26,7 @@ import { TWELVE_ORDER, LORE, MYTHICS } from './mythics.js';
 import { KEEPERS } from './keepers.js';
 import { tierSpots } from '../world/region-map.js';
 import { checkTitleUnlocks } from './titles.js';
+import { isFeatureUnlocked } from './unlocks.js';
 
 export const WORLD_STORY_GUIDE_ID = 'worldstory:tracked';
 export const FORTRESS_WAKE = 38;
@@ -604,6 +605,7 @@ export class WorldStory {
     );
     this.milestonesClaimed = new Set(Array.isArray(s.milestonesClaimed) ? s.milestonesClaimed.filter((n) => Number.isFinite(n)) : []);
     this.trackedId = typeof s.trackedId === 'string' ? s.trackedId : null;
+    this.userTracked = !!s.userTracked;
 
     this.catalog = buildWorldStoryCatalog(game);
     // Validate trackedId against catalog; pick the first open quest if none set
@@ -671,6 +673,7 @@ export class WorldStory {
     const q = this.byId(id);
     if (!q) return false;
     this.trackedId = q.id;
+    this.userTracked = true;
     this.discovered.add(q.id);
     this.game.guide?.follow({ id: WORLD_STORY_GUIDE_ID });
     this.game.emit('worldstory', { state: 'track', id: q.id });
@@ -1120,11 +1123,20 @@ export class WorldStory {
 
   /**
    * Returns HUD tracker row `{ id, who, what, state, ready }` for the currently tracked World Story
-   * or Mercenary quest, or `null` when all 180 chapters are claimed.
+   * or Mercenary quest, or `null` while gated behind Hesper's Prologue or when all 180 chapters are claimed.
+   *
+   * How: Checks `isFeatureUnlocked(this.game, 'world_story') || this.userTracked` before emitting a
+   * row so new players finish Hesper's Prologue (or explicitly track a chapter) before the 180-chapter
+   * continental campaign appears on the HUD.
+   * Why: Keeps the opening HUD focused on Hesper's camp and survival basics instead of immediately
+   * pointing Level 1 players to distant continental objectives.
+   * Benefits:
+   * - Clean early-game progression while preserving explicit tracking (`ws.track(id)`) and endgame visibility.
    *
    * @returns {Object|null} HUD row descriptor.
    */
   hudLine() {
+    if (!this.userTracked && !isFeatureUnlocked(this.game, 'world_story')) return null;
     const q = this.trackedQuest();
     if (!q) return null;
     const isDone = this.completed.has(q.id);
@@ -1266,6 +1278,7 @@ export class WorldStory {
       progress: { ...this.progress },
       milestonesClaimed: [...this.milestonesClaimed],
       trackedId: this.trackedId,
+      userTracked: this.userTracked || undefined,
     };
   }
 }

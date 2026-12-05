@@ -9,6 +9,7 @@ import { armourBlock } from '../game/items.js';
 import { skillIcon, SKILL_KEYS, skillKeyLabel, shortSkillName } from './skillbar.js';
 import { settings, keyName, saveSettings } from '../settings.js';
 import { TITLES, TITLE_RARITY, MAX_EQUIPPED_TITLES, authorityLabel } from '../game/titles.js';
+import { isFeatureUnlocked, FEATURE_UNLOCKS } from '../game/unlocks.js';
 import { cloud } from '../cloud.js';
 
 const el = (tag, cls, text) => {
@@ -114,15 +115,17 @@ export class Sheet {
     card.append(head);
 
     const tabs = el('nav', 'sheet-tabs');
+    const skillsUnlocked = isFeatureUnlocked(g, 'skills');
     const unequippedTitles = g.titles
       ? Math.max(0, Math.min(g.titles.unlocked.size, MAX_EQUIPPED_TITLES) - g.titles.equipped.size)
       : 0;
-    for (const [id, label, points] of [
-      ['stats', 'Stats', pr.statPoints],
-      ['skills', 'Skill tree', pr.skillPoints],
-      ['titles', 'Titles', unequippedTitles],
+    for (const [id, label, points, locked] of [
+      ['stats', 'Stats', pr.statPoints, false],
+      ['skills', skillsUnlocked ? 'Skill tree' : `Skill tree (Lv ${FEATURE_UNLOCKS.skills.minLevel})`, skillsUnlocked ? pr.skillPoints : 0, !skillsUnlocked],
+      ['titles', 'Titles', unequippedTitles, false],
     ]) {
-      const b = el('button', 'sheet-tab' + (this.tab === id ? ' on' : ''), label);
+      const b = el('button', 'sheet-tab' + (this.tab === id ? ' on' : '') + (locked ? ' locked' : ''), label);
+      if (locked) b.insertAdjacentHTML('afterbegin', LOCK_ICON);
       if (points > 0) b.append(el('em', '', String(points)));
       b.addEventListener('click', () => {
         this.tab = id;
@@ -135,13 +138,41 @@ export class Sheet {
     const pageClass = this.tab === 'stats' ? 'stats-page' : this.tab === 'skills' ? 'skills-page' : 'titles-page';
     const body = el('div', 'sheet-body ' + pageClass);
     if (this.tab === 'stats') this.renderStats(body);
-    else if (this.tab === 'skills') this.renderSkills(body);
-    else this.renderTitles(body);
+    else if (this.tab === 'skills') {
+      if (skillsUnlocked) this.renderSkills(body);
+      else this.renderLockedSkills(body);
+    } else this.renderTitles(body);
     card.append(body);
     card.append(el('p', 'note', 'Experience comes from gathering, crafting, building, farming, hunting, sleeping, goals and keepers, and above all from bringing down great creatures. The highest level is ' + MAX_LEVEL + '.'));
     const scroll = this.root.querySelector('.sheet-body')?.scrollTop ?? 0;
     this.root.replaceChildren(card);
     card.querySelector('.sheet-body').scrollTop = scroll;
+  }
+
+  /**
+   * Renders a clear locked-state explanation inside the Character Sheet's Skill Tree tab while the
+   * player is below the Skills unlock level (`FEATURE_UNLOCKS.skills.minLevel`).
+   *
+   * How: Displays the required level, current level progress, and a brief note explaining that
+   * skill points already earned are safely banked and ready to spend upon reaching Level 5.
+   * Why: Prevents early-game overwhelm from the 128-node skill tree while communicating clearly
+   * when and how the system opens.
+   * Benefits:
+   * - Players immediately understand why Skills are locked and have a motivating Level 5 milestone.
+   *
+   * @param {HTMLElement} body - Target `.sheet-body` container.
+   * @returns {void}
+   */
+  renderLockedSkills(body) {
+    const g = this.game, pr = g.progress, req = FEATURE_UNLOCKS.skills.minLevel;
+    const sec = el('section', 'skills-locked');
+    sec.innerHTML = `<div class="skills-locked-icon">${LOCK_ICON}</div>`;
+    sec.append(
+      el('h3', '', `Skill Tree Unlocks at Level ${req}`),
+      el('p', '', `You are currently Level ${pr.level}. Keep gathering, crafting, surviving the night, and completing Hesper's lessons to awaken your Skill Tree and active combat arts.`),
+      el('p', 'points', `You have ${pr.skillPoints} skill point${pr.skillPoints === 1 ? '' : 's'} banked — ready to invest the moment you hit Level ${req}!`),
+    );
+    body.append(sec);
   }
 
   // ---- the stats page ----
