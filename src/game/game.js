@@ -425,6 +425,9 @@ export class Game {
     this.defences = new Map(); // "x,z" of a tower -> its weapon (see refreshDefences)
     this.towerScan = 0;
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
+    this.fireTiles = new Map(); // tile -> the heights of the campfires on it, or null. Forgotten with standTiles.
+    // and at once for a tile that changes, so a campfire lit or put out counts straight away
+    this.world.onChange((x, z) => this.fireTiles.delete((x + 33554432) * 67108864 + (z + 33554432)));
     this.standAge = 0;
     this.wanderTimer = 90;
     this.denizenTimer = DENIZEN_EVERY;
@@ -5128,11 +5131,29 @@ export class Game {
     const cx = Math.floor(x), cz = Math.floor(z), r = Math.ceil(radius);
     for (let tz = cz - r; tz <= cz + r; tz++) {
       for (let tx = cx - r; tx <= cx + r; tx++) {
-        if (Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius || !this.anyStorey(tx, tz, (o) => o?.t === 'campfire', y)) continue;
+        if (Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius) continue;
+        const fires = this.firesAt(tx, tz);
+        if (!fires || (y !== null && !fires.some((h) => Math.abs(h - y) < 1.9))) continue; // as objectsAt with a height
         if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz)?.kind !== 'village') return true;
       }
     }
     return false;
+  }
+
+  // The heights of the campfires on every level of a tile (as objectsAt finds them), or null for none.
+  // Remembered with standTiles: a creature looking for a way asks nearCampfire of hundreds of tiles,
+  // each looking at the ~50 tiles round it, which once cost a raid of 40 creatures ~19 ms a frame.
+  firesAt(tx, tz) {
+    const key = (tx + 33554432) * 67108864 + (tz + 33554432);
+    let fires = this.fireTiles.get(key);
+    if (fires !== undefined) return fires;
+    const t = this.gen.tile(tx, tz);
+    fires = [];
+    for (let l = 0; l <= TOP_LEVEL; l++) if (this.world.getAt(tx, tz, l)?.t === 'campfire') fires.push(t.h + l * STOREY);
+    for (const s of this.world.seatsAt(tx, tz)) if (this.world.getAt(tx, tz, s)?.t === 'campfire') fires.push(seatY(s));
+    if (!fires.length) fires = null;
+    this.fireTiles.set(key, fires);
+    return fires;
   }
 
   // Can a creature stand here? Never in lava, on a built floor, in campfire light or inside a castle's walls.
@@ -5519,6 +5540,7 @@ export class Game {
     if ((this.standAge -= dt) <= 0) {
       this.standAge = 0.5;
       this.standTiles.clear();
+      this.fireTiles.clear();
     }
     for (const e of [...this.enemies]) {
       // a training dummy in the dev arena (dev/arena.js): it stands where it was put, never strikes, never falls
