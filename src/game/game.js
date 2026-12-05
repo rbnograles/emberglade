@@ -1,7 +1,7 @@
 import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits, enhancementEffects } from './enhance.js';
-import { isQuestUnlocked, unlockRuleOf } from './unlocks.js';
+import { isQuestUnlocked, unlockRuleOf, newlyUnlockedFeatures } from './unlocks.js';
 import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH, LEVELLED_KILL_SHARE, GREAT_KILL_XP } from './progress.js';
 import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS, SOVEREIGN_HOVER } from './actives.js';
 // Passive Fear Aura: lower-level monsters stop spawning near a levelled player and flee; proud Uniques may defy it (fear.js)
@@ -549,6 +549,10 @@ export class Game {
     this.markers = (save?.markers ?? []).map((m) => ({ ...m }));
     this.day = save?.day ?? 1;
     this.time = save?.time ?? 0.08; // 0 = 6:00, 0.25 = noon, 0.5 = 18:00
+    // Legacy saves from before the opening scene that already progressed past Day 1 / Lv 1 skip the intro
+    if (save && save.story?.introSeen === undefined && (this.day > 1 || this.progress.level > 1 || this.story.met || this.story.done)) {
+      this.story.introSeen = true;
+    }
     this.disasters = new Disasters(this, save?.disasters); // a great creature attacking a castle or village
     this.raids = new Raids(this, save?.raids); // creature raids, 20-break world crumble, and 3-day game over countdown
     this.gameOver = !!(save?.gameOver || this.raids.gameOver);
@@ -2799,6 +2803,10 @@ export class Game {
     this.player.mana = this.maxMana;
     this.toast('Level ' + this.progress.level + '! Press K to spend your points.');
     this.emit('levelup', { level: this.progress.level });
+    for (const unlocked of newlyUnlockedFeatures(levelBefore, this.progress.level, this)) {
+      this.toast(unlocked.toastText);
+      this.emit('unlock', { feature: unlocked.id, level: this.progress.level });
+    }
     this.fear?.levelled(this.progress.level, levelBefore);
     checkTitleUnlocks(this);
     this.questlines?.check();

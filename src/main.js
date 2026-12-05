@@ -76,6 +76,9 @@ import { openDungeon } from './ui/dungeon.js';
 import { openBounty, openExilePardon, openVelarisQuest } from './ui/bounty.js';
 import { openTeacher, teacherDialogState } from './ui/teacher.js';
 import { openHesper } from './ui/story.js';
+import { OpeningCutscene } from './ui/opening-cutscene.js';
+import { shouldPlayOpening } from './game/opening.js';
+import { isFeatureUnlocked, FEATURE_UNLOCKS } from './game/unlocks.js';
 import { CrumbleCutscene } from './ui/crumble-cutscene.js';
 import { Feel } from './render/feel.js';
 import { isGreat } from './game/mythics.js';
@@ -107,7 +110,7 @@ import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
 import { creatureTip } from './ui/creature-tip.js';
 import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
 startTooltips();
-import { NEED_LABEL, canAim, setTouchActionButton, movementLabels } from './ui/touch-actions.js';
+import { NEED_LABEL, heldConsumableAction, autoNeedAction, placeActionVerb, canAim, setTouchActionButton, movementLabels } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
@@ -139,6 +142,7 @@ const velarisShowcase = import.meta.env.DEV ? params.get('velaris') : null;
 const fortressShowcase = import.meta.env.DEV ? params.get('fortress') : null;
 // ?arena on the dev server: the combat playground (dev/arena.js). Nothing done there is saved or synced.
 const arenaMode = import.meta.env.DEV && params.has('arena');
+game.arenaMode = arenaMode;
 if (arenaMode) cloud.hold = true; // every automatic cloud write waits on this, and it is never lifted here
 const quickPlay = params.has('play') || params.has('bounty') || !!bossShowcase || !!velarisShowcase || fortressShowcase !== null || arenaMode;
 const bountyDemo = params.has('bounty');
@@ -575,6 +579,7 @@ $('minimap').addEventListener('contextmenu', (e) => e.preventDefault());
 const waypoints = new Waypoints(scene, game, $('waypoints'));
 const toolButton = document.querySelector('.touch-pad .tool');
 const placeButton = document.querySelector('.touch-pad .place');
+const needButton = document.querySelector('.touch-pad .need');
 const useButton = document.querySelector('.touch-pad .use');
 const jumpButton = document.querySelector('.touch-pad .jump');
 const runButton = document.querySelector('.touch-pad .run');
@@ -595,8 +600,14 @@ for (const [button, model] of [['btn-chronicle', 'icon_chronicle'], ['touch-chro
 }
 onPress($('btn-chronicle'), () => {
   if (paused) return;
+  if (!isFeatureUnlocked(game, 'journal')) {
+    game.toast(FEATURE_UNLOCKS.journal.unlockText);
+    return;
+  }
+  hud.seenChronicle = true;
   chronicle.toggle();
   sfx('ui');
+  hud.refresh();
 });
 drawFace(effectiveLook());
 $('portrait').dataset.tip = `${game.character.name}: character sheet (K)`;
@@ -1226,13 +1237,43 @@ const menuTabs = buildMenu(game, {
   },
   onFullscreen: toggleFullscreen,
 });
+const openingCutscene = new OpeningCutscene({
+  playSfx: (name) => sfx(name),
+  onCamera: (yawDelta) => { yawGoal += yawDelta; },
+  onEnd: () => {
+    game.story?.markIntroSeen?.();
+    if (hasWorld) keep();
+    setPaused(false);
+    hud.refresh();
+  },
+});
+
+/**
+ * Enters active gameplay, playing the one-time interactive Opening Scene on brand-new worlds
+ * before handing full control to the player.
+ *
+ * How: Checks `shouldPlayOpening(game, { arenaMode })`. When true, keeps simulation paused while
+ * `openingCutscene.play(game)` runs and unpauses cleanly on finish/skip; otherwise unpauses at once.
+ * Why: Connects every new character to Emberglade's world arrival without interrupting returning saves.
+ * Benefits:
+ * - Single shared entry path for both immediate new-world launch and FrontDoor Continue.
+ *
+ * @returns {void}
+ */
+function beginGameplay() {
+  hasPlayed = true;
+  front.hide();
+  if (shouldPlayOpening(game, { arenaMode })) {
+    setPaused(true);
+    openingCutscene.play(game);
+  } else {
+    setPaused(false);
+  }
+}
+
 const front = new FrontDoor({
   game, hasWorld, creator, beforeLeave,
-  onContinue: () => {
-    hasPlayed = true;
-    front.hide();
-    setPaused(false);
-  },
+  onContinue: () => beginGameplay(),
   onSettings: () => showSettings(true),
 });
 onPress($('btn-pack'), () => {
@@ -1248,10 +1289,10 @@ $('btn-full').addEventListener('mousedown', (e) => {
   e.stopPropagation();
   toggleFullscreen();
 });
-// the hunger and thirst warning doubles as a button
+// the quick Auto Eat / Drink button doubles as a clickable survival trigger
 $('hungry').addEventListener('pointerdown', (e) => {
   e.stopPropagation();
-  if (!paused) tendNeed();
+  if (!paused) tendNeed(e.currentTarget.dataset.need || undefined);
 });
 $('btn-pause').addEventListener('mousedown', (e) => {
   e.stopPropagation();
@@ -1278,14 +1319,13 @@ if (import.meta.env.DEV) {
 }
 // A world just made or just chosen starts playing at once; otherwise the game opens on its front door.
 if (hasWorld && (setup || quickPlay || takeAutoplay())) {
-  hasPlayed = true;
-  front.hide(); // the loading backdrop from index.html
-  setPaused(false);
+  beginGameplay();
   // no playing without an account that has given its invite code: back to the front door if not
   // (the dev arena is a test bench, not play, and skips it)
   if (cloud.enabled && !arenaMode) {
     cloudReady.then(() => {
       if (cloud.account && cloud.invited) return;
+      openingCutscene.stop();
       setPaused(true);
       front.start(cloudReady);
     });
@@ -1446,12 +1486,19 @@ addEventListener('keydown', (e) => {
     sheet.toggle();
     sfx('ui');
   } else if (e.code === K.journal) {
+    if (!isFeatureUnlocked(game, 'journal')) {
+      game.toast(FEATURE_UNLOCKS.journal.unlockText);
+      return;
+    }
+    hud.seenChronicle = true;
     chronicle.toggle();
     sfx('ui');
+    hud.refresh();
   } else if (e.code === K.jobs) {
     toggleJobs(game);
     sfx('ui');
   } else if (skillSlotFor(e.code, { hotbar: e.altKey || panels.open }) >= 0) {
+    if (!isFeatureUnlocked(game, 'skills')) return;
     // a skill's own key, or 1 to 9 with skills on the number keys (unless Alt is held or the pack is open)
     beginAim(skillSlotFor(e.code, { hotbar: e.altKey || panels.open }), null, e.code);
   }
@@ -1777,12 +1824,18 @@ function vehicleUse(near) {
   };
 }
 
-// What the Place button would do right now, for its label on touch screens: Refill or Water with
-// the watering can, otherwise what the right mouse button does with the thing in hand.
+/**
+ * Resolves the contextual Place button label on touch screens, or `null` when the held item has no
+ * non-consumable placement/wear/water action so the button hides cleanly.
+ *
+ * How: Delegates to `placeActionVerb(game, target)` from `ui/touch-actions.js`.
+ * Why: Keeps Place hidden while holding weapons, tools without secondary actions, food, or flasks.
+ * Benefits: Eliminates dead buttons on the touch pad and frees the slot for Auto Eat / Drink.
+ *
+ * @returns {string|null} Place button label or `null`.
+ */
 function placeVerb() {
-  const def = ITEMS[game.held?.id];
-  if (def?.tool === 'can') return target && game.gen.tile(target.x, target.z).water ? 'Refill' : 'Water';
-  return secondaryVerb(def) || 'Place';
+  return placeActionVerb(game, target);
 }
 
 // What the Use button would do right now, for its label on touch screens and the hint.
@@ -1810,6 +1863,7 @@ const pointerPos = { x: 0, y: 0, active: false };
 addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') {
     touchMode = true;
+    hud.touchActive = true;
     pointerPos.active = false;
   } else if (e.pointerType === 'mouse') {
     pointerPos.x = e.clientX;
@@ -1820,6 +1874,7 @@ addEventListener('pointerdown', (e) => {
 addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse') return;
   touchMode = false;
+  hud.touchActive = false;
   pointerPos.x = e.clientX;
   pointerPos.y = e.clientY;
   pointerPos.active = true;
@@ -1912,22 +1967,27 @@ const autoAiming = () => touchMode && !view.active && tapHold <= 0;
 const currentTarget = () => (autoAiming() ? autoTarget() : pickTarget());
 
 // What the Tool button will do right now, for its label on touch screens.
-// On touch the big button eats or drinks only when food or a flask is in hand; it never offers it on its
-// own, so a press meant for a fight is never spent on a meal (the hunger banner is tapped for that).
-// Returns 'eat', 'drink' or null.
+/**
+ * Determines whether the main touch Attack/Tool button should act as `Eat` or `Drink`.
+ *
+ * How: Returns `heldConsumableAction(game)` when in touch mode — returning `'eat'` ONLY while
+ * holding a food item and `'drink'` ONLY while holding a drink bottle/flask.
+ * Why: Prevents the main Attack button from ever turning into auto-eat/drink while holding a
+ * weapon, tool, or empty hand; quick auto-eat/drink lives on its own contextual button (`.need`).
+ * Benefits:
+ * - Main button is 100% predictable: holds weapon → Attack; holds food → Eat; holds flask → Drink.
+ *
+ * @returns {'eat'|'drink'|null} Held consumable action or `null`.
+ */
 function touchNeed() {
-  if (!touchMode || pickFoe()) return null;
-  // what is in the hand decides first: food is for eating, a flask for drinking
-  const held = ITEMS[game.held?.id];
-  if (held?.food) return 'eat';
-  if (held?.flask) return 'drink';
-  return null;
+  if (!touchMode) return null;
+  return heldConsumableAction(game);
 }
 
 function toolVerb() {
-  if (pickFoe()) return 'Attack';
   const need = touchNeed();
   if (need) return NEED_LABEL[need];
+  if (pickFoe()) return 'Attack';
   // a bow or a staff only ever shoots, whatever it is pointed at
   if (rangedOf(game.held) || magicOf(game.held)) return 'Attack';
   if (game.torchUnder(target?.block)) return 'Take torch';
@@ -2694,9 +2754,30 @@ const controllers = installControllers(canvas, {
       return;
     }
     if (action === 'sheet' && !paused) return void sheet.toggle();
-    if (action === 'skillSheet' && !paused) return void openSkillSheet();
-    if (action === 'chronicle' && !paused) return void chronicle.toggle();
-    if (action === 'skills' && !paused) return void showSkillPad(!touchControls.classList.contains('skills-mode'));
+    if (action === 'skillSheet' && !paused) {
+      if (!isFeatureUnlocked(game, 'skills')) {
+        game.toast(FEATURE_UNLOCKS.skills.unlockText);
+        return;
+      }
+      return void openSkillSheet();
+    }
+    if (action === 'chronicle' && !paused) {
+      if (!isFeatureUnlocked(game, 'journal')) {
+        game.toast(FEATURE_UNLOCKS.journal.unlockText);
+        return;
+      }
+      hud.seenChronicle = true;
+      chronicle.toggle();
+      hud.refresh();
+      return;
+    }
+    if (action === 'skills' && !paused) {
+      if (!isFeatureUnlocked(game, 'skills')) {
+        game.toast(FEATURE_UNLOCKS.skills.unlockText);
+        return;
+      }
+      return void showSkillPad(!touchControls.classList.contains('skills-mode'));
+    }
     if (paused || panels.open || bigmap.open || sheet.open || chronicle.open) return;
     if (action === 'strike') {
       const need = touchNeed();
@@ -2704,6 +2785,10 @@ const controllers = installControllers(canvas, {
       // Pressing the Attack button with a staff uses live lock-on / drag-aim instead of a stale ground tap.
       if (magicOf(game.held)) tapHold = 0;
       clicked = true;
+    }
+    else if (action === 'autoNeed') {
+      const need = autoNeedAction(game);
+      if (need) tendNeed(need);
     }
     else if (action === 'secondary') secondaryAction();
     else if (action === 'inventory') panels.show();
@@ -2731,6 +2816,7 @@ $('biome').addEventListener('keydown', (e) => {
 });
 $('bounty-hud')?.addEventListener('click', () => {
   if (paused || panels.open || sheet.open || chronicle.open) return;
+  if (!isFeatureUnlocked(game, 'mercenaries')) return;
   openBounty(game, () => hud.refresh());
 });
 
@@ -3921,8 +4007,8 @@ function step(dt, realDt = dt) {
       : '';
   hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(game.buildLevel) : flightExtra || katanaHint(K), rotate: canTurn() ? keyName(K.rotate) : '' });
   for (const b of layerButtons) if (b.hidden === building) b.hidden = !building;
-  // the Skills button waits for an active on the bar, and the pad swaps back if the last one is taken off
-  const hasSkills = game.progress.bar.some(Boolean);
+  // the Skills button waits for Skills to unlock (Lv 5) AND an active on the bar
+  const hasSkills = isFeatureUnlocked(game, 'skills') && game.progress.bar.some(Boolean);
   if (skillToggle.hidden === hasSkills) skillToggle.hidden = !hasSkills;
   if (!hasSkills && touchControls.classList.contains('skills-mode')) showSkillPad(false);
   if (touchMode) {
@@ -3932,7 +4018,22 @@ function step(dt, realDt = dt) {
     setTouchActionButton(useButton, use.label);
     const showUse = !!use.run && !game.soaring; // in flight its spot goes to Sky Dive
     if (useButton.hidden === showUse) useButton.hidden = !showUse;
-    setTouchActionButton(placeButton, placeVerb());
+    // Place shows ONLY when holding a placeable/wearable/watering item (never for weapons, food, or flasks)
+    const pVerb = placeVerb();
+    const showPlace = !!pVerb && !game.soaring;
+    if (showPlace) setTouchActionButton(placeButton, pVerb);
+    if (placeButton.hidden === showPlace) placeButton.hidden = !showPlace;
+    // Contextual Auto Eat / Drink button shows when hungry/thirsty (or beside fresh water) and not holding food/flask
+    if (needButton) {
+      const aNeed = autoNeedAction(game);
+      const showNeed = !!aNeed && !game.soaring;
+      if (showNeed) {
+        setTouchActionButton(needButton, NEED_LABEL[aNeed]);
+        const nextSlot = showPlace ? 'side' : '';
+        if (needButton.dataset.slot !== nextSlot) needButton.dataset.slot = nextSlot;
+      }
+      if (needButton.hidden === showNeed) needButton.hidden = !showNeed;
+    }
     // Jump, Dive and Run say what they do on foot, in flight, in the water or in a vehicle, and hide when they do nothing
     const move = movementLabels({
       vehicle: riding ? VEHICLES[riding.kind] : null,
@@ -4003,6 +4104,15 @@ if (import.meta.env.DEV) {
   }, camState: () => ({ camYaw: view.active ? fpYaw : camYaw, camPitch: view.active ? fpPitch : camPitch, camDist, y: camera.position.y, firstPerson: view.active }) };
   window.__emberglade.feel = feel; // hit-stop and shake, for checking them from the console
   window.__emberglade.skillFx = skillFx; // the skills' effects, to hold one beat still for a screenshot
+  window.__emberglade.playOpening = () => {
+    setPaused(true);
+    openingCutscene.play(game);
+  };
+  window.__emberglade.setTouchMode = (on) => {
+    touchMode = !!on;
+    hud.touchActive = touchMode;
+    hud.refresh();
+  };
 
   /**
    * DEV-only URL showcase mode (`?boss=<preset>`) that positions the camera over a real boss arena,

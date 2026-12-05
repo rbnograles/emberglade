@@ -1538,15 +1538,26 @@ export class Questlines {
    * Returns the concise HUD tracker row for the currently pinned regular progression path (or any
    * unlocked path with a ready-to-claim reward), excluding `'pardon'` when `pardonHudLine()` is active.
    *
+   * How: Restricts candidates strictly to unlocked non-clue-gated paths (`pool`), verifying
+   * `this.isUnlocked(pinned.id)` before ever returning `pinned`. Returns `null` when no path is
+   * unlocked yet so early-game players never see locked teacher paths like Path of the Forge.
+   * Why: Previously a fallback returned `pinned` (`'forge'`) without checking `isUnlocked`, causing
+   * `PATH OF THE FORGE · 1/6` to appear on the HUD at Level 1 before meeting Mistress Orelda at Lv 20.
+   * Benefits:
+   * - Early HUD stays clean and focused on Hesper's Prologue and guided survival goals.
+   * - Teacher paths appear only once both their level requirement and teacher encounter are earned.
+   *
    * @returns {{ who: string, what: string, state: string, id: string }|null} HUD row data.
    */
   hudLine() {
     const pool = QUESTLINES.filter((q) => !q.clueGated && this.isUnlocked(q.id));
+    if (!pool.length) return null;
     const pinned = QUESTLINE_BY_ID[this.pinned];
+    const pinnedUnlocked = pinned && !pinned.clueGated && this.isUnlocked(pinned.id) ? pinned : null;
     const activeTeacher = pool.find((path) => path.teacher && this.game.trials?.active(path.id));
     const q = activeTeacher
-      ?? (pinned && !pinned.clueGated && this.ready(pinned.id) ? pinned : pool.find((p) => this.ready(p.id)))
-      ?? (pinned && !pinned.clueGated ? pinned : null)
+      ?? (pinnedUnlocked && this.ready(pinnedUnlocked.id) ? pinnedUnlocked : pool.find((p) => this.ready(p.id)))
+      ?? (pinnedUnlocked && this.currentStep(pinnedUnlocked.id) ? pinnedUnlocked : null)
       ?? pool.find((p) => this.currentStep(p.id));
     if (!q) return null;
     const step = this.currentStep(q.id);

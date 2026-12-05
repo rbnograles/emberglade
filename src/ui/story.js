@@ -23,6 +23,7 @@
 
 import { windowed } from './guild.js';
 import { TWELVE_ORDER } from '../game/mythics.js';
+import { isFeatureUnlocked } from '../game/unlocks.js';
 import { createNpcBanner, createQuestPlaque, el } from './npc-dialogue.js';
 
 const TYPE_DELAY_MS = 15;
@@ -263,9 +264,8 @@ export function openHesper(game, hesper, said) {
       body.append(createQuestPlaque(now, sigil));
     }
 
-    // Surface the Sovereign & Hero story questline inside Hesper's dialogue so players can claim
-    // their Hero & King titles directly as part of the main story conversation.
-    const sovStep = game.questlines?.currentStep?.('sovereign');
+    // Surface the Sovereign & Hero story questline inside Hesper's dialogue once unlocked
+    const sovStep = game.questlines?.isUnlocked?.('sovereign') ? game.questlines.currentStep?.('sovereign') : null;
     if (sovStep) {
       const [done, target] = game.questlines.progressOf('sovereign');
       const ready = game.questlines.ready('sovereign');
@@ -286,8 +286,8 @@ export function openHesper(game, hesper, said) {
       body.append(plaque);
     }
 
-    // Surface Hesper's World Chronicles & Mercenary Fortress Campaigns inside Hesper's RPG window
-    if (ws) {
+    // Surface Hesper's World Chronicles & Mercenary Fortress Campaigns once unlocked (after Prologue or Lv 15)
+    if (ws && isFeatureUnlocked(game, 'world_story')) {
       const ms = ws.hesperMilestoneState();
       const nextQ = ws.trackedQuest();
       const totalForts = game.gen?.fortresses?.size ?? 48;
