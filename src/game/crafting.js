@@ -120,6 +120,7 @@ export const RECIPES = [
   { out: 'copper_sword', n: 1, pattern: ['C', 'C', '|'], station: 'workbench' },
   { out: 'wood_wall', n: 4, pattern: ['WWW', 'WWW'], station: 'workbench' },
   { out: 'stone_wall', n: 4, pattern: ['###', '###'], station: 'workbench' },
+  { out: 'stone_slab', n: 2, shapeless: ['stone'], station: null },
   { out: 'timber_wall', n: 4, pattern: ['W|W', 'WFW'], station: 'workbench' },
   { out: 'log_wall', n: 4, pattern: ['WWW', '|||'], station: 'workbench' },
   { out: 'fieldstone_wall', n: 4, shapeless: ['stone', 'stone', 'stone', 'fiber', 'fiber'], station: 'workbench' },

@@ -10,9 +10,8 @@
  * 3. If the thin voxel geometry misses slightly (e.g., between legs or on a tiny fish/hare),
  *    falls back to a slightly padded world-space bounding box test so small moving critters feel
  *    responsive without triggering far away from their silhouette.
- * 4. Checks solid terrain and world-object meshes along the same ray (ignoring water and anything
- *    thinned out by the `peek` see-through circle) so creatures hidden behind hills or walls do not
- *    trigger hover cards through solid rock.
+ * 4. Checks solid terrain and world-object meshes along the same ray, ignoring water so sea life
+ *    can still be picked.
  *
  * Why this exists:
  * `pickTarget()` in `src/main.js` only raycasts terrain/object chunks, and `bodyOnRay()` in
@@ -23,7 +22,7 @@
  * Benefits:
  * - Pixel-accurate hover over animated rigs (walking legs, nodding heads, flying dragons) with
  *   forgiving small-target fallback.
- * - Occlusion-aware while respecting the player's see-through `peek` circle and underwater views.
+ * - Blocks hover cards through solid scenery.
  * - Completely pure query against Three.js objects — testable in isolation with Vitest.
  *
  * @module render/hover-target
@@ -31,7 +30,6 @@
 import * as THREE from 'three';
 import { VEHICLES } from '../game/vehicle-rules.js';
 
-const PEEK_STEP = 0.3;
 const FALLBACK_PAD = 0.1;
 const OCCLUDE_EPSILON = 0.35;
 const OUTLINE_INFLATE = 0.025;
@@ -45,7 +43,6 @@ const WORK_INFLATE = new THREE.Matrix4();
 const WORK_OFFSET = new THREE.Matrix4();
 const WORK_MARKER_INVERSE = new THREE.Matrix4();
 const WORK_HIT = new THREE.Vector3();
-const WORK_VIEW = new THREE.Vector3();
 const EDGE_CACHE = new WeakMap();
 
 /**
@@ -128,10 +125,9 @@ export function collectHoverRoots({ game, animals, enemies, keeperView, fish, ve
  * @param {Object} [params.vehicles] - `Vehicles` renderer.
  * @param {Object} [params.folk] - `VillagerFigures` renderer.
  * @param {Object} [params.chunks] - `Chunks` renderer used for terrain/wall occlusion checks.
- * @param {THREE.Vector2} [params.peekSize] - Render buffer pixel size `{ x, y }` for `peek` checks.
  * @returns {{ kind: string, entity: Object, root: THREE.Object3D, distance: number }|null} Closest visible target or `null`.
  */
-export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks, peekSize }) {
+export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks }) {
   const { roots, byRoot } = collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries });
   if (!roots.length) return null;
 
@@ -176,17 +172,7 @@ export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies
     const occluders = new Set(chunks.nearMeshes(px, pz, false));
     for (const m of chunks.nearMeshes(ex, ez, false)) occluders.add(m);
     if (occluders.size) {
-      const occHits = raycaster.intersectObjects([...occluders], false);
-      const peek = chunks.peek?.value;
-      const hasPeek = peek && peek.z > 0 && peekSize && peekSize.x > 0 && peekSize.y > 0;
-      const insidePeek = hasPeek && Math.hypot((ndc.x + 1) * peekSize.x / 2 - peek.x, (ndc.y + 1) * peekSize.y / 2 - peek.y) < peek.z * 0.45;
-      const isThinned = (h) => {
-        if (!insidePeek) return false;
-        if (h.object.material !== chunks.objectMat && h.object.material !== chunks.terrainMat) return false;
-        if (h.point.y <= (chunks.peekFeet?.value ?? 0) + PEEK_STEP) return false;
-        return -WORK_VIEW.copy(h.point).applyMatrix4(camera.matrixWorldInverse).z < peek.w - 0.7;
-      };
-      const solid = insidePeek ? occHits.find((h) => !isThinned(h)) : occHits[0];
+      const [solid] = raycaster.intersectObjects([...occluders], false);
       if (solid && solid.distance < hitDistance - OCCLUDE_EPSILON) return null;
     }
   }

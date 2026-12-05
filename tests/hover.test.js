@@ -3,7 +3,7 @@
  *
  * Covers pure card formatting (`creatureTip`, `animalTip`, `enemyTip`, `keeperTip`, `fishTip`,
  * `mountTip`), HTML sanitization and badge/trait markup (`renderTipHtml`), and Three.js raycast
- * selection + occlusion + peek-circle pass-through (`pickHoverTarget`, `collectHoverRoots`).
+ * selection and occlusion (`pickHoverTarget`, `collectHoverRoots`).
  */
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
@@ -209,7 +209,7 @@ describe('3D hover target raycasting', () => {
     expect(hit).toMatchObject({ kind: 'animal', entity: deer });
   });
 
-  it('supports padded AABB fallback for small gaps and respects solid occlusion vs peek thinning', () => {
+  it('supports padded AABB fallback for small gaps and blocks hovering through a wall', () => {
     const camera = makeCamera();
     const raycaster = new THREE.Raycaster();
 
@@ -244,13 +244,7 @@ describe('3D hover target raycasting', () => {
     wall.position.set(0, 2.5, 5);
     wall.updateMatrixWorld(true);
 
-    const chunks = {
-      objectMat,
-      terrainMat: new THREE.MeshBasicMaterial(),
-      peek: { value: new THREE.Vector4(0, 0, 0, 0) },
-      peekFeet: { value: 0 },
-      nearMeshes: () => [wall],
-    };
+    const chunks = { nearMeshes: () => [wall] };
 
     const blocked = pickHoverTarget({
       raycaster,
@@ -259,23 +253,8 @@ describe('3D hover target raycasting', () => {
       game,
       animals: { shown: new Map([[3, { group: hareGroup }]]) },
       chunks,
-      peekSize: new THREE.Vector2(800, 600),
     });
     expect(blocked).toBeNull();
-
-    // When the cursor lies inside the see-through peek circle in front of the player, the wall is thinned out.
-    const playerDepth = -new THREE.Vector3(0, 0.9, 0).applyMatrix4(camera.matrixWorldInverse).z;
-    chunks.peek.value.set(400, 300, 200, playerDepth);
-    const seenThrough = pickHoverTarget({
-      raycaster,
-      camera,
-      ndc: new THREE.Vector2(0, 0),
-      game,
-      animals: { shown: new Map([[3, { group: hareGroup }]]) },
-      chunks,
-      peekSize: new THREE.Vector2(800, 600),
-    });
-    expect(seenThrough).toMatchObject({ kind: 'animal', entity: hare, root: hareGroup });
   });
 
   it('traces the exact visible mesh parts of the hovered creature with pooled white edge outlines', () => {

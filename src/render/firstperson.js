@@ -6,9 +6,12 @@ import { BowString, bowGrip, cutBowString } from './bowstring.js';
 import { staffAuraSpec, isGrimoire, grimoireElement, setOrbSolid } from './characters.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
+import { cameraPivot } from '../world/caveview.js';
 
 export const FIRST_PERSON_FOV = 72;
 export const FIRST_PERSON_EYE = 1.42;
+const FIRST_PERSON_NEAR = 0.04;
+const NEAR_HALF_HEIGHT = FIRST_PERSON_NEAR * Math.tan(FIRST_PERSON_FOV * Math.PI / 360);
 const MAX_PITCH = 1.48;
 const CENTER_AIM = new THREE.Vector2(0, 0);
 const DIRECTION = new THREE.Vector3();
@@ -89,27 +92,34 @@ export function firstPersonSwingKind({
 /**
  * Positions and orients the shared scene camera at the player's first-person eye level.
  *
- * How: Places the camera at `(player.x, player.y + FIRST_PERSON_EYE, player.z)`, clamps pitch to
- * avoid gimbal inversion, aims along the yaw/pitch unit vector via reusable scratch vectors, and
- * enforces `FIRST_PERSON_FOV`.
- * Why: Keeps camera placement zero-allocation per frame while cleanly overriding third-person orbit math.
- * Benefits: Produces crisp, responsive head look without garbage-collection jitter or camera flips.
+ * How: Starts at eye height, leaves room for the near plane beside rock, and aims along the clamped
+ * yaw and pitch.
+ * Why: The third-person near plane can cut through a wall when the player looks at it up close.
+ * Benefits: Keeps walls visible at arm's length and the eye position steady during a turn.
  *
  * @param {THREE.PerspectiveCamera} camera - The active Three.js scene camera.
  * @param {{ x: number, y: number, z: number }} player - Player world coordinates.
  * @param {number} yaw - Horizontal look angle in radians.
  * @param {number} pitch - Vertical look angle in radians.
+ * @param {object} [terrain] - World generator used to query rock around the player.
  * @returns {void}
  */
-export function placeFirstPersonCamera(camera, player, yaw, pitch) {
+export function placeFirstPersonCamera(camera, player, yaw, pitch, terrain) {
   const clamped = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch));
   const flat = Math.cos(clamped);
   camera.position.set(player.x, player.y + FIRST_PERSON_EYE, player.z);
+  if (terrain) {
+    // Clearance covers the corner of the near plane at any look angle.
+    const clear = Math.hypot(FIRST_PERSON_NEAR, NEAR_HALF_HEIGHT, NEAR_HALF_HEIGHT * camera.aspect);
+    const eye = cameraPivot(terrain, camera.position, clear);
+    camera.position.set(eye.x, eye.y, eye.z);
+  }
   DIRECTION.set(-Math.sin(yaw) * flat, -Math.sin(clamped), -Math.cos(yaw) * flat);
   LOOK_AT.copy(camera.position).add(DIRECTION);
   camera.lookAt(LOOK_AT);
-  if (camera.fov !== FIRST_PERSON_FOV) {
+  if (camera.fov !== FIRST_PERSON_FOV || camera.near !== FIRST_PERSON_NEAR) {
     camera.fov = FIRST_PERSON_FOV;
+    camera.near = FIRST_PERSON_NEAR;
     camera.updateProjectionMatrix();
   }
 }

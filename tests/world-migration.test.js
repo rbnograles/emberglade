@@ -56,7 +56,7 @@ describe('moving an old save to the new world', () => {
     expect(sticks).toBeGreaterThanOrEqual(7);
     expect(g.relocated).toBe(false);
     const saved = g.serialize();
-    expect(saved.gen).toBe(8);
+    expect(saved.gen).toBe(9);
     expect(saved.migrated).toBeUndefined();
     expect(needsNewWorld(saved)).toBe(false);
   }, 120000);

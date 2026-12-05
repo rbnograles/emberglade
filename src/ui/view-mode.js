@@ -114,7 +114,7 @@ export function createViewMode({ canvas, button, crosshair, documentRef = docume
   };
 
   const requestPointerLock = () => {
-    if (!active || blocked || !canvas.requestPointerLock || !canLock()) return;
+    if (!active || blocked || documentRef.pointerLockElement === canvas || !canvas.requestPointerLock || !canLock()) return;
     try {
       Promise.resolve(canvas.requestPointerLock()).catch(() => {});
     } catch { /* pointer lock is optional and may be denied by the browser */ }

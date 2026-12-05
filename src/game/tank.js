@@ -2,7 +2,7 @@
 // it, and its cannon. These are the numbers and the pure rules; the Game does the work (see
 // Game.bulldoze, Game.fireCannon and Game.blast).
 import { OBJECTS } from '../world/objects.js';
-import { BLOCK } from '../world/columns.js';
+import { CUBE } from '../world/columns.js';
 
 export const CANNON = {
   speed: 30, // tiles a second a shell leaves the muzzle at
@@ -40,7 +40,7 @@ export const crushable = (obj) => !!obj && !obj.placed && !!OBJECTS[obj.t]?.regr
 // from its middle. climb: the step it drives up; slope: how much more the ground may rise for
 // every tile further out. On the block grid, never above what the tank can drive over.
 export function bladeHeight(y, d, climb, slope) {
-  return Math.floor((y + climb + (d > NEAR ? slope * d : 0)) / BLOCK + 1e-9) * BLOCK;
+  return Math.floor((y + climb + (d > NEAR ? slope * d : 0)) / CUBE + 1e-9) * CUBE;
 }
 
 // How far up and down from where a shell burst its crater reaches, d tiles out: the crater is

@@ -12,7 +12,7 @@ import { beginningCityCovers } from './beginning-city.js';
 import { Roads } from './roads.js';
 import { WORLD_TYPES, worldType } from './worldtypes.js';
 import { Landforms } from './landforms.js';
-import { surfaces, ceilingAbove } from './columns.js';
+import { CUBE, cubeLevel, surfaces, ceilingAbove } from './columns.js';
 import { seatLevel } from './worldstate.js';
 import { isTreasure, chestTier, CHEST_TIERS } from './chests.js';
 import { buildRegionMap, cellX, cellZ, RCELL, RGRID_X, RGRID_Z, WORLD_HALF_X, WORLD_HALF_Z } from './region-map.js';
@@ -396,11 +396,13 @@ export class Worldgen {
         const blend = basin.dist <= flatR ? 1 : Math.max(0, 1 - (basin.dist - flatR) / (rimR - flatR));
         if (blend > 0) {
           const targetBed = t.bed + (basin.floorBed - t.bed) * blend;
-          // Quantise to 0.5-tile ocean steps and stay safely above BEDROCK (-30).
-          t.bed = Math.max(-28, Math.min(t.bed, Math.floor(targetBed * 2) * 0.5));
+          t.bed = Math.max(-28, Math.min(t.bed, Math.floor(targetBed)));
         }
       }
     }
+    if (t.water) t.bed = Math.min(Math.floor(t.h), cubeLevel(t.bed));
+    else t.h = cubeLevel(t.h);
+    if (t.slabs) t.slabs = t.slabs.map(([lo, hi]) => [cubeLevel(lo), Math.max(cubeLevel(lo) + CUBE, cubeLevel(hi))]);
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;
@@ -1106,6 +1108,9 @@ export class Worldgen {
         ({ slabs, land, path, cave } = form);
       }
     }
+    if (water) bed = Math.min(Math.floor(h), cubeLevel(bed));
+    else h = cubeLevel(h);
+    if (slabs) slabs = slabs.map(([lo, hi]) => [cubeLevel(lo), Math.max(cubeLevel(lo) + CUBE, cubeLevel(hi))]);
     return { h, bed, water, salt, biome, shore, lava, ice, boiling, frost, heat, slabs, land, path, cave, obj: undefined };
   }
   // Natural object on a tile, or null. The returned object is shared: do not mutate it.

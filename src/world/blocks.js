@@ -1,5 +1,5 @@
 import { hash2 } from '../core/noise.js';
-import { BLOCK, BEDROCK } from './columns.js';
+import { BLOCK, CUBE, BEDROCK, solids } from './columns.js';
 
 // What the ground is made of. item: what one mined block gives. hits: blows with bare hands.
 // tool: the tool that makes short work of it. minDepth: an ore is first met this far down.
@@ -8,6 +8,7 @@ export const MATERIALS = {
   turf: { name: 'Turf', item: 'dirt', hits: 2, tool: 'shovel' },
   earth: { name: 'Earth', item: 'dirt', hits: 2, tool: 'shovel' },
   stone: { name: 'Stone', item: 'stone', hits: 6, tool: 'pickaxe' },
+  stone_slab: { name: 'Stone slab', item: 'stone_slab', hits: 3, tool: 'pickaxe' },
   coal: { name: 'Coal', item: 'coal', hits: 6, tool: 'pickaxe', minDepth: 2, color: 0x2b2b33 },
   copper: { name: 'Copper ore', item: 'copper_ore', hits: 7, tool: 'pickaxe', minDepth: 4, color: 0xd9824a },
   iron: { name: 'Iron ore', item: 'iron_ore', hits: 8, tool: 'pickaxe', minDepth: 8, color: 0x8a3f2c },
@@ -21,7 +22,28 @@ export const MATERIALS = {
   bedrock: { name: 'Bedrock', item: null, hits: Infinity, tool: null },
 };
 // the items that can be laid as blocks, and what they become
-export const PLACEABLE = { dirt: 'earth', stone: 'stone' };
+export const PLACEABLE = { dirt: 'earth', stone: 'stone', stone_slab: 'stone_slab' };
+export const blockHeight = (item) => item === 'stone_slab' ? BLOCK : CUBE;
+
+/**
+ * How: Resolves a sampled height to its cube or crafted slab within a solid column.
+ * Why: Mining and face colours need the same boundaries.
+ * Benefits: Keeps partial pieces from legacy edits attached to their original heights.
+ * @param {object} tile Terrain column with optional placed material and gaps.
+ * @param {number} y Height sampled inside the face.
+ * @returns {number[]} Lower and upper bounds of the piece.
+ */
+export function terrainPiece(tile, y) {
+  const placed = tile.put?.find(([lo, hi]) => lo <= y && y < hi);
+  const size = blockHeight(placed?.[2]);
+  const start = placed?.[0] ?? 0;
+  const base = start + Math.floor((y - start) / size) * size;
+  const solid = solids(tile).find(([lo, hi]) => lo <= y && y < hi);
+  const previousPlaced = tile.put?.findLast(([, hi]) => hi <= y);
+  const nextPlaced = tile.put?.find(([lo]) => lo > y);
+  return [Math.max(base, solid?.[0] ?? base, placed?.[0] ?? previousPlaced?.[1] ?? base),
+    Math.min(base + size, solid?.[1] ?? Infinity, placed?.[1] ?? nextPlaced?.[0] ?? Infinity)];
+}
 // how the ore found in a block is shared out, rarest first; an ore not yet deep enough is passed over
 const ORE_SHARE = [['starmetal', 0.02], ['diamond', 0.04], ['gold', 0.06], ['crystal', 0.08], ['silver', 0.12], ['iron', 0.2], ['copper', 0.22], ['coal', 0.26]];
 

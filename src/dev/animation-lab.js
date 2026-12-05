@@ -11,6 +11,7 @@ import { SlamBurst } from './lab-fx.js';
 import { BladeTrail, findTip } from './lab-trail.js';
 import { isAxe, placeAxe } from './lab-axe.js';
 import { Feel, popScale } from '../render/feel.js';
+import { CAST, FogPuffs, MagicBolts, TipGlow, castPhase, isCaster, poseStaffFP, poseStaffHero } from './lab-staff.js';
 import './animation-lab.css';
 
 // Animation spike: never imports main, Game, cloud or save. It reads and writes only the sword
@@ -63,7 +64,7 @@ const stage = document.querySelector('.stage');
 const status = document.querySelector('.status');
 const tuning = { ...MOTION_DEFAULTS, ...(settings.swordMotion?.off ? {} : settings.swordMotion ?? {}) }; // start from what the game uses
 let motion = createLabMotion(tuning);
-const state = { weapon: 'iron_sword', third: true, fluid: true, paused: false, loop: false, inspect: false, trail: true, impact: true, queued: false, rest: 0, speed: 0, yaw: 0, orbit: 2.88, pitch: 0, clock: 0, height: 0, verticalSpeed: 0, attacks: 0, stroke: 1, combo: -1 };
+const state = { weapon: 'iron_sword', third: true, fluid: true, paused: false, loop: false, inspect: false, trail: true, impact: true, queued: false, rest: 0, speed: 0, yaw: 0, orbit: 2.88, pitch: 0, clock: 0, height: 0, verticalSpeed: 0, attacks: 0, stroke: 1, combo: -1, damage: 0 };
 const position = new THREE.Vector3(0, 0, 5);
 const keys = new Set();
 let lookX = 0, lookY = 0, drag = null, loopClock = 0, inspectBlend = 0;
@@ -95,11 +96,13 @@ scene.add(sun);
  * @param {number} color Surface color.
  * @returns {THREE.Mesh} Created prop.
  */
+const solids = []; // props a magic bolt stops on (the ground slabs are left out: the bolt tests y 0)
 function box(size, at, color) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
   mesh.position.set(...at);
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
+  if (at[1] > 0) solids.push({ box: new THREE.Box3().setFromObject(mesh), target: false });
   return mesh;
 }
 box([90, 0.2, 90], [0, -0.11, 0], 0x899c79);
@@ -152,6 +155,14 @@ for (const [size, at, color] of [[[0.18, 1.6, 0.18], [0, 0.8, 0], 0x685740], [[0
 dummy.position.set(0, 0, 3.4);
 scene.add(dummy);
 let dummyHit = Infinity;
+const dummyBox = new THREE.Box3().setFromObject(dummy);
+
+// The staff: fog and glow at its tip, and the bolts it casts.
+const fog = new FogPuffs(scene);
+const tipGlow = new TipGlow(scene);
+const bolts = new MagicBolts(scene, fog);
+const tipAt = new THREE.Vector3(), aim = new THREE.Vector3();
+let castReady = false; // the cast passed its release this step: fire once the pose is placed
 
 // Crossfade from the pose on screen when a cut is cancelled into the next, so it never snaps.
 const BLEND_TIME = 0.08;
@@ -171,17 +182,19 @@ function applyBlend(dt) {
   }
 }
 
+/** True when the weapon in hand is a staff that casts: no swing, no cut, no melee hit. */
+const casting = () => !!state.weapon && isCaster(itemDef(state.weapon), hero);
 /** Seconds one stroke takes in the presentation now shown. */
 const isBow = () => !!itemDef(state.weapon)?.ranged;
-/** True when the lab's fluid sword placement drives the weapon (not for a bow, which uses the game's). */
-const swordFluid = () => state.fluid && !!state.weapon && !isBow();
+/** True when the lab's fluid sword placement drives the weapon (not for a bow, which uses the game's, nor a casting staff). */
+const swordFluid = () => state.fluid && !!state.weapon && !isBow() && !casting();
 const chainsCuts = () => state.third && swordFluid();
 /** Seconds a bow takes to draw fully, as in the game. */
 const drawTime = () => itemDef(state.weapon)?.ranged?.draw ?? 0.8;
 const BOW_HOLD = 0.7; // seconds held at full draw before the lab lets the arrow go
 /** Timing of the stroke under way: its hit, cancel point, length and whether it is the leap. */
 const stroke = () => strokeInfo(stanceFor(hero, tuning), state.combo);
-const strokeTime = () => (!state.third ? 0.64 : chainsCuts() ? tuning.attackTime * stroke().time : 0.25);
+const strokeTime = () => (casting() ? CAST.time : !state.third ? 0.64 : chainsCuts() ? tuning.attackTime * stroke().time : 0.25);
 
 /** Distance on the ground from the hero to the dummy's post. */
 const dummyGap = () => Math.hypot(dummy.position.x - position.x, dummy.position.z - position.z);
@@ -229,6 +242,11 @@ function equip() {
   delete hero.held.userData.labBase; // placement offsets start again from the new weapon's grip
   // each sword shows the attack pattern it has in the game
   if (state.weapon && (hero.heldStyle === 'sword' || hero.heldStyle === 'greatsword')) setStance(weaponStance(itemDef(state.weapon), hero.heldStyle));
+  const verb = casting() ? 'cast' : 'swing';
+  document.querySelector('.hint').textContent = `Click or F to ${verb} · Drag to look · WASD move · Shift run · Space jump`;
+  canvas.setAttribute('aria-label', `Animation playground. WASD to move, drag to look, Space to jump, F to ${verb}.`);
+  $('swing').textContent = casting() ? 'Cast / F' : 'Swing / F';
+  $('loop').textContent = casting() ? 'Loop casts' : 'Loop swings';
 }
 
 /**
@@ -242,6 +260,19 @@ function attack() {
   if (isBow()) {
     // a bow draws, holds, then looses; a press while it is drawn waits for the next draw
     if (!state.bow) state.bow = { t: 0 };
+    return;
+  }
+  if (casting()) {
+    // A staff casts: a press during the cast is kept for its recovery.
+    if (state.stroke < CAST.cancel) {
+      if (state.stroke > 0.15) state.queued = true;
+      return;
+    }
+    if (state.stroke < 1) snapshotPose();
+    state.queued = false;
+    state.rest = 0;
+    state.stroke = 0;
+    state.attacks++;
     return;
   }
   if (state.third && state.fluid && state.weapon) {
@@ -416,8 +447,45 @@ new ResizeObserver(resize).observe(stage);
 equip();
 resize();
 document.querySelector('.crosshair').hidden = true;
-window.__motionLab = { state, tuning, fp, hero, position, trail, feel, dummy, attack, slam, setStance };
+window.__motionLab = { state, tuning, fp, hero, position, trail, feel, dummy, attack, slam, setStance, fog, bolts, tipGlow };
 let previous = performance.now();
+
+/**
+ * The staff tip's fog and glow, and the bolt the cast releases. Runs after the pose is placed and
+ * the world matrices are up to date, so the tip is where the staff is drawn this frame.
+ */
+function updateStaff(dt, held) {
+  const staff = casting();
+  const aura = state.third ? hero.staffAuraGroup : fp.staffAuraGroup;
+  if (staff) {
+    if (aura?.visible) aura.getWorldPosition(tipAt);
+    else held.localToWorld(tipAt.copy(tipOf(held)));
+  }
+  const scale = state.third ? 1 : 0.3; // the first-person staff is small and close to the eye
+  const { charge } = castPhase(state.stroke);
+  fog.setView(camera, renderer);
+  if (staff && dt > 0) fog.emitTip(dt, tipAt, 12 + 34 * charge, scale);
+  if (staff && castReady) {
+    const magic = itemDef(state.weapon).magic;
+    if (state.third) aim.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+    else camera.getWorldDirection(aim);
+    fog.burst(tipAt, 14, scale, { speed: 0.6, life: 0.8, size: 0.14, alpha: 0.24 });
+    tipGlow.flash = 1;
+    bolts.fire(tipAt, aim, {
+      range: magic.range, targets: [{ box: dummyBox, target: true }, ...solids],
+      onHit: (_, target) => {
+        if (!target) return;
+        dummyHit = 0;
+        state.damage += magic.damage;
+        if (state.impact) feel.feedback('medium');
+      },
+    });
+  }
+  castReady = false;
+  tipGlow.update(dt, tipAt, charge, scale, staff);
+  bolts.update(dt);
+  fog.update(dt);
+}
 
 /**
  * How: Advances a bounded local preview, layers spring offsets after the existing clips,
@@ -462,7 +530,7 @@ function frame(now) {
     loopClock += dt;
     if (state.loop) {
       // Chain the three cuts, then breathe before the next combo.
-      const wait = isBow() ? drawTime() + BOW_HOLD + 0.9 : chaining ? (state.combo === 2 ? strokeTime() + 0.35 : strokeTime() * info.cancel) : 0.85;
+      const wait = isBow() ? drawTime() + BOW_HOLD + 0.9 : casting() ? CAST.time + 0.3 : chaining ? (state.combo === 2 ? strokeTime() + 0.35 : strokeTime() * info.cancel) : 0.85;
       if (loopClock >= wait) { attack(); loopClock = 0; }
     }
     const before = state.stroke;
@@ -478,7 +546,8 @@ function frame(now) {
     }
     const hitAt = chaining ? info.hit : 0.45;
     const leaping = chaining && info.leap;
-    if (state.weapon && before < hitAt && state.stroke >= hitAt) {
+    if (casting() && before < CAST.release && state.stroke >= CAST.release) castReady = true;
+    if (state.weapon && !casting() && before < hitAt && state.stroke >= hitAt) {
       if (leaping) {
         // The slam lands on the ground whatever it hits: shockwave, flying earth and a heavy blow.
         slam.trigger(new THREE.Vector3(position.x + ahead.x * 0.85, 0, position.z + ahead.z * 0.85));
@@ -492,7 +561,7 @@ function frame(now) {
         }
       }
     }
-    if (state.queued && state.stroke >= info.cancel) attack();
+    if (state.queued && state.stroke >= (casting() ? CAST.cancel : info.cancel)) attack();
     inspectBlend += ((state.inspect ? 1 : 0) - inspectBlend) * (1 - Math.exp(-10 * dt));
   }
   dummyHit += dt;
@@ -521,7 +590,11 @@ function frame(now) {
   hero.frame.position.set(0, 0, 0);
   hero.update(dt, state.speed > 0.02, state.speed, false, state.clock);
   // Current game: the weapon sits where the game puts it, without the lab's placement.
-  if (!swordFluid() && hero.held.userData.labBase) releaseSwordPose(hero);
+  if (casting()) {
+    // The staff keeps the game's own idle and walk; the cast pose is laid over it.
+    releaseSwordPose(hero);
+    poseStaffHero(hero, state.stroke);
+  } else if (!swordFluid() && hero.held.userData.labBase) releaseSwordPose(hero);
   if (swordFluid()) applyLabPose(hero, state.stroke, itemDef(state.weapon)?.tool ? 2 : state.combo, state.clock, state.speed, tuning);
   applyBlend(dt);
   if (state.fluid && !isBow()) {
@@ -536,6 +609,7 @@ function frame(now) {
     if (isAxe(itemDef(state.weapon))) {
       placeAxe(fp, state.stroke, tuning.tilt); // replaces the shared tool pose, cant included
     } else if (state.weapon) {
+      if (casting()) poseStaffFP(fp, state.stroke);
       // Match the forearm's fist at +0.34 to the normalized weapon grip origin.
       fp.hand.visible = true;
       fp.hand.quaternion.copy(fp.mesh.quaternion).multiply(wrist);
@@ -543,6 +617,7 @@ function frame(now) {
       fp.hand.position.copy(fp.mesh.position).sub(handOffset);
     }
   } else {
+    if (casting()) poseStaffFP(fp, state.stroke);
     fp.hand.visible = !state.weapon;
   }
   hero.group.visible = state.third;
@@ -560,9 +635,10 @@ function frame(now) {
   trail.mesh.visible = state.trail;
   trail.minTurn = state.third ? 28 : 14; // the first-person strike peaks near 25 rad/s, its recovery near 11
   // No ribbon while a chained cut crossfades in: that blend is fast, but it is not a cut.
-  trail.update(dt, state.trail && !!state.weapon && state.stroke < 1 && blend.age >= BLEND_TIME, held, state.weapon ? tipOf(held) : null);
-  const action = state.paused ? 'PAUSED' : state.stroke < 1 ? 'SWING' : state.height > 0 ? 'AIRBORNE' : state.speed > 0.1 ? state.speed > 4 ? 'RUN' : 'WALK' : state.inspect && state.fluid ? 'INSPECT' : 'IDLE';
-  status.textContent = `${state.third ? state.fluid ? 'FLUID BODY' : 'CURRENT BODY' : state.fluid ? 'FLUID GRIP' : 'CURRENT GAME'} / ${action} / ${tuning.timeScale}×`;
+  trail.update(dt, state.trail && !!state.weapon && !casting() && state.stroke < 1 && blend.age >= BLEND_TIME, held, state.weapon ? tipOf(held) : null);
+  updateStaff(dt, held);
+  const action = state.paused ? 'PAUSED' : state.stroke < 1 ? casting() ? 'CAST' : 'SWING' : state.height > 0 ? 'AIRBORNE' : state.speed > 0.1 ? state.speed > 4 ? 'RUN' : 'WALK' : state.inspect && state.fluid ? 'INSPECT' : 'IDLE';
+  status.textContent = `${state.third ? state.fluid ? 'FLUID BODY' : 'CURRENT BODY' : state.fluid ? 'FLUID GRIP' : 'CURRENT GAME'} / ${action} / ${tuning.timeScale}×${casting() ? ` / DAMAGE ${state.damage}` : ''}`;
   const shaken = feel.shake(camera);
   renderer.render(scene, camera);
   if (shaken) feel.unshake(camera);
