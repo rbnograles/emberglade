@@ -5,6 +5,7 @@ import { DRAGON_RIGS } from './dragon-rigs.js';
 import { titanRig } from './titan-rig.js';
 import { DENIZEN_RIGS } from './denizen-rigs.js';
 import { REGIONAL_RIGS } from './regional-rigs.js';
+import { DENIZENS, MYTHICS, REGIONALS, WANDERERS } from '../game/mythics.js';
 
 // Hostile creatures, built as rigs like the animals: a body plus legs, arms, head, jaw and tail that
 // the view moves on their own pivots. All face +x and are symmetric about z = 0.
@@ -206,9 +207,19 @@ const RIGS = {
   ...DENIZEN_RIGS, // the denizens of the countries, levels 50 to 500
   ...WANDERER_RIGS, // and one to each tier, at home nowhere
   ...REGIONAL_RIGS, // and the regional creatures, eight to each tier from Common to Secret
-  ...DRAGON_RIGS, // and the five dragons, the Fire dragon's old sculpture replaced
-  unmade: titanRig(), // the true Titan on its throne (titan-rig.js): jointed to sit, rise and fight
+  // The already-polished dragon family and finale Titan are the reference for the other creatures.
+  ...Object.fromEntries(Object.entries(DRAGON_RIGS).map(([id, rig]) => [id, { ...rig, keepSurface: true }])),
+  unmade: { ...titanRig(), keepSurface: true },
 };
 
-export const ENEMY_RIGS = buildRigs(RIGS);
-export const addCreatureModels = (m) => addWholeModels(m, RIGS);
+const SPECS = { ...MYTHICS, ...DENIZENS, ...WANDERERS, ...REGIONALS };
+export const ENEMY_RIGS = buildRigs(RIGS, SPECS);
+
+/**
+ * How: Bake the hostile sculptures with the same finishes used by their animated rigs.
+ * Why: Still models should retain their in-game markings.
+ * Benefits: A creature's appearance stays consistent across display paths.
+ * @param {Map} m Model registry.
+ * @returns {void}
+ */
+export const addCreatureModels = (m) => addWholeModels(m, RIGS, SPECS);

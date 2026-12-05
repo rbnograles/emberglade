@@ -1,6 +1,14 @@
 import { Vox } from './voxel.js';
+import { creatureSurface } from './creature-surface.js';
 
-// All sculptures face +z. The same sculpture is scaled down for the workbench carving.
+/**
+ * How: Sculpt the Keeper facing +z and refine the live model with its own accent palette.
+ * Why: The live model is seen up close, while its workbench carving uses the original bevel-free shape.
+ * Benefits: Keeper models pick up fine surface detail while retaining their silhouettes.
+ * @param {{shape: string, color: number, accent: number}} spec Keeper design.
+ * @param {boolean} [carving] Build the miniature workbench carving.
+ * @returns {Object} Mesh buffers.
+ */
 export function keeperModel(spec, carving = false) {
   const v = new Vox(), c = spec.color, a = spec.accent, dark = 0x352e3c, ivory = 0xffe9c2;
   const box = (...p) => v.box(...p);
@@ -61,5 +69,6 @@ export function keeperModel(spec, carving = false) {
       feet(4, 3, 3); ball(0, 5, -1, 5.8, 4.5, 5.5, c); ball(0, 4, 5, 2.8, 2.5, 3, c); eyes(2, 5, 6);
       for (const [x,z,h] of [[0,0,12],[-3,-2,10],[3,-2,11],[0,-4,9]]) { box(x, 7, z, x+1, h, z+1, c); box(x, h, z, x+1, h+1, z+1, a); } break;
   }
-  return v.build(carving ? 0.068 : 0.19);
+  if (carving) return v.build(0.068);
+  return v.refine().build(0.095, { surface: creatureSurface({ tier: 'legendary', tint: a }) });
 }

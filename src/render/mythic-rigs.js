@@ -26,13 +26,31 @@ export const bellied = (c, seed, under, y) => {
 export const sbox = (v, side, x0, y0, z0, x1, y1, z1, c) => (side ? v.box(x0, y0, -1 - z1, x1, y1, -1 - z0, c) : v.box(x0, y0, z0, x1, y1, z1, c));
 const glowOf = (c) => shade(c, 0.22);
 
-// A wing as an 'arm' part: a slab that rises and narrows as it goes out from the shoulder.
-export function wing(side, y, z0, span, c, edge) {
+/**
+ * How: Step the wing outward from the shoulder, with overlapping flight feathers on feathered rigs.
+ * Why: A bird's spread wings should read clearly during a dive or takeoff.
+ * Benefits: Feathers are part of the wing mesh and follow its existing pivot.
+ * @param {number} side Which wing to mirror.
+ * @param {number} y Shoulder height.
+ * @param {number} z0 Shoulder offset.
+ * @param {number} span Wing span in voxels.
+ * @param {number} c Wing color.
+ * @param {number} edge Trailing edge color.
+ * @param {boolean} [feathered] Sculpt overlapping flight feathers.
+ * @returns {Object} Wing part.
+ */
+export function wing(side, y, z0, span, c, edge, feathered = false) {
   const v = new Vox();
   for (let i = 0; i < span; i++) {
     const up = y + (i >> 1), back = -3 - (i < span - 2 ? 1 : 0) + (i >> 2), front = 1 - (i >> 1);
     sbox(v, side, back, up, z0 + i, Math.max(back, front), up, z0 + i, c);
     sbox(v, side, back, up, z0 + i, back, up, z0 + i, edge); // the trailing feathers
+    if (feathered && i > 1) {
+      const length = i === span - 1 ? 1 : i % 2 === 0 ? 3 : 2;
+      sbox(v, side, back - length, up, z0 + i, back - 1, up, z0 + i, shade(c, 0.8));
+      sbox(v, side, back - length, up, z0 + i, back - length, up, z0 + i, edge);
+      sbox(v, side, back + 1, up + 1, z0 + i, back + 1, up + 1, z0 + i, shade(c, 1.14));
+    }
   }
   return limb('arm', side ? -1 : 1, [0, y, side ? -z0 : z0], v);
 }
@@ -110,7 +128,7 @@ export function beast(o) {
       parts.push(limb('leg', (i + side) % 2 ? 1 : -1, [x + 0.5, leg + 0.5, side ? -fz : fz], v));
     }
   });
-  if (o.wings) for (const side of [0, 1]) parts.push(wing(side, top - 1, fz + 1, o.span ?? 6, o.wings, o.wingEdge ?? shade(o.wings, 0.7)));
+  if (o.wings) for (const side of [0, 1]) parts.push(wing(side, top - 1, fz + 1, o.span ?? 6, o.wings, o.wingEdge ?? shade(o.wings, 0.7), o.feathered));
 
   // tail
   const tx = -fx, ty = mid, tc = o.tailC ?? c, tail = new Vox(), kind = o.tail ?? 'short';
@@ -204,7 +222,7 @@ export function bird(o) {
     const z = side ? -2 : 1;
     const v = new Vox().box(0, 1, z, 0, leg, z, o.legC ?? beak).box(-1, 0, z, 2, 0, z, o.legC ?? beak).set(3, 0, z, dark); // a taloned foot
     parts.push(limb('leg', side ? -1 : 1, [0.5, leg + 0.5, z + 0.5], v));
-    parts.push(wing(side, top - 1, fz + 1, o.span ?? 7, o.wing ?? dark, o.wingEdge ?? shade(o.wing ?? dark, 0.7)));
+    parts.push(wing(side, top - 1, fz + 1, o.span ?? 7, o.wing ?? dark, o.wingEdge ?? shade(o.wing ?? dark, 0.7), o.feathered));
   }
   const tc = o.tailC ?? dark, tail = new Vox();
   for (const [z0, z1] of [[-3, -3], [-1, 0], [2, 2]]) tail.box(-fx - 3 - (z0 === z1 ? 0 : 2), mid + 1, z0, -fx - 1, mid + 1 + (z0 === z1 ? 0 : 1), z1, tc); // a fan of three feathers
@@ -271,13 +289,21 @@ function megalodon() {
   return { size: 0.2, gait: 'swim', glow: 0x0c1c28, body, parts: [part('head', [6, 4, 0], head), part('jaw', [6, 2.5, 0], jaw), part('tail', [-6.5, 3.5, 0], tail)] };
 }
 
-// kraken: a tall red mantle with lamp eyes, on eight arms that curl and reach
+/**
+ * How: Sculpt a ringed mantle and eight individually posed arms with contrasting sucker pads.
+ * Why: The mantle and arms need recognizable details from above the water and during a strike.
+ * Benefits: Eye spots and rows of pale pads give the Kraken detail in motion.
+ * @returns {Object} Kraken voxel rig.
+ */
 function kraken() {
   const red = 0xb04a5a, skin = bellied(red, 112, 0xf0c8c0, 2), pale = 0xf0c8c0;
   const body = new Vox().blob(-1, 7, 0, 3.6, 5.2, 3.4, skin, 0.12, 112);
   for (const [x, y, z] of [[-2, 10, 2], [-3, 8, -3], [0, 11, -2], [-2, 6, 3]]) body.set(x, y, z, 0xd8707e); // mottling
   pair(body, 3, 5, 1, 3, 7, 2, 0xffe27a); // great lamp eyes
   pair(body, 3, 5, 1, 3, 6, 1, EYE);
+  for (const [x, y, z] of [[-3, 8, 2], [-2, 10, 2], [-1, 11, 1], [0, 10, 2], [1, 8, 2]]) {
+    pair(body, x, y, z, x, y, z, 0xff9d8f);
+  }
   const parts = [];
   for (const side of [0, 1]) {
     const sign = side ? -1 : 1;
@@ -286,13 +312,18 @@ function kraken() {
       const v = sbox(new Vox(), side, 2, 1, z, 6, 2, z, tones(red, 113 + i));
       sbox(v, side, 7, 1 + lift - 1, z, 9, 1 + lift, z, red);
       sbox(v, side, 10, lift + 1, z, 11, lift + 3, z, red);
-      sbox(v, side, 3, 0, z, 9, 0, z, pale); // suckers underneath
+      for (const [x, y] of [[3, 0], [5, 0], [7, lift - 1], [9, lift - 1], [10, lift]]) {
+        sbox(v, side, x, y, z, x, y, z, pale);
+      }
       parts.push(limb(kind, i ? -sign : sign, [2, 1.5, side ? -z - 0.5 : z + 0.5], v));
     });
     [[-3, 4], [0, 5]].forEach(([x, z], i) => {
       const v = sbox(new Vox(), side, x, 1, z, x + 1, 2, z + 3, tones(red, 115 + i));
       sbox(v, side, x, 2, z + 4, x + 1, 3, z + 6, red);
-      sbox(v, side, x, 0, z + 1, x + 1, 0, z + 5, pale);
+      for (const dz of [1, 3, 5]) {
+        const y = dz < 4 ? 0 : 1;
+        sbox(v, side, x, y, z + dz, x + 1, y, z + dz, pale);
+      }
       parts.push(limb('leg', (i + side) % 2 ? 1 : -1, [x + 0.5, 1.5, side ? -z : z], v));
     });
   }
@@ -323,9 +354,52 @@ function scorpion() {
 }
 
 const CYAN = 0x7ff0ff, HOT = 0xffd05a, FIRE = 0xff7a2a;
+/**
+ * How: Attach chipped glacier plates to the torso and crystal edges to the moving arms.
+ * Why: Jotun's ice armor should be recognizable across an arena.
+ * Benefits: The plate silhouette and lighter edges read under flat snow lighting.
+ * @returns {Object} Jotun voxel rig.
+ */
+function jotun() {
+  const ice = 0xa7dcf0, edge = 0xe4f8ff, blue = 0x5f8fb0;
+  const rig = giant({ c: 0x8fc7e0, seed: 138, beard: WHITE, horns: 'crown', hornC: 0xd8f3fb, accent: 0xd8f3fb, club: 0xbfe6f5, eye: WHITE, torso: [7, 8], head: [4, 6], leg: 5, fist: blue, size: 0.21 });
+  pair(rig.body, -1, 11, 3, 1, 13, 4, ice);
+  pair(rig.body, 0, 14, 3, 1, 15, 3, edge);
+  pair(rig.body, 2, 7, 2, 2, 11, 2, blue);
+  pair(rig.body, 2, 10, 1, 2, 12, 1, ice);
+  pair(rig.body, 2, 11, 0, 2, 11, 0, edge);
+  for (const arm of rig.parts.filter((p) => p.kind === 'arm')) {
+    const side = arm.pivot[2] < 0;
+    sbox(arm.v, side, -1, 7, 7, 1, 8, 7, ice);
+    sbox(arm.v, side, 0, 8, 8, 0, 9, 8, edge);
+  }
+  return rig;
+}
+
+/**
+ * How: Add stepped fins, alternating scale plates and pale gill blades.
+ * Why: The Leviathan needs details visible where it breaks the surface.
+ * Benefits: The gill blades follow the head as the creature turns to bite.
+ * @returns {Object} Leviathan voxel rig.
+ */
+function leviathan() {
+  const jade = 0x429f89, pale = 0xb6f5df;
+  const rig = serpent({ c: 0x2f8f7a, seed: 152, sea: true, fins: 0x8fe6c8, crest: 0x8fe6c8, belly: 0xe0f0d8, len: 12, t: 4, size: 0.21 });
+  for (const [x, y] of [[-7, 5], [-5, 7], [-3, 7], [-1, 7], [1, 5]]) {
+    pair(rig.body, x, y - 1, 0, x + 1, y, 0, jade);
+    pair(rig.body, x, y + 1, 0, x, y + 1, 0, pale);
+  }
+  const head = rig.parts[0].v;
+  for (const x of [4, 6]) {
+    pair(head, x, 2, 3, x, 4, 3, jade);
+    pair(head, x - 1, 3, 4, x, 3, 4, pale);
+  }
+  return rig;
+}
+
 export const MYTHIC_RIGS = {
   // Green Meadow
-  griffin: beast({ c: 0xd9a441, seed: 120, face: 0xf4efe2, mane: 0xf4efe2, beak: 0xf2a43a, snout: 0, wings: 0xf4efe2, wingEdge: 0x8a6a3a, tail: 'long', tip: 0x8a6a3a, claws: true, eye: 0xff8a2a }),
+  griffin: beast({ c: 0xd9a441, seed: 120, face: 0xf4efe2, mane: 0xf4efe2, beak: 0xf2a43a, snout: 0, wings: 0xf4efe2, wingEdge: 0x8a6a3a, feathered: true, tail: 'long', tip: 0x8a6a3a, claws: true, eye: 0xff8a2a }),
   manticore: beast({ c: 0xb5452c, seed: 121, mane: 0x5a1f14, fangs: true, wings: 0x5a1f14, span: 5, tail: 'sting', tailC: 0x3a2a2a, tip: HOT, head: [4, 5, 6], claws: true }),
   cockatrice: bird({ c: 0x6fae4a, seed: 122, face: 0xe8d9a0, crest: 0xd8443c, wing: 0x3f7a3a, snakeTail: 0x4f8a3a, eye: 0xd8443c, size: 0.15 }),
   // Autumn Woods
@@ -350,7 +424,7 @@ export const MYTHIC_RIGS = {
   wyvern: beast({ c: 0x5a7a6a, seed: 136, neck: 4, wings: 0x3f5a4e, span: 8, horns: 'back', tail: 'sting', tip: 0xb8f25a, spikes: 0x3f5a4e, belly: 0xc9d6a8, eye: 0xb8f25a, fangs: true }),
   // Snowy Peaks
   yeti: giant({ c: 0xf2f6fa, seed: 137, face: 0x7f9fb8, eye: CYAN, brow: 0xdfe9f0, mouth: 0x3a4a5a, torso: [6, 8], head: [4, 6], fist: 0xdfe9f0, dark: 0xc6d3dc }),
-  jotun: giant({ c: 0x8fc7e0, seed: 138, beard: WHITE, horns: 'crown', hornC: 0xd8f3fb, accent: 0xd8f3fb, club: 0xbfe6f5, eye: WHITE, torso: [7, 8], head: [4, 6], leg: 5, fist: 0x5f8fb0, size: 0.21 }),
+  jotun: jotun(),
   icedrake: beast({ c: 0xa9d8ec, seed: 139, neck: 4, wings: 0xe8fbff, wingEdge: 0x5f9fc0, span: 8, horns: 'back', hornC: 0xe8fbff, spikes: 0xe8fbff, tail: 'club', tip: 0xe8fbff, belly: WHITE, eye: 0x3f8fd0 }),
   // Frozen Wastes
   mammoth: beast({ c: 0x7a5a45, seed: 140, thick: true, hump: true, rx: 5.2, ry: 3.6, rz: 3.4, leg: 5, head: [4, 6, 6], snout: 0, trunk: true, tusks: 2, ears: 0, foot: 0x3a2a20, size: 0.19 }),
@@ -358,7 +432,7 @@ export const MYTHIC_RIGS = {
   icewraith: giant({ c: 0xbfe6f5, seed: 142, robe: true, face: 0x2a3a4a, eye: CYAN, arms: 'claw', clawC: 0xe8fbff, horns: 'crown', hornC: 0xe8fbff, torso: [5, 4], size: 0.18, glow: 0x1c3a4a }),
   // Volcano
   dragon: beast({ c: 0xc2351f, seed: 143, neck: 5, wings: 0x7a1f14, wingEdge: 0xff7a2a, span: 9, horns: 'back', hornC: HOT, spikes: 0x5a1a10, tail: 'club', tip: 0x5a1a10, belly: 0xf2c06a, eye: HOT, fangs: true, thick: true, rx: 5, ry: 3, rz: 3, head: [5, 4, 4], snout: 3, size: 0.19 }),
-  phoenix: bird({ c: 0xff8a2a, seed: 144, face: 0xffd05a, wing: 0xd8431f, wingEdge: HOT, crest: HOT, plume: 0xffb02e, belly: HOT, span: 8, eye: WHITE, glow: 0x5a2408 }),
+  phoenix: bird({ c: 0xff8a2a, seed: 144, face: 0xffd05a, wing: 0xd8431f, wingEdge: HOT, feathered: true, crest: HOT, plume: 0xffb02e, belly: HOT, span: 8, eye: WHITE, glow: 0x5a2408 }),
   ifrit: giant({ c: 0x3a2e30, seed: 145, accent: FIRE, belly: FIRE, horns: 'flame', hornC: FIRE, eye: HOT, mouth: FIRE, fist: 0xe0562a, torso: [6, 8], head: [3, 4], glow: 0x4a1a08 }),
   // Ashlands
   cerberus: beast({ c: 0x3a3036, seed: 146, heads: 3, eye: 0xff5a2a, fangs: true, ears: 1, tail: 'snake', tailC: 0x3a3036, tip: 0x5a2a2a, thick: true, rx: 5, rz: 3, belly: 0x5a4a50, snoutC: 0x5a4a50, stripes: FIRE, size: 0.18 }),
@@ -371,7 +445,7 @@ export const MYTHIC_RIGS = {
   // Open Ocean
   megalodon: megalodon(),
   kraken: kraken(),
-  leviathan: serpent({ c: 0x2f8f7a, seed: 152, sea: true, fins: 0x8fe6c8, crest: 0x8fe6c8, belly: 0xe0f0d8, len: 12, t: 4, size: 0.21 }),
+  leviathan: leviathan(),
 };
 
 // ---- the wanderers: one to each tier (see WANDER_ROWS in game/mythics.js) ----
@@ -379,11 +453,51 @@ export const MYTHIC_RIGS = {
 // black-and-gold bird, a figure of pale crystal, a three-headed swamp beast, a tusked purple hill,
 // and a giant in black and gold that nothing else is coloured like.
 const GOLD = 0xf2c94c;
+/**
+ * How: Add cracked bronze plates, a face guard and a bound stone weapon to the giant rig.
+ * Why: The Sundered is a fragment of the Titan and shares its bronze and ember palette.
+ * Benefits: Its armor and weapon read as distinct shapes even in profile.
+ * @returns {Object} Sundered voxel rig.
+ */
+function sundered() {
+  const bronze = 0xb17b32, scorched = 0x493329;
+  const rig = giant({ c: 0x2a2630, seed: 165, accent: GOLD, belly: GOLD, horns: 'crown', hornC: GOLD, eye: HOT, mouth: FIRE, brow: GOLD, fist: 0x16141a, club: bronze, torso: [8, 8], head: [4, 6], leg: 6, dark: 0x16141a, glow: 0x3a2a08, size: 0.21 });
+  rig.body.box(2, 10, -2, 2, 12, 1, scorched).box(2, 11, -1, 2, 12, 0, FIRE)
+    .box(2, 13, -2, 2, 13, 1, bronze).set(2, 12, -2, GOLD).set(2, 11, 1, GOLD)
+    .box(-1, 11, 4, 0, 12, 4, bronze).set(0, 12, 4, GOLD);
+  rig.parts[0].v.box(2, 15, -2, 2, 16, -2, bronze).box(2, 15, 1, 2, 16, 1, bronze);
+  const weapon = rig.parts[1].v;
+  weapon.box(3, 10, 4, 4, 13, 7, scorched).box(3, 12, 4, 4, 12, 7, bronze)
+    .box(3, 10, 5, 4, 10, 6, GOLD).set(4, 13, 5, FIRE).set(3, 13, 6, HOT);
+  return rig;
+}
+
+/**
+ * How: Layer obsidian plates over the back and frame the tusks with fractured cheek guards.
+ * Why: The Behemoth's armor should read in silhouette as well as through its fissures.
+ * Benefits: The guards move with the head and each plate has its own chipped edge.
+ * @returns {Object} Behemoth voxel rig.
+ */
+function behemoth() {
+  const stone = 0x3a2a4a, edge = 0x786581, ember = 0xe56847;
+  const rig = beast({ c: 0x5a4a6a, seed: 164, thick: true, hump: true, rx: 5.6, ry: 3.9, rz: 3.7, leg: 5, head: [5, 6, 6], tusks: 2, horns: 'bull', hornC: BONE, spikes: stone, belly: 0x8a7a9a, snoutC: 0x8a7a9a, foot: 0x2a2030, eye: 0xff5a2a, tail: 'club', tip: BONE, size: 0.2 });
+  for (const [x, y, z] of [[-4, 9, 1], [-2, 12, 2], [0, 13, 2], [2, 11, 2]]) {
+    pair(rig.body, x, y - 1, z - 1, x + 1, y, z, stone);
+    pair(rig.body, x, y + 1, z, x, y + 1, z, edge);
+    pair(rig.body, x + 1, y, z, x + 1, y, z, ember);
+  }
+  const head = rig.parts.find((p) => p.kind === 'head').v;
+  pair(head, 4, 9, 3, 6, 10, 3, stone);
+  pair(head, 4, 10, 4, 5, 10, 4, edge);
+  pair(head, 6, 10, 3, 6, 10, 3, ember);
+  return rig;
+}
+
 export const WANDERER_RIGS = {
   mosshound: beast({ c: 0x6f8a5a, seed: 160, belly: 0xa8b88a, snoutC: 0xa8b88a, ears: 2, fangs: true, tail: 'bush', tip: 0x4f6a3a, eye: 0xffe27a, stripes: 0x4f6a3a, rx: 4, ry: 2.3, rz: 2.2, size: 0.15 }),
   stormcrow: bird({ c: 0x2f3f5a, seed: 161, face: 0x1f2a40, wing: 0x1a2236, wingEdge: GOLD, crest: GOLD, plume: GOLD, belly: 0x4a5f80, span: 9, eye: 0xffe27a, beak: GOLD, size: 0.17 }),
   glasswalker: giant({ c: 0x9fdcf5, seed: 162, face: 0x2a3a4a, eye: WHITE, arms: 'claw', clawC: 0xe8fbff, horns: 'crown', hornC: 0xe8fbff, accent: WHITE, belly: 0xd6f3ff, torso: [7, 6], leg: 6, dark: 0x5f9fc0, glow: 0x1c3a4a }),
   hydra: beast({ c: 0x3f7a5a, seed: 163, heads: 3, neck: 3, fangs: true, tail: 'long', tip: 0xb8f25a, spikes: 0x2a5a40, belly: 0xc9d6a8, snoutC: 0x5a9a70, eye: 0xff5a2a, thick: true, rx: 5.2, ry: 3, rz: 3.2, head: [5, 4, 4], snout: 3, claws: true, size: 0.19 }),
-  behemoth: beast({ c: 0x5a4a6a, seed: 164, thick: true, hump: true, rx: 5.6, ry: 3.9, rz: 3.7, leg: 5, head: [5, 6, 6], tusks: 2, horns: 'bull', hornC: BONE, spikes: 0x3a2a4a, belly: 0x8a7a9a, snoutC: 0x8a7a9a, foot: 0x2a2030, eye: 0xff5a2a, tail: 'club', tip: BONE, size: 0.2 }),
-  titan: giant({ c: 0x2a2630, seed: 165, accent: GOLD, belly: GOLD, horns: 'crown', hornC: GOLD, eye: HOT, mouth: FIRE, brow: GOLD, fist: 0x16141a, club: GOLD, torso: [8, 8], head: [4, 6], leg: 6, dark: 0x16141a, glow: 0x3a2a08, size: 0.21 }),
+  behemoth: behemoth(),
+  titan: sundered(),
 };

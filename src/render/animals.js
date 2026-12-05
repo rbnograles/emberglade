@@ -1,4 +1,5 @@
 import { Vox } from './voxel.js';
+import { creatureSurface } from './creature-surface.js';
 import { hash2 } from '../core/noise.js';
 
 // Animal sculptures, built as rigs: a body plus parts (legs, head, tail) that the view turns about
@@ -168,8 +169,17 @@ const heights = (rig) => {
   }
   return [y0, y1];
 };
-export const buildRigs = (rigs) => Object.fromEntries(Object.entries(rigs).map(([id, rig]) => {
-  const range = heights(rig), fine = (v) => v.refine(...range).build(rig.size / 2, { center: false, jitter: 0.03 });
+/**
+ * How: Refine each sculpture in its shared height range and bake its surface finish.
+ * Why: Jointed pieces must meet at their original pivots and shade as one creature.
+ * Benefits: Draw calls and posing stay the same.
+ * @param {Object} rigs Voxel sculptures keyed by kind.
+ * @param {Object} [specs] Creature specs keyed by kind.
+ * @returns {Object} Built rigs keyed by kind.
+ */
+export const buildRigs = (rigs, specs = {}) => Object.fromEntries(Object.entries(rigs).map(([id, rig]) => {
+  const range = heights(rig), surface = rig.keepSurface ? undefined : creatureSurface(specs[id]);
+  const fine = (v) => v.refine(...range).build(rig.size / 2, { center: false, jitter: 0.03, surface });
   return [id, {
     gait: rig.gait,
     glow: rig.glow ?? 0,
@@ -178,12 +188,21 @@ export const buildRigs = (rigs) => Object.fromEntries(Object.entries(rigs).map((
   }];
 }));
 
-// The whole creature in one piece, for anything that wants a still sculpture.
-export function addWholeModels(m, rigs) {
+/**
+ * How: Combine and refine the voxel pieces as a single sculpture.
+ * Why: Static previews and exports need the same surface treatment as the posed rigs.
+ * Benefits: Hidden faces between pieces are omitted from the merged model.
+ * @param {Map} m Model registry.
+ * @param {Object} rigs Voxel sculptures keyed by kind.
+ * @param {Object} [specs] Creature specs keyed by kind.
+ * @returns {void}
+ */
+export function addWholeModels(m, rigs, specs = {}) {
   for (const [id, rig] of Object.entries(rigs)) {
     const whole = new Vox();
     for (const v of [rig.body, ...rig.parts.map((p) => p.v)]) for (const [key, voxel] of v.m) whole.m.set(key, voxel);
-    m.set(id, whole.refine().build(rig.size / 2, { center: false, jitter: 0.03 }));
+    const surface = rig.keepSurface ? undefined : creatureSurface(specs[id]);
+    m.set(id, whole.refine().build(rig.size / 2, { center: false, jitter: 0.03, surface }));
   }
 }
 
