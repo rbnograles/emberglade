@@ -3527,6 +3527,8 @@ const RIG_GAITS = {
   crawl: { pace: 6, hop: 0.02, sway: 0.12 }, scuttle: { pace: 13, hop: 0.03, sway: 0.05 }, drift: { pace: 3, hop: 0.12, sway: 0.1 },
 };
 
+const BOSS_GAZE = new THREE.Vector3();
+
 // How each kind of shot is drawn. size: [across, up, along its flight]. tumble: it turns over and over
 // (otherwise it points the way it flies). trail: pieces strung out behind it, shrinking, in the
 // `tail` colour. flicker: how much it swells and shrinks. jag: how far each piece jumps sideways
@@ -3577,6 +3579,7 @@ export class Enemies {
       material: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: rig.glow }),
       gait: rig.gait,
       topY: rigTopY(rig),
+      headIndex: rig.parts.findIndex((p) => p.kind === 'head'),
       body: toGeometry(rig.body),
       parts: rig.parts.map((p) => ({ ...p, geometry: toGeometry(p.model).translate(-p.pivot[0], -p.pivot[1], -p.pivot[2]) })),
       winged: rig.parts.some((p) => p.kind === 'wing'), // jointed wings that fold and beat (the dragons)
@@ -3602,6 +3605,7 @@ export class Enemies {
 
   add(e) {
     const kind = this.kinds[e.kind], group = new THREE.Group();
+    const boss = e.dungeon?.isBoss || isGreat(ENEMY_KINDS[e.kind]?.tier);
     const entry = { group, parts: [], step: 0, struck: e.struck ?? 0, flash: 0, hurtMat: null, kindId: e.kind };
     const mesh = (geometry) => {
       const m = new THREE.Mesh(geometry, kind.material);
@@ -3613,10 +3617,12 @@ export class Enemies {
     for (const p of kind.parts) {
       const m = mesh(p.geometry);
       m.position.set(...p.pivot);
-      if (p.parent !== undefined) {
+      if (p.kind === 'head' && !kind.titan) m.rotation.order = 'YZX';
+      const parent = p.parent ?? (boss && p.kind === 'jaw' ? kind.headIndex : -1);
+      if (parent >= 0 && entry.parts[parent]) {
         // carried on another part, and moving with it: a wing's hand on its arm, a jaw on its head
-        const up = kind.parts[p.parent];
-        entry.parts[p.parent].mesh.add(m);
+        const up = kind.parts[parent];
+        entry.parts[parent].mesh.add(m);
         m.position.set(p.pivot[0] - up.pivot[0], p.pivot[1] - up.pivot[1], p.pivot[2] - up.pivot[2]);
       }
       entry.parts.push({ mesh: m, kind: p.kind, phase: p.phase });
@@ -3734,6 +3740,36 @@ export class Enemies {
     this.flashStruck(e, v, dt);
   }
 
+  /**
+   * How: Aims each +X-facing head in its parent joint's space, over its existing attack nod.
+   * Why: A boss guarding a spot should follow the hero with its eyes between attacks.
+   * Benefits: The body can stay planted and head motion remains smooth on touch and desktop.
+   * @param {Object} visual - Creature's animated mesh and parts.
+   * @param {Object|null} player - Target position, or null to ease back to the idle pose.
+   * @param {number} dt - Elapsed seconds.
+   * @param {boolean} sea - Whether upward tilt is restricted by the waterline.
+   * @returns {void}
+   */
+  poseBossHeads(visual, player, dt, sea) {
+    const blend = 1 - Math.exp(-9 * dt);
+    visual.gazing = !!player;
+    for (const part of visual.parts) {
+      if (part.kind !== 'head') continue;
+      const head = part.mesh;
+      let yaw = 0, pitch = 0;
+      if (player) {
+        BOSS_GAZE.set(player.x, player.y + 1.2, player.z);
+        head.parent.worldToLocal(BOSS_GAZE).sub(head.position);
+        yaw = THREE.MathUtils.clamp(Math.atan2(-BOSS_GAZE.z, BOSS_GAZE.x), -0.95, 0.95);
+        pitch = THREE.MathUtils.clamp(Math.atan2(BOSS_GAZE.y, Math.hypot(BOSS_GAZE.x, BOSS_GAZE.z)), -0.6, sea ? 0 : 0.5);
+      }
+      head.rotation.y += (yaw - head.rotation.y) * blend;
+      part.gazePitch = THREE.MathUtils.lerp(part.gazePitch ?? 0, pitch, blend);
+      head.rotation.z += part.gazePitch;
+      visual.gazing ||= Math.abs(head.rotation.y) + Math.abs(part.gazePitch) > 0.005;
+    }
+  }
+
   // Red over the whole creature while a blow, an arrow, a spell or a guard's strike lands (e.struck
   // counts them). The kind's material is shared, so a struck one wears its own red copy until it fades.
   flashStruck(e, v, dt) {
@@ -3767,14 +3803,15 @@ export class Enemies {
         this.poseTitan(e, v, ENEMY_KINDS[e.kind], dt, clock);
         continue;
       }
-      const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? RIG_GAITS[this.kinds[e.kind].gait] ?? GAITS.gloomling, t = clock + e.id;
+      const rig = this.kinds[e.kind];
+      const kind = ENEMY_KINDS[e.kind], gait = GAITS[e.kind] ?? RIG_GAITS[rig.gait] ?? GAITS.gloomling, t = clock + e.id;
       // ease in and out of the walk, so limbs never snap to rest
       v.step += ((e.moving ? 1 : 0) - v.step) * Math.min(1, dt * 8);
       const stride = Math.sin(t * gait.pace) * v.step, idle = Math.sin(t * 1.8);
       // striking: 0 -> 1 -> 0 over a third of a second
       const strike = Math.sin(Math.min(1, (e.strike ?? 0) / 0.35) * Math.PI);
       const distant = v.batched ? this.away(v, e) : v.far ? this.standIn(v, e) : false;
-      const wing = this.kinds[e.kind].winged ? flapWings(v, e, kind.size, dt, strike) : null;
+      const wing = rig.winged ? flapWings(v, e, kind.size, dt, strike) : null;
       if (wing?.gust) {
         const reach = 3.2 * v.group.scale.x; // half the wingspan, in tiles
         this.gusts.blow(v.group.position.x, e.y, v.group.position.z, this.game.ground?.(e.x, e.z) ?? 0, reach, wing.gust);
@@ -3793,7 +3830,15 @@ export class Enemies {
           r.z = strike * 0.4;
         }
       }
-      const lunge = strike * 0.45, dir = e.dir ?? 0;
+      const tracksHero = !e.dummy && (e.dungeon?.isBoss || (e.engaged > 0 && isGreat(kind.tier)));
+      const player = this.game.player;
+      let dir = e.dir ?? 0;
+      // The Kraken and scorpion carry their eyes on the body, so the whole rig turns.
+      if (tracksHero && player && rig.headIndex < 0) {
+        const yaw = v.group.rotation.y, turn = Math.atan2(e.z - player.z, player.x - e.x) - yaw;
+        dir = yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * dt));
+      }
+      const lunge = strike * 0.45;
       const lift = kind.sea ? Math.sin(t * 5) * 0.05 : Math.abs(stride) * gait.hop + (1 - v.step) * idle * 0.03;
       // shrink as daylight burns it away; squash flat at each blow and spring back past round in
       // POP_TIME, settling at exactly its own size (popScale), rather than holding squashed all its stun
@@ -3803,12 +3848,13 @@ export class Enemies {
       const [wide, tall] = popScale(v.pop);
       // Keep every sea creature (snappers and giant sea bosses) submerged just beneath WATER_Y
       // so nothing protrudes into open air while keeping their full mesh near the surface and visible.
-      const meshTop = (this.kinds[e.kind]?.topY ?? 2) * s;
+      const meshTop = rig.topY * s;
       const seaCap = kind.sea ? WATER_Y - 0.2 - meshTop : Infinity;
       const drawY = Math.min(e.y + lift + tossHeight(e), seaCap); // a rising katana cut throws small ones up
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);
       v.group.scale.set(s * wide, s * tall, s * wide);
+      if (!distant && rig.headIndex >= 0 && (tracksHero || v.gazing)) this.poseBossHeads(v, tracksHero ? player : null, dt, kind.sea);
       if (v.batched) this.fadeFlash(e, v, dt);
       else this.flashStruck(e, v, dt);
     }
