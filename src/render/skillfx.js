@@ -4,7 +4,7 @@
 // ward lasts. Everything here only reads the game (game.actives) and its events.
 import * as THREE from 'three';
 import { NODE, branchOf, atRank } from '../game/skilltree.js';
-import { METEOR_FALL, METEOR_RELEASE, STAR_FALL, BLADE_BAT, batFlight } from '../game/actives.js';
+import { METEOR_FALL, METEOR_RELEASE, STAR_FALL, BLADE_BAT, batFlight, bladeDomeRadius } from '../game/actives.js';
 import { hitBodyOf } from '../game/game.js';
 import { Sparks } from './effects.js';
 import { fxTexture, SHEETS, SPRITE_NAMES } from './fx-sprites.js';
@@ -1633,7 +1633,7 @@ export class SkillFx {
    *   the rays shoot out over a few frames and no tremor is sent.
    */
   bladeFinale(d, L, cy, size, { instant = false } = {}) {
-    const s = this.sparks, R = Math.max(5, d.burst * 1.9), ground = d.ty;
+    const s = this.sparks, R = bladeDomeRadius(d.burst), ground = d.ty; // the reach the game burns over
     const calm = this.reduceFlash; // reduce flashing: a lighter dark, a softer star, fewer bolts
     const mats = [], meshes = [];
     const own = (mesh) => (meshes.push(mesh), mesh);
