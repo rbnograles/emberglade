@@ -7,6 +7,7 @@ import { fortressCovers, fortressGround } from './fortresses.js';
 import { hermitageCovers } from './hermitage.js';
 import { colosseumCovers, colosseumTile } from './colosseum.js';
 import { calderaCovers, calderaGround } from './caldera.js';
+import { pitGround } from './boss-pit.js';
 import { exileCityCovers } from './exile-city.js';
 import { beginningCityCovers } from './beginning-city.js';
 import { Roads } from './roads.js';
@@ -304,7 +305,7 @@ export class Worldgen {
     let t = this.cache.get(k);
     if (t) return t;
     t = this.build(x, z, true);
-    if (this._inSeaBasin) return t;
+    if (this._inLookup) return t;
     if (this.cache.size > 200000) this.cache.clear();
     this.cache.set(k, t);
     return t;
@@ -385,12 +386,21 @@ export class Worldgen {
       if (t.water) Object.assign(t, { h: 0, bed: null, water: false, salt: false, shore: false, boiling: false });
       t.road = true;
     }
+    // a great creature's arena on land is a pit deeper than it stands tall (boss-pit.js). A lookup works
+    // out territories, which reads tiles: those are built without pits or basins, and never kept. The
+    // world map's far view (overview) leaves them out, as it does landmarks: a pit is a speck there.
+    if (landmarks && !t.settled && !this._inLookup && this.pitLookup) {
+      this._inLookup = true;
+      let pit = null;
+      try { pit = this.pitLookup(x, z); } finally { this._inLookup = false; }
+      if (pit) pitGround(t, pit);
+    }
     // Deep ocean basins around sea boss territories and Twelve sea sites so giant sea creatures
     // (megalodon, kraken, leviathan, anglerking) can stay fully submerged without clipping the seabed.
-    if (t.water && t.salt && !t.settled && !this._inSeaBasin && this.seaBasinLookup) {
-      this._inSeaBasin = true;
+    if (t.water && t.salt && !t.settled && !this._inLookup && this.seaBasinLookup) {
+      this._inLookup = true;
       let basin = null;
-      try { basin = this.seaBasinLookup(x, z); } finally { this._inSeaBasin = false; }
+      try { basin = this.seaBasinLookup(x, z); } finally { this._inLookup = false; }
       if (basin && Number.isFinite(basin.floorBed) && basin.floorBed < t.bed) {
         const flatR = basin.radius + 6, rimR = flatR + 8;
         const blend = basin.dist <= flatR ? 1 : Math.max(0, 1 - (basin.dist - flatR) / (rimR - flatR));
@@ -564,6 +574,13 @@ export class Worldgen {
    */
   setSeaBasinLookup(fn) {
     this.seaBasinLookup = typeof fn === 'function' ? fn : null;
+    this.cache.clear();
+  }
+
+  // Registers the boss-pit lookup ((x, z) => pit or null, see boss-pit.js). Tiles already worked out
+  // did not know of the pits.
+  setPitLookup(fn) {
+    this.pitLookup = typeof fn === 'function' ? fn : null;
     this.cache.clear();
   }
 
@@ -1143,8 +1160,9 @@ export class Worldgen {
       t.obj = null;
       return null;
     }
-    // a boss field's arena is kept clear of trees, boulders, rocks, bushes and clutter
-    if (!t.water && this.arenaAt(x, z)) {
+    // a boss field's arena is kept clear of trees, boulders, rocks, bushes and clutter, and so is the
+    // stair out of its pit
+    if (!t.water && (t.stair || this.arenaAt(x, z))) {
       t.obj = null;
       return null;
     }
@@ -1245,7 +1263,7 @@ export class Worldgen {
   seatNatural(x, z) {
     const t = this.tile(x, z);
     if (t.seatObjs !== undefined) return t.seatObjs;
-    if (this.arenaAt?.(x, z)) {
+    if (t.stair || this.arenaAt?.(x, z)) {
       t.seatObjs = null;
       return null;
     }

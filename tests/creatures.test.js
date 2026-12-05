@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game, VEHICLES, heightOfKind } from '../src/game/game.js';
 import { floorFor, floorBelow, lineOpen } from '../src/world/floors.js';
+import { canFlyKind } from '../src/game/mythics.js';
 
 // A game on hand-made ground: flat at height 0 except where `tiles` says otherwise.
 function madeWorld(tiles = {}) {
@@ -525,19 +526,35 @@ describe('domain attacks across air, land, and sea', () => {
     expect(g.player.health).toBe(10);
   });
 
-  it('lets winged creatures fly up to engage airborne intruders in their domain', () => {
+  it('lets dragons fly up to engage airborne intruders in their domain', () => {
     const g = madeWorld({});
     g.time = 0.25;
     stand(g, 4, 0, 12);
     g.player.health = 1000;
     g.soaring = true;
+    const dragon = g.spawnEnemy(0.5, 0.5, 'firedragon', 0);
+    dragon.cool = 0;
+
+    stepAll(g, 3);
+    expect(dragon.flying).toBe(true);
+    expect(dragon.y).toBeGreaterThan(1);
+    expect(g.player.health).toBeLessThan(1000);
+  });
+
+  it('keeps winged bosses that are not dragons on the ground', () => {
+    const g = madeWorld({});
+    g.time = 0.25;
+    stand(g, 4, 0, 12);
+    g.soaring = true;
     const roc = g.spawnEnemy(0.5, 0.5, 'roc', 0);
     roc.cool = 0;
 
     stepAll(g, 3);
-    expect(roc.flying).toBe(true);
-    expect(roc.y).toBeGreaterThan(2);
-    expect(g.player.health).toBeLessThan(1000);
+    expect(roc.flying).toBeUndefined();
+    expect(roc.y).toBeLessThan(1);
+    expect(canFlyKind('roc')).toBe(false);
+    expect(canFlyKind('dragon')).toBe(true);
+    expect(canFlyKind('stormcrow')).toBe(true); // a common winged creature still flies
   });
 
   it('lets ranged creatures shoot 3D projectiles up at airborne players when line of sight is clear', () => {

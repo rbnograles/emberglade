@@ -599,7 +599,12 @@ export const FLYING_KINDS = new Set([
  * @param {string} kind - Creature identifier in `ENEMY_KINDS`.
  * @returns {boolean} True when the creature has wings or aerial flight capability.
  */
-export const canFlyKind = (kind) => FLYING_KINDS.has(kind);
+export const canFlyKind = (kind) => FLYING_KINDS.has(kind) && (BOSS_FLYERS.has(kind) || !isGreat(GREAT_SPEC[kind]?.tier));
+
+// Of the great creatures (the bosses), only the dragons take to the air: every other boss, winged or
+// not, fights on the floor of its pit (world/boss-pit.js).
+const BOSS_FLYERS = new Set(['dragon', 'whitedragon', 'bluedragon', 'browndragon', 'greendragon', 'firedragon']);
+const GREAT_SPEC = { ...MYTHICS, ...WANDERERS, ...DENIZENS };
 
 /**
  * Returns the secondary thrown projectile type for a melee creature, or `null` if none.
@@ -617,7 +622,7 @@ export const throwShotOf = (kind) => THROW_SHOTS[kind] ?? null;
  * @param {object|null} [spec=null] - Optional creature spec from `ENEMY_KINDS`.
  * @returns {boolean} True when the creature can attack players entering its domain in the air.
  */
-export const canAttackAir = (kind, spec = null) => !!(spec?.ranged || SHOTS[kind] || THROW_SHOTS[kind] || FLYING_KINDS.has(kind));
+export const canAttackAir = (kind, spec = null) => !!(spec?.ranged || SHOTS[kind] || THROW_SHOTS[kind] || canFlyKind(kind));
 // the dragon does not spit once: it breathes a fan of fire
 export const VOLLEYS = { dragon: 3, hydra: 3, archon: 3, solarwyrm: 3, whitedragon: 3, bluedragon: 3, browndragon: 3, greendragon: 3, firedragon: 3 }; // and the hydra spits once from each head; the archon fans fire as the dragon does
 

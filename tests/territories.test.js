@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Game, ENEMY_KINDS } from '../src/game/game.js';
+import { Game, ENEMY_KINDS, hitBodyOf } from '../src/game/game.js';
 import { MYTHICS_OF, isGreat, DENIZENS, DENIZENS_OF, LORE, SHOTS, TIER_MIGHT, levelOf, mightOf, mightAt, tierOfLevel, ROAM_BELOW } from '../src/game/mythics.js';
 import { killXp } from '../src/game/progress.js';
 import { ENHANCEMENTS, LOOT } from '../src/game/enhance.js';
@@ -37,6 +37,36 @@ describe('great creatures keep territories', () => {
     expect(list.some((t) => !t.sea && ENEMY_KINDS[t.kind].mythic)).toBe(true);
     // a new world starts well away from all of them
     expect(a.territories.near(a.player.spawn.x, a.player.spawn.z, 150)).toEqual([]);
+  });
+
+  it('sinks each land arena into a pit deeper than its creature stands tall, walled but for one stair', () => {
+    const g = newGame();
+    const land = g.territories.near(0, 0, 1500).filter((t) => !t.sea);
+    expect(land.length).toBeGreaterThan(5);
+    for (const t of land) {
+      const middle = g.gen.tile(Math.floor(t.x), Math.floor(t.z)), floor = middle.h, tall = hitBodyOf(t.kind).h;
+      expect(middle.pit, t.kind).toBe(true);
+      // round the rim, two tiles out: a wall higher than the creature, but where the stair is cut (built
+      // ground, such as a castle's, keeps its own shape)
+      const n = Math.ceil(Math.PI * 2 * (t.radius + 2) * 2), cut = new Set();
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2, x = Math.floor(t.x + Math.cos(a) * (t.radius + 2)), z = Math.floor(t.z + Math.sin(a) * (t.radius + 2));
+        const rim = g.gen.tile(x, z);
+        if (!rim.settled && rim.h - floor <= tall) cut.add(x + ',' + z);
+      }
+      expect(cut.size, t.kind).toBeGreaterThan(0);
+      expect(cut.size, t.kind).toBeLessThanOrEqual(5);
+      // the stair: from the floor up over the creature's height, on dry ground, a block at a time at most
+      const pit = g.territories.pitFor(t), { ux, uz } = pit;
+      let last = floor;
+      for (let s = t.radius - 1; s <= t.radius + pit.reach && last - floor <= tall; s += 0.5) {
+        const tile = g.gen.tile(Math.floor(t.x + ux * s), Math.floor(t.z + uz * s));
+        expect(tile.water, t.kind).toBeFalsy();
+        expect(tile.h - last, t.kind).toBeLessThanOrEqual(1);
+        last = tile.h;
+      }
+      expect(last - floor, t.kind).toBeGreaterThan(tall);
+    }
   });
 
   const landTerritory = (g) => g.territories.near(0, 0, 3000).find((t) => !t.sea);
