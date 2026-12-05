@@ -26,7 +26,7 @@ document.body.innerHTML = `
     </div>
     <aside aria-label="Animation controls">
       <section><h2>Preview</h2>
-        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword (drawn)</option><option value="silver_rapier">Silver rapier (low guard)</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="dawnbreaker_blade">Dawnbreaker greatsword (two-handed)</option><option value="sparkreed_katana">Sparkreed katana (draw)</option><option value="stormline_katana">Stormline katana (draw)</option><option value="nightbolt_katana">Nightbolt katana (draw)</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="arcane_staff">Arcane staff</option><option value="">Bare hand</option></select></label>
+        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword (drawn)</option><option value="silver_rapier">Silver rapier (low guard)</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="dawnbreaker_blade">Dawnbreaker greatsword (two-handed)</option><option value="sparkreed_katana">Sparkreed katana (draw)</option><option value="stormline_katana">Stormline katana (draw)</option><option value="nightbolt_katana">Nightbolt katana (draw)</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="arcane_staff">Arcane staff</option><option value="hunting_bow">Hunting bow</option><option value="longbow">Longbow</option><option value="">Bare hand</option></select></label>
         <div class="row"><button id="first" aria-pressed="false">First person</button><button id="third" aria-pressed="true">Third person</button></div>
         <label>Sword stance<select id="stance"><option value="drawn">Drawn (mid guard)</option><option value="low">Low guard (tip to the ground)</option><option value="great">Two-handed long sword (3rd cut: leap slam)</option><option value="iai">Draw from the sheath (iai)</option></select></label>
         <label>Presentation<select id="presentation"><option value="fluid">Fluid prototype</option><option value="current">Current game</option></select></label>
@@ -172,7 +172,13 @@ function applyBlend(dt) {
 }
 
 /** Seconds one stroke takes in the presentation now shown. */
-const chainsCuts = () => state.third && state.fluid && !!state.weapon;
+const isBow = () => !!itemDef(state.weapon)?.ranged;
+/** True when the lab's fluid sword placement drives the weapon (not for a bow, which uses the game's). */
+const swordFluid = () => state.fluid && !!state.weapon && !isBow();
+const chainsCuts = () => state.third && swordFluid();
+/** Seconds a bow takes to draw fully, as in the game. */
+const drawTime = () => itemDef(state.weapon)?.ranged?.draw ?? 0.8;
+const BOW_HOLD = 0.7; // seconds held at full draw before the lab lets the arrow go
 /** Timing of the stroke under way: its hit, cancel point, length and whether it is the leap. */
 const stroke = () => strokeInfo(stanceFor(hero, tuning), state.combo);
 const strokeTime = () => (!state.third ? 0.64 : chainsCuts() ? tuning.attackTime * stroke().time : 0.25);
@@ -214,6 +220,7 @@ function equip() {
   state.combo = -1;
   fp.lastAttack = -Infinity;
   state.queued = false;
+  state.bow = null;
   blend.age = BLEND_TIME;
   trail.clear();
   const kind = heldGripKind(itemDef(state.weapon));
@@ -232,6 +239,11 @@ function equip() {
  */
 function attack() {
   if (state.paused) return;
+  if (isBow()) {
+    // a bow draws, holds, then looses; a press while it is drawn waits for the next draw
+    if (!state.bow) state.bow = { t: 0 };
+    return;
+  }
   if (state.third && state.fluid && state.weapon) {
     // Combo: a press during the cut is kept for the recovery; one in the recovery chains at once.
     if (state.stroke < stroke().cancel) {
@@ -450,13 +462,13 @@ function frame(now) {
     loopClock += dt;
     if (state.loop) {
       // Chain the three cuts, then breathe before the next combo.
-      const wait = chaining ? (state.combo === 2 ? strokeTime() + 0.35 : strokeTime() * info.cancel) : 0.85;
+      const wait = isBow() ? drawTime() + BOW_HOLD + 0.9 : chaining ? (state.combo === 2 ? strokeTime() + 0.35 : strokeTime() * info.cancel) : 0.85;
       if (loopClock >= wait) { attack(); loopClock = 0; }
     }
     const before = state.stroke;
     state.stroke = Math.min(1, state.stroke + dt / strokeTime());
     if (state.stroke >= 1) state.rest += dt;
-    if (state.fluid && state.weapon) {
+    if (swordFluid()) {
       // Root motion: the body travels with the cut, stopping short of the dummy.
       const step = rootAt(state.stroke, stanceFor(hero, tuning), state.combo).forward - rootAt(before, stanceFor(hero, tuning), state.combo).forward;
       if (step > 0 && dummyGap() > 1.15) {
@@ -490,15 +502,29 @@ function frame(now) {
   dummy.scale.set(across, up, across);
   dummy.rotation.set(ahead.z * 0.28 * flash, 0, -ahead.x * 0.28 * flash);
   for (const material of dummyFlash) material.emissive.setRGB(0.95 * flash, 0.1 * flash, 0.06 * flash);
+  let share = 0;
+  if (state.bow) {
+    state.bow.t += dt;
+    share = Math.min(1, state.bow.t / drawTime());
+    if (state.bow.t >= drawTime() + BOW_HOLD) {
+      share = 0;
+      state.bow = null;
+      fp.startShot();
+    }
+  }
+  if (isBow()) {
+    fp.setDraw(share, 'arrow', itemModels.get('arrow'));
+    hero.setDraw(share, 'arrow');
+  }
   // Re-evaluate poses even at dt=0 so paused grip adjustments and A/B comparisons stay live.
   fp.update(dt);
   hero.frame.position.set(0, 0, 0);
   hero.update(dt, state.speed > 0.02, state.speed, false, state.clock);
   // Current game: the weapon sits where the game puts it, without the lab's placement.
-  if (!(state.fluid && state.weapon) && hero.held.userData.labBase) releaseSwordPose(hero);
-  if (state.fluid && state.weapon) applyLabPose(hero, state.stroke, itemDef(state.weapon)?.tool ? 2 : state.combo, state.clock, state.speed, tuning);
+  if (!swordFluid() && hero.held.userData.labBase) releaseSwordPose(hero);
+  if (swordFluid()) applyLabPose(hero, state.stroke, itemDef(state.weapon)?.tool ? 2 : state.combo, state.clock, state.speed, tuning);
   applyBlend(dt);
-  if (state.fluid) {
+  if (state.fluid && !isBow()) {
     fp.group.position.x += tuning.x + motionOffset.x;
     fp.group.position.y += tuning.y + motionOffset.y;
     fp.group.position.z += tuning.z;

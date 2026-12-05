@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { Vox } from './voxel.js';
-import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
+import { singleArrow, ARROW_LOOKS, isCrossbow } from './bowmodels.js';
+import { BowString, bowGrip, cutBowString } from './bowstring.js';
 import { staffAuraSpec, isGrimoire, grimoireElement, setOrbSolid } from './characters.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { OUTFITS } from '../game/outfits.js';
@@ -165,10 +166,33 @@ const SWING_PROFILES = {
   },
 };
 
-// A bow or crossbow is held up nearer the middle, turned to point where the crosshair is; drawn, it
-// comes in closer and squarer to the eye. [x, y, z] offsets from the held item's corner, and turns.
-const BOW_REST = { at: [0.2, -0.06, 0], turn: 1.2, cant: 0.32 }; // off to the right until drawn
-const BOW_DRAWN = { at: [-0.3, 0.07, 0.05], turn: 1.45, cant: 0.12 };
+// A crossbow is held off to the right, turned to point where the crosshair is. It shows no draw.
+const CROSSBOW_REST = { at: [0.2, -0.06, 0], turn: 1.2, cant: 0.32 };
+// A bow is gripped at its middle. At rest it sits low in the right of the view, turned in so its curve
+// and string show, the top leaning away and in. Drawn, it comes in beside the crosshair, squarer to the
+// aim and canted in to open the sight, with the arrow pointing at the crosshair.
+// at: the grip, offset in the viewmodel group. yaw: turned in past straight ahead. pitch: the top
+// leaning away from the eye. roll: the top leaning in toward the middle. Angles in radians.
+// Drawn, the arrow is aimed at the crosshair `converge` ahead (so it is turned in about 12 degrees),
+// and the bow is canted round the arrow, its top `cant` toward the middle.
+const BOW_REST = { at: [-0.06, 0.08, -0.5], yaw: 0.52, pitch: 0.26, roll: 0.21 };
+const BOW_DRAWN = { at: [-0.22, 0.34, -0.3], converge: 1.5, cant: 0.35 };
+const BOW_SIZE = 0.62; // tip to tip, in the viewmodel's units
+const ARROW_LENGTH = BOW_SIZE * 0.68; // the nocked arrow, nock to tip
+const GROUP_REST = [0.38, -0.32, -0.7]; // the viewmodel group in the camera
+const BOW_YAW = new THREE.Quaternion(), BOW_ROLL = new THREE.Quaternion(), BOW_PITCH = new THREE.Quaternion();
+const AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
+const smooth = (k) => k * k * (3 - 2 * k);
+// The drawn bow's turn: its +x down the arrow to the crosshair, its top up and canted in.
+const BOW_AIMED = (() => {
+  const at = new THREE.Vector3(...GROUP_REST).add(new THREE.Vector3(...BOW_DRAWN.at)).add(new THREE.Vector3(0, BOW_SIZE * 0.06, 0)); // the arrow rides a voxel above the grip
+  const shoot = new THREE.Vector3(0, 0, -BOW_DRAWN.converge).sub(at).normalize();
+  const top = AXIS_Y.clone().addScaledVector(shoot, -shoot.y).normalize();
+  const side = new THREE.Vector3().crossVectors(shoot, top);
+  top.multiplyScalar(Math.cos(BOW_DRAWN.cant)).addScaledVector(side, -Math.sin(BOW_DRAWN.cant));
+  side.crossVectors(shoot, top);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(shoot, top, side));
+})();
 
 /**
  * Builds the voxel forearm and fist geometry used when the player is empty-handed in first person.
@@ -230,6 +254,7 @@ export class FirstPersonItem {
     this.swingDuration = 0.28;
     this.swingKind = 'attack';
     this.draw = 0; // how far the bow is drawn, 0 to 1
+    this.aim = 0; // how far the bow has come up from rest to the aim, eased, 0 to 1
     this.kick = 0; // the jolt of a shot, fading
     this.workLeft = 0; // seconds left of watering or filling (see startWaterWork)
     this.clock = 0;
@@ -268,8 +293,13 @@ export class FirstPersonItem {
     this.isGrip = false; // a tool or weapon closed in the fist
     this.isGrimoire = false;
     this.equip = 0; // 1 just after the held item changed, easing to 0 as it comes up
-    this.groupRest = [0.38, -0.32, -0.7];
+    this.groupRest = [...GROUP_REST];
     this.mesh.add(this.nock);
+    // the bow's own string, cut from its model so it can bend back to the nock
+    this.bowFits = new Map();
+    this.bowString = new BowString(new THREE.MeshLambertMaterial({ color: 0xf2efe6, depthTest: false, depthWrite: false, transparent: true }));
+    for (const piece of [this.bowString.upper, this.bowString.lower]) piece.renderOrder = 101;
+    this.mesh.add(this.bowString.group);
     // Glowing elemental / space tip aura for held magic staves in first-person view.
     const auraMat = (opacity = 0.78) => new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -355,31 +385,50 @@ export class FirstPersonItem {
 
   // The bow, between resting and fully drawn; a fully drawn bow trembles a little, and a shot kicks.
   aimBow() {
-    const k = this.draw, lerp = (a, b) => a + (b - a) * k;
-    const shake = k >= 1 ? Math.sin(this.clock * 43) * 0.004 : 0;
+    const shake = this.draw >= 1 ? Math.sin(this.clock * 43) * 0.004 : 0;
+    if (this.isCrossbow) {
+      const [x, y, z] = CROSSBOW_REST.at;
+      this.mesh.position.set(x, y, z + this.kick * 0.09);
+      this.mesh.rotation.order = 'ZYX';
+      this.mesh.rotation.set(-this.kick * 0.25, CROSSBOW_REST.turn, CROSSBOW_REST.cant);
+      return;
+    }
+    // the bow comes up beside the crosshair early in the draw, then holds there while the string comes back
+    const k = smooth(this.aim), lerp = (a, b) => a + (b - a) * k;
     const [x0, y0, z0] = BOW_REST.at, [x1, y1, z1] = BOW_DRAWN.at;
-    this.mesh.position.set(lerp(x0, x1) + shake, lerp(y0, y1) + shake * 0.6, lerp(z0, z1) + this.kick * 0.09);
-    this.mesh.rotation.order = 'ZYX';
-    this.mesh.rotation.set(-this.kick * 0.25, lerp(BOW_REST.turn, BOW_DRAWN.turn), lerp(BOW_REST.cant, BOW_DRAWN.cant));
+    this.mesh.position.set(lerp(x0, x1) + shake, lerp(y0, y1) + shake * 0.6, lerp(z0, z1) + this.kick * 0.06);
+    BOW_YAW.setFromAxisAngle(AXIS_Y, Math.PI / 2 + BOW_REST.yaw);
+    BOW_ROLL.setFromAxisAngle(AXIS_Z, BOW_REST.roll);
+    BOW_PITCH.setFromAxisAngle(AXIS_Z, -BOW_REST.pitch);
+    this.mesh.quaternion.copy(BOW_ROLL).multiply(BOW_YAW).multiply(BOW_PITCH).slerp(BOW_AIMED, k);
+    if (this.kick) this.mesh.quaternion.multiply(BOW_PITCH.setFromAxisAngle(AXIS_Z, this.kick * 0.2)); // the shot jolts the top back
+  }
+
+  // The string bends back with the draw and snaps forward on release; the arrow rides on its nock.
+  poseBowString(dt) {
+    if (!this.bowString.group.visible) return;
+    this.bowString.pose(this.draw, dt);
+    this.nock.position.set(this.bowString.nockX + ARROW_LENGTH, this.bowString.nockY, this.bowString.top.z);
   }
 
   // How far the bow in hand is drawn (0 to 1), and which arrow is on the string (null: none shown).
   setDraw(share, arrowId = null, arrowShape = null) {
-    this.draw = this.isBow ? Math.max(0, Math.min(1, share)) : 0;
-    const show = !!(this.isBow && this.draw > 0 && arrowId && arrowShape);
+    this.draw = this.isBow && !this.isCrossbow ? Math.max(0, Math.min(1, share)) : 0;
+    const show = !!(this.draw > 0 && arrowId && (arrowShape || ARROW_LOOKS[arrowId]));
     this.nock.visible = show;
     if (!show) return;
     if (!this.nockShapes.has(arrowId)) {
-      // lying along the bow's +x, the way it shoots, with the tip at the origin
-      const g = toGeometry(arrowShape).clone();
+      // one arrow, lying along the bow's +x, the way it shoots, with the tip at the origin
+      const g = toGeometry(ARROW_LOOKS[arrowId] ? singleArrow(arrowId, 0.1) : arrowShape).clone();
       g.computeBoundingBox();
+      const length = (g.boundingBox.max.y - g.boundingBox.min.y) || 1;
       g.translate(0, -g.boundingBox.max.y, 0);
+      g.scale(ARROW_LENGTH / length, ARROW_LENGTH / length, ARROW_LENGTH / length);
       g.rotateZ(-Math.PI / 2);
       this.nockShapes.set(arrowId, g);
     }
     this.nock.geometry = this.nockShapes.get(arrowId);
-    // the string comes back as the bow is drawn, taking the arrow with it until its head is at the grip
-    this.nock.position.set(0.08 + (1 - this.draw) * 0.2, 0.012, 0);
+    this.poseBowString(0);
   }
 
   startShot() {
@@ -434,6 +483,7 @@ export class FirstPersonItem {
     if (nextKey !== this.equipKey) {
       if (this.equipKey !== undefined) this.equip = 1; // not on the very first call
       this.equipKey = nextKey;
+      this.aim = 0;
     }
     if (!id) {
       this.heldKey = null;
@@ -442,6 +492,8 @@ export class FirstPersonItem {
       this.placeMesh();
       this.isTool = false;
       this.isBow = false;
+      this.isCrossbow = false;
+      this.bowString.group.visible = false;
       this.isStaff = false;
       this.isArrow = false;
       this.staffAuraSpec = null;
@@ -455,6 +507,8 @@ export class FirstPersonItem {
     const kindTag = isTool === 'bow' ? 'bow' : isTool === 'staff' ? 'staff' : isTool === 'arrow' ? 'arrow' : isTool ? 'tool' : 'item';
     const key = `${id}:${kindTag}`;
     this.isBow = kindTag === 'bow';
+    this.isCrossbow = this.isBow && isCrossbow(id);
+    const bow = this.isBow && !this.isCrossbow;
     this.isStaff = kindTag === 'staff';
     this.isArrow = kindTag === 'arrow';
     this.isTool = !!isTool;
@@ -462,16 +516,18 @@ export class FirstPersonItem {
     this.isGrip = kindTag === 'arrow' || kindTag === 'item'; // an arrow or a block sits on the fist; a tool is shown alone
     if (!this.cache.has(key)) {
       const source = this.isArrow && ARROW_LOOKS[id] ? singleArrow(id, 0.1) : this.itemModels.get(id);
-      const geometry = toGeometry(source).clone();
+      let geometry = toGeometry(source).clone();
+      const cut = bow ? cutBowString(geometry) : null;
+      if (cut) geometry = cut.body;
       geometry.computeBoundingBox();
       const bounds = geometry.boundingBox;
       const size = bounds.getSize(new THREE.Vector3());
       const centre = bounds.getCenter(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const targetSize = this.isGrimoire ? 0.24 : this.isBow ? 0.62 : this.isStaff ? 0.62 : this.isArrow ? 0.5 : this.isTool ? 0.84 : 0.2;
+      const targetSize = this.isGrimoire ? 0.24 : this.isBow ? BOW_SIZE : this.isStaff ? 0.62 : this.isArrow ? 0.5 : this.isTool ? 0.84 : 0.2;
       const scale = targetSize / maxDim;
       // Tools, staves, and arrows pivot along their shaft/grip so swings and casts arc from the hand.
-      const pivotY = this.isGrimoire ? centre.y
+      let pivotY = this.isGrimoire ? centre.y
         : kindTag === 'staff' ? bounds.min.y + size.y * 0.36
           : kindTag === 'arrow' ? bounds.min.y + size.y * 0.3
             : kindTag === 'tool' ? bounds.min.y + size.y * 0.1
@@ -487,8 +543,16 @@ export class FirstPersonItem {
         }
         if (n) { px = hx / n; pz = hz / n; }
       }
+      const grip = bow ? bowGrip(geometry) : null; // a bow is held by its grip, mid-stave
+      if (grip) ({ x: px, y: pivotY, z: pz } = grip);
       geometry.translate(-px, -pivotY, -pz);
       geometry.scale(scale, scale, scale);
+      if (cut) {
+        const voxel = 0.1 * scale;
+        const top = cut.top.sub(grip).multiplyScalar(scale), bottom = cut.bottom.sub(grip).multiplyScalar(scale);
+        // drawn, the nock comes back until the arrow's tip rests on the grip
+        this.bowFits.set(key, { top, bottom, thickness: voxel * 0.35, nockY: voxel, drawLength: Math.max(0.05, ARROW_LENGTH + top.x - voxel) });
+      }
       geometry.computeBoundingBox();
       this.staffTipCache.set(key, id === 'cinder_grimoire' ? geometry.boundingBox.max.y * 0.55 : geometry.boundingBox.max.y * 0.86);
       this.cache.set(key, geometry);
@@ -498,8 +562,15 @@ export class FirstPersonItem {
     this.mesh.visible = true;
     this.hand.visible = this.isGrip || this.isGrimoire;
     this.placeMesh();
-    this.mesh.scale.setScalar(this.isBow ? 1.3 : 1);
-    if (!this.isBow) this.nock.visible = false;
+    this.mesh.scale.setScalar(this.isCrossbow ? 1.3 : 1);
+    if (!bow) this.nock.visible = false;
+    const fit = bow && this.bowFits.get(key);
+    if (!fit) this.bowString.group.visible = false;
+    else if (!this.bowString.group.visible || this.bowString.fitKey !== key) {
+      this.bowString.fit(fit.top, fit.bottom, fit.thickness, fit.nockY, fit.drawLength);
+      this.bowString.fitKey = key;
+      this.poseBowString(0);
+    }
     this.staffAuraSpec = this.isStaff ? staffAuraSpec(id) : null;
     this.staffAuraGroup.visible = !!(this.isStaff && this.staffAuraSpec);
     if (this.staffAuraGroup.visible) {
@@ -583,7 +654,10 @@ export class FirstPersonItem {
     const step = dt / (this.swingDuration || 0.28);
     this.swing = Math.max(0, this.swing - step);
     this.kick = Math.max(0, this.kick - dt * 5);
+    // up to the aim quickly once drawing starts, back down to rest more gently after the shot
+    this.aim += ((this.draw > 0 ? 1 : 0) - this.aim) * (1 - Math.exp(-dt * (this.draw > 0 ? 14 : 6)));
     this.rest();
+    this.poseBowString(dt);
     if (this.workLeft > 0) {
       if (this.mesh.visible) return void this.poseWaterWork(dt);
       this.workLeft = 0; // the can was put away part-way through
@@ -683,6 +757,7 @@ export class FirstPersonItem {
     this.mesh.material.dispose();
     this.hand.material.dispose();
     this.nock.material.dispose();
+    this.bowString.upper.material.dispose();
     this.hand.geometry.dispose();
     for (const part of [this.staffAuraCore, this.staffAuraHalo, this.staffAuraRing, this.staffAuraVoid, ...this.staffAuraMotes]) {
       part.geometry.dispose();

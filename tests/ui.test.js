@@ -414,8 +414,8 @@ describe('first-person held item', () => {
 
   it('classifies grip kinds and holds staves, arrows, and bows properly in 3rd and 1st person', async () => {
     const { buildItemModels, buildModels } = await import('../src/render/models.js');
-    const { PlayerModel, heldGripKind } = await import('../src/render/characters.js');
-    const { FirstPersonItem } = await import('../src/render/firstperson.js');
+    const { PlayerModel, heldGripKind, BOW_STANCE } = await import('../src/render/characters.js');
+    const { FirstPersonItem, FIRST_PERSON_FOV } = await import('../src/render/firstperson.js');
     const { ITEMS } = await import('../src/game/items.js');
     const { DEFAULT_LOOK } = await import('../src/game/looks.js');
 
@@ -449,16 +449,71 @@ describe('first-person held item', () => {
     player.update(0.016, false, 0);
     expect(player.held.rotation.y).toBeCloseTo(0);
 
-    // Third-person bow: oriented forward (-PI/2) and displays nocked arrow while drawing.
+    // Third-person bow: in the left hand (armL; the frame is mirrored), its string cut out to bend.
+    // Carried, its lower tip stays above the knees; drawn, the body turns side-on, the bow faces the
+    // way the figure faces and the string comes back with the arrow on it.
     player.setHeld('longbow', 'bow');
-    expect(player.held.rotation.y).toBeCloseTo(-Math.PI / 2);
+    let hand = player.held;
+    while (hand && hand !== player.armL) hand = hand.parent;
+    expect(hand).toBe(player.armL);
+    expect(player.bowString.group.visible).toBe(true);
+    const lowest = () => {
+      player.group.updateMatrixWorld(true);
+      const pos = player.held.geometry.getAttribute('position'), v = new THREE.Vector3();
+      let low = Infinity;
+      for (let i = 0; i < pos.count; i++) low = Math.min(low, v.fromBufferAttribute(pos, i).applyMatrix4(player.held.matrixWorld).y);
+      return low - player.group.position.y;
+    };
+    player.update(0.016, false, 0);
+    expect(lowest()).toBeGreaterThan(0.3); // knees are at 0.25
+    const straight = player.bowString.nockX;
     player.setDraw(0.8, 'fire_arrow');
     expect(player.heldNock.visible).toBe(true);
     player.update(0.016, false, 0);
-    expect(player.held.rotation.y).toBeCloseTo(-Math.PI / 2);
-    expect(player.held.rotation.x + player.armR.rotation.x).toBeCloseTo(0);
+    player.group.updateMatrixWorld(true);
+    expect(player.frame.rotation.y).toBeCloseTo(-BOW_STANCE.aim.turn);
+    const shoots = new THREE.Vector3(1, 0, 0).transformDirection(player.held.matrixWorld);
+    expect(shoots.z).toBeGreaterThan(0.99); // the figure faces +z
+    expect(player.bowString.nockX).toBeLessThan(straight - 0.1);
     player.setDraw(0, null);
     expect(player.heldNock.visible).toBe(false);
+
+    // First-person bow: at rest the whole bow is on screen, gripped in the lower right. Drawn, it
+    // stays right of the crosshair and the arrow's line runs through the crosshair.
+    const view = new THREE.PerspectiveCamera(FIRST_PERSON_FOV, 1, 0.05, 100);
+    const bowView = new FirstPersonItem(view, itemModels);
+    bowView.setHeld('hunting_bow', 'bow');
+    bowView.update(1);
+    const onScreen = (local, object) => {
+      view.updateMatrixWorld(true);
+      return local.clone().applyMatrix4(object.matrixWorld).project(view);
+    };
+    const spread = () => {
+      const pos = bowView.mesh.geometry.getAttribute('position'), v = new THREE.Vector3();
+      const box = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+      for (let i = 0; i < pos.count; i++) {
+        const p = onScreen(v.fromBufferAttribute(pos, i), bowView.mesh);
+        box.x0 = Math.min(box.x0, p.x); box.x1 = Math.max(box.x1, p.x);
+        box.y0 = Math.min(box.y0, p.y); box.y1 = Math.max(box.y1, p.y);
+      }
+      return box;
+    };
+    let box = spread(), grip = onScreen(new THREE.Vector3(), bowView.mesh);
+    expect(grip.x).toBeGreaterThan(0);
+    expect(grip.y).toBeLessThan(0);
+    expect(box.x0).toBeGreaterThan(0);
+    expect(box.x1).toBeLessThan(1);
+    expect(box.y0).toBeGreaterThan(-1);
+    expect(box.y1).toBeLessThan(1);
+    bowView.setDraw(1, 'arrow', itemModels.get('arrow'));
+    for (let i = 0; i < 30; i++) bowView.update(0.05);
+    box = spread();
+    expect(box.x0).toBeGreaterThan(0.05);
+    const tip = onScreen(new THREE.Vector3(), bowView.nock), tail = onScreen(new THREE.Vector3(-0.3, 0, 0), bowView.nock);
+    const miss = Math.abs((tip.x - tail.x) * -tail.y - (tip.y - tail.y) * -tail.x) / Math.hypot(tip.x - tail.x, tip.y - tail.y);
+    expect(miss).toBeLessThan(0.02);
+    expect(tip.x).toBeLessThan(tail.x); // pointing in toward the crosshair
+    bowView.dispose();
 
     // First-person staff and arrow grips use their dedicated profiles.
     const camera = new THREE.PerspectiveCamera();
