@@ -58,7 +58,7 @@ import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
 import { Goals, GOALS, rewardText } from './goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
-import { campFor, campAtSpot, friendlyGround, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
+import { campFor, campAtSpot, friendlyGround, planStarterOres, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { planExileCity, exileCityAtSpot, inExileSanctuary } from '../world/exile-city.js';
 import { planBeginningCity, beginningCityAtSpot } from '../world/beginning-city.js';
 import { sitesFor, TWELVE_CLEAR } from '../world/twelve.js';
@@ -613,6 +613,14 @@ export class Game {
       Object.assign(p, { x: p.spawn.x + 0.5, z: p.spawn.z + 0.5, y: undefined, vy: 0, riding: null, bed: null, lost: null });
       this.vehicles = [];
     }
+    // Guarantee a few surface coal & copper rocks within easy reach of spawn for the opening goals.
+    // Fresh/relocated worlds plan them deterministically; saves restore them; older saves stay untouched.
+    const savedStarterOres = !this.relocated && Array.isArray(save?.starterOres)
+      ? save.starterOres.filter((o) => o && Number.isInteger(o.x) && Number.isInteger(o.z) && (o.t === 'rock_coal' || o.t === 'rock_copper'))
+        .map((o) => ({ x: o.x, z: o.z, t: o.t, v: Number.isInteger(o.v) ? (o.v & 3) : 0 }))
+      : null;
+    this.starterOres = savedStarterOres ?? (fresh || this.relocated ? planStarterOres(this.gen, this.player.spawn) : []);
+    if (this.starterOres.length) this.gen.setStarterOres(this.starterOres);
     if (save?.player && !save.cliffCastles && !this.relocated) {
       const lift = entity => {
         if (!Number.isFinite(entity.y)) return;
@@ -941,7 +949,7 @@ export class Game {
   serialize() {
     return {
       version: SAVE_VERSION,
-      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: this.groundToSave(),
+      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, starterOres: this.starterOres?.length ? this.starterOres : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: this.groundToSave(),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), trials: this.trials.toJSON(),
