@@ -1,5 +1,6 @@
 import { roofTurn } from './world/castle-roofs.js';
 import * as THREE from 'three';
+import { WebGPURenderer } from 'three/webgpu';
 import { installControllers } from './ui/controllers.js';
 import { onPress, DOUBLE_TAP_MS } from './ui/touch-look.js';
 import { ChestGlow } from './render/chestglow.js';
@@ -286,7 +287,12 @@ if (import.meta.env.DEV) window.__game = game; // a handle for poking at the gam
 
 // ---------- scene ----------
 installAerialHaze(); // before anything is drawn, so every fogged material has the air's tint
-const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true });
+// ?webgpu: the WebGPU renderer, on trial (it falls back to WebGL 2 by itself where WebGPU is missing)
+const renderer = params.has('webgpu')
+  ? new WebGPURenderer({ canvas: $('game'), antialias: true })
+  : new THREE.WebGLRenderer({ canvas: $('game'), antialias: true });
+if (renderer.isWebGPURenderer) await renderer.init();
+if (import.meta.env.DEV) window.__renderer = renderer;
 const canvas = renderer.domElement;
 // How much is drawn, chosen afresh as the frame rate rises and falls, never above the player's chosen
 // quality (see render/quality.js). A touch device aims at a steady 30 frames a second, a desktop at 60.
