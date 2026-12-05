@@ -353,7 +353,7 @@ export function reachHand(arm, point, side, stretch = 1) {
 
 // Solve the two equal-length leg segments to a sole target. Undo the body twist and
 // weight shift first so a planted foot stays on its mark as the hips move over it.
-function placeFoot(hero, leg, hinge, x, lift, z) {
+export function placeFoot(hero, leg, hinge, x, lift, z) {
   const frame = hero.frame;
   foot.set(x, lift, z).multiply(frame.scale).sub(frame.position)
     .applyQuaternion(inverse.copy(frame.quaternion).invert()).divide(frame.scale).sub(leg.position);
