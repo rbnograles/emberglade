@@ -1019,6 +1019,10 @@ export class SkillFx {
       this.ring(d.x, d.z, r * 1.03, palette.accent, 0.72, y);
       s.burst(d.x, y + 0.6, d.z, palette.primary, 24, Math.min(24, 2 + r * 0.25));
       this.willStorm(d.x, d.z, r, d.rank ?? 1, palette);
+      // each pulse also throws lightning out from the body and a gust of wind with it
+      const rank = d.rank ?? 1;
+      this.willBurst(3 + Math.ceil(rank / 2), Math.min(12, 4 + rank), palette, { life: 0.26 });
+      this.willGust(Math.min(r, 8 + rank * 1.5), palette, { streaks: 12 + rank, dust: false, life: 0.5 });
       return;
     }
     if (d.look === 'rift') {
@@ -3963,6 +3967,7 @@ export class SkillFx {
       return;
     }
     if (type === 'skill') {
+      if (d.look === 'haki' && d.kind === 'zone') return void this.willRelease(d);
       if (this.castFx(d)) return; // a skill with a look of its own
       // anything else that bursts round the caster (Stillness, the Decree, ...): a ring, and sparks thrown out
       if (d.kind !== 'burst') return;
@@ -4235,7 +4240,7 @@ export class SkillFx {
   // Conqueror's Will, one pulse: black lightning comes down from high in the sky at the edge of its reach,
   // all round, more of it the stronger the will; when the reach is beyond sight some fall nearer, where they show.
   willStorm(x, z, r, rank, palette) {
-    const n = Math.min(14, 3 + rank), near = r > 40;
+    const n = Math.min(24, 5 + rank * 2), near = r > 40;
     const bolts = [];
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, rr = near && i % 2 ? 12 + Math.random() * 24 : r * (0.8 + Math.random() * 0.2);
@@ -4248,10 +4253,116 @@ export class SkillFx {
         const { bx, bz, gy, top } = bolts.shift(), foot = new THREE.Vector3(bx, gy + 0.3, bz);
         this.zap(new THREE.Vector3(bx + (Math.random() - 0.5) * 4, top, bz + (Math.random() - 0.5) * 4), foot, WILL_BOLT.bolt, palette.primary, { thick: 0.32, spread: 2, life: 0.28, segs: 10 });
         this.zap(new THREE.Vector3(bx, top, bz), foot, palette.primary, palette.accent, { thick: 0.1, life: 0.2, segs: 8 });
+        // a fork off the bolt, halfway down
+        const mid = new THREE.Vector3(bx, gy + (top - gy) * (0.35 + Math.random() * 0.3), bz), fa = Math.random() * Math.PI * 2, fl = 3 + Math.random() * 4;
+        this.zap(mid, new THREE.Vector3(bx + Math.cos(fa) * fl, mid.y - fl * 0.8, bz + Math.sin(fa) * fl), WILL_BOLT.bolt, palette.accent, { thick: 0.14, life: 0.22, segs: 6 });
         this.sprite('halo_ring', bx, gy + 0.1, bz, { face: 'ground', hex: palette.primary, size: 1, grow: 3, life: 0.4, opacity: 0.8, order: 5 });
         this.sparks.burst(bx, gy + 0.5, bz, palette.primary, 6, 2.4);
       }
     }, () => {});
+  }
+
+  // A bolt from o to b (THREE.Vector3s) with `forks` shorter bolts torn off it to the side.
+  willFork(o, b, palette, { thick = 0.16, life = 0.22, forks = 1 } = {}) {
+    this.zap(o, b, WILL_BOLT.bolt, palette.primary, { thick, life, segs: 8 });
+    const len = o.distanceTo(b), heading = Math.atan2(b.z - o.z, b.x - o.x);
+    for (let f = 0; f < forks; f++) {
+      const from = o.clone().lerp(b, 0.3 + Math.random() * 0.45), fl = len * (0.3 + Math.random() * 0.3);
+      const a = heading + (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.6);
+      const to = from.clone().add(new THREE.Vector3(Math.cos(a) * fl, (Math.random() - 0.6) * fl * 0.5, Math.sin(a) * fl));
+      this.zap(from, to, WILL_BOLT.bolt, palette.accent, { thick: thick * 0.6, life: life * 0.8, segs: 5 });
+    }
+  }
+
+  // Conqueror's Will leaving the body: n bolts of black lightning thrown out all round from the chest, up
+  // to `reach` long, most of them coming down onto the ground at their end. None goes straight back at
+  // the close camera.
+  willBurst(n, reach, palette, { thick = 0.12, life = 0.24, forks = 1 } = {}) {
+    const p = this.game.player, y = (p.y ?? this.y(p.x, p.z)) + 1.1, cam = this.camera;
+    const back = cam ? Math.atan2(cam.position.z - p.z, cam.position.x - p.x) : null;
+    for (let i = 0; i < n; i++) {
+      let a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+      if (back != null && Math.abs(Math.atan2(Math.sin(a - back), Math.cos(a - back))) < 0.45) a += (Math.random() < 0.5 ? -1 : 1) * 1.1;
+      const len = reach * (0.55 + Math.random() * 0.45), c = Math.cos(a), s = Math.sin(a);
+      const o = new THREE.Vector3(p.x + c * 0.8, y + (Math.random() - 0.5) * 0.8, p.z + s * 0.8);
+      const ex = p.x + c * len, ez = p.z + s * len, gy = this.y(ex, ez), grounded = Math.random() < 0.6 && gy > y - 6;
+      const end = new THREE.Vector3(ex, grounded ? gy + 0.2 : y + (Math.random() - 0.3) * len * 0.4, ez);
+      this.willFork(o, end, palette, { thick, life, forks });
+      if (grounded) this.sparks.burst(ex, gy + 0.3, ez, palette.primary, 3, 1.6);
+    }
+  }
+
+  // A gust of the will: fine rings of pressure racing out at knee and chest height, streaks of wind driven
+  // out in a spiral, spirals of wind rolling away, and dust thrown up off the ground.
+  willGust(reach, palette, { streaks = 18, dust = true, life = 0.6 } = {}) {
+    const p = this.game.player, gy = this.y(p.x, p.z), y = p.y ?? gy, x = p.x, z = p.z, wind = 0xe8eef5;
+    const ringMat = glow(wind, 0.7), edgeMat = glow(palette.accent, 0.55), lineMat = glow(wind, 0.75), tintMat = glow(palette.accent, 0.6);
+    const rings = [[ringMat, 0.45, 0], [edgeMat, 1.35, 0.06], [ringMat, 0.9, 0.14]].map(([mat, h, delay]) => {
+      const m = this.mesh(thinRingGeometry, mat);
+      m.rotation.set(-Math.PI / 2 + (Math.random() - 0.5) * 0.12, 0, (Math.random() - 0.5) * 0.12);
+      m.visible = false;
+      return { m, h, delay };
+    });
+    const lines = Array.from({ length: streaks }, (_, i) => {
+      const m = this.mesh(sheetGeometry, i % 3 ? lineMat : tintMat);
+      m.visible = false;
+      return { m, a: (i / streaks) * Math.PI * 2 + Math.random() * 0.3, h: 0.25 + Math.random() * 1.8, r0: 0.8 + Math.random() * 0.8, sp: 0.75 + Math.random() * 0.4, delay: Math.random() * 0.12, curl: 0.25 + Math.random() * 0.3 };
+    });
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    this.play(life + 0.15, (age) => {
+      for (const rg of rings) {
+        const k = Math.min(1, Math.max(0, (age - rg.delay) / life));
+        rg.m.visible = age >= rg.delay && k < 1;
+        rg.m.position.set(x, y + rg.h, z);
+        rg.m.scale.setScalar(0.8 + reach * (1 - (1 - k) ** 2));
+        rg.m.material.opacity = (rg.m.material === edgeMat ? 0.7 : 0.85) * (1 - k);
+      }
+      for (const ln of lines) {
+        const k = Math.min(1, Math.max(0, (age - ln.delay) / life)), r = ln.r0 + reach * ln.sp * (1 - (1 - k) ** 2), len = 0.6 + 2.4 * Math.sin(Math.PI * k);
+        ln.m.visible = age >= ln.delay && k < 1;
+        if (!ln.m.visible) continue;
+        // each streak curls a little as it runs out, so the whole reads as a spiral of wind
+        const t0 = ln.a + ln.curl * k, t1 = ln.a + ln.curl * Math.min(1, k + len / Math.max(1, reach)), r1 = r + len;
+        a.set(x + Math.cos(t0) * r, y + ln.h, z + Math.sin(t0) * r);
+        b.set(x + Math.cos(t1) * r1, y + ln.h, z + Math.sin(t1) * r1);
+        ln.m.position.copy(a).lerp(b, 0.5);
+        ln.m.lookAt(b);
+        ln.m.scale.set(0.1, 0.1 * (1 - k) + 0.02, a.distanceTo(b));
+      }
+      lineMat.opacity = 0.75 * Math.max(0, 1 - age / (life + 0.1));
+      tintMat.opacity = 0.6 * Math.max(0, 1 - age / (life + 0.1));
+    }, () => this.drop([...rings.map((rg) => rg.m), ...lines.map((ln) => ln.m)], [ringMat, edgeMat, lineMat, tintMat]));
+    for (let i = 0; i < 7; i++) {
+      const t = (i / 7) * Math.PI * 2 + Math.random() * 0.4, tx = x + Math.cos(t) * 1.5, tz = z + Math.sin(t) * 1.5;
+      if (this.blocksView(tx, tz)) continue;
+      this.sprite('twirl', tx, y + 0.6 + Math.random(), tz, { hex: wind, size: 1, grow: 2.4, life: 0.7, opacity: 0.55, spin: 6, drift: { x: Math.cos(t) * reach * 0.8, z: Math.sin(t) * reach * 0.8 }, order: 7 });
+    }
+    if (dust && Math.abs(y - gy) < 2) this.sprite('smoke_ring', x, gy + 0.2, z, { face: 'ground', hex: 0xd8d2c4, size: 2, grow: reach * 0.9, life: life * 1.4, opacity: 0.6, spin: 1.2, order: 4 });
+  }
+
+  // The will cast: a flash at the body, two waves of black lightning thrown out all round it, a gust of
+  // wind racing out, and a ring of pressure over the ground.
+  willRelease(d) {
+    const p = this.game.player, palette = hakiPalette(d.rank, d.ex), rank = d.rank ?? 1, y = p.y ?? this.y(p.x, p.z);
+    const reach = Math.min(15, 5 + rank);
+    this.flash(p.x, y + 1.1, p.z, palette.primary, 1.8, 0.28);
+    this.willCrackle(p.x, y + 1.1, p.z, 1.6, 6);
+    this.willBurst(6 + rank, reach, palette, { thick: 0.15, life: 0.3 });
+    this.play(0.2, () => {}, () => this.willBurst(3 + Math.ceil(rank / 2), reach * 0.8, palette, { thick: 0.11, life: 0.24, forks: 0 }));
+    this.willGust(reach * 1.6, palette, { streaks: 24 + rank * 2, life: 0.7 });
+    this.shockRing(p.x, this.y(p.x, p.z), p.z, reach, palette.primary, { life: 0.5 });
+  }
+
+  // While the will holds: black lightning crackles off the body and out over the ground, more of it the
+  // higher the stage, and wind curls out round the caster.
+  willAura(zone, palette, dt) {
+    const p = this.game.player, rank = zone.hakiStage ?? 1, y = p.y ?? this.y(p.x, p.z);
+    if (Math.random() < dt * (2.5 + rank * 0.7)) this.willBurst(1, 2.5 + rank * 0.45, palette, { thick: 0.08, life: 0.12 + Math.random() * 0.1, forks: Math.random() < rank / 12 ? 1 : 0 });
+    if (Math.random() < dt * 5) this.willCrackle(p.x, y + 0.6 + Math.random() * 1.2, p.z, 1.1, 1);
+    if (Math.random() < dt * 14) {
+      const a = Math.random() * Math.PI * 2, h = 0.15 + Math.random() * 1.6;
+      this.sparks.one('swirl', p.x + Math.cos(a) * 0.8, y + h, p.z + Math.sin(a) * 0.8, Math.random() < 0.7 ? 0xe8eef5 : palette.accent, { vx: (Math.cos(a) - Math.sin(a) * 0.8) * 5, vy: 0.4, vz: (Math.sin(a) + Math.cos(a) * 0.8) * 5, life: 0.45, size: 0.26, spin: 10 });
+    }
   }
 
   // The blizzard's ice: spikes of clear ice burst up here and there in the circle, stand, and shatter.
@@ -5317,6 +5428,7 @@ export class SkillFx {
         }
       }
       if (zone.look === 'rift') this.riftZone(zone, m, y, dt, clock);
+      if (zone.look === 'haki' && zone.self) this.willAura(zone, haki, dt);
       if (zone.look === 'haki' && Math.random() < 0.75) {
         const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 4;
         const color = Math.random() < 0.2 ? haki.core : Math.random() < 0.55 ? haki.primary : haki.accent;
