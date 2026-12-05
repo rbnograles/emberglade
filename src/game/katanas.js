@@ -13,17 +13,17 @@
  */
 export const KATANA_ITEMS = Object.freeze({
   sparkreed_katana: {
-    name: 'Sparkreed katana', weapon: 10, cleave: 0.2, uses: 1100, stack: 1,
+    name: 'Sparkreed katana', weapon: 10, cleave: 0.2, uses: 1100, stack: 1, stance: 'iai',
     lightning: { arcs: 1, leap: 4, share: 0.3, stun: 0.2, sky: 0 },
     hint: 'LMB: a quick, thin blade. Each blow throws a spark into one foe near the one you hit. In Armament Will the spark turns black',
   },
   stormline_katana: {
-    name: 'Stormline katana', weapon: 17, cleave: 0.25, uses: 2400, stack: 1,
+    name: 'Stormline katana', weapon: 17, cleave: 0.25, uses: 2400, stack: 1, stance: 'iai',
     lightning: { arcs: 3, leap: 5, share: 0.45, stun: 0.45, sky: 0 },
     hint: 'LMB: lightning jumps from the blade through three foes and stuns them. In Armament Will it turns black and reaches further',
   },
   nightbolt_katana: {
-    name: 'Nightbolt katana', weapon: 30, cleave: 0.3, great: 1.35, uses: 6000, relic: true, stack: 1,
+    name: 'Nightbolt katana', weapon: 30, cleave: 0.3, great: 1.35, uses: 6000, relic: true, stack: 1, stance: 'iai',
     lightning: { arcs: 2, leap: 5, share: 0.4, stun: 0.4, sky: 3, willSky: true },
     hint: 'Relic. LMB: every third blow calls lightning down from the sky (1.35x to great creatures). In Armament Will every blow calls black lightning',
   },

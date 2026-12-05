@@ -39,10 +39,12 @@ const prefersReducedMotion = (() => {
 const unit = (n, fallback) => (Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : fallback);
 
 // Sword motion saved from the Motion lab (animation.html): the stance and weapon placement the
-// third-person hero uses with a sword. Null keeps the game's own swing.
+// third-person hero uses with a sword. Null: every sword plays its own attack pattern with the lab's
+// default timing; { off: true }: the game's own swing.
 const SWORD_NUMBERS = { attackTime: [0.25, 1.2], bodyWeight: [0, 1.5], guard: [-0.5, 0.8], tilt: [-0.6, 0.6], tpLength: [0.5, 2.2], tpSlide: [-0.3, 0.3], tpPitch: [-1, 1], tpHeading: [-1.2, 1.2], tpRoll: [-1.2, 1.2] };
 export function normalizeSwordMotion(raw) {
   if (!raw || typeof raw !== 'object') return null;
+  if (raw.off === true) return { off: true };
   const out = { stance: ['drawn', 'low', 'great', 'iai'].includes(raw.stance) ? raw.stance : 'drawn' };
   for (const [key, [lo, hi]] of Object.entries(SWORD_NUMBERS)) {
     if (Number.isFinite(raw[key])) out[key] = Math.max(lo, Math.min(hi, raw[key]));

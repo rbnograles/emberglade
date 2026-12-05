@@ -209,13 +209,13 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   world_feller: { name: 'World-Feller axe', tool: 'axe', power: 12, aoe: 2, uses: 8000, relic: true, stack: 1, hint: 'Relic tool. LMB: fells target tree and sweeps surrounding trees and brush within 2 tiles' },
   harvest_scythe: { name: 'Harvester scythe', tool: 'hoe', weapon: 22, cleave: 0.6, aoe: 1, uses: 6000, relic: true, stack: 1, hint: 'Relic tool & blade. LMB: tills, harvests crops, or gathers plants in a 3x3 sweep, and cleaves foes' },
   // Craftable Mythic Apex Weapons (forged from deep alloys & boss drops, rivaling Guild S–EX weapons)
-  dawnbreaker_blade: { name: 'Dawnbreaker greatsword', weapon: 44, great: 1.75, cleave: 0.5, uses: 7500, relic: true, stack: 1, hint: 'Mythic weapon. Unleashes solar blade arcs that cleave nearby foes and deal 1.75x melee damage to great creatures' },
+  dawnbreaker_blade: { name: 'Dawnbreaker greatsword', weapon: 44, great: 1.75, cleave: 0.5, uses: 7500, relic: true, stack: 1, stance: 'great', hint: 'Mythic weapon. Unleashes solar blade arcs that cleave nearby foes and deal 1.75x melee damage to great creatures' },
   astral_weaver_staff: { name: 'Astral Weaver staff', magic: { damage: 54, mana: 7, cd: 0.32, speed: 52, range: 64, radius: 4.0, chain: 4, leap: 9, great: 1.9, look: 'stars' }, uses: 7500, relic: true, stack: 1, hint: 'Mythic staff. LMB: explosive chaining star-lance dealing 1.9x power to great creatures (7 mana)' },
   starfall_bow: { name: 'Starfall longbow', ranged: { damage: 48, speed: 48, draw: 0.52, great: 2.2 }, uses: 7500, relic: true, stack: 1, hint: 'Mythic bow. Rapid-draw starlight arrows dealing 2.2x damage to great creatures' },
   titan_crusher: { name: 'Titan-Crusher warhammer', weapon: 64, great: 2.4, stun: 1.3, cleave: 0.55, uses: 10000, relic: true, stack: 1, hint: 'Apex craftable weapon. Seismic shockwave slams that stun foes for 1.3s, cleave, and deal 2.4x to great creatures' },
   // Exclusive Adventurers' Guild rank reward weapons & staves (non-craftable)
   b_greatsword: { name: 'Knight\'s claymore', weapon: 14, cleave: 0.3, uses: 1100, stack: 1, hint: 'Exclusive Rank B Guild reward' },
-  a_runeblade: { name: 'Runeblade', weapon: 18, cleave: 0.35, uses: 1500, stack: 1, hint: 'Exclusive Rank A Guild reward' },
+  a_runeblade: { name: 'Runeblade', weapon: 18, cleave: 0.35, uses: 1500, stack: 1, stance: 'low', hint: 'Exclusive Rank A Guild reward' },
   a_aether_staff: { name: 'Aether staff', magic: { damage: 22, mana: 6, cd: 0.42, speed: 38, range: 44, pierce: true, look: 'arcane' }, uses: 1400, stack: 1, hint: 'Exclusive Rank A Guild reward. LMB: piercing aether lance (6 mana)' },
   s_halberd: { name: 'Vanguard\'s halberd', weapon: 24, cleave: 0.4, great: 1.25, uses: 2400, stack: 1, hint: 'Exclusive Rank S Guild reward' },
   s_solar_staff: { name: 'Solar staff', magic: { damage: 30, mana: 8, cd: 0.42, speed: 40, range: 50, radius: 3.6, burn: 5, great: 1.4, look: 'solar' }, uses: 2400, stack: 1, hint: 'Exclusive Rank S Guild reward. LMB: blazing solar flare orb that detonates in a sun corona (8 mana)' },
@@ -223,7 +223,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
   ss_astral_staff: { name: 'Astral staff', magic: { damage: 38, mana: 9, cd: 0.38, speed: 46, range: 56, chain: 3, leap: 8, great: 1.6, look: 'lightning' }, uses: 3600, stack: 1, hint: 'Exclusive Rank SS Guild reward. LMB: astral chain lightning lance (9 mana)' },
   sss_greatsword: { name: 'Abyssal greatsword', weapon: 42, cleave: 0.5, stun: 0.6, great: 1.7, uses: 5500, stack: 1, hint: 'Exclusive Rank SSS Guild reward' },
   sss_celestial_staff: { name: 'Celestial staff', magic: { damage: 48, mana: 10, cd: 0.34, speed: 50, range: 62, radius: 4.0, chain: 4, leap: 9, great: 1.9, look: 'stars' }, uses: 5500, stack: 1, hint: 'Exclusive Rank SSS Guild reward. LMB: celestial starburst & starlight chain (10 mana)' },
-  ex_blade: { name: 'Sovereign\'s blade', weapon: 58, cleave: 0.6, stun: 1.0, great: 2.2, uses: 9000, stack: 1, hint: 'Exclusive Rank EX Guild reward. Unleashes royal sovereign slash waves' },
+  ex_blade: { name: 'Sovereign\'s blade', weapon: 58, cleave: 0.6, stun: 1.0, great: 2.2, uses: 9000, stack: 1, stance: 'great', hint: 'Exclusive Rank EX Guild reward. Unleashes royal sovereign slash waves' },
   ex_staff: { name: 'Sovereign\'s staff', magic: { damage: 68, mana: 10, cd: 0.3, speed: 56, range: 70, radius: 4.6, pierce: true, chain: 5, leap: 11, great: 2.2, look: 'decree' }, uses: 9000, stack: 1, hint: 'Exclusive Rank EX Guild reward. LMB: piercing sovereign decree nova with chaining light pillars (10 mana)' },
   /**
    * Dungeon-exclusive weapons awarded only for clearing multi-floor dungeons (Tiers I–VI, 10–100 floors).
@@ -236,7 +236,7 @@ battlement: { name: 'Battlement', place: 'battlement', hint: 'RMB: place. A toot
    * - Supports all three combat styles (melee with cleave/stun/great, ranged bows/crossbows, and magic staves).
    * - Integrates natively with `melee.js`, `archery.js`, `game.js` magic casting, and voxel icon rendering.
    */
-  delver_fang: { name: 'Delver\'s fang', weapon: 11, uses: 900, stack: 1, dungeonExclusive: true, dungeonTier: 1, hint: 'Dungeon-exclusive Tier I weapon. Forged in the depths of an Iron Delve' },
+  delver_fang: { name: 'Delver\'s fang', weapon: 11, uses: 900, stack: 1, stance: 'low', dungeonExclusive: true, dungeonTier: 1, hint: 'Dungeon-exclusive Tier I weapon. Forged in the depths of an Iron Delve' },
   crypt_wand: { name: 'Cryptfire wand', magic: { damage: 15, mana: 4, cd: 0.38, speed: 36, range: 38, burn: 3.5, look: 'fire' }, uses: 750, stack: 1, dungeonExclusive: true, dungeonTier: 1, hint: 'Dungeon-exclusive Tier I weapon. LMB: searing cryptfire bolt (4 mana)' },
   silver_reaver: { name: 'Silvermane reaver', weapon: 16, cleave: 0.35, uses: 1400, stack: 1, dungeonExclusive: true, dungeonTier: 2, hint: 'Dungeon-exclusive Tier II weapon. Cleaves nearby foes in a silver arc' },
   moonvault_bow: { name: 'Moonvault recurve', ranged: { damage: 18, speed: 36, draw: 0.68 }, uses: 1200, stack: 1, dungeonExclusive: true, dungeonTier: 2, hint: 'Dungeon-exclusive Tier II bow. Fast-draw silvered recurve from a Silver Crypt' },

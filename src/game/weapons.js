@@ -82,7 +82,7 @@ export const WEAPON_ITEMS = Object.freeze({
     hint: 'Hold LMB to draw, let go to shoot. Sinew-backed warbow. Needs arrows',
   },
   silver_rapier: {
-    name: 'Silver rapier', weapon: 10, cleave: 0.25, uses: 850, stack: 1,
+    name: 'Silver rapier', weapon: 10, cleave: 0.25, uses: 850, stack: 1, stance: 'low',
     hint: 'LMB: balanced duelist blade carried by elite soldiers and stalkers',
   },
   venom_fang_dagger: {
