@@ -571,6 +571,8 @@ export class Hud {
     const biomeId = tile.water && tile.salt ? 'ocean' : tile.biome;
     $('biome').textContent = `${placeName(tile)} · ${regionBandText(biomeId)}`;
     const goal = g.goals.current;
+    // the goal is the first section of the Goals & Tasks tracker; it leaves once every goal is done
+    $('goal').hidden = !goal;
     if (goal) {
       const { done, total } = g.goals.status;
       $('goal-title').textContent = `GOAL ${g.goals.index + 1}/${GOALS.length}`;
@@ -664,9 +666,9 @@ export class Hud {
       quests.dataset.lines = lines;
       const rows = lines.split('\n'), followed = rows.pop(), readyCount = Number(rows.pop() || 0), count = rows.pop();
       const nonEmpty = rows.filter(Boolean);
-      quests.hidden = !nonEmpty.length;
+      quests.dataset.rows = nonEmpty.length;
       const head = quests.firstElementChild;
-      head.querySelector('small').textContent = count || 'Tasks';
+      head.querySelector('small').textContent = count || 'Goals & Tasks';
       const badge = head.querySelector('.quests-ready-pill');
       badge.hidden = readyCount === 0;
       badge.textContent = `${readyCount} ready`;
@@ -701,9 +703,11 @@ export class Hud {
         }
         return row;
       });
-      while (head.nextElementSibling) head.nextElementSibling.remove();
+      const goalEl = $('goal'); // the goal section stays; only the task rows under it are rebuilt
+      while (goalEl.nextElementSibling) goalEl.nextElementSibling.remove();
       quests.append(...rowEls);
     }
+    quests.hidden = !goal && quests.dataset.rows === '0';
     const minutes = Math.floor(((6 + g.time * 24) % 24) * 60);
     const clock = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
     $('day').textContent = `${g.isNight ? '☾' : '☀'} DAY ${g.day} · ${clock}`;
