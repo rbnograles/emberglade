@@ -415,6 +415,10 @@ body:has(#bossbar:not([hidden])) #console-announce {
   --ca-veil: rgba(14, 24, 30, 0.82);
 }
 
+@media (pointer: coarse) and (max-height: 560px) and (orientation: landscape) {
+  #zone-strip[data-kind='territory'] { display: none; }
+}
+
 /* ---------- Touch / Mobile Compact Layout ---------- */
 @media (pointer: coarse) {
   #zone-strip {

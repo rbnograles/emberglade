@@ -41,6 +41,30 @@ describe('great creatures keep territories', () => {
 
   const landTerritory = (g) => g.territories.near(0, 0, 3000).find((t) => !t.sea);
 
+  it('announces a phone discovery outside the arena before the boss wakes, once per territory', () => {
+    const g = newGame(), t = landTerritory(g);
+    const id = `boss-discovery:${t.key}`;
+    const discoveries = () => g.zones.history.filter((entry) => entry.id === id);
+
+    goTo(g, t.x + t.radius + 20, t.z);
+    g.territories.tick(1);
+    expect(g.territories.seen.has(t.key)).toBe(false);
+    expect(discoveries()).toEqual([]);
+
+    g.zones.phoneHud = true;
+    g.territories.tick(1);
+    expect(g.territories.seen.has(t.key)).toBe(true);
+    expect(g.territories.out(t)).toBeNull();
+    expect(discoveries()).toHaveLength(1);
+    expect(discoveries()[0].title).toBe(LORE[t.kind].name);
+
+    goTo(g, t.x + t.radius + 100, t.z);
+    g.territories.tick(1);
+    goTo(g, t.x + t.radius + 20, t.z);
+    g.territories.tick(1);
+    expect(discoveries()).toHaveLength(1);
+  });
+
   it('never brings a great creature out at random', () => {
     const g = newGame();
     for (let i = 0; i < 3000; i++) {

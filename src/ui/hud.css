@@ -147,8 +147,7 @@ canvas#game { touch-action: none; }
 .damage-numbers .dmg.boss { font-size: 19px; color: #ffe08a; }
 .damage-numbers .dmg.crit { font-size: 22px; color: #ff8a3a; }
 .damage-numbers .dmg.crit::after { content: '!'; }
-/* on a phone the boss bar is a slim strip under the compass, between the plate and the minimap, and the goal
-   and task list step aside while it is up, so the fight itself keeps the screen */
+/* on touch screens the boss bar is compact */
 @media (pointer: coarse) {
   #bossbar { top: calc(42 * var(--u)); width: min(40vw, calc(320 * var(--u))); padding: calc(3 * var(--u)) calc(8 * var(--u)) calc(4 * var(--u)); border-width: 1.5px; border-radius: calc(8 * var(--u)); }
   #bossbar .bb-head { gap: calc(6 * var(--u)); font-size: calc(10.5 * var(--u)); white-space: nowrap; overflow: hidden; }
@@ -158,7 +157,30 @@ canvas#game { touch-action: none; }
   .damage-numbers .dmg { font-size: 12px; }
   .damage-numbers .dmg.boss { font-size: 14px; }
   .damage-numbers .dmg.crit { font-size: 16px; }
-  body:has(#bossbar:not([hidden])) :is(#goal, #quests) { display: none; }
+}
+@media (pointer: coarse) and (height > 560px), (pointer: coarse) and (orientation: portrait) {
+  body:has(#bossbar:not([hidden])) #quests { display: none; }
+}
+@media (pointer: coarse) and (max-height: 560px) and (orientation: landscape) {
+  #hud:has(#bossbar:not([hidden])) #bottomright {
+    visibility: hidden;
+    opacity: 0;
+    transition: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #bottomright { transition: opacity 220ms ease-out, transform 220ms ease-out; }
+    #hud:has(#bossbar:not([hidden])) #bottomright { transform: translateY(-5px); }
+  }
+  #bossbar {
+    top: calc(44 * var(--u));
+    right: var(--safe-r);
+    left: auto;
+    transform: none;
+    width: min(30vw, calc(190 * var(--u)));
+  }
+  #bossbar .bb-head { flex-wrap: wrap; column-gap: calc(4 * var(--u)); row-gap: 0; }
+  #bossbar .bb-hp { flex: none; }
+  #bossbar .bb-dealt { text-align: right; }
 }
 @media (prefers-reduced-motion: reduce) { #bossbar .bb-fill { transition: none; } }
 
@@ -452,6 +474,10 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #topleft { max-height: calc(100dvh - var(--safe-b) - calc(214 * var(--u))); }
   #topleft > * { flex-shrink: 0; }
   #topleft > #quests { flex-shrink: 1; min-height: calc(48px + 3 * var(--u)); max-height: none; }
+  #topleft > #quests.collapsed { min-height: auto; padding: 0; border: 0; }
+  #quests.collapsed > .quests-head { margin: 0; padding: 0; }
+  #quests.collapsed > .quests-head .quests-toggle { width: 44px; height: 44px; font-size: 18px; }
+  #quests.collapsed .quests-toggle::after { content: none; }
 
   /* the command bar folds to one small chip above the hotbar; a tap opens its orders */
   #hotbar-stack { position: relative; }
@@ -584,15 +610,19 @@ body:has(#tip.on) #held-name { opacity: 0; }
 }
 @keyframes hud-pop { from { opacity: 0; transform: scale(0.92); } }
 
+@media (pointer: coarse) and (max-height: 560px) and (orientation: landscape) {
+  #topleft { margin-top: 12px; }
+  /* Keep the collapsed arrow compact inside a 44px tap target. */
+  #topleft > #quests.collapsed { padding: 0 12px 12px 0; overflow: visible; }
+  #quests.collapsed > .quests-head .quests-toggle { width: 32px; height: 32px; font-size: 15px; }
+  #quests.collapsed > .quests-head .quests-toggle::after { content: ''; inset: 0 -12px -12px 0; }
+}
+
 /* narrower phones: a tighter action pad and skill pad */
 @media (pointer: coarse) and (max-width: 720px) {
   #walk-stick { width: 108px; height: 108px; }
   #bottom { left: calc(var(--safe-l) + 128px); }
 }
-@media (pointer: coarse) and (max-width: 640px) { #quests > #goal, #quests[data-rows="0"] { display: none; } }
-/* a short phone keeps the task rows and drops the goal; with no tasks the goal stays */
-@media (pointer: coarse) and (max-height: 360px) { #quests:not([data-rows="0"]) > #goal { display: none; } }
-
 /* held upright, there is no room for the controls: ask for a turn */
 @media (pointer: coarse) and (orientation: portrait) {
   #rotate-hint { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center;

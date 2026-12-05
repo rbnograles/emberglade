@@ -313,6 +313,33 @@ describe('Game integration: combat defeats and world zone transitions', () => {
 });
 
 describe('ConsoleAnnouncer UI queue, preemption, and zone strip', () => {
+  it('keeps phone exploration banners out of boss fights without dropping victories', () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
+    vi.useFakeTimers();
+    try {
+      const bannerEl = makeFakeEl();
+      const announcer = new ConsoleAnnouncer({ bannerEl });
+      const region = buildRegionAnnouncement({ biomeId: 'mountain', regionName: 'Mountains', discovered: true });
+      const discovery = { kind: 'boss_discovery', title: 'Roc', priority: ANNOUNCE_PRIORITY.territory };
+      expect(announcer.push({ ...region, theme: 'region' })).toBe(false);
+      expect(announcer.push(region)).toBe(true);
+      expect(announcer.push(discovery)).toBe(true);
+      announcer.setBossFight(true);
+      expect(bannerEl.hidden).toBe(true);
+      expect(announcer.queue).toEqual([]);
+      expect(announcer.push(discovery)).toBe(false);
+      expect(announcer.push({ kind: 'creature_defeat', title: 'Roc defeated' })).toBe(true);
+
+      matchMedia.mockReturnValue({ matches: false });
+      announcer.clear();
+      expect(announcer.push({ ...region, theme: 'region' })).toBe(true);
+      expect(bannerEl.hidden).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('clears a touch camp banner in about two seconds and keeps desktop timing', () => {
     const camp = { kind: 'camp', title: "Hesper's camp", duration: 3600 };
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));

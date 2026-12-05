@@ -102,7 +102,8 @@ export class Twelve {
       const d = Math.hypot(s.x + 0.5 - p.x, s.z + 0.5 - p.z);
       if (d <= TWELVE_REVEAL && !this.revealed.has(id)) {
         this.revealed.add(id);
-        g.toast(`The ${LORE[id].name} keeps the ${TWELVE[id].seal} here. Marked on your map`);
+        if (g.zones?.phoneHud) g.zones.discoverBoss(HOME + id, id, 'mythical');
+        else g.toast(`The ${LORE[id].name} keeps the ${TWELVE[id].seal} here. Marked on your map`);
         g.emit('story', { state: 'revealed' });
       }
       if (d > TWELVE_WAKE + arenaRadius(id) - TERRITORY_RADIUS || this.open(id) || g.enemies.some((e) => e.home === HOME + id)) continue;
