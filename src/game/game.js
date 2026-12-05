@@ -102,18 +102,59 @@ const RISE = 0.25; // how far that water rises each time
 export const HOTBAR = 9;
 const ENDLESS_ROWS = 6; // storage rows a bag with no end shows at the least, on top of the first one
 export const CHEST_SLOTS = 18;
-const STEP_LIP = 0.15; // height the player can walk up without jumping
+export const STEP_LIP = 0.15; // height the player can walk up without jumping
 // How much of the body counts when asking what it would touch. A little under one storey, so that
 // what stands on the floor above is over the head of someone walking beneath it.
 const BODY_REACH = STOREY - 0.1;
 // How high a thing stands above the floor it is on: a wall or a piece of furniture one storey (or
 // its own `top`), a tree far higher than anyone jumps.
 const heightOf = (t) => OBJECTS[t].top ?? (t.startsWith('tree_') ? 6 : STOREY);
-const PLAYER_RADIUS = 0.47; // shoulder and equipment clearance in a one-tile passage
+export const PLAYER_RADIUS = 0.47; // shoulder and equipment clearance in a one-tile passage
 const touchesTile = (x, z, tx, tz, radius) => Math.hypot(
   x - Math.max(tx, Math.min(x, tx + 1)),
   z - Math.max(tz, Math.min(z, tz + 1)),
 ) < radius;
+/**
+ * Computes the horizontal penetration depth of a circle `(x, z, radius)` into a unit tile `[tx, tx+1] x [tz, tz+1]`.
+ *
+ * How: Measures Euclidean distance to the clamped point on the tile square; when outside, penetration is
+ * `radius - d` (or `0` when `d >= radius`); when the center lies inside the square (`d === 0`), returns
+ * `radius` plus distance to the nearest tile edge so penetration increases monotonically inward.
+ * Why: Plain boolean collision checks cannot distinguish stepping deeper into a wall from stepping back out,
+ * which previously trapped players whenever a wall collider overlapped their `PLAYER_RADIUS` footprint.
+ * Benefits: Enables smooth, guaranteed depentration recovery from any overlap depth without ever letting a
+ * player phase forward through a solid wall.
+ *
+ * @param {number} x - Circle center X.
+ * @param {number} z - Circle center Z.
+ * @param {number} tx - Tile integer X coordinate.
+ * @param {number} tz - Tile integer Z coordinate.
+ * @param {number} radius - Circle collider radius.
+ * @returns {number} Penetration depth (`0` when clear, `> 0` when overlapping).
+ */
+const tilePenetration = (x, z, tx, tz, radius) => {
+  const nx = Math.max(tx, Math.min(x, tx + 1)), nz = Math.max(tz, Math.min(z, tz + 1));
+  const d = Math.hypot(x - nx, z - nz);
+  if (d >= radius) return 0;
+  if (d > 0) return radius - d;
+  return radius + Math.min(x - tx, tx + 1 - x, z - tz, tz + 1 - z);
+};
+/**
+ * Checks whether a placed or world object acts as a full-tile square wall collider.
+ *
+ * How: Matches `block` walls/windows/battlements, closed `gate`s, closed `door`s, and `fence`s for animals.
+ * Why: Centralizes wall collider classification across `blocked()`, `blockedOverlap()`, `standY()`,
+ * `playerRockBounds()`, placement safety, and `dashClimbHeight()`.
+ * Benefits: Eliminates drift between collision checks, support surfaces, and climb probing.
+ *
+ * @param {object|null} obj - World object entry.
+ * @param {object|null} od - Corresponding `OBJECTS[obj.t]` definition.
+ * @param {boolean} [animal=false] - Whether testing against animal/creature rules.
+ * @returns {boolean} True when the object fills the tile as a square wall collider.
+ */
+const isSquareBlocker = (obj, od, animal = false) => !!(
+  od && (od.block || (obj.t === 'gate' && !obj.open) || (od.door && obj.open !== true) || (animal && obj.t === 'fence'))
+);
 const JUMP_SPEED = 6.9; // clears a full cube with the normal physics step
 const GRAVITY = 20;
 const FALL_SAFE = 11.5; // landing speed (about a two-storey drop) below which a fall does no harm
@@ -661,10 +702,9 @@ export class Game {
     this.wildlife = new Wildlife(this, this.relocated ? [] : save?.livestock);
     this.villagers = new Villagers(this);
     this.zones = new ZoneTracker(this);
-    // A save from before footprint collisions can leave the player against the wall of a pit.
-    if (save?.gen === REGION_GEN && !this.player.riding) {
-      const p = this.player, x = Math.floor(p.x) + 0.5, z = Math.floor(p.z) + 0.5;
-      if (!this.canEnter(p.x, p.z) && this.canEnter(x, z)) Object.assign(p, { x, z });
+    // Recover players saved against a pit lip or wedged into a wall collider from earlier sessions.
+    if (save && !this.player.riding && !this.canEnter(this.player.x, this.player.z)) {
+      this.depentratePlayer();
     }
     // retroactively unlock titles the player already qualifies for (old saves, or fresh start)
     checkTitleUnlocks(this);
@@ -1691,7 +1731,7 @@ export class Game {
           for (const s of this.world.seatsAt(tx, tz)) {
             const base = seatY(s), so = this.world.getAt(tx, tz, s), sd = so && OBJECTS[so.t];
             if (!sd || sd.stairs || base >= head || base + heightOf(so.t) <= feet) continue;
-            if (sd.block || (so.t === 'gate' && !so.open) || (sd.door && so.open !== true)) {
+            if (isSquareBlocker(so, sd)) {
               const nx = Math.max(tx, Math.min(x, tx + 1)), nz = Math.max(tz, Math.min(z, tz + 1));
               if (Math.hypot(x - nx, z - nz) < r) return true;
             } else if (sd.solid && Math.hypot(x - tx - 0.5, z - tz - 0.5) < r + sd.solid) return true;
@@ -1708,7 +1748,7 @@ export class Game {
             if (base >= head) break;
             const up = this.world.getAt(tx, tz, l), ud = up && OBJECTS[up.t];
             if (!ud || ud.stairs || base + heightOf(up.t) <= feet) continue;
-            if (ud.block || (up.t === 'gate' && !up.open) || (ud.door && up.open !== true)) {
+            if (isSquareBlocker(up, ud)) {
               const nx = Math.max(tx, Math.min(x, tx + 1)), nz = Math.max(tz, Math.min(z, tz + 1));
               if (Math.hypot(x - nx, z - nz) < r) return true;
             } else if (ud.solid && Math.hypot(x - tx - 0.5, z - tz - 0.5) < r + ud.solid) return true;
@@ -1730,13 +1770,182 @@ export class Game {
         const od = OBJECTS[obj.t];
         if (animal && y !== null && y >= here.h + heightOf(obj.t) - 0.05) continue; // on rock above it
         if (od.stairs && !animal) continue; // stairs are walked up, not round: canEnter judges them by height
-        if (od.block || (obj.t === 'gate' && !obj.open) || (od.door && obj.open !== true) || (animal && obj.t === 'fence')) {
+        if (isSquareBlocker(obj, od, animal)) {
           const nx = Math.max(tx, Math.min(x, tx + 1)), nz = Math.max(tz, Math.min(z, tz + 1));
           if (Math.hypot(x - nx, z - nz) < r) return true;
         } else if (od.solid && Math.hypot(x - tx - 0.5, z - tz - 0.5) < r + od.solid) return true;
       }
     }
     return false;
+  }
+
+  /**
+   * Computes the maximum penetration depth of the player's horizontal collider into any blocking
+   * wall, closed door/gate, or solid object at height `y`.
+   *
+   * How: Mirrors `blocked()` across rock seats, upper storeys `1..TOP_LEVEL`, and ground tiles,
+   * using `tilePenetration()` for full-tile walls/doors and radial overlap `r + solid - dist`
+   * for circular solid props.
+   * Why: `walkingOut` in `move()` previously checked boolean `blocked(p.x, p.z)` with `0.28`
+   * (smaller than `PLAYER_RADIUS = 0.47`) and required escaping in one single frame step, which
+   * froze players permanently whenever a wall collider overlapped them.
+   * Benefits: Allows smooth step-by-step escape away from any wall or regrown prop while firmly
+   * blocking movement deeper into or through the obstacle.
+   *
+   * @param {number} x - Player X coordinate to test.
+   * @param {number} z - Player Z coordinate to test.
+   * @param {number} [r=PLAYER_RADIUS] - Horizontal collider radius.
+   * @param {number} [y=this.player.y] - Feet elevation to test against.
+   * @returns {number} Maximum penetration depth (`0` when completely clear).
+   */
+  blockedOverlap(x, z, r = PLAYER_RADIUS, y = this.player.y) {
+    const cx = Math.floor(x), cz = Math.floor(z), span = r > 0.5 ? Math.ceil(r + 0.5) : 1;
+    const feet = y + STEP_LIP + 0.02, head = y + BODY_REACH;
+    let best = 0;
+    const sample = (obj, od, tx, tz) => {
+      if (isSquareBlocker(obj, od)) {
+        const pen = tilePenetration(x, z, tx, tz, r);
+        if (pen > best) best = pen;
+      } else if (od.solid) {
+        const pen = r + od.solid - Math.hypot(x - tx - 0.5, z - tz - 0.5);
+        if (pen > best) best = pen;
+      }
+    };
+    for (let tz = cz - span; tz <= cz + span; tz++) {
+      for (let tx = cx - span; tx <= cx + span; tx++) {
+        const here = this.gen.tile(tx, tz);
+        for (const s of this.world.seatsAt(tx, tz)) {
+          const base = seatY(s), so = this.world.getAt(tx, tz, s), sd = so && OBJECTS[so.t];
+          if (!sd || sd.stairs || base >= head || base + heightOf(so.t) <= feet) continue;
+          sample(so, sd, tx, tz);
+        }
+        if ((here.slabs && this.aloft(here, y)) || this.under(here, y)) continue;
+        for (let l = 1; l <= TOP_LEVEL; l++) {
+          const base = here.h + l * STOREY;
+          if (base >= head) break;
+          const up = this.world.getAt(tx, tz, l), ud = up && OBJECTS[up.t];
+          if (!ud || ud.stairs || base + heightOf(up.t) <= feet) continue;
+          sample(up, ud, tx, tz);
+        }
+        if (here.water) continue;
+        const obj = this.world.get(tx, tz);
+        if (!obj || here.h + heightOf(obj.t) <= feet) continue;
+        const od = OBJECTS[obj.t];
+        if (!od || od.stairs) continue;
+        sample(obj, od, tx, tz);
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Computes the maximum penetration depth of the player's horizontal collider into solid terrain
+   * faces (ledges above `STEP_LIP` or rock slabs/hollow walls at body height).
+   *
+   * How: Checks every tile around `(x, z)` touched by `r` against the same `solidAt` and height-lip
+   * rules used in `canEnter()`, returning the largest `tilePenetration()`.
+   * Why: If a player ever starts or lands slightly overlapping a terrain cliff face, step-by-step
+   * depentration frees them smoothly without allowing them to walk into solid rock.
+   * Benefits: Symmetric unstuck guarantees for both walls and cubic terrain ledges.
+   *
+   * @param {number} x - Player X coordinate to test.
+   * @param {number} z - Player Z coordinate to test.
+   * @param {number} [r=PLAYER_RADIUS] - Horizontal collider radius.
+   * @param {number} [y=this.player.y] - Feet elevation to test against.
+   * @returns {number} Maximum terrain penetration depth (`0` when clear).
+   */
+  terrainOverlap(x, z, r = PLAYER_RADIUS, y = this.player.y) {
+    const lip = this.inWater ? BANK_LIP : STEP_LIP;
+    let best = 0;
+    for (let tz = Math.floor(z - r); tz <= Math.floor(z + r); tz++) {
+      for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
+        const pen = tilePenetration(x, z, tx, tz, r);
+        if (pen <= best) continue;
+        const tile = this.gen.tile(tx, tz);
+        if (solidAt(tile, y + STEP_LIP + 1e-6, y + PLAYER_HEIGHT) || (!tile.water && !tile.hollows && tile.h > y + lip)) {
+          best = pen;
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Finds the nearest unobstructed standing position around `(x, z)` within `maxShift`, optionally
+   * treating a hypothetical newly placed object at `extra` as already solid.
+   *
+   * How: Evaluates the current tile center, exact clearance offsets outside any nearby tile edge,
+   * and an 8-way radial ring up to `maxShift`, returning the closest spot that passes `canEnter()`
+   * (and does not overlap `extra` or step into lava/unexpected water).
+   * Why: Placing a wall on an adjacent tile or closing a door while the player's shoulder (`0.47`)
+   * grazes that tile previously wedged the player inside the wall collider.
+   * Benefits: Lets players build walls right beside themselves comfortably while guaranteeing a
+   * clean, safe position with zero stuck states — and refuses placement only if truly boxed in.
+   *
+   * @param {number} x - Starting X coordinate.
+   * @param {number} z - Starting Z coordinate.
+   * @param {number} [maxShift=PLAYER_RADIUS + 0.08] - Maximum allowed nudge distance in tiles.
+   * @param {{ tx: number, tz: number, level: number|string, kind: string }|null} [extra=null] - Hypothetical object being placed or closed.
+   * @returns {{ x: number, z: number }|null} Nearest valid clear position, or `null` if none exists.
+   */
+  findClearSpot(x, z, maxShift = PLAYER_RADIUS + 0.08, extra = null) {
+    const p = this.player, wasWet = this.gen.tile(Math.floor(x), Math.floor(z)).water;
+    const extraOd = extra ? OBJECTS[extra.kind] : null;
+    const extraBase = extra ? levelBase(this.gen.tile(extra.tx, extra.tz), extra.level) : 0;
+    const extraHits = (cx, cz) => {
+      if (!extra || !extraOd || extraOd.stairs) return false;
+      const feet = p.y + STEP_LIP + 0.02, head = p.y + BODY_REACH;
+      if (extraBase >= head || extraBase + heightOf(extra.kind) <= feet) return false;
+      if (extraOd.block || extraOd.door || extra.kind === 'gate') return touchesTile(cx, cz, extra.tx, extra.tz, PLAYER_RADIUS);
+      if (extraOd.solid) return Math.hypot(cx - extra.tx - 0.5, cz - extra.tz - 0.5) < PLAYER_RADIUS + extraOd.solid;
+      return false;
+    };
+    const candidates = [[Math.floor(x) + 0.5, Math.floor(z) + 0.5]];
+    const clear = PLAYER_RADIUS + 0.015;
+    if (extra) {
+      const { tx, tz } = extra;
+      candidates.push(
+        [tx - clear, z], [tx + 1 + clear, z], [x, tz - clear], [x, tz + 1 + clear],
+        [tx - clear, tz - clear], [tx + 1 + clear, tz - clear], [tx - clear, tz + 1 + clear], [tx + 1 + clear, tz + 1 + clear],
+      );
+    }
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]];
+    for (const rad of [0.12, 0.24, 0.36, 0.48, maxShift]) {
+      if (rad > maxShift + 1e-6) continue;
+      for (const [ux, uz] of dirs) candidates.push([x + ux * rad, z + uz * rad]);
+    }
+    let best = null, bestDist = Infinity;
+    for (const [cx, cz] of candidates) {
+      const d = Math.hypot(cx - x, cz - z);
+      if (d > maxShift + 1e-6 || d >= bestDist) continue;
+      const tile = this.gen.tile(Math.floor(cx), Math.floor(cz));
+      if (tile.lava || (!wasWet && tile.water && !this.waterWalkingAt(tile, p.y))) continue;
+      if (extraHits(cx, cz)) continue;
+      if (!this.canEnter(cx, cz)) continue;
+      best = { x: cx, z: cz };
+      bestDist = d;
+    }
+    return best;
+  }
+
+  /**
+   * Nudges the player out of an overlapping wall or terrain collider to the nearest clear spot.
+   *
+   * How: Queries `findClearSpot(p.x, p.z, maxShift)` and updates `(p.x, p.z)` when a valid spot exists.
+   * Why: Called immediately after placing a wall beside the player, closing a door, or loading a save
+   * where the player was previously wedged against a wall.
+   * Benefits: Prevents accidental entrapment during fast shelter building and heals already-stuck saves.
+   *
+   * @param {number} [maxShift=PLAYER_RADIUS + 0.08] - Maximum shift distance in tiles.
+   * @returns {boolean} True when the player was moved to a clear position.
+   */
+  depentratePlayer(maxShift = PLAYER_RADIUS + 0.08) {
+    const p = this.player;
+    const spot = this.findClearSpot(p.x, p.z, maxShift);
+    if (!spot) return false;
+    p.x = spot.x;
+    p.z = spot.z;
+    return true;
   }
 
   ground(x, z) { return this.gen.tile(Math.floor(x), Math.floor(z)).h; }
@@ -1908,15 +2117,22 @@ export class Game {
       if (floor > -Infinity) return floor;
     }
     let best = Math.max(t.h, rock);
+    for (const s of this.world.seatsAt(tx, tz)) {
+      const base = seatY(s);
+      if (base > lip) continue;
+      if (this.world.getFloor(tx, tz, s)) best = Math.max(best, base);
+      const so = this.world.getAt(tx, tz, s), sd = so && OBJECTS[so.t];
+      if (isSquareBlocker(so, sd) && base + heightOf(so.t) <= lip) best = Math.max(best, base + heightOf(so.t));
+    }
     for (let l = 0; l <= TOP_LEVEL; l++) {
       const base = t.h + l * STOREY;
       if (base > lip) break;
       if (l > 0 && this.world.getFloor(tx, tz, l)) best = Math.max(best, base);
       const h = this.stairHeight(x, z, l);
       if (h !== null && h <= lip) best = Math.max(best, h);
-      // the top of a wall can be stood on, by anyone who has climbed that high
+      // the top of a wall or closed door/gate can be stood on, by anyone who has climbed that high
       const o = this.world.getAt(tx, tz, l), od = o && OBJECTS[o.t];
-      if (od?.block && base + (od.top ?? STOREY) <= lip) best = Math.max(best, base + (od.top ?? STOREY));
+      if (isSquareBlocker(o, od) && base + heightOf(o.t) <= lip) best = Math.max(best, base + heightOf(o.t));
     }
     return best;
   }
@@ -2100,6 +2316,21 @@ export class Game {
    * @param {number} floor Current floor at the player's centre.
    * @returns {{floor: number, roof: number}} Vertical bounds for the player's feet.
    */
+  /**
+   * Samples rock floors, wall tops, and rock ceilings under the player's footprint.
+   *
+   * How: Iterates every tile touched by `(x, z, PLAYER_RADIUS)`, taking the highest standable rock
+   * surface or blocking wall/door top at or below `y + STEP_LIP + 0.02`, and the lowest rock ceiling
+   * above that height. Built upper floors remain center-sampled by `standY()` so descending a
+   * staircase adjacent to an upper floor follows the stair slope smoothly without catching the lip.
+   * Why: Previously wall tops were only checked at the center point, causing a player vaulting or
+   * walking over a wall edge to fall into the wall's side collider on high-refresh-rate frames.
+   * Benefits: Keeps footing consistent across rock ledges and wall tops while preserving silky
+   * staircase descents.
+   *
+   * @param {number} floor - Current floor at the player's centre.
+   * @returns {{floor: number, roof: number}} Vertical bounds for the player's feet.
+   */
   playerRockBounds(floor) {
     const { x, y, z } = this.player;
     const lip = y + STEP_LIP + 0.02;
@@ -2110,9 +2341,108 @@ export class Game {
         const tile = this.gen.tile(tx, tz);
         if (!tile.water) floor = Math.max(floor, surfaceBelow(tile, lip));
         roof = Math.min(roof, ceilingAbove(tile, lip) - PLAYER_HEIGHT);
+        for (const s of this.world.seatsAt(tx, tz)) {
+          const base = seatY(s);
+          if (base > lip) continue;
+          const so = this.world.getAt(tx, tz, s), sd = so && OBJECTS[so.t];
+          if (isSquareBlocker(so, sd) && base + heightOf(so.t) <= lip) floor = Math.max(floor, base + heightOf(so.t));
+        }
+        if (tile.water || this.under(tile, y) || (tile.slabs && this.aloft(tile, y))) continue;
+        for (let l = 0; l <= TOP_LEVEL; l++) {
+          const base = tile.h + l * STOREY;
+          if (base > lip) break;
+          const o = this.world.getAt(tx, tz, l), od = o && OBJECTS[o.t];
+          if (isSquareBlocker(o, od) && base + heightOf(o.t) <= lip) floor = Math.max(floor, base + heightOf(o.t));
+        }
       }
     }
     return { floor, roof };
+  }
+
+  /**
+   * Computes the highest climbable surface or wall/obstacle top blocking a dash destination within
+   * `maxClimb` tiles above the player's feet.
+   *
+   * How: Scans every tile overlapped by the player's `PLAYER_RADIUS` footprint at `(destX, destZ)`
+   * and a short forward lookahead along `(ux, uz)`, checking terrain surfaces (ground + slabs),
+   * upper floors, rock seats, and stacked walls/doors/gates/fences/props whose top lies in
+   * `(p.y + STEP_LIP, p.y + maxClimb]` and leaves `PLAYER_HEIGHT` headroom under any rock ceiling.
+   * Why: After `PLAYER_RADIUS` widened to `0.47`, the old `0.45`-tile center probe stopped inside
+   * the player's own tile and could never detect adjacent walls or higher ground layers to climb.
+   * Benefits: Lets Dash reliably elevate the player from lower ground layers to higher terraces
+   * and vault over walls, doors, fences, and stacked structures up to the skill's rank climb cap.
+   *
+   * @param {number} destX - Intended dash destination X.
+   * @param {number} destZ - Intended dash destination Z.
+   * @param {number} maxClimb - Maximum climb height allowed by the active dash.
+   * @param {number} [ux=0] - Unit dash direction X.
+   * @param {number} [uz=0] - Unit dash direction Z.
+   * @returns {number|null} Target top elevation to climb onto, or `null` if nothing climbable blocks the way.
+   */
+  dashClimbHeight(destX, destZ, maxClimb, ux = 0, uz = 0) {
+    const p = this.player;
+    const minY = p.y + STEP_LIP, maxY = p.y + maxClimb;
+    const lookX = destX + ux * 0.12, lookZ = destZ + uz * 0.12;
+    const roof = this.playerRockBounds(p.y).roof;
+    const minTx = Math.floor(Math.min(destX, lookX) - PLAYER_RADIUS - 0.5);
+    const maxTx = Math.floor(Math.max(destX, lookX) + PLAYER_RADIUS + 0.5);
+    const minTz = Math.floor(Math.min(destZ, lookZ) - PLAYER_RADIUS - 0.5);
+    const maxTz = Math.floor(Math.max(destZ, lookZ) + PLAYER_RADIUS + 0.5);
+    let best = -Infinity;
+    const consider = (tile, top) => {
+      if (!(top > minY) || top > maxY + 1e-6 || top > roof + 0.02) return;
+      if (ceilingAbove(tile, top + 0.05) - top < PLAYER_HEIGHT - 0.02) return;
+      if (top > best) best = top;
+    };
+    const bodySpan = (base, h, cur) => (base < Math.max(p.y + BODY_REACH, cur + 0.1) && base + h > p.y + STEP_LIP);
+    for (let tz = minTz; tz <= maxTz; tz++) {
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        const hitBox = touchesTile(destX, destZ, tx, tz, PLAYER_RADIUS) || touchesTile(lookX, lookZ, tx, tz, PLAYER_RADIUS);
+        const tile = this.gen.tile(tx, tz);
+        let tileBest = p.y;
+        if (hitBox && !tile.water) {
+          for (const s of surfaces(tile)) {
+            if (s > minY && s <= maxY + 1e-6 && ceilingAbove(tile, s + 0.05) - s >= PLAYER_HEIGHT - 0.02) {
+              consider(tile, s);
+              if (s > tileBest) tileBest = s;
+            }
+          }
+        }
+        for (const s of this.world.seatsAt(tx, tz)) {
+          const base = seatY(s), so = this.world.getAt(tx, tz, s), sd = so && OBJECTS[so.t];
+          if (hitBox && this.world.getFloor(tx, tz, s)) consider(tile, base);
+          if (!sd || sd.stairs) continue;
+          const sq = isSquareBlocker(so, sd);
+          const hits = sq ? hitBox : (sd.solid && (Math.hypot(destX - tx - 0.5, destZ - tz - 0.5) < PLAYER_RADIUS + sd.solid || Math.hypot(lookX - tx - 0.5, lookZ - tz - 0.5) < PLAYER_RADIUS + sd.solid));
+          if (!hits) continue;
+          const h = heightOf(so.t);
+          if (bodySpan(base, h, tileBest)) {
+            consider(tile, base + h);
+            if (base + h <= maxY + 1e-6 && base + h > tileBest) tileBest = base + h;
+          }
+        }
+        if (tile.water || this.under(tile, p.y) || (tile.slabs && this.aloft(tile, p.y))) continue;
+        for (let l = 0; l <= TOP_LEVEL; l++) {
+          const base = tile.h + l * STOREY;
+          if (base > maxY + 1e-6) break;
+          if (l > 0 && hitBox && this.world.getFloor(tx, tz, l)) {
+            consider(tile, base);
+            if (base > tileBest) tileBest = base;
+          }
+          const o = this.world.getAt(tx, tz, l), od = o && OBJECTS[o.t];
+          if (!od || od.stairs) continue;
+          const sq = isSquareBlocker(o, od);
+          const hits = sq ? hitBox : (od.solid && (Math.hypot(destX - tx - 0.5, destZ - tz - 0.5) < PLAYER_RADIUS + od.solid || Math.hypot(lookX - tx - 0.5, lookZ - tz - 0.5) < PLAYER_RADIUS + od.solid));
+          if (!hits) continue;
+          const h = heightOf(o.t);
+          if (bodySpan(base, h, tileBest)) {
+            consider(tile, base + h);
+            if (base + h <= maxY + 1e-6 && base + h > tileBest) tileBest = base + h;
+          }
+        }
+      }
+    }
+    return best > minY ? best : null;
   }
 
   move(dx, dz) {
@@ -2168,8 +2498,8 @@ export class Game {
       return;
     }
     const clearFlightGrowth = (x, z) => {
-      if (!this.soaring || !this.blocked(x, z)) return;
-      const p = this.player, r = 0.28;
+      if (!this.soaring || !this.blocked(x, z, PLAYER_RADIUS)) return;
+      const p = this.player, r = PLAYER_RADIUS;
       for (let tz = Math.floor(z - 1); tz <= Math.floor(z + 1); tz++) {
         for (let tx = Math.floor(x - 1); tx <= Math.floor(x + 1); tx++) {
           const obj = this.world.get(tx, tz);
@@ -2183,18 +2513,55 @@ export class Game {
     };
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.2));
     const stepX = dx / steps, stepZ = dz / steps;
-    // A prop may regrow where the player already stands. Let them leave it.
-    const walkingOut = (x, z) => this.blocked(p.x, p.z) && !this.blocked(x, z) && this.canEnter(x, z, true);
+    /**
+     * Allows step-by-step depentration when already overlapping a wall, prop, or terrain edge,
+     * while firmly blocking movement deeper into the obstacle.
+     */
+    const walkingOut = (nx, nz) => {
+      const blockCur = this.blockedOverlap(p.x, p.z, PLAYER_RADIUS);
+      if (blockCur > 0 && this.blockedOverlap(nx, nz, PLAYER_RADIUS) < blockCur - 1e-6 && this.canEnter(nx, nz, true)) return true;
+      const rockCur = this.terrainOverlap(p.x, p.z, PLAYER_RADIUS);
+      if (rockCur > 0 && this.terrainOverlap(nx, nz, PLAYER_RADIUS) < rockCur - 1e-6 && !this.blocked(nx, nz, PLAYER_RADIUS)) return true;
+      return false;
+    };
+    /**
+     * Smoothly aligns the player toward the current tile's centerline when grazing a 1-tile
+     * doorway or wall corner on a cardinal walk, so passages do not require pixel-perfect alignment.
+     */
+    const assistCorner = (sx, sz) => {
+      if ((sx && sz) || this.blocked(p.x, p.z, PLAYER_RADIUS)) return false;
+      const wasWet = this.gen.tile(Math.floor(p.x), Math.floor(p.z)).water;
+      if (sx) {
+        const cz = Math.floor(p.z) + 0.5, diff = cz - p.z;
+        if (Math.abs(diff) <= 1e-4 || !this.canEnter(p.x + sx, cz)) return false;
+        const slide = Math.sign(diff) * Math.min(Math.abs(diff), Math.abs(sx));
+        const destTile = this.gen.tile(Math.floor(p.x), Math.floor(p.z + slide));
+        if (destTile.lava || (!wasWet && destTile.water && !this.waterWalkingAt(destTile, p.y))) return false;
+        if (!this.canEnter(p.x, p.z + slide)) return false;
+        p.z += slide;
+        if (this.canEnter(p.x + sx, p.z)) p.x += sx;
+        return true;
+      }
+      const cx = Math.floor(p.x) + 0.5, diff = cx - p.x;
+      if (Math.abs(diff) <= 1e-4 || !this.canEnter(cx, p.z + sz)) return false;
+      const slide = Math.sign(diff) * Math.min(Math.abs(diff), Math.abs(sz));
+      const destTile = this.gen.tile(Math.floor(p.x + slide), Math.floor(p.z));
+      if (destTile.lava || (!wasWet && destTile.water && !this.waterWalkingAt(destTile, p.y))) return false;
+      if (!this.canEnter(p.x + slide, p.z)) return false;
+      p.x += slide;
+      if (this.canEnter(p.x, p.z + sz)) p.z += sz;
+      return true;
+    };
     for (let i = 0; i < steps; i++) {
       if (stepX) {
         clearFlightGrowth(p.x + stepX, p.z);
         if (this.canEnter(p.x + stepX, p.z) || walkingOut(p.x + stepX, p.z)) p.x += stepX;
-        else this.reachVine(p.x + stepX + Math.sign(stepX) * PLAYER_RADIUS, p.z, dx > 0 ? 1 : 0);
+        else if (!assistCorner(stepX, stepZ)) this.reachVine(p.x + stepX + Math.sign(stepX) * PLAYER_RADIUS, p.z, dx > 0 ? 1 : 0);
       }
       if (stepZ) {
         clearFlightGrowth(p.x, p.z + stepZ);
         if (this.canEnter(p.x, p.z + stepZ) || walkingOut(p.x, p.z + stepZ)) p.z += stepZ;
-        else this.reachVine(p.x, p.z + stepZ + Math.sign(stepZ) * PLAYER_RADIUS, dz > 0 ? 3 : 2);
+        else if (!assistCorner(stepX, stepZ)) this.reachVine(p.x, p.z + stepZ + Math.sign(stepZ) * PLAYER_RADIUS, dz > 0 ? 3 : 2);
       }
     }
     this.revealForPlayer();
@@ -2517,6 +2884,10 @@ export class Game {
       const standing = p.y <= g + 1e-4 || p.vy === 0; // a jump starts from the ground or a slope, not from the end of a fall
       land();
       if (jump && standing && !this.swimming) p.vy = JUMP_SPEED * (1 + this.effectValue('jumpBoost'));
+    } else if (this.actives?.dash && p.vy <= 0) {
+      // Mid-dash momentum holds elevation briefly so vaulting a wall or cliff does not drop the player back down mid-step.
+      p.vy = 0;
+      this.gliding = false;
     } else if (this.actives?.buffMod?.('airWalk') > 0 && !dive && !this.swimming) {
       // Wind walk: the air holds the body up at the height it walks at; Space steps up, the dive key lets it down
       if (pressed) p.vy = JUMP_SPEED * (1 + this.effectValue('jumpBoost'));
@@ -4654,6 +5025,39 @@ export class Game {
     return Math.abs(Math.sin(facing)) > Math.abs(Math.cos(facing)) ? 1 : 0;
   }
 
+  /**
+   * Checks whether placing a standing object `kind` at `(tx, tz, level)` leaves the player clear
+   * (either untouched or cleanly nudgeable out of shoulder overlap without getting trapped).
+   *
+   * How: Rejects placing directly on the player's own tile at matching level or vertical body span;
+   * if placing a solid/wall piece on an adjacent tile overlaps the player's `PLAYER_RADIUS` footprint,
+   * verifies via `findClearSpot()` that an unobstructed push-out exists within reach.
+   * Why: `canPlace`, `canPlaceSeat`, and `canPlaceUpper` previously only checked integer tile
+   * equality (`Math.floor(p.x) === tx`), letting players build a wall right over their own
+   * `PLAYER_RADIUS = 0.47` shoulder collider and immediately trapping them.
+   * Benefits: Preserves ergonomic adjacent-tile wall building while guaranteeing you can never
+   * trap yourself inside a wall, door, fence, or furniture collider.
+   *
+   * @param {number} tx - Target tile X.
+   * @param {number} tz - Target tile Z.
+   * @param {number|string} level - Target storey or rock seat.
+   * @param {string} kind - Object type key in `OBJECTS`.
+   * @returns {boolean} True when placing `kind` will not trap the player.
+   */
+  playerClearsPlacement(tx, tz, level, kind) {
+    const p = this.player, od = OBJECTS[kind];
+    if (!od) return true;
+    const base = levelBase(this.gen.tile(tx, tz), level);
+    const vertical = base < p.y + BODY_REACH && base + heightOf(kind) > p.y + STEP_LIP + 0.02;
+    if (tx === Math.floor(p.x) && tz === Math.floor(p.z) && (this.playerLevel === level || vertical)) return false;
+    if (!vertical || od.stairs) return true;
+    const touches = (od.block || od.door || kind === 'gate')
+      ? touchesTile(p.x, p.z, tx, tz, PLAYER_RADIUS)
+      : (od.solid ? Math.hypot(p.x - tx - 0.5, p.z - tz - 0.5) < PLAYER_RADIUS + od.solid : false);
+    if (!touches) return true;
+    return !!this.findClearSpot(p.x, p.z, PLAYER_RADIUS + 0.08, { tx, tz, level, kind });
+  }
+
   canPlace(tx, tz) {
     const def = this.held ? ITEMS[this.held.id] : null;
     if (def?.vehicle) return !this.launchProblem(def.vehicle, tx, tz);
@@ -4668,17 +5072,16 @@ export class Game {
     if (def.roof) return !this.world.getRoof(tx, tz) && !this.world.getFloor(tx, tz, 1) && (!obj || obj.placed);
     if (def.floor) return !this.world.getFloor(tx, tz) && !(obj && !obj.placed) && obj?.t !== 'soil';
     if (OBJECTS[def.place].stairs && (this.world.getFloor(tx, tz, 1) || this.world.getAt(tx, tz, 1))) return false; // nowhere to come up
-    const p = this.player;
-    return !obj && !(tx === Math.floor(p.x) && tz === Math.floor(p.z) && this.playerLevel === 0);
+    return !obj && this.playerClearsPlacement(tx, tz, 0, def.place);
   }
 
   // On a floor of rock (a hollow's floor, a ledge) a piece stands straight on the rock: no storeys
   // and no stairs, and the rock is the roof.
   canPlaceSeat(tx, tz, level, def, obj) {
     if (def.roof || OBJECTS[def.place]?.stairs) return false;
-    const w = this.world, p = this.player;
+    const w = this.world;
     if (def.floor) return !w.getFloor(tx, tz, level) && !(obj && !obj.placed) && obj?.t !== 'soil';
-    return !obj && !(tx === Math.floor(p.x) && tz === Math.floor(p.z) && this.playerLevel === level);
+    return !obj && this.playerClearsPlacement(tx, tz, level, def.place);
   }
 
   // Building above the ground needs something to stand on:
@@ -4704,8 +5107,7 @@ export class Game {
     }
     if (here || !(w.getFloor(tx, tz, level) || built(under))) return false;
     if (OBJECTS[def.place].stairs && (level >= TOP_LEVEL || w.getFloor(tx, tz, level + 1) || w.getAt(tx, tz, level + 1))) return false;
-    const p = this.player;
-    return !(tx === Math.floor(p.x) && tz === Math.floor(p.z) && this.playerLevel === level);
+    return this.playerClearsPlacement(tx, tz, level, def.place);
   }
 
   // A newly placed thing, with whatever it needs to remember: a door's swing, stairs' direction, a chest's slots.
@@ -4798,6 +5200,7 @@ export class Game {
         this.record('place:floor');
       } else {
         this.world.setAt(tx, tz, level, this.newPlaced(def.place, tx, tz, facing, level));
+        if (this.blocked(this.player.x, this.player.z, PLAYER_RADIUS)) this.depentratePlayer();
         if (def.place === 'campfire') this.recordCheckpoint('camp', { x: tx, z: tz, l: level });
         this.record('place:' + def.place);
         if (OBJECTS[def.place].block) this.record('place:wall');
@@ -4840,6 +5243,7 @@ export class Game {
       const placed = this.newPlaced(def.place, tx, tz, facing, level);
       this.inv.removeAt(this.selected, 1);
       this.world.setAt(tx, tz, level, placed);
+      if (this.blocked(this.player.x, this.player.z, PLAYER_RADIUS)) this.depentratePlayer();
       if (def.place === 'campfire') this.recordCheckpoint('camp', { x: tx, z: tz, l: level });
       this.record('place:' + def.place);
       if (OBJECTS[def.place].block) this.record('place:wall');
@@ -5050,8 +5454,9 @@ export class Game {
       return true;
     }
     if (obj.t === 'gate' || obj.t === 'door') {
-      if (obj.open && tx === Math.floor(this.player.x) && tz === Math.floor(this.player.z)) return false; // not shut on yourself
+      if (obj.open && !this.playerClearsPlacement(tx, tz, level, obj.t)) return false; // not shut on yourself
       this.world.setAt(tx, tz, level, { ...obj, open: !obj.open });
+      if (obj.open && this.blocked(this.player.x, this.player.z, PLAYER_RADIUS)) this.depentratePlayer();
     } else if (obj.t === 'bed') {
       this.player.bed = level ? { x: tx, z: tz, l: level } : { x: tx, z: tz };
       this.sleep();
