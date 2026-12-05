@@ -4,6 +4,9 @@
 // their roofs, the first storey of a tower) merged into three meshes, with no shadows, no small
 // plants, no storeys above the first and nothing the cursor can point at. When the player comes
 // near, the full chunk is built first and the stand-in goes after, so there is never a hole.
+//
+// The stand-ins are drawn in pages (render/batch-pages.js): a few draws for the whole ring, one a
+// page, instead of one a mesh (~130 a frame). Each chunk is still culled on its own.
 import * as THREE from 'three';
 import { hash2 } from '../core/noise.js';
 import { buildTerrain, CHUNK } from './terrain.js';
@@ -12,6 +15,7 @@ import { mergeModels } from './voxel.js';
 import { roofItem, roofTurn } from '../world/castle-roofs.js';
 import { STOREY } from '../world/worldstate.js';
 import { glancingWater } from './surface-fx.js';
+import { BatchPages } from './batch-pages.js';
 
 // too small to see from a hundred tiles, and many: left out
 const SMALL = /^(flower|tallgrass|stick|pebble|clam|glowcap|vine|crop|soil|torch)/;
@@ -60,6 +64,13 @@ export class DistantChunks {
     this.landMat = chunks.terrainMat;
     this.objectMat = chunks.objectMat;
     this.waterMat = glancingWater(new THREE.MeshLambertMaterial({ vertexColors: true })); // still and solid from afar, with the sky glancing off it
+    // a page each: land ~1,100 vertices a chunk, water up to ~1,000, objects ~25,000 (up to ~330,000
+    // in a city: a chunk bigger than a page is a mesh of its own)
+    this.pages = {
+      land: new BatchPages(scene, this.landMat, { vertices: 1 << 17, instances: 128 }),
+      water: new BatchPages(scene, this.waterMat, { vertices: 1 << 15, instances: 64 }),
+      objects: new BatchPages(scene, this.objectMat, { vertices: 1 << 19, instances: 64 }),
+    };
     this.map = new Map();
     this.version = 0; // counts the chunks built and let go, for what is cut out round them
     this.reach = 0; // how far out, in tiles, everything is built (full or distant)
@@ -144,17 +155,12 @@ export class DistantChunks {
     const key = cx + ',' + cz;
     try {
       const t = buildTerrain(this.gen, cx, cz);
-      const mesh = (geo, mat) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.castShadow = m.receiveShadow = false;
-        m.matrixAutoUpdate = false; // they never move
-        return m;
-      };
-      const land = mesh(toGeometry(t.land), this.landMat);
-      const water = t.water.pos.length ? mesh(toGeometry(t.water), this.waterMat) : null;
       const list = preparedList ?? distantList(this.world, this.gen, this.models, cx, cz);
-      const objects = list.length ? mesh(toGeometry(mergeModels(list)), this.objectMat) : null;
-      this.scene.add(...[land, water, objects].filter(Boolean));
+      const merged = list.length ? toGeometry(mergeModels(list)) : null;
+      // each into its page (a handle to take it out by); the geometries are let go after
+      const land = this.pages.land.add(toGeometry(t.land));
+      const water = t.water.pos.length ? this.pages.water.add(toGeometry(t.water)) : null;
+      const objects = merged ? this.pages.objects.add(merged) : null;
       this.map.set(key, { cx, cz, land, water, objects });
       this.version++;
     } catch (err) {
@@ -166,11 +172,9 @@ export class DistantChunks {
 
   drop(key, c) {
     if (this.pending?.key === key) this.pending = null;
-    for (const m of [c.land, c.water, c.objects]) {
-      if (!m) continue;
-      this.scene.remove(m);
-      m.geometry.dispose();
-    }
+    if (c.land) this.pages.land.remove(c.land);
+    if (c.water) this.pages.water.remove(c.water);
+    if (c.objects) this.pages.objects.remove(c.objects);
     this.map.delete(key);
     this.dirty.delete(key);
     this.version++;
@@ -178,6 +182,7 @@ export class DistantChunks {
 
   dispose() {
     for (const [key, c] of this.map) this.drop(key, c);
+    for (const pages of Object.values(this.pages)) pages.dispose();
     this.waterMat.dispose();
   }
 }
