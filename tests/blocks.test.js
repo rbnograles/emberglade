@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { solids, surfaces, surfaceBelow, ceilingAbove, solidAt, mine, place, rockBetween, columnOf, BLOCK, BEDROCK } from '../src/world/columns.js';
 import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../src/world/blocks.js';
 import { ITEMS } from '../src/game/items.js';
+import { matchRecipe } from '../src/game/crafting.js';
 import { Worldgen, WATER_Y } from '../src/world/worldgen.js';
 import { Game } from '../src/game/game.js';
 import { buildTerrain, CHUNK } from '../src/render/terrain.js';
@@ -21,6 +22,17 @@ describe('a column with hollows dug in it', () => {
     expect(surfaceBelow(t, 10.1)).toBe(10);
     expect(surfaceBelow(t, 1)).toBe(-Infinity);
     expect(surfaceBelow(t, 99)).toBe(16);
+  });
+
+  it('generates terrain surfaces and overhangs on the full cube grid', () => {
+    const gen = new Worldgen(3);
+    for (let z = -25; z <= 25; z += 5) {
+      for (let x = -25; x <= 25; x += 5) {
+        const t = gen.tile(x, z);
+        expect(surfaces(t).every(Number.isInteger)).toBe(true);
+        expect((t.slabs ?? []).flat().every(Number.isInteger)).toBe(true);
+      }
+    }
   });
 
   it('finds the roof over a hollow and under a slab', () => {
@@ -145,7 +157,7 @@ describe('what the ground is made of', () => {
 
   it('yields real items, and lets earth and stone be laid', () => {
     for (const m of Object.values(MATERIALS)) if (m.item) expect(ITEMS[m.item], m.name).toBeTruthy();
-    expect(PLACEABLE).toEqual({ dirt: 'earth', stone: 'stone' });
+    expect(PLACEABLE).toEqual({ dirt: 'earth', stone: 'stone', stone_slab: 'stone_slab' });
   });
 
   it('breaks faster with the right tool, and no tool is ever useless', () => {
@@ -225,13 +237,14 @@ describe('the world remembers changed ground', () => {
     expect(t.put).toEqual([[3, 3.5, 'stone']]);
   });
 
-  it('saves changed ground and loads it back', () => {
+  it('keeps existing excavations and half-height edits when upgrading a save', () => {
     const g = new Game({ seed: 3 }), [x, z] = plainTile(g.gen), was = g.gen.tile(x, z).h;
     g.gen.setGround(x, z, { h: was, hollows: [[was - 3, was - 1]], put: [[was + 2, was + 2.5, 'earth']], slabs: [[was + 2, was + 2.5]] });
     const saved = JSON.parse(JSON.stringify(g.serialize()));
     expect(saved.dug).toBeUndefined();
     expect(Object.keys(saved.ground)).toEqual([x + ',' + z]);
-    const again = new Game(saved), t = again.gen.tile(x, z);
+    const again = new Game({ ...saved, gen: 8 }), t = again.gen.tile(x, z);
+    expect(again.relocated).toBe(false);
     expect(t.hollows).toEqual([[was - 3, was - 1]]);
     expect(t.slabs).toEqual([[was + 2, was + 2.5]]);
     expect(t.put).toEqual([[was + 2, was + 2.5, 'earth']]);
@@ -253,7 +266,7 @@ describe('the world remembers changed ground', () => {
   it('lets changed ground go when the land has changed shape and the player is moved to a new start', () => {
     const fresh = new Game({ seed: 3 }), [x, z] = plainTile(fresh.gen);
     const old = { ...JSON.parse(JSON.stringify(fresh.serialize())), ground: { [x + ',' + z]: { h: 77 } }, dug: { [(x + 1) + ',' + z]: -2 } };
-    old.gen -= 1; // saved under an older shape of the land
+    old.gen = 7; // saved before the current continent
     const g = new Game(old);
     expect(g.relocated).toBe(true);
     expect(g.gen.ground.size).toBe(0);
@@ -288,6 +301,27 @@ function madeWorld(tiles = {}) {
 }
 const put = (g, x, z, y) => Object.assign(g.player, { x: x + 0.5, z: z + 0.5, y, vy: 0 });
 const rest = (g, jump = false) => { for (let i = 0; i < 240; i++) g.physics(1 / 60, jump); };
+
+it('stops the player footprint before a rock face or diagonal corner', () => {
+  const g = madeWorld({ '1,0': { h: 2 }, '2,2': { h: 2 } });
+  expect(g.canEnter(0.8, 0.5)).toBe(false);
+  put(g, 1, 1, 0);
+  expect(g.canEnter(1.8, 1.8)).toBe(false);
+  expect(g.canEnter(1.5, 1.5)).toBe(true);
+  put(g, 0, 0, 0);
+  g.move(2, 0);
+  expect(g.player.x).toBeLessThan(0.54);
+});
+
+it('can jump onto a full cube with the widened collider', () => {
+  const g = madeWorld({ '1,0': { h: 1 } });
+  for (let i = 0; i < 35; i++) {
+    if (g.player.x < 1.5) g.move(0.07, 0);
+    g.physics(1 / 60, i === 0);
+  }
+  expect(g.player.x).toBeGreaterThanOrEqual(1.5);
+  expect(g.player.y).toBe(1);
+});
 
 describe('moving through hollows', () => {
   // a hill 6 high on tiles 1..3, with a tunnel 2 high at ground level through tiles 1 and 2
@@ -340,6 +374,16 @@ describe('moving through hollows', () => {
     expect(g.player.y).toBe(-8);
   });
 
+  it('keeps the body above the shaft lip until the footprint clears it', () => {
+    const g = madeWorld({ '1,0': { h: -3 } });
+    Object.assign(g.player, { x: 1.1, z: 0.5, y: 0, vy: 0 });
+    g.physics(1 / 60, false);
+    expect(g.player.y).toBe(0);
+    g.move(0.4, 0);
+    rest(g);
+    expect(g.player.y).toBe(-3);
+  });
+
   it('is not blocked by, and cannot reach, what stands on the ground above a tunnel', () => {
     const g = madeWorld(HILL);
     g.world.set(1, 0, { t: 'wood_wall', placed: true });
@@ -380,13 +424,13 @@ describe('mining the ground', () => {
     const g = madeWorld({ '1,0': { h: 2 } });
     holdItem(g, null);
     expect(g.pieceAt(top(1, 0, 2))).toEqual([1, 2]);
-    // turf and earth: two blows by hand each kind, the harder of the two decides
+    // One full cube of dirt takes two blows by hand.
     expect(swing(g, top(1, 0, 2), 1)).toBe(false);
     expect(g.gen.tile(1, 0).h).toBe(2);
     expect(swing(g, top(1, 0, 2), 1)).toBe(true);
     expect(g.gen.tile(1, 0).h).toBe(1);
     expect(g.gen.tile(1, 0).h0).toBe(2);
-    expect(count(g, 'dirt')).toBe(2);
+    expect(count(g, 'dirt')).toBe(1);
   });
 
   it('is quicker with the right tool and no slower with the wrong one', () => {
@@ -412,12 +456,12 @@ describe('mining the ground', () => {
     swing(g, side(1, 0, 0, 0), 9);
     expect(g.gen.tile(1, 0).hollows).toEqual([[0, 1]]);
     expect(g.gen.tile(1, 0).h).toBe(6);
-    // the block at head height: the piece is centred on it, so only the half still solid goes
-    expect(g.pieceAt(side(1, 0, 1, 0))).toEqual([0.5, 1.5]);
+    // The second cube opens the rest of the tunnel.
+    expect(g.pieceAt(side(1, 0, 1, 0))).toEqual([1, 2]);
     swing(g, side(1, 0, 1, 0), 9);
-    expect(g.gen.tile(1, 0).hollows).toEqual([[0, 1.5]]);
+    expect(g.gen.tile(1, 0).hollows).toEqual([[0, 2]]);
     expect(g.canEnter(1.5, 0.5)).toBe(true);
-    expect(count(g, 'stone') + count(g, 'coal') + count(g, 'copper_ore') + count(g, 'iron_ore') + count(g, 'crystal')).toBe(3);
+    expect(count(g, 'stone') + count(g, 'coal') + count(g, 'copper_ore') + count(g, 'iron_ore') + count(g, 'crystal')).toBe(2);
   });
 
   it('digs upward from inside and through a roof', () => {
@@ -446,7 +490,7 @@ describe('mining the ground', () => {
     expect(g.mineProblem({ x: 0, z: 0, y: -31, face: 'side', ox: 1, oz: 0, oy: -31 })).toBe('This rock will not break');
     put(g, 0, 0, 0);
     expect(g.mineProblem(top(0, 1, 2))).toBe(null); // a settlement's ground is mined like any other
-    expect(g.mineProblem({ x: 0, z: -1, y: 3, face: 'side', ox: 0, oz: 0, oy: 3 })).toBe('Nothing to mine there');
+    expect(g.mineProblem({ x: 0, z: -1, y: 2, face: 'side', ox: 0, oz: 0, oy: 2 })).toBe('Nothing to mine there');
     expect(g.mineProblem(top(-1, 0, -0.9))).toBe(null); // the bed of a pond can be dug deeper
     // below the waterline, beside the sea: it can be dug, and the sea comes in (see below)
     put(g, 1, 1, -1);
@@ -458,15 +502,15 @@ describe('mining the ground', () => {
   });
 
   it('lets the water beside it pour into ground dug below its surface', () => {
-    const g = madeWorld({ '1,0': { h: -0.1 }, '2,0': { h: -0.3, water: true, salt: true, bed: -4 }, '1,1': { h: 3 } });
+    const g = madeWorld({ '1,0': { h: 0 }, '2,0': { h: -0.3, water: true, salt: true, bed: -4 }, '1,1': { h: 3 } });
     holdItem(g, 'stone_pickaxe');
     put(g, 0, 0, 0);
     let n = 0;
-    while (!g.mineBlock(top(1, 0, -0.1)) && n < 20) n++;
+    while (!g.mineBlock(top(1, 0, 0)) && n < 20) n++;
     // it comes in low, then rises
-    expect(g.gen.ground.get('1,0').flood).toBeCloseTo(-0.85);
+    expect(g.gen.ground.get('1,0').flood).toBeCloseTo(-0.75);
     g.tickFlows(0.2);
-    expect(g.gen.ground.get('1,0').flood).toBeCloseTo(-0.6);
+    expect(g.gen.ground.get('1,0').flood).toBeCloseTo(-0.5);
     g.settleFlows();
     const edit = g.gen.ground.get('1,0');
     expect(edit.wet).toBe(true);
@@ -565,7 +609,7 @@ describe('mining the ground', () => {
     g.gen.setGround(1, 0, { h: 2, put: [[1, 2, 'stone']] });
     holdItem(g, 'rime_pickaxe');
     swing(g, top(1, 0, 2), 9);
-    expect(count(g, 'stone')).toBe(2);
+    expect(count(g, 'stone')).toBe(1);
     expect(g.gen.tile(1, 0).put).toBeUndefined();
   });
 
@@ -590,8 +634,8 @@ describe('mining the ground', () => {
       swing(g, top(1, 0, h), 9);
     }
     expect(g.gen.tile(1, 0).slabs).toEqual([[2, 8]]);
-    // turf and two blocks of earth on top, and nothing but stone or ore under them
-    expect(count(g, 'dirt')).toBe(3);
+    // The top cube yields dirt. Deeper cubes yield stone or ore.
+    expect(count(g, 'dirt')).toBe(1);
   });
 
   it('lets a click on the sea bed reach what grows there', () => {
@@ -620,7 +664,7 @@ describe('mining the ground', () => {
     expect(g.world.getFloor(1, 0, 1)).toBe('wood_floor');
     expect(g.gen.tile(1, 0).h).toBe(0);
     // below the surface block it is ground as ever
-    expect(g.minesGround(side(1, 0, -1, 0))).toBe(true);
+    expect(g.minesGround(side(1, 0, -2, 0))).toBe(true);
   });
 
   it('hits what stands under rock when the ground beneath it, not the rock, is aimed at', () => {
@@ -647,26 +691,40 @@ describe('mining the ground', () => {
 });
 
 describe('placing blocks', () => {
+  it('places crafted slabs at half height and mined earth at full height', () => {
+    const g = madeWorld();
+    const grid = ['stone', ...Array(8).fill(null)];
+    expect(matchRecipe(grid, new Set())).toMatchObject({ out: 'stone_slab', n: 2 });
+    holdItem(g, 'stone_slab');
+    expect(g.placeBlock(top(1, 0, 0))).toBe(true);
+    expect(g.gen.tile(1, 0).h).toBe(0.5);
+    expect(g.pieceAt(top(1, 0, 0.5))).toEqual([0, 0.5]);
+    holdItem(g, 'dirt');
+    expect(g.placeBlock(top(0, 1, 0))).toBe(true);
+    expect(g.gen.tile(0, 1).h).toBe(1);
+    holdItem(g, 'stone_slab');
+    g.player.x = 0.8;
+    expect(g.placeBlockProblem(top(1, 0, 0.5))).toBe('You are standing there');
+  });
   it('lays earth on the ground and stone against a wall', () => {
     const g = madeWorld({ '2,0': { h: 4 } });
     holdItem(g, 'dirt', 3);
     expect(g.placeBlock(top(1, 0, 0))).toBe(true);
-    expect(g.gen.tile(1, 0).h).toBe(0.5);
-    expect(g.gen.tile(1, 0).put).toEqual([[0, 0.5, 'earth']]);
+    expect(g.gen.tile(1, 0).h).toBe(1);
+    expect(g.gen.tile(1, 0).put).toEqual([[0, 1, 'earth']]);
     expect(count(g, 'dirt')).toBe(2);
     holdItem(g, 'stone', 1);
     // against the side of the hill at 2,0, in the air over tile 1,0, two tiles up
     expect(g.placeBlock({ x: 2, z: 0, y: 2, face: 'side', ox: 1, oz: 0, oy: 2 })).toBe(true);
-    expect(g.gen.tile(1, 0).slabs).toEqual([[2, 2.5]]);
-    expect(g.gen.tile(1, 0).put).toEqual([[0, 0.5, 'earth'], [2, 2.5, 'stone']]);
+    expect(g.gen.tile(1, 0).slabs).toEqual([[2, 3]]);
+    expect(g.gen.tile(1, 0).put).toEqual([[0, 1, 'earth'], [2, 3, 'stone']]);
     expect(count(g, 'stone')).toBe(0);
   });
 
   it('fills a tunnel back in', () => {
     const g = madeWorld({ '1,0': { h: 6, hollows: [[0, 1]] } });
-    holdItem(g, 'stone', 2);
+    holdItem(g, 'stone');
     g.placeBlock({ x: 1, z: 0, y: -0.5, face: 'top', ox: 1, oz: 0, oy: 0 });
-    g.placeBlock({ x: 1, z: 0, y: 0, face: 'top', ox: 1, oz: 0, oy: 0.5 });
     expect(g.gen.tile(1, 0).hollows).toBeUndefined();
     expect(g.gen.tile(1, 0).h).toBe(6);
   });
@@ -696,7 +754,7 @@ describe('placing blocks', () => {
     // into a floor built on the storey above; the empty storey under it is free
     g.world.setFloor(1, 1, 'wood_floor', 1);
     expect(g.placeBlockProblem(at(1, 1, 1.5))).toBe('Clear the tile first');
-    expect(g.placeBlockProblem(at(1, 1, 1))).toBe(null);
+    expect(g.placeBlockProblem(at(1, 1, 0.5))).toBe(null);
     // where a creature or an animal stands, but not over its head
     g.spawnEnemy(1.5, -0.5);
     expect(g.placeBlockProblem(at(1, -1, 0))).toBe('Something is in the way');
@@ -704,10 +762,10 @@ describe('placing blocks', () => {
     g.wildlife.spawn('deer', -0.5, 1.5);
     expect(g.placeBlockProblem(at(-1, 1, 0.5))).toBe('Something is in the way');
     // nothing laid with its top above 64
-    const high = madeWorld({ '1,0': { h: 63.5 }, '0,1': { h: 64 } });
+    const high = madeWorld({ '1,0': { h: 63 }, '0,1': { h: 64 } });
     holdItem(high, 'stone', 9);
     put(high, 0, 0, 63);
-    expect(high.placeBlockProblem(top(1, 0, 63.5))).toBe(null);
+    expect(high.placeBlockProblem(top(1, 0, 63))).toBe(null);
     expect(high.placeBlockProblem(top(0, 1, 64))).toBe('That is as high as the ground can be built');
   });
 
@@ -721,14 +779,14 @@ describe('placing blocks', () => {
   });
 
   it('lays blocks under rock: on the ground, and against the underside', () => {
-    const g = madeWorld({ '1,0': { slabs: [[2, 4]] } });
+    const g = madeWorld({ '1,0': { slabs: [[3, 5]] } });
     holdItem(g, 'dirt', 2);
     g.placeBlock(top(1, 0, 0));
-    expect(g.gen.tile(1, 0).h).toBe(0.5);
-    expect(g.gen.tile(1, 0).slabs).toEqual([[2, 4]]);
-    g.placeBlock({ x: 1, z: 0, y: 2, face: 'bottom', ox: 1, oz: 0, oy: 1.5 });
-    expect(g.gen.tile(1, 0).h).toBe(0.5);
-    expect(g.gen.tile(1, 0).slabs).toEqual([[1.5, 4]]);
+    expect(g.gen.tile(1, 0).h).toBe(1);
+    expect(g.gen.tile(1, 0).slabs).toEqual([[3, 5]]);
+    g.placeBlock({ x: 1, z: 0, y: 3, face: 'bottom', ox: 1, oz: 0, oy: 2 });
+    expect(g.gen.tile(1, 0).h).toBe(1);
+    expect(g.gen.tile(1, 0).slabs).toEqual([[2, 5]]);
   });
 
   it('builds steps up a cliff that can then be climbed', () => {
@@ -759,8 +817,8 @@ describe('drawing changed ground', () => {
   it('draws a hollow with a floor, a roof, and its mouth open on every side', () => {
     // a 5-high pillar with a hollow from 1 to 2 through it: walls below (0..1) and above (2..5) the hollow
     const { land } = buildTerrain(flat({ '5,5': { h: 5, hollows: [[1, 2]] } }), 0, 0);
-    // per side: 2 blocks below the hollow + 6 above, drawn block by block; plus the hollow's floor and roof
-    expect(quads(land)).toBe(CHUNK * CHUNK + 4 * 8 + 2);
+    // Per side: one cube below the hollow and three above, plus the hollow's floor and roof.
+    expect(quads(land)).toBe(CHUNK * CHUNK + 4 * 4 + 2);
     const ys = [];
     for (let i = 0; i < land.pos.length; i += 3) if (land.pos[i] === 6 && land.norm[i] === 1) ys.push(land.pos[i + 1]);
     expect(ys.some((y) => y > 1 && y < 2)).toBe(false); // nothing drawn across the mouth
@@ -798,7 +856,7 @@ describe('drawing changed ground', () => {
     for (const look of [{ land: 'canyon' }, { cliff: true }]) {
       const tiles = { '5,5': { h: 5, ...look }, '6,5': { h: 5, hollows: [[0, 2]] } };
       const faces = eastWall(buildTerrain(flat(tiles), 0, 0).land);
-      expect(faces.map((f) => f.y)).toEqual([0, 0.5, 1, 1.5]); // the wall of the tunnel, block by block
+      expect(faces.map((f) => f.y)).toEqual([0, 1]); // the wall of the tunnel, cube by cube
       let stone = 0;
       for (const f of faces) {
         if (materialAt(1, flat(tiles).tile(5, 5), 5, f.y, 5) !== 'stone') continue;
@@ -820,7 +878,7 @@ describe('drawing changed ground', () => {
     const above = (tile) => eastWall(buildTerrain(flat({ '5,5': tile }), 0, 0).land).filter((f) => f.y >= 2);
     // the outside of a pillar with a hollow through it is as bright as the outside of one without
     const hollowed = above({ h: 5, hollows: [[1, 2]] }), solid = above({ h: 5, h0: 5 });
-    expect(hollowed.length).toBe(6);
+    expect(hollowed.length).toBe(3);
     expect(hollowed).toEqual(solid);
   });
 
@@ -930,7 +988,7 @@ describe('torches set down', () => {
     expect(again.world.torchAt(x, z, h)).toEqual({ wall: null });
     expect(again.world.torchAt(x + 1, z, h)).toEqual({ wall: 2 });
     expect(again.world.torchesIn(Math.floor(x / 16), Math.floor(z / 16)).length).toBeGreaterThan(0);
-    const moved = new Game({ ...saved, gen: saved.gen - 1 });
+    const moved = new Game({ ...saved, gen: 7 });
     expect(moved.world.torches.size).toBe(0);
   });
 });
@@ -943,7 +1001,7 @@ describe('settlement ground', () => {
     expect(g.gen.tile(1, 0).h).toBe(1);
     holdItem(g, 'dirt', 1);
     expect(g.placeBlock(top(1, 0, 1))).toBe(true);
-    expect(g.gen.tile(1, 0).h).toBe(1.5);
+    expect(g.gen.tile(1, 0).h).toBe(2);
   });
 
   it('gives up what a real settlement built when the ground under it goes, for good', () => {

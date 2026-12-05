@@ -60,9 +60,9 @@ describe('the tank\'s rules', () => {
   it('cuts ground to the step it climbs near its middle and lets it rise further out, on the block grid', () => {
     expect(bladeHeight(0, 0.5, 1.05, 0.6)).toBe(1);
     expect(bladeHeight(0, 0.7, 1.05, 0.6)).toBe(1); // the farthest the middle of the next tile can be
-    expect(bladeHeight(0, 1.5, 1.05, 0.6)).toBe(1.5);
+    expect(bladeHeight(0, 1.5, 1.05, 0.6)).toBe(1);
     expect(bladeHeight(0, 3.5, 1.05, 0.6)).toBe(3); // 1.05 + 2.1, down to the block below
-    expect(bladeHeight(2.5, 0, 1.05, 0.6)).toBe(3.5);
+    expect(bladeHeight(2.5, 0, 1.05, 0.6)).toBe(3);
   });
 
   it('blasts a round crater, hurting the nearest worst', () => {
@@ -117,15 +117,14 @@ describe('the tank on the move', () => {
     expect(g.gen.tile(16, 0).h).toBeLessThan(14); // the ground it went over has been cut down
     expect(g.gen.tile(16, 6).h).toBe(14); // and the mountain beside its path left as it was
     expect(v.fuel).toBeLessThan(100);
-    // the ramp left behind climbs no more steeply than the tank can drive, but steeply: up to the
-    // top at better than two tiles in three
+    // The ramp still climbs to the top at an average of at least one full cube per two tiles.
     const end = Math.floor(g.player.x) - 3;
     for (let x = 10; x < end; x++) {
       expect(g.gen.tile(x, 0).h - g.gen.tile(x - 1, 0).h, 'at ' + x).toBeLessThanOrEqual(VEHICLES.tank.climb);
     }
     let top = 10;
     while (g.gen.tile(top, 0).h < 14) top++;
-    expect(14 / (top - 9)).toBeGreaterThan(0.66);
+    expect(14 / (top - 9)).toBeGreaterThanOrEqual(0.5);
   });
 
   it('drives into a tunnel it fits rather than cutting the mountain over it', () => {

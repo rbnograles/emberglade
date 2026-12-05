@@ -40,8 +40,8 @@ import { RCELL } from '../world/region-map.js';
 import { WORLD_SEED } from '../world/worldtypes.js';
 import { REGION_GEN } from './world-migration.js';
 import { hash2 } from '../core/noise.js';
-import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, BEDROCK } from '../world/columns.js';
-import { MATERIALS, PLACEABLE, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
+import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, CUBE, BEDROCK } from '../world/columns.js';
+import { MATERIALS, PLACEABLE, blockHeight, terrainPiece, materialAt, hitsFor, cutPut, addPut } from '../world/blocks.js';
 import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
@@ -83,8 +83,7 @@ import { SAVE_VERSION } from './save-version.js';
 
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
-const GEN_VERSION = 8; // bump when world generation changes shape, so old saves are moved to safe ground
-if (GEN_VERSION !== REGION_GEN) throw new Error('GEN_VERSION and REGION_GEN must match'); // see world-migration.js
+const GEN_VERSION = 9; // cubic terrain on the existing continent
 export const REACH = 3.5;
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
 export const EX_GUARD_POOL = 0.85; // the same, with Limitless (an EX art)
@@ -109,7 +108,12 @@ const BODY_REACH = STOREY - 0.1;
 // How high a thing stands above the floor it is on: a wall or a piece of furniture one storey (or
 // its own `top`), a tree far higher than anyone jumps.
 const heightOf = (t) => OBJECTS[t].top ?? (t.startsWith('tree_') ? 6 : STOREY);
-const JUMP_SPEED = 6.2; // about 0.95 units high: clears a 0.5 step comfortably
+const PLAYER_RADIUS = 0.47; // shoulder and equipment clearance in a one-tile passage
+const touchesTile = (x, z, tx, tz, radius) => Math.hypot(
+  x - Math.max(tx, Math.min(x, tx + 1)),
+  z - Math.max(tz, Math.min(z, tz + 1)),
+) < radius;
+const JUMP_SPEED = 6.9; // clears a full cube with the normal physics step
 const GRAVITY = 20;
 const FALL_SAFE = 11.5; // landing speed (about a two-storey drop) below which a fall does no harm
 const GLIDE_FALL = 1.2; // units per second a glider sinks
@@ -327,7 +331,7 @@ const MARKER_ARM = 5; // a marker only clears once you have been at least this f
 const WORLD_EDGE_X = WORLD_HALF_X - 96, WORLD_EDGE_Z = WORLD_HALF_Z - 96; // the world ends at sea: nobody goes farther out
 
 export function needsRelocation(save) {
-  return !!save?.player && save.gen !== GEN_VERSION;
+  return !!save?.player && !(Number(save.gen) >= REGION_GEN);
 }
 
 // All game rules and state. No rendering: the view listens to events.
@@ -650,6 +654,11 @@ export class Game {
     this.wildlife = new Wildlife(this, this.relocated ? [] : save?.livestock);
     this.villagers = new Villagers(this);
     this.zones = new ZoneTracker(this);
+    // A save from before footprint collisions can leave the player against the wall of a pit.
+    if (save?.gen === REGION_GEN && !this.player.riding) {
+      const p = this.player, x = Math.floor(p.x) + 0.5, z = Math.floor(p.z) + 0.5;
+      if (!this.canEnter(p.x, p.z) && this.canEnter(x, z)) Object.assign(p, { x, z });
+    }
     // retroactively unlock titles the player already qualifies for (old saves, or fresh start)
     checkTitleUnlocks(this);
   }
@@ -2037,20 +2046,35 @@ export class Game {
   // head under the surface
   get submerged() { return this.swimming && this.player.y < this.waterAt(this.player.x, this.player.z) - FLOAT_SINK - 0.35; }
 
-  // Ledges higher than a small lip stop the player unless they have jumped high enough.
-  canEnter(x, z) {
-    // rock at body height is a wall, whatever lies under it
+  /**
+   * How: Checks every square tile touched by the player's footprint at walking height.
+   * Why: The centre can be outside a block while a shoulder meets its face or corner.
+   * Benefits: Solid block boundaries still leave room to move through a one-tile passage.
+   * @param {number} x Destination x.
+   * @param {number} z Destination z.
+   * @param {boolean} [ignoreProps=false] Allow recovery from a prop that grew around the player.
+   * @returns {boolean} Whether the player's body can enter.
+   */
+  canEnter(x, z, ignoreProps = false) {
     const rockAt = this.gen.tile(Math.floor(x), Math.floor(z)), feet = this.player.y;
-    if ((rockAt.slabs || rockAt.hollows) && solidAt(rockAt, feet + STEP_LIP + 0.02, feet + PLAYER_HEIGHT)) return false;
+    const lip = this.inWater ? BANK_LIP : STEP_LIP;
+    for (let tz = Math.floor(z - PLAYER_RADIUS); tz <= Math.floor(z + PLAYER_RADIUS); tz++) {
+      for (let tx = Math.floor(x - PLAYER_RADIUS); tx <= Math.floor(x + PLAYER_RADIUS); tx++) {
+        if (!touchesTile(x, z, tx, tz, PLAYER_RADIUS)) continue;
+        const tile = this.gen.tile(tx, tz);
+        if (solidAt(tile, feet + STEP_LIP + 1e-6, feet + PLAYER_HEIGHT)) return false;
+        if (!tile.water && !tile.hollows && tile.h > feet + lip) return false;
+      }
+    }
     // a waterfall is swum up from the water below it, as long as it is no higher than a jump reaches
     const here = this.gen.tile(Math.floor(this.player.x), Math.floor(this.player.z));
-    if (rockAt.water && this.inWater && rockAt.h - here.h >= FALL_MIN) return rockAt.h - here.h <= FALL_CLIMB && !this.blocked(x, z); // (not from a bridge above the water)
+    if (rockAt.water && this.inWater && rockAt.h - here.h >= FALL_MIN) return rockAt.h - here.h <= FALL_CLIMB && (ignoreProps || !this.blocked(x, z, PLAYER_RADIUS)); // (not from a bridge above the water)
     // deep water is open at any depth; the bed pushes a diver up where it rises
-    if (this.deepAt(x, z)) return !this.blocked(x, z);
+    if (this.deepAt(x, z)) return ignoreProps || !this.blocked(x, z, PLAYER_RADIUS);
     // Wind walk: the body passes through trees, walls and houses (rock still stops it), and walks on air
     if (this.actives?.buffMod?.('phase') > 0) return this.gen.tile(Math.floor(x), Math.floor(z)).h <= this.player.y + (this.inWater ? BANK_LIP : STEP_LIP);
     // from the water you can haul yourself out onto a low bank
-    if (this.blocked(x, z)) return false;
+    if (!ignoreProps && this.blocked(x, z, PLAYER_RADIUS)) return false;
     // the side or the high end of a staircase is a solid block; only its slope lets you on
     const y = this.player.y;
     for (let l = 0; l <= TOP_LEVEL; l++) {
@@ -2060,6 +2084,28 @@ export class Game {
       if (h > y + STEP_LIP + 0.02 && base < y + 1.2) return false;
     }
     return this.standY(x, z) <= y + (this.inWater ? BANK_LIP : STEP_LIP);
+  }
+
+  /**
+   * How: Samples rock floors and ceilings under the player's footprint at the previous feet height.
+   * Why: Crossing a pit edge or jumping beside an overhang must respect the whole collider.
+   * Benefits: Keeps the body above a ledge until it clears the edge and below nearby ceilings.
+   * @param {number} floor Current floor at the player's centre.
+   * @returns {{floor: number, roof: number}} Vertical bounds for the player's feet.
+   */
+  playerRockBounds(floor) {
+    const { x, y, z } = this.player;
+    const lip = y + STEP_LIP + 0.02;
+    let roof = Infinity;
+    for (let tz = Math.floor(z - PLAYER_RADIUS); tz <= Math.floor(z + PLAYER_RADIUS); tz++) {
+      for (let tx = Math.floor(x - PLAYER_RADIUS); tx <= Math.floor(x + PLAYER_RADIUS); tx++) {
+        if (!touchesTile(x, z, tx, tz, PLAYER_RADIUS)) continue;
+        const tile = this.gen.tile(tx, tz);
+        if (!tile.water) floor = Math.max(floor, surfaceBelow(tile, lip));
+        roof = Math.min(roof, ceilingAbove(tile, lip) - PLAYER_HEIGHT);
+      }
+    }
+    return { floor, roof };
   }
 
   move(dx, dz) {
@@ -2114,7 +2160,6 @@ export class Game {
       this.revealForPlayer();
       return;
     }
-    const stuck = this.blocked(p.x, p.z); // e.g. something regrew on top of us: let the player walk out
     const clearFlightGrowth = (x, z) => {
       if (!this.soaring || !this.blocked(x, z)) return;
       const p = this.player, r = 0.28;
@@ -2129,12 +2174,22 @@ export class Game {
         }
       }
     };
-    clearFlightGrowth(p.x + dx, p.z);
-    if (stuck || this.canEnter(p.x + dx, p.z)) p.x += dx;
-    else this.reachVine(p.x + dx, p.z, dx > 0 ? 1 : 0);
-    clearFlightGrowth(p.x, p.z + dz);
-    if (stuck || this.canEnter(p.x, p.z + dz)) p.z += dz;
-    else this.reachVine(p.x, p.z + dz, dz > 0 ? 3 : 2);
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.2));
+    const stepX = dx / steps, stepZ = dz / steps;
+    // A prop may regrow where the player already stands. Let them leave it.
+    const walkingOut = (x, z) => this.blocked(p.x, p.z) && !this.blocked(x, z) && this.canEnter(x, z, true);
+    for (let i = 0; i < steps; i++) {
+      if (stepX) {
+        clearFlightGrowth(p.x + stepX, p.z);
+        if (this.canEnter(p.x + stepX, p.z) || walkingOut(p.x + stepX, p.z)) p.x += stepX;
+        else this.reachVine(p.x + stepX + Math.sign(stepX) * PLAYER_RADIUS, p.z, dx > 0 ? 1 : 0);
+      }
+      if (stepZ) {
+        clearFlightGrowth(p.x, p.z + stepZ);
+        if (this.canEnter(p.x, p.z + stepZ) || walkingOut(p.x, p.z + stepZ)) p.z += stepZ;
+        else this.reachVine(p.x, p.z + stepZ + Math.sign(stepZ) * PLAYER_RADIUS, dz > 0 ? 3 : 2);
+      }
+    }
     this.revealForPlayer();
   }
 
@@ -2441,7 +2496,7 @@ export class Game {
       return;
     }
     this.climbing = null;
-    const g = this.standY(p.x, p.z);
+    const { floor: g, roof } = this.playerRockBounds(this.standY(p.x, p.z));
     // a long drop hurts: two storeys is safe, more costs a heart or so, and a cliff can cost four
     const land = () => {
       if (p.vy < -FALL_SAFE && !this.inWater) this.hurt(Math.min(4, (-p.vy - FALL_SAFE) * 0.5) * this.heart * Math.max(0, 1 - this.mod('fall') - this.effectValue('fall')));
@@ -2471,7 +2526,6 @@ export class Game {
     if (p.y <= g + 1e-4) this.gliding = false;
     p.y = Math.max(g, p.y + p.vy * dt);
     // rock overhead stops a jump short
-    const roof = ceilingAbove(this.gen.tile(Math.floor(p.x), Math.floor(p.z)), p.y + STEP_LIP + 0.02) - PLAYER_HEIGHT;
     if (p.y > roof) {
       p.y = Math.max(g, roof);
       p.vy = Math.min(p.vy, 0);
@@ -3749,14 +3803,17 @@ export class Game {
   // its tile and the height of its bottom. face: 'top' | 'bottom' | 'side', the side of it the
   // cursor is on. ox, oz, oy: the empty block just outside that face.
 
-  // The piece one swing works on: one tile wide and one tall. From above it is the aimed block and
-  // the one under it; from below, the aimed block and the one over it. From the side it starts at
-  // the aimed block, unless that is at head height: then it is centred, so a tunnel comes out
-  // level with the floor the miner stands on.
+  /**
+   * How: Finds the cube containing the aimed height and clips it to the solid interval.
+   * Why: Each natural cube and each crafted slab are mined independently.
+   * Benefits: Side mining stays on the same grid as surface mining, including old half-height edits.
+   * @param {object} block The aimed terrain face.
+   * @returns {number[]} Lower and upper bounds of the aimed piece.
+   */
   pieceAt(block) {
-    if (block.face === 'top') return [block.y - BLOCK, block.y + BLOCK];
-    if (block.face === 'bottom') return [block.y, block.y + 2 * BLOCK];
-    return block.y >= this.player.y + 2 * BLOCK ? [block.y - BLOCK, block.y + BLOCK] : [block.y, block.y + 2 * BLOCK];
+    const tile = this.gen.tile(block.x, block.z);
+    const sample = block.face === 'top' ? block.y + BLOCK - 1e-6 : block.y + 1e-6;
+    return terrainPiece(tile, sample);
   }
 
   // Can the player's arm get to rock between two heights on this tile? As far sideways as
@@ -3768,9 +3825,8 @@ export class Game {
 
   // The solid blocks of a piece, bottom first: [[y, material], ...].
   blocksIn(x, z, y0, y1) {
-    const t = this.gen.tile(x, z), col = columnOf(t), out = [];
-    for (let y = y0; y < y1; y += BLOCK) if (rockBetween(col, y, y + BLOCK) > 0) out.push([y, materialAt(this.seed, t, x, y, z)]);
-    return out;
+    const tile = this.gen.tile(x, z);
+    return rockBetween(columnOf(tile), y0, y1) > 0 ? [[y0, materialAt(this.seed, tile, x, y0, z)]] : [];
   }
 
   // Why the aimed piece cannot be mined, in words for the player; null when it can.
@@ -4057,7 +4113,7 @@ export class Game {
     if (t.water) return block.y >= t.h || (block.y < t.bed && !w.get(x, z));
     // the block the floor of this level is made of is the one things stand on
     const base = levelBase(t, level);
-    if (block.y + BLOCK < base - 1e-6 || block.y >= base - 1e-6) return true;
+    if (this.pieceAt(block)[1] < base - 1e-6 || block.y >= base - 1e-6) return true;
     if (ITEMS[this.held?.id]?.tool === 'hoe') return false;
     if (w.getAt(x, z, level) || w.getFloor(x, z, level) || w.getRoof(x, z, level)) return false;
     if (level === 0) for (let l = 1; l <= TOP_LEVEL; l++) if (w.cell(x, z, l)) return false;
@@ -4072,7 +4128,7 @@ export class Game {
     if (!block || typeof block !== 'object' || block.face === 'bottom') return null;
     const x = block.ox, z = block.oz;
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-    if (block.face === 'top') return { x, z, y: block.y + BLOCK, wall: null };
+    if (block.face === 'top') return { x, z, y: block.oy, wall: null };
     const dx = block.x - x, dz = block.z - z, floor = surfaceBelow(this.gen.tile(x, z), block.oy + BLOCK);
     return { x, z, y: floor >= block.oy - 2 ? floor : block.oy, wall: dx > 0 ? 0 : dz > 0 ? 1 : dx < 0 ? 2 : 3 };
   }
@@ -4140,28 +4196,29 @@ export class Game {
   placeBlockProblem(block) {
     if (!PLACEABLE[this.held?.id]) return null;
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z), p = this.player, w = this.world;
+    const top = y + blockHeight(this.held.id);
     if (this.gen.campAt(x, z)) return "Leave Hesper's camp be: the ground is hers";
     if (this.gen.twelveAt(x, z)) return 'This is the ground of a seal: nothing is built on it';
-    if (!this.blockInReach(x, z, y, y + BLOCK)) return 'Too far away: step closer';
-    if (y + BLOCK > BUILD_TOP) return 'That is as high as the ground can be built';
+    if (!this.blockInReach(x, z, y, top)) return 'Too far away: step closer';
+    if (top > BUILD_TOP) return 'That is as high as the ground can be built';
     if ((t.water && !t.flooded) || t.lava || t.ice) return 'It cannot stand on water';
-    if (y < BEDROCK || rockBetween(columnOf(t), y, y + BLOCK) > 0) return 'Something is already there';
-    if (Math.floor(p.x) === x && Math.floor(p.z) === z && y < p.y + PLAYER_HEIGHT && y + BLOCK > p.y) return 'You are standing there';
+    if (y < BEDROCK || rockBetween(columnOf(t), y, top) > 0) return 'Something is already there';
+    if (touchesTile(p.x, p.z, x, z, PLAYER_RADIUS) && y < p.y + PLAYER_HEIGHT && top > p.y) return 'You are standing there';
     // what stands on the tile: nothing goes through a storey with something in it, and a block on
     // the surface itself would lift every storey
     for (let l = 0; l <= TOP_LEVEL; l++) {
       const base = t.h + l * STOREY;
-      if (y !== t.h && (y + BLOCK <= base || y >= base + STOREY)) continue;
+      if (y !== t.h && (top <= base || y >= base + STOREY)) continue;
       if (l ? w.cell(x, z, l) : w.get(x, z) || w.getFloor(x, z) || w.getRoof(x, z)) return 'Clear the tile first';
     }
     // nor over a floor of rock with things built on it
     for (const s of w.seatsAt(x, z)) {
       const base = seatY(s);
-      if (y + BLOCK > base + 1e-6 && y < base + STOREY - 1e-6 && (w.getAt(x, z, s) || w.getFloor(x, z, s) || w.getRoof(x, z, s))) return 'Clear the tile first';
+      if (top > base + 1e-6 && y < base + STOREY - 1e-6 && (w.getAt(x, z, s) || w.getFloor(x, z, s) || w.getRoof(x, z, s))) return 'Clear the tile first';
     }
     // creatures and animals stand on the surface, about as tall as the player
     const onTile = (c) => Math.floor(c.x) === x && Math.floor(c.z) === z;
-    if (y < t.h + PLAYER_HEIGHT && y + BLOCK > t.h && (this.enemies.some(onTile) || this.wildlife.list.some(onTile))) return 'Something is in the way';
+    if (y < t.h + PLAYER_HEIGHT && top > t.h && (this.enemies.some(onTile) || this.wildlife.list.some(onTile))) return 'Something is in the way';
     return null;
   }
 
@@ -4172,14 +4229,15 @@ export class Game {
     const problem = this.placeBlockProblem(block);
     if (problem) return this.toast(problem), false;
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z);
+    const top = y + blockHeight(this.held.id);
     this.inv.removeAt(this.selected, 1);
-    const edit = { ...place(columnOf(t), y, y + BLOCK), put: addPut(t.put, y, y + BLOCK, material) };
+    const edit = { ...place(columnOf(t), y, top), put: addPut(t.put, y, top, material) };
     // a flooded hole filled back up to its water is dry ground again
     if (t.flooded && edit.h < t.h - 1e-6) Object.assign(edit, { wet: true, flood: t.h, salt: t.salt || undefined });
     this.shatteredGround.delete(x + ',' + z);
     this.gen.setGround(x, z, edit);
     this.dropSeats(x, z);
-    this.dropTorches(x, z, y, y + BLOCK, true);
+    this.dropTorches(x, z, y, top, true);
     this.world.changed(x, z, true);
     this.emit('hit', { x, z, object: material === 'earth' ? 'dirt' : 'boulder', destroyed: false });
     this.emit('inv');
@@ -7357,13 +7415,18 @@ export class Game {
   // Returns whether any went.
   cutGround(x, z, y0, y1, flood = false) {
     const t = this.gen.tile(x, z);
+    if (y1 <= y0) return false;
+    const col = columnOf(t);
+    if (rockBetween(col, y0, y1) <= 0) return false;
+    // Blasts and blades break whole pieces, including crafted slabs where present.
+    y0 = terrainPiece(t, y0 + 1e-6)[0];
+    y1 = terrainPiece(t, y1 - 1e-6)[1];
     // (the waterline is that of the water beside it: the sea's, or a river's)
     for (const [dx, dz] of flood ? [] : [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const n = this.gen.tile(x + dx, z + dz);
-      if (n.water && y0 < n.h) y0 = Math.ceil(n.h / BLOCK) * BLOCK;
+      if (n.water && y0 < n.h) y0 = Math.ceil(n.h / CUBE) * CUBE;
     }
     y0 = Math.max(y0, BEDROCK);
-    const col = columnOf(t);
     if (y1 - y0 < BLOCK - 1e-9 || rockBetween(col, y0, y1) <= 0) return false;
     const next = mine(col, y0, y1), edit = { ...next, put: cutPut(t.put, y0, y1) }, water = flood ? this.floodLevel(x, z, t, next) : null;
     if (water) Object.assign(edit, { wet: true, flood: water.h, salt: water.salt || undefined });

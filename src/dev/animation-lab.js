@@ -2,11 +2,10 @@ import * as THREE from 'three';
 import { FirstPersonItem, placeFirstPersonCamera } from '../render/firstperson.js';
 import { PlayerModel, heldGripKind } from '../render/characters.js';
 import { buildModels, buildItemModels } from '../render/models.js';
-import { isKatana } from '../game/katanas.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { ITEMS } from '../game/items.js';
 import { MOTION_DEFAULTS, createLabMotion } from './lab-motion.js';
-import { applyLabPose, releaseSwordPose, rootAt, strokeInfo, stanceFor } from '../render/sword-poses.js';
+import { applyLabPose, releaseSwordPose, rootAt, strokeInfo, stanceFor, weaponStance } from '../render/sword-poses.js';
 import { settings, saveSwordMotion } from '../settings.js';
 import { SlamBurst } from './lab-fx.js';
 import { BladeTrail, findTip } from './lab-trail.js';
@@ -27,7 +26,7 @@ document.body.innerHTML = `
     </div>
     <aside aria-label="Animation controls">
       <section><h2>Preview</h2>
-        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="sparkreed_katana">Sparkreed katana</option><option value="stormline_katana">Stormline katana</option><option value="nightbolt_katana">Nightbolt katana</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="shovel">Shovel</option><option value="hoe">Hoe</option><option value="arcane_staff">Arcane staff</option><option value="">Bare hand</option></select></label>
+        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword (drawn)</option><option value="silver_rapier">Silver rapier (low guard)</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="dawnbreaker_blade">Dawnbreaker greatsword (two-handed)</option><option value="sparkreed_katana">Sparkreed katana (draw)</option><option value="stormline_katana">Stormline katana (draw)</option><option value="nightbolt_katana">Nightbolt katana (draw)</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="shovel">Shovel</option><option value="hoe">Hoe</option><option value="arcane_staff">Arcane staff</option><option value="">Bare hand</option></select></label>
         <div class="row"><button id="first" aria-pressed="false">First person</button><button id="third" aria-pressed="true">Third person</button></div>
         <label>Sword stance<select id="stance"><option value="drawn">Drawn (mid guard)</option><option value="low">Low guard (tip to the ground)</option><option value="great">Two-handed long sword (3rd cut: leap slam)</option><option value="iai">Draw from the sheath (iai)</option></select></label>
         <label>Presentation<select id="presentation"><option value="fluid">Fluid prototype</option><option value="current">Current game</option></select></label>
@@ -46,7 +45,7 @@ document.body.innerHTML = `
         <p class="note">Third person. Tip angle and heading turn the stance's rest guard; the cuts keep their arcs.</p>
       </section>
       <section><h2>In the game</h2>
-        <div class="row"><button id="save-game" class="primary">Save to game</button><button id="clear-game">Use the game's swing</button></div>
+        <div class="row"><button id="save-game" class="primary">Save to game</button><button id="clear-game">Use the game's swing</button><button id="reset-game">Reset to default</button></div>
         <p class="note" id="game-note" role="status"></p>
       </section>
       <section><h2>First-person feel</h2><div id="motion-sliders"></div>
@@ -62,7 +61,7 @@ const $ = (id) => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const stage = document.querySelector('.stage');
 const status = document.querySelector('.status');
-const tuning = { ...MOTION_DEFAULTS, ...(settings.swordMotion ?? {}) }; // start from what the game uses
+const tuning = { ...MOTION_DEFAULTS, ...(settings.swordMotion?.off ? {} : settings.swordMotion ?? {}) }; // start from what the game uses
 let motion = createLabMotion(tuning);
 const state = { weapon: 'iron_sword', third: true, fluid: true, paused: false, loop: false, inspect: false, trail: true, impact: true, queued: false, rest: 0, speed: 0, yaw: 0, orbit: 2.88, pitch: 0, clock: 0, height: 0, verticalSpeed: 0, attacks: 0, stroke: 1, combo: -1 };
 const position = new THREE.Vector3(0, 0, 5);
@@ -223,8 +222,8 @@ function equip() {
   fp.setHeld(state.weapon || null, kind);
   hero.setHeld(state.weapon || null, kind);
   delete hero.held.userData.labBase; // placement offsets start again from the new weapon's grip
-  if (state.weapon === 'b_greatsword' && tuning.stance !== 'great') setStance('great');
-  if (isKatana(state.weapon) && tuning.stance !== 'iai') setStance('iai');
+  // each sword shows the attack pattern it has in the game
+  if (state.weapon && (hero.heldStyle === 'sword' || hero.heldStyle === 'greatsword')) setStance(weaponStance(itemDef(state.weapon), hero.heldStyle));
 }
 
 /**
@@ -297,20 +296,20 @@ function setStance(name) {
 }
 $('stance').addEventListener('change', () => setStance($('stance').value));
 $('stance').value = tuning.stance;
-const STANCE_LABELS = { drawn: 'drawn', low: 'low guard', great: 'two-handed', iai: 'draw from the sheath' };
 /** Says what the game does with a sword now. */
 function showGameMotion() {
   const saved = settings.swordMotion;
-  $('game-note').textContent = saved
-    ? `The game uses the ${STANCE_LABELS[saved.stance]} stance and the placement saved here (third person, sword in hand). A claymore always takes the two-handed stance.`
-    : "The game uses its own swing. Save to game to use this stance and placement there.";
+  $('game-note').textContent = saved?.off
+    ? "The game uses its own swing. Save to game or Reset to default to give each sword its attack pattern again."
+    : `Each sword uses its own attack pattern in the game: katanas draw from the sheath, greatswords take the two-handed stance, rapiers and duelists' blades the low guard, other swords the drawn stance. ${saved ? 'The timing and placement saved here apply to all of them.' : 'They use the default timing and placement.'}`;
 }
 $('save-game').addEventListener('click', () => {
   saveSwordMotion(tuning);
   showGameMotion();
   $('game-note').textContent = 'Saved. ' + $('game-note').textContent;
 });
-$('clear-game').addEventListener('click', () => { saveSwordMotion(null); showGameMotion(); });
+$('clear-game').addEventListener('click', () => { saveSwordMotion({ off: true }); showGameMotion(); });
+$('reset-game').addEventListener('click', () => { saveSwordMotion(null); showGameMotion(); });
 showGameMotion();
 sliders('motion-sliders', [['response', 'Responsiveness', 4, 24, 1], ['sway', 'Look sway', 0, 2, 0.05], ['bob', 'Stride weight', 0, 2, 0.05], ['breath', 'Breathing', 0, 2, 0.05]]);
 sliders('grip-sliders', [['x', 'Horizontal offset', -0.4, 0.2, 0.01], ['y', 'Vertical offset', -0.2, 0.3, 0.01], ['z', 'Depth offset', -0.3, 0.1, 0.01], ['tilt', 'Weapon cant', -0.6, 0.6, 0.01]]);

@@ -1,5 +1,5 @@
-import { SWORD_DEFAULTS, applyLabPose, releaseSwordPose, rootAt, stanceFor, strokeInfo } from './sword-poses.js';
-import { isKatana } from '../game/katanas.js';
+import { SWORD_DEFAULTS, applyLabPose, releaseSwordPose, rootAt, stanceFor, strokeInfo, weaponStance } from './sword-poses.js';
+import { ITEMS } from '../game/items.js';
 
 const BLEND_TIME = 0.08; // seconds a chained cut takes to blend out of the pose it interrupted
 const COMBO_RESET = 0.6; // seconds at rest before the next swing starts the combo again
@@ -32,9 +32,8 @@ export class SwordMotion {
   update(model, saved, dt, { moving = false, speed = 0, clock = 0, swimming = false, riding = false } = {}) {
     const swingStarted = model.swing > this.lastSwing + 1e-3; // the game's own swing timer jumps back to 1
     this.lastSwing = model.swing;
-    // A katana always draws from the sheath, saved stance or not.
-    const katana = isKatana(model.heldId);
-    if ((!saved && !katana) || !free(model, swimming, riding)) {
+    // Every sword plays its own attack pattern, unless the lab's "Use the game's swing" turned it off.
+    if (saved?.off || !free(model, swimming, riding)) {
       if (this.active) {
         releaseSwordPose(model);
         this.active = false;
@@ -45,7 +44,8 @@ export class SwordMotion {
       return 0;
     }
     // A two-handed sword always takes the two-handed stance, as in the lab.
-    const tuning = { ...SWORD_DEFAULTS, ...saved, ...(model.heldStyle === 'greatsword' ? { stance: 'great' } : {}), ...(katana ? { stance: 'iai' } : {}) };
+    // The weapon decides the stance; what was saved from the lab sets the timing and placement.
+    const tuning = { ...SWORD_DEFAULTS, ...saved, stance: weaponStance(ITEMS[model.heldId], model.heldStyle) };
     const stance = stanceFor(model, tuning);
     if (swingStarted) {
       // A swing during the cut waits for the recovery; one in the recovery chains at once.
