@@ -293,31 +293,56 @@ describe('first-person held item', () => {
     expect(item.mesh.geometry).toBe(geometry);
   });
 
-  it('places tools in the lower-right camera corner', async () => {
+  it('holds a chopping tool edge forward in the lower right and chops it across the crosshair', async () => {
     const { buildItemModels, buildModels } = await import('../src/render/models.js');
     const { FirstPersonItem } = await import('../src/render/firstperson.js');
     const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.1, 300);
     const item = new FirstPersonItem(camera, buildItemModels(buildModels()));
-    item.setHeld('stone_axe', true);
-    camera.updateMatrixWorld(true);
-
-    const position = item.mesh.geometry.getAttribute('position');
     const point = new THREE.Vector3();
-    const bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
-    for (let i = 0; i < position.count; i++) {
-      point.fromBufferAttribute(position, i).applyMatrix4(item.mesh.matrixWorld).project(camera);
-      bounds.minX = Math.min(bounds.minX, point.x);
-      bounds.maxX = Math.max(bounds.maxX, point.x);
-      bounds.minY = Math.min(bounds.minY, point.y);
-      bounds.maxY = Math.max(bounds.maxY, point.y);
+    const edge = new THREE.Vector3(0.3, 0.42, 0); // the middle of the stone axe's cutting edge
+    const onScreen = (p) => p.clone().applyMatrix4(item.mesh.matrixWorld).project(camera);
+
+    for (const id of ['stone_axe', 'stone_pickaxe', 'shovel', 'hoe']) {
+      item.setHeld(id, true);
+      camera.updateMatrixWorld(true);
+      expect(item.hand.visible).toBe(true); // gripped in the fist
+      const position = item.mesh.geometry.getAttribute('position');
+      const head = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+      for (let i = 0; i < position.count; i++) {
+        point.fromBufferAttribute(position, i);
+        if (point.y < 0.15) continue; // the handle may run off the bottom
+        point.applyMatrix4(item.mesh.matrixWorld).project(camera);
+        head.minX = Math.min(head.minX, point.x);
+        head.maxX = Math.max(head.maxX, point.x);
+        head.minY = Math.min(head.minY, point.y);
+        head.maxY = Math.max(head.maxY, point.y);
+      }
+      // the whole head in view, right of the crosshair
+      expect(head.minX).toBeGreaterThan(0);
+      expect(head.maxX).toBeLessThan(1);
+      expect(head.minY).toBeGreaterThan(-1);
+      expect(head.maxY).toBeLessThan(1);
     }
 
-    expect(item.group.parent).toBe(camera);
-    // alone and upright at the right edge, the handle running off the bottom, well clear of the crosshair
-    expect(bounds.minX).toBeGreaterThan(0.3);
-    expect(bounds.maxX).toBeGreaterThan(0.6);
-    expect(bounds.minY).toBeLessThan(-0.7);
-    expect(bounds.maxY).toBeLessThan(0.8);
+    item.setHeld('stone_axe', true);
+    item.update(1); // finish bringing it up into view
+    camera.updateMatrixWorld(true);
+    // the edge points forward, away from the eye
+    expect(new THREE.Vector3(1, 0, 0).transformDirection(item.mesh.matrixWorld).z).toBeLessThan(-0.85);
+    const rest = item.mesh.position.toArray();
+    item.startSwing('mine', 0.32);
+    let nearest = Infinity, leftmost = Infinity;
+    for (let i = 0; i < 60; i++) {
+      item.update(0.005);
+      camera.updateMatrixWorld(true);
+      const p = onScreen(edge);
+      nearest = Math.min(nearest, Math.hypot(p.x, p.y));
+      leftmost = Math.min(leftmost, p.x);
+    }
+    expect(nearest).toBeLessThan(0.1); // crosses the crosshair
+    expect(leftmost).toBeLessThan(-0.15); // and follows through to the left
+    item.update(1);
+    expect(item.mesh.position.toArray()).toEqual(rest);
     expect(item.mesh.material.depthTest).toBe(false);
     expect(item.mesh.renderOrder).toBe(100);
   }, 30000); // imports every model: slow when the whole suite runs at once

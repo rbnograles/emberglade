@@ -9,7 +9,7 @@ import { applyLabPose, releaseSwordPose, rootAt, strokeInfo, stanceFor, weaponSt
 import { settings, saveSwordMotion } from '../settings.js';
 import { SlamBurst } from './lab-fx.js';
 import { BladeTrail, findTip } from './lab-trail.js';
-import { isAxe, placeAxe } from './lab-axe.js';
+import { chopKind, placeChop } from '../render/tool-chop.js';
 import { Feel, popScale } from '../render/feel.js';
 import { CAST, FogPuffs, MagicBolts, TipGlow, castPhase, isCaster, poseStaffFP, poseStaffHero } from './lab-staff.js';
 import './animation-lab.css';
@@ -27,7 +27,7 @@ document.body.innerHTML = `
     </div>
     <aside aria-label="Animation controls">
       <section><h2>Preview</h2>
-        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword (drawn)</option><option value="silver_rapier">Silver rapier (low guard)</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="dawnbreaker_blade">Dawnbreaker greatsword (two-handed)</option><option value="sparkreed_katana">Sparkreed katana (draw)</option><option value="stormline_katana">Stormline katana (draw)</option><option value="nightbolt_katana">Nightbolt katana (draw)</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="arcane_staff">Arcane staff</option><option value="hunting_bow">Hunting bow</option><option value="longbow">Longbow</option><option value="">Bare hand</option></select></label>
+        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword (drawn)</option><option value="silver_rapier">Silver rapier (low guard)</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="dawnbreaker_blade">Dawnbreaker greatsword (two-handed)</option><option value="sparkreed_katana">Sparkreed katana (draw)</option><option value="stormline_katana">Stormline katana (draw)</option><option value="nightbolt_katana">Nightbolt katana (draw)</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="shovel">Shovel</option><option value="hoe">Hoe</option><option value="arcane_staff">Arcane staff</option><option value="hunting_bow">Hunting bow</option><option value="longbow">Longbow</option><option value="">Bare hand</option></select></label>
         <div class="row"><button id="first" aria-pressed="false">First person</button><button id="third" aria-pressed="true">Third person</button></div>
         <label>Sword stance<select id="stance"><option value="drawn">Drawn (mid guard)</option><option value="low">Low guard (tip to the ground)</option><option value="great">Two-handed long sword (3rd cut: leap slam)</option><option value="iai">Draw from the sheath (iai)</option></select></label>
         <label>Presentation<select id="presentation"><option value="fluid">Fluid prototype</option><option value="current">Current game</option></select></label>
@@ -133,6 +133,8 @@ const fp = new FirstPersonItem(camera, itemModels, DEFAULT_LOOK);
 const hero = new PlayerModel(DEFAULT_LOOK, itemModels);
 scene.add(hero.group);
 const handOffset = new THREE.Vector3();
+// The lab's viewmodel group sits at the game's rest plus the default grip offset; the chop takes that back out.
+const chopShift = new THREE.Vector3(-MOTION_DEFAULTS.x, -MOTION_DEFAULTS.y, -MOTION_DEFAULTS.z);
 const wrist = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.45, 0, 0));
 const trail = new BladeTrail(scene);
 const tips = new Map();
@@ -606,8 +608,8 @@ function frame(now) {
     fp.group.position.x -= inspectBlend * 0.2;
     fp.group.rotation.y += inspectBlend * 0.35;
     fp.group.rotation.z += inspectBlend * 0.25;
-    if (isAxe(itemDef(state.weapon))) {
-      placeAxe(fp, state.stroke, tuning.tilt); // replaces the shared tool pose, cant included
+    if (chopKind(itemDef(state.weapon))) {
+      placeChop(fp, chopKind(itemDef(state.weapon)), state.stroke, tuning.tilt, chopShift); // cant included
     } else if (state.weapon) {
       if (casting()) poseStaffFP(fp, state.stroke);
       // Match the forearm's fist at +0.34 to the normalized weapon grip origin.
@@ -618,7 +620,7 @@ function frame(now) {
     }
   } else {
     if (casting()) poseStaffFP(fp, state.stroke);
-    fp.hand.visible = !state.weapon;
+    if (!chopKind(itemDef(state.weapon))) fp.hand.visible = !state.weapon; // a chopping tool shows the game's own grip
   }
   hero.group.visible = state.third;
   fp.group.visible = !state.third;

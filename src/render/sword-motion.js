@@ -1,7 +1,7 @@
 import { SWORD_DEFAULTS, applyLabPose, releaseSwordPose, rootAt, stanceFor, strokeInfo, weaponStance } from './sword-poses.js';
 import { ITEMS } from '../game/items.js';
 
-const BLEND_TIME = 0.08; // seconds a chained cut takes to blend out of the pose it interrupted
+const BLEND_TIME = 0.08;
 const COMBO_RESET = 0.6; // seconds at rest before the next swing starts the combo again
 
 /** True when nothing else owns the hero's body: on foot, a sword in hand, no art, flight or meal. */
@@ -13,9 +13,7 @@ function free(model, swimming, riding) {
 }
 
 /**
- * Plays the Motion lab's sword stance and cuts on the game's third-person hero, once a stance has
- * been saved from the lab (settings.swordMotion). The game still decides when a swing happens and
- * what it hits; this only poses the body, the arms and the blade.
+ * Layers the Motion lab's sword cuts over the hero's regular animation for the duration of a swing.
  */
 export class SwordMotion {
   constructor() {
@@ -25,45 +23,89 @@ export class SwordMotion {
     this.queued = false;
     this.lastSwing = 0;
     this.active = false;
-    this.blend = { items: [], age: BLEND_TIME };
+    this.base = [];
+    this.previous = [];
+    this.chain = [];
   }
 
-  /** Poses `model` after its own update. Returns how far the body rises (the leap), in world units. */
+  /**
+   * How: Releases the last frame's sword pose before the regular animator runs.
+   * Why: The regular animator supplies the pose to blend against.
+   * Benefits: Idle and movement resume with the normal weapon grip and body position.
+   * @param {PlayerModel} model
+   * @param {object} [saved] Sword motion settings.
+   * @param {boolean} [swimming]
+   * @param {boolean} [riding]
+   * @returns {boolean} Whether this animator owns the sword swing.
+   */
+  prepare(model, saved, swimming, riding) {
+    if (this.active) releaseSwordPose(model);
+    const continuing = this.active && this.weapon === model.heldId;
+    return !saved?.off && free(model, swimming, riding) && (continuing || model.swing === 1);
+  }
+
+  /**
+   * How: Blends the current cut into the regular pose or the preceding cut.
+   * Why: The attack stance only applies from wind-up through recovery.
+   * Benefits: Starting, chaining, and finishing swings avoid visible pose jumps.
+   * @param {PlayerModel} model
+   * @param {object} saved Sword motion settings.
+   * @param {number} dt Seconds since the previous frame.
+   * @param {object} [options] Movement and animation clock.
+   * @returns {number} Vertical leap offset in world units.
+   */
   update(model, saved, dt, { moving = false, speed = 0, clock = 0, swimming = false, riding = false } = {}) {
     const swingStarted = model.swing > this.lastSwing + 1e-3; // the game's own swing timer jumps back to 1
     this.lastSwing = model.swing;
-    // Every sword plays its own attack pattern, unless the lab's "Use the game's swing" turned it off.
-    if (saved?.off || !free(model, swimming, riding)) {
-      if (this.active) {
-        releaseSwordPose(model);
-        this.active = false;
-        this.stroke = 1;
-        this.combo = -1;
-        this.queued = false;
-      }
+    const enabled = !saved?.off && free(model, swimming, riding);
+    if (!enabled || this.weapon !== model.heldId) {
+      this.active = false;
+      this.stroke = 1;
+      this.combo = -1;
+      this.queued = false;
+      this.weapon = model.heldId;
+    }
+    if (!enabled) return 0;
+    if (this.stroke >= 1 && !swingStarted) {
+      this.active = false;
+      this.rest += dt;
       return 0;
     }
-    // A two-handed sword always takes the two-handed stance, as in the lab.
-    // The weapon decides the stance; what was saved from the lab sets the timing and placement.
     const tuning = { ...SWORD_DEFAULTS, ...saved, stance: weaponStance(ITEMS[model.heldId], model.heldStyle) };
     const stance = stanceFor(model, tuning);
     if (swingStarted) {
       // A swing during the cut waits for the recovery; one in the recovery chains at once.
       if (this.stroke < strokeInfo(stance, this.combo).cancel) this.queued = this.stroke > 0.15;
-      else this.start(model);
+      else this.start();
     }
     const info = strokeInfo(stance, this.combo);
-    this.stroke = Math.min(1, this.stroke + dt / Math.max(0.05, tuning.attackTime * info.time));
-    if (this.stroke >= 1) this.rest += dt;
-    if (this.queued && this.stroke >= info.cancel) this.start(model);
+    let duration = Math.max(0.05, tuning.attackTime * info.time);
+    this.stroke = Math.min(1, this.stroke + dt / duration);
+    if (this.queued && this.stroke >= info.cancel) {
+      this.start();
+      duration = Math.max(0.05, tuning.attackTime * strokeInfo(stance, this.combo).time);
+    }
+    if (this.stroke >= 1) {
+      this.active = false;
+      return 0;
+    }
+    const nodes = [model.frame, model.armL, model.armR, model.legL, model.legR, model.held, ...model.splitJoints()];
+    const inTime = this.stroke * duration;
+    const outTime = (1 - this.stroke) * duration;
+    const blendTime = Math.min(BLEND_TIME, duration / 3);
+    const toBase = outTime < blendTime || inTime < blendTime && !this.chained;
+    if (toBase) this.capture(this.base, nodes);
     applyLabPose(model, this.stroke, this.combo, clock, moving ? speed : 0, tuning);
-    this.applyBlend(dt);
+    if (toBase) this.applyBlend(nodes, this.base, Math.min(inTime, outTime) / blendTime);
+    else if (inTime < blendTime) this.applyBlend(nodes, this.chain, inTime / blendTime);
+    this.capture(this.previous, nodes);
     this.active = true;
-    return this.stroke < 1 ? rootAt(this.stroke, stance, this.combo).up * model.frame.scale.y : 0;
+    return rootAt(this.stroke, stance, this.combo).up * model.frame.scale.y;
   }
 
-  start(model) {
-    if (this.active) this.snapshot(model);
+  start() {
+    this.chained = this.active;
+    if (this.chained) [this.chain, this.previous] = [this.previous, this.chain];
     if (this.stroke >= 1 && this.rest > COMBO_RESET) this.combo = -1;
     this.combo = (this.combo + 1) % 3;
     this.stroke = 0;
@@ -71,19 +113,22 @@ export class SwordMotion {
     this.queued = false;
   }
 
-  snapshot(model) {
-    this.blend.items.length = 0;
-    model.frame.traverse((o) => this.blend.items.push([o, o.position.clone(), o.quaternion.clone()]));
-    this.blend.age = 0;
+  capture(pose, nodes) {
+    for (const [i, node] of nodes.entries()) {
+      const [position, rotation, scale] = pose[i] ??= [node.position.clone(), node.quaternion.clone(), node.scale.clone()];
+      position.copy(node.position);
+      rotation.copy(node.quaternion);
+      scale.copy(node.scale);
+    }
   }
 
-  applyBlend(dt) {
-    if (this.blend.age >= BLEND_TIME) return;
-    this.blend.age += dt;
-    const u = Math.min(1, this.blend.age / BLEND_TIME), stay = 1 - u * u * (3 - 2 * u);
-    for (const [o, p, q] of this.blend.items) {
-      o.position.lerp(p, stay);
-      o.quaternion.slerp(q, stay);
+  applyBlend(nodes, pose, u) {
+    const stay = 1 - u * u * (3 - 2 * u);
+    for (const [i, node] of nodes.entries()) {
+      const [position, rotation, scale] = pose[i];
+      node.position.lerp(position, stay);
+      node.quaternion.slerp(rotation, stay);
+      node.scale.lerp(scale, stay);
     }
   }
 }
