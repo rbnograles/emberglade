@@ -519,6 +519,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #touch-controls .touch-pad :is(.use, .skydive) { right: calc(99 * var(--u)); bottom: calc(69 * var(--u)); }
   #touch-controls .touch-pad .run { right: calc(103 * var(--u)); bottom: calc(138 * var(--u)); width: calc(46 * var(--u)); height: calc(46 * var(--u)); }
   #touch-controls .touch-pad .dive { right: calc(160 * var(--u)); bottom: calc(106 * var(--u)); width: calc(48 * var(--u)); height: calc(48 * var(--u)); }
+  #touch-controls .touch-pad .run[data-slot='arc'] { right: calc(99 * var(--u)); bottom: calc(69 * var(--u)); width: calc(54 * var(--u)); height: calc(54 * var(--u)); }
   #touch-controls .touch-pad .run.on { color: #2b2420; background: var(--accent); border-color: var(--accent); } /* latched on by a tap */
   /* in the air or the water the movement buttons take the sky-blue of the mana bar, so the change of mode reads at a glance */
   #touch-controls .touch-pad .skydive { color: #ffd9a0; border-color: #e6904f; background: rgba(70, 36, 20, 0.9); }
