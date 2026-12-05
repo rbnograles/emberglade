@@ -174,20 +174,25 @@ export class ConsoleAnnouncer {
   }
 
   /**
-   * Renders `item` into `#console-announce`, fires its audio sting, and schedules exit.
+   * How: Renders the banner, plays its sting, and schedules the hold and fade.
+   * Why: Camp arrivals need less screen time on touch devices.
+   * Benefits: Keeps the play area clear while preserving desktop timing.
    *
    * @param {Object} item - Normalized announcement item.
+   * @returns {void}
    */
   show(item) {
     this.clearTimers();
     this.active = item;
     this.exiting = false;
+    const touchCamp = item.kind === 'camp' && globalThis.matchMedia?.('(pointer: coarse)').matches;
     if (item.sfx) this.playSfx(item.sfx);
 
     const el = this.bannerEl;
     if (el) {
       el.hidden = false;
       el.dataset.theme = item.theme || 'region';
+      el.dataset.kind = item.kind || '';
       el.classList.remove('on', 'out', 'shimmer');
       if (item.shimmer) el.classList.add('shimmer');
       this.renderBannerDom(el, item);
@@ -196,7 +201,8 @@ export class ConsoleAnnouncer {
       el.classList.add('on');
     }
 
-    this.holdTimer = this.setTimer(() => this.beginExit(EXIT_MS), Math.max(1200, item.duration || 4200));
+    const hold = touchCamp ? 1800 : Math.max(1200, item.duration || 4200);
+    this.holdTimer = this.setTimer(() => this.beginExit(touchCamp ? 180 : EXIT_MS), hold);
   }
 
   /**
