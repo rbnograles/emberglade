@@ -25,15 +25,16 @@
 #chronicle .chronicle-card button:focus-visible { outline: 2px solid var(--bk-gold); outline-offset: 3px; }
 
 /* the title, with a gold rule and a diamond under it, then the chapter tabs */
-#chronicle .chronicle-card header { flex: none; flex-direction: column; flex-wrap: nowrap; align-items: center; gap: 14px; margin: 0; padding: 0 0 14px; border: 0; }
-#chronicle .chronicle-brand { flex: none; text-align: center; }
+#chronicle .chronicle-card header { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; margin: 0; padding: 0 0 14px; border: 0; }
+#chronicle .chronicle-brand { grid-column: 2; text-align: center; }
+#chronicle .chronicle-close { grid-column: -2; grid-row: 1; justify-self: end; align-self: start; white-space: nowrap; }
 #chronicle .chronicle-brand h2 { margin: 0; font: 700 28px/1 Georgia, serif; letter-spacing: 0.3em; text-indent: 0.3em; text-transform: uppercase; color: var(--bk-cream); text-shadow: 0 2px 0 #000; }
 #chronicle .chronicle-brand h2::after {
   content: '\25C6'; display: block; width: 240px; margin: 8px auto 0; text-indent: 0; font-size: 9px; line-height: 9px; color: var(--bk-gold); text-shadow: none;
   background: linear-gradient(90deg, transparent, #9c8250) left center / 44% 1px no-repeat, linear-gradient(90deg, #9c8250, transparent) right center / 44% 1px no-repeat;
 }
 #chronicle .chronicle-brand p { display: none; }
-#chronicle .chronicle-card header nav { order: 0; flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#chronicle .chronicle-card header nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 #chronicle .chronicle-card .tab {
   display: inline-flex; align-items: baseline; gap: 7px; padding: 9px 15px; font: 800 12px/1 Nunito, sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
   color: #d4ccb8; background: var(--bk-navy); border: 2px solid var(--bk-line); border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), 0 3px 0 rgba(0, 0, 0, 0.35);
@@ -154,8 +155,7 @@
 #chronicle .chronicle-skill-filters :is(input, select):focus-visible { outline: 2px solid var(--bk-gold); outline-offset: 1px; }
 #chronicle :is(.chronicle-skill-thumb, .chronicle-skill-art) svg { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: 3px; }
 
-/* the foot of the book: Back on the left, the hint on the right */
-#chronicle .chronicle-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 12px; }
+#chronicle .chronicle-foot { flex: none; display: flex; justify-content: flex-end; padding-top: 12px; }
 #chronicle .chronicle-back {
   display: inline-flex; align-items: center; gap: 10px; padding: 10px 22px; font: 800 13px/1 Nunito, sans-serif; letter-spacing: 0.14em; text-transform: uppercase;
   color: var(--bk-cream); background: var(--bk-navy); border: 2px solid var(--bk-line); border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), 0 3px 0 rgba(0, 0, 0, 0.4);
@@ -167,9 +167,12 @@
 /* a phone held upright: one page, the cards in a sideways strip over the open entry */
 @media (max-width: 700px) {
   #chronicle .chronicle-card { padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
-  #chronicle .chronicle-card header { gap: 10px; padding-bottom: 10px; }
-  #chronicle .chronicle-brand h2 { font-size: 20px; letter-spacing: 0.2em; text-indent: 0.2em; }
-  #chronicle .chronicle-brand h2::after { width: 170px; margin-top: 6px; }
+  #chronicle .chronicle-card header { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding-bottom: 10px; }
+  #chronicle .chronicle-brand { grid-column: 1; justify-self: start; }
+  #chronicle .chronicle-brand h2 { font-size: clamp(15px, 4.5vw, 20px); letter-spacing: 0.16em; }
+  #chronicle .chronicle-brand h2::after { width: min(170px, 100%); margin-top: 6px; }
+  #chronicle .chronicle-close { padding-inline: 12px; }
+  #chronicle .chronicle-close kbd { display: none; }
   #chronicle .chronicle-card header nav { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
   #chronicle .chronicle-card header nav::-webkit-scrollbar { display: none; }
   #chronicle .chronicle-card .tab { flex: 0 0 auto; padding: 8px 11px; font-size: 11px; }
@@ -189,15 +192,15 @@
   #chronicle .chronicle-page > .chronicle-title { position: static; font-size: 14px; }
   #chronicle .chronicle-art { height: 200px; margin: 12px; }
   #chronicle .chronicle-page .chronicle-content { padding: 0 14px; }
-  #chronicle .chronicle-foot > .note { display: none; }
+  #chronicle .chronicle-foot { display: none; }
 }
 /* a phone held sideways: the title and tabs share one slim row, and the spread gets the rest */
 @media (max-height: 520px) {
   #chronicle .chronicle-card { padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
-  #chronicle .chronicle-card header { flex-direction: row; gap: 12px; padding-bottom: 6px; }
+  #chronicle .chronicle-card header { gap: 12px; padding-bottom: 6px; }
   #chronicle .chronicle-brand h2 { font-size: 15px; letter-spacing: 0.16em; white-space: nowrap; }
   #chronicle .chronicle-brand h2::after { display: none; }
-  #chronicle .chronicle-card header nav { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; gap: 4px; }
+  #chronicle .chronicle-card header nav { min-width: 0; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; gap: 4px; }
   #chronicle .chronicle-card header nav::-webkit-scrollbar { display: none; }
   #chronicle .chronicle-card .tab { flex: 0 0 auto; padding: 6px 9px; font-size: 10px; }
   #chronicle .chronicle-body { --spine: 40px; padding: 10px 14px; border-width: 6px; }
@@ -214,9 +217,13 @@
   #chronicle .chronicle-content .lore { font-size: 14px; }
   #chronicle .chronicle-skill-filters { gap: 6px; margin: 2px 0 4px; }
   #chronicle .chronicle-skill-filters :is(input, select) { padding: 4px 8px; font-size: 12px; }
-  #chronicle .chronicle-foot { padding-top: 6px; }
   #chronicle .chronicle-back { padding: 6px 14px; font-size: 11px; }
-  #chronicle .chronicle-foot > .note { display: none; }
+  #chronicle .chronicle-foot { display: none; }
+}
+@media (min-width: 701px) and (max-height: 520px) {
+  #chronicle .chronicle-card header { grid-template-columns: auto minmax(0, 1fr) auto; }
+  #chronicle .chronicle-brand { grid-column: 1; }
+  #chronicle .chronicle-card header nav { grid-column: 2; grid-row: 1; }
 }
 
 /* the bookmarks: square tabs standing out of the book's left edge, one to each section */
@@ -265,3 +272,70 @@
   #chronicle .chronicle-body .grid.things > :nth-child(n) { margin: 0; }
   #chronicle .chronicle-card article { min-width: 0; overflow-wrap: anywhere; }
 }
+
+#chronicle .chronicle-skill-return { display: none; }
+
+/* Give browsing and reading the full page on phones in either orientation. */
+@media (max-width: 700px), (max-width: 1050px) and (max-height: 520px) {
+  #chronicle .chronicle-body.chronicle-skills {
+    display: block; overflow: hidden auto; overscroll-behavior: contain;
+    background: linear-gradient(90deg, #cdb88a 0%, #ebdfbf 4%, #efe5c8 50%, #ebdfbf 96%, #cdb88a 100%);
+  }
+  #chronicle .chronicle-skills > .note, #chronicle .chronicle-skills .chronicle-skill-results > .note { max-width: none; }
+  #chronicle .chronicle-skills .chronicle-skill-results,
+  #chronicle .chronicle-skills .chronicle-reader { display: block; margin: 0; }
+  #chronicle .chronicle-skills .chronicle-skill-filters label { flex-basis: 80px; min-width: 0; }
+  #chronicle .chronicle-skills .chronicle-skill-filters label:first-child { flex-basis: 100%; }
+  #chronicle .chronicle-skills .chronicle-skill-filters :is(input, select) {
+    min-height: 44px; margin-top: auto; font-size: 16px;
+  }
+  #chronicle .chronicle-skills .chronicle-index {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); overflow: visible;
+  }
+  #chronicle .chronicle-skills .chronicle-entry {
+    display: grid; grid-template-columns: 40px minmax(0, 1fr); grid-template-rows: auto auto;
+    align-content: center; align-items: center; min-height: 56px; gap: 2px 10px; padding: 6px 8px; text-align: left;
+  }
+  #chronicle .chronicle-skills .chronicle-entry-name { grid-column: 2; min-height: 0; font-size: 13px; }
+  #chronicle .chronicle-skills .chronicle-thumb { grid-column: 1; grid-row: 1 / span 2; }
+  #chronicle .chronicle-skills .chronicle-entry small {
+    grid-column: 2; padding: 0; border: 0; font-size: 11px; white-space: normal;
+  }
+  #chronicle .chronicle-skills .chronicle-page { display: none; overflow: visible; }
+  #chronicle .chronicle-skills .chronicle-page > .chronicle-title { position: static; font-size: 16px; }
+  #chronicle .chronicle-skills .chronicle-art { margin-inline: auto; }
+  #chronicle .chronicle-skills .chronicle-art:has(img[src^="/chronicle/"]) { width: min(100% - 24px, 320px, 51dvh); max-height: none; }
+  #chronicle .chronicle-skills .chronicle-content p { font-size: 14px; }
+  #chronicle .chronicle-skills .chronicle-content .lore { font-size: 16px; }
+  #chronicle .chronicle-skill-reading > :not(.chronicle-skill-results),
+  #chronicle .chronicle-skill-reading .chronicle-shelf { display: none; }
+  #chronicle .chronicle-skill-reading .chronicle-page { display: block; }
+  #chronicle .chronicle-skill-reading .chronicle-skill-return { display: flex; width: max-content; margin: 0 0 10px auto; }
+  #chronicle .chronicle-card:has(.chronicle-skills) :is(.tab, .chronicle-back) { min-height: 44px; }
+}
+
+@media (max-width: 700px) {
+  #chronicle .chronicle-card:has(.chronicle-skills) header nav { width: 100%; }
+  #chronicle .chronicle-card:has(.chronicle-skills) .tab { gap: 5px; padding-inline: 6px; font-size: 10px; }
+  #chronicle .chronicle-skills .chronicle-skill-filters label:not(:first-child) { flex-basis: 120px; }
+  #chronicle .chronicle-skills > h3 + .note { display: none; }
+}
+
+@media (max-width: 360px) {
+  #chronicle .chronicle-card:has(.chronicle-skills) .tab {
+    flex: 1 1 0; flex-direction: column; justify-content: center; gap: 2px;
+  }
+}
+
+@media (min-width: 701px) and (max-width: 1050px) and (max-height: 520px) {
+  #chronicle .chronicle-skill-reading .chronicle-page {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+  }
+  #chronicle .chronicle-skills .chronicle-page > .chronicle-title { grid-column: 1 / -1; }
+  #chronicle .chronicle-skills .chronicle-page .chronicle-content { grid-area: 2 / 1; padding-top: 4px; }
+  #chronicle .chronicle-skills .chronicle-art { grid-area: 2 / 2; margin: 12px 16px; }
+  #chronicle .chronicle-skills .chronicle-art:has(img[src^="/chronicle/"]) { width: min(320px, 51dvh); margin-inline: 16px; }
+}
+
+/* Let players turn their phone upright while the journal is open. */
+body:has(#chronicle:not(.hidden)) #rotate-hint { display: none; }

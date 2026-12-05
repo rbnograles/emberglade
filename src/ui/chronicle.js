@@ -133,6 +133,11 @@ export class Chronicle {
     const brand = el('div', 'chronicle-brand');
     brand.append(el('h2', '', 'Your Chronicle'), el('p', '', 'The paths you walk. The stories you uncover.'));
     head.append(brand);
+    const back = el('button', 'chronicle-back chronicle-close', '← Back');
+    back.type = 'button';
+    back.append(el('kbd', '', 'J'));
+    back.addEventListener('click', () => this.hide());
+    head.append(back);
     const pathSum = this.game.questlines?.summary ?? { done: 0, total: 30 };
     const mainStories = this.game.worldStory?.quests.filter(isMainStory) ?? [];
     const wsDone = mainStories.filter(q => this.game.worldStory.completed.has(q.id)).length;
@@ -200,13 +205,8 @@ export class Chronicle {
     const spread = el('div', 'chronicle-spread');
     spread.append(marks, body);
     card.append(spread);
-    // the foot of the book: Back on the left, how pages are written on the right
+    // The foot of the book explains how pages are written.
     const foot = el('footer', 'chronicle-foot');
-    const back = el('button', 'chronicle-back', '← Back');
-    back.type = 'button';
-    back.append(el('kbd', '', 'J'));
-    back.addEventListener('click', () => this.hide());
-    foot.append(back);
     card.append(foot);
     foot.append(el('p', 'note', this.tab === 'skills'
       ? 'Browse every skill here. Learn skills and arrange your skill bar in Character → Skill tree (K).'
@@ -226,20 +226,41 @@ export class Chronicle {
    * @returns {void}
    */
   skills(body) {
+    body.classList.add('chronicle-skills');
     body.append(el('h3', '', 'Skills & arts'));
     body.append(el('p', 'note', 'Explore every skill family, from your first survival lessons to sovereign arts. Locked skills show their first-rank effects.'));
     const toolbar = el('div', 'chronicle-skill-filters');
     const searchLabel = el('label', '', 'Search skills');
     const search = el('input');
     search.type = 'search';
-    search.placeholder = 'Name, effect, element or teacher';
+    search.placeholder = 'Name, effect or element';
     search.value = this.skillFilters.search;
     searchLabel.append(search);
     toolbar.append(searchLabel);
     const results = el('div', 'chronicle-skill-results');
+    const back = el('button', 'chronicle-back chronicle-skill-return', '← Back to skills');
+    back.type = 'button';
+    let openedEntry;
+    let browseScroll = 0;
+    results.addEventListener('click', event => {
+      const entry = event.target.closest('.chronicle-entry');
+      const page = results.querySelector('.chronicle-page');
+      if (!entry || !page || page.getClientRects().length) return;
+      openedEntry = entry;
+      browseScroll = body.scrollTop;
+      body.classList.add('chronicle-skill-reading');
+      body.scrollTop = 0;
+      back.focus({ preventScroll: true });
+    });
+    back.addEventListener('click', () => {
+      body.classList.remove('chronicle-skill-reading');
+      body.scrollTop = browseScroll;
+      openedEntry?.focus({ preventScroll: true });
+    });
     const tally = el('p', 'note');
     tally.setAttribute('role', 'status');
     const renderEntries = () => {
+      body.classList.remove('chronicle-skill-reading');
       const entries = chronicleSkills(this.game.progress, this.skillFilters);
       tally.textContent = `${entries.length} skill${entries.length === 1 ? '' : 's'} · ${entries.filter(entry => entry.learned).length} learned`;
       const grid = el('div', 'grid');
@@ -264,11 +285,12 @@ export class Chronicle {
       }
       results.replaceChildren(entries.length ? grid : el('p', 'note', 'No skills match these filters. Try another name or skill family.'));
       chapterReader(results, this.chapterSelection.skills, key => { this.chapterSelection.skills = key; });
+      if (entries.length) results.prepend(back);
     };
     search.addEventListener('input', () => { this.skillFilters.search = search.value; renderEntries(); });
     for (const [key, label, options] of [
       ['branch', 'Skill family', [['all', 'All families'], ...SKILL_FAMILIES.map(family => [family.id, family.name])]],
-      ['type', 'Skill type', [['all', 'Active & passive'], ['active', 'Active'], ['passive', 'Passive']]],
+      ['type', 'Skill type', [['all', 'All types'], ['active', 'Active'], ['passive', 'Passive']]],
       ['status', 'Learned status', [['all', 'All skills'], ['learned', 'Learned'], ['unlearned', 'Not learned']]],
     ]) {
       const field = el('label', '', label), select = el('select');
