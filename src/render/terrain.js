@@ -1,7 +1,7 @@
 import { hash2 } from '../core/noise.js';
 import { BIOMES, SHORE, WATER_COLORS, SEABED_COLORS, LAVA_COLORS, ICE_COLORS, bandOf, WATER_BAND_COLORS, BED_BAND_COLORS } from '../world/biomes.js';
 import { floorOf, solids, BLOCK } from '../world/columns.js';
-import { MATERIALS, materialAt } from '../world/blocks.js';
+import { MATERIALS, materialAt, terrainPiece } from '../world/blocks.js';
 import { rgb } from './voxel.js';
 import { FALL_MIN } from '../world/landforms.js';
 
@@ -248,8 +248,10 @@ export function buildTerrain(gen, cx, cz) {
           for (const [y0, y1] of gaps(a, b, theirs)) {
             // changed ground, or the wall of a hollow in the tile beside it: each block in its own colour
             if (changed(t) || nt.hollows) {
-              for (let y = y0; y < y1; y += BLOCK) {
-                const m = materialAt(seed, t, x, y, z), up = Math.min(y1, y + BLOCK);
+              let y = y0;
+              while (y < y1 - 1e-6) {
+                const [base, top] = terrainPiece(t, y + 1e-6);
+                const m = materialAt(seed, t, x, base, z), up = Math.min(y1, top);
                 // the walls of a hollow are dim: a face that looks into a hollow of the tile beside it
                 const dim = nt.hollows?.some((hh) => hh[0] <= y && y < hh[1]) ? 0.6 : 1;
                 // stone nature left keeps the tile's own look: layered rock in the rugged country,
@@ -258,6 +260,7 @@ export function buildTerrain(gen, cx, cz) {
                 if (natural && kind) wall(land, dir, x, z, y, up, WHITE, dim, dim, kind);
                 else if (natural && t.cliff) wall(land, dir, x, z, y, up, bank, dim, dim, 0);
                 else wall(land, dir, x, z, y, up, m === 'turf' ? bank : blockColour(m).map((v) => v * shade * 0.8), dim, dim, 0);
+                y = up;
               }
               continue;
             }

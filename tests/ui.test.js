@@ -66,6 +66,14 @@ describe('first-person view mode', () => {
     expect(documentRef.exits).toBe(1);
   });
 
+  it('does not request pointer lock again while the canvas owns it', async () => {
+    const { view, canvas, documentRef, lockRequests } = await setup();
+    view.set(true);
+    documentRef.pointerLockElement = canvas;
+    view.requestPointerLock();
+    expect(lockRequests()).toBe(1);
+  });
+
   it('resets to third person and tolerates rejected pointer lock', async () => {
     const { view, button, crosshair } = await setup({ rejectLock: true });
     view.set(true);
@@ -226,6 +234,19 @@ describe('first-person camera', () => {
 
     expect(camera.position.y).toBeCloseTo(12.22, 6);
     expect(camera.getWorldDirection(new THREE.Vector3()).x).toBeCloseTo(-1, 6);
+  });
+
+  it('keeps a nearby wall in view after switching from a wide orbit', async () => {
+    const { FIRST_PERSON_EYE, placeFirstPersonCamera } = await import('../src/render/firstperson.js');
+    const camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.5, 300);
+    const gen = { tile: (_x, z) => ({ h: z < 0 ? 3 : 0, slabs: [[1.5, 2.5]] }) };
+    placeFirstPersonCamera(camera, { x: 0.5, y: 0, z: 0.01 }, 0, 0, gen);
+    camera.updateMatrixWorld();
+    const wall = new THREE.Vector3(camera.position.x, camera.position.y, 0).project(camera);
+    expect(wall.z).toBeGreaterThan(-1);
+    expect(wall.z).toBeLessThan(1);
+    expect(camera.position.y).toBeLessThanOrEqual(FIRST_PERSON_EYE);
+    expect(camera.near).toBeLessThan(0.1);
   });
 
   it('clamps pitch short of turning the camera upside down', async () => {
