@@ -411,7 +411,9 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #quests > .quests-head { top: calc(-3 * var(--u)); margin: calc(-3 * var(--u)) calc(-7 * var(--u)) 0; padding: calc(3 * var(--u)) calc(7 * var(--u)); }
   #quests > .quests-head .quests-ready-pill { font-size: calc(9 * var(--u)); padding: 1px calc(5 * var(--u)); }
   #quests > .quests-head button { min-height: 24px; padding: 2px 7px; font-size: calc(10 * var(--u)); }
-  #quests > .quests-head .quests-toggle { min-width: 44px; min-height: 44px; }
+  /* small to see, but the tap area stays 44px */
+  #quests > .quests-head .quests-toggle { position: relative; min-width: 26px; min-height: 24px; padding: 0; font-size: calc(13 * var(--u)); }
+  #quests > .quests-head .quests-toggle::after { content: ''; position: absolute; inset: -10px -9px; }
   #quests > div[data-id] { min-height: 24px; align-items: center; }
   #quests > div.followed span, #quests > div.main span { display: block; grid-column: 1 / -1; font-size: calc(10 * var(--u)); opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
   #goal-tip { display: none; }
