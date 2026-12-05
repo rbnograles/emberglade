@@ -26,6 +26,7 @@ import { outfitOf, unlockedOutfits, outfitBonus, outfitEffects, OUTFIT_TIER_RULE
 import { RANK_SET, TIER_SET, unlockedRankArmor, rollTierArmorDrop } from './armour.js';
 import { isQuestWeaponUnlocked, rollCreatureWeaponDrop, rollNpcWeaponDrop } from './weapons.js';
 import { katanaStrike } from './katanas.js';
+import { KatanaStances } from './katana-stances.js';
 import { SETS, setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers, ROLES } from './villagers.js';
@@ -424,6 +425,9 @@ export class Game {
     this.defences = new Map(); // "x,z" of a tower -> its weapon (see refreshDefences)
     this.towerScan = 0;
     this.standTiles = new Map(); // body width -> (tile -> can a creature that wide stand on it?). Forgotten twice a second.
+    this.fireTiles = new Map(); // tile -> the heights of the campfires on it, or null. Forgotten with standTiles.
+    // and at once for a tile that changes, so a campfire lit or put out counts straight away
+    this.world.onChange((x, z) => this.fireTiles.delete((x + 33554432) * 67108864 + (z + 33554432)));
     this.standAge = 0;
     this.wanderTimer = 90;
     this.denizenTimer = DENIZEN_EVERY;
@@ -516,6 +520,7 @@ export class Game {
     this.twelve = new Twelve(this, save?.twelve); // the guardians of the seals, and the seals taken
     this.progress = new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX', guildRank: save?.guild?.rank, dev: this.dev });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
+    this.katana = new KatanaStances(this); // a held katana's stance, chain, dash and guard (katana-stances.js)
     this.guild = new Guild(this, save?.guild); // the Adventurers' Guild: rank F to EX, and its boards
     this.dungeons = new Dungeons(this, save?.dungeons); // multi-floor (10–100F) dungeons, Guild reports, & exclusive clear weapons
     // Guild rank armor sets registered for crafting & quick-equip once received.
@@ -5126,11 +5131,29 @@ export class Game {
     const cx = Math.floor(x), cz = Math.floor(z), r = Math.ceil(radius);
     for (let tz = cz - r; tz <= cz + r; tz++) {
       for (let tx = cx - r; tx <= cx + r; tx++) {
-        if (Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius || !this.anyStorey(tx, tz, (o) => o?.t === 'campfire', y)) continue;
+        if (Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > radius) continue;
+        const fires = this.firesAt(tx, tz);
+        if (!fires || (y !== null && !fires.some((h) => Math.abs(h - y) < 1.9))) continue; // as objectsAt with a height
         if (!wards || this.gen.settledCell(tx, tz)?.obj?.t !== 'campfire' || this.gen.settlementAt(tx, tz)?.kind !== 'village') return true;
       }
     }
     return false;
+  }
+
+  // The heights of the campfires on every level of a tile (as objectsAt finds them), or null for none.
+  // Remembered with standTiles: a creature looking for a way asks nearCampfire of hundreds of tiles,
+  // each looking at the ~50 tiles round it, which once cost a raid of 40 creatures ~19 ms a frame.
+  firesAt(tx, tz) {
+    const key = (tx + 33554432) * 67108864 + (tz + 33554432);
+    let fires = this.fireTiles.get(key);
+    if (fires !== undefined) return fires;
+    const t = this.gen.tile(tx, tz);
+    fires = [];
+    for (let l = 0; l <= TOP_LEVEL; l++) if (this.world.getAt(tx, tz, l)?.t === 'campfire') fires.push(t.h + l * STOREY);
+    for (const s of this.world.seatsAt(tx, tz)) if (this.world.getAt(tx, tz, s)?.t === 'campfire') fires.push(seatY(s));
+    if (!fires.length) fires = null;
+    this.fireTiles.set(key, fires);
+    return fires;
   }
 
   // Can a creature stand here? Never in lava, on a built floor, in campfire light or inside a castle's walls.
@@ -5517,6 +5540,7 @@ export class Game {
     if ((this.standAge -= dt) <= 0) {
       this.standAge = 0.5;
       this.standTiles.clear();
+      this.fireTiles.clear();
     }
     for (const e of [...this.enemies]) {
       // a training dummy in the dev arena (dev/arena.js): it stands where it was put, never strikes, never falls
@@ -6152,6 +6176,7 @@ export class Game {
     if (attacker) this.villagers.rally(attacker);
     if (attacker && isGreat(ENEMY_KINDS[attacker.kind]?.tier)) attacker.engaged = ENGAGED; // on the boss bar
     if (this.invulnerable || this.actives.immune) return;
+    if (from && this.katana?.guardHit(from)) return; // a katana's guard, held up in front: blocked or deflected
     const p = this.player, v = this.vehicle;
     // a great creature's blows land with its might (see mythics.js); a creature's own, or its spit's
     const kind = from?.src ?? from?.kind, spec = kind ? ENEMY_KINDS[kind] : null, great = !!spec && isGreat(spec.tier);
@@ -6460,7 +6485,8 @@ export class Game {
    *
    * @param {Object} e - Target enemy entity.
    */
-  attack(e) {
+  // opts: a katana stance's move (katana-stances.js): { power, stun, shove, kx, kz, force, pierce }.
+  attack(e, opts = {}) {
     if (this.neutralZoneBlocked()) return;
     const p = this.player, d = Math.hypot(e.x - p.x, e.z - p.z) || 1;
     this.emit('swing', { x: e.x - 0.5, z: e.z - 0.5 });
@@ -6468,15 +6494,15 @@ export class Game {
     const edge = this.held?.e;
     const great = isGreat(ENEMY_KINDS[e.kind]?.tier);
     const greatMul = (def?.great && great ? def.great : 1) * (edge === 'soulfire' && great ? 1.15 : 1);
-    const power = this.attackPower * greatMul;
+    const power = this.attackPower * greatMul * (opts.power ?? 1);
     if (edge === 'gloom') this.healPlayer(0.25 * this.heart, 'gloom leech');
     else if (edge === 'soulfire') this.healPlayer(0.5 * this.heart, 'soulfire leech');
     this.wearTool();
     // Cleave: the blow carries on into whatever else is close by the one struck (skill tree or weapon built-in)
     const cleave = Math.max(this.mod('cleave'), def?.cleave ?? 0);
-    const stun = Math.max(edge === 'heavy' ? 0.6 : 0.25, def?.stun ?? 0);
+    const stun = opts.stun ?? Math.max(edge === 'heavy' ? 0.6 : 0.25, def?.stun ?? 0);
     const others = cleave ? this.enemies.filter((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 2.8) : [];
-    this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, stun, 7, { melee: true });
+    this.woundEnemy(e, power, edge, opts.kx ?? (e.x - p.x) / d, opts.kz ?? (e.z - p.z) / d, stun, opts.shove ?? 7, { melee: true, force: !!opts.force, pierce: !!opts.pierce });
     this.actives?.hakiBlow?.(e, power);
     if (def?.lightning) katanaStrike(this, e, power, def); // a katana's bolts jump on from the one struck
     if (this.held && def?.weapon) {
@@ -6513,7 +6539,7 @@ export class Game {
     const spec = ENEMY_KINDS[e.kind], great = isGreat(spec.tier);
     // Expose weakness: every blow is the one it fears most
     const strikes = this.mod('exposeAll') && spec.weak ? spec.weak : edge;
-    let amount = power * (strikes && spec.weak === strikes ? 1.5 + this.mod('weakEdge') : strikes && spec.resist === strikes ? 0.5 : 1);
+    let amount = power * (strikes && spec.weak === strikes ? 1.5 + this.mod('weakEdge') : strikes && spec.resist === strikes && !how.pierce ? 0.5 : 1);
     if (great) amount *= 1 + this.mod('great');
     const executeMax = e.maxHp ?? spec.hp ?? Infinity;
     if (e.hp < executeMax * 0.3) amount *= 1 + this.mod('execute');
@@ -6547,8 +6573,9 @@ export class Game {
     // came faster than a stagger wore off and shoved it out of reach each time, so a creature fought
     // alone never struck back; now it does, between staggers.
     const shrug = great && !how.skill ? 0.2 : 1;
-    if (how.skill || !((e.poise ?? 0) > 0)) {
-      e.stun = Math.max(how.skill ? e.stun ?? 0 : 0, stun * shrug);
+    // a katana stance's move (how.force) always staggers: its push, pin or launch is the move
+    if (how.skill || how.force || !((e.poise ?? 0) > 0)) {
+      e.stun = Math.max(how.skill || how.force ? e.stun ?? 0 : 0, stun * shrug);
       e.kx = kx * shove * shrug;
       e.kz = kz * shove * shrug;
       if (!how.skill && stun > 0) e.poise = stun * shrug + STAGGER_GUARD;
@@ -8210,6 +8237,7 @@ export class Game {
     this.updateDefences(dt);
     this.updateHearts(dt);
     this.actives.tick(dt);
+    this.katana.tick(dt);
     // breath: runs down with your head under water, comes back quickly at the surface
     const pl = this.player, under = this.submerged;
     if (under) {

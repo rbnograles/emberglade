@@ -10,6 +10,7 @@ import { OBJECTS } from '../world/objects.js';
 import { sealModel } from './homestead.js';
 import { STOREY, TOP_LEVEL, seatY } from '../world/worldstate.js';
 import { vineAt, SIDES } from '../world/vines.js';
+import { gridRaycast } from './ray-grid.js';
 
 // Stairs are sculpted rising toward +x. Their saved rotation (0 +x, 1 +z, 2 -x, 3 -z) as quarter turns for the mesh builder.
 export const STAIR_TURN = [0, 3, 2, 1];
@@ -363,6 +364,9 @@ export class Chunks {
     roof.castShadow = true;
     this.roofGroup.add(roof);
     const glass = new THREE.Mesh(new THREE.BufferGeometry(), this.glassMat);
+    // the cursor, the camera arm and hover cards look along a ray for the first thing it meets:
+    // through a grid of tile columns, not every triangle (see ray-grid.js)
+    for (const m of [terrain, water, lava, objects, roof, glass]) m.raycast = gridRaycast;
     const c = { cx, cz, terrain, water, lava, objects, roof, glass, upper: [null], upperRoof: [null], upperGlass: [null], fires: [] };
     this.buildObjects(c);
     this.scene.add(terrain, water, lava, objects, glass);
@@ -566,6 +570,7 @@ export class Chunks {
         c.upper[l].userData.storey = l; // so the cursor knows which storey it points at
         c.upperRoof[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.objectMat);
         c.upperGlass[l] = new THREE.Mesh(new THREE.BufferGeometry(), this.glassMat);
+        for (const m of [c.upper[l], c.upperRoof[l], c.upperGlass[l]]) m.raycast = gridRaycast;
         c.upper[l].receiveShadow = true;
         c.upper[l].castShadow = c.upperRoof[l].castShadow = c.shadowed ?? true; // as the rest of its chunk (see update)
         this.storeyGroups[l].add(c.upper[l], c.upperGlass[l]);

@@ -257,6 +257,40 @@ describe('3D hover target raycasting', () => {
     expect(blocked).toBeNull();
   });
 
+  it('in a crowd, measures figures far off the ray once, not on every pick, and still finds a long tail', () => {
+    const camera = makeCamera();
+    const raycaster = new THREE.Raycaster();
+    // a creature at (6, 0, 0) whose thin tail tip, grazed by the padded box, ends just off the ray
+    const beast = new THREE.Group();
+    beast.position.set(6, 0, 0);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(5.84, 0.1, 0.1), new THREE.MeshBasicMaterial());
+    tail.position.set(-3, 0, 0); // reaches from x 0.08 to x 5.92: the ray through the origin misses it bare
+    beast.add(tail);
+    // a crowd far to the side
+    const crowd = Array.from({ length: 30 }, (_, i) => {
+      const g = new THREE.Group();
+      g.position.set(-20 - i, 0, -5);
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.8, 0.6), new THREE.MeshBasicMaterial()));
+      return g;
+    });
+    const enemies = [{ id: 0, kind: 'drake', x: 6, z: 0 }, ...crowd.map((_, i) => ({ id: i + 1, kind: 'gloomling', x: -20 - i, z: -5 }))];
+    const shown = new Map([[0, { group: beast }], ...crowd.map((g, i) => [i + 1, { group: g }])]);
+    for (const g of [beast, ...crowd]) g.updateMatrixWorld(true);
+    const game = { player: { x: 0, z: 0, riding: null }, wildlife: { list: [] }, enemies, vehicles: [], encounters: { active: null } };
+    const pick = () => pickHoverTarget({ raycaster, camera, ndc: new THREE.Vector2(0, 0), game, enemies: { shown } });
+
+    expect(pick()).toMatchObject({ kind: 'enemy', entity: enemies[0] });
+    let built = 0;
+    for (const g of crowd) {
+      const update = g.updateMatrixWorld.bind(g);
+      g.updateMatrixWorld = (force) => { built++; return update(force); };
+      const part = g.children[0], cast = part.raycast.bind(part);
+      part.raycast = (...a) => { built++; return cast(...a); };
+    }
+    for (let i = 0; i < 5; i++) expect(pick()).toMatchObject({ kind: 'enemy', entity: enemies[0] });
+    expect(built).toBe(0); // the crowd was neither cast at nor had its boxes built again
+  });
+
   it('traces the exact visible mesh parts of the hovered creature with pooled white edge outlines', () => {
     const marker = createHoverMarker();
     expect(marker.visible).toBe(false);

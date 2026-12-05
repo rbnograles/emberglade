@@ -17,12 +17,11 @@ export function findPath(sx, sz, gx, gz, open, step = () => true, { reach = 20, 
     return Math.max(dx, dz) + 0.41 * Math.min(dx, dz);
   };
   const cost = new Map([[at(sx, sz), 0]]), from = new Map(), done = new Set();
-  const queue = [{ x: sx, z: sz, f: guess(sx, sz) }];
+  const queue = new Queue();
+  queue.push({ x: sx, z: sz, f: guess(sx, sz) });
   let best = { x: sx, z: sz, h: guess(sx, sz) };
-  for (let n = 0; queue.length && n < limit; n++) {
-    let pick = 0;
-    for (let i = 1; i < queue.length; i++) if (queue[i].f < queue[pick].f) pick = i;
-    const cur = queue.splice(pick, 1)[0], key = at(cur.x, cur.z);
+  for (let n = 0; queue.size && n < limit; n++) {
+    const cur = queue.pop(), key = at(cur.x, cur.z);
     if (done.has(key)) continue;
     done.add(key);
     const h = guess(cur.x, cur.z);
@@ -43,4 +42,39 @@ export function findPath(sx, sz, gx, gz, open, step = () => true, { reach = 20, 
   const path = [];
   for (let cur = best; cur.x !== sx || cur.z !== sz; cur = from.get(at(cur.x, cur.z))) path.unshift([cur.x, cur.z]);
   return path;
+}
+
+// The open tiles, lowest f first and, of equal f, the one put in first: a binary heap that picks what
+// a scan of the whole list did, in log time rather than a scan per step.
+class Queue {
+  constructor() { this.items = []; this.seq = 0; }
+  get size() { return this.items.length; }
+  before(a, b) { return a.f < b.f || (a.f === b.f && a.seq < b.seq); }
+  push(item) {
+    item.seq = this.seq++;
+    const h = this.items;
+    let i = h.push(item) - 1;
+    while (i > 0) {
+      const up = (i - 1) >> 1;
+      if (!this.before(h[i], h[up])) break;
+      [h[i], h[up]] = [h[up], h[i]];
+      i = up;
+    }
+  }
+  pop() {
+    const h = this.items, top = h[0], last = h.pop();
+    if (h.length) {
+      h[0] = last;
+      for (let i = 0; ;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < h.length && this.before(h[l], h[m])) m = l;
+        if (r < h.length && this.before(h[r], h[m])) m = r;
+        if (m === i) break;
+        [h[i], h[m]] = [h[m], h[i]];
+        i = m;
+      }
+    }
+    return top;
+  }
 }

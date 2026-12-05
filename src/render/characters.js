@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { PACK_SCALE } from './models.js';
 import { ENEMY_KINDS, SONIC_BURST, sonicBurstEnvelope } from '../game/game.js';
+import { tossHeight } from '../game/katana-stances.js';
 import { isGreat } from '../game/mythics.js';
 import { ANIMAL_RIGS } from './animals.js';
 import { ENEMY_RIGS } from './creatures.js';
@@ -17,7 +18,8 @@ import { RANK_SETS } from '../game/armour.js';
 import { wornArmourParts } from './armour-models.js';
 import { TITLE_RARITY } from '../game/titles.js';
 import { ITEMS } from '../game/items.js';
-import { singleArrow, ARROW_LOOKS } from './bowmodels.js';
+import { singleArrow, ARROW_LOOKS, isCrossbow } from './bowmodels.js';
+import { BowString, bowGrip, cutBowString } from './bowstring.js';
 import { createHoverMarker, updateHoverMarker } from './hover-target.js';
 import { POP_TIME, popScale } from './feel.js';
 import { Gusts, flapWings } from './gusts.js';
@@ -126,6 +128,24 @@ export function staffAuraSpec(id) {
   };
 }
 
+// How a bow is carried and drawn in third person, as a right-handed archer: gripped at its middle in
+// the left hand (armL; the frame is mirrored, so armR is the right hand) and drawn with the right.
+// carry: the upper arm a little forward (arm) and out from the body (out), the forearm bent up level
+// at the hip (elbow), the bow out clear of the body with its top leaning forward (pitch).
+// aim: the body turned side-on toward the draw hand (turn), the bow arm straight out at shoulder
+// height toward the target, swung a little out past the aim line (reach) so the big head does not hide
+// the bow from behind; the bow still points at the target, its top tilted in (cant); the draw arm raised with its elbow up
+// level with the shoulder (drawArm, as armR's x, y, z turn) and the hand bent back to the cheek
+// (drawElbow). size: tip to tip, about head to knee. Angles in radians.
+const BOW_PARENT = new THREE.Quaternion(), BOW_FACE = new THREE.Quaternion(), BOW_TURN = new THREE.Quaternion(), BOW_TILT = new THREE.Quaternion();
+const BOW_AXIS_X = new THREE.Vector3(1, 0, 0), BOW_AXIS_Y = new THREE.Vector3(0, 1, 0), BOW_AXIS_Z = new THREE.Vector3(0, 0, 1);
+export const BOW_STANCE = {
+  size: 1.05,
+  arrow: 0.7, // the nocked arrow, as a share of the bow
+  carry: { arm: -0.35, out: 0.42, elbow: 1.2, pitch: 0.45 },
+  aim: { turn: 0.7, reach: 0.35, cant: 0.22, drawArm: [-1.45, 0, -0.9], drawElbow: 1.9 },
+};
+
 /**
  * Resolves the third-person grip, scale, hand offset, resting rotation, and ready-arm poise for
  * an equipped item in `PlayerModel`.
@@ -144,8 +164,7 @@ export function staffAuraSpec(id) {
  */
 export function thirdPersonGripProfile(id, isTool) {
   if (isTool === 'bow') {
-    const isCrossbow = id === 'crossbow' || id === 'arbalest' || id === 'dreadvault_crossbow';
-    if (isCrossbow) {
+    if (isCrossbow(id)) {
       return {
         style: 'crossbow',
         targetSize: id === 'arbalest' || id === 'dreadvault_crossbow' ? 1.02 : 0.9,
@@ -159,13 +178,13 @@ export function thirdPersonGripProfile(id, isTool) {
     }
     return {
       style: 'bow',
-      targetSize: 1.18,
+      targetSize: BOW_STANCE.size,
       gripFraction: 0.5,
-      pos: [0.02, -0.44, 0.04],
-      rot: [-0.34, -Math.PI / 2, -0.48],
+      pos: [-0.04, -0.44, 0.02],
+      rot: [-0.34, -Math.PI / 2, 0.48], // in the hand, when swimming, flying or riding (see poseBow)
       order: 'YXZ',
-      readyArmX: -0.32,
-      readyArmZ: 0.18,
+      readyArmX: BOW_STANCE.carry.arm,
+      readyArmZ: BOW_STANCE.carry.out,
     };
   }
   if (isTool === 'staff') {
@@ -1056,12 +1075,24 @@ export class PlayerModel {
     this.armR.add(wrist);
     wrist.add(this.grip);
     this.grip.add(this.held);
+    // A bow rides in the other hand, armL (see BOW_STANCE), on the same wrist arrangement.
+    const wristL = new THREE.Group();
+    wristL.position.y = -0.43;
+    this.gripL = new THREE.Group();
+    this.gripL.position.y = 0.43;
+    this.armL.add(wristL);
+    wristL.add(this.gripL);
     // Third-person nocked arrow riding the bow while drawn, cached by arrow id.
     this.heldNock = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
     this.heldNock.castShadow = true;
     this.heldNock.visible = false;
     this.held.add(this.heldNock);
     this.heldNockCache = new Map();
+    // the bow's own string, cut from its model so it can bend back with the draw (bowstring.js)
+    this.bowFits = new Map();
+    this.bowString = new BowString(new THREE.MeshLambertMaterial({ color: 0xf2efe6 }));
+    for (const piece of [this.bowString.upper, this.bowString.lower]) piece.castShadow = true;
+    this.held.add(this.bowString.group);
     // Glowing elemental / space aura riding the tip of held magic staves.
     const staffMat = (color, opacity = 0.78) => new THREE.MeshBasicMaterial({
       color,
@@ -1965,15 +1996,40 @@ export class PlayerModel {
     this.heldNock.visible = show;
     if (!show) return;
     if (!this.heldNockCache.has(arrowId)) {
-      const g = toGeometry(singleArrow(arrowId, 0.055)).clone();
+      const g = toGeometry(singleArrow(arrowId, 0.1)).clone();
       g.computeBoundingBox();
       // Point tip along +x (bow shoot axis) with the tip at the origin so sliding along -x draws it back.
+      const length = (g.boundingBox.max.y - g.boundingBox.min.y) || 1, s = BOW_STANCE.size * BOW_STANCE.arrow / length;
       g.translate(0, -g.boundingBox.max.y, 0);
+      g.scale(s, s, s);
       g.rotateZ(-Math.PI / 2);
       this.heldNockCache.set(arrowId, g);
     }
     this.heldNock.geometry = this.heldNockCache.get(arrowId);
-    this.heldNock.position.set(0.32 + (1 - this.draw) * 0.24, 0.04, 0);
+    this.poseBowString(0);
+  }
+
+  // The string bends back with the draw and snaps forward on release; the arrow rides on its nock.
+  poseBowString(dt) {
+    if (!this.bowString.group.visible) return;
+    this.bowString.pose(this.draw, dt);
+    this.heldNock.position.set(this.bowString.nockX + BOW_STANCE.size * BOW_STANCE.arrow, this.bowString.nockY, this.bowString.top.z);
+  }
+
+  // Turns the bow in hand to face the same way in the body's frame, whatever the arm is doing. Drawn:
+  // at the target (straight ahead of the figure, which is turned `frameYaw` away) with its top tilted
+  // in toward the face. Carried: upright with its top leaning forward, swinging a little with the arm.
+  // The frame is mirrored in x, so a turn about y or z is the other way round in it.
+  poseBow(aiming, frameYaw) {
+    const parent = BOW_PARENT.identity();
+    for (let o = this.held.parent; o && o !== this.frame; o = o.parent) parent.premultiply(o.quaternion);
+    BOW_FACE.setFromAxisAngle(BOW_AXIS_Y, -Math.PI / 2); // the bow's back, +x, toward +z
+    if (aiming) {
+      BOW_TURN.setFromAxisAngle(BOW_AXIS_Z, -BOW_STANCE.aim.cant).premultiply(BOW_TILT.setFromAxisAngle(BOW_AXIS_Y, frameYaw));
+    } else {
+      BOW_TURN.setFromAxisAngle(BOW_AXIS_X, BOW_STANCE.carry.pitch + (this.armL.rotation.x - this.heldReadyArmX) * 0.6);
+    }
+    this.held.quaternion.copy(parent.invert()).multiply(BOW_TURN).multiply(BOW_FACE);
   }
 
   // Eat animation: the food appears in the hand, is lifted to the mouth and bitten down to nothing.
@@ -2457,6 +2513,7 @@ export class PlayerModel {
     this.heldIsArrow = isTool === 'arrow';
     this.held.visible = !!id;
     if (!this.heldIsBow) this.heldNock.visible = false;
+    this.bowString.group.visible = false;
     this.staffAuraSpec = this.heldIsStaff ? staffAuraSpec(id) : null;
     this.staffAuraGroup.visible = !!(id && this.staffAuraSpec);
     this.grimoireBook.visible = false;
@@ -2469,6 +2526,8 @@ export class PlayerModel {
       return;
     }
     const profile = thirdPersonGripProfile(id, isTool);
+    const hand = profile.style === 'bow' ? this.gripL : this.grip;
+    if (this.held.parent !== hand) hand.add(this.held);
     this.heldStyle = profile.style;
     this.heldOrder = profile.order ?? 'XYZ';
     this.heldReadyArmX = profile.readyArmX;
@@ -2482,7 +2541,9 @@ export class PlayerModel {
         this.staffAuraGroup.visible = false;
         return;
       }
-      const geometry = toGeometry(source).clone();
+      let geometry = toGeometry(source).clone();
+      const cut = profile.style === 'bow' ? cutBowString(geometry) : null;
+      if (cut) geometry = cut.body;
       if (id === 'dreadvault_crossbow') {
         // Upright voxel arbalest model: lay stock onto +x with bolt rail facing +y and prod across z.
         geometry.rotateX(-Math.PI / 2);
@@ -2494,7 +2555,15 @@ export class PlayerModel {
       const centre = bounds.getCenter(new THREE.Vector3());
       const maxDim = Math.max(size.x, size.y, size.z) || 1;
       const scale = profile.targetSize / maxDim;
-      if (this.heldIsBow) {
+      const grip = profile.style === 'bow' ? bowGrip(geometry) : null;
+      if (grip) {
+        geometry.translate(-grip.x, -grip.y, -grip.z); // a bow is held by its grip, mid-stave
+        if (cut) {
+          const voxel = 0.1 * scale, top = cut.top.sub(grip).multiplyScalar(scale), bottom = cut.bottom.sub(grip).multiplyScalar(scale);
+          // drawn, the nock comes back until the arrow's tip rests on the grip
+          this.bowFits.set(key, { top, bottom, thickness: voxel * 0.5, nockY: voxel, drawLength: Math.max(0.05, BOW_STANCE.size * BOW_STANCE.arrow + top.x - voxel) });
+        }
+      } else if (this.heldIsBow) {
         geometry.translate(-centre.x, -centre.y, -centre.z); // gripped at its middle
       } else if (this.heldIsStaff) {
         // Gripped along the shaft/spine so the crystal orb or tome face displays cleanly ahead of the fist.
@@ -2523,6 +2592,11 @@ export class PlayerModel {
       this.heldCache.set(key, geometry);
     }
     this.held.geometry = this.heldCache.get(key);
+    const fit = this.bowFits.get(key);
+    if (fit) {
+      this.bowString.fit(fit.top, fit.bottom, fit.thickness, fit.nockY, fit.drawLength);
+      this.poseBowString(0);
+    }
     this.heldBaseScale = profile.style === 'item' ? 0.55 : 1;
     this.held.scale.setScalar(this.heldBaseScale);
     if (profile.style === 'grimoire') this.floatGrimoire(id);
@@ -2687,7 +2761,13 @@ export class PlayerModel {
     const breath = moving ? 0 : Math.sin(clock * 2.3) * 0.025;
     this.legL.rotation.set(s, 0, 0);
     this.legR.rotation.set(-s, 0, 0);
-    if (armed) {
+    if (armed && this.heldStyle === 'bow') {
+      // the bow carried in the left hand, the right swinging free; a rig with no elbows (crowds)
+      // lifts the whole arm instead, to keep the lower tip off the ground
+      const lift = this.dress ? 0 : BOW_STANCE.carry.elbow * 0.5;
+      this.armL.rotation.set(this.heldReadyArmX - lift - s * 0.34 + breath, 0, -this.heldReadyArmZ);
+      this.armR.rotation.set(moving ? s * 0.85 : -0.16 - breath, 0, 0.07);
+    } else if (armed) {
       this.armL.rotation.set(moving ? -s * 0.85 : -0.16 - breath, 0, -0.07);
       this.armR.rotation.set(this.heldReadyArmX + s * 0.34 + breath, 0, this.heldReadyArmZ);
     } else {
@@ -2812,12 +2892,21 @@ export class PlayerModel {
     // Drawing a bow: bow arm levels forward with a natural slight cant and draw hand pulls back to the cheek.
     if (aiming) {
       const k = this.draw, tremble = k >= 1 ? Math.sin(clock * 41) * 0.012 : 0;
-      this.armR.rotation.set(-1.5 - k * 0.12 + tremble, this.heldStyle === 'crossbow' ? 0.08 : 0.22, 0.1); // bow arm out with hand canted
-      this.armL.rotation.x = -1.3 - k * 0.55 + tremble; // draw hand up to the cheek
-      this.armL.rotation.z = 0.65 * k; // and tucked in toward the face
-      // Cancel armR's forward pitch and rotate +x to +z so the bow stands cleanly canted and aims straight ahead.
-      this.held.rotation.order = 'XYZ';
-      this.held.rotation.set(-this.armR.rotation.x, -Math.PI / 2, 0);
+      if (this.heldStyle === 'bow') {
+        // side-on to the target: the bow arm straight out at it, the draw elbow up level with the
+        // shoulder and the hand back at the cheek (poseBow turns the bow itself)
+        const { turn, reach, drawArm } = BOW_STANCE.aim;
+        frameYaw = -turn;
+        this.armL.rotation.set(-Math.PI / 2 + tremble, 0, -turn - reach);
+        this.armR.rotation.set(drawArm[0] + tremble, drawArm[1], drawArm[2]);
+      } else {
+        this.armR.rotation.set(-1.5 - k * 0.12 + tremble, 0.08, 0.1); // bow arm out with hand canted
+        this.armL.rotation.x = -1.3 - k * 0.55 + tremble; // draw hand up to the cheek
+        this.armL.rotation.z = 0.65 * k; // and tucked in toward the face
+        // Cancel armR's forward pitch and rotate +x to +z so the crossbow aims straight ahead.
+        this.held.rotation.order = 'XYZ';
+        this.held.rotation.set(-this.armR.rotation.x, -Math.PI / 2, 0);
+      }
     } else if (!this.eating) {
       const [rx, ry, rz] = this.heldRestRot;
       const castTilt = this.heldIsStaff ? castArc * 0.45 : swingFollow;
@@ -2878,7 +2967,9 @@ export class PlayerModel {
     if (this.dress && !heroPose && !(this.meteorCast && !paddling)) {
       const grounded = !swimming && !this.soaring && !this.gliding && !this.seated && !this.eating && !this.bladeArt;
       const slash = swinging && !aiming && ['sword', 'greatsword', 'dagger'].includes(this.heldStyle);
-      if (grounded && (moving || slash)) {
+      const bowCarry = grounded && this.heldStyle === 'bow' && !aiming ? BOW_STANCE.carry.elbow : 0;
+      const bowDraw = grounded && this.heldStyle === 'bow' && aiming ? BOW_STANCE.aim.drawElbow : 0;
+      if (grounded && (moving || slash || bowCarry || bowDraw)) {
         const stride = moving ? Math.min(1, speed / 7) : 0;
         const recovery = Math.cos(this.phase);
         const kneeL = stride * Math.max(0, -recovery);
@@ -2890,8 +2981,8 @@ export class PlayerModel {
         this.armR.rotation.x += windup * .42;
         this.bendJoints({
           kneeL, kneeR,
-          elbowL: pump * (.45 + .22 * s) + windup * .35,
-          elbowR: armed ? windup * .85 : pump * (.45 - .22 * s),
+          elbowL: bowCarry || pump * (.45 + .22 * s) + windup * .35,
+          elbowR: bowDraw || (armed ? windup * .85 : pump * (.45 - .22 * s)),
         });
       } else if (swordSwing) {
         this.bendJoints({});
@@ -2906,6 +2997,11 @@ export class PlayerModel {
       this.legR.rotation.set(0.22 - sway * 0.04 + (moving ? 0.3 : 0), 0, 0.06);
       liftY += sway * 0.05;
     }
+
+    const freeArms = !heroPose && !this.bladeArt && !this.meteorCast && !this.spin && !this.rite && !this.eating;
+    const carrying = !swimming && !this.soaring && !this.gliding && !this.seated && !paddling;
+    if (this.heldStyle === 'bow' && this.held.visible && freeArms && (aiming || carrying)) this.poseBow(aiming, frameYaw);
+    this.poseBowString(dt);
 
     this.group.position.y += liftY;
     this.frame.rotation.set(0, frameYaw, frameRoll);
@@ -3701,7 +3797,7 @@ export class Enemies {
       // so nothing protrudes into open air while keeping their full mesh near the surface and visible.
       const meshTop = (this.kinds[e.kind]?.topY ?? 2) * s;
       const seaCap = kind.sea ? WATER_Y - 0.2 - meshTop : Infinity;
-      const drawY = Math.min(e.y + lift, seaCap);
+      const drawY = Math.min(e.y + lift + tossHeight(e), seaCap); // a rising katana cut throws small ones up
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);
       v.group.scale.set(s * wide, s * tall, s * wide);

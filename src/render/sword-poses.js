@@ -87,6 +87,65 @@ const STANCES = {
       [pose([-2.6, 0, 0.1], [-0.3, 0, 0.2], 0.1, 0.25, 0.9), pose([-0.9, 0, 0], [-0.3, 0, 0.2], 0.05, 0.62, 0.2, 0.35), [0.1, -0.9], [0, 2.0]],
     ],
   },
+  // The katana stances (game/katana-stances.js). A cut may carry its own beats (shares of the move,
+  // as STROKE): the game times the move, and the pose follows it.
+  // Middle: both fists on the hilt at the waist, the blade level and straight at the foe. Three cuts:
+  // upper right to lower left, left to right, and a thrust with a step in.
+  middle: {
+    ready: pose([-0.85, 0.3, -0.3], [-0.85, -0.3, 0.3], 0.12, 0.08, 0.8, 0.22),
+    guard: [0.04, 1.5],
+    crouch: 0.07, width: 0.21, length: 1, time: 1, twoHanded: true,
+    hands: {
+      ready: [0.04, 0.7, 0.3],
+      cuts: [
+        [[0.1, 1.22, 0.1], [-0.03, 0.66, 0.28]],
+        [[-0.06, 0.82, 0.22], [0.12, 0.82, 0.26]],
+        [[0.05, 0.74, 0.1], [0.06, 0.84, 0.38]],
+      ],
+    },
+    cuts: [
+      [pose([-2.4, 0.3, 0.05], [-2.3, -0.3, 0.2], -0.4, -0.1, 0.8), pose([-0.6, -0.35, -0.25], [-0.65, -0.2, 0.3], 0.55, 0.24, 0.15, 0.32), [0.95, 0.3], [-1.05, 2.05]],
+      [pose([-1.0, 0.6, -0.55], [-1.0, -0.2, 0.4], -0.7, 0.08, 0.7), pose([-1.15, -0.45, 0.35], [-1.0, -0.4, 0.5], 0.85, 0.12, 0.2, 0.3), [-1.6, 1.5], [1.6, 1.55]],
+      [pose([-0.7, 0.3, -0.3], [-0.7, -0.3, 0.3], 0.25, -0.04, 1.1, 0.2), pose([-1.25, 0.15, -0.15], [-1.2, -0.15, 0.15], 0, 0.32, 0.1, 0.42), [0.05, 1.52], [0, 1.56], { wind: 0.3, cut: 0.42, follow: 0.56, hit: 0.4, cancel: 0.72 }],
+    ],
+  },
+  // High: both fists over the head, the blade angled back over the right shoulder. Two slow cuts:
+  // a long pull back that warns the foe, then straight down; and a cut dragged up off the ground.
+  high: {
+    ready: pose([-2.7, 0.2, -0.15], [-2.65, -0.2, 0.15], 0.1, -0.06, 0.6, 0.24),
+    guard: [2.5, 0.75],
+    crouch: 0.06, width: 0.23, length: 1, time: 1, twoHanded: true,
+    hands: {
+      ready: [0.08, 1.26, 0.04],
+      cuts: [
+        [[0.06, 1.34, -0.06], [0.02, 0.66, 0.3]],
+        [[0.14, 0.58, 0.2], [0.03, 1.3, 0.12]],
+      ],
+    },
+    cuts: [
+      [pose([-2.95, 0.1, -0.1], [-2.9, -0.1, 0.1], 0.05, -0.2, 0.45, 0.2), pose([-0.65, 0, -0.18], [-0.7, 0, 0.18], 0, 0.5, 0.05, 0.38), [2.9, 1.3], [0, 2.02], { wind: 0.4, cut: 0.53, follow: 0.64, hit: 0.5, cancel: 1 }],
+      [pose([-0.5, 0.2, -0.3], [-0.6, -0.2, 0.3], 0.35, 0.36, 0.9, 0.36), pose([-2.8, 0, -0.1], [-2.8, 0, 0.1], -0.25, -0.15, 0.45, 0.2), [1.3, 2.2], [-0.3, 0.2], { wind: 0.28, cut: 0.45, follow: 0.58, hit: 0.41, cancel: 1 }],
+    ],
+  },
+  // Sheathed: the draw stance (iai) for the katana's dash. The blade comes out across the body as the
+  // dash crosses the line and goes back into the sheath; the snap clicks it home again.
+  sheathed: {
+    ready: pose([-0.5, 0.3, -0.3], [-0.3, 0, 0.2], 0.35, 0.62, 1.3),
+    guard: [-2.25, 1.99],
+    crouch: 0.175, width: 0.2, length: 1, time: 1, sheathed: true, hipPivot: true,
+    feet: [[-0.2, -0.17], [0.11, 0.2]],
+    hands: {
+      ready: [-0.01, 0.66, 0.29],
+      cuts: [
+        [[0.0, 0.7, 0.36], [0.3, 0.88, 0.34]],
+        [[0.08, 0.7, 0.36], [-0.01, 0.66, 0.29]],
+      ],
+    },
+    cuts: [
+      [pose([-0.6, 0.3, -0.3], [-0.3, 0, 0.2], 0.5, 0.6, 1.2), pose([-1.2, -0.4, 0.4], [-0.3, 0, 0.2], -0.45, 0.42, 0.2, 0.3), [-1.7, 1.75], [1.25, 1.58], { wind: 0.06, cut: 0.3, follow: 0.45, hit: 0.3, cancel: 1 }],
+      [pose([-0.7, 0.3, -0.3], [-0.3, 0, 0.2], 0.2, 0.5, 1.0), pose([-0.5, 0.3, -0.3], [-0.3, 0, 0.2], 0.4, 0.66, 1.3, 0.3), [-1.0, 1.7], [-2.25, 1.99], { wind: 0.35, cut: 0.6, follow: 0.72, hit: 0.6, cancel: 1 }],
+    ],
+  },
 };
 const SHEATH_GRIP = 0.07; // from the middle of the fist to the sheath's mouth, along the blade
 export const STANCE_NAMES = Object.keys(STANCES);
@@ -95,7 +154,9 @@ const stanceOf = (name) => STANCES[name] ?? STANCES.drawn;
 const flat = (p) => [...p.right, ...p.left, p.yaw, p.pitch, p.elbow, p.knee];
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const smooth = (t) => { const u = clamp01(t); return u * u * (3 - 2 * u); };
-const wrap = (combo) => ((combo % 3) + 3) % 3;
+// The cut a combo count stands for: a stance has two or three cuts.
+const wrapIn = (stance, combo) => { const n = stanceOf(stance).cuts.length; return ((combo % n) + n) % n; };
+const beatsOf = (cut) => cut?.[4] ?? STROKE;
 const bladeLimit = (v, i) => (i === 1 ? Math.min(2.2, v) : v); // past 2.2 rad from vertical the blade folds back on itself
 
 // Hermite keys through points [{ t, v, drive? }]. Every point is a stop except a driven one, which
@@ -109,10 +170,10 @@ function keysFrom(points) {
 }
 
 // Keys for one stroke: rest, wind-up, cut, follow-through, rest.
-function strokeKeys(rest, wind, cut, carry = FOLLOW, limit = (v) => v) {
+function strokeKeys(rest, wind, cut, carry = FOLLOW, limit = (v) => v, beats = STROKE) {
   const follow = cut.map((v, i) => limit(v + (v - wind[i]) * carry, i));
-  return keysFrom([{ t: 0, v: rest }, { t: STROKE.wind, v: wind }, { t: STROKE.cut, v: cut, drive: DRIVE },
-    { t: STROKE.follow, v: follow }, { t: 1, v: rest }]);
+  return keysFrom([{ t: 0, v: rest }, { t: beats.wind, v: wind }, { t: beats.cut, v: cut, drive: DRIVE },
+    { t: beats.follow, v: follow }, { t: 1, v: rest }]);
 }
 
 // Keys for the leap slam: rest, crouch, blade overhead at the top, slam, follow-through, rest.
@@ -133,13 +194,13 @@ function hermite(keys, t) {
 }
 
 const BODY_KEYS = Object.fromEntries(Object.entries(STANCES).map(([name, s]) => [name, s.cuts.map((cut) => (cut
-  ? strokeKeys(flat(s.ready), flat(cut[0]), flat(cut[1]), BODY_FOLLOW)
+  ? strokeKeys(flat(s.ready), flat(cut[0]), flat(cut[1]), BODY_FOLLOW, undefined, beatsOf(cut))
   : leapKeys(flat(s.ready), flat(s.leap.crouch), flat(s.leap.apex), flat(s.leap.slam), BODY_FOLLOW)))]));
 
 const HAND_KEYS = Object.fromEntries(Object.entries(STANCES).filter(([, s]) => s.hands).map(([name, s]) => [name,
   s.cuts.map((cut, i) => {
     const h = s.hands;
-    return cut ? strokeKeys(h.ready, h.cuts[i][0], h.cuts[i][1], BODY_FOLLOW) : leapKeys(h.ready, h.leap.crouch, h.leap.apex, h.leap.slam, BODY_FOLLOW);
+    return cut ? strokeKeys(h.ready, h.cuts[i][0], h.cuts[i][1], BODY_FOLLOW, undefined, beatsOf(cut)) : leapKeys(h.ready, h.leap.crouch, h.leap.apex, h.leap.slam, BODY_FOLLOW);
   })]));
 
 /** The stance in use: the chosen one for a sword or greatsword, 'drawn' for anything else. */
@@ -152,7 +213,7 @@ export const weaponStance = (def, heldStyle) => (STANCES[def?.stance] ? def.stan
 export const stanceFor = (hero, tuning) => ((hero.heldStyle === 'sword' || hero.heldStyle === 'greatsword') && STANCES[tuning.stance] ? tuning.stance : 'drawn');
 
 /** True when this stance's cut is the leap slam. */
-export const isLeap = (stance, combo) => !stanceOf(stance).cuts[wrap(combo)];
+export const isLeap = (stance, combo) => !stanceOf(stance).cuts[wrapIn(stance, combo)];
 
 /**
  * The timing of one stroke: when it lands (`hit`), when the next may start (`cancel`), how long it
@@ -160,7 +221,8 @@ export const isLeap = (stance, combo) => !stanceOf(stance).cuts[wrap(combo)];
  */
 export function strokeInfo(stance, combo) {
   const s = stanceOf(stance), leap = isLeap(stance, combo);
-  return { hit: leap ? LEAP.hit : STROKE.hit, cancel: leap ? LEAP.cancel : STROKE.cancel, time: s.time * (leap ? 1.45 : 1), leap };
+  const beats = beatsOf(s.cuts[wrapIn(stance, combo)]);
+  return { hit: leap ? LEAP.hit : beats.hit, cancel: leap ? LEAP.cancel : beats.cancel, time: s.time * (leap ? 1.45 : 1), leap };
 }
 
 /**
@@ -173,7 +235,8 @@ export function strokeInfo(stance, combo) {
  * @returns {object} Interpolated local joint angles.
  */
 export function sampleLabPose(progress, combo = 0, stance = 'drawn') {
-  const v = hermite((BODY_KEYS[stance] ?? BODY_KEYS.drawn)[wrap(combo)], progress);
+  const name = BODY_KEYS[stance] ? stance : 'drawn';
+  const v = hermite(BODY_KEYS[name][wrapIn(name, combo)], progress);
   return { right: v.slice(0, 3), left: v.slice(3, 6), yaw: v[6], pitch: v[7], elbow: v[8], knee: v[9] };
 }
 
@@ -210,11 +273,11 @@ const bladeCache = new Map();
 
 // Blade keys for a stance and cut, with the guard (the rest pose) turned by the placement offsets.
 function bladeKeys(stance, combo, tuning) {
-  const dp = tuning.tpPitch ?? 0, dh = tuning.tpHeading ?? 0, key = `${stance}:${wrap(combo)}:${dh}:${dp}`;
+  const dp = tuning.tpPitch ?? 0, dh = tuning.tpHeading ?? 0, key = `${stance}:${wrapIn(stance, combo)}:${dh}:${dp}`;
   if (!bladeCache.has(key)) {
     if (bladeCache.size > 64) bladeCache.clear();
-    const s = stanceOf(stance), guard = [s.guard[0] + dh, s.guard[1] + dp], cut = s.cuts[wrap(combo)];
-    bladeCache.set(key, cut ? strokeKeys(guard, cut[2], cut[3], FOLLOW, bladeLimit)
+    const s = stanceOf(stance), guard = [s.guard[0] + dh, s.guard[1] + dp], cut = s.cuts[wrapIn(stance, combo)];
+    bladeCache.set(key, cut ? strokeKeys(guard, cut[2], cut[3], FOLLOW, bladeLimit, beatsOf(cut))
       : leapKeys(guard, s.leap.crouchBlade, s.leap.apexBlade, s.leap.slamBlade, FOLLOW, bladeLimit));
   }
   return bladeCache.get(key);
@@ -330,7 +393,7 @@ export function applyLabPose(hero, progress, combo, clock, speed, tuning) {
   const pose = sampleLabPose(progress, combo, stance);
   const stride = Math.min(1, speed / 4);
   const step = Math.sin(hero.phase);
-  const lead = wrap(combo) === 1 ? 1 : -1;
+  const lead = wrapIn(stance, combo) === 1 ? 1 : -1;
   const scale = hero.frame.scale;
   let soleLift = [0, 0], soleZ = [0, 0], drop, shift, forward, spin = 0;
   if (leap) {
@@ -362,8 +425,10 @@ export function applyLabPose(hero, progress, combo, clock, speed, tuning) {
       soleZ[i] = side * step * travel * 0.14 + (stepping ? reachOut * 0.19 : 0);
     }
   }
-  hero.frame.position.set(shift * scale.x, (-0.065 - s.crouch - drop) * scale.y, forward * scale.z);
-  hero.frame.rotation.set(pose.pitch * tuning.bodyWeight + Math.sin(clock * 1.7) * 0.012,
+  // the sheathed charge sinks lower and leans in as it fills (tuning.charge, 0 to 1)
+  const charge = tuning.charge ?? 0;
+  hero.frame.position.set(shift * scale.x, (-0.065 - s.crouch - drop - CHARGE_SINK * charge) * scale.y, forward * scale.z);
+  hero.frame.rotation.set(pose.pitch * tuning.bodyWeight + CHARGE_LEAN * charge + Math.sin(clock * 1.7) * 0.012,
     pose.yaw * tuning.bodyWeight + spin, -shift * 0.9);
   if (s.hipPivot) {
     // A deep lean bends at the hips, not at the feet: keep the hips over the feet.
@@ -383,7 +448,7 @@ export function applyLabPose(hero, progress, combo, clock, speed, tuning) {
   if (hero.heldId) placeWeapon(hero, stance, tuning);
   if (s.hands && blades) {
     // The right fist follows the hand path; the blade keeps its own aim, so it is re-aimed after.
-    const hand = hermite(HAND_KEYS[stance][wrap(combo)], progress);
+    const hand = hermite(HAND_KEYS[stance][wrapIn(stance, combo)], progress);
     if (s.sheathed) shoulderToward(hero.armR, reach.set(...hand));
     hero.joints[1].hinge.rotation.set(-reachHand(hero.armR, reach.set(...hand), 1), 0, 0);
     aimBlade(hero, progress, combo, stance, tuning);
@@ -408,6 +473,7 @@ export function applyLabPose(hero, progress, combo, clock, speed, tuning) {
 }
 
 const HIP_HEIGHT = 0.5; // the top of the legs, in the body's space
+const CHARGE_SINK = 0.06, CHARGE_LEAN = 0.14; // a full sheathed charge: this much lower, this much more lean
 
 /**
  * Short blocky arms cannot cross the body, so a reach past the arm's length brings the shoulder

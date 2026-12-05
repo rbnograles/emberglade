@@ -28,9 +28,9 @@ document.body.innerHTML = `
     </div>
     <aside aria-label="Animation controls">
       <section><h2>Preview</h2>
-        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword (drawn)</option><option value="silver_rapier">Silver rapier (low guard)</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="dawnbreaker_blade">Dawnbreaker greatsword (two-handed)</option><option value="sparkreed_katana">Sparkreed katana (draw)</option><option value="stormline_katana">Stormline katana (draw)</option><option value="nightbolt_katana">Nightbolt katana (draw)</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="shovel">Shovel</option><option value="hoe">Hoe</option><option value="arcane_staff">Arcane staff</option><option value="copper_spear">Copper spear (two-handed thrust)</option><option value="vanguard_banner_spear">Vanguard banner-spear (two-handed thrust)</option><option value="">Bare hand</option></select></label>
+        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword (drawn)</option><option value="silver_rapier">Silver rapier (low guard)</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="dawnbreaker_blade">Dawnbreaker greatsword (two-handed)</option><option value="sparkreed_katana">Sparkreed katana (draw)</option><option value="stormline_katana">Stormline katana (draw)</option><option value="nightbolt_katana">Nightbolt katana (draw)</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="shovel">Shovel</option><option value="hoe">Hoe</option><option value="arcane_staff">Arcane staff</option><option value="hunting_bow">Hunting bow</option><option value="longbow">Longbow</option><option value="copper_spear">Copper spear (two-handed thrust)</option><option value="vanguard_banner_spear">Vanguard banner-spear (two-handed thrust)</option><option value="">Bare hand</option></select></label>
         <div class="row"><button id="first" aria-pressed="false">First person</button><button id="third" aria-pressed="true">Third person</button></div>
-        <label>Sword stance<select id="stance"><option value="drawn">Drawn (mid guard)</option><option value="low">Low guard (tip to the ground)</option><option value="great">Two-handed long sword (3rd cut: leap slam)</option><option value="iai">Draw from the sheath (iai)</option></select></label>
+        <label>Sword stance<select id="stance"><option value="drawn">Drawn (mid guard)</option><option value="low">Low guard (tip to the ground)</option><option value="great">Two-handed long sword (3rd cut: leap slam)</option><option value="iai">Draw from the sheath (iai)</option><option value="middle">Katana: middle stance</option><option value="high">Katana: high stance</option><option value="sheathed">Katana: sheathed stance (dash, snap)</option></select></label>
         <label>Presentation<select id="presentation"><option value="fluid">Fluid prototype</option><option value="current">Current game</option></select></label>
         <p class="note">Full-body wind-up, cuts and recovery in third person. Visible grip and spring motion in first person. Drag to orbit the character.</p>
       </section>
@@ -203,7 +203,13 @@ const casting = () => !!state.weapon && isCaster(itemDef(state.weapon), hero);
 /** True when the weapon in hand is a spear: it thrusts straight ahead, it never swings. */
 const thrusting = () => !!state.weapon && isSpear(state.weapon);
 /** Seconds one stroke takes in the presentation now shown. */
-const chainsCuts = () => state.third && state.fluid && !!state.weapon && !casting() && !thrusting();
+const isBow = () => !!itemDef(state.weapon)?.ranged;
+/** True when the lab's fluid sword placement drives the weapon (not for a bow, which uses the game's, a casting staff, nor a spear). */
+const swordFluid = () => state.fluid && !!state.weapon && !isBow() && !casting() && !thrusting();
+const chainsCuts = () => state.third && swordFluid();
+/** Seconds a bow takes to draw fully, as in the game. */
+const drawTime = () => itemDef(state.weapon)?.ranged?.draw ?? 0.8;
+const BOW_HOLD = 0.7; // seconds held at full draw before the lab lets the arrow go
 /** Timing of the stroke under way: its hit, cancel point, length and whether it is the leap. */
 const stroke = () => strokeInfo(stanceFor(hero, tuning), state.combo);
 const strokeTime = () => (casting() ? CAST.time : !state.third ? 0.64 : chainsCuts() ? tuning.attackTime * stroke().time : 0.25);
@@ -247,6 +253,7 @@ function equip() {
   state.combo = -1;
   fp.lastAttack = -Infinity;
   state.queued = false;
+  state.bow = null;
   blend.age = BLEND_TIME;
   trail.clear();
   for (const t of spearTrails) t.clear();
@@ -278,6 +285,11 @@ function attack() {
     // The spear's combo decides: start step 1, the next step inside the window, or keep the press.
     const before = spearCombo.t;
     if (spearCombo.press()) spearStarted(before);
+    return;
+  }
+  if (isBow()) {
+    // a bow draws, holds, then looses; a press while it is drawn waits for the next draw
+    if (!state.bow) state.bow = { t: 0 };
     return;
   }
   if (casting()) {
@@ -370,7 +382,7 @@ function showGameMotion() {
   const saved = settings.swordMotion;
   $('game-note').textContent = saved?.off
     ? "The game uses its own swing. Save to game or Reset to default to give each sword its attack pattern again."
-    : `Each sword uses its own attack pattern in the game: katanas draw from the sheath, greatswords take the two-handed stance, rapiers and duelists' blades the low guard, other swords the drawn stance. ${saved ? 'The timing and placement saved here apply to all of them.' : 'They use the default timing and placement.'}`;
+    : `Each sword uses its own attack pattern in the game: katanas fight in their three stances (middle, high, sheathed), greatswords take the two-handed stance, rapiers and duelists' blades the low guard, other swords the drawn stance. ${saved ? 'The timing and placement saved here apply to all of them.' : 'They use the default timing and placement.'}`;
 }
 $('save-game').addEventListener('click', () => {
   saveSwordMotion(tuning);
@@ -617,7 +629,7 @@ function frame(now) {
         // Press at the first moment each next step may start; breathe after the lunge.
         if (spearCombo.count === 0 ? loopClock >= 0.45 : spearCombo.canStart()) { attack(); loopClock = 0; }
       } else {
-        const wait = casting() ? CAST.time + 0.3 : chaining ? (state.combo === 2 ? strokeTime() + 0.35 : strokeTime() * info.cancel) : 0.85;
+        const wait = isBow() ? drawTime() + BOW_HOLD + 0.9 : casting() ? CAST.time + 0.3 : chaining ? (state.combo === 2 ? strokeTime() + 0.35 : strokeTime() * info.cancel) : 0.85;
         if (loopClock >= wait) { attack(); loopClock = 0; }
       }
     }
@@ -636,7 +648,7 @@ function frame(now) {
       }
     } else state.stroke = Math.min(1, state.stroke + dt / strokeTime());
     if (state.stroke >= 1) state.rest += dt;
-    if (state.fluid && state.weapon && !casting() && !thrusting()) {
+    if (swordFluid()) {
       // Root motion: the body travels with the cut, stopping short of the dummy.
       const step = rootAt(state.stroke, stanceFor(hero, tuning), state.combo).forward - rootAt(before, stanceFor(hero, tuning), state.combo).forward;
       if (step > 0 && dummyGap() > 1.15) {
@@ -673,6 +685,20 @@ function frame(now) {
   dummy.rotation.set(ahead.z * 0.28 * flash, 0, -ahead.x * 0.28 * flash);
   for (const material of dummyFlash) material.emissive.setRGB(0.95 * flash, 0.1 * flash, 0.06 * flash);
   dummyBox.setFromObject(dummy); // the knock-back moves it
+  let share = 0;
+  if (state.bow) {
+    state.bow.t += dt;
+    share = Math.min(1, state.bow.t / drawTime());
+    if (state.bow.t >= drawTime() + BOW_HOLD) {
+      share = 0;
+      state.bow = null;
+      fp.startShot();
+    }
+  }
+  if (isBow()) {
+    fp.setDraw(share, 'arrow', itemModels.get('arrow'));
+    hero.setDraw(share, 'arrow');
+  }
   // Re-evaluate poses even at dt=0 so paused grip adjustments and A/B comparisons stay live.
   fp.update(dt);
   hero.frame.position.set(0, 0, 0);
@@ -685,10 +711,10 @@ function frame(now) {
   } else if (thrusting()) {
     // The spear has its own two-handed stance in both presentations: no sword pose, no swing.
     poseSpearHero(hero, spearCombo.step, spearCombo.t, state.clock, state.speed);
-  } else if (!(state.fluid && state.weapon) && hero.held.userData.labBase) releaseSwordPose(hero);
-  if (state.fluid && state.weapon && !casting() && !thrusting()) applyLabPose(hero, state.stroke, itemDef(state.weapon)?.tool ? 2 : state.combo, state.clock, state.speed, tuning);
+  } else if (!swordFluid() && hero.held.userData.labBase) releaseSwordPose(hero);
+  if (swordFluid()) applyLabPose(hero, state.stroke, itemDef(state.weapon)?.tool ? 2 : state.combo, state.clock, state.speed, tuning);
   applyBlend(dt);
-  if (state.fluid) {
+  if (state.fluid && !isBow()) {
     fp.group.position.x += tuning.x + motionOffset.x;
     fp.group.position.y += tuning.y + motionOffset.y;
     fp.group.position.z += tuning.z;

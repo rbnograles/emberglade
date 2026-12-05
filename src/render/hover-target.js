@@ -43,7 +43,35 @@ const WORK_INFLATE = new THREE.Matrix4();
 const WORK_OFFSET = new THREE.Matrix4();
 const WORK_MARKER_INVERSE = new THREE.Matrix4();
 const WORK_HIT = new THREE.Vector3();
+const WORK_POS = new THREE.Vector3();
 const EDGE_CACHE = new WeakMap();
+const REACH = new WeakMap();
+const REACH_MS = 1000; // a figure's size is measured again this often: it grows, rears and spreads its wings
+
+/**
+ * How far from its origin any part of a figure reaches, with room to spare for limbs that swing
+ * between measurements and for the fallback pad. Measured at most once a REACH_MS.
+ *
+ * @param {THREE.Object3D} root - Hover root.
+ * @param {number} now - performance.now() of this pick.
+ * @returns {number} World-space radius round the root's origin.
+ */
+function reachOf(root, now) {
+  const known = REACH.get(root);
+  if (known && now - known.at < REACH_MS) return known.r;
+  root.updateMatrixWorld(true);
+  WORK_BOX.setFromObject(root);
+  root.getWorldPosition(WORK_POS);
+  let r = 1;
+  if (!WORK_BOX.isEmpty()) {
+    const dx = Math.max(WORK_POS.x - WORK_BOX.min.x, WORK_BOX.max.x - WORK_POS.x);
+    const dy = Math.max(WORK_POS.y - WORK_BOX.min.y, WORK_BOX.max.y - WORK_POS.y);
+    const dz = Math.max(WORK_POS.z - WORK_BOX.min.z, WORK_BOX.max.z - WORK_POS.z);
+    r = Math.hypot(dx, dy, dz) * 1.25 + 0.5 + FALLBACK_PAD;
+  }
+  REACH.set(root, { r, at: now - Math.random() * REACH_MS / 2 }); // spread out, not all in one frame
+  return r;
+}
 
 /**
  * Resolves the top-level tracked hover root for any intersected child mesh in a group hierarchy.
@@ -128,10 +156,18 @@ export function collectHoverRoots({ game, animals, enemies, keeperView, fish, ve
  * @returns {{ kind: string, entity: Object, root: THREE.Object3D, distance: number }|null} Closest visible target or `null`.
  */
 export function pickHoverTarget({ raycaster, camera, ndc, game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries, chunks }) {
-  const { roots, byRoot } = collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries });
-  if (!roots.length) return null;
+  const { roots: all, byRoot } = collectHoverRoots({ game, animals, enemies, keeperView, fish, vehicles, folk, mercenaries });
+  if (!all.length) return null;
 
   raycaster.setFromCamera(ndc, camera);
+  // Only figures the ray passes near are looked at: each has many parts, and a raid holds dozens of
+  // figures. Their reach is measured now and then, not each pick (see reachOf).
+  const now = performance.now();
+  const roots = all.filter((root) => {
+    const r = reachOf(root, now);
+    return raycaster.ray.distanceSqToPoint(root.getWorldPosition(WORK_POS)) <= r * r;
+  });
+  if (!roots.length) return null;
 
   // 1. Exact voxel mesh intersection (finds closest solid face across all visible creature meshes).
   let hitRoot = null;
