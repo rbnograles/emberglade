@@ -1,4 +1,5 @@
 import './chronicle.css';
+export { default as CHAPTER_ART } from './chronicle-chapter-art.json';
 import { skillIcon } from './skillbar.js';
 
 export const PATH_ART = Object.freeze({
@@ -7,12 +8,12 @@ export const PATH_ART = Object.freeze({
   vanguard: '/chronicle/vanguard.jpg', sovereign: '/chronicle/sovereign.jpg',
   artisan: '/chronicle/artisan.jpg', pardon: '/chronicle/pardon.jpg',
   invocations: '/chronicle/invocations.jpg',
-  // the EX suits' paths: the Guild's hall, the Ashlands, the peaks, and the caldera in the Volcano
-  aegis: '/scenes/guild-hall.jpg', eclipse: '/chronicle/stories/arc_ash.jpg',
-  tempest: '/chronicle/stories/arc_mountain.jpg', vigil: '/chronicle/stories/arc_volcano.jpg',
+  // Dedicated paintings for the EX suit paths.
+  aegis: '/chronicle/chapters/path-aegis.jpg', eclipse: '/chronicle/chapters/path-eclipse.jpg',
+  tempest: '/chronicle/chapters/path-tempest.jpg', vigil: '/chronicle/chapters/path-vigil.jpg',
 });
 
-// One painting per narrative arc, shared by that arc's twelve chapters.
+// Regional paintings remain the fallback until each chapter has its own artwork.
 export const STORY_ART = Object.freeze(Object.fromEntries([
   'arc_meadow', 'arc_autumn', 'arc_blossom', 'arc_pine', 'arc_sand',
   'arc_canyon', 'arc_mountain', 'arc_snow', 'arc_winter', 'arc_ash',
@@ -44,6 +45,8 @@ export function chapterReader(body, selected, onSelect) {
   const index = document.createElement('div');
   index.className = 'chronicle-index';
   index.setAttribute('aria-label', 'Chronicle entries');
+  // the header bar on the left page counts the entries written so far
+  index.dataset.count = `${articles.filter(a => !a.classList.contains('blank')).length} / ${articles.length}`;
   const pane = document.createElement('section');
   pane.className = 'chronicle-page';
   pane.setAttribute('aria-label', 'Selected entry');
@@ -69,14 +72,16 @@ export function chapterReader(body, selected, onSelect) {
       thumb.addEventListener('error', () => { thumb.hidden = true; });
       frame.append(thumb);
     } else frame.textContent = '?';
+    // a card: its name on top, the picture, then what kind of entry it is
     const label = document.createElement('span');
+    label.className = 'chronicle-entry-name';
     label.textContent = title;
+    button.append(label, frame);
     if (article.dataset.entrySubtitle) {
       const subtitle = document.createElement('small');
       subtitle.textContent = article.dataset.entrySubtitle;
-      label.append(subtitle);
+      button.append(subtitle);
     }
-    button.append(frame, label);
     index.append(button);
     article.classList.add('chronicle-content');
     article.querySelector(':scope > .swatch')?.remove();
@@ -109,7 +114,18 @@ export function chapterReader(body, selected, onSelect) {
     pane.scrollTop = 0;
   };
   for (const entry of entries) entry.button.addEventListener('click', () => show(entry));
-  reader.append(index, pane);
+  // the left page: a header bar with the tally over the scrolling cards
+  const shelf = document.createElement('div');
+  shelf.className = 'chronicle-shelf';
+  const shelfHead = document.createElement('div');
+  shelfHead.className = 'chronicle-panel-head';
+  const shelfName = document.createElement('span');
+  shelfName.textContent = 'Entries';
+  const tally = document.createElement('b');
+  tally.textContent = index.dataset.count;
+  shelfHead.append(shelfName, tally);
+  shelf.append(shelfHead, index);
+  reader.append(shelf, pane);
   grids[0].before(reader);
   for (const grid of grids) grid.remove();
   // Group headings belong to the former grid layout; each entry carries its own title.

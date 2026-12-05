@@ -1743,6 +1743,32 @@ describe('mobile skill menu labels', () => {
     expect(actionIconSvg('Run')).not.toBe(actionIconSvg('Jump'));
     expect(actionIconSvg('Drink')).not.toBe(actionIconSvg('Use'));
     expect(actionIconSvg('Chop')).not.toBe(actionIconSvg('Attack'));
+    // the movement buttons' words keep their own icons ("Take off" is not taking an item)
+    expect(actionIconSvg('Take off')).toBe(actionIconSvg('Jump'));
+    expect(actionIconSvg('Descend')).toBe(actionIconSvg('Dive'));
+    expect(actionIconSvg('Boost')).toBe(actionIconSvg('Run'));
+  });
+
+  it('names the touch movement buttons for flight, water and vehicles, and hides those that do nothing', async () => {
+    const { movementLabels } = await import('../src/ui/touch-actions.js');
+    const on = { vehicle: null, vehicleAir: false, soaring: false, canBoost: false, canSoar: false, airborne: false, swimming: false, submerged: false, waterWalking: false, canSurf: false };
+    expect(movementLabels(on)).toEqual({ jump: 'Jump', dive: null, run: 'Run' });
+    expect(movementLabels({ ...on, canSoar: true, airborne: true }).jump).toBe('Fly');
+    expect(movementLabels({ ...on, soaring: true, canBoost: true })).toEqual({ jump: 'Climb', dive: 'Descend', run: 'Boost' });
+    expect(movementLabels({ ...on, swimming: true })).toEqual({ jump: 'Leap', dive: 'Dive', run: null });
+    expect(movementLabels({ ...on, swimming: true, submerged: true, canSurf: true })).toEqual({ jump: 'Swim up', dive: 'Swim down', run: 'Surf' });
+    expect(movementLabels({ ...on, vehicle: { fly: true } })).toEqual({ jump: 'Take off', dive: null, run: null });
+    expect(movementLabels({ ...on, vehicle: { fly: true }, vehicleAir: true })).toEqual({ jump: 'Climb', dive: 'Descend', run: null });
+    expect(movementLabels({ ...on, vehicle: { dive: true } })).toEqual({ jump: 'Rise', dive: 'Dive', run: null });
+    expect(movementLabels({ ...on, vehicle: { land: true } })).toEqual({ jump: null, dive: null, run: null });
+  });
+
+  it('picks the skill-wheel slice a drag points at, slice 0 straight up and clockwise', async () => {
+    const { wheelSlice } = await import('../src/ui/skillwheel.js');
+    expect(wheelSlice(0, -50, 9)).toBe(0);
+    expect(wheelSlice(50, -2, 9)).toBe(2);
+    expect(wheelSlice(6, 50, 9)).toBe(4);
+    expect(wheelSlice(-40, -48, 9)).toBe(8);
   });
 });
 

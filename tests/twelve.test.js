@@ -421,7 +421,7 @@ describe("Hesper's chapter 1", () => {
     const coins = g.inv.count('coin'), level = g.progress.level;
     const said = g.story.talkedTo(hesper);
     // twelve seals heard, the chapter's close, then where the Titan sleeps (game/finale.js)
-    expect(said.length).toBe(16);
+    expect(said.length).toBe(19);
     expect(said[12]).toBe("Twelve seals, and all of them in your keeping. Then it's time I told you where the Titan sleeps.");
     expect(said[13]).toMatch(/^It sleeps in the Caldera of the Unmade/);
     expect(g.twelve.done).toBe(true);

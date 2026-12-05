@@ -24,8 +24,8 @@ export const END_SHARE = 0.5; // and this much of a level
 
 // The first thing she says, by how the world began.
 export const MEET = {
-  story: "There you are. You slept by my fire half a day, and the gloomlings would have had you otherwise. I'm Hesper. I watch for things most people would rather not see coming.",
-  exploration: "You found my smoke, then. Good. Not many walk this far without a reason. I'm Hesper, and I watch for things most people would rather not see coming.",
+  story: "There you are. You slept by my fire half a day, and the gloomlings would have had you otherwise. I'm Hesper. I watch for things most people would rather not see coming. Don't ask me what yet. Get warm first.",
+  exploration: "You found my smoke, then. Good. Not many walk this far without a reason. I'm Hesper, and I watch for things most people would rather not see coming. Sit. Whatever brought you can wait until you've eaten.",
 };
 
 // {village}, {far} and {way} are filled in from the village chosen when day 3 opens.
@@ -36,7 +36,7 @@ export const PROLOGUE = [
       { text: 'Make a campfire and place it before dark', need: { 'place:campfire': 1 }, say: 'The dusk comes earlier every year. Before it comes tonight, make a fire of your own: wood, stone and a little patience. Mine is for me.' },
       { text: 'Live through the night', need: { dawn: 1 }, night: true, say: 'Stay near your fire tonight. Light keeps the gloomlings back. Come dawn, we will see what you are made of.' },
     ],
-    close: "You're still here. That's more than most manage on their first night. Rest. I'll have more for you at dawn.",
+    close: "You're still here. That's more than most manage on their first night. The gloomlings came to the edge of your light and no further. Remember that: the dark only takes what it can reach. Rest. I'll have more for you at dawn.",
   },
   {
     steps: [
@@ -44,7 +44,7 @@ export const PROLOGUE = [
       { text: 'Build a shelter: 4 walls, a door and a floor', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, say: 'A fire keeps the dark off your face. Walls keep it off your back. Four walls, a door and a floor, and you can call it home.' },
       { text: 'Sleep in a bed', need: { sleep: 1 }, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
     ],
-    close: 'A fire, a roof and a bed. Tomorrow I want you to walk to the City of Beginning and meet the people of this country.',
+    close: "A fire, a roof and a bed. That is all a hearth ever was, at the start. Tomorrow I want you to walk to the City of Beginning and meet the people of this country. Listen to how they talk about the evenings.",
   },
   {
     steps: [
@@ -57,12 +57,20 @@ export const PROLOGUE = [
 
 // What she tells at the end of the prologue. {country}: where the gentlest seal not yet taken lies.
 export const ENDING = [
-  "They told you the evenings are longer. They don't know why. I do.",
+  "They told you the evenings are longer. They don't know why. I do. Sit down; this takes a while.",
   'Before the hearths, before the keepers, something was made and never finished: the Unmade Titan. Those who made it could not end it, so they bound it with twelve seals.',
+  "Don't ask me who made it. People will tell you gods did. People swear by gods all day, and not one has ever answered.",
+  'Whatever it was meant to be, it was never meant to be what it is. It has not forgiven anyone for that.',
   'Each seal was given to a great creature to guard, the greatest of their kind: the Twelve. As long as the seals hold, the Titan sleeps.',
-  'The seals are failing. That is the dusk you feel. And there are people, a choir of fools who call themselves the Unbound, who would break the last of them to see what wakes.',
-  'No lone wanderer can hold back what is coming. Walk the Path of the Sovereign & Hero: earn the Hero title to command Mercenaries and Adventurers, and claim the King title to rally and command the people of Emberglade.',
-  "Someone has to reach the seals first. I'm too old to walk that far. You are not. I've marked on your map where the Twelve keep their seals, as near as I can tell. Start with the gentlest: somewhere in {country}.",
+  "Each seal holds back one piece of it. Its eyes. Its voice. Its hunger. Its walking. The guardians have carried those pieces for an age, and the pieces changed them. Take a seal and you'll see what I mean.",
+  'After it was bound, the keepers lit the hearths, to hold the dark back while the seals held the Titan. Every campfire you build is a small copy of theirs.',
+  "The seals are failing. That is the dusk you feel. Every year the evenings come a little sooner, and every fifteen days the hearths burn low for a night. The Low Ember, the Watch calls it. That's the night the great creatures get loose.",
+  "I've watched those seals longer than you've been alive. I started the Watch for it. There are cairns of mine on roads you haven't walked yet.",
+  'And there are people, a choir of fools who call themselves the Unbound, who would break the last of them to see what wakes. They sing about it. They think it will be grateful.',
+  'A broken seal binds nothing. If they get to the seals first, there will be nothing left to hold it with.',
+  'No lone wanderer can hold back what is coming. You will need people behind you. Walk the Path of the Sovereign: earn the Hero title and the sellswords and adventurers will follow you, and earn the King title and the people of Emberglade will.',
+  "Someone has to reach the seals first. I'm too old to walk that far. You are not.",
+  "I've marked on your map where the Twelve keep their seals, as near as I can tell. Start with the gentlest: somewhere in {country}.",
 ];
 
 export class Story {

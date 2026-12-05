@@ -36,7 +36,7 @@ describe('skill camera moves', () => {
   it('pulls up and back over a great blast, then comes back to rest', () => {
     const g = stubGame(), cam = new SkillCam(g);
     expect(cam.active).toBe(false);
-    g.emit('skill', { id: 'ss_cataclysm', tx: 4, tz: 0 });
+    g.emit('rite', { kind: 'nova', phase: 'erupt', tx: 4, tz: 0 });
     let far = 0, high = 0;
     runCam(cam, 3, 1 / 60, (p) => { far = Math.max(far, p.dist); high = Math.max(high, p.pitch); });
     expect(far).toBeGreaterThan(1.5);
@@ -56,11 +56,13 @@ describe('skill camera moves', () => {
 
   it('looks toward where a sky strike is aimed, on the ground there', () => {
     const g = stubGame(), cam = new SkillCam(g);
-    g.emit('skill', { id: 'sss_star_judgment', tx: 30, tz: -12 });
+    g.actives = { rite: { kind: 'judgment' } }; // held while the heavens open
+    g.emit('rite', { kind: 'judgment', phase: 'open', tx: 30, ty: 3, tz: -12 });
     expect(cam.at).toEqual({ x: 30, y: 3, z: -12 });
-    runCam(cam, 0.4);
+    runCam(cam, 0.8);
     expect(cam.now.focus).toBeGreaterThan(0.3);
     expect(cam.now.pitch).toBeLessThan(0); // low, so the sky over the aim fills the view
+    expect(cam.now.look).toBeGreaterThan(0.3);
   });
 
   it('leaves a skill without a move alone', () => {

@@ -1,0 +1,569 @@
+[
+  {
+    "key": "arc_meadow:1",
+    "file": "arc_meadow-1",
+    "title": "First Signal in Green Meadow",
+    "scene": "Reach Hesper's outer signal marker in Green Meadow Hesper planted old watch-cairns across Green Meadow to track dusk tremors before the prologue began.",
+    "region": "Green Meadow"
+  },
+  {
+    "key": "arc_meadow:2",
+    "file": "arc_meadow-2",
+    "title": "Unbound Scouts of Green Meadow",
+    "scene": "Ambush and defeat the Unbound scouting band in Green Meadow Hesper intercepted coded Choir dispatches moving across Green Meadow's border roads.",
+    "region": "Green Meadow"
+  },
+  {
+    "key": "arc_meadow:4",
+    "file": "arc_meadow-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Green Meadow"
+  },
+  {
+    "key": "arc_meadow:7",
+    "file": "arc_meadow-7",
+    "title": "The Hearth of Briarhart",
+    "scene": "Restore Briarhart's hearth at Clover Ring Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Green Meadow"
+  },
+  {
+    "key": "arc_meadow:8",
+    "file": "arc_meadow-8",
+    "title": "Depths of Ironhollow Bastion",
+    "scene": "Reach Floor 3+ (or clear) inside Ironhollow Bastion Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Ironhollow Bastion.",
+    "region": "Green Meadow"
+  },
+  {
+    "key": "arc_meadow:12",
+    "file": "arc_meadow-12",
+    "title": "Chronicle of Griffin",
+    "scene": "Claim the Griffin Seal of the Twelve (or defeat 12 creatures across Green Meadow) Completes Hesper's Grand Chronicle for Green Meadow, binding its skies and roads back to the Watchfire.",
+    "region": "Green Meadow"
+  },
+  {
+    "key": "arc_autumn:1",
+    "file": "arc_autumn-1",
+    "title": "First Signal in Autumn Woods",
+    "scene": "Reach Hesper's outer signal marker in Autumn Woods Hesper planted old watch-cairns across Autumn Woods to track dusk tremors before the prologue began.",
+    "region": "Autumn Woods"
+  },
+  {
+    "key": "arc_autumn:2",
+    "file": "arc_autumn-2",
+    "title": "Unbound Scouts of Autumn Woods",
+    "scene": "Ambush and defeat the Unbound scouting band in Autumn Woods Hesper intercepted coded Choir dispatches moving across Autumn Woods's border roads.",
+    "region": "Autumn Woods"
+  },
+  {
+    "key": "arc_autumn:4",
+    "file": "arc_autumn-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Autumn Woods"
+  },
+  {
+    "key": "arc_autumn:7",
+    "file": "arc_autumn-7",
+    "title": "The Hearth of Acornback",
+    "scene": "Restore Acornback's hearth at Amber Hollow Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Autumn Woods"
+  },
+  {
+    "key": "arc_autumn:8",
+    "file": "arc_autumn-8",
+    "title": "Depths of Silvervein Catacombs",
+    "scene": "Reach Floor 3+ (or clear) inside Silvervein Catacombs Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Silvervein Catacombs.",
+    "region": "Autumn Woods"
+  },
+  {
+    "key": "arc_autumn:12",
+    "file": "arc_autumn-12",
+    "title": "Chronicle of Leshy",
+    "scene": "Claim the Leshy Seal of the Twelve (or defeat 12 creatures across Autumn Woods) Completes Hesper's Grand Chronicle for Autumn Woods, binding its skies and roads back to the Watchfire.",
+    "region": "Autumn Woods"
+  },
+  {
+    "key": "arc_blossom:1",
+    "file": "arc_blossom-1",
+    "title": "First Signal in Blossom Grove",
+    "scene": "Reach Hesper's outer signal marker in Blossom Grove Hesper planted old watch-cairns across Blossom Grove to track dusk tremors before the prologue began.",
+    "region": "Blossom Grove"
+  },
+  {
+    "key": "arc_blossom:2",
+    "file": "arc_blossom-2",
+    "title": "Unbound Scouts of Blossom Grove",
+    "scene": "Ambush and defeat the Unbound scouting band in Blossom Grove Hesper intercepted coded Choir dispatches moving across Blossom Grove's border roads.",
+    "region": "Blossom Grove"
+  },
+  {
+    "key": "arc_blossom:4",
+    "file": "arc_blossom-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Blossom Grove"
+  },
+  {
+    "key": "arc_blossom:7",
+    "file": "arc_blossom-7",
+    "title": "The Hearth of Petalveil",
+    "scene": "Restore Petalveil's hearth at Orchid Bower Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Blossom Grove"
+  },
+  {
+    "key": "arc_blossom:8",
+    "file": "arc_blossom-8",
+    "title": "Depths of Calamity of Withered Petals",
+    "scene": "Reach Floor 3+ (or clear) inside Calamity of Withered Petals Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Calamity of Withered Petals.",
+    "region": "Blossom Grove"
+  },
+  {
+    "key": "arc_blossom:12",
+    "file": "arc_blossom-12",
+    "title": "Chronicle of Kitsune",
+    "scene": "Claim the Kitsune Seal of the Twelve (or defeat 12 creatures across Blossom Grove) Completes Hesper's Grand Chronicle for Blossom Grove, binding its skies and roads back to the Watchfire.",
+    "region": "Blossom Grove"
+  },
+  {
+    "key": "arc_pine:1",
+    "file": "arc_pine-1",
+    "title": "First Signal in Pine Forest",
+    "scene": "Reach Hesper's outer signal marker in Pine Forest Hesper planted old watch-cairns across Pine Forest to track dusk tremors before the prologue began.",
+    "region": "Pine Forest"
+  },
+  {
+    "key": "arc_pine:2",
+    "file": "arc_pine-2",
+    "title": "Unbound Scouts of Pine Forest",
+    "scene": "Ambush and defeat the Unbound scouting band in Pine Forest Hesper intercepted coded Choir dispatches moving across Pine Forest's border roads.",
+    "region": "Pine Forest"
+  },
+  {
+    "key": "arc_pine:4",
+    "file": "arc_pine-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Pine Forest"
+  },
+  {
+    "key": "arc_pine:7",
+    "file": "arc_pine-7",
+    "title": "The Hearth of Conecrest",
+    "scene": "Restore Conecrest's hearth at Needle Roost Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Pine Forest"
+  },
+  {
+    "key": "arc_pine:8",
+    "file": "arc_pine-8",
+    "title": "Depths of Gilded Sanctum of Ambrel",
+    "scene": "Reach Floor 3+ (or clear) inside Gilded Sanctum of Ambrel Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Gilded Sanctum of Ambrel.",
+    "region": "Pine Forest"
+  },
+  {
+    "key": "arc_pine:12",
+    "file": "arc_pine-12",
+    "title": "Chronicle of Troll",
+    "scene": "Claim the Troll Seal of the Twelve (or defeat 12 creatures across Pine Forest) Completes Hesper's Grand Chronicle for Pine Forest, binding its skies and roads back to the Watchfire.",
+    "region": "Pine Forest"
+  },
+  {
+    "key": "arc_sand:1",
+    "file": "arc_sand-1",
+    "title": "First Signal in Sandy Flats",
+    "scene": "Reach Hesper's outer signal marker in Sandy Flats Hesper planted old watch-cairns across Sandy Flats to track dusk tremors before the prologue began.",
+    "region": "Sandy Flats"
+  },
+  {
+    "key": "arc_sand:2",
+    "file": "arc_sand-2",
+    "title": "Unbound Scouts of Sandy Flats",
+    "scene": "Ambush and defeat the Unbound scouting band in Sandy Flats Hesper intercepted coded Choir dispatches moving across Sandy Flats's border roads.",
+    "region": "Sandy Flats"
+  },
+  {
+    "key": "arc_sand:4",
+    "file": "arc_sand-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Sandy Flats"
+  },
+  {
+    "key": "arc_sand:7",
+    "file": "arc_sand-7",
+    "title": "The Hearth of Dunepincer",
+    "scene": "Restore Dunepincer's hearth at Ochre Bowl Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Sandy Flats"
+  },
+  {
+    "key": "arc_sand:8",
+    "file": "arc_sand-8",
+    "title": "Depths of Calamity of Sunken Dunes",
+    "scene": "Reach Floor 3+ (or clear) inside Calamity of Sunken Dunes Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Calamity of Sunken Dunes.",
+    "region": "Sandy Flats"
+  },
+  {
+    "key": "arc_sand:12",
+    "file": "arc_sand-12",
+    "title": "Chronicle of Sphinx",
+    "scene": "Claim the Sphinx Seal of the Twelve (or defeat 12 creatures across Sandy Flats) Completes Hesper's Grand Chronicle for Sandy Flats, binding its skies and roads back to the Watchfire.",
+    "region": "Sandy Flats"
+  },
+  {
+    "key": "arc_canyon:1",
+    "file": "arc_canyon-1",
+    "title": "First Signal in Canyon Lands",
+    "scene": "Reach Hesper's outer signal marker in Canyon Lands Hesper planted old watch-cairns across Canyon Lands to track dusk tremors before the prologue began.",
+    "region": "Canyon Lands"
+  },
+  {
+    "key": "arc_canyon:2",
+    "file": "arc_canyon-2",
+    "title": "Unbound Scouts of Canyon Lands",
+    "scene": "Ambush and defeat the Unbound scouting band in Canyon Lands Hesper intercepted coded Choir dispatches moving across Canyon Lands's border roads.",
+    "region": "Canyon Lands"
+  },
+  {
+    "key": "arc_canyon:4",
+    "file": "arc_canyon-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Canyon Lands"
+  },
+  {
+    "key": "arc_canyon:7",
+    "file": "arc_canyon-7",
+    "title": "No Hearth in Canyon Lands",
+    "scene": "Reach the Watchers' cairn in Canyon Lands, a country with no keeper No keeper ever lit a hearth in Canyon Lands, so nothing there pushes the dusk back. Hesper's Watchers keep a cairn there instead.",
+    "region": "Canyon Lands"
+  },
+  {
+    "key": "arc_canyon:8",
+    "file": "arc_canyon-8",
+    "title": "Depths of Calamity of Redglass Gorge",
+    "scene": "Reach Floor 3+ (or clear) inside Calamity of Redglass Gorge Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Calamity of Redglass Gorge.",
+    "region": "Canyon Lands"
+  },
+  {
+    "key": "arc_canyon:12",
+    "file": "arc_canyon-12",
+    "title": "Chronicle of Minotaur",
+    "scene": "Claim the Minotaur Seal of the Twelve (or defeat 12 creatures across Canyon Lands) Completes Hesper's Grand Chronicle for Canyon Lands, binding its skies and roads back to the Watchfire.",
+    "region": "Canyon Lands"
+  },
+  {
+    "key": "arc_mountain:1",
+    "file": "arc_mountain-1",
+    "title": "First Signal in Mountains",
+    "scene": "Reach Hesper's outer signal marker in Mountains Hesper planted old watch-cairns across Mountains to track dusk tremors before the prologue began.",
+    "region": "Mountains"
+  },
+  {
+    "key": "arc_mountain:2",
+    "file": "arc_mountain-2",
+    "title": "Unbound Scouts of Mountains",
+    "scene": "Ambush and defeat the Unbound scouting band in Mountains Hesper intercepted coded Choir dispatches moving across Mountains's border roads.",
+    "region": "Mountains"
+  },
+  {
+    "key": "arc_mountain:4",
+    "file": "arc_mountain-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Mountains"
+  },
+  {
+    "key": "arc_mountain:7",
+    "file": "arc_mountain-7",
+    "title": "The Hearth of Cliffbell",
+    "scene": "Restore Cliffbell's hearth at Bellstone Ledge Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Mountains"
+  },
+  {
+    "key": "arc_mountain:8",
+    "file": "arc_mountain-8",
+    "title": "Depths of Obsidian Dreadvault",
+    "scene": "Reach Floor 3+ (or clear) inside Obsidian Dreadvault Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Obsidian Dreadvault.",
+    "region": "Mountains"
+  },
+  {
+    "key": "arc_mountain:12",
+    "file": "arc_mountain-12",
+    "title": "Chronicle of Cyclops",
+    "scene": "Claim the Cyclops Seal of the Twelve (or defeat 12 creatures across Mountains) Completes Hesper's Grand Chronicle for Mountains, binding its skies and roads back to the Watchfire.",
+    "region": "Mountains"
+  },
+  {
+    "key": "arc_snow:1",
+    "file": "arc_snow-1",
+    "title": "First Signal in Snowy Peaks",
+    "scene": "Reach Hesper's outer signal marker in Snowy Peaks Hesper planted old watch-cairns across Snowy Peaks to track dusk tremors before the prologue began.",
+    "region": "Snowy Peaks"
+  },
+  {
+    "key": "arc_snow:2",
+    "file": "arc_snow-2",
+    "title": "Unbound Scouts of Snowy Peaks",
+    "scene": "Ambush and defeat the Unbound scouting band in Snowy Peaks Hesper intercepted coded Choir dispatches moving across Snowy Peaks's border roads.",
+    "region": "Snowy Peaks"
+  },
+  {
+    "key": "arc_snow:4",
+    "file": "arc_snow-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Snowy Peaks"
+  },
+  {
+    "key": "arc_snow:7",
+    "file": "arc_snow-7",
+    "title": "No Hearth in Snowy Peaks",
+    "scene": "Reach the Watchers' cairn in Snowy Peaks, a country with no keeper No keeper ever lit a hearth in Snowy Peaks, so nothing there pushes the dusk back. Hesper's Watchers keep a cairn there instead.",
+    "region": "Snowy Peaks"
+  },
+  {
+    "key": "arc_snow:8",
+    "file": "arc_snow-8",
+    "title": "Depths of Calamity of Pale Frost",
+    "scene": "Reach Floor 3+ (or clear) inside Calamity of Pale Frost Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Calamity of Pale Frost.",
+    "region": "Snowy Peaks"
+  },
+  {
+    "key": "arc_snow:11",
+    "file": "arc_snow-11",
+    "title": "Unbound War-Council Camp in Snowy Peaks",
+    "scene": "Break the Unbound camp in Snowy Peaks: defeat its five marauders Snowy Peaks has no fortress left for the Unbound to hold, so they camp in the open and move by night.",
+    "region": "Snowy Peaks"
+  },
+  {
+    "key": "arc_snow:12",
+    "file": "arc_snow-12",
+    "title": "Chronicle of Jotun",
+    "scene": "Claim the Jotun Seal of the Twelve (or defeat 12 creatures across Snowy Peaks) Completes Hesper's Grand Chronicle for Snowy Peaks, binding its skies and roads back to the Watchfire.",
+    "region": "Snowy Peaks"
+  },
+  {
+    "key": "arc_winter:1",
+    "file": "arc_winter-1",
+    "title": "First Signal in Frozen Wastes",
+    "scene": "Reach Hesper's outer signal marker in Frozen Wastes Hesper planted old watch-cairns across Frozen Wastes to track dusk tremors before the prologue began.",
+    "region": "Frozen Wastes"
+  },
+  {
+    "key": "arc_winter:2",
+    "file": "arc_winter-2",
+    "title": "Unbound Scouts of Frozen Wastes",
+    "scene": "Ambush and defeat the Unbound scouting band in Frozen Wastes Hesper intercepted coded Choir dispatches moving across Frozen Wastes's border roads.",
+    "region": "Frozen Wastes"
+  },
+  {
+    "key": "arc_winter:4",
+    "file": "arc_winter-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Frozen Wastes"
+  },
+  {
+    "key": "arc_winter:7",
+    "file": "arc_winter-7",
+    "title": "The Hearth of Rimewing",
+    "scene": "Restore Rimewing's hearth at Rime Perch Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Frozen Wastes"
+  },
+  {
+    "key": "arc_winter:8",
+    "file": "arc_winter-8",
+    "title": "Depths of Calamity of Rimeheart Abyss",
+    "scene": "Reach Floor 3+ (or clear) inside Calamity of Rimeheart Abyss Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Calamity of Rimeheart Abyss.",
+    "region": "Frozen Wastes"
+  },
+  {
+    "key": "arc_winter:11",
+    "file": "arc_winter-11",
+    "title": "The Hearth of Driftmuzzle",
+    "scene": "Restore Driftmuzzle's hearth at Snow Lanterns Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Frozen Wastes"
+  },
+  {
+    "key": "arc_winter:12",
+    "file": "arc_winter-12",
+    "title": "Chronicle of Elder mammoth",
+    "scene": "Claim the Elder mammoth Seal of the Twelve (or defeat 12 creatures across Frozen Wastes) Completes Hesper's Grand Chronicle for Frozen Wastes, binding its skies and roads back to the Watchfire.",
+    "region": "Frozen Wastes"
+  },
+  {
+    "key": "arc_ash:1",
+    "file": "arc_ash-1",
+    "title": "First Signal in Ashlands",
+    "scene": "Reach Hesper's outer signal marker in Ashlands Hesper planted old watch-cairns across Ashlands to track dusk tremors before the prologue began.",
+    "region": "Ashlands"
+  },
+  {
+    "key": "arc_ash:2",
+    "file": "arc_ash-2",
+    "title": "Unbound Scouts of Ashlands",
+    "scene": "Ambush and defeat the Unbound scouting band in Ashlands Hesper intercepted coded Choir dispatches moving across Ashlands's border roads.",
+    "region": "Ashlands"
+  },
+  {
+    "key": "arc_ash:4",
+    "file": "arc_ash-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Ashlands"
+  },
+  {
+    "key": "arc_ash:7",
+    "file": "arc_ash-7",
+    "title": "No Hearth in Ashlands",
+    "scene": "Reach the Watchers' cairn in Ashlands, a country with no keeper No keeper ever lit a hearth in Ashlands, so nothing there pushes the dusk back. Hesper's Watchers keep a cairn there instead.",
+    "region": "Ashlands"
+  },
+  {
+    "key": "arc_ash:8",
+    "file": "arc_ash-8",
+    "title": "Depths of Calamity of Cinderfall",
+    "scene": "Reach Floor 3+ (or clear) inside Calamity of Cinderfall Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Calamity of Cinderfall.",
+    "region": "Ashlands"
+  },
+  {
+    "key": "arc_ash:11",
+    "file": "arc_ash-11",
+    "title": "Unbound War-Council Camp in Ashlands",
+    "scene": "Break the Unbound camp in Ashlands: defeat its five marauders Ashlands has no fortress left for the Unbound to hold, so they camp in the open and move by night.",
+    "region": "Ashlands"
+  },
+  {
+    "key": "arc_ash:12",
+    "file": "arc_ash-12",
+    "title": "Chronicle of Cerberus",
+    "scene": "Claim the Cerberus Seal of the Twelve (or defeat 12 creatures across Ashlands) Completes Hesper's Grand Chronicle for Ashlands, binding its skies and roads back to the Watchfire.",
+    "region": "Ashlands"
+  },
+  {
+    "key": "arc_volcano:1",
+    "file": "arc_volcano-1",
+    "title": "First Signal in Volcano",
+    "scene": "Reach Hesper's outer signal marker in Volcano Hesper planted old watch-cairns across Volcano to track dusk tremors before the prologue began.",
+    "region": "Volcano"
+  },
+  {
+    "key": "arc_volcano:2",
+    "file": "arc_volcano-2",
+    "title": "Unbound Scouts of Volcano",
+    "scene": "Ambush and defeat the Unbound scouting band in Volcano Hesper intercepted coded Choir dispatches moving across Volcano's border roads.",
+    "region": "Volcano"
+  },
+  {
+    "key": "arc_volcano:4",
+    "file": "arc_volcano-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Volcano"
+  },
+  {
+    "key": "arc_volcano:7",
+    "file": "arc_volcano-7",
+    "title": "The Hearth of Cindercoil",
+    "scene": "Restore Cindercoil's hearth at Cinder Kiln Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Volcano"
+  },
+  {
+    "key": "arc_volcano:8",
+    "file": "arc_volcano-8",
+    "title": "Depths of Calamity of the Molten Throne",
+    "scene": "Reach Floor 3+ (or clear) inside Calamity of the Molten Throne Hesper believes fragments of the pre-Seal Titan blueprints lie buried inside Calamity of the Molten Throne.",
+    "region": "Volcano"
+  },
+  {
+    "key": "arc_volcano:11",
+    "file": "arc_volcano-11",
+    "title": "The Hearth of Kilncrown",
+    "scene": "Restore Kilncrown's hearth at Basalt Hearth Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Volcano"
+  },
+  {
+    "key": "arc_volcano:12",
+    "file": "arc_volcano-12",
+    "title": "Chronicle of Dragon Lord",
+    "scene": "Claim the Dragon Lord Seal of the Twelve (or defeat 12 creatures across Volcano) Completes Hesper's Grand Chronicle for Volcano, binding its skies and roads back to the Watchfire.",
+    "region": "Volcano"
+  },
+  {
+    "key": "arc_ocean:1",
+    "file": "arc_ocean-1",
+    "title": "First Signal in Open Ocean",
+    "scene": "Reach Hesper's outer signal marker in Open Ocean Hesper planted old watch-cairns across Open Ocean to track dusk tremors before the prologue began.",
+    "region": "Open Ocean"
+  },
+  {
+    "key": "arc_ocean:2",
+    "file": "arc_ocean-2",
+    "title": "Unbound Scouts of Open Ocean",
+    "scene": "Ambush and defeat the Unbound scouting band in Open Ocean Hesper intercepted coded Choir dispatches moving across Open Ocean's border roads.",
+    "region": "Open Ocean"
+  },
+  {
+    "key": "arc_ocean:4",
+    "file": "arc_ocean-4",
+    "title": "Cipher for the Settlements",
+    "scene": "Carry Hesper's warning to any Village Elder or Guildmaster (or report to Hesper) Hesper trusts only the Elders and Guildmasters to circulate Seal tremor charts.",
+    "region": "Open Ocean"
+  },
+  {
+    "key": "arc_ocean:7",
+    "file": "arc_ocean-7",
+    "title": "The Hearth of Brinewheel",
+    "scene": "Restore Brinewheel's hearth at Pearl Basin Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Open Ocean"
+  },
+  {
+    "key": "arc_ocean:8",
+    "file": "arc_ocean-8",
+    "title": "The Hearth of Lampfin",
+    "scene": "Restore Lampfin's hearth at Lantern Trench Hesper taught that Keeper hearths stabilize the region's ley lines against Titan erosion.",
+    "region": "Open Ocean"
+  },
+  {
+    "key": "arc_ocean:12",
+    "file": "arc_ocean-12",
+    "title": "Chronicle of Kraken",
+    "scene": "Claim the Kraken Seal of the Twelve (or defeat 12 creatures across Open Ocean) Completes Hesper's Grand Chronicle for Open Ocean, binding its skies and roads back to the Watchfire.",
+    "region": "Open Ocean"
+  },
+  {
+    "key": "path:aegis",
+    "file": "path-aegis",
+    "title": "Path of the Aegis",
+    "scene": "Aegis Prime was built to stand in front of everyone else. The Guild gives it, a piece at a time, to the one who keeps standing there.",
+    "region": "Emberglade"
+  },
+  {
+    "key": "path:eclipse",
+    "file": "path-eclipse",
+    "title": "Path of the Eclipse",
+    "scene": "Eclipse Reaver was made for nothing but the kill. The Guild gives it to whoever hunts down what the rest of us run from.",
+    "region": "Emberglade"
+  },
+  {
+    "key": "path:tempest",
+    "file": "path-tempest",
+    "title": "Path of the Tempest",
+    "scene": "Nothing in the sky keeps up with Tempest Zero. The Guild gives it to whoever has been everywhere and got there first.",
+    "region": "Emberglade"
+  },
+  {
+    "key": "path:vigil",
+    "file": "path-vigil",
+    "title": "Path of the Last Vigil",
+    "scene": "Oswin Lastlight has kept the caldera stair alone since the other wardens fell. Beat him, and he will rekindle their old plate for you: Ember Vigil, a piece for every step of the vigil.",
+    "region": "Emberglade"
+  },
+  {
+    "key": "arena:colosseum",
+    "file": "sunken-colosseum",
+    "title": "The Sunken Colosseum",
+    "scene": "A vast circular arena pit sunk sixty tiles into the meadow starter lands. Ten planted terraces descend to a floor with a pool and a bronze gong. A two-tier stone colonnade stands above a dark gallery, with a stone cutting exit to the south. Guild fighters descend to meet the challenger.",
+    "region": "Green Meadow"
+  }
+]

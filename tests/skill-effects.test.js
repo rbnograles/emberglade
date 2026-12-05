@@ -80,20 +80,20 @@ describe('skill effect events', () => {
     expect(Math.hypot(c.x - x0, c.z - z0)).toBeGreaterThan(1); // it lands somewhere else
   });
 
-  it('a sky strike onto one body is marked as a strike, with where that body stands', () => {
+  it('Celestial judgment lands its sword where it is aimed, and the sword\'s aura pulses there', () => {
     const g = newGame();
     learn(g, 'sss_star_judgment');
     const e = foe(g, 6, 0);
-    const bursts = listen(g, 'skillburst');
+    const rites = listen(g, 'rite'), bursts = listen(g, 'skillburst');
+    const ax = e.x, az = e.z;
     expect(g.actives.cast('sss_star_judgment', { x: e.x, z: e.z })).toBe(true);
-    run(g, 3);
-    const hits = bursts.filter((d) => d.strike);
-    expect(hits.length).toBeGreaterThan(0);
-    for (const h of hits) {
-      expect(h.look).toBe('sss_judgment');
-      expect(Number.isFinite(h.y)).toBe(true);
-      expect(h.h).toBeGreaterThan(0);
-    }
+    run(g, 4);
+    const land = rites.find((d) => d.phase === 'land');
+    expect(Math.hypot(land.tx - ax, land.tz - az)).toBeLessThan(0.5);
+    expect(Number.isFinite(land.ty)).toBe(true);
+    const pulses = bursts.filter((d) => d.look === 'sss_judgment');
+    expect(pulses.length).toBeGreaterThan(0);
+    for (const h of pulses) expect(Math.hypot(h.x - land.tx, h.z - land.tz)).toBeLessThan(0.01);
   });
 
   it('a blast that drags creatures in is marked as a pull', () => {
@@ -206,7 +206,7 @@ describe('every active skill draws its effect', () => {
         g.actives.cast(id, { x: t.x, z: t.z }); // confirm the plunge from the hover
       }
       run(g, 2.5, fx, 0.05, check);
-      for (let i = 0; i < 30 && g.actives.meteor; i++) run(g, 0.5, fx, 0.05, check); // a cast that holds the caster (Starfall) plays out
+      for (let i = 0; i < 30 && (g.actives.meteor || g.actives.rite); i++) run(g, 0.5, fx, 0.05, check); // a cast that holds the caster (Starfall, the rites) plays out
     }
     expect(refused).toEqual([]);
     expect([...bad.entries()]).toEqual([]);

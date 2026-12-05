@@ -59,16 +59,16 @@ const TREE = {
   ],
   explorer: [
     [P('deep_lungs', 'Deep lungs', 1, { breath: 0.5 }, 'Hold your breath {breath} longer'),
-      A('dash', 'Dash', { kind: 'dash', mana: 10, cd: [5, 4.5, 4], dist: [6, 7, 8] }, 'Dash {dist:n} tiles; nothing can touch you on the way')],
+      A('dash', 'Dash', { kind: 'dash', mana: 10, cd: [5, 4.5, 4], dist: [6, 7, 8], climb: [4, 5, 6] }, 'Dash {dist:n} tiles, carried up any ledge or wall up to {climb:n} tiles high; nothing can touch you on the way')],
     [P('swimmer', 'Strong swimmer', 1, { swim: 0.4 }, 'Swimming tires you {swim} slower'),
       P('fleet_foot', 'Fleet foot', 5, { speed: 0.03 }, '+{speed} movement speed')],
     [P('weatherproof', 'Weatherproof', 1, { weather: 0.35 }, 'Frost and heat wear you down {weather} slower'),
       P('pathfinder', 'Pathfinder', 1, { sprintCost: 0.3 }, 'Sprinting costs {sprintCost} less energy')],
-    [A('wind_walk', 'Wind walk', { kind: 'buff', mana: 30, cd: 30, time: [8, 10, 12], buff: { speed: 0.5, freeSprint: 1 } }, '+50% speed and free sprinting for {time:n} s'),
+    [A('wind_walk', 'Wind walk', { kind: 'buff', mana: 30, cd: 30, time: [6, 8, 10], buff: { speed: 0.6, freeSprint: 1, phase: 1, airWalk: 1 }, look: 'wind' }, 'For {time:n} s: +60% speed and free sprinting, walk on the air at the height you are at, and pass through trees, walls and houses'),
       P('long_stride', 'Long stride', 5, { energy: 0.08 }, '+{energy} max energy')],
     [P('light_landing', 'Light landing', 5, { fall: 0.18 }, 'Falls hurt {fall} less'),
       P('evasion', 'Evasion', 5, { dodge: 0.02 }, '{dodge} chance to dodge a blow')],
-    [A('blink', 'Blink', { kind: 'blink', mana: 45, cd: 15, range: [10, 13, 16] }, 'Step to the cursor, up to {range:n} tiles away'),
+    [A('blink', 'Blink', { kind: 'blink', mana: 45, cd: 15, range: [10, 13, 16] }, 'Step to the cursor, up to {range:n} tiles away, through anything in the way'),
       P('wanderers_luck', 'Wanderer\'s luck', 5, { loot: 0.08 }, '{loot} chance of extra loot from creatures')],
     [P('untouchable', 'Untouchable', 5, { dodge: 0.02 }, '{dodge} chance to dodge a blow'),
       P('windrunner', 'Windrunner', 5, { energyRegen: 0.15 }, 'Energy comes back {energyRegen} faster')],
@@ -79,11 +79,11 @@ const TREE = {
     [P('tough_hide', 'Tough hide', 1, { armor: 1 }, '+{armor:n} armor, always'),
       P('heavy_hand', 'Heavy hand', 5, { melee: 0.05 }, '+{melee} melee damage')],
     [P('keen_edge', 'Keen edge', 1, { damage: 0.15 }, '+{damage} damage'),
-      A('whirlwind', 'Whirlwind', { kind: 'burst', mana: 18, cd: 6, radius: 3, power: [1.8, 2.2, 2.6], knock: 6 }, 'Strike everything within {radius:n} tiles for {power} power')],
+      A('whirlwind', 'Blossom sword spin', { kind: 'burst', mana: 18, cd: 6, radius: [3, 4, 5], power: [1.8, 2.2, 2.6], knock: 6, spin: 0.7, look: 'blossom' }, 'Spin with the blade in a storm of blossom, striking everything within {radius:n} tiles for {power} power')],
     [P('tool_care', 'Tool care', 1, { toolCare: 0.35 }, 'Tools and weapons wear out {toolCare} slower'),
       P('quick_hands', 'Quick hands', 5, { swing: 0.04 }, '+{swing} attack speed')],
     [P('giant_slayer', 'Giant slayer', 1, { keeper: 0.3 }, '+{keeper} damage to keepers'),
-      A('ground_slam', 'Ground slam', { kind: 'burst', mana: 40, cd: 14, radius: 4.5, power: [2.5, 3, 3.5], stun: [2, 2.5, 3], knock: 3 }, 'Everything within {radius:n} tiles takes {power} power and is stunned {stun:n} s')],
+      A('ground_slam', 'Ground slam', { kind: 'slam', mana: 40, cd: 14, radius: [4.5, 5.5, 6.5], power: [2.5, 3, 3.5], stun: [2, 2.5, 3], knock: 3, height: 18, look: 'slam' }, 'Leap three trees high and slam down where you stood: the ground breaks in a cross, and everything within {radius:n} tiles takes {power} power and is stunned {stun:n} s')],
     [P('cleave', 'Cleave', 5, { cleave: 0.1 }, 'Melee blows hit others within 2.5 tiles for {cleave}'),
       P('bloodthirst', 'Bloodthirst', 5, { leech: 0.002 }, 'Every blow or arrow that lands heals {leech} of your max health')],
     [P('executioner', 'Executioner', 5, { execute: 0.1 }, '+{execute} damage to creatures below 30% health'),
@@ -96,17 +96,17 @@ const TREE = {
   hunter: [
     [P('steady_aim', 'Steady aim', 5, { ranged: 0.06 }, '+{ranged} arrow damage'),
       P('fletcher', 'Fletcher', 5, { arrowSave: 0.08 }, '{arrowSave} chance an arrow is not used up')],
-    [A('volley', 'Volley', { kind: 'volley', mana: 18, cd: 8, arrows: [5, 7, 9], bow: true }, 'Loose {arrows:n} arrows in a fan at full draw, for the price of one. Needs a bow'),
+    [A('volley', 'Volley', { kind: 'volley', mana: 18, cd: 8, arrows: [5, 7, 9], bow: true, look: 'volley' }, 'Loose {arrows:n} arrows in a fan at full draw, for the price of one. Takes up your bow if it is in the pack'),
       P('quick_draw', 'Quick draw', 5, { draw: 0.08 }, 'Draw {draw} faster')],
     [P('eagle_eye', 'Eagle eye', 5, { crit: 0.02 }, '+{crit} critical chance'),
       P('sharpshooter', 'Sharpshooter', 5, { critDamage: 0.15 }, 'Critical hits deal {critDamage} more')],
     [P('skirmisher', 'Skirmisher', 5, { speed: 0.03, dodge: 0.01 }, '+{speed} speed and {dodge} chance to dodge'),
       P('deadeye', 'Deadeye', 5, { ranged: 0.08 }, '+{ranged} arrow damage')],
-    [A('arrow_rain', 'Hail of arrows', { kind: 'zone', mana: 55, cd: 20, radius: 2, time: 4, every: 0.4, power: [0.6, 0.75, 0.9], ranged: true, look: 'arrows' }, 'Arrows fall on the cursor for {time:n} s, {power} power every 0.4 s'),
+    [A('arrow_rain', 'Hail of arrows', { kind: 'zone', mana: 55, cd: 20, radius: [3, 4, 5], time: 4, every: 0.4, power: [0.6, 0.75, 0.9], ranged: true, look: 'arrows' }, 'Arrows fall on the cursor, {radius:n} tiles across, for {time:n} s, {power} power every 0.4 s'),
       P('predator', 'Predator', 5, { execute: 0.1 }, '+{execute} damage to creatures below 30% health')],
     [P('fleet_quiver', 'Fleet quiver', 5, { draw: 0.1 }, 'Draw {draw} faster'),
       P('patience', 'Hunter\'s patience', 5, { crit: 0.02 }, '+{crit} critical chance')],
-    [A('piercing_shot', 'Piercing shot', { kind: 'bolt', mana: 95, cd: 14, power: [24, 30, 36], speed: 34, range: 30, pierce: true, ranged: true, look: 'arrow' }, 'A shot that goes through everything in a line, {range:n} tiles, for {power} power'),
+    [A('piercing_shot', 'Piercing shot', { kind: 'arrow_shot', mana: 95, cd: 14, power: [24, 30, 36], speed: 34, range: 30, ranged: true, bow: true, charged: true, chargePower: 1, look: 'arrow' }, 'Hold to draw, and loose one of your arrows through everything in a line, {range:n} tiles, for {power} power (twice that at full draw); it carries the arrow\'s fire, frost or venom'),
       P('marksman', 'Marksman', 5, { ranged: 0.1 }, '+{ranged} arrow damage')],
     [P('endless_quiver', 'Endless quiver', 1, { endlessArrows: 1 }, 'Arrows are never used up'),
       P('kill_shot', 'Kill shot', 1, { crit: 0.05, critDamage: 0.5 }, '+{crit} critical chance, and critical hits deal {critDamage} more')],
@@ -114,7 +114,7 @@ const TREE = {
   guardian: [
     [P('stout', 'Stout', 5, { health: 0.05 }, '+{health} max health'),
       P('plated', 'Plated', 3, { armor: 1 }, '+{armor:n} armor')],
-    [A('iron_skin', 'Iron skin', { kind: 'buff', mana: 20, cd: 20, time: 6, buff: { guard: [0.4, 0.5, 0.6] } }, 'Take {guard} less damage for {time:n} s'),
+    [A('iron_skin', 'Iron skin', { kind: 'buff', mana: 20, cd: 20, time: 6, buff: { guard: [0.4, 0.5, 0.6] }, look: 'iron' }, 'Take {guard} less damage for {time:n} s; an outline of iron closes round your glow'),
       P('steadfast', 'Steadfast', 5, { guard: 0.02 }, 'Take {guard} less damage')],
     [P('thorns', 'Thorns', 5, { thorns: 0.1 }, '{thorns} of each blow you take is dealt back'),
       P('recovery', 'Recovery', 5, { regen: 0.2 }, 'Natural healing {regen} faster')],
@@ -130,11 +130,11 @@ const TREE = {
       P('immortal_bastion', 'Immortal bastion', 1, { guard: 0.1, health: 0.2 }, 'Take {guard} less damage and +{health} max health')],
   ],
   arcanist: [
-    [A('fireball', 'Fireball', { kind: 'bolt', mana: 12, cd: 3, power: [2, 2.4, 2.8], speed: 18, range: 24, radius: 2.5, burn: 3, look: 'fire' }, 'A fireball that bursts {radius:n} tiles across for {power} power and sets alight'),
+    [A('fireball', 'Fireball', { kind: 'bolt', mana: 12, cd: 3, power: [2, 2.4, 2.8], speed: 18, range: 24, radius: 2.5, burn: 3, charged: true, chargeMana: 2, chargeSize: 1.2, chargePower: 1.5, look: 'fire' }, 'A fireball that bursts {radius:n} tiles across for {power} power and sets alight what it strikes, trees and houses too. Hold to charge it in a circle of fire: bigger and stronger, for up to three times the mana'),
       P('deep_well', 'Deep well', 5, { mana: 0.08 }, '+{mana} max mana')],
     [P('attunement', 'Attunement', 5, { manaRegen: 0.1 }, 'Mana comes back {manaRegen} faster'),
       P('spellcraft', 'Spellcraft', 5, { skill: 0.06 }, '+{skill} skill power')],
-    [A('frost_nova', 'Frost nova', { kind: 'burst', mana: 28, cd: 12, radius: 5, power: [1.2, 1.5, 1.8], slow: [4, 5, 6], look: 'frost' }, 'Everything within {radius:n} tiles takes {power} power and is slowed for {slow:n} s'),
+    [A('frost_nova', 'Frost nova', { kind: 'nova', mana: 28, cd: 12, radius: [5, 6.5, 8], power: [1.2, 1.5, 1.8], slow: [4, 5, 6], knock: 2, circle: 0.6, look: 'frost' }, 'A circle of frost opens under you, then ice shards burst up ring by ring out to {radius:n} tiles: {power} power, and slowed for {slow:n} s'),
       P('focus', 'Focus', 5, { cooldown: 0.03 }, 'Cooldowns {cooldown} shorter')],
     [P('efficiency', 'Efficiency', 5, { manaCost: 0.05 }, 'Skills cost {manaCost} less mana'),
       P('elemental_mastery', 'Elemental mastery', 5, { skill: 0.08 }, '+{skill} skill power')],
@@ -203,20 +203,23 @@ export const EX_ARTS = [
   P('ex_unbroken', 'Unbroken', 1, { unbroken: 1 }, 'Once a minute, a blow that would make you faint leaves you at full health instead'),
   P('ex_boundless', 'Boundless', 1, { freeSprint: 1, needs: 0.5, manaRegen: 2, breath: 2 }, 'Sprinting costs nothing, hunger and thirst come {needs} slower, mana returns {manaRegen} faster and your breath lasts {breath} longer'),
   P('ex_fortune', 'Fortune', 1, { xp: 1, loot: 1, gather: 1 }, '+{xp} experience, a second share of loot from every creature, and one more of anything you gather'),
-  X(A('ex_decree', 'Decree of ending', { kind: 'burst', mana: 200, cd: 45, radius: 24, power: 60, stun: 3, knock: 6, look: 'decree' }, 'Every creature within {radius:n} tiles is struck for {power} of your skill power and held for {stun:n} s')),
-  X(A('ex_stillworld', 'The world stands still', { kind: 'burst', mana: 220, cd: 60, radius: 48, power: 0, stun: 10, knock: 0, look: 'still' }, 'Every creature within {radius:n} tiles is frozen for {stun:n} s, a great one for half of that')),
-  X(A('ex_form', 'Sovereign form', { kind: 'buff', mana: 180, cd: 90, time: 15, buff: { immune: 1, damage: 1, speed: 0.6, grow: 1 } }, 'For {time:n} s no blow can hurt you, you deal +{damage} damage and you move {speed} faster')),
+  // the Decree and the cleave, nova and judgment below play out in beats of their own (Actives rites)
+  X(A('ex_decree', 'Decree of ending', { kind: 'decree', mana: 200, cd: 90, radius: 24, power: 60, stun: 3, knock: 6, look: 'decree' }, 'Rise in a violet circle crackling with Will, then strike every creature within {radius:n} tiles with chained lightning for {power} of your skill power, holding them for {stun:n} s')),
+  // frozen until slain: everything short of a Legendary III (STILL_HOLDS), the rest for {stun:n} s, a great one half that
+  X(A('ex_stillworld', 'The world stands still', { kind: 'stillworld', mana: 220, cd: 60, radius: 48, power: 0, stun: 10, knock: 0, look: 'still' }, 'Every creature within {radius:n} tiles below Legendary III stays frozen until it is slain; the mightiest are held for {stun:n} s, a great one for half of that')),
+  X(A('ex_form', 'Sovereign form', { kind: 'buff', mana: 180, cd: 165, time: 40, buff: { immune: 1, damage: 1, speed: 0.6, grow: 1, hover: 1 }, look: 'ex_form' }, 'Take wing in a violet aura for {time:n} s, floating over the ground: no blow can hurt you, you deal +{damage} damage and you move {speed} faster')),
 ].map((n) => Object.freeze({ ...n, branch: 'ex', tier: 0, cost: 0, granted: true, grantedRank: 'EX' }));
 
 export const RANK_BRANCH = { name: 'Rank arts', colour: '#ff7a3a', text: 'Granted by the Adventurers\' Guild at ranks S, SS, and SSS, never learned' };
 export const RANK_ARTS = [
   { ...P('s_vanguard', 'Vanguard\'s crest', 1, { manaRegen: 0.35, speed: 0.1 }, '+{speed} movement speed, and mana returns {manaRegen} faster'), grantedRank: 'S' },
-  { ...X(A('s_heaven_slash', 'Heaven cleave', { kind: 'strike', mana: 110, cd: 16, range: 6, power: 16, great: 2, look: 's_slash' }, 'Cleave the creature in front for {power} skill power, doubled against great creatures')), grantedRank: 'S' },
+  { ...X(A('s_heaven_slash', 'Heaven cleave', { kind: 'heaven_cleave', mana: 110, cd: 30, length: 70, width: 7, depth: 120, power: 30, stun: 2, knock: 10, great: 2.5, oncePerFight: true, look: 's_slash' }, 'Raise a sword grown huge in a golden aura and cleave {length:n} tiles ahead for {power} skill power ({great:n}x against great creatures), splitting even mountains for two months. Once per fight')), grantedRank: 'S' },
   { ...X(A('s_hero_descent', 'Hero Descent', { kind: 'hero_descent', mana: 105, cd: 24, range: 120, radius: 12, power: 28, stun: 3.0, knock: 10, great: 2.0, look: 'hero_descent' }, 'Two-part skyfall: leap skyward shattering takeoff ground and pause above to adjust your target, then crash down carving a crater with a {radius:n}-tile aura shockwave for {power} skill power (doubled vs great creatures) and {stun:n} s stun')), grantedRank: 'S' },
   { ...P('ss_immortal_spirit', 'Titan\'s spirit', 1, { skill: 0.35, mana: 0.35, guard: 0.1 }, '+{skill} skill power, +{mana} max mana, and take {guard} less damage'), grantedRank: 'SS' },
-  { ...X(A('ss_cataclysm', 'Cataclysmic nova', { kind: 'burst', mana: 150, cd: 28, radius: 14, power: 18, stun: 2.5, knock: 8, look: 'ss_nova' }, 'Erupt in a {radius:n}-tile shockwave for {power} skill power, knocking foes back and stunning for {stun:n} s')), grantedRank: 'SS' },
+  // the circle grows with the caster's level: `grow` tiles a level past `growFrom`, up to `maxRadius`
+  { ...X(A('ss_cataclysm', 'Cataclysmic nova', { kind: 'nova', mana: 150, cd: 28, radius: 14, grow: 0.02, growFrom: 300, maxRadius: 24, power: 18, burn: 4, stun: 1.5, knock: 8, look: 'ss_nova' }, 'Draw a casting circle, then the ground erupts in pillars of lava from your feet out to {radius:n} tiles (wider as your level grows): {power} skill power, burning foes for {burn:n} s')), grantedRank: 'SS' },
   { ...P('sss_apex', 'Apex mastery', 1, { crit: 0.1, cooldown: 0.15, manaCost: 0.15, repelRare: 1 }, '+{crit} critical chance, {cooldown} shorter cooldowns, skills cost {manaCost} less mana, and passively repels Rare & Common monsters'), grantedRank: 'SSS' },
-  { ...X(A('sss_star_judgment', 'Celestial judgment', { kind: 'zone', mana: 190, cd: 40, radius: 9, time: 4, every: 0.4, power: 12, single: true, stun: 0.8, look: 'sss_judgment' }, 'Call celestial strikes across {radius:n} tiles for {time:n} s, hitting foes every 0.4 s for {power} power and {stun:n} s stun')), grantedRank: 'SSS' },
+  { ...X(A('sss_star_judgment', 'Celestial judgment', { kind: 'judgment', mana: 190, cd: 40, range: 40, radius: 10, impact: 45, time: 5, every: 0.6, power: 8, stun: 2, great: 1.5, look: 'sss_judgment' }, 'Open the heavens over a point and drive a colossal sword into it: {impact} skill power across {radius:n} tiles and {stun:n} s stun, then its aura burns for {time:n} s, {power} power every 0.6 s')), grantedRank: 'SSS' },
 ].map((n) => Object.freeze({ ...n, branch: 'rank_arts', tier: 0, cost: 0, granted: true }));
 
 /**
@@ -227,10 +230,10 @@ export const INVOCATIONS_BRANCH = { name: 'Invocations', colour: '#ff4d6d', text
 // Armament Will's guard tops out at the 60% that MOD_LIMITS allows (85% with Limitless).
 export const INVOCATIONS = [
   { ...A('observation_haki', 'Observation Will', { kind: 'buff', mana: 25, cd: 35, time: [8, 9, 10, 11, 12, 14], buff: { dodge: [0.12, 0.16, 0.2, 0.24, 0.28, 0.32], crit: [0.08, 0.11, 0.14, 0.17, 0.21, 0.25], critDamage: [0.15, 0.2, 0.25, 0.3, 0.4, 0.5], speed: 0.15 }, look: 'haki_obs' }, 'Awaken battle foresight for {time:n} s: +{dodge} dodge, +{crit} crit chance, +{critDamage} crit damage, and +{speed} speed'), ranks: 6, level: 100, cost: 1, questStep: 'invocations_1', questPath: 'Master Kaien — Path of the Kindled Will (Step 1)' },
-  { ...A('armament_haki', 'Armament Will', { kind: 'buff', mana: 45, cd: 40, time: [8, 9, 10, 11, 12, 14], buff: { damage: [0.25, 0.35, 0.45, 0.55, 0.7, 0.85], guard: [0.15, 0.2, 0.25, 0.3, 0.35, 0.4], knock: 0.4 } }, 'Harden body and weapon for {time:n} s: +{damage} damage, {guard} less harm taken, and {knock} knockback resistance'), ranks: 6, level: 160, cost: 1, questStep: 'invocations_2', questPath: 'Master Kaien — Path of the Kindled Will (Step 2)' },
+  { ...A('armament_haki', 'Armament Will', { kind: 'buff', mana: 45, cd: 40, time: [8, 9, 10, 12, 13, 15], buff: { damage: [0.25, 0.35, 0.45, 0.55, 0.7, 0.85], guard: [0.15, 0.2, 0.25, 0.3, 0.35, 0.4], knock: 0.4 }, look: 'armament' }, 'Harden body and weapon in black and crimson for {time:n} s: +{damage} damage, {guard} less harm taken, and {knock} knockback resistance. Every blow strikes with black lightning that shakes what stands round the one struck, and each blow that lands draws the hardening out longer, up to 15 s'), ranks: 6, level: 160, cost: 1, questStep: 'invocations_2', questPath: 'Master Kaien — Path of the Kindled Will (Step 2)' },
   // haki: every pulse weighs each one in the aura by its level against the caster's will (actives.js AWE)
-  { ...A('conquerors_haki', 'Conqueror\'s Will', { kind: 'zone', mana: 45, cd: [24, 23, 22, 21, 19, 18, 17, 16, 15, 14], radius: HAKI_STAGES.map((stage) => stage.radius), time: 8, every: 1, self: true, power: HAKI_STAGES.map((stage) => stage.power), fear: HAKI_STAGES.map((stage) => stage.fear), haki: true, look: 'haki' }, 'Quest-trained willpower expands from a white air-pressure ripple to an abyssal sovereign storm: {radius:n} tiles, {power} power per pulse, and {fear:n} s fear. Stronger foes resist or become enraged'), mods: { repelRare: 1 }, ranks: HAKI_STAGES.length, level: 100, cost: 1, questStep: 'invocations_1', questPath: 'Master Kaien — 10 Stages of Will Mastery' },
-  { ...A('flash_step', 'Flash Step', { kind: 'flash_step', mana: 65, cd: [11, 9.5, 8], range: [16, 22, 28], radius: 4.0, power: [6, 8, 10], stun: 0.8, great: 1.4, look: 'flash_step' }, 'Teleport in a blinding Ember Step burst up to {range:n} tiles to the cursor, slicing every foe within {radius:n} tiles for {power} power and {stun:n} s stun'), level: 400, cost: 2, questStep: 'invocations_4', questPath: 'Master Kaien — Path of the Kindled Will (Step 4)' },
+  { ...A('conquerors_haki', 'Conqueror\'s Will', { kind: 'zone', mana: 45, cd: [24, 23, 22, 21, 19, 18, 17, 16, 15, 14], radius: HAKI_STAGES.map((stage) => stage.radius), time: HAKI_STAGES.map((_, i) => Math.round(8 + (12 * i) / (HAKI_STAGES.length - 1))), every: 1, self: true, power: HAKI_STAGES.map((stage) => stage.power), fear: HAKI_STAGES.map((stage) => stage.fear), haki: true, look: 'haki' }, 'Quest-trained willpower expands from a white air-pressure ripple to an abyssal sovereign storm: {radius:n} tiles for {time:n} s, {power} power per pulse, and {fear:n} s fear, black lightning raining down at the edge of its reach. Stronger foes resist or become enraged'), mods: { repelRare: 1 }, ranks: HAKI_STAGES.length, level: 100, cost: 1, questStep: 'invocations_1', questPath: 'Master Kaien — 10 Stages of Will Mastery' },
+  { ...A('flash_step', 'Flash Step', { kind: 'flash_step', mana: 65, cd: [11, 9.5, 8], range: [16, 22, 28], radius: 4.0, power: [6, 8, 10], stun: 0.8, great: 1.4, look: 'flash_step' }, 'Teleport in a blinding Ember Step burst up to {range:n} tiles to the cursor, trailing black lightning of Will, slicing every foe within {radius:n} tiles for {power} power and {stun:n} s stun'), level: 400, cost: 2, questStep: 'invocations_4', questPath: 'Master Kaien — Path of the Kindled Will (Step 4)' },
   // Sword arts (kind 'blade_art', see Actives.cast_blade_art): on the ground the caster takes a stance,
   // dashes `dash` tiles and unleashes the cut `length` tiles on; in the air they hang still for
   // `charge` seconds, untouchable, then loose it at the cursor for `air`x power with a burst there.
@@ -243,16 +246,16 @@ export const INVOCATIONS = [
  */
 export const ELEMENTAL_BRANCH = { name: 'Elemental & Space', colour: '#58c4f6', text: 'Grand elemental & space arts: storms, quakes, fire, blizzards, meteors, black holes, and spatial warps' };
 export const ELEMENTALS = [
-  { ...A('thunder_call', 'Thunder Call', { kind: 'zone', mana: 22, cd: [22, 19, 16], radius: 6, time: [3.5, 4.5, 5.5], every: 0.45, power: [0.6, 0.75, 0.9], single: true, stun: 0.6, look: 'thunder' }, 'Call a storm over the cursor for {time:n} s: sky lightning strikes every 0.45 s for {power} power and {stun:n} s stun'), level: 25, cost: 2 },
+  { ...A('thunder_call', 'Thunder Call', { kind: 'zone', mana: 22, cd: [22, 19, 16], radius: 6, reach: [36, 42, 48], time: [3.5, 4.5, 5.5], every: 0.45, power: [0.6, 0.75, 0.9], single: true, stun: 0.6, look: 'thunder' }, 'Call a storm anywhere up to {reach:n} tiles away for {time:n} s: sky lightning strikes every 0.45 s for {power} power and {stun:n} s stun'), level: 25, cost: 2 },
   { ...A('earthsplitter', 'Earthsplitter', { kind: 'line', mana: 25, cd: [12, 10.5, 9], length: [12, 14, 16], width: 2.4, power: [3.2, 4, 4.8], stun: [1, 1.2, 1.5], great: 1.5, look: 'quake' }, 'Split the ground in a line {length:n} tiles toward the cursor: everything on it takes {power} power and is stunned {stun:n} s'), level: 30, cost: 2 },
   { ...A('meteor_call', 'Meteor Call', { kind: 'zone', mana: 26, cd: [32, 28, 24], radius: 9, time: [2.0, 2.5, 3.0], every: 0.5, subRadius: 2.4, power: [6, 8, 10], burn: 4, self: true, look: 'meteor_call' }, 'For {time:n} s small meteors streak down on creatures within {radius:n} tiles of you, each blasting {subRadius:n} tiles for {power} power and setting alight'), level: 40, cost: 3 },
-  { ...A('dragon_breath', 'Dragon\'s Breath', { kind: 'cone', mana: 32, cd: [14, 12, 10], range: [8, 9, 10], arc: 70, power: [3.5, 4.4, 5.2], burn: 4, look: 'fire' }, 'Breathe fire in a {arc:n}° cone {range:n} tiles toward the cursor: {power} power, and all it catches burns'), level: 50, cost: 2 },
+  { ...A('dragon_breath', 'Dragon\'s Breath', { kind: 'cone', mana: 32, cd: [14, 12, 10], range: [10, 12, 14], arc: 70, power: [3.5, 4.4, 5.2], burn: 4, embers: 3, look: 'fire' }, 'Breathe fire in a {arc:n}° cone {range:n} tiles toward the cursor, or down on the ground from the air: {power} power, all it catches burns, and the ground it sweeps burns on for {embers:n} s'), level: 50, cost: 2 },
   { ...A('spatial_warp', 'Spatial Warp', { kind: 'warp', mana: 30, cd: [14, 12, 10], range: [22, 28, 36], radius: 4.0, power: [3.5, 4.5, 5.5], pull: true, look: 'space' }, 'Teleport across space up to {range:n} tiles to the cursor, pulling nearby foes inward on arrival for {power} power'), level: 50, cost: 2 },
-  { ...A('gravity_crush', 'Gravity Crush', { kind: 'zone', mana: 42, cd: [24, 21, 18], radius: 6, delay: 0.35, power: [4.5, 5.8, 7.2], pull: true, slow: 4, look: 'crush' }, 'Pull foes within {radius:n} tiles of the cursor inward, dealing {power} power and slowing them for {slow:n} s'), level: 60, cost: 3 },
-  { ...A('blizzard', 'Blizzard', { kind: 'zone', mana: 45, cd: [26, 23, 20], radius: [6, 7, 8], time: 5, every: 0.5, power: [1.2, 1.5, 1.8], slow: 2, look: 'blizzard' }, 'A blizzard howls over the cursor for {time:n} s, {radius:n} tiles out: {power} power every half second, and all in it are slowed'), level: 70, cost: 3 },
+  { ...A('gravity_crush', 'Gravity Crush', { kind: 'zone', mana: 42, cd: [24, 21, 18], radius: 6, delay: 0.6, power: [4.5, 5.8, 7.2], pull: true, slow: 4, crack: true, look: 'crush' }, 'Draw a circle of gravity under you, then crush the ground {radius:n} tiles round the cursor: foes are pulled in for {power} power and slowed {slow:n} s, and the ground breaks in a cross'), level: 60, cost: 3 },
+  { ...A('blizzard', 'Blizzard', { kind: 'zone', mana: 45, cd: [26, 23, 20], radius: [6, 7, 8], time: 5, every: 0.5, power: [1.2, 1.5, 1.8], slow: [3, 3.5, 4], look: 'blizzard' }, 'A blizzard howls over the cursor for {time:n} s, {radius:n} tiles out: gusts drive the snow, spikes of ice burst from the ground, {power} power every half second, and every foe in it is slowed {slow:n} s'), level: 70, cost: 3 },
   { ...A('black_hole', 'Black Hole', { kind: 'zone', mana: 36, cd: [36, 32, 28], radius: [5, 6, 7], time: [3.2, 3.8, 4.5], every: 0.45, power: [3.8, 4.8, 6.0], pull: true, devour: true, great: 1.6, look: 'blackhole' }, 'Summon a Black Hole {radius:n} tiles wide at the cursor for {time:n} s: pulls foes inward, devours the surroundings, and deals {power} power every 0.45 s'), level: 80, cost: 3 },
   { ...A('meteor_fall', 'Meteor Fall', { kind: 'meteor', mana: 42, cd: [45, 40, 35], radius: [6, 7, 8], cast: [2, 1.7, 1.4], fall: 2.8, power: [22, 28, 34], burn: 5, stun: 1.5, great: 2, look: 'meteor_fall' }, 'Channel for {cast:n} s, then one colossal meteor falls on the cursor: {power} power within {radius:n} tiles, doubled against great creatures, sets the ground alight and shatters it for 10 minutes'), level: 100, cost: 4 },
-  { ...A('cosmic_rift', 'Cosmic Rift', { kind: 'bolt', mana: 44, cd: [18, 15, 12], speed: 38, range: 36, radius: 4.5, power: [7, 9, 11], pull: true, stun: 1.0, great: 1.5, look: 'space' }, 'Hurl a collapsing star-rift orb up to {range:n} tiles that implodes across {radius:n} tiles, pulling foes in for {power} power and {stun:n} s stun'), level: 110, cost: 3 },
+  { ...A('cosmic_rift', 'Cosmic Rift', { kind: 'rift', mana: 60, cd: [18, 15, 12], cast: [2, 1.6, 1.2], range: 30, radius: [4.5, 5.5, 6.5], time: [3, 3.5, 4], every: 0.5, power: [7, 9, 11], stun: 1.0, great: 1.5, look: 'space' }, 'Channel in a growing circle for {cast:n} s, then cast your hand down: a crack opens in space up to {range:n} tiles away and drags everything within {radius:n} tiles into it for {time:n} s, then closes for {power} power and {stun:n} s stun'), level: 110, cost: 3 },
 ].map((n) => Object.freeze({ ...n, branch: 'elementals', tier: 0 }));
 
 export const QUEST_BRANCH = { name: 'Relic arts', colour: '#5fd4c2', text: 'Overpowered mastery skills unlocked by completing Progression Questlines (Chronicle → Paths)' };

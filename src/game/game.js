@@ -3,7 +3,7 @@ import { Encounters } from './encounters.js';
 import { ENHANCEMENTS, LOOT, fits, enhancementEffects } from './enhance.js';
 import { isQuestUnlocked, unlockRuleOf } from './unlocks.js';
 import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH, LEVELLED_KILL_SHARE, GREAT_KILL_XP } from './progress.js';
-import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS } from './actives.js';
+import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS, SOVEREIGN_HOVER } from './actives.js';
 // Passive Fear Aura: lower-level monsters stop spawning near a levelled player and flee; proud Uniques may defy it (fear.js)
 import { FearAura, FEAR_FLEE, wildSpawnLevel, scaleEnemyToLevel } from './fear.js';
 import { Guild, RANKS as GUILD_RANKS, rankIndex as guildRankIndex } from './guild.js';
@@ -25,6 +25,7 @@ import { normalizeCharacter } from './looks.js';
 import { outfitOf, unlockedOutfits, outfitBonus, outfitEffects, OUTFIT_TIER_RULES } from './outfits.js';
 import { RANK_SET, TIER_SET, unlockedRankArmor, rollTierArmorDrop } from './armour.js';
 import { isQuestWeaponUnlocked, rollCreatureWeaponDrop, rollNpcWeaponDrop } from './weapons.js';
+import { katanaStrike } from './katanas.js';
 import { SETS, setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers, ROLES } from './villagers.js';
@@ -47,6 +48,7 @@ import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
 import { FALL_MIN } from '../world/landforms.js';
 import { vineAt } from '../world/vines.js';
 import { OBJECTS, keepsLeftovers } from '../world/objects.js';
+import { NODE } from './skilltree.js';
 import { isTreasure, chestLoot, chestName } from '../world/chests.js';
 import { ITEMS, stackSize, ARMOR_SLOTS, MAX_DEFENSE, BASE_STORAGE, FLASK_DRINKS, armourBlock } from './items.js';
 import { rangedOf, magicOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity, velocityAlong, fly, inBody, ARROW_LIFE, MAX_STUCK, STUCK_SECONDS, PICKUP_REACH } from './archery.js';
@@ -94,6 +96,9 @@ const BUILD_TOP = 64; // no block of ground can be laid with its top higher than
 export const CAN_CAPACITY = 10;
 export const FLOOD_SPREAD = 512; // the most dry tiles water let in by digging runs on into
 export const POUR_SPREAD = 48; // the most tiles one bucket of water fills; a bigger hole lets it soak away
+export const FLOW_STEP = 0.3; // seconds for running water to reach one tile further
+export const RISE_STEP = 0.15; // seconds between each rise of the water filling a tile
+const RISE = 0.25; // how far that water rises each time
 export const HOTBAR = 9;
 const ENDLESS_ROWS = 6; // storage rows a bag with no end shows at the least, on top of the first one
 export const CHEST_SLOTS = 18;
@@ -409,6 +414,7 @@ export class Game {
     this.shells = []; // a tank's shells in flight
     this.fall = null; // { id, vy, from }: the ridden vehicle, falling from height `from`
     this.cannonReload = 0; // seconds until the tank's gun can fire again
+    this.flows = []; // water running into dry ground, tile by tile (tickFlows)
     this.hearts = new Map(Object.entries(save?.hearts ?? {})); // the caves' keepers brought down: "x,z" of the heart -> 'down'
     this.heartTimer = 0;
     this.defences = new Map(); // "x,z" of a tower -> its weapon (see refreshDefences)
@@ -459,6 +465,7 @@ export class Game {
     this.soaring = false; // flying on the wings of a full rank set of S or above or Unique+ flight clothing; not saved
     this.soarLaunch = null; // short takeoff animation: { from, to, elapsed }
     this.soarDropping = false; // true after double-tapping Space mid-flight to plummet and slam the ground
+    this.soarDiveAsked = false; // the touch Sky Dive button: the same drop-slam as a double tap of Space
     this.soarDropImmunity = 0; // brief post-drop grace window (seconds) keeping the diver unharmed
     this.soarDropStruck = null; // Set of targets struck mid-air during the current drop-from-flight dive
     this.gracefulDescending = false; // true while holding Graceful Descent (Alt/ArrowDown) to float softly down
@@ -918,7 +925,7 @@ export class Game {
   serialize() {
     return {
       version: SAVE_VERSION,
-      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: Object.fromEntries(this.gen.ground),
+      seed: this.seed, worldType: this.gen.kind, mode: this.story.mode, story: this.story.toJSON(), camp: this.gen.camp ? { x: this.gen.camp.x, z: this.gen.camp.z } : undefined, beginningCity: this.gen.beginningCity ? { x: this.gen.beginningCity.x, z: this.gen.beginningCity.z } : undefined, exileCity: this.gen.exileCity ? { x: this.gen.exileCity.x, z: this.gen.exileCity.z } : undefined, difficulty: this.difficulty, rules: this.rules, character: this.character, gen: GEN_VERSION, rivers: 1, landmarks: this.gen.noLandmarks ? undefined : 1, caves: this.gen.noChambers ? undefined : 1, hearts: Object.fromEntries(this.hearts), restored: [...this.gen.restored], roads: 1, cliffCastles: true, world: this.world.toJSON(), floors: Object.fromEntries(this.world.floors), roofs: Object.fromEntries(this.world.roofs), upper: this.world.upperJSON(), torches: this.world.torchesJSON(), ground: this.groundToSave(),
       livestock: this.wildlife.list.filter(a => a.tame), markers: this.markers, progress: this.progress.toJSON(), actives: this.actives.toJSON(), guild: this.guild.toJSON(), dungeons: this.dungeons.toJSON(), titles: this.titles.toJSON(),
       armor: this.armor.slots, outfit: this.outfit, wardrobe: [...this.wardrobe], unlockedRankArmor: [...this.unlockedRankArmor], vehicles: this.vehicles.filter((v) => !v.dev), inv: this.inv.slots, coins: this.inv.coins, craft: this.craftGrid.slots, goals: this.goals.toJSON(), quests: this.quests.toJSON(), encounters: this.encounters.toJSON(),
       territories: this.territories.toJSON(), twelve: this.twelve.toJSON(), questlines: this.questlines.toJSON(), trials: this.trials.toJSON(),
@@ -2040,6 +2047,8 @@ export class Game {
     if (rockAt.water && this.inWater && rockAt.h - here.h >= FALL_MIN) return rockAt.h - here.h <= FALL_CLIMB && !this.blocked(x, z); // (not from a bridge above the water)
     // deep water is open at any depth; the bed pushes a diver up where it rises
     if (this.deepAt(x, z)) return !this.blocked(x, z);
+    // Wind walk: the body passes through trees, walls and houses (rock still stops it), and walks on air
+    if (this.actives?.buffMod?.('phase') > 0) return this.gen.tile(Math.floor(x), Math.floor(z)).h <= this.player.y + (this.inWater ? BANK_LIP : STEP_LIP);
     // from the water you can haul yourself out onto a low bank
     if (this.blocked(x, z)) return false;
     // the side or the high end of a staircase is a solid block; only its slope lets you on
@@ -2169,6 +2178,8 @@ export class Game {
     const p = this.player;
     const v = this.vehicle;
     const pressed = jump && !this.jumpHeld; // jump has just gone down, not been held from before
+    const diveAsked = this.soarDiveAsked && this.soaring && !this.soarDropping;
+    this.soarDiveAsked = false;
     this.jumpHeld = jump;
     if (this.spaceTapTimer > 0) this.spaceTapTimer = Math.max(0, this.spaceTapTimer - dt);
     if (this.sonicBoost.cooldown > 0) this.sonicBoost.cooldown = Math.max(0, this.sonicBoost.cooldown - dt);
@@ -2219,6 +2230,15 @@ export class Game {
     }
     if (this.actives?.blade?.air) return; // hanging in the sky, charging a sword art (Actives.tickBladeArt)
     if (this.actives?.meteor?.star) return; // risen into the sky, calling Starfall (Actives.tickMeteor)
+    if (this.actives?.rite?.hold) return; // lifted into the air by a rite (the Decree: Actives.tickRite)
+    // Sovereign form: the body floats a little over the ground the whole time; it glides, never walks
+    if (!this.soaring && !this.swimming && this.actives?.buffMod?.('hover') > 0) {
+      const under = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
+      const floor = Math.max(this.standY(p.x, p.z), under.water && !this.aloft(under) ? this.waterAt(p.x, p.z) : -Infinity);
+      p.y += (floor + SOVEREIGN_HOVER - p.y) * Math.min(1, dt * 6);
+      p.vy = 0;
+      return;
+    }
     // Soaring flight: double-tap Space (press Jump again in the air) launches skyward with a takeoff crater.
     // While flying: holding Space climbs; double-tapping Space drops down fast for a dive-slam crater;
     // Holding Shift triggers a tiered Sonic Speed Boost (up to 60s on Mythic) with a sonic shockwave;
@@ -2272,8 +2292,8 @@ export class Game {
       // Double-tap Space in flight initiates an unstoppable drop-down slam
       if (burstTap) {
         this.spaceTapTimer = 0;
-      } else if (pressed) {
-        if (this.spaceTapTimer > 0) {
+      } else if (pressed || diveAsked) {
+        if (this.spaceTapTimer > 0 || diveAsked) {
           this.soarDropping = true;
           this.emit('soardive', { x: p.x, y: p.y, z: p.z, floor, fire: this.hasEffect('fireWalk') }); // the dive begins (see SkillFx.diveStart)
           this.soarLaunch = null;
@@ -2434,6 +2454,11 @@ export class Game {
       const standing = p.y <= g + 1e-4 || p.vy === 0; // a jump starts from the ground or a slope, not from the end of a fall
       land();
       if (jump && standing && !this.swimming) p.vy = JUMP_SPEED * (1 + this.effectValue('jumpBoost'));
+    } else if (this.actives?.buffMod?.('airWalk') > 0 && !dive && !this.swimming) {
+      // Wind walk: the air holds the body up at the height it walks at; Space steps up, the dive key lets it down
+      if (pressed) p.vy = JUMP_SPEED * (1 + this.effectValue('jumpBoost'));
+      else p.vy = Math.max(0, p.vy - GRAVITY * dt);
+      this.gliding = false;
     } else {
       p.vy -= GRAVITY * dt;
       // a glider held in the hand (or Wind Glide / Soar outfit) turns a fall into a long, slow descent
@@ -2751,6 +2776,11 @@ export class Game {
    * @returns {boolean} True if the skill bar changed.
    */
   assignSkill(slot, id) {
+    const a = id && NODE[id]?.active;
+    if (a && (a.bow || a.kind === 'volley') && !this.inv.slots.some((s) => s && ITEMS[s.id]?.ranged)) {
+      this.toast(`${NODE[id].name} needs a bow or crossbow in the pack`);
+      return false;
+    }
     if (!this.progress.assign(slot, id)) return false;
     this.emit('progress');
     this.emit('skillbar', { action: 'assign', slot, id });
@@ -3793,30 +3823,78 @@ export class Game {
   }
 
   // Water that has come into a tile runs on into the dry ground beside it lying below its surface
-  // (the next pit along), and on from there until the basin is full: nearest first, and no more
-  // than `cap` tiles. Returns the tiles it filled, [[x, z], ...].
-  spreadWater(x, z, level, salt, cap = FLOOD_SPREAD) {
-    const seen = new Set([x + ',' + z]), queue = [[x, z]], filled = [];
+  // (the next pit along), and on from there until the basin is full: no more than `cap` tiles. It
+  // does not arrive at once: it reaches one tile further every FLOW_STEP, and each tile it reaches
+  // fills from its floor up (tickFlows). `self`: the tile it starts from fills that way too.
+  // Returns the tiles it will fill, [[x, z], ...], nearest first.
+  spreadWater(x, z, level, salt, cap = FLOOD_SPREAD, self = false) {
+    const seen = new Set([x + ',' + z]), queue = [[x, z, 0]], filled = [];
     for (let i = 0; i < queue.length && filled.length < cap; i++) {
-      const [cx, cz] = queue[i];
+      const [cx, cz, d] = queue[i];
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = cx + dx, nz = cz + dz, key = nx + ',' + nz;
         if (seen.has(key) || filled.length >= cap) continue;
         seen.add(key);
         if (!this.floodable(nx, nz, this.gen.tile(nx, nz), level)) continue;
-        queue.push([nx, nz]);
-        filled.push([nx, nz]);
+        queue.push([nx, nz, d + 1]);
+        filled.push([nx, nz, d + 1]);
       }
     }
-    for (const [fx, fz] of filled) this.floodTile(fx, fz, level, salt);
-    return filled;
+    if (self) filled.unshift([x, z, 0]);
+    for (const [fx, fz, d] of filled) this.flows.push({ x: fx, z: fz, level, salt, wait: d * FLOW_STEP, ground: null });
+    return filled.map(([fx, fz]) => [fx, fz]);
   }
 
-  // Water up to `level` over a dry tile, its ground left as it is.
+  // Water up to `level` over a tile, its ground left as it is. Returns what was stored for it.
   floodTile(x, z, level, salt) {
     const t = this.gen.tile(x, z);
-    this.gen.setGround(x, z, { ...columnOf(t), put: t.put, wet: true, flood: level, salt: salt || undefined });
+    const ground = { ...columnOf(t), put: t.put, wet: true, flood: level, salt: salt || undefined };
+    this.gen.setGround(x, z, ground);
     this.world.changed(x, z, true);
+    return ground;
+  }
+
+  // Running water on its way: each tile, once it is reached, fills a step at a time up to its
+  // level. A tile whose ground is changed under the water (dug, or built up) is left as it is.
+  tickFlows(dt) {
+    if (!this.flows.length) return;
+    this.flows = this.flows.filter((f) => {
+      if ((f.wait -= dt) > 0) return true;
+      const t = this.gen.tile(f.x, f.z);
+      if (f.ground ? this.gen.ground.get(f.x + ',' + f.z) !== f.ground : !this.floodable(f.x, f.z, t, f.level)) return false;
+      const now = Math.min(f.level, (f.ground ? f.ground.flood : t.h) + RISE); // from its floor, then from the water in it
+      f.ground = this.floodTile(f.x, f.z, now, f.salt);
+      f.wait = RISE_STEP;
+      return now < f.level - 1e-9;
+    });
+  }
+
+  // The water still running, as the ground it will leave when it has all arrived: { "x,z": ground }.
+  settledFlows() {
+    const out = {};
+    for (const f of this.flows) {
+      const t = this.gen.tile(f.x, f.z);
+      if (f.ground ? this.gen.ground.get(f.x + ',' + f.z) !== f.ground : !this.floodable(f.x, f.z, t, f.level)) continue;
+      out[f.x + ',' + f.z] = { ...(f.ground ?? { ...columnOf(t), put: t.put, wet: true, salt: f.salt || undefined }), flood: f.level };
+    }
+    return out;
+  }
+
+  // All running water arrives at once.
+  settleFlows() {
+    for (const [key, ground] of Object.entries(this.settledFlows())) {
+      const [x, z] = key.split(',').map(Number);
+      this.gen.setGround(x, z, ground);
+      this.world.changed(x, z, true);
+    }
+    this.flows = [];
+  }
+
+  // The changed ground as it is saved: water still running is saved as already arrived, so a world
+  // closed mid-flow does not keep half-filled pits.
+  groundToSave() {
+    const ground = Object.fromEntries(this.gen.ground);
+    return this.flows.length ? Object.assign(ground, this.settledFlows()) : ground;
   }
 
   // How high a bucket of water poured into this dry tile would stand: the lowest rim of the hollow
@@ -3914,10 +3992,12 @@ export class Game {
     const edit = { ...next, put: cutPut(t.put, lo, y1) };
     const flood = this.floodLevel(x, z, t, next);
     if (t.water) edit.wet = true;
-    else if (flood) Object.assign(edit, { wet: true, flood: flood.h, salt: flood.salt || undefined });
+    // the water comes in low and rises to the surface beside it (tickFlows)
+    else if (flood) Object.assign(edit, { wet: true, flood: Math.min(flood.h, next.h + RISE), salt: flood.salt || undefined });
     this.shatteredGround.delete(x + ',' + z);
     this.gen.setGround(x, z, edit);
     if (flood) this.toast('Water pours in');
+    if (flood && edit.flood < flood.h) this.flows.push({ x, z, level: flood.h, salt: flood.salt, wait: RISE_STEP, ground: edit });
     // the water runs on into any dug-out ground beside it that lies lower
     if (flood || t.water) this.spreadWater(x, z, flood ? flood.h : t.h, flood ? flood.salt : t.salt);
     if (next.h !== col.h) this.unseat(x, z);
@@ -4814,8 +4894,7 @@ export class Game {
     if (t.water) return void this.toast('There is water there already');
     const level = this.pourLevel(x, z);
     if (level === null) return void this.toast('It would only run off: pour it into a hole');
-    this.floodTile(x, z, level, false);
-    this.spreadWater(x, z, level, false, POUR_SPREAD);
+    this.spreadWater(x, z, level, false, POUR_SPREAD, true);
     this.inv.slots[this.selected] = { id: 'bucket', n: 1 };
     this.toast('Water poured');
     this.emit('water', { x, z, item: 'water_bucket' });
@@ -6340,6 +6419,8 @@ export class Game {
     const stun = Math.max(edge === 'heavy' ? 0.6 : 0.25, def?.stun ?? 0);
     const others = cleave ? this.enemies.filter((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 2.8) : [];
     this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, stun, 7, { melee: true });
+    this.actives?.hakiBlow?.(e, power);
+    if (def?.lightning) katanaStrike(this, e, power, def); // a katana's bolts jump on from the one struck
     if (this.held && def?.weapon) {
       this.emit('weaponfx', {
         weaponId: this.held.id,
@@ -7253,6 +7334,23 @@ export class Game {
     return true;
   }
 
+  // Fire over the ground round (x, z): what grows there (trees, bushes, crops left wild) burns away, to
+  // grow back in time, and the buildings in reach catch light (damageNonPlayerStructures). The view
+  // draws flames on each tile that burned ('scorch').
+  scorch(x, z, r) {
+    const burned = [];
+    for (let tz = Math.floor(z - r); tz <= Math.floor(z + r); tz++) {
+      for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
+        if (Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > r) continue;
+        const obj = this.world.get(tx, tz);
+        if (!crushable(obj) || this.sparedGround?.(tx, tz)) continue;
+        if (this.crush(tx, tz)) burned.push({ x: tx + 0.5, y: this.topAt(tx + 0.5, tz + 0.5), z: tz + 0.5, tree: !!obj.t.startsWith('tree_') || heightOf(obj.t) > 2 });
+      }
+    }
+    if (burned.length) this.emit('scorch', { x, z, r, burned });
+    return burned.length;
+  }
+
   // The rock between two heights of a tile taken away all at once, as a pick would but with nothing
   // kept. Never into bedrock, and never below the waterline beside water, unless `flood`: then the
   // shore goes and the water beside it pours in, as when the player digs there (a giant's work).
@@ -7728,6 +7826,38 @@ export class Game {
    * @param {{ shatterAt?: number|null }} [opts={}] - Optional 0.5-day respawn timestamp for leap takeoffs.
    * @returns {number} Count of carved tiles.
    */
+  /**
+   * Splits the ground along a strip, from `from` to `to` tiles out from (x, z) along (ux, uz) and `half`
+   * either side: everything over `floorY` goes (a mountain is cleaved in two), shallower toward the lips,
+   * at most `depth` deep in one tile. With `shatterAt` the ground comes back then (restoreShatteredGround).
+   * Heaven cleave's gorge. Returns the count of tiles cut.
+   */
+  cleaveGround(x, z, ux, uz, from, to, half, depth, { floorY = this.player.y - 6, shatterAt = null } = {}) {
+    const ax = x + ux * from, az = z + uz * from, bx = x + ux * to, bz = z + uz * to;
+    let cut = 0;
+    for (let tz = Math.floor(Math.min(az, bz) - half - 1); tz <= Math.floor(Math.max(az, bz) + half + 1); tz++) {
+      for (let tx = Math.floor(Math.min(ax, bx) - half - 1); tx <= Math.floor(Math.max(ax, bx) + half + 1); tx++) {
+        const ox = tx + 0.5 - x, oz = tz + 0.5 - z, along = ox * ux + oz * uz, side = Math.abs(ox * -uz + oz * ux);
+        if (along < from || along > to || side > half) continue;
+        this.crush(tx, tz);
+        if (this.sparedGround(tx, tz) || this.gen.dungeonAt?.(tx, tz)) continue;
+        const here = this.gen.tile(tx, tz), top = Math.max(here.h, ...surfaces(here)), k = 1 - side / half;
+        const lo = Math.round(Math.max(top - depth, floorY + (1 - k) * 4) / BLOCK) * BLOCK, hi = Math.round((top + 3) / BLOCK) * BLOCK;
+        if (lo >= top) continue;
+        const key = `${tx},${tz}`;
+        const prev = shatterAt != null && !this.shatteredGround.has(key) ? (this.gen.ground.has(key) ? { ...this.gen.ground.get(key) } : null) : null;
+        if (!this.cutGround(tx, tz, lo, hi)) continue;
+        cut++;
+        if (shatterAt != null) {
+          const existing = this.shatteredGround.get(key);
+          this.shatteredGround.set(key, { at: shatterAt, prev: existing ? existing.prev : prev });
+        }
+      }
+    }
+    for (let d = from; d <= to; d += 2) this.damageNonPlayerStructures(x + ux * d, z + uz * d, half + 1, 12);
+    return cut;
+  }
+
   carveCrater(x, z, radius = 5, maxDepth = 1.6, { shatterAt = null } = {}) {
     this.damageNonPlayerStructures(x, z, radius, Math.max(4, maxDepth * 4));
     const dented = this.carveBowl(x, z, radius, maxDepth, { crushAll: true, shatterAt });
@@ -7923,6 +8053,7 @@ export class Game {
 
   tick(dt, sprinting = false) {
     if (this.gameOver) return;
+    this.tickFlows(dt);
     const trialHealth = this.player.health;
     this.keepInWorld(dt);
     if (this.soarDropImmunity > 0) this.soarDropImmunity = Math.max(0, this.soarDropImmunity - dt);

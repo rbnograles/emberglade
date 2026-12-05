@@ -9,79 +9,259 @@
 #bigmap .region-card .rc-quest { color: var(--accent); }
 #bigmap .region-card .rc-read { margin: 10px 0 4px; width: 100%; }
 #bigmap .region-card .rc-read:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#chronicle .chronicle-card {
-  width: 100%; height: 100dvh; padding: 24px 28px 16px;
-  padding: max(24px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
-  color: var(--cream); background: #2b2420; border: 0; border-radius: 0;
-  box-shadow: none;
+/* ---- Your Chronicle as an open book: a titled spread of two parchment pages between a navy cover ---- */
+#chronicle {
+  --bk-navy: #1b2836; --bk-bar: #131e29; --bk-line: #34475a; --bk-gold: #d6a849; --bk-glow: rgba(214, 168, 73, 0.3);
+  --bk-cream: #ece4d0; --bk-mute: #a9b0b6; --bk-ink: #3d2f20; --bk-ink-soft: #6b5a43;
+  background: radial-gradient(ellipse 90% 70% at 50% 35%, #2a3647 0%, #161e2a 60%, #0b1017 100%);
 }
-#chronicle .chronicle-card header { gap: 18px; border-bottom: 1px solid rgba(242, 201, 76, 0.27); padding-bottom: 16px; }
-#chronicle .chronicle-brand { flex: 1; }
-#chronicle .chronicle-brand h2 { font: 30px/1.1 Georgia, serif; color: #e4ce9f; }
-#chronicle .chronicle-brand p { margin: 6px 0 0; font-size: 12px; color: #c1b39a; }
-#chronicle .chronicle-card nav { order: 3; flex-basis: 100%; gap: 6px; }
-#chronicle .chronicle-card .tab { border-radius: 2px; background: transparent; color: #dccdb4; padding: 8px 12px; }
-#chronicle .chronicle-card .tab.on { border-color: var(--accent); background: rgba(242, 201, 76, 0.10); color: #f2ddaf; }
-#chronicle .chronicle-card .tab:hover { background: rgba(242, 201, 76, 0.09); }
-#chronicle .chronicle-card button:focus-visible { outline: 2px solid #f5d798; outline-offset: 3px; }
-#chronicle .chronicle-card .chip { border-radius: 3px; }
-#chronicle .chronicle-card h3 { color: #d7bf8e; }
-#chronicle .chronicle-body { padding-right: 4px; scrollbar-color: #766d51 #1d1714; }
-#chronicle .chronicle-card > .note { border-top: 1px solid rgba(242, 201, 76, 0.18); padding-top: 10px; font-size: 11px; }
-#chronicle .chronicle-card article { border-radius: 3px; background: #ffffff06; }
-#chronicle .chronicle-reader { display: grid; grid-template-columns: 238px minmax(0, 1fr); gap: 28px; margin-top: 20px; align-items: start; }
-#chronicle .chronicle-index { display: flex; flex-direction: column; gap: 8px; max-height: calc(100dvh - 260px); overflow-y: auto; padding: 4px 12px 4px 4px; scrollbar-width: thin; scrollbar-color: #766d51 transparent; }
-#chronicle .chronicle-entry { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; text-align: left; border: 1px solid transparent; border-radius: 2px; background: transparent; color: #c1b39a; font: 600 12px/1.45 Nunito, sans-serif; cursor: pointer; }
-#chronicle .chronicle-entry:hover { background: #ffffff08; color: var(--cream); }
-#chronicle .chronicle-entry small { display: block; margin-top: 4px; font-size: 10px; font-weight: 500; opacity: 0.8; }
-#chronicle .chronicle-entry[aria-pressed="true"] { border-color: rgba(242, 201, 76, 0.44); background: rgba(242, 201, 76, 0.07); color: #f2ddaf; }
-#chronicle .chronicle-thumb { display: grid; place-items: center; flex: 0 0 56px; height: 70px; padding: 3px; border: 1px solid #a18d62; background: #1d1714; box-shadow: inset 0 0 0 2px #2b2420; font: 28px Georgia, serif; }
-#chronicle .chronicle-thumb img { width: 100%; height: 100%; object-fit: cover; }
-#chronicle .chronicle-page { min-width: 0; padding: 0 24px 24px; border-left: 1px solid rgba(242, 201, 76, 0.18); }
-#chronicle .chronicle-title { font: 28px/1.25 Georgia, serif; text-align: center; max-width: 640px; margin: 0 auto 20px; }
-#chronicle .chronicle-art { display: grid; place-items: center; height: clamp(220px, 40vh, 440px); max-width: 760px; margin: 0 auto 24px; padding: 6px; border: 1px solid var(--accent); background: #1d1714; box-shadow: 0 8px 32px #0006; }
+#chronicle .chronicle-card {
+  width: 100%; height: 100dvh; display: flex; flex-direction: column; align-items: center;
+  padding: max(18px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+  color: var(--bk-cream); background: transparent; border: 0; border-radius: 0; box-shadow: none;
+}
+#chronicle .chronicle-card > * { width: min(1320px, 100%); }
+#chronicle .chronicle-card button { cursor: var(--cursor-pointer); }
+#chronicle .chronicle-card button:focus-visible { outline: 2px solid var(--bk-gold); outline-offset: 3px; }
+
+/* the title, with a gold rule and a diamond under it, then the chapter tabs */
+#chronicle .chronicle-card header { flex: none; flex-direction: column; flex-wrap: nowrap; align-items: center; gap: 14px; margin: 0; padding: 0 0 14px; border: 0; }
+#chronicle .chronicle-brand { flex: none; text-align: center; }
+#chronicle .chronicle-brand h2 { margin: 0; font: 700 28px/1 Georgia, serif; letter-spacing: 0.3em; text-indent: 0.3em; text-transform: uppercase; color: var(--bk-cream); text-shadow: 0 2px 0 #000; }
+#chronicle .chronicle-brand h2::after {
+  content: '\25C6'; display: block; width: 240px; margin: 8px auto 0; text-indent: 0; font-size: 9px; line-height: 9px; color: var(--bk-gold); text-shadow: none;
+  background: linear-gradient(90deg, transparent, #9c8250) left center / 44% 1px no-repeat, linear-gradient(90deg, #9c8250, transparent) right center / 44% 1px no-repeat;
+}
+#chronicle .chronicle-brand p { display: none; }
+#chronicle .chronicle-card header nav { order: 0; flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#chronicle .chronicle-card .tab {
+  display: inline-flex; align-items: baseline; gap: 7px; padding: 9px 15px; font: 800 12px/1 Nunito, sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #d4ccb8; background: var(--bk-navy); border: 2px solid var(--bk-line); border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+#chronicle .chronicle-card .tab small { margin: 0; font-size: 10px; font-weight: 700; letter-spacing: 0; color: #8d97a1; opacity: 1; }
+#chronicle .chronicle-card .tab:hover { border-color: #56697c; color: var(--bk-cream); }
+#chronicle .chronicle-card .tab.on { color: #f4e0a6; background: #22344a; border-color: var(--bk-gold); box-shadow: inset 0 0 0 1px var(--bk-glow), 0 0 14px var(--bk-glow), 0 3px 0 rgba(0, 0, 0, 0.35); }
+#chronicle .chronicle-card .tab.on small { color: var(--bk-gold); }
+
+/* the book: a navy cover around two parchment pages, the gutter shaded and stitched down the middle */
+#chronicle .chronicle-body {
+  --spine: 64px;
+  flex: 1; min-height: 0; overflow-y: auto; padding: 22px 28px; color: var(--bk-ink);
+  border: 10px solid #1f2c3a; border-radius: 10px; outline: 2px solid #3d5064; outline-offset: -2px;
+  box-shadow: 0 0 0 2px #0a0f15, 0 18px 40px rgba(0, 0, 0, 0.55), inset 0 0 40px rgba(110, 80, 40, 0.28);
+  background:
+    linear-gradient(90deg, transparent calc(50% - 2px), #3b2b1b calc(50% - 2px), #3b2b1b calc(50% + 2px), transparent calc(50% + 2px)),
+    linear-gradient(90deg, #c8b385 0%, #e6d8b5 3%, #efe5c8 28%, #e8dab6 45%, #b89c6c 49.4%, #e8dab6 54%, #efe5c8 72%, #e6d8b5 97%, #c8b385 100%);
+  scrollbar-width: thin; scrollbar-color: #8a7350 transparent;
+}
+#chronicle .chronicle-body h3 { margin: 4px 0 8px; font: 700 15px/1.2 Georgia, serif; letter-spacing: 0.14em; text-transform: uppercase; color: var(--bk-ink); }
+#chronicle .chronicle-body h3:not(:first-child) { margin-top: 18px; }
+#chronicle .chronicle-body > .note, #chronicle .chronicle-skill-results > .note { max-width: calc(50% - var(--spine) / 2); margin: 0 0 8px; font-size: 12px; line-height: 1.45; color: var(--bk-ink-soft); opacity: 1; }
+#chronicle .chronicle-body > .row-buttons { max-width: calc(50% - var(--spine) / 2); gap: 5px; margin: 4px 0 8px; }
+#chronicle .chronicle-body > .row-buttons > button {
+  padding: 5px 10px; font: 800 11px/1.2 Nunito, sans-serif; letter-spacing: 0.05em; text-transform: uppercase;
+  color: #d4ccb8; background: var(--bk-navy); border: 2px solid var(--bk-line); border-radius: 4px;
+}
+#chronicle .chronicle-body > .row-buttons > button:is(.active, [aria-pressed="true"]) { color: #f4e0a6; border-color: var(--bk-gold); }
+
+/* plain chapters (creatures, vehicles, things): cards sit on one page or the other, never across the gutter */
+#chronicle .chronicle-body .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--spine); row-gap: 12px; }
+#chronicle .chronicle-body .grid.things { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 12px; }
+#chronicle .chronicle-body .grid.things > :nth-child(4n + 2) { margin-right: calc(var(--spine) / 2 - 6px); }
+#chronicle .chronicle-body .grid.things > :nth-child(4n + 3) { margin-left: calc(var(--spine) / 2 - 6px); }
+#chronicle .chronicle-card article {
+  color: var(--bk-cream); background: var(--bk-navy); border: 2px solid var(--bk-line); border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4), 0 3px 0 rgba(60, 40, 20, 0.35);
+}
+#chronicle .chronicle-card article.mythic { border-color: var(--bk-gold); box-shadow: inset 0 0 0 1px var(--bk-glow), 0 3px 0 rgba(60, 40, 20, 0.35); }
+#chronicle .chronicle-card article img { background: var(--bk-bar); border: 1px solid var(--bk-line); border-radius: 4px; }
+#chronicle .chronicle-card article h4 { font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; }
+#chronicle .chronicle-card .blank { opacity: 0.75; }
+
+/* chapters with a reader: the cards fill the left page, the open entry the right */
+#chronicle .chronicle-body:has(.chronicle-reader) {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(10, auto) minmax(0, 1fr);
+  column-gap: var(--spine); row-gap: 0; overflow: hidden;
+}
+#chronicle .chronicle-body:has(.chronicle-reader) > * { grid-column: 1; min-width: 0; max-width: none; }
+#chronicle :is(.chronicle-reader, .chronicle-skill-results:has(.chronicle-reader)) { display: contents; }
+#chronicle .chronicle-body .chronicle-shelf { grid-column: 1; grid-row: 11; min-height: 0; display: flex; flex-direction: column; margin-top: 8px; }
+#chronicle .chronicle-body .chronicle-page { grid-column: 2; grid-row: 1 / -1; min-height: 0; overflow-y: auto; }
+#chronicle :is(.chronicle-shelf, .chronicle-page) {
+  background: var(--bk-navy); border: 2px solid var(--bk-line); border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), 0 4px 0 rgba(60, 40, 20, 0.35); scrollbar-width: thin; scrollbar-color: #4a5e72 transparent;
+}
+/* the dark header bars, as on the deck and the collection */
+#chronicle :is(.chronicle-panel-head, .chronicle-page > .chronicle-title) {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 11px 16px;
+  font: 700 15px/1.2 Georgia, serif; letter-spacing: 0.12em; text-transform: uppercase; text-align: left; color: var(--bk-cream);
+  background: var(--bk-bar); border-bottom: 2px solid var(--bk-line);
+}
+#chronicle .chronicle-panel-head b { font: 800 14px Nunito, sans-serif; letter-spacing: 0; color: var(--bk-gold); }
+#chronicle .chronicle-page > .chronicle-title { position: sticky; top: 0; z-index: 1; max-width: none; }
+
+#chronicle .chronicle-index {
+  flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); align-content: start; gap: 10px;
+  max-height: none; overflow-y: auto; padding: 12px; scrollbar-width: thin; scrollbar-color: #4a5e72 transparent;
+}
+/* each entry is a card: name on top, its picture, and what kind of entry it is beneath */
+#chronicle .chronicle-entry {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; padding: 6px 6px 7px; text-align: center;
+  color: #d4ccb8; background: #22324a; border: 2px solid #3a4f64; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), 0 3px 0 rgba(0, 0, 0, 0.35);
+  font: 800 10px/1.2 Nunito, sans-serif; letter-spacing: 0.05em; text-transform: uppercase; transition: transform 120ms ease, border-color 120ms ease;
+}
+#chronicle .chronicle-entry:hover { color: var(--bk-cream); border-color: #5b7088; background: #263851; transform: translateY(-1px); }
+#chronicle .chronicle-entry[aria-pressed="true"] { color: #f4e0a6; background: #26394f; border-color: var(--bk-gold); box-shadow: inset 0 0 0 1px var(--bk-glow), 0 0 14px var(--bk-glow), 0 3px 0 rgba(0, 0, 0, 0.35); }
+#chronicle .chronicle-entry-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.4em; }
+#chronicle .chronicle-entry small { display: block; margin: 0; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 9px; font-weight: 700; letter-spacing: 0.02em; text-transform: none; color: #8d97a1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chronicle .chronicle-entry[aria-pressed="true"] small { color: #c9ad6c; }
+#chronicle .chronicle-thumb {
+  display: grid; place-items: center; flex: none; width: 100%; height: auto; aspect-ratio: 1; padding: 3px; overflow: hidden;
+  background: #101923; border: 1px solid #3a4f64; border-radius: 3px; box-shadow: none; font: 30px Georgia, serif; color: #5b6b7b;
+}
+#chronicle .chronicle-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 2px; }
+#chronicle .chronicle-skill-thumb { flex-basis: auto; height: auto; }
+#chronicle .chronicle-entry:has(.chronicle-thumb:empty) .chronicle-thumb { display: none; }
+
+#chronicle .chronicle-page { padding: 0 0 22px; border-left: 2px solid var(--bk-line); }
+#chronicle .chronicle-art { grid-template: minmax(0, 1fr) / minmax(0, 1fr); height: clamp(200px, 34vh, 380px); max-width: none; margin: 16px 18px 18px; padding: 5px; background: #101923; border: 1px solid #a8864a; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
 #chronicle .chronicle-art img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-#chronicle .chronicle-item-art { width: 180px; height: 180px; }
-#chronicle .chronicle-item-art img { image-rendering: pixelated; }
-#chronicle .chronicle-art:has(img[src^="/chronicle/"]) { width: min(100%, 660px); height: auto; aspect-ratio: 3 / 2; }
-#chronicle .chronicle-art.chronicle-portrait { width: min(100%, 280px); }
-#chronicle .chronicle-portrait img { object-fit: cover; object-position: center 25%; }
-#chronicle .chronicle-undiscovered { color: #c1b39a; font: italic 20px Georgia, serif; text-align: center; }
-#chronicle .chronicle-page .chronicle-content { display: block; max-width: 640px; padding: 0; margin: auto; background: transparent; }
+#chronicle .chronicle-art:has(img[src^="/chronicle/"]) { width: auto; height: auto; aspect-ratio: 3 / 2; }
+#chronicle .chronicle-art:has(img[src^="/chronicle/"]) img { height: 100%; object-fit: cover; }
+#chronicle .chronicle-art.chronicle-portrait { width: min(100% - 36px, 260px); margin-inline: auto; }
+#chronicle .chronicle-item-art { width: 160px; height: 160px; margin-inline: auto; }
+#chronicle .chronicle-skill-art { width: 160px; height: auto; aspect-ratio: 1; margin-inline: auto; }
+#chronicle .chronicle-undiscovered { color: var(--bk-mute); font: italic 18px Georgia, serif; text-align: center; }
+#chronicle .chronicle-page .chronicle-content { display: block; max-width: none; margin: 0; padding: 0 22px; background: transparent; border: 0; box-shadow: none; }
 #chronicle .chronicle-content .text > h4 { display: none; }
-#chronicle .chronicle-content p { font-size: 14px; line-height: 1.7; margin: 12px 0; }
-#chronicle .chronicle-content .lore { font: italic 18px/1.7 Georgia, serif; color: #dbd5bf; opacity: 1; }
-#chronicle .chronicle-content .text > .lore:first-of-type { padding-bottom: 18px; border-bottom: 1px solid rgba(242, 201, 76, 0.18); }
-#chronicle .chronicle-content .where { opacity: 1; color: #c1b39a; }
+#chronicle .chronicle-content p { font-size: 14px; line-height: 1.65; margin: 10px 0; }
+#chronicle .chronicle-content .lore { font: italic 16px/1.65 Georgia, serif; color: #dcd5bf; opacity: 1; }
+#chronicle .chronicle-content .text > .lore:first-of-type { padding-bottom: 14px; border-bottom: 1px solid var(--bk-line); }
+#chronicle .chronicle-content .where { opacity: 1; color: var(--bk-mute); }
 #chronicle .chronicle-content .quest-instruction { color: #f2cc70; opacity: 1; }
 #chronicle .chronicle-content .quest-reward { display: block; margin-top: 4px; color: #c8b89b; font-size: 12px; }
-#chronicle .chronicle-content .chip { margin: 5px 6px 8px 0; }
+#chronicle .chronicle-content .chip { margin: 5px 6px 8px 0; border-radius: 4px; }
 #chronicle .chronicle-art[hidden], #chronicle .chronicle-thumb img[hidden] { display: none; }
-#chronicle .chronicle-skill-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
-#chronicle .chronicle-skill-filters label { display: flex; flex-direction: column; gap: 5px; flex: 1 1 150px; color: #c1b39a; font-size: 12px; }
-#chronicle .chronicle-skill-filters label:first-child { flex: 2 1 240px; }
-#chronicle .chronicle-skill-filters :is(input, select) { min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid #766d51; border-radius: 4px; background: #1d1714; color: var(--cream); font: inherit; }
-#chronicle .chronicle-skill-filters :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#chronicle .chronicle-skill-thumb { flex-basis: 56px; height: 56px; }
-#chronicle .chronicle-skill-art { width: min(100%, 180px); height: auto; aspect-ratio: 1; }
+
+/* the skill filters sit on the left page, over the cards */
+#chronicle .chronicle-skill-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+#chronicle .chronicle-skill-filters label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 120px; color: var(--bk-ink-soft); font: 800 10px Nunito, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; }
+#chronicle .chronicle-skill-filters label:first-child { flex: 1 1 100%; }
+#chronicle .chronicle-skill-filters :is(input, select) {
+  min-width: 0; width: 100%; padding: 7px 10px; font: 600 13px Nunito, sans-serif; letter-spacing: 0; text-transform: none;
+  color: var(--bk-cream); background: var(--bk-navy); border: 2px solid var(--bk-line); border-radius: 4px;
+}
+#chronicle .chronicle-skill-filters :is(input, select):focus-visible { outline: 2px solid var(--bk-gold); outline-offset: 1px; }
 #chronicle :is(.chronicle-skill-thumb, .chronicle-skill-art) svg { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: 3px; }
+
+/* the foot of the book: Back on the left, the hint on the right */
+#chronicle .chronicle-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 12px; }
+#chronicle .chronicle-back {
+  display: inline-flex; align-items: center; gap: 10px; padding: 10px 22px; font: 800 13px/1 Nunito, sans-serif; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--bk-cream); background: var(--bk-navy); border: 2px solid var(--bk-line); border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), 0 3px 0 rgba(0, 0, 0, 0.4);
+}
+#chronicle .chronicle-back:hover { border-color: var(--bk-gold); color: #f4e0a6; }
+#chronicle .chronicle-back kbd { padding: 2px 6px; font: 800 10px Nunito, sans-serif; letter-spacing: 0; color: var(--bk-mute); background: var(--bk-bar); border: 1px solid var(--bk-line); border-radius: 3px; }
+#chronicle .chronicle-foot > .note { max-width: 60%; margin: 0; padding: 0; border: 0; font-size: 12px; line-height: 1.4; text-align: right; color: var(--bk-mute); opacity: 1; }
+
+/* a phone held upright: one page, the cards in a sideways strip over the open entry */
 @media (max-width: 700px) {
-  #chronicle .chronicle-card {
-    padding: 16px 12px 10px;
-    padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  }
-  #chronicle .chronicle-brand h2 { font-size: 25px; }
-  #chronicle .chronicle-card header { gap: 12px; padding-bottom: 10px; }
-  #chronicle .chronicle-card nav { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
-  #chronicle .chronicle-card .tab { padding: 6px 8px; font-size: 12px; }
-  #chronicle .chronicle-card .grid, #chronicle .chronicle-card .grid.things { grid-template-columns: minmax(0, 1fr); }
-  #chronicle .chronicle-reader { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  #chronicle .chronicle-index { flex-direction: row; max-height: none; overflow-x: auto; padding: 4px 4px 10px; }
-  #chronicle .chronicle-entry { flex: 0 0 164px; font-size: 11px; padding: 6px; gap: 8px; }
-  #chronicle .chronicle-thumb { flex-basis: 44px; height: 58px; }
-  #chronicle .chronicle-page { border-left: 0; padding: 0 6px 20px; }
-  #chronicle .chronicle-title { font-size: 24px; }
-  #chronicle .chronicle-art { height: 210px; }
-  #chronicle .chronicle-skill-art { height: auto; }
-  #chronicle .chronicle-skill-thumb { height: 44px; }
+  #chronicle .chronicle-card { padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+  #chronicle .chronicle-card header { gap: 10px; padding-bottom: 10px; }
+  #chronicle .chronicle-brand h2 { font-size: 20px; letter-spacing: 0.2em; text-indent: 0.2em; }
+  #chronicle .chronicle-brand h2::after { width: 170px; margin-top: 6px; }
+  #chronicle .chronicle-card header nav { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+  #chronicle .chronicle-card header nav::-webkit-scrollbar { display: none; }
+  #chronicle .chronicle-card .tab { flex: 0 0 auto; padding: 8px 11px; font-size: 11px; }
+  #chronicle .chronicle-body { --spine: 0px; padding: 12px; border-width: 6px; background: linear-gradient(90deg, #cdb88a 0%, #ebdfbf 4%, #efe5c8 50%, #ebdfbf 96%, #cdb88a 100%); }
+  #chronicle .chronicle-body > .note, #chronicle .chronicle-skill-results > .note, #chronicle .chronicle-body > .row-buttons { max-width: none; }
+  #chronicle .chronicle-body > .row-buttons { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #chronicle .chronicle-body > .row-buttons > button { flex: 0 0 auto; white-space: nowrap; }
+  #chronicle .chronicle-body .grid { grid-template-columns: minmax(0, 1fr); }
+  #chronicle .chronicle-body .grid.things { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #chronicle .chronicle-body .grid.things > :nth-child(n) { margin: 0; }
+  #chronicle .chronicle-body:has(.chronicle-reader) { display: block; overflow-y: auto; }
+  #chronicle .chronicle-reader { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
+  #chronicle .chronicle-skill-results:has(.chronicle-reader) { display: block; }
+  #chronicle .chronicle-index { display: flex; overflow-x: auto; overflow-y: hidden; padding: 10px; }
+  #chronicle .chronicle-entry { flex: 0 0 104px; }
+  #chronicle .chronicle-page { overflow: visible; }
+  #chronicle .chronicle-page > .chronicle-title { position: static; font-size: 14px; }
+  #chronicle .chronicle-art { height: 200px; margin: 12px; }
+  #chronicle .chronicle-page .chronicle-content { padding: 0 14px; }
+  #chronicle .chronicle-foot > .note { display: none; }
+}
+/* a phone held sideways: the title and tabs share one slim row, and the spread gets the rest */
+@media (max-height: 520px) {
+  #chronicle .chronicle-card { padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  #chronicle .chronicle-card header { flex-direction: row; gap: 12px; padding-bottom: 6px; }
+  #chronicle .chronicle-brand h2 { font-size: 15px; letter-spacing: 0.16em; white-space: nowrap; }
+  #chronicle .chronicle-brand h2::after { display: none; }
+  #chronicle .chronicle-card header nav { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; gap: 4px; }
+  #chronicle .chronicle-card header nav::-webkit-scrollbar { display: none; }
+  #chronicle .chronicle-card .tab { flex: 0 0 auto; padding: 6px 9px; font-size: 10px; }
+  #chronicle .chronicle-body { --spine: 40px; padding: 10px 14px; border-width: 6px; }
+  #chronicle .chronicle-body h3 { font-size: 12px; margin: 2px 0 4px; }
+  #chronicle .chronicle-body:has(.chronicle-reader) > .note { display: none; }
+  #chronicle .chronicle-body > .note, #chronicle .chronicle-skill-results > .note { font-size: 10.5px; margin-bottom: 4px; }
+  #chronicle .chronicle-index { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; padding: 8px; }
+  #chronicle .chronicle-entry { font-size: 9px; padding: 4px; gap: 4px; }
+  #chronicle :is(.chronicle-panel-head, .chronicle-page > .chronicle-title) { padding: 7px 12px; font-size: 12px; }
+  #chronicle .chronicle-art { height: 130px; margin: 10px; }
+  #chronicle .chronicle-art:has(img[src^="/chronicle/"]) { max-height: 34vh; margin-inline: auto; }
+  #chronicle .chronicle-item-art, #chronicle .chronicle-skill-art { width: 110px; height: 110px; }
+  #chronicle .chronicle-content p { font-size: 12.5px; line-height: 1.5; margin: 7px 0; }
+  #chronicle .chronicle-content .lore { font-size: 14px; }
+  #chronicle .chronicle-skill-filters { gap: 6px; margin: 2px 0 4px; }
+  #chronicle .chronicle-skill-filters :is(input, select) { padding: 4px 8px; font-size: 12px; }
+  #chronicle .chronicle-foot { padding-top: 6px; }
+  #chronicle .chronicle-back { padding: 6px 14px; font-size: 11px; }
+  #chronicle .chronicle-foot > .note { display: none; }
+}
+
+/* the bookmarks: square tabs standing out of the book's left edge, one to each section */
+#chronicle .chronicle-spread { flex: 1; min-height: 0; display: flex; align-items: flex-start; }
+#chronicle .chronicle-spread > .chronicle-body { align-self: stretch; min-width: 0; }
+#chronicle .chronicle-marks { flex: none; display: flex; flex-direction: column; gap: 8px; margin: 22px -2px 0 0; position: relative; z-index: 1; }
+#chronicle .chronicle-mark {
+  display: grid; place-items: center; width: 54px; height: 54px; padding: 0; color: #c9c1ad;
+  background: var(--bk-navy); border: 2px solid var(--bk-line); border-right: 0; border-radius: 6px 0 0 6px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45), -3px 3px 0 rgba(0, 0, 0, 0.35); transition: transform 120ms ease, color 120ms ease;
+}
+#chronicle .chronicle-mark svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#chronicle .chronicle-mark span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#chronicle .chronicle-mark.on { color: #f4e0a6; background: #22344a; border-color: var(--bk-gold); transform: translateX(-6px); box-shadow: inset 0 0 0 1px var(--bk-glow), 0 0 14px var(--bk-glow), -3px 3px 0 rgba(0, 0, 0, 0.35); }
+@media (hover: hover) {
+  #chronicle .chronicle-mark:not(.on):hover { color: var(--bk-cream); border-color: #5b7088; transform: translateX(-3px); }
+}
+@media (hover: none) {
+  #chronicle .chronicle-entry:hover { transform: none; }
+}
+
+/* a phone held upright: the bookmarks become labelled tabs along the top of the page, and every control is a full finger wide */
+@media (max-width: 700px) {
+  #chronicle .chronicle-spread { flex-direction: column; align-items: stretch; }
+  #chronicle .chronicle-marks { flex-direction: row; gap: 6px; margin: 0 6px -2px; }
+  #chronicle .chronicle-mark { flex: 1 1 0; min-width: 0; display: flex; gap: 6px; width: auto; height: 44px; padding: 0 6px; border: 2px solid var(--bk-line); border-bottom: 0; border-radius: 6px 6px 0 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45); }
+  #chronicle .chronicle-mark.on { transform: translateY(-4px); box-shadow: inset 0 0 0 1px var(--bk-glow), 0 0 12px var(--bk-glow); }
+  #chronicle .chronicle-mark svg { flex: none; width: 20px; height: 20px; }
+  #chronicle .chronicle-mark span { position: static; width: auto; height: auto; overflow: hidden; clip-path: none; font: 800 10px/1.1 Nunito, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; text-overflow: ellipsis; }
+  #chronicle .chronicle-card header nav { flex-wrap: wrap; justify-content: center; overflow: visible; }
+  #chronicle .chronicle-card .tab { min-height: 40px; align-items: center; }
+  #chronicle .chronicle-back { min-height: 44px; }
+  #chronicle .chronicle-entry { flex-basis: 112px; }
+}
+/* a phone held sideways: the bookmarks stay on the edge, and the fewer tabs grow to a thumb's height */
+@media (max-height: 520px) {
+  #chronicle .chronicle-marks { gap: 6px; margin-top: 10px; }
+  #chronicle .chronicle-mark { width: 44px; height: 44px; }
+  #chronicle .chronicle-mark svg { width: 22px; height: 22px; }
+  #chronicle .chronicle-card .tab { min-height: 36px; padding: 6px 12px; font-size: 11px; align-items: center; }
+  #chronicle .chronicle-back { min-height: 36px; }
+}
+/* narrower books: the small Things cards go two to a page, like the rest */
+@media (max-width: 1100px) and (min-width: 701px) {
+  #chronicle .chronicle-body .grid.things { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--spine); }
+  #chronicle .chronicle-body .grid.things > :nth-child(n) { margin: 0; }
+  #chronicle .chronicle-card article { min-width: 0; overflow-wrap: anywhere; }
 }

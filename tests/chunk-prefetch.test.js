@@ -30,6 +30,18 @@ describe('chunks ahead of a moving player', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
+  it('lists the chunks still to build, ahead first, up to a limit (for the land workers)', () => {
+    const chunks = new Chunks(new THREE.Scene(), game, models);
+    chunks.update(x, z, 9, 1); // the 3x3 round the player is built
+    const list = chunks.wanted(x, z, { x: 60, z: 0 }, 12);
+    expect(list.length).toBe(12);
+    for (const [cx, cz] of list) expect(chunks.map.has(cx + ',' + cz)).toBe(false);
+    expect(list[0][0] - ccx).toBeGreaterThan(0); // the first is ahead, to the east
+    const still = chunks.wanted(x, z, null, 5);
+    const d2 = still.map(([cx, cz]) => (cx - ccx) ** 2 + (cz - ccz) ** 2);
+    expect(d2).toEqual([...d2].sort((a, b) => a - b)); // standing still: nearest first
+  });
+
   it('works out the ground of the next chunks ahead without building them', () => {
     const chunks = new Chunks(new THREE.Scene(), game, models);
     chunks.update(x, z, 99, 1);

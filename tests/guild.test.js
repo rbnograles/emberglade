@@ -317,6 +317,7 @@ describe('rank EX', () => {
     for (const art of EX_ARTS.filter((a) => a.active)) expect(g.actives.manaCost(art.id), art.id).toBeLessThanOrEqual(g.maxMana);
     const near = [0, 1, 2].map((i) => g.spawnEnemy(g.player.x + 6 + i, g.player.z, 'gloomling'));
     expect(g.actives.cast('ex_decree', { dx: 1, dz: 0 })).toBe(true);
+    for (let i = 0; i < 150 && g.actives.rite; i++) g.tick(0.02); // the hero rises, then the decree strikes
     for (const e of near) expect(g.enemies).not.toContain(e); // nothing common survives it
     g.player.mana = g.maxMana;
     expect(g.actives.cast('ex_form', { dx: 1, dz: 0 })).toBe(true);

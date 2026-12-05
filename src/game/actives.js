@@ -3,7 +3,7 @@
 // The Game owns one of these as `actives`; the view reads `shots`, `zones` and the events it emits.
 import { NODE, atRank } from './skilltree.js';
 import { ENEMY_KINDS, DAY_SECONDS } from './game.js';
-import { isGreat, levelOf } from './mythics.js';
+import { isGreat, levelOf, gradeOf, TIERS } from './mythics.js';
 import { ceilingOf, BURN_CEILING } from './bossfight.js';
 import { rangedOf, nextArrowSlot, shotPower, velocityAlong, ARROW_LIFE } from './archery.js';
 import { ITEMS } from './items.js';
@@ -16,7 +16,7 @@ const HERO_DESCENT_LEAP_MULT = 1; // travel to the marked landing point; range s
 const HERO_DESCENT_HEIGHT = 240; // high enough to pull the hero toward the camera for the descent shot
 const BURN_SHARE = 0.15; // a skill's fire burns for this share of its hit, every second
 // the kinds of active that strike what they reach (the rest heal, guard, or move the player)
-export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent', 'blade_art', 'meteor', 'starfall']);
+export const STRIKING = new Set(['strike', 'bolt', 'chain', 'zone', 'volley', 'burst', 'line', 'cone', 'warp', 'flash_step', 'hero_descent', 'blade_art', 'meteor', 'starfall', 'decree', 'stillworld', 'heaven_cleave', 'nova', 'judgment', 'slam', 'arrow_shot', 'rift']);
 // A sword art's beats on the ground (stance, dash, cut) and in the air (the untouchable charge, then the cut).
 export const MANA_PER_RANK = 0.1;
 export const BLADE_POSE = 0.42, BLADE_DASH = 0.2, BLADE_CUT = 0.38, BLADE_REACH = 40;
@@ -36,7 +36,7 @@ export const bladeDomeRadius = (burst) => Math.max(5, Math.max(4, burst) * 1.9);
 // How far on the one a sword art keeps to is batted past where it stood, in bursts.
 const BAT_ON = 1.5;
 // How high a sword art's dash goes up onto what it runs into, in tiles.
-const DASH_CLIMB = 8;
+const BLADE_DASH_CLIMB = 8;
 
 /**
  * Where one creature batted by a sword art is, `k` (0..1) of the way along its flight.
@@ -50,6 +50,42 @@ export function batFlight(f, k) {
   const s = Math.min(1, Math.max(0, k)), e = 1 - (1 - s) ** 2; // fast off the blade, slowing as it drops in
   return { x: f.x + (f.tx - f.x) * e, y: f.y + (f.ty - f.y) * s + Math.sin(Math.PI * s) * f.h, z: f.z + (f.tz - f.z) * e };
 }
+// The rites: the EX and rank arts that play out in beats of their own (this.rite, see tickRite).
+// Decree of ending: the caster rises DECREE_LIFT tiles over DECREE_RISE s in a crackling circle, the decree
+// strikes, they hang there DECREE_RELEASE s and come down over DECREE_DESCEND s.
+export const DECREE_RISE = 1.6, DECREE_RELEASE = 0.7, DECREE_DESCEND = 0.6, DECREE_LIFT = 2.4;
+// Heaven cleave: the sword held out (POISE), raised as it grows (RAISE), brought down (STRIKE), and the cut
+// running out along the ground (WAVE). The gorge it leaves closes after CLEAVE_SCAR_DAYS (two months).
+export const CLEAVE_POISE = 0.5, CLEAVE_RAISE = 1.1, CLEAVE_STRIKE = 0.22, CLEAVE_WAVE = 0.55, CLEAVE_SCAR_DAYS = 60;
+// below the caster's feet the gorge goes this deep; above them, everything in its path goes
+export const CLEAVE_DIG = 6;
+// Cataclysmic nova: the casting circle for NOVA_CIRCLE s, then a ring of lava pillars every NOVA_EVERY s,
+// NOVA_STEP tiles further out each time, from the caster's feet to the edge.
+export const NOVA_CIRCLE = 0.9, NOVA_EVERY = 0.11, NOVA_STEP = 2.2, NOVA_SEAR = 4;
+// Celestial judgment: the heavens open for JUDGMENT_OPEN s, then the sword falls for JUDGMENT_FALL s.
+export const JUDGMENT_OPEN = 1.4, JUDGMENT_FALL = 0.45;
+// The world stands still: what it holds until slain (everything below a Legendary III).
+export const STILL_HOLDS = { tier: 'legendary', grade: 3 };
+export function heldTillSlain(kind) {
+  const tier = ENEMY_KINDS[kind]?.tier;
+  if (!tier) return false;
+  const at = TIERS.indexOf(tier), top = TIERS.indexOf(STILL_HOLDS.tier);
+  return at < top || (at === top && gradeOf(tier, levelOf(kind, tier)) < STILL_HOLDS.grade);
+}
+// Sovereign form keeps the body this far over the ground (game.physics).
+export const SOVEREIGN_HOVER = 1.3;
+// Ground slam: up three trees' height, a moment at the top, then down onto the spot it left (tickRite).
+export const SLAM_RISE = 0.55, SLAM_HANG = 0.25, SLAM_FALL = 0.3, SLAM_HEIGHT = 18;
+// How long a skill that charges while its key is held (Fireball, Piercing shot) can charge, in seconds.
+export const CHARGE_MAX = 2;
+// Armament Will: a blow's black lightning reaches this far round the one struck, and each blow that lands
+// draws the hardening out by HAKI_STACK s, to ARMAMENT_MAX s left at most
+export const HAKI_SPLASH = 2.4, HAKI_STACK = 0.6, ARMAMENT_MAX = 15;
+// Cosmic rift: the hand cast down after the channel, before the crack opens
+export const RIFT_GESTURE = 0.45;
+// How high a dash can carry the body up a ledge or a wall it meets, at most.
+export const DASH_CLIMB = 6;
+const ease3 = (k) => 1 - (1 - Math.min(1, Math.max(0, k))) ** 3;
 const STRIKE_SPOT = 0.65; // the share of Meteor Call's meteors that come down on a creature in the circle
 export const METEOR_FALL = 0.45; // seconds one of Meteor Call's meteors is seen falling before it lands
 // The meteor cast (Meteor, Meteor Fall): a channel in a growing circle (the node's `cast`, shorter by rank),
@@ -88,6 +124,9 @@ export class Actives {
     this.descent = null; // { id, sx, sy, sz, tx, ty, tz, peakY, t, riseTime, totalTime, radius, power, stun, knock, great, look }
     this.flashImmune = 0; // brief invulnerability window after Flash Step
     this.blade = null; // a sword art under way: { id, phase: 'pose'|'dash'|'charge'|'cut', t, air, ... } (see cast_blade_art)
+    this.rite = null; // an EX or rank art playing out: { id, kind, phase, t, ... } (see tickRite)
+    this.still = null; // the world held still: { id, x, z, r, held: Set of creatures } (see cast_stillworld)
+    this.spent = new Set(); // arts used once a fight (Heaven cleave), until the fight is over
     this.meteor = null; // a meteor being called: { id, phase: 'channel'|'release', t, time, tx, ty, tz, ... } (see cast_meteor)
     this.shots = []; // skill bolts in flight: { id, x, y, z, vx, vz, left, power, radius, pierce, burn, struck, look }
     this.zones = []; // ground being struck: { id, x, z, r, t, every, wait, power, single, self, burn, ranged, look }
@@ -97,7 +136,7 @@ export class Actives {
 
   // ---- what is in force ----
   buffMod(key) { return this.buffs.reduce((sum, b) => sum + (b.mods[key] ?? 0), 0); }
-  get immune() { return !!this.dash || !!this.descent || !!this.blade || !!this.meteor?.star || this.flashImmune > 0 || this.buffs.some((b) => b.mods.immune); }
+  get immune() { return !!this.dash || !!this.descent || !!this.blade || !!this.rite?.immune || !!this.meteor?.star || this.flashImmune > 0 || this.buffs.some((b) => b.mods.immune); }
   buffOf(id) { return this.buffs.find((b) => b.id === id) ?? null; }
 
   // ---- costs ----
@@ -125,18 +164,31 @@ export class Actives {
   blocker(id) {
     const g = this.game, node = NODE[id], a = node?.active;
     if (this.meteor) return `${NODE[this.meteor.id].name} is being cast`;
+    if (this.rite?.lock) return `${NODE[this.rite.id].name} is being cast`;
     if (!a || !this.rank(id)) return node?.questArt ? `Unlock via ${node.questPath ?? 'Progression Paths'}` : node?.granted ? `Granted at guild rank ${node.grantedRank ?? 'EX'}` : 'Not learned';
     if (STRIKING.has(a.kind) && g.inNeutralZone) return 'Neutral Zone: no fighting inside the Great Exile Pardon City of Velaris';
     if (this.left(id) > 0) return `${node.name} is ready in ${Math.ceil(this.left(id))} s`;
+    if (a.oncePerFight && this.spent.has(id)) return `${node.name} is spent until this fight is over`;
+    if (a.kind === 'stillworld' && this.still) return 'The world already stands still';
     if ((g.player.mana ?? 0) < this.manaCost(id)) return `Not enough mana for ${node.name}`;
-    const poseidonUnderwater = g.submerged && !g.vehicle && g.setPassive.underwaterSkills;
     if (!g.canShoot) return 'Not from a vehicle';
-    if (g.submerged && !poseidonUnderwater) return 'Not under water';
+    // a bow skill takes up a bow from the pack if none is in hand (equipBow)
     if (a.bow || a.kind === 'volley') {
-      if (!rangedOf(g.held)) return `${node.name} needs a bow or crossbow in hand`;
+      if (!rangedOf(g.held) && this.bowSlot() < 0) return `${node.name} needs a bow or crossbow`;
       if (nextArrowSlot(g.inv.slots) < 0) return 'No arrows';
     }
     return '';
+  }
+
+  // Where a bow or crossbow is in the pack (-1: none).
+  bowSlot() { return this.game.inv.slots.findIndex((s) => !!rangedOf(s)); }
+
+  // A bow skill cast with no bow in hand takes one up first.
+  equipBow() {
+    const g = this.game;
+    if (rangedOf(g.held)) return;
+    const i = this.bowSlot();
+    if (i >= 0) g.equip(i);
   }
 
   // The active on a key of the skill bar.
@@ -154,7 +206,8 @@ export class Actives {
   // Returns true when it went off.
   cast(id, aim = {}) {
     if (this.descent && this.descent.id === id && (this.descent.phase === 'hover' || this.descent.phase === 'leap')) {
-      return this.confirmHeroDescent(aim);
+      // aimed in the air (touch): a second press slams onto the mark as steered, not a new guess
+      return this.confirmHeroDescent(this.descent.airAim ? {} : aim);
     }
     const g = this.game, why = this.blocker(id);
     if (why) {
@@ -178,17 +231,24 @@ export class Actives {
     // a bow skill's ranged bonus joins the damage pool (see damageBonus in game.js), not multiplies it
     const power = g.skillPower * (a.ranged ? (1 + g.damageBonus('ranged')) / (1 + g.damageBonus()) : 1);
     const fx = p.x, fy = p.y, fz = p.z; // where the caster stood, for a skill that moves them (Blink, the warps)
+    // a skill that charges while its key is held (aim.charge, seconds) costs more the longer it charged,
+    // and charges no further than the mana there is
+    let charge = a.charged ? Math.min(1, Math.max(0, (aim.charge ?? 0) / CHARGE_MAX)) : 0;
+    const base = this.manaCost(id);
+    if (charge && a.chargeMana) charge = Math.min(charge, Math.max(0, ((p.mana ?? 0) / base - 1) / a.chargeMana));
+    const cost = base * (1 + (a.chargeMana ?? 0) * charge);
+    if (a.bow || a.kind === 'volley') this.equipBow();
     // body: the creature (or person) under the cursor, for a skill that keeps to its target (the sword arts)
-    const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r, body: aim.body ?? null });
+    const ok = this['cast_' + a.kind](id, a, v, { p, dx, dz, at, power, r, body: aim.body ?? null, charge, airAim: !!aim.airAim });
     if (ok === false) {
       if (person) person.aimed = wasAimed ?? 0;
       return false;
     }
     // a meteor's mana is drawn into its circle over the channel (tickMeteor), the rest is paid now
     if (a.kind === 'meteor' || a.kind === 'starfall') this.meteor.owed = this.manaCost(id);
-    else p.mana = Math.max(0, (p.mana ?? 0) - this.manaCost(id));
+    else p.mana = Math.max(0, (p.mana ?? 0) - cost);
     this.cool[id] = this.cooldownOf(id);
-    g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, y: p.y, z: p.z, fx, fy, fz, dx, dz, tx: at.x, tz: at.z, r: v('radius') ?? 0, rank: r, ex: a.haki && g.progress.hasGuildRank('EX') });
+    g.emit('skill', { id, kind: a.kind, look: a.look ?? id, x: p.x, y: p.y, z: p.z, fx, fy, fz, dx, dz, tx: at.x, tz: at.z, r: v('radius') ?? 0, rank: r, charge, ex: a.haki && g.progress.hasGuildRank('EX') });
     g.emit('progress');
     return true;
   }
@@ -240,21 +300,48 @@ export class Actives {
    */
   cast_dash(id, a, v, { p, dx, dz, at }) {
     const [ux, uz] = this.toward(p, at, dx, dz);
-    this.dash = { dx: (ux * v('dist')) / DASH_TIME, dz: (uz * v('dist')) / DASH_TIME, t: DASH_TIME };
+    this.dash = { dx: (ux * v('dist')) / DASH_TIME, dz: (uz * v('dist')) / DASH_TIME, t: DASH_TIME, climb: v('climb') ?? DASH_CLIMB };
     return true;
   }
 
-  // Straight to the cursor (as far as the range), stopping at the first thing in the way.
+  // One step of a dash. Where something stands in the way, a ledge, a wall or a cliff no higher than
+  // the dash can climb, the body is carried up onto it and goes on.
+  dashStep(mx, mz) {
+    const g = this.game, p = g.player, x = p.x, z = p.z;
+    g.move(mx, mz);
+    if (Math.hypot(p.x - x - mx, p.z - z - mz) < 1e-6 || !this.dash) return;
+    const len = Math.hypot(mx, mz) || 1, ax = p.x + (mx / len) * 0.45, az = p.z + (mz / len) * 0.45;
+    const top = g.standY(ax, az, p.y + this.dash.climb);
+    if (!(top > p.y + 0.4) || top - p.y > this.dash.climb) return;
+    p.y = top + 0.02;
+    p.vy = 0;
+    this.dash.climbed = (this.dash.climbed ?? 0) + 1;
+    g.move(p.x - x === 0 ? mx : 0, p.z - z === 0 ? mz : 0);
+  }
+
+  // Straight to the cursor (as far as the range), through whatever is in the way: walls, trees, houses
+  // and rock. It comes out on the clear spot nearest the end of its reach, on the ground or the floor
+  // there; in the air it keeps its height.
   cast_blink(id, a, v, { p, at }) {
-    const g = this.game, far = Math.min(v('range'), Math.hypot(at.x - p.x, at.z - p.z));
-    if (far < 1) return false;
-    const ux = (at.x - p.x) / Math.hypot(at.x - p.x, at.z - p.z), uz = (at.z - p.z) / Math.hypot(at.x - p.x, at.z - p.z);
-    for (let d = 0; d < far; d += 0.4) {
-      const x = p.x, z = p.z;
-      g.move(ux * 0.4, uz * 0.4);
-      if (Math.hypot(p.x - x, p.z - z) < 0.05) break;
+    const g = this.game, d = Math.hypot(at.x - p.x, at.z - p.z);
+    if (d < 1) return false;
+    const far = Math.min(v('range'), d), ux = (at.x - p.x) / d, uz = (at.z - p.z) / d, y0 = p.y;
+    const aloft = p.y > g.standY(p.x, p.z) + 1;
+    for (let s = far; s >= 0.5; s -= 0.4) {
+      const x = p.x + ux * s, z = p.z + uz * s, floor = g.standY(x, z, Math.max(y0, g.topAt?.(x, z) ?? y0));
+      const y = aloft ? Math.max(floor, y0) : floor;
+      p.y = y;
+      const clear = !g.blocked(x, z, 0.3) && g.canEnter?.(x, z) !== false;
+      p.y = y0;
+      if (!clear) continue;
+      p.x = x;
+      p.z = z;
+      p.y = y;
+      p.vy = 0;
+      g.revealForPlayer?.();
+      return true;
     }
-    return true;
+    return false;
   }
 
   /**
@@ -359,11 +446,12 @@ export class Actives {
    * pausing high above to adjust aim cleanly, then crashing onto the final target.
    * Benefits: Supports interactive cursor/movement target adjustment while airborne and auto-dives if unconfirmed.
    */
-  cast_hero_descent(id, a, v, { p, dx, dz, at, power }) {
+  cast_hero_descent(id, a, v, { p, dx, dz, at, power, airAim = false }) {
     const g = this.game;
     if (this.descent) return false;
     const range = v('range') ?? 120;
-    const dest = this.resolveLandingSpot(p, at, dx, dz, range);
+    // airAim (touch): rise straight up with the mark beneath, and pick the landing from the air
+    const dest = airAim ? { x: p.x, y: g.standY(p.x, p.z), z: p.z } : this.resolveLandingSpot(p, at, dx, dz, range);
     // Part 1 Takeoff Shatter: fractures launch terrain (heals in 0.5 days like takeoff craters)
     const takeoffY = g.standY(p.x, p.z);
     g.carveCrater?.(p.x, p.z, 3.2, 1.1, { shatterAt: g.day + g.time + 0.5 });
@@ -385,7 +473,8 @@ export class Actives {
       t: 0,
       riseTime: 0.9,
       hoverTime: 0,
-      maxHover: 4.0,
+      maxHover: airAim ? 6.0 : 4.0,
+      airAim,
       diveTime: 0.32,
       diveT: 0,
       radius: v('radius') ?? a.radius ?? 12,
@@ -419,6 +508,23 @@ export class Actives {
     d.tx = dest.x;
     d.ty = dest.y;
     d.tz = dest.z;
+    return true;
+  }
+
+  // Slides the landing mark by (mx, mz) tiles while hovering, kept within range of the hero and off
+  // blocked ground (the mark stays put rather than jump when the slide would land on a wall).
+  nudgeHeroDescent(mx, mz) {
+    const d = this.descent;
+    if (!d || d.phase !== 'hover' || !(mx || mz)) return false;
+    const g = this.game, p = g.player, range = d.range ?? 120;
+    let x = d.tx + mx, z = d.tz + mz;
+    const far = Math.hypot(x - p.x, z - p.z);
+    if (far > range) [x, z] = [p.x + ((x - p.x) * range) / far, p.z + ((z - p.z) * range) / far];
+    const y = g.standY(x, z);
+    if (g.blocked?.(x, z, 0.3, false, y)) return false;
+    d.tx = x;
+    d.ty = y;
+    d.tz = z;
     return true;
   }
 
@@ -564,7 +670,7 @@ export class Actives {
       for (let i = 0; i < 4; i++) {
         p.x += (b.ux * speed * stepDt) / 4;
         p.z += (b.uz * speed * stepDt) / 4;
-        const top = g.standY(p.x, p.z, p.y + DASH_CLIMB);
+        const top = g.standY(p.x, p.z, p.y + BLADE_DASH_CLIMB);
         if (top > p.y) [p.y, p.vy] = [top, 0];
       }
       if (b.t >= BLADE_DASH) this.releaseBladeArt();
@@ -806,10 +912,14 @@ export class Actives {
     return true;
   }
 
-  cast_bolt(id, a, v, { p, dx, dz, at, power }) {
-    const tx = at.x - p.x, tz = at.z - p.z, d = Math.hypot(tx, tz);
-    const [ux, uz] = d > 0.5 ? [tx / d, tz / d] : [dx, dz];
-    this.shots.push({ id, x: p.x + ux * 0.6, y: p.y + 1.2, z: p.z + uz * 0.6, vx: ux * a.speed, vz: uz * a.speed, left: a.range, power: power * v('power'), radius: a.radius ?? 0, pierce: !!a.pierce, burn: a.burn ?? 0, struck: new Set(), look: a.look ?? id });
+  cast_bolt(id, a, v, { p, dx, dz, at, power, charge = 0 }) {
+    const [ux, uy, uz] = this.aim3(p, at, dx, dz);
+    // a charged bolt (Fireball held) is bigger, hits harder and burns longer
+    const grow = 1 + (a.chargeSize ?? 0) * charge, punch = 1 + (a.chargePower ?? 0) * charge;
+    this.shots.push({
+      id, x: p.x + ux * 0.6, y: p.y + 1.2, z: p.z + uz * 0.6, vx: ux * a.speed, vy: uy * a.speed, vz: uz * a.speed, left: (a.range ?? 24) + (Math.abs(uy) > 0 ? 20 : 0),
+      power: power * v('power') * punch, radius: (v('radius') ?? a.radius ?? 0) * grow, pierce: !!a.pierce, burn: (a.burn ?? 0) * grow, struck: new Set(), look: a.look ?? id, size: grow, charge,
+    });
     return true;
   }
 
@@ -1061,6 +1171,7 @@ export class Actives {
       id, x, z, r: radius, subRadius: a.subRadius ?? 0, t: time, maxT: time, every: a.every ?? 0,
       wait: a.delay ?? 0, power: power * v('power'), single: !!a.single, self, burn: a.burn ?? 0,
       stun: v('stun') ?? 0, slow: v('slow') ?? 0, fear: v('fear') ?? 0, pull: !!a.pull, devour: !!a.devour, great: a.great ?? 1, look: a.look ?? id, fired: false,
+      crack: !!a.crack, ...(a.crack ? (([ux, uz]) => ({ ux, uz }))(this.toward(p, at, 1, 0)) : {}),
       ...(a.haki ? { haki: true, hakiStage: this.rank(id), hakiEx: this.game.progress.hasGuildRank('EX'), will: this.game.progress.level * (1 + WILL_PER_RANK * (Math.max(1, this.rank(id)) - 1)) } : {}),
     });
     return true;
@@ -1143,7 +1254,9 @@ export class Actives {
 
   // Everything within `range` of the caster and inside an `arc`-degree wedge toward the aim.
   cast_cone(id, a, v, { p, dx, dz, at, power }) {
-    const [ux, uz] = this.toward(p, at, dx, dz), range = v('range'), half = ((a.arc ?? 60) * Math.PI) / 360;
+    // from the air the breath goes down onto the ground ahead: it reaches as much further as the caster is high
+    const g = this.game, floor = g.standY(p.x, p.z), drop = Math.max(0, (p.y ?? floor) - floor);
+    const [ux, uz] = this.toward(p, at, dx, dz), range = v('range') + drop * 0.9, half = ((a.arc ?? 60) * Math.PI) / 360;
     for (const b of this.within(p.x, p.z, range, true)) {
       const ox = b.x - p.x, oz = b.z - p.z, d = Math.hypot(ox, oz) || 0.01;
       // a body partly inside the wedge counts: its own half-width widens the angle it can be at
@@ -1155,7 +1268,16 @@ export class Actives {
     for (let dist = 1.5; dist <= range; dist += 2) {
       this.game.damageNonPlayerStructures?.(p.x + ux * dist, p.z + uz * dist, Math.max(1.5, dist * Math.sin(half)), coneDmg);
     }
-    this.game.emit('skillcone', { x: p.x, z: p.z, dx: ux, dz: uz, range, arc: a.arc ?? 60, look: a.look ?? id });
+    if (a.embers) {
+      // fire takes hold on the ground it swept, and keeps burning what stands in it
+      const mx = p.x + ux * range * 0.55, mz = p.z + uz * range * 0.55;
+      this.game.scorch?.(mx, mz, range * 0.45);
+      this.zones.push({
+        id, x: mx, z: mz, r: range * 0.45, subRadius: 0, t: v('embers'), maxT: v('embers'), every: 0.6, wait: 0.6, power: power * v('power') * 0.12, single: false,
+        self: false, burn: 2, stun: 0, slow: 0, fear: 0, pull: false, devour: false, great: 1, look: 'embers', fired: false, ux, uz,
+      });
+    }
+    this.game.emit('skillcone', { x: p.x, y: p.y, z: p.z, dx: ux, dz: uz, range, arc: a.arc ?? 60, look: a.look ?? id, drop, embers: v('embers') ?? 0 });
     return true;
   }
 
@@ -1177,7 +1299,36 @@ export class Actives {
     }
     g.useArrow(slot);
     g.emit('shoot', { dx: Math.cos(base), dz: Math.sin(base), crossbow: !!ranged.reload });
+    g.emit('volley', { id, x: p.x, y: p.y, z: p.z, base, n, spread: 0.09, arrow, edge: ITEMS[arrow].edge ?? null });
     return true;
+  }
+
+  // Piercing shot: a real arrow from the pack, drawn as long as the key is held (charge), loosed through
+  // everything in a line; the arrow's own edge (fire, frost, venom) goes into every wound it makes.
+  cast_arrow_shot(id, a, v, { p, dx, dz, at, power, charge = 0 }) {
+    const g = this.game, slot = nextArrowSlot(g.inv.slots), arrow = g.inv.slots[slot].id, edge = ITEMS[arrow].edge ?? null;
+    const [ux, uy, uz] = this.aim3(p, at, dx, dz, 1.3), k = 1 + (a.chargePower ?? 1) * charge, speed = a.speed * (1 + 0.4 * charge);
+    this.shots.push({
+      id, x: p.x + ux * 0.6, y: p.y + 1.3, z: p.z + uz * 0.6, vx: ux * speed, vy: uy * speed, vz: uz * speed, left: v('range') * (1 + 0.5 * charge),
+      power: power * v('power') * k * (edge ? 1.1 : 1), radius: 0, pierce: true, burn: edge === 'ember' ? 2 + 2 * charge : 0, slow: edge === 'frost' ? 3 : 0,
+      edge, struck: new Set(), look: 'arrow', arrow, charge, stun: 0.3 + 0.5 * charge,
+    });
+    g.useArrow(slot);
+    g.emit('shoot', { dx: ux, dz: uz, crossbow: !!rangedOf(g.held)?.reload });
+    g.emit('pierceshot', { id, x: p.x, y: p.y, z: p.z, ux, uy, uz, arrow, edge, charge });
+    return true;
+  }
+
+  // The way from the caster's hands (`up` over the feet) to the point aimed at, in three dimensions, so a
+  // shot from high in the air or from the sea comes down onto it: [ux, uy, uz].
+  aim3(p, at, dx, dz, up = 1.2) {
+    const g = this.game, ox = at.x - p.x, oz = at.z - p.z, flat = Math.hypot(ox, oz);
+    const [ux, uz] = flat > 0.5 ? [ox / flat, oz / flat] : [dx, dz];
+    const ty = Number.isFinite(at.y) ? at.y + 0.6 : (g.topAt?.(at.x, at.z) ?? p.y) + 0.6, rise = ty - (p.y + up);
+    // only a real drop or climb tilts it; on level ground it flies flat
+    if (flat < 0.5 || Math.abs(rise) < 2.5) return [ux, 0, uz];
+    const len = Math.hypot(flat, rise);
+    return [(ux * flat) / len, rise / len, (uz * flat) / len];
   }
 
   // ---- striking ----
@@ -1263,6 +1414,342 @@ export class Actives {
     this.game.clampVitals?.();
   }
 
+  // ---- the rites: EX and rank arts that play out in beats (this.rite, advanced in tickRite) ----
+  get busy() { return !!(this.blade || this.descent || this.meteor || this.rite); }
+
+  // What the view needs of the rite under way, for its 'rite' event.
+  riteEvent(extra = {}) {
+    const p = this.game.player, r = this.rite;
+    return { id: r.id, kind: r.kind, phase: r.phase, look: r.look, x: p.x, y: p.y, z: p.z, tx: r.tx, ty: r.ty, tz: r.tz, ux: r.ux, uz: r.uz, radius: r.radius, length: r.length, width: r.width, ...extra };
+  }
+
+  setRite(phase, extra) {
+    this.rite.phase = phase;
+    this.rite.t = 0;
+    this.game.emit('rite', this.riteEvent(extra));
+  }
+
+  // Decree of ending: rise in the circle, then the decree strikes everything in reach (tickRite).
+  cast_decree(id, a, v, { p, dx, dz, power }) {
+    if (this.busy) return false;
+    this.rite = {
+      id, kind: 'decree', phase: 'rise', t: 0, immune: true, lock: true, hold: true, look: a.look ?? id, baseY: p.y, sx: p.x, sz: p.z,
+      tx: p.x, ty: p.y, tz: p.z, ux: dx, uz: dz, radius: v('radius'), power: power * v('power'), stun: v('stun'), knock: a.knock ?? 6,
+    };
+    this.game.emit('rite', this.riteEvent({ time: DECREE_RISE }));
+    return true;
+  }
+
+  // The world stands still: what is short of a Legendary III stays frozen until it is slain (tickStill);
+  // the mightiest are only held for the node's stun.
+  cast_stillworld(id, a, v, { p }) {
+    const g = this.game, r = v('radius'), held = new Set(), at = [];
+    for (const b of this.within(p.x, p.z, r, true)) {
+      at.push({ x: b.x, y: b.y, z: b.z, h: b.h });
+      if (b.enemy && !b.keeper && heldTillSlain(b.enemy.kind)) {
+        held.add(b.enemy);
+        b.enemy.stun = Math.max(b.enemy.stun ?? 0, 1);
+        b.enemy.stilled = true;
+      } else this.hit(b, 0, { stun: v('stun') });
+    }
+    if (held.size) this.still = { id, x: p.x, z: p.z, r, held };
+    g.emit('skillstruck', { id, look: a.look ?? id, x: p.x, z: p.z, r, at, held: held.size });
+    return true;
+  }
+
+  tickStill() {
+    const g = this.game, s = this.still;
+    for (const e of [...s.held]) {
+      if (e.hp <= 0 || !g.enemies.includes(e)) {
+        s.held.delete(e);
+        continue;
+      }
+      e.stun = Math.max(e.stun ?? 0, 0.5);
+      e.kx = e.kz = 0;
+    }
+    if (!s.held.size) {
+      this.still = null;
+      g.emit('stillend', { id: s.id, x: s.x, z: s.z, r: s.r });
+    }
+  }
+
+  // Heaven cleave: no dash. The sword held out, raised as it grows huge in a golden aura, then brought down,
+  // and the cut runs out along the ground, splitting whatever stands in its way (tickRite).
+  cast_heaven_cleave(id, a, v, { p, dx, dz, at, power }) {
+    if (this.busy) return false;
+    const [ux, uz] = this.toward(p, at, dx, dz), length = v('length');
+    this.spent.add(id);
+    this.rite = {
+      id, kind: 'cleave', phase: 'poise', t: 0, immune: true, lock: true, look: a.look ?? id, sx: p.x, sy: p.y, sz: p.z, ux, uz,
+      tx: p.x + ux * length, ty: p.y, tz: p.z + uz * length, length, width: v('width'), depth: v('depth'),
+      power: power * v('power'), stun: v('stun'), knock: a.knock ?? 10, great: v('great') ?? 1, done: 0, struck: new Set(), bodies: new Set(),
+    };
+    this.game.emit('rite', this.riteEvent({ time: CLEAVE_POISE }));
+    return true;
+  }
+
+  // How far a nova reaches: its radius, growing with the caster's level (see the node's grow).
+  novaRadius(a, rank = 1) {
+    const base = atRank(a.radius, rank), lv = this.game.progress?.level ?? 1;
+    return Math.min(a.maxRadius ?? Infinity, base + Math.max(0, lv - (a.growFrom ?? 0)) * (a.grow ?? 0));
+  }
+
+  // Cataclysmic nova: the casting circle, then the ground erupts ring by ring out from the caster (tickRite).
+  cast_nova(id, a, v, { p, dx, dz, power, r }) {
+    if (this.busy) return false;
+    const radius = this.novaRadius(a, r);
+    this.rite = {
+      id, kind: 'nova', phase: 'circle', t: 0, immune: true, lock: true, look: a.look ?? id, tx: p.x, ty: p.y, tz: p.z, ux: dx, uz: dz,
+      radius, power: power * v('power'), burn: v('burn') ?? 0, stun: v('stun') ?? 0, slow: v('slow') ?? 0, knock: a.knock ?? 6, rings: Math.ceil(radius / NOVA_STEP) + 1, next: 0, struck: new Set(),
+      circle: a.circle ?? NOVA_CIRCLE,
+    };
+    // the circle sears what stands close round the caster as it is drawn
+    for (const b of this.within(p.x, p.z, Math.min(NOVA_SEAR, radius * 0.5), true)) this.hit(b, this.rite.power * 0.15, { burn: this.rite.burn, slow: this.rite.slow, stun: 0.3 });
+    this.game.emit('rite', this.riteEvent({ time: this.rite.circle }));
+    return true;
+  }
+
+  // Cosmic rift: a channel in a circle that grows, the hand cast down, then a crack opening in space over the
+  // point aimed at, that drags what is near into it (tickRite, then a 'rift' zone; see tickZones).
+  cast_rift(id, a, v, { p, at, power }) {
+    if (this.busy) return false;
+    const g = this.game, far = Math.hypot(at.x - p.x, at.z - p.z), reach = v('range') ?? 30, k = far > reach ? reach / far : 1;
+    const tx = p.x + (at.x - p.x) * k, tz = p.z + (at.z - p.z) * k, ty = g.topAt?.(tx, tz) ?? g.ground(tx, tz);
+    const [ux, uz] = this.toward(p, { x: tx, z: tz }, 0, 1);
+    this.rite = {
+      id, kind: 'rift', phase: 'channel', t: 0, lock: true, look: a.look ?? id, tx, ty, tz, ux, uz, radius: v('radius'), power: power * v('power'),
+      stun: v('stun') ?? 1, great: a.great ?? 1, channel: v('cast') ?? 2, open: v('time') ?? 3, every: a.every ?? 0.5,
+    };
+    g.emit('rite', this.riteEvent({ time: this.rite.channel }));
+    return true;
+  }
+
+  // Ground slam: a leap three trees high, straight up, and down again onto the spot it left (tickRite).
+  cast_slam(id, a, v, { p, dx, dz, power }) {
+    if (this.busy) return false;
+    const floor = this.game.standY(p.x, p.z);
+    this.rite = {
+      id, kind: 'slam', phase: 'leap', t: 0, immune: true, lock: true, hold: true, look: a.look ?? id, sx: p.x, sz: p.z, baseY: floor,
+      tx: p.x, ty: floor, tz: p.z, ux: dx, uz: dz, radius: v('radius'), power: power * v('power'), stun: v('stun'), knock: a.knock ?? 3,
+      height: a.height ?? SLAM_HEIGHT, from: p.y,
+    };
+    this.game.emit('rite', this.riteEvent({ time: SLAM_RISE, height: this.rite.height }));
+    return true;
+  }
+
+  // Celestial judgment: the heavens open over the point aimed at, and a colossal sword falls into it (tickRite).
+  cast_judgment(id, a, v, { p, at, power }) {
+    if (this.busy) return false;
+    const g = this.game, far = Math.hypot(at.x - p.x, at.z - p.z), k = far > (a.range ?? 40) ? (a.range ?? 40) / far : 1;
+    const tx = p.x + (at.x - p.x) * k, tz = p.z + (at.z - p.z) * k, ty = g.topAt?.(tx, tz) ?? g.ground(tx, tz);
+    const [ux, uz] = this.toward(p, { x: tx, z: tz }, 0, 1);
+    this.rite = {
+      id, kind: 'judgment', phase: 'open', t: 0, immune: true, lock: true, look: a.look ?? id, tx, ty, tz, ux, uz, radius: v('radius'),
+      impact: power * v('impact'), power: power * v('power'), stun: v('stun'), great: v('great') ?? 1, time: v('time'), every: a.every ?? 0.6,
+    };
+    g.emit('rite', this.riteEvent({ time: JUDGMENT_OPEN, fall: JUDGMENT_FALL }));
+    return true;
+  }
+
+  // The top layer of ground broken round (x, z), and a cross cut into it along (ux, uz) and across it; it
+  // heals in time (restoreShatteredGround). Gravity Crush and Ground slam. Returns the length of an arm.
+  // look: told to the view ('groundcross'), for the glow of the cut; none when the caller draws its own.
+  breakCross(x, z, radius, ux, uz, look = null, floorY = null) {
+    const g = this.game, days = METEOR_HEAL / (DAY_SECONDS * (g.rules?.dayLength ?? 1)), shatterAt = g.day + g.time + days;
+    const floor = floorY ?? g.standY(x, z), arm = radius * 1.1, n = Math.hypot(ux, uz) || 1;
+    g.carveCrater?.(x, z, radius * 0.8, 0.5, { shatterAt });
+    for (const [cx, cz] of [[ux / n, uz / n], [-uz / n, ux / n]]) g.cleaveGround?.(x, z, cx, cz, -arm, arm, 0.7, 1, { floorY: floor - 1, shatterAt });
+    if (look) g.emit('groundcross', { x, z, y: floor, ux: ux / n, uz: uz / n, arm, radius, look });
+    return arm;
+  }
+
+  // Armament Will in a blow struck with it: black lightning from the one struck into whatever stands close
+  // round it, and every blow that lands draws the hardening out a little longer (to ARMAMENT_MAX s left).
+  hakiBlow(e, power) {
+    const g = this.game, b = this.buffOf('armament_haki');
+    if (!b) return;
+    const shaken = [];
+    for (const o of this.within(e.x, e.z, HAKI_SPLASH, true)) {
+      if (o.enemy === e) continue;
+      const d = Math.hypot(o.x - e.x, o.z - e.z) || 1;
+      this.hit(o, power * 0.4, { kx: (o.x - e.x) / d, kz: (o.z - e.z) / d, shove: 3, stun: 0.35 });
+      shaken.push({ x: o.x, y: o.y, z: o.z });
+    }
+    b.t = Math.min(ARMAMENT_MAX, b.t + HAKI_STACK);
+    b.time = Math.max(b.time, b.t);
+    const p = g.player;
+    g.emit('hakistrike', { x: e.x, y: e.y ?? g.standY(e.x, e.z), z: e.z, fx: p.x, fy: p.y, fz: p.z, shaken, left: b.t });
+  }
+
+  tickRite(dt) {
+    const g = this.game, p = g.player, r = this.rite;
+    r.t += dt;
+    if (r.kind === 'decree') {
+      p.x = r.sx;
+      p.z = r.sz;
+      p.vy = 0;
+      if (r.phase === 'rise') {
+        p.y = r.baseY + DECREE_LIFT * ease3(r.t / DECREE_RISE);
+        if (r.t < DECREE_RISE) return;
+        const at = [];
+        for (const b of this.within(r.sx, r.sz, r.radius, true)) {
+          const d = Math.hypot(b.x - r.sx, b.z - r.sz) || 1;
+          at.push({ x: b.x, y: b.y, z: b.z, h: b.h ?? 1.6 });
+          this.hit(b, r.power, { kx: (b.x - r.sx) / d, kz: (b.z - r.sz) / d, shove: r.knock, stun: r.stun });
+        }
+        g.damageNonPlayerStructures?.(r.sx, r.sz, Math.min(8, r.radius), Math.max(4, r.power * 0.05));
+        g.emit('tremor', { intensity: 0.9, x: r.sx, z: r.sz, source: 'skill' });
+        // where each one stood, for the chained lightning
+        return void this.setRite('release', { at: at.slice(0, 40), time: DECREE_RELEASE });
+      }
+      if (r.phase === 'release') {
+        p.y = r.baseY + DECREE_LIFT;
+        if (r.t >= DECREE_RELEASE) this.setRite('descend', { time: DECREE_DESCEND });
+        return;
+      }
+      const floor = g.topAt?.(p.x, p.z) ?? r.baseY;
+      p.y = floor + (r.baseY + DECREE_LIFT - floor) * (1 - ease3(r.t / DECREE_DESCEND));
+      if (r.t >= DECREE_DESCEND) {
+        p.y = floor;
+        this.endRite();
+      }
+      return;
+    }
+    if (r.kind === 'cleave') {
+      if (r.phase !== 'wave') {
+        p.x = r.sx;
+        p.z = r.sz;
+      }
+      if (r.phase === 'poise') {
+        if (r.t >= CLEAVE_POISE) this.setRite('raise', { time: CLEAVE_RAISE });
+        return;
+      }
+      if (r.phase === 'raise') {
+        if (r.t >= CLEAVE_RAISE) this.setRite('strike', { time: CLEAVE_STRIKE });
+        return;
+      }
+      if (r.phase === 'strike') {
+        if (r.t < CLEAVE_STRIKE) return;
+        g.emit('tremor', { intensity: 1, x: r.sx, z: r.sz, source: 'skill' });
+        return void this.setRite('wave', { time: CLEAVE_WAVE });
+      }
+      // the cut runs out along the ground: what it reaches is struck once, and the ground it passes split
+      const reach = r.length * Math.min(1, r.t / CLEAVE_WAVE);
+      if (reach > r.done) {
+        const from = r.done, half = r.width / 2;
+        this.strikeStrip(r.sx + r.ux * from, r.sz + r.uz * from, r.ux, r.uz, reach - from, half, r.power, r);
+        const days = CLEAVE_SCAR_DAYS;
+        g.cleaveGround?.(r.sx, r.sz, r.ux, r.uz, Math.max(1.2, from), reach, half, r.depth, { floorY: r.sy - CLEAVE_DIG, shatterAt: g.day + g.time + days });
+        r.done = reach;
+      }
+      if (r.t >= CLEAVE_WAVE + 0.3) this.endRite({ hits: r.struck.size });
+      return;
+    }
+    if (r.kind === 'nova') {
+      if (r.phase === 'circle') {
+        p.x = r.tx;
+        p.z = r.tz;
+        if (r.t >= r.circle) {
+          r.lock = r.immune = false;
+          this.setRite('erupt', { rings: r.rings, every: NOVA_EVERY, step: NOVA_STEP });
+          g.emit('tremor', { intensity: 0.9, x: r.tx, z: r.tz, source: 'skill' });
+        }
+        return;
+      }
+      while (r.next < r.rings && r.t >= r.next * NOVA_EVERY) this.novaRing(r, r.next++);
+      if (r.next >= r.rings && r.t >= r.rings * NOVA_EVERY + 0.3) this.endRite();
+      return;
+    }
+    if (r.kind === 'slam') {
+      p.x = r.sx;
+      p.z = r.sz;
+      p.vy = 0;
+      const top = r.baseY + r.height;
+      if (r.phase === 'leap') {
+        p.y = r.from + (top - r.from) * ease3(r.t / SLAM_RISE);
+        if (r.t >= SLAM_RISE) this.setRite('hang', { time: SLAM_HANG });
+        return;
+      }
+      if (r.phase === 'hang') {
+        p.y = top;
+        if (r.t >= SLAM_HANG) this.setRite('fall', { time: SLAM_FALL });
+        return;
+      }
+      if (r.phase === 'fall') {
+        const k = Math.min(1, r.t / SLAM_FALL);
+        p.y = top - r.height * k * k;
+        if (r.t < SLAM_FALL) return;
+        p.y = r.baseY;
+        // the blow: everything round is struck and stunned, the top layer of ground broken, and a cross
+        // cut into the broken ground
+        const hits = this.explode(r.sx, r.sz, r.radius, r.power, 0, r.look, { stun: r.stun, shove: r.knock, quiet: true });
+        const arm = this.breakCross(r.sx, r.sz, r.radius, r.ux || 1, r.uz || 0, null, r.baseY);
+        g.emit('tremor', { intensity: 0.9, x: r.sx, z: r.sz, source: 'skill' });
+        return void this.setRite('impact', { hits, time: 0.35, arm });
+      }
+      if (r.t >= 0.35) this.endRite();
+      return;
+    }
+    if (r.kind === 'rift') {
+      if (r.phase === 'channel') {
+        if (r.t >= r.channel) this.setRite('cast', { time: RIFT_GESTURE });
+        return;
+      }
+      if (r.t < RIFT_GESTURE) return;
+      // the hand comes down: the crack opens, and lives on as a zone, so the caster is free again
+      this.zones.push({
+        id: r.id, x: r.tx, z: r.tz, r: r.radius, subRadius: 0, t: r.open, maxT: r.open, every: r.every, wait: 0, power: r.power * 0.2, single: false, self: false,
+        burn: 0, stun: 0.3, slow: 0, fear: 0, pull: true, devour: false, great: r.great, look: 'rift', fired: false, finale: r.power, finaleStun: r.stun,
+      });
+      this.setRite('open', { time: r.open });
+      return void this.endRite();
+    }
+    if (r.kind === 'judgment') {
+      if (r.phase === 'open') {
+        if (r.t >= JUDGMENT_OPEN) this.setRite('fall', { time: JUDGMENT_FALL });
+        return;
+      }
+      if (r.t < JUDGMENT_FALL) return;
+      // the sword strikes: one great blow, a crater where it stands, and its aura burning on round it
+      const hits = this.explode(r.tx, r.tz, r.radius, r.impact, 0, r.look, { stun: r.stun, great: r.great, shove: 9, quiet: true });
+      const days = METEOR_HEAL / (DAY_SECONDS * (g.rules?.dayLength ?? 1));
+      g.carveCrater?.(r.tx, r.tz, 3.5, 2.6, { shatterAt: g.day + g.time + days });
+      g.emit('tremor', { intensity: 1, x: r.tx, z: r.tz, source: 'skill' });
+      this.zones.push({
+        id: r.id, x: r.tx, y: r.ty, z: r.tz, r: r.radius * 0.8, subRadius: 0, t: r.time, maxT: r.time, every: r.every, wait: r.every, power: r.power,
+        single: false, self: false, burn: 0, stun: 0.4, slow: 0, fear: 0, pull: false, devour: false, great: r.great, look: r.look, fired: false, sword: true,
+      });
+      this.setRite('land', { hits, time: r.time });
+      this.rite = null;
+    }
+  }
+
+  // One ring of the nova's eruption, `i` rings out from the caster: lava pillars all round it, and what
+  // stands on it struck, burned and thrown out.
+  novaRing(r, i) {
+    const g = this.game, d = i * NOVA_STEP, lo = Math.max(0, d - NOVA_STEP * 0.6), hi = d + NOVA_STEP * 0.6;
+    for (const b of this.within(r.tx, r.tz, hi, true)) {
+      const o = bodyOwner(b) ?? b, dist = Math.hypot(b.x - r.tx, b.z - r.tz);
+      if (r.struck.has(o) || dist < lo - b.r * 0.5) continue;
+      r.struck.add(o);
+      const k = dist || 1;
+      this.hit(b, r.power, { kx: (b.x - r.tx) / k, kz: (b.z - r.tz) / k, shove: r.knock, stun: r.stun, burn: r.burn, slow: r.slow, edge: r.slow ? 'frost' : null });
+    }
+    if (d > 0) g.damageNonPlayerStructures?.(r.tx, r.tz, hi, Math.max(2, r.power * 0.08));
+    const n = i ? Math.max(5, Math.round((Math.PI * 2 * d) / 2.4)) : 1, turn = Math.random() * Math.PI * 2, points = [];
+    for (let k = 0; k < n; k++) {
+      const ang = turn + (k / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.3, rr = i ? d + (Math.random() - 0.5) * 0.8 : 0;
+      const x = r.tx + Math.cos(ang) * rr, z = r.tz + Math.sin(ang) * rr;
+      points.push({ x, y: g.topAt?.(x, z) ?? g.ground(x, z), z });
+    }
+    g.emit('novaring', { id: r.id, look: r.look, x: r.tx, y: r.ty, z: r.tz, ring: i, rings: r.rings, d, radius: r.radius, points });
+  }
+
+  endRite(extra = {}) {
+    this.setRite('done', extra);
+    this.rite = null;
+  }
+
   // ---- every frame ----
   tick(dt) {
     const g = this.game, p = g.player;
@@ -1289,6 +1776,10 @@ export class Actives {
       this.tickBladeBat(dt);
     } else if (this.blade) this.tickBladeArt(dt);
     if (this.meteor) this.tickMeteor(dt);
+    if (this.rite) this.tickRite(dt);
+    if (this.still) this.tickStill();
+    // a once-a-fight art is ready again once the fight is over
+    if (this.spent.size && !this.game.inCombat && !this.rite) this.spent.clear();
     if (this.descent) {
       const d = this.descent;
       if (d.phase === 'leap') {
@@ -1329,7 +1820,7 @@ export class Actives {
       // overshoot the aimed landing reticle distance, and clear floating-point residue.
       const stepDt = Math.min(dt, this.dash.t);
       const steps = 4;
-      for (let i = 0; i < steps; i++) g.move((this.dash.dx * stepDt) / steps, (this.dash.dz * stepDt) / steps);
+      for (let i = 0; i < steps; i++) this.dashStep((this.dash.dx * stepDt) / steps, (this.dash.dz * stepDt) / steps);
       if ((this.dash.t -= dt) <= 1e-9) this.dash = null;
     }
     // what burns, and the marks that fade
@@ -1393,7 +1884,7 @@ export class Actives {
             kx: s.vx / speed, kz: s.vz / speed, shove: 4, stun: s.stun ?? 0.3, burn: s.burn,
             slow: s.slow ?? 0, edge: s.edge ?? (s.look === 'frost' ? 'frost' : null), great: s.great,
           });
-          g.emit('magicimpact', { x: b.x, y: b.y + b.h * 0.55, z: b.z, look: s.look, id: s.id });
+          g.emit('magicimpact', { x: b.x, y: b.y + b.h * 0.55, z: b.z, look: s.look, id: s.id, edge: s.edge ?? null, charge: s.charge ?? 0 });
           if (s.chain > 0) this.chainFrom(b, s.power * 0.72, s.chain, s.leap ?? 5, s.struck, s.look);
           if (s.storm && !s.stormed) {
             s.stormed = true;
@@ -1484,6 +1975,8 @@ export class Actives {
   // only what is within r of that height too; quiet: the caller shows the blast itself (no 'skillburst').
   explode(x, z, r, power, burn, look, { stun = 0.3, slow = 0, fear = 0, pull = false, great = 1, shove = 4, edge = null, y = null, quiet = false, art = null } = {}) {
     this.game.damageNonPlayerStructures?.(x, z, r, Math.max(1.5, power * 0.1));
+    // fire burns what grows there (trees, bushes, crops), and the buildings it reaches catch light
+    if (burn > 0 && (look === 'fire' || look === 'embers')) this.game.scorch?.(x, z, r);
     this.game.alertSettlementAt?.(x, z, r, 'assault');
     let struck = 0;
     for (const b of this.within(x, z, r, true)) {
@@ -1518,11 +2011,11 @@ export class Actives {
         }
       }
       if (zn.pull || zn.devour) {
-        const pullRadius = Math.max(zn.r * 1.35, 3.2);
+        const pullRadius = Math.max(zn.r * (zn.look === 'rift' ? 1.8 : 1.35), 3.2);
         for (const b of this.within(zn.x, zn.z, pullRadius, true)) {
           if (b.animal?.tame) continue;
           const dx = zn.x - b.x, dz = zn.z - b.z, dist = Math.hypot(dx, dz);
-          const pullRate = Math.min(dist, (zn.devour ? 4.2 + (zn.growth ?? 1) * 3.0 : 3.4) * dt);
+          const pullRate = Math.min(dist, (zn.devour ? 4.2 + (zn.growth ?? 1) * 3.0 : zn.look === 'rift' ? 5 : 3.4) * dt);
           const ref = b.enemy ?? b.soldier ?? b.mercenary ?? b.animal ?? b.keeper;
           if (ref && dist > 0.3) {
             ref.x += (dx / dist) * pullRate;
@@ -1580,6 +2073,7 @@ export class Actives {
             g.devourGround?.(zn.x, zn.z, zn.r, 0.45 + (zn.growth ?? 1) * 0.95, { centerY: carveY });
           }
           this.explode(zn.x, zn.z, zn.r, zn.power * pulseScale, zn.burn, zn.look, { stun: zn.stun, slow: zn.slow, fear: zn.fear, pull: zn.pull, great: zn.great, art: zn.art });
+          if (zn.crack && !zn.fired) this.breakCross(zn.x, zn.z, zn.r, zn.ux ?? 1, zn.uz ?? 0, zn.look);
           if (zn.shatter) {
             const days = METEOR_HEAL / (DAY_SECONDS * (g.rules?.dayLength ?? 1));
             g.carveCrater?.(zn.x, zn.z, Math.min(6, zn.r * 0.8), Math.min(2.8, 1.2 + zn.r * 0.2), { shatterAt: g.day + g.time + days });
@@ -1595,7 +2089,11 @@ export class Actives {
         const shower = zn.look === 'stars';
         this.explode(m.x, m.z, zn.subRadius, zn.power, zn.burn, shower ? 'stars' : 'meteor', { stun: zn.stun || 0.4, slow: zn.slow, great: zn.great, art: shower ? null : zn.look });
       }
-      if (zn.fired && zn.t <= 0 && !zn.falling?.length) this.zones.splice(this.zones.indexOf(zn), 1);
+      if (zn.fired && zn.t <= 0 && !zn.falling?.length) {
+        this.zones.splice(this.zones.indexOf(zn), 1);
+        // Cosmic rift closes with one last blow on all it drew in
+        if (zn.finale) this.explode(zn.x, zn.z, zn.r, zn.finale, 0, 'space', { stun: zn.finaleStun, great: zn.great, pull: true });
+      }
     }
   }
 }

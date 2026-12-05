@@ -21,6 +21,8 @@ import { needsNewWorld, migrateToNewWorld } from './game/world-migration.js';
 import { Game, needsRelocation, SONIC_BURST, SURF_SPEED } from './game/game.js';
 import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, currentSlot, setSlot, takeNewGame, takeAutoplay } from './game/save.js';
 import { settings, saveSettings, keyName } from './settings.js';
+import { SwordMotion } from './render/sword-motion.js';
+import { KatanaSparks } from './render/katana-fx.js';
 import { normalizeLook } from './game/looks.js';
 import { sfx, unlockAudio, setNight, setRain, setMusicMood } from './audio.js';
 import { resolveMusicMood } from './game/mercenaries.js';
@@ -42,6 +44,7 @@ import { STOREY, isSeat, seatY } from './world/worldstate.js';
 import { swingPiece, pieceBox } from './render/piece-outline.js';
 import { BLOCK, BEDROCK } from './world/columns.js';
 import { roofed, sunk, gloomAt, cameraPivot, cameraSpot } from './world/caveview.js';
+import { CHARGE_MAX } from './game/actives.js';
 import { ease, followHeight, sprintViewShare, SPRINT_VIEW } from './render/follow-camera.js';
 import { MATERIALS } from './world/blocks.js';
 import { ITEMS, ARMOR_SLOTS } from './game/items.js';
@@ -53,11 +56,12 @@ import { loadVoxModels } from './render/voxfile.js';
 import { renderItemIcons } from './render/itemicons.js';
 import { setFigureItemModels } from './render/figure-preview.js';
 import { Chunks, CHUNK, toGeometry, PEEK_STEP, FLY_RADIUS } from './render/chunks.js';
+import { NaturalPool } from './render/natural-pool.js';
 import { DistantChunks } from './render/distant.js';
 import { Sky } from './render/sky.js';
 import { FarLand, OUTER_RADIUS } from './render/farland.js';
 import { installAerialHaze } from './render/surface-fx.js';
-import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
+import { PlayerModel, heldGripKind, Animals, Enemies, Fish, Vehicles, VillagerFigures, MercenaryFigures, npcArmourWarmups, POUR_TIME, FILL_TIME, FLASK_FILL_TIME } from './render/characters.js';
 import { CampSmoke } from './render/camp-smoke.js';
 import { Defences } from './render/defences.js';
 import { ShellView } from './render/shells.js';
@@ -86,6 +90,7 @@ import { SkillCam } from './render/skillcam.js';
 import { HeroDescentFx } from './render/herodescentfx.js';
 import { warmFxPrograms } from './render/fx-programs.js';
 import { SkillBar, skillSlotFor, hotbarKeyLabel } from './ui/skillbar.js';
+import { installSkillWheel } from './ui/skillwheel.js';
 import { HakiRadiusUi } from './ui/haki-radius.js';
 import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
@@ -98,7 +103,7 @@ import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
 import { creatureTip } from './ui/creature-tip.js';
 import { pickHoverTarget, createHoverMarker, updateHoverMarker } from './render/hover-target.js';
 startTooltips();
-import { needAction, NEED_LABEL, canAim, setTouchActionButton } from './ui/touch-actions.js';
+import { NEED_LABEL, canAim, setTouchActionButton, movementLabels } from './ui/touch-actions.js';
 import { setRenderedIcons, iconURL } from './ui/icons.js';
 import { Panels } from './ui/panels.js';
 import { createViewMode, isPointerOverGameField } from './ui/view-mode.js';
@@ -333,6 +338,10 @@ let descentCameraRestore = null;
 // and distance, so either is as it was left on coming back to it.
 const CLOSE = { dist: 4.6, minDist: 1.6, maxDist: 14, pitch: 0.34, minPitch: -0.5, maxPitch: 1.3, head: 1.3 };
 let under = 1, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
+// In a fight with a great creature the close view steps back and up a little, so the giant does not fill
+// the screen; it eases back in once the fight is over. bossFrame: 0 none, 1 fully stepped back.
+const BOSS_FRAME = { back: 5, pitch: 0.14 };
+let bossFrame = 0;
 // how big the character stands (2 in a suit of rank EX): the close view backs off and looks up to match
 let bodySize = 1;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
@@ -398,7 +407,19 @@ setFigureItemModels(itemModels);
   };
   idle(warm);
 }
+// and the guards' and wardens' armour, so the first guard seen in a town does not stall a frame making it
+{
+  const steps = npcArmourWarmups();
+  const idle = window.requestIdleCallback ?? ((fn) => setTimeout(() => fn({ timeRemaining: () => 8 }), 60));
+  const warm = (deadline) => {
+    do steps.pop()(); while (steps.length && deadline.timeRemaining() > 4);
+    if (steps.length) idle(warm);
+  };
+  if (steps.length) idle(warm);
+}
 const chunks = new Chunks(scene, game, models);
+// workers that work out the land of the chunks ahead off the main thread (?noworkers turns them off)
+const naturalPool = new NaturalPool(game.gen, new URLSearchParams(location.search).has('noworkers') ? { workers: 0 } : {});
 // the cheap ring past the full chunks, out to about 120 tiles (see render/distant.js)
 const distant = new DistantChunks(scene, game, models, chunks);
 const farLand = new FarLand(scene, game.gen, (cx, cz) => chunks.map.has(cx + ',' + cz) || distant.map.has(cx + ',' + cz)); // the land beyond the chunks, cut away under both kinds
@@ -431,6 +452,8 @@ graphicsHooks.effects = (share) => {
 };
 applyGraphics();
 const playerModel = new PlayerModel({ ...look, outfit: look.outfit ?? game.outfit?.id ?? null }, itemModels);
+const swordMotion = new SwordMotion(); // the Motion lab's sword stance, once one is saved from the lab
+const katanaSparks = new KatanaSparks(); // lightning along a held katana's blade
 const firstPersonItem = new FirstPersonItem(camera, itemModels, { ...look, outfit: look.outfit ?? game.outfit?.id ?? null });
 firstPersonItem.group.visible = false;
 const crosshairEl = $('crosshair');
@@ -492,8 +515,17 @@ const skillBar = new SkillBar(game, $('skillbar'), (slot, e) => beginAim(slot, e
     game.toast(digits ? 'Skill mode ON: 1–9 casts skills · Alt + 1–9 picks items' : 'Skill mode OFF: letter keys cast skills · 1–9 picks items');
   },
 });
-// on touch the same nine sit on a redesigned skill panel that swaps places with the action buttons; an empty slot opens the sheet
-const touchSkillBar = new SkillBar(game, $('touch-skills'), (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()), { manaEl: $('touch-mana') });
+// on touch the same nine sit round a skill wheel that swaps places with the action buttons: drag the
+// knob to a slice and let go to cast it, or press a slice to hold it ready and aim; an empty slot opens the sheet
+const touchSkillBar = new SkillBar(game, $('touch-skills'), () => {}, { manaEl: $('touch-mana'), press: false });
+installSkillWheel($('touch-skills'), touchSkillBar, {
+  aim: (slot, e) => (game.progress.bar[slot] ? beginAim(slot, e) : openSkillSheet()),
+  cast: (slot) => {
+    if (!game.progress.bar[slot]) return void openSkillSheet();
+    beginAim(slot);
+    releaseAim();
+  },
+});
 const touchControls = $('touch-controls'), skillToggle = touchControls.querySelector('.mode-toggle');
 function showSkillPad(on) {
   touchControls.classList.toggle('skills-mode', on);
@@ -524,6 +556,8 @@ const useButton = document.querySelector('.touch-pad .use');
 const jumpButton = document.querySelector('.touch-pad .jump');
 const runButton = document.querySelector('.touch-pad .run');
 const diveButton = document.querySelector('.touch-pad .dive');
+const skyDiveButton = document.querySelector('.touch-pad .skydive');
+let lastRunLabel = 'Run';
 const layerButtons = [...document.querySelectorAll('#touch-controls .layer')];
 const compass = new Compass(game);
 const sheet = new Sheet(game);
@@ -691,8 +725,10 @@ game.on((type, data) => {
   }
   // the sword meets what it bats into the burst: a sword blow's weight, a beat before the burst's own
   if (type === 'bladeart' && data.phase === 'bat') feel.feedback('medium');
+  // Blossom sword spin turns the whole body round with the blade
+  if (type === 'skill' && NODE[data.id]?.active?.spin) playerModel.spin = { t: 0, time: NODE[data.id].active.spin };
   // sounds
-  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw' }[data.kind] ?? 'craft');
+  if (type === 'skill') sfx({ burst: 'thunk', strike: 'cannon', bolt: 'shoot', volley: 'shoot', chain: 'shoot', zone: 'draw', line: 'boom', cone: 'shoot', blade_art: 'draw', meteor: 'draw', starfall: 'draw', decree: 'draw', stillworld: 'thunk', heaven_cleave: 'draw', nova: 'draw', judgment: 'draw', slam: 'draw', arrow_shot: 'shoot' }[data.kind] ?? 'craft');
   else if (type === 'bladeart') {
     // the stance or charge draws, the dash (or, from the air, the crescent loosed) whooshes, the landing booms;
     // on the ground the crescent leaves silently, a breath after the dash's own whoosh
@@ -700,6 +736,12 @@ game.on((type, data) => {
     if (sound) sfx(sound);
   }
   else if (type === 'meteorcast') { if (data.phase === 'release' || data.phase === 'fall' || data.phase === 'shower') sfx(data.phase === 'fall' ? 'shoot' : 'boom'); }
+  else if (type === 'rite') {
+    // the rites' beats: the decree, the cleave's blow and its gorge, the eruption and the sword landing boom
+    const sound = { release: 'boom', strike: 'shoot', wave: 'boom', erupt: 'boom', fall: 'shoot', land: 'boom', raise: 'draw' }[data.phase];
+    if (sound) sfx(sound);
+    if (data.phase === 'release' || data.phase === 'wave' || data.phase === 'land') feel.feedback('large', { stop: false });
+  }
   else if (type === 'skillburst') sfx(data.r >= 4 ? 'boom' : 'hit');
   else if (type === 'skillstruck' && data.look === 'still') holdStill(data.id === 'ex_stillworld' ? 3 : 1.6);
   else if (type === 'hit') {
@@ -1692,6 +1734,18 @@ const useVerb = () => useChoice().label;
 const raycaster = new THREE.Raycaster();
 
 // ---------- touch: no cursor, so the game aims for you ----------
+// On a touch screen the status line and toasts join the thirst notice just above the hotbar.
+{
+  const coarse = matchMedia('(pointer: coarse)');
+  const status = document.getElementById('status'), toasts = document.getElementById('toasts');
+  const homes = [[status, status.parentElement, status.nextSibling], [toasts, toasts.parentElement, toasts.nextSibling]];
+  const placeNotices = () => {
+    if (coarse.matches) document.getElementById('bottom').prepend(toasts, status);
+    else for (const [node, parent, next] of homes) parent.insertBefore(node, next);
+  };
+  placeNotices();
+  coarse.addEventListener?.('change', placeNotices);
+}
 let touchMode = false; // true once a finger has been used; a real mouse turns it off again
 let tapHold = 0; // seconds a tapped tile stays the target before aiming goes back to automatic
 const pointerPos = { x: 0, y: 0, active: false };
@@ -1771,6 +1825,9 @@ function autoTarget() {
     }
     return at(Math.floor(p.x + fx * 1.3), Math.floor(p.z + fz * 1.3));
   }
+  // a weapon that is no tool (a sword, not a scythe) is for fighting: the button attacks rather than
+  // picking up the grass at your feet. A tapped tile still gets worked (tapHold, see autoAiming).
+  if (def?.weapon && !def.tool) return null;
   let best = null, bestScore = Infinity;
   const px = Math.floor(p.x), pz = Math.floor(p.z);
   for (let z = pz - 4; z <= pz + 4; z++) {
@@ -1797,28 +1854,16 @@ const autoAiming = () => touchMode && !view.active && tapHold <= 0;
 const currentTarget = () => (autoAiming() ? autoTarget() : pickTarget());
 
 // What the Tool button will do right now, for its label on touch screens.
-// On touch, with nothing in reach to hit or pick up, the big button eats or drinks instead.
-// Returns 'eat', 'drink' or null. A hoe keeps its job of tilling the ground ahead, and a shovel or
-// a pickaxe its job of digging it, and a weapon its job of fighting while a foe is close (foeNear).
-const FOE_NEAR = 10; // tiles: a foe this close keeps a sword the button's; a bow or a staff reaches ASSIST_RANGE
+// On touch the big button eats or drinks only when food or a flask is in hand; it never offers it on its
+// own, so a press meant for a fight is never spent on a meal (the hunger banner is tapped for that).
+// Returns 'eat', 'drink' or null.
 function touchNeed() {
   if (!touchMode || pickFoe()) return null;
   // what is in the hand decides first: food is for eating, a flask for drinking
   const held = ITEMS[game.held?.id];
   if (held?.food) return 'eat';
   if (held?.flask) return 'drink';
-  const staffReach = held?.magic ? Math.max(ASSIST_RANGE, held.magic.range ?? ASSIST_RANGE) : ASSIST_RANGE;
-  if (armed() && foeNear(held.magic ? staffReach : held.ranged ? ASSIST_RANGE : FOE_NEAR)) return null;
-  if (target?.reach && objAt(target.x, target.z)) return null;
-  if (['hoe', 'shovel', 'pickaxe'].includes(ITEMS[game.held?.id]?.tool)) return null;
-  return needAction(game);
-}
-
-// A creature, the keeper or a villager out for the player within `range` tiles, whichever way.
-function foeNear(range) {
-  const near = (e) => Math.hypot(e.x - p.x, e.z - p.z) <= range;
-  const keeper = game.encounters.active;
-  return (!!keeper && near(keeper)) || game.enemies.some(near) || game.villagers.list.some((v) => game.law.hostile(v) && near(v)) || (game.mercenaries?.active ?? []).some(near);
+  return null;
 }
 
 function toolVerb() {
@@ -2141,6 +2186,7 @@ function skillReach(id) {
   const a = NODE[id]?.active;
   if (!a) return SKILL_REACH;
   const pick = pickRank(id);
+  if (a.reach) return pick(a.reach); // a skill that reaches past the usual circle (Thunder Call)
   return Math.min(SKILL_REACH, pick(a.range) ?? (a.kind === 'dash' ? pick(a.dist) : null) ?? SKILL_REACH);
 }
 /**
@@ -2218,14 +2264,15 @@ function beginAim(slot, e = null, code = null) {
   if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return;
   const id = game.progress.bar[slot];
   if (!id) return;
-  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0, far: 0 };
+  aiming = { slot, id, code, pointerId: e?.pointerId ?? null, touch: e?.pointerType === 'touch', sx: e?.clientX ?? 0, sy: e?.clientY ?? 0, dx: 0, dy: 0, far: 0, at: performance.now() };
 }
 function releaseAim() {
   const a = aiming;
   aiming = null;
   if (!a) return;
   if (a.touch && a.far > CANCEL_DRAG && Math.hypot(a.dx, a.dy) < CANCEL_BACK) return void game.toast(`${NODE[a.id].name} put away`);
-  castSkill(a.slot, skillAim(a));
+  // airAim: on touch, Hero Descent picks its landing from the air (see Actives.cast_hero_descent)
+  castSkill(a.slot, { ...skillAim(a), charge: (performance.now() - a.at) / 1000, airAim: touchMode });
 }
 function cancelAim() {
   if (!aiming) return false;
@@ -2260,9 +2307,20 @@ const skillGuide = new SkillAim(scene);
  *
  * @returns {void}
  */
+// Where a skill's guide lies at (x, z), as the caster is placed: underground, on the floor at their own
+// level (not the surface over the cave); at sea, on the water; in the air, on the ground below.
+function aimFloor(x, z) {
+  const tx = Math.floor(p.x), tz = Math.floor(p.z), here = game.gen.tile(tx, tz);
+  if (roofed(here, p.y) || sunk(game.gen, tx, tz, p.y)) return game.standY(x, z, p.y);
+  const t = game.gen.tile(Math.floor(x), Math.floor(z));
+  return t.water ? Math.max(game.standY(x, z, p.y), game.waterAt(x, z)) : game.topAt(x, z);
+}
+
 function updateSkillGuide() {
   const id = aiming?.id;
   const active = id && NODE[id]?.active;
+  // a skill that charges while held shows its charge growing round the caster (skillFx.charge)
+  skillFx.charge = active?.charged && !paused ? { id, look: active.look ?? id, k: Math.min(1, (performance.now() - aiming.at) / 1000 / CHARGE_MAX) } : null;
   skillBar.aimed = touchSkillBar.aimed = aiming?.slot ?? -1;
   if (paused || panels.open || sheet.open || bigmap.open || chronicle.open) return void skillGuide.hide();
   // An air sword art charging: the strike follows the cursor, and the guide shows where it will land:
@@ -2285,8 +2343,8 @@ function updateSkillGuide() {
   }
   if (!active && game.actives?.descent && (game.actives.descent.phase === 'hover' || game.actives.descent.phase === 'leap')) {
     const desc = game.actives.descent;
-    const aim = skillAim(null, desc.range ?? 120);
-    if (desc.phase === 'hover') game.actives.adjustHeroDescent(aim);
+    // aimed in the air on touch, the stick slides the mark (see step), so nothing guesses it here
+    if (desc.phase === 'hover' && !desc.airAim) game.actives.adjustHeroDescent(skillAim(null, desc.range ?? 120));
     const tx = desc.tx, tz = desc.tz;
     const d = Math.hypot(tx - p.x, tz - p.z) || 1;
     skillGuide.show({
@@ -2339,9 +2397,12 @@ function updateSkillGuide() {
   let tx = Number.isFinite(aim.x) ? aim.x : p.x + ax * 6, tz = Number.isFinite(aim.z) ? aim.z : p.z + az * 6;
   if (shape.mode === 'line') [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
   else if (shape.mode === 'bolt' && Math.hypot(tx - p.x, tz - p.z) < 1) [tx, tz] = [p.x + ax * shape.length, p.z + az * shape.length];
+  // round the caster in the air, the circle lies on the ground below, where the blow lands
+  const fromY = shape.mode === 'self' ? Math.min(playerY, aimFloor(p.x, p.z)) : playerY;
   skillGuide.show({
-    from: { x: p.x, y: playerY, z: p.z }, to: { x: tx, y: game.topAt(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
+    from: { x: p.x, y: fromY, z: p.z }, to: { x: tx, y: aimFloor(tx, tz) + 0.06, z: tz }, ahead: { x: ax, z: az },
     shape, colour: new THREE.Color(branchOf(NODE[id]).colour).getHex(), firstPerson: view.active, clock, reach: skillReach(id),
+    reachY: aimFloor(p.x, p.z),
   });
 }
 
@@ -2595,6 +2656,7 @@ const controllers = installControllers(canvas, {
     }
     else if (action === 'secondary') secondaryAction();
     else if (action === 'inventory') panels.show();
+    else if (action === 'skyDive') game.soarDiveAsked = true;
     else if (action === 'interact') interact();
     else if (action === 'map') bigmap.toggle();
     else if (action === 'eat') game.eatFood();
@@ -2871,7 +2933,7 @@ function step(dt, realDt = dt) {
   dx += controllers.state.x;
   dz += controllers.state.y;
   // a sword art under way holds the body to its stance, dash or charge, and a meteor cast to its circle
-  if (game.actives?.blade || game.actives?.meteor) dx = dz = 0;
+  if (game.actives?.blade || game.actives?.meteor || game.actives?.rite?.lock) dx = dz = 0;
   const moving = dx !== 0 || dz !== 0;
   const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring;
   const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
@@ -2897,6 +2959,15 @@ function step(dt, realDt = dt) {
   const meteorCast = game.actives?.meteor;
   playerModel.meteorCast = meteorCast ? { phase: meteorCast.phase, t: meteorCast.t, time: meteorCast.time, star: !!meteorCast.star } : null;
   if (meteorCast) playerModel.facing = Math.atan2(meteorCast.ux, meteorCast.uz);
+  // the rites (Actives.tickRite) pose the body by beat, and Sovereign form floats it on spread wings
+  const rite = game.actives?.rite;
+  playerModel.rite = rite?.lock && rite.kind !== 'rift' ? { kind: rite.kind, phase: rite.phase, t: rite.t } : null;
+  // Cosmic rift is cast as a meteor is: the hand raised over the head in the channel, then cast down
+  if (rite?.kind === 'rift') playerModel.meteorCast = { phase: rite.phase === 'channel' ? 'channel' : 'release', t: rite.t, time: rite.phase === 'channel' ? rite.channel : 0.45, star: false };
+  playerModel.armament = !!game.actives?.buffOf?.('armament_haki'); // body and weapon hardened black and crimson
+  if (rite?.lock && (rite.ux || rite.uz)) playerModel.facing = Math.atan2(rite.ux, rite.uz);
+  playerModel.sovereign = !!game.actives?.buffOf?.('ex_form');
+  playerModel.ironSkin = !!game.actives?.buffOf?.('iron_skin'); // a second outline, of iron, outside the glow
   playerModel.seated = !!(riding && VEHICLES[riding.kind]?.mount); // sat astride, not stood on the saddle
   const speed = riding
     ? game.vehicleSpeed(riding)
@@ -2923,7 +2994,15 @@ function step(dt, realDt = dt) {
       }
     }
   }
-  if (moving) {
+  const airAimDescent = game.actives?.descent?.airAim ? game.actives.descent : null;
+  if (airAimDescent) {
+    // Hero Descent aimed in the air: the stick slides the landing mark, not the hovering hero
+    if (moving && airAimDescent.phase === 'hover') {
+      const len = Math.max(1, Math.hypot(dx, dz)), c = Math.cos(camYaw), s = Math.sin(camYaw);
+      const glide = (airAimDescent.range ?? 120) * 0.6 * realDt; // a full push crosses the range in under 2 s
+      game.actives.nudgeHeroDescent(((dx * c + dz * s) / len) * glide, ((-dx * s + dz * c) / len) * glide);
+    }
+  } else if (moving) {
     // Movement is relative to where the camera is looking.
     const movementYaw = view.active ? fpYaw : camYaw;
     const len = Math.max(1, Math.hypot(dx, dz)), c = Math.cos(movementYaw), s = Math.sin(movementYaw);
@@ -3022,6 +3101,8 @@ function step(dt, realDt = dt) {
   const heldDef = game.held ? ITEMS[game.held.id] : null;
   const heldKind = heldGripKind(heldDef);
   playerModel.setHeld(game.held?.id ?? null, heldKind);
+  playerModel.group.position.y += swordMotion.update(playerModel, settings.swordMotion, dt, { moving: moving && !riding, speed, clock, swimming, riding: !!riding });
+  if (playerModel.group.visible) katanaSparks.update(playerModel, skillFx, dt, { armament: playerModel.armament });
   firstPersonItem.setHeld(game.held?.id ?? null, heldKind);
   firstPersonItem.update(dt);
   const worn = game.armor.slots.map((s) => s?.id ?? '').join();
@@ -3101,6 +3182,8 @@ function step(dt, realDt = dt) {
   // up in the air on anything (an aircraft, the player's own wings, a glide) the world is built wider
   const airborne = aloft || game.soaring || game.gliding || airView > 0.05;
   const fullRadius = airborne ? lv.flyRadius : lv.radius;
+  naturalPool.drain();
+  if (naturalPool.workers.length && naturalPool.busy < naturalPool.workers.length * 2) naturalPool.request(chunks.wanted(p.x, p.z, travelling, 8, fullRadius + 2));
   chunks.update(p.x, p.z, game.flying ? 8 : 2, fullRadius, buildMs, travelling);
   probe.count('chunkMs', performance.now() - chunkStart);
   probe.count('chunkBuilt', Math.max(0, chunks.map.size - chunkCount));
@@ -3221,15 +3304,17 @@ function step(dt, realDt = dt) {
     else under += ((wantUnder ? 1 : 0) - under) * ease(7, realDt);
     closePitch += (closePitchGoal - closePitch) * ease(10, realDt);
     closeDist += (closeDistGoal - closeDist) * ease(8, realDt);
+    bossFrame += ((game.greatFoe() ? 1 : 0) - bossFrame) * ease(2.5, realDt);
+    const framedPitch = closePitch + bossFrame * BOSS_FRAME.pitch, framedDist = closeDist * bodySize + bossFrame * BOSS_FRAME.back;
     if (under > 0.002) {
-      const c2 = Math.cos(closePitch);
+      const c2 = Math.cos(framedPitch);
       const headY = playerY + CLOSE.head * bodySize;
       closeHeadY = closeHeadY === null ? headY : followHeight(closeHeadY, headY, dt);
       closeHead.set(p.x, closeHeadY, p.z);
       const pivot = cameraPivot(game.gen, closeHead);
       closePivot.set(pivot.x, pivot.y, pivot.z);
-      closeDir.set(Math.sin(camYaw) * c2, Math.sin(closePitch), Math.cos(camYaw) * c2);
-      const room = cameraSpot(game.gen, pivot, closeDir, closeDist * bodySize).reach;
+      closeDir.set(Math.sin(camYaw) * c2, Math.sin(framedPitch), Math.cos(camYaw) * c2);
+      const room = cameraSpot(game.gen, pivot, closeDir, framedDist).reach;
       closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, realDt)); // in at once, out gently
       const spot = cameraSpot(game.gen, pivot, closeDir, closeReach);
       closePos.set(spot.x, spot.y, spot.z);
@@ -3242,7 +3327,7 @@ function step(dt, realDt = dt) {
       // pressed right up against the character, they would fill the view
       if (k > 0.5 && closePos.distanceTo(closeHead) < 0.9) playerModel.group.visible = false;
     } else {
-      closeReach = closeDist * bodySize;
+      closeReach = framedDist;
       closeHeadY = null; // back in the close view, start from the head itself rather than an old height
     }
     // From far above a narrow view is right; from three tiles behind, it would show little but the
@@ -3396,14 +3481,15 @@ function step(dt, realDt = dt) {
   if (swingCooldown <= 0 && !bladeLock) clicked = false;
   // Part 2 of Hero Descent: clicking while paused high above confirms the plunge onto the adjusted target.
   if (game.actives?.descent?.phase === 'hover' && wantUse && swingCooldown <= 0) {
-    const aim = skillAim(null, game.actives.descent.range ?? 120);
-    if (game.actives.confirmHeroDescent(aim)) {
+    const desc = game.actives.descent;
+    const aim = desc.airAim ? { x: desc.tx, z: desc.tz } : skillAim(null, desc.range ?? 120);
+    if (game.actives.confirmHeroDescent(desc.airAim ? {} : aim)) {
       playerModel.facing = Math.atan2(aim.x - p.x, aim.z - p.z);
       swingCooldown = 0.25;
       clicked = false;
     }
   }
-  const descentBusy = !!game.actives?.descent || !!game.actives?.blade || !!game.actives?.meteor;
+  const descentBusy = !!game.actives?.descent || !!game.actives?.blade || !!game.actives?.meteor || !!game.actives?.rite?.lock;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
   const ranged = !descentBusy && rangedOf(game.held);
@@ -3538,6 +3624,10 @@ function step(dt, realDt = dt) {
       const kind = resolveSwingKind(false);
       playerModel.startSwing();
       firstPersonItem.startSwing(kind, game.swingTime);
+    } else if (touchMode && ITEMS[game.held?.id]?.weapon && !magic) {
+      // Attack pressed with nothing in reach: the blade still swings, so the button never feels dead
+      swingCooldown = game.swingTime;
+      playerModel.startSwing('attack');
     }
   }
 
@@ -3642,7 +3732,14 @@ function step(dt, realDt = dt) {
   const building = holdingBuildable(), label = targetLabel();
   const quiet = touchMode || panels.open, hintTool = quiet ? '' : toolVerb(), hintUse = quiet ? '' : useVerb();
   const flightExtra = game.actives?.descent?.phase === 'hover'
-    ? `Hero Descent paused above · Aim target & Click / ${keyName(K.jump)} / Skill to Slam!`
+    ? (game.actives.descent.airAim
+      ? 'Hero Descent paused above · Move the stick to aim · Attack / Jump / Skill to Slam!'
+      : `Hero Descent paused above · Aim target & Click / ${keyName(K.jump)} / Skill to Slam!`)
+    : game.soaring && touchMode
+      // on touch the line names the buttons, not keys a phone does not have
+      ? (game.sonicBoosting
+        ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : 'tap Burst: Double Burst'}`
+        : `Hold or tap Boost: Sonic Boost (${game.sonicBoost.time.toFixed(0)}s)`)
     : game.soaring
       ? (game.sonicBoosting
         ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : `${keyName(K.jump)}: Double Burst`} · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
@@ -3656,14 +3753,39 @@ function step(dt, realDt = dt) {
   if (!hasSkills && touchControls.classList.contains('skills-mode')) showSkillPad(false);
   if (touchMode) {
     setTouchActionButton(toolButton, toolVerb());
-    setTouchActionButton(useButton, useVerb());
+    // Use shows only while there is something in reach to use, so the pad is not cluttered with a dead button
+    const use = useChoice();
+    setTouchActionButton(useButton, use.label);
+    const showUse = !!use.run && !game.soaring; // in flight its spot goes to Sky Dive
+    if (useButton.hidden === showUse) useButton.hidden = !showUse;
     setTouchActionButton(placeButton, placeVerb());
-    // Jump rises and Run always sprints; Dive is the separate held descent control.
-    const spec = riding ? VEHICLES[riding.kind] : null;
-    const up = spec?.fly || game.soaring ? 'Climb' : spec?.dive || game.swimming ? (game.submerged ? 'Up' : 'Jump') : 'Jump';
-    setTouchActionButton(jumpButton, up);
-    setTouchActionButton(runButton, 'Run');
-    setTouchActionButton(diveButton, 'Dive');
+    // Jump, Dive and Run say what they do on foot, in flight, in the water or in a vehicle, and hide when they do nothing
+    const move = movementLabels({
+      vehicle: riding ? VEHICLES[riding.kind] : null,
+      vehicleAir: !!riding?.air,
+      soaring: game.soaring,
+      canBoost: (game.flightSpec?.sonicSeconds ?? 0) > 0,
+      canSoar: game.canSoar,
+      airborne: p.vy !== 0 && !game.swimming,
+      swimming: game.swimming,
+      submerged: game.submerged,
+      waterWalking: game.waterWalking,
+      canSurf: game.canSurf,
+    });
+    // while a Sonic Boost burns, a tap of Jump lights a Double Burst: say so (a tap on Boost keeps it burning)
+    const burstReady = game.sonicBoosting && !game.sonicBurst && !riding;
+    for (const [button, label] of [[jumpButton, burstReady ? 'Burst' : move.jump], [diveButton, move.dive], [runButton, move.run]]) {
+      if (label) setTouchActionButton(button, label);
+      if (button.hidden !== !label) button.hidden = !label;
+    }
+    // the drop-slam a double tap of Jump does in flight, as a button of its own
+    const showSkyDive = game.soaring && !game.soarDropping && !riding;
+    if (showSkyDive) setTouchActionButton(skyDiveButton, 'Sky Dive');
+    if (skyDiveButton.hidden === showSkyDive) skyDiveButton.hidden = !showSkyDive;
+    // a Run latched on foot is let go the moment Run comes to mean something else (Boost, Surf), so it
+    // does not carry over; a finger held on Boost afterwards is left alone
+    if (move.run !== lastRunLabel && lastRunLabel === 'Run') controllers.releaseRun();
+    lastRunLabel = move.run;
   }
   saveTimer += dt;
   if (saveTimer > 30) {
