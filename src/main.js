@@ -23,6 +23,7 @@ import { SLOTS, readSlot, loadSave, writeSave, writeRaw, clearSave, currentSlot,
 import { settings, saveSettings, keyName } from './settings.js';
 import { SwordMotion } from './render/sword-motion.js';
 import { KatanaSparks } from './render/katana-fx.js';
+import { katanaStanceEvent, katanaTrail } from './render/katana-stance-fx.js';
 import { normalizeLook } from './game/looks.js';
 import { sfx, unlockAudio, setNight, setRain, setMusicMood } from './audio.js';
 import { resolveMusicMood } from './game/mercenaries.js';
@@ -684,6 +685,9 @@ const HURT_FLASH_GAP = 0.35;
 let hurtFlashAt = -Infinity;
 game.on((type, data) => {
   if (type === 'toast') hud.toast(data.text);
+  if (type.startsWith('katana') || type === 'guardbreak') {
+    katanaStanceEvent(type, data, { fx: skillFx, sparks, sfx, feedback, toast: (text) => hud.toast(text), model: playerModel, ground: (x, z) => game.ground(x, z) });
+  }
   if (type === 'herald') hud.herald(data.text);
   if (type === 'announce') consoleAnnouncer.push(data);
   if (type === 'zone') consoleAnnouncer.setZone(data.zone ?? null);
@@ -1368,6 +1372,7 @@ const keys = new Set();
 const mouse = new THREE.Vector2(0, 0);
 let lmb = false;
 let clicked = false; // a press not yet handled, so even a very short click counts
+let katanaWasDown = false; // the attack input was down last frame (a sheathed charge starts on a fresh press)
 // how long a tap has waited out a sword art (-1: none waiting); kept up to USE_BUFFER seconds
 const USE_BUFFER = 0.45;
 let clickBuffered = -1;
@@ -1401,6 +1406,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyV') {
     view.toggle();
     sfx('ui');
+  } else if (e.code === K.stance && !e.repeat && game.katana.armed) {
+    changeKatanaStance();
   } else if (e.code === K.map) {
     bigmap.toggle();
     sfx('ui');
@@ -1459,6 +1466,7 @@ addEventListener('keyup', (e) => {
 addEventListener('blur', () => {
   keys.clear();
   lmb = false;
+  game.katana?.setGuard(false);
   aiming = null;
   pointerPos.active = false;
 });
@@ -1511,14 +1519,35 @@ canvas.addEventListener('mousedown', (e) => {
   if (e.button === 0) lmb = clicked = true;
   else {
     e.preventDefault();
-    drag = { button: e.button, x: e.clientX, y: e.clientY, moved: false };
+    // with a katana in the middle stance the right button is the guard, held up while it is down
+    const guard = e.button === 2 && game.katana.armed && game.katana.spec.guard;
+    if (guard) game.katana.setGuard(true);
+    drag = { button: e.button, x: e.clientX, y: e.clientY, moved: false, guard };
   }
 });
+// The hint line with a katana in hand: the stance, and what each button does in it.
+function katanaHint(K) {
+  const k = game.katana;
+  if (!k.armed || touchMode || game.vehicle) return '';
+  const change = `Middle-click or ${keyName(K.stance)}: change stance`;
+  if (k.stance === 'middle') return `Middle stance · Click: cut, cut, thrust · Hold right button: guard · ${change}`;
+  if (k.stance === 'high') return `High stance · Click: cleave, rising cut · No guard · ${change}`;
+  return `Sheathed stance · Hold click, then release: dash cut · Click again fast: snap · ${change}`;
+}
+// A katana's stance: the middle mouse button (a click, not a drag) or the stance key moves to the next.
+function changeKatanaStance() {
+  if (!game.katana.armed || game.vehicle) return;
+  game.katana.cycle();
+  hud.refresh();
+}
 addEventListener('mouseup', (e) => {
   if (e.button === 0) lmb = false;
   if (!drag || e.button !== drag.button) return;
-  const wasClick = !drag.moved && drag.button === 2;
+  if (drag.guard) game.katana.setGuard(false);
+  const wasClick = !drag.moved && drag.button === 2 && !drag.guard;
+  const stanceClick = !drag.moved && drag.button === 1;
   drag = null;
+  if (stanceClick && !paused && !panels.open) changeKatanaStance();
   if (!wasClick || paused || panels.open) return;
   secondaryAction();
 });
@@ -2933,7 +2962,7 @@ function step(dt, realDt = dt) {
   dx += controllers.state.x;
   dz += controllers.state.y;
   // a sword art under way holds the body to its stance, dash or charge, and a meteor cast to its circle
-  if (game.actives?.blade || game.actives?.meteor || game.actives?.rite?.lock) dx = dz = 0;
+  if (game.actives?.blade || game.actives?.meteor || game.actives?.rite?.lock || game.katana.lock) dx = dz = 0;
   const moving = dx !== 0 || dz !== 0;
   const sprinting = moving && (keys.has(K.sprint) || controllers.state.sprint) && game.canSprint && !game.soaring;
   const boostHeld = !panels.open && game.soaring && (keys.has(K.sprint) || controllers.state.sprint);
@@ -2975,7 +3004,7 @@ function step(dt, realDt = dt) {
       ? 9 * game.footSpeedScale * game.sonicSpeedScale
       : game.gliding
         ? 7.5 * game.footSpeedScale
-        : (swimming ? (surfing ? SURF_SPEED : 2.4 * game.swimSpeedScale) : game.inWater ? 3.2 * game.swimSpeedScale : sprinting ? 6.5 : 4.2) * game.footSpeedScale;
+        : (swimming ? (surfing ? SURF_SPEED : 2.4 * game.swimSpeedScale) : game.inWater ? 3.2 * game.swimSpeedScale : sprinting ? 6.5 : 4.2) * game.footSpeedScale * game.katana.walk;
   if (!panels.open) {
     const turn = ((keys.has(K.camLeft) ? 1 : 0) - (keys.has(K.camRight) ? 1 : 0) + controllers.state.turn) * 1.9 * realDt;
     if (view.active) fpYaw += turn;
@@ -3010,6 +3039,9 @@ function step(dt, realDt = dt) {
     game.move(mx * speed * dt, mz * speed * dt);
     if (playerModel.swing <= 0) playerModel.facing = Math.atan2(mx, mz);
   }
+  // a katana move turns the body to its foe and holds it there; between moves it follows the body
+  if (game.katana.busy && !view.active) playerModel.facing = game.katana.facing;
+  else game.katana.aim(playerModel.facing);
   if (view.active) playerModel.facing = Math.atan2(-Math.sin(fpYaw), -Math.cos(fpYaw));
   // a rider sits facing where the mount faces (nose along (cos dir, -sin dir)), however it was steered
   else if (riding && VEHICLES[riding.kind]?.mount) playerModel.facing = (riding.dir ?? 0) + Math.PI / 2;
@@ -3020,7 +3052,7 @@ function step(dt, realDt = dt) {
   // In open water Alt dives and Space rises; submarines keep Shift dive, while flight uses Alt to land gently.
   game.physics(
     dt,
-    !panels.open && (keys.has(K.jump) || controllers.state.jump),
+    !panels.open && !game.katana.noJump && (keys.has(K.jump) || controllers.state.jump),
     !panels.open && (controllers.state.dive || (!game.soaring && (keys.has(game.vehicle ? K.sprint : K.descend) || (game.vehicle && controllers.state.sprint)))),
     boostHeld,
     gentleHeld,
@@ -3101,8 +3133,12 @@ function step(dt, realDt = dt) {
   const heldDef = game.held ? ITEMS[game.held.id] : null;
   const heldKind = heldGripKind(heldDef);
   playerModel.setHeld(game.held?.id ?? null, heldKind);
-  playerModel.group.position.y += swordMotion.update(playerModel, settings.swordMotion, dt, { moving: moving && !riding, speed, clock, swimming, riding: !!riding });
-  if (playerModel.group.visible) katanaSparks.update(playerModel, skillFx, dt, { armament: playerModel.armament });
+  const katanaView = game.katana.view();
+  playerModel.group.position.y += swordMotion.update(playerModel, settings.swordMotion, dt, { moving: moving && !riding, speed, clock, swimming, riding: !!riding, katana: katanaView });
+  if (playerModel.group.visible) {
+    katanaSparks.update(playerModel, skillFx, dt, { armament: playerModel.armament, cutting: !!katanaView && katanaView.progress < 1 });
+    katanaTrail(playerModel, katanaView, sparks);
+  }
   firstPersonItem.setHeld(game.held?.id ?? null, heldKind);
   firstPersonItem.update(dt);
   const worn = game.armor.slots.map((s) => s?.id ?? '').join();
@@ -3490,6 +3526,23 @@ function step(dt, realDt = dt) {
     }
   }
   const descentBusy = !!game.actives?.descent || !!game.actives?.blade || !!game.actives?.meteor || !!game.actives?.rite?.lock;
+  // A katana fights in its stance (game/katana-stances.js). Middle and high: held or clicked, the next
+  // cut of the chain; with no foe in reach it still cuts, and the swing works the tile as any blade's.
+  // Sheathed: press to charge, let go to dash, press again just after to snap; it never works a tile.
+  const katana = game.katana;
+  const katanaFights = katana.armed && !descentBusy && !riding && !game.swimming && !game.soaring && !game.gliding;
+  const strikeDown = (lmb || controllers.state.strike) && wantUse;
+  let katanaTook = false;
+  if (katanaFights && katana.stance === 'sheathed') {
+    if (wantUse && !katanaWasDown) katana.press(playerModel.facing); // wantUse keeps a quick tap; `clicked` is already spent here
+    if (!strikeDown && katana.charge) katana.release();
+    katanaTook = wantUse;
+    if (clicked) clicked = false;
+  } else if (katanaFights && wantUse) {
+    katana.press(playerModel.facing);
+    katanaTook = !!katana.foeAhead(katana.spec.reach + 2);
+  } else if (!katanaFights && katana.charge) katana.release();
+  katanaWasDown = katanaFights && wantUse;
   // A bow or crossbow in hand: hold to draw (or it reloads itself), let go to loose an arrow. This
   // replaces the melee swing while a ranged weapon is held.
   const ranged = !descentBusy && rangedOf(game.held);
@@ -3563,7 +3616,7 @@ function step(dt, realDt = dt) {
       hud.refresh(); // the cooldown just set keeps this click from also swinging at something
     }
   }
-  const foe = wantUse && !descentBusy && !ranged && !magic && swingCooldown <= 0 && !riding ? pickFoe() : null;
+  const foe = wantUse && !katanaTook && !descentBusy && !ranged && !magic && swingCooldown <= 0 && !riding ? pickFoe() : null;
   if (foe) {
     swingCooldown = game.swingTime;
     hitColor = 0x6b4f9a;
@@ -3603,7 +3656,7 @@ function step(dt, realDt = dt) {
       firstPersonItem.startSwing('attack', game.swingTime);
     }
     pendingSwingKind = null;
-  } else if (wantUse && !descentBusy && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
+  } else if (wantUse && !katanaTook && !descentBusy && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
     swingCooldown = game.swingTime;
     const obj = target.level ? game.world.getAt(target.x, target.z, target.level) : game.world.get(target.x, target.z);
     hitColor = obj ? colorFor(obj.t) : 0xffffff;
@@ -3617,7 +3670,7 @@ function step(dt, realDt = dt) {
       firstPersonItem.startSwing(kind, game.swingTime);
     }
     pendingSwingKind = null;
-  } else if (wantUse && !ranged && swingCooldown <= 0 && !riding) {
+  } else if (wantUse && !katanaTook && !ranged && swingCooldown <= 0 && !riding) {
     overNote();
     if (view.active) {
       swingCooldown = game.swingTime;
@@ -3745,7 +3798,7 @@ function step(dt, realDt = dt) {
         ? `Sonic Boost ${game.sonicBoost.time.toFixed(1)}s · ${game.sonicBurst ? 'Double Burst!' : `${keyName(K.jump)}: Double Burst`} · Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Slam`
         : `Hold ${keyName(K.descend)}: Gentle Land · 2×${keyName(K.jump)}: Drop Slam · Hold ${keyName(K.sprint)}: Sonic Boost (${game.sonicBoost.time.toFixed(0)}s)`)
       : '';
-  hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(game.buildLevel) : flightExtra, rotate: canTurn() ? keyName(K.rotate) : '' });
+  hud.setHint({ target: label, primary: hintTool === 'Tool' ? '' : hintTool, use: hintUse === 'Use' ? '' : hintUse, extra: building ? storeyName(game.buildLevel) : flightExtra || katanaHint(K), rotate: canTurn() ? keyName(K.rotate) : '' });
   for (const b of layerButtons) if (b.hidden === building) b.hidden = !building;
   // the Skills button waits for an active on the bar, and the pad swaps back if the last one is taken off
   const hasSkills = game.progress.bar.some(Boolean);

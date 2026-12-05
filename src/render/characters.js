@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { toGeometry } from './chunks.js';
 import { PACK_SCALE } from './models.js';
 import { ENEMY_KINDS, SONIC_BURST, sonicBurstEnvelope } from '../game/game.js';
+import { tossHeight } from '../game/katana-stances.js';
 import { isGreat } from '../game/mythics.js';
 import { ANIMAL_RIGS } from './animals.js';
 import { ENEMY_RIGS } from './creatures.js';
@@ -3721,7 +3722,7 @@ export class Enemies {
       // so nothing protrudes into open air while keeping their full mesh near the surface and visible.
       const meshTop = (this.kinds[e.kind]?.topY ?? 2) * s;
       const seaCap = kind.sea ? WATER_Y - 0.2 - meshTop : Infinity;
-      const drawY = Math.min(e.y + lift, seaCap);
+      const drawY = Math.min(e.y + lift + tossHeight(e), seaCap); // a rising katana cut throws small ones up
       v.group.position.set(e.x + Math.cos(dir) * lunge, drawY, e.z - Math.sin(dir) * lunge);
       v.group.rotation.set(stride * gait.sway, dir, -lunge * 0.35);
       v.group.scale.set(s * wide, s * tall, s * wide);
