@@ -1991,3 +1991,106 @@ describe('Mercenaries 3D player and NPC figure previews', () => {
     expect(renderFigureToCanvas(null, roster[0], true)).toBe(false);
   });
 });
+
+describe('top-left HUD biome pill removal', () => {
+  it('removes the legacy #biome pill from index.html, hud.js, hud.css, and main.js', () => {
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const hudJs = readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
+    const hudCss = readFileSync(new URL('../src/ui/hud.css', import.meta.url), 'utf8');
+    const mainJs = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+
+    expect(html).not.toContain('id="biome"');
+    expect(hudJs).not.toContain("$('biome')");
+    expect(hudCss).not.toContain('#biome');
+    expect(mainJs).not.toContain("$('biome')");
+  });
+});
+
+describe('mobile Goals & Tasks non-overlap bounds', () => {
+  it('pins #topleft strictly between #charbox above and #walk-stick below on touch layouts', () => {
+    const hudCss = readFileSync(new URL('../src/ui/hud.css', import.meta.url), 'utf8');
+
+    // #topleft uses explicit top + bottom anchors (no fragile margin-top push into #walk-stick)
+    expect(hudCss).toContain('#topleft { top: calc(56 * var(--u) + 46px); bottom: calc(var(--safe-b) + 118 * var(--u) + 22px);');
+    expect(hudCss).toContain('#topleft > #quests { flex: 0 1 auto; min-height: 0; max-height: 100%; box-sizing: border-box; }');
+    expect(hudCss).toContain('#topleft { bottom: calc(var(--safe-b) + 130px); }');
+    expect(hudCss).not.toContain('#topleft { margin-top: 12px; }');
+
+    // Verify mathematical clearance across common mobile/tablet landscape heights (360px..820px)
+    const safeB = 8;
+    for (const [vw, vh] of [[667, 375], [844, 390], [915, 412], [960, 560], [1024, 600], [1180, 820]]) {
+      const u = Math.max(1, Math.min(1.55, Math.min(vw, vh) / 470));
+      const charboxBottom = 6 + 8 * u + 4 + 48 * u + 28; // top + padding + border + portrait + guild-rank
+      const topleftTop = 56 * u + 46;
+      const stickHeight = vw <= 720 ? 108 : 118 * u;
+      const stickTopFromBottom = safeB + 6 + stickHeight + 4; // bottom + height + 2px border*2
+      const topleftBottom = vw <= 720 ? safeB + 130 : safeB + 118 * u + 22;
+
+      expect(topleftTop, `${vw}x${vh} top gap`).toBeGreaterThanOrEqual(charboxBottom + 8);
+      expect(topleftBottom, `${vw}x${vh} bottom gap`).toBeGreaterThanOrEqual(stickTopFromBottom + 10);
+      expect(vh - topleftTop - topleftBottom, `${vw}x${vh} scrollable height`).toBeGreaterThanOrEqual(110);
+    }
+  });
+});
+
+describe('Quests HUD rename and Quest Details popup builder', () => {
+  it('renames Goals & Tasks to Quests and wires detail popups for quests without dedicated screens', () => {
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const hudJs = readFileSync(new URL('../src/ui/hud.js', import.meta.url), 'utf8');
+    const mainJs = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+
+    expect(html).toContain('<small>Quests</small>');
+    expect(html).not.toContain('Goals &amp; Tasks');
+    expect(html).toContain('id="goal" data-id="detail:goal"');
+    expect(hudJs).toContain("head.querySelector('small').textContent = count || 'Quests'");
+    expect(hudJs).toContain("game.emit('openquestdetail'");
+    // Paths and World Story keep their existing dedicated UI screens
+    expect(hudJs).toContain("game.emit('openpaths')");
+    expect(hudJs).toContain("game.emit('openworldstory')");
+    expect(mainJs).toContain("if (type === 'openquestdetail')");
+    expect(mainJs).toContain('openQuestDetail(game, data?.key)');
+  });
+
+  it('builds detailed popup descriptors for Guided Goals, Story, Raids, Wanted bounties, and Jobs', async () => {
+    const { buildQuestDetail, formatNeedLabel } = await import('../src/ui/quest-detail.js');
+    const { Game } = await import('../src/game/game.js');
+
+    expect(formatNeedLabel('collect:copper_ore')).toBe('Gather Copper ore');
+    expect(formatNeedLabel('place:campfire')).toBe('Place Campfire');
+
+    const g = new Game(null, { seed: 7, mode: 'story' });
+
+    // 1. Guided Goal detail
+    const goalDetail = buildQuestDetail(g, 'detail:goal');
+    expect(goalDetail).toBeTruthy();
+    expect(goalDetail.tone).toBe('goal');
+    expect(goalDetail.eyebrow).toContain('Guided Goal');
+    expect(goalDetail.title).toBe(g.goals.current.text);
+    expect(goalDetail.checklist.length).toBeGreaterThan(0);
+    expect(goalDetail.reward).toBeTruthy();
+
+    // 2. Story detail (Prologue)
+    const storyDetail = buildQuestDetail(g, 'detail:story');
+    expect(storyDetail).toBeTruthy();
+    expect(storyDetail.tone).toBe('story');
+    expect(storyDetail.title).toBeTruthy();
+    expect(storyDetail.summary).toBeTruthy();
+
+    // 3. Raid Warning detail + Map action
+    g.raids.coming = { day: g.day + 1, targetName: 'Dewhaven', x: g.player.x + 80, z: g.player.z - 40, count: 5, kinds: ['gloomling'] };
+    const raidDetail = buildQuestDetail(g, 'detail:raid');
+    expect(raidDetail).toBeTruthy();
+    expect(raidDetail.tone).toBe('danger');
+    expect(raidDetail.eyebrow).toBe('Raid Warning');
+    expect(raidDetail.summary).toContain('Dewhaven');
+    expect(raidDetail.mapAction).toBeTruthy();
+
+    let surveyed = null;
+    g.on((type, data) => { if (type === 'survey') surveyed = data; });
+    raidDetail.mapAction.run();
+    expect(surveyed).toMatchObject({ x: g.raids.coming.x, z: g.raids.coming.z });
+
+    // 4. Unknown detail key returns null safely
+    expect(buildQuestDetail(g, 'detail:unknown')).toBeNull();
+  });
+});

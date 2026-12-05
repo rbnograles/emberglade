@@ -37,6 +37,7 @@ import { RESTORATION } from './game/encounters.js';
 import { BigMap } from './ui/bigmap.js';
 import { whereTo, BREAKOUT_GUIDE_ID, WORLD_STORY_GUIDE_ID } from './game/guide.js';
 import { openJobs, toggleJobs } from './ui/jobs.js';
+import { openQuestDetail } from './ui/quest-detail.js';
 import { buildMenu } from './ui/menu.js';
 import { FrontDoor } from './ui/frontdoor.js';
 import { Creator } from './ui/creator.js';
@@ -1086,6 +1087,13 @@ game.on((type, data) => {
   }
   if (type === 'openjobs') {
     openJobs(game); // All jobs, over the job list
+    sfx('ui');
+  }
+  if (type === 'openquestdetail') {
+    if (openQuestDetail(game, data?.key)) sfx('ui');
+  }
+  if (type === 'openbounty') {
+    openBounty(game, () => hud.refresh());
     sfx('ui');
   }
   if (type === 'restored') {
@@ -2718,17 +2726,6 @@ const controllers = installControllers(canvas, {
 });
 $('close-pack').addEventListener('click', () => panels.hide());
 $('map-close').addEventListener('click', () => bigmap.hide()); // its filters and locate button are the map's own
-$('biome').addEventListener('click', () => {
-  if (paused || panels.open || sheet.open || chronicle.open) return;
-  if (!bigmap.open) bigmap.show();
-  bigmap.toggleTiers(true);
-});
-$('biome').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' || e.key === ' ') {
-    e.preventDefault();
-    $('biome').click();
-  }
-});
 $('bounty-hud')?.addEventListener('click', () => {
   if (paused || panels.open || sheet.open || chronicle.open) return;
   openBounty(game, () => hud.refresh());

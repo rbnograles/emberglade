@@ -23,16 +23,15 @@
 
     <div id="hud">
       <div id="topleft">
-        <div id="biome" role="button" tabindex="0" title="Click to open world map & level tiers"></div>
         <div id="keeper-hud" hidden></div>
         <div id="quests" hidden>
           <div class="quests-head">
             <button type="button" class="quests-toggle" data-quests-toggle aria-label="Hide quest tracker" aria-expanded="true" aria-controls="quests">←</button>
-            <small>Goals &amp; Tasks</small>
+            <small>Quests</small>
             <em class="quests-ready-pill" hidden></em>
             <div class="quests-head-actions" hidden><button type="button" data-jobs>All jobs</button></div>
           </div>
-          <div id="goal">
+          <div id="goal" data-id="detail:goal" data-tip="Click to view goal details">
             <div id="goal-title"></div>
             <div id="goal-text"></div>
             <div id="goal-tip"></div>

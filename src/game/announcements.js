@@ -326,29 +326,30 @@ export function buildKeeperAnnouncement(state, spec, carving = '') {
 }
 
 /**
- * Builds a console announcement payload when entering or discovering a world Region
- * (one of the 12 biomes or rugged landform zones like Stack Coast / Tablelands).
+ * Builds a console announcement payload when entering or discovering a named world Region
+ * (e.g., `Dewhaven` Lv 1–10, `Greenhollow` Lv 10–20, or fallback biome/landform zones).
  *
- * How: Resolves region progression metadata (`regionOf`, `regionBandText`), distinguishes first-time
- * discovery from return visits, and appends harsh climate warnings (Freezing, Scorching, Boiling Sea)
- * so players immediately recognize environmental hazards on arrival.
- * Why: Recreates AC Odyssey's signature region-crossing discovery banner ("DISCOVERED ATTIKA")
- * enriched with Emberglade's region level bands and survival climate cues.
+ * How: Resolves region progression metadata (`regionOf`), prefers an explicit per-region level
+ * `band` when provided (falling back to `regionBandText(biomeId)`), distinguishes first-time
+ * discovery from return visits, and appends harsh climate warnings (Freezing, Scorching, Boiling Sea).
+ * Why: Aligns region-crossing banners with the exact region names and sub-bands drawn on the World
+ * Map so players never see conflicting labels like `Green Meadow · Lv 1–35` inside `Dewhaven · Lv 1–10`.
  * Benefits:
- * - Players always know when they step into a higher-level or harsh-weather region.
- * - First-time discoveries feel distinct and rewarding with gold shimmer and discovery audio.
+ * - Region discovery banners match the World Map name and exact level range 1:1.
+ * - Preserves full backwards compatibility when called with only `biomeId` and `regionName`.
  *
  * @param {Object} params - Region transition parameters.
- * @param {string} params.biomeId - Canonical biome key (`'meadow'`, `'volcano'`, `'ocean'`, etc.).
- * @param {string} params.regionName - Human-readable display name (e.g., `'Blossom Grove'`, `'Stack Coast'`).
- * @param {boolean} [params.discovered=false] - True if entering this biome for the very first time.
+ * @param {string} params.biomeId - Canonical biome/tier key (`'meadow'`, `'volcano'`, `'ocean'`, etc.).
+ * @param {string} params.regionName - Human-readable display name (e.g., `'Dewhaven'`, `'Volcano'`).
+ * @param {string} [params.band] - Optional explicit level band label (e.g., `'Lv 1–10'`).
+ * @param {boolean} [params.discovered=false] - True if entering this biome tier for the very first time.
  * @param {{ frost?: boolean, heat?: boolean, boiling?: boolean }} [params.hazards={}] - Environmental warnings.
  * @returns {Object} Normalized announcement payload.
  */
-export function buildRegionAnnouncement({ biomeId, regionName, discovered = false, hazards = {} }) {
+export function buildRegionAnnouncement({ biomeId, regionName, band, discovered = false, hazards = {} }) {
   const meta = regionOf(biomeId);
-  const band = regionBandText(biomeId);
-  const chips = [band, `${meta.tier} Region`];
+  const resolvedBand = band ?? regionBandText(biomeId);
+  const chips = [resolvedBand, `${meta.tier} Region`];
   if (hazards.boiling) chips.push('Boiling Sea · Submarine Only');
   else if (hazards.frost) chips.push('Freezing Climate · Fur Gear Needed');
   else if (hazards.heat) chips.push('Scorching Climate · Crystal Gear Needed');
@@ -360,7 +361,7 @@ export function buildRegionAnnouncement({ biomeId, regionName, discovered = fals
     emblem: 'compass',
     eyebrow: discovered ? 'NEW REGION DISCOVERED' : 'ENTERING REGION',
     title: regionName,
-    subtitle: `${band} · ${meta.tier} Territory`,
+    subtitle: `${resolvedBand} · ${meta.tier} Territory`,
     chips,
     priority: discovered ? ANNOUNCE_PRIORITY.discover : ANNOUNCE_PRIORITY.region,
     duration: discovered ? 4600 : 3800,
@@ -732,28 +733,34 @@ export class ZoneTracker {
   }
 
   /**
-   * Inspects world coordinates `(x, z)` and resolves both the enclosing Region and the most specific
-   * named World Zone (Restricted Fortress, Sanctuary Ward, Great Creature Territory / Twelve Seal
-   * Site, Village, Port, Landmark, or Camp).
+   * Inspects world coordinates `(x, z)` and resolves both the enclosing named World Region and
+   * the most specific named World Zone (Restricted Fortress, Sanctuary Ward, Great Creature
+   * Territory / Twelve Seal Site, Village, Port, Landmark, or Camp).
    *
-   * How: Evaluates priority-ordered spatial checks (`exileCity`, castle `withinWalls`, `territories`
-   * / `twelve` sites, `village`, `port` / `landmark`, `camp`) alongside tile biome & landform name.
-   * Why: Single deterministic spatial resolver reusable by `tick()`, `seedInitial()`, and tests.
+   * How: Resolves the enclosing region from `g.gen.regionAt(tx, tz)` (falling back to tile biome
+   * and `placeName(tile)` when unavailable) so region names and sub-bands match the World Map, then
+   * evaluates priority-ordered spatial checks (`exileCity`, castle `withinWalls`, `territories` /
+   * `twelve` sites, `village`, `port` / `landmark`, `camp`).
+   * Why: Single deterministic spatial resolver reusable by `tick()`, `seedInitial()`, and tests,
+   * ensuring region-crossing banners show the exact region name and level band from the World Map.
    * Benefits:
+   * - Players crossing from Dewhaven (Lv 1–10) to Greenhollow (Lv 10–20) see matching map names and bands.
    * - Castles only count as Restricted Fortresses when truly inside curtain walls (`withinWalls`).
    * - Works for both land and deep-sea Great Creature Territories (e.g., Kraken / Leviathan).
    *
    * @param {number} x - World X coordinate.
    * @param {number} z - World Z coordinate.
-   * @returns {{ regionKey: string, biomeId: string, regionName: string, hazards: Object, zone: Object|null }}
+   * @returns {{ regionKey: string, biomeId: string, regionName: string, regionBand: string, hazards: Object, zone: Object|null }}
    */
   inspectAt(x, z) {
     const g = this.game;
     const tx = Math.floor(x), tz = Math.floor(z);
     const tile = g.gen.tile(tx, tz);
-    const biomeId = tile.water && tile.salt ? 'ocean' : tile.biome;
-    const regionName = tile.water && tile.salt ? (BIOMES.ocean?.name ?? 'Open Ocean') : placeName(tile);
-    const regionKey = `${biomeId}:${regionName}`;
+    const reg = g.gen.regionAt?.(tx, tz) ?? null;
+    const biomeId = reg ? (reg.sea ? 'ocean' : reg.tier) : (tile.water && tile.salt ? 'ocean' : tile.biome);
+    const regionName = reg?.name ?? (tile.water && tile.salt ? (BIOMES.ocean?.name ?? 'Open Ocean') : placeName(tile));
+    const regionBand = reg ? regionBandText(reg) : regionBandText(biomeId);
+    const regionKey = reg ? `region:${reg.rid}` : `${biomeId}:${regionName}`;
     const hazards = {
       frost: tile.frost > 0.3,
       heat: tile.heat > 0.3,
@@ -888,7 +895,7 @@ export class ZoneTracker {
       }
     }
 
-    return { regionKey, biomeId, regionName, hazards, zone };
+    return { regionKey, biomeId, regionName, regionBand, hazards, zone };
   }
 
   /**
@@ -942,6 +949,7 @@ export class ZoneTracker {
         const payload = buildRegionAnnouncement({
           biomeId: snap.biomeId,
           regionName: snap.regionName,
+          band: snap.regionBand,
           discovered: firstDiscovery,
           hazards: snap.hazards,
         });

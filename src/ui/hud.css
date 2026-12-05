@@ -1,6 +1,6 @@
 /* =================== the HUD and the touch controls ===================
    Everything drawn over the world while playing lives here, in four groups that never overlap:
-     top left      where you are, the goal and your jobs
+     top left      the goal and your jobs
      top right     the clock, the view buttons and the weather note; the minimap below on touch
      bottom left   the character plate: portrait, health, mana, food, water, energy (and worn gear)
      bottom centre messages, the skill bar and the hotbar
@@ -19,14 +19,13 @@
 
 #hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
 canvas#game { touch-action: none; }
-#biome, #day, #goal, #status, #quests, #keeper-hud, #home-label, #hint, #toasts > div { background: var(--plate); border-radius: 10px; }
+#day, #goal, #status, #quests, #keeper-hud, #home-label, #hint, #toasts > div { background: var(--plate); border-radius: 10px; }
 
 /* ---------- top left ---------- */
 #topleft { position: absolute; top: 12px; left: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 300px; }
-#biome { padding: 5px 12px; font-weight: 800; letter-spacing: 0.5px; pointer-events: auto; cursor: var(--cursor-pointer); border: 1.5px solid rgba(255, 246, 227, 0.16); transition: border-color 0.15s, background 0.15s; }
-#biome:hover, #biome:focus-visible { border-color: #7fd8ff; background: rgba(45, 36, 32, 0.94); outline: none; }
-/* the guided goal is the first section of the Goals & Tasks tracker, not a plate of its own */
-#quests > #goal { display: block; padding: 4px 0 5px; font-size: 13px; background: none; border-radius: 0; }
+/* the guided goal is the first section of the Quests tracker, not a plate of its own */
+#quests > #goal { display: block; padding: 4px 6px 5px; margin: 0 -6px; font-size: 13px; background: none; border-radius: 6px; pointer-events: auto; cursor: var(--cursor-pointer); }
+#quests > #goal:hover { background: rgba(255, 246, 227, 0.08); }
 #quests > #goal[hidden], #quests.collapsed > #goal { display: none; }
 #goal-title { color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: 1px; }
 /* how to do the goal, then what it pays: a little gift line in green */
@@ -420,15 +419,13 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #vitals .bar::before { width: calc(11 * var(--u)); height: calc(11 * var(--u)); margin-right: calc(4 * var(--u)); }
   #bars .needs .bar::before { width: calc(10 * var(--u)); height: calc(10 * var(--u)); margin-right: calc(3 * var(--u)); }
 
-  /* --- where you are and the goal, under the plate --- */
-  #topleft { top: calc(84 * var(--u)); left: var(--safe-l); gap: calc(4 * var(--u)); max-width: min(32vw, calc(230 * var(--u))); }
-  body:has(#title-badge:not([hidden])) #topleft { top: calc(88 * var(--u)); }
-  #biome { max-width: 100%; padding: calc(3 * var(--u)) calc(9 * var(--u)); font-size: calc(12 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #quests > #goal { padding: calc(3 * var(--u)) 0; font-size: calc(11 * var(--u)); }
+  /* --- the goal and tasks, strictly bounded between #charbox above and #walk-stick below --- */
+  #topleft { top: calc(56 * var(--u) + 46px); bottom: calc(var(--safe-b) + 118 * var(--u) + 22px); left: var(--safe-l); gap: calc(4 * var(--u)); max-width: min(32vw, calc(230 * var(--u))); max-height: none; }
+  #quests > #goal { padding: calc(3 * var(--u)) 6px; font-size: calc(11 * var(--u)); }
   #goal-title { font-size: calc(9 * var(--u)); }
   #goal-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #keeper-hud { font-size: calc(11 * var(--u)); padding: calc(3 * var(--u)) calc(8 * var(--u)); }
-  #quests { max-width: 100%; padding: calc(3 * var(--u)) calc(7 * var(--u)); font-size: calc(10 * var(--u)); max-height: 24dvh; border: 1px solid rgba(255, 246, 227, 0.1); }
+  #quests { max-width: 100%; padding: calc(3 * var(--u)) calc(7 * var(--u)); font-size: calc(10 * var(--u)); border: 1px solid rgba(255, 246, 227, 0.1); }
   #quests span { display: none; }
   #quests > div { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   #quests small { grid-column: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -471,9 +468,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #bounty-hud .bounty-helm { width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
 
   /* the left column never reaches down into the stick: the task list scrolls inside what is left */
-  #topleft { max-height: calc(100dvh - var(--safe-b) - calc(214 * var(--u))); }
   #topleft > * { flex-shrink: 0; }
-  #topleft > #quests { flex-shrink: 1; min-height: calc(48px + 3 * var(--u)); max-height: none; }
+  #topleft > #quests { flex: 0 1 auto; min-height: 0; max-height: 100%; box-sizing: border-box; }
   #topleft > #quests.collapsed { min-height: auto; padding: 0; border: 0; }
   #quests.collapsed > .quests-head { margin: 0; padding: 0; }
   #quests.collapsed > .quests-head .quests-toggle { width: 44px; height: 44px; font-size: 18px; }
@@ -611,7 +607,6 @@ body:has(#tip.on) #held-name { opacity: 0; }
 @keyframes hud-pop { from { opacity: 0; transform: scale(0.92); } }
 
 @media (pointer: coarse) and (max-height: 560px) and (orientation: landscape) {
-  #topleft { margin-top: 12px; }
   /* Keep the collapsed arrow compact inside a 44px tap target. */
   #topleft > #quests.collapsed { padding: 0 12px 12px 0; overflow: visible; }
   #quests.collapsed > .quests-head .quests-toggle { width: 32px; height: 32px; font-size: 15px; }
@@ -621,6 +616,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
 /* narrower phones: a tighter action pad and skill pad */
 @media (pointer: coarse) and (max-width: 720px) {
   #walk-stick { width: 108px; height: 108px; }
+  #topleft { bottom: calc(var(--safe-b) + 130px); }
   #bottom { left: calc(var(--safe-l) + 128px); }
 }
 /* held upright, there is no room for the controls: ask for a turn */

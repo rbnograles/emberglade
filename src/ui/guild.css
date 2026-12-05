@@ -974,3 +974,42 @@ dialog.relocation.trade.odyssey-merc-menu button.od-ransom-btn.od-quest-act:disa
   dialog.relocation.trade.odyssey-merc-menu .bounty-tabs { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 6px; scrollbar-width: none; }
   dialog.relocation.trade.odyssey-merc-menu .bounty-tabs .qpill { flex: none; padding: 3px 9px; min-height: 0; font-size: 11.5px; white-space: nowrap; }
 }
+
+/* ---------- Quest Details popup (for quests in the HUD Quests list without their own screen) ---------- */
+.quest-detail-window { width: min(460px, 92vw); max-height: min(82dvh, 560px); border-top: 3px solid var(--accent); }
+.quest-detail-window.tone-goal { border-top-color: #8be06a; }
+.quest-detail-window.tone-story { border-top-color: #ffd98a; }
+.quest-detail-window.tone-danger { border-top-color: #ff6a5a; }
+.quest-detail-window.tone-fortress { border-top-color: #ff9a5a; }
+.quest-detail-window.tone-job { border-top-color: #7fd8ff; }
+.quest-detail-window .qd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.quest-detail-window .qd-close { flex: none; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; font-size: 15px; font-weight: 800;
+  color: var(--cream); background: rgba(255, 246, 227, 0.08); border: 1.5px solid rgba(255, 246, 227, 0.22); border-radius: 9px; cursor: var(--cursor-pointer); }
+.quest-detail-window .qd-close:hover { border-color: var(--accent); color: var(--accent); }
+.quest-detail-window .qd-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.quest-detail-window .qd-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 0.7px; text-transform: uppercase; color: var(--accent); }
+.quest-detail-window.tone-goal .qd-eyebrow { color: #b9ef95; }
+.quest-detail-window.tone-danger .qd-eyebrow { color: #ff8a7a; }
+.quest-detail-window.tone-job .qd-eyebrow { color: #9fcbff; }
+.quest-detail-window .qd-status { padding: 2px 8px; font-size: 11px; font-weight: 800; border-radius: 999px; background: rgba(255, 246, 227, 0.1); color: var(--cream); white-space: nowrap; }
+.quest-detail-window .qd-title { margin: 0 0 8px; font-size: 18px; line-height: 1.25; }
+.quest-detail-window .qd-summary { margin: 0 0 8px; font-size: 13.5px; line-height: 1.45; color: rgba(255, 246, 227, 0.92); }
+.quest-detail-window .qd-tip { margin: 0 0 10px; padding: 7px 10px; font-size: 12.5px; line-height: 1.4; border-radius: 9px; background: rgba(255, 246, 227, 0.06); border-left: 3px solid rgba(255, 217, 138, 0.55); color: rgba(255, 246, 227, 0.84); }
+.quest-detail-window .qd-checklist { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.quest-detail-window .qd-checklist li { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 6px; padding: 6px 9px; font-size: 12.5px; border-radius: 8px; background: rgba(255, 246, 227, 0.05); }
+.quest-detail-window .qd-checklist li.done { opacity: 0.65; }
+.quest-detail-window .qd-checklist li.done .qd-step-label { text-decoration: line-through; }
+.quest-detail-window .qd-check { font-style: normal; font-weight: 900; color: var(--accent); text-align: center; }
+.quest-detail-window .qd-checklist li.done .qd-check { color: #8be06a; }
+.quest-detail-window .qd-step-prog { font-size: 11.5px; color: #b9ef95; white-space: nowrap; }
+.quest-detail-window .qd-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin: 0 0 10px; }
+.quest-detail-window .qd-fact { padding: 6px 9px; border-radius: 8px; background: rgba(255, 246, 227, 0.05); border: 1px solid rgba(255, 246, 227, 0.08); }
+.quest-detail-window .qd-fact dt { font-size: 10px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.65; margin-bottom: 2px; }
+.quest-detail-window .qd-fact dd { margin: 0; font-size: 12.5px; font-weight: 700; line-height: 1.25; }
+.quest-detail-window .qd-reward { margin: 0 0 10px; padding: 7px 10px; font-size: 12.5px; font-weight: 800; color: #b9ef95; border-radius: 9px; background: rgba(139, 224, 106, 0.1); border: 1px solid rgba(139, 224, 106, 0.35); }
+.quest-detail-window .qd-reward::before { content: '🎁 '; }
+@media (pointer: coarse), (max-height: 520px) {
+  .quest-detail-window { width: min(440px, 94vw); max-height: 88dvh; padding: 12px 14px; }
+  .quest-detail-window .qd-title { font-size: 16px; }
+  .quest-detail-window .qd-summary, .quest-detail-window .qd-tip, .quest-detail-window .qd-checklist li, .quest-detail-window .qd-fact dd, .quest-detail-window .qd-reward { font-size: 12px; }
+}
