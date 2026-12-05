@@ -1,8 +1,9 @@
 import { hash2 } from '../core/noise.js';
 import { MYTHICS, MYTHICS_OF, WANDERERS, WANDERER_OF, LORE, DENIZENS, DENIZENS_OF, isGreat, isTwelve, levelOf, canAttackAir } from './mythics.js';
 import { allowsTerritoryLevel, regionOf } from '../world/regions.js';
-import { bodyOf, seaSubmergeY } from './game.js';
+import { bodyOf, hitBodyOf, seaSubmergeY } from './game.js';
 import { WATER_Y } from '../world/worldgen.js';
+import { PIT_HEADROOM, PIT_RIM, pitReach } from '../world/boss-pit.js';
 
 // The great creatures (Legendary and above) do not roam: each keeps a territory, a
 // circle of ground fifty tiles across that it wanders and never leaves, and fights whoever comes into
@@ -27,6 +28,41 @@ const ordinary = (biome) => keepers(biome).filter((k) => GREAT[k].tier !== 'abom
 const abominations = (biome) => keepers(biome).filter((k) => GREAT[k].tier === 'abomination');
 
 const ALL_ABOMINATIONS = Object.keys(DENIZENS).filter((k) => DENIZENS[k].tier === 'abomination');
+
+// How deep a great creature's pit is (world/boss-pit.js): deeper than it stands tall, by PIT_HEADROOM.
+export const pitDepth = (kind) => Math.ceil(hitBodyOf(kind).h) + PIT_HEADROOM;
+// The deepest pit of all, so a lookup knows how far round a territory to search. Worked out on first
+// use: game.js, which hitBodyOf comes from, imports this module.
+let pitReachMax = 0;
+const deepestReach = () => pitReachMax || (pitReachMax = pitReach(Math.max(...Object.keys(GREAT).filter((k) => isGreat(GREAT[k].tier)).map(pitDepth))));
+
+// A land territory's pit, worked out once: its floor sits pitDepth under the land at its middle, and
+// its stair leaves the first of PIT_WAYS ways (the first tried rolled from the seed) that comes up on
+// open, dry land at the rim's height, else the way whose land is highest, so it never comes up into a
+// lake, the sea or a castle's grounds.
+const PIT_WAYS = 16, PIT_PROBE = 2;
+function pitOf(gen, t) {
+  const depth = pitDepth(t.kind), reach = pitReach(depth), cx = Math.floor(t.x), cz = Math.floor(t.z);
+  const floor = Math.round(gen.natural(cx, cz).h) - depth;
+  const first = hash2(cx, cz, gen.seed + 507) * Math.PI * 2;
+  let best = first, bestLow = -Infinity;
+  // the land as it is without pits: tiles read now are not kept, and ask for no pit (worldgen.js)
+  const was = gen._inLookup;
+  gen._inLookup = true;
+  try {
+    for (let i = 0; i < PIT_WAYS; i++) {
+      const a = first + (i / PIT_WAYS) * Math.PI * 2;
+      let low = Infinity;
+      for (let s = t.radius - 1; s <= t.radius + reach + 2 && low > -Infinity; s += PIT_PROBE) {
+        const n = gen.tile(Math.floor(t.x + Math.cos(a) * s), Math.floor(t.z + Math.sin(a) * s));
+        low = n.water || n.lava || n.settled ? -Infinity : s > t.radius + PIT_RIM ? Math.min(low, n.h) : low;
+      }
+      if (low > bestLow) [best, bestLow] = [a, low];
+      if (low >= floor + depth - 1) break;
+    }
+  } finally { gen._inLookup = was; }
+  return { floor, depth, reach, ux: Math.cos(best), uz: Math.sin(best) };
+}
 
 /**
  * The radius of a great creature's arena, in tiles: the ground it keeps to and fights on.
@@ -128,6 +164,7 @@ export class Territories {
     this.slain = Object.fromEntries(days(saved?.slain)); // key -> the day it comes back
     this.wounds = Object.fromEntries(days(saved?.wounds)); // key -> its health, until dawn heals it
     this.cells = new Map();
+    this.pits = new Map(); // territory key -> its pit (pitOf), worked out once
     this.wait = 0;
   }
 
@@ -135,7 +172,12 @@ export class Territories {
 
   at(cx, cz) {
     const key = cx + ',' + cz;
-    if (!this.cells.has(key)) this.cells.set(key, territoryIn(this.game.gen, cx, cz));
+    if (!this.cells.has(key)) {
+      // working it out reads tiles, and building one asks for its pit, which can work this square out
+      // first: keep that one
+      const t = territoryIn(this.game.gen, cx, cz);
+      if (!this.cells.has(key)) this.cells.set(key, t);
+    }
     return this.cells.get(key);
   }
 
@@ -248,6 +290,37 @@ export class Territories {
       }
     }
     return best;
+  }
+
+  /**
+   * The boss pit shaping tile (x, z), or null: a land territory's sunken arena, its rim and its stair.
+   *
+   * @param {number} x - Tile X.
+   * @param {number} z - Tile Z.
+   * @returns {{ radius: number, floor: number, depth: number, dist: number, along: number, across: number }|null}
+   */
+  pitAt(x, z) {
+    // a territory's arena keeps inside its own square, so its pit reaches at most `most` past the square
+    const most = deepestReach(), px = x + 0.5, pz = z + 0.5, R = most, C = TERRITORY_CELL;
+    for (let cz = Math.floor((pz - R) / C); cz <= Math.floor((pz + R) / C); cz++) {
+      for (let cx = Math.floor((px - R) / C); cx <= Math.floor((px + R) / C); cx++) {
+        const t = this.at(cx, cz);
+        if (!t || t.sea) continue;
+        const dx = px - t.x, dz = pz - t.z, dist = Math.hypot(dx, dz);
+        if (dist > t.radius + most) continue;
+        const pit = this.pitFor(t);
+        if (dist > t.radius + pit.reach) continue;
+        return { radius: t.radius, floor: pit.floor, depth: pit.depth, dist, along: dx * pit.ux + dz * pit.uz, across: dz * pit.ux - dx * pit.uz };
+      }
+    }
+    return null;
+  }
+
+  // A land territory's pit: { floor, depth, reach, ux, uz } (see pitOf).
+  pitFor(t) {
+    let pit = this.pits.get(t.key);
+    if (!pit) this.pits.set(t.key, (pit = pitOf(this.game.gen, t)));
+    return pit;
   }
 
   alive(t) { return !(t.key in this.slain) || this.game.day >= this.slain[t.key]; }

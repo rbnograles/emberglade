@@ -517,6 +517,8 @@ export class Game {
     this.gen.setArenaLookup((x, z) => this.territories.arenaAt(x, z));
     // carve deep ocean basins beneath sea boss territories and sea Twelve sites so their full meshes fit underwater
     this.gen.setSeaBasinLookup((x, z) => this.territories.seaBasinAt(x, z));
+    // sink every land territory's arena into a pit deeper than its creature stands tall (world/boss-pit.js)
+    this.gen.setPitLookup((x, z) => this.territories.pitAt(x, z));
     this.twelve = new Twelve(this, save?.twelve); // the guardians of the seals, and the seals taken
     this.progress = new Progress(save?.progress ?? (startClass ? { stats: startClass.stats, bonus: CLASS_POINTS } : undefined), { arts: save?.guild?.rank === 'EX', guildRank: save?.guild?.rank, dev: this.dev });
     this.actives = new Actives(this, save?.actives); // active skills: cooldowns, buffs, bolts and zones
@@ -2504,7 +2506,8 @@ export class Game {
     const { floor: g, roof } = this.playerRockBounds(this.standY(p.x, p.z));
     // a long drop hurts: two storeys is safe, more costs a heart or so, and a cliff can cost four
     const land = () => {
-      if (p.vy < -FALL_SAFE && !this.inWater) this.hurt(Math.min(4, (-p.vy - FALL_SAFE) * 0.5) * this.heart * Math.max(0, 1 - this.mod('fall') - this.effectValue('fall')));
+      // a leap down into a boss pit is how the fight starts: it does not hurt
+      if (p.vy < -FALL_SAFE && !this.inWater && !this.gen.tile(Math.floor(p.x), Math.floor(p.z)).pit) this.hurt(Math.min(4, (-p.vy - FALL_SAFE) * 0.5) * this.heart * Math.max(0, 1 - this.mod('fall') - this.effectValue('fall')));
       p.y = g;
       p.vy = 0;
     };
