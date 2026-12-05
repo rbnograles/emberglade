@@ -171,7 +171,17 @@ export class Encounters {
     b.timer -= dt;
     if (b.timer > 0) return;
     if (!b.warnings.length) {
-      b.warnings = attackWarnings(b, p);
+      const warnings = attackWarnings(b, p);
+      // A Keeper with a short-reaching pattern throws from its shrine if the player stays outside it.
+      if (Math.hypot(p.x - b.x, p.z - b.z) > 4 && !warnings.some((w) => inWarning(p, w))) {
+        b.cool = 0;
+        if (game.fireBossShot(b, { size: 1, damage: b.spec.tier === 'iron' ? 3 : 2 }, p, p.y)) {
+          b.beat++;
+          b.timer = 2.6;
+          return;
+        }
+      }
+      b.warnings = warnings;
       b.timer = 1.05;
       return;
     }

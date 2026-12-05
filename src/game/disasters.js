@@ -604,13 +604,19 @@ export class Disasters {
     return (e.piece = best);
   }
 
-  // Each frame, for the creature of the breakout: strike whoever is in reach, and make for the next
-  // place on its way (or for whoever is close), smashing through what is in the way. At a place, it
-  // batters the piece of it nearest to it.
+  /**
+   * How: Fights an intercepting player from its position, then resumes the siege route.
+   * Why: A breakout needs ranged pressure without chasing the player away from the threatened place.
+   * Benefits: The siege clock and civilian attacks still use the existing breakout rules.
+   * @param {Object} e - Live breakout creature.
+   * @param {number} dt - Elapsed simulation time in seconds.
+   * @returns {void}
+   */
   move(e, dt) {
     const g = this.game, d = this.current, spec = ENEMY_KINDS[e.kind], reach = reachOf(e.kind), p = g.player;
     if (!d) return;
     e.cool -= dt;
+    if (e.engaged > 0) e.engaged = Math.max(0, e.engaged - dt);
     e.strike = Math.max(0, (e.strike ?? 0) - dt);
     if (e.slow > 0) e.slow -= dt;
     if (e.stun > 0) {
@@ -618,17 +624,26 @@ export class Disasters {
       return;
     }
     let foe = p, best = Math.hypot(p.x - e.x, p.z - e.z);
-    for (const v of g.villagers.list) {
-      if (v.calm) continue; // Hesper is no one's prey
-      const dv = Math.hypot(v.x - e.x, v.z - e.z);
-      if (dv < best) {
-        foe = v;
-        best = dv;
+    const confrontsPlayer = best < 24 && g.canSee(e.x, e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, e.z, p.x, p.y + 0.7, p.z);
+    if (!confrontsPlayer) {
+      for (const v of g.villagers.list) {
+        if (v.calm) continue; // Hesper is no one's prey
+        const dv = Math.hypot(v.x - e.x, v.z - e.z);
+        if (dv < best) {
+          foe = v;
+          best = dv;
+        }
       }
     }
     // it strikes what it can reach: not across rock, nor from a floor far above or below
     const fy = foe === p ? p.y : foe.y ?? g.ground(foe.x, foe.z);
-    if (best < reach + 0.3 && e.cool <= 0 && Math.abs(fy - e.y) <= GIANT_REACH_HEIGHT && g.canSee(e.x, e.y + 1, e.z, foe.x, fy + 1, foe.z)) {
+    const inMelee = best < reach + 0.3 && Math.abs(fy - e.y) <= GIANT_REACH_HEIGHT;
+    if (confrontsPlayer) {
+      e.engaged = 2;
+      e.dir = Math.atan2(e.z - p.z, p.x - e.x);
+      if (spec.ranged || !inMelee) g.fireBossShot(e, spec, p, p.y);
+    }
+    if ((!confrontsPlayer || !spec.ranged) && inMelee && e.cool <= 0 && g.canSee(e.x, e.y + 1, e.z, foe.x, fy + 1, foe.z)) {
       e.cool = 1.3;
       e.strike = 0.35;
       const ax = foe.x, az = foe.z;
@@ -637,7 +652,8 @@ export class Disasters {
       giantAttackBreakLandscape(g, e, ax, Math.max(fy, e.y), az, 1, foe !== p); // from its own feet, when its foe is in the last crater
     }
     e.moving = false;
-    let goal = best < 10 ? foe : null;
+    if (confrontsPlayer) return;
+    let goal = best < 10 && foe !== p ? foe : null;
     if (!goal && d.stage === 'wreck') {
       const piece = this.pieceNear(e, dt);
       if (piece && Math.hypot(piece[0] + 0.5 - e.x, piece[1] + 0.5 - e.z) <= reach + 0.5) {

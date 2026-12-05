@@ -30,6 +30,7 @@ import { resolveMusicMood } from './game/mercenaries.js';
 import { Rain, Flurry } from './render/weather.js';
 import { Minimap } from './ui/minimap.js';
 import { KeeperView } from './render/keeper-view.js';
+import { bossCameraBounds, bossCameraLens } from './render/boss-camera.js';
 import { Waypoints } from './render/waypoints.js';
 import { RESTORATION } from './game/encounters.js';
 import { BigMap } from './ui/bigmap.js';
@@ -131,6 +132,7 @@ const game = new Game(save, setup, { dev: import.meta.env.DEV }); // on the dev 
 // ?play skips the title screen; ?bounty launches a live Outlaw Bounty playthrough (never overwrites saved worlds).
 const params = new URLSearchParams(location.search);
 const bossShowcase = import.meta.env.DEV ? params.get('boss') : null;
+const bossOverview = bossShowcase && params.get('camera') !== 'fight';
 const velarisShowcase = import.meta.env.DEV ? params.get('velaris') : null;
 const fortressShowcase = import.meta.env.DEV ? params.get('fortress') : null;
 // ?arena on the dev server: the combat playground (dev/arena.js). Nothing done there is saved or synced.
@@ -339,10 +341,10 @@ let descentCameraRestore = null;
 // and distance, so either is as it was left on coming back to it.
 const CLOSE = { dist: 4.6, minDist: 1.6, maxDist: 14, pitch: 0.34, minPitch: -0.5, maxPitch: 1.3, head: 1.3 };
 let under = 1, closeDist = CLOSE.dist, closeDistGoal = CLOSE.dist, closePitch = CLOSE.pitch, closePitchGoal = CLOSE.pitch, closeReach = CLOSE.dist;
-// In a fight with a great creature the close view steps back and up a little, so the giant does not fill
-// the screen; it eases back in once the fight is over. bossFrame: 0 none, 1 fully stepped back.
-const BOSS_FRAME = { back: 5, pitch: 0.14 };
-let bossFrame = 0;
+// Boss framing changes the close view without changing the player's stored zoom or tilt.
+let bossFrame = 0, bossBearing = null, bossTarget = null, bossPitch = 0, bossFov = 72;
+let bossBack = 0;
+const bossLook = new THREE.Vector3(), bossBounds = new THREE.Box3();
 // how big the character stands (2 in a suit of rank EX): the close view backs off and looks up to match
 let bodySize = 1;
 let gloom = 0; // how far from daylight the character is: 0 in the open, 1 deep underground
@@ -2741,6 +2743,10 @@ function resetCamera() {
   closeDist = closeDistGoal = closeReach = CLOSE.dist;
   cameraInset = 0;
   closePitch = closePitchGoal = CLOSE.pitch;
+  bossFrame = bossBack = 0;
+  bossPitch = 0;
+  bossFov = 72;
+  bossTarget = bossBearing = null;
   bodySize = playerModel.armourScale ?? 1;
   camFloor = -Infinity;
   camTarget.set(p.x, p.y + 0.8 * bodySize, p.z);
@@ -3290,7 +3296,27 @@ function step(dt, realDt = dt) {
     if (descentCameraRestore.firstPerson) view.set(true);
     descentCameraRestore = null;
   }
-  camYaw += (yawGoal - camYaw) * ease(10, realDt);
+  const wantUnder = !riding && !descentActive && !bossOverview && velarisShowcase !== 'overview';
+  const keeper = game.encounters.active;
+  const raidFoe = game.disasters?.creature();
+  const nearbyRaid = raidFoe?.hp > 0 && raidFoe.engaged > 0 && Math.hypot(raidFoe.x - p.x, raidFoe.z - p.z) < 60;
+  const nextBoss = wantUnder && !view.active
+    ? game.greatFoeTarget() ?? (keeper?.engaged && keeper.hp > 0 ? keeper : nearbyRaid ? raidFoe : null)
+    : null;
+  const frameEase = ease(4, realDt);
+  if (nextBoss) {
+    const dx = p.x - nextBoss.x, dz = p.z - nextBoss.z;
+    if (Math.hypot(dx, dz) > 1) {
+      const bearing = Math.atan2(dx, dz);
+      const turn = bearing - ((nextBoss === bossTarget ? bossBearing : null) ?? yawGoal);
+      // Track the creature's bearing while retaining any orbit the player adds during the fight.
+      yawGoal += Math.atan2(Math.sin(turn), Math.cos(turn));
+      bossBearing = bearing;
+    } else if (nextBoss !== bossTarget) bossBearing = null;
+  } else bossBearing = null;
+  bossTarget = nextBoss;
+  bossFrame = wantUnder && !view.active ? bossFrame + ((bossTarget ? 1 : 0) - bossFrame) * frameEase : 0;
+  camYaw += (yawGoal - camYaw) * ease(bossFrame > 0.002 ? 5 : 10, realDt);
   camPitch += (pitchGoal - camPitch) * ease(10, realDt);
   camDist += (distGoal - camDist) * ease(8, realDt);
   const followingPlunge = descentPhase === 'plunge';
@@ -3306,7 +3332,6 @@ function step(dt, realDt = dt) {
   // Under rock or down a pit, use the close camera and leave room for the passage.
   const cameraTile = game.gen.tile(tileX, tileZ);
   const caveHere = !riding && (roofed(cameraTile, p.y) || sunk(game.gen, tileX, tileZ, p.y));
-  const wantUnder = !riding && !descentActive && !bossShowcase && velarisShowcase !== 'overview';
   gloom += ((riding ? 0 : gloomAt(game.gen, tileX, tileZ, p.y)) - gloom) * ease(4, realDt);
   // Resolve visibility after any mode change, including the forced view for Hero Descent.
   playerModel.group.visible = !firstPersonPresentation(view.active, riding ? VEHICLES[riding.kind] : null).hidePlayer;
@@ -3353,10 +3378,36 @@ function step(dt, realDt = dt) {
     else under += ((wantUnder ? 1 : 0) - under) * ease(7, realDt);
     closePitch += (closePitchGoal - closePitch) * ease(10, realDt);
     closeDist += (closeDistGoal - closeDist) * ease(8, realDt);
-    bossFrame += ((game.greatFoe() ? 1 : 0) - bossFrame) * ease(2.5, realDt);
-    const framedPitch = closePitch + bossFrame * BOSS_FRAME.pitch, framedDist = closeDist * bodySize + bossFrame * BOSS_FRAME.back;
+    let bossTop = 0, bossHalfWidth = 0, bossFront = 0;
+    const sinYaw = Math.sin(camYaw), cosYaw = Math.cos(camYaw);
+    const closeBase = Math.min(closeDist, CLOSE.dist);
+    if (bossTarget) {
+      const size = ENEMY_KINDS[bossTarget.kind]?.size ?? 2;
+      const model = bossTarget === keeper ? (keeperView.body.visible ? keeperView.body : null) : enemies.shown.get(bossTarget.id)?.group;
+      if (model) bossCameraBounds(model, camYaw, bossBounds);
+      else bossBounds.makeEmpty();
+      // Use the posed creature's silhouette, including wings, horns and the Titan rising from its throne.
+      bossTop = bossTarget.y + size * (enemies.kinds[bossTarget.kind]?.topY ?? 1.7);
+      bossHalfWidth = size;
+      if (!bossBounds.isEmpty()) {
+        bossTop = bossBounds.max.y;
+        bossHalfWidth = (bossBounds.max.x - bossBounds.min.x) / 2;
+        bossFront = Math.max(0, bossBounds.max.z - (bossTarget.x * sinYaw + bossTarget.z * cosYaw));
+      }
+      const dx = p.x - bossTarget.x, dz = p.z - bossTarget.z;
+      const separation = Math.hypot(dx, dz), ahead = dx * sinYaw + dz * cosYaw;
+      const extent = Math.max((bossTop - bossTarget.y) / 1.7, bossHalfWidth);
+      const closeExtra = Math.min(2.8, extent * 3 / (4 + separation));
+      // Make room for a huge boss's nearest edge if the hero is already inside its silhouette.
+      const fitExtra = ahead >= 0 ? (bossFront + bossHalfWidth * 0.28 + 1 - ahead) / bodySize - closeBase : 0;
+      const back = Math.min(10, Math.max(closeExtra, fitExtra));
+      bossBack += (back - bossBack) * frameEase;
+    }
+    const framedPitch = THREE.MathUtils.lerp(closePitch, Math.max(0.04, closePitch - 0.22), bossFrame);
+    const framedDist = THREE.MathUtils.lerp(closeDist, closeBase + bossBack, bossFrame) * bodySize;
     if (under > 0.002) {
       const c2 = Math.cos(framedPitch);
+      const shoulder = 0.85 * bodySize * bossFrame;
       // Some armour scales the visual body above the player's physical headroom.
       const headY = Math.min(playerY + CLOSE.head * bodySize, ceilingAbove(cameraTile, p.y) - 0.25);
       closeHeadY = closeHeadY === null ? headY : followHeight(closeHeadY, headY, dt);
@@ -3364,8 +3415,14 @@ function step(dt, realDt = dt) {
       closeHead.set(p.x, closeHeadY, p.z);
       const pivot = cameraPivot(game.gen, closeHead);
       closePivot.set(pivot.x, pivot.y, pivot.z);
-      closeDir.set(Math.sin(camYaw) * c2, Math.sin(framedPitch), Math.cos(camYaw) * c2);
-      const room = cameraSpot(game.gen, pivot, closeDir, framedDist).reach;
+      closeDir.set(
+        sinYaw * c2 * framedDist + cosYaw * shoulder,
+        Math.sin(framedPitch) * framedDist,
+        cosYaw * c2 * framedDist - sinYaw * shoulder,
+      );
+      const arm = closeDir.length();
+      closeDir.divideScalar(arm);
+      const room = cameraSpot(game.gen, pivot, closeDir, arm).reach;
       closeReach += (room - closeReach) * (room < closeReach ? 1 : ease(6, realDt)); // in at once, out gently
       const spot = cameraSpot(game.gen, pivot, closeDir, closeReach);
       closePos.set(spot.x, spot.y, spot.z);
@@ -3375,6 +3432,26 @@ function step(dt, realDt = dt) {
       // when the arm shortens horizontally, so lookAt never points straight down and flips.
       const horizontalReach = Math.hypot(closePos.x - closePivot.x, closePos.z - closePivot.z);
       closeLook.copy(closePivot).addScaledVector(closeDir, -Math.max(0, 1 - horizontalReach));
+      if (bossFrame > 0.002) {
+        const heroDepth = (closePos.x - p.x) * sinYaw + (closePos.z - p.z) * cosYaw;
+        if (bossTarget) {
+          const dx = p.x - bossTarget.x, dz = p.z - bossTarget.z;
+          const forward = dx * sinYaw + dz * cosYaw;
+          const separation = Math.hypot(dx, dz);
+          const facing = separation < 1 ? 1 : THREE.MathUtils.smoothstep(forward / separation, 0, 0.8);
+          const lens = bossCameraLens(closePos.y, playerY, heroDepth, bossTop, heroDepth + forward - bossFront * 0.75, bossHalfWidth, camera.aspect);
+          bossPitch += (THREE.MathUtils.lerp(-framedPitch, lens.pitch, facing) - bossPitch) * frameEase;
+          bossFov += ((72 + (lens.fov - 72) * facing) - bossFov) * frameEase;
+        }
+        const pitch = THREE.MathUtils.clamp(bossPitch - (closePitch - CLOSE.pitch), -1.25, 1.25);
+        const aimReach = Math.max(1, heroDepth);
+        bossLook.set(closePos.x - sinYaw * aimReach, closePos.y + Math.tan(pitch) * aimReach, closePos.z - cosYaw * aimReach);
+        closeLook.lerp(bossLook, bossFrame);
+      } else {
+        bossPitch = 0;
+        bossFov = 72;
+        bossBack = 0;
+      }
       lookAt.lerp(closeLook, k);
     } else {
       closeReach = framedDist;
@@ -3395,7 +3472,7 @@ function step(dt, realDt = dt) {
     // a skill's camera move is left out in a cave or tunnel, where the camera has no room to swing
     const cineK = cineOn && !caveHere ? 1 : 0;
     sprintView = sprintViewShare(sprintView, sprinting && moving && !riding && !game.inWater && !game.soaring && !game.gliding, dt);
-    const wide = descentActive ? DESCENT_VIEW.fov : 35 + (37 + SPRINT_VIEW.widen * sprintView) * closeK + 12 * burstLunge + cine.fov * cineK, near = 0.5 - 0.4 * closeK;
+    const wide = descentActive ? DESCENT_VIEW.fov : 35 + (37 + (bossFov - 72) * bossFrame + SPRINT_VIEW.widen * sprintView) * closeK + 12 * burstLunge + cine.fov * cineK, near = 0.5 - 0.4 * closeK;
     if (Math.abs(camera.fov - wide) > 0.01 || Math.abs(camera.near - near) > 0.001) {
       camera.fov = wide;
       camera.near = near;
@@ -3453,7 +3530,7 @@ function step(dt, realDt = dt) {
         if (cineTracking) lookAt.lerp(CINE_TRACK, Math.min(1, cine.track * cineK));
       } else cineTracking = false;
     }
-    if (!descentActive && !cineK && !bossShowcase && velarisShowcase !== 'overview' && playerModel.group.visible) {
+    if (!descentActive && !cineK && !bossOverview && velarisShowcase !== 'overview' && playerModel.group.visible) {
       // A low wall can clear the player's head while still hiding most of their body.
       followAim.set(p.x, playerY + 0.8 * bodySize, p.z);
       followFocus.copy(followAim);
