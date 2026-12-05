@@ -468,6 +468,7 @@ export function buildItemModels(world) {
   use('glowcap');
   use('wheat', 'crop3');
   use('stone', 'pebble');
+  m.set('stone_slab', new Vox().box(0, 0, 0, 5, 2, 5, mix(GRAYS, 97)).build(0.1));
   use('raw_fish', 'fish');
 
   m.set('stick', new Vox().box(0, 0, 0, 0, 8, 0, HANDLE).set(1, 5, 0, HANDLE).set(1, 6, 0, 0x6cc257).build(0.1));

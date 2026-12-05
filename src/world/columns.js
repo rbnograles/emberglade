@@ -5,7 +5,9 @@
 // Under water the floor is the bed, and `h` is the water's surface.
 export const HEADROOM = 2; // clear height the world generator keeps under every slab, in tiles
 export const PLAYER_HEIGHT = 1.5; // how tall the player's body is
-export const BLOCK = 0.5; // how tall one block of ground is
+export const BLOCK = 0.5; // smallest editable height, for slabs and older terrain edits
+export const CUBE = 1; // natural terrain and ordinary placed blocks are one tile on each axis
+export const cubeLevel = (y) => Math.ceil(y / CUBE - 0.5) * CUBE || 0; // ties keep low shoreline steps reachable
 export const BEDROCK = -30; // nothing at or below this height can be mined
 
 // The solid floor of a tile: the bed under water, the ground elsewhere.

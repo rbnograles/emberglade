@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { followHeight, sprintViewShare, CLOSE_HEIGHT } from '../src/render/follow-camera.js';
+import * as THREE from 'three';
+import { followHeight, sprintViewShare, followCameraInset, CLOSE_HEIGHT } from '../src/render/follow-camera.js';
 
 // a head height over time: run up a stair at `climb` tiles a second for `seconds`
 const stairLag = (dt, climb = 3, seconds = 2) => {
@@ -49,4 +50,19 @@ describe('close camera height', () => {
     for (let i = 0; i < 120; i++) share = sprintViewShare(share, false, 1 / 60);
     expect(share).toBeLessThan(0.01);
   });
+});
+
+it('shortens the camera arm before a wall and eases it back when the wall clears', () => {
+  const focus = new THREE.Vector3(0, 1, 0);
+  const desired = new THREE.Vector3(0, 1, 5);
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 2, 1));
+  wall.position.set(0, 1, 3);
+  wall.updateMatrixWorld();
+  const inset = followCameraInset(focus, desired, [wall], 0, 1 / 60, 0.25);
+  expect(inset).toBeCloseTo(2.75);
+  expect(followCameraInset(focus, desired, [], inset, 1 / 60, 0.25)).toBeGreaterThan(0);
+  expect(followCameraInset(focus, desired, [], inset, 1 / 60, 0.25)).toBeLessThan(inset);
+  wall.position.z = -3;
+  wall.updateMatrixWorld();
+  expect(followCameraInset(focus, desired, [wall], 0, 1 / 60, 0.25)).toBe(0);
 });
