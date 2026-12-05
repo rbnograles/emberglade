@@ -4,19 +4,24 @@
  * How: Defines ground color palettes and per-tile natural spawn chances `[objectId, probability]`
  * for every overworld biome. Surface rocks (`boulder`, `rock_*`), loose stones (`pebble`), and
  * `stick` densities are intentionally reduced (~45–55% lower than early prototypes) so open
- * terrain feels cleaner and gathering/mining progression feels meaningful. Precious ore veins
- * (`rock_silver`, `rock_gold`) are deliberately omitted from all surface biomes and spawn ONLY
- * inside natural caves (`worldgen.js`) and dungeons (`game/dungeons.js`).
- * Why: Prevents overworld clutter from excessive loose rocks/sticks and rewards players for
- * venturing into caves and multi-floor dungeons for high-value metals.
+ * terrain feels cleaner and gathering/mining progression feels meaningful. Green Meadow (`meadow`)
+ * includes light surface `rock_coal` and `rock_copper` outcrops (`0.003` each, ~4–5× sparser than
+ * Sandy Flats or Mountains) so new players can complete the opening coal/copper mining goal on the
+ * surface while richer mid-game biomes remain more rewarding. Precious ore veins (`rock_silver`,
+ * `rock_gold`) are deliberately omitted from all surface biomes and spawn ONLY inside natural
+ * caves (`worldgen.js`) and dungeons (`game/dungeons.js`).
+ * Why: Prevents overworld clutter from excessive loose rocks/sticks, lets early players gather
+ * starter coal and copper on the surface without straying into Lv 230+ countries, and rewards
+ * players for venturing into caves and multi-floor dungeons for high-value metals.
  * Benefits:
  * - Cleaner overworld landscapes with less visual and collision clutter.
- * - Balanced early-game gathering and strong incentive to explore caves and dungeons.
+ * - Smooth opening tutorial progression for the mine coal & copper goal right in Green Meadow.
+ * - Preserves mining progression toward Sandy Flats, Mountains, Canyons, caves, and dungeons.
  */
 export const BIOMES = {
   meadow: {
     name: 'Green Meadow', ground: [0x9bd66f, 0x8dcb62],
-    spawn: [['tree_oak', 0.03], ['bush', 0.025], ['flower', 0.05], ['tallgrass', 0.06], ['stick', 0.01], ['pebble', 0.009], ['boulder', 0.003]],
+    spawn: [['tree_oak', 0.03], ['bush', 0.025], ['flower', 0.05], ['tallgrass', 0.06], ['stick', 0.01], ['pebble', 0.009], ['boulder', 0.003], ['rock_coal', 0.003], ['rock_copper', 0.003]],
   },
   autumn: {
     name: 'Autumn Woods', ground: [0xd6cf6e, 0xc9c05e],

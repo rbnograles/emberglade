@@ -106,6 +106,7 @@ export class Worldgen {
     this.noChambers = false; // set for a world saved before chambers
     this.hearts = new Map(); // heart grid square -> the heart of its cave, or null
     this.camp = null; // Hesper's camp (see camp.js), once the game has planned it
+    this.starterOres = new Map(); // "x,z" -> { t, v } guaranteed surface coal/copper near spawn (see camp.js)
     this.beginningCity = null; // City of Beginning (see beginning-city.js), Hesper's prologue destination
     this.exileCity = null; // Great Exile Pardon City of Velaris (see exile-city.js)
     this.twelve = null; // the Twelve's sites (see twelve.js): id -> site, once the game has planned them
@@ -445,6 +446,30 @@ export class Worldgen {
   // Put Hesper's camp in the world. Tiles already worked out did not know it was there.
   setCamp(camp) {
     this.camp = camp;
+    this.cache.clear();
+  }
+
+  /**
+   * Registers guaranteed starter surface coal and copper outcrops near spawn and invalidates cached tiles.
+   *
+   * How: Stores validated `{ t, v }` descriptors keyed by `"x,z"` in `this.starterOres` and clears
+   * `this.cache` so previously sampled tiles pick up the starter outcrops cleanly.
+   * Why: Keeps starter coal/copper rocks part of natural `Worldgen.object()` output so they regrow
+   * normally after mining and never pollute `WorldState.over` on a fresh world.
+   * Benefits:
+   * - Zero save bloat for untouched tiles and normal 6-day ore regrowth when mined.
+   * - Clean invalidation mirroring `setCamp`, `setBeginningCity`, and `setExileCity`.
+   *
+   * @param {Array<{ x: number, z: number, t: string, v?: number }>|null|undefined} ores - Starter outcrop descriptors.
+   * @returns {void}
+   */
+  setStarterOres(ores) {
+    this.starterOres.clear();
+    for (const o of ores ?? []) {
+      if (!o || !Number.isInteger(o.x) || !Number.isInteger(o.z)) continue;
+      if (o.t !== 'rock_coal' && o.t !== 'rock_copper') continue;
+      this.starterOres.set(o.x + ',' + o.z, { t: o.t, v: Number.isInteger(o.v) ? (o.v & 3) : 0 });
+    }
     this.cache.clear();
   }
 
@@ -1171,6 +1196,11 @@ export class Worldgen {
     if (buried) return (t.obj = buried);
     const hoard = this.noChambers || t.cave !== 'chamber' ? null : this.heartAt(x, z);
     if (hoard) return (t.obj = hoard);
+    // guaranteed starter coal and copper surface rocks near a new player's spawn
+    const starter = this.starterOres.size && !t.water && !t.lava && !t.ice && !t.boiling && !t.slabs
+      ? this.starterOres.get(x + ',' + z)
+      : null;
+    if (starter) return (t.obj = { ...starter });
     let obj = null;
     if ((t.salt || !t.water) && !t.lava && !t.ice && !t.boiling && Math.hypot(x, z) > 2) {
       // the seabed has its own life, changing with depth

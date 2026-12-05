@@ -151,3 +151,84 @@ export function campFor(gen, clear) {
   if (!PLANNED.has(key)) PLANNED.set(key, planCamp(gen, clear));
   return PLANNED.get(key);
 }
+
+export const STARTER_ORE_KINDS = Object.freeze(['rock_coal', 'rock_copper']);
+export const STARTER_ORE_MIN = 3; // guarantee at least this many of each surface ore near spawn
+export const STARTER_ORE_NEAR = 5; // keep the immediate spawn clearing open
+export const STARTER_ORE_FAR = 18; // easily visible and reachable on foot for opening goals
+export const STARTER_ORE_SPACING = 3; // minimum tile gap between starter outcrops
+
+/**
+ * Plans deterministic surface coal and copper rock outcrops near a new player's starting spawn
+ * whenever natural Green Meadow generation placed fewer than `STARTER_ORE_MIN` of either rock
+ * within easy sight (`STARTER_ORE_FAR` tiles).
+ *
+ * How: Counts existing natural `rock_coal` and `rock_copper` nodes within `STARTER_ORE_FAR` tiles
+ * of `spawn` (excluding water, caves, and settled ground). If either kind falls short of
+ * `STARTER_ORE_MIN`, gathers empty, dry, open, unsettled, non-road, non-arena, level surface
+ * tiles in the ring `[STARTER_ORE_NEAR, STARTER_ORE_FAR]`, sorts them deterministically with
+ * `hash2(x, z, gen.seed + 955)`, and places only the missing count while keeping outcrops at
+ * least `STARTER_ORE_SPACING` tiles apart.
+ * Why: Even with sparse meadow ore spawns, an unlucky seed or a spawn beside a pond or Hesper's
+ * camp can leave zero coal or copper rocks nearby, stalling the opening "Craft a pickaxe, mine
+ * coal and copper ore" goal.
+ * Benefits:
+ * - Every fresh Story, Exploration, or Wild world has easy-to-find surface coal and copper right
+ *   near spawn without cluttering the rest of Green Meadow.
+ * - Deterministic per `(seed, spawn)` and zero-footprint when natural meadow rocks already suffice.
+ * - Never overwrites Hesper's camp, roads, paths, landmarks, boss arenas, or existing objects.
+ *
+ * @param {import('./worldgen.js').Worldgen} gen - Worldgen instance with camp and world features registered.
+ * @param {{ x: number, z: number }} spawn - Integer starting tile `{ x, z }`.
+ * @returns {Array<{ x: number, z: number, t: string, v: number }>} Extra starter surface ore rocks to register on `Worldgen`.
+ */
+export function planStarterOres(gen, spawn) {
+  if (!gen || !spawn || !Number.isInteger(spawn.x) || !Number.isInteger(spawn.z)) return [];
+  const sx = spawn.x, sz = spawn.z;
+  const spawnH = gen.tile(sx, sz).h;
+  const counts = { rock_coal: 0, rock_copper: 0 };
+  const occupied = [];
+  const candidates = [];
+
+  for (let dz = -STARTER_ORE_FAR; dz <= STARTER_ORE_FAR; dz++) {
+    for (let dx = -STARTER_ORE_FAR; dx <= STARTER_ORE_FAR; dx++) {
+      const dist = Math.hypot(dx, dz);
+      if (dist > STARTER_ORE_FAR) continue;
+      const x = sx + dx, z = sz + dz;
+      const t = gen.tile(x, z);
+      if (t.water || t.lava || t.ice || t.shore || t.settled || t.road || t.path || t.stair || t.slabs || t.land) continue;
+      if (gen.arenaAt?.(x, z)) continue;
+      const obj = gen.object(x, z);
+      if (obj) {
+        if (obj.t === 'rock_coal' || obj.t === 'rock_copper') {
+          counts[obj.t]++;
+          occupied.push([x, z]);
+        }
+        continue;
+      }
+      if (dist < STARTER_ORE_NEAR || Math.abs(t.h - spawnH) > 2) continue;
+      candidates.push({ x, z, rank: hash2(x, z, gen.seed + 955) });
+    }
+  }
+
+  const need = [];
+  for (const kind of STARTER_ORE_KINDS) {
+    for (let k = counts[kind]; k < STARTER_ORE_MIN; k++) need.push(kind);
+  }
+  if (!need.length) return [];
+
+  candidates.sort((a, b) => a.rank - b.rank);
+  const placed = [];
+  for (const kind of need) {
+    let pick = null;
+    for (const minGap of [STARTER_ORE_SPACING, 1.5]) {
+      pick = candidates.find((c) => !c.used && occupied.every(([ox, oz]) => Math.hypot(c.x - ox, c.z - oz) >= minGap));
+      if (pick) break;
+    }
+    if (!pick) break;
+    pick.used = true;
+    occupied.push([pick.x, pick.z]);
+    placed.push({ x: pick.x, z: pick.z, t: kind, v: (hash2(pick.x, pick.z, gen.seed + 956) * 4) | 0 });
+  }
+  return placed;
+}
