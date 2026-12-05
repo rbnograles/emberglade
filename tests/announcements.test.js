@@ -313,6 +313,30 @@ describe('Game integration: combat defeats and world zone transitions', () => {
 });
 
 describe('ConsoleAnnouncer UI queue, preemption, and zone strip', () => {
+  it('clears a touch camp banner in about two seconds and keeps desktop timing', () => {
+    const camp = { kind: 'camp', title: "Hesper's camp", duration: 3600 };
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
+    try {
+      const bannerEl = makeFakeEl();
+      const setTimer = vi.fn();
+      const announcer = new ConsoleAnnouncer({ bannerEl, setTimer, clearTimer: vi.fn() });
+      announcer.push(camp);
+      const [dismiss, hold] = setTimer.mock.calls[0];
+      expect(hold).toBe(1800);
+      dismiss();
+      const [finish, fade] = setTimer.mock.calls[1];
+      expect(fade).toBe(180);
+      finish();
+      expect(bannerEl.hidden).toBe(true);
+
+      matchMedia.mockReturnValue({ matches: false });
+      announcer.push(camp);
+      expect(setTimer.mock.calls[2][1]).toBe(3600);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('preempts routine region banners for Legendary/Mercenary victories and deduplicates queued regions', () => {
     const bannerEl = makeFakeEl();
     const zoneEl = makeFakeEl();

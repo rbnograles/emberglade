@@ -357,10 +357,14 @@ export class Hud {
       $('gear').append(slot);
       return slot;
     });
-    // on smaller touch screens the HUD job list starts collapsed to a compact summary so it stays
-    // helpful without crowding the joystick or clipping mid-row; tapping the toggle expands it
-    const compactTouch = TOUCH && typeof matchMedia === 'function' && matchMedia('(max-height: 480px), (max-width: 920px)').matches;
-    this.questsCollapsed = compactTouch;
+    this.questsCollapsed = false;
+    const questToggle = $('quests').querySelector('[data-quests-toggle]');
+    questToggle.addEventListener('keydown', (e) => {
+      if (e.key === ' ') e.stopPropagation(); // Space is also the default game jump key.
+    });
+    questToggle.addEventListener('click', (e) => {
+      if (e.detail === 0) this.setQuestsCollapsed(!this.questsCollapsed);
+    });
 
     // a job in the list, clicked or tapped: the world map opens on where it sends you, and you are guided
     // there. The button over the list opens the job menu. A long list scrolls under the wheel or a finger,
@@ -368,7 +372,7 @@ export class Hud {
     onPress($('quests'), (e) => {
       if (e.target.closest?.('[data-jobs]')) return void game.emit('openjobs');
       if (e.target.closest?.('[data-quests-toggle]')) {
-        this.toggleQuestsCollapsed();
+        this.setQuestsCollapsed(!this.questsCollapsed);
         return;
       }
       const id = e.target.closest?.('[data-id]')?.dataset.id;
@@ -442,27 +446,22 @@ export class Hud {
   }
 
   /**
-   * Toggles the compact collapsed state of the on-screen HUD jobs tracker (`#quests`).
+   * How: Applies the saved visibility state to the tracker and its arrow button.
+   * Why: The player needs a way to hide or restore the tracker at any time.
+   * Benefits: The tracker stays hidden until the player opens it again.
    *
-   * How: Flips `this.questsCollapsed`, updates the `.collapsed` class on `#quests`, and refreshes
-   * the toggle button's `aria-expanded` attribute and chevron label so the DOM reflects the new state immediately.
-   * Why: On smaller mobile landscape screens, an always-expanded jobs tracker crowds the left viewport,
-   * overlaps near the thumbstick, and clips lower entries mid-line.
-   * Benefits:
-   * - Keeps the player's followed job, ready count, and urgent danger alerts visible in minimal space.
-   * - Allows one-tap expansion whenever the player wants to scan all tracked entries without opening the full dialog.
-   *
+   * @param {boolean} collapsed - Whether only the show arrow should be visible.
    * @returns {void}
    */
-  toggleQuestsCollapsed() {
-    this.questsCollapsed = !this.questsCollapsed;
+  setQuestsCollapsed(collapsed) {
+    this.questsCollapsed = collapsed;
     const quests = $('quests');
-    if (!quests) return;
-    quests.classList.toggle('collapsed', this.questsCollapsed);
+    quests.classList.toggle('collapsed', collapsed);
     const btn = quests.querySelector('[data-quests-toggle]');
     if (btn) {
-      btn.setAttribute('aria-expanded', String(!this.questsCollapsed));
-      btn.textContent = this.questsCollapsed ? '▸' : '▾';
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      btn.setAttribute('aria-label', collapsed ? 'Show quest tracker' : 'Hide quest tracker');
+      btn.textContent = collapsed ? '→' : '←';
     }
   }
 
@@ -666,42 +665,14 @@ export class Hud {
       const rows = lines.split('\n'), followed = rows.pop(), readyCount = Number(rows.pop() || 0), count = rows.pop();
       const nonEmpty = rows.filter(Boolean);
       quests.hidden = !nonEmpty.length;
-      quests.classList.toggle('collapsed', !!this.questsCollapsed);
-      // over the jobs: how many of the places are taken, ready count badge, the way into the job menu,
-      // and a compact collapse toggle for touch screens
-      const head = [];
-      if (count || (TOUCH && nonEmpty.length > 1)) {
-        const top = document.createElement('div'), title = document.createElement('small');
-        top.className = 'quests-head';
-        title.textContent = count || 'Tasks';
-        top.append(title);
-        if (readyCount > 0) {
-          const badge = document.createElement('em');
-          badge.className = 'quests-ready-pill';
-          badge.textContent = `${readyCount} ready`;
-          top.append(badge);
-        }
-        const actions = document.createElement('div');
-        actions.className = 'quests-head-actions';
-        if (count) {
-          const open = document.createElement('button');
-          open.textContent = 'All jobs';
-          open.dataset.jobs = '';
-          open.dataset.tip = `Sort and filter your jobs (${keyName(settings.keys.jobs)})`;
-          actions.append(open);
-        }
-        if (nonEmpty.length > 0) {
-          const toggle = document.createElement('button');
-          toggle.className = 'quests-toggle';
-          toggle.dataset.questsToggle = '';
-          toggle.setAttribute('aria-label', 'Toggle job list');
-          toggle.setAttribute('aria-expanded', String(!this.questsCollapsed));
-          toggle.textContent = this.questsCollapsed ? '▸' : '▾';
-          actions.append(toggle);
-        }
-        top.append(actions);
-        head.push(top);
-      }
+      const head = quests.firstElementChild;
+      head.querySelector('small').textContent = count || 'Tasks';
+      const badge = head.querySelector('.quests-ready-pill');
+      badge.hidden = readyCount === 0;
+      badge.textContent = `${readyCount} ready`;
+      const actions = head.querySelector('.quests-head-actions');
+      actions.hidden = !count;
+      actions.firstElementChild.dataset.tip = `Sort and filter your jobs (${keyName(settings.keys.jobs)})`;
       const rowEls = nonEmpty.map((line) => {
         const [who, what, state, id, tone] = line.split('|'), row = document.createElement('div');
         const from = document.createElement('small'), text = document.createElement('span'), at = document.createElement('b');
@@ -711,7 +682,7 @@ export class Hud {
         const isDanger = tone === 'danger' || who === 'Raid' || who === 'Creature Raid' || who === 'Raid Warning' || who === 'Raid Threat' || who === 'WORLD CRUMBLING' || who === 'WORLD ENDED' || state === 'hunted' || state === 'lying low';
         const isReady = state.startsWith('done') || state.startsWith('★');
         row.className = isDanger ? 'danger' : isReady ? 'ready' : '';
-        if (tone === 'main') row.classList.add('main', 'pin'); // the main story is always shown, even collapsed
+        if (tone === 'main') row.classList.add('main');
         if (id) {
           // a job, Progression Path, or Creature Breakout: click to claim/open paths or show on map
           row.dataset.id = id;
@@ -730,19 +701,8 @@ export class Hud {
         }
         return row;
       });
-      // Pin danger alerts and the followed entry (or the first ready/active entry) so collapsed mobile view stays useful
-      let hasPinnedPrimary = false;
-      for (const row of rowEls) {
-        if (row.classList.contains('danger') || row.classList.contains('followed')) {
-          row.classList.add('pin');
-          if (row.classList.contains('followed')) hasPinnedPrimary = true;
-        }
-      }
-      if (!hasPinnedPrimary && rowEls.length) {
-        const firstReady = rowEls.find((r) => r.classList.contains('ready')) ?? rowEls[0];
-        firstReady.classList.add('pin');
-      }
-      quests.replaceChildren(...head, ...rowEls);
+      while (head.nextElementSibling) head.nextElementSibling.remove();
+      quests.append(...rowEls);
     }
     const minutes = Math.floor(((6 + g.time * 24) % 24) * 60);
     const clock = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;

@@ -68,27 +68,37 @@ function prefersReducedMotion() {
  *
  * How: Stores the current beat index and typing timer in closure state. Clicking
  * the box either finishes revealing the current line or advances to the next beat.
- * Multi-beat conversations display progress pips plus Back/Next controls.
+ * The footer keeps Back, Reveal, Continue, and Close in reach while quests scroll.
  * Why: Long RPG lore speeches (like Hesper's 5-line Unmade Titan revelation) read
  * far better as paced dialogue beats than a single dense block of text.
  * Benefits: Gives players tactile RPG pacing while allowing rapid skipping.
  *
  * @param {string[]} lines - Spoken lines for this conversation.
- * @returns {{ box: HTMLElement, handleKey: (e: KeyboardEvent) => void, cleanup: () => void }}
- *   The speech box element, a keyboard handler for Space/Enter, and a timer cleanup function.
+ * @param {Function} close - Closes the conversation through the game window.
+ * @returns {{ box: HTMLElement, controls: HTMLElement, handleKey: Function, cleanup: Function }}
+ *   The speech, footer controls, keyboard handler, and timer cleanup.
  */
-function createSpeechBox(lines) {
+function createSpeechBox(lines, close) {
   const beats = lines.length ? lines : ['The fire keeps the dusk at bay.'];
   const box = el('section', 'rpg-speech-box');
   box.setAttribute('role', 'region');
   box.setAttribute('aria-label', 'Dialogue');
 
   const textEl = el('p', 'rpg-speech-text');
+  textEl.setAttribute('aria-hidden', 'true');
+  const spoken = el('p', 'rpg-spoken-line');
+  spoken.setAttribute('aria-live', 'polite');
+  box.append(textEl, spoken);
+
   const controls = el('div', 'rpg-speech-controls');
-  const pipsWrap = el('div', 'rpg-beat-pips');
-  const actions = el('div', 'rpg-beat-actions');
-  controls.append(pipsWrap, actions);
-  box.append(textEl, controls);
+  const count = el('span', 'rpg-beat-count');
+  count.hidden = beats.length < 2;
+  const back = el('button', '', 'Back');
+  back.type = 'button';
+  back.hidden = beats.length < 2;
+  const next = el('button', 'main');
+  next.type = 'button';
+  controls.append(count, back, next);
 
   let index = 0;
   let timer = null;
@@ -103,58 +113,22 @@ function createSpeechBox(lines) {
   };
 
   const renderControls = () => {
-    pipsWrap.replaceChildren();
-    if (beats.length > 1) {
-      beats.forEach((_, i) => {
-        const state = i === index ? ' now' : i < index ? ' seen' : '';
-        pipsWrap.append(el('span', `rpg-beat-pip${state}`));
-      });
-      pipsWrap.append(el('span', 'rpg-beat-count', `${index + 1} / ${beats.length}`));
-    }
-
-    actions.replaceChildren();
-    if (beats.length > 1) {
-      const prev = el('button', '', 'Back');
-      prev.type = 'button';
-      prev.disabled = index === 0;
-      prev.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (index > 0) showBeat(index - 1, true);
-      });
-      actions.append(prev);
-    }
-
-    if (typing) {
-      const skip = el('button', 'main', 'Reveal');
-      skip.type = 'button';
-      skip.addEventListener('click', (e) => {
-        e.stopPropagation();
-        finishLine();
-      });
-      actions.append(skip);
-    } else if (index < beats.length - 1) {
-      const next = el('button', 'main', 'Continue ▸');
-      next.type = 'button';
-      next.addEventListener('click', (e) => {
-        e.stopPropagation();
-        showBeat(index + 1);
-      });
-      actions.append(next);
-    }
+    count.textContent = `${index + 1} / ${beats.length}`;
+    back.disabled = index === 0;
+    next.textContent = typing ? 'Reveal' : index < beats.length - 1 ? 'Continue' : 'Done';
   };
 
   const finishLine = () => {
     stopTimer();
     textEl.textContent = beats[index];
-    if (index < beats.length - 1) {
-      textEl.append(el('span', 'rpg-speech-caret', '▾'));
-    }
+    spoken.textContent = beats[index];
     renderControls();
   };
 
   const showBeat = (nextIndex, instant = false) => {
     stopTimer();
     index = Math.max(0, Math.min(beats.length - 1, nextIndex));
+    if (box.parentElement) box.parentElement.scrollTop = 0;
     const full = beats[index];
     if (instant || prefersReducedMotion()) {
       finishLine();
@@ -163,6 +137,7 @@ function createSpeechBox(lines) {
     typing = true;
     let cursor = 0;
     textEl.textContent = '';
+    spoken.textContent = '';
     renderControls();
     timer = setInterval(() => {
       if (!textEl.isConnected) {
@@ -181,9 +156,18 @@ function createSpeechBox(lines) {
   };
 
   box.addEventListener('click', advance);
+  back.addEventListener('click', () => {
+    showBeat(index - 1, true);
+    if (back.disabled) next.focus({ preventScroll: true });
+  });
+  next.addEventListener('click', () => {
+    if (!typing && index === beats.length - 1) close();
+    else advance();
+  });
 
   const handleKey = (e) => {
     if (e.key === ' ' || e.key === 'Enter') {
+      if (e.target.closest('button')) return;
       if (typing || index < beats.length - 1) {
         e.preventDefault();
         advance();
@@ -194,11 +178,12 @@ function createSpeechBox(lines) {
     } else if (e.key === 'ArrowLeft' && index > 0) {
       e.preventDefault();
       showBeat(index - 1, true);
+      if (back.disabled && document.activeElement === back) next.focus({ preventScroll: true });
     }
   };
 
   showBeat(0);
-  return { box, handleKey, cleanup: stopTimer };
+  return { box, controls, handleKey, cleanup: stopTimer };
 }
 
 /**
@@ -245,8 +230,7 @@ function createSealsStrip(twelve) {
  */
 export function openHesper(game, hesper, said) {
   let speech = null;
-  const dialog = windowed('hesper', () => {
-    speech?.cleanup();
+  const dialog = windowed('hesper', (redraw, close, footer) => {
     const banner = createNpcBanner({
       name: hesper.name,
       role: hesper.role || 'wanderer',
@@ -257,11 +241,17 @@ export function openHesper(game, hesper, said) {
     });
 
     const body = el('div', 'rpg-dialogue-body');
+    body.tabIndex = 0;
+    body.setAttribute('role', 'region');
+    body.setAttribute('aria-label', 'Dialogue and quests');
     const ws = game.worldStory;
-    const baseLines = said ?? game.story.words();
-    const lines = game.story?.done && ws ? [...baseLines, ...ws.hesperChronicleLines()] : baseLines;
-    speech = createSpeechBox(lines);
+    if (!speech) {
+      const baseLines = said ?? game.story.words();
+      const lines = game.story?.done && ws ? [...baseLines, ...ws.hesperChronicleLines()] : baseLines;
+      speech = createSpeechBox(lines, close);
+    }
     body.append(speech.box);
+    footer.append(speech.controls);
 
     if (game.story?.done && game.twelve) {
       body.append(createSealsStrip(game.twelve));
@@ -289,7 +279,7 @@ export function openHesper(game, hesper, said) {
         const claimBtn = el('button', 'main', 'Claim Story Reward');
         claimBtn.type = 'button';
         claimBtn.addEventListener('click', () => {
-          if (game.questlines.claim('sovereign')) dialog.redraw?.();
+          if (game.questlines.claim('sovereign')) redraw();
         });
         plaque.append(claimBtn);
       }
@@ -310,7 +300,7 @@ export function openHesper(game, hesper, said) {
         const claimMs = el('button', 'main', `Claim Watchfire Milestone (${ms.ready.title})`);
         claimMs.type = 'button';
         claimMs.addEventListener('click', () => {
-          if (ws.claimHesperMilestone()) dialog.redraw?.();
+          if (ws.claimHesperMilestone()) redraw();
         });
         wsPlaque.append(claimMs);
       }
@@ -330,6 +320,7 @@ export function openHesper(game, hesper, said) {
     return [banner, body];
   });
 
+  dialog.setAttribute('aria-label', `Talk with ${hesper.name}`);
   dialog.addEventListener('keydown', (e) => speech?.handleKey(e));
   dialog.addEventListener('close', () => speech?.cleanup());
   return dialog;

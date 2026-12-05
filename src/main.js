@@ -3786,13 +3786,6 @@ function step(dt, realDt = dt) {
     // does not carry over; a finger held on Boost afterwards is left alone
     if (move.run !== lastRunLabel && lastRunLabel === 'Run') controllers.releaseRun();
     lastRunLabel = move.run;
-    // the pad closes up round Tool: Jump above it, Place beside it, and whichever of Use, Run and Dive
-    // are showing take the diagonal spot first, then the outer arc (hud.css, data-slot)
-    let next = 0;
-    for (const button of [useButton, skyDiveButton, runButton, diveButton]) {
-      const slot = button.hidden ? '' : ['i1', 'o1', 'o2'][next++] ?? '';
-      if (button.dataset.slot !== slot) button.dataset.slot = slot;
-    }
   }
   saveTimer += dt;
   if (saveTimer > 30) {

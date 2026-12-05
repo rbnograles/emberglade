@@ -5,16 +5,40 @@
    ========================================================================== */
 
 /* ---------- Story Dialogue Modal (Hesper & Narrative Conversations) ---------- */
-.guild-window.hesper {
-  width: min(760px, 95vw);
+.relocation.trade.hesper {
+  --dialogue-gutter: 22px;
+  --dialogue-top: max(10px, env(safe-area-inset-top));
+  --dialogue-right: max(10px, env(safe-area-inset-right));
+  --dialogue-bottom: max(10px, env(safe-area-inset-bottom));
+  --dialogue-left: max(10px, env(safe-area-inset-left));
+  inset: var(--dialogue-top) var(--dialogue-right) var(--dialogue-bottom) var(--dialogue-left);
+  width: min(640px, calc(100% - var(--dialogue-right) - var(--dialogue-left)));
+  max-width: none;
+  max-height: calc(100dvh - var(--dialogue-top) - var(--dialogue-bottom));
   padding: 0;
   overflow: hidden;
-  border: 3px solid #8a6d43;
+  border: 1px solid #9a794a;
   border-radius: 18px;
   background: #221b17;
   box-shadow:
     0 24px 64px rgba(0, 0, 0, 0.72),
     inset 0 1px 0 rgba(255, 246, 227, 0.14);
+}
+
+.hesper[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.hesper > .rpg-scene {
+  align-items: flex-end;
+  min-height: 164px;
+  padding: 18px var(--dialogue-gutter);
+}
+
+.hesper .rpg-portrait-frame {
+  width: 104px;
+  height: 104px;
 }
 
 .rpg-scene {
@@ -122,7 +146,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: max-content;
+  align-self: flex-start;
+  max-width: 100%;
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 11px;
@@ -150,6 +175,10 @@
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
 }
 
+.rpg-speaker-meta {
+  overflow-wrap: anywhere;
+}
+
 .rpg-scene-compact .rpg-speaker-name {
   font-size: 21px;
 }
@@ -171,19 +200,24 @@
 
 /* ---------- Story Dialogue Box & Typewriter Beats ---------- */
 .rpg-dialogue-body {
-  padding: 18px 24px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  min-height: 0;
+  padding: 0 var(--dialogue-gutter) 16px;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: #896a45 #221b17;
 }
 
 .rpg-speech-box {
   position: relative;
-  padding: 18px 20px 16px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(255, 246, 227, 0.08) 0%, rgba(255, 246, 227, 0.04) 100%);
-  border: 2px solid rgba(242, 201, 76, 0.34);
-  box-shadow: inset 0 1px 0 rgba(255, 246, 227, 0.08);
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #2e241d;
+  border: 1px solid #6b5338;
   cursor: var(--cursor-pointer);
 }
 
@@ -195,102 +229,71 @@
   font-size: 38px;
   line-height: 1;
   font-family: Georgia, serif;
-  color: rgba(242, 201, 76, 0.24);
+  color: #bb9357;
   pointer-events: none;
 }
 
 .rpg-speech-text {
   margin: 0;
   padding-left: 16px;
-  min-height: 68px;
-  font-size: 16px;
-  line-height: 1.6;
-  font-weight: 600;
+  min-height: 3em;
+  font: 400 clamp(16px, 2.5vw, 19px) / 1.5 Georgia, serif;
   color: var(--cream);
+  overflow-wrap: anywhere;
 }
 
-.rpg-speech-caret {
-  display: inline-block;
-  margin-left: 6px;
-  color: var(--accent);
-  font-size: 14px;
-  animation: rpg-caret-bob 1s ease-in-out infinite;
-}
-
-@keyframes rpg-caret-bob {
-  0%, 100% { transform: translateY(0); opacity: 0.95; }
-  50% { transform: translateY(3px); opacity: 0.45; }
+.rpg-spoken-line {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .rpg-speech-controls {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(255, 246, 227, 0.1);
-}
-
-.rpg-beat-pips {
-  display: flex;
-  align-items: center;
   gap: 6px;
-}
-
-.rpg-beat-pip {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: rgba(255, 246, 227, 0.22);
-  transition: transform 0.18s ease, background 0.18s ease;
-}
-
-.rpg-beat-pip.seen {
-  background: rgba(242, 201, 76, 0.55);
-}
-
-.rpg-beat-pip.now {
-  width: 20px;
-  background: var(--accent);
-}
-
-.rpg-beat-count {
-  margin-left: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  color: rgba(255, 246, 227, 0.65);
-}
-
-.rpg-beat-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin-left: auto;
 }
 
-.rpg-beat-actions button {
-  padding: 6px 13px;
-  font-size: 13px;
-  font-weight: 800;
+.rpg-beat-count {
+  margin-right: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #d4c1aa;
+  white-space: nowrap;
+}
+
+.hesper .rpg-speech-controls .main {
+  min-width: 86px;
 }
 
 /* ---------- RPG Quest Objective Plaque ---------- */
 .rpg-quest-card {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
-  padding: 12px 15px;
-  border-radius: 13px;
-  background: linear-gradient(90deg, rgba(242, 201, 76, 0.14) 0%, rgba(242, 201, 76, 0.05) 100%);
-  border: 2px solid rgba(242, 201, 76, 0.38);
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #30251a;
+  border: 1px solid #695234;
+}
+
+.hesper .rpg-quest-card button {
+  grid-column: 2 / -1;
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
 }
 
 .rpg-quest-sigil {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
   display: grid;
   place-items: center;
   font-size: 18px;
@@ -301,11 +304,10 @@
 }
 
 .rpg-quest-info {
-  flex: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  overflow-wrap: anywhere;
 }
 
 .rpg-quest-label {
@@ -324,7 +326,7 @@
 }
 
 .rpg-quest-state {
-  flex: none;
+  max-width: 18ch;
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 12px;
@@ -332,7 +334,8 @@
   color: #b9ef95;
   background: rgba(185, 239, 149, 0.12);
   border: 1px solid rgba(185, 239, 149, 0.35);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 /* ---------- Twelve Seals Progress Strip ---------- */
@@ -374,9 +377,25 @@
 }
 
 /* ---------- Footer inside Hesper's framed dialog ---------- */
-.guild-window.hesper > .row-buttons {
+.relocation.trade.hesper > .row-buttons {
+  flex-wrap: nowrap;
   margin: 0;
-  padding: 0 24px 18px;
+  padding: 8px var(--dialogue-gutter);
+  border-top: 1px solid #6b5338;
+  background: #261e18;
+}
+
+.hesper button,
+.elder .quest-buttons button,
+.elder > .row-buttons button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.hesper button:focus-visible,
+.rpg-dialogue-body:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
 }
 
 /* ---------- Elder, Guild & Trade NPC Visual Headers ---------- */
@@ -403,11 +422,7 @@
   color: #d9f7c6;
 }
 
-/* ---------- Reduced Motion & Responsive ---------- */
-@media (prefers-reduced-motion: reduce) {
-  .rpg-speech-caret { animation: none; }
-}
-
+/* ---------- Responsive NPC Scenes ---------- */
 @media (max-width: 600px) {
   .rpg-scene {
     min-height: 165px;
@@ -433,17 +448,38 @@
   .rpg-speaker-name {
     font-size: 20px;
   }
-  .rpg-dialogue-body {
-    padding: 14px;
-  }
-  .guild-window.hesper > .row-buttons {
-    padding: 0 14px 14px;
-  }
-  .rpg-speech-text {
-    font-size: 15px;
-    min-height: 54px;
-  }
   .rpg-inline-banner {
     margin: -14px -12px 12px;
   }
+}
+
+@media (max-width: 600px), (max-height: 500px) {
+  .relocation.trade.hesper { --dialogue-gutter: 12px; }
+  .hesper > .rpg-scene {
+    min-height: 0;
+    padding: 10px var(--dialogue-gutter);
+  }
+  .hesper .rpg-scene-content { align-items: center; gap: 10px; }
+  .hesper .rpg-portrait-frame { width: 64px; height: 64px; }
+  .hesper .rpg-speaker-meta { gap: 3px; padding-bottom: 0; }
+  .hesper .rpg-speaker-row { gap: 2px 8px; }
+  .relocation.trade.hesper h1 { font-size: 21px; }
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  .relocation.trade.hesper {
+    margin: auto auto 0;
+  }
+}
+
+@media (max-width: 460px) {
+  .rpg-quest-card { grid-template-columns: auto minmax(0, 1fr); }
+  .rpg-quest-state { grid-column: 2; justify-self: start; }
+  .rpg-seals-strip { flex-wrap: wrap; }
+}
+
+@media (max-width: 340px) {
+  .relocation.trade.hesper { --dialogue-gutter: 8px; }
+  .relocation.trade.hesper button { padding-inline: 8px; }
+  .hesper .rpg-speech-controls .main { min-width: 70px; }
 }

@@ -56,10 +56,13 @@ canvas#game { touch-action: none; }
 #quests > .quests-head small { grid-column: auto; white-space: nowrap; }
 #quests > .quests-head .quests-ready-pill { font-style: normal; font-size: 10px; font-weight: 800; color: #162612; background: #8be06a; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
 #quests > .quests-head .quests-head-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+#quests > .quests-head .quests-head-actions[hidden] { display: none; }
 #quests > .quests-head button { pointer-events: auto; padding: 2px 9px; font: inherit; font-size: 11px; font-weight: 800; color: var(--cream);
   background: #41352e; border: 1.5px solid #79634b; border-radius: 7px; cursor: var(--cursor-pointer); white-space: nowrap; }
 #quests > .quests-head button:hover { border-color: var(--accent); }
-#quests > .quests-head .quests-toggle { display: none; min-width: 24px; padding: 2px 6px; text-align: center; }
+#quests > .quests-head .quests-toggle { flex: none; display: grid; place-items: center; min-width: 28px; min-height: 28px; padding: 0; font-size: 16px; }
+#quests.collapsed, #quests.collapsed > .quests-head { background: transparent; }
+#quests.collapsed > :not(.quests-head), #quests.collapsed > .quests-head > :not(.quests-toggle) { display: none; }
 
 /* ---------- top right: clock and buttons, then the weather and shelter note ---------- */
 #topright { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
@@ -408,12 +411,11 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #quests > .quests-head { top: calc(-3 * var(--u)); margin: calc(-3 * var(--u)) calc(-7 * var(--u)) 0; padding: calc(3 * var(--u)) calc(7 * var(--u)); }
   #quests > .quests-head .quests-ready-pill { font-size: calc(9 * var(--u)); padding: 1px calc(5 * var(--u)); }
   #quests > .quests-head button { min-height: 24px; padding: 2px 7px; font-size: calc(10 * var(--u)); }
-  #quests > .quests-head .quests-toggle { display: inline-grid; place-items: center; min-width: 24px; padding: 2px 5px; }
+  /* small to see, but the tap area stays 44px */
+  #quests > .quests-head .quests-toggle { position: relative; min-width: 26px; min-height: 24px; padding: 0; font-size: calc(13 * var(--u)); }
+  #quests > .quests-head .quests-toggle::after { content: ''; position: absolute; inset: -10px -9px; }
   #quests > div[data-id] { min-height: 24px; align-items: center; }
-  /* compact collapsed mode on touch: keep header, alerts, and the followed/top job with its short objective */
-  #quests.collapsed { max-height: none; overflow: visible; }
-  #quests.collapsed > div:not(.quests-head):not(.pin) { display: none; }
-  #quests.collapsed > div.followed span, #quests > div.main span { display: block; grid-column: 1 / -1; font-size: calc(10 * var(--u)); opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  #quests > div.followed span, #quests > div.main span { display: block; grid-column: 1 / -1; font-size: calc(10 * var(--u)); opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
   #goal-tip { display: none; }
   #goal-reward { font-size: calc(9.5 * var(--u)); }
 
@@ -447,7 +449,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   /* the left column never reaches down into the stick: the task list scrolls inside what is left */
   #topleft { max-height: calc(100dvh - var(--safe-b) - calc(214 * var(--u))); }
   #topleft > * { flex-shrink: 0; }
-  #topleft > #quests { flex-shrink: 1; min-height: 0; max-height: none; }
+  #topleft > #quests { flex-shrink: 1; min-height: calc(48px + 3 * var(--u)); max-height: none; }
 
   /* the command bar folds to one small chip above the hotbar; a tap opens its orders */
   #hotbar-stack { position: relative; }
@@ -466,6 +468,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #hotbar-actions { gap: calc(4 * var(--u)); }
   #hotbar { width: 100%; min-width: 0; gap: 2px; padding: calc(3 * var(--u)); border-radius: calc(12 * var(--u)); justify-content: center; }
   #hotbar .slot { flex: 1 1 0; width: auto; min-width: 0; max-width: calc(44 * var(--u)); height: auto; aspect-ratio: 1; }
+  #hotbar .slot[data-key]::before { content: none; }
   #hotbar .slot img { width: 76%; height: 76%; }
   #hotbar .slot.selected { transform: translateY(-3px); }
   /* the journal and the pack, side by side at the end of the hotbar */
@@ -499,30 +502,23 @@ body:has(#tip.on) #held-name { opacity: 0; }
   /* the journal lives beside the pack in the hotbar now */
   #touch-controls .touch-chronicle { display: none; }
 
-  /* the action pad: Tool in the corner, Jump above it and Place beside it, and Use, Run and Dive filling the
-     diagonal spot and then an outer arc in that order (main.js sets data-slot), so the pad closes up when
-     a button hides. Arc centres from Tool's centre: inner 84u at 0/45/90 degrees, outer 148u at 46/80 degrees. */
+  /* Fixed spots keep buttons under the same thumb when context actions appear. */
   .touch-pad { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 2px); width: calc(214 * var(--u)); height: calc(214 * var(--u));
     pointer-events: none; touch-action: none; animation: hud-pop 0.16s ease-out; }
-  #touch-controls .touch-pad button { position: absolute; width: calc(58 * var(--u)); height: calc(58 * var(--u)); border-radius: 50%; pointer-events: auto;
+  #touch-controls .touch-pad button { position: absolute; width: calc(54 * var(--u)); height: calc(54 * var(--u)); border-radius: 50%; pointer-events: auto;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(2 * var(--u)); line-height: 1; }
   #touch-controls .touch-pad button[hidden] { display: none; }
   #touch-controls .touch-pad button .act-ic { display: grid; place-items: center; width: calc(20 * var(--u)); height: calc(20 * var(--u)); pointer-events: none; }
   #touch-controls .touch-pad button .act-ic svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   #touch-controls .touch-pad button .act-lbl { font-size: calc(10 * var(--u)); font-weight: 800; max-width: 92%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
-  #touch-controls .touch-pad .tool { right: 0; bottom: 0; width: calc(84 * var(--u)); height: calc(84 * var(--u)); color: var(--accent); border-color: var(--accent); gap: calc(3 * var(--u)); }
-  #touch-controls .touch-pad .tool .act-ic { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
+  #touch-controls .touch-pad .tool { right: 0; bottom: 0; width: calc(102 * var(--u)); height: calc(102 * var(--u)); color: var(--accent); border-color: var(--accent); gap: calc(3 * var(--u)); }
+  #touch-controls .touch-pad .tool .act-ic { width: calc(32 * var(--u)); height: calc(32 * var(--u)); }
   #touch-controls .touch-pad .tool .act-lbl { font-size: calc(12 * var(--u)); }
-  #touch-controls .touch-pad .jump { right: calc(13 * var(--u)); bottom: calc(97 * var(--u)); }
-  #touch-controls .touch-pad .place { right: calc(97 * var(--u)); bottom: calc(13 * var(--u)); }
-  #touch-controls .touch-pad .use { right: calc(72 * var(--u)); bottom: calc(72 * var(--u)); }
-  #touch-controls .touch-pad .run { right: calc(123 * var(--u)); bottom: calc(119 * var(--u)); }
-  #touch-controls .touch-pad .dive { right: calc(162 * var(--u)); bottom: calc(42 * var(--u)); }
-  #touch-controls .touch-pad button[data-slot='i1'] { right: calc(72 * var(--u)); bottom: calc(72 * var(--u)); }
-  #touch-controls .touch-pad button[data-slot='o1'] { right: calc(123 * var(--u)); bottom: calc(119 * var(--u)); }
-  #touch-controls .touch-pad button[data-slot='o2'] { right: calc(162 * var(--u)); bottom: calc(42 * var(--u)); }
-  #touch-controls .touch-pad :is(.run, .dive, .skydive) { width: calc(52 * var(--u)); height: calc(52 * var(--u)); }
-  #touch-controls .touch-pad button[data-slot='i1'] { width: calc(58 * var(--u)); height: calc(58 * var(--u)); }
+  #touch-controls .touch-pad .jump { right: calc(34 * var(--u)); bottom: calc(114 * var(--u)); }
+  #touch-controls .touch-pad .place { right: calc(116 * var(--u)); bottom: 0; }
+  #touch-controls .touch-pad :is(.use, .skydive) { right: calc(99 * var(--u)); bottom: calc(69 * var(--u)); }
+  #touch-controls .touch-pad .run { right: calc(103 * var(--u)); bottom: calc(138 * var(--u)); width: calc(46 * var(--u)); height: calc(46 * var(--u)); }
+  #touch-controls .touch-pad .dive { right: calc(160 * var(--u)); bottom: calc(106 * var(--u)); width: calc(48 * var(--u)); height: calc(48 * var(--u)); }
   #touch-controls .touch-pad .run.on { color: #2b2420; background: var(--accent); border-color: var(--accent); } /* latched on by a tap */
   /* in the air or the water the movement buttons take the sky-blue of the mana bar, so the change of mode reads at a glance */
   #touch-controls .touch-pad .skydive { color: #ffd9a0; border-color: #e6904f; background: rgba(70, 36, 20, 0.9); }
@@ -570,8 +566,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #touch-controls .touch-skills-edit { position: absolute; right: 0; top: 0; height: calc(24 * var(--u)); padding: 0 calc(9 * var(--u)); font-size: calc(10 * var(--u)); border-radius: 999px;
     pointer-events: auto; color: var(--cream); background: rgba(18, 22, 34, 0.88); border: 1.5px solid rgba(255, 246, 227, 0.25); }
 
-  /* Skills / Actions toggle: the outer arc's top spot on the pad; over the wheel it moves to the top-left corner */
-  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + calc(48 * var(--u))); bottom: calc(var(--safe-b) + 2px + calc(162 * var(--u))); width: calc(50 * var(--u)); height: calc(50 * var(--u)); border-radius: 50%;
+  /* Skills sits to the left of the action pad. Actions sits at the wheel's top-left corner. */
+  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + 162 * var(--u)); bottom: calc(var(--safe-b) + 2px + 41 * var(--u)); width: calc(46 * var(--u)); height: calc(46 * var(--u)); border-radius: 50%;
     display: grid; place-items: center; color: #b8d8ff; border-color: var(--mana); background: rgba(24, 32, 52, 0.92);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); transition: transform 0.14s ease, background-color 0.18s ease, border-color 0.18s ease; }
   .mode-toggle > span { display: flex; flex-direction: column; align-items: center; gap: 1px; }
@@ -591,6 +587,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #bottom { left: calc(var(--safe-l) + 128px); }
 }
 @media (pointer: coarse) and (max-width: 640px) { #goal { display: none; } }
+@media (pointer: coarse) and (max-height: 360px) { body:has(#quests:not([hidden])) #goal { display: none; } }
 
 /* held upright, there is no room for the controls: ask for a turn */
 @media (pointer: coarse) and (orientation: portrait) {
