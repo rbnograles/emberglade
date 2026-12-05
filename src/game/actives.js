@@ -28,6 +28,15 @@ export const BLADE_ALOFT = 2.5;
 // The bat: once the cut strikes anything, the sword bats what it struck up and over into where the art
 // bursts, and the burst goes off as they come down there, BLADE_BAT s on.
 export const BLADE_BAT = 0.5;
+// The dome over the burst burns what is inside it while it shows: a blow of BLADE_DOME_SHARE of the art's
+// power every BLADE_DOME_TICK s, from BLADE_DOME_START to BLADE_DOME_END s after the burst (the dome's
+// own beats in SkillFx.bladeFinale), over the dome's radius (bladeDomeRadius).
+export const BLADE_DOME_START = 0.3, BLADE_DOME_END = 1.9, BLADE_DOME_TICK = 0.25, BLADE_DOME_SHARE = 0.12;
+export const bladeDomeRadius = (burst) => Math.max(5, Math.max(4, burst) * 1.9);
+// How far on the one a sword art keeps to is batted past where it stood, in bursts.
+const BAT_ON = 1.5;
+// How high a sword art's dash goes up onto what it runs into, in tiles.
+const BLADE_DASH_CLIMB = 8;
 
 /**
  * Where one creature batted by a sword art is, `k` (0..1) of the way along its flight.
@@ -657,7 +666,13 @@ export class Actives {
     } else if (b.phase === 'dash') {
       const stepDt = Math.min(dt, Math.max(0, BLADE_DASH - (b.t - dt)));
       const speed = b.dash / BLADE_DASH;
-      for (let i = 0; i < 4; i++) g.move((b.ux * speed * stepDt) / 4, (b.uz * speed * stepDt) / 4);
+      // nothing stops the dash: it goes through walls, trees and blocks, and up over steps and ledges
+      for (let i = 0; i < 4; i++) {
+        p.x += (b.ux * speed * stepDt) / 4;
+        p.z += (b.uz * speed * stepDt) / 4;
+        const top = g.standY(p.x, p.z, p.y + BLADE_DASH_CLIMB);
+        if (top > p.y) [p.y, p.vy] = [top, 0];
+      }
       if (b.t >= BLADE_DASH) this.releaseBladeArt();
     } else if (b.phase === 'charge') {
       p.x = b.x;
@@ -735,14 +750,15 @@ export class Actives {
   // again), then the burst goes off where the cut ends, on the creature it keeps to when that is there,
   // which so takes the cut and the burst both. A burst up in the air carves no crater and shakes no ground.
   landBladeArt() {
-    const g = this.game, b = this.blade, end = this.bladeEnd();
+    const g = this.game, b = this.blade;
+    let end = this.bladeEnd();
     b.landed = true;
     this.strikeStrip(b.sx, b.sz, end.ux, end.uz, end.len, b.width / 2, b.hitPower, b);
     if (b.struck?.size) {
-      // it struck something: the sword bats it into where the art bursts, which goes off as it lands
+      // it struck something: the sword bats it on into where the art bursts, which goes off as it lands
       b.phase = 'bat';
       b.t = 0;
-      b.end = end;
+      b.end = end = this.batEnd(end);
       b.flung = this.batFlights(end);
       g.emit('bladeart', { id: b.id, phase: 'bat', look: b.look, air: b.air, x: b.air ? g.player.x : b.sx, y: g.player.y, z: b.air ? g.player.z : b.sz, tx: end.bx, ty: end.by, tz: end.bz, ux: end.ux, uz: end.uz, time: BLADE_BAT, flung: b.flung.map(({ x, y, z, tx, ty, tz, h, body }) => ({ x, y, z, tx, ty, tz, h, size: body.h ?? 1 })) });
       return;
@@ -759,8 +775,25 @@ export class Actives {
       g.carveCrater?.(end.bx, end.bz, Math.min(3.5, b.burst * 0.5), 1.4, { shatterAt: g.day + g.time + 0.5 });
       g.emit('tremor', { source: b.id, x: end.bx, y: g.standY(end.bx, end.bz), z: end.bz, radius: b.burst, intensity: 0.8 });
     }
+    // the dome burns what stays inside it while it shows
+    (this.bladeDomes ??= []).push({ x: end.bx, z: end.bz, y: end.aloft ? end.by : null, r: bladeDomeRadius(b.burst), power: b.hitPower * BLADE_DOME_SHARE, great: b.great, look: b.look, t: 0, next: BLADE_DOME_START });
     // hits: what the cut and the burst struck (the view stops time for the landing only when it struck something)
     g.emit('bladeart', { id: b.id, phase: 'land', look: b.look, air: b.air, x: end.bx, y: end.by, z: end.bz, tx: end.tx, ty: end.ty, tz: end.tz, ux: end.ux, uz: end.uz, width: b.width, burst: b.burst, aloft: end.aloft, hits: (b.struck?.size ?? 0) + burstHits });
+  }
+
+  // The domes of sword arts that have burst: each strikes all inside it every BLADE_DOME_TICK s while it shows.
+  tickBladeDomes(dt) {
+    for (const d of this.bladeDomes) {
+      d.t += dt;
+      while (d.next <= d.t && d.next <= BLADE_DOME_END) {
+        d.next += BLADE_DOME_TICK;
+        for (const t of this.within(d.x, d.z, d.r, true)) {
+          if (d.y !== null && (d.y < t.y - d.r || d.y > t.y + (t.h ?? 1) + d.r)) continue;
+          this.hit(t, d.power, { stun: 0.2, great: d.great });
+        }
+      }
+    }
+    this.bladeDomes = this.bladeDomes.filter((d) => d.t <= BLADE_DOME_END);
   }
 
   // The bat: what the cut struck flies up and over into where it bursts (batFlight), and the burst goes
@@ -793,15 +826,25 @@ export class Actives {
     }
   }
 
-  // Who the cut struck that the sword can bat into the burst at `end`, with their flights (batFlight).
+  // Where a sword art that struck something bursts: on the ground, at the far end of the cut; from the air,
+  // where it was aimed, or BAT_ON bursts on past the creature it keeps to. Always on the ground: whatever
+  // the cut struck, a creature in flight too, is batted down into it.
+  batEnd(end) {
+    const g = this.game, b = this.blade, on = b.lock ? b.burst * BAT_ON : 0;
+    const x = b.air ? end.bx + end.ux * on : end.tx, z = b.air ? end.bz + end.uz * on : end.tz;
+    return { ...end, bx: x, bz: z, by: g.standY(x, z) + 1.1, aloft: false };
+  }
+
+  // Everything the cut struck, great creatures too, batted into the burst at `end`, with their flights
+  // (batFlight). The one it keeps to comes down in the middle; the rest round it.
   batFlights(end) {
     const g = this.game, b = this.blade, out = [];
     const bodies = [...(b.bodies ?? [])].filter((t) => g.stillThere(t));
     bodies.forEach((t, i) => {
       const o = bodyOwner(t);
-      if (!o || t.keeper || o === b.lock || (t.enemy && isGreat(ENEMY_KINDS[t.enemy.kind].tier))) return;
-      // they come down round where it bursts, not all on one spot
-      const ang = (i / Math.max(1, bodies.length)) * Math.PI * 2 + Math.random() * 0.8, rr = Math.min(b.burst * 0.4, 0.6 + Math.random() * b.burst * 0.35);
+      if (!o) return;
+      const ang = (i / Math.max(1, bodies.length)) * Math.PI * 2 + Math.random() * 0.8;
+      const rr = o === b.lock ? 0 : Math.min(b.burst * 0.4, 0.6 + Math.random() * b.burst * 0.35);
       const tx = end.bx + Math.cos(ang) * rr, tz = end.bz + Math.sin(ang) * rr;
       const y = Number.isFinite(o.y) ? o.y : g.standY(t.x, t.z), ty = end.aloft ? end.by - (t.h ?? 1) * 0.5 : g.standY(tx, tz);
       if (t.enemy) t.enemy.stun = Math.max(t.enemy.stun ?? 0, BLADE_BAT + 0.2);
@@ -1727,6 +1770,7 @@ export class Actives {
     if (this.ward && (this.ward.t -= dt) <= 0) this.ward = null;
     if (this.phoenix && (this.phoenix.t -= dt) <= 0) this.phoenix = null;
     if (this.flashImmune > 0) this.flashImmune = Math.max(0, this.flashImmune - dt);
+    if (this.bladeDomes?.length) this.tickBladeDomes(dt);
     if (this.blade?.phase === 'bat') {
       this.blade.t += dt;
       this.tickBladeBat(dt);
