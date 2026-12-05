@@ -216,7 +216,7 @@ export function thirdPersonGripProfile(id, isTool) {
         readyArmZ: 0.16,
       };
     }
-    if (/(?:greatsword|claymore|executioner|cleaver|titanblade|eclipse_edge|reaver)/.test(key)) {
+    if (/(?:greatsword|claymore|executioner|cleaver|titanblade|eclipse_edge|reaver|dawnbreaker|ex_blade)/.test(key)) {
       return {
         style: 'greatsword',
         targetSize: 1.28,
@@ -249,7 +249,7 @@ export function thirdPersonGripProfile(id, isTool) {
         readyArmZ: 0.14,
       };
     }
-    if (/(?:sword|rapier|emberblade|fang|katana)/.test(key)) {
+    if (/(?:sword|rapier|emberblade|runeblade|fang|katana)/.test(key)) {
       return {
         style: 'sword',
         targetSize: 0.98,
