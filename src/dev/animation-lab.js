@@ -2,13 +2,19 @@ import * as THREE from 'three';
 import { FirstPersonItem, placeFirstPersonCamera } from '../render/firstperson.js';
 import { PlayerModel, heldGripKind } from '../render/characters.js';
 import { buildModels, buildItemModels } from '../render/models.js';
+import { isKatana } from '../game/katanas.js';
 import { DEFAULT_LOOK } from '../game/looks.js';
 import { ITEMS } from '../game/items.js';
 import { MOTION_DEFAULTS, createLabMotion } from './lab-motion.js';
-import { applyLabPose } from './lab-poses.js';
+import { applyLabPose, releaseSwordPose, rootAt, strokeInfo, stanceFor } from '../render/sword-poses.js';
+import { settings, saveSwordMotion } from '../settings.js';
+import { SlamBurst } from './lab-fx.js';
+import { BladeTrail, findTip } from './lab-trail.js';
+import { Feel, popScale } from '../render/feel.js';
 import './animation-lab.css';
 
-// Throwaway animation spike: deliberately never imports main, Game, cloud or save.
+// Animation spike: never imports main, Game, cloud or save. It reads and writes only the sword
+// motion in the game's settings (Save to game).
 document.body.innerHTML = `
   <header><div><small>EMBERGLADE / EXPERIMENTS</small><h1>Motion lab</h1></div><a href="/">Back to game ↗</a></header>
   <main>
@@ -20,8 +26,9 @@ document.body.innerHTML = `
     </div>
     <aside aria-label="Animation controls">
       <section><h2>Preview</h2>
-        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="arcane_staff">Arcane staff</option><option value="">Bare hand</option></select></label>
+        <label>Weapon<select id="weapon"><option value="iron_sword">Iron sword</option><option value="b_greatsword">Knight's claymore (two-handed)</option><option value="sparkreed_katana">Sparkreed katana</option><option value="stormline_katana">Stormline katana</option><option value="nightbolt_katana">Nightbolt katana</option><option value="stone_axe">Stone axe</option><option value="stone_pickaxe">Stone pickaxe</option><option value="arcane_staff">Arcane staff</option><option value="">Bare hand</option></select></label>
         <div class="row"><button id="first" aria-pressed="false">First person</button><button id="third" aria-pressed="true">Third person</button></div>
+        <label>Sword stance<select id="stance"><option value="drawn">Drawn (mid guard)</option><option value="low">Low guard (tip to the ground)</option><option value="great">Two-handed long sword (3rd cut: leap slam)</option><option value="iai">Draw from the sheath (iai)</option></select></label>
         <label>Presentation<select id="presentation"><option value="fluid">Fluid prototype</option><option value="current">Current game</option></select></label>
         <p class="note">Full-body wind-up, cuts and recovery in third person. Visible grip and spring motion in first person. Drag to orbit the character.</p>
       </section>
@@ -29,9 +36,18 @@ document.body.innerHTML = `
         <label>Locomotion<select id="locomotion"><option value="0">Idle / manual movement</option><option value="3">Walk in place</option><option value="6">Run in place</option></select></label>
         <div class="row"><button id="swing" class="primary">Swing / F</button><button id="jump">Jump</button><button id="inspect" aria-pressed="false">Inspect</button></div>
         <div class="row"><button id="loop" aria-pressed="false">Loop swings</button><button id="pause" aria-pressed="false">Pause</button></div>
+        <div class="row"><button id="trail" aria-pressed="true">Blade trail</button><button id="impact" aria-pressed="true">Impact</button></div>
+        <p class="note">Press again during the recovery to chain the next cut. Impact adds hit-stop and shake when a cut lands on the dummy.</p>
         <label>Playback speed<select id="timeScale"><option value="1">1× normal</option><option value="0.5">0.5× slow</option><option value="0.25">0.25× slow</option></select></label>
       </section>
       <section><h2>Full-body feel</h2><div id="body-sliders"></div></section>
+      <section><h2>Weapon placement</h2><div id="placement-sliders"></div>
+        <p class="note">Third person. Tip angle and heading turn the stance's rest guard; the cuts keep their arcs.</p>
+      </section>
+      <section><h2>In the game</h2>
+        <div class="row"><button id="save-game" class="primary">Save to game</button><button id="clear-game">Use the game's swing</button></div>
+        <p class="note" id="game-note" role="status"></p>
+      </section>
       <section><h2>First-person feel</h2><div id="motion-sliders"></div>
         <details><summary>Grip placement</summary><div id="grip-sliders"></div><p class="note">The fist stays attached to the weapon's grip throughout each stroke.</p></details>
         <div class="row"><button id="reset">Reset tuning</button><button id="export">Export tuning</button></div>
@@ -45,9 +61,9 @@ const $ = (id) => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const stage = document.querySelector('.stage');
 const status = document.querySelector('.status');
-const tuning = { ...MOTION_DEFAULTS };
+const tuning = { ...MOTION_DEFAULTS, ...(settings.swordMotion ?? {}) }; // start from what the game uses
 let motion = createLabMotion(tuning);
-const state = { weapon: 'iron_sword', third: true, fluid: true, paused: false, loop: false, inspect: false, speed: 0, yaw: 0, orbit: 2.88, pitch: 0, clock: 0, height: 0, verticalSpeed: 0, attacks: 0, stroke: 1, combo: -1 };
+const state = { weapon: 'iron_sword', third: true, fluid: true, paused: false, loop: false, inspect: false, trail: true, impact: true, queued: false, rest: 0, speed: 0, yaw: 0, orbit: 2.88, pitch: 0, clock: 0, height: 0, verticalSpeed: 0, attacks: 0, stroke: 1, combo: -1 };
 const position = new THREE.Vector3(0, 0, 5);
 const keys = new Set();
 let lookX = 0, lookY = 0, drag = null, loopClock = 0, inspectBlend = 0;
@@ -109,11 +125,81 @@ for (let i = 0; i < 12; i++) {
 }
 
 const itemModels = buildItemModels(buildModels());
+const itemDef = (id) => ITEMS[id];
 const fp = new FirstPersonItem(camera, itemModels, DEFAULT_LOOK);
 const hero = new PlayerModel(DEFAULT_LOOK, itemModels);
 scene.add(hero.group);
 const handOffset = new THREE.Vector3();
 const wrist = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.45, 0, 0));
+const trail = new BladeTrail(scene);
+const tips = new Map();
+const feel = new Feel({ settings: { shake: 0.7, reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches } });
+const REACH = 1.75; // how far a cut lands, from the hero's feet to the dummy's post
+const slam = new SlamBurst(scene);
+
+// A training dummy just in front of the start, so cuts have something to land on.
+const dummy = new THREE.Group();
+const dummyFlash = [];
+for (const [size, at, color] of [[[0.18, 1.6, 0.18], [0, 0.8, 0], 0x685740], [[0.8, 0.8, 0.34], [0, 1.15, 0], 0xb28e62],
+  [[0.42, 0.42, 0.42], [0, 1.78, 0], 0xc9a675], [[1.2, 0.13, 0.17], [0, 1.3, 0], 0x685740]]) {
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.95 });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+  mesh.position.set(...at);
+  mesh.castShadow = mesh.receiveShadow = true;
+  dummy.add(mesh);
+  dummyFlash.push(material);
+}
+dummy.position.set(0, 0, 3.4);
+scene.add(dummy);
+let dummyHit = Infinity;
+
+// Crossfade from the pose on screen when a cut is cancelled into the next, so it never snaps.
+const BLEND_TIME = 0.08;
+const blend = { items: [], age: BLEND_TIME };
+function snapshotPose() {
+  blend.items.length = 0;
+  hero.frame.traverse((o) => blend.items.push([o, o.position.clone(), o.quaternion.clone()]));
+  blend.age = 0;
+}
+function applyBlend(dt) {
+  if (blend.age >= BLEND_TIME) return;
+  blend.age += dt;
+  const u = Math.min(1, blend.age / BLEND_TIME), stay = 1 - u * u * (3 - 2 * u);
+  for (const [o, p, q] of blend.items) {
+    o.position.lerp(p, stay);
+    o.quaternion.slerp(q, stay);
+  }
+}
+
+/** Seconds one stroke takes in the presentation now shown. */
+const chainsCuts = () => state.third && state.fluid && !!state.weapon;
+/** Timing of the stroke under way: its hit, cancel point, length and whether it is the leap. */
+const stroke = () => strokeInfo(stanceFor(hero, tuning), state.combo);
+const strokeTime = () => (!state.third ? 0.64 : chainsCuts() ? tuning.attackTime * stroke().time : 0.25);
+
+/** Distance on the ground from the hero to the dummy's post. */
+const dummyGap = () => Math.hypot(dummy.position.x - position.x, dummy.position.z - position.z);
+
+/** True when the dummy stands within reach, in front of the hero. */
+function inReach(ahead) {
+  const gap = dummyGap();
+  return gap <= REACH && ((dummy.position.x - position.x) * ahead.x + (dummy.position.z - position.z) * ahead.z) > 0.34 * gap;
+}
+
+/** Keeps the hero from walking through the dummy. */
+function keepClear() {
+  const gap = dummyGap();
+  if (gap >= 0.8 || gap === 0) return;
+  position.x = dummy.position.x + (position.x - dummy.position.x) / gap * 0.8;
+  position.z = dummy.position.z + (position.z - dummy.position.z) / gap * 0.8;
+}
+
+/** The held weapon's tip in its own space, measured once per weapon and view. */
+function tipOf(object) {
+  const key = `${state.weapon}:${object.uuid}`;
+  if (!tips.has(key)) tips.set(key, findTip(object));
+  return tips.get(key);
+}
 
 /**
  * How: Resets active strokes before equipping both existing presentation rigs.
@@ -127,9 +213,15 @@ function equip() {
   state.stroke = 1;
   state.combo = -1;
   fp.lastAttack = -Infinity;
-  const kind = heldGripKind(ITEMS[state.weapon]);
+  state.queued = false;
+  blend.age = BLEND_TIME;
+  trail.clear();
+  const kind = heldGripKind(itemDef(state.weapon));
   fp.setHeld(state.weapon || null, kind);
   hero.setHeld(state.weapon || null, kind);
+  delete hero.held.userData.labBase; // placement offsets start again from the new weapon's grip
+  if (state.weapon === 'b_greatsword' && tuning.stance !== 'great') setStance('great');
+  if (isKatana(state.weapon) && tuning.stance !== 'iai') setStance('iai');
 }
 
 /**
@@ -139,9 +231,19 @@ function equip() {
  * @returns {void}
  */
 function attack() {
-  const busy = state.third ? (state.fluid && state.weapon ? state.stroke < 1 : hero.swing > 0) : fp.swing > 0;
-  if (state.paused || busy) return;
-  fp.startSwing(ITEMS[state.weapon]?.tool ? 'mine' : 'attack', 0.64);
+  if (state.paused) return;
+  if (state.third && state.fluid && state.weapon) {
+    // Combo: a press during the cut is kept for the recovery; one in the recovery chains at once.
+    if (state.stroke < stroke().cancel) {
+      if (state.stroke > 0.15) state.queued = true;
+      return;
+    }
+    if (state.stroke < 1) snapshotPose();
+  } else if (state.third ? hero.swing > 0 : fp.swing > 0) return;
+  state.queued = false;
+  if (state.rest > 0.6) state.combo = -1;
+  state.rest = 0;
+  fp.startSwing(itemDef(state.weapon)?.tool ? 'mine' : 'attack', 0.64);
   hero.startSwing();
   state.stroke = 0;
   state.combo = (state.combo + 1) % 3;
@@ -178,13 +280,41 @@ function sliders(host, specs) {
     $(host).append(row);
   }
 }
-sliders('body-sliders', [['attackTime', 'Stroke duration', 0.4, 1.2, 0.02], ['bodyWeight', 'Body twist', 0.3, 1.5, 0.05], ['guard', 'Guard elbow bend', -0.3, 0.4, 0.02]]);
+sliders('body-sliders', [['attackTime', 'Stroke duration', 0.25, 1.2, 0.01], ['bodyWeight', 'Body twist', 0.3, 1.5, 0.05], ['guard', 'Guard elbow bend', -0.3, 0.4, 0.02]]);
+sliders('placement-sliders', [['tpLength', 'Blade length', 0.5, 2.2, 0.05], ['tpSlide', 'Grip slide along the hilt', -0.3, 0.3, 0.01],
+  ['tpPitch', 'Guard tip angle', -1, 1, 0.02], ['tpHeading', 'Guard heading', -1.2, 1.2, 0.02], ['tpRoll', 'Blade roll', -1.2, 1.2, 0.02]]);
+/** Switches the sword stance and starts the combo again from its first cut. */
+function setStance(name) {
+  tuning.stance = name;
+  $('stance').value = name;
+  state.stroke = 1;
+  state.combo = -1;
+  state.queued = false;
+  trail.clear();
+}
+$('stance').addEventListener('change', () => setStance($('stance').value));
+$('stance').value = tuning.stance;
+const STANCE_LABELS = { drawn: 'drawn', low: 'low guard', great: 'two-handed', iai: 'draw from the sheath' };
+/** Says what the game does with a sword now. */
+function showGameMotion() {
+  const saved = settings.swordMotion;
+  $('game-note').textContent = saved
+    ? `The game uses the ${STANCE_LABELS[saved.stance]} stance and the placement saved here (third person, sword in hand). A claymore always takes the two-handed stance.`
+    : "The game uses its own swing. Save to game to use this stance and placement there.";
+}
+$('save-game').addEventListener('click', () => {
+  saveSwordMotion(tuning);
+  showGameMotion();
+  $('game-note').textContent = 'Saved. ' + $('game-note').textContent;
+});
+$('clear-game').addEventListener('click', () => { saveSwordMotion(null); showGameMotion(); });
+showGameMotion();
 sliders('motion-sliders', [['response', 'Responsiveness', 4, 24, 1], ['sway', 'Look sway', 0, 2, 0.05], ['bob', 'Stride weight', 0, 2, 0.05], ['breath', 'Breathing', 0, 2, 0.05]]);
 sliders('grip-sliders', [['x', 'Horizontal offset', -0.4, 0.2, 0.01], ['y', 'Vertical offset', -0.2, 0.3, 0.01], ['z', 'Depth offset', -0.3, 0.1, 0.01], ['tilt', 'Weapon cant', -0.6, 0.6, 0.01]]);
 $('weapon').addEventListener('change', equip);
 $('swing').addEventListener('click', attack);
 $('jump').addEventListener('click', jump);
-for (const id of ['inspect', 'loop', 'pause']) $(id).addEventListener('click', () => {
+for (const id of ['inspect', 'loop', 'pause', 'trail', 'impact']) $(id).addEventListener('click', () => {
   const key = id === 'pause' ? 'paused' : id;
   state[key] = !state[key];
   $(id).setAttribute('aria-pressed', String(state[key]));
@@ -192,6 +322,7 @@ for (const id of ['inspect', 'loop', 'pause']) $(id).addEventListener('click', (
 });
 for (const id of ['first', 'third']) $(id).addEventListener('click', () => {
   state.third = id === 'third';
+  trail.clear();
   $('first').setAttribute('aria-pressed', String(!state.third));
   $('third').setAttribute('aria-pressed', String(state.third));
   document.querySelector('.crosshair').hidden = state.third;
@@ -207,6 +338,7 @@ $('reset').addEventListener('click', () => {
     $(`out-${key}`).textContent = tuning[key].toFixed(2);
   }
   $('timeScale').value = '1';
+  setStance(tuning.stance);
 });
 $('export').addEventListener('click', () => {
   const data = JSON.stringify({ version: 1, experimental: true, weapon: state.weapon, tuning }, null, 2);
@@ -272,7 +404,7 @@ new ResizeObserver(resize).observe(stage);
 equip();
 resize();
 document.querySelector('.crosshair').hidden = true;
-window.__motionLab = { state, tuning, fp, hero, position };
+window.__motionLab = { state, tuning, fp, hero, position, trail, feel, dummy, attack, slam, setStance };
 let previous = performance.now();
 
 /**
@@ -286,7 +418,10 @@ let previous = performance.now();
 function frame(now) {
   const realDt = Math.min(0.05, (now - previous) / 1000);
   previous = now;
-  const dt = state.paused ? 0 : realDt * tuning.timeScale;
+  feel.update(state.paused ? 0 : realDt);
+  // A hit-stop slows everything stepped with dt: body, blade, trail and dummy alike.
+  const dt = state.paused ? 0 : realDt * tuning.timeScale * feel.timeScale(now);
+  const ahead = { x: -Math.sin(state.yaw), z: -Math.cos(state.yaw) };
   state.clock += dt;
   if (dt > 0) {
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
@@ -299,6 +434,7 @@ function frame(now) {
       position.x = THREE.MathUtils.clamp(position.x, -8, 8);
       position.z = THREE.MathUtils.clamp(position.z, -2, 9);
     }
+    keepClear();
     const targetSpeed = length ? pace : Number($('locomotion').value);
     motionOffset = motion.update(dt, { speed: targetSpeed, lookX, lookY });
     state.speed = state.fluid ? motionOffset.speed : targetSpeed;
@@ -309,16 +445,59 @@ function frame(now) {
       state.height += state.verticalSpeed * dt;
       if (state.height <= 0) { state.height = state.verticalSpeed = 0; motion.land(); }
     }
+    const chaining = chainsCuts();
+    const info = stroke();
     loopClock += dt;
-    if (state.loop && loopClock >= 0.85) { attack(); loopClock = 0; }
-    state.stroke = Math.min(1, state.stroke + dt / tuning.attackTime);
+    if (state.loop) {
+      // Chain the three cuts, then breathe before the next combo.
+      const wait = chaining ? (state.combo === 2 ? strokeTime() + 0.35 : strokeTime() * info.cancel) : 0.85;
+      if (loopClock >= wait) { attack(); loopClock = 0; }
+    }
+    const before = state.stroke;
+    state.stroke = Math.min(1, state.stroke + dt / strokeTime());
+    if (state.stroke >= 1) state.rest += dt;
+    if (state.fluid && state.weapon) {
+      // Root motion: the body travels with the cut, stopping short of the dummy.
+      const step = rootAt(state.stroke, stanceFor(hero, tuning), state.combo).forward - rootAt(before, stanceFor(hero, tuning), state.combo).forward;
+      if (step > 0 && dummyGap() > 1.15) {
+        position.x += ahead.x * step;
+        position.z += ahead.z * step;
+      }
+    }
+    const hitAt = chaining ? info.hit : 0.45;
+    const leaping = chaining && info.leap;
+    if (state.weapon && before < hitAt && state.stroke >= hitAt) {
+      if (leaping) {
+        // The slam lands on the ground whatever it hits: shockwave, flying earth and a heavy blow.
+        slam.trigger(new THREE.Vector3(position.x + ahead.x * 0.85, 0, position.z + ahead.z * 0.85));
+        if (state.impact) feel.feedback('large');
+      }
+      if (inReach(ahead)) {
+        dummyHit = 0;
+        if (state.impact && !leaping) {
+          feel.feedback('medium');
+          if (chaining && state.combo === 2) feel.hitStop(0.09); // the finisher lands heavier
+        }
+      }
+    }
+    if (state.queued && state.stroke >= info.cancel) attack();
     inspectBlend += ((state.inspect ? 1 : 0) - inspectBlend) * (1 - Math.exp(-10 * dt));
   }
+  dummyHit += dt;
+  slam.update(dt);
+  const [across, up] = popScale(dummyHit);
+  const flash = Math.max(0, 1 - dummyHit / 0.22);
+  dummy.scale.set(across, up, across);
+  dummy.rotation.set(ahead.z * 0.28 * flash, 0, -ahead.x * 0.28 * flash);
+  for (const material of dummyFlash) material.emissive.setRGB(0.95 * flash, 0.1 * flash, 0.06 * flash);
   // Re-evaluate poses even at dt=0 so paused grip adjustments and A/B comparisons stay live.
   fp.update(dt);
   hero.frame.position.set(0, 0, 0);
   hero.update(dt, state.speed > 0.02, state.speed, false, state.clock);
-  if (state.fluid && state.weapon) applyLabPose(hero, state.stroke, ITEMS[state.weapon]?.tool ? 2 : state.combo, state.clock, state.speed, tuning);
+  // Current game: the weapon sits where the game puts it, without the lab's placement.
+  if (!(state.fluid && state.weapon) && hero.held.userData.labBase) releaseSwordPose(hero);
+  if (state.fluid && state.weapon) applyLabPose(hero, state.stroke, itemDef(state.weapon)?.tool ? 2 : state.combo, state.clock, state.speed, tuning);
+  applyBlend(dt);
   if (state.fluid) {
     fp.group.position.x += tuning.x + motionOffset.x;
     fp.group.position.y += tuning.y + motionOffset.y;
@@ -340,16 +519,25 @@ function frame(now) {
   }
   hero.group.visible = state.third;
   fp.group.visible = !state.third;
-  hero.group.position.set(position.x, state.height, position.z);
+  const rise = chainsCuts() ? rootAt(state.stroke, stanceFor(hero, tuning), state.combo).up : 0;
+  hero.group.position.set(position.x, state.height + rise, position.z);
   hero.facing = state.yaw + Math.PI;
   if (state.third) {
     const distance = 2.8;
     camera.position.set(position.x + Math.sin(state.yaw + state.orbit) * distance, 2 + state.pitch * 1.3, position.z + Math.cos(state.yaw + state.orbit) * distance);
     camera.lookAt(position.x, 0.9 + state.height * 0.5, position.z);
   } else placeFirstPersonCamera(camera, { x: position.x, y: state.height, z: position.z }, state.yaw, state.pitch);
+  scene.updateMatrixWorld();
+  const held = state.third ? hero.held : fp.mesh;
+  trail.mesh.visible = state.trail;
+  trail.minTurn = state.third ? 28 : 14; // the first-person strike peaks near 25 rad/s, its recovery near 11
+  // No ribbon while a chained cut crossfades in: that blend is fast, but it is not a cut.
+  trail.update(dt, state.trail && !!state.weapon && state.stroke < 1 && blend.age >= BLEND_TIME, held, state.weapon ? tipOf(held) : null);
   const action = state.paused ? 'PAUSED' : state.stroke < 1 ? 'SWING' : state.height > 0 ? 'AIRBORNE' : state.speed > 0.1 ? state.speed > 4 ? 'RUN' : 'WALK' : state.inspect && state.fluid ? 'INSPECT' : 'IDLE';
   status.textContent = `${state.third ? state.fluid ? 'FLUID BODY' : 'CURRENT BODY' : state.fluid ? 'FLUID GRIP' : 'CURRENT GAME'} / ${action} / ${tuning.timeScale}×`;
+  const shaken = feel.shake(camera);
   renderer.render(scene, camera);
+  if (shaken) feel.unshake(camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

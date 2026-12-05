@@ -4,10 +4,12 @@ import { KEEPERS, carvingId, carvingName } from './keepers.js';
 import { OUTFIT_LIST } from './outfits.js';
 import { ARMOUR_ITEMS } from './armour.js';
 import { WEAPON_ITEMS } from './weapons.js';
+import { KATANA_ITEMS } from './katanas.js';
 
 export const ITEMS = {
   ...ARMOUR_ITEMS, // arm and leg pieces for every family, and the guild's rank sets
   ...WEAPON_ITEMS, // expanded melee, ranged, magic, and story/quest-unlocked weapons
+  ...KATANA_ITEMS, // the three lightning katanas (katanas.js)
   ...Object.fromEntries(KEEPERS.map(k => [carvingId(k), { name: carvingName(k), place: carvingId(k), hint: 'RMB: place your keeper carving' }])),
   ...Object.fromEntries(OUTFIT_LIST.map((outfit) => [outfit.id, {
     name: outfit.name, outfit: outfit.id, stat: outfit.stat, outfitValue: outfit.value,

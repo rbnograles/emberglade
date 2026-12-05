@@ -25,6 +25,7 @@ import { normalizeCharacter } from './looks.js';
 import { outfitOf, unlockedOutfits, outfitBonus, outfitEffects, OUTFIT_TIER_RULES } from './outfits.js';
 import { RANK_SET, TIER_SET, unlockedRankArmor, rollTierArmorDrop } from './armour.js';
 import { isQuestWeaponUnlocked, rollCreatureWeaponDrop, rollNpcWeaponDrop } from './weapons.js';
+import { katanaStrike } from './katanas.js';
 import { SETS, setProgress, setBonus } from './sets.js';
 import { Wildlife, WILDLIFE } from './wildlife.js';
 import { Villagers, ROLES } from './villagers.js';
@@ -6419,6 +6420,7 @@ export class Game {
     const others = cleave ? this.enemies.filter((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 2.8) : [];
     this.woundEnemy(e, power, edge, (e.x - p.x) / d, (e.z - p.z) / d, stun, 7, { melee: true });
     this.actives?.hakiBlow?.(e, power);
+    if (def?.lightning) katanaStrike(this, e, power, def); // a katana's bolts jump on from the one struck
     if (this.held && def?.weapon) {
       this.emit('weaponfx', {
         weaponId: this.held.id,

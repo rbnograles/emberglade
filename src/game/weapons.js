@@ -258,7 +258,7 @@ export const CREATURE_WEAPON_DROPS = Object.freeze({
   // Blossom Grove
   peryton: [['recurve_bow', 0.38], ['silver_rapier', 0.3]],
   bloomwyrm: [['venom_fang_dagger', 0.4], ['verdant_staff', 0.35], ['arcane_staff', 0.3]],
-  kitsune: [['arcanist_scepter', 0.6], ['nebula_staff', 0.35], ['silver_rapier', 0.45]],
+  kitsune: [['arcanist_scepter', 0.6], ['nebula_staff', 0.35], ['silver_rapier', 0.45], ['sparkreed_katana', 0.4]],
   // Pine Forest
   werewolf: [['bone_bow', 0.38], ['beastbane_cleaver', 0.32]],
   direbear: [['iron_battleaxe', 0.42], ['iron_warhammer', 0.35]],
@@ -268,7 +268,7 @@ export const CREATURE_WEAPON_DROPS = Object.freeze({
   sandworm: [['copper_sword', 0.35], ['earthshaker_staff', 0.3], ['sunforged_claymore', 0.32]],
   sphinx: [['banshee_lute_staff', 0.65], ['nebula_staff', 0.4], ['sunforged_claymore', 0.45]],
   // Canyon Lands
-  thunderbird: [['thunder_javelin_bow', 0.48], ['storm_staff', 0.38]],
+  thunderbird: [['thunder_javelin_bow', 0.48], ['storm_staff', 0.38], ['stormline_katana', 0.3]],
   chimera: [['venom_fang_dagger', 0.4], ['ember_staff', 0.35]],
   minotaur: [['volcanic_greataxe', 0.65], ['earthshaker_staff', 0.4], ['iron_battleaxe', 0.45]],
   // Mountains
@@ -296,7 +296,7 @@ export const CREATURE_WEAPON_DROPS = Object.freeze({
   ifrit: [['volcanic_greataxe', 0.55], ['ember_staff', 0.4]],
   dragon: [['cinder_grimoire', 0.8], ['dawnbreaker_blade', 0.55], ['meteor_rod', 0.45]],
   // Apex Abomination & Absolute
-  behemoth: [['titan_crusher', 0.85], ['cosmos_staff', 0.55], ['titan_eclipse_edge', 0.6]],
+  behemoth: [['titan_crusher', 0.85], ['cosmos_staff', 0.55], ['titan_eclipse_edge', 0.6], ['nightbolt_katana', 0.35]],
   titan: [['titan_eclipse_edge', 1.0], ['blackhole_staff', 0.7], ['dawnbreaker_blade', 0.7], ['astral_weaver_staff', 0.7]],
   unmade: [['titan_eclipse_edge', 1.0], ['blackhole_staff', 1.0], ['dawnbreaker_blade', 1.0], ['astral_weaver_staff', 1.0]], // the true Titan, beaten once
 });

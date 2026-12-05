@@ -721,6 +721,22 @@ export function buildItemModels(world) {
   m.set('world_feller', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 12, 1, 0x4a2a1a).box(2, 9, 1, 5, 13, 1, 0xff7a2a).box(5, 8, 1, 6, 14, 1, 0xffd24a).box(-2, 10, 1, 0, 12, 1, 0xf2c94c).box(0, 10, 0, 2, 12, 2, 0x3a3f46).build(0.1));
   m.set('harvest_scythe', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 13, 1, 0x5c3a20).box(1, 13, 1, 6, 14, 1, 0xdfe6ee).box(5, 11, 1, 7, 13, 1, 0x7fe9f5).set(7, 10, 1, 0xffffff).box(0, 12, 0, 2, 13, 2, 0xf2c94c).build(0.1));
   m.set('dawnbreaker_blade', bladeVox(0x4a2a1a, 0xf2c94c, 0xff8a3a, 0xffffff, true));
+  // The katanas: a bound grip, a round guard, and a thin blade (back and pale edge) that curves back
+  // toward the tip. The edge carries the blade's lightning colour every few voxels.
+  const katanaVox = (wrap, cord, guard, back, edge, spark) => {
+    const v = new Vox().set(0, 0, 0, guard);
+    for (let y = 1; y <= 5; y++) v.set(0, y, 0, y % 2 ? wrap : cord);
+    v.box(-1, 6, -1, 1, 6, 1, guard).set(0, 7, 0, 0xc9a24a);
+    for (let y = 8; y <= 24; y++) {
+      const bend = -Math.round(((y - 8) / 16) ** 2 * 1.4);
+      v.set(bend, y, 0, back);
+      if (y < 24) v.set(bend + 1, y, 0, y % 4 === 1 ? spark : edge);
+    }
+    return v.build(0.1);
+  };
+  m.set('sparkreed_katana', katanaVox(0x26344a, 0xd8d0bc, 0x3a3a40, 0xa8b2bc, 0xe8eef3, 0x8fd8ff));
+  m.set('stormline_katana', katanaVox(0x1c2c5a, 0x6ecbff, 0x2a2e3a, 0x8a96a6, 0xdcecff, 0x6ecbff));
+  m.set('nightbolt_katana', katanaVox(0x160a12, 0xe0182d, 0x0e0a10, 0x2a2430, 0xb8b0c8, 0x9b8cff));
   m.set('astral_weaver_staff', ornateStaffVox(0x2a1e3d, 0x7fe9f5, 0x9a7cf0, 0xffffff, 'crown'));
   m.set('starfall_bow', new Vox().box(0, 2, 0, 0, 12, 0, 0xdfe6ee).box(1, 1, 0, 2, 2, 0, 0x9a7cf0).box(2, 3, 0, 3, 5, 0, 0x7fe9f5).box(3, 6, 0, 3, 8, 0, 0xf2c94c).box(2, 9, 0, 3, 11, 0, 0x7fe9f5).box(1, 12, 0, 2, 13, 0, 0x9a7cf0).set(3, 7, 1, 0xffffff).set(1, 0, 0, 0xf2c94c).set(1, 14, 0, 0xf2c94c).build(0.1));
   m.set('titan_crusher', new Vox().set(1, 0, 1, 0xf2c94c).box(1, 1, 1, 1, 11, 1, 0x3a3f46).box(-2, 11, 0, 4, 15, 2, 0x9a7cf0).box(-3, 12, 0, -2, 14, 2, 0xf2c94c).box(4, 12, 0, 5, 14, 2, 0xf2c94c).box(0, 12, -1, 2, 14, 3, 0x7fe9f5).set(1, 16, 1, 0xffffff).build(0.1));

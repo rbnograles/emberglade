@@ -6,6 +6,7 @@ import { KEEPERS, carvingId } from './keepers.js';
 import { OUTFIT_LIST } from './outfits.js';
 import { RANK_ARMOR_RECIPES, EX_SUIT_RECIPES } from './armour.js';
 import { WEAPON_RECIPES } from './weapons.js';
+import { KATANA_RECIPES } from './katanas.js';
 
 export const GRID = 3;
 /**
@@ -45,6 +46,7 @@ export const RECIPES = [
   ...RANK_ARMOR_RECIPES,
   ...EX_SUIT_RECIPES,
   ...WEAPON_RECIPES,
+  ...KATANA_RECIPES,
   ...ROOF_COURSES.map(({ id, shape, tier, material }) => ({
     out: id, n: 4, station: 'workbench',
     shapeless: (({ floor, extra = [] }) => [...Array(tier + 1).fill(floor), 'fiber', ...extra, ...ROOF_EXTRA[shape]])(ROOF_MATERIALS.find((m) => m.key === material)),

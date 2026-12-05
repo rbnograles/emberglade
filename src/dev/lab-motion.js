@@ -1,5 +1,7 @@
+import { SWORD_DEFAULTS } from '../render/sword-poses.js';
+
 /** Experimental presentation only; no game state or save dependencies. */
-export const MOTION_DEFAULTS = Object.freeze({ response: 10, sway: 1, bob: 1, breath: 1, x: -0.18, y: 0.05, z: 0, tilt: 0, timeScale: 1, attackTime: 0.72, bodyWeight: 1, guard: 0 });
+export const MOTION_DEFAULTS = Object.freeze({ response: 10, sway: 1, bob: 1, breath: 1, x: -0.18, y: 0.05, z: 0, timeScale: 1, ...SWORD_DEFAULTS });
 
 /**
  * How: Analytically integrates a critically damped spring toward a fixed target.
