@@ -591,9 +591,9 @@ const layerButtons = [...document.querySelectorAll('#touch-controls .layer')];
 const compass = new Compass(game);
 const sheet = new Sheet(game);
 // The chronicle's creature pictures are photographed from the same sculptures the world uses.
-// On the dev server every page is open from the start.
+// Pages unlock one-by-one as you discover them; only `?arena` opens every page from the start.
 const picture = renderItemIcons(models); // photographs any sculpture in the world's own set
-const chronicle = new Chronicle(game, { all: import.meta.env.DEV, portrait: picture });
+const chronicle = new Chronicle(game, { all: arenaMode, portrait: picture });
 // the chronicle and bag buttons wear voxel pictures of a book and a pack, in place of their line drawings
 for (const [button, model] of [['btn-chronicle', 'icon_chronicle'], ['touch-chronicle', 'icon_chronicle'], ['btn-pack', 'icon_bag']]) {
   const img = Object.assign(new Image(), { src: picture(model), alt: '', draggable: false });
@@ -1150,16 +1150,32 @@ let swingEventFired = false;
 const menu = $('menu');
 const creator = new Creator(); // the one character creator, shared by the new-game screen and the pause menu
 
-function setPaused(v) {
+/**
+ * Toggles gameplay pause state and optionally displays the Pause Menu overlay (`#menu`).
+ *
+ * How: Sets `paused = v`, shows `#menu` only when `v && showMenu`, and runs pause-menu setup
+ * (creator mount + save flush) only when the pause menu itself opens.
+ * Why: Cinematic overlays like the Opening Scene need simulation paused without flashing the
+ * Pause Menu (`Resume / Worlds`) behind the live 3D world.
+ * Benefits:
+ * - Keeps the Opening Scene framed strictly over the live 3D Emberglade world.
+ * - Preserves normal `Esc` pause-menu behavior and autosave flushing everywhere else.
+ *
+ * @param {boolean} v - Whether gameplay simulation should pause.
+ * @param {{ showMenu?: boolean }} [opts] - Controls whether `#menu` opens when pausing.
+ * @returns {void}
+ */
+function setPaused(v, { showMenu = true } = {}) {
   paused = v;
-  menu.classList.toggle('hidden', !v);
-  if (v) {
+  const openMenu = !!(v && showMenu);
+  menu.classList.toggle('hidden', !openMenu);
+  if (openMenu) {
     $('btn-play').textContent = 'Resume';
     $('menu-sub').textContent = `Paused on day ${game.day}. Your world is saved.`;
     creator.mount($('creator-host'), { character: game.character, wardrobe: game.wardrobe, applyOutfit: (id) => game.applyOutfit(id), onChange: applyLook });
     keep();
     flushCloudSync();
-  } else {
+  } else if (!v) {
     creator.close(); // a design tried on but not applied is taken off again
     // the world map is made ready a few seconds into play, once the land round the player is built,
     // so it opens finished the first time
@@ -1272,7 +1288,7 @@ function beginGameplay() {
   hasPlayed = true;
   front.hide();
   if (shouldPlayOpening(game, { arenaMode })) {
-    setPaused(true);
+    setPaused(true, { showMenu: false });
     openingCutscene.play(game);
   } else {
     setPaused(false);
@@ -4102,7 +4118,7 @@ if (import.meta.env.DEV) {
   window.__emberglade.feel = feel; // hit-stop and shake, for checking them from the console
   window.__emberglade.skillFx = skillFx; // the skills' effects, to hold one beat still for a screenshot
   window.__emberglade.playOpening = () => {
-    setPaused(true);
+    setPaused(true, { showMenu: false });
     openingCutscene.play(game);
   };
   window.__emberglade.setTouchMode = (on) => {

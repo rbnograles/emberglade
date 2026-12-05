@@ -46,6 +46,15 @@
       </div>
       <div id="waypoints"></div>
       <div id="compass"><b class="needle"></b></div>
+      <div id="guide-story" class="hidden" role="region" aria-label="Field guide">
+        <div class="guide-story-head">
+          <small id="guide-story-badge"></small>
+          <b id="guide-story-title"></b>
+          <button id="guide-story-toggle" type="button" aria-label="Hide guide" aria-expanded="true">&minus;</button>
+        </div>
+        <div id="guide-story-line"></div>
+        <div id="guide-story-action"></div>
+      </div>
       <div id="zone-strip" role="status" aria-live="polite" hidden></div>
       <div id="haki-radius" role="status" aria-live="polite" hidden>
         <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -102,15 +111,6 @@
       <div id="toasts"></div>
       <div id="herald" role="status" aria-live="assertive"></div>
       <div id="bottom">
-        <div id="guide-story" class="hidden" role="region" aria-label="Field guide">
-          <div class="guide-story-head">
-            <small id="guide-story-badge"></small>
-            <b id="guide-story-title"></b>
-            <button id="guide-story-toggle" type="button" aria-label="Hide guide" aria-expanded="true">&minus;</button>
-          </div>
-          <div id="guide-story-line"></div>
-          <div id="guide-story-action"></div>
-        </div>
         <button id="hungry" type="button" class="hidden"></button>
         <div id="held-name"></div>
         <div id="hint"></div>

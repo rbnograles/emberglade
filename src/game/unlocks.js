@@ -304,11 +304,217 @@ export const FEATURE_UNLOCKS = Object.freeze({
       if (game.arenaMode) return true;
       return !!game.story?.done
         || (game.progress?.level ?? 1) >= FEATURE_UNLOCK_LEVELS.world_story
-        || (game.worldStory?.completed?.size ?? 0) > 0
+        || (game.worldStory?.claimed?.size ?? 0) > 0
         || (game.worldStory?.liberated?.size ?? 0) > 0;
     },
   },
 });
+
+const CHRONICLE_TAB_ORDER = Object.freeze([
+  'paths', 'worldstory', 'seals', 'lore', 'world', 'creatures', 'skills', 'vehicles', 'items',
+]);
+
+const MOUNT_WILD_KINDS = Object.freeze([
+  'wild_horse', 'wild_camel', 'wild_unicorn', 'black_war_horse', 'white_war_horse', 'wild_pegasus',
+]);
+
+/**
+ * Checks whether the player has discovered any mount in the wild or held any vehicle/frame item.
+ *
+ * How: Inspects `game.journal.seen` for mount species and `game.journal.items` for vehicle or
+ * vehicle-frame identifiers.
+ * Why: Keeps the Chronicle's Vehicles chapter hidden until the player actually encounters a mount,
+ * crafts/loots a vehicle part, or reaches mid-early exploration (Level 8).
+ * Benefits:
+ * - Prevents spoiling late-game airships, submarines, and motorbikes at Level 3.
+ *
+ * @param {object|null|undefined} game - Active `Game` instance.
+ * @returns {boolean} True when any mount or vehicle item has been discovered.
+ */
+function hasDiscoveredVehicleOrMount(game) {
+  const seen = game?.journal?.seen;
+  if (seen && MOUNT_WILD_KINDS.some((k) => seen.has(k))) return true;
+  const items = game?.journal?.items;
+  if (!items) return false;
+  for (const id of items) {
+    if (/(boat|raft|cart|carriage|bike|car|truck|plane|airship|sub|frame|saddle|fuel_can|repair_kit)/i.test(id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Progressive unlock predicates for individual Chronicle Lore field notes (`src/ui/lore-notes.js`).
+ *
+ * How: Maps each lore note title to a pure `unlocked(game)` predicate tied to early survival basics,
+ * level milestones, discovered systems, or story completion. Starter survival notes are open as soon
+ * as Your Chronicle unlocks at Level 3; deeper RPG/endgame lore unlocks one by one.
+ * Why: Showing all 32 Lore notes (including Rank EX, Flight, Disasters, and the Unmade Titan) at
+ * Level 3 spoils the entire campaign and overwhelms new players with endgame terminology.
+ * Benefits:
+ * - Makes the Lore chapter grow organically alongside the player's actual journey.
+ * - Zero DOM dependencies so every unlock rule is directly testable in Vitest.
+ *
+ * @type {Readonly<Record<string, (game: object) => boolean>>}
+ */
+export const CHRONICLE_LORE_RULES = Object.freeze({
+  // Starter survival field notes (open immediately when Journal unlocks at Lv 3)
+  'Day and night': () => true,
+  'Fire and floors': () => true,
+  'Villages': () => true,
+  'Farming': () => true,
+  'Digging down': () => true,
+  'Combat mode': () => true,
+
+  // Skills & early combat (Lv 5+)
+  'Skills': (g) => isFeatureUnlocked(g, 'skills'),
+  'Aiming skills': (g) => isFeatureUnlocked(g, 'skills'),
+  'Area skills': (g) => isFeatureUnlocked(g, 'skills'),
+  'Better gear': (g) => (g?.progress?.level ?? 1) >= 5
+    || ['copper_ore', 'copper_bar', 'iron_ore', 'iron_bar', 'silver_ore', 'gold_ore'].some((id) => g?.journal?.items?.has?.(id)),
+  'Weaknesses': (g) => (g?.progress?.level ?? 1) >= 6 || (g?.journal?.seen?.size ?? 0) >= 3,
+  'Jobs': (g) => (g?.progress?.level ?? 1) >= 5 || (g?.quests?.active?.size ?? 0) > 0 || (g?.quests?.total ?? 0) > 0,
+  'Treasure': (g) => (g?.progress?.level ?? 1) >= 6 || !!(g?.journal?.items?.has?.('treasure_map')),
+
+  // Mid-early settlements, elders, guild, katana, vehicles (Lv 7–12)
+  'Elders': (g) => (g?.progress?.level ?? 1) >= 7 || (g?.quests?.total ?? 0) >= 1,
+  'The Adventurers\' Guild': (g) => isFeatureUnlocked(g, 'mercenaries') || (g?.guild?.done ?? 0) > 0,
+  'Castles': (g) => (g?.progress?.level ?? 1) >= 8 || isFeatureUnlocked(g, 'mercenaries'),
+  'Katana stances': (g) => (g?.progress?.level ?? 1) >= 10
+    || [...(g?.journal?.items ?? [])].some((id) => /katana/i.test(id)),
+  'Vehicles': (g) => (g?.progress?.level ?? 1) >= 8 || hasDiscoveredVehicleOrMount(g),
+  'Fuel': (g) => (g?.progress?.level ?? 1) >= 10 || !!(g?.journal?.items?.has?.('fuel_can')),
+  'Repairs': (g) => (g?.progress?.level ?? 1) >= 10 || !!(g?.journal?.items?.has?.('repair_kit')),
+  'Vehicle upgrades': (g) => (g?.progress?.level ?? 1) >= 12 || hasDiscoveredVehicleOrMount(g),
+  'Rank armour': (g) => (g?.progress?.level ?? 1) >= 12 || rankIndex(g?.guild?.rank ?? 'F') >= rankIndex('E'),
+
+  // World Chronicles, Breakouts, and Seals of the Twelve (after Hesper's Prologue / Lv 15+)
+  'Tiers': (g) => isFeatureUnlocked(g, 'world_story'),
+  'Wanderers': (g) => isFeatureUnlocked(g, 'world_story'),
+  'Territories': (g) => isFeatureUnlocked(g, 'world_story'),
+  'Disasters': (g) => isFeatureUnlocked(g, 'breakout'),
+  'Mythical creatures': (g) => !!g?.story?.done || (g?.twelve?.revealed?.size ?? 0) > 0 || (g?.twelve?.taken?.length ?? 0) > 0,
+  'Giant-slaying weapons': (g) => !!g?.story?.done || (g?.progress?.level ?? 1) >= 25,
+  'Great hunts': (g) => !!g?.story?.done || (g?.twelve?.taken?.length ?? 0) > 0,
+  'Conqueror\'s Will': (g) => (g?.progress?.level ?? 1) >= 30 || !!(g?.progress?.has?.('conquerors_will')),
+  'Flight': (g) => (g?.progress?.level ?? 1) >= 100 || rankIndex(g?.guild?.rank ?? 'F') >= rankIndex('S'),
+  'Rank EX': (g) => (g?.progress?.level ?? 1) >= 200 || rankIndex(g?.guild?.rank ?? 'F') >= rankIndex('SS'),
+});
+
+/**
+ * Evaluates whether a specific Lore field note should be visible in Your Chronicle.
+ *
+ * How: Immediately returns `true` when `all` or `game.arenaMode` is enabled; otherwise runs the
+ * matching predicate in `CHRONICLE_LORE_RULES` (defaulting to `true` for unknown custom notes).
+ * Why: Keeps Your Chronicle's Lore tab spoiler-free early while progressively surfacing deeper mechanics.
+ * Benefits:
+ * - Players learn survival fundamentals first, then skills, guild, vehicles, breakouts, and endgame arts.
+ *
+ * @param {string} title - Lore note heading from `LORE_NOTES`.
+ * @param {object|null|undefined} game - Active `Game` instance.
+ * @param {{ all?: boolean }} [opts] - Options (`all: true` unlocks every note for arena testing).
+ * @returns {boolean} True when the lore note is unlocked.
+ */
+export function isLoreNoteUnlocked(title, game, { all = false } = {}) {
+  if (all || game?.arenaMode) return true;
+  const pred = CHRONICLE_LORE_RULES[title];
+  return pred ? !!pred(game) : true;
+}
+
+/**
+ * Evaluates whether a specific chapter tab inside Your Chronicle is currently unlocked.
+ *
+ * How: Gates each Chronicle tab behind the exact milestone that introduces it:
+ * - `'lore'`, `'world'`, `'creatures'`, `'items'`: open as soon as Journal unlocks (Lv 3), showing only discovered entries.
+ * - `'skills'`: opens at Lv 5 (`isFeatureUnlocked(game, 'skills')`).
+ * - `'vehicles'`: opens once a mount/vehicle item is discovered or at Lv 8+.
+ * - `'paths'`: opens once at least one Progression Path has been unlocked (never displays all 13 locked paths upfront).
+ * - `'worldstory'`: opens only when World Chronicles unlocks (Hesper's Prologue done or Lv 15).
+ * - `'seals'`: opens only once Hesper's Prologue finishes or any Seal is revealed/taken.
+ * Why: Prevents the Journal from immediately revealing endgame Progression Paths, World Story chapters,
+ * the Twelve Seals, and Skills tabs before the player reaches those milestones.
+ * Benefits:
+ * - Every tab in Your Chronicle unlocks one by one as the player progresses.
+ * - Pure, side-effect-free predicate shared by `Chronicle` UI and unit tests.
+ *
+ * @param {string} tabId - Chronicle tab identifier.
+ * @param {object|null|undefined} game - Active `Game` instance.
+ * @param {{ all?: boolean }} [opts] - Options (`all: true` reveals every tab for arena mode).
+ * @returns {boolean} True when the tab should appear in Your Chronicle.
+ */
+export function isChronicleTabUnlocked(tabId, game, { all = false } = {}) {
+  if (all || game?.arenaMode) return true;
+  if (!game) return false;
+  switch (tabId) {
+    case 'lore':
+    case 'world':
+    case 'creatures':
+    case 'items':
+      return true;
+    case 'skills':
+      return isFeatureUnlocked(game, 'skills');
+    case 'vehicles':
+      return (game.progress?.level ?? 1) >= 8 || hasDiscoveredVehicleOrMount(game);
+    case 'paths':
+      return (game.questlines?.journalRows?.() ?? []).some((row) => !row.hidden);
+    case 'worldstory':
+      return isFeatureUnlocked(game, 'world_story');
+    case 'seals':
+      return !!game.story?.done
+        || (game.twelve?.revealed?.size ?? 0) > 0
+        || (game.twelve?.taken?.length ?? 0) > 0;
+    default:
+      return true;
+  }
+}
+
+/**
+ * Returns the ordered list of Chronicle tab IDs currently unlocked for `game`.
+ *
+ * How: Filters `CHRONICLE_TAB_ORDER` through `isChronicleTabUnlocked(tabId, game, { all })`.
+ * Why: Allows `Chronicle.render()` to build bookmarks, top navigation tabs, and safe fallback tab
+ * selection from one authoritative list.
+ * Benefits:
+ * - Guarantees a locked tab can never be active or rendered as an empty spoiler page.
+ *
+ * @param {object|null|undefined} game - Active `Game` instance.
+ * @param {{ all?: boolean }} [opts] - Options (`all: true` reveals every tab).
+ * @returns {string[]} Ordered list of unlocked tab identifiers.
+ */
+export function visibleChronicleTabs(game, { all = false } = {}) {
+  return CHRONICLE_TAB_ORDER.filter((tabId) => isChronicleTabUnlocked(tabId, game, { all }));
+}
+
+/**
+ * Evaluates whether a World Story regional arc should be shown in Your Chronicle once World Story unlocks.
+ *
+ * How: Reveals the starter Green Meadow arc (`arc_meadow`) first, plus any country arc whose biome
+ * the player has walked (`game.journal.places`) or where any chapter has been discovered, tracked,
+ * completed, or claimed.
+ * Why: Even after Hesper's Prologue finishes, showing all 12 continental regions and 76 chapters at
+ * once spoils distant endgame lands before the player sets foot in them.
+ * Benefits:
+ * - Regional World Story chapters unfold country by country as you explore Emberglade.
+ * - Any already-completed or tracked chapter is always visible and claimable.
+ *
+ * @param {object} arc - World Story arc descriptor (`{ id, biome, questIds }`).
+ * @param {object|null|undefined} game - Active `Game` instance.
+ * @param {{ all?: boolean }} [opts] - Options (`all: true` reveals all arcs).
+ * @returns {boolean} True when the arc should be listed in Chronicle → World Story.
+ */
+export function isWorldStoryArcVisible(arc, game, { all = false } = {}) {
+  if (!arc) return false;
+  if (all || game?.arenaMode) return true;
+  if (!isFeatureUnlocked(game, 'world_story')) return false;
+  if (arc.biome === 'meadow' || arc.id === 'arc_meadow') return true;
+  if (arc.biome && game?.journal?.places?.has?.(arc.biome)) return true;
+  const ws = game?.worldStory;
+  if (!ws) return false;
+  return (arc.questIds ?? []).some(
+    (id) => ws.completed?.has?.(id) || ws.claimed?.has?.(id) || ws.discovered?.has?.(id) || ws.trackedId === id,
+  );
+}
 
 /**
  * Evaluates whether a core UI/gameplay feature (`'journal'`, `'skills'`, `'mercenaries'`,
