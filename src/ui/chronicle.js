@@ -19,6 +19,7 @@ import { claimedInMercMenu } from '../game/world-story.js';
 import { ARENA_RANKS } from '../game/colosseum.js';
 import { COLOSSEUM_NAME } from '../world/colosseum.js';
 import { chapterReader, PATH_ART, CHAPTER_ART, STORY_ART, STORY_ART_FALLBACKS } from './chronicle-reader.js';
+import { visibleChronicleTabs, isLoreNoteUnlocked, isWorldStoryArcVisible } from '../game/unlocks.js';
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -74,7 +75,7 @@ export class Chronicle {
     this.game = game;
     this.all = all;
     this.portrait = portrait;
-    this.tab = 'paths';
+    this.tab = 'lore';
     this.lastTab = {};
     this.chapterSelection = {};
     this.wsFilter = 'all';
@@ -122,12 +123,32 @@ export class Chronicle {
   held(id) { return this.all || this.game.journal.items.has(id); }
   walked(biome) { return this.all || this.game.journal.places.has(biome); }
 
+  /**
+   * Renders the Chronicle modal with strictly progressive tab, bookmark, and entry visibility.
+   *
+   * How: Queries `visibleChronicleTabs(this.game, { all: this.all })` to hide locked chapters
+   * (`Paths`, `Chronicle`/World Story, `Seals`, `Skills`, `Vehicles`) until earned, falls back
+   * `this.tab` to the first unlocked chapter when needed, and renders only discovered entries inside
+   * each open chapter.
+   * Why: Prevents early-game players from seeing endgame Progression Paths, World Story spoilers,
+   * the Twelve Seals, and hundreds of undiscovered items all at once when Your Chronicle opens at Lv 3.
+   * Benefits:
+   * - Every tab and journal entry unlocks one by one as the player explores, crafts, and levels up.
+   * - Preserves full catalog view automatically in `?arena` mode (`this.all === true`).
+   *
+   * @returns {void}
+   */
   render() {
     if (!this.open) return;
     const j = this.game.journal, card = el('div', 'chronicle-card');
     const kinds = [...Object.keys(WILDLIFE), ...Object.keys(ENEMY_KINDS)], items = Object.keys(ITEMS), places = Object.keys(PLACES);
     const built = (kind) => this.held(kind) || this.held(vehicleFacts(kind).frame && Object.keys(ITEMS).find((id) => ITEMS[id].frame && ITEMS[id].vehicle === kind));
     const count = (list, known) => `${list.filter(known).length} / ${list.length}`;
+    const openTabs = visibleChronicleTabs(this.game, { all: this.all });
+    if (!openTabs.includes(this.tab)) {
+      const sameMark = bookmarkOf(this.tab).tabs.find((t) => openTabs.includes(t));
+      this.tab = sameMark ?? openTabs[0] ?? 'lore';
+    }
 
     const head = el('header');
     const brand = el('div', 'chronicle-brand');
@@ -138,25 +159,34 @@ export class Chronicle {
     back.append(el('kbd', '', 'J'));
     back.addEventListener('click', () => this.hide());
     head.append(back);
-    const pathSum = this.game.questlines?.summary ?? { done: 0, total: 30 };
+    const unlockedPathRows = (this.game.questlines?.journalRows?.() ?? []).filter((r) => this.all || !r.hidden);
+    const pathDone = unlockedPathRows.reduce((acc, r) => acc + (r.stage ?? 0), 0);
+    const pathTotal = unlockedPathRows.reduce((acc, r) => acc + (r.total ?? 0), 0);
     const mainStories = this.game.worldStory?.quests.filter(isMainStory) ?? [];
-    const wsDone = mainStories.filter(q => this.game.worldStory.completed.has(q.id)).length;
-    const wsTotal = mainStories.length;
+    const visibleArcIds = new Set(
+      (this.game.worldStory?.arcs ?? [])
+        .filter((arc) => isWorldStoryArcVisible(arc, this.game, { all: this.all }))
+        .map((arc) => arc.id),
+    );
+    const visibleMainStories = mainStories.filter((q) => visibleArcIds.has(q.arcId));
+    const wsDone = visibleMainStories.filter(q => this.game.worldStory.completed.has(q.id)).length;
+    const wsTotal = visibleMainStories.length;
+    const unlockedLoreCount = NOTES.filter(([title]) => isLoreNoteUnlocked(title, this.game, { all: this.all })).length;
     const mark = bookmarkOf(this.tab);
     this.lastTab[mark.id] = this.tab;
     const tabs = el('nav');
     tabs.setAttribute('aria-label', 'Chronicle chapters');
     for (const [id, label, tally] of [
-      ['paths', 'Paths', `${pathSum.done} / ${pathSum.total}`],
+      ['paths', 'Paths', `${pathDone} / ${pathTotal}`],
       ['worldstory', 'Chronicle', `${wsDone} / ${wsTotal}`],
       ['skills', 'Skills', count(ALL_SKILL_NODES, node => this.game.progress.has(node.id))],
       ['seals', 'Seals', `${this.game.twelve.taken.length} / 12`],
       ['world', 'World', count([...places, ...(this.game.colosseum?.site ? ['arena'] : [])], (b) => (b === 'arena' ? this.all || !!this.game.colosseum?.seen : this.walked(b)))],
-      ['lore', 'Lore', String(NOTES.length)],
+      ['lore', 'Lore', `${unlockedLoreCount} / ${NOTES.length}`],
       ['creatures', 'Creatures', count(kinds, (k) => this.met(k))],
       ['vehicles', 'Vehicles', count(BUILDABLE, built)],
       ['items', 'Things', count(items, (i) => this.held(i))],
-    ].filter(([id]) => mark.tabs.includes(id))) {
+    ].filter(([id]) => mark.tabs.includes(id) && openTabs.includes(id))) {
       const b = el('button', 'tab' + (this.tab === id ? ' on' : ''), label);
       b.setAttribute('aria-pressed', String(this.tab === id));
       b.append(el('small', '', tally));
@@ -187,6 +217,8 @@ export class Chronicle {
     const marks = el('nav', 'chronicle-marks');
     marks.setAttribute('aria-label', 'Chronicle sections');
     for (const m of BOOKMARKS) {
+      const mOpen = m.tabs.filter((t) => openTabs.includes(t));
+      if (!mOpen.length) continue;
       const b = el('button', 'chronicle-mark' + (m === mark ? ' on' : ''));
       b.type = 'button';
       b.innerHTML = m.icon;
@@ -196,7 +228,8 @@ export class Chronicle {
       b.append(el('span', '', m.short));
       b.addEventListener('click', () => {
         if (m === mark) return;
-        this.tab = this.lastTab[m.id] ?? m.tabs[0];
+        const remembered = this.lastTab[m.id];
+        this.tab = remembered && mOpen.includes(remembered) ? remembered : mOpen[0];
         this.render();
         this.root.querySelector('.chronicle-body').scrollTop = 0;
       });
@@ -211,8 +244,8 @@ export class Chronicle {
     foot.append(el('p', 'note', this.tab === 'skills'
       ? 'Browse every skill here. Learn skills and arrange your skill bar in Character → Skill tree (K).'
       : this.all
-      ? 'Developer build: every page is open from the start. In a released game a page is written when you find its subject.'
-      : 'A page is written the first time you come close to a creature, hold a thing, hold a vehicle or its frame, or walk a kind of country.'));
+      ? 'Arena mode: every page is open from the start. In regular worlds each tab and entry unlocks as you discover it.'
+      : 'Pages and chapters unlock one by one as you level up, gather items, meet creatures, and explore Emberglade.'));
     const scroll = this.root.querySelector('.chronicle-body')?.scrollTop ?? 0;
     this.root.replaceChildren(card);
     card.querySelector('.chronicle-body').scrollTop = scroll;
@@ -350,74 +383,43 @@ export class Chronicle {
       return p;
     };
     const section = (title, kinds) => {
-      body.append(el('h3', '', title));
+      const knownKinds = kinds.filter((k) => this.met(k));
+      if (!knownKinds.length) return false;
+      body.append(el('h3', '', `${title} (${knownKinds.length} / ${kinds.length})`));
       const grid = el('div', 'grid');
-      grid.append(...kinds.map(page));
+      grid.append(...knownKinds.map(page));
       body.append(grid);
+      return true;
     };
-    this.animals(body);
-    // then one section to each tier, Common to Absolute
-    for (const s of creatureSections(ENEMY_KINDS)) section(s.title, s.kinds);
+    const totalKinds = Object.keys(WILDLIFE).length + Object.keys(ENEMY_KINDS).length;
+    const metTotal = [...Object.keys(WILDLIFE), ...Object.keys(ENEMY_KINDS)].filter((k) => this.met(k)).length;
+    body.append(el('p', 'note', `Discovered ${metTotal} of ${totalKinds} creatures — encounter wildlife and foes in the wild to unlock their pages one by one.`));
+    let renderedAny = this.animals(body);
+    // then one section to each tier, Common to Absolute (only tiers with discovered foes appear)
+    for (const s of creatureSections(ENEMY_KINDS)) {
+      if (section(s.title, s.kinds)) renderedAny = true;
+    }
+    if (!renderedAny) {
+      body.append(el('p', 'note', 'No creatures recorded yet. Walk closer to wild animals or foes to sketch your first page.'));
+    }
   }
 
   // The animals: harmless, and worth knowing for what they give and which can be kept.
   animals(body) {
-    body.append(el('h3', '', 'Animals'));
+    const entries = Object.entries(WILDLIFE).filter(([kind]) => this.met(kind));
+    if (!entries.length) return false;
+    body.append(el('h3', '', `Animals (${entries.length} / ${Object.keys(WILDLIFE).length})`));
     const grid = el('div', 'grid');
-    for (const [kind, a] of Object.entries(WILDLIFE)) {
-      const known = this.met(kind), p = el('article', 'creature' + (known ? '' : ' blank'));
+    for (const [kind, a] of entries) {
+      const p = el('article', 'creature');
       const img = el('img');
       img.src = this.portrait(kind);
       img.alt = '';
       const text = el('div', 'text');
-      text.append(el('h4', '', known ? a.name : '???'));
-      if (!known) text.append(el('p', 'where', 'Not yet seen.'));
-      else {
-        text.append(el('p', 'where', a.biomes.map((b) => BIOMES[b].name).join(', ')));
-        const stats = el('div', 'stats');
-        for (const [label, value] of [['Health', a.hp], ['Pace', a.speed < 1 ? 'Slow' : a.speed < 1.5 ? 'Steady' : 'Fast'], ['Temper', a.shy >= 4 ? 'Skittish' : a.shy >= 2 ? 'Wary' : 'Bold'], ['Slain', this.game.journal.slain[kind] ?? 0]]) {
-          const s = el('span');
-          s.append(el('b', '', String(value)), el('small', '', label));
-          stats.append(s);
-        }
-        text.append(stats);
-        const line = (cls, label, value) => {
-          const row = el('p', cls);
-          row.append(el('b', '', label + ' '), value);
-          text.append(row);
-        };
-        if (a.feed) line('weak', 'Keeping:', `Follows ${ITEMS[a.feed].name.toLowerCase()} in your hand. Feed a pair in a closed pen and they breed` + (a.produce ? `, and it gives ${ITEMS[a.produce].name.toLowerCase()}` : ''));
-        else line('resist', 'Keeping:', 'Wild. It cannot be led or penned');
-        line('drops', 'Leaves:', [...new Set(a.drops.map(([item]) => ITEMS[item].name))].join(', '));
-        text.append(el('p', 'lore', ANIMALS[kind]));
-      }
-      p.append(img, text);
-      grid.append(p);
-    }
-    body.append(grid);
-  }
-
-  // ---- vehicles: every one that can be built, what it is good for and what it takes ----
-  vehicles(body, built) {
-    body.append(el('h3', '', 'Built from a frame and its parts'));
-    const grid = el('div', 'grid');
-    for (const kind of BUILDABLE) {
-      const f = vehicleFacts(kind), known = built(kind);
-      const p = el('article', 'creature vehicle' + (known ? '' : ' blank'));
-      const img = el('img');
-      img.src = iconURL(kind);
-      img.alt = '';
-      const text = el('div', 'text');
-      text.append(el('h4', '', known ? f.name : '???'));
-      if (!known) {
-        text.append(el('p', 'where', 'Not yet built. Hold its frame, or the finished thing, to open this page.'));
-        p.append(img, text);
-        grid.append(p);
-        continue;
-      }
-      text.append(el('p', 'where', f.goes + (f.climbs ? ' · climbs ledges' : '') + (f.inside ? ' · you ride inside' : '')));
+      text.append(el('h4', '', a.name));
+      text.append(el('p', 'where', a.biomes.map((b) => BIOMES[b].name).join(', ')));
       const stats = el('div', 'stats');
-      for (const [label, value] of [['Speed', f.speed], ['Condition', f.condition ?? '-'], ['Shields', f.shields + '%'], ['Tiles', f.size ?? '-'], ['Range', f.range ? f.range : 'No fuel']]) {
+      for (const [label, value] of [['Health', a.hp], ['Pace', a.speed < 1 ? 'Slow' : a.speed < 1.5 ? 'Steady' : 'Fast'], ['Temper', a.shy >= 4 ? 'Skittish' : a.shy >= 2 ? 'Wary' : 'Bold'], ['Slain', this.game.journal.slain[kind] ?? 0]]) {
         const s = el('span');
         s.append(el('b', '', String(value)), el('small', '', label));
         stats.append(s);
@@ -428,29 +430,69 @@ export class Chronicle {
         row.append(el('b', '', label + ' '), value);
         text.append(row);
       };
-      line('strong', 'Frame:', f.frame);
-      line('drops', 'Parts, in order:', f.parts.join(', '));
-      line('weak', 'Runs on:', f.range ? `fuel, about ${f.range} tiles to a full tank` : 'wind and oars: it needs no fuel');
-      if (f.shields) line('resist', 'Protection:', `takes ${f.shields} in every hundred of a blow for its rider`);
-      text.append(el('p', 'lore', ITEMS[kind].hint ?? ''));
+      if (a.feed) line('weak', 'Keeping:', `Follows ${ITEMS[a.feed].name.toLowerCase()} in your hand. Feed a pair in a closed pen and they breed` + (a.produce ? `, and it gives ${ITEMS[a.produce].name.toLowerCase()}` : ''));
+      else line('resist', 'Keeping:', 'Wild. It cannot be led or penned');
+      line('drops', 'Leaves:', [...new Set(a.drops.map(([item]) => ITEMS[item].name))].join(', '));
+      text.append(el('p', 'lore', ANIMALS[kind]));
       p.append(img, text);
       grid.append(p);
     }
     body.append(grid);
+    return true;
+  }
+
+  // ---- vehicles: discovered vehicles and tamed/sighted mounts ----
+  vehicles(body, built) {
+    const knownVehicles = BUILDABLE.filter((kind) => built(kind));
+    const mounts = mountFacts();
+    const knownMounts = mounts.filter((m) => this.met(m.wild));
+    body.append(el('p', 'note', `Discovered ${knownVehicles.length} / ${BUILDABLE.length} vehicles and ${knownMounts.length} / ${mounts.length} mounts — hold a frame or spot a wild mount to unlock each page.`));
+    if (knownVehicles.length) {
+      body.append(el('h3', '', `Built from a frame and its parts (${knownVehicles.length} / ${BUILDABLE.length})`));
+      const grid = el('div', 'grid');
+      for (const kind of knownVehicles) {
+        const f = vehicleFacts(kind);
+        const p = el('article', 'creature vehicle');
+        const img = el('img');
+        img.src = iconURL(kind);
+        img.alt = '';
+        const text = el('div', 'text');
+        text.append(el('h4', '', f.name));
+        text.append(el('p', 'where', f.goes + (f.climbs ? ' · climbs ledges' : '') + (f.inside ? ' · you ride inside' : '')));
+        const stats = el('div', 'stats');
+        for (const [label, value] of [['Speed', f.speed], ['Condition', f.condition ?? '-'], ['Shields', f.shields + '%'], ['Tiles', f.size ?? '-'], ['Range', f.range ? f.range : 'No fuel']]) {
+          const s = el('span');
+          s.append(el('b', '', String(value)), el('small', '', label));
+          stats.append(s);
+        }
+        text.append(stats);
+        const line = (cls, label, value) => {
+          const row = el('p', cls);
+          row.append(el('b', '', label + ' '), value);
+          text.append(row);
+        };
+        line('strong', 'Frame:', f.frame);
+        line('drops', 'Parts, in order:', f.parts.join(', '));
+        line('weak', 'Runs on:', f.range ? `fuel, about ${f.range} tiles to a full tank` : 'wind and oars: it needs no fuel');
+        if (f.shields) line('resist', 'Protection:', `takes ${f.shields} in every hundred of a blow for its rider`);
+        text.append(el('p', 'lore', ITEMS[kind].hint ?? ''));
+        p.append(img, text);
+        grid.append(p);
+      }
+      body.append(grid);
+    }
 
     // mounts: not built but tamed
-    body.append(el('h3', '', 'Mounts: tamed, saddled and ridden'));
-    const stable = el('div', 'grid');
-    for (const m of mountFacts()) {
-      const known = this.met(m.wild);
-      const p = el('article', 'creature vehicle' + (known ? '' : ' blank'));
-      const img = el('img');
-      img.src = this.portrait(m.wild);
-      img.alt = '';
-      const text = el('div', 'text');
-      text.append(el('h4', '', known ? m.name : '???'));
-      if (!known) text.append(el('p', 'where', 'Not yet seen in the wild.'));
-      else {
+    if (knownMounts.length) {
+      body.append(el('h3', '', `Mounts: tamed, saddled and ridden (${knownMounts.length} / ${mounts.length})`));
+      const stable = el('div', 'grid');
+      for (const m of knownMounts) {
+        const p = el('article', 'creature vehicle');
+        const img = el('img');
+        img.src = this.portrait(m.wild);
+        img.alt = '';
+        const text = el('div', 'text');
+        text.append(el('h4', '', m.name));
         text.append(el('p', 'where', m.goes + (m.climbs ? ' · climbs ledges' : '')));
         const stats = el('div', 'stats');
         for (const [label, value] of [['Speed', m.speed], ['Health', m.condition], ['Shields', m.shields + '%'], ['Fuel', 'None']]) {
@@ -462,14 +504,30 @@ export class Chronicle {
         const how = el('p', 'weak');
         how.append(el('b', '', 'How: '), m.how);
         text.append(how);
+        p.append(img, text);
+        stable.append(p);
       }
-      p.append(img, text);
-      stable.append(p);
+      body.append(stable);
     }
-    body.append(stable);
+
+    if (!knownVehicles.length && !knownMounts.length) {
+      body.append(el('p', 'note', 'No vehicles or mounts discovered yet. Craft a vehicle frame or encounter wild horses, camels, or winged mounts as you explore.'));
+    }
   }
 
-  // ---- things ----
+  /**
+   * Renders the Things (Items & Underground Ores) chapter, revealing items one by one as held.
+   *
+   * How: Filters every item group and underground ore table to only items where `this.held(id)` is true,
+   * omitting empty groups and displaying an overall discovery counter.
+   * Why: Showing hundreds of `???` locked item placeholders spoils recipes, endgame weapons, and gear
+   * tiers before the player discovers them.
+   * Benefits:
+   * - Clean, scannable inventory encyclopedia that grows naturally with every item collected or crafted.
+   *
+   * @param {HTMLElement} body - Chronicle content container.
+   * @returns {void}
+   */
   items(body) {
     const facts = (def) => {
       const out = [];
@@ -487,77 +545,88 @@ export class Chronicle {
       else if (def.vehicle) out.push('Something to ride');
       return out;
     };
+    const allItemIds = Object.keys(ITEMS);
+    const heldTotal = allItemIds.filter((id) => this.held(id)).length;
+    body.append(el('p', 'note', `Discovered ${heldTotal} of ${allItemIds.length} things — gather, craft, or loot items to unlock their entries one by one.`));
+    let shownAnyGroup = false;
     for (const group of GROUPS) {
-      const ids = Object.keys(ITEMS).filter((id) => groupOf(ITEMS[id], id) === group).sort((a, b) => ITEMS[a].name.localeCompare(ITEMS[b].name));
-      if (!ids.length) continue;
-      body.append(el('h3', '', group));
+      const groupIds = allItemIds.filter((id) => groupOf(ITEMS[id], id) === group);
+      const knownIds = groupIds.filter((id) => this.held(id)).sort((a, b) => ITEMS[a].name.localeCompare(ITEMS[b].name));
+      if (!knownIds.length) continue;
+      shownAnyGroup = true;
+      body.append(el('h3', '', `${group} (${knownIds.length} / ${groupIds.length})`));
       const grid = el('div', 'grid things');
-      for (const id of ids) {
-        const def = ITEMS[id], known = this.held(id);
-        const p = el('article', 'thing' + (known ? '' : ' blank'));
+      for (const id of knownIds) {
+        const def = ITEMS[id];
+        const p = el('article', 'thing');
         const img = el('img');
         img.src = iconURL(id);
         img.alt = '';
         img.loading = 'lazy';
         const text = el('div', 'text');
-        text.append(el('h4', '', known ? def.name : '???'));
-        if (known) {
-          for (const f of facts(def)) text.append(el('p', 'fact', f));
-          if (def.hint) text.append(el('p', 'lore', def.hint));
-          const made = madeFrom(id);
-          if (made) text.append(el('p', 'made', `Made ${made.at ? 'at a ' + made.at : 'by hand'}${made.makes > 1 ? ' (' + made.makes + ' at a time)' : ''}: ${made.needs.join(', ')}`));
-          const from = (this.droppedBy[id] ?? []).filter((k) => this.met(k)).map((k) => LORE[k].name);
-          if (from.length) text.append(el('p', 'drops', 'Left by: ' + from.join(', ')));
-        } else text.append(el('p', 'where', 'Not yet held.'));
+        text.append(el('h4', '', def.name));
+        for (const f of facts(def)) text.append(el('p', 'fact', f));
+        if (def.hint) text.append(el('p', 'lore', def.hint));
+        const made = madeFrom(id);
+        if (made) text.append(el('p', 'made', `Made ${made.at ? 'at a ' + made.at : 'by hand'}${made.makes > 1 ? ' (' + made.makes + ' at a time)' : ''}: ${made.needs.join(', ')}`));
+        const from = (this.droppedBy[id] ?? []).filter((k) => this.met(k)).map((k) => LORE[k].name);
+        if (from.length) text.append(el('p', 'drops', 'Left by: ' + from.join(', ')));
         p.append(img, text);
         grid.append(p);
       }
       body.append(grid);
     }
-
-    // what lies in the rock, by depth: a page stays blank until something from that layer is held
-    body.append(el('h3', '', 'Underground'));
-    const deep = el('div', 'grid things');
-    for (const ore of underground()) {
-      const known = this.held(ore.item), p = el('article', 'thing' + (known ? '' : ' blank'));
-      const img = el('img');
-      img.src = iconURL(ore.item);
-      img.alt = '';
-      img.loading = 'lazy';
-      const t = el('div', 'text');
-      t.append(el('h4', '', known ? ore.name : '???'));
-      t.append(el('p', 'fact', `From ${ore.depth} tiles down` + (ore.region === 'frost' ? ', under the frozen country only' : ore.region === 'heat' ? ', under the volcanic country only' : '')));
-      if (known) t.append(el('p', 'fact', `${ore.hits} blows by hand; a good pickaxe is far quicker`));
-      p.append(img, t);
-      deep.append(p);
+    if (!shownAnyGroup) {
+      body.append(el('p', 'note', 'No items recorded yet. Pick up wood, stones, berries, or craft tools to begin filling this chapter.'));
     }
-    body.append(deep);
+
+    // what lies in the rock, by depth: reveal each ore only once discovered
+    const ores = underground();
+    const knownOres = ores.filter((ore) => this.held(ore.item));
+    if (knownOres.length) {
+      body.append(el('h3', '', `Underground (${knownOres.length} / ${ores.length})`));
+      const deep = el('div', 'grid things');
+      for (const ore of knownOres) {
+        const p = el('article', 'thing');
+        const img = el('img');
+        img.src = iconURL(ore.item);
+        img.alt = '';
+        img.loading = 'lazy';
+        const t = el('div', 'text');
+        t.append(el('h4', '', ore.name));
+        t.append(el('p', 'fact', `From ${ore.depth} tiles down` + (ore.region === 'frost' ? ', under the frozen country only' : ore.region === 'heat' ? ', under the volcanic country only' : '')));
+        t.append(el('p', 'fact', `${ore.hits} blows by hand; a good pickaxe is far quicker`));
+        p.append(img, t);
+        deep.append(p);
+      }
+      body.append(deep);
+    }
   }
 
   // the Sunken Colosseum: written once the player has stood in the pit
   arena(body) {
     const c = this.game.colosseum, site = c?.site;
     if (!c || !site) return;
+    const known = this.all || c.seen;
+    if (!known) return;
     body.append(el('h3', '', 'Arena'));
     const grid = el('div', 'grid');
-    const known = this.all || c.seen, p = el('article', 'place' + (known ? '' : ' blank'));
+    const p = el('article', 'place');
     p.dataset.entryId = 'arena:colosseum';
     p.dataset.art = '/chronicle/chapters/sunken-colosseum.jpg';
     const t = el('div', 'text');
-    t.append(el('h4', '', known ? COLOSSEUM_NAME : '???'));
+    t.append(el('h4', '', COLOSSEUM_NAME));
     const from = this.game.player;
-    if (known) {
-      t.append(el('p', 'lore', 'A great round pit sunk sixty tiles into the starter lands: ten planted terraces, a two-tier colonnade over a dark gallery, and a pool and a gong on the floor. Strike the gong and the Mercenary and Adventurers’ Guild send fighters down to meet you.'));
-      if (from && Math.hypot(site.x - from.x, site.z - from.z) > 90) {
-        const dx = site.x - from.x, dz = site.z - from.z, d = Math.round(Math.hypot(dx, dz));
-        const dir = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8];
-        t.append(el('p', 'fact', `About ${d} tiles ${dir} of you; a stone cutting climbs out of it to the south.`));
-      }
-      t.append(el('p', 'fact', 'Win bouts to climb the ranks: ' + ARENA_RANKS.map((r) => r.name).join(' → ') + '. Higher ranks bring more challengers and richer purses.'));
-      t.append(el('p', 'weak', 'Falling in a bout is a yield, not a death: you keep your pack and only the streak is lost. Walking out of the pit forfeits the bout.'));
-      const R = ARENA_RANKS[c.rank];
-      t.append(el('p', 'made', `Your record: ${R.name} rank` + (Number.isFinite(R.wins) ? ` (${c.wins} / ${R.wins} wins to ${ARENA_RANKS[c.rank + 1].name})` : '') + ` · ${c.totalWins} won, ${c.losses} lost · best streak ${c.best}`));
-    } else t.append(el('p', 'where', 'Not yet found. Somewhere on the starter lands the ground falls away into a great pit.'));
+    t.append(el('p', 'lore', 'A great round pit sunk sixty tiles into the starter lands: ten planted terraces, a two-tier colonnade over a dark gallery, and a pool and a gong on the floor. Strike the gong and the Mercenary and Adventurers’ Guild send fighters down to meet you.'));
+    if (from && Math.hypot(site.x - from.x, site.z - from.z) > 90) {
+      const dx = site.x - from.x, dz = site.z - from.z, d = Math.round(Math.hypot(dx, dz));
+      const dir = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8];
+      t.append(el('p', 'fact', `About ${d} tiles ${dir} of you; a stone cutting climbs out of it to the south.`));
+    }
+    t.append(el('p', 'fact', 'Win bouts to climb the ranks: ' + ARENA_RANKS.map((r) => r.name).join(' → ') + '. Higher ranks bring more challengers and richer purses.'));
+    t.append(el('p', 'weak', 'Falling in a bout is a yield, not a death: you keep your pack and only the streak is lost. Walking out of the pit forfeits the bout.'));
+    const R = ARENA_RANKS[c.rank];
+    t.append(el('p', 'made', `Your record: ${R.name} rank` + (Number.isFinite(R.wins) ? ` (${c.wins} / ${R.wins} wins to ${ARENA_RANKS[c.rank + 1].name})` : '') + ` · ${c.totalWins} won, ${c.losses} lost · best streak ${c.best}`));
     p.append(t);
     grid.append(p);
     body.append(grid);
@@ -579,10 +648,13 @@ export class Chronicle {
   paths(body) {
     const ql = this.game.questlines;
     if (!ql) return;
-    const sum = ql.summary;
+    const allRows = ql.journalRows();
+    const visibleRows = allRows.filter((row) => this.all || !row.hidden);
+    const done = visibleRows.reduce((acc, r) => acc + (r.stage ?? 0), 0);
+    const total = visibleRows.reduce((acc, r) => acc + (r.total ?? 0), 0);
     const readyCount = ql.readyCount;
-    body.append(el('h3', '', `Progression Paths: ${sum.done} of ${sum.total} milestones complete` + (readyCount ? ` · ${readyCount} ready to claim!` : '')));
-    body.append(el('p', 'note', 'Choose a path to read its story and milestones. Track your next step on the HUD, and claim rewards as your journey unfolds.'));
+    body.append(el('h3', '', `Progression Paths: ${done} of ${total} milestones complete` + (readyCount ? ` · ${readyCount} ready to claim!` : '')));
+    body.append(el('p', 'note', 'Paths unlock one by one as you reach their level and meet their teachers across Emberglade.'));
     if (readyCount > 1) {
       const allBtn = el('button', 'chip on', `Claim all ready (${readyCount})`);
       allBtn.addEventListener('click', () => {
@@ -592,7 +664,7 @@ export class Chronicle {
       body.append(allBtn);
     }
     const grid = el('div', 'grid');
-    for (const row of ql.journalRows()) {
+    for (const row of visibleRows) {
       const card = el('article', 'place');
       const swatch = el('i', 'swatch');
       swatch.style.background = row.colour;
@@ -665,17 +737,23 @@ export class Chronicle {
   worldStoryTab(body) {
     const ws = this.game.worldStory;
     if (!ws) return;
-    const quests = ws.quests.filter(isMainStory);
-    const storyIds = new Set(quests.map(q => q.id));
-    const arcs = ws.arcs.filter(arc => arc.questIds.some(id => storyIds.has(id)));
+    const allMainQuests = ws.quests.filter(isMainStory);
+    const storyIds = new Set(allMainQuests.map(q => q.id));
+    const allArcs = ws.arcs.filter(arc => arc.questIds.some(id => storyIds.has(id)));
+    const arcs = allArcs.filter(arc => isWorldStoryArcVisible(arc, this.game, { all: this.all }));
+    const visibleArcIds = new Set(arcs.map(arc => arc.id));
+    const quests = allMainQuests.filter(q => visibleArcIds.has(q.arcId));
     const readyQuests = quests.filter(q => ws.completed.has(q.id) && !ws.claimed.has(q.id));
     const ready = readyQuests.length;
     const completed = quests.filter(q => ws.completed.has(q.id)).length;
     if (!['all', 'open', 'ready', 'done'].includes(this.wsFilter)) this.wsFilter = 'all';
     if (this.wsArc !== 'all' && !arcs.some(arc => arc.id === this.wsArc)) this.wsArc = 'all';
 
-    body.append(el('h3', '', `Hesper's Main Story: ${completed} / ${quests.length} chapters complete`));
-    body.append(el('p', 'note', 'Follow the main story across the twelve regions — from Hesper’s first signals to the Seals of the Twelve.'));
+    const hiddenArcCount = allArcs.length - arcs.length;
+    body.append(el('h3', '', `Hesper's Main Story: ${completed} / ${quests.length} uncovered chapters complete`));
+    body.append(el('p', 'note', hiddenArcCount > 0
+      ? `Chapters unfold region by region as you explore Emberglade (${hiddenArcCount} uncharted ${hiddenArcCount === 1 ? 'country remains' : 'countries remain'}).`
+      : 'Follow the main story across the twelve regions — from Hesper’s first signals to the Seals of the Twelve.'));
     if (ready) {
       const claimAllBtn = el('button', 'chip on', `★ Claim All Ready (${ready})`);
       claimAllBtn.addEventListener('click', () => {
@@ -822,10 +900,11 @@ export class Chronicle {
 
   // ---- the world ----
   lore(body) {
-    body.append(el('h3', '', 'Field notes & lore'));
-    body.append(el('p', 'note', 'A traveller’s collected knowledge of life, magic, creatures and the people of Emberglade.'));
+    const unlockedNotes = NOTES.filter(([title]) => isLoreNoteUnlocked(title, this.game, { all: this.all }));
+    body.append(el('h3', '', `Field notes & lore (${unlockedNotes.length} / ${NOTES.length})`));
+    body.append(el('p', 'note', 'Field notes unlock one by one as you level up, meet villagers, learn skills, and uncover Emberglade’s mysteries.'));
     const notes = el('div', 'grid notes');
-    for (const [title, text] of NOTES) {
+    for (const [title, text] of unlockedNotes) {
       const n = el('article', 'place');
       const id = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       n.dataset.entryId = `lore:${id}`;
@@ -839,34 +918,38 @@ export class Chronicle {
   }
 
   world(body) {
-    body.append(el('h3', '', 'Regions & resources'));
-    body.append(el('p', 'note', 'Explore the twelve regions and discover what lies beneath them.'));
+    const entries = Object.entries(PLACES);
+    const knownEntries = entries.filter(([biome]) => this.walked(biome));
+    body.append(el('h3', '', `Regions & resources (${knownEntries.length} / ${entries.length})`));
+    body.append(el('p', 'note', 'Travel across Emberglade to chart each new country and record what lies beneath it.'));
     const grid = el('div', 'grid');
-    for (const [biome, text] of Object.entries(PLACES)) {
-      const known = this.walked(biome), p = el('article', 'place' + (known ? '' : ' blank'));
+    for (const [biome, text] of knownEntries) {
+      const p = el('article', 'place');
       p.dataset.entryId = `region:${biome}`;
       p.dataset.art = STORY_ART[`arc_${biome}`];
       const swatch = el('i', 'swatch');
       swatch.style.background = '#' + BIOMES[biome].ground[0].toString(16).padStart(6, '0');
       const t = el('div', 'text');
       const reg = regionOf(biome);
-      t.append(el('h4', '', known ? `${BIOMES[biome].name} · ${regionBandText(biome)} (${reg.tier})` : `??? · ${regionBandText(biome)}`));
-      if (known) {
-        t.append(el('p', 'lore', text));
-        const facts = placeFacts(biome);
-        if (facts.found.length) t.append(el('p', 'fact', 'Found here: ' + facts.found.join(', ')));
-        if (facts.animals.length) t.append(el('p', 'weak', 'Animals: ' + facts.animals.map((k) => (this.met(k) ? WILDLIFE[k].name : '???')).join(', ')));
-        const rock = rockUnder(biome);
-        if (biome !== 'ocean') t.append(el('p', 'made', 'In the rock: ' + rock.ores.map((o) => o.name).join(', ') + (rock.rich ? ' (rich: nearly twice the ore)' : '')));
-        const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
-        t.append(el('p', 'drops', 'Great creatures: ' + rare.join(', ')));
-        const own = (DENIZENS_OF[biome] ?? []).map((k) => (this.met(k) ? LORE[k].name : '???'));
-        if (own.length) t.append(el('p', 'drops', 'Denizens: ' + own.join(', ')));
-      } else t.append(el('p', 'where', 'Not yet walked.'));
+      t.append(el('h4', '', `${BIOMES[biome].name} · ${regionBandText(biome)} (${reg.tier})`));
+      t.append(el('p', 'lore', text));
+      const facts = placeFacts(biome);
+      if (facts.found.length) t.append(el('p', 'fact', 'Found here: ' + facts.found.join(', ')));
+      if (facts.animals.length) t.append(el('p', 'weak', 'Animals: ' + facts.animals.map((k) => (this.met(k) ? WILDLIFE[k].name : '???')).join(', ')));
+      const rock = rockUnder(biome);
+      if (biome !== 'ocean') t.append(el('p', 'made', 'In the rock: ' + rock.ores.map((o) => o.name).join(', ') + (rock.rich ? ' (rich: nearly twice the ore)' : '')));
+      const rare = MYTHICS_OF[biome].map((k) => (this.met(k) ? LORE[k].name : '???'));
+      t.append(el('p', 'drops', 'Great creatures: ' + rare.join(', ')));
+      const own = (DENIZENS_OF[biome] ?? []).map((k) => (this.met(k) ? LORE[k].name : '???'));
+      if (own.length) t.append(el('p', 'drops', 'Denizens: ' + own.join(', ')));
       p.append(swatch, t);
       grid.append(p);
     }
-    body.append(grid);
+    if (!knownEntries.length) {
+      body.append(el('p', 'note', 'Walk outward from Hesper’s watchfire to chart your first region.'));
+    } else {
+      body.append(grid);
+    }
     this.arena(body);
   }
 }

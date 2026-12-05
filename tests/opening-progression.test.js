@@ -1,7 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/game/game.js';
 import { buildOpeningActs, resolveOpeningIdentity, shouldPlayOpening } from '../src/game/opening.js';
-import { FEATURE_UNLOCK_LEVELS, isFeatureUnlocked, newlyUnlockedFeatures } from '../src/game/unlocks.js';
+import {
+  FEATURE_UNLOCK_LEVELS,
+  isFeatureUnlocked,
+  newlyUnlockedFeatures,
+  visibleChronicleTabs,
+  isChronicleTabUnlocked,
+  isLoreNoteUnlocked,
+  isWorldStoryArcVisible,
+} from '../src/game/unlocks.js';
 import { xpFor, KILL_XP } from '../src/game/progress.js';
 import { GOALS } from '../src/game/goals.js';
 import { PROLOGUE } from '../src/game/story.js';
@@ -215,5 +223,85 @@ describe('contextual Attack, Place, and Auto Eat/Drink buttons', () => {
     expect(placeActionVerb(mockGame({ held: { id: 'apple' } }))).toBe(null);
     expect(placeActionVerb(mockGame({ held: { id: 'flask' } }))).toBe(null);
     expect(placeActionVerb(mockGame({ held: null }))).toBe(null);
+  });
+});
+
+describe('progressive Journal / Chronicle unlocking (tabs, World Story, Lore, and Paths)', () => {
+  it('does not auto-complete 12 World Story talk dispatches when speaking to Hesper on Day 1', () => {
+    const g = new Game(null, { seed: 6, mode: 'story' });
+    expect(g.worldStory.completedCount).toBe(0);
+    g.story.talkedTo(hesper);
+    g.worldStory.note('talk:hesper');
+    expect(g.worldStory.completedCount).toBe(0);
+    expect(isFeatureUnlocked(g, 'world_story')).toBe(false);
+  });
+
+  it('reveals Chronicle tabs one by one as the player levels up, explores, and completes Hesper Prologue', () => {
+    const g = new Game(null, { seed: 6, mode: 'story' });
+    g.progress.level = 3; // Journal just opened
+
+    // At Lv 3: only Lore, World, Creatures, and Things (items) are open — no Paths, World Story, Seals, Skills, or Vehicles!
+    expect(visibleChronicleTabs(g)).toEqual(['lore', 'world', 'creatures', 'items']);
+    expect(isChronicleTabUnlocked('paths', g)).toBe(false);
+    expect(isChronicleTabUnlocked('worldstory', g)).toBe(false);
+    expect(isChronicleTabUnlocked('seals', g)).toBe(false);
+    expect(isChronicleTabUnlocked('skills', g)).toBe(false);
+    expect(isChronicleTabUnlocked('vehicles', g)).toBe(false);
+
+    // Lv 5 unlocks Skills tab inside Chronicle
+    g.progress.level = 5;
+    expect(isChronicleTabUnlocked('skills', g)).toBe(true);
+    expect(isChronicleTabUnlocked('vehicles', g)).toBe(false);
+
+    // Encountering a wild horse unlocks Vehicles tab early
+    g.journal.seen.add('wild_horse');
+    expect(isChronicleTabUnlocked('vehicles', g)).toBe(true);
+
+    // Finishing Hesper's Prologue unlocks World Story & Seals tabs (while Paths still waits for first path)
+    g.story.finish();
+    expect(isChronicleTabUnlocked('worldstory', g)).toBe(true);
+    expect(isChronicleTabUnlocked('seals', g)).toBe(true);
+    expect(isChronicleTabUnlocked('paths', g)).toBe(false);
+
+    // Unlocking Path of the Forge (Lv 20 + meeting Mistress Orelda) unlocks the Paths tab
+    g.progress.level = 20;
+    g.questlines.note('teacher:forge:met', 1);
+    expect(isChronicleTabUnlocked('paths', g)).toBe(true);
+  });
+
+  it('unlocks Lore field notes and World Story regional arcs progressively without endgame spoilers', () => {
+    const g = new Game(null, { seed: 6, mode: 'story' });
+    g.progress.level = 3;
+
+    // Starter survival lore is visible at Lv 3, while Skills/Disasters/Mythical/Rank EX stay hidden
+    expect(isLoreNoteUnlocked('Day and night', g)).toBe(true);
+    expect(isLoreNoteUnlocked('Fire and floors', g)).toBe(true);
+    expect(isLoreNoteUnlocked('Skills', g)).toBe(false);
+    expect(isLoreNoteUnlocked('Disasters', g)).toBe(false);
+    expect(isLoreNoteUnlocked('Mythical creatures', g)).toBe(false);
+    expect(isLoreNoteUnlocked('Rank EX', g)).toBe(false);
+
+    // Lv 5 opens Skills lore
+    g.progress.level = 5;
+    expect(isLoreNoteUnlocked('Skills', g)).toBe(true);
+    expect(isLoreNoteUnlocked('Disasters', g)).toBe(false);
+
+    // World Story arcs stay completely hidden before Prologue finishes
+    const meadowArc = g.worldStory.arcs.find((a) => a.id === 'arc_meadow');
+    const volcanoArc = g.worldStory.arcs.find((a) => a.id === 'arc_volcano');
+    expect(isWorldStoryArcVisible(meadowArc, g)).toBe(false);
+    expect(isWorldStoryArcVisible(volcanoArc, g)).toBe(false);
+
+    // Finishing Prologue opens Disasters/Mythical lore and Green Meadow arc, keeping unvisited Volcano hidden
+    g.story.finish();
+    expect(isLoreNoteUnlocked('Disasters', g)).toBe(true);
+    expect(isLoreNoteUnlocked('Mythical creatures', g)).toBe(true);
+    expect(isLoreNoteUnlocked('Rank EX', g)).toBe(false);
+    expect(isWorldStoryArcVisible(meadowArc, g)).toBe(true);
+    expect(isWorldStoryArcVisible(volcanoArc, g)).toBe(false);
+
+    // Walking into the Volcano unlocks the Volcano arc
+    g.journal.places.add('volcano');
+    expect(isWorldStoryArcVisible(volcanoArc, g)).toBe(true);
   });
 });

@@ -365,16 +365,23 @@ export class Hud {
     this.seenChronicle = false;
     this.touchActive = TOUCH;
     this.lastHighlightEl = null;
+    const guideBox = $('guide-story');
     const guideToggle = $('guide-story-toggle');
-    if (guideToggle) {
-      guideToggle.addEventListener('click', (e) => {
-        e.stopPropagation();
+    if (guideBox) {
+      for (const ev of ['mousedown', 'pointerdown']) guideBox.addEventListener(ev, (e) => e.stopPropagation());
+      const toggleGuide = (e) => {
+        e?.stopPropagation();
         this.guideCollapsed = !this.guideCollapsed;
-        const box = $('guide-story');
-        if (box) box.classList.toggle('collapsed', this.guideCollapsed);
-        guideToggle.setAttribute('aria-expanded', String(!this.guideCollapsed));
-        guideToggle.setAttribute('aria-label', this.guideCollapsed ? 'Show guide' : 'Hide guide');
-        guideToggle.textContent = this.guideCollapsed ? '+' : '–';
+        guideBox.classList.toggle('collapsed', this.guideCollapsed);
+        if (guideToggle) {
+          guideToggle.setAttribute('aria-expanded', String(!this.guideCollapsed));
+          guideToggle.setAttribute('aria-label', this.guideCollapsed ? 'Show guide' : 'Hide guide');
+          guideToggle.textContent = this.guideCollapsed ? '+' : '–';
+        }
+      };
+      guideToggle?.addEventListener('click', toggleGuide);
+      guideBox.querySelector('.guide-story-head')?.addEventListener('click', (e) => {
+        if (this.guideCollapsed && !e.target.closest('button')) toggleGuide(e);
       });
     }
     const questToggle = $('quests').querySelector('[data-quests-toggle]');

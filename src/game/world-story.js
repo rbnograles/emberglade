@@ -1040,15 +1040,27 @@ export class WorldStory {
    * Records world events (`talk:hesper`, `talk:elder`, `talk:guildmaster`, `talk:exile_broker`,
    * `keeper:restore`, `seal`, `dungeon_clear`) toward matching World Story quests.
    *
+   * How: Gates passive `'talk'` World Story completions behind `isFeatureUnlocked(this.game, 'world_story')`
+   * (unless explicitly tracked) and requires the player to have walked the quest's country (or Green Meadow)
+   * so speaking to Hesper on Day 1 never auto-completes 12 continental dispatches at once.
+   * Why: Previously, talking to Hesper during the Prologue fired all 12 regional talk chapters placed
+   * near camp in one click, prematurely unlocking World Chronicles with 12/76 chapters done on Day 1.
+   * Benefits:
+   * - Preserves Hesper's clean 3-day Prologue pacing without spam toasts or spoiled World Story chapters.
+   * - Regional dispatches complete naturally one country at a time once World Chronicles opens.
+   *
    * @param {string} key - Event identifier.
    */
   note(key) {
     if (!key) return;
     if (key === 'talk:elder' || key === 'talk:guildmaster' || key === 'talk:hesper' || key === 'talk:exile_broker') {
+      const unlocked = isFeatureUnlocked(this.game, 'world_story');
       for (const q of this.catalog.quests) {
         if (q.kind === 'talk' && !this.completed.has(q.id)) {
-          // Complete the lowest-level pending talk dispatch or the currently tracked one
-          if (q.id === this.trackedId || Math.hypot((q.x ?? 0) - this.game.player.x, (q.z ?? 0) - this.game.player.z) < 900) {
+          const isTracked = q.id === this.trackedId;
+          if (!unlocked && !isTracked) continue;
+          const countryWalked = q.biome === 'meadow' || !!this.game.journal?.places?.has?.(q.biome);
+          if (isTracked || (countryWalked && Math.hypot((q.x ?? 0) - this.game.player.x, (q.z ?? 0) - this.game.player.z) < 900)) {
             this.markComplete(q);
           }
         }
@@ -1109,11 +1121,12 @@ export class WorldStory {
     }
 
     // 2. Check nearby World Story encounter / beacon sites
+    const storyUnlocked = isFeatureUnlocked(g, 'world_story');
     for (const q of this.catalog.quests) {
       if (this.completed.has(q.id)) continue;
       const d = Math.hypot(q.x - p.x, q.z - p.z);
-      if (d <= 45 && !this.discovered.has(q.id)) this.discovered.add(q.id);
-      if (q.kind === 'beacon' && d <= STORY_REACH) {
+      if (d <= 45 && !this.discovered.has(q.id) && (storyUnlocked || q.id === this.trackedId)) this.discovered.add(q.id);
+      if (q.kind === 'beacon' && d <= STORY_REACH && (storyUnlocked || q.id === this.trackedId)) {
         this.markComplete(q);
       } else if ((q.kind === 'merc' || q.kind === 'skirmish') && d <= 36) {
         this.wakeEncounter(q);
