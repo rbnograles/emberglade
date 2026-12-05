@@ -20,12 +20,12 @@ export class KatanaSparks {
   }
 
   /** model: the PlayerModel; fx: SkillFx (its zap draws the arcs). */
-  update(model, fx, dt, { armament = false } = {}) {
+  update(model, fx, dt, { armament = false, cutting: cuts = null } = {}) {
     const held = model.held;
     if (!isKatana(model.heldId) || !held?.visible || !held.geometry || !fx?.zap) return;
     this.wait -= dt;
     if (this.wait > 0) return;
-    const cutting = model.swing > 0.15;
+    const cutting = cuts ?? model.swing > 0.15; // a stance move says so itself (game/katana-stances.js)
     this.wait = cutting ? CUT_GAP : REST_GAP[0] + Math.random() * (REST_GAP[1] - REST_GAP[0]);
     if (!held.geometry.boundingBox) held.geometry.computeBoundingBox();
     const box = held.geometry.boundingBox, tip = box.max.y, base = tip * 0.35;

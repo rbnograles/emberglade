@@ -4,6 +4,7 @@ const KEY = 'emberglade-settings';
 export const DEFAULT_KEYS = {
   up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', sprint: 'ShiftLeft', jump: 'Space', descend: 'AltLeft',
   inventory: 'Tab', eat: 'KeyC', drink: 'KeyX', use: 'KeyF', camLeft: 'KeyQ', camRight: 'KeyE', camReset: 'KeyR', map: 'KeyM', sheet: 'KeyK', journal: 'KeyJ', jobs: 'KeyL', rotate: 'KeyT',
+  stance: 'Digit0', // a katana's next stance (the middle mouse button does the same)
   // the nine keys of the skill bar
   skill1: 'KeyZ', skill2: 'KeyG', skill3: 'KeyH', skill4: 'KeyB', skill5: 'KeyN', skill6: 'KeyY', skill7: 'KeyU', skill8: 'KeyI', skill9: 'KeyO',
 };
@@ -14,7 +15,7 @@ export { DEFAULT_LOOK };
 export const KEY_LABELS = {
   up: 'Move up', down: 'Move down', left: 'Move left', right: 'Move right', sprint: 'Sprint / Sonic Boost', jump: 'Jump / Climb', descend: 'Dive / graceful descent (flight)',
   inventory: 'Inventory / craft', eat: 'Eat', drink: 'Drink', use: 'Use (bed, chest...)',
-  camLeft: 'Turn view left', camRight: 'Turn view right', camReset: 'Reset view', map: 'World map', sheet: 'Character sheet', journal: 'Your Chronicle', jobs: 'Jobs', rotate: 'Turn what you are placing',
+  camLeft: 'Turn view left', camRight: 'Turn view right', camReset: 'Reset view', map: 'World map', sheet: 'Character sheet', journal: 'Your Chronicle', jobs: 'Jobs', rotate: 'Turn what you are placing', stance: 'Katana: next stance',
   skill1: 'Skill 1', skill2: 'Skill 2', skill3: 'Skill 3', skill4: 'Skill 4', skill5: 'Skill 5', skill6: 'Skill 6', skill7: 'Skill 7', skill8: 'Skill 8', skill9: 'Skill 9',
 };
 
@@ -45,7 +46,7 @@ const SWORD_NUMBERS = { attackTime: [0.25, 1.2], bodyWeight: [0, 1.5], guard: [-
 export function normalizeSwordMotion(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (raw.off === true) return { off: true };
-  const out = { stance: ['drawn', 'low', 'great', 'iai'].includes(raw.stance) ? raw.stance : 'drawn' };
+  const out = { stance: ['drawn', 'low', 'great', 'iai', 'middle', 'high', 'sheathed'].includes(raw.stance) ? raw.stance : 'drawn' };
   for (const [key, [lo, hi]] of Object.entries(SWORD_NUMBERS)) {
     if (Number.isFinite(raw[key])) out[key] = Math.max(lo, Math.min(hi, raw[key]));
   }
