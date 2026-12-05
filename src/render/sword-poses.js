@@ -143,6 +143,12 @@ const HAND_KEYS = Object.fromEntries(Object.entries(STANCES).filter(([, s]) => s
   })]));
 
 /** The stance in use: the chosen one for a sword or greatsword, 'drawn' for anything else. */
+/**
+ * The attack pattern a weapon carries: its own `stance` (katanas draw from the sheath, rapiers and
+ * duelists' blades hold the low guard), else the two-handed stance for a greatsword, else drawn.
+ */
+export const weaponStance = (def, heldStyle) => (STANCES[def?.stance] ? def.stance : heldStyle === 'greatsword' ? 'great' : 'drawn');
+
 export const stanceFor = (hero, tuning) => ((hero.heldStyle === 'sword' || hero.heldStyle === 'greatsword') && STANCES[tuning.stance] ? tuning.stance : 'drawn');
 
 /** True when this stance's cut is the leap slam. */
