@@ -33,6 +33,9 @@ export const PREEMPT_MS = 220;
 /** Priority threshold at which a victory announcement may cleanly preempt a routine zone banner. */
 export const PREEMPT_THRESHOLD = 94;
 
+// Match the landscape phone breakpoint in hud.css and announcer.css.
+export const PHONE_HUD_QUERY = '(pointer: coarse) and (max-height: 560px) and (orientation: landscape)';
+
 /**
  * Crisp inline SVG emblems keyed by announcement emblem identifier.
  * Each SVG renders cleanly in `currentColor` so every theme palette tints the crest automatically.
@@ -110,6 +113,36 @@ export class ConsoleAnnouncer {
     this.holdTimer = null;
     this.exitTimer = null;
     this.zone = null;
+    this.bossFight = false;
+  }
+
+  /**
+   * How: Filters exploration banners by viewport and boss fight state.
+   * Why: The phone HUD has limited room around a fight.
+   * Benefits: First discoveries and combat rewards keep their own timing.
+   * @param {Object} item - Announcement payload.
+   * @returns {boolean} Whether the banner should appear.
+   */
+  allows(item) {
+    if (!globalThis.matchMedia?.(PHONE_HUD_QUERY).matches) return true;
+    if (item.kind === 'territory') return false;
+    if (item.kind === 'region') return !this.bossFight && item.theme === 'discover';
+    return item.kind !== 'boss_discovery' || !this.bossFight;
+  }
+
+  /**
+   * How: Drops pending exploration banners and dismisses any active one as the fight starts.
+   * Why: Queued arrivals can otherwise appear mid-fight or after leaving the area.
+   * Benefits: Unrelated announcements, including victory banners, stay in the queue.
+   * @param {boolean} active - Whether the phone is showing a boss health bar.
+   * @returns {void}
+   */
+  setBossFight(active) {
+    if (this.bossFight === active) return;
+    this.bossFight = active;
+    if (!active) return;
+    this.queue = this.queue.filter((item) => this.allows(item));
+    if (this.active && !this.allows(this.active)) this.advance();
   }
 
   /**
@@ -126,7 +159,7 @@ export class ConsoleAnnouncer {
    * @returns {boolean} True if accepted for display or queued.
    */
   push(payload) {
-    if (!payload || !payload.title) return false;
+    if (!payload || !payload.title || !this.allows(payload)) return false;
     const item = {
       priority: 50,
       duration: 4200,
@@ -165,8 +198,8 @@ export class ConsoleAnnouncer {
     // Preempt low-priority zone/region banner immediately when a major victory arrives
     if (
       !this.exiting &&
-      item.priority >= PREEMPT_THRESHOLD &&
-      this.active.priority < PREEMPT_THRESHOLD
+      ((item.priority >= PREEMPT_THRESHOLD && this.active.priority < PREEMPT_THRESHOLD) ||
+        (item.kind === 'boss_discovery' && this.active.kind === 'region'))
     ) {
       this.beginExit(PREEMPT_MS);
     }
@@ -270,16 +303,25 @@ export class ConsoleAnnouncer {
       el.classList.remove('on');
       el.classList.add('out');
     }
-    this.exitTimer = this.setTimer(() => {
-      this.active = null;
-      this.exiting = false;
-      if (this.queue.length) {
-        this.show(this.queue.shift());
-      } else if (el) {
-        el.classList.remove('out', 'shimmer');
-        el.hidden = true;
-      }
-    }, exitDuration);
+    this.exitTimer = this.setTimer(() => this.advance(), exitDuration);
+  }
+
+  /**
+   * How: Cancels the current hold or fade and shows the next eligible banner.
+   * Why: Both natural expiry and combat can dismiss an active banner.
+   * Benefits: No stale timer can interrupt the next banner.
+   * @returns {void}
+   */
+  advance() {
+    this.clearTimers();
+    this.active = null;
+    this.exiting = false;
+    const next = this.queue.shift();
+    if (next) this.show(next);
+    else if (this.bannerEl) {
+      this.bannerEl.classList.remove('on', 'out', 'shimmer');
+      this.bannerEl.hidden = true;
+    }
   }
 
   /**
@@ -305,6 +347,7 @@ export class ConsoleAnnouncer {
       return;
     }
     el.hidden = false;
+    el.dataset.kind = zone.key?.split(':')[0] ?? '';
     el.dataset.tone = zone.tone || 'fortress';
     if (typeof document !== 'undefined' && typeof el.replaceChildren === 'function') {
       const icon = document.createElement('span');

@@ -635,10 +635,37 @@ export class ZoneTracker {
     this.zoneKey = null;
     this.zoneHostile = false;
     this.zoneState = null;
+    this.phoneHud = false;
     this.visitedZones = new Set();
     this.cooldowns = new Map();
     this.history = [];
     this.seedInitial();
+  }
+
+  /**
+   * How: Turns a first boss map discovery into a console banner for the phone HUD.
+   * Why: The phone HUD omits the territory entry banner and persistent strip.
+   * Benefits: Shows the creature's name and level before a fight starts.
+   * @param {string} key - Territory or Seal site key.
+   * @param {string} kind - Creature kind.
+   * @param {string} tier - Creature tier.
+   * @returns {void}
+   */
+  discoverBoss(key, kind, tier) {
+    if (!this.phoneHud) return;
+    const twelve = isTwelve(kind);
+    this.game.announce({
+      id: `boss-discovery:${key}`,
+      kind: 'boss_discovery',
+      theme: 'discover',
+      emblem: twelve ? 'seal_crown' : 'beast_lair',
+      eyebrow: twelve ? 'SACRED SEAL SITE DISCOVERED' : 'GREAT CREATURE DISCOVERED',
+      title: LORE[kind]?.name ?? kind,
+      subtitle: `${tierName(kind, tier)} · Lv ${levelOf(kind, tier)}`,
+      priority: ANNOUNCE_PRIORITY.territory,
+      duration: 3800,
+      sfx: 'announce_discover',
+    });
   }
 
   /**

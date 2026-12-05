@@ -100,7 +100,7 @@ import '@fontsource/nunito/latin-500.css';
 import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
 import { Hud, drawFace, objectToolVerb, secondaryVerb } from './ui/hud.js';
-import { ConsoleAnnouncer } from './ui/announcer.js';
+import { ConsoleAnnouncer, PHONE_HUD_QUERY } from './ui/announcer.js';
 import { buildBountyAnnouncement, buildHunterArrivalAnnouncement } from './game/announcements.js';
 import { BossBar } from './ui/bossbar.js';
 import { startTooltips, setWorldHover, refreshWorldTip } from './ui/tooltip.js';
@@ -518,6 +518,10 @@ if (import.meta.env.DEV) {
   window.__announce = (payload) => consoleAnnouncer.push(payload);
 }
 const bossBar = new BossBar(); // the raid boss's health, and the damage the player does
+const phoneHud = matchMedia(PHONE_HUD_QUERY);
+const syncPhoneHud = () => { game.zones.phoneHud = phoneHud.matches; };
+syncPhoneHud();
+phoneHud.addEventListener('change', syncPhoneHud);
 // The hotbar's slots show the key that picks them: 1 to 9, or Alt + 1 to 9 while the skills have the numbers.
 function labelHotbar() {
   hud.slots.forEach((el, i) => (el.dataset.key = hotbarKeyLabel(i)));
@@ -2942,6 +2946,9 @@ function frame(now) {
   renderHeldItem();
   if (shaken) feel.unshake(camera);
   bossBar.update(game, camera, dt, renderer.domElement);
+  const phoneBossFight = phoneHud.matches && !bossBar.bar.hidden;
+  consoleAnnouncer.setBossFight(phoneBossFight);
+  hud.setBossFight(phoneBossFight);
   // what is left of this frame's time goes to working out the ground of the chunks to come
   if (travelling && !paused) {
     const spare = quality.target - (performance.now() - now) - 3;

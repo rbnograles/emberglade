@@ -358,6 +358,7 @@ export class Hud {
       return slot;
     });
     this.questsCollapsed = false;
+    this.questsBeforeBossFight = null;
     const questToggle = $('quests').querySelector('[data-quests-toggle]');
     questToggle.addEventListener('keydown', (e) => {
       if (e.key === ' ') e.stopPropagation(); // Space is also the default game jump key.
@@ -462,6 +463,24 @@ export class Hud {
       btn.setAttribute('aria-expanded', String(!collapsed));
       btn.setAttribute('aria-label', collapsed ? 'Show quest tracker' : 'Hide quest tracker');
       btn.textContent = collapsed ? '→' : '←';
+    }
+  }
+
+  /**
+   * How: Collapses the tracker once when a phone boss fight starts and restores its earlier state afterward.
+   * Why: The existing arrow should still open the tracker during the fight.
+   * Benefits: A temporary collapse preserves the player's exploration layout.
+   * @param {boolean} active - Whether the phone boss health bar is visible.
+   * @returns {void}
+   */
+  setBossFight(active) {
+    if (active === (this.questsBeforeBossFight !== null)) return;
+    if (active) {
+      this.questsBeforeBossFight = this.questsCollapsed;
+      this.setQuestsCollapsed(true);
+    } else {
+      this.setQuestsCollapsed(this.questsBeforeBossFight);
+      this.questsBeforeBossFight = null;
     }
   }
 

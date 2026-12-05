@@ -17,6 +17,7 @@ export const TERRITORY_CELL = 256; // one possible territory to each square of t
 export const TERRITORY_RADIUS = 25; // tiles: the ground the smallest of them keeps to
 export const ARENA_PER_SIZE = 9, ARENA_MAX = 90; // tiles of arena for each unit of a creature's size, and the most any has
 export const TERRITORY_WAKE = 32; // tiles: it is there once the player is this close
+const PHONE_DISCOVERY_MARGIN = 32; // tiles beyond the arena edge to warn a player on approach
 export const RETURN_DAYS = { legendary: 5, mythical: 10, abomination: 15, absolute: 20 }; // a slain one comes back after this long
 const CHANCE = 0.6, EDGE = 24, TRIES = 12, CLEAR_OF_SETTLEMENTS = 60, CLEAR_OF_ORIGIN = 150;
 const GREAT = { ...MYTHICS, ...WANDERERS, ...DENIZENS };
@@ -334,7 +335,13 @@ export class Territories {
       .map((t) => ({ ...t, name: LORE[t.kind].name, back: this.alive(t) ? null : this.slain[t.key] }));
   }
 
-  // Once a second: note the territories walked into, and wake the creature of any the player has come near.
+  /**
+   * How: Scans nearby territories once a second and records each first discovery before checking for spawns.
+   * Why: Phone players need advance warning before crossing into an arena.
+   * Benefits: The existing saved map markers deduplicate discoveries, and spawning uses its own range.
+   * @param {number} dt - Elapsed simulation time in seconds.
+   * @returns {void}
+   */
   tick(dt) {
     if ((this.wait -= dt) > 0) return;
     this.wait = 1;
@@ -342,13 +349,17 @@ export class Territories {
     if (!g.rules.enemies) return; // a world with no hostile creatures
     const here = g.gen.tile(Math.floor(p.x), Math.floor(p.z)), afloat = here.water && here.salt && (g.swimming || !!g.vehicle);
     const airOverWater = !!g.inAir && p.y <= WATER_Y + 32;
-    for (const t of this.near(p.x, p.z, ARENA_MAX + TERRITORY_WAKE - TERRITORY_RADIUS)) {
+    const phoneHud = g.zones?.phoneHud;
+    const discoveryMargin = phoneHud ? PHONE_DISCOVERY_MARGIN : 0;
+    const wakeMargin = TERRITORY_WAKE - TERRITORY_RADIUS;
+    for (const t of this.near(p.x, p.z, ARENA_MAX + Math.max(discoveryMargin, wakeMargin))) {
       const d = Math.hypot(t.x - p.x, t.z - p.z);
-      if (d <= t.radius && !this.seen.has(t.key)) {
+      if (d <= t.radius + discoveryMargin && !this.seen.has(t.key)) {
         this.seen.add(t.key);
-        g.toast(`${LORE[t.kind].name}'s territory. Marked on your map`);
+        if (phoneHud) g.zones.discoverBoss(t.key, t.kind, t.tier);
+        else g.toast(`${LORE[t.kind].name}'s territory. Marked on your map`);
       }
-      if (d > t.radius + TERRITORY_WAKE - TERRITORY_RADIUS) continue; // it wakes as the player nears its arena's edge
+      if (d > t.radius + wakeMargin) continue; // it wakes as the player nears its arena's edge
       if (!this.alive(t) || this.out(t) || g.disasters?.current?.territory === t.key) continue;
       if (t.sea && !afloat && !(airOverWater && canAttackAir(t.kind))) continue; // sea bosses also rise for capable airborne intruders in their domain
       const spot = t.sea ? [t.x, t.z] : roomNear(g, t.x, t.z, t.kind);
