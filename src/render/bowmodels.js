@@ -79,6 +79,10 @@ function arbalest() {
   return v.build(0.1);
 }
 
+// The crossbows: held and shot their own way, with no string to draw.
+const CROSSBOWS = new Set(['crossbow', 'arbalest', 'dreadvault_crossbow']);
+export const isCrossbow = (id) => CROSSBOWS.has(id);
+
 // What each kind of arrow looks like: its head and the bright tip of it, its fletching, and the band
 // painted round the shaft between the feathers.
 export const ARROW_LOOKS = {
