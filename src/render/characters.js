@@ -2605,7 +2605,7 @@ export class PlayerModel {
    * @param {boolean} [submerged=false] - Whether the character is diving beneath the water surface.
    * @returns {void}
    */
-  update(dt, moving, speed, swimming = false, clock = 0, submerged = false) {
+  update(dt, moving, speed, swimming = false, clock = 0, submerged = false, swordSwing = false) {
     const blendRate = Math.min(1, dt * 8);
     this.swimBlend = (this.swimBlend ?? 0) + ((swimming ? 1 : 0) - (this.swimBlend ?? 0)) * blendRate;
     this.submergedBlend = (this.submergedBlend ?? 0) + ((submerged ? 1 : 0) - (this.submergedBlend ?? 0)) * blendRate;
@@ -2699,7 +2699,7 @@ export class PlayerModel {
     this.wing.visible = !!this.gliding;
 
     this.swing = Math.max(0, this.swing - dt * 4);
-    const swinging = this.swing > 0;
+    const swinging = !swordSwing && this.swing > 0;
     const swingProgress = 1 - this.swing;
     const castArc = swinging ? Math.sin(this.swing * Math.PI) : 0;
 
@@ -2914,6 +2914,8 @@ export class PlayerModel {
           elbowL: pump * (.45 + .22 * s) + windup * .35,
           elbowR: armed ? windup * .85 : pump * (.45 - .22 * s),
         });
+      } else if (swordSwing) {
+        this.bendJoints({});
       } else this.joinJoints();
     }
 

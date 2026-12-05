@@ -454,7 +454,7 @@ graphicsHooks.effects = (share) => {
 };
 applyGraphics();
 const playerModel = new PlayerModel({ ...look, outfit: look.outfit ?? game.outfit?.id ?? null }, itemModels);
-const swordMotion = new SwordMotion(); // the Motion lab's sword stance, once one is saved from the lab
+const swordMotion = new SwordMotion();
 const katanaSparks = new KatanaSparks(); // lightning along a held katana's blade
 const firstPersonItem = new FirstPersonItem(camera, itemModels, { ...look, outfit: look.outfit ?? game.outfit?.id ?? null });
 firstPersonItem.group.visible = false;
@@ -2870,7 +2870,8 @@ function syncAttackCursor(blocked) {
 function frame(now) {
   requestAnimationFrame(frame);
   frameNo++;
-  const dt = Math.min(0.05, (now - last) / 1000);
+  // The first animation-frame timestamp can precede the time recorded during startup.
+  const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
   if (quality.frame(now - last, { fighting: game.inCombat })) applyGraphics();
   probe.frame(now - last);
   last = now;
@@ -3101,10 +3102,11 @@ function step(dt, realDt = dt) {
   const drawArrowId = drawSlot >= 0 ? game.inv.slots[drawSlot].id : null;
   playerModel.group.position.set(p.x, playerY, p.z);
   playerModel.setDraw(firstPersonItem.draw, drawArrowId); // third-person bow pose and nocked arrow follow first-person draw
-  playerModel.update(dt, moving && !riding, speed, swimming, clock, game.submerged);
   const heldDef = game.held ? ITEMS[game.held.id] : null;
   const heldKind = heldGripKind(heldDef);
   playerModel.setHeld(game.held?.id ?? null, heldKind);
+  const swordSwing = swordMotion.prepare(playerModel, settings.swordMotion, swimming, !!riding);
+  playerModel.update(dt, moving && !riding, speed, swimming, clock, game.submerged, swordSwing);
   playerModel.group.position.y += swordMotion.update(playerModel, settings.swordMotion, dt, { moving: moving && !riding, speed, clock, swimming, riding: !!riding });
   if (playerModel.group.visible) katanaSparks.update(playerModel, skillFx, dt, { armament: playerModel.armament });
   firstPersonItem.setHeld(game.held?.id ?? null, heldKind);
@@ -3589,6 +3591,7 @@ function step(dt, realDt = dt) {
       hud.refresh(); // the cooldown just set keeps this click from also swinging at something
     }
   }
+  const meleeWeapon = !ranged && !magic && !!ITEMS[game.held?.id]?.weapon;
   const foe = wantUse && !descentBusy && !ranged && !magic && swingCooldown <= 0 && !riding ? pickFoe() : null;
   if (foe) {
     swingCooldown = game.swingTime;
@@ -3624,9 +3627,9 @@ function step(dt, realDt = dt) {
       game.attack(foe);
       sparks.burst(foe.x, foe.y + 0.6, foe.z, 0xfff6e3, 8);
     }
-    if (!swingEventFired && view.active) {
+    if (!swingEventFired) {
       playerModel.startSwing();
-      firstPersonItem.startSwing('attack', game.swingTime);
+      if (view.active) firstPersonItem.startSwing('attack', game.swingTime);
     }
     pendingSwingKind = null;
   } else if (wantUse && !descentBusy && !ranged && canSwing() && swingCooldown <= 0 && !riding) {
@@ -3638,20 +3641,19 @@ function step(dt, realDt = dt) {
     pendingSwingKind = kind;
     swingEventFired = false;
     game.primary(target.x, target.z, target.block, target.level);
-    if (!swingEventFired && view.active) {
+    if (!swingEventFired && (view.active || meleeWeapon)) {
       playerModel.startSwing();
-      firstPersonItem.startSwing(kind, game.swingTime);
+      if (view.active) firstPersonItem.startSwing(kind, game.swingTime);
     }
     pendingSwingKind = null;
-  } else if (wantUse && !ranged && swingCooldown <= 0 && !riding) {
+  } else if (wantUse && !descentBusy && !ranged && !magic && swingCooldown <= 0 && !riding) {
     overNote();
     if (view.active) {
       swingCooldown = game.swingTime;
       const kind = resolveSwingKind(false);
       playerModel.startSwing();
       firstPersonItem.startSwing(kind, game.swingTime);
-    } else if (touchMode && ITEMS[game.held?.id]?.weapon && !magic) {
-      // Attack pressed with nothing in reach: the blade still swings, so the button never feels dead
+    } else if (meleeWeapon) {
       swingCooldown = game.swingTime;
       playerModel.startSwing('attack');
     }
