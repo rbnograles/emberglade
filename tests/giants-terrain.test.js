@@ -54,10 +54,11 @@ const clear = (g, x0, z0, x1, z1) => {
 };
 
 describe('giants in water', () => {
-  it('wade across a river, only partly under, to reach someone on the far bank', () => {
+  it('lets an unleashed giant wade across a river to reach someone on the far bank', () => {
     const g = newGame(), r = river(g), z = r.z;
     clear(g, r.x0 - 9, z - 3, r.x1 + 9, z + 3);
     const e = g.spawnEnemy(r.x0 - 5 + 0.5, z + 0.5, 'troll');
+    e.unleashed = true;
     goTo(g, r.x1 + 6 + 0.5, z + 0.5);
     let hits = 0, wet = null;
     g.hurt = () => { hits++; };

@@ -5569,6 +5569,10 @@ export class Game {
       const inside = !home || enraged || inArena;
       // land creatures hunt at night; sea creatures hunt swimmers (and great sea bosses hunt boats/ships/subs too) plus capable aerial intruders
       const great = isGreat(spec.tier);
+      const boss = great || !!e.dungeon?.isBoss;
+      const guardingBoss = boss && !e.unleashed && !e.disaster;
+      // The spawn is the safe spot chosen for the seal, territory or boss chamber.
+      const guardPost = guardingBoss ? (e.guardPost ??= { x: e.x, z: e.z }) : null;
       const roams = spec.mountain || spec.mythic || spec.wanderer || spec.denizen || e.cave || e.raid || e.unleashed || e.arena || this.raids?.crumbled; // abroad at any hour
       const hereTile = this.gen.tile(Math.floor(p.x), Math.floor(p.z));
       const inSeaDomain = this.swimming || (great && !!this.vehicle && !this.vehicle.air && hereTile.water && hereTile.salt);
@@ -5576,12 +5580,12 @@ export class Game {
       const wants = (enraged && !sea) || ((sea ? (inSeaDomain || airOverSea) : roams ? true : night) && inside);
       const canFly = canFlyKind(e.kind);
       const throwShot = throwShotOf(e.kind);
-      const canHitAir = !!(spec.ranged || throwShot || canFly);
+      const canHitAir = !!(guardingBoss || spec.ranged || throwShot || canFly);
       // someone far above or below a ground-only beast is out of its reach, whereas flyers, shooters, and throwers engage up to 42 tiles high
       const high = !sea && Math.abs(p.y - e.y) >= (canHitAir ? 42 : HUNT_HEIGHT);
       if (away < NOTICE) this.noteCreature(e.kind);
       // what it is after: you, or a villager or soldier nearer to it than you are (never, for one at home)
-      const prey = wants && !sea && !home && !e.disaster && !enraged ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
+      const prey = wants && !sea && !home && !e.disaster && !guardingBoss && !enraged ? this.villagers.preyNear(e, away) : null, quarry = prey ?? p;
       const hunting = wants && (!high || !!prey);
       // Stepping inside a boss arena triggers full-arena aggro; outside, bosses disengage cleanly.
       const sightRange = home
@@ -5637,7 +5641,7 @@ export class Game {
       // a great creature fights as a boss (bossfight.js): each gate it has passed makes it faster on its
       // feet and quicker to strike again, and it stands its ground while it winds up a slam or a roar
       const winding = e.windup > 0;
-      if (great) {
+      if (boss) {
         if (e.rally > 0) e.rally = Math.max(0, e.rally - dt);
         if (e.engaged > 0) e.engaged = Math.max(0, e.engaged - dt);
         if (e.skillShow > 0) e.skillShow = Math.max(0, e.skillShow - dt);
@@ -5670,6 +5674,16 @@ export class Game {
         const fx = e.x - p.x, fz = e.z - p.z, fd = Math.hypot(fx, fz) || 1;
         mx = (fx / fd) * spec.speed * 1.25 * pace * dt;
         mz = (fz / fd) * spec.speed * 1.25 * pace * dt;
+      } else if (guardPost) {
+        const dist = Math.hypot(guardPost.x - e.x, guardPost.z - e.z);
+        if (dist > 0.2) {
+          const [ux, uz] = sea
+            ? [(guardPost.x - e.x) / dist, (guardPost.z - e.z) / dist]
+            : toward(guardPost.x, guardPost.z);
+          const step = Math.min(dist, spec.speed * pace * dt);
+          mx = ux * step;
+          mz = uz * step;
+        }
       } else if (spec.ranged && hunting && d < sightRange) {
         // keep preferred firing distance: close in across the arena when far, back off when near, and fire in range
         if (home && great && !prey) e.engaged = Math.max(e.engaged ?? 0, 2);
@@ -5724,7 +5738,7 @@ export class Game {
         : giant
           ? giantFloor(this, e)
           : (this.enemyFloor(e.y, e.x, e.z, e.kind) ?? floorBelow(this.gen.tile(Math.floor(e.x), Math.floor(e.z)), e.y));
-      const wantAir = canFly && hunting && !sea && !e.disaster && d < sightRange && (
+      const wantAir = !guardingBoss && canFly && hunting && !sea && !e.disaster && d < sightRange && (
         qy > baseLandY + 1.4 ||
         (e.flying && qy > baseLandY + 0.6) ||
         (!giant && moved && !canStand(e.x + mx, e.z + mz))
@@ -5781,9 +5795,15 @@ export class Game {
       }
       e.moving = moved;
       if (mx || mz) e.dir = Math.atan2(-mz, mx);
+      const meleeVertical = sea ? (p.y <= WATER_Y + 3.5) : (Math.abs(qy - e.y) <= (giant ? GIANT_REACH_HEIGHT : e.flying ? 2.2 : 1.1));
+      if (guardingBoss && hunting && d < sightRange && !winding && !moved && e.stun <= 0 && !(e.fear > 0)) {
+        e.engaged = Math.max(e.engaged ?? 0, 2);
+        if (d > 0.05) e.dir = Math.atan2(-dz, dx);
+        if (spec.ranged || d >= strikeAt || !meleeVertical) this.fireBossShot(e, spec, quarry, qy, home, recover);
+      }
       // Secondary thrown attacks (boulders from golems/giants, gale gusts from winged beasts, brine jets from sea bosses)
       // engage players who enter the creature's domain in the air, across water, on cliffs, or out of melee reach.
-      if (!spec.ranged && throwShot && hunting && !winding && e.stun <= 0 && (e.fear ?? 0) <= 0 && e.cool <= 0 && d < throwFireRange) {
+      if (!guardingBoss && !spec.ranged && throwShot && hunting && !winding && e.stun <= 0 && (e.fear ?? 0) <= 0 && e.cool <= 0 && d < throwFireRange) {
         const inMeleeVertical = sea ? (p.y <= WATER_Y + 2.5) : (Math.abs(qy - e.y) <= (giant ? GIANT_REACH_HEIGHT : e.flying ? 2.2 : 1.1));
         const outOfMelee = !inMeleeVertical || (!moved && d > strikeAt) || d >= Math.max(strikeAt * 1.65, 5.5);
         const shotOriginY = e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2;
@@ -5798,7 +5818,7 @@ export class Game {
       // while fighting the player (see bossfight.js): Impact, Charge/Line, Donut Nova, and Cataclysm.
       const skillRange = home ? TERRITORY_RADIUS * 2 : 18;
       const skillReachable = sea || Math.abs(qy - e.y) <= GIANT_REACH_HEIGHT + 1 || (canAttackAir(e.kind, spec) && Math.abs(qy - e.y) <= 36);
-      if (great && !e.disaster && hunting && !prey && d < skillRange && !winding && e.stun <= 0 && !(e.fear > 0) && skillReachable) {
+      if (boss && hunting && !prey && d < skillRange && !winding && e.stun <= 0 && !(e.fear > 0) && skillReachable && (!guardingBoss || !moved)) {
         e.engaged = Math.max(e.engaged ?? 0, 2);
         e.slamIn = (e.slamIn ?? skillEveryOf(e.kind) * (0.5 + Math.random() * 0.5)) - dt;
         if (e.slamIn <= 0) {
@@ -5807,7 +5827,6 @@ export class Game {
         }
       }
       // a creature cannot reach someone on another floor, or with rock between them
-      const meleeVertical = sea ? (p.y <= WATER_Y + 3.5) : (Math.abs(qy - e.y) <= (giant ? GIANT_REACH_HEIGHT : e.flying ? 2.2 : 1.1));
       if (hunting && !spec.ranged && !winding && reach < strikeAt && e.cool <= 0 && e.stun <= 0 && (e.fear ?? 0) <= 0 &&
         meleeVertical && (sea || this.canSee(e.x, e.y + 1, e.z, quarry.x, qy + 1, quarry.z))) {
         e.cool = 1.3 * recover;
@@ -5819,6 +5838,28 @@ export class Game {
         if (giant && !e.flying) giantAttackBreakLandscape(this, e, ax, Math.max(qy, e.y), az, 1, !!prey);
       }
     }
+  }
+
+  /**
+   * How: Uses the boss's ranged shot or a boulder, with a clear sightline and attack cooldown.
+   * Why: Bosses must be able to defend their post beyond melee reach.
+   * Benefits: Projectiles use the normal combat, animation, and terrain collision rules.
+   * @param {Object} boss - Firing boss.
+   * @param {Object} spec - Boss attack damage, size and ranged shot.
+   * @param {Object} target - Target position.
+   * @param {number} targetY - Height of the target's feet.
+   * @param {Object|null} [home=null] - Arena descriptor.
+   * @param {number} [recover=1] - Cooldown multiplier.
+   * @returns {boolean} Whether the boss fired.
+   */
+  fireBossShot(boss, spec, target, targetY, home = null, recover = 1) {
+    const tile = this.gen.tile(Math.floor(boss.x), Math.floor(boss.z));
+    const origin = Math.min(boss.y + 0.6 + Math.max(0, spec.size - 1) * 2.2, ceilingAbove(tile, boss.y) - 0.25);
+    if (boss.cool > 0 || !this.canSee(boss.x, origin, boss.z, target.x, targetY + 0.7, target.z)) return false;
+    boss.cool = 2.6 * recover;
+    boss.strike = 0.35;
+    this.fireCreatureShot(boss, spec, spec.ranged ? spec.shot ?? 'spit' : 'boulder', target, targetY, home, 1, origin);
+    return true;
   }
 
   /**
@@ -5840,11 +5881,12 @@ export class Game {
    * @param {number} qy - Target base Y coordinate.
    * @param {{ x: number, z: number }|null} [home=null] - Optional boss territory center.
    * @param {number} [damageScale=1] - Optional multiplier on `spec.damage`.
+   * @param {number} [originY] - Override when the ceiling forces a lower launch point.
    * @returns {void}
    */
-  fireCreatureShot(e, spec, shot, quarry, qy, home = null, damageScale = 1) {
+  fireCreatureShot(e, spec, shot, quarry, qy, home = null, damageScale = 1, originY = undefined) {
     const dx = quarry.x - e.x, dz = quarry.z - e.z;
-    const from = e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2;
+    const from = originY ?? (e.y + 0.6 + Math.max(0, spec.size - 1) * 2.2);
     const aim = qy + 0.7;
     const dy = aim - from;
     const d3 = Math.hypot(dx, dy, dz) || 1;
@@ -6916,9 +6958,13 @@ export class Game {
     }
   }
 
-  // The great creature the player is fighting, for the boss bar: the nearest that has traded blows with
-  // them lately or is close and after them. A raid's creature has its own bar (see disasters.js).
-  greatFoe() {
+  /**
+   * How: Finds the closest engaged great creature or active dungeon boss in range.
+   * Why: The boss camera and health bar need the same target.
+   * Benefits: Both follow the same fight as the player moves between enemies.
+   * @returns {Object|null} The live enemy, or null when no qualifying enemy is nearby.
+   */
+  greatFoeTarget() {
     const p = this.player;
     let best = null, near = Infinity;
     for (const e of this.enemies) {
@@ -6929,6 +6975,12 @@ export class Game {
       const maxRange = isDungeonBoss ? 32 : 60;
       if (d < near && d < maxRange) [best, near] = [e, d];
     }
+    return best;
+  }
+
+  // The health and phase of the current great foe. Raids have their own bar (see disasters.js).
+  greatFoe() {
+    const best = this.greatFoeTarget();
     if (!best) return null;
     const spec = ENEMY_KINDS[best.kind];
     const maxHp = best.maxHp ?? spec.hp;
