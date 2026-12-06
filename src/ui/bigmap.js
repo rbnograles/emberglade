@@ -14,6 +14,9 @@ import { WORLD_HALF_X, WORLD_HALF_Z } from '../world/region-map.js';
 import { RegionOverlay } from './map-regions.js';
 import { REGIONS } from '../world/regions.js';
 import { REGION_INDEX, buildRegionHighlightPixels, regionLoreOf, regionPlaceName, tierHexColor, tierLegendEntries, tileRegionId } from './map-tiers.js';
+import {
+  bossGroundMarks, canShowDungeonMark, canShowWorldStoryMark, formatMarkerInspection, isSpotExplored, pickRenderedMark,
+} from '../game/map-discovery.js';
 
 const IDLE_REDRAW_MS = 1000; // with nothing else changing, how often the map catches up with what moves on its own
 const MERGE_PX = 20; // marks of one kind closer than this on screen are drawn as one, with a count
@@ -164,6 +167,9 @@ export class BigMap {
     this.facing = 0;
     this.labelBoxes = [];
     this.pending = []; // the marks gathered for this frame (see marker, flushMarkers)
+    this.renderedMarks = []; // screen-space hit targets populated during flushMarkers
+    this.hoveredMark = null;
+    this.selectedMark = null;
     this.regionAnchors = new Map();
     this.tiersBtn = this.root.querySelector('#map-tiers');
     this.fogBtn = this.root.querySelector('#map-fog');
@@ -176,7 +182,8 @@ export class BigMap {
     this.card.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.legend = this.buildMapLegend();
     this.regionCard = this.buildRegionCard();
-    frame.append(this.card, this.legend, this.regionCard);
+    this.markerCard = this.buildMarkerCard();
+    frame.append(this.card, this.legend, this.regionCard, this.markerCard);
     this.bind();
   }
 
@@ -293,6 +300,10 @@ export class BigMap {
     this.fling = null;
     this.flight = null;
     this.zoomGoal = null;
+    this.hoveredMark = null;
+    this.selectedMark = null;
+    if (this.markerCard) this.markerCard.hidden = true;
+    this.canvas.style.cursor = '';
     this.canvas.classList.remove('dragging');
     this.root.classList.add('hidden');
   }
@@ -397,8 +408,9 @@ export class BigMap {
       else if (e.key === 'v' || e.key === 'V') this.toggleFilter('towns', '#map-filter-towns');
       else if (e.key === 'l' || e.key === 'L') this.toggleLegend();
       else if (e.key === 'c' || e.key === 'C') this.locatePlayer();
-      else if (e.key === 'Backspace' && this.selectedRid !== null) {
-        this.selectedRid = null;
+      else if (e.key === 'Backspace' && (this.selectedMark || this.selectedRid !== null)) {
+        if (this.selectedMark) this.selectMark(null);
+        else this.selectedRid = null;
         this.dirty = true;
         this.updateInfo();
       }
@@ -466,6 +478,9 @@ export class BigMap {
       if (e.type !== 'pointerup' || !g || g.kind !== 'pan') return;
       if (!g.moved) {
         if (e.shiftKey) return this.mark(p.x, p.y);
+        const hit = pickRenderedMark(this.renderedMarks, p.x, p.y, this.coarse ? 26 : 16);
+        if (hit) return this.selectMark(hit);
+        if (this.selectedMark) this.selectMark(null);
         return this.selectCountryAt(p.x, p.y);
       }
       if (performance.now() - g.t < 90 && Math.hypot(g.vx, g.vy) > 150) this.fling = { vx: g.vx, vy: g.vy };
@@ -473,9 +488,11 @@ export class BigMap {
     c.addEventListener('pointerup', release);
     c.addEventListener('pointercancel', release);
     c.addEventListener('pointerleave', (e) => {
-      if (e.relatedTarget instanceof Node && this.regionCard.contains(e.relatedTarget)) return;
+      if (e.relatedTarget instanceof Node && (this.regionCard.contains(e.relatedTarget) || this.markerCard?.contains(e.relatedTarget))) return;
       if (this.pointers.size) return;
       this.cursor = null;
+      this.hoveredMark = null;
+      this.canvas.style.cursor = '';
       if (this.open) this.updateInfo();
     });
     addEventListener('resize', () => {
@@ -547,6 +564,8 @@ export class BigMap {
 
   hoverAt(x, y) {
     this.cursor = [x, y];
+    this.hoveredMark = pickRenderedMark(this.renderedMarks, x, y, 15);
+    this.canvas.style.cursor = this.hoveredMark ? 'pointer' : '';
     this.dirty = true; // a mark's name shows while the mouse is on it
     this.updateInfo();
   }
@@ -601,7 +620,7 @@ export class BigMap {
       ['Region colours', '#e8c46e', () => this.showTiers, () => this.toggleTiers()],
       ['Undiscovered (fog)', '#64748b', () => this.showFog, () => this.toggleFog()],
       ['Quests', '#ffd24a', () => this.filters.quests, () => this.toggleFilter('quests', '#map-filter-quests')],
-      ['Sites & the Twelve', '#bfe6f5', () => this.filters.sites, () => this.toggleFilter('sites', '#map-filter-sites')],
+      ['Boss grounds & sites', '#a83b4a', () => this.filters.sites, () => this.toggleFilter('sites', '#map-filter-sites')],
       ['Dungeons', '#c58bff', () => this.filters.dungeons, () => this.toggleFilter('dungeons', '#map-filter-dungeons')],
       ['Towns & landmarks', '#8be06a', () => this.filters.towns, () => this.toggleFilter('towns', '#map-filter-towns')],
     ].map(([label, color, on, flip]) => {
@@ -918,6 +937,169 @@ export class BigMap {
   }
 
   /**
+   * Builds the marker inspection card shown when a player clicks (PC) or taps (mobile) any map marker.
+   *
+   * How: Creates a `.marker-card` panel with a symbol badge, category pill, close button, title,
+   * region/distance meta line, description, optional cluster list for merged marks, and zoom/remove buttons.
+   * Why: Mobile players cannot hover and PC players need clear details on merged clusters and boss grounds.
+   * Benefits:
+   * - Unified, touch-friendly and click-friendly marker inspection across both PC and mobile.
+   *
+   * @returns {HTMLDivElement} Marker card element.
+   */
+  buildMarkerCard() {
+    const card = document.createElement('div');
+    card.className = 'marker-card';
+    card.hidden = true;
+    const head = document.createElement('div');
+    head.className = 'mc-head';
+    this.mcBadge = document.createElement('span');
+    this.mcBadge.className = 'mc-badge';
+    this.mcCat = document.createElement('span');
+    this.mcCat.className = 'mc-cat';
+    this.mcClose = document.createElement('button');
+    this.mcClose.className = 'mc-close';
+    this.mcClose.type = 'button';
+    this.mcClose.setAttribute('aria-label', 'Close marker details');
+    this.mcClose.textContent = '×';
+    this.mcClose.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.selectMark(null);
+    });
+    head.append(this.mcBadge, this.mcCat, this.mcClose);
+    this.mcTitle = document.createElement('div');
+    this.mcTitle.className = 'mc-title';
+    this.mcMeta = document.createElement('div');
+    this.mcMeta.className = 'mc-meta';
+    this.mcDetail = document.createElement('p');
+    this.mcDetail.className = 'mc-detail';
+    this.mcList = document.createElement('ul');
+    this.mcList.className = 'mc-list';
+    this.mcActions = document.createElement('div');
+    this.mcActions.className = 'mc-actions';
+    this.mcZoom = document.createElement('button');
+    this.mcZoom.className = 'chip';
+    this.mcZoom.type = 'button';
+    this.mcZoom.textContent = 'Zoom here';
+    this.mcZoom.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const sel = this.selectedMark;
+      if (!sel) return;
+      const targetScale = clampScale(Math.max(this.scale * 2, 1.5));
+      const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.fling = null;
+      this.zoomGoal = null;
+      if (still) {
+        this.cx = sel.wx;
+        this.cz = sel.wz;
+        this.scale = targetScale;
+        this.flight = null;
+      } else {
+        this.flight = {
+          from: { cx: this.cx, cz: this.cz, scale: this.scale },
+          to: { cx: sel.wx, cz: sel.wz, scale: targetScale },
+          t0: performance.now(),
+          ms: 550,
+        };
+      }
+      this.dirty = true;
+    });
+    this.mcRemove = document.createElement('button');
+    this.mcRemove.className = 'chip mc-remove';
+    this.mcRemove.type = 'button';
+    this.mcRemove.textContent = 'Remove pin';
+    this.mcRemove.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const sel = this.selectedMark;
+      if (!sel || sel.customPinIndex === null) return;
+      this.game.toggleMarker(sel.wx, sel.wz, 2);
+      this.selectMark(null);
+    });
+    this.mcActions.append(this.mcZoom, this.mcRemove);
+    for (const type of ['pointerdown', 'pointerup', 'wheel', 'dblclick']) card.addEventListener(type, (e) => e.stopPropagation());
+    card.append(head, this.mcTitle, this.mcMeta, this.mcDetail, this.mcList, this.mcActions);
+    return card;
+  }
+
+  /**
+   * Selects or clears an inspected map marker and refreshes the marker detail card.
+   *
+   * How: Formats `hit` with `formatMarkerInspection()`, toggles off if clicking the same marker again,
+   * and updates `this.markerCard` and canvas dirty state.
+   * Why: Lets players on both mobile (tap) and PC (click) inspect any mark on the world map.
+   * Benefits:
+   * - Clean toggle behavior and immediate visual highlight on the map canvas.
+   *
+   * @param {object | null} hit - Hit entry from `pickRenderedMark`, or null to close.
+   */
+  selectMark(hit) {
+    if (!hit) {
+      this.selectedMark = null;
+      this.updateMarkerCard();
+      this.dirty = true;
+      return;
+    }
+    const info = formatMarkerInspection(hit, this.playerMapSpot(), this.game.gen);
+    if (!info) return;
+    if (this.selectedMark && Math.hypot(this.selectedMark.wx - info.wx, this.selectedMark.wz - info.wz) < 1 && this.selectedMark.title === info.title) {
+      this.selectedMark = null;
+    } else {
+      this.selectedMark = info;
+    }
+    this.updateMarkerCard();
+    this.dirty = true;
+  }
+
+  /**
+   * Renders the current `this.selectedMark` details into `.marker-card`.
+   *
+   * How: Populates title, symbol badge, category, distance/region line, detail text, and (for merged
+   * clusters) up to 8 individual items, hiding the card when nothing is selected.
+   * Why: Keeps DOM updates isolated to selection changes rather than per-frame redraws.
+   * Benefits:
+   * - Zero DOM churn while panning or zooming the map.
+   */
+  updateMarkerCard() {
+    if (!this.markerCard) return;
+    const info = this.selectedMark;
+    if (!info) {
+      this.markerCard.hidden = true;
+      return;
+    }
+    this.markerCard.hidden = false;
+    this.markerCard.style.borderLeftColor = info.color;
+    this.mcBadge.textContent = info.symbol;
+    this.mcBadge.style.background = info.color;
+    this.mcCat.textContent = info.category;
+    this.mcTitle.textContent = info.title;
+    this.mcMeta.textContent = [info.regionText, info.distanceText].filter(Boolean).join(' · ');
+    this.mcDetail.textContent = info.detail;
+    this.mcDetail.hidden = !info.detail;
+    this.mcList.replaceChildren();
+    if (info.items.length > 1) {
+      this.mcList.hidden = false;
+      for (const item of info.items.slice(0, 8)) {
+        const li = document.createElement('li');
+        const dot = document.createElement('span');
+        dot.className = 'mc-dot';
+        dot.style.background = item.color;
+        const text = document.createElement('span');
+        text.textContent = item.label;
+        li.append(dot, text);
+        this.mcList.append(li);
+      }
+      if (info.items.length > 8) {
+        const li = document.createElement('li');
+        li.textContent = `+${info.items.length - 8} more marks in this area`;
+        this.mcList.append(li);
+      }
+    } else {
+      this.mcList.hidden = true;
+    }
+    this.mcRemove.hidden = info.customPinIndex === null;
+  }
+
+  /**
    * Updates the right-side region card for the hovered, selected, or player-occupied region.
    *
    * How: Reads `regionLoreOf(regionId)`, `BIOMES[regionId]`, `regionOf(regionId)`, `regionBandText(regionId)`,
@@ -995,8 +1177,8 @@ export class BigMap {
     }
     this.updateRegionCard(this.selectedRid ?? rid);
     const help = this.coarse
-      ? 'Drag to pan · Pinch to zoom · Tap a region'
-      : 'Drag Pan · Scroll Zoom · Click Region · Right-click Mark · L Legend · C Center · Esc Close';
+      ? 'Drag to pan · Pinch to zoom · Tap a mark or region'
+      : 'Drag Pan · Scroll Zoom · Click Mark or Region · Right-click Pin · L Legend · C Center · Esc Close';
     const text = `${route}${here}${help}`;
     if (text !== this.infoText) this.info.textContent = this.infoText = text;
   }
@@ -1537,23 +1719,38 @@ export class BigMap {
 
   // A place to mark: gathered first, then drawn in one pass (see flushMarkers), so marks of a kind that
   // crowd together can be merged into one.
-  marker(wx, wz, color, label, diamond = false, priority = false) {
-    this.pending.push({ unknown: false, wx, wz, color, label, diamond, priority });
+  marker(wx, wz, color, label, diamond = false, priority = false, meta = null) {
+    this.pending.push({ unknown: false, wx, wz, color, label, diamond, priority, ...(meta ?? {}) });
   }
 
-  unknown(wx, wz, label, color = '#6f6880', priority = false) {
-    this.pending.push({ unknown: true, wx, wz, color, label, diamond: false, priority });
+  unknown(wx, wz, label, color = '#6f6880', priority = false, meta = null) {
+    this.pending.push({ unknown: true, wx, wz, color, label, diamond: false, priority, ...(meta ?? {}) });
+  }
+
+  // Draws a soft selection/hover ring behind a marker on screen.
+  drawMarkRing(cx, cy, color, selected = false) {
+    const c = this.ctx;
+    c.save();
+    c.strokeStyle = selected ? '#ffd24a' : '#ffffff';
+    c.lineWidth = selected ? 2.6 : 1.8;
+    c.globalAlpha = selected ? 0.95 : 0.7;
+    c.beginPath();
+    c.arc(cx, cy, selected ? 14 : 12, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
   }
 
   // Draws the marks gathered this frame. A priority mark (you, a job, a city, a raid, the place looked at)
   // always shows, with its name, held at the screen's edge when the place is off it. Any other shows
   // only on screen; marks of one kind within MERGE_PX of each other become one, with how many beside it;
-  // and its name shows only while the mouse is on it.
+  // and its name shows while hovered or tapped/clicked.
   flushMarkers() {
     const marks = this.pending;
     this.pending = [];
+    this.renderedMarks = [];
     const [mx, my] = this.cursor ?? [-1e9, -1e9];
     const near = (x, y, r) => Math.hypot(x - mx, y - my) <= r;
+    const isSelected = (list) => !!this.selectedMark && list.some((m) => Math.hypot(m.wx - this.selectedMark.wx, m.wz - this.selectedMark.wz) < 1);
     const groups = [];
     for (const m of marks) {
       const [x, y] = this.toScreen(m.wx, m.wz);
@@ -1565,16 +1762,29 @@ export class BigMap {
       else groups.push({ kind, x, y, list: [m] });
     }
     for (const g of groups) {
-      const m = g.list[0], hover = near(g.x, g.y, 12);
+      const m = g.list[0];
+      const cx = Math.max(10, Math.min(this.width - 10, g.x));
+      const cy = Math.max(10, Math.min(this.height - 10, g.y));
+      this.renderedMarks.push({ x: cx, y: cy, priority: false, list: g.list });
+      const selected = isSelected(g.list);
+      const hover = near(cx, cy, 14) || selected;
+      if (hover) this.drawMarkRing(cx, cy, m.color, selected);
       const label = g.list.length > 1 ? (hover ? `${m.label} and ${g.list.length - 1} more` : '') : hover ? m.label : '';
-      if (m.unknown) this.drawUnknown(m.wx, m.wz, label, m.color, hover);
-      else this.drawMarker(m.wx, m.wz, m.color, label, m.diamond, hover);
-      if (g.list.length > 1) this.countBadge(g.x, g.y, g.list.length);
+      if (m.unknown) this.drawUnknown(m.wx, m.wz, label, m.color, hover, !!m.revealLabel);
+      else this.drawMarker(m.wx, m.wz, m.color, label, m.diamond, hover, !!m.revealLabel);
+      if (g.list.length > 1) this.countBadge(cx, cy, g.list.length);
     }
     for (const m of marks) {
       if (!m.priority) continue;
-      if (m.unknown) this.drawUnknown(m.wx, m.wz, m.label, m.color, true);
-      else this.drawMarker(m.wx, m.wz, m.color, m.label, m.diamond, true);
+      const [x, y] = this.toScreen(m.wx, m.wz);
+      const pad = m.unknown ? 10 : 8;
+      const cx = Math.max(pad, Math.min(this.width - pad, x));
+      const cy = Math.max(pad, Math.min(this.height - pad, y));
+      this.renderedMarks.push({ x: cx, y: cy, priority: true, list: [m] });
+      const selected = isSelected([m]);
+      if (selected || near(cx, cy, 14)) this.drawMarkRing(cx, cy, m.color, selected);
+      if (m.unknown) this.drawUnknown(m.wx, m.wz, m.label, m.color, true, !!m.revealLabel);
+      else this.drawMarker(m.wx, m.wz, m.color, m.label, m.diamond, true, !!m.revealLabel);
     }
   }
 
@@ -1599,9 +1809,9 @@ export class BigMap {
     c.restore();
   }
 
-  drawMarker(wx, wz, color, label, diamond = false, priority = false) {
+  drawMarker(wx, wz, color, label, diamond = false, priority = false, revealLabel = false) {
     const [x, y] = this.toScreen(wx, wz), c = this.ctx;
-    if (this.hiddenAt(wx, wz)) label = '';
+    if (!revealLabel && this.hiddenAt(wx, wz)) label = '';
     const cx = Math.max(8, Math.min(this.width - 8, x)), cy = Math.max(8, Math.min(this.height - 8, y));
     c.fillStyle = color;
     c.strokeStyle = diamond ? '#ffffff' : BG;
@@ -1630,8 +1840,8 @@ export class BigMap {
     c.fillText(label, cx + (left ? -9 : 9), cy + 4);
   }
 
-  // A place not found yet: a grey disc with a question mark in it, and its name beside it.
-  drawUnknown(wx, wz, label, color = '#6f6880', priority = false) {
+  // A place not found yet: a disc with a question mark in it, and its name beside it.
+  drawUnknown(wx, wz, label, color = '#6f6880', priority = false, revealLabel = false) {
     const [x, y] = this.toScreen(wx, wz), c = this.ctx;
     const cx = Math.max(10, Math.min(this.width - 10, x)), cy = Math.max(10, Math.min(this.height - 10, y));
     c.fillStyle = color;
@@ -1647,7 +1857,7 @@ export class BigMap {
     c.fillStyle = '#ffffff';
     c.fillText('?', cx, cy + 1);
     c.textBaseline = 'alphabetic';
-    if (!label || this.hiddenAt(wx, wz)) return; // not found yet: the mark shows, the name does not
+    if (!label || (!revealLabel && this.hiddenAt(wx, wz))) return; // not found yet: the mark shows, the name does not
     c.font = '800 12px Nunito, sans-serif';
     const w = c.measureText(label).width, left = cx + 12 + w > this.width;
     const bx = left ? cx - 16 - w : cx + 8;
@@ -1682,14 +1892,18 @@ export class BigMap {
   }
 
   /**
-   * Draws world-map markers, regional quest opportunities, hidden-region hints, and settlements.
+   * Draws world-map markers with gradual discovery, region-gated `?` boss grounds, and rich
+   * metadata for both PC and mobile marker inspection.
    *
-   * How: Renders high-priority markers (`You`, active quests, guide targets) first so collision-checked
-   * labels stay stable, then draws regional quest pins (`!`) across visible settlements/ports so
-   * every continent displays work to pursue, and respects fog-of-war for unexplored landmarks.
-   * Why: Eliminates overlapping text clutter while showing quests and hidden regions across the world.
+   * How: Renders player-owned and active story/quest markers immediately, gates world cities,
+   * dungeons, fortresses, settlements, and landmarks behind exploration/discovery, and draws all
+   * boss grounds (Keepers, Twelve Seals, Great Creature arenas) strictly as `?` pins once their
+   * containing region is discovered.
+   * Why: Prevents dozens of distant markers from confusing new players at the start of the story
+   * while making every visible mark inspectable on both PC and mobile.
    * Benefits:
-   * - Players can spot quests and uncharted territories across every ocean and continent.
+   * - Clean, progressive world map that grows naturally as the player explores Emberglade.
+   * - Unified `?` boss-ground rule across every region.
    */
   drawMarkers() {
     this.labelBoxes = [...(this.regionBoxes ?? [])]; // the region names hold their ground: no place's name is laid over one
@@ -1703,85 +1917,201 @@ export class BigMap {
       activeHunterIds.add(h.rosterId ?? h.id);
       const color = h.faction === 'guild' ? '#ffb833' : '#ff2e3b';
       const tag = h.faction === 'guild' ? `Guild ${h.guildRank}` : `Merc T${h.tier}`;
-      this.marker(h.x, h.z, color, `⚔ ${h.name} (${tag} · Lv ${h.lv})`, true, true);
+      this.marker(h.x, h.z, color, `⚔ ${h.name} (${tag} · Lv ${h.lv})`, true, true, {
+        category: 'Pursuer',
+        detail: `${tag} hunter pursuing you.`,
+        revealLabel: true,
+      });
     }
     for (const h of g.mercenaries?.roster ?? []) {
       if (activeHunterIds.has(h.id) || g.mercenaries.defeated.has(h.id) || !g.mercenaries.isDiscovered(h.id)) continue;
-      this.marker(h.x, h.z, '#d99a4a', `${h.shortName} (Lv ${h.lv} · ${h.activity ?? 'Roaming'})`);
+      this.marker(h.x, h.z, '#d99a4a', `${h.shortName} (Lv ${h.lv} · ${h.activity ?? 'Roaming'})`, false, false, {
+        category: 'Hunter',
+        detail: `Discovered ${h.faction === 'guild' ? 'Guild enforcer' : 'mercenary'} (Lv ${h.lv}).`,
+        revealLabel: true,
+      });
     }
-    for (const v of g.vehicles) this.marker(v.x, v.z, '#ff9a3a', ITEMS[v.kind]?.name ?? 'Vehicle');
-    if (p.lost) this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack', true, true);
+    for (const v of g.vehicles) {
+      this.marker(v.x, v.z, '#ff9a3a', ITEMS[v.kind]?.name ?? 'Vehicle', false, false, {
+        category: 'Vehicle',
+        detail: 'Your parked vehicle.',
+        revealLabel: true,
+      });
+    }
+    if (p.lost) {
+      this.marker(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', 'Dropped pack', true, true, {
+        category: 'Dropped Pack',
+        detail: 'Walk here to recover your dropped items.',
+        revealLabel: true,
+      });
+    }
     // (a job's own mark gives way to the guide's, where the guide is showing the same place)
     const guided = [this.survey, g.guide?.mark].filter((s) => s?.x !== undefined);
     if (this.filters.quests) {
       for (const q of g.quests.list) {
         if (q.x !== undefined && !guided.some((s) => s.x === q.x && s.z === q.z)) {
-          this.marker(q.x, q.z, q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a', q.type === 'hunt' ? `Lair: ${q.name}` : q.type === 'track' ? 'Trail' : `Parcel for ${q.toName}`, true, true);
+          this.marker(
+            q.x,
+            q.z,
+            q.type === 'hunt' ? '#ff5a3a' : q.type === 'track' ? '#ffd24a' : '#b9e89a',
+            q.type === 'hunt' ? `Lair: ${q.name}` : q.type === 'track' ? 'Trail' : `Parcel for ${q.toName}`,
+            true,
+            true,
+            { category: 'Active Quest', detail: q.note || 'Active Guild contract target.', revealLabel: true },
+          );
         }
       }
     }
-    this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start');
+    this.marker(p.spawn.x + 0.5, p.spawn.z + 0.5, '#b9e89a', 'Start', false, false, {
+      category: 'Camp',
+      detail: 'Where your journey began.',
+      revealLabel: true,
+    });
     const camp = g.story.campPlace();
-    if (camp?.seen) this.marker(camp.x, camp.z, '#e8a24a', "Hesper's camp");
+    if (camp?.seen) {
+      this.marker(camp.x, camp.z, '#e8a24a', "Hesper's camp", false, false, {
+        category: 'Story Camp',
+        detail: "Hesper's watchfire. Speak with Hesper to advance the story.",
+        revealLabel: true,
+      });
+    }
     const begin = g.gen?.beginningCity;
-    if (begin) this.marker(begin.x, begin.z, '#78e87c', '✦ City of Beginning', true, true);
+    if (begin && isSpotExplored(g, begin.x, begin.z, this.showFog)) {
+      this.marker(begin.x, begin.z, '#78e87c', '✦ City of Beginning', true, true, {
+        category: 'City',
+        detail: 'Starter sanctuary city with shops, Guild hall, and trainers.',
+        revealLabel: true,
+      });
+    }
     const exile = g.gen?.exileCity;
-    if (exile) this.marker(exile.x, exile.z, '#5ce1e6', '★ Great Exile Pardon City of Velaris', true, true);
+    if (exile && (isSpotExplored(g, exile.x, exile.z, this.showFog) || (g.law?.bountyLevel ?? 0) > 0)) {
+      this.marker(exile.x, exile.z, '#5ce1e6', '★ Great Exile Pardon City of Velaris', true, true, {
+        category: 'Sanctuary City',
+        detail: 'Safe haven for outlaws. Pay bounties or trade under the peace ward.',
+        revealLabel: true,
+      });
+    }
     const colosseum = g.gen?.colosseum;
-    if (colosseum) this.marker(colosseum.x, colosseum.z, '#e8c26a', `⚔ ${colosseum.name} · ${g.colosseum?.rankName ?? 'Sand'} rank`, true, true);
+    if (colosseum && isSpotExplored(g, colosseum.x, colosseum.z, this.showFog)) {
+      this.marker(colosseum.x, colosseum.z, '#e8c26a', `⚔ ${colosseum.name} · ${g.colosseum?.rankName ?? 'Sand'} rank`, true, true, {
+        category: 'Arena',
+        detail: 'Challenge gladiators and climb Colosseum ranks.',
+        revealLabel: true,
+      });
+    }
     for (const site of g.gen?.hermitages ?? []) {
       const teacher = teacherById(site.teacherId);
-      if ((g.progress?.level ?? 1) >= (teacher?.minLevel ?? Infinity) || Math.hypot(site.x - p.x, site.z - p.z) <= 60) {
-        this.marker(site.x, site.z, '#d9b45f', `☯ ${teacher?.name ?? 'Path Teacher'} · Hermitage`, true, true);
+      if (isSpotExplored(g, site.x, site.z, this.showFog) && ((g.progress?.level ?? 1) >= (teacher?.minLevel ?? Infinity) || Math.hypot(site.x - p.x, site.z - p.z) <= 60)) {
+        this.marker(site.x, site.z, '#d9b45f', `☯ ${teacher?.name ?? 'Path Teacher'} · Hermitage`, true, true, {
+          category: 'Hermitage',
+          detail: 'Master hermitage. Train to unlock path techniques.',
+          revealLabel: true,
+        });
       }
     }
     const home = g.wakeCheckpoint();
-    if (home.kind !== 'start') this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind]);
+    if (home.kind !== 'start') {
+      const homeName = { sleep: 'Bed', camp: 'Campsite', morning: 'Morning camp' }[home.kind];
+      this.marker(home.x + 0.5, home.z + 0.5, '#ffd24a', homeName, false, false, {
+        category: 'Checkpoint',
+        detail: 'Your current wake-up checkpoint.',
+        revealLabel: true,
+      });
+    }
     if (this.filters.sites) {
-      this.marker(g.gen.frostCentre.x, g.gen.frostCentre.z, '#bfe6f5', BIOMES.winter.name);
-      this.marker(g.gen.heatCentre.x, g.gen.heatCentre.z, '#ff7a1a', BIOMES.volcano.name);
-      for (const [id, site] of g.encounters.sites) {
-        const k = KEEPER_BY_ID[id];
-        if (g.encounters.restored.has(id)) this.marker(site.x, site.z, '#ffd24a', k.site + ' ✓');
-        else if (g.encounters.discovered.has(id)) this.marker(site.x, site.z, '#ff6a8a', k.name);
-        else this.unknown(site.x, site.z, k.site);
+      if (isSpotExplored(g, g.gen.frostCentre.x, g.gen.frostCentre.z, this.showFog)) {
+        this.marker(g.gen.frostCentre.x, g.gen.frostCentre.z, '#bfe6f5', BIOMES.winter.name, false, false, {
+          category: 'Harsh Region',
+          detail: 'Heart of the Frozen Wastes. Bring cold protection.',
+        });
       }
-      for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b', t.back ? `${t.name} (returns day ${t.back})` : t.name);
-      for (const m of g.twelve.marks()) {
-        this.marker(m.x, m.z, m.color, m.state === 'dormant' ? `◇ ${m.label}` : m.label);
+      if (isSpotExplored(g, g.gen.heatCentre.x, g.gen.heatCentre.z, this.showFog)) {
+        this.marker(g.gen.heatCentre.x, g.gen.heatCentre.z, '#ff7a1a', BIOMES.volcano.name, false, false, {
+          category: 'Harsh Region',
+          detail: 'Heart of the Volcano. Bring heat protection.',
+        });
+      }
+      // All boss grounds (Keepers, Twelve Seals, Great Creature arenas): always `?`, shown once region is discovered
+      const bosses = bossGroundMarks(g, {
+        showFog: this.showFog,
+        boxes: this.overlay().geo.box,
+        deadline: performance.now() + 2.5,
+      });
+      if (bosses.more) this.dirty = true;
+      for (const b of bosses.list) {
+        this.unknown(b.wx, b.wz, b.label, b.color, b.priority, {
+          category: b.category,
+          detail: b.detail,
+          revealLabel: true,
+        });
       }
     }
-    // 4 Known Dungeons, 12 Calamity Dungeons (Lv 100+), and discovered/regional Guild dungeons.
-    // Zoom-aware: when zoomed far out across continents (< 0.22 px/tile), show only global Known,
-    // Calamity, and player-discovered Uncharted dungeons so continents stay crisp and uncluttered.
+    // Dungeons: revealed gradually once explored or discovered (no continental clutter at game start)
     if (this.filters.dungeons && g.dungeons) {
       const rx = this.width / (2 * this.scale), rz = this.height / (2 * this.scale);
       const dReach = this.scale >= 0.22 ? Math.min(Math.hypot(rx, rz), 3200) : 0;
       for (const m of g.dungeons.marks(this.cx, this.cz, dReach)) {
+        if (!canShowDungeonMark(g, m, this.showFog)) continue;
         if (m.kind === 'regional' && (Math.abs(m.x - this.cx) > rx + 40 || Math.abs(m.z - this.cz) > rz + 40)) continue;
-        this.marker(m.x, m.z, m.color, m.label, !!m.diamond, !!m.priority);
+        const detail = m.kind === 'calamity'
+          ? 'High-level Calamity Dungeon. Enter on foot to descend.'
+          : m.kind === 'uncharted'
+            ? 'Uncharted dungeon. Report it to the Adventurers\' Guild for a bonus.'
+            : 'Walkable 3D dungeon. Enter on foot to delve and mine rare ores.';
+        this.marker(m.x, m.z, m.color, m.label, !!m.diamond, !!m.priority, {
+          category: m.kind === 'calamity' ? 'Calamity Dungeon' : 'Dungeon',
+          detail,
+          revealLabel: true,
+        });
       }
     }
-    // 48 Continental Fortresses & 180 World / Mercenary Story Quests (zoom-aware per world-scale-distribution)
+    // Fortresses & World Story Quests: tracked quest always shows; other sites appear once discovered/explored
     if ((this.filters.quests || this.filters.sites) && g.worldStory) {
       const rx = this.width / (2 * this.scale), rz = this.height / (2 * this.scale);
       for (const m of g.worldStory.mapMarks(this.scale, this.cx, this.cz, rx, rz)) {
-        this.marker(m.x, m.z, m.color, m.label, !!m.diamond, !!m.priority);
+        if (!canShowWorldStoryMark(g, m, this.showFog)) continue;
+        this.marker(m.x, m.z, m.color, m.label, !!m.diamond, !!m.priority, {
+          category: m.kind === 'fortress' ? 'Fortress' : 'Story Quest',
+          detail: m.kind === 'fortress' ? 'Enemy fortress. Defeat the garrison to liberate it.' : 'World story objective.',
+          revealLabel: true,
+        });
       }
     }
     // a great creature on the march (or about to break loose), and the castle it is making for
     const dis = g.disasters.current, coming = g.disasters.coming;
-    if (dis) this.marker(dis.x, dis.z, '#ff2a2a', `Raid: ${dis.name} (${Math.ceil(g.disasters.daysLeft())}d left)`, true, true);
+    if (dis) {
+      this.marker(dis.x, dis.z, '#ff2a2a', `Raid: ${dis.name} (${Math.ceil(g.disasters.daysLeft())}d left)`, true, true, {
+        category: 'Disaster Raid',
+        detail: 'Great creature marching across the land. Intercept it before it reaches the castle.',
+        revealLabel: true,
+      });
+    }
     // the villages still on its road
     const road = dis ? dis.stops.slice(dis.stop, -1) : coming?.stops?.slice(0, -1) ?? [];
-    for (const s of road) this.marker(s.x, s.z, '#ff9a5a', `In its path: ${s.name}`, true);
-    if (coming) this.marker(coming.from.x, coming.from.z, '#ff2a2a', `Breaking loose: ${coming.name}`, true);
+    for (const s of road) {
+      this.marker(s.x, s.z, '#ff9a5a', `In its path: ${s.name}`, true, false, {
+        category: 'Raid Path',
+        detail: 'Settlement in the marching boss\'s path.',
+        revealLabel: true,
+      });
+    }
+    if (coming) {
+      this.marker(coming.from.x, coming.from.z, '#ff2a2a', `Breaking loose: ${coming.name}`, true, false, {
+        category: 'Disaster Warning',
+        detail: 'Boss stirring in its territory.',
+        revealLabel: true,
+      });
+    }
     const target = dis ?? coming;
     if (target) {
       const castle = dis ? dis.stops.at(-1) : coming;
-      this.marker(castle.x, castle.z, '#ff7a3a', `${target.name} marches on ${target.placeName}`, true);
+      this.marker(castle.x, castle.z, '#ff7a3a', `${target.name} marches on ${target.placeName}`, true, false, {
+        category: 'Raid Target',
+        detail: 'Target castle under threat.',
+        revealLabel: true,
+      });
     }
-    // Regional quests & settlements across the visible world (capped radius when zoomed far out for 60fps)
+    // Settlements & regional contracts: only show once explored (no unexplored `?` spam)
     const reachX = this.width / (2 * this.scale), reachZ = this.height / (2 * this.scale);
     const queryReach = Math.min(Math.hypot(reachX, reachZ), 9000);
     const seenSectors = new Set();
@@ -1791,17 +2121,24 @@ export class BigMap {
         .sort((a, b) => a.key.localeCompare(b.key));
       for (const st of settlements) {
         if (Math.abs(st.x - this.cx) > reachX || Math.abs(st.z - this.cz) > reachZ) continue;
-        const explored = !this.showFog || (g.isExploredAt?.(st.x, st.z) ?? true);
+        const explored = isSpotExplored(g, st.x, st.z, this.showFog);
+        if (!explored) continue;
         if (sectorSize) {
           if (!this.filters.quests || seenSectors.size >= 8) continue;
           const sk = `${Math.floor(st.x / sectorSize)},${Math.floor(st.z / sectorSize)}`;
           if (seenSectors.has(sk)) continue;
           seenSectors.add(sk);
-          if (explored) this.marker(st.x, st.z, '#ffd24a', `! ${st.name}`, true);
-          else this.unknown(st.x, st.z, 'Uncharted Contract', '#9a7b3c');
+          this.marker(st.x, st.z, '#ffd24a', `! ${st.name}`, true, false, {
+            category: 'Settlement',
+            detail: 'Discovered settlement with local work and trade.',
+            revealLabel: true,
+          });
         } else if (this.filters.towns) {
-          if (explored) this.marker(st.x, st.z, st.kind === 'village' ? '#f2c94c' : '#c9c9d6', st.name);
-          else if (st.kind === 'castle') this.unknown(st.x, st.z, 'Uncharted Keep', '#5b6478');
+          this.marker(st.x, st.z, st.kind === 'village' ? '#f2c94c' : '#c9c9d6', st.name, false, false, {
+            category: st.kind === 'castle' ? 'Castle' : 'Village',
+            detail: st.kind === 'castle' ? 'Fortified castle and garrison.' : 'Village with traders and villagers.',
+            revealLabel: true,
+          });
         }
       }
     }
@@ -1812,23 +2149,49 @@ export class BigMap {
       const marks = g.gen.landmarksIn(this.cx - rx, this.cz - rz, this.cx + rx, this.cz + rz, performance.now() + LABEL_MS);
       if (marks.more) this.dirty = true; // more next frame
       for (const lm of marks) {
-        if (this.showFog && !(g.isExploredAt?.(lm.x, lm.z) ?? true)) continue;
-        this.marker(lm.x, lm.z, '#5fd0c4', g.gen.restored.has(lm.key) ? lm.name.replace(/ Ruin$/, ' House') : lm.name);
+        if (!isSpotExplored(g, lm.x, lm.z, this.showFog)) continue;
+        const restored = g.gen.restored.has(lm.key);
+        this.marker(lm.x, lm.z, '#5fd0c4', restored ? lm.name.replace(/ Ruin$/, ' House') : lm.name, false, false, {
+          category: 'Landmark',
+          detail: restored ? 'Restored landmark.' : 'Discovered world landmark.',
+          revealLabel: true,
+        });
       }
     }
     // the job being followed, and the place a job was looked up for: a whole country gets a ring
     const s = this.survey, mark = g.guide?.mark;
-    if (mark && mark !== s) this.marker(mark.x, mark.z, mark.color, mark.name, true, true);
+    if (mark && mark !== s) {
+      this.marker(mark.x, mark.z, mark.color, mark.name, true, true, {
+        category: 'Guided Objective',
+        detail: mark.note || 'Your active guided objective.',
+        revealLabel: true,
+      });
+    }
     if (s?.x !== undefined) {
       if (s.area) this.ring(s.x, s.z, s.color ?? '#ffd24a');
-      this.marker(s.x, s.z, s.color ?? '#ffd24a', s.name, !!s.note, true);
+      this.marker(s.x, s.z, s.color ?? '#ffd24a', s.name, !!s.note, true, {
+        category: 'Guided Objective',
+        detail: s.note || 'Marked location.',
+        revealLabel: true,
+      });
     }
     g.markers.forEach((m, i) => {
       if (s?.x === m.x && s.z === m.z) return; // the place being looked at, named already
-      this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true);
+      this.marker(m.x, m.z, m.color, m.treasure ? 'Buried treasure' : 'Marker ' + (i + 1), true, false, {
+        category: m.treasure ? 'Treasure' : 'Custom Pin',
+        detail: m.treasure ? 'Dig here to unearth buried treasure.' : 'Your custom map pin.',
+        revealLabel: true,
+        customPinIndex: m.treasure ? null : i,
+      });
     });
     // the first place to find in Exploration, drawn over every other name so it is never hidden
-    if (camp && !camp.seen) this.unknown(camp.x, camp.z, "Hesper's camp", '#c9771f', true);
+    if (camp && !camp.seen) {
+      this.unknown(camp.x, camp.z, "Hesper's camp", '#c9771f', true, {
+        category: 'Story Clue',
+        detail: "Search this area to find Hesper's camp.",
+        revealLabel: true,
+      });
+    }
     this.flushMarkers();
     this.drawPlayer(spot);
   }
