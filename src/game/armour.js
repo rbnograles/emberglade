@@ -14,6 +14,7 @@
  * - Guarantees old save slot indices stay stable while expanding sets from 5 to 6 pieces.
  * - Lets players recover broken or lost Guild rank armor pieces once earned, without spoiling locked ranks.
  */
+import { prdChance } from './enhance.js';
 
 // [family, armId, armName, legId, legName, shoulderId, shoulderName, armStat, legStat, shoulderStat, tier, armDef, legDef, shoulderDef, colour, extra]
 const LIMBS = [
@@ -456,12 +457,14 @@ export function speciesExclusiveArmorPiece(tier, kind) {
  * @param {Set<string>|Iterable<string>|null} [ownedIds=null] - Piece IDs the player already holds, wears, or discovered.
  * @param {() => number} [rng=Math.random] - Uniform random generator in `[0, 1)`.
  * @param {string|null} [kind=null] - Optional defeated creature species id (`enemy.kind`).
+ * @param {number} [failCount=0] - Consecutive failed armor rolls for this tier (PRD pity).
  * @returns {string[]} Array of dropped armor piece item IDs (empty when no armor dropped).
  */
-export function rollTierArmorDrop(tier, ownedIds = null, rng = Math.random, kind = null) {
+export function rollTierArmorDrop(tier, ownedIds = null, rng = Math.random, kind = null, failCount = 0) {
   const def = TIER_SET[tier];
   if (!def) return [];
-  if (def.dropChance < 1 && rng() >= def.dropChance) return [];
+  const chance = prdChance(def.dropChance, failCount, 0.06, 2);
+  if (chance < 1 && rng() >= chance) return [];
   const fixedPiece = speciesExclusiveArmorPiece(tier, kind);
   if (fixedPiece) return [fixedPiece];
   const all = tierSetPieces(tier);

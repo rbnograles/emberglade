@@ -1,6 +1,6 @@
 import { turnedRoof, roofItem } from '../world/castle-roofs.js';
 import { Encounters } from './encounters.js';
-import { ENHANCEMENTS, LOOT, fits, enhancementEffects } from './enhance.js';
+import { ENHANCEMENTS, LOOT, fits, enhancementEffects, effectiveLootBonus } from './enhance.js';
 import { isQuestUnlocked, unlockRuleOf, newlyUnlockedFeatures } from './unlocks.js';
 import { Progress, xpFor, killXp, limitMod, VITALITY_HEALTH, LEVELLED_KILL_SHARE, GREAT_KILL_XP } from './progress.js';
 import { Actives, WEAK_TAKES, WEAK_DEALS, RAGE_DEALS, SOVEREIGN_HOVER } from './actives.js';
@@ -6942,7 +6942,7 @@ export class Game {
     this.dungeons?.onEnemySlain(e);
     this.worldStory?.onCreatureSlain(e, biome);
     this.giveDrops(LOOT[e.kind] ?? []);
-    if (Math.random() < this.mod('loot')) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
+    if (Math.random() < effectiveLootBonus(this.mod('loot'))) this.giveDrops(LOOT[e.kind] ?? []); // Trophy hunter and the like
     const dropIds = this.awardTierArmorDrop(tier, e);
     const poseidonIds = e.kind === 'kraken' ? this.awardPoseidonArmorDrop() : [];
     const weaponDrop = this.awardCreatureWeaponDrop(e);
@@ -6983,7 +6983,9 @@ export class Game {
     if (!enemy?.kind) return null;
     const owned = new Set(this.journal.items);
     for (const s of this.inv.slots) if (s?.id) owned.add(s.id);
-    const weaponId = rollCreatureWeaponDrop(enemy.kind, owned, rng);
+    const failCount = this.progress?.pity?.weapon ?? 0;
+    const weaponId = rollCreatureWeaponDrop(enemy.kind, owned, rng, failCount);
+    if (this.progress?.pity) this.progress.pity.weapon = weaponId ? 0 : failCount + 1;
     if (!weaponId || !ITEMS[weaponId]) return null;
     this.give(weaponId, 1);
     this.toast(`Weapon drop: ${ITEMS[weaponId].name}!`);
@@ -7037,7 +7039,9 @@ export class Game {
     const owned = new Set(this.journal.items);
     for (const s of this.inv.slots) if (s?.id) owned.add(s.id);
     for (const s of this.armor.slots) if (s?.id) owned.add(s.id);
-    const pieces = rollTierArmorDrop(tier, owned, rng, enemy?.kind ?? null);
+    const failCount = this.progress?.pity?.armor?.[tier] ?? 0;
+    const pieces = rollTierArmorDrop(tier, owned, rng, enemy?.kind ?? null, failCount);
+    if (this.progress?.pity?.armor) this.progress.pity.armor[tier] = pieces.length ? 0 : failCount + 1;
     if (!pieces.length) return [];
     const set = TIER_SET[tier];
     for (const id of pieces) {

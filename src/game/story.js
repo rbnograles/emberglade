@@ -20,7 +20,7 @@ export const SEEN_RANGE = 200; // tiles: the camp's smoke is seen from this far
 export const REACH_VILLAGE = 30; // tiles: the village of day 3 is found on coming this close
 export const RUMOUR_ROUND = 50; // a rumour's distance, to the nearest this many tiles
 export const END_COINS = 30; // what the end of the prologue pays
-export const END_SHARE = 0.75; // and this much of a level
+export const END_SHARE = 0.45; // and this much of a level
 
 // The first thing she says, by how the world began.
 export const MEET = {
@@ -36,24 +36,24 @@ export const MEET = {
 export const PROLOGUE = [
   {
     steps: [
-      { text: 'Speak to Hesper at her camp', need: { 'talk:hesper': 1 }, xp: 8, say: 'Sit, if you like. The fire is warm.' },
-      { text: 'Make a campfire and place it before dark', need: { 'place:campfire': 1 }, xp: 15, say: 'The dusk comes earlier every year. Before it comes tonight, make a fire of your own: wood, stone and a little patience. Mine is for me.' },
-      { text: 'Live through the night', need: { dawn: 1 }, night: true, xp: 25, say: 'Stay near your fire tonight. Light keeps the gloomlings back. Come dawn, we will see what you are made of.' },
+      { text: 'Speak to Hesper at her camp', need: { 'talk:hesper': 1 }, xp: 5, say: 'Sit, if you like. The fire is warm.' },
+      { text: 'Make a campfire and place it before dark', need: { 'place:campfire': 1 }, xp: 10, say: 'The dusk comes earlier every year. Before it comes tonight, make a fire of your own: wood, stone and a little patience. Mine is for me.' },
+      { text: 'Live through the night', need: { dawn: 1 }, night: true, xp: 15, say: 'Stay near your fire tonight. Light keeps the gloomlings back. Come dawn, we will see what you are made of.' },
     ],
     close: "You're still here. That's more than most manage on their first night. The gloomlings came to the edge of your light and no further. Remember that: the dark only takes what it can reach. Rest. I'll have more for you at dawn.",
   },
   {
     steps: [
-      { text: 'Craft a stone axe and a stone pickaxe', need: { 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 }, xp: 25, say: 'Hands are good. Tools are better. An axe and a pickaxe; stone will do for now.' },
-      { text: 'Build a shelter with 4 walls, a door and a building block', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, xp: 35, say: 'A fire keeps the dark off your face. Lay a foundation block, put up four walls and fit a door. Then you have a place to rest.' },
-      { text: 'Sleep in a bed', need: { sleep: 1 }, xp: 35, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
+      { text: 'Craft a stone axe and a stone pickaxe', need: { 'craft:stone_axe': 1, 'craft:stone_pickaxe': 1 }, xp: 10, say: 'Hands are good. Tools are better. An axe and a pickaxe; stone will do for now.' },
+      { text: 'Build a shelter with 4 walls, a door and a building block', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, xp: 15, say: 'A fire keeps the dark off your face. Lay a foundation block, put up four walls and fit a door. Then you have a place to rest.' },
+      { text: 'Sleep in a bed', need: { sleep: 1 }, xp: 15, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
     ],
     close: "A fire, a roof and a bed. That is all a hearth ever was, at the start. Tomorrow I want you to walk to the City of Beginning and meet the people of this country. Listen to how they talk about the evenings.",
   },
   {
     steps: [
-      { text: 'Travel to {village}, {far} tiles to the {way}', need: { reach: 1 }, xp: 45, say: "{village} lies {far} tiles to the {way}. Go there — every traveller in this country begins their journey within its walls. They'll know my name, though they may not say it kindly." },
-      { text: 'Speak to anyone in {village}', need: { 'talk:village': 1 }, xp: 30, say: 'Speak to someone in {village} — Elder Rowan, the Guildmaster, or any citizen. Ask how long the evenings have been drawing in.' },
+      { text: 'Travel to {village}, {far} tiles to the {way}', need: { reach: 1 }, xp: 20, say: "{village} lies {far} tiles to the {way}. Go there — every traveller in this country begins their journey within its walls. They'll know my name, though they may not say it kindly." },
+      { text: 'Speak to anyone in {village}', need: { 'talk:village': 1 }, xp: 15, say: 'Speak to someone in {village} — Elder Rowan, the Guildmaster, or any citizen. Ask how long the evenings have been drawing in.' },
       { text: 'Go back to Hesper', need: { 'talk:hesper': 1 }, xp: 0, say: 'Well? Come back and tell me what they said.' },
     ],
   },
