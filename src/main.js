@@ -4,6 +4,7 @@ import { WebGPURenderer } from 'three/webgpu';
 import { installControllers } from './ui/controllers.js';
 import { onPress, DOUBLE_TAP_MS } from './ui/touch-look.js';
 import { ChestGlow } from './render/chestglow.js';
+import { LootView } from './render/loot.js';
 import { Windmills } from './render/windmills.js';
 import { SkillAim, skillShape } from './render/skillaim.js';
 import { seesTreasure } from './game/classes.js';
@@ -697,6 +698,7 @@ scene.add(torch);
 // treasure chests nearby wear a sheen; for an eye for treasure (a Hunter or Forager, or any rank in
 // the Hunter branch) it glows in the chest's tier colour from much further
 const chestGlow = new ChestGlow(scene, models);
+const lootView = new LootView(scene, game, itemModels); // creature loot left floating by a full bag
 const windmills = new Windmills(scene, models);
 const keenEye = () => seesTreasure(game.character) || [...game.progress.ranks.keys()].some((id) => NODE[id]?.branch === 'hunter');
 
@@ -4032,6 +4034,7 @@ function step(dt, realDt = dt) {
   hakiRadiusUi.update();
   updateSkillGuide();
   chestGlow.update(dt, clock, () => chunks.chests(), p.x, p.z, keenEye());
+  lootView.update(clock);
   windmills.update(dt, clock, () => chunks.sails(), p.x, p.z);
   // Avatar: the character stands taller while it lasts
   const grow = game.mod('grow') ? 1.3 : 1;
