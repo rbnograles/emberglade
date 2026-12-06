@@ -4,7 +4,6 @@ import { xpToNext, MAX_LEVEL, STATS } from '../game/progress.js';
 import { gearBonus, gearRank } from '../game/gear.js';
 import { RARITIES, OUTFITS } from '../game/outfits.js';
 import { unlockRuleOf, isFeatureUnlocked } from '../game/unlocks.js';
-import { getGuideStep } from '../game/guide-story.js';
 import { autoNeedAction } from './touch-actions.js';
 import { setTip, hexOf } from './set-view.js';
 import { weaponSourceBadges, tierPieceHuntInfo } from './weapon-view.js';
@@ -364,37 +363,7 @@ export class Hud {
     });
     this.questsCollapsed = false;
     this.questsBeforeBossFight = null;
-    this.guideCollapsed = TOUCH;
-    this.seenChronicle = false;
     this.touchActive = TOUCH;
-    this.lastHighlightEl = null;
-    const guideBox = $('guide-story');
-    const guideToggle = $('guide-story-toggle');
-    if (guideBox) {
-      for (const ev of ['mousedown', 'pointerdown']) guideBox.addEventListener(ev, (e) => e.stopPropagation());
-      guideToggle?.addEventListener('keydown', (e) => {
-        if (e.key === ' ') e.stopPropagation();
-      });
-      const updateGuideDisclosure = () => {
-        guideBox.classList.toggle('collapsed', this.guideCollapsed);
-        $('guide-story-details').hidden = this.guideCollapsed;
-        if (guideToggle) {
-          guideToggle.setAttribute('aria-expanded', String(!this.guideCollapsed));
-          guideToggle.setAttribute('aria-label', this.guideCollapsed ? 'Show guide' : 'Hide guide');
-          guideToggle.textContent = this.guideCollapsed ? '+' : '−';
-        }
-      };
-      const toggleGuide = (e) => {
-        e.stopPropagation();
-        this.guideCollapsed = !this.guideCollapsed;
-        updateGuideDisclosure();
-      };
-      updateGuideDisclosure();
-      guideToggle?.addEventListener('click', toggleGuide);
-      guideBox.querySelector('.guide-story-head')?.addEventListener('click', (e) => {
-        if (this.guideCollapsed && !e.target.closest('button')) toggleGuide(e);
-      });
-    }
     const questToggle = $('quests').querySelector('[data-quests-toggle]');
     questToggle.addEventListener('keydown', (e) => {
       if (e.key === ' ') e.stopPropagation(); // Space is also the default game jump key.
@@ -853,7 +822,6 @@ export class Hud {
       delete prompt.dataset.need;
       prompt.className = 'hidden';
     }
-    this.refreshGuideStory();
     setBar(this.hearts, p.health, g.maxHealth);
     setBar(this.hunger, p.hunger);
     setBar(this.thirst, p.thirst);
@@ -898,84 +866,6 @@ export class Hud {
       renderSlot(el, g.inv.slots[i], waterGauge(g.inv.slots[i], p));
       el.classList.toggle('selected', i === g.selected);
     });
-  }
-
-  /**
-   * Refreshes the Progressing Story & Action Button Guide banner (`#guide-story`) and applies a
-   * gentle golden highlight pulse to the relevant HUD/touch button for the current step.
-   *
-   * How: Queries `getGuideStep(this.game, { seenChronicle })`, updates badge/title/storyLine/action
-   * text only when the step, input mode, or displayed keys change, and toggles `.guide-pulse` on the step's target
-   * DOM selector when visible.
-   * Why: Gives new players clear, step-by-step narrative guidance naming the exact button/key to
-   * press next as they progress through Hesper's camp, crafting, survival, and early unlocks.
-   * Benefits:
-   * - Zero DOM churn on steady frames via signature diffing.
-   * - Adapts automatically between Desktop keybinds and Touch action button names.
-   *
-   * @returns {void}
-   */
-  refreshGuideStory() {
-    const box = $('guide-story');
-    if (!box) return;
-    const step = getGuideStep(this.game, { seenChronicle: this.seenChronicle });
-    const useTouch = !!(TOUCH || this.touchActive);
-    const action = useTouch ? step?.actionTouch : step?.actionDesktop;
-    const hasControls = Array.isArray(action);
-    const keyLabel = (control) => !useTouch && Object.hasOwn(settings.keys, control)
-      ? keyName(settings.keys[control]) : control;
-    const controlsKey = hasControls ? action.map(([, control]) => keyLabel(control)).join('|') : '';
-    const key = step ? `${step.id}|${useTouch}|${controlsKey}` : '';
-    if (this.guideKey !== key) {
-      this.guideKey = key;
-      if (this.lastHighlightEl) {
-        this.lastHighlightEl.classList.remove('guide-pulse');
-        this.lastHighlightEl = null;
-      }
-      box.classList.toggle('hidden', !step);
-      if (step) {
-        $('guide-story-badge').textContent = step.badge;
-        $('guide-story-title').textContent = step.title;
-        $('guide-story-line').textContent = step.storyLine;
-        const requirements = $('guide-story-requirements');
-        requirements.textContent = step.requirements ?? '';
-        requirements.hidden = !step.requirements;
-        const actionBox = $('guide-story-action');
-        if (hasControls) {
-          const list = document.createElement('ul');
-          list.className = 'guide-story-controls';
-          list.setAttribute('aria-label', 'Controls');
-          for (const [label, control] of action) {
-            const row = document.createElement('li');
-            const task = document.createElement('span');
-            task.textContent = label;
-            const input = document.createElement(useTouch ? 'span' : 'kbd');
-            input.className = 'guide-story-control';
-            input.textContent = keyLabel(control);
-            row.append(task, input);
-            list.append(row);
-          }
-          actionBox.replaceChildren(list);
-        } else {
-          actionBox.textContent = action;
-        }
-      }
-    }
-    if (step?.highlight) {
-      const target = document.querySelector(step.highlight);
-      const visible = target && !target.hidden && !target.classList.contains('hidden');
-      if (this.lastHighlightEl && this.lastHighlightEl !== target) {
-        this.lastHighlightEl.classList.remove('guide-pulse');
-        this.lastHighlightEl = null;
-      }
-      if (visible && (useTouch || !this.guideCollapsed)) {
-        target.classList.add('guide-pulse');
-        this.lastHighlightEl = target;
-      } else if (this.lastHighlightEl) {
-        this.lastHighlightEl.classList.remove('guide-pulse');
-        this.lastHighlightEl = null;
-      }
-    }
   }
 
   // Bottom line: what is under the cursor, and what each button would do right now. With a mouse

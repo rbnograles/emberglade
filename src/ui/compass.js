@@ -96,6 +96,8 @@ export class Compass {
     if (p.lost) pip(p.lost.x + 0.5, p.lost.z + 0.5, '#ff4a4a', false);
     const camp = g.story.campMark();
     if (camp && Math.hypot(camp.x - p.x, camp.z - p.z) > 3) pip(camp.x, camp.z, '#e8a24a', false);
+    const storySpot = g.story?.activeObjectiveSpot?.();
+    if (storySpot && Math.hypot(storySpot.x - p.x, storySpot.z - p.z) > 3) pip(storySpot.x, storySpot.z, storySpot.color, true);
     const exile = g.gen?.exileCity;
     if (exile && g.law?.bountyLevel > 0 && Math.hypot(exile.x - p.x, exile.z - p.z) > 6) pip(exile.x, exile.z, '#5ce1e6', true);
     const seal = g.twelve.compassMark(); // the next of the Twelve's seals

@@ -11,6 +11,7 @@ import { BUILDING_BLOCKS } from '../world/blocks.js';
 export const ITEMS = {
   camp_flag: { name: 'Watcher flag', questItem: true, place: 'camp_flag', hint: 'A pennant from Hesper’s camp. RMB: plant it. F: take it back' },
   fortress_banner: { name: 'Fortress war banner', questItem: true, place: 'fortress_banner', hint: 'A standard taken from a liberated fortress. RMB: plant it. F: take it back' },
+  dewhaven_totem: { name: 'Dewhaven ward totem', questItem: true, stack: 5, place: 'dewhaven_totem', hint: 'A ward totem won from Dewhaven raiders. Carry it to the marked ward pedestal and press F or RMB to place and light it.' },
   ...Object.fromEntries(Object.entries(BUILDING_BLOCKS).map(([id, { name }]) => [
     id, { name, lay: true, buildingBlock: true, hint: 'RMB: place against a block face' },
   ])),

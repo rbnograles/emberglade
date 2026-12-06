@@ -14,6 +14,7 @@ export class Waypoints {
     this.beam.translate(0, 30, 0);
     this.gem = new THREE.OctahedronGeometry(0.42);
     this.shown = new Map(); // marker -> { group, gemMesh, tag, arrow, text }
+    this.storyMark = null; // reused story beacon for active Dewhaven raids and ward pedestals
     this.v = new THREE.Vector3();
     this.w = new THREE.Vector3();
   }
@@ -38,8 +39,22 @@ export class Waypoints {
 
   update(camera, clock) {
     const g = this.game, p = g.player;
-    // the player's own markers, and the spot of the job being followed (see game/guide.js)
-    const marks = g.guide?.mark ? [...g.markers, g.guide.mark] : g.markers;
+    // the player's own markers, the followed job spot (game/guide.js), and the active Dewhaven story beacon
+    const storySpot = g.story?.activeObjectiveSpot?.();
+    const showStory = storySpot && Math.hypot(storySpot.x - p.x, storySpot.z - p.z) > 4;
+    if (showStory) {
+      if (!this.storyMark || this.storyMark.color !== storySpot.color) {
+        this.storyMark = { x: storySpot.x, z: storySpot.z, color: storySpot.color };
+      } else {
+        this.storyMark.x = storySpot.x;
+        this.storyMark.z = storySpot.z;
+      }
+    } else {
+      this.storyMark = null;
+    }
+    const marks = [...g.markers];
+    if (g.guide?.mark) marks.push(g.guide.mark);
+    if (this.storyMark) marks.push(this.storyMark);
     for (const [marker, e] of this.shown) {
       if (marks.includes(marker)) continue;
       this.scene.remove(e.group);

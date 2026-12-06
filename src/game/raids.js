@@ -127,6 +127,7 @@ export class Raids {
           ...(typeof cur.storyRaidId === 'string' ? { storyRaidId: cur.storyRaidId } : {}),
           ...(Number.isFinite(cur.minLv) ? { minLv: cur.minLv } : {}),
           ...(Number.isFinite(cur.maxLv) ? { maxLv: cur.maxLv } : {}),
+          ...(Number.isFinite(cur.rewardTotems) ? { rewardTotems: cur.rewardTotems } : {}),
           targetName: cur.targetName,
           x: cur.x,
           z: cur.z,
@@ -343,11 +344,12 @@ export class Raids {
       this.current = null;
     }
     const kinds = Array.isArray(plan.kinds) && plan.kinds.length ? plan.kinds : ['gloomling', 'spitter'];
-    const spawned = this.spawnWave(plan.x, plan.z, plan.count, kinds, plan.minLv, plan.maxLv);
+    const spawned = this.spawnWave(plan.x, plan.z, plan.count, kinds, plan.minLv, plan.maxLv, plan.id);
     this.current = {
       storyRaidId: plan.id,
       ...(Number.isFinite(plan.minLv) ? { minLv: plan.minLv } : {}),
       ...(Number.isFinite(plan.maxLv) ? { maxLv: plan.maxLv } : {}),
+      ...(Number.isFinite(plan.rewardTotems) ? { rewardTotems: plan.rewardTotems } : {}),
       targetName: plan.targetName,
       x: plan.x,
       z: plan.z,
@@ -358,7 +360,8 @@ export class Raids {
       kinds: [...kinds],
     };
     this.respawn = 0;
-    g.herald(`Raid on ${plan.targetName}! Repel ${spawned} raiders to secure the ward totem!`);
+    const prize = plan.rewardTotems ? ` to claim ${plan.rewardTotems} Ward Totem${plan.rewardTotems === 1 ? '' : 's'}` : '';
+    g.herald(`Raid at ${plan.targetName}! Defeat ${spawned} raiders${prize}!`);
     g.emit('raid', { state: 'start', raid: this.current, breaks: this.breaks, max: MAX_RAID_BREAKS });
     return this.current;
   }
@@ -366,13 +369,24 @@ export class Raids {
   /**
    * Spawns a wave of `count` raid creatures around `(tx, tz)` and marks each with `e.raid = true`.
    *
+   * How: Samples concentric rings around `(tx, tz)` preferring dry ground outside Hesper's camp
+   * ward, applies regional or scripted level scaling, and tags each creature with `e.raid = true`
+   * (plus `e.storyRaidId` for story waves).
+   * Why: Guarantees multi-raider waves always spawn completely even near Hesper's camp at night.
+   * Benefits:
+   * - Eliminates empty or single-foe raid spawns caused by camp ward rejection.
+   * - Keeps story raid creatures identifiable for HUD counts and retry cleanup.
+   *
    * @param {number} tx - Target X coordinate.
    * @param {number} tz - Target Z coordinate.
    * @param {number} count - Number of creatures to spawn.
-   * @param {string[]} kinds - Candidate creature kind IDs.
+   * @param {string[]} [kinds] - Candidate creature kind IDs.
+   * @param {number|null} [minLvOverride] - Optional lower level clamp for scripted raids.
+   * @param {number|null} [maxLvOverride] - Optional upper level clamp for scripted raids.
+   * @param {string|null} [storyRaidId] - Optional story raid identifier.
    * @returns {number} Actual number of creatures spawned.
    */
-  spawnWave(tx, tz, count, kinds = ['gloomling', 'brute', 'spitter'], minLvOverride = null, maxLvOverride = null) {
+  spawnWave(tx, tz, count, kinds = ['gloomling', 'brute', 'spitter'], minLvOverride = null, maxLvOverride = null, storyRaidId = null) {
     const g = this.game;
     const targetTile = g.gen.tile(Math.floor(tx), Math.floor(tz));
     const targetReg = regionOf(targetTile.water && targetTile.salt ? 'ocean' : targetTile.biome);
@@ -383,18 +397,22 @@ export class Raids {
       const minLv = Math.max(reg.min, targetReg.min);
       return Math.max(minLv, kindLevel(kind), Math.min(940, Math.round((g.progress?.level ?? 1) - 2 + (i % 4))));
     };
+    const camp = g.gen?.camp;
+    const clearOfCamp = (x, z) => !camp || Math.hypot(x - (camp.x + 0.5), z - (camp.z + 0.5)) >= 14;
     let spawned = 0;
     for (let i = 0; i < count; i++) {
       const kind = kinds[Math.floor(hash2(g.day + i, 17, g.seed) * kinds.length) % kinds.length];
       let placed = false;
-      for (let attempt = 0; attempt < 16; attempt++) {
+      for (let attempt = 0; attempt < 24; attempt++) {
         const a = ((i + attempt * 0.37) / Math.max(1, count)) * Math.PI * 2;
-        const r = 8 + (attempt % 4) * 4;
+        const r = 6 + (attempt % 5) * 3.5;
         const x = tx + Math.cos(a) * r;
         const z = tz + Math.sin(a) * r;
-        if (!g.enemyCanStand(x, z)) continue;
+        if (!clearOfCamp(x, z) || !g.enemyCanStand(x, z)) continue;
         const e = g.spawnEnemy(x, z, kind);
+        if (!e) continue;
         e.raid = true;
+        if (storyRaidId) e.storyRaidId = storyRaidId;
         const tile = g.gen.tile(Math.floor(x), Math.floor(z));
         const reg = regionOf(tile.water && tile.salt ? 'ocean' : tile.biome);
         scaleEnemyToLevel(e, pickLv(kind, reg, i));
@@ -403,11 +421,14 @@ export class Raids {
         break;
       }
       if (!placed) {
-        // Fallback: spawn near the player if target terrain is obstructed
-        const x = g.player.x + Math.cos(i) * 8;
-        const z = g.player.z + Math.sin(i) * 8;
+        // Fallback: spawn at the raid rally ring outside camp so the full wave always appears
+        const a = (i / Math.max(1, count)) * Math.PI * 2;
+        const x = tx + Math.cos(a) * 6;
+        const z = tz + Math.sin(a) * 6;
         const e = g.spawnEnemy(x, z, kind);
+        if (!e) continue;
         e.raid = true;
+        if (storyRaidId) e.storyRaidId = storyRaidId;
         const tile = g.gen.tile(Math.floor(x), Math.floor(z));
         const reg = regionOf(tile.water && tile.salt ? 'ocean' : tile.biome);
         scaleEnemyToLevel(e, pickLv(kind, reg, i));
@@ -427,7 +448,7 @@ export class Raids {
     const g = this.game, cur = this.current;
     if (!cur) return;
     if (this.respawn > 0) {
-      this.spawnWave(cur.x, cur.z, this.respawn, cur.kinds ?? ['gloomling'], cur.minLv, cur.maxLv);
+      this.spawnWave(cur.x, cur.z, this.respawn, cur.kinds ?? ['gloomling'], cur.minLv, cur.maxLv, cur.storyRaidId ?? null);
       this.respawn = 0;
     }
 
@@ -461,7 +482,7 @@ export class Raids {
     for (const e of g.enemies.filter((x) => x.raid)) g.removeEnemy(e);
     this.current = null;
     if (cur.storyRaidId) {
-      g.toast(`The raiders broke through at ${cur.targetName}. Touch the totem again to rally and repel the raid.`);
+      g.toast(`The raiders broke through at ${cur.targetName}. Speak to Hesper or use her house ward totem to rally the raid again.`);
     } else {
       g.toast(`The raiders broke through at ${cur.targetName}.`);
     }
@@ -650,9 +671,10 @@ export class Raids {
       };
     }
     if (this.current) {
+      const alive = this.respawn || g.enemies.filter((e) => e.raid && e.hp > 0).length;
       return {
         who: 'Creature Raid',
-        what: `Repel raiders at ${this.current.targetName}`,
+        what: `Repel raiders at ${this.current.targetName} (${alive} left)`,
         state: `${Math.max(1, Math.ceil(this.current.timer))}s`,
       };
     }

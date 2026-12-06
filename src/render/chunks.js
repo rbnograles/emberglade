@@ -602,6 +602,10 @@ export class Chunks {
           // a seal of the Twelve, by its look; it glows while its seal is there to be taken
           add(sealModel(obj));
           if ((obj.look ?? 'lit') !== 'dark') c.fires.push({ x: px, y: y + 1.2, z: pz, lantern: obj.look !== 'open' });
+        } else if (obj.t === 'dewhaven_totem') {
+          // Dewhaven ward pedestal: empty dark stone socket until the player places & lights a Ward Totem
+          add(obj.lit ? 'dewhaven_totem' : 'dewhaven_totem_empty');
+          if (obj.lit) c.fires.push({ x: px, y: y + 2.2, z: pz, lantern: true });
         } else if (obj.t === 'windmill_sails') {
           c.sails.push({ x: px, y, z: pz, rotation: obj.rotation ?? 1 });
         } else if (obj.placed && obj.t !== 'flower') {

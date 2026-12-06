@@ -5,6 +5,9 @@ import { LORE, TWELVE_ORDER, DEWHAVEN_BOSS_KIND } from './mythics.js';
 import { rankIndex } from './guild.js';
 import { isFeatureUnlocked } from './unlocks.js';
 import { roomNear } from './territories.js';
+import { ITEMS } from './items.js';
+import { ownedRequirementCount } from './goals.js';
+import { dewhavenRaidSpot } from '../world/camp.js';
 
 // Story and Exploration: how a world begins, and Hesper's story. In Story the player wakes beside her
 // camp; in Exploration somewhere a long walk from it, and the story starts when they find her.
@@ -31,11 +34,13 @@ export const TRIALS_START = 6; // first Legendary trial stage in ACT_I
 
 /**
  * Scripted Dewhaven ward-totem raid waves triggered during Hesper's Dewhaven missions.
- * @type {Readonly<Record<string, { id: string, targetName: string, count: number, kinds: string[], minLv: number, maxLv: number }>>}
+ * Defeating each raid awards physical `dewhaven_totem` items that Hesper instructs the player
+ * to place and light at Dewhaven's outer ward pedestals.
+ * @type {Readonly<Record<string, { id: string, targetName: string, count: number, kinds: string[], minLv: number, maxLv: number, rewardTotems: number }>>}
  */
 export const DEWHAVEN_RAID_PLANS = Object.freeze({
-  dewhaven_1: { id: 'dewhaven_1', targetName: 'Eastbrook Totem (Dewhaven)', count: 4, kinds: ['gloomling', 'spitter'], minLv: 3, maxLv: 5 },
-  dewhaven_2: { id: 'dewhaven_2', targetName: 'Westvale Totem (Dewhaven)', count: 6, kinds: ['gloomling', 'spitter', 'brute'], minLv: 5, maxLv: 8 },
+  dewhaven_1: { id: 'dewhaven_1', targetName: 'Dewhaven Outskirts (Raid I)', count: 5, kinds: ['gloomling', 'spitter', 'brute'], minLv: 3, maxLv: 5, rewardTotems: 2 },
+  dewhaven_2: { id: 'dewhaven_2', targetName: 'Dewhaven Ridge (Raid II)', count: 6, kinds: ['gloomling', 'spitter', 'brute'], minLv: 5, maxLv: 8, rewardTotems: 1 },
 });
 
 // The first thing she says, by how the world began.
@@ -87,35 +92,38 @@ export const ACT_I = [
       { text: 'Build a shelter with 4 walls, a door and a building block', need: { 'place:wall': 4, 'place:door': 1, 'place:floor': 1 }, xp: 15, say: 'A fire keeps the dark off your face. Lay a foundation block, put up four walls and fit a door. Then you have a place to rest.' },
       { text: 'Sleep in a bed', need: { sleep: 1 }, xp: 15, say: 'Now a bed, inside those walls. Sleep. The night is long enough without standing through it.' },
     ],
-    close: "A fire, a roof and a bed. That is all a hearth ever was, at the start. Before I send you to the City of Beginning, Dewhaven needs its ward back. The totem by my house is only one of five — four more stand cold out in Dewhaven.",
+    close: "A fire, a roof and a bed. That is all a hearth ever was, at the start. Before I send you to the City of Beginning, Dewhaven needs its ward back. My house holds only one of five ward totems — raiders carried the other four out into the hills. Speak to me when you are ready to break their first raid and take two totems back.",
   },
   {
-    title: 'The Outer Wards',
+    title: 'The First Ward Raid',
     steps: [
-      { text: 'Restore the Northwatch Totem in Dewhaven', need: { 'totem:totem_1': 1 }, xp: 18, totemId: 'totem_1', say: "My house already holds one ward totem, and it only shields this clearing. To regain control over Dewhaven and protect it, I need the other four totems lit — five in all. Start with the Northwatch Totem." },
-      { text: 'Restore the Eastbrook Totem in Dewhaven', need: { 'totem:totem_2': 1 }, xp: 20, totemId: 'totem_2', say: "That is two of five. Next, kindle the Eastbrook Totem. Keep your weapon close — waking two outer wards will draw raiders out of the dusk." },
-      { text: 'Repel the first Dewhaven raid', need: { 'raid:dewhaven_1': 1 }, xp: 25, totemId: 'totem_2', raidId: 'dewhaven_1', say: "Raiders are converging on the Eastbrook Totem. Drive every last one of them back." },
-      { text: 'Return to Hesper at her camp', need: { 'talk:hesper': 1 }, xp: 10, say: "Well held. Come back to my fire when you catch your breath." },
+      { text: 'Speak to Hesper to start Dewhaven Raid I', need: { 'talk:hesper': 1 }, xp: 10, startsRaid: 'dewhaven_1', say: "My house holds one ward totem, and it only shields this clearing. Raiders are marching on Dewhaven carrying two stolen ward totems. Speak to me when you are ready — we face the first raid now." },
+      { text: 'Repel Dewhaven Raid I to claim 2 Ward Totems', need: { 'raid:dewhaven_1': 1 }, xp: 25, raidId: 'dewhaven_1', say: "Raiders have gathered just outside the clearing! Drive back every last one of them and seize the two Ward Totems they stole." },
+      { text: 'Return to Hesper for the totem locations', need: { 'talk:hesper': 1 }, xp: 10, say: "You broke the first raid and recovered two Ward Totems! Come back to my fire and I will show you where to move them." },
+      { text: 'Place and light a Ward Totem at Northwatch Pedestal (2/5)', need: { 'totem:totem_1': 1 }, xp: 18, totemId: 'totem_1', say: "Good — you have both Ward Totems in hand. Carry the first out to the Northwatch Pedestal and set it into the stone with F or right-click. Follow the cyan mark on your compass." },
+      { text: 'Place and light a Ward Totem at Eastbrook Pedestal (3/5)', need: { 'totem:totem_2': 1 }, xp: 20, totemId: 'totem_2', say: "Northwatch is burning — that is two of five. Now move the second Ward Totem to the Eastbrook Pedestal and light it." },
     ],
-    close: "Three of the five totems are burning now — the one by my house and two out in the hills. You broke their first raid, but the dusk is not done with Dewhaven.",
+    close: "Three of the five totems are burning now — my house, Northwatch, and Eastbrook. You broke their first raid, but another warband still holds the fourth totem.",
   },
   {
-    title: 'The Gathering Dusk',
+    title: 'The Second Ward Raid',
     steps: [
-      { text: 'Restore the Westvale Totem in Dewhaven', need: { 'totem:totem_3': 1 }, xp: 22, totemId: 'totem_3', say: "Two totems remain dark in Dewhaven. Light the Westvale Totem next, and be ready — the dusk will answer with a heavier raid." },
-      { text: 'Repel the second Dewhaven raid', need: { 'raid:dewhaven_2': 1 }, xp: 35, totemId: 'totem_3', raidId: 'dewhaven_2', say: "Hold the Westvale Totem and break the second raid." },
-      { text: 'Return to Hesper at her camp', need: { 'talk:hesper': 1 }, xp: 12, say: "Come back to camp once the second wave is down." },
+      { text: 'Speak to Hesper to start Dewhaven Raid II', need: { 'talk:hesper': 1 }, xp: 10, startsRaid: 'dewhaven_2', say: "A heavier raid is gathering along the ridge with the fourth Ward Totem. Speak to me when your weapon is ready and we will break them." },
+      { text: 'Repel Dewhaven Raid II to claim a Ward Totem', need: { 'raid:dewhaven_2': 1 }, xp: 35, raidId: 'dewhaven_2', say: "The second raid wave is right outside camp! Defeat all six raiders to claim the fourth Ward Totem." },
+      { text: 'Return to Hesper for the next totem location', need: { 'talk:hesper': 1 }, xp: 12, say: "Well held! Bring that Ward Totem back to my fire so I can mark where it belongs." },
+      { text: 'Place and light the Ward Totem at Westvale Pedestal (4/5)', need: { 'totem:totem_3': 1 }, xp: 22, totemId: 'totem_3', say: "Carry the fourth Ward Totem out to the Westvale Pedestal and light it to push the dusk back." },
     ],
-    close: "Four of five totems are awake. Only the Duskhollow Totem stays dark — and now we know what snuffed it.",
+    close: "Four of five totems are awake. Only the Duskhollow Pedestal stays empty — and now we know what took the last totem.",
   },
   {
     title: 'The Fifth Totem',
     steps: [
-      { text: 'Defeat Duskmaw at the Duskhollow Totem', need: { 'slay:duskmaw': 1 }, xp: 60, totemId: 'totem_4', boss: true, say: "A unique, legendary beast crept into Dewhaven when the outer wards failed: Duskmaw. There is only one of its kind. Hunt it down at the Duskhollow Totem — once defeated, it will never trouble Dewhaven or anywhere else again." },
-      { text: 'Restore the Duskhollow Totem (5/5)', need: { 'totem:totem_4': 1 }, xp: 25, totemId: 'totem_4', say: "Duskmaw is gone for good. Kindle the Duskhollow Totem to complete the five-totem ward." },
-      { text: 'Return to Hesper at her camp', need: { 'talk:hesper': 1 }, xp: 15, say: "Come back to my house. Let us seal Dewhaven's ward together." },
+      { text: 'Speak to Hesper about the fifth totem', need: { 'talk:hesper': 1 }, xp: 10, say: "Come back to my fire. Something far worse than raiders stole the fifth totem." },
+      { text: 'Defeat Duskmaw at Duskhollow to claim the 5th Ward Totem', need: { 'slay:duskmaw': 1 }, xp: 60, totemId: 'totem_4', boss: true, say: "A unique, legendary beast crept into Dewhaven when the outer wards failed: Duskmaw. There is only one of its kind. Hunt it down at the Duskhollow Pedestal, take the fifth Ward Totem from it, and end its threat for good." },
+      { text: 'Place and light the Ward Totem at Duskhollow Pedestal (5/5)', need: { 'totem:totem_4': 1 }, xp: 25, totemId: 'totem_4', say: "Duskmaw is gone for good and the fifth Ward Totem is yours. Set it into the Duskhollow Pedestal to complete the five-totem ward." },
+      { text: 'Return to Hesper at her camp', need: { 'talk:hesper': 1 }, xp: 15, say: "All five wards are burning. Come back to my house so we can seal Dewhaven's ward together." },
     ],
-    close: "All five totems are burning — the one at my house and the four across Dewhaven. The ward holds, and Dewhaven is safe in my keeping again. Now walk to the City of Beginning and listen to how its people speak of the evenings.",
+    close: "All five totems are burning — the one at my house and the four you won and placed across Dewhaven. The ward holds, and Dewhaven is safe in my keeping again. Now walk to the City of Beginning and listen to how its people speak of the evenings.",
   },
   {
     title: 'The City of Beginning',
@@ -313,11 +321,50 @@ export class Story {
   // Something happened that a step may ask for.
   note(key, n = 1) {
     const step = this.current;
-    if (!step || !(key in step.need)) return;
+    if (!step) return;
+    let mapped = key;
+    if (!(mapped in step.need) && key.startsWith('craft:')) {
+      const def = ITEMS[key.slice(6)];
+      if (def?.tool === 'axe' && 'craft:stone_axe' in step.need) mapped = 'craft:stone_axe';
+      else if (def?.tool === 'pickaxe' && 'craft:stone_pickaxe' in step.need) mapped = 'craft:stone_pickaxe';
+    }
+    if (!(mapped in step.need)) return;
     if (this.day === ACT_I.length - 1 && this.game.progress.level < SEALS_MIN_LEVEL) return;
-    this.progress[key] = Math.min(step.need[key], (this.progress[key] ?? 0) + n);
+    this.progress[mapped] = Math.min(step.need[mapped], (this.progress[mapped] ?? 0) + n);
     if (Object.entries(step.need).every(([k, want]) => (this.progress[k] ?? 0) >= want)) this.complete();
     else this.game.emit('story', { state: 'progress' });
+  }
+
+  /**
+   * Auto-completes intro crafting requirements in Hesper's active story step (such as Day 2's
+   * stone axe and stone pickaxe) when the player already owns or equips those tools or higher tiers.
+   *
+   * How: Checks each `craft:*` requirement on `this.current` via `ownedRequirementCount()`,
+   * advancing `this.note()` for any already-satisfied entry.
+   * Why: Players who already made a stone, copper, iron, or higher-tier axe/pickaxe during
+   * Day 1 should not be forced to craft starter duplicates on Day 2.
+   * Benefits:
+   * - Seamless progression across fresh runs, class starter kits, and loaded saves.
+   *
+   * @returns {void}
+   */
+  syncIntroSteps() {
+    for (let guard = 0; guard < 6 && !this.done && this.current; guard++) {
+      const step = this.current;
+      let advanced = false;
+      for (const [k, want] of Object.entries(step.need)) {
+        if (!k.startsWith('craft:')) continue;
+        const cur = this.progress[k] ?? 0;
+        if (cur >= want) continue;
+        const owned = ownedRequirementCount(this.game, k, ITEMS);
+        if (owned > cur) {
+          this.note(k, owned - cur);
+          advanced = true;
+          break;
+        }
+      }
+      if (!advanced) break;
+    }
   }
 
   /**
@@ -361,6 +408,7 @@ export class Story {
     }
     this.game.toast(`Act I · Stage ${this.day + 1}/${ACT_I.length} · ${this.stage.title}`);
     this.game.emit('story', { state: 'stage' });
+    this.syncIntroSteps();
     this.syncDewhavenSteps();
   }
 
@@ -419,29 +467,173 @@ export class Story {
   }
 
   /**
-   * Starts one of the two scripted Dewhaven raids around the given totem site.
+   * Returns total outlying ward totems earned so far from Dewhaven Raid I (2), Raid II (1),
+   * and Duskmaw (1), capped at 4.
+   *
+   * How: Sums fixed totem awards for each won Dewhaven raid and Duskmaw's defeat.
+   * Why: Keeps inventory recovery and save/reload state deterministic with zero drift.
+   * Benefits: Players can never lose a required quest totem permanently.
+   *
+   * @returns {number} Earned outlying totems from 0 to 4.
+   */
+  earnedTotemTotal() {
+    let n = 0;
+    if (this.dewhavenRaidsWon.includes('dewhaven_1')) n += DEWHAVEN_RAID_PLANS.dewhaven_1.rewardTotems;
+    if (this.dewhavenRaidsWon.includes('dewhaven_2')) n += DEWHAVEN_RAID_PLANS.dewhaven_2.rewardTotems;
+    if (this.dewhavenBossSlain) n += 1;
+    return Math.min(DEWHAVEN_TOTAL_TOTEMS - 1, n);
+  }
+
+  /**
+   * Grants `count` physical `dewhaven_totem` items to the player's inventory (or drops overflow
+   * at the player's feet if the pack is full).
+   *
+   * How: Calls `inv.add('dewhaven_totem', count)` directly so it does not double-trigger unrelated
+   * collection goals, drops any remainder with `game.dropLoot`, and emits `'inv'`.
+   * Why: Gives players tangible Ward Totem items after winning raids and defeating Duskmaw so
+   * they can carry and place them where Hesper directs.
+   * Benefits:
+   * - Never loses totems on a full pack.
+   * - Visible in hotbar/inventory with a dedicated voxel totem icon.
+   *
+   * @param {number} count - Number of `dewhaven_totem` items to grant.
+   * @returns {number} Number added directly to inventory.
+   */
+  grantWardTotems(count) {
+    const g = this.game;
+    if (!g?.inv || count <= 0) return 0;
+    const left = g.inv.add('dewhaven_totem', count);
+    const got = count - left;
+    if (left > 0 && g.dropLoot) {
+      g.dropLoot('dewhaven_totem', left, { x: g.player.x, y: g.player.y, z: g.player.z });
+      g.toast(`Pack full: ${left} Dewhaven Ward Totem${left === 1 ? '' : 's'} dropped at your feet.`);
+    }
+    g.emit('inv');
+    return got;
+  }
+
+  /**
+   * Ensures the player carries every earned, not-yet-placed `dewhaven_totem` item.
+   *
+   * How: Compares `earnedTotemTotal() - totemsLit.length` against carried `dewhaven_totem`
+   * (including cursor) and tops up any missing totems.
+   * Why: Protects against lost ground drops, reloads, or older saves migrating into the new flow.
+   * Benefits: Guarantees zero softlocks during the Dewhaven 5-totem quest.
+   *
+   * @returns {number} Current number of unplaced totems the player now holds.
+   */
+  ensureEarnedTotemItem() {
+    const g = this.game;
+    if (!g?.inv) return 0;
+    const expected = Math.max(0, this.earnedTotemTotal() - this.totemsLit.length);
+    const carried = g.inv.count('dewhaven_totem') + (g.cursor?.id === 'dewhaven_totem' ? (g.cursor.n ?? 1) : 0);
+    if (carried < expected) this.grantWardTotems(expected - carried);
+    return g.inv.count('dewhaven_totem') + (g.cursor?.id === 'dewhaven_totem' ? (g.cursor.n ?? 1) : 0);
+  }
+
+  /**
+   * Synchronizes every already-lit Dewhaven ward pedestal in `game.world` so it renders as a
+   * full glowing lit totem after save load or migration.
+   *
+   * How: Iterates `gen.dewhavenTotems` and updates any lit tile whose world object lacks `lit: true`.
+   * Why: Keeps world visuals matching `this.totemsLit` immediately on load without dirtying unlit tiles.
+   * Benefits: Lit totems always glow with their full voxel model across reloads.
+   *
+   * @returns {void}
+   */
+  syncTotemWorldState() {
+    const g = this.game;
+    if (!g?.world || !g.gen?.dewhavenTotems) return;
+    for (const t of g.gen.dewhavenTotems) {
+      if (!this.totemsLit.includes(t.id)) continue;
+      const cur = g.world.get(t.x, t.z);
+      if (!cur || cur.t !== 'dewhaven_totem' || !cur.lit) {
+        g.world.set(t.x, t.z, { t: 'dewhaven_totem', totemId: t.id, fixed: true, lit: true });
+      }
+    }
+  }
+
+  /**
+   * Returns the active Dewhaven objective spot `{ x, z, name, color }` for Compass, 3D Waypoints,
+   * and Quest Details, or `null` outside Dewhaven objectives.
+   *
+   * How: Prioritizes an active story raid location (red), then a pending raid rally at Hesper's
+   * camp (orange), then the current target pedestal/Duskmaw site (cyan/purple), then returning
+   * to Hesper during Dewhaven stages (gold).
+   * Why: Gives players an unmistakable beacon to the active raid wave, Hesper, or pedestal.
+   * Benefits: Single source of truth shared by Compass, Waypoints, HUD, and Quest Details.
+   *
+   * @returns {{ x: number, z: number, name: string, color: string }|null}
+   */
+  activeObjectiveSpot() {
+    if (this.done || !this.met) return null;
+    const g = this.game, curRaid = g.raids?.current;
+    if (curRaid?.storyRaidId && DEWHAVEN_RAID_PLANS[curRaid.storyRaidId]) {
+      return { x: curRaid.x, z: curRaid.z, name: curRaid.targetName, color: '#ff5a4a' };
+    }
+    const step = this.current;
+    if (!step) return null;
+    if (step.raidId && this.camp) {
+      const rally = dewhavenRaidSpot(g.gen, this.camp, step.raidId);
+      return { x: rally.x, z: rally.z, name: DEWHAVEN_RAID_PLANS[step.raidId]?.targetName ?? 'Dewhaven Raid', color: '#ff7a4a' };
+    }
+    const totem = this.activeTotemTarget();
+    if (totem) {
+      return {
+        x: totem.x + 0.5,
+        z: totem.z + 0.5,
+        name: totem.name,
+        color: totem.boss && !this.dewhavenBossSlain ? '#d96bff' : '#78e8d8',
+      };
+    }
+    if (DEWHAVEN_STAGES.includes(this.day) && step.need?.['talk:hesper'] && this.camp) {
+      return { x: this.camp.x + 0.5, z: this.camp.z + 0.5, name: "Hesper's camp", color: '#ffd24a' };
+    }
+    return null;
+  }
+
+  /**
+   * Starts one of the two scripted Dewhaven raids at an open rally point just outside Hesper's camp.
+   *
+   * How: Resolves a guaranteed non-warded rally point via `dewhavenRaidSpot()`, then launches
+   * `game.raids.startStoryRaid()` with the full multi-raider wave and totem reward count.
+   * Why: Ensures the player always gets a real multi-enemy raid to win their Ward Totems rather
+   * than an empty spawn blocked by Hesper's night camp ward.
+   * Benefits:
+   * - Cleanly retryable from Hesper or her house ward totem if a raid ever breaches.
+   * - Immediately updates Compass and Waypoints to point to the active raid.
    *
    * @param {string} raidId - `'dewhaven_1'` or `'dewhaven_2'`.
-   * @param {{ x: number, z: number, name?: string }} totem - Totem coordinates.
+   * @param {{ x: number, z: number }|null} [spotOverride=null] - Optional coordinate override.
    * @returns {object|null} Active raid state, or `null` if waived/already won.
    */
-  startDewhavenRaid(raidId, totem) {
+  startDewhavenRaid(raidId, spotOverride = null) {
     const plan = DEWHAVEN_RAID_PLANS[raidId];
     if (!plan || this.dewhavenRaidsWon.includes(raidId)) return null;
-    const x = (totem?.x ?? this.game.player.x) + 0.5;
-    const z = (totem?.z ?? this.game.player.z) + 0.5;
-    return this.game.raids?.startStoryRaid?.({ ...plan, x, z }) ?? null;
+    const spot = spotOverride
+      ? { x: spotOverride.x + 0.5, z: spotOverride.z + 0.5 }
+      : dewhavenRaidSpot(this.game.gen, this.camp, raidId);
+    return this.game.raids?.startStoryRaid?.({ ...plan, x: spot.x, z: spot.z }) ?? null;
   }
 
   /**
    * Called by `Raids` when a scripted Dewhaven story raid is repelled.
+   * Awards the raid's Ward Totem items and advances Hesper's story step.
    *
    * @param {string} raidId - `'dewhaven_1'` or `'dewhaven_2'`.
    * @returns {void}
    */
   onStoryRaidDefended(raidId) {
-    if (!raidId || !DEWHAVEN_RAID_PLANS[raidId]) return;
-    if (!this.dewhavenRaidsWon.includes(raidId)) this.dewhavenRaidsWon.push(raidId);
+    const plan = DEWHAVEN_RAID_PLANS[raidId];
+    if (!raidId || !plan) return;
+    const firstWin = !this.dewhavenRaidsWon.includes(raidId);
+    if (firstWin) {
+      this.dewhavenRaidsWon.push(raidId);
+      const count = plan.rewardTotems ?? 1;
+      this.grantWardTotems(count);
+      const label = count === 1 ? '1 Dewhaven Ward Totem' : `${count} Dewhaven Ward Totems`;
+      this.game.herald(`Raid defeated! Collected ${label}! Return to Hesper for the ward locations.`);
+    }
     this.note(`raid:${raidId}`);
     this.game.emit('story', { state: 'raid_won', raidId });
   }
@@ -475,7 +667,8 @@ export class Story {
   }
 
   /**
-   * Permanently records Duskmaw's defeat so it can never appear again in Dewhaven or anywhere in the game.
+   * Permanently records Duskmaw's defeat so it can never appear again in Dewhaven or anywhere
+   * in the game, and awards the fifth Dewhaven Ward Totem item.
    *
    * @param {boolean} [peaceful=false] - True when waived on a peaceful world.
    * @returns {void}
@@ -483,20 +676,27 @@ export class Story {
   onDewhavenBossSlain(peaceful = false) {
     if (this.dewhavenBossSlain) return;
     this.dewhavenBossSlain = true;
+    this.grantWardTotems(1);
     this.note('slay:duskmaw');
     if (!peaceful) {
-      this.game.toast('Duskmaw has fallen! It will never appear in Dewhaven or anywhere else again.');
+      this.game.toast('Duskmaw has fallen! Collected the 5th Dewhaven Ward Totem — place it on the Duskhollow Pedestal.');
     }
     this.game.emit('story', { state: 'duskmaw_slain' });
   }
 
   /**
-   * Handles player interaction (`E`/`F`) with one of the 4 outlying Dewhaven ward totems.
+   * Handles player interaction (`F` or right-click with a Ward Totem) with one of the 4 outlying
+   * Dewhaven ward pedestals.
    *
-   * How: Emits a ward beam, enforces Duskmaw's defeat at `totem_4`, records newly restored totems,
-   * triggers Dewhaven Raid I (`totem_2`) and Raid II (`totem_3`), and allows retrying a breached raid.
-   * Why: Gives each of the 4 outlying totems tactile, interactive gameplay tied directly to Hesper's arc.
-   * Benefits: Players can never softlock after a raid breach or early exploration.
+   * How: Wakes Duskmaw if `totem_4` is still guarded, verifies the player holds an earned
+   * `dewhaven_totem` item (recovering missing earned items via `ensureEarnedTotemItem()`),
+   * consumes 1 Ward Totem, swaps the world pedestal to its lit glowing state, fires a ward beam,
+   * and advances Hesper's story step.
+   * Why: Makes collecting totems from raids/Duskmaw and physically placing/lighting them at
+   * Hesper's marked Dewhaven locations tactile, visible, and impossible to softlock.
+   * Benefits:
+   * - Empty pedestals tell players clearly to defeat a Dewhaven raid first if they have no totem.
+   * - Placing a totem immediately lights the 3D totem model and advances the 5-totem count.
    *
    * @param {number} tx - Tile X.
    * @param {number} tz - Tile Z.
@@ -515,26 +715,35 @@ export class Story {
         this.onDewhavenBossSlain(true);
       } else {
         this.wakeDewhavenBoss();
-        g.toast(`Duskmaw guards the ${totem.name}! Defeat it first to restore the fifth ward.`);
+        g.toast(`Duskmaw guards the ${totem.name}! Defeat it first to seize the fifth Ward Totem.`);
         return true;
       }
     }
 
     if (this.totemsLit.includes(totem.id)) {
-      if (totem.raidId && !this.dewhavenRaidsWon.includes(totem.raidId) && g.raids?.current?.storyRaidId !== totem.raidId) {
-        this.startDewhavenRaid(totem.raidId, totem);
-        return true;
-      }
       g.toast(`${totem.name} is burning (${this.totemsLitCount()}/${DEWHAVEN_TOTAL_TOTEMS} Dewhaven totems lit).`);
       return true;
     }
 
-    this.totemsLit.push(totem.id);
-    g.toast(`${totem.name} restored! (${this.totemsLitCount()}/${DEWHAVEN_TOTAL_TOTEMS} Dewhaven totems lit)`);
-    this.note(`totem:${totem.id}`);
-    if (totem.raidId && !this.dewhavenRaidsWon.includes(totem.raidId)) {
-      this.startDewhavenRaid(totem.raidId, totem);
+    const available = this.ensureEarnedTotemItem();
+    const canPlace = available > 0 || this.earnedTotemTotal() > this.totemsLit.length;
+    if (!canPlace) {
+      g.toast(`This ward pedestal is empty. Speak to Hesper and defeat a Dewhaven raid to recover a Ward Totem first.`);
+      return true;
     }
+
+    if (g.inv.count('dewhaven_totem') > 0) {
+      g.inv.remove('dewhaven_totem', 1);
+    } else if (g.cursor?.id === 'dewhaven_totem') {
+      if ((g.cursor.n ?? 1) <= 1) g.cursor = null;
+      else g.cursor.n--;
+    }
+
+    this.totemsLit.push(totem.id);
+    g.world.set(tx, tz, { t: 'dewhaven_totem', totemId: totem.id, fixed: true, lit: true });
+    g.emit('inv');
+    g.toast(`${totem.name} placed and lit! (${this.totemsLitCount()}/${DEWHAVEN_TOTAL_TOTEMS} Dewhaven totems lit)`);
+    this.note(`totem:${totem.id}`);
     this.syncDewhavenSteps();
     g.emit('story', { state: 'totem', totemId: totem.id, lit: this.totemsLitCount() });
     return true;
@@ -644,6 +853,7 @@ export class Story {
         this.wakeDewhavenBoss();
       }
     }
+    this.syncIntroSteps();
     this.syncDewhavenSteps();
   }
 
@@ -667,8 +877,17 @@ export class Story {
     this.seen = true;
     this.fresh = false;
     const prevStage = this.day;
+    const prevStep = this.current;
     this.note('talk:hesper');
     this.game.worldStory?.note?.('talk:hesper');
+    // Launch or retry a scripted Dewhaven raid when Hesper assigns it (or if a raid breached)
+    const raidToStart = this.current?.raidId ?? prevStep?.startsRaid;
+    if (raidToStart && this.current?.raidId === raidToStart
+      && !this.dewhavenRaidsWon.includes(raidToStart)
+      && this.game.raids?.current?.storyRaidId !== raidToStart) {
+      this.startDewhavenRaid(raidToStart);
+    }
+    if (DEWHAVEN_STAGES.includes(this.day)) this.ensureEarnedTotemItem();
     const lines = this.done ? this.ending() : this.words(first, fresh || this.day > prevStage);
     if (this.day > prevStage) this.fresh = false;
     return lines;
@@ -715,6 +934,15 @@ export class Story {
     const want = Object.values(step.need).reduce((a, b) => a + b, 0);
     const have = Object.entries(step.need).reduce((a, [k, n]) => a + Math.min(n, this.progress[k] ?? 0), 0);
     let state = step.need['talk:hesper'] ? 'see Hesper' : step.night ? 'until dawn' : want > 1 ? `${have}/${want}` : '';
+    if (!state && step.raidId) {
+      const cur = this.game.raids?.current;
+      if (cur?.storyRaidId === step.raidId) {
+        const alive = this.game.raids.respawn || this.game.enemies.filter((e) => e.raid && e.hp > 0).length;
+        state = `${alive} raiders`;
+      } else {
+        state = 'see Hesper';
+      }
+    }
     if (!state && step.totemId) {
       const t = this.totemById(step.totemId);
       if (t) state = `${Math.round(Math.hypot(t.x + 0.5 - p.x, t.z + 0.5 - p.z))} m`;
