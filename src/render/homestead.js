@@ -2,6 +2,8 @@ import { ROOF_COURSES, SPIRES } from '../world/castle-roofs.js';
 import { Vox } from './voxel.js';
 import { TWELVE_ORDER, MYTHICS } from '../game/mythics.js';
 import { HOUSE_BLOCKS } from '../world/house-pieces.js';
+import { OBJECTS } from '../world/objects.js';
+import { STOREY } from '../world/worldstate.js';
 
 const oak = 0xa16a42, edge = 0x624332, honey = 0xd8a467, iron = 0x6b7481, brass = 0xd08a50;
 const brick = (x, y, z) => [0xa75a44, 0xb86e50, 0xc17a5a][Math.abs(x + (y >> 1) + z) % 3];
@@ -20,6 +22,22 @@ function legs(v, width, depth, height) {
   return v;
 }
 
+/**
+ * How: Fills one tile with equal eighth-unit risers ascending toward local +x.
+ * Why: Every stair material needs the same tread height and tile footprint.
+ * Benefits: The stair meets the next landing at the rise used by movement.
+ * @param {string} id - Stair type.
+ * @param {number[]} colors - Tread colors.
+ * @returns {ReturnType<Vox['build']>} Stair mesh.
+ */
+function stairModel(id, colors) {
+  const riser = 1 / 8;
+  const count = (OBJECTS[id].rise ?? STOREY) / riser;
+  const v = new Vox();
+  for (let x = 0; x < count; x++) v.box(x, 0, 0, x, x, count - 1, colors[x % colors.length]);
+  return v.build(1 / count, { ysize: riser, bottom: true });
+}
+
 export function homesteadModels(m) {
   const add = (id, vox, size = 0.125, bottom = false) => m.set(id, vox.build(size, { bottom }));
   const glassEdge = 0x89b4be, glassFace = 0xc0ebf3;
@@ -36,14 +54,19 @@ export function homesteadModels(m) {
   add('glass_pane_clear', new Vox().box(0, 0, 0, 7, 11, 0, glassFace));
   for (const [id, { colors, stairs }] of Object.entries(HOUSE_BLOCKS)) {
     if (id === 'arch_bracket') {
-      add(id, new Vox().box(0, 0, 0, 7, 11, 7, colors[0])
-        .box(8, 7, 0, 8, 11, 7, colors[1]).box(9, 9, 0, 10, 11, 7, colors[2]));
+      // Keep the supporting block on the cell center with the corbel projecting toward its front.
+      m.set(id, new Vox().box(-4, 0, -4, 3, 11, 3, colors[0])
+        .box(-4, 7, 4, 3, 11, 4, colors[1]).box(-4, 9, 5, 3, 11, 6, colors[2])
+        .build(0.125, { center: false }));
+      continue;
+    }
+    if (stairs) {
+      m.set(id, stairModel(id, colors));
       continue;
     }
     const v = new Vox();
     for (let x = 0; x < 8; x++) {
-      const top = stairs && x < 4 ? 5 : 11;
-      v.box(x, 0, 0, x, top, 7, (a, y, z) => {
+      v.box(x, 0, 0, x, 11, 7, (a, y, z) => {
         if (id === 'sod_block') return y >= 9 ? colors[(x + z) % 2] : colors[2];
         if (id.startsWith('verdigris_')) return colors[(Math.floor(y / 3) + Math.floor((x + z) / 4)) % 3];
         return colors[(x * 13 + y * 7 + z * 17 + (x ^ z ^ y)) % 3];
@@ -57,27 +80,24 @@ export function homesteadModels(m) {
     .box(2, 4, 2, 5, 15, 5, 0x506363).box(1, 8, 2, 6, 9, 5, 0x997446)
     .box(1, 15, 1, 6, 16, 6, 0xb69654)
     .box(2, 17, 2, 5, 21, 5, 0x7bded1).box(3, 22, 3, 4, 23, 4, 0xb3fff0));
-  // A ridged roof and a flight of stairs in each of the three building materials. The stairs rise
-  // toward +x and are a whole storey tall (twelve voxels), in eight treads.
+  // A ridged roof and a full-storey stair in each of the three building materials.
   const families = [
     ['roof', 'stairs', [0x984d3e, 0xb5634f, 0xa85644], [oak, honey]],
     ['slate_roof', 'stone_stairs', [0x5f6b7a, 0x6f7c8c, 0x566170], [0x9a9fa6, 0x8b9098]],
     ['tile_roof', 'brick_stairs', [0xc9603f, 0xd9744e, 0xb85436], [0xa75a44, 0xc17a5a]],
   ];
   for (const [roofId, stairsId, tiles, treads] of families) {
-    const roof = new Vox(), stairs = new Vox();
+    const roof = new Vox();
     for (let x = 0; x < 8; x++) {
       const rise = Math.min(x, 7 - x);
       roof.box(x, rise, 0, x, rise + 1, 7, (a, b, z) => tiles[(x + (z >> 1)) % 3]);
-      stairs.box(x, 0, 0, x, Math.round((x + 1) * 1.5) - 1, 7, treads[x % 2]);
     }
     add(roofId, roof);
-    add(stairsId, stairs, 0.125, true);
+    m.set(stairsId, stairModel(stairsId, treads));
   }
-  // castle steps: half a storey in four deep treads, cut twice as fine as the rest so each tread is even
-  const steps = new Vox();
-  for (let t = 0; t < 4; t++) steps.box(t * 4, 0, 0, t * 4 + 3, t * 3 + 2, 15, t % 2 ? 0x8b9098 : 0x9a9fa6);
-  add('stone_steps', steps, 0.0625);
+  for (const id of ['stone_steps', 'stone_steps_half', 'stone_steps_quarter']) {
+    m.set(id, stairModel(id, [0x9a9fa6, 0x8b9098]));
+  }
 // ---- castle pieces ----
   const stone = (x, y, z) => [0x9a9fa6, 0xa8adb4, 0x8b9098][Math.abs(x * 3 + y * 5 + z * 7) % 3];
   // battlement: a low parapet with one tooth, so a row of them reads as crenellations from any side

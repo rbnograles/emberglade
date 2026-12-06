@@ -221,15 +221,15 @@ export function buildModels() {
   m.set('chest', chest());
   m.set('wood_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y) => (y % 2 ? 0xb9834a : 0xa8743c)).build(0.25, { jitter: 0.07, bottom: true }));
   m.set('stone_wall', new Vox().box(0, 0, 0, 3, 5, 3, (x, y, z) => GRAYS[(x + y * 2 + z) % 3]).build(0.25, { jitter: 0.07 }));
-  // door: two posts and a lintel across the tile (along x), with closed and swung-open panels
-  const doorClosed = new Vox()
-    .box(0, 0, 3, 0, 11, 4, WOOD_DARK).box(7, 0, 3, 7, 11, 4, WOOD_DARK).box(1, 11, 3, 6, 11, 4, WOOD_DARK)
-    .box(1, 0, 3, 6, 10, 4, WOOD_LIGHT).set(5, 5, 2, 0xf2c94c)
-    .build(0.125, { center: false });
-  const doorOpen = new Vox()
-    .box(0, 0, 3, 0, 11, 4, WOOD_DARK).box(7, 0, 3, 7, 11, 4, WOOD_DARK).box(1, 11, 3, 6, 11, 4, WOOD_DARK)
-    .box(1, 0, 5, 1, 10, 9, WOOD_LIGHT).set(1, 5, 8, 0xf2c94c)
-    .build(0.125, { center: false });
+  // Both states use the tile center as pivot and share the same hinge and frame.
+  const doorFrame = () => new Vox()
+    .box(-8, 0, -2, -8, 23, 1, WOOD_DARK).box(7, 0, -2, 7, 23, 1, WOOD_DARK)
+    .box(-7, 23, -2, 6, 23, 1, WOOD_DARK);
+  const plank = (x, y, z) => ((x + z) & 2 ? WOOD_LIGHT : WOOD);
+  const doorClosed = doorFrame().box(-7, 0, -1, 6, 22, 0, plank)
+    .set(4, 11, -2, 0xf2c94c).set(4, 11, 1, 0xf2c94c).build(1 / 16, { center: false });
+  const doorOpen = doorFrame().box(-7, 0, -1, -6, 22, 7, plank)
+    .set(-5, 11, 6, 0xf2c94c).build(1 / 16, { center: false });
   m.set('door_closed', doorClosed);
   m.set('door_open', doorOpen);
   m.set('door', doorClosed); // inventory icon and old callers

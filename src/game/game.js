@@ -41,7 +41,7 @@ import { RCELL } from '../world/region-map.js';
 import { WORLD_SEED } from '../world/worldtypes.js';
 import { REGION_GEN } from './world-migration.js';
 import { hash2 } from '../core/noise.js';
-import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, CUBE, BEDROCK } from '../world/columns.js';
+import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, CUBE, BEDROCK, cubeLevel } from '../world/columns.js';
 import { MATERIALS, PLACEABLE, blockHeight, terrainPiece, materialAt, hitsFor, cutPut, addPut, isBuildingBlock } from '../world/blocks.js';
 import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
@@ -84,7 +84,7 @@ import { SAVE_VERSION } from './save-version.js';
 
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
-const GEN_VERSION = 9; // cubic terrain on the existing continent
+const GEN_VERSION = 10; // preserve the planned grades of built stairs
 export const REACH = 3.5;
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
 export const EX_GUARD_POOL = 0.85; // the same, with Limitless (an EX art)
@@ -103,6 +103,7 @@ export const HOTBAR = 9;
 const ENDLESS_ROWS = 6; // storage rows a bag with no end shows at the least, on top of the first one
 export const CHEST_SLOTS = 18;
 export const STEP_LIP = 0.15; // height the player can walk up without jumping
+const STAIR_UPHILL = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 // How much of the body counts when asking what it would touch. A little under one storey, so that
 // what stands on the floor above is over the head of someone walking beneath it.
 const BODY_REACH = STOREY - 0.1;
@@ -680,6 +681,17 @@ export class Game {
       this.vehicles = this.vehicles.map(v => ({ ...v }));
       lift(this.player);
       this.vehicles.forEach(lift);
+    } else if (Number(save?.gen) === 9) {
+      // Keep the same height relative to an untouched floor or flight when loading a cubic-terrain save.
+      const align = (entity) => {
+        if (!Number.isFinite(entity.y)) return entity;
+        const tile = this.gen.tile(Math.floor(entity.x), Math.floor(entity.z));
+        if (!tile.settled || tile.water || tile.h0 !== undefined) return entity;
+        const rise = tile.h - cubeLevel(tile.h);
+        return rise ? { ...entity, y: entity.y + rise } : entity;
+      };
+      this.player = align(this.player);
+      this.vehicles = this.vehicles.map(align);
     }
     // a vehicle that was never saved (the developers' plane) leaves its rider standing
     if (this.player.riding && !this.vehicle) this.player.riding = null;
@@ -1967,10 +1979,10 @@ export class Game {
   rainTop(x, z) {
     const tx = Math.floor(x), tz = Math.floor(z), t = this.gen.tile(tx, tz), w = this.world;
     let top = Math.max(t.h, ...surfaces(t));
-    if (w.getRoof(tx, tz)) top = Math.max(top, t.h + 1.55);
+    if (w.getRoof(tx, tz)) top = Math.max(top, t.h + STOREY);
     for (let l = 1; l <= TOP_LEVEL; l++) {
       const c = w.cell(tx, tz, l);
-      if (c?.roof) top = Math.max(top, t.h + l * STOREY + 1.55);
+      if (c?.roof) top = Math.max(top, t.h + (l + 1) * STOREY);
       else if (c?.floor) top = Math.max(top, t.h + l * STOREY);
     }
     return top;
@@ -2291,14 +2303,23 @@ export class Game {
    * @returns {boolean} Whether the player's body can enter.
    */
   canEnter(x, z, ignoreProps = false) {
-    const rockAt = this.gen.tile(Math.floor(x), Math.floor(z)), feet = this.player.y;
+    const cx = Math.floor(x), cz = Math.floor(z);
+    const rockAt = this.gen.tile(cx, cz), feet = this.player.y;
+    const stair = rockAt.settled && this.world.get(cx, cz);
+    const stairRise = OBJECTS[stair?.t]?.rise;
+    const up = stairRise && STAIR_UPHILL[stair.rotation ?? 0];
     const lip = this.inWater ? BANK_LIP : STEP_LIP;
     for (let tz = Math.floor(z - PLAYER_RADIUS); tz <= Math.floor(z + PLAYER_RADIUS); tz++) {
       for (let tx = Math.floor(x - PLAYER_RADIUS); tx <= Math.floor(x + PLAYER_RADIUS); tx++) {
         if (!touchesTile(x, z, tx, tz, PLAYER_RADIUS)) continue;
         const tile = this.gen.tile(tx, tz);
         if (solidAt(tile, feet + STEP_LIP + 1e-6, feet + PLAYER_HEIGHT)) return false;
-        if (!tile.water && !tile.hollows && tile.h > feet + lip) return false;
+        if (!tile.water && !tile.hollows && tile.h > feet + lip) {
+          // The ramp covers the cliff face at its uphill edge. Keep checking the center height below.
+          const connects = up && tx === cx + up[0] && tz === cz + up[1] &&
+            feet >= rockAt.h - lip && Math.abs(tile.h - rockAt.h - stairRise) < 1e-6;
+          if (!connects) return false;
+        }
       }
     }
     // a waterfall is swum up from the water below it, as long as it is no higher than a jump reaches

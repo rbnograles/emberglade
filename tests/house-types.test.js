@@ -65,6 +65,24 @@ describe('house types', () => {
     }
   });
 
+  it('keeps the grain silo stairs and their arrivals clear in every orientation', () => {
+    const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    for (const front of ['n', 's', 'e', 'w']) {
+      const plan = built('towerHouse', front);
+      for (const l of [0, 1, 2]) {
+        const stairs = [...plan.cells.entries()].filter(([, c]) => levels(c).some(([n, s]) => n === l && OBJECTS[s.obj?.t]?.stairs));
+        expect(stairs, front).toHaveLength(1);
+        const [[key, cell]] = stairs;
+        const [x, z] = key.split(',').map(Number);
+        const [dx, dz] = dirs[levels(cell).find(([n]) => n === l)[1].obj.rotation];
+        expect(cell.up?.[l + 1]?.floor, front).toBeFalsy();
+        const landing = plan.cells.get(`${x + dx},${z + dz}`).up?.[l + 1];
+        expect(landing?.floor, front).toBeTruthy();
+        expect(landing?.obj, front).toBeFalsy();
+      }
+    }
+  });
+
   it('never puts the same type side by side, and gives each village one manor', () => {
     const vs = [7, 8].flatMap((seed) => new Worldgen(seed).settlementsNear(0, 0, 3000).filter((s) => s.kind === 'village')).slice(0, 10);
     expect(vs.length).toBe(10);

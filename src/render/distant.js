@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { hash2 } from '../core/noise.js';
 import { buildTerrain, CHUNK } from './terrain.js';
-import { toGeometry, turnOf, ahead } from './chunks.js';
+import { toGeometry, turnOf, doorTurn, ahead } from './chunks.js';
 import { mergeModels } from './voxel.js';
 import { roofItem, roofTurn } from '../world/castle-roofs.js';
 import { STOREY } from '../world/worldstate.js';
@@ -26,18 +26,22 @@ const addDistantRow = (world, gen, models, cx, z, out) => {
     const m = model(id);
     if (m) out.push({ m, x, y, z, rot, scale });
   };
+  const addPlaced = (obj, x, y, z, level) => {
+    const door = obj.t === 'door';
+    const id = door ? (obj.open === true ? 'door_open' : 'door_closed') : obj.t === 'fence' ? 'fence_post' : obj.t;
+    add(id, x + 0.5, y, z + 0.5, door ? doorTurn(world, x, z, obj, level) : turnOf(obj));
+  };
   for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) {
     const tile = gen.tile(x, z), px = x + 0.5, pz = z + 0.5;
     const roof = world.getRoof(x, z);
-    if (roof) add(roofItem(roof), px, tile.h + 1.55, pz, roofTurn(roof));
+    if (roof) add(roofItem(roof), px, tile.h + STOREY, pz, roofTurn(roof));
     const first = world.cell(x, z, 1);
-    if (first?.obj && !SMALL.test(first.obj.t)) add(first.obj.t, px, tile.h + STOREY, pz, turnOf(first.obj));
+    if (first?.obj && !SMALL.test(first.obj.t)) addPlaced(first.obj, x, tile.h + STOREY, z, 1);
     const obj = world.get(x, z);
     if (!obj || obj.t === 'empty' || SMALL.test(obj.t)) continue;
     const y = tile.water ? tile.bed : tile.h;
     if (obj.placed) {
-      const id = obj.t === 'door' ? 'door_closed' : obj.t === 'gate' ? 'gate' : obj.t === 'fence' ? 'fence_post' : obj.t;
-      add(id, px, y, pz, turnOf(obj));
+      addPlaced(obj, x, y, z, 0);
       continue;
     }
     // grown things look as they do close up: the same variant, turn and size (see Chunks.buildObjects)

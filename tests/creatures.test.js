@@ -436,7 +436,7 @@ describe('rain meets rock and roofs', () => {
     expect(g.rainTop(8.5, 0.5)).toBe(4); // an arch: its top
     expect(g.rainTop(9.5, 0.5)).toBe(1);
     g.world.setRoof(0, 0, 'roof');
-    expect(g.rainTop(0.5, 0.5)).toBeCloseTo(1.55);
+    expect(g.rainTop(0.5, 0.5)).toBeCloseTo(1.5);
   });
 
   it('is kept off the player under rock or a roof', () => {

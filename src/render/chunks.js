@@ -21,6 +21,23 @@ const VINE_TURN = [1, 3, 0, 2];
 // Quarter turns for the mesh builder of a placed thing. Things saved before turning existed have no rotation and stay as they were.
 export const turnOf = (obj) => (obj.rotation === undefined ? 0 : (OBJECTS[obj.t].stairs ? STAIR_TURN : FRONT_TURN)[obj.rotation]);
 
+/**
+ * How: Converts a door's saved axis into a quarter turn around the tile center.
+ * Why: Older ground doors get their axis from the walls when no rotation was saved.
+ * Benefits: Close meshes, distant meshes and selection outlines agree.
+ * @param {WorldState} world - Source of adjacent walls.
+ * @param {number} x - Tile X.
+ * @param {number} z - Tile Z.
+ * @param {Object} door - Door state.
+ * @param {number|string} [level=0] - Door level.
+ * @returns {number} Mesh quarter turn.
+ */
+export function doorTurn(world, x, z, door, level = 0) {
+  const alongZ = door.rotation ?? (level === 0 &&
+    (OBJECTS[world.get(x, z - 1)?.t]?.block || OBJECTS[world.get(x, z + 1)?.t]?.block));
+  return alongZ ? 3 : 0;
+}
+
 export { CHUNK };
 // Built pieces that press flat against their neighbours, so the faces between them can be left out
 // (see mergeModels), and those that fill the whole tile under them, hiding the top of what they stand on.
@@ -432,8 +449,7 @@ export class Chunks {
       if (obj.t === 'gate') out.push({ m: M.get(obj.open ? 'gate_open' : 'gate'), x: px, y, z: pz });
       else if (obj.t === 'door') {
         const model = M.get(obj.open === true ? 'door_open' : 'door_closed');
-        if ((obj.rotation ?? 0) === 1) out.push({ m: model, x: x + 1, y, z, rot: 3 });
-        else out.push({ m: model, x, y, z });
+        out.push({ m: model, x: px, y, z: pz, rot: doorTurn(this.world, x, z, obj, level) });
       } else if (obj.t === 'fence') out.push({ m: M.get('fence_post'), x: px, y, z: pz });
       else if (M.has(obj.t)) {
         out.push({ m: M.get(obj.t), x: px, y, z: pz, rot: OBJECTS[obj.t].stairs ? STAIR_TURN[obj.rotation ?? 0] : turnOf(obj) });
@@ -483,8 +499,9 @@ export class Chunks {
           if (id.includes('_dormer_') && M.has(glass)) panes[level].push({ m: M.get(glass), rot: roofTurn(id), x: x + 0.5, y, z: z + 0.5 });
         };
         if (roof) {
-          roofs.push(roofPiece(roof, this.gen.tile(x, z).h + 1.55));
-          dormerPane(roof, this.gen.tile(x, z).h + 1.55, 0);
+          const base = this.gen.tile(x, z).h + STOREY;
+          roofs.push(roofPiece(roof, base));
+          dormerPane(roof, base, 0);
         }
         for (let l = 1; l <= TOP_LEVEL; l++) {
           const cell = this.world.cell(x, z, l);
@@ -497,8 +514,8 @@ export class Chunks {
           }
           if (cell.obj) piece(cell.obj, x, z, base, upper[l], l);
           if (cell.roof && M.has(roofItem(cell.roof))) {
-            upperRoofs[l].push(roofPiece(cell.roof, base + 1.55));
-            dormerPane(cell.roof, base + 1.55, l);
+            upperRoofs[l].push(roofPiece(cell.roof, base + STOREY));
+            dormerPane(cell.roof, base + STOREY, l);
           }
         }
         // what is built on a floor of rock in this tile (a hollow's floor, a ledge), at its height
@@ -531,12 +548,7 @@ export class Chunks {
             if (this.world.get(x + dx, z + dz)?.t === 'fence') add('fence_arm', { rot });
           });
         } else if (obj.t === 'door') {
-          // Old saves have no rotation: retain their wall-derived orientation.
-          const wallsAlongZ = OBJECTS[this.world.get(x, z - 1)?.t]?.block || OBJECTS[this.world.get(x, z + 1)?.t]?.block;
-          const rotation = obj.rotation ?? (wallsAlongZ ? 1 : 0);
-          const model = M.get(obj.open === true ? 'door_open' : 'door_closed');
-          if (rotation === 1) list.push({ m: model, x: x + 1, y, z, rot: 3 });
-          else list.push({ m: model, x, y, z });
+          add(obj.open === true ? 'door_open' : 'door_closed', { rot: doorTurn(this.world, x, z, obj) });
         } else if (obj.t === 'lostbag') {
           // the dropped pack is the bag that was worn, standing where it fell
           add(M.has('lostbag@' + obj.bag) ? 'lostbag@' + obj.bag : 'lostbag', { rot: (hash2(x, z, 91) * 4) | 0 });
