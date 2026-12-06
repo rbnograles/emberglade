@@ -307,23 +307,23 @@ canvas#game.weapon-cursor { cursor: none; }
 
 /* ---------- bottom centre: messages, the skill bar, the hotbar ---------- */
 #bottom { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
-/* Progressing Field Guide: sits cleanly below the top-center compass in open sky, clear of quests, hotbar, and player */
-#guide-story { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); z-index: 5;
-  pointer-events: auto; width: min(460px, 42vw); padding: 7px 12px; border-radius: 12px;
+/* Field Guide follows the quest tracker in the desktop HUD. */
+#guide-story { position: relative; z-index: 5;
+  pointer-events: auto; width: 300px; max-width: calc(100vw - 24px); padding: 7px 12px; border-radius: 12px;
   background: rgba(28, 22, 18, 0.86); border: 1.5px solid rgba(242, 201, 76, 0.42);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36); color: var(--cream); font-size: 12px; line-height: 1.35; backdrop-filter: blur(4px); }
 #guide-story.hidden { display: none; }
 .guide-story-head { display: flex; align-items: center; gap: 8px; }
 #guide-story-badge { flex: none; padding: 1px 6px; border-radius: 6px; font-size: 9.5px; font-weight: 900; letter-spacing: 0.7px;
   color: #241c17; background: #f2c94c; text-transform: uppercase; white-space: nowrap; }
-#guide-story-title { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 800; color: #fff6e3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#guide-story-title { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 800; color: #fff6e3; overflow-wrap: anywhere; overflow: hidden; text-overflow: ellipsis; }
 #guide-story-toggle { flex: none; width: 22px; height: 22px; padding: 0; font: inherit; font-size: 14px; font-weight: 900; line-height: 1;
   color: var(--cream); background: rgba(255, 246, 227, 0.08); border: 1px solid rgba(255, 246, 227, 0.22); border-radius: 6px; cursor: var(--cursor-pointer); }
 #guide-story-toggle:hover { border-color: #f2c94c; }
 #guide-story-line { margin-top: 3px; color: rgba(255, 246, 227, 0.82); }
 #guide-story-action { margin-top: 4px; padding: 3px 8px; border-radius: 7px; font-weight: 800; color: #ffe799;
   background: rgba(242, 201, 76, 0.13); border: 1px solid rgba(242, 201, 76, 0.28); }
-#guide-story.collapsed { width: auto; max-width: min(360px, 44vw); padding: 4px 10px; cursor: var(--cursor-pointer); }
+#guide-story.collapsed { width: auto; max-width: min(300px, calc(100vw - 24px)); padding: 4px 10px; cursor: var(--cursor-pointer); }
 #guide-story.collapsed #guide-story-line, #guide-story.collapsed #guide-story-action { display: none; }
 body:has(#bossbar:not([hidden])) #guide-story,
 body:has(#panel:not(.hidden)) #guide-story,
@@ -409,7 +409,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #toasts { bottom: 214px; }
 }
 @media (pointer: fine) and (max-width: 1080px), (pointer: fine) and (max-height: 540px) {
-  #guide-story { top: 54px; right: 12px; left: auto; transform: none; width: min(340px, calc(100vw - 336px)); padding: 6px 10px; font-size: 11px; }
+  #guide-story { padding: 6px 10px; font-size: 11px; }
   #guide-story-line { display: none; }
   #guide-story-action { margin-top: 3px; padding: 3px 7px; font-size: 11px; }
 }
@@ -420,7 +420,6 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #hotbar-row, #hotbar-actions { gap: 5px; }
   #minimap { width: 120px; height: 120px; }
   #compass { top: 52px; width: min(420px, 60vw); }
-  #guide-story { top: 54px; right: 12px; left: auto; transform: none; width: min(320px, calc(100vw - 330px)); }
 }
 
 /* =================== touch screens =================== */
@@ -561,7 +560,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   }
   .guide-story-head { gap: calc(5 * var(--u)); }
   #guide-story-badge { font-size: calc(8 * var(--u)); padding: 1px calc(5 * var(--u)); }
-  #guide-story-title { font-size: calc(10.5 * var(--u)); }
+  #guide-story-title { font-size: calc(10.5 * var(--u)); white-space: nowrap; }
   #guide-story-toggle { position: relative; min-width: calc(22 * var(--u)); min-height: calc(22 * var(--u)); font-size: calc(12 * var(--u)); }
   #guide-story-toggle::after { content: ''; position: absolute; inset: -9px; }
   #guide-story-line { display: none; }
