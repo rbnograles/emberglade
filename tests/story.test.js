@@ -243,11 +243,12 @@ describe("Hesper's prologue", () => {
     const g = storyGame(), s = g.story;
     Object.assign(s, { met: true, day: 1, step: 2 });
     s.complete();
-    expect(s.current.need).toEqual({ 'totem:totem_1': 1 });
+    expect(s.current.need).toEqual({ 'talk:hesper': 1 });
+    expect(s.current.startsRaid).toBe('dewhaven_1');
     expect(s.fresh).toBe(true);
   });
 
-  it('goes through day 2, and opens the Dewhaven Outer Wards stage on waking from the bed', () => {
+  it('goes through day 2, and opens the Dewhaven First Ward Raid stage on waking from the bed', () => {
     const g = storyGame(), s = g.story;
     Object.assign(s, { met: true, day: 1, step: 0 });
     for (const key of ['craft:stone_axe', 'craft:stone_pickaxe', 'place:wall', 'place:wall', 'place:wall', 'place:wall', 'place:door', 'place:floor']) g.record(key);
@@ -255,8 +256,8 @@ describe("Hesper's prologue", () => {
     g.time = 0.6;
     expect(g.sleep()).toBe(true);
     expect(s.day).toBe(2);
-    expect(s.current.need).toEqual({ 'totem:totem_1': 1 });
-    expect(s.activeTotemTarget()?.id).toBe('totem_1');
+    expect(s.current.need).toEqual({ 'talk:hesper': 1 });
+    expect(s.current.startsRaid).toBe('dewhaven_1');
   });
 
   it('sends the player to the City of Beginning after the 5 Dewhaven totems and pays once at the end', () => {
@@ -321,8 +322,8 @@ describe("Hesper's prologue", () => {
     g.time = 0.6;
     g.sleep();
     expect(s.day).toBe(2);
-    expect(s.talkedTo(hesper)).toEqual([ACT_I[1].close, s.fill(ACT_I[2].steps[0].say)]);
-    expect(s.talkedTo(hesper)).toEqual([s.fill(ACT_I[2].steps[0].say)]);
+    expect(s.talkedTo(hesper)).toEqual([ACT_I[1].close, s.fill(ACT_I[2].steps[1].say)]);
+    expect(s.talkedTo(hesper)).toEqual([s.fill(ACT_I[2].steps[1].say)]);
   });
 
   it('loads a saved story back as it was', () => {

@@ -1809,7 +1809,20 @@ function objectUseVerb(obj) {
   if (obj.t === 'dungeon_waystone') return 'Waystone checkpoints';
   if (obj.raised) return 'Take flag';
   if (obj.t === 'fortress_banner') return 'Claim war banner';
-  if (obj.t === 'ward_totem') return 'Inspect ward';
+  if (obj.t === 'ward_totem') {
+    const raidId = game.story?.current?.raidId;
+    if (raidId && !game.story.dewhavenRaidsWon.includes(raidId) && game.raids?.current?.storyRaidId !== raidId) {
+      return 'Rally Dewhaven raid';
+    }
+    return 'Inspect ward';
+  }
+  if (obj.t === 'dewhaven_totem') {
+    if (obj.lit || game.story?.totemsLit?.includes(obj.totemId)) return 'Inspect ward';
+    if (obj.totemId === 'totem_4' && !game.story?.dewhavenBossSlain) return 'Challenge Duskmaw';
+    const hasTotem = game.inv.count('dewhaven_totem') > 0
+      || (game.story?.earnedTotemTotal?.() ?? 0) > (game.story?.totemsLit?.length ?? 0);
+    return hasTotem ? 'Place & light totem' : 'Inspect pedestal';
+  }
   if (obj.t === 'camp_flag') return 'Take flag';
   if (obj.t === 'arena_gong') return game.colosseum?.bout ? 'Bout in progress' : 'Strike the gong (fight)';
   if (obj.t === 'watcher_cairn') return 'Read chronicle';
@@ -1977,7 +1990,7 @@ addEventListener('pointermove', (e) => {
   pointerPos.active = true;
 }, true);
 
-const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'dungeon_stairs_down', 'dungeon_stairs_up', 'dungeon_exit', 'dungeon_waystone', 'fortress_banner', 'ward_totem', 'camp_flag', 'arena_gong', 'watcher_cairn', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'dungeon_stairs_down', 'dungeon_stairs_up', 'dungeon_exit', 'dungeon_waystone', 'fortress_banner', 'ward_totem', 'dewhaven_totem', 'camp_flag', 'arena_gong', 'watcher_cairn', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to

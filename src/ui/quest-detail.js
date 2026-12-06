@@ -222,16 +222,39 @@ export function buildQuestDetail(game, key) {
 
       let tip;
       if (step?.night) tip = 'Stay near a campfire or shelter indoors. Survive the night without fainting.';
+      else if (step?.startsRaid) tip = 'Speak to Hesper (F) to launch the Dewhaven raid and win Ward Totems.';
+      else if (step?.raidId) tip = 'Defeat every raider in the marked wave to collect your Ward Totems. Speak to Hesper or use her house ward totem if you need to restart the raid.';
+      else if (step?.boss) tip = 'Travel to Duskhollow Pedestal and defeat Duskmaw to claim the fifth Ward Totem.';
+      else if (step?.totemId) tip = 'Walk up to the marked Ward Pedestal and press F (or right-click with the Ward Totem) to place and light it.';
       else if (step?.need?.['talk:hesper']) tip = 'Press F near Hesper to report back.';
       else if (step?.need?.reach || step?.need?.['talk:village']) tip = 'Travel to the marked settlement. Speak to a citizen.';
 
       let mapAction = mapToCamp;
       const facts = [];
       const activeTotem = story.activeTotemTarget?.();
-      if (activeTotem) {
+      const activeSpot = story.activeObjectiveSpot?.();
+      const carriedTotems = game.inv?.count('dewhaven_totem') ?? 0;
+      if (step?.raidId && activeSpot) {
+        const dist = distanceText(p, activeSpot.x, activeSpot.z);
+        facts.push(['Dewhaven Totems', `${story.totemsLitCount()} / 5 (1 at Hesper's house)`]);
+        facts.push(['Raid Location', `${activeSpot.name} · ${dist.text}`]);
+        mapAction = {
+          label: `Show ${activeSpot.name} on Map`,
+          run: () => game.emit('survey', {
+            name: activeSpot.name,
+            x: activeSpot.x,
+            z: activeSpot.z,
+            distance: dist.distance,
+            way: dist.way,
+            note: tale.what,
+            color: activeSpot.color,
+          }),
+        };
+      } else if (activeTotem) {
         const tx = activeTotem.x + 0.5, tz = activeTotem.z + 0.5;
         const dist = distanceText(p, tx, tz);
         facts.push(['Dewhaven Totems', `${story.totemsLitCount()} / 5 (1 at Hesper's house)`]);
+        if (carriedTotems > 0) facts.push(['Ward Totems Carried', `${carriedTotems}`]);
         facts.push(['Target Ward', `${activeTotem.name} · ${dist.text}`]);
         mapAction = {
           label: `Show ${activeTotem.name} on Map`,

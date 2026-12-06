@@ -354,3 +354,42 @@ export function planDewhavenTotems(gen, camp) {
   }
   return placed;
 }
+
+/**
+ * Picks a deterministic dry, open rally coordinate just outside Hesper's camp ward for a
+ * scripted Dewhaven story raid (`dewhaven_1` or `dewhaven_2`).
+ *
+ * How: Searches an arc `CAMP_RADIUS + 14` to `CAMP_RADIUS + 26` tiles from Hesper's camp on
+ * dry, non-lava, non-settled ground so raiders spawn cleanly day or night without being
+ * blocked by Hesper's night camp ward.
+ * Why: Spawning raid waves directly inside Hesper's camp fails at night because `campWardAt`
+ * rejects enemy spawns inside `CAMP_RADIUS`. Placing the raid rally point just outside the
+ * clearing lets the wave form immediately and march straight into battle.
+ * Benefits:
+ * - Guaranteed valid spawn ring for every raider in both scripted Dewhaven raids.
+ * - Close enough to Hesper's camp that the player sees and hears the raid right away.
+ *
+ * @param {import('./worldgen.js').Worldgen} gen - Worldgen instance.
+ * @param {{ x: number, z: number }} camp - Hesper's camp descriptor.
+ * @param {string} raidId - Scripted raid id (`'dewhaven_1'` or `'dewhaven_2'`).
+ * @returns {{ x: number, z: number }} Rally world coordinates.
+ */
+export function dewhavenRaidSpot(gen, camp, raidId) {
+  if (!gen || !camp) return { x: (camp?.x ?? 0) + 22.5, z: (camp?.z ?? 0) + 12.5 };
+  const baseAngle = raidId === 'dewhaven_2' ? Math.PI * 1.15 : Math.PI * 0.32;
+  const salt = raidId === 'dewhaven_2' ? 989 : 983;
+  for (let i = 0; i < 48; i++) {
+    const a = baseAngle + (hash2(i, 1, gen.seed + salt) - 0.5) * 1.4;
+    const r = CAMP_RADIUS + 14 + hash2(i, 2, gen.seed + salt) * 12;
+    const x = Math.round(camp.x + Math.cos(a) * r);
+    const z = Math.round(camp.z + Math.sin(a) * r);
+    const t = gen.tile(x, z);
+    if (!t.water && !t.lava && !t.ice && !t.settled && !t.slabs && !t.land) {
+      return { x: x + 0.5, z: z + 0.5 };
+    }
+  }
+  return {
+    x: Math.round(camp.x + Math.cos(baseAngle) * (CAMP_RADIUS + 18)) + 0.5,
+    z: Math.round(camp.z + Math.sin(baseAngle) * (CAMP_RADIUS + 18)) + 0.5,
+  };
+}

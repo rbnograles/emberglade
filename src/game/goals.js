@@ -189,3 +189,50 @@ export class Goals {
 
   toJSON() { return { index: this.index, progress: this.progress, owed: this.owed }; }
 }
+
+const COPPER_OR_HIGHER_BARS = new Set(['copper_bar', 'iron_bar', 'silver_bar', 'gold_bar', 'crystal_bar', 'starmetal_bar']);
+const IRON_OR_HIGHER_BARS = new Set(['iron_bar', 'silver_bar', 'gold_bar', 'crystal_bar', 'starmetal_bar']);
+
+/**
+ * Counts how many owned or equipped items satisfy an intro crafting or gear requirement,
+ * including higher-tier upgrades of the requested tool, weapon, bag, flask, or armor.
+ *
+ * How: Inspects `game.inv.slots`, `game.armor.slots`, and `game.cursor` against `items` metadata
+ * for supported intro keys (`craft:stone_axe`, `craft:stone_pickaxe`, `craft:stone_sword`,
+ * `craft:watering_can`, `craft:flask`, `craft:torch`, `craft:copper_bar`, `craft:iron_bar`,
+ * `craft:bread`, `wear:back`, `wear:armor`). Returns `0` for unrelated keys so gather/reward
+ * lessons stay intact.
+ * Why: Players who already crafted or equipped a requested item—or a stronger tier like a copper
+ * axe, iron pickaxe, woven bag, or rank armor—should not have to craft weak starter duplicates.
+ * Benefits:
+ * - Auto-completes outdated intro goals and Hesper's Day 2 tool step immediately.
+ * - Keeps `goals.js` import-free by receiving `items` as a parameter.
+ *
+ * @param {object|null|undefined} game - Active game instance with `inv`, `armor`, and optional `cursor`.
+ * @param {string} key - Requirement key (e.g. `'craft:stone_axe'`, `'wear:back'`).
+ * @param {Record<string, object>} items - Master `ITEMS` catalog.
+ * @returns {number} Matching item count (`0` when not satisfied).
+ */
+export function ownedRequirementCount(game, key, items) {
+  if (!game || !key || !items) return 0;
+  const armorSlots = game.armor?.slots ?? [];
+  const allSlots = [
+    ...(game.inv?.slots ?? []),
+    ...armorSlots,
+    ...(game.cursor ? [game.cursor] : []),
+  ].filter((s) => s && s.id && (s.n ?? 1) > 0);
+  const sum = (slots, test) => slots.reduce((acc, s) => (test(s.id, items[s.id]) ? acc + (s.n ?? 1) : acc), 0);
+
+  if (key === 'wear:back') return sum(armorSlots.filter(Boolean), (_id, def) => !!def?.bag);
+  if (key === 'wear:armor') return sum(armorSlots.filter(Boolean), (_id, def) => !!def?.armor && !def?.bag);
+  if (key === 'craft:stone_axe') return sum(allSlots, (_id, def) => def?.tool === 'axe');
+  if (key === 'craft:stone_pickaxe') return sum(allSlots, (_id, def) => def?.tool === 'pickaxe');
+  if (key === 'craft:stone_sword') return sum(allSlots, (_id, def) => !!(def?.weapon || def?.ranged || def?.magic));
+  if (key === 'craft:watering_can') return sum(allSlots, (_id, def) => def?.tool === 'can');
+  if (key === 'craft:flask') return sum(allSlots, (_id, def) => !!def?.flask);
+  if (key === 'craft:torch') return sum(allSlots, (id, def) => id === 'torch' || !!def?.light);
+  if (key === 'craft:copper_bar') return sum(allSlots, (id) => COPPER_OR_HIGHER_BARS.has(id));
+  if (key === 'craft:iron_bar') return sum(allSlots, (id) => IRON_OR_HIGHER_BARS.has(id));
+  if (key === 'craft:bread') return sum(allSlots, (id) => id === 'bread' || id === 'vegetable_stew');
+  return 0;
+}

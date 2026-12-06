@@ -58,7 +58,7 @@ import { rangedOf, magicOf, nextArrowSlot, shotPower, arrowBonus, launchVelocity
 import { rockAt } from '../world/caveview.js';
 import { Inventory } from './inventory.js';
 import { matchRecipe, ingredients, layout, GRID } from './crafting.js';
-import { Goals, GOALS, rewardText } from './goals.js';
+import { Goals, GOALS, rewardText, ownedRequirementCount } from './goals.js';
 import { Story, STORY_START, EXPLORE_NEAR, EXPLORE_FAR } from './story.js';
 import { campFor, campAtSpot, campWardContains, campWardCrosses, campWardBodyLimit, friendlyGround, planStarterOres, planDewhavenTotems, STARTER_BIOMES, LOWLAND, CAMP_CLEAR_OF_TERRITORY } from '../world/camp.js';
 import { planExileCity, exileCityAtSpot, inExileSanctuary } from '../world/exile-city.js';
@@ -770,6 +770,10 @@ export class Game {
     }
     // retroactively unlock titles the player already qualifies for (old saves, or fresh start)
     checkTitleUnlocks(this);
+    // auto-complete intro goals and Hesper's Day 2 tool step if the player already owns or equips them (or a higher tier)
+    this.syncAutoGoals(true);
+    this.story?.syncIntroSteps?.();
+    this.story?.syncTotemWorldState?.();
   }
 
   // Where a new world begins: beside Hesper's camp in Story, a long walk from it in Exploration, and
@@ -3548,6 +3552,59 @@ export class Game {
     }
   }
 
+  /**
+   * Auto-completes active intro goals when the player already owns or equips the required item
+   * or a higher-tier version (e.g., copper/iron axe, pickaxe, sword, bag, flask, or armor).
+   *
+   * How: Loops over `this.goals.current`, checks every `need` key with `ownedRequirementCount()`,
+   * updates goal progress when owned counts meet requirements, awards XP and goal rewards, and
+   * advances through any consecutive already-satisfied goals.
+   * Why: Prevents players who crafted or equipped stronger gear early from getting stuck having
+   * to craft weak starter duplicates.
+   * Benefits:
+   * - Runs cleanly on save load, item craft, item pickup, and armor/bag equip.
+   * - Preserves gathering lessons and never lets a goal reward complete a later `collect:` goal.
+   *
+   * @param {boolean} [quiet=false] - Suppresses toasts during initial save load.
+   * @returns {boolean} True when at least one goal advanced.
+   */
+  syncAutoGoals(quiet = false) {
+    const previous = this.goals.index;
+    for (let guard = 0; guard < GOALS.length && this.goals.current; guard++) {
+      const goal = this.goals.current;
+      const entries = Object.entries(goal.need);
+      let changed = false;
+      let ready = true;
+      for (const [reqKey, want] of entries) {
+        const owned = ownedRequirementCount(this, reqKey, ITEMS);
+        const cur = this.goals.progress[reqKey] ?? 0;
+        if (owned > cur) {
+          this.goals.progress[reqKey] = Math.min(want, owned);
+          changed = true;
+        }
+        if ((this.goals.progress[reqKey] ?? 0) < want) ready = false;
+      }
+      if (!ready) {
+        if (changed && !quiet) this.emit('goal');
+        break;
+      }
+      this.goals.index++;
+      this.goals.progress = {};
+    }
+    if (this.goals.index === previous) return false;
+    this.gainXp(xpFor('goal') * (this.goals.index - previous));
+    const paid = [];
+    for (let i = previous; i < this.goals.index; i++) {
+      const text = this.payGoalReward(GOALS[i]);
+      if (text) paid.push(text);
+    }
+    if (!quiet) {
+      this.toast(this.goals.current ? `Goal complete!${paid.length ? ' Reward: ' + paid.join(' · ') : ''}` : 'All goals complete. Enjoy your homestead!');
+      this.emit('goal');
+    }
+    return true;
+  }
+
   record(key, n = 1) {
     const step = Number.isFinite(n) && n > 0 ? n : 1;
     if (key.startsWith('place:') || key.startsWith('build:')) this.stats.built += step;
@@ -3555,6 +3612,7 @@ export class Game {
     else if (key === 'dig' || key.startsWith('collect:')) this.stats.mined += step;
     else if (key === 'enhance') this.stats.enhanced += step;
     this.story.note(key, n);
+    this.story.syncIntroSteps?.();
     this.quests.note(key, n);
     this.gainXp(xpFor(key));
     const previous = this.goals.index;
@@ -3576,6 +3634,7 @@ export class Game {
       }
       this.toast(this.goals.current ? `Goal complete!${paid.length ? ' Reward: ' + paid.join(' · ') : ''}` : 'All goals complete. Enjoy your homestead!');
     } else if (this.goals.owed.length) this.payOwedRewards();
+    this.syncAutoGoals();
     this.questlines?.note(key, n);
     this.worldStory?.note(key, n);
     this.emit('goal');
@@ -4132,6 +4191,8 @@ export class Game {
     this.updateCapacity();
     this.clampVitals();
     this.law?.absolveAll('absolution_armor');
+    this.syncAutoGoals();
+    this.story?.syncIntroSteps?.();
     this.emit('inv');
   }
 
@@ -5442,6 +5503,19 @@ export class Game {
     if (PLACEABLE[held?.id]) return void (block && this.placeBlock(block));
     if (def?.tool === 'can') return void this.useCan(tx, tz, hasTarget);
     if (def?.tool === 'bucket') return void this.useBucket(tx, tz, hasTarget, block);
+    if (held?.id === 'dewhaven_totem') {
+      const targetPedestal = (this.gen?.dewhavenTotems ?? []).find((t) => (
+        (hasTarget && Math.hypot(t.x - tx, t.z - tz) <= 4.5)
+        || Math.hypot(t.x + 0.5 - this.player.x, t.z + 0.5 - this.player.z) <= 4.5
+      ));
+      if (targetPedestal) {
+        const pedObj = this.world.get(targetPedestal.x, targetPedestal.z) ?? { t: 'dewhaven_totem', totemId: targetPedestal.id, fixed: true };
+        this.story.interactTotem(targetPedestal.x, targetPedestal.z, pedObj);
+      } else {
+        this.toast('Bring this Ward Totem to a marked Dewhaven ward pedestal to place and light it.');
+      }
+      return;
+    }
     if (!hasTarget) return;
     const level = this.levelAt(tx, tz) ?? 0;
     if (typeof level === 'number' && level > 0) {
@@ -5729,6 +5803,11 @@ export class Game {
       if (obj.t === 'ward_totem') {
         const x = tx + 0.5, z = tz + 0.5;
         this.emit('wardbeam', { x, y: this.ground(x, z), z });
+        const pendingRaid = this.story?.current?.raidId;
+        if (pendingRaid && !this.story.dewhavenRaidsWon.includes(pendingRaid) && this.raids?.current?.storyRaidId !== pendingRaid) {
+          this.story.startDewhavenRaid(pendingRaid);
+          return true;
+        }
         this.toast(this.isNight ? 'Hesper’s ward is active. It protects the clearing until dawn.' : 'Hesper’s ward awakens at dusk and protects the clearing through the night.');
         return true;
       }
@@ -6315,7 +6394,7 @@ export class Game {
       // Stepping inside a boss arena triggers full-arena aggro; outside, bosses disengage cleanly.
       const sightRange = home
         ? Math.max(TERRITORY_RADIUS * 2.5, arenaR * 2.1)
-        : (e.provoked > 0 || enraged ? 28 : (sea ? 18 : spec.mythic || spec.wanderer || spec.denizen ? 20 : spec.mountain ? 18 : 16));
+        : (e.raid ? 48 : e.provoked > 0 || enraged ? 28 : (sea ? 18 : spec.mythic || spec.wanderer || spec.denizen ? 20 : spec.mountain ? 18 : 16));
       const qy = prey ? prey.y ?? this.ground(prey.x, prey.z) : p.y; // the height of whatever it is after
       const giant = isGiant(e.kind);
       const quarryElevated = Math.abs(qy - e.y) > (giant ? GIANT_REACH_HEIGHT : canFly ? 2.2 : 1.3);
@@ -6358,7 +6437,7 @@ export class Game {
       if (home && !inside && great && e.hp > 0) this.resetArenaBoss(e, spec);
       // gone from sight: for one at home, once the player is that far from its territory, so that it
       // may roam to the far side of it without vanishing
-      if (e.hp <= 0 || (!e.arena && (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.dungeon ? 140 : e.unleashed ? 96 : arenaR + 23))) { // 48 for the smallest arena, further out for a bigger one
+      if (e.hp <= 0 || (!e.arena && (home ? Math.hypot(p.x - home.x, p.z - home.z) : away) > (e.dungeon ? 140 : e.raid ? 110 : e.unleashed ? 96 : arenaR + 23))) { // 48 for the smallest arena, further out for a bigger one
         this.removeEnemy(e);
         continue;
       }
