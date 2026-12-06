@@ -46,7 +46,7 @@ export const xpFor = (key) => XP.find(([start]) => key.startsWith(start))?.[1] ?
 
 // What bringing down a creature is worth, by its tier. A creature with a level of its own (the country
 // creatures, the denizens and the Behemoth) is worth what its level is (see mightAt in mythics.js).
-export const KILL_XP = { common: 12, uncommon: 24, rare: 45, unique: 400, divine: 800, secret: 1500, legendary: 4000, mythical: 25000, abomination: 40000, absolute: 60000 };
+export const KILL_XP = { common: 12, uncommon: 18, rare: 26, unique: 400, divine: 800, secret: 1500, legendary: 4000, mythical: 25000, abomination: 40000, absolute: 60000 };
 export const killXp = (kind, tier) => LEVEL_XP[kind] ?? KILL_XP[tier] ?? KILL_XP.common;
 
 // A creature above its own level pays this share of the experience of the level it came at (mightAt in
@@ -54,20 +54,51 @@ export const killXp = (kind, tier) => LEVEL_XP[kind] ?? KILL_XP[tier] ?? KILL_XP
 export const LEVELLED_KILL_SHARE = 0.45;
 export const GREAT_KILL_XP = 3;
 
-// The old climb, as it always was up to 100 and then a flat +3 a level. The mercenaries still level on it.
+// The flat climb used by mercenaries so companions keep a steady pace from level 1 to 1000.
 export const flatXpToNext = (level) => (level < 100 ? 20 + level * 10 : 1020 + (level - 100) * 3);
 
-// Past level 100 a level costs a number of kills of a creature of that level: about KILLS_AT_100 at 100,
-// rising evenly to KILLS_AT_TOP by the highest level. The flat climb could not keep up with what a kill
-// is worth there (mightAt's experience grows about 65-fold from 100 to 1000), so a single kill came to be
-// worth up to eight levels; now it is a fraction of one, and the high levels take minutes, not seconds.
-export const KILLS_AT_100 = 2, KILLS_AT_TOP = 12;
-export const killsPerLevel = (level) => KILLS_AT_100 + ((KILLS_AT_TOP - KILLS_AT_100) * Math.max(0, level - 100)) / (MAX_LEVEL - 100);
+// Target same-level regular kills per level, rising smoothly from early game through level 1000.
+export const KILLS_AT_1 = 2.2, KILLS_AT_100 = 14, KILLS_AT_TOP = 36;
 
-// Experience needed to go from `level` to the next one.
+/**
+ * Computes the target number of same-level regular mob kills required for a level-up.
+ *
+ * How: Ramps from `KILLS_AT_1` (2.2) at level 1 to `KILLS_AT_100` (14) at level 100 using a `0.45`
+ * power curve, then climbs linearly to `KILLS_AT_TOP` (36) at `MAX_LEVEL` (1000).
+ * Why: Previously `xpToNext` used a linear formula up to level 100 while `mightAt().xp` grew
+ * exponentially, causing kills per level to drop from 5.7 at level 15 down to 2.0 at level 100.
+ * Benefits:
+ * - Keeps early onboarding (levels 1–5) crisp while preventing rapid 2-kill power-leveling in levels 30–150.
+ * - Produces a continuous, strictly ascending progression pace all the way to level 1000.
+ *
+ * @param {number} level - Current character level (1–1000).
+ * @returns {number} Target same-level kills needed for the next level.
+ */
+export const killsPerLevel = (level) => {
+  if (level <= 1) return KILLS_AT_1;
+  if (level < 100) return KILLS_AT_1 + (KILLS_AT_100 - KILLS_AT_1) * ((level - 1) / 99) ** 0.45;
+  return KILLS_AT_100 + ((KILLS_AT_TOP - KILLS_AT_100) * (level - 100)) / (MAX_LEVEL - 100);
+};
+
+/**
+ * Experience points required to advance from `level` to `level + 1`.
+ *
+ * How: Anchors level 1 at 30 XP for prologue pacing, then multiplies `LEVELLED_KILL_SHARE *
+ * mightAt(level).xp * killsPerLevel(level)`, rounded to 5 XP below level 10 or 10 XP from level 10
+ * upward, floored at `flatXpToNext(level)`.
+ * Why: Ties level-up requirements directly to mob kill XP across all 1000 levels so neither mid-game
+ * regular mobs nor high-tier bosses grant unintended multi-level jumps per kill.
+ * Benefits:
+ * - Strictly monotonic from level 1 through level 999 with no level-100 discontinuity.
+ * - Self-balances guild, village, dungeon, and story XP rewards that scale as shares of `xpToNext`.
+ *
+ * @param {number} level - Current character level (1–1000).
+ * @returns {number} XP needed to reach the next level.
+ */
 export const xpToNext = (level) => {
-  if (level < 100) return flatXpToNext(level);
-  const byKills = Math.round((LEVELLED_KILL_SHARE * mightAt(level).xp * killsPerLevel(level)) / 10) * 10;
+  if (level <= 1) return 30;
+  const step = level < 10 ? 5 : 10;
+  const byKills = Math.round((LEVELLED_KILL_SHARE * mightAt(level).xp * killsPerLevel(level)) / step) * step;
   return Math.max(flatXpToNext(level), byKills);
 };
 
