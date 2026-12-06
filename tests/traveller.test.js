@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK, LOOK_CHOICES, normalizeLook } from '../src/game/looks.js';
 import { PlayerModel } from '../src/render/characters.js';
+import { npcArmourIds } from '../src/render/armour-models.js';
 import { hairGeometry, beardGeometry, headGeometry, HAIR_STYLES } from '../src/render/traveller-head.js';
 
 describe('playable key art traveller', () => {
-  it('keeps the hero editable, and trims hair and cloak under armour', () => {
+  it('keeps the hero editable, and hides hair and cloak under armour', () => {
     const model = new PlayerModel(DEFAULT_LOOK);
     const hair = model.voxelHair, cape = model.accessoryPieces.cape[0];
     expect(hair.visible && cape.visible).toBe(true);
@@ -14,12 +15,58 @@ describe('playable key art traveller', () => {
     expect(cape.geometry.attributes.color.array).not.toEqual(before);
     model.setArmor([0xffffff, 0xffffff, null, 0xffffff]);
     expect(hair.geometry).toBe(hairGeometry('windswept', 'helmet'));
-    expect(hair.geometry.attributes.position.count).toBeLessThan(hairGeometry('windswept').attributes.position.count);
+    expect(hair.geometry.attributes.position).toBeUndefined();
+    expect(hair.visible).toBe(false);
     expect(cape.visible).toBe(false);
     expect(model.lookParts.shirt[0].visible).toBe(false);
     model.setArmor([]);
     expect(hair.geometry).toBe(hairGeometry('windswept'));
+    expect(hair.visible).toBe(true);
     expect(cape.visible && model.lookParts.shirt[0].visible).toBe(true);
+  });
+
+  it('hides every hair style under crafted and mecha helmets, while keeping cosmetic hats and crowns working', () => {
+    for (const [id] of LOOK_CHOICES.style) {
+      expect(hairGeometry(id, 'helmet').attributes.position, id).toBeUndefined();
+    }
+
+    const detailed = new PlayerModel({ ...DEFAULT_LOOK, style: 'long', accessory: 'hat' });
+    expect(detailed.voxelHair.visible).toBe(true);
+    expect(detailed.voxelHair.geometry).toBe(hairGeometry('long', 'hat'));
+
+    // Wearing a sculpted crafted helmet hides all hair meshes and the cosmetic hat.
+    detailed.setArmor([0xb8c0c8, null, null, null, null, null, null]);
+    detailed.setWornArmour(['iron_helmet', null, null, null, null, null, null]);
+    expect(detailed.voxelHair.visible).toBe(false);
+    expect(Object.values(detailed.hairPieces).every((mesh) => !mesh.visible)).toBe(true);
+
+    // Switching to a mecha helmet keeps hair hidden.
+    detailed.setWornArmour(['rank_s_helm', null, null, null, null, null, null]);
+    expect(detailed.voxelHair.visible).toBe(false);
+
+    // Wearing a royal crown leaves hair visible.
+    detailed.setWornArmour(npcArmourIds('king'));
+    expect(detailed.voxelHair.visible).toBe(true);
+    expect(detailed.voxelHair.geometry).toBe(hairGeometry('long', 'hat'));
+
+    // Removing headwear restores the full hair style.
+    detailed.applyLook({ ...DEFAULT_LOOK, style: 'long', accessory: 'none' });
+    detailed.setArmor([null, null, null, null, null, null, null]);
+    detailed.setWornArmour([null, null, null, null, null, null, null]);
+    expect(detailed.voxelHair.visible).toBe(true);
+    expect(detailed.voxelHair.geometry).toBe(hairGeometry('long'));
+
+    // Non-detailed crowd rigs hide all flat hair pieces under helmets (including long, back, sides, braids, tail).
+    for (const style of ['long', 'ponytail', 'braids']) {
+      const npc = new PlayerModel({ ...DEFAULT_LOOK, style }, null, false);
+      expect(Object.values(npc.hairPieces).some((mesh) => mesh.visible), style).toBe(true);
+      npc.setArmor([0xb8c0c8, null, null, null, null, null, null]);
+      npc.setWornArmour(['iron_helmet', null, null, null, null, null, null]);
+      expect(Object.values(npc.hairPieces).every((mesh) => !mesh.visible), style).toBe(true);
+      npc.setArmor([null, null, null, null, null, null, null]);
+      npc.setWornArmour([null, null, null, null, null, null, null]);
+      expect(Object.values(npc.hairPieces).some((mesh) => mesh.visible), style).toBe(true);
+    }
   });
 
   it('keeps legacy choices and articulated limbs through wardrobe changes', () => {

@@ -41,6 +41,20 @@ export function dressTraveller(rig, body, part) {
   roll.castShadow = true;
   body.add(roll);
   let style = 'short';
+  /**
+   * Adjusts the traveller's voxel body, cloak, bedroll, and hair meshes to match worn armour.
+   *
+   * How: Checks the head, body, and back armour flags on `rig`, switches torso and back pieces so
+   * they do not clip through armour, sets `hair.geometry` from `hairGeometry`, and hides `hair`
+   * whenever `helmet` is active.
+   * Why: Wearing a helmet must completely hide the character's hair mesh instead of leaving side or
+   * back locks poking through the helmet shell.
+   * Benefits:
+   * - Clean helmet silhouettes with zero hair clipping for every hairstyle.
+   * - Restores the chosen hairstyle automatically when the helmet comes off.
+   *
+   * @returns {void}
+   */
   rig.fitTravelGear = () => {
     const plate = rig.armorParts[1][0].visible || rig.wornBody;
     const pack = rig.bag.visible || rig.armorParts[3][0].visible || rig.wornBack;
@@ -50,7 +64,7 @@ export function dressTraveller(rig, body, part) {
     roll.visible = !pack && !!roll.geometry.attributes.position;
     if (pack) cape.visible = false;
     hair.geometry = hairGeometry(style, helmet ? 'helmet' : rig.hat ? 'hat' : '');
-    hair.visible = !!hair.geometry.attributes.position;
+    hair.visible = !helmet && !!hair.geometry.attributes.position;
   };
   const lamp = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true }));
   lamp.userData.fx = true;
