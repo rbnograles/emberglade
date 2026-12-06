@@ -46,7 +46,7 @@ export function objectToolVerb(tool, obj) {
   return obj.placed ? 'Take' : 'Tool';
 }
 
-const KINDS = [['weapon', 'Weapon'], ['tool', 'Tool'], ['food', 'Food'], ['flask', 'Drink'], ['armor', 'Worn'], ['vehicle', 'Vehicle'], ['plant', 'Seeds'],
+const KINDS = [['questItem', 'Quest item'], ['weapon', 'Weapon'], ['tool', 'Tool'], ['food', 'Food'], ['flask', 'Drink'], ['armor', 'Worn'], ['vehicle', 'Vehicle'], ['plant', 'Seeds'],
   ['roof', 'Building'], ['floor', 'Building'], ['buildingBlock', 'Building'], ['place', 'Building']];
 const hexColor = (n) => '#' + n.toString(16).padStart(6, '0');
 

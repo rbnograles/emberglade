@@ -84,7 +84,7 @@ import { SAVE_VERSION } from './save-version.js';
 
 export const DAY_SECONDS = 480;
 export const EXPLORE_CELL = 128; // world-map fog-of-war sector size in tiles
-const GEN_VERSION = 10; // preserve the planned grades of built stairs
+const GEN_VERSION = 11; // expanded camp clearing around the ward plaza
 export const REACH = 3.5;
 export const GUARD_POOL = 0.6; // the most Fortitude and the tree's "take less damage" can turn aside together
 export const EX_GUARD_POOL = 0.85; // the same, with Limitless (an EX art)
@@ -705,6 +705,11 @@ export class Game {
     const checkpoints = this.player.checkpoints && typeof this.player.checkpoints === 'object' ? this.player.checkpoints : {};
     this.player.checkpoints = Object.fromEntries(Object.entries(checkpoints).filter(([kind, c]) =>
       ['camp', 'morning', 'sleep'].includes(kind) && c && Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.order)));
+    const camp = this.gen.camp, hearth = this.player.checkpoints.camp;
+    if (camp && hearth && Number(save?.gen) < 11 &&
+        hearth.x === camp.x && hearth.z === camp.z + 3 && cleanLevel(hearth.l) === 0) {
+      this.player.checkpoints.camp = { ...hearth, ...camp.fire };
+    }
     this.player.checkpointOrder = Math.max(0, Number.isFinite(this.player.checkpointOrder) ? this.player.checkpointOrder : 0,
       ...Object.values(this.player.checkpoints).map((c) => c.order));
     this.updateCapacity();
@@ -762,8 +767,7 @@ export class Game {
     return this.gen.camp ? this.storySpawn() : { x: home.x, z: home.z };
   }
 
-  // Story: open ground about STORY_START tiles south of Hesper's fire, on the first free tile of rings
-  // around that point that is 8 to 12 tiles from the fire.
+  // Story: open ground about STORY_START tiles south of the camp center, inside the approach clearing.
   storySpawn() {
     const camp = this.gen.camp;
     if (!camp) return this.wildSpawn();
@@ -775,7 +779,8 @@ export class Game {
           const a = (i / n) * Math.PI * 2;
           const x = Math.floor(fx + Math.cos(a) * ring), z = Math.floor(fz + STORY_START + Math.sin(a) * ring);
           const d = Math.hypot(x + 0.5 - fx, z + 0.5 - fz), t = this.gen.tile(x, z);
-          if (d < 8 || d > 12 || t.water || t.lava || t.ice || t.land || t.settled || this.gen.object(x, z)) continue;
+          if (d < 8 || d > 12 || t.water || t.lava || t.ice || t.land || this.gen.object(x, z)) continue;
+          if (t.settled && this.gen.campAt(x, z) !== camp) continue;
           if (requireStarter && (!STARTER_BIOMES.has(t.biome) || this.gen.regionAt(x, z).rid !== this.gen.regionMap.start)) continue;
           return { x, z };
         }
@@ -5446,6 +5451,27 @@ export class Game {
   }
 
   // ---- E: use a placed object ----
+  /**
+   * How: Adds a flag to the pack before clearing its tile.
+   * Why: A full pack must leave the flag in place for another attempt.
+   * Benefits: The world override and inventory carry the result through save and reload.
+   * @param {number} x - Flag tile X.
+   * @param {number} z - Flag tile Z.
+   * @param {string} id - Flag object and item ID.
+   * @returns {boolean} True when the flag was taken.
+   */
+  takeQuestFlag(x, z, id) {
+    if (this.world.get(x, z)?.t !== id) return false;
+    if (this.inv.add(id, 1)) {
+      this.toast('Inventory full. Make room to take the flag.');
+      return false;
+    }
+    this.world.remove(x, z);
+    this.toast(`+1 ${ITEMS[id].name}`);
+    this.emit('inv');
+    return true;
+  }
+
   interact(tx, tz) {
     const level = this.levelAt(tx, tz, false); // the floor of that tile the player could step to
     if (level === null) return false; // what stands under the rock underfoot, or over a cliff, is out of reach
@@ -5491,7 +5517,18 @@ export class Game {
     if (obj.t === 'ruin_hearth') return this.restoreRuin(tx, tz);
     if (obj.t === 'seal_stone') return this.twelve.useStone(obj.guardian);
     if (obj.t === 'arena_gong') return this.colosseum.strike();
-    if (obj.t === 'fortress_banner') return this.worldStory.useBanner(obj.fortressKey ?? this.gen.fortressAt(tx, tz)?.key);
+    if (obj.t === 'ward_totem' || obj.t === 'camp_flag' || obj.t === 'fortress_banner') {
+      if (!this.inReach(tx, tz)) return false;
+      if (obj.t === 'ward_totem') {
+        this.toast(this.isNight ? 'Hesper’s ward is active. It protects the clearing until dawn.' : 'Hesper’s ward awakens at dusk and protects the clearing through the night.');
+        return true;
+      }
+      if (obj.t === 'camp_flag') {
+        this.takeQuestFlag(tx, tz, obj.t);
+        return true;
+      }
+      return this.worldStory.useBanner(obj.fortressKey ?? this.gen.fortressAt(tx, tz)?.key);
+    }
     if (obj.t === 'watcher_cairn') {
       this.toast('Watcher Chronicle inscribed — Hesper\'s Watch remembers.');
       return true;

@@ -994,8 +994,9 @@ export class WorldStory {
   }
 
   /**
-   * Interacts with a Fortress War Banner (`fortress_banner`), liberating the Fortress once all
-   * garrison defenders are defeated (or immediately when `rules.enemies === 0`).
+   * How: Checks the garrison, then takes the banner before awarding liberation rewards.
+   * Why: The flag and rewards should only be claimed once, and only when the flag fits in the pack.
+   * Benefits: Earlier liberated saves can take their banner with their original payout intact.
    *
    * @param {string} fortressKey - Fortress identifier (`'fortress:0..47'`).
    * @returns {boolean} True when the interaction was handled.
@@ -1004,15 +1005,15 @@ export class WorldStory {
     const g = this.game;
     const f = g.gen?.fortresses?.get(fortressKey);
     if (!f) return false;
-    if (this.liberated.has(fortressKey)) {
-      g.toast(`${f.name} is already liberated under Hesper's Watch!`);
-      return true;
-    }
+    const liberated = this.liberated.has(fortressKey);
+    const { x, z } = f.banner;
+    if (g.world.get(x, z)?.t !== 'fortress_banner') return false;
     const left = (g.mercenaries?.active ?? []).filter((h) => h.fortressKey === fortressKey).length;
-    if (left > 0 && g.rules?.enemies !== 0) {
+    if (!liberated && left > 0 && g.rules?.enemies !== 0) {
       g.toast(`War Banner guarded! Defeat the remaining ${left} defender${left === 1 ? '' : 's'} of ${f.name} first!`);
       return true;
     }
+    if (!g.takeQuestFlag(x, z, 'fortress_banner') || liberated) return true;
     this.liberated.add(fortressKey);
     this.discovered.add(fortressKey);
     const def = fortressTierDef(f.tier);

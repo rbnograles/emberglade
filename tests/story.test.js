@@ -39,7 +39,11 @@ describe("Hesper's camp", () => {
 
   it('lays out a furnished cabin, ward and fire on a level, circular clearing', () => {
     const gen = withCamp(1), c = gen.camp;
-    expect(gen.object(c.x, c.z)).toMatchObject({ t: 'ward_totem', fixed: true });
+    expect(c.radius).toBeGreaterThan(9);
+    expect(gen.object(c.totem.x, c.totem.z)).toMatchObject({ t: 'ward_totem', fixed: true });
+    for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) {
+      expect(gen.object(c.totem.x + dx, c.totem.z + dz)).toBeNull();
+    }
     expect(gen.object(c.fire.x, c.fire.z)).toMatchObject({ t: 'campfire', fixed: true });
     expect(c.cells.get('1,-4').obj).toMatchObject({ t: 'door', rotation: 1 });
     expect(c.cells.get('-1,-6').obj.t).toBe('bed');
@@ -61,6 +65,39 @@ describe("Hesper's camp", () => {
     expect(c.hesper).toEqual({ x: c.x + 1.5, z: c.z + 1.5 });
   });
 
+  it('reports the ward state and takes camp flags once, with room in the bag', () => {
+    const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
+    const toast = vi.spyOn(g, 'toast');
+    const standBy = (x, z) => Object.assign(g.player, { x: x + 0.5, z: z + 1.5, y: c.h });
+    standBy(c.totem.x, c.totem.z);
+    g.time = 0.25;
+    expect(g.interact(c.totem.x, c.totem.z)).toBe(true);
+    expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/dusk/i));
+    g.time = 0.75;
+    expect(g.interact(c.totem.x, c.totem.z)).toBe(true);
+    expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/active/i));
+
+    const [key] = [...c.cells].find(([, cell]) => cell.obj?.t === 'camp_flag');
+    const [dx, dz] = key.split(',').map(Number), x = c.x + dx, z = c.z + dz;
+    expect(g.interact(x, z)).toBe(false);
+    standBy(x, z);
+    const limit = g.inv.limit;
+    g.inv.limit = 0;
+    expect(g.interact(x, z)).toBe(true);
+    expect(g.world.get(x, z)?.t).toBe('camp_flag');
+    g.inv.limit = limit;
+    expect(g.interact(x, z)).toBe(true);
+    expect(g.interact(x, z)).toBe(false);
+    expect(g.inv.count('camp_flag')).toBe(1);
+    const saved = JSON.parse(JSON.stringify(g.serialize()));
+    saved.gen = 10;
+    saved.player.checkpoints.camp = { kind: 'camp', x: c.x, z: c.z + 3, l: 0, order: 1 };
+    const loaded = new Game(saved);
+    expect(loaded.world.get(x, z)).toBeNull();
+    expect(loaded.inv.count('camp_flag')).toBe(1);
+    expect(loaded.player.checkpoints.camp).toMatchObject(c.fire);
+  });
+
   it('is only in the world once it has been set, and tiles seen before then are forgotten', () => {
     const gen = new Worldgen(1, 'continents'), camp = planCamp(gen);
     expect(gen.campAt(camp.x, camp.z)).toBe(null);
@@ -68,10 +105,27 @@ describe("Hesper's camp", () => {
     gen.setCamp(camp);
     expect(gen.tile(camp.x, camp.z).settled).toBe(true);
   });
+
+  it('grows harvestable crops beside the plaza and remembers a harvested plot', () => {
+    const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
+    const plots = [...c.cells].filter(([, cell]) => cell.obj?.t === 'soil');
+    expect(new Set(plots.map(([, cell]) => cell.obj.species))).toEqual(new Set(['wheat', 'carrot', 'turnip', 'pumpkin']));
+    const [key, cell] = plots.find(([, cell]) => cell.obj.species === 'carrot');
+    const [dx, dz] = key.split(',').map(Number), x = c.x + dx, z = c.z + dz;
+    expect(cell.floor).toBeNull();
+    expect(Math.abs(dx)).toBeGreaterThan(4);
+    Object.assign(g.player, { x: x + 0.5, z: z + 1.5, y: c.h });
+    const before = g.inv.count('carrot');
+    g.primary(x, z);
+    expect(g.inv.count('carrot')).toBeGreaterThan(before);
+    expect(g.world.get(x, z)?.crop).toBe(-1);
+    const loaded = new Game(JSON.parse(JSON.stringify(g.serialize())));
+    expect(loaded.world.get(x, z)?.crop).toBe(-1);
+  });
 });
 
 describe('where a Story or Exploration world begins', () => {
-  it('wakes a Story player 8 to 12 tiles from the fire', () => {
+  it('wakes a Story player 8 to 12 tiles from the camp center', () => {
     const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp, s = g.player.spawn;
     const d = Math.hypot(s.x - c.x, s.z - c.z);
     expect(d).toBeGreaterThanOrEqual(8);
@@ -143,12 +197,12 @@ describe('where a Story or Exploration world begins', () => {
 
   it("will not let the camp's ground be dug or its pieces broken", () => {
     const g = new Game(null, { seed: 1, mode: 'story' }), c = g.gen.camp;
+    const { x, z } = c.totem;
+    Object.assign(g.player, { x: x + 1.5, z: z - 0.5, y: c.h });
     const h = g.gen.tile(c.x + 1, c.z + 1).h;
     expect(g.mineProblem({ x: c.x + 1, z: c.z + 1, y: h - BLOCK, face: 'top' })).toMatch(/Hesper/);
-    g.primary(c.x, c.z);
-    g.primary(c.x, c.z);
-    g.primary(c.x, c.z);
-    expect(g.world.get(c.x, c.z)?.t).toBe('ward_totem');
+    for (let i = 0; i < 3; i++) g.primary(x, z);
+    expect(g.world.get(x, z)?.t).toBe('ward_totem');
   });
 });
 

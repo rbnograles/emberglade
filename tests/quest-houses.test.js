@@ -35,7 +35,7 @@ describe('quest buildings', () => {
   it('protects the round camp volume at night and clears it at dawn', () => {
     const camp = campAtSpot({ natural: () => ({ h: 0 }) }, 50, 60);
     const g = { gen: { camp }, isNight: false };
-    const inside = [54.5, 60.5, 1], outside = [59.5, 65.5, 1];
+    const inside = [54.5, 60.5, 1], outside = [50.5 + CAMP_RADIUS + 1, 60.5, 1];
     const ward = Game.prototype.campWardAt.bind(g);
     expect(ward(...inside)).toBe(false);
     g.isNight = true;

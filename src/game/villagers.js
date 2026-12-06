@@ -104,13 +104,20 @@ ROLES.exile_citizen = { title: 'Velaris Citizen', buys: [], sells: [] };
 ROLES.teacher = { title: 'Retired Master', buys: [], sells: [] };
 const EXILE_MERCHANT_ROLES = new Set(['exile_merchant', 'exile_smith', 'exile_alchemist', 'exile_innkeeper']);
 export const HESPER_ID = 'camp:hesper';
+/**
+ * How: Places Hesper on a circuit between the cabin, ward plaza and hearth.
+ * Why: Her route follows the camp's fixtures when the layout changes.
+ * Benefits: Players can meet Hesper beside the places she describes.
+ * @param {Object} camp - Generated camp.
+ * @returns {Object} Hesper's villager state.
+ */
 export function hesperOf(camp) {
   const home = { x: camp.hesper.x, z: camp.hesper.z };
   return {
     id: HESPER_ID, name: 'Hesper', role: 'wanderer', guard: false, calm: true, sight: 0, cool: 0, swing: 0, hp: VILLAGER_HP,
     village: "Hesper's camp", place: 'camp', home, x: home.x, z: home.z, dir: 0, moving: false, wait: 0,
-    circuit: [[3, 2, 'Tending the hearth'], [0, -4, 'Working in the cabin'], [-3, 0, 'Checking the ward'], [1, 1, 'Watching the clearing']]
-      .map(([dx, dz, doing]) => [camp.x + dx, camp.z + dz, doing]),
+    circuit: [[camp.fire.x + 3, camp.fire.z, 'Tending the hearth'], [camp.x + 3, camp.z - 4, 'Working by the cabin'],
+      [camp.totem.x - 2, camp.totem.z, 'Checking the ward'], [Math.floor(home.x), Math.floor(home.z), 'Watching the clearing']],
     look: { skin: 0xd9a47a, hair: 0xf2efe6, shirt: 0x2f3d6a, pants: 0x3a3040, style: 'long', accent: 0xe0b04a, extra: ['hood', 'mantle'] },
   };
 }

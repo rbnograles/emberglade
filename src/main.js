@@ -1738,6 +1738,8 @@ function objectUseVerb(obj) {
   if (obj.t === 'dungeon_exit') return 'Exit to surface';
   if (obj.t === 'dungeon_waystone') return 'Waystone checkpoints';
   if (obj.t === 'fortress_banner') return 'Claim war banner';
+  if (obj.t === 'ward_totem') return 'Inspect ward';
+  if (obj.t === 'camp_flag') return 'Take flag';
   if (obj.t === 'arena_gong') return game.colosseum?.bout ? 'Bout in progress' : 'Strike the gong (fight)';
   if (obj.t === 'watcher_cairn') return 'Read chronicle';
   if (obj.t === 'bed') return 'Sleep';
@@ -1904,7 +1906,7 @@ addEventListener('pointermove', (e) => {
   pointerPos.active = true;
 }, true);
 
-const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'dungeon_stairs_down', 'dungeon_stairs_up', 'dungeon_exit', 'dungeon_waystone', 'fortress_banner', 'arena_gong', 'watcher_cairn', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
+const USABLE = ['chart_table', 'guild_board', 'dungeon_gate', 'dungeon_stairs_down', 'dungeon_stairs_up', 'dungeon_exit', 'dungeon_waystone', 'fortress_banner', 'ward_totem', 'camp_flag', 'arena_gong', 'watcher_cairn', 'ruin_hearth', 'seal_stone', 'bed', 'chest', 'cabinet', 'campfire', 'workbench', 'gate', 'door', 'lostbag'];
 const usable = (t) => USABLE.includes(t) || !!OBJECTS[t]?.cache || !!OBJECTS[t]?.hoard;
 
 // The nearest thing within reach, favouring whatever the character is facing. With something to

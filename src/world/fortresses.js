@@ -295,7 +295,7 @@ export function buildFortressStructure(key, tier, shapeSpec = { shape: 'box' }) 
       }
     }
   }
-  plan.at(0, -2).obj = placed('fortress_banner', { fortressKey: key, tier });
+  plan.at(0, FORTRESS_BANNER_Z).obj = placed('fortress_banner', { fortressKey: key, tier });
   plan.at(0, -4).obj = placed(tier >= 4 ? 'royal_hoard' : 'treasure_chest', { tier: Math.min(4, tier) });
 
   // 6. Courtyard war braziers & avenue lanterns
@@ -307,6 +307,8 @@ export function buildFortressStructure(key, tier, shapeSpec = { shape: 'box' }) 
 
   return plan.cells;
 }
+
+const FORTRESS_BANNER_Z = -2;
 
 /**
  * Constructs a complete 3× shaped Fortress descriptor object from spec + placed coordinates.
@@ -343,6 +345,7 @@ export function makeFortressDescriptor(spec, seed = 1) {
     x: spec.x,
     z: spec.z,
     h: spec.h,
+    banner: { x: spec.x, z: spec.z + FORTRESS_BANNER_Z },
     get cells() { return cells ??= buildFortressStructure(spec.id ?? spec.key, spec.tier, shapeSpec); },
   };
 }
