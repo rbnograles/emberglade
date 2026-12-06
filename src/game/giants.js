@@ -219,7 +219,7 @@ export function giantClear(g, x, z, body, kind = null, from = null) {
       } else {
         const o = g.world.get(tx, tz), od = o && OBJECTS[o.t];
         if (!smashable(o)) continue;
-        if (od.block || ((o.t === 'gate' || od.gate) && !o.open) || (od.door && o.open !== true) || o.t === 'fence' || od.fence) into = (px, pz) => body - toTile(px, pz, tx, tz);
+        if (od.block || od.squareCollision || ((o.t === 'gate' || od.gate) && !o.open) || (od.door && o.open !== true) || o.t === 'fence' || od.fence) into = (px, pz) => body - toTile(px, pz, tx, tz);
         else if (od.solid) into = (px, pz) => body + od.solid - Math.hypot(px - tx - 0.5, pz - tz - 0.5);
         else continue;
       }

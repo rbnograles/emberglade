@@ -11,7 +11,7 @@ import {
 } from './materials.js';
 
 const tree = (name, extra = []) => ({
-  name, solid: 0.42, hp: 4, tool: 'axe', drops: [['wood', 3, 4], ['stick', 0, 1], ...extra], regrow: 5, pickR: 1.1,
+  name, solid: 0.42, squareCollision: true, hp: 4, tool: 'axe', drops: [['wood', 3, 4], ['stick', 0, 1], ...extra], regrow: 5, pickR: 1.1,
 });
 const rock = (name, drops) => ({ name, solid: 0.44, hp: 4, tool: 'pickaxe', drops, regrow: 6, pickR: 0.7 });
 const placed = (name, solid = 0.42) => ({ name, solid, hp: 2, tool: null, pickR: 0.55 });
@@ -149,7 +149,7 @@ const RAW_OBJECTS = {
   tree_purple: tree('Wisteria tree'),
   tree_pine: tree('Pine tree'),
   tree_snowpine: tree('Snowy pine'),
-  tree_dead: { name: 'Charred tree', solid: 0.4, hp: 3, tool: 'axe', drops: [['wood', 1, 2], ['coal', 1, 1]], regrow: 8, pickR: 0.8 },
+  tree_dead: { name: 'Charred tree', solid: 0.4, squareCollision: true, hp: 3, tool: 'axe', drops: [['wood', 1, 2], ['coal', 1, 1]], regrow: 8, pickR: 0.8 },
   bush: { name: 'Berry bush', solid: 0.3, pick: true, hp: 2, tool: 'axe', drops: [['berries', 2, 3]], becomes: 'bush_bare', regrow: 2, pickR: 0.6 },
   bush_bare: { name: 'Bush (picked)', solid: 0.3, hp: 2, tool: 'axe', pickR: 0.6 },
   flower: { name: 'Flower', pick: true, drops: [['flower', 1, 1]], regrow: 3 },

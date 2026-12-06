@@ -155,7 +155,7 @@ const tilePenetration = (x, z, tx, tz, radius) => {
  * @returns {boolean} True when the object fills the tile as a square wall collider.
  */
 const isSquareBlocker = (obj, od, animal = false) => !!(
-  od && (od.block || ((obj.t === 'gate' || od.gate) && !obj.open) || (od.door && obj.open !== true) || (animal && (obj.t === 'fence' || od.fence)))
+  od && (od.block || od.squareCollision || ((obj.t === 'gate' || od.gate) && !obj.open) || (od.door && obj.open !== true) || (animal && (obj.t === 'fence' || od.fence)))
 );
 const JUMP_SPEED = 6.9; // clears a full cube with the normal physics step
 const GRAVITY = 20;
@@ -7971,7 +7971,7 @@ export class Game {
     const stops = (obj, base) => {
       const od = obj && OBJECTS[obj.t];
       if (!od || obj.t === 'slit_window' || pt.y < base || pt.y > base + heightOf(obj.t)) return false;
-      if (od.block || (obj.t === 'gate' && !obj.open) || (od.door && obj.open !== true)) return true;
+      if (isSquareBlocker(obj, od)) return true;
       return !!od.solid && Math.hypot(pt.x - tx - 0.5, pt.z - tz - 0.5) < od.solid;
     };
     if (!t.water && stops(this.world.get(tx, tz), t.h)) return true;
