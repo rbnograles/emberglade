@@ -193,7 +193,7 @@ export function giantAttackBreakLandscape(g, e, x, y, z, radiusScale = 1, splash
 export function smashable(o) {
   const def = o && OBJECTS[o.t];
   if (!def || o.items?.some(Boolean) || o.t === 'lostbag' || def.hoard || def.cache || def.opens || def.hp === Infinity) return false;
-  return !!(def.block || def.door || def.solid || o.t === 'gate' || o.t === 'fence');
+  return !!(def.block || def.door || def.solid || o.t === 'gate' || def.gate || o.t === 'fence' || def.fence);
 }
 
 // A piece that grew there: neither put there by the player nor part of a village or castle.
@@ -219,7 +219,7 @@ export function giantClear(g, x, z, body, kind = null, from = null) {
       } else {
         const o = g.world.get(tx, tz), od = o && OBJECTS[o.t];
         if (!smashable(o)) continue;
-        if (od.block || (o.t === 'gate' && !o.open) || (od.door && o.open !== true) || o.t === 'fence') into = (px, pz) => body - toTile(px, pz, tx, tz);
+        if (od.block || ((o.t === 'gate' || od.gate) && !o.open) || (od.door && o.open !== true) || o.t === 'fence' || od.fence) into = (px, pz) => body - toTile(px, pz, tx, tz);
         else if (od.solid) into = (px, pz) => body + od.solid - Math.hypot(px - tx - 0.5, pz - tz - 0.5);
         else continue;
       }

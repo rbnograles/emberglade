@@ -14,6 +14,7 @@ import { toGeometry, turnOf, doorTurn, ahead } from './chunks.js';
 import { mergeModels } from './voxel.js';
 import { roofItem, roofTurn } from '../world/castle-roofs.js';
 import { STOREY } from '../world/worldstate.js';
+import { OBJECTS } from '../world/objects.js';
 import { glancingWater } from './surface-fx.js';
 import { BatchPages } from './batch-pages.js';
 
@@ -27,9 +28,15 @@ const addDistantRow = (world, gen, models, cx, z, out) => {
     if (m) out.push({ m, x, y, z, rot, scale });
   };
   const addPlaced = (obj, x, y, z, level) => {
-    const door = obj.t === 'door';
-    const id = door ? (obj.open === true ? 'door_open' : 'door_closed') : obj.t === 'fence' ? 'fence_post' : obj.t;
-    add(id, x + 0.5, y, z + 0.5, door ? doorTurn(world, x, z, obj, level) : turnOf(obj));
+    const od = OBJECTS[obj.t];
+    const door = obj.t === 'door' || !!od?.door;
+    const fence = obj.t === 'fence' || !!od?.fence;
+    const gate = obj.t === 'gate' || !!od?.gate;
+    const id = door ? obj.t + (obj.open === true ? '_open' : '_closed')
+      : fence ? obj.t + '_post'
+        : gate ? obj.t + (obj.open ? '_open' : '')
+          : obj.t;
+    add(id, x + 0.5, y, z + 0.5, door ? doorTurn(world, x, z, obj, level) : gate && obj.t === 'gate' ? 0 : turnOf(obj));
   };
   for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) {
     const tile = gen.tile(x, z), px = x + 0.5, pz = z + 0.5;
@@ -44,10 +51,10 @@ const addDistantRow = (world, gen, models, cx, z, out) => {
       addPlaced(obj, x, y, z, 0);
       continue;
     }
-    // grown things look as they do close up: the same variant, turn and size (see Chunks.buildObjects)
+    // grown things look as they do close up: exact scale 1 for Minecraft block-grid structures (see Chunks.buildObjects)
     const alt = obj.tier ? obj.t + '@' + obj.tier : obj.t + '#' + ((hash2(x, z, 95) * 3) | 0);
-    const tall = obj.t.startsWith('tree_');
-    add(models.has(alt) ? alt : obj.t, px, y, pz, (hash2(x, z, 91) * 4) | 0, tall ? 0.8 + hash2(x, z, 92) * 0.5 : 0.85 + hash2(x, z, 92) * 0.3);
+    const blockAligned = obj.t.startsWith('tree_') || obj.t.startsWith('rock_') || obj.t === 'boulder' || obj.t === 'cave_spire';
+    add(models.has(alt) ? alt : obj.t, px, y, pz, (hash2(x, z, 91) * 4) | 0, blockAligned ? 1 : 0.9 + hash2(x, z, 92) * 0.2);
   }
 };
 

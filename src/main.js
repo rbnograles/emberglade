@@ -2107,7 +2107,7 @@ const storeyName = level => (typeof level === 'string' ? 'Rock floor' : level ? 
 const canTurn = () => {
   if (ITEMS[game.held?.id]?.turnRoof) return true;
   const kind = ITEMS[game.held?.id]?.place;
-  return !!kind && (game.turns(kind) || kind === 'door');
+  return !!kind && (game.turns(kind) || OBJECTS[kind]?.door);
 };
 const holdingBuildable = () => {
   const def = ITEMS[game.held?.id];
@@ -2142,7 +2142,8 @@ function pickTarget() {
   const storey = hit.object.userData.storey ?? 0;
   let best = null;
   const fx = Math.floor(pt.x), fz = Math.floor(pt.z);
-  if (!storey && game.held?.id === 'door' && hit.object.material === chunks.objectMat && hit.face.normal.y > 0.5) {
+  const heldPiece = ITEMS[game.held?.id]?.place;
+  if (!storey && OBJECTS[heldPiece]?.door && hit.object.material === chunks.objectMat && hit.face.normal.y > 0.5) {
     // Floors and posts share a mesh. Use the floor tile when the cursor points between the posts.
     const level = game.levelAt(fx, fz);
     const height = pt.y - game.baseAt(fx, fz);
@@ -2597,7 +2598,7 @@ const colorFor = (t) => hitEffect(t, false).color;
 
 // ---------- placement preview ----------
 // A see-through copy of the held buildable on the targeted tile: white where it can go, red where it cannot.
-const GHOST_MODEL = { fence: 'fence_post', flower: 'flower0', door: 'door_closed' };
+const GHOST_MODEL = { fence: 'fence_post', flower: 'flower0' };
 const ghostGeometry = new Map();
 const ghost = new THREE.Mesh(
   new THREE.BufferGeometry(),
@@ -2641,7 +2642,8 @@ function updateGhost() {
   const what = (def?.floor || def?.roof) ? game.held.id : def?.place ?? def?.vehicle;
   ghost.visible = !!what && !!target && !panels.open;
   if (!ghost.visible) return void showFront(null);
-  const key = GHOST_MODEL[what] ?? what;
+  const door = OBJECTS[what]?.door;
+  const key = door ? what + '_closed' : GHOST_MODEL[what] ?? what;
   if (!ghostGeometry.has(key)) {
     const body = toGeometry(models.get(key));
     ghostGeometry.set(key, { body, edges: new THREE.EdgesGeometry(body) });
@@ -2658,7 +2660,7 @@ function updateGhost() {
   const tile = game.gen.tile(target.x, target.z);
   const base = def.vehicle ? tile.h : game.baseAt(target.x, target.z);
   const y = def.roof ? base + STOREY : def.vehicle && !VEHICLES[what].land && tile.water ? tile.h + VEHICLES[what].float : base + 0.02;
-  if (what !== 'door') {
+  if (!door) {
     ghost.position.set(target.x + 0.5, y, target.z + 0.5);
     // turned the way it will stand: stairs by the way they climb, the rest by where the front is
     const r = OBJECTS[what] && game.turns(what) ? game.placeRotation(what, playerModel.facing) : null;
@@ -2670,7 +2672,7 @@ function updateGhost() {
   // a door has no front: it lies across the way it was turned, or fits the walls beside it
   showFront(null);
   const level = game.levelAt(target.x, target.z) ?? 0;
-  const rotation = game.doorRotation(target.x, target.z, playerModel.facing, level);
+  const rotation = game.doorRotation(target.x, target.z, playerModel.facing, level, what);
   ghost.position.set(target.x + 0.5, base, target.z + 0.5);
   ghost.rotation.y = doorTurn(game.world, target.x, target.z, { rotation }, level) * Math.PI / 2;
 }

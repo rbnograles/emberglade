@@ -4,6 +4,8 @@ import { TWELVE_ORDER, MYTHICS } from '../game/mythics.js';
 import { HOUSE_BLOCKS } from '../world/house-pieces.js';
 import { OBJECTS } from '../world/objects.js';
 import { STOREY } from '../world/worldstate.js';
+import { MC_PX } from '../world/materials.js';
+import { hash2 } from '../core/noise.js';
 
 const oak = 0xa16a42, edge = 0x624332, honey = 0xd8a467, iron = 0x6b7481, brass = 0xd08a50;
 const brick = (x, y, z) => [0xa75a44, 0xb86e50, 0xc17a5a][Math.abs(x + (y >> 1) + z) % 3];
@@ -23,19 +25,95 @@ function legs(v, width, depth, height) {
 }
 
 /**
- * How: Fills one tile with equal eighth-unit risers ascending toward local +x.
- * Why: Every stair material needs the same tread height and tile footprint.
- * Benefits: The stair meets the next landing at the rise used by movement.
- * @param {string} id - Stair type.
- * @param {number[]} colors - Tread colors.
- * @returns {ReturnType<Vox['build']>} Stair mesh.
+ * Builds an authentic Minecraft 2-step L-shaped stair mesh (`16 × 16` pixel grid) rising toward `+x`.
+ *
+ * How: Constructs two equal half-rise steps on `MC_PX = 1/16` (`x, z ∈ [-8..7]`, `y ∈ [0..15]`,
+ * `ysize = rise / 16`):
+ * - Step 1 (`y = 0..7`): full `16 × 16 px` base slab (`x ∈ [-8..7]`, top at `rise / 2`).
+ * - Step 2 (`y = 8..15`): uphill `8 × 16 px` upper step (`x ∈ [0..7]`, top at `rise`).
+ * Applies material-specific 16px Minecraft pixel textures:
+ * - `cut_copper_stairs` / `verdigris_stairs`: 2×2 riveted sub-block bevel seams with tarnished
+ *   copper + oxidized verdigris patina flecks matching Minecraft's Cut Copper Stairs.
+ * - `acacia_stairs` / `stairs` / `blossom_stairs`: 4px horizontal wood plank boards with dark seams.
+ * - `deepslate_stairs` / `stone_stairs` / `stone_steps*`: staggered 8×4px slate/stone brick courses.
+ * - `brick_stairs`: red clay brick courses with cream mortar lines.
+ * - `frost_stairs`: snow-rimmed ice-stone masonry.
+ * Why: Replaces the old 12-step fine ramp with Minecraft's iconic 2-step L-block stair silhouette
+ * while `Game.stairHeight()` preserves smooth no-jump walking up every storey and landing.
+ * Benefits: Reusable for both world placement (`rise = STOREY` or `0.75/0.5/0.25`) and `1 × 1 × 1`
+ * cubic inventory icons (`customRise = 1`).
+ *
+ * @param {string} id - Stair object id.
+ * @param {number[]} colors - Material palette `[mid, light, dark]`.
+ * @param {number|null} [customRise=null] - Optional override height (`1` for cubic inventory icons).
+ * @returns {ReturnType<Vox['build']>} Built Minecraft L-stair mesh.
  */
-function stairModel(id, colors) {
-  const riser = 1 / 8;
-  const count = (OBJECTS[id].rise ?? STOREY) / riser;
+export function stairModel(id, colors, customRise = null) {
+  const rise = customRise ?? OBJECTS[id]?.rise ?? STOREY;
   const v = new Vox();
-  for (let x = 0; x < count; x++) v.box(x, 0, 0, x, x, count - 1, colors[x % colors.length]);
-  return v.build(1 / count, { ysize: riser, bottom: true });
+  const isCopper = id === 'cut_copper_stairs' || id === 'verdigris_stairs' || !!HOUSE_BLOCKS[id]?.cutMetal;
+  const isBrick = id === 'brick_stairs';
+  const isWood = id === 'stairs' || id === 'acacia_stairs' || id === 'blossom_stairs' || id === 'spruce_stairs' || id === 'birch_stairs' || id === 'dark_oak_stairs';
+  const isFrost = id === 'frost_stairs';
+  const isDeepslate = id === 'deepslate_stairs';
+  const isCobble = id === 'cobblestone_stairs';
+  const isSandstone = id === 'sandstone_stairs';
+
+  const paint = (x, y, z) => {
+    const ux = x + 8, uz = z + 8; // 0..15
+    if (isCopper) {
+      // Exact 2x2 sub-block riveted Cut Metal bevel grid (8x8 sub-squares per 16x16 face)
+      const seamX = ux === 0 || ux === 7 || ux === 8 || ux === 15;
+      const seamZ = uz === 0 || uz === 7 || uz === 8 || uz === 15;
+      const seamY = y === 0 || y === 7 || y === 8 || y === 15;
+      if ((seamX && seamZ) || (seamY && (seamX || seamZ))) return colors[2];
+      const highlight = ux === 1 || ux === 9 || uz === 1 || uz === 9 || y === 7 || y === 15;
+      const patina = hash2(ux * 7 + y * 3, uz * 5 - y, id === 'cut_copper_stairs' ? 41 : 47);
+      if (id === 'cut_copper_stairs') {
+        if (patina < 0.34) return patina < 0.14 ? 0x52876e : colors[1]; // exposed green oxidation patches
+        return highlight ? 0xb37b61 : patina > 0.78 ? colors[2] : colors[0];
+      }
+      if (id === 'verdigris_stairs') {
+        if (patina < 0.18) return 0x678073;
+        return highlight ? colors[1] : patina > 0.75 ? colors[2] : colors[0];
+      }
+      return highlight ? colors[1] : patina > 0.78 ? colors[2] : colors[0];
+    }
+    if (isBrick) {
+      const mortar = y % 4 === 0 || ((ux + (y >> 2) * 4 + uz) % 8 === 0);
+      return mortar ? 0xd2cabd : colors[(ux + y + uz) % colors.length];
+    }
+    if (isWood) {
+      // 4px horizontal wooden plank courses with staggered vertical joints
+      if (y % 4 === 0) return colors[2] ?? colors[0];
+      const joint = ((ux + (y >> 2) * 6) % 12 === 0) && ((uz + (y >> 2) * 5) % 11 === 0);
+      if (joint) return colors[2] ?? colors[0];
+      return colors[(Math.floor(y / 4) + ((ux + uz) >> 3)) % colors.length];
+    }
+    if (isCobble) {
+      const n = hash2((ux >> 1) * 7 + (y >> 1) * 5, (uz >> 1) * 11 + y, 31);
+      if ((y % 4 === 0 || (ux + uz) % 4 === 0) && n < 0.45) return colors[2];
+      return n > 0.65 ? colors[1] : colors[0];
+    }
+    if (isSandstone) {
+      if (y === 0 || y === 7 || y === 8 || y === 15) return colors[2];
+      return (ux + y * 3 + uz) % 5 === 0 ? colors[1] : colors[0];
+    }
+    if (isFrost && (y === 7 || y === 15)) {
+      return (ux + uz) & 1 ? 0xf2f9fc : colors[1];
+    }
+    // Stone / Deepslate 8x4px staggered tile/brick masonry courses
+    if (y % 4 === 0) return isDeepslate ? 0x22252c : (colors[2] ?? 0x6f747c);
+    const joint = ((ux + uz + (y >> 2) * 4) % 8 === 0);
+    if (joint) return colors[2] ?? colors[1];
+    return colors[(ux + (y >> 2) + (uz >> 2)) % colors.length];
+  };
+
+  // Step 1: full 16x16 base slab (y = 0..7)
+  v.box(-8, 0, -8, 7, 7, 7, paint);
+  // Step 2: uphill 8x16 back half (x = 0..7, y = 8..15)
+  v.box(0, 8, -8, 7, 15, 7, paint);
+  return v.build(MC_PX, { ysize: rise / 16, center: false, bottom: true });
 }
 
 export function homesteadModels(m) {
@@ -52,7 +130,8 @@ export function homesteadModels(m) {
     .box(0, 1, 0, 0, 10, 0, glassEdge).box(7, 1, 0, 7, 10, 0, glassEdge);
   add('glass_pane', paneFrame);
   add('glass_pane_clear', new Vox().box(0, 0, 0, 7, 11, 0, glassFace));
-  for (const [id, { colors, stairs }] of Object.entries(HOUSE_BLOCKS)) {
+  for (const [id, spec] of Object.entries(HOUSE_BLOCKS)) {
+    const { colors, stairs, trapdoor, metalTrapdoor, door, metalDoor, fence, gate, bars, lantern, woodStyle, stoneStyle } = spec;
     if (id === 'arch_bracket') {
       // Keep the supporting block on the cell center with the corbel projecting toward its front.
       m.set(id, new Vox().box(-4, 0, -4, 3, 11, 3, colors[0])
@@ -64,12 +143,145 @@ export function homesteadModels(m) {
       m.set(id, stairModel(id, colors));
       continue;
     }
+    if (trapdoor || id === 'oak_trapdoor') {
+      // 16x16x3 px Minecraft trapdoor (wood waffle-grille or riveted metal grate)
+      const td = new Vox();
+      td.box(-8, 0, 5, 7, 15, 7, (x, y) => {
+        const ux = x + 8;
+        if (metalTrapdoor) {
+          const rim = ux <= 2 || ux >= 13 || y <= 2 || y >= 13 || ((ux === 7 || ux === 8) && (y >= 6 && y <= 9));
+          const barsHole = (ux >= 4 && ux <= 6 || ux >= 9 && ux <= 11) && ((y >= 4 && y <= 6) || (y >= 9 && y <= 11));
+          if (barsHole) return null;
+          return rim ? colors[2] : (ux + y) % 2 === 0 ? colors[1] : colors[0];
+        }
+        const border = ux <= 2 || ux >= 13 || y <= 2 || y >= 13 || (ux >= 7 && ux <= 8) || (y >= 7 && y <= 8);
+        if (!border) return null;
+        if ((ux === 0 || ux === 15) && (y === 3 || y === 12)) return iron;
+        return (ux + y) % 3 === 0 ? colors[2] : (y & 2 ? colors[1] : colors[0]);
+      });
+      for (const [k, cell] of [...td.m.entries()]) if (cell[3] === null) td.m.delete(k);
+      m.set(id, td.build(MC_PX, { center: false, bottom: true }));
+      continue;
+    }
+    if (door) {
+      // 16x24x3 px Minecraft door leaf inside frame (closed/open/item variants)
+      const leafCol = (x, y, z) => {
+        if (metalDoor && y >= 15 && y <= 20 && (x === -4 || x === -3 || x === 2 || x === 3)) return colors[2];
+        if (metalDoor && y >= 15 && y <= 20 && x >= -4 && x <= 3 && (y === 15 || y === 20)) return colors[1];
+        if (y === 0 || y === 10 || y === 11 || y === 22) return colors[2];
+        if (!metalDoor && (x + 8) % 3 === 0) return colors[2];
+        return ((x + z) & 1) ? colors[1] : colors[0];
+      };
+      const frame = () => new Vox()
+        .box(-8, 0, -2, -8, 23, 1, colors[2]).box(7, 0, -2, 7, 23, 1, colors[2])
+        .box(-7, 23, -2, 6, 23, 1, colors[2]);
+      const closed = frame().box(-7, 0, -1, 6, 22, 0, leafCol)
+        .box(3, 10, -2, 4, 12, -2, metalDoor ? 0x2a2e36 : iron).box(3, 10, 1, 4, 12, 1, metalDoor ? 0x2a2e36 : iron)
+        .set(4, 11, -2, 0xd4a448).set(4, 11, 1, 0xd4a448)
+        .build(MC_PX, { center: false });
+      const open = frame().box(-7, 0, -1, -6, 22, 7, (x, y, z) => {
+        if (y === 0 || y === 10 || y === 11 || y === 22) return colors[2];
+        if (!metalDoor && z % 3 === 0) return colors[2];
+        return ((x + z) & 1) ? colors[1] : colors[0];
+      })
+        .box(-5, 10, 5, -5, 12, 6, metalDoor ? 0x2a2e36 : iron).set(-5, 11, 6, 0xd4a448)
+        .build(MC_PX, { center: false });
+      m.set(id + '_closed', closed);
+      m.set(id + '_open', open);
+      m.set(id, closed);
+      continue;
+    }
+    if (fence) {
+      // 4/16 x 16/16 x 4/16 Minecraft fence post + connecting rails
+      const post = new Vox().box(-2, 0, -2, 1, 15, 1, (x, y, z) => ((x + z) & 1 ? colors[1] : colors[0])).build(MC_PX, { center: false });
+      const arm = new Vox().box(2, 6, -1, 7, 8, 0, colors[0]).box(2, 12, -1, 7, 14, 0, colors[2]).build(MC_PX, { center: false });
+      m.set(id + '_post', post);
+      m.set(id + '_arm', arm);
+      m.set(id, post);
+      continue;
+    }
+    if (gate) {
+      const base = () => new Vox().box(0, 0, 0, 0, 6, 0, colors[2]).box(7, 0, 0, 7, 6, 0, colors[2]);
+      add(id, base().box(1, 2, 0, 6, 2, 0, colors[1]).box(1, 5, 0, 6, 5, 0, colors[1]).box(3, 3, 0, 3, 4, 0, colors[0]));
+      add(id + '_open', base().box(0, 2, 1, 0, 2, 5, colors[1]).box(0, 5, 1, 0, 5, 5, colors[1]));
+      continue;
+    }
+    if (bars) {
+      // 16x24x2 px Minecraft metal bars grille
+      const bv = new Vox();
+      bv.box(-8, 0, -1, 7, 1, 0, colors[2]).box(-8, 22, -1, 7, 23, 0, colors[2]).box(-8, 11, -1, 7, 12, 0, colors[2]);
+      for (const x of [-7, -3, 1, 5]) bv.box(x, 2, -1, x + 1, 21, 0, (xx, yy) => (yy % 4 === 0 ? colors[1] : colors[0]));
+      m.set(id, bv.build(MC_PX, { center: false, bottom: true }));
+      continue;
+    }
+    if (lantern) {
+      // 6x9x6 px Minecraft metal lantern (Gold / Silver)
+      const lv = new Vox()
+        .box(-3, 0, -3, 2, 0, 2, colors[2]).box(-3, 6, -3, 2, 6, 2, colors[2])
+        .box(-3, 1, -3, -3, 5, -3, colors[2]).box(2, 1, -3, 2, 5, -3, colors[2])
+        .box(-3, 1, 2, -3, 5, 2, colors[2]).box(2, 1, 2, 2, 5, 2, colors[2])
+        .box(-2, 1, -2, 1, 5, 1, 0xffd27a).box(-1, 2, -1, 0, 4, 0, 0xfff2b0)
+        .box(-2, 7, -2, 1, 7, 1, colors[0]).box(-1, 8, -1, 0, 8, 0, colors[1]);
+      m.set(id, lv.build(MC_PX, { center: false }));
+      continue;
+    }
+    if (woodStyle) {
+      add(id, new Vox().box(0, 0, 0, 7, 11, 7, (x, y, z) => {
+        if (y % 3 === 0) return colors[2];
+        const joint = ((x + z + Math.floor(y / 3) * 3) % 6 === 0);
+        return joint ? colors[2] : (y >> 1) & 1 ? colors[1] : colors[0];
+      }), 0.125, true);
+      continue;
+    }
+    if (stoneStyle) {
+      add(id, new Vox().box(0, 0, 0, 7, 11, 7, (x, y, z) => {
+        if (id === 'sandstone_wall') return y % 4 === 0 ? colors[2] : colors[(x + y + z) % 2];
+        if (id === 'cobblestone_wall') {
+          const n = hash2(x * 7 + y, z * 5, 33);
+          return n < 0.25 ? colors[2] : n > 0.72 ? colors[1] : colors[0];
+        }
+        if (y % 3 === 0 || ((x + z + Math.floor(y / 3) * 4) % 4 === 0)) return colors[2];
+        return colors[Math.abs(x + y * 2 + z) % 3];
+      }), 0.125, true);
+      continue;
+    }
+    if (id === 'paper_lantern') {
+      // MC Autumn House Paper Lantern: 8x12x8 px glowing shoji lantern with dark oak caps & iron chain
+      const pl = new Vox()
+        .box(-4, 1, -4, 3, 2, 3, colors[2])
+        .box(-4, 9, -4, 3, 10, 3, colors[2])
+        .box(-3, 2, -3, 2, 9, 2, (x, y, z) => ((x === -3 || x === 2) && (z === -3 || z === 2) ? 0x5c3c22 : ((y === 5 || y === 6) ? colors[1] : colors[0])))
+        .box(-1, 10, -1, 0, 12, 0, iron)
+        .box(-1, 0, -1, 0, 0, 0, 0xc99a3e);
+      m.set(id, pl.build(MC_PX, { center: false, bottom: true }));
+      continue;
+    }
+    if (id === 'pumpkin_block') {
+      // Placeable 1x1x1 Carved / Ribbed Autumn Pumpkin cube (8x8x8 at 0.125, full STOREY on wall or 1x1x1 prop)
+      const pb = new Vox().box(-4, 0, -4, 3, 7, 3, (x, y, z) => {
+        if (z === 3 && ((y === 4 && (x === -2 || x === 1)) || (y === 2 && x >= -2 && x <= 1))) return 0x3b1f0e;
+        if (y === 7 && x >= -1 && x <= 0 && z >= -1 && z <= 0) return colors[2];
+        const rib = ((x + 4) & 1) === 0 || ((z + 4) & 1) === 0;
+        return rib ? colors[1] : colors[0];
+      });
+      m.set(id, pb.build(0.125, { center: false, bottom: true }));
+      continue;
+    }
     const v = new Vox();
     for (let x = 0; x < 8; x++) {
       v.box(x, 0, 0, x, 11, 7, (a, y, z) => {
         if (id === 'sod_block') return y >= 9 ? colors[(x + z) % 2] : colors[2];
-        if (id.startsWith('verdigris_')) return colors[(Math.floor(y / 3) + Math.floor((x + z) / 4)) % 3];
-        return colors[(x * 13 + y * 7 + z * 17 + (x ^ z ^ y)) % 3];
+        if (id === 'dark_oak_log') {
+          if ((y === 0 || y === 11) && x >= 1 && x <= 6 && z >= 1 && z <= 6) {
+            return (x === 1 || x === 6 || z === 1 || z === 6) ? 0x6e4a2c : 0x9c7248;
+          }
+          return (x + z) % 2 === 0 ? colors[0] : (hash2(x * 5 + z, y * 3, 21) < 0.4 ? colors[1] : colors[2]);
+        }
+        if (id.startsWith('verdigris_')) {
+          const seam = x === 0 || x === 3 || x === 4 || x === 7 || z === 0 || z === 3 || z === 4 || z === 7 || y % 6 === 0;
+          return seam ? colors[2] : colors[(Math.floor(y / 3) + Math.floor((x + z) / 4)) % 2];
+        }
+        return colors[Math.abs(x * 13 + y * 7 + z * 17 + (x ^ z ^ y)) % 3];
       });
     }
     add(id, v, 0.125, true);
@@ -82,9 +294,9 @@ export function homesteadModels(m) {
     .box(2, 17, 2, 5, 21, 5, 0x7bded1).box(3, 22, 3, 4, 23, 4, 0xb3fff0));
   // A ridged roof and a full-storey stair in each of the three building materials.
   const families = [
-    ['roof', 'stairs', [0x984d3e, 0xb5634f, 0xa85644], [oak, honey]],
-    ['slate_roof', 'stone_stairs', [0x5f6b7a, 0x6f7c8c, 0x566170], [0x9a9fa6, 0x8b9098]],
-    ['tile_roof', 'brick_stairs', [0xc9603f, 0xd9744e, 0xb85436], [0xa75a44, 0xc17a5a]],
+    ['roof', 'stairs', [0x984d3e, 0xb5634f, 0xa85644], [oak, honey, edge]],
+    ['slate_roof', 'stone_stairs', [0x5f6b7a, 0x6f7c8c, 0x566170], [0x9a9fa6, 0xa8adb4, 0x767b82]],
+    ['tile_roof', 'brick_stairs', [0xc9603f, 0xd9744e, 0xb85436], [0xb55942, 0xc4674e, 0x8e4230]],
   ];
   for (const [roofId, stairsId, tiles, treads] of families) {
     const roof = new Vox();
@@ -96,7 +308,7 @@ export function homesteadModels(m) {
     m.set(stairsId, stairModel(stairsId, treads));
   }
   for (const id of ['stone_steps', 'stone_steps_half', 'stone_steps_quarter']) {
-    m.set(id, stairModel(id, [0x9a9fa6, 0x8b9098]));
+    m.set(id, stairModel(id, [0x9a9fa6, 0xa8adb4, 0x767b82]));
   }
 // ---- castle pieces ----
   const stone = (x, y, z) => [0x9a9fa6, 0xa8adb4, 0x8b9098][Math.abs(x * 3 + y * 5 + z * 7) % 3];
@@ -231,9 +443,10 @@ export function homesteadModels(m) {
     }
     m.set('log_wall', v.build(0.125, { ysize: 0.25 }));
   }
-  // whitewashed plaster over a sandstone footing
-  add('stucco_wall', new Vox().box(0, 1, 0, 3, 5, 3, (x, y, z) => [0xefe6d4, 0xe8dcc4, 0xf3ecde][Math.abs(x * 3 + y * 5 + z) % 3])
-    .box(0, 0, 0, 3, 0, 3, 0xd2b98e), 0.25);
+  // Textured whitewashed cream plaster over a chiseled stone brick footing (matches MC Autumn House infill)
+  m.set('stucco_wall', new Vox().box(0, 2, 0, 7, 11, 7, (x, y, z) => [0xf2e6d0, 0xeadbc2, 0xf7efe0][Math.abs(x * 3 + y * 5 + z) % 3])
+    .box(0, 0, 0, 7, 1, 7, (x, y, z) => (y === 1 && (x + z) % 4 === 0 ? 0x767a82 : [0x9a9fa6, 0x8b9098][Math.abs(x + z) % 2]))
+    .build(0.125, { bottom: true }));
   add('brick_floor', new Vox().box(0, 0, 0, 7, 0, 7, brick), 0.125, true);
   // pale dressed slabs, two to a tile, for quays, bridges and wall walks
   add('paving', new Vox().box(0, 0, 0, 7, 0, 7, (x, y, z) => (x === 3 || z === 3 ? 0x9a978f : [0xd6d1c4, 0xcbc6b8, 0xdedad0][((x >> 2) + (z >> 2) * 2) % 3])));
@@ -309,22 +522,53 @@ export function homesteadModels(m) {
     for (let x = -5; x <= 4; x++) v.set(x, 12, 4, (x + 5) % 2 ? stripe : 0xf2ecdc);
     m.set(id, v.build(0.125, { center: false }));
   }
-  // a stable's hay bale, bound with twine, and a plank trough of water
-  m.set('hay_bale', new Vox().box(-3, 0, -3, 3, 5, 3, (x, y, z) => [0xd9b552, 0xcfa944, 0xe3c266][Math.abs(x * 5 + y * 3 + z) % 3])
-    .box(-1, 0, -4, -1, 5, 4, 0x8a6a2e).box(1, 0, -4, 1, 5, 4, 0x8a6a2e).build(0.125, { center: false }));
+  // Minecraft Hay Bale: exact 1x1x1 cube (8x8x8 at 0.125) in golden straw bound by two red twine bands
+  m.set('hay_bale', new Vox().box(-4, 0, -4, 3, 7, 3, (x, y, z) => {
+    const side = x === -4 || x === 3 || z === -4 || z === 3;
+    if (side && (y === 2 || y === 5)) return 0xa62c24;
+    if (y === 7) return [0xe0be5c, 0xcfa944, 0xd9b552][Math.abs(x * 3 + z * 5) % 3];
+    return [0xd9b552, 0xcfa944, 0xe3c266][Math.abs(x * 5 + y * 3 + z) % 3];
+  }).build(0.125, { center: false, bottom: true }));
   m.set('trough', new Vox().box(-4, 0, -2, 3, 3, 1, oak).box(-3, 1, -1, 2, 3, 0, 0x5a9fc0).box(-4, 0, -3, -4, 1, 2, edge).box(3, 0, -3, 3, 1, 2, edge)
     .build(0.125, { center: false }));
   const glass = new Vox();
   for (const x of [-3, -2, 1, 2]) for (let y = 4; y <= 10; y++) if (y !== 7) glass.set(x, y, 0, 0xffffff);
   m.set('window_glass', glass.build(0.125, { center: false, jitter: 0 }));
-  add('table', legs(new Vox(), 6, 4, 3).box(0, 4, 0, 6, 4, 4, honey));
-  add('chair', legs(new Vox(), 3, 3, 2).box(0, 3, 0, 3, 3, 3, oak).box(0, 4, 0, 3, 6, 0, honey));
-  const shelf = new Vox().box(0, 0, 0, 0, 8, 2, oak).box(7, 0, 0, 7, 8, 2, oak);
-  for (const y of [0, 4, 8]) shelf.box(0, y, 0, 7, y, 2, honey);
-  for (const y of [1, 5]) for (let x = 1; x < 6; x++) shelf.box(x, y, 1, x, y + x % 3, 2, [0x659b7d, 0xb3614c, 0x63799c][x % 3]);
-  add('shelf', shelf);
-  add('cabinet', new Vox().box(0, 0, 0, 6, 8, 3, edge).box(0, 1, 4, 2, 7, 4, oak)
-    .box(4, 1, 4, 6, 7, 4, oak).set(2, 4, 5, brass).set(4, 4, 5, brass));
+  // Minecraft-proportioned Kitchen Table, Oak Chair, Bookshelf (16x16x16), and Barrel/Pantry Cabinet (16x16x16)
+  m.set('table', new Vox()
+    .box(-7, 0, -7, -5, 10, -5, edge).box(5, 0, -7, 7, 10, -5, edge)
+    .box(-7, 0, 5, -5, 10, 7, edge).box(5, 0, 5, 7, 10, 7, edge)
+    .box(-8, 11, -8, 7, 13, 7, (x, y, z) => (y === 11 ? oak : ((x + z) & 3) === 0 ? oak : honey))
+    .build(MC_PX, { center: false }));
+  m.set('chair', new Vox()
+    .box(-5, 0, -5, -4, 6, -4, edge).box(3, 0, -5, 4, 6, -4, edge)
+    .box(-5, 0, 3, -4, 6, 4, edge).box(3, 0, 3, 4, 6, 4, edge)
+    .box(-5, 7, -5, 4, 8, 4, (x, y, z) => ((x + z) & 1 ? oak : honey))
+    .box(-5, 9, -5, -4, 15, -4, edge).box(3, 9, -5, 4, 15, -4, edge)
+    .box(-4, 10, -5, 3, 11, -5, honey).box(-4, 13, -5, 3, 14, -5, honey)
+    .build(MC_PX, { center: false }));
+  // Minecraft Bookshelf: 16x16x16 oak cube with two recessed rows of colorful pixel book spines
+  {
+    const bs = new Vox();
+    const spines = [0xb34338, 0x3b7a57, 0x3c649f, 0xc9963b, 0x7c4b8f, 0x9e5b34];
+    bs.box(-8, 0, -8, 7, 15, 7, (x, y, z) => {
+      const face = z === 7 || z === -8;
+      const shelfRow = y <= 1 || (y >= 7 && y <= 8) || y >= 14;
+      const post = x === -8 || x === 7;
+      if (!face || shelfRow || post) return y % 4 === 0 ? edge : ((x + z) & 2 ? oak : honey);
+      if (y === 6 || y === 13) return 0x332215; // deep shelf shadow above books
+      return spines[Math.abs(Math.floor((x + 8) / 2) + (y > 7 ? 3 : 0)) % spines.length];
+    });
+    m.set('shelf', bs.build(MC_PX, { center: false, bottom: true }));
+  }
+  // Minecraft Barrel / Spruce Pantry Cabinet: 16x16x16 stave block with iron hoops & brass latch
+  m.set('cabinet', new Vox().box(-8, 0, -8, 7, 15, 7, (x, y, z) => {
+    const outer = x === -8 || x === 7 || z === -8 || z === 7;
+    if (outer && (y === 2 || y === 3 || y === 12 || y === 13)) return 0x454a54; // dark iron barrel bands
+    if (z === 7 && y >= 7 && y <= 9 && x >= -1 && x <= 0) return brass;         // front latch
+    if (z === 7 && (x === 0 || y === 0 || y === 15)) return edge;               // double door seam
+    return ((x + z) & 1) ? 0x785130 : 0x694527;
+  }).build(MC_PX, { center: false, bottom: true }));
   // the guild's notice board: two posts and a plank face under a little roof, pinned all over with
   // quests, and the guild's red seal at the top
   const board = new Vox().box(0, 0, 2, 0, 12, 2, edge).box(7, 0, 2, 7, 12, 2, edge)
@@ -380,6 +624,18 @@ export function homesteadModels(m) {
     .box(-1, 1, 2, 5, 1, 2, iron).box(2, 1, -1, 2, 1, 5, iron));
   for (const [id, days, color] of [['turnip', 2, 0xdfc5ae], ['pumpkin', 5, 0xdb813f]]) {
     for (let stage = 0; stage <= days; stage++) {
+      if (id === 'pumpkin' && stage > 0) {
+        // Minecraft Pumpkin: grows into an exact 1x1x1 ribbed orange pumpkin cube (8x8x8 at 0.125)
+        const span = stage === days ? 8 : Math.min(7, 2 + stage);
+        const lo = -Math.floor(span / 2), hi = lo + span - 1;
+        const p = new Vox().box(lo, 0, lo, hi, span - 1, hi, (x, y, z) => {
+          const rib = ((x + 4) & 1) === 0 || ((z + 4) & 1) === 0;
+          if (stage < days) return rib ? 0x6b9448 : 0x7eab56;
+          return y === span - 1 && x >= -1 && x <= 0 && z >= -1 && z <= 0 ? 0x566e34 : rib ? 0xc96e2c : color;
+        });
+        m.set(id + stage, p.build(0.125, { center: false, bottom: true }));
+        continue;
+      }
       const plant = new Vox().box(-1, 0, 0, 1, 0, 0, 0x628749).set(-1, 1, 0, 0x80a35b);
       if (stage > 0) {
         const radius = 1 + stage / days * 1.8;

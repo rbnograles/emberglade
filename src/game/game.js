@@ -43,6 +43,7 @@ import { REGION_GEN } from './world-migration.js';
 import { hash2 } from '../core/noise.js';
 import { PLAYER_HEIGHT, slabTopBelow, ceilingAbove, solidAt, surfaces, surfaceBelow, columnOf, mine, place, rockBetween, BLOCK, CUBE, BEDROCK, cubeLevel } from '../world/columns.js';
 import { MATERIALS, PLACEABLE, blockHeight, terrainPiece, materialAt, hitsFor, cutPut, addPut, isBuildingBlock } from '../world/blocks.js';
+import { isReplaceableMaterial } from '../world/materials.js';
 import { WorldState, STOREY, TOP_LEVEL, isSeat, seatLevel, seatY, levelBase, cleanLevel } from '../world/worldstate.js';
 import { cropFor } from '../world/crops.js';
 import { floorFor, floorBelow, lineOpen } from '../world/floors.js';
@@ -154,7 +155,7 @@ const tilePenetration = (x, z, tx, tz, radius) => {
  * @returns {boolean} True when the object fills the tile as a square wall collider.
  */
 const isSquareBlocker = (obj, od, animal = false) => !!(
-  od && (od.block || (obj.t === 'gate' && !obj.open) || (od.door && obj.open !== true) || (animal && obj.t === 'fence'))
+  od && (od.block || ((obj.t === 'gate' || od.gate) && !obj.open) || (od.door && obj.open !== true) || (animal && (obj.t === 'fence' || od.fence)))
 );
 const JUMP_SPEED = 6.9; // clears a full cube with the normal physics step
 const GRAVITY = 20;
@@ -1175,7 +1176,7 @@ export class Game {
     const obj = this.world.get(tx, tz);
     if (!obj) return 0;
     const od = OBJECTS[obj.t];
-    if (od.block || od.stairs || (obj.t === 'gate' && !obj.open) || (od.door && obj.open !== true)) return 0.5;
+    if (od.block || od.stairs || ((obj.t === 'gate' || od.gate) && !obj.open) || (od.door && obj.open !== true)) return 0.5;
     return od.solid ?? 0;
   }
 
@@ -1925,7 +1926,7 @@ export class Game {
       if (!extra || !extraOd || extraOd.stairs) return false;
       const feet = p.y + STEP_LIP + 0.02, head = p.y + BODY_REACH;
       if (extraBase >= head || extraBase + heightOf(extra.kind) <= feet) return false;
-      if (extraOd.block || extraOd.door || extra.kind === 'gate') return touchesTile(cx, cz, extra.tx, extra.tz, PLAYER_RADIUS);
+    if (extraOd.block || extraOd.door || extra.kind === 'gate' || extraOd.gate) return touchesTile(cx, cz, extra.tx, extra.tz, PLAYER_RADIUS);
       if (extraOd.solid) return Math.hypot(cx - extra.tx - 0.5, cz - extra.tz - 0.5) < PLAYER_RADIUS + extraOd.solid;
       return false;
     };
@@ -4653,16 +4654,26 @@ export class Game {
     if (y < BEDROCK || rockBetween(columnOf(t), y, top) > 0) return 'Something is already there';
     if (touchesTile(p.x, p.z, x, z, PLAYER_RADIUS) && y < p.y + PLAYER_HEIGHT && top > p.y) return 'You are standing there';
     // what stands on the tile: nothing goes through a storey with something in it, and a block on
-    // the surface itself would lift every storey
+    // the surface itself would lift every storey. Natural replaceable clutter (tallgrass, stick,
+    // pebble) clears automatically like Minecraft replaceable plants.
+    const replaceableAt = (obj) => !!obj && !obj.placed && isReplaceableMaterial(obj.t);
     for (let l = 0; l <= TOP_LEVEL; l++) {
       const base = t.h + l * STOREY;
       if (y !== t.h && (top <= base || y >= base + STOREY)) continue;
-      if (l ? w.cell(x, z, l) : w.get(x, z) || w.getFloor(x, z) || w.getRoof(x, z)) return 'Clear the tile first';
+      if (l) {
+        if (w.cell(x, z, l)) return 'Clear the tile first';
+      } else {
+        const obj = w.get(x, z);
+        if ((obj && !replaceableAt(obj)) || w.getFloor(x, z) || w.getRoof(x, z)) return 'Clear the tile first';
+      }
     }
     // nor over a floor of rock with things built on it
     for (const s of w.seatsAt(x, z)) {
       const base = seatY(s);
-      if (top > base + 1e-6 && y < base + STOREY - 1e-6 && (w.getAt(x, z, s) || w.getFloor(x, z, s) || w.getRoof(x, z, s))) return 'Clear the tile first';
+      if (top > base + 1e-6 && y < base + STOREY - 1e-6) {
+        const seatObj = w.getAt(x, z, s);
+        if ((seatObj && !replaceableAt(seatObj)) || w.getFloor(x, z, s) || w.getRoof(x, z, s)) return 'Clear the tile first';
+      }
     }
     // creatures and animals stand on the surface, about as tall as the player
     const onTile = (c) => Math.floor(c.x) === x && Math.floor(c.z) === z;
@@ -4678,6 +4689,18 @@ export class Game {
     if (problem) return this.toast(problem), false;
     const { ox: x, oz: z, oy: y } = block, t = this.gen.tile(x, z);
     const top = y + blockHeight(this.held.id);
+    // Minecraft replaceable clutter dynamic: clear natural tallgrass/sticks/pebbles on the target span.
+    const groundObj = this.world.get(x, z);
+    if (groundObj && !groundObj.placed && isReplaceableMaterial(groundObj.t) && (y === t.h || (top > t.h && y < t.h + STOREY))) {
+      this.world.remove(x, z);
+    }
+    for (const s of this.world.seatsAt(x, z)) {
+      const base = seatY(s);
+      const seatObj = this.world.getAt(x, z, s);
+      if (seatObj && !seatObj.placed && isReplaceableMaterial(seatObj.t) && top > base + 1e-6 && y < base + STOREY - 1e-6) {
+        this.world.removeAt(x, z, s);
+      }
+    }
     this.inv.removeAt(this.selected, 1);
     const edit = { ...place(columnOf(t), y, top), put: addPut(t.put, y, top, material) };
     // a flooded hole filled back up to its water is dry ground again
@@ -5087,8 +5110,8 @@ export class Game {
   }
 
   // Use the player's turn if set. Otherwise, align the door with the walls.
-  doorRotation(tx, tz, facing = 0, level = 0) {
-    const turned = this.turnedBy('door');
+  doorRotation(tx, tz, facing = 0, level = 0, kind = 'door') {
+    const turned = this.turnedBy(kind);
     if (turned !== null) return Number(turned % 2 === 0);
     const wall = (x, z) => !!OBJECTS[this.world.getAt(x, z, level)?.t]?.block;
     const northSouth = wall(tx, tz - 1) || wall(tx, tz + 1);
@@ -5123,7 +5146,7 @@ export class Game {
     const vertical = base < p.y + BODY_REACH && base + heightOf(kind) > p.y + STEP_LIP + 0.02;
     if (tx === Math.floor(p.x) && tz === Math.floor(p.z) && (this.playerLevel === level || vertical)) return false;
     if (!vertical || od.stairs) return true;
-    const touches = (od.block || od.door || kind === 'gate')
+    const touches = (od.block || od.door || kind === 'gate' || od.gate)
       ? touchesTile(p.x, p.z, tx, tz, PLAYER_RADIUS)
       : (od.solid ? Math.hypot(p.x - tx - 0.5, p.z - tz - 0.5) < PLAYER_RADIUS + od.solid : false);
     if (!touches) return true;
@@ -5141,10 +5164,11 @@ export class Game {
     if (isSeat(level)) return this.canPlaceSeat(tx, tz, level, def, obj);
     if (level > 0) return this.canPlaceUpper(tx, tz, level, def);
     // a roof and the floor of the storey above cannot share a tile
-    if (def.roof) return !this.world.getRoof(tx, tz) && !this.world.getFloor(tx, tz, 1) && (!obj || obj.placed);
-    if (def.floor) return !this.world.getFloor(tx, tz) && !(obj && !obj.placed) && obj?.t !== 'soil';
+    const replaceable = !!obj && !obj.placed && isReplaceableMaterial(obj.t);
+    if (def.roof) return !this.world.getRoof(tx, tz) && !this.world.getFloor(tx, tz, 1) && (!obj || obj.placed || replaceable);
+    if (def.floor) return !this.world.getFloor(tx, tz) && (!(obj && !obj.placed) || replaceable) && obj?.t !== 'soil';
     if (OBJECTS[def.place].stairs && (this.world.getFloor(tx, tz, 1) || this.world.getAt(tx, tz, 1))) return false; // nowhere to come up
-    return !obj && this.playerClearsPlacement(tx, tz, 0, def.place);
+    return (!obj || replaceable) && this.playerClearsPlacement(tx, tz, 0, def.place);
   }
 
   // On a floor of rock (a hollow's floor, a ledge) a piece stands straight on the rock: no storeys
@@ -5152,8 +5176,9 @@ export class Game {
   canPlaceSeat(tx, tz, level, def, obj) {
     if (def.roof || OBJECTS[def.place]?.stairs) return false;
     const w = this.world;
-    if (def.floor) return !w.getFloor(tx, tz, level) && !(obj && !obj.placed) && obj?.t !== 'soil';
-    return !obj && this.playerClearsPlacement(tx, tz, level, def.place);
+    const replaceable = !!obj && !obj.placed && isReplaceableMaterial(obj.t);
+    if (def.floor) return !w.getFloor(tx, tz, level) && (!(obj && !obj.placed) || replaceable) && obj?.t !== 'soil';
+    return (!obj || replaceable) && this.playerClearsPlacement(tx, tz, level, def.place);
   }
 
   // Building above the ground needs something to stand on:
@@ -5189,7 +5214,7 @@ export class Game {
   // Does turning this kind of thing change anything? Walls and fences look the same from every side.
   turns(kind) {
     const od = OBJECTS[kind];
-    return !!od && (!od.block || od.turns === true) && kind !== 'fence' && kind !== 'door' && kind !== 'soil';
+    return !!od && (!od.block || od.turns === true) && !od.fence && kind !== 'fence' && !od.door && kind !== 'door' && kind !== 'soil';
   }
 
   // The turn the builder has asked for with the rotate key, or null while it is left to the game.
@@ -5213,7 +5238,7 @@ export class Game {
   turnPlacing(facing = 0) {
     const def = ITEMS[this.held?.id];
     const kind = def?.turnRoof ? this.held.id : def?.place;
-    if (!kind || !(def.turnRoof || this.turns(kind) || kind === 'door')) return null;
+    if (!kind || !(def.turnRoof || this.turns(kind) || kind === 'door' || OBJECTS[kind]?.door)) return null;
     const now = this.placeRotation(kind, facing);
     this.turnFor = kind;
     this.turn = (now + 1) % 4;
@@ -5227,8 +5252,8 @@ export class Game {
 
   newPlaced(kind, tx, tz, facing, level) {
     const placed = { t: kind, placed: true };
-    if (kind === 'door') {
-      Object.assign(placed, { open: false, rotation: this.doorRotation(tx, tz, facing, level) });
+    if (OBJECTS[kind]?.door) {
+      Object.assign(placed, { open: false, rotation: this.doorRotation(tx, tz, facing, level, kind) });
     } else if (this.turns(kind)) placed.rotation = this.placeRotation(kind, facing);
     if (kind === 'chest' || kind === 'cabinet') placed.items = Array(CHEST_SLOTS).fill(null);
     if (kind === 'flower') placed.v = (Math.random() * 4) | 0;
@@ -5273,6 +5298,7 @@ export class Game {
         if (this.blocked(this.player.x, this.player.z, PLAYER_RADIUS)) this.depentratePlayer();
         if (def.place === 'campfire') this.recordCheckpoint('camp', { x: tx, z: tz, l: level });
         this.record('place:' + def.place);
+        if (OBJECTS[def.place].door && def.place !== 'door') this.record('place:door');
         if (OBJECTS[def.place].block) this.record('place:wall');
       }
       this.record('place:upper');
@@ -5298,8 +5324,10 @@ export class Game {
       this.emit('inv');
       return;
     }
+    const canReplaceObj = !!obj && !obj.placed && isReplaceableMaterial(obj.t);
     if (def?.floor) {
       if (!this.canPlace(tx, tz)) return;
+      if (canReplaceObj) this.world.removeAt(tx, tz, level);
       this.inv.removeAt(this.selected, 1);
       this.world.setFloor(tx, tz, held.id, level);
       this.playerFloors.add(`${tx},${tz},${level}`);
@@ -5308,7 +5336,7 @@ export class Game {
       return;
     }
 
-    if (def?.place && !obj) {
+    if (def?.place && (!obj || canReplaceObj)) {
       if (!this.canPlace(tx, tz)) return;
       const placed = this.newPlaced(def.place, tx, tz, facing, level);
       this.inv.removeAt(this.selected, 1);
@@ -5316,6 +5344,7 @@ export class Game {
       if (this.blocked(this.player.x, this.player.z, PLAYER_RADIUS)) this.depentratePlayer();
       if (def.place === 'campfire') this.recordCheckpoint('camp', { x: tx, z: tz, l: level });
       this.record('place:' + def.place);
+      if (OBJECTS[def.place].door && def.place !== 'door') this.record('place:door');
       if (OBJECTS[def.place].block) this.record('place:wall');
       this.emit('inv');
       return;
@@ -5555,7 +5584,7 @@ export class Game {
       if (this.give(OBJECTS[obj.t].cache, 2)) this.world.set(tx, tz, { ...obj, claimedDay: this.day });
       return true;
     }
-    if (obj.t === 'gate' || obj.t === 'door') {
+    if (obj.t === 'gate' || obj.t === 'door' || OBJECTS[obj.t]?.gate || OBJECTS[obj.t]?.door) {
       if (obj.open && !this.playerClearsPlacement(tx, tz, level, obj.t)) return false; // not shut on yourself
       this.world.setAt(tx, tz, level, { ...obj, open: !obj.open });
       if (obj.open && this.blocked(this.player.x, this.player.z, PLAYER_RADIUS)) this.depentratePlayer();

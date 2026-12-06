@@ -1,11 +1,57 @@
 import { hash2 } from '../core/noise.js';
 import { BLOCK, CUBE, BEDROCK, solids } from './columns.js';
+import { materialClassKey, materialClassOf, materialDimensionsOf } from './materials.js';
 
+/**
+ * Data-driven definitions of Minecraft-aligned building blocks and half slabs (`BUILDING_BLOCKS`).
+ *
+ * How: Groups oak, spruce, birch, blossom, acacia, and dark oak planks and slabs; stone,
+ * cobblestone, stone brick, deepslate, brick, sandstone, dressed stone, and rime blocks/slabs;
+ * and copper, iron, silver, gold, and diamond storage/cut metal blocks and slabs in one registry.
+ * Why: Ensures every wood, stone, and metal family shares identical Minecraft block and slab shapes,
+ * tool affinities, and 16px procedural textures across world placement and crafting.
+ * Benefits:
+ * - Automatically registers every block/slab into `MATERIALS`, `PLACEABLE`, and `ITEMS`.
+ * - Zero boilerplate duplication for slab heights (`blockHeight`) and texture generation (`models.js`).
+ */
 export const BUILDING_BLOCKS = {
   plank_block: { name: 'Plank block', paint: 0xb7834e, hits: 3, tool: 'axe' },
+  oak_slab: { name: 'Oak slab', paint: 0xb7834e, hits: 2, tool: 'axe', slab: true },
+  spruce_planks: { name: 'Spruce planks', paint: 0x785130, hits: 3, tool: 'axe' },
+  spruce_slab: { name: 'Spruce slab', paint: 0x785130, hits: 2, tool: 'axe', slab: true },
+  birch_planks: { name: 'Birch planks', paint: 0xd8c89e, hits: 3, tool: 'axe' },
+  birch_slab: { name: 'Birch slab', paint: 0xd8c89e, hits: 2, tool: 'axe', slab: true },
+  blossom_planks: { name: 'Blossom planks', paint: 0xd99ca6, hits: 3, tool: 'axe' },
+  blossom_slab: { name: 'Blossom slab', paint: 0xd99ca6, hits: 2, tool: 'axe', slab: true },
+  acacia_planks: { name: 'Acacia planks', paint: 0xba6337, hits: 3, tool: 'axe' },
+  acacia_slab: { name: 'Acacia slab', paint: 0xba6337, hits: 2, tool: 'axe', slab: true },
+  dark_oak_planks: { name: 'Dark oak planks', paint: 0x4b311c, hits: 3, tool: 'axe' },
+  dark_oak_slab: { name: 'Dark oak slab', paint: 0x4b311c, hits: 2, tool: 'axe', slab: true },
+  cobblestone: { name: 'Cobblestone', paint: 0x7e8287, hits: 6, tool: 'pickaxe' },
+  cobblestone_slab: { name: 'Cobblestone slab', paint: 0x7e8287, hits: 3, tool: 'pickaxe', slab: true },
+  stone_bricks: { name: 'Stone bricks', paint: 0x959a9f, hits: 6, tool: 'pickaxe' },
+  stone_brick_slab: { name: 'Stone brick slab', paint: 0x959a9f, hits: 3, tool: 'pickaxe', slab: true },
+  deepslate: { name: 'Deepslate', paint: 0x474b54, hits: 7, tool: 'pickaxe' },
+  deepslate_slab: { name: 'Deepslate slab', paint: 0x474b54, hits: 4, tool: 'pickaxe', slab: true },
   brick_block: { name: 'Brick block', paint: 0xb66149, hits: 5, tool: 'pickaxe' },
+  brick_slab: { name: 'Brick slab', paint: 0xb66149, hits: 3, tool: 'pickaxe', slab: true },
+  sandstone: { name: 'Sandstone', paint: 0xe3d29b, hits: 5, tool: 'pickaxe' },
+  sandstone_slab: { name: 'Sandstone slab', paint: 0xe3d29b, hits: 3, tool: 'pickaxe', slab: true },
   dressed_stone: { name: 'Dressed stone slab', paint: 0xa7acac, hits: 3, tool: 'pickaxe', slab: true },
   rime_slab: { name: 'Rime slab', paint: 0xd5e8ee, hits: 3, tool: 'pickaxe', slab: true },
+  copper_block: { name: 'Block of copper', paint: 0xc9734a, hits: 7, tool: 'pickaxe' },
+  iron_block: { name: 'Block of iron', paint: 0xd8dfe6, hits: 8, tool: 'pickaxe' },
+  silver_block: { name: 'Block of silver', paint: 0xe7edf3, hits: 8, tool: 'pickaxe' },
+  gold_block: { name: 'Block of gold', paint: 0xf4cb4b, hits: 7, tool: 'pickaxe' },
+  diamond_block: { name: 'Block of diamond', paint: 0x73e7f2, hits: 10, tool: 'pickaxe' },
+  cut_copper: { name: 'Cut copper', paint: 0xc26c47, hits: 7, tool: 'pickaxe' },
+  cut_copper_slab: { name: 'Cut copper slab', paint: 0xc26c47, hits: 4, tool: 'pickaxe', slab: true },
+  cut_iron: { name: 'Cut iron', paint: 0xc6cdd6, hits: 8, tool: 'pickaxe' },
+  cut_iron_slab: { name: 'Cut iron slab', paint: 0xc6cdd6, hits: 4, tool: 'pickaxe', slab: true },
+  cut_silver: { name: 'Cut silver', paint: 0xdce4ed, hits: 8, tool: 'pickaxe' },
+  cut_silver_slab: { name: 'Cut silver slab', paint: 0xdce4ed, hits: 4, tool: 'pickaxe', slab: true },
+  cut_gold: { name: 'Cut gold', paint: 0xe8bc3d, hits: 7, tool: 'pickaxe' },
+  cut_gold_slab: { name: 'Cut gold slab', paint: 0xe8bc3d, hits: 4, tool: 'pickaxe', slab: true },
 };
 
 export const LEGACY_FLOOR_BLOCKS = {
@@ -13,15 +59,47 @@ export const LEGACY_FLOOR_BLOCKS = {
   paving: 'dressed_stone', snow_floor: 'rime_slab',
 };
 
+/**
+ * Attaches canonical Minecraft material class dynamics and pixel dimensions to a terrain block spec.
+ *
+ * How: Resolves `materialClassOf(id)` and `materialDimensionsOf(id)` from `world/materials.js` and
+ * spreads `solid`, `blocksMotion`, `blocksLight`, `flammable`, `replaceable`, `requiresTool`,
+ * `hardness`, `pushReaction`, `mapColor`, `materialClass`, and `dimensions` onto the block spec
+ * while keeping Emberglade's explicit `hits`, `tool`, `item`, `paint`, `color`, and `minDepth`.
+ * Why: Every terrain material and crafted block needs uniform Minecraft physical and lighting rules.
+ * Benefits: Terrain rendering, skylight checks, mining, and tests query one consistent metadata shape.
+ *
+ * @param {string} id - Material key in `MATERIALS`.
+ * @param {object} spec - Base terrain block definition.
+ * @returns {object} Enriched material definition.
+ */
+const withMaterialDynamics = (id, spec) => {
+  const cls = materialClassOf(id);
+  return {
+    materialClass: materialClassKey(id),
+    solid: cls.solid,
+    blocksMotion: cls.blocksMotion,
+    blocksLight: cls.blocksLight,
+    flammable: cls.flammable,
+    replaceable: cls.replaceable,
+    requiresTool: cls.requiresTool,
+    hardness: cls.hardness,
+    pushReaction: cls.pushReaction,
+    mapColor: spec.paint ?? spec.color ?? cls.mapColor,
+    dimensions: materialDimensionsOf(id),
+    ...spec,
+  };
+};
+
 // What the ground is made of. item: what one mined block gives. hits: blows with bare hands.
 // tool: the tool that makes short work of it. minDepth: an ore is first met this far down.
 // color: the flecks an ore shows in the stone.
-export const MATERIALS = {
+const RAW_MATERIALS = {
   ...Object.fromEntries(Object.entries(BUILDING_BLOCKS).map(([item, spec]) => [item, { ...spec, item }])),
   turf: { name: 'Turf', item: 'dirt', hits: 2, tool: 'shovel' },
   earth: { name: 'Earth', item: 'dirt', hits: 2, tool: 'shovel' },
   stone: { name: 'Stone', item: 'stone', hits: 6, tool: 'pickaxe' },
-  stone_slab: { name: 'Stone slab', item: 'stone_slab', hits: 3, tool: 'pickaxe' },
+  stone_slab: { name: 'Stone slab', item: 'stone_slab', hits: 3, tool: 'pickaxe', slab: true },
   coal: { name: 'Coal', item: 'coal', hits: 6, tool: 'pickaxe', minDepth: 2, color: 0x2b2b33 },
   copper: { name: 'Copper ore', item: 'copper_ore', hits: 7, tool: 'pickaxe', minDepth: 4, color: 0xd9824a },
   iron: { name: 'Iron ore', item: 'iron_ore', hits: 8, tool: 'pickaxe', minDepth: 8, color: 0x8a3f2c },
@@ -34,6 +112,10 @@ export const MATERIALS = {
   ember: { name: 'Emberglass', item: 'emberglass', hits: 9, tool: 'pickaxe', minDepth: 6, color: 0xff7a1a },
   bedrock: { name: 'Bedrock', item: null, hits: Infinity, tool: null },
 };
+
+export const MATERIALS = Object.fromEntries(
+  Object.entries(RAW_MATERIALS).map(([id, spec]) => [id, withMaterialDynamics(id, spec)]),
+);
 // the items that can be laid as blocks, and what they become
 export const PLACEABLE = {
   dirt: 'earth', stone: 'stone', stone_slab: 'stone_slab',
