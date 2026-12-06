@@ -35,7 +35,8 @@
 import { hash2 } from '../core/noise.js';
 import { landmarkNear, LOWLAND } from './camp.js';
 import { regionCells } from './region-map.js';
-import { Plan, roundTower, roofOver } from './structures.js';
+import { Plan, expandPlanStoreys } from './plan.js';
+import { roundTower, roofOver } from './structures.js';
 import { spireId } from './castle-roofs.js';
 import { mightAt } from '../game/garrison.js';
 import { insideShape, shapePerimeter, shapeBastions, shapeAxisRadius } from './settlement-shapes.js';
@@ -642,7 +643,7 @@ function buildExileCityCells(R, innerR, eastWall, bridgeEnd, bastionX) {
   plan.put(bastionX, 0, 8, fixed('campfire'), 'stone_floor');
   plan.put(bastionX, 0, 0, fixed('lantern'), 'stone_floor');
 
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 /**

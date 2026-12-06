@@ -133,10 +133,10 @@ export function homesteadModels(m) {
   for (const [id, spec] of Object.entries(HOUSE_BLOCKS)) {
     const { colors, stairs, trapdoor, metalTrapdoor, door, metalDoor, fence, gate, bars, lantern, woodStyle, stoneStyle } = spec;
     if (id === 'arch_bracket') {
-      // Keep the supporting block on the cell center with the corbel projecting toward its front.
-      m.set(id, new Vox().box(-4, 0, -4, 3, 11, 3, colors[0])
-        .box(-4, 7, 4, 3, 11, 4, colors[1]).box(-4, 9, 5, 3, 11, 6, colors[2])
-        .build(0.125, { center: false }));
+      // Keep the supporting 1x1x1 block on the cell center with the corbel projecting toward its front.
+      m.set(id, new Vox().box(-4, 0, -4, 3, 7, 3, colors[0])
+        .box(-4, 4, 4, 3, 7, 4, colors[1]).box(-4, 6, 5, 3, 7, 6, colors[2])
+        .build(0.125, { center: false, bottom: true }));
       continue;
     }
     if (stairs) {
@@ -317,9 +317,9 @@ export function homesteadModels(m) {
   }
 // ---- castle pieces ----
   const stone = (x, y, z) => [0x9a9fa6, 0xa8adb4, 0x8b9098][Math.abs(x * 3 + y * 5 + z * 7) % 3];
-  // battlement: a low parapet with one tooth, so a row of them reads as crenellations from any side
+  // battlement: a 1x1x1 parapet with one tooth, so a row of them reads as crenellations from any side
   // Cut on the same grid as a wall, so the faces it presses against its neighbours can be left out.
-  m.set('battlement', new Vox().box(0, 0, 0, 3, 1, 3, stone).box(1, 2, 1, 2, 3, 2, stone).box(0, 1, 0, 3, 1, 3, 0xb8bdc4).build(0.25, { ysize: 0.28 }));
+  m.set('battlement', new Vox().box(0, 0, 0, 3, 1, 3, stone).box(1, 2, 1, 2, 3, 2, stone).box(0, 1, 0, 3, 1, 3, 0xb8bdc4).build(0.25, { ysize: 0.25 }));
   // the mount a tower's weapon turns on: a squat stone drum with an iron ring (WEAPON_RISE in game.js)
   const mount = new Vox().box(0, 0, 0, 7, 1, 7, stone).box(1, 2, 1, 6, 2, 6, 0x5a626c);
   add('ballista_mount', mount);

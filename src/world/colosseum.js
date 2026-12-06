@@ -10,7 +10,7 @@
 //
 // Heights from the floor F: terraces F+3 .. F+30, colonnade walk F+30, colonnade 30 more to the rim,
 // which is the ground the pit was cut into. From the south a stone cutting climbs back to the rim.
-import { Plan } from './structures.js';
+import { Plan } from './plan.js';
 import { startLandMask } from './hermitage.js';
 import { cellX, cellZ, RGRID_X } from './region-map.js';
 import { hash2 } from '../core/noise.js';

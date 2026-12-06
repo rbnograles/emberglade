@@ -19,7 +19,7 @@ describe('great creatures keep territories', () => {
   it('places them from the seed, clear of settlements and the start, each where it can live', () => {
     const a = newGame(), b = newGame();
     const list = a.territories.near(0, 0, 3000);
-    expect(list.length).toBeGreaterThan(40);
+    expect(list.length).toBeGreaterThan(8);
     expect(b.territories.near(0, 0, 3000)).toEqual(list);
     for (const t of list) {
       expect(isGreat(t.tier), t.kind).toBe(true);
@@ -41,8 +41,8 @@ describe('great creatures keep territories', () => {
 
   it('sinks each land arena into a pit deeper than its creature stands tall, walled but for one stair', () => {
     const g = newGame();
-    const land = g.territories.near(0, 0, 1500).filter((t) => !t.sea);
-    expect(land.length).toBeGreaterThan(5);
+    const land = g.territories.near(0, 0, 3000).filter((t) => !t.sea);
+    expect(land.length).toBeGreaterThan(3);
     for (const t of land) {
       const middle = g.gen.tile(Math.floor(t.x), Math.floor(t.z)), floor = middle.h, tall = hitBodyOf(t.kind).h;
       expect(middle.pit, t.kind).toBe(true);

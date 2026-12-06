@@ -204,7 +204,7 @@ describe('Minecraft 16px block sizes and structures in rendered models', () => {
       const worldStair = boundsOf(models.get(id));
       expect(worldStair.w, `${id} world width`).toBeCloseTo(1, 5);
       expect(worldStair.d, `${id} world depth`).toBeCloseTo(1, 5);
-      expect(worldStair.h, `${id} world storey height`).toBeCloseTo(1.5, 5);
+      expect(worldStair.h, `${id} world storey height`).toBeCloseTo(1, 5);
       const iconStair = boundsOf(items.get(id));
       expect(iconStair.w, `${id} item width`).toBeCloseTo(1, 5);
       expect(iconStair.h, `${id} item height`).toBeCloseTo(1, 5);
@@ -325,9 +325,9 @@ describe('Unified Minecraft craftables across all woods, all stones, and metals 
       expect(items.get(id), `missing item icon ${id}`).toBeTruthy();
       if (id !== 'stone') expect(RECIPES.some((r) => r.out === id), `missing recipe for ${id}`).toBe(true);
     }
-    // Every stair renders as an L-stair in both world and 1x1x1 item icon
+    // Every stair renders as a true 1x1x1 L-stair in both world and item icon
     for (const id of ['spruce_stairs', 'birch_stairs', 'dark_oak_stairs', 'cobblestone_stairs', 'stone_brick_stairs', 'sandstone_stairs', 'cut_iron_stairs', 'cut_silver_stairs', 'cut_gold_stairs']) {
-      expect(boundsOf(models.get(id)).h, `${id} world rise`).toBeCloseTo(1.5, 5);
+      expect(boundsOf(models.get(id)).h, `${id} world rise`).toBeCloseTo(1, 5);
       expect(boundsOf(items.get(id)).h, `${id} icon rise`).toBeCloseTo(1, 5);
     }
   });

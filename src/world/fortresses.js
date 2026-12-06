@@ -19,7 +19,8 @@
  */
 import { hash2 } from '../core/noise.js';
 import { tierSpots } from './region-map.js';
-import { Plan, roundTower, roofOver } from './structures.js';
+import { Plan, expandPlanStoreys } from './plan.js';
+import { roundTower, roofOver } from './structures.js';
 import { spireId } from './castle-roofs.js';
 import {
   pickSettlementShape,
@@ -34,6 +35,8 @@ import {
 
 /** Layout version for fixed continental fortresses; bumped for 3× scale & multi-shape overhaul. */
 export const FORTRESS_LAYOUT_VERSION = 2;
+/** Maximum raid fortresses allowed in one named world region. */
+export const MAX_RAIDS_PER_REGION = 1;
 
 /**
  * Six escalating 3× Fortress threat tiers spanning Lv 12 lowland palisades (radius 21) to
@@ -305,7 +308,7 @@ export function buildFortressStructure(key, tier, shapeSpec = { shape: 'box' }) 
   plan.at(-4, -2).obj = placed('campfire');
   plan.at(4, -2).obj = placed('campfire');
 
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 const FORTRESS_BANNER_Z = -2;
@@ -381,6 +384,15 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
   const out = new Map();
   const savedMap = new Map(Array.isArray(saved) ? saved.filter((s) => s && typeof s.key === 'string').map((s) => [s.key, s]) : []);
   const placedList = [];
+  const regionCounts = new Map();
+  const noteRegion = (x, z) => {
+    const rid = gen.regionAt?.(x, z)?.rid;
+    if (Number.isInteger(rid)) regionCounts.set(rid, (regionCounts.get(rid) ?? 0) + 1);
+  };
+  const regionFull = (x, z) => {
+    const rid = gen.regionAt?.(x, z)?.rid;
+    return Number.isInteger(rid) && (regionCounts.get(rid) ?? 0) >= MAX_RAIDS_PER_REGION;
+  };
   const from = camp ?? { x: 0, z: 0 };
   const worldTurn = hash2(gen.seed, 71, 963) * Math.PI * 2;
   const xStretch = 1.35;
@@ -394,6 +406,7 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
       const desc = makeFortressDescriptor({ ...spec, x: prev.x, z: prev.z, h }, gen.seed);
       out.set(spec.id, desc);
       placedList.push(desc);
+      noteRegion(prev.x, prev.z);
       continue;
     }
 
@@ -404,6 +417,7 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
 
     // In the region world each fortress stands in its own tier's country: those spots are tried first.
     for (const [x, z] of gen.regionMap ? tierSpots(gen.regionMap, spec.biome, gen.seed + 975 + idx * 7) : []) {
+      if (regionFull(x, z)) continue;
       const t = gen.natural(x, z);
       if (t.water || t.lava || t.shore || t.slabs || (t.land && spec.biome !== 'canyon')) continue;
       const tol = (spec.biome === 'mountain' || spec.biome === 'snow') ? 10 : 4.5;
@@ -431,6 +445,7 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
           const x = Math.round(from.x + Math.cos(a) * r * xStretch) || 0;
           const z = Math.round(from.z + Math.sin(a) * r * zStretch) || 0;
           if (Math.hypot(x, z) < 180) continue;
+          if (ease < 3 && regionFull(x, z)) continue;
           if (gen.continent(x, z) < gen.type.sea + 0.015) continue;
           const t = gen.natural(x, z);
           if (t.water || t.lava || t.shore || t.slabs) continue;
@@ -470,6 +485,7 @@ export function planFortresses(gen, camp = null, clear = () => true, saved = nul
       const desc = makeFortressDescriptor({ ...spec, ...chosen }, gen.seed);
       out.set(spec.id, desc);
       placedList.push(desc);
+      noteRegion(chosen.x, chosen.z);
     }
   }
   return out;

@@ -28,7 +28,8 @@
 import { hash2 } from '../core/noise.js';
 import { landmarkNear } from './camp.js';
 import { regionCells } from './region-map.js';
-import { Plan, roundTower, roofOver, timberHouse, field } from './structures.js';
+import { Plan, expandPlanStoreys } from './plan.js';
+import { roundTower, roofOver, timberHouse, field } from './structures.js';
 import { spireId } from './castle-roofs.js';
 import { insideShape, shapePerimeter, shapeBastions, shapeAxisRadius } from './settlement-shapes.js';
 import { mightAt } from '../game/garrison.js';
@@ -276,7 +277,7 @@ function buildBeginningCityCells(seed) {
     }
   }
 
-  return plan.cells;
+  return expandPlanStoreys(plan).cells;
 }
 
 /**

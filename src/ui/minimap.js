@@ -1,5 +1,6 @@
 import { BIOMES, SHORE, WATER_COLORS, roofColour, bandOf, WATER_BAND_COLORS } from '../world/biomes.js';
 import { teacherById } from '../game/teachers.js';
+import { canShowDungeonMark } from '../game/map-discovery.js';
 
 const SIZE = 132; // canvas pixels
 const CELLS = 44; // tiles sampled across
@@ -131,7 +132,7 @@ export class Minimap {
       if (g.guide?.mark) this.marker(g.guide.mark.x, g.guide.mark.z, g.guide.mark.color); // the job being followed: on the map or at its rim
       for (const t of g.territories.marked()) this.marker(t.x, t.z, t.back ? '#8a8a8a' : '#c0392b');
       for (const m of g.twelve.marks()) this.marker(m.x, m.z, m.color);
-      if (g.dungeons) for (const m of g.dungeons.marks(p.x, p.z, 320)) this.pin(m.x, m.z, m.color);
+      if (g.dungeons) for (const m of g.dungeons.marks(p.x, p.z, 320)) if (canShowDungeonMark(g, m, true)) this.pin(m.x, m.z, m.color);
       if (g.disasters.current) this.marker(g.disasters.current.x, g.disasters.current.z, '#ff2a2a', true); // shown at the rim when far off
       else if (g.disasters.coming) this.marker(g.disasters.coming.x, g.disasters.coming.z, '#ff7a3a', true); // the castle it will march on
       for (const e of g.enemies) this.marker(e.x, e.z, '#7a4fd0');

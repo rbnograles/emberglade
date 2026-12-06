@@ -51,11 +51,11 @@ describe('house kit: chimneys, jetties and wall lanterns', () => {
 
   it('carries jettied timber storeys on brackets', () => {
     // only timber-framed jetties get brackets, so a village of plank houses may have none
-    const all = villages().reduce((n, st) => n + count(st, (c, l) => l === 1 && c.obj?.t === 'timber_wall_jetty'), 0);
+    const all = villages().reduce((n, st) => n + count(st, (c, l) => l === 2 && c.obj?.t === 'timber_wall_jetty'), 0);
     expect(all).toBeGreaterThan(20);
   });
 
   it('hangs lanterns between the upper street windows', () => {
-    for (const st of villages()) expect(count(st, (c, l) => l === 1 && c.obj?.t === 'wall_lantern')).toBeGreaterThan(6);
+    for (const st of villages()) expect(count(st, (c, l) => l === 3 && c.obj?.t === 'wall_lantern')).toBeGreaterThan(6);
   });
 });

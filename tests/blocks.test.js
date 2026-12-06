@@ -752,8 +752,8 @@ describe('placing blocks', () => {
     // through the trunk of a tree, above its foot
     g.world.set(1, 0, { t: 'tree_oak' });
     expect(g.placeBlockProblem(at(1, 0, 0.5))).toBe('Clear the tile first');
-    // into a floor built on the storey above; the empty storey under it is free
-    g.world.setFloor(1, 1, 'wood_floor', 1);
+    // into a floor built on the storey above; the empty space under it is free (STOREY = 1)
+    g.world.setFloor(1, 1, 'wood_floor', 2);
     expect(g.placeBlockProblem(at(1, 1, 1.5))).toBe('Clear the tile first');
     expect(g.placeBlockProblem(at(1, 1, 0.5))).toBe(null);
     // where a creature or an animal stands, but not over its head

@@ -402,9 +402,9 @@ export const MC_DIMENSIONS = Object.freeze({
   // Full 1x1x1 blocks (16x16x16 px)
   full_block: pxSize(16, 16, 16),
   slab: pxSize(16, 8, 16),
-  door: pxSize(16, 24, 3),
+  door: pxSize(16, 32, 3),
   trapdoor: pxSize(16, 16, 3),
-  bars: pxSize(16, 24, 2),
+  bars: pxSize(16, 16, 2),
   workbench: pxSize(16, 16, 16),
   hay_bale: pxSize(16, 16, 16),
   pumpkin_block: pxSize(16, 16, 16),

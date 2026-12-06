@@ -1206,6 +1206,9 @@ export class WorldStory {
     const guideMark = this.game.guide?.mark;
     if (tracked && (!guideMark || Math.hypot(guideMark.x - tracked.x, guideMark.z - tracked.z) > 2)) {
       out.push({
+        key: tracked.id,
+        kind: 'tracked',
+        tracked: true,
         x: tracked.x,
         z: tracked.z,
         color: tracked.isMerc ? '#ff5a4a' : '#ffd24a',
@@ -1223,6 +1226,8 @@ export class WorldStory {
         for (const f of fortresses.values()) {
           if (this.liberated.has(f.key) || this.discovered.has(f.key)) {
             out.push({
+              key: f.key,
+              kind: 'fortress',
               x: f.x + 0.5,
               z: f.z + 0.5,
               color: this.liberated.has(f.key) ? '#7fe08a' : f.color,
@@ -1236,6 +1241,8 @@ export class WorldStory {
         }
         for (const f of bySector.values()) {
           out.push({
+            key: f.key,
+            kind: 'fortress',
             x: f.x + 0.5,
             z: f.z + 0.5,
             color: f.color,
@@ -1254,6 +1261,8 @@ export class WorldStory {
         if (Math.abs(f.x - cx) > rx + 60 || Math.abs(f.z - cz) > rz + 60) continue;
         const done = this.liberated.has(f.key);
         out.push({
+          key: f.key,
+          kind: 'fortress',
           x: f.x + 0.5,
           z: f.z + 0.5,
           color: done ? '#7fe08a' : f.color,
@@ -1268,6 +1277,8 @@ export class WorldStory {
       if (this.claimed.has(q.id) || q.kind === 'fortress') continue;
       if (Math.abs(q.x - cx) > rx + 40 || Math.abs(q.z - cz) > rz + 40) continue;
       out.push({
+        key: q.id,
+        kind: 'quest',
         x: q.x,
         z: q.z,
         color: q.isMerc ? '#ff8243' : '#f2c94c',

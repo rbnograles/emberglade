@@ -132,11 +132,11 @@ describe('building on the floor of a tunnel', () => {
   });
 
   it('needs a storey of room under the roof of the tunnel', () => {
-    const g = madeWorld({ '1,0': { h: 6, hollows: [[0, 2]] }, '2,0': { h: 6, hollows: [[0, 1.5]] }, '3,0': { h: 6 } });
+    const g = madeWorld({ '1,0': { h: 6, hollows: [[0, 2]] }, '2,0': { h: 6, hollows: [[0, 1]] }, '3,0': { h: 6 } });
     stand(g, 1, 0, 0);
     hold(g, 'wood_wall');
-    expect(g.canPlace(2, 0)).toBe(true); // a storey is 1.5
-    g.gen.setGround(2, 0, { h: 6, hollows: [[0, 1]] });
+    expect(g.canPlace(2, 0)).toBe(true); // a storey is 1 (true 1x1x1 block)
+    g.gen.setGround(2, 0, { h: 6, hollows: [[0, 0.5]] });
     expect(g.canPlace(2, 0)).toBe(false);
     expect(g.placeProblem(2, 0)).toBe('No room under the rock');
   });
