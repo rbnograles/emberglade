@@ -14,7 +14,7 @@ import { xpFor, KILL_XP } from '../src/game/progress.js';
 import { GOALS } from '../src/game/goals.js';
 import { ACT_I } from '../src/game/story.js';
 import { getGuideStep } from '../src/game/guide-story.js';
-import { heldConsumableAction, autoNeedAction, placeActionVerb } from '../src/ui/touch-actions.js';
+import { heldConsumableAction, autoNeedAction, placeActionVerb, actionIconSvg } from '../src/ui/touch-actions.js';
 
 const hesper = { role: 'wanderer' };
 
@@ -236,6 +236,9 @@ describe('contextual Attack, Place, and Auto Eat/Drink buttons', () => {
     expect(placeActionVerb(mockGame({ held: { id: 'seeds' } }))).toBe('Plant');
     expect(placeActionVerb(mockGame({ held: { id: 'leather_tunic' } }))).toBe('Wear');
     expect(placeActionVerb(mockGame({ held: { id: 'watering_can' } }))).toBe('Water');
+    expect(placeActionVerb(mockGame({ held: { id: 'treasure_map' } }))).toBe('Mark'); // the only way to use it on touch; it is not set down
+    expect(actionIconSvg('Mark')).toContain('M3 6.5l6-2.5'); // the folded map, not the hand of Use
+    expect(actionIconSvg('Read the board')).not.toContain('M3 6.5l6-2.5');
     expect(placeActionVerb(mockGame({ held: { id: 'stone_sword' } }))).toBe(null);
     expect(placeActionVerb(mockGame({ held: { id: 'stone_axe' } }))).toBe(null);
     expect(placeActionVerb(mockGame({ held: { id: 'apple' } }))).toBe(null);

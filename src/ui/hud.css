@@ -304,6 +304,7 @@ canvas#game.weapon-cursor { cursor: none; }
   opacity: 0; pointer-events: none; transition: opacity 0.5s, transform 0.5s;
 }
 #herald.on { opacity: 1; transform: translate(-50%, 0); }
+#herald-icon { display: none; }
 
 /* ---------- bottom centre: messages, the skill bar, the hotbar ---------- */
 #bottom { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -434,6 +435,10 @@ body:has(#tip.on) #held-name { opacity: 0; }
   /* one unit every touch size is drawn in: a pixel on a phone, growing with the screen on a tablet,
      so buttons stay a thumb's width instead of shrinking to specks on a big screen */
   :root { --u: clamp(1px, calc(100vmin / 470), 1.55px); }
+  #hud {
+    --left-hud-width: min(32vw, calc(230 * var(--u)));
+    --right-hud-width: calc(224 * var(--u));
+  }
   body:has(#menu.hidden):has(#panel.hidden):has(#bigmap.hidden) #touch-controls { display: block; position: fixed; inset: 0; z-index: 4; pointer-events: none; }
   body:has(#menu.hidden):has(#panel.hidden):has(#bigmap.hidden):has(#sheet:not(.hidden)) #touch-controls { display: none; }
 
@@ -462,7 +467,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #bars .needs .bar::before { width: calc(10 * var(--u)); height: calc(10 * var(--u)); margin-right: calc(3 * var(--u)); }
 
   /* --- the goal and tasks, strictly bounded between #charbox above and #walk-stick below --- */
-  #topleft { top: calc(56 * var(--u) + 46px); bottom: calc(var(--safe-b) + 118 * var(--u) + 22px); left: var(--safe-l); gap: calc(4 * var(--u)); max-width: min(32vw, calc(230 * var(--u))); max-height: none; }
+  #topleft { top: calc(56 * var(--u) + 46px); bottom: calc(var(--safe-b) + 118 * var(--u) + 22px); left: var(--safe-l); gap: calc(4 * var(--u)); max-width: var(--left-hud-width); max-height: none; }
   #quests > #goal { padding: calc(3 * var(--u)) 6px; font-size: calc(11 * var(--u)); }
   #goal-title { font-size: calc(9 * var(--u)); }
   #goal-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -527,7 +532,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #command-bar .cmd-btn { padding: calc(4 * var(--u)) calc(7 * var(--u)); font-size: calc(10 * var(--u)); min-height: calc(26 * var(--u)); }
 
   /* --- the bottom strip fills the gap between the stick and the action pad --- */
-  #bottom { left: calc(var(--safe-l) + calc(140 * var(--u))); right: calc(var(--safe-r) + calc(214 * var(--u))); bottom: var(--safe-b); transform: none; gap: calc(4 * var(--u)); }
+  /* stops 220u from the right: the pad is 214u, and its side Eat/Drink spot reaches 212u */
+  #bottom { left: calc(var(--safe-l) + calc(140 * var(--u))); right: calc(var(--safe-r) + calc(220 * var(--u))); bottom: var(--safe-b); transform: none; gap: calc(4 * var(--u)); }
   #skillbar, #skillbar-row { display: none !important; } /* touch has its own skill pad, swapped in for the action buttons */
   #hotbar-row { width: 100%; max-width: calc(520 * var(--u)); align-items: center; gap: calc(4 * var(--u)); }
   #hotbar-stack { flex: 1; min-width: 0; }
@@ -541,46 +547,82 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #btn-chronicle, #btn-pack { width: clamp(34px, 5.6vw, calc(46 * var(--u))); height: clamp(34px, 5.6vw, calc(46 * var(--u))); border-radius: calc(11 * var(--u)); touch-action: none; }
   #btn-chronicle[hidden], #btn-chronicle.hidden { display: none; }
   #btn-chronicle img, #btn-pack img { width: 88%; height: 88%; }
-  /* Mobile Field Guide: docked cleanly below the top-center compass in open sky, clear of controls & hotbar */
-  #guide-story {
-    position: fixed;
-    top: calc(40 * var(--u));
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 5;
-    width: min(44vw, calc(320 * var(--u)));
-    /* stay between the quest tracker (#topleft) and the minimap */
-    max-width: calc(100vw - 2 * (max(var(--safe-l), var(--safe-r)) + min(32vw, calc(230 * var(--u))) + 8px));
-    max-height: calc(100vh - var(--safe-b) - calc(170 * var(--u)));
+  /* The guide and quests share the space above the movement stick. */
+  #topleft > #guide-story {
+    order: -1;
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: var(--left-hud-width);
+    max-width: 100%;
+    max-height: 100%;
+    padding: 0;
+    font-size: max(12px, calc(11 * var(--u)));
+    border-radius: 10px;
+    border-inline-start: 3px solid #d4a845;
+  }
+  #topleft > #guide-story.hidden { display: none; }
+  #guide-story .guide-story-head {
+    position: relative;
+    flex: none;
+    gap: 0 4px;
+    padding-inline-start: 8px;
+  }
+  #guide-story-badge { align-self: end; }
+  #guide-story-title { align-self: start; font-size: max(12px, calc(13 * var(--u))); line-height: 1.2; }
+  #guide-story.collapsed #guide-story-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #guide-story-toggle { width: 44px; height: 44px; border: 0; background: none; color: #f2c94c; touch-action: manipulation; }
+  #guide-story-toggle:focus-visible { outline-offset: -3px; }
+  #guide-story.collapsed #guide-story-toggle::after { content: ''; position: absolute; inset: 0; }
+  #guide-story-details {
+    min-height: 0;
+    padding: 0 8px 8px;
     overflow-y: auto;
-    padding: calc(5 * var(--u)) calc(8 * var(--u));
-    font-size: calc(11 * var(--u));
-    border-radius: calc(10 * var(--u));
-    touch-action: manipulation;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
   }
-  #guide-story.collapsed {
-    width: auto;
-    max-width: min(42vw, calc(260 * var(--u)));
-    padding: calc(3 * var(--u)) calc(8 * var(--u));
-  }
-  #guide-story-badge { font-size: calc(9 * var(--u)); }
-  #guide-story-title { font-size: calc(13 * var(--u)); line-height: 1.2; }
-  /* a small button, with an invisible ring that keeps the tap area about 44px */
-  #guide-story-toggle { position: relative; width: calc(26 * var(--u)); height: calc(26 * var(--u)); font-size: calc(15 * var(--u)); }
-  #guide-story-toggle::after { content: ''; position: absolute; inset: -9px; }
   #guide-story-line { display: none; }
   #guide-story-requirements { margin-top: calc(3 * var(--u)); }
   #guide-story-action { margin-top: calc(4 * var(--u)); padding: calc(2 * var(--u)) calc(6 * var(--u)); }
-  .guide-story-controls li { gap: calc(6 * var(--u)); padding: 1px 0; line-height: 1.25; }
+  .guide-story-controls li { gap: calc(6 * var(--u)); padding: 3px 0; line-height: 1.25; }
   .guide-story-control { padding: 0 calc(4 * var(--u)); }
-  /* Keep the guide clear of contextual touch controls and full-screen panels. */
-  body:has(#bossbar:not([hidden])) #guide-story,
-  body:has(#touch-controls :is(.layer, .dive):not([hidden])) #guide-story,
-  body:has(#panel:not(.hidden)) #guide-story,
-  body:has(#sheet:not(.hidden)) #guide-story,
-  body:has(#chronicle:not(.hidden)) #guide-story,
-  body:has(#bigmap:not(.hidden)) #guide-story,
-  body:has(#menu:not(.hidden)) #guide-story { display: none; }
+  body:has(#touch-controls :is(.layer, .dive):not([hidden])) #topleft > #guide-story { display: none; }
+
+  /* Leave room for the quest tracker and the map, including its bounty meter. */
+  #herald {
+    top: max(calc(72 * var(--u)), calc(env(safe-area-inset-top) + 62px));
+    inset-inline: calc(var(--safe-l) + var(--left-hud-width) + 8px) calc(var(--safe-r) + var(--right-hud-width) + 8px);
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px 6px 8px;
+    border: 1px solid #ad523b;
+    border-inline-start: 3px solid #ff9366;
+    border-radius: 8px;
+    background: #38231d;
+    box-shadow: var(--plate-shadow);
+    font-size: max(12px, calc(12 * var(--u)));
+    overflow-wrap: anywhere;
+    text-align: start;
+    transform: translateY(-4px);
+  }
+  #herald.on { transform: none; }
+  #herald-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    color: #38231d;
+    background: #ffb186;
+    line-height: 1;
+  }
+  #hud:has(#bossbar:not([hidden])) #herald { top: calc(138 * var(--u)); }
   #hint { min-height: 0; max-width: 100%; gap: calc(8 * var(--u)); padding: 2px calc(8 * var(--u)); font-size: calc(11 * var(--u)); overflow: hidden; text-overflow: ellipsis; }
   #hungry { max-width: 100%; padding: calc(3 * var(--u)) calc(10 * var(--u)); font-size: calc(11.5 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(122, 74, 28, 0.72); border-width: 1.5px; border-color: rgba(242, 201, 76, 0.7); }
   #hungry.drink { background: rgba(24, 68, 108, 0.78); border-color: rgba(110, 196, 255, 0.8); }
@@ -590,7 +632,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #vehicle-status .bar::before { min-width: 0; margin-right: 4px; font-size: 9px; }
   #vehicle-status .bar::after { min-width: 24px; font-size: 9px; }
   #held-name b { font-size: calc(15 * var(--u)); }
-  #held-name span { font-size: calc(11 * var(--u)); }
+  #held-name span { display: none; } /* the item's hint shows on a double tap of its slot (see tooltip.js), not on every change */
 
   /* --- the controls themselves --- */
   #touch-controls button { min-width: 0; min-height: 0; padding: 0; font: inherit; font-weight: 800; color: var(--cream); background: rgba(54, 43, 35, 0.88);
@@ -623,10 +665,12 @@ body:has(#tip.on) #held-name { opacity: 0; }
   #touch-controls .touch-pad .tool .act-ic { width: calc(32 * var(--u)); height: calc(32 * var(--u)); }
   #touch-controls .touch-pad .tool .act-lbl { font-size: calc(12 * var(--u)); }
   #touch-controls .touch-pad .jump { right: calc(34 * var(--u)); bottom: calc(114 * var(--u)); }
-  #touch-controls .touch-pad .place { right: calc(116 * var(--u)); bottom: 0; }
-  #touch-controls .touch-pad .need { right: calc(116 * var(--u)); bottom: 0; color: #ffe2a8; border-color: #f2a03d; background: rgba(88, 52, 20, 0.92); }
+  #touch-controls .touch-pad .place { right: calc(106 * var(--u)); bottom: 0; }
+  #touch-controls .touch-pad .need { right: calc(106 * var(--u)); bottom: 0; color: #ffe2a8; border-color: #f2a03d; background: rgba(88, 52, 20, 0.92); }
   #touch-controls .touch-pad .need[data-verb='Drink'] { color: #d6f0ff; border-color: #5ab8f0; background: rgba(20, 56, 88, 0.92); }
-  #touch-controls .touch-pad .need[data-slot='side'] { right: calc(174 * var(--u)); bottom: calc(6 * var(--u)); width: calc(46 * var(--u)); height: calc(46 * var(--u)); }
+  /* Eat/Drink beside Place: the foot of a column with the Skills toggle above it (see .mode-toggle), under Dive.
+     It stays inside the pad's 214u, which is where the hotbar row (#bottom) stops. */
+  #touch-controls .touch-pad .need[data-slot='side'] { right: calc(166 * var(--u)); bottom: 0; width: calc(46 * var(--u)); height: calc(46 * var(--u)); }
   #touch-controls .touch-pad .tool[data-verb='Eat'] { color: #ffd98a; border-color: #f2a03d; }
   #touch-controls .touch-pad .tool[data-verb='Drink'] { color: #9fd8ff; border-color: #5ab8f0; }
   #touch-controls .touch-pad :is(.use, .skydive) { right: calc(99 * var(--u)); bottom: calc(69 * var(--u)); }
@@ -681,7 +725,8 @@ body:has(#tip.on) #held-name { opacity: 0; }
     pointer-events: auto; color: var(--cream); background: rgba(18, 22, 34, 0.88); border: 1.5px solid rgba(255, 246, 227, 0.25); }
 
   /* Skills sits to the left of the action pad. Actions sits at the wheel's top-left corner. */
-  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + 162 * var(--u)); bottom: calc(var(--safe-b) + 2px + 41 * var(--u)); width: calc(46 * var(--u)); height: calc(46 * var(--u)); border-radius: 50%;
+  /* above the side Eat/Drink spot and below Dive, so the three never touch */
+  #touch-controls .mode-toggle { position: absolute; right: calc(var(--safe-r) + 166 * var(--u)); bottom: calc(var(--safe-b) + 2px + 54 * var(--u)); width: calc(46 * var(--u)); height: calc(46 * var(--u)); border-radius: 50%;
     display: grid; place-items: center; color: #b8d8ff; border-color: var(--mana); background: rgba(24, 32, 52, 0.92);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); transition: transform 0.14s ease, background-color 0.18s ease, border-color 0.18s ease; }
   .mode-toggle > span { display: flex; flex-direction: column; align-items: center; gap: 1px; }
@@ -705,7 +750,6 @@ body:has(#tip.on) #held-name { opacity: 0; }
 /* narrower phones: a tighter action pad and skill pad */
 @media (pointer: coarse) and (max-width: 720px) {
   #walk-stick { width: 108px; height: 108px; }
-  #guide-story:not(.collapsed) { width: 42vw; }
   #topleft { bottom: calc(var(--safe-b) + 130px); }
   #bottom { left: calc(var(--safe-l) + 128px); }
 }
@@ -719,6 +763,7 @@ body:has(#tip.on) #held-name { opacity: 0; }
 @keyframes turn-phone { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
 
 @media (prefers-reduced-motion: reduce) {
+  #herald, #herald.on { transition: none; }
   .touch-pad, .touch-skills-panel, #vitals .bar.low::before, #bounty-hud.hunted { animation: none; }
   #touch-controls .mode-toggle { transition: none; }
 }

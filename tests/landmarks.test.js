@@ -100,6 +100,45 @@ describe('landmarks', { timeout: 30000 }, () => {
     expect(ruin.g.upperAt(ruin.lm.x, ruin.lm.z, 4)).toBe(null);
   });
 
+  it('make a ruin a stone-brick house: piers, a doorway, a roof fallen in at one corner and a stair to the roof', () => {
+    const { g, lm } = find('ruin');
+    const cell = (dx, dz, l = 0) => (l ? lm.cells.get(dx + ',' + dz)?.up?.[l] : lm.cells.get(dx + ',' + dz)) ?? null;
+    const brick = /stone_brick_wall|cracked_brick_wall|stone_wall|ruin_wall/;
+    // the corner piers stand all three 2-block room storeys (layers 0..5)
+    for (const [dx, dz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
+      for (let l = 0; l <= 5; l++) expect(cell(dx, dz, l)?.obj?.t, `${dx},${dz},${l}`).toMatch(brick);
+    }
+    // a doorway three wide and two blocks tall under a lintel, and a window hole in the back wall under its own
+    for (const dx of [-1, 0, 1]) {
+      expect(cell(dx, 3).obj).toBe(null);
+      expect(cell(dx, 3, 1)?.obj ?? null).toBe(null);
+    }
+    expect(cell(0, 3, 2).obj.t).toMatch(brick);
+    expect(cell(0, -3, 2)).toBe(null);
+    expect(cell(0, -3, 4).obj.t).toMatch(brick);
+    // the roof slab over the middle (layer 6), fallen in over the front right, where the ground shows as earth
+    expect(cell(0, 0, 6).floor).toBeTruthy();
+    expect(cell(1, 2, 6)).toBe(null);
+    expect(g.tile(lm.x + 1, lm.z + 2).put?.[0]?.[2]).toBe('earth');
+    expect(g.tile(lm.x - 2, lm.z).put?.[0]?.[2]).toBe('stone_bricks');
+    // the 6-step 1x1x1 stair buttress on the west wall climbs onto the roof (layer 6), with headroom over its top
+    expect([
+      cell(-4, 3).obj.t, cell(-4, 2, 1).obj.t, cell(-4, 1, 2).obj.t, cell(-4, 0, 3).obj.t,
+      cell(-3, -1, 4).obj.t, cell(-2, -1, 5).obj.t,
+    ]).toEqual(Array(6).fill('stone_brick_stairs'));
+    expect(cell(-4, -1, 4).floor).toBeTruthy();
+    expect(cell(-3, -1, 6)?.floor ?? null).toBe(null);
+    expect(cell(-2, -1, 6)?.floor ?? null).toBe(null);
+    expect(cell(-1, -1, 6).floor).toBeTruthy();
+    // its ground is dry and level out to the bricks lying round it
+    for (const key of lm.tiles) {
+      const [dx, dz] = key.split(',').map(Number), t = g.tile(lm.x + dx, lm.z + dz);
+      expect(t.water, key).toBe(false);
+      expect(t.h, key).toBe(lm.h);
+    }
+    expect(lm.tiles.size).toBeGreaterThan(81);
+  });
+
   it('put a pier over the water, a deck three wide with a lantern at its end', () => {
     const { g, lm } = find('pier');
     const [dx, dz] = lm.dir, end = [lm.x + dx * PIER_LENGTH, lm.z + dz * PIER_LENGTH];

@@ -87,7 +87,14 @@ function hero(p = {}, o = {}) {
 // ---------- renderer, scene, camera
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, opts.maxDpr ?? 1.5));
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+/**
+ * Sets the key art renderer shadow map type to `THREE.PCFShadowMap`.
+ * How: Turns on shadow mapping and assigns `THREE.PCFShadowMap` to `renderer.shadowMap.type`.
+ * Why: Three.js 0.187 removed `THREE.PCFSoftShadowMap` and falls back to `THREE.PCFShadowMap` with a warning.
+ * Benefits: Stops the title-screen console warning and keeps the same soft shadow output.
+ */
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 host.append(renderer.domElement);
 const scene = new THREE.Scene();

@@ -347,6 +347,8 @@ export class Worldgen {
       const paved = t.settled ? groundBlock(t.planned) : t.road ? (this.roads.at(x, z)?.causeway ? 'cobblestone' : 'earth') : null;
       if (paved) t.put = [[t.h - CUBE, t.h, paved]];
     }
+    const house = camp?.houseColumns?.get(`${x - camp.x},${z - camp.z}`);
+    if (house) Object.assign(t, house);
     // ground the player has mined or laid: h0 and slabs0 keep the surface and the rock overhead as
     // nature left them. On water `h` stays the water's surface: only the rock over it can change.
     const changed = this.ground.size ? this.ground.get(x + ',' + z) : null;

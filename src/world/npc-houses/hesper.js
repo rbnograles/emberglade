@@ -10,7 +10,7 @@
  * @module world/npc-houses/hesper
  */
 import { Plan } from '../plan.js';
-import { buildQuestHouse } from '../quest-houses.js';
+import { buildHesperHouse } from '../hesper-house.js';
 import { CROPS } from '../crops.js';
 
 export const HESPER_CAMP_RADIUS = 13;
@@ -63,7 +63,7 @@ export function buildHesperCampPlan(gen, x, z, h, radius = HESPER_CAMP_RADIUS) {
     }
   }
 
-  buildQuestHouse(plan, 'camp', -4, true);
+  const houseColumns = buildHesperHouse(plan, h);
 
   for (let length = 3; length <= 6; length++) {
     const south = gen.natural(x, z + radius + length);
@@ -105,6 +105,7 @@ export function buildHesperCampPlan(gen, x, z, h, radius = HESPER_CAMP_RADIUS) {
   return {
     cells: plan.cells,
     approach,
+    houseColumns,
     totem: { x, z: z + totemZ },
     fire: { x, z: z + fireZ },
     hesper: { x: x + HESPER_SPOT[0] + 0.5, z: z + HESPER_SPOT[1] + 0.5 },

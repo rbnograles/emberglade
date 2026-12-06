@@ -187,4 +187,56 @@ export function storeyBlockModels(m) {
     const n = Math.abs(((x >> 1) * 7 + (y >> 1) * 13 + (z >> 1) * 5) % 9);
     return y % 2 === 0 && x % 2 === 0 ? 0x6e6a62 : n < 2 ? 0x6f8a4a : n < 4 ? 0x8d8a82 : n < 7 ? 0xa29e94 : 0x7d7a72;
   }, 1));
+  ruinModels(m);
+}
+
+// The stone bricks of a ruined house (world/landmarks.js). Each brick has its own wear: most are
+// plain, some are cracked dark across, some are green with moss. Moss also creeps up from the
+// ground and sits on every top a brick has lost.
+const RUIN_MOSS = [0x6a8150, 0x5b7344, 0x77905a];
+const RUIN_CRACK = 0x4f535a;
+function ruinBrick(x, y, z, cube, lost = null) {
+  const yy = cube * 8 + y; // height in the whole piece, in voxels
+  const course = yy >> 2, along = x + z + course * 4; // bricks 8 long, 4 high, laid in a bond
+  if (yy % 4 === 0 || along % 8 === 0) return STONE_BRICK[2]; // the mortar
+  const brick = Math.floor(along / 8), wear = hash2(brick * 13 + course * 7, (x >> 2) * 5 + (z >> 2) * 3, 83);
+  const grain = noise(x, yy, z, 87);
+  const top = lost && yy === lost(x, z) - 1; // the top a brick has been left with
+  if (top && grain < 0.45) return RUIN_MOSS[Math.floor(grain * 6.6) % 3];
+  if (cube === 0 && y < 3 && grain < 0.32 - y * 0.09) return RUIN_MOSS[(x + z) % 3]; // moss from the ground
+  if (wear < 0.18) {
+    // a cracked brick: darker, a jagged crack running across it
+    const crack = (x + z + (yy % 4) * 3 + brick) % 7 === 0 || (grain < 0.12);
+    return crack ? RUIN_CRACK : shade(STONE_BRICK[0], 0.88);
+  }
+  if (wear > 0.86) return grain < 0.55 ? RUIN_MOSS[Math.floor(grain * 5.4) % 3] : STONE_BRICK[0];
+  return grain < 0.3 ? STONE_BRICK[1] : STONE_BRICK[0];
+}
+
+// A stack of `cubes` ruin bricks. `lost(x, z)`: how many voxels high the piece still stands at each
+// column of its top cube (null: none lost).
+function ruinStack(cubes, lost = null) {
+  const v = new Vox();
+  for (let k = 0; k < cubes; k++) {
+    for (let y = 0; y < 8; y++) for (let z = 0; z < 8; z++) for (let x = 0; x < 8; x++) {
+      if (lost && k * 8 + y >= lost(x, z)) continue;
+      v.set(x, k * 8 + y, z, ruinBrick(x, y, z, k, lost));
+    }
+  }
+  return v.build(0.125, { jitter: 0.05, bottom: true });
+}
+
+// The top course broken away by bricks: each quarter of the top keeps its height, loses half a
+// brick or loses a whole one, with a few chips off the edges.
+const brokenTop = (full, quarters, seed) => (x, z) => {
+  const drop = quarters[(z >> 2) * 2 + (x >> 2)];
+  const edge = x === 0 || x === 7 || z === 0 || z === 7;
+  const chip = edge && hash2(x * 3 + z, z * 5 - x, seed) < 0.22 ? 1 : 0;
+  return full - Math.min(4, drop + chip);
+};
+
+function ruinModels(m) {
+  m.set('cracked_brick_wall', ruinStack(CUBES));
+  m.set('ruin_wall', ruinStack(CUBES, brokenTop(CUBES * 8, [0, 4, 2, 1], 89)));
+  m.set('ruin_stub', ruinStack(1, brokenTop(8, [2, 0, 4, 1], 91)));
 }

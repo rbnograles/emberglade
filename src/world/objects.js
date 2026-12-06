@@ -82,6 +82,11 @@ const RAW_OBJECTS = {
   timber_wall_brace: { name: 'Braced timber wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'timber_wall' },
   log_wall: { name: 'Log wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'log_wall' },
   fieldstone_wall: { name: 'Fieldstone wall', block: true, top: 1, hp: 3, tool: null, pickR: 0.75, item: 'fieldstone_wall' },
+  // the weathered stone bricks of a ruined house (world/landmarks.js): laid by the world, never crafted.
+  // A broken wall has lost bricks from its top course; a broken stub is one block high.
+  cracked_brick_wall: { name: 'Cracked stone bricks', block: true, hp: 3, tool: 'pickaxe', pickR: 0.75, item: 'stone_brick_wall' },
+  ruin_wall: { name: 'Broken stone bricks', block: true, hp: 3, tool: 'pickaxe', pickR: 0.75, item: 'stone_brick_wall' },
+  ruin_stub: { name: 'Broken stone bricks', block: true, top: 1, hp: 2, tool: 'pickaxe', pickR: 0.75, item: 'stone_bricks' },
   stone_rail: { name: 'Stone rail', block: true, top: 0.9, hp: 3, tool: null, pickR: 0.75, item: 'stone_rail' },
   stucco_wall: { name: 'Stucco wall', block: true, hp: 2, tool: null, pickR: 0.75, item: 'stucco_wall' },
   hoist_beam: { ...placed('Hoist beam', 0), item: 'lantern' },

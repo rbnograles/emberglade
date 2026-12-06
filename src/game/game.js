@@ -319,7 +319,7 @@ export const heightOfKind = (kind) => Math.min(6, 1.5 * (ENEMY_KINDS[kind]?.size
 // The step a walker takes: the ledge it clambers up, the drop it makes, and the room over its head.
 const stepOf = (kind) => ({ up: CLIMB, down: DROP, height: heightOfKind(kind) });
 const STEP_OFF = { up: 1.5, down: 1.5, height: 1.5 }; // the floor beside a mount that someone steps off onto
-const RUIN_STONE = 30, RUIN_WOOD = 15, RUIN_XP = 60; // what it takes to restore a ruined tower, and what it pays
+const RUIN_STONE = 30, RUIN_WOOD = 15, RUIN_XP = 60; // what it takes to restore a ruined house, and what it pays
 const CLIMB_SPEED = 1.6; // tiles a second up a vine
 const CLIMB_SECONDS = 20; // seconds of climbing on full stamina
 const HUNT_HEIGHT = 6; // a creature does not hunt someone this much higher or lower than itself
@@ -5475,14 +5475,14 @@ export class Game {
     });
   }
 
-  // The cold hearth of a ruined tower: with stone, wood and a light, the tower is built again, as
+  // The cold hearth of a ruined house: with stone, wood and a light, the house is built again, as
   // pieces the player could have laid, so that it stands, saves and breaks like anything built.
   restoreRuin(tx, tz) {
     const lm = this.gen.landmarkAt(tx, tz);
     if (lm?.kind !== 'ruin' || this.gen.restored.has(lm.key)) return false;
     const lit = this.held && (this.held.id === 'torch' || this.held.id === 'lantern');
     if (this.inv.count('stone') < RUIN_STONE || this.inv.count('wood') < RUIN_WOOD || !lit) {
-      this.toast(`To restore the tower: ${RUIN_STONE} stone and ${RUIN_WOOD} wood in your pack, and a torch or lantern in your hand`);
+      this.toast(`To restore the house, carry ${RUIN_STONE} stone and ${RUIN_WOOD} wood. Hold a torch or a lantern`);
       return true;
     }
     this.inv.remove('stone', RUIN_STONE);
@@ -5497,14 +5497,14 @@ export class Game {
         const theirs = now && now.t !== planned?.t && now.t !== 'empty';
         if (c.floor) this.world.setFloor(x, z, c.floor, level);
         else if (level && Math.hypot(dx, dz) <= 1.5 && this.world.getFloor(x, z, level)) this.world.setFloor(x, z, null, level); // inside, with no floor planned: the headroom of a stair
-        if (c.obj && !theirs && !(level === 1 && dx === 0 && dz === 0)) this.world.setAt(x, z, level, { ...c.obj }); // the chest on the beam stays as it is
+        if (c.obj && !theirs && !(level === 2 && dx === 0 && dz === 0)) this.world.setAt(x, z, level, { ...c.obj }); // the chest on the beam stays as it is
         if (c.roof) this.world.setRoof(x, z, c.roof, level);
       }
     }
     this.gen.restored.add(lm.key);
     this.revealAround(lm.x, lm.z, 5);
     this.gainXp(RUIN_XP);
-    this.toast('The tower stands again. Its hearth is lit, and the night keeps its distance');
+    this.toast('The house stands again. Its hearth is lit, and the night keeps its distance');
     this.emit('inv');
     return true;
   }

@@ -68,7 +68,7 @@ export const formatCount = (value) => WHOLE.format(Math.max(0, Math.round(Number
 
 const LANDMARK_SUBTITLES = Object.freeze({
   lighthouse: 'Coastal Lighthouse · Safe Beacon',
-  ruin: 'Ancient Ruined Tower · Restorable Hearth',
+  ruin: 'Ancient Ruined House · Restorable Hearth',
   cottage: 'Secluded Countryside Cottage',
   wreck: 'Beached Shipwreck · Salvage & Treasure',
   pier: 'Coastal Timber Pier',
